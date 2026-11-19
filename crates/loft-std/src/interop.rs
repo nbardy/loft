@@ -333,7 +333,7 @@ pub enum Bound<'a> {
 impl<'a> Bound<'a> {
     pub fn binding(&self) -> wgpu::BindingResource<'_> {
         match self {
-            Self::Buffer(buffer) => buffer.as_entire_binding(),
+            Self::Buffer(buffer) => wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer, offset: 0, size: wgpu::BufferSize::new(buffer.size()) }),
             Self::Image(view) => wgpu::BindingResource::TextureView(view),
             Self::Sampler(sampler) => wgpu::BindingResource::Sampler(sampler),
         }
