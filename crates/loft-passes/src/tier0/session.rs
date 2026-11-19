@@ -423,6 +423,9 @@ fn residual_bound(tape: &TraceEdit, row: &[RowVal], inferred_lip: bool) -> Optio
         // clipped axis the centerline witnesses min(old extent, cut). Every
         // leaf at these extrema is decided by the same natural intervals as
         // the octree. Leave grid ties and folded f32 expressions to the prover.
+        let slab=axis>=3; let axis=axis%3;
+        if slab && cut - c[axis].abs() <= guard { return None; }
+        if slab { lo[axis]=lo[axis].max(-cut); }
         if cut - c[axis] <= guard || ![center, extent, offset].into_iter().all(literal) {
             return None;
         }

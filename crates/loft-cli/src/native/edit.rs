@@ -385,12 +385,13 @@ impl TraceSession {
             for i in 0..count {
                 let mut pair = [None, None];
                 for tier in [i % 2, 1 - i % 2] {
-                    let target = if tier == 0 { &self.fallback } else { &current };
+                    let target = if tier == 0 && std::env::var_os("D2_NULL").is_none() { &self.fallback } else { &current };
                     self.install(&g.device, target.clone());
                     self.loaded.frame(g, t);
                     pair[tier] = self.loaded.gpu_ms(g)?;
                 }
                 if let [Some((edit, edit_passes)), Some((promoted, promoted_passes))] = pair {
+                    if std::env::var_os("D2_SAMPLES").is_some() { eprintln!("pair {i} {edit} {promoted} {edit_passes:?} {promoted_passes:?}"); }
                     observations.push((
                         edit - promoted,
                         edit_passes

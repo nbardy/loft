@@ -40,6 +40,7 @@ fn tier_field_distance(shape: TierField, point: vec3f) -> f32 {
     switch shape.op {
         case 42u: { return tier_sphere(point - shape.center, shape.extent.x); }
         case 43u: { return tier_box(point - shape.center, shape.extent); }
+        case 10u,11u,12u: { return abs(point[shape.op - 10u]) - shape.extent.x; }
         case 7u, 8u, 9u: { return point[shape.op - 7u] - shape.extent.x; }
         default: { return bitcast<f32>(0x7fc00000u); }
     }

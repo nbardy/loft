@@ -107,6 +107,7 @@ impl Residual {
                 (Op::Splat, Value::Point(Operand::Zero), _) if ins.imm < 3 => {
                     Value::Coordinate(ins.imm)
                 }
+                (Op::Abs, Value::Coordinate(axis), _) if axis < 3 && std::env::var_os("D2_VM").is_none() => Value::Coordinate(axis+3),
                 (Op::Sub, Value::Coordinate(axis), Value::Uniform(offset)) => {
                     Value::Distance(Field::Plane { axis, offset })
                 }

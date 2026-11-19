@@ -63,6 +63,7 @@ pub struct LoadStats {
 
 /// Runs `f` and returns its result with its wall time in ms.
 fn timed<T>(f: impl FnOnce() -> T) -> (T, f64) {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(()); let _serial = std::env::var_os("D2_SERIAL").map(|_|ONE.lock().unwrap());
     let t = Instant::now();
     let x = f();
     (x, t.elapsed().as_secs_f64() * 1e3)
