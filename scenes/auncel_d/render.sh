@@ -1,7 +1,5 @@
-# Batch 05 job A: HD stills of every beat, close, top (trail, Radius, disc), wave test.
+# Attempt 10: the slack test (bob) at the rim, and the per-frame cost late in the fight.
 . scenes/auncel_d/cams.sh
-O=out/auncel_d/b05; mkdir -p $O
-for t in 33 40.5 52.5 58 69 76; do shot $O/game_$t.png $t 1280x800 $GAME; done
-shot $O/close_33.png 33 1280x800 $CLOSE
-for t in 32 41.5 58; do shot $O/top_$t.png $t 1280x800 $TOP; done
-for t in 1 6 11; do shot $O/start_$t.png $t 640x400 $START; done
+O=out/auncel_d/b09; mkdir -p $O
+s0=$(date +%s); $LOFT $RIM --set bob=0.12 --set cam_h=400 clip $SCENE --out $O/bob --size 640x400 --frames 72 --fps 24 --start 1 2>&1 | tail -1; echo "bob 72 frames $(( $(date +%s) - s0 ))s"
+s0=$(date +%s); $LOFT $GAME --set cam_h=400 clip $SCENE --out $O/late4 --size 640x400 --frames 4 --fps 12 --start 75 2>&1 | tail -1; echo "late 4 frames $(( $(date +%s) - s0 ))s"

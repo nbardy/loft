@@ -24,3 +24,4 @@ shot() {
   echo "$(( $(date +%s) - s0 ))s <- $out"
 }
 START="--set cam_ex=6.483 --set cam_ey=6 --set cam_ez=3.511 --set cam_ax=6.483 --set cam_ay=1.7 --set cam_az=-4.489 --set cam_fov=0.64"
+RIM="--set cam_ex=6.483 --set cam_ey=4.6 --set cam_ez=-1.3 --set cam_ax=6.483 --set cam_ay=3.45 --set cam_az=-4.2 --set cam_fov=0.6"

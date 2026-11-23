@@ -128,9 +128,10 @@ kind Auncel @World () {
     # Rust at the front, darkening to tar at the tip, with a darker tide line where the wicking stopped.
     let tide = 1.0 - 0.35 * exp(0.0 - pow((v - front) / 0.012, 2.0)) * select(0.0, 1.0, full)
     let base = mix(chalk, mix(TAR, RUST, smoothstep(0.04, front, v)), wicked) * tide
-    # Pleats: drawn only where a pixel covers less than 0.35 of one; beyond 0.6 the exact mean.
+    # Pleats: drawn only where a pixel covers less than 0.2 of one; beyond 0.35 the exact mean.
     let fp = pleat_footprint(pixel_at(w), v, half)
-    let detail_on = (1.0 - smoothstep(0.35, 0.6, fp)) * select(0.0, 1.0, full)
+    # Drawn only at 3 px per pleat or more: a 0.35-0.6 band left moire at about 2 px per pleat (attempt 10).
+    let detail_on = (1.0 - smoothstep(0.2, 0.35, fp)) * select(0.0, 1.0, full)
     let x = ang * PLEATS / (2.0 * PI)
     let opened = (sin(half) - sin(HALF0)) / (1.0 - sin(HALF0))
     let share = clamp(0.05 + (0.20 + 0.5 * flare) * wave_open(v, wave) + 0.45 * sin(PI * opened), 0.0, 0.9)
@@ -177,11 +178,12 @@ fn rim_point(t: f, ang: f) -> rgb {
   rim_centre(l.xy, a, f.x) + (body_e1(a) * cos(th) + body_e2(a) * sin(th)) * (SLANT * sin(f.x))
 }
 
-# Strings with heavy beads (attempt 08 on). The string is told only its anchor, the rim point of
-# its thread on the timeline; the rest is its own motion: 5 free Verlet nodes (the last is the bead)
-# under gravity, 12 passes of distance constraints from the anchor down, then contact with the cone
-# and the floor. Positions are scalar fields because `clip` refuses a law that writes a point.
-# After the lead's probe, out/auncel/probe/string.loft.
+# Strings with heavy beads (attempts 08 on). The string is told only its anchor, the rim point of its
+# thread on the timeline; the rest is its own motion: 7 free Verlet nodes (the last is the bead) under
+# gravity, distance passes that resist stretching only (so a string can go slack), then contact with
+# the cone and the floor. Positions are scalar fields because `clip` refuses a law that writes a point.
+# After the lead's probe, out/auncel/probe/string.loft. Seven nodes, not five: a limp string of five
+# shows straight 30 cm segments.
 const CORD_R = 0.003
 const BEAD_R = 0.022
 # The bead's inverse mass: it carries the momentum and the cord follows it.
@@ -191,15 +193,19 @@ const CORD_DRAG = 0.90
 const BEAD_DRAG = 0.999
 # Share of the speed into a surface kept on contact: the knock that stands in for the ticking.
 const KNOCK = 0.15
+# Test only (attempt 10): bob of every anchor, metres, at 1.6 Hz (vertical peak 12 m/s^2 at 0.12).
+param bob: f = 0.0
 
-# The shift that closes the gap between a and b to `rest`: a moves by wa * c, b by -wb * c.
+# The shift that closes a stretched gap between a and b to `rest`: a moves by wa * c, b by -wb * c.
+# One-sided: a string resists stretching, never compression, so it can go slack.
 fn pull(a: rgb, b: rgb, wa: f, wb: f, rest: f) -> rgb {
   let d = length(b - a)
-  (b - a) * ((d - rest) / (max(d, 0.0001) * (wa + wb)))
+  (b - a) * (max(d - rest, 0.0) / (max(d, 0.0001) * (wa + wb)))
 }
+# Follow-the-leader scale for a segment of length d: shortens one that is too long, leaves a short one.
+fn shorten(d: f, rest: f) -> f = min(rest / max(d, 0.0001), 1.0)
 
-# How far a ball of radius `rad` at p is inside the solid cone (0 if clear), and the way out.
-# In the generator's frame: x across the skin (positive outside), y along it; the mouth is open above.
+# The outward normal of the solid cone at p (radial * cos a - axis * sin a).
 fn cone_out(p: rgb, tip: v2, axis: rgb, half: f) -> rgb {
   let q = p - apex(tip)
   let h = dot(q, axis)
@@ -208,12 +214,14 @@ fn cone_out(p: rgb, tip: v2, axis: rgb, half: f) -> rgb {
   let radial = select(body_e1(axis), side / max(r, 0.000001), r > 0.000001)
   radial * cos(half) - axis * sin(half)
 }
+# p in the generator's frame: (across the skin, positive outside; along the generator).
 fn cone_gap(p: rgb, tip: v2, axis: rgb, half: f) -> v2 {
   let q = p - apex(tip)
   let h = dot(q, axis)
   let r = length(q - axis * h)
   [r * cos(half) - h * sin(half), r * sin(half) + h * cos(half)]
 }
+# How far a ball of radius `rad` at p is inside the solid cone (0 if clear; the mouth is open above).
 fn inside(p: rgb, tip: v2, axis: rgb, half: f, rad: f) -> f {
   let g = cone_gap(p, tip, axis, half)
   select(0.0, max(rad - g.x, 0.0), g.y > 0.0 && g.y < SLANT)
@@ -230,52 +238,54 @@ fn knock(settled: rgb, moved: rgb, before: rgb) -> rgb {
   let push = settled - moved
   let size = length(push)
   let normal = push / max(size, 0.000001)
-  let v = settled - before
-  let into = min(dot(v, normal), 0.0)
+  let into = min(dot(settled - before, normal), 0.0)
   select(before, before + normal * (into * (1.0 - KNOCK)), size > 0.000001)
 }
 
-kind Thread @World (ang: f, len: f > 0, ax: f = 0.0, ay: f = 0.0, az: f = 0.0, x1: f = 0.0, y1: f = 0.0, z1: f = 0.0, u1: f = 0.0, v1: f = 0.0, w1: f = 0.0, x2: f = 0.0, y2: f = 0.0, z2: f = 0.0, u2: f = 0.0, v2: f = 0.0, w2: f = 0.0, x3: f = 0.0, y3: f = 0.0, z3: f = 0.0, u3: f = 0.0, v3: f = 0.0, w3: f = 0.0, x4: f = 0.0, y4: f = 0.0, z4: f = 0.0, u4: f = 0.0, v4: f = 0.0, w4: f = 0.0, x5: f = 0.0, y5: f = 0.0, z5: f = 0.0, u5: f = 0.0, v5: f = 0.0, w5: f = 0.0) {
+kind Thread @World (ang: f, len: f > 0, ax: f = 0.0, ay: f = 0.0, az: f = 0.0, x1: f = 0.0, y1: f = 0.0, z1: f = 0.0, u1: f = 0.0, v1: f = 0.0, w1: f = 0.0, x2: f = 0.0, y2: f = 0.0, z2: f = 0.0, u2: f = 0.0, v2: f = 0.0, w2: f = 0.0, x3: f = 0.0, y3: f = 0.0, z3: f = 0.0, u3: f = 0.0, v3: f = 0.0, w3: f = 0.0, x4: f = 0.0, y4: f = 0.0, z4: f = 0.0, u4: f = 0.0, v4: f = 0.0, w4: f = 0.0, x5: f = 0.0, y5: f = 0.0, z5: f = 0.0, u5: f = 0.0, v5: f = 0.0, w5: f = 0.0, x6: f = 0.0, y6: f = 0.0, z6: f = 0.0, u6: f = 0.0, v6: f = 0.0, w6: f = 0.0, x7: f = 0.0, y7: f = 0.0, z7: f = 0.0, u7: f = 0.0, v7: f = 0.0, w7: f = 0.0) {
   trace(p) {
-    min(min(min(min(min(capsule(p, [ax, ay, az]@World, [x1, y1, z1]@World, CORD_R),
+    min(min(min(min(min(min(min(capsule(p, [ax, ay, az]@World, [x1, y1, z1]@World, CORD_R),
       capsule(p, [x1, y1, z1]@World, [x2, y2, z2]@World, CORD_R)),
       capsule(p, [x2, y2, z2]@World, [x3, y3, z3]@World, CORD_R)),
       capsule(p, [x3, y3, z3]@World, [x4, y4, z4]@World, CORD_R)),
       capsule(p, [x4, y4, z4]@World, [x5, y5, z5]@World, CORD_R)),
-      sphere(p - [x5, y5, z5]@World, BEAD_R))
+      capsule(p, [x5, y5, z5]@World, [x6, y6, z6]@World, CORD_R)),
+      capsule(p, [x6, y6, z6]@World, [x7, y7, z7]@World, CORD_R)),
+      sphere(p - [x7, y7, z7]@World, BEAD_R))
   }
   material(p, n) {
-    let bead = dist(p, [x5, y5, z5]@World) < BEAD_R + 0.004
+    let bead = dist(p, [x7, y7, z7]@World) < BEAD_R + 0.004
     ggx(select([0.07, 0.06, 0.05], [0.12, 0.11, 0.10], bead), select(0.9, 0.4, bead), select(0.0, 0.6, bead))
   }
 }
 
-law string(th: Thread, dt) writes th.{ax, ay, az, x1, y1, z1, u1, v1, w1, x2, y2, z2, u2, v2, w2, x3, y3, z3, u3, v3, w3, x4, y4, z4, u4, v4, w4, x5, y5, z5, u5, v5, w5} {
+law string(th: Thread, dt) writes th.{ax, ay, az, x1, y1, z1, u1, v1, w1, x2, y2, z2, u2, v2, w2, x3, y3, z3, u3, v3, w3, x4, y4, z4, u4, v4, w4, x5, y5, z5, u5, v5, w5, x6, y6, z6, u6, v6, w6, x7, y7, z7, u7, v7, w7} {
   let fall = [0.0, -9.81 * dt * dt, 0.0]
-  let seg = th.len / 5.0
-  let a = rim_point(time, th.ang)
+  let seg = th.len / 7.0
+  # The test bob has a small sideways part: a perfectly vertical bob leaves the slack nodes collinear,
+  # folded on themselves and invisible (attempt 10).
+  let a = rim_point(time, th.ang) + [0.2 * bob * cos(2.0 * PI * 1.6 * time), bob * sin(2.0 * PI * 1.6 * time), 0.0]
   let l = body_lean(time)
   let tip = l.xy
   let axis = body_axis(l.zw)
   let half = body_form(time).x
-  # The first tick (rows start at the origin), or a clip that starts mid-fight: hang straight down at rest.
-  let fresh = length([th.x5, th.y5, th.z5] - a) > 2.0 * th.len
+  # The first tick (rows start at the origin): hang straight down at rest.
+  let fresh = length([th.x7, th.y7, th.z7] - a) > 2.0 * th.len
   let n1 = [th.x1, th.y1, th.z1]
-  let o1 = [th.u1, th.v1, th.w1]
-  var p1 = select(n1 + (n1 - o1) * CORD_DRAG + fall, a - [0.0, seg * 1.0, 0.0], fresh)
+  var p1 = select(n1 + (n1 - [th.u1, th.v1, th.w1]) * CORD_DRAG + fall, a - [0.0, seg * 1.0, 0.0], fresh)
   let n2 = [th.x2, th.y2, th.z2]
-  let o2 = [th.u2, th.v2, th.w2]
-  var p2 = select(n2 + (n2 - o2) * CORD_DRAG + fall, a - [0.0, seg * 2.0, 0.0], fresh)
+  var p2 = select(n2 + (n2 - [th.u2, th.v2, th.w2]) * CORD_DRAG + fall, a - [0.0, seg * 2.0, 0.0], fresh)
   let n3 = [th.x3, th.y3, th.z3]
-  let o3 = [th.u3, th.v3, th.w3]
-  var p3 = select(n3 + (n3 - o3) * CORD_DRAG + fall, a - [0.0, seg * 3.0, 0.0], fresh)
+  var p3 = select(n3 + (n3 - [th.u3, th.v3, th.w3]) * CORD_DRAG + fall, a - [0.0, seg * 3.0, 0.0], fresh)
   let n4 = [th.x4, th.y4, th.z4]
-  let o4 = [th.u4, th.v4, th.w4]
-  var p4 = select(n4 + (n4 - o4) * CORD_DRAG + fall, a - [0.0, seg * 4.0, 0.0], fresh)
+  var p4 = select(n4 + (n4 - [th.u4, th.v4, th.w4]) * CORD_DRAG + fall, a - [0.0, seg * 4.0, 0.0], fresh)
   let n5 = [th.x5, th.y5, th.z5]
-  let o5 = [th.u5, th.v5, th.w5]
-  var p5 = select(n5 + (n5 - o5) * BEAD_DRAG + fall, a - [0.0, seg * 5.0, 0.0], fresh)
-  # Before contact: where the string alone would go (contact is measured against this).
+  var p5 = select(n5 + (n5 - [th.u5, th.v5, th.w5]) * CORD_DRAG + fall, a - [0.0, seg * 5.0, 0.0], fresh)
+  let n6 = [th.x6, th.y6, th.z6]
+  var p6 = select(n6 + (n6 - [th.u6, th.v6, th.w6]) * CORD_DRAG + fall, a - [0.0, seg * 6.0, 0.0], fresh)
+  let n7 = [th.x7, th.y7, th.z7]
+  var p7 = select(n7 + (n7 - [th.u7, th.v7, th.w7]) * BEAD_DRAG + fall, a - [0.0, seg * 7.0, 0.0], fresh)
+  # Weighted passes first: these carry the dynamics (the heavy bead drags the cord).
   for k in 0..10 {
     p1 = p1 - pull(a, p1, 0.0, 1.0, seg)
     let c1 = pull(p1, p2, 1.0, 1.0, seg)
@@ -287,12 +297,24 @@ law string(th: Thread, dt) writes th.{ax, ay, az, x1, y1, z1, u1, v1, w1, x2, y2
     let c3 = pull(p3, p4, 1.0, 1.0, seg)
     p3 = p3 + c3
     p4 = p4 - c3 * 1.0
-    let c4 = pull(p4, p5, 1.0, BEAD_W, seg)
+    let c4 = pull(p4, p5, 1.0, 1.0, seg)
     p4 = p4 + c4
-    p5 = p5 - c4 * BEAD_W
-    let e4 = pull(p4, p5, 1.0, BEAD_W, seg)
+    p5 = p5 - c4 * 1.0
+    let c5 = pull(p5, p6, 1.0, 1.0, seg)
+    p5 = p5 + c5
+    p6 = p6 - c5 * 1.0
+    let c6 = pull(p6, p7, 1.0, BEAD_W, seg)
+    p6 = p6 + c6
+    p7 = p7 - c6 * BEAD_W
+    let e6 = pull(p6, p7, 1.0, BEAD_W, seg)
+    p6 = p6 + e6
+    p7 = p7 - e6 * BEAD_W
+    let e5 = pull(p5, p6, 1.0, 1.0, seg)
+    p5 = p5 + e5
+    p6 = p6 - e5 * 1.0
+    let e4 = pull(p4, p5, 1.0, 1.0, seg)
     p4 = p4 + e4
-    p5 = p5 - e4 * BEAD_W
+    p5 = p5 - e4 * 1.0
     let e3 = pull(p3, p4, 1.0, 1.0, seg)
     p3 = p3 + e3
     p4 = p4 - e3 * 1.0
@@ -309,14 +331,17 @@ law string(th: Thread, dt) writes th.{ax, ay, az, x1, y1, z1, u1, v1, w1, x2, y2
   let m3 = p3
   let m4 = p4
   let m5 = p5
-  # Contact inside the solve, so the distance passes and the wall agree at the end. Alternating
-  # downward and upward passes: top-down alone left the heavy bead's string 3-8% long (attempt 08).
+  let m6 = p6
+  let m7 = p7
+  # Contact inside the solve, so the passes and the wall agree at the end.
   for k in 0..6 {
     p1 = settle(p1, tip, axis, half, CORD_R)
     p2 = settle(p2, tip, axis, half, CORD_R)
     p3 = settle(p3, tip, axis, half, CORD_R)
     p4 = settle(p4, tip, axis, half, CORD_R)
-    p5 = settle(p5, tip, axis, half, BEAD_R)
+    p5 = settle(p5, tip, axis, half, CORD_R)
+    p6 = settle(p6, tip, axis, half, CORD_R)
+    p7 = settle(p7, tip, axis, half, BEAD_R)
     p1 = p1 - pull(a, p1, 0.0, 1.0, seg)
     let c1 = pull(p1, p2, 1.0, 1.0, seg)
     p1 = p1 + c1
@@ -327,12 +352,24 @@ law string(th: Thread, dt) writes th.{ax, ay, az, x1, y1, z1, u1, v1, w1, x2, y2
     let c3 = pull(p3, p4, 1.0, 1.0, seg)
     p3 = p3 + c3
     p4 = p4 - c3 * 1.0
-    let c4 = pull(p4, p5, 1.0, BEAD_W, seg)
+    let c4 = pull(p4, p5, 1.0, 1.0, seg)
     p4 = p4 + c4
-    p5 = p5 - c4 * BEAD_W
-    let e4 = pull(p4, p5, 1.0, BEAD_W, seg)
+    p5 = p5 - c4 * 1.0
+    let c5 = pull(p5, p6, 1.0, 1.0, seg)
+    p5 = p5 + c5
+    p6 = p6 - c5 * 1.0
+    let c6 = pull(p6, p7, 1.0, BEAD_W, seg)
+    p6 = p6 + c6
+    p7 = p7 - c6 * BEAD_W
+    let e6 = pull(p6, p7, 1.0, BEAD_W, seg)
+    p6 = p6 + e6
+    p7 = p7 - e6 * BEAD_W
+    let e5 = pull(p5, p6, 1.0, 1.0, seg)
+    p5 = p5 + e5
+    p6 = p6 - e5 * 1.0
+    let e4 = pull(p4, p5, 1.0, 1.0, seg)
     p4 = p4 + e4
-    p5 = p5 - e4 * BEAD_W
+    p5 = p5 - e4 * 1.0
     let e3 = pull(p3, p4, 1.0, 1.0, seg)
     p3 = p3 + e3
     p4 = p4 - e3 * 1.0
@@ -344,76 +381,87 @@ law string(th: Thread, dt) writes th.{ax, ay, az, x1, y1, z1, u1, v1, w1, x2, y2
     p2 = p2 - e1 * 1.0
     p1 = p1 - pull(a, p1, 0.0, 1.0, seg)
   }
-  p1 = settle(p1, tip, axis, half, CORD_R)
-  p2 = settle(p2, tip, axis, half, CORD_R)
-  p3 = settle(p3, tip, axis, half, CORD_R)
-  p4 = settle(p4, tip, axis, half, CORD_R)
-  p5 = settle(p5, tip, axis, half, BEAD_R)
-  # Follow-the-leader fix-up: under the Radius and the spin the weighted passes still left 2-10%
-  # stretch (attempt 08), so each node is set exactly one segment from its parent, then contact again.
+  # Follow-the-leader fix-up: under the Radius and the spin the weighted passes alone left 2-10%
+  # stretch (attempt 08). It only shortens, so slack survives.
   for k in 0..2 {
-    p1 = a + (p1 - a) * (seg / max(length(p1 - a), 0.0001))
-    p2 = p1 + (p2 - p1) * (seg / max(length(p2 - p1), 0.0001))
-    p3 = p2 + (p3 - p2) * (seg / max(length(p3 - p2), 0.0001))
-    p4 = p3 + (p4 - p3) * (seg / max(length(p4 - p3), 0.0001))
-    p5 = p4 + (p5 - p4) * (seg / max(length(p5 - p4), 0.0001))
+    p1 = a + (p1 - a) * shorten(length(p1 - a), seg)
+    p2 = p1 + (p2 - p1) * shorten(length(p2 - p1), seg)
+    p3 = p2 + (p3 - p2) * shorten(length(p3 - p2), seg)
+    p4 = p3 + (p4 - p3) * shorten(length(p4 - p3), seg)
+    p5 = p4 + (p5 - p4) * shorten(length(p5 - p4), seg)
+    p6 = p5 + (p6 - p5) * shorten(length(p6 - p5), seg)
+    p7 = p6 + (p7 - p6) * shorten(length(p7 - p6), seg)
     p1 = settle(p1, tip, axis, half, CORD_R)
     p2 = settle(p2, tip, axis, half, CORD_R)
     p3 = settle(p3, tip, axis, half, CORD_R)
     p4 = settle(p4, tip, axis, half, CORD_R)
-    p5 = settle(p5, tip, axis, half, BEAD_R)
+    p5 = settle(p5, tip, axis, half, CORD_R)
+    p6 = settle(p6, tip, axis, half, CORD_R)
+    p7 = settle(p7, tip, axis, half, BEAD_R)
   }
-  let q1 = p1
-  let r1 = knock(q1, m1, select(n1, q1, fresh))
-  let q2 = p2
-  let r2 = knock(q2, m2, select(n2, q2, fresh))
-  let q3 = p3
-  let r3 = knock(q3, m3, select(n3, q3, fresh))
-  let q4 = p4
-  let r4 = knock(q4, m4, select(n4, q4, fresh))
-  let q5 = p5
-  let r5 = knock(q5, m5, select(n5, q5, fresh))
+  let r1 = knock(p1, m1, select(n1, p1, fresh))
+  let r2 = knock(p2, m2, select(n2, p2, fresh))
+  let r3 = knock(p3, m3, select(n3, p3, fresh))
+  let r4 = knock(p4, m4, select(n4, p4, fresh))
+  let r5 = knock(p5, m5, select(n5, p5, fresh))
+  let r6 = knock(p6, m6, select(n6, p6, fresh))
+  let r7 = knock(p7, m7, select(n7, p7, fresh))
   th.ax = a.x
   th.ay = a.y
   th.az = a.z
   th.u1 = r1.x
   th.v1 = r1.y
   th.w1 = r1.z
-  th.x1 = q1.x
-  th.y1 = q1.y
-  th.z1 = q1.z
+  th.x1 = p1.x
+  th.y1 = p1.y
+  th.z1 = p1.z
   th.u2 = r2.x
   th.v2 = r2.y
   th.w2 = r2.z
-  th.x2 = q2.x
-  th.y2 = q2.y
-  th.z2 = q2.z
+  th.x2 = p2.x
+  th.y2 = p2.y
+  th.z2 = p2.z
   th.u3 = r3.x
   th.v3 = r3.y
   th.w3 = r3.z
-  th.x3 = q3.x
-  th.y3 = q3.y
-  th.z3 = q3.z
+  th.x3 = p3.x
+  th.y3 = p3.y
+  th.z3 = p3.z
   th.u4 = r4.x
   th.v4 = r4.y
   th.w4 = r4.z
-  th.x4 = q4.x
-  th.y4 = q4.y
-  th.z4 = q4.z
+  th.x4 = p4.x
+  th.y4 = p4.y
+  th.z4 = p4.z
   th.u5 = r5.x
   th.v5 = r5.y
   th.w5 = r5.z
-  th.x5 = q5.x
-  th.y5 = q5.y
-  th.z5 = q5.z
+  th.x5 = p5.x
+  th.y5 = p5.y
+  th.z5 = p5.z
+  th.u6 = r6.x
+  th.v6 = r6.y
+  th.w6 = r6.z
+  th.x6 = p6.x
+  th.y6 = p6.y
+  th.z6 = p6.z
+  th.u7 = r7.x
+  th.v7 = r7.y
+  th.w7 = r7.z
+  th.x7 = p7.x
+  th.y7 = p7.y
+  th.z7 = p7.z
 }
 
 fn th_node(th: Thread, k: u) -> rgb {
+  if k == 0 { return [th.ax, th.ay, th.az] }
   if k == 1 { return [th.x1, th.y1, th.z1] }
   if k == 2 { return [th.x2, th.y2, th.z2] }
   if k == 3 { return [th.x3, th.y3, th.z3] }
   if k == 4 { return [th.x4, th.y4, th.z4] }
-  [th.x5, th.y5, th.z5]
+  if k == 5 { return [th.x5, th.y5, th.z5] }
+  if k == 6 { return [th.x6, th.y6, th.z6] }
+  [th.x7, th.y7, th.z7]
 }
 
 # Worst depth of any node or bead inside the cone this frame (held under 2 mm).
@@ -423,20 +471,36 @@ check string_clear(th: Thread) -> m {
   let axis = body_axis(l.zw)
   let half = body_form(time).x
   var worst = 0.0
-  worst = max(worst, inside(th_node(th, 1), tip, axis, half, CORD_R)) 
-  worst = max(worst, inside(th_node(th, 2), tip, axis, half, CORD_R)) 
-  worst = max(worst, inside(th_node(th, 3), tip, axis, half, CORD_R)) 
-  worst = max(worst, inside(th_node(th, 4), tip, axis, half, CORD_R)) 
-  worst = max(worst, inside(th_node(th, 5), tip, axis, half, BEAD_R))
+  worst = max(worst, inside(th_node(th, 1), tip, axis, half, CORD_R))
+  worst = max(worst, inside(th_node(th, 2), tip, axis, half, CORD_R))
+  worst = max(worst, inside(th_node(th, 3), tip, axis, half, CORD_R))
+  worst = max(worst, inside(th_node(th, 4), tip, axis, half, CORD_R))
+  worst = max(worst, inside(th_node(th, 5), tip, axis, half, CORD_R))
+  worst = max(worst, inside(th_node(th, 6), tip, axis, half, CORD_R))
+  worst = max(worst, inside(th_node(th, 7), tip, axis, half, BEAD_R))
   return if worst > 0.002 { missed(worst) } else { held(0.002 - worst) }
 }
 
-# Worst stretch of the string: summed segment lengths against the thread's length (held under 2%).
+# A measurement, not a limit: the bead's distance from its anchor over the string's length, recorded
+# per row per frame in the clip's verdicts (below 1 is slack). It always holds.
+check string_span(th: Thread) -> f {
+  let span = length(th_node(th, 7) - th_node(th, 0)) / th.len
+  return held(span)
+}
+
+# Worst stretch of any segment over its rest length (held under 2%). Slack is allowed.
 check string_length(th: Thread) -> f {
-  let total = length([th.x1 - th.ax, th.y1 - th.ay, th.z1 - th.az]) + length([th.x2 - th.x1, th.y2 - th.y1, th.z2 - th.z1]) + length([th.x3 - th.x2, th.y3 - th.y2, th.z3 - th.z2]) + length([th.x4 - th.x3, th.y4 - th.y3, th.z4 - th.z3]) + length([th.x5 - th.x4, th.y5 - th.y4, th.z5 - th.z4])
+  let seg = th.len / 7.0
+  var worst = max(length(th_node(th, 1) - th_node(th, 0)) / seg - 1.0, 0.0)
+  worst = max(worst, length(th_node(th, 2) - th_node(th, 1)) / seg - 1.0)
+  worst = max(worst, length(th_node(th, 3) - th_node(th, 2)) / seg - 1.0)
+  worst = max(worst, length(th_node(th, 4) - th_node(th, 3)) / seg - 1.0)
+  worst = max(worst, length(th_node(th, 5) - th_node(th, 4)) / seg - 1.0)
+  worst = max(worst, length(th_node(th, 6) - th_node(th, 5)) / seg - 1.0)
+  worst = max(worst, length(th_node(th, 7) - th_node(th, 6)) / seg - 1.0)
   # A row the law has not yet hung (before the first tick) has every node at the origin.
   let hung = th.ax != 0.0 || th.ay != 0.0 || th.az != 0.0
-  let err = select(0.0, abs(total - th.len) / th.len, hung)
+  let err = select(0.0, worst, hung)
   return if err > 0.02 { missed(err) } else { held(0.02 - err) }
 }
 
@@ -556,5 +620,5 @@ build {
 
 schedule Main {
   run_laws(string)
-  check(tip_only, string_clear, string_length)
+  check(tip_only, string_clear, string_length, string_span)
 }
