@@ -1,0 +1,61 @@
+# The black reflects the world as it was two seconds ago. The pose and the bird are functions of
+# time, so no history is stored: the reflected ray is traced through the world at time - LAG.
+use stdlib::sky::environment::{sky_dome}
+use self::timeline::{body_lean, body_form, bird_at}
+use self::body::{body_axis, plain_body, apex}
+
+pub const LAG = 2.0
+
+# Distance along a unit ray to a sphere, or -1.
+fn ray_ball(o: rgb, d: rgb, c: rgb, r: f) -> f {
+  let oc = o - c
+  let b = dot(oc, d)
+  let disc = b * b - dot(oc, oc) + r * r
+  let t = 0.0 - b - sqrt(max(disc, 0.0))
+  select(-1.0, t, disc > 0.0 && t > 0.0)
+}
+
+# What a mirror at o facing along d sees at time t. `body` marches the Auncel too (only the
+# floor-level black can see it; the dish looks up and never does).
+pub fn late_view(o: rgb, d: rgb, t: f, sun: rgb, body: bool) -> rgb {
+  let then = t - LAG
+  var c = sky_dome(d)
+  let bird = ray_ball(o, d, bird_at(then), 0.42)
+  if bird > 0.0 { c = [0.035, 0.034, 0.036] }
+  if body {
+    let pose = body_lean(then)
+    let form = body_form(then)
+    let a = body_axis(pose.zw)
+    var s = 0.02
+    var hit = -1.0
+    for i in 0..56 {
+      if hit < 0.0 && s < 24.0 {
+        let dd = plain_body(o + d * s, pose.xy, a, form.x, form.y, form.z)
+        if dd < 0.004 { hit = s }
+        s = s + max(dd, 0.01)
+      }
+    }
+    if hit > 0.0 && (bird < 0.0 || hit < bird) {
+      let p = o + d * hit
+      let e = 0.01
+      let n = normalize([
+        plain_body(p + [e, 0.0, 0.0], pose.xy, a, form.x, form.y, form.z) - plain_body(p - [e, 0.0, 0.0], pose.xy, a, form.x, form.y, form.z),
+        plain_body(p + [0.0, e, 0.0], pose.xy, a, form.x, form.y, form.z) - plain_body(p - [0.0, e, 0.0], pose.xy, a, form.x, form.y, form.z),
+        plain_body(p + [0.0, 0.0, e], pose.xy, a, form.x, form.y, form.z) - plain_body(p - [0.0, 0.0, e], pose.xy, a, form.x, form.y, form.z)])
+      let v = dot(p - apex(pose.xy), a) / 4.0
+      let stain = mix([0.04, 0.03, 0.025], [0.19, 0.10, 0.06], smoothstep(0.03, 0.25, v))
+      let albedo = mix(stain, [0.50, 0.53, 0.48], smoothstep(0.31, 0.36, v))
+      c = albedo * (0.35 + 0.9 * max(dot(n, sun), 0.0))
+    }
+  }
+  c
+}
+
+# A still black surface: dark, with a glassy reflectance that rises toward grazing.
+# `n` is (0, 1, 0) for the level surfaces; the pouring stream passes its own normal.
+pub fn black_surface(p: rgb, eye: rgb, n: rgb, t: f, sun: rgb, body: bool) -> rgb {
+  let v = normalize(p - eye)
+  let r = v - n * (2.0 * dot(v, n))
+  let f = 0.12 + 0.88 * pow(1.0 - abs(dot(v, n)), 5.0)
+  late_view(p, r, t, sun, body) * f
+}

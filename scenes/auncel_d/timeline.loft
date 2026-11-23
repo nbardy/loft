@@ -1,0 +1,198 @@
+# The Auncel's one pose, as pure functions of time. Nothing is integrated, so any instant (including
+# the instant two seconds ago that the black reflects) is computed exactly. Five beats, one dispatcher
+# per pose part: idle, travel, Radius, Unfolding, Spill.
+
+pub const SLANT = 4.0697
+pub const HALF0 = 0.18537
+pub const HALF_DISC = 1.53589
+pub const PLEATS = 471.0
+pub const SKIN = 0.01
+pub const DISH_R = 0.72
+pub const DISH_DEPTH = 0.10
+pub const PI = 3.14159265
+
+# Travel: lean 22 deg, centre of mass 2.8 m up the axis, so each arc has radius 2.8 sin 22 = 1.0489 m.
+const COM = 2.8
+const LEAN_T = 0.37461
+const SWING = 2.44346
+const ARC_R = 1.04890
+const STEP = 1.97127
+const TRAVEL_DIR = 2.53596
+# Radius: 78 deg tilt is the most the contact allows (tilt + half-angle <= 90 deg).
+const RADIUS_LEAN = 0.97815
+const SWEEP_FROM = 3.14159265
+# Spill: the dish pours toward the camera's left.
+pub const POUR_DIR = 2.4981
+
+# The opening idle is held for HOLD extra seconds (0-12 s), long enough to see the 10 s wave twice
+# on a body that stands still. Beats are authored on story time; sway, wave and bird run on real time.
+const HOLD = 7.0
+pub fn story(t: f) -> f = max(t - HOLD, min(t, 5.0))
+
+# Beat boundaries, story time.
+const T_TRAVEL = 5.0
+const T_RADIUS = 25.0
+const T_UNFOLD = 41.0
+const T_SPILL = 58.5
+
+# atan2 as a polynomial (error under 1e-5 rad, 0.001 of a pleat): the pinned compiler's CPU
+# evaluator, which derives bounds from these functions, has no acos/atan2/atan ("entered unreachable
+# code: checked builtin atan2", crates/loft-eval/src/eval.rs:1119) and panics.
+pub fn angle_of(y: f, x: f) -> f {
+  let ax = abs(x)
+  let ay = abs(y)
+  let z = min(ax, ay) / max(max(ax, ay), 0.000001)
+  let z2 = z * z
+  let a = z * (0.9998660 + z2 * (-0.3302995 + z2 * (0.1801410 + z2 * (-0.0851330 + z2 * 0.0208351))))
+  let b = select(a, 0.5 * PI - a, ay > ax)
+  let c = select(b, PI - b, x < 0.0)
+  select(c, 0.0 - c, y < 0.0)
+}
+
+pub fn rot2(v: v2, a: f) -> v2 = [v.x * cos(a) - v.y * sin(a), v.x * sin(a) + v.y * cos(a)]
+fn heading(a: f) -> v2 = [cos(a), sin(a)]
+fn ramp(t: f, a: f, b: f) -> f = clamp((t - a) / (b - a), 0.0, 1.0)
+fn ease(t: f, a: f, b: f) -> f = smootherstep(a, b, t)
+# Integral of ramp(t, a, a + w) over time, so a rate that ramps linearly integrates to a phase.
+fn ramp_area(t: f, a: f, w: f) -> f {
+  let x = (t - a) / w
+  w * select(select(x - 0.5, 0.5 * x * x, x < 1.0), 0.0, x < 0.0)
+}
+
+pub fn travel_start() -> v2 = heading(TRAVEL_DIR) * (-4.0 * STEP)
+fn first_lean() -> v2 = heading(TRAVEL_DIR + 0.5 * PI - 0.5 * SWING)
+
+# ---- lean: (tip x, tip z, lean x, lean z); |lean| = sin(tilt) ------------------------------------
+
+fn idle_lean(t: f) -> v4 {
+  let s = travel_start()
+  [s.x, s.y, 0.0, 0.0]
+}
+
+# Each arc is centred on the ground point G under the centre of mass and scribed by the tip. Between
+# arcs the body tips over its planted point, which reflects G through the tip: consecutive arcs are
+# tangent and turn opposite ways, and every arc moves the tip by the same chord.
+fn travel_lean(t: f) -> v4 {
+  let s = travel_start()
+  let u0 = first_lean()
+  if t < 7.0 {
+    let e = ease(t, 5.0, 7.0) * LEAN_T
+    return [s.x, s.y, u0.x * e, u0.y * e]
+  }
+  let k = min(floor((t - 7.0) / 4.5), 3.0)
+  let local = t - 7.0 - 4.5 * k
+  let odd = fract(0.5 * k) > 0.25
+  let turn = select(1.0, -1.0, odd)
+  let uk = select(u0, rot2(u0, SWING) * -1.0, odd)
+  let start = s + heading(TRAVEL_DIR) * (k * STEP)
+  let centre = start + uk * ARC_R
+  let lead = rot2(uk, turn * SWING * ease(local, 0.0, 2.3))
+  let tip = centre - lead * ARC_R
+  let flip = ease(local, 2.3, 4.5)
+  let lean = LEAN_T * select(1.0 - 2.0 * flip, 1.0 - flip, k > 2.5)
+  [tip.x, tip.y, lead.x * lean, lead.y * lean]
+}
+
+fn radius_lean(t: f) -> v4 {
+  let back = -0.21 * ease(t, 28.0, 30.0)
+  let x = ramp(t, 30.0, 32.5)
+  # The fall accelerates and lands with speed: it is caught exactly, not eased.
+  let fall = x * x * (2.0 - x)
+  let held = mix(back, RADIUS_LEAN, fall)
+  let size = held * (1.0 - ease(t, 38.5, 41.0))
+  let along = heading(SWEEP_FROM + 2.0 * PI * ease(t, 32.5, 38.5))
+  [0.0, 0.0, along.x * size, along.y * size]
+}
+
+fn unfold_lean(t: f) -> v4 {
+  let wobble = 0.012 * (ease(t, 47.0, 48.5) - ease(t, 55.0, 56.5))
+  let w = rot2([wobble, 0.0], unfold_spin(t) * 0.5)
+  [0.0, 0.0, w.x, w.y]
+}
+
+fn spill_lean(t: f) -> v4 {
+  let first = 0.139 * ease(t, 58.5, 60.0)
+  let size = mix(first, 0.26, ease(t, 65.0, 67.0))
+  let along = heading(POUR_DIR + PI + 2.0 * PI * max(t - 65.0, 0.0) / 8.0)
+  [0.0, 0.0, along.x * size, along.y * size]
+}
+
+# Never perfectly still: about 1 deg, on periods (7.3 s, 11.1 s) that share nothing with the threads.
+# It fades where a beat already tilts the body, so the Radius rim keeps its 0.10 m clearance.
+fn sway(t: f, lean: v2) -> v2 {
+  let fade = 1.0 - min(length(lean) * 3.0, 1.0)
+  [sin(0.8607 * t + 0.4), sin(0.5661 * t + 1.9)] * (0.019 * fade)
+}
+
+pub fn body_lean(time: f) -> v4 {
+  let t = story(time)
+  let b = if t < T_TRAVEL { idle_lean(t) } else if t < T_RADIUS { travel_lean(t) }
+    else if t < T_UNFOLD { radius_lean(t) } else if t < T_SPILL { unfold_lean(t) } else { spill_lean(t) }
+  let w = sway(time, b.zw)
+  [b.x, b.y, b.z + w.x, b.w + w.y]
+}
+
+# ---- form: (half-angle, dish tilt, dish fill, flare) ---------------------------------------------
+
+fn rest_form(t: f) -> v4 = [HALF0, 0.0, 1.0, 0.0]
+
+fn unfold_form(t: f) -> v4 {
+  let open = ease(t, 45.0, 48.5) - ease(t, 55.0, 58.5)
+  let flare = ramp(t, 41.0, 44.0) - ramp(t, 47.0, 48.5)
+  [mix(HALF0, HALF_DISC, open), 0.0, 1.0, flare]
+}
+
+fn spill_form(t: f) -> v4 {
+  let tilt = 0.61 * (ease(t, 60.0, 62.0) - ease(t, 64.5, 66.5))
+  [HALF0, tilt, 1.0 - ease(t, 61.5, 64.5), 0.0]
+}
+
+pub fn body_form(time: f) -> v4 {
+  let t = story(time)
+  if t < T_UNFOLD { rest_form(t) } else if t < T_SPILL { unfold_form(t) } else { spill_form(t) }
+}
+
+# ---- spin about its own axis: the sum of three windows, so it is continuous by construction -------
+
+fn travel_spin(t: f) -> f {
+  let k = clamp(floor((t - 7.0) / 4.5), 0.0, 3.0)
+  let odd = fract(0.5 * k) > 0.25
+  let turn = select(1.0, -1.0, odd)
+  select(0.0, SWING, odd) + turn * SWING * ease(t - 7.0 - 4.5 * k, 0.0, 2.3)
+}
+
+# Rolling its rim on the air: a cone turns 1/sin(a) = 5.43 times about its axis per lap of its apex.
+fn radius_spin(t: f) -> f = -5.4258 * 2.0 * PI * ease(t, 32.5, 38.5)
+
+# 0 to 2.2 rad/s over 3.5 s, held, and back: the integral of that rate.
+fn unfold_spin(t: f) -> f = 2.2 * (ramp_area(t, 45.0, 3.5) - ramp_area(t, 55.0, 3.5))
+
+pub fn body_spin(time: f) -> f = travel_spin(story(time)) + radius_spin(story(time)) + unfold_spin(story(time))
+
+# Pleat wave: one crest climbs tip to rim every 10 s, racing (0.83 Hz) in the Unfolding wind-up.
+pub fn wave_phase(time: f) -> f = 0.1 * time + 0.73 * (ramp_area(story(time), 41.0, 3.0) - ramp_area(story(time), 47.0, 1.5))
+
+pub fn pool_level(time: f) -> f = mix(-0.05, 0.10, ease(story(time), 62.0, 65.0))
+pub fn pour(time: f) -> f = ease(story(time), 61.5, 62.0) * (1.0 - ease(story(time), 64.0, 64.5))
+
+# The bird circles 8.5 m up and passes straight over the first dish at t = 2.5 s.
+pub fn bird_at(t: f) -> rgb {
+  let s = travel_start()
+  let a = 2.0 * PI * (t - 2.5) / 18.0
+  [s.x - 5.0 + 5.0 * cos(a), 8.5, s.y + 5.0 * sin(a)]
+}
+
+# ---- the travel groove: arc k for the floor ------------------------------------------------------
+
+# Returns (centre x, centre z, start angle, swept signed angle) of arc k at time t.
+pub fn groove_arc(k: f, time: f) -> v4 {
+  let t = story(time)
+  let u0 = first_lean()
+  let odd = fract(0.5 * k) > 0.25
+  let turn = select(1.0, -1.0, odd)
+  let uk = select(u0, rot2(u0, SWING) * -1.0, odd)
+  let centre = travel_start() + heading(TRAVEL_DIR) * (k * STEP) + uk * ARC_R
+  let swept = turn * SWING * ease(t - 7.0 - 4.5 * k, 0.0, 2.3)
+  [centre.x, centre.y, angle_of(0.0 - uk.y, 0.0 - uk.x), swept]
+}
+pub const GROOVE_R = 1.04890
