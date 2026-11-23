@@ -50,6 +50,69 @@ def diff(p, q, box=None):
     print(f"diff {p} vs {q} {box}: mean {d.mean():.3f}/255, max {d.max():.0f}, px>4: {(d.max(-1) > 4).mean() * 100:.2f}%")
 
 
+def game(beauty, ids, body=(28, 28, 28), dish=(113, 60, 88)):
+    """Body extent, luminance of body / ground / dish, stain profile and accent split by height, from an id AOV."""
+    a = load(beauty)
+    ida = np.asarray(Image.open(ids))[..., :3]
+    mb = np.all(ida == body, -1)
+    md = np.all(ida == dish, -1)
+    counts = {}
+    for c, n in zip(*np.unique(ida.reshape(-1, 3), axis=0, return_counts=True)):
+        counts[tuple(int(x) for x in c)] = int(n)
+    big = sorted(counts.items(), key=lambda t: -t[1])[:2]
+    mg = np.zeros_like(mb)
+    for c, _ in big:
+        if c != body:
+            mg |= np.all(ida == c, -1)
+    rows = np.nonzero(mb.any(1))[0]
+    rows_all = np.nonzero((mb | md).any(1))[0]
+    H = a.shape[0]
+    print(f"body rows {rows.min()}..{rows.max()} (with dish {rows_all.min()}..{rows_all.max()}): {(rows_all.max() - rows_all.min() + 1) / H * 100:.1f}% of frame height")
+    L = lum(a)
+    print(f"luminance (sRGB-weighted mean): body {L[mb].mean():.3f} (lit half {np.percentile(L[mb], 75):.3f}), ground {L[mg].mean():.3f}, dish {L[md].mean() if md.any() else float('nan'):.3f}")
+    # profile along the body, tip to rim, in 12 bands of the body's own height
+    tip, top = rows.max(), rows.min()
+    prof = []
+    for k in range(12):
+        y0 = int(tip - (k + 1) * (tip - top) / 12); y1 = int(tip - k * (tip - top) / 12)
+        m = mb.copy(); m[:y0] = False; m[y1 + 1:] = False
+        prof.append(round(float(L[m].mean()), 3) if m.any() else None)
+    print("body luminance by twelfths, tip first:", prof)
+    h, s, v = hsv(a)
+    sat = (s > 0.55) & (v > 0.3)
+    band = sat & ((h <= 30) | (h >= 340))
+    print(f"strongly saturated px: {int(sat.sum())}, in 340-30 deg: {int(band.sum())} ({band.sum() / max(sat.sum(), 1) * 100:.2f}%); on body {int((sat & mb).sum())}, elsewhere {int((sat & ~mb).sum())}")
+
+
+def lag(d, start, fps, cx=320, dish=(320, 190, 40)):
+    """Seed (bright blob) and its reflection (mid-grey blob inside the dark dish): times each crosses column cx."""
+    import glob
+    fs = sorted(glob.glob(f"{d}/frame_*.png"))
+    seed, refl = [], []
+    X, Y = np.meshgrid(np.arange(640), np.arange(400))
+    inside = (X - dish[0]) ** 2 + (Y - dish[1]) ** 2 < (dish[2] - 6) ** 2
+    for i, f in enumerate(fs):
+        L = lum(load(f))
+        t = start + i / fps
+        b = L > 0.8
+        near = np.zeros_like(b)
+        if b.sum() > 20:
+            sx, sy = X[b].mean(), Y[b].mean()
+            seed.append((t, sx))
+            near = (X - sx) ** 2 + (Y - sy) ** 2 < 45 ** 2
+        r = inside & (L > 0.25) & (L < 0.7) & ~near
+        if r.sum() > 8:
+            refl.append((t, X[r].mean()))
+    def cross(tr):
+        for (t0, x0), (t1, x1) in zip(tr, tr[1:]):
+            if (x0 - cx) * (x1 - cx) <= 0 and x1 != x0:
+                return t0 + (cx - x0) / (x1 - x0) * (t1 - t0)
+    a, b = cross(seed), cross(refl)
+    print(f"seed frames {len(seed)}, reflection frames {len(refl)}; seed crosses x={cx} at t={a}, reflection at t={b}; lag = {None if a is None or b is None else round(b - a, 3)} s")
+    if refl:
+        print("  reflection track:", [(round(t, 2), round(x, 1)) for t, x in refl[:: max(1, len(refl) // 8)]])
+
+
 if __name__ == "__main__":
     cmd, *args = sys.argv[1:]
     if cmd == "accent":
@@ -57,5 +120,9 @@ if __name__ == "__main__":
             accent(p)
     elif cmd == "region":
         region(args[0], tuple(int(x) for x in args[1:5]))
+    elif cmd == "game":
+        game(args[0], args[1])
+    elif cmd == "lag":
+        lag(args[0], float(args[1]), float(args[2]))
     elif cmd == "diff":
         diff(args[0], args[1], tuple(int(x) for x in args[2:6]) if len(args) > 2 else None)

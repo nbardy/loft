@@ -20,14 +20,14 @@ param rows: f = 800.0 in 100.0..4000.0
 
 
 fn eye() -> p3@World {
-  if view == 1 { return [0.3, 3.85, 1.85]@World }
+  if view == 1 { return [0.25, 3.55, 1.42]@World }
   if view == 2 { return [0.0, 12.0, 0.6]@World }
   if view == 3 { return [0.55, 0.85, 2.3]@World }
   [0.0, 6.2, 8.6]@World
 }
 
 fn target() -> p3@World {
-  if view == 1 { return [0.0, 3.35, 0.62]@World }
+  if view == 1 { return [0.0, 3.3, 0.6]@World }
   if view == 2 { return [0.0, 0.0, 0.0]@World }
   if view == 3 { return [0.0, 0.55, 0.1]@World }
   [0.0, 2.05, 0.0]@World
@@ -176,8 +176,8 @@ const HS_REST = 0.0025          # shingle edge height at the rim, closed
 const HS_WAVE = 0.007           # at the crest
 
 const CHALK = [0.40, 0.43, 0.37]
-const RUST = [0.15, 0.085, 0.055]
-const SOOT = [0.025, 0.022, 0.02]
+const RUST = [0.105, 0.068, 0.05]
+const SOOT = [0.012, 0.011, 0.01]
 const ORANGE = [0.82, 0.11, 0.025]
 
 fn cap(p: rgb, a: rgb, b: rgb, r: f) -> f {
@@ -280,8 +280,11 @@ fn skin(q: rgb, nl: rgb, vl: rgb, sh: v4, t: f, fp: f) -> v4 {
   # Knife pleat: orange gap floor [0, g), a chalk face rising to the free edge, a shadowed cliff before the next gap.
   let lift = mix(HS_REST, HS_WAVE, o) * sin(ALPHA0) / sa
   var orange = band(uu, fu, g)
-  var cliff = band(uu - 0.94, fu, 0.06) * (0.5 + 0.5 * o)
-  var slope = select(0.0, lift / (0.01 * (1.0 - g)), u >= g) * fine
+  var cliff = band(uu - 0.94, fu, 0.06) * (0.7 + 0.3 * o)
+  # Attempt 3 read as flat stripes with orange lines: the tilt alone is too weak to show a fold. Each face is
+  # also darker where it tucks under the previous edge and lighter at its own lifted edge (doubled slope).
+  var slope = select(0.0, 2.0 * lift / (0.01 * (1.0 - g)), u >= g) * fine
+  let relief = mix(0.95, select(0.8, mix(0.78, 1.07, (u - g) / max(1.0 - g, 0.05)), u >= g), fine)
   if look == 1 {
     # Accordion: walls only 11 deg off radial, an orange line at each valley, deep shade either side of it.
     orange = band(uu - 0.5 + 0.5 * G_REST, fu, G_REST)
@@ -296,13 +299,13 @@ fn skin(q: rgb, nl: rgb, vl: rgb, sh: v4, t: f, fp: f) -> v4 {
   # Chalk varies a little pleat to pleat (fades when filtered).
   let idx = floor(uu)
   let jitter = 1.0 + 0.08 * (hash3(i32(idx), 7, 3) - 0.5) * fine
-  let chalk = CHALK * jitter
+  let chalk = CHALK * (jitter * select(relief, 1.0, look == 3))
   # Stain: wicked up to a third of the height, rust going to soot at the tip, with a darker tide line.
   let qs = [q.x * cos(sh.x) - q.z * sin(sh.x), q.y, q.x * sin(sh.x) + q.z * cos(sh.x)]
-  let line = 0.333 + 0.035 * (vnoise(qs * 2.3) * 2.0 - 1.0) + 0.02 * (hash3(i32(idx), 11, 5) - 0.5) * fine
+  let line = 0.40 + 0.035 * (vnoise(qs * 2.3) * 2.0 - 1.0) + 0.02 * (hash3(i32(idx), 11, 5) - 0.5) * fine
   let st = 1.0 - smoothstep(line - 0.045, line + 0.006, s)
   let tide = exp(-pow((s - line + 0.01) / 0.012, 2.0))
-  var stain = mix(SOOT, RUST, pow(smoothstep(0.0, 1.0, s / line), 1.6))
+  var stain = mix(SOOT, RUST, pow(smoothstep(0.0, 1.0, s / line), 2.2))
   stain = mix(stain, RUST * 0.55, tide * 0.6)
   if look == 3 { stain = select(RUST, SOOT, s < 0.12) }
   # The inside of the fold never touched the soil: the orange runs on, unstained, through the black tip.
@@ -378,7 +381,7 @@ lobe late_mirror(at: rgb, past: f, n: rgb, v: rgb, l: rgb) {
   if dot(l, l) > 0.5 { return v4(rgb(0.0), 1.0) }
   let r = normalize(n * (2.0 * dot(n, v)) - v)
   let sun = normalize(SUN)
-  var c = sky_dome(r) + [1.0, 0.85, 0.6] * (pow(max(dot(r, sun), 0.0), 500.0) * 5.0)
+  var c = sky_dome(r) * 0.8 + [1.0, 0.85, 0.6] * (pow(max(dot(r, sun), 0.0), 500.0) * 5.0)
   let ts = hit_sphere(at, r, seed_at(past), SEED_R)
   if ts > 0.0 { c = [0.80, 0.78, 0.70] * 1.4 }
   let hb = hit_body(at, r, past)
@@ -387,7 +390,7 @@ lobe late_mirror(at: rgb, past: f, n: rgb, v: rgb, l: rgb) {
     let lit = 0.45 + 0.9 * max(dot(normalize(at + r * hb.x - tip_at(pose(past)) - axis_of(pose(past)) * (hb.y * 3.99)), sun), 0.0)
     c = chalk * lit
   }
-  let fres = 0.10 + 0.5 * pow(1.0 - max(dot(n, v), 0.0), 5.0)
+  let fres = 0.08 + 0.55 * pow(1.0 - max(dot(n, v), 0.0), 5.0)
   v4(c * fres, 1.0)
 }
 
@@ -421,7 +424,7 @@ fn black_sdf(p: p3@World, t: f) -> f {
 }
 
 # ---- ground, kinds, camera, schedule
-const MUD = [0.15, 0.13, 0.105]
+const MUD = [0.10, 0.088, 0.072]
 const GROOVE_R = 0.016
 
 kind Auncel @World () {
@@ -441,7 +444,7 @@ kind Thread @World (i: u) {
   }
   material(p, n) {
     let d = thread_pair(coords(p), i, time)
-    ggx(select([0.05, 0.04, 0.035], [0.09, 0.055, 0.04], d.y < d.x), 0.55, 0.0)
+    ggx(select([0.05, 0.04, 0.035], [0.055, 0.035, 0.028], d.y < d.x), 0.75, 0.0)
   }
 }
 
@@ -459,7 +462,7 @@ kind Seed @World () {
 }
 
 # Distance from w to the grooves already cut: arc k only as far as it has been swept, and its end pits.
-# Written with cross products, not an angle, so the field keeps a proven Lipschitz bound of 1.
+# Written with cross products, not an angle.
 fn groove(w: rgb, t: f) -> f {
   var d = 8.0
   for k in 0..3 {
@@ -491,7 +494,8 @@ fn mud(p: p3@World) -> Bsdf {
 # The near floor, 6 m by 4 m round the walk, carries the grooves; the far floor is a plain slab with a hole,
 # so the groove is not evaluated over 60 m when bounds are derived.
 kind Ground @World () {
-  trace(p) {
+  # Unproved: the groove is 1-Lipschitz, but its select on time and on the sector costs the derived proof.
+  trace(p) = unproved(step_scale: 0.9) {
     let w = coords(p)
     let slab = max(max(abs(w.x) - 3.0, abs(w.z) - 2.0), max(w.y, -w.y - 0.5))
     select(slab, max(slab, -groove(w, time)), act == 1)
@@ -513,6 +517,8 @@ build {
   emit Auncel()
   build for i in 0..36 { emit Thread(i: i) }
   emit Black()
+  # A dull overcast: the black must read black, and the chalk must stand off a quiet ground.
+  emit Sky(zenith: [0.30, 0.31, 0.32], horizon: [0.43, 0.42, 0.40])
   emit Seed()
   emit Ground()
   emit Far()

@@ -40,5 +40,47 @@ b2)
   f game_spill 2 0 0 34
   echo "b2 total: $(( $(date +%s) - start )) s"
   ;;
+b3)
+  start=$(date +%s)
+  F() { $L --set act=$2 --set view=$3 --set look=0 --set rows=800 render $S --out "$O/$1.png" --size 1280x800 --time $4 >/dev/null; }
+  F game_t1 0 0 1.0
+  F game_t5 0 0 5.0
+  $L --set act=0 --set view=0 --set rows=800 render $S --out "$O/game_t1_id.png" --size 1280x800 --time 1.0 --aov id >/dev/null || echo "id aov failed"
+  F close_t2 0 1 2.0
+  F close_t12 0 1 12.0
+  F close_t7 0 1 7.0
+  F close_t8 0 1 8.3
+  F top_t4 0 2 4.0
+  F tip_t1 0 3 1.5
+  echo "stills: $(( $(date +%s) - start )) s"
+  c clip4 0 0 0 0 4 12 640x400 400
+  echo "b3 total: $(( $(date +%s) - start )) s"
+  ;;
+b4)
+  start=$(date +%s)
+  F() { $L --set act=$2 --set view=$3 --set look=0 --set rows=800 render $S --out "$O/$1.png" --size 1280x800 --time $4 >/dev/null; }
+  F game_t1 0 0 1.0
+  F game_t5 0 0 5.0
+  $L --set act=0 --set view=0 --set rows=800 render $S --out "$O/game_id.png" --size 1280x800 --time 1.0 --aov id >/dev/null
+  F close_t2 0 1 2.0
+  F close_t12 0 1 12.0
+  F close_t7 0 1 7.0
+  F close_t8 0 1 8.3
+  F top_t4 0 2 4.0
+  F tip_t1 0 3 1.5
+  echo "stills: $(( $(date +%s) - start )) s"
+  c idle_game 0 0 0 0 120 12 640x400 400
+  echo "idle clip: $(( $(date +%s) - start )) s"
+  c lag_top 0 2 0 1.0 108 24 640x400 400
+  echo "b4 total: $(( $(date +%s) - start )) s"
+  ;;
+b5)
+  start=$(date +%s)
+  $L --set act=1 --set view=2 --set rows=800 render $S --out "$O/top_t20.png" --size 1280x800 --time 20 >/dev/null
+  c travel_game 1 0 0 0 240 12 640x400 400
+  echo "travel game: $(( $(date +%s) - start )) s"
+  c travel_top 1 2 0 0 120 6 640x400 400
+  echo "b5 total: $(( $(date +%s) - start )) s"
+  ;;
 *) echo "unknown batch $B"; exit 64 ;;
 esac
