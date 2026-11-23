@@ -153,7 +153,8 @@ pub fn link(b: &Bundle) -> Result<Linked<'_>, LinkError> {
     Ok(Linked { bundle: b, execution, steps, passes })
 }
 
-/// Initializers name top-level compute or mips passes, each at most once.
+/// Initializers name top-level passes, each at most once: a compute or mips pass, or, on the tick clock, a loop of
+/// them.
 fn stages(b: &Bundle, exec: &Execution) -> Result<BTreeMap<PassId, Stage>, LinkError> {
     let mut out = BTreeMap::new();
     for init in &exec.initializers {
@@ -167,15 +168,26 @@ fn stages(b: &Bundle, exec: &Execution) -> Result<BTreeMap<PassId, Stage>, LinkE
             return Err(refused());
         }
         for &id in &init.passes {
-            let initial = b.passes.iter().any(|p| {
-                p.id == id && matches!(p.run, PassRun::Compute { .. } | PassRun::GenerateMips { .. })
-            });
-            if !initial || out.insert(id, stage.clone()).is_some() {
+            let Some(named) = b.passes.iter().find(|p| p.id == id) else { return Err(refused()) };
+            if !stage_pass(named, &stage, &mut out) {
                 return Err(refused());
             }
         }
     }
     Ok(out)
+}
+
+/// Give `p` its stage. `repeat(n) on tick { … }` (metaengine §1c) names a loop, and every pass inside it takes the
+/// loop's stage: the first S0 draft staged only top-level passes, so that example could not be linked at all.
+/// Load and dirty initializers still name single passes, which is all the present runner executes for them.
+fn stage_pass(p: &PassDecl, stage: &Stage, out: &mut BTreeMap<PassId, Stage>) -> bool {
+    match &p.run {
+        PassRun::Compute { .. } | PassRun::GenerateMips { .. } => out.insert(p.id, stage.clone()).is_none(),
+        PassRun::PassLoop { body, .. } if matches!(stage, Stage::Tick) => {
+            body.iter().all(|child| stage_pass(child, stage, out))
+        }
+        _ => false,
+    }
 }
 
 struct Linker<'b, 'e> {

@@ -18,7 +18,7 @@ fn compute(id: u32, bindings: &[(u8, u32, u32, BindAccess)]) -> PassDecl {
     }
 }
 
-/// A tick-clocked solver pass inside a loop, a frame pass with a buffer view, and an indexed raster pass.
+/// A tick-clocked solver pass, a frame loop whose pass has a buffer view, and an indexed raster pass.
 fn bundle() -> Bundle {
     let exec = Execution {
         initializers: vec![Initializer { name: "solver".into(), passes: vec![PassId(0)], clock: Clock::Tick, image: None }],
@@ -55,6 +55,29 @@ fn links_steps_stages_views_and_draws() {
     assert_eq!(linked.passes[&PassId(2)].slots[0].view, Some((16, 32)));
     assert!(linked.passes[&PassId(3)].additive);
     assert!(matches!(&linked.passes[&PassId(3)].work, Work::Draws { index, .. } if index == &[Some(loft_std::linked::IndexWidth::U16)]));
+}
+
+/// The same bundle with one initializer that names the loop (pass 1) instead of a single pass.
+fn looped(clock: Clock) -> Bundle {
+    let mut b = bundle();
+    let exec = Execution {
+        initializers: vec![Initializer { name: "solver".into(), passes: vec![PassId(1)], clock, image: None }],
+        additive: vec![],
+        ranges: vec![],
+    };
+    b.tables[3] = exec.table().expect("a non-empty descriptor");
+    b
+}
+
+/// `repeat(n) on tick { … }` stages every pass inside the loop. Catches a link that stages only top-level passes,
+/// which refuses the design's own solver example. A load initializer still cannot name a loop.
+#[test]
+fn a_tick_initializer_stages_a_whole_loop() {
+    let b = looped(Clock::Tick);
+    let linked = link(&b).expect("a tick loop links");
+    assert_eq!(linked.passes[&PassId(2)].stage, Stage::Tick);
+    assert_eq!(linked.passes[&PassId(0)].stage, Stage::Frame);
+    assert_eq!(link(&looped(Clock::Load)).err(), Some(LinkError::Initializer("solver".into())));
 }
 
 #[test]
