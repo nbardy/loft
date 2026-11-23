@@ -9,6 +9,7 @@ pub mod stepping;
 pub mod bundle;
 pub mod error;
 pub mod frame;
+pub mod linked;
 pub mod mips;
 
 /// Run `prepare` on its own thread; the runner keeps threads out of its own crate.

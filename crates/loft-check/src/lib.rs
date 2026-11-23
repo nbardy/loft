@@ -10,6 +10,7 @@ pub mod quant;
 mod reason;
 pub mod references;
 pub mod source;
+pub mod typed;
 pub mod world;
 
 pub use prog::{FINITE_DIFF_STEP, Prog, TWIN_LIGHT, finite_diff_parameter, kind_space, pose_field, unit};
