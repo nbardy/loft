@@ -144,7 +144,8 @@ fn untilt(q: rgb, lean: v2) -> rgb {
 fn tip_at(ps: v4) -> rgb = [ps.x, TIP, ps.y]
 fn axis_of(ps: v4) -> rgb = untilt([0.0, 1.0, 0.0], [-ps.z, -ps.w])
 
-# atan2 for traced fields: the bound evaluator has no interval rule for the atan2 builtin (it panics).
+# atan2 without the builtin: the bound evaluator has no interval rule for atan2 and panics if a trace reaches it
+# (eval.rs:1119). Only the shading uses it now, but the pleat angle once lived in the trace.
 # Polynomial atan on [0, 1] (error 1e-5 rad, 8 microns at the rim) with the quadrant folded back by select.
 fn ang2(y: f, x: f) -> f {
   let ax = abs(x)
@@ -288,7 +289,7 @@ fn skin(q: rgb, nl: rgb, vl: rgb, sh: v4, t: f, fp: f) -> v4 {
   if look == 1 {
     # Accordion: walls only 11 deg off radial, an orange line at each valley, deep shade either side of it.
     orange = band(uu - 0.5 + 0.5 * G_REST, fu, G_REST)
-    cliff = 0.55 * (1.0 - band(uu - 0.25, fu, 0.5) * 0.0) * (1.0 - orange)
+    cliff = 0.55 * (1.0 - orange)
     slope = select(-2.5, 2.5, u < 0.5) * fine
   }
   if look == 3 {
