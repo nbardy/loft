@@ -462,7 +462,8 @@ kind Seed @World () {
 }
 
 # Distance from w to the grooves already cut: arc k only as far as it has been swept, and its end pits.
-# Written with cross products, not an angle.
+# Only min, max and smooth functions of time: the field keeps a proven Lipschitz bound of 1. Outside the swept
+# wedge the distance to the circle is raised to the distance to the wedge's edge, a lower bound on the true one.
 fn groove(w: rgb, t: f) -> f {
   var d = 8.0
   for k in 0..3 {
@@ -473,9 +474,11 @@ fn groove(w: rgb, t: f) -> f {
     let s1 = dir2(a.z + 3.14159265 + a.w * SWING * swept(k, t))
     let c0 = (s0.x * rel.y - s0.y * rel.x) * a.w
     let c1 = (rel.x * s1.y - rel.y * s1.x) * a.w
-    let inside = c0 >= 0.0 && c1 >= 0.0 && dot(rel, s0 + s1) > 0.0
-    let flat = select(min(length(rel - s0 * ARC_R), length(rel - s1 * ARC_R)), abs(length(rel) - ARC_R), inside)
-    d = min(d, select(8.0, length([flat, w.y]) - GROOVE_R, t >= 2.0 + STRIDE_T * f32(k)))
+    let on = max(abs(length(rel) - ARC_R), -min(c0, c1))
+    let flat = min(on, min(length(rel - s0 * ARC_R), length(rel - s1 * ARC_R)))
+    # An arc not yet begun is pushed 8 m away.
+    let later = 8.0 * (1.0 - smoothstep(1.9 + STRIDE_T * f32(k), 2.0 + STRIDE_T * f32(k), t))
+    d = min(d, length([flat, w.y]) - GROOVE_R + later)
   }
   d
 }
@@ -491,22 +494,11 @@ fn mud(p: p3@World) -> Bsdf {
   ggx(mix(mix(MUD * tone, MUD * 0.4, crack), [0.035, 0.026, 0.02], scored), 0.95, 0.0)
 }
 
-# The near floor, 6 m by 4 m round the walk, carries the grooves; the far floor is a plain slab with a hole,
-# so the groove is not evaluated over 60 m when bounds are derived.
 kind Ground @World () {
-  # Unproved: the groove is 1-Lipschitz, but its select on time and on the sector costs the derived proof.
-  trace(p) = unproved(step_scale: 0.9) {
-    let w = coords(p)
-    let slab = max(max(abs(w.x) - 3.0, abs(w.z) - 2.0), max(w.y, -w.y - 0.5))
-    select(slab, max(slab, -groove(w, time)), act == 1)
-  }
-  material(p, n) = mud(p)
-}
-
-kind Far @World () {
   trace(p) {
     let w = coords(p)
-    max(max(max(abs(w.x), abs(w.z)) - 60.0, max(w.y, -w.y - 0.5)), -max(abs(w.x) - 3.0, abs(w.z) - 2.0))
+    let slab = max(max(abs(w.x), abs(w.z)) - 60.0, max(w.y, -w.y - 0.5))
+    select(slab, max(slab, -groove(w, time)), act == 1)
   }
   material(p, n) = mud(p)
 }
@@ -521,13 +513,12 @@ build {
   emit Sky(zenith: [0.30, 0.31, 0.32], horizon: [0.43, 0.42, 0.40])
   emit Seed()
   emit Ground()
-  emit Far()
 }
 
 schedule Auncel {
   use_camera(Main)
-  cull_indirect(Auncel, Thread, Black, Seed, Ground, Far)
-  render_bundle(Vis64) { draw_indirect(Auncel, Thread, Black, Seed, Ground, Far) }
+  cull_indirect(Auncel, Thread, Black, Seed, Ground)
+  render_bundle(Vis64) { draw_indirect(Auncel, Thread, Black, Seed, Ground) }
   find_shadow_map(Auncel, Thread, Seed, size: 2048)
   tile_classify(Vis64, tile: 8)
   shade_tiles(Vis64, light: sun_sky, sun: [-0.5, 0.62, 0.6])

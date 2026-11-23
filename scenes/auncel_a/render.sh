@@ -82,5 +82,55 @@ b5)
   c travel_top 1 2 0 0 120 6 640x400 400
   echo "b5 total: $(( $(date +%s) - start )) s"
   ;;
+b6)
+  start=$(date +%s)
+  c radius_game 2 0 0 2.0 144 12 640x400 400
+  echo "radius: $(( $(date +%s) - start )) s"
+  c unfold_game 2 0 0 14.0 168 12 640x400 400
+  echo "b6 total: $(( $(date +%s) - start )) s"
+  ;;
+b7)
+  start=$(date +%s)
+  c spill_game 2 0 0 28.0 144 12 640x400 400
+  echo "spill: $(( $(date +%s) - start )) s"
+  c spill_top 2 2 0 36.5 96 24 640x400 400
+  F() { $L --set act=2 --set view=$2 --set look=0 --set rows=800 render $S --out "$O/$1.png" --size 1280x800 --time $3 >/dev/null; }
+  F top_radius 2 8.0
+  F top_unfold 2 21.0
+  F game_radius 0 8.0
+  F game_unfold 0 21.0
+  F game_spill 0 37.0
+  echo "b7 total: $(( $(date +%s) - start )) s"
+  ;;
+b8)
+  start=$(date +%s)
+  c crawl_look2 0 0 2 0 24 12 640x400 400
+  c close_wave 0 1 0 0 120 12 640x400 400
+  echo "small clips: $(( $(date +%s) - start )) s"
+  c hero_idle 0 0 0 0 100 10 1280x800 800
+  echo "b8 total: $(( $(date +%s) - start )) s"
+  ;;
+b9)
+  start=$(date +%s)
+  $L --set act=0 --set view=0 --set rows=800 render $S --out "$O/game_final.png" --size 1280x800 --time 1.0 >/dev/null
+  $L --set act=0 --set view=0 --set rows=800 render $S --out "$O/game_final_id.png" --size 1280x800 --time 1.0 --aov id >/dev/null
+  $L --set act=1 --set view=2 --set rows=800 render $S --out "$O/top_t20.png" --size 1280x800 --time 20 >/dev/null
+  c hero_idle 0 0 0 0 100 10 1280x800 800
+  echo "hero: $(( $(date +%s) - start )) s"
+  c travel_game 1 0 0 0 240 12 640x400 400
+  echo "b9 total: $(( $(date +%s) - start )) s"
+  ;;
+b10)
+  start=$(date +%s)
+  c boss_game 2 0 0 0 480 12 640x400 400
+  echo "b10 total: $(( $(date +%s) - start )) s"
+  ;;
+b11)
+  start=$(date +%s)
+  $L --set act=1 --set view=2 --set rows=800 render $S --out "$O/top_t20.png" --size 1280x800 --time 20 >/dev/null
+  c travel_game 1 0 0 0 240 12 640x400 400
+  c travel_top 1 2 0 0 120 6 640x400 400
+  echo "b11 total: $(( $(date +%s) - start )) s"
+  ;;
 *) echo "unknown batch $B"; exit 64 ;;
 esac

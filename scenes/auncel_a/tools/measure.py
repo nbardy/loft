@@ -113,6 +113,39 @@ def lag(d, start, fps, cx=320, dish=(320, 190, 40)):
         print("  reflection track:", [(round(t, 2), round(x, 1)) for t, x in refl[:: max(1, len(refl) // 8)]])
 
 
+def arcs(path, eye=(0.0, 12.0, 0.6), at=(0.0, 0.0, 0.0), fov=38.0):
+    """Unproject dark groove pixels of a top still to the ground plane and fit one circle per predicted arc."""
+    a = load(path)
+    H, W = a.shape[:2]
+    L = lum(a)
+    e, t = np.array(eye), np.array(at)
+    f = (t - e) / np.linalg.norm(t - e)
+    r = np.cross(f, [0, 1, 0]); r /= np.linalg.norm(r)
+    u = np.cross(r, f)
+    k = (H / 2) / np.tan(np.radians(fov) / 2)
+    ys, xs = np.nonzero(L < 0.09)
+    d = f[None] + r[None] * ((xs - W / 2) / k)[:, None] + u[None] * (-(ys - H / 2) / k)[:, None]
+    s = -e[1] / d[:, 1]
+    P = e[None] + d * s[:, None]
+    X, Z = P[:, 0], P[:, 2]
+    pred = [(-1.192424, 0.350785), (0.022730, -0.350784), (1.237883, 0.350785)]
+    R0 = 0.701569
+    dist = np.stack([np.abs(np.hypot(X - cx, Z - cz) - R0) for cx, cz in pred])
+    near = dist.min(0) < 0.05
+    lab = dist.argmin(0)
+    for i, (cx, cz) in enumerate(pred):
+        m = near & (lab == i)
+        if m.sum() < 30:
+            print(f"arc {i}: only {int(m.sum())} groove pixels"); continue
+        x, z = X[m], Z[m]
+        A = np.stack([2 * x, 2 * z, np.ones_like(x)], 1)
+        sol, *_ = np.linalg.lstsq(A, x * x + z * z, rcond=None)
+        c = sol[:2]; rad = np.sqrt(sol[2] + c @ c)
+        err = np.hypot(x - c[0], z - c[1]) - rad
+        ang = np.degrees(np.ptp(np.unwrap(np.arctan2(z - c[1], x - c[0]))))
+        print(f"arc {i}: {int(m.sum())} px, centre ({c[0]:.3f}, {c[1]:.3f}) vs predicted ({cx:.3f}, {cz:.3f}), radius {rad:.3f} vs {R0:.3f}, rms error {np.sqrt((err ** 2).mean()) * 1000:.1f} mm, spans {ang:.0f} deg")
+
+
 if __name__ == "__main__":
     cmd, *args = sys.argv[1:]
     if cmd == "accent":
@@ -124,5 +157,7 @@ if __name__ == "__main__":
         game(args[0], args[1])
     elif cmd == "lag":
         lag(args[0], float(args[1]), float(args[2]))
+    elif cmd == "arcs":
+        arcs(args[0])
     elif cmd == "diff":
         diff(args[0], args[1], tuple(int(x) for x in args[2:6]) if len(args) > 2 else None)
