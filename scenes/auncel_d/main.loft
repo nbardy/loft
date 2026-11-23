@@ -382,8 +382,9 @@ law string(th: Thread, dt) writes th.{ax, ay, az, x1, y1, z1, u1, v1, w1, x2, y2
     p1 = p1 - pull(a, p1, 0.0, 1.0, seg)
   }
   # Follow-the-leader fix-up: under the Radius and the spin the weighted passes alone left 2-10%
-  # stretch (attempt 08). It only shortens, so slack survives.
-  for k in 0..2 {
+  # stretch (attempt 08). It only shortens, so slack survives. Six rounds, not two: in the Radius the
+  # strings drape over the lying cone, and two rounds left them 7-23% long (attempt 11).
+  for k in 0..6 {
     p1 = a + (p1 - a) * shorten(length(p1 - a), seg)
     p2 = p1 + (p2 - p1) * shorten(length(p2 - p1), seg)
     p3 = p2 + (p3 - p2) * shorten(length(p3 - p2), seg)

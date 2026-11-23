@@ -25,3 +25,4 @@ shot() {
 }
 START="--set cam_ex=6.483 --set cam_ey=6 --set cam_ez=3.511 --set cam_ax=6.483 --set cam_ay=1.7 --set cam_az=-4.489 --set cam_fov=0.64"
 RIM="--set cam_ex=6.483 --set cam_ey=4.6 --set cam_ez=-1.3 --set cam_ax=6.483 --set cam_ay=3.45 --set cam_az=-4.2 --set cam_fov=0.6"
+SWEEP="--set cam_ex=1.5 --set cam_ey=2.6 --set cam_ez=6.0 --set cam_ax=-0.6 --set cam_ay=0.7 --set cam_az=-0.6 --set cam_fov=0.85"
