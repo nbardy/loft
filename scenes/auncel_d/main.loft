@@ -3,7 +3,7 @@
 use stdlib::materials::bsdf::{lambert, ggx, emit_lobe}
 use stdlib::noise::value::{vnoise, fbm2}
 use stdlib::sdf::solid::{capsule, sphere, box_sdf}
-use self::timeline::{SLANT, HALF0, PLEATS, PI, body_lean, body_form, body_spin, wave_phase, pool_level, pour, bird_at, groove_arc, GROOVE_R, angle_of}
+use self::timeline::{SLANT, HALF0, PLEATS, PI, POUR_DIR, body_lean, body_form, body_spin, wave_phase, pool_level, pour, bird_at, groove_arc, GROOVE_R, angle_of}
 use self::body::{body_axis, body_e1, body_e2, apex, rim_centre, wave_open, meridian, axis_angle, shell_dist, rib, pleat_footprint, dish_normal, bowl_dist, black_dist, lip}
 use self::late::{black_surface}
 
@@ -25,10 +25,10 @@ param detail: f = 1.0
 param arena: f = 0.0
 
 const SUN = [0.4507, 0.6210, 0.6410]
-const CHALK = [0.50, 0.53, 0.48]
+const CHALK = [0.44, 0.48, 0.42]
 const HAIRLINE = [0.85, 0.16, 0.05]
 const INSIDE = [0.62, 0.12, 0.045]
-const RUST = [0.19, 0.10, 0.06]
+const RUST = [0.15, 0.085, 0.055]
 const TAR = [0.04, 0.03, 0.025]
 
 fn eye() -> rgb = [cam_ex, cam_ey, cam_ez]
@@ -62,37 +62,51 @@ fn tally(ang: f, v: f, r: f) -> f {
   max(ink, five * (1.0 - smoothstep(0.010, 0.016, slash)))
 }
 
-# Culling bounds are derived once, from the rows' build-time values; the laws then move the body up
-# to 8 m and tip it 78 deg, so the box missed every pose but the first (attempt 03: the Radius body
-# cut into pieces, then gone). `time` reaches the derivation as (-inf, inf), so sin(time) - sin(time)
-# is exactly 0 on the GPU and [-2, 2] to the interval evaluator. Added to a distance it dilates the
-# derived box by `r` without changing a pixel. (Widening the pose inputs instead made the interval
-# maths so loose that the surface "reached" 1024 m.)
-fn moving(d: f, r: f) -> f = d + 0.5 * r * (sin(time) - sin(time))
+# The pour: black falling from the low lip of the tipped dish to the floor, a time function like the body.
+fn stream(w: rgb, l: v4, f: v4, t: f) -> f {
+  let top = lip(rim_centre(l.xy, body_axis(l.zw), f.x), f.y)
+  let out = [cos(POUR_DIR), 0.0, sin(POUR_DIR)]
+  let mid = top + out * 0.22 + [0.0, -0.45, 0.0]
+  let foot = [top.x + out.x * 0.42, 0.0, top.z + out.z * 0.42]
+  let r = 0.045 * pour(t)
+  let fall = min(capsule([w.x, w.y, w.z]@World, [top.x, top.y, top.z]@World, [mid.x, mid.y, mid.z]@World, r),
+                 capsule([w.x, w.y, w.z]@World, [mid.x, mid.y, mid.z]@World, [foot.x, foot.y, foot.z]@World, r * 0.8))
+  select(1000.0, fall, pour(t) > 0.01)
+}
 
-kind Auncel @World (
-  tip_x: f = 0.0, tip_z: f = 0.0, lean_x: f = 0.0, lean_z: f = 0.0,
-  half: f = 0.18537, spin: f = 0.0, tilt: f = 0.0, fill: f = 1.0, flare: f = 0.0, wave: f = 0.0
-) {
+# The body has no row fields. Its trace reads the pose from `time`, so the compiler derives its bound once
+# and caches it; the earlier law-written pose fields made every clip frame a fresh 193k-step interval
+# search (an idle clip took 291 s for 24 frames). The interval maths cannot bound a function of time,
+# so the field is clipped to the arena box it can never leave, which is what the bound search finds.
+kind Auncel @World () {
   # The shell is an exact distance (a 2D segment distance in the generator's frame, carried by a pure
-  # rotation), so it is 1-Lipschitz in every pose. The compiler's interval derivation cannot see that:
-  # it derives L = 3.4 upright and 21 tipped, and at a step of d/L the Radius body never converged
-  # (attempt 03). So the step is declared, not derived.
+  # rotation), 1-Lipschitz in every pose, and the box is too, so the step is declared, not derived
+  # (the derivation gave L = 3.4 upright and 21 tipped; at d/L the Radius body never converged).
   trace(p) = unproved(0.85) {
     let w = coords(p)
-    let tip = [tip_x, tip_z]
-    let a = body_axis([lean_x, lean_z])
-    let q = w - apex(tip)
-    let shell = shell_dist(q, a, half, 0.02 * wave_open(meridian(q, a, half).z, wave))
-    let c = rim_centre(tip, a, half)
-    let nb = dish_normal(tilt)
-    moving(min(shell, min(bowl_dist(w, c, nb), black_dist(w, c, nb, fill))), 10.5)
+    let l = body_lean(time)
+    let f = body_form(time)
+    let a = body_axis(l.zw)
+    let q = w - apex(l.xy)
+    let shell = shell_dist(q, a, f.x, 0.02 * wave_open(meridian(q, a, f.x).z, wave_phase(time)))
+    let c = rim_centre(l.xy, a, f.x)
+    let nb = dish_normal(f.y)
+    let body = min(min(shell, stream(w, l, f, time)), min(bowl_dist(w, c, nb), black_dist(w, c, nb, f.z)))
+    max(body, box_sdf(p - [0.0, 2.15, 0.0]@World, [9.7, 2.2, 9.7]))
   }
   material(p, n) {
     let w = coords(p)
     let nn = coords(n)
-    let tip = [tip_x, tip_z]
-    let a = body_axis([lean_x, lean_z])
+    let l = body_lean(time)
+    let form = body_form(time)
+    let half = form.x
+    let tilt = form.y
+    let fill = form.z
+    let flare = form.w
+    let spin = body_spin(time)
+    let wave = wave_phase(time)
+    let tip = l.xy
+    let a = body_axis(l.zw)
     let q = w - apex(tip)
     let c = rim_centre(tip, a, half)
     let nb = dish_normal(tilt)
@@ -111,56 +125,47 @@ kind Auncel @World (
     let chalk = CHALK * select(1.0, 0.90 + 0.18 * grain, full)
     let front = 0.333 + select(0.0, 0.10 * (vnoise([cos(ang) * 3.0, sin(ang) * 3.0, v * 5.0]) - 0.5), full)
     let wicked = 1.0 - smoothstep(front - 0.025, front + 0.025, v)
-    let base = mix(chalk, mix(TAR, RUST, smoothstep(0.05, 0.30, v)), wicked)
+    # Rust at the front, darkening to tar at the tip, with a darker tide line where the wicking stopped.
+    let tide = 1.0 - 0.35 * exp(0.0 - pow((v - front) / 0.012, 2.0)) * select(0.0, 1.0, full)
+    let base = mix(chalk, mix(TAR, RUST, smoothstep(0.04, front, v)), wicked) * tide
     # Pleats: drawn only where a pixel covers less than 0.35 of one; beyond 0.6 the exact mean.
     let fp = pleat_footprint(pixel_at(w), v, half)
     let detail_on = (1.0 - smoothstep(0.35, 0.6, fp)) * select(0.0, 1.0, full)
     let x = ang * PLEATS / (2.0 * PI)
     let opened = (sin(half) - sin(HALF0)) / (1.0 - sin(HALF0))
-    let share = clamp(0.05 + 0.20 * wave_open(v, wave) + 0.30 * flare + 0.45 * sin(PI * opened), 0.0, 0.9)
-    let slit = mix(share, filtered_slit(x, share, fp), detail_on) * select(0.0, 1.0, full)
-    # A rib's surface turns across the pleat by up to 45 deg; shade that turn against the sun (the
+    let share = clamp(0.05 + (0.20 + 0.5 * flare) * wave_open(v, wave) + 0.45 * sin(PI * opened), 0.0, 0.9)
+    # The stain soaks the hairline too, so the tip stays black when the wave crest passes it.
+    let slit = mix(share, filtered_slit(x, share, fp), detail_on) * select(0.0, 1.0, full) * (1.0 - 0.8 * wicked)
+    # A rib's surface turns across the pleat by up to 42 deg, lit side to shadow side; shade that turn against the sun (the
     # field cannot carry it, see body.loft), relative to the smooth cone it replaces.
     let across = cross(a, radial)
-    let slope = 0.0 - 4.0 * pow(2.0 * fract(x) - 1.0, 3.0) * 0.25
+    let slope = 0.0 - 0.9 * (2.0 * fract(x) - 1.0)
     let turned = normalize(nn + across * slope)
     let lit = (0.25 + max(dot(turned, SUN), 0.0)) / (0.25 + max(dot(nn, SUN), 0.0))
-    # Each slit is a shadowed cavity a quarter of the pitch wide, with the hairline at its floor.
-    let cavity = mix(0.25, filtered_slit(x, 0.25, fp), detail_on)
-    let ribbed = base * mix(0.96, (0.80 + 0.20 * rib(fract(x))) * lit, detail_on) * (1.0 - 0.55 * cavity)
+    # Each slit is a shadowed cavity 0.3 of the pitch wide, with the hairline at its floor.
+    let cavity = mix(0.3, filtered_slit(x, 0.3, fp), detail_on)
+    let ribbed = base * mix(0.92, (0.65 + 0.35 * rib(fract(x))) * lit, detail_on) * (1.0 - 0.7 * cavity)
     let skin_out = mix(ribbed, HAIRLINE, slit)
     let skin_in = mix(INSIDE, INSIDE * 0.42, select(0.0, tally(ang, v, v * SLANT * sin(half)), full))
     let skin = select(skin_in, skin_out, outside)
     let bowl = select([0.09, 0.06, 0.045], [0.47, 0.49, 0.45], dot(nn, nb) < 0.0)
-    let is_black = dl <= min(ds, db) + 0.002
+    let dp = stream(w, l, form, time)
+    let is_pour = dp <= min(min(ds, db), dl) + 0.002
+    let is_black = dl <= min(ds, db) + 0.002 || is_pour
     var glow = [0.0, 0.0, 0.0]
-    if is_black && full { glow = black_surface(w, eye(), [0.0, 1.0, 0.0], time, SUN, false) }
+    if is_black && full { glow = black_surface(w, eye(), select([0.0, 1.0, 0.0], nn, is_pour), time, SUN, false) }
     let albedo = select(select(skin, bowl, db < ds), [0.006, 0.006, 0.006], is_black)
     lambert(albedo) + emit_lobe(glow)
   }
 }
 
-law pose(h: Auncel, dt) writes h.{tip_x, tip_z, lean_x, lean_z, half, spin, tilt, fill, flare, wave} {
-  let l = body_lean(time)
-  let f = body_form(time)
-  h.tip_x = l.x
-  h.tip_z = l.y
-  h.lean_x = l.z
-  h.lean_z = l.w
-  h.half = f.x
-  h.tilt = f.y
-  h.fill = f.z
-  h.flare = f.w
-  h.spin = body_spin(time)
-  h.wave = wave_phase(time)
-}
-
 # Catches the Radius over-tilt: past 90 deg - half-angle the low rim goes into the floor.
 check tip_only(h: Auncel) -> m {
-  let a = body_axis([h.lean_x, h.lean_z])
-  let c = rim_centre([h.tip_x, h.tip_z], a, h.half)
-  let low = c.y - SLANT * sin(h.half) * length([h.lean_x, h.lean_z])
-  let margin = select(low - 0.05, 1.0, h.half > 0.3)
+  let l = body_lean(time)
+  let half = body_form(time).x
+  let c = rim_centre(l.xy, body_axis(l.zw), half)
+  let low = c.y - SLANT * sin(half) * length(l.zw)
+  let margin = select(low - 0.05, 1.0, half > 0.3)
   return if margin < 0.0 { missed(-margin) } else { held(margin) }
 }
 
@@ -172,8 +177,12 @@ fn rim_point(t: f, ang: f) -> rgb {
   rim_centre(l.xy, a, f.x) + (body_e1(a) * cos(th) + body_e2(a) * sin(th)) * (SLANT * sin(f.x))
 }
 
-# Threads hang in the world's gravity as felt by their rim point (so the spin flings them out), and
-# each weight bounces off the cone wall: a rectified swing whose hard reversal is the visible tick.
+# Threads are the one law-driven kind. A thread with its weight is rigid about its anchor, so its
+# motion belongs in a pose, but a law cannot write an xf ("still sampling requires scalar float
+# writes, found pose"), and a time-only trace would need 34 interval derivations of the whole
+# timeline. So the law writes the two endpoints: plain capsules, cheap to re-derive each frame.
+# Each hangs in the gravity its rim point feels (so spin flings it out) and each weight bounces off
+# the cone wall: a rectified swing whose hard reversal is the visible tick.
 kind Thread @World (
   ang: f, len: f > 0, period: f > 0, phase: f, amp: f,
   ax: f = 0.0, ay: f = 4.0, az: f = 0.0, ex: f = 0.0, ey: f = 3.0, ez: f = 0.0
@@ -182,7 +191,7 @@ kind Thread @World (
     let at = [ax, ay, az]@World
     let end = [ex, ey, ez]@World
     let down = dir(end - at)
-    moving(min(capsule(p, at, end, 0.0025), capsule(p, end, end + down * 0.045, 0.016)), 11.0)
+    min(capsule(p, at, end, 0.0025), capsule(p, end, end + down * 0.045, 0.016))
   }
   material(p, n) {
     let weight = dist(p, [ex, ey, ez]@World) < 0.06
@@ -211,36 +220,19 @@ law swing(th: Thread, dt) writes th.{ax, ay, az, ex, ey, ez} {
   th.ez = end.z
 }
 
-kind Pool @World (level: f = -0.05, stream: f = 0.0, lx: f = 0.0, ly: f = 4.0, lz: f = 0.0) {
+# The black over the floor: a level sheet inside the kerb, rising with time. No row fields.
+kind Pool @World () {
   trace(p) {
     let w = coords(p)
-    let sheet = max(length([w.x, w.z]) - 9.0, abs(w.y - level + 0.03) - 0.03)
-    let top = [lx, ly, lz]@World
-    let out = [cos(2.4981), 0.0, sin(2.4981)]
-    let mid = top + out * 0.22 + [0.0, -0.45, 0.0]
-    let foot = [lx + out.x * 0.42, max(level, 0.0), lz + out.z * 0.42]@World
-    let r = 0.045 * stream
-    let fall = select(1000.0, min(capsule(p, top, mid, r), capsule(p, mid, foot, r * 0.8)), stream > 0.01)
-    min(sheet, moving(fall, 2.0))
+    max(length([w.x, w.z]) - 9.0, abs(w.y - pool_level(time) + 0.03) - 0.03)
   }
   material(p, n) {
-    let nn = coords(n)
-    let face = select(nn, [0.0, 1.0, 0.0], nn.y > 0.97)
     var glow = [0.0, 0.0, 0.0]
-    if detail > 0.5 { glow = black_surface(coords(p), eye(), face, time, SUN, true) }
+    # A fixed sub-quantum dither: the dark Fresnel gradient banded into rings at 8 bits.
+    let dither = 0.94 + 0.12 * vnoise(coords(p) * 37.0)
+    if detail > 0.5 { glow = black_surface(coords(p), eye(), [0.0, 1.0, 0.0], time, SUN, true) * dither }
     lambert([0.006, 0.006, 0.006]) + emit_lobe(glow)
   }
-}
-
-law spill(h: Pool, dt) writes h.{level, stream, lx, ly, lz} {
-  let l = body_lean(time)
-  let f = body_form(time)
-  let at = lip(rim_centre(l.xy, body_axis(l.zw), f.x), f.y)
-  h.level = pool_level(time)
-  h.stream = pour(time)
-  h.lx = at.x
-  h.ly = at.y
-  h.lz = at.z
 }
 
 # A dark bird, 1.2 m across, circling 8.5 m up: the thing whose crossing the black shows late.
@@ -344,6 +336,6 @@ build {
 }
 
 schedule Main {
-  run_laws(pose, swing, spill)
+  run_laws(swing)
   check(tip_only)
 }

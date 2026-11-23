@@ -43,8 +43,8 @@ pub fn late_view(o: rgb, d: rgb, t: f, sun: rgb, body: bool) -> rgb {
         plain_body(p + [0.0, e, 0.0], pose.xy, a, form.x, form.y, form.z) - plain_body(p - [0.0, e, 0.0], pose.xy, a, form.x, form.y, form.z),
         plain_body(p + [0.0, 0.0, e], pose.xy, a, form.x, form.y, form.z) - plain_body(p - [0.0, 0.0, e], pose.xy, a, form.x, form.y, form.z)])
       let v = dot(p - apex(pose.xy), a) / 4.0
-      let stain = mix([0.04, 0.03, 0.025], [0.19, 0.10, 0.06], smoothstep(0.03, 0.25, v))
-      let albedo = mix(stain, [0.50, 0.53, 0.48], smoothstep(0.31, 0.36, v))
+      let stain = mix([0.04, 0.03, 0.025], [0.17, 0.085, 0.045], smoothstep(0.03, 0.25, v))
+      let albedo = mix(stain, [0.44, 0.48, 0.43], smoothstep(0.31, 0.36, v))
       c = albedo * (0.35 + 0.9 * max(dot(n, sun), 0.0))
     }
   }
@@ -56,6 +56,6 @@ pub fn late_view(o: rgb, d: rgb, t: f, sun: rgb, body: bool) -> rgb {
 pub fn black_surface(p: rgb, eye: rgb, n: rgb, t: f, sun: rgb, body: bool) -> rgb {
   let v = normalize(p - eye)
   let r = v - n * (2.0 * dot(v, n))
-  let f = 0.12 + 0.88 * pow(1.0 - abs(dot(v, n)), 5.0)
+  let f = 0.025 + 0.975 * pow(1.0 - abs(dot(v, n)), 5.0)
   late_view(p, r, t, sun, body) * f
 }

@@ -1,11 +1,7 @@
-# Batch 02: the shell bound fix, the timeline from game, wave test, top, close, dish lag clip.
+# Batch 05 job A: HD stills of every beat, close, top (trail, Radius, disc), wave test.
 . scenes/auncel_d/cams.sh
-O=out/auncel_d/b02; mkdir -p $O
-S=640x400
-for t in 33 36 38.5 40.5 43 50 53.5 58 64 68 70 74 79; do shot $O/game_$t.png $t $S $GAME; done
-for t in 1 6 11; do shot $O/start_$t.png $t $S $START; done
-shot $O/top_32.png 32 $S $TOP
-shot $O/top_82.png 82 $S $TOP
-shot $O/game_33_hd.png 33 1280x800 $GAME
-shot $O/close_33_hd.png 33 1280x800 $CLOSE
-s0=$(date +%s); $LOFT $DISH --set cam_h=250 clip $SCENE --out $O/dish --size 400x250 --frames 48 --fps 12 --start 1.5 2>&1 | tail -2; echo "dish clip $(( $(date +%s) - s0 ))s"
+O=out/auncel_d/b05; mkdir -p $O
+for t in 33 40.5 52.5 58 69 76; do shot $O/game_$t.png $t 1280x800 $GAME; done
+shot $O/close_33.png 33 1280x800 $CLOSE
+for t in 32 41.5 58; do shot $O/top_$t.png $t 1280x800 $TOP; done
+for t in 1 6 11; do shot $O/start_$t.png $t 640x400 $START; done

@@ -75,11 +75,8 @@ fn idle_lean(t: f) -> v4 {
 fn travel_lean(t: f) -> v4 {
   let s = travel_start()
   let u0 = first_lean()
-  if t < 7.0 {
-    let e = ease(t, 5.0, 7.0) * LEAN_T
-    return [s.x, s.y, u0.x * e, u0.y * e]
-  }
-  let k = min(floor((t - 7.0) / 4.5), 3.0)
+  let e = ease(t, 5.0, 7.0) * LEAN_T
+  let k = clamp(floor((t - 7.0) / 4.5), 0.0, 3.0)
   let local = t - 7.0 - 4.5 * k
   let odd = fract(0.5 * k) > 0.25
   let turn = select(1.0, -1.0, odd)
@@ -90,7 +87,7 @@ fn travel_lean(t: f) -> v4 {
   let tip = centre - lead * ARC_R
   let flip = ease(local, 2.3, 4.5)
   let lean = LEAN_T * select(1.0 - 2.0 * flip, 1.0 - flip, k > 2.5)
-  [tip.x, tip.y, lead.x * lean, lead.y * lean]
+  select([tip.x, tip.y, lead.x * lean, lead.y * lean], [s.x, s.y, u0.x * e, u0.y * e], t < 7.0)
 }
 
 fn radius_lean(t: f) -> v4 {
@@ -126,8 +123,10 @@ fn sway(t: f, lean: v2) -> v2 {
 
 pub fn body_lean(time: f) -> v4 {
   let t = story(time)
-  let b = if t < T_TRAVEL { idle_lean(t) } else if t < T_RADIUS { travel_lean(t) }
-    else if t < T_UNFOLD { radius_lean(t) } else if t < T_SPILL { unfold_lean(t) } else { spill_lean(t) }
+  # The dispatcher is a select chain, not if/else: the bound derivation sees time as an interval and
+  # cannot decide a branch on it (E701).
+  let b = select(select(select(select(spill_lean(t), unfold_lean(t), t < T_SPILL), radius_lean(t), t < T_UNFOLD),
+    travel_lean(t), t < T_RADIUS), idle_lean(t), t < T_TRAVEL)
   let w = sway(time, b.zw)
   [b.x, b.y, b.z + w.x, b.w + w.y]
 }
@@ -149,7 +148,7 @@ fn spill_form(t: f) -> v4 {
 
 pub fn body_form(time: f) -> v4 {
   let t = story(time)
-  if t < T_UNFOLD { rest_form(t) } else if t < T_SPILL { unfold_form(t) } else { spill_form(t) }
+  select(select(spill_form(t), unfold_form(t), t < T_SPILL), rest_form(t), t < T_UNFOLD)
 }
 
 # ---- spin about its own axis: the sum of three windows, so it is continuous by construction -------

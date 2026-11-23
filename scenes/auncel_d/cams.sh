@@ -15,7 +15,7 @@ shot() {
   h=${size#*x}
   s0=$(date +%s)
   if [ "$size" = 1280x800 ]; then
-    "$LOFT" "$@" --set cam_h=$h still $SCENE "$out" --t "$t" 2>&1 | tail -2
+    tmp="$out.d"; mkdir -p "$tmp"; "$LOFT" "$@" --set cam_h=$h clip $SCENE --out "$tmp" --size 1280x800 --frames 1 --fps 24 --start "$t" 2>&1 | tail -1; mv "$tmp/frame_000.png" "$out"; mv "$tmp/meta.json" "$out.json"; rmdir "$tmp"
   else
     tmp="$out.d"; mkdir -p "$tmp"
     "$LOFT" "$@" --set cam_h=$h clip $SCENE --out "$tmp" --size "$size" --frames 1 --fps 24 --start "$t" 2>&1 | tail -2
