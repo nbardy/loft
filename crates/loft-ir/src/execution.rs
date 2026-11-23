@@ -27,6 +27,9 @@ pub struct Initializer {
 pub enum Clock {
     Load,
     Dirty(Vec<usize>),
+    /// Once per due tick of the 120 Hz motion clock, before the frame's passes. Wire tag 2: a reader that predates
+    /// it refuses the descriptor, which is correct, because it cannot run the passes.
+    Tick,
 }
 pub struct Image {
     pub table: TableId,
@@ -88,6 +91,7 @@ impl Execution {
                     put(&mut bytes, words.len() as u32);
                     for &word in words { put(&mut bytes, word as u32); }
                 }
+                Clock::Tick => put(&mut bytes, 2),
             }
             match &init.image {
                 None => put(&mut bytes, 0),
@@ -146,6 +150,7 @@ impl Execution {
             let clock = match r.word()? {
                 0 => Clock::Load,
                 1 => Clock::Dirty(r.list(|r| Some(r.word()? as usize))?),
+                2 if !legacy => Clock::Tick,
                 _ => return None,
             };
             let dim = match r.word()? {

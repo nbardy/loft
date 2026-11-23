@@ -10,4 +10,5 @@ pub mod stepping;
 pub mod bundle;
 pub mod error;
 pub mod frame;
+pub mod linked;
 pub mod mips;
