@@ -63,7 +63,8 @@ fn training_command_writes_sixteen_pngs_and_measured_metadata() {
         assert_eq!((reader.info().width, reader.info().height), (512, 512));
     }
     let meta: Value = serde_json::from_slice(&fs::read(meta).unwrap()).unwrap();
-    assert_eq!(meta.as_object().unwrap().len(), 9);
+    // Nine scalar keys plus the per-frame `frame_timings` added by crab-timestamp-repair.
+    assert_eq!(meta.as_object().unwrap().len(), 10);
     for key in
         ["build_cpu_ms", "load_gpu_ms", "frame_gpu_p50_ms", "frame_gpu_p95_ms", "modules", "pipelines", "commands"]
     {

@@ -245,8 +245,9 @@ impl Clock {
         let (first, last) = validate_ticks(&ticks, &required)?;
         let ms = |a: u64, b: u64| (b - a) as f64 * self.period_ns / 1e6;
         // Pass starts can overlap on Metal; attribute cost by consecutive ends.
+        // A pass that finishes inside an earlier one (see validate_ticks) is attributed 0 ms.
         let pass_ms = ticks.chunks_exact(2).zip(&required).scan(first, |end, (pair, &needed)| {
-            Some(if !needed { 0.0 } else { ms(std::mem::replace(end, pair[1]), pair[1]) })
+            Some(if !needed { 0.0 } else { let before = *end; *end = before.max(pair[1]); ms(before, *end) })
         }).collect();
         Ok(FrameTiming { serial, commands, gpu_ms: ms(first, last), pass_ms, ticks, timestamp_required: required })
     }
@@ -257,14 +258,18 @@ fn validate_ticks(ticks: &[u64], required: &[bool]) -> Result<(u64, u64), String
     if ticks.len() != required.len() * 2 {
         return Err("timestamp coverage length mismatch".into());
     }
-    let mut span = None;
+    // Metal runs a compute pass with no resource dependency on the previous render pass concurrently with it, so
+    // a later pair may start earlier and end earlier than the one before it (merge-2026-11-23: the telemetry
+    // fixture's classify reads nothing Vis writes and lands inside Vis on every run of the merged build).
+    // Each pair must be a real interval; the frame spans the earliest start to the latest end.
+    let mut span: Option<(u64, u64)> = None;
     for (pair, &needed) in ticks.chunks_exact(2).zip(required) {
         if !needed { continue; }
         let (start, end) = (pair[0], pair[1]);
-        if start == 0 || end == 0 || end < start || span.is_some_and(|(_, last)| end < last) {
+        if start == 0 || end == 0 || end < start {
             return Err(format!("unusable required timestamps {ticks:?}; required {required:?}"));
         }
-        span = Some((span.map_or(start, |(first, _)| first), end));
+        span = Some(span.map_or((start, end), |(first, last)| (first.min(start), last.max(end))));
     }
     span.filter(|(first, last)| last > first).ok_or_else(|| "no positive required GPU timestamp span".into())
 }
@@ -285,6 +290,9 @@ mod timestamp_tests {
         assert!(validate_ticks(&[0; 6], &[false, true, true]).is_err());
         assert!(validate_ticks(&ticks, &[false; 3]).is_err());
         assert!(validate_ticks(&ticks, &[true; 5]).is_err());
+        // A pass nested inside the one before it (concurrent compute on Metal) is valid.
+        let nested = [100, 105, 200, 230, 190, 195, 240, 250];
+        assert_eq!(validate_ticks(&nested, &[true; 4]).unwrap(), (100, 250));
     }
 }
 
