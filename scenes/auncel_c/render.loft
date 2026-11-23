@@ -1,0 +1,108 @@
+# The Auncel's renderer: daylight for everything, and the black.
+#
+# The black is a mirror onto the world as it was LAG seconds ago. Every row
+# that can be reflected is emitted twice (main.loft): once here, and once as a
+# twin that evaluates its pose at time - LAG and sits CELLAR metres below the
+# arena. A reflected ray is traced from the same point shifted into the
+# cellar, so it meets the world of two seconds ago. Rays that miss read the
+# sky at time - LAG. No history buffer is kept, because nothing has a history.
+
+use stdlib::lighting::world::*
+use self::pose::{black_field, LAG, CELLAR}
+
+
+const SUN_DIR = [-0.51, 0.46, 0.73]
+
+fn pick(look: u, a: rgb, b: rgb, c: rgb, d: rgb) -> rgb =
+  select(select(select(a, b, look == 1), c, look == 2), d, look == 3)
+
+fn sun_light(look: u) -> rgb = pick(look, [5.6, 5.0, 4.1], [9.0, 8.6, 8.0], [1.6, 1.2, 0.85], [5.8, 5.1, 4.1])
+fn dome_top(look: u) -> rgb = pick(look, [0.42, 0.46, 0.52], [0.55, 0.62, 0.72], [0.62, 0.58, 0.55], [0.20, 0.23, 0.28])
+fn dome_low(look: u) -> rgb = pick(look, [0.30, 0.29, 0.27], [0.36, 0.34, 0.30], [0.42, 0.37, 0.33], [0.16, 0.15, 0.14])
+fn zenith(look: u) -> rgb = pick(look, [0.30, 0.34, 0.40], [0.34, 0.45, 0.62], [0.42, 0.40, 0.42], [0.10, 0.12, 0.15])
+fn horizon(look: u) -> rgb = pick(look, [0.50, 0.50, 0.49], [0.66, 0.70, 0.74], [0.66, 0.55, 0.46], [0.26, 0.27, 0.28])
+fn cloud(look: u) -> rgb = pick(look, [0.62, 0.61, 0.59], [0.95, 0.95, 0.95], [0.55, 0.50, 0.48], [0.50, 0.51, 0.53])
+
+# The sky as a function of direction and time: a gradient, a cloud deck 300 m
+# up drifting at 15 m/s, and a soft glow round the sun.
+pub fn sky_at(d: rgb, t: f, look: u) -> rgb {
+  let y = max(d.y, 0.0)
+  let base = mix(horizon(look), zenith(look), sqrt(y))
+  let uv = [d.x, d.z] * (300.0 / max(d.y, 0.05)) + [15.0 * t, 4.0 * t]
+  # Breaks about 50 m across at 300 m, so the dish's patch of sky has texture
+  # and two seconds of wind (30 m) visibly moves it.
+  let c = 0.5 + 0.5 * fractal2(uv * 0.02, 3, 2.0, 0.45)
+  # Faded out toward the horizon, where the projected pattern would alias.
+  let deck = smoothstep(0.46, 0.72, c) * smoothstep(0.12, 0.40, d.y)
+  let glow = pow(max(dot(d, normalize(SUN_DIR)), 0.0), 24.0) * 0.6
+  # Below the horizon: the flat land beyond the arena, hazing into the horizon.
+  let ground = mix([0.045, 0.042, 0.036], horizon(look) * 0.8, exp(d.y * 40.0))
+  select(ground, mix(base, cloud(look), deck * 0.85) + [glow, glow * 0.9, glow * 0.75], d.y > -0.01)
+}
+
+use stdlib::noise::value::{fractal2}
+
+
+# ACES fit (Narkowicz). The present pass encodes sRGB after it.
+pub fn auncel_film(color: rgb) -> rgb {
+  let x = color * 0.8
+  saturate((x * (x * 2.51 + rgb(0.03))) / (x * (x * 2.43 + rgb(0.59)) + rgb(0.14)))
+}
+
+# Sun with a shadow ray, a sky dome with a short occlusion probe.
+fn daylight(w: World, hit: Hit, wo: d3@World, sun_l: rgb, top: rgb, low: rgb) -> rgb =
+  wgsl(w: World, hit: Hit, wo: d3@World, sun_l: rgb, top: rgb, low: rgb) -> rgb {
+    let n = hit.n;
+    let o = hit.p + 0.004*n;
+    let sun = normalize(frame.sun.xyz);
+    var sunvis = 0.0;
+    if dot(n, sun) > 0.0 {
+      let blocker = world_secondary(w, LoftRay(o, sun, 0.002, 120.0), true);
+      sunvis = select(0.0, 1.0, blocker.t == -1.0);
+    }
+    var occ = 0.0;
+    let d = normalize(n + vec3f(0.0, 0.6, 0.0));
+    let h = world_secondary(w, LoftRay(o, d, 0.002, 0.8), true);
+    if h.t >= 0.0 { occ = 0.65*(1.0-smoothstep(0.0, 0.8, h.t)); }
+    let dome = mix(low, top, 0.5 + 0.5*n.y);
+    return loft_eval_hit(hit, wo, n)*3.14159*dome*(1.0-occ) + loft_eval_hit(hit, wo, sun)*sun_l*sunvis;
+  }
+
+# Trace into the cellar, where the twins act out the world LAG seconds ago.
+# w = 1 on a hit. The ray limit keeps it from rising into the real arena.
+fn cellar(w: World, o: rgb, d: rgb, sun_l: rgb, top: rgb, low: rgb) -> v4 =
+  wgsl(w: World, o: rgb, d: rgb, sun_l: rgb, top: rgb, low: rgb) -> v4 {
+    let limit = min(2000.0, 380.0 / max(d.y, 0.001));
+    var h = world_trace_ray(w, LoftRay(o, d, 0.003, limit));
+    // A grazing march that ends unresolved gets one more try from 5 cm along.
+    if h.t == -2.0 { h = world_trace_ray(w, LoftRay(o + d * 0.05, d, 0.003, limit)); }
+    // A march that ends unresolved (t = -2) has reached a thin surface (a wing
+    // edge) without converging. It is a hit, not a miss: treating it as a miss
+    // lets the sky show through the reflection as speckle.
+    if h.t == -2.0 { return vec4f(low * 0.5, 1.0); }
+    if h.t < 0.0 { return vec4f(0.0); }
+    let sun = normalize(frame.sun.xyz);
+    let po = h.p + 0.004*h.n;
+    let blocker = world_secondary(w, LoftRay(po, sun, 0.002, 60.0), true);
+    let sunvis = select(0.0, 1.0, blocker.t == -1.0);
+    let dome = mix(low, top, 0.5 + 0.5*h.n.y);
+    let c = world_eval(h, -d, h.n)*3.14159*dome + world_eval(h, -d, sun)*sun_l*sunvis;
+    return vec4f(c, 1.0);
+  }
+
+pub fn auncel_shade(w: World, hit: Hit, wo: d3@World, look: u, mirror: f) -> rgb {
+  let p = coords(hit.p)
+  let n = coords(hit.n)
+  let v = coords(wo)
+  let sun_l = sun_light(look)
+  # Only the black lies on the black's own field; everything else is daylit.
+  if abs(black_field(p, time)) < 0.006 {
+    let r = n * (2.0 * dot(v, n)) - v
+    let c = cellar(w, p + n * 0.004 + [0.0, CELLAR, 0.0], r, sun_l, dome_top(look), dome_low(look))
+    let seen = select(sky_at(r, time - LAG, look), [c.x, c.y, c.z], c.w > 0.5)
+    # A constant reflectance, with no brightening toward grazing: water would
+    # turn to a bright mirror at a low angle, this stays black.
+    return seen * mirror + [0.003, 0.003, 0.0035]
+  }
+  daylight(w, hit, wo, sun_l, dome_top(look), dome_low(look))
+}
