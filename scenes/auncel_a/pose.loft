@@ -1,0 +1,134 @@
+# Every pose of the Auncel is a closed-form function of time, so the pose two seconds ago is one more call.
+use self::shot::{act}
+
+pub const TIP = 0.01            # tip sphere radius; its centre is 1 cm above the ground
+pub const SLANT = 4.0599        # apex to rim along the surface: sqrt(3.99^2 + 0.75^2)
+pub const ALPHA0 = 0.185836     # half-angle atan(0.75 / 3.99)
+pub const ALPHA1 = 1.518436     # 87 deg: fully unfolded, the rim 0.21 m up
+pub const WALK_LEAN = 0.244346  # 14 deg
+pub const SWING = 2.094395      # 120 deg of swing per stride
+pub const ARC_R = 0.701569      # 2.9 m (centre of mass) * sin 14 deg
+pub const PHI0 = 0.523599       # first lean direction: chosen so the walk heads along +x
+pub const STRIDE_T = 6.0        # swing 3.6 s, then re-lean 2.4 s
+
+fn dir2(a: f) -> v2 = [cos(a), sin(a)]
+
+# Arc k of the walk: (centre x, centre z, lean angle at its start, swing sign). Fixed by the constants.
+pub fn arc(k: u) -> v4 {
+  var tip = [-1.8, 0.0]
+  var phi = PHI0
+  var s = 1.0
+  var out = v4(0.0)
+  for j in 0..3 {
+    let c = tip + dir2(phi) * ARC_R
+    if j == k { out = [c.x, c.y, phi, s] }
+    let pe = phi + s * SWING
+    tip = c - dir2(pe) * ARC_R
+    # Re-lean: the tip stays, the centre of mass goes to the other side of it, the next swing turns back.
+    phi = pe + 3.14159265
+    s = -s
+  }
+  out
+}
+
+# Fraction of arc k already swept at time t.
+pub fn swept(k: u, t: f) -> f {
+  let t0 = 2.0 + STRIDE_T * f32(k)
+  smootherstep(t0, t0 + 3.6, t)
+}
+
+fn idle_sway(t: f) -> v2 {
+  # 0.7 deg, built from 10 s and 5 s terms only: the body repeats exactly every 10 s.
+  let a = 0.0122 * sin(0.6283185 * t)
+  let b = 0.0073 * sin(1.2566371 * t + 1.0)
+  [a, b]
+}
+
+fn travel(t: f) -> v4 {
+  var tip = [-1.8, 0.0]
+  var lean = dir2(PHI0) * (WALK_LEAN * smootherstep(0.0, 2.0, t))
+  for k in 0..3 {
+    let a = arc(k)
+    let c = [a.x, a.y]
+    let pe = a.z + a.w * SWING * swept(k, t)
+    let t0 = 2.0 + STRIDE_T * f32(k)
+    let r = smootherstep(t0 + 3.6, t0 + STRIDE_T, t)
+    # The last re-lean only returns to upright.
+    let to = select(1.0 - 2.0 * r, 1.0 - r, k == 2)
+    if t >= t0 {
+      tip = c - dir2(pe) * ARC_R
+      lean = dir2(pe) * (WALK_LEAN * to)
+    }
+  }
+  [tip.x, tip.y, lean.x, lean.y]
+}
+
+fn travel_spin(t: f) -> f {
+  var spin = 0.0
+  for k in 0..3 { spin = spin + arc(k).w * SWING * swept(k, t) }
+  spin
+}
+
+fn boss(t: f) -> v4 {
+  # Radius: tip over to 78 deg in 3 s, sweep a full turn in 6 s, back up in 3 s.
+  let tilt = 1.361357 * (smootherstep(2.0, 5.0, t) - smootherstep(11.0, 14.0, t))
+  let sweep = 2.4 + 6.2831853 * smootherstep(5.0, 11.0, t)
+  # Spill: lean 25 deg toward +x, then back.
+  let spill = 0.436332 * (smootherstep(28.0, 30.5, t) - smootherstep(35.0, 38.5, t))
+  let lean = dir2(sweep) * tilt + [spill, 0.0] + idle_sway(t)
+  [0.0, 0.0, lean.x, lean.y]
+}
+
+# (tip x, tip z, lean x, lean z): the lean vector is the tilt angle times the horizontal lean direction.
+pub fn pose(t: f) -> v4 {
+  if act == 1 { return travel(t) }
+  if act == 2 { return boss(t) }
+  let s = idle_sway(t)
+  [0.0, 0.0, s.x, s.y]
+}
+
+# (spin about the axis, half-angle, dish tilt 0..1, flood 0..1).
+pub fn shape(t: f) -> v4 {
+  if act == 1 { return [travel_spin(t), ALPHA0, 0.0, 0.0] }
+  if act == 2 {
+    let open = smootherstep(14.0, 18.0, t) - smootherstep(23.0, 27.0, t)
+    let spin = 6.2831853 * smootherstep(5.0, 11.0, t) + 15.70796 * smootherstep(14.5, 27.0, t)
+    return [spin, ALPHA0 + (ALPHA1 - ALPHA0) * open, smootherstep(30.0, 31.0, t), smootherstep(30.5, 36.0, t)]
+  }
+  [0.0, ALPHA0, 0.0, 0.0]
+}
+
+# Rotate q by the inverse of the lean (about the horizontal axis perpendicular to it). Pass -lean to apply it.
+# sin(b)/b and (1-cos b)/b^2 as series: exact to 4e-5 up to 78 deg, and no division for the bound derivation.
+pub fn untilt(q: rgb, lean: v2) -> rgb {
+  let b2 = dot(lean, lean)
+  let sc = 1.0 - b2 / 6.0 + b2 * b2 / 120.0 - b2 * b2 * b2 / 5040.0
+  let cc = 0.5 - b2 / 24.0 + b2 * b2 / 720.0 - b2 * b2 * b2 / 40320.0
+  let cb = 1.0 - b2 * cc
+  let k = [lean.y, 0.0, -lean.x]
+  q * cb - cross(k, q) * sc + k * (dot(k, q) * cc)
+}
+
+pub fn tip_at(ps: v4) -> rgb = [ps.x, TIP, ps.y]
+pub fn axis_of(ps: v4) -> rgb = untilt([0.0, 1.0, 0.0], [-ps.z, -ps.w])
+
+# atan2 for traced fields: the bound evaluator has no interval rule for the atan2 builtin (it panics).
+# Polynomial atan on [0, 1] (error 1e-5 rad, 8 microns at the rim) with the quadrant folded back by select.
+pub fn ang2(y: f, x: f) -> f {
+  let ax = abs(x)
+  let ay = abs(y)
+  let a = min(ax, ay) / max(max(ax, ay), 1e-9)
+  let s = a * a
+  let r = ((-0.0464964749 * s + 0.15931422) * s - 0.327622764) * s * a + a
+  let r1 = select(r, 1.5707963 - r, ay > ax)
+  let r2 = select(r1, 3.14159265 - r1, x < 0.0)
+  select(r2, -r2, y < 0.0)
+}
+
+# A box around everywhere the body and its threads can be in this act. Fields take max() with it: it changes
+# nothing inside the box, and it lets the bound derivation discard space without evaluating the whole timeline.
+pub fn reach(w: rgb) -> f {
+  let half = select(select([2.1, 2.75, 2.1], [4.4, 2.75, 3.0], act == 1), [5.6, 2.75, 5.6], act == 2)
+  let q = abs(w - [0.0, 2.6, 0.0]) - half
+  length(max(q, rgb(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0)
+}

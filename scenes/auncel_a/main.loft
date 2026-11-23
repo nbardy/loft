@@ -1,0 +1,115 @@
+# The Auncel (worker A, surface first). Render with --set act=0|1|2 view=0|1|2|3 look=0..3 rows=<height>.
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::materials::bsdf::{lambert, ggx}
+use stdlib::noise::cellular::{cellular2}
+use stdlib::noise::value::{vnoise}
+use stdlib::sky::environment::{sky_color}
+use self::shot::{eye, target, fov, footprint}
+use self::pose::{arc, swept, ang2, ARC_R, SWING}
+use self::body::{body_sdf, body_material, threads_sdf, threads_material}
+use self::mirror::{black_sdf, late_mirror, seed_at, LAG, SEED_R}
+
+space World
+
+# --set reaches every module's param of that name, but only accepts names the entry file declares
+# (loft-passes check_scene). So the shot's params are declared again here, with the same defaults.
+param act: u = 0 in 0..2
+param view: u = 0 in 0..3
+param look: u = 0 in 0..3
+param rows: f = 800.0 in 100.0..4000.0
+
+const MUD = [0.15, 0.13, 0.105]
+const GROOVE_R = 0.016
+
+kind Auncel @World () {
+  trace(p) = unproved(step_scale: 0.8) { body_sdf(p, time) }
+  material(p, n) = body_material(p, n, time)
+}
+
+kind Threads @World () {
+  trace(p) = unproved(step_scale: 0.8) { threads_sdf(p, time) }
+  material(p, n) = threads_material(p, time)
+}
+
+kind Black @World () {
+  trace(p) = unproved(step_scale: 0.9) { black_sdf(p, time) }
+  material(p, n) = late_mirror(coords(p), time - LAG)
+}
+
+kind Seed @World () {
+  trace(p) {
+    let c = seed_at(time)
+    length(coords(p) - c) - SEED_R
+  }
+  material(p, n) = lambert([0.80, 0.78, 0.70])
+}
+
+# Distance in the ground plane from w to the part of arc k already cut, and to its pivot pits.
+fn groove(w: rgb, t: f) -> f {
+  var d = 8.0
+  for k in 0..3 {
+    let a = arc(k)
+    let c = [a.x, a.y]
+    let rel = [w.x, w.z] - c
+    # The tip sits opposite the lean direction: at angle (lean + pi) about the centre.
+    let ang = ang2(rel.y, rel.x) - a.z - 3.14159265
+    let wrapped = ang2(sin(ang), cos(ang)) * a.w
+    let cut = SWING * swept(k, t)
+    let on = clamp(wrapped, 0.0, cut) * a.w + a.z + 3.14159265
+    let at = c + [cos(on), sin(on)] * ARC_R
+    let flat = select(8.0, length([w.x, w.z] - at), t >= 2.0 + 6.0 * f32(k))
+    d = min(d, length([flat, w.y]) - GROOVE_R)
+  }
+  d
+}
+
+# Dry pond bed: drying cracks 2 cm wide, faded where a pixel is wider than a crack; scored grooves go dark.
+fn mud(p: p3@World) -> Bsdf {
+  let w = coords(p)
+  let fp = footprint(w)
+  let cell = cellular2([w.x, w.z] * 1.6)
+  let crack = (1.0 - smoothstep(0.0, 0.035, cell.y - cell.x)) * saturate(0.022 / fp)
+  let tone = 0.82 + 0.36 * vnoise([w.x * 0.7, 0.0, w.z * 0.7]) + 0.08 * vnoise([w.x * 9.0, 1.0, w.z * 9.0]) * saturate(0.05 / fp)
+  let scored = select(0.0, 1.0, w.y < -0.003)
+  ggx(mix(mix(MUD * tone, MUD * 0.4, crack), [0.035, 0.026, 0.02], scored), 0.95, 0.0)
+}
+
+# The near floor, 6 m by 4 m round the walk, carries the grooves. The groove's angle has no proven Lipschitz bound, so this
+# field is unproved; the far floor is kept separate because an unproved bound search walks every face cell.
+kind Ground @World () {
+  trace(p) = unproved(step_scale: 0.9) {
+    let w = coords(p)
+    let slab = max(max(abs(w.x) - 3.0, abs(w.z) - 2.0), max(w.y, -w.y - 0.5))
+    select(slab, max(slab, -groove(w, time)), act == 1)
+  }
+  material(p, n) = mud(p)
+}
+
+kind Far @World () {
+  trace(p) {
+    let w = coords(p)
+    max(max(max(abs(w.x), abs(w.z)) - 60.0, max(w.y, -w.y - 0.5)), -max(abs(w.x) - 3.0, abs(w.z) - 2.0))
+  }
+  material(p, n) = mud(p)
+}
+
+camera Main { eye: eye(), at: target(), fov: fov() }
+
+build {
+  emit Auncel()
+  emit Threads()
+  emit Black()
+  emit Seed()
+  emit Ground()
+  emit Far()
+}
+
+schedule Auncel {
+  use_camera(Main)
+  cull_indirect(Auncel, Threads, Black, Seed, Ground, Far)
+  render_bundle(Vis64) { draw_indirect(Auncel, Threads, Black, Seed, Ground, Far) }
+  find_shadow_map(Auncel, Threads, Seed, size: 2048)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [-0.5, 0.62, 0.6])
+  tonemap_aces(ColorHdr, sky: sky_color)
+}

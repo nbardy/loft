@@ -1,0 +1,95 @@
+# The black: level in the dish, poured across the floor in the Spill, and showing the world two seconds late.
+use stdlib::sky::environment::{sky_dome}
+use self::shot::{act}
+use self::pose::{pose, shape, untilt, tip_at, axis_of, reach, TIP, SLANT}
+
+pub const LAG = 2.0
+pub const SEED_R = 0.22
+const POOL_R = 0.72         # the black's surface sits where the hollow is 0.72 m across: 16 cm down, upright
+const SHELL = 0.01
+const SUN = [-0.5, 0.62, 0.6]
+const FLOOR_Y = 0.10        # ankle height
+const IMPACT = [2.4, 0.0]   # where the pour lands: under the low rim at a 25 deg lean toward +x
+
+# A pale seed head drifting 7 m up along x; it is over the body (x = 0) at t = 2, 14, 26, 38 s.
+pub fn seed_at(t: f) -> rgb = [-7.2 + 14.4 * fract((t + 4.0) / 12.0), 7.0 + 0.15 * sin(1.3 * t), 0.0]
+
+fn hit_sphere(ro: rgb, rd: rgb, c: rgb, r: f) -> f {
+  let oc = ro - c
+  let b = dot(oc, rd)
+  let h = b * b - (dot(oc, oc) - r * r)
+  select(-1.0, -b - sqrt(max(h, 0.0)), h > 0.0 && -b - sqrt(max(h, 0.0)) > 0.0)
+}
+
+# The body's envelope (no pleats) at a past time: the nearest positive hit, or -1.
+fn hit_body(ro: rgb, rd: rgb, t: f) -> v2 {
+  let ps = pose(t)
+  let sh = shape(t)
+  let lean = [ps.z, ps.w]
+  let o = untilt(ro - tip_at(ps), lean)
+  let d = untilt(rd, lean)
+  let k = pow(sin(sh.y) / cos(sh.y), 2.0)
+  let a = d.x * d.x + d.z * d.z - k * d.y * d.y
+  let b = 2.0 * (o.x * d.x + o.z * d.z - k * o.y * d.y)
+  let c = o.x * o.x + o.z * o.z - k * o.y * o.y
+  let disc = b * b - 4.0 * a * c
+  let sq = sqrt(max(disc, 0.0))
+  let aa = select(a, 1e-6, abs(a) < 1e-6)
+  let t1 = min((-b - sq) / (2.0 * aa), (-b + sq) / (2.0 * aa))
+  let t2 = max((-b - sq) / (2.0 * aa), (-b + sq) / (2.0 * aa))
+  let top = SLANT * cos(sh.y)
+  let y1 = o.y + d.y * t1
+  let y2 = o.y + d.y * t2
+  var hit = -1.0
+  var h = 0.0
+  if disc > 0.0 && t2 > 0.0 && y2 > 0.0 && y2 < top { hit = t2; h = y2 / top }
+  if disc > 0.0 && t1 > 0.0 && y1 > 0.0 && y1 < top { hit = t1; h = y1 / top }
+  [hit, h]
+}
+
+# A mirror that answers with the scene as it was at `past`: the sky, the seed head, and the Auncel's own body.
+pub lobe late_mirror(at: rgb, past: f, n: rgb, v: rgb, l: rgb) {
+  if dot(l, l) > 0.5 { return v4(rgb(0.0), 1.0) }
+  let r = normalize(n * (2.0 * dot(n, v)) - v)
+  let sun = normalize(SUN)
+  var c = sky_dome(r) + [1.0, 0.85, 0.6] * (pow(max(dot(r, sun), 0.0), 500.0) * 5.0)
+  let ts = hit_sphere(at, r, seed_at(past), SEED_R)
+  if ts > 0.0 { c = [0.80, 0.78, 0.70] * 1.4 }
+  let hb = hit_body(at, r, past)
+  if hb.x > 0.0 && (ts < 0.0 || hb.x < ts) {
+    let chalk = mix(mix([0.025, 0.022, 0.02], [0.24, 0.13, 0.075], saturate(hb.y * 3.0)), [0.50, 0.53, 0.46], smoothstep(0.30, 0.34, hb.y))
+    let lit = 0.45 + 0.9 * max(dot(normalize(at + r * hb.x - tip_at(pose(past)) - axis_of(pose(past)) * (hb.y * 3.99)), sun), 0.0)
+    c = chalk * lit
+  }
+  let fres = 0.25 + 0.65 * pow(1.0 - max(dot(n, v), 0.0), 5.0)
+  v4(c * fres, 1.0)
+}
+
+pub fn black_sdf(p: p3@World, t: f) -> f {
+  let w = coords(p)
+  let ps = pose(t)
+  let sh = shape(t)
+  let q = untilt(w - tip_at(ps), [ps.z, ps.w])
+  let r = length([q.x, q.z])
+  let n = r * cos(sh.y) - q.y * sin(sh.y)
+  let axis = axis_of(ps)
+  # The level: a horizontal plane through the axis where the hollow is POOL_R across. In the Spill it turns to
+  # the rim plane (the dish finally tilts) and drains.
+  let nrm = normalize(mix([0.0, 1.0, 0.0], axis, sh.z))
+  let at = tip_at(ps) + axis * (POOL_R * cos(sh.y) / sin(sh.y))
+  let level = dot(w - at, nrm) + 4.5 * sh.w
+  var d = max(max(max(n + SHELL + 0.002, level), q.y - SLANT * cos(sh.y)), reach(w))
+  if act == 2 {
+    let spread = 13.0 * sh.w
+    let slab = max(max(w.y - FLOOR_Y, -w.y - 0.02), max(length([w.x, w.z] - IMPACT) - spread, max(abs(w.x), abs(w.z)) - 12.0))
+    let lip = tip_at(ps) + untilt([SLANT * sin(sh.y), SLANT * cos(sh.y), 0.0], [-ps.z, -ps.w])
+    let pour = smoothstep(30.4, 30.9, t) * (1.0 - smoothstep(33.0, 34.0, t))
+    let fall = [IMPACT.x, FLOOR_Y, IMPACT.y]
+    let pa = w - lip
+    let ba = fall - lip
+    let hh = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0)
+    let stream = max(length(pa - ba * hh) - 0.05 * pour + (1.0 - pour), reach(w))
+    d = min(d, min(slab, stream))
+  }
+  d
+}
