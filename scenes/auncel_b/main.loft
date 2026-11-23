@@ -1,0 +1,565 @@
+# The Auncel, worker B: balance first.
+# Every moving thing here is a closed-form function of time. The groove behind it is the same motion evaluated for
+# every earlier t, and "two seconds late" is the same world evaluated at t - 2 s.
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::materials::bsdf::{lambert, ggx, emit_lobe}
+use stdlib::noise::value::{vnoise}
+use stdlib::noise::cellular::{cellular2}
+use stdlib::sdf::solid::{box_sdf}
+
+# Which act plays: 0 idle, 1 travel, 2 Radius, 3 Unfolding, 4 Spill. Time restarts in each act.
+param act: u = 0 in 0..4
+# 1 freezes the idle sway, the free thread swing and the bird, so that only the pleat wave changes (the wave test).
+param hush: f = 0.0 in 0..1
+# 1 renders the stage-1 blockout: flat albedo, no pleats, no mirror.
+param flat: f = 0.0 in 0..1
+# The camera is a fixed eye. The materials read the same numbers to filter pleats and to reflect.
+param eye_x: f = -4.0
+param eye_y: f = 5.2
+param eye_z: f = 10.5
+param look_x: f = 0.0
+param look_y: f = 1.95
+param look_z: f = 0.0
+param fov_deg: f = 30.0
+param film_rows: f = 800.0
+
+const H = 4.0
+const TIP = 0.01
+const SLANT = 4.0697
+const SIN_A0 = 0.1842885
+const PLEATS = 471.0
+const CAP_R = 2.1017
+const CAP_D = 0.12
+const INK_V = 0.0932676
+const RING_C = 3.0909626
+const HALF = 1.1890946
+const TILT_G = 0.3843968
+const CYCLE = 8.0
+const STEP = 0.5235988
+const PI = 3.1415927
+const SUN = [0.6337, 0.4293, 0.6436]
+const CHALK = [0.46, 0.50, 0.45]
+const RUST = [0.17, 0.07, 0.035]
+const SOOT = [0.018, 0.016, 0.015]
+const ORANGE = [0.95, 0.16, 0.035]
+
+# ---------------------------------------------------------------- motion law
+# A pose is [tip x, tip z, tilt, azimuth of the lean]. One handler per act, one dispatcher.
+
+fn idle_pose(t: f) -> v4 {
+  let calm = 1.0 - hush
+  let tilt = (0.0209 + 0.0105 * sin(t * 0.8607)) * calm
+  let azim = 0.6 + (t * 0.27318 + 0.4 * sin(t * 0.5280)) * calm
+  [0.0, 0.0, tilt, azim]
+}
+
+# Scallops round a threshing floor. Count 0.8 s, pivot 3.2 s with the tip planted (lean turns -106.3 deg), swing
+# 4 s with the centre of mass still (tip scores 136.3 deg of a 1.000 m arc about the plumb point).
+fn travel_pose(t: f) -> v4 {
+  let k = floor(t / CYCLE)
+  let u = t - k * CYCLE
+  let psi = k * STEP
+  let start = psi - HALF
+  let prev_end = psi - STEP + HALF
+  let pivot = smootherstep(0.8, 4.0, u)
+  let swing = smootherstep(4.0, 8.0, u)
+  let beta = start + 2.0 * HALF * swing
+  let tx = RING_C * cos(psi) + cos(beta)
+  let tz = RING_C * sin(psi) + sin(beta)
+  [tx, tz, TILT_G, mix(prev_end, start, pivot) + 2.0 * HALF * swing + PI]
+}
+
+# Counter-lean 2.5 s, a fall that accelerates and stops dead at 77 deg, one sweep in 6 s, return.
+fn radius_pose(t: f) -> v4 {
+  let u = t - 14.0 * floor(t / 14.0)
+  let x = clamp((u - 2.5) / 1.5, 0.0, 1.0)
+  let fall = -0.0698 * smootherstep(0.0, 2.5, u) + 1.4137 * x * x
+  # min, not select: the bound derivation treats any select in a trace as a jump
+  let tilt = min(fall, 1.3439 * (1.0 - smootherstep(10.0, 13.0, u)))
+  [0.0, 0.0, tilt, 0.6 + 6.2831853 * smootherstep(4.0, 10.0, u)]
+}
+
+# Lean to 35 deg and let the black go with the dish this once, then right itself.
+fn spill_pose(t: f) -> v4 {
+  let u = t - 16.0 * floor(t / 16.0)
+  [0.0, 0.0, 0.6109 * (smootherstep(1.5, 3.5, u) - smootherstep(5.5, 8.0, u)), 2.2]
+}
+
+fn pose(t: f) -> v4 {
+  if act == 1 { return travel_pose(t) }
+  if act == 2 { return radius_pose(t) }
+  if act == 3 { return [0.0, 0.0, 0.0, 0.6] }
+  if act == 4 { return spill_pose(t) }
+  idle_pose(t)
+}
+
+# A form is [sin of the half-angle, spin about the axis, opening of the pleats 0..1, drained fraction of the dish].
+fn form(t: f) -> v4 {
+  if act == 3 {
+    let u = t - 12.0 * floor(t / 12.0)
+    let x = clamp((u - 1.0) / 6.0, 0.0, 1.0)
+    # spin rate 2.2 rad/s times smootherstep; the angle is its exact integral
+    let spin = 2.2 * (6.0 * (x * x * x * x * (x * x - 3.0 * x + 2.5)) + max(u - 7.0, 0.0))
+    let o = smootherstep(0.0, 1.0, x)
+    return [mix(SIN_A0, 0.99863, o), spin, o, 0.0]
+  }
+  if act == 4 {
+    let u = t - 16.0 * floor(t / 16.0)
+    return [SIN_A0, 0.0, 0.0, smootherstep(3.0, 5.5, u)]
+  }
+  [SIN_A0, 0.0, 0.0, 0.0]
+}
+
+fn lean_axis(q: v4) -> v3 = [sin(q.z) * cos(q.w), cos(q.z), sin(q.z) * sin(q.w)]
+fn lean_side(q: v4) -> v3 = [cos(q.z) * cos(q.w), -sin(q.z), cos(q.z) * sin(q.w)]
+fn lean_cross(q: v4) -> v3 = [-sin(q.w), 0.0, cos(q.w)]
+fn tip_of(q: v4) -> v3 = [q.x, TIP, q.y]
+
+fn to_body(p: v3, q: v4, spin: f) -> v3 {
+  let d = p - tip_of(q)
+  let x = dot(d, lean_side(q))
+  let z = dot(d, lean_cross(q))
+  [x * cos(spin) + z * sin(spin), dot(d, lean_axis(q)), z * cos(spin) - x * sin(spin)]
+}
+
+fn from_body(b: v3, q: v4, spin: f) -> v3 {
+  let x = b.x * cos(spin) - b.z * sin(spin)
+  let z = b.x * sin(spin) + b.z * cos(spin)
+  tip_of(q) + lean_side(q) * x + lean_axis(q) * b.y + lean_cross(q) * z
+}
+
+# The pleat wave: a raised-cosine pulse whose crest climbs tip to rim once every 10 s. yf is the slant fraction.
+fn wave(yf: f, t: f) -> f {
+  let c = 0.5 + 0.5 * cos(6.2831853 * (t / 10.0 - yf))
+  0.35 * c * c * c * c * c * c
+}
+
+# ---------------------------------------------------------------- shapes
+
+# A box that holds the part in every act. The compiler bounds each kind by interval arithmetic, which cannot see
+# through the pose; this gives it a finite proxy.
+fn held_in(d: f, p: v3, c: v3, half: v3) -> f {
+  let q = abs(p - c) - half
+  max(d, length(max(q, [0.0, 0.0, 0.0])) + min(max(q.x, max(q.y, q.z)), 0.0))
+}
+
+# atan2 for traces: the bound evaluator has no atan2 (it panics, see the report). Max error 0.0015 rad.
+fn angle(y: f, x: f) -> f {
+  let ax = abs(x)
+  let ay = abs(y)
+  let a = min(ax, ay) / max(max(ax, ay), 1e-12)
+  let s = a * a
+  let r0 = ((-0.0464964749 * s + 0.15931422) * s - 0.327622764) * s * a + a
+  let r1 = select(r0, 1.5707963 - r0, ay > ax)
+  let r2 = select(r1, 3.1415927 - r1, x < 0.0)
+  select(r2, -r2, y < 0.0)
+}
+
+fn seg(p: v3, a: v3, b: v3, r: f) -> f {
+  let pa = p - a
+  let ba = b - a
+  let h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-8), 0.0, 1.0)
+  length(pa - ba * h) - r
+}
+
+# A solid cone of the given half-angle sine and slant, apex at the origin, axis +y, in the (radius, height) half-plane,
+# as the intersection of its side and its top. A lower bound outside near the rim corner, exact elsewhere, and
+# Lipschitz 1 so the compiler can prove it (the exact form needs an inside/outside select, which it cannot).
+fn cone2d(rho: f, y: f, sa: f) -> f {
+  let ca = sqrt(1.0 - sa * sa)
+  max(rho * ca - y * sa, y - SLANT * ca)
+}
+
+# The body in its own frame b (tip at the origin, axis +y, turned by the spin). The trace reaches this frame through
+# a map of rotations, which the compiler proves rigid; computing it with dot products of the pose's axes made the
+# derived Lipschitz bound 21 instead of about 1.
+fn body_local(b: v3, t: f) -> f {
+  let fm = form(t)
+  let sa = fm.x
+  let ca = sqrt(1.0 - sa * sa)
+  let ht = SLANT * ca
+  let rho = length([b.x, b.z])
+  if act == 3 {
+    # the opening cone is a 2 cm sheet: paper-thin at 8 m across
+    let h1 = clamp((rho * sa + b.y * ca) / SLANT, 0.0, 1.0)
+    return length([rho - SLANT * sa * h1, b.y - ht * h1]) - TIP
+  }
+  let cavity = length(b - [0.0, ht - CAP_D + CAP_R, 0.0]) - CAP_R
+  # Opening pleats enlarge the radius by up to 7% where the wave passes: a displacement, so the bound stays near 1.
+  let y = clamp(b.y, 0.0, H)
+  let bulge = 0.2 * wave(y / H, t) * y * sa
+  max(cone2d(rho, b.y, sa) - bulge - TIP, -cavity)
+}
+
+fn body_sdf(p: v3, t: f) -> f = body_local(to_body(p, pose(t), form(t).y), t)
+
+# World height of the black's level surface, and the black itself. Acts 0 to 2 keep it level in the tilted dish;
+# act 3 drains it to the point as a level pool of the same volume; act 4 lets it tilt with the dish and drain.
+fn ink_level(t: f) -> f {
+  let q = pose(t)
+  let fm = form(t)
+  let ca = sqrt(1.0 - fm.x * fm.x)
+  if act == 3 {
+    let tan2 = fm.x * fm.x / (ca * ca)
+    return TIP + pow(3.0 * INK_V / (PI * tan2), 0.33333333)
+  }
+  TIP + lean_axis(q).y * (SLANT * ca - 0.02)
+}
+
+# b is the point in the body frame, y its world height.
+fn ink_local(b: v3, y: f, t: f) -> f {
+  let fm = form(t)
+  let sa = fm.x
+  let ca = sqrt(1.0 - sa * sa)
+  let ht = SLANT * ca
+  if act == 3 {
+    return max(length([b.x, b.z]) * ca - b.y * sa + TIP - 0.004, y - ink_level(t))
+  }
+  let cavity = length(b - [0.0, ht - CAP_D + CAP_R, 0.0]) - CAP_R - 0.003
+  let top = max(cavity, b.y - ht - 0.006)
+  if act == 4 { return max(top, b.y - (ht - 0.02 - 0.14 * fm.w)) }
+  max(top, y - ink_level(t))
+}
+
+fn ink_sdf(p: v3, t: f) -> f = ink_local(to_body(p, pose(t), form(t).y), p.y, t)
+
+# Thirty-six pendulums on the rim. Each hangs along the apparent gravity g - a(t - 0.4 s), a taken by finite
+# differences of the pose, plus a free swing at its own frequency sqrt(g / l). Lengths 0.35..1.40 m, 3 cm apart,
+# shuffled round the rim (13 is coprime to 36, so every length occurs once).
+fn thread_len(i: u) -> f = 0.35 + 0.03 * floor(fract(f32(i) * 13.0 / 36.0) * 36.0 + 0.5)
+fn thread_angle(i: u) -> f = (f32(i) + 0.3 * sin(f32(i) * 7.13)) * 0.17453293
+
+fn rim_point(i: u, q: v4, fm: v4) -> v3 {
+  let ca = sqrt(1.0 - fm.x * fm.x)
+  let g = thread_angle(i) + fm.y
+  let rr = SLANT * fm.x - 0.015
+  tip_of(q) + lean_side(q) * (rr * cos(g)) + lean_axis(q) * (SLANT * ca) + lean_cross(q) * (rr * sin(g))
+}
+
+fn atan_ish(x: f) -> f = x / (1.0 + 0.28 * x * x)
+
+# The swing of thread i as [lean toward +x, lean toward -z, length], so that the trace can hang the thread in a
+# map: translate to the anchor, rot_z, rot_x, then the thread runs from the origin down local -y. Apparent gravity
+# g - a(t - 0.4 s) sets the mean lean; the free swing runs at sqrt(g / l). A weight that would go below the floor
+# rests on it (the thread shortens). Weights do not collide with the body: that needs the pose of the body inside
+# the thread's map, and the bound derivation calls every select or floor in a trace Unbounded.
+fn thread_swing(i: u, t: f) -> v3 {
+  let a = rim_point(i, pose(t), form(t))
+  let acc = (rim_point(i, pose(t - 0.2), form(t - 0.2)) - rim_point(i, pose(t - 0.4), form(t - 0.4)) * 2.0 +
+    rim_point(i, pose(t - 0.6), form(t - 0.6))) * 25.0
+  let g = max(9.81 + acc.y, 1.0)
+  let len = thread_len(i)
+  let fi = f32(i)
+  let amp = (0.09 + 0.07 * fract(fi * 0.618034)) * (1.0 - hush)
+  let ph = sqrt(9.81 / max(len, 0.3)) * t + fi * 2.39996
+  let bx = atan_ish(-acc.x / g) + amp * sin(ph)
+  let gz = atan_ish(acc.z / g) + amp * 0.6 * sin(fi * 1.7) * cos(ph)
+  let reach = max(a.y - 0.03, 0.05) / max(cos(bx) * cos(gz), 0.3)
+  [bx, gz, min(len, reach)]
+}
+
+fn thread_local(l: v3, len: f) -> f {
+  let line = length([l.x, l.y - clamp(l.y, -len, 0.0), l.z]) - 0.003
+  min(line, length(l - [0.0, -len, 0.0]) - 0.03)
+}
+
+# A black bird crosses 8.5 m up, along +x at 3 m/s, over the middle of the floor at t = 6 s, every 12 s.
+fn bird_at(t: f) -> v3 {
+  let x = 36.0 * (fract((t - 6.0) / 12.0 + 0.5) - 0.5)
+  [x, 8.5 + 60.0 * hush, 0.0]
+}
+
+fn bird_sdf(p: v3, t: f) -> f {
+  let r = p - bird_at(t)
+  let flap = 0.10 * sin(t * 4.8)
+  var d = seg(r, [-0.22, 0.0, 0.0], [0.20, 0.0, 0.0], 0.06)
+  d = min(d, length(r - [0.25, 0.02, 0.0]) - 0.05)
+  d = min(d, seg(r, [-0.2, 0.0, 0.0], [-0.40, 0.0, 0.0], 0.035))
+  d = min(d, seg(r, [0.02, 0.0, 0.05], [-0.14, flap, 0.66], 0.035))
+  min(d, seg(r, [0.02, 0.0, -0.05], [-0.14, flap, -0.66], 0.035))
+}
+
+fn bird_mask(x: f, z: f, t: f) -> f {
+  let c = bird_at(t)
+  let p = [x - c.x, 0.0, z - c.z]
+  var d = seg(p, [-0.22, 0.0, 0.0], [0.25, 0.0, 0.0], 0.06)
+  d = min(d, seg(p, [-0.2, 0.0, 0.0], [-0.40, 0.0, 0.0], 0.035))
+  d = min(d, seg(p, [0.02, 0.0, 0.05], [-0.14, 0.0, 0.66], 0.035))
+  d = min(d, seg(p, [0.02, 0.0, -0.05], [-0.14, 0.0, -0.66], 0.035))
+  1.0 - smoothstep(-0.01, 0.01, d)
+}
+
+# The trail: twelve arcs of 1.000 m about centres 3.091 m out. In travel an arc exists once it has been scored.
+fn arc_done(j: u, t: f) -> f {
+  if act != 1 { return 1.0 }
+  if t >= 96.0 { return 1.0 }
+  let k = floor(t / CYCLE)
+  let fj = f32(j)
+  select(select(0.0, smootherstep(4.0, 8.0, t - k * CYCLE), fj == k), 1.0, fj < k)
+}
+
+fn trail(x: f, z: f, t: f) -> f {
+  var d = 1000.0
+  for j in 0..12 {
+    let psi = f32(j) * STEP
+    let cx = RING_C * cos(psi)
+    let cz = RING_C * sin(psi)
+    let a0 = psi - HALF
+    let span = 2.0 * HALF * arc_done(j, t)
+    let rel_x = x - cx
+    let rel_z = z - cz
+    let m = fract((angle(rel_z, rel_x) - a0) / 6.2831853) * 6.2831853
+    let on_arc = abs(length([rel_x, rel_z]) - 1.0)
+    let e0 = length([rel_x - cos(a0), rel_z - sin(a0)])
+    let e1 = length([rel_x - cos(a0 + span), rel_z - sin(a0 + span)])
+    d = min(d, select(min(e0, e1), on_arc, m <= span))
+  }
+  d
+}
+
+# The spilled black: a level sheet 0.10 m deep spreading to 12 m from where the stream lands, and the stream.
+fn spill_low_rim(t: f) -> v3 {
+  let q = pose(t)
+  tip_of(q) + lean_side(q) * (SLANT * SIN_A0 + 0.03) + lean_axis(q) * (SLANT * 0.98289)
+}
+
+fn spill_sdf(p: v3, t: f) -> f {
+  let u = t - 16.0 * floor(t / 16.0)
+  let on = 1.0 - min(abs(f32(act) - 4.0), 1.0)
+  let r = 12.0 * smootherstep(3.2, 7.5, u) * on
+  let lip = spill_low_rim(t)
+  let sheet = max(max(p.y - 0.10, -0.05 - p.y), length([p.x - lip.x, p.z - lip.z]) - r)
+  let pour = on * (smoothstep(3.0, 3.4, u) - smoothstep(5.2, 5.8, u))
+  let stream = length([p.x - lip.x, p.y - clamp(p.y, 0.05, lip.y), p.z - lip.z]) - (0.045 * pour - 0.01)
+  min(sheet, stream)
+}
+
+# ---------------------------------------------------------------- look
+
+fn eye() -> v3 = [eye_x, eye_y, eye_z]
+
+fn sky_of(rd: v3) -> v3 {
+  let up = clamp(rd.y, -1.0, 1.0)
+  let sky = mix([0.52, 0.50, 0.46], [0.30, 0.33, 0.36], sqrt(max(up, 0.0)))
+  let s = max(dot(rd, SUN), 0.0)
+  select([0.10, 0.09, 0.08], sky, up >= 0.0) + [1.0, 0.85, 0.6] * (pow(s, 900.0) * 4.0 + pow(s, 10.0) * 0.10)
+}
+
+fn auncel_sky(rd: rgb, sun: rgb) -> rgb = sky_of(rd)
+
+# Ray against the body as it stood at time t (a cone of slant 4.07 m): chalk lit by the sun, stained below 1.3 m.
+fn cone_seen(o: v3, r: v3, t: f) -> v4 {
+  let q = pose(t)
+  let ax = lean_axis(q)
+  let co = o - tip_of(q)
+  let c2 = 1.0 - SIN_A0 * SIN_A0
+  let ra = dot(r, ax)
+  let oa = dot(co, ax)
+  let qa = ra * ra - c2
+  let qb = 2.0 * (ra * oa - dot(r, co) * c2)
+  let qc = oa * oa - dot(co, co) * c2
+  let disc = qb * qb - 4.0 * qa * qc
+  let root = sqrt(max(disc, 0.0))
+  let s0 = (-qb - root) / (2.0 * qa)
+  let s1 = (-qb + root) / (2.0 * qa)
+  let y0 = oa + ra * s0
+  let y1 = oa + ra * s1
+  let ok0 = disc > 0.0 && s0 > 0.0 && y0 > 0.0 && y0 < 4.0
+  let ok1 = disc > 0.0 && s1 > 0.0 && y1 > 0.0 && y1 < 4.0
+  let s = select(s1, s0, ok0)
+  let y = select(y1, y0, ok0)
+  let w = co + r * s
+  let n = normalize(w - ax * (dot(w, w) / max(dot(w, ax), 1e-4)))
+  let lit = 0.35 + 1.6 * max(dot(n, SUN), 0.0)
+  let stain = 1.0 - smoothstep(1.1, 1.55, y)
+  let alb = mix(CHALK * 0.92, mix(RUST, SOOT, 1.0 - smoothstep(0.0, 1.0, y)), stain)
+  [alb.x * lit, alb.y * lit, alb.z * lit, select(0.0, 1.0, ok0 || ok1)]
+}
+
+# What the black shows: the world above it as it was two seconds ago.
+fn mirror(p: v3, n: v3, t: f, with_body: f) -> v3 {
+  let then = t - 2.0
+  let v = normalize(eye() - p)
+  let r = n * (2.0 * dot(v, n)) - v
+  var c = sky_of(r)
+  let b = bird_at(then)
+  let s = (b.y - p.y) / max(r.y, 1e-3)
+  let hit = p + r * s
+  c = mix(c, [0.03, 0.03, 0.035], bird_mask(hit.x, hit.z, then) * select(0.0, 1.0, r.y > 0.0))
+  let body = cone_seen(p + r * 0.05, r, then)
+  c = mix(c, [body.x, body.y, body.z], body.w * with_body)
+  let f = 0.10 + 0.15 * pow(1.0 - max(dot(v, n), 0.0), 5.0)
+  c * (f * (1.0 - flat))
+}
+
+# Matte chalk on the pleat-tilted normal; no emission term.
+lobe pleated(albedo: rgb, tilt: rgb, n: rgb, v: rgb, l: rgb) {
+  let m = normalize(n + tilt)
+  let nl = dot(m, l)
+  if dot(l, l) < 0.5 || nl <= 0.0 || dot(n, l) <= -0.05 {
+    return v4(rgb(0.0), 1.0)
+  }
+  v4(albedo * (nl * 0.318309886), 1.0)
+}
+
+# Pleats are shading, filtered by the pixel footprint: below about 1.5 px a pleat becomes its average colour.
+fn body_albedo(p: v3, n: v3, t: f) -> v4 {
+  let q = pose(t)
+  let fm = form(t)
+  let b = to_body(p, q, fm.y)
+  let ell = length(b)
+  let gam = atan2(b.z, b.x)
+  let o = max(wave(ell / SLANT, t), fm.z)
+  let w = 0.12 + 0.80 * o
+  let pitch = 6.2831853 * length([b.x, b.z]) / PLEATS
+  let v = normalize(eye() - p)
+  let foot = length(eye() - p) * 2.0 * sin(fov_deg * 0.0087266) / (cos(fov_deg * 0.0087266) * film_rows)
+  let ppx = pitch * max(abs(dot(n, v)), 0.15) / foot
+  let k = smoothstep(1.5, 3.5, ppx) * (1.0 - flat)
+  let uu = fract(gam * PLEATS / 6.2831853)
+  let du = abs(uu - 0.5)
+  let fu = 1.0 / max(ppx, 0.05)
+  let half = 0.5 * max(w, fu)
+  let slot = (1.0 - smoothstep(half - 0.5 * fu, half + 0.5 * fu, du)) * min(1.0, w / fu)
+  let valley = exp(-du * du / 0.0144) * (1.0 - o)
+  let pattern = mix(CHALK * (1.0 - 0.5 * valley), ORANGE, slot)
+  let mean = CHALK * ((1.0 - 0.106 * (1.0 - o)) * (1.0 - w)) + ORANGE * w
+  let wick = 0.18 * (vnoise([cos(gam) * 2.0, ell * 2.5, sin(gam) * 2.0]) - 0.5) +
+    0.16 * (vnoise([cos(gam) * 14.0, ell * 0.8, sin(gam) * 14.0]) - 0.5)
+  let rust = 1.0 - smoothstep(1.15, 1.55, ell + wick)
+  let soot = 1.0 - smoothstep(0.0, 0.95, ell + 0.5 * wick)
+  let stain = mix(RUST, SOOT, soot * soot)
+  let base = mix(mix(mean, pattern, k), stain, rust * (1.0 - 0.5 * slot * k))
+  [base.x, base.y, base.z, (1.0 - o) * k * sin(6.2831853 * uu) * 0.55]
+}
+
+fn body_tilt(p: v3, t: f, amount: f) -> v3 {
+  let q = pose(t)
+  let fm = form(t)
+  let b = to_body(p, q, fm.y)
+  let g = atan2(b.z, b.x) + fm.y
+  (lean_cross(q) * cos(g) - lean_side(q) * sin(g)) * amount
+}
+
+fn floor_albedo(x: f, z: f, t: f) -> v3 {
+  let rad = length([x, z])
+  let clay = [0.17, 0.155, 0.13] * (0.88 + 0.24 * vnoise([x * 1.7, 0.0, z * 1.7]))
+  let cell = cellular2([x * 1.6, z * 1.6])
+  let crack = 1.0 - 0.6 * (1.0 - smoothstep(0.0, 0.05, cell.y - cell.x))
+  let bed = [0.085, 0.08, 0.072] * (0.85 + 0.3 * vnoise([x * 0.6, 1.0, z * 0.6])) * crack
+  var c = mix(clay, bed, smoothstep(5.92, 6.0, rad))
+  # two flush stone thresholds crossing the ring
+  for i in 0..2 {
+    let a = 1.309 + PI * f32(i)
+    let along = x * cos(a) + z * sin(a) - 3.6
+    let across = -x * sin(a) + z * cos(a)
+    let inside = abs(along) < 1.2 && abs(across) < 0.32
+    let joint = 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.012, abs(fract(along / 0.6 + 0.5) - 0.5) * 0.6))
+    c = select(c, [0.23, 0.225, 0.215] * joint, inside)
+  }
+  let d = trail(x, z, t)
+  let lip = smoothstep(0.016, 0.022, d) * (1.0 - smoothstep(0.03, 0.05, d))
+  c = c * (1.0 + 0.3 * lip)
+  select(c, SOOT * 2.0, d < 0.017)
+}
+
+# ---------------------------------------------------------------- kinds
+
+kind Body @World () {
+  trace(p) {
+    let q = pose(time)
+    map b = p |> translate([-q.x, -TIP, -q.y]) |> rot_y(q.w) |> rot_z(-q.z) |> rot_y(form(time).y)
+    held_in(body_local(coords(b.p), time), coords(p), [0.0, 2.1, 0.0], [8.6, 2.2, 8.6])
+  }
+  material(p, n) {
+    let a = body_albedo(coords(p), coords(n), time)
+    pleated([a.x, a.y, a.z], body_tilt(coords(p), time, a.w))
+  }
+}
+
+kind Ink @World () {
+  trace(p) {
+    let q = pose(time)
+    map b = p |> translate([-q.x, -TIP, -q.y]) |> rot_y(q.w) |> rot_z(-q.z) |> rot_y(form(time).y)
+    held_in(ink_local(coords(b.p), p.y, time), coords(p), [0.0, 2.1, 0.0], [8.6, 2.2, 8.6])
+  }
+  material(p, n) = lambert(rgb(0.012)) + emit_lobe(mirror(coords(p), coords(n), time, 0.0))
+}
+
+kind Thread @World (i: u) {
+  trace(p) {
+    let a = rim_point(i, pose(time), form(time))
+    let sw = thread_swing(i, time)
+    map th = p |> translate([-a.x, -a.y, -a.z]) |> rot_z(sw.x) |> rot_x(sw.y)
+    held_in(thread_local(coords(th.p), sw.z), coords(p), [0.0, 2.6, 0.0], [10.0, 2.7, 10.0])
+  }
+  material(p, n) = ggx([0.05, 0.035, 0.03], 0.55, 0.0)
+}
+
+kind Bird @World () {
+  trace(p) = held_in(bird_sdf(coords(p), time), coords(p), [0.0, 38.5, 0.0], [19.0, 30.4, 1.0])
+  material(p, n) = lambert([0.035, 0.034, 0.036])
+}
+
+kind Spill @World () {
+  trace(p) = held_in(spill_sdf(coords(p), time), coords(p), [0.0, 2.0, 0.0], [16.0, 2.1, 16.0])
+  material(p, n) = lambert(rgb(0.012)) + emit_lobe(mirror(coords(p), coords(n), time, 1.0))
+}
+
+kind Floor @World () {
+  # The groove is shading only: a proven box traces in microseconds, while the bound search on a 32 m slab with the
+  # trail cut into it subdivides for minutes.
+  trace(p) = box_sdf(p - [0.0, -0.25, 0.0]@World, [60.0, 0.25, 60.0])
+  material(p, n) = lambert(floor_albedo(p.x, p.z, time))
+}
+
+# ---------------------------------------------------------------- checks
+
+# The black's free surface: its normal by central differences, in radians from vertical. The Spill lifts the rule.
+check dish_level(b: Body) -> rad {
+  let q = pose(time)
+  let fm = form(time)
+  let ca = sqrt(1.0 - fm.x * fm.x)
+  let axis_point = tip_of(q) + lean_axis(q) * (SLANT * ca - 0.06)
+  let c = [axis_point.x, ink_level(time), axis_point.z]
+  let e = 0.002
+  let g = [ink_sdf(c + [e, 0.0, 0.0], time) - ink_sdf(c - [e, 0.0, 0.0], time),
+           ink_sdf(c + [0.0, e, 0.0], time) - ink_sdf(c - [0.0, e, 0.0], time),
+           ink_sdf(c + [0.0, 0.0, e], time) - ink_sdf(c - [0.0, 0.0, e], time)]
+  let err = acos(clamp(normalize(g).y, -1.0, 1.0))
+  let measured = select(err, 0.0, act == 4)
+  return if measured > 0.017453 { missed(measured) } else { held(0.017453 - measured) }
+}
+
+# Only the point touches: the lowest rim point stays above the floor.
+check tip_only(b: Body) -> m {
+  let q = pose(time)
+  let fm = form(time)
+  let ca = sqrt(1.0 - fm.x * fm.x)
+  let low = TIP + SLANT * ca * cos(q.z) - SLANT * fm.x * abs(sin(q.z)) - TIP
+  return if low < 0.0 { missed(-low) } else { held(low) }
+}
+
+camera View { at: [look_x, look_y, look_z]@World, eye: [eye_x, eye_y, eye_z]@World, fov: fov_deg * 0.017453293 }
+
+build {
+  emit Body()
+  emit Ink()
+  build for i in 0..36 { emit Thread(i: i) }
+  emit Bird()
+  emit Spill()
+  emit Floor()
+  emit Sun(dir: dir([0.6337, 0.4293, 0.6436]@World), color: [2.1, 1.95, 1.75])
+  emit Sky(zenith: [0.30, 0.33, 0.36], horizon: [0.52, 0.50, 0.46])
+}
+
+schedule Auncel {
+  check(dish_level, tip_only)
+  use_camera(View)
+  cull_indirect(Body, Ink, Thread, Bird, Spill, Floor)
+  render_bundle(Vis64) { draw_indirect(Body, Ink, Thread, Bird, Spill, Floor) }
+  find_shadow_map(Body, Ink, Thread, size: 2048)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.6337, 0.4293, 0.6436])
+  tonemap_aces(ColorHdr, sky: auncel_sky)
+}
