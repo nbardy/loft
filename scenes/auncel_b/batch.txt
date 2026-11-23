@@ -1,11 +1,6 @@
-# batch 2: blockouts of acts 1-4, the idle model after attempt-1 fixes, bird over the dish, a 4-frame timing clip
-s3_travel_wide 640x400 6 1 1 wide --set flat=1 --set act=1
-s4_travel_top 640x400 30 1 1 top --set flat=1 --set act=1
-s5_radius_wide 640x400 7 1 1 wide --set flat=1 --set act=2
-s6_unfold_wide 640x400 9 1 1 wide --set flat=1 --set act=3
-s7_spill_wide 640x400 6.5 1 1 wide --set flat=1 --set act=4
-m1b_idle_game 1280x800 3 1 1 game
-m2b_idle_close 1280x800 3 1 1 close
-m3b_idle_top6 1280x800 6 1 1 top
-m3b_idle_top8 1280x800 8 1 1 top
-t4_clip 640x400 0 4 8 game
+# batch 8: final clips, part 2: spill leaning across the view, travel with the final band, game stills
+fin2_spill_wide 640x400 0 128 8 wide --set act=4
+fin2_spill_game5 1280x800 5 1 1 game --set act=4
+fin2_spill_game75 1280x800 7.5 1 1 game --set act=4
+fin2_travel_wide 640x400 0 208 8 wide --set act=1
+fin2_travel_game 1280x800 6 1 1 game --set act=1

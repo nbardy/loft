@@ -38,8 +38,8 @@ const CYCLE = 8.0
 const STEP = 0.5235988
 const PI = 3.1415927
 const SUN = [0.6337, 0.4293, 0.6436]
-const CHALK = [0.46, 0.50, 0.45]
-const RUST = [0.17, 0.07, 0.035]
+const CHALK = [0.40, 0.45, 0.41]
+const RUST = [0.13, 0.06, 0.033]
 const SOOT = [0.018, 0.016, 0.015]
 const ORANGE = [0.95, 0.16, 0.035]
 
@@ -82,7 +82,8 @@ fn radius_pose(t: f) -> v4 {
 # Lean to 35 deg and let the black go with the dish this once, then right itself.
 fn spill_pose(t: f) -> v4 {
   let u = t - 16.0 * floor(t / 16.0)
-  [0.0, 0.0, 0.6109 * (smootherstep(1.5, 3.5, u) - smootherstep(5.5, 8.0, u)), 2.2]
+  # azimuth 0.5 rad: across the view of `game` and `wide`, so the lean and its late reflection read sideways
+  [0.0, 0.0, 0.6109 * (smootherstep(1.5, 3.5, u) - smootherstep(5.5, 8.0, u)), 0.5]
 }
 
 fn pose(t: f) -> v4 {
@@ -131,7 +132,7 @@ fn from_body(b: v3, q: v4, spin: f) -> v3 {
 # The pleat wave: a raised-cosine pulse whose crest climbs tip to rim once every 10 s. yf is the slant fraction.
 fn wave(yf: f, t: f) -> f {
   let c = 0.5 + 0.5 * cos(6.2831853 * (t / 10.0 - yf))
-  0.35 * c * c * c * c * c * c
+  0.25 * c * c * c * c * c * c
 }
 
 # ---------------------------------------------------------------- shapes
@@ -342,7 +343,7 @@ fn sky_of(rd: v3) -> v3 {
   let up = clamp(rd.y, -1.0, 1.0)
   let sky = mix([0.52, 0.50, 0.46], [0.30, 0.33, 0.36], sqrt(max(up, 0.0)))
   let s = max(dot(rd, SUN), 0.0)
-  select([0.10, 0.09, 0.08], sky, up >= 0.0) + [1.0, 0.85, 0.6] * (pow(s, 900.0) * 4.0 + pow(s, 10.0) * 0.10)
+  select([0.075, 0.07, 0.063], sky, up >= 0.0) + [1.0, 0.85, 0.6] * (pow(s, 900.0) * 4.0 + pow(s, 10.0) * 0.10)
 }
 
 fn auncel_sky(rd: rgb, sun: rgb) -> rgb = sky_of(rd)
@@ -388,7 +389,8 @@ fn mirror(p: v3, n: v3, t: f, with_body: f) -> v3 {
   c = mix(c, [0.03, 0.03, 0.035], bird_mask(hit.x, hit.z, then) * select(0.0, 1.0, r.y > 0.0))
   let body = cone_seen(p + r * 0.05, r, then)
   c = mix(c, [body.x, body.y, body.z], body.w * with_body)
-  let f = 0.10 + 0.15 * pow(1.0 - max(dot(v, n), 0.0), 5.0)
+  # The dish's black is nearly dead; the spilled floor is a wide still sheet and mirrors more, so the late cone shows.
+  let f = (0.05 + 0.12 * pow(1.0 - max(dot(v, n), 0.0), 5.0)) * (1.0 + 2.0 * with_body)
   c * (f * (1.0 - flat))
 }
 
@@ -423,14 +425,24 @@ fn body_albedo(p: v3, n: v3, t: f) -> v4 {
   let slot = (1.0 - smoothstep(half - 0.5 * fu, half + 0.5 * fu, du)) * min(1.0, w / fu)
   let valley = exp(-du * du / 0.0144) * (1.0 - o)
   let pattern = mix(CHALK * (1.0 - 0.5 * valley), ORANGE, slot)
-  let mean = CHALK * ((1.0 - 0.106 * (1.0 - o)) * (1.0 - w)) + ORANGE * w
+  # A closed slot hides most of its orange from any angle; an open one shows all of it.
+  # Far away, a pleat's orange shows only as it opens wide (w o^2), and a half-open pleat is mostly its own shadow
+  # (0.7 sin(pi o)). Averaging chalk with orange directly gives pink, which the palette does not have; this way the
+  # wave reads as a darker band and the Unfolding goes chalk, then dark, then orange.
+  let seen = w * o * o
+  let shade = 0.7 * sin(3.1415927 * o)
+  let mean = CHALK * ((1.0 - 0.106 * (1.0 - o)) * (1.0 - seen) * (1.0 - shade)) + ORANGE * seen
   let wick = 0.18 * (vnoise([cos(gam) * 2.0, ell * 2.5, sin(gam) * 2.0]) - 0.5) +
     0.16 * (vnoise([cos(gam) * 14.0, ell * 0.8, sin(gam) * 14.0]) - 0.5)
   let rust = 1.0 - smoothstep(1.15, 1.55, ell + wick)
   let soot = 1.0 - smoothstep(0.0, 0.95, ell + 0.5 * wick)
   let stain = mix(RUST, SOOT, soot * soot)
-  let base = mix(mix(mean, pattern, k), stain, rust * (1.0 - 0.5 * slot * k))
-  [base.x, base.y, base.z, (1.0 - o) * k * sin(6.2831853 * uu) * 0.55]
+  let pleat = mix(mean, pattern, k)
+  # the lip and the bowl are smooth chalk, not pleated
+  let ht = SLANT * sqrt(1.0 - fm.x * fm.x)
+  let lip = smoothstep(ht - 0.02, ht - 0.005, b.y) * (1.0 - fm.z)
+  let base = mix(mix(pleat, CHALK * 0.92, lip), stain, rust * (1.0 - 0.5 * slot * k))
+  [base.x, base.y, base.z, (1.0 - o) * (1.0 - lip) * k * sin(6.2831853 * uu) * 0.55]
 }
 
 fn body_tilt(p: v3, t: f, amount: f) -> v3 {
@@ -443,7 +455,7 @@ fn body_tilt(p: v3, t: f, amount: f) -> v3 {
 
 fn floor_albedo(x: f, z: f, t: f) -> v3 {
   let rad = length([x, z])
-  let clay = [0.17, 0.155, 0.13] * (0.88 + 0.24 * vnoise([x * 1.7, 0.0, z * 1.7]))
+  let clay = [0.13, 0.12, 0.10] * (0.88 + 0.24 * vnoise([x * 1.7, 0.0, z * 1.7]))
   let cell = cellular2([x * 1.6, z * 1.6])
   let crack = 1.0 - 0.6 * (1.0 - smoothstep(0.0, 0.05, cell.y - cell.x))
   let bed = [0.085, 0.08, 0.072] * (0.85 + 0.3 * vnoise([x * 0.6, 1.0, z * 0.6])) * crack
@@ -455,11 +467,12 @@ fn floor_albedo(x: f, z: f, t: f) -> v3 {
     let across = -x * sin(a) + z * cos(a)
     let inside = abs(along) < 1.2 && abs(across) < 0.32
     let joint = 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.012, abs(fract(along / 0.6 + 0.5) - 0.5) * 0.6))
-    c = select(c, [0.23, 0.225, 0.215] * joint, inside)
+    c = select(c, [0.16, 0.155, 0.148] * joint, inside)
   }
   let d = trail(x, z, t)
-  let lip = smoothstep(0.016, 0.022, d) * (1.0 - smoothstep(0.03, 0.05, d))
-  c = c * (1.0 + 0.3 * lip)
+  # The tip is black and wet with what it wicks: the groove carries a dark halo 7 cm wide, so that the trail still
+  # reads at 2 to 3 cm per pixel, where a 3 cm cut alone vanishes.
+  c = c * (1.0 - 0.6 * (1.0 - smoothstep(0.017, 0.07, d)))
   select(c, SOOT * 2.0, d < 0.017)
 }
 
@@ -509,7 +522,7 @@ kind Spill @World () {
 kind Floor @World () {
   # The groove is shading only: a proven box traces in microseconds, while the bound search on a 32 m slab with the
   # trail cut into it subdivides for minutes.
-  trace(p) = box_sdf(p - [0.0, -0.25, 0.0]@World, [60.0, 0.25, 60.0])
+  trace(p) = max(box_sdf(p - [0.0, -0.25, 0.0]@World, [400.0, 0.25, 400.0]), length(p.xz) - 150.0)
   material(p, n) = lambert(floor_albedo(p.x, p.z, time))
 }
 

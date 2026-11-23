@@ -64,10 +64,11 @@ def arcs(p, n=12, rc=3.0909626, r=1.0):
         psi = j * 2 * math.pi / n
         cx, cz = rc * math.cos(psi), rc * math.sin(psi)
         sel = np.abs(np.hypot(X - cx, Z - cz) - r) < 0.12
-        # the scallop is the part of the circle outside the neighbours' circles
+        # the scallop is the part of the circle outside the neighbours' circles; drop pixels of the neighbours' arcs
         for k in (j - 1, j + 1):
             q = k * 2 * math.pi / n
-            sel &= np.hypot(X - rc * math.cos(q), Z - rc * math.sin(q)) > r - 0.03
+            dn = np.hypot(X - rc * math.cos(q), Z - rc * math.sin(q))
+            sel &= (dn > r - 0.03) & (np.abs(dn - r) > 0.08)
         if sel.sum() < 30:
             print(f"  arc {j:2d}: {sel.sum()} px, not scored"); continue
         x, z = X[sel], Z[sel]
