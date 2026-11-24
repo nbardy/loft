@@ -170,6 +170,14 @@ fn fits_stance(w: Walker, centre: v2, turn: v2, lean: rad, xa: v4, xb: v4, za: v
   true
 }
 
+# The footing guard. A landing aims at goal + v*r + spill*(e^(r/tc) - 1) (`step`), and only the reach
+# annulus of the hip bounds it: the goal turns with the trunk (corners of the stock plan sweep a 1.09 m
+# circle), and the capture correction can add up to 2.7 spills. On `crossing` (deck half-width 1.02 m)
+# a foot landed at z = 1.53 m, the hip's full reach, 0.51 m over the side (first at t = 1.24 s).
+# Clamp every landing into `ground` before `touchdown` projects it toward the hip: the hip stands over
+# the footing, which is convex, so the projection keeps the anchor inside.
+fn on_ground(w: Walker, p: v2) -> v2 = clamp(p, -w.ground, w.ground)
+
 # A landing is a new pin, so admit it inside the reach annulus of the same
 # sampled trunk that the pose law will read. Leave room for grid rounding.
 fn touchdown(w: Walker, root: p3@Deck, target: v2) -> v2 {
@@ -378,7 +386,7 @@ pub law step(w: Walker, dt: s) writes w.{x, z, vx, vz, lean, lean_rate, last_bea
       let error = select(wrap(lane(pa, pb, i) - lane(pa, pb, leader) + offset), 0.0, leader == i)
       let past = progress - (1.0 + clamp(error, -0.30, 0.15))
       if past >= 0.0 && past > best {
-        if supports(w, xa, xb, za, zb, out + nibble(i), cop, ahead, capture, i, target + v * w.swing_time,
+        if supports(w, xa, xb, za, zb, out + nibble(i), cop, ahead, capture, i, on_ground(w, target + v * w.swing_time),
                     facing, w.lean, grow, past >= 0.15, axis) {
           best = past
           lifter = i
@@ -433,7 +441,7 @@ pub law step(w: Walker, dt: s) writes w.{x, z, vx, vz, lean, lean_rate, last_bea
       let previous_goal = [lane(ga, gb, i), lane(ha, hb, i)]
       let retarget = if lifting { next } else { previous_goal + (next - previous_goal) * (1.0 - smoothstep(0.5, 0.85, u)) }
       # A landing is a new pin, admitted inside the reach annulus of the trunk the pose law reads.
-      let aim = floor(touchdown(w, root_at(w, i, centre, heading, tilt), retarget) * row_scale + v2(0.5)) / row_scale
+      let aim = floor(touchdown(w, root_at(w, i, centre, heading, tilt), on_ground(w, retarget)) * row_scale + v2(0.5)) / row_scale
       let landing = !lifting && elapsed >= duration
       let lands: u = select(8, i, landing)
       nxa = put(nxa, 0, lands, aim.x)

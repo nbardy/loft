@@ -21,12 +21,13 @@ kind LegChain @Body (
 # A site is aloft while its `span` is positive; its `clock` runs from 0 to `span` and it lands on `aim`.
 # `lead` and `wave` are the phase plan of the gait (stride THEORY §3), `sweep` and `swing_time` its two
 # timing constants, `knee` the knee pole in the body frame (z mirrored per side), `sole` the contact radius.
+# `ground` is the half extent of the footing in Deck space, centred on the Deck origin: no foot lands outside it.
 # The last group is written only by `stdlib::motion::audit` (and `slide` by `present`, `stalls` by `step`).
 pub kind Walker[sites: u in 1..9] @World (
   deck_pose: xf@Deck>World, deck_speed: f in 0..1, stick_scale: f in 0..1,
   look_scale: f in 0..1, paint: rgb, rest_h: m in 0.3..1.0,
   upper: m in 0.1..1.2, lower: m in 0.1..1.2,
-  reach_lo: m, reach_hi: m, sweep: m, swing_time: s, knee: v3, sole: m, torso: rgb,
+  reach_lo: m, reach_hi: m, sweep: m, swing_time: s, knee: v3, sole: m, torso: rgb, ground: v2,
   socket_xa: v4, socket_xb: v4, socket_za: v4, socket_zb: v4,
   home_xa: v4, home_xb: v4, home_za: v4, home_zb: v4,
   lead_a: v4, lead_b: v4, wave_a: v4, wave_b: v4,
@@ -148,9 +149,17 @@ pub check planted(w: Walker) -> m {
 # stays exact in an f32 column; two sites make a segment and one a point).
 # `knee` is the knee pole in the body frame ([0, 1, 0] bends knees toward the foot, a positive z
 # spreads them sideways, crab-like); `sole` is the contact radius (0 for point feet, a biped needs one).
+# Open ground: a footing far wider than any walk, so the landing clamp never binds.
 pub build fn walker_plan(origin: p3@World, deck_speed: f, stick_scale: f, look_scale: f,
                          paint: rgb, rest_h: m, upper: m, lower: m, knee: v3, sole: m, sites: u,
                          rx: v4, rx2: v4, rz: v4, rz2: v4, hx: v4, hx2: v4, hz: v4, hz2: v4) -> Walker {
+  plan_on(origin, deck_speed, stick_scale, look_scale, paint, rest_h, upper, lower, knee, sole, sites,
+          rx, rx2, rz, rz2, hx, hx2, hz, hz2, [1000.0, 1000.0])
+}
+
+build fn plan_on(origin: p3@World, deck_speed: f, stick_scale: f, look_scale: f,
+                 paint: rgb, rest_h: m, upper: m, lower: m, knee: v3, sole: m, sites: u,
+                 rx: v4, rx2: v4, rz: v4, rz2: v4, hx: v4, hx2: v4, hz: v4, hz2: v4, ground: v2) -> Walker {
   var prev_a = v4(0.0)
   var prev_b = v4(0.0)
   var next_a = v4(0.0)
@@ -211,7 +220,7 @@ pub build fn walker_plan(origin: p3@World, deck_speed: f, stick_scale: f, look_s
   let actor = emit Walker(deck_pose: place(origin), deck_speed: deck_speed, stick_scale: stick_scale, look_scale: look_scale,
     paint: paint, rest_h: rest_h, upper: upper, lower: lower, sites: sites,
     reach_lo: abs(upper - lower), reach_hi: upper + lower, sweep: sweep,
-    swing_time: 0.25 * sqrt(rest_h / 0.45), knee: knee, sole: sole, torso: [wide + 0.06, 0.19, deep + 0.07],
+    swing_time: 0.25 * sqrt(rest_h / 0.45), knee: knee, sole: sole, torso: [wide + 0.06, 0.19, deep + 0.07], ground: ground,
     socket_xa: rx, socket_xb: rx2, socket_za: rz, socket_zb: rz2,
     home_xa: hx, home_xb: hx2, home_za: hz, home_zb: hz2,
     lead_a: lead_a, lead_b: lead_b, wave_a: wave_a, wave_b: wave_b,
@@ -232,10 +241,11 @@ pub build fn walker_plan(origin: p3@World, deck_speed: f, stick_scale: f, look_s
   actor
 }
 
-# The authored four-site plan: a rectangle in counterclockwise order, point feet, knees toward the feet.
+# The authored four-site plan: a rectangle in counterclockwise order, point feet, knees toward the feet,
+# standing on a footing of half extent `ground` (Deck space, centred on `origin`).
 pub build fn walker(origin: p3@World, deck_speed: f, stick_scale: f, look_scale: f,
-                    paint: rgb, rest_h: m, upper: m, lower: m) -> Walker {
-  walker_plan(origin, deck_speed, stick_scale, look_scale, paint, rest_h, upper, lower, [0.0, 1.0, 0.0], 0m, 4,
+                    paint: rgb, rest_h: m, upper: m, lower: m, ground: v2) -> Walker {
+  plan_on(origin, deck_speed, stick_scale, look_scale, paint, rest_h, upper, lower, [0.0, 1.0, 0.0], 0m, 4,
     [-0.31, 0.31, 0.31, -0.31], v4(0.0), [-0.26, -0.26, 0.26, 0.26], v4(0.0),
-    [-0.86, 0.86, 0.86, -0.86], v4(0.0), [-0.67, -0.67, 0.67, 0.67], v4(0.0))
+    [-0.86, 0.86, 0.86, -0.86], v4(0.0), [-0.67, -0.67, 0.67, 0.67], v4(0.0), ground)
 }
