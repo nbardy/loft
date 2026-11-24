@@ -34,6 +34,7 @@ impl Initializers {
             let clock = match &init.clock {
                 Clock::Load => mips::Clock::Load { done: false },
                 Clock::Dirty(words) => mips::Clock::Dirty { words: words.clone(), last: None },
+                Clock::Tick => return Err(RunnerError::Unsupported("tick-clock passes need the host tick loop (metaengine S3)")),
             };
             if let Some(image) = &init.image {
                 let table = tables.get_mut(&image.table).ok_or(RunnerError::UnknownResource)?;
