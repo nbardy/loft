@@ -1,7 +1,6 @@
 use super::*;
 use crate::execution::{Clock, Dimension, Execution, Image, ImageStorage};
-use loft_wgpu::{bundle::passes, interop::{TextureBinding, TextureContract, storage_access}};
-use std::collections::BTreeSet;
+use loft_wgpu::interop::{TextureBinding, TextureContract, storage_access};
 use wgpu::{StorageTextureAccess, TextureDimension, TextureFormat as F, TextureUsages as T};
 
 pub(super) struct Initializer {
@@ -23,14 +22,9 @@ impl Initializers {
         exec: &Execution, decl: &mut Bundle, tables: &mut BTreeMap<TableId, Table>,
         device: &wgpu::Device, adapter: Option<&wgpu::Adapter>,
     ) -> Result<Self> {
-        let mut seen = BTreeSet::new();
+        // `link` has checked that each initializer names distinct top-level compute or mips passes.
         let mut out = Self::default();
         for init in &exec.initializers {
-            if init.passes.is_empty() || init.passes.iter().any(|id| !seen.insert(*id)
-                || !decl.passes.iter().any(|p| p.id == *id
-                    && matches!(p.run, PassRun::Compute { .. } | PassRun::GenerateMips { .. }))) {
-                return Err(RunnerError::AbiMismatch);
-            }
             let clock = match &init.clock {
                 Clock::Load => mips::Clock::Load { done: false },
                 Clock::Dirty(words) => mips::Clock::Dirty { words: words.clone(), last: None },
@@ -43,7 +37,7 @@ impl Initializers {
                     return Err(RunnerError::AbiMismatch);
                 }
                 let mut desc = image_desc(image, &device.limits())?;
-                let has_mips = passes(&decl.passes).any(|p| init.passes.contains(&p.id)
+                let has_mips = decl.passes.iter().any(|p| init.passes.contains(&p.id)
                     && matches!(p.run, PassRun::GenerateMips { texture } if texture == image.table));
                 if has_mips != (image.levels > 1) { return Err(RunnerError::AbiMismatch); }
                 let id = init.passes[0];

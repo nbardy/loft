@@ -167,6 +167,8 @@ pub(crate) fn show(
         })
     }).collect::<Vec<_>>()
     };
+    // The plan every host reads, linked with no device at the size `loft load` uses.
+    let linked = if plan { Some(loft_cli::native::plan(program, (1280, 800)).map_err(Failure::Compile)?) } else { None };
     if json {
         let modules = modules
             .iter()
@@ -181,6 +183,7 @@ pub(crate) fn show(
             output["passes"] =
                 serde_json::to_value(&program.passes).map_err(|e| Failure::Usage(e.to_string()))?;
             output["fixed_steps"] = serde_json::json!(steps());
+            output["linked"] = serde_json::json!(linked.iter().flat_map(|text| text.lines()).collect::<Vec<_>>());
         }
         return write_json("-", &output);
     }
@@ -189,6 +192,8 @@ pub(crate) fn show(
         for step in steps() {
             println!("// Fixed step {step}");
         }
+        println!("// Linked plan");
+        print!("{}", linked.unwrap_or_default());
     }
     for m in modules {
         println!("// ===== module {} =====", m.name);

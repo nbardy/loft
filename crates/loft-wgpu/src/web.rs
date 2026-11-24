@@ -90,6 +90,9 @@ impl WebGpu {
 fn validated(bytes: &[u8]) -> Result<Bundle, JsValue> {
     let decl = decode(bytes).map_err(|e| JsValue::from_str(&e.to_string()))?;
     validate_wgsl(&decl).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    // The structure and the browser baseline are checked before any shader module or buffer exists.
+    let plan = loft_std::linked::link(&decl).map_err(|e| JsValue::from_str(&format!("{e:?}")))?;
+    loft_std::linked::project_web(&plan).map_err(|e| JsValue::from_str(&format!("{e:?}")))?;
     Ok(decl)
 }
 

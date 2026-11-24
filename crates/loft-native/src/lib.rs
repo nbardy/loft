@@ -376,6 +376,27 @@ fn attach_runner(g: &Gpu) -> Runner {
 
 fn runner_error(err: loft_runner::RunnerError) -> String { format!("{err:?}") }
 
+// A macro, because `loft_passes::bundle` does not export `Prepared` to name as a return type.
+macro_rules! lowered {
+    ($p:expr, $size:expr, $opts:expr) => {{
+        let (p, size) = ($p, $size);
+        let frame = |sun, alternate: Option<([f32; 3], [f32; 3], u32)>| frame_bytes(
+            p.camera, p.sun, size, 0., sun, alternate.map(|(lo, hi, side)| sun_camera(p.sun, lo, hi, side)));
+        loft_passes::bundle::lower_program(p, param_words(&p.params), size, $opts, frame)
+    }};
+}
+
+/// The linked plan of a scene at `size`, read with no device: the baseline feature set and the software world.
+/// This is the plan `loft show --plan` prints, and the one every host reads before it creates anything.
+pub fn plan(p: &Program, size: (u32, u32)) -> Result<String, String> {
+    let prepared = lowered!(p, size, loft_passes::bundle::Options {
+        nonce: None, overdraw: false, picture_only: true, hardware_ray_query: false,
+        precision: precision(), features: GpuFeatures::empty(),
+    })?;
+    let linked = loft_std::linked::link(&prepared.bundle).map_err(|e| format!("{e:?}"))?;
+    Ok(linked.to_string())
+}
+
 impl Loaded {
     pub fn new(g: &Gpu, p: &Program, size: (u32, u32), nonce: Option<u32>) -> Result<Self, String> {
         Self::with_aov(g, p, size, nonce, Aov::Beauty)
@@ -392,15 +413,12 @@ impl Loaded {
         if size.0 == 0 || size.1 == 0 || size.0.max(size.1) > d.limits().max_texture_dimension_2d {
             return Err("frame dimensions exceed device limits".into());
         }
-        let params = param_words(&p.params);
-        let frame = |sun, alternate: Option<([f32; 3], [f32; 3], u32)>| frame_bytes(
-            p.camera, p.sun, size, 0., sun, alternate.map(|(lo, hi, side)| sun_camera(p.sun, lo, hi, side)));
-        let plan = loft_passes::bundle::lower_program(p, params, size, loft_passes::bundle::Options {
+        let plan = lowered!(p, size, loft_passes::bundle::Options {
             nonce, overdraw: aov == Aov::Overdraw, picture_only: true,
             // An edit swaps the editable kind's module, so its load keeps the software world.
             hardware_ray_query: editable.is_none() && loft_runner::ray_query::has_aabb_capacity(d, p.instances.len()),
             precision: precision(), features: device_features(d),
-        }, frame)?;
+        })?;
         let color_format = if aov == Aov::Beauty { COLOR } else { wgpu::TextureFormat::Rgba8Unorm };
         let color = tex(d, "color", size, color_format, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
         let color_view = color.create_view(&Default::default());

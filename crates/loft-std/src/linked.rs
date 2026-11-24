@@ -107,6 +107,61 @@ pub enum LinkError {
     UnknownPass(PassId),
     /// A buffer view repeated, or on a slot its pass does not bind.
     View { pass: PassId, group: u8, binding: u32 },
+    /// The browser baseline does not offer what the pass needs.
+    WebBaseline { pass: PassId, what: &'static str },
+}
+
+/// Refuse what the browser host cannot give a pass, before it creates anything: the WebGPU default of 8 storage
+/// buffers per shader stage (the runner's own group 0 binds two of them) and no ray query.
+pub fn project_web(l: &Linked) -> Result<(), LinkError> {
+    const STORAGE_PER_STAGE: usize = 8 - 2;
+    for (&pass, p) in &l.passes {
+        let storage = p.slots.iter().filter(|s| matches!(s.access, BindAccess::ReadStorage | BindAccess::ReadWriteStorage));
+        let what = if p.slots.iter().any(|s| s.access == BindAccess::AccelerationStructure) { "ray query" }
+            else if storage.count() > STORAGE_PER_STAGE { "more than 6 storage buffers in a stage" } else { continue };
+        return Err(LinkError::WebBaseline { pass, what });
+    }
+    Ok(())
+}
+
+/// The plan as `loft show --plan` prints it: steps in order, each pass with its stage, work and slots.
+impl std::fmt::Display for Linked<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.steps.iter().try_for_each(|s| self.step(f, s, 0))
+    }
+}
+
+impl Linked<'_> {
+    fn step(&self, f: &mut std::fmt::Formatter<'_>, step: &Step, depth: usize) -> std::fmt::Result {
+        let pad = "  ".repeat(depth);
+        let id = match step {
+            Step::Repeat(n, body) => {
+                writeln!(f, "{pad}repeat {n}")?;
+                return body.iter().try_for_each(|s| self.step(f, s, depth + 1));
+            }
+            Step::Run(id) => id,
+        };
+        let p = &self.passes[id];
+        write!(f, "{pad}pass {} wave {} {:?}{}{}: ", id.0, p.decl.wave, p.stage,
+            if p.cull_front { " cull-front" } else { "" }, if p.additive { " additive" } else { "" })?;
+        match &p.work {
+            Work::Dispatch { module, entry, extent } => writeln!(f, "compute module {} {entry} {extent:?}", module.0)?,
+            Work::Ticks { module, entry, instances, max_ticks, det } => writeln!(f,
+                "{} ticks module {} {entry} instances table {} max {max_ticks}", if *det { "det" } else { "non-det" }, module.0, instances.0)?,
+            Work::Draws { draws, index, colors, depth, samples } => {
+                writeln!(f, "raster {} colors, depth {}, {samples} samples", colors.len(), depth.is_some())?;
+                for (d, w) in draws.iter().zip(index) {
+                    writeln!(f, "{pad}  draw module {} {} {} args table {} +{} index {w:?}", d.module.0, d.vertex_entry, d.fragment_entry, d.args.0, d.offset_bytes)?;
+                }
+            }
+            Work::Mips(t) => writeln!(f, "mips table {}", t.0)?,
+        }
+        p.slots.iter().try_for_each(|s| {
+            write!(f, "{pad}  slot g{} b{} table {} {:?}", s.group, s.binding, s.table.0, s.access)?;
+            if let Some((offset, size)) = s.view { write!(f, " view {offset}+{size}")?; }
+            writeln!(f)
+        })
+    }
 }
 
 /// Validate the bundle's structure and lay out its plan once.
@@ -206,15 +261,12 @@ impl<'b> Linker<'b, '_> {
         let work = match &p.run {
             PassRun::Compute { module, entry, dispatch } => {
                 self.module(p, *module)?;
+                // An undeclared extent table is an extent fault, as it always was, not an unknown resource.
                 let valid = match dispatch {
                     DispatchExtent::Fixed(_) => true,
-                    DispatchExtent::FromRowCount { table, workgroup_x } => {
-                        self.table(p, *table)?;
-                        *workgroup_x > 0
-                    }
+                    DispatchExtent::FromRowCount { table, workgroup_x } => *workgroup_x > 0 && self.tables.contains_key(table),
                     DispatchExtent::Indirect { buf, offset_bytes } => {
-                        self.table(p, *buf)?;
-                        offset_bytes.is_multiple_of(4)
+                        offset_bytes.is_multiple_of(4) && self.tables.contains_key(buf)
                     }
                 };
                 if !valid {
@@ -234,9 +286,7 @@ impl<'b> Linker<'b, '_> {
                 if (color_targets.is_empty() && depth.is_none()) || !matches!(msaa, 1 | 4) {
                     return Err(LinkError::Targets(p.id));
                 }
-                for t in color_targets.iter().map(|t| t.table).chain(depth.iter().map(|d| d.table)) {
-                    self.table(p, t)?;
-                }
+                // Targets need not be declared tables: an undeclared one is a host attachment (`Resources::new`).
                 let index = draws.iter().map(|d| self.draw(p, d)).collect::<Result<_, _>>()?;
                 Work::Draws { draws, index, colors: color_targets, depth: depth.as_ref(), samples: *msaa }
             }

@@ -1,4 +1,4 @@
-//! Resolve and validate bundle declarations before creating pipelines.
+//! Reflect a linked plan against its shaders before creating pipelines. `link` has already checked the structure.
 use crate::{
     attachments::Attachments,
     bindings::{self, merge_bindings, slot},
@@ -6,8 +6,9 @@ use crate::{
     stepping::Fused,
 };
 use loft_ir::*;
+use loft_std::linked::{self, IndexWidth, Linked, LinkedPass, Step};
 use naga::ShaderStage;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use wgpu::{BindGroupLayoutEntry as Entry, BufferBindingType::Storage, ShaderStages as S};
 
 pub type Slots = Vec<Vec<(Entry, TableId)>>;
@@ -67,38 +68,23 @@ struct Shader {
     ir: naga::Module,
     info: naga::valid::ModuleInfo,
 }
-struct Linker<'a> {
-    tables: BTreeMap<TableId, &'a TableDecl>,
+struct Reflector<'a> {
+    plan: &'a Linked<'a>,
     shaders: BTreeMap<ModuleId, Shader>,
-    culling: &'a [PassId],
     passes: BTreeMap<PassId, Pass>,
     outbox: Option<TableId>,
 }
 impl Schedule {
-    pub fn new(b: &Bundle, features: wgpu::Features) -> Result<Self> {
-        if !crate::bundle::distinct_passes(&b.passes) {
-            return Err(RunnerError::AbiMismatch);
-        }
+    pub fn new(plan: &Linked, features: wgpu::Features) -> Result<Self> {
         let mut shaders = BTreeMap::new();
-        for m in &b.modules {
-            if m.target != ShaderTarget::Wgsl {
-                return Err(RunnerError::Unsupported("shader target"));
-            }
+        for m in &plan.bundle.modules {
             let src = std::str::from_utf8(&m.bytes).map_err(|_| RunnerError::AbiMismatch)?;
             let (ir, info) = loft_format::wgsl::validate(src, &mut bindings::validator(features))
                 .map_err(|e| RunnerError::InvalidShader(e.to_string()))?;
-            if shaders.insert(m.id, Shader { ir, info }).is_some() {
-                return Err(RunnerError::AbiMismatch);
-            }
+            shaders.insert(m.id, Shader { ir, info });
         }
-        let mut link = Linker {
-            tables: b.tables.iter().map(|t| (t.id, t)).collect(),
-            shaders,
-            culling: &b.resources.cull_front,
-            passes: BTreeMap::new(),
-            outbox: None,
-        };
-        let order = b.passes.iter().map(|p| link.pass(p)).collect::<Result<_>>()?;
+        let mut link = Reflector { plan, shaders, passes: BTreeMap::new(), outbox: None };
+        let order = plan.steps.iter().map(|s| link.step(s)).collect::<Result<_>>()?;
         Ok(Self {
             passes: link.passes,
             order,
@@ -107,85 +93,46 @@ impl Schedule {
     }
 }
 
-impl Linker<'_> {
-    fn pass(&mut self, p: &PassDecl) -> Result<Order> {
-        let mut slots = BTreeSet::new();
-        if p.bindings.iter().any(|x| {
-            x.group != x.access.group()
-                || !self.tables.contains_key(&x.resource)
-                || !slots.insert((x.group, x.slot))
-        }) {
-            return Err(RunnerError::AbiMismatch);
-        }
-        let pass = match &p.run {
-            PassRun::Compute {
-                module,
-                entry,
-                dispatch,
-            } => self.dispatch(p, *module, entry, dispatch)?,
-            PassRun::ComputeFusedTicks { module, entry, .. }
-            | PassRun::ComputeNonDetTicks { module, entry, .. } => self.ticks(p, *module, entry)?,
-            PassRun::RenderBundle {
-                draws,
-                color_targets,
-                depth,
-                msaa,
-            } => self.draw(p, draws, color_targets, depth, *msaa)?,
-            PassRun::PassLoop {
-                max_iters,
-                cond_buf,
-                body,
-            } => {
-                if cond_buf.is_some() {
-                    return Err(RunnerError::Unsupported("conditional loop requires shader lowering"));
-                }
-                // A loop of tick passes repeats per due tick, not a fixed count: rows that read each other's rows
-                // advance in lockstep. `max_iters` plays no part; each pass still splits a long catch-up itself.
-                let ticks = |run: &PassRun| matches!(run, PassRun::ComputeFusedTicks { .. } | PassRun::ComputeNonDetTicks { .. });
-                if !body.is_empty() && body.iter().all(|child| ticks(&child.run)) {
-                    let mut ids = vec![];
-                    for child in body.iter() {
-                        let Order::Run(id) = self.pass(child)? else { unreachable!("a tick pass links to one run") };
-                        ids.push(id);
+impl Reflector<'_> {
+    fn step(&mut self, step: &Step) -> Result<Order> {
+        let plan = self.plan;
+        match step {
+            Step::Run(id) => {
+                let p = &plan.passes[id];
+                let pass = match &p.work {
+                    linked::Work::Dispatch { module, entry, extent } => self.kernel(p, *module, entry, Work::Dispatch((*extent).clone()))?,
+                    linked::Work::Ticks { module, entry, .. } => {
+                        let fused = Fused::reflect(&self.shader(*module)?.ir, p.decl)?;
+                        self.kernel(p, *module, entry, Work::Ticks(fused))?
                     }
-                    return Ok(Order::Lockstep(ids));
-                }
-                return Ok(Order::Repeat(
-                    *max_iters,
-                    body.iter().map(|child| self.pass(child)).collect::<Result<_>>()?,
-                ));
+                    linked::Work::Draws { draws, index, colors, depth, samples } => self.draw(p, draws, index, colors, *depth, *samples)?,
+                    linked::Work::Mips(texture) => Pass::Mips(*texture),
+                };
+                self.passes.insert(*id, pass);
+                Ok(Order::Run(*id))
             }
-            PassRun::GenerateMips { texture } => Pass::Mips(*texture),
-        };
-        self.passes.insert(p.id, pass);
-        Ok(Order::Run(p.id))
-    }
-    fn dispatch(&mut self, p: &PassDecl, module: ModuleId, entry: &str, extent: &DispatchExtent) -> Result<Pass> {
-        let valid = match extent {
-            DispatchExtent::Fixed(_) => true,
-            DispatchExtent::FromRowCount { table, workgroup_x } => {
-                *workgroup_x > 0 && self.tables.contains_key(table)
+            Step::Repeat(count, body) => {
+                let orders = body.iter().map(|child| self.step(child)).collect::<Result<Vec<_>>>()?;
+                // A loop of tick passes repeats per due tick, not a fixed count: rows that read each other's rows
+                // advance in lockstep. `count` plays no part; each pass still splits a long catch-up itself.
+                let lockstep: Option<Vec<PassId>> = orders.iter().map(|o| match o {
+                    Order::Run(id) if matches!(self.passes[id], Pass::Kernel { work: Work::Ticks(_), .. }) => Some(*id),
+                    _ => None,
+                }).collect();
+                Ok(match lockstep {
+                    Some(ids) if !ids.is_empty() => Order::Lockstep(ids),
+                    _ => Order::Repeat(*count, orders),
+                })
             }
-            DispatchExtent::Indirect { buf, offset_bytes } => {
-                offset_bytes.is_multiple_of(4) && self.tables.contains_key(buf)
-            }
-        };
-        if !valid {
-            return Err(RunnerError::AbiMismatch);
         }
-        self.kernel(p, module, entry, Work::Dispatch(extent.clone()))
-    }
-    fn ticks(&mut self, p: &PassDecl, module: ModuleId, entry: &str) -> Result<Pass> {
-        let fused = Fused::reflect(&self.shader(module)?.ir, p)?;
-        self.kernel(p, module, entry, Work::Ticks(fused))
     }
     fn shader(&self, id: ModuleId) -> Result<&Shader> {
         self.shaders.get(&id).ok_or(RunnerError::UnknownResource)
     }
-    fn kernel(&mut self, p: &PassDecl, module: ModuleId, entry: &str, work: Work) -> Result<Pass> {
+    fn kernel(&mut self, p: &LinkedPass, module: ModuleId, entry: &str, work: Work) -> Result<Pass> {
         let shader = self.shader(module)?;
         let used = shader.usage(ShaderStage::Compute, entry)?;
-        let entries = bindings::reflect(&shader.ir, used, p)?;
+        let entries = bindings::reflect(&shader.ir, used, p.decl)?;
         let outbox = shader
             .ir
             .global_variables
@@ -194,18 +141,18 @@ impl Linker<'_> {
         if let Some((_, var)) = outbox {
             let addr = var.binding.as_ref().ok_or(RunnerError::AbiMismatch)?;
             let slot = p
-                .bindings
+                .slots
                 .iter()
                 .find(|b| {
                     u32::from(b.group) == addr.group
-                        && b.slot == addr.binding
+                        && b.binding == addr.binding
                         && b.access == BindAccess::ReadWriteStorage
                 })
                 .ok_or(RunnerError::AbiMismatch)?;
             if self
                 .outbox
-                .replace(slot.resource)
-                .is_some_and(|old| old != slot.resource)
+                .replace(slot.table)
+                .is_some_and(|old| old != slot.table)
             {
                 return Err(RunnerError::AbiMismatch);
             }
@@ -213,53 +160,33 @@ impl Linker<'_> {
         Ok(Pass::Kernel {
             module,
             entry: entry.into(),
-            slots: groups(p, entries, S::COMPUTE)?,
+            slots: groups(p.decl, entries, S::COMPUTE)?,
             work,
         })
     }
     fn draw(
         &self,
-        p: &PassDecl,
+        p: &LinkedPass,
         draws: &[IndirectDraw],
+        widths: &[Option<IndexWidth>],
         colors: &[TargetDesc],
-        depth: &Option<DepthDesc>,
+        depth: Option<&DepthDesc>,
         samples: u8,
     ) -> Result<Pass> {
-        if (colors.is_empty() && depth.is_none()) || !matches!(samples, 1 | 4) {
-            return Err(RunnerError::AbiMismatch);
-        }
         let mut reflected = BTreeMap::new();
         let draws = draws
             .iter()
-            .map(|d| {
-                if d.vertex.is_some() {
-                    return Err(RunnerError::Unsupported(
-                        "vertex attributes require a layout; use storage vertex pulling",
-                    ));
-                }
-                if !self.tables.contains_key(&d.args) {
-                    return Err(RunnerError::UnknownResource);
-                }
-                if !d.offset_bytes.is_multiple_of(4) {
-                    return Err(RunnerError::AbiMismatch);
-                }
-                let index = d
-                    .index
-                    .map(|id| {
-                        let t = self.tables.get(&id).ok_or(RunnerError::UnknownResource)?;
-                        let format = match (t.format, t.stride_bytes) {
-                            (ElemFormat::U16, 4) => wgpu::IndexFormat::Uint16,
-                            (ElemFormat::U32, 4) => wgpu::IndexFormat::Uint32,
-                            _ => return Err(RunnerError::AbiMismatch),
-                        };
-                        Ok::<_, RunnerError>((id, format))
-                    })
-                    .transpose()?;
+            .zip(widths)
+            .map(|(d, width)| {
+                let index = d.index.zip(*width).map(|(id, width)| (id, match width {
+                    IndexWidth::U16 => wgpu::IndexFormat::Uint16,
+                    IndexWidth::U32 => wgpu::IndexFormat::Uint32,
+                }));
                 let shader = self.shader(d.module)?;
                 let mut stage = |kind, name: &str, vis| {
                     merge_bindings(
                         &mut reflected,
-                        bindings::reflect(&shader.ir, shader.usage(kind, name)?, p)?,
+                        bindings::reflect(&shader.ir, shader.usage(kind, name)?, p.decl)?,
                         vis,
                     )
                 };
@@ -272,16 +199,16 @@ impl Linker<'_> {
             .collect::<Result<_>>()?;
         let targets = Attachments {
             colors: colors.into(),
-            depth: depth.clone(),
+            depth: depth.cloned(),
             samples,
         };
         Ok(Pass::Draw(
             Raster {
                 draws,
                 targets,
-                cull_front: self.culling.contains(&p.id),
+                cull_front: p.cull_front,
             },
-            groups(p, reflected, S::FRAGMENT)?,
+            groups(p.decl, reflected, S::FRAGMENT)?,
         ))
     }
 }

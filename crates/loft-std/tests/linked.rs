@@ -2,7 +2,7 @@
 //! clock tag it decodes, and that each refusal names its cause rather than collapsing to one mismatch.
 use loft_ir::execution::{BufferView, Clock, Execution, Initializer};
 use loft_ir::*;
-use loft_std::linked::{LinkError, Stage, Step, Work, link};
+use loft_std::linked::{LinkError, Stage, Step, Work, link, project_web};
 
 fn table(id: u32, format: ElemFormat) -> TableDecl {
     TableDecl { id: TableId(id), format, lifetime: TableLifetime::Static, stride_bytes: 4, capacity: 16,
@@ -96,5 +96,20 @@ fn each_refusal_names_its_cause() {
         let mut b = bundle();
         mutate(&mut b);
         assert_eq!(link(&b).err(), Some(expected));
+    }
+}
+
+/// The browser baseline: the runner's group 0 takes two of the 8 storage buffers a stage may bind, and there is no ray
+/// query. The valid bundle projects; one pass with 7 storage slots, and one with an acceleration structure, do not.
+#[test]
+fn the_web_baseline_refuses_what_the_browser_cannot_bind() {
+    project_web(&link(&bundle()).unwrap()).expect("the plain bundle projects");
+    let many: Vec<_> = (0..7).map(|slot| (1, slot, 1, BindAccess::ReadStorage)).collect();
+    let cases = [(compute(0, &many), "more than 6 storage buffers in a stage"),
+        (compute(0, &[(3, 0, 1, BindAccess::AccelerationStructure)]), "ray query")];
+    for (pass, what) in cases {
+        let mut b = bundle();
+        b.passes[0] = pass;
+        assert_eq!(project_web(&link(&b).unwrap()), Err(LinkError::WebBaseline { pass: PassId(0), what }));
     }
 }

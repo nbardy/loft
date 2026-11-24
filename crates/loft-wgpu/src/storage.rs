@@ -22,7 +22,8 @@ pub fn allocations<'a>(b: &'a Bundle, limits: &wgpu::Limits) -> Result<Vec<(&'a 
     let mut seen = BTreeSet::new();
     let mut buffers = BTreeSet::new();
     let mut out = Vec::new();
-    for t in &b.tables {
+    // The execution descriptor stays in the bundle so it links again after an edit; it is not a resource.
+    for t in b.tables.iter().filter(|t| t.id != loft_ir::execution::DESCRIPTOR) {
         let role = roles.role(t.id);
         if !seen.insert(t.id)
             || t.stride_bytes == 0

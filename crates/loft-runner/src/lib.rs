@@ -10,7 +10,7 @@ pub use loft_wgpu::mips;
 use loft_wgpu::allocate;
 mod stepping;
 pub use loft_wgpu::readback::{read_buffer, read_texture};
-use loft_std::inputs;
+use loft_std::{inputs, linked::link};
 pub use backend::{ExecutionBackend, WgpuBackend};
 pub type Runner = WgpuBackend;
 
@@ -35,7 +35,6 @@ struct Table {
 struct Instance {
     tables: BTreeMap<TableId, Table>,
     decl: Bundle,
-    execution: execution::Execution,
     resource_epoch: u64,
     checkpoints: Vec<Arc<wgpu::Buffer>>,
     history: stepping::History,
@@ -52,10 +51,6 @@ impl std::ops::Deref for Table {
 impl Instance {
     fn new(device: &wgpu::Device, queue: &wgpu::Queue, decl: &Bundle, adapter: Option<&wgpu::Adapter>, pipeline_cache: Option<&wgpu::PipelineCache>, target: Option<&embed::Target<'_>>, clock: Option<fn() -> std::time::Duration>) -> Result<Self> {
         let mut decl = decl.clone();
-        let descriptor = decl.tables.iter().position(|t| t.id == execution::DESCRIPTOR);
-        let exec = descriptor.map(|i| execution::Execution::read(&decl.tables.remove(i))
-            .ok_or(RunnerError::AbiMismatch)).transpose()?.unwrap_or_default();
-        if decl.tables.iter().any(|t| t.id == execution::DESCRIPTOR) { return Err(RunnerError::AbiMismatch); }
         let mut tables = storage::allocations(&decl, &device.limits())?.into_iter().map(|(t,active,alloc)| {
             let resource = storage::create(device, queue, t, alloc, interop::buffer_usage(&decl, t.id),
                 decl.resources.comparison_samplers.contains(&t.id))?;
@@ -68,10 +63,12 @@ impl Instance {
         } else {
             Vec::new()
         };
+        // Initializers may rewrite a bake pass, so the plan they leave is read again; the descriptor stays in `decl`.
+        let exec = link(&decl)?.execution;
         let initializers = initialize::Initializers::prepare(&exec, &mut decl, &mut tables, device, adapter)?;
-        let compute = encode::ComputeCache::prepare(device, &decl, &exec, adapter, pipeline_cache, target.map(|target| (target, &tables)), clock)?;
+        let compute = encode::ComputeCache::prepare(device, &link(&decl)?, adapter, pipeline_cache, target.map(|target| (target, &tables)), clock)?;
         initializers.check_params(compute.params.bytes().len() / 4)?;
-        Ok(Self { tables, decl, execution: exec, compute, initializers, checkpoints, resource_epoch:0,
+        Ok(Self { tables, decl, compute, initializers, checkpoints, resource_epoch:0,
             uploads: wgpu::util::StagingBelt::new(device.clone(), 4096),
             history:Default::default(), outbox:None, pick_source:None })
     }
@@ -169,7 +166,7 @@ impl Runner {
         m.bytes = wgsl.as_bytes().into();
         m.target = ShaderTarget::Wgsl;
         m.hash = *blake3::hash(wgsl.as_bytes()).as_bytes();
-        let mut replacement = encode::ComputeCache::prepare(&device, &decl, &inst.execution, adapter.as_ref(), cache.as_ref(), None, clock)?;
+        let mut replacement = encode::ComputeCache::prepare(&device, &link(&decl)?, adapter.as_ref(), cache.as_ref(), None, clock)?;
         replacement.params.copy_from(&inst.compute.params);
         inst.decl = decl;
         inst.compute = replacement;

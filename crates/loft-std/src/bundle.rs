@@ -1,6 +1,6 @@
 //! Validate logical resource roles and pass order without a GPU.
 use loft_ir::*;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy)]
 pub enum Role {
@@ -155,20 +155,4 @@ pub fn passes(decls: &[PassDecl]) -> impl Iterator<Item = &PassDecl> {
             stack.pop();
         }
     })
-}
-
-pub fn distinct_passes(decls: &[PassDecl]) -> bool {
-    let mut ids = BTreeSet::new();
-    passes(decls).all(|pass| ids.insert(pass.id))
-}
-
-pub fn children(run: &PassRun) -> &[PassDecl] {
-    match run {
-        PassRun::PassLoop { body, .. } => body,
-        PassRun::Compute { .. }
-        | PassRun::ComputeFusedTicks { .. }
-        | PassRun::ComputeNonDetTicks { .. }
-        | PassRun::RenderBundle { .. }
-        | PassRun::GenerateMips { .. } => &[],
-    }
 }

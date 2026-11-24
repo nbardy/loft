@@ -92,17 +92,12 @@ fn create_all<T, P>(recipes: Vec<T>, create: impl Fn(T) -> P) -> Result<Vec<P>> 
 }
 
 impl ComputeCache {
-    pub fn prepare(d: &wgpu::Device, b: &Bundle, exec: &execution::Execution,
+    pub fn prepare(d: &wgpu::Device, plan: &loft_std::linked::Linked,
         adapter: Option<&wgpu::Adapter>, cache: Option<&wgpu::PipelineCache>,
         canvas: Option<(&embed::Target<'_>, &Tables)>, clock: Option<fn() -> Duration>) -> Result<Self> {
         use wgpu::{BufferBindingType::{Storage, Uniform}, BufferUsages as U};
-        let schedule = schedule::Schedule::new(b, d.features())?;
-        let mut ranges = BTreeMap::new();
-        for range in &exec.ranges {
-            if ranges.insert((range.pass, range.group, range.slot), (range.offset, range.size)).is_some() {
-                return Err(RunnerError::AbiMismatch);
-            }
-        }
+        let b = plan.bundle;
+        let schedule = schedule::Schedule::new(plan, d.features())?;
         let limits = d.limits();
         let usages = b.tables.iter().map(|t| (t.id, (interop::logical_size(t), interop::buffer_usage(b, t.id))))
             .collect::<BTreeMap<_,_>>();
@@ -113,7 +108,7 @@ impl ComputeCache {
             };
             for (group, slots) in (1u8..).zip(slots) {
                 for (slot, table) in slots {
-                    let range = ranges.remove(&(id, group, slot.binding));
+                    let range = plan.passes[&id].slots.iter().find(|s| s.group == group && s.binding == slot.binding).and_then(|s| s.view);
                     match slot.ty {
                         wgpu::BindingType::Buffer { .. } => {
                             let (logical, usage) = usages[table];
@@ -128,7 +123,6 @@ impl ComputeCache {
                 }
             }
         }
-        if !ranges.is_empty() { return Err(RunnerError::AbiMismatch); }
         let templates = Templates::new(b, 256)?;
         let sources = b.modules.iter().map(|module| {
             let source = std::str::from_utf8(&module.bytes).map_err(|_| RunnerError::AbiMismatch)?;
@@ -158,12 +152,12 @@ impl ComputeCache {
         let fixed = bindings::group(d, &layout, &entries);
         let mut layouts = HashMap::new();
         let mut pipelines = HashMap::new();
-        let mut link = |id, slots: schedule::Slots| {
+        let mut link = |id: PassId, slots: schedule::Slots| {
             let groups: Vec<_> = slots.into_iter().enumerate().map(|(index, slots)| {
                 let entries: Vec<_> = slots.iter().map(|(e,_)| *e).collect();
                 let layout = layouts.entry(entries.clone()).or_insert_with(|| bindings::layout(d, &entries)).clone();
-                let ranges = exec.ranges.iter().filter(|r| r.pass == id && usize::from(r.group) == index + 1)
-                    .map(|r| (r.slot, (r.offset, r.size))).collect();
+                let ranges = plan.passes[&id].slots.iter().filter(|s| usize::from(s.group) == index + 1)
+                    .filter_map(|s| Some((s.binding, s.view?))).collect();
                 Group { slots, ranges, layout, cached:None }
             }).collect();
             let bind_group_layouts = std::iter::once(Some(&layout)).chain(groups.iter().map(|g| Some(&g.layout))).collect::<Vec<_>>();
@@ -198,7 +192,7 @@ impl ComputeCache {
                 schedule::Pass::Draw(spec, _) => {
                     let shaders = spec.draws.iter().map(|draw| modules[&draw.decl.module].clone()).collect();
                     let draw = embed::Render { spec, shaders, layout: layout.expect("raster layout"), cached: None,
-                        additive: exec.additive.contains(&id), override_pipeline: None };
+                        additive: plan.passes[&id].additive, override_pipeline: None };
                     if let Some((target, tables)) = canvas {
                         draw.misses(target, |id| tables.get(&id)?.attachment(), &mut renders)?;
                     }
@@ -250,7 +244,7 @@ impl ComputeCache {
             };
             passes.insert(id, Command { groups, op });
         }
-        let waves = loft_std::bundle::passes(&b.passes).map(|p| (p.id, p.wave)).collect();
+        let waves = plan.passes.iter().map(|(&id, p)| (id, p.decl.wave)).collect();
         let clears = b.resources.resets.iter().copied().filter(|id| b.tables.iter().any(|t|
             t.id == *id && t.initial.is_empty())).collect();
         Ok(Self { waves, clears, fixed, frame, input_buffer, param_buffer, params, input, outbox:schedule.outbox, mip_pipelines: Default::default(), creates, cache: cache.cloned(), clock, rasters, templates, order:schedule.order, passes })

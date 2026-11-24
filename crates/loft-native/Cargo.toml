@@ -11,6 +11,7 @@ blake3 = "1"
 loft-ir = { path = "../loft-ir" }
 loft-passes = { path = "../loft-passes" }
 loft-runner = { path = "../loft-runner" }
+loft-std = { path = "../loft-std" }
 naga.workspace = true
 pollster.workspace = true
 serde = { version = "1", features = ["derive"] }

@@ -596,6 +596,7 @@ dependencies = [
  "loft-ir",
  "loft-passes",
  "loft-runner",
+ "loft-std",
  "naga",
  "pollster",
  "serde",
