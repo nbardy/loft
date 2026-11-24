@@ -6,7 +6,7 @@
 #[path = "kernel_units.rs"]
 mod kernel_units;
 use crate::Prog;
-use loft_builtins::{ArgShape, Builtin, BuiltinSpec, PolyRule, RetShape, SigRule, lookup};
+use loft_builtins::{ArgShape, Builtin, BuiltinSpec, MotionClass, PolyRule, RetShape, SigRule, lookup};
 use loft_parse::ast::*;
 use loft_ir::{Code, Diag, Res, Span};
 use std::collections::{BTreeMap, HashMap};
@@ -114,7 +114,8 @@ pub fn check(p: &Prog, types: &mut Vec<Ty>) -> Res<CheckedEffects> {
             calls.calls.extend(crate::references::References::function(f).calls);
         }
         if let Some(call) = calls.calls.into_iter().find(|c| !p.fns.contains_key(c.name.as_str())
-            && matches!(crate::references::motion_math(&c.name), crate::references::MotionMath::Unavailable)) {
+            // The catalog's class decides; a law's own body is unchecked here, so the call name is the key.
+            && lookup(&c.name).is_some_and(|spec| spec.motion_math == MotionClass::Unavailable)) {
             return Err(Diag::new(Code::E504, call.span, "no deterministic motion implementation for this operation", "rewrite it using deterministic operations"));
         }
     }
