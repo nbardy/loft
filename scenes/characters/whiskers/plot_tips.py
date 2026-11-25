@@ -50,7 +50,7 @@ def tip_row(img, y0m, band=0.04):
     return (rows.start + ys.mean()), xmax
 
 
-series = {"longest (80 mm)": ([], 0.03, 4.0, 0.2, 0.080), "shortest (18 mm)": ([], -0.04, 10.6, 0.2, 0.018)}
+series = {"longest (65 mm, 4 Hz)": ([], 0.03, 3.99, 0.2, 0.065), "shortest (17.6 mm, 10 Hz)": ([], -0.04, 10.0, 0.2, 0.0176)}
 ts = []
 base = {}
 for k, f in enumerate(frames):
@@ -67,6 +67,11 @@ for key, (vals, y0, hz, z, L) in series.items():
     v = (v - np.nanmedian(v[:6])) * 1000
     ax.plot(ts, v, label=key + " measured")
     ax.plot(ts, [closed(t, hz, z, L) * 1000 for t in ts], ":", color="k", lw=0.8)
+    ts_a = np.array(ts)
+    late = np.where((np.abs(v) > 0.5) & (ts_a > 0.46))[0]
+    last = ts_a[late[-1]] if len(late) else float("nan")
+    peak = np.nanmax(np.abs(v))
+    print(f"{key}: peak {peak:.1f} mm, last time above 0.5 mm: {last:.2f} s ({last - 0.46:.2f} s after the last kick)")
 ax.set_xlabel("time (s)")
 ax.set_ylabel("tip y relative to root (mm)")
 ax.legend(fontsize=7)
