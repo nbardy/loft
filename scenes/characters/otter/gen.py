@@ -46,7 +46,7 @@ def camera(view, pose=None, dist=1.12, at=(-0.03, 0.24, 0.0), cam_pose=None):
         at, dist = head_centre(cam_pose or pose), 0.42
     if view == "bust":  # head and shoulders: the same camera for every expression (cam_pose is the neutral pose)
         hc = head_centre(cam_pose or pose)
-        at, dist = (hc[0], hc[1] - 0.05, hc[2]), 0.62
+        at, dist = (hc[0], hc[1] - 0.03, hc[2]), 0.40
     a, e = math.radians(az), math.radians(el)
     eye = (at[0] + dist * math.cos(e) * math.sin(a), at[1] + dist * math.sin(e), at[2] + dist * math.cos(e) * math.cos(a))
     f = lambda v: "[" + ", ".join(f"{x:.4f}" for x in v) + "]@World"
@@ -121,7 +121,7 @@ def write_round(rnd, scenes):
     if out.exists() and rendered:
         sys.exit(f"{out} was rendered: a round is never overwritten")
     out.mkdir(parents=True, exist_ok=True)  # an unrendered round may be rewritten until its sheet is queued
-    for m in ("otter", "parts", "forms", "face", "mat", "fur"):
+    for m in ("otter", "parts", "forms", "forms_narrow", "face", "mat", "fur"):
         if (HERE / f"{m}.loft").exists():
             shutil.copyfile(HERE / f"{m}.loft", out / f"{m}.loft")
     for stem, text in scenes.items():
@@ -256,15 +256,53 @@ def r07():
     s = {}
     hero = dict(STAGE, fur=2.0)
     kw = dict(lift=0.065, water=True)
+    neutral = dict(STAGE, fur=1.0, turn=0.0, tilt=0.05, nod=0.08)
+    for e in range(6):
+        pose = dict(neutral, expr=float(e), **EXPR_BODY[e])
+        s[f"expr{e}_{EXPR_NAMES[e].split()[-1]}"] = scene(
+            f"expression sheet v2, {e} {EXPR_NAMES[e]}: camera closer (0.40 m), head facing the camera, jaw and brow travel larger, dry head strands, front key",
+            f"r06/expr{e}_{EXPR_NAMES[e].split()[-1]}", pose, "bust", "real", cam_pose=neutral, sun="[0.55, 0.50, 0.65]")
+    s["hero_q3"] = scene("the merged otter, smirk (amused brows), shorter arms and milder elbows, q3", "r06/hero_q3", hero, "q3", "real", **kw)
     s["hero_back"] = scene("the merged otter, smirk, from behind into the low sun (rim light)", "r06/hero_q3", hero, "back", "real", **kw)
-    s["hero_bust"] = scene("the merged otter, smirk, head and shoulders, front key", "r06/hero_face", hero, "bust", "real", cam_pose=hero, sun="[0.55, 0.50, 0.65]", **kw)
+    for name, kind, mod in (("diag_head_wide", "Head4", "forms"), ("diag_head_narrow", "HeadN", "forms_narrow"), ("diag_head_simple", "HeadS", "forms_narrow")):
+        what = {"Head4": "declared column ranges wide (the real kind)", "HeadN": "declared column ranges narrow (same geometry)", "HeadS": "a simple skull: cranium, cheek, muzzle only"}[kind]
+        s[name] = f"""# cost test: the head alone, {what}
+# parent: r05/diag_headeye
+use self::{mod}::{{{kind}}}
+use stdlib::integrators::direct::{{sun_sky}}
+use self::otter::{{flat_sky}}
+camera View {{ eye: [0.30, 0.38, 0.45]@World, at: [0.03, 0.33, 0.0]@World, fov: 38.0deg }}
+build {{
+  emit {kind}(c: [0.04, 0.33, 0.0]@World, nod: 0.1, turn: 0.22, tilt: 0.12, bl: 0.15, br: 0.5, tl: 0.1, tr: 0.35, ll: 0.25, lr: 0.05, kl: 0.2, kr: 1.0, jw: 0.0, pf: 0.3, er: 0.25, mode: -1.0)
+}}
+schedule Main {{
+  use_camera(View)
+  cull_indirect({kind})
+  render_bundle(Vis64) {{ draw_indirect({kind}) }}
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.55, 0.62, 0.56])
+  tonemap_aces(ColorHdr, sky: flat_sky)
+}}
+"""
+    return s
+
+
+def r08():
+    s = {}
+    hero = dict(STAGE, fur=2.0)
+    kw = dict(lift=0.065, water=True)
+    s["hero_q3"] = scene("FINAL: the merged otter, default smirk, q3", "r07/hero_q3", hero, "q3", "real", **kw)
+    s["hero_side"] = scene("FINAL: the merged otter, smirk, side", "r08/hero_q3", hero, "side", "real", **kw)
+    s["hero_front"] = scene("FINAL: the merged otter, smirk, front", "r08/hero_q3", hero, "front", "real", **kw)
+    s["hero_face"] = scene("FINAL: the merged otter, smirk, face close-up with a front key", "r08/hero_q3", hero, "face", "real", sun="[0.55, 0.50, 0.65]", **kw)
     for e in (4, 5):
         pose = dict(hero, expr=float(e), **EXPR_BODY[e])
-        s[f"expr{e}_q3"] = scene(f"the same otter in expression {e}, {EXPR_NAMES[e]}, q3", "r06/hero_q3", pose, "q3", "real", **kw)
-    s["mood_q3"] = scene("the same otter, expression and walk from one stdlib mood: face_of(mood_ferocious()), q3", "r06/hero_q3",
+        s[f"expr{e}_q3"] = scene(f"FINAL: the same otter in expression {e}, {EXPR_NAMES[e]}, q3", "r08/hero_q3", pose, "q3", "real", **kw)
+    s["mood_q3"] = scene("FINAL: expression and walk from one stdlib mood: face_of(mood_ferocious()), q3", "r08/hero_q3",
                          dict(hero, **EXPR_BODY[3]), "q3", "real", expr_raw="face_of(mood_ferocious())",
                          extra_use="use self::face::{face_of}\nuse stdlib::motion::mood::{mood_ferocious}\n", **kw)
-    s["mask_q3"] = scene("silhouette test: black figure on white, q3", "r06/hero_q3", hero, "q3", "mask")
+    for v in ("side", "front", "q3"):
+        s[f"mask_{v}"] = scene(f"FINAL: silhouette test, black figure on white, {v}, to be read at 200 px", "r08/hero_q3", hero, v, "mask")
     return s
 
 

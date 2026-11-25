@@ -1,0 +1,21 @@
+# expression sheet v2, 2 mock surprise: camera closer (0.40 m), head facing the camera, jaw and brow travel larger, dry head strands, front key
+# parent: r06/expr2_surprise
+use self::otter::{marrow, raft, Eye, Torso, Coat, Belt, Tail, Bit, Log}
+use self::forms::{Head4}
+use self::fur::{Strand}
+use self::mat::{maq_light, river_sky}
+camera View { eye: [0.4342, 0.3325, 0.0853]@World, at: [0.0413, 0.3046, 0.0160]@World, fov: 38.0deg }
+build {
+  # marrow(at, lean sway crouch nod turn tilt head fat leg tail gaff form expr mode fur)
+  marrow([0.0, 0.0, 0.0]@World, 0.1, 0.04, 0.01, 0.08, 0.0, 0.05, 0.95, 0.95, 1.1, 0.9, -0.3, 4.0, 2.0, 0.0, 1.0)
+  raft([0.0, 0.0, 0.0]@World, 0.0)
+}
+schedule Main {
+  use_camera(View)
+  cull_indirect(Head4, Eye, Torso, Coat, Belt, Tail, Bit, Log, Strand)
+  render_bundle(Vis64) { draw_indirect(Head4, Eye, Torso, Coat, Belt, Tail, Bit, Log, Strand) }
+  find_shadow_map(Head4, Eye, Torso, Coat, Belt, Tail, Bit, Log, Strand, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: maq_light, sun: [0.55, 0.50, 0.65])
+  tonemap_aces(ColorHdr, sky: river_sky)
+}

@@ -341,8 +341,8 @@ pub build fn marrow(at: p3@World, lean: f, sway: f, crouch: f, nod: f, turn: f, 
   let hand_l = [pel.x + 0.050, pel.y + 0.065, pel.z - 0.082]
   let sh_l = [che.x - 0.005, che.y + 0.040, che.z - 0.050]
   let sh_r = [che.x - 0.005, che.y + 0.040, che.z + 0.050]
-  let elb_r = bend(sh_r, hand_r, 0.085, 0.085, [0.3, -0.5, 1.0])
-  let elb_l = bend(sh_l, hand_l, 0.085, 0.085, [-0.4, -0.2, -1.0])
+  let elb_r = bend(sh_r, hand_r, 0.078, 0.078, [0.3, -0.6, 0.8])
+  let elb_l = bend(sh_l, hand_l, 0.078, 0.078, [-0.3, -0.5, -0.8])
   let hc = at_v(at, hea)
   let fbl = face_bl(expr)
   let fbr = face_br(expr)

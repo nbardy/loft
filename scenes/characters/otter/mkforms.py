@@ -88,8 +88,8 @@ def skull(i):
     bi_, bo_, br_ = ov.get("brow", ((0.074, 0.0155, 0.032), (0.070, 0.0155, 0.058), (0.020, 0.0085, 0.016)))
     for side, sg, h, t in (("r", 1, "br", "tr"), ("l", -1, "bl", "tl")):
         rb_ = (br_[0] * brow, br_[1] * brow, br_[2] * brow)
-        L(f"  let brow_{side}i = {el('d', (bi_[0], bi_[1], bi_[2] * sg), rb_, ('0.0', f'{h} * 0.010 + {t} * 0.007', '0.0'))}")
-        L(f"  let brow_{side}o = {el('d', (bo_[0], bo_[1], bo_[2] * sg), rb_, ('0.0', f'{h} * 0.010 - {t} * 0.007', '0.0'))}")
+        L(f"  let brow_{side}i = {el('d', (bi_[0], bi_[1], bi_[2] * sg), rb_, ('0.0', f'{h} * 0.013 + {t} * 0.010', '0.0'))}")
+        L(f"  let brow_{side}o = {el('d', (bo_[0], bo_[1], bo_[2] * sg), rb_, ('0.0', f'{h} * 0.013 - {t} * 0.010', '0.0'))}")
     # upper lids: an ellipsoid over each eye that slides down from above it as the closure goes 0 to 1
     lc_, lr_, ls_ = ov.get("lid", ((0.0850, 0.0176, 0.0469), (0.0118, 0.0072, 0.0112), 0.0165))
     for side, sg, c in (("r", 1, "lr"), ("l", -1, "ll")):
@@ -97,8 +97,8 @@ def skull(i):
     # mouth corners: a cheek bulge that rides up with the lift and sinks with a frown
     for side, sg, k in (("r", 1, "kr"), ("l", -1, "kl")):
         L(f"  let corner_{side} = {el('d', *mz((0.100, -0.016, 0.046 * sg), (0.013, 0.010, 0.010)), ('0.0', f'{k} * 0.014', '0.0'))}")
-    L(f"  let jaw = {el('d', *mz((0.095, -0.0365, 0), (0.034, 0.014, 0.034)), ('0.0', '0.0 - jw * 0.022', '0.0'))}")
-    L(f"  let mouth = {el('d', *mz((0.098, -0.034, 0), (0.032, 0.010, 0.030)), ('0.0', '0.0 - jw * 0.011', '0.0'))}")
+    L(f"  let jaw = {el('d', *mz((0.095, -0.0365, 0), (0.034, 0.014, 0.034)), ('0.0', '0.0 - jw * 0.034', '0.0'))}")
+    L(f"  let mouth = {el('d', *mz((0.098, -0.034, 0), (0.032, 0.010, 0.030)), ('0.0', '0.0 - jw * 0.017', '0.0'))}")
     ec_, er_ = ov.get("ear", ((-0.045, 0.012, 0.066), (0.0192, 0.0168, 0.012)))
     nc_, nr_ = ov.get("notch", ((-0.041, 0.031, -0.068), (0.0085, 0.0085, 0.0085)))
     L(f"  let ear_r = {el('d', ec_, er_, ('0.0', 'er * 0.010', '0.0'))}")

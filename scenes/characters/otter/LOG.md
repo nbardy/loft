@@ -204,3 +204,30 @@ Prediction (before the render):
 - The coat reads as matte oilskin with folds and a mustard patch on the right shoulder in the q3 and side views; the hood collar is visible.
 - The silhouette masks read as an upright otter with a hooked pole, a curling tail and a hooded head at 200 px (pole and tail are the signature).
 - Frame time: figure tiles 85 to 100 ms; expression tiles with strands 110 to 170 ms (marked slow).
+
+### r06 result (12 tiles; 82 to 181 ms)
+Frame times: figure tiles 82 to 94 ms (side 82.3, front 86.4, q3 94.0), masks 87 to 88, expression tiles 105 to 173 (sly look 172.5: strands
+plus a turned head), face close-up 181. All above the 60 ms target; marked slow.
+- The merged otter reads: furred otter head with a cream muzzle, whiskers and eyes, a mustard patch on the coat's right shoulder (visible in the close-up and
+  q3), cream chest in the V, rope belt with lures, hooked gaff leaning back clear of the face, curling wet-stranded tail, raft, lantern, dark water.
+  The side silhouette at 200 px is an upright otter with a hooked pole, a curling tail and a hooded head: it is this character. The front silhouette is
+  weaker: the pole runs through the head and the foreshortened logs make a big triangle.
+- The expression sheet still fails at sheet size: the face is 1/8 of the tile; the heads read as one fuzzy brown face; only the defeat (head dropped,
+  lids shut) and the sly look (head turned) are told apart; laugh, surprise, threat and smirk look alike because the jaw barely opens (the jaw travel was
+  0.022 m x 0.8 scale) and the brow shifts are small. Fixed in r07: camera at 0.40 m, jaw travel 0.034, brow travel 0.013 (+ tilt 0.010), cavity follows.
+- The coat is no longer a black glossy blob but a smooth brown mass; folds do not show at this size; the arms spread like muffin wings in the front view
+  (elbows out). Arms shortened (0.078 per bone) and the elbow poles made milder.
+- Predictions: "six faces told apart at 200 px" WRONG (the face was too small and the jaw too shy). "Coat matte with folds and a mustard patch": the patch
+  yes, folds no (too faint), matte mostly. "Silhouette masks read as upright otter with hooked pole, curling tail, hooded head": side yes, front partly.
+  "Frame time 85 to 100 / 110 to 170": held.
+r06/expr*: rejected (too small), kept as the trail. r06/hero_*: kept. r06/mask_*: kept.
+
+## r07: expression sheet v2, merged otter v2, what the head costs
+Prediction (before the render):
+- The six expressions are told apart at 200 px without labels in at least five pairs now that the head fills half the tile and the jaw opens 3.4 cm:
+  laugh (wide open mouth, squeezed lids, brows up), mock surprise (open O, brows high, lids wide), threat (open jaw, inner-down brows, ears back, chin down),
+  defeat (head down, lids shut), sly (head turned, lids half), smirk (shut, one cheek). Laugh vs surprise remain the closest pair (lids are the cue).
+- Cost diag, the head alone with the identical column values: wide ranges (the real kind) 45 to 50 ms, narrow ranges the same (the derived L and the box do not
+  depend on the declared ranges: both give L 5.196 in `loft check`), a simple skull (L 3.46) about 55 to 70% of that. So the cost follows the field's
+  complexity and L, not the declared ranges.
+- hero_q3 stays 85 to 100 ms; the arms look like arms.
