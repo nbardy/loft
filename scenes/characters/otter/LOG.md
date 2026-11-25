@@ -359,3 +359,16 @@ r11/hero_face, hero_q3, hero_side, mask_side: kept. r11/hero_q3_coat2: rejected 
 4 scenes with fold cavity shading: hero q3, back, side, and the back with the strong rim sun (light e) as a raking light.
 Prediction (before the render): the valleys of the drape across the back, the belt gathers and the elbow creases read as dark creases with lighter ridges in all views; the raking-light tile
 shows them best; the rolled hem line reads as a lighter band. No change to frame time (the material only: +/- 1 ms).
+
+### Real timings (r11 scenes, 960x720, 120 frames, `loft profile` in one agent-build GPU slot; `contended: true` on every run: the GPU is shared)
+| scene | median ms | p95 ms | Vis ms | Shade ms |
+| hero_q3 (coat 3) | 76.4 | 79.2 | 73.73 | 2.35 |
+| hero_q3 coat 2 | 76.3 | 79.9 | 73.66 | 2.36 |
+| hero_side | 72.1 | 73.4 | 69.51 | 2.45 |
+| hero_front | 78.1 | 80.5 | 75.47 | 2.41 |
+| hero_face (strands) | 190.3 | 195.1 | 186.69 | 3.31 |
+Per-pass medians (all scenes): cull 0.01 to 0.02, shadow 0.00 (no shadow pass in these scenes), classify 0.04 to 0.05, present 0.09 to 0.20. The cold single frames the sheet prints (96, 86, 110, 170)
+were 15 to 30% above the warm median. The visibility pass is 96 to 98% of the frame, as the lead found for r08 (105.7 of 108 ms there; this scene is 73.7 of 76.4: the lighter face and the
+unchanged scene since r08 do not explain it; the lead's number was on a different load). What each fix cost (warm median, hero_q3): coat 2 vs coat 3 (the rolled hem and edge, L 6.28 vs ~6.0) 0.1 ms;
+coat folds vs the r08 smooth coat: not separable in the cold sheet (70 vs 90 to 98 cold); form 5 vs the r08 head: equal; light g: Shade only +0.1 ms (a 17-sample loop). Not made worse: the character
+was not restructured; the cost of this pass is the engine's bounding-box tracing that an engine worker is fixing.
