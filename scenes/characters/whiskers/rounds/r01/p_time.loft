@@ -1,0 +1,35 @@
+# probe: tip displaced 3 cm in y by a function of `time` inside visible and trace (columns static)
+# parent: none
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::sky::environment::{sky_color}
+use stdlib::sdf::solid::{box_sdf, round_cone}
+use stdlib::geometry::analytic::{ray_round_cone}
+use stdlib::materials::bsdf::{lambert, ggx}
+
+kind Q @World (a: p3@World, b: p3@World, ra: m, rb: m) {
+  visible(ro, rd) = ray_round_cone(ro, rd, a + [0.0, 0.03 * (time + 1.0), 0.0], b + [0.0, 0.03 * (time + 1.0), 0.0], ra, rb)
+  trace(p) = round_cone(p, a + [0.0, 0.03 * (time + 1.0), 0.0], b + [0.0, 0.03 * (time + 1.0), 0.0], ra, rb)
+  material(p, n) = lambert([0.7, 0.6, 0.4])
+}
+kind Floor @World () {
+  trace(p) = box_sdf(p - [0, -0.5, 0]@World, [4, 0.5, 4])
+  material(p, n) = ggx([0.2, 0.2, 0.19], 0.8, 0.0)
+}
+camera View { eye: [0.0, 0.10, 0.45]@World, at: [0.0, 0.10, 0.0]@World, fov: 36.0deg }
+build {
+  build for i in 0..3 {
+    let y = 0.06 + 0.04 * f32(i)
+    emit Q(a: [-0.06, y, 0.0]@World, b: [0.0, y, 0.0]@World, ra: 0.0015, rb: 0.001)
+    emit Q(a: [0.0, y, 0.0]@World, b: [0.06, y, 0.0]@World, ra: 0.001, rb: 0.0003)
+  }
+  emit Floor()
+}
+schedule Main {
+  use_camera(View)
+  cull_indirect(Q, Floor)
+  render_bundle(Vis64) { draw_indirect(Q, Floor) }
+  find_shadow_map(Q, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.55, 0.62, 0.56])
+  tonemap_aces(ColorHdr, sky: sky_color)
+}
