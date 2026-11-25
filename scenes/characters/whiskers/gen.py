@@ -89,7 +89,7 @@ schedule Main {{
 BALLBASE = dict(t0=0.7, dens=2500.0, len=0.016, rad=0.0004, slack=0.004, mat='[1.0, 0.0, 0.0, 0.0]', chan=0.0, light='sun_sky', looped=0.0, kinds='Pelt, Floor, Strand', cast='Pelt, Strand')
 LOOPED = MUZZLE.replace("use self::muzzle::{{Pad, Whisker, muzzle}}", "use self::muzzle::{{Pad, muzzle_pad}}\nuse self::muzloop::{{Whiskers}}").replace("muzzle({t0}s, {up}, {mv}, {mat}, {chan})", "muzzle_pad({t0}s)\n  emit Whiskers(t0: {t0}s)").replace("Pad, Whisker, Backdrop","Pad, Whiskers, Backdrop").replace("Pad, Whisker, size","Pad, Whiskers, size")
 COMBED = LOOPED.replace("use self::muzloop::{{Whiskers}}", "use self::muzloop::{{Comb, combs}}").replace("emit Whiskers(t0: {t0}s)", "combs({t0}s)").replace("Pad, Whiskers, Backdrop","Pad, Comb, Backdrop").replace("Pad, Whiskers, size","Pad, Comb, size")
-BASE = dict(ex=0.07, ey=0.012, ez=0.30, ax=0.0, ay=-0.015, fov=34.0, t0=0.0, up=0.0, mv=0.0, mat='[1.0, 0.0, 0.0, 0.0]', chan=0.0, shadow=2048)
+BASE = dict(ex=0.06, ey=0.010, ez=0.27, ax=0.0, ay=-0.018, fov=34.0, t0=0.0, up=0.0, mv=0.0, mat='[1.0, 0.0, 0.0, 0.0]', chan=0.0, shadow=2048)
 
 ROUNDS = {
  'r06': [

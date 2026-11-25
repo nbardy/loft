@@ -93,7 +93,7 @@ pub kind Strand @World (rt: v4, dr: v4, cv: v4, ra: m, rb: m, tint: rgb, slack: 
     let thin = 1.0 - clamp(mix(ra, rb, u) / ra, 0.0, 1.0)
     let flow = axis * 0.5 + rgb(0.5)
     let ids = rgb(fract(cid * 7.13), fract(cid * 3.71 + 0.3), fract(cid * 5.37 + 0.6))
-    let show = select(select(select(rgb(0.0), ids, chan > 2.5), rgb(u), chan > 1.5), flow, chan > 0.5)
+    let show = select(select(select(rgb(0.0), flow, chan > 0.5), rgb(u), chan > 1.5), ids, chan > 2.5)
     fibre(tint * 0.5, tint * 1.5, axis, u, thin, SunC, mat, chan, show, 0.2)
   }
 }
@@ -276,7 +276,7 @@ pub kind Patch @World (r0: v4, d0: v4, d1: v4, rad: f, slack: f, mat: v4, chan: 
     }
     let flow = axis * 0.5 + rgb(0.5)
     let ids = rgb(fract(zid * 7.13), fract(zid * 3.71 + 0.3), fract(zid * 5.37 + 0.6))
-    let show = select(select(select(rgb(0.0), ids, chan > 2.5), rgb(uu), chan > 1.5), flow, chan > 0.5)
+    let show = select(select(select(rgb(0.0), flow, chan > 0.5), rgb(uu), chan > 1.5), ids, chan > 2.5)
     fibre(ct * 0.5, ct * 1.5, axis, uu, 1.0 - clamp(1.0 - 0.9 * uu, 0.0, 1.0), SunC, mat, chan, show, 0.2)
   }
 }

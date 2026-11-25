@@ -92,7 +92,7 @@ pub kind Whiskers @World (t0: s = 0s) {
       }
     }
     let pale = rgb(0.50, 0.38, 0.20)
-    fibre(tn * 0.55, mix(tn, pale, 0.5), axis, uu, 1.0 - clamp((1.0 - 0.92 * uu), 0.0, 1.0), rgb(-0.7, 0.45, -0.25), [1.0, 0.0, 0.0, 0.0], 0.0, rgb(0.0), 1.2)
+    fibre(tn * 0.55, mix(tn, pale, 0.5), axis, uu, 1.0 - clamp((1.0 - 0.92 * uu), 0.0, 1.0), rgb(-0.7, 0.45, -0.25), [1.0, 0.0, 0.0, 0.0], 0.0, rgb(0.0), 0.8)
   }
 }
 
@@ -181,7 +181,7 @@ pub kind Comb @World (side: f, row: f, t0: s = 0s) {
       }
     }
     let pale = rgb(0.50, 0.38, 0.20)
-    fibre(tn * 0.55, mix(tn, pale, 0.5), axis, uu, 1.0 - clamp((1.0 - 0.92 * uu), 0.0, 1.0), rgb(-0.7, 0.45, -0.25), [1.0, 0.0, 0.0, 0.0], 0.0, rgb(0.0), 1.2)
+    fibre(tn * 0.55, mix(tn, pale, 0.5), axis, uu, 1.0 - clamp((1.0 - 0.92 * uu), 0.0, 1.0), rgb(-0.7, 0.45, -0.25), [1.0, 0.0, 0.0, 0.0], 0.0, rgb(0.0), 0.8)
   }
 }
 
