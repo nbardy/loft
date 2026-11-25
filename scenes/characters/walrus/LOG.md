@@ -32,3 +32,29 @@ Prediction (before the sheet):
 - H1 (separate cushions with brow ridges) gives the most readable face; H2 (slab with groove) reads as a stiff brush but loses the cushion volume; H3 (hanging jowls) reads as a bulldog or a sad old man, not a walrus.
 - Eyes read as two dark dots with a pinprick catchlight in the face close-up only; at 600 px in the full views they are 3 to 4 px and the catchlight is gone.
 - Bristles read as a pale fuzz on the pad in the close-up, not as individual rods.
+
+Note: the first r02 queue (25 min) was lost: the sheet tool only treats a .loft as a scene if it contains its own 'schedule' line, and my scenes imported the schedule from the module. Fix: each scene now lists the module's kinds in its own schedule (engine gap: no exported kind group; a parameterised schedule function from a module dies with E505 duplicate cull). Nothing was rendered, so r02 was rewritten in place rather than renamed.
+
+Outcome r02 (view/r02.webp; 25 min queue, second attempt). Frame times 27 to 46 ms (h1 37-43, h2 27-41, h3 36-46). All twelve compiled.
+The figure now reads as a character: pad, tusks, cap and desk. Self-criticism, worst first:
+- The arms are the problem. Flippers start high on the shoulders and cross in front of the chest like a bodybuilder's arms, hiding the tusks completely in the side view; the right forearm is as long as the torso is deep. A walrus has short paddles low at the sides.
+- Bristles are scattered only on the lower rim of the pad as detached tufts (my sampling biased n0.y by -0.35 and the slab was not where the ellipsoid was), so the pad front is smooth cream. Eyes show a ring of white dots: the sky's twelve patches reflected in a glossy bead (rough 0.2). A hard-won reminder from WORKER.md that I ignored.
+- The nose is a black ball like a dog's. The eyes sit too far apart and too high. The anchor badge reads as a cross (stock at the top, no flukes).
+- Dark horizontal stripes across the whole upper torso are my neck-ring creases, which I masked by height only; they wrap the back.
+- The cap is on the brow like a beret; it should be perched back and up so the brow shows.
+Prediction scores: compile yes; times 30-55 predicted, 27-46 seen (yes); tusks at 200 px in front/3q: partly (white bars between tufts), side: NO, hidden by the arm; "H1 most readable": NO, I prefer H2; "H3 reads as bulldog": no, H1 and H3 are alike (big round pad); eyes pinprick catchlight: NO (speckle); bristles read as fuzz: NO (tufts).
+r02/h1_*: rejected, two round buns for a moustache read as a teddy bear, creases pretty but pad not brush-like
+r02/h3_*: rejected, same read as h1 with a heavier jowl, tall dome adds nothing
+r02/h2_face: kept, the groove between two stiff lobes reads as a moustache; carry H2 (slab with groove) with the fixes above
+r02/h2_front, h2_tq, h2_side: kept as parents for r03; h2_tq is the best direction
+r02/h1_face, h3_face: rejected for the above; the cap and brows in them are fine
+Fixes made before r03: arms moved to the sides and shortened (shoulder (0.19,0.15,0.04), paw at (0.15,0.135,0.30)), crate lowered to 8.5 cm, bristles cover the whole front hemisphere (240 per side), eyes rough 0.75 and closer, nose flat and dark brown, anchor drawn with ring, stock and flukes, cap shifted up and back, neck creases confined to the throat.
+
+## r03: costume and props, three coats (carry H2)
+
+Prediction (before the sheet):
+- Frame times rise to 45-80 ms because Coat adds a second traced kind with 10 ellipsoids and capsules (L=1.6 measured) plus Props: the three-quarter views are the slowest, over 60 ms.
+- K1 (open greatcoat, big collar) reads best from the front: a dark green-black mass around a pale belly with brass buttons as a column of dots; K2 closes the belly and loses the pale belly that makes the figure legible; K3 (sleeveless) looks like a vest and shows the flippers, so it reads as the animal in a waistcoat rather than a coat.
+- The side silhouette now shows the tusks hanging in clear air in front of the chest, pad above, cap on top; mask aspect w/h about 1.2 for the figure alone.
+- The keys chain reads as a thin arc across the belly only in the close-up; the whistle is a small brass dot by the left paw and is lost at 600 px.
+- Risk: the coat shell cuts the head neighbourhood and leaves a hard seam under the pad.

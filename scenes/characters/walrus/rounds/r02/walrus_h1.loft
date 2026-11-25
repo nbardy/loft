@@ -96,9 +96,20 @@ pub kind Hide @World (at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: 
     let nosem = 1.0 - smoothstep(0.0, 0.003, nose)
     let belly = smoothstep(0.02, 0.14, q.z) * (1.0 - smoothstep(0.17, 0.27, q.y))
     let g = vnoise([p.x * 40.0, p.y * 40.0, p.z * 40.0])
-    let skin_c = mix([0.20, 0.095, 0.050], [0.30, 0.15, 0.11], belly) * (0.85 + 0.3 * g)
+    let big = vnoise([p.x * 9.0, p.y * 9.0, p.z * 9.0])
+    # folds: rings round the neck, creases across the brow, radial creases at the flipper roots. Each is a cosine
+    # whose analytic slope tilts the normal, and whose troughs darken the hide.
+    let neck = smoothstep(0.19, 0.26, q.y) * (1.0 - smoothstep(0.30, 0.36, q.y)) * (1.0 - padm)
+    let ring = cos(q.y * 85.0 + 2.5 * big)
+    let brow = smoothstep(0.05, 0.075, h.y) * (1.0 - smoothstep(0.095, 0.12, h.y)) * smoothstep(0.02, 0.06, h.z)
+    let wr = cos(h.y * 230.0 + 3.0 * big)
+    let root = (1.0 - smoothstep(0.0, 0.07, abs(abs(q.x) - 0.17) + abs(q.y - 0.18) * 0.6)) * (1.0 - padm)
+    let rc = cos((q.y - 0.18) * 120.0 + q.z * 40.0)
+    let tilt = [0.0, 0.13 * neck * ring + 0.10 * brow * wr + 0.10 * root * rc, 0.0]
+    let crease = neck * smoothstep(0.35, 1.0, 0.0 - ring) + brow * smoothstep(0.4, 1.0, 0.0 - wr) + root * smoothstep(0.4, 1.0, 0.0 - rc)
+    let skin_c = mix([0.20, 0.095, 0.050], [0.30, 0.15, 0.11], belly) * (0.8 + 0.2 * g + 0.25 * big) * (1.0 - 0.45 * min(crease, 1.0))
     let c = mix(mix(skin_c, [0.50, 0.38, 0.18], padm), [0.03, 0.02, 0.02], nosem)
-    skin(c, rgb(0.0))
+    skin(c, tilt)
   }
 }
 
@@ -127,12 +138,13 @@ pub kind Rod @World (a: p3@World, b: p3@World, r: m, mat: f) {
   visible(ro, rd) = ray_capsule(ro, rd, a, b, r)
   trace(p) = capsule(p, a, b, r)
   material(p, n) {
-    let ivory = mat < 0.5
-    let brass = mat > 0.5 && mat < 1.5
-    let tarn = mat > 1.5 && mat < 2.5
-    let alb = select(select(select([0.55, 0.45, 0.22], [0.38, 0.26, 0.12], tarn), [0.75, 0.50, 0.20], brass), [0.60, 0.52, 0.36], ivory)
-    let rough = select(select(0.7, 0.35, brass || tarn), 0.5, ivory)
-    ggx(alb, rough, select(0.0, 1.0, brass || tarn))
+    let k = floor(mat + 0.5)
+    # 0 ivory, 1 brass, 2 tarnished brass, 3 bristle, 4 iron, 5 cord, 6 lantern glass
+    let alb = select(select(select(select(select(select([0.60, 0.52, 0.36], [0.75, 0.50, 0.20], k > 0.5), [0.38, 0.26, 0.12], k > 1.5),
+      [0.55, 0.45, 0.22], k > 2.5), [0.07, 0.07, 0.08], k > 3.5), [0.03, 0.025, 0.02], k > 4.5), [0.5, 0.4, 0.2], k > 5.5)
+    let rough = select(select(select(0.5, 0.45, k > 0.5), 0.7, k > 2.5), 0.9, k > 4.5)
+    let metal = select(0.0, 1.0, (k > 0.5 && k < 2.5) || (k > 3.5 && k < 4.5))
+    ggx(alb, rough, metal) + emit_lobe([2.6, 1.6, 0.6] * select(0.0, 1.0, k > 5.5))
   }
 }
 
@@ -194,7 +206,7 @@ fn hash(x: f) -> f {
 pub build fn odd(at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: f) {
   emit Hide(at: at, yaw: yaw, tip: tip, roll: roll, stamp: stamp, whistle: whistle)
   emit Cap(at: at, yaw: yaw, tip: tip, roll: roll)
-  emit Props(at: at, yaw: yaw, stamp: stamp)
+
   # anchor badge on the band: shank, stock, flukes
   emit Rod(a: wld(at, yaw, hq([0.0000, 0.1056, 0.0775], tip, roll)), b: wld(at, yaw, hq([0.0000, 0.0847, 0.0775], tip, roll)), r: 0.0011, mat: 1.0000)
   emit Rod(a: wld(at, yaw, hq([-0.0066, 0.1001, 0.0775], tip, roll)), b: wld(at, yaw, hq([0.0066, 0.1001, 0.0775], tip, roll)), r: 0.0011, mat: 1.0000)
@@ -244,6 +256,11 @@ pub build fn odd(at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: f) {
   }
 }
 
+# The desk: crate, ledger, ink pad, stamp, lantern.
+pub build fn desk(at: p3@World, yaw: f, stamp: f) {
+  emit Props(at: at, yaw: yaw, stamp: stamp)
+}
+
 pub build fn ground() {
   emit Floor()
   emit Sun(dir: dir([-0.7, 0.5, 0.1]@World), color: [2.3, 1.55, 0.90])
@@ -252,7 +269,7 @@ pub build fn ground() {
 
 # Light: the sun (low, warm, behind to his right), the sky by the stock twelve-patch quadrature, and the lantern as a
 # second unshadowed directional light from low in front on his left. Lobes stay broad, so the patches never show.
-fn night(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+pub fn night(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
   var c = rgb(0.0)
   for i in 0..15 {
     var l = rgb(0.0)
@@ -274,12 +291,4 @@ fn night(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
   c
 }
 
-pub schedule Harbour {
-  use_camera(View)
-  cull_indirect(Hide, Cap, Rod, Bead, Floor, Props)
-  render_bundle(Vis64) { draw_indirect(Hide, Cap, Rod, Bead, Floor, Props) }
-  find_shadow_map(Hide, Cap, Props, size: 1024)
-  tile_classify(Vis64, tile: 8)
-  shade_tiles(Vis64, light: sun_sky, sun: [-0.7, 0.5, 0.1])
-  tonemap_aces(ColorHdr, sky: sky_color)
-}
+# A scene lists these kinds in its own schedule (the engine cannot export a kind group, see LOG Engine gaps).

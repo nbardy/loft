@@ -13,7 +13,8 @@ VIEWS = {
 WHAT = {"h1": "H1 blended skull: separate cushions, brow ridges, forehead folds",
         "h2": "H2 slab mask: one round-box moustache with a groove, brow ledge",
         "h3": "H3 jowl: hanging pad lobes, tall domed skull, three neck rings"}
+EX = costume.extras_for(coat=False, hardware=False, pier=False)
 for h in ("h1", "h2", "h3"):
-    open(f"{OUT}/walrus_{h}.loft", "w").write(mod.module(h, h, body=mod.BODY_D, extras=costume.extras_for(coat=False, hardware=False, pier=False)))
+    open(f"{OUT}/walrus_{h}.loft", "w").write(mod.module(h, h, body=mod.BODY_D, extras=EX))
     for vn, (eye, at, fov) in VIEWS.items():
-        open(f"{OUT}/{h}_{vn}.loft", "w").write(mod.scene(f"{WHAT[h]}; {vn}", "r01/a_" + ("front" if vn in ("face", "front") else vn), f"walrus_{h}", eye, at, fov))
+        open(f"{OUT}/{h}_{vn}.loft", "w").write(mod.scene(f"{WHAT[h]}; {vn}", "r01/a_" + ("front" if vn in ("face", "front") else vn), f"walrus_{h}", eye, at, fov, extras=EX))
