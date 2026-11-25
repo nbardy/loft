@@ -525,3 +525,20 @@ What the denser, shorter coat adds: per ray the cost is (clumps whose capsule th
 cross-section falls to 0.7x; clumps hit per ray rises about x1.5. Per-row capsule loops rise from 2.3 to 4.3 clumps a row (x1.9) but a bound sphere is smaller (25 mm against 29 mm) so fewer rows overlap a ray (x0.8): the per-ray capsule cost x1.5 as well.
 So the Patch cost scales about x1.5 to 1.6: q3_fur +27 ms over q3_r08 (range +20 to +38), i.e. about 95 ms against 68; face_fur +65 ms (range +45 to +90) against face_r08 (about 155, about 220 total). Vis share 97 to 98%. If the q3 added cost is more than +38, the capsule
 test (not the strand tests) dominates and the answer is a tighter capsule; if less than +20, the fur is cheaper than the hand-counted tests suggest and density can rise.
+
+### r16 result (13 scenes; cold ms: q3_r08 94.1 -> q3_fur 103.6 (+9.5), side 80.4 -> 100.2, face 159.3 -> 182.4, body 110.2 -> 144.6, tail 98.8 -> 122.4, q3_shag 106.1, body_shag 167.9)
+DEFECT, so sheet 2 (r17). Three things, worst first:
+1. The pelt is not a pelt: strands show only in flecks, and the middle of the tail and the thighs are bare, smooth hide. Cause found in the tail close-up (the flecks sit on the sides of the tail, the face-on middle is bare):
+   the chart cells lie on bare cones, and the hide is a smooth-min blend of them (pelvis over thigh, tail joints, 0.02 to 0.05 blends): inside a blend the true surface stands up to 7 mm out of the chart, so a strand lying
+   20 degrees off the chart (3 mm high) is buried under the hide. r13 to r15's 12 to 14 mm upright tufts poked out of the blends and that is why only the thighs looked sparse. The old fault, hidden by tall tufts.
+2. The strands that do show are bright orange-brown flecks on a dark hide: the strand colour is the head's (hair lobe, Choc dye) but the hide under them was 0.68 of the old base, much darker than the strands, so each strand is a bright fleck.
+   (The head has no such contrast: its hide is the lit undercoat texture at the same brightness as the strands.) And the clusters: strands sat in 7 mm discs of 5 to 20, 8 mm apart: clumps, not an even coat.
+3. Colour: with the sun behind, the lit strands read orange; so the first orange/brown is the same hue as the head's Choc, but 2x brighter than the hide.
+Prediction check: "no bare hide at q3" WRONG; "tail colour is the head's dark brown with pale tips, only the lit edge warm" PARTLY (the hue is Choc's, but bright flecks on the camera side too: wrong on brightness); cost: q3 +9.5 ms cold (predicted +25 to +40): LOW, because most strands were buried and invisible.
+## r17: the pelt on the true hide (sheet 2 of 2)
+Changes, all in v8 (hide.loft new): (1) the hide's signed distance is now two plain functions (hide.loft: `torso_d`, `tail_d`, the kinds' own `trace` bodies moved out, same Lipschitz 3.742 and 2.2335); the pelt's chart cells are projected
+onto them at build time (two steps of x - n d(x) along the chart normal, clamped to 2 cm), so every root sits on the visible surface. (2) strands of a clump scatter over a 7 mm disc (was 3.5) so 15000 clumps per m2 cover evenly; splay and length factor use
+the normalised radius; the coarse capsule radius is 0.4 lc + 9 mm (13 mm, as before) and the bound sphere 22 mm + 1.2 lc. (3) hide albedo 0.9 of the old base (was 0.68) so the hide between strands is about the strands' root colour.
+Prediction (r17, same 8 views, partners are r16's r08 originals): the tail and thighs now carry a continuous short grain along the limb with no smooth bare patches; at q3 the thighs read as a dark fur coat with strand tips catching the sun at the rim; the tail
+camera side is dark brown (hide about the strand root colour) with the lit edge warm; no orange flecks on a dark ground. Remaining risk: hue shifts orange-brown at the lit tail edge (same as the head's fringe). Cost: strands are now visible, so cold +25 to +40 ms at q3 as predicted for r16.
+Strand width, count and the warm-profile prediction above stand unchanged (the profile is of r17's q3_fur and face_fur, not r16's: r16's fur was mostly buried).

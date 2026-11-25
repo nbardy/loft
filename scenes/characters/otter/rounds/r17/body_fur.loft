@@ -1,0 +1,23 @@
+# the pelt on the true hide (chart cells projected onto the body and tail signed distance, strands scattered over 7 mm), closer body shot
+# parent: r16/body_fur
+use self::otter::{marrow, raft, Eye, Torso, Coat, Belt, Tail, Bit, Log, Water, water}
+use self::forms::{Head4}
+use self::fur::{Strand}
+use self::bodyfur::{Patch}
+use self::mat::{maq_light, river_sky}
+camera View { eye: [0.4461, 0.3115, 0.3324]@World, at: [0.0000, 0.2350, 0.0200]@World, fov: 38.0deg }
+build {
+  # marrow(at, lean sway crouch nod turn tilt head fat leg tail gaff form expr mode fur furp vr)
+  marrow([0.0, 0.065, 0.0]@World, 0.14, 0.04, 0.01, 0.1, 0.22, 0.12, 0.95, 0.95, 1.1, 0.9, -0.3, 4.0, 0.0, 0.0, 3.0, [0.36, 0.5, 0.0, 0.01], [0.0, 0.0, 15000.0, 0.0007])
+  raft([0.0, 0.065, 0.0]@World, 0.0)
+  water(0.0)
+}
+schedule Main {
+  use_camera(View)
+  cull_indirect(Head4, Eye, Torso, Coat, Belt, Tail, Bit, Log, Strand, Patch, Water)
+  render_bundle(Vis64) { draw_indirect(Head4, Eye, Torso, Coat, Belt, Tail, Bit, Log, Strand, Patch, Water) }
+  find_shadow_map(Head4, Eye, Torso, Coat, Belt, Tail, Bit, Log, Strand, Water, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: maq_light, sun: [-0.70, 0.32, -0.30])
+  tonemap_aces(ColorHdr, sky: river_sky)
+}

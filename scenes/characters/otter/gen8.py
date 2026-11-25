@@ -12,7 +12,7 @@ import gen  # the r08-era camera and pose tables (STAGE, camera())
 
 HERE = Path(__file__).resolve().parent
 V8 = HERE / "v8"
-MODULES = ("otter", "parts", "forms", "face", "mat", "fur", "bodyfur")  # r16: no furfibre, the body fur uses the head's lobe
+MODULES = ("otter", "parts", "forms", "face", "mat", "fur", "bodyfur", "hide")  # r16: no furfibre, the body fur uses the head's lobe
 LIFT = 0.065
 FURP = (1.7, 1.15, 0.0, 0.012)  # r13: tint scale, tip scale, channel, clump length (m)
 FURP2 = (1.5, 1.15, 0.0, 0.014)  # r14: after r13's dashes defect
@@ -160,6 +160,18 @@ def r16():
     shag = (0.55, 0.5, 0.0, 0.014)
     s["q3_shag"] = scene("ONE CHANGE: shaggier pelt (14 mm, lift 0.55 = 21 to 35 degrees), three-quarter", "r16/q3_fur", "q3", fur=3.0, furp=shag, vr=VR16)
     s["body_shag"] = scene("ONE CHANGE: shaggier pelt (14 mm, lift 0.55), closer body shot", "r16/body_fur", "body", fur=3.0, furp=shag, vr=VR16)
+    return s
+
+
+def r17():
+    """Sheet 2: r16's pelt was buried inside the blends of the hide and clustered. Same views; the r08 partners are r16's (same source, camera, light)."""
+    s = {}
+    for view, nm, _ in (("q3", "three-quarter", ""), ("side", "side", ""), ("face", "face close-up", ""), ("body", "closer body shot", ""), ("tail", "tail close-up", "")):
+        s[f"{view}_fur"] = scene(f"the pelt on the true hide (chart cells projected onto the body and tail signed distance, strands scattered over 7 mm), {nm}", f"r16/{view}_fur", view, fur=3.0, furp=P16, vr=VR16)
+    s["q3_flow"] = scene("the pelt on the true hide, flow channel alone, three-quarter", "r17/q3_fur", "q3", fur=3.0, furp=(P16[0], P16[1], 1.0, P16[3]), vr=VR16)
+    shag = (0.55, 0.5, 0.0, 0.014)
+    s["q3_shag"] = scene("ONE CHANGE: shaggier pelt (14 mm, lift 0.55), three-quarter", "r17/q3_fur", "q3", fur=3.0, furp=shag, vr=VR16)
+    s["body_shag"] = scene("ONE CHANGE: shaggier pelt (14 mm, lift 0.55), closer body shot", "r17/body_fur", "body", fur=3.0, furp=shag, vr=VR16)
     return s
 
 

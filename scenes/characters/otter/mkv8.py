@@ -115,14 +115,14 @@ m = (V8 / "mat.loft").read_text()
 m = m.replace("pub fn torso_surface(mode: f, p: rgb, n: rgb, front: f, wet: f, hand: f) -> Bsdf {", "pub fn torso_surface(mode: f, p: rgb, n: rgb, front: f, wet: f, hand: f, furred: f) -> Bsdf {")
 old_t = "  surface(mode, mix(base, Black * 3.0, hand * 0.6), mix(0.74, 0.5, hand), 0.0, fur_tilt(p, flow, wet) * (1.0 - hand * 0.7), 0.85 * (1.0 - hand), wet, select(0.0, 1.0, hand > 0.5), skin * 0.5, 1.0)\n"
 assert old_t in m
-new_t = ("  # furred = 1: the hide under body strands is the fur's root colour, matte (rough 1, no fuzz, no wet coat, no spec; albedo 0.68 of the base = the strands' root tint 1.08 dye x a fur-shadow 0.63), so a gap between strands reads as depth\n"
-         "  let matte = mix(mix(c, Face * 0.6, wet), Black * 3.0, hand * 0.6) * 0.68\n"
+new_t = ("  # furred = 1: the hide under body strands is the fur's root colour, matte (rough 1, no fuzz, no wet coat, no spec; albedo 0.9 of the base (r16 had 0.68: strands stood out as bright orange flecks on a dark hide), about the strands' root tint 1.08 dye), so a gap between strands reads as depth\n"
+         "  let matte = mix(mix(c, Face * 0.6, wet), Black * 3.0, hand * 0.6) * 0.9\n"
          "  surface(mode, mix(mix(base, Black * 3.0, hand * 0.6), matte, furred), mix(mix(0.74, 0.5, hand), 1.0, furred), 0.0, fur_tilt(p, flow, wet) * (1.0 - hand * 0.7) * (1.0 - furred), 0.85 * (1.0 - hand) * (1.0 - furred), wet * (1.0 - furred), select(0.0, 1.0, hand > 0.5), skin * 0.5 * (1.0 - furred), 1.0 - furred)\n")
 m = m.replace(old_t, new_t)
 m = m.replace("pub fn tail_surface(mode: f, p: rgb, flow: rgb, wet: f) -> Bsdf {", "pub fn tail_surface(mode: f, p: rgb, flow: rgb, wet: f, furred: f) -> Bsdf {")
 old_a = "  surface(mode, base, 0.74, 0.0, fur_tilt(p, flow, wet), 0.85, wet, 0.0, 0.0, 1.0)\n"
 assert old_a in m
-m = m.replace(old_a, "  let matte = mix(Choc * 1.1, Face * 0.55, wet) * 0.68\n  surface(mode, mix(base, matte, furred), mix(0.74, 1.0, furred), 0.0, fur_tilt(p, flow, wet) * (1.0 - furred), 0.85 * (1.0 - furred), wet * (1.0 - furred), 0.0, 0.0, 1.0 - furred)\n")
+m = m.replace(old_a, "  let matte = mix(Choc * 1.1, Face * 0.55, wet) * 0.9\n  surface(mode, mix(base, matte, furred), mix(0.74, 1.0, furred), 0.0, fur_tilt(p, flow, wet) * (1.0 - furred), 0.85 * (1.0 - furred), wet * (1.0 - furred), 0.0, 0.0, 1.0 - furred)\n")
 (V8 / "mat.loft").write_text(m)
 o = (V8 / "otter.loft").read_text()
 a = "    hand_l: at_v(at, hand_l), hand_r: at_v(at, hand_r), fat: fat, mode: mode)\n  build for i in 0..select(0u, 1u, vr.y < 0.5)"
@@ -140,5 +140,18 @@ o = o.replace(tl, "t4: p3@World, mode: f = 0.0, furred: f = 0.0) {", 1)
 o = o.replace("torso_surface(mode, w, n.xyz, front, wet, paws)", "torso_surface(mode, w, n.xyz, front, wet, paws, furred)")
 o = o.replace("tail_surface(mode, p.xyz, flow, wet)", "tail_surface(mode, p.xyz, flow, wet, furred)")
 o = o.replace("build for i in 0..select(0u, 1u, fur > 1.5) { tail_fur(", "build for i in 0..select(0u, 1u, fur > 1.5 && fur < 2.5) { tail_fur(")
+(V8 / "otter.loft").write_text(o)
+
+# ---- r17: one signed distance for the hide (v8/hide.loft): Torso and Tail trace through it, the pelt's build step projects onto it
+o = (V8 / "otter.loft").read_text()
+fi, fj = o.index("fn foot_sd("), o.index("pub kind Torso")
+o = o[:fi] + o[fj:]
+ti, tj = o.index("  trace(p) {\n    let pel = ell(p, pelvis"), o.index("  material(p, n) {\n    let w = p.xyz")
+o = o[:ti] + "  trace(p) = torso_d(p, pelvis, chest, hd, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, fat)\n" + o[tj:]
+tk = o.index("pub kind Tail")
+ta, tb = o.index("  trace(p) {\n", tk), o.index("  material(p, n) {", tk)
+o = o[:ta] + "  trace(p) = tail_d(p, t0, t1, t2, t3, t4)\n" + o[tb:]
+o = o.replace("use self::bodyfur::{body_fur}", "use self::bodyfur::{body_fur}\nuse self::hide::{torso_d, tail_d}", 1)
+o = o.replace("at_v(at, hand_l), at_v(at, hand_r), tp0, tp1, tp2, tp3, tp4, hd, select(13000.0", "at_v(at, hand_l), at_v(at, hand_r), tp0, tp1, tp2, tp3, tp4, hd, fat, select(13000.0")
 (V8 / "otter.loft").write_text(o)
 print("v8 built")

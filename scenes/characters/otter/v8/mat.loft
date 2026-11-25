@@ -234,15 +234,15 @@ pub fn torso_surface(mode: f, p: rgb, n: rgb, front: f, wet: f, hand: f, furred:
   let c = mix(Choc * 1.15, Cream * 0.72, bib)
   let base = clump_tint(mix(c, Face * 0.6, wet), p, flow, wet)
   let skin = hand
-  # furred = 1: the hide under body strands is the fur's root colour, matte (rough 1, no fuzz, no wet coat), so a gap between strands reads as depth
-  let matte = mix(mix(c, Face * 0.6, wet), Black * 3.0, hand * 0.6)
-  surface(mode, mix(mix(base, Black * 3.0, hand * 0.6), matte, furred), mix(mix(0.74, 0.5, hand), 1.0, furred), 0.0, fur_tilt(p, flow, wet) * (1.0 - hand * 0.7) * (1.0 - furred), 0.85 * (1.0 - hand) * (1.0 - furred), wet * (1.0 - furred), select(0.0, 1.0, hand > 0.5), skin * 0.5 * (1.0 - furred), 1.0)
+  # furred = 1: the hide under body strands is the fur's root colour, matte (rough 1, no fuzz, no wet coat, no spec; albedo 0.9 of the base (r16 had 0.68: strands stood out as bright orange flecks on a dark hide), about the strands' root tint 1.08 dye), so a gap between strands reads as depth
+  let matte = mix(mix(c, Face * 0.6, wet), Black * 3.0, hand * 0.6) * 0.9
+  surface(mode, mix(mix(base, Black * 3.0, hand * 0.6), matte, furred), mix(mix(0.74, 0.5, hand), 1.0, furred), 0.0, fur_tilt(p, flow, wet) * (1.0 - hand * 0.7) * (1.0 - furred), 0.85 * (1.0 - hand) * (1.0 - furred), wet * (1.0 - furred), select(0.0, 1.0, hand > 0.5), skin * 0.5 * (1.0 - furred), 1.0 - furred)
 }
 
 pub fn tail_surface(mode: f, p: rgb, flow: rgb, wet: f, furred: f) -> Bsdf {
   let base = clump_tint(mix(Choc * 1.1, Face * 0.55, wet), p, flow, wet)
-  let matte = mix(Choc * 1.1, Face * 0.55, wet)
-  surface(mode, mix(base, matte, furred), mix(0.74, 1.0, furred), 0.0, fur_tilt(p, flow, wet) * (1.0 - furred), 0.85 * (1.0 - furred), wet * (1.0 - furred), 0.0, 0.0, 1.0)
+  let matte = mix(Choc * 1.1, Face * 0.55, wet) * 0.9
+  surface(mode, mix(base, matte, furred), mix(0.74, 1.0, furred), 0.0, fur_tilt(p, flow, wet) * (1.0 - furred), 0.85 * (1.0 - furred), wet * (1.0 - furred), 0.0, 0.0, 1.0 - furred)
 }
 
 # ---- oilskin: tar-brown, patched; `patch` a lighter patch, `mustard` the accent patch, `stitch` its seam, `fold` the
