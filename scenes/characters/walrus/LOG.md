@@ -335,3 +335,30 @@ Masks: as predicted, the tusks are NOT visible in the 200 px front or 3/4 masks 
 Prediction scores: tusks read as tusks (yes); spikes gone and clean normal (yes); masks no wedges (yes); luma under 600 (NO, 1,744, wrong cause); frame band 28-33 ms (not measured, no kind changes).
 r15/a_*: kept (A is the final tusk); r15/b_face, c_face: kept as the alternatives but not decisive at that camera.
 Remaining one-line fix for the luma: dim the quill tint and cut the fibre lobe's diffuse (0.30) so no cluster of quills exceeds 0.8 over 30 px; not rendered (third pass was one sheet).
+
+
+# Fourth pass (r16): the new character in the old staging
+
+Votes: face r14/n3_face beat r09/face; 3/4 r14/n3_tq beat r09/tq; N3 beat N1 and N2; front r09/moon_hero beat r14/n1_hero and r15/a_front; tusks r14/n3_tq against r15/a_tq a tie. So the head and moustache stay and the front goes back to r09's staging.
+
+## What differed between r09's and r15's front (the finding), diffed from the saved sources
+
+- Hide material: IDENTICAL. The albedo formula (skin_c = mix(0.20/0.095/0.05, 0.30/0.15/0.11, belly) x (0.65 + 0.2 g + 0.5 big) x crease), the roughness, and the lobe stack (ggx + sheen 0.35 + sss 0.06) are the same text in r09's walrus_l2.loft and r15's walrus_a.loft. The only material addition since r09 is a warm emission term (lamp_glow, a falloff within 30 cm of the lantern); r09 had none.
+- LIGHT (the whole difference): r09 moon_hero: key (sun) colour 0.50/0.68/1.00 from (0.55, 0.55, -0.62), sky zenith 0.03/0.055/0.12, horizon 0.09/0.13/0.19, and a STRONG WARM fill (the lantern as a directional light from low front-left) 1.70/0.95/0.40. r15 a_front: key 1.10/1.40/1.80 from (0.70, 0.50, -0.20) (2.2x the key, moved nearly to the side), zenith 0.10/0.16/0.30 and horizon 0.26/0.34/0.48 (3 to 4x the sky, which is also the background and the ambient), fill 0.50/0.62/0.85 (COOL). Result: in r09 the dominant light on the front of the figure is the warm orange fill on a nearly black blue ambient, so the hide is warm and saturated with a bright warm patch on the chest and a deep blue background; in r15 the front is lit by bright blue sky ambient and a cool fill, so the same albedo greys and everything is evenly lit.
+- CAMERA: r09 eye (0.12, 0.22, 1.05) at (0, 0.24, 0.16), fov 34; r15 front eye (0.10, 0.28, 1.20) at (0, 0.26, 0.15), fov 36: r15 is 14 percent further back, 6 cm higher and 2 degrees wider, so the figure is smaller and the foreground flippers and ledger smaller; the r09 camera is lower and closer.
+- CHARACTER (not staging): r15's head is higher (pivot 0.35 against 0.315) and larger, the body narrower, so with r09's camera the cap sits near the top of the frame.
+
+## r16: six scenes, one change each (partners named)
+
+1 s1_front_r09: r09's camera and r09's light (new cfg R09MOON, the values above) with the r15 character; partner r09/moon_hero. The main picture.
+2 s2_front_r15light: r09's camera with r15's light (MOON2); partner s1 (isolates light).
+3 s3_tq_r09light and s3_face_r09light: the r09 light at the 3/4 and face cameras; partners r15/a_tq and r14/n3_face.
+4 s4_quills_dim: scene 1 with the quills dimmed (tint x0.8, fibre diffuse 0.30 to 0.18); partner s1.
+5 s5_tusks_b: scene 1 with tusks B (17 cm, 5 cm bulge, tips 5 cm apart, root 24 mm); partner s1.
+Prediction (before the sheet):
+- s1 looks like r09/moon_hero with the new head: warm orange-brown hide, a bright warm patch on the chest and belly, near-black blue sky and water, the figure filling the frame with the ledger, claws and flippers large at the bottom, the cap near the top edge (about 3 cm clear). The moustache is warm cream; the tusk cones read, ivory not the brightest thing; the face is darker (eyes lost at 600 px except catchlights).
+- s2 is greyer and bluer than s1 and evenly lit, like r15/a_front but closer.
+- s3 are darker and warmer than r15/a_tq and r14/n3_face; the 3/4 loses the sky band; the face loses the pale-blue sky.
+- Luma: s1 largest region over 0.8 is the warm fill on the quills and tusks: 300 to 900 px (the strong warm fill is 1.7 against r15's 0.5 on the front, but the key is 2x lower); s4 below s1 by about 30 to 50 percent and under 300 px; s2 around 500 to 800 as r15 a_front (538).
+- s5: B tusks longer, curving; at this camera both tusks fully in frame; tips 5 cm apart.
+- Risk: the strong warm fill (1.7) makes the quills near-white/orange and blows past 0.8 on the front-lit quills; the cap's top clips the frame.

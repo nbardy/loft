@@ -155,6 +155,11 @@ LANTERN = dict(light="night", sun_dir=(-0.60, 0.30, -0.70), sun_col=(1.6, 0.85, 
                lamp_dir=(-0.55, -0.15, 0.80), lamp_col=(1.0, 0.55, 0.22))
 MOON = dict(light="night", sun_dir=(0.70, 0.50, -0.20), sun_col=(0.95, 1.20, 1.55), zen=(0.06, 0.10, 0.20), hor=(0.17, 0.23, 0.34),
             lamp_dir=(-0.55, -0.15, 0.80), lamp_col=(0.30, 0.38, 0.52), glow=1.0)
+# r09's cold moon (the owner's pick of the front view): a dim blue moon key from behind his left, a very dark sky and a STRONG WARM lantern
+# fill from low in front on his left (1.7, 0.95, 0.4), so the hide goes warm orange against deep blue. r15's MOON2 has 2x the key, 3-4x the sky
+# and a cool fill (0.5, 0.62, 0.85) instead, which greys the hide.
+R09MOON = dict(light="night", sun_dir=(0.55, 0.55, -0.62), sun_col=(0.50, 0.68, 1.00), zen=(0.03, 0.055, 0.12), hor=(0.09, 0.13, 0.19),
+               lamp_dir=(-0.55, -0.15, 0.80), lamp_col=(1.70, 0.95, 0.40), glow=1.0)
 # r11 readability variants of the cold moon
 MOON2 = dict(MOON, zen=(0.10, 0.16, 0.30), hor=(0.26, 0.34, 0.48), sun_col=(1.10, 1.40, 1.80), lamp_col=(0.50, 0.62, 0.85))
 MOON3 = dict(MOON, sun_dir=(0.55, 0.60, 0.45), sun_col=(1.00, 1.30, 1.70), zen=(0.08, 0.13, 0.26), hor=(0.22, 0.30, 0.42), lamp_dir=(-0.60, 0.10, 0.60), lamp_col=(0.35, 0.45, 0.62))
@@ -232,7 +237,7 @@ lobe fibre(root: rgb, tip: rgb, axis: rgb, u: f, thin: f, sun: rgb, mat: v4, n: 
   let spec2 = rich * (pow(s2, 28.0) * 0.20)
   let back = pow(max(0.0 - dot(l, v), 0.0), 2.0)
   let glow = (body * 0.7 + rgb(0.04, 0.02, 0.0)) * (back * kk * (0.12 + 0.3 * thin))
-  let diff = mix(body, rich * 1.25, mat.y) * (0.30 * (0.5 * kk + 0.5 * wrap))
+  let diff = mix(body, rich * 1.25, mat.y) * (@@QDIFF@@ * (0.5 * kk + 0.5 * wrap))
   let c = (diff + spec1 + spec2) * dark + glow * (0.35 + 0.65 * dark)
   v4(c / (rgb(1.0) + c * 1.2), 1.0)
 }
@@ -286,7 +291,7 @@ QUILL_EMIT = r'''  # moustache quills: tapered and curved, rooted on a lattice o
         let drop = normalize(down - d * dot(d, down) + rgb(0.0000001))
         let cv = drop * (1.0 + 0.8 * h2) + normalize(cross(d, [0.0, 0.0, 1.0]) + rgb(0.0000001)) * ((h3 - 0.5) * 0.6) + [0.0 - sx * 0.25 * h2, 0.0, 0.0]
         let root = [x, y, zr]
-        let tint = mix([0.80, 0.70, 0.46], [0.62, 0.45, 0.22], h4)
+        let tint = mix([0.80, 0.70, 0.46], [0.62, 0.45, 0.22], h4) * @@QDIM@@
         build for k in 0..4 {
           let s0 = f32(k) / 4.0
           let s1 = f32(k + 1) / 4.0
@@ -597,7 +602,7 @@ pub fn night(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
 # A scene lists these kinds in its own schedule (the engine cannot export a kind group, see LOG Engine gaps).
 '''
 
-def module(variant, headkey, body=BODY_A, name=None, extras=None, cfg=None, mask=False, chan=None, quills=None, micro=0.0, grooves=True, qra=.0020, tusk2=False):
+def module(variant, headkey, body=BODY_A, name=None, extras=None, cfg=None, mask=False, chan=None, quills=None, micro=0.0, grooves=True, qra=.0020, tusk2=False, qdim=1.0):
     cfg = cfg or DAY
     hs = body["hs"]
     hd = HEADS[headkey](hs)
@@ -680,7 +685,7 @@ def module(variant, headkey, body=BODY_A, name=None, extras=None, cfg=None, mask
         "CDOME": E("h", (0, .109, -.018), (.062, .030, .060), hs), "CBAND": E("h", (0, .094, -.018), (.066, .016, .064), hs),
         "PLC": v((0, .1195 * hs, .0385 * hs)), "PLRAD": f(.0165 * hs), "PLT": f(.003 * hs), "PKZ": f(.048 * hs), "PKC": v((0, .092 * hs, .048 * hs)), "PKH": v((.046 * hs, 0.0, .026 * hs)), "PKR": f(.004 * hs), "BANDY": f(.102 * hs),
         "ROLLS": "\n".join(f"    let rl{i+1} = {E('q', c, r)}" for i, (c, r) in enumerate([((0, .262, .048), (.082, .015, .070)), ((0, .236, .051), (.088, .016, .075)), ((0, .208, .050), (.092, .016, .080))])),
-        "TUSKS": TUSKS_TXT, "TR0": f(body.get("tr0", .022)), "BRISTLES": BRISTLE_TXT, "PORES": PORES_TXT, "GROOVES": GROOVES_TXT, "MICRO": MICRO_TXT, "QN": str(qn), "SUNDIR": v(cfg["sun_dir"]), "GLOWK": f(cfg.get("glow", 1.0)),
+        "TUSKS": TUSKS_TXT, "QDIM": f(qdim), "QDIFF": f(0.30 * (qdim if qdim < 1.0 else 1.0) * (0.75 if qdim < 1.0 else 1.0)), "TR0": f(body.get("tr0", .022)), "BRISTLES": BRISTLE_TXT, "PORES": PORES_TXT, "GROOVES": GROOVES_TXT, "MICRO": MICRO_TXT, "QN": str(qn), "SUNDIR": v(cfg["sun_dir"]), "GLOWK": f(cfg.get("glow", 1.0)),
         "ARMS": ARMS, "EXTRA_KINDS": ex["kinds"], "EXTRA_EMITS": ex["emits"],
         "KINDS": ", ".join(["Hide", "Cap", "Rod", "Bead", "Floor"] + ex["sched"]),
         "GROUND": ex["ground_emit"] or "  emit Floor()", "DESK": ex.get("desk", "") or "  let unused = stamp",
