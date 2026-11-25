@@ -28,6 +28,43 @@ SCHEDULE = """schedule Main {
 }
 """
 
+import math
+def sun_for(view, angle=35.0, elev=0.30):
+    """Direction toward a low sun behind the figure and to one side of the camera."""
+    c = VIEWS[view][0]
+    n = math.hypot(c[0], c[2])
+    x, z = -c[0] / n, -c[2] / n
+    th = math.radians(angle)
+    sx, sz = x * math.cos(th) - z * math.sin(th), x * math.sin(th) + z * math.cos(th)
+    v = [sx * 0.95, elev, sz * 0.95]
+    m = math.sqrt(sum(a * a for a in v))
+    return [a / m for a in v]
+
+def lit_scene(title, parent, view, heron_args, dist=0.8, target_y=0.33, angle=35.0, elev=0.30, post_tex=1.0, snags=True, sun_color="[3.2, 2.5, 1.7]",
+              sky="zenith: [0.30, 0.40, 0.48], horizon: [0.52, 0.58, 0.58]"):
+    s = sun_for(view, angle, elev)
+    sv = f"[{s[0]:.3f}, {s[1]:.3f}, {s[2]:.3f}]"
+    args = dict(heron_args)
+    a = ", ".join(f"{k}: {v}" for k, v in args.items())
+    sn = ""
+    if snags:
+        sn = ("  emit Snag(at: [-0.45, 0.0, -0.75]@World, r: 0.05, h: 0.34, lean: 0.06, fog: 0.55)\n"
+              "  emit Snag(at: [0.35, 0.0, -1.35]@World, r: 0.06, h: 0.42, lean: -0.05, fog: 0.8)\n")
+    return f"""# {title}
+# parent: {parent}
+use self::heron::{{Heron, Post, Marsh, Snag, dusk}}
+use stdlib::integrators::direct::{{sun_sky}}
+
+{camera(view, dist=dist, target_y=target_y)}
+build {{
+  emit Heron(pose: place([0.0, 0.16, 0.0]@World){', ' + a if a else ''})
+  emit Post(at: [0.0, 0.16, 0.0]@World, tex: 1.0)
+  emit Marsh(tex: 1.0)
+{sn}  emit Sun(dir: dir({sv}@World), color: {sun_color})
+  emit Sky({sky})
+}}
+""" + (SCHEDULE % dict(kinds="Heron, Post, Marsh" + (", Snag" if snags else ""), sun=sv, sky="dusk")).replace("find_shadow_map(Heron, size: 1024)", "find_shadow_map(Heron, Post, size: 1024)")
+
 def scene(title, parent, view, heron_args, sun="[0.45, 0.55, 0.70]", extra_build="", cam=None, mask=False, dist=1.0, target_y=0.33):
     args = dict(heron_args)
     if mask:

@@ -11,6 +11,15 @@ for n in names:
     im = Image.open(root / rnd / f"{n}.webp").convert("L")
     a = np.asarray(im) / 255.0
     m = a < 0.5
+    # The hanging bell and its cord are a separate block more than 40 rows below the foot: measure the figure only.
+    wid = m.sum(axis=1)
+    rows = np.where(wid >= 10)[0]
+    end = rows[0]
+    for r in rows[1:]:
+        if r - end > 40:
+            break
+        end = r
+    m = m.copy(); m[end + 1:, :] = False
     ys, xs = np.where(m)
     if len(xs) == 0:
         print(n, "empty"); continue

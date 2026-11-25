@@ -1,0 +1,331 @@
+# The Long Verdict, the heron executioner. One module: a Heron (the figure), a Post (her perch), a Marsh (the water)
+# and the sky. Fig is the figure's own space: x forward, y up from the post top, z to her left. A scene places her
+# with `pose: place(top_of_post, yaw)`; the head turns on its own (look, pitch).
+use stdlib::sdf::solid::{smin, round_cone, sphere, box_sdf}
+use stdlib::geometry::analytic::{ray_ground}
+use stdlib::materials::bsdf::{lambert, sheen, ggx, emit_lobe}
+use stdlib::noise::value::{vnoise, fbm2, hash3}
+
+space Fig
+
+const CLAY = [0.50, 0.46, 0.42]
+const POST_CLAY = [0.30, 0.28, 0.26]
+const MIST = [0.52, 0.58, 0.58]
+const WATER_CLAY = [0.16, 0.17, 0.17]
+
+# An ellipsoid of radii r about c (a lower bound of the true distance, as the otter study used).
+fn el(q: rgb, c: rgb, r: rgb) -> f {
+  (length((q - c) / r) - 1.0) * min(r.x, min(r.y, r.z))
+}
+
+# A round cone between two points of a local frame, each end with its own radius.
+fn rc(q: rgb, a: rgb, b: rgb, ra: f, rb: f) -> f {
+  round_cone([q.x, q.y, q.z]@World, [a.x, a.y, a.z]@World, [b.x, b.y, b.z]@World, ra, rb)
+}
+
+fn head_c(h: Heron) -> rgb = [0.030 + 0.022 * h.stoop, 0.310 + h.rise, 0.0]
+
+# The neck: a cubic from the shoulder to the head whose control points make an S (curl is its depth).
+fn neck_at(h: Heron, t: f) -> rgb {
+  let hc = head_c(h)
+  let p0 = [0.006, 0.290, 0.0]
+  let span = hc.y - p0.y
+  let p1 = [p0.x + 0.040 * h.curl, p0.y + 0.42 * span, 0.0]
+  let p2 = [hc.x - 0.045 * h.curl, hc.y - 0.42 * span, 0.0]
+  let u = 1.0 - t
+  p0 * (u * u * u) + p1 * (3.0 * u * u * t) + p2 * (3.0 * u * t * t) + hc * (t * t * t)
+}
+
+# A torn hem: two scales of pointed tatters, up to 3 cm long.
+fn hem_y(q: rgb) -> f = 0.088 + 0.010 * (1.0 - abs(sin(q.z * 46.0 + q.x * 28.0))) + 0.016 * (1.0 - abs(sin(q.z * 19.0 + q.x * 13.0 + 1.3)))
+
+# The tabard and shoulders as one column, drawn in a space where z is squeezed so the round cone is an ellipse
+# (squeeze below 1 widens the figure). sweep drags the hem backward.
+# Tabard geometry as plain functions of height so the stole and the weights can sit on its surface.
+fn tab_t(y: f) -> f = clamp((y - 0.080) / 0.205, 0.0, 1.0)
+fn tab_r(h: Heron, y: f) -> f = mix(0.034 + 0.008 * h.sweep, 0.029, tab_t(y))
+fn tab_cx(h: Heron, y: f) -> f = mix(-0.026 * h.sweep, -0.002, tab_t(y))
+
+# The felt tabard: a thin shell (7 mm) of an elliptical cone, open at the hem and cut open at both sides above the
+# hem, so the front and back hang as two panels joined at the shoulders and the body shows between them.
+fn tabard_d(f: rgb, h: Heron) -> f {
+  let tp = [f.x, f.y, f.z * h.squeeze]
+  let cone = rc(tp, [-0.026 * h.sweep, 0.080, 0.0], [-0.002, 0.285, 0.0], 0.034 + 0.008 * h.sweep, 0.029)
+  let sh = el(tp, [-0.004, 0.292, 0.0], [0.040, 0.034, 0.030])
+  let d = smin(cone, sh, 0.02)
+  let shell = max(d, -d - 0.007)
+  let slot = max(0.026 - abs(f.z), abs(f.y - 0.185) - 0.075)
+  # Vertical tears up from the hem, 2 mm wide, in the lower 6 cm.
+  let tear = max((0.94 - sin(f.z * 53.0 + f.x * 31.0)) * 0.02, f.y - 0.150)
+  max(max(max(shell, 0.0 - slot), 0.0 - tear), hem_y(f) - f.y)
+}
+
+# The body under the cloak, and the folded wings that bulge behind the shoulders.
+fn body_d(f: rgb, h: Heron) -> f {
+  let tp = [f.x, f.y, f.z * h.squeeze]
+  let torso = el(f, [-0.010, 0.205, 0.0], [0.034, 0.085, 0.040])
+  let wing = el(tp, [-0.026 - 0.016 * h.sweep, 0.240, 0.0], [0.030, 0.075, 0.030])
+  smin(torso, wing, 0.02)
+}
+
+# Stole: a narrow strip from the left shoulder down the front, standing 4 mm off the felt. Thin in x by scaling.
+fn front_x(h: Heron, y: f, z: f) -> f {
+  # sqrt(r^2 - (z squeeze)^2) is about 0.76 r at the stole's z; no square root, so the bound stays small.
+  tab_cx(h, y) + 0.76 * tab_r(h, y) + 0.004
+}
+fn sq(x: f) -> f = x * x
+fn stole_d(f: rgb, h: Heron) -> f {
+  let xa = front_x(h, 0.292, 0.029)
+  # The felt's front edge slants 0.02 forward per metre of drop with no sweep and 0.073 backward with full sweep.
+  let u = f.x - (xa + (0.292 - f.y) * (0.020 - 0.093 * h.sweep))
+  let q = [u, f.y - 0.196, f.z - 0.030]
+  let k = abs(q) - [0.0010, 0.0945, 0.0070]
+  length(max(k, rgb(0.0))) + min(max(k.x, max(k.y, k.z)), 0.0) - 0.0015
+}
+
+# Ten lead weights sewn round the hem, hanging 3 mm below it.
+fn weights_d(f: rgb, h: Heron) -> f {
+  var d = 1.0
+  d = min(d, length(f - [0.0214, 0.092, 0.0148]) - 0.0048)
+  d = min(d, length(f - [0.0073, 0.092, 0.0391]) - 0.0048)
+  d = min(d, length(f - [-0.0154, 0.092, 0.0485]) - 0.0048)
+  d = min(d, length(f - [-0.0383, 0.092, 0.0394]) - 0.0048)
+  d = min(d, length(f - [-0.0524, 0.092, 0.0152]) - 0.0048)
+  d = min(d, length(f - [-0.0526, 0.092, -0.0148]) - 0.0048)
+  d = min(d, length(f - [-0.0385, 0.092, -0.0391]) - 0.0048)
+  d = min(d, length(f - [-0.0158, 0.092, -0.0485]) - 0.0048)
+  d = min(d, length(f - [0.0071, 0.092, -0.0394]) - 0.0048)
+  d = min(d, length(f - [0.0212, 0.092, -0.0152]) - 0.0048)
+  d
+}
+
+# The bell: a cord from the hem past the post to a bronze bell whose lip just touches the water (y = -0.16).
+fn bell_d(f: rgb) -> f {
+  let cord = rc(f, [0.012, 0.092, 0.050], [0.012, -0.118, 0.075], 0.0016, 0.0016)
+  let body = rc(f, [0.012, -0.121, 0.075], [0.012, -0.153, 0.075], 0.0050, 0.0125)
+  let lip = length([length([f.x - 0.012, f.z - 0.075]) - 0.0125, f.y + 0.155]) - 0.0024
+  min(cord, min(body, lip))
+}
+
+fn column(f: rgb, h: Heron) -> f {
+  min(min(tabard_d(f, h), body_d(f, h)), min(min(stole_d(f, h), weights_d(f, h)), bell_d(f)))
+}
+
+fn leg(q: rgb) -> f {
+  var d = rc(q, [0.0, 0.140, 0.0], [-0.008, 0.058, 0.0], 0.0075, 0.0062)
+  d = min(d, length(q - [-0.008, 0.058, 0.0]) - 0.0090)
+  d = min(d, rc(q, [-0.008, 0.058, 0.0], [0.010, 0.0065, 0.0], 0.0058, 0.0048))
+  for i in 0..3 {
+    let th = (f32(i) - 1.0) * 0.5
+    d = min(d, rc(q, [0.010, 0.005, 0.0], [0.010 + 0.040 * cos(th), 0.0025, 0.040 * sin(th)], 0.0045, 0.0024))
+  }
+  min(d, rc(q, [0.010, 0.005, 0.0], [-0.016, 0.0025, 0.0], 0.0036, 0.0020))
+}
+
+# hq: head frame (x along the beak, y the crown, z across); yq: head position, heading only (x forward, y up).
+# kind 0 blade (flat small skull, ribbons), 1 hooded (a cowl dome over the back of the skull), 2 stern (heavy brow shelf,
+# short plumes). The weights are 0 or 1; an inactive part is pushed 1 m away rather than branched on.
+fn head(hq: rgb, yq: rgb, kind: f) -> f {
+  let w1 = step(0.5, kind) * (1.0 - step(1.5, kind))
+  let w2 = step(1.5, kind)
+  let hz = [hq.x, hq.y, abs(hq.z)]
+  let skull = el(hq, [0.0, 0.0, 0.0], [0.031, 0.018, 0.019])
+  let brow = el(hz, [0.010, 0.010, 0.011], [0.011 + 0.004 * w2, 0.0065 + 0.004 * w2, 0.009 + 0.002 * w2])
+  let hood = el(hq, [-0.012, 0.003, 0.0], [0.034, 0.026, 0.026]) + 1.0 - w1
+  let bill = rc([hq.x, hq.y * 0.72, hq.z], [0.018, 0.0, 0.0], [0.215, 0.0, 0.0], 0.0125, 0.0024)
+  let eye = length(hz - [0.011, 0.004, 0.0150]) - 0.0095
+  var d = min(smin(smin(smin(skull, brow, 0.01), hood, 0.012), bill, 0.012), eye)
+  let zq = [yq.x, yq.y, abs(yq.z)]
+  let k = 1.0 - 0.4 * w2
+  let o = [-0.008, 0.020, 0.008]
+  let w1p = [-0.035 * k, 0.024, 0.012]
+  let w2p = [-0.065 * k, 0.010, 0.016]
+  let w3p = [-0.090 * k, -0.022 * k, 0.018]
+  let w4p = [-0.105 * k, -0.066 * k, 0.020]
+  let w5p = [-0.110 * k, -0.110 * k, 0.021]
+  let zr = [zq.x, zq.y, zq.z * 1.0]
+  d = min(d, min(rc(zr, o, w1p, 0.0075, 0.0065), min(rc(zr, w1p, w2p, 0.0065, 0.0052), min(rc(zr, w2p, w3p, 0.0052, 0.0038), min(rc(zr, w3p, w4p, 0.0038, 0.0022), rc(zr, w4p, w5p, 0.0022, 0.0009))))))
+  d
+}
+
+# The point in the head's own frames, for materials (the trace builds the same two maps).
+fn head_frame(h: Heron, p: p3@World) -> rgb {
+  let q = inv(h.pose) * p
+  let hc = head_c(h)
+  map hd = q |> move([0.0 - hc.x, 0.0 - hc.y, 0.0 - hc.z]) |> rot_y(h.look) |> rot_z(0.0 - h.pitch)
+  coords(hd.p)
+}
+fn head_yaw(h: Heron, p: p3@World) -> rgb {
+  let q = inv(h.pose) * p
+  let hc = head_c(h)
+  map yw = q |> move([0.0 - hc.x, 0.0 - hc.y, 0.0 - hc.z]) |> rot_y(h.look)
+  coords(yw.p)
+}
+
+# Clay with the three parts the face needs to be read at all: a pale iris with a black pupil, a bone beak, dark plumes.
+fn clay_color(h: Heron, p: p3@World) -> rgb {
+  let hq = head_frame(h, p)
+  let yq = head_yaw(h, p)
+  let hz = [hq.x, hq.y, abs(hq.z)]
+  let iris = 1.0 - smoothstep(0.0, 0.0012, length(hz - [0.011, 0.004, 0.0150]) - 0.0095)
+  let pupil = (1.0 - smoothstep(0.0036, 0.0044, length([hz.x - 0.011, hz.y - 0.004]))) * step(0.0200, hz.z)
+  let beak = smoothstep(0.030, 0.045, hq.x) * (1.0 - iris)
+  let plume = (1.0 - smoothstep(-0.030, -0.018, yq.x)) * (1.0 - iris)
+  var c = CLAY
+  c = mix(c, [0.62, 0.50, 0.24], beak)
+  c = mix(c, [0.13, 0.13, 0.15], plume)
+  c = mix(c, [0.90, 0.74, 0.20], iris)
+  mix(c, [0.02, 0.02, 0.02], pupil)
+}
+
+# Costume colour (matte): which part of the figure is nearest to p decides the colour. With tex = 1 the felt is pilled
+# and folded by noise and the feathers are slate tiles, each a little different, with a paler lower edge.
+fn paint_color(h: Heron, p: p3@World, tex: f) -> rgb {
+  let f = coords(inv(h.pose) * p)
+  let dt = tabard_d(f, h) - 0.003
+  let db = body_d(f, h)
+  let ds = stole_d(f, h) - 0.002
+  let dw = weights_d(f, h)
+  let dl = leg(f)
+  let dk = bell_d(f)
+  let isfelt = dt < min(db, min(dw, min(dl, dk))) && dt < 0.004
+  let isfeather = db < dt && db < 0.004 && f.y < 0.285
+  var c = [0.60, 0.62, 0.60]
+  c = select(c, [0.11, 0.12, 0.13], isfelt)
+  c = select(c, [0.20, 0.26, 0.31], isfeather)
+  c = select(c, [0.17, 0.17, 0.17], dw < 0.0015)
+  c = select(c, [0.34, 0.07, 0.06], ds < 0.001 && ds < dt)
+  c = select(c, [0.30, 0.28, 0.11], dl < 0.0015 && f.y < 0.15)
+  c = select(c, [0.45, 0.27, 0.10], dk < 0.001)
+  let pill = 0.86 + 0.28 * vnoise(f * 240.0)
+  let fold = 0.93 + 0.07 * sin(f.z * 85.0 + 2.5 * fbm2(f * 16.0))
+  let wear = smoothstep(0.125, 0.092, f.y)
+  let felt = (pill * fold) * mix(rgb(1.0), [1.8, 1.6, 1.3], wear)
+  let v = f.y * 58.0
+  let row = floor(v)
+  let u = f.z * 88.0 + select(0.0, 0.5, fract(row * 0.5) > 0.25) + f.x * 40.0
+  let tone = 0.80 + 0.40 * hash3(i32(floor(u)), i32(row), 3)
+  let lap = fract(v) + 0.10 * sin(fract(u) * 6.2832)
+  let edge = smoothstep(0.62, 0.95, lap)
+  let gap = smoothstep(0.0, 0.14, lap)
+  let tiles = (c * tone * (0.55 + 0.45 * gap)) + [0.30, 0.34, 0.36] * edge * 0.55
+  let c1 = select(c, c * felt, isfelt)
+  let c2 = select(c1, tiles, isfeather)
+  mix(c, c2, tex)
+}
+
+fn face_color(h: Heron, p: p3@World, base: rgb) -> rgb {
+  let hq = head_frame(h, p)
+  let yq = head_yaw(h, p)
+  let hz = [hq.x, hq.y, abs(hq.z)]
+  # Everything below is limited to the head: near is 1 within 3 cm of the beak axis, nearh is 1 within 12 cm of the head.
+  let near = 1.0 - smoothstep(0.022, 0.034, length([hq.y, hq.z]))
+  let nearh = 1.0 - smoothstep(0.115, 0.135, length(yq))
+  let iris = 1.0 - smoothstep(0.0, 0.0012, length(hz - [0.011, 0.004, 0.0150]) - 0.0095)
+  let pupil = (1.0 - smoothstep(0.0036, 0.0044, length([hz.x - 0.011, hz.y - 0.004]))) * step(0.0200, hz.z)
+  let beak = smoothstep(0.030, 0.045, hq.x) * (1.0 - iris) * near
+  let tip = smoothstep(0.150, 0.200, hq.x)
+  let cap = smoothstep(0.004, 0.012, hq.y) * (1.0 - smoothstep(0.012, 0.030, hq.x)) * nearh
+  let plume = (1.0 - smoothstep(-0.030, -0.018, yq.x)) * (1.0 - iris) * nearh * (1.0 - near)
+  var c = base
+  c = mix(c, [0.62, 0.50, 0.24], beak)
+  c = mix(c, [0.30, 0.22, 0.10], tip * beak)
+  c = mix(c, [0.03, 0.035, 0.05], cap * (1.0 - beak))
+  c = mix(c, [0.05, 0.06, 0.08], plume)
+  c = mix(c, [0.90, 0.74, 0.20], iris)
+  mix(c, [0.02, 0.02, 0.02], pupil)
+}
+
+fn heron_d(h: Heron, p: p3@World) -> f {
+  let q = inv(h.pose) * p
+  let f = coords(q)
+  let hc = head_c(h)
+  map hd = q |> move([0.0 - hc.x, 0.0 - hc.y, 0.0 - hc.z]) |> rot_y(h.look) |> rot_z(0.0 - h.pitch)
+  map yw = q |> move([0.0 - hc.x, 0.0 - hc.y, 0.0 - hc.z]) |> rot_y(h.look)
+  var d = column(f, h)
+  let cowl = length([length([f.x - 0.004, f.z * 0.8]) - (0.024 + 0.008 * h.cowl), f.y - 0.302]) - (0.010 + 0.009 * h.cowl)
+  d = smin(d, cowl, 0.014)
+  for i in 0..7 {
+    let t0 = f32(i) / 7.0
+    let t1 = f32(i + 1) / 7.0
+    d = smin(d, rc(f, neck_at(h, t0), neck_at(h, t1), mix(0.0200, 0.0135, t0), mix(0.0200, 0.0135, t1)), 0.008)
+  }
+  d = min(d, leg(f))
+  smin(d, head(coords(hd.p), coords(yw.p), h.head), 0.006)
+}
+
+pub kind Heron @World (
+  pose: xf@Fig>World, look: rad = 0.6rad, pitch: rad = 1.33rad,
+  sweep: f in 0.0..1.5 = 0.0, squeeze: f in 0.5..1.0 = 0.8, rise: f in 0.0..0.15 = 0.076, cowl: f in 0.0..2.0 = 1.0,
+  stoop: f in 0.0..1.5 = 0.0, curl: f in 0.0..1.5 = 1.0, head: f in 0.0..2.0 = 0.0, paint: f in 0.0..1.0 = 0.0, tex: f in 0.0..1.0 = 0.0, mask: f in 0.0..1.0 = 0.0
+) {
+  trace(p) = heron_d(self, p)
+  material(p, n) {
+    let c = mix(clay_color(self, p), face_color(self, p, paint_color(self, p, tex)), paint) * (1.0 - mask)
+    lambert(c) + sheen(c * (0.30 * tex), 0.55)
+  }
+}
+
+pub kind Post @World (at: p3@World, r: f = 0.038, seed: f = 0.0, tex: f in 0.0..1.0 = 0.0, mask: f = 0.0) {
+  trace(p) {
+    let q = (p - at).xyz
+    let rr = length([q.x, q.z])
+    # A trunk that widens toward the water, with a slightly leaning, rotted top and three splinters at the back.
+    let side = rr - (r - 0.05 * q.y) * (1.0 + 0.05 * sin(q.y * 38.0 + seed))
+    var d = max(max(side, q.y - 0.0), -q.y - 0.35)
+    d = min(d, rc(q, [-0.030, -0.02, 0.020], [-0.034, 0.050, 0.016], 0.011, 0.003))
+    d = min(d, rc(q, [-0.020, -0.02, -0.030], [-0.026, 0.026, -0.036], 0.010, 0.003))
+    d = min(d, rc(q, [0.018, -0.02, -0.040], [0.012, 0.014, -0.044], 0.009, 0.003))
+    d
+  }
+  material(p, n) {
+    let q = (p - at).xyz
+    let grain = 0.6 + 0.8 * vnoise([q.x * 90.0, q.y * 7.0, q.z * 90.0])
+    let crack = 0.5 + 0.5 * smoothstep(0.35, 0.55, vnoise([q.x * 40.0, q.y * 3.0, q.z * 40.0]))
+    let wet = 1.0 - 0.55 * smoothstep(-0.02, -0.12, q.y)
+    let wood = [0.135, 0.100, 0.070] * grain * crack * wet
+    lambert(mix(POST_CLAY, wood, tex) * (1.0 - mask))
+  }
+}
+
+pub kind Marsh @World (tex: f in 0.0..1.0 = 0.0) {
+  visible(ro, rd) = ray_ground(ro, rd, 40m)
+  trace(p) = box_sdf(p - [0, -0.5, 0]@World, [40, 0.5, 40])
+  material(p, n) {
+    let q = (p - [0.0, 0.0, 0.0]@World).xyz
+    let patch = fbm2([q.x * 6.0, 0.0, q.z * 6.0])
+    let black = mix([0.016, 0.030, 0.034], [0.030, 0.045, 0.040], patch)
+    ggx(mix(WATER_CLAY, black, tex), 0.45, 0.0)
+  }
+}
+
+# A distant broken post. fog (0 near, 1 far) pulls it toward the mist so it recedes without a volume.
+pub kind Snag @World (at: p3@World, r: f = 0.045, h: f = 0.30, lean: f = 0.0, fog: f in 0.0..1.0 = 0.5) {
+  trace(p) {
+    let q = (p - at).xyz
+    let rr = length([q.x - lean * q.y, q.z])
+    let top = h - 0.05 * abs(sin(q.x * 31.0 + q.z * 17.0))
+    max(max(rr - r, q.y - top), -q.y - 0.3)
+  }
+  material(p, n) {
+    let q = (p - at).xyz
+    let wood = [0.10, 0.08, 0.065] * (0.7 + 0.6 * vnoise([q.x * 60.0, q.y * 6.0, q.z * 60.0]))
+    lambert(wood * (1.0 - fog)) + emit_lobe(MIST * (0.55 * fog))
+  }
+}
+
+pub fn haze(rd: rgb, sun: rgb) -> rgb {
+  let up = clamp(rd.y, -1.0, 1.0)
+  mix([0.80, 0.82, 0.84], [0.66, 0.72, 0.78], sqrt(max(up, 0.0)))
+}
+
+# White ground for the silhouette test: a figure with mask: 1 is black against it.
+pub fn bleach(rd: rgb, sun: rgb) -> rgb = [3.0, 3.0, 3.0]
+
+# Mist sky with the low sun's glow behind the figure: the background the rim light comes from.
+pub fn dusk(rd: rgb, sun: rgb) -> rgb {
+  let up = clamp(rd.y, -1.0, 1.0)
+  let base = mix([0.44, 0.50, 0.51], [0.26, 0.34, 0.38], sqrt(max(up, 0.0)))
+  let s = max(dot(rd, sun), 0.0)
+  base + [1.0, 0.72, 0.42] * (pow(s, 5.0) * 0.45 + pow(s, 60.0) * 1.2)
+}

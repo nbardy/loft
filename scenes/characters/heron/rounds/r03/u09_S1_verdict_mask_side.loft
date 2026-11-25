@@ -1,0 +1,18 @@
+# MASK S1 side (black on white, no post)
+# parent: r02/t03_V2_heron_side
+use self::heron::{Heron, Post, Marsh, haze, bleach}
+use stdlib::integrators::direct::{sun_sky}
+
+camera View { eye: [0.000, 0.300, 0.875]@World, at: [0.000, 0.300, 0.0]@World, fov: 40.0deg }
+build {
+  emit Heron(pose: place([0.0, 0.16, 0.0]@World), rise: 0.13, curl: 1.2, stoop: 0.7, pitch: 1.2rad, sweep: 0.6, squeeze: 0.8, cowl: 0.9, head: 0.0, paint: 1.0, mask: 1.0)
+}
+schedule Main {
+  use_camera(View)
+  cull_indirect(Heron)
+  render_bundle(Vis64) { draw_indirect(Heron) }
+  find_shadow_map(Heron, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.45, 0.55, 0.70])
+  tonemap_aces(ColorHdr, sky: bleach)
+}

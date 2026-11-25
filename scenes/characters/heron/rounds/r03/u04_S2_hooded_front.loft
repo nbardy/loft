@@ -1,0 +1,20 @@
+# S2 front: hooded: big cowl, hooded skull, beak 77 deg
+# parent: r02/t01_V1_hood_front
+use self::heron::{Heron, Post, Marsh, haze, bleach}
+use stdlib::integrators::direct::{sun_sky}
+
+camera View { eye: [1.000, 0.330, 0.000]@World, at: [0.000, 0.330, 0.0]@World, fov: 40.0deg }
+build {
+  emit Heron(pose: place([0.0, 0.16, 0.0]@World), rise: 0.09, cowl: 1.4, head: 1.0, pitch: 1.35rad, sweep: 0.3, stoop: 0.3, curl: 0.9, squeeze: 0.8, paint: 1.0)
+  emit Post(at: [0.0, 0.16, 0.0]@World)
+  emit Marsh()
+}
+schedule Main {
+  use_camera(View)
+  cull_indirect(Heron, Post, Marsh)
+  render_bundle(Vis64) { draw_indirect(Heron, Post, Marsh) }
+  find_shadow_map(Heron, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.45, 0.55, 0.70])
+  tonemap_aces(ColorHdr, sky: haze)
+}
