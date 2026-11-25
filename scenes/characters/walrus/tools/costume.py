@@ -57,7 +57,7 @@ pub kind Coat @World (at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: 
     # a few big folds: two long sines in the shell, amplitude 4 mm so the bound stays near 1
     let outer = {gs} + 0.004 * sin(q.x * 21.0 + q.y * 8.0) + 0.003 * sin(q.y * 17.0 - q.z * 11.0 + 1.3)
     let hem = {hem:.4f} + 0.005 * sin(q.x * 34.0) + 0.004 * sin(q.z * 27.0 + 1.0)
-    let cut = {E("h", (0, 0.0, 0.03), (.092, .100, .11), hs)}
+    let cut = {E("h", (0, 0.0, 0.03), (.074, .080, .088), hs)}
     let opening = {E("q", (0, .14, .19), (open_x, .20, .14))}
     let vent = round_box(q - [0.0, 0.09, 0.0 - 0.20], [0.010, 0.085, 0.15], 0.004)
     let shell = smax(smax(smax(outer, hem - q.y, 0.012), 0.0 - opening, 0.012), 0.0 - cut, 0.012)

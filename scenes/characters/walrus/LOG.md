@@ -284,3 +284,17 @@ Prediction (before the sheet):
 - Back: a plain coat with a seam and belt (a pith helmet again, without spikes).
 - The side silhouette is a hill with a head leaning out over it; aspect about 1.55; the tusks break it only by their tips.
 - Frame times 30-60 ms (cold, unreliable); the real numbers come from the profile run after this sheet.
+
+Outcome r13 (view/r13.webp; 2 h in the queue). Cold frame times 37 to 53 ms (b_face 128, an outlier like r12's f_face: the first frame of a face close-up in a new process); masks 37-40. Over-0.8: face 1733 px (tusks), hero and slam 771, back 443, tq 338, side 184.
+Picture: the r13 face is the same face as r12: the narrower bridge ellipsoid changed nothing visible (the beak between the eyes comes from the brow ridges, the skull's lower front and the slab top meeting in a wedge, not from the bridge alone), the ivory change from 0.56 to 0.50 is not visible and the face tile still has 1733 px over 0.8 on the tusk, and the brown spikes at the back of the coat are still there with the vent gone: they are the throat-roll ellipsoids showing where the coat's head cut-out (an ellipsoid 0.092 x 0.100 x 0.11 times the head scale, i.e. 14 cm tall) removes the coat. Prediction scores: no beak (NO), tusk region under 600 px (NO), back reads as a coat without spikes (NO), side aspect 1.55 (1.59), frame times 30-60 (yes, cold).
+Profile (agent-build --gpu, loft profile, 120 frames, 960x720, Apple M4; one job for four r13 scenes), median / p95 / passes in ms: tq 28.3 / 31.3 (contended=True; Vis 24.5, Shade 2.3, classify 0.17, present 0.25, cull 0.00, Shadow 0.00); face 28.7 / 32.2 (contended False; Vis 25.2, Shade 2.6); hero 30.8 / 32.8 (Vis 26.5, Shade 2.7); side 28.4 / 30.7 (Vis 24.0, Shade 2.5). The visibility pass is 85 to 87 percent of the frame, as the lead found (the hide's 512 m bound makes every pixel march it); the 400 quill rows and the other kinds are not what it costs. Against r09's tq (33 ms, 31 in Vis) the second-pass figure is 5 ms faster in Vis: the narrower body and the smaller derived bounds on the hide (L 1.008) are the likely reason; I did not isolate it.
+r13/*: kept as the record; r13/face, tq, hero, side, back, slam, masks: kept as parents (the figure is the one reported unless r14 improves it)
+
+## r14: three beak-less faces, the coat cut-out smaller
+
+Changes: head N1 (the bridge ellipsoid deleted), N2 (deleted, skull 0.064 tall instead of 0.054 with the brow 4 mm lower), N3 (deleted, two raised nostril bosses 11 x 9 x 13 mm on top of the pad); coat cut-out radii (0.074, 0.080, 0.088) x head scale from (0.092, 0.100, 0.110). N1 in the full set plus two masks. A CPU depth slice of N1 (not a render) shows a domed skull sitting on the slab with no nose between them.
+Prediction (before the sheet):
+- N1 reads as a walrus head from the front: a ball with small eyes over a broad pad; the beak is gone, and at 3/4 the profile goes skull, brow, straight down into the pad with the nostrils on top; the face loses the bird look and gains a seal/walrus look; the quills carry the walrus read.
+- N2 is the most walrus-like (domed forehead) but the cap sits lower on the taller skull and may hide the brow; N3's bosses read as a snout: either a pig nose or a walrus nose, I cannot tell.
+- The back view no longer shows brown spikes (a smaller cut-out exposes less of the throat rolls) but may show a coat edge overlapping the head's lower back.
+- Same cost as r13 (Vis 24-26 ms): no kind changes.

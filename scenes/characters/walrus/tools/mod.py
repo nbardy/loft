@@ -79,7 +79,7 @@ def head_h3(hs):
                 pad_c=(.044, -.042, .080), pad_r=(.068, .060, .056), nose_el=((0, .018, .118), (.020, .016, .012)),
                 cush_el=((.044, -.052, .076), (.068, .060, .056)))
 
-def head_h4(hs):
+def head_h4(hs, var=0):
     """A walrus face: a small domed skull, a stern brow, small eyes set high and wide, and a broad flat moustache slab wider
     than the skull that IS the lower face; two nostril pits on top of the slab; no snout ball."""
     SL = ((0, -.030, .060), (.112, .040, .046), .035)     # slab centre, half sizes, corner radius
@@ -97,6 +97,16 @@ def head_h4(hs):
     let face0 = smin(smin(smin(smin(skull, ledge, {f(.010*hs)}), bridge, {f(.012*hs)}), slab, {f(.014*hs)}), chin, {f(.02*hs)})
     let face = smin(smin(face0, ridge1, {f(.006*hs)}), ridge2, {f(.006*hs)})
     let hh = smin(smax(smax(smax(face, 0.0 - sock, {f(.006*hs)}), 0.0 - groove, {f(.004*hs)}), 0.0 - nost, {f(.003*hs)}), lid, {f(.004*hs)})"""
+    if var in (1, 2, 3):
+        # no beak: the nasal bridge is dropped (1), dropped with a taller domed skull and lower brow (2), or replaced by two nostril bosses (3)
+        lines = lines.replace("smin(smin(smin(smin(skull, ledge, " + f(.010*hs) + "), bridge, " + f(.012*hs) + "), slab, " + f(.014*hs) + "), chin, " + f(.02*hs) + ")",
+                              "smin(smin(smin(skull, ledge, " + f(.010*hs) + "), slab, " + f(.014*hs) + "), chin, " + f(.02*hs) + ")")
+        if var == 2:
+            lines = lines.replace(E("h", (0, .044, -.012), (.076, .054, .074), hs), E("h", (0, .050, -.012), (.076, .064, .074), hs))
+            lines = lines.replace(f"{v((.006*hs, .064*hs, .040*hs))}@World, {v((.056*hs, .069*hs, .030*hs))}@World", f"{v((.006*hs, .060*hs, .040*hs))}@World, {v((.056*hs, .065*hs, .030*hs))}@World")
+        if var == 3:
+            lines = lines.replace("    let face = smin(", "    let boss = smin(" + E("ha", (.016, .012, .090), (.011, .009, .013), hs) + ", " + E("h", (0, .006, .085), (.014, .012, .016), hs) + ", " + f(.006*hs) + ")\n    let face = smin(smin(", 1)
+            lines = lines.replace("smin(smin(face0, ridge1, " + f(.006*hs) + "), ridge2, " + f(.006*hs) + ")", "smin(smin(face0, ridge1, " + f(.006*hs) + "), ridge2, " + f(.006*hs) + "), boss, " + f(.008*hs) + ")")
     hi = (SL[1][0] - SL[2], SL[1][1] - SL[2], SL[1][2] - SL[2])
     return dict(cush_expr=RB("h", SL[0], SL[1], SL[2], hs), nose_expr=E("ha", (.016, .004, .097), (.0048, .0032, .009), hs),
                 lines=lines, eye=(.034, .047, .052), tb=(.056, -.052, .084),
@@ -131,7 +141,7 @@ BODY_K = dict(
 
 BODY_L = dict(BODY_K, ell=[((0, .10, -.01), (.165, .10, .17)), ((0, .20, -.04), (.13, .14, .13)), ((0, .29, -.035), (.09, .08, .085)), ((0, .095, .045), (.115, .095, .10)), ((.060, .05, -.23), (.06, .042, .115)), ((-.060, .05, -.23), (.06, .042, .115)), ((0, .07, -.16), (.09, .06, .08))])
 
-HEADS = dict(h1=head_h1, h2=head_h2, h3=head_h3, h4=head_h4)
+HEADS = dict(h1=head_h1, h2=head_h2, h3=head_h3, h4=head_h4, h4n1=lambda hs: head_h4(hs, 1), h4n2=lambda hs: head_h4(hs, 2), h4n3=lambda hs: head_h4(hs, 3))
 
 ARMS = """    let ra = [0.13, 0.14 + 0.13 * stamp, 0.36 - 0.05 * stamp]
     let re = [0.17, 0.11 + 0.06 * stamp, 0.17]
