@@ -454,3 +454,24 @@ Prediction (before the render):
 - (c): the belt folds show as a cloth gather above and below the rope in the back view of a near-black coat; on the r08 dark coat the relief is hard to see (low contrast): I expect the owner cannot tell without raking light.
 - (d) fix: at q3 the legs and the tail now show a continuous fuzz with a soft edge instead of specks; the feet and paws are no longer bald; tips pale reads as frosted, tips dark as a closed pelt; the difference between the three is small at q3.
   The thicker strands cover more pixels: cold frame +10 to +30 ms over the originals (about 100 to 120 ms at q3).
+
+### r14 result (12 scenes; cold frames 116 to 278 ms: the first scenes of a sheet pay for shader compilation, so a_nose_r08 274 vs a_nose_satin 175 is noise, not a cost)
+The singles, each against its r08 partner:
+- (a) the satin nose pad with two shallow pits: the pair is told apart at once. r08's nostrils are two glossy black beads (a second pair of eyes beside the real ones); the new nose is one matte-to-satin pad
+  with two dark dimples. Prediction held.
+- (b) expressions: the open-mouth surprise (preset 7) reads clearly (head back, mouth open with a red inside, bulging eyes with big catchlights), and differs from r08's surprise more than I predicted; the sly smirk
+  (preset 6) vs r08's smirk: a lowered left brow and a tilted head; subtle. Prediction: surprise pair weakest: WRONG (it is the strongest, the smirk pair is the weakest).
+- (c) coat folds at the belt: from behind the cloth gathers above the rope and pinches at it; on the r08 coat the relief is faint (seen from behind the coat is warm brown, not near-black); prediction (hard to see) held.
+- (d) fur, with the dashes fix: at q3 the tail and feet now read as fur, no longer as specks; the thighs are still sparse; the pale, base and dark tips differ by little at q3 (as predicted); the body shot shows dense
+  fuzz on the lower legs, feet, forearms and at the cuffs. Cold +50 ms at q3 (96 -> 150 ms), +140 ms on the body shot (124 -> 263 ms).
+  STILL WRONG: the tufts are amber-orange against the head's dark brown (tail like a bottlebrush, orange burrs on the feet): the tint is too high and the lobe's saturated second highlight ('rich') pushes the hue orange;
+  the thigh fur is still sparse. So a third sheet is needed for the colour.
+Predictions: "(d) fix reads as continuous fuzz" mostly held (tail and feet yes, thighs no); "cold +10 to +30 ms" WRONG (+50 at q3).
+r14/a_nose_satin, b_surprise_new, b_smirk_new, c_coat_belt: kept as the singles for the vote; the r08 partners: kept; d_tips_*: kept.
+
+## r15: the colour fix (sheet 3)
+Candidates, all with the r14 geometry fix (0.8 mm, 7000 per m2, feet and paws x3, 14 mm): F tint 1.0 and tips 1.0 (r14 was 1.5 and 1.15), V1 tint 0.7, V2 tint 1.0 with tips 0.7. Scenes: q3 and face of r08 (the profile partners), q3 F V1 V2, side F, body F, face F (the neck join).
+Profile prediction (replaces the one above, written before queueing, using r14's cold numbers): the warm figure q3_r08 about 78 ms (my r11 measurement of a similar scene was 76; the lead's r08 number was 108),
+q3_F about 120 to 140 (+45 to +65: r14's +50 cold at q3, the covered area grows with the thicker strands); the face close-up r08 about 165 to 190, face_F +10 to +40 (throat and chest rows are now thicker); Vis share above 95% in all; contended true.
+Prediction for the sheet: F is the first body fur that matches the head: dark brown tufts with paler tips on the tail and legs, no orange; V1 reads as nearly no fur at q3 (too dark against the near-black body); V2 reads as a frosted pelt (pale roots) and
+is the odd one out; the face close-up shows no seam at the throat; the feet and thighs are fuller than r13 but thighs remain the sparsest area.

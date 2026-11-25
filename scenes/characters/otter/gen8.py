@@ -119,5 +119,22 @@ def r14():
     return s
 
 
+FURF = (1.0, 1.0, 0.0, 0.014)  # r15 candidate F: tint 1.0 and tips 1.0 (r14 was 1.5 and 1.15: too orange against the head)
+
+
+def r15():
+    """The fix for r14's colour: the tail and feet read orange against the head's dark brown. Candidate F plus two variants."""
+    s = {}
+    s["q3_r08"] = scene("r08 original, three-quarter (profile partner)", "r08/hero_q3", "q3", fur=2.0)
+    s["face_r08"] = scene("r08 original, face close-up (profile partner)", "r08/hero_face", "face", fur=2.0)
+    s["q3_F"] = scene("body fur candidate F: tint 1.0, tips 1.0, radius 0.8 mm, 7000/m2, 14 mm, three-quarter", "r14/d_tips_base", "q3", fur=3.0, furp=FURF, vr=VR2)
+    s["q3_V1"] = scene("variant V1: tint 0.7, tips 1.0 (darker still), three-quarter", "r15/q3_F", "q3", fur=3.0, furp=(0.7, 1.0, 0.0, 0.014), vr=VR2)
+    s["q3_V2"] = scene("variant V2: tint 1.0, tips 0.7 (pale roots against dark tips), three-quarter", "r15/q3_F", "q3", fur=3.0, furp=(1.0, 0.7, 0.0, 0.014), vr=VR2)
+    s["side_F"] = scene("candidate F, side", "r15/q3_F", "side", fur=3.0, furp=FURF, vr=VR2)
+    s["body_F"] = scene("candidate F, closer body shot", "r14/d_body_base", "body", fur=3.0, furp=FURF, vr=VR2)
+    s["face_F"] = scene("candidate F, face close-up (the neck join)", "r15/q3_F", "face", fur=3.0, furp=FURF, vr=VR2)
+    return s
+
+
 if __name__ == "__main__":
     write_round(sys.argv[1], globals()[sys.argv[1]]())
