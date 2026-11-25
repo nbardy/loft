@@ -2,7 +2,7 @@ use stdlib::noise::value::{vnoise}
 use stdlib::geometry::analytic::{ray_round_cone}
 use stdlib::sdf::solid::{round_cone}
 
-lobe hair(tint: rgb, axis: rgb, wet: f, end: f, n: rgb, v: rgb, l: rgb) {
+pub lobe hair(tint: rgb, axis: rgb, wet: f, end: f, n: rgb, v: rgb, l: rgb) {
   if dot(l,l) < 0.5 { return v4(rgb(0.0), 1.0) }
   let h = normalize(l + v)
   let ht = dot(axis,h)

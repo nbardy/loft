@@ -228,18 +228,21 @@ fn smin_m(a: f, b: f, k: f) -> f {
 }
 
 # ---- torso fur: chocolate; cream on the front of the chest and belly; wet dark points at wrists, ankles, hem.
-pub fn torso_surface(mode: f, p: rgb, n: rgb, front: f, wet: f, hand: f) -> Bsdf {
+pub fn torso_surface(mode: f, p: rgb, n: rgb, front: f, wet: f, hand: f, furred: f) -> Bsdf {
   let flow = normalize([-0.15, -1.0, 0.0])
   let bib = smoothstep(0.1, 0.5, n.x) * front
   let c = mix(Choc * 1.15, Cream * 0.72, bib)
   let base = clump_tint(mix(c, Face * 0.6, wet), p, flow, wet)
   let skin = hand
-  surface(mode, mix(base, Black * 3.0, hand * 0.6), mix(0.74, 0.5, hand), 0.0, fur_tilt(p, flow, wet) * (1.0 - hand * 0.7), 0.85 * (1.0 - hand), wet, select(0.0, 1.0, hand > 0.5), skin * 0.5, 1.0)
+  # furred = 1: the hide under body strands is the fur's root colour, matte (rough 1, no fuzz, no wet coat), so a gap between strands reads as depth
+  let matte = mix(mix(c, Face * 0.6, wet), Black * 3.0, hand * 0.6)
+  surface(mode, mix(mix(base, Black * 3.0, hand * 0.6), matte, furred), mix(mix(0.74, 0.5, hand), 1.0, furred), 0.0, fur_tilt(p, flow, wet) * (1.0 - hand * 0.7) * (1.0 - furred), 0.85 * (1.0 - hand) * (1.0 - furred), wet * (1.0 - furred), select(0.0, 1.0, hand > 0.5), skin * 0.5 * (1.0 - furred), 1.0)
 }
 
-pub fn tail_surface(mode: f, p: rgb, flow: rgb, wet: f) -> Bsdf {
+pub fn tail_surface(mode: f, p: rgb, flow: rgb, wet: f, furred: f) -> Bsdf {
   let base = clump_tint(mix(Choc * 1.1, Face * 0.55, wet), p, flow, wet)
-  surface(mode, base, 0.74, 0.0, fur_tilt(p, flow, wet), 0.85, wet, 0.0, 0.0, 1.0)
+  let matte = mix(Choc * 1.1, Face * 0.55, wet)
+  surface(mode, mix(base, matte, furred), mix(0.74, 1.0, furred), 0.0, fur_tilt(p, flow, wet) * (1.0 - furred), 0.85 * (1.0 - furred), wet * (1.0 - furred), 0.0, 0.0, 1.0)
 }
 
 # ---- oilskin: tar-brown, patched; `patch` a lighter patch, `mustard` the accent patch, `stitch` its seam, `fold` the

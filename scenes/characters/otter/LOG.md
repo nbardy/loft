@@ -493,3 +493,35 @@ Other passes: cull 0.01, shadow 0.00, classify 0.04, present 0.14. The body fur'
 Against the prediction (q3_r08 about 78, q3_F +45 to +65, face +10 to +40, Vis above 95%): q3_r08 was lower (67.9; it was the only uncontended run, so the others are slightly inflated), the body fur cost +17.2 ms at q3 (+25%),
 about a third of my estimate (the covered area is small and the rows were cheap: 672 rows, no shadow), and +42 ms on the face close-up at the top of my range (contended, p95 229.8, noisy). Vis share held (97 to 98%). The cold sheet
 frames overstated the fur cost at q3 (+29) and understated nothing. The strands radius fix (0.33 -> 0.8 mm) and the density rise (4500 -> 7000) are what cost the 17 ms; r13's thin fur would have cost about nothing and showed nothing.
+
+## r16: the body fur is the head's fur (fourth pass, sheet 1 of at most 2)
+Cause named by the coordinator and confirmed in the source: the body strands were lit by the whisker study's `fibre` lobe (back-light glow x 0.7 x body, a saturated second highlight, soft knee), the head's by `hair`
+(tint x (0.29 wrap + end x 0.16 back-scatter), a glint only on a wet strand in the sun). Two lobes, two colours; and the strands stood 0.55 to 0.9 off the hide at 12 to 14 mm, so a tuft, not a pelt.
+What changed (all in v8/bodyfur.loft, mat.loft, otter.loft; head, face, coat and the r08 look untouched):
+- ONE lobe. `Patch.material` calls the head's `hair` lobe (fur.loft, now `pub lobe`) with the head's dye formula: dye x 1.48 x (0.5 + 1.07 v) per strand, then hair(that x (0.7 + 0.65 end), axis, wet 0, end = position along the strand). No `fibre`,
+  no glow, no tint scale, no tip scale; furfibre.loft is no longer in the round's modules. Dyes are the head's own: Choc on legs, forearms and tail, Cream x 0.72 on chest and throat (what head_dye gives the jaw), a step darker (x 0.75) on feet and paws.
+  The flow channel stays (mix_bsdf with emit_lobe on chan, as `surface` does for its modes).
+- A flat pelt, not tufts. Strands lie along the comb flattened onto the hide and stand off it by atan(0.36 x (0.7 to 1.3)); the droop is gravity along the hide only (its inward part removed), so a strand on top of a limb cannot sink.
+  Numerically (python replica of strand_ab over surface normals from up to down, 400 strands each): median 19.5 degrees off the hide, p10 13, p90 26, the same on every orientation. Clump length 10 mm x (0.75 to 1.25) x strand factor, so strands run 4 to 14 mm, mean 8.5 mm
+  (head 5.6 to 7.8). 15000 clumps per m2 (r15: 7000) of 5 to 20 strands, feet and paws x2 at 0.7 length. Rows 1132 (r15: 672): tail 6 x 16 cells a segment so no cell needs more than the five clumps a row holds.
+  Tail strands shorten from 10 mm at the root to 5 mm at the tip (taper 0.5, in four steps).
+- The hide under the pelt is the fur's root colour, matte: Torso and Tail materials take `furred` (1 only when the body fur is on): albedo 0.68 x the old base (the strands' root tint 1.08 dye x a fur shadow of 0.63), rough 1, no fuzz, no wet coat, no specular.
+  The r08 originals have furred 0 and are byte-for-byte r08 in the shading. The wet tail strands (tail_fur) are off when the pelt is on (one fur on the tail).
+Projected strand width at the q3 camera (distance 1.12 m, fov 38 degrees, 720 rows: one pixel is 1.07 mm): root radius 0.7 mm x (0.8 to 1.2), diameter 1.4 mm = 1.3 px at the root; the radius tapers to 0.1 of itself, so the mean width over a
+strand is 0.55 x 1.4 = 0.77 mm = 0.72 px, at three quarters of the length 0.45 mm = 0.42 px, the tip 0.14 mm = 0.13 px. Strands are sub-pixel over their outer half: the pelt will read as a grain with a direction, not as countable hairs; only the tail
+silhouette and the tips against the water show single strands. (The head's are 0.34 mm radius, 0.64 px at the root, so the body is 2x coarser than the head, as r15's 0.8 mm was.) Surface covered by strand area: 15000 x 12.5 strands x 8.5 mm x 0.77 mm = 1.2,
+so about 70% of the hide is under at least one strand and the rest is the dark matte root colour, which is the depth.
+Sheet prediction (r16 sheet, 13 scenes, each beside its r08 original, same camera and light):
+- Tail colour (the point of the pass): on the camera side of the tail (the sun is behind the figure) the strands are the head's dark brown with paler tips: linear colour about dye x 1.5 x 0.29 x wrap with wrap 0 to 0.25 there, so (0.003 to 0.01, 0.002 to 0.006, 0.001 to 0.004)
+  plus the back-scatter end x 0.16 x dye x 1.5 on tips: the same R:G:B ratio as Choc (1 : 0.62 : 0.38), no extra red. Only strands on the lit silhouette edge are warm, as on the head's. No orange burrs.
+- Thighs and feet: no bare hide visible at q3; the thighs, which were the sparsest area in r15, read as a continuous dark coat with a grain along the leg; the feet and paws a short dense dark fuzz.
+- Chest and throat: cream strands lying down and back, the seam to the head's throat strands invisible in the face close-up.
+- Tail: a bushy-tapering tail, strands lying along it, shorter toward the tip; no bottlebrush.
+- The shaggy alternative (14 mm, lift 0.55): more visible strand ends and a rougher silhouette; at q3 I expect it to look scruffier and to lose the clean pelt; I expect the flat one to win.
+- Flow channel: the comb colour follows the limbs and the tail (red-green tints change smoothly along each limb), no swirl at cell edges.
+- Cold frame times: q3_fur about +25 to +40 ms over q3_r08 (r15 was +29 cold with 672 rows, 0.8 mm, 7000/m2; now 1132 rows, 2.1x the clumps, 0.7x the clump length).
+Warm profile prediction (written before queueing; q3_r08, q3_fur, face_r08, face_fur; 960x720, 120 frames): r15 measured +17.2 ms at q3 (67.9 -> 85.1) and +42 ms on the face close-up (the throat and chest rows fill the frame there).
+What the denser, shorter coat adds: per ray the cost is (clumps whose capsule the ray hits) x (about 12 round-cone tests). Clump density rises x2.14; the capsule radius falls from 0.5 x 14 + 6 = 13 mm to 0.5 x 10 + 6 = 11 mm, so the capture
+cross-section falls to 0.7x; clumps hit per ray rises about x1.5. Per-row capsule loops rise from 2.3 to 4.3 clumps a row (x1.9) but a bound sphere is smaller (25 mm against 29 mm) so fewer rows overlap a ray (x0.8): the per-ray capsule cost x1.5 as well.
+So the Patch cost scales about x1.5 to 1.6: q3_fur +27 ms over q3_r08 (range +20 to +38), i.e. about 95 ms against 68; face_fur +65 ms (range +45 to +90) against face_r08 (about 155, about 220 total). Vis share 97 to 98%. If the q3 added cost is more than +38, the capsule
+test (not the strand tests) dominates and the answer is a tighter capsule; if less than +20, the fur is cheaper than the hand-counted tests suggest and density can rise.

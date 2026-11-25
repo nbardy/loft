@@ -12,7 +12,7 @@ import gen  # the r08-era camera and pose tables (STAGE, camera())
 
 HERE = Path(__file__).resolve().parent
 V8 = HERE / "v8"
-MODULES = ("otter", "parts", "forms", "face", "mat", "fur", "bodyfur", "furfibre")
+MODULES = ("otter", "parts", "forms", "face", "mat", "fur", "bodyfur")  # r16: no furfibre, the body fur uses the head's lobe
 LIFT = 0.065
 FURP = (1.7, 1.15, 0.0, 0.012)  # r13: tint scale, tip scale, channel, clump length (m)
 FURP2 = (1.5, 1.15, 0.0, 0.014)  # r14: after r13's dashes defect
@@ -23,6 +23,13 @@ def camera(view):
     if view == "body":  # a closer look at the hide: chest, forearms, legs, feet, tail root
         at = (0.0, 0.17 + LIFT, 0.02)
         az, el, dist = 55.0, 8.0, 0.55
+        a, e = math.radians(az), math.radians(el)
+        eye = (at[0] + dist * math.cos(e) * math.sin(a), at[1] + dist * math.sin(e), at[2] + dist * math.cos(e) * math.cos(a))
+        f = lambda v: "[" + ", ".join(f"{x:.4f}" for x in v) + "]@World"
+        return f"camera View {{ eye: {f(eye)}, at: {f(at)}, fov: 38.0deg }}"
+    if view == "tail":  # the tail from his right and behind, close: strands against the sun-side rim
+        at = (-0.29, 0.07 + LIFT, 0.0)
+        az, el, dist = 40.0, 14.0, 0.48
         a, e = math.radians(az), math.radians(el)
         eye = (at[0] + dist * math.cos(e) * math.sin(a), at[1] + dist * math.sin(e), at[2] + dist * math.cos(e) * math.cos(a))
         f = lambda v: "[" + ", ".join(f"{x:.4f}" for x in v) + "]@World"
@@ -133,6 +140,26 @@ def r15():
     s["side_F"] = scene("candidate F, side", "r15/q3_F", "side", fur=3.0, furp=FURF, vr=VR2)
     s["body_F"] = scene("candidate F, closer body shot", "r14/d_body_base", "body", fur=3.0, furp=FURF, vr=VR2)
     s["face_F"] = scene("candidate F, face close-up (the neck join)", "r15/q3_F", "face", fur=3.0, furp=FURF, vr=VR2)
+    return s
+
+
+# r16: furp = (lift, tail tip length factor, channel, clump length m); vr = (0, 0, clumps per m2, root radius m)
+P16 = (0.36, 0.5, 0.0, 0.010)
+VR16 = (0.0, 0.0, 15000.0, 0.0007)
+
+
+def r16():
+    """The fourth pass: the body fur is the head's fur (the hair lobe), a short flat pelt. Each view beside its r08 original."""
+    s = {}
+    views = (("q3", "three-quarter", "r08/hero_q3"), ("side", "side", "r08/hero_side"), ("face", "face close-up", "r08/hero_face"),
+             ("body", "closer body shot", "r08/hero_q3"), ("tail", "tail close-up", "r08/hero_q3"))
+    for view, nm, par in views:
+        s[f"{view}_r08"] = scene(f"r08 original, {nm} (head and tail strands only)", par, view, fur=2.0)
+        s[f"{view}_fur"] = scene(f"r08 plus the pelt (the head's hair lobe, 10 mm strands 20 degrees off the hide, 15000 clumps per m2, matte root-colour hide), {nm}", f"r16/{view}_r08", view, fur=3.0, furp=P16, vr=VR16)
+    s["q3_flow"] = scene("the pelt, flow channel alone (comb direction as colour), three-quarter", "r16/q3_fur", "q3", fur=3.0, furp=(P16[0], P16[1], 1.0, P16[3]), vr=VR16)
+    shag = (0.55, 0.5, 0.0, 0.014)
+    s["q3_shag"] = scene("ONE CHANGE: shaggier pelt (14 mm, lift 0.55 = 21 to 35 degrees), three-quarter", "r16/q3_fur", "q3", fur=3.0, furp=shag, vr=VR16)
+    s["body_shag"] = scene("ONE CHANGE: shaggier pelt (14 mm, lift 0.55), closer body shot", "r16/body_fur", "body", fur=3.0, furp=shag, vr=VR16)
     return s
 
 

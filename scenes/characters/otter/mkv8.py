@@ -82,7 +82,7 @@ o = o.replace("Head4, head_fur0", "Head4, Head4N, head_fur0")
 o = o.replace("fur: f) {\n  let s = form_s(form)", "fur: f, furp: v4, vr: v4) {\n  let s = form_s(form)")
 o = o.replace("# fur: 1 plants dry soft strands over the head (fur.loft; add Strand to the schedule), 0 none.",
               "# fur: 1 plants dry soft strands over the head (fur.loft; add Strand to the schedule), 2 adds the wet tail strands, 3 adds body fur\n"
-              "# (bodyfur.loft; add Patch to the schedule). furp = (tint scale, tip scale, channel 0 to 3, clump length m).\n"
+              "# (bodyfur.loft; add Patch to the schedule). furp = (lift = how far strands stand off the hide, 0.27 flat to 0.55 shaggy; tail tip length factor; channel 0 to 3; clump length m).\n"
               "# vr = (1 for the satin nose and shallow pits: use Head4N, 1 for the belt folds: use CoatF, clump density per m2 or 0 for 4500, strand root radius m or 0 for 0.00033).")
 h4 = [l for l in o.split("\n") if "emit Head4(" in l][0]
 h4_new = h4.replace("form > 3.5)", "form > 3.5 && vr.x < 0.5)")
@@ -93,7 +93,7 @@ cf = "  emit Coat(pelvis: at_v(at, pel), chest: at_v(at, che), neck: at_v(at, ne
 assert cf in o
 o = o.replace(cf, "  build for i in 0..select(0u, 1u, vr.y < 0.5) {\n  " + cf.strip().replace("\n    ", "\n    ") + "\n  }\n  build for i in 0..select(0u, 1u, vr.y > 0.5) {\n  " + cf.strip().replace("emit Coat(", "emit CoatF(") + "\n  }\n")
 bf = "  build for i in 0..select(0u, 1u, fur > 1.5) { tail_fur("
-o = o.replace(bf, "  build for i in 0..select(0u, 1u, fur > 2.5) { body_fur(at_v(at, pel), at_v(at, che), at_v(at, hip_l), at_v(at, hip_r), at_v(at, knee_l), at_v(at, knee_r), at_v(at, foot_l), at_v(at, foot_r), at_v(at, elb_l), at_v(at, elb_r), at_v(at, hand_l), at_v(at, hand_r), tp0, tp1, tp2, tp3, tp4, hd, select(4500.0, vr.z, vr.z > 0.5), furp.w, select(0.00033, vr.w, vr.w > 0.0), furp.x, furp.y, furp.z) }\n" + bf)
+o = o.replace(bf, "  build for i in 0..select(0u, 1u, fur > 2.5) { body_fur(at_v(at, pel), at_v(at, che), at_v(at, hip_l), at_v(at, hip_r), at_v(at, knee_l), at_v(at, knee_r), at_v(at, foot_l), at_v(at, foot_r), at_v(at, elb_l), at_v(at, elb_r), at_v(at, hand_l), at_v(at, hand_r), tp0, tp1, tp2, tp3, tp4, hd, select(13000.0, vr.z, vr.z > 0.5), furp.w, select(0.0007, vr.w, vr.w > 0.0), furp.x, furp.y, furp.z) }\n" + bf)
 # CoatF kind: a copy of Coat with the belt pucker (the second pass's constants)
 a = o.index("pub kind Coat @World ("); b = o.index("\n}\n", o.index("  material(p, n) {", a)) + 3
 coat = o[a:b]
@@ -105,5 +105,40 @@ cfk = cfk.replace(old, "    let yb = pelvis.y + 0.062 + 0.02 * (p.z - pelvis.z)\
                   "    let pucker = 0.0085 * (0.5 + 0.5 * cos(min(abs(gy - 0.026) / 0.034, 1.0) * 3.14159) + 0.5 + 0.5 * cos(min(abs(gy + 0.028) / 0.034, 1.0) * 3.14159)) - 0.0075 * (0.5 + 0.5 * cos(min(abs(gy) / 0.022, 1.0) * 3.14159))\n"
                   "    var d = coat_solid(p, pelvis, chest, fat) + 0.0022 * sin(fold_a) - pucker\n")
 o = o[:b] + "\n# Coat with the gathers above and below the belt and the pinch at it (the second pass's pucker term only).\n" + cfk + o[b:]
+(V8 / "otter.loft").write_text(o)
+
+# ---- fourth pass: one fur model. Body strands use the head's `hair` lobe; the hide under them is a matte root colour.
+fu = (V8 / "fur.loft").read_text()
+assert "\nlobe hair(" in fu
+(V8 / "fur.loft").write_text(fu.replace("\nlobe hair(", "\npub lobe hair(", 1))
+m = (V8 / "mat.loft").read_text()
+m = m.replace("pub fn torso_surface(mode: f, p: rgb, n: rgb, front: f, wet: f, hand: f) -> Bsdf {", "pub fn torso_surface(mode: f, p: rgb, n: rgb, front: f, wet: f, hand: f, furred: f) -> Bsdf {")
+old_t = "  surface(mode, mix(base, Black * 3.0, hand * 0.6), mix(0.74, 0.5, hand), 0.0, fur_tilt(p, flow, wet) * (1.0 - hand * 0.7), 0.85 * (1.0 - hand), wet, select(0.0, 1.0, hand > 0.5), skin * 0.5, 1.0)\n"
+assert old_t in m
+new_t = ("  # furred = 1: the hide under body strands is the fur's root colour, matte (rough 1, no fuzz, no wet coat, no spec; albedo 0.68 of the base = the strands' root tint 1.08 dye x a fur-shadow 0.63), so a gap between strands reads as depth\n"
+         "  let matte = mix(mix(c, Face * 0.6, wet), Black * 3.0, hand * 0.6) * 0.68\n"
+         "  surface(mode, mix(mix(base, Black * 3.0, hand * 0.6), matte, furred), mix(mix(0.74, 0.5, hand), 1.0, furred), 0.0, fur_tilt(p, flow, wet) * (1.0 - hand * 0.7) * (1.0 - furred), 0.85 * (1.0 - hand) * (1.0 - furred), wet * (1.0 - furred), select(0.0, 1.0, hand > 0.5), skin * 0.5 * (1.0 - furred), 1.0 - furred)\n")
+m = m.replace(old_t, new_t)
+m = m.replace("pub fn tail_surface(mode: f, p: rgb, flow: rgb, wet: f) -> Bsdf {", "pub fn tail_surface(mode: f, p: rgb, flow: rgb, wet: f, furred: f) -> Bsdf {")
+old_a = "  surface(mode, base, 0.74, 0.0, fur_tilt(p, flow, wet), 0.85, wet, 0.0, 0.0, 1.0)\n"
+assert old_a in m
+m = m.replace(old_a, "  let matte = mix(Choc * 1.1, Face * 0.55, wet) * 0.68\n  surface(mode, mix(base, matte, furred), mix(0.74, 1.0, furred), 0.0, fur_tilt(p, flow, wet) * (1.0 - furred), 0.85 * (1.0 - furred), wet * (1.0 - furred), 0.0, 0.0, 1.0 - furred)\n")
+(V8 / "mat.loft").write_text(m)
+o = (V8 / "otter.loft").read_text()
+a = "    hand_l: at_v(at, hand_l), hand_r: at_v(at, hand_r), fat: fat, mode: mode)\n  build for i in 0..select(0u, 1u, vr.y < 0.5)"
+assert a in o
+o = o.replace(a, "    hand_l: at_v(at, hand_l), hand_r: at_v(at, hand_r), fat: fat, mode: mode, furred: select(0.0, 1.0, fur > 2.5))\n  build for i in 0..select(0u, 1u, vr.y < 0.5)")
+t = "t4: at_v(at, [-0.470, 0.060 + 0.20 * tail, -0.025]), mode: mode)"
+assert t in o
+o = o.replace(t, "t4: at_v(at, [-0.470, 0.060 + 0.20 * tail, -0.025]), mode: mode, furred: select(0.0, 1.0, fur > 2.5))")
+tk = "  fat: f in 0.7..1.5\n, mode: f = 0.0) {"
+assert tk in o
+o = o.replace(tk, "  fat: f in 0.7..1.5\n, mode: f = 0.0, furred: f = 0.0) {", 1)
+tl = "t4: p3@World, mode: f = 0.0) {"
+assert tl in o
+o = o.replace(tl, "t4: p3@World, mode: f = 0.0, furred: f = 0.0) {", 1)
+o = o.replace("torso_surface(mode, w, n.xyz, front, wet, paws)", "torso_surface(mode, w, n.xyz, front, wet, paws, furred)")
+o = o.replace("tail_surface(mode, p.xyz, flow, wet)", "tail_surface(mode, p.xyz, flow, wet, furred)")
+o = o.replace("build for i in 0..select(0u, 1u, fur > 1.5) { tail_fur(", "build for i in 0..select(0u, 1u, fur > 1.5 && fur < 2.5) { tail_fur(")
 (V8 / "otter.loft").write_text(o)
 print("v8 built")

@@ -74,7 +74,7 @@ pub kind Torso @World (
   foot_l: p3@World, foot_r: p3@World, knee_l: p3@World, knee_r: p3@World,
   elbow_l: p3@World, elbow_r: p3@World, hand_l: p3@World, hand_r: p3@World,
   fat: f in 0.7..1.5
-, mode: f = 0.0) {
+, mode: f = 0.0, furred: f = 0.0) {
   trace(p) {
     let pel = ell(p, pelvis, [0.060 * fat, 0.085, 0.075 * fat])
     let belly = ell(p, pelvis + [0.012, 0.045, 0.0], [0.062 * fat, 0.078, 0.068 * fat])
@@ -107,7 +107,7 @@ pub kind Torso @World (
     let low = smoothstep(pelvis.y - 0.02, pelvis.y - 0.07, p.y)
     let wet = max(1.0 - smoothstep(0.02, 0.07, wr), 0.7 * low)
     let front = smoothstep(pelvis.y - 0.03, pelvis.y + 0.02, p.y)
-    torso_surface(mode, w, n.xyz, front, wet, paws)
+    torso_surface(mode, w, n.xyz, front, wet, paws, furred)
   }
 }
 
@@ -226,7 +226,7 @@ pub kind Belt @World (pelvis: p3@World, chest: p3@World, fat: f in 0.7..1.5, mod
 }
 
 # ---- the tail: five tapering cones, thick as his neck at the root, lying along the raft and curling up at the tip.
-pub kind Tail @World (t0: p3@World, t1: p3@World, t2: p3@World, t3: p3@World, t4: p3@World, mode: f = 0.0) {
+pub kind Tail @World (t0: p3@World, t1: p3@World, t2: p3@World, t3: p3@World, t4: p3@World, mode: f = 0.0, furred: f = 0.0) {
   trace(p) {
     let a = smin(round_cone(p, t0, t1, 0.038, 0.037), round_cone(p, t1, t2, 0.037, 0.031), 0.03)
     smin(a, smin(round_cone(p, t2, t3, 0.031, 0.022), round_cone(p, t3, t4, 0.022, 0.008), 0.02), 0.03)
@@ -234,7 +234,7 @@ pub kind Tail @World (t0: p3@World, t1: p3@World, t2: p3@World, t3: p3@World, t4
   material(p, n) {
     let flow = normalize((t4 - t0).xyz)
     let wet = max(1.0 - smoothstep(0.03, 0.12, dist(p, t4)), 0.5 * (1.0 - smoothstep(0.03, 0.07, p.y)))
-    tail_surface(mode, p.xyz, flow, wet)
+    tail_surface(mode, p.xyz, flow, wet, furred)
   }
 }
 
@@ -363,7 +363,7 @@ pub build fn raft(at: p3@World, mode: f) {
 # fat: girth. leg: leg length scale. tail: 0 flat on the raft, 1 curled high. gaff: lean of the pole, forward.
 # form: head construction 0 flat and sly, 1 round and soft, 2 wide and heavy-browed, 3 flat at 1.15 size.
 # fur: 1 plants dry soft strands over the head (fur.loft; add Strand to the schedule), 2 adds the wet tail strands, 3 adds body fur
-# (bodyfur.loft; add Patch to the schedule). furp = (tint scale, tip scale, channel 0 to 3, clump length m).
+# (bodyfur.loft; add Patch to the schedule). furp = (lift = how far strands stand off the hide, 0.27 flat to 0.55 shaggy; tail tip length factor; channel 0 to 3; clump length m).
 # vr = (1 for the satin nose and shallow pits: use Head4N, 1 for the belt folds: use CoatF, clump density per m2 or 0 for 4500, strand root radius m or 0 for 0.00033).
 # mode: -1 clay, 0 beauty, 1 to 6 one material channel alone (see mat.loft).
 # expr: the face, 0 smirk 1 laugh 2 mock surprise 3 threat 4 sly sideways look 5 bow of defeat (see face.loft; or
@@ -424,7 +424,7 @@ pub build fn marrow(at: p3@World, lean: f, sway: f, crouch: f, nod: f, turn: f, 
   whiskers(hea, at, s, ml, hnod, hyaw, htilt, mode)
   emit Torso(pelvis: at_v(at, pel), chest: at_v(at, che), hd: hd, foot_l: at_v(at, foot_l), foot_r: at_v(at, foot_r),
     knee_l: at_v(at, knee_l), knee_r: at_v(at, knee_r), elbow_l: at_v(at, elb_l), elbow_r: at_v(at, elb_r),
-    hand_l: at_v(at, hand_l), hand_r: at_v(at, hand_r), fat: fat, mode: mode)
+    hand_l: at_v(at, hand_l), hand_r: at_v(at, hand_r), fat: fat, mode: mode, furred: select(0.0, 1.0, fur > 2.5))
   build for i in 0..select(0u, 1u, vr.y < 0.5) {
   emit Coat(pelvis: at_v(at, pel), chest: at_v(at, che), neck: at_v(at, nek), hd: hd,
     elbow_l: at_v(at, elb_l), elbow_r: at_v(at, elb_r), hand_l: at_v(at, hand_l), hand_r: at_v(at, hand_r), fat: fat, mode: mode)
@@ -439,10 +439,10 @@ pub build fn marrow(at: p3@World, lean: f, sway: f, crouch: f, nod: f, turn: f, 
   let tp2 = at_v(at, [-0.260, 0.030, 0.008])
   let tp3 = at_v(at, [-0.370, 0.035 + 0.05 * tail, -0.012])
   let tp4 = at_v(at, [-0.470, 0.060 + 0.20 * tail, -0.025])
-  build for i in 0..select(0u, 1u, fur > 2.5) { body_fur(at_v(at, pel), at_v(at, che), at_v(at, hip_l), at_v(at, hip_r), at_v(at, knee_l), at_v(at, knee_r), at_v(at, foot_l), at_v(at, foot_r), at_v(at, elb_l), at_v(at, elb_r), at_v(at, hand_l), at_v(at, hand_r), tp0, tp1, tp2, tp3, tp4, hd, select(4500.0, vr.z, vr.z > 0.5), furp.w, select(0.00033, vr.w, vr.w > 0.0), furp.x, furp.y, furp.z) }
-  build for i in 0..select(0u, 1u, fur > 1.5) { tail_fur(tp0, tp1, tp2, tp3, tp4, 14500.0, 0.85) }
+  build for i in 0..select(0u, 1u, fur > 2.5) { body_fur(at_v(at, pel), at_v(at, che), at_v(at, hip_l), at_v(at, hip_r), at_v(at, knee_l), at_v(at, knee_r), at_v(at, foot_l), at_v(at, foot_r), at_v(at, elb_l), at_v(at, elb_r), at_v(at, hand_l), at_v(at, hand_r), tp0, tp1, tp2, tp3, tp4, hd, select(13000.0, vr.z, vr.z > 0.5), furp.w, select(0.0007, vr.w, vr.w > 0.0), furp.x, furp.y, furp.z) }
+  build for i in 0..select(0u, 1u, fur > 1.5 && fur < 2.5) { tail_fur(tp0, tp1, tp2, tp3, tp4, 14500.0, 0.85) }
   emit Tail(t0: at_v(at, pel + [-0.055, -0.035, 0.0]), t1: at_v(at, [-0.150, 0.050, 0.0]), t2: at_v(at, [-0.260, 0.030, 0.008]),
-    t3: at_v(at, [-0.370, 0.035 + 0.05 * tail, -0.012]), t4: at_v(at, [-0.470, 0.060 + 0.20 * tail, -0.025]), mode: mode)
+    t3: at_v(at, [-0.370, 0.035 + 0.05 * tail, -0.012]), t4: at_v(at, [-0.470, 0.060 + 0.20 * tail, -0.025]), mode: mode, furred: select(0.0, 1.0, fur > 2.5))
   belt_things(at, pel, che, fat, mode)
   let top = gb + gd * 0.52
   emit Bit(a: at_v(at, gb), b: at_v(at, top), ra: 0.0085, rb: 0.0085, mode: mode)
