@@ -1,0 +1,7 @@
+use self::m::{set, frame}
+camera View { eye: [0.4, 0.3, 0.8]@World, at: [0, 0.1, 0]@World, fov: 36.0deg }
+build { set([0.0, 0.1, 0.0]@World) }
+schedule Main {
+  use_camera(View)
+  frame()
+}

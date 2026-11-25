@@ -1,0 +1,224 @@
+# Harbour-master Odd Brasstusk (module, variant h1): the character. A scene is a camera plus
+#   use self::walrus_h1::{odd, ground, Harbour}
+#   build { odd(at, yaw, tip, roll, stamp, whistle); ground() }
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::sky::environment::{sky_color}
+use stdlib::sdf::solid::{smin, box_sdf, round_box, capsule}
+use stdlib::geometry::analytic::{ray_ground, ray_sphere, ray_capsule}
+use stdlib::materials::bsdf::{ggx, sheen, emit_lobe}
+use stdlib::noise::value::{vnoise}
+
+pub const SunDir = [-0.7, 0.5, 0.1]
+const Pivot = [0.0000, 0.3050, 0.0700]
+
+# Ellipsoid, proven L = 1 when `ir` (1 / radii) and `s` (smallest radius) are literals at the call site.
+fn el(q: rgb, c: rgb, ir: rgb, s: f) -> f {
+  (length((q - c) * ir) - 1.0) * s
+}
+
+fn smax(a: f, b: f, k: f) -> f {
+  0.0 - smin(0.0 - a, 0.0 - b, k)
+}
+
+# World to the figure's local frame (+x his right, +z forward) and back.
+fn loc(p: p3@World, at: p3@World, yaw: f) -> rgb {
+  let d = (p - at).xyz
+  [0.0 - d.x * cos(yaw) + d.z * sin(yaw), d.y, d.x * sin(yaw) + d.z * cos(yaw)]
+}
+
+fn wld(at: p3@World, yaw: f, q: rgb) -> p3@World {
+  [at.x - q.x * cos(yaw) + q.z * sin(yaw), at.y + q.y, at.z + q.x * sin(yaw) + q.z * cos(yaw)]@World
+}
+
+# Local frame to the head frame (tip pitches the face up, roll tilts it) and back.
+fn hf(q: rgb, tip: f, roll: f) -> rgb {
+  let hd = q - Pivot
+  let h1 = [hd.x, hd.y * cos(tip) + hd.z * sin(tip), 0.0 - hd.y * sin(tip) + hd.z * cos(tip)]
+  [h1.x * cos(roll) + h1.y * sin(roll), 0.0 - h1.x * sin(roll) + h1.y * cos(roll), h1.z]
+}
+
+fn hq(h: rgb, tip: f, roll: f) -> rgb {
+  let h1 = [h.x * cos(roll) - h.y * sin(roll), h.x * sin(roll) + h.y * cos(roll), h.z]
+  Pivot + [h1.x, h1.y * cos(tip) - h1.z * sin(tip), h1.y * sin(tip) + h1.z * cos(tip)]
+}
+
+# Hide: wrapped diffuse with a broad rough lobe. `tilt` bends the normal for creases.
+lobe skin(albedo: rgb, tilt: rgb, n: rgb, v: rgb, l: rgb) {
+  let m = normalize(n + tilt)
+  let wrap = max(dot(m, l) + 0.25, 0.0) / 1.5625
+  let nl = max(dot(m, l), 0.0)
+  let h = normalize(v + l)
+  let nh = max(dot(m, h), 0.0)
+  let spec = 0.03 * pow(nh, 6.0) * nl
+  v4(albedo * (0.318309886 * wrap) + rgb(spec), 1.0)
+}
+
+pub kind Hide @World (at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: f) {
+  trace(p) {
+    let q = loc(p, at, yaw)
+    let pw = [q.x, q.y, q.z]@World
+    let h = hf(q, tip, roll)
+    let ha = [abs(h.x), h.y, h.z]
+    let b0 = el(q, [0.0000, 0.1000, -0.0100], [4.3478, 10.0000, 4.7619], 0.1000)
+    let b1 = el(q, [0.0000, 0.1900, -0.0300], [5.2632, 7.6923, 5.5556], 0.1300)
+    let b2 = el(q, [0.0000, 0.2700, -0.0200], [7.6923, 11.7647, 8.3333], 0.0850)
+    let b3 = el(q, [0.0000, 0.1150, 0.0900], [6.6667, 10.0000, 9.0909], 0.1000)
+    let b4 = el(q, [0.0000, 0.0600, -0.2000], [9.0909, 16.6667, 10.0000], 0.0600)
+    let sack = smax(smin(smin(smin(smin(b0, b1, 0.0700), b2, 0.0700), b3, 0.0700), b4, 0.0700), 0.0 - q.y, 0.01)
+    let skull = el(h, [0.0000, 0.0400, -0.0050], [13.5135, 16.1290, 12.8205], 0.0620)
+    let brow = el(ha, [0.0300, 0.0560, 0.0520], [29.4118, 62.5000, 33.3333], 0.0160)
+    let bridge = el(h, [0.0000, 0.0050, 0.0750], [25.0000, 29.4118, 22.2222], 0.0340)
+    let cush = el(ha, [0.0400, -0.0300, 0.0850], [18.1818, 23.8095, 20.8333], 0.0420)
+    let chin = el(h, [0.0000, -0.0600, 0.0600], [15.3846, 33.3333, 20.0000], 0.0300)
+    let nose = el(h, [0.0000, 0.0200, 0.1250], [45.4545, 62.5000, 71.4286], 0.0140)
+    let ridge1 = el(h, [0.0000, 0.0750, 0.0400], [20.0000, 166.6667, 25.0000], 0.0060)
+    let ridge2 = el(h, [0.0000, 0.0640, 0.0520], [17.8571, 166.6667, 27.7778], 0.0060)
+    let sock = el(ha, [0.0270, 0.0410, 0.0710], [90.9091, 100.0000, 100.0000], 0.0100)
+    let lid = el(ha, [0.0270, 0.0500, 0.0730], [76.9231, 166.6667, 100.0000], 0.0060)
+    let face = smin(smin(smin(smin(smin(skull, brow, 0.0120), bridge, 0.0150), cush, 0.0150), chin, 0.0200), nose, 0.0100)
+    let face2 = smin(smin(face, ridge1, 0.0060), ridge2, 0.0060)
+    let hh = smin(smax(face2, 0.0 - sock, 0.0060), lid, 0.0040)
+    let ra = [0.14, 0.17 + 0.13 * stamp, 0.32 - 0.05 * stamp]
+    let re = [0.20, 0.14 + 0.08 * stamp, 0.17]
+    let la = [0.0 - 0.14 + 0.05 * whistle, 0.10 + 0.115 * whistle, 0.30 - 0.09 * whistle]
+    let le = [0.0 - 0.22 + 0.02 * whistle, 0.10 + 0.07 * whistle, 0.14]
+    let armr = smin(smin(capsule(pw, [0.16, 0.20, 0.06]@World, [re.x, re.y, re.z]@World, 0.052), capsule(pw, [re.x, re.y, re.z]@World, [ra.x, ra.y, ra.z]@World, 0.040), 0.03), (length(([q.x - ra.x, q.y - ra.y + 0.004, q.z - ra.z - 0.02]) * [20.0, 41.6667, 15.3846]) - 1.0) * 0.024, 0.02)
+    let arml = smin(smin(capsule(pw, [0.0 - 0.16, 0.20, 0.06]@World, [le.x, le.y, le.z]@World, 0.052), capsule(pw, [le.x, le.y, le.z]@World, [la.x, la.y, la.z]@World, 0.040), 0.03), (length(([q.x - la.x, q.y - la.y, q.z - la.z]) * [22.2222, 33.3333, 20.0]) - 1.0) * 0.030, 0.02)
+    smin(sack, smin(hh, smin(armr, arml, 0.01), 0.03), 0.03)
+  }
+  material(p, n) {
+    let q = loc(p, at, yaw)
+    let h = hf(q, tip, roll)
+    let ha = [abs(h.x), h.y, h.z]
+    let cush = el(ha, [0.0400, -0.0300, 0.0850], [18.1818, 23.8095, 20.8333], 0.0420)
+    let nose = el(h, [0.0000, 0.0200, 0.1250], [45.4545, 62.5000, 71.4286], 0.0140)
+    let padm = 1.0 - smoothstep(0.0, 0.012, cush)
+    let nosem = 1.0 - smoothstep(0.0, 0.003, nose)
+    let belly = smoothstep(0.02, 0.14, q.z) * (1.0 - smoothstep(0.17, 0.27, q.y))
+    let g = vnoise([p.x * 40.0, p.y * 40.0, p.z * 40.0])
+    let skin_c = mix([0.20, 0.095, 0.050], [0.30, 0.15, 0.11], belly) * (0.85 + 0.3 * g)
+    let c = mix(mix(skin_c, [0.50, 0.38, 0.18], padm), [0.03, 0.02, 0.02], nosem)
+    skin(c, rgb(0.0))
+  }
+}
+
+# The harbour cap, far too small, perched on the skull. Felt crown, leather band, short peak, in the head frame.
+pub kind Cap @World (at: p3@World, yaw: f, tip: f, roll: f) {
+  trace(p) {
+    let q = loc(p, at, yaw)
+    let h = hf(q, tip, roll)
+    let dome = el(h, [0.0000, 0.0970, 0.0040], [16.1290, 33.3333, 16.6667], 0.0300)
+    let band = el(h, [0.0000, 0.0820, 0.0040], [15.1515, 62.5000, 15.6250], 0.0160)
+    let peak = round_box([h.x, h.y + 0.25 * (h.z - 0.0660), h.z] - [0.0000, 0.0800, 0.0660], [0.0460, 0.0000, 0.0260], 0.0040)
+    smin(smin(dome, band, 0.004), peak, 0.004)
+  }
+  material(p, n) {
+    let q = loc(p, at, yaw)
+    let h = hf(q, tip, roll)
+    let g = vnoise([p.x * 120.0, p.y * 120.0, p.z * 120.0])
+    let leather = smoothstep(0.0900 + 0.006, 0.0900 + 0.002, h.y)
+    let felt = [0.030, 0.048, 0.044] * (0.8 + 0.4 * g)
+    skin(mix(felt, [0.020, 0.016, 0.012], leather), rgb(0.0))
+  }
+}
+
+# Rods: tusks (0), brass ferrules (1), tarnished brass (2), moustache bristles (3).
+pub kind Rod @World (a: p3@World, b: p3@World, r: m, mat: f) {
+  visible(ro, rd) = ray_capsule(ro, rd, a, b, r)
+  trace(p) = capsule(p, a, b, r)
+  material(p, n) {
+    let ivory = mat < 0.5
+    let brass = mat > 0.5 && mat < 1.5
+    let tarn = mat > 1.5 && mat < 2.5
+    let alb = select(select(select([0.55, 0.45, 0.22], [0.38, 0.26, 0.12], tarn), [0.75, 0.50, 0.20], brass), [0.60, 0.52, 0.36], ivory)
+    let rough = select(select(0.7, 0.35, brass || tarn), 0.5, ivory)
+    ggx(alb, rough, select(0.0, 1.0, brass || tarn))
+  }
+}
+
+pub kind Bead @World (c: p3@World, r: m) {
+  visible(ro, rd) = ray_sphere(ro, rd, c, r)
+  trace(p) = length(p - c) - r
+  material(p, n) {
+    let catch = pow(max(dot(n, normalize([-0.35, 0.55, 0.75])), 0.0), 60.0)
+    ggx([0.015, 0.012, 0.010], 0.2, 0.0) + emit_lobe(rgb(3.0 * catch))
+  }
+}
+
+pub kind Floor @World () {
+  visible(ro, rd) = ray_ground(ro, rd, 40m)
+  trace(p) = box_sdf(p - [0, -0.5, 0]@World, [40, 0.5, 40])
+  material(p, n) = ggx([0.10, 0.11, 0.12], 0.8, 0.0)
+}
+
+
+
+fn hash(x: f) -> f {
+  fract(sin(x * 12.9898) * 43758.5453)
+}
+
+# The figure: Hide plus the rods and beads that depend on the head's pose.
+pub build fn odd(at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: f) {
+  emit Hide(at: at, yaw: yaw, tip: tip, roll: roll, stamp: stamp, whistle: whistle)
+  emit Cap(at: at, yaw: yaw, tip: tip, roll: roll)
+
+  # anchor badge on the band: shank, stock, flukes
+  emit Rod(a: wld(at, yaw, hq([0.0000, 0.0960, 0.0705], tip, roll)), b: wld(at, yaw, hq([0.0000, 0.0770, 0.0705], tip, roll)), r: 0.0011, mat: 1.0000)
+  emit Rod(a: wld(at, yaw, hq([-0.0060, 0.0910, 0.0705], tip, roll)), b: wld(at, yaw, hq([0.0060, 0.0910, 0.0705], tip, roll)), r: 0.0011, mat: 1.0000)
+  emit Rod(a: wld(at, yaw, hq([-0.0080, 0.0800, 0.0705], tip, roll)), b: wld(at, yaw, hq([0.0000, 0.0760, 0.0705], tip, roll)), r: 0.0011, mat: 1.0000)
+  emit Rod(a: wld(at, yaw, hq([0.0080, 0.0800, 0.0705], tip, roll)), b: wld(at, yaw, hq([0.0000, 0.0760, 0.0705], tip, roll)), r: 0.0011, mat: 1.0000)
+  emit Rod(a: wld(at, yaw, hq([-0.0080, 0.0800, 0.0705], tip, roll)), b: wld(at, yaw, hq([-0.0080, 0.0830, 0.0705], tip, roll)), r: 0.0011, mat: 1.0000)
+  emit Rod(a: wld(at, yaw, hq([0.0080, 0.0800, 0.0705], tip, roll)), b: wld(at, yaw, hq([0.0080, 0.0830, 0.0705], tip, roll)), r: 0.0011, mat: 1.0000)
+  # eyes
+  build for s in 0..2 {
+    let sx = select(-1.0, 1.0, s == 1)
+    let e = hq([sx * 0.0270, 0.0410, 0.0720], tip, roll)
+    emit Bead(c: wld(at, yaw, e), r: 0.0078)
+  }
+  # tusks: three capsules each, hanging straight down from the head's pose
+  build for s in 0..2 {
+    let sx = select(-1.0, 1.0, s == 1)
+    let b = hq([sx * 0.0420, -0.0400, 0.1050], tip, roll)
+    let m1 = b + [sx * 0.006, 0.0 - 0.35 * 0.1500, 0.45 * 0.0500]
+    let m2 = b + [sx * 0.008, 0.0 - 0.70 * 0.1500, 0.85 * 0.0500]
+    let t = b + [sx * 0.004, 0.0 - 0.1500, 0.0500]
+    emit Rod(a: wld(at, yaw, b), b: wld(at, yaw, m1), r: 0.0105, mat: 0.0)
+    emit Rod(a: wld(at, yaw, m1), b: wld(at, yaw, m2), r: 0.0085, mat: 0.0)
+    emit Rod(a: wld(at, yaw, m2), b: wld(at, yaw, t), r: 0.0062, mat: select(0.0, 1.0, s == 0))
+  }
+  # moustache bristles: short stiff rods on the pad ellipsoid of each side
+  build for s in 0..2 {
+    let sx = select(-1.0, 1.0, s == 1)
+    build for i in 0..150 {
+      let z = f32(i) + 7.0 * f32(s)
+      let a = hash(z * 1.7) - 0.5
+      let b = hash(z * 3.1 + 5.0) - 0.5
+      let n0 = normalize([0.9 * a + sx * 0.25, 0.8 * b - 0.35, 1.0])
+      let c = [sx * 0.0400, -0.0300, 0.0850]
+      let rr = [0.0550, 0.0420, 0.0480]
+      let surf = c + n0 * rr
+      let nrm = normalize(n0 / rr)
+      let dir = normalize(nrm + [sx * 0.15 * a, 0.0 - 0.35, 0.10 * b])
+      let ln = 0.016 + 0.014 * hash(z * 9.3)
+      let r0 = hq(surf - dir * 0.004, tip, roll)
+      let r1 = hq(surf + dir * ln, tip, roll)
+      emit Rod(a: wld(at, yaw, r0), b: wld(at, yaw, r1), r: 0.0011, mat: 3.0)
+    }
+  }
+}
+
+pub build fn ground() {
+  emit Floor()
+  emit Sun(dir: dir([-0.7, 0.5, 0.1]@World), color: [2.3, 1.55, 0.90])
+  emit Sky(zenith: [0.30, 0.42, 0.62], horizon: [0.40, 0.46, 0.52])
+}
+
+pub schedule Harbour {
+  use_camera(View)
+  cull_indirect(Hide, Cap, Rod, Bead, Floor)
+  render_bundle(Vis64) { draw_indirect(Hide, Cap, Rod, Bead, Floor) }
+  find_shadow_map(Hide, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [-0.7, 0.5, 0.1])
+  tonemap_aces(ColorHdr, sky: sky_color)
+}

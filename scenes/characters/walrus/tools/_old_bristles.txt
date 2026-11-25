@@ -1,0 +1,19 @@
+  # moustache bristles: short stiff rods on the pad ellipsoid of each side
+  build for s in 0..2 {
+    let sx = select(-1.0, 1.0, s == 1)
+    build for i in 0..520 {
+      let z = f32(i) + 7.0 * f32(s)
+      let a = hash(z * 1.7) - 0.5
+      let b = hash(z * 3.1 + 5.0) - 0.5
+      # roots on the moustache slab (a rounded box: inner half-sizes hi, corner radius rr), spread over its whole front
+      let u = normalize([sx * (0.12 + 1.5 * abs(a)), 1.5 * b + 0.15, 0.9])
+      let hi = [@@SHX@@, @@SHY@@, @@SHZ@@]
+      let surf = [0.0, @@PCY@@, @@PCZ@@] + max(min(u * 0.08, hi), 0.0 - hi) + u * @@SRR@@
+      let nrm = u
+      let dir = normalize(nrm * 0.95 + [sx * (0.20 + 0.3 * a), 0.0 - 0.75, 0.10 * b])
+      let ln = 0.030 + 0.022 * hash(z * 9.3)
+      let r0 = hq(surf - nrm * 0.004, tip, roll)
+      let r1 = hq(surf + dir * ln, tip, roll)
+      emit Rod(a: wld(at, yaw, r0), b: wld(at, yaw, r1), r: 0.0013, mat: 3.0)
+    }
+  }

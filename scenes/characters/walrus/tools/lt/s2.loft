@@ -1,0 +1,14 @@
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::sky::environment::{sky_color}
+use self::m::{set, Ball, Slab}
+camera View { eye: [0.4, 0.3, 0.8]@World, at: [0, 0.1, 0]@World, fov: 36.0deg }
+build { set([0.0, 0.1, 0.0]@World) }
+schedule Main {
+  use_camera(View)
+  cull_indirect(Drawables)
+  render_bundle(Vis64) { draw_indirect(Drawables) }
+  find_shadow_map(Drawables, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [-0.7, 0.5, 0.1])
+  tonemap_aces(ColorHdr, sky: sky_color)
+}

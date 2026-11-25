@@ -68,8 +68,8 @@ pub kind Coat @World (at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: 
     let wl = [le.x + (la.x - le.x) * 0.6, le.y + (la.y - le.y) * 0.6, le.z + (la.z - le.z) * 0.6]
     let ndr = normalize([wr.x - re.x, wr.y - re.y, wr.z - re.z])
     let ndl = normalize([wl.x - le.x, wl.y - le.y, wl.z - le.z])
-    let slr = smax(smin(capsule(pw, [0.17, 0.15, 0.04]@World, [re.x, re.y, re.z]@World, 0.064), capsule(pw, [re.x, re.y, re.z]@World, [wr.x, wr.y, wr.z]@World, 0.050), 0.03), dot([q.x - wr.x, q.y - wr.y, q.z - wr.z], ndr), 0.004)
-    let sll = smax(smin(capsule(pw, [0.0 - 0.17, 0.15, 0.04]@World, [le.x, le.y, le.z]@World, 0.064), capsule(pw, [le.x, le.y, le.z]@World, [wl.x, wl.y, wl.z]@World, 0.050), 0.03), dot([q.x - wl.x, q.y - wl.y, q.z - wl.z], ndl), 0.004)
+    let slr = smax(smin(capsule(pw, [0.14, 0.15, 0.04]@World, [re.x, re.y, re.z]@World, 0.064), capsule(pw, [re.x, re.y, re.z]@World, [wr.x, wr.y, wr.z]@World, 0.050), 0.03), dot([q.x - wr.x, q.y - wr.y, q.z - wr.z], ndr), 0.004)
+    let sll = smax(smin(capsule(pw, [0.0 - 0.14, 0.15, 0.04]@World, [le.x, le.y, le.z]@World, 0.064), capsule(pw, [le.x, le.y, le.z]@World, [wl.x, wl.y, wl.z]@World, 0.050), 0.03), dot([q.x - wl.x, q.y - wl.y, q.z - wl.z], ndl), 0.004)
 {finish}
   }}
   material(p, n) {{
@@ -125,7 +125,7 @@ pub kind Coat @World (at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: 
                 emits.append(rod(top, bot, .0022, m))
                 emits.append(rod([bot[0] - .004, bot[1], bot[2]], [bot[0] + .004, bot[1] + .004, bot[2]], .0035, m))
             # bosun's whistle on the left flipper, cord to the collar
-            emits.append("  let wl = [0.0 - 0.17 + 0.07 * whistle, 0.05 + 0.14 * whistle, 0.28 - 0.07 * whistle]")
+            emits.append("  let wl = [0.0 - 0.15 + 0.06 * whistle, 0.05 + 0.14 * whistle, 0.28 - 0.07 * whistle]")
             emits.append("  emit Rod(a: wld(at, yaw, wl + [0.0, 0.026, 0.008]), b: wld(at, yaw, wl + [0.0, 0.026, 0.034]), r: 0.0052, mat: 1.0)")
             emits.append("  emit Rod(a: wld(at, yaw, wl + [0.0, 0.026, 0.034]), b: wld(at, yaw, wl + [0.0, 0.026, 0.040]), r: 0.0034, mat: 1.0)")
             emits.append("  emit Rod(a: wld(at, yaw, wl + [0.0, 0.026, 0.008]), b: wld(at, yaw, [0.0 - 0.05, 0.27, 0.06]), r: 0.0008, mat: 5.0)")
@@ -146,8 +146,8 @@ pub kind Props @World (at: p3@World, yaw: f, stamp: f) {
     let cov = round_box(q - [0.03, 0.0625, 0.44], [0.128, 0.0045, 0.088], 0.002)
     let pages = round_box(q - [0.03, 0.0695, 0.44], [0.118, 0.0035, 0.079], 0.001)
     let pad = round_box(q - [-0.085, 0.0765, 0.49], [0.030, 0.006, 0.022], 0.003)
-    let sb = round_box(q - [0.15, 0.0815, 0.36], [0.028, 0.006, 0.022], 0.002)
-    let sh = round_box(q - [0.15, 0.1035, 0.36], [0.018, 0.022, 0.018], 0.005)
+    let sb = round_box(q - [0.13, 0.0815, 0.36], [0.028, 0.006, 0.022], 0.002)
+    let sh = round_box(q - [0.13, 0.1035, 0.36], [0.018, 0.022, 0.018], 0.005)
     min(min(min(crate, cov), min(pages, pad)), min(sb, sh))
   }
   material(p, n) {
@@ -156,7 +156,7 @@ pub kind Props @World (at: p3@World, yaw: f, stamp: f) {
     let crate = round_box(q - [0.03, 0.03, 0.44], [0.15, 0.03, 0.10], 0.006)
     let cov = round_box(q - [0.03, 0.0625, 0.44], [0.128, 0.0045, 0.088], 0.002)
     let pad = round_box(q - [-0.085, 0.0765, 0.49], [0.030, 0.006, 0.022], 0.003)
-    let sb = round_box(q - [0.15, 0.0815, 0.36], [0.028, 0.006, 0.022], 0.002)
+    let sb = round_box(q - [0.13, 0.0815, 0.36], [0.028, 0.006, 0.022], 0.002)
     let wood = [0.085, 0.058, 0.036] * (0.7 + 0.6 * g) * (0.75 + 0.25 * sin(q.x * 150.0 + 3.0 * g))
     let leather = [0.030, 0.020, 0.014]
     let paper = [0.36, 0.32, 0.24] * (0.9 + 0.2 * g) * (0.8 + 0.2 * smoothstep(0.0, 0.01, abs(q.x - 0.03)))
@@ -166,7 +166,7 @@ pub kind Props @World (at: p3@World, yaw: f, stamp: f) {
     c = select(c, leather, abs(cov) < 0.0015 && n.y < 0.5)
     c = select(c, wood, crate < 0.0015)
     c = select(c, inkpad, pad < 0.0015)
-    c = select(c, wood * 0.8, q.y > 0.087 && abs(q.x - 0.15) < 0.019 && abs(q.z - 0.36) < 0.019)
+    c = select(c, wood * 0.8, q.y > 0.087 && abs(q.x - 0.13) < 0.019 && abs(q.z - 0.36) < 0.019)
     c = select(c, rubber, sb < 0.0015)
     let alb = c
     let rough = select(0.9, 0.55, abs(cov) < 0.0015)
