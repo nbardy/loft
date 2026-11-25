@@ -475,3 +475,21 @@ Profile prediction (replaces the one above, written before queueing, using r14's
 q3_F about 120 to 140 (+45 to +65: r14's +50 cold at q3, the covered area grows with the thicker strands); the face close-up r08 about 165 to 190, face_F +10 to +40 (throat and chest rows are now thicker); Vis share above 95% in all; contended true.
 Prediction for the sheet: F is the first body fur that matches the head: dark brown tufts with paler tips on the tail and legs, no orange; V1 reads as nearly no fur at q3 (too dark against the near-black body); V2 reads as a frosted pelt (pale roots) and
 is the odd one out; the face close-up shows no seam at the throat; the feet and thighs are fuller than r13 but thighs remain the sparsest area.
+
+### r15 result (8 scenes, cold 80 to 166 ms)
+Cold: q3_r08 79.6 -> q3_F 108.5 (+29), V1 101.9, V2 96.1, side_F 87.8, face_r08 150.9 -> face_F 166.1 (+15).
+Candidate F (tint 1.0, tips 1.0) looks the same as r14's tint 1.5 and tips 1.15: the tail and feet tufts are still amber-orange against the head's dark brown, so the tint was NOT what made them orange. The orange is the fibre lobe's
+back-light glow (body x 0.7 x back x (0.2 + 0.5 thin)) and its saturated second highlight: the sun is behind the figure and warm (3.4, 2.1, 1.15), and tufts on the tail point toward it. V1 (darker tint) only loses fur; V2 (tips
+0.7) gives the same orange. Prediction "F is the first body fur that matches the head, no orange": WRONG; "V1 almost no fur": held; "V2 frosted": wrong (same as F). The face close-up shows no seam at the throat (cream tufts continue the
+head's strands), no holes, no fur through the coat, no bald feet any more; the thighs are the sparsest area. I stopped at three sheets as asked; the next fix is a glow scale in `fibre` (a lobe parameter, not a tint).
+
+### Warm profiles (r15 scenes: 960x720, 120 frames, one GPU slot)
+| scene | median ms | p95 ms | Vis ms (share) | Shade ms | contended |
+| q3_r08 (r08 three-quarter as it was) | 67.9 | 73.2 | 66.07 (97.4%) | 1.64 | false |
+| q3_F (the same with body fur) | 85.1 | 91.2 | 83.08 (97.6%) | 1.92 | true |
+| face_r08 | 155.5 | 159.3 | 152.98 (98.4%) | 2.30 | true |
+| face_F | 197.7 | 229.8 | 194.55 (98.4%) | 2.72 | true |
+Other passes: cull 0.01, shadow 0.00, classify 0.04, present 0.14. The body fur's Patch rows cast no shadow.
+Against the prediction (q3_r08 about 78, q3_F +45 to +65, face +10 to +40, Vis above 95%): q3_r08 was lower (67.9; it was the only uncontended run, so the others are slightly inflated), the body fur cost +17.2 ms at q3 (+25%),
+about a third of my estimate (the covered area is small and the rows were cheap: 672 rows, no shadow), and +42 ms on the face close-up at the top of my range (contended, p95 229.8, noisy). Vis share held (97 to 98%). The cold sheet
+frames overstated the fur cost at q3 (+29) and understated nothing. The strands radius fix (0.33 -> 0.8 mm) and the density rise (4500 -> 7000) are what cost the 17 ms; r13's thin fur would have cost about nothing and showed nothing.
