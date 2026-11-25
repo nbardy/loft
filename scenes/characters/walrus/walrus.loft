@@ -108,7 +108,7 @@ pub kind Hide @World (at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: 
     let sack = smax(body0, 0.0 - grooves, 0.004) + 0.0
     let skull = el(h, [0.0000, 0.0550, -0.0150], [10.5263, 14.8148, 10.8108], 0.0675)
     let ledge = capsule(hpw, [0.0075, 0.0800, 0.0500]@World, [0.0700, 0.0863, 0.0375]@World, 0.0119)
-    let bridge = el(h, [0.0000, 0.0250, 0.0775], [26.6667, 36.3636, 23.5294], 0.0275)
+    let bridge = el(h, [0.0000, 0.0175, 0.0750], [36.3636, 50.0000, 28.5714], 0.0200)
     let slab = round_box(h - [0.0000, -0.0375, 0.0750], [0.1400, 0.0500, 0.0575], 0.0438)
     let groove = round_box(h - [0.0000, -0.0375, 0.1250], [0.0037, 0.0500, 0.0150], 0.0025)
     let chin = el(h, [0.0000, -0.0825, 0.0500], [8.4211, 30.7692, 18.1818], 0.0325)
@@ -117,8 +117,9 @@ pub kind Hide @World (at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: 
     let nost = el(ha, [0.0200, 0.0050, 0.1212], [166.6667, 250.0000, 88.8889], 0.0040)
     let ridge1 = el(h, [0.0000, 0.1025, 0.0375], [17.3913, 160.0000, 22.2222], 0.0063)
     let ridge2 = el(h, [0.0000, 0.0925, 0.0525], [16.0000, 160.0000, 26.6667], 0.0063)
-    let face0 = smin(smin(smin(smin(skull, ledge, 0.0125), bridge, 0.0150), slab, 0.0175), chin, 0.0250)
-    let face = smin(smin(face0, ridge1, 0.0075), ridge2, 0.0075)
+    let face0 = smin(smin(smin(skull, ledge, 0.0125), slab, 0.0175), chin, 0.0250)
+    let boss = smin(el(ha, [0.0200, 0.0150, 0.1125], [72.7273, 88.8889, 61.5385], 0.0112), el(h, [0.0000, 0.0075, 0.1063], [57.1429, 66.6667, 50.0000], 0.0150), 0.0075)
+    let face = smin(smin(smin(face0, ridge1, 0.0075), ridge2, 0.0075), boss, 0.0100)
     let hh = smin(smax(smax(smax(face, 0.0 - sock, 0.0075), 0.0 - groove, 0.0050), 0.0 - nost, 0.0037), lid, 0.0050)
     let ra = [0.13, 0.14 + 0.13 * stamp, 0.36 - 0.05 * stamp]
     let re = [0.17, 0.11 + 0.06 * stamp, 0.17]
@@ -201,7 +202,7 @@ pub kind Rod @World (a: p3@World, b: p3@World, r: m, mat: f) {
   material(p, n) {
     let k = floor(mat + 0.5)
     # 0 ivory, 1 brass, 2 tarnished brass, 3 bristle, 4 iron, 5 cord, 6 lantern glass
-    let alb = select(select(select(select(select(select(select([0.56, 0.47, 0.31], [0.75, 0.50, 0.20], k > 0.5), [0.38, 0.26, 0.12], k > 1.5),
+    let alb = select(select(select(select(select(select(select([0.50, 0.41, 0.27], [0.75, 0.50, 0.20], k > 0.5), [0.38, 0.26, 0.12], k > 1.5),
       [0.80, 0.64, 0.32], k > 2.5), [0.07, 0.07, 0.08], k > 3.5), [0.03, 0.025, 0.02], k > 4.5), [0.5, 0.4, 0.2], k > 5.5), [0.10, 0.08, 0.06], k > 9.5)
     let rough = select(select(select(0.62, 0.45, k > 0.5), 0.7, k > 2.5), 0.9, k > 4.5)
     let metal = select(0.0, 1.0, (k > 0.5 && k < 2.5) || (k > 3.5 && k < 4.5))
@@ -258,10 +259,10 @@ pub kind Coat @World (at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: 
     # a few big folds: two long sines in the shell, amplitude 4 mm so the bound stays near 1
     let outer = smin(smin(smin(smin(smin(smin(c0, c1, 0.0700), c2, 0.0700), c3, 0.0700), c4, 0.0700), c5, 0.0700), c6, 0.0700) + 0.004 * sin(q.x * 21.0 + q.y * 8.0) + 0.003 * sin(q.y * 17.0 - q.z * 11.0 + 1.3)
     let hem = 0.1050 + 0.005 * sin(q.x * 34.0) + 0.004 * sin(q.z * 27.0 + 1.0)
-    let cut = el(h, [0.0000, 0.0000, 0.0375], [8.6957, 8.0000, 7.2727], 0.1150)
+    let cut = el(h, [0.0000, 0.0000, 0.0375], [10.8108, 10.0000, 9.0909], 0.0925)
     let opening = el(q, [0.0000, 0.1400, 0.1900], [14.2857, 5.0000, 7.1429], 0.0700)
     let vent = round_box(q - [0.0, 0.09, 0.0 - 0.20], [0.010, 0.085, 0.15], 0.004)
-    let shell = smax(smax(smax(smax(outer, hem - q.y, 0.012), 0.0 - opening, 0.012), 0.0 - cut, 0.012), 0.0 - vent, 0.006)
+    let shell = smax(smax(smax(outer, hem - q.y, 0.012), 0.0 - opening, 0.012), 0.0 - cut, 0.012)
     let col_o = el(q, [0.0000, 0.3016, -0.0200], [9.0909, 14.2857, 11.1111], 0.0700)
     let col_i = el(q, [0.0000, 0.3180, 0.0000], [10.6383, 13.1579, 11.9048], 0.0760)
     let collar = smax(smax(col_o, 0.0 - col_i, 0.006), q.z - 0.035, 0.012)

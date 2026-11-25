@@ -6,7 +6,7 @@ import mod, costume
 EX = costume.extras_for(coat=True, props=True, hardware=True, pier=True, open_x=.07, collar=(.11, .07, .09), sleeves=True, hem=.105)
 B = dict(mod.BODY_L, tusk=.19, tx=.20)
 Q, QRA = (5, 10), .0020
-src = mod.module("final", "h4", body=B, name="walrus", extras=EX, cfg=mod.MOON2, quills=Q, qra=QRA)
+src = mod.module("final", "h4n3", body=B, name="walrus", extras=EX, cfg=mod.MOON2, quills=Q, qra=QRA)
 open("walrus.loft", "w").write(src)
 for name, eye, at, fov, what in (("odd", (-0.85, 0.26, 0.82), (0.0, 0.22, 0.17), 36.0, "level three-quarter"),
                                   ("odd_face", (0.12, 0.37, 0.82), (0.0, 0.35, 0.24), 34.0, "face close-up")):
