@@ -426,3 +426,31 @@ visible loop costs the same wherever it is hit, so Vis scales with covered pixel
 per-pixel loop, plus the overlap of the 5.4 cm bound spheres (about 3x) which the ball also had. So I predict: q3_fur median = q3_r08 + 30 to 60 ms (Vis share stays above 95%, Shade +0.3 ms), i.e. about 110 to 170
 ms if r08 is 80 to 110. The face close-up: the frame is mostly head strands (~3000 rows); body fur adds only the throat and chest rows in view (maybe 100 rows): face_fur = face_r08 + 5 to 20 ms (~190 to 210 against ~190).
 Contended: yes (the GPU is shared; the flag was true on every run so far).
+
+### r13 result (11 scenes, cold frames 88 to 124 ms, no failures)
+Pairs (cold ms, original -> furred): q3 91.4 -> 96.4, side 93.6 -> 88.6, face 164.1 -> 174.0, body 116.0 -> 123.9; flow 99.8; tint x1.2 105.5, tint x2.4 93.9. The r13 originals are pixel-identical to r08/hero_q3
+and hero_side (checked by eye: same camera lines, same module), so the pairs differ only in the fur.
+What is WRONG, worst first:
+1. The body fur does not read as fur at figure distance: it reads as dashes and speckle. At q3 and side the legs, the thighs and the tail show a few pale or amber specks and broken dashes over a
+   near-black body; the legs look bald, the tail a sparkle. Cause: the strand root radius is 0.33 mm, a third of a pixel at q3 (1 px is about 1.1 mm there), so each strand is hit or missed at random; the
+   ball was shot from 0.6 m, this is 1.12 m. It is exactly the defect the coordinator warned about (spots and dashes). The flow channel shows the same: a handful of coloured dots, no field.
+2. The feet and paws are bald (a cell there is a third of a clump; predicted).
+3. The tips are brighter than the head's strands (tint x1.7, tips x1.15 over a darker root): pale orange specks on the tail.
+4. Cost was NOT what I predicted: the furred frames are only 5 to 10 ms above the originals cold, because so few pixels are covered by anything bright enough to show (I predicted +40 to +70 ms).
+What is right: the join at the neck does not show in the face close-up (cream throat tufts continue the head's strands); no holes, no seams at the cone joins, no fur through the coat; the closer body shot
+shows real fuzz on the lower legs and forearms; the flow of strands on the legs is down, on the tail toward the tip (visible in the body and side shots).
+Predictions: "reads as a soft pelt with a fuzzy outline" WRONG (specks); "feet and paws bald" held; "tail shaggy with two furs" held (speckled); "neck join" held (fine); "+40 to +70 ms" WRONG (+5 to +10).
+r13/*: kept (the pairs); the fur settings rejected.
+
+## r14: single changes from the second pass, each alone on r08; plus the dashes fix
+The GPU queue is the bottleneck, so the dashes fix rides on this sheet instead of waiting for a separate r15: the (d) trio (fur tips pale, base, dark) and a closer body shot use the fix, so they double as its test.
+Fix: strand root radius 0.8 mm (was 0.33), 7000 clumps per m2 (was 4500), feet and paws x3, tint x1.5 (was 1.7), clump length 14 mm (was 12); `vr.z` and `vr.w` carry the density and radius.
+Scenes (12): (a) nose: r08 face and Head4N (satin pad, two shallow pits); (b) expressions: r08 smirk vs the sly smirk (preset 6), r08 mock surprise vs the open-mouth surprise (preset 7), face close-up;
+(c) coat: r08 from behind vs CoatF (folds at the belt), from behind; (d) tips base 1.15, pale 1.5, dark 0.85 at q3, and the body shot with the fix. Same camera and light as the r08 partner in every pair.
+Prediction (before the render):
+- (a): the satin pad reads as one nose with two soft pits, and the pair is told apart by the nostrils: the r08 nostrils are two glossy black beads (a second pair of eyes), the new ones are matte dimples.
+- (b): the sly smirk differs from r08's by a lowered left brow and a tilted head with one corner high; the open-mouth surprise differs from r08's mostly by brows 1.1 and the head back (r08's already had the jaw open), so this pair
+  is the weakest difference on the sheet.
+- (c): the belt folds show as a cloth gather above and below the rope in the back view of a near-black coat; on the r08 dark coat the relief is hard to see (low contrast): I expect the owner cannot tell without raking light.
+- (d) fix: at q3 the legs and the tail now show a continuous fuzz with a soft edge instead of specks; the feet and paws are no longer bald; tips pale reads as frosted, tips dark as a closed pelt; the difference between the three is small at q3.
+  The thicker strands cover more pixels: cold frame +10 to +30 ms over the originals (about 100 to 120 ms at q3).

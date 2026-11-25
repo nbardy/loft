@@ -364,7 +364,7 @@ pub build fn raft(at: p3@World, mode: f) {
 # form: head construction 0 flat and sly, 1 round and soft, 2 wide and heavy-browed, 3 flat at 1.15 size.
 # fur: 1 plants dry soft strands over the head (fur.loft; add Strand to the schedule), 2 adds the wet tail strands, 3 adds body fur
 # (bodyfur.loft; add Patch to the schedule). furp = (tint scale, tip scale, channel 0 to 3, clump length m).
-# vr = (1 for the satin nose and shallow pits: use Head4N, 1 for the belt folds: use CoatF, 0, 0).
+# vr = (1 for the satin nose and shallow pits: use Head4N, 1 for the belt folds: use CoatF, clump density per m2 or 0 for 4500, strand root radius m or 0 for 0.00033).
 # mode: -1 clay, 0 beauty, 1 to 6 one material channel alone (see mat.loft).
 # expr: the face, 0 smirk 1 laugh 2 mock surprise 3 threat 4 sly sideways look 5 bow of defeat (see face.loft; or
 # face_of(mood)); its head nod, turn and tilt are added to the pose's.
@@ -439,7 +439,7 @@ pub build fn marrow(at: p3@World, lean: f, sway: f, crouch: f, nod: f, turn: f, 
   let tp2 = at_v(at, [-0.260, 0.030, 0.008])
   let tp3 = at_v(at, [-0.370, 0.035 + 0.05 * tail, -0.012])
   let tp4 = at_v(at, [-0.470, 0.060 + 0.20 * tail, -0.025])
-  build for i in 0..select(0u, 1u, fur > 2.5) { body_fur(at_v(at, pel), at_v(at, che), at_v(at, hip_l), at_v(at, hip_r), at_v(at, knee_l), at_v(at, knee_r), at_v(at, foot_l), at_v(at, foot_r), at_v(at, elb_l), at_v(at, elb_r), at_v(at, hand_l), at_v(at, hand_r), tp0, tp1, tp2, tp3, tp4, hd, 4500.0, furp.w, 0.00033, furp.x, furp.y, furp.z) }
+  build for i in 0..select(0u, 1u, fur > 2.5) { body_fur(at_v(at, pel), at_v(at, che), at_v(at, hip_l), at_v(at, hip_r), at_v(at, knee_l), at_v(at, knee_r), at_v(at, foot_l), at_v(at, foot_r), at_v(at, elb_l), at_v(at, elb_r), at_v(at, hand_l), at_v(at, hand_r), tp0, tp1, tp2, tp3, tp4, hd, select(4500.0, vr.z, vr.z > 0.5), furp.w, select(0.00033, vr.w, vr.w > 0.0), furp.x, furp.y, furp.z) }
   build for i in 0..select(0u, 1u, fur > 1.5) { tail_fur(tp0, tp1, tp2, tp3, tp4, 14500.0, 0.85) }
   emit Tail(t0: at_v(at, pel + [-0.055, -0.035, 0.0]), t1: at_v(at, [-0.150, 0.050, 0.0]), t2: at_v(at, [-0.260, 0.030, 0.008]),
     t3: at_v(at, [-0.370, 0.035 + 0.05 * tail, -0.012]), t4: at_v(at, [-0.470, 0.060 + 0.20 * tail, -0.025]), mode: mode)

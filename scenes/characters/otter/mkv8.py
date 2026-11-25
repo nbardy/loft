@@ -83,7 +83,7 @@ o = o.replace("fur: f) {\n  let s = form_s(form)", "fur: f, furp: v4, vr: v4) {\
 o = o.replace("# fur: 1 plants dry soft strands over the head (fur.loft; add Strand to the schedule), 0 none.",
               "# fur: 1 plants dry soft strands over the head (fur.loft; add Strand to the schedule), 2 adds the wet tail strands, 3 adds body fur\n"
               "# (bodyfur.loft; add Patch to the schedule). furp = (tint scale, tip scale, channel 0 to 3, clump length m).\n"
-              "# vr = (1 for the satin nose and shallow pits: use Head4N, 1 for the belt folds: use CoatF, 0, 0).")
+              "# vr = (1 for the satin nose and shallow pits: use Head4N, 1 for the belt folds: use CoatF, clump density per m2 or 0 for 4500, strand root radius m or 0 for 0.00033).")
 h4 = [l for l in o.split("\n") if "emit Head4(" in l][0]
 h4_new = h4.replace("form > 3.5)", "form > 3.5 && vr.x < 0.5)")
 h4n = h4.replace("form > 3.5)", "form > 3.5 && vr.x > 0.5)").replace("emit Head4(", "emit Head4N(")
@@ -93,7 +93,7 @@ cf = "  emit Coat(pelvis: at_v(at, pel), chest: at_v(at, che), neck: at_v(at, ne
 assert cf in o
 o = o.replace(cf, "  build for i in 0..select(0u, 1u, vr.y < 0.5) {\n  " + cf.strip().replace("\n    ", "\n    ") + "\n  }\n  build for i in 0..select(0u, 1u, vr.y > 0.5) {\n  " + cf.strip().replace("emit Coat(", "emit CoatF(") + "\n  }\n")
 bf = "  build for i in 0..select(0u, 1u, fur > 1.5) { tail_fur("
-o = o.replace(bf, "  build for i in 0..select(0u, 1u, fur > 2.5) { body_fur(at_v(at, pel), at_v(at, che), at_v(at, hip_l), at_v(at, hip_r), at_v(at, knee_l), at_v(at, knee_r), at_v(at, foot_l), at_v(at, foot_r), at_v(at, elb_l), at_v(at, elb_r), at_v(at, hand_l), at_v(at, hand_r), tp0, tp1, tp2, tp3, tp4, hd, 4500.0, furp.w, 0.00033, furp.x, furp.y, furp.z) }\n" + bf)
+o = o.replace(bf, "  build for i in 0..select(0u, 1u, fur > 2.5) { body_fur(at_v(at, pel), at_v(at, che), at_v(at, hip_l), at_v(at, hip_r), at_v(at, knee_l), at_v(at, knee_r), at_v(at, foot_l), at_v(at, foot_r), at_v(at, elb_l), at_v(at, elb_r), at_v(at, hand_l), at_v(at, hand_r), tp0, tp1, tp2, tp3, tp4, hd, select(4500.0, vr.z, vr.z > 0.5), furp.w, select(0.00033, vr.w, vr.w > 0.0), furp.x, furp.y, furp.z) }\n" + bf)
 # CoatF kind: a copy of Coat with the belt pucker (the second pass's constants)
 a = o.index("pub kind Coat @World ("); b = o.index("\n}\n", o.index("  material(p, n) {", a)) + 3
 coat = o[a:b]

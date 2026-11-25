@@ -191,13 +191,13 @@ pub build fn body_fur(pelvis: p3@World, chest: p3@World, hip_l: p3@World, hip_r:
   # feet: the upper cap of the sole ellipsoid, turned out 0.45 rad, the comb toward the toes
   let fl_dir = [0.90045, 0.0, -0.43497]
   let fr_dir = [0.90045, 0.0, 0.43497]
-  cap(foot_l + [0.0198, 0.0, -0.0096], up, fl_dir, [0.0155, 0.058, 0.036], 1.7, 6u, 14u, foot_l.y - 0.002, fl_dir, DFoot * tintk, 2000.0, dens, len * 0.6, rad, tipk, chan)
-  cap(foot_r + [0.0198, 0.0, 0.0096], up, fr_dir, [0.0155, 0.058, 0.036], 1.7, 6u, 14u, foot_r.y - 0.002, fr_dir, DFoot * tintk, 2200.0, dens, len * 0.6, rad, tipk, chan)
+  cap(foot_l + [0.0198, 0.0, -0.0096], up, fl_dir, [0.0155, 0.058, 0.036], 1.7, 6u, 14u, foot_l.y - 0.002, fl_dir, DFoot * tintk, 2000.0, dens * 3.0, len * 0.6, rad, tipk, chan)
+  cap(foot_r + [0.0198, 0.0, 0.0096], up, fr_dir, [0.0155, 0.058, 0.036], 1.7, 6u, 14u, foot_r.y - 0.002, fr_dir, DFoot * tintk, 2200.0, dens * 3.0, len * 0.6, rad, tipk, chan)
   # forearms below the cuffs (the cuff ends 0.78 of the way to the hand) and the paws
   cone(elbow_l, hand_l, 0.021, 0.018, 0.76, 1.0, 3u, 10u, 1.0, DArm * tintk, 3000.0, dens, len, rad, tipk, chan)
   cone(elbow_r, hand_r, 0.021, 0.018, 0.76, 1.0, 3u, 10u, 1.0, DArm * tintk, 3100.0, dens, len, rad, tipk, chan)
-  cap(hand_l, [1.0, 0.0, 0.0], up, [0.026, 0.021, 0.022], 2.6, 6u, 12u, -1.0, [0.4, -1.0, 0.0], DPaw * tintk, 3200.0, dens, len * 0.6, rad, tipk, chan)
-  cap(hand_r, [1.0, 0.0, 0.0], up, [0.026, 0.021, 0.022], 2.6, 6u, 12u, -1.0, [0.4, -1.0, 0.0], DPaw * tintk, 3300.0, dens, len * 0.6, rad, tipk, chan)
+  cap(hand_l, [1.0, 0.0, 0.0], up, [0.026, 0.021, 0.022], 2.6, 6u, 12u, -1.0, [0.4, -1.0, 0.0], DPaw * tintk, 3200.0, dens * 3.0, len * 0.6, rad, tipk, chan)
+  cap(hand_r, [1.0, 0.0, 0.0], up, [0.026, 0.021, 0.022], 2.6, 6u, 12u, -1.0, [0.4, -1.0, 0.0], DPaw * tintk, 3300.0, dens * 3.0, len * 0.6, rad, tipk, chan)
   # the cream chest in the open coat and the throat under the chin, combed down and back
   cap(chest, [1.0, 0.0, 0.0], up, [0.046, 0.085, 0.045], 0.8, 5u, 12u, -1.0, [-0.15, -1.0, 0.0], DCream * tintk, 4000.0, dens, len, rad, tipk, chan)
   cap(chest + [0.025, 0.085, 0.0], [1.0, 0.0, 0.0], up, [0.045 * hd, 0.045, 0.050 * hd], 3.0, 8u, 14u, chest.y + 0.058, [-0.3, -1.0, 0.0], DCream * tintk, 4200.0, dens, len, rad, tipk, chan)

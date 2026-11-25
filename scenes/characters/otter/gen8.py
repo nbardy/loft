@@ -14,7 +14,9 @@ HERE = Path(__file__).resolve().parent
 V8 = HERE / "v8"
 MODULES = ("otter", "parts", "forms", "face", "mat", "fur", "bodyfur", "furfibre")
 LIFT = 0.065
-FURP = (1.7, 1.15, 0.0, 0.012)  # tint scale, tip scale, channel, clump length (m)
+FURP = (1.7, 1.15, 0.0, 0.012)  # r13: tint scale, tip scale, channel, clump length (m)
+FURP2 = (1.5, 1.15, 0.0, 0.014)  # r14: after r13's dashes defect
+VR2 = (0.0, 0.0, 7000.0, 0.0008)  # r14: density per m2 and strand root radius (m) in vr.z, vr.w
 
 
 def camera(view):
@@ -91,6 +93,29 @@ def r13():
     s["q3_flow"] = scene("body fur, flow channel alone (comb direction as colour), three-quarter", "r13/q3_fur", "q3", fur=3.0, furp=(1.7, 1.15, 1.0, 0.012))
     s["q3_tint_lo"] = scene("body fur, tint scale 1.2 (darker than the head strands), three-quarter", "r13/q3_fur", "q3", fur=3.0, furp=(1.2, 1.15, 0.0, 0.012))
     s["q3_tint_hi"] = scene("body fur, tint scale 2.4 (brighter than the head strands), three-quarter", "r13/q3_fur", "q3", fur=3.0, furp=(2.4, 1.15, 0.0, 0.012))
+    return s
+
+
+def r14():
+    """Single changes from the second pass, each alone on the r08 base; the pair differs by that one change."""
+    s = {}
+    # (a) the satin nose pad with two shallow pits
+    s["a_nose_r08"] = scene("(a) r08 original face close-up (glossy bead nostrils)", "r08/hero_face", "face", fur=2.0)
+    s["a_nose_satin"] = scene("(a) ONE CHANGE: the satin nose pad with two shallow pits (Head4N), face close-up", "r14/a_nose_r08", "face", fur=2.0, vr=(1.0, 0.0, 0.0, 0.0))
+    # (b) the open-mouth mock surprise and the sly smirk against r08's expressions
+    s["b_smirk_r08"] = scene("(b) r08 smirk (expression 0), face close-up", "r08/hero_face", "face", fur=2.0, expr=0.0)
+    s["b_smirk_new"] = scene("(b) ONE CHANGE: the sly smirk (expression 6: asymmetric brows, lids 0.40 and 0.10, head tilted), face close-up", "r14/b_smirk_r08", "face", fur=2.0, expr=6.0)
+    s["b_surprise_r08"] = scene("(b) r08 mock surprise (expression 2), face close-up", "r08/hero_face", "face", fur=2.0, expr=2.0)
+    s["b_surprise_new"] = scene("(b) ONE CHANGE: the open-mouth mock surprise (expression 7: brows 1.1, lids open, jaw open, head back), face close-up", "r14/b_surprise_r08", "face", fur=2.0, expr=7.0)
+    # (c) coat folds at the belt on the r08 dark coat
+    s["c_coat_r08"] = scene("(c) r08 original from behind (smooth near-black coat)", "r08/hero_q3", "back", fur=2.0)
+    s["c_coat_belt"] = scene("(c) ONE CHANGE: folds at the belt (gathers above and below it, a pinch at it; CoatF), from behind", "r14/c_coat_r08", "back", fur=2.0, vr=(0.0, 1.0, 0.0, 0.0))
+    # (d) fur tips a step paler and a step darker than sheet 1 (base 1.15), body fur on, three-quarter
+    base = FURP2
+    s["d_tips_base"] = scene("(d) body fur with r13's dashes fix (strand radius 0.8 mm not 0.33, 7000 clumps/m2 not 4500, feet and paws x3, tint 1.5, clump 14 mm), tips 1.15, three-quarter", "r13/q3_fur", "q3", fur=3.0, furp=base, vr=VR2)
+    s["d_tips_pale"] = scene("(d) ONE CHANGE: fur tips a step paler (tip scale 1.5), three-quarter", "r14/d_tips_base", "q3", fur=3.0, furp=(base[0], 1.5, 0.0, base[3]), vr=VR2)
+    s["d_tips_dark"] = scene("(d) ONE CHANGE: fur tips a step darker (tip scale 0.85), three-quarter", "r14/d_tips_base", "q3", fur=3.0, furp=(base[0], 0.85, 0.0, base[3]), vr=VR2)
+    s["d_body_base"] = scene("(d) the dashes fix at the closer body shot (compare r13/body_fur), tips 1.15", "r13/body_fur", "body", fur=3.0, furp=base, vr=VR2)
     return s
 
 
