@@ -17,7 +17,7 @@ kind Backdrop @World () {{
 }}
 camera View {{ eye: [{ex}, {ey}, {ez}]@World, at: [{ax}, {ay}, 0.0]@World, fov: {fov}deg }}
 build {{
-  muzzle({t0}s, {up}, {mv})
+  muzzle({t0}s, {up}, {mv}, {mat}, {chan})
   emit Backdrop()
 }}
 schedule Main {{
@@ -38,6 +38,7 @@ use stdlib::sdf::solid::{{box_sdf}}
 use stdlib::geometry::analytic::{{ray_ground}}
 use stdlib::materials::bsdf::{{ggx}}
 use self::coat::{{Pelt, Strand, coat}}
+use self::fibre::{{soft_sun}}
 
 kind Floor @World () {{
   visible(ro, rd) = ray_ground(ro, rd, 40m)
@@ -46,7 +47,7 @@ kind Floor @World () {{
 }}
 camera View {{ eye: [0.34, 0.21, 0.52]@World, at: [0.06, 0.105, 0.0]@World, fov: 36.0deg }}
 build {{
-  coat({t0}s, {dens}, {len}, {rad}, {slack})
+  coat({t0}s, {dens}, {len}, {rad}, {slack}, {mat}, {chan})
   emit Floor()
 }}
 schedule Main {{
@@ -55,7 +56,7 @@ schedule Main {{
   render_bundle(Vis64) {{ draw_indirect(Pelt, Floor, Strand) }}
   find_shadow_map(Pelt, Strand, size: 1024)
   tile_classify(Vis64, tile: 8)
-  shade_tiles(Vis64, light: sun_sky, sun: [0.55, 0.62, 0.56])
+  shade_tiles(Vis64, light: {light}, sun: [0.55, 0.62, 0.56])
   tonemap_aces(ColorHdr, sky: sky_color)
 }}
 '''
@@ -85,14 +86,22 @@ schedule Main {{
   tonemap_aces(ColorHdr, sky: sky_color)
 }}
 '''
-BALLBASE = dict(t0=0.7, dens=1500.0, len=0.014, rad=0.0005, slack=0.004)
-LOOPED = MUZZLE.replace("use self::muzzle::{{Pad, Whisker, muzzle}}", "use self::muzzle::{{Pad, muzzle_pad}}\nuse self::muzloop::{{Whiskers}}").replace("muzzle({t0}s, {up}, {mv})", "muzzle_pad({t0}s)\n  emit Whiskers(t0: {t0}s)").replace("Pad, Whisker, Backdrop","Pad, Whiskers, Backdrop").replace("Pad, Whisker, size","Pad, Whiskers, size")
-BASE = dict(ex=0.07, ey=0.012, ez=0.30, ax=0.0, ay=-0.015, fov=34.0, t0=0.0, up=0.0, mv=0.0)
+BALLBASE = dict(t0=0.7, dens=1500.0, len=0.014, rad=0.0005, slack=0.004, mat='[1.0, 0.0, 0.0, 0.0]', chan=0.0, light='sun_sky')
+LOOPED = MUZZLE.replace("use self::muzzle::{{Pad, Whisker, muzzle}}", "use self::muzzle::{{Pad, muzzle_pad}}\nuse self::muzloop::{{Whiskers}}").replace("muzzle({t0}s, {up}, {mv}, {mat}, {chan})", "muzzle_pad({t0}s)\n  emit Whiskers(t0: {t0}s)").replace("Pad, Whisker, Backdrop","Pad, Whiskers, Backdrop").replace("Pad, Whisker, size","Pad, Whiskers, size")
+BASE = dict(ex=0.07, ey=0.012, ez=0.30, ax=0.0, ay=-0.015, fov=34.0, t0=0.0, up=0.0, mv=0.0, mat='[1.0, 0.0, 0.0, 0.0]', chan=0.0)
 
 ROUNDS = {
  'r03': [
   ('rest', 'thicker, fewer quills (240, 22-65 mm, 0.6-1.3 mm root), new pad with nostrils; tight bounds when still', 'r02/rest', {}),
   ('snort', 'same muzzle 0.33 s into the snort, bounds sized for motion (mv=1)', 'r03/rest', dict(t0=0.33, mv=1.0)),
+ ],
+ 'r04': [
+  ('m_flip', 'highlights swapped: the pale one toward the root, the coloured one toward the tip (flip -1)', 'r03/rest', dict(mat='[-1.0, 0.0, 0.0, 0.0]')),
+  ('m_sat', 'diffuse wraps past the terminator and takes a brightened, more saturated tint (sat 0.6)', 'r03/rest', dict(mat='[1.0, 0.6, 0.0, 0.0]')),
+  ('m_depth', 'roots dark by exp(-2.5 * depth below the tip) instead of the smoothstep', 'r03/rest', dict(mat='[1.0, 0.0, 2.5, 0.0]')),
+  ('m_core', 'cylinder core darker than its edges (core 0.6)', 'r03/rest', dict(mat='[1.0, 0.0, 0.0, 0.6]')),
+  ('m_flow', 'channel alone: flow direction of each quill', 'r03/rest', dict(chan=1.0)),
+  ('m_clump', 'channel alone: quill id', 'r03/rest', dict(chan=3.0)),
  ],
  'r02': [
   ('rest',  'muzzle at rest: 4-segment tapered quills, two-highlight fibre lobe, pad with pores; motion is a closed form of time', 'none', {}),
@@ -109,6 +118,16 @@ PAIRS = {
  'r03': [('pair', 'measurement: the longest and shortest whisker side by side (not a design)', 'none', {})],
 }
 BALLS = {
+ 'r05': [
+  ('b_base', 'ball coat, 2000 clumps per m2, base fibre lobe, soft sun off', 'r03/ball_a', dict(dens=2000.0)),
+  ('b_sat', 'ball coat: diffuse wraps and takes a saturated tint (sat 0.6)', 'r05/b_base', dict(dens=2000.0, mat='[1.0, 0.6, 0.0, 0.0]')),
+  ('b_depth', 'ball coat: roots dark by exp(-2.5 * depth)', 'r05/b_base', dict(dens=2000.0, mat='[1.0, 0.0, 2.5, 0.0]')),
+  ('b_soft', 'ball coat: soft partial shadow (soft_sun)', 'r05/b_base', dict(dens=2000.0, light='soft_sun')),
+  ('b_flow', 'channel alone: flow direction', 'r05/b_base', dict(dens=2000.0, chan=1.0)),
+  ('b_depthc', 'channel alone: depth in coat, root to tip', 'r05/b_base', dict(dens=2000.0, chan=2.0)),
+  ('b_clump', 'channel alone: clump id', 'r05/b_base', dict(dens=2000.0, chan=3.0)),
+  ('b_wet', 'channel alone: wetness (the coat is dry everywhere: flat zero)', 'r05/b_base', dict(dens=2000.0, chan=4.0)),
+ ],
  'r03': [
   ('ball_a', 'clumped coat, 1500 clumps per m2 of 5-20 strands, 14 mm, at rest', 'none', {}),
   ('ball_b', 'same, 3000 clumps per m2', 'r03/ball_a', dict(dens=3000.0)),
@@ -118,6 +137,8 @@ BALLS = {
 
 def main(rnd):
     d = HERE / 'rounds' / rnd
+    if (d / '.frozen').exists():
+        sys.exit(f'{rnd} is frozen (submitted); a fix is a new round')
     d.mkdir(parents=True, exist_ok=True)
     for f in (HERE / 'lib').glob('*.loft'):
         shutil.copyfile(f, d / f.name)

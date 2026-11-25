@@ -95,7 +95,7 @@ fn wpoint(rt: v4, dr: v4, cv: v4, s: f, t: s) -> rgb {
 }
 
 # One round-cone segment of one whisker. The trace is cut by a box around the whisker's whole reach so the shape is bounded.
-pub kind Whisker @World (rt: v4, dr: v4, cv: v4, sg: v4, ra: m, rb: m, tint: rgb, mv: f = 0.0, t0: s = 0s) {
+pub kind Whisker @World (rt: v4, dr: v4, cv: v4, sg: v4, ra: m, rb: m, tint: rgb, mv: f = 0.0, mat: v4 = [1.0, 0.0, 0.0, 0.0], chan: f = 0.0, t0: s = 0s) {
   visible(ro, rd) {
     let a = wpoint(rt, dr, cv, sg.x, time + t0)
     let b = wpoint(rt, dr, cv, sg.y, time + t0)
@@ -118,7 +118,10 @@ pub kind Whisker @World (rt: v4, dr: v4, cv: v4, sg: v4, ra: m, rb: m, tint: rgb
     let u = mix(sg.x, sg.y, t)
     let thin = 1.0 - clamp(mix(ra, rb, t) / sg.z, 0.0, 1.0)
     let pale = rgb(0.62, 0.55, 0.40)
-    fibre(tint * 0.55, mix(tint, pale, 0.5), axis, u, thin, rgb(-0.7, 0.45, -0.25), 1.0)
+    let flow = axis * 0.5 + rgb(0.5)
+    let ids = rgb(fract(sg.w * 7.13), fract(sg.w * 3.71 + 0.3), fract(sg.w * 5.37 + 0.6))
+    let show = select(select(select(rgb(0.0), ids, chan > 2.5), rgb(u), chan > 1.5), flow, chan > 0.5)
+    fibre(tint * 0.55, mix(tint, pale, 0.5), axis, u, thin, rgb(-0.7, 0.45, -0.25), mat, chan, show)
   }
 }
 
@@ -129,21 +132,21 @@ pub fn hash(a: f, b: f, c: f, k: f) -> f = fract(sin(a * 12.9898 + b * 78.233 + 
 pub fn whisker_hz(r0: f, len: f) -> f = clamp(4.0 * sqrt((r0 / (len * len)) / 0.31), 3.5, 11.0)
 
 # One whisker: four tapered round-cone segments from root to tip (tip radius 8 percent of the root).
-pub build fn quill(root: rgb, d: rgb, len: f, r0: f, cvv: rgb, zeta: f, tint: rgb, seed: f, mv: f, t0: s) {
+pub build fn quill(root: rgb, d: rgb, len: f, r0: f, cvv: rgb, zeta: f, tint: rgb, seed: f, mv: f, mat: v4, chan: f, t0: s) {
   let rt = v4(root, len)
   let dr = v4(d, whisker_hz(r0, len))
   let cv = v4(cvv, zeta)
   build for k in 0..4 {
     let s0 = f32(k) / 4.0
     let s1 = f32(k + 1) / 4.0
-    emit Whisker(rt: rt, dr: dr, cv: cv, sg: v4(s0, s1, r0, seed), ra: r0 * (1.0 - 0.92 * s0), rb: r0 * (1.0 - 0.92 * s1), tint: tint, mv: mv, t0: t0)
+    emit Whisker(rt: rt, dr: dr, cv: cv, sg: v4(s0, s1, r0, seed), ra: r0 * (1.0 - 0.92 * s0), rb: r0 * (1.0 - 0.92 * s1), tint: tint, mv: mv, mat: mat, chan: chan, t0: t0)
   }
 }
 
 # Two whiskers side by side, the longest and the shortest of the muzzle, for measuring tip motion.
 pub build fn pair(t0: s) {
-  quill(rgb(0.0, 0.03, 0.0), rgb(1.0, 0.0, 0.0), 0.065, 0.0013, rgb(0.0, 0.0, 0.0), 0.2, rgb(0.62, 0.45, 0.22), 0.5, 1.0, t0)
-  quill(rgb(0.0, -0.04, 0.0), rgb(1.0, 0.0, 0.0), 0.0176, 0.0006, rgb(0.0, 0.0, 0.0), 0.2, rgb(0.62, 0.45, 0.22), 0.5, 1.0, t0)
+  quill(rgb(0.0, 0.03, 0.0), rgb(1.0, 0.0, 0.0), 0.065, 0.0013, rgb(0.0, 0.0, 0.0), 0.2, rgb(0.62, 0.45, 0.22), 0.5, 1.0, [1.0, 0.0, 0.0, 0.0], 0.0, t0)
+  quill(rgb(0.0, -0.04, 0.0), rgb(1.0, 0.0, 0.0), 0.0176, 0.0006, rgb(0.0, 0.0, 0.0), 0.2, rgb(0.62, 0.45, 0.22), 0.5, 1.0, [1.0, 0.0, 0.0, 0.0], 0.0, t0)
 }
 
 # Per-quill parameters as pure functions of (side, column i, row j), so the build loop and a looping kind agree.
@@ -191,7 +194,7 @@ pub build fn muzzle_pad(t0: s) {
   emit Pad(t0: t0)
 }
 
-pub build fn muzzle(t0: s, up: f, mv: f) {
+pub build fn muzzle(t0: s, up: f, mv: f, mat: v4, chan: f) {
   muzzle_pad(t0)
   build for side_id in 0..2 {
     let side = select(-1.0, 1.0, side_id == 1)
@@ -201,7 +204,7 @@ pub build fn muzzle(t0: s, up: f, mv: f) {
         let fi = f32(i)
         if qvalid(fi, jf) > 0.5 {
           let d = qdir(side, fi, jf, up)
-          quill(qroot(side, fi, jf), d, qlen(side, fi, jf), qr0(side, fi, jf), qcurve(side, fi, jf, d), qzeta(side, fi, jf), qtint(side, fi, jf), qh(side, fi, jf, 6.0), mv, t0)
+          quill(qroot(side, fi, jf), d, qlen(side, fi, jf), qr0(side, fi, jf), qcurve(side, fi, jf, d), qzeta(side, fi, jf), qtint(side, fi, jf), qh(side, fi, jf, 6.0), mv, mat, chan, t0)
         }
       }
     }

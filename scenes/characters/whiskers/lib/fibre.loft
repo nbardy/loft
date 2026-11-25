@@ -4,6 +4,7 @@
 #   ring(...)   the response of one damped spring to one velocity kick of its root
 #   bend(s)     the first bending mode, so the root stays planted and the tip whips
 #   quill_point where a point at arc parameter s sits, at rest plus the bend
+use stdlib::integrators::direct::{sun_sky}
 # The `fibre` lobe lights a fibre from its own axis: two shifted highlights, dark roots, light through it.
 
 # Unit response of a damped spring (w rad/s, damping ratio z) to a kick of base velocity 1 at time te.
@@ -32,10 +33,16 @@ pub fn quill_point(rt: v4, dr: v4, cv: v4, s: f, a: rgb, squash: f) -> rgb {
   rt.xyz + (d * (s + sh * s / max(rt.w, 0.000001)) + cv.xyz * (0.5 * s * s)) * rt.w + lc * bend(s)
 }
 
-pub lobe fibre(root: rgb, tip: rgb, axis: rgb, u: f, thin: f, sun: rgb, flip: f, n: rgb, v: rgb, l: rgb) {
-  if dot(l, l) < 0.5 { return v4(rgb(0.0), 1.0) }
+# mat = (flip, sat, kd, core). flip +-1 picks which highlight sits toward the tip. sat mixes the diffuse toward a brightened,
+# more saturated tint (light that bounced between fibres). kd > 0 darkens by exp(-kd * depth below the tip), 0 keeps the
+# smoothstep root shadow. core darkens the middle of the cylinder against its edges. chan >= 0 shows a channel alone:
+# 1 flow direction, 2 depth (root to tip), 3 clump id, 4 wetness (the colour is passed in `show`).
+pub lobe fibre(root: rgb, tip: rgb, axis: rgb, u: f, thin: f, sun: rgb, mat: v4, chan: f, show: rgb, n: rgb, v: rgb, l: rgb) {
+  if dot(l, l) < 0.5 { return v4(show * select(0.0, 1.0, chan > 0.5), 1.0) }
+  if chan > 0.5 { return v4(rgb(0.0), 1.0) }
+  let flip = mat.x
   let body = mix(root, tip, smoothstep(0.05, 0.95, u))
-  let dark = mix(0.14, 1.0, smoothstep(0.0, 0.38, u))
+  let dark = select(mix(0.14, 1.0, smoothstep(0.0, 0.38, u)), mix(0.10, 1.0, exp(0.0 - mat.z * (1.0 - u))), mat.z > 0.0)
   let tl = dot(axis, l)
   let kk = sqrt(max(1.0 - tl * tl, 0.0))
   let wrap = max(dot(n, l) + 0.45, 0.0) / 1.45
@@ -53,6 +60,12 @@ pub lobe fibre(root: rgb, tip: rgb, axis: rgb, u: f, thin: f, sun: rgb, flip: f,
   let spec2 = rich * (pow(s2, 28.0) * 0.30)
   let back = pow(max(0.0 - dot(l, v), 0.0), 2.0)
   let glow = (body * 1.5 + rgb(0.10, 0.05, 0.0)) * (back * kk * (0.30 + 0.9 * thin))
-  let diff = body * (0.30 * (0.5 * kk + 0.5 * wrap))
+  let cdark = 1.0 - mat.w * pow(abs(dot(n, v)), 2.0)
+  let diff = mix(body, rich * 1.25, mat.y) * (0.30 * (0.5 * kk + 0.5 * wrap)) * cdark
   v4((diff + spec1 + spec2) * dark + glow * (0.35 + 0.65 * dark), 1.0)
+}
+
+# Sun with soft, partial shadow: never fully dark under a coat that light leaks through.
+pub fn soft_sun(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  sun_sky(b, n, v, sun, 0.3 + 0.7 * shadow, mix(ao, 1.0, 0.4))
 }

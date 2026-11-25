@@ -1,0 +1,212 @@
+# muzzle: a walrus muzzle pad and its whiskers, with an authored snort.
+# The head moves by velocity kicks (te, dv). Its position is the sum of ramps, and every quill's tip displacement
+# is the sum of damped-spring responses to the same kicks, each at that quill's own frequency. No state.
+use self::fibre::{fibre, ring, bend, quill_point}
+use stdlib::sdf::solid::{smin, box_sdf, capsule}
+use stdlib::geometry::analytic::{ray_round_cone}
+use stdlib::noise::value::{vnoise}
+
+pub const NR = 10
+pub const NC = 16
+const CY = -0.010
+const RX = 0.052
+const RY = 0.034
+const RZ = 0.040
+const ROW0 = 0.024
+const DYR = 0.0048
+const COL0 = 0.012
+const DXR = 0.004
+
+fn el(q: rgb, c: rgb, r: rgb) -> f {
+  (length((q - c) / r) - 1.0) * min(r.x, min(r.y, r.z))
+}
+
+fn ramp(t: s, te: s) -> f = max((t - te) / 1s, 0.0)
+
+# Head velocity kicks: a snort. A sharp jerk up and back (v for 20 ms), then a slower return (v/3 for 60 ms).
+pub fn kick(t: s, w: f, z: f) -> rgb {
+  let v = rgb(0.10, 1.10, -0.60)
+  v * (ring(t, 0.25s, w, z) - ring(t, 0.27s, w, z) - ring(t, 0.40s, w, z) * 0.3333333 + ring(t, 0.46s, w, z) * 0.3333333)
+}
+
+pub fn head(t: s) -> rgb {
+  let v = rgb(0.10, 1.10, -0.60)
+  v * (ramp(t, 0.25s) - ramp(t, 0.27s) - ramp(t, 0.40s) * 0.3333333 + ramp(t, 0.46s) * 0.3333333)
+}
+
+# x offset of lattice column i in row j (odd rows sit half a step over), measured outward from the cleft.
+fn colx(i: f, j: f) -> f = COL0 + (i + 0.25 + 0.5 * (j - 2.0 * floor(0.5 * j))) * DXR
+fn rowy(j: f) -> f = CY + ROW0 - (j + 0.5) * DYR
+
+fn pad_field(q: rgb) -> f {
+  var d = el(q, [0.034, CY, 0.0], [RX, RY, RZ])
+  d = smin(d, el(q, [-0.034, CY, 0.0], [RX, RY, RZ]), 0.006)
+  d = smin(d, el(q, [0.0, 0.026, 0.004], [0.034, 0.020, 0.026]), 0.014)
+  d = smin(d, el(q, [0.0, -0.040, 0.004], [0.040, 0.018, 0.028]), 0.012)
+  smin(d, el(q, [0.0, 0.012, -0.075], [0.074, 0.052, 0.062]), 0.03)
+}
+
+# (dx, dy, valid) from p to the nearest follicle in the pad frame.
+fn follicle(q: rgb) -> rgb {
+  let ax = abs(q.x)
+  let jr = clamp(floor((CY + ROW0 - q.y) / DYR), 0.0, f32(NR) - 1.0)
+  let odd = jr - 2.0 * floor(0.5 * jr)
+  let ir = clamp(floor((ax - COL0) / DXR - 0.25 - 0.5 * odd + 0.5), 0.0, f32(NC) - 1.0)
+  let dx = ax - colx(ir, jr)
+  let dy = q.y - rowy(jr)
+  let ex = (colx(ir, jr) - 0.034) / RX
+  let ey = (rowy(jr) - CY) / RY
+  rgb(dx, dy, select(0.0, 1.0, ex * ex + ey * ey < 0.82))
+}
+
+lobe skin(alb: rgb, bump: rgb, gloss: f, n: rgb, v: rgb, l: rgb) {
+  if dot(l, l) < 0.5 { return v4(rgb(0.0), 1.0) }
+  let m = normalize(n + bump)
+  let wrap = max(dot(m, l) + 0.40, 0.0) / 1.40
+  let h = normalize(l + v)
+  let nh = max(dot(m, h), 0.0)
+  let warm = alb * rgb(1.35, 0.85, 0.70)
+  v4(mix(alb, warm, 0.5) * (0.30 * wrap) + rgb(0.9, 0.85, 0.8) * (pow(nh, 18.0) * 0.012 + pow(nh, 90.0) * gloss * 0.03), 1.0)
+}
+
+pub kind Pad @World (t0: s = 0s) {
+  trace(p) {
+    let q = (p - [0.0, 0.0, 0.0]@World).xyz - head(time + t0)
+    max(pad_field(q), box_sdf(p - [0.0, 0.0, -0.02]@World, [0.20, 0.14, 0.16]))
+  }
+  material(p, n) {
+    let q = (p - [0.0, 0.0, 0.0]@World).xyz - head(time + t0)
+    let f = follicle(q)
+    let rr = (f.x * f.x + f.y * f.y) / 0.0000016
+    let pore = f.z * exp(0.0 - rr)
+    let bump = rgb(f.x, f.y, 0.0) * (pore * 280.0)
+    let mott = vnoise(q * 190.0) * 0.5 + vnoise(q * 48.0) * 0.5
+    let nl = 1.0 - smoothstep(-0.0015, 0.0015, el(rgb(abs(q.x), q.y, q.z), [0.011, 0.036, 0.0], [0.0075, 0.0035, 0.05]))
+    let nose = nl
+    let skin_c = mix([0.30, 0.20, 0.14], [0.22, 0.14, 0.10], mott) * (1.0 - 0.45 * pore)
+    skin(mix(skin_c, [0.035, 0.022, 0.020], nose), bump * (1.0 - nose), nose)
+  }
+}
+
+# A point of whisker (rt, dr, cv) at arc parameter s, time t: the rest curve plus the bend from every kick plus the head.
+fn wpoint(rt: v4, dr: v4, cv: v4, s: f, t: s) -> rgb {
+  let a = kick(t, 6.2831853 * dr.w, cv.w)
+  quill_point(rt, dr, cv, s, a, 0.0) + head(t)
+}
+
+# One round-cone segment of one whisker. The trace is cut by a box around the whisker's whole reach so the shape is bounded.
+pub kind Whisker @World (rt: v4, dr: v4, cv: v4, sg: v4, ra: m, rb: m, tint: rgb, mv: f = 0.0, mat: v4 = [1.0, 0.0, 0.0, 0.0], chan: f = 0.0, t0: s = 0s) {
+  visible(ro, rd) {
+    let a = wpoint(rt, dr, cv, sg.x, time + t0)
+    let b = wpoint(rt, dr, cv, sg.y, time + t0)
+    ray_round_cone(ro, rd, [a.x, a.y, a.z]@World, [b.x, b.y, b.z]@World, ra, rb)
+  }
+  # Bound only: a sphere around the segment's rest midpoint, as large as the segment can swing or the head can move.
+  # The exact shape is `visible`. (A time-dependent trace takes 40 s to bound and shows no gain.)
+  trace(p) {
+    let sm = 0.5 * (sg.x + sg.y)
+    let c = rt.xyz + (dr.xyz * sm + cv.xyz * (0.5 * sm * sm)) * rt.w
+    length(p - [c.x, c.y, c.z]@World) - (0.15 * rt.w + 0.003 + mv * (0.35 * rt.w * bend(sg.y) + 0.04))
+  }
+  material(p, n) {
+    let a = wpoint(rt, dr, cv, sg.x, time + t0)
+    let b = wpoint(rt, dr, cv, sg.y, time + t0)
+    let ab = b - a
+    let len = max(length(ab), 0.000001)
+    let axis = ab / len
+    let t = clamp(dot(p.xyz - a, axis) / len, 0.0, 1.0)
+    let u = mix(sg.x, sg.y, t)
+    let thin = 1.0 - clamp(mix(ra, rb, t) / sg.z, 0.0, 1.0)
+    let pale = rgb(0.62, 0.55, 0.40)
+    let flow = axis * 0.5 + rgb(0.5)
+    let ids = rgb(fract(sg.w * 7.13), fract(sg.w * 3.71 + 0.3), fract(sg.w * 5.37 + 0.6))
+    let show = select(select(select(rgb(0.0), ids, chan > 2.5), rgb(u), chan > 1.5), flow, chan > 0.5)
+    fibre(tint * 0.55, mix(tint, pale, 0.5), axis, u, thin, rgb(-0.7, 0.45, -0.25), mat, chan, show)
+  }
+}
+
+pub fn hash(a: f, b: f, c: f, k: f) -> f = fract(sin(a * 12.9898 + b * 78.233 + c * 37.719 + k * 4.581) * 43758.5453)
+
+# Cantilever scaling: first bending frequency goes as root radius over length squared. Compressed to the range the eye
+# can follow: the longest (65 mm, 1.3 mm) rings at 4 Hz, the shortest (18 mm, 0.6 mm) near 10 Hz.
+pub fn whisker_hz(r0: f, len: f) -> f = clamp(4.0 * sqrt((r0 / (len * len)) / 0.31), 3.5, 11.0)
+
+# One whisker: four tapered round-cone segments from root to tip (tip radius 8 percent of the root).
+pub build fn quill(root: rgb, d: rgb, len: f, r0: f, cvv: rgb, zeta: f, tint: rgb, seed: f, mv: f, mat: v4, chan: f, t0: s) {
+  let rt = v4(root, len)
+  let dr = v4(d, whisker_hz(r0, len))
+  let cv = v4(cvv, zeta)
+  build for k in 0..4 {
+    let s0 = f32(k) / 4.0
+    let s1 = f32(k + 1) / 4.0
+    emit Whisker(rt: rt, dr: dr, cv: cv, sg: v4(s0, s1, r0, seed), ra: r0 * (1.0 - 0.92 * s0), rb: r0 * (1.0 - 0.92 * s1), tint: tint, mv: mv, mat: mat, chan: chan, t0: t0)
+  }
+}
+
+# Two whiskers side by side, the longest and the shortest of the muzzle, for measuring tip motion.
+pub build fn pair(t0: s) {
+  quill(rgb(0.0, 0.03, 0.0), rgb(1.0, 0.0, 0.0), 0.065, 0.0013, rgb(0.0, 0.0, 0.0), 0.2, rgb(0.62, 0.45, 0.22), 0.5, 1.0, [1.0, 0.0, 0.0, 0.0], 0.0, t0)
+  quill(rgb(0.0, -0.04, 0.0), rgb(1.0, 0.0, 0.0), 0.0176, 0.0006, rgb(0.0, 0.0, 0.0), 0.2, rgb(0.62, 0.45, 0.22), 0.5, 1.0, [1.0, 0.0, 0.0, 0.0], 0.0, t0)
+}
+
+# Per-quill parameters as pure functions of (side, column i, row j), so the build loop and a looping kind agree.
+fn qe2(i: f, j: f) -> f {
+  let ex = (colx(i, j) - 0.034) / RX
+  let ey = (rowy(j) - CY) / RY
+  ex * ex + ey * ey
+}
+pub fn qvalid(i: f, j: f) -> f = select(0.0, 1.0, qe2(i, j) < 0.82)
+pub fn qh(side: f, i: f, j: f, k: f) -> f = hash(i, j, side, k)
+pub fn qroot(side: f, i: f, j: f) -> rgb {
+  let e2 = qe2(i, j)
+  rgb(side * colx(i, j), rowy(j), RZ * sqrt(max(1.0 - e2, 0.0)) - 0.0012)
+}
+fn qout(i: f, j: f) -> f = clamp(colx(i, j) / 0.09, 0.0, 1.0)
+fn qrow(j: f) -> f = (j + 0.5) / f32(NR)
+pub fn qdir(side: f, i: f, j: f, up: f) -> rgb {
+  let ex = (colx(i, j) - 0.034) / RX
+  let ey = (rowy(j) - CY) / RY
+  let e2 = ex * ex + ey * ey
+  let ns = normalize(rgb(ex / RX, ey / RY, sqrt(max(1.0 - e2, 0.0)) / RZ))
+  let a_out = qout(i, j)
+  let r_t = qrow(j)
+  normalize(ns * rgb(side, 1.0, 1.0) * 0.55 + rgb(side * (0.35 + 0.55 * a_out), 0.0, 0.0) + rgb(0.0, 0.0 - (0.10 + 0.55 * r_t), 0.05 + 0.3 * up))
+}
+pub fn qlen(side: f, i: f, j: f) -> f {
+  let grow = smoothstep(0.10, 0.95, qout(i, j) * 0.75 + qrow(j) * 0.25)
+  min((0.022 + 0.040 * grow) * (0.80 + 0.40 * qh(side, i, j, 1.0)), 0.065)
+}
+pub fn qr0(side: f, i: f, j: f) -> f = 0.0006 + 0.0007 * clamp((qlen(side, i, j) - 0.020) / 0.040, 0.0, 1.0) * (0.8 + 0.4 * qh(side, i, j, 2.0))
+pub fn qzeta(side: f, i: f, j: f) -> f = 0.15 + 0.15 * qh(side, i, j, 3.0)
+pub fn qcurve(side: f, i: f, j: f, d: rgb) -> rgb {
+  let dn = rgb(0.0, -1.0, 0.0)
+  let drop = normalize(dn - d * dot(d, dn) + rgb(0.0000001))
+  let side_w = normalize(cross(d, rgb(0.0, 0.0, 1.0)) + rgb(0.0000001))
+  drop * (0.35 + 0.5 * qh(side, i, j, 4.0)) + side_w * ((qh(side, i, j, 5.0) - 0.5) * 0.5)
+}
+pub fn qtint(side: f, i: f, j: f) -> rgb {
+  let h6 = qh(side, i, j, 6.0)
+  rgb(0.62, 0.45, 0.22) * (0.60 + 0.55 * h6) * select(1.0, 0.40, h6 < 0.14)
+}
+
+# Rows of quills in a lattice over each lobe, fanning out and down; long at the sides, short near the nose.
+pub build fn muzzle_pad(t0: s) {
+  emit Pad(t0: t0)
+}
+
+pub build fn muzzle(t0: s, up: f, mv: f, mat: v4, chan: f) {
+  muzzle_pad(t0)
+  build for side_id in 0..2 {
+    let side = select(-1.0, 1.0, side_id == 1)
+    build for j in 0..NR {
+      build for i in 0..NC {
+        let jf = f32(j)
+        let fi = f32(i)
+        if qvalid(fi, jf) > 0.5 {
+          let d = qdir(side, fi, jf, up)
+          quill(qroot(side, fi, jf), d, qlen(side, fi, jf), qr0(side, fi, jf), qcurve(side, fi, jf, d), qzeta(side, fi, jf), qtint(side, fi, jf), qh(side, fi, jf, 6.0), mv, mat, chan, t0)
+        }
+      }
+    }
+  }
+}

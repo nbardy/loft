@@ -65,7 +65,7 @@ fn fpoint(rt: v4, dr: v4, cv: v4, s: f, t: s) -> rgb {
   quill_point(rt, dr, cv, s, a, 0.5) + rgb(0.0, body(t), 0.0)
 }
 
-pub kind Strand @World (rt: v4, dr: v4, cv: v4, ra: m, rb: m, tint: rgb, slack: f, t0: s = 0s) {
+pub kind Strand @World (rt: v4, dr: v4, cv: v4, ra: m, rb: m, tint: rgb, slack: f, cid: f, mat: v4 = [1.0, 0.0, 0.0, 0.0], chan: f = 0.0, t0: s = 0s) {
   visible(ro, rd) {
     let a = fpoint(rt, dr, cv, 0.0, time + t0)
     let b = fpoint(rt, dr, cv, 1.0, time + t0)
@@ -84,7 +84,10 @@ pub kind Strand @World (rt: v4, dr: v4, cv: v4, ra: m, rb: m, tint: rgb, slack: 
     let axis = ab / len
     let u = clamp(dot(p.xyz - a, axis) / len, 0.0, 1.0)
     let thin = 1.0 - clamp(mix(ra, rb, u) / ra, 0.0, 1.0)
-    fibre(tint * 0.5, tint * 1.5, axis, u, thin, SunC, 1.0)
+    let flow = axis * 0.5 + rgb(0.5)
+    let ids = rgb(fract(cid * 7.13), fract(cid * 3.71 + 0.3), fract(cid * 5.37 + 0.6))
+    let show = select(select(select(rgb(0.0), ids, chan > 2.5), rgb(u), chan > 1.5), flow, chan > 0.5)
+    fibre(tint * 0.5, tint * 1.5, axis, u, thin, SunC, mat, chan, show)
   }
 }
 
@@ -104,7 +107,7 @@ fn chart(u: f, phase: f) -> p3@World {
 fn hash(a: f, b: f, k: f) -> f = fract(sin(a * 12.9898 + b * 78.233 + k * 4.581) * 43758.5453)
 
 # Clumps of 5 to 20 strands that lean together. `dens` clumps per m2, `len` clump length, `rad` strand root radius.
-pub build fn coat(t0: s, dens: f, len: f, rad: f, slack: f) {
+pub build fn coat(t0: s, dens: f, len: f, rad: f, slack: f, mat: v4, chan: f) {
   emit Pelt(t0: t0)
   build for i in 0..32 {
     build for j in 0..36 {
@@ -148,7 +151,7 @@ pub build fn coat(t0: s, dens: f, len: f, rad: f, slack: f) {
             let rt = v4(rootk, lk)
             let dr = v4(dk, f)
             let cv = v4(drop * (0.25 + 0.25 * hk), zeta)
-            emit Strand(rt: rt, dr: dr, cv: cv, ra: rad * (0.8 + 0.4 * hk), rb: rad * 0.08, tint: ctint * (0.85 + 0.3 * hk), slack: slack, t0: t0)
+            emit Strand(rt: rt, dr: dr, cv: cv, ra: rad * (0.8 + 0.4 * hk), rb: rad * 0.08, tint: ctint * (0.85 + 0.3 * hk), slack: slack, cid: z, mat: mat, chan: chan, t0: t0)
           }
         }
       }
