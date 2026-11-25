@@ -92,9 +92,9 @@ pub kind Hide @World (at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: 
     let b5 = el(q, [-0.0600, 0.0500, -0.2300], [16.6667, 23.8095, 8.6957], 0.0420)
     let b6 = el(q, [0.0000, 0.0700, -0.1600], [11.1111, 16.6667, 12.5000], 0.0600)
     # throat rolls: three flattened ellipsoids stacked down the chest in front of the shoulders
-    let rl1 = el(q, [0.0000, 0.2620, 0.0480], [10.0000, 66.6667, 14.2857], 0.0150)
-    let rl2 = el(q, [0.0000, 0.2360, 0.0510], [9.5238, 62.5000, 13.3333], 0.0160)
-    let rl3 = el(q, [0.0000, 0.2080, 0.0500], [9.0909, 62.5000, 12.5000], 0.0160)
+    let rl1 = el(q, [0.0000, 0.2620, 0.0480], [12.1951, 66.6667, 14.2857], 0.0150)
+    let rl2 = el(q, [0.0000, 0.2360, 0.0510], [11.3636, 62.5000, 13.3333], 0.0160)
+    let rl3 = el(q, [0.0000, 0.2080, 0.0500], [10.8696, 62.5000, 12.5000], 0.0160)
     let rolls = smin(smin(rl1, rl2, 0.012), rl3, 0.012)
     let body0 = smax(smin(smin(smin(smin(smin(smin(smin(b0, b1, 0.0700), b2, 0.0700), b3, 0.0700), b4, 0.0700), b5, 0.0700), b6, 0.0700), rolls, 0.02), 0.0 - q.y, 0.01)
     # deep folds as geometry: slots carved across the throat and round each flipper root
@@ -374,6 +374,21 @@ pub kind Floe @World (c: p3@World, half: rgb) {
   }
 }
 
+# Tusk segment: a tapered ivory cone, warm and satin (rough 0.55, albedo 0.40), with a small brass or tarnished cap on its last eighth.
+pub kind Tusk @World (a: p3@World, b: p3@World, ra: m, rb: m, mat: f) {
+  visible(ro, rd) = ray_round_cone(ro, rd, a, b, ra, rb)
+  trace(p) = capsule(p, a, b, ra)
+  material(p, n) {
+    let k = floor(mat + 0.5)
+    let alb = select(select([0.40, 0.32, 0.21], [0.75, 0.50, 0.20], k > 0.5), [0.38, 0.26, 0.12], k > 1.5)
+    let rough = select(0.55, 0.45, k > 0.5)
+    let metal = select(0.0, 1.0, k > 0.5)
+    let mid = k + 3.0
+    # FINAL
+    ggx(alb, rough, metal) + sheen(alb * 0.25, 0.6) + emit_lobe(alb * lamp_glow(p, n))
+  }
+}
+
 # Fibre lighting (after the whisker study): two shifted highlights along the quill's own axis, dark roots, light through it,
 # and a soft knee so a lobe never returns more than 1 / 1.2 and a back-lit bundle cannot clip to white.
 lobe fibre(root: rgb, tip: rgb, axis: rgb, u: f, thin: f, sun: rgb, mat: v4, n: rgb, v: rgb, l: rgb) {
@@ -488,21 +503,23 @@ pub build fn odd(at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: f) {
     let e = hq([sx * 0.0425, 0.0587, 0.0650], tip, roll)
     emit Bead(c: wld(at, yaw, e), r: 0.0085)
   }
-  # tusks: a curved capsule chain each, hanging down from the head's pose. Right: ivory with a brass ferrule on the tip.
-  # Left: chipped short, a mismatched tarnished cap partway down.
+  # tusks: thick ivory cones from under the pad, close together, widest at the root, tapering to a blunt point, hanging mostly down,
+  # curving gently (a sine bulge forward, back at the tip) with the tips a little apart; eight tapered segments each.
+  # Right: a small brass cap on the last eighth. Left: chipped 8 percent shorter, a small tarnished cap on the last eighth.
   build for s in 0..2 {
     let sx = select(-1.0, 1.0, s == 1)
-    let b = hq([sx * 0.0700, -0.0650, 0.1050], tip, roll)
-    let len = 0.1900 * select(1.0, 0.92, s == 0)
-    let m1 = b + [sx * 0.28 * 0.2000, 0.0 - 0.28 * len, 0.40 * 0.0500]
-    let m2 = b + [sx * 0.62 * 0.2000, 0.0 - 0.56 * len, 0.76 * 0.0500]
-    let m3 = b + [sx * 0.90 * 0.2000, 0.0 - 0.86 * len, 0.96 * 0.0500]
-    let t = b + [sx * 0.2000, 0.0 - len, 0.0500]
-    emit Rod(a: wld(at, yaw, b), b: wld(at, yaw, m1), r: 0.0170, mat: 0.0)
-    emit Rod(a: wld(at, yaw, m1), b: wld(at, yaw, m2), r: 0.0145, mat: 0.0)
-    emit Rod(a: wld(at, yaw, m2), b: wld(at, yaw, m3), r: select(0.0125, 0.0135, s == 0), mat: select(0.0, 2.0, s == 0))
-    emit Rod(a: wld(at, yaw, m3), b: wld(at, yaw, t), r: select(0.0115, 0.0095, s == 0), mat: select(0.0, 1.0, s == 1))
+    let b = hq([sx * 0.0350, -0.0650, 0.1050], tip, roll)
+    let len = 0.1300 * select(1.0, 0.92, s == 0)
+    build for k in 0..8 {
+      let s0 = f32(k) / 8.0
+      let s1 = f32(k + 1) / 8.0
+      let p0 = b + [sx * 0.0300 * s0 * s0, 0.0 - len * s0, 0.0300 * sin(3.14159 * s0)]
+      let p1 = b + [sx * 0.0300 * s1 * s1, 0.0 - len * s1, 0.0300 * sin(3.14159 * s1)]
+      let capk = select(0.0, 0.0007, k == 7)
+      emit Tusk(a: wld(at, yaw, p0), b: wld(at, yaw, p1), ra: 0.0220 * (1.0 - 0.80 * s0) + capk, rb: 0.0220 * (1.0 - 0.80 * s1) + capk, mat: select(0.0, select(1.0, 2.0, s == 0), k == 7))
+    }
   }
+
   # claws: dark horn rods on each toe
   build for s in 0..2 {
     let pw = select(0.0 - 1.0, 1.0, s == 1)
