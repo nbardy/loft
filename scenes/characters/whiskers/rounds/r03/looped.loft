@@ -1,5 +1,5 @@
-# same muzzle with all quills in ONE kind: visible loops over quills (rest pose)
-# parent: r03/rest
+# the snort frame with all quills in ONE kind: visible loops over quills
+# parent: r03/snort
 use stdlib::integrators::direct::{sun_sky}
 use stdlib::sky::environment::{sky_color}
 use stdlib::sdf::solid::{box_sdf}
@@ -11,10 +11,10 @@ kind Backdrop @World () {
   trace(p) = min(box_sdf(p - [0.0, -0.20, 0.0]@World, [1.0, 0.1, 1.0]), box_sdf(p - [0.0, 0.0, -0.45]@World, [1.0, 1.0, 0.1]))
   material(p, n) = ggx([0.20, 0.20, 0.19], 0.85, 0.0)
 }
-camera View { eye: [0.1, 0.05, 0.34]@World, at: [0.0, -0.02, 0.0]@World, fov: 34.0deg }
+camera View { eye: [0.07, 0.012, 0.3]@World, at: [0.0, -0.015, 0.0]@World, fov: 34.0deg }
 build {
-  muzzle_pad(0.0s)
-  emit Whiskers(t0: 0.0s)
+  muzzle_pad(0.33s)
+  emit Whiskers(t0: 0.33s)
   emit Backdrop()
 }
 schedule Main {

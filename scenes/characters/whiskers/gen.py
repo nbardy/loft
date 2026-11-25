@@ -17,7 +17,7 @@ kind Backdrop @World () {{
 }}
 camera View {{ eye: [{ex}, {ey}, {ez}]@World, at: [{ax}, {ay}, 0.0]@World, fov: {fov}deg }}
 build {{
-  muzzle({t0}s, {up})
+  muzzle({t0}s, {up}, {mv})
   emit Backdrop()
 }}
 schedule Main {{
@@ -86,12 +86,13 @@ schedule Main {{
 }}
 '''
 BALLBASE = dict(t0=0.7, dens=1500.0, len=0.014, rad=0.0005, slack=0.004)
-LOOPED = MUZZLE.replace("use self::muzzle::{{Pad, Whisker, muzzle}}", "use self::muzzle::{{Pad, muzzle_pad}}\nuse self::muzloop::{{Whiskers}}").replace("muzzle({t0}s, {up})", "muzzle_pad({t0}s)\n  emit Whiskers(t0: {t0}s)").replace("Pad, Whisker, Backdrop","Pad, Whiskers, Backdrop").replace("Pad, Whisker, size","Pad, Whiskers, size")
-BASE = dict(ex=0.10, ey=0.05, ez=0.34, ax=0.0, ay=-0.02, fov=34.0, t0=0.0, up=0.0)
+LOOPED = MUZZLE.replace("use self::muzzle::{{Pad, Whisker, muzzle}}", "use self::muzzle::{{Pad, muzzle_pad}}\nuse self::muzloop::{{Whiskers}}").replace("muzzle({t0}s, {up}, {mv})", "muzzle_pad({t0}s)\n  emit Whiskers(t0: {t0}s)").replace("Pad, Whisker, Backdrop","Pad, Whiskers, Backdrop").replace("Pad, Whisker, size","Pad, Whiskers, size")
+BASE = dict(ex=0.07, ey=0.012, ez=0.30, ax=0.0, ay=-0.015, fov=34.0, t0=0.0, up=0.0, mv=0.0)
 
 ROUNDS = {
  'r03': [
-  ('rest', 'muzzle, one row per segment, frequency fix (4 to 10 Hz by r/L^2)', 'r02/rest', {}),
+  ('rest', 'thicker, fewer quills (240, 22-65 mm, 0.6-1.3 mm root), new pad with nostrils; tight bounds when still', 'r02/rest', {}),
+  ('snort', 'same muzzle 0.33 s into the snort, bounds sized for motion (mv=1)', 'r03/rest', dict(t0=0.33, mv=1.0)),
  ],
  'r02': [
   ('rest',  'muzzle at rest: 4-segment tapered quills, two-highlight fibre lobe, pad with pores; motion is a closed form of time', 'none', {}),
@@ -102,7 +103,7 @@ ROUNDS = {
 
 
 LOOPS = {
- 'r03': [('looped', 'same muzzle with all quills in ONE kind: visible loops over quills (rest pose)', 'r03/rest', {})],
+ 'r03': [('looped', 'the snort frame with all quills in ONE kind: visible loops over quills', 'r03/snort', dict(t0=0.33))],
 }
 PAIRS = {
  'r03': [('pair', 'measurement: the longest and shortest whisker side by side (not a design)', 'none', {})],
