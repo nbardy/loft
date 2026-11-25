@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-POSE_ORDER = ["lean", "sway", "crouch", "nod", "turn", "tilt", "head", "fat", "leg", "tail", "gaff", "form", "expr", "fur"]
+POSE_ORDER = ["lean", "sway", "crouch", "nod", "turn", "tilt", "head", "fat", "leg", "tail", "gaff", "form", "expr", "fur", "coat"]
 BASE = HERE / "base_otter.loft"
 
 PINS = dict(lean=0.0, sway=0.015, crouch=0.0, nod=0.1, turn=0.15, tilt=0.08, head=1.0, fat=1.0, leg=1.0, tail=0.5, gaff=0.06, form=0.0, expr=0.0, fur=0.0)
@@ -21,7 +21,7 @@ CHUNK = dict(lean=0.0, sway=0.0, crouch=0.02, nod=0.05, turn=0.0, tilt=0.0, head
 PROWL = dict(lean=0.35, sway=0.03, crouch=0.04, nod=0.1, turn=0.25, tilt=0.12, head=1.0, fat=1.0, leg=1.0, tail=0.9, gaff=0.5, form=0.0, expr=0.0, fur=0.0)
 
 VIEWS = {  # azimuth degrees from +z (his right side) toward +x (his front); elevation degrees
-    "side": (0, 10), "front": (90, 10), "q3": (50, 12), "back": (180, 10), "q3b": (140, 12), "face": (40, 8), "bust": (80, 4),
+    "side": (0, 10), "front": (90, 10), "q3": (50, 12), "back": (180, 10), "q3b": (140, 12), "face": (40, 8), "bust": (80, 4), "facef": (85, 6),
 }
 
 
@@ -42,7 +42,7 @@ def kinds_for(pose):
 
 def camera(view, pose=None, dist=1.12, at=(-0.03, 0.24, 0.0), cam_pose=None):
     az, el = VIEWS[view]
-    if view == "face":
+    if view in ("face", "facef"):
         at, dist = head_centre(cam_pose or pose), 0.42
     if view == "bust":  # head and shoulders: the same camera for every expression (cam_pose is the neutral pose)
         hc = head_centre(cam_pose or pose)
@@ -81,9 +81,9 @@ def scene(what, parent, pose, view, look="clay", mode=None, lift=0.0, cam_pose=N
     if light_fn:
         light = light_fn
         imports = imports + ", " + light_fn
-    args_a = ", ".join((expr_raw if (k == "expr" and expr_raw) else f"{pose[k]}") for k in POSE_ORDER if k != "fur")
+    args_a = ", ".join((expr_raw if (k == "expr" and expr_raw) else f"{pose[k]}") for k in POSE_ORDER if k not in ("fur", "coat"))
     fur_v = pose["fur"]
-    names = " ".join(k for k in POSE_ORDER if k != "fur") + " mode fur"
+    names = " ".join(k for k in POSE_ORDER if k not in ("fur", "coat")) + " mode fur coat"
     kinds = kinds_for(pose) + extra_kinds + (", Strand" if fur_v > 0.5 else "") + (", Water" if water else "")
     sun = sun or lsun
     mat_imports = ", ".join(x for x in imports.split(", ") if x in ("maq_light", "river_sky", "flat_light", "flat_bg", "flat_film", "mask_light", "mask_sky"))
@@ -97,10 +97,10 @@ def scene(what, parent, pose, view, look="clay", mode=None, lift=0.0, cam_pose=N
 # parent: {parent}
 use self::otter::{{marrow, raft, Eye, Torso, Coat, Belt, Tail, Bit, Log{', Water, water' if water else ''}{flat_sky_imp}}}
 use self::forms::{{Head{int(pose["form"])}}}
-{"use self::fur::{Strand}" + chr(10) if fur_v > 0.5 else ""}{use_mat}{stdl}{extra_use}{camera(view, pose, at=(-0.03, 0.24 + lift, 0.0), cam_pose=cam_pose) if view not in ('face', 'bust') else camera_lift(view, pose, lift, cam_pose)}
+{"use self::fur::{Strand}" + chr(10) if fur_v > 0.5 else ""}{use_mat}{stdl}{extra_use}{camera(view, pose, at=(-0.03, 0.24 + lift, 0.0), cam_pose=cam_pose) if view not in ('face', 'facef', 'bust') else camera_lift(view, pose, lift, cam_pose)}
 build {{
   # marrow(at, {names})
-  marrow([0.0, {lift}, 0.0]@World, {args_a}, {mode}.0, {fur_v})
+  marrow([0.0, {lift}, 0.0]@World, {args_a}, {mode}.0, {fur_v}, {pose.get("coat", 0.0)})
   raft([0.0, {lift}, 0.0]@World, {mode}.0)
 {'  water(' + str(mode) + '.0)' + chr(10) if water else ''}{extra_build}}}
 schedule Main {{
@@ -322,6 +322,24 @@ def r09():
     for k, name in LIGHTS.items():
         for v in ("q3", "side"):
             s[f"li_{k}_{v}"] = scene(f"light {k}: {name}, low sun kept behind, hero {v}", "r08/hero_" + v, hero, v, "real", light_fn=f"li_{k}", **kw)
+    return s
+
+
+FORM_NAMES = {4: "form 4 (brow pads, as r08)", 5: "form 5 (brow ridge: two broad sunk pads blended wide)", 6: "form 6 (low wide ridge, rounder nose pad, shallower pits)"}
+
+
+def r10():
+    s = {}
+    base = dict(STAGE, fur=1.0, turn=0.0, tilt=0.05, nod=0.08)
+    kw = dict(lift=0.065, water=True, sun="[0.55, 0.50, 0.65]")
+    for form, fname in FORM_NAMES.items():
+        p0 = dict(base, form=float(form), expr=0.0)
+        p2 = dict(base, form=float(form), expr=2.0)
+        s[f"f{form}_smirk_face"] = scene(f"{fname}, smirk, face close-up (satin nose pad, shallow pits, new smirk)", "r08/hero_face", p0, "face", "real", **kw)
+        s[f"f{form}_smirk_front"] = scene(f"{fname}, smirk, front", "r10/f%d_smirk_face" % form, p0, "facef", "real", **kw)
+        s[f"f{form}_surprise_front"] = scene(f"{fname}, mock surprise, front (pushed apart from the smirk)", "r10/f%d_smirk_front" % form, p2, "facef", "real", **kw)
+    for e, nm in ((1, "laugh"), (3, "threat"), (4, "sly look")):
+        s[f"f6_{nm.split()[0]}_front"] = scene(f"form 6, {nm}, front", "r10/f6_smirk_front", dict(base, form=6.0, expr=float(e)), "facef", "real", **kw)
     return s
 
 

@@ -17,6 +17,8 @@ FORMS = {
     2: ("wide and heavy-browed: low skull, big brow pads, wide cheeks", 1.00, 0.90, 1.10, 1.7, 1.3, 0.85),
     3: ("the flat form at 1.15 size", 1.15, 0.80, 1.30, 1.0, 1.0, 0.78),
     4: ("otter face: a round cranium raised above the same muzzle, eyes forward on the face, mouse ears on top", 0.80, 1.00, 1.00, 1.0, 1.0, 0.85),
+    5: ("form 4 with a brow ridge in place of the brow pads: two broad pads sunk into the skull and blended wide, so the fur covers one ridge", 0.80, 1.00, 1.00, 1.0, 1.0, 0.85),
+    6: ("form 4 with a low wide brow ridge, a rounder satin nose pad and shallower nostril pits", 0.80, 1.00, 1.00, 1.0, 1.0, 0.85),
 }
 # Per-form overrides of pieces (base units, the skull's own frame): everything not named is the base skull.
 OV = {
@@ -26,6 +28,11 @@ OV = {
             notch=((-0.026, 0.095, -0.060), (0.0095, 0.0095, 0.0095)), cut=False, eye=((0.070, 0.0460, 0.050), 0.0105),
             up=0.012),
 }
+NOSTRIL = ((0.164, -0.0082, 0.012), (0.0062, 0.0040, 0.0052))
+OV[4]["nostril"] = NOSTRIL
+OV[5] = dict(OV[4], brow=((0.064, 0.060, 0.030), (0.060, 0.060, 0.058), (0.026, 0.014, 0.021)), brow_k=0.022)
+OV[6] = dict(OV[4], brow=((0.060, 0.056, 0.028), (0.056, 0.058, 0.060), (0.030, 0.012, 0.022)), brow_k=0.030,
+             nostril=((0.1655, -0.0090, 0.013), (0.0070, 0.0040, 0.0058)))
 EYE_DEFAULT = ((0.0838, 0.0011, 0.0469), 0.0105)
 
 
@@ -83,7 +90,8 @@ def skull(i):
     L(f"  let pad = {el('qa', *mz((0.127, -0.0201, 0.0374), (0.036, 0.0203, 0.0264)))}")
     L(f"  let lobe = {el('qa', *mz((0.153, -0.0062, 0.011), (0.008, 0.01, 0.013)))}")
     L(f"  let tip = {el('d', *mz((0.151, -0.0172, 0), (0.007, 0.008, 0.009)))}")
-    L(f"  let nostril = {el('qa', *mz((0.161, -0.0082, 0.012), (0.0045, 0.0032, 0.0042)))}")
+    nsc, nsr = ov.get("nostril", ((0.161, -0.0082, 0.012), (0.0045, 0.0032, 0.0042)))
+    L(f"  let nostril = {el('qa', *mz(nsc, nsr))}")
     # brows: an inner and an outer pad per side; height h moves both, tilt t raises the inner end and lowers the outer
     bi_, bo_, br_ = ov.get("brow", ((0.074, 0.0155, 0.032), (0.070, 0.0155, 0.058), (0.020, 0.0085, 0.016)))
     for side, sg, h, t in (("r", 1, "br", "tr"), ("l", -1, "bl", "tl")):
@@ -109,12 +117,12 @@ def skull(i):
         L(f"  let head = smax(skull_all, d.y * 0.9988 - d.x * {f(0.0573 * s[1] / s[0])} - {f(0.036 * s[1])}, {f(0.02 * m)})")
     else:
         L("  let head = skull_all")
-    L(f"  let nosed = smax(smin(smin(head, lobe, {f(0.004 * m)}), tip, {f(0.006 * m)}), 0.0 - nostril, {f(0.002 * m)})")
-    L(f"  let brows = smin(smin(brow_ri, brow_ro, {f(0.008 * m)}), smin(brow_li, brow_lo, {f(0.008 * m)}), {f(0.008 * m)})")
+    L(f"  let nosed = smax(smin(smin(head, lobe, {f(0.004 * m)}), tip, {f(0.006 * m)}), 0.0 - nostril, {f(ov.get('nostril_k', 0.004 if 'nostril' in ov else 0.002) * m)})")
+    L(f"  let brows = smin(smin(brow_ri, brow_ro, {f(ov.get('brow_k', 0.008) * m)}), smin(brow_li, brow_lo, {f(ov.get('brow_k', 0.008) * m)}), {f(0.008 * m)})")
     L(f"  let lids = smin(lid_r, lid_l, {f(0.01 * m)})")
     L(f"  let corners = smin(corner_r, corner_l, {f(0.01 * m)})")
     L(f"  let low = smin(smin(jaw, mouth, {f(0.012 * m)}), corners, {f(0.008 * m)})")
-    L(f"  smin(smin(smin(smin(nosed, brows, {f(0.010 * m)}), smin(lids, low, {f(0.008 * m)}), {f(0.006 * m)}), ear_r, {f(0.008 * m)}), ear_l, {f(0.008 * m)})")
+    L(f"  smin(smin(smin(smin(nosed, brows, {f(ov.get('brow_k', 0.010) * m)}), smin(lids, low, {f(0.008 * m)}), {f(0.006 * m)}), ear_r, {f(0.008 * m)}), ear_l, {f(0.008 * m)})")
     L("}")
     return "\n".join(lines)
 

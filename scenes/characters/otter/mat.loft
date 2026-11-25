@@ -194,6 +194,7 @@ pub fn head_surface(mode: f, h0: rgb, qw: rgb, flow: rgb, kl: f, kr: f, jw: f, m
   let q = [0.9962 * h.x + 0.0872 * h.y, -0.0872 * h.x + 0.9962 * h.y, h.z]
   let qa = [q.x, q.y, abs(q.z)]
   let nose = 1.0 - smoothstep(0.0, 0.0025, smin_m(el_m(qa, [0.153, -0.0062, 0.011], [0.008, 0.01, 0.013]), el_m(q, [0.151, -0.0172, 0.0], [0.007, 0.008, 0.009]), 0.006))
+  let pit = (1.0 - smoothstep(0.0, 0.0020, el_m(qa, [0.164, -0.0082, 0.012], [0.0066, 0.0042, 0.0056]))) * nose
   let c = head_dye(h0, qw, flow, ml)
   let right = smoothstep(-0.004, 0.004, q.z)
   let lift = mix(kl, kr, right)
@@ -208,12 +209,14 @@ pub fn head_surface(mode: f, h0: rgb, qw: rgb, flow: rgb, kl: f, kr: f, jw: f, m
   var base = clump_tint(c, qw, flow, 0.0)
   base = mix(base, Stitch, dark * 0.85)
   base = mix(base, mouth, inside)
-  base = mix(base, Black, nose)
+  base = mix(base, [0.040, 0.032, 0.030], nose)
+  base = mix(base, Black * 0.6, pit)
   let skin = max(nose, inside)
-  let rough = mix(0.72, 0.45, skin)
-  let wet = max(nose * 0.7, inside * 0.9)
+  let rough = mix(0.72, mix(0.58, 0.75, pit), nose)
+  let rough2 = mix(rough, 0.45, inside)
+  let wet = max(nose * 0.10, inside * 0.9)
   let fuzz = 0.9 * (1.0 - skin)
-  surface(mode, base, rough, 0.0, fur_tilt(qw, flow, 0.0) * (1.0 - skin), fuzz, wet, select(0.0, 1.0, skin > 0.5), skin, 1.0)
+  surface(mode, base, rough2, 0.0, fur_tilt(qw, flow, 0.0) * (1.0 - skin), fuzz, wet, select(0.0, 1.0, skin > 0.5), skin * 0.6, 1.0)
 }
 
 fn el_m(q: rgb, c: rgb, r: rgb) -> f {

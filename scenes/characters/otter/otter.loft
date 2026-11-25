@@ -7,7 +7,7 @@ use stdlib::noise::value::{vnoise}
 use self::mat::{water_surface, surface, torso_surface, tail_surface, coat_surface, rope_surface, bit_surface, log_surface}
 use self::parts::{el, ell, smax, at_v, q_to_body, bend, hturn}
 use self::fur::{groom}
-use self::forms::{Head0, Head1, Head2, Head3, Head4, head_fur0, head_fur1, head_fur2, head_fur3, head_fur4, form_s, form_ml, form_eye, form_eye_r, form_up}
+use self::forms::{Head0, Head1, Head2, Head3, Head4, Head5, Head6, head_fur0, head_fur1, head_fur2, head_fur3, head_fur4, head_fur5, head_fur6, form_s, form_ml, form_eye, form_eye_r, form_up}
 use self::face::{face_bl, face_br, face_tl, face_tr, face_ll, face_lr, face_kl, face_kr, face_jw, face_pf, face_er, face_gx, face_gy, face_dn, face_dt, face_dl}
 
 # ---- an eye: a dark brown ball with a black pupil facing (pdx, pdy, pdz) and one painted catchlight toward the camera
@@ -111,24 +111,38 @@ pub kind Torso @World (
 }
 
 # ---- the coat: oilskin shell over the torso, open at the chest, hem at the hip, sleeves, hood pushed back.
-fn coat_solid(p: p3@World, pelvis: p3@World, chest: p3@World, fat: f) -> f {
+fn coat_body(p: p3@World, pelvis: p3@World, chest: p3@World, fat: f) -> f {
   let pel = ell(p, pelvis, [0.071 * fat, 0.095, 0.087 * fat])
   let belly = ell(p, pelvis + [0.012, 0.045, 0.0], [0.073 * fat, 0.088, 0.079 * fat])
   let chs = ell(p, chest, [0.057, 0.095, 0.056])
   let yoke = ell(p, chest + [-0.008, 0.030, 0.0], [0.046, 0.040, 0.058])
-  let hem = (pelvis.y - 0.040 - 0.2 * (p.x - pelvis.x)) - p.y
-  smax(smin(smin(smin(pel, belly, 0.05), chs, 0.05), yoke, 0.04), hem, 0.012)
+  smin(smin(smin(pel, belly, 0.05), chs, 0.05), yoke, 0.04)
+}
+
+fn hem_plane(p: p3@World, pelvis: p3@World) -> f {
+  (pelvis.y - 0.040 - 0.2 * (p.x - pelvis.x)) - p.y
+}
+
+fn coat_solid(p: p3@World, pelvis: p3@World, chest: p3@World, fat: f) -> f {
+  smax(coat_body(p, pelvis, chest, fat), hem_plane(p, pelvis), 0.012)
 }
 
 pub kind Coat @World (
   pelvis: p3@World, chest: p3@World, neck: p3@World, hd: f in 0.7..1.3,
   elbow_l: p3@World, elbow_r: p3@World, hand_l: p3@World, hand_r: p3@World,
   fat: f in 0.7..1.5
-, mode: f = 0.0) {
+, fk: f in 0.0..1.3 = 0.0, ek: f in 0.0..1.0 = 0.0, mode: f = 0.0) {
   trace(p) {
     let w = p.xyz
     let fold_a = w.y * 65.0 + 4.0 * sin(w.x * 30.0) + 3.0 * sin(w.z * 34.0)
-    var d = coat_solid(p, pelvis, chest, fat) + 0.0022 * sin(fold_a)
+    # big folds (fk scales them): the coat gathers above and below the belt and pinches at it, drapes in diagonal folds across
+    # the back, and creases across each elbow
+    let yb = pelvis.y + 0.062 + 0.02 * (p.z - pelvis.z)
+    let gy = p.y - yb
+    let pucker = 0.0045 * (0.5 + 0.5 * cos(min(abs(gy - 0.024) / 0.028, 1.0) * 3.14159) + 0.5 + 0.5 * cos(min(abs(gy + 0.026) / 0.028, 1.0) * 3.14159)) - 0.004 * (0.5 + 0.5 * cos(min(abs(gy) / 0.014, 1.0) * 3.14159))
+    let back = 1.0 - smoothstep(chest.x - 0.05, chest.x - 0.005, p.x)
+    let drape = 0.0042 * sin(46.0 * (0.55 * p.y + 0.85 * p.z) + 2.0 * sin(21.0 * p.x)) * back
+    var d = coat_solid(p, pelvis, chest, fat) + 0.0022 * sin(fold_a) - fk * (pucker + drape)
     d = smax(d, 0.0 - ell(p, chest + [0.060, -0.012, 0.0], [0.040, 0.085, 0.026]), 0.01)
     for i in 0..2 {
       let s = select(-1.0, 1.0, i == 1)
@@ -137,8 +151,17 @@ pub kind Coat @World (
       let hand = select(hand_l, hand_r, i == 1)
       let cuff = mix(elbow, hand, 0.78)
       let sleeve = smin(round_cone(p, sh, elbow, 0.030, 0.028), round_cone(p, elbow, cuff, 0.028, 0.026), 0.02)
-      d = smin(d, sleeve, 0.02)
+      let fa = normalize((hand - elbow).xyz)
+      let ec = 1.0 - smoothstep(0.030, 0.062, dist(p, elbow))
+      let crease = 0.0045 * sin(120.0 * dot((p - elbow).xyz, fa) + 0.8) * ec
+      d = smin(d, sleeve + fk * crease, 0.02)
     }
+    # a rolled hem and a rolled front edge: tubes that follow the coat surface along the hem line and the rim of the opening
+    let cb = coat_body(p, pelvis, chest, fat)
+    let hem_bead = length([cb - 0.001, hem_plane(p, pelvis)]) - 0.0055 + (1.0 - ek) * 0.1
+    let opening = ell(p, chest + [0.060, -0.012, 0.0], [0.040, 0.085, 0.026])
+    let edge_bead = length([cb - 0.001, opening]) - 0.0048 + (1.0 - ek) * 0.1
+    d = smin(d, smin(hem_bead, edge_bead, 0.004), 0.006)
     let ring_o = ell(p, neck + [-0.020, 0.0, 0.0], [0.080 * hd, 0.050, 0.098 * hd])
     let ring_i = ell(p, neck + [0.005, 0.015, 0.0], [0.056 * hd, 0.052, 0.078 * hd])
     let sack = ell(p, neck + [-0.070 * hd, 0.0, 0.0], [0.045 * hd, 0.050, 0.075 * hd])
@@ -153,7 +176,10 @@ pub kind Coat @World (
     let up = smoothstep(-0.1, 0.5, n.y)
     let mustard = (1.0 - smoothstep(0.034, 0.037, dsh)) * up
     let stitch = (1.0 - smoothstep(0.0007, 0.0016, abs(dsh - 0.0395))) * up
-    let patch = max(1.0 - smoothstep(0.016, 0.019, dist(p, elbow_r)), 1.0 - smoothstep(0.024, 0.027, dist(p, pelvis + [0.040, 0.020, -0.065])))
+    let hemd = (pelvis.y - 0.040 - 0.2 * (p.x - pelvis.x)) - p.y
+    let opn = ell(p, chest + [0.060, -0.012, 0.0], [0.040, 0.085, 0.026])
+    let wear = max(1.0 - smoothstep(0.003, 0.010, abs(hemd)), 1.0 - smoothstep(0.003, 0.009, abs(opn))) * ek
+    let patch = max(wear * 0.8, max(1.0 - smoothstep(0.016, 0.019, dist(p, elbow_r)), 1.0 - smoothstep(0.024, 0.027, dist(p, pelvis + [0.040, 0.020, -0.065]))))
     let a = w.y * 65.0 + 4.0 * sin(w.x * 30.0) + 3.0 * sin(w.z * 34.0)
     let ca = cos(a)
     let g = [120.0 * cos(30.0 * w.x) * ca, 65.0 * ca, 102.0 * cos(34.0 * w.z) * ca]
@@ -315,11 +341,12 @@ pub build fn raft(at: p3@World, mode: f) {
 # nod / turn / tilt: head chin-up, toward his right, ear toward his right shoulder. head: unused (see form).
 # fat: girth. leg: leg length scale. tail: 0 flat on the raft, 1 curled high. gaff: lean of the pole, forward.
 # form: head construction 0 flat and sly, 1 round and soft, 2 wide and heavy-browed, 3 flat at 1.15 size.
+# coat: 0 smooth (r08), 1 mild folds, 2 bold folds, 3 bold folds with a rolled hem and front edge.
 # fur: 1 plants dry soft strands over the head (fur.loft; add Strand to the schedule), 0 none.
 # mode: -1 clay, 0 beauty, 1 to 6 one material channel alone (see mat.loft).
 # expr: the face, 0 smirk 1 laugh 2 mock surprise 3 threat 4 sly sideways look 5 bow of defeat (see face.loft; or
 # face_of(mood)); its head nod, turn and tilt are added to the pose's.
-pub build fn marrow(at: p3@World, lean: f, sway: f, crouch: f, nod: f, turn: f, tilt: f, head: f, fat: f, leg: f, tail: f, gaff: f, form: f, expr: f, mode: f, fur: f) {
+pub build fn marrow(at: p3@World, lean: f, sway: f, crouch: f, nod: f, turn: f, tilt: f, head: f, fat: f, leg: f, tail: f, gaff: f, form: f, expr: f, mode: f, fur: f, coat: f) {
   let s = form_s(form)
   let hd = s.z
   let ml = form_ml(form)
@@ -362,12 +389,16 @@ pub build fn marrow(at: p3@World, lean: f, sway: f, crouch: f, nod: f, turn: f, 
   build for i in 0..select(0u, 1u, form > 0.5 && form < 1.5) { emit Head1(c: hc, nod: hnod, turn: hyaw, tilt: htilt, bl: fbl, br: fbr, tl: ftl, tr: ftr, ll: fll, lr: flr, kl: fkl, kr: fkr, jw: fjw, pf: fpf, er: fer, mode: mode) }
   build for i in 0..select(0u, 1u, form > 1.5 && form < 2.5) { emit Head2(c: hc, nod: hnod, turn: hyaw, tilt: htilt, bl: fbl, br: fbr, tl: ftl, tr: ftr, ll: fll, lr: flr, kl: fkl, kr: fkr, jw: fjw, pf: fpf, er: fer, mode: mode) }
   build for i in 0..select(0u, 1u, form > 2.5 && form < 3.5) { emit Head3(c: hc, nod: hnod, turn: hyaw, tilt: htilt, bl: fbl, br: fbr, tl: ftl, tr: ftr, ll: fll, lr: flr, kl: fkl, kr: fkr, jw: fjw, pf: fpf, er: fer, mode: mode) }
-  build for i in 0..select(0u, 1u, form > 3.5) { emit Head4(c: hc, nod: hnod, turn: hyaw, tilt: htilt, bl: fbl, br: fbr, tl: ftl, tr: ftr, ll: fll, lr: flr, kl: fkl, kr: fkr, jw: fjw, pf: fpf, er: fer, mode: mode) }
+  build for i in 0..select(0u, 1u, form > 3.5 && form < 4.5) { emit Head4(c: hc, nod: hnod, turn: hyaw, tilt: htilt, bl: fbl, br: fbr, tl: ftl, tr: ftr, ll: fll, lr: flr, kl: fkl, kr: fkr, jw: fjw, pf: fpf, er: fer, mode: mode) }
+  build for i in 0..select(0u, 1u, form > 4.5 && form < 5.5) { emit Head5(c: hc, nod: hnod, turn: hyaw, tilt: htilt, bl: fbl, br: fbr, tl: ftl, tr: ftr, ll: fll, lr: flr, kl: fkl, kr: fkr, jw: fjw, pf: fpf, er: fer, mode: mode) }
+  build for i in 0..select(0u, 1u, form > 5.5) { emit Head6(c: hc, nod: hnod, turn: hyaw, tilt: htilt, bl: fbl, br: fbr, tl: ftl, tr: ftr, ll: fll, lr: flr, kl: fkl, kr: fkr, jw: fjw, pf: fpf, er: fer, mode: mode) }
   build for i in 0..select(0u, 1u, form < 0.5 && fur > 0.5) { head_fur0(hc, hnod, hyaw, htilt, fbl, fbr, ftl, ftr, fll, flr, fkl, fkr, fjw, fpf, fer, 35000.0, 0.0) }
   build for i in 0..select(0u, 1u, form > 0.5 && form < 1.5 && fur > 0.5) { head_fur1(hc, hnod, hyaw, htilt, fbl, fbr, ftl, ftr, fll, flr, fkl, fkr, fjw, fpf, fer, 35000.0, 0.0) }
   build for i in 0..select(0u, 1u, form > 1.5 && form < 2.5 && fur > 0.5) { head_fur2(hc, hnod, hyaw, htilt, fbl, fbr, ftl, ftr, fll, flr, fkl, fkr, fjw, fpf, fer, 35000.0, 0.0) }
   build for i in 0..select(0u, 1u, form > 2.5 && form < 3.5 && fur > 0.5) { head_fur3(hc, hnod, hyaw, htilt, fbl, fbr, ftl, ftr, fll, flr, fkl, fkr, fjw, fpf, fer, 35000.0, 0.0) }
-  build for i in 0..select(0u, 1u, form > 3.5 && fur > 0.5) { head_fur4(hc, hnod, hyaw, htilt, fbl, fbr, ftl, ftr, fll, flr, fkl, fkr, fjw, fpf, fer, 35000.0, 0.0) }
+  build for i in 0..select(0u, 1u, form > 3.5 && form < 4.5 && fur > 0.5) { head_fur4(hc, hnod, hyaw, htilt, fbl, fbr, ftl, ftr, fll, flr, fkl, fkr, fjw, fpf, fer, 35000.0, 0.0) }
+  build for i in 0..select(0u, 1u, form > 4.5 && form < 5.5 && fur > 0.5) { head_fur5(hc, hnod, hyaw, htilt, fbl, fbr, ftl, ftr, fll, flr, fkl, fkr, fjw, fpf, fer, 35000.0, 0.0) }
+  build for i in 0..select(0u, 1u, form > 5.5 && fur > 0.5) { head_fur6(hc, hnod, hyaw, htilt, fbl, fbr, ftl, ftr, fll, flr, fkl, fkr, fjw, fpf, fer, 35000.0, 0.0) }
   let gaze = hturn([cos(0.6 * face_gx(expr)) * cos(0.5 * face_gy(expr)), sin(0.5 * face_gy(expr)), sin(0.6 * face_gx(expr)) * cos(0.5 * face_gy(expr))], hnod, hyaw, htilt)
   emit Eye(c: at_v(at, q_to_body(form_eye(form), hea, hnod, hyaw, htilt, s)), r: form_eye_r(form), pdx: gaze.x, pdy: gaze.y, pdz: gaze.z, mode: mode)
   emit Eye(c: at_v(at, q_to_body([form_eye(form).x, form_eye(form).y, 0.0 - form_eye(form).z], hea, hnod, hyaw, htilt, s)), r: form_eye_r(form), pdx: gaze.x, pdy: gaze.y, pdz: gaze.z, mode: mode)
@@ -376,7 +407,7 @@ pub build fn marrow(at: p3@World, lean: f, sway: f, crouch: f, nod: f, turn: f, 
     knee_l: at_v(at, knee_l), knee_r: at_v(at, knee_r), elbow_l: at_v(at, elb_l), elbow_r: at_v(at, elb_r),
     hand_l: at_v(at, hand_l), hand_r: at_v(at, hand_r), fat: fat, mode: mode)
   emit Coat(pelvis: at_v(at, pel), chest: at_v(at, che), neck: at_v(at, nek), hd: hd,
-    elbow_l: at_v(at, elb_l), elbow_r: at_v(at, elb_r), hand_l: at_v(at, hand_l), hand_r: at_v(at, hand_r), fat: fat, mode: mode)
+    elbow_l: at_v(at, elb_l), elbow_r: at_v(at, elb_r), hand_l: at_v(at, hand_l), hand_r: at_v(at, hand_r), fat: fat, fk: select(select(select(0.0, 0.6, coat > 0.5), 1.2, coat > 1.5), 1.2, coat > 2.5), ek: select(0.0, 1.0, coat > 2.5), mode: mode)
   emit Belt(pelvis: at_v(at, pel), chest: at_v(at, che), fat: fat, mode: mode)
   let tp0 = at_v(at, pel + [-0.055, -0.035, 0.0])
   let tp1 = at_v(at, [-0.150, 0.050, 0.0])
