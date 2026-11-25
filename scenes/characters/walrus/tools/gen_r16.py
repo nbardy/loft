@@ -15,11 +15,12 @@ V = {
  "tq": ((-0.85, 0.26, 0.82), (0.0, 0.22, 0.17), 36.0),
  "face": ((0.12, 0.37, 0.82), (0.0, 0.35, 0.24), 34.0),
 }
-MODS = {"w": (BA, mod.R09MOON, 1.0), "c": (BA, mod.MOON2, 1.0), "d": (BA, mod.R09MOON, 0.8), "b": (BB, mod.R09MOON, 1.0)}
+HEAD = {"o": "h2", "m": "h4m"}
+MODS = {"w": (BA, mod.R09MOON, 1.0), "o": (BA, mod.R09MOON, 1.0), "m": (BA, mod.R09MOON, 1.0), "c": (BA, mod.MOON2, 1.0), "d": (BA, mod.R09MOON, 0.8), "b": (BB, mod.R09MOON, 1.0)}
 CFG = {}
 for k, (b, cfg, qd) in MODS.items():
     CFG[k] = cfg
-    open(f"{OUT}/walrus_{k}.loft", "w").write(mod.module(k, "h4n3", body=b, extras=EX, cfg=cfg, quills=(5, 10), qra=.0020, tusk2=True, qdim=qd))
+    open(f"{OUT}/walrus_{k}.loft", "w").write(mod.module(k, HEAD.get(k, "h4n3"), body=b, extras=EX, cfg=cfg, quills=(5, 10), qra=.0020, tusk2=True, qdim=qd))
 def sc(name, lib, view, parent, what, **kw):
     eye, at, fov = V[view]
     kw.setdefault("tip", 0.34); kw.setdefault("roll", 0.09)
@@ -30,3 +31,6 @@ sc("s3_tq_r09light", "w", "tq", "r15/a_tq", "3a level three-quarter with the r09
 sc("s3_face_r09light", "w", "face", "r14/n3_face", "3b face close-up with the r09 moon and warm fill")
 sc("s4_quills_dim", "d", "r09", "r16/s1_front_r09", "4 as scene 1 with the quills dimmed (tint 0.8, diffuse 0.18)")
 sc("s5_tusks_b", "b", "r09", "r16/s1_front_r09", "5 as scene 1 with tusks B (17 cm, more curve, tips 5 cm apart)")
+sc("s6_oldhead_r09", "o", "r09", "r16/s1_front_r09", "6 the r09 head (first-pass face) with the new quills and tusks A, r09 staging (isolates face shape)")
+sc("s7_midhead_r09", "m", "r09", "r16/s1_front_r09", "7 a middle head: N3 eyes, brow, bosses and pad with a bigger skull (pad 1.24 x skull, not 1.47), r09 staging")
+sc("s8_tq_midhead", "m", "tq", "r16/s3_tq_r09light", "8 the middle head at the level three-quarter camera with the r09 light")

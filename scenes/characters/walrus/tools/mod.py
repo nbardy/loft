@@ -55,7 +55,7 @@ def head_h2(hs):
     let face0 = smin(smin(smin(smin(smin(skull, ledge, {f(.010*hs)}), snout, {f(.015*hs)}), slab, {f(.012*hs)}), chin, {f(.02*hs)}), nose, {f(.01*hs)})
     let face = smin(smin(face0, ridge1, {f(.006*hs)}), ridge2, {f(.006*hs)})
     let hh = smin(smax(smax(face, 0.0 - sock, {f(.006*hs)}), 0.0 - groove, {f(.004*hs)}), lid, {f(.004*hs)})"""
-    return dict(cush_expr=RB("h", (0, -.030, .092), (.092, .034, .034), .030, hs), lines=lines, eye=(.021, .041, .072), nose=(0, .026, .134), tb=(.044, -.038, .108),
+    return dict(slab=((0, -.030, .092), (.062, .004, .004), .030), qxw=.075, cush_expr=RB("h", (0, -.030, .092), (.092, .034, .034), .030, hs), lines=lines, eye=(.021, .041, .072), nose=(0, .026, .134), tb=(.044, -.038, .108),
                 pad_c=(.046, -.030, .092), pad_r=(.048, .034, .034), nose_el=((0, .026, .120), (.021, .012, .013)),
                 cush_el=((.046, -.030, .092), (.053, .036, .036)))
 
@@ -97,19 +97,26 @@ def head_h4(hs, var=0):
     let face0 = smin(smin(smin(smin(skull, ledge, {f(.010*hs)}), bridge, {f(.012*hs)}), slab, {f(.014*hs)}), chin, {f(.02*hs)})
     let face = smin(smin(face0, ridge1, {f(.006*hs)}), ridge2, {f(.006*hs)})
     let hh = smin(smax(smax(smax(face, 0.0 - sock, {f(.006*hs)}), 0.0 - groove, {f(.004*hs)}), 0.0 - nost, {f(.003*hs)}), lid, {f(.004*hs)})"""
-    if var in (1, 2, 3):
+    if var in (1, 2, 3, 4):
         # no beak: the nasal bridge is dropped (1), dropped with a taller domed skull and lower brow (2), or replaced by two nostril bosses (3)
         lines = lines.replace("smin(smin(smin(smin(skull, ledge, " + f(.010*hs) + "), bridge, " + f(.012*hs) + "), slab, " + f(.014*hs) + "), chin, " + f(.02*hs) + ")",
                               "smin(smin(smin(skull, ledge, " + f(.010*hs) + "), slab, " + f(.014*hs) + "), chin, " + f(.02*hs) + ")")
         if var == 2:
             lines = lines.replace(E("h", (0, .044, -.012), (.076, .054, .074), hs), E("h", (0, .050, -.012), (.076, .064, .074), hs))
             lines = lines.replace(f"{v((.006*hs, .064*hs, .040*hs))}@World, {v((.056*hs, .069*hs, .030*hs))}@World", f"{v((.006*hs, .060*hs, .040*hs))}@World, {v((.056*hs, .065*hs, .030*hs))}@World")
-        if var == 3:
+        if var in (3, 4):
             lines = lines.replace("    let face = smin(", "    let boss = smin(" + E("ha", (.016, .012, .090), (.011, .009, .013), hs) + ", " + E("h", (0, .006, .085), (.014, .012, .016), hs) + ", " + f(.006*hs) + ")\n    let face = smin(smin(", 1)
             lines = lines.replace("smin(smin(face0, ridge1, " + f(.006*hs) + "), ridge2, " + f(.006*hs) + ")", "smin(smin(face0, ridge1, " + f(.006*hs) + "), ridge2, " + f(.006*hs) + "), boss, " + f(.008*hs) + ")")
+    eyep = (.034, .047, .052)
+    if var == 4:
+        # a middle head: N3's eyes, brow, bosses and pad, but a bigger skull (0.090 wide against 0.076, so the pad is 1.24 times the skull, not 1.47)
+        lines = lines.replace(E("h", (0, .044, -.012), (.076, .054, .074), hs), E("h", (0, .040, -.012), (.090, .062, .078), hs))
+        lines = lines.replace(E("ha", (.034, .047, .050), (.009, .008, .009), hs), E("ha", (.034, .047, .058), (.009, .008, .009), hs))
+        lines = lines.replace(E("ha", (.034, .0555, .052), (.0105, .0055, .009), hs), E("ha", (.034, .0555, .060), (.0105, .0055, .009), hs))
+        eyep = (.034, .047, .058)
     hi = (SL[1][0] - SL[2], SL[1][1] - SL[2], SL[1][2] - SL[2])
     return dict(cush_expr=RB("h", SL[0], SL[1], SL[2], hs), nose_expr=E("ha", (.016, .004, .097), (.0048, .0032, .009), hs),
-                lines=lines, eye=(.034, .047, .052), tb=(.056, -.052, .084),
+                lines=lines, eye=eyep, tb=(.056, -.052, .084),
                 slab=(SL[0], hi, SL[2]), pad_c=SL[0], pad_r=(.1, .04, .046), nose_el=((0, 0, 0), (1, 1, 1)), cush_el=((0, 0, 0), (1, 1, 1)))
 
 BODY_D = dict(
@@ -141,7 +148,7 @@ BODY_K = dict(
 
 BODY_L = dict(BODY_K, ell=[((0, .10, -.01), (.165, .10, .17)), ((0, .20, -.04), (.13, .14, .13)), ((0, .29, -.035), (.09, .08, .085)), ((0, .095, .045), (.115, .095, .10)), ((.060, .05, -.23), (.06, .042, .115)), ((-.060, .05, -.23), (.06, .042, .115)), ((0, .07, -.16), (.09, .06, .08))])
 
-HEADS = dict(h1=head_h1, h2=head_h2, h3=head_h3, h4=head_h4, h4n1=lambda hs: head_h4(hs, 1), h4n2=lambda hs: head_h4(hs, 2), h4n3=lambda hs: head_h4(hs, 3))
+HEADS = dict(h1=head_h1, h2=head_h2, h3=head_h3, h4=head_h4, h4n1=lambda hs: head_h4(hs, 1), h4n2=lambda hs: head_h4(hs, 2), h4n3=lambda hs: head_h4(hs, 3), h4m=lambda hs: head_h4(hs, 4))
 
 ARMS = """    let ra = [0.13, 0.14 + 0.13 * stamp, 0.36 - 0.05 * stamp]
     let re = [0.17, 0.11 + 0.06 * stamp, 0.17]
@@ -658,7 +665,7 @@ def module(variant, headkey, body=BODY_A, name=None, extras=None, cfg=None, mask
     PORES_TXT = "    let pore = 0.0"
     if quills:
         QR, QC = quills
-        _dx, _dy = .100 * hs / QC, .056 * hs / QR
+        _dx, _dy = hd.get('qxw', .100) * hs / QC, .056 * hs / QR
         PORES_TXT = "\n".join([
             f"    let prj = clamp(floor(({f(-.006*hs)} - h.y) / {f(_dy)}), 0.0, {QR-1}.0)",
             "    let prodd = prj - 2.0 * floor(0.5 * prj)",
@@ -670,7 +677,7 @@ def module(variant, headkey, body=BODY_A, name=None, extras=None, cfg=None, mask
         sl = hd["slab"]
         (pcx, pcy, pcz), (shx, shy, shz), srr = sl
         qt = QUILL_EMIT
-        for k2, v2 in {"QR": str(QR), "QC": str(QC), "QN": str(qn), "QX0": f(.012 * hs), "QXW": f(.100 * hs), "QY0": f(-.006 * hs), "QYH": f(.056 * hs),
+        for k2, v2 in {"QR": str(QR), "QC": str(QC), "QN": str(qn), "QX0": f(.012 * hs), "QXW": f(hd.get("qxw", .100) * hs), "QY0": f(-.006 * hs), "QYH": f(.056 * hs),
                        "SHX": f(shx * hs), "SHY": f(shy * hs), "PCY": f(pcy * hs), "PCZ": f(pcz * hs), "SHZ": f(shz * hs), "SRR": f(srr * hs),
                        "QL0": f(.030), "QL1": f(.034), "QRA": f(qra)}.items():
             qt = qt.replace(f"@@{k2}@@", v2)
