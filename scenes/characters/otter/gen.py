@@ -73,11 +73,14 @@ LOOKS = {  # look: (light fn, film/sky lines, sun direction)
 }
 
 
-def scene(what, parent, pose, view, look="clay", mode=None, lift=0.0, cam_pose=None, extra_use="", extra_build="", extra_kinds="", water=False, sun=None, dist=None, expr_raw=None):
+def scene(what, parent, pose, view, look="clay", mode=None, lift=0.0, cam_pose=None, extra_use="", extra_build="", extra_kinds="", water=False, sun=None, dist=None, expr_raw=None, light_fn=None):
     """One scene. `mode`: -1 clay, 0 beauty, 1..6 a channel; default follows the look."""
     mode = {"clay": -1, "real": 0, "chan": 0, "mask": 0}[look] if mode is None else mode
     light, tone, lsun, imports = LOOKS[look]
     pose = dict(pose)
+    if light_fn:
+        light = light_fn
+        imports = imports + ", " + light_fn
     args_a = ", ".join((expr_raw if (k == "expr" and expr_raw) else f"{pose[k]}") for k in POSE_ORDER if k != "fur")
     fur_v = pose["fur"]
     names = " ".join(k for k in POSE_ORDER if k != "fur") + " mode fur"
@@ -86,7 +89,9 @@ def scene(what, parent, pose, view, look="clay", mode=None, lift=0.0, cam_pose=N
     mat_imports = ", ".join(x for x in imports.split(", ") if x in ("maq_light", "river_sky", "flat_light", "flat_bg", "flat_film", "mask_light", "mask_sky"))
     stdl = "use stdlib::integrators::direct::{sun_sky}\n" if look == "clay" else ""
     flat = "" if look != "clay" else ""
-    use_mat = f"use self::mat::{{{mat_imports}}}\n" if mat_imports else ""
+    if light_fn:
+        mat_imports = ", ".join(x for x in mat_imports.split(", ") if x != "maq_light")
+    use_mat = (f"use self::mat::{{{mat_imports}}}\n" if mat_imports else "") + (f"use self::lights::{{{light_fn}}}\n" if light_fn else "")
     flat_sky_imp = ", flat_sky" if look == "clay" else ""
     return f"""# {what}
 # parent: {parent}
@@ -121,7 +126,7 @@ def write_round(rnd, scenes):
     if out.exists() and rendered:
         sys.exit(f"{out} was rendered: a round is never overwritten")
     out.mkdir(parents=True, exist_ok=True)  # an unrendered round may be rewritten until its sheet is queued
-    for m in ("otter", "parts", "forms", "forms_narrow", "face", "mat", "fur"):
+    for m in ("otter", "parts", "forms", "forms_narrow", "face", "mat", "fur", "lights"):
         if (HERE / f"{m}.loft").exists():
             shutil.copyfile(HERE / f"{m}.loft", out / f"{m}.loft")
     for stem, text in scenes.items():
@@ -303,6 +308,20 @@ def r08():
                          extra_use="use self::face::{face_of}\nuse stdlib::motion::mood::{mood_ferocious}\n", **kw)
     for v in ("side", "front", "q3"):
         s[f"mask_{v}"] = scene(f"FINAL: silhouette test, black figure on white, {v}, to be read at 200 px", "r08/hero_q3", hero, v, "mask")
+    return s
+
+
+LIGHTS = {"a": "camera-side fill x3 (cool)", "b": "bright overcast sky", "c": "fixed front-right neutral fill", "d": "warm lantern-side fill",
+          "e": "strong rim sun and moderate fill", "f": "warm dusk sky and warm kicker"}
+
+
+def r09():
+    s = {}
+    hero = dict(STAGE, fur=2.0)
+    kw = dict(lift=0.065, water=True)
+    for k, name in LIGHTS.items():
+        for v in ("q3", "side"):
+            s[f"li_{k}_{v}"] = scene(f"light {k}: {name}, low sun kept behind, hero {v}", "r08/hero_" + v, hero, v, "real", light_fn=f"li_{k}", **kw)
     return s
 
 

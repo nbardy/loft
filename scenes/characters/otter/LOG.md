@@ -267,3 +267,16 @@ Frame times: hero_front 80.2, expr4 82.4, mask_q3 84.5, mask_front 86.6, mask_si
   apart from the smirk in q3; the threat tile (mood) is not obviously a threat at full-figure size. "Frame times 80 to 100": held for most tiles (hero_side 134 and
   hero_face 155 are higher because strands fill the frame).
 r08/hero_face, hero_q3, hero_side, mask_side: kept as the final stills.
+
+# Second pass (r09 on): the owner's fixes, in order: light, face details, coat, real timings
+
+## r09: light
+Why: the full-figure tiles of r08 are nearly black (low warm key from behind lights only edges; the fill is 0.5 x 1.5 from the view side and the sky
+dome is dim; albedos 0.05 to 0.15). Keep the back light (owner-voted) and fan out the fill: six lighting functions (mklights.py): a camera-side
+fill x3 cool; b bright overcast sky x2.4; c fixed front-right neutral fill; d warm lantern-side fill; e strong rim sun with moderate fill; f warm dusk
+sky and a warm kicker. Each on hero q3 and side (12 tiles).
+Prediction (before the render): the camera-side fill (a) makes the coat, belt and paws readable but flattens the back-light mood; the overcast sky (b)
+gives the most even exposure but loses the rim; the fixed front-right fill (c) models the face best at q3 and keeps a rim; the lantern fill (d) is the
+most atmospheric (warm cheek and coat on his left, a cool back) but lights the figure unevenly (the near side stays dark); the strong rim (e) alone
+fails (front still dark); the warm dusk sky (f) reads warm brown overall, brown water. I expect c or a plus c to win; the mustard patch to read in
+a, c and f at 600 px and the eye in c. Frame times unchanged (about 85 to 135 ms; the light function adds 1 sample, a negligible cost).
