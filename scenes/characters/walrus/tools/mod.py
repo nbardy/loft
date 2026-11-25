@@ -162,6 +162,54 @@ MOON3 = dict(MOON, sun_dir=(0.55, 0.60, 0.45), sun_col=(1.00, 1.30, 1.70), zen=(
 DUSK = dict(light="night", sun_dir=(-0.80, 0.18, -0.55), sun_col=(2.4, 1.15, 0.45), zen=(0.060, 0.12, 0.22), hor=(0.45, 0.28, 0.20),
             lamp_dir=(-0.55, -0.15, 0.80), lamp_col=(0.45, 0.26, 0.10))
 
+TUSKS_OLD = r'''  # tusks: a curved capsule chain each, hanging down from the head's pose. Right: ivory with a brass ferrule on the tip.
+  # Left: chipped short, a mismatched tarnished cap partway down.
+  build for s in 0..2 {
+    let sx = select(-1.0, 1.0, s == 1)
+    let b = hq([sx * @@TBX@@, @@TBY@@, @@TBZ@@], tip, roll)
+    let len = @@TL@@ * select(1.0, 0.92, s == 0)
+    let m1 = b + [sx * 0.28 * @@TX@@, 0.0 - 0.28 * len, 0.40 * @@TZ@@]
+    let m2 = b + [sx * 0.62 * @@TX@@, 0.0 - 0.56 * len, 0.76 * @@TZ@@]
+    let m3 = b + [sx * 0.90 * @@TX@@, 0.0 - 0.86 * len, 0.96 * @@TZ@@]
+    let t = b + [sx * @@TX@@, 0.0 - len, @@TZ@@]
+    emit Rod(a: wld(at, yaw, b), b: wld(at, yaw, m1), r: 0.0170, mat: 0.0)
+    emit Rod(a: wld(at, yaw, m1), b: wld(at, yaw, m2), r: 0.0145, mat: 0.0)
+    emit Rod(a: wld(at, yaw, m2), b: wld(at, yaw, m3), r: select(0.0125, 0.0135, s == 0), mat: select(0.0, 2.0, s == 0))
+    emit Rod(a: wld(at, yaw, m3), b: wld(at, yaw, t), r: select(0.0115, 0.0095, s == 0), mat: select(0.0, 1.0, s == 1))
+  }
+'''
+TUSK_EMIT = r'''  # tusks: thick ivory cones from under the pad, close together, widest at the root, tapering to a blunt point, hanging mostly down,
+  # curving gently (a sine bulge forward, back at the tip) with the tips a little apart; eight tapered segments each.
+  # Right: a small brass cap on the last eighth. Left: chipped 8 percent shorter, a small tarnished cap on the last eighth.
+  build for s in 0..2 {
+    let sx = select(-1.0, 1.0, s == 1)
+    let b = hq([sx * @@TBX@@, @@TBY@@, @@TBZ@@], tip, roll)
+    let len = @@TL@@ * select(1.0, 0.92, s == 0)
+    build for k in 0..8 {
+      let s0 = f32(k) / 8.0
+      let s1 = f32(k + 1) / 8.0
+      let p0 = b + [sx * @@TX@@ * s0 * s0, 0.0 - len * s0, @@TZ@@ * sin(3.14159 * s0)]
+      let p1 = b + [sx * @@TX@@ * s1 * s1, 0.0 - len * s1, @@TZ@@ * sin(3.14159 * s1)]
+      let capk = select(0.0, 0.0007, k == 7)
+      emit Tusk(a: wld(at, yaw, p0), b: wld(at, yaw, p1), ra: @@TR0@@ * (1.0 - 0.80 * s0) + capk, rb: @@TR0@@ * (1.0 - 0.80 * s1) + capk, mat: select(0.0, select(1.0, 2.0, s == 0), k == 7))
+    }
+  }
+'''
+TUSK_KIND = r'''# Tusk segment: a tapered ivory cone, warm and satin (rough 0.55, albedo 0.40), with a small brass or tarnished cap on its last eighth.
+pub kind Tusk @World (a: p3@World, b: p3@World, ra: m, rb: m, mat: f) {
+  visible(ro, rd) = ray_round_cone(ro, rd, a, b, ra, rb)
+  trace(p) = capsule(p, a, b, ra)
+  material(p, n) {
+    let k = floor(mat + 0.5)
+    let alb = select(select([0.40, 0.32, 0.21], [0.75, 0.50, 0.20], k > 0.5), [0.38, 0.26, 0.12], k > 1.5)
+    let rough = select(0.55, 0.45, k > 0.5)
+    let metal = select(0.0, 1.0, k > 0.5)
+    let mid = k + 3.0
+    # FINAL
+    ggx(alb, rough, metal) + sheen(alb * 0.25, 0.6) + emit_lobe(alb * lamp_glow(p, n))
+  }
+}
+'''
 FIBRE = r'''# Fibre lighting (after the whisker study): two shifted highlights along the quill's own axis, dark roots, light through it,
 # and a soft knee so a lobe never returns more than 1 / 1.2 and a back-lit bundle cannot clip to white.
 lobe fibre(root: rgb, tip: rgb, axis: rgb, u: f, thin: f, sun: rgb, mat: v4, n: rgb, v: rgb, l: rgb) {
@@ -495,21 +543,7 @@ pub build fn odd(at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: f) {
     let e = hq([sx * @@EYEX@@, @@EYEY@@, @@EYEZ@@], tip, roll)
     emit Bead(c: wld(at, yaw, e), r: @@EYER@@)
   }
-  # tusks: a curved capsule chain each, hanging down from the head's pose. Right: ivory with a brass ferrule on the tip.
-  # Left: chipped short, a mismatched tarnished cap partway down.
-  build for s in 0..2 {
-    let sx = select(-1.0, 1.0, s == 1)
-    let b = hq([sx * @@TBX@@, @@TBY@@, @@TBZ@@], tip, roll)
-    let len = @@TL@@ * select(1.0, 0.92, s == 0)
-    let m1 = b + [sx * 0.28 * @@TX@@, 0.0 - 0.28 * len, 0.40 * @@TZ@@]
-    let m2 = b + [sx * 0.62 * @@TX@@, 0.0 - 0.56 * len, 0.76 * @@TZ@@]
-    let m3 = b + [sx * 0.90 * @@TX@@, 0.0 - 0.86 * len, 0.96 * @@TZ@@]
-    let t = b + [sx * @@TX@@, 0.0 - len, @@TZ@@]
-    emit Rod(a: wld(at, yaw, b), b: wld(at, yaw, m1), r: 0.0170, mat: 0.0)
-    emit Rod(a: wld(at, yaw, m1), b: wld(at, yaw, m2), r: 0.0145, mat: 0.0)
-    emit Rod(a: wld(at, yaw, m2), b: wld(at, yaw, m3), r: select(0.0125, 0.0135, s == 0), mat: select(0.0, 2.0, s == 0))
-    emit Rod(a: wld(at, yaw, m3), b: wld(at, yaw, t), r: select(0.0115, 0.0095, s == 0), mat: select(0.0, 1.0, s == 1))
-  }
+@@TUSKS@@
   # claws: dark horn rods on each toe
   build for s in 0..2 {
     let pw = select(0.0 - 1.0, 1.0, s == 1)
@@ -563,7 +597,7 @@ pub fn night(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
 # A scene lists these kinds in its own schedule (the engine cannot export a kind group, see LOG Engine gaps).
 '''
 
-def module(variant, headkey, body=BODY_A, name=None, extras=None, cfg=None, mask=False, chan=None, quills=None, micro=0.0, grooves=True, qra=.0020):
+def module(variant, headkey, body=BODY_A, name=None, extras=None, cfg=None, mask=False, chan=None, quills=None, micro=0.0, grooves=True, qra=.0020, tusk2=False):
     cfg = cfg or DAY
     hs = body["hs"]
     hd = HEADS[headkey](hs)
@@ -609,6 +643,12 @@ def module(variant, headkey, body=BODY_A, name=None, extras=None, cfg=None, mask
             f"    let gr2 = {E('qa', (.130, .125, .105), (.004, .040, .040))}",
             "    let grooves = smin(smin(smin(gv1, gv2, 0.004), gv3, 0.004), smin(gr, gr2, 0.004), 0.004)"])
     MICRO_TXT = f"{micro:.4f} * sin(q.x * 120.0 + q.z * 60.0) * sin(q.y * 100.0 - q.z * 80.0)" if micro else "0.0"
+    TUSKS_TXT = TUSKS_OLD
+    if tusk2:
+        TUSKS_TXT = TUSK_EMIT
+        ex["kinds"] = ex["kinds"] + "\n" + TUSK_KIND
+        ex["sched"] = ex["sched"] + ["Tusk"]
+        hd = dict(hd, tb=(body.get("tbx", .028), hd["tb"][1], hd["tb"][2]))
     qn = 0
     PORES_TXT = "    let pore = 0.0"
     if quills:
@@ -639,8 +679,8 @@ def module(variant, headkey, body=BODY_A, name=None, extras=None, cfg=None, mask
         "BADGE": "\n".join(badge),
         "CDOME": E("h", (0, .109, -.018), (.062, .030, .060), hs), "CBAND": E("h", (0, .094, -.018), (.066, .016, .064), hs),
         "PLC": v((0, .1195 * hs, .0385 * hs)), "PLRAD": f(.0165 * hs), "PLT": f(.003 * hs), "PKZ": f(.048 * hs), "PKC": v((0, .092 * hs, .048 * hs)), "PKH": v((.046 * hs, 0.0, .026 * hs)), "PKR": f(.004 * hs), "BANDY": f(.102 * hs),
-        "ROLLS": "\n".join(f"    let rl{i+1} = {E('q', c, r)}" for i, (c, r) in enumerate([((0, .262, .048), (.100, .015, .070)), ((0, .236, .051), (.105, .016, .075)), ((0, .208, .050), (.110, .016, .080))])),
-        "BRISTLES": BRISTLE_TXT, "PORES": PORES_TXT, "GROOVES": GROOVES_TXT, "MICRO": MICRO_TXT, "QN": str(qn), "SUNDIR": v(cfg["sun_dir"]), "GLOWK": f(cfg.get("glow", 1.0)),
+        "ROLLS": "\n".join(f"    let rl{i+1} = {E('q', c, r)}" for i, (c, r) in enumerate([((0, .262, .048), (.082, .015, .070)), ((0, .236, .051), (.088, .016, .075)), ((0, .208, .050), (.092, .016, .080))])),
+        "TUSKS": TUSKS_TXT, "TR0": f(body.get("tr0", .022)), "BRISTLES": BRISTLE_TXT, "PORES": PORES_TXT, "GROOVES": GROOVES_TXT, "MICRO": MICRO_TXT, "QN": str(qn), "SUNDIR": v(cfg["sun_dir"]), "GLOWK": f(cfg.get("glow", 1.0)),
         "ARMS": ARMS, "EXTRA_KINDS": ex["kinds"], "EXTRA_EMITS": ex["emits"],
         "KINDS": ", ".join(["Hide", "Cap", "Rod", "Bead", "Floor"] + ex["sched"]),
         "GROUND": ex["ground_emit"] or "  emit Floor()", "DESK": ex.get("desk", "") or "  let unused = stamp",
@@ -724,16 +764,16 @@ schedule Main {{
   tonemap_aces(ColorHdr, sky: sky_color)
 }}
 '''
-def kinds_of(extras=None, body=None, quills=False):
+def kinds_of(extras=None, body=None, quills=False, tusk2=False):
     ex = extras(body or BODY_A, 1.0, HEADS["h1"](1.0)) if extras else dict(sched=[], desk="")
-    ks = ["Hide", "Cap", "Rod", "Bead"] + (["Quill"] if quills else []) + ([] if "Pier" in ex["sched"] else ["Floor"]) + ex["sched"]
+    ks = ["Hide", "Cap", "Rod", "Bead"] + (["Quill"] if quills else []) + (["Tusk"] if tusk2 else []) + ([] if "Pier" in ex["sched"] else ["Floor"]) + ex["sched"]
     cs = ["Hide", "Cap"] + [k for k in ex["sched"] if k in ("Coat", "Props")]
     return ks, cs, bool(ex.get("desk"))
 
-def scene(what, parent, mod, eye, at, fov=36.0, yaw=0.0, tip=0.30, roll=0.07, stamp=0.0, whistle=0.8, extras=None, cfg=None, quills=False):
+def scene(what, parent, mod, eye, at, fov=36.0, yaw=0.0, tip=0.30, roll=0.07, stamp=0.0, whistle=0.8, extras=None, cfg=None, quills=False, tusk2=False):
     cfg = cfg or DAY
     light = cfg.get('light', 'sun_sky')
-    ks, cs, hasdesk = kinds_of(extras, quills=quills)
+    ks, cs, hasdesk = kinds_of(extras, quills=quills, tusk2=tusk2)
     return SCENE.format(what=what, parent=parent, mod=mod, eye=v(eye), at=v(at), fov=f"{fov:.1f}", yaw=f(yaw), tip=f(tip),
                         roll=f(roll), stamp=f(stamp), whistle=f(whistle), kinds=", ".join(ks), casters=", ".join(cs),
                         desk="desk, " if hasdesk else "", deskcall="  desk([0.0, 0.0, 0.0]@World, yaw_d, stamp_d)\n".replace("yaw_d", f(yaw)).replace("stamp_d", f(stamp)) if hasdesk else "",
