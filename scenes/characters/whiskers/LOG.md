@@ -150,3 +150,19 @@ and b_land 90 to 150 ms (patch rows with bounds for the fall; the Pelt now deriv
 Warmed: r07/snort 250 to 350, r07/comb 80 to 120, r07/looped 110 to 150, r07/rest 110 to 150, r07/b_rows 350 to 600, r07/b_patch 45 to
 90, r08/clip_ball2 120 to 250 (median). Clips: muzzle3 snort at 0.25 s then settle (nothing moving after 1.5 s); ball2: fall 0.20 to 0.30 s, landing
 squash at 0.34 s, hop of 3 mm, second landing 0.36 s, strands lag and settle by about 1.0 s.
+
+r07 result (sheet waited 4 h 5 min). Cold frames: muzzle rest 92 ms, snort 185, comb 99, looped 124; ball b_rows (10.4k strand rows) 288,
+b_patch (one row per chart cell, same coat) 89; the channel tiles 78 to 102. Predictions: rest 100 to 130 missed low (92), snort
+180 to 260 hit (185), comb 70 to 120 hit (99), looped 100 to 160 hit (124), b_rows 280 to 380 hit (288), b_patch 70 to 140 hit (89).
+Picture, wrong things first. Muzzle: still a hay-coloured moustache at thumbnail size; the left bundle is still nearly white where the
+sun is behind it (the glow term fell to 60 percent but the patch is still over 30 px at luma above 0.8: this fails the done criterion on
+the left side); the pores are now too big and too dark (a row of black dots on the pad); the pad is a hump with two nostril dots and now a
+cleft. Right: the spread worked (ivory, amber and dark quills side by side, a few long outliers, different thickness), the quills
+cross, and the pad lattice makes the roots read as rooted. Ball: right: b_patch and b_all read as a soft pelt with a fuzzy edge, no
+leopard print; b_all (saturated diffuse, exp depth, core, soft sun) is the best: the least spotty and the deepest. Wrong: the pale tufts still
+show as lighter dashes over the dark undercoat on b_patch. Channels now differ: flow runs cyan (left) to magenta (right) along the comb,
+depth is white tips on black roots, clump is random colour per clump. Wrong: b_wet shows the clump channel, not black (chan 4 passes the
+chan > 2.5 test; there is no fourth branch): the wetness tile is mislabelled, kept as a record. r07/rest: kept (best muzzle look).
+r07/snort, comb, looped: kept as cost measurements. r07/m_all: rejected (no visible gain over rest on thick quills). r07/m_flow, m_depthc,
+m_clump: kept (channel sheet for the muzzle). r07/b_patch, b_rows: kept (cost pair). r07/b_all: kept, the best ball look. r07/b_flow,
+b_depthc, b_clump: kept. r07/b_wet: rejected (bug).
