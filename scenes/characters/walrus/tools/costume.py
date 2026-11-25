@@ -56,7 +56,7 @@ pub kind Coat @World (at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: 
 {gb}
     # a few big folds: two long sines in the shell, amplitude 4 mm so the bound stays near 1
     let outer = {gs} + 0.004 * sin(q.x * 21.0 + q.y * 8.0) + 0.003 * sin(q.y * 17.0 - q.z * 11.0 + 1.3)
-    let hem = {hem:.4f} + 0.010 * sin(q.x * 34.0) + 0.008 * sin(q.z * 27.0 + 1.0)
+    let hem = {hem:.4f} + 0.005 * sin(q.x * 34.0) + 0.004 * sin(q.z * 27.0 + 1.0)
     let cut = {E("h", (0, 0.0, 0.03), (.092, .100, .11), hs)}
     let opening = {E("q", (0, .14, .19), (open_x, .20, .14))}
     let shell = smax(smax(smax(outer, hem - q.y, 0.012), 0.0 - opening, 0.012), 0.0 - cut, 0.012)
@@ -65,24 +65,28 @@ pub kind Coat @World (at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: 
     let collar = smax(smax(col_o, 0.0 - col_i, 0.006), q.z - 0.035, 0.012)
     let wr = [re.x + (ra.x - re.x) * 0.6, re.y + (ra.y - re.y) * 0.6, re.z + (ra.z - re.z) * 0.6]
     let wl = [le.x + (la.x - le.x) * 0.6, le.y + (la.y - le.y) * 0.6, le.z + (la.z - le.z) * 0.6]
-    let slr = smin(capsule(pw, [0.19, 0.15, 0.04]@World, [re.x, re.y, re.z]@World, 0.074), capsule(pw, [re.x, re.y, re.z]@World, [wr.x, wr.y, wr.z]@World, 0.058), 0.03)
-    let sll = smin(capsule(pw, [0.0 - 0.19, 0.15, 0.04]@World, [le.x, le.y, le.z]@World, 0.074), capsule(pw, [le.x, le.y, le.z]@World, [wl.x, wl.y, wl.z]@World, 0.058), 0.03)
+    let ndr = normalize([wr.x - re.x, wr.y - re.y, wr.z - re.z])
+    let ndl = normalize([wl.x - le.x, wl.y - le.y, wl.z - le.z])
+    let slr = smax(smin(capsule(pw, [0.19, 0.15, 0.04]@World, [re.x, re.y, re.z]@World, 0.064), capsule(pw, [re.x, re.y, re.z]@World, [wr.x, wr.y, wr.z]@World, 0.050), 0.03), dot([q.x - wr.x, q.y - wr.y, q.z - wr.z], ndr), 0.004)
+    let sll = smax(smin(capsule(pw, [0.0 - 0.19, 0.15, 0.04]@World, [le.x, le.y, le.z]@World, 0.064), capsule(pw, [le.x, le.y, le.z]@World, [wl.x, wl.y, wl.z]@World, 0.050), 0.03), dot([q.x - wl.x, q.y - wl.y, q.z - wl.z], ndl), 0.004)
 {finish}
   }}
   material(p, n) {{
     let q = loc(p, at, yaw)
     let g = vnoise([p.x * 90.0, p.y * 90.0, p.z * 90.0])
     # cracks along the folds: thin dark lines where a low-frequency noise crosses 0.5
-    let fold = vnoise([q.x * 9.0, q.y * 22.0, q.z * 9.0])
-    let crack = 1.0 - smoothstep(0.0, 0.035, abs(fold - 0.5))
-    let low = 1.0 - smoothstep(0.10, 0.16, q.y)
+    let fold = vnoise([q.x * 5.0, q.y * 26.0, q.z * 5.0])
+    let crack = 0.5 * (1.0 - smoothstep(0.0, 0.02, abs(fold - 0.5)))
+    let low = 1.0 - smoothstep(0.075, 0.125, q.y)
     let base = [0.022, 0.038, 0.034] * (0.75 + 0.5 * g) * (1.0 - 0.5 * crack)
-    let alb = mix(base, [0.012, 0.022, 0.022], low)
-    let rough = mix(0.78, 0.30, low)
+    let seam = (1.0 - smoothstep(0.0, 0.004, abs(q.x))) * select(0.0, 1.0, q.z < 0.0)
+    let belt = (1.0 - smoothstep(0.0, 0.006, abs(q.y - 0.165))) * select(0.0, 1.0, q.z < 0.04)
+    let alb = mix(mix(base, [0.012, 0.022, 0.022], low), [0.006, 0.010, 0.010], max(seam, belt))
+    let rough = mix(0.82, 0.32, low)
     let wet = low
     let mid = 12.0
     # FINAL
-    ggx(alb, rough, 0.0) + coat(0.6 * wet, 0.35) + sheen(alb * 0.5, 0.45)
+    ggx(alb, rough, 0.0) + coat(0.4 * wet, 0.4) + sheen(alb * 0.5, 0.45)
   }}
 ''' + "}\n")
             sched.append("Coat")
@@ -103,13 +107,14 @@ pub kind Coat @World (at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: 
             # key chain across the belly, ring, keys
             pts = []
             for i in range(9):
-                x = -.095 + .19 * i / 8
-                y = .205 - .060 * (1 - (x / .095) ** 2)
+                t_ = i / 8
+                x = -.095 + .19 * t_
+                y = .215 - .075 * t_ - .045 * math.sin(math.pi * t_)
                 z = surface(sd, x, y) + .004
                 pts.append([x, y, z])
             for a, b in zip(pts, pts[1:]):
                 emits.append(rod(a, b, .0017, 4.0))
-            cx, cy, cz = pts[4]
+            cx, cy, cz = pts[6]
             ring = [[cx + .012 * math.cos(t), cy - .018 + .012 * math.sin(t), cz + .003] for t in [2 * math.pi * i / 10 for i in range(11)]]
             for a, b in zip(ring, ring[1:]):
                 emits.append(rod(a, b, .0015, 4.0))
@@ -140,8 +145,8 @@ pub kind Props @World (at: p3@World, yaw: f, stamp: f) {
     let cov = round_box(q - [0.03, 0.0875, 0.37], [0.128, 0.0045, 0.088], 0.002)
     let pages = round_box(q - [0.03, 0.0945, 0.37], [0.118, 0.0035, 0.079], 0.001)
     let pad = round_box(q - [-0.085, 0.1015, 0.425], [0.030, 0.006, 0.022], 0.003)
-    let sb = round_box(q - [0.15, 0.1065, 0.30], [0.020, 0.006, 0.016], 0.002)
-    let sh = round_box(q - [0.15, 0.1195, 0.30], [0.011, 0.014, 0.011], 0.004)
+    let sb = round_box(q - [0.15, 0.1065, 0.30], [0.028, 0.006, 0.022], 0.002)
+    let sh = round_box(q - [0.15, 0.1285, 0.30], [0.018, 0.022, 0.018], 0.005)
     min(min(min(crate, cov), min(pages, pad)), min(sb, sh))
   }
   material(p, n) {
@@ -150,20 +155,20 @@ pub kind Props @World (at: p3@World, yaw: f, stamp: f) {
     let crate = round_box(q - [0.03, 0.0425, 0.37], [0.15, 0.0425, 0.10], 0.006)
     let cov = round_box(q - [0.03, 0.0875, 0.37], [0.128, 0.0045, 0.088], 0.002)
     let pad = round_box(q - [-0.085, 0.1015, 0.425], [0.030, 0.006, 0.022], 0.003)
-    let sb = round_box(q - [0.15, 0.1065, 0.30], [0.020, 0.006, 0.016], 0.002)
+    let sb = round_box(q - [0.15, 0.1065, 0.30], [0.028, 0.006, 0.022], 0.002)
     let wood = [0.085, 0.058, 0.036] * (0.7 + 0.6 * g) * (0.75 + 0.25 * sin(q.x * 150.0 + 3.0 * g))
     let leather = [0.030, 0.020, 0.014]
-    let paper = [0.52, 0.47, 0.36] * (0.9 + 0.2 * g) * (0.8 + 0.2 * smoothstep(0.0, 0.01, abs(q.x - 0.03)))
+    let paper = [0.36, 0.32, 0.24] * (0.9 + 0.2 * g) * (0.8 + 0.2 * smoothstep(0.0, 0.01, abs(q.x - 0.03)))
     let inkpad = [0.012, 0.012, 0.030]
     let rubber = [0.020, 0.018, 0.018]
     var c = paper
     c = select(c, leather, abs(cov) < 0.0015 && n.y < 0.5)
     c = select(c, wood, crate < 0.0015)
     c = select(c, inkpad, pad < 0.0015)
-    c = select(c, wood * 0.8, q.y > 0.1135 && abs(q.x - 0.15) < 0.012 && abs(q.z - 0.30) < 0.012)
+    c = select(c, wood * 0.8, q.y > 0.112 && abs(q.x - 0.15) < 0.019 && abs(q.z - 0.30) < 0.019)
     c = select(c, rubber, sb < 0.0015)
     let alb = c
-    let rough = 0.85
+    let rough = select(0.9, 0.55, abs(cov) < 0.0015)
     let mid = select(select(13.0, 14.0, c.x > 0.3), 11.0, abs(cov) < 0.0015 && n.y < 0.5)
     # FINAL
     ggx(alb, rough, 0.0) + sheen(alb * 0.3, 0.6)
@@ -184,7 +189,7 @@ pub kind Pier @World () {
     let g = vnoise([p.x * 14.0, pl * 3.0, p.z * 14.0])
     let seam = smoothstep(0.0, 0.06, fz) * (1.0 - smoothstep(0.94, 1.0, fz))
     let wood = [0.060, 0.052, 0.046] * (0.7 + 0.6 * hp) * (0.6 + 0.8 * g)
-    let ice = smoothstep(0.50, 0.72, vnoise([p.x * 9.0 + 3.0, 0.0, p.z * 11.0]) + 0.22 * (hp - 0.5))
+    let ice = smoothstep(0.55, 0.75, vnoise([p.x * 4.0 + 3.0, pl * 5.0, p.z * 30.0]) + 0.20 * (hp - 0.5) + 0.25 * (1.0 - seam))
     let alb = mix(wood, [0.42, 0.50, 0.58], ice * seam) * (0.35 + 0.65 * seam)
     let rough = mix(0.85, 0.55, ice * seam)
     let mid = select(16.0, 17.0, ice * seam > 0.5)
@@ -199,7 +204,7 @@ pub kind Water @World () {
   material(p, n) {
     let w = vnoise([p.x * 7.0, 0.0, p.z * 7.0]) + 0.5 * vnoise([p.x * 19.0, 3.0, p.z * 17.0])
     let alb = [0.012, 0.022, 0.030] * (0.7 + 0.6 * w)
-    let rough = 0.45
+    let rough = 0.6
     let mid = 18.0
     # FINAL
     ggx(alb, rough, 0.0)
