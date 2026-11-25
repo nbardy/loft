@@ -1,0 +1,241 @@
+# The Long Verdict, version 2: rebuilt from its silhouette. A hunched, hooded heron: shoulders high and wide, head pushed forward of
+# them on a folded S neck, a dagger bill hanging down and forward clear of the chest, a hood peak and a crest above the head, a
+# wedge of cloak ending in separate ragged strips, thin legs and big feet. Fig: x forward, y up from the post top, z to her left.
+# `heron(...)` emits the figure as small kinds (each with its own bound); every field part is a capsule or sphere (Lipschitz 1).
+use stdlib::sdf::solid::{smin, sphere, box_sdf, capsule}
+use stdlib::geometry::analytic::{ray_ground}
+use stdlib::materials::bsdf::{lambert, sheen, ggx, emit_lobe}
+use stdlib::noise::value::{vnoise, fbm2, hash3}
+
+space Fig
+
+const POST_CLAY = [0.30, 0.28, 0.26]
+const MIST = [0.52, 0.58, 0.58]
+const WATER_CLAY = [0.16, 0.17, 0.17]
+
+fn cap(q: rgb, a: rgb, b: rgb, r: f) -> f {
+  capsule([q.x, q.y, q.z]@World, [a.x, a.y, a.z]@World, [b.x, b.y, b.z]@World, r)
+}
+
+# Pose by one number, hunch: 0 is the upright executioner, 1.5 the deepest hunch. It raises and widens the shoulders and pushes
+# the head forward and down.
+fn sy(hunch: f) -> f = 0.300 + 0.010 * hunch
+fn sw(hunch: f) -> f = 0.046 + 0.010 * hunch
+fn head_c(hunch: f) -> rgb = [0.045 + 0.050 * hunch, 0.430 - 0.030 * hunch, 0.0]
+
+# The neck: a cubic from the chest up and back over the shoulders, then forward and down to the head (an S folded on itself).
+fn neck_at(hunch: f, t: f) -> rgb {
+  let hc = head_c(hunch)
+  let p0 = [0.020, sy(hunch) - 0.010, 0.0]
+  let p1 = [-0.040 - 0.010 * hunch, sy(hunch) + 0.050, 0.0]
+  let p2 = [-0.030, hc.y + 0.040, 0.0]
+  let u = 1.0 - t
+  p0 * (u * u * u) + p1 * (3.0 * u * u * t) + p2 * (3.0 * u * t * t) + hc * (t * t * t)
+}
+
+# The cloak body: a wedge widest at the shoulders. Each band is a capsule laid along z, so it is round in side view and wide in front.
+fn body_d(f: rgb, hunch: f) -> f {
+  let w = sw(hunch)
+  let shoulders = cap(f, [-0.012 - 0.010 * hunch, sy(hunch), 0.0 - w], [-0.012 - 0.010 * hunch, sy(hunch), w], 0.036)
+  let mid = cap(f, [-0.012, 0.215, 0.0 - (w - 0.008)], [-0.012, 0.215, w - 0.008], 0.034)
+  let low = cap(f, [-0.006, 0.140, -0.044], [-0.006, 0.140, 0.044], 0.031)
+  let hem = cap(f, [-0.004, 0.108, -0.041], [-0.004, 0.108, 0.041], 0.029)
+  let hump = cap(f, [-0.050 - 0.025 * hunch, sy(hunch) - 0.005, 0.0], [-0.035, 0.185, 0.0], 0.032)
+  max(smin(smin(smin(shoulders, mid, 0.03), smin(low, hem, 0.03), 0.03), hump, 0.03), 0.088 - f.y)
+}
+
+# The hood: a dome behind and round the head, with a peak that droops backward, and a crest of three plumes breaking the outline.
+fn hood_d(f: rgb, hunch: f) -> f {
+  let hc = head_c(hunch)
+  let dome = length([f.x - hc.x + 0.024, f.y - hc.y - 0.004, f.z * 0.85]) - 0.040
+  let p1 = cap(f, [hc.x - 0.030, hc.y + 0.030, 0.0], [hc.x - 0.062, hc.y + 0.052, 0.0], 0.020)
+  let p2 = cap(f, [hc.x - 0.062, hc.y + 0.052, 0.0], [hc.x - 0.092, hc.y + 0.046, 0.0], 0.012)
+  let p3 = cap(f, [hc.x - 0.092, hc.y + 0.046, 0.0], [hc.x - 0.115, hc.y + 0.030, 0.0], 0.006)
+  let collar = length([f.x - 0.002, f.y - sy(hunch) - 0.018, f.z * 0.75]) - 0.044
+  smin(smin(dome, smin(p1, smin(p2, p3, 0.01), 0.012), 0.012), collar, 0.02)
+}
+
+# One leg: thin tibia, a knob at the joint, a long tarsus, three forward toes and one back, big for the body.
+fn leg_d(q: rgb) -> f {
+  var d = cap(q, [0.0, 0.130, 0.0], [-0.006, 0.058, 0.0], 0.0058)
+  d = min(d, length(q - [-0.006, 0.058, 0.0]) - 0.0075)
+  d = min(d, cap(q, [-0.006, 0.058, 0.0], [0.010, 0.0055, 0.0], 0.0050))
+  for i in 0..3 {
+    let th = (f32(i) - 1.0) * 0.55
+    d = min(d, cap(q, [0.010, 0.005, 0.0], [0.010 + 0.052 * cos(th), 0.0030, 0.052 * sin(th)], 0.0042))
+  }
+  min(d, cap(q, [0.010, 0.005, 0.0], [-0.022, 0.0030, 0.0], 0.0038))
+}
+# legs 1: one leg under the middle; 2: a leg at each side.
+fn legs_d(f: rgb, legs: f) -> f {
+  let one = leg_d(f)
+  let a = leg_d([f.x, f.y, f.z - 0.022])
+  let b = leg_d([f.x, f.y, f.z + 0.022])
+  select(one, min(a, b), legs > 1.5)
+}
+
+# The head in its own frame (x along the bill, y the crown, z across): a small flat skull, a brow, a thin tall bill, the eye.
+fn head_parts(hq: rgb, yq: rgb) -> f {
+  let hz = [hq.x, hq.y, abs(hq.z)]
+  let sk = [hq.x, hq.y * 1.05, hq.z]
+  let skull = cap(sk, [-0.014, 0.0, 0.0], [0.012, 0.0, 0.0], 0.0200)
+  let brow = length(hz - [0.010, 0.011, 0.011]) - 0.0090
+  let bq = [hq.x, hq.y * 0.72, hq.z]
+  let b1 = cap(bq, [0.016, 0.0, 0.0], [0.070, 0.0, 0.0], 0.0096)
+  let b2 = cap(bq, [0.070, 0.0, 0.0], [0.125, 0.0, 0.0], 0.0070)
+  let b3 = cap(bq, [0.125, 0.0, 0.0], [0.170, 0.0, 0.0], 0.0048)
+  let b4 = cap(bq, [0.170, 0.0, 0.0], [0.205, 0.0, 0.0], 0.0026)
+  let bill = smin(smin(b1, b2, 0.006), smin(b3, b4, 0.004), 0.006)
+  let eye = length(hz - [0.011, 0.004, 0.0140]) - 0.0090
+  min(smin(smin(skull, brow, 0.01), bill, 0.012), eye)
+}
+fn head_d(f: rgb, hq: rgb, yq: rgb, hunch: f) -> f {
+  var d = 1.0
+  for i in 0..6 {
+    let t0 = f32(i) / 6.0
+    let t1 = f32(i + 1) / 6.0
+    d = smin(d, cap(f, neck_at(hunch, t0), neck_at(hunch, t1), mix(0.0180, 0.0125, 0.5 * (t0 + t1))), 0.008)
+  }
+  smin(d, head_parts(hq, yq), 0.006)
+}
+
+fn head_frame(pose: xf@Fig>World, p: p3@World, hunch: f, look: rad, pitch: rad) -> rgb {
+  let q = inv(pose) * p
+  let hc = head_c(hunch)
+  map hd = q |> move([0.0 - hc.x, 0.0 - hc.y, 0.0 - hc.z]) |> rot_y(look) |> rot_z(0.0 - pitch)
+  coords(hd.p)
+}
+fn head_yaw(pose: xf@Fig>World, p: p3@World, hunch: f, look: rad) -> rgb {
+  let q = inv(pose) * p
+  let hc = head_c(hunch)
+  map yw = q |> move([0.0 - hc.x, 0.0 - hc.y, 0.0 - hc.z]) |> rot_y(look)
+  coords(yw.p)
+}
+
+# The crest, in the head's heading frame so it turns with the head: three plumes rising from the crown and curling back.
+fn crest_d(yq: rgb) -> f {
+  var d = 1.0
+  for i in 0..3 {
+    let s = f32(i) - 1.0
+    let a = [-0.010, 0.030, 0.006 * s]
+    let b = [-0.022 - 0.012 * s * s, 0.075 + 0.010 * (1.0 - s * s), 0.010 * s]
+    let c = [-0.050 - 0.010 * s * s, 0.095 - 0.012 * s * s, 0.016 * s]
+    d = min(d, min(cap(yq, a, b, 0.0034), cap(yq, b, c, 0.0018)))
+  }
+  d
+}
+
+# Ragged hem: strip j hangs from the hem line, each a different length (a build-time helper: the two ends of a capsule).
+fn strip_top(j: u) -> rgb {
+  let th = 0.5236 * f32(j) + 0.20
+  [-0.004 + 0.031 * cos(th), 0.094, 0.046 * sin(th)]
+}
+fn strip_tip(j: u) -> rgb {
+  let th = 0.5236 * f32(j) + 0.20
+  let len = 0.030 + 0.050 * (0.5 + 0.5 * sin(f32(j) * 2.3 + 1.0))
+  let top = strip_top(j)
+  [top.x + 0.006 * cos(th), top.y - len, top.z + 0.006 * sin(th) + 0.004 * sin(f32(j) * 1.7)]
+}
+
+# ---- Silhouette-stage material: black for masks, clay otherwise.
+fn shade(mask: f) -> Bsdf = lambert([0.50, 0.46, 0.42] * (1.0 - mask))
+
+pub kind HeronBody @World (pose: xf@Fig>World, hunch: f in 0.0..1.5, mask: f in 0.0..1.0) {
+  trace(p) {
+    let f = coords(inv(pose) * p)
+    smin(body_d(f, hunch), hood_d(f, hunch), 0.02)
+  }
+  material(p, n) = shade(mask)
+}
+pub kind HeronHead @World (pose: xf@Fig>World, hunch: f in 0.0..1.5, look: rad, pitch: rad, mask: f in 0.0..1.0) {
+  trace(p) {
+    let f = coords(inv(pose) * p)
+    let hq = head_frame(pose, p, hunch, look, pitch)
+    let yq = head_yaw(pose, p, hunch, look)
+    min(head_d(f, hq, yq, hunch), crest_d(yq))
+  }
+  material(p, n) = shade(mask)
+}
+pub kind HeronLegs @World (pose: xf@Fig>World, legs: f in 1.0..2.0, mask: f in 0.0..1.0) {
+  trace(p) = legs_d(coords(inv(pose) * p), legs)
+  material(p, n) = shade(mask)
+}
+pub kind HeronStrip @World (a: p3@World, b: p3@World, mask: f in 0.0..1.0) {
+  trace(p) = capsule(p, a, b, 0.0072)
+  material(p, n) = shade(mask)
+}
+
+# What a scene writes: the whole figure in one call.
+pub build fn heron(pose: xf@Fig>World, look: rad, pitch: rad, hunch: f, legs: f, mask: f) {
+  emit HeronBody(pose: pose, hunch: hunch, mask: mask)
+  emit HeronHead(pose: pose, hunch: hunch, look: look, pitch: pitch, mask: mask)
+  emit HeronLegs(pose: pose, legs: legs, mask: mask)
+  build for j in 0..12 {
+    let a = strip_top(j)
+    let b = strip_tip(j)
+    emit HeronStrip(a: pose * [a.x, a.y, a.z]@Fig, b: pose * [b.x, b.y, b.z]@Fig, mask: mask)
+  }
+}
+
+pub kind Post @World (at: p3@World, r: f = 0.034, seed: f = 0.0, tex: f in 0.0..1.0 = 0.0, mask: f = 0.0) {
+  trace(p) {
+    let q = (p - at).xyz
+    let rr = length([q.x, q.z])
+    # A trunk that widens toward the water, with a slightly leaning, rotted top and three splinters at the back.
+    let side = rr - (r - 0.05 * q.y)
+    var d = max(max(side, q.y - 0.0), -q.y - 0.35)
+    d = min(d, cap(q, [-0.030, -0.02, 0.020], [-0.034, 0.048, 0.016], 0.008))
+    d = min(d, cap(q, [-0.020, -0.02, -0.030], [-0.026, 0.026, -0.036], 0.007))
+    d = min(d, cap(q, [0.018, -0.02, -0.040], [0.012, 0.014, -0.044], 0.006))
+    d
+  }
+  material(p, n) {
+    let q = (p - at).xyz
+    let grain = 0.6 + 0.8 * vnoise([q.x * 90.0, q.y * 7.0, q.z * 90.0])
+    let crack = 0.5 + 0.5 * smoothstep(0.35, 0.55, vnoise([q.x * 40.0, q.y * 3.0, q.z * 40.0]))
+    let wet = 1.0 - 0.55 * smoothstep(-0.02, -0.12, q.y)
+    let wood = [0.135, 0.100, 0.070] * grain * crack * wet
+    lambert(mix(POST_CLAY, wood, tex) * (1.0 - mask))
+  }
+}
+
+pub kind Marsh @World (tex: f in 0.0..1.0 = 0.0) {
+  visible(ro, rd) = ray_ground(ro, rd, 40m)
+  trace(p) = box_sdf(p - [0, -0.5, 0]@World, [40, 0.5, 40])
+  material(p, n) {
+    let q = (p - [0.0, 0.0, 0.0]@World).xyz
+    let patch = fbm2([q.x * 6.0, 0.0, q.z * 6.0])
+    let black = mix([0.016, 0.030, 0.034], [0.030, 0.045, 0.040], patch)
+    ggx(mix(WATER_CLAY, black, tex), 0.78, 0.0)
+  }
+}
+
+# A distant broken post. fog (0 near, 1 far) pulls it toward the mist so it recedes without a volume.
+pub kind Snag @World (at: p3@World, r: f = 0.045, h: f in 0.05..1.0 = 0.30, lean: f = 0.0, fog: f in 0.0..1.0 = 0.5) {
+  trace(p) {
+    let q = (p - at).xyz
+    let rr = length([q.x - lean * q.y, q.z])
+    max(max(rr - r * (1.0 - 0.35 * clamp(q.y / h, 0.0, 1.0)), min(q.y - h + 0.5 * q.x, q.y - h - 0.35 * q.x + 0.02)), -q.y - 0.3)
+  }
+  material(p, n) {
+    let q = (p - at).xyz
+    let wood = [0.10, 0.08, 0.065] * (0.7 + 0.6 * vnoise([q.x * 60.0, q.y * 6.0, q.z * 60.0]))
+    lambert(wood * (1.0 - fog)) + emit_lobe(MIST * (0.30 * fog))
+  }
+}
+
+pub fn haze(rd: rgb, sun: rgb) -> rgb {
+  let up = clamp(rd.y, -1.0, 1.0)
+  mix([0.80, 0.82, 0.84], [0.66, 0.72, 0.78], sqrt(max(up, 0.0)))
+}
+
+# White ground for the silhouette test: a figure with mask: 1 is black against it.
+pub fn bleach(rd: rgb, sun: rgb) -> rgb = [3.0, 3.0, 3.0]
+
+# Mist sky with the low sun's glow behind the figure: the background the rim light comes from.
+pub fn dusk(rd: rgb, sun: rgb) -> rgb {
+  let up = clamp(rd.y, -1.0, 1.0)
+  let base = mix([0.44, 0.50, 0.51], [0.26, 0.34, 0.38], sqrt(max(up, 0.0)))
+  let s = max(dot(rd, sun), 0.0)
+  base + [1.0, 0.72, 0.42] * (pow(s, 5.0) * 0.45 + pow(s, 60.0) * 1.2)
+}

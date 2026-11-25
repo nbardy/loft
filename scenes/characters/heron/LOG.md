@@ -341,3 +341,40 @@ The mask must show (checked against the sheet):
 Numbers: h:w from the masks, bill gap in pixels at 200 px. Prediction: front h:w 3.1 (B 2.9, A 3.5); side h:w 2.0 to 2.4 (the hunch and the hump make
 it wide: that is the pose, not a defect); bill gap clearly visible in B and D (more than 15 px at 960), marginal in A (about 8 px). At 200 px the strips
 read as a fringe, not as separate strips, since a strip is 14 mm and 200 px is about 5 mm per pixel (about 3 px wide, 1.5 px gaps).
+
+### r10 outcome (view/r10.webp; masks bbox from maskinfo; frame times 27 to 48 ms cold; strip r10/masks_200.webp)
+h:w side / front / three quarter: A 2.18 / 3.14 / 3.27; B 1.22 / 2.63 / 1.59; C 1.74 / 2.42 / 2.66; D 1.53 / 2.84 / 2.14 (predicted: front 3.1 (B 2.9, A 3.5), side 2.0 to 2.4).
+Right: A front 3.14 and the side widths of B, C, D come out wider than 2.4 (1.2 to 1.7): the hunch is much deeper than I predicted, which is the
+pose and which I want. Right: in B, C and D the bill is a separate spike with a wide white gap to the chest; in A it is parallel to and close to
+the chest. Right: the head is forward of the shoulder line in B, C, D side views, the crest breaks the outline, the hood peak droops back.
+WRONG, and the main finding: the cloak is a stack of beads. The four capsule bands separated by smin read in the front view as a snowman or
+bowling pin (shoulder bulb, waist, belly bulb, hem bulb), not a wedge. "Widest at the shoulders" is true but the outline is lumpy. The hood dome
+sits on the shoulders on a thin neck: a ball on a pin. Also wrong: the feet and the legs run off the bottom of the frame (my extent factor was 0.59 of
+the distance; it is 0.50), so "thin legs and feet visible" cannot be judged; and the 12 hem strips merge with the two legs below the hem: no gaps
+read, because the strips were as long as the legs were tall (hem at 0.088, strips to 0.08). At 200 px the A upright is a tall pawn: rejected.
+B (deep hunch) and C (turned) have the best gesture: the hunched back, S neck and dagger bill read as a heron in the side view.
+r10/m00..m02 A upright: rejected (a pawn; the beak lies on the chest). m03..m05 B deep hunch: kept (best side view). m06..m08 C turned: kept
+(the face toward the camera). m09..m11 D mid: rejected (B and C bracket it).
+
+## r11: cloth, face, staging on B and C (with the silhouette repaired in the same sheet)
+
+Repairs to the silhouette (checked in two mask pairs on this sheet, a05, a06, a10, a11): the cloak wedge is two long edge capsules from the
+shoulder tips to the hem corners with bands between them (a straight taper, not beads); a neck cowl blends the hood dome into the shoulders; the hem is
+raised from 0.088 to 0.120 and the strips are 34 to 78 mm long, so about 4.5 cm of leg shows below the shortest strip... more exactly the legs show
+from y 0.046 (the longest strip tip) down to the feet; the camera is 0.86 from the figure so the frame is 0.86 m high and the figure fills 65%.
+Cloth: the cloak is a 7 mm hollow shell with vertical folds as geometry: two sums of sines (one across z for front and back, one across x for the
+sides), amplitude 3 mm at the shoulders growing to 12 mm at the hem. Derived bound of the cloak kind: 3.35 (it was 1.0; limit 5). Albedo is dark
+river-green-black lighter on fold ridges (same phase), fine grain, lighter and frayed toward the hem; rough 0.95 with a sheen nap.
+Hood: a hollow dome opened toward the front so the face sits in its shadow, a drooping peak, a collar; hood 1 up (hood 0 thrown back is for r12).
+Face: pale skull and throat plume (five strips), dark eye stripe, satin bone bill (rough 0.35), two small emissive amber eyes.
+Staging: cold moon (sun colour 1.4, 1.8, 2.6 at 40 degrees behind-left, elevation 0.18, a dark cool Sky), a moon-glow sky; water that fades to the mist
+colour with distance (so the horizon vanishes) and three tapered background posts at fog 0.5 to 0.9; post radius 0.044. No grey slab.
+Prediction (before the sheet):
+1. Masks (a05, a06, a10, a11): B front h:w about 3.0 with a smooth wedge outline (no waist); legs and feet in frame; strips visible as a fringe with
+   2 to 4 gaps at 960 px, merged at 200 px.
+2. The normal channel (a04_B_folds.normal.webp) shows 3 to 4 vertical ridges on the front panel and the sides, deeper near the hem. If it
+   does not, the folds are not in the picture.
+3. The amber eyes are found within a second at 600 px in a03 and a09 only as two warm points under the hood rim; the beak is a pale satin streak.
+4. Frame time 40 to 75 ms (cloak L 3.35 means more steps than the figure of r09: expected about 1.5 times its cost).
+5. The fog: the water at the horizon is the same colour as the sky, the far posts are faint shapes; the figure is the only high-contrast thing.
+6. Weak, predicted: the head close-up is still a pale tube; no feather detail on the neck; the felt looks like a smooth dark cloth, not wool.

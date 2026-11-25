@@ -10,7 +10,7 @@ kind Probe @World (pose: xf@Fig>World, hunch: f in 0.0..1.5 = 0.0, look: rad = 0
 fn probe_d(h: Probe, p: p3@World) -> f {
   let f = coords(inv(h.pose) * p)
   let yq = head_yaw(h.pose, p, h.hunch, h.look)
-  var d = min(min(smin(body_d(f, h.hunch), hood_d(f, h.hunch), 0.02), legs_d(f, h.legs)), min(head_d(f, head_frame(h.pose, p, h.hunch, h.look, h.pitch), yq, h.hunch), crest_d(yq)))
+  var d = min(min(min(cloak_d(f, h.hunch), hood_d(f, h.hunch, 1.0)), legs_d(f, h.legs)), min(min(neck_head_d(f, head_frame(h.pose, p, h.hunch, h.look, h.pitch), h.hunch), crest_d(yq)), throat_d(f, h.hunch)))
   for j in 0..12 { d = min(d, cap(f, strip_top(u32(j)), strip_tip(u32(j)), 0.0072)) }
   d
 }

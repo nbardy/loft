@@ -33,26 +33,57 @@ fn neck_at(hunch: f, t: f) -> rgb {
   p0 * (u * u * u) + p1 * (3.0 * u * u * t) + p2 * (3.0 * u * t * t) + hc * (t * t * t)
 }
 
-# The cloak body: a wedge widest at the shoulders. Each band is a capsule laid along z, so it is round in side view and wide in front.
-fn body_d(f: rgb, hunch: f) -> f {
+# The cloak solid: a wedge widest at the shoulders. Each band is a capsule laid along z, round in side view and wide in front.
+fn band(f: rgb, y: f, hunch: f) -> f {
+  let t = clamp((sy(hunch) - y) / (sy(hunch) - 0.145), 0.0, 1.0)
+  let hw = sw(hunch) - (sw(hunch) - 0.044) * t
+  let x = (-0.012 - 0.010 * hunch) + (-0.006 - (-0.012 - 0.010 * hunch)) * t
+  cap(f, [x, y, 0.0 - hw], [x, y, hw], 0.033)
+}
+# A wedge widest at the shoulders: two long edge capsules from the shoulder tips to the hem corners, and bands across between them.
+# The edges are single capsules, so the front outline is a straight taper, not a stack of beads (r10 was beads).
+fn solid_d(f: rgb, hunch: f) -> f {
   let w = sw(hunch)
-  let shoulders = cap(f, [-0.012 - 0.010 * hunch, sy(hunch), 0.0 - w], [-0.012 - 0.010 * hunch, sy(hunch), w], 0.036)
-  let mid = cap(f, [-0.012, 0.215, 0.0 - (w - 0.008)], [-0.012, 0.215, w - 0.008], 0.034)
-  let low = cap(f, [-0.006, 0.140, -0.044], [-0.006, 0.140, 0.044], 0.031)
-  let hem = cap(f, [-0.004, 0.108, -0.041], [-0.004, 0.108, 0.041], 0.029)
-  let hump = cap(f, [-0.050 - 0.025 * hunch, sy(hunch) - 0.005, 0.0], [-0.035, 0.185, 0.0], 0.032)
-  max(smin(smin(smin(shoulders, mid, 0.03), smin(low, hem, 0.03), 0.03), hump, 0.03), 0.088 - f.y)
+  let xs = -0.012 - 0.010 * hunch
+  let left = cap(f, [xs, sy(hunch), 0.0 - w], [-0.006, 0.145, -0.044], 0.033)
+  let right = cap(f, [xs, sy(hunch), w], [-0.006, 0.145, 0.044], 0.033)
+  let top = cap(f, [xs, sy(hunch), 0.0 - w], [xs, sy(hunch), w], 0.036)
+  let fill = smin(smin(band(f, 0.265, hunch), band(f, 0.230, hunch), 0.02), smin(band(f, 0.195, hunch), band(f, 0.160, hunch), 0.02), 0.02)
+  let hump = cap(f, [-0.050 - 0.025 * hunch, sy(hunch) - 0.005, 0.0], [-0.035, 0.200, 0.0], 0.032)
+  smin(smin(smin(left, right, 0.02), smin(top, fill, 0.02), 0.02), hump, 0.03)
 }
 
-# The hood: a dome behind and round the head, with a peak that droops backward, and a crest of three plumes breaking the outline.
-fn hood_d(f: rgb, hunch: f) -> f {
+# Vertical folds as geometry: two sums of sines (one across z for the front and back, one across x for the sides) so the ridges run
+# up and down on every face, small at the shoulders and deep at the hem (3 to 12 mm). Sines pass the bound check; noise does not.
+fn fold_phase(f: rgb) -> f = 0.5 * (sin(112.0 * f.z + 0.4 * sin(21.0 * f.y) + 0.6) + sin(138.0 * f.x + 0.4 * sin(17.0 * f.y) + 2.1))
+fn fold_amp(y: f) -> f = 0.003 + 0.009 * (1.0 - smoothstep(0.10, 0.30, y))
+
+# The cloth: the solid plus folds, hollowed to a 7 mm shell, open at the hem.
+fn cloak_d(f: rgb, hunch: f) -> f {
+  let d = solid_d(f, hunch) + fold_amp(f.y) * fold_phase(f)
+  max(max(d, 0.0 - d - 0.007), 0.120 - f.y)
+}
+
+# The hood: a hollow dome round and behind the head, opened toward the front so the face sits in its shadow, with a peak that
+# droops back. hood 1 is up over the head; hood 0 is thrown back as a roll of cloth on the shoulders.
+fn hood_centre(hunch: f, hood: f) -> rgb {
   let hc = head_c(hunch)
-  let dome = length([f.x - hc.x + 0.024, f.y - hc.y - 0.004, f.z * 0.85]) - 0.040
-  let p1 = cap(f, [hc.x - 0.030, hc.y + 0.030, 0.0], [hc.x - 0.062, hc.y + 0.052, 0.0], 0.020)
-  let p2 = cap(f, [hc.x - 0.062, hc.y + 0.052, 0.0], [hc.x - 0.092, hc.y + 0.046, 0.0], 0.012)
-  let p3 = cap(f, [hc.x - 0.092, hc.y + 0.046, 0.0], [hc.x - 0.115, hc.y + 0.030, 0.0], 0.006)
+  mix([-0.035, sy(hunch) + 0.030, 0.0], [hc.x - 0.024, hc.y + 0.004, 0.0], hood)
+}
+fn hood_d(f: rgb, hunch: f, hood: f) -> f {
+  let hc = head_c(hunch)
+  let c = hood_centre(hunch, hood)
+  let r = mix(0.046, 0.040, hood)
+  let dome = length([f.x - c.x, f.y - c.y, (f.z - c.z) * 0.85]) - r
+  let shell = max(dome, 0.0 - dome - 0.007)
+  let cut = length([f.x - hc.x - 0.034, f.y - hc.y + 0.004, f.z * 0.9]) - 0.040
+  let open = max(shell, 0.0 - cut)
+  let p1 = cap(f, [c.x - 0.006, c.y + 0.026, 0.0], [c.x - 0.038, c.y + 0.048, 0.0], 0.018)
+  let p2 = cap(f, [c.x - 0.038, c.y + 0.048, 0.0], [c.x - 0.068, c.y + 0.042, 0.0], 0.011)
+  let p3 = cap(f, [c.x - 0.068, c.y + 0.042, 0.0], [c.x - 0.090, c.y + 0.026, 0.0], 0.005)
   let collar = length([f.x - 0.002, f.y - sy(hunch) - 0.018, f.z * 0.75]) - 0.044
-  smin(smin(dome, smin(p1, smin(p2, p3, 0.01), 0.012), 0.012), collar, 0.02)
+  let cowl = cap([f.x, f.y, f.z * 0.9], [0.0, sy(hunch) + 0.010, 0.0], [hc.x - 0.030, hc.y - 0.030, 0.0], 0.034)
+  smin(smin(open, smin(p1, smin(p2, p3, 0.01), 0.012), 0.01), min(max(collar, 0.0 - collar - 0.007), max(cowl, 0.0 - cowl - 0.007)), 0.012)
 }
 
 # One leg: thin tibia, a knob at the joint, a long tarsus, three forward toes and one back, big for the body.
@@ -89,14 +120,14 @@ fn head_parts(hq: rgb, yq: rgb) -> f {
   let eye = length(hz - [0.011, 0.004, 0.0140]) - 0.0090
   min(smin(smin(skull, brow, 0.01), bill, 0.012), eye)
 }
-fn head_d(f: rgb, hq: rgb, yq: rgb, hunch: f) -> f {
+fn neck_head_d(f: rgb, hq: rgb, hunch: f) -> f {
   var d = 1.0
   for i in 0..6 {
     let t0 = f32(i) / 6.0
     let t1 = f32(i + 1) / 6.0
     d = smin(d, cap(f, neck_at(hunch, t0), neck_at(hunch, t1), mix(0.0180, 0.0125, 0.5 * (t0 + t1))), 0.008)
   }
-  smin(d, head_parts(hq, yq), 0.006)
+  smin(d, head_parts(hq, hq), 0.006)
 }
 
 fn head_frame(pose: xf@Fig>World, p: p3@World, hunch: f, look: rad, pitch: rad) -> rgb {
@@ -128,56 +159,143 @@ fn crest_d(yq: rgb) -> f {
 # Ragged hem: strip j hangs from the hem line, each a different length (a build-time helper: the two ends of a capsule).
 fn strip_top(j: u) -> rgb {
   let th = 0.5236 * f32(j) + 0.20
-  [-0.004 + 0.031 * cos(th), 0.094, 0.046 * sin(th)]
+  [-0.004 + 0.031 * cos(th), 0.126, 0.046 * sin(th)]
 }
 fn strip_tip(j: u) -> rgb {
   let th = 0.5236 * f32(j) + 0.20
-  let len = 0.030 + 0.050 * (0.5 + 0.5 * sin(f32(j) * 2.3 + 1.0))
+  let len = 0.034 + 0.044 * (0.5 + 0.5 * sin(f32(j) * 2.3 + 1.0))
   let top = strip_top(j)
   [top.x + 0.006 * cos(th), top.y - len, top.z + 0.006 * sin(th) + 0.004 * sin(f32(j) * 1.7)]
 }
 
-# ---- Silhouette-stage material: black for masks, clay otherwise.
-fn shade(mask: f) -> Bsdf = lambert([0.50, 0.46, 0.42] * (1.0 - mask))
+# Throat plume: five pale strips hanging from under the chin down the front of the neck, longer toward the middle.
+fn throat_d(f: rgb, hunch: f) -> f {
+  let hc = head_c(hunch)
+  var d = 1.0
+  for i in 0..5 {
+    let s = f32(i) - 2.0
+    let a = [hc.x + 0.004, hc.y - 0.014, 0.0055 * s]
+    let b = [hc.x - 0.004 - 0.003 * s * s, hc.y - 0.090 + 0.008 * s * s, 0.008 * s]
+    d = min(d, cap(f, a, b, 0.0036))
+  }
+  d
+}
 
-pub kind HeronBody @World (pose: xf@Fig>World, hunch: f in 0.0..1.5, mask: f in 0.0..1.0) {
+# ---- Material channels. Every surface is a part with an id; each channel (base colour, roughness, fuzz, emission, mask colour) is
+# its own function of the part, and `shade` stacks them on the stdlib lobes: ggx for the base, sheen for the cloth nap, emit_lobe for
+# the eyes. view 1 and 2 return the roughness and the part mask as flat emitted colour, for the channel sheets.
+const CLOTH = 1.0
+const LEG = 3.0
+const BEAK = 4.0
+const IRIS = 8.0
+const DARK = 9.0
+const THROAT = 10.0
+# 0 is the neck and face feathers.
+
+fn is(part: f, k: f) -> bool = abs(part - k) < 0.5
+
+# Base colour. Cloth is dark river-green-black and lighter on the ridges of its folds (the same phase as the geometry), with a fine grain.
+fn albedo_of(part: f, f: rgb, hq: rgb, tex: f) -> rgb {
+  let ridge = 0.5 + 0.5 * fold_phase(f)
+  let grain = 0.88 + 0.24 * vnoise(f * 260.0)
+  let wear = smoothstep(0.14, 0.08, f.y)
+  let cloth = [0.060, 0.070, 0.074] * (0.75 + 0.50 * ridge) * grain * mix(rgb(1.0), [2.2, 2.0, 1.7], wear)
+  var c = mix([0.16, 0.20, 0.22], [0.58, 0.60, 0.57], smoothstep(0.34, 0.44, f.y))
+  c = select(c, mix([0.060, 0.070, 0.074], cloth, tex), is(part, CLOTH))
+  c = select(c, [0.26, 0.24, 0.10], is(part, LEG))
+  c = select(c, [0.60, 0.50, 0.26], is(part, BEAK))
+  c = select(c, c * 0.5, is(part, BEAK) && hq.x > 0.15)
+  c = select(c, [0.03, 0.035, 0.045], is(part, DARK))
+  c = select(c, [0.66, 0.67, 0.62], is(part, THROAT))
+  select(c, [0.05, 0.03, 0.01], is(part, IRIS))
+}
+fn rough_of(part: f, hq: rgb) -> f {
+  var r = 0.60
+  r = select(r, 0.95, is(part, CLOTH))
+  r = select(r, 0.55, is(part, LEG))
+  r = select(r, 0.35, is(part, BEAK))
+  r = select(r, 0.60, is(part, DARK))
+  r = select(r, 0.75, is(part, THROAT))
+  select(r, 0.20, is(part, IRIS))
+}
+fn fuzz_of(part: f) -> f {
+  var z = 0.12
+  z = select(z, 0.30, is(part, CLOTH))
+  z = select(z, 0.30, is(part, THROAT))
+  select(z, 0.0, is(part, BEAK) || is(part, IRIS) || is(part, LEG))
+}
+# The eyes glow: two small amber points inside the hood's shadow.
+fn glow_of(part: f) -> rgb = select(rgb(0.0), [2.6, 1.35, 0.20], is(part, IRIS))
+fn mask_color(part: f) -> rgb {
+  var c = [0.90, 0.70, 0.90]
+  c = select(c, [0.50, 0.50, 0.50], is(part, CLOTH))
+  c = select(c, [0.20, 0.80, 0.20], is(part, LEG))
+  c = select(c, [1.00, 0.90, 0.20], is(part, BEAK))
+  c = select(c, [0.50, 0.00, 0.80], is(part, DARK))
+  c = select(c, [1.00, 1.00, 1.00], is(part, THROAT))
+  select(c, [1.00, 0.50, 0.00], is(part, IRIS))
+}
+
+# The one place the channels meet the lobes. mask 1 makes the figure black (silhouette test).
+fn shade(part: f, f: rgb, hq: rgb, tex: f, view: f, mask: f) -> Bsdf {
+  let base = albedo_of(part, f, hq, tex) * (1.0 - mask)
+  let rough = rough_of(part, hq)
+  let lit = ggx(base, rough, 0.0) + sheen(base * fuzz_of(part), 0.6) + emit_lobe(glow_of(part) * (1.0 - mask))
+  let flat = emit_lobe(select(mask_color(part), rgb(rough), view < 1.5))
+  mix_bsdf(lit, flat, step(0.5, view))
+}
+
+pub kind HeronCloak @World (pose: xf@Fig>World, hunch: f in 0.0..1.5, hood: f in 0.0..1.0, tex: f in 0.0..1.0, view: f in 0.0..2.0, mask: f in 0.0..1.0) {
   trace(p) {
     let f = coords(inv(pose) * p)
-    smin(body_d(f, hunch), hood_d(f, hunch), 0.02)
+    min(cloak_d(f, hunch), hood_d(f, hunch, hood))
   }
-  material(p, n) = shade(mask)
+  material(p, n) = shade(CLOTH, coords(inv(pose) * p), rgb(0.0), tex, view, mask)
 }
-pub kind HeronHead @World (pose: xf@Fig>World, hunch: f in 0.0..1.5, look: rad, pitch: rad, mask: f in 0.0..1.0) {
+pub kind HeronHead @World (pose: xf@Fig>World, hunch: f in 0.0..1.5, look: rad, pitch: rad, tex: f in 0.0..1.0, view: f in 0.0..2.0, mask: f in 0.0..1.0) {
   trace(p) {
     let f = coords(inv(pose) * p)
     let hq = head_frame(pose, p, hunch, look, pitch)
     let yq = head_yaw(pose, p, hunch, look)
-    min(head_d(f, hq, yq, hunch), crest_d(yq))
+    min(min(neck_head_d(f, hq, hunch), crest_d(yq)), throat_d(f, hunch))
   }
-  material(p, n) = shade(mask)
+  material(p, n) {
+    let f = coords(inv(pose) * p)
+    let hq = head_frame(pose, p, hunch, look, pitch)
+    let yq = head_yaw(pose, p, hunch, look)
+    let hz = [hq.x, hq.y, abs(hq.z)]
+    let on_axis = length([hq.y, hq.z]) < 0.030
+    var part = 0.0
+    part = select(part, DARK, crest_d(yq) < 0.002)
+    part = select(part, DARK, hq.x < 0.016 && hq.x > -0.030 && abs(hq.y - 0.009) < 0.0035 && hz.z > 0.012)
+    part = select(part, THROAT, throat_d(f, hunch) < 0.002)
+    part = select(part, BEAK, hq.x > 0.040 && on_axis)
+    part = select(part, IRIS, length(hz - [0.011, 0.004, 0.0140]) < 0.0090 + 0.0012)
+    shade(part, f, hq, tex, view, mask)
+  }
 }
-pub kind HeronLegs @World (pose: xf@Fig>World, legs: f in 1.0..2.0, mask: f in 0.0..1.0) {
+pub kind HeronLegs @World (pose: xf@Fig>World, legs: f in 1.0..2.0, tex: f in 0.0..1.0, view: f in 0.0..2.0, mask: f in 0.0..1.0) {
   trace(p) = legs_d(coords(inv(pose) * p), legs)
-  material(p, n) = shade(mask)
+  material(p, n) = shade(LEG, coords(inv(pose) * p), rgb(0.0), tex, view, mask)
 }
-pub kind HeronStrip @World (a: p3@World, b: p3@World, mask: f in 0.0..1.0) {
+pub kind HeronStrip @World (a: p3@World, b: p3@World, tex: f in 0.0..1.0, view: f in 0.0..2.0, mask: f in 0.0..1.0) {
   trace(p) = capsule(p, a, b, 0.0072)
-  material(p, n) = shade(mask)
+  material(p, n) = shade(CLOTH, coords(p) * 1.0, rgb(0.0), tex, view, mask)
 }
 
 # What a scene writes: the whole figure in one call.
-pub build fn heron(pose: xf@Fig>World, look: rad, pitch: rad, hunch: f, legs: f, mask: f) {
-  emit HeronBody(pose: pose, hunch: hunch, mask: mask)
-  emit HeronHead(pose: pose, hunch: hunch, look: look, pitch: pitch, mask: mask)
-  emit HeronLegs(pose: pose, legs: legs, mask: mask)
+pub build fn heron(pose: xf@Fig>World, look: rad, pitch: rad, hunch: f, legs: f, hood: f, tex: f, view: f, mask: f) {
+  emit HeronCloak(pose: pose, hunch: hunch, hood: hood, tex: tex, view: view, mask: mask)
+  emit HeronHead(pose: pose, hunch: hunch, look: look, pitch: pitch, tex: tex, view: view, mask: mask)
+  emit HeronLegs(pose: pose, legs: legs, tex: tex, view: view, mask: mask)
   build for j in 0..12 {
     let a = strip_top(j)
     let b = strip_tip(j)
-    emit HeronStrip(a: pose * [a.x, a.y, a.z]@Fig, b: pose * [b.x, b.y, b.z]@Fig, mask: mask)
+    emit HeronStrip(a: pose * [a.x, a.y, a.z]@Fig, b: pose * [b.x, b.y, b.z]@Fig, tex: tex, view: view, mask: mask)
   }
 }
 
-pub kind Post @World (at: p3@World, r: f = 0.034, seed: f = 0.0, tex: f in 0.0..1.0 = 0.0, mask: f = 0.0) {
+pub kind Post @World (at: p3@World, r: f = 0.044, seed: f = 0.0, tex: f in 0.0..1.0 = 0.0, mask: f = 0.0) {
   trace(p) {
     let q = (p - at).xyz
     let rr = length([q.x, q.z])
@@ -199,43 +317,49 @@ pub kind Post @World (at: p3@World, r: f = 0.034, seed: f = 0.0, tex: f in 0.0..
   }
 }
 
-pub kind Marsh @World (tex: f in 0.0..1.0 = 0.0) {
+# Water: near black, fading to the mist with distance from the camera so the horizon disappears (eye is the camera position).
+pub kind Marsh @World (eye: p3@World, k: f in 0.1..4.0, mist: rgb, tex: f in 0.0..1.0 = 1.0) {
   visible(ro, rd) = ray_ground(ro, rd, 40m)
   trace(p) = box_sdf(p - [0, -0.5, 0]@World, [40, 0.5, 40])
   material(p, n) {
     let q = (p - [0.0, 0.0, 0.0]@World).xyz
+    let d = length((p - eye).xyz)
+    let fog = 1.0 - exp(0.0 - max(d - 0.8, 0.0) * k)
     let patch = fbm2([q.x * 6.0, 0.0, q.z * 6.0])
     let black = mix([0.016, 0.030, 0.034], [0.030, 0.045, 0.040], patch)
-    ggx(mix(WATER_CLAY, black, tex), 0.78, 0.0)
+    ggx(black * (1.0 - fog), 0.78, 0.0) + emit_lobe(mist * fog)
   }
 }
 
-# A distant broken post. fog (0 near, 1 far) pulls it toward the mist so it recedes without a volume.
-pub kind Snag @World (at: p3@World, r: f = 0.045, h: f in 0.05..1.0 = 0.30, lean: f = 0.0, fog: f in 0.0..1.0 = 0.5) {
+# A background broken post: tapered, with two shards at the top, pulled toward the mist by its own fog (0 near, 1 far).
+pub kind Snag @World (at: p3@World, r: f = 0.045, h: f in 0.05..1.0 = 0.30, lean: f = 0.0, fog: f in 0.0..1.0 = 0.5, mist: rgb) {
   trace(p) {
     let q = (p - at).xyz
     let rr = length([q.x - lean * q.y, q.z])
-    max(max(rr - r * (1.0 - 0.35 * clamp(q.y / h, 0.0, 1.0)), min(q.y - h + 0.5 * q.x, q.y - h - 0.35 * q.x + 0.02)), -q.y - 0.3)
+    var d = max(max(rr - r * (1.0 - 0.30 * clamp(q.y / h, 0.0, 1.0)), q.y - h + 0.45 * q.x), -q.y - 0.3)
+    d = min(d, cap(q, [0.4 * r, h - 0.05, 0.0], [0.5 * r, h + 0.07, 0.2 * r], 0.35 * r))
+    d = min(d, cap(q, [-0.3 * r, h - 0.08, 0.3 * r], [-0.45 * r, h + 0.03, 0.4 * r], 0.3 * r))
+    d
   }
   material(p, n) {
     let q = (p - at).xyz
     let wood = [0.10, 0.08, 0.065] * (0.7 + 0.6 * vnoise([q.x * 60.0, q.y * 6.0, q.z * 60.0]))
-    lambert(wood * (1.0 - fog)) + emit_lobe(MIST * (0.30 * fog))
+    lambert(wood * (1.0 - fog)) + emit_lobe(mist * fog)
   }
 }
 
-pub fn haze(rd: rgb, sun: rgb) -> rgb {
-  let up = clamp(rd.y, -1.0, 1.0)
-  mix([0.80, 0.82, 0.84], [0.66, 0.72, 0.78], sqrt(max(up, 0.0)))
-}
-
-# White ground for the silhouette test: a figure with mask: 1 is black against it.
 pub fn bleach(rd: rgb, sun: rgb) -> rgb = [3.0, 3.0, 3.0]
 
-# Mist sky with the low sun's glow behind the figure: the background the rim light comes from.
+# Skies: the mist at the horizon is the same colour the water and the far posts fade to; the sun's or moon's glow sits behind the figure.
 pub fn dusk(rd: rgb, sun: rgb) -> rgb {
   let up = clamp(rd.y, -1.0, 1.0)
   let base = mix([0.44, 0.50, 0.51], [0.26, 0.34, 0.38], sqrt(max(up, 0.0)))
   let s = max(dot(rd, sun), 0.0)
   base + [1.0, 0.72, 0.42] * (pow(s, 5.0) * 0.45 + pow(s, 60.0) * 1.2)
+}
+pub fn moon(rd: rgb, sun: rgb) -> rgb {
+  let up = clamp(rd.y, -1.0, 1.0)
+  let base = mix([0.23, 0.30, 0.33], [0.07, 0.11, 0.16], sqrt(max(up, 0.0)))
+  let s = max(dot(rd, sun), 0.0)
+  base + [0.50, 0.66, 0.90] * (pow(s, 6.0) * 0.30 + pow(s, 90.0) * 1.3)
 }
