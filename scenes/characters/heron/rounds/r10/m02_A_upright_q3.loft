@@ -1,0 +1,17 @@
+# MASK A q3: upright executioner: hunch 0, bill 60 deg, one leg, head turned 0.5
+# parent: none
+use self::heron::{heron, HeronBody, HeronHead, HeronLegs, HeronStrip, bleach}
+use stdlib::integrators::direct::{sun_sky}
+
+camera View { eye: [0.510, 0.521, 0.510]@World, at: [0.000, 0.440, 0.0]@World, fov: 40.0deg }
+build {
+  heron(place([0.0, 0.16, 0.0]@World), 0.5rad, 1.05rad, 0.0, 1.0, 1.0)
+}
+schedule Main {
+  use_camera(View)
+  cull_indirect(HeronBody, HeronHead, HeronLegs, HeronStrip)
+  render_bundle(Vis64) { draw_indirect(HeronBody, HeronHead, HeronLegs, HeronStrip) }
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.45, 0.55, 0.70])
+  tonemap_aces(ColorHdr, sky: bleach)
+}

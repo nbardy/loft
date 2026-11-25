@@ -313,3 +313,31 @@ Weak (final list): she reads as a cloaked figure with a bird's head, not a heron
 armour at distance, the bill is a thick bone-yellow board, no throat fringe or hood, the snags are flat grey slabs, felt folds invisible at hero distance,
 the eye is rarely facing the camera, and the post is a plain dark pedestal.
 r09/h02, h04, h06, h08: the best four stills (q3 hero, halo, head close up, hem). r09/h00, h01, h03, h05, h07: kept. h09 to h11: masks, kept.
+
+# SECOND PASS: rebuild from the silhouette (coordinator's brief after the owner's vote: walrus, otter, heron last)
+
+What was wrong with r09, in the coordinator's order of weight, and my own reading of it:
+1. No pose: a straight vertical tube, bill flat on the chest, no shoulders. 2. Cloak a smooth capsule shell with blocks, not cloth.
+3. No face: a small ball, no eye under a hood. 4. Staging: figure a sixth of the frame, flat brown wall, a grey slab.
+I agree with all four, and with one more of mine: r09's mask h:w of 3.2 was a straight pillar, so passing the 3:1 test said nothing about pose.
+
+## r10: silhouette only (black on white, no light, no detail)
+
+New module (the old one is kept as `heron_v5_before_rebuild.loft.bak`): `heron(pose, look, pitch, hunch, legs, mask)`. One number, hunch
+(0 to 1.5), raises and widens the shoulders and pushes the head forward and down. Shapes (all capsules and spheres, derived L 1.0 to 1.05):
+wedge of cloak as four bands laid along z (round in side view, wide in front) plus a back hump; a hood dome with a peak that droops back and
+a collar; a three-plume crest in the head's heading frame; a folded-S neck (cubic: up and back over the shoulders, then forward and down); a flat
+skull and a thin tall bill; twelve separate hem strips of different lengths (30 to 80 mm); thin legs (r 5.8 mm) and big feet (toes 52 mm).
+Variants: A upright executioner (hunch 0, bill 60 deg, ONE leg, as in the brief), B deep hunch (hunch 1.4, bill 49 deg, two legs),
+C head turned toward the camera (hunch 0.8, look 1.0), D mid hunch (hunch 0.8, bill 54 deg). Each from side, front, three quarter.
+A CPU scan of this exact field (`sil2.py`) was done first to catch blunders; it showed the wedge, the crest, a gap between bill and chest in B and D,
+and the strips and legs below the hem.
+The mask must show (checked against the sheet):
+ 1. a wedge: widest at the shoulders (front width about 0.19 m at y 0.30), narrowing to about 0.12 m at the hem;
+ 2. the hood peak and the crest above the head: the highest point of the outline is the crest, at least 3 cm above the head;
+ 3. side and three quarter: the bill is a separate spike with white visible between it and the chest, in B and D clearly, in A and C narrower;
+ 4. below the hem: the strips with gaps between them at 200 px, then thin legs and the feet (one leg in A, two in B, C, D);
+ 5. in the side view the head is forward of the shoulder line (head centre x 0.045 in A, 0.095 in B, 0.085 in C and D; the front of the shoulder is at x 0.024).
+Numbers: h:w from the masks, bill gap in pixels at 200 px. Prediction: front h:w 3.1 (B 2.9, A 3.5); side h:w 2.0 to 2.4 (the hunch and the hump make
+it wide: that is the pose, not a defect); bill gap clearly visible in B and D (more than 15 px at 960), marginal in A (about 8 px). At 200 px the strips
+read as a fringe, not as separate strips, since a strip is 14 mm and 200 px is about 5 mm per pixel (about 3 px wide, 1.5 px gaps).
