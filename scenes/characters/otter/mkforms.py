@@ -12,10 +12,10 @@ from pathlib import Path
 C5, S5 = 0.9962, 0.0872
 # name: (hd, hl, ky, brow, chk)  head size, length factor, height factor, brow-pad size, cheek size
 FORMS = {
-    0: ("flat and sly: the base skull stretched taller and shorter", 1.00, 0.80, 1.30, 1.0, 1.0),
-    1: ("round and soft: a taller, shorter skull with big cheeks and small brows", 1.00, 0.72, 1.60, 0.7, 1.2),
-    2: ("wide and heavy-browed: low skull, big brow pads, wide cheeks", 1.00, 0.90, 1.10, 1.7, 1.3),
-    3: ("the flat form at 1.15 size", 1.15, 0.80, 1.30, 1.0, 1.0),
+    0: ("flat and sly: the base skull stretched taller and shorter, muzzle shortened", 1.00, 0.80, 1.30, 1.0, 1.0, 0.78),
+    1: ("round and soft: a taller, shorter skull with big cheeks and small brows", 1.00, 0.72, 1.60, 0.7, 1.2, 0.70),
+    2: ("wide and heavy-browed: low skull, big brow pads, wide cheeks", 1.00, 0.90, 1.10, 1.7, 1.3, 0.85),
+    3: ("the flat form at 1.15 size", 1.15, 0.80, 1.30, 1.0, 1.0, 0.78),
 }
 
 
@@ -27,8 +27,11 @@ def vec(v):
     return "[" + ", ".join(f(x) for x in v) + "]"
 
 
+FACE = "bl, br, tl, tr, ll, lr, kl, kr, jw, pf, er"   # the named face numbers, see face.loft
+
+
 def skull(i):
-    _, hd, hl, ky, brow, chk = FORMS[i]
+    _, hd, hl, ky, brow, chk, ml = FORMS[i]
     s = (hd * hl, hd * ky, hd)
 
     def cen(c):  # q-frame centre -> head frame (undo the 5 degree droop), then scale
@@ -38,54 +41,138 @@ def skull(i):
     def rad(r):
         return tuple(r[k] * s[k] for k in range(3))
 
-    def el(var, c, r):
-        return f"el({var}, {vec(cen(c))}, {vec(rad(r))})"
+    X0 = 0.05
+
+    def mz(c, r=None):
+        """Shorten a muzzle-side piece: compress its x about X0 by ml (centre and x radius)."""
+        c2 = (X0 + (c[0] - X0) * ml,) + tuple(c[1:])
+        if r is None:
+            return c2
+        return c2, (r[0] * ml,) + tuple(r[1:])
+
+    def el(var, c, r, sh=("0", "0", "0")):
+        """Ellipsoid at q-frame centre c with radii r; sh are Loft expressions of the shift in base units (q frame)."""
+        cc = cen(c)
+        # a shift (dx, dy, dz) in base units moves the head-frame centre by Rz5inv(dx, dy, dz) * s
+        sx = f"({sh[0]}) * {f(C5 * s[0])} - ({sh[1]}) * {f(S5 * s[0])}"
+        sy = f"({sh[0]}) * {f(S5 * s[1])} + ({sh[1]}) * {f(C5 * s[1])}"
+        sz = f"({sh[2]}) * {f(s[2])}"
+        return f"el({var}, [{f(cc[0])} + {sx}, {f(cc[1])} + {sy}, {f(cc[2])} + {sz}], {vec(rad(r))})"
 
     m = min(s)
-    lines = [f"fn skull_{i}(d: rgb) -> f {{", "  let qa = [d.x, d.y, abs(d.z)]"]
+    lines = [f"fn skull_{i}(d: rgb, bl: f, br: f, tl: f, tr: f, ll: f, lr: f, kl: f, kr: f, jw: f, pf: f, er: f) -> f {{",
+             "  let qa = [d.x, d.y, abs(d.z)]"]
     L = lines.append
     L(f"  let cranium = {el('d', (0, -0.0041, 0), (0.079, 0.0413, 0.0893))}")
-    L(f"  let cheek = {el('qa', (0.0132, -0.0165, 0.051), (0.0632, 0.0313 * chk, 0.0442 * chk))}")
-    mc = cen((0.115, -0.017, 0))
-    L(f"  let muzzle = rbox(d, {vec(mc)}, {vec(rad((0.04, 0.026, 0.048)))}, {f(0.0143 * m)})")
-    L(f"  let pad = {el('qa', (0.127, -0.0201, 0.0374), (0.036, 0.0203, 0.0264))}")
-    L(f"  let lobe = {el('qa', (0.153, -0.0062, 0.011), (0.008, 0.01, 0.013))}")
-    L(f"  let tip = {el('d', (0.151, -0.0172, 0), (0.007, 0.008, 0.009))}")
-    L(f"  let nostril = {el('qa', (0.161, -0.0082, 0.012), (0.0045, 0.0032, 0.0042))}")
-    L(f"  let brow = {el('qa', (0.074, 0.0155, 0.046), (0.026 * brow, 0.010 * brow, 0.021 * brow))}")
-    L(f"  let smirk = {el('d', (0.100, -0.012, 0.046), (0.013, 0.010, 0.010))}")
-    L(f"  let ear_r = {el('d', (-0.0595, 0.0155, 0.0792), (0.0192, 0.0168, 0.012))}")
-    L(f"  let ear_l0 = {el('d', (-0.0595, 0.0155, -0.0792), (0.0192, 0.0168, 0.012))}")
-    L(f"  let ear_l = smax(ear_l0, 0.0 - {el('d', (-0.0555, 0.0345, -0.0812), (0.0085, 0.0085, 0.0085))}, {f(0.003 * m)})")
+    L(f"  let cheek = {el('qa', (0.0132, -0.0165, 0.051), (0.0632, 0.0313 * chk, 0.0442 * chk), ('0.004 * pf', '0.0', '0.009 * pf'))}")
+    mc = cen(mz((0.115, -0.017, 0)))
+    L(f"  let muzzle = rbox(d, {vec(mc)}, {vec(rad((0.04 * ml, 0.026, 0.048)))}, {f(0.0143 * m)})")
+    L(f"  let pad = {el('qa', *mz((0.127, -0.0201, 0.0374), (0.036, 0.0203, 0.0264)))}")
+    L(f"  let lobe = {el('qa', *mz((0.153, -0.0062, 0.011), (0.008, 0.01, 0.013)))}")
+    L(f"  let tip = {el('d', *mz((0.151, -0.0172, 0), (0.007, 0.008, 0.009)))}")
+    L(f"  let nostril = {el('qa', *mz((0.161, -0.0082, 0.012), (0.0045, 0.0032, 0.0042)))}")
+    # brows: an inner and an outer pad per side; height h moves both, tilt t raises the inner end and lowers the outer
+    for side, sg, h, t in (("r", 1, "br", "tr"), ("l", -1, "bl", "tl")):
+        L(f"  let brow_{side}i = {el('d', (0.074, 0.0155, 0.032 * sg), (0.020 * brow, 0.0085 * brow, 0.016 * brow), ('0.0', f'{h} * 0.010 + {t} * 0.007', '0.0'))}")
+        L(f"  let brow_{side}o = {el('d', (0.070, 0.0155, 0.058 * sg), (0.020 * brow, 0.0085 * brow, 0.016 * brow), ('0.0', f'{h} * 0.010 - {t} * 0.007', '0.0'))}")
+    # upper lids: an ellipsoid over each eye that slides down from above it as the closure goes 0 to 1
+    for side, sg, c in (("r", 1, "lr"), ("l", -1, "ll")):
+        L(f"  let lid_{side} = {el('d', (0.0850, 0.0176, 0.0469 * sg), (0.0118, 0.0072, 0.0112), ('0.0', f'0.0 - {c} * 0.0165', '0.0'))}")
+    # mouth corners: a cheek bulge that rides up with the lift and sinks with a frown
+    for side, sg, k in (("r", 1, "kr"), ("l", -1, "kl")):
+        L(f"  let corner_{side} = {el('d', *mz((0.100, -0.016, 0.046 * sg), (0.013, 0.010, 0.010)), ('0.0', f'{k} * 0.014', '0.0'))}")
+    L(f"  let jaw = {el('d', *mz((0.095, -0.0365, 0), (0.034, 0.014, 0.034)), ('0.0', '0.0 - jw * 0.022', '0.0'))}")
+    L(f"  let mouth = {el('d', *mz((0.098, -0.034, 0), (0.032, 0.010, 0.030)), ('0.0', '0.0 - jw * 0.011', '0.0'))}")
+    L(f"  let ear_r = {el('d', (-0.045, 0.012, 0.066), (0.0192, 0.0168, 0.012), ('0.0', 'er * 0.010', '0.0'))}")
+    L(f"  let ear_l0 = {el('d', (-0.045, 0.012, -0.066), (0.0192, 0.0168, 0.012), ('0.0', 'er * 0.010', '0.0'))}")
+    L(f"  let ear_l = smax(ear_l0, 0.0 - {el('d', (-0.041, 0.031, -0.068), (0.0085, 0.0085, 0.0085), ('0.0', 'er * 0.010', '0.0'))}, {f(0.003 * m)})")
     L(f"  let skull_all = smin(smin(smin(cranium, cheek, {f(0.03 * m)}), muzzle, {f(0.012 * m)}), pad, {f(0.016 * m)})")
-    # base plane q.y + 0.03 q.x = 0.036, in the head frame and scaled: sy * (0.9988 h.y - 0.0573 h.x - 0.036)
     L(f"  let head = smax(skull_all, d.y * 0.9988 - d.x * {f(0.0573 * s[1] / s[0])} - {f(0.036 * s[1])}, {f(0.02 * m)})")
-    L(f"  let head_n = smax(smin(smin(head, lobe, {f(0.004 * m)}), tip, {f(0.006 * m)}), 0.0 - nostril, {f(0.002 * m)})")
-    L(f"  smin(smin(smin(smin(head_n, brow, {f(0.010 * m)}), smirk, {f(0.008 * m)}), ear_r, {f(0.008 * m)}), ear_l, {f(0.008 * m)})")
+    L(f"  let nosed = smax(smin(smin(head, lobe, {f(0.004 * m)}), tip, {f(0.006 * m)}), 0.0 - nostril, {f(0.002 * m)})")
+    L(f"  let brows = smin(smin(brow_ri, brow_ro, {f(0.008 * m)}), smin(brow_li, brow_lo, {f(0.008 * m)}), {f(0.008 * m)})")
+    L(f"  let lids = smin(lid_r, lid_l, {f(0.01 * m)})")
+    L(f"  let corners = smin(corner_r, corner_l, {f(0.01 * m)})")
+    L(f"  let low = smin(smin(jaw, mouth, {f(0.012 * m)}), corners, {f(0.008 * m)})")
+    L(f"  smin(smin(smin(smin(nosed, brows, {f(0.010 * m)}), smin(lids, low, {f(0.008 * m)}), {f(0.006 * m)}), ear_r, {f(0.008 * m)}), ear_l, {f(0.008 * m)})")
     L("}")
     return "\n".join(lines)
 
 
 def kind(i):
     name = FORMS[i][0]
-    _, hd, hl, ky, brow, chk = FORMS[i]
+    _, hd, hl, ky, brow, chk, ml = FORMS[i]
+    cols = "".join(f", {c}: f in {r}" for c, r in (("bl", "-1.1..1.1"), ("br", "-1.1..1.1"), ("tl", "-1.1..1.1"), ("tr", "-1.1..1.1"),
+                                                    ("ll", "-0.05..1.1"), ("lr", "-0.05..1.1"), ("kl", "-1.1..1.1"), ("kr", "-1.1..1.1"),
+                                                    ("jw", "-0.05..1.1"), ("pf", "-0.05..1.1"), ("er", "-1.1..1.1"), ("mode", "-1.0..6.0")))
     return f"""# Head form {i}: {name}.
-pub kind Head{i} @World (c: p3@World, nod: f in -0.8..0.8, turn: f in -0.8..0.8, tilt: f in -0.8..0.8) {{
-  trace(p) = skull_{i}(head_frame((p - c).xyz, nod, turn, tilt))
-  material(p, n) = head_clay(head_frame((p - c).xyz, nod, turn, tilt) / {vec((hd * hl, hd * ky, hd))})
+pub kind Head{i} @World (c: p3@World, nod: f in -0.8..0.8, turn: f in -0.8..0.8, tilt: f in -0.8..0.8{cols}) {{
+  trace(p) = skull_{i}(head_frame((p - c).xyz, nod, turn, tilt), {FACE})
+  material(p, n) = head_surface(mode, head_frame((p - c).xyz, nod, turn, tilt) / {vec((hd * hl, hd * ky, hd))}, (p - c).xyz, hturn([1.0, 0.0, 0.0], nod, turn, tilt), kl, kr, jw, {ml})
 }}
 """
+
+
+def fur_cells(i):
+    """A chart of 32 x 32 cells on the skull surface (a radial bisection from the head centre), for fur.loft's groom."""
+    _, hd, hl, ky, brow, chk, ml = FORMS[i]
+    sx, sy, sz = hd * hl, hd * ky, hd
+    X0 = 0.05
+    args = "nod: f, turn: f, tilt: f, bl: f, br: f, tl: f, tr: f, ll: f, lr: f, kl: f, kr: f, jw: f, pf: f, er: f"
+    call = lambda v: f"skull_{i}({v}, {FACE})"
+    return f"""fn head_cell_{i}(c: p3@World, k: u, {args}) -> frame@World {{
+  let th = 3.14159265 * (f32(k % 32u) + 0.5) / 32.0
+  let ph = (f32(k / 32u) + 0.5) * 0.19634954
+  let dir = [cos(th), sin(th) * cos(ph), sin(th) * sin(ph)]
+  var lo = 0.0
+  var hi = 0.22
+  for j in 0..10 {{
+    let r = (lo + hi) * 0.5
+    if {call('dir * r')} > 0.0 {{ hi = r }} else {{ lo = r }}
+  }}
+  let zero = [0, 0, 0]@World
+  let d0 = dir * lo
+  if lo < 0.0005 || d0.x > {f((X0 + (0.14 - X0) * ml) * sx)} {{
+    return frame_axes(c, zero - zero, zero - zero, zero - zero)
+  }}
+  let h = 0.0002
+  let f0 = {call('d0')}
+  let g = normalize([{call('d0 + [h, 0.0, 0.0]')} - f0, {call('d0 + [0.0, h, 0.0]')} - f0, {call('d0 + [0.0, 0.0, h]')} - f0] + rgb(1e-12))
+  let eth = [0.0 - sin(th), cos(th) * cos(ph), cos(th) * sin(ph)]
+  let eph = [0.0, 0.0 - sin(ph), cos(ph)]
+  let den = max(dot(g, dir), 0.10)
+  let tx = (eth - dir * (dot(g, eth) / den)) * (lo * 0.09817477)
+  let tv = (eph - dir * (dot(g, eph) / den)) * (lo * sin(th) * 0.19634954)
+  let rb = hturn(d0, nod, turn, tilt)
+  let gb = hturn(g, nod, turn, tilt)
+  let xb = hturn(tx, nod, turn, tilt)
+  let vb = hturn(tv, nod, turn, tilt)
+  return frame_axes(c + [rb.x, rb.y, rb.z], [xb.x, xb.y, xb.z]@World - zero, [gb.x, gb.y, gb.z]@World - zero, [vb.x, vb.y, vb.z]@World - zero)
+}}
+
+# Dry soft strands over the whole head, combed back from the nose.
+pub build fn head_fur{i}(c: p3@World, {args}, density: f, wet: f) {{
+  let flow = hturn([-1.0, -0.2, 0.0], nod, turn, tilt)
+  build for k in 0..1024 {{
+    let cell = head_cell_{i}(c, k, nod, turn, tilt, bl, br, tl, tr, ll, lr, kl, kr, jw, pf, er)
+    let off = (cell.origin - c).xyz
+    let local = head_frame(off, nod, turn, tilt)
+    groom(cell, flow, density, wet, head_dye(local / {vec((sx, sy, sz))}, off, flow, {ml}))
+  }}
+}}
+"""
+
 
 
 def main():
     out = ["# Generated by mkforms.py. Do not edit: change the table there.",
            "use stdlib::sdf::solid::{smin}",
            "use stdlib::materials::bsdf::{lambert}",
-           "use self::parts::{el, rbox, smax, head_frame, head_clay}", ""]
+           "use self::parts::{el, rbox, smax, head_frame, hturn}", "use self::mat::{head_surface, head_dye}", "use self::fur::{groom}", ""]
     for i in FORMS:
         out.append(skull(i))
         out.append("")
         out.append(kind(i))
+        out.append(fur_cells(i))
     Path(__file__).with_name("forms.loft").write_text("\n".join(out))
     print("forms.loft:", len(FORMS), "forms")
     print("sizes (sx, sy, sz):", {i: (FORMS[i][1] * FORMS[i][2], FORMS[i][1] * FORMS[i][3], FORMS[i][1]) for i in FORMS})

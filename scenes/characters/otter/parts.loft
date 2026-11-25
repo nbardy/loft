@@ -63,15 +63,20 @@ pub fn bend(root: rgb, end: rgb, l1: f, l2: f, pole: rgb) -> rgb {
   root + along * span + side * sqrt(max(l1 * l1 - span * span, 0.0))
 }
 
-# The head in clay: dark nose pad, dark mouth line curling up on his right (+z) only. `h` is the head-frame offset
-# divided by the form's scale, i.e. base units.
-pub fn head_clay(h: rgb) -> Bsdf {
+# The head in clay: dark nose pad, a dark mouth line whose ends follow the corner lifts (kl left, kr right), and the
+# open mouth's dark red interior. `h` is the head-frame offset divided by the form's scale, i.e. base units.
+pub fn head_clay(h: rgb, kl: f, kr: f, jw: f) -> Bsdf {
   let q = [0.9962 * h.x + 0.0872 * h.y, -0.0872 * h.x + 0.9962 * h.y, h.z]
   let nose = 1.0 - smoothstep(0.0, 0.0025, smin(el([q.x, q.y, abs(q.z)], [0.153, -0.0062, 0.011], [0.008, 0.01, 0.013]), el(q, [0.151, -0.0172, 0.0], [0.007, 0.008, 0.009]), 0.006))
   let right = smoothstep(-0.004, 0.004, q.z)
-  let y_m = -0.030 + (0.018 * right + 0.003) * smoothstep(0.125, 0.085, q.x)
+  let lift = mix(kl, kr, right)
+  let y_m = -0.030 + 0.013 * lift * smoothstep(0.125, 0.085, q.x)
   let line = (1.0 - smoothstep(0.0009, 0.0021, abs(q.y - y_m))) * smoothstep(0.075, 0.095, q.x) * smoothstep(0.012, 0.022, abs(q.z))
   let philtrum = (1.0 - smoothstep(0.0008, 0.0018, abs(q.z))) * smoothstep(0.138, 0.146, q.x) * (1.0 - smoothstep(-0.0215, -0.0165, q.y)) * smoothstep(-0.034, -0.030, q.y)
   let dark = max(line, philtrum)
-  lambert(mix(mix(Clay, [0.05, 0.04, 0.035], dark), [0.012, 0.01, 0.009], nose))
+  let cavity = el(q, [0.098, -0.034 - 0.011 * jw, 0.0], [0.032, 0.010, 0.030])
+  let inside = (1.0 - smoothstep(0.0003, 0.0016, abs(cavity))) * smoothstep(0.05, 0.2, jw)
+  let tongue = smoothstep(-0.003, 0.003, (-0.034 - 0.011 * jw) - q.y)
+  let mouth = mix([0.030, 0.006, 0.006], [0.26, 0.07, 0.07], tongue * 0.8)
+  lambert(mix(mix(mix(Clay, [0.05, 0.04, 0.035], dark), mouth, inside), [0.012, 0.01, 0.009], nose))
 }

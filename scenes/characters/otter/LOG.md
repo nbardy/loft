@@ -61,3 +61,39 @@ Prediction (before the render):
 - Form 1 (round) is the most otter-like at 200 px but least sly; form 2 (heavy brows) is the slyest and reads
   toadlike; form 0 reads as a rodent from the side. Eyes show a catchlight in the face close-ups; whiskers show.
 - Faults I expect: the tail still reads heavy; the coat opening still reads as a belly pocket; the whiskers alias.
+
+### r02 result (12 tiles, 56 to 81 ms)
+Frame times 56 to 81 ms (r01: 77 to 105): the march-bound fix cut roughly 20 ms, so Head L (7.4 to 3.5) was a real part
+of the cost; the rest is the screen area of the traced kinds. Heads are no longer torn: the muzzle, nose and cheeks are
+one piece in every view. Still wrong:
+- The ears still float: the base skull put them at z = 0.079, outside the cranium, which narrows to z = 0.04 at that x. The
+  base render never showed ears so nobody saw it. (The lumps the lead saw in r01 were ears, plus holes.) Fixed after the
+  render by moving each ear onto the cranium surface (centre (-0.045, 0.012, +-0.066)); r03 shows it.
+- With nod 0.3 the head looks up about 50 degrees; the muzzle is a long slab. Fixed: nod 0.10, muzzle shortened by 0.78
+  (form 0), baked into the radii and centres like the other scales.
+- The tail still reads as a second leg (same thickness, short, bent). Fixed: longer (to x = -0.47), thinner, tip curling up
+  off the raft.
+- Predictions: "no lump floats" was wrong (ears). "45 to 70 ms" was nearly right (56 to 81). "form 1 is the most otter-like at
+  200 px, form 2 the slyest and toadlike, form 0 a rodent" held: form 1 reads cutest, form 2 grumpy, form 0 a flat rodent
+  in clay. "whiskers alias" held (they read as grey bars).
+r02/pin0_*: kept (the front view is a pear with the head on top).
+r02/stage0_*: kept, main skeleton and head form (the flat skull the owner's votes liked; shorter muzzle next).
+r02/stage1_*: kept as the alternative head (round and soft), not carried to the final unless the expression sheet needs it.
+r02/stage2_*: rejected, because the heavy brows read as grumpy and the head is the slowest (4.7 L).
+
+## r03: expression sheet, first beauty, cost diagnosis
+New in the module since r02 (all checked, none rendered yet): the face as 11 named numbers (brow height and tilt, lid
+closure, mouth-corner lift, jaw, cheek puff, ears) plus gaze, one preset table (mkface.py) with six expressions, and
+`face_of(mood)` mapping a stdlib Mood to the expression index; materials as channels (mat.loft); belt things, toggles,
+mast, lantern, lashings, water; dry-strand head fur and wet-strand tail fur (fur.loft, not rendered until r05).
+Prediction (before the render):
+- Ears attach in every tile; no part floats; head reads as an otter's from the 3/4 view.
+- The six expressions: told apart at 200 px are laugh (open mouth, squeezed lids), threat (low inner-down brows, open jaw,
+  chin down), defeat (head dropped, lids shut). Smirk, mock surprise and the sly look are the weak ones: surprise vs laugh
+  differ mostly by the lids (wide vs squeezed), the sly look needs the turned head more than the gaze. The cheek bulge for
+  the smirk is subtle.
+- Beauty: oilskin reads matte tar-brown with the lighter patches and the mustard shoulder patch (small); fur reads flat
+  chocolate with no fibre structure (that is r05); rope belt shows its twist; water is dark with rings; the lantern glows.
+- Frame time: beauty 55 to 90 ms. Cost attribution from the four diagnostic tiles: the raft logs (Log + Water only) are the
+  biggest single piece (about 20 to 30 ms, because they cover the screen), Head+Eye+Bit alone 25 to 35 ms, removing Coat
+  and Belt saves 15 to 25 ms, and the cheap flat channel material (mode 5) saves under 15% (so shading is not the bulk).

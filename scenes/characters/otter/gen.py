@@ -11,16 +11,16 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-POSE_ORDER = ["lean", "sway", "crouch", "nod", "turn", "tilt", "head", "fat", "leg", "tail", "gaff", "form"]
+POSE_ORDER = ["lean", "sway", "crouch", "nod", "turn", "tilt", "head", "fat", "leg", "tail", "gaff", "form", "expr", "fur"]
 BASE = HERE / "base_otter.loft"
 
-PINS = dict(lean=0.0, sway=0.015, crouch=0.0, nod=0.3, turn=0.15, tilt=0.08, head=1.0, fat=1.0, leg=1.0, tail=0.5, gaff=0.06, form=0.0)
-STAGE = dict(lean=0.18, sway=0.045, crouch=0.01, nod=0.3, turn=0.35, tilt=0.16, head=0.95, fat=0.95, leg=1.1, tail=1.0, gaff=0.22, form=0.0)
-CHUNK = dict(lean=0.0, sway=0.0, crouch=0.02, nod=0.05, turn=0.0, tilt=0.0, head=1.15, fat=1.25, leg=0.8, tail=0.25, gaff=0.0, form=0.0)
-PROWL = dict(lean=0.35, sway=0.03, crouch=0.04, nod=0.1, turn=0.25, tilt=0.12, head=1.0, fat=1.0, leg=1.0, tail=0.9, gaff=0.5, form=0.0)
+PINS = dict(lean=0.0, sway=0.015, crouch=0.0, nod=0.1, turn=0.15, tilt=0.08, head=1.0, fat=1.0, leg=1.0, tail=0.5, gaff=0.06, form=0.0, expr=0.0, fur=0.0)
+STAGE = dict(lean=0.14, sway=0.04, crouch=0.01, nod=0.10, turn=0.22, tilt=0.12, head=0.95, fat=0.95, leg=1.1, tail=0.9, gaff=0.22, form=0.0, expr=0.0, fur=0.0)
+CHUNK = dict(lean=0.0, sway=0.0, crouch=0.02, nod=0.05, turn=0.0, tilt=0.0, head=1.15, fat=1.25, leg=0.8, tail=0.25, gaff=0.0, form=0.0, expr=0.0, fur=0.0)
+PROWL = dict(lean=0.35, sway=0.03, crouch=0.04, nod=0.1, turn=0.25, tilt=0.12, head=1.0, fat=1.0, leg=1.0, tail=0.9, gaff=0.5, form=0.0, expr=0.0, fur=0.0)
 
 VIEWS = {  # azimuth degrees from +z (his right side) toward +x (his front); elevation degrees
-    "side": (0, 10), "front": (90, 10), "q3": (50, 12), "back": (180, 10), "q3b": (140, 12), "face": (40, 8),
+    "side": (0, 10), "front": (90, 10), "q3": (50, 12), "back": (180, 10), "q3b": (140, 12), "face": (40, 8), "bust": (35, 6),
 }
 
 
@@ -37,48 +37,88 @@ def kinds_for(pose):
     return f"Head{int(pose['form'])}, Eye, Torso, Coat, Belt, Tail, Bit, Log"
 
 
-def camera(view, pose=None, dist=1.12, at=(-0.03, 0.24, 0.0)):
+def camera(view, pose=None, dist=1.12, at=(-0.03, 0.24, 0.0), cam_pose=None):
     az, el = VIEWS[view]
     if view == "face":
-        at, dist = head_centre(pose), 0.42
+        at, dist = head_centre(cam_pose or pose), 0.42
+    if view == "bust":  # head and shoulders: the same camera for every expression (cam_pose is the neutral pose)
+        hc = head_centre(cam_pose or pose)
+        at, dist = (hc[0], hc[1] - 0.05, hc[2]), 0.62
     a, e = math.radians(az), math.radians(el)
     eye = (at[0] + dist * math.cos(e) * math.sin(a), at[1] + dist * math.sin(e), at[2] + dist * math.cos(e) * math.cos(a))
     f = lambda v: "[" + ", ".join(f"{x:.4f}" for x in v) + "]@World"
     return f"camera View {{ eye: {f(eye)}, at: {f(at)}, fov: 38.0deg }}"
 
 
-def clay_scene(what, parent, pose, view, light="[0.55, 0.62, 0.56]"):
-    args = ", ".join(f"{pose[k]}" for k in POSE_ORDER)
-    names = " ".join(POSE_ORDER)
+def camera_lift(view, pose, lift, cam_pose):
+    c = camera(view, pose, cam_pose=cam_pose)
+    if lift == 0.0:
+        return c
+    import re
+    nums = lambda s: [float(x) for x in re.findall(r"-?\d+\.\d+", s)]
+    m = re.search(r"eye: \[([^\]]*)\]@World, at: \[([^\]]*)\]@World", c)
+    e, a = nums(m.group(1)), nums(m.group(2))
+    f = lambda v: "[" + ", ".join(f"{x:.4f}" for x in v) + "]@World"
+    return f"camera View {{ eye: {f((e[0], e[1] + lift, e[2]))}, at: {f((a[0], a[1] + lift, a[2]))}, fov: 38.0deg }}"
+
+
+LOOKS = {  # look: (light fn, film/sky lines, sun direction)
+    "clay": ("sun_sky", "tonemap_aces(ColorHdr, sky: flat_sky)", "[0.55, 0.62, 0.56]", "sun_sky, flat_sky"),
+    "real": ("maq_light", "tonemap_aces(ColorHdr, sky: river_sky)", "[-0.70, 0.32, -0.30]", "maq_light, river_sky"),
+    "chan": ("flat_light", "tonemap(ColorHdr, sky: flat_bg, film: flat_film)", "[-0.70, 0.32, -0.30]", "flat_light, flat_bg, flat_film"),
+    "mask": ("mask_light", "tonemap_aces(ColorHdr, sky: mask_sky)", "[-0.70, 0.32, -0.30]", "mask_light, mask_sky"),
+}
+
+
+def scene(what, parent, pose, view, look="clay", mode=None, lift=0.0, cam_pose=None, extra_use="", extra_build="", extra_kinds="", water=False, sun=None, dist=None):
+    """One scene. `mode`: -1 clay, 0 beauty, 1..6 a channel; default follows the look."""
+    mode = {"clay": -1, "real": 0, "chan": 0, "mask": 0}[look] if mode is None else mode
+    light, tone, lsun, imports = LOOKS[look]
+    pose = dict(pose)
+    args_a = ", ".join(f"{pose[k]}" for k in POSE_ORDER if k != "fur")
+    fur_v = pose["fur"]
+    names = " ".join(k for k in POSE_ORDER if k != "fur") + " mode fur"
+    kinds = kinds_for(pose) + extra_kinds + (", Strand" if fur_v > 0.5 else "") + (", Water" if water else "")
+    sun = sun or lsun
+    mat_imports = ", ".join(x for x in imports.split(", ") if x in ("maq_light", "river_sky", "flat_light", "flat_bg", "flat_film", "mask_light", "mask_sky"))
+    stdl = "use stdlib::integrators::direct::{sun_sky}\n" if look == "clay" else ""
+    flat = "" if look != "clay" else ""
+    use_mat = f"use self::mat::{{{mat_imports}}}\n" if mat_imports else ""
+    flat_sky_imp = ", flat_sky" if look == "clay" else ""
     return f"""# {what}
 # parent: {parent}
-use self::otter::{{marrow, raft, Eye, Torso, Coat, Belt, Tail, Bit, Log, flat_sky}}
+use self::otter::{{marrow, raft, Eye, Torso, Coat, Belt, Tail, Bit, Log{', Water, water' if water else ''}{flat_sky_imp}}}
 use self::forms::{{Head{int(pose["form"])}}}
-use stdlib::integrators::direct::{{sun_sky}}
-{camera(view, pose)}
+{"use self::fur::{Strand}" + chr(10) if fur_v > 0.5 else ""}{use_mat}{stdl}{extra_use}{camera(view, pose, at=(-0.03, 0.24 + lift, 0.0), cam_pose=cam_pose) if view not in ('face', 'bust') else camera_lift(view, pose, lift, cam_pose)}
 build {{
   # marrow(at, {names})
-  marrow([0.0, 0.0, 0.0]@World, {args})
-  raft([0.0, 0.0, 0.0]@World)
-}}
+  marrow([0.0, {lift}, 0.0]@World, {args_a}, {mode}.0, {fur_v})
+  raft([0.0, {lift}, 0.0]@World, {mode}.0)
+{'  water(' + str(mode) + '.0)' + chr(10) if water else ''}{extra_build}}}
 schedule Main {{
   use_camera(View)
-  cull_indirect({kinds_for(pose)})
-  render_bundle(Vis64) {{ draw_indirect({kinds_for(pose)}) }}
-  find_shadow_map({kinds_for(pose)}, size: 1024)
+  cull_indirect({kinds})
+  render_bundle(Vis64) {{ draw_indirect({kinds}) }}
+  find_shadow_map({kinds}, size: 1024)
   tile_classify(Vis64, tile: 8)
-  shade_tiles(Vis64, light: sun_sky, sun: {light})
-  tonemap_aces(ColorHdr, sky: flat_sky)
+  shade_tiles(Vis64, light: {light}, sun: {sun})
+  {tone}
 }}
 """
 
 
+def clay_scene(what, parent, pose, view, light=None):
+    return scene(what, parent, pose, view, "clay")
+
+
 def write_round(rnd, scenes):
     out = HERE / "rounds" / rnd
-    if out.exists():
-        sys.exit(f"{out} exists: a round is never overwritten")
-    out.mkdir(parents=True)
-    for m in ("otter", "parts", "forms", "mat"):
+    trail = Path.home() / "git/loft/out/meta/boss/otter/trail.jsonl"
+    rendered = trail.exists() and f'"round": "{rnd}"' in trail.read_text()
+    if out.exists() and rendered:
+        sys.exit(f"{out} was rendered: a round is never overwritten")
+    out.mkdir(parents=True, exist_ok=True)  # an unrendered round may be rewritten until its sheet is queued
+    for m in ("otter", "parts", "forms", "face", "mat", "fur"):
         if (HERE / f"{m}.loft").exists():
             shutil.copyfile(HERE / f"{m}.loft", out / f"{m}.loft")
     for stem, text in scenes.items():
@@ -115,6 +155,33 @@ def r02():
     pose = dict(PINS, form=0.0)
     for v in ("side", "q3", "front"):
         s[f"pin0_{v}"] = clay_scene(f"upright pin skeleton with head form 0, thinner tail, narrower coat opening, {v}", f"r01/pin_{v}", pose, v)
+    return s
+
+
+EXPR_NAMES = ["smirk", "laugh", "mock surprise", "threat", "sly sideways look", "bow of defeat"]
+EXPR_BODY = {0: {}, 1: dict(lean=0.02), 2: dict(lean=0.10), 3: dict(lean=0.30, crouch=0.02), 4: dict(lean=0.12), 5: dict(lean=0.55, crouch=0.03)}
+
+
+def r03():
+    s = {}
+    neutral = dict(STAGE)
+    for e in range(6):
+        pose = dict(STAGE, expr=float(e), **EXPR_BODY[e])
+        s[f"expr{e}_{EXPR_NAMES[e].split()[-1]}"] = scene(
+            f"expression {e}, {EXPR_NAMES[e]}: head and shoulders, one camera for all six, value-study clay, front key", "r02/stage0_face",
+            pose, "bust", "clay", cam_pose=neutral, sun="[0.55, 0.50, 0.65]")
+    full = dict(STAGE)
+    for v in ("side", "q3"):
+        s[f"beauty_{v}"] = scene(f"first beauty: channel materials, props, lantern, dark water, back light, stage skeleton, {v}",
+                                 f"r02/stage0_{v}", full, v, "real", lift=0.065, water=True)
+    s["diag_nocoat"] = scene("cost test: the beauty scene without Coat and Belt in the schedule", "r03/beauty_side", full, "side", "real",
+                             lift=0.065, water=True).replace("Torso, Coat, Belt, Tail", "Torso, Tail")
+    s["diag_flat"] = scene("cost test: the beauty scene with the cheap flat channel material (mode 5) instead of the layered lobe",
+                           "r03/beauty_side", full, "side", "chan", mode=5, lift=0.065, water=True)
+    s["diag_headonly"] = scene("cost test: only Head, Eye and Bit in the schedule (a face and whiskers)", "r03/beauty_side", full, "side", "real",
+                               lift=0.065, water=True).replace("Head0, Eye, Torso, Coat, Belt, Tail, Bit, Log, Water", "Head0, Eye, Bit")
+    s["diag_logs"] = scene("cost test: only Log and Water in the schedule (the raft and the river)", "r03/beauty_side", full, "side", "real",
+                           lift=0.065, water=True).replace("Head0, Eye, Torso, Coat, Belt, Tail, Bit, Log, Water", "Log, Water")
     return s
 
 
