@@ -1,0 +1,8 @@
+# H2 slab mask: one round-box moustache with a groove, brow ledge; front
+# parent: r01/a_front
+use self::walrus_h2::{odd, ground, Harbour}
+camera View { eye: [0.1000, 0.3400, 1.1500]@World, at: [0.0000, 0.2100, 0.1000]@World, fov: 36.0deg }
+build {
+  odd([0.0, 0.0, 0.0]@World, 0.0000, 0.3000, 0.0700, 0.0000, 0.8000)
+  ground()
+}

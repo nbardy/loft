@@ -1,0 +1,72 @@
+# B: seated sumo: taller barrel chest and a separate forward belly sphere, head higher on a longer back; side silhouette mask
+# parent: none
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::sky::environment::{sky_color}
+use stdlib::sdf::solid::{smin, box_sdf, round_box, capsule}
+use stdlib::geometry::analytic::{ray_ground}
+use stdlib::materials::bsdf::{lambert, ggx, emit_lobe}
+
+const Clay = [0.34, 0.24, 0.17]
+
+# Ellipsoid, proven L = 1 when `ir` (1 / radii) and `s` (smallest radius) are literals at the call site.
+fn el(q: rgb, c: rgb, ir: rgb, s: f) -> f {
+  (length((q - c) * ir) - 1.0) * s
+}
+
+fn smax(a: f, b: f, k: f) -> f {
+  0.0 - smin(0.0 - a, 0.0 - b, k)
+}
+
+kind Figure @World () {
+  trace(p) {
+    let dw = p.xyz
+    let q = [0.0 - dw.x, dw.y, dw.z]
+    let pw = [q.x, q.y, q.z]@World
+    let hd = q - [0.0000, 0.3350, 0.0600]
+    let h1 = [hd.x, hd.y * 0.9211 + hd.z * 0.3894, 0.0 - hd.y * 0.3894 + hd.z * 0.9211]
+    let h = [h1.x * 0.9950 + h1.y * 0.0998, 0.0 - h1.x * 0.0998 + h1.y * 0.9950, h1.z]
+    let ha = [abs(h.x), h.y, h.z]
+    let b0 = el(q, [0.0000, 0.0950, -0.0200], [4.6512, 10.5263, 5.0000], 0.0950)
+    let b1 = el(q, [0.0000, 0.2000, -0.0400], [6.2500, 7.1429, 6.6667], 0.1400)
+    let b2 = el(q, [0.0000, 0.2850, -0.0300], [7.1429, 14.2857, 9.0909], 0.0700)
+    let b3 = el(q, [0.0000, 0.1500, 0.0600], [6.6667, 7.6923, 7.6923], 0.1300)
+    let b4 = el(q, [0.0000, 0.0700, -0.1900], [8.3333, 14.2857, 10.0000], 0.0700)
+    let sack = smax(smin(smin(smin(smin(b0, b1, 0.0600), b2, 0.0600), b3, 0.0600), b4, 0.0600), 0.0 - q.y, 0.01)
+    let skull = el(h, [0.0000, 0.0368, -0.0046], [14.6886, 17.5316, 13.9353], 0.0570)
+    let brow = el(ha, [0.0276, 0.0515, 0.0478], [31.9693, 67.9348, 36.2319], 0.0147)
+    let bridge = el(h, [0.0000, 0.0046, 0.0690], [27.1739, 31.9693, 24.1546], 0.0313)
+    let cush = el(ha, [0.0368, -0.0276, 0.0782], [19.7628, 25.8799, 22.6449], 0.0386)
+    let chin = el(h, [0.0000, -0.0552, 0.0552], [16.7224, 36.2319, 21.7391], 0.0276)
+    let nose = el(h, [0.0000, 0.0184, 0.1150], [49.4071, 67.9348, 77.6398], 0.0129)
+    let hh = smin(smin(smin(smin(smin(skull, brow, 0.0110), bridge, 0.0138), cush, 0.0138), chin, 0.0184), nose, 0.0092)
+    let cdome = el(h, [0.0000, 0.0892, 0.0037], [17.5316, 36.2319, 18.1159], 0.0276)
+    let cband = el(h, [0.0000, 0.0754, 0.0037], [16.4690, 67.9348, 16.9837], 0.0147)
+    let visor = round_box(h - [0.0000, 0.0736, 0.0607], [0.0423, 0.0000, 0.0239], 0.0037)
+    let capall = smin(smin(cdome, cband, 0.004), visor, 0.004)
+    let tuskr = smin(smin(capsule(pw, [0.0421, 0.2672, 0.1362]@World, [0.0481, 0.2147, 0.1677]@World, 0.0095), capsule(pw, [0.0481, 0.2147, 0.1677]@World, [0.0501, 0.1622, 0.1957]@World, 0.0072), 0.004), capsule(pw, [0.0501, 0.1622, 0.1957]@World, [0.0461, 0.1172, 0.2062]@World, 0.0045), 0.004)
+    let tuskl = smin(smin(capsule(pw, [-0.0421, 0.2672, 0.1362]@World, [-0.0481, 0.2147, 0.1677]@World, 0.0095), capsule(pw, [-0.0481, 0.2147, 0.1677]@World, [-0.0501, 0.1622, 0.1957]@World, 0.0072), 0.004), capsule(pw, [-0.0501, 0.1622, 0.1957]@World, [-0.0461, 0.1172, 0.2062]@World, 0.0045), 0.004)
+    let armr = smin(smin(capsule(pw, [0.1600, 0.2000, 0.0600]@World, [0.2000, 0.1150, 0.1700]@World, 0.052), capsule(pw, [0.2000, 0.1150, 0.1700]@World, [0.1400, 0.1400, 0.3300]@World, 0.040), 0.03), el(q, [0.1400, 0.1360, 0.3500], [20.0000, 41.6667, 15.3846], 0.0240), 0.02)
+    let arml = smin(smin(capsule(pw, [-0.1600, 0.2000, 0.0600]@World, [-0.2000, 0.1700, 0.1500]@World, 0.052), capsule(pw, [-0.2000, 0.1700, 0.1500]@World, [-0.1000, 0.2350, 0.2100]@World, 0.040), 0.03), el(q, [-0.1000, 0.2350, 0.2100], [22.2222, 33.3333, 20.0000], 0.0300), 0.02)
+    let crate = round_box(q - [0.03, 0.055, 0.37], [0.15, 0.055, 0.10], 0.006)
+    let lamp = round_box(q - [-0.22, 0.04, 0.33], [0.025, 0.04, 0.025], 0.004)
+    let whole = smin(sack, smin(hh, smin(armr, arml, 0.01), 0.03), 0.03)
+    min(min(whole, capall), min(min(tuskr, tuskl), min(crate, lamp)))
+  }
+  material(p, n) = emit_lobe([1.0, 1.0, 1.0])
+}
+
+camera View { eye: [-1.1500, 0.2800, 0.1200]@World, at: [0.0000, 0.1900, 0.1000]@World, fov: 36.0deg }
+build {
+  emit Figure()
+  emit Sun(dir: dir([-0.7, 0.5, 0.1]@World), color: [0.0, 0.0, 0.0])
+  emit Sky(zenith: [0.0, 0.0, 0.0], horizon: [0.0, 0.0, 0.0])
+}
+schedule Main {
+  use_camera(View)
+  cull_indirect(Figure)
+  render_bundle(Vis64) { draw_indirect(Figure) }
+  find_shadow_map(Figure, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [-0.7, 0.5, 0.1])
+  tonemap_aces(ColorHdr, sky: sky_color)
+}

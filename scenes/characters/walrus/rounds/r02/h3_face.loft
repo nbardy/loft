@@ -1,0 +1,8 @@
+# H3 jowl: hanging pad lobes, tall domed skull, three neck rings; face
+# parent: r01/a_front
+use self::walrus_h3::{odd, ground, Harbour}
+camera View { eye: [0.1400, 0.3400, 0.7200]@World, at: [0.0000, 0.3100, 0.1600]@World, fov: 28.0deg }
+build {
+  odd([0.0, 0.0, 0.0]@World, 0.0000, 0.3000, 0.0700, 0.0000, 0.8000)
+  ground()
+}
