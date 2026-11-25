@@ -5,7 +5,7 @@ use stdlib::sky::environment::{sky_color}
 use self::walrus::{odd, desk, ground, night, Hide, Cap, Rod, Bead, Coat, Props, Pier, Water, Floe}
 camera View { eye: [0.1200, 0.2200, 1.0500]@World, at: [0.0000, 0.2400, 0.1600]@World, fov: 34.0deg }
 build {
-  odd([0.0, 0.0, 0.0]@World, 0.0000, 0.4200, 0.0900, 0.0000, 0.8000)
+  odd([0.0, 0.0, 0.0]@World, 0.0000, 0.3400, 0.0900, 0.0000, 0.8000)
   desk([0.0, 0.0, 0.0]@World, 0.0000, 0.0000)
   ground()
 }

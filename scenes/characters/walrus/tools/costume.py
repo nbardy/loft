@@ -59,7 +59,8 @@ pub kind Coat @World (at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: 
     let hem = {hem:.4f} + 0.005 * sin(q.x * 34.0) + 0.004 * sin(q.z * 27.0 + 1.0)
     let cut = {E("h", (0, 0.0, 0.03), (.092, .100, .11), hs)}
     let opening = {E("q", (0, .14, .19), (open_x, .20, .14))}
-    let shell = smax(smax(smax(outer, hem - q.y, 0.012), 0.0 - opening, 0.012), 0.0 - cut, 0.012)
+    let vent = round_box(q - [0.0, 0.09, 0.0 - 0.20], [0.010, 0.085, 0.15], 0.004)
+    let shell = smax(smax(smax(smax(outer, hem - q.y, 0.012), 0.0 - opening, 0.012), 0.0 - cut, 0.012), 0.0 - vent, 0.006)
     let col_o = {E("q", (0, .30 + (collar[1] - .068) * 0.8, -.02), collar)}
     let col_i = {E("q", (0, .318, .0), (.094, .076, .084))}
     let collar = smax(smax(col_o, 0.0 - col_i, 0.006), q.z - 0.035, 0.012)

@@ -42,7 +42,7 @@ def head_h1(hs):
 
 def head_h2(hs):
     lines = f"""    let skull = {E("h", (0, .036, -.005), (.072, .058, .076), hs)}
-    let ledge = capsule(hpw, {v((.004*hs, .058*hs, .057*hs))}@World, {v((.060*hs, .070*hs, .050*hs))}@World, {f(.0105*hs)})
+    let ledge = capsule(hpw, {v((.004*hs, .058*hs, .057*hs))}@World, {v((.046*hs, .066*hs, .052*hs))}@World, {f(.0095*hs)})
     let snout = {E("h", (0, .010, .082), (.036, .030, .040), hs)}
     let slab = {RB("h", (0, -.030, .092), (.092, .034, .034), .030, hs)}
     let groove = {RB("h", (0, -.030, .126), (.003, .034, .010), .002, hs)}
@@ -97,6 +97,8 @@ BODY_F = dict(
     k=.07, pivot=(0, .335, .09), hs=1.3, tusk=.19, tz=.05)
 
 BODY_H = dict(BODY_F, pivot=(0, .345, .15), tusk=.18, tz=.02)
+
+BODY_J = dict(BODY_F, pivot=(0, .315, .14), tusk=.18, tz=.02)
 
 HEADS = dict(h1=head_h1, h2=head_h2, h3=head_h3)
 
@@ -427,15 +429,16 @@ def module(variant, headkey, body=BODY_A, name=None, extras=None, cfg=None, mask
     nose = E("h", ne, nr, hs)
     badge = []
     bz = .0415
-    def hr(a, b, r=.0013, m=1.0):
+    def hr(a, b, r=.0017, m=1.0):
         return f"  emit Rod(a: wld(at, yaw, hq({v(tuple(x*hs for x in a))}, tip, roll)), b: wld(at, yaw, hq({v(tuple(x*hs for x in b))}, tip, roll)), r: {f(r)}, mat: {f(m)})"
     # anchor: ring, shank, stock, curved flukes
     by = .1025
-    segs = [((0, by + .016, bz), (0, by - .012, bz)), ((-.0055, by + .009, bz), (.0055, by + .009, bz))]
+    S = 1.35
+    segs = [((0, by + S * .016, bz), (0, by - S * .012, bz)), ((-S * .0055, by + S * .009, bz), (S * .0055, by + S * .009, bz))]
     for sx in (-1, 1):
-        pts = [(0, by - .012), (sx * .005, by - .0165), (sx * .011, by - .0155), (sx * .0155, by - .010), (sx * .0165, by - .004)]
+        pts = [(0, by - S * .012), (sx * S * .005, by - S * .0165), (sx * S * .011, by - S * .0155), (sx * S * .0155, by - S * .010), (sx * S * .0165, by - S * .004)]
         segs += [((a[0], a[1], bz), (b[0], b[1], bz)) for a, b in zip(pts, pts[1:])]
-    ring = [(.0032 * math.cos(2 * math.pi * i / 6), by + .0192 + .0032 * math.sin(2 * math.pi * i / 6)) for i in range(7)]
+    ring = [(S * .0032 * math.cos(2 * math.pi * i / 6), by + S * .0192 + S * .0032 * math.sin(2 * math.pi * i / 6)) for i in range(7)]
     segs += [((a[0], a[1], bz), (b[0], b[1], bz)) for a, b in zip(ring, ring[1:])]
     for a, b in segs:
         badge.append(hr(a, b))

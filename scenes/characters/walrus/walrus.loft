@@ -8,7 +8,7 @@ use stdlib::geometry::analytic::{ray_ground, ray_sphere, ray_capsule}
 use stdlib::materials::bsdf::{ggx, coat, sheen, sss, emit_lobe}
 use stdlib::noise::value::{vnoise}
 
-const Pivot = [0.0000, 0.3450, 0.1500]
+const Pivot = [0.0000, 0.3150, 0.1400]
 
 # Ellipsoid, proven L = 1 when `ir` (1 / radii) and `s` (smallest radius) are literals at the call site.
 fn el(q: rgb, c: rgb, ir: rgb, s: f) -> f {
@@ -89,7 +89,7 @@ pub kind Hide @World (at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: 
     let rolls = smin(smin(rl1, rl2, 0.012), rl3, 0.012)
     let sack = smax(smin(smin(smin(smin(smin(smin(smin(b0, b1, 0.0700), b2, 0.0700), b3, 0.0700), b4, 0.0700), b5, 0.0700), b6, 0.0700), rolls, 0.02), 0.0 - q.y, 0.01)
     let skull = el(h, [0.0000, 0.0468, -0.0065], [10.6838, 13.2626, 10.1215], 0.0754)
-    let ledge = capsule(hpw, [0.0052, 0.0754, 0.0741]@World, [0.0780, 0.0910, 0.0650]@World, 0.0137)
+    let ledge = capsule(hpw, [0.0052, 0.0754, 0.0741]@World, [0.0598, 0.0858, 0.0676]@World, 0.0123)
     let snout = el(h, [0.0000, 0.0130, 0.1066], [21.3675, 25.6410, 19.2308], 0.0390)
     let slab = round_box(h - [0.0000, -0.0390, 0.1196], [0.1196, 0.0442, 0.0442], 0.0390)
     let groove = round_box(h - [0.0000, -0.0390, 0.1638], [0.0039, 0.0442, 0.0130], 0.0026)
@@ -232,7 +232,8 @@ pub kind Coat @World (at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: 
     let hem = 0.1050 + 0.005 * sin(q.x * 34.0) + 0.004 * sin(q.z * 27.0 + 1.0)
     let cut = el(h, [0.0000, 0.0000, 0.0390], [8.3612, 7.6923, 6.9930], 0.1196)
     let opening = el(q, [0.0000, 0.1400, 0.1900], [11.7647, 5.0000, 7.1429], 0.0850)
-    let shell = smax(smax(smax(outer, hem - q.y, 0.012), 0.0 - opening, 0.012), 0.0 - cut, 0.012)
+    let vent = round_box(q - [0.0, 0.09, 0.0 - 0.20], [0.010, 0.085, 0.15], 0.004)
+    let shell = smax(smax(smax(smax(outer, hem - q.y, 0.012), 0.0 - opening, 0.012), 0.0 - cut, 0.012), 0.0 - vent, 0.006)
     let col_o = el(q, [0.0000, 0.3056, -0.0200], [8.0000, 13.3333, 10.0000], 0.0750)
     let col_i = el(q, [0.0000, 0.3180, 0.0000], [10.6383, 13.1579, 11.9048], 0.0760)
     let collar = smax(smax(col_o, 0.0 - col_i, 0.006), q.z - 0.035, 0.012)
@@ -391,22 +392,22 @@ pub build fn odd(at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: f) {
   emit Rod(a: wld(at, yaw, wl + [0.0, 0.026, 0.034]), b: wld(at, yaw, wl + [0.0, 0.026, 0.040]), r: 0.0034, mat: 1.0)
   emit Rod(a: wld(at, yaw, wl + [0.0, 0.026, 0.008]), b: wld(at, yaw, [0.0 - 0.05, 0.27, 0.06]), r: 0.0008, mat: 5.0)
   # anchor badge on the band: shank, stock, flukes
-  emit Rod(a: wld(at, yaw, hq([0.0000, 0.1540, 0.0540], tip, roll)), b: wld(at, yaw, hq([0.0000, 0.1177, 0.0540], tip, roll)), r: 0.0013, mat: 1.0000)
-  emit Rod(a: wld(at, yaw, hq([-0.0072, 0.1449, 0.0540], tip, roll)), b: wld(at, yaw, hq([0.0072, 0.1449, 0.0540], tip, roll)), r: 0.0013, mat: 1.0000)
-  emit Rod(a: wld(at, yaw, hq([0.0000, 0.1177, 0.0540], tip, roll)), b: wld(at, yaw, hq([-0.0065, 0.1118, 0.0540], tip, roll)), r: 0.0013, mat: 1.0000)
-  emit Rod(a: wld(at, yaw, hq([-0.0065, 0.1118, 0.0540], tip, roll)), b: wld(at, yaw, hq([-0.0143, 0.1131, 0.0540], tip, roll)), r: 0.0013, mat: 1.0000)
-  emit Rod(a: wld(at, yaw, hq([-0.0143, 0.1131, 0.0540], tip, roll)), b: wld(at, yaw, hq([-0.0202, 0.1202, 0.0540], tip, roll)), r: 0.0013, mat: 1.0000)
-  emit Rod(a: wld(at, yaw, hq([-0.0202, 0.1202, 0.0540], tip, roll)), b: wld(at, yaw, hq([-0.0215, 0.1280, 0.0540], tip, roll)), r: 0.0013, mat: 1.0000)
-  emit Rod(a: wld(at, yaw, hq([0.0000, 0.1177, 0.0540], tip, roll)), b: wld(at, yaw, hq([0.0065, 0.1118, 0.0540], tip, roll)), r: 0.0013, mat: 1.0000)
-  emit Rod(a: wld(at, yaw, hq([0.0065, 0.1118, 0.0540], tip, roll)), b: wld(at, yaw, hq([0.0143, 0.1131, 0.0540], tip, roll)), r: 0.0013, mat: 1.0000)
-  emit Rod(a: wld(at, yaw, hq([0.0143, 0.1131, 0.0540], tip, roll)), b: wld(at, yaw, hq([0.0202, 0.1202, 0.0540], tip, roll)), r: 0.0013, mat: 1.0000)
-  emit Rod(a: wld(at, yaw, hq([0.0202, 0.1202, 0.0540], tip, roll)), b: wld(at, yaw, hq([0.0215, 0.1280, 0.0540], tip, roll)), r: 0.0013, mat: 1.0000)
-  emit Rod(a: wld(at, yaw, hq([0.0042, 0.1582, 0.0540], tip, roll)), b: wld(at, yaw, hq([0.0021, 0.1618, 0.0540], tip, roll)), r: 0.0013, mat: 1.0000)
-  emit Rod(a: wld(at, yaw, hq([0.0021, 0.1618, 0.0540], tip, roll)), b: wld(at, yaw, hq([-0.0021, 0.1618, 0.0540], tip, roll)), r: 0.0013, mat: 1.0000)
-  emit Rod(a: wld(at, yaw, hq([-0.0021, 0.1618, 0.0540], tip, roll)), b: wld(at, yaw, hq([-0.0042, 0.1582, 0.0540], tip, roll)), r: 0.0013, mat: 1.0000)
-  emit Rod(a: wld(at, yaw, hq([-0.0042, 0.1582, 0.0540], tip, roll)), b: wld(at, yaw, hq([-0.0021, 0.1546, 0.0540], tip, roll)), r: 0.0013, mat: 1.0000)
-  emit Rod(a: wld(at, yaw, hq([-0.0021, 0.1546, 0.0540], tip, roll)), b: wld(at, yaw, hq([0.0021, 0.1546, 0.0540], tip, roll)), r: 0.0013, mat: 1.0000)
-  emit Rod(a: wld(at, yaw, hq([0.0021, 0.1546, 0.0540], tip, roll)), b: wld(at, yaw, hq([0.0042, 0.1582, 0.0540], tip, roll)), r: 0.0013, mat: 1.0000)
+  emit Rod(a: wld(at, yaw, hq([0.0000, 0.1613, 0.0540], tip, roll)), b: wld(at, yaw, hq([0.0000, 0.1122, 0.0540], tip, roll)), r: 0.0017, mat: 1.0000)
+  emit Rod(a: wld(at, yaw, hq([-0.0097, 0.1490, 0.0540], tip, roll)), b: wld(at, yaw, hq([0.0097, 0.1490, 0.0540], tip, roll)), r: 0.0017, mat: 1.0000)
+  emit Rod(a: wld(at, yaw, hq([0.0000, 0.1122, 0.0540], tip, roll)), b: wld(at, yaw, hq([-0.0088, 0.1043, 0.0540], tip, roll)), r: 0.0017, mat: 1.0000)
+  emit Rod(a: wld(at, yaw, hq([-0.0088, 0.1043, 0.0540], tip, roll)), b: wld(at, yaw, hq([-0.0193, 0.1060, 0.0540], tip, roll)), r: 0.0017, mat: 1.0000)
+  emit Rod(a: wld(at, yaw, hq([-0.0193, 0.1060, 0.0540], tip, roll)), b: wld(at, yaw, hq([-0.0272, 0.1157, 0.0540], tip, roll)), r: 0.0017, mat: 1.0000)
+  emit Rod(a: wld(at, yaw, hq([-0.0272, 0.1157, 0.0540], tip, roll)), b: wld(at, yaw, hq([-0.0290, 0.1262, 0.0540], tip, roll)), r: 0.0017, mat: 1.0000)
+  emit Rod(a: wld(at, yaw, hq([0.0000, 0.1122, 0.0540], tip, roll)), b: wld(at, yaw, hq([0.0088, 0.1043, 0.0540], tip, roll)), r: 0.0017, mat: 1.0000)
+  emit Rod(a: wld(at, yaw, hq([0.0088, 0.1043, 0.0540], tip, roll)), b: wld(at, yaw, hq([0.0193, 0.1060, 0.0540], tip, roll)), r: 0.0017, mat: 1.0000)
+  emit Rod(a: wld(at, yaw, hq([0.0193, 0.1060, 0.0540], tip, roll)), b: wld(at, yaw, hq([0.0272, 0.1157, 0.0540], tip, roll)), r: 0.0017, mat: 1.0000)
+  emit Rod(a: wld(at, yaw, hq([0.0272, 0.1157, 0.0540], tip, roll)), b: wld(at, yaw, hq([0.0290, 0.1262, 0.0540], tip, roll)), r: 0.0017, mat: 1.0000)
+  emit Rod(a: wld(at, yaw, hq([0.0056, 0.1669, 0.0540], tip, roll)), b: wld(at, yaw, hq([0.0028, 0.1718, 0.0540], tip, roll)), r: 0.0017, mat: 1.0000)
+  emit Rod(a: wld(at, yaw, hq([0.0028, 0.1718, 0.0540], tip, roll)), b: wld(at, yaw, hq([-0.0028, 0.1718, 0.0540], tip, roll)), r: 0.0017, mat: 1.0000)
+  emit Rod(a: wld(at, yaw, hq([-0.0028, 0.1718, 0.0540], tip, roll)), b: wld(at, yaw, hq([-0.0056, 0.1669, 0.0540], tip, roll)), r: 0.0017, mat: 1.0000)
+  emit Rod(a: wld(at, yaw, hq([-0.0056, 0.1669, 0.0540], tip, roll)), b: wld(at, yaw, hq([-0.0028, 0.1621, 0.0540], tip, roll)), r: 0.0017, mat: 1.0000)
+  emit Rod(a: wld(at, yaw, hq([-0.0028, 0.1621, 0.0540], tip, roll)), b: wld(at, yaw, hq([0.0028, 0.1621, 0.0540], tip, roll)), r: 0.0017, mat: 1.0000)
+  emit Rod(a: wld(at, yaw, hq([0.0028, 0.1621, 0.0540], tip, roll)), b: wld(at, yaw, hq([0.0056, 0.1669, 0.0540], tip, roll)), r: 0.0017, mat: 1.0000)
   # eyes
   build for s in 0..2 {
     let sx = select(-1.0, 1.0, s == 1)
