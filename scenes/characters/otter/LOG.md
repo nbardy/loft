@@ -280,3 +280,27 @@ gives the most even exposure but loses the rim; the fixed front-right fill (c) m
 most atmospheric (warm cheek and coat on his left, a cool back) but lights the figure unevenly (the near side stays dark); the strong rim (e) alone
 fails (front still dark); the warm dusk sky (f) reads warm brown overall, brown water. I expect c or a plus c to win; the mustard patch to read in
 a, c and f at 600 px and the eye in c. Frame times unchanged (about 85 to 135 ms; the light function adds 1 sample, a negligible cost).
+
+### r09 result (12 tiles; cold frames 87 to 130 ms)
+Every variant is readable now (r08 was near black); the low back sun is kept in all of them. The mustard patch is found at once in every tile and the eye in all
+but e. Ranking at 600 px: c (fixed front-right neutral fill) is the most even and models the face and the chest V best; d (warm lantern-side fill) is the most
+atmospheric: warm brown fur and coat, orange glow, a cool back, and the lantern lights the figure from its own side (this is the one that looks like a scene,
+not a test); f (warm dusk sky and kicker) is warm and flat; a (camera-side fill x3) reads but is flat and cold; b (overcast sky) lifts the water and sky as much
+as the figure; e (strong rim) keeps the front dark: rejected, as predicted. Predictions: "c or a plus c wins" held (c, and d as the mood pick); "d lights
+unevenly" wrong at q3 (it is the best); "e alone fails" held; "f reads warm brown overall" held. Frame times are unchanged by the light (87 to 130 ms cold, e and
+f the slowest because more of the frame is bright).
+Carried forward: light g = c's neutral front-right fill plus d's warm lantern-side fill (mklights.py), for r11 and the final.
+r09/li_c_*, li_d_*: kept; li_a, li_b, li_e, li_f: rejected (flat, cold, dark front, warm flat).
+
+## r10: face details
+Brows: forms 5 and 6 replace the four fat brow pads by a ridge the fur covers: two broad pads sunk into the skull (x 0.064 instead of 0.080, radii 0.026 x
+0.014 x 0.021) and blended with k 0.022 (form 6: low wide ridge, k 0.030). Nose: one satin pad (colour 0.040, roughness 0.58, wet 0.10, no gloss) with two
+shallow wide pits (centre 0.164, radii 0.0062 x 0.0040 x 0.0052, blend 0.004; form 6 a little larger) and the pit colour matte black. Smirk and mock surprise
+pushed apart: smirk asymmetric (left brow down 0.10, right brow up 0.65, lids 0.45 and 0.10, right corner 1.0 and left 0.0, head tilted 0.18 and turned 0.10, mouth
+closed); surprise symmetric (brows 1.1, lids open, jaw 1.0, head back 0.22, ears 1.0, gaze up 0.25). The numpy mirror shows form 4 horns, form 5 a smooth
+ridge, form 6 a low visor that partly covers the eyes.
+Tiles: forms 4, 5, 6 x (smirk face close-up, smirk front, surprise front) and form 6 in laugh, threat and sly look, all with dry head strands.
+Prediction (before the render): form 5 is the best of the three: the ridge reads as bone under fur with the eye clear under it; form 6 hides too much of the
+eye (a visor) and gives a sullen look; form 4 keeps the horns. The satin nose pad with two shallow pits reads as one nose, not two eyes, in forms 5 and 6.
+Smirk and surprise are told apart in the front tiles at 200 px: the smirk by the lopsided mouth and one brow, the surprise by the open round mouth and wide
+eyes. Frame times 120 to 190 ms (strands, close-up).
