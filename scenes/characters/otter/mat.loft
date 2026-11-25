@@ -245,12 +245,14 @@ pub fn tail_surface(mode: f, p: rgb, flow: rgb, wet: f) -> Bsdf {
 
 # ---- oilskin: tar-brown, patched; `patch` a lighter patch, `mustard` the accent patch, `stitch` its seam, `fold` the
 # folds where the wax shows (the wetness channel carries the wax).
-pub fn coat_surface(mode: f, p: rgb, patch: f, mustard: f, stitch: f, fold: f, tilt: rgb) -> Bsdf {
+pub fn coat_surface(mode: f, p: rgb, patch: f, mustard: f, stitch: f, fold: f, tilt: rgb, cav: f) -> Bsdf {
   var c = mix(Tar, Patch, patch)
   c = mix(c, Patch * 1.5, max(patch - 0.99, 0.0))
   c = mix(c, Mustard, mustard)
   c = mix(c, Stitch, stitch)
-  surface(mode, c, 0.75, 0.0, tilt, 0.15, 0.04 + 0.16 * fold, 2.0, 0.0, 0.7)
+  # cavity: valleys of the big folds darker, ridges lighter and a little waxier
+  c = c * (1.0 + 0.55 * cav)
+  surface(mode, c, 0.75, 0.0, tilt, 0.15, 0.04 + 0.16 * fold + 0.18 * max(cav, 0.0), 2.0, 0.0, 0.7)
 }
 
 pub fn rope_surface(mode: f, strand: f, tilt: rgb) -> Bsdf {

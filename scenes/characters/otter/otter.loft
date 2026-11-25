@@ -127,6 +127,21 @@ fn coat_solid(p: p3@World, pelvis: p3@World, chest: p3@World, fat: f) -> f {
   smax(coat_body(p, pelvis, chest, fat), hem_plane(p, pelvis), 0.012)
 }
 
+# The coat's big folds as one signed height (positive = cloth pushed outward): gathers above and below the belt and a pinch at it,
+# diagonal drape across the back, creases across each elbow. Used by the trace (as displacement) and by the material (as cavity).
+fn coat_big_fold(p: p3@World, pelvis: p3@World, chest: p3@World, elbow_l: p3@World, elbow_r: p3@World, hand_l: p3@World, hand_r: p3@World) -> f {
+  let yb = pelvis.y + 0.062 + 0.02 * (p.z - pelvis.z)
+  let gy = p.y - yb
+  let pucker = 0.0085 * (0.5 + 0.5 * cos(min(abs(gy - 0.026) / 0.034, 1.0) * 3.14159) + 0.5 + 0.5 * cos(min(abs(gy + 0.028) / 0.034, 1.0) * 3.14159)) - 0.0075 * (0.5 + 0.5 * cos(min(abs(gy) / 0.022, 1.0) * 3.14159))
+  let back = 1.0 - smoothstep(chest.x - 0.05, chest.x - 0.005, p.x)
+  let drape = 0.0085 * sin(30.0 * (0.55 * p.y + 0.85 * p.z) + 1.6 * sin(14.0 * p.x)) * back
+  let fa_l = normalize((hand_l - elbow_l).xyz)
+  let fa_r = normalize((hand_r - elbow_r).xyz)
+  let crease_l = 0.0075 * sin(62.0 * dot((p - elbow_l).xyz, fa_l) + 0.8) * (1.0 - smoothstep(0.030, 0.062, dist(p, elbow_l)))
+  let crease_r = 0.0075 * sin(62.0 * dot((p - elbow_r).xyz, fa_r) + 0.8) * (1.0 - smoothstep(0.030, 0.062, dist(p, elbow_r)))
+  pucker + drape + crease_l + crease_r
+}
+
 pub kind Coat @World (
   pelvis: p3@World, chest: p3@World, neck: p3@World, hd: f in 0.7..1.3,
   elbow_l: p3@World, elbow_r: p3@World, hand_l: p3@World, hand_r: p3@World,
@@ -183,7 +198,8 @@ pub kind Coat @World (
     let a = w.y * 65.0 + 4.0 * sin(w.x * 30.0) + 3.0 * sin(w.z * 34.0)
     let ca = cos(a)
     let g = [120.0 * cos(30.0 * w.x) * ca, 65.0 * ca, 102.0 * cos(34.0 * w.z) * ca]
-    coat_surface(mode, w, patch, mustard, stitch, smoothstep(0.55, 0.95, ca), g * (0.0 - 0.0016))
+    let cav = clamp(fk * coat_big_fold(p, pelvis, chest, elbow_l, elbow_r, hand_l, hand_r) / 0.0085, -1.0, 1.0)
+    coat_surface(mode, w, patch, mustard, stitch, smoothstep(0.55, 0.95, ca), g * (0.0 - 0.0016), cav)
   }
 }
 

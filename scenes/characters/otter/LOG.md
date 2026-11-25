@@ -342,3 +342,20 @@ hero q3 (coat 3), q3 (coat 2), side, front, back, face close-up, sly look, bow, 
 Prediction (before the render): coat 3 reads as heavy cloth in the back and side views (a cinch with gathered cloth above and below, drape folds across the back, creases at the
 elbow, a lighter rolled hem line and front edge); coat 2 is the same without the edges and reads a little plain; no holes in the march at L 6.3 (a silhouette tear at the shoulder would
 show as a notch); frame times 85 to 110 ms (q3), face close-up 150 to 160; the sly look and the bow read at q3 as before; the mustard patch and the eye are found at once at 600 px.
+
+### r11 result (10 scenes; cold frames 82 to 170 ms)
+Frame times: hero_q3 96.0, coat 2 q3 92.5, side 86.0, front 109.5, back 88.7, face 170.1, sly 89.7, bow 96.1, masks 81.7 and 91.1. (Profiled warm numbers in r12's section.)
+- FACE (kept, done): the form 5 smirk close-up is the best picture so far: an amused, slightly cunning otter, the brow ridge under fur, one clear eye with a catchlight,
+  a satin nose with two matte pits, the cream muzzle, the mouth line curling up on his right, the mustard patch found at once. Smirk and mock surprise are told apart (r10).
+- LIGHT g (kept, done): warm readable figure with the low back sun, the lantern glow and the yellow patch at once at 600 px.
+- COAT (still weak): the folds are in the geometry: the renderer's normal view of hero_back shows the diagonal drape across the back, the gathers either side of the belt, the sleeve
+  creases and the rolled hem as a bead along the bottom edge. In the beauty they do not read: the smooth warm diffuse and the front-heavy light give no relief, so the coat still looks
+  like a smooth lump. The albedo view shows no valley darkening at all. Fix in r12: cavity shading in the material from the same fold function (valleys 55% darker, ridges lighter and
+  waxier), plus a raking-light tile. The trace is unchanged (an attempt to apply the folds to the whole coat field gave L 13).
+- Predictions: "coat 3 reads as heavy cloth in back and side": WRONG (geometry present, shading flat); "no holes at L 6.3": held; "frame times 85 to 110 / face 150 to 160": held (face 170).
+r11/hero_face, hero_q3, hero_side, mask_side: kept. r11/hero_q3_coat2: rejected (coat 2 and 3 look the same in beauty).
+
+## r12: coat shading
+4 scenes with fold cavity shading: hero q3, back, side, and the back with the strong rim sun (light e) as a raking light.
+Prediction (before the render): the valleys of the drape across the back, the belt gathers and the elbow creases read as dark creases with lighter ridges in all views; the raking-light tile
+shows them best; the rolled hem line reads as a lighter band. No change to frame time (the material only: +/- 1 ms).

@@ -366,6 +366,18 @@ def r11():
     return s
 
 
+def r12():
+    """Coat read: the folds are in the geometry (the normal view shows them) but the beauty shading hides them; r12 adds fold cavity shading."""
+    s = {}
+    hero = dict(STAGE, fur=2.0, form=5.0, coat=3.0)
+    kw = dict(lift=0.065, water=True, light_fn="li_g")
+    s["hero_q3"] = scene("coat 3 with cavity shading (valleys of the big folds 55% darker, ridges lighter and waxier), light g, q3", "r11/hero_q3", hero, "q3", "real", **kw)
+    s["hero_back"] = scene("coat 3 with cavity shading, from behind", "r11/hero_back", hero, "back", "real", **kw)
+    s["hero_side"] = scene("coat 3 with cavity shading, side", "r11/hero_side", hero, "side", "real", **kw)
+    s["hero_back_rake"] = scene("coat 3 with cavity shading, from behind with the strong rim sun (light e) to rake the folds", "r11/hero_back", hero, "back", "real", lift=0.065, water=True, light_fn="li_e")
+    return s
+
+
 if __name__ == "__main__":
     rnd = sys.argv[1]
     write_round(rnd, globals()[rnd]())
