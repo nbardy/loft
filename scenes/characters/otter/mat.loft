@@ -1,0 +1,233 @@
+# Materials for Sly Marrow: soft and tactile, never plastic. Fur is a pelt of fibres (wrapped diffuse, a broad
+# anisotropic highlight that runs across the flow), oilskin is heavy matte cloth with a waxy sheen only on its folds,
+# rope and bark are rough, and only brass, iron and tin shine, broadly. Every lobe is wider than one of the sky's
+# twelve samples (0.58 rad), so no highlight breaks into dots.
+use stdlib::materials::bsdf::{lambert, ggx, sheen}
+use stdlib::noise::value::{vnoise}
+use stdlib::sky::environment::{sky_patch}
+
+const Choc = [0.060, 0.038, 0.024]
+const Cheek = [0.150, 0.108, 0.074]
+const Cream = [0.40, 0.365, 0.30]
+const Face = [0.125, 0.098, 0.075]
+const Black = [0.012, 0.010, 0.009]
+const Tar = [0.052, 0.038, 0.027]
+const Patch = [0.092, 0.066, 0.040]
+const Mustard = [0.62, 0.40, 0.045]
+const Stitch = [0.020, 0.016, 0.012]
+const RopeA = [0.34, 0.26, 0.14]
+const RopeB = [0.16, 0.115, 0.06]
+const Ash = [0.30, 0.20, 0.105]
+const Bark = [0.095, 0.070, 0.040]
+const Moss = [0.045, 0.060, 0.030]
+const Iron = [0.045, 0.045, 0.050]
+const Brass = [0.62, 0.42, 0.14]
+const Tin = [0.42, 0.42, 0.43]
+const Bone = [0.62, 0.57, 0.45]
+const Pale = [0.66, 0.64, 0.58]
+
+fn ggx_term(nh: f, nv: f, nl: f, rough: f) -> f {
+  let a = max(rough * rough, 0.002)
+  let a2 = a * a
+  let q = nh * nh * (a2 - 1.0) + 1.0
+  let vis = 0.5 / max(nl * sqrt(nv * nv * (1.0 - a2) + a2) + nv * sqrt(nl * nl * (1.0 - a2) + a2), 0.00001)
+  a2 / (3.14159265 * q * q) * vis
+}
+
+# Fur: diffuse wraps 0.35 past the terminator (normalised, so it reflects no more than Lambert); the highlight is an
+# anisotropic GGX, narrow along the fibre (0.35) and wide across it (0.85). `gloss` scales it (fibres shadow each
+# other); `tilt` is the clump normal. Zero light direction asks for emission: none.
+lobe fur(albedo: rgb, flow: rgb, gloss: f, tilt: rgb, n: rgb, v: rgb, l: rgb) {
+  if dot(l, l) < 0.5 || dot(n, l) <= -0.35 {
+    return v4(rgb(0.0), 1.0)
+  }
+  let m = normalize(n + tilt)
+  let wrap = max(dot(m, l) + 0.35, 0.0) / 1.8225
+  let nl = max(dot(m, l), 0.0)
+  let nv = max(dot(m, v), 0.02)
+  let h = normalize(v + l)
+  let t = normalize(flow - m * dot(m, flow) + rgb(0.00001))
+  let ht = dot(h, t) / 0.35
+  let hb = dot(h, cross(m, t)) / 0.85
+  let hn = dot(h, m)
+  let q = ht * ht + hb * hb + hn * hn
+  let d = 1.0 / (0.93462 * q * q)
+  let vis = 0.25 / max(nl + nv - nl * nv, 0.0001)
+  let f = 0.04 + 0.96 * pow(1.0 - max(dot(v, h), 0.0), 5.0)
+  v4(albedo * (0.318309886 * wrap) + rgb(f * gloss * d * vis * nl), 1.0)
+}
+
+# Waxed oilskin: matte cloth. `wax` (0 to 1) is the share of a broad (roughness 0.55) waxy sheen, raised on the folds.
+lobe oilskin(albedo: rgb, wax: f, tilt: rgb, n: rgb, v: rgb, l: rgb) {
+  let m = normalize(n + tilt)
+  let nl = max(dot(m, l), 0.0)
+  let nv = max(dot(m, v), 0.02)
+  let h = normalize(v + l)
+  let nh = max(dot(m, h), 0.0)
+  let f = 0.04 + 0.96 * pow(1.0 - max(dot(v, h), 0.0), 5.0)
+  v4((albedo * (0.318309886 * (1.0 - f * wax)) + rgb(wax * f * ggx_term(nh, nv, nl, 0.55))) * nl, 1.0)
+}
+
+# Rough diffuse with a normal tilt, for rope and bark (a little wrap so the shadow side is not dead).
+lobe rough(albedo: rgb, tilt: rgb, n: rgb, v: rgb, l: rgb) {
+  let m = normalize(n + tilt)
+  let wrap = max(dot(m, l) + 0.25, 0.0) / 1.5625
+  v4(albedo * (0.318309886 * wrap), 1.0)
+}
+
+# Water: a dark dielectric sheet, broad enough for the sky samples.
+lobe sheet(albedo: rgb, rough: f, tilt: rgb, n: rgb, v: rgb, l: rgb) {
+  let m = normalize(n + tilt)
+  let nl = max(dot(m, l), 0.0)
+  let nv = max(dot(m, v), 0.02)
+  let h = normalize(v + l)
+  let nh = max(dot(m, h), 0.0)
+  let f = 0.02 + 0.98 * pow(1.0 - max(dot(v, h), 0.0), 5.0)
+  v4((albedo * (0.318309886 * (1.0 - f)) + rgb(f * ggx_term(nh, nv, nl, rough))) * nl, 1.0)
+}
+
+# One noise lattice stretched along `flow`: `fa` per metre along the fibre, `fc` per metre across it.
+fn streak(q: rgb, flow: rgb, fa: f, fc: f) -> f {
+  let b1 = normalize(cross(flow, [0.31, 0.83, 0.47]))
+  let b2 = cross(flow, b1)
+  vnoise([dot(q, flow) * fa, dot(q, b1) * fc, dot(q, b2) * fc])
+}
+
+# The clump normal: the gradient of the streak field across the flow.
+fn clump_tilt(q: rgb, flow: rgb, fa: f, fc: f) -> rgb {
+  let b1 = normalize(cross(flow, [0.31, 0.83, 0.47]))
+  let b2 = cross(flow, b1)
+  let e = 0.003
+  let g1 = streak(q + b1 * e, flow, fa, fc) - streak(q - b1 * e, flow, fa, fc)
+  let g2 = streak(q + b2 * e, flow, fa, fc) - streak(q - b2 * e, flow, fa, fc)
+  b1 * g1 + b2 * g2
+}
+
+# Fur with a colour, a flow, and a wet amount (0 dry, 1 wet): wet clumps harder and glints a little more.
+pub fn pelt(c: rgb, q: rgb, flow: rgb, wet: f) -> Bsdf {
+  let s1 = streak(q, flow, 7.0, 190.0)
+  let s2 = streak(q + [3.1, 1.7, 0.4], flow, 14.7, 342.0)
+  let tuft = pow(streak(q + [0.7, 5.3, 2.2], flow, 21.0, 171.0), 3.0) * (0.1 + 0.5 * wet)
+  let tint = c * (0.7 + 0.6 * (s1 * 0.6 + s2 * 0.25 + tuft)) * (1.0 - 0.35 * wet)
+  let tilt = clump_tilt(q, flow, 7.0, 190.0) * ((0.45 + 0.35 * wet) * (1.0 + 2.0 * tuft))
+  fur(tint, flow + tilt * 0.6, 0.25 + 0.3 * wet, tilt) + sheen(tint * 0.6, 0.5)
+}
+
+pub fn nose_mat() -> Bsdf {
+  ggx(Black, 0.4, 0.0)
+}
+
+# The skull's colours in base units q (the skull() frame): chocolate crown, warmer cheeks, cream muzzle pads and jaw.
+pub fn head_pelt(q: rgb, qw: rgb, flow: rgb, nose: f, dark_line: f) -> Bsdf {
+  let qa = [q.x, q.y, abs(q.z)]
+  let jaw = 1.0 - smoothstep(0.0, 0.025, q.y - (-0.034 + 0.12 * max(q.x - 0.03, 0.0)))
+  let pad = 1.0 - smoothstep(-0.004, 0.012, (length((qa - [0.127, -0.0201, 0.0374]) / [0.036, 0.0203, 0.0264]) - 1.0) * 0.0203)
+  let cheek = smoothstep(0.0425, 0.0723, qa.z) * (1.0 - smoothstep(-0.015, 0.02, q.y)) * 0.5
+  let face = smoothstep(-0.06, 0.08, q.x) * 0.8
+  let crown = smoothstep(0.0, 0.02, q.y + 0.01)
+  let cream = smoothstep(0.25, 0.75, max(jaw, pad) + 0.25 * (streak(qw, flow, 14.7, 342.0) - 0.5))
+  var c = mix(Choc, Cheek, cheek)
+  c = mix(c, Face, face * (1.0 - 0.7 * crown))
+  c = mix(c, Cream * 0.72, cream)
+  c = mix(c, Stitch, dark_line * 0.85)
+  mix_bsdf(pelt(c, qw, flow, 0.0), nose_mat(), nose)
+}
+
+# Torso fur: chocolate; cream on the front of the chest and belly (and the throat); wet dark points at wrists, ankles
+# and wherever the coat ends. `wet` is supplied by the caller from the distance to those places.
+pub fn body_pelt(p: rgb, n: rgb, front: f, wet: f) -> Bsdf {
+  let flow = normalize([-0.15, -1.0, 0.0])
+  let bib = smoothstep(0.1, 0.5, n.x) * front
+  let c = mix(Choc * 1.15, Cream * 0.72, bib)
+  pelt(mix(c, Face * 0.6, wet), p, flow, wet)
+}
+
+pub fn tail_pelt(p: rgb, flow: rgb, wet: f) -> Bsdf {
+  pelt(mix(Choc * 1.1, Face * 0.55, wet), p, flow, wet)
+}
+
+# Oilskin: tar-brown, patched. `patch` marks a lighter patch, `mustard` the one accent patch with its stitch ring,
+# `fold` (0 to 1) the folds where the wax shows.
+pub fn oilskin_mat(p: rgb, patch: f, mustard: f, stitch: f, fold: f, tilt: rgb) -> Bsdf {
+  var c = mix(Tar, Patch, patch)
+  c = mix(c, Mustard, mustard)
+  c = mix(c, Stitch, stitch)
+  oilskin(c, 0.12 + 0.75 * fold, tilt)
+}
+
+pub fn rope_mat(strand: f, tilt: rgb) -> Bsdf {
+  rough(mix(RopeB, RopeA, smoothstep(0.25, 0.75, strand)), tilt)
+}
+
+# Small things: 0 ash pole, 1 iron, 2 rope, 3 bone, 4 brass, 5 tin, 6 whisker, 7 lantern glass (emits).
+pub fn bit_mat(mat: f, q: rgb, along: f) -> Bsdf {
+  var c = Ash * (0.7 + 0.6 * vnoise([along * 18.0, q.y * 220.0, q.z * 220.0]))
+  var metal = 0.0
+  var r = 0.9
+  if mat > 0.5 { c = Iron; metal = 1.0; r = 0.5 }
+  if mat > 1.5 { c = RopeA; metal = 0.0; r = 0.9 }
+  if mat > 2.5 { c = Bone; metal = 0.0; r = 0.7 }
+  if mat > 3.5 { c = Brass; metal = 1.0; r = 0.45 }
+  if mat > 4.5 { c = Tin; metal = 1.0; r = 0.55 }
+  if mat > 5.5 { c = Pale; metal = 0.0; r = 0.8 }
+  ggx(c, r, metal)
+}
+
+# Bark and cut wood for the logs. `end` is 1 on the flat cut faces, with growth rings.
+pub fn log_mat(p: rgb, centre: rgb, end: f, low: f, tilt: rgb) -> Bsdf {
+  let ring = 0.5 + 0.5 * sin(length([p.y - centre.y, p.z - centre.z]) * 210.0 + 3.0 * vnoise([p.y * 40.0, p.z * 40.0, 0.0]))
+  let wood = mix(Ash * 0.55, Ash * 1.05, ring)
+  let bark = Bark * (0.6 + 0.9 * vnoise([p.x * 7.0, p.y * 160.0, p.z * 160.0]))
+  let c = mix(mix(bark, Moss, low * smoothstep(0.35, 0.8, vnoise([p.x * 12.0, p.y * 60.0, p.z * 60.0]))), wood, end)
+  rough(c, tilt * (1.0 - end))
+}
+
+pub fn water_mat(tint: rgb, tilt: rgb) -> Bsdf {
+  sheet(tint, 0.12, tilt)
+}
+
+# ---- the light: a low warm key from behind and to one side (the edge of fur and cloth lights up), a cool dim sky for
+# fill, and a soft kicker from the camera side so the front is readable. The sun is `shadow`-mapped; the sky is the
+# stdlib's twelve-patch quadrature, tinted river-green and dimmed.
+fn river_dome(d: rgb) -> rgb {
+  let up = clamp(d.y, -1.0, 1.0)
+  let sky = mix([0.060, 0.085, 0.085], [0.045, 0.085, 0.140], sqrt(max(up, 0.0)))
+  mix(sky, [0.030, 0.040, 0.032], sqrt(max(-up, 0.0)))
+}
+
+pub fn maq_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  var c = rgb(0.0)
+  for i in 0..15 {
+    var l = rgb(0.0)
+    var e = rgb(1.0)
+    if i == 1 {
+      l = sun
+      e = [3.4, 2.1, 1.15] * shadow
+    }
+    if i >= 2 && i < 14 {
+      l = sky_patch(u32(i - 2))
+      e = river_dome(l) * (0.85 * 1.0471976 * ao)
+    }
+    if i == 14 {
+      l = normalize(v * 0.8 + [0.0, 0.55, 0.0])
+      e = [0.55, 0.60, 0.68] * (0.5 * ao)
+    }
+    c = c + eval_bsdf(b, n, v, l) * e
+  }
+  c
+}
+
+# Background: dusk river haze, with the low sun's glow behind the figure.
+pub fn river_sky(rd: rgb, sun: rgb) -> rgb {
+  let s = max(dot(rd, sun), 0.0)
+  river_dome(rd) * 1.6 + [1.0, 0.62, 0.28] * (pow(s, 5.0) * 0.30 + pow(s, 300.0) * 5.0)
+}
+
+# Mask look: black figure on white, for the 200 px silhouette test.
+pub fn mask_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  rgb(0.0)
+}
+
+pub fn mask_sky(rd: rgb, sun: rgb) -> rgb {
+  rgb(3.0)
+}
