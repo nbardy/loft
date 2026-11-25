@@ -371,3 +371,15 @@ Per-pass medians (all scenes): cull 0.01 to 0.02, shadow 0.00 (no shadow pass in
 were 15 to 30% above the warm median. The visibility pass is 96 to 98% of the frame, as the lead found for r08 (105.7 of 108 ms there; here 73.7 of 76.4). I did not profile r08's scene myself, so I cannot say what moved the total from 108 to 76 (different load on the shared GPU, or the form 5 head and the shorter-armed figure); the lead's profile and mine are not the same scene. What each fix cost (warm median, hero_q3): coat 2 vs coat 3 (the rolled hem and edge, L 6.28 vs ~6.0) 0.1 ms;
 coat folds vs the r08 smooth coat: only cold frames exist for coat 0 (70 ms) against 90 to 98 for coats 1 to 3 in r10, so the folds cost roughly 20 ms cold, unmeasured warm; form 5 vs the r08 head: equal; light g: Shade only +0.1 ms (a 17-sample loop). Not made worse: the character
 was not restructured; the cost of this pass is the engine's bounding-box tracing that an engine worker is fixing.
+
+### r12 result (4 scenes with albedo and normal views; cold frames 67.6 to 107.4 ms)
+Frame times cold: hero_q3 101.3, back 107.4, back with the strong rim sun 106.7, side 67.6 (cold single frames, unreliable; the warm profile is above and was measured on the r11 scenes: the
+cavity shading is material-only).
+- The cavity shading helps but does not finish the job. In the raking-light tile the belt gather above the belt, the pinch at it and the creased sleeve now read as folded cloth; at q3 and
+  side the left shoulder and the sleeve show darker valleys; the drape across the back and the rolled hem line are still too faint to read from the beauty (they are clear in the renderer's
+  normal view). The coat now reads as a padded jacket with a cinch, not yet as heavy cloth over a body.
+- Predictions: "valleys read as dark creases in all views": half held (belt and elbow yes, back drape no); "raking light shows them best": held; "no frame-time change": held (hero_q3 101 vs 96 cold is noise;
+  side 67.6 vs 86.0 cold).
+r12/hero_back_rake, hero_q3, hero_side, hero_back: kept as the final coat state. The coat remains the weakest part.
+
+Second pass summary: light (r09, chosen: g = c + d), face (r10, form 5, satin nose, pits, smirk/surprise apart), coat (r10, r11, r12: geometry folds, hem and edge beads, cavity shading), timings (profile of r11 scenes).
