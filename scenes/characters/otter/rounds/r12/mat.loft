@@ -251,7 +251,7 @@ pub fn coat_surface(mode: f, p: rgb, patch: f, mustard: f, stitch: f, fold: f, t
   c = mix(c, Mustard, mustard)
   c = mix(c, Stitch, stitch)
   # cavity: valleys of the big folds darker, ridges lighter and a little waxier
-  c = c * (1.0 + 0.55 * cav)
+  c = c * (1.0 + 0.75 * cav)
   surface(mode, c, 0.75, 0.0, tilt, 0.15, 0.04 + 0.16 * fold + 0.18 * max(cav, 0.0), 2.0, 0.0, 0.7)
 }
 

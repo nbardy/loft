@@ -1,4 +1,4 @@
-# coat 3 with cavity shading (valleys of the big folds 55% darker, ridges lighter and waxier), light g, q3
+# coat 3 with cavity shading (valleys of the big folds 75% darker, ridges lighter and waxier), light g, q3
 # parent: r11/hero_q3
 use self::otter::{marrow, raft, Eye, Torso, Coat, Belt, Tail, Bit, Log, Water, water}
 use self::forms::{Head5}
