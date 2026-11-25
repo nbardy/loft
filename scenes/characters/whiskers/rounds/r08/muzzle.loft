@@ -77,13 +77,13 @@ pub kind Pad @World (t0: s = 0s) {
   material(p, n) {
     let q = (p - [0.0, 0.0, 0.0]@World).xyz - head(time + t0)
     let f = follicle(q)
-    let rr = (f.x * f.x + f.y * f.y) / 0.0000036
+    let rr = (f.x * f.x + f.y * f.y) / 0.0000020
     let pore = f.z * exp(0.0 - rr)
     let bump = rgb(f.x, f.y, 0.0) * (pore * 280.0)
     let mott = vnoise(q * 190.0) * 0.5 + vnoise(q * 48.0) * 0.5
     let nl = 1.0 - smoothstep(-0.0015, 0.0015, el(rgb(abs(q.x), q.y, q.z), [0.011, 0.036, 0.0], [0.0075, 0.0035, 0.05]))
     let nose = nl
-    let skin_c = mix([0.38, 0.24, 0.17], [0.27, 0.17, 0.12], mott) * (1.0 - 0.65 * pore)
+    let skin_c = mix([0.38, 0.24, 0.17], [0.27, 0.17, 0.12], mott) * (1.0 - 0.35 * pore)
     skin(mix(skin_c, [0.035, 0.022, 0.020], nose), bump * (1.0 - nose), nose)
   }
 }
@@ -126,7 +126,7 @@ pub kind Whisker @World (rt: v4, dr: v4, cv: v4, sg: v4, ra: m, rb: m, tint: rgb
     let pale = rgb(0.50, 0.38, 0.20)
     let flow = axis * 0.5 + rgb(0.5)
     let ids = rgb(fract(sg.w * 7.13), fract(sg.w * 3.71 + 0.3), fract(sg.w * 5.37 + 0.6))
-    let show = select(select(select(rgb(0.0), flow, chan > 0.5), rgb(u), chan > 1.5), ids, chan > 2.5)
+    let show = select(select(select(select(rgb(0.0), flow, chan > 0.5), rgb(u), chan > 1.5), ids, chan > 2.5), rgb(0.0), chan > 3.5)
     fibre(tint * 0.55, mix(tint, pale, 0.5), axis, u, thin, rgb(-0.7, 0.45, -0.25), mat, chan, show, 0.8)
   }
 }

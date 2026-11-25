@@ -166,3 +166,10 @@ chan > 2.5 test; there is no fourth branch): the wetness tile is mislabelled, ke
 r07/snort, comb, looped: kept as cost measurements. r07/m_all: rejected (no visible gain over rest on thick quills). r07/m_flow, m_depthc,
 m_clump: kept (channel sheet for the muzzle). r07/b_patch, b_rows: kept (cost pair). r07/b_all: kept, the best ball look. r07/b_flow,
 b_depthc, b_clump: kept. r07/b_wet: rejected (bug).
+
+r08 addendum (written before r08 renders; the round was not yet frozen, so the fixes from the r07 critique went into it): the fibre lobe
+gets a soft knee (a lobe returns at most 1/0.7, c / (1 + 0.7 c)), back-light glow cut again (0.7 and 0.2 + 0.5 thin) and the second
+highlight to 0.22, so the back-lit left bundle cannot clip to white (prediction: no patch above 0.8 display luma over 30 px in
+clip_muzzle3 frame 0); pores narrower and shallower (sigma 1.4 mm, 35 percent); the wetness channel gets its own black branch.
+Consequence for the comparison: r08/clip_muzzle3 is r07/snort plus these three lobe and material changes, so its frame time should
+equal r07/snort within noise (the lobe does not change the geometry).
