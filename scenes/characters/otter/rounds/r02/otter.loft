@@ -1,0 +1,228 @@
+# Sly Marrow, the otter raft-bandit. Parts in world space, placed by `marrow(...)`; heads in forms.loft.
+use stdlib::sdf::solid::{smin, round_cone}
+use stdlib::geometry::analytic::{ray_round_cone, ray_sphere}
+use stdlib::materials::bsdf::{lambert, ggx, emit_lobe}
+use self::parts::{Clay, Pale, el, ell, smax, at_v, q_to_body, bend}
+use self::forms::{Head0, Head1, Head2, Head3}
+
+# ---- an eye: a dark bead with one painted catchlight toward the camera side (up and forward, as a game camera sees).
+const CatchDir = [0.55, 0.55, 0.63]
+pub kind Eye @World (c: p3@World, r: m) {
+  visible(ro, rd) = ray_sphere(ro, rd, c, r)
+  trace(p) = length((p - c).xyz) - r
+  material(p, n) {
+    let spot = smoothstep(0.90, 0.95, n.x * CatchDir.x + n.y * CatchDir.y + n.z * CatchDir.z)
+    ggx([0.012, 0.010, 0.009], 0.45, 0.0) + emit_lobe([1.6, 1.55, 1.4] * spot)
+  }
+}
+
+# Whiskers: two rows of five on each whisker pad, each a root and a tip segment, thin and short.
+build fn whiskers(c: rgb, at: p3@World, s: rgb, nod: f, turn: f, tilt: f) {
+  build for side_id in 0..2 {
+    let side = select(-1.0, 1.0, side_id == 1)
+    build for i in 0..2 {
+      build for j in 0..5 {
+        let a = f32(j) / 4.0 - 0.5
+        let b = f32(i) - 0.5
+        let nx = 0.6 * a + 0.15
+        let ny = 0.75 * b
+        let nz = sqrt(max(1.0 - nx * nx - ny * ny, 0.05))
+        let pad = [0.127, -0.0201, 0.0374]
+        let rad = [0.036, 0.0203, 0.0264]
+        let lr = [pad.x + rad.x * nx * 0.92, pad.y + rad.y * ny * 0.92, side * (pad.z + rad.z * nz * 0.92)]
+        let ld = normalize([1.3 - 0.3 * a + 0.4 * nx, -0.06 - 0.35 * b + 0.4 * ny, side * (0.8 + 0.4 * nz)])
+        let l2 = normalize(ld + [-0.02, -0.0875, 0.0])
+        let k = 0.115 * (1.0 - 0.3 * abs(b) - 0.2 * (0.5 - a))
+        let lm = lr + ld * (0.5 * k)
+        let lt = lm + l2 * (0.5 * k)
+        let root = q_to_body(lr, c, nod, turn, tilt, s)
+        let mid = q_to_body(lm, c, nod, turn, tilt, s)
+        let tip = q_to_body(lt, c, nod, turn, tilt, s)
+        emit Bit(a: at_v(at, root), b: at_v(at, mid), ra: 0.0008 * s.z, rb: 0.0005 * s.z, mat: 6.0)
+        emit Bit(a: at_v(at, mid), b: at_v(at, tip), ra: 0.0005 * s.z, rb: 0.0002 * s.z, mat: 6.0)
+      }
+    }
+  }
+}
+
+# ---- the body: the fur under the coat, the legs, the arms, the feet, the neck.
+fn foot_sd(p: p3@World, f: p3@World, side: f) -> f {
+  let d = (p - f).xyz
+  let c = 0.90045
+  let s = 0.43497 * side
+  let q = [c * d.x + s * d.z, d.y, -s * d.x + c * d.z]
+  let sole = el(q, [0.022, 0.0, 0.0], [0.058, 0.0155, 0.036])
+  let t0 = el(q, [0.064, -0.002, -0.022], [0.016, 0.0125, 0.0115])
+  let t1 = el(q, [0.070, -0.002, 0.0], [0.016, 0.0125, 0.0115])
+  let t2 = el(q, [0.064, -0.002, 0.022], [0.016, 0.0125, 0.0115])
+  smin(smin(smin(sole, t0, 0.008), t1, 0.008), t2, 0.008)
+}
+
+pub kind Torso @World (
+  pelvis: p3@World, chest: p3@World, hd: f in 0.9..1.2,
+  foot_l: p3@World, foot_r: p3@World, knee_l: p3@World, knee_r: p3@World,
+  elbow_l: p3@World, elbow_r: p3@World, hand_l: p3@World, hand_r: p3@World,
+  fat: f in 0.7..1.5
+) {
+  trace(p) {
+    let pel = ell(p, pelvis, [0.060 * fat, 0.085, 0.075 * fat])
+    let belly = ell(p, pelvis + [0.012, 0.045, 0.0], [0.062 * fat, 0.078, 0.068 * fat])
+    let chs = ell(p, chest, [0.046, 0.085, 0.045])
+    let yoke = ell(p, chest + [-0.008, 0.030, 0.0], [0.036, 0.030, 0.047])
+    let neck = ell(p, chest + [0.025, 0.085, 0.0], [0.045 * hd, 0.045, 0.050 * hd])
+    var d = smin(smin(smin(smin(pel, belly, 0.05), chs, 0.05), yoke, 0.04), neck, 0.04)
+    for i in 0..2 {
+      let s = select(-1.0, 1.0, i == 1)
+      let hip = pelvis + [0.005, -0.045, s * 0.045 * fat]
+      let foot = select(foot_l, foot_r, i == 1)
+      let knee = select(knee_l, knee_r, i == 1)
+      let ankle = foot + [-0.012, 0.024, 0.0]
+      let leg = smin(round_cone(p, hip, knee, 0.052, 0.038), round_cone(p, knee, ankle, 0.037, 0.026), 0.02)
+      d = smin(d, smin(leg, foot_sd(p, foot, s), 0.015), 0.03)
+      let sh = chest + [-0.005, 0.040, s * 0.050]
+      let elbow = select(elbow_l, elbow_r, i == 1)
+      let hand = select(hand_l, hand_r, i == 1)
+      let arm = smin(round_cone(p, sh, elbow, 0.024, 0.021), round_cone(p, elbow, hand, 0.021, 0.018), 0.015)
+      d = smin(d, smin(arm, ell(p, hand, [0.026, 0.021, 0.022]), 0.01), 0.02)
+    }
+    d
+  }
+  material(p, n) = lambert(Clay)
+}
+
+# ---- the coat: oilskin shell over the torso, open at the chest, hem at the hip, sleeves, hood pushed back.
+fn coat_solid(p: p3@World, pelvis: p3@World, chest: p3@World, fat: f) -> f {
+  let pel = ell(p, pelvis, [0.071 * fat, 0.095, 0.087 * fat])
+  let belly = ell(p, pelvis + [0.012, 0.045, 0.0], [0.073 * fat, 0.088, 0.079 * fat])
+  let chs = ell(p, chest, [0.057, 0.095, 0.056])
+  let yoke = ell(p, chest + [-0.008, 0.030, 0.0], [0.046, 0.040, 0.058])
+  let hem = (pelvis.y - 0.040 - 0.2 * (p.x - pelvis.x)) - p.y
+  smax(smin(smin(smin(pel, belly, 0.05), chs, 0.05), yoke, 0.04), hem, 0.012)
+}
+
+pub kind Coat @World (
+  pelvis: p3@World, chest: p3@World, neck: p3@World, hd: f in 0.9..1.2,
+  elbow_l: p3@World, elbow_r: p3@World, hand_l: p3@World, hand_r: p3@World,
+  fat: f in 0.7..1.5
+) {
+  trace(p) {
+    var d = coat_solid(p, pelvis, chest, fat)
+    d = smax(d, 0.0 - ell(p, chest + [0.060, -0.012, 0.0], [0.040, 0.085, 0.026]), 0.01)
+    for i in 0..2 {
+      let s = select(-1.0, 1.0, i == 1)
+      let sh = chest + [-0.005, 0.040, s * 0.050]
+      let elbow = select(elbow_l, elbow_r, i == 1)
+      let hand = select(hand_l, hand_r, i == 1)
+      let cuff = mix(elbow, hand, 0.78)
+      let sleeve = smin(round_cone(p, sh, elbow, 0.030, 0.028), round_cone(p, elbow, cuff, 0.028, 0.026), 0.02)
+      d = smin(d, sleeve, 0.02)
+    }
+    let ring_o = ell(p, neck + [-0.020, 0.0, 0.0], [0.080 * hd, 0.050, 0.098 * hd])
+    let ring_i = ell(p, neck + [0.005, 0.015, 0.0], [0.056 * hd, 0.052, 0.078 * hd])
+    let sack = ell(p, neck + [-0.070 * hd, 0.0, 0.0], [0.045 * hd, 0.050, 0.075 * hd])
+    let hood0 = smax(smin(ring_o, sack, 0.03), 0.0 - ring_i, 0.01)
+    let hood = smax(hood0, 0.0 - ell(p, neck + [0.075 * hd, 0.0, 0.0], [0.060, 0.070, 0.060 * hd]), 0.01)
+    smin(d, hood, 0.025)
+  }
+  material(p, n) = lambert(Clay)
+}
+
+# ---- the belt: a rope that follows the coat surface at one height, so it can never float or sink.
+pub kind Belt @World (pelvis: p3@World, chest: p3@World, fat: f in 0.7..1.5) {
+  trace(p) {
+    let yb = pelvis.y + 0.062 + 0.02 * (p.z - pelvis.z)
+    length([coat_solid(p, pelvis, chest, fat) - 0.003, p.y - yb]) - 0.0085
+  }
+  material(p, n) = lambert(Clay)
+}
+
+# ---- the tail: five tapering cones, thick as his neck at the root, lying along the raft and curling up at the tip.
+pub kind Tail @World (t0: p3@World, t1: p3@World, t2: p3@World, t3: p3@World, t4: p3@World) {
+  trace(p) {
+    let a = smin(round_cone(p, t0, t1, 0.036, 0.034), round_cone(p, t1, t2, 0.034, 0.029), 0.03)
+    smin(a, smin(round_cone(p, t2, t3, 0.029, 0.021), round_cone(p, t3, t4, 0.021, 0.008), 0.02), 0.03)
+  }
+  material(p, n) = lambert(Clay)
+}
+
+# ---- small things with analytic hits: gaff pole and hook, rope, toggles, lures, whiskers (mat 6 is pale).
+pub kind Bit @World (a: p3@World, b: p3@World, ra: m, rb: m, mat: f = 0.0) {
+  visible(ro, rd) = ray_round_cone(ro, rd, a, b, ra, rb)
+  trace(p) = round_cone(p, a, b, ra, rb)
+  material(p, n) = lambert(mix(Clay, Pale, step(5.5, mat)))
+}
+
+# ---- raft logs: flat-ended cylinders along x.
+pub kind Log @World (x0: f, x1: f, y: f, z: f, r: f in 0.02..0.07) {
+  trace(p) {
+    let w = [abs(p.x - 0.5 * (x0 + x1)) - 0.5 * (x1 - x0) + 0.008, length([p.y - y, p.z - z]) - r + 0.008]
+    min(max(w.x, w.y), 0.0) + length(max(w, [0.0, 0.0])) - 0.008
+  }
+  material(p, n) = lambert(Clay)
+}
+
+pub build fn raft(at: p3@World) {
+  emit Log(x0: at.x - 0.34, x1: at.x + 0.26, y: at.y - 0.040, z: at.z - 0.160, r: 0.038)
+  emit Log(x0: at.x - 0.31, x1: at.x + 0.29, y: at.y - 0.039, z: at.z - 0.082, r: 0.041)
+  emit Log(x0: at.x - 0.36, x1: at.x + 0.24, y: at.y - 0.041, z: at.z + 0.000, r: 0.042)
+  emit Log(x0: at.x - 0.32, x1: at.x + 0.28, y: at.y - 0.039, z: at.z + 0.083, r: 0.040)
+  emit Log(x0: at.x - 0.35, x1: at.x + 0.25, y: at.y - 0.040, z: at.z + 0.162, r: 0.037)
+}
+
+# The whole figure from a pose. Lengths in metres, angles in radians, standing on y = 0 of `at`, facing +x, his
+# right toward +z. lean: chest forward of the hips. sway: hips thrown out to his right. crouch: hips lowered.
+# nod / turn / tilt: head chin-up, toward his right, ear toward his right shoulder. head: unused (see form).
+# fat: girth. leg: leg length scale. tail: 0 flat on the raft, 1 curled high. gaff: lean of the pole, forward.
+# form: head construction 0 flat and sly, 1 round and soft, 2 wide and heavy-browed, 3 flat at 1.15 size.
+pub build fn marrow(at: p3@World, lean: f, sway: f, crouch: f, nod: f, turn: f, tilt: f, head: f, fat: f, leg: f, tail: f, gaff: f, form: f) {
+  let hd = select(1.0, 1.15, form > 2.5)
+  let hl = select(select(select(0.8, 0.72, form > 0.5), 0.9, form > 1.5), 0.8, form > 2.5)
+  let ky = select(select(select(1.3, 1.6, form > 0.5), 1.1, form > 1.5), 1.3, form > 2.5)
+  let s = [hd * hl, hd * ky, hd]
+  let pel = [-0.030, 0.125 * leg - crouch, sway]
+  let che = [pel.x + 0.095 * sin(lean) + 0.018, pel.y + 0.095 * cos(lean), pel.z - 0.6 * sway]
+  let hea = [che.x + 0.040, che.y + 0.130 + 0.10 * (hd - 1.0) + 0.03 * (ky - 1.3), che.z]
+  let nek = [hea.x - 0.030, hea.y - 0.055, hea.z]
+  let foot_l = [-0.010, 0.0155, -0.050]
+  let foot_r = [0.045, 0.0155, 0.066]
+  let hip_l = [pel.x + 0.005, pel.y - 0.045, pel.z - 0.045 * fat]
+  let hip_r = [pel.x + 0.005, pel.y - 0.045, pel.z + 0.045 * fat]
+  let ank_l = [foot_l.x - 0.012, foot_l.y + 0.024, foot_l.z]
+  let ank_r = [foot_r.x - 0.012, foot_r.y + 0.024, foot_r.z]
+  let knee_l = (hip_l + ank_l) * 0.5 + [0.022, 0.0, -0.022]
+  let knee_r = (hip_r + ank_r) * 0.5 + [0.022, 0.0, 0.022]
+  let gb = [0.085, 0.0, 0.098]
+  let gd = [sin(gaff), cos(gaff), 0.0]
+  let hand_r = gb + gd * 0.19
+  let hand_l = [pel.x + 0.050, pel.y + 0.065, pel.z - 0.082]
+  let sh_l = [che.x - 0.005, che.y + 0.040, che.z - 0.050]
+  let sh_r = [che.x - 0.005, che.y + 0.040, che.z + 0.050]
+  let elb_r = bend(sh_r, hand_r, 0.085, 0.085, [0.3, -0.5, 1.0])
+  let elb_l = bend(sh_l, hand_l, 0.085, 0.085, [-0.4, -0.2, -1.0])
+  let hc = at_v(at, hea)
+  build for i in 0..select(0u, 1u, form < 0.5) { emit Head0(c: hc, nod: nod, turn: turn, tilt: tilt) }
+  build for i in 0..select(0u, 1u, form > 0.5 && form < 1.5) { emit Head1(c: hc, nod: nod, turn: turn, tilt: tilt) }
+  build for i in 0..select(0u, 1u, form > 1.5 && form < 2.5) { emit Head2(c: hc, nod: nod, turn: turn, tilt: tilt) }
+  build for i in 0..select(0u, 1u, form > 2.5) { emit Head3(c: hc, nod: nod, turn: turn, tilt: tilt) }
+  emit Eye(c: at_v(at, q_to_body([0.0838, 0.0011, 0.0469], hea, nod, turn, tilt, s)), r: 0.0095 * hd * 0.9)
+  emit Eye(c: at_v(at, q_to_body([0.0838, 0.0011, -0.0469], hea, nod, turn, tilt, s)), r: 0.0095 * hd * 0.9)
+  whiskers(hea, at, s, nod, turn, tilt)
+  emit Torso(pelvis: at_v(at, pel), chest: at_v(at, che), hd: hd, foot_l: at_v(at, foot_l), foot_r: at_v(at, foot_r),
+    knee_l: at_v(at, knee_l), knee_r: at_v(at, knee_r), elbow_l: at_v(at, elb_l), elbow_r: at_v(at, elb_r),
+    hand_l: at_v(at, hand_l), hand_r: at_v(at, hand_r), fat: fat)
+  emit Coat(pelvis: at_v(at, pel), chest: at_v(at, che), neck: at_v(at, nek), hd: hd,
+    elbow_l: at_v(at, elb_l), elbow_r: at_v(at, elb_r), hand_l: at_v(at, hand_l), hand_r: at_v(at, hand_r), fat: fat)
+  emit Belt(pelvis: at_v(at, pel), chest: at_v(at, che), fat: fat)
+  emit Tail(t0: at_v(at, pel + [-0.055, -0.035, 0.0]), t1: at_v(at, [-0.140, 0.055, 0.0]), t2: at_v(at, [-0.235, 0.034, 0.005]),
+    t3: at_v(at, [-0.330, 0.040 + 0.04 * tail, -0.010]), t4: at_v(at, [-0.400, 0.075 + 0.15 * tail, -0.020]))
+  let top = gb + gd * 0.52
+  emit Bit(a: at_v(at, gb), b: at_v(at, top), ra: 0.0085, rb: 0.0085)
+  emit Bit(a: at_v(at, top), b: at_v(at, top + [0.020, 0.012, 0.0]), ra: 0.0085, rb: 0.007)
+  emit Bit(a: at_v(at, top + [0.020, 0.012, 0.0]), b: at_v(at, top + [0.045, 0.010, 0.0]), ra: 0.007, rb: 0.0055)
+  emit Bit(a: at_v(at, top + [0.045, 0.010, 0.0]), b: at_v(at, top + [0.060, -0.012, 0.0]), ra: 0.0055, rb: 0.004)
+  emit Bit(a: at_v(at, top + [0.060, -0.012, 0.0]), b: at_v(at, top + [0.054, -0.040, 0.0]), ra: 0.004, rb: 0.002)
+}
+
+pub fn flat_sky(rd: rgb, sun: rgb) -> rgb {
+  [0.72, 0.70, 0.66]
+}

@@ -1,0 +1,20 @@
+# upright pin skeleton with head form 0, thinner tail, narrower coat opening, front
+# parent: r01/pin_front
+use self::otter::{marrow, raft, Eye, Torso, Coat, Belt, Tail, Bit, Log, flat_sky}
+use self::forms::{Head0}
+use stdlib::integrators::direct::{sun_sky}
+camera View { eye: [1.0730, 0.4345, 0.0000]@World, at: [-0.0300, 0.2400, 0.0000]@World, fov: 38.0deg }
+build {
+  # marrow(at, lean sway crouch nod turn tilt head fat leg tail gaff form)
+  marrow([0.0, 0.0, 0.0]@World, 0.0, 0.015, 0.0, 0.3, 0.15, 0.08, 1.0, 1.0, 1.0, 0.5, 0.06, 0.0)
+  raft([0.0, 0.0, 0.0]@World)
+}
+schedule Main {
+  use_camera(View)
+  cull_indirect(Head0, Eye, Torso, Coat, Belt, Tail, Bit, Log)
+  render_bundle(Vis64) { draw_indirect(Head0, Eye, Torso, Coat, Belt, Tail, Bit, Log) }
+  find_shadow_map(Head0, Eye, Torso, Coat, Belt, Tail, Bit, Log, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.55, 0.62, 0.56])
+  tonemap_aces(ColorHdr, sky: flat_sky)
+}
