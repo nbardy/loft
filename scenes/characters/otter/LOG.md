@@ -129,3 +129,41 @@ Prediction (before the render):
 - Beauty: figure readable (face, mustard patch, cream chest in the V, rope belt), water dark without a bright road, the sky dim.
 - Cost: the shadow pass is a large share of the head's cost: no shadow pass saves 20 to 30 ms; a 256 map saves 10 to 20; casting
   only Torso, Tail and Log saves 15 to 25. Head-only without shadows costs 5 to 15 ms.
+
+### r04 result (12 tiles, 44 to 90 ms)
+Cost: full figure 72 to 79 ms, no shadow pass 68.1, shadow 256 66.4, only Torso/Tail/Log casting 70.5, Head+Eye+Bit with no shadow pass
+44.3. So the shadow pass is NOT the cost (5 to 10%), and my prediction (20 to 30 ms saved) was wrong. The Head + whiskers is about 44 of the
+70 ms. From the generated WGSL: every traced kind marches with step 1/L, 24 + 4x42 steps, then 9 more field evaluations per shaded pixel
+for the normal and the occlusion; the engine forbids a point-dependent branch in a trace (E701), so no early-out. The head's field has about 30
+primitives and L 4 to 5, so it is the dearest field per pixel. Not yet separated: Head vs whiskers (r05 diag tiles).
+What the sheet showed:
+- The expression tiles are readable as a FACE problem, not an expression problem: from the front the base skull is a hippo's: a slab
+  of muzzle 0.19 m wide under a flat brow, the eyes hidden behind the cheeks. I confirmed it with the numpy mirror (facepreview.py) before
+  spending a round: no eye is visible from the front at all. The six expressions cannot be told apart because the face has no eyes.
+  New head form 4 (mkforms.py, preview checked): a round cranium raised above the same muzzle, cheeks narrower, eyes forward on the face at
+  (0.070, 0.046, +-0.050), mouse ears on top; the lower face (nose, mouth, jaw) is the base skull so the owner-liked muzzle stays.
+- Beauty: still near black; the water is a warm brown wash (broad specular of the warm sun at a grazing angle: Fresnel is ~1 at 10 degrees); the
+  gaff crosses the face in side and 3/4 views; the mustard patch is not visible from this side. Fixes: a spec scale in the layered lobe (water 0.3),
+  albedos x1.4 to 1.6, the gaff now leans back over his shoulder (base (0.07, 0, 0.098), lean -0.30) so it clears the face.
+- Predictions: "expressions told apart in four pairs" WRONG (no eyes). "figure readable, water dark without a road, sky dim": water road gone
+  but brown; figure not readable. "shadow cost 20 to 30" WRONG.
+r04/expr*: rejected (hippo face, no eyes), kept as the evidence.
+r04/beauty_*: rejected (too dark, brown water, pole across face).
+r04/cost_*: kept (they ruled the shadow pass out).
+
+## r05: channel sheet, voted fur, cost split
+Run with SHEET_AOVS=albedo,normal. The channel sheet is ch0 (beauty) and ch1..ch6 (base colour, roughness, normal detail, wetness, material mask,
+fuzz) of one pose and camera; the renderer's own albedo and normal views sit beside each tile. Fur: fur1 dry strands over the head (fur.loft from
+the round-4 library with the round-2 dry recipe: 35000 per m2, wet 0), fur2 adds wet strands along the tail (14500 per m2, wet 0.35 to 0.85);
+fur2_q3 is the whole figure. Diag: Head+Eye alone, Bit alone.
+Prediction (before the render):
+- Channel sheet: ch1 shows cream muzzle and chest, mustard on the right shoulder, patched coat, two-tone rope; ch2 is mid grey (0.72 to 0.74) on fur,
+  darker on nose, with the coat at 0.62, rope and bark light; ch3 is flat grey with fine speckle on fur and diagonal stripes on the rope, folds on
+  the coat; ch4 is dark almost everywhere with white at the paws, the tail tip, the lower legs and the lantern frame is dark; ch5 is the palette
+  (fur brown, skin pink, oilskin blue, rope yellow, wood green); ch6 is bright on fur, dark on skin, metal, wood. The renderer's albedo view matches ch1;
+  its normal view lacks the tilt (as the coordinator said).
+- Beauty: face readable at last: eyes at 600 px, cream muzzle, whiskers; the coat's mustard patch is not visible in this view (right shoulder faces away),
+  to be settled in the last round with the camera on his right.
+- Fur: head strands give the head a soft broken outline (no more clean sphere) and cost 10 to 25 ms; tail strands add 5 to 15 ms; the whole figure stays
+  under 110 ms. Build time stays under the 20 s cap (the check took 5 s wall).
+- Diag: Head + Eye only 25 to 35 ms (so the whiskers and the rest are the other 10 to 15); Bit only under 10 ms.

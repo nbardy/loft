@@ -16,7 +16,7 @@ POSE_ORDER = ["lean", "sway", "crouch", "nod", "turn", "tilt", "head", "fat", "l
 BASE = HERE / "base_otter.loft"
 
 PINS = dict(lean=0.0, sway=0.015, crouch=0.0, nod=0.1, turn=0.15, tilt=0.08, head=1.0, fat=1.0, leg=1.0, tail=0.5, gaff=0.06, form=0.0, expr=0.0, fur=0.0)
-STAGE = dict(lean=0.14, sway=0.04, crouch=0.01, nod=0.10, turn=0.22, tilt=0.12, head=0.95, fat=0.95, leg=1.1, tail=0.9, gaff=0.22, form=0.0, expr=0.0, fur=0.0)
+STAGE = dict(lean=0.14, sway=0.04, crouch=0.01, nod=0.10, turn=0.22, tilt=0.12, head=0.95, fat=0.95, leg=1.1, tail=0.9, gaff=-0.30, form=4.0, expr=0.0, fur=0.0)
 CHUNK = dict(lean=0.0, sway=0.0, crouch=0.02, nod=0.05, turn=0.0, tilt=0.0, head=1.15, fat=1.25, leg=0.8, tail=0.25, gaff=0.0, form=0.0, expr=0.0, fur=0.0)
 PROWL = dict(lean=0.35, sway=0.03, crouch=0.04, nod=0.1, turn=0.25, tilt=0.12, head=1.0, fat=1.0, leg=1.0, tail=0.9, gaff=0.5, form=0.0, expr=0.0, fur=0.0)
 
@@ -29,9 +29,11 @@ def head_centre(pose):
     """Where marrow puts the head centre, for close-up cameras (same formula as the module)."""
     pel = (-0.030, 0.125 * pose["leg"] - pose["crouch"], pose["sway"])
     che = (pel[0] + 0.095 * math.sin(pose["lean"]) + 0.018, pel[1] + 0.095 * math.cos(pose["lean"]), pel[2] - 0.6 * pose["sway"])
-    hd = 1.15 if pose["form"] > 2.5 else 1.0
-    ky = [1.3, 1.6, 1.1, 1.3][int(pose["form"])]
-    return (che[0] + 0.040, che[1] + 0.130 + 0.10 * (hd - 1.0) + 0.03 * (ky - 1.3), che[2])
+    import mkforms
+    i = int(pose["form"])
+    _, hd, hl, ky, *_ = mkforms.FORMS[i]
+    up = mkforms.OV.get(i, {}).get("up", 0.0) + 0.10 * (hd - 1.0) + 0.03 * (ky - 1.3)
+    return (che[0] + 0.040, che[1] + 0.130 + up, che[2])
 
 
 def kinds_for(pose):
@@ -206,6 +208,27 @@ def r04():
     s["cost_shadow256"] = base.replace("size: 1024", "size: 256").replace("# x\n", "# cost test: shadow map 256 instead of 1024\n", 1)
     s["cost_casters"] = re.sub(r"find_shadow_map\([^\n]*\n", "find_shadow_map(Torso, Tail, Log, size: 1024)\n", base).replace("# x\n", "# cost test: only Torso, Tail and Log cast shadows\n", 1)
     s["cost_head_noshadow"] = re.sub(r"  find_shadow_map\([^\n]*\n", "", base).replace("Head0, Eye, Torso, Coat, Belt, Tail, Bit, Log, Water", "Head0, Eye, Bit").replace("# x\n", "# cost test: Head, Eye, Bit only, no shadow pass\n", 1)
+    return s
+
+
+CHANNELS = {1: "base colour", 2: "roughness", 3: "normal detail", 4: "wetness", 5: "material mask", 6: "fuzz"}
+
+
+def r05():
+    s = {}
+    full = dict(STAGE)
+    kw = dict(lift=0.065, water=True)
+    s["ch0_beauty"] = scene("channel sheet 0: the beauty (form 4 head, gaff leaning back, brighter albedo, water spec 0.3), same pose and camera as the six channels",
+                            "r04/beauty_q3", full, "q3", "real", **kw)
+    for m, name in CHANNELS.items():
+        s[f"ch{m}_{name.split()[-1]}"] = scene(f"channel sheet {m}: {name} alone as flat colour (identity film, no light)", "r04/beauty_q3",
+                                              full, "q3", "chan", mode=m, **kw)
+    for fur, name in ((1.0, "dry soft strands over the head (round-2 recipe: 35000/m2, wet 0)"), (2.0, "dry head strands plus wet strands along the tail")):
+        s[f"fur{int(fur)}_face"] = scene(f"fur: {name}, face close-up", "r04/beauty_q3", dict(full, fur=fur), "face", "real", sun="[0.55, 0.50, 0.65]", **kw)
+    s["fur2_q3"] = scene("fur: dry head strands plus wet tail strands, full figure q3", "r04/beauty_q3", dict(full, fur=2.0), "q3", "real", **kw)
+    base = scene("x", "r05/ch0_beauty", full, "q3", "real", **kw)
+    s["diag_headeye"] = base.replace("Head4, Eye, Torso, Coat, Belt, Tail, Bit, Log, Water", "Head4, Eye").replace("# x\n", "# cost test: Head and Eye only (no whiskers, no body, no water)\n", 1)
+    s["diag_bitonly"] = base.replace("Head4, Eye, Torso, Coat, Belt, Tail, Bit, Log, Water", "Bit").replace("# x\n", "# cost test: Bit only (whiskers, gaff, belt things, lantern, lashings)\n", 1)
     return s
 
 

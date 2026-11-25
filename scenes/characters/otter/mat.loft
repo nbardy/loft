@@ -1,7 +1,7 @@
 # Materials for Sly Marrow, as channels. Every surface is described by the same six functions of the point on it:
 #   base colour (linear albedo), roughness, normal detail (a tilt added to the normal), fuzz (the soft rim),
 #   wetness (0 dry to 1 soaked), and a mask saying which material the point is.
-# `surface(mode, ...)` turns the channels into a Bsdf. mode 0 is the beauty; modes 1 to 6 draw one channel alone as
+# `surface(mode, ..., 1.0)` turns the channels into a Bsdf. mode 0 is the beauty; modes 1 to 6 draw one channel alone as
 # flat colour (emitted, no light), which is this engine's equivalent of handing over the maps:
 #   1 base colour, 2 roughness (grey), 3 normal detail (RGB), 4 wetness (grey), 5 material mask (palette), 6 fuzz.
 # mode -1 is a value study: clay lit by the surface's own tone.
@@ -16,13 +16,13 @@ use stdlib::materials::bsdf::{emit_lobe, lambert}
 use stdlib::noise::value::{vnoise}
 use stdlib::sky::environment::{sky_patch}
 
-pub const Choc = [0.060, 0.038, 0.024]
+pub const Choc = [0.085, 0.053, 0.032]
 pub const Cheek = [0.150, 0.108, 0.074]
-pub const Cream = [0.40, 0.365, 0.30]
-pub const Face = [0.125, 0.098, 0.075]
+pub const Cream = [0.46, 0.41, 0.33]
+pub const Face = [0.150, 0.115, 0.082]
 pub const Black = [0.012, 0.010, 0.009]
-pub const Tar = [0.052, 0.038, 0.027]
-pub const Patch = [0.092, 0.066, 0.040]
+pub const Tar = [0.080, 0.058, 0.040]
+pub const Patch = [0.150, 0.105, 0.062]
 pub const Mustard = [0.62, 0.40, 0.045]
 pub const Stitch = [0.020, 0.016, 0.012]
 pub const RopeA = [0.34, 0.26, 0.14]
@@ -66,7 +66,7 @@ fn lum(c: rgb) -> f {
   dot(c, [0.2126, 0.7152, 0.0722])
 }
 
-lobe layered(base: rgb, rough: f, metal: f, fuzz: f, wet: f, skin: f, tilt: rgb, n: rgb, v: rgb, l: rgb) {
+lobe layered(base: rgb, rough: f, metal: f, fuzz: f, wet: f, skin: f, spec: f, tilt: rgb, n: rgb, v: rgb, l: rgb) {
   let m = normalize(n + tilt)
   let nl = max(dot(m, l), 0.0)
   let nv = max(dot(m, v), 0.0)
@@ -75,7 +75,7 @@ lobe layered(base: rgb, rough: f, metal: f, fuzz: f, wet: f, skin: f, tilt: rgb,
   let f0 = mix(rgb(0.04), alb, metal)
   let fv = fresnel(f0, nv)
   let eo = ggx_energy(r, nv)
-  var spec = rgb(0.0)
+  var spec_out = rgb(0.0)
   var sheen_out = rgb(0.0)
   var coat_spec = 0.0
   var coat_t = 1.0
@@ -84,7 +84,7 @@ lobe layered(base: rgb, rough: f, metal: f, fuzz: f, wet: f, skin: f, tilt: rgb,
     let f = fresnel(f0, dot(v, h))
     let nh = clamp(dot(m, h), 0.0, 1.0)
     let ei = ggx_energy(r, nl).x
-    spec = (f * ggx_dv(nh, nv, nl, r) + ggx_ms(eo, ei, (rgb(1.0) + 20.0 * f0) / 21.0)) * nl
+    spec_out = (f * ggx_dv(nh, nv, nl, r) + ggx_ms(eo, ei, (rgb(1.0) + 20.0 * f0) / 21.0)) * (nl * spec)
     # sheen: Charlie distribution with the bounded Neubelt visibility term
     let inv_r = 1.0 / 0.5
     let d = (2.0 + inv_r) * pow(max(1.0 - nh * nh, 0.0), 0.5 * inv_r) * 0.159154943
@@ -101,7 +101,7 @@ lobe layered(base: rgb, rough: f, metal: f, fuzz: f, wet: f, skin: f, tilt: rgb,
   let w = skin * 0.5
   let wrap = max(dot(m, l) + w, 0.0) / ((1.0 + w) * (1.0 + w))
   let diffuse = alb * (1.0 - metal) * (rgb(1.0) - fv) * (0.318309886 * mix(nl, wrap, skin))
-  let base_out = diffuse + spec
+  let base_out = diffuse + spec_out
   v4(rgb(coat_spec) + coat_t * (sheen_out + base_out), coat_t * (1.0 - eo.x * lum(fv)))
 }
 
@@ -124,7 +124,7 @@ fn grey(g: f) -> rgb {
 }
 
 # mask ids: 0 fur, 1 skin, 2 oilskin, 3 rope, 4 iron, 5 brass, 6 wood, 7 bone, 8 water, 9 eye
-pub fn surface(mode: f, base: rgb, rough: f, metal: f, tilt: rgb, fuzz: f, wet: f, mask: f, skin: f) -> Bsdf {
+pub fn surface(mode: f, base: rgb, rough: f, metal: f, tilt: rgb, fuzz: f, wet: f, mask: f, skin: f, spec: f) -> Bsdf {
   var flat = base
   if mode > 1.5 { flat = grey(rough) }
   if mode > 2.5 {
@@ -134,7 +134,7 @@ pub fn surface(mode: f, base: rgb, rough: f, metal: f, tilt: rgb, fuzz: f, wet: 
   if mode > 3.5 { flat = grey(wet) }
   if mode > 4.5 { let c = pal(mask); flat = [pow(c.x, 2.2), pow(c.y, 2.2), pow(c.z, 2.2)] }
   if mode > 5.5 { flat = grey(fuzz) }
-  let lit = mix_bsdf(layered(base, rough, metal, fuzz, wet, skin, tilt), emit_lobe(flat), step(0.5, mode))
+  let lit = mix_bsdf(layered(base, rough, metal, fuzz, wet, skin, spec, tilt), emit_lobe(flat), step(0.5, mode))
   # mode -1: a value study, clay lit by the surface's own tone (so nose, mouth, eyes and patches still read)
   let tone = clamp(sqrt(lum(base)) * 2.2, 0.08, 1.0)
   mix_bsdf(lit, lambert([0.46, 0.40, 0.33] * tone), step(mode, -0.5))
@@ -213,7 +213,7 @@ pub fn head_surface(mode: f, h0: rgb, qw: rgb, flow: rgb, kl: f, kr: f, jw: f, m
   let rough = mix(0.72, 0.45, skin)
   let wet = max(nose * 0.7, inside * 0.9)
   let fuzz = 0.9 * (1.0 - skin)
-  surface(mode, base, rough, 0.0, fur_tilt(qw, flow, 0.0) * (1.0 - skin), fuzz, wet, select(0.0, 1.0, skin > 0.5), skin)
+  surface(mode, base, rough, 0.0, fur_tilt(qw, flow, 0.0) * (1.0 - skin), fuzz, wet, select(0.0, 1.0, skin > 0.5), skin, 1.0)
 }
 
 fn el_m(q: rgb, c: rgb, r: rgb) -> f {
@@ -232,12 +232,12 @@ pub fn torso_surface(mode: f, p: rgb, n: rgb, front: f, wet: f, hand: f) -> Bsdf
   let c = mix(Choc * 1.15, Cream * 0.72, bib)
   let base = clump_tint(mix(c, Face * 0.6, wet), p, flow, wet)
   let skin = hand
-  surface(mode, mix(base, Black * 3.0, hand * 0.6), mix(0.74, 0.5, hand), 0.0, fur_tilt(p, flow, wet) * (1.0 - hand * 0.7), 0.85 * (1.0 - hand), wet, select(0.0, 1.0, hand > 0.5), skin * 0.5)
+  surface(mode, mix(base, Black * 3.0, hand * 0.6), mix(0.74, 0.5, hand), 0.0, fur_tilt(p, flow, wet) * (1.0 - hand * 0.7), 0.85 * (1.0 - hand), wet, select(0.0, 1.0, hand > 0.5), skin * 0.5, 1.0)
 }
 
 pub fn tail_surface(mode: f, p: rgb, flow: rgb, wet: f) -> Bsdf {
   let base = clump_tint(mix(Choc * 1.1, Face * 0.55, wet), p, flow, wet)
-  surface(mode, base, 0.74, 0.0, fur_tilt(p, flow, wet), 0.85, wet, 0.0, 0.0)
+  surface(mode, base, 0.74, 0.0, fur_tilt(p, flow, wet), 0.85, wet, 0.0, 0.0, 1.0)
 }
 
 # ---- oilskin: tar-brown, patched; `patch` a lighter patch, `mustard` the accent patch, `stitch` its seam, `fold` the
@@ -246,11 +246,11 @@ pub fn coat_surface(mode: f, p: rgb, patch: f, mustard: f, stitch: f, fold: f, t
   var c = mix(Tar, Patch, patch)
   c = mix(c, Mustard, mustard)
   c = mix(c, Stitch, stitch)
-  surface(mode, c, 0.62, 0.0, tilt, 0.15, 0.10 + 0.55 * fold, 2.0, 0.0)
+  surface(mode, c, 0.62, 0.0, tilt, 0.15, 0.10 + 0.55 * fold, 2.0, 0.0, 1.0)
 }
 
 pub fn rope_surface(mode: f, strand: f, tilt: rgb) -> Bsdf {
-  surface(mode, mix(RopeB, RopeA, smoothstep(0.25, 0.75, strand)), 0.9, 0.0, tilt, 0.5, 0.0, 3.0, 0.0)
+  surface(mode, mix(RopeB, RopeA, smoothstep(0.25, 0.75, strand)), 0.9, 0.0, tilt, 0.5, 0.0, 3.0, 0.0, 1.0)
 }
 
 # Small things: 0 ash pole, 1 iron, 2 rope, 3 bone, 4 brass, 5 tin, 6 whisker, 7 lantern glass (emits).
@@ -268,7 +268,7 @@ pub fn bit_surface(mode: f, mat: f, q: rgb, along: f) -> Bsdf {
   if mat > 4.5 { c = Tin; metal = 1.0; r = 0.55; id = 4.0 }
   if mat > 5.5 { c = Pale; metal = 0.0; r = 0.8; id = 0.0; fuzz = 0.3 }
   if mat > 6.5 { c = [1.0, 0.62, 0.22]; metal = 0.0; r = 0.9; id = 5.0 }
-  surface(mode, c, r, metal, [0.0, 0.0, 0.0], fuzz, wet, id, 0.0) + emit_lobe([1.9, 1.0, 0.32] * step(6.5, mat) * step(-0.5, mode) * step(mode, 0.5))
+  surface(mode, c, r, metal, [0.0, 0.0, 0.0], fuzz, wet, id, 0.0, 1.0) + emit_lobe([1.9, 1.0, 0.32] * step(6.5, mat) * step(-0.5, mode) * step(mode, 0.5))
 }
 
 # Bark and cut wood for the logs. `end` is 1 on the flat cut faces (growth rings), `low` the waterlogged underside.
@@ -278,11 +278,11 @@ pub fn log_surface(mode: f, p: rgb, centre: rgb, end: f, low: f, tilt: rgb) -> B
   let bark = Bark * (0.6 + 0.9 * vnoise([p.x * 7.0, p.y * 160.0, p.z * 160.0]))
   let moss = low * smoothstep(0.35, 0.8, vnoise([p.x * 12.0, p.y * 60.0, p.z * 60.0]))
   let c = mix(mix(bark, Moss, moss), wood, end)
-  surface(mode, c, 0.85, 0.0, tilt * (1.0 - end), 0.2, low * 0.7, 6.0, 0.0)
+  surface(mode, c, 0.85, 0.0, tilt * (1.0 - end), 0.2, low * 0.7, 6.0, 0.0, 1.0)
 }
 
 pub fn water_surface(mode: f, tint: rgb, tilt: rgb) -> Bsdf {
-  surface(mode, tint, 0.92, 0.0, tilt, 0.0, 0.0, 8.0, 0.0)
+  surface(mode, tint, 0.92, 0.0, tilt, 0.0, 0.0, 8.0, 0.0, 0.3)
 }
 
 # ---- the light: a low warm key from behind and to one side (the edge of fur and cloth lights up), a cool dim sky for

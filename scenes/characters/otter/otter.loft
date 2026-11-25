@@ -7,7 +7,7 @@ use stdlib::noise::value::{vnoise}
 use self::mat::{water_surface, surface, torso_surface, tail_surface, coat_surface, rope_surface, bit_surface, log_surface}
 use self::parts::{el, ell, smax, at_v, q_to_body, bend, hturn}
 use self::fur::{groom}
-use self::forms::{Head0, Head1, Head2, Head3, head_fur0, head_fur1, head_fur2, head_fur3}
+use self::forms::{Head0, Head1, Head2, Head3, Head4, head_fur0, head_fur1, head_fur2, head_fur3, head_fur4, form_s, form_ml, form_eye, form_eye_r, form_up}
 use self::face::{face_bl, face_br, face_tl, face_tr, face_ll, face_lr, face_kl, face_kr, face_jw, face_pf, face_er, face_gx, face_gy, face_dn, face_dt, face_dl}
 
 # ---- an eye: a dark brown ball with a black pupil facing (pdx, pdy, pdz) and one painted catchlight toward the camera
@@ -22,7 +22,7 @@ pub kind Eye @World (c: p3@World, r: m, pdx: f, pdy: f, pdz: f, mode: f = 0.0) {
     let iris = smoothstep(0.55, 0.70, look)
     let pupil = smoothstep(0.80, 0.86, look)
     let ball = mix([0.045, 0.028, 0.018], [0.20, 0.105, 0.035], iris)
-    surface(mode, mix(ball, [0.006, 0.005, 0.005], pupil), 0.5, 0.0, [0.0, 0.0, 0.0], 0.0, 0.8, 9.0, 0.0) + emit_lobe([1.6, 1.55, 1.4] * spot * step(mode, 0.5) * step(-0.5, mode))
+    surface(mode, mix(ball, [0.006, 0.005, 0.005], pupil), 0.5, 0.0, [0.0, 0.0, 0.0], 0.0, 0.8, 9.0, 0.0, 1.0) + emit_lobe([1.6, 1.55, 1.4] * spot * step(mode, 0.5) * step(-0.5, mode))
   }
 }
 
@@ -69,7 +69,7 @@ fn foot_sd(p: p3@World, f: p3@World, side: f) -> f {
 }
 
 pub kind Torso @World (
-  pelvis: p3@World, chest: p3@World, hd: f in 0.9..1.2,
+  pelvis: p3@World, chest: p3@World, hd: f in 0.7..1.3,
   foot_l: p3@World, foot_r: p3@World, knee_l: p3@World, knee_r: p3@World,
   elbow_l: p3@World, elbow_r: p3@World, hand_l: p3@World, hand_r: p3@World,
   fat: f in 0.7..1.5
@@ -121,7 +121,7 @@ fn coat_solid(p: p3@World, pelvis: p3@World, chest: p3@World, fat: f) -> f {
 }
 
 pub kind Coat @World (
-  pelvis: p3@World, chest: p3@World, neck: p3@World, hd: f in 0.9..1.2,
+  pelvis: p3@World, chest: p3@World, neck: p3@World, hd: f in 0.7..1.3,
   elbow_l: p3@World, elbow_r: p3@World, hand_l: p3@World, hand_r: p3@World,
   fat: f in 0.7..1.5
 , mode: f = 0.0) {
@@ -318,14 +318,12 @@ pub build fn raft(at: p3@World, mode: f) {
 # expr: the face, 0 smirk 1 laugh 2 mock surprise 3 threat 4 sly sideways look 5 bow of defeat (see face.loft; or
 # face_of(mood)); its head nod, turn and tilt are added to the pose's.
 pub build fn marrow(at: p3@World, lean: f, sway: f, crouch: f, nod: f, turn: f, tilt: f, head: f, fat: f, leg: f, tail: f, gaff: f, form: f, expr: f, mode: f, fur: f) {
-  let hd = select(1.0, 1.15, form > 2.5)
-  let hl = select(select(select(0.8, 0.72, form > 0.5), 0.9, form > 1.5), 0.8, form > 2.5)
-  let ky = select(select(select(1.3, 1.6, form > 0.5), 1.1, form > 1.5), 1.3, form > 2.5)
-  let ml = select(select(select(0.78, 0.70, form > 0.5), 0.85, form > 1.5), 0.78, form > 2.5)
-  let s = [hd * hl, hd * ky, hd]
+  let s = form_s(form)
+  let hd = s.z
+  let ml = form_ml(form)
   let pel = [-0.030, 0.125 * leg - crouch, sway]
   let che = [pel.x + 0.095 * sin(lean) + 0.018, pel.y + 0.095 * cos(lean), pel.z - 0.6 * sway]
-  let hea = [che.x + 0.040, che.y + 0.130 + 0.10 * (hd - 1.0) + 0.03 * (ky - 1.3), che.z]
+  let hea = [che.x + 0.040, che.y + 0.130 + form_up(form), che.z]
   let nek = [hea.x - 0.030, hea.y - 0.055, hea.z]
   let foot_l = [-0.010, 0.0155, -0.050]
   let foot_r = [0.045, 0.0155, 0.066]
@@ -335,7 +333,7 @@ pub build fn marrow(at: p3@World, lean: f, sway: f, crouch: f, nod: f, turn: f, 
   let ank_r = [foot_r.x - 0.012, foot_r.y + 0.024, foot_r.z]
   let knee_l = (hip_l + ank_l) * 0.5 + [0.022, 0.0, -0.022]
   let knee_r = (hip_r + ank_r) * 0.5 + [0.022, 0.0, 0.022]
-  let gb = [0.085, 0.0, 0.098]
+  let gb = [0.070, 0.0, 0.098]
   let gd = [sin(gaff), cos(gaff), 0.0]
   let hand_r = gb + gd * 0.19
   let hand_l = [pel.x + 0.050, pel.y + 0.065, pel.z - 0.082]
@@ -361,14 +359,16 @@ pub build fn marrow(at: p3@World, lean: f, sway: f, crouch: f, nod: f, turn: f, 
   build for i in 0..select(0u, 1u, form < 0.5) { emit Head0(c: hc, nod: hnod, turn: hyaw, tilt: htilt, bl: fbl, br: fbr, tl: ftl, tr: ftr, ll: fll, lr: flr, kl: fkl, kr: fkr, jw: fjw, pf: fpf, er: fer, mode: mode) }
   build for i in 0..select(0u, 1u, form > 0.5 && form < 1.5) { emit Head1(c: hc, nod: hnod, turn: hyaw, tilt: htilt, bl: fbl, br: fbr, tl: ftl, tr: ftr, ll: fll, lr: flr, kl: fkl, kr: fkr, jw: fjw, pf: fpf, er: fer, mode: mode) }
   build for i in 0..select(0u, 1u, form > 1.5 && form < 2.5) { emit Head2(c: hc, nod: hnod, turn: hyaw, tilt: htilt, bl: fbl, br: fbr, tl: ftl, tr: ftr, ll: fll, lr: flr, kl: fkl, kr: fkr, jw: fjw, pf: fpf, er: fer, mode: mode) }
-  build for i in 0..select(0u, 1u, form > 2.5) { emit Head3(c: hc, nod: hnod, turn: hyaw, tilt: htilt, bl: fbl, br: fbr, tl: ftl, tr: ftr, ll: fll, lr: flr, kl: fkl, kr: fkr, jw: fjw, pf: fpf, er: fer, mode: mode) }
+  build for i in 0..select(0u, 1u, form > 2.5 && form < 3.5) { emit Head3(c: hc, nod: hnod, turn: hyaw, tilt: htilt, bl: fbl, br: fbr, tl: ftl, tr: ftr, ll: fll, lr: flr, kl: fkl, kr: fkr, jw: fjw, pf: fpf, er: fer, mode: mode) }
+  build for i in 0..select(0u, 1u, form > 3.5) { emit Head4(c: hc, nod: hnod, turn: hyaw, tilt: htilt, bl: fbl, br: fbr, tl: ftl, tr: ftr, ll: fll, lr: flr, kl: fkl, kr: fkr, jw: fjw, pf: fpf, er: fer, mode: mode) }
   build for i in 0..select(0u, 1u, form < 0.5 && fur > 0.5) { head_fur0(hc, hnod, hyaw, htilt, fbl, fbr, ftl, ftr, fll, flr, fkl, fkr, fjw, fpf, fer, 35000.0, 0.0) }
   build for i in 0..select(0u, 1u, form > 0.5 && form < 1.5 && fur > 0.5) { head_fur1(hc, hnod, hyaw, htilt, fbl, fbr, ftl, ftr, fll, flr, fkl, fkr, fjw, fpf, fer, 35000.0, 0.0) }
   build for i in 0..select(0u, 1u, form > 1.5 && form < 2.5 && fur > 0.5) { head_fur2(hc, hnod, hyaw, htilt, fbl, fbr, ftl, ftr, fll, flr, fkl, fkr, fjw, fpf, fer, 35000.0, 0.0) }
-  build for i in 0..select(0u, 1u, form > 2.5 && fur > 0.5) { head_fur3(hc, hnod, hyaw, htilt, fbl, fbr, ftl, ftr, fll, flr, fkl, fkr, fjw, fpf, fer, 35000.0, 0.0) }
+  build for i in 0..select(0u, 1u, form > 2.5 && form < 3.5 && fur > 0.5) { head_fur3(hc, hnod, hyaw, htilt, fbl, fbr, ftl, ftr, fll, flr, fkl, fkr, fjw, fpf, fer, 35000.0, 0.0) }
+  build for i in 0..select(0u, 1u, form > 3.5 && fur > 0.5) { head_fur4(hc, hnod, hyaw, htilt, fbl, fbr, ftl, ftr, fll, flr, fkl, fkr, fjw, fpf, fer, 35000.0, 0.0) }
   let gaze = hturn([cos(0.6 * face_gx(expr)) * cos(0.5 * face_gy(expr)), sin(0.5 * face_gy(expr)), sin(0.6 * face_gx(expr)) * cos(0.5 * face_gy(expr))], hnod, hyaw, htilt)
-  emit Eye(c: at_v(at, q_to_body([0.05 + 0.0338 * ml, 0.0011, 0.0469], hea, hnod, hyaw, htilt, s)), r: 0.0105 * hd, pdx: gaze.x, pdy: gaze.y, pdz: gaze.z, mode: mode)
-  emit Eye(c: at_v(at, q_to_body([0.05 + 0.0338 * ml, 0.0011, -0.0469], hea, hnod, hyaw, htilt, s)), r: 0.0105 * hd, pdx: gaze.x, pdy: gaze.y, pdz: gaze.z, mode: mode)
+  emit Eye(c: at_v(at, q_to_body(form_eye(form), hea, hnod, hyaw, htilt, s)), r: form_eye_r(form), pdx: gaze.x, pdy: gaze.y, pdz: gaze.z, mode: mode)
+  emit Eye(c: at_v(at, q_to_body([form_eye(form).x, form_eye(form).y, 0.0 - form_eye(form).z], hea, hnod, hyaw, htilt, s)), r: form_eye_r(form), pdx: gaze.x, pdy: gaze.y, pdz: gaze.z, mode: mode)
   whiskers(hea, at, s, ml, hnod, hyaw, htilt, mode)
   emit Torso(pelvis: at_v(at, pel), chest: at_v(at, che), hd: hd, foot_l: at_v(at, foot_l), foot_r: at_v(at, foot_r),
     knee_l: at_v(at, knee_l), knee_r: at_v(at, knee_r), elbow_l: at_v(at, elb_l), elbow_r: at_v(at, elb_r),
