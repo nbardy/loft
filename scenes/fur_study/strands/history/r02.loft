@@ -1,0 +1,52 @@
+use stdlib::noise::value::{vnoise}
+use stdlib::geometry::analytic::{ray_round_cone}
+use stdlib::sdf::solid::{round_cone}
+
+lobe hair(tint: rgb, axis: rgb, wet: f, end: f, n: rgb, v: rgb, l: rgb) {
+  if dot(l,l) < 0.5 { return v4(rgb(0.0), 1.0) }
+  let h = normalize(l + v)
+  let ht = dot(axis,h)
+  let wrap = max(dot(n,l) + 0.32, 0.0) / 1.32
+  let glint = pow(max(1.0 - ht*ht, 0.0), 45.0) * step(0.995, dot(l,[0.55,0.62,0.56]))
+  let scatter = end * max(-dot(n,l),0.0) * 0.16
+  v4(tint * (0.29 * wrap + scatter) + rgb(glint * wet * 0.075 * wrap), 1.0)
+}
+
+space HairSpace
+pub kind Strand @HairSpace (pose: xf@HairSpace>World, b: p3@HairSpace, ra: m, rb: m, dye: rgb, wet: f, flow_axis: rgb) {
+  visible(ro,rd) = ray_round_cone(ro,rd,[0,0,0]@HairSpace,b,ra,rb)
+  trace(p) = round_cone(p,[0,0,0]@HairSpace,b,ra,rb)
+  material(p,n) {
+    let axis = normalize(b.xyz)
+    let end = clamp(dot(p.xyz,axis) / length(b.xyz),0.0,1.0)
+    hair(dye * (0.7 + 0.65*end),flow_axis,wet,end)
+  }
+}
+
+# A reflected sun stripe follows the tangent. The smaller side fibres meet
+# the middle tip in a wet lock and splay apart in a dry tuft.
+pub build fn plant(site: p3@World, n: rgb, flow: rgb, dye: rgb, wet: f, span: f, gauge: f, bundle: u, seed: f) {
+  let v = fract(sin(seed*12.68)*871.3)
+  let w = fract(sin(seed*62.87)*871.3)
+  let bend = sin(site.x*59.0+site.y*74.0+sin(site.z*92.0))
+  let comb = flow - n*dot(n,flow) + cross(n,flow)*(0.29*bend+0.30*(v-0.5))
+  let dir0 = normalize(comb + n*(0.18+0.20*w+0.20*(1.0-wet)))
+  let across = normalize(cross(n,dir0)+rgb(0.00001))
+  build for j in 0..bundle {
+    let side = f32(j) - 0.5*(f32(bundle)-1.0)
+    let shift = across * (gauge*1.40*side) - n*(gauge*0.65)
+    let root = site + [shift.x,shift.y,shift.z]
+    let t = normalize(dir0 + across*(gauge/span*side*(1.4-3.4*wet)))
+    let sy = floor(t.y*16.0+0.5)/16.0
+    let sx = sqrt(max(0.0,1.0-sy*sy))
+    let len = span * (0.72 + 0.14*floor(4.0*w))
+    emit Strand(pose: place(root,atan2(0.0-t.z,t.x)), b: [sx*len,sy*len,0]@HairSpace, ra: gauge, rb: gauge*0.10, dye: dye*mix(1.48,0.8,wet)*(0.50+1.07*v), wet: wet, flow_axis: t)
+  }
+}
+
+pub fn undercoat(p: rgb, tint: rgb, wet: f) -> rgb {
+  let bend = 0.75*sin(65.0*p.x+37.0*p.z) + 0.6*sin(53.0*p.y-39.0*p.x)
+  let broad = vnoise([p.x*80.0,p.y*350.0+bend,p.z*350.0+bend])
+  let fine = vnoise([p.x*170.0,p.y*1300.0+1.8*broad,p.z*1300.0+bend])
+  return tint * mix(1.38,0.77,wet) * (0.35+0.72*broad+0.70*fine)
+}
