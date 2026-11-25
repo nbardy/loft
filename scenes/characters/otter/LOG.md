@@ -231,3 +231,25 @@ Prediction (before the render):
   depend on the declared ranges: both give L 5.196 in `loft check`), a simple skull (L 3.46) about 55 to 70% of that. So the cost follows the field's
   complexity and L, not the declared ranges.
 - hero_q3 stays 85 to 100 ms; the arms look like arms.
+
+### r07 result (11 tiles; frame times 13 to 164 ms)
+- The expression sheet now works. Told apart at sheet size without labels: laugh (mouth open, red interior, brows up), threat (brows low and inner-down,
+  chin down, glowering), defeat (head dropped, lids shut), sly (head turned away, lids half, mouth corner up). Smirk and mock surprise look alike (surprise's
+  jaw barely opened and the head did not tilt back); fixed for r08: jaw 1.0, head back 0.18, gaze up 0.2.
+- Cost: Head alone, real kind 51.3 ms, same geometry with narrow declared ranges 53.2 ms, simple skull (cranium, cheek, muzzle) 13.4 ms. Declared ranges do not
+  matter (derived L 5.196 either way, as `loft check` says); the cost is the number of face pieces (brows x4, lids x2, corners x2, jaw, mouth, ears x3, nose
+  parts) which cost about 38 ms in a tile where the head covers a small area. That means each primitive costs about 1.5 ms whatever the pixel coverage, which
+  points at the per-pixel evaluation of the whole field over the kind's box rather than over the visible head. Not fixed; a cheaper face (fewer pieces, or
+  expression applied as a blend between two baked skulls) is the way, listed under engine gaps.
+- hero_q3 84.0 ms, hero_back 87.5; expression tiles 148 to 164 ms (strands plus the full face field).
+- Predictions: "told apart in five pairs": four told apart plus defeat (so 4 to 5 of 6): mostly held, the surprise/smirk pair is the miss as predicted for
+  laugh/surprise (the other pair). "Narrow ranges the same": held (53.2 vs 51.3). "Simple skull 55 to 70% of that": WRONG, 26%.
+r07/expr0..5: kept (the expression sheet). r07/diag_*: kept. r07/hero_*: kept.
+
+## r08: the final merge
+The chosen pose (stage skeleton, gaff leaning back), the acting face in its default smirk, costume and gaff, channel materials, the voted fur (dry head, wet tail),
+raft on dark water, low back light; then the same otter in two more expressions (sly look, bow of defeat), one in the threat from `face_of(mood_ferocious())`, and
+three 200 px silhouette masks.
+Prediction (before the render): every tile reads as the same character; the three expressions are told apart at 200 px (sly: head turned away; bow: head
+down and chest forward; threat: low brows, open jaw); the silhouette masks read as an upright otter with a hooked pole and a curled tail from the side
+and q3, less so from the front (the pole runs through the head); frame times 80 to 100 ms for figure tiles. The mustard patch is the one accent colour.
