@@ -92,3 +92,33 @@ r04/looped 100 to 160 ms; r06/comb 60 to 140 ms; r04/rest 120 to 180 ms; r05/b_b
 change bought. Clips (60 frames at 30 fps): pair shows the 65 mm whisker lagging and outlasting the 18 mm one, both
 still before 1.6 s (0.46 s of kicks plus 1.1 s of decay at 4 Hz, zeta 0.2: exp(-5 * 1.1) = 0.004); muzzle shows the snort at
 0.25 s and the settle; ball drops from 0.20 s to 0.30 s, lands, hops 3 mm, lands again at 0.36 s, strands jiggle until 1.0 s.
+
+r04 result (sheet took 3 h 19 min in the queue, a 100-minute training job held the GPU). Cold frames: rest 108 ms, snort 198,
+looped 124, snort_s1k 159 (a 1024 shadow map instead of 2048 saves 40 ms cold), m_* variants 77 to 102 ms. Predictions: rest
+120 to 170 missed low (108), snort 250 to 380 missed low (198), looped 80 to 140 hit, snort_s1k at least 100 ms less than
+snort missed (39 ms less). Picture, wrong things first: the bundle now reads as hay or a straw whisk: one yellow, similar
+thickness, all combed down and outward, dense enough to hide the pad; the pad is still a hump with two nostril dots and a
+barely visible cleft; a blown patch (display luma over 0.8, far over 30 px) on the left bundle from the back light; the four
+material changes (flip, sat, depth, core) are nearly invisible at sheet size (only depth shows, as darker roots), so
+they do not buy a visible change on sparse thick quills (the coordinator said sparse quills need no multiple-scattering
+stand-in: confirmed). Channel tiles m_flow and m_clump are identical: a bug in my nested `select` (the outermost test
+was the widest), found after the sheet was submitted. Right: thick tapered curved bristles, tapering to thin tips, soft
+silhouette, a thin shadow on the floor. r04/rest: kept as the structure, rejected as a look (hay). r04/m_flip, m_sat, m_core:
+rejected (no visible effect). r04/m_depth: kept (roots darker). r04/m_flow, m_clump: rejected (bug), redone in r07.
+r04/snort, snort_s1k, looped: kept as cost measurements.
+
+r05 and r06 results (one batch). Cold frames: ball rows 151 ms (5.9k strands), b_looped (473 rows, one per chart cell) 60 ms
+(2.5 times faster, same coat by the same hashes), comb (18 rows) 95 ms against snort 198 and looped 124. Picture, r05: the coat
+is now a soft brown pelt with a fuzzy edge and tufts that follow the flow, not a leopard print; wrong: the tufts are pale
+tan against a dark undercoat so they read as spots; no soft depth; all four channel tiles are the flow channel (same bug).
+b_sat, b_depth, b_soft: differences at the limit of what I can see at sheet size. r05/b_base, b_looped: kept; b_sat, b_soft,
+b_depth: rejected for lack of effect; channels: rejected (bug).
+
+r07 prediction. Muzzle look v3: wider length (18 to 62 mm, with 7 percent of quills 35 percent longer), thickness (0.6 to 1.6 mm
+root), colour (dark amber to ivory, 14 percent dark), 200 quills, back-light glow cut to 60 percent so no patch over 30 px
+exceeds 0.8 luma, a cleft between the lobes (blend 2.5 mm), bigger and darker pores, the camera 10 percent closer. Expect the
+bundle to stop reading as one yellow mat; whether it stops reading as hay I do not know, a coin flip. Channel tiles now
+different: flow is smooth colour along each quill, depth ramps from black at the root to white at the tip, clump shows one
+random colour per quill. Cold frames: rest 100 to 130 ms, snort 180 to 260, comb 70 to 120, looped 100 to 160. Ball: b_rows
+(10.4k strands, one row each) 280 to 380 ms; b_patch (one row per cell, same coat) 70 to 140 ms; tips toned to 1.15 and roots
+0.4 of the clump tint so the tufts stop reading as spots; channels b_flow, b_depthc, b_clump, b_wet distinct (wet flat black).

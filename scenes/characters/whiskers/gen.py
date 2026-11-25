@@ -99,6 +99,14 @@ ROUNDS = {
   ('rest', 'thicker, fewer quills (240, 22-65 mm, 0.6-1.3 mm root), new pad with nostrils; tight bounds when still', 'r02/rest', {}),
   ('snort', 'same muzzle 0.33 s into the snort, bounds sized for motion (mv=1)', 'r03/rest', dict(t0=0.33, mv=1.0)),
  ],
+ 'r07': [
+  ('rest', 'look v3: 200 quills with wide spread of length, thickness and colour (ivory to dark amber), longer outliers, pad cleft, closer camera', 'r04/rest', {}),
+  ('snort', 'same muzzle 0.33 s into the snort (mv=1), one row per segment', 'r07/rest', dict(t0=0.33, mv=1.0)),
+  ('m_all', 'all material changes together: flip +1, sat 0.6, depth 2.5, core 0.5', 'r07/rest', dict(mat='[1.0, 0.6, 2.5, 0.5]')),
+  ('m_flow', 'channel alone: flow direction (select order fixed)', 'r07/rest', dict(chan=1.0)),
+  ('m_depthc', 'channel alone: depth, root to tip', 'r07/rest', dict(chan=2.0)),
+  ('m_clump', 'channel alone: quill id (select order fixed)', 'r07/rest', dict(chan=3.0)),
+ ],
  'r04': [
   ('rest', 'amber bristles, 215 quills, more curl, shorter (22-58 mm), smaller head behind the pad; weaker glint', 'r03/rest', {}),
   ('snort', 'same muzzle 0.33 s into the snort (mv=1)', 'r04/rest', dict(t0=0.33, mv=1.0)),
@@ -119,9 +127,11 @@ ROUNDS = {
 
 
 COMBS = {
+ 'r07': [('comb', 'the snort frame as 18 looping rows, look v3', 'r06/comb', dict(t0=0.33))],
  'r06': [('comb', 'the snort frame with one looping row per lattice row (18 rows of 14 quills)', 'r04/looped', dict(t0=0.33))],
 }
 LOOPS = {
+ 'r07': [('looped', 'the snort frame as one looping row, look v3', 'r04/looped', dict(t0=0.33))],
  'r04': [('looped', 'the snort frame with all quills in ONE kind (loop in visible), new look', 'r04/snort', dict(t0=0.33))],
  'r03': [('looped', 'the snort frame with all quills in ONE kind: visible loops over quills', 'r03/snort', dict(t0=0.33))],
 }
@@ -131,6 +141,15 @@ PAIRS = {
 }
 BALLS = {
  'r06': [('clip_ball', 'clip scene: the r05 coat dropped 5 cm; bounds sized for the fall (slack 0.07); frames are t = k/30 s', 'r05/b_base', dict(t0=0.0, slack=0.07))],
+ 'r07': [
+  ('b_rows', 'denser, longer, finer coat (4500 clumps per m2, 20 mm, 0.33 mm) as one row per strand: the cost of the old way', 'r05/b_base', dict(dens=4500.0, len=0.020, rad=0.00033)),
+  ('b_patch', 'the same coat as one row per chart cell, tips blended toward the undercoat (tip 1.15, root 0.4)', 'r05/b_looped', dict(dens=4500.0, len=0.020, rad=0.00033, looped=1.0, kinds='Pelt, Floor, Patch', cast='Pelt, Patch')),
+  ('b_flow', 'channel alone: flow direction (select order fixed)', 'r07/b_patch', dict(dens=4500.0, len=0.020, rad=0.00033, looped=1.0, kinds='Pelt, Floor, Patch', cast='Pelt, Patch', chan=1.0)),
+  ('b_depthc', 'channel alone: depth in coat, root to tip', 'r07/b_patch', dict(dens=4500.0, len=0.020, rad=0.00033, looped=1.0, kinds='Pelt, Floor, Patch', cast='Pelt, Patch', chan=2.0)),
+  ('b_clump', 'channel alone: clump id', 'r07/b_patch', dict(dens=4500.0, len=0.020, rad=0.00033, looped=1.0, kinds='Pelt, Floor, Patch', cast='Pelt, Patch', chan=3.0)),
+  ('b_wet', 'channel alone: wetness, flat zero because the coat is dry', 'r07/b_patch', dict(dens=4500.0, len=0.020, rad=0.00033, looped=1.0, kinds='Pelt, Floor, Patch', cast='Pelt, Patch', chan=4.0)),
+  ('b_all', 'combined materials on the patch coat: sat 0.6, depth 2.0, core 0.4, soft sun', 'r07/b_patch', dict(dens=4500.0, len=0.020, rad=0.00033, looped=1.0, kinds='Pelt, Floor, Patch', cast='Pelt, Patch', mat='[1.0, 0.6, 2.0, 0.4]', light='soft_sun')),
+ ],
  'r05': [
   ('b_base', 'ball coat: undercoat muted to 35 percent, 2500 clumps per m2 of 16 mm strands, sun glint 0.2', 'r03/ball_a', {}),
   ('b_sat', 'ball coat: diffuse wraps and takes a saturated tint (sat 0.6)', 'r05/b_base', dict(mat='[1.0, 0.6, 0.0, 0.0]')),
