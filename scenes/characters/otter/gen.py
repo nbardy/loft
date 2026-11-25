@@ -6,6 +6,7 @@ Each scene is a few lines: a pose (positional, see `marrow` in otter.loft), a ca
 of every scene are the trail: what it changes, and its parent.
 """
 import math
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -20,7 +21,7 @@ CHUNK = dict(lean=0.0, sway=0.0, crouch=0.02, nod=0.05, turn=0.0, tilt=0.0, head
 PROWL = dict(lean=0.35, sway=0.03, crouch=0.04, nod=0.1, turn=0.25, tilt=0.12, head=1.0, fat=1.0, leg=1.0, tail=0.9, gaff=0.5, form=0.0, expr=0.0, fur=0.0)
 
 VIEWS = {  # azimuth degrees from +z (his right side) toward +x (his front); elevation degrees
-    "side": (0, 10), "front": (90, 10), "q3": (50, 12), "back": (180, 10), "q3b": (140, 12), "face": (40, 8), "bust": (35, 6),
+    "side": (0, 10), "front": (90, 10), "q3": (50, 12), "back": (180, 10), "q3b": (140, 12), "face": (40, 8), "bust": (80, 4),
 }
 
 
@@ -182,6 +183,29 @@ def r03():
                                lift=0.065, water=True).replace("Head0, Eye, Torso, Coat, Belt, Tail, Bit, Log, Water", "Head0, Eye, Bit")
     s["diag_logs"] = scene("cost test: only Log and Water in the schedule (the raft and the river)", "r03/beauty_side", full, "side", "real",
                            lift=0.065, water=True).replace("Head0, Eye, Torso, Coat, Belt, Tail, Bit, Log, Water", "Log, Water")
+    return s
+
+
+def r04():
+    s = {}
+    neutral = dict(STAGE)
+    for e in range(6):
+        pose = dict(STAGE, expr=float(e), **EXPR_BODY[e])
+        s[f"expr{e}_{EXPR_NAMES[e].split()[-1]}"] = scene(
+            f"expression {e}, {EXPR_NAMES[e]}: camera moved to 80 degrees so the gaff is beside the face, value-study clay, front key",
+            f"r03/expr{e}_{EXPR_NAMES[e].split()[-1]}", pose, "bust", "clay", cam_pose=neutral, sun="[0.55, 0.50, 0.65]")
+    full = dict(STAGE)
+    kw = dict(lift=0.065, water=True)
+    s["beauty_side"] = scene("beauty with brighter kicker and fill, darker sky, rough water (no sun road), bigger eyes and mustard patch, side",
+                             "r03/beauty_side", full, "side", "real", **kw)
+    s["beauty_q3"] = scene("beauty with brighter kicker and fill, darker sky, rough water (no sun road), bigger eyes and mustard patch, q3",
+                           "r03/beauty_q3", full, "q3", "real", **kw)
+    base = scene("x", "r04/beauty_q3", full, "q3", "real", **kw)
+    noshadow = re.sub(r"  find_shadow_map\([^\n]*\n", "", base)
+    s["cost_noshadow"] = noshadow.replace("# x\n", "# cost test: no shadow pass at all\n", 1)
+    s["cost_shadow256"] = base.replace("size: 1024", "size: 256").replace("# x\n", "# cost test: shadow map 256 instead of 1024\n", 1)
+    s["cost_casters"] = re.sub(r"find_shadow_map\([^\n]*\n", "find_shadow_map(Torso, Tail, Log, size: 1024)\n", base).replace("# x\n", "# cost test: only Torso, Tail and Log cast shadows\n", 1)
+    s["cost_head_noshadow"] = re.sub(r"  find_shadow_map\([^\n]*\n", "", base).replace("Head0, Eye, Torso, Coat, Belt, Tail, Bit, Log, Water", "Head0, Eye, Bit").replace("# x\n", "# cost test: Head, Eye, Bit only, no shadow pass\n", 1)
     return s
 
 

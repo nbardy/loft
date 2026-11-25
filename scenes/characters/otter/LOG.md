@@ -97,3 +97,35 @@ Prediction (before the render):
 - Frame time: beauty 55 to 90 ms. Cost attribution from the four diagnostic tiles: the raft logs (Log + Water only) are the
   biggest single piece (about 20 to 30 ms, because they cover the screen), Head+Eye+Bit alone 25 to 35 ms, removing Coat
   and Belt saves 15 to 25 ms, and the cheap flat channel material (mode 5) saves under 15% (so shading is not the bulk).
+
+### r03 result (12 tiles; GPU wait 20 min)
+Frame times: beauty 64 to 70 ms; expression tiles 73 to 82; cost tiles: Log + Water only 7.6 ms, Head + Eye + Bit only 42.4 ms,
+no Coat/Belt 69.9 (beauty_side 69.7), flat channel material 67.5. So the head is the cost: about 35 of the 70 ms, for a kind
+that covers a few percent of the screen; the raft is nothing; removing Coat+Belt changes nothing; the lobe stack is not the
+bulk. Next: test the shadow pass (the Head's SDF is the most expensive field, and the shadow map marches it too).
+What the sheet showed:
+- Ears now sit on the head (round bumps like a mouse's, low and apart) and the tail reads as a tail (long, curling up). Fixed.
+- The expression sheet FAILED as a test: at 35 degrees the gaff pole crosses the face in every tile, so the six faces cannot be
+  told apart. My predictions about which pairs would be confused cannot be scored. Camera moved to 80 degrees in r04.
+- Beauty: the value study ("clay by own tone": nose, mouth, eyes read dark) works. The beauty light is wrong: the low sun's reflection
+  floods the water with a bright road at q3 (overexposed), the sky band is too pale, and the figure is near black with no readable
+  face or coat. The lantern glow is white. The channel sheet idea works: mode 5 (material mask) already shows fur brown, oilskin
+  blue, rope yellow, wood green, eye magenta, skin pink.
+- Predictions: "ears attach" held. "Expressions told apart" unscorable. "Beauty: patches visible, mustard small" wrong: everything is
+  black. "Frame time 55 to 90" held (64 to 70). "Logs are the biggest piece" WRONG (7.6 ms). "Head alone 25 to 35" close (42).
+  "Coat and Belt save 15 to 25 ms" WRONG (0). "Flat material saves under 15%" held (3.6%).
+r03/expr*: rejected (camera), kept as the trail of the first expression attempt.
+r03/beauty_*: kept as the first channel-material beauty; light wrong, fixed in r04.
+r03/diag_*: kept, they located the cost.
+
+## r04: expressions again, light fixed, shadow-cost test
+Changes: expression camera at 80 degrees; kicker 0.55 to 1.5, sky fill up, background sky down, water roughness 0.92 and no coat (no sun
+road), lantern emission down, eyes 0.0105 (were 0.0086), mustard patch radius 0.036. (A branch cannot early-out a trace: the engine
+rejects point-dependent branches, E701, so the head cannot skip its details when far.)
+Prediction (before the render):
+- The six expressions are told apart at 200 px without labels in at least four pairs: laugh and threat (open mouth, but one
+  with high rounded brows and squeezed lids, the other with low inner-down brows), defeat (head down, lids shut), smirk (one
+  corner up). Mock surprise (wide eyes, brows up, small O mouth) is told from laugh by the lids; the sly look needs the turned head.
+- Beauty: figure readable (face, mustard patch, cream chest in the V, rope belt), water dark without a bright road, the sky dim.
+- Cost: the shadow pass is a large share of the head's cost: no shadow pass saves 20 to 30 ms; a 256 map saves 10 to 20; casting
+  only Torso, Tail and Log saves 15 to 25. Head-only without shadows costs 5 to 15 ms.

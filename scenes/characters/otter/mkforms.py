@@ -104,6 +104,9 @@ def kind(i):
     cols = "".join(f", {c}: f in {r}" for c, r in (("bl", "-1.1..1.1"), ("br", "-1.1..1.1"), ("tl", "-1.1..1.1"), ("tr", "-1.1..1.1"),
                                                     ("ll", "-0.05..1.1"), ("lr", "-0.05..1.1"), ("kl", "-1.1..1.1"), ("kr", "-1.1..1.1"),
                                                     ("jw", "-0.05..1.1"), ("pf", "-0.05..1.1"), ("er", "-1.1..1.1"), ("mode", "-1.0..6.0")))
+    sx, sy, sz = hd * hl, hd * ky, hd
+    bc = (0.045 * sx, -0.01 * sy, 0.0)  # a bounding ellipsoid round the whole head (every face pose); far from it, march that
+    br = (1.8 * 0.125 * sx, 1.8 * 0.07 * sy, 1.8 * 0.115 * sz)
     return f"""# Head form {i}: {name}.
 pub kind Head{i} @World (c: p3@World, nod: f in -0.8..0.8, turn: f in -0.8..0.8, tilt: f in -0.8..0.8{cols}) {{
   trace(p) = skull_{i}(head_frame((p - c).xyz, nod, turn, tilt), {FACE})

@@ -149,8 +149,8 @@ pub kind Coat @World (
     let sh_r = chest + [-0.005, 0.040, 0.050]
     let dsh = dist(p, sh_r)
     let up = smoothstep(-0.1, 0.5, n.y)
-    let mustard = (1.0 - smoothstep(0.030, 0.033, dsh)) * up
-    let stitch = (1.0 - smoothstep(0.0007, 0.0016, abs(dsh - 0.0355))) * up
+    let mustard = (1.0 - smoothstep(0.036, 0.039, dsh)) * up
+    let stitch = (1.0 - smoothstep(0.0007, 0.0016, abs(dsh - 0.0415))) * up
     let patch = max(1.0 - smoothstep(0.016, 0.019, dist(p, elbow_r)), 1.0 - smoothstep(0.024, 0.027, dist(p, pelvis + [0.040, 0.020, -0.065])))
     let a = w.y * 65.0 + 4.0 * sin(w.x * 30.0) + 3.0 * sin(w.z * 34.0)
     let ca = cos(a)
@@ -367,8 +367,8 @@ pub build fn marrow(at: p3@World, lean: f, sway: f, crouch: f, nod: f, turn: f, 
   build for i in 0..select(0u, 1u, form > 1.5 && form < 2.5 && fur > 0.5) { head_fur2(hc, hnod, hyaw, htilt, fbl, fbr, ftl, ftr, fll, flr, fkl, fkr, fjw, fpf, fer, 35000.0, 0.0) }
   build for i in 0..select(0u, 1u, form > 2.5 && fur > 0.5) { head_fur3(hc, hnod, hyaw, htilt, fbl, fbr, ftl, ftr, fll, flr, fkl, fkr, fjw, fpf, fer, 35000.0, 0.0) }
   let gaze = hturn([cos(0.6 * face_gx(expr)) * cos(0.5 * face_gy(expr)), sin(0.5 * face_gy(expr)), sin(0.6 * face_gx(expr)) * cos(0.5 * face_gy(expr))], hnod, hyaw, htilt)
-  emit Eye(c: at_v(at, q_to_body([0.05 + 0.0338 * ml, 0.0011, 0.0469], hea, hnod, hyaw, htilt, s)), r: 0.0095 * hd * 0.9, pdx: gaze.x, pdy: gaze.y, pdz: gaze.z, mode: mode)
-  emit Eye(c: at_v(at, q_to_body([0.05 + 0.0338 * ml, 0.0011, -0.0469], hea, hnod, hyaw, htilt, s)), r: 0.0095 * hd * 0.9, pdx: gaze.x, pdy: gaze.y, pdz: gaze.z, mode: mode)
+  emit Eye(c: at_v(at, q_to_body([0.05 + 0.0338 * ml, 0.0011, 0.0469], hea, hnod, hyaw, htilt, s)), r: 0.0105 * hd, pdx: gaze.x, pdy: gaze.y, pdz: gaze.z, mode: mode)
+  emit Eye(c: at_v(at, q_to_body([0.05 + 0.0338 * ml, 0.0011, -0.0469], hea, hnod, hyaw, htilt, s)), r: 0.0105 * hd, pdx: gaze.x, pdy: gaze.y, pdz: gaze.z, mode: mode)
   whiskers(hea, at, s, ml, hnod, hyaw, htilt, mode)
   emit Torso(pelvis: at_v(at, pel), chest: at_v(at, che), hd: hd, foot_l: at_v(at, foot_l), foot_r: at_v(at, foot_r),
     knee_l: at_v(at, knee_l), knee_r: at_v(at, knee_r), elbow_l: at_v(at, elb_l), elbow_r: at_v(at, elb_r),

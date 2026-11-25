@@ -268,7 +268,7 @@ pub fn bit_surface(mode: f, mat: f, q: rgb, along: f) -> Bsdf {
   if mat > 4.5 { c = Tin; metal = 1.0; r = 0.55; id = 4.0 }
   if mat > 5.5 { c = Pale; metal = 0.0; r = 0.8; id = 0.0; fuzz = 0.3 }
   if mat > 6.5 { c = [1.0, 0.62, 0.22]; metal = 0.0; r = 0.9; id = 5.0 }
-  surface(mode, c, r, metal, [0.0, 0.0, 0.0], fuzz, wet, id, 0.0) + emit_lobe([3.2, 1.7, 0.55] * step(6.5, mat) * step(-0.5, mode) * step(mode, 0.5))
+  surface(mode, c, r, metal, [0.0, 0.0, 0.0], fuzz, wet, id, 0.0) + emit_lobe([1.9, 1.0, 0.32] * step(6.5, mat) * step(-0.5, mode) * step(mode, 0.5))
 }
 
 # Bark and cut wood for the logs. `end` is 1 on the flat cut faces (growth rings), `low` the waterlogged underside.
@@ -282,7 +282,7 @@ pub fn log_surface(mode: f, p: rgb, centre: rgb, end: f, low: f, tilt: rgb) -> B
 }
 
 pub fn water_surface(mode: f, tint: rgb, tilt: rgb) -> Bsdf {
-  surface(mode, tint, 0.45, 0.0, tilt, 0.0, 1.0, 8.0, 0.0)
+  surface(mode, tint, 0.92, 0.0, tilt, 0.0, 0.0, 8.0, 0.0)
 }
 
 # ---- the light: a low warm key from behind and to one side (the edge of fur and cloth lights up), a cool dim sky for
@@ -305,11 +305,11 @@ pub fn maq_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
     }
     if i >= 2 && i < 14 {
       l = sky_patch(u32(i - 2))
-      e = river_dome(l) * (0.85 * 1.0471976 * ao)
+      e = river_dome(l) * (1.4 * 1.0471976 * ao)
     }
     if i == 14 {
       l = normalize(v * 0.8 + [0.0, 0.55, 0.0])
-      e = [0.55, 0.60, 0.68] * (0.5 * ao)
+      e = [1.5, 1.55, 1.7] * (0.5 * ao)
     }
     c = c + eval_bsdf(b, n, v, l) * e
   }
@@ -319,7 +319,7 @@ pub fn maq_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
 # Background: dusk river haze, with the low sun's glow behind the figure.
 pub fn river_sky(rd: rgb, sun: rgb) -> rgb {
   let s = max(dot(rd, sun), 0.0)
-  river_dome(rd) * 1.6 + [1.0, 0.62, 0.28] * (pow(s, 5.0) * 0.30 + pow(s, 300.0) * 5.0)
+  river_dome(rd) * 0.9 + [1.0, 0.62, 0.28] * (pow(s, 5.0) * 0.22 + pow(s, 300.0) * 4.0)
 }
 
 # Channel look: only what the surface emits (the flat channel colour), and an identity film so the picture is the map.
