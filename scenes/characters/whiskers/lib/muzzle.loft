@@ -127,7 +127,7 @@ pub kind Whisker @World (rt: v4, dr: v4, cv: v4, sg: v4, ra: m, rb: m, tint: rgb
     let flow = axis * 0.5 + rgb(0.5)
     let ids = rgb(fract(sg.w * 7.13), fract(sg.w * 3.71 + 0.3), fract(sg.w * 5.37 + 0.6))
     let show = select(select(select(rgb(0.0), ids, chan > 2.5), rgb(u), chan > 1.5), flow, chan > 0.5)
-    fibre(tint * 0.55, mix(tint, pale, 0.5), axis, u, thin, rgb(-0.7, 0.45, -0.25), mat, chan, show)
+    fibre(tint * 0.55, mix(tint, pale, 0.5), axis, u, thin, rgb(-0.7, 0.45, -0.25), mat, chan, show, 1.2)
   }
 }
 

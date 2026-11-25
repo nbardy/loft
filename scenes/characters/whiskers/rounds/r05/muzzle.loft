@@ -6,16 +6,16 @@ use stdlib::sdf::solid::{smin, box_sdf, capsule}
 use stdlib::geometry::analytic::{ray_round_cone}
 use stdlib::noise::value::{vnoise}
 
-pub const NR = 10
-pub const NC = 16
+pub const NR = 9
+pub const NC = 14
 const CY = -0.010
 const RX = 0.052
 const RY = 0.034
 const RZ = 0.040
 const ROW0 = 0.024
-const DYR = 0.0048
+const DYR = 0.0053333
 const COL0 = 0.012
-const DXR = 0.004
+const DXR = 0.0045714
 
 fn el(q: rgb, c: rgb, r: rgb) -> f {
   (length((q - c) / r) - 1.0) * min(r.x, min(r.y, r.z))
@@ -43,7 +43,7 @@ fn pad_field(q: rgb) -> f {
   d = smin(d, el(q, [-0.034, CY, 0.0], [RX, RY, RZ]), 0.006)
   d = smin(d, el(q, [0.0, 0.026, 0.004], [0.034, 0.020, 0.026]), 0.014)
   d = smin(d, el(q, [0.0, -0.040, 0.004], [0.040, 0.018, 0.028]), 0.012)
-  smin(d, el(q, [0.0, 0.012, -0.075], [0.074, 0.052, 0.062]), 0.03)
+  smin(d, el(q, [0.0, 0.004, -0.07], [0.066, 0.042, 0.052]), 0.03)
 }
 
 # (dx, dy, valid) from p to the nearest follicle in the pad frame.
@@ -123,11 +123,11 @@ pub kind Whisker @World (rt: v4, dr: v4, cv: v4, sg: v4, ra: m, rb: m, tint: rgb
     let w = clamp(dot(p.xyz - a, axis) / len, 0.0, 1.0)
     let u = mix(sg.x, sg.y, w)
     let thin = 1.0 - clamp(mix(ra, rb, w) / sg.z, 0.0, 1.0)
-    let pale = rgb(0.62, 0.55, 0.40)
+    let pale = rgb(0.50, 0.38, 0.20)
     let flow = axis * 0.5 + rgb(0.5)
     let ids = rgb(fract(sg.w * 7.13), fract(sg.w * 3.71 + 0.3), fract(sg.w * 5.37 + 0.6))
     let show = select(select(select(rgb(0.0), ids, chan > 2.5), rgb(u), chan > 1.5), flow, chan > 0.5)
-    fibre(tint * 0.55, mix(tint, pale, 0.5), axis, u, thin, rgb(-0.7, 0.45, -0.25), mat, chan, show)
+    fibre(tint * 0.55, mix(tint, pale, 0.5), axis, u, thin, rgb(-0.7, 0.45, -0.25), mat, chan, show, 1.2)
   }
 }
 
@@ -176,23 +176,23 @@ pub fn qdir(side: f, i: f, j: f, up: f) -> rgb {
   let ns = normalize(rgb(ex / RX, ey / RY, sqrt(max(1.0 - e2, 0.0)) / RZ))
   let a_out = qout(i, j)
   let r_t = qrow(j)
-  normalize(ns * rgb(side, 1.0, 1.0) * 0.55 + rgb(side * (0.35 + 0.55 * a_out), 0.0, 0.0) + rgb(0.0, 0.0 - (0.10 + 0.55 * r_t), 0.05 + 0.3 * up))
+  normalize(ns * rgb(side, 1.0, 1.0) * 0.55 + rgb(side * (0.35 + 0.55 * a_out), 0.0, 0.0) + rgb(0.0, 0.0 - (0.10 + 0.55 * r_t), 0.05 + 0.3 * up) + rgb(qh(side, i, j, 7.0) - 0.5, qh(side, i, j, 8.0) - 0.5, qh(side, i, j, 9.0) - 0.5) * 0.45)
 }
 pub fn qlen(side: f, i: f, j: f) -> f {
   let grow = smoothstep(0.10, 0.95, qout(i, j) * 0.75 + qrow(j) * 0.25)
-  min((0.022 + 0.040 * grow) * (0.80 + 0.40 * qh(side, i, j, 1.0)), 0.065)
+  min((0.022 + 0.034 * grow) * (0.80 + 0.40 * qh(side, i, j, 1.0)), 0.058)
 }
-pub fn qr0(side: f, i: f, j: f) -> f = 0.0006 + 0.0007 * clamp((qlen(side, i, j) - 0.020) / 0.040, 0.0, 1.0) * (0.8 + 0.4 * qh(side, i, j, 2.0))
+pub fn qr0(side: f, i: f, j: f) -> f = 0.0006 + 0.0007 * clamp((qlen(side, i, j) - 0.020) / 0.036, 0.0, 1.0) * (0.8 + 0.4 * qh(side, i, j, 2.0))
 pub fn qzeta(side: f, i: f, j: f) -> f = 0.15 + 0.15 * qh(side, i, j, 3.0)
 pub fn qcurve(side: f, i: f, j: f, d: rgb) -> rgb {
   let dn = rgb(0.0, -1.0, 0.0)
   let drop = normalize(dn - d * dot(d, dn) + rgb(0.0000001))
   let side_w = normalize(cross(d, rgb(0.0, 0.0, 1.0)) + rgb(0.0000001))
-  drop * (0.35 + 0.5 * qh(side, i, j, 4.0)) + side_w * ((qh(side, i, j, 5.0) - 0.5) * 0.5)
+  drop * (0.55 + 0.9 * qh(side, i, j, 4.0)) + side_w * ((qh(side, i, j, 5.0) - 0.5) * 1.1)
 }
 pub fn qtint(side: f, i: f, j: f) -> rgb {
   let h6 = qh(side, i, j, 6.0)
-  rgb(0.62, 0.45, 0.22) * (0.60 + 0.55 * h6) * select(1.0, 0.40, h6 < 0.14)
+  rgb(0.60, 0.38, 0.15) * (0.55 + 0.6 * h6) * select(1.0, 0.35, h6 < 0.15)
 }
 
 # Rows of quills in a lattice over each lobe, fanning out and down; long at the sides, short near the nose.

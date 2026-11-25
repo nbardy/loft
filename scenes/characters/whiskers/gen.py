@@ -37,7 +37,7 @@ use stdlib::sky::environment::{{sky_color}}
 use stdlib::sdf::solid::{{box_sdf}}
 use stdlib::geometry::analytic::{{ray_ground}}
 use stdlib::materials::bsdf::{{ggx}}
-use self::coat::{{Pelt, Strand, coat}}
+use self::coat::{{Pelt, Strand, Patch, coat}}
 use self::fibre::{{soft_sun}}
 
 kind Floor @World () {{
@@ -47,14 +47,14 @@ kind Floor @World () {{
 }}
 camera View {{ eye: [0.34, 0.21, 0.52]@World, at: [0.06, 0.105, 0.0]@World, fov: 36.0deg }}
 build {{
-  coat({t0}s, {dens}, {len}, {rad}, {slack}, {mat}, {chan})
+  coat({t0}s, {dens}, {len}, {rad}, {slack}, {mat}, {chan}, {looped})
   emit Floor()
 }}
 schedule Main {{
   use_camera(View)
-  cull_indirect(Pelt, Floor, Strand)
-  render_bundle(Vis64) {{ draw_indirect(Pelt, Floor, Strand) }}
-  find_shadow_map(Pelt, Strand, size: 1024)
+  cull_indirect({kinds})
+  render_bundle(Vis64) {{ draw_indirect({kinds}) }}
+  find_shadow_map({cast}, size: 1024)
   tile_classify(Vis64, tile: 8)
   shade_tiles(Vis64, light: {light}, sun: [0.55, 0.62, 0.56])
   tonemap_aces(ColorHdr, sky: sky_color)
@@ -86,7 +86,7 @@ schedule Main {{
   tonemap_aces(ColorHdr, sky: sky_color)
 }}
 '''
-BALLBASE = dict(t0=0.7, dens=1500.0, len=0.014, rad=0.0005, slack=0.004, mat='[1.0, 0.0, 0.0, 0.0]', chan=0.0, light='sun_sky')
+BALLBASE = dict(t0=0.7, dens=2500.0, len=0.016, rad=0.0004, slack=0.004, mat='[1.0, 0.0, 0.0, 0.0]', chan=0.0, light='sun_sky', looped=0.0, kinds='Pelt, Floor, Strand', cast='Pelt, Strand')
 LOOPED = MUZZLE.replace("use self::muzzle::{{Pad, Whisker, muzzle}}", "use self::muzzle::{{Pad, muzzle_pad}}\nuse self::muzloop::{{Whiskers}}").replace("muzzle({t0}s, {up}, {mv}, {mat}, {chan})", "muzzle_pad({t0}s)\n  emit Whiskers(t0: {t0}s)").replace("Pad, Whisker, Backdrop","Pad, Whiskers, Backdrop").replace("Pad, Whisker, size","Pad, Whiskers, size")
 BASE = dict(ex=0.07, ey=0.012, ez=0.30, ax=0.0, ay=-0.015, fov=34.0, t0=0.0, up=0.0, mv=0.0, mat='[1.0, 0.0, 0.0, 0.0]', chan=0.0, shadow=2048)
 
@@ -123,14 +123,15 @@ PAIRS = {
 }
 BALLS = {
  'r05': [
-  ('b_base', 'ball coat, 2000 clumps per m2, base fibre lobe, soft sun off', 'r03/ball_a', dict(dens=2000.0)),
-  ('b_sat', 'ball coat: diffuse wraps and takes a saturated tint (sat 0.6)', 'r05/b_base', dict(dens=2000.0, mat='[1.0, 0.6, 0.0, 0.0]')),
-  ('b_depth', 'ball coat: roots dark by exp(-2.5 * depth)', 'r05/b_base', dict(dens=2000.0, mat='[1.0, 0.0, 2.5, 0.0]')),
-  ('b_soft', 'ball coat: soft partial shadow (soft_sun)', 'r05/b_base', dict(dens=2000.0, light='soft_sun')),
-  ('b_flow', 'channel alone: flow direction', 'r05/b_base', dict(dens=2000.0, chan=1.0)),
-  ('b_depthc', 'channel alone: depth in coat, root to tip', 'r05/b_base', dict(dens=2000.0, chan=2.0)),
-  ('b_clump', 'channel alone: clump id', 'r05/b_base', dict(dens=2000.0, chan=3.0)),
-  ('b_wet', 'channel alone: wetness (the coat is dry everywhere: flat zero)', 'r05/b_base', dict(dens=2000.0, chan=4.0)),
+  ('b_base', 'ball coat: undercoat muted to 35 percent, 2500 clumps per m2 of 16 mm strands, sun glint 0.2', 'r03/ball_a', {}),
+  ('b_sat', 'ball coat: diffuse wraps and takes a saturated tint (sat 0.6)', 'r05/b_base', dict(mat='[1.0, 0.6, 0.0, 0.0]')),
+  ('b_depth', 'ball coat: roots dark by exp(-2.5 * depth)', 'r05/b_base', dict(mat='[1.0, 0.0, 2.5, 0.0]')),
+  ('b_soft', 'ball coat: soft partial shadow (soft_sun)', 'r05/b_base', dict(light='soft_sun')),
+  ('b_flow', 'channel alone: flow direction', 'r05/b_base', dict(chan=1.0)),
+  ('b_depthc', 'channel alone: depth in coat, root to tip', 'r05/b_base', dict(chan=2.0)),
+  ('b_clump', 'channel alone: clump id', 'r05/b_base', dict(chan=3.0)),
+  ('b_wet', 'channel alone: wetness (the coat is dry everywhere: flat zero)', 'r05/b_base', dict(chan=4.0)),
+  ('b_looped', 'the same coat as one row per chart cell, visible loops over the cell clumps', 'r05/b_base', dict(looped=1.0, kinds='Pelt, Floor, Patch', cast='Pelt, Patch')),
  ],
  'r03': [
   ('ball_a', 'clumped coat, 1500 clumps per m2 of 5-20 strands, 14 mm, at rest', 'none', {}),

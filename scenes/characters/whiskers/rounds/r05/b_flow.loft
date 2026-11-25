@@ -5,7 +5,7 @@ use stdlib::sky::environment::{sky_color}
 use stdlib::sdf::solid::{box_sdf}
 use stdlib::geometry::analytic::{ray_ground}
 use stdlib::materials::bsdf::{ggx}
-use self::coat::{Pelt, Strand, coat}
+use self::coat::{Pelt, Strand, Patch, coat}
 use self::fibre::{soft_sun}
 
 kind Floor @World () {
@@ -15,7 +15,7 @@ kind Floor @World () {
 }
 camera View { eye: [0.34, 0.21, 0.52]@World, at: [0.06, 0.105, 0.0]@World, fov: 36.0deg }
 build {
-  coat(0.7s, 2000.0, 0.014, 0.0005, 0.004, [1.0, 0.0, 0.0, 0.0], 1.0)
+  coat(0.7s, 2500.0, 0.016, 0.0004, 0.004, [1.0, 0.0, 0.0, 0.0], 1.0, 0.0)
   emit Floor()
 }
 schedule Main {
