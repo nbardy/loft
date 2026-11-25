@@ -140,3 +140,13 @@ Pair clip (measured from the pixels, tools plot_tips.py): longest whisker (65 mm
 1.20 s (0.74 s after the last kick); shortest (17.6 mm, 10 Hz) peak 5.5 mm (it hits the 0.35 L cap), still above 0.5 mm until
 0.63 s (0.17 s after the last kick). The measured curve and the closed form agree to within a frame (dotted line in the plot).
 Prediction scored: both still before 1.6 s, yes; long one lags and outlasts the short one, yes.
+
+r08 prediction (final batch, submitted before r07 returns to avoid a second wait of an hour: the queue is the bottleneck).
+Scenes: the look v3 muzzle clip scene at t = 0, the patch coat clip scene at t = 0 (ball held 5 cm up), and b_land, the patch coat
+0.337 s in. The landing squash sy = 1 + 3.3 * (ring1 * 1.2877 + ring2 * 0.2972) with ring at 7 Hz, damping 0.22: its first trough is at
+0.337 s (a quarter of the 0.143 s period after 0.30096 s) with sy about 0.88: b_land shows the ball about 12 percent lower and wider than
+at rest, the strands bent down over the flank, a soft edge, shadow wider than at rest. Cold frames: clip_muzzle3 about 200 ms, clip_ball2
+and b_land 90 to 150 ms (patch rows with bounds for the fall; the Pelt now derives L 4.6, so marching it costs more than before).
+Warmed: r07/snort 250 to 350, r07/comb 80 to 120, r07/looped 110 to 150, r07/rest 110 to 150, r07/b_rows 350 to 600, r07/b_patch 45 to
+90, r08/clip_ball2 120 to 250 (median). Clips: muzzle3 snort at 0.25 s then settle (nothing moving after 1.5 s); ball2: fall 0.20 to 0.30 s, landing
+squash at 0.34 s, hop of 3 mm, second landing 0.36 s, strands lag and settle by about 1.0 s.

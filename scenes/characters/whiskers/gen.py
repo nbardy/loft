@@ -99,6 +99,9 @@ ROUNDS = {
   ('rest', 'thicker, fewer quills (240, 22-65 mm, 0.6-1.3 mm root), new pad with nostrils; tight bounds when still', 'r02/rest', {}),
   ('snort', 'same muzzle 0.33 s into the snort, bounds sized for motion (mv=1)', 'r03/rest', dict(t0=0.33, mv=1.0)),
  ],
+ 'r08': [
+  ('clip_muzzle3', 'clip scene: the r07 look v3 muzzle with bounds for motion; frames are t = k/30 s', 'r07/snort', dict(mv=1.0)),
+ ],
  'r07': [
   ('rest', 'look v3: 200 quills with wide spread of length, thickness and colour (ivory to dark amber), longer outliers, pad cleft, closer camera', 'r04/rest', {}),
   ('snort', 'same muzzle 0.33 s into the snort (mv=1), one row per segment', 'r07/rest', dict(t0=0.33, mv=1.0)),
@@ -140,6 +143,10 @@ PAIRS = {
  'r03': [('pair', 'measurement: the longest and shortest whisker side by side (not a design)', 'none', {})],
 }
 BALLS = {
+ 'r08': [
+  ('clip_ball2', 'clip scene: patch coat dropped 5 cm with squash on landing; slack 0.07; frames are t = k/30 s', 'r07/b_patch', dict(dens=4500.0, len=0.020, rad=0.00033, looped=1.0, kinds='Pelt, Floor, Patch', cast='Pelt, Patch', t0=0.0, slack=0.07)),
+  ('b_land', 'the patch coat 0.337 s in: the landing squash at its deepest (sy about 0.88)', 'r08/clip_ball2', dict(dens=4500.0, len=0.020, rad=0.00033, looped=1.0, kinds='Pelt, Floor, Patch', cast='Pelt, Patch', t0=0.337, slack=0.07)),
+ ],
  'r06': [('clip_ball', 'clip scene: the r05 coat dropped 5 cm; bounds sized for the fall (slack 0.07); frames are t = k/30 s', 'r05/b_base', dict(t0=0.0, slack=0.07))],
  'r07': [
   ('b_rows', 'denser, longer, finer coat (4500 clumps per m2, 20 mm, 0.33 mm) as one row per strand: the cost of the old way', 'r05/b_base', dict(dens=4500.0, len=0.020, rad=0.00033)),
