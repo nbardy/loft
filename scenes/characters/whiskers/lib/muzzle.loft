@@ -6,8 +6,8 @@ use stdlib::sdf::solid::{smin, box_sdf, capsule}
 use stdlib::geometry::analytic::{ray_round_cone}
 use stdlib::noise::value::{vnoise}
 
-const NR = 11
-const NC = 18
+pub const NR = 11
+pub const NC = 18
 const CY = -0.010
 const RX = 0.052
 const RY = 0.034
@@ -24,12 +24,12 @@ fn el(q: rgb, c: rgb, r: rgb) -> f {
 fn ramp(t: s, te: s) -> f = max((t - te) / 1s, 0.0)
 
 # Head velocity kicks: a snort. A sharp jerk up and back (v for 20 ms), then a slower return (v/3 for 60 ms).
-fn kick(t: s, w: f, z: f) -> rgb {
+pub fn kick(t: s, w: f, z: f) -> rgb {
   let v = rgb(0.10, 1.10, -0.60)
   v * (ring(t, 0.25s, w, z) - ring(t, 0.27s, w, z) - ring(t, 0.40s, w, z) * 0.3333333 + ring(t, 0.46s, w, z) * 0.3333333)
 }
 
-fn head(t: s) -> rgb {
+pub fn head(t: s) -> rgb {
   let v = rgb(0.10, 1.10, -0.60)
   v * (ramp(t, 0.25s) - ramp(t, 0.27s) - ramp(t, 0.40s) * 0.3333333 + ramp(t, 0.46s) * 0.3333333)
 }
@@ -121,54 +121,86 @@ pub kind Whisker @World (rt: v4, dr: v4, cv: v4, sg: v4, ra: m, rb: m, tint: rgb
   }
 }
 
-fn hash(a: f, b: f, c: f, k: f) -> f = fract(sin(a * 12.9898 + b * 78.233 + c * 37.719 + k * 4.581) * 43758.5453)
+pub fn hash(a: f, b: f, c: f, k: f) -> f = fract(sin(a * 12.9898 + b * 78.233 + c * 37.719 + k * 4.581) * 43758.5453)
+
+# Cantilever scaling: first bending frequency goes as root radius over length squared. Compressed to the range the eye
+# can follow: the longest (80 mm, 0.9 mm) rings at 4 Hz, the shortest (18 mm, 0.32 mm) near 10 Hz.
+pub fn whisker_hz(r0: f, len: f) -> f = clamp(4.0 * sqrt((r0 / (len * len)) / 0.1406), 3.5, 11.0)
+
+# One whisker: four tapered round-cone segments from root to tip (tip radius 8 percent of the root).
+pub build fn quill(root: rgb, d: rgb, len: f, r0: f, cvv: rgb, zeta: f, tint: rgb, seed: f, t0: s) {
+  let rt = v4(root, len)
+  let dr = v4(d, whisker_hz(r0, len))
+  let cv = v4(cvv, zeta)
+  build for k in 0..4 {
+    let s0 = f32(k) / 4.0
+    let s1 = f32(k + 1) / 4.0
+    emit Whisker(rt: rt, dr: dr, cv: cv, sg: v4(s0, s1, r0, seed), ra: r0 * (1.0 - 0.92 * s0), rb: r0 * (1.0 - 0.92 * s1), tint: tint, t0: t0)
+  }
+}
+
+# Two whiskers side by side, the longest and the shortest of the muzzle, for measuring tip motion.
+pub build fn pair(t0: s) {
+  quill(rgb(0.0, 0.03, 0.0), rgb(1.0, 0.0, 0.0), 0.080, 0.0009, rgb(0.0, 0.0, 0.0), 0.2, rgb(0.55, 0.40, 0.20), 0.5, t0)
+  quill(rgb(0.0, -0.04, 0.0), rgb(1.0, 0.0, 0.0), 0.018, 0.00032, rgb(0.0, 0.0, 0.0), 0.2, rgb(0.55, 0.40, 0.20), 0.5, t0)
+}
+
+# Per-quill parameters as pure functions of (side, column i, row j), so the build loop and a looping kind agree.
+fn qe2(i: f, j: f) -> f {
+  let ex = (colx(i, j) - 0.034) / RX
+  let ey = (rowy(j) - CY) / RY
+  ex * ex + ey * ey
+}
+pub fn qvalid(i: f, j: f) -> f = select(0.0, 1.0, qe2(i, j) < 0.82)
+pub fn qh(side: f, i: f, j: f, k: f) -> f = hash(i, j, side, k)
+pub fn qroot(side: f, i: f, j: f) -> rgb {
+  let e2 = qe2(i, j)
+  rgb(side * colx(i, j), rowy(j), RZ * sqrt(max(1.0 - e2, 0.0)) - 0.0012)
+}
+fn qout(i: f, j: f) -> f = clamp(colx(i, j) / 0.09, 0.0, 1.0)
+fn qrow(j: f) -> f = (j + 0.5) / f32(NR)
+pub fn qdir(side: f, i: f, j: f, up: f) -> rgb {
+  let ex = (colx(i, j) - 0.034) / RX
+  let ey = (rowy(j) - CY) / RY
+  let e2 = ex * ex + ey * ey
+  let ns = normalize(rgb(ex / RX, ey / RY, sqrt(max(1.0 - e2, 0.0)) / RZ))
+  let a_out = qout(i, j)
+  let r_t = qrow(j)
+  normalize(ns * rgb(side, 1.0, 1.0) * 0.55 + rgb(side * (0.35 + 0.55 * a_out), 0.0, 0.0) + rgb(0.0, 0.0 - (0.10 + 0.55 * r_t), 0.05 + 0.3 * up))
+}
+pub fn qlen(side: f, i: f, j: f) -> f {
+  let grow = smoothstep(0.10, 0.95, qout(i, j) * 0.75 + qrow(j) * 0.25)
+  min((0.018 + 0.057 * grow) * (0.78 + 0.44 * qh(side, i, j, 1.0)), 0.080)
+}
+pub fn qr0(side: f, i: f, j: f) -> f = 0.00032 + 0.00058 * ((qlen(side, i, j) - 0.018) / 0.057) * (0.8 + 0.4 * qh(side, i, j, 2.0))
+pub fn qzeta(side: f, i: f, j: f) -> f = 0.15 + 0.15 * qh(side, i, j, 3.0)
+pub fn qcurve(side: f, i: f, j: f, d: rgb) -> rgb {
+  let dn = rgb(0.0, -1.0, 0.0)
+  let drop = normalize(dn - d * dot(d, dn) + rgb(0.0000001))
+  let side_w = normalize(cross(d, rgb(0.0, 0.0, 1.0)) + rgb(0.0000001))
+  drop * (0.35 + 0.5 * qh(side, i, j, 4.0)) + side_w * ((qh(side, i, j, 5.0) - 0.5) * 0.5)
+}
+pub fn qtint(side: f, i: f, j: f) -> rgb {
+  let h6 = qh(side, i, j, 6.0)
+  rgb(0.55, 0.40, 0.20) * (0.75 + 0.5 * h6) * select(1.0, 0.45, h6 < 0.1)
+}
 
 # Rows of quills in a lattice over each lobe, fanning out and down; long at the sides, short near the nose.
-pub build fn muzzle(t0: s, up: f) {
+pub build fn muzzle_pad(t0: s) {
   emit Pad(t0: t0)
+}
+
+pub build fn muzzle(t0: s, up: f) {
+  muzzle_pad(t0)
   build for side_id in 0..2 {
     let side = select(-1.0, 1.0, side_id == 1)
     build for j in 0..NR {
       build for i in 0..NC {
         let jf = f32(j)
-        let x = colx(f32(i), jf)
-        let y = rowy(jf)
-        let ex = (x - 0.034) / RX
-        let ey = (y - CY) / RY
-        let e2 = ex * ex + ey * ey
-        if e2 < 0.82 {
-          let z = RZ * sqrt(1.0 - e2) - 0.0012
-          let h1 = hash(f32(i), jf, side, 1.0)
-          let h2 = hash(f32(i), jf, side, 2.0)
-          let h3 = hash(f32(i), jf, side, 3.0)
-          let h4 = hash(f32(i), jf, side, 4.0)
-          let h5 = hash(f32(i), jf, side, 5.0)
-          let h6 = hash(f32(i), jf, side, 6.0)
-          let ns = normalize(rgb(ex / RX, ey / RY, sqrt(1.0 - e2) / RZ))
-          let a_out = clamp(x / 0.09, 0.0, 1.0)
-          let r_t = (jf + 0.5) / f32(NR)
-          let d = normalize(ns * rgb(side, 1.0, 1.0) * 0.55 + rgb(side * (0.35 + 0.55 * a_out), 0.0, 0.0) + rgb(0.0, 0.0 - (0.10 + 0.55 * r_t), 0.05 + 0.3 * up))
-          let grow = smoothstep(0.10, 0.95, a_out * 0.75 + r_t * 0.25)
-          let len = min((0.018 + 0.057 * grow) * (0.78 + 0.44 * h1), 0.080)
-          let r0 = 0.00032 + 0.00058 * ((len - 0.018) / 0.057) * (0.8 + 0.4 * h2)
-          let g = r0 / (len * len)
-          let f = clamp(4.0 * sqrt(g / 160.0), 3.5, 11.0)
-          let zeta = 0.15 + 0.15 * h3
-          let dn = rgb(0.0, -1.0, 0.0)
-          let drop = normalize(dn - d * dot(d, dn) + rgb(0.0000001))
-          let side_w = normalize(cross(d, rgb(0.0, 0.0, 1.0)) + rgb(0.0000001))
-          let cvv = drop * (0.35 + 0.5 * h4) + side_w * ((h5 - 0.5) * 0.5)
-          let tint = rgb(0.55, 0.40, 0.20) * (0.75 + 0.5 * h6) * select(1.0, 0.45, h6 < 0.1)
-          let root = rgb(side * x, y, z)
-          let rt = v4(root, len)
-          let dr = v4(d, f)
-          let cv = v4(cvv, zeta)
-          build for k in 0..4 {
-            let s0 = f32(k) / 4.0
-            let s1 = f32(k + 1) / 4.0
-            let sg = v4(s0, s1, r0, h6)
-            emit Whisker(rt: rt, dr: dr, cv: cv, sg: sg, ra: r0 * (1.0 - 0.92 * s0), rb: r0 * (1.0 - 0.92 * s1), tint: tint, t0: t0)
-          }
+        let fi = f32(i)
+        if qvalid(fi, jf) > 0.5 {
+          let d = qdir(side, fi, jf, up)
+          quill(qroot(side, fi, jf), d, qlen(side, fi, jf), qr0(side, fi, jf), qcurve(side, fi, jf, d), qzeta(side, fi, jf), qtint(side, fi, jf), qh(side, fi, jf, 6.0), t0)
         }
       }
     }

@@ -1,0 +1,157 @@
+# coat: a fluffy coat on the study ball (20 cm ball plus a lump), dropped 5 cm onto the floor.
+# Inherited: the strand idea, the surface chart and the undercoat texture are the round-2 dry strands of the
+# fur-strands lane (recipe d_dry). New here: clumps that lean together, the `fibre` lobe, the closed-form motion.
+use self::fibre::{fibre, ring, quill_point}
+use stdlib::sdf::solid::{smin, box_sdf, capsule}
+use stdlib::geometry::analytic::{ray_round_cone}
+use stdlib::noise::value::{vnoise}
+use stdlib::materials::bsdf::{lambert}
+
+const G = 9.81
+const REL = 0.20
+const FALL = 0.10096
+const V1 = 0.9905
+const V2 = 0.2972
+const FLIGHT = 0.06053
+const SunC = [0.55, 0.62, 0.56]
+
+# Height of the body above its rest: held 5 cm up until REL, free fall, a small hop (restitution 0.3), rest.
+pub fn body(t: s) -> f {
+  let u = (t - 0.20s) / 1s
+  let a = clamp(u, 0.0, FALL)
+  let w = clamp(u - FALL, 0.0, FLIGHT)
+  0.05 - 0.5 * G * a * a + V2 * w - 0.5 * G * w * w
+}
+
+# Tip displacement vector of a fibre of angular frequency w: the two upward velocity kicks of the landing.
+fn kick(t: s, w: f, z: f, gain: f) -> rgb {
+  rgb(0.0, 1.0, 0.0) * ((ring(t, 0.30096s, w, z) * (V1 + V2) + ring(t, 0.36149s, w, z) * V2) * gain)
+}
+
+fn field(p: p3@World) -> f {
+  let d = (p - [0.0, 0.11, 0.0]@World).xyz
+  let e = (p - [0.15, 0.07, 0.0]@World).xyz
+  let ball = length(d) - 0.10
+  let lump = (length(e / [0.11, 0.065, 0.075]) - 1.0) * 0.065
+  smin(ball, lump, 0.04)
+}
+
+pub kind Pelt @World (t0: s = 0s) {
+  trace(p) = field(p - [0.0, body(time + t0), 0.0])
+  material(p, n) {
+    let q = p.xyz - rgb(0.0, body(time + t0), 0.0)
+    pelt_skin(q)
+  }
+}
+
+# The undercoat texture of the d_dry recipe, darkened to the roots.
+fn undercoat(q: rgb, flow: rgb, tint: rgb) -> rgb {
+  let axis = normalize(0.0 - flow)
+  let helper = select(rgb(0.0, 1.0, 0.0), rgb(0.0, 0.0, 1.0), abs(axis.y) > 0.9)
+  let side_axis = normalize(helper - axis * dot(helper, axis))
+  let p = rgb(dot(q, axis), dot(q, side_axis), dot(q, cross(axis, side_axis)))
+  let bend = 0.70 * sin(55.0 * p.x + 24.0 * p.y - 34.0 * p.z) + 0.60 * sin(66.0 * p.x + 70.0 * p.z)
+  let locks = vnoise(rgb(p.x * 72.0, p.y * 312.0 + bend, p.z * 312.0 + bend))
+  let fib = vnoise(rgb(p.x * 153.0, p.y * 875.0 + 1.6 * locks + bend, p.z * 875.0 + 1.6 * locks - bend))
+  let ridge = smoothstep(0.43, 0.70, fib + 0.21 * (locks - 0.5))
+  let valley = smoothstep(0.28, 0.64, locks)
+  tint * 1.45 * ((0.22 + 0.94 * valley) * (0.32 + 2.1 * ridge))
+}
+
+fn pelt_skin(q: rgb) -> Bsdf = lambert(undercoat(q, rgb(-1.0, -0.09, 0.0), rgb(0.10, 0.065, 0.040)) * 0.55)
+
+fn fpoint(rt: v4, dr: v4, cv: v4, s: f, t: s) -> rgb {
+  let a = kick(t, 6.2831853 * dr.w, cv.w, 0.4)
+  quill_point(rt, dr, cv, s, a, 0.5) + rgb(0.0, body(t), 0.0)
+}
+
+pub kind Strand @World (rt: v4, dr: v4, cv: v4, ra: m, rb: m, tint: rgb, slack: f, t0: s = 0s) {
+  visible(ro, rd) {
+    let a = fpoint(rt, dr, cv, 0.0, time + t0)
+    let b = fpoint(rt, dr, cv, 1.0, time + t0)
+    ray_round_cone(ro, rd, [a.x, a.y, a.z]@World, [b.x, b.y, b.z]@World, ra, rb)
+  }
+  # Bound only: the strand's rest reach plus the fall of the body (slack) plus the bend.
+  trace(p) {
+    let c = rt.xyz + dr.xyz * (0.5 * rt.w) + rgb(0.0, 0.5 * slack, 0.0)
+    length(p - [c.x, c.y, c.z]@World) - (0.75 * rt.w + 0.5 * slack + 0.002)
+  }
+  material(p, n) {
+    let a = fpoint(rt, dr, cv, 0.0, time + t0)
+    let b = fpoint(rt, dr, cv, 1.0, time + t0)
+    let ab = b - a
+    let len = max(length(ab), 0.000001)
+    let axis = ab / len
+    let u = clamp(dot(p.xyz - a, axis) / len, 0.0, 1.0)
+    let thin = 1.0 - clamp(mix(ra, rb, u) / ra, 0.0, 1.0)
+    fibre(tint * 0.5, tint * 1.5, axis, u, thin, SunC, 1.0)
+  }
+}
+
+fn chart(u: f, phase: f) -> p3@World {
+  let x = mix(-0.09995, 0.25995, u)
+  let cy = mix(0.11, 0.07, smoothstep(0.055, 0.16, x))
+  var lo = 0.0
+  var hi = 0.16
+  for j in 0..12 {
+    let r = (lo + hi) * 0.5
+    let d = field([x, cy + r * cos(phase), r * sin(phase)]@World)
+    if d > 0.0 { hi = r } else { lo = r }
+  }
+  return [x, cy + lo * cos(phase), lo * sin(phase)]@World
+}
+
+fn hash(a: f, b: f, k: f) -> f = fract(sin(a * 12.9898 + b * 78.233 + k * 4.581) * 43758.5453)
+
+# Clumps of 5 to 20 strands that lean together. `dens` clumps per m2, `len` clump length, `rad` strand root radius.
+pub build fn coat(t0: s, dens: f, len: f, rad: f, slack: f) {
+  emit Pelt(t0: t0)
+  build for i in 0..32 {
+    build for j in 0..36 {
+      let u = (f32(i) + 0.5) / 32.0
+      let v = (f32(j) + 0.5) * 0.174532925
+      let root = chart(u, v)
+      if root.y > 0.0002 {
+        let dx = (chart(u + 0.0155, v) - chart(u - 0.0155, v)).xyz
+        let dv = (chart(u, v + 0.086) - chart(u, v - 0.086)).xyz
+        let nn = normalize(cross(dv, dx) + rgb(0.0000000001))
+        let area = length(cross(dv, dx))
+        let seed = f32(i * 36 + j) + 1.0
+        let total = u32(floor(dens * area + hash(seed, 1.0, 7.0)))
+        build for c in 0..total {
+          let z = f32(c) + seed * 1.728
+          let a = hash(z, 2.0, 1.0) - 0.5
+          let b = hash(z, 3.0, 2.0) - 0.5
+          let site = root.xyz + dx * a + dv * b
+          let flow = rgb(-1.0, -0.09, 0.0)
+          let comb = flow - nn * dot(nn, flow)
+          let lean = normalize(comb + nn * (0.55 + 0.35 * hash(z, 4.0, 3.0)))
+          let t1 = normalize(cross(nn, lean) + rgb(0.0000001))
+          let t2 = cross(nn, t1)
+          let count = 5.0 + floor(hash(z, 5.0, 4.0) * 15.99)
+          let lc = len * (0.75 + 0.5 * hash(z, 6.0, 5.0))
+          let shade = 0.7 + 0.6 * hash(z, 7.0, 6.0)
+          let ctint = rgb(0.16, 0.10, 0.06) * shade
+          let zeta = 0.18 + 0.1 * hash(z, 8.0, 7.0)
+          let r_c = 0.8 * rad
+          let f = clamp(8.0 * sqrt((rad / (lc * lc)) / 2.55), 5.0, 12.0)
+          build for k in 0..u32(count) {
+            let kf = f32(k)
+            let ang = kf * 2.39996
+            let spread = 0.0035 * sqrt((kf + 0.5) / count)
+            let cs = t1 * cos(ang) + t2 * sin(ang)
+            let rootk = site + cs * spread - nn * 0.0006
+            let hk = hash(z, kf, 9.0)
+            let dk = normalize(lean + cs * (0.35 * spread / 0.0035 * (0.5 + hk)) * 0.5 + nn * (0.2 * (hk - 0.5)))
+            let lk = lc * (0.82 + 0.3 * hk) * (1.0 - 0.3 * spread / 0.0035)
+            let drop = normalize(rgb(0.0, -1.0, 0.0) - dk * dot(dk, rgb(0.0, -1.0, 0.0)) + rgb(0.0000001))
+            let rt = v4(rootk, lk)
+            let dr = v4(dk, f)
+            let cv = v4(drop * (0.25 + 0.25 * hk), zeta)
+            emit Strand(rt: rt, dr: dr, cv: cv, ra: rad * (0.8 + 0.4 * hk), rb: rad * 0.08, tint: ctint * (0.85 + 0.3 * hk), slack: slack, t0: t0)
+          }
+        }
+      }
+    }
+  }
+}
