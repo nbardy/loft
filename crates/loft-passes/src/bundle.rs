@@ -661,17 +661,24 @@ pub fn lower_program(
     }
     b.bundle.resources.resets.extend([draw_args, shade_args]);
 
+    // The colour image later passes read: `hdr`, until an image law writes a second texture.
+    let mut color = hdr;
     for pass in &program.passes {
         match pass {
             // The template's own (group, binding) addresses carry the frame views it bound by name.
             Pass::Authored(a) => {
+                // A pass that samples and stores the colour image cannot do both to one texture: it writes
+                // a new one, created only here, and every later pass reads that.
+                let binds = |view| a.bindings.iter().any(|&(_, _, bound)| bound == view);
+                let written = if binds(FrameView::HdrSample) && binds(FrameView::HdrStore) { b.texture(hdr_format, size, None) } else { color };
                 let resources = a.bindings.iter().map(|&(group, binding, view)| ((group, binding), match view {
                     FrameView::Instances => instances,
                     FrameView::KindBases => bases,
                     FrameView::DrawArgs => draw_args,
                     FrameView::Visible => visible,
                     FrameView::Visibility => vis,
-                    FrameView::HdrStore | FrameView::HdrSample => hdr,
+                    FrameView::HdrStore => written,
+                    FrameView::HdrSample => color,
                     FrameView::ShadeArgs => shade_args,
                     FrameView::Tiles => tiles,
                 })).collect::<Resources>();
@@ -687,6 +694,7 @@ pub fn lower_program(
                     AuthoredRun::FullScreen { vertex, fragment } => b.draw(
                         a.module, (vertex.as_str(), fragment.as_str()), (present_args, 0, None), (target, None), &resources)?,
                 }
+                color = written;
             }
             Pass::Vis(ids) | Pass::Shadow(ids) | Pass::Shade(ids) => {
                 for &id in ids {

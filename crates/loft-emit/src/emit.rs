@@ -203,6 +203,22 @@ impl<'p, 'a> Emitter<'p, 'a> {
         self.out += "}\n\n";
     }
 
+    /// An image law as a function: the pixel and its coordinate in, the pixel out. Its scalar and vector
+    /// parameters follow; image parameters are module globals.
+    fn image_law(&mut self, f: &FnDecl, name: &str) {
+        let pixel = wgsl_name(&f.params[0].name.name);
+        let values = f.params.iter().skip(1).filter(|prm| !matches!(&prm.ty, Some(TyExpr::Table(_))));
+        let params: String = values.map(|prm| format!(", {}: {}", wgsl_name(&prm.name.name), prm.ty.as_ref().map_or(String::new(), |t| self.wt(&self.resolve(t))))).collect();
+        let _ = writeln!(self.out, "fn {name}(loft_pixel: vec4<f32>, loft_px: vec2<f32>{params}) -> vec4<f32> {{");
+        self.maps.clear();
+        self.locals = f.params.iter().map(|prm| prm.name.name.clone()).collect();
+        self.bsdf_locals = f.params.iter().map(|prm| (prm.name.name.clone(), None)).collect();
+        self.line(1, &format!("var {pixel}: vec4<f32> = loft_pixel;"));
+        self.block_body(&f.body, 1);
+        self.line(1, &format!("return {pixel};"));
+        self.out += "}\n\n";
+    }
+
     pub fn block_body(&mut self, b: &Block, depth: usize) {
         let mark = self.maps.len();
         let (local_mark, bsdf_mark) = (self.locals.len(), self.bsdf_locals.len());
@@ -496,6 +512,10 @@ impl<'p, 'a> Emitter<'p, 'a> {
                 format!("{}u", 1 + self.p.worlds.keys().position(|k| *k == n).expect("checked world")),
             ExprKind::Name(n) => wgsl_name(n),
             ExprKind::Member(base, m) => {
+                // Only an image law's pixel parameter is a `v4` with a `.px` (the checker admits no other).
+                if m.name == "px" && matches!(self.ty_of(base), Ty::VecN(4)) {
+                    return "loft_px".into();
+                }
                 if let Some((table, _, field)) = atomic_target(e)
                     && let Some(ty) = self.kernel_atomics.get(&(table.to_owned(), field.to_owned())).cloned()
                 {
@@ -514,6 +534,8 @@ impl<'p, 'a> Emitter<'p, 'a> {
                 }
                 self.member(base, m)
             }
+            // A frame image read by coordinate (`Vis64` is the only one the checker admits).
+            ExprKind::Index(a, i) if matches!(self.ty_of(a), Ty::Table(k) if k == "Vis64") => format!("loft_vis_id({})", self.expr(i)),
             // Rows of a bound kind table; a kernel's `[T]` tables keep their array form.
             ExprKind::Index(a, i) if matches!(self.ty_of(a), Ty::Table(k) if self.tables.contains_key(k)) => {
                 let Ty::Table(k) = self.ty_of(a) else { unreachable!("matched a table") };
@@ -1070,6 +1092,36 @@ pub fn template_module(p: &Prog, types: &[Ty], functions: &[&str], body: &str) -
     let (lib, consts) = reachable(p, &[], functions);
     em.library(&lib, &consts);
     em.out + body
+}
+
+/// A module for one image law over `ColorHdr`: the law as a function and an 8x8 entry that reads `hdr_tex` (and
+/// `vis_tex` for a `[Vis64]` parameter), calls it with `args` (WGSL literals of its value parameters) and writes `hdr`.
+pub fn image_law_module<'a>(p: &Prog<'a>, types: &[Ty], law: &'a LawDecl, args: &[String]) -> String {
+    let mut em = Emitter::new(p, types);
+    em.header(abi::NONCE_PLACEHOLDER);
+    let (lib, consts) = reachable(p, &[&law.f], &[]);
+    em.library(&lib, &consts);
+    let name = fn_symbol(&law.f.name.name);
+    em.image_law(&law.f, &name);
+    if law.f.params.iter().any(|prm| matches!(&prm.ty, Some(TyExpr::Table(_)))) {
+        em.out += "@group(1) @binding(0) var vis_tex: texture_2d<u32>;
+fn loft_vis_id(c: vec2<f32>) -> u32 {
+  let hi = vec2<f32>(textureDimensions(vis_tex)) - vec2<f32>(1.0);
+  return textureLoad(vis_tex, vec2<u32>(clamp(c, vec2<f32>(0.0), hi)), 0).x;
+}
+";
+    }
+    let tile = abi::TILE;
+    let call = args.iter().fold(format!("{name}(textureLoad(hdr_tex, g.xy, 0), vec2<f32>(g.xy)"), |s, a| s + ", " + a);
+    em.out + &format!("@group(1) @binding(1) var hdr_tex: texture_2d<f32>;
+@group(1) @binding(2) var hdr: texture_storage_2d<rgba16float, write>;
+
+@compute @workgroup_size({tile}, {tile}) fn loft_law_main(@builtin(global_invocation_id) g: vec3<u32>) {{
+  if frame.cold.x == LOFT_NONCE {{ return; }}
+  if g.x >= frame.size.x || g.y >= frame.size.y {{ return; }}
+  textureStore(hdr, g.xy, {call}));
+}}
+")
 }
 
 pub fn bake_module(p: &Prog, types: &[Ty], decl: &BakeDecl) -> Res<(crate::bake_tex::Clock, u32, String)> {

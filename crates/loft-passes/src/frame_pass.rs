@@ -6,10 +6,11 @@
 //!
 //! A named argument fills the template hole of the same name in capitals. Holes are evaluated after the frame's
 //! compile-time facts are known (`drawn`, `edges`, `aov`, `paper`), which is when the compiler filled them itself.
-use crate::{Prog, authored_compute::compute_extent, emit};
+use crate::{Prog, authored_compute::compute_extent, check, emit};
 use crate::program::{AuthoredPass, AuthoredRun, Extent, FrameView, ShaderModule, ViewStore, abi};
 use crate::source::Graph;
 use emit::{Aov, shade_tiles::Visibility};
+use loft_eval::{as_f32, eval::RowVal, stage0};
 use loft_ir::{Code, Diag, Res};
 use loft_parse::ast::*;
 use std::path::{Path, PathBuf};
@@ -24,16 +25,22 @@ const MAX_NESTING: u32 = 8;
 
 pub(crate) struct FramePass<'a> {
     pub(crate) decl: &'a PassDecl,
-    template: PathBuf,
+    body: Body<'a>,
     form: Form,
-    /// Hole name in capitals, and its value.
-    holes: Vec<(String, &'a Expr)>,
     pub(crate) reads: Vec<&'a str>,
     pub(crate) writes: Vec<&'a str>,
     /// The kinds the pass reads. A pass that reads kinds binds the instance table, which holds every drawn kind.
     pub(crate) kinds: Vec<&'a str>,
     /// Whether `reads` names kinds at all: `Drawables` in a scene that emits no drawable rows lists none.
     pub(crate) reads_kinds: bool,
+}
+
+/// What fills the pass's module: a WGSL template with holes, or an image law's generated function.
+enum Body<'a> {
+    /// The template file, and each hole's name in capitals with its value.
+    Template { path: PathBuf, holes: Vec<(String, &'a Expr)> },
+    /// The law, and its value parameters as WGSL literals.
+    Law { law: &'a LawDecl, args: Vec<String> },
 }
 
 enum Form {
@@ -149,13 +156,57 @@ impl<'a> FramePass<'a> {
             }
             holes.push((key, &arg.value));
         }
-        Ok(Some(Self { decl, template: path, form, holes, reads, writes, kinds, reads_kinds }))
+        Ok(Some(Self { decl, body: Body::Template { path, holes }, form, reads, writes, kinds, reads_kinds }))
+    }
+
+    /// A call to a law over `ColorHdr` as a schedule step: its value parameters come from the call's named
+    /// arguments or their defaults, evaluated at stage 0; its image parameters are bound by type.
+    pub(crate) fn image_law(
+        p: &Prog<'a>, types: &mut Vec<Ty>, overrides: &[(String, f64)], decl: &'a PassDecl, law: &'a LawDecl, image: check::Image,
+    ) -> Res<Self> {
+        let name = &law.f.name.name;
+        let err = |message: String, fix: String| Diag::new(Code::E520, decl.verb.span, message, fix);
+        if decl.clock.is_some() || !decl.body.is_empty() {
+            return Err(err(format!("`{name}` runs every frame and takes no body"), "remove the `on` clause or body".into()));
+        }
+        let mut named = vec![];
+        for a in &decl.args {
+            let Some(key) = &a.name else { return Err(err(format!("`{name}` takes named arguments"), format!("write `{name}(parameter: value)`"))) };
+            named.push((key, &a.value));
+        }
+        let mut reads = vec![image.name()];
+        let mut args = vec![];
+        for (prm, default) in law.f.params.iter().zip(&law.defaults).skip(1) {
+            if let Some(TyExpr::Table(t)) = &prm.ty {
+                reads.extend(check::Image::named(&t.name).map(check::Image::name));
+                continue;
+            }
+            let value = match named.iter().position(|(key, _)| key.name == prm.name.name) {
+                Some(i) => named.remove(i).1,
+                None => default.as_ref().ok_or_else(|| err(format!("`{name}` needs `{}`", prm.name.name), format!("write `{name}({}: ...)`", prm.name.name)))?,
+            };
+            let ty = prm.ty.as_ref().map(|t| check::Ck::new(p, types).resolve(t, true)).transpose()?;
+            let literal = match (ty, stage0(p, types, value, overrides)?) {
+                (Some(Ty::F32), v) => format!("{:?}", as_f32(v, value.span)?),
+                (Some(Ty::VecN(n)), RowVal::V(c)) if c.len() == usize::from(n) =>
+                    format!("vec{n}<f32>({})", c.iter().map(|x| format!("{x:?}")).collect::<Vec<_>>().join(", ")),
+                _ => return Err(Diag::new(Code::E003, value.span, format!("`{}` of `{name}` takes a number or a vector", prm.name.name),
+                    "pass an f or a vec2, vec3 or vec4 literal")),
+            };
+            args.push(literal);
+        }
+        if let Some((key, _)) = named.first() {
+            return Err(Diag::new(Code::E520, key.span, format!("`{name}` has no parameter `{}`", key.name), "remove the argument"));
+        }
+        let form = Form::Compute { entry: "loft_law_main".into(), extent: ExtentSpec::Pixels };
+        Ok(Self { decl, body: Body::Law { law, args }, form, reads, writes: vec![image.name()], kinds: vec![], reads_kinds: false })
     }
 
     /// The function this pass's `sky` hole names, when it presents.
     pub(crate) fn sky(&self, p: &Prog<'a>) -> Option<&'a str> {
+        let Body::Template { holes, .. } = &self.body else { return None };
         if !matches!(self.form, Form::FullScreen { .. }) { return None; }
-        let (_, e) = self.holes.iter().find(|(key, _)| key == "SKY")?;
+        let (_, e) = holes.iter().find(|(key, _)| key == "SKY")?;
         let ExprKind::Name(n) = &e.kind else { return None };
         p.fns.get_key_value(n.as_str()).map(|(&k, _)| k)
     }
@@ -166,9 +217,13 @@ impl<'a> FramePass<'a> {
 
     /// The module text: the frame prelude, the Loft library the function holes reach, then the filled template.
     pub(crate) fn module<'p>(&self, p: &Prog<'p>, types: &[Ty], src: &Graph, facts: &Facts<'p>) -> Res<String> {
+        let (path, holes) = match &self.body {
+            Body::Law { law, args } => return Ok(emit::image_law_module(p, types, *law, args)),
+            Body::Template { path, holes } => (path, holes),
+        };
         let mut roots: Vec<&str> = vec![];
         let mut values = vec![];
-        for (key, e) in &self.holes {
+        for (key, e) in holes {
             let text = match self.value(p, src, e, facts)? {
                 Fragment::Text(text) => text,
                 Fragment::Function(f) => {
@@ -178,7 +233,7 @@ impl<'a> FramePass<'a> {
             };
             values.push((key.as_str(), text));
         }
-        let template = std::fs::read_to_string(&self.template).map_err(|err| self.error(format!("{}: {err}", self.template.display()),
+        let template = std::fs::read_to_string(path).map_err(|err| self.error(format!("{}: {err}", path.display()),
             "name a WGSL template next to the schedule"))?;
         let body = self.fill(&template, &values, 0)?;
         Ok(emit::template_module(p, types, &roots, &body))

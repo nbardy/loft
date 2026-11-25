@@ -346,3 +346,11 @@ fn set_reaches_a_sibling_modules_param_and_refuses_an_ambiguous_name() {
     let Err(d) = loft_passes::compile(&src, &set) else { panic!("two params named `size` must not both answer --set size") };
     assert_eq!(d.code, Code::E011, "{}", d.render(&src));
 }
+
+/// A blur that reads `[ColorHdr]` while writing `ColorHdr` would get last frame's pixels (DESIGN 5.3) and no
+/// second target exists yet: the checker must refuse it rather than compile a pass that races its own output.
+#[test]
+fn e505_image_law_reads_the_image_it_writes() {
+    let law = "law blur(p: ColorHdr, src: [ColorHdr]) writes p { p = [0, 0, 0, 1] }";
+    expect(Code::E505, &format!("{}\n{law}", kind("", OK_TRACE, OK_MATERIAL)));
+}

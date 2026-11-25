@@ -89,7 +89,7 @@ pub fn run(modules: &mut [Module]) -> Res<()> {
         }
         for k in p.kernels.values() { let _ = ck.kernel(k); }
         for law in p.laws.values() {
-            let _ = ck.motion(&law.f, Some(&law.writes));
+            let _ = ck.law(law);
         }
         let mut progress = false;
         for item in modules.iter_mut().flat_map(|m| &mut m.items) {

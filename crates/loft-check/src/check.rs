@@ -28,6 +28,8 @@ pub struct Ck<'p, 'a> {
     local_units: HashMap<Span, Dimension>,
     expr_units: HashMap<u32, Dimension>,
     ownership: Option<(String,Vec<String>)>,
+    /// The pixel parameter of the image law being checked: a mutable `v4` whose `.px` is its coordinate.
+    image: Option<String>,
     /// A kind query is being checked: `K[i]` reads kind K's rows (laws declare `[K]` parameters instead).
     query: bool,
     p: &'p Prog<'a>,
@@ -99,9 +101,10 @@ pub fn check(p: &Prog, types: &mut Vec<Ty>) -> Res<CheckedEffects> {
             return Err(Diag::new(Code::E504, law.f.name.span, "Det and NonDet laws share a row table",
                 "schedule the NonDet laws on their own kind").note(first, "other tier scheduled here"));
         }
-        for f in &law.writes{if let Some(prev)=owners.insert((&k.name,&f.name),f.span){return Err(Diag::new(Code::E502,f.span,format!("conflicting writes on {}.{}",k.name,f.name),"give one scheduled law ownership of this field").note(prev,"first writer declared here"));}}
+        for f in law.writes.fields(){if let Some(prev)=owners.insert((&k.name,&f.name),f.span){return Err(Diag::new(Code::E502,f.span,format!("conflicting writes on {}.{}",k.name,f.name),"give one scheduled law ownership of this field").note(prev,"first writer declared here"));}}
     }
-    for law in p.laws.values().filter(|law| law.tier.is_det()) {
+    // Image laws run on the frame, not the 120 Hz motion clock.
+    for law in p.laws.values().filter(|law| law.tier.is_det() && !matches!(LawTarget::of(&law.f), Some(LawTarget::Frame(_)))) {
         let (reachable, constants) = crate::references::reachable(p, &[&law.f], &[]);
         let mut calls = crate::references::References::default();
         for name in constants {
@@ -126,7 +129,7 @@ pub fn check(p: &Prog, types: &mut Vec<Ty>) -> Res<CheckedEffects> {
     for k in p.kernels.values() {
         effects.insert(k.f.name.name.clone(), ck.kernel(k)?);
     }
-    for law in p.laws.values(){ck.motion(&law.f,Some(&law.writes))?;}
+    for law in p.laws.values(){ck.law(law)?;}
     for f in p.checks.values(){ck.motion(f,None)?;}
     Ok(CheckedEffects { kernels: effects, pending_lowering: ck.pending_lowering })
 }
@@ -181,6 +184,32 @@ pub fn vec_like(g: Geo) -> bool {
 fn e104(span: Span, msg: impl Into<String>, fix: impl Into<String>) -> Diag {
     Diag::new(Code::E104, span, msg, fix)
 }
+/// The frame images a law can run over. Reading `Vis64` is the only image read implemented.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Image { ColorHdr, Vis64, DepthBuf }
+
+impl Image {
+    pub fn named(n: &str) -> Option<Self> {
+        Some(match n { "ColorHdr" => Self::ColorHdr, "Vis64" => Self::Vis64, "DepthBuf" => Self::DepthBuf, _ => return None })
+    }
+    pub fn name(self) -> &'static str {
+        match self { Self::ColorHdr => "ColorHdr", Self::Vis64 => "Vis64", Self::DepthBuf => "DepthBuf" }
+    }
+}
+
+/// What a law runs over, classified once from its first parameter's type.
+pub enum LawTarget<'a> {
+    Rows(&'a Ident),
+    Frame(Image),
+}
+
+impl<'a> LawTarget<'a> {
+    pub fn of(f: &'a FnDecl) -> Option<Self> {
+        let Some(TyExpr::Name(n)) = f.params.first()?.ty.as_ref() else { return None };
+        Some(Image::named(&n.name).map_or(Self::Rows(n), Self::Frame))
+    }
+}
+
 /// A scheduled row law or check, in schedule order.
 pub struct Scheduled<'a> {
     pub f: &'a FnDecl,
@@ -212,6 +241,9 @@ pub fn motion_schedule<'a>(p: &Prog<'a>) -> Res<Vec<Scheduled<'a>>> {
             let law = if is_law {
                 Some(*p.laws.get(n.as_str()).ok_or_else(|| Diag::new(Code::E011, span, "unknown scheduled law", "declare the law before scheduling it"))?)
             } else { None };
+            if let Some(law) = law && matches!(LawTarget::of(&law.f), Some(LawTarget::Frame(_))) {
+                return Err(Diag::new(Code::E405, span, format!("`{n}` runs over a frame image, not rows"), format!("call it as a step: `{n}(...)`")));
+            }
             let f = match law {
                 Some(law) => &law.f,
                 None => *p.checks.get(n.as_str()).ok_or_else(|| Diag::new(Code::E011, span, "unknown scheduled law or check", "declare the named function"))?,
@@ -229,7 +261,7 @@ fn e003(span: Span, msg: impl Into<String>, fix: impl Into<String>) -> Diag {
 
 impl<'p,'a> Ck<'p,'a> {
     pub fn new(p:&'p Prog<'a>, types:&'p mut Vec<Ty>)->Self {
-        Self{p,types,scopes:vec![],comptime:false,ret:Ty::Void,fresh:0,sig_vars:vec![],hints:None,ownership:None,query:false,kernel:None,atomic_writes:BTreeMap::new(),pending_lowering:None,local_units:HashMap::new(),expr_units:HashMap::new()}
+        Self{p,types,scopes:vec![],comptime:false,ret:Ty::Void,fresh:0,sig_vars:vec![],hints:None,ownership:None,image:None,query:false,kernel:None,atomic_writes:BTreeMap::new(),pending_lowering:None,local_units:HashMap::new(),expr_units:HashMap::new()}
     }
 
     fn lookup(&self, n: &str) -> Option<&Local> {
@@ -337,6 +369,7 @@ impl<'p,'a> Ck<'p,'a> {
             TyExpr::Field(s) => space(s).map(|_| Ty::F32),
             TyExpr::Frame(s) => Ok(Ty::Frame(space(s)?)),
             TyExpr::Table(n) if self.p.kinds.contains_key(n.name.as_str()) || self.p.structs.contains_key(n.name.as_str()) => Ok(Ty::Table(n.name.clone())),
+            TyExpr::Table(n) if Image::named(&n.name).is_some() => Ok(Ty::Table(n.name.clone())),
             TyExpr::Table(n) => Err(Diag::new(Code::E011, n.span, "unknown table row type", "declare the kind or struct")),
         }
     }
@@ -490,6 +523,51 @@ impl<'p,'a> Ck<'p,'a> {
         if self.kernel.is_some_and(|k| k.allow.contains(&capability)) { return Ok(()); }
         Err(Diag::new(Code::E504, span, format!("operation requires kernel permission {capability:?}"),
             "declare the capability in the kernel's allow list"))
+    }
+
+    /// The one dispatcher over a law's target.
+    pub(crate) fn law(&mut self, law: &LawDecl) -> Res<()> {
+        match (LawTarget::of(&law.f), &law.writes) {
+            (Some(LawTarget::Frame(image)), writes) => self.image_law(law, image, writes),
+            (Some(LawTarget::Rows(_)), LawWrites::Whole) => Err(Diag::new(Code::E501, law.f.name.span,
+                "a row law lists the columns it writes", "write `writes row.{column, ...}`")),
+            (_, writes) => self.motion(&law.f, Some(writes.fields())),
+        }
+    }
+
+    /// A law over the frame's colour: `p` is the pixel (a mutable `v4`, `p.px` its coordinate) and `[Vis64]` reads
+    /// the surface id by coordinate. Reading the image being written is refused: DESIGN §5.3 would give it last
+    /// frame's pixels.
+    fn image_law(&mut self, law: &LawDecl, image: Image, writes: &LawWrites) -> Res<()> {
+        let f = &law.f;
+        let span = f.name.span;
+        if image != Image::ColorHdr {
+            return Err(Diag::new(Code::E405, span, format!("a law cannot write `{}` yet", image.name()), "write `p: ColorHdr`"));
+        }
+        if !matches!(writes, LawWrites::Whole) {
+            return Err(Diag::new(Code::E501, span, "an image law assigns the whole pixel", "write `writes p`"));
+        }
+        for prm in &f.params[1..] {
+            match &prm.ty {
+                Some(TyExpr::Table(n)) => match Image::named(&n.name) {
+                    Some(read) if read == image => return Err(Diag::new(Code::E505, n.span,
+                        format!("a law cannot read other pixels of the image it writes (`[{}]`)", n.name),
+                        "compute from `p` and `p.px`, or write a second target once targets exist")),
+                    Some(Image::Vis64) => {}
+                    Some(_) => return Err(Diag::new(Code::E405, n.span, format!("`[{}]` cannot be read by a law yet", n.name),
+                        "read `[Vis64]`, or use `p` for the pixel being written")),
+                    None => return Err(e003(n.span, "an image law reads frame images", "write `[Vis64]`")),
+                },
+                Some(_) => {}
+                None => return Err(e003(prm.name.span, "an image law parameter needs a type", "annotate it: `spacing: f = 6`")),
+            }
+        }
+        let mut checked = f.clone();
+        checked.params[0].ty = Some(TyExpr::Name(Ident { name: "vec4f".into(), span }));
+        self.image = Some(f.params[0].name.name.clone());
+        let result = self.func(&checked, None);
+        self.image = None;
+        result
     }
 
     pub(crate) fn motion(&mut self,f:&FnDecl,writes:Option<&[Ident]>)->Res<()>{
@@ -764,7 +842,7 @@ impl<'p,'a> Ck<'p,'a> {
                 let Some(l) = self.lookup(n).cloned() else {
                     return Err(Diag::new(Code::E011, target.span, format!("unknown name `{n}`"), "declare it with `var`"));
                 };
-                if !l.mutable {
+                if !l.mutable && self.image.as_deref() != Some(n.as_str()) {
                     return Err(e003(target.span, format!("`{n}` is a `let`"), format!("declare it with `var {n}`"))
                         .note(l.span, "declared here"));
                 }
@@ -1056,6 +1134,11 @@ impl<'p,'a> Ck<'p,'a> {
                     _ => self.expr(base)?,
                 };
                 let it = self.expr(i)?;
+                if matches!(&b, Ty::Table(k) if Image::named(k).is_some()) {
+                    // An image read: a whole-number coordinate, clamped to the image by the emitter.
+                    self.assignable(&it, &Ty::VecN(2), i.span)?;
+                    return Ok(Ty::U32);
+                }
                 if let Ty::Table(k)=b{
                     // A row index (a contiguous child range is `first + i`) or a row reference of this kind.
                     if matches!(it, Ty::U32 | Ty::AbstractInt) {
@@ -1181,6 +1264,7 @@ impl<'p,'a> Ck<'p,'a> {
                     Diag::new(Code::E011, m.span, format!("`{k}` has no column `{}`", m.name), "use a declared column"))?;
                 self.resolve(&f.ty, true)
             }
+            Ty::VecN(4) if m.name == "px" && matches!(&base.kind, ExprKind::Name(n) if self.image.as_deref() == Some(n.as_str())) => Ok(Ty::VecN(2)),
             Ty::VecN(n) => swizzle(&m.name, *n as usize, m.span),
             Ty::Geo(..) => swizzle(&m.name, 3, m.span),
             Ty::Frame(sp) => match frame_field(&m.name) {

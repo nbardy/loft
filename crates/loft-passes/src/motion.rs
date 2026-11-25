@@ -58,7 +58,7 @@ pub fn motion_module(
             }
             tables(f, 2)?;
             tier = law.tier;
-            fields.extend(law.writes.iter().map(|w| w.name.clone()));
+            fields.extend(law.writes.fields().iter().map(|w| w.name.clone()));
             laws.push(f);
         } else {
             if f.params.is_empty() {

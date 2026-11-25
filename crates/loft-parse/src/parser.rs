@@ -544,7 +544,7 @@ impl<'src> Parser<'src, '_> {
         }
         if self.eat("law") {
             let name = self.ident()?;
-            let params = self.params()?;
+            let (params, defaults) = self.param_list(true)?;
             let tier = if self.eat("nondet") { Determinism::NonDet } else { Determinism::Det };
             self.seps();
             self.expect("writes")?;
@@ -557,16 +557,20 @@ impl<'src> Parser<'src, '_> {
                     "name the first law parameter",
                 ));
             }
-            self.expect(".")?;
-            self.expect("{")?;
-            let mut writes = vec![];
-            while !self.eat("}") {
-                writes.push(self.ident()?);
-                if !self.eat(",") {
-                    self.expect("}")?;
-                    break;
+            let writes = if self.eat(".") {
+                self.expect("{")?;
+                let mut fields = vec![];
+                while !self.eat("}") {
+                    fields.push(self.ident()?);
+                    if !self.eat(",") {
+                        self.expect("}")?;
+                        break;
+                    }
                 }
-            }
+                LawWrites::Fields(fields)
+            } else {
+                LawWrites::Whole
+            };
             self.seps();
             self.body_start(&name);
             let body = self.block(false)?;
@@ -582,6 +586,7 @@ impl<'src> Parser<'src, '_> {
                     raw: None,
                 },
                 writes,
+                defaults,
             }));
         }
         if self.eat("check") {
@@ -709,8 +714,13 @@ impl<'src> Parser<'src, '_> {
     }
 
     fn params(&mut self) -> Res<Vec<Param>> {
+        Ok(self.param_list(false)?.0)
+    }
+
+    /// Parameters, and with `defaults` (laws only) each one's `= value`.
+    fn param_list(&mut self, defaults: bool) -> Res<(Vec<Param>, Vec<Option<Expr>>)> {
         self.expect("(")?;
-        let mut out = vec![];
+        let (mut out, mut values) = (vec![], vec![]);
         while !self.eat(")") {
             let name = self.ident()?;
             let ty = if self.eat(":") {
@@ -719,12 +729,13 @@ impl<'src> Parser<'src, '_> {
                 None
             };
             out.push(Param { name, ty });
+            values.push(if defaults && self.eat("=") { Some(self.expr(0)?) } else { None });
             if !self.eat(",") {
                 self.expect(")")?;
                 break;
             }
         }
-        Ok(out)
+        Ok((out, values))
     }
     fn function(&mut self, build: bool, public: bool, lobe: bool) -> Res<FnDecl> {
         let n = self.ident()?;

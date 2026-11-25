@@ -659,7 +659,12 @@ impl Scope<'_> {
         match item {
             Item::Use(_) | Item::Space(_) | Item::Unit(_) => {}
             Item::Fn(f) | Item::Check(f) | Item::Build(f) => self.function(f)?,
-            Item::Law(l) => self.function(&mut l.f)?,
+            Item::Law(l) => {
+                self.function(&mut l.f)?;
+                for value in l.defaults.iter_mut().flatten() {
+                    self.expr(value, &[])?;
+                }
+            }
             Item::Kernel(k) => self.function(&mut k.f)?,
             Item::Bake(b) => {
                 self.function(&mut b.texel)?;

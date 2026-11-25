@@ -1,0 +1,10 @@
+# Pen-and-ink hatching over the shaded frame: ink on silhouettes, one hatch direction below 35% luminance,
+# cross-hatching below 12%. Put it between shading and the tonemap: `hatch(spacing: 5)`.
+pub law hatch(p: ColorHdr, vis: [Vis64], spacing: f = 6, ink: rgb = [0.05, 0.04, 0.06]) writes p {
+  let id = vis[p.px]
+  let edge = id != vis[p.px + [1, 0]] || id != vis[p.px + [0, 1]]
+  let luma = dot(p.rgb, [0.2126, 0.7152, 0.0722])
+  let along = fract((p.px.x + p.px.y) / spacing) < 0.5
+  let across = fract((p.px.x - p.px.y) / spacing) < 0.5
+  p = [select(p.rgb, ink, edge || (luma < 0.35 && along) || (luma < 0.12 && across)), 1.0]
+}

@@ -73,15 +73,7 @@ pub(super) fn resolve<'a>(
                     "remove the clause; the pass runs every frame"));
             }
             if let Some(frame) = FramePass::classify(p, types, src, overrides, pd, resources)? {
-                if let Some(read) = frame.reads.iter().find(|r| !available.contains(**r)) {
-                    return Err(Diag::new(Code::E505, pd.label.span, format!("{read} read before it was written"), "schedule its producer before this pass"));
-                }
-                if !labels.insert(pd.label.name.as_str()) || p.kinds.contains_key(pd.label.name.as_str()) {
-                    return Err(Diag::new(Code::E505, pd.label.span, format!("duplicate render pass {}", pd.label.name),
-                        "give each frame pass its own label and schedule one producer per renderer resource"));
-                }
-                available.extend(frame.writes.iter().copied());
-                draft.steps.push(Step::Frame(frame));
+                push_frame(p, pd, frame, &mut available, &mut labels, &mut draft)?;
                 continue;
             }
             if let Some(read) = resources.reads.iter().find(|r| !available.contains(r.name.as_str())) {
@@ -92,6 +84,12 @@ pub(super) fn resolve<'a>(
             continue;
         }
         let verb = pd.verb.name.as_str();
+        // A law over a frame image is scheduled by its name; it is a frame pass of its own, not a motion step.
+        if let Some(&law) = p.laws.get(verb) && let Some(check::LawTarget::Frame(image)) = check::LawTarget::of(&law.f) {
+            let frame = FramePass::image_law(p, types, overrides, pd, law, image)?;
+            push_frame(p, pd, frame, &mut available, &mut labels, &mut draft)?;
+            continue;
+        }
         if GPU_ORDER.contains(&verb) && !emitted_passes.insert(verb) {
             return Err(Diag::new(Code::E505, pd.verb.span, format!("duplicate render pass {verb}"), "schedule one producer per renderer resource"));
         }
@@ -147,6 +145,22 @@ pub(super) fn resolve<'a>(
         decl: sched, rows_fns, camera, sun, lighting, sky, steps, drawn, casters,
         shadow_size, shadow_clock, path, tiled_world, path_entry, paper, compute, ids: vec![],
     })
+}
+
+/// Admits a frame pass: its inputs were written by an earlier pass and its label is its own.
+fn push_frame<'a>(
+    p: &Prog<'a>, pd: &'a PassDecl, frame: FramePass<'a>, available: &mut HashSet<&'a str>, labels: &mut HashSet<&'a str>, draft: &mut Draft<'a>,
+) -> Res<()> {
+    if let Some(read) = frame.reads.iter().find(|r| !available.contains(**r)) {
+        return Err(Diag::new(Code::E505, pd.label.span, format!("{read} read before it was written"), "schedule its producer before this pass"));
+    }
+    if !labels.insert(pd.label.name.as_str()) || p.kinds.contains_key(pd.label.name.as_str()) {
+        return Err(Diag::new(Code::E505, pd.label.span, format!("duplicate render pass {}", pd.label.name),
+            "give each frame pass its own label and schedule one producer per renderer resource"));
+    }
+    available.extend(frame.writes.iter().copied());
+    draft.steps.push(Step::Frame(frame));
+    Ok(())
 }
 
 impl<'a> Draft<'a> {

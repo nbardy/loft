@@ -143,7 +143,25 @@ pub enum GeometryProof { Required, Unproved(UnprovedReason) }
 pub struct LawDecl {
     pub f: FnDecl,
     pub tier: Determinism,
-    pub writes: Vec<Ident>,
+    pub writes: LawWrites,
+    /// Each parameter's default, in parameter order (only an image law is scheduled with omitted arguments).
+    pub defaults: Vec<Option<Expr>>,
+}
+
+/// `writes h.{a, b}` names columns of a row; bare `writes p` assigns the whole pixel of a frame image.
+#[derive(serde::Serialize, Clone, Debug)]
+pub enum LawWrites {
+    Fields(Vec<Ident>),
+    Whole,
+}
+
+impl LawWrites {
+    pub fn fields(&self) -> &[Ident] {
+        match self {
+            Self::Fields(fields) => fields,
+            Self::Whole => &[],
+        }
+    }
 }
 
 /// `camera Main { at: ..., radius: ..., height: ..., period: ..., fov: ... }`: build-stage values.
