@@ -1,0 +1,19 @@
+# Broken lines follow two oblique planes so the nap is visible on the end
+# and on the flank. Noise sets where a hair starts and stops.
+pub fn filament(q: rgb, color: rgb, wet: f) -> Bsdf {
+  let bend = vnoise(q * [54.0, 56.0, 51.0])
+  let sweep = q.y + 0.42 * q.z + 0.13 * q.x + 0.002 * sin(61.0 * q.x + 35.0 * q.z)
+  let crosswise = q.z - 0.68 * q.y - 0.08 * q.x
+  let wetlock = vnoise([q.x * 53.0, sweep * 220.0 + bend, crosswise * 192.0 - bend])
+  let tip = vnoise([q.x * 136.0, sweep * 441.0, crosswise * 467.0])
+  let split = 3.2 * bend + 1.9 * wetlock
+  let a = sin(sweep * 2450.0 + split)
+  let b = sin(crosswise * 2080.0 - split)
+  let first = smoothstep(0.20, 0.94, a) * smoothstep(0.32, 0.78, tip)
+  let second = smoothstep(0.34, 0.96, b) * smoothstep(0.36, 0.76, 1.0 - tip)
+  let hair = max(first, 0.85 * second)
+  let clump = smoothstep(0.31, 0.77, wetlock)
+  let root = color * mix(1.50, 0.67, wet) * (0.42 + 0.83 * clump)
+  let ends = [0.32, 0.29, 0.26] * hair * mix(0.97, 0.32 + 0.85 * clump, wet)
+  guard(root + ends, 0.12 * wet * hair * clump, [1.0, -0.13 - 0.12 * cos(61.0 * q.x + 35.0 * q.z), 0.08], mix(0.43, 0.17, wet))
+}

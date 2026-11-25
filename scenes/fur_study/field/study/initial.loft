@@ -1,0 +1,31 @@
+use stdlib::noise::value::{vnoise}
+
+# q is in metres in the groom frame, x along the nap. Height is the
+# peak excursion in metres. Geometry and fine pigment use different pitches.
+pub fn fur_field(d: f, q: rgb, wet: f, height: f, pitch: f) -> f {
+  let a = (q.z + 0.48 * q.y + 0.18 * q.x) * pitch
+  let b = (q.y - 0.73 * q.z - 0.12 * q.x) * pitch
+  let bend = sin(47.0 * q.x + 22.0 * q.z) + 0.6 * sin(83.0 * q.y - 51.0 * q.x)
+  let u = sin(a + bend)
+  let v = sin(b + 1.7 * bend)
+  d - height * (0.5 + 0.5 * min(u, v))
+}
+
+lobe nap(color: rgb, shine: f, scatter: f, n: rgb, v: rgb, l: rgb) {
+  if dot(l, l) < 0.5 { return v4(rgb(0.0), 1.0) }
+  let nl = max(dot(n, l), 0.0)
+  let h = normalize(l + v)
+  let sun = step(0.995, dot(l, [0.55, 0.62, 0.56]))
+  let reflection = shine * sun * pow(max(dot(n, h), 0.0), 33.0)
+  v4(color * ((nl + scatter) / (3.14159 * (1.0 + 2.0 * scatter))) + rgb(reflection * nl), 1.0)
+}
+
+pub fn fur_coat(q: rgb, color: rgb, wet: f) -> Bsdf {
+  let warp = vnoise(q * 43.0)
+  let g = [q.x * 99.0, q.y * 540.0 + warp * 3.0, q.z * 580.0 + warp * 3.5]
+  let strand = vnoise(g)
+  let group = vnoise([q.x * 35.0, q.y * 210.0, q.z * 175.0])
+  let tip = smoothstep(0.49, 0.81, strand)
+  let dyed = color * mix(1.65, 0.74, wet) * (0.45 + 1.10 * strand + 0.6 * group)
+  nap(dyed + [0.12, 0.10, 0.08] * tip * (1.0 - 0.7 * wet), wet * 0.18 * tip, mix(0.35, 0.11, wet))
+}

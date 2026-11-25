@@ -1,0 +1,9 @@
+pub fn fur_coat(q: rgb, color: rgb, wet: f) -> Bsdf {
+  let bend = vnoise(q * [52.0, 34.0, 38.0])
+  let clump = vnoise([q.x * 48.0, q.y * 210.0 + bend, q.z * 174.0 - bend])
+  let fibre = vnoise([q.x * 150.0, q.y * 625.0 + bend * 5.5, q.z * 600.0 - bend * 4.0])
+  let strand = smoothstep(0.48, 0.73, fibre + 0.23 * (clump - 0.5))
+  let silver = [0.33, 0.275, 0.21] * mix(0.77, 0.53, wet)
+  let under = color * mix(1.5, 0.82, wet) * (0.25 + 1.16 * clump)
+  nap(under + silver * strand, wet * 0.22 * strand, mix(0.36, 0.12, wet))
+}

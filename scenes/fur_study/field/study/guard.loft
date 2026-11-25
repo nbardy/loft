@@ -1,0 +1,26 @@
+# Separate sub-pixel underfur from the few guard hairs wide enough to
+# resolve at the game camera. Both use the same curved local groom.
+lobe guard(color: rgb, glint: f, flow: rgb, scatter: f, n: rgb, v: rgb, l: rgb) {
+  if dot(l,l) < 0.5 { return v4(rgb(0.0), 1.0) }
+  let nl = max(dot(n, l), 0.0)
+  let tangent = normalize(flow - n * dot(n, flow) + rgb(0.0001))
+  let h = normalize(l + v)
+  let ht = dot(tangent, h)
+  let line = pow(max(0.0, 1.0 - ht * ht), 19.0) * pow(max(dot(n,h), 0.0), 4.0)
+  let sun = step(0.995, dot(l, [0.55, 0.62, 0.56]))
+  v4(color * ((nl + scatter) / (3.14159 * (1.0 + 2.0 * scatter))) + rgb(glint * line * nl * sun), 1.0)
+}
+
+pub fn fur_coat(q: rgb, color: rgb, wet: f) -> Bsdf {
+  let wave = sin(q.x * 65.0 + q.z * 25.0)
+  let curl = vnoise(q * [68.0, 46.0, 46.0])
+  let gy = q.y + 0.14 * q.x + 0.0021 * wave + 0.003 * curl
+  let gz = q.z - 0.09 * q.x - 0.0018 * wave + 0.005 * curl
+  let bundle = vnoise([q.x * 72.0, gy * 215.0, gz * 196.0])
+  let g = [q.x * 125.0, gy * 620.0, gz * 606.0]
+  let hair = vnoise(g)
+  let tip = smoothstep(0.48, 0.74, hair + 0.24 * (bundle - 0.5))
+  let silver = [0.26, 0.22, 0.18] * mix(1.0, 0.65, wet)
+  let coat = color * mix(1.65, 0.83, wet) * (0.32 + 1.05 * bundle) + silver * tip
+  guard(coat, 0.25 * wet * tip, [1.0, -0.14 - 0.1365 * cos(q.x * 65.0 + q.z * 25.0), 0.09 + 0.117 * cos(q.x * 65.0 + q.z * 25.0)], mix(0.38,0.12,wet))
+}

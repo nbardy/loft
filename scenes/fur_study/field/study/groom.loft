@@ -1,0 +1,17 @@
+# At the muzzle the game camera sees only a few pixels per lock. Let
+# strands share a root, then diverge slightly toward their brighter tips.
+pub fn groomed(q: rgb, color: rgb, wet: f) -> Bsdf {
+  let curl = vnoise(q * [68.0, 46.0, 46.0])
+  let wave = sin(q.x * 65.0 + q.z * 25.0)
+  let gy = q.y + 0.14 * q.x + 0.0021 * wave + 0.003 * curl
+  let gz = q.z - 0.09 * q.x - 0.0018 * wave + 0.005 * curl
+  let bundle = vnoise([q.x * 58.0, gy * 215.0, gz * 196.0])
+  let fiber = vnoise([q.x * 145.0, gy * 580.0 + 2.6 * bundle, gz * 605.0 - 1.7 * bundle])
+  let tip = smoothstep(0.53, 0.74, fiber + 0.16 * (bundle - 0.5))
+  let streak = smoothstep(0.46, 0.80, bundle)
+  let root = color * mix(1.68,0.68,wet) * (0.28 + 0.78 * bundle)
+  let silver = [0.36, 0.30, 0.24] * mix(0.86,0.66,wet)
+  let bright = tip * mix(0.83 + 0.17 * streak, 0.26 + 1.4 * streak, wet)
+  let tx = cos(q.x * 65.0 + q.z * 25.0)
+  guard(root + silver * bright, wet * 0.19 * bright, [1.0, -0.14 - 0.1365 * tx, 0.09 + 0.117 * tx], mix(0.55,0.16,wet))
+}

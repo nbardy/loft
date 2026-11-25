@@ -1,0 +1,8 @@
+# This is the same crown used in the trace. A water glint can only sit on
+# the exposed part of a lock; its shaded root keeps the wet coat dark.
+fn crown(q: rgb, pitch: f) -> f {
+  let bend = sin(q.x * 73.0 + q.y * 47.0) + 0.45 * sin(q.x * 111.0 - q.z * 77.0)
+  let a = sin((q.y + q.z * 0.39 + q.x * 0.16) * pitch + bend)
+  let b = sin((q.z - q.y * 0.35 - q.x * 0.11) * pitch - 1.4 * bend)
+  max(0.0, 1.0 - max(abs(a), abs(b)))
+}
