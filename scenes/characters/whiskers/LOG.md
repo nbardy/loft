@@ -173,3 +173,19 @@ highlight to 0.22, so the back-lit left bundle cannot clip to white (prediction:
 clip_muzzle3 frame 0); pores narrower and shallower (sigma 1.4 mm, 35 percent); the wetness channel gets its own black branch.
 Consequence for the comparison: r08/clip_muzzle3 is r07/snort plus these three lobe and material changes, so its frame time should
 equal r07/snort within noise (the lobe does not change the geometry).
+
+r08 result and the last measurements (final batch; the GPU queue cost another 2 h 40 min). Cold frames: clip_muzzle3 174 ms, clip_ball2 200 ms,
+b_land 208 ms. Predictions: clip_muzzle3 about 200 hit; clip_ball2 and b_land 90 to 150 missed (200 and 208: the Pelt now derives L 4.6 and
+the bounds are sized for the fall). Picture: b_land is lower and wider than the held ball (the squash reads), the coat is soft with a
+fuzzy edge; clip_muzzle3 with the soft knee shows no white patch of the r07 size, but the back-lit left bundle is still the brightest thing.
+Warmed medians, 120 frames, contended GPU: r07/rest rows tight 132; r07/snort rows with bounds for motion 248 (Vis 149, Shadow 96); r07/comb
+18 rows 97 (Vis 50, Shadow 42, Shade 5); r07/looped one row 131 (Vis 46, Shadow 57, Shade 28); ball r07/b_rows 10.4k strand rows 363 (Vis 239,
+Shadow 120); r07/b_patch one row per chart cell 84 (Vis 54, Shadow 27); r08/clip_ball2 263 (bounds for the fall).
+Done criteria, measured on the saved 960x720 stills (bright.py, 8-connected regions of display luma above 0.8):
+  r07/rest: largest region 13,571 px on the left bundle: FAILS. r08/clip_muzzle3 (soft knee): largest 1,926 px, 44 regions over 30 px: FAILS,
+  the criterion is not met on the muzzle. r07/b_all and r08/b_land: the only bright region is the sky strip above the floor (44,745 px, the
+  backdrop, not the coat); on the coat no region exceeds 30 px except 1: PASSES. r03/ball_a (first coat): 39 regions over 30 px.
+Motion (motion_energy.py, mean absolute change between consecutive frames, 0 to 255): muzzle3 peaks at 32 at 0.43 s, 1.2 at 1.03 s, 0.18 at 1.33 s,
+below 0.02 from 1.73 s; ball2 peaks at 16 (the fall), 1.45 at 1.03 s, 0.12 at 1.43 s, below 0.02 from 1.73 s. So the muzzle is quiet to the
+eye about 0.8 s after the last kick (0.46 s) and exactly still after 1.3 s.
+Trail: 54 renders in out/meta/boss/whiskers/trail.jsonl, 3 failed (r01/p_time E212; r02/snort and settle over the 400 ms cap).
