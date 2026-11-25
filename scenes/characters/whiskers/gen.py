@@ -98,7 +98,6 @@ ROUNDS = {
  'r04': [
   ('rest', 'amber bristles, 215 quills, more curl, shorter (22-58 mm), smaller head behind the pad; weaker glint', 'r03/rest', {}),
   ('snort', 'same muzzle 0.33 s into the snort (mv=1)', 'r04/rest', dict(t0=0.33, mv=1.0)),
-  ('looped', 'the snort frame with all quills in ONE kind (loop in visible)', 'r04/snort', dict(t0=0.33)),
   ('snort_s1k', 'the snort frame with a 1024 shadow map instead of 2048 (cost of the shadow pass)', 'r04/snort', dict(t0=0.33, mv=1.0, shadow=1024)),
   ('m_flip', 'highlights swapped: the pale one toward the root, the coloured one toward the tip (flip -1)', 'r04/rest', dict(mat='[-1.0, 0.0, 0.0, 0.0]')),
   ('m_sat', 'diffuse wraps past the terminator and takes a brightened, more saturated tint (sat 0.6)', 'r04/rest', dict(mat='[1.0, 0.6, 0.0, 0.0]')),
@@ -116,6 +115,7 @@ ROUNDS = {
 
 
 LOOPS = {
+ 'r04': [('looped', 'the snort frame with all quills in ONE kind (loop in visible), new look', 'r04/snort', dict(t0=0.33))],
  'r03': [('looped', 'the snort frame with all quills in ONE kind: visible loops over quills', 'r03/snort', dict(t0=0.33))],
 }
 PAIRS = {

@@ -60,3 +60,15 @@ soft edge; right: clumps are readable as clumps, they lean along the flow, tips 
 (structure), rejected as a look. r03/snort: rejected (381 ms, 600 ms warmed). r03/looped: kept as a result (the single-kind
 loop builds in Loft, renders the same quills at 0.36 of the rows' cold time). r03/ball_a, ball_b: rejected as looks, kept
 as the cost baseline. r03/pair: kept as the measurement scene (6 ms).
+
+r04 prediction (written at submission, before the sheet runs). Muzzle only, on the r03 structure with a new look:
+215 to 240 quills, 22 to 58 mm, deeper amber (0.60, 0.38, 0.15) with a bigger spread and a few dark ones, twice the
+curl, directions jittered, a weaker sun glint, a smaller head behind the pad. Expect: the bundle no longer reads as
+white porcupine quills (most tips between amber and straw, none above 0.8 display luma in a patch over 30 px); the
+quills curve and cross, no bundle looks combed straight; the pad still reads as a smooth bulb, with its lattice dots
+faintly visible. Material variants (rest pose, same geometry): m_flip (pale highlight toward the root) changes the
+colour of the rim highlight only, small; m_sat makes the lit sides warmer and the shaded sides less grey; m_depth darkens
+the lower half more than r03 (roots nearly black); m_core makes each quill darker on its axis and lighter at its edges, a
+visible change only on the thickest quills (over 8 px). Channels: m_flow shows smooth colour along each quill (axis
+mapped to RGB), m_clump shows one colour per quill. Cold frame times: rest 120 to 170 ms (same row count as r03 minus a
+fifth), snort 250 to 380 ms, looped 80 to 140 ms, snort_s1k (1024 shadow map) at least 100 ms less than snort.
