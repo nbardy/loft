@@ -247,6 +247,7 @@ pub fn tail_surface(mode: f, p: rgb, flow: rgb, wet: f) -> Bsdf {
 # folds where the wax shows (the wetness channel carries the wax).
 pub fn coat_surface(mode: f, p: rgb, patch: f, mustard: f, stitch: f, fold: f, tilt: rgb) -> Bsdf {
   var c = mix(Tar, Patch, patch)
+  c = mix(c, Patch * 1.5, max(patch - 0.99, 0.0))
   c = mix(c, Mustard, mustard)
   c = mix(c, Stitch, stitch)
   surface(mode, c, 0.75, 0.0, tilt, 0.15, 0.04 + 0.16 * fold, 2.0, 0.0, 0.7)

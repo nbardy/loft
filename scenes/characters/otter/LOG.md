@@ -318,3 +318,27 @@ Prediction (before the render): coat 2 and 3 read as heavy cloth: a visible cinc
 creases at the elbow; coat 3 also shows the hem as a rolled lighter edge and the front opening as a rolled lapel, so the coat reads as cloth over a body (coat 1 is
 too faint, coat 0 is the smooth lump). The normal view (renderer's) shows the folds as colour bands; the albedo view shows the lighter hem and edge. Frame times:
 coat 3 about 5 to 15% slower than coat 0 (L 5.46 vs 3.27; the visibility pass is the cost), face tiles 130 to 190 ms.
+
+### r10 result (12 scenes with albedo and normal views; cold frames 79 to 200 ms)
+Frame times: coat 0 about 70 (r08 hero_q3 numbers; same scene), coat1 89.5, coat2 91.7, coat3 q3 97.6, side 90.8, back 79.3; face tiles 150 to 155 (forms 4 and 5), form 6 182 to 200
+(its larger blend makes the head costlier). So the folds cost about 20 to 30% cold (coat L 3.27 to 5.46) at q3; the final scenes are profiled in r12.
+- FACE: form 5 is the one. The brow ridge reads as bone under fur (no horns), the eye sits clear under it; form 4 keeps the horn pads (rejected); form 6 is a low visor
+  and the slowest (rejected). The nose is now one satin pad with two soft shallow pits: no more "second pair of eyes". Smirk and mock surprise are told apart at 200 px in
+  all three forms: surprise has the round open mouth with a red inside and wide eyes with big catchlights; the smirk has the shut lopsided mouth and a lowered left brow (it reads a
+  little cross: the left brow is eased up in r11). Predictions: "form 5 best, form 6 a visor hiding the eye, form 4 horns, nose reads as one" all held; "130 to 190 ms": held (150 to 200).
+- COAT: the folds are there but too timid: they read as lumps (a bulge at the left shoulder, a pinch at the belt, a ripple at the elbow) and not as heavy cloth; the rolled hem
+  and front edge are almost invisible (the hem hides in the fur below it, the edge in shade). Coat 3 side shows the best of it (gathered cloth above the belt, creased
+  sleeve). Fix in r11: amplitudes about 1.8x with longer wavelengths (pucker 0.0085 and 0.0075 m, drape 0.0085 m at 30 per m, crease 0.0075 m at 62 per m), beads 0.0078 and 0.0066 m, and
+  a lighter worn tan (1.5x the patch colour) on the hem and edge. L is 6.28 for coat 3 (was 5.46; r08 coat 3.27); the head at L 5.2 rendered without holes, 6.3 is a risk to watch.
+  The channel views: the normal view shows the folds as colour bands (a bulge at the shoulder and the cinch); the albedo view shows no worn hem or edge (the wear sits under the strand
+  fur or is too narrow): fixed by widening the band.
+- LIGHT g (neutral front-right plus warm lantern-side fill) used in all coat tiles: warm brown figure, readable face, yellow patch found at once, lantern glow: kept.
+- Predictions: "coat 2 and 3 read as heavy cloth with a visible cinch ... coat 3 shows a rolled hem and edge": WRONG for the edges and half wrong for the cloth (reads as lumps).
+r10/f5_*: kept (carried), r10/f4_*, f6_*: rejected. r10/coat0..2: rejected, coat3_*: kept as the trail's first folds.
+
+## r11: final candidates
+Form 5 head, coat 3 with the bigger folds and visible worn hem and edge (and coat 2 beside it), light g, voted fur, raft on dark water; the smirk's left brow eased. 10 scenes with albedo and normal views:
+hero q3 (coat 3), q3 (coat 2), side, front, back, face close-up, sly look, bow, and two silhouette masks.
+Prediction (before the render): coat 3 reads as heavy cloth in the back and side views (a cinch with gathered cloth above and below, drape folds across the back, creases at the
+elbow, a lighter rolled hem line and front edge); coat 2 is the same without the edges and reads a little plain; no holes in the march at L 6.3 (a silhouette tear at the shoulder would
+show as a notch); frame times 85 to 110 ms (q3), face close-up 150 to 160; the sly look and the bow read at q3 as before; the mustard patch and the eye are found at once at 600 px.

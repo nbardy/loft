@@ -3,7 +3,7 @@
 use stdlib::motion::mood::{Mood, mood_jaunty, mood_timid, mood_proud, mood_alert, mood_exhausted, mood_ferocious}
 
 pub fn face_bl(e: f) -> f {
-  -0.100 + 0.650 * clamp(e - 0.0, 0.0, 1.0) + 0.550 * clamp(e - 1.0, 0.0, 1.0) + -1.800 * clamp(e - 2.0, 0.0, 1.0) + 1.150 * clamp(e - 3.0, 0.0, 1.0) + -0.350 * clamp(e - 4.0, 0.0, 1.0)
+  0.050 + 0.500 * clamp(e - 0.0, 0.0, 1.0) + 0.550 * clamp(e - 1.0, 0.0, 1.0) + -1.800 * clamp(e - 2.0, 0.0, 1.0) + 1.150 * clamp(e - 3.0, 0.0, 1.0) + -0.350 * clamp(e - 4.0, 0.0, 1.0)
 }
 
 pub fn face_br(e: f) -> f {
@@ -11,7 +11,7 @@ pub fn face_br(e: f) -> f {
 }
 
 pub fn face_tl(e: f) -> f {
-  0.000 + 0.350 * clamp(e - 0.0, 0.0, 1.0) + 0.200 * clamp(e - 1.0, 0.0, 1.0) + -1.550 * clamp(e - 2.0, 0.0, 1.0) + 1.200 * clamp(e - 3.0, 0.0, 1.0) + 0.800 * clamp(e - 4.0, 0.0, 1.0)
+  0.050 + 0.300 * clamp(e - 0.0, 0.0, 1.0) + 0.200 * clamp(e - 1.0, 0.0, 1.0) + -1.550 * clamp(e - 2.0, 0.0, 1.0) + 1.200 * clamp(e - 3.0, 0.0, 1.0) + 0.800 * clamp(e - 4.0, 0.0, 1.0)
 }
 
 pub fn face_tr(e: f) -> f {
@@ -19,7 +19,7 @@ pub fn face_tr(e: f) -> f {
 }
 
 pub fn face_ll(e: f) -> f {
-  0.450 + 0.400 * clamp(e - 0.0, 0.0, 1.0) + -0.900 * clamp(e - 1.0, 0.0, 1.0) + 0.400 * clamp(e - 2.0, 0.0, 1.0) + 0.200 * clamp(e - 3.0, 0.0, 1.0) + 0.300 * clamp(e - 4.0, 0.0, 1.0)
+  0.400 + 0.450 * clamp(e - 0.0, 0.0, 1.0) + -0.900 * clamp(e - 1.0, 0.0, 1.0) + 0.400 * clamp(e - 2.0, 0.0, 1.0) + 0.200 * clamp(e - 3.0, 0.0, 1.0) + 0.300 * clamp(e - 4.0, 0.0, 1.0)
 }
 
 pub fn face_lr(e: f) -> f {

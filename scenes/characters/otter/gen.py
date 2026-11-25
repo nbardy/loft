@@ -348,6 +348,24 @@ def r10():
     return s
 
 
+def r11():
+    """The final candidates: form 5 head, coat with bigger folds, light g, voted fur."""
+    s = {}
+    hero = dict(STAGE, fur=2.0, form=5.0, coat=3.0)
+    kw = dict(lift=0.065, water=True, light_fn="li_g")
+    s["hero_q3"] = scene("FINAL candidate: form 5 head (brow ridge, satin nose), coat 3 with bigger folds and rolled hem and edge, light g, q3", "r10/coat3_q3", hero, "q3", "real", **kw)
+    s["hero_q3_coat2"] = scene("FINAL candidate: same with coat 2 (folds, no rolled edges), q3", "r11/hero_q3", dict(hero, coat=2.0), "q3", "real", **kw)
+    s["hero_side"] = scene("FINAL candidate: side", "r11/hero_q3", hero, "side", "real", **kw)
+    s["hero_front"] = scene("FINAL candidate: front", "r11/hero_q3", hero, "front", "real", **kw)
+    s["hero_back"] = scene("FINAL candidate: from behind (back drape, belt cinch)", "r11/hero_q3", hero, "back", "real", **kw)
+    s["hero_face"] = scene("FINAL candidate: face close-up, smirk, front key", "r11/hero_q3", hero, "face", "real", sun="[0.55, 0.50, 0.65]", **kw)
+    for e in (4, 5):
+        s[f"expr{e}_q3"] = scene(f"FINAL candidate: expression {e}, {EXPR_NAMES[e]}, q3", "r11/hero_q3", dict(hero, expr=float(e), **EXPR_BODY[e]), "q3", "real", **kw)
+    for v in ("side", "q3"):
+        s[f"mask_{v}"] = scene(f"silhouette, black on white, {v}", "r11/hero_q3", hero, v, "mask")
+    return s
+
+
 if __name__ == "__main__":
     rnd = sys.argv[1]
     write_round(rnd, globals()[rnd]())
