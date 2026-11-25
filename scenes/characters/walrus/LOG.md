@@ -247,3 +247,25 @@ Prediction (before the sheet):
 - Front mask: the pad is wider than the shoulders and makes two bumps beside the head; tusk tips of the 17 and 22 cm splays are outside the body outline above the pier, and read as tusks rather than legs because they stop 5 cm above it. The 3/4 mask: the far tusk breaks the outline for the 22 cm splay only.
 - No region over 0.8 luma larger than 30 px other than brass and the lantern: the ivory is darker (0.48), the quills are amber.
 - Frame times 35-55 ms (as r10; narrower body). The albedo channel shows the pad warm brown, the tusks pale, the plaque brass; the normal channel shows the deep slots at the throat and flipper roots as dark creases.
+
+Outcome r11 (view/r11.webp with albedo and normal beside every tile; queued 3 h 20 min). Frame times (cold, one sample): masks 24 to 38 ms, w60 face 23, w60 tq 33, w100 face 49, w100 tq 36, w150 33 and 28 (prediction 35-55: the new body is lighter, the face close-ups are unstable between 23 and 49 ms: single cold frames). Over-0.8 regions: face tiles 830-1169 px (the tusks), 3/4 tiles 200-240 px (down from 430-1073 in r10: the darker ivory worked).
+Picture, wrong things first:
+- The QUILLS STILL DO NOT READ. They hang from the bottom row and the side corners only; the pad above is bare, with a row of tiny white dots (the upper quills, which point down along the front of the slab and so dive back into its rounded surface: they are buried). From the front the 60 look like thorns or fangs along the lower lip, the 144 like a hairy hem. Prediction 'a curtain over the pad' is WRONG, same defect family as r06 (a rod that runs along the surface it is rooted in is inside it).
+- The anchor is on a brass roundel and drawn in iron, but the visor (peak) of the cap hides the flukes: it reads as a cross on a tile (still an ankh), though now clearly a badge.
+- The pad is a smooth cream shield, wider than the skull by 1.9 times (too much: mushroom head) and flat in tone; nostrils are two small holes beside the groove (they read as nostrils now, they are not buttons).
+- Tusks render as pale blue-grey translucent pipes (ggx 0.36 plus sss on ivory 0.48): plastic. They are thick, hang clear, and the long splay (22 cm) draws two thin diagonal lines in the front mask.
+- The head is still a narrow column on a bell: in the front masks the pad is a collar and the head a ball.
+What worked: the light is readable (cold moon M2 with the brass lantern as accent); the body is narrower; the hide slots are visible in the normal channel as creases at the throat and flipper roots; the tusk break in tb_mask_front is the clearest (long splay), the cap and anchor read as a badge; frame cost is lower (60 quills 23-33 ms).
+Prediction scores: curtain over the pad (NO); anchor reads (NO, the peak hides it); front mask pad bumps (partly: a collar); tb breaks the outline above the pier and reads as tusks (yes, as thin sticks); no >0.8 region over 30 px (NO in the face views: ivory tusks, 830-1169 px; yes in 3/4); frame times 35-55 (lower).
+r11/w60_*, w100_*, w150_*: rejected as moustaches (the roots are buried); r11/tb_mask_front, tb_mask_tq: kept (the wide splay is the one that breaks the outline); r11/ta_mask_*, tc_mask_*: rejected
+
+## r12: quills along the surface normal, the anchor lifted, matte ivory, normal detail
+
+Changes: quills now leave the slab along its surface normal (computed from the rounded box) with 0.8 of the direction along the normal and the rest down and out, then curl down (curvature 1.0 to 1.8 against 0.3-0.8); 30 to 64 mm; so the upper rows stand off the pad and arc down over it. Pad 0.112 half-width, skull 0.076 wide, pad albedo darker and mottled. Ivory 0.56, rough 0.62, no gloss. Anchor on a flat brass disc (a cylinder, not a box) at y 0.1195 on the dome with the anchor scaled to fit it. 100-quill variant with 0.7 mm micro displacement (derived L 1.25 for the Hide); a key from the front-left variant; figure masks with the 20 cm splay. SHEET_AOVS=albedo,normal.
+Prediction (before the sheet):
+- W60 and W100 read as a moustache for the first time: ivory-amber quills standing off the pad in rows and arcing down, denser and longer toward the sides; W150 starts to look like fur again; W60 (fatter) is the nearest to a walrus.
+- The anchor reads as an anchor on the disc in the face close-up (flukes visible above the peak) and as a brass disc with a mark at 600 px.
+- The hide in the micro variant shows a fine mottling in the normal channel that the plain variant lacks (visible as noise in the normal view, none in the albedo); beauty differences are slight. The Hide cost: L 1.25 against 1.01.
+- Front-left key lights the pad and quills (they were back-lit in M2): quills glow ivory without a >0.8 region larger than 30 px (the knee).
+- Ivory no longer glassy: the tusk tiles show no >0.8 region.
+- Front mask: tusks 20 cm splay stick out beyond the outline as thin diagonals, as r11/tb.

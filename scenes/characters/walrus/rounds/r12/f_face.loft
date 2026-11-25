@@ -1,0 +1,20 @@
+# 100 quills, key light from the front-left: face
+# parent: r12/w100_face
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::sky::environment::{sky_color}
+use self::walrus_w100f::{odd, desk, ground, night, Hide, Cap, Rod, Bead, Quill, Coat, Props, Pier, Water, Floe}
+camera View { eye: [0.1200, 0.3700, 0.8200]@World, at: [0.0000, 0.3500, 0.2400]@World, fov: 34.0deg }
+build {
+  odd([0.0, 0.0, 0.0]@World, 0.0000, 0.3400, 0.0900, 0.0000, 0.8000)
+  desk([0.0, 0.0, 0.0]@World, 0.0000, 0.0000)
+  ground()
+}
+schedule Main {
+  use_camera(View)
+  cull_indirect(Hide, Cap, Rod, Bead, Quill, Coat, Props, Pier, Water, Floe)
+  render_bundle(Vis64) { draw_indirect(Hide, Cap, Rod, Bead, Quill, Coat, Props, Pier, Water, Floe) }
+  find_shadow_map(Hide, Cap, Coat, Props, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: night, sun: [0.5500, 0.6000, 0.4500])
+  tonemap_aces(ColorHdr, sky: sky_color)
+}

@@ -1,37 +1,44 @@
-"""Round 12: channel sheet (SHEET_AOVS=albedo,normal) and readability. Three cold-moon variants (M1 = r10, M2 brighter sky and fill,
-M3 key from the front-left), the hide with and without 0.7 mm micro displacement (normal detail), pad pores, and the view set at
-the level three-quarter camera."""
+"""Round 12 (second pass): r11 fixed. Quills now leave the slab along its surface normal and curl down (r11's hung down inside the slab, so
+only the bottom rows showed); pad darker and mottled, 0.112 wide; skull wider; ivory matte; anchor on a flat brass disc higher on the dome so the
+peak no longer hides the flukes. Variants: 60, 100, 144 quills; 0.7 mm micro displacement on the hide (normal channel) at 100 quills; one
+light variant with the key from the front-left; figure-only masks with the wide splay. SHEET_AOVS=albedo,normal."""
 import os, sys
 sys.path.insert(0, os.path.dirname(__file__))
 import mod, costume
 OUT = "rounds/r12"
 os.makedirs(OUT, exist_ok=True)
-Q = (5, 10)
 EX = costume.extras_for(coat=True, props=True, hardware=True, pier=True, open_x=.07, collar=(.11, .07, .09), sleeves=True, hem=.105)
-B = mod.BODY_K
+B = dict(mod.BODY_L, tusk=.19, tx=.20)
 V = {
- "face": ((0.12, 0.37, 0.80), (0.0, 0.36, 0.24), 30.0),
+ "face": ((0.12, 0.37, 0.82), (0.0, 0.35, 0.24), 34.0),
  "tq": ((-0.85, 0.26, 0.82), (0.0, 0.22, 0.17), 36.0),
- "hero": ((0.12, 0.26, 1.05), (0.0, 0.27, 0.16), 34.0),
- "side": ((-1.20, 0.26, 0.17), (0.0, 0.24, 0.16), 36.0),
- "back": ((0.70, 0.30, -0.80), (0.0, 0.24, 0.10), 36.0),
+ "front": ((0.10, 0.28, 1.20), (0.0, 0.26, 0.15), 36.0),
 }
-LIB = {"m1": (mod.MOON, 0.0), "m2": (mod.MOON2, 0.0), "m3": (mod.MOON3, 0.0), "m2u": (mod.MOON2, 0.0007)}
-for k, (cfg, mi) in LIB.items():
-    open(f"{OUT}/walrus_{k}.loft", "w").write(mod.module(k, "h4", body=B, extras=EX, cfg=cfg, quills=Q, micro=mi))
-def sc(name, lib, view, parent, what, **kw):
+W = {"w60": ((5, 6), .0026, 60), "w100": ((5, 10), .0020, 100), "w150": ((6, 12), .0016, 144)}
+LIB = {}
+for k, (q, ra, n) in W.items():
+    LIB[k] = mod.MOON2
+    open(f"{OUT}/walrus_{k}.loft", "w").write(mod.module(k, "h4", body=B, extras=EX, cfg=mod.MOON2, quills=q, qra=ra))
+LIB["w100u"] = mod.MOON2
+open(f"{OUT}/walrus_w100u.loft", "w").write(mod.module("w100u", "h4", body=B, extras=EX, cfg=mod.MOON2, quills=W["w100"][0], qra=.0020, micro=0.0007))
+LIB["w100f"] = mod.MOON3
+open(f"{OUT}/walrus_w100f.loft", "w").write(mod.module("w100f", "h4", body=B, extras=EX, cfg=mod.MOON3, quills=W["w100"][0], qra=.0020))
+open(f"{OUT}/walrus_mk.loft", "w").write(mod.module("mk", "h4", body=B, extras=EX, cfg=mod.MOON2, quills=W["w100"][0], qra=.0020, mask=True))
+def sc(name, lib, view, parent, what, mask=False, **kw):
     eye, at, fov = V[view]
     kw.setdefault("tip", 0.34); kw.setdefault("roll", 0.09)
-    open(f"{OUT}/{name}.loft", "w").write(mod.scene(what, parent, f"walrus_{lib}", eye, at, fov, extras=EX, cfg=LIB[lib][0], quills=True, **kw))
-sc("m1_tq", "m1", "tq", "r10/q100_tq", "M1 cold moon (r10 light): level three-quarter")
-sc("m2_tq", "m2", "tq", "r12/m1_tq", "M2 brighter sky and fill: level three-quarter")
-sc("m3_tq", "m3", "tq", "r12/m1_tq", "M3 key from the front-left: level three-quarter")
-sc("m1_face", "m1", "face", "r10/q100_face", "M1: face")
-sc("m2_face", "m2", "face", "r12/m1_face", "M2: face")
-sc("m3_face", "m3", "face", "r12/m1_face", "M3: face")
-sc("u_face", "m2u", "face", "r12/m2_face", "M2 with 0.7 mm micro displacement on the hide, pad pores: face")
-sc("u_tq", "m2u", "tq", "r12/m2_tq", "M2 with 0.7 mm micro displacement: level three-quarter")
-sc("m2_hero", "m2", "hero", "r12/m2_tq", "M2: front")
-sc("m2_side", "m2", "side", "r12/m2_tq", "M2: side")
-sc("m2_back", "m2", "back", "r12/m2_tq", "M2: back")
-sc("m2_slam", "m2", "hero", "r12/m2_hero", "M2: stamp paw raised, whistle arm down", stamp=0.7, whistle=0.0)
+    s = mod.scene(what, parent, lib, eye, at, fov, extras=EX, cfg=LIB.get(lib.replace("walrus_", ""), mod.MOON2), quills=True, **kw)
+    if mask:
+        s = s.replace("  desk([0.0, 0.0, 0.0]@World, 0.0000, 0.0000)\n", "")
+        for dead in (", Pier", ", Water", ", Floe", ", Props", ", Floor"):
+            s = s.replace(dead, "")
+    open(f"{OUT}/{name}.loft", "w").write(s)
+for k, (q, ra, n) in W.items():
+    sc(f"{k}_face", f"walrus_{k}", "face", "r11/w100_face", f"{n} quills leaving the pad along its normal and curling down: face")
+    sc(f"{k}_tq", f"walrus_{k}", "tq", "r11/w100_tq", f"{n} quills: level three-quarter")
+sc("u_face", "walrus_w100u", "face", "r12/w100_face", "100 quills, 0.7 mm micro displacement on the hide (normal detail): face")
+sc("u_tq", "walrus_w100u", "tq", "r12/w100_tq", "100 quills, 0.7 mm micro displacement: level three-quarter")
+sc("f_face", "walrus_w100f", "face", "r12/w100_face", "100 quills, key light from the front-left: face")
+sc("f_tq", "walrus_w100f", "tq", "r12/w100_tq", "100 quills, key light from the front-left: level three-quarter")
+sc("mk_front", "walrus_mk", "front", "r11/tb_mask_front", "figure silhouette, tusks 19 cm splay 20 cm: front", mask=True)
+sc("mk_tq", "walrus_mk", "tq", "r11/tb_mask_tq", "figure silhouette, tusks 19 cm splay 20 cm: three-quarter", mask=True)

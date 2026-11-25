@@ -13,7 +13,7 @@ root = Path.home() / "git/loft/out/meta/boss/walrus"
 rnd = sys.argv[1]
 d = root / rnd
 sil = []
-for p in sorted(d.glob("*.webp")):
+for p in sorted(q for q in d.glob("*.webp") if q.stem.count(".") == 0):
     im = np.asarray(Image.open(p).convert("RGB")).astype(float) / 255.0
     luma = 0.2126 * im[..., 0] + 0.7152 * im[..., 1] + 0.0722 * im[..., 2]
     lab, n = ndimage.label(luma > 0.8) if not ('mask' in p.stem) else (np.zeros_like(luma, int), 0)
