@@ -435,3 +435,10 @@ Frame times cold: f00 77, f01 86, f02 80, f03 79, f04 75, f05 72, f06 83, f07 83
    a duck's bill; the crest as three antennae; the throat plume as pale strings. These were named in r11 and my r12 fixes did not remove them.
 r12/f00 kept (hero: C three quarter, moon); f03 kept (B, the best pose); f06, f11 kept (faces); f04, f05, f09, f10 kept (views); f01, f07 rejected (hard moon: no rim, hard horizon);
 f02, f08 kept as the hood choice (a clear alternative, not the better one).
+
+## Warmed profiles (one GPU job, 120 frames, 960x720, Apple M4 Metal; `profile.sh`; numbers in out/meta/boss/heron/profile/summary.txt)
+Prediction (written before the job): cold frames 64 to 96 ms overstate; warmed medians 55 to 70 ms; the visibility (march) pass is over 90% of the frame because the cloak's derived bound is 3.83.
+Result: f00 C three quarter: median 62.1 ms, p95 66.8 (min 48.1, max 69.7), visibility 59.0 ms = 95% of the frame, shade 1.7 ms, CONTENDED (the harness's control probe flagged another job on the GPU);
+f03 B three quarter: median 58.2, p95 67.3, visibility 55.6 ms = 96%, not contended; f06 C face close-up: median 69.0, p95 74.0, visibility 65.0 ms = 94%, not contended.
+Right on the range, right on the visibility share. The shadow pass reads 0.0 ms in every row (the shadow map is static and cached; it appeared as a constant cost in the cold sheet frames of r06).
+None is under 60 ms at p95; the close-up is the slowest, as in every earlier round. The lever, as r07 showed, is the cloak's bound.
