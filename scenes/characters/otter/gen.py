@@ -329,17 +329,22 @@ FORM_NAMES = {4: "form 4 (brow pads, as r08)", 5: "form 5 (brow ridge: two broad
 
 
 def r10():
+    """Face details and coat in one round (the GPU queue is the bottleneck): 6 face scenes, 6 coat scenes."""
     s = {}
     base = dict(STAGE, fur=1.0, turn=0.0, tilt=0.05, nod=0.08)
     kw = dict(lift=0.065, water=True, sun="[0.55, 0.50, 0.65]")
     for form, fname in FORM_NAMES.items():
         p0 = dict(base, form=float(form), expr=0.0)
         p2 = dict(base, form=float(form), expr=2.0)
-        s[f"f{form}_smirk_face"] = scene(f"{fname}, smirk, face close-up (satin nose pad, shallow pits, new smirk)", "r08/hero_face", p0, "face", "real", **kw)
-        s[f"f{form}_smirk_front"] = scene(f"{fname}, smirk, front", "r10/f%d_smirk_face" % form, p0, "facef", "real", **kw)
-        s[f"f{form}_surprise_front"] = scene(f"{fname}, mock surprise, front (pushed apart from the smirk)", "r10/f%d_smirk_front" % form, p2, "facef", "real", **kw)
-    for e, nm in ((1, "laugh"), (3, "threat"), (4, "sly look")):
-        s[f"f6_{nm.split()[0]}_front"] = scene(f"form 6, {nm}, front", "r10/f6_smirk_front", dict(base, form=6.0, expr=float(e)), "facef", "real", **kw)
+        s[f"f{form}_smirk_front"] = scene(f"{fname}, smirk, front (satin nose pad, shallow pits, new smirk)", "r08/hero_face", p0, "facef", "real", **kw)
+        s[f"f{form}_surprise_front"] = scene(f"{fname}, mock surprise, front (pushed apart from the smirk)", f"r10/f{form}_smirk_front", p2, "facef", "real", **kw)
+    hero = dict(STAGE, fur=2.0, form=5.0)
+    ckw = dict(lift=0.065, water=True, light_fn="li_g")
+    names = {0: "smooth coat (r08)", 1: "mild folds", 2: "bold folds (belt cinch, back drape, elbow creases)", 3: "bold folds plus a rolled hem and rolled front edge"}
+    for c, nm in names.items():
+        s[f"coat{c}_q3"] = scene(f"coat {c}: {nm}; form 5 head, light g, q3", "r09/li_c_q3", dict(hero, coat=float(c)), "q3", "real", **ckw)
+    s["coat3_side"] = scene("coat 3: bold folds plus rolled hem and front edge, side", "r10/coat3_q3", dict(hero, coat=3.0), "side", "real", **ckw)
+    s["coat3_back"] = scene("coat 3: bold folds plus rolled hem and front edge, from behind (back drape)", "r10/coat3_q3", dict(hero, coat=3.0), "back", "real", **ckw)
     return s
 
 

@@ -6,8 +6,8 @@ use self::fur::{Strand}
 use self::mat::{maq_light, river_sky}
 camera View { eye: [0.4574, 0.4435, 0.0524]@World, at: [0.0413, 0.3996, 0.0160]@World, fov: 38.0deg }
 build {
-  # marrow(at, lean sway crouch nod turn tilt head fat leg tail gaff form expr mode fur)
-  marrow([0.0, 0.065, 0.0]@World, 0.14, 0.04, 0.01, 0.08, 0.0, 0.05, 0.95, 0.95, 1.1, 0.9, -0.3, 5.0, 2.0, 0.0, 1.0)
+  # marrow(at, lean sway crouch nod turn tilt head fat leg tail gaff form expr mode fur coat)
+  marrow([0.0, 0.065, 0.0]@World, 0.14, 0.04, 0.01, 0.08, 0.0, 0.05, 0.95, 0.95, 1.1, 0.9, -0.3, 5.0, 2.0, 0.0, 1.0, 0.0)
   raft([0.0, 0.065, 0.0]@World, 0.0)
   water(0.0)
 }

@@ -29,6 +29,7 @@ pub fn li_a(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
       l = normalize([0.000, 1.000, 0.000])
       e = [0.000, 0.000, 0.000] * ao
     }
+
     c = c + eval_bsdf(b, n, v, l) * e
   }
   c
@@ -62,6 +63,7 @@ pub fn li_b(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
       l = normalize([0.000, 1.000, 0.000])
       e = [0.000, 0.000, 0.000] * ao
     }
+
     c = c + eval_bsdf(b, n, v, l) * e
   }
   c
@@ -95,6 +97,7 @@ pub fn li_c(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
       l = normalize([0.700, 0.550, 0.350])
       e = [3.000, 2.800, 2.500] * ao
     }
+
     c = c + eval_bsdf(b, n, v, l) * e
   }
   c
@@ -128,6 +131,7 @@ pub fn li_d(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
       l = normalize([0.880, 0.000, -0.460])
       e = [3.800, 1.900, 0.600] * ao
     }
+
     c = c + eval_bsdf(b, n, v, l) * e
   }
   c
@@ -160,6 +164,44 @@ pub fn li_e(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
     if i == 15 {
       l = normalize([0.000, 1.000, 0.000])
       e = [0.000, 0.000, 0.000] * ao
+    }
+
+    c = c + eval_bsdf(b, n, v, l) * e
+  }
+  c
+}
+
+# c's neutral front-right fill plus d's warm lantern-side fill (the carried-forward light)
+fn dome_g(d: rgb) -> rgb {
+  let up = clamp(d.y, -1.0, 1.0)
+  let sky = mix([0.060, 0.085, 0.085], [0.045, 0.085, 0.140], sqrt(max(up, 0.0)))
+  mix(sky, [0.030, 0.040, 0.032], sqrt(max(-up, 0.0)))
+}
+
+pub fn li_g(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  var c = rgb(0.0)
+  for i in 0..17 {
+    var l = rgb(0.0)
+    var e = rgb(1.0)
+    if i == 1 {
+      l = sun
+      e = [3.400, 2.100, 1.150] * shadow
+    }
+    if i >= 2 && i < 14 {
+      l = sky_patch(u32(i - 2))
+      e = dome_g(l) * (1.4 * 1.0471976 * ao)
+    }
+    if i == 14 {
+      l = normalize(v * 0.8 + [0.0, 0.55, 0.0])
+      e = [1.200, 1.250, 1.400] * (0.5 * ao)
+    }
+    if i == 15 {
+      l = normalize([0.700, 0.550, 0.350])
+      e = [2.600, 2.400, 2.200] * ao
+    }
+    if i == 16 {
+      l = normalize([0.88, 0.0, -0.46])
+      e = [3.8, 1.9, 0.6] * ao
     }
     c = c + eval_bsdf(b, n, v, l) * e
   }
@@ -194,6 +236,7 @@ pub fn li_f(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
       l = normalize([0.000, 1.000, 0.000])
       e = [0.000, 0.000, 0.000] * ao
     }
+
     c = c + eval_bsdf(b, n, v, l) * e
   }
   c
