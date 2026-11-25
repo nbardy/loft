@@ -1,5 +1,5 @@
 # diffuse wraps past the terminator and takes a brightened, more saturated tint (sat 0.6)
-# parent: r03/rest
+# parent: r04/rest
 use stdlib::integrators::direct::{sun_sky}
 use stdlib::sky::environment::{sky_color}
 use stdlib::sdf::solid::{box_sdf}

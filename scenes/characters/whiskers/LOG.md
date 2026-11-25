@@ -44,3 +44,19 @@ same picture as snort) 20 to 80 ms if the loop of about 300 capsule tests per pi
 Loft does not hoist the hash work. Pair: a measurement scene, no prediction. Ball: ball_a 3.6k strands at rest 60 to
 150 ms, ball_b 7k strands about twice that. Picture predictions: whiskers read as thick bristles, no more than 3 of
 8 rows of the pad hidden, roots at the pad darker than tips, at least one clear row of pale tips.
+
+r03 result (sheet waited 1 h 9 min for the GPU). Cold frame times: rest 166 ms, snort 381 ms, looped 136 ms, pair 6 ms, ball_a
+(3.6k strands) 109 ms, ball_b (7.2k) 185 ms. Warmed profile of r03/snort (120 frames, 960x720, contended): median 602 ms,
+p95 689 ms; passes Vis 317 ms, Shadow 281 ms, Shade 3 ms. So the shadow map (2048, whiskers as casters) costs as much as
+primary visibility, and the sheet's cold single frame understated the cost. Predictions: rest 20 to 50 ms missed (166:
+the tight bound did not buy 15 times); snort 120 to 300 ms missed (381 cold, 602 warm); looped 20 to 80 ms missed
+(136, but 2.8 times faster than the rows at the same picture); ball_a 60 to 150 ok (109); ball_b about twice ok (185).
+Picture, wrong things first. Muzzle: the quills now read as thick tapered bristles, but too stiff and straight, nearly
+white (porcupine quills, not amber walrus whiskers), the pad is a smooth potato with two dots on top, the lattice rows are
+almost invisible, the highlight on the left bundle is a blown patch. Right: not a brush; tapered, varied lengths, soft
+silhouette. Ball: wrong: the undercoat is a high-contrast leopard print (the d_dry texture at full strength: the fur lane
+had already found this and muted it), and the strands are sparse dark brooms with white sun glints, so no fluff and no
+soft edge; right: clumps are readable as clumps, they lean along the flow, tips thin out. r03/rest: kept as the baseline
+(structure), rejected as a look. r03/snort: rejected (381 ms, 600 ms warmed). r03/looped: kept as a result (the single-kind
+loop builds in Loft, renders the same quills at 0.36 of the rows' cold time). r03/ball_a, ball_b: rejected as looks, kept
+as the cost baseline. r03/pair: kept as the measurement scene (6 ms).

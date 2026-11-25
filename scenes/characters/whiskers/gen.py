@@ -24,7 +24,7 @@ schedule Main {{
   use_camera(View)
   cull_indirect(Pad, Whisker, Backdrop)
   render_bundle(Vis64) {{ draw_indirect(Pad, Whisker, Backdrop) }}
-  find_shadow_map(Pad, Whisker, size: 2048)
+  find_shadow_map(Pad, Whisker, size: {shadow})
   tile_classify(Vis64, tile: 8)
   shade_tiles(Vis64, light: sun_sky, sun: [-0.7, 0.45, -0.25])
   tonemap_aces(ColorHdr, sky: sky_color)
@@ -88,7 +88,7 @@ schedule Main {{
 '''
 BALLBASE = dict(t0=0.7, dens=1500.0, len=0.014, rad=0.0005, slack=0.004, mat='[1.0, 0.0, 0.0, 0.0]', chan=0.0, light='sun_sky')
 LOOPED = MUZZLE.replace("use self::muzzle::{{Pad, Whisker, muzzle}}", "use self::muzzle::{{Pad, muzzle_pad}}\nuse self::muzloop::{{Whiskers}}").replace("muzzle({t0}s, {up}, {mv}, {mat}, {chan})", "muzzle_pad({t0}s)\n  emit Whiskers(t0: {t0}s)").replace("Pad, Whisker, Backdrop","Pad, Whiskers, Backdrop").replace("Pad, Whisker, size","Pad, Whiskers, size")
-BASE = dict(ex=0.07, ey=0.012, ez=0.30, ax=0.0, ay=-0.015, fov=34.0, t0=0.0, up=0.0, mv=0.0, mat='[1.0, 0.0, 0.0, 0.0]', chan=0.0)
+BASE = dict(ex=0.07, ey=0.012, ez=0.30, ax=0.0, ay=-0.015, fov=34.0, t0=0.0, up=0.0, mv=0.0, mat='[1.0, 0.0, 0.0, 0.0]', chan=0.0, shadow=2048)
 
 ROUNDS = {
  'r03': [
@@ -96,12 +96,16 @@ ROUNDS = {
   ('snort', 'same muzzle 0.33 s into the snort, bounds sized for motion (mv=1)', 'r03/rest', dict(t0=0.33, mv=1.0)),
  ],
  'r04': [
-  ('m_flip', 'highlights swapped: the pale one toward the root, the coloured one toward the tip (flip -1)', 'r03/rest', dict(mat='[-1.0, 0.0, 0.0, 0.0]')),
-  ('m_sat', 'diffuse wraps past the terminator and takes a brightened, more saturated tint (sat 0.6)', 'r03/rest', dict(mat='[1.0, 0.6, 0.0, 0.0]')),
-  ('m_depth', 'roots dark by exp(-2.5 * depth below the tip) instead of the smoothstep', 'r03/rest', dict(mat='[1.0, 0.0, 2.5, 0.0]')),
-  ('m_core', 'cylinder core darker than its edges (core 0.6)', 'r03/rest', dict(mat='[1.0, 0.0, 0.0, 0.6]')),
-  ('m_flow', 'channel alone: flow direction of each quill', 'r03/rest', dict(chan=1.0)),
-  ('m_clump', 'channel alone: quill id', 'r03/rest', dict(chan=3.0)),
+  ('rest', 'amber bristles, 215 quills, more curl, shorter (22-58 mm), smaller head behind the pad; weaker glint', 'r03/rest', {}),
+  ('snort', 'same muzzle 0.33 s into the snort (mv=1)', 'r04/rest', dict(t0=0.33, mv=1.0)),
+  ('looped', 'the snort frame with all quills in ONE kind (loop in visible)', 'r04/snort', dict(t0=0.33)),
+  ('snort_s1k', 'the snort frame with a 1024 shadow map instead of 2048 (cost of the shadow pass)', 'r04/snort', dict(t0=0.33, mv=1.0, shadow=1024)),
+  ('m_flip', 'highlights swapped: the pale one toward the root, the coloured one toward the tip (flip -1)', 'r04/rest', dict(mat='[-1.0, 0.0, 0.0, 0.0]')),
+  ('m_sat', 'diffuse wraps past the terminator and takes a brightened, more saturated tint (sat 0.6)', 'r04/rest', dict(mat='[1.0, 0.6, 0.0, 0.0]')),
+  ('m_depth', 'roots dark by exp(-2.5 * depth below the tip) instead of the smoothstep', 'r04/rest', dict(mat='[1.0, 0.0, 2.5, 0.0]')),
+  ('m_core', 'cylinder core darker than its edges (core 0.6)', 'r04/rest', dict(mat='[1.0, 0.0, 0.0, 0.6]')),
+  ('m_flow', 'channel alone: flow direction of each quill', 'r04/rest', dict(chan=1.0)),
+  ('m_clump', 'channel alone: quill id', 'r04/rest', dict(chan=3.0)),
  ],
  'r02': [
   ('rest',  'muzzle at rest: 4-segment tapered quills, two-highlight fibre lobe, pad with pores; motion is a closed form of time', 'none', {}),

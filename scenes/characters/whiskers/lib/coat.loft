@@ -67,8 +67,11 @@ fn fpoint(rt: v4, dr: v4, cv: v4, s: f, t: s) -> rgb {
 
 pub kind Strand @World (rt: v4, dr: v4, cv: v4, ra: m, rb: m, tint: rgb, slack: f, cid: f, mat: v4 = [1.0, 0.0, 0.0, 0.0], chan: f = 0.0, t0: s = 0s) {
   visible(ro, rd) {
-    let a = fpoint(rt, dr, cv, 0.0, time + t0)
-    let b = fpoint(rt, dr, cv, 1.0, time + t0)
+    let t = time + t0
+    let k = kick(t, 6.2831853 * dr.w, cv.w, 0.4)
+    let h = rgb(0.0, body(t), 0.0)
+    let a = quill_point(rt, dr, cv, 0.0, k, 0.5) + h
+    let b = quill_point(rt, dr, cv, 1.0, k, 0.5) + h
     ray_round_cone(ro, rd, [a.x, a.y, a.z]@World, [b.x, b.y, b.z]@World, ra, rb)
   }
   # Bound only: the strand's rest reach plus the fall of the body (slack) plus the bend.
@@ -77,8 +80,11 @@ pub kind Strand @World (rt: v4, dr: v4, cv: v4, ra: m, rb: m, tint: rgb, slack: 
     length(p - [c.x, c.y, c.z]@World) - (0.75 * rt.w + 0.5 * slack + 0.002)
   }
   material(p, n) {
-    let a = fpoint(rt, dr, cv, 0.0, time + t0)
-    let b = fpoint(rt, dr, cv, 1.0, time + t0)
+    let t = time + t0
+    let k = kick(t, 6.2831853 * dr.w, cv.w, 0.4)
+    let h = rgb(0.0, body(t), 0.0)
+    let a = quill_point(rt, dr, cv, 0.0, k, 0.5) + h
+    let b = quill_point(rt, dr, cv, 1.0, k, 0.5) + h
     let ab = b - a
     let len = max(length(ab), 0.000001)
     let axis = ab / len
