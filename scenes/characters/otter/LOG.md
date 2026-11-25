@@ -542,3 +542,22 @@ the normalised radius; the coarse capsule radius is 0.4 lc + 9 mm (13 mm, as bef
 Prediction (r17, same 8 views, partners are r16's r08 originals): the tail and thighs now carry a continuous short grain along the limb with no smooth bare patches; at q3 the thighs read as a dark fur coat with strand tips catching the sun at the rim; the tail
 camera side is dark brown (hide about the strand root colour) with the lit edge warm; no orange flecks on a dark ground. Remaining risk: hue shifts orange-brown at the lit tail edge (same as the head's fringe). Cost: strands are now visible, so cold +25 to +40 ms at q3 as predicted for r16.
 Strand width, count and the warm-profile prediction above stand unchanged (the profile is of r17's q3_fur and face_fur, not r16's: r16's fur was mostly buried).
+
+### r17 result (8 scenes, cold: q3_fur 103.3, side 162.0, face 191.7, body 167.0, tail 132.1, shag q3 110.7 and body 160.3)
+The prediction held: the tail and the lower legs, feet, forearms and paws now carry a continuous short pelt lying along the limb, tapering shorter toward the tail tip; no smooth bare patches on the tail; no orange flecks on a dark ground; the flow
+channel runs smoothly along tail and limbs (random colour per strand only because each strand has its own jitter). The face close-up has no seam: the cream throat strands continue the head's strands. The shaggy alternative (14 mm, lift 0.55) is rougher
+at the silhouette and I would not pick it: the flat one is cleaner.
+What is still wrong (worst first):
+1. Colour: where the sun reaches the tail and feet the pelt is rust-orange, the head is dark brown. Same lobe and same dye formula now, so this is coverage, not lobe: the head's strands cover about 8% of its hide (the rest is the dark undercoat texture),
+   the pelt covers about 70%, so the strands' own warm colour fills the tail. A darker dye (x0.6) on the body would match the head's average, but that is a dye change I did not make against the instruction to use the head's formula.
+2. Banding: the tail shows darker cross-stripes (tabby bands) at the chart cell rows: clumps per cell are floor(15000 x area + hash), so cell rows with 3 clumps against 4 read as stripes. A hash that spreads sites over the whole row instead of the cell would remove it.
+3. Upper thighs and hips at q3 and the body shot are still bare, smooth, near-black (the coat and the pelvis blend cover the chart there: nothing to project onto above the coat hem); the pelt starts at the knee.
+4. Strands are sub-pixel over their outer half (1.3 px root, 0.4 px at three quarters): at q3 distance the pelt reads as a grain; the face and tail close-ups show strands.
+### Warm profiles (r17: 960x720, 120 frames, one GPU slot; q3_r08 and face_r08 are the r16 copies of the r08 originals)
+| scene | median ms | p95 ms | Vis ms (share) | Shade ms | contended |
+| q3_r08 | 64.2 | 70.2 | 62.43 (97.2%) | 1.64 | false |
+| q3_fur (the pelt) | 93.9 | 101.3 | 91.79 (97.8%) | 1.93 | true |
+| face_r08 | 145.2 | 150.6 | 142.80 (98.4%) | 2.12 | true |
+| face_fur | 203.1 | 233.7 | 200.24 (98.6%) | 2.78 | false |
+Against the prediction (q3 +27, range +20 to +38; face +65, range +45 to +90; Vis share 97 to 98%): q3 +29.7 ms (+46%), face +57.9 ms (+40%): both inside the range, q3 within 10% of the point estimate. The Vis pass carries it all. r15's coat cost +17 at q3 with
+buried-half-the-time strands; the visible pelt costs +30. The counted model (clumps hit per ray x about 12 strand tests) held: no tighter capsule is needed.
