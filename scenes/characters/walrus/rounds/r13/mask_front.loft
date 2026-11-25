@@ -1,0 +1,19 @@
+# A figure silhouette (tusks 19 cm, splay 20 cm): front
+# parent: r12/mk_front
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::sky::environment::{sky_color}
+use self::walrus_am::{odd, desk, ground, night, Hide, Cap, Rod, Bead, Quill, Coat}
+camera View { eye: [0.1000, 0.2800, 1.2000]@World, at: [0.0000, 0.2600, 0.1500]@World, fov: 36.0deg }
+build {
+  odd([0.0, 0.0, 0.0]@World, 0.0000, 0.3400, 0.0900, 0.0000, 0.8000)
+  ground()
+}
+schedule Main {
+  use_camera(View)
+  cull_indirect(Hide, Cap, Rod, Bead, Quill, Coat)
+  render_bundle(Vis64) { draw_indirect(Hide, Cap, Rod, Bead, Quill, Coat) }
+  find_shadow_map(Hide, Cap, Coat, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: night, sun: [0.7000, 0.5000, -0.2000])
+  tonemap_aces(ColorHdr, sky: sky_color)
+}

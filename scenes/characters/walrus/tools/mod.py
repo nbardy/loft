@@ -85,7 +85,7 @@ def head_h4(hs):
     SL = ((0, -.030, .060), (.112, .040, .046), .035)     # slab centre, half sizes, corner radius
     lines = f"""    let skull = {E("h", (0, .044, -.012), (.076, .054, .074), hs)}
     let ledge = capsule(hpw, {v((.006*hs, .064*hs, .040*hs))}@World, {v((.056*hs, .069*hs, .030*hs))}@World, {f(.0095*hs)})
-    let bridge = {E("h", (0, .020, .062), (.030, .022, .034), hs)}
+    let bridge = {E("h", (0, .014, .060), (.022, .016, .028), hs)}
     let slab = {RB("h", SL[0], SL[1], SL[2], hs)}
     let groove = {RB("h", (0, -.030, .100), (.003, .040, .012), .002, hs)}
     let chin = {E("h", (0, -.066, .040), (.095, .026, .044), hs)}
@@ -430,7 +430,7 @@ pub kind Rod @World (a: p3@World, b: p3@World, r: m, mat: f) {
   material(p, n) {
     let k = floor(mat + 0.5)
     # 0 ivory, 1 brass, 2 tarnished brass, 3 bristle, 4 iron, 5 cord, 6 lantern glass
-    let alb = select(select(select(select(select(select(select([0.56, 0.47, 0.31], [0.75, 0.50, 0.20], k > 0.5), [0.38, 0.26, 0.12], k > 1.5),
+    let alb = select(select(select(select(select(select(select([0.50, 0.41, 0.27], [0.75, 0.50, 0.20], k > 0.5), [0.38, 0.26, 0.12], k > 1.5),
       [0.80, 0.64, 0.32], k > 2.5), [0.07, 0.07, 0.08], k > 3.5), [0.03, 0.025, 0.02], k > 4.5), [0.5, 0.4, 0.2], k > 5.5), [0.10, 0.08, 0.06], k > 9.5)
     let rough = select(select(select(0.62, 0.45, k > 0.5), 0.7, k > 2.5), 0.9, k > 4.5)
     let metal = select(0.0, 1.0, (k > 0.5 && k < 2.5) || (k > 3.5 && k < 4.5))
