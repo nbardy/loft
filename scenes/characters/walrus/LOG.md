@@ -130,3 +130,47 @@ Prediction (before the sheet):
 - The anchor reads as an anchor in the face close-up and as a brass dot at 600 px.
 - Frame times 30 to 50 ms; hero and slam are the slowest (50).
 - Still wrong after this round (my bet): roughness uniform, sleeves heavy, the arm/whistle read, the belly flat, the stamp invisible.
+
+Outcome r06 (view/r06.webp, 50 min queue). Frame times 43 to 58 ms, all under 60 but hero, slam, back at 57-58 (prediction 30-50: too low; bristles add 600 rods and the pier and coat add kinds). Highlights over 0.8 luma: hero 4279 px (the lantern glass and the ledger edge), back 1151 px (lantern); the brief allows brass and iron only, so the lantern glass is a failure of the "no highlight region over 0.8" test and gets dimmed again.
+Silhouettes at 200 px (r06/sil200.png), figure only: front is a bell with a cap knob (aspect w/h 1.21), side is a hill with a small head and a long low tail (1.70), three-quarter is the best (1.27) but the tusks are inside the body outline and the head is small beside the mass. The prediction that the side silhouette would read cap, pad, tusks, tail was WRONG: the tusks do not show at all (the right arm is in front of them from the right side), and the head is a bump. THE SILHOUETTE IS THE WEAKEST THING: it reads as a hill with a hat, not as a walrus.
+Other results:
+- Moustache: WORSE than r05. The pad lost its straw colour (my pad mask used the side-lobe ellipsoid, not the slab that is actually drawn), and the bristles are short sparse stubble in the middle band. The brush read is not achieved.
+- Throat rolls read as a stack of pancakes under the pad (they stand 5 to 9 cm proud of the chest; I placed them 8 mm too far forward in each case).
+- The brow capsule plus the cap peak read as a bowler hat brim; the cap sits on the brow, so the forehead creases are invisible. The anchor is still an ankh because the peak hides its flukes.
+- The claws no longer glow (good); the stamp is bigger but is hidden behind the paw. The coat from behind looks like a pith helmet (seam plus belt on a dome).
+Prediction scores: bristle brush over the slab (NO); silhouette reads side and 3/4 (NO); anchor reads in the close-up (NO); aspect ratios front 1.1/side 1.6/tq 1.3 (measured 1.21/1.70/1.27: close); frame times 30-50 (NO).
+r06/hero, tq, side, face, back, coat, slam, tq_up, moon_hero: kept as parents; none is an improvement on r05/hero_f in the moustache; r06/hero is better for the claws and eyes
+r06/mask_front, mask_side, mask_tq: kept as the silhouette baseline to beat (bell, hill, hill)
+
+## r07: head size and body width (the silhouette fix)
+
+Reasoning: a walrus is identified from the side by the head, the moustache mass and the tusks hanging clear of the chest, and from the front by the pad being nearly as wide as the shoulders. I made the body narrower (shoulder x 0.17, e1 radius 0.20 from 0.23) and the head bigger (scale 1.3 from 1.1, pad 0.24 m wide against shoulders 0.23), the pouch pulled back 4 cm so the tusks hang in clear air, tusks 19 cm. G is the same body with head 1.15 to see how far to go; E is the r06 body with the fixes only (the control).
+Other changes: pad mask is now the slab itself; 520 bristles per side, 3 to 5 cm long, 1.3 mm thick, brighter, with translucency; throat rolls shallow; cap raised 2 cm and back 2 cm, anchor on the dome above the peak; the lantern glass dimmer; the crate, ledger and paws moved 3 cm forward to clear the longer tusks.
+Prediction (before the sheet):
+- F wins the silhouette: side mask shows pad and tusks projecting in front of the chest (pad 25 percent of figure width), aspect w/h about 1.45; front mask is still bell-like but the pad makes the head about as wide as the shoulders. G is in between; E is the r06 hill.
+- The moustache reads as a pale brush hanging over the whole pad in F hero and F face; at 600 px it is a pale mass between the tusks.
+- Frame times 45-60 ms; F and G slower than E by about 3 ms because the Rod count rose to 1100.
+- The anchor reads in F face. The forehead now shows between brow and cap.
+- Risk: head 1.3 makes the figure top-heavy and the coat collar too small; the head overlaps the coat cut and leaves a hard edge on the chest.
+Correction to the r07 entry: the lantern glass was NOT dimmed before r07 (the edit was made after the round was queued); it is dimmed to 0.45/0.25/0.09 emission for r08.
+
+Outcome r07 (view/r07.webp, 55 min queue). Frame times 36 to 59 ms (f_side 59, the rest 47-53; prediction 45-60: right, F not slower than E by 3 ms: it was equal). Over-0.8 regions: f_hero 3675 px (lantern glass).
+Silhouettes at 200 px (r07/sil200.png): F side 1.51, G side 1.58, F front 1.03, F tq 1.07. F front is a snowman: head and cap column on a bell. F side is closer: head bump, pad and flipper tail, but the head still sits ON the shoulders so pad and tusks overlap the chest and the arm; the cap floats above the skull as a separate blob (my 2 cm lift and 2 cm shift back was too much).
+What worked: the moustache is finally a brush: pale hanging bristles over the whole slab in hero, face and 3/4, it is the first thing the eye finds; the bigger head makes the face carry the figure (stern brow, small eyes, squint). F beats G and E on identity at 600 px.
+What is wrong: the cap floats; bristles are white-blue (sky-lit) instead of pale yellow; the figure is a column (snowman) from the front; tusks still overlap the chest/arm from the side; the arm reaching the desk is a long sausage; the lantern glass is still white.
+Prediction scores: F wins silhouette (partly: side yes, aspect 1.51 as predicted; front still bell); brush over the whole pad (YES); frame times (YES); anchor reads in the face (no: the cap floated off, anchor cropped); forehead visible (yes, and too much); head 1.3 top-heavy (yes in the front mask).
+r07/f_hero, f_tq, f_side, f_face, f_slam: kept as parents (F is the carried body and head scale)
+r07/g_tq, g_side, g_mask_side: rejected, head 1.15 loses the face at 600 px and does not improve the side silhouette
+r07/e_tq: rejected, the r06 control; confirms the body change and bigger head were right
+r07/f_mask_front, f_mask_side, f_mask_tq: kept as the baseline (snowman, hill with head, hill with head)
+
+## r08: head forward of the chest (candidate final set)
+
+Changes: pivot z 0.09 to 0.15 and y 0.335 to 0.345 so the pad and tusks hang in free air in front of the chest (side silhouette should show a head leaning out over a hill); tusks 18 cm, nearly straight down; crate, ledger and stamp lowered 3 cm and moved 4 cm out, arms reach 3 cm further; cap lift reduced to 1.2 cm up and 1.8 cm back, anchor re-placed on the dome; bristles warmer; lantern glass emission 0.45/0.25/0.09.
+Prediction (before the sheet):
+- Side silhouette: the head, cap, pad and tusks read as a unit leaning out in front of the hill, aspect w/h about 1.6; at 200 px a walrus profile (prediction: recognisable, not yet elegant). Front silhouette still a bell with a head column: the pad is nearly as wide as the shoulders, so it reads a little less like a snowman.
+- The cap sits on the skull without a gap; the anchor reads as an anchor on the dome in the face close-up.
+- Bristles read pale yellow-cream in L1 and slightly bluer in L2.
+- Frame times 45-60 ms (same kinds); side the slowest.
+- No highlight region over 0.8 larger than 30 px other than brass (lantern glass dimmed).
+- Risk: the head leans so far forward the tusks touch the ledger or the left forearm; the neck join shows a seam under the chin.

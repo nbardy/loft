@@ -16,10 +16,10 @@ sil = []
 for p in sorted(d.glob("*.webp")):
     im = np.asarray(Image.open(p).convert("RGB")).astype(float) / 255.0
     luma = 0.2126 * im[..., 0] + 0.7152 * im[..., 1] + 0.0722 * im[..., 2]
-    lab, n = ndimage.label(luma > 0.8) if not p.stem.endswith('mask') else (np.zeros_like(luma, int), 0)
+    lab, n = ndimage.label(luma > 0.8) if not ('mask' in p.stem) else (np.zeros_like(luma, int), 0)
     big = int(np.bincount(lab.ravel())[1:].max()) if n else 0
     tag = ""
-    if p.stem.endswith("mask"):
+    if ('mask' in p.stem):
         m = (luma < 0.5) if np.median(luma) > 0.5 else (luma > 0.3)   # white-sky masks: figure is black
         # crop to the figure, pad, downscale to 200 px wide
         ys, xs = np.where(m)
