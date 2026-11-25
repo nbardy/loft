@@ -1,0 +1,25 @@
+# C face close up, moon
+# parent: r11/a09_C_head
+use self::heron::{heron, HeronCloak, HeronHead, HeronLegs, HeronStrip, Post, Marsh, Snag, moon, dusk}
+use stdlib::integrators::direct::{sun_sky}
+
+camera View { eye: [0.40, 0.66, 0.42]@World, at: [0.08, 0.56, 0.03]@World, fov: 34.0deg }
+build {
+  heron(place([0.0, 0.16, 0.0]@World), 1.0rad, 1.0rad, 0.8, 2.0, 1.0, 1.0, 0.0, 0.0)
+  emit Post(at: [0.0, 0.16, 0.0]@World, tex: 1.0)
+  emit Marsh(eye: [0.669, 0.546, 0.669]@World, k: 1.0, mist: [0.23, 0.30, 0.33])
+  emit Snag(at: [-0.318, 0.0, -0.955]@World, r: 0.05, h: 0.34, lean: 0.05, fog: 0.67, mist: [0.23, 0.30, 0.33])
+  emit Snag(at: [-1.520, 0.0, -0.742]@World, r: 0.06, h: 0.46, lean: -0.04, fog: 0.84, mist: [0.23, 0.30, 0.33])
+  emit Snag(at: [-1.202, 0.0, -2.475]@World, r: 0.08, h: 0.62, lean: 0.03, fog: 0.94, mist: [0.23, 0.30, 0.33])
+  emit Sun(dir: dir([-0.979, 0.186, -0.086]@World), color: [1.4, 1.8, 2.6])
+  emit Sky(zenith: [0.07, 0.11, 0.17], horizon: [0.20, 0.27, 0.31])
+}
+schedule Main {
+  use_camera(View)
+  cull_indirect(HeronCloak, HeronHead, HeronLegs, HeronStrip, Post, Marsh, Snag)
+  render_bundle(Vis64) { draw_indirect(HeronCloak, HeronHead, HeronLegs, HeronStrip, Post, Marsh, Snag) }
+  find_shadow_map(HeronCloak, HeronHead, HeronStrip, Post, size: 512)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [-0.979, 0.186, -0.086])
+  tonemap_aces(ColorHdr, sky: moon)
+}

@@ -378,3 +378,40 @@ Prediction (before the sheet):
 4. Frame time 40 to 75 ms (cloak L 3.35 means more steps than the figure of r09: expected about 1.5 times its cost).
 5. The fog: the water at the horizon is the same colour as the sky, the far posts are faint shapes; the figure is the only high-contrast thing.
 6. Weak, predicted: the head close-up is still a pale tube; no feather detail on the neck; the felt looks like a smooth dark cloth, not wool.
+
+### r11 outcome (view/r11.webp; AOVs in r11/aNN_*.albedo.webp and .normal.webp; cold frame times 58 to 79 ms; strip r11/masks_200.webp)
+Masks h:w: B side 1.32, front 2.67; C side 1.92, front 2.60 (predicted B front about 3.0).
+1. Staging worked, and is the biggest improvement of the second pass: the figure is about 65% of the frame, the water fades into the mist so the horizon is gone,
+   three posts rise out of the fog as faint slabs, the cold light is quiet and the figure is the only dark shape. The grey wall and the slab are gone.
+2. Silhouette: B side is now a hunched bird with a dagger bill clear of the chest; the wedge is no longer a stack of beads. Legs and feet are in frame, thin, with big feet;
+   the hem strips hang over them and the legs show between and below. At 200 px the strips merge into a fringe (predicted), the legs read as two thin lines.
+   WRONG: the front outline is still a rectangular slab with a flat top (h:w 2.67, not 3.0): the taper from 0.056 to 0.044 half width is too small and the
+   hem is a straight horizontal cut. It reads as a tablet or a cape on a coat hanger, not a hanging cloak.
+3. Folds: the normal view (a04) shows the folds only as faint vertical banding: WRONG, they are close to invisible. Cause: the amplitude was measured from y 0.10 but the hem is at
+   0.12, so it was about 6 mm at mid body and 11 mm at the hem. Not in the normal view means not in the picture, as the coordinator warned.
+4. Eyes: found at once at 600 px in a03 and a09: one amber point, with the hood rim above it. RIGHT. Only one eye is visible per view (the other is round the skull).
+5. Face problems found: the bill is four beads ("bamboo"); the hood peak droops back as a duck-bill-like lump that reads as a second beak; the S neck bulges out
+   behind the hood as a pale blue slug; the throat plume reads as pale strings (acceptable). The crest reads as three antennae.
+6. Frame time 58 to 79 ms cold; the cloak's derived L went to 3.35 as predicted; close-ups cost most.
+7. Cloth: dark river-green-black, lighter at the hem; it looks like smooth rubber at this distance, no nap, since the grain is only in albedo.
+r11/a00..a04 B: kept (a01 side and a03 face are the best of the sheet). a05, a06 masks B: kept. a07..a09 C: kept. a10, a11 masks C: kept.
+
+## r12: finals and choices (one change per pair)
+
+Fixes first (shared by every tile of r12; the pairs differ in one thing only):
+- folds: amplitude 5 mm at the shoulders to 18 mm at the hem measured from the real hem (0.12), spatial frequencies 95 and 110 rad/m (periods 66 and 57 mm); the
+  cloak's derived bound is 3.83 (limit 5; 4.6 with 21 mm, which I cut); the hem is a ragged line (8 mm sine), the strips start on it.
+- wedge: hem half-width 0.038 (was 0.044) against shoulders 0.056 to 0.067, so the taper is stronger.
+- bill: six capsules of falling radius blended (no beads); hood peak slimmer and longer, pointing up and back, tip 4.5 mm; crest plumes longer and curling; neck S pulled
+  inside the hood (control points 0.022 and 0.012 behind, not 0.04); face and neck white (0.70).
+Pairs: LIGHT (f00 moon, f01 moon_hard; face f06, f07); HOOD (f00 up, f02 back; face f06, f08); POSE (f00 C turned, f03 B deep hunch). Views of C: q3, side, front, face;
+views of B: q3, side, front, face. The sheet runs with the normal channel so the folds can be checked.
+Prediction (before the sheet):
+1. In f00's normal channel the front panel shows 3 to 4 vertical ridges and the sides 2 to 3, clearly deeper in the lower third. If the normal view stays flat, the folds fail again
+   and the fault is the lobe-less shading, not the geometry.
+2. Masks are not on this sheet; the outline in f04 (side) and f05 (front) shows a tapered wedge (hem about 70% of shoulder width) with a ragged lower edge and visible gaps between strips.
+3. Of the lights, moon_hard has the stronger pale rim on the hood and bill and a darker front; I expect it to be more dramatic and to read better in the face close-up: the amber eye
+   is the brightest thing in the frame. The soft moon keeps more detail in the cloth.
+4. Hood back (f02, f08): the head is exposed, white face, dark cap and the eye stripe read; she loses the shadow under the hood so the amber eye is less striking. I expect the hood-up
+   versions to be preferred for the face and the hood-back version to be a more readable silhouette.
+5. Frame time 55 to 90 ms cold (cloak L 3.83); to be profiled warmed in the next job.

@@ -27,8 +27,8 @@ fn head_c(hunch: f) -> rgb = [0.045 + 0.050 * hunch, 0.430 - 0.030 * hunch, 0.0]
 fn neck_at(hunch: f, t: f) -> rgb {
   let hc = head_c(hunch)
   let p0 = [0.020, sy(hunch) - 0.010, 0.0]
-  let p1 = [-0.040 - 0.010 * hunch, sy(hunch) + 0.050, 0.0]
-  let p2 = [-0.030, hc.y + 0.040, 0.0]
+  let p1 = [-0.022 - 0.006 * hunch, sy(hunch) + 0.040, 0.0]
+  let p2 = [-0.012, hc.y + 0.030, 0.0]
   let u = 1.0 - t
   p0 * (u * u * u) + p1 * (3.0 * u * u * t) + p2 * (3.0 * u * t * t) + hc * (t * t * t)
 }
@@ -36,7 +36,7 @@ fn neck_at(hunch: f, t: f) -> rgb {
 # The cloak solid: a wedge widest at the shoulders. Each band is a capsule laid along z, round in side view and wide in front.
 fn band(f: rgb, y: f, hunch: f) -> f {
   let t = clamp((sy(hunch) - y) / (sy(hunch) - 0.145), 0.0, 1.0)
-  let hw = sw(hunch) - (sw(hunch) - 0.044) * t
+  let hw = sw(hunch) - (sw(hunch) - 0.038) * t
   let x = (-0.012 - 0.010 * hunch) + (-0.006 - (-0.012 - 0.010 * hunch)) * t
   cap(f, [x, y, 0.0 - hw], [x, y, hw], 0.033)
 }
@@ -45,8 +45,8 @@ fn band(f: rgb, y: f, hunch: f) -> f {
 fn solid_d(f: rgb, hunch: f) -> f {
   let w = sw(hunch)
   let xs = -0.012 - 0.010 * hunch
-  let left = cap(f, [xs, sy(hunch), 0.0 - w], [-0.006, 0.145, -0.044], 0.033)
-  let right = cap(f, [xs, sy(hunch), w], [-0.006, 0.145, 0.044], 0.033)
+  let left = cap(f, [xs, sy(hunch), 0.0 - w], [-0.006, 0.145, -0.038], 0.033)
+  let right = cap(f, [xs, sy(hunch), w], [-0.006, 0.145, 0.038], 0.033)
   let top = cap(f, [xs, sy(hunch), 0.0 - w], [xs, sy(hunch), w], 0.036)
   let fill = smin(smin(band(f, 0.265, hunch), band(f, 0.230, hunch), 0.02), smin(band(f, 0.195, hunch), band(f, 0.160, hunch), 0.02), 0.02)
   let hump = cap(f, [-0.050 - 0.025 * hunch, sy(hunch) - 0.005, 0.0], [-0.035, 0.200, 0.0], 0.032)
@@ -55,13 +55,14 @@ fn solid_d(f: rgb, hunch: f) -> f {
 
 # Vertical folds as geometry: two sums of sines (one across z for the front and back, one across x for the sides) so the ridges run
 # up and down on every face, small at the shoulders and deep at the hem (3 to 12 mm). Sines pass the bound check; noise does not.
-fn fold_phase(f: rgb) -> f = 0.5 * (sin(112.0 * f.z + 0.4 * sin(21.0 * f.y) + 0.6) + sin(138.0 * f.x + 0.4 * sin(17.0 * f.y) + 2.1))
-fn fold_amp(y: f) -> f = 0.003 + 0.009 * (1.0 - smoothstep(0.10, 0.30, y))
+fn fold_phase(f: rgb) -> f = 0.5 * (sin(95.0 * f.z + 0.4 * sin(21.0 * f.y) + 0.6) + sin(110.0 * f.x + 0.4 * sin(17.0 * f.y) + 2.1))
+# (r11 had 3 to 12 mm measured from y 0.10; the hem is at 0.12, so the folds were 6 mm at mid body and invisible in the normal view: now 5 to 18 mm.)
+fn fold_amp(y: f) -> f = 0.005 + 0.013 * (1.0 - smoothstep(0.12, 0.32, y))
 
 # The cloth: the solid plus folds, hollowed to a 7 mm shell, open at the hem.
 fn cloak_d(f: rgb, hunch: f) -> f {
   let d = solid_d(f, hunch) + fold_amp(f.y) * fold_phase(f)
-  max(max(d, 0.0 - d - 0.007), 0.120 - f.y)
+  max(max(d, 0.0 - d - 0.007), 0.120 + 0.008 * sin(58.0 * f.z + 4.0 * f.x + 0.7) - f.y)
 }
 
 # The hood: a hollow dome round and behind the head, opened toward the front so the face sits in its shadow, with a peak that
@@ -78,9 +79,9 @@ fn hood_d(f: rgb, hunch: f, hood: f) -> f {
   let shell = max(dome, 0.0 - dome - 0.007)
   let cut = length([f.x - hc.x - 0.034, f.y - hc.y + 0.004, f.z * 0.9]) - 0.040
   let open = max(shell, 0.0 - cut)
-  let p1 = cap(f, [c.x - 0.006, c.y + 0.026, 0.0], [c.x - 0.038, c.y + 0.048, 0.0], 0.018)
-  let p2 = cap(f, [c.x - 0.038, c.y + 0.048, 0.0], [c.x - 0.068, c.y + 0.042, 0.0], 0.011)
-  let p3 = cap(f, [c.x - 0.068, c.y + 0.042, 0.0], [c.x - 0.090, c.y + 0.026, 0.0], 0.005)
+  let p1 = cap(f, [c.x - 0.008, c.y + 0.028, 0.0], [c.x - 0.045, c.y + 0.056, 0.0], 0.016)
+  let p2 = cap(f, [c.x - 0.045, c.y + 0.056, 0.0], [c.x - 0.080, c.y + 0.050, 0.0], 0.009)
+  let p3 = cap(f, [c.x - 0.080, c.y + 0.050, 0.0], [c.x - 0.108, c.y + 0.030, 0.0], 0.0045)
   let collar = length([f.x - 0.002, f.y - sy(hunch) - 0.018, f.z * 0.75]) - 0.044
   let cowl = cap([f.x, f.y, f.z * 0.9], [0.0, sy(hunch) + 0.010, 0.0], [hc.x - 0.030, hc.y - 0.030, 0.0], 0.034)
   smin(smin(open, smin(p1, smin(p2, p3, 0.01), 0.012), 0.01), min(max(collar, 0.0 - collar - 0.007), max(cowl, 0.0 - cowl - 0.007)), 0.012)
@@ -112,11 +113,13 @@ fn head_parts(hq: rgb, yq: rgb) -> f {
   let skull = cap(sk, [-0.014, 0.0, 0.0], [0.012, 0.0, 0.0], 0.0200)
   let brow = length(hz - [0.010, 0.011, 0.011]) - 0.0090
   let bq = [hq.x, hq.y * 0.72, hq.z]
-  let b1 = cap(bq, [0.016, 0.0, 0.0], [0.070, 0.0, 0.0], 0.0096)
-  let b2 = cap(bq, [0.070, 0.0, 0.0], [0.125, 0.0, 0.0], 0.0070)
-  let b3 = cap(bq, [0.125, 0.0, 0.0], [0.170, 0.0, 0.0], 0.0048)
-  let b4 = cap(bq, [0.170, 0.0, 0.0], [0.205, 0.0, 0.0], 0.0026)
-  let bill = smin(smin(b1, b2, 0.006), smin(b3, b4, 0.004), 0.006)
+  let b1 = cap(bq, [0.016, 0.0, 0.0], [0.047, 0.0, 0.0], 0.0098)
+  let b2 = cap(bq, [0.047, 0.0, 0.0], [0.078, 0.0, 0.0], 0.0085)
+  let b3 = cap(bq, [0.078, 0.0, 0.0], [0.109, 0.0, 0.0], 0.0072)
+  let b4 = cap(bq, [0.109, 0.0, 0.0], [0.140, 0.0, 0.0], 0.0060)
+  let b5 = cap(bq, [0.140, 0.0, 0.0], [0.172, 0.0, 0.0], 0.0046)
+  let b6 = cap(bq, [0.172, 0.0, 0.0], [0.205, 0.0, 0.0], 0.0030)
+  let bill = smin(smin(smin(b1, b2, 0.008), smin(b3, b4, 0.008), 0.008), smin(b5, b6, 0.006), 0.008)
   let eye = length(hz - [0.011, 0.004, 0.0140]) - 0.0090
   min(smin(smin(skull, brow, 0.01), bill, 0.012), eye)
 }
@@ -149,9 +152,10 @@ fn crest_d(yq: rgb) -> f {
   for i in 0..3 {
     let s = f32(i) - 1.0
     let a = [-0.010, 0.030, 0.006 * s]
-    let b = [-0.022 - 0.012 * s * s, 0.075 + 0.010 * (1.0 - s * s), 0.010 * s]
-    let c = [-0.050 - 0.010 * s * s, 0.095 - 0.012 * s * s, 0.016 * s]
-    d = min(d, min(cap(yq, a, b, 0.0034), cap(yq, b, c, 0.0018)))
+    let b = [-0.035 - 0.010 * s * s, 0.070, 0.012 * s]
+    let c = [-0.075 - 0.012 * s * s, 0.074 - 0.014 * s * s, 0.020 * s]
+    let e = [-0.105 - 0.010 * s * s, 0.050 - 0.020 * s * s, 0.026 * s]
+    d = min(d, min(cap(yq, a, b, 0.0038), min(cap(yq, b, c, 0.0028), cap(yq, c, e, 0.0014))))
   }
   d
 }
@@ -159,7 +163,7 @@ fn crest_d(yq: rgb) -> f {
 # Ragged hem: strip j hangs from the hem line, each a different length (a build-time helper: the two ends of a capsule).
 fn strip_top(j: u) -> rgb {
   let th = 0.5236 * f32(j) + 0.20
-  [-0.004 + 0.031 * cos(th), 0.126, 0.046 * sin(th)]
+  [-0.004 + 0.031 * cos(th), 0.124 + 0.010 * sin(58.0 * 0.040 * sin(th) + 4.0 * (-0.004 + 0.031 * cos(th)) + 0.7), 0.040 * sin(th)]
 }
 fn strip_tip(j: u) -> rgb {
   let th = 0.5236 * f32(j) + 0.20
@@ -200,7 +204,7 @@ fn albedo_of(part: f, f: rgb, hq: rgb, tex: f) -> rgb {
   let grain = 0.88 + 0.24 * vnoise(f * 260.0)
   let wear = smoothstep(0.14, 0.08, f.y)
   let cloth = [0.060, 0.070, 0.074] * (0.75 + 0.50 * ridge) * grain * mix(rgb(1.0), [2.2, 2.0, 1.7], wear)
-  var c = mix([0.16, 0.20, 0.22], [0.58, 0.60, 0.57], smoothstep(0.34, 0.44, f.y))
+  var c = mix([0.16, 0.20, 0.22], [0.70, 0.71, 0.67], smoothstep(0.34, 0.44, f.y))
   c = select(c, mix([0.060, 0.070, 0.074], cloth, tex), is(part, CLOTH))
   c = select(c, [0.26, 0.24, 0.10], is(part, LEG))
   c = select(c, [0.60, 0.50, 0.26], is(part, BEAK))
