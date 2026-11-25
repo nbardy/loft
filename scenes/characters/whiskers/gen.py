@@ -88,9 +88,13 @@ schedule Main {{
 '''
 BALLBASE = dict(t0=0.7, dens=2500.0, len=0.016, rad=0.0004, slack=0.004, mat='[1.0, 0.0, 0.0, 0.0]', chan=0.0, light='sun_sky', looped=0.0, kinds='Pelt, Floor, Strand', cast='Pelt, Strand')
 LOOPED = MUZZLE.replace("use self::muzzle::{{Pad, Whisker, muzzle}}", "use self::muzzle::{{Pad, muzzle_pad}}\nuse self::muzloop::{{Whiskers}}").replace("muzzle({t0}s, {up}, {mv}, {mat}, {chan})", "muzzle_pad({t0}s)\n  emit Whiskers(t0: {t0}s)").replace("Pad, Whisker, Backdrop","Pad, Whiskers, Backdrop").replace("Pad, Whisker, size","Pad, Whiskers, size")
+COMBED = LOOPED.replace("use self::muzloop::{{Whiskers}}", "use self::muzloop::{{Comb, combs}}").replace("emit Whiskers(t0: {t0}s)", "combs({t0}s)").replace("Pad, Whiskers, Backdrop","Pad, Comb, Backdrop").replace("Pad, Whiskers, size","Pad, Comb, size")
 BASE = dict(ex=0.07, ey=0.012, ez=0.30, ax=0.0, ay=-0.015, fov=34.0, t0=0.0, up=0.0, mv=0.0, mat='[1.0, 0.0, 0.0, 0.0]', chan=0.0, shadow=2048)
 
 ROUNDS = {
+ 'r06': [
+  ('clip_muzzle', 'clip scene: the r04 muzzle with bounds for motion; frames are t = k/30 s', 'r04/snort', dict(mv=1.0)),
+ ],
  'r03': [
   ('rest', 'thicker, fewer quills (240, 22-65 mm, 0.6-1.3 mm root), new pad with nostrils; tight bounds when still', 'r02/rest', {}),
   ('snort', 'same muzzle 0.33 s into the snort, bounds sized for motion (mv=1)', 'r03/rest', dict(t0=0.33, mv=1.0)),
@@ -114,14 +118,19 @@ ROUNDS = {
 }
 
 
+COMBS = {
+ 'r06': [('comb', 'the snort frame with one looping row per lattice row (18 rows of 14 quills)', 'r04/looped', dict(t0=0.33))],
+}
 LOOPS = {
  'r04': [('looped', 'the snort frame with all quills in ONE kind (loop in visible), new look', 'r04/snort', dict(t0=0.33))],
  'r03': [('looped', 'the snort frame with all quills in ONE kind: visible loops over quills', 'r03/snort', dict(t0=0.33))],
 }
 PAIRS = {
+ 'r06': [('clip_pair', 'clip scene: the longest and shortest whisker side by side, frames are t = k/30 s', 'r03/pair', {})],
  'r03': [('pair', 'measurement: the longest and shortest whisker side by side (not a design)', 'none', {})],
 }
 BALLS = {
+ 'r06': [('clip_ball', 'clip scene: the r05 coat dropped 5 cm; bounds sized for the fall (slack 0.07); frames are t = k/30 s', 'r05/b_base', dict(t0=0.0, slack=0.07))],
  'r05': [
   ('b_base', 'ball coat: undercoat muted to 35 percent, 2500 clumps per m2 of 16 mm strands, sun glint 0.2', 'r03/ball_a', {}),
   ('b_sat', 'ball coat: diffuse wraps and takes a saturated tint (sat 0.6)', 'r05/b_base', dict(mat='[1.0, 0.6, 0.0, 0.0]')),
@@ -153,6 +162,9 @@ def main(rnd):
     for name, label, parent, kw in LOOPS.get(rnd, []):
         p = dict(BASE, **kw)
         (d / f'{name}.loft').write_text(LOOPED.format(label=label, parent=parent, **p))
+    for name, label, parent, kw in COMBS.get(rnd, []):
+        p = dict(BASE, **kw)
+        (d / f'{name}.loft').write_text(COMBED.format(label=label, parent=parent, **p))
     for name, label, parent, kw in PAIRS.get(rnd, []):
         (d / f'{name}.loft').write_text(PAIR.format(label=label, parent=parent, **dict(t0=0.0, **kw)))
     for name, label, parent, kw in BALLS.get(rnd, []):

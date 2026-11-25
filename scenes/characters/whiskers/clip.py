@@ -26,7 +26,7 @@ fr = OUT / name / "frames"
 fr.mkdir(parents=True, exist_ok=True)
 r = subprocess.run([str(BIN), "clip", str(scene), "--out", str(fr), "--size", "960x720", "--frames", str(frames), "--fps", "30",
                     "--start", "0", "--aov", "beauty", "--json", str(OUT / name / "timing.json"),
-                    "--max-build-ms", "60000", "--max-frame-ms", "400"], cwd=scene.parent, capture_output=True, text=True)
+                    "--max-build-ms", "60000", "--max-frame-ms", "3000"], cwd=scene.parent, capture_output=True, text=True)
 print((r.stdout + r.stderr)[-600:])
 pngs = sorted(fr.glob("frame_*.png"))
 if not pngs:

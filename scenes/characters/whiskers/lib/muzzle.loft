@@ -36,7 +36,7 @@ pub fn head(t: s) -> rgb {
 
 # x offset of lattice column i in row j (odd rows sit half a step over), measured outward from the cleft.
 fn colx(i: f, j: f) -> f = COL0 + (i + 0.25 + 0.5 * (j - 2.0 * floor(0.5 * j))) * DXR
-fn rowy(j: f) -> f = CY + ROW0 - (j + 0.5) * DYR
+pub fn rowy(j: f) -> f = CY + ROW0 - (j + 0.5) * DYR
 
 fn pad_field(q: rgb) -> f {
   var d = el(q, [0.034, CY, 0.0], [RX, RY, RZ])

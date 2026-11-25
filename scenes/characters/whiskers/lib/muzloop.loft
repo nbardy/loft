@@ -2,7 +2,7 @@
 # cheap capsule around its reach, solves the exact tapered segments only for the ones the ray could hit, and keeps the
 # nearest. Every parameter comes from the same pure functions as the build loop in muzzle.loft.
 use self::fibre::{fibre, quill_point}
-use self::muzzle::{head, kick, whisker_hz, qvalid, qroot, qdir, qlen, qr0, qzeta, qcurve, qtint, qh, NR, NC}
+use self::muzzle::{head, kick, whisker_hz, qvalid, qroot, qdir, qlen, qr0, qzeta, qcurve, qtint, qh, rowy, NR, NC}
 use stdlib::geometry::analytic::{ray_round_cone, ray_capsule, hit_min}
 use stdlib::sdf::solid::{capsule}
 
@@ -93,5 +93,102 @@ pub kind Whiskers @World (t0: s = 0s) {
     }
     let pale = rgb(0.50, 0.38, 0.20)
     fibre(tn * 0.55, mix(tn, pale, 0.5), axis, uu, 1.0 - clamp((1.0 - 0.92 * uu), 0.0, 1.0), rgb(-0.7, 0.45, -0.25), [1.0, 0.0, 0.0, 0.0], 0.0, rgb(0.0), 1.2)
+  }
+}
+
+# The same quills as one row per lattice row (18 rows): the middle between 960 rows and one.
+pub kind Comb @World (side: f, row: f, t0: s = 0s) {
+  visible(ro, rd) {
+    let t = time + t0
+    let hd = head(t)
+    var best = -1.0
+    if row >= 0.0 {
+      if row >= 0.0 {
+        for i in 0..NC {
+          let fi = f32(i)
+          let fj = row
+          if qvalid(fi, fj) > 0.5 {
+            let len = qlen(side, fi, fj)
+            let root = qroot(side, fi, fj) + hd
+            let d = qdir(side, fi, fj, 0.0)
+            let reach = 0.62 * len + 0.004
+            let tip = root + d * len
+            let coarse = ray_capsule(ro, rd, [root.x, root.y, root.z]@World, [tip.x, tip.y, tip.z]@World, reach)
+            if coarse >= 0.0 {
+              let r0 = qr0(side, fi, fj)
+              let zeta = qzeta(side, fi, fj)
+              let rt = v4(qroot(side, fi, fj), len)
+              let dr = v4(d, whisker_hz(r0, len))
+              let cv = v4(qcurve(side, fi, fj, d), zeta)
+              for k in 0..4 {
+                let s0 = f32(k) / 4.0
+                let s1 = f32(k + 1) / 4.0
+                let a = quill_point(rt, dr, cv, s0, kick(t, 6.2831853 * dr.w, zeta), 0.0) + hd
+                let b = quill_point(rt, dr, cv, s1, kick(t, 6.2831853 * dr.w, zeta), 0.0) + hd
+                best = hit_min(best, ray_round_cone(ro, rd, [a.x, a.y, a.z]@World, [b.x, b.y, b.z]@World, r0 * (1.0 - 0.92 * s0), r0 * (1.0 - 0.92 * s1)))
+              }
+            }
+          }
+        }
+      }
+    }
+    best
+  }
+  trace(p) = length(p - [side * 0.045, rowy(row), 0.01]@World) - 0.11
+  material(p, n) {
+    let t = time + t0
+    let hd = head(t)
+    var bd = 1000.0
+    var axis = rgb(1.0, 0.0, 0.0)
+    var uu = 0.0
+    var tn = rgb(0.5, 0.4, 0.2)
+    if row >= 0.0 {
+      if row >= 0.0 {
+        for i in 0..NC {
+          let fi = f32(i)
+          let fj = row
+          if qvalid(fi, fj) > 0.5 {
+            let len = qlen(side, fi, fj)
+            let root = qroot(side, fi, fj) + hd
+            if length(p.xyz - root) < len * 1.15 + 0.04 {
+              let d = qdir(side, fi, fj, 0.0)
+              let r0 = qr0(side, fi, fj)
+              let zeta = qzeta(side, fi, fj)
+              let rt = v4(qroot(side, fi, fj), len)
+              let dr = v4(d, whisker_hz(r0, len))
+              let cv = v4(qcurve(side, fi, fj, d), zeta)
+              for k in 0..4 {
+                let s0 = f32(k) / 4.0
+                let s1 = f32(k + 1) / 4.0
+                let a = quill_point(rt, dr, cv, s0, kick(t, 6.2831853 * dr.w, zeta), 0.0) + hd
+                let b = quill_point(rt, dr, cv, s1, kick(t, 6.2831853 * dr.w, zeta), 0.0) + hd
+                let ab = b - a
+                let l2 = max(dot(ab, ab), 0.0000001)
+                let h = clamp(dot(p.xyz - a, ab) / l2, 0.0, 1.0)
+                let c = a + ab * h
+                let rad = r0 * (1.0 - 0.92 * mix(s0, s1, h))
+                let dist = length(p.xyz - c) - rad
+                if dist < bd {
+                  bd = dist
+                  axis = ab / sqrt(l2)
+                  uu = mix(s0, s1, h)
+                  tn = qtint(side, fi, fj)
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    let pale = rgb(0.50, 0.38, 0.20)
+    fibre(tn * 0.55, mix(tn, pale, 0.5), axis, uu, 1.0 - clamp((1.0 - 0.92 * uu), 0.0, 1.0), rgb(-0.7, 0.45, -0.25), [1.0, 0.0, 0.0, 0.0], 0.0, rgb(0.0), 1.2)
+  }
+}
+
+pub build fn combs(t0: s) {
+  build for sd in 0..2 {
+    build for j in 0..NR {
+      emit Comb(side: select(-1.0, 1.0, sd == 1), row: f32(j), t0: t0)
+    }
   }
 }

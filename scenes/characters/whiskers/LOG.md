@@ -72,3 +72,23 @@ the lower half more than r03 (roots nearly black); m_core makes each quill darke
 visible change only on the thickest quills (over 8 px). Channels: m_flow shows smooth colour along each quill (axis
 mapped to RGB), m_clump shows one colour per quill. Cold frame times: rest 120 to 170 ms (same row count as r03 minus a
 fifth), snort 250 to 380 ms, looped 80 to 140 ms, snort_s1k (1024 shadow map) at least 100 ms less than snort.
+
+r05 prediction (ball, submitted in one batch with r06 and the profiles and clips; the queue costs an hour a job, so one job).
+Changes against r03/ball_a: undercoat contrast cut to 35 percent (the leopard print goes), strands 16 mm long, 0.4 mm root
+radius, 2500 clumps per m2 (5.9k strands), sun glint 0.2 instead of 1.2. Expect: base reads as a soft brown coat, no
+white tufts above 0.8 luma in a patch over 30 px, silhouette broken by the strand tips, cold frame about 190 to 230 ms
+(5.9k rows against r03's 3.6k at 109 ms and 7.2k at 185 ms). Variants: b_sat warmer on the lit side; b_depth blacker at
+the base so the coat looks deeper; b_soft lifts the shadowed side (never fully dark): lighter floor shadow under the ball
+and a lighter dark side. Channels: b_flow smooth colour that follows the comb direction (-x), b_depthc dark at the
+roots and bright at the tips with the skin black, b_clump one colour per clump of 5 to 20 strands, b_wet flat black
+(dry). b_looped (473 rows, one per chart cell, same strands by the same hashes): same picture within a few pixels of
+strand placement; cost per frame under 2 times the rows' cold time if the clump capsule rejects well, over 2 times if the
+loop of 20 strands per clump dominates; I do not know which.
+r06 prediction. comb (18 rows of 14 quills, same quills) between the 960 rows and the 1 loop: faster than r04/looped, slower
+than or equal to r04/snort only if overlap of the row bounds stays under 8 per pixel. Warmed profile medians (contended
+GPU, 120 frames at 960x720): r04/snort 400 to 650 ms of which the shadow pass about half; r04/snort_s1k 250 to 400 ms;
+r04/looped 100 to 160 ms; r06/comb 60 to 140 ms; r04/rest 120 to 180 ms; r05/b_base 150 to 250 ms; r05/b_looped 60 to
+300 ms. None is under 8 ms; the 8 ms aim will be missed by an order of magnitude and the report will say what each
+change bought. Clips (60 frames at 30 fps): pair shows the 65 mm whisker lagging and outlasting the 18 mm one, both
+still before 1.6 s (0.46 s of kicks plus 1.1 s of decay at 4 Hz, zeta 0.2: exp(-5 * 1.1) = 0.004); muzzle shows the snort at
+0.25 s and the settle; ball drops from 0.20 s to 0.30 s, lands, hops 3 mm, lands again at 0.36 s, strands jiggle until 1.0 s.
