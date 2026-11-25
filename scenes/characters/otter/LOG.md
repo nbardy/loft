@@ -417,3 +417,12 @@ Prediction (before the render):
   throat cream rows a mixed colour; the colour changes smoothly along each limb, no seams at the cone joins.
 - Frame time (cold): 672 rows against the ball's ~700: the ball's patch coat cost 84 ms warmed alone (Vis 54, Shadow 27); here no shadow, but the rows' 5.4 cm bound spheres overlap about 3x, the
   covered area is 6 to 8% of the frame (the ball filled about 15%); I expect the furred q3 about 40 to 70 ms above the r08 original in cold frames (r08 q3 cold was 98 ms in r08, so 140 to 170).
+
+### Profile prediction (written before the profile job is queued)
+Four scenes of r13, warmed, 120 frames, 960x720, one GPU slot: q3_r08, q3_fur, face_r08, face_fur. Reference points: the lead profiled r08 hero_q3 at 108 ms (Vis 105.7, Shade 2.6); I measured r11 hero_q3 (form 5, brow ridge,
+bigger coat folds, light g) at 76.4 ms median on another load, so r08's own warm number is 76 to 108 and I will take the measured one. The ball's patch coat (the same method, ~700 rows, a 20 cm ball filling
+about 15% of the frame) cost 84 ms warmed alone (Vis 54, Shadow 27, Shade ~3). Mine has 672 rows, no shadow caster, and covers about 6 to 8% of the frame at q3 (legs, feet, forearms, throat, tail); each row's
+visible loop costs the same wherever it is hit, so Vis scales with covered pixels times the loop (5 clumps, up to 20 strands each, a capsule reject first): half the ball's coverage -> about 27 ms for the same
+per-pixel loop, plus the overlap of the 5.4 cm bound spheres (about 3x) which the ball also had. So I predict: q3_fur median = q3_r08 + 30 to 60 ms (Vis share stays above 95%, Shade +0.3 ms), i.e. about 110 to 170
+ms if r08 is 80 to 110. The face close-up: the frame is mostly head strands (~3000 rows); body fur adds only the throat and chest rows in view (maybe 100 rows): face_fur = face_r08 + 5 to 20 ms (~190 to 210 against ~190).
+Contended: yes (the GPU is shared; the flag was true on every run so far).
