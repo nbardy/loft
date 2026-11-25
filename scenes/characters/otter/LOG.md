@@ -368,7 +368,6 @@ shows them best; the rolled hem line reads as a lighter band. No change to frame
 | hero_front | 78.1 | 80.5 | 75.47 | 2.41 |
 | hero_face (strands) | 190.3 | 195.1 | 186.69 | 3.31 |
 Per-pass medians (all scenes): cull 0.01 to 0.02, shadow 0.00 (no shadow pass in these scenes), classify 0.04 to 0.05, present 0.09 to 0.20. The cold single frames the sheet prints (96, 86, 110, 170)
-were 15 to 30% above the warm median. The visibility pass is 96 to 98% of the frame, as the lead found for r08 (105.7 of 108 ms there; this scene is 73.7 of 76.4: the lighter face and the
-unchanged scene since r08 do not explain it; the lead's number was on a different load). What each fix cost (warm median, hero_q3): coat 2 vs coat 3 (the rolled hem and edge, L 6.28 vs ~6.0) 0.1 ms;
-coat folds vs the r08 smooth coat: not separable in the cold sheet (70 vs 90 to 98 cold); form 5 vs the r08 head: equal; light g: Shade only +0.1 ms (a 17-sample loop). Not made worse: the character
+were 15 to 30% above the warm median. The visibility pass is 96 to 98% of the frame, as the lead found for r08 (105.7 of 108 ms there; here 73.7 of 76.4). I did not profile r08's scene myself, so I cannot say what moved the total from 108 to 76 (different load on the shared GPU, or the form 5 head and the shorter-armed figure); the lead's profile and mine are not the same scene. What each fix cost (warm median, hero_q3): coat 2 vs coat 3 (the rolled hem and edge, L 6.28 vs ~6.0) 0.1 ms;
+coat folds vs the r08 smooth coat: only cold frames exist for coat 0 (70 ms) against 90 to 98 for coats 1 to 3 in r10, so the folds cost roughly 20 ms cold, unmeasured warm; form 5 vs the r08 head: equal; light g: Shade only +0.1 ms (a 17-sample loop). Not made worse: the character
 was not restructured; the cost of this pass is the engine's bounding-box tracing that an engine worker is fixing.
