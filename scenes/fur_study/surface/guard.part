@@ -1,0 +1,6 @@
+  # Length varies by site. Breaking a bright fibre within a bundle prevents
+  # the thin highlight from joining the next one across a lock.
+  let barber = vnoise(u * [214.0, 171.0, 171.0] + [2.3, 1.0, 1.8])
+  let shaft = smoothstep(0.47, 0.69, strand) * smoothstep(0.22, 0.68, barber)
+  let bleach = shaft * (0.30 + 0.70 * ridge)
+  let c = colour * mix(1.25, 0.50, wet) * (0.37 + 1.32 * crest) + [0.51, 0.45, 0.38] * bleach

@@ -1,0 +1,21 @@
+  # Two families of bent shafts share the same groom. Their independent start
+  # and end positions break the regular spacing visible on a tapered-cell grid.
+  let groom = vnoise(q * 36.0)
+  let sweep = 0.006 * sin(31.0 * q.x + 11.0 * q.z) + 0.007 * groom
+  let u = [q.x, q.y - 0.26 * q.x + sweep, q.z + 0.60 * sweep]
+  let bundle = vnoise(u * [49.0, 240.0, 220.0])
+  let nap = vnoise(u * [165.0, 810.0, 870.0] + rgb(5.9))
+  let ends = vnoise(u * [134.0, 320.0, 330.0] + rgb(2.6))
+  let grain = u.y * 2500.0 + u.z * 1570.0 + 7.5 * bundle
+  let grain2 = u.y * 1750.0 - u.z * 2910.0 - 8.8 * bundle
+  let a = smoothstep(0.15, 0.92, sin(grain)) * smoothstep(0.32, 0.72, ends)
+  let b = smoothstep(0.33, 0.94, sin(grain2)) * (1.0 - smoothstep(0.38, 0.68, ends))
+  let tip = (a + b) * smoothstep(0.25, 0.72, nap)
+  let lock = smoothstep(0.21, 0.68, bundle)
+  let base = mix(1.25, 0.56, wet) * colour * (0.22 + 0.60 * lock + 0.84 * nap)
+  let c = base + [0.51, 0.45, 0.38] * tip * (0.65 + 0.35 * lock)
+  let t = normalize(flow - n * dot(n, flow) + rgb(0.00001))
+  let side = cross(n, t)
+  let tilt = side * (0.58 * (bundle - 0.5) + 0.27 * (nap - 0.5) + 0.24 * cos(grain) * a)
+  hair(c, t + side * (0.46 * (groom - 0.5) + 0.28 * (nap - 0.5)), tilt, tip, wet, normalize(sun))
+}

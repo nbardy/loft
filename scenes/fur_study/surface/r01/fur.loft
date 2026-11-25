@@ -1,0 +1,65 @@
+use stdlib::noise::value::{vnoise}
+
+lobe hair(c: rgb, tangent: rgb, tilt: rgb, tip: f, wet: f, sun: rgb, n: rgb, v: rgb, l: rgb) {
+  if dot(l, l) < 0.5 { return v4(rgb(0.0), 1.0) }
+  let m = normalize(n + tilt)
+  let t = normalize(tangent - dot(tangent, m) * m + rgb(0.00001))
+  let h = normalize(v + l + rgb(0.00001))
+  let nl = max(dot(m, l), 0.0)
+  let wrap = max(dot(m, l) + 0.28, 0.0) / 1.6384
+  let angle = dot(t, h)
+  let pale = exp(-90.0 * (angle + 0.13) * (angle + 0.13))
+  let amber = exp(-16.0 * (angle - 0.20) * (angle - 0.20))
+  let sunlit = step(0.995, dot(l, sun)) * nl
+  let rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0)
+  v4(c * (0.31831 * wrap + rim * wrap * (0.35 - 0.20 * wet)) + sunlit * tip * (rgb(pale * (0.08 + 0.32 * wet)) + sqrt(c) * (0.23 * amber)), 1.0)
+}
+
+# q is local metres, grain along +x. flow is its root-to-tip direction in world space.
+pub fn pelt_brush(q: rgb, n: rgb, flow: rgb, colour: rgb, wet: f, sun: rgb) -> Bsdf {
+  let bend = vnoise(q * 51.0)
+  let u = [q.x, q.y + 0.19 * q.x + 0.005 * bend, q.z + 0.003 * bend]
+  let lock = vnoise(u * [70.0, 320.0, 320.0])
+  let strand = vnoise(u * [145.0, 860.0, 860.0] + rgb(3.7))
+  let ridge = smoothstep(0.28, 0.75, lock)
+  let fibre = smoothstep(0.28, 0.76, strand)
+  let crest = 0.62 * ridge + 0.38 * fibre
+  let tip = smoothstep(0.50, 0.87, crest)
+  let t = normalize(flow - n * dot(n, flow) + rgb(0.00001))
+  let b = cross(n, t)
+  let lean = b * ((lock - 0.5) * 1.2 + (strand - 0.5) * 0.6)
+  let c = colour * mix(1.65, 0.75, wet) * (0.18 + 1.72 * crest) + rgb(tip * (0.019 + 0.017 * (1.0 - wet)))
+  hair(c, t + b * ((bend - 0.5) * 0.65 + (strand - 0.5) * 0.22), lean, tip, wet, normalize(sun))
+}
+
+pub fn pelt_ridges(q: rgb, n: rgb, flow: rgb, colour: rgb, wet: f, sun: rgb) -> Bsdf {
+  let bend = vnoise(q * 51.0)
+  let u = [q.x, q.y + 0.19 * q.x + 0.005 * bend, q.z + 0.003 * bend]
+  let lock = vnoise(u * [70.0, 320.0, 320.0])
+  let strand = vnoise(u * [145.0, 860.0, 860.0] + rgb(3.7))
+  let ridge = 1.0 - smoothstep(0.025, 0.24, abs(lock - 0.52))
+  let fibre = smoothstep(0.28, 0.76, strand)
+  let crest = 0.62 * ridge + 0.38 * fibre
+  let tip = smoothstep(0.50, 0.87, crest)
+  let t = normalize(flow - n * dot(n, flow) + rgb(0.00001))
+  let b = cross(n, t)
+  let lean = b * ((lock - 0.5) * 1.2 + (strand - 0.5) * 0.6)
+  let c = colour * mix(1.65, 0.75, wet) * (0.18 + 1.72 * crest) + rgb(tip * (0.019 + 0.017 * (1.0 - wet)))
+  hair(c, t + b * ((bend - 0.5) * 0.65 + (strand - 0.5) * 0.22), lean, tip, wet, normalize(sun))
+}
+
+pub fn pelt_seams(q: rgb, n: rgb, flow: rgb, colour: rgb, wet: f, sun: rgb) -> Bsdf {
+  let bend = vnoise(q * 51.0)
+  let u = [q.x, q.y + 0.19 * q.x + 0.005 * bend, q.z + 0.003 * bend]
+  let lock = vnoise(u * [70.0, 320.0, 320.0])
+  let strand = vnoise(u * [145.0, 860.0, 860.0] + rgb(3.7))
+  let ridge = smoothstep(0.02, 0.18, abs(lock - 0.51))
+  let fibre = smoothstep(0.28, 0.76, strand)
+  let crest = 0.62 * ridge + 0.38 * fibre
+  let tip = smoothstep(0.50, 0.87, crest)
+  let t = normalize(flow - n * dot(n, flow) + rgb(0.00001))
+  let b = cross(n, t)
+  let lean = b * ((lock - 0.5) * 1.2 + (strand - 0.5) * 0.6)
+  let c = colour * mix(1.65, 0.75, wet) * (0.18 + 1.72 * crest) + rgb(tip * (0.019 + 0.017 * (1.0 - wet)))
+  hair(c, t + b * ((bend - 0.5) * 0.65 + (strand - 0.5) * 0.22), lean, tip, wet, normalize(sun))
+}

@@ -1,0 +1,116 @@
+use stdlib::noise::value::{vnoise}
+
+lobe hair(c: rgb, tangent: rgb, tilt: rgb, tip: f, wet: f, sun: rgb, n: rgb, v: rgb, l: rgb) {
+  if dot(l, l) < 0.5 { return v4(rgb(0.0), 1.0) }
+  let m = normalize(n + tilt)
+  let t = normalize(tangent - dot(tangent, m) * m + rgb(0.00001))
+  let h = normalize(v + l + rgb(0.00001))
+  let nl = max(dot(m, l), 0.0)
+  let wrap = max(dot(m, l) + 0.28, 0.0) / 1.6384
+  let angle = dot(t, h)
+  let pale = exp(-90.0 * (angle + 0.13) * (angle + 0.13))
+  let amber = exp(-16.0 * (angle - 0.20) * (angle - 0.20))
+  let sunlit = step(0.995, dot(l, sun)) * nl
+  let rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0)
+  v4(c * (0.31831 * wrap + rim * wrap * (0.35 - 0.20 * wet)) + sunlit * tip * (rgb(pale * (0.015 + 0.065 * wet)) + sqrt(c) * (0.045 * amber)), 1.0)
+}
+
+# q is local metres, grain along +x. flow is its root-to-tip direction in world space.
+pub fn pelt_grizzle(q: rgb, n: rgb, flow: rgb, colour: rgb, wet: f, sun: rgb) -> Bsdf {
+  # A cell spans one lock across the coat and one growth interval along it.
+  # The angular seam sits underneath. The lane count is integral around a turn.
+  let radius = length([q.y, q.z])
+  let turn = atan2(q.z, q.y + 0.000001) / 6.2831853
+  let bend = vnoise(q * 48.0)
+  let lanes = 138.0
+  let lane = turn * lanes + 1.15 * bend + 0.55 * sin(q.x * 72.0 + turn * 12.56637)
+  let i = floor(lane)
+  let along = -q.x * 62.0 + 0.82 * vnoise([i * 3.71, 2.7, 1.5])
+  let age = along - floor(along)
+  let seed = vnoise([i * 2.1, floor(along) * 2.7, 8.4])
+  let crosswise = lane - i - 0.5 + (seed - 0.5) * (0.18 + 0.42 * age)
+  let width = 0.08 + 0.38 * (1.0 - age)
+  let side = abs(crosswise) / width
+  let ridge = (1.0 - smoothstep(0.25, 1.1, side)) * smoothstep(0.0, 0.20, age) * (1.0 - smoothstep(0.78, 1.0, age))
+  let u = [q.x, q.y + 0.012 * bend + 0.27 * q.x, q.z + 0.009 * bend]
+  let strand = vnoise(u * [135.0, 810.0, 810.0])
+  let fibre = smoothstep(0.27, 0.76, strand)
+  let crest = 0.12 * ridge + 0.88 * fibre
+  let tip = smoothstep(0.47, 0.79, crest) * (0.55 + 0.45 * age)
+  let t = normalize(flow - n * dot(n, flow) + rgb(0.00001))
+  let b = cross(n, t)
+  let lean = b * (crosswise * ridge * 0.38 + (strand - 0.5) * 1.1)
+  # Length varies by site. Breaking a bright fibre within a bundle prevents
+  # the thin highlight from joining the next one across a lock.
+  let barber = vnoise(u * [214.0, 171.0, 171.0] + [2.3, 1.0, 1.8])
+  let shaft = smoothstep(0.47, 0.69, strand) * smoothstep(0.22, 0.68, barber)
+  let bleach = shaft * (0.74 + 0.26 * ridge)
+  let c = colour * mix(1.25, 0.50, wet) * (0.37 + 1.32 * crest) + [0.51, 0.45, 0.38] * bleach
+  hair(c, t + b * ((bend - 0.5) * 0.7 + crosswise * ridge), lean, tip, wet, normalize(sun))
+}
+
+pub fn pelt_split(q: rgb, n: rgb, flow: rgb, colour: rgb, wet: f, sun: rgb) -> Bsdf {
+  # A cell spans one lock across the coat and one growth interval along it.
+  # The angular seam sits underneath. The lane count is integral around a turn.
+  let radius = length([q.y, q.z])
+  let turn = atan2(q.z, q.y + 0.000001) / 6.2831853
+  let bend = vnoise(q * 48.0)
+  let lanes = 189.0
+  let lane = turn * lanes + 1.15 * bend + 0.55 * sin(q.x * 72.0 + turn * 12.56637)
+  let i = floor(lane)
+  let along = -q.x * 84.0 + 0.82 * vnoise([i * 3.71, 2.7, 1.5])
+  let age = along - floor(along)
+  let seed = vnoise([i * 2.1, floor(along) * 2.7, 8.4])
+  let crosswise = lane - i - 0.5 + (seed - 0.5) * (0.18 + 0.42 * age)
+  let width = 0.08 + 0.38 * (1.0 - age)
+  let side = abs(crosswise) / width
+  let ridge = (1.0 - smoothstep(0.25, 1.1, side)) * smoothstep(0.0, 0.20, age) * (1.0 - smoothstep(0.78, 1.0, age))
+  let u = [q.x, q.y + 0.012 * bend + 0.27 * q.x, q.z + 0.009 * bend]
+  let strand = vnoise(u * [135.0, 1080.0, 1080.0])
+  let fibre = smoothstep(0.27, 0.76, strand)
+  let crest = 0.12 * ridge + 0.88 * fibre
+  let tip = smoothstep(0.47, 0.79, crest) * (0.55 + 0.45 * age)
+  let t = normalize(flow - n * dot(n, flow) + rgb(0.00001))
+  let b = cross(n, t)
+  let lean = b * (crosswise * ridge * 0.38 + (strand - 0.5) * 1.1)
+  # Length varies by site. Breaking a bright fibre within a bundle prevents
+  # the thin highlight from joining the next one across a lock.
+  let barber = vnoise(u * [214.0, 171.0, 171.0] + [2.3, 1.0, 1.8])
+  let shaft = smoothstep(0.47, 0.69, strand) * smoothstep(0.22, 0.68, barber)
+  let bleach = shaft * (0.74 + 0.26 * ridge)
+  let c = colour * mix(1.25, 0.50, wet) * (0.37 + 1.32 * crest) + [0.51, 0.45, 0.38] * bleach
+  hair(c, t + b * ((bend - 0.5) * 0.7 + crosswise * ridge), lean, tip, wet, normalize(sun))
+}
+
+pub fn pelt_short(q: rgb, n: rgb, flow: rgb, colour: rgb, wet: f, sun: rgb) -> Bsdf {
+  # A cell spans one lock across the coat and one growth interval along it.
+  # The angular seam sits underneath. The lane count is integral around a turn.
+  let radius = length([q.y, q.z])
+  let turn = atan2(q.z, q.y + 0.000001) / 6.2831853
+  let bend = vnoise(q * 48.0)
+  let lanes = 189.0
+  let lane = turn * lanes + 1.15 * bend + 0.55 * sin(q.x * 72.0 + turn * 12.56637)
+  let i = floor(lane)
+  let along = -q.x * 84.0 + 0.82 * vnoise([i * 3.71, 2.7, 1.5])
+  let age = along - floor(along)
+  let seed = vnoise([i * 2.1, floor(along) * 2.7, 8.4])
+  let crosswise = lane - i - 0.5 + (seed - 0.5) * (0.18 + 0.42 * age)
+  let width = 0.08 + 0.38 * (1.0 - age)
+  let side = abs(crosswise) / width
+  let ridge = (1.0 - smoothstep(0.25, 1.1, side)) * smoothstep(0.0, 0.20, age) * (1.0 - smoothstep(0.78, 1.0, age))
+  let u = [q.x, q.y + 0.012 * bend + 0.27 * q.x, q.z + 0.009 * bend]
+  let strand = vnoise(u * [235.0, 1080.0, 1080.0])
+  let fibre = smoothstep(0.27, 0.76, strand)
+  let crest = 0.12 * ridge + 0.88 * fibre
+  let tip = smoothstep(0.47, 0.79, crest) * (0.55 + 0.45 * age)
+  let t = normalize(flow - n * dot(n, flow) + rgb(0.00001))
+  let b = cross(n, t)
+  let lean = b * (crosswise * ridge * 0.38 + (strand - 0.5) * 1.1)
+  # Length varies by site. Breaking a bright fibre within a bundle prevents
+  # the thin highlight from joining the next one across a lock.
+  let barber = vnoise(u * [214.0, 171.0, 171.0] + [2.3, 1.0, 1.8])
+  let shaft = smoothstep(0.47, 0.69, strand) * smoothstep(0.22, 0.68, barber)
+  let bleach = shaft * (0.74 + 0.26 * ridge)
+  let c = colour * mix(1.25, 0.50, wet) * (0.37 + 1.32 * crest) + [0.51, 0.45, 0.38] * bleach
+  hair(c, t + b * ((bend - 0.5) * 0.7 + crosswise * ridge), lean, tip, wet, normalize(sun))
+}
