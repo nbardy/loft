@@ -1,0 +1,18 @@
+# MASK T2 front
+# parent: r05/w01_lit_front
+use self::heron::{heron, HeronCloak, HeronHead, HeronLeg, HeronStole, HeronBell, HeronWeight, Post, Marsh, Snag, dusk, bleach}
+use stdlib::integrators::direct::{sun_sky}
+
+camera View { eye: [0.875, 0.300, 0.000]@World, at: [0.000, 0.300, 0.0]@World, fov: 40.0deg }
+build {
+  heron(place([0.0, 0.16, 0.0]@World), 0.6rad, 1.35rad, 0.2, 0.7, 0.15, 0.9, 0.3, 1.3, 0.0, 1.0, 0.0, 1.0)
+}
+schedule Main {
+  use_camera(View)
+  cull_indirect(HeronCloak, HeronHead, HeronLeg, HeronStole, HeronBell, HeronWeight)
+  render_bundle(Vis64) { draw_indirect(HeronCloak, HeronHead, HeronLeg, HeronStole, HeronBell, HeronWeight) }
+  find_shadow_map(HeronCloak, HeronHead, HeronStole, HeronWeight, size: 512)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [-0.781, 0.301, -0.547])
+  tonemap_aces(ColorHdr, sky: bleach)
+}

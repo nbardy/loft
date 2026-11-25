@@ -2,7 +2,7 @@
 # (cloak, head and neck, leg, stole, bell, ten weights), each with its own tight bound, so a ray only pays for the part it
 # meets (round 4 showed one big kind cost 340 ms a frame). Fig is the figure's own space: x forward, y up from the post
 # top, z to her left; the pose is `place(top_of_post, yaw)`.
-use stdlib::sdf::solid::{smin, round_cone, sphere, box_sdf}
+use stdlib::sdf::solid::{smin, round_cone, sphere, box_sdf, capsule}
 use stdlib::geometry::analytic::{ray_ground}
 use stdlib::materials::bsdf::{lambert, sheen, ggx, emit_lobe}
 use stdlib::noise::value::{vnoise, fbm2, hash3}
@@ -23,6 +23,12 @@ fn rc(q: rgb, a: rgb, b: rgb, ra: f, rb: f) -> f {
   round_cone([q.x, q.y, q.z]@World, [a.x, a.y, a.z]@World, [b.x, b.y, b.z]@World, ra, rb)
 }
 
+# A capsule (exact distance, Lipschitz 1) between two points of a local frame. The figure uses these instead of round cones:
+# the derived Lipschitz bound of round_cone is 2.15 and the march takes that many more steps (r06: 85 to 146 ms a frame).
+fn cap(q: rgb, a: rgb, b: rgb, r: f) -> f {
+  capsule([q.x, q.y, q.z]@World, [a.x, a.y, a.z]@World, [b.x, b.y, b.z]@World, r)
+}
+
 fn head_c(rise: f, stoop: f) -> rgb = [0.030 + 0.022 * stoop, 0.310 + rise, 0.0]
 
 # The neck: a cubic from the shoulder to the head whose control points make an S (curl is its depth).
@@ -36,8 +42,8 @@ fn neck_at(rise: f, stoop: f, curl: f, t: f) -> rgb {
   p0 * (u * u * u) + p1 * (3.0 * u * u * t) + p2 * (3.0 * u * t * t) + hc * (t * t * t)
 }
 
-# A torn hem: two scales of pointed tatters, up to 3 cm long.
-fn hem_y(q: rgb) -> f = 0.088 + 0.010 * (1.0 - abs(sin(q.z * 46.0 + q.x * 28.0))) + 0.016 * (1.0 - abs(sin(q.z * 19.0 + q.x * 13.0 + 1.3)))
+# The hem is a straight line; the torn felt is sixteen separate strips (HeronTatter rows), because a sawtooth in the field
+# raises its Lipschitz bound, and so the march cost, for the whole cloak.
 
 # Tabard geometry as plain functions of height so the stole and the weights can sit on its surface.
 fn tab_t(y: f) -> f = clamp((y - 0.080) / 0.205, 0.0, 1.0)
@@ -48,27 +54,31 @@ fn tab_cx(sweep: f, y: f) -> f = mix(-0.026 * sweep, -0.002, tab_t(y))
 # hem, so the front and back hang as two panels joined at the shoulders and the body shows between them.
 fn tabard_d(f: rgb, sweep: f, squeeze: f) -> f {
   let tp = [f.x, f.y, f.z * squeeze]
-  let cone = rc(tp, [-0.026 * sweep, 0.080, 0.0], [-0.002, 0.285, 0.0], 0.034 + 0.008 * sweep, 0.029)
-  let sh = el(tp, [-0.004, 0.292, 0.0], [0.040, 0.034, 0.030])
-  let d = smin(cone, sh, 0.02)
+  let low = cap(tp, [-0.026 * sweep, 0.075, 0.0], [-0.012 * sweep - 0.001, 0.170, 0.0], 0.0335 + 0.007 * sweep)
+  let up = cap(tp, [-0.012 * sweep - 0.001, 0.170, 0.0], [-0.002, 0.285, 0.0], 0.030)
+  let sh = length(tp - [-0.004, 0.290, 0.0]) - 0.036
+  let d = smin(smin(low, up, 0.02), sh, 0.02)
   let shell = max(d, -d - 0.007)
   let slot = max(0.031 - abs(f.z), abs(f.y - 0.185) - 0.075)
-  # Vertical tears up from the hem, 2 mm wide, in the lower 6 cm.
-  let tear = max((0.94 - sin(f.z * 53.0 + f.x * 31.0)) * 0.02, f.y - 0.150)
-  max(max(max(shell, 0.0 - slot), 0.0 - tear), hem_y(f) - f.y)
+  max(max(shell, 0.0 - slot), 0.088 - f.y)
 }
 
 # The body under the cloak, and the folded wings that bulge behind the shoulders.
 fn body_d(f: rgb, sweep: f, squeeze: f) -> f {
   let tp = [f.x, f.y, f.z * squeeze]
-  let torso = el(f, [-0.010, 0.205, 0.0], [0.030, 0.085, 0.034])
-  let wing = el(tp, [-0.026 - 0.016 * sweep, 0.240, 0.0], [0.028, 0.075, 0.026])
+  let torso = cap(f, [-0.010, 0.160, 0.0], [-0.010, 0.250, 0.0], 0.031)
+  let wing = cap(tp, [-0.026 - 0.016 * sweep, 0.190, 0.0], [-0.026 - 0.016 * sweep, 0.285, 0.0], 0.026)
   smin(torso, wing, 0.02)
 }
 
 # The cowl: a soft ring of felt where the hood lies round the base of the neck.
-fn cowl_d(f: rgb, cowl: f) -> f =
-  length([length([f.x - 0.004, f.z * 0.8]) - (0.024 + 0.008 * cowl), f.y - 0.302]) - (0.010 + 0.009 * cowl)
+fn cowl_d(f: rgb, cowl: f) -> f {
+  let g = [f.x, f.y, f.z * 0.85]
+  let a = cap(g, [0.004, 0.292, 0.0], [0.004, 0.296, 0.0], 0.030 + 0.007 * cowl)
+  let b = cap(g, [0.005, 0.306, 0.0], [0.005, 0.310, 0.0], 0.022 + 0.006 * cowl)
+  let c = cap(g, [0.006, 0.322, 0.0], [0.006, 0.326, 0.0], 0.016 + 0.004 * cowl)
+  smin(smin(a, b, 0.012), c, 0.012)
+}
 
 fn cloak_d(f: rgb, sweep: f, squeeze: f, cowl: f) -> f =
   min(min(tabard_d(f, sweep, squeeze), body_d(f, sweep, squeeze)), cowl_d(f, cowl))
@@ -83,8 +93,7 @@ fn stole_d(f: rgb, sweep: f) -> f {
   # The felt's front edge slants 0.02 forward per metre of drop with no sweep and 0.073 backward with full sweep.
   let u = f.x - (xa + (0.292 - f.y) * (0.020 - 0.093 * sweep))
   let q = [u, f.y - 0.196, f.z - 0.030]
-  let k = abs(q) - [0.0010, 0.0945, 0.0070]
-  length(max(k, rgb(0.0))) + min(max(k.x, max(k.y, k.z)), 0.0) - 0.0015
+  box_sdf([q.x, q.y, q.z]@World - [0.0, 0.0, 0.0]@World, [0.0010, 0.0945, 0.0070]) - 0.0015
 }
 
 # Where lead weight i hangs: round the hem, 4 mm below it (a build-time helper).
@@ -92,27 +101,41 @@ fn weight_at(sweep: f, squeeze: f, i: u) -> rgb {
   let th = 0.6283 * f32(i) + 0.31
   let cx = tab_cx(sweep, 0.088)
   let r = tab_r(sweep, 0.088)
-  let w = [cx + r * cos(th), 0.0, r * sin(th) / squeeze]
-  [w.x, hem_y(w) - 0.004, w.z]
+  [cx + r * cos(th), 0.083, r * sin(th) / squeeze]
+}
+
+# Strip j of torn felt: from the hem outward and down, 1.8 to 3.4 cm long (a build-time helper: the two ends of a capsule).
+fn tatter_top(sweep: f, squeeze: f, j: u) -> rgb {
+  let th = 0.3927 * f32(j) + 0.05
+  let cx = tab_cx(sweep, 0.088)
+  let r = tab_r(sweep, 0.088)
+  [cx + r * cos(th), 0.091, r * sin(th) / squeeze]
+}
+fn tatter_tip(sweep: f, squeeze: f, j: u) -> rgb {
+  let th = 0.3927 * f32(j) + 0.05
+  let len = 0.018 + 0.016 * (0.5 + 0.5 * sin(f32(j) * 2.7))
+  let top = tatter_top(sweep, squeeze, j)
+  [top.x + 0.004 * cos(th), top.y - len, top.z + 0.004 * sin(th) / squeeze]
 }
 
 # The bell: a cord from the hem past the post to a bronze bell whose lip just touches the water (y = -0.16).
 fn bell_d(f: rgb) -> f {
-  let cord = rc(f, [0.012, 0.092, 0.050], [0.012, -0.118, 0.075], 0.0016, 0.0016)
-  let body = rc(f, [0.012, -0.121, 0.075], [0.012, -0.153, 0.075], 0.0050, 0.0125)
-  let lip = length([length([f.x - 0.012, f.z - 0.075]) - 0.0125, f.y + 0.155]) - 0.0024
-  min(cord, min(body, lip))
+  let cord = cap(f, [0.012, 0.092, 0.050], [0.012, -0.118, 0.075], 0.0016)
+  let b1 = cap(f, [0.012, -0.122, 0.075], [0.012, -0.128, 0.075], 0.0050)
+  let b2 = cap(f, [0.012, -0.136, 0.075], [0.012, -0.141, 0.075], 0.0090)
+  let b3 = cap(f, [0.012, -0.149, 0.075], [0.012, -0.152, 0.075], 0.0122)
+  min(cord, smin(smin(b1, b2, 0.004), b3, 0.004))
 }
 
 fn leg(q: rgb) -> f {
-  var d = rc(q, [0.0, 0.140, 0.0], [-0.008, 0.058, 0.0], 0.0075, 0.0062)
+  var d = cap(q, [0.0, 0.140, 0.0], [-0.008, 0.058, 0.0], 0.0070)
   d = min(d, length(q - [-0.008, 0.058, 0.0]) - 0.0090)
-  d = min(d, rc(q, [-0.008, 0.058, 0.0], [0.010, 0.0065, 0.0], 0.0058, 0.0048))
+  d = min(d, cap(q, [-0.008, 0.058, 0.0], [0.010, 0.0065, 0.0], 0.0052))
   for i in 0..3 {
     let th = (f32(i) - 1.0) * 0.5
-    d = min(d, rc(q, [0.010, 0.005, 0.0], [0.010 + 0.040 * cos(th), 0.0025, 0.040 * sin(th)], 0.0045, 0.0024))
+    d = min(d, cap(q, [0.010, 0.005, 0.0], [0.010 + 0.040 * cos(th), 0.0025, 0.040 * sin(th)], 0.0038))
   }
-  min(d, rc(q, [0.010, 0.005, 0.0], [-0.016, 0.0025, 0.0], 0.0036, 0.0020))
+  min(d, cap(q, [0.010, 0.005, 0.0], [-0.016, 0.0025, 0.0], 0.0034))
 }
 
 
@@ -123,11 +146,18 @@ fn head(hq: rgb, yq: rgb, kind: f) -> f {
   let w1 = step(0.5, kind) * (1.0 - step(1.5, kind))
   let w2 = step(1.5, kind)
   let hz = [hq.x, hq.y, abs(hq.z)]
-  let skull = el(hq, [0.0, 0.0, 0.0], [0.034, 0.021, 0.022])
-  let brow = el(hz, [0.010, 0.010, 0.011], [0.011 + 0.004 * w2, 0.0065 + 0.004 * w2, 0.009 + 0.002 * w2])
-  let hood = el(hq, [-0.012, 0.003, 0.0], [0.034, 0.026, 0.026]) + 1.0 - w1
-  let bill = rc([hq.x, hq.y * 0.72, hq.z], [0.018, 0.0, 0.0], [0.215, 0.0, 0.0], 0.0115, 0.0024)
-  let eye = length(hz - [0.011, 0.004, 0.0170]) - 0.0125
+  let sk = [hq.x, hq.y * 1.05, hq.z]
+  let skull = cap(sk, [-0.014, 0.0, 0.0], [0.012, 0.0, 0.0], 0.0215)
+  let brow = length(hz - [0.010, 0.011, 0.011]) - (0.0090 + 0.004 * w2)
+  let hood = length(hq - [-0.012, 0.003, 0.0]) - 0.030 + 1.0 - w1
+  # The bill: four capsules of falling radius, taller than wide (y is scaled), blended.
+  let bq = [hq.x, hq.y * 0.72, hq.z]
+  let b1 = cap(bq, [0.016, 0.0, 0.0], [0.070, 0.0, 0.0], 0.0115)
+  let b2 = cap(bq, [0.070, 0.0, 0.0], [0.125, 0.0, 0.0], 0.0086)
+  let b3 = cap(bq, [0.125, 0.0, 0.0], [0.170, 0.0, 0.0], 0.0058)
+  let b4 = cap(bq, [0.170, 0.0, 0.0], [0.215, 0.0, 0.0], 0.0030)
+  let bill = smin(smin(b1, b2, 0.006), smin(b3, b4, 0.004), 0.006)
+  let eye = length(hz - [0.011, 0.004, 0.0145]) - 0.0105
   var d = min(smin(smin(smin(skull, brow, 0.01), hood, 0.012), bill, 0.012), eye)
   let zq = [yq.x, yq.y, abs(yq.z)]
   let k = 1.0 - 0.4 * w2
@@ -137,11 +167,9 @@ fn head(hq: rgb, yq: rgb, kind: f) -> f {
   let w3p = [-0.090 * k, -0.022 * k, 0.018]
   let w4p = [-0.105 * k, -0.066 * k, 0.020]
   let w5p = [-0.110 * k, -0.110 * k, 0.021]
-  let zr = [zq.x, zq.y, zq.z * 1.0]
-  d = min(d, min(rc(zr, o, w1p, 0.0075, 0.0065), min(rc(zr, w1p, w2p, 0.0065, 0.0052), min(rc(zr, w2p, w3p, 0.0052, 0.0038), min(rc(zr, w3p, w4p, 0.0038, 0.0022), rc(zr, w4p, w5p, 0.0022, 0.0009))))))
+  d = min(d, min(cap(zq, o, w1p, 0.0070), min(cap(zq, w1p, w2p, 0.0058), min(cap(zq, w2p, w3p, 0.0045), min(cap(zq, w3p, w4p, 0.0030), cap(zq, w4p, w5p, 0.0016))))))
   d
 }
-
 
 # Neck, head, beak and plumes in one kind: they blend into each other.
 fn head_d(f: rgb, hq: rgb, yq: rgb, rise: f, stoop: f, curl: f, kind: f) -> f {
@@ -149,7 +177,7 @@ fn head_d(f: rgb, hq: rgb, yq: rgb, rise: f, stoop: f, curl: f, kind: f) -> f {
   for i in 0..7 {
     let t0 = f32(i) / 7.0
     let t1 = f32(i + 1) / 7.0
-    d = smin(d, rc(f, neck_at(rise, stoop, curl, t0), neck_at(rise, stoop, curl, t1), mix(0.0200, 0.0135, t0), mix(0.0200, 0.0135, t1)), 0.008)
+    d = smin(d, cap(f, neck_at(rise, stoop, curl, t0), neck_at(rise, stoop, curl, t1), mix(0.0200, 0.0135, 0.5 * (t0 + t1))), 0.008)
   }
   smin(d, head(hq, yq, kind), 0.006)
 }
@@ -196,7 +224,7 @@ fn albedo_of(part: f, f: rgb, hq: rgb, tex: f) -> rgb {
   c = select(c, [0.52, 0.33, 0.14], is(part, BRONZE))
   c = select(c, [0.34, 0.07, 0.06], is(part, STOLE))
   c = select(c, [0.05, 0.06, 0.08], is(part, PLUME))
-  let pupil = length([hz.x - 0.011, hz.y - 0.004]) < 0.0055 && hz.z > 0.0235
+  let pupil = length([hz.x - 0.011, hz.y - 0.004]) < 0.0046 && hz.z > 0.0200
   c = select(c, [0.90, 0.74, 0.20], is(part, IRIS))
   c = select(c, [0.02, 0.02, 0.02], is(part, IRIS) && pupil)
   c = select(c, c * 0.55, is(part, BEAK) && hq.x > 0.17)
@@ -299,7 +327,7 @@ pub kind HeronHead @World (
     part = select(part, PLUME, yq.x < -0.022 && !on_axis)
     part = select(part, PLUME, hq.y > 0.008 && hq.x < 0.020)
     part = select(part, BEAK, hq.x > 0.040 && on_axis)
-    part = select(part, IRIS, length(hz - [0.011, 0.004, 0.0170]) < 0.0125 + 0.0012)
+    part = select(part, IRIS, length(hz - [0.011, 0.004, 0.0145]) < 0.0105 + 0.0012)
     shade(part, f, hq, tex, view, mask)
   }
 }
@@ -319,6 +347,11 @@ pub kind HeronBell @World (pose: xf@Fig>World, tex: f in 0.0..1.0, view: f in 0.
   material(p, n) = shade(BRONZE, coords(inv(pose) * p), rgb(0.0), tex, view, mask)
 }
 
+pub kind HeronTatter @World (a: p3@World, b: p3@World, tex: f in 0.0..1.0, view: f in 0.0..2.0, mask: f in 0.0..1.0) {
+  trace(p) = capsule(p, a, b, 0.0034)
+  material(p, n) = shade(FELT, coords(p), rgb(0.0), tex, view, mask)
+}
+
 pub kind HeronWeight @World (at: p3@World, tex: f in 0.0..1.0, view: f in 0.0..2.0, mask: f in 0.0..1.0) {
   trace(p) = sphere(p - at, 0.0048)
   material(p, n) = shade(LEAD, coords(p), rgb(0.0), tex, view, mask)
@@ -335,6 +368,11 @@ pub build fn heron(pose: xf@Fig>World, look: rad, pitch: rad, sweep: f, squeeze:
     let w = weight_at(sweep, squeeze, i)
     emit HeronWeight(at: pose * [w.x, w.y, w.z]@Fig, tex: tex, view: view, mask: mask)
   }
+  build for j in 0..16 {
+    let a = tatter_top(sweep, squeeze, j)
+    let b = tatter_tip(sweep, squeeze, j)
+    emit HeronTatter(a: pose * [a.x, a.y, a.z]@Fig, b: pose * [b.x, b.y, b.z]@Fig, tex: tex, view: view, mask: mask)
+  }
 }
 
 pub kind Post @World (at: p3@World, r: f = 0.034, seed: f = 0.0, tex: f in 0.0..1.0 = 0.0, mask: f = 0.0) {
@@ -342,11 +380,11 @@ pub kind Post @World (at: p3@World, r: f = 0.034, seed: f = 0.0, tex: f in 0.0..
     let q = (p - at).xyz
     let rr = length([q.x, q.z])
     # A trunk that widens toward the water, with a slightly leaning, rotted top and three splinters at the back.
-    let side = rr - (r - 0.05 * q.y) * (1.0 + 0.05 * sin(q.y * 38.0 + seed))
+    let side = rr - (r - 0.05 * q.y)
     var d = max(max(side, q.y - 0.0), -q.y - 0.35)
-    d = min(d, rc(q, [-0.030, -0.02, 0.020], [-0.034, 0.050, 0.016], 0.011, 0.003))
-    d = min(d, rc(q, [-0.020, -0.02, -0.030], [-0.026, 0.026, -0.036], 0.010, 0.003))
-    d = min(d, rc(q, [0.018, -0.02, -0.040], [0.012, 0.014, -0.044], 0.009, 0.003))
+    d = min(d, cap(q, [-0.030, -0.02, 0.020], [-0.034, 0.048, 0.016], 0.008))
+    d = min(d, cap(q, [-0.020, -0.02, -0.030], [-0.026, 0.026, -0.036], 0.007))
+    d = min(d, cap(q, [0.018, -0.02, -0.040], [0.012, 0.014, -0.044], 0.006))
     d
   }
   material(p, n) {
@@ -366,22 +404,21 @@ pub kind Marsh @World (tex: f in 0.0..1.0 = 0.0) {
     let q = (p - [0.0, 0.0, 0.0]@World).xyz
     let patch = fbm2([q.x * 6.0, 0.0, q.z * 6.0])
     let black = mix([0.016, 0.030, 0.034], [0.030, 0.045, 0.040], patch)
-    ggx(mix(WATER_CLAY, black, tex), 0.45, 0.0)
+    ggx(mix(WATER_CLAY, black, tex), 0.78, 0.0)
   }
 }
 
 # A distant broken post. fog (0 near, 1 far) pulls it toward the mist so it recedes without a volume.
-pub kind Snag @World (at: p3@World, r: f = 0.045, h: f = 0.30, lean: f = 0.0, fog: f in 0.0..1.0 = 0.5) {
+pub kind Snag @World (at: p3@World, r: f = 0.045, h: f in 0.05..1.0 = 0.30, lean: f = 0.0, fog: f in 0.0..1.0 = 0.5) {
   trace(p) {
     let q = (p - at).xyz
     let rr = length([q.x - lean * q.y, q.z])
-    let top = h - 0.05 * abs(sin(q.x * 31.0 + q.z * 17.0))
-    max(max(rr - r, q.y - top), -q.y - 0.3)
+    max(max(rr - r * (1.0 - 0.35 * clamp(q.y / h, 0.0, 1.0)), min(q.y - h + 0.5 * q.x, q.y - h - 0.35 * q.x + 0.02)), -q.y - 0.3)
   }
   material(p, n) {
     let q = (p - at).xyz
     let wood = [0.10, 0.08, 0.065] * (0.7 + 0.6 * vnoise([q.x * 60.0, q.y * 6.0, q.z * 60.0]))
-    lambert(wood * (1.0 - fog)) + emit_lobe(MIST * (0.55 * fog))
+    lambert(wood * (1.0 - fog)) + emit_lobe(MIST * (0.30 * fog))
   }
 }
 

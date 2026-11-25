@@ -187,3 +187,72 @@ Prediction (before the sheet):
    feathers show tile rows only in the close-up.
 5. Neck curl 1.6 reads as an S in the side view at the cost of a wider silhouette: h:w drops from about 3.4 to 3.1.
 6. Mask h:w with the bell excluded: S1 about 2.9, neck variant about 2.7.
+
+### r05 outcome (view/r05.webp; frame times 150 to 173 ms)
+1. Frame time: wrong on both sides of my 65/35 bet. Splitting halved the cost (350 to 150-173 ms) but did not reach 40 to 90.
+   The cost is the same for the wide tiles, the close-ups and the masks (no water, post, snags): so it does not scale with pixels
+   covered by the figure and is not the environment. Suspect: the 1024 shadow map (a constant number of rays through the figure's
+   kinds). r06 measures it.
+2. Face: reads in the close-up but the iris radius 0.0125 sits proud like headphones: reduced to 0.0105 and sunk in r06.
+3. Rim light: yes on the beak, neck and plumes in the low-sun tiles; the sun-behind tile (w07) gives a halo and a lit water patch.
+   The front faces are dark blue-grey, as predicted. The cloak is too dark at 400 px to read its folds.
+4. Highlights: none above 0.8 on the figure; the water has a bright sun streak in the front tile (w01) and a bright gradient
+   where the low sun meets it, more than 30 px above 0.8: the water must be roughened or darkened (ggx 0.45 is too glossy for black water).
+5. Neck curl 1.6: the S still does not read (the neck is hidden behind the beak and cowl); silhouette h:w fell from 2.52 to 2.46.
+6. Masks with the bell removed from the measurement: S1 2.52, neck variant 2.46 (predicted 2.9 and 2.7): the CPU scan overstated by
+   about 15%. At 200 px it is a stork with a hammer head, not an exclamation mark. Only the more upright T2 (CPU 4.3, expect about 3.6) can pass.
+6b. New: the snags are flat pale slabs (a fog emission of 0.55 times 0.55 swamps the wood): darker, tapered, jagged tops in r06.
+Wanted but not yet: felt folds are not visible at this distance; the stole reads (red) in every front tile; the bell and cord read.
+
+r05/w00..w02 lit S1: kept as the first lit look (parent of T2). w03 close head: kept as the face check (eyes too big). w04 close hem: kept (weights,
+tatters, leg and bell read; the post top is a flat cap, wants splinters). w05, w06, w07 sun variants: w05 (low sun behind-left) kept as the best
+light; w06 (key from the front) rejected: flat, no rim; w07 (behind) kept as an option for the final hero. w08, w09 neck variants: rejected, no gain.
+w10, w11 masks: kept as measurement.
+
+## r06: frame-time again (shadow map) and the upright T2
+
+Perf tiles on one pose: x00 shadow 1024, x01 512, x02 256, x03 none, x04 only the cloak casts (512), x05 figure without stole, bell,
+weights (512). Design tiles: T2 upright (sweep 0.2, stoop 0.3, beak 77 deg, neck rise 0.15, squeeze 0.7), eye sunk, flatter cowl,
+snags darker and tapered, as lit side, front, three quarter, head close-up and two masks.
+Prediction:
+1. If the shadow map is the constant cost: x03 (none) under 70 ms, x01 about half of x00 minus the base, x02 near x03. If not, all six
+   within 10% of 165 ms and the cost is the kinds' own march (then L and the thin details are the lever, next round).
+2. x05 saves little (under 15 ms) because the stole, bell and weights have tiny bounds now.
+3. Masks h:w: T2 side about 3.6, front about 3.8 (CPU 4.3 and 3.9 scaled by 0.84 and 0.97). Both over 3.
+4. The head close-up shows the eye as a bead with a pupil, not headphones.
+
+### r06 outcome (view/r06.webp)
+Frame times: shadow map 1024: 146 ms; 512: 102; 256: 103; none: 85; only the cloak casts (512): 100; figure without stole, bell, weights
+(512): 102; the T2 design tiles 100 to 106; masks 125 (side) and 91 (front).
+1. Shadow map: right that it is a constant cost, wrong about its size: 1024 costs 44 ms more than 512, but 512 and 256 are the same, and
+   the figure without a shadow map still takes 85 ms. Use 512.
+2. x05 (no stole, bell, weights) saved 0 ms (predicted under 15): right, and it confirms the remaining cost is the cloak, head, leg kinds' own
+   march, not the small parts. The only lever left is the Lipschitz bound: the derived L was 2.9 (cloak), 2.15 (head: round cones), and
+   every extra step is a multiple of it. r07 replaces every round cone and ellipsoid with exact capsules and spheres (L 1.0 to 1.05 for every kind
+   except none above 1.06 apart from the snags 1.5) and moves the sawtooth hem out of the cloak field into 16 separate torn strips.
+3. Masks h:w with the bell excluded: T2 side 3.18, front 3.29 (predicted 3.6 and 3.8, CPU 4.3 and 3.9: it is 12 to 25% under the CPU scan again).
+   Both pass 3 for the first time. At 200 px it is a pillar with a long bill and ribbons: the exclamation mark, though the head is a white tube.
+4. The eye is a bead in the close-up (headphones fixed). Looking at x09: the top-hat cowl and a very long white head+neck tube with a bone bill
+   read better as "judge" than r05, but the cowl is a chimney pot: replaced by a conical collar in r07.
+5. Snags are now dark grey tapered slabs: still flat, wanting broken tops (r07 gives a V cut) and more mist between them and the camera.
+6. The wide-sun water streak in x07 (front) is gone from 400 px view only because the water roughness went from 0.45 to 0.78 after this round was
+   made? No: r06's module still has 0.45 (the change came after the snapshot). The streak persists in x07; r07 has 0.78.
+
+r06/x00..x05: measurement, kept as the numbers. r06/x06 T2 side, x07 front, x08 q3: kept as the pose to carry (T2) while S1 is retired.
+r06/x09 head: kept. r06/x10, x11 masks: kept.
+
+## r07: channel sheet (T2, capsule-only field)
+
+T2 shown four ways: side, three quarter, head close-up, hem close-up; each as the final picture, as flat roughness (view 1) and as the flat
+part mask (view 2). The sheet runs with SHEET_AOVS=albedo,normal, so the renderer's base colour and normal appear beside every tile; the
+roughness and mask tiles are my own flat emitted colours, built from the same channel functions as the lit material (`rough_of`, `mask_color`),
+which feed ggx (albedo, rough, metal) and sheen (albedo * fuzz).
+Other changes in this snapshot: every field part is a capsule, sphere or box (derived L 1.0 to 1.05 per kind, snags 1.5), the hem is a straight
+line with 16 `HeronTatter` strip rows, a conical felt collar replaces the donut cowl, water roughness 0.78, snag tops cut in a V.
+Prediction:
+1. Frame time 25 to 55 ms per tile (L from 2.2 to 1.05 means roughly half the marching steps; the shadow map and the fixed passes keep a floor near 20 ms).
+2. The part mask shows felt (grey), feather (blue, only in the side openings), leg (green), beak (yellow), lead (white dots on the hem),
+   bronze (orange bell), stole (red), iris (cyan) and plumes (violet), neck and face feathers pink; the 16 tatter strips are grey like the felt.
+3. Roughness: felt and stole near white (0.95), feathers mid grey, beak and bell darker, with the beak's top edge line visibly darker (0.30).
+4. In the normal view the tabard shell shows the cylindrical shading and the slots; the hem is now straight with strips hanging from it.
+5. The final picture has no highlight above 0.8 on the figure; the water is duller than r05's.
