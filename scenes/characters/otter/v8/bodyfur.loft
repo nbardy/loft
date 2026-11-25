@@ -1,0 +1,209 @@
+# bodyfur: dry fur over every place the hide shows (legs, feet, forearms and paws, the chest in the open coat, the throat, the
+# tail), by the whisker study's cheap method: ONE ROW PER CHART CELL (its `Patch`, the study's b_patch coat), each row holding
+# a few clumps of 5 to 20 strands that lean together. Copied from boss-whiskers lib/coat.loft (the strand frame, the clump
+# hashes, the Patch kind's visible/material loops) with these changes: still (no time, no body fall, no spring kicks); the chart
+# is made of primitive surfaces of the otter (cones for limbs and tail, ellipsoid caps for feet, paws, chest, throat) instead of
+# the ball's field; the comb direction, the tint and the tip scale are columns of the row (the ball had one fixed comb direction).
+# The coat and the other costume are not furred.
+use self::furfibre::{fibre}
+use stdlib::geometry::analytic::{ray_round_cone, ray_capsule, hit_min}
+
+const SunC = [-0.70, 0.32, -0.30]
+const MAXC = 5
+const MAXK = 20
+
+fn hash(a: f, b: f, k: f) -> f = fract(sin(a * 12.9898 + b * 78.233 + k * 4.581) * 43758.5453)
+
+# One chart cell as three vectors: r0 = (root, clump count), d0 = (dx, seed), d1 = (dv, clump length); the normal is dv x dx.
+fn cell_n(d0: v4, d1: v4) -> rgb = normalize(cross(d1.xyz, d0.xyz) + rgb(0.0000000001))
+fn cz(d0: v4, c: f) -> f = c + d0.w * 1.728
+fn site_of(r0: v4, d0: v4, d1: v4, z: f) -> rgb = r0.xyz + d0.xyz * (hash(z, 2.0, 1.0) - 0.5) + d1.xyz * (hash(z, 3.0, 2.0) - 0.5)
+# The strands of a clump lean along `fl` (the comb direction of the row), standing 0.55 to 0.9 off the hide.
+fn lean_of(nn: rgb, fl: rgb, z: f) -> rgb {
+  let comb = fl - nn * dot(nn, fl)
+  normalize(comb + nn * (0.55 + 0.35 * hash(z, 4.0, 3.0)))
+}
+fn count_of(z: f) -> f = 5.0 + floor(hash(z, 5.0, 4.0) * 15.99)
+fn clump_len(d1: v4, z: f) -> f = d1.w * (0.75 + 0.5 * hash(z, 6.0, 5.0))
+fn clump_tint(tint: rgb, z: f) -> rgb = tint * (0.7 + 0.6 * hash(z, 7.0, 6.0))
+
+# Strand k of clump z as a frame: origin = its root, tangent = root to tip (a straight cone with the rest curl at the tip).
+fn strand_ab(r0: v4, d0: v4, d1: v4, fl: rgb, z: f, k: f) -> frame@World {
+  let nn = cell_n(d0, d1)
+  let lean = lean_of(nn, fl, z)
+  let t1 = normalize(cross(nn, lean) + rgb(0.0000001))
+  let t2 = cross(nn, t1)
+  let count = count_of(z)
+  let lc = clump_len(d1, z)
+  let ang = k * 2.39996
+  let spread = 0.0035 * sqrt((k + 0.5) / count)
+  let cs = t1 * cos(ang) + t2 * sin(ang)
+  let rootk = site_of(r0, d0, d1, z) + cs * spread - nn * 0.0006
+  let hk = hash(z, k, 9.0)
+  let dk = normalize(lean + cs * (0.35 * spread / 0.0035 * (0.5 + hk)) * 0.5 + nn * (0.2 * (hk - 0.5)))
+  let lk = lc * (0.82 + 0.3 * hk) * (1.0 - 0.3 * spread / 0.0035)
+  let drop = normalize(rgb(0.0, -1.0, 0.0) - dk * dot(dk, rgb(0.0, -1.0, 0.0)) + rgb(0.0000001))
+  let curv = drop * (0.25 + 0.25 * hk)
+  let ab = (dk + curv * 0.5) * lk
+  let zero = [0]@World
+  frame_axes([rootk.x, rootk.y, rootk.z]@World, [ab.x, ab.y, ab.z]@World - zero, [0.0, 0.0, 0.0]@World - zero, [0.0, 0.0, 0.0]@World - zero)
+}
+
+pub kind Patch @World (r0: v4, d0: v4, d1: v4, fl: rgb, tint: rgb, rad: f, tipk: f, chan: f) {
+  visible(ro, rd) {
+    let nn = cell_n(d0, d1)
+    var best = -1.0
+    for c in 0..MAXC {
+      if f32(c) < r0.w {
+        let z = cz(d0, f32(c))
+        let lc = clump_len(d1, z)
+        let site = site_of(r0, d0, d1, z)
+        let tip = site + lean_of(nn, fl, z) * lc
+        let coarse = ray_capsule(ro, rd, [site.x, site.y, site.z]@World, [tip.x, tip.y, tip.z]@World, 0.5 * lc + 0.006)
+        if coarse >= 0.0 {
+          let count = count_of(z)
+          for k in 0..MAXK {
+            if f32(k) < count {
+              let fr = strand_ab(r0, d0, d1, fl, z, f32(k))
+              let hk = hash(z, f32(k), 9.0)
+              best = hit_min(best, ray_round_cone(ro, rd, fr.origin, fr.origin + fr.tangent, rad * (0.8 + 0.4 * hk), rad * 0.08))
+            }
+          }
+        }
+      }
+    }
+    best
+  }
+  trace(p) {
+    let c = r0.xyz
+    length(p - [c.x, c.y, c.z]@World) - (0.014 + 1.1 * d1.w)
+  }
+  material(p, n) {
+    let nn = cell_n(d0, d1)
+    var bd = 1000.0
+    var axis = rgb(1.0, 0.0, 0.0)
+    var uu = 0.0
+    var ct = tint
+    var zid = 0.0
+    for c in 0..MAXC {
+      if f32(c) < r0.w {
+        let z = cz(d0, f32(c))
+        let lc = clump_len(d1, z)
+        let site = site_of(r0, d0, d1, z)
+        if length(p.xyz - site) < 1.3 * lc + 0.01 {
+          let count = count_of(z)
+          for k in 0..MAXK {
+            if f32(k) < count {
+              let fr = strand_ab(r0, d0, d1, fl, z, f32(k))
+              let a = fr.origin.xyz
+              let ab = fr.tangent.xyz
+              let l2 = max(dot(ab, ab), 0.0000001)
+              let w = clamp(dot(p.xyz - a, ab) / l2, 0.0, 1.0)
+              let cp = a + ab * w
+              let dist = length(p.xyz - cp) - rad * (0.8 + 0.4 * hash(z, f32(k), 9.0)) * (1.0 - 0.9 * w)
+              if dist < bd {
+                bd = dist
+                axis = ab / sqrt(l2)
+                uu = w
+                ct = clump_tint(tint, z)
+                zid = z
+              }
+            }
+          }
+        }
+      }
+    }
+    let flow = axis * 0.5 + rgb(0.5)
+    let ids = rgb(fract(zid * 7.13), fract(zid * 3.71 + 0.3), fract(zid * 5.37 + 0.6))
+    let show = select(select(select(select(rgb(0.0), flow, chan > 0.5), rgb(uu), chan > 1.5), ids, chan > 2.5), rgb(0.0), chan > 3.5)
+    fibre(ct * 0.4, ct * tipk, axis, uu, 1.0 - clamp(1.0 - 0.9 * uu, 0.0, 1.0), SunC, [1.0, 0.0, 0.0, 0.0], chan, show, 0.2)
+  }
+}
+
+# One row for a chart cell if the cell's area holds a clump (dens clumps per m2; at most MAXC per row).
+build fn cell(root: p3@World, dx: rgb, dv: rgb, seed: f, fl: rgb, tint: rgb, dens: f, len: f, rad: f, tipk: f, chan: f) {
+  let area = length(cross(dv, dx))
+  let total = min(floor(dens * area + hash(seed, 1.0, 7.0)), 5.0)
+  if total > 0.5 {
+    emit Patch(r0: v4(root.xyz, total), d0: v4(dx, seed), d1: v4(dv, len), fl: fl, tint: tint, rad: rad, tipk: tipk, chan: chan)
+  }
+}
+
+# A cap of an ellipsoid (centre c, orthonormal right-handed axes ax, ay, radii rr along ax, ay and ax x ay), from the pole
+# along ax out to polar angle th_hi, skipping cells lower than ymin.
+build fn cap(c: p3@World, ax: rgb, ay: rgb, rr: rgb, th_hi: f, nth: u, nph: u, ymin: f, fl: rgb, tint: rgb, id: f, dens: f, len: f, rad: f, tipk: f, chan: f) {
+  let az = cross(ax, ay)
+  build for i in 0..nth {
+    build for j in 0..nph {
+      let th = th_hi * (f32(i) + 0.5) / f32(nth)
+      let ph = 6.2831853 * (f32(j) + 0.5) / f32(nph)
+      let e = ax * (rr.x * cos(th)) + ay * (rr.y * sin(th) * cos(ph)) + az * (rr.z * sin(th) * sin(ph))
+      let dth = ax * (0.0 - rr.x * sin(th)) + ay * (rr.y * cos(th) * cos(ph)) + az * (rr.z * cos(th) * sin(ph))
+      let dph = ay * (0.0 - rr.y * sin(th) * sin(ph)) + az * (rr.z * sin(th) * cos(ph))
+      let root = c + [e.x, e.y, e.z]
+      if root.y > ymin {
+        cell(root, dph * (6.2831853 / f32(nph)), dth * (th_hi / f32(nth)), id + f32(i * nph + j), fl, tint, dens, len, rad, tipk, chan)
+      }
+    }
+  }
+}
+
+# A cone segment from a to b (radii ra, rb), from fraction s0 to s1, skipping cells higher than ymax. The comb runs a to b.
+build fn cone(a: p3@World, b: p3@World, ra: f, rb: f, s0: f, s1: f, ns: u, nph: u, ymax: f, tint: rgb, id: f, dens: f, len: f, rad: f, tipk: f, chan: f) {
+  let ab = (b - a).xyz
+  let seg = length(ab)
+  let tg = ab / seg
+  let n1 = normalize(cross(tg, [0.0, 0.0, 1.0]))
+  let n2 = cross(tg, n1)
+  build for i in 0..ns {
+    build for j in 0..nph {
+      let s = s0 + (s1 - s0) * (f32(i) + 0.5) / f32(ns)
+      let ph = 6.2831853 * (f32(j) + 0.5) / f32(nph)
+      let dirn = n1 * cos(ph) + n2 * sin(ph)
+      let r = mix(ra, rb, s)
+      let root = mix(a, b, s) + [dirn.x * r, dirn.y * r, dirn.z * r]
+      let dv = (n2 * cos(ph) - n1 * sin(ph)) * (r * 6.2831853 / f32(nph))
+      if root.y < ymax {
+        cell(root, tg * (seg * (s1 - s0) / f32(ns)), dv, id + f32(i * nph + j), tg, tint, dens, len, rad, tipk, chan)
+      }
+    }
+  }
+}
+
+# Dyes (the r08 fur colours: chocolate, the wet dark of paws and lower legs, the cream of throat and chest). tint = dye * tintk.
+const DLeg = [0.073, 0.054, 0.041]
+const DFoot = [0.060, 0.047, 0.036]
+const DArm = [0.070, 0.045, 0.030]
+const DPaw = [0.050, 0.040, 0.035]
+const DCream = [0.288, 0.263, 0.216]
+const DTail = [0.075, 0.050, 0.033]
+
+# The hide: dens clumps per m2, len clump length (m), rad strand root radius, tintk and tipk the tint and tip scales, chan a channel.
+pub build fn body_fur(pelvis: p3@World, chest: p3@World, hip_l: p3@World, hip_r: p3@World, knee_l: p3@World, knee_r: p3@World,
+    foot_l: p3@World, foot_r: p3@World, elbow_l: p3@World, elbow_r: p3@World, hand_l: p3@World, hand_r: p3@World,
+    t0: p3@World, t1: p3@World, t2: p3@World, t3: p3@World, t4: p3@World, hd: f, dens: f, len: f, rad: f, tintk: f, tipk: f, chan: f) {
+  let up = [0.0, 1.0, 0.0]
+  # legs: thigh and shin, below the hip
+  cone(hip_l, knee_l, 0.052, 0.038, 0.0, 1.0, 6u, 14u, pelvis.y - 0.035, DLeg * tintk, 1000.0, dens, len, rad, tipk, chan)
+  cone(hip_r, knee_r, 0.052, 0.038, 0.0, 1.0, 6u, 14u, pelvis.y - 0.035, DLeg * tintk, 1200.0, dens, len, rad, tipk, chan)
+  cone(knee_l, foot_l + [-0.012, 0.024, 0.0], 0.037, 0.026, 0.0, 1.0, 5u, 12u, 1.0, DLeg * tintk, 1400.0, dens, len, rad, tipk, chan)
+  cone(knee_r, foot_r + [-0.012, 0.024, 0.0], 0.037, 0.026, 0.0, 1.0, 5u, 12u, 1.0, DLeg * tintk, 1500.0, dens, len, rad, tipk, chan)
+  # feet: the upper cap of the sole ellipsoid, turned out 0.45 rad, the comb toward the toes
+  let fl_dir = [0.90045, 0.0, -0.43497]
+  let fr_dir = [0.90045, 0.0, 0.43497]
+  cap(foot_l + [0.0198, 0.0, -0.0096], up, fl_dir, [0.0155, 0.058, 0.036], 1.7, 6u, 14u, foot_l.y - 0.002, fl_dir, DFoot * tintk, 2000.0, dens, len * 0.6, rad, tipk, chan)
+  cap(foot_r + [0.0198, 0.0, 0.0096], up, fr_dir, [0.0155, 0.058, 0.036], 1.7, 6u, 14u, foot_r.y - 0.002, fr_dir, DFoot * tintk, 2200.0, dens, len * 0.6, rad, tipk, chan)
+  # forearms below the cuffs (the cuff ends 0.78 of the way to the hand) and the paws
+  cone(elbow_l, hand_l, 0.021, 0.018, 0.76, 1.0, 3u, 10u, 1.0, DArm * tintk, 3000.0, dens, len, rad, tipk, chan)
+  cone(elbow_r, hand_r, 0.021, 0.018, 0.76, 1.0, 3u, 10u, 1.0, DArm * tintk, 3100.0, dens, len, rad, tipk, chan)
+  cap(hand_l, [1.0, 0.0, 0.0], up, [0.026, 0.021, 0.022], 2.6, 6u, 12u, -1.0, [0.4, -1.0, 0.0], DPaw * tintk, 3200.0, dens, len * 0.6, rad, tipk, chan)
+  cap(hand_r, [1.0, 0.0, 0.0], up, [0.026, 0.021, 0.022], 2.6, 6u, 12u, -1.0, [0.4, -1.0, 0.0], DPaw * tintk, 3300.0, dens, len * 0.6, rad, tipk, chan)
+  # the cream chest in the open coat and the throat under the chin, combed down and back
+  cap(chest, [1.0, 0.0, 0.0], up, [0.046, 0.085, 0.045], 0.8, 5u, 12u, -1.0, [-0.15, -1.0, 0.0], DCream * tintk, 4000.0, dens, len, rad, tipk, chan)
+  cap(chest + [0.025, 0.085, 0.0], [1.0, 0.0, 0.0], up, [0.045 * hd, 0.045, 0.050 * hd], 3.0, 8u, 14u, chest.y + 0.058, [-0.3, -1.0, 0.0], DCream * tintk, 4200.0, dens, len, rad, tipk, chan)
+  # the tail, combed toward the tip
+  cone(t0, t1, 0.038, 0.037, 0.0, 1.0, 5u, 14u, 1.0, DTail * tintk, 5000.0, dens, len, rad, tipk, chan)
+  cone(t1, t2, 0.037, 0.031, 0.0, 1.0, 5u, 14u, 1.0, DTail * tintk, 5100.0, dens, len, rad, tipk, chan)
+  cone(t2, t3, 0.031, 0.022, 0.0, 1.0, 5u, 14u, 1.0, DTail * tintk, 5200.0, dens, len, rad, tipk, chan)
+  cone(t3, t4, 0.022, 0.008, 0.0, 1.0, 5u, 14u, 1.0, DTail * tintk, 5300.0, dens, len, rad, tipk, chan)
+}

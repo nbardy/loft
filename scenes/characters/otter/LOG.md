@@ -383,3 +383,37 @@ cavity shading is material-only).
 r12/hero_back_rake, hero_q3, hero_side, hero_back: kept as the final coat state. The coat remains the weakest part.
 
 Second pass summary: light (r09, chosen: g = c + d), face (r10, form 5, satin nose, pits, smirk/surprise apart), coat (r10, r11, r12: geometry folds, hem and edge beads, cavity shading), timings (profile of r11 scenes).
+
+# Third pass: back to r08, add body fur (the owner's votes)
+
+The owner's votes: r08/hero_q3 beat r12/hero_q3, r08/hero_face beat r11/hero_face, side tied. The second pass's package lost (fill light, brow ridge, smaller eye, brown
+folded coat). r09 to r12 stay in the repo as parked rounds. The base is r08 exactly: `v8/` is a copy of rounds/r08's modules (otter, parts, forms, face, mat, fur) rebuilt by
+`mkv8.py`, plus additions that are all OFF unless a scene asks (so a scene that does not ask is r08): body fur (marrow `fur: 3`, `furp`), `Head4N` (second pass's satin nose and
+shallow pits), `CoatF` (second pass's belt pucker only), face presets 6 and 7 (second pass's smirk and open-mouth mock surprise). `gen8.py` writes the scenes: r08's text, light,
+cameras and pose; the camera lines are identical to r08's (diffed). Sheets r13 to r15.
+
+## r13: body fur on the r08 otter
+What I copied (from ~/git/_wt/boss-whiskers/scenes/characters/whiskers/lib, branch loft/boss-whiskers): `fibre.loft` -> `v8/furfibre.loft` (the `fibre` lobe with the soft knee; the spring
+functions ring, bend and quill_point dropped, the coat is a still); `coat.loft` -> `v8/bodyfur.loft` (the clump hashes, strand frame, and the `Patch` kind: ONE ROW PER CHART CELL, visible
+loops over the cell's at most 5 clumps with a capsule reject and solves the strands of the clumps the ray could hit, material finds the nearest strand; the b_patch settings: 4500 clumps per m2,
+5 to 20 strands per clump, strand root radius 0.33 mm, tips toned 1.15 against roots 0.4). Changed: no time, no body fall, no kicks; the chart is made of the otter's own primitives (cones
+for thighs, shins, forearms and the tail; ellipsoid caps for the feet, the paws, the chest in the open coat and the throat) instead of the ball's field; the comb direction, tint and tip scale
+are columns of each row (the ball had one fixed comb direction); Patch casts no shadow (its trace is a bound sphere: on the ball the Shadow pass was 27 ms for that). Not carried over: the Pelt
+skin (the otter's own Torso/Tail fur material is the dark undercoat), the clip motion.
+Where: legs below the hip, feet (upper cap), forearms below the cuffs and the paws, the cream chest and the throat, the tail. The coat, belt, hood and gaff stay unfurred. 672 rows.
+Comb: head to tail and down the limbs: along each cone's axis (hip to knee to ankle, elbow to hand, tail root to tip), toward the toes on the feet, down and back on chest and throat.
+Match to the head: clump length 12 mm (the b_patch coat is 20 mm; the head's strands are 8 mm: a compromise so the neck join does not show), tint = the r08 fur dye x 1.7 (chocolate on
+limbs and tail, cream on chest and throat), chosen by calibrating the fibre lobe's diffuse (0.26 x ...) against the head strands' hair lobe (0.29 x tint x 1.5). Two tint variants (x1.2, x2.4)
+are on the sheet so the colour can be judged against the head.
+Scenes (11): q3, side, face close-up, closer body shot, each as r08 original and with body fur (the pair differs only in fur: fur 2 vs 3), the flow channel alone at q3, and the two tint variants at q3.
+Prediction (before the render):
+- The furred figure reads as a soft pelt on legs, forearms, tail and throat with a fuzzy outline; the cream throat and chest tufts show against the dark chocolate undercoat as pale tips.
+- Wrong things I expect: (1) at figure distance (strand radius 0.33 mm is a third of a pixel) the fur is a fuzzy halo plus pale dashes at the tips, like the ball: spots or dashes on the legs
+  at q3 and side; (2) the feet and paws are bald in patches: a cell there is 0.5 to 1 cm2, so floor(4500 x area + hash) gives 0 clumps in about 3 cells of 4 (I will raise density there in r15 if so);
+  (3) the neck join: the head strands are shorter and darker than the body tufts; tint x1.7 may be too bright; (4) the tail now has two furs (the wet strands and the patch coat) and may look shaggy;
+  (5) holes: a Patch row's bound sphere has radius 0.014 + 1.1 x 12 mm = 27 mm, more than the strand reach for a lying-down clump, so there should be no clipping; the thigh and shin rows
+  near the hem may poke through the coat (the coat is a separate kind and wins on depth where it is in front).
+- Flow channel: the legs and forearms read as one colour running down (blue-ish dark green for -y, as the axis y is negative: (0.5, 0.1..0.3, 0.5)), the tail a different colour running back, the
+  throat cream rows a mixed colour; the colour changes smoothly along each limb, no seams at the cone joins.
+- Frame time (cold): 672 rows against the ball's ~700: the ball's patch coat cost 84 ms warmed alone (Vis 54, Shadow 27); here no shadow, but the rows' 5.4 cm bound spheres overlap about 3x, the
+  covered area is 6 to 8% of the frame (the ball filled about 15%); I expect the furred q3 about 40 to 70 ms above the r08 original in cold frames (r08 q3 cold was 98 ms in r08, so 140 to 170).
