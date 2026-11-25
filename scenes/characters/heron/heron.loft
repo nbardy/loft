@@ -121,10 +121,13 @@ fn tatter_tip(sweep: f, squeeze: f, j: u) -> rgb {
 # The bell: a cord from the hem past the post to a bronze bell whose lip just touches the water (y = -0.16).
 fn bell_d(f: rgb) -> f {
   let cord = cap(f, [0.012, 0.092, 0.050], [0.012, -0.118, 0.075], 0.0016)
-  let b1 = cap(f, [0.012, -0.122, 0.075], [0.012, -0.128, 0.075], 0.0050)
-  let b2 = cap(f, [0.012, -0.136, 0.075], [0.012, -0.141, 0.075], 0.0090)
-  let b3 = cap(f, [0.012, -0.149, 0.075], [0.012, -0.152, 0.075], 0.0122)
-  min(cord, smin(smin(b1, b2, 0.004), b3, 0.004))
+  # A flared bell: five short capsules of rising radius, blended into one smooth cone with a rolled lip.
+  var d = cap(f, [0.012, -0.121, 0.075], [0.012, -0.123, 0.075], 0.0045)
+  d = smin(d, cap(f, [0.012, -0.130, 0.075], [0.012, -0.132, 0.075], 0.0070), 0.006)
+  d = smin(d, cap(f, [0.012, -0.138, 0.075], [0.012, -0.140, 0.075], 0.0092), 0.006)
+  d = smin(d, cap(f, [0.012, -0.146, 0.075], [0.012, -0.148, 0.075], 0.0112), 0.006)
+  d = smin(d, cap(f, [0.012, -0.152, 0.075], [0.012, -0.153, 0.075], 0.0125), 0.005)
+  min(cord, d)
 }
 
 fn leg(q: rgb) -> f {
@@ -152,10 +155,10 @@ fn head(hq: rgb, yq: rgb, kind: f) -> f {
   let hood = length(hq - [-0.012, 0.003, 0.0]) - 0.030 + 1.0 - w1
   # The bill: four capsules of falling radius, taller than wide (y is scaled), blended.
   let bq = [hq.x, hq.y * 0.72, hq.z]
-  let b1 = cap(bq, [0.016, 0.0, 0.0], [0.070, 0.0, 0.0], 0.0115)
-  let b2 = cap(bq, [0.070, 0.0, 0.0], [0.125, 0.0, 0.0], 0.0086)
-  let b3 = cap(bq, [0.125, 0.0, 0.0], [0.170, 0.0, 0.0], 0.0058)
-  let b4 = cap(bq, [0.170, 0.0, 0.0], [0.215, 0.0, 0.0], 0.0030)
+  let b1 = cap(bq, [0.016, 0.0, 0.0], [0.070, 0.0, 0.0], 0.0098)
+  let b2 = cap(bq, [0.070, 0.0, 0.0], [0.125, 0.0, 0.0], 0.0072)
+  let b3 = cap(bq, [0.125, 0.0, 0.0], [0.170, 0.0, 0.0], 0.0049)
+  let b4 = cap(bq, [0.170, 0.0, 0.0], [0.215, 0.0, 0.0], 0.0026)
   let bill = smin(smin(b1, b2, 0.006), smin(b3, b4, 0.004), 0.006)
   let eye = length(hz - [0.011, 0.004, 0.0145]) - 0.0105
   var d = min(smin(smin(smin(skull, brow, 0.01), hood, 0.012), bill, 0.012), eye)
@@ -215,7 +218,7 @@ fn is(part: f, k: f) -> bool = abs(part - k) < 0.5
 # Base colour. tex 1 adds pilled and folded felt and slate-tile feathers; the pupil is black on the iris.
 fn albedo_of(part: f, f: rgb, hq: rgb, tex: f) -> rgb {
   let hz = [hq.x, hq.y, abs(hq.z)]
-  var c = [0.60, 0.62, 0.60]
+  var c = mix([0.24, 0.30, 0.34], [0.60, 0.62, 0.60], smoothstep(0.30, 0.40, f.y))
   c = select(c, [0.11, 0.12, 0.13], is(part, FELT))
   c = select(c, [0.20, 0.26, 0.31], is(part, FEATHER))
   c = select(c, [0.30, 0.28, 0.11], is(part, LEG))
@@ -326,6 +329,7 @@ pub kind HeronHead @World (
     var part = 0.0
     part = select(part, PLUME, yq.x < -0.022 && !on_axis)
     part = select(part, PLUME, hq.y > 0.008 && hq.x < 0.020)
+    part = select(part, PLUME, hq.x < 0.016 && hq.x > -0.030 && abs(hq.y - 0.009) < 0.0035 && hz.z > 0.012)
     part = select(part, BEAK, hq.x > 0.040 && on_axis)
     part = select(part, IRIS, length(hz - [0.011, 0.004, 0.0145]) < 0.0105 + 0.0012)
     shade(part, f, hq, tex, view, mask)

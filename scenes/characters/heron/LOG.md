@@ -256,3 +256,60 @@ Prediction:
 3. Roughness: felt and stole near white (0.95), feathers mid grey, beak and bell darker, with the beak's top edge line visibly darker (0.30).
 4. In the normal view the tabard shell shows the cylindrical shading and the slots; the hem is now straight with strips hanging from it.
 5. The final picture has no highlight above 0.8 on the figure; the water is duller than r05's.
+
+### r07 outcome (view/r07.webp is long: three images per tile; use r07/yNN_*.webp, .albedo.webp, .normal.webp; frame times 53 to 73 ms)
+1. Frame time: 53 to 73 ms against a predicted 25 to 55. Down from 100 (r06), 150-173 (r05), 340-370 (r03). Every field kind now has a
+   derived Lipschitz bound of 1.0 to 1.05, so what is left (about 55 ms) is the fixed passes plus the shadow map; the close-ups on the hem
+   cost the most (67 to 73 ms, more figure pixels). Just above the 60 ms line on the close-ups.
+2. Part mask: right in every listed colour. The mask view shows felt grey (and the 16 tatter strips), feather blue only in the side openings,
+   leg green, beak yellow, bronze bell yellow-orange (the bell is orange in the table but reads yellow: the flat emit is tonemapped),
+   stole red, iris cyan, plumes violet, neck and face pink. The white lead weights vanish against the pale sky in the mask view.
+3. Roughness: felt, stole and tatters near white, beak and bell darker, the beak's top edge visibly darker; the neck mid grey: right.
+4. Normal channel: the renderer's normal shows the cylindrical shell, the slots and the hem strips; the head shows the S neck's tube.
+5. No highlight above 0.8 on the figure; the water is duller: right.
+6. New problems: the bell is a bead stack (gold nuggets), not a bell; the bill reads as a wide yellow slab in the close-up; the neck is a white tube down
+   to the cowl; the felt and feather textures read at 640 px only as grain; the snags are still flat grey slabs.
+r07/y00..y11: kept as the channel record (final, roughness, mask for side, three quarter, head, hem).
+
+## r08: hero set
+
+Changes: bill radii 0.0098 to 0.0026 (was 0.0115 to 0.0030); a dark eye stripe running from the eye back toward the plumes; the neck is
+blue-grey at the shoulders and pale only near the head; closer camera (0.62), low sun behind-left at elevation 0.14; shadow map 512.
+Tiles: hero side, front, three quarter, from behind-left, sun straight behind, two head close-ups, hem close-up, three masks, a roughness channel.
+Prediction:
+1. Frame 50 to 75 ms, the hem close-up the slowest.
+2. The side and three-quarter hero tiles read at 600 px: black cap and pale face with the iris, the long bone bill, the red stole, the hem
+   strips with the bronze bell. The back view shows a plain felt cloak with the folded-wing mass bulging behind the shoulders.
+3. Masks h:w with the bell excluded: side 3.0, front 3.3, three quarter 3.3 (all within 10% of r06's 3.18 and 3.29, the bill is thinner).
+4. The eye stripe reads in the head close-ups as a dark line toward the plumes.
+
+### r08 outcome (view/r08.webp; frame times 52 to 77 ms, hero tiles 55 to 67)
+1. Frame 50 to 75: right (the three-quarter mask is the outlier at 77 ms).
+2. WRONG framing: closer camera (0.62) with the target at y = 0.34 cut the head off in five hero tiles. The tiles that show the hem, tatters, weights, red
+   stole, slate feathers in the side openings and the bell read well; the head reads in the two close-ups (black cap, pale face, eye stripe visible
+   as a dark line, bone bill) but the eye is on the far side in z05.
+3. Masks (bell excluded): side 3.17 (predicted 3.0), front 3.31 (3.3), three quarter 4.41 (3.3: the three quarter view is end-on, a narrow pillar).
+4. Back view: a plain slate-and-felt cloak with the folded wing mass bulging behind the shoulders, as predicted. The sun-behind tile gives the best
+   mood of the set: a warm halo, the figure dark against it, a lit patch on the water.
+5. Still weak: the figure reads as a cloaked knight with a bird head more than a heron: a tube neck, a slab body, the bill is still thick, no throat fringe,
+   no hood; the snags are flat; felt folds are not visible below close-up distance.
+r08/z02..z04 and z07: kept as the strongest pictures. z00, z01: kept (head cropped). z05, z06: kept. z11 roughness: kept as a channel record.
+
+## r09: the hero set again, head in frame
+
+Changes: hero cameras at distance 0.74 aimed at y 0.37 (head in frame); the bell is five blended capsules (a flared bell, not a bead stack); a low
+three-quarter camera. Same pose T2, same light. Prediction: frame 50 to 75 ms; head and stole and hem all visible in every hero tile; the low camera
+tile (h05) is the most imposing because the bill points at the camera; masks the same as r08 (3.17, 3.31, 4.41).
+
+### r09 outcome (view/r09.webp; frame times 52 to 90 ms, hero tiles 52 to 68; the low and back cameras are 86 and 90)
+1. Head in frame in every hero tile: right. Head, red stole, slate openings, hem strips, weights, leg, cord and the flared bell all read in h00, h02 and
+   h04 (the halo tile is the best picture of the set: the dark figure against a warm glow and a lit patch of water).
+2. Frame times: 52 to 68 ms for the hero tiles (predicted 50 to 75), but the back view (86 ms) and the low camera (90 ms) were over: larger share of the
+   frame is figure and post.
+3. Masks: unchanged at 3.17, 3.31, 4.41. Caveat found while reading the tiles: the mask camera (distance 0.70, target 0.30) cuts the plume tips off at
+   the top, so these ratios are a little low, not high.
+4. The low camera does NOT make her imposing: with the field of view 38 degrees the figure is small; she needs the camera lower and closer.
+Weak (final list): she reads as a cloaked figure with a bird's head, not a heron: the neck is a stiff white tube, the body a slab with scale rows that look like
+armour at distance, the bill is a thick bone-yellow board, no throat fringe or hood, the snags are flat grey slabs, felt folds invisible at hero distance,
+the eye is rarely facing the camera, and the post is a plain dark pedestal.
+r09/h02, h04, h06, h08: the best four stills (q3 hero, halo, head close up, hem). r09/h00, h01, h03, h05, h07: kept. h09 to h11: masks, kept.
