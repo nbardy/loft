@@ -253,3 +253,17 @@ three 200 px silhouette masks.
 Prediction (before the render): every tile reads as the same character; the three expressions are told apart at 200 px (sly: head turned away; bow: head
 down and chest forward; threat: low brows, open jaw); the silhouette masks read as an upright otter with a hooked pole and a curled tail from the side
 and q3, less so from the front (the pole runs through the head); frame times 80 to 100 ms for figure tiles. The mustard patch is the one accent colour.
+
+### r08 result (10 tiles with albedo and normal views; 80 to 155 ms)
+Frame times: hero_front 80.2, expr4 82.4, mask_q3 84.5, mask_front 86.6, mask_side 89.4, expr5 91.6, hero_q3 98.2, mood 117.0, hero_side 133.7, hero_face 155.2.
+- Every tile is the same character. hero_face is the best picture of the project: a furred otter head with a cream muzzle, whiskers, an eye with a catchlight, a
+  one-sided smirk line, and the mustard shoulder patch. The side and q3 silhouettes read at 200 px as an upright otter with a hooked pole, a hooded head and a
+  curled tail; the front silhouette is weaker (the pole runs through the head, the raft is a wide triangle).
+- Faults left: the full-figure tiles are dark (the low warm key from behind leaves the front of the coat and fur nearly black at this exposure: faces and the
+  mustard patch read only where the kicker reaches them); the coat is a smooth mass (folds too faint); every figure tile is over the 60 ms target (80 to 155 ms);
+  the head's expression pieces cost about 38 ms each frame whatever the head's size on screen; the surprise/smirk pair is still close; whiskers are grey bars
+  at this distance.
+- Predictions: "same character in every tile": held. "Three expressions told apart at 200 px": the sly look (head turned) and the bow (head down) are told
+  apart from the smirk in q3; the threat tile (mood) is not obviously a threat at full-figure size. "Frame times 80 to 100": held for most tiles (hero_side 134 and
+  hero_face 155 are higher because strands fill the frame).
+r08/hero_face, hero_q3, hero_side, mask_side: kept as the final stills.
