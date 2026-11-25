@@ -122,3 +122,21 @@ different: flow is smooth colour along each quill, depth ramps from black at the
 random colour per quill. Cold frames: rest 100 to 130 ms, snort 180 to 260, comb 70 to 120, looped 100 to 160. Ball: b_rows
 (10.4k strands, one row each) 280 to 380 ms; b_patch (one row per cell, same coat) 70 to 140 ms; tips toned to 1.15 and roots
 0.4 of the clump tint so the tufts stop reading as spots; channels b_flow, b_depthc, b_clump, b_wet distinct (wet flat black).
+
+Batch result (profiles and clips, 120 warmed frames, 960x720, GPU shared and contended except where noted; json in
+out/meta/boss/whiskers/prof). Median ms (passes Vis / Shadow / Shade):
+  r03/snort rows, bounds for motion, 2048 shadow  602 (317 / 281 / 3)      r03/looped, one row, old look  136 (48 / 56 / 31)
+  r04/rest   rows, tight bounds                   147 (99 / 45 / 2)        r04/looped, one row            127 (44 / 58 / 25)
+  r04/snort  rows, bounds for motion              310 (178 / 130 / 2)      r06/comb, 18 rows              95 (48 / 43 / 4)
+  r04/snort_s1k, 1024 shadow (not contended)      225 (185 / 38 / 2)
+  r05/b_base ball, 5.9k strand rows               217 (145 / 72 / 1)       r05/b_looped ball, 473 patch rows   42 (27 / 14 / 2)
+  r06/clip_ball strand rows, bounds for the fall  430 (292 / 134 / 1)
+So against the same picture one looping kind is 2.4 times cheaper than 960 rows with motion bounds (127 against 310), 18 rows
+are 3.3 times cheaper (95), and on the ball one row per chart cell is 5.2 times cheaper than one per strand (42 against 217).
+The loop moves cost from Vis to Shade (25 ms: the material finds the nearest strand by a second loop) and the
+shadow pass stays large because the sphere bound is the shadow caster. Nothing is under 8 ms. What would: a shadow pass that
+uses the cheap analytic hit, and a material that is told which segment was hit instead of searching (engine gaps below).
+Pair clip (measured from the pixels, tools plot_tips.py): longest whisker (65 mm, 4 Hz) peak 16.4 mm, still above 0.5 mm until
+1.20 s (0.74 s after the last kick); shortest (17.6 mm, 10 Hz) peak 5.5 mm (it hits the 0.35 L cap), still above 0.5 mm until
+0.63 s (0.17 s after the last kick). The measured curve and the closed form agree to within a frame (dotted line in the plot).
+Prediction scored: both still before 1.6 s, yes; long one lags and outlasts the short one, yes.
