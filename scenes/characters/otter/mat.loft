@@ -246,7 +246,7 @@ pub fn coat_surface(mode: f, p: rgb, patch: f, mustard: f, stitch: f, fold: f, t
   var c = mix(Tar, Patch, patch)
   c = mix(c, Mustard, mustard)
   c = mix(c, Stitch, stitch)
-  surface(mode, c, 0.62, 0.0, tilt, 0.15, 0.10 + 0.55 * fold, 2.0, 0.0, 1.0)
+  surface(mode, c, 0.75, 0.0, tilt, 0.15, 0.04 + 0.16 * fold, 2.0, 0.0, 0.7)
 }
 
 pub fn rope_surface(mode: f, strand: f, tilt: rgb) -> Bsdf {
@@ -282,7 +282,7 @@ pub fn log_surface(mode: f, p: rgb, centre: rgb, end: f, low: f, tilt: rgb) -> B
 }
 
 pub fn water_surface(mode: f, tint: rgb, tilt: rgb) -> Bsdf {
-  surface(mode, tint, 0.92, 0.0, tilt, 0.0, 0.0, 8.0, 0.0, 0.3)
+  surface(mode, tint, 0.92, 0.0, tilt, 0.0, 0.0, 8.0, 0.0, 0.06)
 }
 
 # ---- the light: a low warm key from behind and to one side (the edge of fur and cloth lights up), a cool dim sky for
@@ -319,7 +319,7 @@ pub fn maq_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
 # Background: dusk river haze, with the low sun's glow behind the figure.
 pub fn river_sky(rd: rgb, sun: rgb) -> rgb {
   let s = max(dot(rd, sun), 0.0)
-  river_dome(rd) * 0.9 + [1.0, 0.62, 0.28] * (pow(s, 5.0) * 0.22 + pow(s, 300.0) * 4.0)
+  river_dome(rd) * 0.9 + [1.0, 0.62, 0.28] * (pow(s, 12.0) * 0.18 + pow(s, 300.0) * 4.0)
 }
 
 # Channel look: only what the surface emits (the flat channel colour), and an identity film so the picture is the map.

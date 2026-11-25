@@ -73,12 +73,12 @@ LOOKS = {  # look: (light fn, film/sky lines, sun direction)
 }
 
 
-def scene(what, parent, pose, view, look="clay", mode=None, lift=0.0, cam_pose=None, extra_use="", extra_build="", extra_kinds="", water=False, sun=None, dist=None):
+def scene(what, parent, pose, view, look="clay", mode=None, lift=0.0, cam_pose=None, extra_use="", extra_build="", extra_kinds="", water=False, sun=None, dist=None, expr_raw=None):
     """One scene. `mode`: -1 clay, 0 beauty, 1..6 a channel; default follows the look."""
     mode = {"clay": -1, "real": 0, "chan": 0, "mask": 0}[look] if mode is None else mode
     light, tone, lsun, imports = LOOKS[look]
     pose = dict(pose)
-    args_a = ", ".join(f"{pose[k]}" for k in POSE_ORDER if k != "fur")
+    args_a = ", ".join((expr_raw if (k == "expr" and expr_raw) else f"{pose[k]}") for k in POSE_ORDER if k != "fur")
     fur_v = pose["fur"]
     names = " ".join(k for k in POSE_ORDER if k != "fur") + " mode fur"
     kinds = kinds_for(pose) + extra_kinds + (", Strand" if fur_v > 0.5 else "") + (", Water" if water else "")
@@ -229,6 +229,42 @@ def r05():
     base = scene("x", "r05/ch0_beauty", full, "q3", "real", **kw)
     s["diag_headeye"] = base.replace("Head4, Eye, Torso, Coat, Belt, Tail, Bit, Log, Water", "Head4, Eye").replace("# x\n", "# cost test: Head and Eye only (no whiskers, no body, no water)\n", 1)
     s["diag_bitonly"] = base.replace("Head4, Eye, Torso, Coat, Belt, Tail, Bit, Log, Water", "Bit").replace("# x\n", "# cost test: Bit only (whiskers, gaff, belt things, lantern, lashings)\n", 1)
+    return s
+
+
+def r06():
+    s = {}
+    hero = dict(STAGE, fur=2.0)
+    kw = dict(lift=0.065, water=True)
+    neutral = dict(STAGE, fur=1.0)
+    for e in range(6):
+        pose = dict(neutral, expr=float(e), **EXPR_BODY[e])
+        s[f"expr{e}_{EXPR_NAMES[e].split()[-1]}"] = scene(
+            f"expression sheet {e}, {EXPR_NAMES[e]}: head and shoulders, one camera at 80 degrees, form 4, dry head strands, front key",
+            f"r04/expr{e}_{EXPR_NAMES[e].split()[-1]}", pose, "bust", "real", cam_pose=neutral, sun="[0.55, 0.50, 0.65]")
+    s["hero_q3"] = scene("the merged otter, default smirk: form 4 head, face numbers, costume and gaff, channel materials, voted fur, raft on dark water, back light, q3",
+                         "r05/fur2_q3", hero, "q3", "real", **kw)
+    s["hero_side"] = scene("the merged otter, smirk, side", "r06/hero_q3", hero, "side", "real", **kw)
+    s["hero_front"] = scene("the merged otter, smirk, front", "r06/hero_q3", hero, "front", "real", **kw)
+    s["hero_face"] = scene("the merged otter, smirk, face close-up with a front key", "r06/hero_q3", hero, "face", "real", sun="[0.55, 0.50, 0.65]", **kw)
+    for v in ("side", "front"):
+        s[f"mask_{v}"] = scene(f"silhouette test: black figure on white, {v}, to be read at 200 px", "r06/hero_q3", hero, v, "mask")
+    return s
+
+
+def r07():
+    s = {}
+    hero = dict(STAGE, fur=2.0)
+    kw = dict(lift=0.065, water=True)
+    s["hero_back"] = scene("the merged otter, smirk, from behind into the low sun (rim light)", "r06/hero_q3", hero, "back", "real", **kw)
+    s["hero_bust"] = scene("the merged otter, smirk, head and shoulders, front key", "r06/hero_face", hero, "bust", "real", cam_pose=hero, sun="[0.55, 0.50, 0.65]", **kw)
+    for e in (4, 5):
+        pose = dict(hero, expr=float(e), **EXPR_BODY[e])
+        s[f"expr{e}_q3"] = scene(f"the same otter in expression {e}, {EXPR_NAMES[e]}, q3", "r06/hero_q3", pose, "q3", "real", **kw)
+    s["mood_q3"] = scene("the same otter, expression and walk from one stdlib mood: face_of(mood_ferocious()), q3", "r06/hero_q3",
+                         dict(hero, **EXPR_BODY[3]), "q3", "real", expr_raw="face_of(mood_ferocious())",
+                         extra_use="use self::face::{face_of}\nuse stdlib::motion::mood::{mood_ferocious}\n", **kw)
+    s["mask_q3"] = scene("silhouette test: black figure on white, q3", "r06/hero_q3", hero, "q3", "mask")
     return s
 
 

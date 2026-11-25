@@ -126,7 +126,9 @@ pub kind Coat @World (
   fat: f in 0.7..1.5
 , mode: f = 0.0) {
   trace(p) {
-    var d = coat_solid(p, pelvis, chest, fat)
+    let w = p.xyz
+    let fold_a = w.y * 65.0 + 4.0 * sin(w.x * 30.0) + 3.0 * sin(w.z * 34.0)
+    var d = coat_solid(p, pelvis, chest, fat) + 0.0022 * sin(fold_a)
     d = smax(d, 0.0 - ell(p, chest + [0.060, -0.012, 0.0], [0.040, 0.085, 0.026]), 0.01)
     for i in 0..2 {
       let s = select(-1.0, 1.0, i == 1)
@@ -146,11 +148,11 @@ pub kind Coat @World (
   }
   material(p, n) {
     let w = p.xyz
-    let sh_r = chest + [-0.005, 0.040, 0.050]
+    let sh_r = chest + [-0.005, 0.072, 0.050]
     let dsh = dist(p, sh_r)
     let up = smoothstep(-0.1, 0.5, n.y)
-    let mustard = (1.0 - smoothstep(0.036, 0.039, dsh)) * up
-    let stitch = (1.0 - smoothstep(0.0007, 0.0016, abs(dsh - 0.0415))) * up
+    let mustard = (1.0 - smoothstep(0.034, 0.037, dsh)) * up
+    let stitch = (1.0 - smoothstep(0.0007, 0.0016, abs(dsh - 0.0395))) * up
     let patch = max(1.0 - smoothstep(0.016, 0.019, dist(p, elbow_r)), 1.0 - smoothstep(0.024, 0.027, dist(p, pelvis + [0.040, 0.020, -0.065])))
     let a = w.y * 65.0 + 4.0 * sin(w.x * 30.0) + 3.0 * sin(w.z * 34.0)
     let ca = cos(a)

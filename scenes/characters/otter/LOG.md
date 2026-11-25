@@ -167,3 +167,40 @@ Prediction (before the render):
 - Fur: head strands give the head a soft broken outline (no more clean sphere) and cost 10 to 25 ms; tail strands add 5 to 15 ms; the whole figure stays
   under 110 ms. Build time stays under the 20 s cap (the check took 5 s wall).
 - Diag: Head + Eye only 25 to 35 ms (so the whiskers and the rest are the other 10 to 15); Bit only under 10 ms.
+
+### r05 result (12 tiles + albedo and normal views; 2 to 165 ms)
+Frame times: channel tiles 74 to 90 ms; fur2_q3 (full figure with head and tail strands) 91.9; face close-ups with strands 154 and 165 ms
+(many strands in the frame); Head + Eye alone 47.0 ms; Bit alone 2.0 ms. So the whiskers and props are free and the Head alone is
+the whole cost (47 of ~75 ms) for a kind covering a few thousand pixels in that tile: the cost is not its pixels. Probable cause: the
+kind's derived box or the per-kind march setup; r07 has two tiles that vary the head's declared column ranges to test it. Not solved.
+What the sheet showed:
+- The voted fur works. fur1_face and fur2_face show a furred otter head: soft broken outline, combed strands, cream muzzle with whiskers, eyes with a
+  catchlight, one-sided mouth line; fur2_q3 shows the whole figure readable for the first time: otter with a furred head, wet strands on the tail,
+  gaff leaning back clear of the face, belt lures, lantern, dark water. This is the first picture that reads as a character.
+- Faults, worst first: the face is GRUMPY, not amused (inner brows down, big dark brow pads); the coat is a glossy black blob with one big highlight
+  (plastic: the wax coat lobe is too strong) and has no folds, hood or patches visible; the water is brown; the mustard patch is not visible (it was
+  placed below the coat surface); frame time 92 ms for the figure and over 150 ms with strands close up.
+- Channel sheet: all six channels render as designed. Base colour is dark because the flat film shows linear albedo through sRGB (honest: the albedos are
+  0.05 to 0.15). Roughness reads mid-grey on fur (0.74) and coat. Normal detail is swamped by the water ripple: the water tilt is large; the figure's
+  detail is too faint to read at this size (a fault of the sheet: the next sheet should scale the tilt per surface). Wetness is white on paws, tail tip,
+  lower legs and nose, black elsewhere, as predicted. Mask palette is clean: fur brown, oilskin blue, rope yellow, wood green, skin pink, eyes magenta.
+  Fuzz: white on head and chest fur, dark on coat, metal and wood. The renderer's albedo view matches ch1; its normal view shows only the geometry
+  normals (no tilt), as the coordinator said.
+- Predictions: channel sheet as predicted (normal detail excepted); "beauty readable": yes at q3; "mustard patch not visible": true but for the wrong
+  reason (a bug); "fur adds 10 to 25 ms (head), 5 to 15 (tail)": close for the figure (92 ms vs ~75) and far off close up (154 to 165); "Head + Eye
+  25 to 35 ms": wrong, 47; "Bit under 10": 2.
+r05/ch*: kept (the channel sheet). r05/fur1_face, fur2_*: kept, the fur approach is carried to the end. r05/diag_*: kept.
+
+## r06: expression sheet and the merged otter
+Changes: smirk preset amused (brows up, inner ends up, right corner high, left slightly up, lids 0.25/0.05), brow pads smaller (0.018, 0.0085, 0.013),
+oilskin roughness 0.75 and wax 0.04 to 0.20 with a 0.7 specular scale (no more plastic blob), geometric folds in the coat (0.0022 sin) beside the
+tilt, water specular 0.06, less orange in the sky, the mustard patch moved up onto the coat's shoulder (it was 2 cm under the surface).
+Tiles: six expressions, head and shoulders, one camera at 80 degrees, with dry head strands and a front key; then the merged otter in smirk (q3, side,
+front, face close-up) and the 200 px silhouette masks (side, front).
+Prediction (before the render):
+- The six faces are told apart at 200 px without labels: laugh (mouth wide open, lids squeezed, ears up), threat (low brows, inner ends down, jaw open,
+  ears flat), defeat (head down, lids shut, brows inner-up), mock surprise (round open mouth, brows high, eyes wide), the sly look (head turned away,
+  eyes toward the camera, one corner up) and the smirk (shut mouth, one-sided). Hardest pair: surprise vs laugh; weakest: the smirk, whose cue is one cheek.
+- The coat reads as matte oilskin with folds and a mustard patch on the right shoulder in the q3 and side views; the hood collar is visible.
+- The silhouette masks read as an upright otter with a hooked pole, a curling tail and a hooded head at 200 px (pole and tail are the signature).
+- Frame time: figure tiles 85 to 100 ms; expression tiles with strands 110 to 170 ms (marked slow).
