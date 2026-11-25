@@ -1,0 +1,20 @@
+# V3 q3: judge: head sunk in a heavy cowl, stern brow, beak 80 deg down
+# parent: r01/s9_C_wall_q3
+use self::heron::{Heron, Post, Marsh, haze, bleach}
+use stdlib::integrators::direct::{sun_sky}
+
+camera View { eye: [0.686, 0.419, 0.686]@World, at: [0.000, 0.310, 0.0]@World, fov: 40.0deg }
+build {
+  emit Heron(pose: place([0.0, 0.16, 0.0]@World), rise: 0.04, cowl: 1.5, sweep: 0.0, squeeze: 0.6, stoop: 0.0, curl: 0.5, pitch: 1.4rad, head: 2.0)
+  emit Post(at: [0.0, 0.16, 0.0]@World)
+  emit Marsh()
+}
+schedule Main {
+  use_camera(View)
+  cull_indirect(Heron, Post, Marsh)
+  render_bundle(Vis64) { draw_indirect(Heron, Post, Marsh) }
+  find_shadow_map(Heron, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.45, 0.55, 0.70])
+  tonemap_aces(ColorHdr, sky: haze)
+}

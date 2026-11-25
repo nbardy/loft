@@ -1,0 +1,20 @@
+# V2 front: heron first: long S neck above a swept cloak, beak 57 deg forward
+# parent: r01/s5_B_sweep_front
+use self::heron::{Heron, Post, Marsh, haze, bleach}
+use stdlib::integrators::direct::{sun_sky}
+
+camera View { eye: [0.975, 0.310, 0.000]@World, at: [0.000, 0.310, 0.0]@World, fov: 40.0deg }
+build {
+  emit Heron(pose: place([0.0, 0.16, 0.0]@World), rise: 0.11, cowl: 0.7, sweep: 1.0, squeeze: 0.7, stoop: 1.0, curl: 1.2, pitch: 1.0rad, head: 0.0)
+  emit Post(at: [0.0, 0.16, 0.0]@World)
+  emit Marsh()
+}
+schedule Main {
+  use_camera(View)
+  cull_indirect(Heron, Post, Marsh)
+  render_bundle(Vis64) { draw_indirect(Heron, Post, Marsh) }
+  find_shadow_map(Heron, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.45, 0.55, 0.70])
+  tonemap_aces(ColorHdr, sky: haze)
+}
