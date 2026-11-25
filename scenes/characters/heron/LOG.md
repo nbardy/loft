@@ -415,3 +415,23 @@ Prediction (before the sheet):
 4. Hood back (f02, f08): the head is exposed, white face, dark cap and the eye stripe read; she loses the shadow under the hood so the amber eye is less striking. I expect the hood-up
    versions to be preferred for the face and the hood-back version to be a more readable silhouette.
 5. Frame time 55 to 90 ms cold (cloak L 3.83); to be profiled warmed in the next job.
+
+### r12 outcome (view/r12.webp, normal channel beside each tile; cold frame times 64 to 96 ms)
+Frame times cold: f00 77, f01 86, f02 80, f03 79, f04 75, f05 72, f06 83, f07 83, f08 96 (hood back, face), f09 75, f10 64, f11 87 ms. Over my 55 to 90 prediction only at f08.
+1. FOLDS FAILED AGAIN, in the normal view too: the cloak is smooth in the normal channel (r12/f00..f11 `.normal.webp`). I did not predict that, and the cause is not the
+   geometry: a CPU scan of the cloak field (`cloak_d`, `loft check` as a point probe) gives an outer surface that ripples by about 14 mm peak to peak with a period of about 66 mm
+   (x = 36, 22, 36 mm at z = -0.020, +0.008, +0.036 at y 0.14; 31, 17, 32 mm at y 0.24). So the folds are in the field and not in the picture. My hypothesis, untested (no sheet left): with a derived
+   bound of 3.83 the march takes steps of d/3.83 and runs out of steps or stops at its hit tolerance on a surface with folds of this slope, so the picture is the envelope of the ripples.
+   The r09 figure (bound 1.0) did show 4 mm tatters. The honest conclusion: folds that the marcher cannot resolve are not worth their bound; the next try would lower the slope (a few
+   deeper, wider folds: amplitude times frequency under 0.5) so the bound stays near 2, and read the normal view first.
+2. Pairs. LIGHT: moon (f00, f06) versus moon_hard (f01, f07): the hard moon is only slightly darker on the figure and the water becomes a flat grey slab with a visible horizon line
+   (f01 shows a hard edge where the water meets the sky: the fog does not hide it when the sky is darker than the mist). I expected a stronger rim; there is almost none, because
+   the sun is behind the hood and the cloak is black. The soft moon (f00) is the better picture. HOOD: up (f00, f06) versus back (f02, f08): back exposes a white head with a dark cap
+   and an eye stripe, as predicted, but the thrown-back hood becomes a lump behind the head; the amber eye is less striking than under the hood, as predicted. POSE: B (f03) versus C (f00):
+   B is the stronger gesture (a real heron's hunch, dagger bill clear of the chest); C turns its face to the camera and reads as a bird in a sack.
+3. Wedge: in f05 (front) the outline now tapers visibly and the hem is ragged; in f04 and f03 the strips hang over legs and big feet. It is still a plain smooth cloak, much closer to a
+   Victorian mourning cape than the reference's tattered one. No highlight above 0.8 over 30 px on the figure (a few eye and fog pixels exceed it: 113 to 291 pixels over the whole frame, the sky).
+4. Faces: the amber eye is found at once (a warm point under the hood) in f06, f07 and f11. The bill is still a ribbed rope (six capsules of falling radius leave bumps); the hood peak still reads as
+   a duck's bill; the crest as three antennae; the throat plume as pale strings. These were named in r11 and my r12 fixes did not remove them.
+r12/f00 kept (hero: C three quarter, moon); f03 kept (B, the best pose); f06, f11 kept (faces); f04, f05, f09, f10 kept (views); f01, f07 rejected (hard moon: no rim, hard horizon);
+f02, f08 kept as the hood choice (a clear alternative, not the better one).
