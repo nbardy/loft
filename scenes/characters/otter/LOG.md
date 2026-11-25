@@ -304,3 +304,17 @@ Prediction (before the render): form 5 is the best of the three: the ridge reads
 eye (a visor) and gives a sullen look; form 4 keeps the horns. The satin nose pad with two shallow pits reads as one nose, not two eyes, in forms 5 and 6.
 Smirk and surprise are told apart in the front tiles at 200 px: the smirk by the lopsided mouth and one brow, the surprise by the open round mouth and wide
 eyes. Frame times 120 to 190 ms (strands, close-up).
+
+Note on r10: the GPU queue was 47 jobs long, so face details and coat are in ONE round of 12 scenes (6 face, 6 coat), with SHEET_AOVS=albedo,normal. The face tiles
+are forms 4, 5, 6 x (smirk front, mock surprise front); the laugh/threat/sly tiles of the first r10 plan were dropped (those expressions were already seen in r07).
+
+Coat (new in this round): `coat` 0 smooth (r08), 1 mild folds (fk 0.6), 2 bold folds (fk 1.2), 3 bold plus a rolled hem and a rolled front edge (ek 1). Folds are
+geometry: the coat gathers above and below the belt and pinches at it (cosine bumps 0.0045 and -0.004 m), diagonal drape across the back (0.0042 m, 46 per m),
+and creases across each elbow (0.0045 m, 120 per m, within 6 cm of the elbow). The hem bead (r 0.0055) and the front-edge bead (r 0.0048) are tubes that follow the coat
+surface along the hem line and the rim of the opening (the belt trick), worn lighter in the material. An `exp` falloff made the bound infinite (E212) and a narrow
+smoothstep made L 12; cosine bumps of width 0.028 give L 5.46 for the whole coat (r08's coat: 3.27). Cost: that is the price of the folds; each part adds: beads +0.4
+(L 3.68), creases +1.1 (4.75), pucker and drape +0.7 (5.46).
+Prediction (before the render): coat 2 and 3 read as heavy cloth: a visible cinch with gathered cloth above and below the belt, folds fanning from the belt on the back,
+creases at the elbow; coat 3 also shows the hem as a rolled lighter edge and the front opening as a rolled lapel, so the coat reads as cloth over a body (coat 1 is
+too faint, coat 0 is the smooth lump). The normal view (renderer's) shows the folds as colour bands; the albedo view shows the lighter hem and edge. Frame times:
+coat 3 about 5 to 15% slower than coat 0 (L 5.46 vs 3.27; the visibility pass is the cost), face tiles 130 to 190 ms.
