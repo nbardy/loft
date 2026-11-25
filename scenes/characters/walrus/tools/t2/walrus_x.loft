@@ -105,7 +105,7 @@ pub kind Hide @World (at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: 
     let gr = el(qa, [0.1180, 0.1650, 0.0950], [250.0000, 22.2222, 22.2222], 0.0040)
     let gr2 = el(qa, [0.1300, 0.1250, 0.1050], [250.0000, 25.0000, 25.0000], 0.0040)
     let grooves = smin(smin(smin(gv1, gv2, 0.004), gv3, 0.004), smin(gr, gr2, 0.004), 0.004)
-    let sack = smax(body0, 0.0 - grooves, 0.004) + 0.0007 * sin(q.x * 120.0 + q.z * 60.0) * sin(q.y * 100.0 - q.z * 80.0)
+    let sack = smax(body0, 0.0 - grooves, 0.004) + 0.0
     let skull = el(h, [0.0000, 0.0550, -0.0150], [12.1212, 16.0000, 11.4286], 0.0625)
     let ledge = capsule(hpw, [0.0075, 0.0800, 0.0500]@World, [0.0700, 0.0863, 0.0375]@World, 0.0119)
     let bridge = el(h, [0.0000, 0.0250, 0.0775], [26.6667, 36.3636, 23.5294], 0.0275)
@@ -152,7 +152,13 @@ pub kind Hide @World (at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: 
     let rc = cos((q.y - 0.18) * 120.0 + q.z * 40.0)
     let crease = neck * smoothstep(0.35, 1.0, 0.0 - ring) + brow * smoothstep(0.4, 1.0, 0.0 - wr) + root * smoothstep(0.4, 1.0, 0.0 - rc)
     let skin_c = mix([0.20, 0.095, 0.050], [0.30, 0.15, 0.11], belly) * (0.65 + 0.2 * g + 0.5 * big) * (1.0 - 0.45 * min(crease, 1.0))
-    let alb = mix(mix(skin_c, [0.34, 0.25, 0.11], padm), [0.05, 0.034, 0.030], nosem)
+    let prj = clamp(floor((-0.0075 - h.y) / 0.0140), 0.0, 4.0)
+    let prodd = prj - 2.0 * floor(0.5 * prj)
+    let pri = clamp(floor((abs(h.x) - 0.0150) / 0.0112 - 0.3 - 0.5 * prodd + 0.5), 0.0, 9.0)
+    let pnx = 0.0150 + (pri + 0.5 * prodd + 0.3) * 0.0112
+    let pny = -0.0075 - (prj + 0.5) * 0.0140
+    let pore = padm * exp(0.0 - ((abs(h.x) - pnx) * (abs(h.x) - pnx) + (h.y - pny) * (h.y - pny)) / 0.0000)
+    let alb = mix(mix(skin_c, [0.34, 0.25, 0.11] * (1.0 - 0.55 * pore), padm), [0.05, 0.034, 0.030], nosem)
     let rough = mix(mix(mix(0.92 - 0.22 * g, 0.62, belly), 0.90, padm), 0.32, nosem)
     let mid = padm * 1.0 + nosem * 2.0
     # FINAL

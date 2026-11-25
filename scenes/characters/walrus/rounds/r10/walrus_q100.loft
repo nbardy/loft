@@ -152,7 +152,13 @@ pub kind Hide @World (at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: 
     let rc = cos((q.y - 0.18) * 120.0 + q.z * 40.0)
     let crease = neck * smoothstep(0.35, 1.0, 0.0 - ring) + brow * smoothstep(0.4, 1.0, 0.0 - wr) + root * smoothstep(0.4, 1.0, 0.0 - rc)
     let skin_c = mix([0.20, 0.095, 0.050], [0.30, 0.15, 0.11], belly) * (0.65 + 0.2 * g + 0.5 * big) * (1.0 - 0.45 * min(crease, 1.0))
-    let alb = mix(mix(skin_c, [0.34, 0.25, 0.11], padm), [0.05, 0.034, 0.030], nosem)
+    let prj = clamp(floor((-0.0075 - h.y) / 0.0140), 0.0, 4.0)
+    let prodd = prj - 2.0 * floor(0.5 * prj)
+    let pri = clamp(floor((abs(h.x) - 0.0150) / 0.0112 - 0.3 - 0.5 * prodd + 0.5), 0.0, 9.0)
+    let pnx = 0.0150 + (pri + 0.5 * prodd + 0.3) * 0.0112
+    let pny = -0.0075 - (prj + 0.5) * 0.0140
+    let pore = padm * exp(0.0 - ((abs(h.x) - pnx) * (abs(h.x) - pnx) + (h.y - pny) * (h.y - pny)) / 0.0000)
+    let alb = mix(mix(skin_c, [0.34, 0.25, 0.11] * (1.0 - 0.55 * pore), padm), [0.05, 0.034, 0.030], nosem)
     let rough = mix(mix(mix(0.92 - 0.22 * g, 0.62, belly), 0.90, padm), 0.32, nosem)
     let mid = padm * 1.0 + nosem * 2.0
     # FINAL
@@ -566,8 +572,8 @@ pub build fn ground() {
   emit Floe(c: [1.5, -0.11, 1.2]@World, half: [0.260, 0.025, 0.208])
   emit Floe(c: [0.2, -0.11, 1.7]@World, half: [0.220, 0.025, 0.176])
   emit Floe(c: [-0.4, -0.11, 2.1]@World, half: [0.300, 0.025, 0.240])
-  emit Sun(dir: dir([0.7000, 0.5000, -0.2000]@World), color: [0.9500, 1.2000, 1.5500])
-  emit Sky(zenith: [0.0600, 0.1000, 0.2000], horizon: [0.1700, 0.2300, 0.3400])
+  emit Sun(dir: dir([0.7000, 0.5000, -0.2000]@World), color: [1.1000, 1.4000, 1.8000])
+  emit Sky(zenith: [0.1000, 0.1600, 0.3000], horizon: [0.2600, 0.3400, 0.4800])
 }
 
 # Light: the sun (low, warm, behind to his right), the sky by the stock twelve-patch quadrature, and the lantern as a
@@ -583,7 +589,7 @@ pub fn night(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
     }
     if i == 14 {
       l = normalize([-0.5500, -0.1500, 0.8000])
-      e = [0.3000, 0.3800, 0.5200]
+      e = [0.5000, 0.6200, 0.8500]
     }
     if i >= 2 && i < 14 {
       l = sky_patch(u32(i - 2))

@@ -439,7 +439,7 @@ pub fn night(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
     }
     if i == 14 {
       l = normalize([-0.5500, -0.1500, 0.8000])
-      e = [0.3000, 0.3800, 0.5200]
+      e = [0.5000, 0.6200, 0.8500]
     }
     if i >= 2 && i < 14 {
       l = sky_patch(u32(i - 2))

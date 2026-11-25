@@ -82,24 +82,24 @@ def head_h3(hs):
 def head_h4(hs):
     """A walrus face: a small domed skull, a stern brow, small eyes set high and wide, and a broad flat moustache slab wider
     than the skull that IS the lower face; two nostril pits on top of the slab; no snout ball."""
-    SL = ((0, -.030, .060), (.100, .040, .046), .035)     # slab centre, half sizes, corner radius
+    SL = ((0, -.030, .060), (.125, .040, .046), .035)     # slab centre, half sizes, corner radius
     lines = f"""    let skull = {E("h", (0, .044, -.012), (.066, .050, .070), hs)}
     let ledge = capsule(hpw, {v((.006*hs, .064*hs, .040*hs))}@World, {v((.056*hs, .069*hs, .030*hs))}@World, {f(.0095*hs)})
     let bridge = {E("h", (0, .020, .062), (.030, .022, .034), hs)}
     let slab = {RB("h", SL[0], SL[1], SL[2], hs)}
     let groove = {RB("h", (0, -.030, .100), (.003, .040, .012), .002, hs)}
-    let chin = {E("h", (0, -.066, .040), (.075, .026, .044), hs)}
+    let chin = {E("h", (0, -.066, .040), (.095, .026, .044), hs)}
     let sock = {E("ha", (.034, .047, .050), (.009, .008, .009), hs)}
     let lid = {E("ha", (.034, .0555, .052), (.0105, .0055, .009), hs)}
-    let nost = {E("ha", (.015, .003, .096), (.0075, .0045, .012), hs)}
+    let nost = {E("ha", (.016, .004, .097), (.0048, .0032, .009), hs)}
     let ridge1 = {E("h", (0, .082, .030), (.046, .005, .036), hs)}
     let ridge2 = {E("h", (0, .074, .042), (.050, .005, .030), hs)}
     let face0 = smin(smin(smin(smin(skull, ledge, {f(.010*hs)}), bridge, {f(.012*hs)}), slab, {f(.014*hs)}), chin, {f(.02*hs)})
     let face = smin(smin(face0, ridge1, {f(.006*hs)}), ridge2, {f(.006*hs)})
     let hh = smin(smax(smax(smax(face, 0.0 - sock, {f(.006*hs)}), 0.0 - groove, {f(.004*hs)}), 0.0 - nost, {f(.003*hs)}), lid, {f(.004*hs)})"""
     hi = (SL[1][0] - SL[2], SL[1][1] - SL[2], SL[1][2] - SL[2])
-    return dict(cush_expr=RB("h", SL[0], SL[1], SL[2], hs), nose_expr=E("ha", (.015, .003, .096), (.0075, .0045, .012), hs),
-                lines=lines, eye=(.034, .047, .052), tb=(.048, -.052, .084),
+    return dict(cush_expr=RB("h", SL[0], SL[1], SL[2], hs), nose_expr=E("ha", (.016, .004, .097), (.0048, .0032, .009), hs),
+                lines=lines, eye=(.034, .047, .052), tb=(.056, -.052, .084),
                 slab=(SL[0], hi, SL[2]), pad_c=SL[0], pad_r=(.1, .04, .046), nose_el=((0, 0, 0), (1, 1, 1)), cush_el=((0, 0, 0), (1, 1, 1)))
 
 BODY_D = dict(
@@ -129,6 +129,8 @@ BODY_K = dict(
          ((0, .07, -.16), (.09, .06, .08))],
     k=.07, pivot=(0, .35, .14), hs=1.25, tusk=.23, tz=.05, tx=.12)
 
+BODY_L = dict(BODY_K, ell=[((0, .10, -.01), (.165, .10, .17)), ((0, .20, -.04), (.13, .14, .13)), ((0, .29, -.035), (.09, .08, .085)), ((0, .095, .045), (.115, .095, .10)), ((.060, .05, -.23), (.06, .042, .115)), ((-.060, .05, -.23), (.06, .042, .115)), ((0, .07, -.16), (.09, .06, .08))])
+
 HEADS = dict(h1=head_h1, h2=head_h2, h3=head_h3, h4=head_h4)
 
 ARMS = """    let ra = [0.13, 0.14 + 0.13 * stamp, 0.36 - 0.05 * stamp]
@@ -143,6 +145,10 @@ LANTERN = dict(light="night", sun_dir=(-0.60, 0.30, -0.70), sun_col=(1.6, 0.85, 
                lamp_dir=(-0.55, -0.15, 0.80), lamp_col=(1.0, 0.55, 0.22))
 MOON = dict(light="night", sun_dir=(0.70, 0.50, -0.20), sun_col=(0.95, 1.20, 1.55), zen=(0.06, 0.10, 0.20), hor=(0.17, 0.23, 0.34),
             lamp_dir=(-0.55, -0.15, 0.80), lamp_col=(0.30, 0.38, 0.52), glow=1.0)
+# r11 readability variants of the cold moon
+MOON2 = dict(MOON, zen=(0.10, 0.16, 0.30), hor=(0.26, 0.34, 0.48), sun_col=(1.10, 1.40, 1.80), lamp_col=(0.50, 0.62, 0.85))
+MOON3 = dict(MOON, sun_dir=(0.55, 0.60, 0.45), sun_col=(1.00, 1.30, 1.70), zen=(0.08, 0.13, 0.26), hor=(0.22, 0.30, 0.42), lamp_dir=(-0.60, 0.10, 0.60), lamp_col=(0.35, 0.45, 0.62))
+
 DUSK = dict(light="night", sun_dir=(-0.80, 0.18, -0.55), sun_col=(2.4, 1.15, 0.45), zen=(0.060, 0.12, 0.22), hor=(0.45, 0.28, 0.20),
             lamp_dir=(-0.55, -0.15, 0.80), lamp_col=(0.45, 0.26, 0.10))
 
@@ -211,14 +217,14 @@ QUILL_EMIT = r'''  # moustache quills: tapered and curved, rooted on a lattice o
         let h2 = hash(z0 * 3.1 + 5.0)
         let h3 = hash(z0 * 5.3 + 1.0)
         let h4 = hash(z0 * 9.7 + 2.0)
-        let d = normalize([sx * (0.22 + 0.9 * xt) + (h1 - 0.5) * 0.25, 0.0 - (0.15 + 0.55 * yt) + (h2 - 0.5) * 0.2, 0.40 - 0.30 * xt + (h3 - 0.5) * 0.2])
-        let len = (@@QL0@@ + @@QL1@@ * xt) * (0.75 + 0.5 * h4)
+        let d = normalize([sx * (0.20 + 0.8 * xt) + (h1 - 0.5) * 0.25, 0.0 - (0.60 + 0.40 * yt) + (h2 - 0.5) * 0.2, 0.14 - 0.12 * xt + (h3 - 0.5) * 0.2])
+        let len = (@@QL0@@ + @@QL1@@ * xt) * (0.75 + 0.5 * h4) * (0.85 + 0.35 * yt)
         let r0 = @@QRA@@ + 0.0010 * xt
         let down = [0.0, 0.0 - 1.0, 0.0]
         let drop = normalize(down - d * dot(d, down) + rgb(0.0000001))
-        let cv = drop * (0.6 + 0.8 * h2) + normalize(cross(d, [0.0, 0.0, 1.0]) + rgb(0.0000001)) * ((h3 - 0.5) * 0.8)
+        let cv = drop * (0.3 + 0.5 * h2) + normalize(cross(d, [0.0, 0.0, 1.0]) + rgb(0.0000001)) * ((h3 - 0.5) * 0.8) + [0.0 - sx * 0.35 * h2, 0.0, 0.0]
         let root = [x, y, zr]
-        let tint = mix([0.88, 0.82, 0.62], [0.72, 0.54, 0.26], h4)
+        let tint = mix([0.80, 0.70, 0.46], [0.62, 0.45, 0.22], h4)
         build for k in 0..4 {
           let s0 = f32(k) / 4.0
           let s1 = f32(k + 1) / 4.0
@@ -376,7 +382,8 @@ pub kind Hide @World (at: p3@World, yaw: f, tip: f, roll: f, stamp: f, whistle: 
     let rc = cos((q.y - 0.18) * 120.0 + q.z * 40.0)
     let crease = neck * smoothstep(0.35, 1.0, 0.0 - ring) + brow * smoothstep(0.4, 1.0, 0.0 - wr) + root * smoothstep(0.4, 1.0, 0.0 - rc)
     let skin_c = mix([0.20, 0.095, 0.050], [0.30, 0.15, 0.11], belly) * (0.65 + 0.2 * g + 0.5 * big) * (1.0 - 0.45 * min(crease, 1.0))
-    let alb = mix(mix(skin_c, [0.34, 0.25, 0.11], padm), [0.05, 0.034, 0.030], nosem)
+@@PORES@@
+    let alb = mix(mix(skin_c, [0.40, 0.27, 0.17] * (1.0 - 0.55 * pore), padm), [0.07, 0.04, 0.035], nosem)
     let rough = mix(mix(mix(0.92 - 0.22 * g, 0.62, belly), 0.90, padm), 0.32, nosem)
     let mid = padm * 1.0 + nosem * 2.0
     # FINAL
@@ -392,19 +399,21 @@ pub kind Cap @World (at: p3@World, yaw: f, tip: f, roll: f) {
     let dome = @@CDOME@@
     let band = @@CBAND@@
     let peak = round_box([h.x, h.y + 0.25 * (h.z - @@PKZ@@), h.z] - @@PKC@@, @@PKH@@, @@PKR@@)
-    smin(smin(dome, band, 0.004), peak, 0.004)
+    let plaque = round_box(h - @@PLC@@, @@PLH@@, @@PLR@@)
+    min(smin(smin(dome, band, 0.004), peak, 0.004), plaque)
   }
   material(p, n) {
     let q = loc(p, at, yaw)
     let h = hf(q, tip, roll)
+    let plq = 1.0 - smoothstep(0.0, 0.0008, round_box(h - @@PLC@@, @@PLH@@, @@PLR@@))
     let g = vnoise([p.x * 120.0, p.y * 120.0, p.z * 120.0])
     let leather = smoothstep(@@BANDY@@ + 0.006, @@BANDY@@ + 0.002, h.y)
     let felt = [0.030, 0.048, 0.044] * (0.8 + 0.4 * g)
-    let alb = mix(felt, [0.020, 0.016, 0.012], leather)
-    let rough = mix(0.92, 0.6, leather)
-    let mid = mix(10.0, 11.0, leather)
+    let alb = mix(mix(felt, [0.020, 0.016, 0.012], leather), [0.72, 0.48, 0.18], plq)
+    let rough = mix(mix(0.92, 0.6, leather), 0.5, plq)
+    let mid = mix(mix(10.0, 11.0, leather), 4.0, plq)
     # FINAL
-    ggx(alb, rough, 0.0) + sheen(alb * 0.6, 0.5)
+    ggx(alb, rough, plq) + sheen(alb * 0.6 * (1.0 - plq), 0.5)
   }
 }
 
@@ -415,7 +424,7 @@ pub kind Rod @World (a: p3@World, b: p3@World, r: m, mat: f) {
   material(p, n) {
     let k = floor(mat + 0.5)
     # 0 ivory, 1 brass, 2 tarnished brass, 3 bristle, 4 iron, 5 cord, 6 lantern glass
-    let alb = select(select(select(select(select(select(select([0.60, 0.52, 0.36], [0.75, 0.50, 0.20], k > 0.5), [0.38, 0.26, 0.12], k > 1.5),
+    let alb = select(select(select(select(select(select(select([0.48, 0.41, 0.28], [0.75, 0.50, 0.20], k > 0.5), [0.38, 0.26, 0.12], k > 1.5),
       [0.80, 0.64, 0.32], k > 2.5), [0.07, 0.07, 0.08], k > 3.5), [0.03, 0.025, 0.02], k > 4.5), [0.5, 0.4, 0.2], k > 5.5), [0.10, 0.08, 0.06], k > 9.5)
     let rough = select(select(select(0.36, 0.42, k > 0.5), 0.7, k > 2.5), 0.9, k > 4.5)
     let metal = select(0.0, 1.0, (k > 0.5 && k < 2.5) || (k > 3.5 && k < 4.5))
@@ -538,7 +547,7 @@ pub fn night(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
 # A scene lists these kinds in its own schedule (the engine cannot export a kind group, see LOG Engine gaps).
 '''
 
-def module(variant, headkey, body=BODY_A, name=None, extras=None, cfg=None, mask=False, chan=None, quills=None, micro=0.0, grooves=True):
+def module(variant, headkey, body=BODY_A, name=None, extras=None, cfg=None, mask=False, chan=None, quills=None, micro=0.0, grooves=True, qra=.0020):
     cfg = cfg or DAY
     hs = body["hs"]
     hd = HEADS[headkey](hs)
@@ -569,8 +578,7 @@ def module(variant, headkey, body=BODY_A, name=None, extras=None, cfg=None, mask
         segs += [((a[0], a[1], bz), (b[0], b[1], bz)) for a, b in zip(pts, pts[1:])]
     ring = [(S * .0032 * math.cos(2 * math.pi * i / 6), by + S * .0192 + S * .0032 * math.sin(2 * math.pi * i / 6)) for i in range(7)]
     segs += [((a[0], a[1], bz), (b[0], b[1], bz)) for a, b in zip(ring, ring[1:])]
-    # a brass roundel on the dome with the anchor drawn in dark iron on it, so it reads at 600 px
-    badge.append(f"  emit Rod(a: wld(at, yaw, hq({v((0, by*hs, (bz-.004)*hs))}, tip, roll)), b: wld(at, yaw, hq({v((0, by*hs, (bz+.0012)*hs))}, tip, roll)), r: {f(.0215*hs)}, mat: 1.0)")
+    # the brass roundel is part of the Cap kind (a flat plaque); the anchor is drawn on it in dark iron
     for a, b in segs:
         badge.append(hr((a[0], a[1], bz + .0035), (b[0], b[1], bz + .0035), .0019, 4.0))
     ex = extras(body, hs, hd) if extras else dict(kinds="", emits="", desk="", sched=[], ground_emit="")
@@ -586,15 +594,24 @@ def module(variant, headkey, body=BODY_A, name=None, extras=None, cfg=None, mask
             "    let grooves = smin(smin(smin(gv1, gv2, 0.004), gv3, 0.004), smin(gr, gr2, 0.004), 0.004)"])
     MICRO_TXT = f"{micro:.4f} * sin(q.x * 120.0 + q.z * 60.0) * sin(q.y * 100.0 - q.z * 80.0)" if micro else "0.0"
     qn = 0
+    PORES_TXT = "    let pore = 0.0"
     if quills:
         QR, QC = quills
+        _dx, _dy = .112 * hs / QC, .056 * hs / QR
+        PORES_TXT = "\n".join([
+            f"    let prj = clamp(floor(({f(-.006*hs)} - h.y) / {f(_dy)}), 0.0, {QR-1}.0)",
+            "    let prodd = prj - 2.0 * floor(0.5 * prj)",
+            f"    let pri = clamp(floor((abs(h.x) - {f(.012*hs)}) / {f(_dx)} - 0.3 - 0.5 * prodd + 0.5), 0.0, {QC-1}.0)",
+            f"    let pnx = {f(.012*hs)} + (pri + 0.5 * prodd + 0.3) * {f(_dx)}",
+            f"    let pny = {f(-.006*hs)} - (prj + 0.5) * {f(_dy)}",
+            f"    let pore = padm * exp(0.0 - ((abs(h.x) - pnx) * (abs(h.x) - pnx) + (h.y - pny) * (h.y - pny)) / {f((.0012*hs)**2)})"])
         qn = 2 * QR * QC
         sl = hd["slab"]
         (pcx, pcy, pcz), (shx, shy, shz), srr = sl
         qt = QUILL_EMIT
-        for k2, v2 in {"QR": str(QR), "QC": str(QC), "QN": str(qn), "QX0": f(.012 * hs), "QXW": f(.090 * hs), "QY0": f(-.006 * hs), "QYH": f(.056 * hs),
+        for k2, v2 in {"QR": str(QR), "QC": str(QC), "QN": str(qn), "QX0": f(.012 * hs), "QXW": f(.112 * hs), "QY0": f(-.006 * hs), "QYH": f(.056 * hs),
                        "SHX": f(shx * hs), "SHY": f(shy * hs), "PCY": f(pcy * hs), "PCZ": f(pcz * hs), "SHZ": f(shz * hs), "SRR": f(srr * hs),
-                       "QL0": f(.022), "QL1": f(.032), "QRA": f(.0016)}.items():
+                       "QL0": f(.026), "QL1": f(.030), "QRA": f(qra)}.items():
             qt = qt.replace(f"@@{k2}@@", v2)
         BRISTLE_TXT = qt
         ex["kinds"] = ex["kinds"] + "\n" + FIBRE
@@ -605,9 +622,9 @@ def module(variant, headkey, body=BODY_A, name=None, extras=None, cfg=None, mask
     rep = {
         "BADGE": "\n".join(badge),
         "CDOME": E("h", (0, .109, -.018), (.062, .030, .060), hs), "CBAND": E("h", (0, .094, -.018), (.066, .016, .064), hs),
-        "PKZ": f(.048 * hs), "PKC": v((0, .092 * hs, .048 * hs)), "PKH": v((.046 * hs, 0.0, .026 * hs)), "PKR": f(.004 * hs), "BANDY": f(.102 * hs),
+        "PLC": v((0, .1025 * hs, .0415 * hs)), "PLH": v((.019 * hs, .019 * hs, .003 * hs)), "PLR": f(.0015 * hs), "PKZ": f(.048 * hs), "PKC": v((0, .092 * hs, .048 * hs)), "PKH": v((.046 * hs, 0.0, .026 * hs)), "PKR": f(.004 * hs), "BANDY": f(.102 * hs),
         "ROLLS": "\n".join(f"    let rl{i+1} = {E('q', c, r)}" for i, (c, r) in enumerate([((0, .262, .048), (.100, .015, .070)), ((0, .236, .051), (.105, .016, .075)), ((0, .208, .050), (.110, .016, .080))])),
-        "BRISTLES": BRISTLE_TXT, "GROOVES": GROOVES_TXT, "MICRO": MICRO_TXT, "QN": str(qn), "SUNDIR": v(cfg["sun_dir"]), "GLOWK": f(cfg.get("glow", 1.0)),
+        "BRISTLES": BRISTLE_TXT, "PORES": PORES_TXT, "GROOVES": GROOVES_TXT, "MICRO": MICRO_TXT, "QN": str(qn), "SUNDIR": v(cfg["sun_dir"]), "GLOWK": f(cfg.get("glow", 1.0)),
         "ARMS": ARMS, "EXTRA_KINDS": ex["kinds"], "EXTRA_EMITS": ex["emits"],
         "KINDS": ", ".join(["Hide", "Cap", "Rod", "Bead", "Floor"] + ex["sched"]),
         "GROUND": ex["ground_emit"] or "  emit Floor()", "DESK": ex.get("desk", "") or "  let unused = stamp",

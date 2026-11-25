@@ -17,13 +17,13 @@ V = {
 }
 Q = {"q60": (5, 6), "q100": (5, 10), "q150": (6, 12)}
 for k, q in Q.items():
-    open(f"{OUT}/walrus_{k}.loft", "w").write(mod.module(k, "h4", body=B1, extras=EX, cfg=mod.MOON, quills=q))
+    open(f"{OUT}/walrus_{k}.loft", "w").write(mod.module(k, "h4", body=B1, extras=EX, cfg=mod.MOON2, quills=q))
 for k, b in (("t1", B1), ("t2", B2), ("t3", B3)):
-    open(f"{OUT}/walrus_{k}m.loft", "w").write(mod.module(k + "m", "h4", body=b, extras=EX, cfg=mod.MOON, quills=Q["q100"], mask=True))
+    open(f"{OUT}/walrus_{k}m.loft", "w").write(mod.module(k + "m", "h4", body=b, extras=EX, cfg=mod.MOON2, quills=Q["q100"], mask=True))
 def sc(name, lib, view, parent, what, mask=False, **kw):
     eye, at, fov = V[view]
     kw.setdefault("tip", 0.34); kw.setdefault("roll", 0.09)
-    s = mod.scene(what, parent, lib, eye, at, fov, extras=EX, cfg=mod.MOON, quills=True, **kw)
+    s = mod.scene(what, parent, lib, eye, at, fov, extras=EX, cfg=mod.MOON2, quills=True, **kw)
     if mask:
         s = s.replace("  desk([0.0, 0.0, 0.0]@World, 0.0000, 0.0000)\n", "")
         for dead in (", Pier", ", Water", ", Floe", ", Props", ", Floor"):
