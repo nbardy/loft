@@ -1,0 +1,140 @@
+# The Long Verdict, the heron executioner. One module: a Heron (the figure), a Post (her perch), a Marsh (the water)
+# and the sky. Local frame F of the figure: x forward, y up from the post top, z to her left; yaw turns F about y.
+use stdlib::sdf::solid::{smin, round_cone, sphere}
+use stdlib::geometry::analytic::{ray_ground}
+use stdlib::sdf::solid::{box_sdf}
+use stdlib::materials::bsdf::{lambert}
+
+const CLAY = [0.50, 0.46, 0.42]
+const POST_CLAY = [0.30, 0.28, 0.26]
+const WATER_CLAY = [0.16, 0.17, 0.17]
+
+fn el(q: rgb, c: rgb, r: rgb) -> f {
+  (length((q - c) / r) - 1.0) * min(r.x, min(r.y, r.z))
+}
+
+# A round cone between two points of the local frame, with its own radii at each end.
+fn rc(q: rgb, a: rgb, b: rgb, ra: f, rb: f) -> f {
+  round_cone([q.x, q.y, q.z]@World, [a.x, a.y, a.z]@World, [b.x, b.y, b.z]@World, ra, rb)
+}
+
+fn to_local(p: p3@World, at: p3@World, yaw: f) -> rgb {
+  let d = (p - at).xyz
+  let c = cos(yaw)
+  let s = sin(yaw)
+  [d.x * c - d.z * s, d.y, d.x * s + d.z * c]
+}
+
+# Turn an offset about the vertical by the head's look angle.
+fn turn(v: rgb, a: f) -> rgb {
+  [v.x * cos(a) - v.z * sin(a), v.y, v.x * sin(a) + v.z * cos(a)]
+}
+
+fn head_c(h: Heron) -> rgb = [0.030 + 0.022 * h.stoop, 0.376 - 0.034 * h.tuck, 0.0]
+
+# The head frame: a points along the beak (pitch radians below the horizontal), u is the crown, s is across.
+fn head_a(h: Heron) -> rgb = turn([cos(h.pitch), -sin(h.pitch), 0.0], h.look)
+fn head_u(h: Heron) -> rgb = turn([sin(h.pitch), cos(h.pitch), 0.0], h.look)
+fn head_s(h: Heron) -> rgb = turn([0.0, 0.0, 1.0], h.look)
+
+# The neck: a cubic from the shoulder to the head whose control points make an S.
+fn neck_at(h: Heron, t: f) -> rgb {
+  let hc = head_c(h)
+  let p0 = [0.006, 0.286, 0.0]
+  let p1 = [0.006 + 0.040 * h.curl, 0.332, 0.0]
+  let p2 = [hc.x - 0.045 * h.curl, hc.y - 0.020, 0.0]
+  let u = 1.0 - t
+  p0 * (u * u * u) + p1 * (3.0 * u * u * t) + p2 * (3.0 * u * t * t) + hc * (t * t * t)
+}
+
+fn hem_y(q: rgb) -> f = 0.108 + 0.014 * (1.0 - abs(sin(q.z * 46.0 + q.x * 28.0)))
+
+# The tabard and shoulders as one column. sweep drags the hem backward; spread widens the shoulders.
+fn column(q: rgb, h: Heron) -> f {
+  let k = smoothstep(0.12, 0.29, clamp(q.y, 0.12, 0.29))
+  let xc = -0.034 * h.sweep * (1.0 - k)
+  let a = mix(0.064, 0.041 * h.spread, k)
+  let b = mix(0.044, 0.034, k) + 0.012 * h.sweep * (1.0 - k)
+  let tube = (length([(q.x - xc) / max(b, 0.01), q.z / max(a, 0.01)]) - 1.0) * min(a, b)
+  let low = max(tube, q.y - 0.28)
+  let sh = el(q, [-0.004, 0.268, 0.0], [0.047, 0.040, 0.043 * h.spread])
+  max(smin(low, sh, 0.02), hem_y(q) - q.y)
+}
+
+fn leg(q: rgb) -> f {
+  var d = rc(q, [0.0, 0.140, 0.0], [-0.008, 0.075, 0.0], 0.0075, 0.0062)
+  d = min(d, sphere([q.x + 0.008, q.y - 0.075, q.z], 0.0085))
+  d = min(d, rc(q, [-0.008, 0.075, 0.0], [0.010, 0.0065, 0.0], 0.0055, 0.0046))
+  for i in 0..3 {
+    let th = (f32(i) - 1.0) * 0.42
+    d = min(d, rc(q, [0.010, 0.005, 0.0], [0.010 + 0.042 * cos(th), 0.0022, 0.042 * sin(th)], 0.0038, 0.0020))
+  }
+  min(d, rc(q, [0.010, 0.005, 0.0], [-0.016, 0.0025, 0.0], 0.0036, 0.0020))
+}
+
+fn head(q: rgb, h: Heron) -> f {
+  let rel = q - head_c(h)
+  let hq = [dot(rel, head_a(h)), dot(rel, head_u(h)), dot(rel, head_s(h))]
+  let hz = [hq.x, hq.y, abs(hq.z)]
+  let skull = el(hq, [0.0, 0.0, 0.0], [0.032, 0.017, 0.019])
+  let brow = el(hz, [0.012, 0.011, 0.012], [0.012, 0.007, 0.009])
+  let bill = rc([hq.x, hq.y * 0.72, hq.z], [0.018, 0.0, 0.0], [0.018 + 0.185, 0.0, 0.0], 0.0105, 0.0022)
+  let eye = sphere(hz - [0.013, 0.004, 0.0150], 0.0085)
+  var d = smin(smin(skull, brow, 0.01), bill, 0.012)
+  d = min(d, eye)
+  let o = head_c(h) - head_a(h) * 0.026 + head_u(h) * 0.004
+  for side in 0..2 {
+    let z = select(-0.009, 0.009, side == 1)
+    let w1 = o + turn([-0.032, 0.012, z * 1.2], h.look)
+    let w2 = o + turn([-0.060, -0.012, z * 1.6], h.look)
+    let w3 = o + turn([-0.082, -0.048, z * 1.8], h.look)
+    let w4 = o + turn([-0.094 - 0.006 * f32(side), -0.090 - 0.030 * f32(side), z * 2.0], h.look)
+    let w0 = o + turn([0.0, 0.0, z], h.look)
+    d = min(d, min(rc(q, w0, w1, 0.0045, 0.0038), min(rc(q, w1, w2, 0.0038, 0.0030), min(rc(q, w2, w3, 0.0030, 0.0020), rc(q, w3, w4, 0.0020, 0.0006)))))
+  }
+  d
+}
+
+fn heron_d(h: Heron, p: p3@World) -> f {
+  let q = to_local(p, h.at, h.yaw)
+  var d = column(q, h)
+  let cowl = (length([length([q.x - 0.004, q.z]) - 0.030, q.y - 0.298]) - 0.014)
+  d = smin(d, cowl, 0.014)
+  for i in 0..7 {
+    let t0 = f32(i) / 7.0
+    let t1 = f32(i + 1) / 7.0
+    d = smin(d, rc(q, neck_at(h, t0), neck_at(h, t1), mix(0.0165, 0.0120, t0), mix(0.0165, 0.0120, t1)), 0.008)
+  }
+  d = min(d, leg(q))
+  smin(d, head(q, h), 0.006)
+}
+
+pub kind Heron @World (
+  at: p3@World, yaw: f = 0.0, look: f = 0.6, pitch: f = 1.33,
+  sweep: f = 0.0, spread: f = 1.0, tuck: f = 0.0, stoop: f = 0.0, curl: f = 1.0
+) {
+  trace(p) = heron_d(self, p)
+  material(p, n) = lambert(CLAY)
+}
+
+pub kind Post @World (at: p3@World, r: f = 0.056, seed: f = 0.0) {
+  trace(p) {
+    let q = (p - at).xyz
+    let rr = length([q.x, q.z])
+    let top = 0.030 * smoothstep(0.040, 0.054, rr) * abs(sin(q.x * 45.0 + q.z * 29.0 + seed))
+    let side = rr - r * (1.0 + 0.04 * sin(q.y * 38.0 + seed))
+    max(max(side, q.y - top), -q.y - 0.35)
+  }
+  material(p, n) = lambert(POST_CLAY)
+}
+
+pub kind Marsh @World () {
+  visible(ro, rd) = ray_ground(ro, rd, 40m)
+  trace(p) = box_sdf(p - [0, -0.5, 0]@World, [40, 0.5, 40])
+  material(p, n) = lambert(WATER_CLAY)
+}
+
+pub fn haze(rd: rgb, sun: rgb) -> rgb {
+  let up = clamp(rd.y, -1.0, 1.0)
+  mix([0.80, 0.82, 0.84], [0.66, 0.72, 0.78], sqrt(max(up, 0.0)))
+}

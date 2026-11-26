@@ -1,0 +1,2337 @@
+# The Long Verdict, version 2: rebuilt from its silhouette. A hunched, hooded heron: shoulders high and wide, head pushed forward of
+# them on a folded S neck, a dagger bill hanging down and forward clear of the chest, a hood peak and a crest above the head, a
+# wedge of cloak ending in separate ragged strips, thin legs and big feet. Fig: x forward, y up from the post top, z to her left.
+# `heron(...)` emits the figure as small kinds (each with its own bound); every field part is a capsule or sphere (Lipschitz 1).
+use stdlib::sdf::solid::{smin, sphere, box_sdf, capsule}
+use stdlib::geometry::analytic::{ray_ground}
+use stdlib::materials::bsdf::{lambert, sheen, ggx, emit_lobe}
+use stdlib::noise::value::{vnoise, fbm2, hash3}
+
+space Fig
+
+const POST_CLAY = [0.30, 0.28, 0.26]
+const MIST = [0.52, 0.58, 0.58]
+const WATER_CLAY = [0.16, 0.17, 0.17]
+
+fn cap(q: rgb, a: rgb, b: rgb, r: f) -> f {
+  capsule([q.x, q.y, q.z]@World, [a.x, a.y, a.z]@World, [b.x, b.y, b.z]@World, r)
+}
+
+# Pose by one number, hunch: 0 is the upright executioner, 1.5 the deepest hunch. It raises and widens the shoulders and pushes
+# the head forward and down.
+fn sy(hunch: f) -> f = 0.300 + 0.010 * hunch
+fn sw(hunch: f) -> f = 0.046 + 0.010 * hunch
+fn head_c(hunch: f) -> rgb = [0.045 + 0.050 * hunch, 0.430 - 0.030 * hunch, 0.0]
+
+# The neck: a cubic from the chest up and back over the shoulders, then forward and down to the head (an S folded on itself).
+fn neck_at(hunch: f, t: f) -> rgb {
+  let hc = head_c(hunch)
+  let p0 = [0.020, sy(hunch) - 0.010, 0.0]
+  let p1 = [-0.022 - 0.006 * hunch, sy(hunch) + 0.040, 0.0]
+  let p2 = [-0.012, hc.y + 0.030, 0.0]
+  let u = 1.0 - t
+  p0 * (u * u * u) + p1 * (3.0 * u * u * t) + p2 * (3.0 * u * t * t) + hc * (t * t * t)
+}
+
+# The cloak solid: a wedge widest at the shoulders. Each band is a capsule laid along z, round in side view and wide in front.
+fn band(f: rgb, y: f, hunch: f) -> f {
+  let t = clamp((sy(hunch) - y) / (sy(hunch) - 0.145), 0.0, 1.0)
+  let hw = sw(hunch) - (sw(hunch) - 0.038) * t
+  let x = (-0.012 - 0.010 * hunch) + (-0.006 - (-0.012 - 0.010 * hunch)) * t
+  cap(f, [x, y, 0.0 - hw], [x, y, hw], 0.033)
+}
+# A wedge widest at the shoulders: two long edge capsules from the shoulder tips to the hem corners, and bands across between them.
+# The edges are single capsules, so the front outline is a straight taper, not a stack of beads (r10 was beads).
+fn solid_d(f: rgb, hunch: f) -> f {
+  let w = sw(hunch)
+  let xs = -0.012 - 0.010 * hunch
+  let left = cap(f, [xs, sy(hunch), 0.0 - w], [-0.006, 0.145, -0.038], 0.033)
+  let right = cap(f, [xs, sy(hunch), w], [-0.006, 0.145, 0.038], 0.033)
+  let top = cap(f, [xs, sy(hunch), 0.0 - w], [xs, sy(hunch), w], 0.036)
+  let fill = smin(smin(band(f, 0.265, hunch), band(f, 0.230, hunch), 0.02), smin(band(f, 0.195, hunch), band(f, 0.160, hunch), 0.02), 0.02)
+  let hump = cap(f, [-0.050 - 0.025 * hunch, sy(hunch) - 0.005, 0.0], [-0.035, 0.200, 0.0], 0.032)
+  smin(smin(smin(left, right, 0.02), smin(top, fill, 0.02), 0.02), hump, 0.03)
+}
+
+# Vertical folds as geometry: two sums of sines (one across z for the front and back, one across x for the sides) so the ridges run
+# up and down on every face, small at the shoulders and deep at the hem (3 to 12 mm). Sines pass the bound check; noise does not.
+fn fold_phase(f: rgb) -> f = 0.5 * (sin(95.0 * f.z + 0.4 * sin(21.0 * f.y) + 0.6) + sin(110.0 * f.x + 0.4 * sin(17.0 * f.y) + 2.1))
+# (r11 had 3 to 12 mm measured from y 0.10; the hem is at 0.12, so the folds were 6 mm at mid body and invisible in the normal view: now 5 to 18 mm.)
+fn fold_amp(y: f) -> f = 0.005 + 0.013 * (1.0 - smoothstep(0.12, 0.32, y))
+
+# The cloth: the solid plus folds, hollowed to a 7 mm shell, open at the hem.
+fn cloak_d(f: rgb, hunch: f) -> f {
+  let d = solid_d(f, hunch) + fold_amp(f.y) * fold_phase(f)
+  max(max(d, 0.0 - d - 0.007), 0.120 + 0.008 * sin(58.0 * f.z + 4.0 * f.x + 0.7) - f.y)
+}
+
+# The hood: a hollow dome round and behind the head, opened toward the front so the face sits in its shadow, with a peak that
+# droops back. hood 1 is up over the head; hood 0 is thrown back as a roll of cloth on the shoulders.
+fn hood_centre(hunch: f, hood: f) -> rgb {
+  let hc = head_c(hunch)
+  mix([-0.035, sy(hunch) + 0.030, 0.0], [hc.x - 0.024, hc.y + 0.004, 0.0], hood)
+}
+fn hood_d(f: rgb, hunch: f, hood: f) -> f {
+  let hc = head_c(hunch)
+  let c = hood_centre(hunch, hood)
+  let r = mix(0.046, 0.040, hood)
+  let dome = length([f.x - c.x, f.y - c.y, (f.z - c.z) * 0.85]) - r
+  let shell = max(dome, 0.0 - dome - 0.007)
+  let cut = length([f.x - hc.x - 0.034, f.y - hc.y + 0.004, f.z * 0.9]) - 0.040
+  let open = max(shell, 0.0 - cut)
+  let p1 = cap(f, [c.x - 0.008, c.y + 0.028, 0.0], [c.x - 0.045, c.y + 0.056, 0.0], 0.016)
+  let p2 = cap(f, [c.x - 0.045, c.y + 0.056, 0.0], [c.x - 0.080, c.y + 0.050, 0.0], 0.009)
+  let p3 = cap(f, [c.x - 0.080, c.y + 0.050, 0.0], [c.x - 0.108, c.y + 0.030, 0.0], 0.0045)
+  let collar = length([f.x - 0.002, f.y - sy(hunch) - 0.018, f.z * 0.75]) - 0.044
+  let cowl = cap([f.x, f.y, f.z * 0.9], [0.0, sy(hunch) + 0.010, 0.0], [hc.x - 0.030, hc.y - 0.030, 0.0], 0.034)
+  smin(smin(open, smin(p1, smin(p2, p3, 0.01), 0.012), 0.01), min(max(collar, 0.0 - collar - 0.007), max(cowl, 0.0 - cowl - 0.007)), 0.012)
+}
+
+# One leg: thin tibia, a knob at the joint, a long tarsus, three forward toes and one back, big for the body.
+fn leg_d(q: rgb) -> f {
+  var d = cap(q, [0.0, 0.130, 0.0], [-0.006, 0.058, 0.0], 0.0058)
+  d = min(d, length(q - [-0.006, 0.058, 0.0]) - 0.0075)
+  d = min(d, cap(q, [-0.006, 0.058, 0.0], [0.010, 0.0055, 0.0], 0.0050))
+  for i in 0..3 {
+    let th = (f32(i) - 1.0) * 0.55
+    d = min(d, cap(q, [0.010, 0.005, 0.0], [0.010 + 0.052 * cos(th), 0.0030, 0.052 * sin(th)], 0.0042))
+  }
+  min(d, cap(q, [0.010, 0.005, 0.0], [-0.022, 0.0030, 0.0], 0.0038))
+}
+# legs 1: one leg under the middle; 2: a leg at each side.
+fn legs_d(f: rgb, legs: f) -> f {
+  let one = leg_d(f)
+  let a = leg_d([f.x, f.y, f.z - 0.022])
+  let b = leg_d([f.x, f.y, f.z + 0.022])
+  select(one, min(a, b), legs > 1.5)
+}
+
+# The head in its own frame (x along the bill, y the crown, z across): a small flat skull, a brow, a thin tall bill, the eye.
+fn head_parts(hq: rgb, yq: rgb) -> f {
+  let hz = [hq.x, hq.y, abs(hq.z)]
+  let sk = [hq.x, hq.y * 1.05, hq.z]
+  let skull = cap(sk, [-0.014, 0.0, 0.0], [0.012, 0.0, 0.0], 0.0200)
+  let brow = length(hz - [0.010, 0.011, 0.011]) - 0.0090
+  let bq = [hq.x, hq.y * 0.72, hq.z]
+  let b1 = cap(bq, [0.016, 0.0, 0.0], [0.047, 0.0, 0.0], 0.0098)
+  let b2 = cap(bq, [0.047, 0.0, 0.0], [0.078, 0.0, 0.0], 0.0085)
+  let b3 = cap(bq, [0.078, 0.0, 0.0], [0.109, 0.0, 0.0], 0.0072)
+  let b4 = cap(bq, [0.109, 0.0, 0.0], [0.140, 0.0, 0.0], 0.0060)
+  let b5 = cap(bq, [0.140, 0.0, 0.0], [0.172, 0.0, 0.0], 0.0046)
+  let b6 = cap(bq, [0.172, 0.0, 0.0], [0.205, 0.0, 0.0], 0.0030)
+  let bill = smin(smin(smin(b1, b2, 0.008), smin(b3, b4, 0.008), 0.008), smin(b5, b6, 0.006), 0.008)
+  let eye = length(hz - [0.011, 0.004, 0.0140]) - 0.0090
+  min(smin(smin(skull, brow, 0.01), bill, 0.012), eye)
+}
+fn neck_head_d(f: rgb, hq: rgb, hunch: f) -> f {
+  var d = 1.0
+  for i in 0..6 {
+    let t0 = f32(i) / 6.0
+    let t1 = f32(i + 1) / 6.0
+    d = smin(d, cap(f, neck_at(hunch, t0), neck_at(hunch, t1), mix(0.0180, 0.0125, 0.5 * (t0 + t1))), 0.008)
+  }
+  smin(d, head_parts(hq, hq), 0.006)
+}
+
+fn head_frame(pose: xf@Fig>World, p: p3@World, hunch: f, look: rad, pitch: rad) -> rgb {
+  let q = inv(pose) * p
+  let hc = head_c(hunch)
+  map hd = q |> move([0.0 - hc.x, 0.0 - hc.y, 0.0 - hc.z]) |> rot_y(look) |> rot_z(0.0 - pitch)
+  coords(hd.p)
+}
+fn head_yaw(pose: xf@Fig>World, p: p3@World, hunch: f, look: rad) -> rgb {
+  let q = inv(pose) * p
+  let hc = head_c(hunch)
+  map yw = q |> move([0.0 - hc.x, 0.0 - hc.y, 0.0 - hc.z]) |> rot_y(look)
+  coords(yw.p)
+}
+
+# The crest, in the head's heading frame so it turns with the head: three plumes rising from the crown and curling back.
+fn crest_d(yq: rgb) -> f {
+  var d = 1.0
+  for i in 0..3 {
+    let s = f32(i) - 1.0
+    let a = [-0.010, 0.030, 0.006 * s]
+    let b = [-0.035 - 0.010 * s * s, 0.070, 0.012 * s]
+    let c = [-0.075 - 0.012 * s * s, 0.074 - 0.014 * s * s, 0.020 * s]
+    let e = [-0.105 - 0.010 * s * s, 0.050 - 0.020 * s * s, 0.026 * s]
+    d = min(d, min(cap(yq, a, b, 0.0038), min(cap(yq, b, c, 0.0028), cap(yq, c, e, 0.0014))))
+  }
+  d
+}
+
+# Ragged hem: strip j hangs from the hem line, each a different length (a build-time helper: the two ends of a capsule).
+fn strip_top(j: u) -> rgb {
+  let th = 0.5236 * f32(j) + 0.20
+  [-0.004 + 0.031 * cos(th), 0.124 + 0.010 * sin(58.0 * 0.040 * sin(th) + 4.0 * (-0.004 + 0.031 * cos(th)) + 0.7), 0.040 * sin(th)]
+}
+fn strip_tip(j: u) -> rgb {
+  let th = 0.5236 * f32(j) + 0.20
+  let len = 0.034 + 0.044 * (0.5 + 0.5 * sin(f32(j) * 2.3 + 1.0))
+  let top = strip_top(j)
+  [top.x + 0.006 * cos(th), top.y - len, top.z + 0.006 * sin(th) + 0.004 * sin(f32(j) * 1.7)]
+}
+
+# Throat plume: five pale strips hanging from under the chin down the front of the neck, longer toward the middle.
+fn throat_d(f: rgb, hunch: f) -> f {
+  let hc = head_c(hunch)
+  var d = 1.0
+  for i in 0..5 {
+    let s = f32(i) - 2.0
+    let a = [hc.x + 0.004, hc.y - 0.014, 0.0055 * s]
+    let b = [hc.x - 0.004 - 0.003 * s * s, hc.y - 0.090 + 0.008 * s * s, 0.008 * s]
+    d = min(d, cap(f, a, b, 0.0036))
+  }
+  d
+}
+
+# ---- Material channels. Every surface is a part with an id; each channel (base colour, roughness, fuzz, emission, mask colour) is
+# its own function of the part, and `shade` stacks them on the stdlib lobes: ggx for the base, sheen for the cloth nap, emit_lobe for
+# the eyes. view 1 and 2 return the roughness and the part mask as flat emitted colour, for the channel sheets.
+const CLOTH = 1.0
+const LEG = 3.0
+const BEAK = 4.0
+const IRIS = 8.0
+const DARK = 9.0
+const THROAT = 10.0
+# 0 is the neck and face feathers.
+
+fn is(part: f, k: f) -> bool = abs(part - k) < 0.5
+
+# Base colour. Cloth is dark river-green-black and lighter on the ridges of its folds (the same phase as the geometry), with a fine grain.
+fn albedo_of(part: f, f: rgb, hq: rgb, tex: f) -> rgb {
+  let ridge = 0.5 + 0.5 * fold_phase(f)
+  let grain = 0.88 + 0.24 * vnoise(f * 260.0)
+  let wear = smoothstep(0.14, 0.08, f.y)
+  let cloth = [0.060, 0.070, 0.074] * (0.75 + 0.50 * ridge) * grain * mix(rgb(1.0), [2.2, 2.0, 1.7], wear)
+  var c = mix([0.16, 0.20, 0.22], [0.70, 0.71, 0.67], smoothstep(0.34, 0.44, f.y))
+  c = select(c, mix([0.060, 0.070, 0.074], cloth, tex), is(part, CLOTH))
+  c = select(c, [0.26, 0.24, 0.10], is(part, LEG))
+  c = select(c, [0.60, 0.50, 0.26], is(part, BEAK))
+  c = select(c, c * 0.5, is(part, BEAK) && hq.x > 0.15)
+  c = select(c, [0.03, 0.035, 0.045], is(part, DARK))
+  c = select(c, [0.66, 0.67, 0.62], is(part, THROAT))
+  select(c, [0.05, 0.03, 0.01], is(part, IRIS))
+}
+fn rough_of(part: f, hq: rgb) -> f {
+  var r = 0.60
+  r = select(r, 0.95, is(part, CLOTH))
+  r = select(r, 0.55, is(part, LEG))
+  r = select(r, 0.35, is(part, BEAK))
+  r = select(r, 0.60, is(part, DARK))
+  r = select(r, 0.75, is(part, THROAT))
+  select(r, 0.20, is(part, IRIS))
+}
+fn fuzz_of(part: f) -> f {
+  var z = 0.12
+  z = select(z, 0.30, is(part, CLOTH))
+  z = select(z, 0.30, is(part, THROAT))
+  select(z, 0.0, is(part, BEAK) || is(part, IRIS) || is(part, LEG))
+}
+# The eyes glow: two small amber points inside the hood's shadow.
+fn glow_of(part: f) -> rgb = select(rgb(0.0), [2.6, 1.35, 0.20], is(part, IRIS))
+fn mask_color(part: f) -> rgb {
+  var c = [0.90, 0.70, 0.90]
+  c = select(c, [0.50, 0.50, 0.50], is(part, CLOTH))
+  c = select(c, [0.20, 0.80, 0.20], is(part, LEG))
+  c = select(c, [1.00, 0.90, 0.20], is(part, BEAK))
+  c = select(c, [0.50, 0.00, 0.80], is(part, DARK))
+  c = select(c, [1.00, 1.00, 1.00], is(part, THROAT))
+  select(c, [1.00, 0.50, 0.00], is(part, IRIS))
+}
+
+# The one place the channels meet the lobes. mask 1 makes the figure black (silhouette test).
+fn shade(part: f, f: rgb, hq: rgb, tex: f, view: f, mask: f) -> Bsdf {
+  let base = albedo_of(part, f, hq, tex) * (1.0 - mask)
+  let rough = rough_of(part, hq)
+  let lit = ggx(base, rough, 0.0) + sheen(base * fuzz_of(part), 0.6) + emit_lobe(glow_of(part) * (1.0 - mask))
+  let flat = emit_lobe(select(mask_color(part), rgb(rough), view < 1.5))
+  mix_bsdf(lit, flat, step(0.5, view))
+}
+
+pub kind HeronCloak @World (pose: xf@Fig>World, hunch: f in 0.0..1.5, hood: f in 0.0..1.0, tex: f in 0.0..1.0, view: f in 0.0..2.0, mask: f in 0.0..1.0) {
+  trace(p) {
+    let f = coords(inv(pose) * p)
+    min(cloak_d(f, hunch), hood_d(f, hunch, hood))
+  }
+  material(p, n) = shade(CLOTH, coords(inv(pose) * p), rgb(0.0), tex, view, mask)
+}
+pub kind HeronHead @World (pose: xf@Fig>World, hunch: f in 0.0..1.5, look: rad, pitch: rad, tex: f in 0.0..1.0, view: f in 0.0..2.0, mask: f in 0.0..1.0) {
+  trace(p) {
+    let f = coords(inv(pose) * p)
+    let hq = head_frame(pose, p, hunch, look, pitch)
+    let yq = head_yaw(pose, p, hunch, look)
+    min(min(neck_head_d(f, hq, hunch), crest_d(yq)), throat_d(f, hunch))
+  }
+  material(p, n) {
+    let f = coords(inv(pose) * p)
+    let hq = head_frame(pose, p, hunch, look, pitch)
+    let yq = head_yaw(pose, p, hunch, look)
+    let hz = [hq.x, hq.y, abs(hq.z)]
+    let on_axis = length([hq.y, hq.z]) < 0.030
+    var part = 0.0
+    part = select(part, DARK, crest_d(yq) < 0.002)
+    part = select(part, DARK, hq.x < 0.016 && hq.x > -0.030 && abs(hq.y - 0.009) < 0.0035 && hz.z > 0.012)
+    part = select(part, THROAT, throat_d(f, hunch) < 0.002)
+    part = select(part, BEAK, hq.x > 0.040 && on_axis)
+    part = select(part, IRIS, length(hz - [0.011, 0.004, 0.0140]) < 0.0090 + 0.0012)
+    shade(part, f, hq, tex, view, mask)
+  }
+}
+pub kind HeronLegs @World (pose: xf@Fig>World, legs: f in 1.0..2.0, tex: f in 0.0..1.0, view: f in 0.0..2.0, mask: f in 0.0..1.0) {
+  trace(p) = legs_d(coords(inv(pose) * p), legs)
+  material(p, n) = shade(LEG, coords(inv(pose) * p), rgb(0.0), tex, view, mask)
+}
+pub kind HeronStrip @World (a: p3@World, b: p3@World, tex: f in 0.0..1.0, view: f in 0.0..2.0, mask: f in 0.0..1.0) {
+  trace(p) = capsule(p, a, b, 0.0072)
+  material(p, n) = shade(CLOTH, coords(p) * 1.0, rgb(0.0), tex, view, mask)
+}
+
+# What a scene writes: the whole figure in one call.
+pub build fn heron(pose: xf@Fig>World, look: rad, pitch: rad, hunch: f, legs: f, hood: f, tex: f, view: f, mask: f) {
+  emit HeronCloak(pose: pose, hunch: hunch, hood: hood, tex: tex, view: view, mask: mask)
+  emit HeronHead(pose: pose, hunch: hunch, look: look, pitch: pitch, tex: tex, view: view, mask: mask)
+  emit HeronLegs(pose: pose, legs: legs, tex: tex, view: view, mask: mask)
+  build for j in 0..12 {
+    let a = strip_top(j)
+    let b = strip_tip(j)
+    emit HeronStrip(a: pose * [a.x, a.y, a.z]@Fig, b: pose * [b.x, b.y, b.z]@Fig, tex: tex, view: view, mask: mask)
+  }
+}
+
+pub kind Post @World (at: p3@World, r: f = 0.044, seed: f = 0.0, tex: f in 0.0..1.0 = 0.0, mask: f = 0.0) {
+  trace(p) {
+    let q = (p - at).xyz
+    let rr = length([q.x, q.z])
+    # A trunk that widens toward the water, with a slightly leaning, rotted top and three splinters at the back.
+    let side = rr - (r - 0.05 * q.y)
+    var d = max(max(side, q.y - 0.0), -q.y - 0.35)
+    d = min(d, cap(q, [-0.030, -0.02, 0.020], [-0.034, 0.048, 0.016], 0.008))
+    d = min(d, cap(q, [-0.020, -0.02, -0.030], [-0.026, 0.026, -0.036], 0.007))
+    d = min(d, cap(q, [0.018, -0.02, -0.040], [0.012, 0.014, -0.044], 0.006))
+    d
+  }
+  material(p, n) {
+    let q = (p - at).xyz
+    let grain = 0.6 + 0.8 * vnoise([q.x * 90.0, q.y * 7.0, q.z * 90.0])
+    let crack = 0.5 + 0.5 * smoothstep(0.35, 0.55, vnoise([q.x * 40.0, q.y * 3.0, q.z * 40.0]))
+    let wet = 1.0 - 0.55 * smoothstep(-0.02, -0.12, q.y)
+    let wood = [0.135, 0.100, 0.070] * grain * crack * wet
+    lambert(mix(POST_CLAY, wood, tex) * (1.0 - mask))
+  }
+}
+
+# Water: near black, fading to the mist with distance from the camera so the horizon disappears (eye is the camera position).
+pub kind Marsh @World (eye: p3@World, k: f in 0.1..4.0, mist: rgb, tex: f in 0.0..1.0 = 1.0) {
+  visible(ro, rd) = ray_ground(ro, rd, 40m)
+  trace(p) = box_sdf(p - [0, -0.5, 0]@World, [40, 0.5, 40])
+  material(p, n) {
+    let q = (p - [0.0, 0.0, 0.0]@World).xyz
+    let d = length((p - eye).xyz)
+    let fog = 1.0 - exp(0.0 - max(d - 0.8, 0.0) * k)
+    let patch = fbm2([q.x * 6.0, 0.0, q.z * 6.0])
+    let black = mix([0.016, 0.030, 0.034], [0.030, 0.045, 0.040], patch)
+    ggx(black * (1.0 - fog), 0.78, 0.0) + emit_lobe(mist * fog)
+  }
+}
+
+# A background broken post: tapered, with two shards at the top, pulled toward the mist by its own fog (0 near, 1 far).
+pub kind Snag @World (at: p3@World, r: f = 0.045, h: f in 0.05..1.0 = 0.30, lean: f = 0.0, fog: f in 0.0..1.0 = 0.5, mist: rgb) {
+  trace(p) {
+    let q = (p - at).xyz
+    let rr = length([q.x - lean * q.y, q.z])
+    var d = max(max(rr - r * (1.0 - 0.30 * clamp(q.y / h, 0.0, 1.0)), q.y - h + 0.45 * q.x), -q.y - 0.3)
+    d = min(d, cap(q, [0.4 * r, h - 0.05, 0.0], [0.5 * r, h + 0.07, 0.2 * r], 0.35 * r))
+    d = min(d, cap(q, [-0.3 * r, h - 0.08, 0.3 * r], [-0.45 * r, h + 0.03, 0.4 * r], 0.3 * r))
+    d
+  }
+  material(p, n) {
+    let q = (p - at).xyz
+    let wood = [0.10, 0.08, 0.065] * (0.7 + 0.6 * vnoise([q.x * 60.0, q.y * 6.0, q.z * 60.0]))
+    lambert(wood * (1.0 - fog)) + emit_lobe(mist * fog)
+  }
+}
+
+pub fn bleach(rd: rgb, sun: rgb) -> rgb = [3.0, 3.0, 3.0]
+
+# Skies: the mist at the horizon is the same colour the water and the far posts fade to; the sun's or moon's glow sits behind the figure.
+pub fn dusk(rd: rgb, sun: rgb) -> rgb {
+  let up = clamp(rd.y, -1.0, 1.0)
+  let base = mix([0.44, 0.50, 0.51], [0.26, 0.34, 0.38], sqrt(max(up, 0.0)))
+  let s = max(dot(rd, sun), 0.0)
+  base + [1.0, 0.72, 0.42] * (pow(s, 5.0) * 0.45 + pow(s, 60.0) * 1.2)
+}
+pub fn moon(rd: rgb, sun: rgb) -> rgb {
+  let up = clamp(rd.y, -1.0, 1.0)
+  let base = mix([0.23, 0.30, 0.33], [0.07, 0.11, 0.16], sqrt(max(up, 0.0)))
+  let s = max(dot(rd, sun), 0.0)
+  base + [0.50, 0.66, 0.90] * (pow(s, 6.0) * 0.30 + pow(s, 90.0) * 1.3)
+}
+
+
+kind Probe @World (pose: xf@Fig>World, hunch: f in 0.0..1.5 = 0.8) {
+  trace(p) = cloak_d(coords(inv(pose) * p), hunch)
+  material(p, n) = lambert([0.5, 0.5, 0.5])
+}
+
+check c0(h: Probe) -> m { let x = 0.020000
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c1(h: Probe) -> m { let x = 0.021500
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c2(h: Probe) -> m { let x = 0.023000
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c3(h: Probe) -> m { let x = 0.024500
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c4(h: Probe) -> m { let x = 0.026000
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c5(h: Probe) -> m { let x = 0.027500
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c6(h: Probe) -> m { let x = 0.029000
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c7(h: Probe) -> m { let x = 0.030500
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c8(h: Probe) -> m { let x = 0.032000
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c9(h: Probe) -> m { let x = 0.033500
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c10(h: Probe) -> m { let x = 0.035000
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c11(h: Probe) -> m { let x = 0.036500
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c12(h: Probe) -> m { let x = 0.038000
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c13(h: Probe) -> m { let x = 0.039500
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c14(h: Probe) -> m { let x = 0.041000
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c15(h: Probe) -> m { let x = 0.042500
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c16(h: Probe) -> m { let x = 0.044000
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c17(h: Probe) -> m { let x = 0.045500
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c18(h: Probe) -> m { let x = 0.047000
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c19(h: Probe) -> m { let x = 0.048500
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c20(h: Probe) -> m { let x = 0.050000
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c21(h: Probe) -> m { let x = 0.051500
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c22(h: Probe) -> m { let x = 0.053000
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c23(h: Probe) -> m { let x = 0.054500
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c24(h: Probe) -> m { let x = 0.056000
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c25(h: Probe) -> m { let x = 0.057500
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c26(h: Probe) -> m { let x = 0.059000
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c27(h: Probe) -> m { let x = 0.060500
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c28(h: Probe) -> m { let x = 0.062000
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c29(h: Probe) -> m { let x = 0.063500
+ let y = 0.150000
+ let z = -0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c30(h: Probe) -> m { let x = 0.020000
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c31(h: Probe) -> m { let x = 0.021500
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c32(h: Probe) -> m { let x = 0.023000
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c33(h: Probe) -> m { let x = 0.024500
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c34(h: Probe) -> m { let x = 0.026000
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c35(h: Probe) -> m { let x = 0.027500
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c36(h: Probe) -> m { let x = 0.029000
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c37(h: Probe) -> m { let x = 0.030500
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c38(h: Probe) -> m { let x = 0.032000
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c39(h: Probe) -> m { let x = 0.033500
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c40(h: Probe) -> m { let x = 0.035000
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c41(h: Probe) -> m { let x = 0.036500
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c42(h: Probe) -> m { let x = 0.038000
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c43(h: Probe) -> m { let x = 0.039500
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c44(h: Probe) -> m { let x = 0.041000
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c45(h: Probe) -> m { let x = 0.042500
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c46(h: Probe) -> m { let x = 0.044000
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c47(h: Probe) -> m { let x = 0.045500
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c48(h: Probe) -> m { let x = 0.047000
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c49(h: Probe) -> m { let x = 0.048500
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c50(h: Probe) -> m { let x = 0.050000
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c51(h: Probe) -> m { let x = 0.051500
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c52(h: Probe) -> m { let x = 0.053000
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c53(h: Probe) -> m { let x = 0.054500
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c54(h: Probe) -> m { let x = 0.056000
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c55(h: Probe) -> m { let x = 0.057500
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c56(h: Probe) -> m { let x = 0.059000
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c57(h: Probe) -> m { let x = 0.060500
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c58(h: Probe) -> m { let x = 0.062000
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c59(h: Probe) -> m { let x = 0.063500
+ let y = 0.150000
+ let z = -0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c60(h: Probe) -> m { let x = 0.020000
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c61(h: Probe) -> m { let x = 0.021500
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c62(h: Probe) -> m { let x = 0.023000
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c63(h: Probe) -> m { let x = 0.024500
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c64(h: Probe) -> m { let x = 0.026000
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c65(h: Probe) -> m { let x = 0.027500
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c66(h: Probe) -> m { let x = 0.029000
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c67(h: Probe) -> m { let x = 0.030500
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c68(h: Probe) -> m { let x = 0.032000
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c69(h: Probe) -> m { let x = 0.033500
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c70(h: Probe) -> m { let x = 0.035000
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c71(h: Probe) -> m { let x = 0.036500
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c72(h: Probe) -> m { let x = 0.038000
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c73(h: Probe) -> m { let x = 0.039500
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c74(h: Probe) -> m { let x = 0.041000
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c75(h: Probe) -> m { let x = 0.042500
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c76(h: Probe) -> m { let x = 0.044000
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c77(h: Probe) -> m { let x = 0.045500
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c78(h: Probe) -> m { let x = 0.047000
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c79(h: Probe) -> m { let x = 0.048500
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c80(h: Probe) -> m { let x = 0.050000
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c81(h: Probe) -> m { let x = 0.051500
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c82(h: Probe) -> m { let x = 0.053000
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c83(h: Probe) -> m { let x = 0.054500
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c84(h: Probe) -> m { let x = 0.056000
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c85(h: Probe) -> m { let x = 0.057500
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c86(h: Probe) -> m { let x = 0.059000
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c87(h: Probe) -> m { let x = 0.060500
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c88(h: Probe) -> m { let x = 0.062000
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c89(h: Probe) -> m { let x = 0.063500
+ let y = 0.150000
+ let z = -0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c90(h: Probe) -> m { let x = 0.020000
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c91(h: Probe) -> m { let x = 0.021500
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c92(h: Probe) -> m { let x = 0.023000
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c93(h: Probe) -> m { let x = 0.024500
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c94(h: Probe) -> m { let x = 0.026000
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c95(h: Probe) -> m { let x = 0.027500
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c96(h: Probe) -> m { let x = 0.029000
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c97(h: Probe) -> m { let x = 0.030500
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c98(h: Probe) -> m { let x = 0.032000
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c99(h: Probe) -> m { let x = 0.033500
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c100(h: Probe) -> m { let x = 0.035000
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c101(h: Probe) -> m { let x = 0.036500
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c102(h: Probe) -> m { let x = 0.038000
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c103(h: Probe) -> m { let x = 0.039500
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c104(h: Probe) -> m { let x = 0.041000
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c105(h: Probe) -> m { let x = 0.042500
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c106(h: Probe) -> m { let x = 0.044000
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c107(h: Probe) -> m { let x = 0.045500
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c108(h: Probe) -> m { let x = 0.047000
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c109(h: Probe) -> m { let x = 0.048500
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c110(h: Probe) -> m { let x = 0.050000
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c111(h: Probe) -> m { let x = 0.051500
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c112(h: Probe) -> m { let x = 0.053000
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c113(h: Probe) -> m { let x = 0.054500
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c114(h: Probe) -> m { let x = 0.056000
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c115(h: Probe) -> m { let x = 0.057500
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c116(h: Probe) -> m { let x = 0.059000
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c117(h: Probe) -> m { let x = 0.060500
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c118(h: Probe) -> m { let x = 0.062000
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c119(h: Probe) -> m { let x = 0.063500
+ let y = 0.150000
+ let z = -0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c120(h: Probe) -> m { let x = 0.020000
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c121(h: Probe) -> m { let x = 0.021500
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c122(h: Probe) -> m { let x = 0.023000
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c123(h: Probe) -> m { let x = 0.024500
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c124(h: Probe) -> m { let x = 0.026000
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c125(h: Probe) -> m { let x = 0.027500
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c126(h: Probe) -> m { let x = 0.029000
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c127(h: Probe) -> m { let x = 0.030500
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c128(h: Probe) -> m { let x = 0.032000
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c129(h: Probe) -> m { let x = 0.033500
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c130(h: Probe) -> m { let x = 0.035000
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c131(h: Probe) -> m { let x = 0.036500
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c132(h: Probe) -> m { let x = 0.038000
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c133(h: Probe) -> m { let x = 0.039500
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c134(h: Probe) -> m { let x = 0.041000
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c135(h: Probe) -> m { let x = 0.042500
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c136(h: Probe) -> m { let x = 0.044000
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c137(h: Probe) -> m { let x = 0.045500
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c138(h: Probe) -> m { let x = 0.047000
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c139(h: Probe) -> m { let x = 0.048500
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c140(h: Probe) -> m { let x = 0.050000
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c141(h: Probe) -> m { let x = 0.051500
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c142(h: Probe) -> m { let x = 0.053000
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c143(h: Probe) -> m { let x = 0.054500
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c144(h: Probe) -> m { let x = 0.056000
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c145(h: Probe) -> m { let x = 0.057500
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c146(h: Probe) -> m { let x = 0.059000
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c147(h: Probe) -> m { let x = 0.060500
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c148(h: Probe) -> m { let x = 0.062000
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c149(h: Probe) -> m { let x = 0.063500
+ let y = 0.150000
+ let z = -0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c150(h: Probe) -> m { let x = 0.020000
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c151(h: Probe) -> m { let x = 0.021500
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c152(h: Probe) -> m { let x = 0.023000
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c153(h: Probe) -> m { let x = 0.024500
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c154(h: Probe) -> m { let x = 0.026000
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c155(h: Probe) -> m { let x = 0.027500
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c156(h: Probe) -> m { let x = 0.029000
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c157(h: Probe) -> m { let x = 0.030500
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c158(h: Probe) -> m { let x = 0.032000
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c159(h: Probe) -> m { let x = 0.033500
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c160(h: Probe) -> m { let x = 0.035000
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c161(h: Probe) -> m { let x = 0.036500
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c162(h: Probe) -> m { let x = 0.038000
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c163(h: Probe) -> m { let x = 0.039500
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c164(h: Probe) -> m { let x = 0.041000
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c165(h: Probe) -> m { let x = 0.042500
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c166(h: Probe) -> m { let x = 0.044000
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c167(h: Probe) -> m { let x = 0.045500
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c168(h: Probe) -> m { let x = 0.047000
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c169(h: Probe) -> m { let x = 0.048500
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c170(h: Probe) -> m { let x = 0.050000
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c171(h: Probe) -> m { let x = 0.051500
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c172(h: Probe) -> m { let x = 0.053000
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c173(h: Probe) -> m { let x = 0.054500
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c174(h: Probe) -> m { let x = 0.056000
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c175(h: Probe) -> m { let x = 0.057500
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c176(h: Probe) -> m { let x = 0.059000
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c177(h: Probe) -> m { let x = 0.060500
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c178(h: Probe) -> m { let x = 0.062000
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c179(h: Probe) -> m { let x = 0.063500
+ let y = 0.150000
+ let z = -0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c180(h: Probe) -> m { let x = 0.020000
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c181(h: Probe) -> m { let x = 0.021500
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c182(h: Probe) -> m { let x = 0.023000
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c183(h: Probe) -> m { let x = 0.024500
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c184(h: Probe) -> m { let x = 0.026000
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c185(h: Probe) -> m { let x = 0.027500
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c186(h: Probe) -> m { let x = 0.029000
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c187(h: Probe) -> m { let x = 0.030500
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c188(h: Probe) -> m { let x = 0.032000
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c189(h: Probe) -> m { let x = 0.033500
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c190(h: Probe) -> m { let x = 0.035000
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c191(h: Probe) -> m { let x = 0.036500
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c192(h: Probe) -> m { let x = 0.038000
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c193(h: Probe) -> m { let x = 0.039500
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c194(h: Probe) -> m { let x = 0.041000
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c195(h: Probe) -> m { let x = 0.042500
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c196(h: Probe) -> m { let x = 0.044000
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c197(h: Probe) -> m { let x = 0.045500
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c198(h: Probe) -> m { let x = 0.047000
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c199(h: Probe) -> m { let x = 0.048500
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c200(h: Probe) -> m { let x = 0.050000
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c201(h: Probe) -> m { let x = 0.051500
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c202(h: Probe) -> m { let x = 0.053000
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c203(h: Probe) -> m { let x = 0.054500
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c204(h: Probe) -> m { let x = 0.056000
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c205(h: Probe) -> m { let x = 0.057500
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c206(h: Probe) -> m { let x = 0.059000
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c207(h: Probe) -> m { let x = 0.060500
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c208(h: Probe) -> m { let x = 0.062000
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c209(h: Probe) -> m { let x = 0.063500
+ let y = 0.150000
+ let z = 0.000000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c210(h: Probe) -> m { let x = 0.020000
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c211(h: Probe) -> m { let x = 0.021500
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c212(h: Probe) -> m { let x = 0.023000
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c213(h: Probe) -> m { let x = 0.024500
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c214(h: Probe) -> m { let x = 0.026000
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c215(h: Probe) -> m { let x = 0.027500
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c216(h: Probe) -> m { let x = 0.029000
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c217(h: Probe) -> m { let x = 0.030500
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c218(h: Probe) -> m { let x = 0.032000
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c219(h: Probe) -> m { let x = 0.033500
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c220(h: Probe) -> m { let x = 0.035000
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c221(h: Probe) -> m { let x = 0.036500
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c222(h: Probe) -> m { let x = 0.038000
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c223(h: Probe) -> m { let x = 0.039500
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c224(h: Probe) -> m { let x = 0.041000
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c225(h: Probe) -> m { let x = 0.042500
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c226(h: Probe) -> m { let x = 0.044000
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c227(h: Probe) -> m { let x = 0.045500
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c228(h: Probe) -> m { let x = 0.047000
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c229(h: Probe) -> m { let x = 0.048500
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c230(h: Probe) -> m { let x = 0.050000
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c231(h: Probe) -> m { let x = 0.051500
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c232(h: Probe) -> m { let x = 0.053000
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c233(h: Probe) -> m { let x = 0.054500
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c234(h: Probe) -> m { let x = 0.056000
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c235(h: Probe) -> m { let x = 0.057500
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c236(h: Probe) -> m { let x = 0.059000
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c237(h: Probe) -> m { let x = 0.060500
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c238(h: Probe) -> m { let x = 0.062000
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c239(h: Probe) -> m { let x = 0.063500
+ let y = 0.150000
+ let z = 0.005000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c240(h: Probe) -> m { let x = 0.020000
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c241(h: Probe) -> m { let x = 0.021500
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c242(h: Probe) -> m { let x = 0.023000
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c243(h: Probe) -> m { let x = 0.024500
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c244(h: Probe) -> m { let x = 0.026000
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c245(h: Probe) -> m { let x = 0.027500
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c246(h: Probe) -> m { let x = 0.029000
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c247(h: Probe) -> m { let x = 0.030500
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c248(h: Probe) -> m { let x = 0.032000
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c249(h: Probe) -> m { let x = 0.033500
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c250(h: Probe) -> m { let x = 0.035000
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c251(h: Probe) -> m { let x = 0.036500
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c252(h: Probe) -> m { let x = 0.038000
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c253(h: Probe) -> m { let x = 0.039500
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c254(h: Probe) -> m { let x = 0.041000
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c255(h: Probe) -> m { let x = 0.042500
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c256(h: Probe) -> m { let x = 0.044000
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c257(h: Probe) -> m { let x = 0.045500
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c258(h: Probe) -> m { let x = 0.047000
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c259(h: Probe) -> m { let x = 0.048500
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c260(h: Probe) -> m { let x = 0.050000
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c261(h: Probe) -> m { let x = 0.051500
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c262(h: Probe) -> m { let x = 0.053000
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c263(h: Probe) -> m { let x = 0.054500
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c264(h: Probe) -> m { let x = 0.056000
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c265(h: Probe) -> m { let x = 0.057500
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c266(h: Probe) -> m { let x = 0.059000
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c267(h: Probe) -> m { let x = 0.060500
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c268(h: Probe) -> m { let x = 0.062000
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c269(h: Probe) -> m { let x = 0.063500
+ let y = 0.150000
+ let z = 0.010000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c270(h: Probe) -> m { let x = 0.020000
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c271(h: Probe) -> m { let x = 0.021500
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c272(h: Probe) -> m { let x = 0.023000
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c273(h: Probe) -> m { let x = 0.024500
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c274(h: Probe) -> m { let x = 0.026000
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c275(h: Probe) -> m { let x = 0.027500
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c276(h: Probe) -> m { let x = 0.029000
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c277(h: Probe) -> m { let x = 0.030500
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c278(h: Probe) -> m { let x = 0.032000
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c279(h: Probe) -> m { let x = 0.033500
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c280(h: Probe) -> m { let x = 0.035000
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c281(h: Probe) -> m { let x = 0.036500
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c282(h: Probe) -> m { let x = 0.038000
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c283(h: Probe) -> m { let x = 0.039500
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c284(h: Probe) -> m { let x = 0.041000
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c285(h: Probe) -> m { let x = 0.042500
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c286(h: Probe) -> m { let x = 0.044000
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c287(h: Probe) -> m { let x = 0.045500
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c288(h: Probe) -> m { let x = 0.047000
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c289(h: Probe) -> m { let x = 0.048500
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c290(h: Probe) -> m { let x = 0.050000
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c291(h: Probe) -> m { let x = 0.051500
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c292(h: Probe) -> m { let x = 0.053000
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c293(h: Probe) -> m { let x = 0.054500
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c294(h: Probe) -> m { let x = 0.056000
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c295(h: Probe) -> m { let x = 0.057500
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c296(h: Probe) -> m { let x = 0.059000
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c297(h: Probe) -> m { let x = 0.060500
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c298(h: Probe) -> m { let x = 0.062000
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c299(h: Probe) -> m { let x = 0.063500
+ let y = 0.150000
+ let z = 0.015000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c300(h: Probe) -> m { let x = 0.020000
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c301(h: Probe) -> m { let x = 0.021500
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c302(h: Probe) -> m { let x = 0.023000
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c303(h: Probe) -> m { let x = 0.024500
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c304(h: Probe) -> m { let x = 0.026000
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c305(h: Probe) -> m { let x = 0.027500
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c306(h: Probe) -> m { let x = 0.029000
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c307(h: Probe) -> m { let x = 0.030500
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c308(h: Probe) -> m { let x = 0.032000
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c309(h: Probe) -> m { let x = 0.033500
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c310(h: Probe) -> m { let x = 0.035000
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c311(h: Probe) -> m { let x = 0.036500
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c312(h: Probe) -> m { let x = 0.038000
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c313(h: Probe) -> m { let x = 0.039500
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c314(h: Probe) -> m { let x = 0.041000
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c315(h: Probe) -> m { let x = 0.042500
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c316(h: Probe) -> m { let x = 0.044000
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c317(h: Probe) -> m { let x = 0.045500
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c318(h: Probe) -> m { let x = 0.047000
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c319(h: Probe) -> m { let x = 0.048500
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c320(h: Probe) -> m { let x = 0.050000
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c321(h: Probe) -> m { let x = 0.051500
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c322(h: Probe) -> m { let x = 0.053000
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c323(h: Probe) -> m { let x = 0.054500
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c324(h: Probe) -> m { let x = 0.056000
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c325(h: Probe) -> m { let x = 0.057500
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c326(h: Probe) -> m { let x = 0.059000
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c327(h: Probe) -> m { let x = 0.060500
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c328(h: Probe) -> m { let x = 0.062000
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c329(h: Probe) -> m { let x = 0.063500
+ let y = 0.150000
+ let z = 0.020000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c330(h: Probe) -> m { let x = 0.020000
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c331(h: Probe) -> m { let x = 0.021500
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c332(h: Probe) -> m { let x = 0.023000
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c333(h: Probe) -> m { let x = 0.024500
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c334(h: Probe) -> m { let x = 0.026000
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c335(h: Probe) -> m { let x = 0.027500
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c336(h: Probe) -> m { let x = 0.029000
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c337(h: Probe) -> m { let x = 0.030500
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c338(h: Probe) -> m { let x = 0.032000
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c339(h: Probe) -> m { let x = 0.033500
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c340(h: Probe) -> m { let x = 0.035000
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c341(h: Probe) -> m { let x = 0.036500
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c342(h: Probe) -> m { let x = 0.038000
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c343(h: Probe) -> m { let x = 0.039500
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c344(h: Probe) -> m { let x = 0.041000
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c345(h: Probe) -> m { let x = 0.042500
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c346(h: Probe) -> m { let x = 0.044000
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c347(h: Probe) -> m { let x = 0.045500
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c348(h: Probe) -> m { let x = 0.047000
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c349(h: Probe) -> m { let x = 0.048500
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c350(h: Probe) -> m { let x = 0.050000
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c351(h: Probe) -> m { let x = 0.051500
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c352(h: Probe) -> m { let x = 0.053000
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c353(h: Probe) -> m { let x = 0.054500
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c354(h: Probe) -> m { let x = 0.056000
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c355(h: Probe) -> m { let x = 0.057500
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c356(h: Probe) -> m { let x = 0.059000
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c357(h: Probe) -> m { let x = 0.060500
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c358(h: Probe) -> m { let x = 0.062000
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c359(h: Probe) -> m { let x = 0.063500
+ let y = 0.150000
+ let z = 0.025000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c360(h: Probe) -> m { let x = 0.020000
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c361(h: Probe) -> m { let x = 0.021500
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c362(h: Probe) -> m { let x = 0.023000
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c363(h: Probe) -> m { let x = 0.024500
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c364(h: Probe) -> m { let x = 0.026000
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c365(h: Probe) -> m { let x = 0.027500
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c366(h: Probe) -> m { let x = 0.029000
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c367(h: Probe) -> m { let x = 0.030500
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c368(h: Probe) -> m { let x = 0.032000
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c369(h: Probe) -> m { let x = 0.033500
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c370(h: Probe) -> m { let x = 0.035000
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c371(h: Probe) -> m { let x = 0.036500
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c372(h: Probe) -> m { let x = 0.038000
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c373(h: Probe) -> m { let x = 0.039500
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c374(h: Probe) -> m { let x = 0.041000
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c375(h: Probe) -> m { let x = 0.042500
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c376(h: Probe) -> m { let x = 0.044000
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c377(h: Probe) -> m { let x = 0.045500
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c378(h: Probe) -> m { let x = 0.047000
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c379(h: Probe) -> m { let x = 0.048500
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c380(h: Probe) -> m { let x = 0.050000
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c381(h: Probe) -> m { let x = 0.051500
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c382(h: Probe) -> m { let x = 0.053000
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c383(h: Probe) -> m { let x = 0.054500
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c384(h: Probe) -> m { let x = 0.056000
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c385(h: Probe) -> m { let x = 0.057500
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c386(h: Probe) -> m { let x = 0.059000
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c387(h: Probe) -> m { let x = 0.060500
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c388(h: Probe) -> m { let x = 0.062000
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check c389(h: Probe) -> m { let x = 0.063500
+ let y = 0.150000
+ let z = 0.030000
+ let d = cloak_d([x, y, z], h.hunch)
+ return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+camera View { eye: [0.0, 0.3, 1.2]@World, at: [0.0, 0.3, 0.0]@World, fov: 40deg }
+build { emit Probe(pose: place([0.0, 0.16, 0.0]@World), hunch: 0.8) }
+schedule Main {
+  use_camera(View)
+  cull_indirect(Probe)
+  render_bundle(Vis64) { draw_indirect(Probe) }
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.4, 0.5, 0.7])
+  tonemap_aces(ColorHdr, sky: sky_color)
+  check(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18, c19, c20, c21, c22, c23, c24, c25, c26, c27, c28, c29, c30, c31, c32, c33, c34, c35, c36, c37, c38, c39, c40, c41, c42, c43, c44, c45, c46, c47, c48, c49, c50, c51, c52, c53, c54, c55, c56, c57, c58, c59, c60, c61, c62, c63, c64, c65, c66, c67, c68, c69, c70, c71, c72, c73, c74, c75, c76, c77, c78, c79, c80, c81, c82, c83, c84, c85, c86, c87, c88, c89, c90, c91, c92, c93, c94, c95, c96, c97, c98, c99, c100, c101, c102, c103, c104, c105, c106, c107, c108, c109, c110, c111, c112, c113, c114, c115, c116, c117, c118, c119, c120, c121, c122, c123, c124, c125, c126, c127, c128, c129, c130, c131, c132, c133, c134, c135, c136, c137, c138, c139, c140, c141, c142, c143, c144, c145, c146, c147, c148, c149, c150, c151, c152, c153, c154, c155, c156, c157, c158, c159, c160, c161, c162, c163, c164, c165, c166, c167, c168, c169, c170, c171, c172, c173, c174, c175, c176, c177, c178, c179, c180, c181, c182, c183, c184, c185, c186, c187, c188, c189, c190, c191, c192, c193, c194, c195, c196, c197, c198, c199, c200, c201, c202, c203, c204, c205, c206, c207, c208, c209, c210, c211, c212, c213, c214, c215, c216, c217, c218, c219, c220, c221, c222, c223, c224, c225, c226, c227, c228, c229, c230, c231, c232, c233, c234, c235, c236, c237, c238, c239, c240, c241, c242, c243, c244, c245, c246, c247, c248, c249, c250, c251, c252, c253, c254, c255, c256, c257, c258, c259, c260, c261, c262, c263, c264, c265, c266, c267, c268, c269, c270, c271, c272, c273, c274, c275, c276, c277, c278, c279, c280, c281, c282, c283, c284, c285, c286, c287, c288, c289, c290, c291, c292, c293, c294, c295, c296, c297, c298, c299, c300, c301, c302, c303, c304, c305, c306, c307, c308, c309, c310, c311, c312, c313, c314, c315, c316, c317, c318, c319, c320, c321, c322, c323, c324, c325, c326, c327, c328, c329, c330, c331, c332, c333, c334, c335, c336, c337, c338, c339, c340, c341, c342, c343, c344, c345, c346, c347, c348, c349, c350, c351, c352, c353, c354, c355, c356, c357, c358, c359, c360, c361, c362, c363, c364, c365, c366, c367, c368, c369, c370, c371, c372, c373, c374, c375, c376, c377, c378, c379, c380, c381, c382, c383, c384, c385, c386, c387, c388, c389)
+}

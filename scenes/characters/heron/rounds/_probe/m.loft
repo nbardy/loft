@@ -1,0 +1,34 @@
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::sdf::solid::{smin, round_cone, sphere}
+use stdlib::materials::bsdf::{lambert}
+space Fig
+
+fn el[S](q: p3@S, c: rgb, r: rgb) -> f { (length((coords(q) - c) / r) - 1.0) * min(r.x, min(r.y, r.z)) }
+
+kind Heron @World (pose: xf@Fig>World, look: rad = 0.6rad, pitch: rad = 1.3rad) {
+  trace(p) = hd_d(self, p)
+  material(p, n) = lambert([0.5, 0.46, 0.42])
+}
+fn hd_d(h: Heron, p: p3@World) -> f {
+    let q = inv(h.pose) * p
+    map hd = q |> move([0.03, 0.376, 0]) |> rot_y(h.look) |> rot_z(h.pitch)
+    let skull = el(hd.p, [0.0, 0.0, 0.0], [0.032, 0.017, 0.019])
+    let bill = round_cone(hd.p, hd.pt(0.018, 0.0, 0.0), hd.pt(0.2, 0.0, 0.0), 0.0105, 0.0022)
+    smin(skull, bill, 0.01)
+}
+# beak tip, world: expect pitch 1.3 below horizontal, look 0.6: dir = (cos1.3 cos.6, -sin1.3, ? )
+fn probe_at(h: Heron, x: f, y: f, z: f) -> f = hd_d(h, [x, y + 0.16, z]@World)
+check tip_a(h: Heron) -> m { let d = probe_at(h, 0.03 + 0.19 * 0.2675 * 0.825, 0.376 - 0.19 * 0.9636, 0.19 * 0.2675 * 0.5646); return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check tip_b(h: Heron) -> m { let d = probe_at(h, 0.03 + 0.19 * 0.2675 * 0.825, 0.376 - 0.19 * 0.9636, 0.0 - 0.19 * 0.2675 * 0.5646); return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+check tip_up(h: Heron) -> m { let d = probe_at(h, 0.03 + 0.19 * 0.2675 * 0.825, 0.376 + 0.19 * 0.9636, 0.19 * 0.2675 * 0.5646); return if d < 0.0 { held(0.0 - d) } else { missed(d) } }
+camera View { eye: [0.0, 0.3, 1.2]@World, at: [0.0, 0.3, 0.0]@World, fov: 40deg }
+build { emit Heron(pose: place([0.0, 0.16, 0.0]@World)) }
+schedule Main {
+  use_camera(View)
+  cull_indirect(Heron)
+  render_bundle(Vis64) { draw_indirect(Heron) }
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.4, 0.5, 0.7])
+  tonemap_aces(ColorHdr, sky: sky_color)
+  check(tip_a, tip_b, tip_up)
+}
