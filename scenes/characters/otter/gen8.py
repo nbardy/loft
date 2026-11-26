@@ -44,16 +44,17 @@ def pose_args(p):
     return ", ".join(str(p[k]) for k in order)
 
 
-def scene(what, parent, view, fur=2.0, expr=0.0, furp=FURP, vr=(0.0, 0.0, 0.0, 0.0), sun="[-0.70, 0.32, -0.30]", pose=None, nose=False, coatf=False):
+def scene(what, parent, view, fur=2.0, expr=0.0, furp=FURP, vr=(0.0, 0.0, 0.0, 0.0), sun="[-0.70, 0.32, -0.30]", pose=None, nose=False, coatf=False, pp=(1.0, 0.0, 0.0, 0.0), patch=False):
     p = dict(gen.STAGE, form=4.0)
     p.update(pose or {})
     head = "Head4N" if vr[0] > 0.5 else "Head4"
     coat = "CoatF" if vr[1] > 0.5 else "Coat"
-    kinds = [head, "Eye", "Torso", coat, "Belt", "Tail", "Bit", "Log", "Strand"] + (["Patch"] if fur > 2.5 else []) + ["Water"]
-    cast = [k for k in kinds if k != "Patch"]  # a Patch's trace is only a bound sphere: it casts no shadow (cost)
+    kinds = [head, "Eye", "Torso", coat, "Belt", "Tail", "Bit", "Log", "Strand"] + (["Patch"] if (fur > 2.5 and patch) else []) + (["Fur"] if (fur > 2.5 and not patch) else []) + (["FurT"] if (fur > 2.5 and pp[1] >= 2.0) else []) + ["Water"]
+    cast = [k for k in kinds if k not in ("Patch", "Fur", "FurT")]  # a Patch's trace is only a bound sphere: it casts no shadow (cost)
     fp = "[" + ", ".join(str(x) for x in furp) + "]"
     v = "[" + ", ".join(str(x) for x in vr) + "]"
-    use_extra = "use self::bodyfur::{Patch}\n" if fur > 2.5 else ""
+    use_extra = ("use self::bodyfur::{Patch}\n" if patch else "use self::fur::{Fur" + (", FurT" if pp[1] >= 2.0 else "") + "}\n") if fur > 2.5 else ""
+    ppv = "[" + ", ".join(str(x) for x in pp) + "]"
     return f"""# {what}
 # parent: {parent}
 use self::otter::{{marrow, raft, Eye, Torso, {coat}, Belt, Tail, Bit, Log, Water, water}}
@@ -63,7 +64,7 @@ use self::fur::{{Strand}}
 {camera(view)}
 build {{
   # marrow(at, lean sway crouch nod turn tilt head fat leg tail gaff form expr mode fur furp vr)
-  marrow([0.0, {LIFT}, 0.0]@World, {pose_args(dict(p, expr=expr))}, 0.0, {fur}, {fp}, {v})
+  marrow([0.0, {LIFT}, 0.0]@World, {pose_args(dict(p, expr=expr))}, 0.0, {fur}, {fp}, {v}, {ppv})
   raft([0.0, {LIFT}, 0.0]@World, 0.0)
   water(0.0)
 }}
@@ -173,6 +174,50 @@ def r17():
     s["q3_shag"] = scene("ONE CHANGE: shaggier pelt (14 mm, lift 0.55), three-quarter", "r17/q3_fur", "q3", fur=3.0, furp=shag, vr=VR16)
     s["body_shag"] = scene("ONE CHANGE: shaggier pelt (14 mm, lift 0.55), closer body shot", "r17/body_fur", "body", fur=3.0, furp=shag, vr=VR16)
     return s
+
+
+FULL = (0.0, 0.0, 15000.0, 0.0007)   # vr: clumps per m2 (x 12.5 strands) and root radius: the r17 pelt, 187 000 strands per m2
+LITE = (0.0, 0.0, 4000.0, 0.0011)    # a third of the rows, thicker strands: 50 000 strands per m2
+HEADL = (0.0, 0.0, 2800.0, 0.0009)   # the head's density, 35 000 strands per m2
+
+
+def r18():
+    """Fifth pass, sheet 1: the pelt as rows of the stock strand kind Fur (and FurT: a kind's tile lists hold 24 000 rows).
+    s1 = r17's sites exactly (for the pixel difference); new = strands on a Kronecker sequence (no cell stripes) plus the pelvis
+    below the hem; dark = r17's pelt with the body dye x 0.6; lite and head = fewer, thicker strands (matte hide, and the head's own hide)."""
+    s = {}
+    s["q3_r08"] = scene("r08 original, three-quarter (profile and pixel partner; the shading of the unfurred scene is r08's)", "r08/hero_q3", "q3", fur=2.0)
+    s["face_r08"] = scene("r08 original, face close-up (profile and pixel partner)", "r08/hero_face", "face", fur=2.0)
+    s["face_s1"] = scene("the pelt as Fur rows at r17's exact sites (clumps), face close-up: for the pixel difference against r17/face_fur", "r17/face_fur", "face", fur=3.0, furp=P16, vr=FULL, pp=(1.0, 2.0, 0.0, 0.0))
+    s["q3_s1"] = scene("the pelt as Fur rows at r17's exact sites (clumps), three-quarter: for the pixel difference against r17/q3_fur", "r17/q3_fur", "q3", fur=3.0, furp=P16, vr=FULL, pp=(1.0, 2.0, 0.0, 0.0))
+    for view, nm in (("q3", "three-quarter"), ("side", "side"), ("face", "face close-up"), ("body", "closer body shot"), ("tail", "tail close-up")):
+        s[f"{view}_new"] = scene(f"the pelt as Fur rows, strands on a Kronecker sequence (no cell stripes), pelvis below the hem furred, {nm}", f"r17/{view}_fur", view, fur=3.0, furp=P16, vr=FULL, pp=(1.0, 3.0, 1.0, 0.0))
+    for view, nm in (("q3", "three-quarter"), ("tail", "tail close-up")):
+        s[f"{view}_dark"] = scene(f"ONE CHANGE from r17: the body dye x 0.6 (r17's sites, strands and hide otherwise the same), {nm}", f"r17/{view}_fur", view, fur=3.0, furp=P16, vr=FULL, pp=(0.6, 2.0, 0.0, 0.0))
+    for view, nm in (("q3", "three-quarter"), ("tail", "tail close-up"), ("face", "face close-up")):
+        s[f"{view}_lite"] = scene(f"a lighter pelt: 50 000 strands per m2 of 1.1 mm root radius (a third of the rows), matte hide, {nm}", f"r18/{view}_new", view, fur=3.0, furp=P16, vr=LITE, pp=(1.0, 1.0, 1.0, 0.0))
+    for view, nm in (("q3", "three-quarter"), ("tail", "tail close-up"), ("face", "face close-up")):
+        s[f"{view}_head"] = scene(f"the head's way: 35 000 strands per m2 of 0.9 mm root radius over the head's own hide (clump streaks, no matte), {nm}", f"r18/{view}_new", view, fur=3.0, furp=P16, vr=HEADL, pp=(-1.0, 1.0, 1.0, 0.0))
+    return s
+
+
+def orbit_copy(round_dir, out_dir, scenes):
+    """Copy scenes (and their modules) with the fixed camera replaced by an orbit, as the perf lane did: the new engine reuses the last
+    frame's visibility under a fixed camera and would report about 2 ms."""
+    import re
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    for m in MODULES:
+        shutil.copyfile(Path(round_dir) / f"{m}.loft", out / f"{m}.loft")
+    for stem in scenes:
+        t = (Path(round_dir) / f"{stem}.loft").read_text()
+        m = re.search(r"eye: \[([^\]]*)\]@World, at: \[([^\]]*)\]@World", t)
+        e = [float(x) for x in m.group(1).split(",")]
+        a = [float(x) for x in m.group(2).split(",")]
+        r = math.hypot(e[0] - a[0], e[2] - a[2])
+        h = e[1] - a[1]
+        t = t.replace(m.group(0), f"radius: {r:.10f}, height: {h:.10f}, period: 24.0, at: [{a[0]:.4f}, {a[1]:.4f}, {a[2]:.4f}]@World")
+        (out / f"{stem}.loft").write_text(t)
 
 
 if __name__ == "__main__":

@@ -12,8 +12,31 @@ pub lobe hair(tint: rgb, axis: rgb, wet: f, end: f, n: rgb, v: rgb, l: rgb) {
   v4(tint * (0.29 * wrap + scatter) + rgb(glint * wet * 0.047 * end * wrap), 1.0)
 }
 
-space HairSpace
+pub space HairSpace
 pub kind Strand @HairSpace (pose: xf@HairSpace>World, b: p3@HairSpace, ra: m, rb: m, dye: rgb, wet: f, flow_axis: rgb) {
+  visible(ro,rd) = ray_round_cone(ro,rd,[0,0,0]@HairSpace,b,ra,rb)
+  trace(p) = round_cone(p,[0,0,0]@HairSpace,b,ra,rb)
+  material(p,n) {
+    let axis = normalize(b.xyz)
+    let end = clamp(dot(p.xyz,axis) / length(b.xyz),0.0,1.0)
+    hair(dye * (0.7 + 0.65*end),flow_axis,wet,end)
+  }
+}
+
+# The body pelt's strand: the same stock round cone and the same `hair` lobe as `Strand`, as its own kind so that its rows
+# neither cast into the shadow map nor share the head's tile lists. The row carries its own dye and axis: material searches nothing.
+pub kind Fur @HairSpace (pose: xf@HairSpace>World, b: p3@HairSpace, ra: m, rb: m, dye: rgb, wet: f, flow_axis: rgb) {
+  visible(ro,rd) = ray_round_cone(ro,rd,[0,0,0]@HairSpace,b,ra,rb)
+  trace(p) = round_cone(p,[0,0,0]@HairSpace,b,ra,rb)
+  material(p,n) {
+    let axis = normalize(b.xyz)
+    let end = clamp(dot(p.xyz,axis) / length(b.xyz),0.0,1.0)
+    hair(dye * (0.7 + 0.65*end),flow_axis,wet,end)
+  }
+}
+
+# The same kind again: a kind's per-tile row lists are limited to 64 MiB (24 000 rows at 960 x 720), so a pelt of more rows is split in two.
+pub kind FurT @HairSpace (pose: xf@HairSpace>World, b: p3@HairSpace, ra: m, rb: m, dye: rgb, wet: f, flow_axis: rgb) {
   visible(ro,rd) = ray_round_cone(ro,rd,[0,0,0]@HairSpace,b,ra,rb)
   trace(p) = round_cone(p,[0,0,0]@HairSpace,b,ra,rb)
   material(p,n) {

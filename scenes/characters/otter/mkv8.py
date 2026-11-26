@@ -154,4 +154,51 @@ o = o[:ta] + "  trace(p) = tail_d(p, t0, t1, t2, t3, t4)\n" + o[tb:]
 o = o.replace("use self::bodyfur::{body_fur}", "use self::bodyfur::{body_fur}\nuse self::hide::{torso_d, tail_d}", 1)
 o = o.replace("at_v(at, hand_l), at_v(at, hand_r), tp0, tp1, tp2, tp3, tp4, hd, select(13000.0", "at_v(at, hand_l), at_v(at, hand_r), tp0, tp1, tp2, tp3, tp4, hd, fat, select(13000.0")
 (V8 / "otter.loft").write_text(o)
+
+# ---- fifth pass: the pelt as rows of a stock strand kind (`Fur`, fur.loft), a dye scale and the scatter mode in `pp`, the hide shaded by the dye scale
+fu = (V8 / "fur.loft").read_text()
+anchor = "# A reflected sun stripe follows the tangent."
+assert anchor in fu
+fur_kind = """# The body pelt's strand: the same stock round cone and the same `hair` lobe as `Strand`, as its own kind so that its rows
+# neither cast into the shadow map nor share the head's tile lists. The row carries its own dye and axis: material searches nothing.
+pub kind Fur @HairSpace (pose: xf@HairSpace>World, b: p3@HairSpace, ra: m, rb: m, dye: rgb, wet: f, flow_axis: rgb) {
+  visible(ro,rd) = ray_round_cone(ro,rd,[0,0,0]@HairSpace,b,ra,rb)
+  trace(p) = round_cone(p,[0,0,0]@HairSpace,b,ra,rb)
+  material(p,n) {
+    let axis = normalize(b.xyz)
+    let end = clamp(dot(p.xyz,axis) / length(b.xyz),0.0,1.0)
+    hair(dye * (0.7 + 0.65*end),flow_axis,wet,end)
+  }
+}
+
+# The same kind again: a kind's per-tile row lists are limited to 64 MiB (24 000 rows at 960 x 720), so a pelt of more rows is split in two.
+pub kind FurT @HairSpace (pose: xf@HairSpace>World, b: p3@HairSpace, ra: m, rb: m, dye: rgb, wet: f, flow_axis: rgb) {
+  visible(ro,rd) = ray_round_cone(ro,rd,[0,0,0]@HairSpace,b,ra,rb)
+  trace(p) = round_cone(p,[0,0,0]@HairSpace,b,ra,rb)
+  material(p,n) {
+    let axis = normalize(b.xyz)
+    let end = clamp(dot(p.xyz,axis) / length(b.xyz),0.0,1.0)
+    hair(dye * (0.7 + 0.65*end),flow_axis,wet,end)
+  }
+}
+
+"""
+fu = fu.replace(anchor, fur_kind + anchor, 1).replace("\nspace HairSpace", "\npub space HairSpace", 1)
+(V8 / "fur.loft").write_text(fu)
+m = (V8 / "mat.loft").read_text()
+# furred carries the dye scale (1 = the head's dye, 0.6 = a darker body): fz switches the matte hide on, furred scales it
+m = m.replace("  let matte = mix(mix(c, Face * 0.6, wet), Black * 3.0, hand * 0.6) * 0.9\n", "  let fa = abs(furred)\n  let fz = step(0.01, fa) * (1.0 - step(0.0, 0.0 - furred))\n  let matte = mix(mix(c, Face * 0.6, wet), Black * 3.0, hand * 0.6) * (0.9 * fa)\n")
+m = m.replace("  let matte = mix(Choc * 1.1, Face * 0.55, wet) * 0.9\n", "  let fa = abs(furred)\n  let fz = step(0.01, fa) * (1.0 - step(0.0, 0.0 - furred))\n  let matte = mix(Choc * 1.1, Face * 0.55, wet) * (0.9 * fa)\n")
+for a, b in (("matte, furred)", "matte, fz)"), ("1.0, furred)", "1.0, fz)"), ("(1.0 - furred)", "(1.0 - fz)"), ("1.0 - furred)", "1.0 - fz)")):
+    assert a in m, a
+    m = m.replace(a, b)
+(V8 / "mat.loft").write_text(m)
+o = (V8 / "otter.loft").read_text()
+o = o.replace("fur: f, furp: v4, vr: v4) {", "fur: f, furp: v4, vr: v4, pp: v4) {", 1)
+assert o.count("furred: select(0.0, 1.0, fur > 2.5)") == 2
+o = o.replace("furred: select(0.0, 1.0, fur > 2.5)", "furred: select(0.0, pp.x, fur > 2.5)")
+bf_old = "furp.w, select(0.0007, vr.w, vr.w > 0.0), furp.x, furp.y, furp.z) }"
+assert bf_old in o
+o = o.replace(bf_old, "furp.w, select(0.0007, vr.w, vr.w > 0.0), furp.x, furp.y, abs(pp.x), pp.y, pp.z) }")
+(V8 / "otter.loft").write_text(o)
 print("v8 built")

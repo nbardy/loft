@@ -8,7 +8,7 @@
 # is made of primitive surfaces of the otter (cones for limbs and tail, ellipsoid caps for feet, paws, chest, throat) instead of
 # the ball's field; the comb direction, the dye and the lift are columns of the row (the ball had one fixed comb direction).
 # The coat and the other costume are not furred.
-use self::fur::{hair}
+use self::fur::{hair, Fur, FurT, HairSpace}
 use stdlib::materials::bsdf::{emit_lobe}
 use self::hide::{torso_d, tail_d}
 use stdlib::geometry::analytic::{ray_round_cone, ray_capsule, hit_min}
@@ -35,8 +35,20 @@ fn lean_of(nn: rgb, fl: rgb, lift: f, z: f) -> rgb {
 fn count_of(z: f) -> f = 5.0 + floor(hash(z, 5.0, 4.0) * 15.99)
 fn clump_len(d1: v4, z: f) -> f = d1.w * (0.75 + 0.5 * hash(z, 6.0, 5.0))
 
-# Strand k of clump z as a frame: origin = its root, tangent = root to tip (a straight cone with the rest curl at the tip).
-fn strand_ab(r0: v4, d0: v4, d1: v4, fl: rgb, lift: f, z: f, k: f) -> frame@World {
+# Strand k of clump z: its root and its root-to-tip vector (a straight cone, the droop folded into the direction). Plain functions, so
+# the Patch kind (a frame, below) and the pelt's build step (rows of Fur) read the very same strand.
+fn strand_ro(r0: v4, d0: v4, d1: v4, fl: rgb, lift: f, z: f, k: f) -> rgb {
+  let nn = cell_n(d0, d1)
+  let lean = lean_of(nn, fl, lift, z)
+  let t1 = normalize(cross(nn, lean) + rgb(0.0000001))
+  let t2 = cross(nn, t1)
+  let count = count_of(z)
+  let sr = sqrt((k + 0.5) / count)
+  let ang = k * 2.39996
+  let cs = t1 * cos(ang) + t2 * sin(ang)
+  site_of(r0, d0, d1, z) + cs * (SPREAD * sr) - nn * 0.0006
+}
+fn strand_ve(r0: v4, d0: v4, d1: v4, fl: rgb, lift: f, z: f, k: f) -> rgb {
   let nn = cell_n(d0, d1)
   let lean = lean_of(nn, fl, lift, z)
   let t1 = normalize(cross(nn, lean) + rgb(0.0000001))
@@ -45,9 +57,7 @@ fn strand_ab(r0: v4, d0: v4, d1: v4, fl: rgb, lift: f, z: f, k: f) -> frame@Worl
   let lc = clump_len(d1, z)
   let ang = k * 2.39996
   let sr = sqrt((k + 0.5) / count)
-  let spread = SPREAD * sr
   let cs = t1 * cos(ang) + t2 * sin(ang)
-  let rootk = site_of(r0, d0, d1, z) + cs * spread - nn * 0.0006
   let hk = hash(z, k, 9.0)
   let dk = normalize(lean + cs * (0.175 * sr * (0.5 + hk)) + nn * (0.2 * (hk - 0.5)))
   let lk = lc * (0.82 + 0.3 * hk) * (1.0 - 0.3 * sr)
@@ -55,10 +65,13 @@ fn strand_ab(r0: v4, d0: v4, d1: v4, fl: rgb, lift: f, z: f, k: f) -> frame@Worl
   # degrees off it, a strand on the side of a limb drapes down it
   let g = rgb(0.0, -1.0, 0.0)
   let drop = g - nn * dot(nn, g)
-  let curv = drop * (0.25 + 0.25 * hk)
-  let ab = (dk + curv * 0.5) * lk
+  (dk + drop * ((0.25 + 0.25 * hk) * 0.5)) * lk
+}
+fn strand_ab(r0: v4, d0: v4, d1: v4, fl: rgb, lift: f, z: f, k: f) -> frame@World {
+  let a = strand_ro(r0, d0, d1, fl, lift, z, k)
+  let ab = strand_ve(r0, d0, d1, fl, lift, z, k)
   let zero = [0]@World
-  frame_axes([rootk.x, rootk.y, rootk.z]@World, [ab.x, ab.y, ab.z]@World - zero, [0.0, 0.0, 0.0]@World - zero, [0.0, 0.0, 0.0]@World - zero)
+  frame_axes([a.x, a.y, a.z]@World, [ab.x, ab.y, ab.z]@World - zero, [0.0, 0.0, 0.0]@World - zero, [0.0, 0.0, 0.0]@World - zero)
 }
 
 pub kind Patch @World (r0: v4, d0: v4, d1: v4, fl: rgb, dye: rgb, rad: f, lift: f, chan: f) {
@@ -134,15 +147,6 @@ pub kind Patch @World (r0: v4, d0: v4, d1: v4, fl: rgb, dye: rgb, rad: f, lift: 
   }
 }
 
-# One row for a chart cell if the cell's area holds a clump (dens clumps per m2; at most MAXC per row).
-build fn cell(root: p3@World, dx: rgb, dv: rgb, seed: f, fl: rgb, dye: rgb, dens: f, len: f, rad: f, lift: f, chan: f) {
-  let area = length(cross(dv, dx))
-  let total = min(floor(dens * area + hash(seed, 1.0, 7.0)), 5.0)
-  if total > 0.5 {
-    emit Patch(r0: v4(root.xyz, total), d0: v4(dx, seed), d1: v4(dv, len), fl: fl, dye: dye, rad: rad, lift: lift, chan: chan)
-  }
-}
-
 # The true hide: the body's signed distance (which 0) or the tail's (which 1), both from hide.loft, the kinds' own `trace`.
 fn hide_at(p: p3@World, which: f, pelvis: p3@World, chest: p3@World, hd: f, fat: f, foot_l: p3@World, foot_r: p3@World, knee_l: p3@World, knee_r: p3@World, elbow_l: p3@World, elbow_r: p3@World, hand_l: p3@World, hand_r: p3@World, t0: p3@World, t1: p3@World, t2: p3@World, t3: p3@World, t4: p3@World) -> f {
   select(torso_d(p, pelvis, chest, hd, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, fat), tail_d(p, t0, t1, t2, t3, t4), which > 0.5)
@@ -157,9 +161,70 @@ fn on_hide(root: p3@World, nn: rgb, which: f, pelvis: p3@World, chest: p3@World,
   r1 - [nn.x * d2, nn.y * d2, nn.z * d2]
 }
 
+# One strand of the pelt: a row of the stock strand kind `Fur` (fur.loft). Quantised so that the rows share few shapes, as the head's
+# `plant` does: the pitch to 1/16 of the sine, the length to 2 mm, the root radius to three steps. The row carries the head's dye
+# formula (dye x 1.48 x (0.5 + 1.07 v)) and its own axis.
+build fn pelt(a: rgb, ab: rgb, dye: rgb, rad: f, hk: f, split: f) {
+  let len = length(ab)
+  let t = ab / len
+  let sy = floor(t.y * 16.0 + 0.5) / 16.0
+  let sx = sqrt(max(0.0, 1.0 - sy * sy))
+  let lq = max(floor(len / 0.002 + 0.5), 1.0) * 0.002
+  let ra = rad * (0.8 + 0.4 * (floor(hk * 3.0) + 0.5) / 3.0)
+  # split 1: half the strands go to a second kind of the same body (a kind's tile lists are limited to 64 MiB: 24 000 rows at 960 x 720)
+  let sel = select(0.0, fract(hk * 7.31), split > 0.5)
+  build for i in 0..select(0u, 1u, sel < 0.5) {
+    emit Fur(pose: place([a.x, a.y, a.z]@World, atan2(0.0 - t.z, t.x)), b: [sx * lq, sy * lq, 0.0]@HairSpace, ra: ra, rb: rad * 0.08, dye: dye * (1.48 * (0.5 + 1.07 * hk)), wet: 0.0, flow_axis: t)
+  }
+  build for i in 0..select(0u, 1u, sel > 0.5) {
+    emit FurT(pose: place([a.x, a.y, a.z]@World, atan2(0.0 - t.z, t.x)), b: [sx * lq, sy * lq, 0.0]@HairSpace, ra: ra, rb: rad * 0.08, dye: dye * (1.48 * (0.5 + 1.07 * hk)), wet: 0.0, flow_axis: t)
+  }
+}
+
+# A chart cell. scat 0: clumps of 5 to 20 strands as r16 and r17 placed them, to the same site, length, lean and radius (the root of the
+# cell moved onto the hide). scat 1: every strand its own site, from a Kronecker sequence over the cell (low discrepancy: the count in
+# a cell is the density x area to within one strand, and the cells share no stripe), each root moved onto the hide on its own.
+build fn cell(root: p3@World, dx: rgb, dv: rgb, seed: f, fl: rgb, dye: rgb, dens: f, len: f, rad: f, lift: f, scat: f, which: f, pelvis: p3@World, chest: p3@World, hd: f, fat: f, foot_l: p3@World, foot_r: p3@World, knee_l: p3@World, knee_r: p3@World, elbow_l: p3@World, elbow_r: p3@World, hand_l: p3@World, hand_r: p3@World, t0: p3@World, t1: p3@World, t2: p3@World, t3: p3@World, t4: p3@World) {
+  let d0 = v4(dx, seed)
+  let d1 = v4(dv, len)
+  let nn = cell_n(d0, d1)
+  let area = length(cross(dv, dx))
+  let h1 = hash(seed, 1.0, 7.0)
+  let kron = step(0.5, fract(scat * 0.5))
+  let split = step(1.5, scat)
+  let rc = on_hide(root, nn, which, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
+  let clumps = select(min(floor(dens * area + h1), 5.0), 0.0, kron > 0.5)
+  build for c in 0..u32(clumps) {
+    let z = cz(d0, f32(c))
+    let r0 = v4(rc.xyz, clumps)
+    build for k in 0..u32(count_of(z)) {
+      pelt(strand_ro(r0, d0, d1, fl, lift, z, f32(k)), strand_ve(r0, d0, d1, fl, lift, z, f32(k)), dye, rad, hash(z, f32(k), 9.0), split)
+    }
+  }
+  let nstr = select(0.0, floor(dens * 12.5 * area + h1), kron > 0.5)
+  let a0 = hash(seed, 11.0, 3.0)
+  let b0 = hash(seed, 12.0, 5.0)
+  build for k in 0..u32(nstr) {
+    let kf = f32(k) + 1.0
+    let off = dx * (fract(0.7548776662 * kf + a0) - 0.5) + dv * (fract(0.5698402909 * kf + b0) - 0.5)
+    let pr = on_hide(root + [off.x, off.y, off.z], nn, which, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
+    let zk = seed * 1.728 + kf * 0.371
+    let lean = lean_of(nn, fl, lift, zk)
+    let hk = hash(zk, kf, 9.0)
+    let t1 = normalize(cross(nn, lean) + rgb(0.0000001))
+    let t2 = cross(nn, t1)
+    let ang = hash(zk, 1.0, 2.0) * 6.2831853
+    let dk = normalize(lean + (t1 * cos(ang) + t2 * sin(ang)) * (0.12 * (0.5 + hk)) + nn * (0.2 * (hk - 0.5)))
+    let lk = len * (0.75 + 0.5 * hash(zk, 6.0, 5.0)) * (0.82 + 0.3 * hk) * 0.8
+    let g = rgb(0.0, -1.0, 0.0)
+    let drop = g - nn * dot(nn, g)
+    pelt(pr.xyz - nn * 0.0006, (dk + drop * ((0.25 + 0.25 * hk) * 0.5)) * lk, dye, rad, hk, split)
+  }
+}
+
 # A cap of an ellipsoid (centre c, orthonormal right-handed axes ax, ay, radii rr along ax, ay and ax x ay), from the pole
-# along ax out to polar angle th_hi, skipping cells lower than ymin. Caps are on the body (which 0).
-build fn cap(c: p3@World, ax: rgb, ay: rgb, rr: rgb, th_hi: f, nth: u, nph: u, ymin: f, fl: rgb, dye: rgb, id: f, dens: f, len: f, rad: f, lift: f, chan: f, pelvis: p3@World, chest: p3@World, hd: f, fat: f, foot_l: p3@World, foot_r: p3@World, knee_l: p3@World, knee_r: p3@World, elbow_l: p3@World, elbow_r: p3@World, hand_l: p3@World, hand_r: p3@World, t0: p3@World, t1: p3@World, t2: p3@World, t3: p3@World, t4: p3@World) {
+# along ax out to polar angle th_hi, skipping cells lower than ymin or whose y + slope (x - c.x) is not below ymax. On the body (which 0).
+build fn cap(c: p3@World, ax: rgb, ay: rgb, rr: rgb, th_hi: f, nth: u, nph: u, ymin: f, ymax: f, slope: f, fl: rgb, dye: rgb, id: f, dens: f, len: f, rad: f, lift: f, scat: f, pelvis: p3@World, chest: p3@World, hd: f, fat: f, foot_l: p3@World, foot_r: p3@World, knee_l: p3@World, knee_r: p3@World, elbow_l: p3@World, elbow_r: p3@World, hand_l: p3@World, hand_r: p3@World, t0: p3@World, t1: p3@World, t2: p3@World, t3: p3@World, t4: p3@World) {
   let az = cross(ax, ay)
   build for i in 0..nth {
     build for j in 0..nph {
@@ -169,11 +234,8 @@ build fn cap(c: p3@World, ax: rgb, ay: rgb, rr: rgb, th_hi: f, nth: u, nph: u, y
       let dth = ax * (0.0 - rr.x * sin(th)) + ay * (rr.y * cos(th) * cos(ph)) + az * (rr.z * cos(th) * sin(ph))
       let dph = ay * (0.0 - rr.y * sin(th) * sin(ph)) + az * (rr.z * sin(th) * cos(ph))
       let root = c + [e.x, e.y, e.z]
-      if root.y > ymin {
-        let dx = dph * (6.2831853 / f32(nph))
-        let dv = dth * (th_hi / f32(nth))
-        let nn = normalize(cross(dv, dx) + rgb(0.0000000001))
-        cell(on_hide(root, nn, 0.0, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4), dx, dv, id + f32(i * nph + j), fl, dye, dens, len, rad, lift, chan)
+      if root.y > ymin && root.y + slope * (root.x - c.x) < ymax {
+        cell(root, dph * (6.2831853 / f32(nph)), dth * (th_hi / f32(nth)), id + f32(i * nph + j), fl, dye, dens, len, rad, lift, scat, 0.0, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
       }
     }
   }
@@ -181,7 +243,7 @@ build fn cap(c: p3@World, ax: rgb, ay: rgb, rr: rgb, th_hi: f, nth: u, nph: u, y
 
 # A cone segment from a to b (radii ra, rb), from fraction s0 to s1, skipping cells higher than ymax. The comb runs a to b.
 # `which` 0 is a limb of the body, 1 the tail.
-build fn cone(a: p3@World, b: p3@World, ra: f, rb: f, s0: f, s1: f, ns: u, nph: u, ymax: f, dye: rgb, id: f, dens: f, len: f, rad: f, lift: f, chan: f, which: f, pelvis: p3@World, chest: p3@World, hd: f, fat: f, foot_l: p3@World, foot_r: p3@World, knee_l: p3@World, knee_r: p3@World, elbow_l: p3@World, elbow_r: p3@World, hand_l: p3@World, hand_r: p3@World, t0: p3@World, t1: p3@World, t2: p3@World, t3: p3@World, t4: p3@World) {
+build fn cone(a: p3@World, b: p3@World, ra: f, rb: f, s0: f, s1: f, ns: u, nph: u, ymax: f, dye: rgb, id: f, dens: f, len: f, rad: f, lift: f, scat: f, which: f, pelvis: p3@World, chest: p3@World, hd: f, fat: f, foot_l: p3@World, foot_r: p3@World, knee_l: p3@World, knee_r: p3@World, elbow_l: p3@World, elbow_r: p3@World, hand_l: p3@World, hand_r: p3@World, t0: p3@World, t1: p3@World, t2: p3@World, t3: p3@World, t4: p3@World) {
   let ab = (b - a).xyz
   let seg = length(ab)
   let tg = ab / seg
@@ -195,10 +257,8 @@ build fn cone(a: p3@World, b: p3@World, ra: f, rb: f, s0: f, s1: f, ns: u, nph: 
       let r = mix(ra, rb, s)
       let root = mix(a, b, s) + [dirn.x * r, dirn.y * r, dirn.z * r]
       let dv = (n2 * cos(ph) - n1 * sin(ph)) * (r * 6.2831853 / f32(nph))
-      let dx = tg * (seg * (s1 - s0) / f32(ns))
       if root.y < ymax {
-        let nn = normalize(cross(dv, dx) + rgb(0.0000000001))
-        cell(on_hide(root, nn, which, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4), dx, dv, id + f32(i * nph + j), tg, dye, dens, len, rad, lift, chan)
+        cell(root, tg * (seg * (s1 - s0) / f32(ns)), dv, id + f32(i * nph + j), tg, dye, dens, len, rad, lift, scat, which, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
       }
     }
   }
@@ -212,34 +272,38 @@ const DPaw = [0.060, 0.038, 0.024]
 const DCream = [0.331, 0.295, 0.238]
 const DTail = [0.085, 0.053, 0.032]
 
-# The pelt: dens clumps per m2, len clump length (m), rad strand root radius (m), lift how far strands stand off the hide
-# (atan: 0.36 is about 20 degrees), taper the tail's tip length as a fraction of its root length, chan a channel view.
+# The pelt: dens clumps per m2 (x 12.5 strands), len clump length (m), rad strand root radius (m), lift how far strands stand off the hide
+# (atan: 0.36 is about 20 degrees), taper the tail's tip length as a fraction of its root length, ds the dye scale (1 = the head's dye),
+# scat bit 0: 0 clumps (r17's sites) or 1 strands on a Kronecker sequence; scat >= 2 also splits the rows over Fur and FurT; capon 1 adds the pelvis below the coat's hem.
 pub build fn body_fur(pelvis: p3@World, chest: p3@World, hip_l: p3@World, hip_r: p3@World, knee_l: p3@World, knee_r: p3@World,
     foot_l: p3@World, foot_r: p3@World, elbow_l: p3@World, elbow_r: p3@World, hand_l: p3@World, hand_r: p3@World,
-    t0: p3@World, t1: p3@World, t2: p3@World, t3: p3@World, t4: p3@World, hd: f, fat: f, dens: f, len: f, rad: f, lift: f, taper: f, chan: f) {
+    t0: p3@World, t1: p3@World, t2: p3@World, t3: p3@World, t4: p3@World, hd: f, fat: f, dens: f, len: f, rad: f, lift: f, taper: f, ds: f, scat: f, capon: f) {
   let up = [0.0, 1.0, 0.0]
   # legs: thigh and shin, below the hip
-  cone(hip_l, knee_l, 0.052, 0.038, 0.0, 1.0, 6u, 14u, pelvis.y - 0.035, DLeg, 1000.0, dens, len, rad, lift, chan, 0.0, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
-  cone(hip_r, knee_r, 0.052, 0.038, 0.0, 1.0, 6u, 14u, pelvis.y - 0.035, DLeg, 1200.0, dens, len, rad, lift, chan, 0.0, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
-  cone(knee_l, foot_l + [-0.012, 0.024, 0.0], 0.037, 0.026, 0.0, 1.0, 5u, 12u, 1.0, DLeg, 1400.0, dens, len, rad, lift, chan, 0.0, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
-  cone(knee_r, foot_r + [-0.012, 0.024, 0.0], 0.037, 0.026, 0.0, 1.0, 5u, 12u, 1.0, DLeg, 1500.0, dens, len, rad, lift, chan, 0.0, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
+  cone(hip_l, knee_l, 0.052, 0.038, 0.0, 1.0, 6u, 14u, pelvis.y - 0.035, DLeg * ds, 1000.0, dens, len, rad, lift, scat, 0.0, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
+  cone(hip_r, knee_r, 0.052, 0.038, 0.0, 1.0, 6u, 14u, pelvis.y - 0.035, DLeg * ds, 1200.0, dens, len, rad, lift, scat, 0.0, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
+  cone(knee_l, foot_l + [-0.012, 0.024, 0.0], 0.037, 0.026, 0.0, 1.0, 5u, 12u, 1.0, DLeg * ds, 1400.0, dens, len, rad, lift, scat, 0.0, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
+  cone(knee_r, foot_r + [-0.012, 0.024, 0.0], 0.037, 0.026, 0.0, 1.0, 5u, 12u, 1.0, DLeg * ds, 1500.0, dens, len, rad, lift, scat, 0.0, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
+  # the pelvis below the coat's hem (hem plane: y + 0.2 (x - pelvis.x) = pelvis.y - 0.04), combed down and back
+  build for i in 0..select(0u, 1u, capon > 0.5) {
+    cap(pelvis, [0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.085, 0.060 * fat, 0.075 * fat], 1.15, 5u, 16u, -1.0, pelvis.y - 0.036, 0.2, [-0.2, -1.0, 0.0], DLeg * ds, 6000.0, dens, len, rad, lift, scat, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
+  }
   # feet: the upper cap of the sole ellipsoid, turned out 0.45 rad, the comb toward the toes; shorter and twice as dense
   let fl_dir = [0.90045, 0.0, -0.43497]
   let fr_dir = [0.90045, 0.0, 0.43497]
-  cap(foot_l + [0.0198, 0.0, -0.0096], up, fl_dir, [0.0155, 0.058, 0.036], 1.7, 6u, 14u, foot_l.y - 0.002, fl_dir, DFoot, 2000.0, dens * 2.0, len * 0.7, rad, lift, chan, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
-  cap(foot_r + [0.0198, 0.0, 0.0096], up, fr_dir, [0.0155, 0.058, 0.036], 1.7, 6u, 14u, foot_r.y - 0.002, fr_dir, DFoot, 2200.0, dens * 2.0, len * 0.7, rad, lift, chan, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
+  cap(foot_l + [0.0198, 0.0, -0.0096], up, fl_dir, [0.0155, 0.058, 0.036], 1.7, 6u, 14u, foot_l.y - 0.002, 9.0, 0.0, fl_dir, DFoot * ds, 2000.0, dens * 2.0, len * 0.7, rad, lift, scat, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
+  cap(foot_r + [0.0198, 0.0, 0.0096], up, fr_dir, [0.0155, 0.058, 0.036], 1.7, 6u, 14u, foot_r.y - 0.002, 9.0, 0.0, fr_dir, DFoot * ds, 2200.0, dens * 2.0, len * 0.7, rad, lift, scat, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
   # forearms below the cuffs (the cuff ends 0.78 of the way to the hand) and the paws
-  cone(elbow_l, hand_l, 0.021, 0.018, 0.76, 1.0, 3u, 10u, 1.0, DArm, 3000.0, dens, len, rad, lift, chan, 0.0, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
-  cone(elbow_r, hand_r, 0.021, 0.018, 0.76, 1.0, 3u, 10u, 1.0, DArm, 3100.0, dens, len, rad, lift, chan, 0.0, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
-  cap(hand_l, [1.0, 0.0, 0.0], up, [0.026, 0.021, 0.022], 2.6, 6u, 12u, -1.0, [0.4, -1.0, 0.0], DPaw, 3200.0, dens * 2.0, len * 0.7, rad, lift, chan, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
-  cap(hand_r, [1.0, 0.0, 0.0], up, [0.026, 0.021, 0.022], 2.6, 6u, 12u, -1.0, [0.4, -1.0, 0.0], DPaw, 3300.0, dens * 2.0, len * 0.7, rad, lift, chan, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
+  cone(elbow_l, hand_l, 0.021, 0.018, 0.76, 1.0, 3u, 10u, 1.0, DArm * ds, 3000.0, dens, len, rad, lift, scat, 0.0, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
+  cone(elbow_r, hand_r, 0.021, 0.018, 0.76, 1.0, 3u, 10u, 1.0, DArm * ds, 3100.0, dens, len, rad, lift, scat, 0.0, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
+  cap(hand_l, [1.0, 0.0, 0.0], up, [0.026, 0.021, 0.022], 2.6, 6u, 12u, -1.0, 9.0, 0.0, [0.4, -1.0, 0.0], DPaw * ds, 3200.0, dens * 2.0, len * 0.7, rad, lift, scat, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
+  cap(hand_r, [1.0, 0.0, 0.0], up, [0.026, 0.021, 0.022], 2.6, 6u, 12u, -1.0, 9.0, 0.0, [0.4, -1.0, 0.0], DPaw * ds, 3300.0, dens * 2.0, len * 0.7, rad, lift, scat, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
   # the cream chest in the open coat and the throat under the chin, combed down and back
-  cap(chest, [1.0, 0.0, 0.0], up, [0.046, 0.085, 0.045], 0.8, 5u, 12u, -1.0, [-0.15, -1.0, 0.0], DCream, 4000.0, dens, len, rad, lift, chan, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
-  cap(chest + [0.025, 0.085, 0.0], [1.0, 0.0, 0.0], up, [0.045 * hd, 0.045, 0.050 * hd], 3.0, 8u, 14u, chest.y + 0.058, [-0.3, -1.0, 0.0], DCream, 4200.0, dens, len, rad, lift, chan, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
-  # the tail, combed toward the tip, the strands shortening to `taper` of their length at the tip (6 x 16 cells a segment: the
-  # cells stay under the five clumps a row holds at 15000 per m2)
-  cone(t0, t1, 0.038, 0.037, 0.0, 1.0, 6u, 16u, 1.0, DTail, 5000.0, dens, len, rad, lift, chan, 1.0, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
-  cone(t1, t2, 0.037, 0.031, 0.0, 1.0, 6u, 16u, 1.0, DTail, 5100.0, dens, len * mix(1.0, taper, 0.33), rad, lift, chan, 1.0, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
-  cone(t2, t3, 0.031, 0.022, 0.0, 1.0, 6u, 16u, 1.0, DTail, 5200.0, dens, len * mix(1.0, taper, 0.67), rad, lift, chan, 1.0, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
-  cone(t3, t4, 0.022, 0.008, 0.0, 1.0, 6u, 16u, 1.0, DTail, 5300.0, dens, len * taper, rad, lift, chan, 1.0, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
+  cap(chest, [1.0, 0.0, 0.0], up, [0.046, 0.085, 0.045], 0.8, 5u, 12u, -1.0, 9.0, 0.0, [-0.15, -1.0, 0.0], DCream * ds, 4000.0, dens, len, rad, lift, scat, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
+  cap(chest + [0.025, 0.085, 0.0], [1.0, 0.0, 0.0], up, [0.045 * hd, 0.045, 0.050 * hd], 3.0, 8u, 14u, chest.y + 0.058, 9.0, 0.0, [-0.3, -1.0, 0.0], DCream * ds, 4200.0, dens, len, rad, lift, scat, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
+  # the tail, combed toward the tip, the strands shortening to `taper` of their length at the tip (6 x 16 cells a segment)
+  cone(t0, t1, 0.038, 0.037, 0.0, 1.0, 6u, 16u, 1.0, DTail * ds, 5000.0, dens, len, rad, lift, scat, 1.0, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
+  cone(t1, t2, 0.037, 0.031, 0.0, 1.0, 6u, 16u, 1.0, DTail * ds, 5100.0, dens, len * mix(1.0, taper, 0.33), rad, lift, scat, 1.0, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
+  cone(t2, t3, 0.031, 0.022, 0.0, 1.0, 6u, 16u, 1.0, DTail * ds, 5200.0, dens, len * mix(1.0, taper, 0.67), rad, lift, scat, 1.0, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
+  cone(t3, t4, 0.022, 0.008, 0.0, 1.0, 6u, 16u, 1.0, DTail * ds, 5300.0, dens, len * taper, rad, lift, scat, 1.0, pelvis, chest, hd, fat, foot_l, foot_r, knee_l, knee_r, elbow_l, elbow_r, hand_l, hand_r, t0, t1, t2, t3, t4)
 }

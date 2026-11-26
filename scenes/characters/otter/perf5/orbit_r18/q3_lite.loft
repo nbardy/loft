@@ -1,0 +1,23 @@
+# a lighter pelt: 50 000 strands per m2 of 1.1 mm root radius (a third of the rows), matte hide, three-quarter
+# parent: r18/q3_new
+use self::otter::{marrow, raft, Eye, Torso, Coat, Belt, Tail, Bit, Log, Water, water}
+use self::forms::{Head4}
+use self::fur::{Strand}
+use self::fur::{Fur}
+use self::mat::{maq_light, river_sky}
+camera View { radius: 1.0955155316, height: 0.2329000000, period: 24.0, at: [-0.0300, 0.3050, 0.0000]@World, fov: 38.0deg }
+build {
+  # marrow(at, lean sway crouch nod turn tilt head fat leg tail gaff form expr mode fur furp vr)
+  marrow([0.0, 0.065, 0.0]@World, 0.14, 0.04, 0.01, 0.1, 0.22, 0.12, 0.95, 0.95, 1.1, 0.9, -0.3, 4.0, 0.0, 0.0, 3.0, [0.36, 0.5, 0.0, 0.01], [0.0, 0.0, 4000.0, 0.0011], [1.0, 1.0, 1.0, 0.0])
+  raft([0.0, 0.065, 0.0]@World, 0.0)
+  water(0.0)
+}
+schedule Main {
+  use_camera(View)
+  cull_indirect(Head4, Eye, Torso, Coat, Belt, Tail, Bit, Log, Strand, Fur, Water)
+  render_bundle(Vis64) { draw_indirect(Head4, Eye, Torso, Coat, Belt, Tail, Bit, Log, Strand, Fur, Water) }
+  find_shadow_map(Head4, Eye, Torso, Coat, Belt, Tail, Bit, Log, Strand, Water, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: maq_light, sun: [-0.70, 0.32, -0.30])
+  tonemap_aces(ColorHdr, sky: river_sky)
+}
