@@ -224,6 +224,7 @@ pub enum Resource {
     Attachment(wgpu::TextureView, TextureDecl),
     Sampler(wgpu::Sampler),
     AccelerationStructure(wgpu::Tlas),
+    VacantAccelerationStructure,
     HostAttachment,
 }
 pub enum TextureBinding {
@@ -236,13 +237,15 @@ impl Resource {
         match self {
             Self::Texture(TextureBinding::Bound(_, t)) => Some(t.clone()),
             Self::Attachment(v, _) => Some(Arc::new(v.texture().clone())),
-            Self::Buffer(_) | Self::Sampler(_) | Self::AccelerationStructure(_) | Self::HostAttachment | Self::Texture(_) => None,
+            Self::Buffer(_) | Self::Sampler(_) | Self::AccelerationStructure(_)
+            | Self::VacantAccelerationStructure | Self::HostAttachment | Self::Texture(_) => None,
         }
     }
     pub fn buffer(&self) -> Option<&Arc<wgpu::Buffer>> {
         match self {
             Self::Buffer(b) => b.as_ref(),
-            Self::Texture(_) | Self::Attachment(..) | Self::Sampler(_) | Self::AccelerationStructure(_) | Self::HostAttachment => None,
+            Self::Texture(_) | Self::Attachment(..) | Self::Sampler(_) | Self::AccelerationStructure(_)
+            | Self::VacantAccelerationStructure | Self::HostAttachment => None,
         }
     }
     pub fn bytes(&self) -> Result<&wgpu::Buffer> {
@@ -251,7 +254,8 @@ impl Resource {
     pub fn attachment(&self) -> Option<(&wgpu::TextureView, TextureDecl)> {
         match self {
             Self::Attachment(v, t) => Some((v, *t)),
-            Self::Buffer(_) | Self::Texture(_) | Self::Sampler(_) | Self::AccelerationStructure(_) | Self::HostAttachment => None,
+            Self::Buffer(_) | Self::Texture(_) | Self::Sampler(_) | Self::AccelerationStructure(_)
+            | Self::VacantAccelerationStructure | Self::HostAttachment => None,
         }
     }
     pub fn declare(&mut self, desc: &wgpu::TextureDescriptor<'_>) -> Result<()> {

@@ -182,6 +182,7 @@ pub fn create(d: &wgpu::Device, q: &wgpu::Queue, t: &TableDecl, alloc: Allocatio
                 compare: comparison.then_some(wgpu::CompareFunction::LessEqual), ..Default::default()
             }))
         }
+        Allocation::AccelerationStructure if t.lifetime == TableLifetime::External => Resource::VacantAccelerationStructure,
         Allocation::AccelerationStructure => Resource::AccelerationStructure(crate::ray_query::build_aabbs(d, q, t)?),
         Allocation::HostAttachment => Resource::HostAttachment,
     })

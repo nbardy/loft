@@ -21,6 +21,44 @@ impl Runner {
         i.resource_epoch = epoch;
         Ok(())
     }
+
+    /// Adopt or replace a TLAS created on this runner's device. Load the bundle with
+    /// [Self::load_bundle] and bind the TLAS before preparing or encoding a frame.
+    pub fn bind_external_tlas(&mut self, inst: InstanceId, table: TableId, tlas: wgpu::Tlas) -> Result<()> {
+        let i = self.instance(inst)?;
+        let t = i.tables.get_mut(&table).ok_or(RunnerError::UnknownResource)?;
+        if t.decl.lifetime != TableLifetime::External
+            || !matches!(t.resource, Resource::VacantAccelerationStructure | Resource::AccelerationStructure(_))
+        {
+            return Err(RunnerError::AbiMismatch);
+        }
+        let epoch = next_epoch(i.resource_epoch)?;
+        t.resource = Resource::AccelerationStructure(tlas);
+        t.epoch = epoch;
+        i.resource_epoch = epoch;
+        Ok(())
+    }
+
+    /// Rebuild the bound TLAS in the caller's encoder before recording its first consumer.
+    /// The existing bind groups retain the same TLAS handle.
+    pub fn update_external_tlas(
+        &mut self,
+        inst: InstanceId,
+        table: TableId,
+        encoder: &mut wgpu::CommandEncoder,
+        instances: &[ray_query::TlasInstanceDesc<'_>],
+    ) -> Result<()> {
+        let device = self.device.clone();
+        let t = self.instance(inst)?.tables.get_mut(&table).ok_or(RunnerError::UnknownResource)?;
+        if t.decl.lifetime != TableLifetime::External {
+            return Err(RunnerError::AbiMismatch);
+        }
+        let Resource::AccelerationStructure(tlas) = &mut t.resource else {
+            return Err(RunnerError::UnknownResource);
+        };
+        ray_query::update_tlas(&device, encoder, tlas, instances)
+    }
+
     pub fn declare_external_texture(&mut self, inst: InstanceId, table: TableId, desc: &wgpu::TextureDescriptor<'_>) -> Result<()> {
         let features = self.device.features();
         let i = self.instance(inst)?;
