@@ -554,6 +554,7 @@ dependencies = [
  "loft-eval",
  "loft-ir",
  "loft-parse",
+ "png",
  "serde",
  "serde_json",
 ]
@@ -656,6 +657,20 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "wgpu",
+]
+
+[[package]]
+name = "loft-vir"
+version = "0.2.0"
+dependencies = [
+ "loft-gltf",
+ "loft-native",
+ "loft-wgpu",
+ "png",
+ "pollster",
+ "serde",
+ "serde_json",
  "wgpu",
 ]
 

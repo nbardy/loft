@@ -29,7 +29,7 @@ impl FromStr for Camera {
 }
 impl Camera {
     fn view(self, anchor: Pose, car: Pose) -> (Vec3, Vec3, f32) {
-        let local = |pose: Pose, x, y, forward| point(pose.chassis(), [-x, y, forward]);
+        let local = |pose: Pose, x: f32, y: f32, forward: f32| point(pose.chassis(), [-x, y, forward]);
         let (eye, aim, degrees) = match self {
             Self::Chase => (local(car, 0.35, 2.5, -6.4), local(car, 0., 0.8, 6.), 61_f32),
             Self::Hood => (local(car, -0.42, 1.33, -0.65), local(car, 0., 1.15, 24.), 69.),

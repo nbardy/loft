@@ -1,5 +1,6 @@
 use super::*;
 pub(super) use loft_wgpu::interop::*;
+use loft_wgpu::ray_query;
 impl Runner {
     pub fn bind_external_buffer(&mut self, inst: InstanceId, table: TableId, buf: Arc<wgpu::Buffer>) -> Result<()> {
         let limits = self.device.limits();
