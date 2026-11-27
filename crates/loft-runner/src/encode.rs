@@ -45,7 +45,26 @@ impl Command {
         let groups = std::iter::once(fixed).chain(self.groups.iter().map(Group::bound)).cloned().collect();
         Pass::Compute(vec![Dispatch { pipeline: k.pipeline.clone(), groups, work }])
     }
+
+    fn record_dispatch(&self, pass: &mut wgpu::ComputePass<'_>, fixed: &wgpu::BindGroup, k: &Kernel, work: &Work) {
+        pass.set_pipeline(&k.pipeline);
+        for (i, group) in std::iter::once(fixed).chain(self.groups.iter().map(Group::bound)).enumerate() {
+            pass.set_bind_group(i as u32, group, &[]);
+        }
+        match work {
+            Work::Direct([x, y, z]) => pass.dispatch_workgroups(*x, *y, *z),
+            Work::Indirect(buffer, offset) => pass.dispatch_workgroups_indirect(buffer, *offset),
+        }
+    }
 }
+
+fn begin_compute<'a>(encoder: &'a mut wgpu::CommandEncoder, stamps: Option<Stamps<'_>>) -> wgpu::ComputePass<'a> {
+    let timestamp_writes = stamps.map(|s| wgpu::ComputePassTimestampWrites {
+        query_set: s.set, beginning_of_pass_write_index: s.start, end_of_pass_write_index: s.end,
+    });
+    encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes })
+}
+
 pub(super) struct ComputeCache {
     fixed: wgpu::BindGroup,
     frame: wgpu::Buffer,
@@ -63,7 +82,12 @@ pub(super) struct ComputeCache {
     order: Vec<Order>,
     passes: BTreeMap<PassId, Command>,
     waves: BTreeMap<PassId, u16>,
+    wave_labels: BTreeMap<u16, String>,
     clears: BTreeSet<TableId>,
+    initializer_passes: BTreeSet<PassId>,
+    initializer_params: Vec<f32>,
+    dispatches: Vec<(PassId, Work)>,
+    lockstep_froms: Vec<u32>,
 }
 
 #[derive(Default)]
@@ -250,10 +274,19 @@ impl ComputeCache {
             };
             passes.insert(id, Command { groups, op });
         }
-        let waves = loft_std::bundle::passes(&b.passes).map(|p| (p.id, p.wave)).collect();
+        let waves: BTreeMap<_, _> = loft_std::bundle::passes(&b.passes).map(|p| (p.id, p.wave)).collect();
+        let mut wave_labels = BTreeMap::new();
+        for &wave in waves.values() { wave_labels.entry(wave).or_insert_with(|| wave.to_string()); }
         let clears = b.resources.resets.iter().copied().filter(|id| b.tables.iter().any(|t|
             t.id == *id && t.initial.is_empty())).collect();
-        Ok(Self { waves, clears, fixed, frame, input_buffer, param_buffer, params, input, outbox:schedule.outbox, mip_pipelines: Default::default(), creates, cache: cache.cloned(), clock, rasters, templates, order:schedule.order, passes })
+        let initializer_passes = exec.initializers.iter().flat_map(|init| init.passes.iter().copied()).collect();
+        let initializer_params = if exec.initializers.iter().any(|init| matches!(&init.clock, execution::Clock::Dirty(words) if !words.is_empty())) {
+            vec![0.0; params.bytes().len() / 4]
+        } else {
+            Vec::new()
+        };
+        Ok(Self { waves, wave_labels, clears, fixed, frame, input_buffer, param_buffer, params, input, outbox:schedule.outbox, mip_pipelines: Default::default(), creates, cache: cache.cloned(), clock, rasters, templates, order:schedule.order, passes,
+            initializer_passes, initializer_params, dispatches: Vec::new(), lockstep_froms: Vec::new() })
     }
 
     pub fn resource_bindings(&self, id: TableId) -> impl Iterator<Item=&wgpu::BindGroupLayoutEntry> {
@@ -302,11 +335,20 @@ pub struct FrameRecord {
     pub timestamp_required: Vec<bool>,
 }
 
+enum Pending {
+    Compute(u16),
+    Render(u16, Pass),
+}
+
 struct Batch<'a> {
     encoder: &'a mut wgpu::CommandEncoder,
     timer: Option<&'a wgpu::QuerySet>,
     timestamp_start: u32,
-    pending: Option<(u16, Pass)>,
+    pending: Option<Pending>,
+    fixed: &'a wgpu::BindGroup,
+    passes: &'a BTreeMap<PassId, Command>,
+    dispatches: &'a mut Vec<(PassId, Work)>,
+    wave_labels: Option<&'a BTreeMap<u16, String>>,
     report: FrameRecord,
     stamp_error: bool,
 }
@@ -323,23 +365,55 @@ impl<'a> Batch<'a> {
         }
     }
     fn flush(&mut self) {
-        if let Some((wave, pass)) = self.pending.take() {
-            let stamps = self.stamps();
-            self.report.timestamp_required.push(pass.timestamp_required());
-            self.report.commands += pass.record(self.encoder, stamps);
-            self.report.stages.push(wave.to_string());
+        let Some(pending) = self.pending.take() else { return; };
+        let stamps = self.stamps();
+        match pending {
+            Pending::Compute(wave) => {
+                let mut pass = begin_compute(self.encoder, stamps);
+                let mut required = false;
+                let count = self.dispatches.len() as u32;
+                for (id, work) in self.dispatches.drain(..) {
+                    let cmd = &self.passes[&id];
+                    let Operation::Dispatch(kernel, _) = &cmd.op else { unreachable!("batched dispatch"); };
+                    required |= match &work {
+                        Work::Direct(size) => !size.contains(&0),
+                        Work::Indirect(..) => true,
+                    };
+                    cmd.record_dispatch(&mut pass, self.fixed, kernel, &work);
+                }
+                drop(pass);
+                self.report.commands += count;
+                self.stage(wave, required);
+            }
+            Pending::Render(wave, pass) => {
+                self.report.commands += pass.record(self.encoder, stamps);
+                self.stage(wave, true);
+            }
         }
     }
-    fn push(&mut self, wave: u16, pass: Pass) {
+    fn stage(&mut self, wave: u16, required: bool) {
+        if let Some(labels) = self.wave_labels {
+            self.report.timestamp_required.push(required);
+            self.report.stages.push(labels[&wave].clone());
+        }
+    }
+    fn push_compute(&mut self, wave: u16, id: PassId, work: Work) {
+        if !matches!(self.pending, Some(Pending::Compute(w)) if w == wave) {
+            self.flush();
+            self.pending = Some(Pending::Compute(wave));
+        }
+        self.dispatches.push((id, work));
+    }
+    fn push_render(&mut self, wave: u16, pass: Pass) {
         let pass = match &mut self.pending {
-            Some((w, current)) if *w == wave => match current.append(pass) {
+            Some(Pending::Render(w, current)) if *w == wave => match current.append(pass) {
                 Ok(()) => return,
                 Err(pass) => pass,
             },
             _ => pass,
         };
         self.flush();
-        self.pending = Some((wave, pass));
+        self.pending = Some(Pending::Render(wave, pass));
     }
 }
 
@@ -389,19 +463,21 @@ impl Instance {
     }
 
     pub fn record(&mut self, d: &wgpu::Device, enc: &mut wgpu::CommandEncoder, clock: Clock<'_>, target: Option<&embed::Target<'_>>) -> Result<()> {
-        self.record_frame(d, enc, clock, target, FrameOptions::default()).map(|_| ())
+        let result = self.record_uploaded_frame(d, enc, clock, target, FrameOptions::default(), false);
+        self.uploads.finish_and_recall_on_submit(enc);
+        result.map(|_| ())
     }
 
     pub fn record_frame(&mut self, d: &wgpu::Device, enc: &mut wgpu::CommandEncoder, clock: Clock<'_>,
         target: Option<&embed::Target<'_>>, options: FrameOptions<'_>) -> Result<FrameRecord> {
-        let result = self.record_uploaded_frame(d, enc, clock, target, options);
+        let result = self.record_uploaded_frame(d, enc, clock, target, options, true);
         // Encoder-owned copies preserve per-pass data even across deferred submissions.
         self.uploads.finish_and_recall_on_submit(enc);
         result
     }
 
     fn record_uploaded_frame(&mut self, d: &wgpu::Device, enc: &mut wgpu::CommandEncoder, clock: Clock<'_>,
-        target: Option<&embed::Target<'_>>, options: FrameOptions<'_>) -> Result<FrameRecord> {
+        target: Option<&embed::Target<'_>>, options: FrameOptions<'_>, report_stages: bool) -> Result<FrameRecord> {
         if options.timestamps.is_some_and(|set| !matches!(set.ty(), wgpu::QueryType::Timestamp) || options.timestamp_start >= set.count()) {
             return Err(RunnerError::AbiMismatch);
         }
@@ -429,24 +505,29 @@ impl Instance {
         if matches!(c.templates, Templates::Clock) {
             upload(&mut self.uploads,enc,[(clock.time as f32).to_le_bytes(),clock.dt.to_le_bytes()].as_flattened(),&c.frame,0);
         }
-        let load = self.record_initializers(d, enc, None, true)?;
-        let dirty = self.record_initializers(d, enc, None, false)?;
+        let load = self.record_initializer_passes(d, enc, None, true, false)?;
+        let dirty = self.record_initializer_passes(d, enc, None, false, false)?;
         let c = &mut self.compute;
         let tables = &self.tables;
-        let mut batch = Batch { encoder: enc, timer: options.timestamps, timestamp_start: options.timestamp_start, pending: None, stamp_error: false,
+        // The first due tick of each lockstep group: every pass in it advances to each tick in turn.
+        c.lockstep_froms.clear();
+        for item in &c.order {
+            let from = match item {
+                Order::Lockstep(ids) => ids.iter().filter_map(|&id| c.fused(id).map(|f|
+                    self.history.seek(id, tables[&f.rows].active).iter().copied().min().unwrap_or(clock.to))).min().unwrap_or(clock.to),
+                Order::Run(_) | Order::Repeat(..) => clock.to,
+            };
+            c.lockstep_froms.push(from);
+        }
+        let mut batch = Batch { encoder: enc, timer: options.timestamps, timestamp_start: options.timestamp_start,
+            pending: None, fixed: &c.fixed, passes: &c.passes, dispatches: &mut c.dispatches,
+            wave_labels: report_stages.then_some(&c.wave_labels), stamp_error: false,
             report: FrameRecord { commands: load.commands + dirty.commands, ..Default::default() } };
         let mut written = BTreeSet::new();
-        let initializers: BTreeSet<_> = self.initializers.clocks.iter().flat_map(|i| &i.passes).copied().collect();
         let mut template = None;
-        // The first due tick of each lockstep group: every pass in it advances to each tick in turn.
-        let froms: Vec<u32> = c.order.iter().map(|item| match item {
-            Order::Lockstep(ids) => ids.iter().filter_map(|&id| c.fused(id).map(|f|
-                self.history.seek(id, tables[&f.rows].active).iter().copied().min().unwrap_or(clock.to))).min().unwrap_or(clock.to),
-            Order::Run(_) | Order::Repeat(..) => clock.to,
-        }).collect();
         // `lockstep`: the tick this call advances to, and whether it is the group's first and last dispatch.
         let mut record = |id, lockstep: Option<(u32, bool, bool)>| {
-            if initializers.contains(&id) || options.omit_wave == Some(c.waves[&id]) { return; }
+            if c.initializer_passes.contains(&id) || options.omit_wave == Some(c.waves[&id]) { return; }
             if let Some(bytes) = c.templates.change(id, &mut template, clock.time as f32) {
                 batch.flush();
                 let bytes = options.uniform.map_or(bytes, |f| f(template.expect("selected frame table")));
@@ -454,20 +535,19 @@ impl Instance {
             }
             let cmd = &c.passes[&id];
             match &cmd.op {
-                Operation::Dispatch(k, extent) => {
+                Operation::Dispatch(_, extent) => {
                     let work = resolve(d, tables, extent).expect("validated extent");
-                    batch.push(c.waves[&id], cmd.dispatch(&c.fixed,k,work));
+                    batch.push_compute(c.waves[&id], id, work);
                 }
                 Operation::Draw(draw) => {
                     let pass = draw.pass(target.expect("validated targets"),tables,&mut written);
-                    batch.push(c.waves[&id], pass);
+                    batch.push_render(c.waves[&id], pass);
                 }
                 Operation::Mips(_, chain) => {
                     batch.flush();
                     let stamps = batch.stamps().map(|s| (s.set, s.start.expect("first mip stamp")));
                     batch.report.commands += chain.as_ref().expect("prepared mip chain").1.encode(batch.encoder, stamps);
-                    batch.report.timestamp_required.push(true);
-                    batch.report.stages.push(c.waves[&id].to_string());
+                    batch.stage(c.waves[&id], true);
                 }
                 Operation::Ticks(k, f) => {
                     batch.flush();
@@ -487,13 +567,15 @@ impl Instance {
                             };
                             started = true;
                             upload(&mut self.uploads, batch.encoder, &data, args, 0);
-                            batch.report.commands += cmd.dispatch(&c.fixed, k, Work::Direct(work)).record(batch.encoder,stamps);
+                            let mut pass = begin_compute(batch.encoder, stamps);
+                            cmd.record_dispatch(&mut pass, &c.fixed, k, &Work::Direct(work));
+                            batch.report.commands += 1;
                         }
                     });
                 }
             }
         };
-        for (item, &from) in c.order.iter().zip(&froms) {
+        for (item, &from) in c.order.iter().zip(&c.lockstep_froms) {
             match item {
                 Order::Lockstep(ids) => {
                     // Nothing due still records one zero-tick dispatch per pass, as a single pass does: it writes
@@ -517,29 +599,45 @@ impl Instance {
 
     pub fn record_initializers(&mut self, d: &wgpu::Device, enc: &mut wgpu::CommandEncoder,
         timer: Option<&wgpu::QuerySet>, loading: bool) -> Result<FrameRecord> {
-        let c = &self.compute;
-        let params = c.params.bytes().as_chunks::<4>().0.iter().copied().map(f32::from_le_bytes).collect::<Vec<_>>();
+        self.record_initializer_passes(d, enc, timer, loading, true)
+    }
+
+    fn record_initializer_passes(&mut self, d: &wgpu::Device, enc: &mut wgpu::CommandEncoder,
+        timer: Option<&wgpu::QuerySet>, loading: bool, report_stages: bool) -> Result<FrameRecord> {
+        let c = &mut self.compute;
+        if !loading {
+            for (value, &bytes) in c.initializer_params.iter_mut().zip(c.params.bytes().as_chunks::<4>().0) {
+                *value = f32::from_le_bytes(bytes);
+            }
+        }
+        let params = &c.initializer_params;
         let mut report = FrameRecord::default();
-        for init in self.initializers.clocks.iter_mut().filter(|i| i.clock.due(loading, &params)) {
+        for init in self.initializers.clocks.iter_mut().filter(|i| i.clock.due(loading, params)) {
             for (i, id) in init.passes.iter().enumerate() {
                 let cmd = &c.passes[id];
                 let start = report.stages.len() as u32 * 2;
                 let stamp = timer.map(|set| Stamps { set, start: Some(start), end: Some(start + 1) });
                 report.commands += match &cmd.op {
                     Operation::Dispatch(k, extent) => {
-                        let pass = cmd.dispatch(&c.fixed, k, resolve(d, &self.tables, extent)?);
+                        let work = resolve(d, &self.tables, extent)?;
                         match self.initializers.packed.get(id) {
-                            Some(output) => output.record(&pass, enc, stamp),
-                            None => pass.record(enc, stamp),
+                            Some(output) => output.record(&cmd.dispatch(&c.fixed, k, work), enc, stamp),
+                            None => {
+                                let mut pass = begin_compute(enc, stamp);
+                                cmd.record_dispatch(&mut pass, &c.fixed, k, &work);
+                                1
+                            }
                         }
                     },
                     Operation::Mips(_, chain) => chain.as_ref().expect("prepared mip chain").1.encode(enc, timer.map(|set| (set, start))),
                     Operation::Draw(_) | Operation::Ticks(..) => return Err(RunnerError::AbiMismatch),
                 };
-                report.timestamp_required.push(true);
-                report.stages.push(format!("{} {}", init.name, if i == 0 { "base" } else { "mips" }));
+                if report_stages {
+                    report.timestamp_required.push(true);
+                    report.stages.push(format!("{} {}", init.name, if i == 0 { "base" } else { "mips" }));
+                }
             }
-            init.clock.complete(&params);
+            init.clock.complete(params);
         }
         Ok(report)
     }

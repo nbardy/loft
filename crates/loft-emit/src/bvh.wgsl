@@ -28,6 +28,30 @@ fn loft_bvh_span(ray: LoftRay, lo: vec3<f32>, hi: vec3<f32>) -> vec2<f32> {
   return vec2<f32>(near, far);
 }
 
+// A reciprocal and a multiply can round differently from the original division.
+// Use the divided span for grazing boxes and for ordering children whose entries
+// can round to a tie. The floor covers flushed subnormals, scaled by the inverse.
+fn loft_bvh_separated(a: f32, b: f32, floor: f32) -> bool {
+  return abs(a - b) > max(floor, max(abs(a), abs(b)) * 2e-6);
+}
+
+fn loft_bvh_node_span(ray: LoftRay, node: LoftBvhNode, inv_d: vec3f, floor: f32, fast: bool) -> vec2f {
+  if !fast { return loft_bvh_span(ray, node.lo, node.hi); }
+  let parallel = ray.d == vec3f(0.0);
+  let no_axis = vec3<bool>(false);
+  if any(select(no_axis, ray.o < node.lo, parallel)) || any(select(no_axis, ray.o > node.hi, parallel)) {
+    return vec2f(1.0, -1.0);
+  }
+  let a = (node.lo - ray.o) * inv_d;
+  let b = (node.hi - ray.o) * inv_d;
+  let lo = select(min(a, b), vec3f(ray.t0), parallel);
+  let hi = select(max(a, b), vec3f(ray.t1), parallel);
+  let near = max(ray.t0, max(lo.x, max(lo.y, lo.z)));
+  let far = min(ray.t1, min(hi.x, min(hi.y, hi.z)));
+  if !loft_bvh_separated(near, far, floor) { return loft_bvh_span(ray, node.lo, node.hi); }
+  return vec2f(near, far);
+}
+
 // The kind switch supplies a forward distance, -1 for a miss, or a value below
 // -1 for an unresolved query. The result preserves that failure in either mode.
 fn loft_bvh_trace(ray: LoftRay, node_count: u32, any_hit: bool) -> LoftBvhHit {
@@ -37,8 +61,12 @@ fn loft_bvh_trace(ray: LoftRay, node_count: u32, any_hit: bool) -> LoftBvhHit {
 fn loft_bvh_trace_at(ray: LoftRay, root_id: u32, any_hit: bool) -> LoftBvhHit {
   var best = LoftBvhHit(LoftLeafRef(0xffffffffu, 0xffffffffu), -1.0);
   if root_id == 0xffffffffu { return best; }
+  let d = select(ray.d, vec3f(1.0), ray.d == vec3f(0.0));
+  let fast = all(abs(d) >= vec3f(1e-30)) && all(abs(d) <= vec3f(1e30));
+  let inv_d = 1.0 / select(vec3f(1.0), d, fast);
+  let floor = 1e-37 * max(1.0, max(abs(inv_d.x), max(abs(inv_d.y), abs(inv_d.z))));
   var node = loft_bvh_nodes[root_id];
-  let span = loft_bvh_span(ray, node.lo, node.hi);
+  let span = loft_bvh_node_span(ray, node, inv_d, floor, fast);
   if span.x > span.y { return best; }
 
   // `node` is the node being visited. An interior step keeps the nearer child in hand and pushes only the farther
@@ -54,12 +82,15 @@ fn loft_bvh_trace_at(ray: LoftRay, root_id: u32, any_hit: bool) -> LoftBvhHit {
     if node.count == 0u {
       let a = loft_bvh_nodes[first];
       let b = loft_bvh_nodes[first + 1u];
-      let sa = loft_bvh_span(active_ray, a.lo, a.hi);
-      let sb = loft_bvh_span(active_ray, b.lo, b.hi);
+      let sa = loft_bvh_node_span(active_ray, a, inv_d, floor, fast);
+      let sb = loft_bvh_node_span(active_ray, b, inv_d, floor, fast);
       let hit_a = sa.x <= sa.y;
       let hit_b = sb.x <= sb.y;
       if hit_a && hit_b {
-        let a_first = sa.x <= sb.x;
+        var a_first = sa.x <= sb.x;
+        if fast && !loft_bvh_separated(sa.x, sb.x, floor) {
+          a_first = loft_bvh_span(active_ray, a.lo, a.hi).x <= loft_bvh_span(active_ray, b.lo, b.hi).x;
+        }
         stack[depth] = select(first, first + 1u, a_first);
         depth += 1u;
         if a_first { node = a; } else { node = b; }
@@ -90,7 +121,7 @@ fn loft_bvh_trace_at(ray: LoftRay, root_id: u32, any_hit: bool) -> LoftBvhHit {
     while !descend && depth > 0u {
       depth -= 1u;
       let popped = loft_bvh_nodes[stack[depth]];
-      let popped_span = loft_bvh_span(active_ray, popped.lo, popped.hi);
+      let popped_span = loft_bvh_node_span(active_ray, popped, inv_d, floor, fast);
       if popped_span.x <= popped_span.y {
         node = popped;
         descend = true;

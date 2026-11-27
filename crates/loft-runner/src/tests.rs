@@ -216,6 +216,63 @@ fn shader_matches_frozen_math() {
         );
     }
 }
+
+#[test]
+fn mesh_bvh_keeps_grazing_and_equal_distance_hits() {
+    let (mut r, view) = device();
+    let mut b = bundle();
+    // Two coincident triangles. Child 2 has an earlier box entry, so the
+    // closest-hit query must still visit child 1 at exactly the current cutoff.
+    let mut words: Vec<f32> = vec![
+        f32::from_bits(11), 0., 0., 0., 0., 0., 0., f32::from_bits(8),
+        f32::from_bits(29), f32::from_bits(53), 0.,
+    ];
+    let triangle = [0., 0., 1., 1., 0., 1., 0., 1., 1.];
+    words.extend(triangle);
+    words.extend(triangle);
+    for (lo, hi, first, count) in [(0., 1.5, 1, 0), (1., 1., 0, 1), (0., 1.5, 1, 1)] {
+        words.extend([0., 0., lo, 1., 1., hi, f32::from_bits(first), f32::from_bits(count)]);
+    }
+    words.extend([0., f32::from_bits(1)]);
+    let luts = TableId(8);
+    b.tables.push(TableDecl {
+        id: luts, format: ElemFormat::F32, lifetime: TableLifetime::Static, stride_bytes: 4,
+        capacity: words.len() as u32,
+        initial: words.into_iter().flat_map(f32::to_le_bytes).collect::<Vec<_>>().into(),
+    });
+    let mut bindings = b.passes[0].bindings.to_vec();
+    bindings.push(PassBinding { group: 1, slot: 0, resource: luts, access: BindAccess::ReadStorage });
+    b.passes[0].bindings = bindings.into();
+    let mesh = include_str!("../../loft-emit/src/mesh.wgsl");
+    let (positions, rest) = mesh.split_once("fn mesh_material").unwrap();
+    let (_, trace) = rest.split_once("fn mesh_hit").unwrap();
+    let (trace, _) = trace.split_once("struct MeshVertex").unwrap();
+    let source = format!(r"
+struct Row {{ r_asset: u32 }}
+@group(1) @binding(0) var<storage, read> luts: array<f32>;
+{positions}
+fn mesh_hit{trace}
+@group(2) @binding(5) var<storage, read_write> rows: array<u32>;
+@compute @workgroup_size(1) fn update() {{
+    let rd = vec3f(-0.0, 0.0, -1.0);
+    let ro = vec3f(0.0, 0.25, 2.0);
+    let hit = mesh_intersect(Row(0u), ro, rd, vec2f(0.0, 2.0), false);
+    let cutoff = mesh_intersect(Row(0u), ro, rd, vec2f(0.0, 1.0), false);
+    let miss = mesh_intersect(Row(0u), ro + vec3f(-1.0, 0.0, 0.0), rd, vec2f(0.0, 2.0), false);
+    rows[0] = bitcast<u32>(hit.t);
+    rows[1] = hit.triangle;
+    rows[2] = cutoff.triangle;
+    rows[3] = miss.triangle;
+}}");
+    b.modules[0].hash = *blake3::hash(source.as_bytes()).as_bytes();
+    b.modules[0].bytes = source.into_bytes().into();
+    b.tables[0].capacity = 4;
+    if let PassRun::Compute { dispatch, .. } = &mut b.passes[0].run {
+        *dispatch = DispatchExtent::Fixed([1, 1, 1]);
+    }
+    let id = r.load_bundle(&b).unwrap();
+    assert_eq!(step(&mut r, id, &view), [1.0_f32.to_bits(), 0, 0, u32::MAX]);
+}
 #[test]
 fn reflected_texture_group_accepts_sparse_slots() {
     let (mut r, view) = device();
