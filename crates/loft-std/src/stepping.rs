@@ -23,7 +23,8 @@ impl Fused {
         let (entry, max_ticks, instances) = match &pass.run {
             PassRun::ComputeFusedTicks { entry, max_ticks, instances, .. }
             | PassRun::ComputeNonDetTicks { entry, max_ticks, instances, .. } => (entry, max_ticks, instances),
-            _ => return Err(Error::AbiMismatch),
+            PassRun::Compute { .. } | PassRun::RenderBundle { .. } | PassRun::PassLoop { .. }
+            | PassRun::GenerateMips { .. } => return Err(Error::AbiMismatch),
         };
         let e = ir
             .entry_points
@@ -84,15 +85,11 @@ pub fn chunks(from: u32, to: u32, max: u32, keep: u32) -> impl Iterator<Item = A
     let mut cursor = Some(from);
     std::iter::from_fn(move || {
         let start = cursor?;
-        let stop = if keep == 0 {
-            u32::MAX
-        } else {
-            start
-                .checked_div(keep)
-                .and_then(|n| n.checked_add(1))
-                .and_then(|n| n.checked_mul(keep))
-                .unwrap_or(u32::MAX)
-        };
+        // Zero stride and overflowing checkpoint ticks both leave the window unbounded by checkpoints.
+        let stop = start.checked_div(keep)
+            .and_then(|n| n.checked_add(1))
+            .and_then(|n| n.checked_mul(keep))
+            .unwrap_or(u32::MAX);
         let end = to.min(start.saturating_add(max)).min(stop);
         cursor = (end < to).then_some(end);
         advance(start, end, keep)
@@ -124,6 +121,7 @@ impl History {
         Some(i)
     }
 
+    #[allow(clippy::too_many_arguments, reason = "Keep the existing host call signature")]
     pub fn advance(
         &mut self,
         pass: PassId,
@@ -155,7 +153,7 @@ impl History {
             }
             if keep != 0
                 && span.to_tick > span.from_tick
-                && span.to_tick % keep == 0
+                && span.to_tick.is_multiple_of(keep)
                 && cursors.iter().all(|&tick| tick == span.to_tick)
                 && let Some(slot) = self.retain(slots, span.to_tick)
             {

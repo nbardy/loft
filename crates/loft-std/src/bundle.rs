@@ -101,14 +101,12 @@ fn assign(
     id: TableId,
     role: Role,
 ) -> Result<(), InvalidResources> {
-    if !tables.contains_key(&id) {
-        return Err(InvalidResources::Layout);
-    }
+    let lifetime = *tables.get(&id).ok_or(InvalidResources::Layout)?;
     use std::collections::btree_map::Entry;
     match roles.entry(id) {
-        Entry::Vacant(entry)
-            if !matches!(role, Role::Sampler) || tables[&id] == TableLifetime::External => {
+        Entry::Vacant(entry) if !matches!(role, Role::Sampler) || lifetime == TableLifetime::External => {
             entry.insert(role);
+            Ok(())
         }
         Entry::Occupied(entry)
             if matches!(
@@ -117,10 +115,9 @@ fn assign(
                     | (Role::Texture | Role::Attachment(_), Role::Texture)
                     | (Role::Sampler, Role::Sampler)
                     | (Role::AccelerationStructure, Role::AccelerationStructure)
-            ) => {}
-        _ => return Err(InvalidResources::Layout),
+            ) => Ok(()),
+        Entry::Vacant(_) | Entry::Occupied(_) => Err(InvalidResources::Layout),
     }
-    Ok(())
 }
 
 fn attachment(
@@ -142,7 +139,8 @@ fn attachment(
             roles.insert(id, Role::HostAttachment);
             Ok(())
         }
-        _ => Err(InvalidResources::Layout),
+        None | Some(Role::HostAttachment | Role::Buffer | Role::Texture | Role::Sampler
+            | Role::AccelerationStructure) => Err(InvalidResources::Layout),
     }
 }
 

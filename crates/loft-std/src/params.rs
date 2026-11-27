@@ -70,7 +70,7 @@ impl Params {
                 value
             };
             words[i] = match p.ty {
-                IrTy::U32 if value >= 0.0 && value < 4294967296.0 && value.fract() == 0.0 => {
+                IrTy::U32 if (0.0..4294967296.0).contains(&value) && value.fract() == 0.0 => {
                     (value as u32).to_le_bytes()
                 }
                 IrTy::Bool if matches!(value, 0.0 | 1.0) => u32::from(value != 0.0).to_le_bytes(),

@@ -1,5 +1,4 @@
 //! Execution on a caller-owned device.
-pub mod backend;
 mod encode;
 use loft_ir::execution;
 mod initialize;
@@ -11,14 +10,23 @@ use loft_wgpu::allocate;
 mod stepping;
 pub use loft_wgpu::readback::{read_buffer, read_texture};
 use loft_std::{inputs, params};
-pub use backend::{ExecutionBackend, WgpuBackend};
-pub type Runner = WgpuBackend;
 
 use loft_ir::*;
 use loft_wgpu::{interop::Resource, storage};
 use std::{collections::BTreeMap, sync::Arc};
 
 pub use loft_std::error::{RunnerError, Result};
+
+pub struct Runner {
+    device: Arc<wgpu::Device>,
+    queue: Arc<wgpu::Queue>,
+    pub caps: HostCaps,
+    adapter: Option<wgpu::Adapter>,
+    pipeline_cache: Option<wgpu::PipelineCache>,
+    pipeline_clock: Option<fn() -> std::time::Duration>,
+    instances: Vec<Instance>,
+}
+
 #[derive(Debug, PartialEq)]
 pub struct FrameIdentity {
     pub instance: InstanceId,
@@ -89,7 +97,7 @@ impl Runner {
         Ok(id)
     }
     pub fn upsert_rows(&mut self, id: InstanceId, kind: KindId, start: u32, bytes: &[u8]) -> Result<()> {
-        let queue = self.queue.clone();
+        let queue = Arc::clone(&self.queue);
         let t = self.instance(id)?.arena(kind)?;
         let (offset,end) = storage::rows(&t.decl,start,bytes)?;
         if !bytes.is_empty() {
@@ -107,7 +115,7 @@ impl Runner {
         Ok(())
     }
     pub fn resize_table(&mut self, id: InstanceId, table: TableId, n: u32) -> Result<()> {
-        let (device, queue) = (self.device.clone(), self.queue.clone());
+        let (device, queue) = (Arc::clone(&self.device), Arc::clone(&self.queue));
         let inst = self.instance(id)?;
         let t = inst.tables.get_mut(&table).ok_or(RunnerError::UnknownResource)?;
         if !matches!(t.decl.lifetime, TableLifetime::DynamicArena { .. }) {
@@ -137,7 +145,7 @@ impl Runner {
         Ok(())
     }
     pub fn hot_swap_module(&mut self, id: InstanceId, module: ModuleId, wgsl: &str) -> Result<()> {
-        let (device, adapter, cache, clock) = (self.device.clone(), self.adapter.clone(), self.pipeline_cache.clone(), self.pipeline_clock);
+        let (device, adapter, cache, clock) = (Arc::clone(&self.device), self.adapter.clone(), self.pipeline_cache.clone(), self.pipeline_clock);
         let inst = self.instance(id)?;
         let mut decl = inst.decl.clone();
         let m = decl.modules.iter_mut().find(|m| m.id == module).ok_or(RunnerError::UnknownResource)?;
@@ -196,12 +204,12 @@ impl Runner {
     }
 
     pub fn set_pick_source(&mut self, id: InstanceId, visibility: &wgpu::Texture, depth: &wgpu::Texture, inv_vp: [[f32; 4]; 4]) -> Result<()> {
-        let d = self.device.clone();
+        let d = Arc::clone(&self.device);
         loft_wgpu::pick::Source::publish(&mut self.instance(id)?.pick_source, &d, visibility, depth, inv_vp)
     }
 
     pub fn pick_async(&mut self, id: InstanceId, px: [u32; 2], cb: Box<dyn FnOnce(Result<pick::PickResult>) + Send>) -> Result<()> {
-        let (d, q) = (self.device.clone(), self.queue.clone());
+        let (d, q) = (Arc::clone(&self.device), Arc::clone(&self.queue));
         self.instance(id)?.pick_source.as_ref().ok_or(RunnerError::UnknownResource)?.pick_async(&d, &q, px, |enc, pipeline, group| {
             command::Pass::Compute(vec![command::Dispatch { pipeline, groups: vec![group], work: command::Work::Direct([1; 3]) }]).record(enc, None);
         }, cb)

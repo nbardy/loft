@@ -2,14 +2,13 @@
 mod motion;
 mod reuse;
 use loft_passes::emit::Aov;
-use std::sync::Mutex;
 pub mod ray_query;
 pub use motion::{motion_layout, sample_motion, sample_motion_timed};
 
 use loft_passes::program::{abi, Pass, Program};
 use loft_ir::{HostCaps, GpuFeatures, DepthConvention, InstanceId, ModuleId, TableId, KindId, ParamId, ParamMeta, IrTy};
 use loft_runner::{Runner, frame::FrameOptions};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 pub struct Gpu {
@@ -214,7 +213,7 @@ impl Clock {
             .map_err(|e| format!("timestamp map: {e}"))?;
         let mut ticks: Vec<u64> = {
             let view = self.read.get_mapped_range(..read.bytes).map_err(|e| e.to_string())?;
-            view.as_chunks::<8>().0.iter().map(|b| u64::from_le_bytes(*b)).collect()
+            view.as_chunks::<8>().0.iter().copied().map(u64::from_le_bytes).collect()
         };
         self.read.unmap();
         let mut required = read.required;
@@ -233,8 +232,8 @@ impl Clock {
         // Overlapping passes make consecutive ends non-monotonic; saturate as the pre-repair clock did.
         let ms = |a: u64, b: u64| b.saturating_sub(a) as f64 * self.period_ns / 1e6;
         // Pass starts can overlap on Metal; attribute cost by consecutive ends.
-        let pass_ms = ticks.chunks_exact(2).zip(&required).scan(first, |end, (pair, &needed)| {
-            Some(if !needed { 0.0 } else { ms(std::mem::replace(end, pair[1]), pair[1]) })
+        let pass_ms = ticks.as_chunks::<2>().0.iter().zip(&required).scan(first, |end, (&[_, next], &needed)| {
+            Some(if needed { ms(std::mem::replace(end, next), next) } else { 0.0 })
         }).collect();
         Ok(FrameTiming { serial, commands, gpu_ms: ms(first, last), pass_ms, ticks, timestamp_required: required })
     }
@@ -246,9 +245,8 @@ fn validate_ticks(ticks: &[u64], required: &[bool]) -> Result<(u64, u64), String
         return Err("timestamp coverage length mismatch".into());
     }
     let mut span = None;
-    for (pair, &needed) in ticks.chunks_exact(2).zip(required) {
+    for (&[start, end], &needed) in ticks.as_chunks::<2>().0.iter().zip(required) {
         if !needed { continue; }
-        let (start, end) = (pair[0], pair[1]);
         if start == 0 || end == 0 || end < start {
             return Err(format!("unusable required timestamps {ticks:?}; required {required:?}"));
         }
@@ -424,11 +422,12 @@ impl Loaded {
             cache_bytes: cache_data.as_ref().map_or(0, Vec::len),
             pipeline_ms: creates.render.iter().chain(&creates.compute).cloned().collect(), ..Default::default() };
         if let (Some(path), Some(data)) = (cache_path, cache.and_then(|cache| cache.get_data())) {
+            use std::io::Write;
             let parent = path.parent().expect("cache directory");
             if std::fs::create_dir_all(parent).is_ok()
-                && let Ok(mut tmp) = tempfile::NamedTempFile::new_in(parent) {
-                use std::io::Write;
-                if tmp.write_all(&data).is_ok() { let _ = tmp.persist(path); }
+                && let Ok(mut tmp) = tempfile::NamedTempFile::new_in(parent)
+                && tmp.write_all(&data).is_ok() {
+                let _ = tmp.persist(path);
             }
         }
 
@@ -455,14 +454,14 @@ impl Loaded {
             && p.modules[kind.module].naga.entry_points.iter().any(|e| e.name == "vs_grid");
         let visibility = Mutex::new(reuse::Reuse::visibility(p, indexed));
         let shadow = plan.shadow_wave.and_then(|wave| {
-            let [(i, casters)] = p.passes.iter().enumerate().filter_map(|(i, pass)| match pass {
+            let mut shadows = p.passes.iter().enumerate().filter_map(|(i, pass)| match pass {
                 Pass::Shadow(casters) => Some((i, casters)),
-                _ => None,
-            }).collect::<Vec<_>>()[..] else { return None };
-            (i > 0 && i + 1 < p.passes.len() && !p.passes[..i].iter().any(|pass| matches!(pass, Pass::Shade(_))))
-                .then(|| {
-                    (wave, i as u32 + u32::from(photons), Mutex::new(reuse::Reuse::shadow(p, casters, indexed)))
-                })
+                Pass::Vis(_) | Pass::Shade(_) | Pass::Authored(_) | Pass::Path(_) => None,
+            });
+            let (i, casters) = shadows.next()?;
+            (i > 0 && i + 1 < p.passes.len() && shadows.next().is_none()
+                && !p.passes[..i].iter().any(|pass| matches!(pass, Pass::Shade(_))))
+                .then(|| (wave, i as u32 + u32::from(photons), Mutex::new(reuse::Reuse::shadow(p, casters, indexed))))
         });
         let clock = g.timestamps.then(|| Clock::new(g, 2 * (p.passes.len() as u32 + u32::from(photons))));
         let kind_tables = (0..p.kinds.len()).map(|i| plan.bundle.rows[&KindId(i as u32)]).collect();
@@ -519,7 +518,9 @@ impl Loaded {
         // Continue culling: later diagnostics can consume the visible row list even on a Vis cache hit.
         let reuse_vis = match &mut *self.visibility.lock().unwrap() {
             reuse::Reuse::EveryFrame => false,
-            reuse => !reuse.needs_draw(&self.uniform(t, samples, false), params.1),
+            reuse @ (reuse::Reuse::Once { .. } | reuse::Reuse::Static { .. }) => {
+                !reuse.needs_draw(&self.uniform(t, samples, false), params.1)
+            }
         };
         let skip = self.shadow.as_ref().filter(|(_, _, reuse)| {
             !reuse.lock().unwrap().needs_draw(&self.uniform(t, samples, true), params.1)
@@ -556,19 +557,14 @@ impl Loaded {
         params.1 = true;
         // A host-owned encoder may be submitted later, overwriting the internal attachments.
         *self.visibility.lock().unwrap() = reuse::Reuse::EveryFrame;
-        self.record(&mut self.runner.lock().unwrap(), encoder, target, t, samples,
-            FrameOptions { timestamps, timestamp_start, ..Default::default() })
+        self.record_report(&mut self.runner.lock().unwrap(), encoder, target, t, samples,
+            FrameOptions { timestamps, timestamp_start, ..Default::default() }).map(|report| report.commands)
     }
 
     fn uniform(&self, t: f32, samples: u32, sun: bool) -> Vec<u8> {
         let mut bytes = frame_bytes(self.camera, self.sun, self.size, t, sun, self.light_view);
         bytes[188..192].copy_from_slice(&samples.to_le_bytes());
         bytes
-    }
-
-    fn record(&self, runner: &mut Runner, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView,
-        t: f32, samples: u32, options: FrameOptions<'_>) -> Result<u32, String> {
-        self.record_report(runner, encoder, target, t, samples, options).map(|r| r.commands)
     }
 
     fn record_report(&self, runner: &mut Runner, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView,
@@ -591,7 +587,7 @@ impl Loaded {
         deferred: bool,
     ) -> Result<Vec<FrameTiming>, String> {
         use std::collections::VecDeque;
-        use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+        use std::sync::atomic::{AtomicBool, Ordering};
 
         let clock = self.clock.as_ref().ok_or("GPU timestamps are unavailable")?;
         let depth: usize = if deferred { 8 } else { 1 };
@@ -658,8 +654,8 @@ impl Loaded {
         let mut before = g.load_control(size)?;
         for (index, chunk) in times.chunks(block).enumerate() {
             let start = index * block;
-            let settle = if start == 0 { chunk[..SETTLE.min(chunk.len())].to_vec() }
-                else { times[start.saturating_sub(SETTLE)..start].to_vec() };
+            let settle = if start == 0 { &chunk[..SETTLE.min(chunk.len())] }
+                else { &times[start.saturating_sub(SETTLE)..start] };
             for _ in 0..=retries {
                 let run = self.profile_frames(g, settle.iter().chain(chunk).copied(), true)?;
                 let after = g.load_control(size)?;
@@ -699,7 +695,7 @@ impl Loaded {
             loft_runner::read_texture(&g.device, &g.queue, &texture, 0).map_err(runner_error)
         };
         let [visibility, depth] = self.planes;
-        let ids = read(visibility)?.chunks_exact(8).flat_map(|pixel| pixel[..4].iter().copied()).collect();
+        let ids = read(visibility)?.as_chunks::<8>().0.iter().flat_map(|pixel| pixel[..4].iter().copied()).collect();
         Ok((ids, read(depth)?))
     }
 
@@ -708,7 +704,8 @@ impl Loaded {
     /// normal, 0). Built on demand; not part of a frame.
     pub fn twin(&self, g: &Gpu, k: usize, samples: &[f32]) -> Result<Vec<f32>, String> {
         if samples.is_empty() { return Ok(vec![]); }
-        let src_rows = self.rows(k)?;
+        let src_rows = self.runner.lock().unwrap().export_buffer(self.id, self.kind_tables[k])
+            .ok_or("missing rows table")?;
         let (bundle, rows, output) = loft_passes::bundle::lower_twin(self.twin_sources[k].clone(), &self.luts,
             self.kind_words[k], src_rows.size(), param_words(&self.params.lock().unwrap().0),
             frame_bytes(self.camera, self.sun, self.size, 0., false, self.light_view), samples)?;
@@ -721,10 +718,6 @@ impl Loaded {
         let output = runner.export_buffer(id, output).ok_or("missing twin output")?;
         let view = loft_runner::read_buffer(&g.device, &g.queue, &output).map_err(runner_error)?;
         Ok(view.as_chunks::<4>().0.iter().copied().map(f32::from_le_bytes).collect())
-    }
-
-    fn rows(&self, k: usize) -> Result<Arc<wgpu::Buffer>, String> {
-        self.runner.lock().unwrap().export_buffer(self.id, self.kind_tables[k]).ok_or("missing rows table".into())
     }
 }
 
@@ -800,11 +793,11 @@ fn look_at(eye: [f32; 3], at: [f32; 3]) -> M4 {
 /// Gauss-Jordan in f64 with partial pivoting.
 fn invert(m: M4) -> M4 {
     let mut a = [[0.0f64; 8]; 4];
-    for r in 0..4 {
-        for c in 0..4 {
-            a[r][c] = f64::from(m[c][r]);
+    for (r, row) in a.iter_mut().enumerate() {
+        for (dst, column) in row.iter_mut().zip(m) {
+            *dst = f64::from(column[r]);
         }
-        a[r][4 + r] = 1.0;
+        row[4 + r] = 1.0;
     }
     for c in 0..4 {
         let p = (c..4).max_by(|&x, &y| a[x][c].abs().total_cmp(&a[y][c].abs())).expect("rows");
@@ -813,11 +806,11 @@ fn invert(m: M4) -> M4 {
         for v in &mut a[c] {
             *v /= d;
         }
-        for r in 0..4 {
+        let pivot = a[c];
+        for (r, row) in a.iter_mut().enumerate() {
             if r != c {
-                let f = a[r][c];
-                let pivot = a[c];
-                for (v, pv) in a[r].iter_mut().zip(pivot) {
+                let f = row[c];
+                for (v, pv) in row.iter_mut().zip(pivot) {
                     *v -= f * pv;
                 }
             }
