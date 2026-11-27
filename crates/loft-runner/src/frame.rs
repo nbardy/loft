@@ -1,16 +1,48 @@
-//! Frame entry points for hosts that also own presentation and timestamp readback.
-use super::*;
-pub use encode::{FrameOptions, FrameRecord, PipelineCreates};
+//! Frame recording and fixed-step scheduling on a caller-owned encoder.
+use crate::{
+    FrameIdentity, Result, Runner, RunnerError, Table, attachments::Target, command::Stamps,
+    mips, schedule::Order,
+};
+use loft_abi::AdvanceArgs;
+use loft_ir::{Bundle, InstanceId, ModuleId, PassId, StateStoreDecl, TableId};
+use loft_std::stepping::{Fused, History, Tick, arguments};
+use std::{collections::BTreeMap, sync::Arc};
+
+#[derive(Default)]
+pub struct FrameOptions<'a> {
+    pub uniform: Option<&'a dyn Fn(TableId) -> Vec<u8>>,
+    pub timestamps: Option<&'a wgpu::QuerySet>,
+    pub timestamp_start: u32,
+    /// Omit a prepared wave whose output the submitting host has kept valid.
+    pub omit_wave: Option<u16>,
+    /// Additional waves with retained outputs. Each omitted wave leaves its attachments intact.
+    pub omit_waves: &'a [u16],
+    pub scissors: Option<&'a dyn Fn(u16, ModuleId) -> Option<([u32; 2], u32)>>,
+}
+
+#[derive(Default)]
+pub struct FrameRecord {
+    pub commands: u32,
+    pub stages: Vec<String>,
+    /// One entry per encoded timestamp pair; false only for known empty work.
+    pub timestamp_required: Vec<bool>,
+}
+
+#[derive(Default)]
+pub struct PipelineCreates {
+    pub compute: Vec<(String, f64)>,
+    pub render: Vec<(String, f64)>,
+}
 
 impl Runner {
     /// Prepare all cold pipeline misses together when the host already has its attachments.
     pub fn load_bundle_for_frame(&mut self, bundle: &Bundle, color: &wgpu::TextureView, depth: Option<&wgpu::TextureView>) -> Result<InstanceId> {
-        self.load(bundle, Some(embed::Target { color, depth, caps: self.caps }))
+        self.load(bundle, Some(Target { color, depth, caps: self.caps }))
     }
 
     pub fn prepare_frame(&mut self, id: InstanceId, view: &wgpu::TextureView) -> Result<()> {
         let (device, caps) = (self.device.clone(), self.caps);
-        self.instance(id)?.prepare(&device, Some(&embed::Target { color: view, depth: None, caps }), 0)
+        self.instance(id)?.prepare(&device, Some(&Target { color: view, depth: None, caps }), 0)
     }
 
     pub fn load_stage_count(&mut self, id: InstanceId) -> Result<u32> {
@@ -36,13 +68,141 @@ impl Runner {
 
     pub fn encode_frame(&mut self, id: InstanceId, enc: &mut wgpu::CommandEncoder, view: &wgpu::TextureView,
         time: f64, options: FrameOptions<'_>) -> Result<FrameRecord> {
-        self.record_frame(id, enc, view, None, time, loft_abi::AdvanceArgs::DT, options)
+        self.record_frame(id, enc, view, None, time, AdvanceArgs::DT, options)
     }
 
     pub fn record_frame(&mut self, id: InstanceId, enc: &mut wgpu::CommandEncoder, color: &wgpu::TextureView,
         depth: Option<&wgpu::TextureView>, time: f64, dt: f32, options: FrameOptions<'_>) -> Result<FrameRecord> {
         let (device, caps) = (self.device.clone(), self.caps);
-        let clock = encode::Clock { id, time, dt, to: (time * 120.).round() as u32, keep: 0, timer: None };
-        self.instance(id)?.record_frame(&device, enc, clock, Some(&embed::Target { color, depth, caps }), options)
+        let clock = Clock { id, time, dt, to: (time * 120.).round() as u32, keep: 0, timer: None };
+        self.instance(id)?.record_frame(&device, enc, clock, Some(&Target { color, depth, caps }), options)
+    }
+
+    /// Record the bundle into the caller's encoder without submitting it.
+    ///
+    /// Render passes share one caller color attachment and optional depth attachment.
+    /// Use 2D renderable views in their textures' base formats with the sample count
+    /// and depth convention supplied at attachment. Shader outputs must use that
+    /// depth convention. The caller initializes and, for MSAA, resolves the views.
+    pub fn encode_into(&mut self, id: InstanceId, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView,
+                       depth: Option<&wgpu::TextureView>, time_s: f64, dt_s: f32) -> Result<FrameIdentity> {
+        self.record_frame(id, encoder, target, depth, time_s, dt_s, Default::default())?;
+        Ok(FrameIdentity { instance: id, resource_epoch: self.instance(id)?.resource_epoch, time_s })
+    }
+
+    /// Encode the fixed-step passes up to an absolute tick. The caller submits the encoder in order.
+    pub fn advance_into(&mut self, id: InstanceId, encoder: &mut wgpu::CommandEncoder, to: u32, keep: u32) -> Result<()> {
+        self.advance(id, encoder, to, keep, None)
+    }
+
+    /// Record an advance and stamp the first compute start and the final compute end at queries 0 and 1.
+    pub fn advance_timed_into(&mut self, id: InstanceId, encoder: &mut wgpu::CommandEncoder, to: u32, keep: u32, timer: &wgpu::QuerySet) -> Result<()> {
+        self.advance(id, encoder, to, keep, Some(timer))
+    }
+
+    fn advance(&mut self, id: InstanceId, encoder: &mut wgpu::CommandEncoder, to: u32, keep: u32, timer: Option<&wgpu::QuerySet>) -> Result<()> {
+        let device = self.device.clone();
+        let clock = Clock { id, time: f64::from(to) / 120., dt: AdvanceArgs::DT, to, keep, timer };
+        self.instance(id)?.record_frame(&device, encoder, clock, None, FrameOptions::default()).map(|_| ())
+    }
+
+    /// Restore an exact retained tick for the declared state table.
+    pub fn restore_checkpoint(&mut self, id: InstanceId, tick: u32) -> Result<()> {
+        let (device, queue) = (self.device.clone(), self.queue.clone());
+        let inst = self.instance(id)?;
+        let state = inst.decl.state.as_ref().ok_or(RunnerError::UnknownResource)?.table;
+        let slot = &inst.checkpoints[inst.history.checkpoint(tick)?];
+        let live = inst.tables[&state].bytes()?;
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(slot, 0, live, 0, Some(live.size()));
+        queue.submit([encoder.finish()]);
+        inst.history.restored(tick, |id| inst.compute.fused(id).is_some_and(|f| f.rows == state));
+        Ok(())
+    }
+}
+
+pub(crate) fn check_fused(fused: &Fused, id: PassId, tables: &BTreeMap<TableId, Table>, to: u32, history: &mut History, limit: u32) -> Result<()> {
+    let table = &tables[&fused.rows];
+    let args = tables[&fused.args.resource].bytes()?;
+    table.bytes()?;
+    if args.size() < 24 || !args.usage().contains(wgpu::BufferUsages::COPY_DST)
+        || table.active.div_ceil(fused.workgroup) > limit
+        || history.seek(id, table.active).iter().any(|&tick| tick > to)
+    {
+        return Err(RunnerError::Capacity);
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Clock<'a> {
+    pub id: InstanceId,
+    pub time: f64,
+    pub dt: f32,
+    pub to: u32,
+    pub keep: u32,
+    pub timer: Option<&'a wgpu::QuerySet>,
+}
+
+pub(crate) enum Step<'a> {
+    Save(usize),
+    Run {
+        args: [u8; 24],
+        work: [u32; 3],
+        stamps: Option<Stamps<'a>>,
+    },
+}
+impl Clock<'_> {
+    pub fn validate(&self, order: &[Order], active: impl Fn(PassId) -> bool) -> Result<()> {
+        if let Some(timer) = self.timer {
+            let ids = match order {
+                [Order::Run(id)] => std::slice::from_ref(id),
+                [Order::Lockstep(ids)] => ids.as_slice(),
+                _ => return Err(RunnerError::Unsupported("timed advance requires one fixed-step pass or lockstep group")),
+            };
+            if !ids.iter().all(|&id| active(id)) {
+                return Err(RunnerError::Unsupported(
+                    "timed advance requires active fixed-step rows",
+                ));
+            }
+            if !matches!(timer.ty(), wgpu::QueryType::Timestamp) || timer.count() < 2 {
+                return Err(RunnerError::AbiMismatch);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn advance(
+        &self,
+        history: &mut History,
+        id: PassId,
+        f: &Fused,
+        rows: u32,
+        state: Option<&StateStoreDecl>,
+        slots: usize,
+        mut emit: impl FnMut(Step<'_>),
+    ) {
+        let keep = state
+            .filter(|s| s.table == f.rows && slots != 0)
+            .map_or(0, |_| self.keep);
+        let mut started = false;
+        history.advance(id, rows, self.to, f.max_ticks, keep, slots, |tick| match tick {
+            Tick::Checkpoint(i) => emit(Step::Save(i)),
+            Tick::Dispatch(rows, ticks, last) => {
+                // Metal may omit empty marker passes. Stamp the first and last actual dispatch.
+                let stamps = self.timer.filter(|_| !started || last).map(|set| Stamps {
+                    set,
+                    start: (!started).then_some(0),
+                    end: last.then_some(1),
+                });
+                let work = [(rows.end - rows.start).div_ceil(f.workgroup), 1, 1];
+                started = true;
+                emit(Step::Run {
+                    args: arguments(self.id, &rows, ticks),
+                    work,
+                    stamps,
+                });
+            }
+        });
     }
 }

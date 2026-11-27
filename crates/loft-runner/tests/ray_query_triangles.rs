@@ -1,5 +1,5 @@
-use loft_wgpu::{
-    error::RunnerError,
+use loft_runner::{
+    RunnerError,
     ray_query::{TriangleMeshInput, validate_tlas_instance},
 };
 
@@ -36,7 +36,7 @@ fn validates_tlas_instance_data_without_a_device() {
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native {
     use super::*;
-    use loft_wgpu::ray_query::{
+    use loft_runner::ray_query::{
         TlasInstanceDesc, build_triangle_blas, create_dynamic_tlas, has_triangle_capacity, update_tlas,
     };
     use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
@@ -72,7 +72,7 @@ pub mod native {
         }
         let (device, queue) = ready(adapter.request_device(&gpu::DeviceDescriptor {
             required_features: feature,
-            required_limits: loft_wgpu::ray_query::limits(gpu::Limits::default(), adapter.limits()),
+            required_limits: loft_runner::ray_query::limits(gpu::Limits::default(), adapter.limits()),
             experimental_features: opt_in,
             ..Default::default()
         })).unwrap();

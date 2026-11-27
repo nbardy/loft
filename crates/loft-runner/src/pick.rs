@@ -1,8 +1,12 @@
-use crate::error::*;
-use loft_ir::PickResult;
+use crate::{Result, Runner, RunnerError, command::{Dispatch, Pass, Work}};
+use loft_ir::InstanceId;
 use loft_std::pick::{decode, shader};
+use std::sync::Arc;
 use wgpu::util::DeviceExt;
-pub struct Source {
+
+pub use loft_ir::PickResult;
+
+pub(crate) struct Source {
     vis: wgpu::Texture,
     depth: wgpu::Texture,
     inv_vp: [[f32; 4]; 4],
@@ -11,7 +15,7 @@ pub struct Source {
 
 impl Source {
     /// Publish the textures and column-major inverse view-projection from the frame to pick.
-    pub fn publish(
+    fn publish(
         source: &mut Option<Self>, device: &wgpu::Device,
         visibility: &wgpu::Texture,
         depth: &wgpu::Texture,
@@ -58,14 +62,12 @@ impl Source {
         Ok(())
     }
 
-    pub fn pick_async(
+    fn pick_async(
         &self, device: &wgpu::Device, queue: &wgpu::Queue,
         px: [u32; 2],
-        dispatch: impl FnOnce(&mut wgpu::CommandEncoder, wgpu::ComputePipeline, wgpu::BindGroup),
         cb: Box<dyn FnOnce(Result<PickResult>) + Send>,
     ) -> Result<()> {
-        let source = self;
-        let size = [source.vis.width(), source.vis.height()];
+        let size = [self.vis.width(), self.vis.height()];
         if px[0] >= size[0] || px[1] >= size[1] {
             return Err(RunnerError::Capacity);
         }
@@ -82,12 +84,12 @@ impl Source {
             usage: U::MAP_READ | U::COPY_DST,
             mapped_at_creation: false,
         });
-        let vis = source.vis.create_view(&Default::default());
-        let depth = source.depth.create_view(&wgpu::TextureViewDescriptor {
+        let vis = self.vis.create_view(&Default::default());
+        let depth = self.depth.create_view(&wgpu::TextureViewDescriptor {
             aspect: wgpu::TextureAspect::DepthOnly,
             ..Default::default()
         });
-        let bind = crate::bindings::group(device, &source.pipeline.get_bind_group_layout(0), &[
+        let bind = crate::bindings::group(device, &self.pipeline.get_bind_group_layout(0), &[
             wgpu::BindGroupEntry {
                 binding: 0,
                 resource: wgpu::BindingResource::TextureView(&vis),
@@ -106,10 +108,12 @@ impl Source {
             },
         ]);
         let mut enc = device.create_command_encoder(&Default::default());
-        dispatch(&mut enc, source.pipeline.clone(), bind);
+        Pass::Compute(vec![Dispatch {
+            pipeline: self.pipeline.clone(), groups: vec![bind], work: Work::Direct([1; 3]),
+        }]).record(&mut enc, None);
         enc.copy_buffer_to_buffer(&output, 0, &staging, 0, Some(12));
         let pixels = staging.clone();
-        let inv_vp = source.inv_vp;
+        let inv_vp = self.inv_vp;
         enc.map_buffer_on_submit(&staging, wgpu::MapMode::Read, ..12, move |mapped| {
             let result = if mapped.is_ok() {
                 let bytes = pixels.get_mapped_range(..12);
@@ -128,5 +132,32 @@ impl Source {
         queue.submit([enc.finish()]);
         Ok(())
     }
+}
 
+impl Runner {
+    pub fn set_pick_source(&mut self, id: InstanceId, visibility: &wgpu::Texture, depth: &wgpu::Texture, inv_vp: [[f32; 4]; 4]) -> Result<()> {
+        let d = Arc::clone(&self.device);
+        Source::publish(&mut self.instance(id)?.pick_source, &d, visibility, depth, inv_vp)
+    }
+
+    pub fn pick_async(&mut self, id: InstanceId, px: [u32; 2], cb: Box<dyn FnOnce(Result<PickResult>) + Send>) -> Result<()> {
+        let (d, q) = (Arc::clone(&self.device), Arc::clone(&self.queue));
+        self.instance(id)?.pick_source.as_ref().ok_or(RunnerError::UnknownResource)?.pick_async(&d, &q, px, cb)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn pick_sync(&mut self, id: InstanceId, px: [u32; 2]) -> Result<PickResult> {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        self.pick_async(
+            id,
+            px,
+            Box::new(move |result| {
+                let _ = tx.send(result);
+            }),
+        )?;
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|_| RunnerError::Unsupported("pick polling failed"))?;
+        rx.recv().map_err(|_| RunnerError::Readback)?
+    }
 }

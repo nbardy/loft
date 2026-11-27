@@ -1,21 +1,30 @@
 //! Execution on a caller-owned device.
+pub mod attachments;
+pub mod bindings;
+pub mod command;
+mod embed;
 mod encode;
-use loft_ir::execution;
-mod initialize;
 pub mod frame;
-pub use loft_wgpu::interop::render_bundle_stale;
-mod interop;
-pub use loft_wgpu::mips;
-use loft_wgpu::allocate;
-mod stepping;
-pub use loft_wgpu::readback::{read_buffer, read_texture};
-use loft_std::{inputs, params};
+mod initialize;
+pub mod interop;
+pub mod mips;
+pub mod outbox;
+pub mod pick;
+pub mod ray_query;
+pub mod readback;
+pub mod schedule;
+pub mod storage;
 
+pub use interop::render_bundle_stale;
+pub use loft_format::{bundle, replay};
+pub use loft_std::error::{Result, RunnerError};
+pub use outbox as events;
+pub use readback::{read_buffer, read_texture};
+
+use interop::Resource;
 use loft_ir::*;
-use loft_wgpu::{interop::Resource, storage};
+use loft_std::stepping::History;
 use std::{collections::BTreeMap, sync::Arc};
-
-pub use loft_std::error::{RunnerError, Result};
 
 pub struct Runner {
     device: Arc<wgpu::Device>,
@@ -46,10 +55,10 @@ struct Instance {
     execution: execution::Execution,
     resource_epoch: u64,
     checkpoints: Vec<Arc<wgpu::Buffer>>,
-    history: stepping::History,
+    history: History,
     uploads: wgpu::util::StagingBelt,
     outbox: Option<events::Outbox>,
-    pick_source: Option<loft_wgpu::pick::Source>,
+    pick_source: Option<pick::Source>,
     compute: encode::ComputeCache,
     initializers: initialize::Initializers,
 }
@@ -89,7 +98,7 @@ impl Runner {
         self.load(b, None)
     }
 
-    fn load(&mut self, b: &Bundle, target: Option<embed::Target<'_>>) -> Result<InstanceId> {
+    fn load(&mut self, b: &Bundle, target: Option<attachments::Target<'_>>) -> Result<InstanceId> {
         let id = InstanceId(self.instances.len().try_into().map_err(|_| RunnerError::Capacity)?);
         let mut instance = Instance::new(&self.device, &self.queue, b, self.adapter.as_ref(), self.pipeline_cache.as_ref(), target.as_ref(), self.pipeline_clock)?;
         if let Some(target) = &target { instance.prepare(&self.device, Some(target), 0)?; }
@@ -128,7 +137,7 @@ impl Runner {
         let epoch = interop::next_epoch(inst.resource_epoch)?;
         let mut enc = device.create_command_encoder(&Default::default());
         let replace = |enc: &mut wgpu::CommandEncoder, old: &wgpu::Buffer| {
-            let buf = allocate(&device, size, old.usage());
+            let buf = storage::allocate(&device, size, old.usage());
             enc.copy_buffer_to_buffer(old, 0, &buf, 0, Some(old.size().min(buf.size())));
             buf
         };
@@ -202,54 +211,4 @@ impl Runner {
         let meta = inst.decl.params.iter().find(|p| p.id == id).ok_or(RunnerError::UnknownResource)?;
         inst.compute.params.set(meta, values)
     }
-
-    pub fn set_pick_source(&mut self, id: InstanceId, visibility: &wgpu::Texture, depth: &wgpu::Texture, inv_vp: [[f32; 4]; 4]) -> Result<()> {
-        let d = Arc::clone(&self.device);
-        loft_wgpu::pick::Source::publish(&mut self.instance(id)?.pick_source, &d, visibility, depth, inv_vp)
-    }
-
-    pub fn pick_async(&mut self, id: InstanceId, px: [u32; 2], cb: Box<dyn FnOnce(Result<pick::PickResult>) + Send>) -> Result<()> {
-        let (d, q) = (Arc::clone(&self.device), Arc::clone(&self.queue));
-        self.instance(id)?.pick_source.as_ref().ok_or(RunnerError::UnknownResource)?.pick_async(&d, &q, px, |enc, pipeline, group| {
-            command::Pass::Compute(vec![command::Dispatch { pipeline, groups: vec![group], work: command::Work::Direct([1; 3]) }]).record(enc, None);
-        }, cb)
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn pick_sync(&mut self, id: InstanceId, px: [u32; 2]) -> Result<pick::PickResult> {
-        let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        self.pick_async(
-            id,
-            px,
-            Box::new(move |result| {
-                let _ = tx.send(result);
-            }),
-        )?;
-        self.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|_| RunnerError::Unsupported("pick polling failed"))?;
-        rx.recv().map_err(|_| RunnerError::Readback)?
-    }
-
-    /// Record the bundle into the caller's encoder without submitting it.
-    ///
-    /// Render passes share one caller color attachment and optional depth attachment.
-    /// Use 2D renderable views in their textures' base formats with the sample count
-    /// and depth convention supplied at attachment. Shader outputs must use that
-    /// depth convention. The caller initializes and, for MSAA, resolves the views.
-    pub fn encode_into(&mut self, id: InstanceId, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView,
-                       depth: Option<&wgpu::TextureView>, time_s: f64, dt_s: f32) -> Result<FrameIdentity> {
-        self.record_frame(id, encoder, target, depth, time_s, dt_s, Default::default())?;
-        Ok(FrameIdentity { instance: id, resource_epoch: self.instance(id)?.resource_epoch, time_s })
-    }
 }
-pub use loft_format::bundle;
-pub mod embed;
-pub use loft_wgpu::outbox as events;
-pub mod pick {
-    pub use loft_ir::PickResult;
-}
-pub use loft_format::replay;
-
-pub use loft_wgpu::command;
-
-pub use loft_wgpu::ray_query;

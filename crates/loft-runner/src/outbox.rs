@@ -1,10 +1,10 @@
 //! Sparse event readback. The queue owns copies and resets in submission order.
-use crate::error::*;
+use crate::{Result, RunnerError};
 use std::sync::Arc;
 use std::{collections::VecDeque, sync::Mutex};
 
-pub use crate::events::capacity;
-use crate::events::{Events, decode};
+pub use loft_std::events::capacity;
+use loft_std::events::{Events, decode};
 pub use loft_ir::OutboxEvent;
 
 type Completion = Arc<Mutex<Option<Result<Events>>>>;

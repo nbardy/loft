@@ -1,5 +1,5 @@
 //! Match each declared slot to the resource type used by this entry point.
-use crate::error::*;
+use crate::{Result, RunnerError};
 use loft_ir::*;
 use naga::{AddressSpace, ImageClass, ImageDimension, StorageAccess, TypeInner};
 use std::collections::BTreeMap;
@@ -28,15 +28,13 @@ pub fn reflect(
                 },
             ),
             AddressSpace::Handle => {
-                let (ty, count) = match ir.types[var.ty].inner {
-                    TypeInner::BindingArray {
-                        base,
-                        size: naga::ArraySize::Constant(count),
-                    } => (base, Some(count)),
-                    TypeInner::BindingArray { .. } => {
+                let (ty, count) = if let TypeInner::BindingArray { base, size } = ir.types[var.ty].inner {
+                    let naga::ArraySize::Constant(count) = size else {
                         return Err(RunnerError::Unsupported("runtime binding array length"));
-                    }
-                    _ => (var.ty, None),
+                    };
+                    (base, Some(count))
+                } else {
+                    (var.ty, None)
                 };
                 let ty = match ir.types[ty].inner {
                     TypeInner::AccelerationStructure { vertex_return } => Binding::AccelerationStructure { vertex_return },
@@ -63,7 +61,8 @@ pub fn reflect(
                                     },
                                     naga::ScalarKind::Sint => wgpu::TextureSampleType::Sint,
                                     naga::ScalarKind::Uint => wgpu::TextureSampleType::Uint,
-                                    _ => return Err(RunnerError::AbiMismatch),
+                                    naga::ScalarKind::Bool | naga::ScalarKind::AbstractInt | naga::ScalarKind::AbstractFloat =>
+                                        return Err(RunnerError::AbiMismatch),
                                 };
                                 Binding::Texture {
                                     sample_type,
@@ -94,7 +93,10 @@ pub fn reflect(
                             }
                         }
                     }
-                    _ => return Err(RunnerError::AbiMismatch),
+                    TypeInner::Scalar(_) | TypeInner::Vector { .. } | TypeInner::Matrix { .. }
+                    | TypeInner::CooperativeMatrix { .. } | TypeInner::Atomic(_) | TypeInner::Pointer { .. }
+                    | TypeInner::ValuePointer { .. } | TypeInner::Array { .. } | TypeInner::Struct { .. }
+                    | TypeInner::RayQuery { .. } | TypeInner::BindingArray { .. } => return Err(RunnerError::AbiMismatch),
                 };
                 Entry {
                     binding: binding.binding,
@@ -103,7 +105,9 @@ pub fn reflect(
                     count,
                 }
             }
-            _ => return Err(RunnerError::AbiMismatch),
+            AddressSpace::Function | AddressSpace::Private | AddressSpace::WorkGroup
+            | AddressSpace::Immediate | AddressSpace::TaskPayload | AddressSpace::RayPayload
+            | AddressSpace::IncomingRayPayload => return Err(RunnerError::AbiMismatch),
         };
         use BindAccess::*;
         use wgpu::BufferBindingType::{Storage, Uniform};
@@ -126,7 +130,7 @@ pub fn reflect(
             Binding::StorageTexture { .. } => Some(StorageTex),
             Binding::Sampler(_) => Some(Sampler),
             Binding::AccelerationStructure { .. } => Some(AccelerationStructure),
-            _ => return Err(RunnerError::AbiMismatch),
+            Binding::Buffer { ty: Uniform, .. } | Binding::ExternalTexture => return Err(RunnerError::AbiMismatch),
         };
         if let Some(access) = access
             && !pass

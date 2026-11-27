@@ -1,6 +1,6 @@
 use crate::track::{Mat4, Pose, UP, Vec3, WHEELS, add, affine, cross, dot, mul, point, scale, sub, unit};
 use loft_gltf::{AlphaMode, PbrScene, PbrTexture, load_pbr};
-use loft_wgpu::{ray_query as ray, readback};
+use loft_runner::{ray_query as ray, readback};
 use std::{fs, io::Write, path::Path, process::{Command, Stdio}, str::FromStr};
 use wgpu::{self as gpu, util::DeviceExt};
 

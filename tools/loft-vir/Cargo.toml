@@ -7,7 +7,7 @@ publish.workspace = true
 
 [dependencies]
 loft-gltf = { path = "../../crates/loft-gltf" }
-loft-wgpu = { path = "../../crates/loft-wgpu" }
+loft-runner = { path = "../../crates/loft-runner" }
 # Reuse Loft's safe device API for wgpu's experimental-feature opt-in.
 loft-native = { path = "../../crates/loft-native" }
 wgpu.workspace = true

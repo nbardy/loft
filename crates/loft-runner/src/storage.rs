@@ -1,10 +1,8 @@
 //! Checked allocations and byte ranges for the table ABI.
-use crate::{
-    bundle::{Resources, Role},
-    error::*,
-};
+use crate::{Result, RunnerError, interop::{Resource, TextureBinding}};
 use loft_ir::{*, execution::{self, Execution, SamplerSpec}};
-use std::collections::{BTreeMap, BTreeSet};
+use loft_std::bundle::{Resources, Role};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use wgpu::TextureUsages as T;
 
 pub enum Allocation {
@@ -152,7 +150,14 @@ pub fn preserve_capacity(next: &mut TableDecl, current: &TableDecl) -> Result<()
     Ok(())
 }
 
-use crate::{allocate, interop::{Resource, TextureBinding}};
+pub(crate) fn allocate(d: &wgpu::Device, size: u64, usage: wgpu::BufferUsages) -> Arc<wgpu::Buffer> {
+    Arc::new(d.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: size.max(4),
+        usage,
+        mapped_at_creation: false,
+    }))
+}
 
 pub fn create(d: &wgpu::Device, q: &wgpu::Queue, t: &TableDecl, alloc: Allocation, usage: wgpu::BufferUsages, comparison: bool) -> Result<Resource> {
     Ok(match alloc {

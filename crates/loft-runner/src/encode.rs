@@ -1,10 +1,12 @@
 use super::*;
-use command::{Dispatch, Pass, Stamps, Work, compute_pipeline as pipeline};
+use bindings::slot;
+use command::{Dispatch, Pass, RasterRecipe, Stamps, Work, compute_pipeline as pipeline, timed};
+use frame::{Clock, FrameOptions, FrameRecord, PipelineCreates, Step, check_fused};
+use loft_std::{inputs, params, stepping::Fused};
+use schedule::Order;
 use loft_std::frame::Templates;
-use loft_wgpu::{timed, bindings::{self, slot}, schedule::{self, Order}};
-use std::collections::{BTreeSet, HashMap};
+use std::{collections::{BTreeSet, HashMap}, time::Duration};
 use wgpu::util::DeviceExt;
-use std::time::Duration;
 
 type Tables = BTreeMap<TableId, Table>;
 pub(super) struct Group {
@@ -33,7 +35,7 @@ impl Group {
 
 enum Operation {
     Dispatch(wgpu::ComputePipeline, DispatchExtent),
-    Ticks(wgpu::ComputePipeline, stepping::Fused),
+    Ticks(wgpu::ComputePipeline, Fused),
     Draw(embed::Render),
     Mips(TableId, Option<(u64, mips::Mips)>),
 }
@@ -56,18 +58,12 @@ pub(super) struct ComputeCache {
     pub creates: PipelineCreates,
     cache: Option<wgpu::PipelineCache>,
     clock: Option<fn() -> Duration>,
-    rasters: Vec<(embed::RasterRecipe, wgpu::RenderPipeline)>,
+    rasters: Vec<(RasterRecipe, wgpu::RenderPipeline)>,
     templates: Templates,
     order: Vec<Order>,
     passes: BTreeMap<PassId, Command>,
     waves: BTreeMap<PassId, u16>,
     clears: BTreeSet<TableId>,
-}
-
-#[derive(Default)]
-pub struct PipelineCreates {
-    pub compute: Vec<(String, f64)>,
-    pub render: Vec<(String, f64)>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -92,7 +88,7 @@ fn create_all<T, P>(recipes: Vec<T>, create: impl Fn(T) -> P) -> Result<Vec<P>> 
 impl ComputeCache {
     pub fn prepare(d: &wgpu::Device, b: &Bundle, exec: &execution::Execution,
         adapter: Option<&wgpu::Adapter>, cache: Option<&wgpu::PipelineCache>,
-        canvas: Option<(&embed::Target<'_>, &Tables)>, clock: Option<fn() -> Duration>) -> Result<Self> {
+        canvas: Option<(&attachments::Target<'_>, &Tables)>, clock: Option<fn() -> Duration>) -> Result<Self> {
         use wgpu::{BufferBindingType::{Storage, Uniform}, BufferUsages as U};
         let schedule = schedule::Schedule::with_execution(b, d.features(), exec)?;
         let mut ranges = BTreeMap::new();
@@ -118,10 +114,14 @@ impl ComputeCache {
                             let (offset, size) = range.unwrap_or((0, logical));
                             interop::buffer_range(logical, usage, logical, offset, size, slot, &limits)?;
                         }
-                        wgpu::BindingType::StorageTexture { format, access, .. } if range.is_none() =>
-                            interop::storage_access(d.features(), adapter, format, access)?,
-                        _ if range.is_some() => return Err(RunnerError::AbiMismatch),
-                        _ => {}
+                        wgpu::BindingType::StorageTexture { format, access, .. } => {
+                            if range.is_some() { return Err(RunnerError::AbiMismatch); }
+                            interop::storage_access(d.features(), adapter, format, access)?;
+                        }
+                        wgpu::BindingType::Sampler(_) | wgpu::BindingType::Texture { .. }
+                        | wgpu::BindingType::AccelerationStructure { .. } | wgpu::BindingType::ExternalTexture => {
+                            if range.is_some() { return Err(RunnerError::AbiMismatch); }
+                        }
                     }
                 }
             }
@@ -148,7 +148,7 @@ impl ComputeCache {
         let frame = d.create_buffer(&wgpu::BufferDescriptor { label: None, size: 256, usage: U::UNIFORM | U::COPY_DST, mapped_at_creation: false });
         let limit = d.limits().max_storage_buffer_binding_size;
         let input = inputs::Inputs::new(&b.resources.inputs, limit)?;
-        let input_buffer = allocate(d, input.size(), U::STORAGE | U::COPY_DST);
+        let input_buffer = storage::allocate(d, input.size(), U::STORAGE | U::COPY_DST);
         let params = params::Params::new(&b.params, limit)?;
         let param_buffer = d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label:None, usage:U::STORAGE | U::COPY_DST, contents:params.bytes() });
         let entries = [&frame, &input_buffer, &param_buffer].into_iter().enumerate()
@@ -212,11 +212,11 @@ impl ComputeCache {
         let mut kernels = Vec::new();
         enum Recipe {
             Kernel(ModuleId, String, wgpu::PipelineLayout, wgpu::ShaderModule),
-            Raster(embed::RasterRecipe, wgpu::ShaderModule),
+            Raster(RasterRecipe, wgpu::ShaderModule),
         }
         enum Built {
             Kernel(wgpu::ComputePipeline, (String, f64)),
-            Raster(embed::RasterRecipe, wgpu::RenderPipeline, f64),
+            Raster(RasterRecipe, wgpu::RenderPipeline, f64),
         }
         let jobs = recipes.into_iter().map(|(m, e, l)| Recipe::Kernel(m, e, l, modules[&m].clone()))
             .chain(renders.into_iter().map(|(recipe, shader)| Recipe::Raster(recipe, shader))).collect();
@@ -266,32 +266,10 @@ impl ComputeCache {
         }
         Ok(())
     }
-    pub fn fused(&self, id: PassId) -> Option<&stepping::Fused> {
+    pub fn fused(&self, id: PassId) -> Option<&Fused> {
         if let Operation::Ticks(_, f) = &self.passes.get(&id)?.op { Some(f) } else { None }
     }
 }
-pub(super) use loft_wgpu::frame::Clock;
-
-#[derive(Default)]
-pub struct FrameOptions<'a> {
-    pub uniform: Option<&'a dyn Fn(TableId) -> Vec<u8>>,
-    pub timestamps: Option<&'a wgpu::QuerySet>,
-    pub timestamp_start: u32,
-    /// Omit a prepared wave whose output the submitting host has kept valid.
-    pub omit_wave: Option<u16>,
-    /// Additional waves with retained outputs. Each omitted wave leaves its attachments intact.
-    pub omit_waves: &'a [u16],
-    pub scissors: Option<&'a dyn Fn(u16, ModuleId) -> Option<([u32; 2], u32)>>,
-}
-
-#[derive(Default)]
-pub struct FrameRecord {
-    pub commands: u32,
-    pub stages: Vec<String>,
-    /// One entry per encoded timestamp pair; false only for known empty work.
-    pub timestamp_required: Vec<bool>,
-}
-
 struct Batch<'a> {
     encoder: &'a mut wgpu::CommandEncoder,
     timer: Option<&'a wgpu::QuerySet>,
@@ -326,7 +304,7 @@ impl<'a> Batch<'a> {
                 Ok(()) => return,
                 Err(pass) => pass,
             },
-            _ => pass,
+            Some(_) | None => pass,
         };
         self.flush();
         self.pending = Some((wave, pass));
@@ -334,7 +312,7 @@ impl<'a> Batch<'a> {
 }
 
 impl Instance {
-    pub fn prepare(&mut self, d: &wgpu::Device, target: Option<&embed::Target<'_>>, to: u32) -> Result<()> {
+    pub fn prepare(&mut self, d: &wgpu::Device, target: Option<&attachments::Target<'_>>, to: u32) -> Result<()> {
         let c = &mut self.compute;
         let tables = &self.tables;
         let mut recipes = Vec::new();
@@ -359,7 +337,7 @@ impl Instance {
             for group in &mut cmd.groups { group.resolve(d, tables, self.resource_epoch)?; }
             match &mut cmd.op {
                 Operation::Dispatch(_, extent) => { resolve(d, tables, extent)?; }
-                Operation::Ticks(_, f) => stepping::check_fused(f, id, tables, to, &mut self.history, limit)?,
+                Operation::Ticks(_, f) => check_fused(f, id, tables, to, &mut self.history, limit)?,
                 Operation::Draw(draw) => draw.prepare(d, target.ok_or(RunnerError::Unsupported("render attachments are required"))?,
                     &c.fixed, &cmd.groups, tables, self.resource_epoch, &c.rasters)?,
                 Operation::Mips(id, chain) => {
@@ -368,7 +346,7 @@ impl Instance {
                         let texture = table.resource.texture().ok_or(RunnerError::UnknownResource)?;
                         let dim = match self.initializers.dimensions.get(id) {
                             Some(&dim) => dim,
-                            None => loft_wgpu::mips::portable(&texture)?,
+                            None => mips::portable(&texture)?,
                         };
                         *chain = Some((table.epoch, c.mip_pipelines.prepare(d, &texture, dim, c.cache.as_ref(), c.clock, &mut c.creates.compute)?));
                     }
@@ -378,13 +356,9 @@ impl Instance {
         Ok(())
     }
 
-    pub fn record(&mut self, d: &wgpu::Device, enc: &mut wgpu::CommandEncoder, clock: Clock<'_>, target: Option<&embed::Target<'_>>) -> Result<()> {
-        self.record_frame(d, enc, clock, target, FrameOptions::default()).map(|_| ())
-    }
-
     /// On `Err` the encoder holds the passes recorded before the failure; the caller must drop it, not submit it.
     pub fn record_frame(&mut self, d: &wgpu::Device, enc: &mut wgpu::CommandEncoder, clock: Clock<'_>,
-        target: Option<&embed::Target<'_>>, options: FrameOptions<'_>) -> Result<FrameRecord> {
+        target: Option<&attachments::Target<'_>>, options: FrameOptions<'_>) -> Result<FrameRecord> {
         let result = self.record_uploaded_frame(d, enc, clock, target, options);
         // Encoder-owned copies preserve per-pass data even across deferred submissions.
         self.uploads.finish_and_recall_on_submit(enc);
@@ -392,7 +366,7 @@ impl Instance {
     }
 
     fn record_uploaded_frame(&mut self, d: &wgpu::Device, enc: &mut wgpu::CommandEncoder, clock: Clock<'_>,
-        target: Option<&embed::Target<'_>>, options: FrameOptions<'_>) -> Result<FrameRecord> {
+        target: Option<&attachments::Target<'_>>, options: FrameOptions<'_>) -> Result<FrameRecord> {
         if options.timestamps.is_some_and(|set| !matches!(set.ty(), wgpu::QueryType::Timestamp) || options.timestamp_start >= set.count()) {
             return Err(RunnerError::AbiMismatch);
         }
@@ -471,8 +445,8 @@ impl Instance {
                     let step_clock = match lockstep { Some((tick, ..)) => Clock { to: tick, ..clock }, None => clock };
                     let mut started = false;
                     step_clock.advance(&mut self.history, id, f, table.active, self.decl.state.as_ref(), self.checkpoints.len(), |step| match step {
-                        loft_wgpu::frame::Step::Save(i) => batch.encoder.copy_buffer_to_buffer(live,0,&self.checkpoints[i],0,Some(live.size())),
-                        loft_wgpu::frame::Step::Run { args: data, work, stamps } => {
+                        Step::Save(i) => batch.encoder.copy_buffer_to_buffer(live,0,&self.checkpoints[i],0,Some(live.size())),
+                        Step::Run { args: data, work, stamps } => {
                             // A timed lockstep advance stamps the group's first dispatch start and last dispatch end.
                             let stamps = match lockstep {
                                 Some((_, first, last)) => clock.timer.filter(|_| (first && !started) || last).map(|set|

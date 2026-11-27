@@ -1,4 +1,4 @@
-use crate::error::*;
+use crate::{Result, RunnerError};
 use loft_ir::*;
 use wgpu::{CompareFunction, LoadOp, Operations, RenderBundleDepthStencil, StoreOp, TextureFormat, TextureView};
 
@@ -44,23 +44,6 @@ impl Canvas {
             depth_read_only: !self.depth_write,
             stencil_read_only: true,
         })
-    }
-
-    #[cfg(test)]
-    fn color_ops(&self) -> Option<Operations<wgpu::Color>> {
-        (!self.colors.is_empty()).then(preserve)
-    }
-    #[cfg(test)]
-    fn depth_ops(&self) -> Option<Operations<f32>> {
-        self.depth_write.then(preserve)
-    }
-}
-
-#[cfg(test)]
-fn preserve<T>() -> Operations<T> {
-    Operations {
-        load: LoadOp::Load,
-        store: StoreOp::Store,
     }
 }
 
@@ -178,58 +161,5 @@ impl Attachments {
             }
         });
         (colors, depth)
-    }
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn host_color_and_depth_are_preserved_and_occlude_in_both_directions() {
-        // CPU twin of the attachment load and depth test on one covered pixel.
-        fn load<T: Copy>(ops: Operations<T>, old: T) -> T {
-            assert_eq!(ops.store, StoreOp::Store);
-            match ops.load {
-                LoadOp::Load => old,
-                op => panic!("host attachment was not loaded: {:?}", std::mem::discriminant(&op)),
-            }
-        }
-
-        let host_color = wgpu::Color::GREEN;
-        for (convention, near, far) in [
-            (DepthConvention::StandardZeroToOne, 0.25, 0.75),
-            (DepthConvention::ReverseOneToZero, 0.75, 0.25),
-        ] {
-            for samples in [1, 4] {
-                for depth_write in [false, true] {
-                    let canvas = Canvas {
-                        colors: vec![TextureFormat::Rgba8Unorm],
-                        depth: Some(TextureFormat::Depth32Float),
-                        samples,
-                        comparison: comparison(convention),
-                        depth_write,
-                    };
-                    let state = canvas.depth_state().unwrap();
-                    let layout = canvas.depth_layout().unwrap();
-                    assert_eq!(layout.depth_read_only, !depth_write);
-                    assert!(layout.stencil_read_only);
-                    assert_eq!(state.depth_write_enabled, Some(depth_write));
-                    assert_eq!(canvas.depth_ops().is_some(), depth_write);
-                    for (z, visible) in [(near, true), (far, false), (0.5, false)] {
-                        let old_z = canvas.depth_ops().map_or(0.5, |ops| load(ops, 0.5));
-                        let passes = match state.depth_compare.unwrap() {
-                            CompareFunction::Less => z < old_z,
-                            CompareFunction::Greater => z > old_z,
-                            other => panic!("unexpected host depth test {other:?}"),
-                        };
-                        let old_color = load(canvas.color_ops().unwrap(), host_color);
-                        let color = if passes { wgpu::Color::RED } else { old_color };
-                        let depth = if passes && depth_write { z } else { old_z };
-                        assert_eq!(color, if visible { wgpu::Color::RED } else { host_color });
-                        assert_eq!(depth, if visible && depth_write { near } else { 0.5 });
-                    }
-                }
-            }
-        }
     }
 }

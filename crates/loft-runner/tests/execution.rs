@@ -2,7 +2,7 @@ use loft_ir::{
     execution::{BlendMode, BufferView, CullMode, DESCRIPTOR, Execution, ImageStorage, RasterState, SamplerSpec},
     *,
 };
-use loft_wgpu::{error::RunnerError, schedule, storage};
+use loft_runner::{RunnerError, schedule, storage};
 
 fn descriptor(words: &[u32]) -> TableDecl {
     TableDecl {

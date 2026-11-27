@@ -1,8 +1,48 @@
 //! A prepared device pass. All handles are retained until the pass is recorded.
+use crate::{Result, RunnerError, attachments::Canvas};
+use loft_ir::{DispatchExtent, ModuleId, TableId, execution::{BlendMode, CullMode}};
+use std::{ops::Range, time::Duration};
 use wgpu::*;
-use std::ops::Range;
 
-pub use crate::frame::{Stamps, Work};
+#[derive(Clone, Copy)]
+pub struct Stamps<'a> {
+    pub set: &'a QuerySet,
+    pub start: Option<u32>,
+    pub end: Option<u32>,
+}
+
+pub enum Work {
+    Direct([u32; 3]),
+    Indirect(Buffer, u64),
+}
+
+impl Work {
+    pub fn resolve<'a>(
+        extent: &DispatchExtent,
+        limit: u32,
+        rows: impl Fn(TableId) -> u32,
+        bytes: impl Fn(TableId) -> Result<&'a Buffer>,
+    ) -> Result<Work> {
+        let work = match *extent {
+            DispatchExtent::Fixed(size) => Work::Direct(size),
+            DispatchExtent::FromRowCount { table, workgroup_x } => {
+                Work::Direct([rows(table).div_ceil(workgroup_x), 1, 1])
+            }
+            DispatchExtent::Indirect { buf, offset_bytes } => {
+                let buf = bytes(buf)?;
+                if !buf.usage().contains(BufferUsages::INDIRECT) || u64::from(offset_bytes) + 12 > buf.size()
+                {
+                    return Err(RunnerError::Capacity);
+                }
+                Work::Indirect(buf.clone(), offset_bytes.into())
+            }
+        };
+        if matches!(work, Work::Direct(size) if size.into_iter().any(|n| n > limit)) {
+            return Err(RunnerError::Capacity);
+        }
+        Ok(work)
+    }
+}
 
 pub fn compute_pipeline(
     device: &Device, layout: &PipelineLayout, module: &ShaderModule, entry: &str, cache: Option<&PipelineCache>,
@@ -179,9 +219,6 @@ fn record_render(enc: &mut CommandEncoder, colors: &[Color], depth: Option<&Dept
     }
 }
 
-use crate::attachments::Canvas;
-use loft_ir::{ModuleId, execution::{BlendMode, CullMode}};
-
 #[derive(Clone, PartialEq, Eq)]
 pub struct RasterRecipe {
     canvas: Canvas,
@@ -237,7 +274,13 @@ impl RasterRecipe {
             }), multiview_mask: None, cache,
         })
     }
-}
-impl RasterRecipe {
+
     pub fn name(&self) -> String { format!("{} {} {}", self.module.0, self.vertex, self.fragment) }
+}
+
+pub(crate) fn timed<T>(clock: Option<fn() -> Duration>, create: impl FnOnce() -> T) -> (T, f64) {
+    let start = clock.map(|now| now());
+    let value = create();
+    let ms = clock.zip(start).map_or(f64::NAN, |(now, start)| (now() - start).as_secs_f64() * 1e3);
+    (value, ms)
 }

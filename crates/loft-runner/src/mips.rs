@@ -1,4 +1,4 @@
-use crate::{command::{Dispatch, Pass, Stamps, Work}, error::{Result, RunnerError}};
+use crate::{command::{Dispatch, Pass, Stamps, Work}, Result, RunnerError};
 use wgpu::*;
 
 fn storage_view(dim: Dimension) -> TextureViewDimension {
@@ -11,19 +11,19 @@ fn storage_view(dim: Dimension) -> TextureViewDimension {
 
 pub use loft_std::mips::{Clock, Dimension};
 pub fn source(dim: Dimension, format: TextureFormat, limits: &Limits) -> Result<String> {
-    let (format, scalar) = match format {
-        TextureFormat::R8Unorm => ("r8unorm", true),
-        TextureFormat::R16Float => ("r16float", true),
-        TextureFormat::R32Float => ("r32float", true),
-        TextureFormat::Rgba8Unorm => ("rgba8unorm", false),
-        TextureFormat::Rgba16Float => ("rgba16float", false),
-        _ => return Err(RunnerError::Unsupported("unsupported compute mip format")),
-    };
+    let (_, format, scalar) = [
+        (TextureFormat::R8Unorm, "r8unorm", true),
+        (TextureFormat::R16Float, "r16float", true),
+        (TextureFormat::R32Float, "r32float", true),
+        (TextureFormat::Rgba8Unorm, "rgba8unorm", false),
+        (TextureFormat::Rgba16Float, "rgba16float", false),
+    ].into_iter().find(|(candidate, _, _)| *candidate == format)
+        .ok_or(RunnerError::Unsupported("unsupported compute mip format"))?;
     Ok(loft_std::mips::source(dim, format, scalar,
         dim.group(limits.max_compute_workgroup_size_z, limits.max_compute_invocations_per_workgroup)))
 }
 
-pub fn portable(tex: &Texture) -> crate::error::Result<Dimension> {
+pub fn portable(tex: &Texture) -> Result<Dimension> {
     if tex.dimension() != TextureDimension::D2
         || tex.depth_or_array_layers() != 1
         || tex.mip_level_count() < 2
@@ -32,7 +32,7 @@ pub fn portable(tex: &Texture) -> crate::error::Result<Dimension> {
             .usage()
             .contains(TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING)
     {
-        return Err(crate::error::RunnerError::Unsupported(
+        return Err(RunnerError::Unsupported(
             "mips require a 2D rgba16float texture with sampled and storage usages",
         ));
     }
@@ -104,7 +104,7 @@ impl Packed {
         let limits = device.limits();
         if size > limits.max_buffer_size.min(limits.max_storage_buffer_binding_size) { return Err(RunnerError::Capacity); }
         Ok(Self {
-            buffer: crate::allocate(device, size, BufferUsages::STORAGE | BufferUsages::COPY_SRC | BufferUsages::COPY_DST),
+            buffer: crate::storage::allocate(device, size, BufferUsages::STORAGE | BufferUsages::COPY_SRC | BufferUsages::COPY_DST),
             texture: texture.clone(), extent: Extent3d { width, height, depth_or_array_layers }, level, pitch, dim, packing,
         })
     }
@@ -190,7 +190,7 @@ impl Pipelines {
                     let group = crate::bindings::layout(device, &entries);
                     let layout = device.create_pipeline_layout(&PipelineLayoutDescriptor { label:None, bind_group_layouts:&[Some(&group)], immediate_size:0 });
                     let module = device.create_shader_module(ShaderModuleDescriptor { label:Some("mip reduction"), source:ShaderSource::Wgsl(text.into()) });
-                    let (pipe, ms) = crate::timed(clock, || crate::command::compute_pipeline(device, &layout, &module, "downsample", cache));
+                    let (pipe, ms) = crate::command::timed(clock, || crate::command::compute_pipeline(device, &layout, &module, "downsample", cache));
                     times.push((format!("mip {dim:?} {format:?}"), ms));
                     entry.insert(pipe)
                 }

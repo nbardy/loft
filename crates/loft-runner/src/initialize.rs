@@ -1,6 +1,7 @@
 use super::*;
 use crate::execution::{Clock, Dimension, Execution, Image, ImageStorage};
-use loft_wgpu::{bundle::passes, interop::{TextureBinding, TextureContract, storage_access}};
+use crate::interop::{TextureBinding, TextureContract, storage_access};
+use loft_std::bundle::passes;
 use std::collections::BTreeSet;
 use wgpu::{StorageTextureAccess, TextureDimension, TextureFormat as F, TextureUsages as T};
 
@@ -11,8 +12,8 @@ pub(super) struct Initializer {
 }
 
 impl Instance {
-    pub(super) fn new(device: &wgpu::Device, queue: &wgpu::Queue, decl: &Bundle, adapter: Option<&wgpu::Adapter>, pipeline_cache: Option<&wgpu::PipelineCache>, target: Option<&embed::Target<'_>>, clock: Option<fn() -> std::time::Duration>) -> Result<Self> {
-        let exec = loft_wgpu::schedule::descriptor(decl)?;
+    pub(super) fn new(device: &wgpu::Device, queue: &wgpu::Queue, decl: &Bundle, adapter: Option<&wgpu::Adapter>, pipeline_cache: Option<&wgpu::PipelineCache>, target: Option<&attachments::Target<'_>>, clock: Option<fn() -> std::time::Duration>) -> Result<Self> {
+        let exec = schedule::descriptor(decl)?;
         let mut decl = decl.clone();
         // Initializers allocate IDs from the ordinary tables. Keep the descriptor out of that space
         // and pass the decoded execution to both allocation and linking.
@@ -25,7 +26,7 @@ impl Instance {
         let checkpoints = if let Some(s) = &decl.state {
             let table = tables.get(&s.table).ok_or(RunnerError::UnknownResource)?;
             let size = table.bytes()?.size();
-            (0..s.checkpoint_slots).map(|_| allocate(device, size, wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST)).collect()
+            (0..s.checkpoint_slots).map(|_| storage::allocate(device, size, wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST)).collect()
         } else {
             Vec::new()
         };
@@ -155,12 +156,11 @@ fn bake_shader(modules: &[ModuleBlob], pass: &PassDecl, table: TableId) -> Resul
         Some(naga::ResourceBinding { group: u32::from(binding.group), binding: binding.slot })) {
         if let naga::TypeInner::Image { class: naga::ImageClass::Storage { format, access }, .. } = ir.types[variable.ty].inner
             && access == naga::StorageAccess::STORE {
-            let format = match format {
-                naga::StorageFormat::R8Unorm => F::R8Unorm, naga::StorageFormat::R16Float => F::R16Float,
-                naga::StorageFormat::R32Float => F::R32Float, naga::StorageFormat::Rgba8Unorm => F::Rgba8Unorm,
-                naga::StorageFormat::Rgba16Float => F::Rgba16Float,
-                _ => return Err(RunnerError::Unsupported("bake storage format")),
-            };
+            use naga::StorageFormat as S;
+            if !matches!(format, S::R8Unorm | S::R16Float | S::R32Float | S::Rgba8Unorm | S::Rgba16Float) {
+                return Err(RunnerError::Unsupported("bake storage format"));
+            }
+            let format = wgpu_naga_bridge::map_storage_format_from_naga(format);
             return Ok((index, slot, variable.name.clone().ok_or(RunnerError::AbiMismatch)?, format, workgroup));
         }
     }

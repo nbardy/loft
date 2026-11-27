@@ -1,4 +1,4 @@
-use crate::error::{Result, RunnerError};
+use crate::{Result, RunnerError};
 pub fn read_buffer(device: &wgpu::Device, queue: &wgpu::Queue, buffer: &wgpu::Buffer) -> Result<Vec<u8>> {
     if !buffer.usage().contains(wgpu::BufferUsages::COPY_SRC) { return Err(RunnerError::AbiMismatch); }
     read_copy(device, queue, buffer.size(), |encoder, read| {

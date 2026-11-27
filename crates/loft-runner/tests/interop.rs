@@ -1,4 +1,4 @@
-use loft_wgpu::{error::RunnerError, interop::{TextureContract, check_buffer, check_texture, stale}};
+use loft_runner::{RunnerError, interop::{TextureContract, check_buffer, check_texture, stale}};
 use wgpu::{BindingType, BufferUsages as B, TextureUsages as T, TextureViewDimension as V};
 
 #[test]

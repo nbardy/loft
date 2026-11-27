@@ -1,9 +1,7 @@
 //! Cached raster pipelines and indirect draw bundles for the host's attachments.
 use super::*;
 use encode::Group;
-use loft_wgpu::{attachments::Canvas, schedule::Raster};
-pub(super) use loft_wgpu::command::RasterRecipe;
-pub(super) use loft_wgpu::attachments::Target;
+use crate::{attachments::{Canvas, Target}, command::RasterRecipe, schedule::Raster};
 use wgpu::*;
 
 pub(super) struct Render {
@@ -45,7 +43,7 @@ impl Render {
         }).collect::<super::Result<Vec<_>>>()?;
         let pipelines = match self.cached.take() {
             Some((old, pipelines, _, _)) if old == canvas => pipelines,
-            _ => self.spec.draws.iter().map(|draw| {
+            Some(_) | None => self.spec.draws.iter().map(|draw| {
                 let recipe = self.draw_recipe(&canvas, draw);
                 pool.iter().find(|(r, _)| r == &recipe).expect("prepared raster recipe").1.clone()
             }).collect(),
@@ -93,7 +91,7 @@ impl Render {
     }
 }
 
-fn vertex_buffer<'a>(draw: &loft_wgpu::schedule::Draw, tables: &'a BTreeMap<TableId, Table>) -> super::Result<Option<&'a Buffer>> {
+fn vertex_buffer<'a>(draw: &schedule::Draw, tables: &'a BTreeMap<TableId, Table>) -> super::Result<Option<&'a Buffer>> {
     if draw.vertex_layout.is_none() { return Ok(None); }
     let id = draw.decl.vertex.ok_or(RunnerError::AbiMismatch)?;
     let buffer = tables[&id].bytes()?;
@@ -102,7 +100,7 @@ fn vertex_buffer<'a>(draw: &loft_wgpu::schedule::Draw, tables: &'a BTreeMap<Tabl
 }
 
 impl Render {
-    fn draw_recipe(&self, canvas: &Canvas, draw: &loft_wgpu::schedule::Draw) -> RasterRecipe {
+    fn draw_recipe(&self, canvas: &Canvas, draw: &schedule::Draw) -> RasterRecipe {
         RasterRecipe::new(canvas, &self.layout, draw, self.spec.cull_front, self.additive)
     }
 

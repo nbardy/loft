@@ -2,10 +2,10 @@
 use crate::{
     attachments::Attachments,
     bindings::{self, merge_bindings, slot},
-    error::*,
-    stepping::Fused,
+    Result, RunnerError,
 };
 use loft_ir::{*, execution::{self, Execution, RasterState}};
+use loft_std::{bundle::{children, distinct_passes}, stepping::Fused};
 use naga::ShaderStage;
 use std::collections::{BTreeMap, BTreeSet};
 use wgpu::{BindGroupLayoutEntry as Entry, BufferBindingType::Storage, ShaderStages as S};
@@ -84,7 +84,7 @@ impl Schedule {
     }
 
     pub fn with_execution(b: &Bundle, features: wgpu::Features, exec: &Execution) -> Result<Self> {
-        if !crate::bundle::distinct_passes(&b.passes) {
+        if !distinct_passes(&b.passes) {
             return Err(RunnerError::AbiMismatch);
         }
         let mut shaders = BTreeMap::new();
@@ -155,7 +155,7 @@ impl Linker<'_> {
             PassRun::PassLoop {
                 max_iters,
                 cond_buf,
-                body,
+                ..
             } => {
                 if cond_buf.is_some() {
                     return Err(RunnerError::Unsupported("conditional loop requires shader lowering"));
@@ -163,9 +163,10 @@ impl Linker<'_> {
                 // A loop of tick passes repeats per due tick, not a fixed count: rows that read each other's rows
                 // advance in lockstep. `max_iters` plays no part; each pass still splits a long catch-up itself.
                 let ticks = |run: &PassRun| matches!(run, PassRun::ComputeFusedTicks { .. } | PassRun::ComputeNonDetTicks { .. });
-                if !body.is_empty() && body.iter().all(|child| ticks(&child.run)) {
+                let children = children(&p.run);
+                if !children.is_empty() && children.iter().all(|child| ticks(&child.run)) {
                     let mut ids = vec![];
-                    for child in body.iter() {
+                    for child in children {
                         let Order::Run(id) = self.pass(child)? else { unreachable!("a tick pass links to one run") };
                         ids.push(id);
                     }
@@ -173,7 +174,7 @@ impl Linker<'_> {
                 }
                 return Ok(Order::Repeat(
                     *max_iters,
-                    body.iter().map(|child| self.pass(child)).collect::<Result<_>>()?,
+                    children.iter().map(|child| self.pass(child)).collect::<Result<_>>()?,
                 ));
             }
             PassRun::GenerateMips { texture } => Pass::Mips(*texture),

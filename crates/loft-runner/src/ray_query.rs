@@ -1,5 +1,5 @@
 //! Build hardware ray-query acceleration structures.
-use crate::error::{Result, RunnerError};
+use crate::{Result, RunnerError};
 use loft_ir::{TableDecl, TableLifetime};
 use wgpu::{self as gpu, util::DeviceExt};
 
