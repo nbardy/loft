@@ -35,6 +35,24 @@ fn history_fits(size: vec2u) -> bool {
     return all(size < vec2u(65536u)) && size.x <= (arrayLength(&PbrHistory) - 1u) / size.y;
 }
 
+fn f32_to_f16(x: f32) -> u32 {
+    let b = bitcast<u32>(clamp(x, 0.0, 65504.0));
+    let exp = (b >> 23u) & 0xffu;
+    let mant = b & 0x7fffffu;
+    if exp <= 112u { return 0u; }
+    return ((exp - 112u) << 10u) | (mant >> 13u);
+}
+
+fn f16_to_f32(h: u32) -> f32 {
+    let exp = (h >> 10u) & 0x1fu;
+    let mant = h & 0x3ffu;
+    if exp == 0u { return 0.0; }
+    return bitcast<f32>(((exp + 112u) << 23u) | (mant << 13u));
+}
+
+fn pack_f16x2(v: vec2f) -> u32 { return f32_to_f16(v.x) | (f32_to_f16(v.y) << 16u); }
+fn unpack_f16x2(p: u32) -> vec2f { return vec2f(f16_to_f32(p & 0xffffu), f16_to_f32(p >> 16u)); }
+
 fn previous_color(uv: vec2f, expected_depth: f32, size: vec2u) -> vec4f {
     let p = uv * vec2f(size) - 0.5;
     let base = vec2i(floor(p));
@@ -44,12 +62,12 @@ fn previous_color(uv: vec2f, expected_depth: f32, size: vec2u) -> vec4f {
         for (var x = 0; x < 2; x++) {
             let q = vec2u(clamp(base + vec2i(x, y), vec2i(0), vec2i(size) - 1));
             let packed = PbrHistory[1u + q.y * size.x + q.x];
-            let blue_depth = unpack2x16float(packed.y);
+            let blue_depth = unpack_f16x2(packed.y);
             let delta = abs(blue_depth.y - expected_depth);
             let depth_match = (1.0 - smoothstep(0.013, 0.045, delta)) * select(0.0, 1.0, blue_depth.y > 0.0);
             let w = depth_match * select(1.0 - fraction.x, fraction.x, x == 1) *
                 select(1.0 - fraction.y, fraction.y, y == 1);
-            color += vec4f(unpack2x16float(packed.x), blue_depth.x, 1.0) * w;
+            color += vec4f(unpack_f16x2(packed.x), blue_depth.x, 1.0) * w;
         }
     }
     return color;
@@ -106,7 +124,7 @@ fn previous_color(uv: vec2f, expected_depth: f32, size: vec2u) -> vec4f {
         PbrHistory[0] = vec2u(dimensions_tag(size), epoch);
     }
     let color = textureLoad(HistoryColor, vec2i(id.xy), 0);
-    PbrHistory[1u + id.y * size.x + id.x] = vec2u(pack2x16float(color.rg), pack2x16float(color.ba));
+    PbrHistory[1u + id.y * size.x + id.x] = vec2u(pack_f16x2(color.rg), pack_f16x2(color.ba));
 }
 
 fn aces_fit(x: vec3f) -> vec3f {

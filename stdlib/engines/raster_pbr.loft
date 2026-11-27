@@ -46,7 +46,7 @@ pub schedule RasterPbr {
         draw("../render/pbr_reflect_resolve.wgsl", "vs_screen", "fs_resolve", blend: opaque)
     }
     pass glass reads [PbrFrame, PbrDraws, PbrVertices, PbrCorners, SceneDepth, OpaqueColor] writes [HdrColor] {
-        draw("../render/pbr_glass_forward.wgsl", "vs_pull", "fs_glass", cull: back, blend: alpha)
+        draw("../render/pbr_glass_forward.wgsl", "vs_pull", "fs_glass", cull: none, blend: alpha)
     }
     pass temporal reads [PbrFrame, PbrHistory, HdrColor, MotionVec, SceneDepth] writes [HistoryColor, PbrHistory] {
         draw("../render/pbr_taa_tonemap.wgsl", "vs_screen", "fs_temporal", blend: opaque)
