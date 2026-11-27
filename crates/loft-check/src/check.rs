@@ -156,7 +156,7 @@ pub fn check(p: &Prog, types: &mut Vec<Ty>) -> Res<CheckedEffects> {
             calls.calls.extend(crate::references::References::function(f).calls);
         }
         if let Some(call) = calls.calls.into_iter().find(|c| !p.fns.contains_key(c.name.as_str())
-            && lookup(&c.name).is_some_and(|spec| spec.motion_math == MotionClass::Unavailable)) {
+            && lookup(builtin_name(&c.name)).is_some_and(|spec| spec.motion_math == MotionClass::Unavailable)) {
             return Err(Diag::new(Code::E504, call.span, "no deterministic motion implementation for this operation", "rewrite it using deterministic operations"));
         }
     }
@@ -326,7 +326,7 @@ impl<'p,'a> Ck<'p,'a> {
                 }
                 // Context can reach the match through an otherwise abstract arithmetic expression.
                 ExprKind::Unary(..) | ExprKind::Binary(..) => self.coerce_match_int(e, &t),
-                _ => {}
+                ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } | ExprKind::Num { .. } | ExprKind::Bool(_) | ExprKind::String(_) | ExprKind::Name(_) | ExprKind::Member(..) | ExprKind::Index(..) | ExprKind::Call { .. } | ExprKind::Ctor { .. } | ExprKind::If { cases: None, .. } => {}
             }
         }
         self.types[i] = t.clone();
@@ -348,7 +348,8 @@ impl<'p,'a> Ck<'p,'a> {
                 self.coerce_match_int(a, want);
                 self.coerce_match_int(b, want);
             }
-            _ => {}
+            ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } | ExprKind::Num { .. } | ExprKind::Bool(_) | ExprKind::String(_) | ExprKind::Name(_) | ExprKind::Member(..) | ExprKind::Index(..) | ExprKind::Call { .. } | ExprKind::Ctor { .. } | ExprKind::If { cases: None, .. }
+            | ExprKind::Unary(..) | ExprKind::Binary(..) => {}
         }
     }
 
@@ -495,7 +496,7 @@ impl<'p,'a> Ck<'p,'a> {
                 format!("a space-less vec3 where `{to}` is expected"),
                 match g {
                     Geo::Pt => format!("write the point as `[x, y, z]@{s}`"),
-                    _ => format!("derive it from points in `{s}` (`p - at`), or add the space-less offset to one (`p - at - [x, y, z]`)"),
+                    Geo::Vec | Geo::Dir | Geo::Norm | Geo::Attach | Geo::Target => format!("derive it from points in `{s}` (`p - at`), or add the space-less offset to one (`p - at - [x, y, z]`)"),
                 },
             ),
             // Offsets passed as points were the commonest Generate error in crab-tools-v2/v3 (11 of 18 E003s): the
@@ -513,10 +514,9 @@ impl<'p,'a> Ck<'p,'a> {
             (Ty::Geo(..), Ty::VecN(3)) => e003(span, format!("expected `{to}`, found `{from}`"),
                 "drop the space explicitly with `coords(value)`"),
             // Name the conversion call; "convert the value to `i`" left models guessing.
-            (Ty::F32 | Ty::U32 | Ty::I32, Ty::F32 | Ty::U32 | Ty::I32) => {
-                let call = match to { Ty::F32 => "f32", Ty::U32 => "u32", _ => "i32" };
-                e003(span, format!("expected `{to}`, found `{from}`"), format!("convert with `{call}(value)`"))
-            }
+            (Ty::F32 | Ty::U32 | Ty::I32, Ty::F32) => e003(span, format!("expected `{to}`, found `{from}`"), "convert with `f32(value)`"),
+            (Ty::F32 | Ty::U32 | Ty::I32, Ty::U32) => e003(span, format!("expected `{to}`, found `{from}`"), "convert with `u32(value)`"),
+            (Ty::F32 | Ty::U32 | Ty::I32, Ty::I32) => e003(span, format!("expected `{to}`, found `{from}`"), "convert with `i32(value)`"),
             _ => e003(span, format!("expected `{to}`, found `{from}`"), format!("convert the value to `{to}`")),
         })
     }
@@ -569,7 +569,7 @@ impl<'p,'a> Ck<'p,'a> {
         // Void` (exit 101): a crab trace ended on `d = max(d, ...)` instead of `d` (crab-tools-v3).
         if self.ret != Ty::Void && f.raw.is_none() && !always_returns(&f.body) {
             let what = if kind.is_some() { format!("`{}(...)`", f.name.name) } else { format!("fn `{}`", f.name.name) };
-            return Err(e003(f.name.span, &format!("{what} can end without returning its value"),
+            return Err(e003(f.name.span, format!("{what} can end without returning its value"),
                 "end the body with the value itself, e.g. `d` after the last `d = ...`"));
         }
         Ok(())
@@ -627,7 +627,7 @@ impl<'p,'a> Ck<'p,'a> {
             return Ok(());
         }
         if a.name.name == "grid" {
-            let lit = |e: &Expr| matches!(e.kind, ExprKind::Num { value, .. } if value >= 1.0 && value <= 4096.0);
+            let lit = |e: &Expr| matches!(e.kind, ExprKind::Num { value, .. } if (1.0..=4096.0).contains(&value));
             if in_kind && a.args.len() == 2 && a.args.iter().all(lit) {
                 return Ok(());
             }
@@ -979,7 +979,8 @@ impl<'p,'a> Ck<'p,'a> {
                     };
                     let want = self.resolve(&rf.ty, true)?;
                     let t = self.expr(e)?;
-                    if !self.contextual(e,&t,&want){self.assignable(&t, &want, e.span)?;} if t==Ty::AbstractInt {self.set(e,want);}
+                    if !self.contextual(e, &t, &want) { self.assignable(&t, &want, e.span)?; }
+                    if t == Ty::AbstractInt { self.set(e, want); }
                 }
                 if let Some(n) = bind {self.bind(&n.name,Local{ty:Ty::Id(kind.name.clone()),mutable:false,map:None,span:n.span});}
                 if let Some(missing) = k.row.iter().find(|r| r.default.is_none() && !fields.iter().any(|(f, _)| f.name == r.name.name)) {
@@ -1108,7 +1109,8 @@ impl<'p,'a> Ck<'p,'a> {
                 match self.call(function, args, e.span)? {
                     Ty::Geo(Geo::Pt | Geo::Dir | Geo::Norm, space) => Ok(Ty::Geo(Geo::Vec, space)),
                     t @ (Ty::F32 | Ty::VecN(_) | Ty::Geo(Geo::Vec, _)) => Ok(t),
-                    _ => Err(e003(function.span, "finite differences require a floating result", "differentiate a scalar or vector function")),
+                    Ty::Void | Ty::Bool | Ty::AbstractInt | Ty::Xform(..) | Ty::Map(..) | Ty::Row(_) | Ty::Frame(_) | Ty::Table(_) | Ty::Verdict | Ty::Struct(_) | Ty::Array(..) | Ty::Id(_) | Ty::Bsdf | Ty::I32 | Ty::U32 | Ty::Geo(Geo::Attach | Geo::Target, _)
+                        => Err(e003(function.span, "finite differences require a floating result", "differentiate a scalar or vector function")),
                 }
             }
             ExprKind::If { condition, then, otherwise, cases: Some(cases) } =>
@@ -1161,7 +1163,7 @@ impl<'p,'a> Ck<'p,'a> {
                         }
                         self.set(base, Ty::Table(n.clone()))
                     }
-                    _ => self.expr(base)?,
+                    ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } | ExprKind::Num { .. } | ExprKind::Bool(_) | ExprKind::String(_) | ExprKind::Name(_) | ExprKind::Member(..) | ExprKind::Index(..) | ExprKind::Call { .. } | ExprKind::Ctor { .. } | ExprKind::If { .. } | ExprKind::Binary(..) | ExprKind::Unary(..) => self.expr(base)?,
                 };
                 let it = self.expr(i)?;
                 if let Ty::Table(k)=b{
@@ -1223,7 +1225,7 @@ impl<'p,'a> Ck<'p,'a> {
                     match opposite {
                         Ty::F32 | Ty::U32 | Ty::I32 => self.coerce_match_int(value, opposite),
                         Ty::VecN(_) | Ty::Geo(..) => self.coerce_match_int(value, &Ty::F32),
-                        _ => {}
+                        Ty::Void | Ty::Bool | Ty::AbstractInt | Ty::Xform(..) | Ty::Map(..) | Ty::Row(_) | Ty::Frame(_) | Ty::Table(_) | Ty::Verdict | Ty::Struct(_) | Ty::Array(..) | Ty::Id(_) | Ty::Bsdf => {}
                     }
                 }
                 Ok(result)
@@ -1269,7 +1271,8 @@ impl<'p,'a> Ck<'p,'a> {
             let fits = match ty {
                 Ty::F32 => (key as f32) as i64 == key,
                 Ty::U32 => u32::try_from(key).is_ok(),
-                _ => i32::try_from(key).is_ok(),
+                Ty::I32 | Ty::AbstractInt => i32::try_from(key).is_ok(),
+                Ty::Void | Ty::Bool | Ty::Xform(..) | Ty::Map(..) | Ty::Row(_) | Ty::Frame(_) | Ty::Table(_) | Ty::Verdict | Ty::Struct(_) | Ty::Array(..) | Ty::Id(_) | Ty::Bsdf | Ty::Geo(..) | Ty::VecN(_) => false,
             };
             if !fits {
                 return Err(e003(span, format!("match pattern {key} is outside the exact range of {ty}"),
@@ -1349,7 +1352,7 @@ impl<'p,'a> Ck<'p,'a> {
         {
             return Err(Diag::new(Code::E405, a.span, "this function takes positional arguments", "pass by position, or use named arguments in a build function call"));
         }
-        let spec = lookup(&callee.name);
+        let spec = lookup(builtin_name(&callee.name));
         if let Some(spec) = spec.filter(|spec| spec.sig == SigRule::Poly(PolyRule::TextureSample))
             && !self.p.fns.contains_key(callee.name.as_str())
         {
@@ -1424,6 +1427,18 @@ impl<'p,'a> Ck<'p,'a> {
         }
         let ts: Vec<Ty> = args.iter().map(|a| self.expr(&a.value)).collect::<Res<_>>()?;
         let sp: Vec<Span> = args.iter().map(|a| a.value.span).collect();
+        if callee.name.starts_with(CSG_BUILTIN_PREFIX) && matches!(builtin_name(&callee.name), "min" | "max") {
+            for (arg, actual) in args.iter().zip(&ts) {
+                self.assignable(actual, &Ty::F32, arg.value.span)?;
+                if *actual == Ty::AbstractInt {
+                    self.set(&arg.value, Ty::F32);
+                }
+                if self.kernel.is_some() {
+                    self.expect_unit(&arg.value, [0.0; 4])?;
+                }
+            }
+            return Ok(Ty::F32);
+        }
         if let Some(f) = self.p.fns.get(callee.name.as_str())
             && f.attrs.iter().any(|a| a.name.name == "lobe")
         {
@@ -1551,7 +1566,7 @@ impl<'p,'a> Ck<'p,'a> {
                     Ty::F32 if self.kernel.unwrap().tier == Determinism::NonDet => Determinism::NonDet,
                     Ty::F32 => return Err(Diag::new(Code::E504, dst.value.span, "float atomic accumulation requires NonDet",
                         "tag the kernel nondet or accumulate integers with an explicit fixed-point scale")),
-                    _ => return Err(e003(dst.value.span, "atomic destination must be u, i or f", "use a scalar accumulator")),
+                    Ty::Void | Ty::Bool | Ty::AbstractInt | Ty::Xform(..) | Ty::Map(..) | Ty::Row(_) | Ty::Frame(_) | Ty::Table(_) | Ty::Verdict | Ty::Struct(_) | Ty::Array(..) | Ty::Id(_) | Ty::Bsdf | Ty::Geo(..) | Ty::VecN(_) => return Err(e003(dst.value.span, "atomic destination must be u, i or f", "use a scalar accumulator")),
                 };
                 self.assignable(&ts[1], &ts[0], val.value.span)?;
                 if ts[1] == Ty::AbstractInt { self.set(&val.value, ts[0].clone()); }
@@ -1698,7 +1713,7 @@ impl<'p,'a> Ck<'p,'a> {
         let (v, s, rebuild): (&String, &Space, fn(&Ty, Space) -> Ty) = match (want, got) {
             (Ty::Geo(_, Space::Var(v)), Ty::Geo(_, s)) => (v, s, |w, s| match w {
                 Ty::Geo(g, _) => Ty::Geo(*g, s),
-                other => other.clone(),
+                Ty::Void | Ty::Bool | Ty::AbstractInt | Ty::Xform(..) | Ty::Map(..) | Ty::Row(_) | Ty::Frame(_) | Ty::Table(_) | Ty::Verdict | Ty::Struct(_) | Ty::Array(..) | Ty::Id(_) | Ty::Bsdf | Ty::F32 | Ty::U32 | Ty::I32 | Ty::VecN(_) => w.clone(),
             }),
             (Ty::Frame(Space::Var(v)), Ty::Frame(s)) => (v, s, |_, s| Ty::Frame(s)),
             (Ty::Geo(_, Space::Var(_)) | Ty::Frame(Space::Var(_)), _) => return Ok(want.clone()),
@@ -1942,7 +1957,7 @@ fn builtin_poly(name: &str, rule: PolyRule, ts: &[Ty], sp: &[Span], span: Span) 
             Ok(match &ts[0] {
                 Ty::Geo(_, s) => Ty::Geo(Geo::Vec, s.clone()),
                 Ty::AbstractInt => Ty::I32,
-                other => other.clone(),
+                Ty::Void | Ty::Bool | Ty::Xform(..) | Ty::Map(..) | Ty::Row(_) | Ty::Frame(_) | Ty::Table(_) | Ty::Verdict | Ty::Struct(_) | Ty::Array(..) | Ty::Id(_) | Ty::Bsdf | Ty::F32 | Ty::U32 | Ty::I32 | Ty::VecN(_) => ts[0].clone(),
             })
         },
         PolyRule::Displacement => match ts {

@@ -23,6 +23,9 @@ pub trait Scalar: Clone + std::fmt::Debug {
     fn un(&self, f: Un) -> Self;
     fn min(&self, o: &Self) -> Self;
     fn max(&self, o: &Self) -> Self;
+    /// Ideal-real intervals can tighten the parser's polynomial smooth minimum.
+    /// The twin and the f32 guard enclosure evaluate its ordinary Loft operations.
+    fn csg_smin(&self, _b: &Self, _k: &Self) -> Option<Self> { None }
     fn pow(&self, o: &Self) -> Self;
     /// `self * self`: one value, so the product of its interval with itself is not two independent factors.
     fn sqr(&self) -> Self;
@@ -326,6 +329,12 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
 
     /// Calls `f` with arguments; a query's `self` is `Val::Row`.
     pub fn call_fn(&mut self, f: &'a FnDecl, args: Vec<Val<S>>, span: Span) -> Res<Val<S>> {
+        if f.name.name.starts_with(CSG_SMIN_PREFIX)
+            && let [Val::S(a), Val::S(b), Val::S(k)] = args.as_slice()
+            && let Some(distance) = a.csg_smin(b, k)
+        {
+            return Ok(Val::S(distance));
+        }
         if f.raw.is_some(){return Err(Diag::new(Code::E405,span,"raw WGSL has no CPU evaluation","use a Loft expression for build-time evaluation or CPU twin queries"))}
         let mark = self.env.len();
         let saved = std::mem::take(&mut self.env);
@@ -942,7 +951,7 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
             }
             ExprKind::Call { callee, args } => {
                 let name = callee.name.as_str();
-                let builtin = lookup(name).map(|spec| spec.id);
+                let builtin = lookup(builtin_name(name)).map(|spec| spec.id);
                 let function = self.p.fns.get(name).copied();
                 if builtin == Some(Builtin::Conditional) && let Val::B(Truth::Known(b))=self.expr(&args[2].value)? {
                     return self.expr(&args[usize::from(b)].value);

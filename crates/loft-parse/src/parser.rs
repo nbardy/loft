@@ -20,6 +20,8 @@ pub fn parse(file: u16, source: &str, next: &mut u32) -> Res<Module> {
         proof: GeometryProof::Required,
         derivatives: vec![],
         kind_helpers: Default::default(),
+        trace_normal: None,
+        before_block: None,
     };
     p.seps();
     while !p.is("") {
@@ -56,7 +58,32 @@ struct Parser<'a, 'b> {
     proof: GeometryProof,
     derivatives: Vec<(Ident, Ident)>,
     kind_helpers: std::collections::HashMap<String, String>,
+    trace_normal: Option<String>,
+    before_block: Option<usize>,
 }
+
+#[derive(Clone, Copy)]
+enum Csg {
+    Union,
+    Intersect,
+    Subtract,
+}
+
+impl Csg {
+    fn negate_for_min(self, first: bool) -> bool {
+        match self {
+            Self::Union => false,
+            Self::Intersect => true,
+            Self::Subtract => first,
+        }
+    }
+}
+
+enum Shape {
+    Leaf { distance: Expr, material: Expr },
+    Group { op: Csg, width: Option<Expr>, parts: Vec<Shape>, span: Span },
+}
+
 fn named(name: &str, span: Span) -> Ident {
     Ident {
         name: name.into(),
@@ -66,6 +93,17 @@ fn named(name: &str, span: Span) -> Ident {
 fn ty(name: &str, span: Span) -> TyExpr {
     TyExpr::Name(named(name, span))
 }
+
+fn shape_query_conflict(span: Span) -> Diag {
+    Diag::new(Code::E405, span, "shape supplies both trace and material", "declare one shape or write separate trace and material queries")
+}
+
+fn csg_let(stmts: &mut Vec<Stmt>, value: Expr, ty: TyExpr) -> Ident {
+    let name = named(&format!("#csg_value_{}", value.id), value.span);
+    stmts.push(Stmt::Let { mutable: false, name: name.clone(), ty: Some(ty), value });
+    name
+}
+
 impl<'src> Parser<'src, '_> {
     fn cur(&self) -> Lex<'src> {
         self.tokens[self.at]
@@ -859,6 +897,7 @@ impl<'src> Parser<'src, '_> {
             match self.pop().text{"{"=>nested+=1,"}"=>nested-=1,_=>{}}
         }
         self.at=start;
+        let mut has_shape = false;
         while !self.eat("}") {
             if self.eat("map") {
                 let n = self.ident()?;
@@ -872,6 +911,13 @@ impl<'src> Parser<'src, '_> {
                 f.name.name = self.kind_helpers[&f.name.name].clone();
                 // Lift the lexically resolved declaration once. All passes use the same symbol.
                 self.module.items.push(Item::Fn(f));
+            } else if self.is("shape") {
+                let n = self.ident()?;
+                if queries.iter().any(|(q, _)| matches!(q, QueryKind::Trace | QueryKind::Material)) {
+                    return Err(shape_query_conflict(n.span));
+                }
+                queries.extend(self.shape_queries(&n, &space, &maps)?);
+                has_shape = true;
             } else {
                 let n = self.ident()?;
                 let q = match n.name.as_str() {
@@ -892,10 +938,13 @@ impl<'src> Parser<'src, '_> {
                             Code::E405,
                             n.span,
                             "unknown or unsupported kind query",
-                            "write trace, material, visible or surface",
+                            "write shape, trace, material, visible or surface",
                         ));
                     }
                 };
+                if has_shape && matches!(q, QueryKind::Trace | QueryKind::Material) {
+                    return Err(shape_query_conflict(n.span));
+                }
                 let mut ps = self.params()?;
                 let scalar = ty("f32", n.span);
                 let geo = |g| TyExpr::Geo(g, space.clone());
@@ -933,24 +982,12 @@ impl<'src> Parser<'src, '_> {
                         ],
                     });
                 }
-                let query_pos = self.at;
-                let mut pre = vec![];
                 self.maps.clear();
-                if matches!(q, QueryKind::Trace | QueryKind::Material) {
-                    for (name, formal, pos) in &maps {
-                        self.at = *pos;
-                        let mut m = self.map(name.clone())?;
-                        if let Stmt::Map { head, .. } = &mut m
-                            && matches!(&head.kind,ExprKind::Name(x) if x==&formal.name)
-                            && let Some(point) = ps.first()
-                        {
-                            head.kind = ExprKind::Name(point.name.name.clone());
-                        }
-                        self.maps.insert(name.name.clone());
-                        pre.push(m);
-                    }
-                }
-                self.at = query_pos;
+                let mut pre = if matches!(q, QueryKind::Trace | QueryKind::Material) {
+                    self.query_maps(&maps, ps.first())?
+                } else {
+                    vec![]
+                };
                 self.geometry = matches!(q, QueryKind::Trace | QueryKind::Surface);
                 let mut b = self.named_body(&n, true)?;
                 self.geometry = false;
@@ -992,6 +1029,343 @@ impl<'src> Parser<'src, '_> {
             fns,
         })
     }
+
+    fn query_maps(&mut self, maps: &[(Ident, Ident, usize)], point: Option<&Param>) -> Res<Vec<Stmt>> {
+        let body = self.at;
+        let mut stmts = Vec::with_capacity(maps.len());
+        for (name, formal, pos) in maps {
+            self.at = *pos;
+            let mut stmt = self.map(name.clone())?;
+            if let Stmt::Map { head, .. } = &mut stmt
+                && matches!(&head.kind, ExprKind::Name(x) if x == &formal.name)
+                && let Some(point) = point
+            {
+                head.kind = ExprKind::Name(point.name.name.clone());
+            }
+            self.maps.insert(name.name.clone());
+            stmts.push(stmt);
+        }
+        self.at = body;
+        Ok(stmts)
+    }
+
+    fn shape_queries(
+        &mut self, name: &Ident, space: &SpaceRef, maps: &[(Ident, Ident, usize)],
+    ) -> Res<[(QueryKind, FnDecl); 2]> {
+        let mut params = self.params()?;
+        let [point, normal] = params.as_mut_slice() else {
+            return Err(Diag::new(Code::E003, name.span, "shape takes two parameters", "write shape(q, n)"));
+        };
+        point.ty.get_or_insert_with(|| TyExpr::Geo(Geo::Pt, space.clone()));
+        normal.ty.get_or_insert_with(|| TyExpr::Geo(Geo::Norm, space.clone()));
+        if point.name.name == normal.name.name || point.name.name == "self" || normal.name.name == "self" {
+            return Err(Diag::new(Code::E003, name.span, "shape parameters must have distinct names", "write shape(q, n)"));
+        }
+        let body = self.at;
+        let start = self.cur().span;
+        let mut lower = |query, mut ps: Vec<Param>, ret, symbol| -> Res<_> {
+            self.at = body;
+            self.maps.clear();
+            self.locals = ps.iter().map(|p| p.name.name.clone()).collect();
+            self.trace_normal = (query == QueryKind::Trace).then(|| params[1].name.name.clone());
+            let mut stmts = self.query_maps(maps, params.first())?;
+            self.geometry = true;
+            let explicit = self.eat("=");
+            let block = self.eat("{");
+            if block {
+                self.seps();
+                while self.is("let") || self.is("map") {
+                    stmts.push(self.stmt()?);
+                    self.expect(";")?;
+                    self.seps();
+                }
+                self.eat("return");
+            } else if !explicit {
+                return self.err("= shape expression or a block");
+            }
+            let shape = self.shape_term()?;
+            if block {
+                self.seps();
+                self.expect("}")?;
+            }
+            self.geometry = false;
+            self.trace_normal = None;
+            let value = if query == QueryKind::Trace {
+                self.shape_distance(shape)
+            } else {
+                self.shape_material(shape, &mut stmts).1
+            };
+            stmts.push(Stmt::Return(Some(value), start));
+            ps.insert(0, Param { name: named("self", name.span), ty: None, default: None });
+            Ok((query, FnDecl {
+                comptime: false,
+                attrs: vec![],
+                name: named(symbol, name.span),
+                params: ps,
+                ret: Some(ret),
+                body: Block { stmts },
+                raw: None,
+            }))
+        };
+        let trace = lower(QueryKind::Trace, params[..1].to_vec(), TyExpr::Field(space.clone()), SHAPE_TRACE)?;
+        // Parsing again gives the second preamble and every distance read a fresh expression ID.
+        let material = lower(QueryKind::Material, params.clone(), ty("Bsdf", name.span), "material")?;
+        self.module.bodies.insert(name.span, start.to(self.tokens[self.at - 1].span));
+        self.maps.clear();
+        self.locals.clear();
+        Ok([trace, material])
+    }
+
+    fn group_end(&self, start: usize, open: &str, close: &str) -> Option<usize> {
+        let mut depth = 0;
+        for (i, token) in self.tokens.iter().enumerate().skip(start) {
+            if token.text == open {
+                depth += 1;
+            } else if token.text == close {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+        }
+        None
+    }
+
+    fn csg_head(&self) -> Option<(Csg, usize)> {
+        let op = match self.cur().text {
+            "union" | "smooth_union" => Csg::Union,
+            "intersect" => Csg::Intersect,
+            "subtract" => Csg::Subtract,
+            _ => return None,
+        };
+        let open = match self.tokens.get(self.at + 1)?.text {
+            "{" if !self.is("smooth_union") => self.at + 1,
+            "(" => self.group_end(self.at + 1, "(", ")")? + 1,
+            _ => return None,
+        };
+        if self.tokens.get(open)?.text != "{" {
+            return None;
+        }
+        if let Some(start) = self.before_block
+            && let Some(close) = self.group_end(open, "{", "}")
+            && matches!(self.tokens[close + 1].text, "else" | ";" | "}" | "")
+            && self.tokens[start..self.at].iter().fold(0, |depth, token| match token.text {
+                "(" | "[" | "{" => depth + 1,
+                ")" | "]" | "}" => depth - 1,
+                _ => depth,
+            }) == 0
+        {
+            // In `if union(k) { ... } else ...`, the braces belong to the if.
+            return None;
+        }
+        Some((op, open))
+    }
+
+    fn expr_before_block(&mut self) -> Res<Expr> {
+        let outer = self.before_block.replace(self.at);
+        let value = self.expr(0);
+        self.before_block = outer;
+        value
+    }
+
+    fn csg_parts<T>(&mut self, mut part: impl FnMut(&mut Self) -> Res<T>) -> Res<(Option<Expr>, Vec<T>, Span)> {
+        let start = self.pop().span;
+        let width = if self.eat("(") {
+            let value = self.expr(0)?;
+            self.expect(")")?;
+            Some(value)
+        } else {
+            None
+        };
+        self.expect("{")?;
+        self.seps();
+        let first = part(self)?;
+        self.expect(";")?;
+        self.seps();
+        let mut parts = vec![first, part(self)?];
+        while !self.is("}") {
+            self.expect(";")?;
+            self.seps();
+            if !self.is("}") {
+                parts.push(part(self)?);
+            }
+        }
+        Ok((width, parts, start.to(self.pop().span)))
+    }
+
+    fn shape_term(&mut self) -> Res<Shape> {
+        if let Some((op, open)) = self.csg_head()
+            && let Some(close) = self.group_end(open, "{", "}")
+            && matches!(self.tokens[close + 1].text, ";" | "}" | "")
+        {
+            let (width, parts, span) = self.csg_parts(Self::shape_term)?;
+            return Ok(Shape::Group { op, width, parts, span });
+        }
+        let distance = self.expr(0)?;
+        self.expect("with")?;
+        let geometry = std::mem::replace(&mut self.geometry, false);
+        let material = self.expr(0)?;
+        self.geometry = geometry;
+        Ok(Shape::Leaf { distance, material })
+    }
+
+    fn shape_distance(&mut self, shape: Shape) -> Expr {
+        match shape {
+            Shape::Leaf { distance, .. } => distance,
+            Shape::Group { op, width, parts, span } => {
+                let parts = parts.into_iter().map(|part| self.shape_distance(part)).collect();
+                self.csg_distance(op, width, parts, span)
+            }
+        }
+    }
+
+    fn shape_material(&mut self, shape: Shape, stmts: &mut Vec<Stmt>) -> (Expr, Expr) {
+        let (op, width, parts, span) = match shape {
+            Shape::Leaf { distance, material } => return (distance, material),
+            Shape::Group { op, width, parts, span } => (op, width, parts, span),
+        };
+        let k = width.map(|value| csg_let(stmts, value, ty("f32", span)));
+        let mut parts = parts.into_iter();
+        let (distance, mut material) = self.shape_material(parts.next().expect("first CSG term"), stmts);
+        let mut distance = self.csg_negate(distance, op.negate_for_min(true));
+        for part in parts {
+            let a = csg_let(stmts, distance, ty("f32", span));
+            let (rhs, next_material) = self.shape_material(part, stmts);
+            let rhs = self.csg_negate(rhs, op.negate_for_min(false));
+            let b = csg_let(stmts, rhs, ty("f32", span));
+            let [right, left] = [self.read(&b), self.read(&a)];
+            let choose_b = self.csg_binary(BinOp::Lt, right, left, span);
+            if let Some(k) = &k {
+                let overlap = self.csg_overlap(&a, &b, k, span);
+                let t = csg_let(stmts, overlap, ty("f32", span));
+                let one = self.num(1.0, true, span);
+                let overlap = self.read(&t);
+                let complement = self.csg_binary(BinOp::Sub, one, overlap, span);
+                let overlap = self.read(&t);
+                let weight = self.csg_builtin("select", [overlap, complement, choose_b], span);
+                material = self.csg_builtin("mix_bsdf", [material, next_material, weight], span);
+                distance = self.csg_smooth_min(&a, &b, k, &t, span);
+            } else {
+                material = self.csg_builtin("select", [material, next_material, choose_b], span);
+                let [a, b] = [self.read(&a), self.read(&b)];
+                distance = self.csg_builtin("min", [a, b], span);
+            }
+        }
+        (self.csg_negate(distance, !matches!(op, Csg::Union)), material)
+    }
+
+    fn csg_distance(&mut self, op: Csg, width: Option<Expr>, parts: Vec<Expr>, span: Span) -> Expr {
+        if let Some(width) = width {
+            let callee = self.csg_smooth_fn(parts.len(), span);
+            let args = parts.into_iter().enumerate().map(|(i, part)| self.csg_negate(part, op.negate_for_min(i == 0)))
+                .chain(std::iter::once(width)).collect::<Vec<_>>();
+            let distance = self.csg_call(callee, args, span);
+            return self.csg_negate(distance, !matches!(op, Csg::Union));
+        }
+        let builtin = if matches!(op, Csg::Union) { "min" } else { "max" };
+        let mut parts = parts.into_iter();
+        let first = parts.next().expect("first CSG term");
+        parts.fold(first, |left, right| {
+            let right = self.csg_negate(right, matches!(op, Csg::Subtract));
+            self.csg_builtin(builtin, [left, right], span)
+        })
+    }
+
+    fn csg_smooth_fn(&mut self, count: usize, span: Span) -> Ident {
+        let name = if count == 2 {
+            named(&format!("{CSG_SMIN_PREFIX}{}", span.file), span)
+        } else {
+            named(&format!("#csg_fold_{}_{count}", span.file), span)
+        };
+        if self.module.items.iter().any(|i| matches!(i, Item::Fn(f) if f.name.name == name.name)) {
+            return name;
+        }
+        let parts: Vec<_> = (0..count).map(|i| named(&format!("d{i}"), span)).collect();
+        let k = named("k", span);
+        let mut stmts = vec![];
+        let distance = if count == 2 {
+            let overlap = self.csg_overlap(&parts[0], &parts[1], &k, span);
+            let t = csg_let(&mut stmts, overlap, ty("f32", span));
+            self.csg_smooth_min(&parts[0], &parts[1], &k, &t, span)
+        } else {
+            let pair = self.csg_smooth_fn(2, span);
+            let first = self.read(&parts[0]);
+            parts[1..].iter().fold(first, |a, b| {
+                let [b, k] = [self.read(b), self.read(&k)];
+                self.csg_call(pair.clone(), [a, b, k], span)
+            })
+        };
+        stmts.push(Stmt::Return(Some(distance), span));
+        let params = parts.into_iter().chain([k]).map(|name| Param {
+            name,
+            ty: Some(ty("f32", span)),
+            default: None,
+        }).collect();
+        self.module.items.push(Item::Fn(FnDecl {
+            comptime: false,
+            attrs: vec![],
+            name: name.clone(),
+            params,
+            ret: Some(ty("f32", span)),
+            body: Block { stmts },
+            raw: None,
+        }));
+        name
+    }
+
+    // Half the normalized overlap. For k <= 0 the numerator is zero, giving hard CSG.
+    fn csg_overlap(&mut self, a: &Ident, b: &Ident, k: &Ident, span: Span) -> Expr {
+        let [a, b] = [self.read(a), self.read(b)];
+        let delta = self.csg_binary(BinOp::Sub, a, b, span);
+        let gap = self.csg_builtin("abs", [delta], span);
+        let width = self.read(k);
+        let overlap = self.csg_binary(BinOp::Sub, width, gap, span);
+        let zero = self.num(0.0, true, span);
+        let overlap = self.csg_builtin("max", [overlap, zero], span);
+        let [width, zero] = [self.read(k), self.num(0.0, true, span)];
+        let positive = self.csg_binary(BinOp::Gt, width, zero, span);
+        let [one, width] = [self.num(1.0, true, span), self.read(k)];
+        let denominator = self.csg_builtin("select", [one, width, positive], span);
+        let ratio = self.csg_binary(BinOp::Div, overlap, denominator, span);
+        let half = self.num(0.5, true, span);
+        self.csg_binary(BinOp::Mul, ratio, half, span)
+    }
+
+    fn csg_smooth_min(&mut self, a: &Ident, b: &Ident, k: &Ident, t: &Ident, span: Span) -> Expr {
+        let [a, b] = [self.read(a), self.read(b)];
+        let min = self.csg_builtin("min", [a, b], span);
+        let [k, overlap] = [self.read(k), self.read(t)];
+        let correction = self.csg_binary(BinOp::Mul, k, overlap, span);
+        let overlap = self.read(t);
+        let correction = self.csg_binary(BinOp::Mul, correction, overlap, span);
+        self.csg_binary(BinOp::Sub, min, correction, span)
+    }
+
+    fn read(&mut self, id: &Ident) -> Expr {
+        self.node(id.span, ExprKind::Name(id.name.clone()))
+    }
+
+    fn csg_negate(&mut self, value: Expr, negate: bool) -> Expr {
+        if negate {
+            self.node(value.span, ExprKind::Unary(UnOp::Neg, Box::new(value)))
+        } else {
+            value
+        }
+    }
+
+    fn csg_binary(&mut self, op: BinOp, a: Expr, b: Expr, span: Span) -> Expr {
+        self.node(span, ExprKind::Binary(op, Box::new(a), Box::new(b)))
+    }
+
+    fn csg_builtin(&mut self, name: &str, args: impl IntoIterator<Item = Expr>, span: Span) -> Expr {
+        self.csg_call(named(&format!("{CSG_BUILTIN_PREFIX}{name}"), span), args, span)
+    }
+
+    fn csg_call(&mut self, callee: Ident, args: impl IntoIterator<Item = Expr>, span: Span) -> Expr {
+        let args = args.into_iter().map(|value| Arg { name: None, value }).collect();
+        self.node(span, ExprKind::Call { callee, args })
+    }
+
     fn body_start(&mut self, name: &Ident) {
         let open = self.cur().span;
         self.module.bodies.insert(name.span, open);
@@ -1109,7 +1483,7 @@ impl<'src> Parser<'src, '_> {
         body
     }
     fn if_stmt(&mut self, value: bool) -> Res<Stmt> {
-        let cond = self.expr(0)?;
+        let cond = self.expr_before_block()?;
         let then = self.block(value)?;
         let otherwise = if self.eat("else") {
             Some(if self.eat("if") {
@@ -1193,7 +1567,7 @@ impl<'src> Parser<'src, '_> {
             }
             let lo = self.expr(0)?;
             self.expect("..")?;
-            let hi = self.expr(0)?;
+            let hi = self.expr_before_block()?;
             let body = self.loop_body(&var)?;
             return Ok(Stmt::For {
                 comptime: build,
@@ -1405,6 +1779,10 @@ impl<'src> Parser<'src, '_> {
 
     fn primary(&mut self) -> Res<Expr> {
         let span = self.cur().span;
+        if let Some((op, _)) = self.csg_head() {
+            let (width, parts, span) = self.csg_parts(|p| p.expr(0))?;
+            return Ok(self.csg_distance(op, width, parts, span));
+        }
         if self.cur().kind == Kind::String {
             let literal = self.pop();
             return Ok(self.node(span, ExprKind::String(literal.text.into())));
@@ -1436,11 +1814,14 @@ impl<'src> Parser<'src, '_> {
             let raw=RawWgsl { body: island.text.into(), references: vec![] };
             let name=named(&format!("#raw_{}_{}",span.file,span.lo),span);
             let args=params.iter().map(|prm|Arg{name:None,value:self.node(prm.name.span,ExprKind::Name(prm.name.name.clone()))}).collect();
-            self.module.items.push(Item::Fn(FnDecl{name:name.clone(),params,ret:Some(ret),body:Block{stmts:vec![]},raw:Some(raw),attrs:vec![],comptime:false}));
+            // Two generated queries can capture the same authored WGSL island.
+            if !self.module.items.iter().any(|i| matches!(i, Item::Fn(f) if f.name.name == name.name)) {
+                self.module.items.push(Item::Fn(FnDecl{name:name.clone(),params,ret:Some(ret),body:Block{stmts:vec![]},raw:Some(raw),attrs:vec![],comptime:false}));
+            }
             return Ok(self.node(span.to(end),ExprKind::Call{callee:name,args}));
         }
         if self.eat("if") {
-            let condition = Box::new(self.expr(0)?);
+            let condition = Box::new(self.expr_before_block()?);
             let then = self.expr_arm()?;
             self.expect("else")?;
             let otherwise = if self.is("if") {
@@ -1560,6 +1941,13 @@ impl<'src> Parser<'src, '_> {
             return Ok(self.node(span, ExprKind::Call { callee: n, args }));
         }
         if self.maps.contains(&n.name) && !self.is(".") {return Err(Diag::new(Code::E106,n.span,"a map is not a point","use its .p, .pt(...), .in(...) or .out(...) member"))}
+        // Keep the authored normal from resolving to a row column or a module constant in trace.
+        if self.trace_normal.as_deref() == Some(n.name.as_str())
+            && !self.locals.contains(&n.name)
+            && !self.maps.contains(&n.name)
+        {
+            return Ok(self.node(span, ExprKind::Name(format!("{SHAPE_NORMAL_PREFIX}{}", n.name))));
+        }
         if self.fields.contains(&n.name) && !self.locals.contains(&n.name) {
             let base = self.node(span, ExprKind::Name("self".into()));
             return Ok(self.node(span, ExprKind::Member(Box::new(base), n)));

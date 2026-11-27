@@ -167,6 +167,24 @@ impl Scalar for Iv {
     fn max(&self, o: &Iv) -> Iv {
         Iv::new(self.lo.max(o.lo), self.hi.max(o.hi), self.l.max(o.l))
     }
+    fn csg_smin(&self, b: &Iv, k: &Iv) -> Option<Iv> {
+        if !k.mag().is_finite() {
+            return Some(Iv::new(f64::NEG_INFINITY, f64::INFINITY, f64::INFINITY));
+        }
+        fn distance(a: f64, b: f64, k: f64) -> f64 {
+            let min = a.min(b);
+            if k <= 0.0 || !min.is_finite() {
+                return min;
+            }
+            let t = ((k - (a - b).abs()).max(0.0) / k) * 0.5;
+            min - (k * t) * t
+        }
+        // The partials in a and b are nonnegative and sum to 1. The partial in
+        // k is -t² (0 outside the blend), so its magnitude is at most 1/4.
+        // These bounds also hold across the continuous hard limit at k = 0.
+        let l = self.l.max(b.l) + if k.hi > 0.0 || !k.l.is_finite() { k.l * 0.25 } else { 0.0 };
+        Some(Iv::new(distance(self.lo, b.lo, k.hi), distance(self.hi, b.hi, k.lo), l))
+    }
     fn pow(&self, o: &Iv) -> Iv {
         match o.exact() {
             Some(k) if k >= 0.0 && k.fract() == 0.0 && k <= 16.0 => {
@@ -372,6 +390,9 @@ impl Scalar for TraceIv {
     }
     fn min(&self, o: &Self) -> Self { self.iv.min(&o.iv).into() }
     fn max(&self, o: &Self) -> Self { self.iv.max(&o.iv).into() }
+    fn csg_smin(&self, b: &Self, k: &Self) -> Option<Self> {
+        self.iv.csg_smin(&b.iv, &k.iv).map(Self::from)
+    }
     fn pow(&self, o: &Self) -> Self { self.iv.pow(&o.iv).into() }
     fn sqr(&self) -> Self { self.iv.sqr().into() }
     fn atan2(&self, x: &Self) -> Self { self.iv.atan2(&x.iv).into() }

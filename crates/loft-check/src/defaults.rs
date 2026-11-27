@@ -8,13 +8,16 @@ pub const ENV_DEFAULTS: [&str; 3] = ["DEFAULT_SUN_COLOR", "DEFAULT_ZENITH", "DEF
 pub fn schedule(modules: &mut Vec<Module>, next: &mut u32, recipe: Option<ScheduleDecl>, library: &[ScheduleDecl]) -> Res<()> {
     compose(modules, next, recipe, library)?;
     let worlds: std::collections::BTreeMap<_, _> = modules.iter().flat_map(|m| &m.items)
-        .filter_map(|item| match item {
-            Item::World(name, members) => Some((name.name.clone(), members.clone())),
-            _ => None,
+        .filter_map(|item| {
+            let Item::World(name, members) = item else { return None };
+            Some((name.name.clone(), members.clone()))
         }).collect();
-    let data_kinds = modules.iter().flat_map(|m| &m.items).filter_map(|item| match item {
-        Item::Kind(kind) if kind.queries.is_empty() && kind.name.name != "Mesh" => Some(kind.name.name.clone()),
-        _ => None,
+    let data_kinds = modules.iter().flat_map(|m| &m.items).filter_map(|item| {
+        if let Item::Kind(kind) = item && kind.queries.is_empty() && kind.name.name != "Mesh" {
+            Some(kind.name.name.clone())
+        } else {
+            None
+        }
     }).collect::<std::collections::BTreeSet<_>>();
     if let Some(s) = modules.iter_mut().flat_map(|m| &mut m.items).find_map(|i| {
         if let Item::Schedule(s) = i { Some(s) } else { None }

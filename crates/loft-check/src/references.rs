@@ -115,48 +115,52 @@ impl<'a> References<'a> {
 
     fn statements(&mut self, b: &'a Block, locals: &mut Vec<&'a str>) {
         for s in &b.stmts {
-            match s {
-                Stmt::Let { name, value, .. } => {
-                    self.expr(value, locals);
-                    locals.push(&name.name);
-                }
-                Stmt::Assign { target, value, .. } => {
-                    self.assigns = true;
-                    if self.row_reads.is_none() { self.expr(target, locals); }
-                    self.expr(value, locals);
-                }
-                Stmt::Map { name, head, stages, .. } => {
-                    self.expr(head, locals);
-                    for e in stages.iter().flat_map(|(_, args)| args) { self.expr(e, locals); }
-                    locals.push(&name.name);
-                }
-                Stmt::Return(v, _) => v.iter().for_each(|e| self.expr(e, locals)),
-                Stmt::If { cond, then, otherwise } => {
-                    self.expr(cond, locals);
-                    self.block(then, locals);
-                    otherwise.iter().for_each(|o| self.block(o, locals));
-                }
-                Stmt::Each { var, values, body, .. } => {
-                    for e in values { self.expr(e, locals); }
-                    locals.push(&var.name);
-                    self.block(body, locals);
-                    locals.pop();
-                }
-                Stmt::For { var, lo, hi, body, .. } => {
-                    self.expr(lo, locals);
-                    self.expr(hi, locals);
-                    locals.push(&var.name);
-                    self.block(body, locals);
-                    locals.pop();
-                }
-                Stmt::Emit { .. } if self.row_reads.is_some() => {}
-                Stmt::Emit { fields, bind, .. } => {
-                    for (_, e) in fields { self.expr(e, locals); }
-                    if let Some(n) = bind { locals.push(&n.name); }
-                }
-                Stmt::ImportTable { index, .. } => self.expr(index, locals),
-                Stmt::Expr(e) => self.expr(e, locals),
+            self.statement(s, locals);
+        }
+    }
+
+    pub(super) fn statement(&mut self, s: &'a Stmt, locals: &mut Vec<&'a str>) {
+        match s {
+            Stmt::Let { name, value, .. } => {
+                self.expr(value, locals);
+                locals.push(&name.name);
             }
+            Stmt::Assign { target, value, .. } => {
+                self.assigns = true;
+                if self.row_reads.is_none() { self.expr(target, locals); }
+                self.expr(value, locals);
+            }
+            Stmt::Map { name, head, stages, .. } => {
+                self.expr(head, locals);
+                for e in stages.iter().flat_map(|(_, args)| args) { self.expr(e, locals); }
+                locals.push(&name.name);
+            }
+            Stmt::Return(v, _) => v.iter().for_each(|e| self.expr(e, locals)),
+            Stmt::If { cond, then, otherwise } => {
+                self.expr(cond, locals);
+                self.block(then, locals);
+                otherwise.iter().for_each(|o| self.block(o, locals));
+            }
+            Stmt::Each { var, values, body, .. } => {
+                for e in values { self.expr(e, locals); }
+                locals.push(&var.name);
+                self.block(body, locals);
+                locals.pop();
+            }
+            Stmt::For { var, lo, hi, body, .. } => {
+                self.expr(lo, locals);
+                self.expr(hi, locals);
+                locals.push(&var.name);
+                self.block(body, locals);
+                locals.pop();
+            }
+            Stmt::Emit { .. } if self.row_reads.is_some() => {}
+            Stmt::Emit { fields, bind, .. } => {
+                for (_, e) in fields { self.expr(e, locals); }
+                if let Some(n) = bind { locals.push(&n.name); }
+            }
+            Stmt::ImportTable { index, .. } => self.expr(index, locals),
+            Stmt::Expr(e) => self.expr(e, locals),
         }
     }
 }

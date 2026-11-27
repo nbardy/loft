@@ -415,6 +415,10 @@ impl Scope<'_> {
 
     fn expr(&self, e: &mut Expr, locals: &[String]) -> Res<()> {
         match &mut e.kind {
+            ExprKind::Name(n) if n.starts_with(SHAPE_NORMAL_PREFIX) => {
+                return Err(Diag::new(Code::E003, e.span, "shape geometry reads the material normal",
+                    "use the normal in a material binding after `with`"));
+            }
             ExprKind::Name(n) if !locals.contains(n) => {
                 if let Some(key) = self.resolve(n, e.span, false)? {
                     *n = key;
@@ -677,6 +681,10 @@ impl Scope<'_> {
                 }
                 self.columns(&mut k.row)?;
                 for (_, f) in &mut k.queries {
+                    if f.name.name == SHAPE_TRACE {
+                        retain_trace_preamble(f);
+                        f.name.name = "trace".into();
+                    }
                     self.function(f)?;
                 }
             }
@@ -784,6 +792,27 @@ impl Scope<'_> {
     }
 }
 
+fn retain_trace_preamble(f: &mut FnDecl) {
+    // Shape preambles are copied before linking. Drop lets used only by a material
+    // leaf, so a shading-only binding never enters the distance query or its proof.
+    let mut used = HashSet::new();
+    f.body.stmts.reverse();
+    f.body.stmts.retain(|stmt| {
+        if let Stmt::Let { name, .. } = stmt && !used.remove(&name.name) {
+            return false;
+        }
+        // Maps also introduce a space and can be required by a type annotation.
+        if let Stmt::Map { name, .. } = stmt {
+            used.remove(&name.name);
+        }
+        let mut refs = crate::references::References::default();
+        refs.statement(stmt, &mut vec![]);
+        used.extend(refs.names.into_iter().map(|(name, _)| name.to_owned()));
+        true
+    });
+    f.body.stmts.reverse();
+}
+
 pub(super) fn link(graph: &Graph) -> Res<(Vec<Module>, u32)> {
     let linker = Linker::new(graph)?;
     let mut recipe = None;
@@ -794,9 +823,13 @@ pub(super) fn link(graph: &Graph) -> Res<(Vec<Module>, u32)> {
         let mut module = node.module.clone();
         linker.scope(id)?.rewrite(&mut module)?;
         // Schedule functions from any module, the scene's own included, are inlined where they are called.
-        module.items.retain(|item| match item {
-            Item::Schedule(s) if !s.params.is_empty() => { library.push(s.clone()); false }
-            _ => true,
+        module.items.retain(|item| {
+            if let Item::Schedule(s) = item && !s.params.is_empty() {
+                library.push(s.clone());
+                false
+            } else {
+                true
+            }
         });
         if id == graph.entry {
             for item in &mut module.items {
@@ -819,7 +852,9 @@ pub(super) fn link(graph: &Graph) -> Res<(Vec<Module>, u32)> {
                     names.retain(|n| !shared_space(&n.name));
                     !names.is_empty()
                 }
-                _ => true,
+                Item::Use(_) | Item::Struct(..) | Item::TypeAlias(..) | Item::Const(_) | Item::Fn(_)
+                | Item::Kind(_) | Item::Scan(_) | Item::Law(_) | Item::Kernel(_) | Item::Check(_)
+                | Item::Target(_) | Item::World(..) | Item::Bake(_) => true,
             });
         }
         // Stable ABI order is separate from the traversal and diagnostic file IDs.

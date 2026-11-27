@@ -41,10 +41,15 @@ var_param:   LIDENT ":" type_expr ("in" expr ".." expr)?
 col_list:    col ("," col)* ","?
 col:         LIDENT ":" type_expr range_ref? ("=" expr)?
 range_ref:   "in" expr ".." expr | (">" | ">=") expr
-kind_item:   map_decl | query_decl | fn_decl
+kind_item:   map_decl | query_decl | shape_decl | fn_decl
 map_decl:    "map" LIDENT "(" LIDENT ")" "=" expr
 query_decl:  QUERY_NAME "(" params? ")" fn_body
            | "surface" "(" params? ")" "grid" GRID_DIM fn_body
+shape_decl:  "shape" "(" param "," param ","? ")" ("=" shape_term | "="? shape_block)
+shape_block: "{" _NL* (shape_preamble _sep)* "return"? shape_term _sep? "}"
+shape_preamble: "let" LIDENT (":" type_expr)? "=" expr | "map" LIDENT "=" expr
+shape_term:  expr "with" expr
+           | csg_head "{" _NL* shape_term _sep shape_term (_sep shape_term)* _sep? "}"
 
 law_decl:    "law" LIDENT "(" params ")" "nondet"? "writes" write_set block
 write_set:   LIDENT ("." "{" ident_list "}")?
@@ -120,6 +125,7 @@ unary_expr:  ("-" | "!") unary_expr | postfix_expr
 postfix_expr: primary ( "." LIDENT | "(" call_args? ")" | "[" expr "]" | "'" )*
 
 primary:     unit_number | NUMBER | STRING | "true" | "false" | name_ref
+           | csg_head "{" _NL* expr _sep expr (_sep expr)* _sep? "}"
            | "(" expr ")"
            | "[" expr_list? "]" ("@" name_ref)?
            | ("v3" | "p3") "(" expr_list ")" "@" name_ref
@@ -130,6 +136,7 @@ primary:     unit_number | NUMBER | STRING | "true" | "false" | name_ref
            | "wgsl" "(" params? ")" "->" type_expr RAW_WGSL_BLOCK
 
 match_case:  "-"? MATCH_INT "=>" _NL? expr
+csg_head:    ("union" | "intersect" | "subtract") ("(" expr ")")? | "smooth_union" "(" expr ")"
 MATCH_INT:   /0x[0-9a-fA-F]+|[0-9]+[ui]?/
 
 // mix_bsdf(a, b, t) uses ordinary call syntax; its arguments are checked as Bsdf, Bsdf, f.

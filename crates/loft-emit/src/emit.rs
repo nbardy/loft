@@ -17,7 +17,7 @@ pub use thin::segment_arguments;
 mod lighting;
 pub mod shade_tiles;
 mod column;
-use material_shape::{Combine, Shape, fn_shape, is_bsdf_select, is_lobe, shape_of};
+use material_shape::{Combine, Shape, fn_shape, is_bsdf_mix, is_bsdf_select, is_lobe, shape_of};
 use loft_parse::ast::*;
 use loft_check::program::{abi, Draw};
 use loft_ir::{Code, Diag, Res};
@@ -76,7 +76,12 @@ fn member_name(n: &str) -> String {
     if n == "emit" { "r_emit".into() } else { n.into() }
 }
 
-pub fn wgsl_name(n: &str) -> String { format!("loft_local_{n}") }
+pub fn wgsl_name(n: &str) -> String {
+    match n.strip_prefix('#') {
+        Some(internal) => format!("loft_private_{internal}"),
+        None => format!("loft_local_{n}"),
+    }
+}
 fn map_symbol(n: &str) -> String { format!("loft_map_{}_{}", n.len(), n) }
 
 fn f32_lit(v: f64) -> String {
@@ -385,7 +390,7 @@ impl<'p, 'a> Emitter<'p, 'a> {
                 wa.push(format!("select(0.0, 1.0, {cond})"));
                 (Shape::join(sa, sb, Combine::Select), la, wa)
             }
-            ExprKind::Call { callee, args } if callee.name == "mix_bsdf" => {
+            ExprKind::Call { callee, args } if is_bsdf_mix(&callee.name) => {
                 let [a, b, w] = args.as_slice() else { unreachable!("checked mix_bsdf arity") };
                 let ((sa, mut la, mut wa), (sb, lb, wb)) = (self.bsdf_fields(&a.value), self.bsdf_fields(&b.value));
                 la.extend(lb);
@@ -492,7 +497,7 @@ impl<'p, 'a> Emitter<'p, 'a> {
         }
         // A built Bsdf value is the struct of its lobes' bound arguments, then its mix weights (material_shape).
         if *self.ty_of(e) == Ty::Bsdf && (matches!(&e.kind, ExprKind::Binary(BinOp::Add, ..))
-            || matches!(&e.kind, ExprKind::Call { callee, .. } if callee.name == "mix_bsdf" || is_bsdf_select(self.p, &callee.name) || is_lobe(self.p, &callee.name))) {
+            || matches!(&e.kind, ExprKind::Call { callee, .. } if is_bsdf_mix(&callee.name) || is_bsdf_select(self.p, &callee.name) || is_lobe(self.p, &callee.name))) {
             let (shape, mut fields, weights) = self.bsdf_fields(e);
             fields.extend(weights);
             return format!("{}({})", self.bsdf_struct(&shape), fields.join(", "));
@@ -727,7 +732,7 @@ impl<'p, 'a> Emitter<'p, 'a> {
                     let steps = if a.len() == 5 { a[3].as_str() } else { "24u" };
                     return format!("loft_authored_volume({}, {}, {}, {steps}, {})", a[0], a[1], a[2], a.last().unwrap());
                 }
-                let name = callee.name.as_str();
+                let name = builtin_name(&callee.name);
                 if matches!(name, "held" | "missed") {
                     let status = if name == "held" { 1 } else { 2 };
                     return format!("CheckValue({status}u, 0u, {})", a[0]);

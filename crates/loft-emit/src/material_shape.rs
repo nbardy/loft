@@ -6,7 +6,7 @@
 //! the kind's material struct is `Bsdf`, and only the material's shape is ever evaluated.
 use loft_check::Prog;
 use loft_ir::{Code, Diag, Res};
-use loft_parse::ast::{BinOp, Block, Expr, ExprKind, FnDecl, Stmt, TyExpr};
+use loft_parse::ast::{BinOp, Block, Expr, ExprKind, FnDecl, Stmt, TyExpr, builtin_name};
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
@@ -125,7 +125,11 @@ impl Shape {
 }
 
 pub(super) fn is_bsdf_select(p: &Prog, name: &str) -> bool {
-    matches!(name, "select" | "loft_conditional") && !p.fns.contains_key(name)
+    matches!(builtin_name(name), "select" | "loft_conditional") && !p.fns.contains_key(name)
+}
+
+pub(super) fn is_bsdf_mix(name: &str) -> bool {
+    builtin_name(name) == "mix_bsdf"
 }
 
 pub(super) fn is_lobe(p: &Prog, name: &str) -> bool {
@@ -145,10 +149,10 @@ fn no_layout(e: &Expr) -> Diag {
 pub(super) fn shape_of(p: &Prog, e: &Expr, local: &dyn Fn(&str) -> Option<Shape>, stack: &mut BTreeSet<String>) -> Res<Shape> {
     match &e.kind {
         ExprKind::Binary(BinOp::Add, a, b) => Ok(Shape::join(shape_of(p, a, local, stack)?, shape_of(p, b, local, stack)?, Combine::Layer)),
-        ExprKind::Call { callee, args } if callee.name == "mix_bsdf" || is_bsdf_select(p, &callee.name) => {
+        ExprKind::Call { callee, args } if is_bsdf_mix(&callee.name) || is_bsdf_select(p, &callee.name) => {
             let [a, b, _] = args.as_slice() else { return Err(no_layout(e)) };
             Ok(Shape::join(shape_of(p, &a.value, local, stack)?, shape_of(p, &b.value, local, stack)?,
-                if callee.name == "mix_bsdf" { Combine::Mix } else { Combine::Select }))
+                if is_bsdf_mix(&callee.name) { Combine::Mix } else { Combine::Select }))
         }
         ExprKind::Call { callee, args } if is_lobe(p, &callee.name) => Ok(Shape::lobe(&callee.name, args.len())),
         ExprKind::Call { callee, .. } => match p.fns.get(callee.name.as_str()) {
@@ -187,7 +191,7 @@ pub(super) fn fn_shape(p: &Prog, f: &FnDecl, stack: &mut BTreeSet<String>) -> Re
 /// is one only if it resolves, since `a + b` may be arithmetic.
 fn let_shape(p: &Prog, e: &Expr, env: &[(String, Option<Shape>)], stack: &mut BTreeSet<String>) -> Res<Option<Shape>> {
     let local = |n: &str| env.iter().rev().find(|(name, _)| name == n).and_then(|(_, s)| s.clone());
-    let bsdf_call = matches!(&e.kind, ExprKind::Call { callee, .. } if callee.name == "mix_bsdf" || is_lobe(p, &callee.name)
+    let bsdf_call = matches!(&e.kind, ExprKind::Call { callee, .. } if is_bsdf_mix(&callee.name) || is_lobe(p, &callee.name)
         || p.fns.get(callee.name.as_str()).is_some_and(|f| returns_bsdf(f)));
     if bsdf_call {
         return shape_of(p, e, &local, stack).map(Some);
