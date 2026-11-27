@@ -11,6 +11,13 @@ pub struct Ident {
     pub span: Span,
 }
 
+impl Ident {
+    /// The parser uses the `..` token as a label; it cannot collide with an authored identifier.
+    pub fn is_spread(&self) -> bool {
+        self.name == ".."
+    }
+}
+
 #[derive(serde::Serialize, Clone, Debug, Default)]
 pub struct Module {
     /// Dimensions (length, time, mass, angle) on source types and literals. Their GPU representation is f32.
@@ -352,7 +359,8 @@ pub enum Stmt {
     If { cond: Expr, then: Block, otherwise: Option<Block> },
     Each { var: Ident, values: Vec<Expr>, body: Block, span: Span },
     For { comptime: bool, var: Ident, lo: Expr, hi: Expr, body: Block, span: Span },
-    /// `emit K(f: e, ...)`, or `let b = emit K(...)` binding the new row's id.
+    /// `emit K(f: e, ..base)`, or `let b = emit K(...)` binding the new row's id.
+    /// Trailing spread operands have the `..` label in `fields`.
     Emit { kind: Ident, fields: Vec<(Ident, Expr)>, span: Span, bind: Option<Ident> },
     ImportTable { kind: Ident, path: String, index: Expr, span: Span },
     Expr(Expr),
@@ -422,6 +430,12 @@ pub enum ExprKind {
 pub struct Arg {
     pub name: Option<Ident>,
     pub value: Expr,
+}
+
+impl Arg {
+    pub fn is_spread(&self) -> bool {
+        self.name.as_ref().is_some_and(Ident::is_spread)
+    }
 }
 
 #[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]

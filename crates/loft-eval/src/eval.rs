@@ -4,6 +4,7 @@
 
 use crate::Prog;
 use loft_builtins::{Builtin, lookup, spec};
+use loft_check::check::{Argument, ParameterList, bind_arguments, struct_fields};
 use loft_check::quant::Quant;
 use loft_parse::ast::*;
 use loft_ir::{Code, Diag, Res, Span};
@@ -182,6 +183,7 @@ pub enum Val<S> {
     U(u32),
     I(i32),
     X(Rigid),
+    /// A (table, row) handle. The reserved record table holds stage-0 struct values.
     Row(usize, usize),
     /// `m.to_parent` (true) or `m.from_parent` (false), applied by `*`.
     MapRef(String, bool),
@@ -267,6 +269,10 @@ enum Flow<S> {
 /// Rows emitted at stage 0, per kind (declaration order).
 pub type Tables = Vec<Vec<Vec<RowVal>>>;
 
+// Ordinary table handles may also name snapshots. Keep struct values separate from
+// both so an authored constructor never changes the emitted tables or their indices.
+const RECORD_TABLE: usize = usize::MAX;
+
 pub struct Eval<'p, 'a, S> {
     pub p: &'p Prog<'a>,
     pub types: &'p [Ty],
@@ -274,6 +280,7 @@ pub struct Eval<'p, 'a, S> {
     pub overrides: &'p [(String, f64)],
     /// Names borrow the source: no allocation per binding.
     evaluating_defaults: Vec<u32>,
+    records: Vec<Vec<Val<S>>>,
     env: Vec<(&'a str, Slot<S>)>,
     /// The first expression that made a Lipschitz bound unbounded: where, and why.
     pub cause: Option<(Span, String)>,
@@ -305,7 +312,7 @@ fn norm<S: Scalar>(v: &[S]) -> f64 {
 
 impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
     pub fn new(p: &'p Prog<'a>, types: &'p [Ty], tables: Tables, overrides: &'p [(String, f64)]) -> Self {
-        Eval { p, types, tables, overrides, evaluating_defaults: vec![], env: vec![], cause: None, steps: 0, vector_bound_changed: false, time:S::frame_time(), luts: &[], source: None, imports: Default::default(), forked: None, views: Default::default(), snapshots: vec![] }
+        Eval { p, types, tables, overrides, evaluating_defaults: vec![], records: vec![], env: vec![], cause: None, steps: 0, vector_bound_changed: false, time:S::frame_time(), luts: &[], source: None, imports: Default::default(), forked: None, views: Default::default(), snapshots: vec![] }
     }
 
     /// Binds a name for the expressions evaluated next (a scan's parameter); `unbind` drops the latest.
@@ -559,17 +566,27 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
             Stmt::Emit { kind, fields, bind, .. } => {
                 let k = self.p.kind_index(&kind.name);
                 let decl = self.p.kinds[kind.name.as_str()];
+                let (fields, spreads) = fields.split_at(fields.partition_point(|(name, _)| !name.is_spread()));
+                // Evaluate each spread once, even when it supplies several columns.
+                let spreads = spreads.iter().map(|(_, e)| {
+                    let columns = struct_fields(self.p, self.ty(e), e.span)?;
+                    Ok((e.span, columns, self.expr(e)?))
+                }).collect::<Res<Vec<_>>>()?;
                 let mut row = vec![];
                 for rf in &decl.row {
                     let supplied = fields.iter().find(|(f, _)| f.name == rf.name.name);
-                    let (e, v) = if let Some((_, e)) = supplied {
-                        (e, self.expr(e)?)
+                    let (span, v) = if let Some((_, e)) = supplied {
+                        (e.span, self.expr(e)?)
+                    } else if let Some((span, value, field)) = spreads.iter().find_map(|(span, cols, value)| {
+                        cols.iter().position(|f| f.name.name == rf.name.name).map(|i| (*span, value, i))
+                    }) {
+                        (span, self.record_field(value, field, span)?)
                     } else {
                         let e = rf.default.as_ref().expect("checked required field");
-                        (e, self.module_expr(e)?)
+                        (e.span, self.module_expr(e)?)
                     };
-                    let v=concrete(&v,e.span)?;
-                    if let Some(range)=&rf.range {self.validate_range(&rf.name,range,crate::as_f32(v.clone(),e.span)?,e.span)?;}
+                    let v=concrete(&v,span)?;
+                    if let Some(range)=&rf.range {self.validate_range(&rf.name,range,crate::as_f32(v.clone(),span)?,span)?;}
                     row.push(v);
                 }
                 if let Some(n)=bind{self.bind(&n.name,Val::U(self.tables[k].len() as u32));}
@@ -588,6 +605,40 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
         let result = self.expr(e);
         self.env = saved;
         result
+    }
+
+    fn record_field(&self, value: &Val<S>, field: usize, span: Span) -> Res<Val<S>> {
+        if let Val::Row(RECORD_TABLE, row) = value {
+            return Ok(self.records[*row][field].clone());
+        }
+        Err(Diag::new(Code::E003, span, "expected a build-time struct value", "construct a struct in build code"))
+    }
+
+    fn bound_arguments(
+        &mut self,
+        parameters: ParameterList<'a>,
+        args: &'a [Arg],
+        values: Vec<Val<S>>,
+        span: Span,
+    ) -> Res<Vec<Val<S>>> {
+        let bindings = bind_arguments(parameters, args, span, |i| {
+            let e = &args[i].value;
+            struct_fields(self.p, self.ty(e), e.span)
+        })?;
+        bindings.into_iter().map(|binding| match binding {
+            Argument::Supplied(i) => Ok(values[i].clone()),
+            Argument::Spread { argument, field } => self.record_field(&values[argument], field, args[argument].value.span),
+            Argument::Default(name, default) => {
+                if self.evaluating_defaults.contains(&default.id) {
+                    return Err(Diag::new(Code::E403, default.span, format!("cyclic default for `{}`", name.name),
+                        "supply the argument explicitly or remove the recursive default"));
+                }
+                self.evaluating_defaults.push(default.id);
+                let value = self.module_expr(default);
+                self.evaluating_defaults.pop();
+                value
+            }
+        }).collect()
     }
 
     pub fn validate_range(&mut self,name:&Ident,r:&'a RowRange,x:f32,sp:Span)->Res<()>{
@@ -856,6 +907,11 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                 }
                 let b = self.expr(base)?;
                 match b {
+                    Val::Row(RECORD_TABLE, row) => {
+                        let fields = struct_fields(self.p, self.ty(base), m.span)?;
+                        let field = fields.iter().position(|f| f.name.name == m.name).expect("checked struct field");
+                        Ok(self.records[row][field].clone())
+                    }
                     Val::Row(k, r) => {
                         let kinds = self.p.kind_order.len();
                         let kind = if k < kinds { k } else { self.snapshots[k - kinds] };
@@ -951,8 +1007,21 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
             }
             ExprKind::Call { callee, args } => {
                 let name = callee.name.as_str();
-                let builtin = lookup(builtin_name(name)).map(|spec| spec.id);
+                if let Some((_, fields)) = self.p.structs.get(name).copied() {
+                    let values = args.iter().map(|a| self.expr(&a.value)).collect::<Res<Vec<_>>>()?;
+                    let values = self.bound_arguments(ParameterList::Struct(fields), args, values, e.span)?;
+                    for (field, value) in fields.iter().zip(&values) {
+                        if let Some(range) = &field.range {
+                            self.validate_range(&field.name, range, crate::as_f32(concrete(value, e.span)?, e.span)?, e.span)?;
+                        }
+                    }
+                    let row = self.records.len();
+                    self.records.push(values);
+                    return Ok(Val::Row(RECORD_TABLE, row));
+                }
                 let function = self.p.fns.get(name).copied();
+                let named = args.iter().any(|a| a.name.is_some());
+                let builtin = lookup(builtin_name(name)).filter(|_| function.is_none() || !named).map(|spec| spec.id);
                 if builtin == Some(Builtin::Conditional) && let Val::B(Truth::Known(b))=self.expr(&args[2].value)? {
                     return self.expr(&args[usize::from(b)].value);
                 }
@@ -989,21 +1058,8 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                     if f.attrs.iter().any(|a| a.name.name == "lobe") {
                         return Ok(Val::Bsdf(vec![Layer::Lobe(callee.name.clone(), vals)]));
                     }
-                    if f.comptime && (args.len() != f.params.len() || args.iter().any(|a| a.name.is_some())) {
-                        use loft_check::check::{build_arguments, BuildArgument};
-                        let bound = build_arguments(f, args, e.span)?.into_iter().map(|slot| match slot {
-                            BuildArgument::Supplied(i) => Ok(vals[i].clone()),
-                            BuildArgument::Default(prm, default) => {
-                                if self.evaluating_defaults.contains(&default.id) {
-                                    return Err(Diag::new(Code::E403, default.span, format!("cyclic default for `{}`", prm.name.name),
-                                        "supply the argument explicitly or remove the recursive default"));
-                                }
-                                self.evaluating_defaults.push(default.id);
-                                let value = self.module_expr(default);
-                                self.evaluating_defaults.pop();
-                                value
-                            }
-                        }).collect::<Res<_>>()?;
+                    if (f.comptime && args.len() != f.params.len()) || named {
+                        let bound = self.bound_arguments(ParameterList::Function(f), args, vals, e.span)?;
                         return self.call_fn(f, bound, e.span);
                     }
                     return self.call_fn(f, vals, e.span);

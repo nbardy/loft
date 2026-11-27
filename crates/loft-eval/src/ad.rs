@@ -277,6 +277,10 @@ impl Ad<'_> {
     }
 
     fn d_call(&mut self, f: &str, args: &[Arg], sp: Span) -> Res<Option<Expr>> {
+        if let Some(arg) = args.iter().find(|arg| arg.is_spread()) {
+            return Err(Diag::new(Code::E003, arg.value.span, "record spreads run at build time",
+                "pass the differentiated function's arguments by position"));
+        }
         let a: Vec<&Expr> = args.iter().map(|a| &a.value).collect();
         let ds: Vec<Option<Expr>> = a.iter().map(|x| self.d(x)).collect::<Res<_>>()?;
         if ds.iter().all(Option::is_none) {

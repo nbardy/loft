@@ -728,6 +728,12 @@ impl Scope<'_> {
                         self.args(args, &params)?;
                     }
                     if let Some(resources) = &mut pass.resources {
+                        if let [Stmt::Expr(Expr { kind: ExprKind::Call { args, .. }, .. })] = resources.body.stmts.as_slice()
+                            && let Some(arg) = args.iter().find(|arg| arg.is_spread())
+                        {
+                            return Err(Diag::new(Code::E003, arg.value.span, "a pass operation cannot take a record spread",
+                                "give the dispatch or draw arguments directly"));
+                        }
                         for texture in resources.reads.iter_mut().filter(|t| !params.contains(&t.name)) {
                             self.ident(texture)?;
                         }

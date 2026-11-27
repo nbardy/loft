@@ -1451,9 +1451,19 @@ impl<'src> Parser<'src, '_> {
     fn fields(&mut self, end: &str) -> Res<Vec<(Ident, Expr)>> {
         self.seps();
         let mut fs = vec![];
+        let mut spreading = false;
         while !self.eat(end) {
-            let n = self.ident()?;
-            self.expect(":")?;
+            let n = if end == ")" && self.is("..") {
+                spreading = true;
+                named("..", self.pop().span)
+            } else {
+                if spreading {
+                    return self.err("another spread or the end of the argument list");
+                }
+                let n = self.ident()?;
+                self.expect(":")?;
+                n
+            };
             fs.push((n, self.expr(0)?));
             if !self.eat(",") && !self.is(";") && !self.is(end) {
                 return self.err("a field separator");
@@ -1556,7 +1566,7 @@ impl<'src> Parser<'src, '_> {
             let var = self.ident()?;
             self.expect("in")?;
             if build && self.eat("[") {
-                let values = self.list("]")?.into_iter().map(|arg| arg.value).collect();
+                let values = self.list("]", false)?.into_iter().map(|arg| arg.value).collect();
                 let body = self.loop_body(&var)?;
                 return Ok(Stmt::Each {
                     var,
@@ -1611,12 +1621,18 @@ impl<'src> Parser<'src, '_> {
     }
     fn args(&mut self) -> Res<Vec<Arg>> {
         self.expect("(")?;
-        self.list(")")
+        self.list(")", false)
     }
-    fn list(&mut self, end: &str) -> Res<Vec<Arg>> {
+    fn list(&mut self, end: &str, allow_spreads: bool) -> Res<Vec<Arg>> {
         let mut a = vec![];
+        let mut spreading = false;
         while !self.eat(end) {
-            let name = if self.tokens.get(self.at + 1).is_some_and(|t| t.text == ":") {
+            let name = if allow_spreads && self.is("..") {
+                spreading = true;
+                Some(named("..", self.pop().span))
+            } else if spreading {
+                return self.err("another spread or the end of the argument list");
+            } else if self.tokens.get(self.at + 1).is_some_and(|t| t.text == ":") {
                 let n = self.ident()?;
                 self.expect(":")?;
                 Some(n)
@@ -1840,7 +1856,7 @@ impl<'src> Parser<'src, '_> {
             return Ok(e);
         }
         if self.eat("[") {
-            let args = self.list("]")?;
+            let args = self.list("]", false)?;
             let ty = if self.eat("@") {
                 TyExpr::Geo(Geo::Pt, self.space()?)
             } else {
@@ -1880,7 +1896,8 @@ impl<'src> Parser<'src, '_> {
             self.derivatives.push((f, x));
         }
         if self.is("(") {
-            let mut args = self.args()?;
+            self.expect("(")?;
+            let mut args = self.list(")", true)?;
             if matches!(n.name.as_str(), "p3" | "v3") && self.eat("@") {
                 if args.is_empty() || args.iter().any(|arg| arg.name.is_some()) {
                     return self.err("positional point or vector components");
@@ -1912,6 +1929,9 @@ impl<'src> Parser<'src, '_> {
                 return Ok(self.node(span, ExprKind::Call { callee: n, args }));
             }
             if matches!(n.name.as_str(), "rgb" | "v2" | "v3" | "v4") {
+                if let Some(arg) = args.iter().find(|arg| arg.is_spread()) {
+                    return Err(Diag::new(Code::E003, arg.value.span, "vector constructors take components", "pass the components by position"));
+                }
                 let target = match n.name.as_str() {
                     "v2" => "vec2f",
                     "v4" => "vec4f",
@@ -1931,7 +1951,7 @@ impl<'src> Parser<'src, '_> {
                 "bit_and" => Some(BinOp::BitAnd),
                 _ => None,
             } {
-                if args.len() != 2 {
+                if args.len() != 2 || args.iter().any(Arg::is_spread) {
                     return self.err("two integer operands");
                 }
                 let rhs = args.pop().unwrap().value;
