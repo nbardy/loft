@@ -271,6 +271,14 @@ struct MaterialExtensions {
     transmission: Transmission,
     #[serde(default, rename = "KHR_materials_ior")]
     ior: Ior,
+    #[serde(default, rename = "KHR_materials_emissive_strength")]
+    emissive_strength: EmissiveStrength,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct EmissiveStrength {
+    emissive_strength: Option<f32>,
 }
 
 #[derive(Default, Deserialize)]
@@ -314,7 +322,10 @@ impl Material {
             clearcoat_roughness: self.extensions.clearcoat.clearcoat_roughness_factor,
             transmission: self.extensions.transmission.transmission_factor,
             ior: self.extensions.ior.ior.unwrap_or(1.5),
-            emissive: self.emissive_factor.unwrap_or([0.; 3]),
+            emissive: {
+                let s = self.extensions.emissive_strength.emissive_strength.unwrap_or(1.0);
+                self.emissive_factor.unwrap_or([0.; 3]).map(|v| v * s)
+            },
             alpha_mode: match self.alpha_mode.as_deref() {
                 None | Some("OPAQUE") => AlphaMode::Opaque,
                 Some("MASK") => AlphaMode::Mask,

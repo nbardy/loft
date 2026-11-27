@@ -116,10 +116,12 @@ fn reflection_sample(p: vec3f, size: vec2u) -> RaySample {
 fn march_reflection(origin: vec3f, dir: vec3f, roughness: f32) -> vec3f {
     if roughness >= 0.72 { return vec3f(0.0); }
     let size = textureDimensions(SceneDepth);
+    let start_sample = reflection_sample(origin, size);
+    let start_pixel = to_pixel(start_sample.uv, size);
     var previous_t = 0.0;
-    var previous_gap = reflection_sample(origin, size).gap;
+    var previous_gap = -1e-4;
     for (var i = 1; i <= 32; i++) {
-        let t = 0.12 + 0.055 * f32(i * i);
+        let t = 0.14 + 0.055 * f32(i * i);
         var hit = reflection_sample(origin + dir * t, size);
         if !hit.valid { break; }
         if previous_gap < 0.0 && hit.gap >= 0.0 {
@@ -135,14 +137,13 @@ fn march_reflection(origin: vec3f, dir: vec3f, roughness: f32) -> vec3f {
                     low = mid;
                 }
             }
-            let thickness = 0.13 + 0.014 * high;
-            if hit.gap <= thickness {
+            let thickness = 0.14 + 0.014 * high;
+            if hit.gap <= thickness && any(to_pixel(hit.uv, size) != start_pixel) {
                 let edge = min(hit.uv, 1.0 - hit.uv);
                 let fade = smoothstep(0.0, 0.10, min(edge.x, edge.y));
                 return vec3f(hit.uv, fade * (1.0 - smoothstep(0.28, 0.72, roughness)) *
                     (1.0 - smoothstep(42.0, 57.0, high)));
             }
-            break; // A depth discontinuity falls back to the environment.
         }
         previous_t = t;
         previous_gap = hit.gap;
@@ -170,7 +171,7 @@ fn material_at(p: vec2i) -> Material {
 }
 
 fn sun_visibility(world: vec3f, n: vec3f, sun_dir: vec3f) -> f32 {
-    let light = PbrFrame[0].light_view_proj * vec4f(world, 1.0);
+    let light = PbrFrame[0].light_view_proj * vec4f(world + n * 0.025, 1.0);
     if light.w <= 0.0 { return 1.0; }
     let ndc = light.xyz / light.w;
     let uv = ndc_uv(ndc.xy);
@@ -179,7 +180,7 @@ fn sun_visibility(world: vec3f, n: vec3f, sun_dir: vec3f) -> f32 {
     }
     let size = textureDimensions(PbrShadowMap);
     let p = to_pixel(uv, size);
-    let bias = mix(0.0015, 0.00025, max(dot(n, sun_dir), 0.0));
+    let bias = mix(0.00045, 0.00008, max(dot(n, sun_dir), 0.0));
     var light_sum = 0.0;
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {

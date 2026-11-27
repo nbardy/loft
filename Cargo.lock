@@ -618,10 +618,10 @@ dependencies = [
  "loft-format",
  "loft-ir",
  "loft-std",
- "loft-wgpu",
  "naga",
  "pollster",
  "wgpu",
+ "wgpu-naga-bridge",
 ]
 
 [[package]]
@@ -666,24 +666,12 @@ version = "0.2.0"
 dependencies = [
  "loft-gltf",
  "loft-native",
- "loft-wgpu",
+ "loft-runner",
  "png",
  "pollster",
  "serde",
  "serde_json",
  "wgpu",
-]
-
-[[package]]
-name = "loft-wgpu"
-version = "0.2.0"
-dependencies = [
- "loft-format",
- "loft-ir",
- "loft-std",
- "naga",
- "wgpu",
- "wgpu-naga-bridge",
 ]
 
 [[package]]

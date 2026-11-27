@@ -155,20 +155,36 @@ impl Track {
             data.split_once('\n').map_or("", |(_, rest)| rest)
         } else { data };
         for (i, line) in data.lines().enumerate().filter(|(_, l)| !l.trim().is_empty()) {
-            let row = if csv { parse_csv(line) } else {
-                serde_json::from_str(line).map_err(|e| e.to_string())
+            let trimmed = line.trim_start();
+            let (is_loft_obj, (x, y, z, yaw, pitch, roll, steer, spin)) = if csv {
+                (false, parse_csv(line).map_err(|e| format!("{} pose {}: {e}", path.display(), i + 1))?)
+            } else if trimmed.starts_with('{') {
+                let obj: TraceObject = serde_json::from_str(trimmed)
+                    .map_err(|e| format!("{} pose {}: {e}", path.display(), i + 1))?;
+                (true, (obj.x, obj.y, obj.z, obj.yaw, obj.pitch, obj.roll, obj.steer, obj.wheel_spin))
+            } else {
+                (false, serde_json::from_str(trimmed)
+                    .map_err(|e| format!("{} pose {}: {e}", path.display(), i + 1))?)
             };
-            let (x, y, z, yaw, pitch, roll, steer, spin) =
-                row.map_err(|e| format!("{} pose {}: {e}", path.display(), i + 1))?;
             let (sy, cy) = yaw.sin_cos();
             let (sp, cp) = pitch.sin_cos();
             let (sr, cr) = roll.sin_cos();
-            // Rz(yaw) * Ry(pitch) * Rx(roll) in the source frame, then (x, z, -y).
-            let forward = [cy * cp, -sp, -sy * cp].map(|v| v as f32);
-            let normal = [cy * sp * cr + sy * sr, cp * cr, cy * sr - sy * sp * cr].map(|v| v as f32);
-            let position = loft([x, y, z], self.origin);
-            let steer = angles(steer).map(|v| v as f32);
-            let spin = angles(spin);
+            let (position, forward, normal) = if is_loft_obj {
+                // Already centered in Loft Y-up (from tools/vir/convert_trace.py): pitch > 0 is nose-up.
+                (
+                    [x as f32, y as f32, z as f32],
+                    [cy * cp, sp, -sy * cp].map(|v| v as f32),
+                    [-cy * sp * cr + sy * sr, cp * cr, cy * sr + sy * sp * cr].map(|v| v as f32),
+                )
+            } else {
+                (
+                    loft([x, y, z], self.origin),
+                    [cy * cp, -sp, -sy * cp].map(|v| v as f32),
+                    [cy * sp * cr + sy * sr, cp * cr, cy * sr - sy * sp * cr].map(|v| v as f32),
+                )
+            };
+            let steer = steer_angles(steer).map(|v| v as f32);
+            let spin = spin_angles(spin);
             if !position.iter().chain(&steer).chain(&forward).chain(&normal).all(|v| v.is_finite())
                 || !spin.iter().all(|v| v.is_finite())
             {
@@ -181,10 +197,20 @@ impl Track {
 }
 
 #[derive(Deserialize)]
+struct TraceObject {
+    x: f64, y: f64, z: f64,
+    yaw: f64, pitch: f64, roll: f64,
+    steer: Angles, wheel_spin: Angles,
+}
+
+#[derive(Deserialize)]
 #[serde(untagged)]
 enum Angles { Shared(f64), PerWheel([f64; 4]) }
 type TraceRow = (f64, f64, f64, f64, f64, f64, Angles, Angles);
-fn angles(value: Angles) -> [f64; 4] {
+fn steer_angles(value: Angles) -> [f64; 4] {
+    match value { Angles::Shared(v) => [v, v, 0.0, 0.0], Angles::PerWheel(values) => values }
+}
+fn spin_angles(value: Angles) -> [f64; 4] {
     match value { Angles::Shared(value) => [value; 4], Angles::PerWheel(values) => values }
 }
 

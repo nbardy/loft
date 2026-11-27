@@ -158,10 +158,12 @@ fn reflection_sample(p: vec3f, size: vec2u) -> RaySample {
 fn march_reflection(origin: vec3f, dir: vec3f, roughness: f32) -> vec3f {
     if roughness >= 0.72 { return vec3f(0.0); }
     let size = textureDimensions(SceneDepth);
+    let start_sample = reflection_sample(origin, size);
+    let start_pixel = to_pixel(start_sample.uv, size);
     var previous_t = 0.0;
-    var previous_gap = reflection_sample(origin, size).gap;
+    var previous_gap = -1e-4;
     for (var i = 1; i <= 32; i++) {
-        let t = 0.12 + 0.055 * f32(i * i);
+        let t = 0.14 + 0.055 * f32(i * i);
         var hit = reflection_sample(origin + dir * t, size);
         if !hit.valid { break; }
         if previous_gap < 0.0 && hit.gap >= 0.0 {
@@ -177,14 +179,13 @@ fn march_reflection(origin: vec3f, dir: vec3f, roughness: f32) -> vec3f {
                     low = mid;
                 }
             }
-            let thickness = 0.13 + 0.014 * high;
-            if hit.gap <= thickness {
+            let thickness = 0.14 + 0.014 * high;
+            if hit.gap <= thickness && any(to_pixel(hit.uv, size) != start_pixel) {
                 let edge = min(hit.uv, 1.0 - hit.uv);
                 let fade = smoothstep(0.0, 0.10, min(edge.x, edge.y));
                 return vec3f(hit.uv, fade * (1.0 - smoothstep(0.28, 0.72, roughness)) *
                     (1.0 - smoothstep(42.0, 57.0, high)));
             }
-            break; // A depth discontinuity falls back to the environment.
         }
         previous_t = t;
         previous_gap = hit.gap;
@@ -219,7 +220,7 @@ fn project_glass(v: VertexInput, draw_index: u32) -> GlassVertex {
     return project_glass(vertex_input(corner.x), corner.y);
 }
 
-@fragment fn fs_glass(g: GlassVertex) -> @location(0) vec4f {
+@fragment fn fs_glass(g: GlassVertex, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     let pixel = vec2i(g.position.xy);
     // M2 cannot bind a sampled attachment as read-only depth. Test against opaque depth explicitly.
     if g.position.z >= textureLoad(SceneDepth, pixel, 0) { discard; }
@@ -227,7 +228,8 @@ fn project_glass(v: VertexInput, draw_index: u32) -> GlassVertex {
     let f = PbrFrame[0].uniforms;
     let draw = PbrDraws[g.draw_index].instance;
     let v = normalize(f.eye_time.xyz - g.world);
-    let n = normalize(g.normal);
+    let n_raw = normalize(g.normal);
+    let n = select(-n_raw, n_raw, front);
     let nv = max(dot(n, v), 1e-4);
     let sun_dir = unit_or(f.sun_dir_intensity.xyz, vec3f(0.0, 1.0, 0.0));
     let roughness = clamp(draw.pbr_params.x, 0.02, 0.05);

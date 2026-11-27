@@ -379,7 +379,8 @@ fn upload(
                 vertices: buffer(device, &primitive.vertex_bytes(), gpu::BufferUsages::VERTEX),
                 indices: buffer(device, &index_bytes, gpu::BufferUsages::INDEX), count, blas,
             });
-            let asphalt = !is_car && mat.name.to_ascii_lowercase().contains("asphalt");
+            let name_lc = mat.name.to_ascii_lowercase();
+            let asphalt = !is_car && (name_lc.contains("asphalt") || name_lc.contains("paved"));
             let material = [mat.base_color, [mat.roughness, mat.metallic, mat.clearcoat, mat.clearcoat_roughness],
                 [mat.emissive[0], mat.emissive[1], mat.emissive[2], f32::from(u8::from(asphalt))]];
             let albedo = mat.base_color_tex.map_or([0, 1, 1, 1], |i| images[i]);
@@ -458,10 +459,18 @@ fn pipeline(
             module, entry_point: Some(if mesh_depth_write.is_some() { "vs_mesh" } else { "vs_screen" }),
             buffers: if mesh_depth_write.is_some() { &vertex } else { &[] }, compilation_options: Default::default(),
         },
-        primitive: gpu::PrimitiveState { cull_mode: mesh_depth_write.map(|_| gpu::Face::Back), ..Default::default() },
+        primitive: gpu::PrimitiveState {
+            cull_mode: if mesh_depth_write == Some(false) { None } else { mesh_depth_write.map(|_| gpu::Face::Back) },
+            ..Default::default()
+        },
         depth_stencil: mesh_depth_write.map(|write| gpu::DepthStencilState {
             format: DEPTH, depth_write_enabled: Some(write), depth_compare: Some(gpu::CompareFunction::Less),
-            stencil: Default::default(), bias: Default::default(),
+            stencil: Default::default(),
+            bias: if fragment.is_empty() {
+                gpu::DepthBiasState { constant: 2, slope_scale: 2.0, clamp: 0.0 }
+            } else {
+                Default::default()
+            },
         }),
         multisample: Default::default(), multiview_mask: None, cache: None,
         fragment: (!fragment.is_empty()).then_some(gpu::FragmentState {
