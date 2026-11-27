@@ -91,7 +91,7 @@ impl Shape {
             let [c, t, e] = ["c", "t", "e"].map(|f| format!("{op}({a}.{f},{b}.{f},{weight})"));
             format!("LoftMaterial({c}, {t}, {e})")
         };
-        let mut stack = Vec::new();
+        let mut stack: Vec<String> = Vec::new();
         for (i, op) in self.ops.iter().enumerate() {
             let result = format!("m{i}");
             match *op {

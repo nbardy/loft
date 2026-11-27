@@ -942,8 +942,8 @@ fn traced_march(count_steps: bool, guard: Option<(u32, f32)>) -> String {
 }
 
 /// The query and raster sections for one drawable kind.
-pub fn emit_kind_module(
-    mut em: Emitter<'_, '_>, k: &KindDecl, lighting: shade_tiles::Lighting<'_>, draw: Draw,
+pub fn emit_kind_module<'a>(
+    mut em: Emitter<'a, '_>, k: &KindDecl, lighting: shade_tiles::Lighting<'a>, draw: Draw,
     (aov, split_ao): (Aov, bool), guard: Option<(u32, f32)>, sources: &loft_ir::Sources,
 ) -> Res<KindModule> {
     let p = em.p;
