@@ -1,0 +1,60 @@
+target GBufferAlbedo: rgba16f view
+target GBufferNormal: rgba16f view
+target GBufferCoat: rgba16f view
+target MotionVec: rgba16f view
+target SceneDepth: depth32f view
+# ShadowMap is reserved for the stock renderer.
+target PbrShadowMap: depth32f 2048x2048
+target OpaqueColor: rgba16f view
+target HdrColor: rgba16f view
+target HistoryColor: rgba16f view
+
+struct PbrFrameRow {
+    view_proj_0: v4, view_proj_1: v4, view_proj_2: v4, view_proj_3: v4,
+    prev_view_proj_0: v4, prev_view_proj_1: v4, prev_view_proj_2: v4, prev_view_proj_3: v4,
+    inv_view_proj_0: v4, inv_view_proj_1: v4, inv_view_proj_2: v4, inv_view_proj_3: v4,
+    eye_time: v4, sun_dir_intensity: v4, sun_color_wetness: v4,
+    sky_zenith_exposure: v4, sky_horizon_pad: v4,
+    light_view_proj_0: v4, light_view_proj_1: v4, light_view_proj_2: v4, light_view_proj_3: v4,
+    opaque_end: u, glass_end: u, history_epoch: u, pad: u,
+}
+struct PbrDrawRow {
+    model_0: v4, model_1: v4, model_2: v4, model_3: v4,
+    prev_model_0: v4, prev_model_1: v4, prev_model_2: v4, prev_model_3: v4,
+    base_color: v4, pbr_params: v4, emissive_flags: v4,
+    texel_base: u, texel_width: u, texel_height: u, mip_count: u,
+}
+struct PbrVertexRow { position_normal_x: v4, normal_yz_uv: v4, tangent: v4 }
+struct PbrCornerRow { vertex: u, draw_index: u }
+struct PbrTexelRow { rgba: u }
+struct PbrHistoryRow { rg: u, blue_depth: u }
+
+pub schedule RasterPbr {
+    table(PbrFrame, row: PbrFrameRow, capacity: 1)
+    table(PbrDraws, row: PbrDrawRow, capacity: 4096)
+    table(PbrVertices, row: PbrVertexRow, capacity: 262144)
+    table(PbrCorners, row: PbrCornerRow, capacity: 786432)
+    table(PbrAlbedoTexels, row: PbrTexelRow, capacity: 5242880)
+    table(PbrHistory, row: PbrHistoryRow, capacity: 3686401)
+    pass sun_depth reads [PbrFrame, PbrDraws, PbrVertices, PbrCorners] writes [PbrShadowMap] {
+        draw("../render/pbr_shadow_csm.wgsl", "vs_pull", "fs_depth", cull: back, blend: opaque)
+    }
+    pass geometry reads [PbrFrame, PbrDraws, PbrVertices, PbrCorners, PbrAlbedoTexels] writes [GBufferAlbedo, GBufferNormal, GBufferCoat, MotionVec, SceneDepth] {
+        draw("../render/pbr_gbuffer.wgsl", "vs_pull", "fs_gbuffer", cull: back, blend: opaque)
+    }
+    pass lighting reads [PbrFrame, GBufferAlbedo, GBufferNormal, GBufferCoat, MotionVec, SceneDepth, PbrShadowMap] writes [OpaqueColor, HdrColor] {
+        draw("../render/pbr_reflect_resolve.wgsl", "vs_screen", "fs_resolve", blend: opaque)
+    }
+    pass glass reads [PbrFrame, PbrDraws, PbrVertices, PbrCorners, SceneDepth, OpaqueColor] writes [HdrColor] {
+        draw("../render/pbr_glass_forward.wgsl", "vs_pull", "fs_glass", cull: back, blend: alpha)
+    }
+    pass temporal reads [PbrFrame, PbrHistory, HdrColor, MotionVec, SceneDepth] writes [HistoryColor, PbrHistory] {
+        draw("../render/pbr_taa_tonemap.wgsl", "vs_screen", "fs_temporal", blend: opaque)
+    }
+    pass save_history reads [PbrFrame, HistoryColor] writes [PbrHistory] {
+        dispatch("../render/pbr_taa_tonemap.wgsl", "save_history", HistoryColor)
+    }
+    pass display reads [PbrFrame, HistoryColor] writes [Swapchain] {
+        draw("../render/pbr_taa_tonemap.wgsl", "vs_screen", "fs_tonemap", blend: opaque)
+    }
+}
