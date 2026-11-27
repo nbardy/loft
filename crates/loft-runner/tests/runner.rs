@@ -67,8 +67,10 @@ fn submit(
 fn read(r: &Runner, device: &wgpu::Device, queue: &wgpu::Queue, id: InstanceId) -> Vec<u32> {
     read_buffer(device, queue, &r.export_buffer(id, TABLE).unwrap())
         .unwrap()
-        .chunks_exact(4)
-        .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|w| u32::from_le_bytes(*w))
         .collect()
 }
 
@@ -105,8 +107,8 @@ fn device() -> (Runner, Arc<wgpu::Device>, Arc<wgpu::Queue>, wgpu::TextureView) 
         .create_view(&Default::default());
     let (d, q) = (Arc::new(d), Arc::new(q));
     let r = Runner::attach(
-        d.clone(),
-        q.clone(),
+        Arc::clone(&d),
+        Arc::clone(&q),
         HostCaps {
             depth_convention: DepthConvention::StandardZeroToOne,
             msaa_samples: 1,
@@ -333,14 +335,14 @@ fn host_edits_parameters_and_external_handles_at_frame_boundary() {
     assert_eq!(r.bind_external_texture(id, TableId(21), wrong), Err(RunnerError::AbiMismatch));
     assert!(r.export_texture(id, TableId(21)).is_none());
     let texture = Arc::new(d.create_texture(&desc));
-    r.bind_external_texture(id, TableId(21), texture.clone())
+    r.bind_external_texture(id, TableId(21), Arc::clone(&texture))
         .unwrap();
     assert!(Arc::ptr_eq(
         &texture,
         &r.export_texture(id, TableId(21)).unwrap()
     ));
     let host = host_buffer(&d);
-    r.bind_external_buffer(id, TableId(20), host.clone())
+    r.bind_external_buffer(id, TableId(20), Arc::clone(&host))
         .unwrap();
     assert!(Arc::ptr_eq(
         &host,

@@ -149,7 +149,9 @@ fn row_defaults_obey_strict_and_inclusive_bounds() {
         "pose: xf@Body>World)",
         "pose: xf@Body>World, size: f > 0 = 0.5)",
     );
-    assert!(compile(&src).is_ok());
+    if let Err((_, text)) = compile(&src) {
+        panic!("expected ok, got:\n{text}");
+    }
     expect(Code::E602, &src.replace("= 0.5)", "= 0)"));
     expect(
         Code::E602,
@@ -184,12 +186,13 @@ fn e307_diff_of_a_c0_expression() {
 }
 
 #[test]
-fn row_division_is_checked_on_emitted_shapes() {
-    let trace = "let o = [0,0,0]@Body; max(sphere(q - o, 0.5) / scale, box_sdf(q - o, rgb(0.6)))";
-    let src = kind("", trace, OK_MATERIAL)
+fn row_division_needs_a_proof_before_specialization() {
+    let src = kind("", "let divisor = scale; sphere(q - [0,0,0]@Body, 0.5) / divisor", OK_MATERIAL)
         .replace("pose: xf@Body>World)", "pose: xf@Body>World, scale: f = 1)");
-    assert!(compile(&src).is_ok());
-    expect(Code::E211, &src.replace("scale: f = 1", "scale: f = 0"));
+    expect(Code::E211, &src);
+    if let Err((_, text)) = compile(&src.replace("scale: f =", "scale: f > 0 =")) {
+        panic!("expected ok, got:\n{text}");
+    }
 }
 
 #[test]
@@ -211,6 +214,13 @@ fn forward_kind_map_and_bare_map_refusal(){
 }
 
 #[test]
+fn branch_cannot_hide_a_row_divisor() {
+    let scene = kind("", "var d = 1.0; if scale < 1 { d = scale }; sphere(q - [0,0,0]@Body, 0.5) / d", OK_MATERIAL)
+        .replace("pose: xf@Body>World)", "pose: xf@Body>World, scale: f = 1)");
+    expect(Code::E211, &scene);
+}
+
+#[test]
 fn row_declarations_resolve_outside_the_emit_scope() {
     let src = "const minimum = 1.0\n".to_owned() + &kind("", OK_TRACE, OK_MATERIAL)
         .replace("pose: xf@Body>World)", "pose: xf@Body>World, scale: f > minimum = minimum + 1)");
@@ -220,10 +230,22 @@ fn row_declarations_resolve_outside_the_emit_scope() {
 }
 
 #[test]
+fn row_division_preserves_dependencies_across_constants() {
+    let src = "const offset = 1.0\n".to_owned() + &kind("", "sphere(q - [0,0,0]@Body, 0.5) / (scale - offset)", OK_MATERIAL)
+        .replace("pose: xf@Body>World)", "pose: xf@Body>World, scale: f = 2)");
+    expect(Code::E211, &src);
+    if let Err((_, text)) = compile(&src.replace("scale: f =", "scale: f > offset =")) {
+        panic!("expected ok, got:\n{text}");
+    }
+}
+
+#[test]
 fn checks_top_level_payloads_and_aliases() {
     let src = "struct Sample { value: Distance, count: u }\ntype Distance = f\nfn sample(s: Sample) -> Distance = s.value\n".to_owned()
         + &kind("", OK_TRACE, OK_MATERIAL).replace("pose: xf@Body>World)", "pose: xf@Body>World, x: Distance = 0.5)");
-    assert!(compile(&src).is_ok());
+    if let Err((_, text)) = compile(&src) {
+        panic!("expected ok, got:\n{text}");
+    }
     expect(Code::E011, &src.replace("type Distance = f", "type Distance = Sample"));
     expect(Code::E011, &src.replace("s.value", "s.missing"));
     expect(Code::E011, &src.replace("count: u", "value: u"));
@@ -265,7 +287,7 @@ fn bracketed_if_expression_scopes_branch_locals() {
 #[test]
 fn frozen_diagnostic_fixtures() {
     let dir=Path::new(env!("CARGO_MANIFEST_DIR")).join("../loft-abi/tests/negative");
-    for code in [Code::E104, Code::E105, Code::E108, Code::E210, Code::E307, Code::E401,
+    for code in [Code::E104, Code::E105, Code::E108, Code::E210, Code::E211, Code::E307, Code::E401,
         Code::E402, Code::E404, Code::E501, Code::E502, Code::E504, Code::E505] {
         expect(code,&std::fs::read_to_string(dir.join(format!("{code}.loft"))).unwrap());
     }

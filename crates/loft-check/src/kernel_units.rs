@@ -13,7 +13,13 @@ impl Ck<'_, '_> {
         }
         match t {
             TyExpr::Geo(Geo::Pt | Geo::Vec, _) => LENGTH,
-            _ => self.p.dimensions.get(&t.span()).copied().unwrap_or(SCALAR),
+            TyExpr::Geo(Geo::Dir | Geo::Norm | Geo::Attach | Geo::Target, _)
+            | TyExpr::Name(_)
+            | TyExpr::Array(..)
+            | TyExpr::Xform(..)
+            | TyExpr::Field(_)
+            | TyExpr::Frame(_)
+            | TyExpr::Table(_) => self.p.dimensions.get(&t.span()).copied().unwrap_or(SCALAR),
         }
     }
 
@@ -59,7 +65,7 @@ impl Ck<'_, '_> {
                 BinOp::Div => std::array::from_fn(|i| dim(a)[i] - dim(b)[i]),
                 BinOp::Add | BinOp::Sub | BinOp::Rem => common(a, b)?,
                 BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::Eq | BinOp::Ne => { common(a,b)?; SCALAR }
-                _ => SCALAR,
+                BinOp::And | BinOp::Or | BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor | BinOp::Shl | BinOp::Shr => SCALAR,
             },
             If { then, otherwise, cases, .. } => {
                 let mut d = common(&then.value, &otherwise.value)?;

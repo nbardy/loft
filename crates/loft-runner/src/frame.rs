@@ -8,6 +8,8 @@ use loft_ir::{Bundle, InstanceId, ModuleId, PassId, StateStoreDecl, TableId};
 use loft_std::stepping::{Fused, History, Tick, arguments};
 use std::{collections::BTreeMap, sync::Arc};
 
+pub type ScissorFn<'a> = &'a dyn Fn(u16, ModuleId) -> Option<([u32; 2], u32)>;
+
 #[derive(Default)]
 pub struct FrameOptions<'a> {
     pub uniform: Option<&'a dyn Fn(TableId) -> Vec<u8>>,
@@ -17,7 +19,7 @@ pub struct FrameOptions<'a> {
     pub omit_wave: Option<u16>,
     /// Additional waves with retained outputs. Each omitted wave leaves its attachments intact.
     pub omit_waves: &'a [u16],
-    pub scissors: Option<&'a dyn Fn(u16, ModuleId) -> Option<([u32; 2], u32)>>,
+    pub scissors: Option<ScissorFn<'a>>,
 }
 
 #[derive(Default)]
@@ -41,7 +43,7 @@ impl Runner {
     }
 
     pub fn prepare_frame(&mut self, id: InstanceId, view: &wgpu::TextureView) -> Result<()> {
-        let (device, caps) = (self.device.clone(), self.caps);
+        let (device, caps) = (Arc::clone(&self.device), self.caps);
         self.instance(id)?.prepare(&device, Some(&Target { color: view, depth: None, caps }), 0)
     }
 
@@ -53,7 +55,7 @@ impl Runner {
     }
 
     pub fn encode_load(&mut self, id: InstanceId, enc: &mut wgpu::CommandEncoder, timer: Option<&wgpu::QuerySet>) -> Result<FrameRecord> {
-        let device = self.device.clone();
+        let device = Arc::clone(&self.device);
         self.instance(id)?.record_initializers(&device, enc, timer, true)
     }
 
@@ -71,9 +73,10 @@ impl Runner {
         self.record_frame(id, enc, view, None, time, AdvanceArgs::DT, options)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn record_frame(&mut self, id: InstanceId, enc: &mut wgpu::CommandEncoder, color: &wgpu::TextureView,
         depth: Option<&wgpu::TextureView>, time: f64, dt: f32, options: FrameOptions<'_>) -> Result<FrameRecord> {
-        let (device, caps) = (self.device.clone(), self.caps);
+        let (device, caps) = (Arc::clone(&self.device), self.caps);
         let clock = Clock { id, time, dt, to: (time * 120.).round() as u32, keep: 0, timer: None };
         self.instance(id)?.record_frame(&device, enc, clock, Some(&Target { color, depth, caps }), options)
     }
@@ -101,14 +104,14 @@ impl Runner {
     }
 
     fn advance(&mut self, id: InstanceId, encoder: &mut wgpu::CommandEncoder, to: u32, keep: u32, timer: Option<&wgpu::QuerySet>) -> Result<()> {
-        let device = self.device.clone();
+        let device = Arc::clone(&self.device);
         let clock = Clock { id, time: f64::from(to) / 120., dt: AdvanceArgs::DT, to, keep, timer };
         self.instance(id)?.record_frame(&device, encoder, clock, None, FrameOptions::default()).map(|_| ())
     }
 
     /// Restore an exact retained tick for the declared state table.
     pub fn restore_checkpoint(&mut self, id: InstanceId, tick: u32) -> Result<()> {
-        let (device, queue) = (self.device.clone(), self.queue.clone());
+        let (device, queue) = (Arc::clone(&self.device), Arc::clone(&self.queue));
         let inst = self.instance(id)?;
         let state = inst.decl.state.as_ref().ok_or(RunnerError::UnknownResource)?.table;
         let slot = &inst.checkpoints[inst.history.checkpoint(tick)?];
@@ -172,6 +175,7 @@ impl Clock<'_> {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn advance(
         &self,
         history: &mut History,

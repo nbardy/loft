@@ -33,6 +33,7 @@ impl Group {
     }
 }
 
+#[allow(clippy::large_enum_variant)]
 enum Operation {
     Dispatch(wgpu::ComputePipeline, DispatchExtent),
     Ticks(wgpu::ComputePipeline, Fused),
@@ -155,6 +156,7 @@ impl ComputeCache {
             .map(|(i,buf)| wgpu::BindGroupEntry { binding: i as u32, resource:buf.as_entire_binding() }).collect::<Vec<_>>();
         let fixed = bindings::group(d, &layout, &entries);
         let mut layouts = HashMap::new();
+        #[allow(clippy::mutable_key_type)]
         let mut pipelines = HashMap::new();
         let mut link = |id, slots: schedule::Slots| {
             let groups: Vec<_> = slots.into_iter().enumerate().map(|(index, slots)| {
@@ -172,6 +174,7 @@ impl ComputeCache {
         };
         let mut passes = BTreeMap::new();
         let mut linked = Vec::new();
+        #[allow(clippy::mutable_key_type)]
         let mut unique = HashMap::new();
         let mut recipes = Vec::new();
         let mut renders = Vec::new();

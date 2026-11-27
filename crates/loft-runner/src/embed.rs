@@ -13,6 +13,7 @@ pub(super) struct Render {
 }
 
 impl Render {
+    #[allow(clippy::too_many_arguments)]
     pub fn prepare(&mut self, device: &Device, target: &Target<'_>, fixed: &BindGroup,
                    groups: &[Group], tables: &BTreeMap<TableId, Table>, epoch: u64, pool: &[(RasterRecipe, RenderPipeline)]) -> super::Result<()> {
         let canvas = self.spec.targets.canvas(target, |id| tables.get(&id)?.attachment())?;

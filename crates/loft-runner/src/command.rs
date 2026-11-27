@@ -122,6 +122,7 @@ pub enum Pass {
 }
 
 impl Pass {
+    #[allow(clippy::result_large_err)]
     pub fn append(&mut self, next: Self) -> std::result::Result<(), Self> {
         match (self, next) {
             (Self::Compute(a), Self::Compute(b)) => a.extend(b),

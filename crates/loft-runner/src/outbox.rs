@@ -70,7 +70,7 @@ impl Outbox {
         enc.clear_buffer(outbox, 0, Some(4));
         enc.clear_buffer(outbox, 8, Some(4));
         let done: Completion = Arc::new(Mutex::new(None));
-        slot.pending = Some((frame, done.clone()));
+        slot.pending = Some((frame, Arc::clone(&done)));
         enc.map_buffer_on_submit(&slot.buffer, wgpu::MapMode::Read, .., move |status| {
             let result = status
                 .as_ref()

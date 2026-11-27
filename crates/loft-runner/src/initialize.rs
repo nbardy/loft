@@ -111,7 +111,7 @@ impl Initializers {
                         let decl_table = TableDecl { id: pack_table, stride_bytes: 4,
                             capacity: (pack.buffer.size() / 4).try_into().map_err(|_| RunnerError::Capacity)?,
                             initial: Box::new([]), format: ElemFormat::U32, lifetime: TableLifetime::Transient };
-                        tables.insert(pack_table, Table { decl: decl_table.clone(), resource: Resource::Buffer(Some(pack.buffer.clone())), active: 0, epoch: 0 });
+                        tables.insert(pack_table, Table { decl: decl_table.clone(), resource: Resource::Buffer(Some(Arc::clone(&pack.buffer))), active: 0, epoch: 0 });
                         decl.tables.push(decl_table);
                         out.packed.insert(id, pack);
                     }

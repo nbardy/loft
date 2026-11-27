@@ -241,7 +241,7 @@ pub enum TextureBinding {
 impl Resource {
     pub fn texture(&self) -> Option<Arc<wgpu::Texture>> {
         match self {
-            Self::Texture(TextureBinding::Bound(_, t)) => Some(t.clone()),
+            Self::Texture(TextureBinding::Bound(_, t)) => Some(Arc::clone(t)),
             Self::Attachment(v, _) => Some(Arc::new(v.texture().clone())),
             Self::Buffer(_) | Self::Sampler(_) | Self::AccelerationStructure(_)
             | Self::VacantAccelerationStructure | Self::HostAttachment | Self::Texture(_) => None,
@@ -380,7 +380,7 @@ impl Runner {
         encoder: &mut wgpu::CommandEncoder,
         instances: &[ray_query::TlasInstanceDesc<'_>],
     ) -> Result<()> {
-        let device = self.device.clone();
+        let device = Arc::clone(&self.device);
         let t = self.instance(inst)?.tables.get_mut(&table).ok_or(RunnerError::UnknownResource)?;
         if t.decl.lifetime != TableLifetime::External {
             return Err(RunnerError::AbiMismatch);
@@ -401,7 +401,7 @@ impl Runner {
         t.resource.declare(desc)
     }
     pub fn allocate_texture(&mut self, inst: InstanceId, table: TableId, desc: &wgpu::TextureDescriptor<'_>) -> Result<()> {
-        let d = self.device.clone();
+        let d = Arc::clone(&self.device);
         let i = self.instance(inst)?;
         let t = i.tables.get_mut(&table).ok_or(RunnerError::UnknownResource)?;
         if t.decl.lifetime == TableLifetime::External || !matches!(t.resource,Resource::Texture(TextureBinding::Vacant)) {
