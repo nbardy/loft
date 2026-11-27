@@ -140,9 +140,14 @@ csg_head:    ("union" | "intersect" | "subtract") ("(" expr ")")? | "smooth_unio
 MATCH_INT:   /0x[0-9a-fA-F]+|[0-9]+[ui]?/
 
 // mix_bsdf(a, b, t) uses ordinary call syntax; its arguments are checked as Bsdf, Bsdf, f.
+// In build code, a spread fills matching omissions. Explicit arguments win, then the
+// first spread that has the field, then the declared default. Other fields are ignored.
 call_args:   arg ("," arg)* ","?
+           | (arg ",")* record_spread ("," record_spread)* ","?
 arg:         (LIDENT ":")? expr
 named_args:  field_init ("," field_init)* ","?
+           | (field_init ",")* record_spread ("," record_spread)* ","?
+record_spread: ".." expr
 expr_list:   expr ("," expr)* ","?
 
 // --- Terminals ---

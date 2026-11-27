@@ -109,7 +109,8 @@ pub fn check(p: &Prog, types: &mut Vec<Ty>) -> Res<CheckedEffects> {
             if let Some(range) = &field.range { ck.range(range)?; }
             if let Some(value) = &field.default {
                 let from = ck.expr(value)?;
-                ck.assignable(&from, &t, value.span)?;
+                if !ck.contextual(value, &from, &t) { ck.assignable(&from, &t, value.span)?; }
+                if from == Ty::AbstractInt { ck.set(value, t); }
             }
         }
     }
@@ -264,34 +265,77 @@ pub fn motion_schedule<'a>(p: &Prog<'a>) -> Res<Vec<Scheduled<'a>>> {
     Ok(out)
 }
 
-/// One slot per formal parameter. Supplied operands keep their source evaluation order.
-pub enum BuildArgument<'a> {
+/// One slot per parameter or struct field. Supplied operands keep their source evaluation order.
+#[derive(Clone, Copy)]
+pub enum Argument<'a> {
     Supplied(usize),
-    Default(&'a Param, &'a Expr),
+    Spread { argument: usize, field: usize },
+    Default(&'a Ident, &'a Expr),
 }
 
-pub fn build_arguments<'a>(f: &'a FnDecl, args: &[Arg], span: Span) -> Res<Vec<BuildArgument<'a>>> {
-    let mut slots = vec![None; f.params.len()];
+pub enum ParameterList<'a> {
+    Function(&'a FnDecl),
+    Struct(&'a [RowField]),
+}
+
+pub fn struct_fields<'a>(p: &Prog<'a>, ty: &Ty, span: Span) -> Res<&'a [RowField]> {
+    if let Ty::Struct(name) = ty && let Some(&(_, fields)) = p.structs.get(name.as_str()) {
+        return Ok(fields);
+    }
+    Err(e003(span, format!("cannot spread {ty}"), "spread a struct value"))
+}
+
+pub fn bind_arguments<'a>(
+    parameters: ParameterList<'a>,
+    args: &[Arg],
+    span: Span,
+    mut spread: impl FnMut(usize) -> Res<&'a [RowField]>,
+) -> Res<Vec<Argument<'a>>> {
+    let (parameters, parameter, argument, hint): (Vec<_>, _, _, _) = match parameters {
+        ParameterList::Function(f) => {
+            let (parameter, argument, hint) = if f.comptime {
+                ("build parameter", "build argument", "use a name from the build fn signature")
+            } else {
+                ("parameter", "argument", "use a name from the fn signature")
+            };
+            (f.params.iter().map(|p| (&p.name, p.default.as_ref())).collect(), parameter, argument, hint)
+        }
+        ParameterList::Struct(fields) => (
+            fields.iter().map(|f| (&f.name, f.default.as_ref())).collect(),
+            "field", "struct argument", "use a declared struct field name",
+        ),
+    };
+    let mut slots = vec![None; parameters.len()];
     let mut named = false;
-    for (i, arg) in args.iter().enumerate() {
+    let first_spread = args.partition_point(|arg| !arg.is_spread());
+    for (i, arg) in args[..first_spread].iter().enumerate() {
         let slot = match &arg.name {
             Some(label) => {
                 named = true;
-                f.params.iter().position(|p| p.name.name == label.name).ok_or_else(||
-                    e003(label.span, format!("unknown build parameter `{}`", label.name), "use a name from the build fn signature"))?
+                parameters.iter().position(|(p, _)| p.name == label.name).ok_or_else(||
+                    e003(label.span, format!("unknown {parameter} `{}`", label.name), hint))?
             }
             None if named => return Err(e003(arg.value.span, "positional argument after a named argument", "move positional arguments first")),
-            None if i >= slots.len() => return Err(e003(arg.value.span, "extra positional build argument", "remove the extra argument")),
+            None if i >= slots.len() => return Err(e003(arg.value.span, format!("extra positional {argument}"), "remove the extra argument")),
             None => i,
         };
-        if slots[slot].replace(i).is_some() {
-            return Err(e003(arg.value.span, format!("build parameter `{}` was supplied twice", f.params[slot].name.name), "supply each parameter once"));
+        if slots[slot].replace(Argument::Supplied(i)).is_some() {
+            return Err(e003(arg.value.span, format!("{parameter} `{}` was supplied twice", parameters[slot].0.name), "supply each parameter or field once"));
         }
     }
-    f.params.iter().zip(slots).map(|(p, supplied)| match (supplied, &p.default) {
-        (Some(i), _) => Ok(BuildArgument::Supplied(i)),
-        (None, Some(e)) => Ok(BuildArgument::Default(p, e)),
-        (None, None) => Err(e003(span, format!("missing build argument `{}`", p.name.name), format!("supply `{}: ...`", p.name.name))),
+    // Fill only the vacant slots so explicit arguments and earlier spreads always win.
+    for index in first_spread..args.len() {
+        let fields = spread(index)?;
+        for ((name, _), slot) in parameters.iter().zip(&mut slots) {
+            if slot.is_none() && let Some(field) = fields.iter().position(|f| f.name.name == name.name) {
+                *slot = Some(Argument::Spread { argument: index, field });
+            }
+        }
+    }
+    parameters.into_iter().zip(slots).map(|((name, default), supplied)| match (supplied, default) {
+        (Some(binding), _) => Ok(binding),
+        (None, Some(e)) => Ok(Argument::Default(name, e)),
+        (None, None) => Err(e003(span, format!("missing {argument} `{}`", name.name), format!("supply `{}: ...`", name.name))),
     }).collect()
 }
 
@@ -898,14 +942,24 @@ impl<'p,'a> Ck<'p,'a> {
                     self.block(o)?;
                 }
             }
-            Stmt::Each { var,values,body,span }=>{
-                if !self.comptime{return Err(Diag::new(Code::E404,*span,"build loop outside build code","move the loop into a build block"))}
-                let first=values.first().ok_or_else(||e003(*span,"empty untyped iteration list","supply at least one value"))?;
-                let mut ty=self.expr(first)?;
-                if ty==Ty::AbstractInt{ty=Ty::F32}
-                for e in values{let t=self.expr(e)?;self.assignable(&t,&ty,e.span)?;if t==Ty::AbstractInt{self.set(e,ty.clone());}}
-                self.scopes.push(HashMap::new());self.bind(&var.name,Local{ty,mutable:false,map:None,span:var.span});
-                self.block(body)?;self.scopes.pop();
+            Stmt::Each { var, values, body, span } => {
+                if !self.comptime {
+                    return Err(Diag::new(Code::E404, *span, "build loop outside build code", "move the loop into a build block"));
+                }
+                let (first, rest) = values.split_first().ok_or_else(|| e003(*span, "empty untyped iteration list", "supply at least one value"))?;
+                let mut ty = self.expr(first)?;
+                if ty == Ty::AbstractInt {
+                    ty = self.set(first, Ty::F32);
+                }
+                for e in rest {
+                    let actual = self.expr(e)?;
+                    self.assignable(&actual, &ty, e.span)?;
+                    if actual == Ty::AbstractInt { self.set(e, ty.clone()); }
+                }
+                self.scopes.push(HashMap::new());
+                self.bind(&var.name, Local { ty, mutable: false, map: None, span: var.span });
+                self.block(body)?;
+                self.scopes.pop();
             }
             Stmt::For { comptime, var, lo, hi, body, span } => {
                 if *comptime && !self.comptime {
@@ -968,7 +1022,20 @@ impl<'p,'a> Ck<'p,'a> {
                 };
                 let mut supplied=std::collections::HashSet::new();
                 for (f, e) in fields {
-                    if !supplied.insert(&f.name){return Err(Diag::new(Code::E602,f.span,"row field supplied twice","keep one value for this field"))}
+                    if f.is_spread() {
+                        let ty = self.expr(e)?;
+                        for field in struct_fields(self.p, &ty, e.span)? {
+                            if let Some(rf) = k.row.iter().find(|r| r.name.name == field.name.name)
+                                && supplied.insert(rf.name.name.as_str())
+                            {
+                                let actual = self.resolve(&field.ty, true)?;
+                                let want = self.resolve(&rf.ty, true)?;
+                                self.assignable(&actual, &want, e.span)?;
+                            }
+                        }
+                        continue;
+                    }
+                    if !supplied.insert(f.name.as_str()){return Err(Diag::new(Code::E602,f.span,"row field supplied twice","keep one value for this field"))}
                     let Some(rf) = k.row.iter().find(|r| r.name.name == f.name) else {
                         return Err(Diag::new(
                             Code::E602,
@@ -983,7 +1050,7 @@ impl<'p,'a> Ck<'p,'a> {
                     if t == Ty::AbstractInt { self.set(e, want); }
                 }
                 if let Some(n) = bind {self.bind(&n.name,Local{ty:Ty::Id(kind.name.clone()),mutable:false,map:None,span:n.span});}
-                if let Some(missing) = k.row.iter().find(|r| r.default.is_none() && !fields.iter().any(|(f, _)| f.name == r.name.name)) {
+                if let Some(missing) = k.row.iter().find(|r| r.default.is_none() && !supplied.contains(r.name.name.as_str())) {
                     return Err(Diag::new(
                         Code::E602,
                         *span,
@@ -1007,6 +1074,9 @@ impl<'p,'a> Ck<'p,'a> {
                 let Some(first) = args.first() else {
                     return Err(e003(head.span, "a map's first stage takes the point", format!("write `{}(p)`", callee.name)));
                 };
+                if first.is_spread() {
+                    return Err(e003(first.value.span, "a map stage cannot take a record spread", "pass the point by position"));
+                }
                 let rest: &[Arg] = &args[1..];
                 for a in rest {
                     self.expr(&a.value)?;
@@ -1346,13 +1416,56 @@ impl<'p,'a> Ck<'p,'a> {
         }
     }
 
+    fn operand<'e>(
+        &self, binding: Argument<'e>, args: &'e [Arg], types: &[Ty], declared: Option<&TyExpr>,
+    ) -> Res<(Span, Option<&'e Expr>, Ty)> {
+        match binding {
+            Argument::Supplied(i) => Ok((args[i].value.span, Some(&args[i].value), types[i].clone())),
+            Argument::Spread { argument, field } => {
+                let span = args[argument].value.span;
+                let fields = struct_fields(self.p, &types[argument], span)?;
+                // A projected column already has a type, so a call cannot retag it as a literal.
+                Ok((span, None, self.resolve(&fields[field].ty, true)?))
+            }
+            Argument::Default(name, e) => {
+                let ty = declared.ok_or_else(|| e003(name.span,
+                    "an omitted parameter needs a type", "annotate the defaulted parameter"))?;
+                Ok((e.span, Some(e), self.resolve(ty, true)?))
+            }
+        }
+    }
+
     fn call(&mut self, callee: &Ident, args: &[Arg], span: Span) -> Res<Ty> {
-        if let Some(a) = args.iter().find_map(|a| a.name.as_ref())
-            && !self.p.fns.get(callee.name.as_str()).is_some_and(|f| f.comptime)
+        if let Some((_, fields)) = self.p.structs.get(callee.name.as_str()).copied() {
+            if !self.comptime {
+                return Err(Diag::new(Code::E404, span, "record construction runs at build time", "construct the record in build code"));
+            }
+            let types = args.iter().map(|arg| self.expr(&arg.value)).collect::<Res<Vec<_>>>()?;
+            let bindings = bind_arguments(ParameterList::Struct(fields), args, span, |i| {
+                struct_fields(self.p, &types[i], args[i].value.span)
+            })?;
+            for (field, binding) in fields.iter().zip(bindings) {
+                let want = self.resolve(&field.ty, true)?;
+                let (site, value, actual) = self.operand(binding, args, &types, Some(&field.ty))?;
+                if !value.is_some_and(|e| self.contextual(e, &actual, &want)) {
+                    self.assignable(&actual, &want, site)?;
+                }
+                if let Some(e) = value && actual == Ty::AbstractInt { self.set(e, want); }
+            }
+            return Ok(Ty::Struct(callee.name.clone()));
+        }
+        let function = self.p.fns.get(callee.name.as_str()).copied();
+        let label = args.iter().find_map(|a| a.name.as_ref());
+        if let Some(a) = label
+            && !function.is_some_and(|f| (f.comptime || self.comptime) && !f.attrs.iter().any(|a| a.name.name == "lobe"))
         {
+            if let Some(spread) = args.iter().find(|arg| arg.is_spread()) {
+                return Err(e003(spread.value.span, "record spreads require a user function call in build code",
+                    "move the call into a build block or pass its arguments by position"));
+            }
             return Err(Diag::new(Code::E405, a.span, "this function takes positional arguments", "pass by position, or use named arguments in a build function call"));
         }
-        let spec = lookup(builtin_name(&callee.name));
+        let spec = lookup(builtin_name(&callee.name)).filter(|_| function.is_none() || label.is_none());
         if let Some(spec) = spec.filter(|spec| spec.sig == SigRule::Poly(PolyRule::TextureSample))
             && !self.p.fns.contains_key(callee.name.as_str())
         {
@@ -1453,7 +1566,7 @@ impl<'p,'a> Ck<'p,'a> {
             }
             return Ok(Ty::Bsdf);
         }
-        if let Some(f) = self.p.fns.get(callee.name.as_str()) {
+        if let Some(f) = function {
             if self.comptime && let Some(read) = runtime_read(self.p, crate::references::References::function(f)) {
                 return Err(stage_error(callee.span, read));
             }
@@ -1466,41 +1579,39 @@ impl<'p,'a> Ck<'p,'a> {
                 )
                 .note(f.name.span, "declared `build fn` here"));
             }
-            let mut operands: Vec<(&Expr, Ty)> = args.iter().zip(&ts).map(|(arg, t)| (&arg.value, t.clone())).collect();
-            if f.comptime {
-                operands = build_arguments(f, args, span)?.into_iter().map(|binding| match binding {
-                    BuildArgument::Supplied(i) => Ok(operands[i].clone()),
-                    BuildArgument::Default(prm, expr) => {
-                        let ty = prm.ty.as_ref().ok_or_else(|| e003(prm.name.span,
-                            "an omitted parameter needs a type", "annotate the defaulted parameter"))?;
-                        Ok((expr, self.resolve(ty, true)?))
-                    }
-                }).collect::<Res<_>>()?;
-            }
+            let operands: Vec<_> = if f.comptime || label.is_some() {
+                bind_arguments(ParameterList::Function(f), args, span, |i| {
+                    struct_fields(self.p, &ts[i], args[i].value.span)
+                })?.into_iter().zip(&f.params).map(|(binding, prm)| {
+                    self.operand(binding, args, &ts, prm.ty.as_ref())
+                }).collect::<Res<_>>()?
+            } else {
+                args.iter().zip(&ts).map(|(arg, t)| (arg.value.span, Some(&arg.value), t.clone())).collect()
+            };
             if f.params.len() != operands.len() {
                 return Err(e003(span, format!("`{}` takes {} argument(s), got {}", callee.name, f.params.len(), ts.len()), "match the signature")
                     .note(f.name.span, "declared here"));
             }
             if f.params.iter().any(|p|p.ty.is_none()){
-                if let Some(h)=&mut self.hints {h.args.entry(f.name.name.clone()).or_insert_with(||operands.iter().map(|(_, t)| t.clone()).collect());}
+                if let Some(h)=&mut self.hints {h.args.entry(f.name.name.clone()).or_insert_with(||operands.iter().map(|(_, _, t)| t.clone()).collect());}
                 return Err(e003(f.name.span,"parameter type has not been inferred","annotate the parameter or call the helper with a typed argument"));
             }
             let mut vars: HashMap<String, Space> = HashMap::new();
             // Space variables a space-less offset was accepted for: `sphere(local, r)` where `local` was computed
             // without spaces (3 of 19 first attempts). The offset is in whatever space the call is in.
             let mut loose: Vec<(String, Span)> = vec![];
-            for (prm, (value, t)) in f.params.iter().zip(&operands) {
-                let s = value.span;
+            for (prm, &(s, value, ref t)) in f.params.iter().zip(&operands) {
                 let want = self.resolve(prm.ty.as_ref().expect("free fns type every parameter"), true)?;
                 let want=if let (Ty::Id(k),Ty::Row(_))=(&want,t){Ty::Row(k.clone())}else{want};
                 let want = self.unify(&want, t, &mut vars, s, &prm.name)?;
                 let want=subst(&want,&vars);
-                if self.contextual(value,t,&want){continue;}
+                if value.is_some_and(|value| self.contextual(value, t, &want)) { continue; }
                 if let (Ty::VecN(3), Ty::Geo(g, Space::Var(v))) = (t, &want) && vec_like(*g) {
                     loose.push((v.clone(), s));
                     continue;
                 }
-                self.assignable(t, &want, s)?; if *t==Ty::AbstractInt {self.set(value,want);}
+                self.assignable(t, &want, s)?;
+                if let Some(value) = value && *t == Ty::AbstractInt { self.set(value, want); }
             }
             let ret = match &f.ret {
                 Some(r) => self.resolve(r, true)?,
