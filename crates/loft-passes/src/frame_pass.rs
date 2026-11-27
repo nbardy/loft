@@ -100,16 +100,7 @@ impl<'a> FramePass<'a> {
         p: &Prog<'a>, types: &mut Vec<Ty>, src: &Graph, overrides: &[(String, f64)],
         decl: &'a PassDecl, resources: &'a PassResources, compute: &crate::AuthoredCompute,
     ) -> Res<Option<Self>> {
-        let implicit = p.schedule.is_some_and(|s| s.implicit);
-        let kinds_named = |n: &str| -> Option<Vec<&'a str>> {
-            if implicit && matches!(n, "Drawables" | "Casters") {
-                return Some(p.kind_order.iter().copied().filter(|k| {
-                    let kind = p.kinds[k];
-                    (!kind.queries.is_empty() || *k == "Mesh") && (n == "Drawables" || crate::pose_field(kind).is_some())
-                }).collect());
-            }
-            p.kinds.get_key_value(n).map(|(&k, _)| vec![k])
-        };
+        let kinds_named = |n: &str| crate::kinds_named(p, n);
         let names = || resources.reads.iter().chain(&resources.writes);
         if !Self::draws(resources) && !names().any(|n| {
             stock_store(&n.name) || kinds_named(&n.name).is_some() || p.targets.contains_key(n.name.as_str())
@@ -171,7 +162,7 @@ impl<'a> FramePass<'a> {
         for arg in args {
             let Some(name) = &arg.name else { continue };
             if callee.name == "draw" {
-                let word = match &arg.value.kind { ExprKind::Name(word) => word.as_str(), _ => "" };
+                let word = if let ExprKind::Name(word) = &arg.value.kind { word.as_str() } else { "" };
                 match name.name.as_str() {
                     "cull" => {
                         let mode = match word {
@@ -217,7 +208,7 @@ impl<'a> FramePass<'a> {
                     }
                     _ => ExtentSpec::Groups(compute_extent(p, types, overrides, extent)?),
                 };
-                (*file, Form::Compute { entry: text(*entry)?, extent })
+                (*file, Form::Compute { entry: text(entry)?, extent })
             }
             ("draw", [file, vertex, fragment]) => {
                 let mut colors = vec![];
@@ -245,7 +236,7 @@ impl<'a> FramePass<'a> {
                 let stock = matches!(colors.as_slice(), [color] if color == "Swapchain");
                 let targets = (!stock || depth.is_some() || raster.is_some())
                     .then_some(DrawTargets { colors, depth, raster });
-                (*file, Form::FullScreen { vertex: text(*vertex)?, fragment: text(*fragment)?, targets })
+                (*file, Form::FullScreen { vertex: text(vertex)?, fragment: text(fragment)?, targets })
             }
             _ => return Err(err(format!("`{}` with {} positional arguments in a frame pass", callee.name, positional.len()),
                 "write dispatch(template, entry, extent, ...) or draw(template, vertex, fragment, ...)")),
@@ -263,8 +254,8 @@ impl<'a> FramePass<'a> {
         p.fns.get_key_value(n.as_str()).map(|(&k, _)| k)
     }
 
-    fn error(&self, message: String, fix: &str) -> Diag {
-        Diag::new(Code::E520, self.decl.label.span, message, fix.to_owned())
+    fn error(&self, message: String, fix: impl Into<String>) -> Diag {
+        Diag::new(Code::E520, self.decl.label.span, message, fix)
     }
 
     /// The module text: the frame prelude, the Loft library the function holes reach, then the filled template.
@@ -272,7 +263,7 @@ impl<'a> FramePass<'a> {
         let mut roots: Vec<&str> = vec![];
         let mut values = vec![];
         for (key, e) in &self.holes {
-            let text = match self.value(p, src, e, facts)? {
+            let text = match Self::value(p, src, e, facts)? {
                 Fragment::Text(text) => text,
                 Fragment::Function(f) => {
                     if !roots.contains(&f) { roots.push(f); }
@@ -296,7 +287,7 @@ impl<'a> FramePass<'a> {
             };
             let (_, value) = values.iter().find(|(k, _)| *k == key).ok_or_else(|| self.error(
                 format!("the template has hole {{{{{key}}}}}, which `{}` does not fill", self.decl.label.name),
-                &format!("add `{}: ...` to the call", key.to_ascii_lowercase())))?;
+                format!("add `{}: ...` to the call", key.to_ascii_lowercase())))?;
             if depth == MAX_NESTING {
                 return Err(self.error(format!("hole {{{{{key}}}}} nests more than {MAX_NESTING} deep"), "a fragment must not name its own hole"));
             }
@@ -308,7 +299,7 @@ impl<'a> FramePass<'a> {
         Ok(out)
     }
 
-    fn value<'p>(&self, p: &Prog<'p>, src: &Graph, e: &Expr, facts: &Facts<'p>) -> Res<Fragment<'p>> {
+    fn value<'p>(p: &Prog<'p>, src: &Graph, e: &Expr, facts: &Facts<'p>) -> Res<Fragment<'p>> {
         let bad = |message: String| Diag::new(Code::E520, e.span, message,
             "fill a hole with WGSL text, a `.wgsl` fragment, a number, a library fn, or `if` over drawn, edges, aov and paper");
         match &e.kind {
@@ -328,38 +319,39 @@ impl<'a> FramePass<'a> {
                 None => p.fns.get_key_value(n.as_str()).map(|(&k, _)| Fragment::Function(k)).ok_or_else(|| bad(format!("`{n}` is not a library fn"))),
             },
             ExprKind::If { condition, then, otherwise, cases: None } => {
-                let arm = if self.truth(condition, facts)? { then } else { otherwise };
+                let arm = if Self::truth(condition, facts)? { then } else { otherwise };
                 if !arm.body.stmts.is_empty() {
                     return Err(bad("a hole's `if` arm is one value".into()));
                 }
-                self.value(p, src, &arm.value, facts)
+                Self::value(p, src, &arm.value, facts)
             }
             ExprKind::If { condition, then, otherwise, cases: Some(cases) } => {
-                let number = match &condition.kind {
-                    ExprKind::Num { value, .. } => Some(*value),
-                    ExprKind::Name(name) => match fact(name, facts) {
-                        Some(Fact::Drawn(value)) => Some(f64::from(value)),
-                        _ => None,
-                    },
-                    _ => None,
-                }.ok_or_else(|| bad("a match in a template hole needs a numeric selector".into()))?;
+                let number = if let ExprKind::Num { value, .. } = &condition.kind {
+                    *value
+                } else if let ExprKind::Name(name) = &condition.kind
+                    && let Some(Fact::Drawn(value)) = fact(name, facts)
+                {
+                    f64::from(value)
+                } else {
+                    return Err(bad("a match in a template hole needs a numeric selector".into()));
+                };
                 let selected = cases.arms(&then.value).find(|((key, _), _)| *key as f64 == number)
                     .map_or(otherwise.value.as_ref(), |(_, value)| value);
-                self.value(p, src, selected, facts)
+                Self::value(p, src, selected, facts)
             }
             ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } | ExprKind::Bool(_) | ExprKind::Member(..) | ExprKind::Index(..)
             | ExprKind::Call { .. } | ExprKind::Ctor { .. } | ExprKind::Binary(..) | ExprKind::Unary(..) => Err(bad("this is not a hole value".into())),
         }
     }
 
-    fn truth(&self, e: &Expr, facts: &Facts<'_>) -> Res<bool> {
+    fn truth(e: &Expr, facts: &Facts<'_>) -> Res<bool> {
         let bad = || Diag::new(Code::E520, e.span, "a hole condition compares a frame fact",
             "write `drawn == 1`, `edges == taps`, `aov != beauty` or `paper`, joined by && and ||");
         match &e.kind {
-            ExprKind::Binary(BinOp::And, a, b) => Ok(self.truth(a, facts)? & self.truth(b, facts)?),
-            ExprKind::Binary(BinOp::Or, a, b) => Ok(self.truth(a, facts)? | self.truth(b, facts)?),
+            ExprKind::Binary(BinOp::And, a, b) => Ok(Self::truth(a, facts)? & Self::truth(b, facts)?),
+            ExprKind::Binary(BinOp::Or, a, b) => Ok(Self::truth(a, facts)? | Self::truth(b, facts)?),
             ExprKind::Binary(op @ (BinOp::Eq | BinOp::Ne), a, b) => Ok(equal(a, b, facts)? == (*op == BinOp::Eq)),
-            ExprKind::Unary(UnOp::Not, a) => Ok(!self.truth(a, facts)?),
+            ExprKind::Unary(UnOp::Not, a) => Ok(!Self::truth(a, facts)?),
             ExprKind::Bool(b) => Ok(*b),
             ExprKind::Name(n) => match fact(n, facts) {
                 Some(Fact::Paper(f)) => Ok(f.is_some()),
@@ -434,16 +426,13 @@ impl<'a> FramePass<'a> {
             let (view, store, writes) = FrameView::stock(name).ok_or_else(|| self.error(
                 format!("`{label}` binds `{name}`, which is not a frame resource"),
                 "name a resource listed in the pass or use a stock frame binding"))?;
-            let listed = match store {
-                ViewStore::Kinds => self.reads_kinds,
-                ViewStore::Named(s) => self.writes.contains(&s) || !writes && self.reads.contains(&s),
+            let (listed, list, store) = match store {
+                ViewStore::Kinds => (self.reads_kinds, "reads", "the drawn kinds"),
+                ViewStore::Named(s) => (self.writes.contains(&s) || !writes && self.reads.contains(&s),
+                    if writes { "writes" } else { "reads" }, s),
             };
             if !listed {
-                let (list, store) = match store {
-                    ViewStore::Kinds => ("reads", "the drawn kinds"),
-                    ViewStore::Named(s) => (if writes { "writes" } else { "reads" }, s),
-                };
-                return Err(self.error(format!("`{label}` binds `{name}` of {store}"), &format!("list {store} in `{list}`")));
+                return Err(self.error(format!("`{label}` binds `{name}` of {store}"), format!("list {store} in `{list}`")));
             }
             bindings.push((binding.group, binding.binding, view));
         }
@@ -451,11 +440,10 @@ impl<'a> FramePass<'a> {
         let tiled = matches!(&run, AuthoredRun::Compute { extent: Extent::Pixels { tile }, .. } if *tile == [abi::TILE; 2]);
         if self.writes.contains(&"TileLists") && !tiled {
             return Err(self.error(format!("TileLists holds {0}x{0} tiles", abi::TILE),
-                &format!("dispatch `{label}` over Pixels with @workgroup_size({0}, {0})", abi::TILE)));
+                format!("dispatch `{label}` over Pixels with @workgroup_size({0}, {0})", abi::TILE)));
         }
-        let targets = self.named.values().filter_map(|&(name, kind)| match kind {
-            Resource::Target(target) => Some((name.to_owned(), target)),
-            Resource::Table(_) | Resource::Bake => None,
+        let targets = self.named.values().filter_map(|&(name, kind)| {
+            if let Resource::Target(target) = kind { Some((name.to_owned(), target)) } else { None }
         }).collect();
         Ok(AuthoredPass { label: label.clone(), module: index, run, bindings, named_bindings, targets })
     }
@@ -465,11 +453,10 @@ impl<'a> FramePass<'a> {
 fn resource_access(resource: Resource, space: naga::AddressSpace, ty: &naga::TypeInner) -> Option<bool> {
     use naga::{AddressSpace, ImageClass, ImageDimension, ScalarKind, StorageAccess, StorageFormat, TypeInner};
     match resource {
-        Resource::Table(row) => match (space, ty) {
-            (AddressSpace::Storage { access }, TypeInner::Array { stride, .. }) if *stride == row =>
-                Some(access.intersects(StorageAccess::STORE | StorageAccess::ATOMIC)),
-            _ => None,
-        },
+        Resource::Table(row) => {
+            let (AddressSpace::Storage { access }, TypeInner::Array { stride, .. }) = (space, ty) else { return None };
+            (*stride == row).then_some(access.intersects(StorageAccess::STORE | StorageAccess::ATOMIC))
+        }
         Resource::Bake => matches!((space, ty), (AddressSpace::Handle, TypeInner::Image {
             class: ImageClass::Sampled { kind: ScalarKind::Float, multi: false }, ..
         })).then_some(false),
@@ -478,15 +465,21 @@ fn resource_access(resource: Resource, space: naga::AddressSpace, ty: &naga::Typ
                 return None;
             };
             let multi = target.samples > 1;
-            match (target.format, *class) {
+            if matches!((target.format, *class),
                 (ImageFormat::Depth32Float, ImageClass::Depth { multi: actual })
                 | (ImageFormat::Rg32Uint, ImageClass::Sampled { kind: ScalarKind::Uint, multi: actual })
                 | (ImageFormat::Rgba16Float | ImageFormat::Rgba32Float, ImageClass::Sampled { kind: ScalarKind::Float, multi: actual })
-                    if multi == actual => Some(false),
-                (ImageFormat::Rgba16Float, ImageClass::Storage { format: StorageFormat::Rgba16Float, access })
-                | (ImageFormat::Rgba32Float, ImageClass::Storage { format: StorageFormat::Rgba32Float, access })
-                    if !multi => Some(access.intersects(StorageAccess::STORE | StorageAccess::ATOMIC)),
-                _ => None,
+                    if multi == actual)
+            {
+                Some(false)
+            } else if let (ImageFormat::Rgba16Float, ImageClass::Storage { format: StorageFormat::Rgba16Float, access })
+                | (ImageFormat::Rgba32Float, ImageClass::Storage { format: StorageFormat::Rgba32Float, access }) =
+                    (target.format, *class)
+                && !multi
+            {
+                Some(access.intersects(StorageAccess::STORE | StorageAccess::ATOMIC))
+            } else {
+                None
             }
         }
     }
@@ -516,15 +509,17 @@ fn fact<'p>(name: &str, facts: &Facts<'p>) -> Option<Fact<'p>> {
 }
 
 fn equal(a: &Expr, b: &Expr, facts: &Facts<'_>) -> Res<bool> {
-    let name = |e: &Expr| if let ExprKind::Name(n) = &e.kind { Some(n.clone()) } else { None };
-    let (subject, other) = match (name(a).and_then(|n| fact(&n, facts)), name(b).and_then(|n| fact(&n, facts))) {
+    fn name(e: &Expr) -> Option<&str> {
+        if let ExprKind::Name(n) = &e.kind { Some(n) } else { None }
+    }
+    let (subject, other) = match (name(a).and_then(|n| fact(n, facts)), name(b).and_then(|n| fact(n, facts))) {
         (Some(f), None) => (f, b),
         (None, Some(f)) => (f, a),
         (Some(_), Some(_)) | (None, None) => return Err(Diag::new(Code::E520, a.span, "compare a frame fact with a value",
             "write `drawn == 1`, `edges == taps` or `aov != beauty`")),
     };
     let word = |allowed: &[&str], what: &str| match name(other) {
-        Some(w) if allowed.contains(&w.as_str()) => Ok(w),
+        Some(w) if allowed.contains(&w) => Ok(w),
         Some(_) | None => Err(Diag::new(Code::E520, other.span, format!("`{what}` is one of {}", allowed.join(", ")), "compare with one of those words")),
     };
     match subject {

@@ -19,10 +19,7 @@ pub use loft_gltf as gltf;
 use loft_check::{FINITE_DIFF_STEP, infer, unit};
 use loft_eval::{as_f32, pack};
 
-pub mod emit {
-    pub use loft_emit::emit::*;
-    pub use crate::motion::motion_module;
-}
+pub use loft_emit::emit;
 pub use loft_parse as parse;
 
 use eval::{Eval, RowVal, Tables, Val};
@@ -169,36 +166,40 @@ pub struct CpuQuery {
 pub fn rot(r: &eval::Rigid, v: [f32; 3]) -> [f32; 3] {
     [0, 1, 2].map(|i| r.r[i][0] * v[0] + r.r[i][1] * v[1] + r.r[i][2] * v[2])
 }
+fn transform_point(r: &eval::Rigid, p: [f32; 3]) -> [f32; 3] {
+    let p = rot(r, p);
+    std::array::from_fn(|i| p[i] + r.t[i])
+}
+
+fn twin_light(n: [f32; 3]) -> [f32; 3] {
+    let a = unit(TWIN_LIGHT);
+    let t = unit([n[1] * a[2] - n[2] * a[1], n[2] * a[0] - n[0] * a[2], n[0] * a[1] - n[1] * a[0]]);
+    std::array::from_fn(|i| n[i] * 0.5 + t[i] * 0.866_025_4)
+}
+
 fn v3<S: eval::Scalar>(x: [f32; 3]) -> Val<S> {
     Val::V(x.iter().map(|c| S::c(f64::from(*c))).collect(), 0.0)
 }
 fn of_v3(v: Val<f32>) -> [f32; 3] {
-    match v {
-        Val::V(c, _) => [c[0], c[1], c[2]],
-        other @ Val::Void | other @ Val::S(_) | other @ Val::B(_) | other @ Val::U(_) | other @ Val::I(_) | other @ Val::X(_) | other @ Val::Row(..) | other @ Val::MapRef(..) | other @ Val::Bsdf(_) => unreachable!("a vec3, got {other:?}"),
-    }
+    let Val::V(c, _) = v else { unreachable!("a vec3, got {v:?}") };
+    [c[0], c[1], c[2]]
 }
 
-fn reflect_params(prog: &Prog<'_>, types: &[Ty], packed: &[f32]) -> Res<Vec<loft_ir::ParamMeta>> {
-    use loft_ir::{IrTy, ParamId, ParamMeta};
+fn param_range<'a, T>(
+    range: &'a RowRange, mut number: impl FnMut(&'a Expr) -> Result<f32, T>,
+) -> Result<[f32; 2], T> {
+    let lo = number(&range.lo)?;
+    let hi = range.hi.as_ref().map_or(Ok(f32::MAX), number)?;
+    let lo = if range.strict { lo.next_up() } else { lo };
+    Ok([lo, hi])
+}
+
+fn reflect_params(prog: &Prog<'_>, types: &[Ty]) -> Res<Vec<(String, Option<[f32; 2]>)>> {
     let mut eval: Eval<f32> = Eval::new(prog, types, vec![], &[]);
-    prog.continuous_params().enumerate().map(|(i, (name, decl))| {
-        let range = decl.range.as_ref().map(|r| -> Res<_> {
-            let lo = as_f32(eval::concrete(&eval.module_expr(&r.lo)?, r.lo.span)?, r.lo.span)?;
-            let lo = if r.strict { lo.next_up() } else { lo };
-            let hi = match &r.hi {
-                Some(e) => as_f32(eval::concrete(&eval.module_expr(e)?, e.span)?, e.span)?,
-                None => f32::MAX,
-            };
-            Ok(([lo, 0., 0., 0.], [hi, 0., 0., 0.]))
-        }).transpose()?;
-        let offset = (3 + i) * 4;
-        Ok(ParamMeta {
-            id: ParamId(i as u32), name: name.to_owned(), ty: IrTy::F32,
-            offset_bytes: (offset * 4) as u32,
-            default: [packed[offset], 0., 0., 0.],
-            range,
-        })
+    prog.continuous_params().map(|(name, decl)| {
+        let range = decl.range.as_ref().map(|range| param_range(range, |e|
+            as_f32(eval::concrete(&eval.module_expr(e)?, e.span)?, e.span))).transpose()?;
+        Ok((name.to_owned(), range))
     }).collect()
 }
 
@@ -207,53 +208,32 @@ impl Compiled {
         Prog::index(&self.modules).expect("indexed once already")
     }
 
-    /// Reflected slots follow the same ordering and offsets used by WGSL lowering.
-    pub fn param_meta(&self, program: &Program) -> Res<Vec<loft_ir::ParamMeta>> {
-        reflect_params(&self.prog(), &self.types, &program.params)
-    }
-
-    pub fn mesh_triangles(&self) -> impl Iterator<Item = &[[[f32; 3]; 3]]> {
-        self.meshes.iter().map(|mesh| mesh.triangles.as_slice())
-    }
-
-    /// The row's placement in World (identity for a kind asked in World).
-    pub fn pose(&self, kind_id: usize, row: usize) -> eval::Rigid {
-        let prog = self.prog();
-        let (table, name) = &self.drawn[kind_id];
-        match pose_field(prog.kinds[name.as_str()]) {
-            Some(i) => match &self.tables[*table][row][i] {
-                RowVal::X(x) => *x,
-                other @ RowVal::F(_) | other @ RowVal::V(_) | other @ RowVal::U(_) | other @ RowVal::I(_) | other @ RowVal::B(_) => unreachable!("checked pose, got {other:?}"),
-            },
-            None => eval::Rigid::yaw([0.0; 3], 0.0),
-        }
-    }
-
     pub fn cpu_query(&self, kind_id: usize, row: usize, p: [f32; 3], rd: [f32; 3]) -> Res<CpuQuery> {
         let prog = self.prog();
         let (table, name) = &self.drawn[kind_id];
         let k = prog.kinds[name.as_str()];
         let mut ev: Eval<f32> = Eval::new(&prog, &self.types, self.tables.clone(), &[]);
         ev.luts = &self.luts;
-        let pose = self.pose(kind_id, row);
+        let pose = if let Some(i) = pose_field(k) {
+            let RowVal::X(pose) = self.tables[*table][row][i] else { unreachable!("checked pose") };
+            pose
+        } else {
+            eval::Rigid::yaw([0.0; 3], 0.0)
+        };
         let to_local = pose.inv();
         let me = Val::Row(*table, row);
         let sp = Span::default();
-        let f32_of = |v: Val<f32>| match v {
-            Val::S(s) => s,
-            other @ Val::Void | other @ Val::V(..) | other @ Val::B(_) | other @ Val::U(_) | other @ Val::I(_) | other @ Val::X(_) | other @ Val::Row(..) | other @ Val::MapRef(..) | other @ Val::Bsdf(_) => unreachable!("query returns f32, got {other:?}"),
+        let f32_of = |v: Val<f32>| {
+            let Val::S(s) = v else { unreachable!("query returns f32, got {v:?}") };
+            s
         };
         let mut out = CpuQuery { trace: 0.0, visible: 0.0, material: [0.0; 3], surf_p: [0.0; 3], surf_n: [0.0; 3] };
         if name == "Mesh" && k.queries.is_empty() {
             let RowVal::U(asset) = self.tables[*table][row][1] else { unreachable!("checked asset") };
             let mesh = &self.meshes[asset as usize];
-            let r = rot(&to_local, p);
-            let origin = std::array::from_fn(|i| r[i] + to_local.t[i]);
             let n = unit(rd);
-            out.visible = mesh.hit(origin, unit(rot(&to_local, rd)));
-            let a = unit(TWIN_LIGHT);
-            let t = unit([n[1] * a[2] - n[2] * a[1], n[2] * a[0] - n[0] * a[2], n[0] * a[1] - n[1] * a[0]]);
-            let lt = std::array::from_fn(|i| n[i] * 0.5 + t[i] * 0.866_025_4);
+            out.visible = mesh.hit(transform_point(&to_local, p), unit(rot(&to_local, rd)));
+            let lt = twin_light(n);
             let b = Val::Bsdf(vec![eval::Layer::Lobe(prog.linked(k.name.span, "ggx")?.into(), vec![v3(mesh.color), Val::S(mesh.roughness), Val::S(mesh.metal)])]);
             out.material = of_v3(ev.eval_bsdf(&b, &v3(n), &v3(n), &v3(lt), sp)?);
             return Ok(out);
@@ -278,13 +258,12 @@ impl Compiled {
                     }
                 };
                 let n = unit([du[1] * dv[2] - du[2] * dv[1], du[2] * dv[0] - du[0] * dv[2], du[0] * dv[1] - du[1] * dv[0]]);
-                let pw = rot(&pose, at);
-                out.surf_p = [0, 1, 2].map(|i| pw[i] + pose.t[i]);
+                out.surf_p = transform_point(&pose, at);
                 out.surf_n = rot(&pose, n);
                 (at, n, out.surf_n, Some([p[0], p[1]]))
             }
             None => {
-                let pl = { let r = rot(&to_local, p); [0, 1, 2].map(|i| r[i] + to_local.t[i]) };
+                let pl = transform_point(&to_local, p);
                 let dl = unit(rot(&to_local, rd));
                 out.trace = f32_of(ev.call_fn(k.query(QueryKind::Trace).expect("checked"), vec![me.clone(), v3(pl)], sp)?);
                 if let Some(f) = k.query(QueryKind::Visible) {
@@ -298,9 +277,7 @@ impl Compiled {
             args.push(Val::V(vec![uv[0], uv[1]], 0.0));
         }
         let b = ev.call_fn(k.query(QueryKind::Material).expect("checked"), args, sp)?;
-        let (a, k) = (unit(TWIN_LIGHT), nw);
-        let t = unit([k[1] * a[2] - k[2] * a[1], k[2] * a[0] - k[0] * a[2], k[0] * a[1] - k[1] * a[0]]);
-        let lt = [0, 1, 2].map(|i| k[i] * 0.5 + t[i] * 0.866_025_4);
+        let lt = twin_light(nw);
         let lit = of_v3(ev.eval_bsdf(&b, &v3(nw), &v3(nw), &v3(lt), sp)?);
         let glow = of_v3(ev.eval_bsdf(&b, &v3(nw), &v3(nw), &v3([0.0; 3]), sp)?);
         out.material = [0, 1, 2].map(|i| lit[i] + glow[i]);
@@ -314,28 +291,30 @@ fn arg<'e>(pd: &'e PassDecl, name: &str) -> Res<&'e Expr> {
     })
 }
 
-/// The kind names among a pass's positional arguments.
-fn kind_args<'p>(p: &Prog<'p>, pd: &PassDecl) -> Res<Vec<&'p str>> {
+/// Expand the implicit kind groups where the source linker supplies a schedule.
+fn kinds_named<'a>(p: &Prog<'a>, name: &str) -> Option<Vec<&'a str>> {
+    if p.schedule.is_some_and(|s| s.implicit) && matches!(name, "Drawables" | "Casters") {
+        return Some(p.kind_order.iter().copied().filter(|k| {
+            let kind = p.kinds[k];
+            (!kind.queries.is_empty() || *k == "Mesh") && (name == "Drawables" || pose_field(kind).is_some())
+        }).collect());
+    }
+    p.kinds.get_key_value(name).map(|(&kind, _)| vec![kind])
+}
+
+fn kind_args<'a, 'e>(p: &Prog<'a>, args: impl Iterator<Item = &'e Expr>) -> Res<Vec<&'a str>> {
     let mut kinds = vec![];
-    for a in pd.args.iter().filter(|a| a.name.is_none()) {
-        let ExprKind::Name(n) = &a.value.kind else {
-            return Err(Diag::new(Code::E011, a.value.span, "expected kind name", "name a declared drawable kind"));
+    for arg in args {
+        let ExprKind::Name(name) = &arg.kind else {
+            return Err(Diag::new(Code::E011, arg.span, "expected kind name", "name a declared drawable kind"));
         };
-        if p.schedule.is_some_and(|s| s.implicit) && matches!(n.as_str(), "Drawables" | "Casters") {
-            kinds.extend(p.kind_order.iter().copied().filter(|k| {
-                let kind = p.kinds[k];
-                (!kind.queries.is_empty() || *k == "Mesh") && (n == "Drawables" || pose_field(kind).is_some())
-            }));
-        } else if let Some((&name, _)) = p.kinds.get_key_value(n.as_str()) {
-            kinds.push(name);
-        } else {
-            return Err(Diag::new(Code::E011, a.value.span, format!("unknown kind {n}"), "name a declared drawable kind"));
-        }
+        kinds.extend(kinds_named(p, name).ok_or_else(|| Diag::new(
+            Code::E011, arg.span, format!("unknown kind {name}"), "name a declared drawable kind"))?);
     }
     Ok(kinds)
 }
 
-pub fn fn_name_arg<'e>(p: &Prog, pd: &'e PassDecl, name: &str) -> Res<&'e str> {
+fn fn_name_arg<'e>(p: &Prog, pd: &'e PassDecl, name: &str) -> Res<&'e str> {
     let e = arg(pd, name)?;
     match &e.kind {
         ExprKind::Name(n) if p.fns.contains_key(n.as_str()) => Ok(n),
@@ -348,7 +327,7 @@ pub fn fn_name_arg<'e>(p: &Prog, pd: &'e PassDecl, name: &str) -> Res<&'e str> {
 
 fn require_schedule_fn(
     p: &Prog, types: &mut Vec<Ty>, name: &str, span: Span,
-    params: &[Ty], output: Ty, help: &str,
+    (params, output): (&[Ty], Ty), help: &str,
 ) -> Res<()> {
     let f = p.fns[name];
     let checker = check::Ck::new(p, types);
@@ -361,11 +340,9 @@ fn require_schedule_fn(
     Ok(())
 }
 
-fn as_v3(v: RowVal, span: Span) -> Res<[f32; 3]> {
-    match v {
-        RowVal::V(c) if c.len() == 3 => Ok([c[0], c[1], c[2]]),
-        other @ RowVal::F(_) | other @ RowVal::V(_) | other @ RowVal::U(_) | other @ RowVal::I(_) | other @ RowVal::B(_) | other @ RowVal::X(_) => Err(Diag::new(Code::E003, span, format!("expected a vec3, found {other:?}"), "pass vec3(x, y, z) or Pt[S](...)")),
-    }
+fn as_v3(v: &RowVal, span: Span) -> Res<[f32; 3]> {
+    if let RowVal::V(c) = v && let [x, y, z] = c.as_slice() { return Ok([*x, *y, *z]); }
+    Err(Diag::new(Code::E003, span, format!("expected a vec3, found {v:?}"), "pass vec3(x, y, z) or Pt[S](...)"))
 }
 
 /// Inputs shared by the scene and shader compilation stages.
@@ -391,16 +368,6 @@ impl Default for CompileOptions<'_> {
 }
 
 impl<'a> CompileOptions<'a> {
-    pub fn with_overrides(mut self, overrides: &'a [(String, f64)]) -> Self {
-        self.overrides = overrides;
-        self
-    }
-
-    pub fn with_samples(mut self, samples: &'a [program::MotionSample]) -> Self {
-        self.samples = samples;
-        self
-    }
-
     pub fn with_cache(mut self, cache: &'a Path) -> Self {
         self.cache = cache;
         self
@@ -410,11 +377,6 @@ impl<'a> CompileOptions<'a> {
         self.aov = aov;
         self
     }
-
-    pub fn with_features(mut self, features: loft_ir::GpuFeatures) -> Self {
-        self.features = features;
-        self
-    }
 }
 
 pub fn compile_with(src: &Graph, opts: &CompileOptions<'_>) -> Res<(Program, Report, Compiled)> {
@@ -422,37 +384,34 @@ pub fn compile_with(src: &Graph, opts: &CompileOptions<'_>) -> Res<(Program, Rep
 }
 
 pub fn compile(src: &Graph, overrides: &[(String, f64)]) -> Res<(Program, Report, Compiled)> {
-    compile_with(src, &CompileOptions::default().with_overrides(overrides))
+    compile_with(src, &CompileOptions { overrides, ..Default::default() })
 }
 
 pub fn compile_cached(src: &Graph, overrides: &[(String, f64)], cache: &std::path::Path) -> Res<(Program, Report, Compiled)> {
-    compile_with(src, &CompileOptions::default().with_overrides(overrides).with_cache(cache))
+    compile_with(src, &CompileOptions { overrides, cache, ..Default::default() })
 }
 
 /// Re-derive local bounds and pack the sampled pose before drawing a requested
 /// still. The render path never culls an animated row against its time-zero box.
 pub fn compile_snapshot(src: &Graph, overrides: &[(String, f64)], samples: &[program::MotionSample]) -> Res<(Program, Report, Compiled)> {
-    compile_with(src, &CompileOptions::default().with_overrides(overrides).with_samples(samples))
+    compile_with(src, &CompileOptions { overrides, samples, ..Default::default() })
 }
 
 pub fn compile_snapshot_aov(src: &Graph, overrides: &[(String, f64)], samples: &[crate::program::MotionSample], aov: emit::Aov) -> Res<(Program, Report, Compiled)> {
-    compile_with(src, &CompileOptions::default().with_overrides(overrides).with_samples(samples).with_aov(aov))
+    compile_with(src, &CompileOptions { overrides, samples, aov, ..Default::default() })
 }
 
 pub fn compile_aov(src: &Graph, overrides: &[(String, f64)], aov: emit::Aov) -> Res<(Program, Report, Compiled)> {
-    compile_with(src, &CompileOptions::default().with_overrides(overrides).with_aov(aov))
+    compile_with(src, &CompileOptions { overrides, aov, ..Default::default() })
 }
 
 /// Link source-authored compute for the features enabled on the host's device.
 pub fn compile_for_device(src: &Graph, overrides: &[(String, f64)], aov: emit::Aov, features: loft_ir::GpuFeatures) -> Res<(Program, Report, Compiled)> {
-    compile_with(src, &CompileOptions::default().with_overrides(overrides).with_aov(aov).with_features(features))
+    compile_with(src, &CompileOptions { overrides, aov, features, ..Default::default() })
 }
 
 pub mod program;
 pub mod telemetry;
-// Native sampling still uses this import path until the runtime lanes are combined.
-#[doc(hidden)]
-pub use motion as fusion;
 pub mod quant;
 pub mod bake_tex;
 #[path = "bundle.rs"]

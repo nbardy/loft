@@ -1,4 +1,5 @@
-use crate::{AuthoredCompute, Prog, arg, bake_tex, emit};
+use crate::{AuthoredCompute, Prog, arg, emit};
+use loft_emit::bake_tex::SAMPLE_TEXTURE_PREFIX;
 use crate::shader::naga_module;
 use crate::source::Graph;
 use loft_eval::{eval::RowVal, stage0};
@@ -7,10 +8,8 @@ use loft_parse::ast::*;
 use std::collections::{BTreeMap, HashSet};
 
 fn schedule_name(expr: &Expr) -> Res<&str> {
-    match &expr.kind {
-        ExprKind::Name(name) => Ok(name),
-        _ => Err(Diag::new(Code::E003, expr.span, "expected a declared name", "supply the name without quotes")),
-    }
+    if let ExprKind::Name(name) = &expr.kind { return Ok(name); }
+    Err(Diag::new(Code::E003, expr.span, "expected a declared name", "supply the name without quotes"))
 }
 
 pub(crate) fn compute_extent(
@@ -22,7 +21,7 @@ pub(crate) fn compute_extent(
         RowVal::I(x) if (1..=65535).contains(&x) => return Ok([x as u32, 1, 1]),
         RowVal::F(x) => [x, 1.0, 1.0],
         RowVal::V(v) if v.len() == 3 => [v[0], v[1], v[2]],
-        _ => [0.0; 3],
+        RowVal::U(_) | RowVal::I(_) | RowVal::V(_) | RowVal::B(_) | RowVal::X(_) => [0.0; 3],
     };
     if extent.iter().all(|v| v.fract() == 0.0 && (1.0..=65535.0).contains(v)) {
         return Ok(extent.map(|n| n as u32));
@@ -99,7 +98,8 @@ impl AuthoredCompute {
         let capacity = match stage0(p, types, expr, overrides)? {
             RowVal::U(n) => n,
             RowVal::I(n) if n > 0 => n as u32,
-            _ => return Err(Diag::new(Code::E602, expr.span, "invalid table capacity", "use a positive integer row count")),
+            RowVal::I(_) | RowVal::F(_) | RowVal::V(_) | RowVal::B(_) | RowVal::X(_) =>
+                return Err(Diag::new(Code::E602, expr.span, "invalid table capacity", "use a positive integer row count")),
         };
         let layout = table_layout(p, row, decl.verb.span)?;
         let stride_bytes = layout.stride_bytes;
@@ -129,8 +129,8 @@ impl AuthoredCompute {
         let [Stmt::Expr(Expr { kind: ExprKind::Call { callee, args }, .. })] = resources.body.stmts.as_slice() else {
             return Err(err("a compute pass needs one compute(...) or dispatch(...) call".into()));
         };
-        let allowed = self.allowed_resources(p, resources, &err)?;
-        let (entry, extent, wgsl, bindings, converted, tier) = match (callee.name.as_str(), args.as_slice()) {
+        let allowed = self.allowed_resources(p, resources, err)?;
+        let (entry, extent, wgsl, mut bindings, converted, tier) = match (callee.name.as_str(), args.as_slice()) {
             ("dispatch", [Arg { value: Expr { kind: ExprKind::String(file), .. }, .. },
                           Arg { value: Expr { kind: ExprKind::String(entry), .. }, .. }, extent]) => {
                 let extent = compute_extent(p, types, overrides, &extent.value)?;
@@ -166,7 +166,8 @@ impl AuthoredCompute {
                         let scale = match stage0(p, types, scale, overrides)? {
                             RowVal::U(n) if n.is_power_of_two() && n <= (1 << 24) => n,
                             RowVal::I(n) if n > 0 && (n as u32).is_power_of_two() && n <= (1 << 24) => n as u32,
-                            _ => return Err(err("fixed_scale must be a positive integer power of two up to 2^24".into())),
+                            RowVal::U(_) | RowVal::I(_) | RowVal::F(_) | RowVal::V(_) | RowVal::B(_) | RowVal::X(_) =>
+                                return Err(err("fixed_scale must be a positive integer power of two up to 2^24".into())),
                         };
                         if features.contains(GpuFeatures::FLOAT32_ATOMICS) { emit::FloatAtomics::Native }
                         else { emit::FloatAtomics::Fixed(scale) }
@@ -213,7 +214,7 @@ impl AuthoredCompute {
                 let module = naga_module(entry, wgsl, src, features | GpuFeatures::SUBGROUPS)?;
                 for (_, global) in module.naga.global_variables.iter() {
                     let Some(name) = global.name.as_deref() else { continue; };
-                    let Some(name) = name.strip_prefix(bake_tex::SAMPLE_TEXTURE_PREFIX) else { continue; };
+                    let Some(name) = name.strip_prefix(SAMPLE_TEXTURE_PREFIX) else { continue; };
                     let &(resource, access) = allowed.get(name).filter(|(_, access)| *access == BindAccess::SampledTex)
                         .ok_or_else(|| err(format!("{name} is absent from reads")))?;
                     let binding = global.binding.as_ref().expect("generated texture binding");
@@ -225,7 +226,33 @@ impl AuthoredCompute {
             }
             _ => return Err(err("write dispatch(\"module.wgsl\", \"entry\", extent) or compute(entry: kernel, extent: n, ...)".into())),
         };
-        self.record_pass(decl, entry, extent, wgsl, bindings, converted, tier, &err)
+        use loft_ir::{DispatchExtent, ModuleId, PassId, PassRun, QueueClass};
+        bindings.sort_by_key(|b| (b.group, b.slot));
+        for binding in bindings.iter().filter(|b| b.access == BindAccess::ReadWriteStorage) {
+            self.determinism.insert(binding.resource, tier);
+            if !tier.is_det() { self.producers.entry(binding.resource).or_insert(decl.label.span); }
+        }
+        let module = ModuleId(crate::shader::push_module(&mut self.bundle, wgsl.into_bytes().into_boxed_slice()) as u32);
+        let conversion_groups = converted.iter().map(|b| self.bundle.tables[b.resource.0 as usize].capacity.div_ceil(64))
+            .max().map(|groups| [groups.min(65535), 1, 1]);
+        let mut append = |entry, extent, bindings: Vec<_>| -> Res<()> {
+            let wave = self.bundle.passes.len().try_into().map_err(|_| err("too many compute passes".into()))?;
+            self.bundle.passes.push(loft_ir::PassDecl {
+                id: PassId(u32::from(wave)), wave, queue: QueueClass::Graphics, bindings: bindings.into_boxed_slice(),
+                run: PassRun::Compute { module, entry, dispatch: DispatchExtent::Fixed(extent) },
+            });
+            Ok(())
+        };
+        if let Some(groups) = conversion_groups {
+            append("loft_fixed_prepare".into(), groups, converted.clone())?;
+        }
+        append(entry, extent, bindings)?;
+        if let Some(groups) = conversion_groups {
+            append("loft_fixed_finish".into(), groups, converted)?;
+        }
+        self.tiers.insert(decl.label.name.clone(), tier);
+        self.truth.insert(decl.label.name.clone(), loft_ir::Verdict::Unknown { reason: "NoCpuTwin".into() });
+        Ok(())
     }
 
     fn allowed_resources<'a>(
@@ -258,44 +285,6 @@ impl AuthoredCompute {
             }
         }
         Ok(allowed)
-    }
-
-    fn record_pass(
-        &mut self, decl: &PassDecl, entry: String, extent: [u32; 3], wgsl: String,
-        mut bindings: Vec<loft_ir::PassBinding>, converted: Vec<loft_ir::PassBinding>,
-        tier: Determinism, err: impl Fn(String) -> Diag,
-    ) -> Res<()> {
-        use loft_ir::{BindAccess, DispatchExtent, ModuleBlob, ModuleId, PassId, PassRun, QueueClass, ShaderTarget};
-        bindings.sort_by_key(|b| (b.group, b.slot));
-        for binding in bindings.iter().filter(|b| b.access == BindAccess::ReadWriteStorage) {
-            self.determinism.insert(binding.resource, tier);
-            if !tier.is_det() { self.producers.entry(binding.resource).or_insert(decl.label.span); }
-        }
-        let module = ModuleId(self.bundle.modules.len() as u32);
-        self.bundle.modules.push(ModuleBlob {
-            id: module, hash: *blake3::hash(wgsl.as_bytes()).as_bytes(), target: ShaderTarget::Wgsl,
-            bytes: wgsl.into_bytes().into_boxed_slice(),
-        });
-        let conversion_groups = converted.iter().map(|b| self.bundle.tables[b.resource.0 as usize].capacity.div_ceil(64))
-            .max().map(|groups| [groups.min(65535), 1, 1]);
-        let mut append = |entry, extent, bindings: Vec<_>| {
-            let wave = self.bundle.passes.len().try_into().map_err(|_| err("too many compute passes".into()))?;
-            self.bundle.passes.push(loft_ir::PassDecl {
-                id: PassId(u32::from(wave)), wave, queue: QueueClass::Graphics, bindings: bindings.into_boxed_slice(),
-                run: PassRun::Compute { module, entry, dispatch: DispatchExtent::Fixed(extent) },
-            });
-            Ok(())
-        };
-        if let Some(groups) = conversion_groups {
-            append("loft_fixed_prepare".into(), groups, converted.clone())?;
-            append(entry, extent, bindings)?;
-            append("loft_fixed_finish".into(), groups, converted)?;
-        } else {
-            append(entry, extent, bindings)?;
-        }
-        self.tiers.insert(decl.label.name.clone(), tier);
-        self.truth.insert(decl.label.name.clone(), loft_ir::Verdict::Unknown { reason: "NoCpuTwin".into() });
-        Ok(())
     }
 }
 
@@ -333,13 +322,16 @@ fn link_raw_compute(
         let &(resource, access) = allowed.get(name).ok_or_else(|| format!("WGSL binding {name} is absent from reads and writes"))?;
         use loft_ir::BindAccess::*;
         let ty = &ir.types[global.ty].inner;
-        let expected = match (global.space, ty) {
-            (AddressSpace::Storage { access }, TypeInner::Array { stride, .. })
-                if *stride == tables[resource.0 as usize].stride_bytes =>
-                if access == StorageAccess::LOAD { ReadStorage } else { ReadWriteStorage },
-            (AddressSpace::Handle, TypeInner::Image { class: naga::ImageClass::Sampled { kind: naga::ScalarKind::Float, multi: false }, .. }) =>
-                SampledTex,
-            _ => return Err(format!("WGSL resource {name} does not match its declared table layout")),
+        let expected = if let (AddressSpace::Storage { access }, TypeInner::Array { stride, .. }) = (global.space, ty)
+            && *stride == tables[resource.0 as usize].stride_bytes
+        {
+            if access == StorageAccess::LOAD { ReadStorage } else { ReadWriteStorage }
+        } else if matches!((global.space, ty), (AddressSpace::Handle, TypeInner::Image {
+            class: naga::ImageClass::Sampled { kind: naga::ScalarKind::Float, multi: false }, ..
+        })) {
+            SampledTex
+        } else {
+            return Err(format!("WGSL resource {name} does not match its declared table layout"));
         };
         if access != expected { return Err(format!("WGSL access for {name} disagrees with the pass")); }
         mapped.insert(name.to_owned(), (handle, resource, access));

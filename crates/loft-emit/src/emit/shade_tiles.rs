@@ -35,15 +35,15 @@ pub fn world_source(
     Ok(WorldSource { source: em.out, sampled_bakes: em.sampled_bakes })
 }
 
-pub fn module(
-    p: &Prog, types: &[Ty], luts: &[LutRef], kind: &KindModule, world: &WorldSource, callback: &str, sky: &str,
-    visibility: Visibility, primary_world: u32,
+pub fn module<'p>(
+    mut em: Emitter<'p, '_>, luts: &'p [LutRef], kind: &KindModule, world: &WorldSource,
+    (callback, sky): (&str, &str), visibility: Visibility, primary_world: u32,
 ) -> String {
+    let p = em.p;
     let (functions, constants) = reachable(p, &[], &[sky, callback]);
     let symbols = paths::declarations(&kind.queries);
     let functions = functions.into_iter().filter(|f| !symbols.contains(fn_symbol(&f.name.name).as_str())).collect::<Vec<_>>();
     let constants = constants.into_iter().filter(|name| !symbols.contains(format!("loft_const_{name}").as_str())).collect();
-    let mut em = Emitter::new(p, types);
     em.luts = luts;
     em.library(&functions, &constants);
     em.sampled_bakes.extend(world.sampled_bakes.iter().cloned());

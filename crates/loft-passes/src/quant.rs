@@ -1,5 +1,3 @@
-pub(crate) use loft_emit::quant::wgsl_prelude;
-
 /// Compile using the supplied host capabilities. The ordinary compiler
 /// entry point targets the portable baseline.
 pub fn compile(

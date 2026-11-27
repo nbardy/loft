@@ -37,7 +37,7 @@ fn semantic(value: &mut serde_json::Value) {
             }
         }
         serde_json::Value::Array(a) => a.iter_mut().for_each(semantic),
-        _ => {}
+        serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) | serde_json::Value::String(_) => {}
     }
 }
 pub(crate) fn fingerprint(value: impl serde::Serialize, sp: Span) -> Res<Vec<u8>> {
@@ -120,13 +120,10 @@ pub(crate) fn derive(
     let checksum = |b: &[u8]| blake3::keyed_hash(key.as_bytes(), b);
     match std::fs::read(&path) {
         Ok(b) if b.len() == 88 && checksum(&b[..56]).as_bytes() == &b[56..] => {
-            let word = |n: usize| f64::from_le_bytes(b[8 * n..8 * n + 8].try_into().unwrap());
-            return Ok(Derived {
-                lo: [word(0), word(1), word(2)],
-                hi: [word(3), word(4), word(5)],
-                l: word(6),
-                evals: 0,
-            });
+            let [x0, y0, z0, x1, y1, z1, l] =
+                <[[u8; 8]; 7]>::try_from(b[..56].as_chunks::<8>().0)
+                    .expect("verified certificate length").map(f64::from_le_bytes);
+            return Ok(Derived { lo: [x0, y0, z0], hi: [x1, y1, z1], l, evals: 0 });
         }
         Ok(_) => {}
         Err(e) if e.kind() == ErrorKind::NotFound => {}

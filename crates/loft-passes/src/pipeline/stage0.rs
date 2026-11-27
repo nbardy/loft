@@ -1,5 +1,5 @@
-use super::{Timings, schedule::Schedule};
-use crate::{CompileOptions, KindReport, Prog, as_v3, cache, emit, eval, gltf, lip, pose_field, rot};
+use super::{SceneInputs, Timings, schedule::Schedule};
+use crate::{CompileOptions, KindReport, Prog, as_v3, cache, emit, eval, gltf, lip, pose_field, transform_point};
 use crate::program::{Draw, Instance, KindTable, abi};
 use crate::source::Graph;
 use emit::paths::PathTrace;
@@ -24,9 +24,11 @@ pub(super) struct Stage0Scene {
 }
 
 pub(super) fn evaluate<'a>(
-    p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<Ty>, src: &Graph,
-    opts: &CompileOptions<'_>, meshes: &[gltf::Mesh], schedule: &mut Schedule<'_>, timings: &mut Timings,
+    p: &Prog<'a>, types: &mut Vec<Ty>, input: &SceneInputs<'a, '_>,
+    schedule: &mut Schedule<'_>, timings: &mut Timings,
 ) -> Res<Stage0Scene> {
+    let SceneInputs { modules, src, opts, meshes } = *input;
+    let opts = &opts;
     let luts = scans(p, modules, types, opts.overrides)?;
     timings.lap("scans");
     let (tables, params) = evaluate_rows(p, types, src, opts, schedule, &luts)?;
@@ -48,14 +50,11 @@ pub(super) fn evaluate<'a>(
             ev.unbind();
             let pose = pose_field(k).and_then(|index| ev.tables[kind][row].get(index));
             let world = |point: [f32; 3], radius: f32| {
-                let p = if let Some(RowVal::X(x)) = pose {
-                    let v = rot(x, point);
-                    [0, 1, 2].map(|i| v[i] + x.t[i])
-                } else { point };
+                let p = if let Some(RowVal::X(x)) = pose { transform_point(x, point) } else { point };
                 [p[0], p[1], p[2], radius]
             };
-            let a = world(as_v3(a?, args[0].span)?, as_f32(ra?, args[2].span)?);
-            let b = world(as_v3(b?, args[1].span)?, as_f32(rb?, args[3].span)?);
+            let a = world(as_v3(&a?, args[0].span)?, as_f32(ra?, args[2].span)?);
+            let b = world(as_v3(&b?, args[1].span)?, as_f32(rb?, args[3].span)?);
             balls.push([a, b]);
         }
         segments.insert(module as u32, balls);
@@ -65,12 +64,12 @@ pub(super) fn evaluate<'a>(
     let mut instances = vec![];
     let mut reports = vec![];
     let mut plans = schedule.drawn.iter().enumerate()
-        .map(|(id, name)| plan_kind(p, types, opts, &tables, &luts, meshes, id, name))
+        .map(|(id, &name)| plan_kind(p, types, opts, &tables, &luts, meshes, (id, name)))
         .collect::<Res<Vec<_>>>()?;
     // Every (kind, shape) derivation of the scene runs in one pool. A per-kind pool left cores idle on scenes of
     // several kinds with few shapes each (Hermit: five kinds, eleven shapes).
     let derived = derive_all(p, types, opts, &tables, &luts, &mut plans)?;
-    let (mut lut_words, lut_refs) = pack_luts(meshes, &luts, schedule.tiled_world.is_some())?;
+    let (mut lut_words, lut_refs) = pack_luts(meshes, &luts, schedule.tiled_world.is_some());
     let mut guard_table = vec![None; plans.len()];
     let guard_header = lut_words.len();
     let traced = |plan: &KindPlan<'_, '_>| plan.trace.is_some() && plan.surface.is_none()
@@ -100,9 +99,7 @@ pub(super) fn evaluate<'a>(
             }
             address(lut_words.len())?;
         }
-        let mesh_asset = |row: &[RowVal]| mesh_asset_of(plan.k, meshes, row);
-        let (kind, report) = pack_kind(plan.k, plan.id, &tables[plan.t], plan.mesh_kind, mesh_asset, &plan.shapes,
-            &plan.shape_of, derived, plan.step_scale, *derive_s, first..lut_words.len(), &mut instances)?;
+        let (kind, report) = plan.pack(&tables[plan.t], meshes, derived, *derive_s, first..lut_words.len(), &mut instances)?;
         kinds.push(kind);
         reports.push(report);
     }
@@ -118,17 +115,19 @@ fn scans<'a>(p: &Prog<'a>, modules: &'a [Module], types: &[Ty], overrides: &[(St
         let lut = {
             let mut ev: Eval<f32> = Eval::new(p, types, vec![], overrides);
             ev.luts = &luts;
-            let lo = as_f32(eval::concrete(&ev.expr(&sc.lo)?, sc.lo.span)?, sc.lo.span)?;
-            let hi = as_f32(eval::concrete(&ev.expr(&sc.hi)?, sc.hi.span)?, sc.hi.span)?;
-            let n = as_f32(eval::concrete(&ev.expr(&sc.steps)?, sc.steps.span)?, sc.steps.span)? as usize;
-            if n < 4 || n > 65_536 || hi <= lo {
+            let mut number = |e: &'a Expr| as_f32(eval::concrete(&ev.expr(e)?, e.span)?, e.span);
+            let (lo, hi, n) = (number(&sc.lo)?, number(&sc.hi)?, number(&sc.steps)? as usize);
+            if !(4..=65_536).contains(&n) || hi <= lo {
                 return Err(Diag::new(Code::E602, sc.name.span, "a scan needs 4 to 65,536 steps over a range lo < hi", "fix `steps` or the range"));
             }
-            let frame = |v: Val<f32>, span: Span| -> Res<[f32; 12]> {
-                match v {
-                    Val::V(c, _) if c.len() == 12 && c.iter().all(|x| x.is_finite()) => Ok(std::array::from_fn(|i| c[i])),
-                    other => Err(Diag::new(Code::E701, span, format!("the scan produced {other:?}"), "keep the step's frame finite (a zero tangent cannot be normalised)")),
+            let frame = |v: Val<f32>, span| {
+                if let Val::V(c, _) = &v
+                    && let Ok(frame) = <[f32; 12]>::try_from(c.as_slice())
+                    && frame.iter().all(|x| x.is_finite())
+                {
+                    return Ok(frame);
                 }
+                Err(Diag::new(Code::E701, span, format!("the scan produced {v:?}"), "keep the step's frame finite (a zero tangent cannot be normalised)"))
             };
             ev.bind(&sc.var.name, Val::S(lo));
             let mut frames = vec![frame(ev.expr(&sc.init)?, sc.init.span)?];
@@ -177,16 +176,17 @@ fn evaluate_rows(
     let mut environment_defaults = [[0.; 3]; 3];
     for (color, name) in environment_defaults.iter_mut().zip(defaults::ENV_DEFAULTS) {
         let decl = p.consts.get(name).ok_or_else(|| Diag::new(Code::E011, Span::NONE, format!("missing environment default {name}"), "load the light prelude"))?;
-        *color = as_v3(eval::concrete(&ev.module_expr(&decl.value)?, decl.name.span)?, decl.name.span)?;
+        *color = as_v3(&eval::concrete(&ev.module_expr(&decl.value)?, decl.name.span)?, decl.name.span)?;
     }
     let tables = ev.tables;
     let environment=|kind:&str|->Res<Option<[[f32;3];2]>>{
         let Some(k)=p.kinds.get(kind) else{return Ok(None)};
-        match tables[p.kind_index(kind)].as_slice(){
-            []=>Ok(None),
-            [row] if row.len()==2=>Ok(Some([as_v3(row[0].clone(),k.name.span)?,as_v3(row[1].clone(),k.name.span)?])),
-            _=>Err(Diag::new(Code::E602,k.name.span,format!("expected one {} environment row",kind),"emit one environment for this view")),
+        let rows = &tables[p.kind_index(kind)];
+        if rows.is_empty() { return Ok(None); }
+        if let [row] = rows.as_slice() && let [a, b] = row.as_slice() {
+            return Ok(Some([as_v3(a, k.name.span)?, as_v3(b, k.name.span)?]));
         }
+        Err(Diag::new(Code::E602, k.name.span, format!("expected one {kind} environment row"), "emit one environment for this view"))
     };
     if let Some(path) = schedule.path.as_mut().or(schedule.tiled_world.as_mut()) {
         add_path_resources(p, &tables, path)?;
@@ -209,8 +209,8 @@ fn add_path_resources(p: &Prog<'_>, tables: &Tables, path: &mut PathTrace) -> Re
     if let Some(lamp) = p.kinds.get("PointLamp") {
         for row in &tables[p.kind_index("PointLamp")] {
             let [pos, color, reach] = row.as_slice() else { return Err(Diag::new(Code::E003, lamp.name.span, "invalid light layout", "use the PointLamp from the light prelude")); };
-            let [x,y,z] = as_v3(pos.clone(), lamp.name.span)?;
-            let [r,g,b] = as_v3(color.clone(), lamp.name.span)?;
+            let [x,y,z] = as_v3(pos, lamp.name.span)?;
+            let [r,g,b] = as_v3(color, lamp.name.span)?;
             path.lamps.push([[x, y, z, as_f32(reach.clone(), lamp.name.span)?], [r, g, b, 0.0]]);
         }
     }
@@ -223,7 +223,7 @@ fn add_media(p: &Prog<'_>, tables: &Tables, path: &mut PathTrace) -> Res<()> {
             let [lo, hi, sigma_t, albedo, g, emission] = row.as_slice() else {
                 return Err(Diag::new(Code::E003, medium.name.span, "invalid medium layout", "use FieldMedium from the light prelude"));
             };
-            let v = |x: &RowVal| as_v3(x.clone(), medium.name.span);
+            let v = |x: &RowVal| as_v3(x, medium.name.span);
             let (lo, hi, t, albedo, emit) = (v(lo)?, v(hi)?, v(sigma_t)?, v(albedo)?, v(emission)?);
             let g = as_f32(g.clone(), medium.name.span)?;
             if (0..3).any(|i| !(lo[i] < hi[i] && t[i] >= 0.0 && (0.0..=1.0).contains(&albedo[i]) && emit[i] >= 0.0))
@@ -246,10 +246,9 @@ struct KindPlan<'a, 't> {
     t: usize,
     k: &'a KindDecl,
     mesh_kind: bool,
-    /// The first row of each distinct shape, and each row's shape.
-    shapes: Vec<usize>,
+    /// First row and geometry key for each shape, and the shape of each row.
+    shapes: Vec<(usize, Vec<&'t RowVal>)>,
     shape_of: Vec<usize>,
-    keys: Vec<Vec<&'t RowVal>>,
     surface: Option<&'a FnDecl>,
     trace: Option<&'a FnDecl>,
     step_scale: Option<f32>,
@@ -268,7 +267,7 @@ fn mesh_asset_of<'m>(k: &KindDecl, meshes: &'m [gltf::Mesh], row: &[RowVal]) -> 
 
 fn plan_kind<'a, 't>(
     p: &Prog<'a>, types: &mut Vec<Ty>, opts: &CompileOptions<'_>, tables: &'t Tables,
-    luts: &[Lut], meshes: &[gltf::Mesh], id: usize, name: &str,
+    luts: &[Lut], meshes: &[gltf::Mesh], (id, name): (usize, &str),
 ) -> Res<KindPlan<'a, 't>> {
     let CompileOptions { overrides, .. } = *opts;
     let k = p.kinds[name];
@@ -280,20 +279,16 @@ fn plan_kind<'a, 't>(
     let mesh_kind = name == "Mesh" && k.queries.is_empty();
     // Rows with the same geometry fields share a derivation across poses.
     let key_fields = if mesh_kind { vec![1] } else { geometry_fields(k) };
-    let mut shapes: Vec<usize> = vec![];
-    let mut shape_of = vec![0usize; rows.len()];
-    let mut keys: Vec<Vec<&RowVal>> = vec![];
-    for (r, row) in rows.iter().enumerate() {
-        let key: Vec<&RowVal> = key_fields.iter().filter_map(|i| row.get(*i)).collect();
-        shape_of[r] = match keys.iter().position(|q| *q == key) {
-            Some(s) => s,
-            None => {
-                keys.push(key);
-                shapes.push(r);
-                keys.len() - 1
-            }
-        };
-    }
+    let mut shapes = Vec::<(usize, Vec<_>)>::new();
+    let shape_of = rows.iter().enumerate().map(|(r, row)| {
+        let key: Vec<_> = key_fields.iter().filter_map(|i| row.get(*i)).collect();
+        if let Some(shape) = shapes.iter().position(|(_, old)| *old == key) {
+            shape
+        } else {
+            shapes.push((r, key));
+            shapes.len() - 1
+        }
+    }).collect();
     let surface = k.query(QueryKind::Surface);
     let trace = k.query(QueryKind::Trace);
     let step_scale = if k.proof == GeometryProof::Required {
@@ -330,7 +325,7 @@ fn plan_kind<'a, 't>(
     }
     let fixed = if mesh_kind {
         for row in rows { mesh_asset_of(k, meshes, row)?; }
-        Some(shapes.iter().map(|&row| {
+        Some(shapes.iter().map(|&(row, _)| {
             let mesh = mesh_asset_of(k, meshes, &rows[row])?;
             // A planar triangle still has a nonempty conservative box for the culler.
             Ok(lip::Derived { lo: mesh.lo.map(|x| x.next_down().into()),
@@ -366,7 +361,7 @@ fn plan_kind<'a, 't>(
         }
         Some(key)
     });
-    Ok(KindPlan { id, t, k, mesh_kind, shapes, shape_of, keys, surface, trace, step_scale, domain, fixed, guard_key })
+    Ok(KindPlan { id, t, k, mesh_kind, shapes, shape_of, surface, trace, step_scale, domain, fixed, guard_key })
 }
 
 struct ShapeBounds {
@@ -388,27 +383,29 @@ fn derive_all(
         let handles: Vec<_> = (0..workers).map(|_| {
             let (jobs, next) = (&jobs, &next);
             sc.spawn(move || {
-                let mut iv: Eval<Iv> = Eval::new(p, types, (*tables).clone(), overrides);
+                let mut iv: Eval<Iv> = Eval::new(p, types, tables.clone(), overrides);
                 iv.luts = luts;
                 let mut out = vec![];
                 loop {
                     let j = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some(&(i, s)) = jobs.get(j) else { break };
                     let plan = &shared[i];
-                    let r = plan.shapes[s];
+                    let (r, key) = &plan.shapes[s];
+                    let r = *r;
                     let began = std::time::Instant::now();
-                    let derived = cache::derive(cache, &plan.domain, &plan.keys[s], plan.k.name.span, || match (plan.surface, plan.trace) {
+                    let derived = cache::derive(cache, &plan.domain, key, plan.k.name.span, || match (plan.surface, plan.trace) {
                         (Some(f), _) => lip::derive_surface(&mut iv, f, plan.t, r, plan.k.name.span),
                         (None, Some(f)) if plan.step_scale.is_some() => iv.unproved_bounds(f, plan.t, r, plan.k.name.span),
                         (None, Some(f)) => lip::derive(&mut iv, f, plan.t, r, plan.k.name.span),
                         (None, None) => unreachable!("checked: trace or surface"),
                     });
                     let result = derived.and_then(|proxy| {
-                        let guard = match (&plan.guard_key, plan.trace) {
-                            (Some(key), Some(f)) if loft_eval::guard::stored_transforms_exact(&plan.keys[s]) => Some(cache::derive(cache, key, &plan.keys[s], plan.k.name.span, ||
-                                loft_eval::guard::derive(&mut iv, f, plan.t, r, plan.k.name.span, &proxy, pose_field(plan.k).is_some()))?),
-                            _ => None,
-                        };
+                        let guard = if let (Some(guard_key), Some(f)) = (&plan.guard_key, plan.trace)
+                            && loft_eval::guard::stored_transforms_exact(key)
+                        {
+                            Some(cache::derive(cache, guard_key, key, plan.k.name.span, ||
+                                loft_eval::guard::derive(&mut iv, f, plan.t, r, plan.k.name.span, &proxy, pose_field(plan.k).is_some()))?)
+                        } else { None };
                         Ok(ShapeBounds { proxy, guard })
                     });
                     out.push((j, result, began.elapsed().as_secs_f64()));
@@ -438,94 +435,88 @@ fn derive_all(
     }).collect()
 }
 
-fn pack_kind<'a>(
-    k: &KindDecl, id: usize, rows: &[Vec<RowVal>], mesh_kind: bool,
-    mesh_asset: impl Fn(&[RowVal]) -> Res<&'a gltf::Mesh>, shapes: &[usize], shape_of: &[usize],
-    derived: &[ShapeBounds], step_scale: Option<f32>, derive_s: f64, guard_words: std::ops::Range<usize>,
-    instances: &mut Vec<Instance>,
-) -> Res<(KindTable, KindReport)> {
-    let name = &k.name.name;
-    let surface = k.query(QueryKind::Surface);
-    let pose = pose_field(k);
-    let (mut words, mut lips, mut evals) = (vec![], vec![], 0u64);
-    for d in derived {
-        evals += u64::from(d.proxy.evals) + d.guard.as_ref().map_or(0, |g| u64::from(g.evals));
-    }
-    for (r, row) in rows.iter().enumerate() {
-        let d = &derived[shape_of[r]].proxy;
-        // World bound: the local bound's eight corners through the row's rigid pose.
-        let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
-        let x = match pose.map(|i| &row[i]) {
-            Some(RowVal::X(x)) => *x,
-            _ => eval::Rigid::yaw([0.0; 3], 0.0),
-        };
-        for c in 0..8 {
-            let q = [0, 1, 2].map(|i| if c >> i & 1 == 0 { d.lo[i] as f32 } else { d.hi[i] as f32 });
-            let w = rot(&x, q);
-            for i in 0..3 {
-                lo[i] = lo[i].min(w[i] + x.t[i]);
-                hi[i] = hi[i].max(w[i] + x.t[i]);
+impl KindPlan<'_, '_> {
+    fn pack(
+        &self, rows: &[Vec<RowVal>], meshes: &[gltf::Mesh], derived: &[ShapeBounds],
+        derive_s: f64, guard_words: std::ops::Range<usize>, instances: &mut Vec<Instance>,
+    ) -> Res<(KindTable, KindReport)> {
+        let k = self.k;
+        let name = &k.name.name;
+        let pose = pose_field(k);
+        let (mut words, mut lips, mut evals) = (vec![], vec![], 0u64);
+        for d in derived {
+            evals += u64::from(d.proxy.evals) + d.guard.as_ref().map_or(0, |g| u64::from(g.evals));
+        }
+        for (r, row) in rows.iter().enumerate() {
+            let d = &derived[self.shape_of[r]].proxy;
+            // World bound: the local bound's eight corners through the row's rigid pose.
+            let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+            let x = if let Some(RowVal::X(x)) = pose.map(|i| &row[i]) { *x } else { eval::Rigid::yaw([0.0; 3], 0.0) };
+            for c in 0..8 {
+                let q = [0, 1, 2].map(|i| if c >> i & 1 == 0 { d.lo[i] as f32 } else { d.hi[i] as f32 });
+                let w = transform_point(&x, q);
+                for i in 0..3 {
+                    lo[i] = lo[i].min(w[i]);
+                    hi[i] = hi[i].max(w[i]);
+                }
             }
+            pack(row, &mut words);
+            words.extend(lo);
+            words.extend(hi);
+            // The marcher stores the reciprocal of its step multiplier in the row ABI.
+            words.push(self.step_scale.map_or(d.l as f32, f32::recip));
+            lips.push(d.l as f32);
+            instances.push(Instance { lo, hi, kind: self.id as u32, row: r as u32 });
         }
-        pack(row, &mut words);
-        words.extend(lo);
-        words.extend(hi);
-        // The marcher stores the reciprocal of its step multiplier in the row ABI.
-        words.push(step_scale.map_or(d.l as f32, f32::recip));
-        lips.push(d.l as f32);
-        instances.push(Instance { lo, hi, kind: id as u32, row: r as u32 });
+        let draw = if self.mesh_kind {
+            let mut vertices = 0;
+            for row in rows {
+                let n = u32::try_from(mesh_asset_of(k, meshes, row)?.triangles.len()).ok().and_then(|n| n.checked_mul(3))
+                    .ok_or_else(|| Diag::new(Code::E602, k.name.span, "mesh vertex count exceeds u32", "split the mesh"))?;
+                vertices = vertices.max(n);
+            }
+            Draw::Mesh { vertices }
+        } else { match (self.surface, k.query(QueryKind::Visible)) {
+            (Some(s), _) => {
+                let g = s.attrs.iter().find(|a| a.name.name == "grid").expect("checked grid");
+                let n = |e: &Expr| {
+                    let ExprKind::Num { value, .. } = e.kind else { unreachable!("checked literal") };
+                    value as u32
+                };
+                Draw::Surface { nu: n(&g.args[0]), nv: n(&g.args[1]) }
+            }
+            (None, Some(_)) => Draw::Analytic,
+            (None, None) => Draw::Traced,
+        } };
+        let report = KindReport {
+            name: name.to_string(),
+            proof: k.proof,
+            rows: rows.len(),
+            shapes: self.shapes.len(),
+            l_min: lips.iter().copied().fold(f32::INFINITY, f32::min).into(),
+            l_max: lips.iter().copied().fold(0.0, f32::max).into(),
+            evals,
+            cache_hits: derived.iter().filter(|d| d.proxy.evals == 0 && d.guard.as_ref().is_none_or(|g| g.evals == 0)).count(),
+            guard_words,
+            derive_s,
+            draw,
+        };
+        let stride = (words.len() / rows.len()) as u32;
+        let kind = KindTable { name: name.to_string(), module: self.id, stride, rows: words, n_rows: rows.len() as u32, lipschitz: lips, draw, reads: vec![] };
+        Ok((kind, report))
     }
-    let draw = if mesh_kind {
-        let mut vertices = 0;
-        for row in rows {
-            let n = u32::try_from(mesh_asset(row)?.triangles.len()).ok().and_then(|n| n.checked_mul(3))
-                .ok_or_else(|| Diag::new(Code::E602, k.name.span, "mesh vertex count exceeds u32", "split the mesh"))?;
-            vertices = vertices.max(n);
-        }
-        Draw::Mesh { vertices }
-    } else { match (surface, k.query(QueryKind::Visible)) {
-        (Some(s), _) => {
-            let g = s.attrs.iter().find(|a| a.name.name == "grid").expect("checked grid");
-            let n = |e: &Expr| match e.kind {
-                ExprKind::Num { value, .. } => value as u32,
-                _ => unreachable!("checked literal"),
-            };
-            Draw::Surface { nu: n(&g.args[0]), nv: n(&g.args[1]) }
-        }
-        (None, Some(_)) => Draw::Analytic,
-        (None, None) => Draw::Traced,
-    } };
-    let report = KindReport {
-        name: name.to_string(),
-        proof: k.proof,
-        rows: rows.len(),
-        shapes: shapes.len(),
-        l_min: lips.iter().copied().fold(f32::INFINITY, f32::min).into(),
-        l_max: lips.iter().copied().fold(0.0, f32::max).into(),
-        evals,
-        cache_hits: derived.iter().filter(|d| d.proxy.evals == 0 && d.guard.as_ref().is_none_or(|g| g.evals == 0)).count(),
-        guard_words,
-        derive_s,
-        draw,
-    };
-    let stride = (words.len() / rows.len()) as u32;
-    let kind = KindTable { name: name.to_string(), module: id, stride, rows: words, n_rows: rows.len() as u32, lipschitz: lips, draw, reads: vec![] };
-    Ok((kind, report))
 }
 
 fn pack_luts(
     meshes: &[gltf::Mesh], luts: &[Lut], tiled_world: bool,
-) -> Res<(Vec<f32>, Vec<emit::LutRef>)> {
+) -> (Vec<f32>, Vec<emit::LutRef>) {
     let mut lut_refs = vec![];
     let asset_words = gltf::words(meshes);
-    let mut lut_words = match tiled_world {
-        false => asset_words,
-        true => {
-            let mut words = vec![0.0; 12];
-            words.extend(asset_words);
-            words
-        }
-    };
+    let mut lut_words = if tiled_world {
+        let mut words = vec![0.0; 12];
+        words.extend(asset_words);
+        words
+    } else { asset_words };
     let mut off = lut_words.len().div_ceil(12) as u32;
     for l in luts {
         lut_refs.push(emit::LutRef { name: l.name.clone(), offset: off, n: l.frames.len() as u32, lo: l.lo, hi: l.hi });
@@ -533,7 +524,7 @@ fn pack_luts(
     }
     lut_words.resize(lut_words.len().next_multiple_of(12), 0.);
     lut_words.extend(luts.iter().flat_map(|l| l.frames.iter().flatten().copied()));
-    Ok((lut_words, lut_refs))
+    (lut_words, lut_refs)
 }
 
 #[cfg(test)]

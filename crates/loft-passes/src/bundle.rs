@@ -1,6 +1,6 @@
 //! Convert the existing lowered schedule to the pass-derived bundle ABI.
 use crate::{
-    AuthoredCompute, Compiled,
+    AuthoredCompute, Compiled, motion, shader::push_module,
     program::{AuthoredRun, DispatchRows, Draw, Extent, FrameView, Pass, Program},
 };
 use loft_ir::{*, execution::{self, Execution, Initializer, Image}, precision::{Precision, Resolved, Role}};
@@ -15,9 +15,11 @@ type Result<T> = std::result::Result<T, String>;
 type Resources = BTreeMap<Address, TableId>;
 type Address = (u32, u32);
 type Bindings = BTreeMap<(String, ShaderStage), Vec<(Address, PassBinding)>>;
+type ShadowBounds = ([f32; 3], [f32; 3], u32);
 /// Ids of the tick passes inside a lockstep loop: top-level pass ids are their bundle indices, so these sit far above.
 const LOCKSTEP_PASSES: u32 = 1 << 30;
 
+#[derive(Default)]
 struct Builder {
     bundle: Bundle,
     bindings: Vec<Bindings>,
@@ -32,7 +34,7 @@ fn retarget_hdr(ir: &mut naga::Module) {
     for (_, global) in ir.global_variables.iter_mut() {
         if global.name.as_deref() != Some("hdr") { continue; }
         let TypeInner::Image { dim, arrayed, class: naga::ImageClass::Storage { format: naga::StorageFormat::Rgba16Float, access } } =
-            ir.types[global.ty].inner.clone() else { continue };
+            ir.types[global.ty].inner else { continue };
         global.ty = ir.types.insert(naga::Type { name: None, inner: TypeInner::Image { dim, arrayed,
             class: naga::ImageClass::Storage { format: naga::StorageFormat::Rgba32Float, access } } }, naga::Span::UNDEFINED);
     }
@@ -58,34 +60,22 @@ fn shader(mut ir: naga::Module, name: &str, nonce: Option<u32>, draw_words: u32,
         if binding.group == 0 {
             continue;
         }
-        let access = match global.space {
-            // Only the fixed group has a uniform slot in the bundle ABI.
-            AddressSpace::Uniform => {
-                global.space = AddressSpace::Storage {
-                    access: StorageAccess::LOAD,
-                };
-                BindAccess::ReadStorage
-            }
-            AddressSpace::Storage { access } if access == StorageAccess::LOAD => {
-                BindAccess::ReadStorage
-            }
-            AddressSpace::Storage { .. } => BindAccess::ReadWriteStorage,
-            AddressSpace::Handle => match ir.types[global.ty].inner {
-                TypeInner::Sampler { .. } => BindAccess::Sampler,
-                TypeInner::Image {
-                    class: naga::ImageClass::Storage { .. },
-                    ..
-                } => BindAccess::StorageTex,
-                TypeInner::Image { .. } => BindAccess::SampledTex,
-                TypeInner::BindingArray { .. } => BindAccess::BindlessTexArray,
-                _ => return Err(format!("unsupported resource type in {}", name)),
-            },
-            _ => {
-                return Err(format!(
-                    "unsupported resource address space in {}",
-                    name
-                ));
-            }
+        // Only the fixed group has a uniform slot in the bundle ABI.
+        if global.space == AddressSpace::Uniform {
+            global.space = AddressSpace::Storage { access: StorageAccess::LOAD };
+        }
+        let access = if let AddressSpace::Storage { access } = global.space {
+            if access == StorageAccess::LOAD { BindAccess::ReadStorage } else { BindAccess::ReadWriteStorage }
+        } else if global.space != AddressSpace::Handle {
+            return Err(format!("unsupported resource address space in {name}"));
+        } else if matches!(ir.types[global.ty].inner, TypeInner::Sampler { .. }) {
+            BindAccess::Sampler
+        } else if let TypeInner::Image { class, .. } = ir.types[global.ty].inner {
+            if matches!(class, naga::ImageClass::Storage { .. }) { BindAccess::StorageTex } else { BindAccess::SampledTex }
+        } else if matches!(ir.types[global.ty].inner, TypeInner::BindingArray { .. }) {
+            BindAccess::BindlessTexArray
+        } else {
+            return Err(format!("unsupported resource type in {name}"));
         };
         let original = (binding.group, binding.binding);
         let group = access.group();
@@ -139,8 +129,7 @@ pub fn replacement(source: &str, hdr: ImageFormat) -> Result<String> {
 
 impl Builder {
     fn new(program: &Program, nonce: Option<u32>, draw_words: u32, hdr: ImageFormat) -> Result<Self> {
-        let mut bundle = Bundle::default();
-        let mut bindings = Vec::new();
+        let mut builder = Self::default();
         for (i, module) in program.modules.iter().enumerate() {
             // A template's declared images keep their exact formats, even for a global called `hdr`.
             let hdr = if program.passes.iter().any(|pass| matches!(pass,
@@ -152,15 +141,17 @@ impl Builder {
                 hdr
             };
             let (code, reflected) = shader(module.naga.clone(), &module.name, nonce, draw_words, hdr)?;
-            bindings.push(reflected);
-            bundle.modules.push(ModuleBlob {
-                id: ModuleId(i as u32),
-                hash: *blake3::hash(code.as_bytes()).as_bytes(),
-                target: ShaderTarget::Wgsl,
-                bytes: code.into_bytes().into_boxed_slice(),
-            });
+            builder.module(code, reflected);
         }
-        Ok(Self { bundle, bindings, wave: 0, baked_inputs: Resources::new() })
+        Ok(builder)
+    }
+
+    fn module(&mut self, code: String, bindings: Bindings) -> usize {
+        // Authored compute modules carry their own resolved bindings and may occupy earlier slots.
+        let index = push_module(&mut self.bundle, code.into_bytes().into_boxed_slice());
+        self.bindings.resize_with(index, Bindings::new);
+        self.bindings.push(bindings);
+        index
     }
 
     fn native_world(&mut self, program: &Program) -> Result<()> {
@@ -181,9 +172,9 @@ impl Builder {
             let start = code.find("fn world_secondary(").ok_or("missing World traversal entry")?;
             let end = start + code[start..].find("\n}").ok_or("missing World traversal body")? + 2;
             let mut query = include_str!("world_ray_query.wgsl").replace("RAY_QUERY_SLOT", &slot.to_string());
-            let members = ir.types.iter().find_map(|(_, ty)| match &ty.inner {
-                TypeInner::Struct { members, .. } if ty.name.as_deref() == Some("LoftRay") => Some(members),
-                _ => None,
+            let members = ir.types.iter().find_map(|(_, ty)| {
+                if let TypeInner::Struct { members, .. } = &ty.inner
+                    && ty.name.as_deref() == Some("LoftRay") { Some(members) } else { None }
             }).filter(|members| members.len() == 4).ok_or("missing World ray type")?;
             // Naga may rename members such as t0 during portable WGSL emission.
             for (member, key) in members.iter().zip(["RAY_ORIGIN", "RAY_DIRECTION", "RAY_NEAR", "RAY_FAR"]) {
@@ -206,42 +197,32 @@ impl Builder {
         Ok(())
     }
 
-    fn table(
-        &mut self,
-        stride_bytes: u32,
-        capacity: u32,
-        initial: Vec<u8>,
-        lifetime: TableLifetime,
-    ) -> TableId {
-        let id = TableId(self.bundle.tables.len() as u32);
-        self.bundle.tables.push(TableDecl {
-            id,
-            format: ElemFormat::U32,
-            lifetime,
-            stride_bytes,
-            capacity,
-            initial: initial.into_boxed_slice(),
-        });
+    fn table(&mut self, mut table: TableDecl) -> TableId {
+        table.id = TableId(self.bundle.tables.len() as u32);
+        let id = table.id;
+        self.bundle.tables.push(table);
         id
     }
 
-    fn words(&mut self, stride_words: u32, words: impl IntoIterator<Item = u32>) -> TableId {
-        let bytes: Vec<_> = words.into_iter().flat_map(u32::to_le_bytes).collect();
-        let stride = stride_words * 4;
-        self.table(
-            stride,
-            bytes.len() as u32 / stride,
-            bytes,
-            TableLifetime::Static,
-        )
+    fn words(&mut self, stride: u32, words: impl IntoIterator<Item = u32>) -> TableId {
+        let bytes: Box<[u8]> = words.into_iter().flat_map(u32::to_le_bytes).collect();
+        self.table(motion::table(TableId(0), stride * 4, bytes.len() as u32 / (stride * 4), bytes))
+    }
+
+    fn empty(&mut self, stride: u32, capacity: u32, lifetime: TableLifetime) -> TableId {
+        self.table(TableDecl { lifetime, ..motion::table(TableId(0), stride, capacity, Box::new([])) })
     }
 
     fn transient(&mut self, stride: u32, capacity: u32) -> TableId {
-        self.table(stride, capacity, vec![], TableLifetime::Transient)
+        self.empty(stride, capacity, TableLifetime::Transient)
     }
 
     fn external(&mut self) -> TableId {
-        self.table(4, 0, vec![], TableLifetime::External)
+        self.empty(4, 0, TableLifetime::External)
+    }
+
+    fn frame(&mut self, bytes: Vec<u8>) -> TableId {
+        self.table(motion::table(TableId(0), bytes.len() as u32, 1, bytes.into_boxed_slice()))
     }
 
     fn texture(
@@ -262,42 +243,44 @@ impl Builder {
         table
     }
 
-    fn pass(
-        &mut self,
-        run: PassRun,
-        entries: &[(ModuleId, &str, ShaderStage)],
-        resources: &Resources,
-    ) -> Result<()> {
-        let index = self.bundle.passes.len();
-        let decl = self.decl(index.try_into().map_err(|_| "too many passes")?, run, entries, resources)?;
+    fn pass(&mut self, run: PassRun, resources: &Resources) -> Result<()> {
+        let index = self.bundle.passes.len().try_into().map_err(|_| "too many passes")?;
+        let decl = self.decl(index, run, resources)?;
         self.bundle.passes.push(decl);
         Ok(())
     }
 
     /// A pass declaration with its entries' bindings resolved, not yet placed in the bundle.
     fn decl(
-        &mut self,
-        id: u32,
-        run: PassRun,
-        entries: &[(ModuleId, &str, ShaderStage)],
-        resources: &Resources,
+        &self, id: u32, run: PassRun, resources: &Resources,
     ) -> Result<PassDecl> {
+        use ShaderStage::{Compute, Fragment, Vertex};
         let mut bindings = BTreeMap::new();
-        for (module, name, stage) in entries {
+        let mut bind_entry = |module: ModuleId, name: &str, stage| -> Result<()> {
             let decl = self.bindings[module.0 as usize]
-                .get(&(name.to_string(), *stage))
+                .get(&(name.to_owned(), stage))
                 .ok_or_else(|| format!("module {} has no {stage:?} entry {name}", module.0))?;
             for (original, binding) in decl {
                 let mut binding = *binding;
                 binding.resource = resources.get(original).or_else(|| self.baked_inputs.get(original)).copied()
                     .ok_or_else(|| format!("entry {name} needs original binding {original:?}"))?;
-                if bindings
-                    .insert((binding.group, binding.slot), binding)
-                    .is_some_and(|b| b != binding)
-                {
+                if bindings.insert((binding.group, binding.slot), binding).is_some_and(|b| b != binding) {
                     return Err(format!("entry {name} has incompatible bindings"));
                 }
             }
+            Ok(())
+        };
+        match &run {
+            PassRun::Compute { module, entry, .. }
+            | PassRun::ComputeFusedTicks { module, entry, .. }
+            | PassRun::ComputeNonDetTicks { module, entry, .. } => bind_entry(*module, entry, Compute)?,
+            PassRun::RenderBundle { draws, .. } => {
+                for draw in draws {
+                    bind_entry(draw.module, &draw.vertex_entry, Vertex)?;
+                    bind_entry(draw.module, &draw.fragment_entry, Fragment)?;
+                }
+            }
+            PassRun::PassLoop { .. } | PassRun::GenerateMips { .. } => {}
         }
         Ok(PassDecl {
             id: PassId(id),
@@ -315,16 +298,7 @@ impl Builder {
         dispatch: DispatchExtent,
         resources: &Resources,
     ) -> Result<()> {
-        let module = ModuleId(module as u32);
-        self.pass(
-            PassRun::Compute {
-                module,
-                entry: name.into(),
-                dispatch,
-            },
-            &[(module, name, ShaderStage::Compute)],
-            resources,
-        )
+        self.pass(PassRun::Compute { module: ModuleId(module as u32), entry: name.into(), dispatch }, resources)
     }
 
     fn draw(
@@ -352,10 +326,6 @@ impl Builder {
                 depth: targets.1.map(|table| DepthDesc { table, write: true }),
                 msaa: targets.2,
             },
-            &[
-                (module, vertex, ShaderStage::Vertex),
-                (module, fragment, ShaderStage::Fragment),
-            ],
             resources,
         )
     }
@@ -381,7 +351,8 @@ pub fn parameters(program: &Program, compiled: &Compiled) -> Result<Vec<ParamMet
             Val::S(x) => x,
             Val::U(x) => x as f32,
             Val::I(x) => x as f32,
-            _ => return Err("expected a scalar parameter range"),
+            Val::Void | Val::V(..) | Val::B(_) | Val::X(_) | Val::Row(..)
+            | Val::MapRef(..) | Val::Bsdf(_) => return Err("expected a scalar parameter range"),
         };
         if !value.is_finite() {
             return Err("non-finite parameter range");
@@ -397,17 +368,8 @@ pub fn parameters(program: &Program, compiled: &Compiled) -> Result<Vec<ParamMet
                 .consts
                 .get(name)
                 .and_then(|c| c.range.as_ref())
-                .map(|r| {
-                    let lo = number(&r.lo)?;
-                    let hi = if let Some(hi) = &r.hi {
-                        number(hi)?
-                    } else {
-                        f32::MAX
-                    };
-                    let lo = if r.strict { lo.next_up() } else { lo };
-                    Ok::<_, &str>(([lo, 0., 0., 0.], [hi, 0., 0., 0.]))
-                })
-                .transpose()?;
+                .map(|range| crate::param_range(range, &mut number))
+                .transpose()?.map(|[lo, hi]| ([lo, 0., 0., 0.], [hi, 0., 0., 0.]));
             Ok(ParamMeta {
                 id: ParamId(i as u32),
                 name: name.into(),
@@ -425,7 +387,7 @@ pub fn lower(
     program: &Program,
     compiled: &Compiled,
     size: (u32, u32),
-    frame: impl Fn(bool, Option<([f32; 3], [f32; 3], u32)>) -> Vec<u8>,
+    frame: impl Fn(bool, Option<ShadowBounds>) -> Vec<u8>,
 ) -> Result<Bundle> {
     let params = parameters(program, compiled)?;
     if compiled.compute.standalone && program.passes.is_empty() && program.dispatches.is_empty() {
@@ -454,12 +416,9 @@ pub struct Options {
 
 pub struct Prepared {
     pub bundle: Bundle,
-    pub instances: TableId,
-    pub luts: TableId,
     pub visibility: TableId,
     pub depth: TableId,
-    pub modules: Vec<ModuleId>,
-    pub shadow: Option<([f32; 3], [f32; 3], u32)>,
+    pub shadow: Option<ShadowBounds>,
     pub shadow_wave: Option<u16>,
     pub tiled_modules: std::collections::BTreeSet<ModuleId>,
     /// What the build ran with, including the recorded fallback when the adapter lacks `SHADER_F16`.
@@ -468,14 +427,14 @@ pub struct Prepared {
 
 pub fn lower_program(
     program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Options,
-    frame: impl Fn(bool, Option<([f32; 3], [f32; 3], u32)>) -> Vec<u8>,
+    frame: impl Fn(bool, Option<ShadowBounds>) -> Vec<u8>,
 ) -> Result<Prepared> {
     prepare(program, params, size, opts, frame, &AuthoredCompute::default())
 }
 
 fn prepare(
     program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Options,
-    frame: impl Fn(bool, Option<([f32; 3], [f32; 3], u32)>) -> Vec<u8>,
+    frame: impl Fn(bool, Option<ShadowBounds>) -> Vec<u8>,
     compute: &AuthoredCompute,
 ) -> Result<Prepared> {
     let indexed = |kind: &crate::program::KindTable| {
@@ -493,11 +452,7 @@ fn prepare(
     let mut bases = Vec::new();
     let mut base = 0;
     for (i, kind) in program.kinds.iter().enumerate() {
-        let rows = b.words(1, kind.rows.iter().map(|x| x.to_bits()));
-        // Rows retain their stride for fused stepping.
-        let table = &mut b.bundle.tables[rows.0 as usize];
-        table.stride_bytes = kind.stride * 4;
-        table.capacity = kind.n_rows;
+        let rows = b.table(motion::row_table(program, &DispatchRows::Drawable(i), TableId(0)).1);
         let params = b.words(4, [i as u32, base, kind.n_rows, 0]);
         bases.push(base);
         base += kind.n_rows;
@@ -509,41 +464,34 @@ fn prepare(
     // A table some read binds: the live rows of a drawn kind, or a static copy of a data kind's rows.
     let read_table = |b: &mut Builder, input: &DispatchRows| match input {
         DispatchRows::Drawable(i) => kinds[*i].0,
-        DispatchRows::Table { n_rows, stride, words, .. } =>
-            b.table(stride * 4, *n_rows, words.iter().flat_map(|f| f.to_le_bytes()).collect(), TableLifetime::Static),
+        DispatchRows::Table { .. } => b.table(motion::row_table(program, input, TableId(0)).1),
     };
     let bind_motion = |b: &mut Builder, step: &crate::program::Dispatch, mut rows: Option<TableId>, live: &[(&str, TableId)]| {
         use crate::program::DispatchResource as R;
-        let (_, n, stride, _) = step.input.view(&program.kinds).expect("validated dispatch");
         let resources = step.bindings.iter().map(|binding| {
             let id = match binding.resource {
                 R::Rows => *rows.get_or_insert_with(|| read_table(b, &step.input)),
-                R::Arguments => b.words(6, [0; 6]),
-                R::Results => b.transient(step.checks.len() as u32 * 32, n),
-                R::Outbox => b.transient(4, 4096),
                 R::Luts => luts,
                 R::Read(j) => {
                     let read = &step.reads[j as usize];
-                    match live.iter().find(|(name, _)| *name == read.kind.as_str()) {
-                        Some(&(_, row)) => row,
-                        None => read_table(b, &read.input),
-                    }
+                    live.iter().find(|(name, _)| *name == read.kind.as_str())
+                        .map_or_else(|| read_table(b, &read.input), |&(_, row)| row)
                 }
-                R::Previous => b.transient(stride * 4, n),
+                resource @ (R::Arguments | R::Results | R::Outbox | R::Previous) => {
+                    let mut table = motion::motion_table(program, step, resource);
+                    if resource != R::Arguments { table.lifetime = TableLifetime::Transient; }
+                    b.table(table)
+                }
             };
             ((binding.group, binding.slot), id)
-        }).collect::<Resources>();
+        }).collect();
         (rows, resources)
     };
     for step in program.dispatches.iter().filter(|step| !opts.picture_only && !step.lockstep) {
         let (rows, resources) = bind_motion(&mut b, step, None, &[]);
         let rows = rows.ok_or("fixed-step rows are missing")?;
         let module = ModuleId(step.module as u32);
-        b.pass(
-            crate::motion::ticks_run(step.tier, module, &step.entry, rows),
-            &[(module, &step.entry, ShaderStage::Compute)],
-            &resources,
-        )?;
+        b.pass(motion::ticks_run(step.tier, module, &step.entry, rows), &resources)?;
         b.wave += 1;
     }
     // Kinds that read each other's rows: one loop of tick passes, advanced one tick at a time.
@@ -557,16 +505,13 @@ fn prepare(
         for (step, &(_, rows)) in group.iter().zip(&live) {
             let (_, resources) = bind_motion(&mut b, step, Some(rows), &live);
             let module = ModuleId(step.module as u32);
-            if step.reads.iter().any(|read| read.previous) {
-                let run = crate::motion::ticks_run(step.tier, module, "snapshot", rows);
-                body.push(b.decl(LOCKSTEP_PASSES + body.len() as u32, run, &[(module, "snapshot", ShaderStage::Compute)], &resources)?);
+            let snapshot = step.reads.iter().any(|read| read.previous).then_some("snapshot");
+            for entry in snapshot.into_iter().chain([step.entry.as_str()]) {
+                let run = motion::ticks_run(step.tier, module, entry, rows);
+                body.push(b.decl(LOCKSTEP_PASSES + body.len() as u32, run, &resources)?);
             }
-            let run = crate::motion::ticks_run(step.tier, module, &step.entry, rows);
-            body.push(b.decl(LOCKSTEP_PASSES + body.len() as u32, run, &[(module, &step.entry, ShaderStage::Compute)], &resources)?);
         }
-        let run = PassRun::PassLoop { max_iters: loft_abi::AdvanceArgs::MAX_TICKS, cond_buf: None, body: body.into() };
-        let id = b.bundle.passes.len() as u32;
-        b.bundle.passes.push(PassDecl { id: PassId(id), wave: b.wave, queue: QueueClass::Graphics, bindings: Box::new([]), run });
+        b.pass(PassRun::PassLoop { max_iters: loft_abi::AdvanceArgs::MAX_TICKS, cond_buf: None, body: body.into() }, &Resources::new())?;
         b.wave += 1;
     }
 
@@ -587,14 +532,12 @@ fn prepare(
         }).chain(program.instances.is_empty().then_some([0; 8]).into_iter().flatten()),
     );
     let bases = b.words(1, bases);
-    let draw_args = b.words(
-        arg_words,
-        program.kinds.iter().flat_map(|k| [k.draw.vertices(), 0, 0, 0, 0].into_iter().take(arg_words as usize)),
-    );
-    let shadow_args = b.words(
-        arg_words,
-        program.kinds.iter().flat_map(|k| [k.draw.vertices(), k.n_rows, 0, 0, 0].into_iter().take(arg_words as usize)),
-    );
+    let mut arguments = |shadows| b.words(arg_words, program.kinds.iter().flat_map(|kind| {
+        let rows = if shadows { kind.n_rows } else { 0 };
+        [kind.draw.vertices(), rows, 0, 0, 0].into_iter().take(arg_words as usize)
+    }));
+    let draw_args = arguments(false);
+    let shadow_args = arguments(true);
     let shade_args = b.words(3, (0..count).flat_map(|_| [0, 1, 1]));
     let present_args = b.words(4, [3, 1, 0, 0]);
     let visible = b.transient(4, base);
@@ -612,25 +555,19 @@ fn prepare(
     b.bundle.resources.comparison_samplers.push(sampler);
     let hdr = b.texture(hdr_format, size, 1, opts.overdraw.then_some([0.; 4]));
     let target = b.external();
-    let shadow_bounds = program.passes.iter().find_map(|pass| match pass {
-        Pass::Shadow(ids) => {
-            let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
-            for instance in program.instances.iter().filter(|i| ids.contains(&i.kind)) {
-                for axis in 0..3 {
-                    lo[axis] = lo[axis].min(instance.lo[axis]);
-                    hi[axis] = hi[axis].max(instance.hi[axis]);
-                }
+    let shadow_bounds = program.passes.iter().find_map(|pass| {
+        let Pass::Shadow(ids) = pass else { return None };
+        let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+        for instance in program.instances.iter().filter(|i| ids.contains(&i.kind)) {
+            for axis in 0..3 {
+                lo[axis] = lo[axis].min(instance.lo[axis]);
+                hi[axis] = hi[axis].max(instance.hi[axis]);
             }
-            Some((lo, hi, side))
         }
-        _ => None,
+        Some((lo, hi, side))
     });
-    let mut frame_table = |sun| {
-        let bytes = frame(sun, shadow_bounds);
-        b.table(bytes.len() as u32, 1, bytes, TableLifetime::Static)
-    };
-    let main = frame_table(false);
-    let alternate = shadow_bounds.map(|_| frame_table(true));
+    let main = b.frame(frame(false, shadow_bounds));
+    let alternate = shadow_bounds.map(|_| b.frame(frame(true, shadow_bounds)));
     let mut variants = Vec::new();
     let mut grid_data = BTreeMap::new();
     for (k, kind) in program.kinds.iter().enumerate().filter(|(_, kind)| indexed(kind)) {
@@ -760,7 +697,7 @@ fn prepare(
                                     Some(ImageFormat::Depth32Float) => depth = Some(id),
                                     Some(ImageFormat::Rg32Uint) if targets.raster.is_some_and(|(_, blend)| blend != execution::BlendMode::Opaque) =>
                                         return Err(format!("pass `{}` blends into integer target `{name}`", a.label)),
-                                    Some(_) | None => colors.push(id),
+                                    Some(ImageFormat::Rg32Uint | ImageFormat::Rgba16Float | ImageFormat::Rgba32Float) | None => colors.push(id),
                                 }
                             }
                             if let Some((cull, blend)) = targets.raster {
@@ -796,31 +733,17 @@ fn prepare(
                     let vs = if index.is_some() { "vs_grid" } else { "vs" };
                     let offset = id * arg_words * 4;
                     match pass {
-                        Pass::Vis(_) => {
-                            let (list, args, offset) = tile_lists.get(&k).map_or((visible, draw_args, offset),
-                                |tile| (tile.rows, tile.args, 0));
+                        Pass::Vis(_) | Pass::Shadow(_) => {
+                            let (list, args, offset, color, depth) = if matches!(pass, Pass::Shadow(_)) {
+                                variants.push((PassId(b.bundle.passes.len() as u32), alternate.ok_or("missing alternate frame")?));
+                                (all_rows, shadow_args, offset, shadow_vis, shadow)
+                            } else {
+                                let (list, args, offset) = tile_lists.get(&k).map_or((visible, draw_args, offset),
+                                    |tile| (tile.rows, tile.args, 0));
+                                (list, args, offset, vis, depth)
+                            };
                             resources.insert((1, 1), list);
-                            b.draw(
-                                program.kinds[k].module,
-                                (vs, "fs"),
-                                (args, offset, index),
-                                (&[vis], Some(depth), 1),
-                                &resources,
-                            )?;
-                        }
-                        Pass::Shadow(_) => {
-                            variants.push((
-                                PassId(b.bundle.passes.len() as u32),
-                                alternate.ok_or("missing alternate frame")?,
-                            ));
-                            resources.insert((1, 1), all_rows);
-                            b.draw(
-                                program.kinds[k].module,
-                                (vs, "fs"),
-                                (shadow_args, offset, index),
-                                (&[shadow_vis], Some(shadow), 1),
-                                &resources,
-                            )?;
+                            b.draw(program.kinds[k].module, (vs, "fs"), (args, offset, index), (&[color], Some(depth), 1), &resources)?;
                         }
                         Pass::Shade(_) if opts.overdraw => {
                             resources.insert((1, 1), visible);
@@ -861,7 +784,7 @@ fn prepare(
         }
         // Binning reads the completed native cull and shares its compute-pass timestamp.
         if opts.segment_tiles && b.wave == 0 {
-            tile_lists = segment_tiles::prepare(&mut b, program, size, &kinds, visible, draw_args, arg_words, hdr_format)?;
+            tile_lists = segment_tiles::prepare(&mut b, program, size, &kinds, visible, draw_args, arg_words)?;
         }
         b.wave = b.wave.checked_add(1).ok_or("too many pass waves")?;
     }
@@ -884,8 +807,7 @@ fn prepare(
     }).collect();
     b.bundle.tables.extend(execution.table());
     let tiled_modules = tile_lists.keys().map(|&k| ModuleId(program.kinds[k].module as u32)).collect();
-    Ok(Prepared { bundle: b.bundle, instances, luts, visibility: vis, depth, shadow: shadow_bounds, shadow_wave, tiled_modules,
-        modules: program.kinds.iter().map(|k| ModuleId(k.module as u32)).collect(), precision })
+    Ok(Prepared { bundle: b.bundle, visibility: vis, depth, shadow: shadow_bounds, shadow_wave, tiled_modules, precision })
 }
 
 fn target_size(name: &str, extent: loft_parse::ast::TargetExtent, size: (u32, u32)) -> Result<[u32; 2]> {
@@ -935,10 +857,7 @@ fn compute_bakes(program: &Program, tables: &BTreeMap<String, TableId>, bundle: 
         let (code, _) = shader(original.naga.clone(), &original.name, None, 4, ImageFormat::Rgba16Float)?;
         let mut bake = bake.clone();
         bake.module = bundle.modules.len();
-        bundle.modules.push(ModuleBlob {
-            id: ModuleId(bake.module as u32), target: ShaderTarget::Wgsl,
-            hash: *blake3::hash(code.as_bytes()).as_bytes(), bytes: code.into_bytes().into_boxed_slice(),
-        });
+        push_module(bundle, code.into_bytes().into_boxed_slice());
         execution.initializers.push(append_bake(bundle, &bake, texture, &mut wave)?);
     }
     bundle.tables.extend(execution.table());
@@ -997,16 +916,15 @@ pub fn lower_twin(ir: naga::Module, lut: &[f32], kind: [u32; 4], rows_bytes: u64
     if !samples.len().is_multiple_of(8) || samples.is_empty() { return Err("invalid twin sample extent".into()); }
     let count = u32::try_from(samples.len() / 8).map_err(|_| "too many twin samples")?;
     let (code, bindings) = shader(ir, "twin", None, 4, ImageFormat::Rgba16Float)?;
-    let mut b = Builder { bundle: Bundle::default(), bindings: vec![bindings], wave: 0, baked_inputs: Resources::new() };
-    b.bundle.modules.push(ModuleBlob { id: ModuleId(0), target: ShaderTarget::Wgsl,
-        hash: *blake3::hash(code.as_bytes()).as_bytes(), bytes: code.into_bytes().into_boxed_slice() });
+    let mut b = Builder::default();
+    b.module(code, bindings);
     b.bundle.params = params;
-    let rows = b.table(4, u32::try_from(rows_bytes / 4).map_err(|_| "twin row extent")?, vec![], TableLifetime::External);
+    let rows = b.empty(4, u32::try_from(rows_bytes / 4).map_err(|_| "twin row extent")?, TableLifetime::External);
     let luts = b.words(1, lut.iter().map(|v| v.to_bits()));
     let kp = b.words(4, kind);
     let input = b.words(8, samples.iter().map(|v| v.to_bits()));
     let output = b.transient(64, count);
-    let frame = b.table(frame.len() as u32, 1, frame, TableLifetime::Static);
+    let frame = b.frame(frame);
     b.bundle.resources.frame = Some(FrameData { main: frame, variants: vec![], time_offset: 140 });
     b.compute(0, "twin", DispatchExtent::Fixed([count.div_ceil(64), 1, 1]),
         &Resources::from([((1, 0), rows), ((1, 3), luts), ((1, 2), kp), ((3, 0), input), ((3, 1), output)]))?;

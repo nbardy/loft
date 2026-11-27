@@ -185,9 +185,8 @@ pub(super) fn resolve<'a>(
             "add `orbit(at: ..., radius: ..., height: ..., period: ..., fov: ...)`")),
     };
     // The frame's sky is the present pass's `sky` hole: World shading's edge rays call the same function.
-    let sky = steps.iter().find_map(|step| match step {
-        Step::Frame(frame) => frame.sky(p),
-        Step::Stock(_) => None,
+    let sky = steps.iter().find_map(|step| {
+        if let Step::Frame(frame) = step { frame.sky(p) } else { None }
     });
     let world_lighting = matches!(light, Some(Lighting::World { .. }));
     let (light, sky, sun) = match (light, sky, sun) {
@@ -237,15 +236,12 @@ impl<'a> Draft<'a> {
                     if call.name != "draw_indirect" {
                         return Err(Diag::new(Code::E520, call.span, format!("`{}` in a render bundle", call.name), "write `draw_indirect(Kind, ...)`"));
                     }
-                    let fake = PassDecl { label: pd.label.clone(), verb: call.clone(), call_site: pd.call_site, args: args.iter().map(|a| Arg { name: None, value: clone_name(&a.value) }).collect(), body: vec![], resources: None, clock: None };
-                    for k in kind_args(p, &fake)? {
-                        self.drawn.push(k);
-                    }
+                    self.drawn.extend(kind_args(p, args.iter().map(|a| &a.value))?);
                 }
                 self.steps.push(Step::Stock(Pass::Vis((0..self.drawn.len() as u32).collect())));
             }
             "find_shadow_map" => {
-                self.casters = kind_args(p, pd)?;
+                self.casters = kind_args(p, pd.args.iter().filter(|a| a.name.is_none()).map(|a| &a.value))?;
                 let e = arg(pd, "size")?;
                 self.shadow_size = as_f32(stage0(p, types, e, overrides)?, e.span)? as u32;
                 if !(64..=8192).contains(&self.shadow_size) {
@@ -255,9 +251,9 @@ impl<'a> Draft<'a> {
                 self.steps.push(Step::Stock(Pass::Shadow(vec![])));
             }
             "shade_tiles" => {
-                self.light = Some(shade_schedule::lighting(p, types, pd, overrides)?);
+                self.light = Some(shade_schedule::lighting(p, types, pd)?);
                 let s = arg(pd, "sun")?;
-                self.sun = Some(as_v3(stage0(p, types, s, overrides)?, s.span)?);
+                self.sun = Some(as_v3(&stage0(p, types, s, overrides)?, s.span)?);
                 self.steps.push(Step::Stock(Pass::Shade(vec![])));
             }
             "screen_pass" => {
@@ -319,7 +315,7 @@ fn orbit(p: &Prog<'_>, types: &mut Vec<Ty>, overrides: &[(String, f64)], pd: &Pa
     };
     let at = arg(pd, "at")?;
     Ok(Orbit {
-        at: as_v3(stage0(p, types, at, overrides)?, at.span)?,
+        at: as_v3(&stage0(p, types, at, overrides)?, at.span)?,
         radius: f("radius", types)?,
         height: if pd.args.iter().any(|a|a.name.as_ref().is_some_and(|n|n.name=="height")){f("height",types)?}else{0.5},
         period: if pd.args.iter().any(|a|a.name.as_ref().is_some_and(|n|n.name=="period")){f("period",types)?}else{24.0},
@@ -334,16 +330,15 @@ fn named_camera(
     let [Arg { value: Expr { kind: ExprKind::Name(name), .. }, .. }] = pd.args.as_slice() else {
         return Err(Diag::new(Code::E520, pd.verb.span, "use_camera needs a declared camera", "write use_camera(CameraName)"));
     };
-    let fields = &modules.iter().flat_map(|m| &m.items).find_map(|item| match item {
-        Item::Camera(c) if c.name.name == *name => Some(c),
-        _ => None,
+    let fields = &modules.iter().flat_map(|m| &m.items).find_map(|item| {
+        if let Item::Camera(c) = item && c.name.name == *name { Some(c) } else { None }
     }).ok_or_else(|| Diag::new(Code::E520, pd.verb.span, format!("unknown camera {name}"), "declare the camera at module scope"))?.fields;
     let field = |names: &[&str]| fields.iter()
         .find(|(n, _)| names.contains(&n.name.as_str()))
         .map(|(_, e)| e)
         .ok_or_else(|| Diag::new(Code::E520, pd.verb.span, format!("camera needs {}", names[0]), "supply the camera field"));
     let f = |e: &Expr, types: &mut Vec<Ty>| as_f32(stage0(p, types, e, overrides)?, e.span);
-    let point = |e: &Expr, types: &mut Vec<Ty>| as_v3(stage0(p, types, e, overrides)?, e.span);
+    let point = |e: &Expr, types: &mut Vec<Ty>| as_v3(&stage0(p, types, e, overrides)?, e.span);
     let at = point(field(&["at", "target"])?, types)?;
     let fov = f(field(&["fov"])?, types)?;
     Ok(match field(&["eye"]) {
@@ -472,13 +467,4 @@ impl Schedule<'_> {
         self.ids = ids;
         Ok(())
     }
-}
-
-/// A name expression, copied (bundle bodies are re-read as kind lists).
-fn clone_name(e: &Expr) -> Expr {
-    let kind = match &e.kind {
-        ExprKind::Name(n) => ExprKind::Name(n.clone()),
-        ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } | ExprKind::If { .. } | ExprKind::Num { .. } | ExprKind::Bool(_) | ExprKind::String(_) | ExprKind::Member(..) | ExprKind::Index(..) | ExprKind::Call { .. } | ExprKind::Ctor { .. } | ExprKind::Binary(..) | ExprKind::Unary(..) => ExprKind::Bool(false),
-    };
-    Expr { id: e.id, span: e.span, kind }
 }
