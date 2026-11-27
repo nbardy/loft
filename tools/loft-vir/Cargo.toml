@@ -1,0 +1,20 @@
+[package]
+name = "loft-vir"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+loft-gltf = { path = "../../crates/loft-gltf" }
+loft-wgpu = { path = "../../crates/loft-wgpu" }
+# Reuse Loft's safe device API for wgpu's experimental-feature opt-in.
+loft-native = { path = "../../crates/loft-native" }
+wgpu.workspace = true
+pollster.workspace = true
+png.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true
