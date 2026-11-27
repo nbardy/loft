@@ -1,4 +1,13 @@
 //! Stage-0 glTF handle (06 §18). Asset indices address the whole bundle.
+mod pbr;
+
+pub use pbr::{
+    AlphaMode, PbrMaterial, PbrMesh, PbrNode, PbrPrimitive, PbrScene, PbrTexture, PbrVertex,
+    load_pbr, load_pbr_bytes,
+};
+#[doc(hidden)]
+pub use pbr::write_glb;
+
 use loft_abi::MeshAsset;
 use loft_ir::{Code, Diag, Res, Span};
 use std::collections::BTreeMap;
@@ -147,6 +156,15 @@ struct View {
     byte_length: usize,
     byte_stride: Option<usize>,
 }
+
+impl View {
+    fn bytes<'a>(&self, buffers: &'a [impl AsRef<[u8]>]) -> Result<&'a [u8], &'static str> {
+        let buffer = buffers.get(self.buffer).ok_or("missing buffer")?.as_ref();
+        let end = self.byte_offset.checked_add(self.byte_length).ok_or("buffer view overflows")?;
+        buffer.get(self.byte_offset..end).ok_or("buffer view out of bounds")
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Accessor {
@@ -157,6 +175,30 @@ struct Accessor {
     #[serde(rename="type")] shape: String,
     sparse: Option<serde_json::Value>,
 }
+
+impl Accessor {
+    fn elements<'a, B: AsRef<[u8]>>(
+        &self,
+        views: &[View],
+        buffers: &'a [B],
+        len: usize,
+        shape: &str,
+    ) -> Result<impl Iterator<Item = &'a [u8]> + use<'a, B>, &'static str> {
+        let view = views.get(self.buffer_view).ok_or("missing buffer view")?;
+        if self.sparse.is_some() || self.shape != shape {
+            return Err("unsupported accessor layout");
+        }
+        let bytes = view.bytes(buffers)?.get(self.byte_offset..).ok_or("accessor offset out of bounds")?;
+        let stride = view.byte_stride.unwrap_or(len);
+        if stride < len || self.count == 0
+            || (self.count - 1).checked_mul(stride).and_then(|n| n.checked_add(len)).is_none_or(|n| n > bytes.len())
+        {
+            return Err("accessor out of bounds");
+        }
+        Ok(bytes.chunks(stride).take(self.count).map(move |x| &x[..len]))
+    }
+}
+
 #[derive(Deserialize)]
 struct GltfMesh { name: Option<String>, primitives: Vec<Primitive> }
 #[derive(Deserialize)]
@@ -216,11 +258,15 @@ fn chunks(bytes: &[u8]) -> Result<(&[u8], &[u8]), String> {
 }
 
 fn relative(path: &Path, value: &str) -> Result<PathBuf, String> {
+    relative_to(path.parent().unwrap_or(Path::new("")), value)
+}
+
+fn relative_to(base_dir: &Path, value: &str) -> Result<PathBuf, String> {
     let child = Path::new(value);
     if child.is_absolute() || value.contains(':') {
         return Err("glTF paths must be local and relative to the containing file".into());
     }
-    Ok(path.parent().unwrap_or(Path::new("")).join(child))
+    Ok(base_dir.join(child))
 }
 
 fn load(path: &Path, out: &mut Vec<Mesh>) -> Result<GltfScene, String> {
@@ -241,17 +287,7 @@ fn load(path: &Path, out: &mut Vec<Mesh>) -> Result<GltfScene, String> {
     }).collect::<Result<Vec<_>, String>>()?;
     let data = |index: usize, len: usize, shape: &str| {
         let a = doc.accessors.get(index).ok_or("missing accessor")?;
-        let v = doc.buffer_views.get(a.buffer_view).ok_or("missing buffer view")?;
-        if a.sparse.is_some() || a.shape != shape { return Err("unsupported accessor layout"); }
-        let buf = buffers.get(v.buffer).ok_or("missing buffer")?;
-        let end = v.byte_offset.checked_add(v.byte_length).ok_or("buffer view overflows")?;
-        let view = buf.get(v.byte_offset..end).ok_or("buffer view out of bounds")?;
-        let view = view.get(a.byte_offset..).ok_or("accessor offset out of bounds")?;
-        let stride = v.byte_stride.unwrap_or(len);
-        if stride < len || a.count == 0 || (a.count - 1).checked_mul(stride).and_then(|n| n.checked_add(len)).is_none_or(|n| n > view.len()) {
-            return Err("accessor out of bounds");
-        }
-        Ok(view.chunks(stride).take(a.count).map(move |x| &x[..len]))
+        a.elements(&doc.buffer_views, &buffers, len, shape)
     };
     let mut scene = GltfScene::default();
     for (i, mesh) in doc.meshes.iter().enumerate() {
@@ -382,9 +418,8 @@ pub fn lower(src: &Graph, modules: &mut [Module]) -> Res<Vec<Mesh>> {
     let mut meshes = Vec::new();
     let mut scenes = BTreeMap::new();
     for item in modules.iter_mut().flat_map(|m| &mut m.items) {
-        match item {
-            Item::Build(f) | Item::Fn(f) if f.comptime => block(src, &mut f.body, BTreeMap::new(), &mut scenes, &mut meshes)?,
-            _ => {}
+        if let Item::Build(f) | Item::Fn(f) = item && f.comptime {
+            block(src, &mut f.body, BTreeMap::new(), &mut scenes, &mut meshes)?;
         }
     }
     Ok(meshes)
