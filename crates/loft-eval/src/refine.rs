@@ -140,6 +140,15 @@ impl Proof<'_, '_> {
                     .iter()
                     .map(|a| self.expr(&a.value, env))
                     .collect::<Res<Vec<_>>>()?;
+                if callee.name.starts_with(CSG_SMIN_PREFIX) {
+                    let row = args.iter().flatten().any(|t| t.row);
+                    return Ok(match args.as_slice() {
+                        [Some(a), Some(b), Some(k)] => {
+                            a.interval.csg_smin(&b.interval, &k.interval).map(|i| term(i, row))
+                        }
+                        _ => row.then(|| unknown(true)),
+                    });
+                }
                 if let Some(f) = self.program.fns.get(callee.name.as_str()) {
                     if self.stack.contains(&callee.name) {
                         return Err(Diag::new(
@@ -163,7 +172,7 @@ impl Proof<'_, '_> {
                     self.stack.pop();
                     result
                 } else {
-                    match (callee.name.as_str(), args.as_slice()) {
+                    match (builtin_name(&callee.name), args.as_slice()) {
                         ("max", [Some(a), Some(b)]) => {
                             Some(term(a.interval.max(&b.interval), a.row || b.row))
                         }

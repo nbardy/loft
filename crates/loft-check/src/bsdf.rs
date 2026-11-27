@@ -31,7 +31,7 @@ pub fn energy_wgsl(table: Option<&str>) -> String {
         writeln!(wgsl, "fn loft_ggx_word(i: u32) -> f32 {{ return {table}[arrayLength(&{table}) - {}u + i]; }}", ENERGY.len()).unwrap();
     } else {
         wgsl = format!("const loft_ggx_albedo = array<u32, {}>(\n", ENERGY.len());
-        for row in ENERGY.chunks_exact(PITCH) {
+        for row in ENERGY.as_chunks::<PITCH>().0 {
             for value in row {
                 write!(wgsl, "{value}u,").unwrap();
             }

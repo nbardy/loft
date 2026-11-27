@@ -165,9 +165,8 @@ struct Loader<'a> {
 }
 
 fn schedule(module: &Module) -> Option<&ScheduleDecl> {
-    module.items.iter().find_map(|item| match item {
-        Item::Schedule(s) if s.params.is_empty() => Some(s),
-        _ => None,
+    module.items.iter().find_map(|item| {
+        if let Item::Schedule(s) = item && s.params.is_empty() { Some(s) } else { None }
     })
 }
 
@@ -196,9 +195,12 @@ impl Loader<'_> {
         for (import, ids) in &root.imports {
             for id in ids {
                 let node = &self.graph.nodes[usize::from(*id)];
-                let mut exported = node.module.items.iter().filter_map(|item| match item {
-                    Item::Schedule(s) if node.module.public.contains(&s.name.span) && s.params.is_empty() => Some(s),
-                    _ => None,
+                let mut exported = node.module.items.iter().filter_map(|item| {
+                    if let Item::Schedule(s) = item && node.module.public.contains(&s.name.span) && s.params.is_empty() {
+                        Some(s)
+                    } else {
+                        None
+                    }
                 });
                 if let Some(first) = exported.next()
                     && let Some(second) = exported.next()
@@ -304,9 +306,8 @@ impl Loader<'_> {
             .module
             .items
             .iter()
-            .filter_map(|item| match item {
-                Item::Use(i) => Some(i.clone()),
-                _ => None,
+            .filter_map(|item| {
+                if let Item::Use(i) = item { Some(i.clone()) } else { None }
             })
             .collect::<Vec<_>>();
         let mut imports = Vec::with_capacity(uses.len());

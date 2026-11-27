@@ -287,7 +287,7 @@ impl Ad<'_> {
         let c = |s: &mut Self, i: usize| s.cp(a[i]);
         let mul = |s: &mut Self, x: Expr, y: Expr| s.bin(BinOp::Mul, x, y);
         use Builtin::*;
-        let builtin = lookup(f).map(|spec| spec.id);
+        let builtin = lookup(builtin_name(f)).map(|spec| spec.id);
         Ok(Some(match builtin {
             Some(Sin | Cos | Exp | Sqrt) => {
                 let dx = take(0).expect("checked: varies");

@@ -239,6 +239,16 @@ pub enum QueryKind {
     Surface,
 }
 
+// Parser-generated symbols cannot be spelled by a Loft identifier.
+pub const SHAPE_TRACE: &str = "#shape_trace";
+pub const SHAPE_NORMAL_PREFIX: &str = "#shape_normal_";
+pub const CSG_SMIN_PREFIX: &str = "#csg_smin_";
+pub const CSG_BUILTIN_PREFIX: &str = "#csg_builtin_";
+
+pub fn builtin_name(name: &str) -> &str {
+    name.strip_prefix(CSG_BUILTIN_PREFIX).unwrap_or(name)
+}
+
 #[derive(serde::Serialize, Clone, Debug)]
 pub struct KindDecl {
     pub proof: GeometryProof,
