@@ -1,9 +1,18 @@
-use crate::{bsdf, provenance, quant};
+use crate::{bsdf, provenance};
 use crate::program::ShaderModule;
-use loft_ir::{Code, Diag, Res, Sources, Span};
+use loft_ir::{Bundle, Code, Diag, ModuleBlob, ModuleId, Res, ShaderTarget, Sources, Span};
+
+pub(super) fn push_module(bundle: &mut Bundle, bytes: Box<[u8]>) -> usize {
+    let index = bundle.modules.len();
+    bundle.modules.push(ModuleBlob {
+        id: ModuleId(index as u32), hash: *blake3::hash(&bytes).as_bytes(),
+        target: ShaderTarget::Wgsl, bytes,
+    });
+    index
+}
 
 pub(super) fn naga_module(name: &str, text: String, src: &Sources, features: loft_ir::GpuFeatures) -> Res<ShaderModule> {
-    let mut prelude = quant::wgsl_prelude(&text, features);
+    let mut prelude = loft_emit::quant::wgsl_prelude(&text, features);
     if text.contains("loft_ggx_energy(") {
         let table = if text.contains("var<storage, read> world_luts:") { Some("world_luts") }
             else if text.contains("var<storage, read> luts:") { Some("luts") }

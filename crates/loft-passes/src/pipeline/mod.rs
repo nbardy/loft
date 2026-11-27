@@ -1,15 +1,21 @@
-mod assemble;
 mod lower_passes;
 mod schedule;
 mod stage0;
 
-use crate::{CompileOptions, Compiled, Prog, Report, check_modules, eval, gltf, parse_all};
+use crate::{CompileOptions, Compiled, Prog, Report, check_modules, eval, gltf, parse_all, reflect_params};
 use crate::program::Program;
 use crate::source::Graph;
 use loft_eval::as_f32;
 use loft_ir::{Code, Diag, Res, Span};
 use loft_parse::ast::*;
 use std::time::Instant;
+
+struct SceneInputs<'a, 's> {
+    modules: &'a [Module],
+    meshes: &'s [gltf::Mesh],
+    src: &'s Graph,
+    opts: CompileOptions<'s>,
+}
 
 struct Timings {
     clock: Instant,
@@ -41,10 +47,19 @@ pub(super) fn compile(src: &Graph, opts: &CompileOptions<'_>) -> Res<(Program, R
     timings.lap("check");
     let mut schedule = schedule::resolve(&p, &modules, &mut types, src, opts)?;
     timings.lap("schedule");
-    let mut scene = stage0::evaluate(&p, &modules, &mut types, src, opts, &meshes, &mut schedule, &mut timings)?;
-    let lowered = lower_passes::lower(&p, &modules, &mut types, src, opts, &mut schedule, &mut scene, &mut timings)?;
-    let assembled = assemble::assemble(&p, &types, schedule, scene, lowered, timings.ms)?;
-    Ok(assembled.finish(modules, types, meshes))
+    let input = SceneInputs { modules: &modules, meshes: &meshes, src, opts: *opts };
+    let mut scene = stage0::evaluate(&p, &mut types, &input, &mut schedule, &mut timings)?;
+    let lower_passes::LoweredPasses { bakes, dispatches, modules: shader_modules, passes } =
+        lower_passes::lower(&p, &mut types, &input, &mut schedule, &mut scene, &mut timings)?;
+    let schedule::Schedule { drawn, compute, path, camera, sun, shadow_size, shadow_clock, .. } = schedule;
+    let stage0::Stage0Scene { tables, luts, params, segments, lut_words, kinds, instances, reports, .. } = scene;
+    let param_ranges = reflect_params(&p, &types)?;
+    let program = Program {
+        segments, param_ranges, bakes, path, dispatches, modules: shader_modules, kinds,
+        instances, camera, sun, params, shadow_size, luts: lut_words, passes, shadow_clock,
+    };
+    let drawn = drawn.iter().map(|d| (p.kind_index(d), d.to_string())).collect();
+    Ok((program, Report { kinds: reports, ms: timings.ms }, Compiled { modules, types, tables, luts, drawn, meshes, compute }))
 }
 
 /// The declaration key of the `param` an author names on the command line (`--set NAME=V`, `--live NAME=V`).
@@ -92,11 +107,8 @@ fn apply_overrides(modules: &mut [Module], overrides: &[(String, f64)]) -> Res<(
 
 fn check_scene(p: &Prog<'_>, types: &[Ty], overrides: &[(String, f64)], pending_lowering: Option<Span>) -> Res<()> {
     for (name, _) in overrides {
-        match p.consts.get(name.as_str()) {
-            Some(c) if c.comptime => {}
-            _ => {
-                return Err(Diag::new(Code::E011, Span::NONE, format!("`--set {name}`: no scene parameter with this name"), "override a declared `param`"));
-            }
+        if !p.consts.get(name.as_str()).is_some_and(|c| c.comptime) {
+            return Err(Diag::new(Code::E011, Span::NONE, format!("`--set {name}`: no scene parameter with this name"), "override a declared `param`"));
         }
     }
     for c in p.consts.values(){

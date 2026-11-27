@@ -2,9 +2,19 @@
 use loft_ir::{DispatchExtent, ModuleId, PassBinding, PassDecl, PassId, PassRun, QueueClass, TableId};
 
 pub use loft_parse::ast::TexDim;
-pub use loft_emit::bake_tex::{Clock, SAMPLE_SAMPLER, SAMPLE_TEXTURE_PREFIX};
+pub use loft_emit::bake_tex::Clock;
 use loft_parse::ast::BakeDecl;
 use crate::Prog;
+use loft_ir::execution::ImageStorage;
+use naga::StorageFormat;
+
+const FORMATS: [(&str, StorageFormat, ImageStorage); 5] = [
+    ("r8unorm", StorageFormat::R8Unorm, ImageStorage::R8Unorm),
+    ("r16float", StorageFormat::R16Float, ImageStorage::R16Float),
+    ("r32float", StorageFormat::R32Float, ImageStorage::R32Float),
+    ("rgba8unorm", StorageFormat::Rgba8Unorm, ImageStorage::Rgba8Unorm),
+    ("rgba16float", StorageFormat::Rgba16Float, ImageStorage::Rgba16Float),
+];
 
 #[derive(Clone, Debug)]
 pub struct Bake {
@@ -19,15 +29,8 @@ pub struct Bake {
 }
 
 pub(crate) fn bake_module(p: &Prog, types: &[loft_parse::ast::Ty], decl: &BakeDecl, module: usize) -> loft_ir::Res<(Bake, String)> {
-    use naga::StorageFormat as F;
-    let format = match decl.format.name.as_str() {
-        "r8unorm" => F::R8Unorm,
-        "r16float" => F::R16Float,
-        "r32float" => F::R32Float,
-        "rgba8unorm" => F::Rgba8Unorm,
-        "rgba16float" => F::Rgba16Float,
-        _ => unreachable!("parser checks the bake format"),
-    };
+    let (_, format, _) = FORMATS.into_iter().find(|(name, _, _)| *name == decl.format.name)
+        .expect("parser checks the bake format");
     let (clock, rows_per_invocation, wgsl) = loft_emit::emit::bake_module(p, types, decl)?;
     let bake = Bake { name: decl.texel.name.name.clone(), dim: decl.dim, format, clock, mips: decl.mips, module, rows_per_invocation };
     Ok((bake, wgsl))
@@ -52,14 +55,9 @@ impl Bake {
         u32::BITS - side.leading_zeros()
     }
 
-    pub(crate) fn storage(&self) -> Result<loft_ir::execution::ImageStorage, String> {
-        use loft_ir::execution::ImageStorage as S;
-        use naga::StorageFormat as F;
-        Ok(match self.format {
-            F::R8Unorm => S::R8Unorm, F::R16Float => S::R16Float, F::R32Float => S::R32Float,
-            F::Rgba8Unorm => S::Rgba8Unorm, F::Rgba16Float => S::Rgba16Float,
-            _ => return Err("unsupported bake image format".into()),
-        })
+    pub(crate) fn storage(&self) -> Result<ImageStorage, String> {
+        FORMATS.into_iter().find(|(_, format, _)| *format == self.format).map(|(_, _, storage)| storage)
+            .ok_or_else(|| "unsupported bake image format".into())
     }
 
     pub fn passes(&self, table: TableId, first: PassId) -> Vec<PassDecl> {

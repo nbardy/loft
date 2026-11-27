@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Op {
+enum Op {
     Lobe(usize),
     Layer,
     Mix(usize),
@@ -87,6 +87,10 @@ impl Shape {
     }
 
     pub fn eval(&self, shader: &mut String) -> String {
+        let mix_fields = |op, a: &str, b: &str, weight: &str| {
+            let [c, t, e] = ["c", "t", "e"].map(|f| format!("{op}({a}.{f},{b}.{f},{weight})"));
+            format!("LoftMaterial({c}, {t}, {e})")
+        };
         let mut stack = Vec::new();
         for (i, op) in self.ops.iter().enumerate() {
             let result = format!("m{i}");
@@ -105,13 +109,9 @@ impl Shape {
                     let value = match *op {
                         Op::Layer => format!("LoftMaterial({a}.c*{b}.t+{b}.c, {a}.t*{b}.t, {a}.e+{b}.e)"),
                         Op::Mix(weight) => {
-                            let t = format!("clamp(b.mix{weight},0.0,1.0)");
-                            format!("LoftMaterial(mix({a}.c,{b}.c,{t}), mix({a}.t,{b}.t,{t}), mix({a}.e,{b}.e,{t}))")
+                            mix_fields("mix", &a, &b, &format!("clamp(b.mix{weight},0.0,1.0)"))
                         }
-                        Op::Select(slot) => {
-                            let c = format!("b.mix{slot} != 0.0");
-                            format!("LoftMaterial(select({a}.c,{b}.c,{c}), select({a}.t,{b}.t,{c}), select({a}.e,{b}.e,{c}))")
-                        }
+                        Op::Select(slot) => mix_fields("select", &a, &b, &format!("b.mix{slot} != 0.0")),
                         Op::Lobe(_) => unreachable!("a lobe is a leaf"),
                     };
                     let _ = writeln!(shader, "  let {result} = {value};");

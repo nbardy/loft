@@ -3,7 +3,7 @@
 //! count are data in `KindParams`. The author's structure is kept: their fns stay fns, their loops stay loops.
 
 use loft_check::{Prog, FINITE_DIFF_STEP, TWIN_LIGHT, finite_diff_parameter, pose_field, unit};
-pub use loft_check::references::{References, fn_symbol, proof_dependencies, reachable};
+pub use loft_check::references::{References, fn_symbol, reachable};
 use loft_builtins::{MotionClass, WgslLowering, lookup};
 #[path="aov.rs"]
 mod aov;
@@ -146,16 +146,18 @@ impl<'p, 'a> Emitter<'p, 'a> {
             tables: BTreeMap::new(), foreign_rows: BTreeSet::new(), material: None, bsdf_locals: vec![], bsdf_structs: BTreeMap::new() }
     }
 
+    pub fn for_scene(p: &'p Prog<'a>, types: &'p [Ty], luts: &'p [LutRef], fixed: &'p BTreeMap<(String, String), String>) -> Self {
+        Self { luts, fixed, ..Self::new(p, types) }
+    }
+
     fn ty_of(&self, e: &Expr) -> &Ty {
         &self.types[e.id as usize]
     }
 
     /// `wty`, with a row of another kind read in this module lowered to its own struct.
     fn wt(&self, t: &Ty) -> String {
-        match t {
-            Ty::Row(k) if self.foreign_rows.contains(k) => format!("Row_{k}"),
-            _ => wty(t),
-        }
+        if let Ty::Row(k) = t && self.foreign_rows.contains(k) { return format!("Row_{k}"); }
+        wty(t)
     }
 
     /// A table value (`[K]`) has no WGSL form: its rows are a module binding, so it leaves signatures and calls.
@@ -244,11 +246,12 @@ impl<'p, 'a> Emitter<'p, 'a> {
             }
             Stmt::Map { name, head, stages } => {
                 let n = &map_symbol(&name.name);
-                let (point, mut all): (String, Vec<(&str, Vec<String>)>) = match &head.kind {
-                    ExprKind::Call { callee, args } if loft_check::check::MAP_OPS.contains(&callee.name.as_str()) => {
-                        (self.expr(&args[0].value), vec![(callee.name.as_str(), vec![])])
-                    }
-                    ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } | ExprKind::If { .. } | ExprKind::Num { .. } | ExprKind::Bool(_) | ExprKind::String(_) | ExprKind::Name(_) | ExprKind::Member(..) | ExprKind::Index(..) | ExprKind::Call { .. } | ExprKind::Ctor { .. } | ExprKind::Binary(..) | ExprKind::Unary(..) => (self.expr(head), vec![]),
+                let (point, mut all) = if let ExprKind::Call { callee, args } = &head.kind
+                    && loft_check::check::MAP_OPS.contains(&callee.name.as_str())
+                {
+                    (self.expr(&args[0].value), vec![(callee.name.as_str(), vec![])])
+                } else {
+                    (self.expr(head), vec![])
                 };
                 for (op, args) in stages {
                     let a = args.iter().map(|x| self.expr(x)).collect();
@@ -363,45 +366,18 @@ impl<'p, 'a> Emitter<'p, 'a> {
     /// A Bsdf expression's shape, its lobe fields and its weight fields, in struct order. A let, a parameter
     /// or a helper's result contributes the fields of its own struct; a helper call is evaluated once.
     fn bsdf_fields(&mut self, e: &Expr) -> (Shape, Vec<String>, Vec<String>) {
-        match &e.kind {
-            ExprKind::Binary(BinOp::Add, a, b) => {
-                let ((sa, mut la, mut wa), (sb, lb, wb)) = (self.bsdf_fields(a), self.bsdf_fields(b));
-                la.extend(lb);
-                wa.extend(wb);
-                (Shape::join(sa, sb, Combine::Layer), la, wa)
+        let (a, b, combine, weight) = match &e.kind {
+            ExprKind::Binary(BinOp::Add, a, b) => (a.as_ref(), b.as_ref(), Combine::Layer, None),
+            ExprKind::Call { callee, args } if is_bsdf_select(self.p, &callee.name) || is_bsdf_mix(&callee.name) => {
+                let [a, b, weight] = args.as_slice() else { unreachable!("checked BSDF arity") };
+                let combine = if is_bsdf_select(self.p, &callee.name) { Combine::Select } else { Combine::Mix };
+                (&a.value, &b.value, combine, Some(&weight.value))
             }
-            ExprKind::Call { callee, args } if is_bsdf_select(self.p, &callee.name) => {
-                let [a, b, cond] = args.as_slice() else { unreachable!("checked select arity") };
-                let ((sa, mut la, mut wa), (sb, lb, wb)) = (self.bsdf_fields(&a.value), self.bsdf_fields(&b.value));
-                let cond = self.expr(&cond.value);
-                if sa.same_as(&sb) {
-                    // WGSL select takes scalar/vector operands. A typed struct assignment also handles matrix lobe arguments.
-                    let name = format!("loft_choice_{}", self.temp);
-                    self.temp += 1;
-                    let ty = self.bsdf_struct(&sa);
-                    la.extend(wa);
-                    let b = lb.into_iter().chain(wb).collect::<Vec<_>>().join(", ");
-                    self.line(1, &format!("var {name} = {ty}({});", la.join(", ")));
-                    self.line(1, &format!("if ({cond}) {{ {name} = {ty}({b}); }}"));
-                    return Self::fields_of(sa, &name);
-                }
-                la.extend(lb);
-                wa.extend(wb);
-                wa.push(format!("select(0.0, 1.0, {cond})"));
-                (Shape::join(sa, sb, Combine::Select), la, wa)
-            }
-            ExprKind::Call { callee, args } if is_bsdf_mix(&callee.name) => {
-                let [a, b, w] = args.as_slice() else { unreachable!("checked mix_bsdf arity") };
-                let ((sa, mut la, mut wa), (sb, lb, wb)) = (self.bsdf_fields(&a.value), self.bsdf_fields(&b.value));
-                la.extend(lb);
-                wa.extend(wb);
-                wa.push(self.expr(&w.value));
-                (Shape::join(sa, sb, Combine::Mix), la, wa)
-            }
-            ExprKind::Call { callee, args } if is_lobe(self.p, &callee.name) => {
-                (Shape::lobe(&callee.name, args.len()), args.iter().map(|a| self.expr(&a.value)).collect(), vec![])
-            }
-            _ => {
+            ExprKind::Call { callee, args } if is_lobe(self.p, &callee.name) =>
+                return (Shape::lobe(&callee.name, args.len()), args.iter().map(|a| self.expr(&a.value)).collect(), vec![]),
+            ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } | ExprKind::If { .. } | ExprKind::Num { .. }
+            | ExprKind::Bool(_) | ExprKind::String(_) | ExprKind::Name(_) | ExprKind::Member(..) | ExprKind::Index(..)
+            | ExprKind::Call { .. } | ExprKind::Ctor { .. } | ExprKind::Binary(..) | ExprKind::Unary(..) => {
                 let shape = self.shape(e);
                 let mut value = self.expr(e);
                 if !matches!(e.kind, ExprKind::Name(_)) {
@@ -411,9 +387,29 @@ impl<'p, 'a> Emitter<'p, 'a> {
                     self.line(1, &format!("let {name}: {ty} = {value};"));
                     value = name;
                 }
-                Self::fields_of(shape, &value)
+                return Self::fields_of(shape, &value);
             }
+        };
+        let ((sa, mut la, mut wa), (sb, lb, wb)) = (self.bsdf_fields(a), self.bsdf_fields(b));
+        let weight = weight.map(|e| self.expr(e));
+        if combine == Combine::Select && sa.same_as(&sb) {
+            // WGSL select takes scalar/vector operands. This also handles matrix lobe arguments.
+            let name = format!("loft_choice_{}", self.temp);
+            self.temp += 1;
+            let ty = self.bsdf_struct(&sa);
+            la.extend(wa);
+            let b = lb.into_iter().chain(wb).collect::<Vec<_>>().join(", ");
+            let cond = weight.expect("checked select arity");
+            self.line(1, &format!("var {name} = {ty}({});", la.join(", ")));
+            self.line(1, &format!("if ({cond}) {{ {name} = {ty}({b}); }}"));
+            return Self::fields_of(sa, &name);
         }
+        la.extend(lb);
+        wa.extend(wb);
+        if let Some(weight) = weight {
+            wa.push(if combine == Combine::Select { format!("select(0.0, 1.0, {weight})") } else { weight });
+        }
+        (Shape::join(sa, sb, combine), la, wa)
     }
 
     fn fields_of(shape: Shape, value: &str) -> (Shape, Vec<String>, Vec<String>) {
@@ -491,6 +487,15 @@ impl<'p, 'a> Emitter<'p, 'a> {
         name
     }
 
+    fn assign_arm(&mut self, name: &str, arm: &ExprBlock) {
+        let (locals, maps) = (self.locals.len(), self.maps.len());
+        for stmt in &arm.body.stmts { self.stmt(stmt, 2); }
+        let value = self.expr(&arm.value);
+        self.line(2, &format!("{name} = {value};"));
+        self.locals.truncate(locals);
+        self.maps.truncate(maps);
+    }
+
     fn expression(&mut self, e: &Expr) -> String {
         if self.baked_column == Some(e.id) {
             return "loft_column_value".into();
@@ -512,12 +517,7 @@ impl<'p, 'a> Emitter<'p, 'a> {
                 let ty = self.wt(self.ty_of(e));
                 self.line(1, &format!("var {name}: {ty};"));
                 self.line(1, "{");
-                let (locals, maps) = (self.locals.len(), self.maps.len());
-                for stmt in &body.body.stmts { self.stmt(stmt, 2); }
-                let value = self.expr(&body.value);
-                self.line(2, &format!("{name} = {value};"));
-                self.locals.truncate(locals);
-                self.maps.truncate(maps);
+                self.assign_arm(&name, body);
                 self.line(1, "}");
                 name
             }
@@ -543,15 +543,9 @@ impl<'p, 'a> Emitter<'p, 'a> {
                 let ty = self.wt(self.ty_of(e));
                 self.line(1, &format!("var {name}: {ty};"));
                 self.line(1, &format!("if {condition} {{"));
-                for (i, arm) in [then, otherwise].into_iter().enumerate() {
-                    let (locals, maps) = (self.locals.len(), self.maps.len());
-                    if i != 0 { self.line(1, "} else {"); }
-                    for stmt in &arm.body.stmts { self.stmt(stmt, 2); }
-                    let value = self.expr(&arm.value);
-                    self.line(2, &format!("{name} = {value};"));
-                    self.locals.truncate(locals);
-                    self.maps.truncate(maps);
-                }
+                self.assign_arm(&name, then);
+                self.line(1, "} else {");
+                self.assign_arm(&name, otherwise);
                 self.line(1, "}");
                 name
             }
@@ -583,7 +577,7 @@ impl<'p, 'a> Emitter<'p, 'a> {
             ExprKind::Name(n) => wgsl_name(n),
             ExprKind::Member(base, m) => {
                 if let Some((table, _, field)) = atomic_target(e)
-                    && let Some(ty) = self.kernel_atomics.get(&(table.to_owned(), field.to_owned())).cloned()
+                    && let Some(ty) = self.kernel_atomics.get(&(table.to_owned(), field.to_owned())).copied()
                 {
                     let location = self.member(base, m);
                     let load = format!("atomicLoad(&{location})");
@@ -616,18 +610,16 @@ impl<'p, 'a> Emitter<'p, 'a> {
             }
             ExprKind::Binary(op, a, b) => {
                 let point = matches!(self.ty_of(b), Ty::Geo(Geo::Pt, _));
-                match (self.ty_of(a).clone(), &a.kind) {
-                    (Ty::Map(..), ExprKind::Member(base, m)) => {
-                        let ExprKind::Name(n) = &base.kind else { unreachable!("checked map ref") };
-                        let x = self.expr(b);
-                        self.map_apply(&map_symbol(n), m.name == "to_parent", x, point)
-                    }
-                    (Ty::Xform(..), _) if matches!(self.ty_of(b), Ty::Xform(..)) => format!("loft_xf_mul({}, {})", self.expr(a), self.expr(b)),
-                    (Ty::Xform(..), _) => {
-                        let f = if point { "loft_xf_pt" } else { "loft_xf_vec" };
-                        format!("{f}({}, {})", self.expr(a), self.expr(b))
-                    }
-                    _ => format!("({} {} {})", self.expr(a), op.wgsl(), self.expr(b)),
+                if matches!(self.ty_of(a), Ty::Map(..)) && let ExprKind::Member(base, m) = &a.kind {
+                    let ExprKind::Name(n) = &base.kind else { unreachable!("checked map ref") };
+                    let x = self.expr(b);
+                    self.map_apply(&map_symbol(n), m.name == "to_parent", x, point)
+                } else if matches!(self.ty_of(a), Ty::Xform(..)) {
+                    let f = if matches!(self.ty_of(b), Ty::Xform(..)) { "loft_xf_mul" }
+                        else if point { "loft_xf_pt" } else { "loft_xf_vec" };
+                    format!("{f}({}, {})", self.expr(a), self.expr(b))
+                } else {
+                    format!("({} {} {})", self.expr(a), op.wgsl(), self.expr(b))
                 }
             }
             ExprKind::Ctor { args, .. } => {
@@ -635,7 +627,7 @@ impl<'p, 'a> Emitter<'p, 'a> {
                 match self.ty_of(e) {
                     Ty::Geo(Geo::Dir | Geo::Norm, _) => format!("normalize(vec3<f32>({}))", a.join(", ")),
                     Ty::Xform(..) => format!("loft_xform_yaw({}, {})", a[0], a[1]),
-                    t @ Ty::Void | t @ Ty::Bool | t @ Ty::U32 | t @ Ty::I32 | t @ Ty::F32 | t @ Ty::AbstractInt | t @ Ty::VecN(_) | t @ Ty::Geo(..) | t @ Ty::Map(..) | t @ Ty::Row(_) | t @ Ty::Frame(_) | t @ Ty::Table(_) | t @ Ty::Verdict | t @ Ty::Struct(_) | t @ Ty::Array(..) | t @ Ty::Id(_) | t @ Ty::Bsdf => format!("{}({})", wty(t), a.join(", ")),
+                    t => format!("{}({})", wty(t), a.join(", ")),
                 }
             }
             ExprKind::Call { callee, args } if matches!(callee.name.as_str(), "sample" | "sample_lod")
@@ -653,8 +645,7 @@ impl<'p, 'a> Emitter<'p, 'a> {
                 let f = if callee.name == "sample_c2" { "loft_sample" } else { "loft_dsample" };
                 format!("{f}({}u, {}u, {}, {}, {})", l.offset, l.n, f32_lit(f64::from(l.lo)), f32_lit(f64::from(l.hi)), rest.join(", "))
             }
-            ExprKind::Call { callee, args } if callee.name == "loft_zero" => {
-                let _ = args;
+            ExprKind::Call { callee, .. } if callee.name == "loft_zero" => {
                 match self.ty_of(e) {
                     Ty::U32 => "0u".into(),
                     Ty::I32 | Ty::AbstractInt => "0i".into(),
@@ -682,10 +673,9 @@ impl<'p, 'a> Emitter<'p, 'a> {
                     return format!("CheckValue(3u, {}u, 0.0)", loft_check::reason(reason).expect("checked reason") as u32);
                 }
                 if callee.name == "emit_event" {
-                    let tag = match &args[0].value.kind {
-                        ExprKind::Name(name) => format!("{}u", crate::events::event_tag(name)),
-                        _ => self.expr(&args[0].value),
-                    };
+                    let tag = if let ExprKind::Name(name) = &args[0].value.kind {
+                        format!("{}u", crate::events::event_tag(name))
+                    } else { self.expr(&args[0].value) };
                     let args = args[1..].iter().map(|arg| self.expr(&arg.value)).collect::<Vec<_>>();
                     return format!("emit_event({tag}, {})", args.join(", "));
                 }
@@ -699,8 +689,9 @@ impl<'p, 'a> Emitter<'p, 'a> {
                     let ExprKind::Member(base, member) = &args[0].value.kind else { unreachable!("checked atomic destination") };
                     return format!("atomicAdd(&{}, {value})", self.member(base, member));
                 }
-                let kept: Vec<&Arg> = args.iter().filter(|x| !self.is_table(&x.value)).collect();
-                let a: Vec<String> = kept.into_iter().map(|x| self.expr(&x.value)).collect();
+                let a: Vec<String> = args.iter().filter_map(|x| {
+                    if self.is_table(&x.value) { None } else { Some(self.expr(&x.value)) }
+                }).collect();
                 if callee.name=="place"{return format!("loft_xform_yaw({}, {})",a[0],a.get(1).map(String::as_str).unwrap_or("0.0"))}
                 match callee.name.as_str(){
                     "workgroup_barrier" => return "workgroupBarrier()".into(),
@@ -758,10 +749,12 @@ impl<'p, 'a> Emitter<'p, 'a> {
             && let Some(value) = self.fixed.get(&(kind.clone(), name.name.clone())) {
             return value.clone();
         }
-        let field = match self.ty_of(base) {
-            Ty::Frame(_) => frame_field(&name.name).to_owned(),
-            Ty::Row(_) => format!("r_{}", name.name),
-            _ => member_name(&name.name),
+        let field = if matches!(self.ty_of(base), Ty::Frame(_)) {
+            frame_field(&name.name).to_owned()
+        } else if matches!(self.ty_of(base), Ty::Row(_)) {
+            format!("r_{}", name.name)
+        } else {
+            member_name(&name.name)
         };
         format!("{}.{field}", self.expr(base))
     }
@@ -779,36 +772,31 @@ impl<'p, 'a> Emitter<'p, 'a> {
     fn row_parts(&self, k: &KindDecl, buffer: &str) -> (Vec<String>, Vec<String>, u32) {
         let mut fields = vec![];
         let mut loads = vec![];
-        let mut o = 0u32;
+        let mut offset = 0;
+        let word = |i| format!("{buffer}[o + {i}u]");
+        let words = |range: std::ops::Range<u32>| range.map(word).collect::<Vec<_>>().join(", ");
+        let vec3 = |start| format!("vec3<f32>({})", words(start..start + 3));
         for rf in &k.row {
             let t = self.resolve(&rf.ty);
-            let w = |i: u32| format!("{buffer}[o + {}u]", o + i);
             let fixed = self.fixed.get(&(k.name.name.clone(), rf.name.name.clone()));
             let load = if let Some(value) = fixed { value.clone() } else { match &t {
-                Ty::F32 => w(0),
-                Ty::U32 | Ty::Id(_) => format!("bitcast<u32>({})", w(0)),
-                Ty::I32 => format!("bitcast<i32>({})", w(0)),
-                Ty::Bool => format!("({} != 0.0)", w(0)),
-                Ty::VecN(n) => format!("vec{n}<f32>({})", (0..u32::from(*n)).map(w).collect::<Vec<_>>().join(", ")),
-                Ty::Geo(..) => format!("vec3<f32>({}, {}, {})", w(0), w(1), w(2)),
-                Ty::Xform(..) => format!(
-                    "LoftXform(mat3x3<f32>({}), vec3<f32>({}, {}, {}))",
-                    (0..9).map(w).collect::<Vec<_>>().join(", "),
-                    w(9),
-                    w(10),
-                    w(11)
-                ),
-                other @ Ty::Void | other @ Ty::AbstractInt | other @ Ty::Map(..) | other @ Ty::Row(_) | other @ Ty::Frame(_) | other @ Ty::Table(_) | other @ Ty::Verdict | other @ Ty::Struct(_) | other @ Ty::Array(..) | other @ Ty::Bsdf => unreachable!("checked row field type {other}"),
+                Ty::F32 => word(offset),
+                Ty::U32 | Ty::Id(_) => format!("bitcast<u32>({})", word(offset)),
+                Ty::I32 => format!("bitcast<i32>({})", word(offset)),
+                Ty::Bool => format!("({} != 0.0)", word(offset)),
+                Ty::VecN(n) => format!("vec{n}<f32>({})", words(offset..offset + u32::from(*n))),
+                Ty::Geo(..) => vec3(offset),
+                Ty::Xform(..) => format!("LoftXform(mat3x3<f32>({}), {})", words(offset..offset + 9), vec3(offset + 9)),
+                other @ (Ty::Void | Ty::AbstractInt | Ty::Map(..) | Ty::Row(_) | Ty::Frame(_) | Ty::Table(_)
+                | Ty::Verdict | Ty::Struct(_) | Ty::Array(..) | Ty::Bsdf) => unreachable!("checked row field type {other}"),
             } };
             fields.push(format!("  r_{}: {},", rf.name.name, wty(&t)));
             loads.push(load);
-            o += t.words().expect("checked storable");
+            offset += t.words().expect("checked storable");
         }
-        let stride = o + abi::HIDDEN_WORDS;
+        let stride = offset + abi::HIDDEN_WORDS;
         fields.push("  loft_lo: vec3<f32>,\n  loft_hi: vec3<f32>,\n  loft_lip: f32,".into());
-        loads.push(format!("vec3<f32>({buffer}[o + {o}u], {buffer}[o + {}u], {buffer}[o + {}u])", o + 1, o + 2));
-        loads.push(format!("vec3<f32>({buffer}[o + {}u], {buffer}[o + {}u], {buffer}[o + {}u])", o + 3, o + 4, o + 5));
-        loads.push(format!("{buffer}[o + {}u]", o + 6));
+        loads.extend([vec3(offset), vec3(offset + 3), word(offset + 6)]);
         (fields, loads, stride)
     }
 
@@ -835,10 +823,14 @@ impl<'p, 'a> Emitter<'p, 'a> {
     pub fn row_header(&mut self, k: &KindDecl) {
         let row = self.kind_row(k, "rows", "i * STRIDE");
         self.out.push_str(&row);
+        self.out.push_str("struct KindParams { kind_id: u32, base: u32, n_rows: u32, pad: u32 }\n");
+        self.out.push_str(if self.motion {
+            "@group(2) @binding(0) var<storage, read_write> rows: array<f32>;\n"
+        } else {
+            "@group(1) @binding(0) var<storage, read> rows: array<f32>;\n"
+        });
         self.out.push_str(
-            "struct KindParams { kind_id: u32, base: u32, n_rows: u32, pad: u32 }\n\
-             @group(1) @binding(0) var<storage, read> rows: array<f32>;\n\
-             @group(1) @binding(1) var<storage, read> visible: array<u32>;\n\
+            "@group(1) @binding(1) var<storage, read> visible: array<u32>;\n\
              @group(1) @binding(2) var<uniform> kp: KindParams;\n\
              @group(1) @binding(3) var<storage, read> luts: array<f32>;\n",
         );
@@ -950,20 +942,16 @@ fn traced_march(count_steps: bool, guard: Option<(u32, f32)>) -> String {
 }
 
 /// The query and raster sections for one drawable kind.
-/// `fixed` holds kind parameters as literals; the others are read from the row.
 pub fn emit_kind_module(
-    p: &Prog, types: &[Ty], k: &KindDecl, lighting: shade_tiles::Lighting<'_>, luts: &[LutRef],
-    draw: Draw, aov: Aov, fixed: &BTreeMap<(String, String), String>, guard: Option<(u32, f32)>,
-    split_ao: bool, sources: &loft_ir::Sources,
+    mut em: Emitter<'_, '_>, k: &KindDecl, lighting: shade_tiles::Lighting<'_>, draw: Draw,
+    (aov, split_ao): (Aov, bool), guard: Option<(u32, f32)>, sources: &loft_ir::Sources,
 ) -> Res<KindModule> {
+    let p = em.p;
     let (light, coverage) = match lighting {
         shade_tiles::Lighting::Bsdf(name, visibility) =>
             (Some(name), matches!(visibility, shade_tiles::Visibility::Coverage)),
         shade_tiles::Lighting::World { .. } => (None, false),
     };
-    let mut em = Emitter::new(p, types);
-    em.luts = luts;
-    em.fixed = fixed;
     em.header(abi::NONCE_PLACEHOLDER);
     let q = |which| k.query(which).is_some();
     let mut roots: Vec<&FnDecl> = k.queries.iter().map(|(_, f)| f).collect();
@@ -1003,11 +991,9 @@ pub fn emit_kind_module(
         let args = names.join(", ");
         let symbol = fn_symbol(name);
         let _ = writeln!(evals, "  let r{i} = {symbol}({args});");
-        if invariants[i].is_empty() {
-            let _ = writeln!(prepared_evals, "  let r{i} = {symbol}({args});");
-        } else {
-            let _ = writeln!(prepared_evals, "  let r{i} = loft_prepared_lobe_{i}({args}, prepared);");
-        }
+        let prepared = if invariants[i].is_empty() { format!("{symbol}({args})") }
+            else { format!("loft_prepared_lobe_{i}({args}, prepared)") };
+        let _ = writeln!(prepared_evals, "  let r{i} = {prepared};");
         if layout.weights == 0 {
             let combine = if *name == "emit_lobe" {
                 format!("  emission += r{i}.xyz;\n")
@@ -1127,50 +1113,32 @@ pub fn emit_kind_module(
             )
         }
     };
-    let mut diagnostics = "";
     if let Draw::Surface { nu, nv } = draw {
         vis.push_str(&surface::indexed_grid(p, k.query(QueryKind::Surface).expect("surface query"), nu, nv));
     }
-    let shade: String = match aov {
-        Aov::Beauty => match light {
-            Some(light) => format!("{}(b, n, -rd, sun, loft_shadow(p, n), ao)", fn_symbol(light)),
-            // The tiled World module replaces this entry before validation.
-            None => "vec3<f32>(0.0)".into(),
-        },
-        Aov::Albedo => layout.first_field(|i, name| {
+    let black = "vec3<f32>(0.0)";
+    let (shade, diagnostics) = match aov {
+        Aov::Beauty => (light.map_or_else(|| black.into(), |light|
+            format!("{}(b, n, -rd, sun, loft_shadow(p, n), ao)", fn_symbol(light))), ""),
+        Aov::Albedo => (layout.first_field(|i, name| {
             let f = p.fns[name];
             f.params.iter().take(f.params.len().saturating_sub(3))
                 .position(|p| p.name.name == "albedo").map(|j| format!("b.l{i}_{j}"))
-        }, "vec3<f32>(0.0)").unwrap_or_else(|| "vec3<f32>(0.0)".into()),
-        Aov::Normal => "n * 0.5 + 0.5".into(),
-        Aov::Depth => "vec3<f32>(min(log2(1.0 + distance(p, frame.eye.xyz)) / 10.0, 254.0 / 255.0))".into(),
-        Aov::Id => {
-            diagnostics = aov::ID_HASH;
-            "loft_id(v.x)".into()
-        }
+        }, black).unwrap_or_else(|| black.into()), ""),
+        Aov::Normal => ("n * 0.5 + 0.5".into(), ""),
+        Aov::Depth => ("vec3<f32>(min(log2(1.0 + distance(p, frame.eye.xyz)) / 10.0, 254.0 / 255.0))".into(), ""),
+        Aov::Id => ("loft_id(v.x)".into(), aov::ID_HASH),
         Aov::SdfSteps => {
-            diagnostics = aov::TRACE_STEPS;
-            if count_steps {
-                "loft_steps(f32(v.y & 255u) / 192.0)".into()
-            } else {
-                "loft_steps(0.0)".into()
-            }
+            let count = if count_steps { "f32(v.y & 255u) / 192.0" } else { "0.0" };
+            (format!("loft_steps({count})"), aov::TRACE_STEPS)
         }
+        Aov::LipschitzRatio if matches!(draw, Draw::Surface { .. }) => (black.into(), aov::LIPSCHITZ_RATIO),
         Aov::LipschitzRatio => {
-            diagnostics = aov::LIPSCHITZ_RATIO;
-            if matches!(draw, Draw::Surface { .. }) {
-                "vec3<f32>(0.0)".into()
-            } else {
-                // Axis differences estimate the direction. One secant in that direction is
-                // itself bounded by L, even where axis samples straddle different smooth pieces.
-                geometry.push_str(include_str!("../../../stdlib/core/ray_lipschitz.wgsl"));
-                "loft_ratio(ratio)".into()
-            }
+            // The secant in the estimated gradient direction is bounded by L even across smooth pieces.
+            geometry.push_str(include_str!("../../../stdlib/core/ray_lipschitz.wgsl"));
+            ("loft_ratio(ratio)".into(), aov::LIPSCHITZ_RATIO)
         }
-        Aov::Overdraw => {
-            diagnostics = aov::OVERDRAW;
-            "vec3<f32>(0.0)".into()
-        }
+        Aov::Overdraw => (black.into(), aov::OVERDRAW),
     };
     // World shading and screen passes use these structs with the queries, under each kind's namespace.
     let structs = std::mem::take(&mut em.bsdf_structs);
@@ -1365,7 +1333,9 @@ pub fn kernel_module(
             Ty::U32 => AtomicScalar::U32,
             Ty::I32 => AtomicScalar::I32,
             Ty::F32 => AtomicScalar::Float(float_atomics),
-            _ => unreachable!("checked atomic scalar"),
+            Ty::Void | Ty::Bool | Ty::AbstractInt | Ty::VecN(_) | Ty::Geo(..) | Ty::Xform(..) | Ty::Map(..)
+            | Ty::Row(_) | Ty::Frame(_) | Ty::Table(_) | Ty::Verdict | Ty::Struct(_) | Ty::Array(..) | Ty::Id(_) | Ty::Bsdf =>
+                unreachable!("checked atomic scalar"),
         };
         em.kernel_atomics.insert((table.to_owned(), field.to_owned()), scalar);
     }

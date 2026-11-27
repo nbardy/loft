@@ -5,7 +5,7 @@ use loft_parse::ast::{Arg, Expr, ExprKind, Geo, PassDecl, Space, Ty};
 use std::collections::BTreeSet;
 
 pub(crate) fn lighting<'a>(
-    p: &Prog, types: &mut Vec<Ty>, pass: &'a PassDecl, _overrides: &[(String, f64)],
+    p: &Prog, types: &mut Vec<Ty>, pass: &'a PassDecl,
 ) -> Res<Lighting<'a>> {
     let mut names = BTreeSet::new();
     for arg in &pass.args {
@@ -25,15 +25,17 @@ pub(crate) fn lighting<'a>(
     }
     // Omitting `edges` keeps the centre picture: `coverage` changes every silhouette pixel of scenes approved without
     // it, which is an owner decision (agent_notes/2026-11-23_perf/perf-edges.md).
-    let visibility = match pass.args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == "edges")) {
-        None => Visibility::Center,
-        Some(a) => match &a.value.kind {
-            ExprKind::Name(n) if n == "none" => Visibility::Center,
-            ExprKind::Name(n) if n == "coverage" => Visibility::Coverage,
-            ExprKind::Name(n) if n == "taps" => Visibility::SubpixelEdges,
+    let visibility = if let Some(a) = pass.args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == "edges")) {
+        let word = if let ExprKind::Name(name) = &a.value.kind { name.as_str() } else { "" };
+        match word {
+            "none" => Visibility::Center,
+            "coverage" => Visibility::Coverage,
+            "taps" => Visibility::SubpixelEdges,
             _ => return Err(Diag::new(Code::E602, a.value.span, "shade_tiles edges must be none, coverage or taps",
                 "use edges: coverage for analytic edge antialiasing or edges: taps for four rays per edge pixel")),
-        },
+        }
+    } else {
+        Visibility::Center
     };
     match (names.contains("light"), names.contains("shade"), visibility) {
         (true, false, Visibility::SubpixelEdges) => Err(Diag::new(Code::E003, pass.verb.span,
@@ -43,11 +45,11 @@ pub(crate) fn lighting<'a>(
             let callback = fn_name_arg(p, pass, "shade")?;
             let direction = Ty::Geo(Geo::Dir, Space::Named("World".into()));
             require_schedule_fn(p, types, callback, pass.verb.span,
-                &[Ty::Struct("World".into()), Ty::Struct("Hit".into()), direction, Ty::Bool, Ty::VecN(2)], Ty::VecN(3),
+                (&[Ty::Struct("World".into()), Ty::Struct("Hit".into()), direction, Ty::Bool, Ty::VecN(2)], Ty::VecN(3)),
                 "write fn shade(w: World, h: Hit, wo: d3@World, ink: bool, px: v2) -> rgb")?;
             Ok(Lighting::World { callback, visibility })
         }
-        _ => Err(Diag::new(Code::E003, pass.verb.span, "shade_tiles needs either light or shade",
+        (true, true, _) | (false, false, _) => Err(Diag::new(Code::E003, pass.verb.span, "shade_tiles needs either light or shade",
             "use shade: callback for World queries and subpixel coverage")),
     }
 }

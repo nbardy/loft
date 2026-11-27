@@ -3,48 +3,22 @@ use loft_check::quant::{Fp8, Quant};
 use loft_ir::GpuFeatures;
 
 fn wgsl(op: Quant, features: GpuFeatures) -> String {
-    let (params, ty, body) = match op {
-        Quant::DotI8 => ("a: u32, b: u32", "i32", dot_wgsl(true, features)),
-        Quant::DotU8 => ("a: u32, b: u32", "u32", dot_wgsl(false, features)),
-        Quant::Bf16 => (
-            "a: u32",
-            "vec2<f32>",
-            "vec2<f32>(bitcast<f32>(a << 16u), bitcast<f32>(a & 0xffff0000u))".into(),
-        ),
-        Quant::PackBf16 => (
-            "a: vec2<f32>",
-            "u32",
-            "loft_round_bf16(a.x) | (loft_round_bf16(a.y) << 16u)".into(),
-        ),
-        Quant::U4Lo => ("a: u32", "vec4<f32>", nibble_wgsl(0, false)),
-        Quant::U4Hi => ("a: u32", "vec4<f32>", nibble_wgsl(16, false)),
-        Quant::I4Lo => ("a: u32", "vec4<f32>", nibble_wgsl(0, true)),
-        Quant::I4Hi => ("a: u32", "vec4<f32>", nibble_wgsl(16, true)),
-        Quant::U2 => (
-            "a: u32, i: u32",
-            "f32",
-            "f32(extractBits(a, min(i, 16u) * 2u, 2u))".into(),
-        ),
-        Quant::Fp8E4M3 => ("a: u32", "vec4<f32>", wgsl_call(Fp8::E4M3)),
-        Quant::Fp8E5M2 => ("a: u32", "vec4<f32>", wgsl_call(Fp8::E5M2)),
+    let input = "a: u32";
+    let vector = "vec4<f32>";
+    let (params, ty, body, helper) = match op {
+        Quant::DotI8 => ("a: u32, b: u32", "i32", dot_wgsl(true, features), String::new()),
+        Quant::DotU8 => ("a: u32, b: u32", "u32", dot_wgsl(false, features), String::new()),
+        Quant::Bf16 => (input, "vec2<f32>", "vec2<f32>(bitcast<f32>(a << 16u), bitcast<f32>(a & 0xffff0000u))".into(), String::new()),
+        Quant::PackBf16 => ("a: vec2<f32>", "u32", "loft_round_bf16(a.x) | (loft_round_bf16(a.y) << 16u)".into(), BF16_WGSL.into()),
+        Quant::U4Lo => (input, vector, nibble_wgsl(0, false), String::new()),
+        Quant::U4Hi => (input, vector, nibble_wgsl(16, false), String::new()),
+        Quant::I4Lo => (input, vector, nibble_wgsl(0, true), String::new()),
+        Quant::I4Hi => (input, vector, nibble_wgsl(16, true), String::new()),
+        Quant::U2 => ("a: u32, i: u32", "f32", "f32(extractBits(a, min(i, 16u) * 2u, 2u))".into(), String::new()),
+        Quant::Fp8E4M3 => (input, vector, fp8_call(Fp8::E4M3), fp8_decode(Fp8::E4M3)),
+        Quant::Fp8E5M2 => (input, vector, fp8_call(Fp8::E5M2), fp8_decode(Fp8::E5M2)),
     };
-    let helper = match op {
-        Quant::PackBf16 => BF16_WGSL.to_owned(),
-        Quant::Fp8E4M3 => wgsl_decode(Fp8::E4M3),
-        Quant::Fp8E5M2 => wgsl_decode(Fp8::E5M2),
-        Quant::DotI8
-        | Quant::DotU8
-        | Quant::Bf16
-        | Quant::U4Lo
-        | Quant::U4Hi
-        | Quant::I4Lo
-        | Quant::I4Hi
-        | Quant::U2 => String::new(),
-    };
-    format!(
-        "{helper}fn loft_quant_{}({params}) -> {ty} {{ return {body}; }}\n",
-        op.name()
-    )
+    format!("{helper}fn loft_quant_{}({params}) -> {ty} {{ return {body}; }}\n", op.name())
 }
 
 fn nibble_wgsl(start: u32, signed: bool) -> String {
@@ -63,7 +37,7 @@ fn loft_round_bf16(value: f32) -> u32 {
 }
 ";
 
-fn wgsl_decode(format: Fp8) -> String {
+fn fp8_decode(format: Fp8) -> String {
     let (mantissa, bias, first_special) = format.layout();
     let special = match format {
         Fp8::E4M3 => "0x7fc00000u".to_owned(),
@@ -77,7 +51,7 @@ fn wgsl_decode(format: Fp8) -> String {
     )
 }
 
-fn wgsl_call(format: Fp8) -> String {
+fn fp8_call(format: Fp8) -> String {
     let (mantissa, _, _) = format.layout();
     let lanes = [0, 8, 16, 24].map(|i| format!("loft_fp8_m{mantissa}(a >> {i}u)"));
     format!("vec4<f32>({})", lanes.join(", "))

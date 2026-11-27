@@ -9,8 +9,8 @@ pub use loft_abi::advance;
 use loft_abi::AdvanceArgs;
 pub use loft_emit::events::{event_tag, event_wgsl};
 use loft_ir::{
-    BindAccess, Bundle, ElemFormat, IrTy, ModuleBlob, ModuleId, ParamId, ParamMeta, PassBinding,
-    PassDecl, PassId, PassRun, QueueClass, ShaderTarget, StateStoreDecl, TableDecl, TableId, TableLifetime,
+    BindAccess, Bundle, ElemFormat, IrTy, ModuleId, ParamId, ParamMeta, PassBinding,
+    PassDecl, PassId, PassRun, QueueClass, StateStoreDecl, TableDecl, TableId, TableLifetime,
 };
 
 pub const ROWS: TableId = TableId(0);
@@ -20,11 +20,12 @@ fn unsupported(sp: Span, what: &str) -> Diag {
     Diag::new(Code::E405, sp, what, "use a row-local operation on a kind")
 }
 
-pub fn motion_module(
+pub(crate) fn motion_module(
     p: &Prog,
     types: &[Ty],
     kind: &KindDecl,
     fixed: &std::collections::BTreeMap<(String, String), String>,
+    schedule: &[crate::check::Scheduled<'_>],
     output: impl FnOnce() -> Res<(usize, DispatchRows)>,
     rows_of: impl Fn(&str, Span) -> Res<DispatchRows>,
 ) -> Res<Option<(String, Dispatch)>> {
@@ -43,7 +44,7 @@ pub fn motion_module(
     let mut checks = vec![];
     let mut fields = vec![];
     let mut tier = Determinism::Det;
-    for s in crate::check::motion_schedule(p)? {
+    for s in schedule {
         let f = s.f;
         let Some(target) = s.target else {
             return Err(unsupported(f.name.span, "motion target requires a kind"));
@@ -60,8 +61,6 @@ pub fn motion_module(
                     "schedule the row laws first and the checks last",
                 ));
             }
-            // Merge (lean2 one schedule reader + probe-rows table reads): lean2's loop over motion_schedule, with
-            // probe-rows' rule that `[Kind]` parameters may follow `dt` (a law) or the row (a check).
             if f.params.len() < 2 || f.params[1].name.name != "dt" {
                 return Err(unsupported(f.name.span, "row-local laws take the target row and dt"));
             }
@@ -86,11 +85,8 @@ pub fn motion_module(
     let mut em = Emitter::new(p, types);
     em.fixed = fixed;
     em.header(abi::NONCE_PLACEHOLDER);
+    em.motion = true;
     em.row_header(kind);
-    em.out = em.out.replace(
-        "@group(1) @binding(0) var<storage, read> rows:",
-        "@group(2) @binding(0) var<storage, read_write> rows:",
-    );
     // A read of another kind binds its live rows; a read of this kind binds `loft_prev`, the copy `snapshot` takes
     // before each tick, so every row reads the same version (DESIGN §5.3). Without reads the text is unchanged.
     let previous = reads.iter().any(|(r, _)| *r == kind.name.name);
@@ -103,7 +99,6 @@ pub fn motion_module(
             em.foreign_table(p.kinds[read.as_str()], 1, 4 + j as u32);
         }
     }
-    em.motion = true;
     em.motion_tier = tier;
     if tier.is_det() {
         em.out.push_str(loft_abi::DET_WGSL);
@@ -134,35 +129,19 @@ var<private> loft_tick: u32;
     for f in lib {
         em.func(f, &format!("motion_{}", fn_symbol(&f.name.name)));
     }
-    for f in &laws {
+    for (f, law) in laws.iter().map(|f| (f, true)).chain(checks.iter().map(|f| (f, false))) {
         em.locals = f.params.iter().map(|p| p.name.name.clone()).collect();
         let row = wgsl_name(&f.params[0].name.name);
-        writeln!(
-            em.out,
-            "fn law_{}(initial: Row, loft_local_dt: f32) -> Row {{ var {row} = initial;",
-            f.name.name
-        )
-        .unwrap();
+        let name = &f.name.name;
+        if law {
+            let _ = writeln!(em.out, "fn law_{name}(initial: Row, loft_local_dt: f32) -> Row {{ var {row} = initial;");
+        } else {
+            let _ = writeln!(em.out, "fn check_{name}({row}: Row) -> CheckValue {{");
+        }
         em.block_body(&f.body, 1);
-        writeln!(em.out, "return {row}; }}").unwrap();
+        if law { let _ = writeln!(em.out, "return {row}; }}"); } else { em.out.push_str("}\n"); }
     }
-    for f in &checks {
-        em.locals = f.params.iter().map(|p| p.name.name.clone()).collect();
-        writeln!(
-            em.out,
-            "fn check_{}({}: Row) -> CheckValue {{",
-            f.name.name,
-            wgsl_name(&f.params[0].name.name)
-        )
-        .unwrap();
-        em.block_body(&f.body, 1);
-        em.out.push_str("}\n");
-    }
-    let hash = u32::from_le_bytes(
-        blake3::hash(em.out.as_bytes()).as_bytes()[..4]
-            .try_into()
-            .unwrap(),
-    );
+    let hash = event_tag(&em.out);
     writeln!(
         em.out,
         r#"
@@ -201,7 +180,8 @@ var<private> loft_tick: u32;
                 Ty::VecN(_) | Ty::Geo(..) => format!("{field}[{j}u]"),
                 Ty::Xform(..) if j < 9 => format!("{field}.r[{}u][{}u]", j / 3, j % 3),
                 Ty::Xform(..) => format!("{field}.t[{}u]", j - 9),
-                _ => unreachable!("checked row field"),
+                Ty::Void | Ty::AbstractInt | Ty::Map(..) | Ty::Row(_) | Ty::Frame(_) | Ty::Table(_)
+                | Ty::Verdict | Ty::Struct(_) | Ty::Array(..) | Ty::Bsdf => unreachable!("checked row field"),
             };
             for j in 0..width {
                 writeln!(
@@ -324,11 +304,11 @@ pub(crate) fn ticks_run(tier: Determinism, module: ModuleId, entry: &str, instan
     }
 }
 
-fn table(id: TableId, stride_bytes: u32, capacity: u32, initial: Box<[u8]>) -> TableDecl {
+pub(super) fn table(id: TableId, stride_bytes: u32, capacity: u32, initial: Box<[u8]>) -> TableDecl {
     TableDecl { id, lifetime: TableLifetime::Static, format: ElemFormat::U32, stride_bytes, capacity, initial }
 }
 
-fn row_table<'a>(program: &'a Program, input: &'a DispatchRows, id: TableId) -> (&'a str, TableDecl) {
+pub(super) fn row_table<'a>(program: &'a Program, input: &'a DispatchRows, id: TableId) -> (&'a str, TableDecl) {
     let (name, rows, stride, words) = input.view(&program.kinds).expect("validated dispatch rows");
     (name, table(id, stride * 4, rows, words.iter().flat_map(|f| f.to_le_bytes()).collect()))
 }
@@ -337,7 +317,7 @@ fn lut_table(program: &Program) -> TableDecl {
     table(TableId(4), 4, program.luts.len() as u32, program.luts.iter().flat_map(|f| f.to_le_bytes()).collect())
 }
 
-fn motion_table(program: &Program, step: &Dispatch, resource: DispatchResource) -> TableDecl {
+pub(super) fn motion_table(program: &Program, step: &Dispatch, resource: DispatchResource) -> TableDecl {
     use DispatchResource as R;
     let (_, rows, stride, _) = step.input.view(&program.kinds).expect("validated dispatch");
     match resource {
@@ -356,11 +336,8 @@ fn motion_pass(
     mut bind: impl FnMut(&mut Bundle, DispatchResource) -> TableId,
 ) -> PassDecl {
     use DispatchResource as R;
-    let module = ModuleId(bundle.modules.len() as u32);
     let wgsl = program.modules[step.module].wgsl.as_bytes();
-    bundle.modules.push(ModuleBlob {
-        id: module, hash: *blake3::hash(wgsl).as_bytes(), bytes: wgsl.into(), target: ShaderTarget::Wgsl,
-    });
+    let module = ModuleId(crate::shader::push_module(bundle, wgsl.into()) as u32);
     let bindings = step.bindings.iter().map(|binding| {
         let access = match binding.resource {
             R::Arguments | R::Luts | R::Read(_) => BindAccess::ReadStorage,
@@ -460,7 +437,7 @@ mod tests {
             let p = Prog::index(&modules).unwrap();
             // The checker normally rejects mixed tiers. Exercise lowering directly.
             let (wgsl, dispatch) = motion_module(
-                &p, &[], p.kinds["Agent"], &Default::default(),
+                &p, &[], p.kinds["Agent"], &Default::default(), &crate::check::motion_schedule(&p).unwrap(),
                 || Ok((0, DispatchRows::Drawable(0))),
                 |_, _| unreachable!("no reads"),
             ).unwrap().unwrap();

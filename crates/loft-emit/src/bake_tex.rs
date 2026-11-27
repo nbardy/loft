@@ -29,7 +29,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 
 pub const SAMPLE_TEXTURE_PREFIX: &str = "loft_bake_texture_";
-pub const SAMPLE_SAMPLER: &str = "loft_bake_sampler";
+const SAMPLE_SAMPLER: &str = "loft_bake_sampler";
 
 fn filterable(bake: &BakeDecl) -> bool {
     bake.format.name != "r32float"

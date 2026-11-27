@@ -1,5 +1,5 @@
 //! Shared world lowering for the authored path schedules.
-use super::{Emitter, KindModule, LUTS, LutRef, fn_symbol, reachable, render_template};
+use super::{Emitter, KindModule, LUTS, fn_symbol, reachable, render_template};
 use loft_check::{Prog, program::{Draw, KindTable, abi}};
 pub use loft_check::paths::{Integrator, PathTrace, WorldResources, cpu};
 use loft_ir::{Code, Diag, Res, Span};
@@ -108,13 +108,12 @@ pub(super) fn emit_world(
         intersect_cases.push(format!("case {i}u: {{ {intersection} }}"));
         let mat = decl.query(QueryKind::Material).expect("draw material");
         let uv = if mat.params.len() == 4 { ", vec2<f32>(0.0)" } else { "" };
-        eval_cases.push(format!(r"
+        let material = format!(r"
     case {i}u: {{
       let row = kind{i}_load_row(h.at);
       let xf = loft_xf_inv(kind{i}_loft_pose(row));
-      let b = kind{i}_q_material(row, loft_xf_pt(xf, h.p), loft_xf_vec(xf, select(-h.n, h.n, h.entering)){uv});
-      return kind{i}_eval_bsdf(b, h.n, wo, wi);
-    }}"));
+      let b = kind{i}_q_material(row, loft_xf_pt(xf, h.p), loft_xf_vec(xf, select(-h.n, h.n, h.entering)){uv});");
+        eval_cases.push(format!("{material}\n      return kind{i}_eval_bsdf(b, h.n, wo, wi);\n    }}"));
         if spectral {
             let layout = super::material_layout(p, decl)?;
             let field = |j, zero| layout.first_field(|i, name| {
@@ -123,13 +122,7 @@ pub(super) fn emit_world(
             if let Some(base) = field(0, "0.0") {
                 let dispersion = field(1, "0.0").expect("spectral lobe");
                 let absorb = field(2, "vec3<f32>(0.0)").expect("spectral lobe");
-                optics_cases.push(format!(r"
-    case {i}u: {{
-      let row = kind{i}_load_row(h.at);
-      let xf = loft_xf_inv(kind{i}_loft_pose(row));
-      let b = kind{i}_q_material(row, loft_xf_pt(xf, h.p), loft_xf_vec(xf, select(-h.n, h.n, h.entering)){uv});
-      return Optics({base}, {dispersion}, {absorb});
-    }}"));
+                optics_cases.push(format!("{material}\n      return Optics({base}, {dispersion}, {absorb});\n    }}"));
             }
         }
     }
@@ -168,14 +161,12 @@ fn linked_template<'a>(
 }
 
 pub fn module(
-    p: &Prog, types: &[Ty], kinds: &[KindTable], queries: &[KindModule], luts: &[LutRef],
-    fixed: &std::collections::BTreeMap<(String, String), String>, path: &PathTrace, entry: &str,
+    mut em: Emitter<'_, '_>, kinds: &[KindTable], queries: &[KindModule], path: &PathTrace, entry: &str,
 ) -> Res<String> {
+    let p = em.p;
     let f = p.fns.get(entry).ok_or_else(|| Diag::new(Code::E011, Span::NONE, format!("missing path function {entry}"), "load the selected engine recipe"))?;
     let span = f.name.span;
     let mut helper = vec![p.linked(span, "sky_dome")?];
-    let mut em = Emitter::new(p, types);
-    em.fixed = fixed;
     em.header(abi::NONCE_PLACEHOLDER);
     let spectral = matches!(path.integrator, Integrator::Spectral);
     emit_world(&mut em, kinds, queries, spectral, WorldStorage::Screen, span)?;
@@ -204,7 +195,6 @@ pub fn module(
     };
 
     let (fns, consts) = reachable(p, &[f], &helper);
-    em.luts = luts;
     em.library(&fns, &consts);
     em.func(f, &fn_symbol(entry));
     em.sampled_textures();

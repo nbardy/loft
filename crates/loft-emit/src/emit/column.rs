@@ -5,8 +5,8 @@ type Axes = [u8; 2];
 
 /// Axis dependencies for straight-line scalar and vec2 arithmetic. Unknown
 /// operations can depend on both coordinates, so their results stay in the strip.
-fn axes(
-    em: &Emitter<'_, '_>, e: &Expr, locals: &BTreeMap<&str, Axes>, hoisted: &mut Option<u32>,
+fn axes<'e>(
+    em: &Emitter<'_, '_>, e: &'e Expr, locals: &BTreeMap<&str, Axes>, hoisted: &mut Option<&'e Expr>,
 ) -> Axes {
     let join = |a: Axes, b: Axes| [a[0] | b[0], a[1] | b[1]];
     match &e.kind {
@@ -29,25 +29,15 @@ fn axes(
                 ("abs" | "min" | "max" | "clamp" | "smoothstep", _) if !em.p.fns.contains_key(name) => all,
                 ("sin" | "cos" | "exp" | "log" | "sqrt", [_]) if !em.p.fns.contains_key(name) => {
                     if all[0] == 1 && matches!(em.ty_of(e), Ty::F32) && hoisted.is_none() {
-                        *hoisted = Some(e.id);
+                        *hoisted = Some(e);
                     }
                     all
                 }
                 _ => [3; 2],
             }
         }
-        _ => [3; 2],
-    }
-}
-
-fn expression(e: &Expr, id: u32) -> Option<&Expr> {
-    if e.id == id { return Some(e); }
-    match &e.kind {
-        ExprKind::Member(e, _) | ExprKind::Unary(_, e) => expression(e, id),
-        ExprKind::Binary(_, a, b) => expression(a, id).or_else(|| expression(b, id)),
-        ExprKind::Call { args, .. } | ExprKind::Ctor { args, .. } =>
-            args.iter().find_map(|arg| expression(&arg.value, id)),
-        _ => None,
+        ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } | ExprKind::If { .. }
+        | ExprKind::String(_) | ExprKind::Index(..) | ExprKind::Ctor { .. } => [3; 2],
     }
 }
 
@@ -60,11 +50,13 @@ pub(super) fn emit(em: &mut Emitter<'_, '_>, texel: &FnDecl) -> Option<u32> {
         let (bind, value) = match statement {
             Stmt::Let { mutable: false, name, value, .. } => (Some(name.name.as_str()), value),
             Stmt::Return(Some(value), _) | Stmt::Expr(value) => (None, value),
-            _ => break,
+            Stmt::Let { .. } | Stmt::Return(None, _) | Stmt::Assign { .. } | Stmt::Map { .. }
+            | Stmt::If { .. } | Stmt::Each { .. } | Stmt::For { .. } | Stmt::Emit { .. }
+            | Stmt::ImportTable { .. } => break,
         };
         let mut hoisted = None;
         let dependence = axes(em, value, &locals, &mut hoisted);
-        if let Some((id, value)) = hoisted.and_then(|id| expression(value, id).map(|value| (id, value))) {
+        if let Some(value) = hoisted {
             let coord_wgsl = wgsl_name(coord);
             let _ = writeln!(em.out, "fn loft_bake_column({coord_wgsl}: vec2f) -> f32 {{");
             em.maps.clear();
@@ -72,7 +64,7 @@ pub(super) fn emit(em: &mut Emitter<'_, '_>, texel: &FnDecl) -> Option<u32> {
             for prior in prefix { em.stmt(prior, 1); }
             let out = em.expr(value);
             let _ = writeln!(em.out, "  return {out};\n}}");
-            return Some(id);
+            return Some(value.id);
         }
         let Some(bind) = bind else { break };
         if dependence == [3, 3] { break; }

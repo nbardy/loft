@@ -12,7 +12,9 @@ fn row_value(e: &Expr, row: &str) -> bool {
         ExprKind::Member(base, _) => matches!(&base.kind, ExprKind::Name(n) if n == row),
         ExprKind::Num { .. } => true,
         ExprKind::Ctor { args, .. } => args.iter().all(|arg| row_value(&arg.value, row)),
-        _ => false,
+        ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } | ExprKind::If { .. } | ExprKind::Bool(_)
+        | ExprKind::String(_) | ExprKind::Name(_) | ExprKind::Index(..) | ExprKind::Call { .. }
+        | ExprKind::Binary(..) | ExprKind::Unary(..) => false,
     }
 }
 

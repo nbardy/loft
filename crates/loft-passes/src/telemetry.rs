@@ -73,22 +73,18 @@ impl ModuleTelemetry {
     fn function(&mut self, module: &naga::Module, function: &Function, visited: &mut [bool]) {
         use MathFunction::*;
         for (_, expr) in function.expressions.iter() {
-            match *expr {
-                Expression::Unary { .. } | Expression::Binary { .. } => self.alu_ops += 1,
-                Expression::Math { fun, .. } => match fun {
+            if let Expression::Math { fun, .. } = *expr {
+                let transcendental = matches!(fun,
                     Sin | Cos | Tan | Asin | Acos | Atan | Atan2 | Sinh | Cosh | Tanh | Asinh
-                    | Acosh | Atanh | Exp | Exp2 | Log | Log2 | Pow | Sqrt | InverseSqrt => {
-                        self.transcendentals += 1
-                    }
-                    _ => self.alu_ops += 1,
-                },
-                Expression::Load { pointer } if storage(module, function, pointer) => {
-                    self.storage_loads += 1
-                }
-                Expression::ImageSample { .. } | Expression::ImageLoad { .. } => {
-                    self.texture_samples += 1
-                }
-                _ => {}
+                    | Acosh | Atanh | Exp | Exp2 | Log | Log2 | Pow | Sqrt | InverseSqrt);
+                self.transcendentals += u32::from(transcendental);
+                self.alu_ops += u32::from(!transcendental);
+            } else if matches!(expr, Expression::Unary { .. } | Expression::Binary { .. }) {
+                self.alu_ops += 1;
+            } else if let Expression::Load { pointer } = *expr {
+                self.storage_loads += u32::from(storage(module, function, pointer));
+            } else if matches!(expr, Expression::ImageSample { .. } | Expression::ImageLoad { .. }) {
+                self.texture_samples += 1;
             }
         }
         self.block(module, function, &function.body, 0, visited);
@@ -123,9 +119,7 @@ impl ModuleTelemetry {
                     self.block(module, function, body, depth + 1, visited);
                     self.block(module, function, continuing, depth + 1, visited);
                 }
-                Statement::Store { pointer, .. } if storage(module, function, *pointer) => {
-                    self.storage_stores += 1
-                }
+                Statement::Store { pointer, .. } => self.storage_stores += u32::from(storage(module, function, *pointer)),
                 Statement::Call {
                     function: target, ..
                 } => {
@@ -135,7 +129,12 @@ impl ModuleTelemetry {
                         self.function(module, &module.functions[*target], visited);
                     }
                 }
-                _ => {}
+                Statement::Emit(_) | Statement::Break | Statement::Continue | Statement::Return { .. }
+                | Statement::Kill | Statement::ControlBarrier(_) | Statement::MemoryBarrier(_)
+                | Statement::ImageStore { .. } | Statement::Atomic { .. } | Statement::ImageAtomic { .. }
+                | Statement::WorkGroupUniformLoad { .. } | Statement::RayQuery { .. } | Statement::RayPipelineFunction(_)
+                | Statement::SubgroupBallot { .. } | Statement::SubgroupGather { .. }
+                | Statement::SubgroupCollectiveOperation { .. } | Statement::CooperativeStore { .. } => {}
             }
         }
     }
@@ -146,28 +145,17 @@ fn storage(
     function: &Function,
     mut pointer: naga::Handle<Expression>,
 ) -> bool {
-    loop {
-        match function.expressions[pointer] {
-            Expression::Access { base, .. } | Expression::AccessIndex { base, .. } => {
-                pointer = base
-            }
-            Expression::GlobalVariable(g) => {
-                return matches!(
-                    module.global_variables[g].space,
-                    AddressSpace::Storage { .. }
-                );
-            }
-            Expression::FunctionArgument(i) => {
-                return matches!(
-                    module.types[function.arguments[i as usize].ty].inner,
-                    TypeInner::Pointer {
-                        space: AddressSpace::Storage { .. },
-                        ..
-                    }
-                );
-            }
-            _ => return false,
-        }
+    while let Expression::Access { base, .. } | Expression::AccessIndex { base, .. } = function.expressions[pointer] {
+        pointer = base;
+    }
+    let expr = &function.expressions[pointer];
+    if let Expression::GlobalVariable(g) = *expr {
+        matches!(module.global_variables[g].space, AddressSpace::Storage { .. })
+    } else if let Expression::FunctionArgument(i) = *expr {
+        let ty = function.arguments[i as usize].ty;
+        matches!(module.types[ty].inner, TypeInner::Pointer { space: AddressSpace::Storage { .. }, .. })
+    } else {
+        false
     }
 }
 
