@@ -1,0 +1,20 @@
+# test
+# parent: none
+use self::otter::{marrow, raft, Eye, Torso, Coat, Belt, Tail, Bit, Log}
+use self::forms::{Head1}
+use self::mat::{flat_light, flat_bg, flat_film}
+camera View { eye: [0.2953, 0.4175, 0.3246]@World, at: [0.0280, 0.3590, 0.0060]@World, fov: 38.0deg }
+build {
+  # marrow(at, lean sway crouch nod turn tilt head fat leg tail gaff form expr mode)
+  marrow([0.0, 0.0, 0.0]@World, 0.0, 0.015, 0.0, 0.3, 0.15, 0.08, 1.0, 1.0, 1.0, 0.5, 0.06, 1.0, 3.0, 5.0)
+  raft([0.0, 0.0, 0.0]@World, 5.0)
+}
+schedule Main {
+  use_camera(View)
+  cull_indirect(Head1, Eye, Torso, Coat, Belt, Tail, Bit, Log)
+  render_bundle(Vis64) { draw_indirect(Head1, Eye, Torso, Coat, Belt, Tail, Bit, Log) }
+  find_shadow_map(Head1, Eye, Torso, Coat, Belt, Tail, Bit, Log, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: flat_light, sun: [-0.70, 0.32, -0.30])
+  tonemap(ColorHdr, sky: flat_bg, film: flat_film)
+}

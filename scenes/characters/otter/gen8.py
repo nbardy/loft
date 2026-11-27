@@ -44,12 +44,13 @@ def pose_args(p):
     return ", ".join(str(p[k]) for k in order)
 
 
-def scene(what, parent, view, fur=2.0, expr=0.0, furp=FURP, vr=(0.0, 0.0, 0.0, 0.0), sun="[-0.70, 0.32, -0.30]", pose=None, nose=False, coatf=False, pp=(1.0, 0.0, 0.0, 0.0), patch=False):
+def scene(what, parent, view, fur=2.0, expr=0.0, furp=FURP, vr=(0.0, 0.0, 0.0, 0.0), sun="[-0.70, 0.32, -0.30]", pose=None, nose=False, coatf=False, pp=(1.0, 0.0, 0.0, 0.0), patch=False, skip=()):
     p = dict(gen.STAGE, form=4.0)
     p.update(pose or {})
     head = "Head4N" if vr[0] > 0.5 else "Head4"
     coat = "CoatF" if vr[1] > 0.5 else "Coat"
     kinds = [head, "Eye", "Torso", coat, "Belt", "Tail", "Bit", "Log", "Strand"] + (["Patch"] if (fur > 2.5 and patch) else []) + (["Fur"] if (fur > 2.5 and not patch) else []) + (["FurT"] if (fur > 2.5 and pp[1] >= 2.0) else []) + ["Water"]
+    kinds = [k for k in kinds if k not in skip]  # ablation: a kind left out of the schedule is built but not drawn
     cast = [k for k in kinds if k not in ("Patch", "Fur", "FurT")]  # a Patch's trace is only a bound sphere: it casts no shadow (cost)
     fp = "[" + ", ".join(str(x) for x in furp) + "]"
     v = "[" + ", ".join(str(x) for x in vr) + "]"

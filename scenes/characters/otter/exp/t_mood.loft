@@ -1,0 +1,22 @@
+# t
+# parent: none
+use self::otter::{marrow, raft, Eye, Torso, Coat, Belt, Tail, Bit, Log}
+use self::forms::{Head0}
+use self::face::{face_of}
+use stdlib::motion::mood::{mood_ferocious}
+use self::mat::{maq_light, river_sky}
+camera View { eye: [0.3949, 0.3664, 0.5211]@World, at: [0.0413, 0.3016, 0.0160]@World, fov: 38.0deg }
+build {
+  # marrow(at, lean sway crouch nod turn tilt head fat leg tail gaff form expr mode fur)
+  marrow([0.0, 0.0, 0.0]@World, 0.14, 0.04, 0.01, 0.1, 0.22, 0.12, 0.95, 0.95, 1.1, 0.9, 0.22, 0.0, face_of(mood_ferocious()), 0.0, 0.0)
+  raft([0.0, 0.0, 0.0]@World, 0.0)
+}
+schedule Main {
+  use_camera(View)
+  cull_indirect(Head0, Eye, Torso, Coat, Belt, Tail, Bit, Log)
+  render_bundle(Vis64) { draw_indirect(Head0, Eye, Torso, Coat, Belt, Tail, Bit, Log) }
+  find_shadow_map(Head0, Eye, Torso, Coat, Belt, Tail, Bit, Log, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: maq_light, sun: [-0.70, 0.32, -0.30])
+  tonemap_aces(ColorHdr, sky: river_sky)
+}

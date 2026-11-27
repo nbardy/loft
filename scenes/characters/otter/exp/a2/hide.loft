@@ -1,0 +1,25 @@
+# hide: the true surface of the body and the tail as plain functions, so the kinds' `trace` and the pelt's build step (bodyfur.loft)
+# read ONE signed distance. The pelt's chart cells are projected onto it: a chart of bare cones lies inside the smooth-min blends
+# (pelvis over thigh, tail joints) and buried the flat strands there.
+use stdlib::sdf::solid::{smin, round_cone}
+use self::parts::{el, ell}
+
+pub fn foot_sd(p: p3@World, f: p3@World, side: f) -> f {
+  map fm = p |> move([0.0 - f.x, 0.0 - f.y, 0.0 - f.z]) |> rot_y(0.45 * side)
+  let q = coords(fm.p)
+  let sole = el(q, [0.022, 0.0, 0.0], [0.058, 0.0155, 0.036])
+  let t0 = el(q, [0.064, -0.002, -0.022], [0.016, 0.0125, 0.0115])
+  let t1 = el(q, [0.070, -0.002, 0.0], [0.016, 0.0125, 0.0115])
+  let t2 = el(q, [0.064, -0.002, 0.022], [0.016, 0.0125, 0.0115])
+  smin(smin(smin(sole, t0, 0.008), t1, 0.008), t2, 0.008)
+}
+
+pub fn torso_d(p: p3@World, pelvis: p3@World, chest: p3@World, hd: f, foot_l: p3@World, foot_r: p3@World, knee_l: p3@World, knee_r: p3@World,
+    elbow_l: p3@World, elbow_r: p3@World, hand_l: p3@World, hand_r: p3@World, fat: f) -> f {
+  smin(round_cone(p, chest, elbow_l, 0.024, 0.021), round_cone(p, elbow_l, hand_l, 0.021, 0.018), 0.015)
+}
+
+pub fn tail_d(p: p3@World, t0: p3@World, t1: p3@World, t2: p3@World, t3: p3@World, t4: p3@World) -> f {
+    let a = smin(round_cone(p, t0, t1, 0.038, 0.037), round_cone(p, t1, t2, 0.037, 0.031), 0.03)
+    smin(a, smin(round_cone(p, t2, t3, 0.031, 0.022), round_cone(p, t3, t4, 0.022, 0.008), 0.02), 0.03)
+}
