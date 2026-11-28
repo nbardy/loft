@@ -43,6 +43,7 @@ pub(super) struct FnBuilder {
     pub function: Function,
     pub span: IrSpan,
     pub locals: Vec<(String, Local)>,
+    pub column: Option<(u32, E)>,
     block_stack: Vec<(Block, usize)>,
     emit_start: Option<usize>,
 }
@@ -50,7 +51,7 @@ pub(super) struct FnBuilder {
 impl FnBuilder {
     pub fn new(name: String, span: IrSpan) -> Self {
         Self {
-            function: Function { name: Some(name), ..Function::default() }, span, locals: Vec::new(),
+            function: Function { name: Some(name), ..Function::default() }, span, locals: Vec::new(), column: None,
             block_stack: vec![(Block::new(), 0)], emit_start: None,
         }
     }

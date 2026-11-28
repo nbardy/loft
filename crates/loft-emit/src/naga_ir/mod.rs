@@ -1,12 +1,13 @@
 //! Direct emission from checked Loft types and syntax to Naga.
 mod bsdf;
 mod builder;
+mod column;
 mod lower;
 mod types;
 
 pub use bsdf::{MaterialLobe, lower_bsdf_module};
 pub use builder::SpanTable;
-pub use types::{acceleration_structure, image, sampled_image, sampler, storage_image};
+pub use types::{acceleration_structure, image, sampled_image, sampler, storage_image, struct_layout};
 
 use loft_check::Prog;
 use loft_ir::{Code, Diag, Res, Span};
@@ -51,9 +52,17 @@ pub fn lower_vertex_fragment_module(
 
 /// Lower a checked `bake_tex` declaration to a compute entry writing a storage image.
 pub fn lower_bake_module(p: &Prog<'_>, types: &[Ty], decl: &BakeDecl) -> Res<LoweredNaga> {
+    lower_bake(p, types, decl).map(|(_, _, out)| out)
+}
+
+/// Lower the bake together with its scheduling clock and rows per invocation.
+pub fn lower_bake(
+    p: &Prog<'_>, types: &[Ty], decl: &BakeDecl,
+) -> Res<(crate::bake_tex::Clock, u32, LoweredNaga)> {
+    let clock = crate::bake_tex::clock(p, &decl.clock)?;
     let mut lower = lower::ModuleLowerer::new(p, types);
-    lower.bake(decl)?;
-    Ok(lower.out)
+    let rows = lower.bake(decl)?;
+    Ok((clock, rows, lower.out))
 }
 
 #[allow(clippy::result_large_err)]

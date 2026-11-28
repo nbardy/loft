@@ -10,7 +10,6 @@ use std::fmt::Write;
 #[path = "aov.rs"]
 mod aov;
 pub use aov::Aov;
-mod column;
 mod lighting;
 #[path = "material_shape.rs"]
 mod material_shape;
@@ -98,7 +97,6 @@ pub struct Emitter<'p, 'a> {
     temp: u32,
     prepare_light: Option<&'p str>,
     prepared_args: Option<[String; 3]>,
-    baked_column: Option<u32>,
     sampled_bakes: BTreeSet<String>,
     kernel_atomics: BTreeMap<(String, String), AtomicScalar>,
     kernel_sampling: bool,
@@ -116,7 +114,7 @@ impl<'p, 'a> Emitter<'p, 'a> {
     pub fn new(p: &'p Prog<'a>, types: &'p [Ty]) -> Self {
         Self {
             p, types, out: String::new(), maps: vec![], luts: &[], motion: false, motion_tier: Determinism::Det,
-            locals: vec![], temp: 0, prepare_light: None, prepared_args: None, baked_column: None,
+            locals: vec![], temp: 0, prepare_light: None, prepared_args: None,
             sampled_bakes: BTreeSet::new(), kernel_atomics: BTreeMap::new(), kernel_sampling: false,
             fixed: &NO_FIXED, tables: BTreeMap::new(), foreign_rows: BTreeSet::new(),
             material: None, bsdf_locals: vec![], bsdf_structs: BTreeMap::new(),
@@ -166,7 +164,7 @@ impl<'p, 'a> Emitter<'p, 'a> {
     }
 
     pub fn func(&mut self, f: &FnDecl, name: &str) {
-        let mut params: Vec<String> = f.params.iter()
+        let params: Vec<String> = f.params.iter()
             .filter(|prm| !matches!(&prm.ty, Some(TyExpr::Table(_))))
             .map(|prm| match &prm.ty {
                 Some(TyExpr::Name(n)) if self.p.kinds.contains_key(n.name.as_str()) =>
@@ -177,7 +175,6 @@ impl<'p, 'a> Emitter<'p, 'a> {
                 }
                 None => format!("{}: Row", wgsl_name(&prm.name.name)),
             }).collect();
-        if self.baked_column.is_some() { params.push("loft_column_value: f32".into()); }
         let ret = f.ret.as_ref().map(|t| {
             let ty = self.resolve(t);
             format!(" -> {}", if ty == Ty::Bsdf { self.fn_struct(f) } else { self.wt(&ty) })
@@ -421,7 +418,6 @@ impl<'p, 'a> Emitter<'p, 'a> {
     }
 
     fn expression(&mut self, e: &Expr) -> String {
-        if self.baked_column == Some(e.id) { return "loft_column_value".into(); }
         if *self.ty_of(e) == Ty::Bsdf && (matches!(&e.kind, ExprKind::Binary(BinOp::Add, ..))
             || matches!(&e.kind, ExprKind::Call { callee, .. } if is_bsdf_mix(&callee.name) || is_bsdf_select(self.p, &callee.name) || is_lobe(self.p, &callee.name)))
         {
@@ -944,54 +940,6 @@ pub fn template_module(p: &Prog, types: &[Ty], functions: &[&str], body: &str) -
     em.out + body
 }
 
-pub fn bake_module(p: &Prog, types: &[Ty], decl: &BakeDecl) -> Res<(crate::bake_tex::Clock, u32, String)> {
-    use crate::bake_tex::{Clock, size, workgroup};
-    let mut em = Emitter::new(p, types);
-    let (coord, storage, index, arg) = match decl.dim {
-        TexDim::D2(..) => (Ty::VecN(2), "2d", "vec2<i32>(id.xy)", "u.xy"),
-        TexDim::D3(..) => (Ty::VecN(3), "3d", "vec3<i32>(id)", "u"),
-        TexDim::Cube(_) => (Ty::Geo(Geo::Dir, Space::Named("World".into())), "2d_array", "vec2<i32>(id.xy), i32(id.z)", "bake_direction(id.z, u.xy)"),
-    };
-    let prm = &decl.texel.params[0];
-    if em.resolve(prm.ty.as_ref().expect("typed bake coordinate")) != coord {
-        return Err(Diag::new(Code::E003, prm.name.span, "bake coordinate has the wrong type", "use v2 for 2D, v3 for 3D or d3@World for cube"));
-    }
-    let clock = match &decl.clock {
-        BakeClock::Load => Clock::Load,
-        BakeClock::Dirty(names) => {
-            let mut words = BTreeSet::new();
-            for name in names {
-                let w = p.param_word(&name.name).ok_or_else(|| Diag::new(Code::E011, name.span, "dirty bake watches an unknown live parameter", "name a live scalar param"))?;
-                if !words.insert(w) { return Err(Diag::new(Code::E011, name.span, "duplicate dirty parameter", "watch each parameter once")); }
-            }
-            Clock::Dirty(words.into_iter().collect())
-        }
-    };
-    em.header(abi::NONCE_PLACEHOLDER);
-    let (functions, constants) = reachable(p, &[&decl.texel], &[]);
-    em.library(&functions, &constants);
-    let column = if matches!(decl.dim, TexDim::D2(_, h) if h >= 64) { column::emit(&mut em, &decl.texel) } else { None };
-    let rows_per_invocation = if column.is_some() { 4 } else { 1 };
-    em.baked_column = column;
-    em.func(&decl.texel, "texel_value");
-    if let TexDim::Cube(_) = decl.dim { em.out.push_str(include_str!("../../../stdlib/core/bake_cube.wgsl").strip_suffix('\n').unwrap()); }
-    let ([x, y, z], [wx, wy, wz]) = (size(decl.dim), workgroup(decl.dim));
-    let encoding = match decl.format.name.as_str() { "r8unorm" | "r16float" | "r32float" => "vec4<f32>(texel, 0.0, 0.0, 1.0)", _ => "texel" };
-    let (invocation, column_arg, end) = if column.is_some() {
-        (render_template(include_str!("../../../stdlib/core/bake_column.wgsl").strip_suffix('\n').unwrap(), &[("ROWS_PER_INVOCATION", &rows_per_invocation.to_string())]), ", column", "  }")
-    } else {
-        (include_str!("../../../stdlib/core/bake_invocation.wgsl").strip_suffix('\n').unwrap().to_owned(), "", "")
-    };
-    em.out += &render_template(include_str!("../../../stdlib/core/bake.wgsl"), &[
-        ("STORAGE", storage), ("FORMAT_NAME", &decl.format.name),
-        ("WX", &wx.to_string()), ("WY", &wy.to_string()), ("WZ", &wz.to_string()),
-        ("X", &x.to_string()), ("Y", &y.to_string()), ("Z", &z.to_string()),
-        ("INVOCATION", &invocation), ("ARG", arg), ("COLUMN_ARG", column_arg),
-        ("INDEX", index), ("ENCODING", encoding), ("END", end),
-    ]);
-    Ok((clock, rows_per_invocation, em.out))
-}
-
 fn atomic_target(expr: &Expr) -> Option<(&str, &Expr, &str)> {
     let ExprKind::Member(base, field) = &expr.kind else { return None; };
     let ExprKind::Index(table, index) = &base.kind else { return None; };
@@ -1036,15 +984,6 @@ fn nested_table_structs(em: &mut Emitter<'_, '_>, rows: &[&str]) {
         }
     }
     for name in emitted { table_struct(em, &format!("loft_type_{name}"), name, None); }
-}
-
-pub fn table_layout_source(p: &Prog<'_>, row: &str) -> String {
-    let mut em = Emitter::new(p, &[]);
-    em.header(abi::NONCE_PLACEHOLDER);
-    nested_table_structs(&mut em, &[row]);
-    table_struct(&mut em, "LoftTableRow", row, None);
-    em.out.push_str("@group(1) @binding(0) var<storage, read> loft_table: array<LoftTableRow>;");
-    em.out
 }
 
 pub fn kernel_uses_float(k: &KernelDecl, types: &[Ty]) -> bool {
