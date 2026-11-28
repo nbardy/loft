@@ -37,15 +37,13 @@ fn axes<'e>(p: &Prog<'_>, types: &[Ty], e: &'e Expr, locals: &BTreeMap<&str, Axe
 
 pub(super) fn column<'f>(p: &Prog<'_>, types: &[Ty], texel: &'f FnDecl) -> Option<(&'f [Stmt], &'f Expr)> {
     if texel.raw.is_some() { return None; }
-    let coord = texel.params.first()?.name.name.as_str();
-    let mut locals = BTreeMap::from([(coord, [1, 2])]);
-    for (i, statement) in texel.body.stmts.iter().enumerate() {
-        let (bind, value) = match statement {
+    let mut locals = BTreeMap::from([(texel.params.first()?.name.name.as_str(), [1, 2])]);
+    for (i, stmt) in texel.body.stmts.iter().enumerate() {
+        let (bind, value) = match stmt {
             Stmt::Let { mutable: false, name, value, .. } => (Some(name.name.as_str()), value),
-            Stmt::Return(Some(value), _) | Stmt::Expr(value) => (None, value),
-            Stmt::Let { .. } | Stmt::Return(None, _) | Stmt::Assign { .. } | Stmt::Map { .. }
-            | Stmt::If { .. } | Stmt::Each { .. } | Stmt::For { .. } | Stmt::Emit { .. }
-            | Stmt::ImportTable { .. } => break,
+            Stmt::Return(Some(v), _) | Stmt::Expr(v) => (None, v),
+            Stmt::Let { .. } | Stmt::Return(None, _) | Stmt::Assign { .. } | Stmt::Map { .. } | Stmt::If { .. }
+            | Stmt::Each { .. } | Stmt::For { .. } | Stmt::Emit { .. } | Stmt::ImportTable { .. } => break,
         };
         let mut hoisted = None;
         let dep = axes(p, types, value, &locals, &mut hoisted);
