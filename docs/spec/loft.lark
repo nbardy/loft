@@ -2,6 +2,7 @@
 start: _sep? (top_item (_sep top_item)* _sep?)?
 
 top_item: use_decl
+        | shader_fn_decl
         | "pub"? ( space_decl | struct_decl | type_alias | const_decl | param_decl
                  | kernel_decl | bake_tex_decl | camera_decl | target_decl | fn_decl | lobe_decl
                  | scan_decl | kind_decl
@@ -30,6 +31,13 @@ camera_decl: "camera" UIDENT "{" field_inits "}"
 target_decl: "target" UIDENT ":" LIDENT (INT "x" INT | "view" ("*" NUMBER)?)? ("msaa" INT)?
 
 fn_decl:     "fn" LIDENT gen_params? "(" params? ")" ("->" type_expr)? fn_body
+shader_fn_decl: shader_attr _NL? "pub"? "fn" LIDENT gen_params? "(" shader_params? ")" ("->" type_expr)? fn_body
+shader_attr: "@" ("compute" "(" MATCH_INT ("," MATCH_INT ("," MATCH_INT)?)? ","? ")" | "vertex" | "fragment")
+shader_params: shader_param ("," shader_param)* ","?
+shader_param: LIDENT (":" shader_param_type)?
+shader_param_type: type_expr
+                 | "&"? "Table" "<" kind_ref ">"
+                 | ("Image2D" | "StorageImage2D") "<" LIDENT ">"
 lobe_decl:   "lobe" LIDENT "(" params? ")" fn_body
 fn_body:     "=" (expr | block) | block
 

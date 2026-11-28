@@ -35,6 +35,7 @@ pub struct Ck<'p, 'a> {
     scopes: Vec<HashMap<String, Local>>,
     /// The fn being checked is stage 0.
     comptime: bool,
+    stage: Option<ShaderStage>,
     ret: Ty,
     fresh: u32,
     /// Space variables of the fn being checked (`'s` in its signature).
@@ -342,9 +343,29 @@ fn e003(span: Span, msg: impl Into<String>, fix: impl Into<String>) -> Diag {
     Diag::new(Code::E003, span, msg, fix)
 }
 
+fn gpu_handle_type(name: &str, span: Span) -> Res<Ty> {
+    let canonical = match name {
+        "Depth2D" | "Sampler" | "ComparisonSampler" | "Tlas" => name.to_owned(),
+        _ => {
+            let Some((image @ ("Image2D" | "StorageImage2D"), format)) = name.strip_suffix('>').and_then(|n| n.split_once('<')) else {
+                return Err(e003(span, "unknown GPU handle type", "declare an image, depth, sampler or acceleration structure parameter"));
+            };
+            let format = match format {
+                "rgba16f" => "rgba16float",
+                "rgba32f" => "rgba32float",
+                "r8unorm" | "r16float" | "r32float" | "rg32uint" | "rgba8unorm" | "rgba16float" | "rgba32float" => format,
+                _ => return Err(e003(span, format!("unknown image handle format `{format}`"), "use a supported color format, such as rgba16f")),
+            };
+            format!("{image}<{format}>")
+        }
+    };
+    // A nominal name keeps resource kinds distinct without changing downstream exhaustive type matches.
+    Ok(Ty::Struct(format!("{GPU_HANDLE_PREFIX}{canonical}")))
+}
+
 impl<'p,'a> Ck<'p,'a> {
     pub fn new(p:&'p Prog<'a>, types:&'p mut Vec<Ty>)->Self {
-        Self{p,types,scopes:vec![],comptime:false,ret:Ty::Void,fresh:0,sig_vars:vec![],hints:None,ownership:None,query:false,kernel:None,atomic_writes:BTreeMap::new(),pending_lowering:None,local_units:HashMap::new(),expr_units:HashMap::new()}
+        Self{p,types,scopes:vec![],comptime:false,stage:None,ret:Ty::Void,fresh:0,sig_vars:vec![],hints:None,ownership:None,query:false,kernel:None,atomic_writes:BTreeMap::new(),pending_lowering:None,local_units:HashMap::new(),expr_units:HashMap::new()}
     }
 
     fn lookup(&self, n: &str) -> Option<&Local> {
@@ -448,6 +469,9 @@ impl<'p,'a> Ck<'p,'a> {
         match t {
             TyExpr::Name(i) => {
                 let n = i.name.as_str();
+                if let Some(handle) = n.strip_prefix(GPU_HANDLE_PREFIX) {
+                    return gpu_handle_type(handle, i.span);
+                }
                 if let Some((_, ty)) = CORE_TYPES.iter().find(|(name, _)| *name == n) {
                     return Ok(ty.clone());
                 }
@@ -576,7 +600,17 @@ impl<'p,'a> Ck<'p,'a> {
 
     pub fn func(&mut self, f: &FnDecl, kind: Option<&str>) -> Res<()> {
         self.comptime = f.comptime;
-        if let Some(h)=&mut self.hints {h.current=if f.ret.is_none(){Some(f.name.name.clone())}else{None};}
+        self.stage = f.shader_stage()?;
+        if self.stage.is_some() && (f.comptime || kind.is_some() || self.kernel.is_some() || self.ownership.is_some()) {
+            return Err(e003(f.name.span, "shader stage attributes require a top-level shader function", "declare an ordinary top-level fn with one stage attribute"));
+        }
+        let compute = matches!(self.stage, Some(ShaderStage::Compute(_)));
+        if compute && let Some(ret) = &f.ret {
+            return Err(e003(ret.span(), "a compute entry must return void", "omit the return type"));
+        }
+        if let Some(h) = &mut self.hints {
+            h.current = (f.ret.is_none() && !compute).then(|| f.name.name.clone());
+        }
         self.scopes = vec![HashMap::new()];
         self.sig_vars.clear();
         for t in f.params.iter().filter_map(|p| p.ty.as_ref()).chain(f.ret.as_ref()) {
@@ -667,6 +701,7 @@ impl<'p,'a> Ck<'p,'a> {
     /// `@lipschitz(param)` or `@lipschitz(max(a, b))`, naming the fn's own parameters; `@lobe` on a library fn
     /// ending in `n, v, l: vec3<f32>` and returning `vec4<f32>`; `@grid(nu, nv)` on a surface query.
     fn attr(&self, a: &Attr, f: &FnDecl, in_kind: bool) -> Res<()> {
+        if a.shader_stage()?.is_some() { return Ok(()); }
         let is_param = |e: &Expr| matches!(&e.kind, ExprKind::Name(n) if f.params.iter().any(|p| &p.name.name == n));
         if a.name.name == "lobe" {
             let tail: Vec<Ty> = f.params.iter().rev().take(3).filter_map(|p| p.ty.as_ref().map(|t| self.resolve(t, true))).collect::<Res<_>>()?;
@@ -697,7 +732,7 @@ impl<'p,'a> Ck<'p,'a> {
             Err(Diag::new(
                 Code::E405,
                 a.name.span,
-                "attributes are `@lipschitz(p)`, `@lipschitz(max(a, b))`, `@lobe` and `@grid(nu, nv)`",
+                "attributes are `@compute`, `@vertex`, `@fragment`, `@lipschitz(p)`, `@lipschitz(max(a, b))`, `@lobe` and `@grid(nu, nv)`",
                 "remove the attribute, or name the parameter(s) the result is 1-Lipschitz in",
             ))
         }
@@ -1383,6 +1418,9 @@ impl<'p,'a> Ck<'p,'a> {
                     )),
                 }
             }
+            Ty::Struct(k) if k.starts_with(GPU_HANDLE_PREFIX) => {
+                Err(e003(m.span, format!("`{b}` has no field `{}`", m.name), "use the handle as a shader resource"))
+            }
             Ty::Struct(k) => {
                 let (_, fields) = self.p.structs[k.as_str()];
                 let f = fields.iter().find(|f| f.name.name == m.name).ok_or_else(||
@@ -1439,6 +1477,10 @@ impl<'p,'a> Ck<'p,'a> {
             return Ok(Ty::Struct(callee.name.clone()));
         }
         let function = self.p.fns.get(callee.name.as_str()).copied();
+        if let Some(f) = function && f.shader_stage()?.is_some() {
+            return Err(e003(callee.span, "a shader entry must be launched by a pass", "move shared code into an ordinary fn")
+                .note(f.name.span, "shader entry declared here"));
+        }
         let label = args.iter().find_map(|a| a.name.as_ref());
         if let Some(a) = label
             && !function.is_some_and(|f| (f.comptime || self.comptime) && !f.attrs.iter().any(|a| a.name.name == "lobe"))
@@ -1553,7 +1595,7 @@ impl<'p,'a> Ck<'p,'a> {
                 return Err(Diag::new(
                     Code::E403,
                     callee.span,
-                    format!("kind code calls the stage-0 fn `{}`", callee.name),
+                    format!("GPU code calls the stage-0 fn `{}`", callee.name),
                     "call it from a `build` block, or declare it as a regular `fn`",
                 )
                 .note(f.name.span, "declared `build fn` here"));
@@ -1659,12 +1701,14 @@ impl<'p,'a> Ck<'p,'a> {
                 return Ok(Ty::Void);
             }
             GLOBAL_ID => {
-                if self.kernel.is_some() && !self.comptime && let [axis] = ts.as_slice() {
+                if !self.comptime && (self.kernel.is_some() || matches!(self.stage, Some(ShaderStage::Compute(_))))
+                    && let [axis] = ts.as_slice()
+                {
                     self.assignable(axis, &Ty::U32, args[0].value.span)?;
                     self.set(&args[0].value, Ty::U32);
                     return Ok(Ty::U32);
                 }
-                return Err(e003(span, "global invocation ID needs a kernel and one axis", "write global_id(0) for the X axis"));
+                return Err(e003(span, "global invocation ID needs a compute entry or kernel and one axis", "write global_id(0) for the X axis"));
             }
             WORKGROUP_BARRIER => {
                 self.require(KernelCapability::Workgroup, span)?;
