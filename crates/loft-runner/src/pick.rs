@@ -77,36 +77,18 @@ impl Source {
             contents: px.map(u32::to_le_bytes).as_flattened(),
             usage: U::UNIFORM,
         });
-        let output = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: 12, usage: U::STORAGE | U::COPY_SRC, mapped_at_creation: false });
-        let staging = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("single pixel staging"),
-            size: u64::from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT),
-            usage: U::MAP_READ | U::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let output = crate::storage::buffer(device, None, 12, U::STORAGE | U::COPY_SRC);
+        let staging = crate::storage::buffer(device, Some("single pixel staging"),
+            u64::from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT), U::MAP_READ | U::COPY_DST);
         let vis = self.vis.create_view(&Default::default());
         let depth = self.depth.create_view(&wgpu::TextureViewDescriptor {
             aspect: wgpu::TextureAspect::DepthOnly,
             ..Default::default()
         });
-        let bind = crate::bindings::group(device, &self.pipeline.get_bind_group_layout(0), &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&vis),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::TextureView(&depth),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: coord.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 3,
-                resource: output.as_entire_binding(),
-            },
-        ]);
+        let resources = [wgpu::BindingResource::TextureView(&vis), wgpu::BindingResource::TextureView(&depth),
+            coord.as_entire_binding(), output.as_entire_binding()];
+        let entries: [_; 4] = std::array::from_fn(|i| wgpu::BindGroupEntry { binding: i as u32, resource: resources[i].clone() });
+        let bind = crate::bindings::group(device, &self.pipeline.get_bind_group_layout(0), &entries);
         let mut enc = device.create_command_encoder(&Default::default());
         Pass::Compute(vec![Dispatch {
             pipeline: self.pipeline.clone(), groups: vec![bind], work: Work::Direct([1; 3]),
@@ -116,12 +98,10 @@ impl Source {
         let inv_vp = self.inv_vp;
         enc.map_buffer_on_submit(&staging, wgpu::MapMode::Read, ..12, move |mapped| {
             let result = if mapped.is_ok() {
-                let bytes = pixels.get_mapped_range(..12);
-                let result = bytes.as_ref().ok().map(|b| {
-                    let w = |i| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
-                    decode([w(0), w(4), w(8)], px, size, inv_vp)
+                let result = pixels.get_mapped_range(..12).ok().map(|bytes| {
+                    let words: [u32; 3] = std::array::from_fn(|i| u32::from_le_bytes(bytes.as_chunks::<4>().0[i]));
+                    decode(words, px, size, inv_vp)
                 });
-                drop(bytes);
                 pixels.unmap();
                 result
             } else {

@@ -1,11 +1,11 @@
 //! Frame recording and fixed-step scheduling on a caller-owned encoder.
 use crate::{
-    FrameIdentity, Result, Runner, RunnerError, Table, attachments::Target, command::Stamps,
+    FrameIdentity, Result, Runner, RunnerError, Table, attachments::Target,
     mips, schedule::Order,
 };
 use loft_abi::AdvanceArgs;
-use loft_ir::{Bundle, InstanceId, ModuleId, PassId, StateStoreDecl, TableId};
-use loft_std::stepping::{Fused, History, Tick, arguments};
+use loft_ir::{Bundle, InstanceId, ModuleId, PassId, TableId};
+use loft_std::stepping::{Fused, History};
 use std::{collections::BTreeMap, sync::Arc};
 
 pub type ScissorFn<'a> = &'a dyn Fn(u16, ModuleId) -> Option<([u32; 2], u32)>;
@@ -39,7 +39,7 @@ pub struct PipelineCreates {
 impl Runner {
     /// Prepare all cold pipeline misses together when the host already has its attachments.
     pub fn load_bundle_for_frame(&mut self, bundle: &Bundle, color: &wgpu::TextureView, depth: Option<&wgpu::TextureView>) -> Result<InstanceId> {
-        self.load(bundle, Some(Target { color, depth, caps: self.caps }))
+        self.load(bundle, Some(Target { color, depth, caps: self.caps }), BTreeMap::new())
     }
 
     pub fn prepare_frame(&mut self, id: InstanceId, view: &wgpu::TextureView) -> Result<()> {
@@ -147,14 +147,6 @@ pub(crate) struct Clock<'a> {
     pub timer: Option<&'a wgpu::QuerySet>,
 }
 
-pub(crate) enum Step<'a> {
-    Save(usize),
-    Run {
-        args: [u8; 24],
-        work: [u32; 3],
-        stamps: Option<Stamps<'a>>,
-    },
-}
 impl Clock<'_> {
     pub fn validate(&self, order: &[Order], active: impl Fn(PassId) -> bool) -> Result<()> {
         if let Some(timer) = self.timer {
@@ -163,50 +155,13 @@ impl Clock<'_> {
                 [Order::Lockstep(ids)] => ids.as_slice(),
                 _ => return Err(RunnerError::Unsupported("timed advance requires one fixed-step pass or lockstep group")),
             };
-            if !ids.iter().all(|&id| active(id)) {
-                return Err(RunnerError::Unsupported(
-                    "timed advance requires active fixed-step rows",
-                ));
+            if !ids.iter().copied().all(active) {
+                return Err(RunnerError::Unsupported("timed advance requires active fixed-step rows"));
             }
             if !matches!(timer.ty(), wgpu::QueryType::Timestamp) || timer.count() < 2 {
                 return Err(RunnerError::AbiMismatch);
             }
         }
         Ok(())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn advance(
-        &self,
-        history: &mut History,
-        id: PassId,
-        f: &Fused,
-        rows: u32,
-        state: Option<&StateStoreDecl>,
-        slots: usize,
-        mut emit: impl FnMut(Step<'_>),
-    ) {
-        let keep = state
-            .filter(|s| s.table == f.rows && slots != 0)
-            .map_or(0, |_| self.keep);
-        let mut started = false;
-        history.advance(id, rows, self.to, f.max_ticks, keep, slots, |tick| match tick {
-            Tick::Checkpoint(i) => emit(Step::Save(i)),
-            Tick::Dispatch(rows, ticks, last) => {
-                // Metal may omit empty marker passes. Stamp the first and last actual dispatch.
-                let stamps = self.timer.filter(|_| !started || last).map(|set| Stamps {
-                    set,
-                    start: (!started).then_some(0),
-                    end: last.then_some(1),
-                });
-                let work = [(rows.end - rows.start).div_ceil(f.workgroup), 1, 1];
-                started = true;
-                emit(Step::Run {
-                    args: arguments(self.id, &rows, ticks),
-                    work,
-                    stamps,
-                });
-            }
-        });
     }
 }

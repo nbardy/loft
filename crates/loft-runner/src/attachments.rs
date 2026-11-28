@@ -83,39 +83,27 @@ impl Attachments {
             }
             Ok(format)
         };
-        let colors = self
-            .colors
-            .iter()
-            .map(|t| {
-                let view = internal(t.table).map_or(target.color, |(view, _)| view);
-                attachment(view, false)
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let depth_view = self
-            .depth
-            .as_ref()
-            .map(|t| {
-                internal(t.table)
-                    .map(|(view, _)| view)
-                    .or(target.depth)
-                    .ok_or(RunnerError::AbiMismatch)
-            })
-            .transpose()?;
-        let compare = if self.depth.as_ref().is_some_and(|t| internal(t.table).is_some()) {
-            CompareFunction::Less
+        let mut uses_host_color = false;
+        let colors = self.colors.iter().map(|t| {
+            let view = internal(t.table).map(|(view, _)| view).unwrap_or_else(|| {
+                uses_host_color = true;
+                target.color
+            });
+            attachment(view, false)
+        }).collect::<Result<Vec<_>>>()?;
+        let (depth, comparison) = if let Some(depth) = &self.depth {
+            let (view, compare) = match internal(depth.table) {
+                Some((view, _)) => (view, CompareFunction::Less),
+                None => (target.depth.ok_or(RunnerError::AbiMismatch)?, comparison(target.caps.depth_convention)),
+            };
+            (Some(attachment(view, true)?), compare)
         } else {
-            comparison(target.caps.depth_convention)
+            (None, comparison(target.caps.depth_convention))
         };
-        if self.colors.iter().any(|t| internal(t.table).is_none()) && self.samples != target.caps.msaa_samples {
+        if uses_host_color && self.samples != target.caps.msaa_samples {
             return Err(RunnerError::AbiMismatch);
         }
-        Ok(Canvas {
-            colors,
-            depth: depth_view.map(|view| attachment(view, true)).transpose()?,
-            samples,
-            comparison: compare,
-            depth_write: self.depth.as_ref().is_some_and(|t| t.write),
-        })
+        Ok(Canvas { colors, depth, samples, comparison, depth_write: self.depth.as_ref().is_some_and(|t| t.write) })
     }
 
     pub fn views<'a>(
@@ -125,41 +113,25 @@ impl Attachments {
         written: &mut std::collections::BTreeSet<TableId>,
     ) -> (Vec<Color>, Option<Depth>) {
         // Internal targets are cleared on their first writer each frame. Caller targets always load.
-        let colors: Vec<_> = self
-            .colors
-            .iter()
-            .map(|t| {
-                let (view, clear) =
-                    internal(t.table).map_or((target.color, None), |(view, decl)| (view, decl.clear));
-                let load = match clear.filter(|_| written.insert(t.table)) {
-                    Some([r, g, b, a]) => LoadOp::Clear(wgpu::Color { r, g, b, a }),
-                    None => LoadOp::Load,
-                };
-                Color {
-                    view: view.clone(),
-                    ops: Operations {
-                        load,
-                        store: StoreOp::Store,
-                    },
-                }
-            })
-            .collect();
+        let mut clear = |id, color: Option<[f64; 4]>| color.filter(|_| written.insert(id));
+        let colors = self.colors.iter().map(|t| {
+            let (view, color) = internal(t.table).map_or((target.color, None), |(view, decl)| (view, decl.clear));
+            Color {
+                view: view.clone(),
+                ops: stored(clear(t.table, color).map(|[r, g, b, a]| wgpu::Color { r, g, b, a })),
+            }
+        }).collect();
         let depth = self.depth.as_ref().map(|t| {
-            let (view, clear) = match internal(t.table) {
+            let (view, value) = match internal(t.table) {
                 Some((view, decl)) => (view, decl.clear),
                 None => (target.depth.expect("validated host depth"), None),
             };
-            let depth_ops = t.write.then(|| Operations {
-                load: clear
-                    .filter(|_| written.insert(t.table))
-                    .map_or(LoadOp::Load, |c| LoadOp::Clear(c[0] as f32)),
-                store: StoreOp::Store,
-            });
-            Depth {
-                view: view.clone(),
-                ops: depth_ops,
-            }
+            Depth { view: view.clone(), ops: t.write.then(|| stored(clear(t.table, value).map(|c| c[0] as f32))) }
         });
         (colors, depth)
     }
+}
+
+fn stored<T>(clear: Option<T>) -> Operations<T> {
+    Operations { load: clear.map_or(LoadOp::Load, LoadOp::Clear), store: StoreOp::Store }
 }

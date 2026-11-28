@@ -37,9 +37,8 @@ pub fn read_texture(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::
 fn read_copy(device: &wgpu::Device, queue: &wgpu::Queue, size: u64,
     copy: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::Buffer)) -> Result<Vec<u8>> {
     if size > device.limits().max_buffer_size { return Err(RunnerError::Capacity); }
-    let read = device.create_buffer(&wgpu::BufferDescriptor {
-        label: None, size, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
-    });
+    use wgpu::BufferUsages as U;
+    let read = crate::storage::buffer(device, None, size, U::MAP_READ | U::COPY_DST);
     let mut encoder = device.create_command_encoder(&Default::default());
     copy(&mut encoder, &read);
     let (tx, rx) = std::sync::mpsc::sync_channel(1);

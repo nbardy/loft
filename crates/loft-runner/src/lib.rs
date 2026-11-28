@@ -66,10 +66,43 @@ impl std::ops::Deref for Table {
     type Target = Resource;
     fn deref(&self) -> &Resource { &self.resource }
 }
+impl Table {
+    fn set_active(&mut self, n: u32) -> Result<()> {
+        if n > self.decl.capacity {
+            return Err(RunnerError::Capacity);
+        }
+        self.active = n;
+        Ok(())
+    }
+
+    fn write(&self, queue: &wgpu::Queue, offset: u64, bytes: &[u8]) -> Result<()> {
+        let alignment = wgpu::COPY_BUFFER_ALIGNMENT;
+        if !offset.is_multiple_of(alignment) || !(bytes.len() as u64).is_multiple_of(alignment) {
+            return Err(RunnerError::AbiMismatch);
+        }
+        let buffer = self.bytes()?;
+        let capacity = u64::from(self.decl.stride_bytes) * u64::from(self.decl.capacity);
+        if offset.checked_add(bytes.len() as u64).is_none_or(|end| end > capacity.min(buffer.size())) {
+            return Err(RunnerError::Capacity);
+        }
+        if !bytes.is_empty() {
+            if !buffer.usage().contains(wgpu::BufferUsages::COPY_DST) {
+                return Err(RunnerError::AbiMismatch);
+            }
+            queue.write_buffer(buffer, offset, bytes);
+        }
+        Ok(())
+    }
+}
+
 impl Instance {
+    fn table_mut(&mut self, id: TableId) -> Result<&mut Table> {
+        self.tables.get_mut(&id).ok_or(RunnerError::UnknownResource)
+    }
+
     fn arena(&mut self, k: KindId) -> Result<&mut Table> {
-        let id = self.decl.rows.get(&k).ok_or(RunnerError::UnknownResource)?;
-        let t = self.tables.get_mut(id).ok_or(RunnerError::UnknownResource)?;
+        let id = *self.decl.rows.get(&k).ok_or(RunnerError::UnknownResource)?;
+        let t = self.table_mut(id)?;
         if !matches!(t.decl.lifetime, TableLifetime::DynamicArena { .. }) {
             return Err(RunnerError::AbiMismatch);
         }
@@ -95,33 +128,50 @@ impl Runner {
         self.instances.get_mut(id.0 as usize).ok_or(RunnerError::UnknownInstance)
     }
     pub fn load_bundle(&mut self, b: &Bundle) -> Result<InstanceId> {
-        self.load(b, None)
+        self.load(b, None, BTreeMap::new())
     }
 
-    fn load(&mut self, b: &Bundle, target: Option<attachments::Target<'_>>) -> Result<InstanceId> {
+    /// Load a bundle with caller-owned IR for the declarations tagged `ShaderTarget::NagaIr`.
+    /// Their payload bytes are opaque. Image initializers and browser WebGPU require WGSL.
+    pub fn load_with_modules(&mut self, b: &Bundle, modules: BTreeMap<ModuleId, naga::Module>) -> Result<InstanceId> {
+        self.load(b, None, modules)
+    }
+
+    fn load(&mut self, b: &Bundle, target: Option<attachments::Target<'_>>,
+        modules: BTreeMap<ModuleId, naga::Module>) -> Result<InstanceId> {
         let id = InstanceId(self.instances.len().try_into().map_err(|_| RunnerError::Capacity)?);
-        let mut instance = Instance::new(&self.device, &self.queue, b, self.adapter.as_ref(), self.pipeline_cache.as_ref(), target.as_ref(), self.pipeline_clock)?;
+        let mut instance = Instance::new(self, b, target.as_ref(), modules)?;
         if let Some(target) = &target { instance.prepare(&self.device, Some(target), 0)?; }
         self.instances.push(instance);
         Ok(id)
     }
+
+    /// Write word-aligned bytes within a bound buffer table on the runner's queue.
+    /// The next queue submission sees the update. Use [Self::set_table_active] to set the row count.
+    pub fn write_table_bytes(&mut self, id: InstanceId, table: TableId, offset: u64, bytes: &[u8]) -> Result<()> {
+        let queue = Arc::clone(&self.queue);
+        self.instance(id)?.table_mut(table)?.write(&queue, offset, bytes)
+    }
+
+    /// Set the row count used by dispatches that read this table's active count.
+    pub fn set_table_active(&mut self, id: InstanceId, table: TableId, n: u32) -> Result<()> {
+        let table = self.instance(id)?.table_mut(table)?;
+        table.bytes()?;
+        table.set_active(n)
+    }
+
     pub fn upsert_rows(&mut self, id: InstanceId, kind: KindId, start: u32, bytes: &[u8]) -> Result<()> {
         let queue = Arc::clone(&self.queue);
         let t = self.instance(id)?.arena(kind)?;
         let (offset,end) = storage::rows(&t.decl,start,bytes)?;
         if !bytes.is_empty() {
-            queue.write_buffer(t.bytes()?,offset,bytes);
+            t.write(&queue, offset, bytes)?;
             t.active = t.active.max(end);
         }
         Ok(())
     }
     pub fn set_row_count(&mut self, id: InstanceId, kind: KindId, n: u32) -> Result<()> {
-        let t = self.instance(id)?.arena(kind)?;
-        if n > t.decl.capacity {
-            return Err(RunnerError::Capacity);
-        }
-        t.active = n;
-        Ok(())
+        self.instance(id)?.arena(kind)?.set_active(n)
     }
     pub fn resize_table(&mut self, id: InstanceId, table: TableId, n: u32) -> Result<()> {
         let (device, queue) = (Arc::clone(&self.device), Arc::clone(&self.queue));
@@ -161,21 +211,21 @@ impl Runner {
         m.bytes = wgsl.as_bytes().into();
         m.target = ShaderTarget::Wgsl;
         m.hash = *blake3::hash(wgsl.as_bytes()).as_bytes();
-        let mut replacement = encode::ComputeCache::prepare(&device, &decl, &inst.execution, adapter.as_ref(), cache.as_ref(), None, clock)?;
+        let mut replacement = encode::ComputeCache::prepare(&device, &decl, &inst.execution, adapter.as_ref(), cache.as_ref(), None, clock, BTreeMap::new())?;
         replacement.params.copy_from(&inst.compute.params);
         inst.decl = decl;
         inst.compute = replacement;
         Ok(())
     }
     pub fn hot_swap_bundle(&mut self, id: InstanceId, b: &Bundle) -> Result<()> {
-        let mut next = Instance::new(&self.device, &self.queue, b, self.adapter.as_ref(), self.pipeline_cache.as_ref(), None, self.pipeline_clock)?;
+        let mut next = Instance::new(self, b, None, BTreeMap::new())?;
         let old = self.instance(id)?;
         next.resource_epoch = interop::next_epoch(old.resource_epoch)?;
         if let Some((from, state)) = storage::compatible_state(old.decl.state.as_ref(),next.decl.state.as_mut()) {
             let current = &old.tables[&from];
             let dest = next.tables.get_mut(&state.table).ok_or(RunnerError::UnknownResource)?;
             storage::preserve_capacity(&mut dest.decl, &current.decl)?;
-            dest.resource = Resource::Buffer(current.buffer().cloned());
+            dest.resource = Resource::Buffer(current.buffer().map(Arc::clone));
             dest.active = current.active;
             next.checkpoints = std::mem::take(&mut old.checkpoints);
             next.history = std::mem::take(&mut old.history);

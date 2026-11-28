@@ -1,8 +1,8 @@
 use super::*;
 use bindings::slot;
 use command::{Dispatch, Pass, RasterRecipe, Stamps, Work, compute_pipeline as pipeline, timed};
-use frame::{Clock, FrameOptions, FrameRecord, PipelineCreates, Step, check_fused};
-use loft_std::{inputs, params, stepping::Fused};
+use frame::{Clock, FrameOptions, FrameRecord, PipelineCreates, check_fused};
+use loft_std::{inputs, params, stepping::{Fused, Tick, arguments}};
 use schedule::Order;
 use loft_std::frame::Templates;
 use std::{collections::{BTreeSet, HashMap}, time::Duration};
@@ -17,6 +17,9 @@ pub(super) struct Group {
 }
 impl Group {
     pub fn bound(&self) -> &wgpu::BindGroup { &self.cached.as_ref().expect("prepared group").1 }
+    fn range(&self, slot: u32, logical: u64) -> (u64, u64) {
+        self.ranges.get(&slot).copied().unwrap_or((0, logical))
+    }
     fn resolve(&mut self, d: &wgpu::Device, tables: &Tables, epoch: u64) -> Result<()> {
         if interop::stale(self.cached.as_ref().map(|(e,_)| *e), self.slots.iter().map(|(_,id)| tables[id].epoch)) {
             let limits = d.limits();
@@ -24,7 +27,7 @@ impl Group {
                 let t = &tables[id];
                 let logical = interop::logical_size(&t.decl);
                 // A runtime array must see the declared bytes, even when the host allocation has padding.
-                t.resource.bind(e, logical, self.ranges.get(&e.binding).copied().unwrap_or((0, logical)), &limits)
+                t.resource.bind(e, logical, self.range(e.binding, logical), &limits)
             }).collect::<Result<Vec<_>>>()?;
             let entries = self.slots.iter().zip(&handles).map(|((e,_),h)| wgpu::BindGroupEntry { binding:e.binding, resource:h.binding() }).collect::<Vec<_>>();
             self.cached = Some((epoch, bindings::group(d, &self.layout, &entries)));
@@ -33,24 +36,27 @@ impl Group {
     }
 }
 
+pub(super) fn bound_groups<'a>(fixed: &'a wgpu::BindGroup, groups: &'a [Group]) -> impl Iterator<Item = &'a wgpu::BindGroup> {
+    std::iter::once(fixed).chain(groups.iter().map(Group::bound))
+}
+
 #[allow(clippy::large_enum_variant)]
 enum Operation {
-    Dispatch(wgpu::ComputePipeline, DispatchExtent),
-    Ticks(wgpu::ComputePipeline, Fused),
+    Kernel(wgpu::ComputePipeline, schedule::Work),
     Draw(embed::Render),
     Mips(TableId, Option<(u64, mips::Mips)>),
 }
 struct Command { groups: Vec<Group>, op: Operation }
 impl Command {
     fn dispatch(&self, fixed: &wgpu::BindGroup, pipeline: &wgpu::ComputePipeline, work: Work) -> Pass {
-        let groups = std::iter::once(fixed).chain(self.groups.iter().map(Group::bound)).cloned().collect();
+        let groups = bound_groups(fixed, &self.groups).cloned().collect();
         Pass::Compute(vec![Dispatch { pipeline: pipeline.clone(), groups, work }])
     }
 }
 pub(super) struct ComputeCache {
     fixed: wgpu::BindGroup,
     frame: wgpu::Buffer,
-    input_buffer: Arc<wgpu::Buffer>,
+    input_buffer: wgpu::Buffer,
     param_buffer: wgpu::Buffer,
     pub params: params::Params,
     pub input: inputs::Inputs,
@@ -64,7 +70,6 @@ pub(super) struct ComputeCache {
     order: Vec<Order>,
     passes: BTreeMap<PassId, Command>,
     waves: BTreeMap<PassId, u16>,
-    clears: BTreeSet<TableId>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -87,19 +92,14 @@ fn create_all<T, P>(recipes: Vec<T>, create: impl Fn(T) -> P) -> Result<Vec<P>> 
 }
 
 impl ComputeCache {
+    #[allow(clippy::too_many_arguments)]
     pub fn prepare(d: &wgpu::Device, b: &Bundle, exec: &execution::Execution,
         adapter: Option<&wgpu::Adapter>, cache: Option<&wgpu::PipelineCache>,
-        canvas: Option<(&attachments::Target<'_>, &Tables)>, clock: Option<fn() -> Duration>) -> Result<Self> {
-        let shaders = load_shaders(d, &b.modules, adapter, BTreeMap::new())?;
-        Self::prepare_linked(d, b, exec, adapter, cache, canvas, clock, shaders)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn prepare_linked(d: &wgpu::Device, b: &Bundle, exec: &execution::Execution,
-        adapter: Option<&wgpu::Adapter>, cache: Option<&wgpu::PipelineCache>,
         canvas: Option<(&attachments::Target<'_>, &Tables)>, clock: Option<fn() -> Duration>,
-        shaders: BTreeMap<ModuleId, schedule::Shader>) -> Result<Self> {
+        modules: BTreeMap<ModuleId, naga::Module>) -> Result<Self> {
         use wgpu::{BufferBindingType::{Storage, Uniform}, BufferUsages as U};
+        let downlevel = adapter.map_or_else(wgpu::DownlevelFlags::all, |a| a.get_downlevel_capabilities().flags);
+        let shaders = schedule::modules(&b.modules, d.features(), downlevel, modules)?;
         let (schedule, shaders) = schedule::Schedule::link(b, exec, shaders)?;
         let mut ranges = BTreeMap::new();
         for range in &exec.ranges {
@@ -118,6 +118,9 @@ impl ComputeCache {
             for (group, slots) in (1u8..).zip(slots) {
                 for (slot, table) in slots {
                     let range = ranges.remove(&(id, group, slot.binding));
+                    if range.is_some() && !matches!(slot.ty, wgpu::BindingType::Buffer { .. }) {
+                        return Err(RunnerError::AbiMismatch);
+                    }
                     match slot.ty {
                         wgpu::BindingType::Buffer { .. } => {
                             let (logical, usage) = usages[table];
@@ -125,13 +128,10 @@ impl ComputeCache {
                             interop::buffer_range(logical, usage, logical, offset, size, slot, &limits)?;
                         }
                         wgpu::BindingType::StorageTexture { format, access, .. } => {
-                            if range.is_some() { return Err(RunnerError::AbiMismatch); }
                             interop::storage_access(d.features(), adapter, format, access)?;
                         }
                         wgpu::BindingType::Sampler(_) | wgpu::BindingType::Texture { .. }
-                        | wgpu::BindingType::AccelerationStructure { .. } | wgpu::BindingType::ExternalTexture => {
-                            if range.is_some() { return Err(RunnerError::AbiMismatch); }
-                        }
+                        | wgpu::BindingType::AccelerationStructure { .. } | wgpu::BindingType::ExternalTexture => {}
                     }
                 }
             }
@@ -146,16 +146,15 @@ impl ComputeCache {
             });
             (id, module)
         })?.into_iter().collect::<BTreeMap<_, _>>();
-        let entries = [Uniform, Storage { read_only:true }, Storage { read_only:true }].into_iter().enumerate().map(|(i,ty)| {
-            let mut entry = slot(i as u32,ty);
-            entry.visibility |= wgpu::ShaderStages::VERTEX_FRAGMENT;
-            entry
-        }).collect::<Vec<_>>();
+        let storage = Storage { read_only: true };
+        let entries = [Uniform, storage, storage].into_iter().enumerate().map(|(i, ty)|
+            wgpu::BindGroupLayoutEntry { visibility: wgpu::ShaderStages::COMPUTE | wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ..slot(i as u32, ty) }).collect::<Vec<_>>();
         let layout = bindings::layout(d, &entries);
-        let frame = d.create_buffer(&wgpu::BufferDescriptor { label: None, size: 256, usage: U::UNIFORM | U::COPY_DST, mapped_at_creation: false });
+        let frame = storage::buffer(d, None, 256, U::UNIFORM | U::COPY_DST);
         let limit = d.limits().max_storage_buffer_binding_size;
         let input = inputs::Inputs::new(&b.resources.inputs, limit)?;
-        let input_buffer = storage::allocate(d, input.size(), U::STORAGE | U::COPY_DST);
+        let input_buffer = storage::buffer(d, None, input.size().max(4), U::STORAGE | U::COPY_DST);
         let params = params::Params::new(&b.params, limit)?;
         let param_buffer = d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label:None, usage:U::STORAGE | U::COPY_DST, contents:params.bytes() });
         let entries = [&frame, &input_buffer, &param_buffer].into_iter().enumerate()
@@ -185,16 +184,9 @@ impl ComputeCache {
         let mut recipes = Vec::new();
         let mut renders = Vec::new();
         for (id, pass) in schedule.passes {
-            let (groups, layout) = match &pass {
-                schedule::Pass::Kernel { slots, .. } | schedule::Pass::Draw(_, slots) => {
-                    let (groups, layout) = link(id, slots.clone());
-                    (groups, Some(layout))
-                }
-                schedule::Pass::Mips(_) => (vec![], None),
-            };
             match pass {
-                schedule::Pass::Kernel { module, entry, work, .. } => {
-                    let layout = layout.expect("kernel layout");
+                schedule::Pass::Kernel { module, entry, work, slots } => {
+                    let (groups, layout) = link(id, slots);
                     let index = *unique.entry((module, entry.clone(), layout.clone())).or_insert_with(|| {
                         let index = recipes.len();
                         recipes.push((module, entry.clone(), layout.clone()));
@@ -202,9 +194,10 @@ impl ComputeCache {
                     });
                     linked.push((id, groups, work, index));
                 }
-                schedule::Pass::Draw(spec, _) => {
+                schedule::Pass::Draw(spec, slots) => {
+                    let (groups, layout) = link(id, slots);
                     let shaders = spec.draws.iter().map(|draw| modules[&draw.decl.module].clone()).collect();
-                    let draw = embed::Render { spec, shaders, layout: layout.expect("raster layout"), cached: None,
+                    let draw = embed::Render { spec, shaders, layout, cached: None,
                         additive: exec.additive.contains(&id) };
                     if let Some((target, tables)) = canvas {
                         draw.misses(target, |id| tables.get(&id)?.attachment(), &mut renders)?;
@@ -212,7 +205,7 @@ impl ComputeCache {
                     passes.insert(id, Command { groups, op: Operation::Draw(draw) });
                 }
                 schedule::Pass::Mips(texture) => {
-                    passes.insert(id, Command { groups, op: Operation::Mips(texture, None) });
+                    passes.insert(id, Command { groups: Vec::new(), op: Operation::Mips(texture, None) });
                 }
             }
         }
@@ -250,40 +243,31 @@ impl ComputeCache {
             }
         }
         for (id, groups, work, index) in linked {
-            let pipeline = kernels[index].clone();
-            let op = match work {
-                schedule::Work::Dispatch(extent) => Operation::Dispatch(pipeline, extent),
-                schedule::Work::Ticks(fused) => Operation::Ticks(pipeline, fused),
-            };
+            let op = Operation::Kernel(kernels[index].clone(), work);
             passes.insert(id, Command { groups, op });
         }
         let waves = loft_std::bundle::passes(&b.passes).map(|p| (p.id, p.wave)).collect();
-        let clears = b.resources.resets.iter().copied().filter(|id| b.tables.iter().any(|t|
-            t.id == *id && t.initial.is_empty())).collect();
-        Ok(Self { waves, clears, fixed, frame, input_buffer, param_buffer, params, input, outbox:schedule.outbox, mip_pipelines: Default::default(), creates, cache: cache.cloned(), clock, rasters, templates, order:schedule.order, passes })
+        Ok(Self { waves, fixed, frame, input_buffer, param_buffer, params, input, outbox: schedule.outbox,
+            mip_pipelines: Default::default(), creates, cache: cache.cloned(), clock, rasters, templates, order: schedule.order, passes })
     }
 
     pub fn resource_bindings(&self, id: TableId) -> impl Iterator<Item=&wgpu::BindGroupLayoutEntry> {
-        self.passes.values().flat_map(|c| &c.groups).flat_map(|g| &g.slots).filter_map(move |(e,t)| (*t == id).then_some(e))
+        self.resource_slots(id).map(|(entry, _)| entry)
+    }
+    fn resource_slots(&self, id: TableId) -> impl Iterator<Item = (&wgpu::BindGroupLayoutEntry, &Group)> {
+        self.passes.values().flat_map(|c| &c.groups).flat_map(move |g|
+            g.slots.iter().filter_map(move |(entry, table)| (*table == id).then_some((entry, g))))
     }
     pub fn check_buffer(&self, table: TableId, capacity: u64, usage: wgpu::BufferUsages, logical: u64, limits: &wgpu::Limits) -> Result<()> {
-        for group in self.passes.values().flat_map(|c| &c.groups) {
-            for (slot, _) in group.slots.iter().filter(|(_, id)| *id == table) {
-                let (offset, size) = group.ranges.get(&slot.binding).copied().unwrap_or((0, logical));
-                interop::buffer_range(capacity, usage, logical, offset, size, slot, limits)?;
-            }
+        for (slot, group) in self.resource_slots(table) {
+            let (offset, size) = group.range(slot.binding, logical);
+            interop::buffer_range(capacity, usage, logical, offset, size, slot, limits)?;
         }
         Ok(())
     }
     pub fn fused(&self, id: PassId) -> Option<&Fused> {
-        if let Operation::Ticks(_, f) = &self.passes.get(&id)?.op { Some(f) } else { None }
+        if let Operation::Kernel(_, schedule::Work::Ticks(f)) = &self.passes.get(&id)?.op { Some(f) } else { None }
     }
-}
-
-fn load_shaders(d: &wgpu::Device, blobs: &[ModuleBlob], adapter: Option<&wgpu::Adapter>,
-    modules: BTreeMap<ModuleId, naga::Module>) -> Result<BTreeMap<ModuleId, schedule::Shader>> {
-    let downlevel = adapter.map_or_else(wgpu::DownlevelFlags::all, |a| a.get_downlevel_capabilities().flags);
-    schedule::modules(blobs, d.features(), downlevel, modules)
 }
 
 fn shader_sources(d: &wgpu::Device, blobs: &[ModuleBlob], mut shaders: BTreeMap<ModuleId, schedule::Shader>)
@@ -303,56 +287,6 @@ fn shader_sources(d: &wgpu::Device, blobs: &[ModuleBlob], mut shaders: BTreeMap<
     }).collect()
 }
 
-impl Runner {
-    /// Load a bundle with caller-owned IR for the declarations tagged `ShaderTarget::NagaIr`.
-    /// The module IDs must match those declarations. Their byte payloads are opaque to this loader.
-    /// Image initializers still require WGSL. Browser WebGPU accepts only the WGSL path.
-    pub fn load_with_modules(&mut self, b: &Bundle, modules: BTreeMap<ModuleId, naga::Module>) -> Result<InstanceId> {
-        if modules.is_empty() && b.modules.iter().all(|blob| blob.target != ShaderTarget::NagaIr) {
-            return self.load_bundle(b);
-        }
-        let id = InstanceId(self.instances.len().try_into().map_err(|_| RunnerError::Capacity)?);
-        let device = &self.device;
-        let adapter = self.adapter.as_ref();
-        let exec = schedule::descriptor(b)?;
-        let mut decl = b.clone();
-        decl.tables.retain(|t| t.id != execution::DESCRIPTOR);
-        let mut shaders = load_shaders(device, &decl.modules, adapter, modules)?;
-        for initializer in &exec.initializers {
-            if initializer.image.is_some()
-                && let Some(pass) = decl.passes.iter().find(|p| Some(&p.id) == initializer.passes.first())
-                && let PassRun::Compute { module, .. } = &pass.run
-                && decl.modules.iter().any(|blob| blob.id == *module && blob.target == ShaderTarget::NagaIr)
-            {
-                return Err(RunnerError::Unsupported("image initializer requires WGSL"));
-            }
-        }
-        let mut tables = storage::allocations_with_execution(&decl, &device.limits(), &exec)?.into_iter().map(|(t, active, alloc)| {
-            let resource = storage::create(device, &self.queue, t, alloc, interop::buffer_usage(&decl, t.id),
-                decl.resources.comparison_samplers.contains(&t.id))?;
-            Ok((t.id, Table { decl: t.clone(), resource, active, epoch: 0 }))
-        }).collect::<Result<Tables>>()?;
-        let checkpoints = if let Some(state) = &decl.state {
-            let table = tables.get(&state.table).ok_or(RunnerError::UnknownResource)?;
-            let size = table.bytes()?.size();
-            (0..state.checkpoint_slots).map(|_| storage::allocate(device, size, wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST)).collect()
-        } else {
-            Vec::new()
-        };
-        let first_generated = decl.modules.len();
-        let initializers = initialize::Initializers::prepare(&exec, &mut decl, &mut tables, device, adapter)?;
-        // Initializers may append device-specific WGSL. The original declarations are already linked to IR.
-        shaders.extend(load_shaders(device, &decl.modules[first_generated..], adapter, BTreeMap::new())?);
-        let compute = ComputeCache::prepare_linked(device, &decl, &exec, adapter, self.pipeline_cache.as_ref(),
-            None, self.pipeline_clock, shaders)?;
-        initializers.check_params(compute.params.bytes().len() / 4)?;
-        self.instances.push(Instance { tables, decl, execution: exec, compute, initializers, checkpoints, resource_epoch: 0,
-            uploads: wgpu::util::StagingBelt::new(device.as_ref().clone(), 4096),
-            history: Default::default(), outbox: None, pick_source: None });
-        Ok(id)
-    }
-}
-
 struct Batch<'a> {
     encoder: &'a mut wgpu::CommandEncoder,
     timer: Option<&'a wgpu::QuerySet>,
@@ -366,7 +300,7 @@ impl<'a> Batch<'a> {
         let set = self.timer?;
         let start = (self.report.stages.len() as u32).checked_mul(2)
             .and_then(|index| self.timestamp_start.checked_add(index));
-        if let Some(start) = start.filter(|start| start.checked_add(1).is_some_and(|end| end < set.count())) {
+        if let Some(start) = start.filter(|&start| start < set.count().saturating_sub(1)) {
             Some(Stamps { set, start: Some(start), end: Some(start + 1) })
         } else {
             self.stamp_error = true;
@@ -419,9 +353,9 @@ impl Instance {
         for (&id, cmd) in &mut c.passes {
             for group in &mut cmd.groups { group.resolve(d, tables, self.resource_epoch)?; }
             match &mut cmd.op {
-                Operation::Dispatch(_, extent) => { resolve(d, tables, extent)?; }
-                Operation::Ticks(_, f) => check_fused(f, id, tables, to, &mut self.history, limit)?,
-                Operation::Draw(draw) => draw.prepare(d, target.ok_or(RunnerError::Unsupported("render attachments are required"))?,
+                Operation::Kernel(_, schedule::Work::Dispatch(extent)) => { resolve(d, tables, extent)?; }
+                Operation::Kernel(_, schedule::Work::Ticks(f)) => check_fused(f, id, tables, to, &mut self.history, limit)?,
+                Operation::Draw(draw) => draw.prepare(d, target.expect("validated render target"),
                     &c.fixed, &cmd.groups, tables, self.resource_epoch, &c.rasters)?,
                 Operation::Mips(id, chain) => {
                     let table = &tables[id];
@@ -471,7 +405,7 @@ impl Instance {
         if let Some(data) = inputs { upload(&mut self.uploads,enc,data,&c.input_buffer,0); }
         for id in &self.decl.resources.resets {
             let t = tables.get(id).ok_or(RunnerError::UnknownResource)?;
-            if c.clears.contains(id) { enc.clear_buffer(t.bytes()?, 0, None); }
+            if t.decl.initial.is_empty() { enc.clear_buffer(t.bytes()?, 0, None); }
             else { upload(&mut self.uploads, enc, &t.decl.initial, t.bytes()?, 0); }
         }
         if matches!(c.templates, Templates::Clock) {
@@ -504,9 +438,9 @@ impl Instance {
             }
             let cmd = &c.passes[&id];
             match &cmd.op {
-                Operation::Dispatch(k, extent) => {
+                Operation::Kernel(k, schedule::Work::Dispatch(extent)) => {
                     let work = resolve(d, tables, extent).expect("validated extent");
-                    batch.push(c.waves[&id], cmd.dispatch(&c.fixed,k,work));
+                    batch.push(wave, cmd.dispatch(&c.fixed, k, work));
                 }
                 Operation::Draw(draw) => {
                     let pass = draw.pass(target.expect("validated targets"), tables, &mut written,
@@ -518,27 +452,29 @@ impl Instance {
                     let stamps = batch.stamps().map(|s| (s.set, s.start.expect("first mip stamp")));
                     batch.report.commands += chain.as_ref().expect("prepared mip chain").1.encode(batch.encoder, stamps);
                     batch.report.timestamp_required.push(true);
-                    batch.report.stages.push(c.waves[&id].to_string());
+                    batch.report.stages.push(wave.to_string());
                 }
-                Operation::Ticks(k, f) => {
+                Operation::Kernel(k, schedule::Work::Ticks(f)) => {
                     batch.flush();
                     let table = &tables[&f.rows];
                     let live = table.bytes().expect("validated state table");
                     let args = tables[&f.args.resource].bytes().expect("validated arguments");
-                    let step_clock = match lockstep { Some((tick, ..)) => Clock { to: tick, ..clock }, None => clock };
+                    let slots = self.checkpoints.len();
+                    let keep = self.decl.state.as_ref().filter(|s| s.table == f.rows && slots != 0).map_or(0, |_| clock.keep);
+                    let to = lockstep.map_or(clock.to, |(tick, ..)| tick);
                     let mut started = false;
-                    step_clock.advance(&mut self.history, id, f, table.active, self.decl.state.as_ref(), self.checkpoints.len(), |step| match step {
-                        Step::Save(i) => batch.encoder.copy_buffer_to_buffer(live,0,&self.checkpoints[i],0,Some(live.size())),
-                        Step::Run { args: data, work, stamps } => {
-                            // A timed lockstep advance stamps the group's first dispatch start and last dispatch end.
-                            let stamps = match lockstep {
-                                Some((_, first, last)) => clock.timer.filter(|_| (first && !started) || last).map(|set|
-                                    Stamps { set, start: (first && !started).then_some(0), end: last.then_some(1) }),
-                                None => stamps,
-                            };
+                    self.history.advance(id, table.active, to, f.max_ticks, keep, slots, |tick| match tick {
+                        Tick::Checkpoint(i) => batch.encoder.copy_buffer_to_buffer(live, 0, &self.checkpoints[i], 0, Some(live.size())),
+                        Tick::Dispatch(rows, ticks, last) => {
+                            // Metal may omit empty marker passes. Stamp the first and last actual dispatch.
+                            let (first, last) = lockstep.map_or((true, last), |(_, first, last)| (first, last));
+                            let first = first && !started;
+                            let stamps = clock.timer.filter(|_| first || last).map(|set|
+                                Stamps { set, start: first.then_some(0), end: last.then_some(1) });
                             started = true;
-                            upload(&mut self.uploads, batch.encoder, &data, args, 0);
-                            batch.report.commands += cmd.dispatch(&c.fixed, k, Work::Direct(work)).record(batch.encoder,stamps);
+                            let work = [(rows.end - rows.start).div_ceil(f.workgroup), 1, 1];
+                            upload(&mut self.uploads, batch.encoder, &arguments(clock.id, &rows, ticks), args, 0);
+                            batch.report.commands += cmd.dispatch(&c.fixed, k, Work::Direct(work)).record(batch.encoder, stamps);
                         }
                     });
                 }
@@ -578,15 +514,12 @@ impl Instance {
                 let start = report.stages.len() as u32 * 2;
                 let stamp = timer.map(|set| Stamps { set, start: Some(start), end: Some(start + 1) });
                 report.commands += match &cmd.op {
-                    Operation::Dispatch(k, extent) => {
+                    Operation::Kernel(k, schedule::Work::Dispatch(extent)) => {
                         let pass = cmd.dispatch(&c.fixed, k, resolve(d, &self.tables, extent)?);
-                        match self.initializers.packed.get(id) {
-                            Some(output) => output.record(&pass, enc, stamp),
-                            None => pass.record(enc, stamp),
-                        }
+                        mips::record(self.initializers.packed.get(id), &pass, enc, stamp)
                     },
                     Operation::Mips(_, chain) => chain.as_ref().expect("prepared mip chain").1.encode(enc, timer.map(|set| (set, start))),
-                    Operation::Draw(_) | Operation::Ticks(..) => return Err(RunnerError::AbiMismatch),
+                    Operation::Draw(_) | Operation::Kernel(_, schedule::Work::Ticks(_)) => return Err(RunnerError::AbiMismatch),
                 };
                 report.timestamp_required.push(true);
                 report.stages.push(format!("{} {}", init.name, if i == 0 { "base" } else { "mips" }));

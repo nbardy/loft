@@ -48,22 +48,10 @@ pub fn bindings(dim: Dimension, format: TextureFormat) -> [BindGroupLayoutEntry;
         count: None,
     };
     [
-        entry(
-            0,
-            BindingType::Texture {
-                sample_type: TextureSampleType::Float { filterable: false },
-                view_dimension,
-                multisampled: false,
-            },
-        ),
-        entry(
-            1,
-            BindingType::StorageTexture {
-                access: StorageTextureAccess::WriteOnly,
-                format,
-                view_dimension,
-            },
-        ),
+        entry(0, BindingType::Texture {
+            sample_type: TextureSampleType::Float { filterable: false }, view_dimension, multisampled: false,
+        }),
+        entry(1, BindingType::StorageTexture { access: StorageTextureAccess::WriteOnly, format, view_dimension }),
     ]
 }
 
@@ -216,11 +204,15 @@ impl Mips {
             let stamps = timestamps.filter(|_| i == 0 || last).map(|(set, start)| Stamps {
                 set, start:(i == 0).then_some(start), end:last.then_some(start + 1)
             });
-            match packed {
-                Some(output) => output.record(pass, enc, stamps),
-                None => pass.record(enc, stamps),
-            };
+            record(packed.as_ref(), pass, enc, stamps);
         }
         self.0.len() as u32
+    }
+}
+
+pub(crate) fn record(packed: Option<&Packed>, pass: &Pass, enc: &mut CommandEncoder, stamps: Option<Stamps<'_>>) -> u32 {
+    match packed {
+        Some(output) => output.record(pass, enc, stamps),
+        None => pass.record(enc, stamps),
     }
 }
