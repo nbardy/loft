@@ -103,8 +103,8 @@ fn motion_cpu_tick_grouping_and_event_payloads() {
     let baseline = compare_grouping(&b);
     let out = &baseline[&EVENTS];
     let words: Vec<_> = out[..80]
-        .chunks_exact(4)
-        .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+        .as_chunks::<4>().0.iter()
+        .map(|b| u32::from_le_bytes(*b))
         .collect();
     assert_eq!(&words[..4], &[2, 511, 0, 0]);
     assert_eq!(&words[4..8], &[motion::event_tag("ClawHit"), 0, 1, 3]);
@@ -120,8 +120,8 @@ fn motion_cpu_verdict_catches_fake_foot_20mm() {
         let mut data = tables(&b);
         step(&b, &mut data, 0, 0);
         let words: Vec<_> = data[&RESULTS]
-            .chunks_exact(4)
-            .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+            .as_chunks::<4>().0.iter()
+            .map(|b| u32::from_le_bytes(*b))
             .collect();
         assert_eq!(&words[..6], &[0, 0, 0, 0, expected, 0]);
         assert_eq!(
@@ -766,7 +766,7 @@ fn crab_gpu_thousand_row_motion_budget() {
     enc.copy_buffer_to_buffer(&resolved, 0, &read, 0, Some(read.size()));
     g.queue.submit([enc.finish()]);
     let mut ms = mapped_bytes(d, &read)
-        .chunks_exact(16)
+        .as_chunks::<16>().0.iter()
         .skip(30)
         .map(|b| {
             let (a, z) = b.split_at(8);
@@ -857,7 +857,7 @@ fn authored_gpu_heron_and_boss_verdicts() {
         let mut hit_ticks = vec![];
         let mut previous = 0.;
         for (tick, row) in bytes.chunks_exact(stride).enumerate() {
-            for (i, rec) in row[state_bytes..].chunks_exact(32).enumerate() {
+            for (i, rec) in row[state_bytes..].as_chunks::<32>().0.iter().enumerate() {
                 assert_eq!(
                     u32::from_le_bytes(rec[16..20].try_into().unwrap()),
                     1,

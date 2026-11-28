@@ -168,8 +168,8 @@ pub fn integer_words(grid: &[[i64; 4]]) -> Vec<u32> {
 
 pub fn words(bytes: &[u8]) -> impl Iterator<Item = u32> + '_ {
     bytes
-        .chunks_exact(4)
-        .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+        .as_chunks::<4>().0.iter()
+        .map(|b| u32::from_le_bytes(*b))
 }
 
 pub fn bytes(words: impl IntoIterator<Item = u32>) -> Vec<u8> {
@@ -362,7 +362,7 @@ pub fn drift(gpu: &[u8], truth: &[State]) -> Drift {
         gpu_kinetic_energy: 0.,
         cpu_kinetic_energy: 0.,
     };
-    for (row, state) in gpu.chunks_exact(32).zip(truth) {
+    for (row, state) in gpu.as_chunks::<32>().0.iter().zip(truth) {
         for (a, x) in words(&row[16..28])
             .map(|w| f64::from(f32::from_bits(w)))
             .enumerate()

@@ -282,7 +282,8 @@ impl<'p, 'a> ModuleLowerer<'p, 'a> {
         b.push_stmt(S::If { condition: oob, accept: ret_block, reject: naga::Block::new() });
         let half = b.literal(L::F32(0.5));
         let axis = |b: &mut FnBuilder, lane: E, extent: u32| {
-            let num = b.bin(BinOp::Add, cast(b, lane, ScalarKind::Float), half);
+            let f = cast(b, lane, ScalarKind::Float);
+            let num = b.bin(BinOp::Add, f, half);
             let den = b.literal(L::F32(extent as f32));
             b.bin(BinOp::Div, num, den)
         };

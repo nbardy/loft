@@ -479,7 +479,7 @@ fn gate(c: &mut Ctx, gate: Gate, s: &Scene, p: &Program, comp: &Compiled, shapes
             // Per block, the first attempt bracketed by quiet controls; else the last attempt, which is excluded.
             let blocks = times.chunks(SPEED_BLOCK).enumerate().map(|(i, _)| {
                 let mine = || attempts.iter().filter(move |a| a.index == i);
-                mine().find(|a| a.quiet()).or_else(|| mine().last()).ok_or("missing speed block")
+                mine().find(|a| a.quiet()).or_else(|| mine().next_back()).ok_or("missing speed block")
             }).collect::<Result<Vec<_>, _>>()?;
             let quiet: Vec<_> = blocks.iter().copied().filter(|b| b.quiet()).collect();
             let need = (blocks.len() * 7).div_ceil(10);

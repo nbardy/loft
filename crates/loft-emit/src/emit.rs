@@ -587,7 +587,8 @@ impl<'p, 'a> Emitter<'p, 'a> {
             let ExprKind::Member(base, member) = &args[0].value.kind else { unreachable!("checked atomic destination") };
             return format!("atomicAdd(&{}, {value})", self.member(base, member));
         }
-        let a: Vec<String> = args.iter().filter_map(|x| (!self.is_table(&x.value)).then(|| self.expr(&x.value))).collect();
+        let mut a = Vec::new();
+        for x in args { if !self.is_table(&x.value) { a.push(self.expr(&x.value)); } }
         match callee.name.as_str() {
             "place" => return format!("loft_xform_yaw({}, {})", a[0], a.get(1).map(String::as_str).unwrap_or("0.0")),
             "workgroup_barrier" => return "workgroupBarrier()".into(),

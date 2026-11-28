@@ -233,10 +233,11 @@ impl Linker<'_> {
         let shader = self.shader(module)?;
         let (used, _) = shader.entry(ShaderStage::Compute, entry)?;
         let entries = bindings::reflect(&shader.ir, used, p)?;
-        if let Some((_, var)) = shader.ir.global_variables.iter()
+        let outbox_addr = shader.ir.global_variables.iter()
             .find(|(h, v)| !used[*h].is_empty() && v.name.as_deref() == Some("loft_outbox"))
-        {
-            let addr = var.binding.as_ref().ok_or(RunnerError::AbiMismatch)?;
+            .map(|(_, var)| var.binding);
+        if let Some(addr) = outbox_addr {
+            let addr = addr.ok_or(RunnerError::AbiMismatch)?;
             let slot = p.bindings.iter().find(|b| u32::from(b.group) == addr.group
                 && b.slot == addr.binding && b.access == BindAccess::ReadWriteStorage)
                 .ok_or(RunnerError::AbiMismatch)?;

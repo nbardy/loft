@@ -133,9 +133,9 @@ fn bead_bore_rays_through_traced_kind() {
         let r = ray(o, d, 10.0);
         let hit = world.trace(r).unwrap().unwrap();
         assert!((hit.t - t).abs() <= 1e-5, "{o:?} {hit:?}");
-        for i in 0..3 {
+        for (got, want) in hit.n.iter().zip(n) {
             // Normal is a finite difference of the f32 field.
-            assert!((hit.n[i] - n[i]).abs() <= 1e-3, "{o:?} {hit:?}");
+            assert!((got - want).abs() <= 1e-3, "{o:?} {hit:?}");
         }
         let end = r.at(t + 0.1);
         assert_eq!(

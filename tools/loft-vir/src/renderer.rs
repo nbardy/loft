@@ -193,7 +193,7 @@ impl Renderer {
         }
         let (vertices_bytes, corners_bytes, texels_bytes) =
             (pack.vertices_bytes(), pack.corners_bytes(), pack.texels_bytes());
-        let draws_bytes = (pack.draws.len() as u64).checked_mul(size_of::<PackedDraw>() as u64).unwrap_or(u64::MAX);
+        let draws_bytes = (pack.draws.len() as u64).saturating_mul(size_of::<PackedDraw>() as u64);
         if pack.draws.is_empty()
             || [vertices_bytes.len() as u64, corners_bytes.len() as u64, texels_bytes.len() as u64, draws_bytes]
                 .into_iter().any(|n| n > limits.max_storage_buffer_binding_size)
@@ -343,7 +343,7 @@ impl Renderer {
         self.queue.submit([enc.finish()]);
         self.device.poll(gpu::PollType::wait_indefinitely()).map_err(|e| format!("GPU frame wait: {e}"))?;
         let wall_ms = started.elapsed().as_secs_f64() * 1000.;
-        let gpu_ms = self.timestamps.as_ref().zip(mapped).map(|(stamps, rx)| {
+        let gpu_ms = self.timestamps.as_ref().zip(mapped).map(|(stamps, rx)| -> Result<Option<f64>, String> {
             rx.recv().map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
             let data = stamps.read.get_mapped_range(..).map_err(|e| e.to_string())?;
             let begin = u64::from_le_bytes(data[..8].try_into().map_err(|_| "short timestamp buffer")?);

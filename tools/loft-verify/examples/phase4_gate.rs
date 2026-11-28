@@ -89,7 +89,7 @@ fn hermit_grid(g: &Gpu, dir: &Path) -> Result<Value, String> {
             png.set_depth(png::BitDepth::Eight);
             png.write_header().and_then(|mut writer| writer.write_image_data(data)).map_err(|e| e.to_string())?;
         }
-        let diff = now.chunks_exact(4).zip(old.chunks_exact(4))
+        let diff = now.as_chunks::<4>().0.iter().zip(old.as_chunks::<4>().0.iter())
             .map(|(now, old)| now.iter().zip(old).map(|(a, b)| a.abs_diff(*b)).max().unwrap()).collect::<Vec<_>>();
         reports.push(json!({
             "mode": label,
@@ -136,8 +136,8 @@ fn observe(
     let px = l.pixels(g)?;
     let mut mean = vec![[0.0; 3]; cases];
     for (row, buf) in px.chunks_exact(samples as usize * 12).enumerate() {
-        for (i, bytes) in buf.chunks_exact(4).enumerate() {
-            let f = f32::from_le_bytes(bytes.try_into().unwrap());
+        for (i, bytes) in buf.as_chunks::<4>().0.iter().enumerate() {
+            let f = f32::from_le_bytes(*bytes);
             if !f.is_finite() {
                 return Err(format!("nonfinite sample at ({i},{row})"));
             }

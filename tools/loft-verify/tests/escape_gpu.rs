@@ -20,7 +20,7 @@ fn opted_out_trace_renders_beauty_and_normals() {
         loaded.frame(&g, 0.0);
         let pixels = loaded.pixels(&g).unwrap();
         let nonempty = pixels
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .filter(|p| p[..3] != [0, 0, 0])
             .count();
         assert!(nonempty > 100);
@@ -66,7 +66,7 @@ fn particle_scatter_statistical_twin() {
     if !feature.is_empty() { choices.push(GpuFeatures::FLOAT32_ATOMICS); }
     else { eprintln!("{}: float32 atomics unavailable", adapter.get_info().name); }
     for features in choices {
-        let mut runner = Runner::attach(device.clone(), queue.clone(), HostCaps {
+        let mut runner = Runner::attach(Arc::clone(&device), Arc::clone(&queue), HostCaps {
             depth_convention: DepthConvention::StandardZeroToOne,
             msaa_samples: 1,
             features,
@@ -95,7 +95,7 @@ fn particle_scatter_statistical_twin() {
             device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
             rx.recv().unwrap().unwrap();
             let mapped = slice.get_mapped_range().unwrap();
-            let gpu = mapped.chunks_exact(4).map(|bytes| f64::from(f32::from_le_bytes(bytes.try_into().unwrap())));
+            let gpu = mapped.as_chunks::<4>().0.iter().map(|bytes| f64::from(f32::from_le_bytes(*bytes)));
             let (cpu, absolute_momentum) = scatter_reference(seed, span);
             let mut difference = [0.0; 2];
             for (i, (gpu, cpu)) in gpu.zip(cpu.into_iter().flatten()).enumerate() {

@@ -222,7 +222,10 @@ fn entry(pass: &PassDecl) -> &str {
         PassRun::Compute { entry, .. } if entry == "main" => "scatter_f32",
         PassRun::Compute { entry, .. } => entry,
         PassRun::RenderBundle { .. } => "splash",
-        other => panic!("unexpected particle pass {other:?}"),
+        other @ (PassRun::ComputeFusedTicks { .. }
+        | PassRun::PassLoop { .. }
+        | PassRun::GenerateMips { .. }
+        | PassRun::ComputeNonDetTicks { .. }) => panic!("unexpected particle pass {other:?}"),
     }
 }
 
@@ -328,8 +331,8 @@ impl Device {
 
     fn attach(&self, features: GpuFeatures) -> Runner {
         Runner::attach(
-            self.device.clone(),
-            self.queue.clone(),
+            Arc::clone(&self.device),
+            Arc::clone(&self.queue),
             HostCaps {
                 depth_convention: DepthConvention::StandardZeroToOne,
                 msaa_samples: 1,
@@ -639,12 +642,12 @@ impl Clock {
         gpu.queue.submit([enc.finish()]);
         let raw = gpu.map(&self.output, len)?;
         let ticks = raw
-            .chunks_exact(8)
-            .map(|b| u64::from_le_bytes(b.try_into().unwrap()))
+            .as_chunks::<8>().0.iter()
+            .map(|b| u64::from_le_bytes(*b))
             .collect::<Vec<_>>();
         let to_ms = |d: u64| d as f64 * f64::from(gpu.queue.get_timestamp_period()) / 1e6;
         if ticks[0] == 0
-            || ticks.chunks_exact(2).any(|t| t[1] < t[0])
+            || ticks.as_chunks::<2>().0.iter().any(|t| t[1] < t[0])
             || ticks[0] == ticks[ticks.len() - 1]
         {
             return Err(format!("invalid timestamp sequence: {ticks:?}").into());
@@ -654,7 +657,7 @@ impl Clock {
             cpu_submit_ms,
             cpu_wait_ms,
             gpu_ms: to_ms(ticks[ticks.len() - 1] - ticks[0]),
-            pass_ms: ticks.chunks_exact(2).map(|t| to_ms(t[1] - t[0])).collect(),
+            pass_ms: ticks.as_chunks::<2>().0.iter().map(|t| to_ms(t[1] - t[0])).collect(),
             ticks,
         })
     }
@@ -802,7 +805,11 @@ fn browser_plan(plan: &Plan, b: &Bundle) -> Result<Value> {
         let binding = p.bindings.iter().map(|b| match b.access {
             BindAccess::ReadStorage => Ok(json!([b.group, b.slot, b.resource.0, "read-only-storage"])),
             BindAccess::ReadWriteStorage => Ok(json!([b.group, b.slot, b.resource.0, "storage"])),
-            other => Err(format!("Unsupported browser particle binding {other:?}")),
+            other @ (BindAccess::SampledTex
+            | BindAccess::StorageTex
+            | BindAccess::BindlessTexArray
+            | BindAccess::Sampler
+            | BindAccess::AccelerationStructure) => Err(format!("Unsupported browser particle binding {other:?}")),
         }).collect::<std::result::Result<Vec<_>, _>>()?;
         let mut work = match &p.run {
             PassRun::Compute { module, entry, dispatch: DispatchExtent::Fixed(groups) } => {
@@ -812,7 +819,12 @@ fn browser_plan(plan: &Plan, b: &Bundle) -> Result<Value> {
                 let draw = &draws[0];
                 json!({"kind": "render", "module": draw.module.0, "vertex": draw.vertex_entry, "fragment": draw.fragment_entry, "args": draw.args.0})
             }
-            other => return Err(format!("Unsupported browser particle pass {other:?}").into()),
+            other @ (PassRun::Compute { .. }
+            | PassRun::ComputeFusedTicks { .. }
+            | PassRun::RenderBundle { .. }
+            | PassRun::PassLoop { .. }
+            | PassRun::GenerateMips { .. }
+            | PassRun::ComputeNonDetTicks { .. }) => return Err(format!("Unsupported browser particle pass {other:?}").into()),
         };
         work["name"] = json!(entry(p));
         work["bindings"] = json!(binding);
