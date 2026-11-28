@@ -3,8 +3,8 @@ use crate::{Result, Runner, RunnerError, ray_query};
 use loft_ir::*;
 use loft_std::bundle::passes;
 use std::sync::Arc;
-
 use wgpu::{BindingType, BufferUsages as B, TextureUsages as T, TextureViewDimension as V};
+
 pub fn stale(stamp: Option<u64>, epochs: impl IntoIterator<Item = u64>) -> bool {
     stamp.is_none_or(|s| epochs.into_iter().any(|e| e > s))
 }
@@ -14,9 +14,7 @@ pub fn next_epoch(epoch: u64) -> Result<u64> {
 }
 
 pub fn check_buffer(size: u64, usage: B, min: u64, required: B) -> Result<()> {
-    if size < min || !usage.contains(required) {
-        return Err(RunnerError::AbiMismatch);
-    }
+    if size < min || !usage.contains(required) { return Err(RunnerError::AbiMismatch); }
     Ok(())
 }
 
@@ -33,54 +31,34 @@ pub struct TextureShape {
 pub struct TextureContract(pub TextureShape, pub T);
 
 impl From<&wgpu::TextureDescriptor<'_>> for TextureContract {
-    fn from(desc: &wgpu::TextureDescriptor<'_>) -> Self {
-        Self(
-            TextureShape {
-                size: desc.size,
-                dim: desc.dimension,
-                format: desc.format,
-                samples: desc.sample_count,
-                mips: desc.mip_level_count,
-            },
-            desc.usage,
-        )
+    fn from(d: &wgpu::TextureDescriptor<'_>) -> Self {
+        Self(TextureShape {
+            size: d.size, dim: d.dimension, format: d.format, samples: d.sample_count, mips: d.mip_level_count,
+        }, d.usage)
     }
 }
 
 impl TextureShape {
     pub fn from_handle(tex: &wgpu::Texture) -> Self {
         Self {
-            size: tex.size(),
-            dim: tex.dimension(),
-            format: tex.format(),
-            samples: tex.sample_count(),
-            mips: tex.mip_level_count(),
+            size: tex.size(), dim: tex.dimension(), format: tex.format(),
+            samples: tex.sample_count(), mips: tex.mip_level_count(),
         }
     }
 
     fn check(self, binding: BindingType, usage: T, features: wgpu::Features) -> Result<()> {
         use wgpu::{TextureDimension as D, TextureSampleType as S};
         let (view, required) = match binding {
-            BindingType::Texture {
-                sample_type,
-                view_dimension,
-                multisampled,
-            } => {
+            BindingType::Texture { sample_type, view_dimension, multisampled } => {
                 let sample = |aspect| self.format.sample_type(Some(aspect), Some(features));
                 let actual = sample(wgpu::TextureAspect::All).or_else(|| sample(wgpu::TextureAspect::DepthOnly));
                 let compatible = actual == Some(sample_type)
                     || matches!((sample_type, actual), (S::Float { filterable: false }, Some(S::Float { .. })));
-                if !compatible || multisampled != (self.samples > 1) {
-                    return Err(RunnerError::AbiMismatch);
-                }
+                if !compatible || multisampled != (self.samples > 1) { return Err(RunnerError::AbiMismatch); }
                 (view_dimension, T::TEXTURE_BINDING)
             }
-            BindingType::StorageTexture {
-                format, view_dimension, ..
-            } => {
-                if format != self.format || self.samples != 1 {
-                    return Err(RunnerError::AbiMismatch);
-                }
+            BindingType::StorageTexture { format, view_dimension, .. } => {
+                if format != self.format || self.samples != 1 { return Err(RunnerError::AbiMismatch); }
                 (view_dimension, T::STORAGE_BINDING)
             }
             BindingType::Buffer { .. } | BindingType::Sampler(_)
@@ -94,9 +72,7 @@ impl TextureShape {
             (V::CubeArray, D::D2) => self.size.width == self.size.height && layers > 0 && layers.is_multiple_of(6),
             _ => false,
         };
-        if !fits || !usage.contains(required) {
-            return Err(RunnerError::AbiMismatch);
-        }
+        if !fits || !usage.contains(required) { return Err(RunnerError::AbiMismatch); }
         Ok(())
     }
 }
@@ -109,16 +85,13 @@ pub fn texture_view(tex: &wgpu::Texture, binding: BindingType) -> Result<wgpu::T
         BindingType::Buffer { .. } | BindingType::Sampler(_) | BindingType::AccelerationStructure { .. }
         | BindingType::ExternalTexture => return Err(RunnerError::AbiMismatch),
     };
+    let aspect = if depth && tex.format().has_stencil_aspect() {
+        wgpu::TextureAspect::DepthOnly
+    } else {
+        wgpu::TextureAspect::All
+    };
     Ok(tex.create_view(&wgpu::TextureViewDescriptor {
-        dimension: Some(dimension),
-        usage: Some(usage),
-        mip_level_count: mips,
-        aspect: if depth && tex.format().has_stencil_aspect() {
-            wgpu::TextureAspect::DepthOnly
-        } else {
-            wgpu::TextureAspect::All
-        },
-        ..Default::default()
+        dimension: Some(dimension), usage: Some(usage), mip_level_count: mips, aspect, ..Default::default()
     }))
 }
 
@@ -140,22 +113,18 @@ pub fn storage_access(
         granted = adapter.get_texture_format_features(format);
     }
     if !granted.allowed_usages.contains(T::STORAGE_BINDING) || !granted.flags.contains(required)
-        || (access == A::Atomic && !features.contains(wgpu::Features::TEXTURE_ATOMIC)) {
+        || (access == A::Atomic && !features.contains(wgpu::Features::TEXTURE_ATOMIC))
+    {
         return Err(RunnerError::TextureAccess { format: format!("{format:?}"), access: format!("{access:?}") });
     }
     Ok(())
 }
 
 pub fn check_texture<'a>(
-    bindings: impl Iterator<Item = &'a wgpu::BindGroupLayoutEntry>,
-    shape: TextureShape,
-    usage: T,
-    features: wgpu::Features,
+    bindings: impl Iterator<Item = &'a wgpu::BindGroupLayoutEntry>, shape: TextureShape, usage: T, features: wgpu::Features,
 ) -> Result<()> {
     for binding in bindings {
-        if binding.count.is_some() {
-            return Err(RunnerError::Unsupported("texture binding arrays"));
-        }
+        if binding.count.is_some() { return Err(RunnerError::Unsupported("texture binding arrays")); }
         shape.check(binding.ty, usage, features)?;
     }
     Ok(())
@@ -198,13 +167,10 @@ pub fn buffer_range(
     }
     wgpu::BufferSize::new(size).ok_or(RunnerError::AbiMismatch)
 }
+
 /// A recorded draw retains its vertex and index handles even when all bind groups are current.
 pub fn render_bundle_stale(draws: &[IndirectDraw], cached_epoch: u64, epoch: impl Fn(TableId) -> u64) -> bool {
-    draws
-        .iter()
-        .flat_map(|draw| [draw.vertex, draw.index])
-        .flatten()
-        .any(|id| epoch(id) > cached_epoch)
+    draws.iter().flat_map(|draw| [draw.vertex, draw.index]).flatten().any(|id| epoch(id) > cached_epoch)
 }
 
 pub enum Resource {
@@ -216,11 +182,8 @@ pub enum Resource {
     VacantAccelerationStructure,
     HostAttachment,
 }
-pub enum TextureBinding {
-    Vacant,
-    Declared(TextureContract),
-    Bound(TextureContract, Arc<wgpu::Texture>),
-}
+pub enum TextureBinding { Vacant, Declared(TextureContract), Bound(TextureContract, Arc<wgpu::Texture>) }
+
 impl Resource {
     pub fn texture(&self) -> Option<Arc<wgpu::Texture>> {
         match self {
@@ -254,13 +217,30 @@ impl Resource {
         let Self::Texture(TextureBinding::Declared(c) | TextureBinding::Bound(c, _)) = self else {
             return Err(RunnerError::AbiMismatch);
         };
-        if TextureShape::from_handle(&tex) != c.0 || !tex.usage().contains(c.1) {
-            return Err(RunnerError::AbiMismatch);
-        }
+        if TextureShape::from_handle(&tex) != c.0 || !tex.usage().contains(c.1) { return Err(RunnerError::AbiMismatch); }
         *self = Self::Texture(TextureBinding::Bound(*c, tex));
         Ok(())
     }
+    pub fn bind(&self, slot: &wgpu::BindGroupLayoutEntry, logical: u64, range: (u64, u64), limits: &wgpu::Limits) -> Result<Bound<'_>> {
+        if slot.count.is_some() { return Err(RunnerError::Unsupported("texture binding arrays")); }
+        match (self, slot.ty) {
+            (Self::Buffer(Some(buf)), BindingType::Buffer { .. }) => {
+                let (offset, size) = range;
+                let size = buffer_range(buf.size(), buf.usage(), logical, offset, size, slot, limits)?;
+                Ok(Bound::Buffer(wgpu::BufferBinding { buffer: buf, offset, size: Some(size) }))
+            }
+            (Self::Texture(TextureBinding::Bound(_, tex)), BindingType::Texture { .. } | BindingType::StorageTexture { .. }) =>
+                Ok(Bound::Image(texture_view(tex, slot.ty)?)),
+            (Self::Attachment(view, _), BindingType::Texture { .. } | BindingType::StorageTexture { .. }) =>
+                Ok(Bound::Image(view.clone())),
+            (Self::Sampler(sampler), BindingType::Sampler(_)) => Ok(Bound::Sampler(sampler)),
+            (Self::AccelerationStructure(tlas), BindingType::AccelerationStructure { vertex_return: false }) =>
+                Ok(Bound::AccelerationStructure(tlas)),
+            _ => Err(RunnerError::UnknownResource),
+        }
+    }
 }
+
 pub enum Bound<'a> {
     Buffer(wgpu::BufferBinding<'a>),
     Image(wgpu::TextureView),
@@ -274,32 +254,6 @@ impl<'a> Bound<'a> {
             Self::Image(view) => wgpu::BindingResource::TextureView(view),
             Self::Sampler(sampler) => wgpu::BindingResource::Sampler(sampler),
             Self::AccelerationStructure(tlas) => tlas.as_binding(),
-        }
-    }
-}
-
-impl Resource {
-    pub fn bind(&self, slot: &wgpu::BindGroupLayoutEntry, logical: u64, range: (u64, u64), limits: &wgpu::Limits) -> Result<Bound<'_>> {
-        if slot.count.is_some() {
-            return Err(RunnerError::Unsupported("texture binding arrays"));
-        }
-        match (self, slot.ty) {
-            (Self::Buffer(Some(buf)), BindingType::Buffer { .. }) => {
-                let (offset, size) = range;
-                let size = buffer_range(buf.size(), buf.usage(), logical, offset, size, slot, limits)?;
-                Ok(Bound::Buffer(wgpu::BufferBinding { buffer: buf, offset, size: Some(size) }))
-            }
-            (
-                Self::Texture(TextureBinding::Bound(_, tex)),
-                BindingType::Texture { .. } | BindingType::StorageTexture { .. },
-            ) => Ok(Bound::Image(texture_view(tex, slot.ty)?)),
-            (Self::Attachment(view, _), BindingType::Texture { .. } | BindingType::StorageTexture { .. }) => {
-                Ok(Bound::Image(view.clone()))
-            }
-            (Self::Sampler(sampler), BindingType::Sampler(_)) => Ok(Bound::Sampler(sampler)),
-            (Self::AccelerationStructure(tlas), BindingType::AccelerationStructure { vertex_return: false }) =>
-                Ok(Bound::AccelerationStructure(tlas)),
-            _ => Err(RunnerError::UnknownResource),
         }
     }
 }
@@ -324,14 +278,11 @@ impl Runner {
         let mut required = buffer_usage(&i.decl, table);
         if !matches!(t.decl.lifetime, TableLifetime::DynamicArena { .. }) && !i.decl.resources.resets.contains(&table)
             && !i.decl.state.as_ref().is_some_and(|s| s.table == table) {
-            required.remove(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC);
+            required.remove(B::COPY_DST | B::COPY_SRC);
         }
         check_buffer(buf.size(), buf.usage(), logical, required)?;
         i.compute.check_buffer(table, buf.size(), buf.usage(), logical, &limits)?;
-        t.replace(&mut i.resource_epoch, |resource| {
-            *resource = Resource::Buffer(Some(buf));
-            Ok(())
-        })?;
+        t.replace(&mut i.resource_epoch, |r| { *r = Resource::Buffer(Some(buf)); Ok(()) })?;
         if t.decl.lifetime == TableLifetime::External { t.active = t.decl.capacity; }
         Ok(())
     }
@@ -346,29 +297,19 @@ impl Runner {
         {
             return Err(RunnerError::AbiMismatch);
         }
-        t.replace(&mut i.resource_epoch, |resource| {
-            *resource = Resource::AccelerationStructure(tlas);
-            Ok(())
-        })
+        t.replace(&mut i.resource_epoch, |r| { *r = Resource::AccelerationStructure(tlas); Ok(()) })
     }
 
     /// Rebuild the bound TLAS in the caller's encoder before recording its first consumer.
     /// The existing bind groups retain the same TLAS handle.
     pub fn update_external_tlas(
-        &mut self,
-        inst: InstanceId,
-        table: TableId,
-        encoder: &mut wgpu::CommandEncoder,
+        &mut self, inst: InstanceId, table: TableId, encoder: &mut wgpu::CommandEncoder,
         instances: &[ray_query::TlasInstanceDesc<'_>],
     ) -> Result<()> {
         let device = Arc::clone(&self.device);
         let t = self.instance(inst)?.table_mut(table)?;
-        if t.decl.lifetime != TableLifetime::External {
-            return Err(RunnerError::AbiMismatch);
-        }
-        let Resource::AccelerationStructure(tlas) = &mut t.resource else {
-            return Err(RunnerError::UnknownResource);
-        };
+        if t.decl.lifetime != TableLifetime::External { return Err(RunnerError::AbiMismatch); }
+        let Resource::AccelerationStructure(tlas) = &mut t.resource else { return Err(RunnerError::UnknownResource); };
         ray_query::update_tlas(&device, encoder, tlas, instances)
     }
 
@@ -378,31 +319,35 @@ impl Runner {
         let t = i.tables.get_mut(&table).ok_or(RunnerError::UnknownResource)?;
         if t.decl.lifetime != TableLifetime::External { return Err(RunnerError::AbiMismatch); }
         let TextureContract(shape, usage) = desc.into();
-        check_texture(i.compute.resource_bindings(table),shape,usage,features)?;
+        check_texture(i.compute.resource_bindings(table), shape, usage, features)?;
         t.resource.declare(desc)
     }
+
     pub fn allocate_texture(&mut self, inst: InstanceId, table: TableId, desc: &wgpu::TextureDescriptor<'_>) -> Result<()> {
         let d = Arc::clone(&self.device);
         let i = self.instance(inst)?;
         let t = i.tables.get_mut(&table).ok_or(RunnerError::UnknownResource)?;
-        if t.decl.lifetime == TableLifetime::External || !matches!(t.resource,Resource::Texture(TextureBinding::Vacant)) {
+        if t.decl.lifetime == TableLifetime::External || !matches!(t.resource, Resource::Texture(TextureBinding::Vacant)) {
             return Err(RunnerError::AbiMismatch);
         }
         let contract = TextureContract::from(desc);
-        check_texture(i.compute.resource_bindings(table),contract.0,contract.1,d.features())?;
-        t.replace(&mut i.resource_epoch, |resource| {
-            *resource = Resource::Texture(TextureBinding::Bound(contract, Arc::new(d.create_texture(desc))));
+        check_texture(i.compute.resource_bindings(table), contract.0, contract.1, d.features())?;
+        t.replace(&mut i.resource_epoch, |r| {
+            *r = Resource::Texture(TextureBinding::Bound(contract, Arc::new(d.create_texture(desc))));
             Ok(())
         })
     }
+
     pub fn bind_external_texture(&mut self, inst: InstanceId, table: TableId, tex: Arc<wgpu::Texture>) -> Result<()> {
         let i = self.instance(inst)?;
         let t = i.tables.get_mut(&table).ok_or(RunnerError::UnknownResource)?;
-        t.replace(&mut i.resource_epoch, |resource| resource.adopt(tex))
+        t.replace(&mut i.resource_epoch, |r| r.adopt(tex))
     }
+
     pub fn export_buffer(&self, inst: InstanceId, table: TableId) -> Option<Arc<wgpu::Buffer>> {
         self.instances.get(inst.0 as usize)?.tables.get(&table)?.buffer().map(Arc::clone)
     }
+
     pub fn export_texture(&self, inst: InstanceId, table: TableId) -> Option<Arc<wgpu::Texture>> {
         self.instances.get(inst.0 as usize)?.tables.get(&table)?.texture()
     }

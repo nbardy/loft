@@ -2,21 +2,9 @@ use crate::{Result, RunnerError};
 use loft_ir::*;
 use wgpu::{CompareFunction, LoadOp, Operations, RenderBundleDepthStencil, StoreOp, TextureFormat, TextureView};
 
-pub struct Color {
-    pub view: TextureView,
-    pub ops: Operations<wgpu::Color>,
-}
-
-pub struct Depth {
-    pub view: TextureView,
-    pub ops: Option<Operations<f32>>,
-}
-
-pub struct Target<'a> {
-    pub color: &'a TextureView,
-    pub depth: Option<&'a TextureView>,
-    pub caps: HostCaps,
-}
+pub struct Color { pub view: TextureView, pub ops: Operations<wgpu::Color> }
+pub struct Depth { pub view: TextureView, pub ops: Option<Operations<f32>> }
+pub struct Target<'a> { pub color: &'a TextureView, pub depth: Option<&'a TextureView>, pub caps: HostCaps }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Canvas {
@@ -30,20 +18,13 @@ pub struct Canvas {
 impl Canvas {
     pub fn depth_state(&self) -> Option<wgpu::DepthStencilState> {
         self.depth.map(|format| wgpu::DepthStencilState {
-            format,
-            depth_write_enabled: Some(self.depth_write),
-            depth_compare: Some(self.comparison),
-            stencil: Default::default(),
-            bias: Default::default(),
+            format, depth_write_enabled: Some(self.depth_write), depth_compare: Some(self.comparison),
+            stencil: Default::default(), bias: Default::default(),
         })
     }
 
     pub fn depth_layout(&self) -> Option<RenderBundleDepthStencil> {
-        self.depth.map(|format| RenderBundleDepthStencil {
-            format,
-            depth_read_only: !self.depth_write,
-            stencil_read_only: true,
-        })
+        self.depth.map(|format| RenderBundleDepthStencil { format, depth_read_only: !self.depth_write, stencil_read_only: true })
     }
 }
 
@@ -54,30 +35,19 @@ fn comparison(convention: DepthConvention) -> CompareFunction {
     }
 }
 
-pub struct Attachments {
-    pub colors: Box<[TargetDesc]>,
-    pub depth: Option<DepthDesc>,
-    pub samples: u8,
-}
+pub struct Attachments { pub colors: Box<[TargetDesc]>, pub depth: Option<DepthDesc>, pub samples: u8 }
 
 impl Attachments {
     pub fn canvas<'a>(
-        &self,
-        target: &Target<'_>,
-        internal: impl Fn(TableId) -> Option<(&'a TextureView, TextureDecl)>,
+        &self, target: &Target<'_>, internal: impl Fn(TableId) -> Option<(&'a TextureView, TextureDecl)>,
     ) -> Result<Canvas> {
         let samples = u32::from(self.samples);
         let attachment = |view: &TextureView, depth: bool| {
             let texture = view.texture();
             let format = texture.format();
-            if texture.sample_count() != samples
-                || texture.dimension() != wgpu::TextureDimension::D2
+            if texture.sample_count() != samples || texture.dimension() != wgpu::TextureDimension::D2
                 || !texture.usage().contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
-                || if depth {
-                    !format.has_depth_aspect()
-                } else {
-                    format.is_depth_stencil_format()
-                }
+                || if depth { !format.has_depth_aspect() } else { format.is_depth_stencil_format() }
             {
                 return Err(RunnerError::AbiMismatch);
             }
@@ -85,10 +55,7 @@ impl Attachments {
         };
         let mut uses_host_color = false;
         let colors = self.colors.iter().map(|t| {
-            let view = internal(t.table).map(|(view, _)| view).unwrap_or_else(|| {
-                uses_host_color = true;
-                target.color
-            });
+            let view = internal(t.table).map(|(view, _)| view).unwrap_or_else(|| { uses_host_color = true; target.color });
             attachment(view, false)
         }).collect::<Result<Vec<_>>>()?;
         let (depth, comparison) = if let Some(depth) = &self.depth {
@@ -100,26 +67,19 @@ impl Attachments {
         } else {
             (None, comparison(target.caps.depth_convention))
         };
-        if uses_host_color && self.samples != target.caps.msaa_samples {
-            return Err(RunnerError::AbiMismatch);
-        }
+        if uses_host_color && self.samples != target.caps.msaa_samples { return Err(RunnerError::AbiMismatch); }
         Ok(Canvas { colors, depth, samples, comparison, depth_write: self.depth.as_ref().is_some_and(|t| t.write) })
     }
 
     pub fn views<'a>(
-        &self,
-        target: &Target<'_>,
-        internal: impl Fn(TableId) -> Option<(&'a TextureView, TextureDecl)>,
+        &self, target: &Target<'_>, internal: impl Fn(TableId) -> Option<(&'a TextureView, TextureDecl)>,
         written: &mut std::collections::BTreeSet<TableId>,
     ) -> (Vec<Color>, Option<Depth>) {
         // Internal targets are cleared on their first writer each frame. Caller targets always load.
         let mut clear = |id, color: Option<[f64; 4]>| color.filter(|_| written.insert(id));
         let colors = self.colors.iter().map(|t| {
             let (view, color) = internal(t.table).map_or((target.color, None), |(view, decl)| (view, decl.clear));
-            Color {
-                view: view.clone(),
-                ops: stored(clear(t.table, color).map(|[r, g, b, a]| wgpu::Color { r, g, b, a })),
-            }
+            Color { view: view.clone(), ops: stored(clear(t.table, color).map(|[r, g, b, a]| wgpu::Color { r, g, b, a })) }
         }).collect();
         let depth = self.depth.as_ref().map(|t| {
             let (view, value) = match internal(t.table) {

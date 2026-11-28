@@ -37,18 +37,9 @@ pub struct Runner {
 }
 
 #[derive(Debug, PartialEq)]
-pub struct FrameIdentity {
-    pub instance: InstanceId,
-    pub resource_epoch: u64,
-    pub time_s: f64,
-}
+pub struct FrameIdentity { pub instance: InstanceId, pub resource_epoch: u64, pub time_s: f64 }
 
-struct Table {
-    decl: TableDecl,
-    resource: Resource,
-    active: u32,
-    epoch: u64,
-}
+struct Table { decl: TableDecl, resource: Resource, active: u32, epoch: u64 }
 struct Instance {
     tables: BTreeMap<TableId, Table>,
     decl: Bundle,
@@ -68,9 +59,7 @@ impl std::ops::Deref for Table {
 }
 impl Table {
     fn set_active(&mut self, n: u32) -> Result<()> {
-        if n > self.decl.capacity {
-            return Err(RunnerError::Capacity);
-        }
+        if n > self.decl.capacity { return Err(RunnerError::Capacity); }
         self.active = n;
         Ok(())
     }
@@ -86,9 +75,7 @@ impl Table {
             return Err(RunnerError::Capacity);
         }
         if !bytes.is_empty() {
-            if !buffer.usage().contains(wgpu::BufferUsages::COPY_DST) {
-                return Err(RunnerError::AbiMismatch);
-            }
+            if !buffer.usage().contains(wgpu::BufferUsages::COPY_DST) { return Err(RunnerError::AbiMismatch); }
             queue.write_buffer(buffer, offset, bytes);
         }
         Ok(())
@@ -103,15 +90,14 @@ impl Instance {
     fn arena(&mut self, k: KindId) -> Result<&mut Table> {
         let id = *self.decl.rows.get(&k).ok_or(RunnerError::UnknownResource)?;
         let t = self.table_mut(id)?;
-        if !matches!(t.decl.lifetime, TableLifetime::DynamicArena { .. }) {
-            return Err(RunnerError::AbiMismatch);
-        }
+        if !matches!(t.decl.lifetime, TableLifetime::DynamicArena { .. }) { return Err(RunnerError::AbiMismatch); }
         Ok(t)
     }
 }
+
 impl Runner {
     pub fn attach(device: Arc<wgpu::Device>, queue: Arc<wgpu::Queue>, caps: HostCaps) -> Self {
-        Self { device, queue, caps, adapter: None, pipeline_cache: None, pipeline_clock: None, instances:Vec::new() }
+        Self { device, queue, caps, adapter: None, pipeline_cache: None, pipeline_clock: None, instances: Vec::new() }
     }
     /// Supply the adapter that granted this device and its optional pipeline cache before loading.
     pub fn with_adapter(mut self, adapter: wgpu::Adapter, cache: Option<wgpu::PipelineCache>) -> Self {
@@ -127,9 +113,7 @@ impl Runner {
     fn instance(&mut self, id: InstanceId) -> Result<&mut Instance> {
         self.instances.get_mut(id.0 as usize).ok_or(RunnerError::UnknownInstance)
     }
-    pub fn load_bundle(&mut self, b: &Bundle) -> Result<InstanceId> {
-        self.load(b, None, BTreeMap::new())
-    }
+    pub fn load_bundle(&mut self, b: &Bundle) -> Result<InstanceId> { self.load(b, None, BTreeMap::new()) }
 
     /// Load a bundle with caller-owned IR for the declarations tagged `ShaderTarget::NagaIr`.
     /// Their payload bytes are opaque. Image initializers and browser WebGPU require WGSL.
@@ -163,7 +147,7 @@ impl Runner {
     pub fn upsert_rows(&mut self, id: InstanceId, kind: KindId, start: u32, bytes: &[u8]) -> Result<()> {
         let queue = Arc::clone(&self.queue);
         let t = self.instance(id)?.arena(kind)?;
-        let (offset,end) = storage::rows(&t.decl,start,bytes)?;
+        let (offset, end) = storage::rows(&t.decl, start, bytes)?;
         if !bytes.is_empty() {
             t.write(&queue, offset, bytes)?;
             t.active = t.active.max(end);
@@ -177,13 +161,9 @@ impl Runner {
         let (device, queue) = (Arc::clone(&self.device), Arc::clone(&self.queue));
         let inst = self.instance(id)?;
         let t = inst.tables.get_mut(&table).ok_or(RunnerError::UnknownResource)?;
-        if !matches!(t.decl.lifetime, TableLifetime::DynamicArena { .. }) {
-            return Err(RunnerError::AbiMismatch);
-        }
-        if t.active > n {
-            return Err(RunnerError::Capacity);
-        }
-        let size = storage::bounds(&t.decl,n,&device.limits())?;
+        if !matches!(t.decl.lifetime, TableLifetime::DynamicArena { .. }) { return Err(RunnerError::AbiMismatch); }
+        if t.active > n { return Err(RunnerError::Capacity); }
+        let size = storage::bounds(&t.decl, n, &device.limits())?;
         let epoch = interop::next_epoch(inst.resource_epoch)?;
         let mut enc = device.create_command_encoder(&Default::default());
         let replace = |enc: &mut wgpu::CommandEncoder, old: &wgpu::Buffer| {
@@ -193,9 +173,7 @@ impl Runner {
         };
         t.resource = Resource::Buffer(Some(replace(&mut enc, t.bytes()?)));
         if inst.decl.state.as_ref().is_some_and(|s| s.table == table) {
-            for ring in &mut inst.checkpoints {
-                *ring = replace(&mut enc, ring)
-            }
+            for ring in &mut inst.checkpoints { *ring = replace(&mut enc, ring); }
         }
         queue.submit([enc.finish()]);
         t.decl.capacity = n;
@@ -221,7 +199,7 @@ impl Runner {
         let mut next = Instance::new(self, b, None, BTreeMap::new())?;
         let old = self.instance(id)?;
         next.resource_epoch = interop::next_epoch(old.resource_epoch)?;
-        if let Some((from, state)) = storage::compatible_state(old.decl.state.as_ref(),next.decl.state.as_mut()) {
+        if let Some((from, state)) = storage::compatible_state(old.decl.state.as_ref(), next.decl.state.as_mut()) {
             let current = &old.tables[&from];
             let dest = next.tables.get_mut(&state.table).ok_or(RunnerError::UnknownResource)?;
             storage::preserve_capacity(&mut dest.decl, &current.decl)?;
@@ -237,25 +215,18 @@ impl Runner {
     pub fn push_input(&mut self, id: InstanceId, slot: InputId, tick: u64, value: InputValue<'_>) -> Result<()> {
         self.instance(id)?.compute.input.push(slot, tick, value)
     }
-
     pub fn load_bundle_bytes(&mut self, bytes: &[u8]) -> Result<InstanceId> {
-        let bundle = bundle::decode(bytes).map_err(RunnerError::Bundle)?;
-        self.load_bundle(&bundle)
+        self.load_bundle(&bundle::decode(bytes).map_err(RunnerError::Bundle)?)
     }
 
     /// Take the oldest completed outbox eligible for the two-frame readback delay.
     pub fn drain_events(&mut self, id: InstanceId) -> Result<(Vec<events::OutboxEvent>, u32)> {
         let _ = self.device.poll(wgpu::PollType::Poll);
-        self.instance(id)?
-            .outbox
-            .as_mut()
-            .map_or_else(|| Ok((vec![], 0)), events::Outbox::drain)
+        self.instance(id)?.outbox.as_mut().map_or_else(|| Ok((vec![], 0)), events::Outbox::drain)
     }
-
     pub fn params(&self, inst: InstanceId) -> &[ParamMeta] {
         self.instances.get(inst.0 as usize).map_or(&[], |i| i.decl.params.as_slice())
     }
-
     pub fn set_param(&mut self, inst: InstanceId, id: ParamId, values: &[f32]) -> Result<()> {
         let inst = self.instance(inst)?;
         let meta = inst.decl.params.iter().find(|p| p.id == id).ok_or(RunnerError::UnknownResource)?;

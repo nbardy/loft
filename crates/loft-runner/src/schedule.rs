@@ -1,9 +1,5 @@
 //! Resolve and validate bundle declarations before creating pipelines.
-use crate::{
-    attachments::Attachments,
-    bindings::{self, merge_bindings, slot},
-    Result, RunnerError,
-};
+use crate::{attachments::Attachments, bindings::{self, merge_bindings, slot}, Result, RunnerError};
 use loft_ir::{*, execution::{self, Execution, RasterState}};
 use loft_std::{bundle::{children, distinct_passes}, stepping::Fused};
 use naga::ShaderStage;
@@ -11,10 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use wgpu::{BindGroupLayoutEntry as Entry, BufferBindingType::Storage, ShaderStages as S};
 
 pub type Slots = Vec<Vec<(Entry, TableId)>>;
-pub enum Work {
-    Dispatch(DispatchExtent),
-    Ticks(Fused),
-}
+pub enum Work { Dispatch(DispatchExtent), Ticks(Fused) }
 pub struct Draw {
     pub decl: IndirectDraw,
     pub index: Option<(TableId, wgpu::IndexFormat)>,
@@ -27,12 +20,7 @@ pub struct Raster {
     pub cull_front: bool,
 }
 pub enum Pass {
-    Kernel {
-        module: ModuleId,
-        entry: String,
-        slots: Slots,
-        work: Work,
-    },
+    Kernel { module: ModuleId, entry: String, slots: Slots, work: Work },
     Draw(Raster, Slots),
     Mips(TableId),
 }
@@ -48,11 +36,7 @@ impl Order {
         match self {
             Self::Run(id) => f(*id),
             Self::Repeat(count, children) => {
-                for _ in 0..*count {
-                    for child in children {
-                        child.visit(f);
-                    }
-                }
+                for _ in 0..*count { for child in children { child.visit(f); } }
             }
             Self::Lockstep(ids) => ids.iter().copied().for_each(f),
         }
@@ -65,10 +49,7 @@ pub struct Schedule {
     pub outbox: Option<TableId>,
 }
 
-pub(crate) struct Shader {
-    pub(crate) ir: naga::Module,
-    info: naga::valid::ModuleInfo,
-}
+pub(crate) struct Shader { pub(crate) ir: naga::Module, info: naga::valid::ModuleInfo }
 struct Linker<'a> {
     tables: BTreeMap<TableId, &'a TableDecl>,
     layouts: &'a [StructLayout],
@@ -78,6 +59,7 @@ struct Linker<'a> {
     passes: BTreeMap<PassId, Pass>,
     outbox: Option<TableId>,
 }
+
 impl Schedule {
     pub fn new(b: &Bundle, features: wgpu::Features) -> Result<Self> {
         Self::with_execution(b, features, &descriptor(b)?)
@@ -88,6 +70,13 @@ impl Schedule {
         Self::link(b, exec, shaders).map(|(schedule, _)| schedule)
     }
 
+    /// Link a bundle with caller-owned Naga IR modules for `ShaderTarget::NagaIr` declarations.
+    pub fn with_modules(b: &Bundle, features: wgpu::Features, supplied: BTreeMap<ModuleId, naga::Module>) -> Result<Self> {
+        let exec = descriptor(b)?;
+        let shaders = modules(&b.modules, features, wgpu::DownlevelFlags::all(), supplied)?;
+        Self::link(b, &exec, shaders).map(|(schedule, _)| schedule)
+    }
+
     pub(crate) fn link(b: &Bundle, exec: &Execution, shaders: BTreeMap<ModuleId, Shader>)
         -> Result<(Self, BTreeMap<ModuleId, Shader>)> {
         let raster: BTreeMap<_, _> = exec.raster.iter().map(|state| (state.pass, *state)).collect();
@@ -96,27 +85,21 @@ impl Schedule {
         }
         let mut link = Linker {
             tables: b.tables.iter().filter(|t| t.id != execution::DESCRIPTOR).map(|t| (t.id, t)).collect(),
-            layouts: &b.struct_layouts,
-            shaders,
-            culling: &b.resources.cull_front,
-            raster,
-            passes: BTreeMap::new(),
-            outbox: None,
+            layouts: &b.struct_layouts, shaders, culling: &b.resources.cull_front, raster,
+            passes: BTreeMap::new(), outbox: None,
         };
         let order = b.passes.iter().map(|p| link.pass(p)).collect::<Result<_>>()?;
         if !link.raster.is_empty() { return Err(RunnerError::AbiMismatch); }
-        Ok((Self {
-            passes: link.passes,
-            order,
-            outbox: link.outbox,
-        }, link.shaders))
+        Ok((Self { passes: link.passes, order, outbox: link.outbox }, link.shaders))
     }
 }
 
-pub(crate) fn modules(blobs: &[ModuleBlob], features: wgpu::Features, downlevel: wgpu::DownlevelFlags,
-    mut supplied: BTreeMap<ModuleId, naga::Module>) -> Result<BTreeMap<ModuleId, Shader>> {
+pub(crate) fn modules(
+    blobs: &[ModuleBlob], features: wgpu::Features, downlevel: wgpu::DownlevelFlags,
+    mut supplied: BTreeMap<ModuleId, naga::Module>,
+) -> Result<BTreeMap<ModuleId, Shader>> {
     let capabilities = wgpu_naga_bridge::features_to_naga_capabilities(features, downlevel);
-    let mut validator = bindings::validator(features);
+    let mut validator = bindings::validator(features, downlevel);
     let mut shaders = BTreeMap::new();
     for blob in blobs {
         let std::collections::btree_map::Entry::Vacant(slot) = shaders.entry(blob.id) else {
@@ -140,9 +123,7 @@ pub(crate) fn modules(blobs: &[ModuleBlob], features: wgpu::Features, downlevel:
         }))?;
         slot.insert(Shader { ir, info });
     }
-    if !supplied.is_empty() {
-        return Err(RunnerError::AbiMismatch);
-    }
+    if !supplied.is_empty() { return Err(RunnerError::AbiMismatch); }
     Ok(shaders)
 }
 
@@ -158,31 +139,17 @@ impl Linker<'_> {
     fn pass(&mut self, p: &PassDecl) -> Result<Order> {
         let mut slots = BTreeSet::new();
         if p.bindings.iter().any(|x| {
-            x.group != x.access.group()
-                || !self.tables.contains_key(&x.resource)
-                || !slots.insert((x.group, x.slot))
+            x.group != x.access.group() || !self.tables.contains_key(&x.resource) || !slots.insert((x.group, x.slot))
         }) {
             return Err(RunnerError::AbiMismatch);
         }
         let pass = match &p.run {
-            PassRun::Compute {
-                module,
-                entry,
-                dispatch,
-            } => self.dispatch(p, *module, entry, dispatch)?,
+            PassRun::Compute { module, entry, dispatch } => self.dispatch(p, *module, entry, dispatch)?,
             PassRun::ComputeFusedTicks { module, entry, .. }
             | PassRun::ComputeNonDetTicks { module, entry, .. } => self.ticks(p, *module, entry)?,
-            PassRun::RenderBundle {
-                draws,
-                color_targets,
-                depth,
-                msaa,
-            } => self.draw(p, draws, color_targets, depth, *msaa)?,
-            PassRun::PassLoop {
-                max_iters,
-                cond_buf,
-                ..
-            } => {
+            PassRun::RenderBundle { draws, color_targets, depth, msaa } =>
+                self.draw(p, draws, color_targets, depth, *msaa)?,
+            PassRun::PassLoop { max_iters, cond_buf, .. } => {
                 if cond_buf.is_some() {
                     return Err(RunnerError::Unsupported("conditional loop requires shader lowering"));
                 }
@@ -191,44 +158,36 @@ impl Linker<'_> {
                 let ticks = |run: &PassRun| matches!(run, PassRun::ComputeFusedTicks { .. } | PassRun::ComputeNonDetTicks { .. });
                 let children = children(&p.run);
                 if !children.is_empty() && children.iter().all(|child| ticks(&child.run)) {
-                    let ids = children.iter().map(|child| {
-                        self.pass(child)?;
-                        Ok(child.id)
-                    }).collect::<Result<_>>()?;
+                    let ids = children.iter().map(|child| { self.pass(child)?; Ok(child.id) }).collect::<Result<_>>()?;
                     return Ok(Order::Lockstep(ids));
                 }
-                return Ok(Order::Repeat(
-                    *max_iters,
-                    children.iter().map(|child| self.pass(child)).collect::<Result<_>>()?,
-                ));
+                return Ok(Order::Repeat(*max_iters, children.iter().map(|c| self.pass(c)).collect::<Result<_>>()?));
             }
             PassRun::GenerateMips { texture } => Pass::Mips(*texture),
         };
         self.passes.insert(p.id, pass);
         Ok(Order::Run(p.id))
     }
+
     fn dispatch(&mut self, p: &PassDecl, module: ModuleId, entry: &str, extent: &DispatchExtent) -> Result<Pass> {
         let valid = match extent {
             DispatchExtent::Fixed(_) => true,
-            DispatchExtent::FromRowCount { table, workgroup_x } => {
-                *workgroup_x > 0 && self.tables.contains_key(table)
-            }
-            DispatchExtent::Indirect { buf, offset_bytes } => {
-                offset_bytes.is_multiple_of(4) && self.tables.contains_key(buf)
-            }
+            DispatchExtent::FromRowCount { table, workgroup_x } => *workgroup_x > 0 && self.tables.contains_key(table),
+            DispatchExtent::Indirect { buf, offset_bytes } => offset_bytes.is_multiple_of(4) && self.tables.contains_key(buf),
         };
-        if !valid {
-            return Err(RunnerError::AbiMismatch);
-        }
+        if !valid { return Err(RunnerError::AbiMismatch); }
         self.kernel(p, module, entry, Work::Dispatch(extent.clone()))
     }
+
     fn ticks(&mut self, p: &PassDecl, module: ModuleId, entry: &str) -> Result<Pass> {
         let fused = Fused::reflect(&self.shader(module)?.ir, p)?;
         self.kernel(p, module, entry, Work::Ticks(fused))
     }
+
     fn shader(&self, id: ModuleId) -> Result<&Shader> {
         self.shaders.get(&id).ok_or(RunnerError::UnknownResource)
     }
+
     fn kernel(&mut self, p: &PassDecl, module: ModuleId, entry: &str, work: Work) -> Result<Pass> {
         let shader = self.shader(module)?;
         let (used, _) = shader.entry(ShaderStage::Compute, entry)?;
@@ -245,21 +204,11 @@ impl Linker<'_> {
                 return Err(RunnerError::AbiMismatch);
             }
         }
-        Ok(Pass::Kernel {
-            module,
-            entry: entry.into(),
-            slots: groups(p, entries, S::COMPUTE)?,
-            work,
-        })
+        Ok(Pass::Kernel { module, entry: entry.into(), slots: groups(p, entries, S::COMPUTE)?, work })
     }
-    fn draw(
-        &mut self,
-        p: &PassDecl,
-        draws: &[IndirectDraw],
-        colors: &[TargetDesc],
-        depth: &Option<DepthDesc>,
-        samples: u8,
-    ) -> Result<Pass> {
+
+    fn draw(&mut self, p: &PassDecl, draws: &[IndirectDraw], colors: &[TargetDesc],
+        depth: &Option<DepthDesc>, samples: u8) -> Result<Pass> {
         if (colors.is_empty() && depth.is_none()) || !matches!(samples, 1 | 4) {
             return Err(RunnerError::AbiMismatch);
         }
@@ -281,8 +230,7 @@ impl Linker<'_> {
             Ok(Draw { decl: draw.clone(), index, vertex_layout, state })
         }).collect::<Result<_>>()?;
         let targets = Attachments { colors: colors.into(), depth: depth.clone(), samples };
-        let raster = Raster { draws, targets, cull_front: self.culling.contains(&p.id) };
-        Ok(Pass::Draw(raster, groups(p, reflected, S::FRAGMENT)?))
+        Ok(Pass::Draw(Raster { draws, targets, cull_front: self.culling.contains(&p.id) }, groups(p, reflected, S::FRAGMENT)?))
     }
 
     fn index_format(&self, id: TableId) -> Result<wgpu::IndexFormat> {
@@ -305,18 +253,13 @@ fn vertex_layout(
 ) -> Result<Option<(u64, Vec<wgpu::VertexAttribute>)>> {
     use naga::{Binding, Scalar, TypeInner};
     use wgpu::VertexFormat as V;
-
     let stride = table.map_or(0, |t| u64::from(t.stride_bytes));
-    if table.is_some() && (stride == 0 || !stride.is_multiple_of(4)) {
-        return Err(RunnerError::AbiMismatch);
-    }
+    if table.is_some() && (stride == 0 || !stride.is_multiple_of(4)) { return Err(RunnerError::AbiMismatch); }
     let offsets = if let Some(table) = table && let ElemFormat::Struct(index) = table.format {
         let layout = layouts.get(index as usize).ok_or(RunnerError::AbiMismatch)?;
         if layout.stride_bytes != table.stride_bytes { return Err(RunnerError::AbiMismatch); }
         Some(layout.offsets.as_ref())
-    } else {
-        None
-    };
+    } else { None };
     let mut attrs = Vec::new();
     let mut attribute = |ty: naga::Handle<naga::Type>, binding: Option<&Binding>| -> Result<()> {
         let Some(&Binding::Location { location, .. }) = binding else { return Ok(()) };
@@ -341,17 +284,13 @@ fn vertex_layout(
             None => return Err(RunnerError::AbiMismatch),
         };
         let format = formats[lanes - 1];
-        if !offset.is_multiple_of(4) || offset + format.size() > stride {
-            return Err(RunnerError::AbiMismatch);
-        }
+        if !offset.is_multiple_of(4) || offset + format.size() > stride { return Err(RunnerError::AbiMismatch); }
         attrs.push(wgpu::VertexAttribute { format, offset, shader_location: location });
         Ok(())
     };
     for arg in &vertex.function.arguments {
         if let TypeInner::Struct { members, .. } = &ir.types[arg.ty].inner {
-            for member in members {
-                attribute(member.ty, member.binding.as_ref())?;
-            }
+            for member in members { attribute(member.ty, member.binding.as_ref())?; }
         } else {
             attribute(arg.ty, arg.binding.as_ref())?;
         }
@@ -361,32 +300,25 @@ fn vertex_layout(
 
 impl Shader {
     fn entry(&self, stage: ShaderStage, name: &str) -> Result<(&naga::valid::FunctionInfo, &naga::EntryPoint)> {
-        let (index, entry) = self.ir.entry_points.iter().enumerate().find(|(_, e)| e.name == name && e.stage == stage)
-            .ok_or(RunnerError::AbiMismatch)?;
+        let (index, entry) = self.ir.entry_points.iter().enumerate()
+            .find(|(_, e)| e.name == name && e.stage == stage).ok_or(RunnerError::AbiMismatch)?;
         Ok((self.info.get_entry_point(index), entry))
     }
 }
+
 fn groups(p: &PassDecl, entries: BTreeMap<(u32, u32), Entry>, visibility: S) -> Result<Slots> {
     let mut groups = vec![vec![]; p.bindings.iter().map(|b| b.group).max().unwrap_or(0) as usize];
     for b in &p.bindings {
         let entry = match entries.get(&(u32::from(b.group), b.slot)) {
             Some(entry) => *entry,
-            None if b.group <= 2 => {
-                let mut e = slot(
-                    b.slot,
-                    Storage {
-                        read_only: b.access == BindAccess::ReadStorage,
-                    },
-                );
-                e.visibility = visibility;
-                e
-            }
+            None if b.group <= 2 => Entry {
+                visibility,
+                ..slot(b.slot, Storage { read_only: b.access == BindAccess::ReadStorage })
+            },
             None => return Err(RunnerError::AbiMismatch),
         };
         groups[usize::from(b.group) - 1].push((entry, b.resource));
     }
-    for group in &mut groups {
-        group.sort_by_key(|(e, _)| e.binding);
-    }
+    for group in &mut groups { group.sort_by_key(|(e, _)| e.binding); }
     Ok(groups)
 }

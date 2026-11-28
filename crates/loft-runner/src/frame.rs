@@ -1,8 +1,5 @@
 //! Frame recording and fixed-step scheduling on a caller-owned encoder.
-use crate::{
-    FrameIdentity, Result, Runner, RunnerError, Table, attachments::Target,
-    mips, schedule::Order,
-};
+use crate::{FrameIdentity, Result, Runner, RunnerError, Table, attachments::Target, mips, schedule::Order};
 use loft_abi::AdvanceArgs;
 use loft_ir::{Bundle, InstanceId, ModuleId, PassId, TableId};
 use loft_std::stepping::{Fused, History};
@@ -31,10 +28,7 @@ pub struct FrameRecord {
 }
 
 #[derive(Default)]
-pub struct PipelineCreates {
-    pub compute: Vec<(String, f64)>,
-    pub render: Vec<(String, f64)>,
-}
+pub struct PipelineCreates { pub compute: Vec<(String, f64)>, pub render: Vec<(String, f64)> }
 
 impl Runner {
     /// Prepare all cold pipeline misses together when the host already has its attachments.
@@ -48,8 +42,7 @@ impl Runner {
     }
 
     pub fn load_stage_count(&mut self, id: InstanceId) -> Result<u32> {
-        let instance = self.instance(id)?;
-        Ok(instance.initializers.clocks.iter()
+        Ok(self.instance(id)?.initializers.clocks.iter()
             .filter(|i| matches!(i.clock, mips::Clock::Load { done: false }))
             .map(|i| i.passes.len() as u32).sum())
     }
@@ -139,12 +132,7 @@ pub(crate) fn check_fused(fused: &Fused, id: PassId, tables: &BTreeMap<TableId, 
 
 #[derive(Clone, Copy)]
 pub(crate) struct Clock<'a> {
-    pub id: InstanceId,
-    pub time: f64,
-    pub dt: f32,
-    pub to: u32,
-    pub keep: u32,
-    pub timer: Option<&'a wgpu::QuerySet>,
+    pub id: InstanceId, pub time: f64, pub dt: f32, pub to: u32, pub keep: u32, pub timer: Option<&'a wgpu::QuerySet>,
 }
 
 impl Clock<'_> {
@@ -155,12 +143,8 @@ impl Clock<'_> {
                 [Order::Lockstep(ids)] => ids.as_slice(),
                 _ => return Err(RunnerError::Unsupported("timed advance requires one fixed-step pass or lockstep group")),
             };
-            if !ids.iter().copied().all(active) {
-                return Err(RunnerError::Unsupported("timed advance requires active fixed-step rows"));
-            }
-            if !matches!(timer.ty(), wgpu::QueryType::Timestamp) || timer.count() < 2 {
-                return Err(RunnerError::AbiMismatch);
-            }
+            if !ids.iter().copied().all(active) { return Err(RunnerError::Unsupported("timed advance requires active fixed-step rows")); }
+            if !matches!(timer.ty(), wgpu::QueryType::Timestamp) || timer.count() < 2 { return Err(RunnerError::AbiMismatch); }
         }
         Ok(())
     }
