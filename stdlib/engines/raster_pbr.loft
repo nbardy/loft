@@ -127,6 +127,7 @@ pub schedule RasterPbrRt(trace = pbr_trace_native) {
     pbr_tables(4096)
     table(PbrFirstCorner, row: PbrTexelRow, capacity: 4096)
     table(PbrRtHistory, row: PbrHistoryRow, capacity: 921601)
+    table(SceneTlas, row: PbrTexelRow, capacity: 1)
     pbr_cached_shadow("vs_pull_mask")
     pbr_geometry("vs_pull")
     trace(RawReflection)

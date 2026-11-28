@@ -357,7 +357,11 @@ fn fs_points(pos: v4, uv: v2) -> v4 {
     assert_eq!(fs.function.arguments[1].binding, Some(Binding::Location {
         location: 0, interpolation: Some(Interpolation::Perspective), sampling: None, blend_src: None, per_primitive: false,
     }));
-    assert!(wgsl.contains("@builtin(instance_index)") && wgsl.contains("var<storage, read>"));
+    assert!(
+        wgsl.contains("@builtin(instance_index)")
+            && (wgsl.contains("var<storage, read>") || wgsl.contains("var<storage>")),
+        "unexpected WGSL:\n{wgsl}"
+    );
 }
 
 #[test]

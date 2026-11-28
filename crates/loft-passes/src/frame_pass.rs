@@ -359,8 +359,13 @@ fn resource_access(resource: Resource, space: naga::AddressSpace, ty: &naga::Typ
     use naga::{AddressSpace, ImageClass, ImageDimension, ScalarKind, StorageAccess, StorageFormat, TypeInner};
     match resource {
         Resource::Table(row) => {
-            let (AddressSpace::Storage { access }, TypeInner::Array { stride, .. }) = (space, ty) else { return None };
-            (*stride == row).then_some(access.intersects(StorageAccess::STORE | StorageAccess::ATOMIC))
+            if let (AddressSpace::Storage { access }, TypeInner::Array { stride, .. }) = (space, ty) {
+                (*stride == row).then_some(access.intersects(StorageAccess::STORE | StorageAccess::ATOMIC))
+            } else if matches!((space, ty), (AddressSpace::Handle, TypeInner::AccelerationStructure { .. })) {
+                Some(false)
+            } else {
+                None
+            }
         }
         Resource::Bake => matches!((space, ty), (AddressSpace::Handle, TypeInner::Image {
             class: ImageClass::Sampled { kind: ScalarKind::Float, multi: false }, ..

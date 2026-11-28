@@ -2,7 +2,7 @@
 use loft_builtins::{MotionClass, WgslLowering, lookup};
 use loft_check::{Prog, FINITE_DIFF_STEP, TWIN_LIGHT, finite_diff_parameter, pose_field, program::{abi, Draw}, unit};
 pub use loft_check::references::{References, fn_symbol, reachable};
-use loft_ir::{Code, Diag, Res};
+use loft_ir::Res;
 use loft_parse::ast::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -932,12 +932,25 @@ pub fn emit_kind_module<'a>(
 }
 
 pub fn template_module(p: &Prog, types: &[Ty], functions: &[&str], body: &str) -> String {
-    if functions.is_empty() { return render_template(PRELUDE, &[("NONCE", abi::NONCE_PLACEHOLDER)]) + body; }
-    let mut em = Emitter::new(p, types);
-    em.header(abi::NONCE_PLACEHOLDER);
-    let (lib, consts) = reachable(p, &[], functions);
-    em.library(&lib, &consts);
-    em.out + body
+    let (mut directives, mut rest) = (String::new(), String::with_capacity(body.len()));
+    for line in body.lines() {
+        let trimmed = line.trim_start();
+        if (trimmed.starts_with("enable ") || trimmed.starts_with("requires ")) && trimmed.ends_with(';') {
+            let _ = writeln!(directives, "{line}");
+        } else {
+            let _ = writeln!(rest, "{line}");
+        }
+    }
+    let header = if functions.is_empty() {
+        render_template(PRELUDE, &[("NONCE", abi::NONCE_PLACEHOLDER)])
+    } else {
+        let mut em = Emitter::new(p, types);
+        em.header(abi::NONCE_PLACEHOLDER);
+        let (lib, consts) = reachable(p, &[], functions);
+        em.library(&lib, &consts);
+        em.out
+    };
+    format!("{directives}{header}{rest}")
 }
 
 fn atomic_target(expr: &Expr) -> Option<(&str, &Expr, &str)> {

@@ -65,6 +65,8 @@ fn shader(mut ir: naga::Module, name: &str, nonce: Option<u32>, draw_words: u32,
             if matches!(class, naga::ImageClass::Storage { .. }) { BindAccess::StorageTex } else { BindAccess::SampledTex }
         } else if matches!(ir.types[g.ty].inner, TypeInner::BindingArray { .. }) {
             BindAccess::BindlessTexArray
+        } else if matches!(ir.types[g.ty].inner, TypeInner::AccelerationStructure { .. }) {
+            BindAccess::AccelerationStructure
         } else {
             return Err(format!("unsupported resource type in {name}"));
         };
@@ -74,7 +76,11 @@ fn shader(mut ir: naga::Module, name: &str, nonce: Option<u32>, draw_words: u32,
         resources.push((handle, original, PassBinding { group, slot: *slot, resource: TableId(0), access }));
         *slot += 1;
     }
-    let info = valid::Validator::new(valid::ValidationFlags::all(), valid::Capabilities::default())
+    let mut caps = valid::Capabilities::default();
+    if resources.iter().any(|(_, _, b)| b.access == BindAccess::AccelerationStructure) {
+        caps |= valid::Capabilities::RAY_QUERY;
+    }
+    let info = valid::Validator::new(valid::ValidationFlags::all(), caps)
         .validate(&ir).map_err(|e| format!("{name}: {e:?}"))?;
     let bindings = ir.entry_points.iter().enumerate().map(|(i, ep)| {
         let usage = info.get_entry_point(i);

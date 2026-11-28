@@ -71,10 +71,11 @@ pub(super) fn lower(
     }
     drop(kind_modules);
     let mut bakes = Vec::new();
+    let mut bake_modules = Vec::new();
     for item in modules.iter().flat_map(|m| &m.items) {
         if let Item::Bake(decl) = item {
-            let (bake, wgsl) = bake_tex::bake_module(p, types, decl, texts.len())?;
-            texts.push((bake.name.clone(), wgsl));
+            let (bake, module) = bake_tex::bake_shader(p, types, decl, texts.len() + bake_modules.len(), Some(src))?;
+            bake_modules.push(module);
             bakes.push(bake);
         }
     }
@@ -84,7 +85,7 @@ pub(super) fn lower(
     {
         scene.lut_words.extend(crate::bsdf::energy_words());
     }
-    let shader_modules = texts.into_iter().map(|(n, w)| {
+    let mut shader_modules = texts.into_iter().map(|(n, w)| {
         let mut m = naga_module(&n, w, src, features)?;
         if let Some(k) = p.kinds.get(n.as_str()) {
             let (file, line, col, _, _) = src.locate(k.name.span);
@@ -92,6 +93,7 @@ pub(super) fn lower(
         }
         Ok(m)
     }).collect::<Res<Vec<_>>>()?;
+    shader_modules.extend(bake_modules);
     timings.lap("naga");
     // Frame templates were emitted in schedule order, before the bake modules.
     let mut frame_modules = shader_modules.iter().enumerate().skip(first_frame);
