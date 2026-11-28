@@ -521,6 +521,7 @@ dependencies = [
  "loft-check",
  "loft-ir",
  "loft-parse",
+ "naga",
  "serde",
 ]
 
