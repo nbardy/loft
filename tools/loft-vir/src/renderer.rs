@@ -1,7 +1,7 @@
 use crate::track::{Mat4, Pose, UP, Vec3, WHEELS, add, affine, cross, dot, mul, point, scale, sub, unit};
 use loft_gltf::{AlphaMode, PbrScene, PbrTexture, load_pbr};
 use loft_runner::{ray_query as ray, readback};
-use std::{fs, io::Write, path::Path, process::{Command, Stdio}, str::FromStr};
+use std::{fs, io::Write, path::Path, process::{Command, Stdio}, str::FromStr, time::Instant};
 use wgpu::{self as gpu, util::DeviceExt};
 
 const HDR: gpu::TextureFormat = gpu::TextureFormat::Rgba16Float;
@@ -78,6 +78,7 @@ impl Raster {
     fn record(
         &self, encoder: &mut gpu::CommandEncoder, colors: &[&gpu::TextureView],
         depth: Option<gpu::RenderPassDepthStencilAttachment<'_>>, load: bool,
+        timestamp_writes: Option<gpu::RenderPassTimestampWrites<'_>>,
         draw: impl FnOnce(&mut gpu::RenderPass<'_>),
     ) {
         let colors: Vec<_> = colors.iter().map(|&view| Some(gpu::RenderPassColorAttachment {
@@ -88,7 +89,7 @@ impl Raster {
             },
         })).collect();
         let mut pass = encoder.begin_render_pass(&gpu::RenderPassDescriptor {
-            color_attachments: &colors, depth_stencil_attachment: depth, ..Default::default()
+            color_attachments: &colors, depth_stencil_attachment: depth, timestamp_writes, ..Default::default()
         });
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(1, &self.storage, &[]);
@@ -97,7 +98,20 @@ impl Raster {
     }
 }
 
+pub struct FrameTiming {
+    pub wall_ms: f64,
+    pub gpu_ms: Option<f64>,
+}
+
+struct Timestamps {
+    queries: gpu::QuerySet,
+    resolve: gpu::Buffer,
+    read: gpu::Buffer,
+}
+
 pub struct Renderer {
+    pub adapter: String,
+    timestamps: Option<Timestamps>,
     device: gpu::Device,
     queue: gpu::Queue,
     size: [u32; 2],
@@ -116,13 +130,26 @@ pub struct Renderer {
     rasters: [Raster; 6],
     save: (gpu::ComputePipeline, gpu::BindGroup, gpu::BindGroup),
     tlas: Option<gpu::Tlas>,
-    previous: Option<(Pose, Mat4)>,
+    previous: Option<(Pose, Mat4, u32)>,
 }
 
 impl Renderer {
-    pub fn new(assets: &Path, size: [u32; 2]) -> Result<Self, String> {
-        let scenes = [load_track(&assets.join("vir_track.glb"))?, load_pbr(&assets.join("gt_car.glb"))?];
+    pub fn new(assets: &Path, car_glb: &Path, size: [u32; 2]) -> Result<Self, String> {
+        let scenes = [load_track(&assets.join("vir_track.glb"))?, load_pbr(car_glb)?];
         let loft_native::Gpu { device, queue, adapter, .. } = loft_native::gpu()?;
+        let timestamps = device.features().contains(gpu::Features::TIMESTAMP_QUERY).then(|| Timestamps {
+            queries: device.create_query_set(&gpu::QuerySetDescriptor {
+                label: Some("frame timestamps"), ty: gpu::QueryType::Timestamp, count: 2,
+            }),
+            resolve: device.create_buffer(&gpu::BufferDescriptor {
+                label: Some("timestamp resolve"), size: 16, mapped_at_creation: false,
+                usage: gpu::BufferUsages::QUERY_RESOLVE | gpu::BufferUsages::COPY_SRC,
+            }),
+            read: device.create_buffer(&gpu::BufferDescriptor {
+                label: Some("timestamp readback"), size: 16, mapped_at_creation: false,
+                usage: gpu::BufferUsages::MAP_READ | gpu::BufferUsages::COPY_DST,
+            }),
+        });
         let limits = device.limits();
         let [w, h] = size.map(u64::from);
         let history_bytes = (w * h).checked_add(1).and_then(|n| n.checked_mul(8)).unwrap_or(u64::MAX);
@@ -205,18 +232,24 @@ impl Renderer {
         let save_storage = group(&device, compute.get_bind_group_layout(1), &[frame_binding, history_binding]);
         let save_texture = texture_group(&device, compute.get_bind_group_layout(3), &[(3, &history)]);
         if let Some(error) = pollster::block_on(scope.pop()) { return Err(error.to_string()); }
+        // Finish asset uploads and BLAS builds before any measured frame, even with zero warmup.
+        device.poll(gpu::PollType::wait_indefinitely()).map_err(|e| format!("GPU upload wait: {e}"))?;
         Ok(Self {
-            device, queue, size, frame, rows, gbuffer, depth, shadow, opaque, hdr, history, output, output_view,
+            adapter, timestamps, device, queue, size, frame, rows, gbuffer, depth, shadow, opaque, hdr, history, output, output_view,
             geometry, draws, rasters, save: (compute, save_storage, save_texture), tlas, previous: None,
         })
     }
 
-    pub fn frame(&mut self, camera: Camera, anchor: Pose, car: Pose, i: u32, fps: u32, wet: f32) -> Result<(), String> {
+    pub fn frame(&mut self, camera: Camera, anchor: Pose, car: Pose, i: u32, fps: u32, wet: f32) -> Result<FrameTiming, String> {
+        let started = Instant::now();
         let (eye, forward, fov) = camera.view(anchor, car);
         let (vp, inverse) = view_projection(eye, forward, fov, self.size, i);
-        let (previous_car, previous_vp) = self.previous.unwrap_or((car, vp));
-        let (light, _, _) = loft_native::sun_camera(SUN,
-            add(car.position, [-35., -10., -35.]), add(car.position, [35., 10., 35.]), SHADOW);
+        let (previous_car, previous_vp, previous_i) = self.previous.unwrap_or((car, vp, i));
+        let half = match camera {
+            Camera::Chase | Camera::Hood | Camera::FrontThreeQuarter => 24.,
+            Camera::Trackside | Camera::OakTree => 45.,
+        };
+        let light = shadow_projection(car.position, half);
         let mut frame = Vec::with_capacity(FRAME_BYTES as usize);
         append_floats(&mut frame, [vp, previous_vp, inverse].as_flattened().as_flattened());
         append_floats(&mut frame, [
@@ -226,7 +259,10 @@ impl Renderer {
         ].as_flattened());
         append_floats(&mut frame, light.as_flattened());
         // Indexed draws have no corner ranges. The constant nonzero epoch keeps history across frames.
-        frame.extend([0_u32, 0, 1, 0].into_iter().flat_map(u32::to_le_bytes));
+        // Bit 0 remains the sRGB attachment flag. Bit 1 opts into the eight-sample jitter
+        // contract; bits 2..4 and 5..7 hold current/previous indices. Legacy hosts use zero.
+        let jitter_flags = 2 | ((i % 8) << 2) | ((previous_i % 8) << 5);
+        frame.extend([0_u32, 0, 1, jitter_flags].into_iter().flat_map(u32::to_le_bytes));
         self.queue.write_buffer(&self.frame, 0, &frame);
 
         let models: Vec<_> = self.draws.iter().map(|draw| draw.model(car)).collect();
@@ -239,6 +275,17 @@ impl Renderer {
         }
         self.queue.write_buffer(&self.rows, 0, &rows);
         let mut enc = self.device.create_command_encoder(&Default::default());
+        if let Some(stamps) = &self.timestamps {
+            // Pass-boundary writes need only TIMESTAMP_QUERY, including on Metal/WebGPU.
+            // Start before TLAS work so its cost is included in the GPU frame interval.
+            drop(enc.begin_compute_pass(&gpu::ComputePassDescriptor {
+                label: Some("frame start"),
+                timestamp_writes: Some(gpu::ComputePassTimestampWrites {
+                    query_set: &stamps.queries, beginning_of_pass_write_index: Some(0),
+                    end_of_pass_write_index: None,
+                }),
+            }));
+        }
         if let Some(tlas) = &mut self.tlas {
             let instances: Vec<_> = self.draws.iter().zip(&models).filter_map(|(draw, model)| {
                 let blas = &self.geometry[draw.geometry].blas.as_ref()?.blas;
@@ -253,18 +300,18 @@ impl Renderer {
             }
         };
         let [gbuffer, shadow, resolve, glass, temporal, tonemap] = &self.rasters;
-        gbuffer.record(&mut enc, &self.gbuffer.each_ref(), Some(depth(&self.depth, true)), false, opaque);
-        shadow.record(&mut enc, &[], Some(depth(&self.shadow, true)), false, opaque);
-        resolve.record(&mut enc, &[&self.opaque, &self.hdr], None, false, screen);
+        gbuffer.record(&mut enc, &self.gbuffer.each_ref(), Some(depth(&self.depth, true)), false, None, opaque);
+        shadow.record(&mut enc, &[], Some(depth(&self.shadow, true)), false, None, opaque);
+        resolve.record(&mut enc, &[&self.opaque, &self.hdr], None, false, None, screen);
         let mut transparent: Vec<_> = self.draws.iter().zip(&models).enumerate()
             .filter(|(_, (draw, _))| draw.glass)
             .map(|(index, (draw, model))| (index, dot(sub(point(*model, draw.center), eye), forward)))
             .collect();
         transparent.sort_by(|a, b| b.1.total_cmp(&a.1));
-        glass.record(&mut enc, &[&self.hdr], Some(depth(&self.depth, false)), true, |pass| {
+        glass.record(&mut enc, &[&self.hdr], Some(depth(&self.depth, false)), true, None, |pass| {
             for &(index, _) in &transparent { self.indexed(pass, index, &self.draws[index]); }
         });
-        temporal.record(&mut enc, &[&self.history], None, false, screen);
+        temporal.record(&mut enc, &[&self.history], None, false, None, screen);
         {
             let (pipeline, storage, texture) = &self.save;
             let mut pass = enc.begin_compute_pass(&Default::default());
@@ -273,10 +320,37 @@ impl Renderer {
             pass.set_bind_group(3, texture, &[]);
             pass.dispatch_workgroups(self.size[0].div_ceil(8), self.size[1].div_ceil(8), 1);
         }
-        tonemap.record(&mut enc, &[&self.output_view], None, false, screen);
+        let end_stamp = self.timestamps.as_ref().map(|stamps| gpu::RenderPassTimestampWrites {
+            query_set: &stamps.queries, beginning_of_pass_write_index: None,
+            end_of_pass_write_index: Some(1),
+        });
+        tonemap.record(&mut enc, &[&self.output_view], None, false, end_stamp, screen);
+        let mapped = self.timestamps.as_ref().map(|stamps| {
+            enc.resolve_query_set(&stamps.queries, 0..2, &stamps.resolve, 0);
+            enc.copy_buffer_to_buffer(&stamps.resolve, 0, &stamps.read, 0, Some(16));
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+            enc.map_buffer_on_submit(&stamps.read, gpu::MapMode::Read, .., move |result| {
+                let _ = tx.send(result);
+            });
+            rx
+        });
         self.queue.submit([enc.finish()]);
-        self.previous = Some((car, vp));
-        Ok(())
+        self.device.poll(gpu::PollType::wait_indefinitely()).map_err(|e| format!("GPU frame wait: {e}"))?;
+        // Wall time includes CPU encoding, uploads, submission, GPU work and timestamp copy/wait;
+        // it excludes pixel readback, image/video encoding and reporting.
+        let wall_ms = started.elapsed().as_secs_f64() * 1000.;
+        let gpu_ms = self.timestamps.as_ref().zip(mapped).map(|(stamps, rx)| {
+            rx.recv().map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+            let data = stamps.read.get_mapped_range(..).map_err(|e| e.to_string())?;
+            let begin = u64::from_le_bytes(data[..8].try_into().map_err(|_| "short timestamp buffer")?);
+            let end = u64::from_le_bytes(data[8..16].try_into().map_err(|_| "short timestamp buffer")?);
+            drop(data);
+            stamps.read.unmap();
+            if end <= begin { return Err("GPU timestamps did not advance".to_string()); }
+            Ok((end - begin) as f64 * f64::from(self.queue.get_timestamp_period()) / 1e6)
+        }).transpose()?;
+        self.previous = Some((car, vp, i));
+        Ok(FrameTiming { wall_ms, gpu_ms })
     }
 
     fn indexed(&self, pass: &mut gpu::RenderPass<'_>, index: usize, draw: &Draw) {
@@ -284,6 +358,13 @@ impl Renderer {
         pass.set_vertex_buffer(0, mesh.vertices.slice(..));
         pass.set_index_buffer(mesh.indices.slice(..), gpu::IndexFormat::Uint32);
         pass.draw_indexed(0..mesh.count, 0, index as u32..index as u32 + 1);
+    }
+
+    pub fn counts(&self) -> (u64, usize, usize) {
+        let triangles = self.draws.iter().map(|draw| u64::from(self.geometry[draw.geometry].count / 3)).sum();
+        let instances = self.tlas.as_ref().map_or(0, |_| self.draws.iter()
+            .filter(|draw| self.geometry[draw.geometry].blas.is_some()).count());
+        (triangles, self.draws.len(), instances)
     }
 
     pub fn pixels(&self) -> Result<Vec<u8>, String> {
@@ -381,8 +462,11 @@ fn upload(
             });
             let name_lc = mat.name.to_ascii_lowercase();
             let asphalt = !is_car && (name_lc.contains("asphalt") || name_lc.contains("paved"));
+            let terrain = !is_car && (name_lc.contains("terrain") || name_lc.contains("grass"));
+            let flags = if asphalt { 1 | if name_lc.contains("asphalt") { 4 } else { 0 } }
+                else if terrain { 8 } else { 0 };
             let material = [mat.base_color, [mat.roughness, mat.metallic, mat.clearcoat, mat.clearcoat_roughness],
-                [mat.emissive[0], mat.emissive[1], mat.emissive[2], f32::from(u8::from(asphalt))]];
+                [mat.emissive[0], mat.emissive[1], mat.emissive[2], flags as f32]];
             let albedo = mat.base_color_tex.map_or([0, 1, 1, 1], |i| images[i]);
             for node in &nodes {
                 let node_matrix = std::array::from_fn(|i| std::array::from_fn(|j| node.transform[i * 4 + j]));
@@ -522,7 +606,7 @@ fn view_projection(eye: Vec3, forward: Vec3, fov: f32, [w, h]: [u32; 2], frame: 
     let sx = sy * h as f32 / w as f32;
     let (near, far) = (0.08_f32, 1800.);
     let (a, b) = (far / (near - far), near * far / (near - far));
-    // Both motion vectors and depth reconstruction must use the same jittered projection.
+    // Rasterization and depth reconstruction use jitter; shaders remove it from velocity only.
     let [x, y] = [[0., 0.], [-0.25, 1. / 6.], [0.25, -7. / 18.], [-0.375, -1. / 18.],
         [0.125, 5. / 18.], [-0.125, -5. / 18.], [0.375, 1. / 18.], [-0.4375, 7. / 18.]][frame as usize % 8];
     let (jx, jy) = (2. * x / w as f32, 2. * y / h as f32);
@@ -530,4 +614,24 @@ fn view_projection(eye: Vec3, forward: Vec3, fov: f32, [w, h]: [u32; 2], frame: 
     let inverse = [[sx.recip(), 0., 0., 0.], [0., sy.recip(), 0., 0.],
         [0., 0., 0., b.recip()], [-jx / sx, -jy / sy, -1., a / b]];
     (mul(proj, view), mul(world, inverse))
+}
+
+// Fixed light basis plus snapped absolute light-space XY keeps a stationary surface on
+// the same shadow texel as the car moves. Depth spans [-80, +120] metres along the sun ray.
+fn shadow_projection(focus: Vec3, half: f32) -> Mat4 {
+    let back = unit(SUN);
+    let right = unit(cross(UP, back));
+    let up = cross(back, right);
+    let texel = 2. * half / SHADOW as f32;
+    let x = (dot(right, focus) / texel).round() * texel;
+    let y = (dot(up, focus) / texel).round() * texel;
+    let z = dot(back, focus);
+    let view = [
+        [right[0], up[0], back[0], 0.], [right[1], up[1], back[1], 0.],
+        [right[2], up[2], back[2], 0.], [-x, -y, -z, 1.],
+    ];
+    // Looking down -Z: +80 metres towards the sun maps to zero, -120 maps to one.
+    let ortho = [[half.recip(), 0., 0., 0.], [0., half.recip(), 0., 0.],
+        [0., 0., -1. / 200., 0.], [0., 0., 80. / 200., 1.]];
+    mul(ortho, view)
 }

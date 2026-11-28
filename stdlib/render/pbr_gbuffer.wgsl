@@ -135,8 +135,36 @@ fn albedo_texel(uv: vec2f, footprint: vec2f, image: vec4u) -> vec3f {
     return color;
 }
 
-fn road_wave(p: vec2f) -> f32 {
-    return sin(dot(p, vec2f(1.00, 0.63))) * cos(dot(p, vec2f(-0.71, 1.27)));
+fn stone_hash(p: vec2f) -> f32 {
+    let q = fract(vec3f(p.xyx) * 0.1031);
+    let r = q + dot(q, q.yzx + 33.33);
+    return fract((r.x + r.y) * r.z);
+}
+
+// Value and analytic gradient of the same C1 height field, continuous across world tiles.
+fn road_noise(p: vec2f) -> vec3f {
+    let cell = floor(p);
+    let t = fract(p);
+    let u = t * t * (3.0 - 2.0 * t);
+    let du = 6.0 * t * (1.0 - t);
+    let a = stone_hash(cell);
+    let b = stone_hash(cell + vec2f(1.0, 0.0));
+    let c = stone_hash(cell + vec2f(0.0, 1.0));
+    let d = stone_hash(cell + vec2f(1.0));
+    return vec3f(mix(mix(a, b, u.x), mix(c, d, u.x), u.y),
+        du.x * mix(b - a, d - c, u.y), du.y * mix(c - a, d - b, u.x));
+}
+
+// Opt-in via limits.w bit 1; bit 0 retains the sRGB attachment contract.
+// Values are in screen pixels (Y down), matching the host's NDC jitter sequence.
+fn jitter_delta_pixels() -> vec2f {
+    let flags = PbrFrame[0].limits.w;
+    if (flags & 2u) == 0u { return vec2f(0.0); }
+    let samples = array(vec2f(0.0), vec2f(-0.25, -1.0 / 6.0),
+        vec2f(0.25, 7.0 / 18.0), vec2f(-0.375, 1.0 / 18.0),
+        vec2f(0.125, -5.0 / 18.0), vec2f(-0.125, 5.0 / 18.0),
+        vec2f(0.375, -1.0 / 18.0), vec2f(-0.4375, -7.0 / 18.0));
+    return samples[(flags >> 5u) & 7u] - samples[(flags >> 2u) & 7u];
 }
 
 fn clip_uv(clip: vec4f) -> vec2f {
@@ -150,29 +178,58 @@ fn clip_uv(clip: vec4f) -> vec2f {
     let dy = dpdy(v.world.xz);
     let uv_dx = dpdx(v.uv);
     let uv_dy = dpdy(v.uv);
+    let current_uv = clip_uv(v.current_clip);
+    // clip_uv is normalized screen position even under perspective interpolation.
+    // Take derivatives before divergent material branches; no resolution field is needed.
+    let pixel_uv = vec2f(dpdx(current_uv.x), dpdy(current_uv.y));
     var albedo = draw.base_color.rgb * albedo_texel(v.uv, max(abs(uv_dx), abs(uv_dy)), row.albedo);
     var n = normalize(v.normal);
     var roughness = draw.pbr_params.x;
     var coat = draw.pbr_params.zw;
     if (u32(draw.emissive_flags.w) & 1u) != 0u {
         let p = v.world.xz;
-        let scale = 175.0;
-        let weight = 1.0 - smoothstep(0.6, 2.0, scale * max(length(dx), length(dy)));
-        let grit = road_wave(p * scale);
-        let grad = vec2f(road_wave(p * scale + vec2f(0.12, 0.0)) - grit,
-                         road_wave(p * scale + vec2f(0.0, 0.12)) - grit);
+        let footprint = length(dx) + length(dy);
+        let coarse = road_noise(p * 0.12).x;
+        let fine = road_noise(p * 0.35 + vec2f(17.3, -8.1)).x;
+        let basin = 0.68 * coarse + 0.32 * fine;
         let wetness = clamp(PbrFrame[0].uniforms.sun_color_wetness.w, 0.0, 1.0);
-        let basin = 0.56 + 0.44 * road_wave(p * 0.37);
-        let puddle = smoothstep(0.43, 0.72, basin * wetness);
-        n = normalize(n - vec3f(grad.x, 0.0, grad.y) * (0.58 * weight * (1.0 - 0.90 * puddle)));
-        albedo *= (1.0 + 0.12 * grit * weight) * mix(1.0, 0.53, wetness);
-        roughness = mix(roughness, 0.16, 0.75 * wetness);
+        let local_wet = clamp(wetness * (0.55 + basin), 0.0, 1.0);
+        // Water fills low basins first; the default wetness already yields small mirror pools.
+        let puddle = smoothstep(0.34, 0.52, local_wet);
+        let stone = road_noise(p * 90.0);
+        let grit = road_noise(p * 175.0 + vec2f(4.7));
+        let stone_weight = 1.0 - smoothstep(0.35, 1.2, 90.0 * footprint);
+        let grit_weight = 1.0 - smoothstep(0.35, 1.2, 175.0 * footprint);
+        let slope = 0.16 * stone.yz * stone_weight + 0.09 * grit.yz * grit_weight;
+        let perturb = vec3f(slope.x, 0.0, slope.y);
+        n = normalize(n - (perturb - n * dot(n, perturb)) * (1.0 - puddle));
+        n = normalize(mix(n, vec3f(0.0, 1.0, 0.0), puddle));
+        // Opt-in bit 2: ribbon UV is (chainage/8m, lateral offset/8m).
+        // Generic asphalt hosts need not provide this parameterization.
+        var rubber = 0.0;
+        if (u32(draw.emissive_flags.w) & 4u) != 0u {
+            let lateral = v.uv.y * 8.0;
+            let line = 0.65 * sin(v.uv.x * 0.17) + 0.3 * sin(v.uv.x * 0.43);
+            rubber = (1.0 - smoothstep(0.55, 1.9, abs(lateral - line))) * (0.7 + 0.3 * fine);
+        }
+        albedo *= (1.0 + 0.10 * (stone.x - 0.5) * stone_weight) *
+            mix(1.0, 0.52, local_wet) * (1.0 - 0.22 * rubber);
+        roughness = mix(mix(roughness, 0.35, smoothstep(0.0, 0.3, local_wet)), 0.045, puddle);
         coat = mix(coat, vec2f(1.0, 0.045), puddle);
+    } else if (u32(draw.emissive_flags.w) & 8u) != 0u {
+        // Terrain detail is explicitly marked by the host, never applied to paint or glass.
+        let soil = road_noise(v.world.xz * 12.0);
+        let weight = 1.0 - smoothstep(0.35, 1.2, 12.0 * (length(dx) + length(dy)));
+        let perturb = vec3f(soil.y, 0.0, soil.z) * (0.12 * weight);
+        n = normalize(n - (perturb - n * dot(n, perturb)));
+        albedo *= 1.0 + 0.08 * (soil.x - 0.5) * weight;
     }
     var motion = vec2f(0.0);
     var previous_depth = 0.0;
     if v.previous_clip.w > 0.0 {
-        motion = clip_uv(v.previous_clip) - clip_uv(v.current_clip);
+        // Velocity excludes subpixel sampling motion. TAA restores the jitter delta only
+        // for history addressing, so stationary surfaces have zero motion speed.
+        motion = clip_uv(v.previous_clip) - current_uv - jitter_delta_pixels() * pixel_uv;
         previous_depth = log2(1.0 + v.previous_clip.w);
     }
     return GBuffer(vec4f(albedo, clamp(draw.pbr_params.y, 0.0, 1.0)),

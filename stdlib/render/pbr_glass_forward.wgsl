@@ -91,7 +91,21 @@ fn ggx(nv: f32, nl: f32, nh: f32, roughness: f32) -> f32 {
 
 // Single scattering in a finite atmosphere. The phase functions are Rayleigh and
 // Cornette-Shanks Mie; the Chapman-like air mass controls optical depth near the horizon.
-fn eval_sky(dir: vec3f, sun_dir: vec3f) -> vec3f {
+fn cloud_hash(p: vec2f) -> f32 {
+    let q = fract(vec3f(p.xyx) * 0.1031);
+    let r = q + dot(q, q.yzx + 33.33);
+    return fract((r.x + r.y) * r.z);
+}
+
+fn cloud_noise(p: vec2f) -> f32 {
+    let cell = floor(p);
+    let t = fract(p);
+    let u = t * t * (3.0 - 2.0 * t);
+    return mix(mix(cloud_hash(cell), cloud_hash(cell + vec2f(1.0, 0.0)), u.x),
+        mix(cloud_hash(cell + vec2f(0.0, 1.0)), cloud_hash(cell + vec2f(1.0)), u.x), u.y);
+}
+
+fn sky_radiance(dir: vec3f, sun_dir: vec3f, roughness: f32, disk_strength: f32) -> vec3f {
     let f = PbrFrame[0].uniforms;
     let mu = clamp(dot(dir, sun_dir), -1.0, 1.0);
     let y = max(dir.y, 0.0);
@@ -110,15 +124,42 @@ fn eval_sky(dir: vec3f, sun_dir: vec3f) -> vec3f {
     let daylight = max(f.sun_dir_intensity.w, 0.0) * max(f.sun_color_wetness.rgb, vec3f(0.0));
     let disc = smoothstep(0.999984, 0.999990, mu);
     let sky = 0.2 * gradient + scatter * (rayleigh * phase_r + mie * phase_m) * sun_transmit * daylight;
-    let ground = 0.12 * f.sky_horizon_pad.rgb;
-    return mix(ground, sky + disc * daylight * sun_transmit * 12.0, smoothstep(-0.14, 0.02, dir.y));
+    // Thin cirrus: three low-frequency octaves stretched along the prevailing wind.
+    let cloud_p = dir.xz / max(dir.y, 0.08) * vec2f(0.32, 0.85);
+    let cloud = 0.57 * cloud_noise(cloud_p) + 0.29 * cloud_noise(cloud_p * 2.03 + 7.1) +
+        0.14 * cloud_noise(cloud_p * 4.11 - 3.7);
+    let wisps = smoothstep(0.57, 0.78, cloud) * smoothstep(0.08, 0.35, dir.y);
+    let glow = pow(max(mu, 0.0), 12.0) * vec3f(0.28, 0.15, 0.065);
+    var color = sky + daylight * (glow + disk_strength * disc * sun_transmit * 12.0);
+    color = mix(color, color + 0.22 * f.sky_horizon_pad.rgb, wisps * (1.0 - 0.6 * roughness));
+
+    // Integer azimuth harmonics close the seam at +/-pi. Three canopy bands give
+    // distant blue-green haze, uneven hardwood crowns and a darker near treeline.
+    let az = atan2(dir.z, dir.x);
+    let blur = 0.0015 + 0.10 * roughness * roughness;
+    let far_height = 0.071 + 0.009 * sin(11.0 * az + 0.8) + 0.006 * sin(29.0 * az);
+    let mid_height = 0.043 + 0.016 * sin(17.0 * az) + 0.010 * sin(43.0 * az + 1.2);
+    let near_height = 0.014 + 0.011 * sin(23.0 * az + 2.1) + 0.007 * sin(61.0 * az);
+    let horizon_light = max(f.sky_horizon_pad.rgb, vec3f(0.0));
+    color = mix(color, vec3f(0.10, 0.16, 0.14) * horizon_light,
+        1.0 - smoothstep(far_height - blur, far_height + blur, dir.y));
+    color = mix(color, vec3f(0.045, 0.085, 0.049) * horizon_light,
+        1.0 - smoothstep(mid_height - blur, mid_height + blur, dir.y));
+    color = mix(color, vec3f(0.025, 0.048, 0.026) * horizon_light,
+        1.0 - smoothstep(near_height - blur, near_height + blur, dir.y));
+    let ground = vec3f(0.035, 0.039, 0.042) * horizon_light *
+        mix(1.0, 0.65, clamp(f.sun_color_wetness.w, 0.0, 1.0));
+    return mix(ground, color, smoothstep(-0.04 - blur, -0.02 + blur, dir.y));
+}
+
+fn eval_sky(dir: vec3f, sun_dir: vec3f) -> vec3f {
+    return sky_radiance(dir, sun_dir, 0.0, 1.0);
 }
 
 fn sky_reflection(dir: vec3f, sun_dir: vec3f, roughness: f32) -> vec3f {
-    // The GGX direct term accounts for the sun disk; keep the environment sample off it.
-    let off_disk = unit_or(dir + 0.008 * unit_or(dir - sun_dir, vec3f(1.0, 0.0, 0.0)), dir);
-    let broad = eval_sky(unit_or(dir + vec3f(0.0, 0.65, 0.0), dir), sun_dir);
-    return mix(eval_sky(off_disk, sun_dir), broad, roughness * roughness);
+    // The direct GGX term owns the solar disk; the environment retains its warm glow.
+    let broad = sky_radiance(unit_or(dir + vec3f(0.0, 0.65, 0.0), dir), sun_dir, 1.0, 0.0);
+    return mix(sky_radiance(dir, sun_dir, roughness, 0.0), broad, roughness * roughness);
 }
 
 fn ndc_uv(p: vec2f) -> vec2f { return p * vec2f(0.5, -0.5) + 0.5; }

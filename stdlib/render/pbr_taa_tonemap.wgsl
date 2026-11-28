@@ -73,6 +73,18 @@ fn previous_color(uv: vec2f, expected_depth: f32, size: vec2u) -> vec4f {
     return color;
 }
 
+// Opt-in via limits.w bit 1; bit 0 retains the sRGB attachment contract.
+// Values are in screen pixels (Y down), matching the host's NDC jitter sequence.
+fn jitter_delta_pixels() -> vec2f {
+    let flags = PbrFrame[0].limits.w;
+    if (flags & 2u) == 0u { return vec2f(0.0); }
+    let samples = array(vec2f(0.0), vec2f(-0.25, -1.0 / 6.0),
+        vec2f(0.25, 7.0 / 18.0), vec2f(-0.375, 1.0 / 18.0),
+        vec2f(0.125, -5.0 / 18.0), vec2f(-0.125, 5.0 / 18.0),
+        vec2f(0.375, -1.0 / 18.0), vec2f(-0.4375, -7.0 / 18.0));
+    return samples[(flags >> 5u) & 7u] - samples[(flags >> 2u) & 7u];
+}
+
 @fragment fn fs_temporal(@builtin(position) p: vec4f) -> @location(0) vec4f {
     let size = textureDimensions(HdrColor);
     let pixel = vec2i(p.xy);
@@ -92,7 +104,7 @@ fn previous_color(uv: vec2f, expected_depth: f32, size: vec2u) -> vec4f {
     }
 
     let motion = textureLoad(MotionVec, pixel, 0);
-    let prev_uv = uv + motion.xy;
+    let prev_uv = uv + motion.xy + jitter_delta_pixels() / vec2f(size);
     if motion.z <= 0.0 || any(prev_uv < vec2f(0.0)) || any(prev_uv >= vec2f(1.0)) {
         return current;
     }

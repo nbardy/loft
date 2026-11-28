@@ -49,7 +49,21 @@ fn ggx(nv: f32, nl: f32, nh: f32, roughness: f32) -> f32 {
 
 // Single scattering in a finite atmosphere. The phase functions are Rayleigh and
 // Cornette-Shanks Mie; the Chapman-like air mass controls optical depth near the horizon.
-fn eval_sky(dir: vec3f, sun_dir: vec3f) -> vec3f {
+fn cloud_hash(p: vec2f) -> f32 {
+    let q = fract(vec3f(p.xyx) * 0.1031);
+    let r = q + dot(q, q.yzx + 33.33);
+    return fract((r.x + r.y) * r.z);
+}
+
+fn cloud_noise(p: vec2f) -> f32 {
+    let cell = floor(p);
+    let t = fract(p);
+    let u = t * t * (3.0 - 2.0 * t);
+    return mix(mix(cloud_hash(cell), cloud_hash(cell + vec2f(1.0, 0.0)), u.x),
+        mix(cloud_hash(cell + vec2f(0.0, 1.0)), cloud_hash(cell + vec2f(1.0)), u.x), u.y);
+}
+
+fn sky_radiance(dir: vec3f, sun_dir: vec3f, roughness: f32, disk_strength: f32) -> vec3f {
     let f = PbrFrame[0].uniforms;
     let mu = clamp(dot(dir, sun_dir), -1.0, 1.0);
     let y = max(dir.y, 0.0);
@@ -68,15 +82,42 @@ fn eval_sky(dir: vec3f, sun_dir: vec3f) -> vec3f {
     let daylight = max(f.sun_dir_intensity.w, 0.0) * max(f.sun_color_wetness.rgb, vec3f(0.0));
     let disc = smoothstep(0.999984, 0.999990, mu);
     let sky = 0.2 * gradient + scatter * (rayleigh * phase_r + mie * phase_m) * sun_transmit * daylight;
-    let ground = 0.12 * f.sky_horizon_pad.rgb;
-    return mix(ground, sky + disc * daylight * sun_transmit * 12.0, smoothstep(-0.14, 0.02, dir.y));
+    // Thin cirrus: three low-frequency octaves stretched along the prevailing wind.
+    let cloud_p = dir.xz / max(dir.y, 0.08) * vec2f(0.32, 0.85);
+    let cloud = 0.57 * cloud_noise(cloud_p) + 0.29 * cloud_noise(cloud_p * 2.03 + 7.1) +
+        0.14 * cloud_noise(cloud_p * 4.11 - 3.7);
+    let wisps = smoothstep(0.57, 0.78, cloud) * smoothstep(0.08, 0.35, dir.y);
+    let glow = pow(max(mu, 0.0), 12.0) * vec3f(0.28, 0.15, 0.065);
+    var color = sky + daylight * (glow + disk_strength * disc * sun_transmit * 12.0);
+    color = mix(color, color + 0.22 * f.sky_horizon_pad.rgb, wisps * (1.0 - 0.6 * roughness));
+
+    // Integer azimuth harmonics close the seam at +/-pi. Three canopy bands give
+    // distant blue-green haze, uneven hardwood crowns and a darker near treeline.
+    let az = atan2(dir.z, dir.x);
+    let blur = 0.0015 + 0.10 * roughness * roughness;
+    let far_height = 0.071 + 0.009 * sin(11.0 * az + 0.8) + 0.006 * sin(29.0 * az);
+    let mid_height = 0.043 + 0.016 * sin(17.0 * az) + 0.010 * sin(43.0 * az + 1.2);
+    let near_height = 0.014 + 0.011 * sin(23.0 * az + 2.1) + 0.007 * sin(61.0 * az);
+    let horizon_light = max(f.sky_horizon_pad.rgb, vec3f(0.0));
+    color = mix(color, vec3f(0.10, 0.16, 0.14) * horizon_light,
+        1.0 - smoothstep(far_height - blur, far_height + blur, dir.y));
+    color = mix(color, vec3f(0.045, 0.085, 0.049) * horizon_light,
+        1.0 - smoothstep(mid_height - blur, mid_height + blur, dir.y));
+    color = mix(color, vec3f(0.025, 0.048, 0.026) * horizon_light,
+        1.0 - smoothstep(near_height - blur, near_height + blur, dir.y));
+    let ground = vec3f(0.035, 0.039, 0.042) * horizon_light *
+        mix(1.0, 0.65, clamp(f.sun_color_wetness.w, 0.0, 1.0));
+    return mix(ground, color, smoothstep(-0.04 - blur, -0.02 + blur, dir.y));
+}
+
+fn eval_sky(dir: vec3f, sun_dir: vec3f) -> vec3f {
+    return sky_radiance(dir, sun_dir, 0.0, 1.0);
 }
 
 fn sky_reflection(dir: vec3f, sun_dir: vec3f, roughness: f32) -> vec3f {
-    // The GGX direct term accounts for the sun disk; keep the environment sample off it.
-    let off_disk = unit_or(dir + 0.008 * unit_or(dir - sun_dir, vec3f(1.0, 0.0, 0.0)), dir);
-    let broad = eval_sky(unit_or(dir + vec3f(0.0, 0.65, 0.0), dir), sun_dir);
-    return mix(eval_sky(off_disk, sun_dir), broad, roughness * roughness);
+    // The direct GGX term owns the solar disk; the environment retains its warm glow.
+    let broad = sky_radiance(unit_or(dir + vec3f(0.0, 0.65, 0.0), dir), sun_dir, 1.0, 0.0);
+    return mix(sky_radiance(dir, sun_dir, roughness, 0.0), broad, roughness * roughness);
 }
 
 fn ndc_uv(p: vec2f) -> vec2f { return p * vec2f(0.5, -0.5) + 0.5; }
@@ -170,8 +211,8 @@ fn material_at(p: vec2i) -> Material {
         c.a, textureLoad(MotionVec, p, 0).w, c.rgb);
 }
 
-fn sun_visibility(world: vec3f, n: vec3f, sun_dir: vec3f) -> f32 {
-    let light = PbrFrame[0].light_view_proj * vec4f(world + n * 0.025, 1.0);
+fn sun_visibility(world: vec3f, n: vec3f, sun_dir: vec3f, pixel: vec2f) -> f32 {
+    let light = PbrFrame[0].light_view_proj * vec4f(world + n * 0.008, 1.0);
     if light.w <= 0.0 { return 1.0; }
     let ndc = light.xyz / light.w;
     let uv = ndc_uv(ndc.xy);
@@ -179,26 +220,49 @@ fn sun_visibility(world: vec3f, n: vec3f, sun_dir: vec3f) -> f32 {
         return 1.0;
     }
     let size = textureDimensions(PbrShadowMap);
-    let p = to_pixel(uv, size);
-    let bias = mix(0.00045, 0.00008, max(dot(n, sun_dir), 0.0));
+    let bias = mix(0.00010, 0.000025, max(dot(n, sun_dir), 0.0));
+    // Stable interleaved gradient noise rotates an equal-area Vogel disk per screen pixel.
+    let rotation = 2.0 * PI * fract(52.9829189 * fract(dot(pixel, vec2f(0.06711056, 0.00583715))));
     var light_sum = 0.0;
-    for (var y = -1; y <= 1; y++) {
-        for (var x = -1; x <= 1; x++) {
-            let tap = clamp(p + vec2i(x, y), vec2i(0), vec2i(size) - 1);
-            light_sum += select(0.0, 1.0, ndc.z - bias <= textureLoad(PbrShadowMap, tap, 0));
-        }
+    for (var i = 0u; i < 16u; i++) {
+        let radius = 1.75 * sqrt((f32(i) + 0.5) / 16.0);
+        let angle = rotation + f32(i) * 2.39996323;
+        let offset = radius * vec2f(cos(angle), sin(angle));
+        let tap = clamp(vec2i(floor(uv * vec2f(size) + offset)), vec2i(0), vec2i(size) - 1);
+        light_sum += select(0.0, 1.0, ndc.z - bias <= textureLoad(PbrShadowMap, tap, 0));
     }
-    return light_sum / 9.0;
+    let edge = smoothstep(0.88, 0.99, max(abs(ndc.x), abs(ndc.y)));
+    return mix(light_sum / 16.0, 1.0, edge);
 }
 
-fn direct_and_diffuse(m: Material, world: vec3f, v: vec3f, sun_dir: vec3f) -> vec3f {
+// Local hemisphere occlusion from actual neighbouring surfaces, independent of absolute
+// terrain elevation. It darkens cavities and ground contacts without a fake world-Y plane.
+fn ambient_visibility(world: vec3f, n: vec3f, pixel: vec2i) -> f32 {
+    let size = textureDimensions(SceneDepth);
+    let offsets = array(vec2i(3, 0), vec2i(-3, 0), vec2i(0, 3), vec2i(0, -3),
+        vec2i(7, 7), vec2i(-7, 7), vec2i(7, -7), vec2i(-7, -7));
+    var occlusion = 0.0;
+    for (var i = 0u; i < 8u; i++) {
+        let q = clamp(pixel + offsets[i], vec2i(0), vec2i(size) - 1);
+        let z = textureLoad(SceneDepth, q, 0);
+        if z < 1.0 {
+            let delta = world_at((vec2f(q) + 0.5) / vec2f(size), z) - world;
+            let r = length(delta);
+            occlusion += smoothstep(0.025, 0.15, dot(n, delta)) *
+                (1.0 - smoothstep(0.15, 0.85, r));
+        }
+    }
+    return 1.0 - 0.18 * occlusion / 8.0;
+}
+
+fn direct_and_diffuse(m: Material, world: vec3f, v: vec3f, sun_dir: vec3f, pixel: vec2f, ao: f32) -> vec3f {
     let f = PbrFrame[0].uniforms;
     let nv = max(dot(m.n, v), 1e-4);
     let nl = max(dot(m.n, sun_dir), 0.0);
     let fc_view = m.coat * schlick(nv, vec3f(0.04)).x;
     let diffuse = m.albedo * (1.0 - m.metal) * (1.0 - m.f0);
     let ambient = diffuse * mix(f.sky_horizon_pad.rgb, f.sky_zenith_exposure.rgb, 0.5 + 0.5 * m.n.y);
-    var color = m.emission + ambient * ((1.0 - fc_view) / PI);
+    var color = m.emission + ambient * (ao * (1.0 - fc_view) / PI);
     if nl > 0.0 && f.sun_dir_intensity.w > 0.0 {
         let h = unit_or(sun_dir + v, m.n);
         let nh = clamp(dot(m.n, h), 0.0, 1.0);
@@ -209,7 +273,7 @@ fn direct_and_diffuse(m: Material, world: vec3f, v: vec3f, sun_dir: vec3f) -> ve
             fresnel * ggx(nv, nl, nh, max(m.roughness, 0.058));
         let layered = base * (1.0 - fc) + fc * ggx(nv, nl, nh, max(m.coat_roughness, 0.058));
         color += layered * f.sun_color_wetness.rgb * (f.sun_dir_intensity.w * nl *
-            sun_visibility(world, m.n, sun_dir));
+            sun_visibility(world, m.n, sun_dir, pixel));
     }
     return color;
 }
@@ -227,7 +291,7 @@ fn trace_reflection(world_pos: vec3f, refl_dir: vec3f, roughness: f32) -> vec3f 
     // Evaluate reflected hit color from its G-buffer. This avoids feeding the current resolve back into SSR.
     let m = material_at(p);
     let facing = smoothstep(0.02, 0.25, dot(m.n, -refl_dir));
-    return mix(sky, direct_and_diffuse(m, hit_world, -refl_dir, sun_dir), hit.z * facing);
+    return mix(sky, direct_and_diffuse(m, hit_world, -refl_dir, sun_dir, vec2f(p) + 0.5, 1.0), hit.z * facing);
 }
 
 @vertex fn vs_screen(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
@@ -261,12 +325,16 @@ struct LitColor {
         let roughness = mix(m.roughness, min(m.roughness, m.coat_roughness), smoothstep(0.0, 0.4, m.coat));
         let reflected = trace_reflection(world + m.n * 0.045, dir, roughness);
         let grazing = 0.18 * (1.0 - nv) * (1.0 - m.roughness);
-        let base_f = schlick(nv, m.f0) * (1.0 + grazing) * (1.0 - 0.45 * m.roughness);
+        // The grazing compensation must never create reflectance above one.
+        let base_f = clamp(schlick(nv, m.f0) * (1.0 + grazing) * (1.0 - 0.45 * m.roughness),
+            vec3f(0.0), vec3f(1.0));
         let coat_f = m.coat * schlick(nv, vec3f(0.04)).x;
         let base_reflect = mix(reflected, sky_reflection(dir, sun_dir, m.roughness),
             clamp((m.roughness - roughness) * 1.5, 0.0, 1.0));
-        radiance = direct_and_diffuse(m, world, v, sun_dir) +
-            (1.0 - coat_f) * base_f * base_reflect + coat_f * reflected;
+        let ao = ambient_visibility(world, m.n, pixel);
+        let specular_ao = mix(ao, 1.0, 1.0 - m.roughness);
+        radiance = direct_and_diffuse(m, world, v, sun_dir, p.xy, ao) +
+            specular_ao * ((1.0 - coat_f) * base_f * base_reflect + coat_f * reflected);
     }
     let color = vec4f(clamp(radiance, vec3f(0.0), vec3f(65000.0)), 0.0);
     return LitColor(color, color);
