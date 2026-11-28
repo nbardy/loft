@@ -1,14 +1,13 @@
-//! Reusable host algorithms. GPU table ownership and command encoding stay
-//! with the backend.
-pub mod params;
-pub mod events;
-pub mod inputs;
-pub mod pick;
-pub mod stepping;
+//! Reusable host algorithms. GPU table ownership and command encoding stay with the backend.
 pub mod bundle;
 pub mod error;
+pub mod events;
 pub mod frame;
+pub mod inputs;
 pub mod mips;
+pub mod params;
+pub mod pick;
+pub mod stepping;
 
 /// Run `prepare` on its own thread; the runner keeps threads out of its own crate.
 #[cfg(not(target_arch = "wasm32"))]

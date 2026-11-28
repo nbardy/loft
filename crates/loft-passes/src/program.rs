@@ -8,22 +8,12 @@ use std::collections::BTreeMap;
 pub struct ExpressionOrigin { pub function: usize, pub expression: usize, pub span: (String, usize, usize) }
 
 pub struct ShaderModule {
-    pub origins: Vec<ExpressionOrigin>,
-    pub name: String,
-    pub wgsl: String,
-    pub span: Option<(String, usize, usize)>,
-    pub naga: naga::Module,
+    pub origins: Vec<ExpressionOrigin>, pub name: String, pub wgsl: String,
+    pub span: Option<(String, usize, usize)>, pub naga: naga::Module,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct Orbit {
-    pub at: [f32; 3],
-    pub radius: f32,
-    pub height: f32,
-    pub period: f32,
-    pub fov: f32,
-    pub fixed_eye: Option<[f32; 3]>,
-}
+pub struct Orbit { pub at: [f32; 3], pub radius: f32, pub height: f32, pub period: f32, pub fov: f32, pub fixed_eye: Option<[f32; 3]> }
 
 impl Orbit {
     pub fn eye(&self, t: f32) -> [f32; 3] {
@@ -35,13 +25,7 @@ impl Orbit {
 
 /// The frame's passes in schedule order; one variant per pass kind, one handler each in the runner.
 #[derive(Clone, PartialEq, serde::Serialize)]
-pub enum Pass {
-    Vis(Vec<u32>),
-    Shadow(Vec<u32>),
-    Shade(Vec<u32>),
-    Authored(AuthoredPass),
-    Path(usize),
-}
+pub enum Pass { Vis(Vec<u32>), Shadow(Vec<u32>), Shade(Vec<u32>), Authored(AuthoredPass), Path(usize) }
 
 impl Pass {
     /// Whether the pass draws to the swapchain.
@@ -70,10 +54,7 @@ impl std::fmt::Debug for Pass {
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct AuthoredPass {
-    pub label: String,
-    pub module: usize,
-    pub run: AuthoredRun,
-    pub bindings: Vec<(u32, u32, FrameView)>,
+    pub label: String, pub module: usize, pub run: AuthoredRun, pub bindings: Vec<(u32, u32, FrameView)>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub named_bindings: Vec<(u32, u32, String)>,
     #[serde(skip)]
@@ -83,29 +64,14 @@ pub struct AuthoredPass {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum AuthoredRun {
     Compute { entry: String, extent: Extent },
-    FullScreen {
-        vertex: String,
-        fragment: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        targets: Option<DrawTargets>,
-    },
+    FullScreen { vertex: String, fragment: String, #[serde(skip_serializing_if = "Option::is_none")] targets: Option<DrawTargets> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
-pub struct DrawTargets {
-    pub colors: Vec<String>,
-    pub depth: Option<String>,
-    #[serde(skip)]
-    pub raster: Option<(CullMode, BlendMode)>,
-}
+pub struct DrawTargets { pub colors: Vec<String>, pub depth: Option<String>, #[serde(skip)] pub raster: Option<(CullMode, BlendMode)> }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
-pub enum Extent {
-    Groups([u32; 3]),
-    Instances { width: u32 },
-    Pixels { tile: [u32; 2] },
-    Target { name: String, tile: [u32; 2] },
-}
+pub enum Extent { Groups([u32; 3]), Instances { width: u32 }, Pixels { tile: [u32; 2] }, Target { name: String, tile: [u32; 2] } }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum FrameView { Instances, KindBases, DrawArgs, Visible, Visibility, HdrStore, HdrSample, ShadeArgs, Tiles }
@@ -136,44 +102,23 @@ impl FrameView {
 pub enum StepClock { #[default] Dirty, Load }
 
 #[derive(Debug)]
-pub struct MotionSample {
-    pub kind: String,
-    pub fields: Vec<(String, Vec<f32>)>,
-    pub checks: Vec<(String, Vec<[f32; 2]>)>,
-}
+pub struct MotionSample { pub kind: String, pub fields: Vec<(String, Vec<f32>)>, pub checks: Vec<(String, Vec<[f32; 2]>)> }
 
 /// Compiler-owned endpoint balls in world space, indexed by the native kind module.
 pub type SegmentRows = BTreeMap<u32, Vec<[[f32; 4]; 2]>>;
 
 pub struct Program {
-    pub segments: SegmentRows,
-    pub bakes: Vec<crate::bake_tex::Bake>,
-    pub path: Option<crate::emit::paths::PathTrace>,
-    pub dispatches: Vec<Dispatch>,
-    pub modules: Vec<ShaderModule>,
-    pub kinds: Vec<KindTable>,
-    pub instances: Vec<Instance>,
-    pub camera: Orbit,
-    pub sun: [f32; 3],
-    pub params: Vec<f32>,
-    pub param_ranges: Vec<(String, Option<[f32; 2]>)>,
-    pub shadow_size: u32,
-    pub luts: Vec<f32>,
-    pub passes: Vec<Pass>,
-    pub shadow_clock: StepClock,
+    pub segments: SegmentRows, pub bakes: Vec<crate::bake_tex::Bake>, pub path: Option<crate::emit::paths::PathTrace>,
+    pub dispatches: Vec<Dispatch>, pub modules: Vec<ShaderModule>, pub kinds: Vec<KindTable>,
+    pub instances: Vec<Instance>, pub camera: Orbit, pub sun: [f32; 3], pub params: Vec<f32>,
+    pub param_ranges: Vec<(String, Option<[f32; 2]>)>, pub shadow_size: u32, pub luts: Vec<f32>,
+    pub passes: Vec<Pass>, pub shadow_clock: StepClock,
 }
 
 impl Program {
     /// The four words shared by culling, drawing and the GPU twin for each kind.
     pub fn kind_words(&self) -> impl Iterator<Item = [u32; 4]> + '_ {
-        self.kinds.iter().enumerate().scan(0, |base, (id, kind)| {
-            let start = *base;
-            *base += kind.n_rows;
-            Some([id as u32, start, kind.n_rows, 0])
-        })
+        self.kinds.iter().enumerate().scan(0, |base, (id, kind)| { let start = *base; *base += kind.n_rows; Some([id as u32, start, kind.n_rows, 0]) })
     }
-
-    pub fn module_named(&self, name: &str) -> Option<usize> {
-        self.modules.iter().position(|m| m.name == name)
-    }
+    pub fn module_named(&self, name: &str) -> Option<usize> { self.modules.iter().position(|m| m.name == name) }
 }

@@ -1,6 +1,4 @@
 //! Layer 2 of the meta engine: every pass from source to `Program`, one module per pass.
-//!   parse -> index -> check -> lower the schedule -> stage 0 (rows) -> derive (bounds, L) -> emit -> naga validate
-
 mod authored_compute;
 mod cache;
 mod frame_pass;
@@ -26,6 +24,8 @@ use loft_parse::ast::*;
 use source::Graph;
 use std::{collections::{BTreeMap, HashSet}, path::Path};
 
+pub(crate) fn fail<T>(code: Code, span: Span, msg: impl Into<String>, fix: impl Into<String>) -> Res<T> { Err(Diag::new(code, span, msg, fix)) }
+
 const CERTIFIED_SDF: [(&str, &str); 6] = [
     ("box_sdf", "103768bf7d29ffc6232109015b9f5dc3419951aeba89bac263e4b8bbf2c22035"),
     ("capsule", "d5969ede3cb6b897e19919fe25668130e063e5649a1287d6e2480e5e0113e261"),
@@ -35,29 +35,21 @@ const CERTIFIED_SDF: [(&str, &str); 6] = [
     ("ssub", "0c3786ccda1d02f6cd30c6fca3cfb2645161b4365f2208a09f953edf00650697"),
 ];
 
-/// Parse every file, then generate the derivative fns `diff` asked for (one more module at the end).
 pub fn parse_all(src: &Graph) -> Res<Vec<Module>> {
     let (mut modules, mut next) = src.parsed()?;
     let certified = {
-        let p = Prog::index(&modules)?;
-        let mut set = HashSet::new();
-        for (name, hash) in CERTIFIED_SDF {
-            if let Some(f) = p.fns.get(name) && cache::certificate(&p, f)? == hash { set.insert(f.name.span); }
-        }
+        let (p, mut set) = (Prog::index(&modules)?, HashSet::new());
+        for (name, hash) in CERTIFIED_SDF { if let Some(f) = p.fns.get(name) && cache::certificate(&p, f)? == hash { set.insert(f.name.span); } }
         set
     };
-    for item in modules.iter_mut().flat_map(|m| &mut m.items) {
-        let Item::Fn(f) = item else { continue };
+    for f in modules.iter_mut().flat_map(|m| &mut m.items).filter_map(|it| if let Item::Fn(f) = it { Some(f) } else { None }) {
         let sp = f.name.span;
         if !certified.contains(&sp) { continue; }
         let mut expr = |kind| { let id = next; next += 1; Expr { id, span: sp, kind } };
         let ax = match f.name.name.as_str() {
             "sphere" | "round_box" | "box_sdf" => expr(ExprKind::Name("v".into())),
             "capsule" => expr(ExprKind::Name("p".into())),
-            "smin" | "ssub" => {
-                let args = ["a", "b"].map(|n| Arg { name: None, value: expr(ExprKind::Name(n.into())) }).to_vec();
-                expr(ExprKind::Call { callee: Ident { name: "max".into(), span: sp }, args })
-            }
+            "smin" | "ssub" => { let args = ["a", "b"].map(|n| Arg { name: None, value: expr(ExprKind::Name(n.into())) }).to_vec(); expr(ExprKind::Call { callee: Ident { name: "max".into(), span: sp }, args }) }
             _ => unreachable!("known certified function"),
         };
         f.attrs.push(Attr { name: Ident { name: "lipschitz".into(), span: sp }, args: vec![ax] });
@@ -67,10 +59,8 @@ pub fn parse_all(src: &Graph) -> Res<Vec<Module>> {
     Ok(modules)
 }
 
-/// The GPU passes in dependency order; `find_shadow_map` is optional, between the vis bundle and classification.
 pub const GPU_ORDER: [&str; 6] = ["cull_indirect", "render_bundle", "find_shadow_map", "tile_classify", "shade_tiles", "tonemap_aces"];
 
-/// Front end only: parse, index, check. For `loft check` and the error tests.
 pub fn front(src: &Graph) -> Res<(Vec<Module>, Vec<Ty>)> {
     let (mut modules, mut types) = (parse_all(src)?, vec![]);
     check_modules(&mut modules, &mut types)?;
@@ -80,111 +70,58 @@ pub fn front(src: &Graph) -> Res<(Vec<Module>, Vec<Ty>)> {
 
 fn check_modules(modules: &mut [Module], types: &mut Vec<Ty>) -> Res<Option<Span>> {
     let mut effects = check::check(&Prog::index(modules)?, types)?;
-    for item in modules.iter_mut().flat_map(|m| &mut m.items) {
-        if let Item::Kernel(k) = item { k.writes = effects.kernels.remove(&k.f.name.name).expect("checked kernel"); }
-    }
+    for item in modules.iter_mut().flat_map(|m| &mut m.items) { if let Item::Kernel(k) = item { k.writes = effects.kernels.remove(&k.f.name.name).expect("checked kernel"); } }
     Ok(effects.pending_lowering)
 }
 
-/// Per drawn kind: rows, distinct shapes (one bound derivation each) and the derived L range.
 pub struct KindReport {
-    pub name: String,
-    pub proof: GeometryProof,
-    pub rows: usize,
-    pub shapes: usize,
-    pub l_min: f64,
-    pub l_max: f64,
-    pub evals: u64,
-    pub cache_hits: usize,
-    pub guard_words: std::ops::Range<usize>,
-    pub derive_s: f64,
-    pub draw: Draw,
+    pub name: String, pub proof: GeometryProof, pub rows: usize, pub shapes: usize, pub l_min: f64, pub l_max: f64,
+    pub evals: u64, pub cache_hits: usize, pub guard_words: std::ops::Range<usize>, pub derive_s: f64, pub draw: Draw,
 }
+pub struct Report { pub kinds: Vec<KindReport>, pub ms: Vec<(&'static str, f64)> }
 
-pub struct Report {
-    pub kinds: Vec<KindReport>,
-    pub ms: Vec<(&'static str, f64)>,
-}
-
-/// What survives compilation for the gates: the source, types, scans and stage-0 tables, so any query runs on the CPU.
 pub struct Compiled {
-    pub modules: Vec<Module>,
-    pub types: Vec<Ty>,
-    pub tables: Tables,
-    pub luts: Vec<eval::Lut>,
-    pub drawn: Vec<(usize, String)>,
-    pub meshes: Vec<gltf::Mesh>,
-    pub compute: AuthoredCompute,
+    pub modules: Vec<Module>, pub types: Vec<Ty>, pub tables: Tables, pub luts: Vec<eval::Lut>,
+    pub drawn: Vec<(usize, String)>, pub meshes: Vec<gltf::Mesh>, pub compute: AuthoredCompute,
 }
 
-/// Source-authored compute declarations and their placement among frame passes.
 #[derive(Default)]
 pub struct AuthoredCompute {
-    standalone: bool,
-    positions: Vec<usize>,
-    pub bundle: loft_ir::Bundle,
-    pub tables: BTreeMap<String, loft_ir::TableId>,
-    pub determinism: BTreeMap<loft_ir::TableId, Determinism>,
-    pub truth: BTreeMap<String, loft_ir::Verdict>,
-    pub tiers: BTreeMap<String, Determinism>,
-    producers: BTreeMap<loft_ir::TableId, Span>,
+    standalone: bool, positions: Vec<usize>, pub bundle: loft_ir::Bundle, pub tables: BTreeMap<String, loft_ir::TableId>,
+    pub determinism: BTreeMap<loft_ir::TableId, Determinism>, pub truth: BTreeMap<String, loft_ir::Verdict>,
+    pub tiers: BTreeMap<String, Determinism>, producers: BTreeMap<loft_ir::TableId, Span>,
 }
 
-pub struct CpuQuery {
-    pub trace: f32,
-    pub visible: f32,
-    pub material: [f32; 3],
-    pub surf_p: [f32; 3],
-    pub surf_n: [f32; 3],
-}
+pub struct CpuQuery { pub trace: f32, pub visible: f32, pub material: [f32; 3], pub surf_p: [f32; 3], pub surf_n: [f32; 3] }
 
-/// Rotate a vector by the rotational component of a rigid transform.
-pub fn rot(r: &eval::Rigid, v: [f32; 3]) -> [f32; 3] {
-    [0, 1, 2].map(|i| r.r[i][0] * v[0] + r.r[i][1] * v[1] + r.r[i][2] * v[2])
-}
-fn transform_point(r: &eval::Rigid, p: [f32; 3]) -> [f32; 3] {
-    let p = rot(r, p);
-    [0, 1, 2].map(|i| p[i] + r.t[i])
-}
+pub fn rot(r: &eval::Rigid, v: [f32; 3]) -> [f32; 3] { [0, 1, 2].map(|i| r.r[i][0] * v[0] + r.r[i][1] * v[1] + r.r[i][2] * v[2]) }
+fn transform_point(r: &eval::Rigid, p: [f32; 3]) -> [f32; 3] { let p = rot(r, p); [0, 1, 2].map(|i| p[i] + r.t[i]) }
 fn twin_light(n: [f32; 3]) -> [f32; 3] {
     let a = unit(TWIN_LIGHT);
     let t = unit([n[1] * a[2] - n[2] * a[1], n[2] * a[0] - n[0] * a[2], n[0] * a[1] - n[1] * a[0]]);
     [0, 1, 2].map(|i| n[i] * 0.5 + t[i] * 0.866_025_4)
 }
 fn v3<S: eval::Scalar>(x: [f32; 3]) -> Val<S> { Val::V(x.iter().map(|c| S::c(f64::from(*c))).collect(), 0.0) }
-fn of_v3(v: Val<f32>) -> [f32; 3] {
-    let Val::V(c, _) = v else { unreachable!("a vec3, got {v:?}") };
-    [c[0], c[1], c[2]]
-}
+fn of_v3(v: Val<f32>) -> [f32; 3] { let Val::V(c, _) = v else { unreachable!("a vec3, got {v:?}") }; [c[0], c[1], c[2]] }
 
 fn param_range<'a, T>(range: &'a RowRange, mut number: impl FnMut(&'a Expr) -> Result<f32, T>) -> Result<[f32; 2], T> {
-    let lo = number(&range.lo)?;
-    let hi = range.hi.as_ref().map_or(Ok(f32::MAX), number)?;
+    let (lo, hi) = (number(&range.lo)?, range.hi.as_ref().map_or(Ok(f32::MAX), number)?);
     Ok([if range.strict { lo.next_up() } else { lo }, hi])
 }
 
 fn reflect_params(prog: &Prog<'_>, types: &[Ty]) -> Res<Vec<(String, Option<[f32; 2]>)>> {
     let mut eval: Eval<f32> = Eval::new(prog, types, vec![], &[]);
-    prog.continuous_params().map(|(name, decl)| {
-        let range = decl.range.as_ref().map(|r| param_range(r, |e|
-            as_f32(eval::concrete(&eval.module_expr(e)?, e.span)?, e.span))).transpose()?;
-        Ok((name.to_owned(), range))
-    }).collect()
+    prog.continuous_params().map(|(name, decl)| Ok((name.to_owned(), decl.range.as_ref().map(|r| param_range(r, |e| as_f32(eval::concrete(&eval.module_expr(e)?, e.span)?, e.span))).transpose()?))).collect()
 }
 
 impl Compiled {
     pub fn prog(&self) -> Prog<'_> { Prog::index(&self.modules).expect("indexed once already") }
 
     pub fn cpu_query(&self, kind_id: usize, row: usize, p: [f32; 3], rd: [f32; 3]) -> Res<CpuQuery> {
-        let prog = self.prog();
-        let (table, name) = &self.drawn[kind_id];
-        let k = prog.kinds[name.as_str()];
-        let mut ev: Eval<f32> = Eval::new(&prog, &self.types, self.tables.clone(), &[]);
+        let (prog, (table, name)) = (self.prog(), &self.drawn[kind_id]);
+        let (k, mut ev) = (prog.kinds[name.as_str()], Eval::<f32>::new(&prog, &self.types, self.tables.clone(), &[]));
         ev.luts = &self.luts;
-        let pose = pose_field(k).map_or_else(|| eval::Rigid::yaw([0.0; 3], 0.0), |i| {
-            let RowVal::X(pose) = self.tables[*table][row][i] else { unreachable!("checked pose") };
-            pose
-        });
+        let pose = pose_field(k).map_or_else(|| eval::Rigid::yaw([0.0; 3], 0.0), |i| { let RowVal::X(pose) = self.tables[*table][row][i] else { unreachable!("checked pose") }; pose });
         let (to_local, me, sp) = (pose.inv(), Val::Row(*table, row), Span::default());
         let f32_of = |v: Val<f32>| { let Val::S(s) = v else { unreachable!("query returns f32, got {v:?}") }; s };
         let mut out = CpuQuery { trace: 0.0, visible: 0.0, material: [0.0; 3], surf_p: [0.0; 3], surf_n: [0.0; 3] };
@@ -192,8 +129,7 @@ impl Compiled {
             let RowVal::U(asset) = self.tables[*table][row][1] else { unreachable!("checked asset") };
             let (mesh, n) = (&self.meshes[asset as usize], unit(rd));
             out.visible = mesh.hit(transform_point(&to_local, p), unit(rot(&to_local, rd)));
-            let b = Val::Bsdf(vec![eval::Layer::Lobe(prog.linked(k.name.span, "ggx")?.into(),
-                vec![v3(mesh.color), Val::S(mesh.roughness), Val::S(mesh.metal)])]);
+            let b = Val::Bsdf(vec![eval::Layer::Lobe(prog.linked(k.name.span, "ggx")?.into(), vec![v3(mesh.color), Val::S(mesh.roughness), Val::S(mesh.metal)])]);
             out.material = of_v3(ev.eval_bsdf(&b, &v3(n), &v3(n), &v3(twin_light(n)), sp)?);
             return Ok(out);
         }
@@ -204,56 +140,40 @@ impl Compiled {
                 let (du, dv) = match k.proof {
                     GeometryProof::Required => {
                         let jvp = k.fns.iter().find(|f| f.name.name == "surface__jvp").expect("generated");
-                        let du = of_v3(ev.call_fn(jvp, vec![me.clone(), u.clone(), v.clone(), Val::S(1.0), Val::S(0.0)], sp)?);
-                        let dv = of_v3(ev.call_fn(jvp, vec![me.clone(), u, v, Val::S(0.0), Val::S(1.0)], sp)?);
-                        (du, dv)
+                        (of_v3(ev.call_fn(jvp, vec![me.clone(), u.clone(), v.clone(), Val::S(1.0), Val::S(0.0)], sp)?), of_v3(ev.call_fn(jvp, vec![me.clone(), u, v, Val::S(0.0), Val::S(1.0)], sp)?))
                     }
                     GeometryProof::Unproved(_) => {
-                        let mut tap = |dx: f32, dy: f32| ev.call_fn(surf, vec![me.clone(),
-                            Val::S(p[0] + dx * FINITE_DIFF_STEP), Val::S(p[1] + dy * FINITE_DIFF_STEP)], sp).map(of_v3);
+                        let mut tap = |dx: f32, dy: f32| ev.call_fn(surf, vec![me.clone(), Val::S(p[0] + dx * FINITE_DIFF_STEP), Val::S(p[1] + dy * FINITE_DIFF_STEP)], sp).map(of_v3);
                         let [a, b, c, d] = [tap(-1., -1.)?, tap(1., -1.)?, tap(-1., 1.)?, tap(1., 1.)?];
                         ([0, 1, 2].map(|i| (b[i] - a[i]) + (d[i] - c[i])), [0, 1, 2].map(|i| (c[i] - a[i]) + (d[i] - b[i])))
                     }
                 };
                 let n = unit([du[1] * dv[2] - du[2] * dv[1], du[2] * dv[0] - du[0] * dv[2], du[0] * dv[1] - du[1] * dv[0]]);
-                out.surf_p = transform_point(&pose, at);
-                out.surf_n = rot(&pose, n);
+                (out.surf_p, out.surf_n) = (transform_point(&pose, at), rot(&pose, n));
                 (at, n, out.surf_n, Some([p[0], p[1]]))
             }
             None => {
                 let (pl, dl) = (transform_point(&to_local, p), unit(rot(&to_local, rd)));
                 out.trace = f32_of(ev.call_fn(k.query(QueryKind::Trace).expect("checked"), vec![me.clone(), v3(pl)], sp)?);
-                if let Some(f) = k.query(QueryKind::Visible) {
-                    out.visible = f32_of(ev.call_fn(f, vec![me.clone(), v3(pl), v3(dl)], sp)?);
-                }
+                if let Some(f) = k.query(QueryKind::Visible) { out.visible = f32_of(ev.call_fn(f, vec![me.clone(), v3(pl), v3(dl)], sp)?); }
                 (pl, dl, unit(rd), None)
             }
         };
         let mut args = vec![me, v3(pl), v3(nl)];
         if let Some(uv) = uv { args.push(Val::V(uv.to_vec(), 0.0)); }
         let b = ev.call_fn(k.query(QueryKind::Material).expect("checked"), args, sp)?;
-        let lit = of_v3(ev.eval_bsdf(&b, &v3(nw), &v3(nw), &v3(twin_light(nw)), sp)?);
-        let glow = of_v3(ev.eval_bsdf(&b, &v3(nw), &v3(nw), &v3([0.0; 3]), sp)?);
+        let (lit, glow) = (of_v3(ev.eval_bsdf(&b, &v3(nw), &v3(nw), &v3(twin_light(nw)), sp)?), of_v3(ev.eval_bsdf(&b, &v3(nw), &v3(nw), &v3([0.0; 3]), sp)?));
         out.material = [0, 1, 2].map(|i| lit[i] + glow[i]);
         Ok(out)
     }
 }
 
-fn named_arg<'e>(pd: &'e PassDecl, name: &str) -> Option<&'e Expr> {
-    pd.args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == name)).map(|a| &a.value)
-}
+fn named_arg<'e>(pd: &'e PassDecl, name: &str) -> Option<&'e Expr> { pd.args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == name)).map(|a| &a.value) }
+fn arg<'e>(pd: &'e PassDecl, name: &str) -> Res<&'e Expr> { named_arg(pd, name).ok_or_else(|| Diag::new(Code::E520, pd.verb.span, format!("`{}` needs `{name}: ...`", pd.verb.name), format!("add `{name}: ...`"))) }
 
-fn arg<'e>(pd: &'e PassDecl, name: &str) -> Res<&'e Expr> {
-    named_arg(pd, name).ok_or_else(|| Diag::new(Code::E520, pd.verb.span, format!("`{}` needs `{name}: ...`", pd.verb.name), format!("add `{name}: ...`")))
-}
-
-/// Expand the implicit kind groups where the source linker supplies a schedule.
 fn kinds_named<'a>(p: &Prog<'a>, name: &str) -> Option<Vec<&'a str>> {
     if p.schedule.is_some_and(|s| s.implicit) && matches!(name, "Drawables" | "Casters") {
-        return Some(p.kind_order.iter().copied().filter(|k| {
-            let kind = p.kinds[k];
-            (!kind.queries.is_empty() || *k == "Mesh") && (name == "Drawables" || pose_field(kind).is_some())
-        }).collect());
+        return Some(p.kind_order.iter().copied().filter(|k| { let kind = p.kinds[k]; (!kind.queries.is_empty() || *k == "Mesh") && (name == "Drawables" || pose_field(kind).is_some()) }).collect());
     }
     p.kinds.get_key_value(name).map(|(&kind, _)| vec![kind])
 }
@@ -261,9 +181,7 @@ fn kinds_named<'a>(p: &Prog<'a>, name: &str) -> Option<Vec<&'a str>> {
 fn kind_args<'a, 'e>(p: &Prog<'a>, args: impl Iterator<Item = &'e Expr>) -> Res<Vec<&'a str>> {
     let mut kinds = vec![];
     for arg in args {
-        let ExprKind::Name(name) = &arg.kind else {
-            return Err(Diag::new(Code::E011, arg.span, "expected kind name", "name a declared drawable kind"));
-        };
+        let ExprKind::Name(name) = &arg.kind else { return fail(Code::E011, arg.span, "expected kind name", "name a declared drawable kind"); };
         kinds.extend(kinds_named(p, name).ok_or_else(|| Diag::new(Code::E011, arg.span, format!("unknown kind {name}"), "name a declared drawable kind"))?);
     }
     Ok(kinds)
@@ -271,78 +189,41 @@ fn kind_args<'a, 'e>(p: &Prog<'a>, args: impl Iterator<Item = &'e Expr>) -> Res<
 
 fn fn_name_arg<'e>(p: &Prog, pd: &'e PassDecl, name: &str) -> Res<&'e str> {
     let e = arg(pd, name)?;
-    let ExprKind::Name(n) = &e.kind else {
-        return Err(Diag::new(Code::E011, e.span, format!("`{name}:` names a library fn"), "write the fn's name, e.g. `sky: sky_color`"));
-    };
-    if !p.fns.contains_key(n.as_str()) {
-        return Err(Diag::new(Code::E011, e.span, format!("`{n}` is not declared or imported in this file"),
-            format!("import it from the catalog module that lists it, e.g. `use stdlib::integrators::direct::{{{n}}}`")));
-    }
+    let ExprKind::Name(n) = &e.kind else { return fail(Code::E011, e.span, format!("`{name}:` names a library fn"), "write the fn's name, e.g. `sky: sky_color`"); };
+    if !p.fns.contains_key(n.as_str()) { return fail(Code::E011, e.span, format!("`{n}` is not declared or imported in this file"), format!("import it from the catalog module that lists it, e.g. `use stdlib::integrators::direct::{{{n}}}`")); }
     Ok(n)
 }
 
 fn require_schedule_fn(p: &Prog, types: &mut Vec<Ty>, name: &str, span: Span, (params, output): (&[Ty], Ty), help: &str) -> Res<()> {
-    let f = p.fns[name];
-    let checker = check::Ck::new(p, types);
-    let actual = schedule_params(&checker, f)?;
-    let ret = f.ret.as_ref().map(|ty| checker.resolve(ty, true)).transpose()?;
-    if f.comptime || !actual.iter().map(Option::as_ref).eq(params.iter().map(Some)) || ret != Some(output) {
-        return Err(Diag::new(Code::E003, span, format!("invalid schedule callback signature for {name}"), help));
+    let (f, checker) = (p.fns[name], check::Ck::new(p, types));
+    if f.comptime || !schedule_params(&checker, f)?.iter().map(Option::as_ref).eq(params.iter().map(Some)) || f.ret.as_ref().map(|ty| checker.resolve(ty, true)).transpose()? != Some(output) {
+        return fail(Code::E003, span, format!("invalid schedule callback signature for {name}"), help);
     }
     Ok(())
 }
 
-fn schedule_params(checker: &check::Ck<'_, '_>, f: &FnDecl) -> Res<Vec<Option<Ty>>> {
-    f.params.iter().map(|a| a.ty.as_ref().map(|ty| checker.resolve(ty, true)).transpose()).collect()
-}
-
+fn schedule_params(checker: &check::Ck<'_, '_>, f: &FnDecl) -> Res<Vec<Option<Ty>>> { f.params.iter().map(|a| a.ty.as_ref().map(|ty| checker.resolve(ty, true)).transpose()).collect() }
 fn as_v3(v: &RowVal, span: Span) -> Res<[f32; 3]> {
-    if let RowVal::V(c) = v && let [x, y, z] = c.as_slice() { return Ok([*x, *y, *z]); }
-    Err(Diag::new(Code::E003, span, format!("expected a vec3, found {v:?}"), "pass vec3(x, y, z) or Pt[S](...)"))
+    if let RowVal::V(c) = v && let [x, y, z] = c.as_slice() { Ok([*x, *y, *z]) } else { fail(Code::E003, span, format!("expected a vec3, found {v:?}"), "pass vec3(x, y, z) or Pt[S](...)") }
 }
 
-/// Inputs shared by the scene and shader compilation stages.
 #[derive(Clone, Copy)]
-pub struct CompileOptions<'a> {
-    pub overrides: &'a [(String, f64)],
-    pub samples: &'a [program::MotionSample],
-    pub cache: &'a Path,
-    pub aov: emit::Aov,
-    pub features: loft_ir::GpuFeatures,
-}
-
+pub struct CompileOptions<'a> { pub overrides: &'a [(String, f64)], pub samples: &'a [program::MotionSample], pub cache: &'a Path, pub aov: emit::Aov, pub features: loft_ir::GpuFeatures }
 impl Default for CompileOptions<'_> {
-    fn default() -> Self {
-        Self { overrides: &[], samples: &[], cache: Path::new("target/loft_cache"), aov: emit::Aov::Beauty, features: loft_ir::GpuFeatures::empty() }
-    }
+    fn default() -> Self { Self { overrides: &[], samples: &[], cache: Path::new("target/loft_cache"), aov: emit::Aov::Beauty, features: loft_ir::GpuFeatures::empty() } }
 }
-
 impl<'a> CompileOptions<'a> {
     pub fn with_cache(mut self, cache: &'a Path) -> Self { self.cache = cache; self }
     pub fn with_aov(mut self, aov: emit::Aov) -> Self { self.aov = aov; self }
 }
 
 pub fn compile_with(src: &Graph, opts: &CompileOptions<'_>) -> Res<(Program, Report, Compiled)> { pipeline::compile(src, opts) }
-pub fn compile(src: &Graph, overrides: &[(String, f64)]) -> Res<(Program, Report, Compiled)> {
-    compile_with(src, &CompileOptions { overrides, ..Default::default() })
-}
-pub fn compile_cached(src: &Graph, overrides: &[(String, f64)], cache: &Path) -> Res<(Program, Report, Compiled)> {
-    compile_with(src, &CompileOptions { overrides, cache, ..Default::default() })
-}
-/// Re-derive local bounds and pack the sampled pose before drawing a requested still.
-pub fn compile_snapshot(src: &Graph, overrides: &[(String, f64)], samples: &[program::MotionSample]) -> Res<(Program, Report, Compiled)> {
-    compile_with(src, &CompileOptions { overrides, samples, ..Default::default() })
-}
-pub fn compile_snapshot_aov(src: &Graph, overrides: &[(String, f64)], samples: &[program::MotionSample], aov: emit::Aov) -> Res<(Program, Report, Compiled)> {
-    compile_with(src, &CompileOptions { overrides, samples, aov, ..Default::default() })
-}
-pub fn compile_aov(src: &Graph, overrides: &[(String, f64)], aov: emit::Aov) -> Res<(Program, Report, Compiled)> {
-    compile_with(src, &CompileOptions { overrides, aov, ..Default::default() })
-}
-/// Link source-authored compute for the features enabled on the host's device.
-pub fn compile_for_device(src: &Graph, overrides: &[(String, f64)], aov: emit::Aov, features: loft_ir::GpuFeatures) -> Res<(Program, Report, Compiled)> {
-    compile_with(src, &CompileOptions { overrides, aov, features, ..Default::default() })
-}
+pub fn compile(src: &Graph, overrides: &[(String, f64)]) -> Res<(Program, Report, Compiled)> { compile_with(src, &CompileOptions { overrides, ..Default::default() }) }
+pub fn compile_cached(src: &Graph, overrides: &[(String, f64)], cache: &Path) -> Res<(Program, Report, Compiled)> { compile_with(src, &CompileOptions { overrides, cache, ..Default::default() }) }
+pub fn compile_snapshot(src: &Graph, overrides: &[(String, f64)], samples: &[program::MotionSample]) -> Res<(Program, Report, Compiled)> { compile_with(src, &CompileOptions { overrides, samples, ..Default::default() }) }
+pub fn compile_snapshot_aov(src: &Graph, overrides: &[(String, f64)], samples: &[program::MotionSample], aov: emit::Aov) -> Res<(Program, Report, Compiled)> { compile_with(src, &CompileOptions { overrides, samples, aov, ..Default::default() }) }
+pub fn compile_aov(src: &Graph, overrides: &[(String, f64)], aov: emit::Aov) -> Res<(Program, Report, Compiled)> { compile_with(src, &CompileOptions { overrides, aov, ..Default::default() }) }
+pub fn compile_for_device(src: &Graph, overrides: &[(String, f64)], aov: emit::Aov, features: loft_ir::GpuFeatures) -> Res<(Program, Report, Compiled)> { compile_with(src, &CompileOptions { overrides, aov, features, ..Default::default() }) }
 
 pub mod bake_tex;
 pub mod program;
@@ -350,6 +231,4 @@ pub mod quant;
 pub mod telemetry;
 #[path = "bundle.rs"]
 mod renderer_bundle;
-pub mod bundle {
-    pub use super::renderer_bundle::{Options, SEGMENT_TILE_SIDE, lower, lower_program, lower_twin, parameters, replacement};
-}
+pub mod bundle { pub use super::renderer_bundle::{Options, SEGMENT_TILE_SIDE, lower, lower_program, lower_twin, parameters, replacement}; }

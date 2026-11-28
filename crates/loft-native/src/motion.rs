@@ -4,19 +4,11 @@ use loft_ir::{GpuFeatures, InstanceId, TableId};
 use loft_passes::{motion as fusion, program::{Dispatch, MotionSample, Program}};
 use loft_runner::Runner;
 
-pub fn sample_motion(g: &Gpu, p: &Program, seconds: f32) -> Result<Vec<MotionSample>, String> {
-    sample(g, p, seconds, None).map(|(samples, _)| samples)
-}
-
-/// The same submitted law/check dispatches, timed in GPU milliseconds for clip scoring.
+pub fn sample_motion(g: &Gpu, p: &Program, seconds: f32) -> Result<Vec<MotionSample>, String> { sample(g, p, seconds, None).map(|(s, _)| s) }
 pub fn sample_motion_timed(g: &Gpu, p: &Program, seconds: f32) -> Result<(Vec<MotionSample>, f64), String> {
     sample(g, p, seconds, (g.timestamps && !p.dispatches.is_empty()).then(|| Clock::new(g, 2)).as_ref())
 }
-
-/// Check the scalar f32 columns that native sampling reads back.
-pub fn motion_layout(p: &Program) -> Result<(), String> {
-    p.dispatches.iter().try_for_each(|step| scalar_writes(&p.modules[step.module].naga, step))
-}
+pub fn motion_layout(p: &Program) -> Result<(), String> { p.dispatches.iter().try_for_each(|s| scalar_writes(&p.modules[s.module].naga, s)) }
 
 fn sample(g: &Gpu, p: &Program, seconds: f32, clock: Option<&Clock>) -> Result<(Vec<MotionSample>, f64), String> {
     let mut ms = 0.0;
@@ -28,65 +20,45 @@ fn sample(g: &Gpu, p: &Program, seconds: f32, clock: Option<&Clock>) -> Result<(
     let (ticks, mut runner, mut samples) = ((f64::from(seconds) * 120.).round() as u32, g.runner(GpuFeatures::empty()), vec![]);
     let mut run_bundle = |runner: &mut Runner, bundle: &loft_ir::Bundle, active: bool| -> Result<InstanceId, String> {
         let (id, timed) = (runner.load_bundle(bundle).map_err(runner_error)?, clock.filter(|_| active));
-        g.try_submit(|enc| match timed {
-            Some(c) => runner.advance_timed_into(id, enc, ticks, 0, &c.set),
-            None => runner.advance_into(id, enc, ticks, 0),
-        }.map_err(runner_error))?;
+        g.try_submit(|enc| match timed { Some(c) => runner.advance_timed_into(id, enc, ticks, 0, &c.set), None => runner.advance_into(id, enc, ticks, 0) }.map_err(runner_error))?;
         if let Some(c) = timed { ms += c.read(g, 0)?.gpu_ms; }
         Ok(id)
     };
-    for (index, step) in p.dispatches.iter().enumerate().filter(|(_, step)| !step.lockstep) {
+    for (index, step) in p.dispatches.iter().enumerate().filter(|(_, s)| !s.lockstep) {
         let n_rows = step.input.view(&p.kinds).ok_or("dispatch input table is missing")?.1;
         let id = run_bundle(&mut runner, &fusion::motion_bundle(p, step, 0), n_rows != 0)?;
         samples.push((index, collect(g, &runner, id, p, step, fusion::ROWS, Some(fusion::RESULTS))?));
     }
-    // Kinds that read each other's rows advance together, one tick at a time, in one bundle.
     let group: Vec<_> = p.dispatches.iter().enumerate().filter_map(|(i, s)| s.lockstep.then_some(i)).collect();
     if !group.is_empty() {
         let (bundle, tables) = fusion::motion_group(p, &group);
         let id = run_bundle(&mut runner, &bundle, true)?;
-        for (&index, table) in group.iter().zip(tables) {
-            samples.push((index, collect(g, &runner, id, p, &p.dispatches[index], table.rows, table.results)?));
-        }
+        for (&index, table) in group.iter().zip(tables) { samples.push((index, collect(g, &runner, id, p, &p.dispatches[index], table.rows, table.results)?)); }
     }
     samples.sort_by_key(|(index, _)| *index);
     Ok((samples.into_iter().map(|(_, sample)| sample).collect(), ms))
 }
 
-/// Stills sample a dispatch's writes as scalar f32 columns of its `Row`.
 fn scalar_writes(module: &naga::Module, step: &Dispatch) -> Result<(), String> {
-    let Some(naga::TypeInner::Struct { members, .. }) = module.types.iter()
-        .find(|(_, ty)| ty.name.as_deref() == Some("Row")).map(|(_, ty)| &ty.inner)
-    else { return Err("missing state row layout".into()) };
+    let Some(naga::TypeInner::Struct { members, .. }) = module.types.iter().find(|(_, ty)| ty.name.as_deref() == Some("Row")).map(|(_, ty)| &ty.inner) else { return Err("missing state row layout".into()) };
     for (field, _) in &step.fields {
         let name = format!("r_{field}");
         if !members.iter().any(|m| m.name.as_deref() == Some(&name) && module.types[m.ty].inner == naga::TypeInner::Scalar(naga::Scalar::F32)) {
-            return Err(format!(
-                "law writes `{field}`, which is not a scalar float: native motion sampling reads only \
-                 scalar f32 law writes. Keep the vector field fixed and write scalars (e.g. `phase`, `x`) that \
-                 the pose or trace reads"
-            ));
+            return Err(format!("law writes `{field}`, which is not a scalar float: native motion sampling reads only scalar f32 law writes. Keep the vector field fixed and write scalars (e.g. `phase`, `x`) that the pose or trace reads"));
         }
     }
     Ok(())
 }
 
-/// Read back one dispatch's written columns and verdicts after an advance.
-fn collect(g: &Gpu, runner: &Runner, id: InstanceId, p: &Program, step: &Dispatch,
-    rows: TableId, results: Option<TableId>) -> Result<MotionSample, String> {
+fn collect(g: &Gpu, runner: &Runner, id: InstanceId, p: &Program, step: &Dispatch, rows: TableId, results: Option<TableId>) -> Result<MotionSample, String> {
     let (name, n_rows, stride, _) = step.input.view(&p.kinds).ok_or("dispatch input table is missing")?;
-    let buf = runner.export_buffer(id, rows).ok_or("missing state table")?;
-    let state = read_words(g, &buf, u32::from_le_bytes)?;
+    let state = read_words(g, &runner.export_buffer(id, rows).ok_or("missing state table")?, u32::from_le_bytes)?;
     let rows = state.chunks_exact(stride as usize).take(n_rows as usize);
     let fields = step.fields.iter().map(|(n, off)| (n.clone(), rows.clone().map(|r| f32::from_bits(r[*off as usize])).collect())).collect();
-    let checks = match results.and_then(|table| runner.export_buffer(id, table)) {
+    let checks = match results.and_then(|t| runner.export_buffer(id, t)) {
         Some(result) => {
             let records = read_words(g, &result, u32::from_le_bytes)?;
-            step.checks.iter().enumerate().map(|(i, n)| {
-                let vals = records.chunks_exact(step.checks.len() * 8).take(n_rows as usize)
-                    .map(|r| [r[i * 8 + 4] as f32, f32::from_bits(r[i * 8 + 6])]).collect();
-                (n.clone(), vals)
-            }).collect()
+            step.checks.iter().enumerate().map(|(i, n)| (n.clone(), records.chunks_exact(step.checks.len() * 8).take(n_rows as usize).map(|r| [r[i * 8 + 4] as f32, f32::from_bits(r[i * 8 + 6])]).collect())).collect()
         }
         None => vec![],
     };

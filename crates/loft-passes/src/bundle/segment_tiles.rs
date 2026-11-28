@@ -2,13 +2,9 @@ use super::*;
 
 /// Native render passes apply one disjoint hardware scissor per indirect argument.
 pub const SIDE: u32 = 32;
-
 pub(super) struct TileList { pub rows: TableId, pub args: TableId }
 
-pub(super) fn prepare(
-    b: &mut Builder, p: &Program, size: (u32, u32), kinds: &[(TableId, TableId)],
-    visible: TableId, args: TableId, arg_words: u32,
-) -> Result<BTreeMap<usize, TileList>> {
+pub(super) fn prepare(b: &mut Builder, p: &Program, size: (u32, u32), kinds: &[(TableId, TableId)], visible: TableId, args: TableId, arg_words: u32) -> Result<BTreeMap<usize, TileList>> {
     let (mut lists, grid) = (BTreeMap::new(), [size.0.div_ceil(SIDE), size.1.div_ceil(SIDE), 1]);
     let (tiles, mut remaining, mut module) = (u64::from(grid[0]) * u64::from(grid[1]), 32 * 1024 * 1024u64, None);
     for (&id, balls) in &p.segments {
@@ -20,17 +16,11 @@ pub(super) fn prepare(
         remaining -= words;
         let index = match module {
             Some(i) => i,
-            None => {
-                let (code, reflected) = tile_shader(arg_words)?;
-                *module.insert(b.module(code, reflected))
-            }
+            None => { let (code, reflected) = tile_shader(arg_words)?; *module.insert(b.module(code, reflected)) }
         };
         let endpoints = b.words(4, balls.iter().flatten().flatten().copied().map(f32::to_bits));
         let (rects, rows, tile_args) = (b.transient(16, n), b.transient(4, words as u32), b.transient(16, tiles as u32));
-        let resources = Resources::from([
-            ((1, 0), endpoints), ((1, 1), visible), ((1, 2), kinds[id as usize].1), ((1, 3), args),
-            ((1, 4), rects), ((1, 5), rows), ((1, 6), tile_args),
-        ]);
+        let resources = Resources::from([((1, 0), endpoints), ((1, 1), visible), ((1, 2), kinds[id as usize].1), ((1, 3), args), ((1, 4), rects), ((1, 5), rows), ((1, 6), tile_args)]);
         b.compute(index, "project", DispatchExtent::Fixed([n.div_ceil(64), 1, 1]), &resources)?;
         b.compute(index, "gather", DispatchExtent::Fixed(grid), &resources)?;
         lists.insert(id as usize, TileList { rows, args: tile_args });
@@ -41,18 +31,15 @@ pub(super) fn prepare(
 fn tile_shader(arg_words: u32) -> Result<(String, Bindings)> {
     let (head, tail) = include_str!("segment_tiles.wgsl").split_once("TILE_SIDE").expect("tile side binding");
     let source = format!("{head}{SIDE}{tail}");
-    let ir = naga::front::wgsl::parse_str(&source).map_err(|e| e.emit_to_string(&source))?;
-    shader(ir, "segment tiles", None, arg_words, ImageFormat::Rgba16Float)
+    shader(naga::front::wgsl::parse_str(&source).map_err(|e| e.emit_to_string(&source))?, "segment tiles", None, arg_words, ImageFormat::Rgba16Float)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
     #[test]
     fn project_and_gather_validate_with_mixed_indexed_indirect_stride() {
         let (_, bindings) = tile_shader(5).unwrap();
-        assert!(bindings.contains_key(&("project".into(), ShaderStage::Compute)));
-        assert!(bindings.contains_key(&("gather".into(), ShaderStage::Compute)));
+        assert!(bindings.contains_key(&("project".into(), ShaderStage::Compute)) && bindings.contains_key(&("gather".into(), ShaderStage::Compute)));
     }
 }
