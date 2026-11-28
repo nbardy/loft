@@ -65,8 +65,8 @@ pub struct Schedule {
     pub outbox: Option<TableId>,
 }
 
-struct Shader {
-    ir: naga::Module,
+pub(crate) struct Shader {
+    pub(crate) ir: naga::Module,
     info: naga::valid::ModuleInfo,
 }
 struct Linker<'a> {
@@ -84,20 +84,14 @@ impl Schedule {
     }
 
     pub fn with_execution(b: &Bundle, features: wgpu::Features, exec: &Execution) -> Result<Self> {
+        let shaders = modules(&b.modules, features, wgpu::DownlevelFlags::all(), BTreeMap::new())?;
+        Self::link(b, exec, shaders).map(|(schedule, _)| schedule)
+    }
+
+    pub(crate) fn link(b: &Bundle, exec: &Execution, shaders: BTreeMap<ModuleId, Shader>)
+        -> Result<(Self, BTreeMap<ModuleId, Shader>)> {
         if !distinct_passes(&b.passes) {
             return Err(RunnerError::AbiMismatch);
-        }
-        let mut shaders = BTreeMap::new();
-        for m in &b.modules {
-            if m.target != ShaderTarget::Wgsl {
-                return Err(RunnerError::Unsupported("shader target"));
-            }
-            let src = std::str::from_utf8(&m.bytes).map_err(|_| RunnerError::AbiMismatch)?;
-            let (ir, info) = loft_format::wgsl::validate(src, &mut bindings::validator(features))
-                .map_err(|e| RunnerError::InvalidShader(e.to_string()))?;
-            if shaders.insert(m.id, Shader { ir, info }).is_some() {
-                return Err(RunnerError::AbiMismatch);
-            }
         }
         let raster: BTreeMap<_, _> = exec.raster.iter().map(|state| (state.pass, *state)).collect();
         if raster.len() != exec.raster.len() { return Err(RunnerError::AbiMismatch); }
@@ -112,12 +106,45 @@ impl Schedule {
         };
         let order = b.passes.iter().map(|p| link.pass(p)).collect::<Result<_>>()?;
         if !link.raster.is_empty() { return Err(RunnerError::AbiMismatch); }
-        Ok(Self {
+        Ok((Self {
             passes: link.passes,
             order,
             outbox: link.outbox,
-        })
+        }, link.shaders))
     }
+}
+
+pub(crate) fn modules(blobs: &[ModuleBlob], features: wgpu::Features, downlevel: wgpu::DownlevelFlags,
+    mut supplied: BTreeMap<ModuleId, naga::Module>) -> Result<BTreeMap<ModuleId, Shader>> {
+    let capabilities = wgpu_naga_bridge::features_to_naga_capabilities(features, downlevel);
+    let mut validator = bindings::validator(features);
+    let mut shaders = BTreeMap::new();
+    for blob in blobs {
+        let std::collections::btree_map::Entry::Vacant(slot) = shaders.entry(blob.id) else {
+            return Err(RunnerError::AbiMismatch);
+        };
+        let (ir, source) = match blob.target {
+            ShaderTarget::Wgsl => {
+                let source = std::str::from_utf8(&blob.bytes).map_err(|_| RunnerError::AbiMismatch)?;
+                let ir = loft_format::wgsl::parse(source, capabilities)
+                    .map_err(|e| RunnerError::InvalidShader(e.emit_to_string(source)))?;
+                (ir, Some(source))
+            }
+            ShaderTarget::NagaIr => (supplied.remove(&blob.id)
+                .ok_or(RunnerError::Unsupported("Naga IR requires an in-memory module"))?, None),
+            ShaderTarget::Msl | ShaderTarget::Spirv | ShaderTarget::Ptx | ShaderTarget::Wasm =>
+                return Err(RunnerError::Unsupported("shader target")),
+        };
+        let info = validator.validate(&ir).map_err(|e| RunnerError::InvalidShader(match source {
+            Some(source) => e.emit_to_string(source),
+            None => format!("module {}: {e:?}", blob.id.0),
+        }))?;
+        slot.insert(Shader { ir, info });
+    }
+    if !supplied.is_empty() {
+        return Err(RunnerError::AbiMismatch);
+    }
+    Ok(shaders)
 }
 
 /// Decode the single reserved execution descriptor. Legacy bundles can omit it.
