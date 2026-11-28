@@ -313,6 +313,7 @@ impl Scope<'_> {
         match ty {
             // Renderer recipes bind this ABI type when the complete program is linked.
             TyExpr::Name(n) if n.name == "Radiance" => Ok(()),
+            TyExpr::Name(n) if n.name.starts_with(GPU_HANDLE_PREFIX) => Ok(()),
             TyExpr::Name(n) | TyExpr::Table(n) => self.ident(n),
             TyExpr::Array(ty, _, _) => self.ty(ty, locals),
             TyExpr::Geo(_, n) | TyExpr::Field(n) | TyExpr::Frame(n) => self.space(n, locals),

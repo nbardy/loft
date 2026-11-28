@@ -25,8 +25,22 @@ pub fn parse(file: u16, source: &str, next: &mut u32) -> Res<Module> {
     };
     p.seps();
     while !p.is("") {
+        let attrs = p.shader_attrs()?;
         let public = p.eat("pub");
-        let item = p.item(public)?;
+        let item = if attrs.is_empty() {
+            p.item(public)?
+        } else {
+            p.expect("fn")?;
+            let mut f = p.function(false, public, false, attrs)?;
+            if let Some(ShaderStage::Compute(_)) = f.shader_stage()? {
+                // Naga reads exactly three numeric arguments even if Loft omits trailing axes.
+                let attr = &mut f.attrs[0];
+                while attr.args.len() < 3 {
+                    attr.args.push(p.num(1.0, false, attr.name.span));
+                }
+            }
+            Item::Fn(f)
+        };
         let names = item.declarations();
         if let Some(body) = names.first().and_then(|n| p.module.bodies.get_mut(&n.span)) {
             body.hi = p.tokens[p.at - 1].span.hi;
@@ -318,13 +332,13 @@ impl<'src> Parser<'src, '_> {
             }));
         }
         if self.eat("fn") {
-            return Ok(Item::Fn(self.function(build, public, false)?));
+            return Ok(Item::Fn(self.function(build, public, false, vec![])?));
         }
         if build {
             return self.err("a build block or build fn");
         }
         if self.eat("lobe") {
-            return Ok(Item::Fn(self.function(false, public, true)?));
+            return Ok(Item::Fn(self.function(false, public, true, vec![])?));
         }
         if self.eat("space") {
             let mut ns = vec![self.ident()?];
@@ -710,15 +724,15 @@ impl<'src> Parser<'src, '_> {
     }
 
     fn params(&mut self) -> Res<Vec<Param>> {
-        self.parameter_list(false)
+        self.parameter_list(false, false)
     }
-    fn parameter_list(&mut self, build: bool) -> Res<Vec<Param>> {
+    fn parameter_list(&mut self, build: bool, shader: bool) -> Res<Vec<Param>> {
         self.expect("(")?;
         let mut out = vec![];
         while !self.eat(")") {
             let name = self.ident()?;
             let ty = if self.eat(":") {
-                Some(self.ty()?)
+                Some(if shader { self.shader_param_type()? } else { self.ty()? })
             } else {
                 None
             };
@@ -734,7 +748,63 @@ impl<'src> Parser<'src, '_> {
         }
         Ok(out)
     }
-    fn function(&mut self, build: bool, public: bool, lobe: bool) -> Res<FnDecl> {
+    fn shader_attrs(&mut self) -> Res<Vec<Attr>> {
+        let mut attrs = vec![];
+        while self.eat("@") {
+            let mut args = vec![];
+            match self.cur().text {
+                "compute" | "vertex" | "fragment" => {}
+                _ => return self.err("@compute, @vertex or @fragment"),
+            }
+            let name = self.ident()?;
+            if name.name == "compute" {
+                self.expect("(")?;
+                while !self.eat(")") {
+                    if self.cur().kind != Kind::Number {
+                        return self.err("an integer literal workgroup dimension");
+                    }
+                    let axis = self.pop();
+                    args.push(self.number(axis.text, axis.span)?);
+                    if !self.eat(",") {
+                        self.expect(")")?;
+                        break;
+                    }
+                }
+            }
+            attrs.push(Attr { name, args });
+            if self.cur().kind == Kind::Newline { self.pop(); }
+        }
+        Ok(attrs)
+    }
+
+    fn shader_param_type(&mut self) -> Res<TyExpr> {
+        let start = self.cur();
+        let generic = matches!(start.text, "Table" | "Image2D" | "StorageImage2D")
+            && self.tokens[self.at + 1].text == "<";
+        if self.eat("&") || generic && start.text == "Table" {
+            self.expect("Table")?;
+            self.expect("<")?;
+            let row = self.reference()?;
+            self.expect(">")?;
+            return Ok(TyExpr::Table(row));
+        }
+        if generic {
+            self.pop();
+            self.expect("<")?;
+            let format = self.ident()?;
+            let end = self.cur().span;
+            self.expect(">")?;
+            let name = format!("{GPU_HANDLE_PREFIX}{}<{}>", start.text, format.name);
+            return Ok(ty(&name, start.span.to(end)));
+        }
+        if matches!(start.text, "Depth2D" | "Sampler" | "ComparisonSampler" | "Tlas") {
+            self.pop();
+            return Ok(ty(&format!("{GPU_HANDLE_PREFIX}{}", start.text), start.span));
+        }
+        self.ty()
+    }
+
+    fn function(&mut self, build: bool, public: bool, lobe: bool, mut attrs: Vec<Attr>) -> Res<FnDecl> {
         let n = self.ident()?;
         self.generics.clear();
         if self.eat("[") {
@@ -747,7 +817,8 @@ impl<'src> Parser<'src, '_> {
             }
             self.expect("]")?
         }
-        let params = self.parameter_list(build)?;
+        let compute = attrs.iter().any(|a| a.name.name == "compute");
+        let params = self.parameter_list(build, !attrs.is_empty())?;
         let ret = if self.eat("->") {
             Some(self.ty()?)
         } else if lobe {
@@ -755,7 +826,7 @@ impl<'src> Parser<'src, '_> {
         } else {
             None
         };
-        if public && !lobe && (params.iter().any(|p| p.ty.is_none()) || ret.is_none() && !build) {
+        if public && !lobe && (params.iter().any(|p| p.ty.is_none()) || ret.is_none() && !build && !compute) {
             return Err(Diag::new(
                 Code::E003,
                 n.span,
@@ -763,14 +834,12 @@ impl<'src> Parser<'src, '_> {
                 "annotate its parameters and result",
             ));
         }
-        let attrs = if lobe {
-            vec![Attr {
+        if lobe {
+            attrs.push(Attr {
                 name: named("lobe", n.span),
                 args: vec![],
-            }]
-        } else {
-            vec![]
-        };
+            });
+        }
         self.locals = params.iter().map(|p| p.name.name.clone()).collect();
         let body = self.named_body(&n, !build || ret.is_some())?;
         self.generics.clear();
@@ -907,7 +976,7 @@ impl<'src> Parser<'src, '_> {
                 self.expect("=")?;
                 self.map(n)?;
             } else if self.eat("fn") {
-                let mut f = self.function(false, false, false)?;
+                let mut f = self.function(false, false, false, vec![])?;
                 f.name.name = self.kind_helpers[&f.name.name].clone();
                 // Lift the lexically resolved declaration once. All passes use the same symbol.
                 self.module.items.push(Item::Fn(f));

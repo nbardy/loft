@@ -3,7 +3,7 @@
 //! side table indexed by it. The parser may leave holes the elaborator fills (an unannotated parameter, a bracket
 //! literal, a scan's element type); after elaboration the tree is fully typed and every pass reads it unchanged.
 
-use loft_ir::Span;
+use loft_ir::{Code, Diag, Res, Span};
 
 #[derive(serde::Serialize, Clone, Debug)]
 pub struct Ident {
@@ -204,12 +204,60 @@ pub struct ConstDecl {
     pub value: Expr,
 }
 
-/// `@name(args)` before a fn. Phase 0 knows one: `@lipschitz(param)` or `@lipschitz(max(a, b))`, a library axiom
-/// the truth gate samples.
+/// An authored or compiler-generated function attribute.
 #[derive(serde::Serialize, Clone, Debug)]
 pub struct Attr {
     pub name: Ident,
     pub args: Vec<Expr>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShaderStage {
+    Compute([u32; 3]),
+    Vertex,
+    Fragment,
+}
+
+impl Attr {
+    pub fn shader_stage(&self) -> Res<Option<ShaderStage>> {
+        let span = self.name.span;
+        let stage = match self.name.name.as_str() {
+            "compute" => {
+                if !(1..=3).contains(&self.args.len()) {
+                    return Err(Diag::new(Code::E003, span, "@compute needs one to three dimensions",
+                        "write @compute(x), @compute(x, y) or @compute(x, y, z)"));
+                }
+                let mut size = [1; 3];
+                for (axis, arg) in size.iter_mut().zip(&self.args) {
+                    let ExprKind::Num { value, float: false, suffix: NumSuffix::None, .. } = arg.kind else {
+                        return Err(compute_dimension(arg.span));
+                    };
+                    if !(1.0..=65535.0).contains(&value) || value.fract() != 0.0 {
+                        return Err(compute_dimension(arg.span));
+                    }
+                    *axis = value as u32;
+                }
+                if size.into_iter().map(u64::from).product::<u64>() > 1024 {
+                    return Err(Diag::new(Code::E003, span, "workgroup size exceeds 1024 invocations",
+                        "reduce the product of the workgroup dimensions"));
+                }
+                ShaderStage::Compute(size)
+            }
+            "vertex" | "fragment" if !self.args.is_empty() => {
+                return Err(Diag::new(Code::E003, span, "@vertex and @fragment take no arguments",
+                    "write the stage attribute without parentheses"));
+            }
+            "vertex" => ShaderStage::Vertex,
+            "fragment" => ShaderStage::Fragment,
+            _ => return Ok(None),
+        };
+        Ok(Some(stage))
+    }
+}
+
+fn compute_dimension(span: Span) -> Diag {
+    Diag::new(Code::E003, span, "workgroup dimension must be an integer literal in 1..=65535",
+        "use a positive integer literal")
 }
 
 #[derive(serde::Serialize, Clone, Debug)]
@@ -502,9 +550,25 @@ pub struct RawWgsl {
 }
 
 impl FnDecl {
+    pub fn shader_stage(&self) -> Res<Option<ShaderStage>> {
+        let mut stage: Option<(&Attr, ShaderStage)> = None;
+        for attr in &self.attrs {
+            let Some(next) = attr.shader_stage()? else { continue };
+            if let Some((first, _)) = stage {
+                return Err(Diag::new(Code::E003, attr.name.span, "a function can have only one shader stage attribute",
+                    "keep one of @compute, @vertex or @fragment").note(first.name.span, "first stage attribute here"));
+            }
+            stage = Some((attr, next));
+        }
+        Ok(stage.map(|(_, stage)| stage))
+    }
+
     // `wgsl det` was removed (2026-11-23): raw WGSL is never certified deterministic.
     pub fn refuses_unverified_raw(&self)->bool{self.raw.is_some()}
 }
+
+/// Opaque entry parameter types use names that cannot collide with a declared type.
+pub const GPU_HANDLE_PREFIX: &str = "#gpu_handle:";
 
 /// Type syntax as written.
 #[derive(serde::Serialize, Clone, Debug)]
@@ -632,7 +696,7 @@ impl std::fmt::Display for Ty {
             Ty::Xform(a, b) => write!(f, "xf@{a}>{b}"),
             Ty::Map(a, b) => write!(f, "map {a} -> {b}"),
             Ty::Array(t, n) => write!(f, "array[{t}, {n}]"),
-            Ty::Struct(k) => write!(f, "{k}"),
+            Ty::Struct(k) => f.write_str(k.strip_prefix(GPU_HANDLE_PREFIX).unwrap_or(k)),
             Ty::Row(k) => write!(f, "row of {k}"),
             Ty::Frame(s) => write!(f, "frame@{s}"),
             Ty::Bsdf => write!(f, "Bsdf"),
