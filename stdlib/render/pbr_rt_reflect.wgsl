@@ -36,6 +36,15 @@ struct DrawRow {
     albedo: vec4u, // First texel, width, height, number of mip levels.
 }
 
+// Masked draws may set bit 4 to supply alphaCutoff / baseColorFactor.a in
+// base_color.a (0 for unconditional coverage, >1 for unconditional discard).
+// The original bit-1 encoding reserves the endpoints for its 0.5 default.
+fn mask_cutoff(draw: DrawInstance) -> f32 {
+    let a = draw.base_color.a;
+    if (u32(draw.emissive_flags.w) & 16u) != 0u { return a; }
+    return select(0.5, a, a > 0.0 && a < 1.0);
+}
+
 struct PackedVertex {
     position_normal_x: vec4f,
     normal_yz_uv: vec4f,
@@ -129,29 +138,17 @@ fn sky_radiance(dir: vec3f, sun_dir: vec3f, roughness: f32, disk_strength: f32) 
     var color = sky + daylight * (glow + disk_strength * disc * sun_transmit * 12.0);
     color = mix(color, color + 0.22 * f.sky_horizon_pad.rgb, wisps * (1.0 - 0.6 * roughness));
 
-    // Integer azimuth harmonics close the seam at +/-pi. Three canopy bands give
-    // distant blue-green haze, uneven hardwood crowns and a darker near treeline.
-    let az = atan2(dir.z, dir.x);
-    let blur = 0.0015 + 0.10 * roughness * roughness;
-    let far_height = 0.071 + 0.009 * sin(11.0 * az + 0.8) + 0.006 * sin(29.0 * az);
-    let mid_height = 0.043 + 0.016 * sin(17.0 * az) + 0.010 * sin(43.0 * az + 1.2);
-    let near_height = 0.014 + 0.011 * sin(23.0 * az + 2.1) + 0.007 * sin(61.0 * az);
-    let horizon_light = max(f.sky_horizon_pad.rgb, vec3f(0.0));
-    color = mix(color, vec3f(0.10, 0.16, 0.14) * horizon_light,
-        1.0 - smoothstep(far_height - blur, far_height + blur, dir.y));
-    color = mix(color, vec3f(0.045, 0.085, 0.049) * horizon_light,
-        1.0 - smoothstep(mid_height - blur, mid_height + blur, dir.y));
-    color = mix(color, vec3f(0.025, 0.048, 0.026) * horizon_light,
-        1.0 - smoothstep(near_height - blur, near_height + blur, dir.y));
-    let ground = vec3f(0.035, 0.039, 0.042) * horizon_light *
-        mix(1.0, 0.65, clamp(f.sun_color_wetness.w, 0.0, 1.0));
-    return mix(ground, color, smoothstep(-0.04 - blur, -0.02 + blur, dir.y));
+    return color;
 }
 
-fn sky_reflection(dir: vec3f, sun_dir: vec3f, roughness: f32) -> vec3f {
-    // The direct GGX term owns the solar disk; the environment retains its warm glow.
-    let broad = sky_radiance(unit_or(dir + vec3f(0.0, 0.65, 0.0), dir), sun_dir, 1.0, 0.0);
-    return mix(sky_radiance(dir, sun_dir, roughness, 0.0), broad, roughness * roughness);
+fn environment_radiance(dir: vec3f, sun_dir: vec3f, roughness: f32) -> vec3f {
+    let f = PbrFrame[0].uniforms;
+    let blur = 0.0015 + 0.10 * roughness * roughness;
+    let sky_weight = smoothstep(-0.04 - blur, -0.02 + blur, dir.y);
+    let ground = vec3f(0.035, 0.039, 0.042) * max(f.sky_horizon_pad.rgb, vec3f(0)) *
+        mix(1.0, 0.65, clamp(f.sun_color_wetness.w, 0.0, 1.0));
+    if sky_weight == 0.0 { return ground; }
+    return mix(ground, sky_radiance(dir, sun_dir, roughness, 0.0), sky_weight);
 }
 
 // Cofactors give the inverse transpose up to determinant magnitude.
@@ -270,7 +267,7 @@ fn hit_radiance(hit: RayIntersection, origin: vec3f, sun_dir: vec3f) -> vec3f {
         (nl * f.sun_dir_intensity.w) * f.sun_color_wetness.rgb;
 }
 
-@compute @workgroup_size(8, 8) fn rt_reflect_half(@builtin(global_invocation_id) id: vec3u) {
+fn trace_half(id: vec3u) {
     if any(id.xy >= textureDimensions(RawReflection)) { return; }
     let p = full_pixel(id.xy);
     let z = textureLoad(SceneDepth, p, 0);
@@ -280,7 +277,7 @@ fn hit_radiance(hit: RayIntersection, origin: vec3f, sun_dir: vec3f) -> vec3f {
     }
     let nr = textureLoad(GBufferNormal, p, 0);
     let coat = textureLoad(GBufferCoat, p, 0).a;
-    if nr.w > 0.58 && coat < 0.05 {
+    if nr.w >= 0.45 && coat <= 0.1 {
         textureStore(RawReflection, id.xy, vec4f(0));
         return;
     }
@@ -294,38 +291,36 @@ fn hit_radiance(hit: RayIntersection, origin: vec3f, sun_dir: vec3f) -> vec3f {
     let seed = hash32(id.x + id.y * textureDimensions(RawReflection).x) ^
         hash32(bitcast<u32>(f.eye_time.w) ^ PbrFrame[0].limits.w);
     let xi = vec2f(vec2u(hash32(seed), hash32(seed ^ 0x9e3779b9u)) >> vec2u(8u)) / 16777216.0;
-    let dir = ggx_direction(n, v, rough, xi);
+    let glossy = ggx_direction(n, v, rough, xi);
+    let dir = select(reflect(-v, n), glossy, dot(n, glossy) > 0.0);
     let origin = world + n * 0.015;
     var radiance = vec3f(0.0);
-    if dot(n, dir) > 0.0 {
-        let sun_dir = unit_or(f.sun_dir_intensity.xyz, vec3f(0, 1, 0));
-        var query: ray_query;
-        rayQueryInitialize(&query, SceneTlas, RayDesc(0u, 0xffu, 0.001, 10000.0, origin, dir));
-        while rayQueryProceed(&query) {
-            let candidate = rayQueryGetCandidateIntersection(&query);
-            if candidate.kind == RAY_QUERY_INTERSECTION_TRIANGLE {
-                let row = PbrDraws[candidate.instance_custom_data];
-                let a = row.instance.base_color.a;
-                let cutoff = select(0.5, a, a > 0.0 && a < 1.0);
-                if (u32(row.instance.emissive_flags.w) & 2u) == 0u ||
-                    albedo_texel(hit_uv(hit_triangle(candidate)), 0u, row.albedo).a >= cutoff {
-                    rayQueryConfirmIntersection(&query);
-                }
+    let sun_dir = unit_or(f.sun_dir_intensity.xyz, vec3f(0, 1, 0));
+    var query: ray_query;
+    rayQueryInitialize(&query, SceneTlas, RayDesc(0u, 0xffu, 0.001, 10000.0, origin, dir));
+    while rayQueryProceed(&query) {
+        let candidate = rayQueryGetCandidateIntersection(&query);
+        if candidate.kind == RAY_QUERY_INTERSECTION_TRIANGLE {
+            let row = PbrDraws[candidate.instance_custom_data];
+            if (u32(row.instance.emissive_flags.w) & 2u) == 0u ||
+                albedo_texel(hit_uv(hit_triangle(candidate)), 0u, row.albedo).a >= mask_cutoff(row.instance) {
+                rayQueryConfirmIntersection(&query);
             }
         }
-        let hit = rayQueryGetCommittedIntersection(&query);
-        if hit.kind == RAY_QUERY_INTERSECTION_TRIANGLE {
-            radiance = hit_radiance(hit, origin, sun_dir);
-        } else {
-            radiance = sky_reflection(dir, sun_dir, rough);
-        }
+    }
+    let hit = rayQueryGetCommittedIntersection(&query);
+    if hit.kind == RAY_QUERY_INTERSECTION_TRIANGLE {
+        radiance = hit_radiance(hit, origin, sun_dir);
+    } else {
+        // The sampled GGX direction already integrates the rough lobe over time.
+        radiance = environment_radiance(dir, sun_dir, 0.0);
     }
     // Positive log clip depth doubles as validity for filtering and disocclusion.
     let log_depth = log2(1.0 + 1.0 / point.w);
     textureStore(RawReflection, id.xy, vec4f(clamp(radiance, vec3f(0), vec3f(65000)), log_depth));
 }
 
-@compute @workgroup_size(8, 8) fn denoise_reflect_half(@builtin(global_invocation_id) id: vec3u) {
+fn denoise_half(id: vec3u) {
     let size = textureDimensions(FilteredReflection);
     if any(id.xy >= size) { return; }
     let center = textureLoad(ReflectionInput, id.xy, 0);
@@ -370,4 +365,20 @@ fn hit_radiance(hit: RayIntersection, origin: vec3f, sun_dir: vec3f) -> vec3f {
         }
     }
     textureStore(FilteredReflection, id.xy, vec4f(color, center.a));
+}
+
+@compute @workgroup_size(8, 8) fn rt_reflect_trace(@builtin(global_invocation_id) id: vec3u) {
+    trace_half(id);
+}
+
+@compute @workgroup_size(8, 8) fn rt_reflect_denoise(@builtin(global_invocation_id) id: vec3u) {
+    denoise_half(id);
+}
+
+@compute @workgroup_size(8, 8) fn rt_reflect_half(@builtin(global_invocation_id) id: vec3u) {
+    trace_half(id);
+}
+
+@compute @workgroup_size(8, 8) fn denoise_reflect_half(@builtin(global_invocation_id) id: vec3u) {
+    denoise_half(id);
 }

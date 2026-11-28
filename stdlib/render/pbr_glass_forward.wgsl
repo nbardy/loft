@@ -133,23 +133,17 @@ fn sky_radiance(dir: vec3f, sun_dir: vec3f, roughness: f32, disk_strength: f32) 
     var color = sky + daylight * (glow + disk_strength * disc * sun_transmit * 12.0);
     color = mix(color, color + 0.22 * f.sky_horizon_pad.rgb, wisps * (1.0 - 0.6 * roughness));
 
-    // Integer azimuth harmonics close the seam at +/-pi. Three canopy bands give
-    // distant blue-green haze, uneven hardwood crowns and a darker near treeline.
-    let az = atan2(dir.z, dir.x);
+    return color;
+}
+
+fn environment_radiance(dir: vec3f, sun_dir: vec3f, roughness: f32) -> vec3f {
+    let f = PbrFrame[0].uniforms;
     let blur = 0.0015 + 0.10 * roughness * roughness;
-    let far_height = 0.071 + 0.009 * sin(11.0 * az + 0.8) + 0.006 * sin(29.0 * az);
-    let mid_height = 0.043 + 0.016 * sin(17.0 * az) + 0.010 * sin(43.0 * az + 1.2);
-    let near_height = 0.014 + 0.011 * sin(23.0 * az + 2.1) + 0.007 * sin(61.0 * az);
-    let horizon_light = max(f.sky_horizon_pad.rgb, vec3f(0.0));
-    color = mix(color, vec3f(0.10, 0.16, 0.14) * horizon_light,
-        1.0 - smoothstep(far_height - blur, far_height + blur, dir.y));
-    color = mix(color, vec3f(0.045, 0.085, 0.049) * horizon_light,
-        1.0 - smoothstep(mid_height - blur, mid_height + blur, dir.y));
-    color = mix(color, vec3f(0.025, 0.048, 0.026) * horizon_light,
-        1.0 - smoothstep(near_height - blur, near_height + blur, dir.y));
-    let ground = vec3f(0.035, 0.039, 0.042) * horizon_light *
+    let sky_weight = smoothstep(-0.04 - blur, -0.02 + blur, dir.y);
+    let ground = vec3f(0.035, 0.039, 0.042) * max(f.sky_horizon_pad.rgb, vec3f(0)) *
         mix(1.0, 0.65, clamp(f.sun_color_wetness.w, 0.0, 1.0));
-    return mix(ground, color, smoothstep(-0.04 - blur, -0.02 + blur, dir.y));
+    if sky_weight == 0.0 { return ground; }
+    return mix(ground, sky_radiance(dir, sun_dir, roughness, 0.0), sky_weight);
 }
 
 fn eval_sky(dir: vec3f, sun_dir: vec3f) -> vec3f {
@@ -158,8 +152,9 @@ fn eval_sky(dir: vec3f, sun_dir: vec3f) -> vec3f {
 
 fn sky_reflection(dir: vec3f, sun_dir: vec3f, roughness: f32) -> vec3f {
     // The direct GGX term owns the solar disk; the environment retains its warm glow.
-    let broad = sky_radiance(unit_or(dir + vec3f(0.0, 0.65, 0.0), dir), sun_dir, 1.0, 0.0);
-    return mix(sky_radiance(dir, sun_dir, roughness, 0.0), broad, roughness * roughness);
+    let sharp = environment_radiance(dir, sun_dir, roughness);
+    let broad = environment_radiance(unit_or(dir + vec3f(0.0, 0.65, 0.0), dir), sun_dir, 1.0);
+    return mix(sharp, broad, roughness * roughness);
 }
 
 fn ndc_uv(p: vec2f) -> vec2f { return p * vec2f(0.5, -0.5) + 0.5; }

@@ -63,7 +63,7 @@ fn cloud_noise(p: vec2f) -> f32 {
         mix(cloud_hash(cell + vec2f(0.0, 1.0)), cloud_hash(cell + vec2f(1.0)), u.x), u.y);
 }
 
-fn sky_radiance(dir: vec3f, sun_dir: vec3f, roughness: f32, disk_strength: f32, treeline: bool) -> vec3f {
+fn sky_radiance(dir: vec3f, sun_dir: vec3f, roughness: f32, disk_strength: f32) -> vec3f {
     let f = PbrFrame[0].uniforms;
     let mu = clamp(dot(dir, sun_dir), -1.0, 1.0);
     let y = max(dir.y, 0.0);
@@ -91,35 +91,28 @@ fn sky_radiance(dir: vec3f, sun_dir: vec3f, roughness: f32, disk_strength: f32, 
     var color = sky + daylight * (glow + disk_strength * disc * sun_transmit * 12.0);
     color = mix(color, color + 0.22 * f.sky_horizon_pad.rgb, wisps * (1.0 - 0.6 * roughness));
 
-    // Integer azimuth harmonics close the seam at +/-pi for reflections only; direct sky
-    // stays pure physical atmosphere so real world geometry owns the horizon silhouette.
+    return color;
+}
+
+fn environment_radiance(dir: vec3f, sun_dir: vec3f, roughness: f32) -> vec3f {
+    let f = PbrFrame[0].uniforms;
     let blur = 0.0015 + 0.10 * roughness * roughness;
-    let horizon_light = max(f.sky_horizon_pad.rgb, vec3f(0.0));
-    if treeline {
-        let az = atan2(dir.z, dir.x);
-        let far_height = 0.071 + 0.009 * sin(11.0 * az + 0.8) + 0.006 * sin(29.0 * az);
-        let mid_height = 0.043 + 0.016 * sin(17.0 * az) + 0.010 * sin(43.0 * az + 1.2);
-        let near_height = 0.014 + 0.011 * sin(23.0 * az + 2.1) + 0.007 * sin(61.0 * az);
-        color = mix(color, vec3f(0.10, 0.16, 0.14) * horizon_light,
-            1.0 - smoothstep(far_height - blur, far_height + blur, dir.y));
-        color = mix(color, vec3f(0.045, 0.085, 0.049) * horizon_light,
-            1.0 - smoothstep(mid_height - blur, mid_height + blur, dir.y));
-        color = mix(color, vec3f(0.025, 0.048, 0.026) * horizon_light,
-            1.0 - smoothstep(near_height - blur, near_height + blur, dir.y));
-    }
-    let ground = vec3f(0.035, 0.039, 0.042) * horizon_light *
+    let sky_weight = smoothstep(-0.04 - blur, -0.02 + blur, dir.y);
+    let ground = vec3f(0.035, 0.039, 0.042) * max(f.sky_horizon_pad.rgb, vec3f(0)) *
         mix(1.0, 0.65, clamp(f.sun_color_wetness.w, 0.0, 1.0));
-    return mix(ground, color, smoothstep(-0.04 - blur, -0.02 + blur, dir.y));
+    if sky_weight == 0.0 { return ground; }
+    return mix(ground, sky_radiance(dir, sun_dir, roughness, 0.0), sky_weight);
 }
 
 fn eval_sky(dir: vec3f, sun_dir: vec3f) -> vec3f {
-    return sky_radiance(dir, sun_dir, 0.0, 1.0, false);
+    return sky_radiance(dir, sun_dir, 0.0, 1.0);
 }
 
 fn sky_reflection(dir: vec3f, sun_dir: vec3f, roughness: f32) -> vec3f {
     // The direct GGX term owns the solar disk; the environment retains its warm glow.
-    let broad = sky_radiance(unit_or(dir + vec3f(0.0, 0.65, 0.0), dir), sun_dir, 1.0, 0.0, true);
-    return mix(sky_radiance(dir, sun_dir, roughness, 0.0, true), broad, roughness * roughness);
+    let sharp = environment_radiance(dir, sun_dir, roughness);
+    let broad = environment_radiance(unit_or(dir + vec3f(0.0, 0.65, 0.0), dir), sun_dir, 1.0);
+    return mix(sharp, broad, roughness * roughness);
 }
 
 fn ndc_uv(p: vec2f) -> vec2f { return p * vec2f(0.5, -0.5) + 0.5; }
@@ -225,13 +218,12 @@ fn near_shadow_xy(world: vec3f) -> vec2f {
     return (vec2f(dot(right, world), dot(up, world)) - center) / 18.0;
 }
 
-fn shadow_pcf(ndc: vec3f, origin: vec2i, tile_size: vec2i, n: vec3f, sun_dir: vec3f, pixel: vec2f) -> f32 {
+fn shadow_pcf(ndc: vec3f, origin: vec2i, tile_size: vec2i, gradient: vec2f, bias: f32, pixel: vec2f) -> f32 {
     let uv = ndc_uv(ndc.xy);
     if any(uv <= vec2f(0.0)) || any(uv >= vec2f(1.0)) || ndc.z <= 0.0 || ndc.z >= 1.0 {
         return 1.0;
     }
 
-    let bias = mix(0.00010, 0.000025, max(dot(n, sun_dir), 0.0));
     // Stable interleaved gradient noise rotates an equal-area Vogel disk per screen pixel.
     let rotation = 2.0 * PI * fract(52.9829189 * fract(dot(pixel, vec2f(0.06711056, 0.00583715))));
     var light_sum = 0.0;
@@ -240,13 +232,15 @@ fn shadow_pcf(ndc: vec3f, origin: vec2i, tile_size: vec2i, n: vec3f, sun_dir: ve
         let angle = rotation + f32(i) * 2.39996323;
         let offset = radius * vec2f(cos(angle), sin(angle));
         let tap = clamp(vec2i(floor(uv * vec2f(tile_size) + offset)), vec2i(0), tile_size - 1) + origin;
-        light_sum += select(0.0, 1.0, ndc.z - bias <= textureLoad(PbrShadowMap, tap, 0));
+        let delta = vec2f(tap - origin) + 0.5 - uv * vec2f(tile_size);
+        light_sum += select(0.0, 1.0, ndc.z + dot(gradient, delta) - bias <= textureLoad(PbrShadowMap, tap, 0));
     }
     return light_sum / 16.0;
 }
 
 fn sun_visibility(world: vec3f, n: vec3f, sun_dir: vec3f, pixel: vec2f) -> f32 {
-    let receiver = world + n * 0.008;
+    let split = (PbrFrame[0].limits.w & 0x100u) != 0u;
+    let receiver = select(world + n * 0.008, world, split);
     let light = PbrFrame[0].light_view_proj * vec4f(receiver, 1.0);
     if light.w <= 0.0 { return 1.0; }
     let far_ndc = light.xyz / light.w;
@@ -255,18 +249,30 @@ fn sun_visibility(world: vec3f, n: vec3f, sun_dir: vec3f, pixel: vec2f) -> f32 {
     var origin = vec2i(0);
     var near_value = 1.0;
     var far_weight = 1.0;
-    if (PbrFrame[0].limits.w & 256u) != 0u {
+    var gradient = vec2f(0);
+    var bias = mix(0.00010, 0.000025, max(dot(n, sun_dir), 0.0));
+    if split {
         tile.x /= 2;
         origin.x = tile.x;
+        // Evaluate the receiver plane at each PCF texel center. The Y flip
+        // converts light-up to texture-down. Keep the legacy full-map bias above.
+        let rows = transpose(PbrFrame[0].light_view_proj);
+        let depth_axis = normalize(rows[2].xyz);
+        let nz = dot(n, depth_axis);
+        let tangent_slope = vec2f(dot(n, normalize(rows[0].xyz)), -dot(n, normalize(rows[1].xyz)));
+        let slope = -length(rows[2].xyz) * tangent_slope * sign(nz) / max(abs(nz), 0.10);
+        let per_ndc = 2.0 * slope / vec2f(tile);
+        gradient = per_ndc / vec2f(length(rows[0].xyz), length(rows[1].xyz));
+        bias = 0.000004;
         let xy = near_shadow_xy(receiver);
-        far_weight = smoothstep(0.85, 0.98, max(abs(xy.x), abs(xy.y)));
+        far_weight = smoothstep(0.85, 1.0, max(abs(xy.x), abs(xy.y)));
         if far_weight < 1.0 {
-            near_value = shadow_pcf(vec3f(xy, far_ndc.z), vec2i(0), tile, n, sun_dir, pixel);
+            near_value = shadow_pcf(vec3f(xy, far_ndc.z), vec2i(0), tile, 18.0 * per_ndc, bias, pixel);
             if far_weight == 0.0 { return near_value; }
         }
     }
     let edge = smoothstep(0.88, 0.99, max(abs(far_ndc.x), abs(far_ndc.y)));
-    let far_value = mix(shadow_pcf(far_ndc, origin, tile, n, sun_dir, pixel), 1.0, edge);
+    let far_value = mix(shadow_pcf(far_ndc, origin, tile, gradient, bias, pixel), 1.0, edge);
     return mix(near_value, far_value, far_weight);
 }
 
@@ -369,8 +375,11 @@ fn resolve(p: vec4f, rt: vec4f) -> LitColor {
         let base_f = clamp(schlick(nv, m.f0) * (1.0 + grazing) * (1.0 - 0.45 * m.roughness),
             vec3f(0.0), vec3f(1.0));
         let coat_f = m.coat * schlick(nv, vec3f(0.04)).x;
-        let base_reflect = mix(reflected, sky_reflection(dir, sun_dir, m.roughness),
-            clamp((m.roughness - roughness) * 1.5, 0.0, 1.0));
+        var base_reflect = reflected;
+        if m.roughness > roughness {
+            base_reflect = mix(reflected, sky_reflection(dir, sun_dir, m.roughness),
+                min((m.roughness - roughness) * 1.5, 1.0));
+        }
         let ao = ambient_visibility(world, m.n, pixel);
         let specular_ao = mix(ao, 1.0, 1.0 - m.roughness);
         radiance = direct_and_diffuse(m, world, v, sun_dir, p.xy, ao) +
@@ -386,7 +395,7 @@ fn resolve(p: vec4f, rt: vec4f) -> LitColor {
 
 // Opt-in entry for a host that has run denoise_reflect_half. Only this entry
 // uses the additional binding. Glass samples its result through OpaqueColor.
-@group(3) @binding(6) var FilteredReflection: texture_2d<f32>;
+@group(3) @binding(6) var RtReflectColor: texture_2d<f32>;
 
 @fragment fn fs_resolve_rt(@builtin(position) p: vec4f) -> LitColor {
     let pixel = vec2i(p.xy);
@@ -394,9 +403,9 @@ fn resolve(p: vec4f, rt: vec4f) -> LitColor {
     var rt = vec4f(0);
     if z < 1.0 {
         let nr = textureLoad(GBufferNormal, pixel, 0);
-        if nr.w <= 0.58 || textureLoad(GBufferCoat, pixel, 0).a >= 0.05 {
+        if nr.w < 0.45 || textureLoad(GBufferCoat, pixel, 0).a > 0.1 {
             let full = vec2i(textureDimensions(SceneDepth));
-            let size = vec2i(textureDimensions(FilteredReflection));
+            let size = vec2i(textureDimensions(RtReflectColor));
             let uv = p.xy / vec2f(full);
             let h = PbrFrame[0].uniforms.inv_view_proj * vec4f((uv - 0.5) * vec2f(2, -2), z, 1);
             let depth = log2(1.0 + 1.0 / h.w);
@@ -409,7 +418,7 @@ fn resolve(p: vec4f, rt: vec4f) -> LitColor {
             for (var y = 0; y <= 1; y++) {
                 for (var x = 0; x <= 1; x++) {
                     let q = min(base + vec2i(x, y), size - 1);
-                    let tap = textureLoad(FilteredReflection, q, 0);
+                    let tap = textureLoad(RtReflectColor, q, 0);
                     if tap.a <= 0.0 { continue; }
                     let g = textureLoad(GBufferNormal, min(2 * q + 1, full - 1), 0);
                     let weight = select(1.0 - t.x, t.x, x == 1) * select(1.0 - t.y, t.y, y == 1) *
@@ -422,4 +431,66 @@ fn resolve(p: vec4f, rt: vec4f) -> LitColor {
         }
     }
     return resolve(p, rt);
+}
+
+@group(2) @binding(0) var<storage, read_write> PbrFarDepth: array<f32>;
+
+// One 8x8 group per far tile block. On a warm frame all lanes exit before
+// reading depth. The 1024x2048 tile takes 8 MiB at the atlas's native precision.
+@compute @workgroup_size(8, 8) fn save_far(@builtin(global_invocation_id) id: vec3u) {
+    if (PbrFrame[0].limits.w & 0x300u) != 0x100u { return; }
+    let size = textureDimensions(PbrShadowMap);
+    let tile = vec2u(size.x / 2u, size.y);
+    if any(id.xy >= tile) { return; }
+    PbrFarDepth[id.y * tile.x + id.x] = textureLoad(PbrShadowMap, id.xy + vec2u(tile.x, 0u), 0);
+}
+
+@group(3) @binding(7) var RawReflection: texture_storage_2d<rgba16float, write>;
+
+// Portable trace entry for hosts that specialize the lowered pass to the native
+// ray-query module, or explicitly select screen-space tracing.
+@compute @workgroup_size(8, 8) fn rt_reflect_trace(@builtin(global_invocation_id) id: vec3u) {
+    if any(id.xy >= textureDimensions(RawReflection)) { return; }
+    let size = textureDimensions(SceneDepth);
+    let p = min(id.xy * 2u + 1u, size - 1u);
+    let z = textureLoad(SceneDepth, p, 0);
+    var sample_color = vec4f(0);
+    if z < 1.0 {
+        let m = material_at(vec2i(p));
+        if m.roughness < 0.45 || m.coat > 0.1 {
+            let uv = (vec2f(p) + 0.5) / vec2f(size);
+            let f = PbrFrame[0].uniforms;
+            let h = f.inv_view_proj * vec4f((uv - 0.5) * vec2f(2, -2), z, 1);
+            let world = h.xyz / h.w;
+            let dir = reflect(normalize(world - f.eye_time.xyz), m.n);
+            let roughness = mix(m.roughness, min(m.roughness, m.coat_roughness), smoothstep(0.0, 0.4, m.coat));
+            sample_color = vec4f(trace_reflection(world + m.n * 0.045, dir, roughness), log2(1.0 + 1.0 / h.w));
+        }
+    }
+    textureStore(RawReflection, id.xy, clamp(sample_color, vec4f(0), vec4f(65000)));
+}
+
+@group(2) @binding(1) var<storage, read_write> PbrRtHistory: array<vec2u>;
+
+// These values have already been rounded by the rgba16float target. Recover
+// its two positive binary16 lanes using integer bits, including subnormals.
+fn half_pair(v: vec2f) -> u32 {
+    let bits = bitcast<vec2u>(v);
+    let words = select(vec2u(v * 16777216.0), (bits >> vec2u(13)) - vec2u(112u << 10u),
+        v >= vec2f(0.00006103515625));
+    return words.x | (words.y << 16u);
+}
+
+@compute @workgroup_size(8, 8) fn save_rt_history(@builtin(global_invocation_id) id: vec3u) {
+    let size = textureDimensions(RtReflectColor);
+    if any(id.xy >= size) || size.x > (arrayLength(&PbrRtHistory) - 1u) / size.y { return; }
+    let epoch = PbrFrame[0].limits.z;
+    if all(id.xy == vec2u(0)) {
+        let full = textureDimensions(SceneDepth);
+        PbrRtHistory[0] = vec2u(full.x | (full.y << 16u), epoch);
+    }
+    if epoch != 0u {
+        let tap = textureLoad(RtReflectColor, id.xy, 0);
+        PbrRtHistory[1u + id.y * size.x + id.x] = vec2u(half_pair(tap.rg), half_pair(tap.ba));
+    }
 }
