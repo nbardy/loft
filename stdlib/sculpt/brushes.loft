@@ -3,6 +3,7 @@
 # Every brush operator is pure and deterministic so interactive GPU strokes, undo logs,
 # and headless AI-agent sculpt commands replay bit-identically.
 
+# Replay opcodes for the original capsule/crease tools. Live point stamps use the modes below.
 pub const BRUSH_OP_ADD: u = 0
 pub const BRUSH_OP_SUBTRACT: u = 1
 pub const BRUSH_OP_CREASE: u = 2
@@ -105,4 +106,18 @@ pub fn apply_brush_stroke(
     4u => brush_inflate(base_d, delta, r, radius, strength),
     _ => delta,
   }
+}
+
+# Live stamp modes are independent of the capsule replay record above.
+pub const STAMP_ADD: u = 0
+pub const STAMP_CARVE: u = 1
+pub const STAMP_SMOOTH: u = 2
+pub const STAMP_INFLATE: u = 3
+pub const STAMP_FLATTEN: u = 4
+pub const STAMP_PAINT: u = 5
+
+pub struct BrushStrokeUniform {
+  center: v3, radius: f,
+  strength: f, mode: u, stroke_color: u, roughness_bias: f,
+  plane_normal: v3, plane_offset: f,
 }

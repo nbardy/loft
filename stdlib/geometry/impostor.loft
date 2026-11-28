@@ -1,3 +1,5 @@
+use stdlib::geometry::mesh_bake::{MeshVertexRow, MeshTriRow}
+
 # 8x8 octahedral hemisphere impostor encoding, decoding, 3-view barycentric
 # blending, billboard basis helpers, and instanced impostor row schema.
 
@@ -90,4 +92,28 @@ pub fn impostor_right(view_dir: v3) -> v3 {
 # Orthonormal up axis paired with impostor_right(view_dir).
 pub fn impostor_up(view_dir: v3, right: v3) -> v3 {
   normalize(cross(normalize(view_dir), right))
+}
+
+pub struct ImpostorBakeRow {
+  center: v3, radius: f,
+  grid_size: u, tile_size: u, tri_count: u, pad: u,
+}
+pub struct ImpostorTexelRow { albedo_alpha: u, normal_depth: u }
+struct ImpostorMaterialRow { rgba8: u }
+
+# The standalone schedule accepts any indexed mesh using the Surface Nets row ABI.
+param impostor_atlas_size: u = 256
+param impostor_vertices: u = 32768
+param impostor_triangles: u = 65536
+param impostor_materials: u = 256
+pub schedule BakeImpostorAtlas {
+  table(ImpostorBake, row: ImpostorBakeRow, capacity: 1)
+  table(MeshVertices, row: MeshVertexRow, capacity: impostor_vertices)
+  table(MeshTris, row: MeshTriRow, capacity: impostor_triangles)
+  table(ImpostorMaterials, row: ImpostorMaterialRow, capacity: impostor_materials)
+  table(ImpostorAtlas, row: ImpostorTexelRow, capacity: impostor_atlas_size * impostor_atlas_size)
+  pass atlas reads [ImpostorBake, MeshVertices, MeshTris, ImpostorMaterials] writes [ImpostorAtlas] {
+    dispatch("impostor_bake.wgsl", "bake_impostor_atlas",
+             [f32((impostor_atlas_size + 7) / 8), f32((impostor_atlas_size + 7) / 8), 1])
+  }
 }

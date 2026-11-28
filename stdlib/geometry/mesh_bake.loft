@@ -3,9 +3,10 @@
 
 # Baked mesh vertex stored in a storage table.
 pub struct MeshVertexRow {
-  position: v3,
+  pos: v3,
+  u: f,
   normal: v3,
-  uv: v2,
+  v: f,
 }
 
 # Baked triangle indices and optional material tag.
@@ -121,4 +122,37 @@ pub fn tetra_normal(k0: f, k1: f, k2: f, k3: f, eps: f) -> v3 {
 # Choose the shorter diagonal when triangulating a Surface Nets dual quad (p00, p10, p11, p01).
 pub fn quad_flip_diagonal(p00: v3, p10: v3, p11: v3, p01: v3) -> bool {
   distance(p10, p01) < distance(p00, p11)
+}
+
+pub struct BakeUniformRow {
+  origin: v3, cell_size: f,
+  dim: u, max_verts: u, max_tris: u, material_id: u,
+}
+struct SdfSampleRow { value: f }
+struct BakeIndexRow { value: u }
+struct BakeCounterRow { vertices: u, tris: u }
+pub struct BakeDrawIndexedRow {
+  index_count: u, instance_count: u, first_index: u, base_vertex: i, first_instance: u,
+}
+
+# bake_dim sizes the storage and dispatch. BakeUniform.dim may use a smaller grid.
+param bake_dim: u = 32
+pub schedule BakeMeshSurfaceNets {
+  table(BakeUniform, row: BakeUniformRow, capacity: 1)
+  table(SdfGrid, row: SdfSampleRow, capacity: (bake_dim + 1) * (bake_dim + 1) * (bake_dim + 1))
+  table(BakeCounters, row: BakeCounterRow, capacity: 1)
+  table(CellToVertex, row: BakeIndexRow, capacity: bake_dim * bake_dim * bake_dim)
+  table(MeshVertices, row: MeshVertexRow, capacity: bake_dim * bake_dim * bake_dim)
+  table(MeshTris, row: MeshTriRow, capacity: 6 * bake_dim * bake_dim * bake_dim)
+  table(MeshIndices, row: BakeIndexRow, capacity: 18 * bake_dim * bake_dim * bake_dim)
+  table(MeshIndirect, row: BakeDrawIndexedRow, capacity: 1)
+  pass vertices reads [BakeUniform, SdfGrid] writes [CellToVertex, BakeCounters, MeshVertices] {
+    dispatch("surface_nets.wgsl", "extract_dual_vertices", v3(f32((bake_dim + 3) / 4)))
+  }
+  pass quads reads [BakeUniform, SdfGrid] writes [CellToVertex, BakeCounters, MeshTris, MeshIndices] {
+    dispatch("surface_nets.wgsl", "emit_quads", v3(f32((bake_dim + 3) / 4)))
+  }
+  pass finalize reads [BakeUniform] writes [BakeCounters, MeshTris, MeshIndices, MeshIndirect] {
+    dispatch("surface_nets.wgsl", "finalize_indirect", 1)
+  }
 }

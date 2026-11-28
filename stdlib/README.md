@@ -42,7 +42,8 @@ with `dispatch(template, entry, invocation_count, hole: value)` and
 | [geometry/](geometry/) | Analytic intersections, mesh assets, Surface Nets SDF-to-mesh baking (`mesh_bake.loft`), 8x8 octahedral impostors (`impostor.loft`), growth, shells, sweeps and layout. |
 | [foliage/](foliage/) | Procedural branching trees, smooth-union foliage crowns, two-sided subsurface leaf BSDFs and scatter instance rows (`trees.loft`). |
 | [materials/](materials/) | BSDF lobes (`bsdf.loft`), chitin recipes (`chitin.loft`) and automotive/road surface recipes (`automotive.loft`: clearcoat metallic, Fresnel glass, heated brake rotors, wet asphalt). |
-| [lighting/](lighting/) | Emitters and world query interfaces. |
+| [lighting/](lighting/) | Emitters, world queries, two-cascade shadow projection and rotated Vogel PCF sampling ([csm.loft](lighting/csm.loft)). |
+| [sculpt/](sculpt/) | Sparse residual bricks, replayable brush operators, live point stamps and trilinear Lipschitz certification. |
 | [integrators/](integrators/) | Direct lighting and ReSTIR reservoir sampling. |
 | [sky/](sky/) | Environment light, sky colour and background. |
 | [post/](post/) | Display transforms and paper grain. |
@@ -54,6 +55,50 @@ with `dispatch(template, entry, invocation_count, hole: value)` and
 | [frames/](frames/) | Transport along frames. |
 | [core/](core/) | Shared WGSL pass templates and fragments. |
 | [migration/](migration/) | Legacy observation and coverage adapters. |
+
+## GPU bakes and sculpt strokes
+
+**Surface Nets.** Run `BakeMeshSurfaceNets` with a one-row `BakeUniform` and
+`(dim + 1)³` signed distances in `SdfGrid`, ordered X fastest. Supply a positive
+cell size, the world-space minimum corner, a material ID, and vertex and triangle
+limits. The `bake_dim` schedule parameter sizes the tables (default 32 cells per
+axis). Use `1 <= dim <= bake_dim`. For a full mesh, allow up to `dim³` vertices
+and `6 * dim * (dim - 1)²` triangles. Keep the surface inside the sampled box
+for a closed mesh. Capacity exhaustion drops whole quads. Atomic allocation
+makes row order unspecified. Start with zero allocation counters. Finalization
+resets them for the next bake. Bind `MeshVertices` at 32-byte stride (position,
+U, normal, V), `MeshIndices` as uint32 indices and `MeshIndirect` as a 20-byte
+indexed indirect draw. Include vertex, index and indirect usages respectively
+when allocating draw buffers. `MeshTris` retains the per-triangle material ID.
+[Loft tables and schedule](geometry/mesh_bake.loft) · [WGSL](geometry/surface_nets.wgsl)
+
+**Octahedral impostors.** `BakeImpostorAtlas` takes the same vertex and tagged
+triangle formats, a material-indexed RGBA8 table (red in the low byte), and an
+`ImpostorBake` row with the enclosing sphere, positive tile and grid sizes, and
+live triangle count. The standalone bake tests the input triangles per texel.
+An 8×8 grid of 32-pixel tiles fills the default 256² atlas. Keep
+`grid_size * tile_size <= impostor_atlas_size`. Output rows are tightly packed
+with that product as their pitch. Transparent black marks a miss. Hits store
+material RGBA8 followed by two UNORM8 full-sphere Y-up octahedral coordinates
+and a high UNORM16 depth. Multiply decoded depth by the sphere diameter for
+distance from the tile camera plane. Tile Y increases downwards.
+[Frame selection and tables](geometry/impostor.loft) · [WGSL](geometry/impostor_bake.wgsl)
+
+**Live sculpt.** Run `SculptStroke` once per stamp. Upload disjoint 512-voxel
+ranges and matching base SDF samples, set the active header bit, and set editable
+voxel masks to 1. The 48-byte stamp uses sculpt-local space, a positive radius and
+RGBA8 paint. Modes 0 through 5 are add, carve, smooth, inflate, flatten and
+paint. Add, carve and inflate use a displacement strength. Smooth, flatten and
+paint use a blend weight in [0, 1]. Flatten takes a unit plane normal and signed
+offset from the stamp center. Paint blends toward the supplied roughness bias.
+Each workgroup snapshots one brick for six-neighbor smoothing with clamped faces.
+Modified bricks increment their generation and set the dirty bit. The following
+pass measures edge slopes using the actual voxel spacing and clears the bit
+when the brick-local trilinear bound is ready. A tracer using that bound must
+use a clean brick, limit steps to its domain and handle transitions between bricks.
+Use finite samples and positive normal-float spacing. An unrepresentable bound
+leaves the dirty bit set.
+[Brick tables and schedule](sculpt/brick_field.loft) · [Brush records](sculpt/brushes.loft) · [Stamp](sculpt/brush_apply.wgsl) · [Certification](sculpt/lipschitz_cert.wgsl)
 
 ## Fork a renderer or tune a gait
 
