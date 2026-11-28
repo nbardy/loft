@@ -114,7 +114,7 @@ impl Manifest {
         let mut names = BTreeSet::new();
         let valid_frames = |frames: &[f32]| {
             let mut times = BTreeSet::new();
-            !frames.is_empty() && frames.iter().all(|t| t.is_finite() && times.insert(if *t == 0.0 { 0 } else { t.to_bits() }))
+            !frames.is_empty() && frames.iter().all(|t| t.is_finite() && times.insert(if t.abs() <= 0.0 { 0 } else { t.to_bits() }))
         };
         if self.size.0 == 0 || self.size.1 == 0 || self.timing_frames == 0
             || self.scenes.is_empty() || !valid_frames(&self.frames)
@@ -374,7 +374,7 @@ struct Ctx<'a> {
 fn gate(c: &mut Ctx, gate: Gate, s: &Scene, p: &Program, comp: &Compiled, shapes: &[usize], out: &mut Vec<Check>, report: &mut Value) -> Result<(), String> {
     let mut push = |what: String, verdict: Verdict| out.push(Check { gate, scene: s.name.clone(), what, verdict, contended: false });
     match (gate, &s.checks) {
-        (Gate::Pictures, _) => {
+        (Gate::Pictures, SceneChecks::Budget(_) | SceneChecks::PictureFrames(_)) => {
             let l = Loaded::new(c.g, p, c.size, None)?;
             for &t in s.frames(&c.frames) {
                 l.frame(c.g, t);
@@ -417,8 +417,10 @@ fn gate(c: &mut Ctx, gate: Gate, s: &Scene, p: &Program, comp: &Compiled, shapes
                 push(format!("frame t={t}"), verdict);
             }
         }
-        (_, SceneChecks::PictureFrames(_)) => return Err(format!("{} only declares picture frames", s.name)),
-        (Gate::Twin, _) => {
+        (Gate::Twin | Gate::Speed | Gate::Load | Gate::Truth, SceneChecks::PictureFrames(_)) => {
+            return Err(format!("{} only declares picture frames", s.name));
+        }
+        (Gate::Twin, SceneChecks::Budget(_)) => {
             let l = Loaded::new(c.g, p, c.size, None)?;
             for (k, kt) in p.kinds.iter().enumerate() {
                 let surface = matches!(kt.draw, Draw::Surface { .. });
@@ -568,7 +570,7 @@ fn gate(c: &mut Ctx, gate: Gate, s: &Scene, p: &Program, comp: &Compiled, shapes
                 None => c.modules.push((s.file.clone(), s.name.clone(), texts)),
             }
         }
-        (Gate::Truth, _) => {
+        (Gate::Truth, SceneChecks::Budget(_)) => {
             for &t in &c.frames {
                 for (name, value) in authored_checks(c.g, p, t)? {
                     report[&s.name]["authored_checks"][format!("{t}")][&name] = json!(value.to_string());
@@ -765,6 +767,14 @@ fn result(checks: &[Check]) -> Result<(), Failure> {
     else { Ok(()) }
 }
 
+fn module_parity(reference: &[String], current: &[String]) -> Verdict {
+    if reference == current {
+        Verdict::Held { margin: 0.0 }
+    } else {
+        Verdict::Missed { by: 1.0 }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -817,9 +827,6 @@ mod tests {
     }
 }
 
-fn module_parity(reference:&[String], current:&[String])->Verdict {
-    if reference==current {Verdict::Held{margin:0.0}} else {Verdict::Missed{by:1.0}}
-}
 #[cfg(test)]
 #[path="../../../tests/gate_mutants.rs"]
 mod gate_mutants;

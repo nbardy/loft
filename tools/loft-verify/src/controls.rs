@@ -233,28 +233,28 @@ fn replace_pass(p: &mut Program, fixture: Fixture, depth: bool) -> Result<(), Fa
             // Native uses one raster pipeline per kind. Give the sun a shadow-only alias of
             // each shared kind so its generated mesh/fragment pipeline survives the camera swap.
             for pass in &mut p.passes {
-                if let Pass::Shadow(ids) = pass {
-                    if let Some(id) = ids.iter_mut().find(|&&mut id| id as usize == kind) {
-                        *id = p.kinds.len() as u32;
-                        p.kinds.push(clone_kind(&p.kinds[kind]));
-                        // The host fits the sun camera from instance bounds. An alias needs a
-                        // bounds record, even though its camera indirect draw is never used.
-                        let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
-                        for row in p.instances.iter().filter(|row| row.kind == kind as u32) {
-                            for axis in 0..3 {
-                                lo[axis] = lo[axis].min(row.lo[axis]);
-                                hi[axis] = hi[axis].max(row.hi[axis]);
-                            }
+                if let Pass::Shadow(ids) = pass
+                    && let Some(id) = ids.iter_mut().find(|&&mut id| id as usize == kind)
+                {
+                    *id = p.kinds.len() as u32;
+                    p.kinds.push(clone_kind(&p.kinds[kind]));
+                    // The host fits the sun camera from instance bounds. An alias needs a
+                    // bounds record, even though its camera indirect draw is never used.
+                    let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+                    for row in p.instances.iter().filter(|row| row.kind == kind as u32) {
+                        for axis in 0..3 {
+                            lo[axis] = lo[axis].min(row.lo[axis]);
+                            hi[axis] = hi[axis].max(row.hi[axis]);
                         }
-                        p.instances.push(loft_passes::program::Instance {
-                            // Camera cull sees this as another bounded instance. Its alias
-                            // draws only from the sun's independent identity index buffer.
-                            lo,
-                            hi,
-                            kind: *id,
-                            row: 0,
-                        });
                     }
+                    p.instances.push(loft_passes::program::Instance {
+                        // Camera cull sees this as another bounded instance. Its alias
+                        // draws only from the sun's independent identity index buffer.
+                        lo,
+                        hi,
+                        kind: *id,
+                        row: 0,
+                    });
                 }
             }
             p.kinds[kind].module = p.modules.len();
@@ -706,10 +706,15 @@ impl TimingBlock {
 
 fn whole_frame_ticks(ticks: &[u64]) -> Option<u64> {
     // Reused static shadows occupy a slot in pass order with no timestamps.
-    let mut pairs = ticks.chunks_exact(2).filter(|pair| *pair != [0, 0]);
-    let pair = pairs.next()?;
-    let (first, last) = pairs.fold((pair[0], pair[1]), |(first, last), pair| {
-        (first.min(pair[0]), last.max(pair[1]))
+    let mut pairs = ticks
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .copied()
+        .filter(|&pair| pair != [0, 0]);
+    let [first, last] = pairs.next()?;
+    let (first, last) = pairs.fold((first, last), |(first, last), [a, b]| {
+        (first.min(a), last.max(b))
     });
     Some(last - first)
 }
@@ -745,7 +750,7 @@ fn block(
     let mut whole_frame_ms = Vec::with_capacity(frames.len());
     for frame in &frames {
         if frame.ticks.len() != p.passes.len() * 2
-            || frame.ticks.chunks_exact(2).any(|x| x[1] < x[0])
+            || frame.ticks.as_chunks::<2>().0.iter().any(|&[a, b]| b < a)
         {
             return Err(Failure::Device(format!(
                 "frame {} has invalid pass stamps {:?}",

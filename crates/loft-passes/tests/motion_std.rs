@@ -209,7 +209,18 @@ impl<'p, 'a> Scene<'p, 'a> {
                             self.events.push((tick, tag.to_string()));
                         }
                     }
-                    stmt => panic!("unsupported row adapter statement: {stmt:?}"),
+                    Stmt::Let { mutable: true, .. }
+                    | Stmt::Assign { op: Some(_), .. }
+                    | Stmt::If {
+                        otherwise: Some(_), ..
+                    }
+                    | Stmt::Map { .. }
+                    | Stmt::Return(..)
+                    | Stmt::Each { .. }
+                    | Stmt::For { .. }
+                    | Stmt::Emit { .. }
+                    | Stmt::ImportTable { .. }
+                    | Stmt::Expr(_) => panic!("unsupported row adapter statement: {stmt:?}"),
                 }
             }
             for _ in 0..local_count {

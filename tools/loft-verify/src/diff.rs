@@ -82,8 +82,10 @@ fn read(path: &str) -> Result<Image, String> {
     let rgba = match info.color_type {
         png::ColorType::Rgba => buf[..w * h * 4].to_vec(),
         png::ColorType::Rgb => buf[..w * h * 3]
-            .chunks(3)
-            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .flat_map(|&[r, g, b]| [r, g, b, 255])
             .collect(),
         png::ColorType::Grayscale | png::ColorType::GrayscaleAlpha | png::ColorType::Indexed => {
             return Err(format!(

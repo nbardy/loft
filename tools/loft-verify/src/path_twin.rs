@@ -98,7 +98,7 @@ impl Reservoir {
     }
 
     pub fn scale(&self) -> f32 {
-        if self.target == 0.0 { 0.0 } else { self.weights / (self.target * self.count as f32) }
+        if self.target.abs() <= 0.0 { 0.0 } else { self.weights / (self.target * self.count as f32) }
     }
 }
 
