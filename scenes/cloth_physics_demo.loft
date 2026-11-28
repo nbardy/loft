@@ -1,49 +1,17 @@
-# Minimal self-contained GPU cloth physics + direct two-sided rendering demo.
-# Exercises `ClothDrape` (XPBD/Verlet step + gusting turbulence + moving-body colliders + normals),
-# `draw_cloth` (direct storage-buffer mesh render with two-sided normal flip, UV twill weave,
-# Lagarde micro-shadowing, backlit translucency, and Charlie velvet sheen), and `present_cloth`.
-# Verify: ./target/lab/loft check scenes/cloth_physics_demo.loft
+# Self-contained runnable GPU Shared-Memory Red-Black Gauss-Seidel XPBD Cloth Physics Demo.
+# Simulates a 44x32 woven wool cloak draping over a moving mannequin with 150 warm-start XPBD substeps
+# on Frame 0 and 8 live substeps/frame in `loft clip`!
+# Render still:  ./target/lab/loft still scenes/cloth_physics_demo.loft out/cloth_demo.png --size 1280x720 --t 1.0
+# Render video:  ./target/lab/loft clip  scenes/cloth_physics_demo.loft --size 1280x720 --frames 90 --fps 30 --out out/cloth_demo
 
-use stdlib::physics::cloth::{ClothNode, ClothCollider, ClothParams, cloth_drape, draw_cloth, present_cloth}
-use stdlib::physics::cloth::{cloth_node_index, cloth_grid_uv, cloth_rest_length, cloth_capsule_sdf, cloth_draw_vertex_count}
-use stdlib::physics::cloth::{cloth_is_collar_pinned, cloth_pin_inv_mass, cloth_collar_anchor, cloth_collider_endpoint}
-use stdlib::physics::cloth::{cloth_head_body_collider_a, cloth_head_body_collider_b, cloth_head_body_sdf, cloth_head_body_colliders, cloth_wind_gust}
-
-# Moving-character cloth bridge helper: computes collar anchor, pin weight, moving-body clearance,
-# and gusting wind force for a cloth particle `(ix, iy)` on a `(nu, nv)` cloak at time `t`.
-fn demo_cloth_bridge_probe(ix: u, iy: u, nu: u, nv: u, root: v3, yaw: f, t: f) -> v4 {
-  let idx = cloth_node_index(ix, iy, nu)
-  let uv = cloth_grid_uv(ix, iy, nu, nv)
-  let rest = cloth_rest_length(uv, [uv.x, min(uv.y + 0.05, 1.0)], 1.65)
-  let verts = cloth_draw_vertex_count(nu, nv)
-
-  let c = cos(yaw)
-  let s = sin(yaw)
-  let right = [c, 0.0, -s]
-  let fwd = [s, 0.0, c]
-  let anchor = cloth_collar_anchor(root + [0.0, 1.78, 0.0], right, fwd, uv, 0.22, 0.03)
-  let pin = cloth_is_collar_pinned(uv, 1.5 / max(f32(nv), 1.0), 1.0)
-  let inv_m = cloth_pin_inv_mass(uv, 1.5 / max(f32(nv), 1.0), 1.0)
-
-  let head_tilt = 0.14 * sin(t * 1.4)
-  let col_a = cloth_head_body_collider_a(root, yaw, head_tilt, 0u)
-  let col_b = cloth_head_body_collider_b(root, yaw, head_tilt, 0u)
-  let cap_d = cloth_capsule_sdf(anchor, col_a.xyz, col_a.w, col_b.xyz, col_b.w)
-  let end_pack = cloth_collider_endpoint(anchor, 0.08)
-  let body_d = cloth_head_body_sdf(anchor, root, yaw, head_tilt)
-  let hit = cloth_head_body_colliders(anchor, root, yaw, head_tilt)
-  let gust = cloth_wind_gust(anchor, uv, [-2.4, 0.25, -1.6], t)
-
-  let diag = f32(idx) * 0.0 + f32(verts) * 0.0 + rest + pin + inv_m + cap_d + body_d + end_pack.w
-  v4(hit.xyz + gust * 0.01, hit.w + diag * 0.0)
-}
+use stdlib::physics::cloth::{cloth_drape, draw_cloth, present_cloth}
 
 target ClothColor: rgba16f view
 target ClothDepth: depth32f view
 
 schedule Main {
-  orbit(at: [0.0, 1.15, 0.0]@World, radius: 3.6, height: 0.45, period: 18.0, fov: 42deg)
-  cloth_drape(32u, 32u, 16u)
-  draw_cloth(ClothColor, ClothDepth)
+  orbit(at: [0.0, 1.08, 0.0]@World, radius: 3.1m, height: 0.25m, period: 16s, fov: 40deg)
+  cloth_drape(1u, 16u, 0, -2.4, -1.6)
+  draw_cloth(ClothColor, ClothDepth, 7998u)
   present_cloth(ClothColor)
 }

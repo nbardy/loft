@@ -1,0 +1,217 @@
+# Shared Pure-Loft Extended Position Based Dynamics (XPBD) Physics Primitives.
+# Reusable mathematical building blocks for cloth, hair strands, ropes, chains, and foliage:
+#   - Multi-primitive analytical collider SDFs & contact normals (capsule, ellipsoid, torus)
+#   - Coulomb tangential friction & penetration projection
+#   - XPBD distance constraints (symmetric & asymmetric buckling)
+#   - Long-Range Attachment (LRA) root tether clamping
+#   - Follow-the-Leader (FTL) inextensible strand projection & kinetic damping
+#   - Turbulent curl-wind forcing field
+#   - Guide-to-child barycentric interpolation, clumping curves, and Catmull-Rom splines
+
+# --- 1. Analytical Collider SDFs & Contact Queries (returns v4(normal.xyz, signed_distance)) ---
+
+# Tapered capsule signed distance from `p` to segment `(a, radius_a) -> (b, radius_b)`.
+pub fn xpbd_capsule_sdf(p: v3, a: v3, radius_a: f, b: v3, radius_b: f) -> f {
+  let pa = p - a
+  let ab = b - a
+  let ab2 = dot(ab, ab)
+  let t = select(clamp(dot(pa, ab) / max(ab2, 1e-12), 0.0, 1.0), 0.0, ab2 < 1e-12)
+  length(pa - ab * t) - mix(max(radius_a, 0.0), max(radius_b, 0.0), t)
+}
+
+# Tapered capsule contact query: `xyz` = outward unit normal, `w` = signed distance (< 0 inside).
+pub fn xpbd_capsule_hit(p: v3, a: v3, radius_a: f, b: v3, radius_b: f) -> v4 {
+  let pa = p - a
+  let ab = b - a
+  let ab2 = dot(ab, ab)
+  let t = select(clamp(dot(pa, ab) / max(ab2, 1e-12), 0.0, 1.0), 0.0, ab2 < 1e-12)
+  let to_p = pa - ab * t
+  let dist = length(to_p)
+  let r = mix(max(radius_a, 0.0), max(radius_b, 0.0), t)
+  let n = select([0.0, 1.0, 0.0], to_p / max(dist, 1e-6), dist > 1e-6)
+  v4(n, dist - r)
+}
+
+# Axis-aligned ellipsoid signed distance bound centered at `center` with positive semi-axes `radii`.
+pub fn xpbd_ellipsoid_sdf(p: v3, center: v3, radii: v3) -> f {
+  let r = max(radii, [1e-5, 1e-5, 1e-5])
+  let q = (p - center) / r
+  let qlen = length(q)
+  let r_min = min(r.x, min(r.y, r.z))
+  (qlen - 1.0) * r_min
+}
+
+# Axis-aligned ellipsoid contact query: `xyz` = outward surface normal, `w` = signed distance bound.
+pub fn xpbd_ellipsoid_hit(p: v3, center: v3, radii: v3) -> v4 {
+  let r = max(radii, [1e-5, 1e-5, 1e-5])
+  let pl = p - center
+  let q = pl / r
+  let qlen = length(q)
+  let q_dir = select([0.0, 1.0, 0.0], q / max(qlen, 1e-6), qlen > 1e-6)
+  let n_raw = q_dir / r
+  let n_len = length(n_raw)
+  let n = select([0.0, 1.0, 0.0], n_raw / max(n_len, 1e-6), n_len > 1e-6)
+  let r_min = min(r.x, min(r.y, r.z))
+  v4(n, (qlen - 1.0) * r_min)
+}
+
+# Horizontal (XZ-plane) torus signed distance centered at `center` with major/minor radii.
+pub fn xpbd_torus_sdf(p: v3, center: v3, major_r: f, minor_r: f) -> f {
+  let d = p - center
+  let r_xz = length([d.x, d.z])
+  let q = [r_xz - max(major_r, 0.0), d.y]
+  length(q) - max(minor_r, 0.0)
+}
+
+# Horizontal (XZ-plane) torus contact query: `xyz` = outward unit normal, `w` = signed distance.
+pub fn xpbd_torus_hit(p: v3, center: v3, major_r: f, minor_r: f) -> v4 {
+  let d = p - center
+  let r_xz = length([d.x, d.z])
+  let dir_x = select(0.0, d.x / max(r_xz, 1e-6), r_xz > 1e-5)
+  let dir_z = select(-1.0, d.z / max(r_xz, 1e-6), r_xz > 1e-5)
+  let rm = max(major_r, 0.0)
+  let ring_pt = center + [dir_x * rm, 0.0, dir_z * rm]
+  let to_p = p - ring_pt
+  let dist = length(to_p)
+  let n = select([0.0, 1.0, 0.0], to_p / max(dist, 1e-6), dist > 1e-6)
+  v4(n, dist - max(minor_r, 0.0))
+}
+
+# Push a particle out of any collider contact `hit = v4(normal, signed_dist)` preserving `thickness`.
+pub fn xpbd_push_out(p: v3, hit: v4, thickness: f) -> v3 {
+  let pen = max(thickness, 0.0) - hit.w
+  select(p, p + hit.xyz * pen, pen > 0.0)
+}
+
+# Apply Coulomb tangential friction to Verlet `prev` position after projecting onto surface normal `n`.
+pub fn xpbd_friction_prev(p: v3, prev: v3, n: v3, friction: f) -> v3 {
+  let disp = p - prev
+  let dn = n * dot(disp, n)
+  let dt = disp - dn
+  let mu = clamp(friction, 0.0, 1.0)
+  p - (dn + dt * (1.0 - mu))
+}
+
+# --- 2. XPBD Distance & Long-Range Attachment (LRA) Tether Constraints ---
+
+# Exact XPBD distance correction vector `corr` between particles `(pa, wa)` and `(pb, wb)`.
+# Apply as: `pa_new = pa + corr * wa`, `pb_new = pb - corr * wb`.
+pub fn xpbd_distance_delta(pa: v3, pb: v3, wa: f, wb: f, rest: f, compliance_dt2: f) -> v3 {
+  let w_sum = max(wa, 0.0) + max(wb, 0.0)
+  let delta = pb - pa
+  let dist = length(delta)
+  if w_sum <= 1e-8 || dist <= 1e-6 {
+    return [0.0, 0.0, 0.0]
+  }
+  let err = dist - max(rest, 0.0)
+  delta * (err / (dist * (w_sum + max(compliance_dt2, 0.0))))
+}
+
+# Asymmetric XPBD distance correction (full tension inextensibility, scaled compression for soft buckling).
+pub fn xpbd_distance_delta_asym(
+  pa: v3,
+  pb: v3,
+  wa: f,
+  wb: f,
+  rest: f,
+  compliance_dt2: f,
+  compress_scale: f,
+) -> v3 {
+  let w_sum = max(wa, 0.0) + max(wb, 0.0)
+  let delta = pb - pa
+  let dist = length(delta)
+  if w_sum <= 1e-8 || dist <= 1e-6 {
+    return [0.0, 0.0, 0.0]
+  }
+  let err = dist - max(rest, 0.0)
+  let scale = select(1.0, clamp(compress_scale, 0.0, 1.0), err < 0.0)
+  if scale <= 1e-5 {
+    return [0.0, 0.0, 0.0]
+  }
+  delta * ((err * scale) / (dist * (w_sum + max(compliance_dt2, 0.0))))
+}
+
+# Long-Range Attachment (LRA) root tether: clamps `p` strictly within `max_len` of `root` (zero stretch!).
+pub fn xpbd_lra_tether(p: v3, root: v3, max_len: f) -> v3 {
+  let d = p - root
+  let dist = length(d)
+  let lim = max(max_len, 1e-5)
+  select(p, root + d * (lim / max(dist, 1e-6)), dist > lim)
+}
+
+# --- 3. Follow-the-Leader (FTL) Inextensible Strand Helpers ---
+
+# Exact inextensible Follow-the-Leader projection of `cur_node` to distance `rest_len` from `parent_node`.
+pub fn xpbd_ftl_step(parent_node: v3, cur_node: v3, rest_len: f) -> v3 {
+  let d = cur_node - parent_node
+  let dist = length(d)
+  let dir = select([0.0, -1.0, 0.0], d / max(dist, 1e-6), dist > 1e-6)
+  parent_node + dir * max(rest_len, 1e-5)
+}
+
+# FTL kinetic damping velocity update for the parent node's Verlet `prev` position (Müller et al. 2012).
+pub fn xpbd_ftl_vel_damping(parent_prev: v3, child_corr: v3, s_damp: f) -> v3 {
+  parent_prev - child_corr * clamp(s_damp, 0.0, 0.95)
+}
+
+# --- 4. Turbulent Curl-Wind Forcing Field ---
+
+# Smooth advected gust envelope + curl-like 3D eddy turbulence scaled by `tip_weight` in [0, 1].
+pub fn xpbd_curl_wind(pos: v3, phase: v2, base_wind: v3, t: f, tip_weight: f) -> v3 {
+  let wmag = length(base_wind)
+  if wmag <= 1e-4 {
+    return [0.0, 0.0, 0.0]
+  }
+  let dir = base_wind / wmag
+  let adv = dot(pos, dir)
+  let g1 = sin(t * 1.48 - adv * 0.92 + pos.y * 0.55)
+  let g2 = sin(t * 3.18 - adv * 1.80 + phase.x * 5.2 - phase.y * 2.6)
+  let env = clamp(0.76 + 0.36 * g1 + 0.22 * g2, 0.22, 1.58)
+  let pa = pos * 2.55 - base_wind * (t * 0.38) + [t * 1.85, -t * 1.15, t * 1.55]
+  let pb = pos * 5.10 + [phase.x * TAU, phase.y * 4.712389, t * 3.65]
+  let eddy_a = [sin(pa.y) * cos(pa.z), sin(pa.z) * cos(pa.x) * 0.45, sin(pa.x) * cos(pa.y)]
+  let eddy_b = [sin(pb.z) * 0.40, cos(pb.x) * 0.24, cos(pb.y) * 0.40]
+  let tw = 0.22 + 0.78 * clamp(tip_weight, 0.0, 1.0)
+  base_wind * env + (eddy_a + eddy_b) * (wmag * 0.50 * tw)
+}
+
+# --- 5. Guide-to-Child Barycentric Interpolation, Clumping & Catmull-Rom Spline Helpers ---
+
+# Normalized barycentric position blend across 3 guide strand vertices.
+pub fn xpbd_barycentric_pos(p0: v3, p1: v3, p2: v3, w: v3) -> v3 {
+  let w_sum = max(w.x + w.y + w.z, 1e-6)
+  let wn = w / w_sum
+  p0 * wn.x + p1 * wn.y + p2 * wn.z
+}
+
+# Normalized barycentric unit tangent/normal blend across 3 guide strand frames.
+pub fn xpbd_barycentric_dir(d0: v3, d1: v3, d2: v3, w: v3) -> v3 {
+  let raw = d0 * w.x + d1 * w.y + d2 * w.z
+  let len = length(raw)
+  select([0.0, -1.0, 0.0], raw / max(len, 1e-6), len > 1e-6)
+}
+
+# Root-to-tip lock clumping retention factor in [0, 1]: 1.0 at scalp root, tightening along `s in [0, 1]`.
+pub fn xpbd_clump_factor(s: f, clump_strength: f, clump_curve: f) -> f {
+  let t = pow(clamp(s, 0.0, 1.0), max(clump_curve, 0.15))
+  1.0 - clamp(clump_strength, 0.0, 0.96) * t
+}
+
+# Compute clumped child offset from its scalp root offset, preserving airy stray flyaways.
+pub fn xpbd_clump_offset(base_offset: v3, s: f, clump_strength: f, clump_curve: f, flyaway: f) -> v3 {
+  let cf = xpbd_clump_factor(s, clump_strength, clump_curve)
+  let stray = mix(cf, 1.0 + 0.45 * clamp(s, 0.0, 1.0), clamp(flyaway, 0.0, 1.0))
+  base_offset * stray
+}
+
+# Uniform cubic Catmull-Rom spline interpolation between `p1` and `p2` at `u in [0, 1]`.
+pub fn xpbd_catmull_rom(p0: v3, p1: v3, p2: v3, p3: v3, u: f) -> v3 {
+  let t = clamp(u, 0.0, 1.0)
+  let t2 = t * t
+  let t3 = t2 * t
+  let a = p1 * 2.0
+  let b = (p2 - p0) * t
+  let c = (p0 * 2.0 - p1 * 5.0 + p2 * 4.0 - p3) * t2
+  let d = (-p0 + p1 * 3.0 - p2 * 3.0 + p3) * t3
+  (a + b + c + d) * 0.5
+}

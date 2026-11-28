@@ -1,0 +1,83 @@
+# Production Two-Tier Full-Body GPU Fur & Shaggy Pelt Stdlib for Loft v1.0.
+# Tier 1 (`fur_sim`): Multi-workgroup (`[2, 1, 1]` x `@workgroup_size(128)`) GPU shared-memory solver:
+#   256 simulated guide tufts x 12 vertices = 3,072 particles (24 KB shared memory/workgroup < 32 KB Metal limit)
+#   using exact Follow-the-Leader (FTL) + LRA tether + damp shaggy gravity-curl XPBD + full-body collider rig!
+# Tier 2 (`fur_cast_shadow` & `fur_draw_scene`): 9,216 procedural shaggy fur strands
+#   (256 guides x 36 children/guide x 10 Catmull-Rom segments = 552,960 vertices / 184,320 triangles)
+#   with Weathered Damp Pelt + Cave-Moss Marschner R/TRT/TT shading, 2048px soft PCF shadows, hardware
+#   DepthBuf Z-occlusion, Vis64 FXAA silhouettes, and Clay/Normal/Albedo AOVs!
+
+use stdlib::physics::xpbd::{xpbd_clump_factor, xpbd_catmull_rom}
+
+pub struct FurGuideNode {
+  pos: v4,
+  prev: v4,
+  tangent: v4,
+  tuft_info: v4,
+}
+
+pub struct FurParams {
+  num_guides: u,
+  verts_per_guide: u,
+  children_per_guide: u,
+  substeps: u,
+  sim_cfg: v4,
+  wind_grav: v4,
+}
+
+# Total number of simulated fur guide nodes (`guides * 12`).
+pub fn fur_guide_node_count(guides: u) -> u {
+  guides * 12u
+}
+
+# Total number of rendered procedural shaggy fur strands (`guides * children_per_guide`).
+pub fn fur_child_strand_count(guides: u, children_per_guide: u) -> u {
+  guides * children_per_guide
+}
+
+# Total ribbon draw vertex count (`guides * children_per_guide * segments * 6`).
+pub fn fur_draw_vertex_count(guides: u, children_per_guide: u, segments: u) -> u {
+  guides * children_per_guide * segments * 6u
+}
+
+# Shaggy lock clumping profile along normalized tuft parameter `s in [0, 1]`.
+pub fn fur_clump_profile(s: f, clump_strength: f) -> f {
+  xpbd_clump_factor(s, clump_strength, 0.72)
+}
+
+# Smooth cubic Catmull-Rom guide interpolation helper exposed for CPU/GPU tools.
+pub fn fur_spline_eval(p0: v3, p1: v3, p2: v3, p3: v3, u: f) -> v3 {
+  xpbd_catmull_rom(p0, p1, p2, p3, u)
+}
+
+# 1. Multi-Workgroup Shared-Memory FTL + XPBD Full-Body Fur Guide Solver (256 guides x 12 verts = 3,072 particles).
+pub schedule fur_sim(guides = 256u, preset = 0, wind_x = -1.35, wind_z = -0.70) {
+  table(FurUniform, row: FurParams, capacity: 1)
+  table(FurGuideNodes, row: FurGuideNode, capacity: guides * 12u)
+  pass fur_sim_pass reads [FrameUniform, FurUniform] writes [FurGuideNodes] {
+    dispatch("fur_sim.wgsl", "fur_step", v3(2.0, 1.0, 1.0), preset: preset, wind_x: wind_x, wind_z: wind_z)
+  }
+}
+
+# 2. Cast real 2048px soft shadows from all 9,216 procedural shaggy fur strands directly into `ShadowMap`!
+pub schedule fur_cast_shadow(verts = 552960u) {
+  pass fur_shadow reads [FrameUniform, FurGuideNodes] writes [ShadowMap] {
+    draw("fur_draw.wgsl", "vs_fur_shadow", "fs_fur_shadow", cull: none, blend: opaque, vertices: verts, aov_mode: 0)
+  }
+}
+
+# 3. Render 9,216 Marschner R/TRT/TT damp mossy cave-fur strands into `ColorHdr` + `Vis64` + `DepthBuf`
+#    with hardware Z-occlusion, 2048px soft PCF shadows, FXAA silhouettes, and Clay/Normal/Albedo AOVs!
+pub schedule fur_draw_scene(verts = 552960u) {
+  pass fur_shade reads [FrameUniform, FurGuideNodes, ShadowMap] writes [ColorHdr, Vis64, DepthBuf] {
+    draw(
+      "fur_draw.wgsl",
+      "vs_fur_scene",
+      "fs_fur_scene",
+      cull: none,
+      blend: opaque,
+      vertices: verts,
+      aov_mode: if aov == normal { 1 } else if aov == albedo { 2 } else { 0 },
+    )
+  }
+}

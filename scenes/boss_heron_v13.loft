@@ -13,6 +13,7 @@ use stdlib::sky::environment::{sky_patch}
 
 param close_up: f = 0.0 in 0.0..1.0
 param idle_shot: f = 0.0 in 0.0..1.0
+param eye_emit: f = 0.95 in 0.4..1.6
 
 const HEAD_BASE = [0.0, 2.04, 0.14]
 const HOOK_BASE = [0.68, 2.16, 0.36]
@@ -132,7 +133,7 @@ fn boss_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
   let ground_c = [0.006, 0.008, 0.012]
   let refl = normalize(2.0 * dot(n, v) * n - v)
   let env_d = ibl_hemisphere_diffuse(n, zenith_c, horizon_c, ground_c)
-  let env_s = ibl_prefiltered_env(refl, 0.38, sun, zenith_c, horizon_c, ground_c)
+  let env_s = ibl_prefiltered_env(refl, 0.58, sun, zenith_c, horizon_c, ground_c)
   var c = rgb(0.0)
   for i in 0..10 {
     var l = rgb(0.0)
@@ -158,7 +159,7 @@ fn boss_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
     }
     if i == 5 {
       l = refl
-      e = env_s * (0.95 * ao_deep)
+      e = env_s * (0.42 * ao_deep)
     }
     if i >= 6 {
       l = sky_patch(u32(i - 6))
@@ -347,11 +348,11 @@ kind WardenHead @World (at: p3@World) {
     let limbal = smoothstep(0.32, 0.54, i_rad)
     let iris_tex = 0.80 + 0.25 * sin(atan2(py, px) * 18.0 + i_rad * 12.0)
     let iris_col = mix([0.85, 0.50, 0.06], [0.015, 0.008, 0.005], limbal) * iris_tex
-    let iris_emit = mix([0.96, 0.46, 0.04], [0.008, 0.004, 0.002], limbal) * iris_tex * (1.0 - is_pupil)
+    let iris_emit = mix([0.96, 0.46, 0.04], [0.008, 0.004, 0.002], limbal) * iris_tex * (1.0 - is_pupil) * eye_emit
     # Crisp pinpoint specular corneal catchlight (strictly tiny, never blows out the eye!).
     let catch_dot = smoothstep(0.986, 0.996, dot(ed, normalize([select(-0.22, 0.55, rel.x >= 0.0), 0.45, 0.72])))
-    let eye_mat = ggx(mix(iris_col, [0.001, 0.001, 0.002], is_pupil), 0.22, 0.0)
-      + emit_lobe(iris_emit + [0.95, 0.78, 0.52] * catch_dot) + coat(0.14, 0.04)
+    let eye_mat = ggx(mix(iris_col, [0.001, 0.001, 0.002], is_pupil), 0.46, 0.0)
+      + emit_lobe(iris_emit + [1.15, 0.92, 0.62] * catch_dot) + coat(0.02, 0.18)
 
     # Streamlined aerodynamic Great Blue Heron skull (low flat crown -> seamless culmen -> sleek avian throat, zero chin!)
     let cranium = ellipsoid(hp - head_xf.pt(0.0, 0.018, -0.025), [0.056, 0.048, 0.118])
@@ -397,11 +398,14 @@ kind WardenHead @World (at: p3@World) {
     let neck_mid = at + [0.0, 1.90, -0.015]
     let neck_bot = at + [0.0, 1.74, 0.025]
     let neck_curve = bezier_cone(q_breath, neck_top, neck_mid, neck_bot, 0.034m, 0.062m)
-    let hackle_f = feather_blade(q_breath, h0 + [0.0, -0.05, 0.020], h0 + [0.0, -0.15, 0.055], h0 + [0.0, -0.25, 0.085], 0.044m, 0.009m)
-    let hackle_l = feather_blade(q_breath, h0 + [-0.028, -0.04, 0.005], h0 + [-0.054, -0.14, 0.035], h0 + [-0.078, -0.23, 0.058], 0.038m, 0.008m)
-    let hackle_r = feather_blade(q_breath, h0 + [0.028, -0.04, 0.005], h0 + [0.054, -0.14, 0.035], h0 + [0.078, -0.23, 0.058], 0.038m, 0.008m)
+    let hackle_f = feather_blade(q_breath, h0 + [0.0, -0.05, 0.018], h0 + [0.0, -0.14, 0.044], h0 + [0.0, -0.23, 0.062], 0.024m, 0.0055m)
+    let hackle_l = feather_blade(q_breath, h0 + [-0.024, -0.045, 0.008], h0 + [-0.044, -0.13, 0.032], h0 + [-0.062, -0.205, 0.048], 0.020m, 0.0050m)
+    let hackle_r = feather_blade(q_breath, h0 + [0.024, -0.045, 0.008], h0 + [0.046, -0.135, 0.034], h0 + [0.064, -0.215, 0.050], 0.020m, 0.0050m)
+    let hackle_fl = feather_blade(q_breath, h0 + [-0.013, -0.06, 0.016], h0 + [-0.022, -0.13, 0.040], h0 + [-0.032, -0.19, 0.054], 0.016m, 0.0045m)
+    let hackle_fr = feather_blade(q_breath, h0 + [0.013, -0.06, 0.016], h0 + [0.022, -0.13, 0.040], h0 + [0.032, -0.185, 0.054], 0.016m, 0.0045m)
+    let hackles = min(min(hackle_f, min(hackle_l, hackle_r)), min(hackle_fl, hackle_fr))
     let wool_cuff = collar_roll(q_breath, at + [0.0, 1.820, 0.025], 0.192m, 0.034m, 0.045m)
-    let neck_all = smin(smin(neck_curve, min(hackle_f, min(hackle_l, hackle_r)), 0.010), wool_cuff, 0.014)
+    let neck_all = smin(smin(neck_curve, hackles, 0.008), wool_cuff, 0.014)
 
     # Sweeping 3D occipital crest feather blades emerging beneath the back cowl tail!
     let plume0 = feather_blade(q_breath, h0 + [-0.034, -0.20, -0.22], h0 + [-0.15, -0.23, -0.45], h0 + [-0.28, -0.33, -0.70], 0.028m, 0.0055m)
@@ -449,7 +453,8 @@ kind WardenBody @World (at: p3@World) {
     let core_u = round_cone(q, at + [0.0, 1.15, 0.01], at + [0.0, 1.72 + 0.018 * b, 0.02], 0.110m, 0.145m)
     let core_l = round_cone(q, at + [-0.03, 0.16, -0.05], at + [0.0, 1.16, 0.00], 0.120m, 0.110m)
     let r_slv = bezier_cone(q, at + [0.24, 1.66 + 0.018 * b, 0.04], at + [0.43, 1.44 + 0.010 * b, 0.14], at + [0.51, 1.38, 0.26], 0.086m, 0.050m)
-    let tunic = smin(smin(core_u, core_l, 0.05), r_slv, 0.028)
+    let stole = oval_bezier(q, at + [0.0, 1.10, 0.122], at + [-0.012, 0.66, 0.138], at + [-0.022, 0.22, 0.126], 0.052m, 0.014m, 0.28)
+    let tunic = smin(smin(smin(core_u, core_l, 0.05), r_slv, 0.028), stole, 0.010)
 
     let q_brooch = q - [0.0, 0.022 * b, 0.0]
     let clasp_core = vesica_segment(q_brooch, at + [0.0, 1.800, 0.256], at + [0.0, 1.655, 0.264], 0.033m)
@@ -457,7 +462,9 @@ kind WardenBody @World (at: p3@World) {
       oval_bezier(q_brooch, at + [-0.018, 1.755, 0.258], at + [-0.088, 1.798, 0.240], at + [-0.160, 1.755, 0.205], 0.015m, 0.004m, 0.52),
       oval_bezier(q_brooch, at + [0.018, 1.755, 0.258], at + [0.088, 1.798, 0.240], at + [0.160, 1.755, 0.205], 0.015m, 0.004m, 0.52)
     )
-    let gold = min(clasp_core, clasp_wings)
+    let waist_girdle = collar_roll(q, at + [0.0, 1.12, 0.01], 0.118m, 0.016m, 0.018m)
+    let belt_buckle = vesica_segment(q, at + [0.0, 1.165, 0.132], at + [0.0, 1.075, 0.136], 0.024m)
+    let gold = min(min(clasp_core, clasp_wings), min(waist_girdle, belt_buckle))
 
     let rh = min(
       sphere(q - (at + [0.52, 1.38, 0.26]), 0.030),
@@ -523,26 +530,31 @@ kind WardenStaff @World (at: p3@World) {
     let crook = bezier_cone(q, top, at + [0.76, 2.50, 0.35], hook_tip, 0.014m, 0.009m)
     let blade = oval_bezier(q, top + [0.0, 0.02, 0.0], top + [-0.26, -0.07, -0.04], top + [-0.40, -0.40, -0.07], 0.040m, 0.0025m, 0.22)
     let blade_spur = oval_bezier(q, top + [0.0, 0.01, 0.0], top + [-0.04, 0.15, -0.01], top + [-0.12, 0.28, -0.03], 0.018m, 0.0025m, 0.24)
-    let chain = capsule(q, hook_tip, lan + [0.0, 0.175, 0.0], 0.005)
-    # Tapered gothic cathedral spire lantern roof + decorative collar + slender pendant spike + 6 fine iron rib bars!
-    let spire = round_cone(q, lan + [0.0, 0.185, 0.0], lan + [0.0, 0.088, 0.0], 0.004m, 0.068m)
-    let eaves = round_cone(q, lan + [0.0, 0.092, 0.0], lan + [0.0, 0.074, 0.0], 0.072m, 0.056m)
-    let pan = round_cone(q, lan + [0.0, -0.076, 0.0], lan + [0.0, -0.095, 0.0], 0.058m, 0.044m)
-    let finial = round_cone(q, lan + [0.0, -0.095, 0.0], lan + [0.0, -0.195, 0.0], 0.034m, 0.003m)
+    let chain = capsule(q, hook_tip, lan + [0.0, 0.235, 0.0], 0.0048)
+    # Razor-crisp gothic cathedral spire lantern roof + thin flat eaves + tall filigree rib cage + slender pendant spike (ZERO bulbous round_cone caps!).
+    let q_lan = q - (lan - at)
+    let lp = q_lan - at
+    let r_xz = length([lp.x, lp.z])
+    let roof_cone = (r_xz - clamp((0.235 - lp.y) * 0.42, 0.004, 0.068)) * 0.70
+    let spire = smax(max(roof_cone, lp.y - 0.235), 0.092 - lp.y, 0.004)
+    let eaves = smax(r_xz - 0.068, abs(lp.y - 0.092) - 0.006, 0.003)
+    let pan = smax(r_xz - 0.052, abs(lp.y + 0.092) - 0.006, 0.003)
+    let spike_cone = (r_xz - clamp((lp.y + 0.215) * 0.34, 0.003, 0.044)) * 0.74
+    let finial = smax(max(spike_cone, -0.215 - lp.y), lp.y + 0.092, 0.004)
     let bars = min(
       min(
         min(
-          capsule(q, lan + [0.055, 0.080, 0.0], lan + [0.042, -0.080, 0.0], 0.0045),
-          capsule(q, lan + [-0.055, 0.080, 0.0], lan + [-0.042, -0.080, 0.0], 0.0045)
+          capsule(q_lan, at + [0.054, 0.090, 0.0], at + [0.042, -0.090, 0.0], 0.0042),
+          capsule(q_lan, at + [-0.054, 0.090, 0.0], at + [-0.042, -0.090, 0.0], 0.0042)
         ),
         min(
-          capsule(q, lan + [0.028, 0.080, 0.048], lan + [0.021, -0.080, 0.036], 0.0045),
-          capsule(q, lan + [-0.028, 0.080, 0.048], lan + [-0.021, -0.080, 0.036], 0.0045)
+          capsule(q_lan, at + [0.027, 0.090, 0.047], at + [0.021, -0.090, 0.036], 0.0042),
+          capsule(q_lan, at + [-0.027, 0.090, 0.047], at + [-0.021, -0.090, 0.036], 0.0042)
         )
       ),
       min(
-        capsule(q, lan + [0.028, 0.080, -0.048], lan + [0.021, -0.080, -0.036], 0.0045),
-        capsule(q, lan + [-0.028, 0.080, -0.048], lan + [-0.021, -0.080, -0.036], 0.0045)
+        capsule(q_lan, at + [0.027, 0.090, -0.047], at + [0.021, -0.090, -0.036], 0.0042),
+        capsule(q_lan, at + [-0.027, 0.090, -0.047], at + [-0.021, -0.090, -0.036], 0.0042)
       )
     )
     let cage = min(min(spire, eaves), min(min(pan, finial), bars))
@@ -552,8 +564,7 @@ kind WardenStaff @World (at: p3@World) {
       round_cone(q, grip + [0.0, 0.09, 0.0], grip + [0.0, 0.12, 0.0], 0.025m, 0.025m),
       round_cone(q, top + [0.0, -0.03, 0.0], top + [0.0, 0.01, 0.0], 0.024m, 0.024m)
     )
-    let q_lan = q - (lan - at)
-    let crystal = vesica_segment(q_lan, at + [0.0, -0.068, 0.0], at + [0.0, 0.070, 0.0], 0.026m)
+    let crystal = vesica_segment(q_lan, at + [0.0, -0.078, 0.0], at + [0.0, 0.080, 0.0], 0.028m)
 
     let staff_bound = sphere(q - (at + [0.46, 1.32, 0.28]), 1.48)
     union(0.003) {
@@ -575,10 +586,10 @@ kind SanctuaryDais @World (at: p3@World, half: rgb, r: f, tilt: f, is_cyl: f) {
     let dry_col = mix([0.014, 0.017, 0.024], [0.044, 0.048, 0.058], sb.w)
     let moss_col = mix(dry_col, [0.018, 0.032, 0.022], smoothstep(0.60, 0.85, moss_w) * 0.55)
     let stone_col = moss_col * crack_ao * (1.0 - 0.35 * puddle)
-    let rough = mix(0.88, 0.22, puddle)
-    let b_tilt = sb.xyz * (1.0 - 0.55 * puddle)
-    let basalt = ggx_bump(stone_col, rough, 0.03, b_tilt)
-      + coat_bump(puddle * 0.38, 0.10, b_tilt * 0.2)
+    let rough = mix(0.92, 0.50, puddle)
+    let b_tilt = sb.xyz * (1.0 - 0.35 * puddle)
+    let basalt = ggx_bump(stone_col, rough, 0.02, b_tilt)
+      + coat_bump(puddle * 0.08, 0.34, b_tilt * 0.30)
       + emit_lobe(lantern_and_mist(q, normalize(n + b_tilt), stone_col, rough, t))
 
     let raw = if is_cyl > 0.5 {
@@ -602,16 +613,15 @@ kind MarshGround @World (at: p3@World, half: rgb) {
     let sb = stone_bump(q, n, 0.65, 0.012)
     let ripple = warped_fbm(q + [t * 0.06, 0.0, -t * 0.04], 0.55, 0.58)
     let puddle = smoothstep(0.32, 0.68, ripple)
-    let marsh_col = mix([0.004, 0.006, 0.011], [0.014, 0.018, 0.026], sb.w) * (1.0 - 0.35 * puddle)
-    let rough = mix(0.74, 0.10, puddle)
-    let b_tilt = sb.xyz * (1.0 - 0.85 * puddle)
-    # Circular wet marsh basin fading seamlessly into dark horizon mist (keeps 2048px shadow frustum crisp!).
+    let marsh_col = mix([0.0025, 0.0038, 0.0070], [0.0085, 0.0110, 0.0165], sb.w) * (1.0 - 0.35 * puddle)
+    let rough = mix(0.98, 0.86, puddle)
+    let b_tilt = sb.xyz * (1.0 - 0.40 * puddle)
+    # Dark obsidian wet bog fading seamlessly into dark nocturnal horizon mist (zero grazing-angle snow whiteout!).
     let r_dist = length([q.x - at.x, q.z - at.z])
-    let edge_fog = smoothstep(3.4, 5.8, r_dist)
-    let fog_col = [0.014, 0.022, 0.036]
-    let water = ggx_bump(marsh_col * (1.0 - edge_fog * 0.85), rough, 0.04, b_tilt)
-      + coat_bump(puddle * 0.78 * (1.0 - edge_fog), 0.08, b_tilt * 0.15)
-      + emit_lobe(lantern_and_mist(q, normalize(n + b_tilt), marsh_col, rough, t) * (1.0 - edge_fog * 0.6) + fog_col * (edge_fog * 0.65))
+    let edge_fog = smoothstep(3.0, 7.6, r_dist)
+    let fog_col = [0.004, 0.007, 0.013]
+    let water = ggx_bump(marsh_col * (1.0 - edge_fog * 0.92), mix(rough, 0.99, edge_fog), 0.0, b_tilt)
+      + emit_lobe(lantern_and_mist(q, normalize(n + b_tilt), marsh_col, rough, t) * (1.0 - edge_fog * 0.85) + fog_col * (edge_fog * 0.45))
     smax(r_dist - half.x, abs(q.y - at.y) - half.y, 0.02) with water
   }
 }
@@ -625,11 +635,11 @@ build {
   emit WardenStaff(at: [0.0, 0.0, 0.0]@World)
   emit SanctuaryDais(at: [0.0, -0.06, 0.0]@World, half: [1.55, 0.06, 1.52], r: 0.03, tilt: 0.0, is_cyl: 1.0)
   emit SanctuaryDais(at: [0.0, -0.19, 0.0]@World, half: [2.45, 0.07, 2.40], r: 0.04, tilt: 0.0, is_cyl: 1.0)
-  emit SanctuaryDais(at: [-2.15, -0.05, -2.05]@World, half: [0.34, 0.16, 0.32], r: 0.03, tilt: 0.0, is_cyl: 1.0)
-  emit SanctuaryDais(at: [-2.15, 1.25, -2.05]@World, half: [0.22, 1.18, 0.20], r: 0.03, tilt: 0.62, is_cyl: 1.0)
-  emit SanctuaryDais(at: [2.25, -0.05, -2.25]@World, half: [0.36, 0.16, 0.34], r: 0.03, tilt: 0.0, is_cyl: 1.0)
-  emit SanctuaryDais(at: [2.25, 0.96, -2.25]@World, half: [0.23, 0.88, 0.21], r: 0.03, tilt: -0.74, is_cyl: 1.0)
-  emit MarshGround(at: [0.0, -0.34, 0.0]@World, half: [6.0, 0.08, 6.0])
+  emit SanctuaryDais(at: [-2.65, -0.05, -2.20]@World, half: [0.34, 0.16, 0.32], r: 0.03, tilt: 0.0, is_cyl: 1.0)
+  emit SanctuaryDais(at: [-2.65, 1.25, -2.20]@World, half: [0.22, 1.18, 0.20], r: 0.03, tilt: 0.62, is_cyl: 1.0)
+  emit SanctuaryDais(at: [2.35, -0.05, -2.25]@World, half: [0.36, 0.16, 0.34], r: 0.03, tilt: 0.0, is_cyl: 1.0)
+  emit SanctuaryDais(at: [2.35, 0.96, -2.25]@World, half: [0.23, 0.88, 0.21], r: 0.03, tilt: -0.74, is_cyl: 1.0)
+  emit MarshGround(at: [0.0, -0.34, 0.0]@World, half: [8.0, 0.08, 8.0])
 }
 
 schedule Main {

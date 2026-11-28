@@ -1,49 +1,66 @@
-// Live GPU cloth mesh renderer (standard WGSL; Loft prepends `stdlib/core/prelude.wgsl`).
-// Pulls indexed quad triangles directly from `ClothNodes` storage buffer (nu x nv grid ->
-// (nu - 1) * (nv - 1) * 6 vertices) with two-sided normal flipping, UV 2/2 twill weave
-// micro-normal perturbation, Lagarde micro-shadowing, backlit thin-cloth rim translucency,
-// and grazing Charlie velvet sheen.
+// Multi-Garment GPU Physics Cloth Renderer (standard WGSL; Loft prepends `stdlib/core/prelude.wgsl`).
+// Supports:
+//   1. `vs_cloth_shadow` / `fs_cloth_shadow`: casts real 2048px shadows directly into `ShadowMap`!
+//   2. `vs_cloth_scene`  / `fs_cloth_scene`:  composites directly into `ColorHdr` + `Vis64` + `DepthBuf`
+//      with hardware Z-occlusion, 8-tap soft PCF shadows, slubbed medieval 2/2 twill wool weave,
+//      Lagarde micro-shadowing, Charlie velvet sheen, backlit moonlight rim translucency,
+//      optional Rembrandt lantern key + ash-marsh mist, AND full `beauty`/`normal`/`albedo` AOV support!
+//   3. `vs_cloth` / `fs_cloth` + `vs_cloth_present` / `fs_cloth_present`: standalone cloth demo renderer.
 
 struct ClothNode {
   pos: vec4<f32>,    // xyz = world position, w = inv_mass
-  prev: vec4<f32>,   // xyz = previous world position, w = sim time
-  normal: vec4<f32>, // xyz = smooth unit surface normal, w = local patch area
-  uv_pin: vec4<f32>, // xy = fabric UV, z = pinned flag, w = collision thickness
+  prev: vec4<f32>,   // xyz = prev world position, w = sim_time + 1.0
+  normal: vec4<f32>, // xyz = smooth unit normal, w = mean-curvature fold-valley crevice AO
+  uv_pin: vec4<f32>, // xy = fabric UV, z = garment_id (0=hood, 1=capelet, 2=cloak), w = thickness
 }
 
 struct ClothParams {
-  dims: vec4<u32>,        // x = nu, y = nv, z = num_colliders, w = solver_iters
-  dt_substeps: vec4<f32>, // x = dt, y = damping, z = uv_scale, w = friction
-  wind_grav: vec4<f32>,   // xyz = wind vector, w = gravity scalar
+  dims: vec4<u32>,
+  dt_substeps: vec4<f32>,
+  wind_grav: vec4<f32>,
 }
 
 @group(1) @binding(0) var<storage, read> ClothUniform: array<ClothParams>;
 @group(1) @binding(1) var<storage, read> ClothNodes: array<ClothNode>;
 @group(3) @binding(0) var ClothColor: texture_2d<f32>;
+@group(3) @binding(1) var shadow_tex: texture_depth_2d;
+@group(3) @binding(2) var shadow_smp: sampler_comparison;
 
 const CLOTH_PI: f32 = 3.14159265359;
 const CLOTH_TAU: f32 = 6.28318530718;
+const GARMENT_STRIDE: u32 = 1536u;
 
-fn cloth_unit_or(v: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
+fn c_unit_or(v: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
   let l2 = dot(v, v);
   return select(fallback, v * inverseSqrt(max(l2, 1e-20)), l2 > 1e-12);
 }
 
-fn cloth_hash2(p: vec2<f32>) -> f32 {
+fn c_hash2(p: vec2<f32>) -> f32 {
   let q = fract(vec3<f32>(p.xyx) * 0.1031);
   let r = q + dot(q, q.yzx + 33.33);
   return fract((r.x + r.y) * r.z);
 }
 
-fn cloth_noise2(p: vec2<f32>) -> f32 {
+fn c_noise2(p: vec2<f32>) -> f32 {
   let cell = floor(p);
   let t = fract(p);
   let u = t * t * (3.0 - 2.0 * t);
   return mix(
-    mix(cloth_hash2(cell), cloth_hash2(cell + vec2<f32>(1.0, 0.0)), u.x),
-    mix(cloth_hash2(cell + vec2<f32>(0.0, 1.0)), cloth_hash2(cell + vec2<f32>(1.0, 1.0)), u.x),
+    mix(c_hash2(cell), c_hash2(cell + vec2<f32>(1.0, 0.0)), u.x),
+    mix(c_hash2(cell + vec2<f32>(0.0, 1.0)), c_hash2(cell + vec2<f32>(1.0, 1.0)), u.x),
     u.y,
   );
+}
+
+fn g_dims(g: u32) -> vec2<u32> {
+  if g == 0u { return vec2<u32>(44u, 32u); }
+  if g == 1u { return vec2<u32>(48u, 28u); }
+  return vec2<u32>(48u, 32u);
+}
+
+fn g_verts(g: u32) -> u32 {
+  let d = g_dims(g);
+  return (d.x - 1u) * (d.y - 1u) * 6u;
 }
 
 struct ClothVertex {
@@ -53,108 +70,100 @@ struct ClothVertex {
   @location(2) tangent: vec3<f32>,
   @location(3) uv: vec2<f32>,
   @location(4) fold_ao: f32,
+  @location(5) @interpolate(flat) garment: u32,
 }
 
-fn degenerate_cloth_vertex() -> ClothVertex {
-  return ClothVertex(
-    vec4<f32>(0.0, 0.0, 2.0, 1.0),
-    vec3<f32>(0.0),
-    vec3<f32>(0.0, 1.0, 0.0),
-    vec3<f32>(1.0, 0.0, 0.0),
-    vec2<f32>(0.0),
-    1.0,
-  );
+fn degen_cloth_v() -> ClothVertex {
+  return ClothVertex(vec4<f32>(0.0, 0.0, 2.0, 1.0), vec3<f32>(0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), vec2<f32>(0.0), 1.0, 0u);
 }
 
-@vertex
-fn vs_cloth(@builtin(vertex_index) vid: u32) -> ClothVertex {
-  let params = ClothUniform[0];
-  let nu = params.dims.x;
-  let nv = params.dims.y;
-  if nu < 2u || nv < 2u {
-    return degenerate_cloth_vertex();
+fn fetch_cloth_vertex(vid: u32) -> ClothVertex {
+  let v0 = g_verts(0u);
+  let v1 = g_verts(1u);
+  let v2 = g_verts(2u);
+  var g = 0u;
+  var local_vid = vid;
+  if local_vid >= v0 {
+    local_vid -= v0;
+    g = 1u;
+    if local_vid >= v1 {
+      local_vid -= v1;
+      g = 2u;
+      if local_vid >= v2 {
+        return degen_cloth_v();
+      }
+    }
   }
+  let dims = g_dims(g);
+  let nu = dims.x;
+  let nv = dims.y;
+  let base_off = g * GARMENT_STRIDE;
+  if base_off + nu * nv > arrayLength(&ClothNodes) {
+    return degen_cloth_v();
+  }
+
   let quads_u = nu - 1u;
-  let quads_v = nv - 1u;
-  let total_verts = quads_u * quads_v * 6u;
-  if vid >= total_verts {
-    return degenerate_cloth_vertex();
-  }
-
-  let quad_id = vid / 6u;
-  let corner = vid - quad_id * 6u;
+  let quad_id = local_vid / 6u;
+  let corner = local_vid - quad_id * 6u;
   let qx = quad_id % quads_u;
   let qy = quad_id / quads_u;
 
-  // Checkerboard alternating quad diagonal prevents anisotropic fold-creasing artifacts.
+  // Checkerboard alternating quad diagonal eliminates diagonal fold artifacts.
   var ox = 0u;
   var oy = 0u;
   let alt = ((qx + qy) & 1u) != 0u;
   if !alt {
-    // Tri 0: (0,0), (1,0), (0,1); Tri 1: (0,1), (1,0), (1,1)
     if corner == 1u || corner == 4u || corner == 5u { ox = 1u; }
     if corner == 2u || corner == 3u || corner == 5u { oy = 1u; }
   } else {
-    // Tri 0: (0,0), (1,0), (1,1); Tri 1: (0,0), (1,1), (0,1)
     if corner == 1u || corner == 2u || corner == 4u { ox = 1u; }
     if corner == 2u || corner == 4u || corner == 5u { oy = 1u; }
   }
 
   let ix = qx + ox;
   let iy = qy + oy;
-  let idx = ix + iy * nu;
-  let max_nodes = arrayLength(&ClothNodes);
-  if idx >= max_nodes {
-    return degenerate_cloth_vertex();
-  }
-
+  let idx = base_off + ix + iy * nu;
   let node = ClothNodes[idx];
   let p = node.pos.xyz;
-  let n = cloth_unit_or(node.normal.xyz, vec3<f32>(0.0, 1.0, 0.0));
+  let n = c_unit_or(node.normal.xyz, vec3<f32>(0.0, 1.0, 0.0));
+  let fold_ao = clamp(node.normal.w, 0.22, 1.0);
 
-  // Live deformed warp tangent along +u and local concave fold-valley crevice AO.
   let xl = select(ix - 1u, 0u, ix == 0u);
   let xr = min(ix + 1u, nu - 1u);
-  let yu = select(iy - 1u, 0u, iy == 0u);
-  let yd = min(iy + 1u, nv - 1u);
-  let idx_l = xl + iy * nu;
-  let idx_r = xr + iy * nu;
-  let idx_u = ix + yu * nu;
-  let idx_d = ix + yd * nu;
-
-  var tangent = vec3<f32>(1.0, 0.0, 0.0);
-  var fold_ao = 1.0;
-  if max(max(idx_l, idx_r), max(idx_u, idx_d)) < max_nodes {
-    let p_l = ClothNodes[idx_l].pos.xyz;
-    let p_r = ClothNodes[idx_r].pos.xyz;
-    let p_u = ClothNodes[idx_u].pos.xyz;
-    let p_d = ClothNodes[idx_d].pos.xyz;
-    tangent = cloth_unit_or(p_r - p_l, vec3<f32>(1.0, 0.0, 0.0));
-
-    // Mean-curvature cavity proxy: vertices sitting in inward-curving cloth valleys get soft crevice AO.
-    let avg_nb = 0.25 * (p_l + p_r + p_u + p_d);
-    let lap = avg_nb - p;
-    let edge_ref = max(0.5 * (length(p_r - p_l) + length(p_d - p_u)), 1e-4);
-    let concavity = abs(dot(lap, n)) / edge_ref;
-    let normal_align = 0.25 * (
-      dot(n, cloth_unit_or(ClothNodes[idx_l].normal.xyz, n)) +
-      dot(n, cloth_unit_or(ClothNodes[idx_r].normal.xyz, n)) +
-      dot(n, cloth_unit_or(ClothNodes[idx_u].normal.xyz, n)) +
-      dot(n, cloth_unit_or(ClothNodes[idx_d].normal.xyz, n))
-    );
-    let valley = clamp(concavity * 1.45 + max(0.0, 1.0 - normal_align) * 0.75, 0.0, 1.0);
-    fold_ao = clamp(1.0 - 0.58 * valley, 0.34, 1.0);
-  }
+  let tang = c_unit_or(ClothNodes[base_off + xr + iy * nu].pos.xyz - ClothNodes[base_off + xl + iy * nu].pos.xyz, vec3<f32>(1.0, 0.0, 0.0));
 
   let clip = frame.view_proj * vec4<f32>(p, 1.0);
-  return ClothVertex(clip, p, n, tangent, node.uv_pin.xy, fold_ao);
+  return ClothVertex(clip, p, n, tang, node.uv_pin.xy, fold_ao, g);
 }
 
-// Analytical 2/2 diagonal twill woven wool micro-normal tilt (.xyz) + yarn height (.w in [0, 1]).
+// Tattered gothic scalloped hem cutout for capelet (garment == 1).
+fn capelet_tatter_cut(u: f32) -> f32 {
+  let uh = u + 0.04 * sin(u * 11.0 + 0.6);
+  let tips = 0.095 * (exp(1.08 * sin(uh * 36.0 + 0.35)) - 1.30) * 0.54;
+  let notches = 0.048 * (exp(0.96 * sin(uh * 67.0 - 1.05)) - 1.25) * 0.55;
+  let fray = 0.016 * sin(uh * 113.0 + 0.8);
+  return clamp(0.92 - tips - notches - fray, 0.68, 1.0);
+}
+
+// --- 1. Real Shadow-Map Caster Entry Points (writes directly into `ShadowMap`!) ---
+@vertex
+fn vs_cloth_shadow(@builtin(vertex_index) vid: u32) -> ClothVertex {
+  return fetch_cloth_vertex(vid);
+}
+
+@fragment
+fn fs_cloth_shadow(in: ClothVertex) {
+  if frame.cold.x == LOFT_NONCE { discard; }
+  if in.garment == 1u && in.uv.y > capelet_tatter_cut(in.uv.x) {
+    discard;
+  }
+}
+
+// --- Shared Medieval Slubbed 2/2 Twill Wool Micro-Bump + BSDF Helpers ---
 fn cloth_twill_weave(uv: vec2<f32>, t_u: vec3<f32>, t_v: vec3<f32>, freq: f32, strength: f32) -> vec4<f32> {
   let slub_uv = uv * (freq * 0.14);
-  let slub_u = (cloth_noise2(slub_uv + vec2<f32>(2.3, 7.1)) - 0.5) * 0.18;
-  let slub_v = (cloth_noise2(slub_uv + vec2<f32>(11.7, 3.9)) - 0.5) * 0.18;
+  let slub_u = (c_noise2(slub_uv + vec2<f32>(2.3, 7.1)) - 0.5) * 0.22;
+  let slub_v = (c_noise2(slub_uv + vec2<f32>(11.7, 3.9)) - 0.5) * 0.22;
   let wu = uv.x * freq + slub_u;
   let wv = uv.y * freq + slub_v;
 
@@ -167,36 +176,27 @@ fn cloth_twill_weave(uv: vec2<f32>, t_u: vec3<f32>, t_v: vec3<f32>, freq: f32, s
   let phi_v = CLOTH_TAU * (wv * 2.0);
   let warp_ridge = 0.5 + 0.5 * cos(phi_u);
   let weft_ridge = 0.5 + 0.5 * cos(phi_v);
-
-  let h_warp = warp_ridge * (0.35 + 0.65 * twill_over);
-  let h_weft = weft_ridge * (0.35 + 0.65 * (1.0 - twill_over));
-  let h_weave = mix(h_weft, h_warp, warp_top);
+  let h_weave = mix(weft_ridge * (0.35 + 0.65 * (1.0 - twill_over)), warp_ridge * (0.35 + 0.65 * twill_over), warp_top);
 
   let d_twill = cos(twill_angle);
-  let twill_contrast = warp_ridge - weft_ridge * 0.45;
-  let du = -sin(phi_u) * warp_top + d_twill * 0.55 * twill_contrast;
-  let dv = -sin(phi_v) * (1.0 - warp_top) + d_twill * 0.275 * twill_contrast;
-
+  let contrast = warp_ridge - weft_ridge * 0.45;
+  let du = -sin(phi_u) * warp_top + d_twill * 0.55 * contrast;
+  let dv = -sin(phi_v) * (1.0 - warp_top) + d_twill * 0.275 * contrast;
   let raw_tilt = -(t_u * du + t_v * dv);
   let mag = length(raw_tilt);
   let tilt = raw_tilt * (clamp(mag * strength, 0.0, 0.65) / max(mag, 1e-6));
   return vec4<f32>(tilt, clamp(h_weave, 0.0, 1.0));
 }
 
-// Lagarde micro-shadowing (Frostbite / SIGGRAPH): suppresses grazing light inside yarn pores & fold valleys.
-fn lagarde_micro_shadow(ao: f32, n_dot_l: f32) -> f32 {
-  let aperture = 2.0 * ao * ao;
-  return clamp(abs(n_dot_l) + aperture - 1.0, 0.0, 1.0);
+fn lagarde_ms(ao: f32, n_dot_l: f32) -> f32 {
+  return clamp(abs(n_dot_l) + 2.0 * ao * ao - 1.0, 0.0, 1.0);
 }
 
-// Charlie velvet/wool sheen NDF with bounded Neubelt visibility term.
 fn charlie_sheen(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, rough: f32) -> f32 {
   let nl = clamp(dot(n, l), 0.0, 1.0);
   let nv = clamp(dot(n, v), 0.0, 1.0);
-  if nl <= 0.0 || nv <= 0.0 {
-    return 0.0;
-  }
-  let h = cloth_unit_or(v + l, n);
+  if nl <= 0.0 || nv <= 0.0 { return 0.0; }
+  let h = c_unit_or(v + l, n);
   let nh = clamp(dot(n, h), 0.0, 1.0);
   let inv_r = 1.0 / clamp(rough, 0.05, 1.0);
   let sin2_h = max(1.0 - nh * nh, 0.0);
@@ -205,75 +205,189 @@ fn charlie_sheen(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, rough: f32) -> f32 {
   return d * vis * nl;
 }
 
-@fragment
-fn fs_cloth(in: ClothVertex) -> @location(0) vec4<f32> {
-  if frame.cold.x == LOFT_NONCE { discard; }
+fn cloth_pcf_shadow(p: vec3<f32>, n: vec3<f32>, px: vec2<f32>) -> f32 {
+  if frame.cold.z == 0u { return 1.0; }
+  let nl = clamp(dot(n, c_unit_or(frame.sun.xyz, vec3<f32>(0.0, 1.0, 0.0))), 0.0, 1.0);
+  let bias = frame.sun.w * mix(0.65, 1.65, 1.0 - nl);
+  let q = frame.light_vp * vec4<f32>(p + n * bias, 1.0);
+  let uv = vec2<f32>(q.x * 0.5 + 0.5, 0.5 - q.y * 0.5);
+  if any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || q.z > 1.0 || q.z < 0.0 { return 1.0; }
+  let texel = 1.0 / f32(textureDimensions(shadow_tex).x);
+  let radius = 2.4 * texel;
+  let depth = q.z - 0.00018;
+  let ign = fract(52.9829189 * fract(dot(px, vec2<f32>(0.06711056, 0.00583715))));
+  let ang0 = ign * CLOTH_TAU;
+  var s = 0.0;
+  for (var i = 0u; i < 8u; i = i + 1u) {
+    let r = sqrt((f32(i) + 0.5) * 0.125) * radius;
+    let th = f32(i) * 2.39996323 + ang0;
+    s += textureSampleCompareLevel(shadow_tex, shadow_smp, uv + vec2<f32>(cos(th), sin(th)) * r, depth);
+  }
+  return s * 0.125;
+}
 
-  // 1. Real two-sided normal flipping against camera ray direction.
-  let rd = cloth_unit_or(in.world_pos - frame.eye.xyz, vec3<f32>(0.0, 0.0, -1.0));
-  var n = cloth_unit_or(in.normal, vec3<f32>(0.0, 1.0, 0.0));
-  if dot(n, rd) > 0.0 {
+// --- 2. Full Scene Composite Entry Points (writes `ColorHdr` + `Vis64` + `DepthBuf`, supports AOVs!) ---
+struct SceneClothOut {
+  @location(0) color: vec4<f32>,
+  @location(1) vis: vec2<u32>,
+}
+
+@vertex
+fn vs_cloth_scene(@builtin(vertex_index) vid: u32) -> ClothVertex {
+  return fetch_cloth_vertex(vid);
+}
+
+@fragment
+fn fs_cloth_scene(in: ClothVertex) -> SceneClothOut {
+  if frame.cold.x == LOFT_NONCE { discard; }
+  if in.garment == 1u && in.uv.y > capelet_tatter_cut(in.uv.x) {
+    discard;
+  }
+
+  let rd = c_unit_or(in.world_pos - frame.eye.xyz, vec3<f32>(0.0, 0.0, -1.0));
+  var n = c_unit_or(in.normal, vec3<f32>(0.0, 1.0, 0.0));
+  let is_back = dot(n, rd) > 0.0;
+  if is_back {
     n = -n;
   }
   let v = -rd;
-  let nv_geom = max(dot(n, v), 1e-4);
 
-  // 2. Orthonormal tangent basis aligned with live deformed cloth warp direction.
+  // Orthonormal tangent frame aligned with live deformed warp direction.
   let proj_t = in.tangent - n * dot(in.tangent, n);
   var t_u = vec3<f32>(1.0, 0.0, 0.0);
   if dot(proj_t, proj_t) > 1e-6 {
     t_u = normalize(proj_t);
   } else {
-    let fallback = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), abs(n.x) > 0.85);
-    t_u = normalize(fallback - n * dot(fallback, n));
+    let fb = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), abs(n.x) > 0.85);
+    t_u = normalize(fb - n * dot(fb, n));
   }
   let t_v = normalize(cross(n, t_u));
 
-  // 3. UV 2/2 twill weave micro-normal perturbation + Lagarde micro-shadowing.
-  let weave = cloth_twill_weave(in.uv, t_u, t_v, 96.0, 0.28);
-  let n_shaded = normalize(n + weave.xyz);
-  let h_weave = weave.w;
-  let nv_shaded = max(dot(n_shaded, v), 1e-4);
+  // Slubbed medieval 2/2 twill weave micro-normal perturbation!
+  let weave_freq = select(select(132.0, 108.0, in.garment == 1u), 96.0, in.garment == 0u);
+  let weave = cloth_twill_weave(in.uv, t_u, t_v, weave_freq, 0.34);
+  let n_s = normalize(n + weave.xyz);
+  let h_w = weave.w;
+  let vis_tag = vec2<u32>(0xfe000000u | in.garment, 0u);
 
-  let micro_ao = clamp((0.46 + 0.54 * h_weave) * in.fold_ao, 0.16, 1.0);
-  let sun_dir = cloth_unit_or(frame.sun.xyz, normalize(vec3<f32>(0.48, 0.76, 0.44)));
-  let nl_geom = max(dot(n, sun_dir), 0.0);
-  let nl = max(dot(n_shaded, sun_dir), 0.0);
-  let horizon = smoothstep(0.0, 0.14, nl_geom);
-  let micro_shadow = lagarde_micro_shadow(micro_ao, nl);
+  // AOV support for `loft-tools` Clay Matcap (`normal`) and `albedo` inspection!
+  let aov_mode = {{AOV_MODE}}u;
+  if aov_mode == 1u {
+    // Normal AOV (used by `loft-tools` to synthesize ZBrush/Blender Clay Matcap!)
+    return SceneClothOut(vec4<f32>(n * 0.5 + 0.5, 1.0), vis_tag);
+  }
 
-  // Rich woven dark-slate wool albedo with subtle yarn mottling and selvedge hem edge wear.
-  let dye_var = cloth_noise2(in.uv * 11.5 + vec2<f32>(3.1, 8.4));
-  let hem_wear = smoothstep(0.76, 0.99, in.uv.y);
-  let base_wool = mix(vec3<f32>(0.042, 0.048, 0.064), vec3<f32>(0.088, 0.094, 0.112), dye_var * 0.55 + hem_wear * 0.30);
-  let albedo = base_wool * (0.58 + 0.46 * h_weave);
+  // Garment-specific medieval dark-wool materials (antique-gold hood embroidery, oxblood cloak lapels, damp marsh hem).
+  let grime = c_noise2(in.uv * 8.5 + vec2<f32>(f32(in.garment) * 3.7, 1.9));
+  let edge_u = min(in.uv.x, 1.0 - in.uv.x);
+  var base_col = mix(vec3<f32>(0.005, 0.006, 0.011), vec3<f32>(0.026, 0.028, 0.036), grime * 0.55);
+  var trim_w = 0.0;
+  var wet_w = 0.0;
+  var cavity = 1.0;
 
-  // 4. Direct key lighting (Lambertian wool + Lagarde micro-shadowing) + grazing Charlie velvet sheen.
-  let sun_radiance = vec3<f32>(2.45, 2.32, 2.15);
-  let direct_diff = albedo * (nl * horizon * micro_shadow / CLOTH_PI);
-  let sheen_tint = vec3<f32>(0.18, 0.22, 0.30) * (0.60 + 0.40 * h_weave);
-  let direct_sheen = sheen_tint * (charlie_sheen(n_shaded, v, sun_dir, 0.62) * horizon * micro_shadow);
+  if in.garment == 0u {
+    // Hood: darkened interior cavity + antique-bronze embroidered border right behind the front brow edge!
+    cavity = select(1.0, 0.28, is_back);
+    trim_w = smoothstep(0.032, 0.044, in.uv.y) * (1.0 - smoothstep(0.056, 0.068, in.uv.y)) * select(1.0, 0.0, is_back);
+    base_col = mix(base_col, vec3<f32>(0.42, 0.28, 0.10), trim_w * 0.80);
+  } else if in.garment == 1u {
+    // Capelet: weathered damp tattered lower hem!
+    wet_w = smoothstep(0.74, 0.96, in.uv.y + (grime - 0.5) * 0.14);
+    base_col = mix(base_col, vec3<f32>(0.012, 0.013, 0.017), wet_w * 0.55);
+  } else {
+    // Heavy cloak: deep oxblood inner lapel lining along front edges + wet ash-marsh soaked hem!
+    let lapel = 1.0 - smoothstep(0.035, 0.058, edge_u);
+    wet_w = smoothstep(0.76, 0.98, in.uv.y + (grime - 0.5) * 0.16);
+    base_col = mix(base_col, vec3<f32>(0.014, 0.014, 0.016), wet_w * 0.65);
+    base_col = mix(base_col, vec3<f32>(0.072, 0.010, 0.013), lapel * 0.88);
+  }
 
-  // Grazing velvet silhouette fuzz from ambient sky hemisphere.
-  let grazing_rim = pow(1.0 - nv_shaded, 3.0);
-  let sky_fuzz = sheen_tint * vec3<f32>(0.42, 0.52, 0.72) * (grazing_rim * (0.35 + 0.65 * micro_ao));
+  let micro_ao = clamp((0.48 + 0.54 * h_w) * in.fold_ao * cavity, 0.14, 1.0);
+  let albedo = base_col * micro_ao;
+  if aov_mode == 2u {
+    return SceneClothOut(vec4<f32>(albedo, 1.0), vis_tag);
+  }
 
-  // 5. Backlit thin-cloth rim translucency (light passing through wool edges & inter-yarn pores).
-  let back_l = max(dot(-n_shaded, sun_dir), 0.0);
-  let forward_scatter = pow(max(dot(v, -sun_dir), 0.0), 3.0);
-  let edge_rim = 0.32 + 0.68 * pow(1.0 - nv_geom, 2.2);
-  let pore_open = 1.15 - 0.55 * h_weave;
-  let trans_tint = vec3<f32>(0.34, 0.24, 0.19);
-  let backlit = trans_tint * sun_radiance * ((0.45 * back_l + 0.85 * forward_scatter) * edge_rim * pore_open * 0.36);
+  // Chiaroscuro Nocturnal Cinema Lighting (exact match to Boss Heron `boss_light` + swinging lantern key + 2048px soft shadows!).
+  let sun = c_unit_or(frame.sun.xyz, normalize(vec3<f32>(-0.62, 0.52, -0.58)));
+  let shadow = cloth_pcf_shadow(in.world_pos, n, in.clip.xy);
+  let ao_deep = micro_ao * micro_ao * (1.45 - 0.45 * micro_ao);
 
-  // 6. Cool twilight sky + muted ground hemisphere ambient bounce.
-  let hemi = 0.5 + 0.5 * n_shaded.y;
-  let sky_col = vec3<f32>(0.12, 0.16, 0.24);
-  let ground_col = vec3<f32>(0.032, 0.034, 0.040);
-  let ambient = albedo * mix(ground_col, sky_col, hemi) * micro_ao;
+  // 1. Backlit silver moonlight rim (casts real 2048px soft shadows!)
+  let nl_sun = max(dot(n_s, sun), 0.0);
+  let ms_sun = lagarde_ms(micro_ao, nl_sun);
+  let sun_e = vec3<f32>(3.85, 4.65, 6.20) * (shadow * (0.22 + 0.78 * ms_sun));
+  var c = (albedo * (nl_sun / CLOTH_PI) + vec3<f32>(0.08, 0.12, 0.20) * charlie_sheen(n_s, v, sun, 0.62) * (1.0 - trim_w)) * sun_e;
 
-  let color = (direct_diff + direct_sheen) * sun_radiance + backlit + sky_fuzz + ambient;
-  return vec4<f32>(max(color, vec3<f32>(0.0)), 1.0);
+  // 2. Warm amber Rembrandt side-key from the swinging lantern side (+X)
+  let warm_key = normalize(vec3<f32>(0.78, 0.26, 0.56));
+  let nl_key = max(dot(n_s, warm_key), 0.0);
+  let ms_key = lagarde_ms(micro_ao, nl_key);
+  let key_e = vec3<f32>(2.45, 1.58, 0.66) * ((0.20 + 0.80 * ms_key) * (0.35 + 0.65 * ao_deep));
+  c += (albedo * (nl_key / CLOTH_PI) + vec3<f32>(0.09, 0.08, 0.06) * charlie_sheen(n_s, v, warm_key, 0.65)) * key_e;
+
+  // 3. Restrained cool marsh fill + dark nocturnal hemisphere ambient
+  let cool_fill = normalize(vec3<f32>(-0.55, 0.22, 0.80));
+  let nl_fill = max(dot(n_s, cool_fill), 0.0);
+  c += albedo * (nl_fill / CLOTH_PI) * vec3<f32>(0.58, 0.76, 1.10) * (0.25 + 0.75 * ao_deep);
+  let hemi = 0.5 + 0.5 * n_s.y;
+  c += albedo * mix(vec3<f32>(0.006, 0.008, 0.012), vec3<f32>(0.018, 0.028, 0.048), hemi) * (2.2 * ao_deep);
+
+  // 4. Backlit moonlight thin-cloth rim translucency glowing softly through wool edges!
+  let back_l = max(dot(-n_s, sun), 0.0);
+  let fwd_sc = pow(max(dot(v, -sun), 0.0), 3.5);
+  let rim = 0.30 + 0.70 * pow(1.0 - max(dot(n_s, v), 0.0), 2.5);
+  c += vec3<f32>(0.055, 0.085, 0.145) * ((0.45 * back_l + 0.85 * fwd_sc) * rim * (0.25 + 0.75 * ao_deep));
+
+  // 5. Live swinging lantern point-light warmth + low ash-marsh ground mist (matches `lantern_and_mist`)!
+  let t = frame.eye.w;
+  let sw_x = 0.042 * sin(t * 2.25 - 0.4) + 0.015 * sin(t * 4.5 + 0.7);
+  let sw_z = 0.024 * cos(t * 1.85 + 0.3) + 0.009 * sin(t * 3.7);
+  let lan = vec3<f32>(0.68 + sw_x, 1.915 + 0.36 * (sw_x * sw_x + sw_z * sw_z), 0.36 + sw_z);
+  let to_l = lan - in.world_pos;
+  let d2 = dot(to_l, to_l);
+  let l_dir = to_l * inverseSqrt(max(d2, 1e-4));
+  let nl_lan = max(dot(n_s, l_dir), 0.0);
+  let pulse = 1.0 + 0.11 * sin(t * 6.3) + 0.05 * sin(t * 13.7 + 1.2);
+  let lan_col = vec3<f32>(2.65, 1.48, 0.48) * (pulse / (0.20 + d2 * 1.65));
+  c += albedo * lan_col * (nl_lan * 0.56 + max((dot(n_s, l_dir) + 0.18) / 1.18, 0.0) * 0.06);
+  // Subtle metallic glint on antique-gold embroidered hood trim!
+  if trim_w > 0.05 {
+    let h_lan = c_unit_or(v + l_dir, n_s);
+    c += lan_col * (pow(max(dot(n_s, h_lan), 0.0), 24.0) * trim_w * 0.45);
+  }
+  let mist_h = smoothstep(0.85, -0.28, in.world_pos.y);
+  c += vec3<f32>(0.011, 0.017, 0.028) * (mist_h * mist_h * 0.48);
+
+  return SceneClothOut(vec4<f32>(max(c, vec3<f32>(0.0)), 1.0), vis_tag);
+}
+
+// --- 3. Standalone Cloth Demo Entry Points (for `scenes/cloth_physics_demo.loft`) ---
+@vertex
+fn vs_cloth(@builtin(vertex_index) vid: u32) -> ClothVertex {
+  return fetch_cloth_vertex(vid);
+}
+
+@fragment
+fn fs_cloth(in: ClothVertex) -> @location(0) vec4<f32> {
+  if frame.cold.x == LOFT_NONCE { discard; }
+  let rd = c_unit_or(in.world_pos - frame.eye.xyz, vec3<f32>(0.0, 0.0, -1.0));
+  var n = c_unit_or(in.normal, vec3<f32>(0.0, 1.0, 0.0));
+  if dot(n, rd) > 0.0 { n = -n; }
+  let v = -rd;
+  let proj_t = in.tangent - n * dot(in.tangent, n);
+  let t_u = c_unit_or(proj_t, vec3<f32>(1.0, 0.0, 0.0));
+  let t_v = normalize(cross(n, t_u));
+  let weave = cloth_twill_weave(in.uv, t_u, t_v, 96.0, 0.30);
+  let n_s = normalize(n + weave.xyz);
+  let ao = clamp((0.50 + 0.50 * weave.w) * in.fold_ao, 0.18, 1.0);
+  let sun = normalize(vec3<f32>(0.55, 0.72, 0.42));
+  let nl = max(dot(n_s, sun), 0.0);
+  let albedo = mix(vec3<f32>(0.08, 0.04, 0.05), vec3<f32>(0.16, 0.06, 0.07), weave.w) * ao;
+  let c = albedo * (nl * lagarde_ms(ao, nl) / CLOTH_PI) * vec3<f32>(2.8, 2.5, 2.2)
+    + vec3<f32>(0.22, 0.14, 0.16) * charlie_sheen(n_s, v, sun, 0.58) * vec3<f32>(2.0, 1.8, 1.6)
+    + albedo * mix(vec3<f32>(0.04, 0.05, 0.08), vec3<f32>(0.18, 0.24, 0.36), 0.5 + 0.5 * n_s.y);
+  return vec4<f32>(max(c, vec3<f32>(0.0)), 1.0);
 }
 
 fn cloth_aces(x: vec3<f32>) -> vec3<f32> {
@@ -289,14 +403,11 @@ fn vs_cloth_present(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f
 @fragment
 fn fs_cloth_present(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
   if frame.cold.x == LOFT_NONCE { discard; }
-  let px = vec2<i32>(pos.xy);
-  let sample = textureLoad(ClothColor, px, 0);
+  let sample = textureLoad(ClothColor, vec2<i32>(pos.xy), 0);
   var c = sample.rgb;
   if sample.a < 0.5 {
     let rd = loft_ray(pos.xy);
-    let h = clamp(rd.y, -0.2, 1.0);
-    let sky = mix(vec3<f32>(0.035, 0.048, 0.072), vec3<f32>(0.010, 0.016, 0.030), smoothstep(-0.1, 0.7, h));
-    c = sky;
+    c = mix(vec3<f32>(0.04, 0.05, 0.08), vec3<f32>(0.010, 0.016, 0.030), smoothstep(-0.1, 0.7, clamp(rd.y, -0.2, 1.0)));
   }
   return vec4<f32>(cloth_aces(c), 1.0);
 }

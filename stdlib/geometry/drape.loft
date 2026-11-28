@@ -193,8 +193,9 @@ pub fn draped_hood_thick_point[S](head: p3@S, u: f, v: f, wind: f) -> p3@S {
   let front_tip_z = 0.148 + 0.048 * peak - 0.036 * s2
   let collar_wrap_z = 0.062 * (s2 * s2) * (1.0 - smootherstep(0.0, 0.55, v_eff))
   let z_front = front_tip_z + collar_wrap_z
-  let z_back = -0.320 - 0.035 * peak
-  let z_base = mix(z_front, z_back, v_eff) - 0.018 * sin(3.14159265 * v_eff) * (1.0 - peak) + lip_bulge
+  let z_back = -0.455 - 0.045 * peak
+  let z_sweep = -0.095 * sin(3.14159265 * smootherstep(0.32, 0.98, v_eff))
+  let z_base = mix(z_front, z_back, v_eff) + z_sweep - 0.018 * sin(3.14159265 * v_eff) * (1.0 - peak) + lip_bulge
 
   # Spine profile resting directly on the streamlined skull crown (~1.4cm wool thickness), dipping softly at the brow.
   let crown_dv = (v_eff - 0.34) / 0.28
@@ -261,7 +262,7 @@ pub fn draped_cloak_heavy_point[S](root: p3@S, u: f, v: f, wind: f) -> p3@S {
   let v_drift = (pow(v + 0.002, 1.6) - 0.000048292) * 0.99686
   let back_w = exp(-s2 * 3.0)
 
-  let phi_max = mix(3.04, 2.75, smootherstep(0.0, 0.94, v))
+  let phi_max = mix(3.06, 2.86, smootherstep(0.0, 0.94, v))
   let phi_base = s * phi_max
   let lapel_bulge = 0.022 * (sin(3.14159265 * w_r) - sin(3.14159265 * w_l))
 
@@ -274,14 +275,14 @@ pub fn draped_cloak_heavy_point[S](root: p3@S, u: f, v: f, wind: f) -> p3@S {
   let phi = phi_base + lapel_bulge - 0.022 * fold_env * cos(p1)
 
   # Tailored upper silhouette staying strictly inside `draped_capelet_tattered_point`, flaring into a heavy sweeping train.
-  let sh_dv = (v - 0.14) / 0.13
+  let sh_dv = (v - 0.16) / 0.12
   let shoulder_cap = exp(-(sh_dv * sh_dv))
   let wa_dv = (v - 0.38) / 0.18
   let waist_pinch = exp(-(wa_dv * wa_dv))
   let flare = smootherstep(0.24, 1.0, v)
 
-  let rx = 0.195 + 0.115 * shoulder_cap - 0.016 * waist_pinch + 0.390 * flare
-  let rz = 0.175 + 0.065 * shoulder_cap - 0.013 * waist_pinch + 0.365 * flare
+  let rx = 0.182 + 0.125 * shoulder_cap - 0.016 * waist_pinch + 0.402 * flare
+  let rz = 0.170 + 0.070 * shoulder_cap - 0.013 * waist_pinch + 0.370 * flare
   let train_ext = (0.28 + 0.18 * wind) * v_drift * back_w
   let rz_eff = rz + train_ext * 0.56
 
@@ -333,13 +334,15 @@ pub fn draped_capelet_tattered_point[S](root: p3@S, u: f, v: f, wind: f) -> p3@S
   let rad_f = 0.024 * f_env * pw
   let phi = s * phi_max + edge_bulge - 0.014 * f_env * cos(p1)
 
-  # Convex gothic shoulder-bell maintaining >= +2.5cm radial clearance outside the cloak at every height y.
+  # Convex gothic shoulder-bell tucking cleanly into the rolled collar at v = 0 and flaring rapidly >= +2.5cm outside the cloak.
+  let collar_flare = smootherstep(0.0, 0.34, v)
   let bell = smootherstep(0.0, 0.84, v)
   let sh_lift = sin(3.14159265 * smootherstep(0.0, 0.88, v))
-  let rx = 0.278 + 0.236 * bell + 0.058 * sh_lift + rad_f + r_edge
-  let rz = 0.256 + 0.172 * bell + 0.044 * sh_lift + 0.155 * v * v * back_w + rad_f + r_edge
+  let rx = 0.196 + 0.105 * collar_flare + 0.215 * bell + 0.058 * sh_lift + rad_f + r_edge
+  let rz = 0.184 + 0.088 * collar_flare + 0.156 * bell + 0.044 * sh_lift + 0.155 * v * v * back_w + rad_f + r_edge
+  let collar_z_off = 0.022 * (1.0 - smootherstep(0.0, 0.35, v))
   let drift_x = (-0.025 - 0.13 * wind) * v * v * (0.45 + 0.55 * back_w)
-  let drift_z = (-0.045 - 0.11 * wind) * v * v * (0.45 + 0.55 * back_w)
+  let drift_z = collar_z_off + (-0.045 - 0.11 * wind) * v * v * (0.45 + 0.55 * back_w)
 
   let x = rx * sin(phi) + drift_x
   let z = -rz * cos(phi) + drift_z
@@ -351,7 +354,7 @@ pub fn draped_capelet_tattered_point[S](root: p3@S, u: f, v: f, wind: f) -> p3@S
   let fray = 0.015 * sin(u_h * 113.0 + 0.8 + wind * 0.5) + 0.009 * cos(u_h * 167.0 - 0.4)
   let wind_flutter = 0.024 * wind * sin(u_h * 27.0 + 1.1)
 
-  let y_top = 1.835 - 0.024 * s2
+  let y_top = 1.825 - 0.020 * s2
   let y_bot = 1.39 - 0.23 * back_w + gothic_tips + tatter_notches + fray + wind_flutter
   let y = mix(y_top, y_bot, pow(v + 0.004, 1.08))
   root + v3(x, y, z)@S

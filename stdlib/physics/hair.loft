@@ -1,0 +1,81 @@
+# Production Two-Tier GPU Hair Groom Stdlib for Loft v1.0.
+# Tier 1 (`hair_sim`): 96 guide strands x 16 vertices = 1,536 particles simulated in 24 KB on-chip
+#   shared memory via exact Follow-the-Leader (FTL) + LRA tether + local-frame root-lift/wave XPBD!
+# Tier 2 (`hair_cast_shadow` & `hair_draw_scene`): 4,032 procedural child strands (42 children/guide
+#   x 16 smooth Catmull-Rom segments = 387,072 vertices) with Marschner R/TRT/TT dual-lobe shading,
+#   2048px soft PCF shadows, hardware DepthBuf Z-occlusion, Vis64 FXAA silhouettes, and Clay/Normal AOVs!
+
+use stdlib::physics::xpbd::{xpbd_clump_factor, xpbd_catmull_rom}
+
+pub struct HairGuideNode {
+  pos: v4,
+  prev: v4,
+  tangent: v4,
+  strand_info: v4,
+}
+
+pub struct HairParams {
+  num_strands: u,
+  verts_per_strand: u,
+  child_per_guide: u,
+  substeps: u,
+  sim_cfg: v4,
+  wind_grav: v4,
+}
+
+# Total number of simulated guide nodes (`strands * 16`).
+pub fn hair_guide_node_count(strands: u) -> u {
+  strands * 16u
+}
+
+# Total number of rendered child hair strands (`strands * children_per_guide`).
+pub fn hair_child_strand_count(strands: u, children_per_guide: u) -> u {
+  strands * children_per_guide
+}
+
+# Total ribbon draw vertex count (`strands * children_per_guide * segments * 6`).
+pub fn hair_draw_vertex_count(strands: u, children_per_guide: u, segments: u) -> u {
+  strands * children_per_guide * segments * 6u
+}
+
+# Default lock clumping profile along normalized strand parameter `s in [0, 1]`.
+pub fn hair_clump_profile(s: f, clump_strength: f) -> f {
+  xpbd_clump_factor(s, clump_strength, 0.72)
+}
+
+# Smooth cubic Catmull-Rom guide interpolation helper exposed for CPU/GPU tools.
+pub fn hair_spline_eval(p0: v3, p1: v3, p2: v3, p3: v3, u: f) -> v3 {
+  xpbd_catmull_rom(p0, p1, p2, p3, u)
+}
+
+# 1. GPU Shared-Memory FTL + XPBD Guide-Strand Simulation (96 guides x 16 verts = 1,536 particles).
+pub schedule hair_sim(strands = 96u, preset = 0, wind_x = -1.65, wind_z = -0.85) {
+  table(HairUniform, row: HairParams, capacity: 1)
+  table(HairGuideNodes, row: HairGuideNode, capacity: strands * 16u)
+  pass hair_sim_pass reads [FrameUniform, HairUniform] writes [HairGuideNodes] {
+    dispatch("hair_sim.wgsl", "hair_step", v3(1.0, 1.0, 1.0), preset: preset, wind_x: wind_x, wind_z: wind_z)
+  }
+}
+
+# 2. Cast real 2048px soft shadows from all 4,032 procedural child hair strands directly into `ShadowMap`!
+pub schedule hair_cast_shadow(verts = 387072u) {
+  pass hair_shadow reads [FrameUniform, HairGuideNodes] writes [ShadowMap] {
+    draw("hair_draw.wgsl", "vs_hair_shadow", "fs_hair_shadow", cull: none, blend: opaque, vertices: verts, aov_mode: 0)
+  }
+}
+
+# 3. Render 4,032 Marschner R/TRT/TT shaded hair strands into `ColorHdr` + `Vis64` + `DepthBuf`
+#    with hardware Z-occlusion, 2048px soft PCF shadows, FXAA silhouettes, and Clay/Normal/Albedo AOVs!
+pub schedule hair_draw_scene(verts = 387072u) {
+  pass hair_shade reads [FrameUniform, HairGuideNodes, ShadowMap] writes [ColorHdr, Vis64, DepthBuf] {
+    draw(
+      "hair_draw.wgsl",
+      "vs_hair_scene",
+      "fs_hair_scene",
+      cull: none,
+      blend: opaque,
+      vertices: verts,
+      aov_mode: if aov == normal { 1 } else if aov == albedo { 2 } else { 0 },
+    )
+  }
+}

@@ -1,0 +1,264 @@
+# Loft v1.0 Two-Tier GPU Hair Groom Showcase — Classical Sculpted Bust + 4,032 Marschner Hair Strands!
+# Tier 1: 96 guide strands x 16 vertices = 1,536 particles in 24 KB GPU shared memory (FTL + LRA + XPBD).
+# Tier 2: 4,032 procedural child strands x 16 Catmull-Rom segments = 387,072 ribbon vertices with
+#         Marschner R/TRT/TT dual-lobe hair shading, 2048px soft PCF shadows, and Clay Matcap AOVs!
+# Hero bust portrait:  ./target/lab/loft still scenes/hair_groom_demo.loft out/hair_hero.png --size 1280x720 --t 1.0
+# Close-up hairline:   ./target/lab/loft still scenes/hair_groom_demo.loft out/hair_closeup.png --size 1280x720 --t 1.0 --set close_up=1
+# Back 3/4 waves:      ./target/lab/loft still scenes/hair_groom_demo.loft out/hair_back.png --size 1280x720 --t 8.4
+# Wind-swept video:    ./target/lab/loft clip  scenes/hair_groom_demo.loft --size 1280x720 --frames 120 --fps 30 --start 0.8 --set idle_shot=1 --out out/hair_clip
+
+use stdlib::sdf::solid::{sphere, capsule, round_cone, ellipsoid, round_box, smin, smax, ssub, bezier_cone}
+use stdlib::sdf::sculpt::{vesica_segment, oval_bezier, brow_carve}
+use stdlib::materials::bsdf::{ggx, coat, sss, ggx_bump, coat_bump, velvet_bump}
+use stdlib::noise::pattern::{warped_fbm, stone_bump, uv_weave_bump}
+use stdlib::lighting::ibl::{ibl_hemisphere_diffuse, ibl_prefiltered_env, micro_shadow}
+use stdlib::physics::hair::{hair_sim, hair_cast_shadow, hair_draw_scene}
+
+param close_up: f = 0.0 in 0.0..1.0
+param idle_shot: f = 0.0 in 0.0..1.0
+
+# Exact synchronized living head kinematics (matches `stdlib/physics/hair_sim.wgsl`!)
+fn idle_breath(t: f) -> f = 0.5 - 0.5 * cos(t * 1.25)
+fn idle_head_yaw(t: f) -> f = 0.22 * sin(t * 0.68 - 0.35) + 0.040 * sin(t * 1.42 + 0.60)
+fn idle_head_pitch(t: f) -> f = -0.050 * sin(t * 0.54 + 0.90) + 0.020 * sin(t * 1.18)
+fn idle_head_roll(t: f) -> f = 0.075 * sin(t * 0.62 + 0.45)
+
+fn idle_head_pivot(at: p3@World, t: f) -> p3@World {
+  let b = idle_breath(t)
+  at + [0.0, 1.620 + 0.008 * b, 0.015 + 0.003 * b]
+}
+
+# Dark Chiaroscuro Studio Backdrop with subtle soft rim vignette behind the bust!
+fn studio_sky(d: rgb, sun: rgb) -> rgb {
+  let h = clamp(d.y, -0.45, 1.0)
+  let bottom = [0.009, 0.011, 0.016]
+  let mid = [0.018, 0.022, 0.032]
+  let top = [0.006, 0.008, 0.014]
+  let grad = mix(bottom, mix(mid, top, smoothstep(0.05, 0.72, h)), smoothstep(-0.30, 0.12, h))
+
+  # Soft studio cyclorama halo behind subject (`-Z` direction) to separate dark espresso hair silhouette!
+  let back_glow = pow(max(dot(d, normalize([0.05, 0.04, -1.0])), 0.0), 4.5) * [0.034, 0.044, 0.064]
+  let rim_spot = pow(max(dot(d, normalize([-0.58, 0.44, -0.68])), 0.0), 10.0) * [0.042, 0.056, 0.088]
+  let key_wash = pow(max(dot(d, sun), 0.0), 8.0) * [0.028, 0.021, 0.014]
+  grad + back_glow + rim_spot + key_wash
+}
+
+# Dramatic 3-Point Cinema Chiaroscuro Lighting (exact match to `stdlib/physics/hair_draw.wgsl`!)
+fn groom_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  let ao_deep = ao * ao * (1.38 - 0.38 * ao)
+  let ms_sun = micro_shadow(ao, max(dot(n, sun), 0.0))
+  let rim_dir = normalize([-0.58, 0.44, -0.68])
+  let fill_dir = normalize([-0.72, 0.18, 0.66])
+  let ms_fill = micro_shadow(ao, max(dot(n, fill_dir), 0.0))
+
+  let zenith_c = [0.020, 0.024, 0.034]
+  let horizon_c = [0.055, 0.062, 0.082]
+  let ground_c = [0.012, 0.014, 0.018]
+  let refl = normalize(2.0 * dot(n, v) * n - v)
+  let env_d = ibl_hemisphere_diffuse(n, zenith_c, horizon_c, ground_c)
+  let env_s = ibl_prefiltered_env(refl, 0.45, sun, zenith_c, horizon_c, ground_c)
+
+  var c = rgb(0.0)
+  for i in 0..6 {
+    var l = rgb(0.0)
+    var e = rgb(1.0)
+    if i == 1 {
+      # 1. Warm Rembrandt Golden Key (softened hair shadow floor prevents harsh black streaks on porcelain face!)
+      l = sun
+      e = [3.45, 2.80, 2.15] * (mix(0.32, 1.0, shadow) * (0.24 + 0.76 * ms_sun))
+    }
+    if i == 2 {
+      # 2. Cool Crisp Silver-Azure Backlit Rim Light
+      l = rim_dir
+      e = [3.25, 3.85, 5.15] * (0.25 + 0.75 * ao_deep)
+    }
+    if i == 3 {
+      # 3. Soft Cool-Slate Studio Fill
+      l = fill_dir
+      e = [0.68, 0.80, 1.08] * (0.22 + 0.78 * ms_fill) * (0.30 + 0.70 * ao_deep)
+    }
+    if i == 4 {
+      l = normalize(n + [0.0, 0.35, 0.0])
+      e = env_d * (2.4 * ao_deep)
+    }
+    if i == 5 {
+      l = refl
+      e = env_s * (0.55 * ao_deep)
+    }
+    c = c + eval_bsdf(b, n, v, l) * e
+  }
+  c
+}
+
+# Sculpted Classical Warm-Alabaster Stylized Character Bust + Draped Dark-Obsidian Mantle (exact L = 1.0000!)
+kind GroomBust @World (at: p3@World) {
+  shape(q, n) {
+    let t = time / 1s
+    let b = idle_breath(t)
+    let dy_b = 0.006 * b
+    let pivot = idle_head_pivot(at, t)
+    let yaw = idle_head_yaw(t)
+    let pitch = idle_head_pitch(t)
+    let roll = idle_head_roll(t)
+
+    let zero = [0.0, 0.0, 0.0]@World
+    map head_xf = q |> move(zero - pivot) |> rot_y(-yaw) |> rot_x(-pitch) |> rot_z(-roll)
+    let hp = head_xf.p
+    let ho = head_xf.pt(0.0, 0.0, 0.0)
+    let rel = hp - ho
+
+    # --- Materials ---
+    # 1. Museum Neoclassical Carrara Alabaster / Studio Look-Dev Mannequin Bust (zero uncanny plastic eyes!)
+    let pore_w = warped_fbm(rel * 1.8, 22.0, 0.28)
+    let scalp_top = smoothstep(0.118, 0.165, rel.y) * smoothstep(0.072, 0.018, rel.z)
+    let scalp_back = smoothstep(0.018, -0.024, rel.z) * smoothstep(-0.025, 0.035, rel.y)
+    let scalp_cap = clamp(max(scalp_top, scalp_back), 0.0, 1.0)
+    let marble_base = mix([0.48, 0.45, 0.42], [0.58, 0.54, 0.50], pore_w * 0.55)
+    let skin_col = mix(marble_base, [0.055, 0.026, 0.014], scalp_cap * 0.88)
+    let skin_rough = clamp(mix(0.58, 0.85, scalp_cap) + (pore_w - 0.5) * 0.08, 0.44, 0.92)
+    let skin_mat = ggx(skin_col, skin_rough, 0.0)
+      + sss([0.22, 0.16, 0.12], 0.08)
+
+    # 2. Serene Closed Classical Sculpted Marble Eyelids (matches Carrara alabaster bust — museum studio look!)
+    let eye_mat = ggx(marble_base * 0.94, 0.56, 0.0) + sss([0.18, 0.13, 0.10], 0.06)
+
+    # 3. Draped Obsidian-Charcoal Velvet Bust Mantle
+    let uv_drape = [(q.x - at.x) * 2.2, (q.y - at.y) * 2.2]
+    let wv = uv_weave_bump(uv_drape, n, [0.0, 1.0, 0.0], 84.0, 0.24)
+    let drape_col = mix([0.016, 0.018, 0.026], [0.034, 0.038, 0.052], wv.w * 0.65)
+    let drape_mat = velvet_bump(drape_col, [0.14, 0.17, 0.24], 0.78, 0.52, wv.xyz)
+
+    # 4. Dark Veined Obsidian-Basalt Sculptural Plinth
+    let sb = stone_bump(q, n, 2.2, 0.016)
+    let vein = smoothstep(0.62, 0.84, warped_fbm(q * 2.4, 1.8, 0.75))
+    let plinth_col = mix([0.020, 0.022, 0.028], [0.075, 0.072, 0.068], vein * 0.45) * (0.65 + 0.40 * sb.w)
+    let plinth_mat = ggx_bump(plinth_col, 0.34, 0.04, sb.xyz) + coat_bump(0.22, 0.22, sb.xyz * 0.35)
+
+    # --- Sculpted Head Geometry (Head-Local, exact L = 1.0000!) ---
+    let cranium = ellipsoid(hp - head_xf.pt(0.0, 0.105, -0.012), [0.092, 0.112, 0.108])
+    let face_mask = ellipsoid(hp - head_xf.pt(0.0, 0.050, 0.026), [0.076, 0.094, 0.080])
+    let cheek_l = round_cone(hp, head_xf.pt(-0.042, 0.030, 0.072), head_xf.pt(-0.070, 0.034, 0.024), 0.026m, 0.022m)
+    let cheek_r = round_cone(hp, head_xf.pt(0.042, 0.030, 0.072), head_xf.pt(0.070, 0.034, 0.024), 0.026m, 0.022m)
+    let jaw_l = round_cone(hp, head_xf.pt(-0.058, -0.008, 0.016), head_xf.pt(-0.012, -0.054, 0.068), 0.030m, 0.022m)
+    let jaw_r = round_cone(hp, head_xf.pt(0.058, -0.008, 0.016), head_xf.pt(0.012, -0.054, 0.068), 0.030m, 0.022m)
+    let chin = ellipsoid(hp - head_xf.pt(0.0, -0.052, 0.068), [0.028, 0.024, 0.026])
+    let head_base = smin(
+      smin(cranium, face_mask, 0.026),
+      smin(min(cheek_l, cheek_r), smin(min(jaw_l, jaw_r), chin, 0.026), 0.024),
+      0.024,
+    )
+
+    # Soft classical eye-socket planes & serene closed eyelids (no deep skull craters!)
+    let brow_l = vesica_segment(hp, head_xf.pt(-0.008, 0.084, 0.094), head_xf.pt(-0.062, 0.078, 0.066), 0.0095m)
+    let brow_r = vesica_segment(hp, head_xf.pt(0.008, 0.084, 0.094), head_xf.pt(0.062, 0.078, 0.066), 0.0095m)
+    let sock_l = sphere(hp - head_xf.pt(-0.033, 0.060, 0.092), 0.016)
+    let sock_r = sphere(hp - head_xf.pt(0.033, 0.060, 0.092), 0.016)
+    let lid_ul = vesica_segment(hp, head_xf.pt(-0.017, 0.065, 0.089), head_xf.pt(-0.049, 0.063, 0.079), 0.0068m)
+    let lid_ur = vesica_segment(hp, head_xf.pt(0.017, 0.065, 0.089), head_xf.pt(0.049, 0.063, 0.079), 0.0068m)
+    let lid_ll = vesica_segment(hp, head_xf.pt(-0.018, 0.056, 0.088), head_xf.pt(-0.048, 0.056, 0.079), 0.0058m)
+    let lid_lr = vesica_segment(hp, head_xf.pt(0.018, 0.056, 0.088), head_xf.pt(0.048, 0.056, 0.079), 0.0058m)
+
+    # Classical Greco-Roman Nose Bridge + Tip + Wings
+    let nose_bridge = oval_bezier(
+      hp, head_xf.pt(0.0, 0.078, 0.092), head_xf.pt(0.0, 0.044, 0.106), head_xf.pt(0.0, 0.017, 0.114),
+      0.010m, 0.0085m, 0.72,
+    )
+    let nose_wing_l = sphere(hp - head_xf.pt(-0.012, 0.015, 0.102), 0.0085)
+    let nose_wing_r = sphere(hp - head_xf.pt(0.012, 0.015, 0.102), 0.0085)
+    let nose = smin(nose_bridge, min(nose_wing_l, nose_wing_r), 0.006)
+
+    # Sculpted Classical Upper & Lower Lips
+    let lip_u = vesica_segment(hp, head_xf.pt(-0.024, -0.018, 0.090), head_xf.pt(0.024, -0.018, 0.090), 0.0078m)
+    let lip_l = vesica_segment(hp, head_xf.pt(-0.021, -0.027, 0.090), head_xf.pt(0.021, -0.027, 0.090), 0.0085m)
+    let lips = smin(lip_u, lip_l, 0.003)
+
+    # Sculpted Ears
+    let ear_l = oval_bezier(
+      hp, head_xf.pt(-0.085, 0.068, -0.010), head_xf.pt(-0.096, 0.046, -0.018), head_xf.pt(-0.084, 0.020, -0.010),
+      0.010m, 0.008m, 0.55,
+    )
+    let ear_r = oval_bezier(
+      hp, head_xf.pt(0.085, 0.068, -0.010), head_xf.pt(0.096, 0.046, -0.018), head_xf.pt(0.084, 0.020, -0.010),
+      0.010m, 0.008m, 0.55,
+    )
+
+    let carved_head = brow_carve(head_base, sock_l, sock_r, min(brow_l, brow_r))
+    let lids = min(min(lid_ul, lid_ur), min(lid_ll, lid_lr))
+    let head_sdf = smin(smin(carved_head, lids, 0.004), smin(smin(nose, lips, 0.006), min(ear_l, ear_r), 0.008), 0.008)
+
+    let eyes_sdf = min(
+      sphere(hp - head_xf.pt(-0.033, 0.060, 0.080), 0.0135),
+      sphere(hp - head_xf.pt(0.033, 0.060, 0.080), 0.0135),
+    )
+
+    # --- Neck, Collarbones, Shoulders & Upper Bust (World Space, synced with `hair_sim.wgsl`!) ---
+    let qb = q - [0.0, dy_b, 0.0]
+    let neck = bezier_cone(qb, at + [0.0, 1.610, 0.008], at + [0.0, 1.495, -0.004], at + [0.0, 1.385, -0.010], 0.052m, 0.064m)
+    let scm_l = round_cone(qb, at + [-0.044, 1.585, -0.008], at + [-0.012, 1.395, 0.068], 0.014m, 0.010m)
+    let scm_r = round_cone(qb, at + [0.044, 1.585, -0.008], at + [0.012, 1.395, 0.068], 0.014m, 0.010m)
+    let clav_l = round_cone(qb, at + [-0.012, 1.392, 0.072], at + [-0.180, 1.402, 0.020], 0.014m, 0.018m)
+    let clav_r = round_cone(qb, at + [0.012, 1.392, 0.072], at + [0.180, 1.402, 0.020], 0.014m, 0.018m)
+    let trap_l = round_cone(qb, at + [-0.050, 1.445, -0.020], at + [-0.205, 1.350, -0.015], 0.052m, 0.074m)
+    let trap_r = round_cone(qb, at + [0.050, 1.445, -0.020], at + [0.205, 1.350, -0.015], 0.052m, 0.074m)
+    let sh_bar = round_cone(qb, at + [-0.215, 1.335, -0.015], at + [0.215, 1.335, -0.015], 0.088m, 0.088m)
+    let chest = ellipsoid(qb - (at + [0.0, 1.245, -0.008]), [0.195, 0.165, 0.128])
+    let arm_l = round_cone(qb, at + [-0.242, 1.320, -0.015], at + [-0.262, 1.050, -0.018], 0.072m, 0.062m)
+    let arm_r = round_cone(qb, at + [0.242, 1.320, -0.015], at + [0.262, 1.050, -0.018], 0.072m, 0.062m)
+    let torso_core = smin(
+      smin(neck, min(scm_l, scm_r), 0.014),
+      smin(smin(sh_bar, chest, 0.036), smin(min(trap_l, trap_r), min(arm_l, arm_r), 0.024), 0.028),
+      0.028,
+    )
+    let bust_skin_raw = smin(torso_core, min(clav_l, clav_r), 0.012)
+    # Clean diagonal sculptural cut at lower bust
+    let bust_cut = smax(bust_skin_raw, -(q.y - (at.y + 1.02)), 0.024)
+    let skin_all = smin(head_sdf, bust_cut, 0.018)
+
+    # Clean classical gallery bust truncation (sculpted neoclassical torso swooping smoothly into the pedestal — zero sausage folds!)
+    let bust_trim = ellipsoid(qb - (at + [0.0, 1.07, -0.01]), [0.225, 0.145, 0.152])
+    let drape_sdf = smax(bust_trim, (q.y - (at.y + 1.155)) + 0.14 * abs(q.x - at.x) * 0.0, 0.024)
+
+    # Classical Dark Veined Marble Bust Pedestal Stem & Plinth
+    let stem = round_cone(q, at + [0.0, 0.96, -0.015], at + [0.0, 0.72, -0.015], 0.095m, 0.068m)
+    let collar_ring = ellipsoid(q - (at + [0.0, 0.72, -0.015]), [0.115, 0.024, 0.115])
+    let plinth_base = round_box(q - (at + [0.0, 0.61, -0.015]), [0.165, 0.095, 0.165], 0.016)
+    let plinth_sdf = smin(smin(stem, collar_ring, 0.012), plinth_base, 0.012)
+
+    let bound = sphere(q - (at + [0.0, 1.34, 0.0]), 0.88)
+    union(0.002) {
+      max(skin_all, bound) with skin_mat
+      max(eyes_sdf, bound) with eye_mat
+      max(drape_sdf, bound) with drape_mat
+      max(plinth_sdf, bound) with plinth_mat
+    }
+  }
+}
+
+build {
+  emit GroomBust(at: [0.0, 0.0, 0.0]@World)
+}
+
+schedule Main {
+  orbit(
+    at: [0.0, 1.48 + 0.19 * close_up, 0.02 + 0.04 * close_up]@World,
+    radius: 1.56m - 0.92m * close_up,
+    height: 0.06m + 0.02m * close_up,
+    period: 18s + 72s * idle_shot,
+    fov: 34deg - 4deg * close_up,
+  )
+  # 1. GPU Shared-Memory Follow-the-Leader + XPBD Hair Guide Simulation (gentle studio breeze so silky waves drape naturally!)
+  hair_sim(96u, 0, -0.42, -0.22)
+  # 2. Render Sculpted Classical Bust into Vis64 + DepthBuf + 2048px ShadowMap!
+  cull_indirect(GroomBust)
+  render_bundle(Vis64) { draw_indirect(GroomBust) }
+  find_shadow_map(GroomBust, size: 2048)
+  # 3. All 4,032 procedural child hair strands cast real 2048px soft shadows onto the face, neck & shoulders!
+  hair_cast_shadow(387072u)
+  # 4. Shade Sculpted Bust with 3-point Rembrandt Chiaroscuro + DepthBuf contact shadows!
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: groom_light, sun: [0.62, 0.56, 0.55], contact: true)
+  # 5. Render 4,032 Marschner R/TRT/TT shaded hair strands into ColorHdr + Vis64 + DepthBuf (supports Clay/Normal AOV)!
+  hair_draw_scene(387072u)
+  # 6. ACES Filmic Tonemap + Chiaroscuro Studio Backdrop + FXAA!
+  tonemap_aces(ColorHdr, sky: studio_sky, aa: true)
+}

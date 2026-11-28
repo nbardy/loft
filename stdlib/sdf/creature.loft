@@ -1,0 +1,106 @@
+# Reusable Organic & Subterranean Creature SDF Primitives (strictly C2 smooth, exact L = 1.0000).
+# Designed for spindly/gaunt limbs, hunched spines, rib/vertebrae ridges, clawed digits,
+# and natural limestone cavern formations without repeating verbose hand-tuned blends in every scene.
+
+use stdlib::sdf::solid::{sphere, capsule, round_cone, ellipsoid, smin, smax, bezier_cone}
+use stdlib::sdf::sculpt::{vesica_segment, oval_bezier, brow_carve}
+
+# Bony articulated limb segment with knobby proximal/mid/distal joints (spindly arm or crouched leg).
+# Exact L = 1.0000 when `a`, `mid`, `b` are constant (shift query point `q` for motion).
+# context Articulated gaunt limb with pronounced knobby elbow/knee joint.
+pub fn bony_limb[S](
+  q: p3@S,
+  a: p3@S,
+  mid: p3@S,
+  b: p3@S,
+  r_top: f,
+  r_joint: f,
+  r_bot: f,
+) -> f {
+  let upper = round_cone(q, a, mid, r_top, r_joint * 0.78)
+  let lower = round_cone(q, mid, b, r_joint * 0.75, r_bot)
+  let knob = sphere(q - mid, r_joint)
+  smin(smin(upper, lower, r_joint * 0.35), knob, r_joint * 0.30)
+}
+
+# Hunched curved C-arch spine with 3 prominent bony vertebral ridges protruding along the dorsal crest.
+# `dorsal` should be a unit vector pointing outward from the hunched back (e.g., [0, 0.45, -0.89]).
+# context Hunched C-arch spine with protruding bony vertebrae knobs.
+pub fn hunched_spine[S](
+  q: p3@S,
+  pelvis: p3@S,
+  hunch: p3@S,
+  neck: p3@S,
+  r_pelvis: f,
+  r_neck: f,
+  dorsal: v3,
+) -> f {
+  let core = bezier_cone(q, pelvis, hunch, neck, r_pelvis, r_neck)
+  let v0 = sphere(q - (pelvis + (hunch - pelvis) * 0.55 + dorsal * (r_pelvis * 0.55)), r_pelvis * 0.34)
+  let v1 = sphere(q - (hunch + dorsal * (r_pelvis * 0.50)), r_pelvis * 0.38)
+  let v2 = sphere(q - (hunch + (neck - hunch) * 0.48 + dorsal * (r_neck * 0.55)), r_neck * 0.42)
+  smin(core, min(v0, min(v1, v2)), r_neck * 0.35)
+}
+
+# Gaunt sculpted ribcage pair wrapping around a narrow hunched torso (adds subtle skeletal rib planes).
+# context Gaunt curved rib-arch pair for skinny creature torsos.
+pub fn rib_arch[S](
+  q: p3@S,
+  spine_pt: p3@S,
+  width: f,
+  depth: f,
+  drop: f,
+  r_rib: f,
+) -> f {
+  let left = oval_bezier(
+    q,
+    spine_pt + [-0.015, 0.0, 0.0],
+    spine_pt + [-width, -drop * 0.35, depth * 0.55],
+    spine_pt + [-width * 0.32, -drop, depth],
+    r_rib,
+    r_rib * 0.72,
+    0.65,
+  )
+  let right = oval_bezier(
+    q,
+    spine_pt + [0.015, 0.0, 0.0],
+    spine_pt + [width, -drop * 0.35, depth * 0.55],
+    spine_pt + [width * 0.32, -drop, depth],
+    r_rib,
+    r_rib * 0.72,
+    0.65,
+  )
+  min(left, right)
+}
+
+# Articulated bony claw / finger digit with raised knuckle joint and tapered tip.
+# context Bony curved finger or toe digit with raised knuckle.
+pub fn clawed_digit[S](q: p3@S, root: p3@S, knuckle: p3@S, tip: p3@S, r_root: f, r_tip: f) -> f {
+  let seg1 = round_cone(q, root, knuckle, r_root, r_root * 0.85)
+  let seg2 = round_cone(q, knuckle, tip, r_root * 0.80, r_tip)
+  let knot = sphere(q - knuckle, r_root * 0.98)
+  smin(smin(seg1, seg2, r_root * 0.30), knot, r_root * 0.25)
+}
+
+# Tapered natural limestone stalagmite / cavern rock spire (exact L = 1.0000).
+# context Layered limestone stalagmite / cavern rock formation.
+pub fn stalagmite[S](q: p3@S, base: p3@S, height: f, r_base: f, r_tip: f) -> f {
+  let mid = base + [0.0, height * 0.48, 0.0]
+  let top = base + [0.0, height, 0.0]
+  let lower = round_cone(q, base, mid, r_base, r_base * 0.62)
+  let upper = round_cone(q, mid, top, r_base * 0.60, r_tip)
+  let skirt = ellipsoid(q - (base + [0.0, r_base * 0.18, 0.0]), [r_base * 1.32, r_base * 0.42, r_base * 1.24])
+  smin(smin(lower, upper, r_base * 0.18), skirt, r_base * 0.25)
+}
+
+# Glowing subterranean cave mushroom cluster (curved stem + domed cap, exact L = 1.0000).
+# context Bioluminescent subterranean cave mushroom.
+pub fn cave_mushroom[S](q: p3@S, base: p3@S, lean: v3, height: f, r_cap: f) -> f {
+  let mid = base + [lean.x * 0.4, height * 0.55, lean.z * 0.4]
+  let top = base + [lean.x, height, lean.z]
+  let stem = bezier_cone(q, base, mid, top, r_cap * 0.22, r_cap * 0.14)
+  let dome = ellipsoid(q - (top + [0.0, r_cap * 0.12, 0.0]), [r_cap, r_cap * 0.48, r_cap])
+  let under = -(q.y - (top.y - r_cap * 0.08))
+  let cap = smax(dome, under, r_cap * 0.12)
+  smin(stem, cap, r_cap * 0.14)
+}
