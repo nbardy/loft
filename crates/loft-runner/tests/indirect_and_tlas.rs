@@ -219,3 +219,231 @@ fn gpu_cull_drives_indexed_draws_for_both_vertex_paths() {
         assert_eq!(render(&mut runner, id), (vec![0, 0, 255, 255], epoch));
     }
 }
+
+#[test]
+fn external_tlas_and_naga_ir_link_in_group_three() {
+    use loft_runner::storage::{self, Allocation};
+    use std::collections::BTreeMap;
+
+    const TRACE_MOD: ModuleId = ModuleId(1);
+    const TLAS: TableId = TableId(4);
+    const OUT: TableId = TableId(5);
+    const TRACE_SRC: &str = r"
+enable wgpu_ray_query;
+@group(2) @binding(0) var<storage, read_write> out_words: array<u32>;
+@group(3) @binding(0) var scene_tlas: acceleration_structure;
+@compute @workgroup_size(1) fn trace() {
+    var rq: ray_query;
+    rayQueryInitialize(&rq, scene_tlas, RayDesc(0u, 0xffu, 0.01, 100.0, vec3f(0.0), vec3f(0.0, 0.0, 1.0)));
+    rayQueryProceed(&rq);
+    let hit = rayQueryGetCommittedIntersection(&rq);
+    out_words[0] = hit.kind;
+}
+";
+    let stride = size_of::<wgpu::util::DrawIndexedIndirectArgs>() as u32;
+    assert_eq!(stride, 20);
+    let mut bundle = bundle(ElemFormat::U32, false);
+    bundle.modules.push(ModuleBlob {
+        id: TRACE_MOD,
+        target: ShaderTarget::Wgsl,
+        hash: *blake3::hash(TRACE_SRC.as_bytes()).as_bytes(),
+        bytes: TRACE_SRC.as_bytes().into(),
+    });
+    bundle.tables[0].stride_bytes = stride;
+    bundle.tables[0].capacity = 2;
+    bundle.tables.extend([
+        TableDecl {
+            id: TLAS, format: ElemFormat::U32, lifetime: TableLifetime::External,
+            stride_bytes: 4, capacity: 0, initial: Box::default(),
+        },
+        TableDecl {
+            id: OUT, format: ElemFormat::U32, lifetime: TableLifetime::Transient,
+            stride_bytes: 4, capacity: 1, initial: Box::default(),
+        },
+    ]);
+    bundle.passes[0] = PassDecl {
+        id: CULL, wave: 0, queue: QueueClass::AsyncCompute,
+        bindings: [
+            PassBinding { group: 2, slot: 0, resource: OUT, access: BindAccess::ReadWriteStorage },
+            PassBinding { group: 3, slot: 0, resource: TLAS, access: BindAccess::AccelerationStructure },
+        ].into(),
+        run: PassRun::Compute { module: TRACE_MOD, entry: "trace".into(), dispatch: DispatchExtent::Fixed([1, 1, 1]) },
+    };
+    let PassRun::RenderBundle { draws, .. } = &mut bundle.passes[1].run else {
+        unreachable!("fixture contains a raster pass");
+    };
+    let mut second = draws[0].clone();
+    draws[0].offset_bytes = 0;
+    second.offset_bytes = stride;
+    *draws = [draws[0].clone(), second].into();
+
+    let allocs = storage::allocations(&bundle, &wgpu::Limits::default()).unwrap();
+    let tlas_alloc = allocs.iter().find(|(t, _, _)| t.id == TLAS).unwrap();
+    assert!(matches!(tlas_alloc.2, Allocation::AccelerationStructure));
+
+    let rt = wgpu::Features::EXPERIMENTAL_RAY_QUERY;
+    assert!(matches!(schedule::Schedule::new(&bundle, wgpu::Features::empty()), Err(RunnerError::InvalidShader(_))));
+    let sched = schedule::Schedule::new(&bundle, rt).unwrap();
+    let schedule::Pass::Kernel { slots, .. } = &sched.passes[&CULL] else { panic!("expected trace pass"); };
+    assert_eq!(slots[2][0].1, TLAS);
+    assert_eq!(slots[2][0].0.ty, wgpu::BindingType::AccelerationStructure { vertex_return: false });
+    let schedule::Pass::Draw(raster, _) = &sched.passes[&DRAW] else { panic!("expected raster pass"); };
+    assert_eq!(raster.draws.len(), 2);
+    assert_eq!((raster.draws[0].decl.offset_bytes, raster.draws[1].decl.offset_bytes), (0, 20));
+    assert_eq!(raster.draws[1].index, Some((INDICES, IndexFormat::Uint32)));
+
+    // Direct ShaderTarget::NagaIr linking requires no WGSL payload bytes.
+    let caps = wgpu_naga_bridge::features_to_naga_capabilities(rt, wgpu::DownlevelFlags::all());
+    let draw_ir = loft_format::wgsl::parse(std::str::from_utf8(SOURCE).unwrap(), caps).unwrap();
+    let trace_ir = loft_format::wgsl::parse(TRACE_SRC, caps).unwrap();
+    let mut ir_bundle = bundle.clone();
+    for blob in &mut ir_bundle.modules {
+        blob.target = ShaderTarget::NagaIr;
+        blob.bytes = Box::default();
+    }
+    let linked = schedule::Schedule::with_modules(
+        &ir_bundle, rt, BTreeMap::from([(MODULE, draw_ir.clone()), (TRACE_MOD, trace_ir.clone())]),
+    ).unwrap();
+    let schedule::Pass::Kernel { slots, .. } = &linked.passes[&CULL] else { panic!("expected trace pass"); };
+    assert_eq!(slots[2][0].0.ty, wgpu::BindingType::AccelerationStructure { vertex_return: false });
+    assert!(matches!(
+        schedule::Schedule::with_modules(&ir_bundle, rt, BTreeMap::new()),
+        Err(RunnerError::Unsupported(_)),
+    ));
+    assert!(matches!(
+        schedule::Schedule::with_modules(
+            &ir_bundle, rt, BTreeMap::from([(MODULE, draw_ir), (TRACE_MOD, trace_ir.clone()), (ModuleId(99), trace_ir)]),
+        ),
+        Err(RunnerError::AbiMismatch),
+    ));
+
+    // Acceleration structures are restricted to group 3.
+    let mut bad_group = bundle;
+    let mut bindings = bad_group.passes[0].bindings.to_vec();
+    bindings[1].group = 2;
+    bad_group.passes[0].bindings = bindings.into();
+    assert!(matches!(schedule::Schedule::new(&bad_group, rt), Err(RunnerError::AbiMismatch)));
+}
+
+#[test]
+fn stdlib_cull_hiz_and_rt_reflect_shaders_validate_and_link() {
+    use loft_runner::storage::{self, Allocation};
+    use std::path::Path;
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let read_optional = |rel: &str| match std::fs::read_to_string(root.join(rel)) {
+        Ok(src) => Some(src),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(err) => panic!("failed reading {rel}: {err}"),
+    };
+    let table = |id: u32, lifetime: TableLifetime| TableDecl {
+        id: TableId(id), format: ElemFormat::U32, lifetime, stride_bytes: 4, capacity: 0, initial: Box::default(),
+    };
+    let bind = |group: u8, slot: u32, id: u32, access: BindAccess| PassBinding {
+        group, slot, resource: TableId(id), access,
+    };
+
+    if let Some(src) = read_optional("stdlib/cull/frustum_lod.wgsl") {
+        let mut validator = wgpu_naga_bridge::create_validator(
+            wgpu::Features::empty(), wgpu::DownlevelFlags::all(), naga::valid::ValidationFlags::all(),
+        );
+        let (ir, _) = loft_format::wgsl::validate(&src, &mut validator).unwrap();
+        for name in ["frustum_lod", "prepare_indirect"] {
+            assert!(ir.entry_points.iter().any(|ep| ep.name == name && ep.stage == naga::ShaderStage::Compute));
+        }
+        let indirect_ty = ir.types.iter()
+            .find_map(|(_, ty)| (ty.name.as_deref() == Some("DrawIndexedIndirectArgs")).then_some(ty))
+            .expect("DrawIndexedIndirectArgs struct");
+        assert_eq!(indirect_ty.inner.size(ir.to_ctx()) as usize, size_of::<wgpu::util::DrawIndexedIndirectArgs>());
+        assert!(ir.global_variables.iter().any(|(_, v)| {
+            v.name.as_deref() == Some("HiZTex")
+                && v.binding == Some(naga::ResourceBinding { group: 3, binding: 0 })
+        }));
+    }
+
+    if let Some(src) = read_optional("stdlib/cull/hiz.wgsl") {
+        let hiz_bundle = Bundle {
+            modules: vec![ModuleBlob {
+                id: MODULE, target: ShaderTarget::Wgsl,
+                hash: *blake3::hash(src.as_bytes()).as_bytes(), bytes: src.into_bytes().into(),
+            }],
+            tables: (0..3).map(|id| table(id, TableLifetime::External)).collect(),
+            passes: vec![
+                PassDecl {
+                    id: PassId(0), wave: 0, queue: QueueClass::AsyncCompute,
+                    bindings: [
+                        bind(3, 1, 1, BindAccess::StorageTex),
+                        bind(3, 2, 2, BindAccess::SampledTex),
+                    ].into(),
+                    run: PassRun::Compute { module: MODULE, entry: "seed_hiz".into(), dispatch: DispatchExtent::Fixed([1, 1, 1]) },
+                },
+                PassDecl {
+                    id: PassId(1), wave: 1, queue: QueueClass::AsyncCompute,
+                    bindings: [
+                        bind(3, 0, 0, BindAccess::SampledTex),
+                        bind(3, 1, 1, BindAccess::StorageTex),
+                    ].into(),
+                    run: PassRun::Compute { module: MODULE, entry: "reduce_hiz".into(), dispatch: DispatchExtent::Fixed([1, 1, 1]) },
+                },
+            ],
+            ..Bundle::default()
+        };
+        let sched = schedule::Schedule::new(&hiz_bundle, wgpu::Features::empty()).unwrap();
+        assert_eq!(sched.passes.len(), 2);
+    }
+
+    if let Some(src) = read_optional("stdlib/render/pbr_rt_reflect.wgsl") {
+        let rt_bundle = Bundle {
+            modules: vec![ModuleBlob {
+                id: MODULE, target: ShaderTarget::Wgsl,
+                hash: *blake3::hash(src.as_bytes()).as_bytes(), bytes: src.into_bytes().into(),
+            }],
+            tables: (0..6).map(|id| table(id, TableLifetime::External))
+                .chain((10..19).map(|id| table(id, TableLifetime::External)))
+                .collect(),
+            passes: vec![
+                PassDecl {
+                    id: PassId(0), wave: 0, queue: QueueClass::AsyncCompute,
+                    bindings: [
+                        bind(1, 0, 0, BindAccess::ReadStorage),
+                        bind(1, 1, 1, BindAccess::ReadStorage),
+                        bind(1, 2, 2, BindAccess::ReadStorage),
+                        bind(1, 3, 3, BindAccess::ReadStorage),
+                        bind(1, 4, 4, BindAccess::ReadStorage),
+                        bind(1, 5, 5, BindAccess::ReadStorage),
+                        bind(3, 0, 10, BindAccess::SampledTex),
+                        bind(3, 1, 11, BindAccess::SampledTex),
+                        bind(3, 2, 12, BindAccess::SampledTex),
+                        bind(3, 3, 13, BindAccess::AccelerationStructure),
+                        bind(3, 4, 14, BindAccess::StorageTex),
+                        bind(3, 6, 16, BindAccess::SampledTex),
+                    ].into(),
+                    run: PassRun::Compute { module: MODULE, entry: "rt_reflect_half".into(), dispatch: DispatchExtent::Fixed([1, 1, 1]) },
+                },
+                PassDecl {
+                    id: PassId(1), wave: 1, queue: QueueClass::AsyncCompute,
+                    bindings: [
+                        bind(1, 0, 0, BindAccess::ReadStorage),
+                        bind(3, 0, 10, BindAccess::SampledTex),
+                        bind(3, 2, 12, BindAccess::SampledTex),
+                        bind(3, 5, 15, BindAccess::SampledTex),
+                        bind(3, 6, 16, BindAccess::SampledTex),
+                        bind(3, 7, 17, BindAccess::SampledTex),
+                        bind(3, 8, 18, BindAccess::StorageTex),
+                    ].into(),
+                    run: PassRun::Compute { module: MODULE, entry: "denoise_reflect_half".into(), dispatch: DispatchExtent::Fixed([1, 1, 1]) },
+                },
+            ],
+            ..Bundle::default()
+        };
+        let allocs = storage::allocations(&rt_bundle, &wgpu::Limits::default()).unwrap();
+        let tlas_alloc = allocs.iter().find(|(t, _, _)| t.id == TableId(13)).unwrap();
+        assert!(matches!(tlas_alloc.2, Allocation::AccelerationStructure));
+
+        let sched = schedule::Schedule::new(&rt_bundle, wgpu::Features::EXPERIMENTAL_RAY_QUERY).unwrap();
+        let schedule::Pass::Kernel { slots, .. } = &sched.passes[&PassId(0)] else { panic!("expected rt pass"); };
+        let tlas_entry = slots[2].iter().find(|(e, _)| e.binding == 3).unwrap();
+        assert_eq!(tlas_entry.1, TableId(13));
+        assert_eq!(tlas_entry.0.ty, wgpu::BindingType::AccelerationStructure { vertex_return: false });
+    }
+}

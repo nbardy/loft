@@ -1,18 +1,13 @@
 //! Sparse event readback. The queue owns copies and resets in submission order.
 use crate::{Result, RunnerError};
-use std::sync::Arc;
-use std::{collections::VecDeque, sync::Mutex};
-
-pub use loft_std::events::capacity;
 use loft_std::events::{Events, decode};
+use std::{collections::VecDeque, sync::{Arc, Mutex}};
+
 pub use loft_ir::OutboxEvent;
+pub use loft_std::events::capacity;
 
 type Completion = Arc<Mutex<Option<Result<Events>>>>;
-
-struct Slot {
-    buffer: wgpu::Buffer,
-    pending: Option<(u32, Completion)>,
-}
+struct Slot { buffer: wgpu::Buffer, pending: Option<(u32, Completion)> }
 
 pub struct Outbox {
     slots: [Slot; 3],
@@ -44,12 +39,7 @@ impl Outbox {
         Ok(())
     }
 
-    pub fn begin(
-        &self,
-        belt: &mut wgpu::util::StagingBelt,
-        enc: &mut wgpu::CommandEncoder,
-        outbox: &wgpu::Buffer,
-    ) -> Result<()> {
+    pub fn begin(&self, belt: &mut wgpu::util::StagingBelt, enc: &mut wgpu::CommandEncoder, outbox: &wgpu::Buffer) -> Result<()> {
         let word = wgpu::BufferSize::new(4).unwrap();
         for (offset, value) in [(4, capacity(outbox.size())?), (12, self.frame)] {
             belt.write_buffer(enc, outbox, offset, word).copy_from_slice(&value.to_le_bytes());
@@ -81,22 +71,17 @@ impl Outbox {
     }
 
     pub fn drain(&mut self) -> Result<Events> {
-        let Some(eligible) = self.frame.checked_sub(3) else {
-            return Ok((vec![], 0));
-        };
+        let Some(eligible) = self.frame.checked_sub(3) else { return Ok((vec![], 0)); };
         if self.ready.front().is_some_and(|(frame, _)| *frame <= eligible) {
             return self.ready.pop_front().unwrap().1;
         }
         let pending = self.slots.iter_mut().filter_map(|slot| {
-            let (frame, _) = slot.pending.as_ref()?;
-            (*frame <= eligible).then_some((*frame, slot))
+            let frame = slot.pending.as_ref()?.0;
+            (frame <= eligible).then_some((frame, slot))
         }).min_by_key(|(frame, _)| *frame);
         let Some((_, slot)) = pending else { return Ok((vec![], 0)); };
-        let (_, done) = slot.pending.as_ref().expect("selected pending slot");
-        let result = done.lock().unwrap().take();
-        if result.is_some() {
-            slot.pending = None;
-        }
+        let result = slot.pending.as_ref().expect("selected pending slot").1.lock().unwrap().take();
+        if result.is_some() { slot.pending = None; }
         result.unwrap_or_else(|| Ok((vec![], 0)))
     }
 }

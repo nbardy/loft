@@ -1,15 +1,13 @@
 use crate::{command::{Dispatch, Pass, Stamps, Work}, Result, RunnerError};
+use std::{collections::HashMap, sync::Arc};
 use wgpu::*;
 
+pub use loft_std::mips::{Clock, Dimension};
+
 fn storage_view(dim: Dimension) -> TextureViewDimension {
-    match dim {
-        Dimension::D2 => TextureViewDimension::D2,
-        Dimension::D3 => TextureViewDimension::D3,
-        Dimension::Cube => TextureViewDimension::D2Array,
-    }
+    match dim { Dimension::D2 => TextureViewDimension::D2, Dimension::D3 => TextureViewDimension::D3, Dimension::Cube => TextureViewDimension::D2Array }
 }
 
-pub use loft_std::mips::{Clock, Dimension};
 pub fn source(dim: Dimension, format: TextureFormat, limits: &Limits) -> Result<String> {
     let (_, format, scalar) = [
         (TextureFormat::R8Unorm, "r8unorm", true),
@@ -24,48 +22,29 @@ pub fn source(dim: Dimension, format: TextureFormat, limits: &Limits) -> Result<
 }
 
 pub fn portable(tex: &Texture) -> Result<Dimension> {
-    if tex.dimension() != TextureDimension::D2
-        || tex.depth_or_array_layers() != 1
-        || tex.mip_level_count() < 2
+    if tex.dimension() != TextureDimension::D2 || tex.depth_or_array_layers() != 1 || tex.mip_level_count() < 2
         || tex.format() != TextureFormat::Rgba16Float
-        || !tex
-            .usage()
-            .contains(TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING)
+        || !tex.usage().contains(TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING)
     {
-        return Err(RunnerError::Unsupported(
-            "mips require a 2D rgba16float texture with sampled and storage usages",
-        ));
+        return Err(RunnerError::Unsupported("mips require a 2D rgba16float texture with sampled and storage usages"));
     }
     Ok(Dimension::D2)
 }
 
 pub fn bindings(dim: Dimension, format: TextureFormat) -> [BindGroupLayoutEntry; 2] {
     let view_dimension = storage_view(dim);
-    let entry = |binding, ty| BindGroupLayoutEntry {
-        binding,
-        visibility: ShaderStages::COMPUTE,
-        ty,
-        count: None,
-    };
+    let entry = |binding, ty| BindGroupLayoutEntry { binding, visibility: ShaderStages::COMPUTE, ty, count: None };
     [
-        entry(0, BindingType::Texture {
-            sample_type: TextureSampleType::Float { filterable: false }, view_dimension, multisampled: false,
-        }),
+        entry(0, BindingType::Texture { sample_type: TextureSampleType::Float { filterable: false }, view_dimension, multisampled: false }),
         entry(1, BindingType::StorageTexture { access: StorageTextureAccess::WriteOnly, format, view_dimension }),
     ]
 }
-
-use std::{collections::HashMap, sync::Arc};
 
 #[derive(Default)]
 pub struct Pipelines(HashMap<(Dimension, TextureFormat, Option<[u32; 3]>), ComputePipeline>);
 pub struct Mips(Vec<(Pass, Option<Packed>)>);
 
-enum Packing {
-    Unorm8,
-    HalfNearest,
-    HalfTowardZero,
-}
+enum Packing { Unorm8, HalfNearest, HalfTowardZero }
 
 pub struct Packed {
     pub buffer: Arc<Buffer>,
@@ -119,9 +98,7 @@ impl Packed {
         let attributes = source[..begin].rfind("@group(").ok_or(RunnerError::AbiMismatch)?;
         let store = format!("textureStore({target},");
         if !source[end..].contains(&store) { return Err(RunnerError::AbiMismatch); }
-        let row = self.pitch / 4;
-        let h = self.extent.height;
-        let bits = 32 / per_word;
+        let (row, h, bits) = (self.pitch / 4, self.extent.height, 32 / per_word);
         // Two or four invocations can own distinct texels in one output word.
         // The pass clears the buffer first, allowing atomicOr with disjoint masks.
         let writer = format!(r"
@@ -133,8 +110,7 @@ fn loft_pack({args}, v: vec4f) {{
   atomicOr(&loft_packed[i], bits << ((x % {per_word}u) * {bits}u));
 }}
 ");
-        let calls = source[end..].replace(&store, "loft_pack(")
-            .replace(&format!("textureDimensions({target})"), &dimensions);
+        let calls = source[end..].replace(&store, "loft_pack(").replace(&format!("textureDimensions({target})"), &dimensions);
         Ok(format!("{}{writer}{calls}", &source[..attributes]))
     }
 
@@ -155,17 +131,15 @@ fn loft_pack({args}, v: vec4f) {{
 impl Pipelines {
     pub fn prepare(&mut self, device: &Device, texture: &Texture, dim: Dimension,
         cache: Option<&PipelineCache>, clock: Option<fn() -> std::time::Duration>, times: &mut Vec<(String, f64)>) -> Result<Mips> {
-        let format = texture.format();
-        let limits = device.limits();
-        let size = [texture.width(),texture.height(),texture.depth_or_array_layers()];
-        let views = (0..texture.mip_level_count()).map(|level| texture.create_view(&TextureViewDescriptor {
-            dimension: Some(storage_view(dim)), base_mip_level:level, mip_level_count:Some(1), ..Default::default()
-        })).collect::<Vec<_>>();
+        let (format, limits) = (texture.format(), device.limits());
+        let size = [texture.width(), texture.height(), texture.depth_or_array_layers()];
+        let views: Vec<_> = (0..texture.mip_level_count()).map(|level| texture.create_view(&TextureViewDescriptor {
+            dimension: Some(storage_view(dim)), base_mip_level: level, mip_level_count: Some(1), ..Default::default()
+        })).collect();
         let levels = views.windows(2).enumerate().map(|(level, pair)| {
-            let level = level as u32 + 1;
-            let extent = dim.extent(size, level);
-            let packed = if texture.usage().contains(TextureUsages::STORAGE_BINDING) { None }
-                else { Some(Packed::new(device, texture, dim, level)?) };
+            let extent = dim.extent(size, level as u32 + 1);
+            let packed = (!texture.usage().contains(TextureUsages::STORAGE_BINDING))
+                .then(|| Packed::new(device, texture, dim, level as u32 + 1)).transpose()?;
             let pipeline = match self.0.entry((dim, format, packed.as_ref().map(|_| extent))) {
                 std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::hash_map::Entry::Vacant(entry) => {
@@ -176,33 +150,33 @@ impl Pipelines {
                         entries[1] = crate::bindings::slot(1, BufferBindingType::Storage { read_only: false });
                     }
                     let group = crate::bindings::layout(device, &entries);
-                    let layout = device.create_pipeline_layout(&PipelineLayoutDescriptor { label:None, bind_group_layouts:&[Some(&group)], immediate_size:0 });
-                    let module = device.create_shader_module(ShaderModuleDescriptor { label:Some("mip reduction"), source:ShaderSource::Wgsl(text.into()) });
+                    let layout = device.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&group)], immediate_size: 0 });
+                    let module = device.create_shader_module(ShaderModuleDescriptor { label: Some("mip reduction"), source: ShaderSource::Wgsl(text.into()) });
                     let (pipe, ms) = crate::command::timed(clock, || crate::command::compute_pipeline(device, &layout, &module, "downsample", cache));
                     times.push((format!("mip {dim:?} {format:?}"), ms));
                     entry.insert(pipe)
                 }
             };
-            let layout = pipeline.get_bind_group_layout(0);
             let target = match &packed {
                 Some(output) => output.buffer.as_entire_binding(),
                 None => BindingResource::TextureView(&pair[1]),
             };
-            let entries = [BindGroupEntry { binding:0, resource:BindingResource::TextureView(&pair[0]) },
-                BindGroupEntry { binding:1, resource:target }];
-            let bg = crate::bindings::group(device, &layout, &entries);
-            let work = Work::Direct(std::array::from_fn(|i| extent[i].div_ceil(dim.group(limits.max_compute_workgroup_size_z, limits.max_compute_invocations_per_workgroup)[i])));
-            Ok((Pass::Compute(vec![Dispatch { pipeline:pipeline.clone(), groups:vec![bg], work }]), packed))
+            let bg = crate::bindings::group_resources(device, &pipeline.get_bind_group_layout(0), &[
+                BindingResource::TextureView(&pair[0]), target,
+            ]);
+            let wg = dim.group(limits.max_compute_workgroup_size_z, limits.max_compute_invocations_per_workgroup);
+            let work = Work::Direct(std::array::from_fn(|i| extent[i].div_ceil(wg[i])));
+            Ok((Pass::Compute(vec![Dispatch { pipeline: pipeline.clone(), groups: vec![bg], work }]), packed))
         }).collect::<Result<_>>()?;
         Ok(Mips(levels))
     }
 }
 impl Mips {
-    pub fn encode(&self, enc: &mut CommandEncoder, timestamps: Option<(&QuerySet,u32)>) -> u32 {
+    pub fn encode(&self, enc: &mut CommandEncoder, timestamps: Option<(&QuerySet, u32)>) -> u32 {
         for (i, (pass, packed)) in self.0.iter().enumerate() {
-            let last = i+1 == self.0.len();
+            let last = i + 1 == self.0.len();
             let stamps = timestamps.filter(|_| i == 0 || last).map(|(set, start)| Stamps {
-                set, start:(i == 0).then_some(start), end:last.then_some(start + 1)
+                set, start: (i == 0).then_some(start), end: last.then_some(start + 1),
             });
             record(packed.as_ref(), pass, enc, stamps);
         }
@@ -211,8 +185,5 @@ impl Mips {
 }
 
 pub(crate) fn record(packed: Option<&Packed>, pass: &Pass, enc: &mut CommandEncoder, stamps: Option<Stamps<'_>>) -> u32 {
-    match packed {
-        Some(output) => output.record(pass, enc, stamps),
-        None => pass.record(enc, stamps),
-    }
+    match packed { Some(output) => output.record(pass, enc, stamps), None => pass.record(enc, stamps) }
 }

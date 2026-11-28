@@ -5,41 +5,26 @@ use std::{ops::Range, time::Duration};
 use wgpu::*;
 
 #[derive(Clone, Copy)]
-pub struct Stamps<'a> {
-    pub set: &'a QuerySet,
-    pub start: Option<u32>,
-    pub end: Option<u32>,
-}
+pub struct Stamps<'a> { pub set: &'a QuerySet, pub start: Option<u32>, pub end: Option<u32> }
 
-pub enum Work {
-    Direct([u32; 3]),
-    Indirect(Buffer, u64),
-}
+pub enum Work { Direct([u32; 3]), Indirect(Buffer, u64) }
 
 impl Work {
     pub fn resolve<'a>(
-        extent: &DispatchExtent,
-        limit: u32,
-        rows: impl Fn(TableId) -> u32,
-        bytes: impl Fn(TableId) -> Result<&'a Buffer>,
+        extent: &DispatchExtent, limit: u32, rows: impl Fn(TableId) -> u32, bytes: impl Fn(TableId) -> Result<&'a Buffer>,
     ) -> Result<Work> {
         let work = match *extent {
             DispatchExtent::Fixed(size) => Work::Direct(size),
-            DispatchExtent::FromRowCount { table, workgroup_x } => {
-                Work::Direct([rows(table).div_ceil(workgroup_x), 1, 1])
-            }
+            DispatchExtent::FromRowCount { table, workgroup_x } => Work::Direct([rows(table).div_ceil(workgroup_x), 1, 1]),
             DispatchExtent::Indirect { buf, offset_bytes } => {
                 let buf = bytes(buf)?;
-                if !buf.usage().contains(BufferUsages::INDIRECT) || u64::from(offset_bytes) + 12 > buf.size()
-                {
+                if !buf.usage().contains(BufferUsages::INDIRECT) || u64::from(offset_bytes) + 12 > buf.size() {
                     return Err(RunnerError::Capacity);
                 }
                 Work::Indirect(buf.clone(), offset_bytes.into())
             }
         };
-        if matches!(work, Work::Direct(size) if size.into_iter().any(|n| n > limit)) {
-            return Err(RunnerError::Capacity);
-        }
+        if matches!(work, Work::Direct(size) if size.into_iter().any(|n| n > limit)) { return Err(RunnerError::Capacity); }
         Ok(work)
     }
 }
@@ -52,11 +37,7 @@ pub fn compute_pipeline(
     })
 }
 
-pub struct Dispatch {
-    pub pipeline: ComputePipeline,
-    pub groups: Vec<BindGroup>,
-    pub work: Work,
-}
+pub struct Dispatch { pub pipeline: ComputePipeline, pub groups: Vec<BindGroup>, pub work: Work }
 
 pub use crate::attachments::{Color, Depth};
 
@@ -92,18 +73,12 @@ impl Raster {
         draws: impl IntoIterator<Item = (Draw<'a>, Option<u64>)>,
     ) -> Self {
         let mut enc = device.create_render_bundle_encoder(desc);
-        for (i, group) in fixed.iter().enumerate() {
-            enc.set_bind_group(i as u32, *group, &[]);
-        }
+        for (i, group) in fixed.iter().enumerate() { enc.set_bind_group(i as u32, *group, &[]); }
         let mut count = 0;
         for (draw, index_size) in draws {
             enc.set_pipeline(draw.pipeline);
-            if let Some(vertex) = draw.vertex {
-                enc.set_vertex_buffer(0, vertex.slice(..));
-            }
-            for (i, group) in draw.groups.iter().enumerate() {
-                enc.set_bind_group((fixed.len() + i) as u32, *group, &[]);
-            }
+            if let Some(vertex) = draw.vertex { enc.set_vertex_buffer(0, vertex.slice(..)); }
+            for (i, group) in draw.groups.iter().enumerate() { enc.set_bind_group((fixed.len() + i) as u32, *group, &[]); }
             match draw.source {
                 DrawSource::Direct { vertices, instances } => enc.draw(vertices, instances),
                 DrawSource::Indirect { args, offset } => enc.draw_indirect(args, offset),
@@ -115,8 +90,7 @@ impl Raster {
             }
             count += 1;
         }
-        let bundle = enc.finish(&RenderBundleDescriptor { label: desc.label });
-        Self::Bundle { bundle, draws: count }
+        Self::Bundle { bundle: enc.finish(&RenderBundleDescriptor { label: desc.label }), draws: count }
     }
 
     pub fn attach(&self, colors: Vec<Color>, depth: Option<Depth>) -> Pass {
@@ -134,8 +108,7 @@ impl Pass {
     pub fn append(&mut self, next: Self) -> std::result::Result<(), Self> {
         match (self, next) {
             (Self::Compute(a), Self::Compute(b)) => a.extend(b),
-            (Self::Render { colors: a, depth: x, rasters: r },
-             Self::Render { colors: b, depth: y, rasters: s })
+            (Self::Render { colors: a, depth: x, rasters: r }, Self::Render { colors: b, depth: y, rasters: s })
                 if a.iter().map(|c| &c.view).eq(b.iter().map(|c| &c.view))
                     && x.as_ref().map(|d| &d.view) == y.as_ref().map(|d| &d.view) => r.extend(s),
             (_, next) => return Err(next),
@@ -170,9 +143,7 @@ fn record_compute(enc: &mut CommandEncoder, kernels: &[Dispatch], stamps: Option
     let mut pass = enc.begin_compute_pass(&ComputePassDescriptor { label: None, timestamp_writes });
     for kernel in kernels {
         pass.set_pipeline(&kernel.pipeline);
-        for (i, group) in kernel.groups.iter().enumerate() {
-            pass.set_bind_group(i as u32, group, &[]);
-        }
+        for (i, group) in kernel.groups.iter().enumerate() { pass.set_bind_group(i as u32, group, &[]); }
         match &kernel.work {
             Work::Direct([x, y, z]) => pass.dispatch_workgroups(*x, *y, *z),
             Work::Indirect(buffer, offset) => pass.dispatch_workgroups_indirect(buffer, *offset),
@@ -196,7 +167,7 @@ fn record_render(enc: &mut CommandEncoder, colors: &[Color], depth: Option<&Dept
         color_attachments: &colors, depth_stencil_attachment, timestamp_writes, ..Default::default()
     });
     let mut commands = 0;
-    for run in rasters.chunk_by(|a,b| matches!((a,b), (Raster::Bundle { .. }, Raster::Bundle { .. }))) {
+    for run in rasters.chunk_by(|a, b| matches!((a, b), (Raster::Bundle { .. }, Raster::Bundle { .. }))) {
         match &run[0] {
             Raster::Bundle { .. } => pass.execute_bundles(run.iter().filter_map(|r| {
                 let Raster::Bundle { bundle, draws } = r else { return None; };
@@ -205,12 +176,8 @@ fn record_render(enc: &mut CommandEncoder, colors: &[Color], depth: Option<&Dept
             })),
             Raster::Scissored { pipeline, groups, vertex, args, size, side } => {
                 pass.set_pipeline(pipeline);
-                if let Some(vertex) = vertex {
-                    pass.set_vertex_buffer(0, vertex.slice(..));
-                }
-                for (slot, group) in groups.iter().enumerate() {
-                    pass.set_bind_group(slot as u32, group, &[]);
-                }
+                if let Some(vertex) = vertex { pass.set_vertex_buffer(0, vertex.slice(..)); }
+                for (slot, group) in groups.iter().enumerate() { pass.set_bind_group(slot as u32, group, &[]); }
                 let mut offset = 0;
                 for y in (0..size[1]).step_by(*side as usize) {
                     for x in (0..size[0]).step_by(*side as usize) {
@@ -246,9 +213,11 @@ impl RasterRecipe {
                 if additive { BlendMode::Additive } else { BlendMode::Opaque }),
             |state| (state.cull, state.blend),
         );
-        Self { canvas: canvas.clone(), layout: layout.clone(), vertex: draw.decl.vertex_entry.clone(),
-            vertex_layout: draw.vertex_layout.clone(),
-            fragment: draw.decl.fragment_entry.clone(), cull, blend, module: draw.decl.module }
+        Self {
+            canvas: canvas.clone(), layout: layout.clone(), vertex: draw.decl.vertex_entry.clone(),
+            vertex_layout: draw.vertex_layout.clone(), fragment: draw.decl.fragment_entry.clone(),
+            cull, blend, module: draw.decl.module,
+        }
     }
 
     pub fn create(&self, device: &Device, shader: &ShaderModule, cache: Option<&PipelineCache>) -> RenderPipeline {
@@ -256,18 +225,13 @@ impl RasterRecipe {
             BlendMode::Opaque => None,
             BlendMode::Alpha => Some(BlendState::ALPHA_BLENDING),
             BlendMode::Additive => {
-                let component = BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
-                Some(BlendState { color: component, alpha: component })
+                let c = BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
+                Some(BlendState { color: c, alpha: c })
             }
         };
-        let cull_mode = match self.cull {
-            CullMode::None => None,
-            CullMode::Front => Some(Face::Front),
-            CullMode::Back => Some(Face::Back),
-        };
-        let targets = self.canvas.colors.iter().map(|&format| Some(ColorTargetState {
-            format, blend, write_mask: ColorWrites::ALL,
-        })).collect::<Vec<_>>();
+        let cull_mode = match self.cull { CullMode::None => None, CullMode::Front => Some(Face::Front), CullMode::Back => Some(Face::Back) };
+        let targets: Vec<_> = self.canvas.colors.iter()
+            .map(|&format| Some(ColorTargetState { format, blend, write_mask: ColorWrites::ALL })).collect();
         let vertex_layout = self.vertex_layout.as_ref().map(|(stride, attributes)| Some(VertexBufferLayout {
             array_stride: *stride, step_mode: VertexStepMode::Vertex, attributes,
         }));
@@ -280,7 +244,8 @@ impl RasterRecipe {
             multisample: MultisampleState { count: self.canvas.samples, ..Default::default() },
             fragment: (!self.fragment.is_empty()).then_some(FragmentState {
                 module: shader, entry_point: Some(&self.fragment), targets: &targets, compilation_options: Default::default()
-            }), multiview_mask: None, cache,
+            }),
+            multiview_mask: None, cache,
         })
     }
 
