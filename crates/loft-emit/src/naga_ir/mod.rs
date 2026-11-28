@@ -6,10 +6,11 @@ mod types;
 
 pub use bsdf::{MaterialLobe, lower_bsdf_module};
 pub use builder::SpanTable;
+pub use types::{acceleration_structure, image, sampled_image, sampler, storage_image};
 
 use loft_check::Prog;
 use loft_ir::{Code, Diag, Res, Span};
-use loft_parse::ast::{FnDecl, Ty};
+use loft_parse::ast::{BakeDecl, FnDecl, Ty};
 use naga::valid::{Capabilities, ModuleInfo, ValidationError, ValidationFlags, Validator};
 
 #[derive(Debug)]
@@ -36,6 +37,22 @@ pub fn lower_compute_module(
 ) -> Res<LoweredNaga> {
     let mut lower = lower::ModuleLowerer::new(p, types);
     lower.compute(entry, workgroup, constants)?;
+    Ok(lower.out)
+}
+
+/// Lower a checked `@vertex` and `@fragment` entry-point pair into one Naga module.
+pub fn lower_vertex_fragment_module(
+    p: &Prog<'_>, types: &[Ty], vs: &FnDecl, fs: &FnDecl,
+) -> Res<LoweredNaga> {
+    let mut lower = lower::ModuleLowerer::new(p, types);
+    lower.vertex_fragment(vs, fs)?;
+    Ok(lower.out)
+}
+
+/// Lower a checked `bake_tex` declaration to a compute entry writing a storage image.
+pub fn lower_bake_module(p: &Prog<'_>, types: &[Ty], decl: &BakeDecl) -> Res<LoweredNaga> {
+    let mut lower = lower::ModuleLowerer::new(p, types);
+    lower.bake(decl)?;
     Ok(lower.out)
 }
 

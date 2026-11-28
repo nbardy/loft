@@ -2,11 +2,23 @@ use super::error;
 use loft_check::{Prog, check::Ck};
 use loft_ir::{Res, Span};
 use loft_parse::ast::{Ty, TyExpr};
-use naga::{ArraySize, Handle, Module, Scalar, Span as IrSpan, StructMember, Type, TypeInner as T, VectorSize};
+use naga::{
+    ArraySize, Binding, BuiltIn, Handle, ImageClass, ImageDimension, Interpolation, Module, Scalar,
+    ScalarKind, Span as IrSpan, StorageAccess, StorageFormat, StructMember, Type, TypeInner as T,
+    VectorSize,
+};
 use naga::proc::{Alignment, Layouter};
 use std::{collections::BTreeMap, num::NonZeroU32};
 
 pub(super) type H = Handle<Type>;
+
+#[derive(Clone, Copy)]
+pub(super) enum IoRole {
+    VertexIn,
+    VertexOut,
+    FragmentIn,
+    FragmentOut,
+}
 
 #[derive(Default)]
 pub(super) struct TypeCache {
@@ -29,6 +41,39 @@ pub(super) fn vector_size(n: u8, at: Span) -> Res<VectorSize> {
 
 pub(super) fn insert(m: &mut Module, inner: T) -> H {
     m.types.insert(Type { name: None, inner }, IrSpan::UNDEFINED)
+}
+
+pub fn image(m: &mut Module, dim: ImageDimension, arrayed: bool, class: ImageClass) -> Handle<Type> {
+    insert(m, T::Image { dim, arrayed, class })
+}
+
+pub fn sampled_image(
+    m: &mut Module, dim: ImageDimension, arrayed: bool, kind: ScalarKind, multi: bool,
+) -> Handle<Type> {
+    image(m, dim, arrayed, ImageClass::Sampled { kind, multi })
+}
+
+pub fn storage_image(
+    m: &mut Module, dim: ImageDimension, arrayed: bool, format: StorageFormat, access: StorageAccess,
+) -> Handle<Type> {
+    image(m, dim, arrayed, ImageClass::Storage { format, access })
+}
+
+pub fn sampler(m: &mut Module, comparison: bool) -> Handle<Type> {
+    insert(m, T::Sampler { comparison })
+}
+
+pub fn acceleration_structure(m: &mut Module, vertex_return: bool) -> Handle<Type> {
+    insert(m, T::AccelerationStructure { vertex_return })
+}
+
+pub(super) fn location_binding(location: u32, ty: &T, interpolate: bool) -> Binding {
+    let interpolation = interpolate.then(|| match ty.scalar_kind() {
+        Some(ScalarKind::Sint | ScalarKind::Uint) => Interpolation::Flat,
+        Some(ScalarKind::Float | ScalarKind::Bool | ScalarKind::AbstractInt | ScalarKind::AbstractFloat)
+        | None => Interpolation::Perspective,
+    });
+    Binding::Location { location, interpolation, sampling: None, blend_src: None, per_primitive: false }
 }
 
 impl TypeCache {
@@ -98,19 +143,76 @@ impl TypeCache {
     pub fn record<'n>(
         &mut self, m: &mut Module, name: &str, fields: impl IntoIterator<Item = (&'n str, H)>, at: Span,
     ) -> Res<H> {
+        self.bound_record(m, name, fields.into_iter().map(|(n, ty)| (n, ty, None)), at)
+    }
+
+    pub fn bound_record<'n>(
+        &mut self, m: &mut Module, name: &str,
+        fields: impl IntoIterator<Item = (&'n str, H, Option<Binding>)>, at: Span,
+    ) -> Res<H> {
         self.layout.update(m.to_ctx()).map_err(|e| error(at, e.to_string()))?;
         let (mut size, mut align) = (0u32, Alignment::ONE);
         let mut members = Vec::new();
-        for (name, ty) in fields {
+        for (name, ty, binding) in fields {
             let layout = self.layout[ty];
             let offset = rounded(layout.alignment, size, at)?;
             align = align.max(layout.alignment);
             size = offset.checked_add(layout.size).ok_or_else(|| error(at, "record layout is too large"))?;
-            members.push(StructMember { name: Some(name.into()), ty, binding: None, offset });
+            members.push(StructMember { name: Some(name.into()), ty, binding, offset });
         }
         if members.is_empty() { return Err(error(at, "empty shader record")); }
         let span = rounded(align, size, at)?;
         Ok(m.types.insert(Type { name: Some(name.into()), inner: T::Struct { members, span } }, IrSpan::UNDEFINED))
+    }
+
+    pub fn io_struct(
+        &mut self, m: &mut Module, p: &Prog<'_>, name: &str, role: IoRole, at: Span,
+    ) -> Res<H> {
+        let key = (name.to_owned(), false);
+        if let Some(&ty) = self.records.get(&key) { return Ok(ty); }
+        let (_, fields) = p.structs.get(name).copied().ok_or_else(|| error(at, format!("unknown record {name}")))?;
+        let mut resolved = Vec::with_capacity(fields.len());
+        for field in fields {
+            let ty = resolve(p, &field.ty)?;
+            let handle = self.repr(m, p, &ty, false, field.name.span)?;
+            resolved.push((field.name.name.as_str(), ty, handle));
+        }
+        let pos_idx = matches!(role, IoRole::VertexOut | IoRole::FragmentIn).then(|| {
+            resolved.iter().position(|(n, t, _)| *t == Ty::VecN(4) && matches!(*n, "pos" | "position" | "frag_coord"))
+                .or_else(|| matches!(role, IoRole::VertexOut).then(|| resolved.iter().position(|(_, t, _)| *t == Ty::VecN(4))).flatten())
+        }).flatten();
+        if matches!(role, IoRole::VertexOut) && pos_idx.is_none() {
+            return Err(error(at, "vertex output struct requires a vec4 position field"));
+        }
+        let mut next_loc = 0u32;
+        let members = resolved.into_iter().enumerate().map(|(i, (fname, fty, h))| {
+            let binding = match role {
+                IoRole::VertexIn if fty == Ty::U32 && matches!(fname, "vi" | "vertex_index" | "vertex_id") =>
+                    Binding::BuiltIn(BuiltIn::VertexIndex),
+                IoRole::VertexIn if fty == Ty::U32 && matches!(fname, "ii" | "instance_index" | "instance_id") =>
+                    Binding::BuiltIn(BuiltIn::InstanceIndex),
+                IoRole::VertexOut | IoRole::FragmentIn if pos_idx == Some(i) =>
+                    Binding::BuiltIn(BuiltIn::Position { invariant: false }),
+                IoRole::FragmentIn if fty == Ty::Bool && fname == "front_facing" =>
+                    Binding::BuiltIn(BuiltIn::FrontFacing),
+                IoRole::FragmentOut if fty == Ty::F32 && matches!(fname, "depth" | "frag_depth") =>
+                    Binding::BuiltIn(BuiltIn::FragDepth),
+                IoRole::VertexIn | IoRole::FragmentOut => {
+                    let loc = next_loc;
+                    next_loc += 1;
+                    location_binding(loc, &m.types[h].inner, false)
+                }
+                IoRole::VertexOut | IoRole::FragmentIn => {
+                    let loc = next_loc;
+                    next_loc += 1;
+                    location_binding(loc, &m.types[h].inner, true)
+                }
+            };
+            (fname, h, Some(binding))
+        }).collect::<Vec<_>>();
+        let handle = self.bound_record(m, &format!("loft_type_{name}"), members, at)?;
+        self.records.insert(key, handle);
+        Ok(handle)
     }
 
     pub fn storage(

@@ -1,8 +1,15 @@
 use loft_check::{Prog, check::check};
-use loft_emit::naga_ir::{self, LoweredNaga, MaterialLobe, lower_bsdf_module, lower_compute_module, lower_fn_module};
+use loft_emit::naga_ir::{
+    self, LoweredNaga, MaterialLobe, lower_bake_module, lower_bsdf_module, lower_compute_module,
+    lower_fn_module, lower_vertex_fragment_module,
+};
 use loft_ir::Span;
 use loft_parse::{ast::{Attr, Expr, ExprKind, Ident, NumSuffix, QueryKind, Ty}, parse};
-use naga::{AddressSpace, Expression, Literal, MathFunction, Statement, TypeInner, valid::{Capabilities, ValidationFlags, Validator}};
+use naga::{
+    AddressSpace, Binding, BuiltIn, Expression, ImageClass, ImageDimension, Interpolation, Literal,
+    MathFunction, ScalarKind, ShaderStage, Statement, StorageAccess, StorageFormat, TypeInner,
+    valid::{Capabilities, ValidationFlags, Validator},
+};
 
 fn checked(p: &Prog<'_>) -> Vec<Ty> {
     let mut types = Vec::new();
@@ -245,4 +252,141 @@ kind Sample @World (radius: f) {
         if let Statement::Block(block) = s { Some(block) } else { None }
     }).unwrap();
     assert_eq!(block.iter().filter(|s| matches!(s, Statement::Call { .. })).count(), 2);
+}
+
+#[test]
+fn vertex_fragment_pair_with_struct_io_and_texture_sampling() {
+    let source = r#"
+bake_tex Palette 8x8 rgba8unorm on load mips(true) (uv: v2) { vec4f(uv, 0.0, 1.0) }
+struct VsOut { pos: v4, uv: v2, id: u }
+build fn vs_quad(vi: u) -> VsOut {
+    let x = select(-1.0, 1.0, (vi & 1) != 0)
+    let y = select(-1.0, 1.0, (vi & 2) != 0)
+    VsOut(vec4f(x, y, 0.0, 1.0), vec2f(x * 0.5 + 0.5, y * 0.5 + 0.5), vi)
+}
+fn fs_quad(input: VsOut) -> v4 {
+    let texel = sample(Palette, input.uv)
+    let tint = select(0.5, 1.0, input.id == 0)
+    vec4f(texel.xyz * tint, texel.w)
+}
+"#;
+    let modules = [parse(0, source, &mut 0).unwrap()];
+    let p = Prog::index(&modules).unwrap();
+    let types = checked(&p);
+    let out = lower_vertex_fragment_module(&p, &types, p.fns["vs_quad"], p.fns["fs_quad"]).unwrap();
+    let info = naga_ir::validate(&out.module).unwrap();
+    let wgsl = naga_ir::to_wgsl(&out.module, &info).unwrap();
+
+    assert_eq!(out.module.entry_points.len(), 2);
+    let vs = &out.module.entry_points[0];
+    let fs = &out.module.entry_points[1];
+    assert_eq!((vs.stage, vs.workgroup_size), (ShaderStage::Vertex, [0, 0, 0]));
+    assert_eq!((fs.stage, fs.workgroup_size), (ShaderStage::Fragment, [0, 0, 0]));
+    assert_eq!(vs.function.arguments[0].binding, Some(Binding::BuiltIn(BuiltIn::VertexIndex)));
+    let vs_out = &out.module.types[vs.function.result.as_ref().unwrap().ty];
+    let TypeInner::Struct { members, .. } = &vs_out.inner else { panic!("expected VsOut struct"); };
+    assert_eq!(members[0].binding, Some(Binding::BuiltIn(BuiltIn::Position { invariant: false })));
+    assert_eq!(members[1].binding, Some(Binding::Location {
+        location: 0, interpolation: Some(Interpolation::Perspective), sampling: None, blend_src: None, per_primitive: false,
+    }));
+    assert_eq!(members[2].binding, Some(Binding::Location {
+        location: 1, interpolation: Some(Interpolation::Flat), sampling: None, blend_src: None, per_primitive: false,
+    }));
+    assert_eq!(fs.function.result.as_ref().unwrap().binding, Some(Binding::Location {
+        location: 0, interpolation: None, sampling: None, blend_src: None, per_primitive: false,
+    }));
+    assert!(wgsl.contains("@vertex") && wgsl.contains("@fragment") && wgsl.contains("textureSampleLevel"));
+}
+
+#[test]
+fn vertex_fragment_scalar_io_and_storage_table() {
+    let source = r#"
+struct Vertex { offset: v2, depth: f }
+fn vs_points(verts: [Vertex], vi: u, ii: u) -> v4 {
+    let v = verts[vi + ii]
+    vec4f(v.offset.x, v.offset.y, v.depth, 1.0)
+}
+fn fs_points(pos: v4, uv: v2) -> v4 {
+    vec4f(uv.x, uv.y, pos.z, 1.0)
+}
+"#;
+    let modules = [parse(0, source, &mut 0).unwrap()];
+    let p = Prog::index(&modules).unwrap();
+    let types = checked(&p);
+    let out = lower_vertex_fragment_module(&p, &types, p.fns["vs_points"], p.fns["fs_points"]).unwrap();
+    let info = naga_ir::validate(&out.module).unwrap();
+    let wgsl = naga_ir::to_wgsl(&out.module, &info).unwrap();
+
+    let vs = &out.module.entry_points[0];
+    let fs = &out.module.entry_points[1];
+    assert_eq!(vs.function.arguments[0].binding, Some(Binding::BuiltIn(BuiltIn::VertexIndex)));
+    assert_eq!(vs.function.arguments[1].binding, Some(Binding::BuiltIn(BuiltIn::InstanceIndex)));
+    assert_eq!(vs.function.result.as_ref().unwrap().binding, Some(Binding::BuiltIn(BuiltIn::Position { invariant: false })));
+    assert_eq!(fs.function.arguments[0].binding, Some(Binding::BuiltIn(BuiltIn::Position { invariant: false })));
+    assert_eq!(fs.function.arguments[1].binding, Some(Binding::Location {
+        location: 0, interpolation: Some(Interpolation::Perspective), sampling: None, blend_src: None, per_primitive: false,
+    }));
+    assert!(wgsl.contains("@builtin(instance_index)") && wgsl.contains("var<storage, read>"));
+}
+
+#[test]
+fn compute_kernel_reads_baked_texture_via_image_load_and_query() {
+    let source = r#"
+bake_tex Probe 8x8 r16float on load mips(true) (uv: v2) { uv.x }
+struct Cell { value: u }
+kernel read_bake(dst: [Cell], n: u) allow(atomics) {
+    let i = global_id(0)
+    if i < n {
+        let v = sample_lod(Probe, vec2f(f32(i) / f32(n), 0.5), 1.0)
+        atomic_add(dst[i].value, u32(v * 255.0))
+    }
+}
+"#;
+    let modules = [parse(0, source, &mut 0).unwrap()];
+    let p = Prog::index(&modules).unwrap();
+    let types = checked(&p);
+    let out = lower_compute_module(&p, &types, &p.kernels["read_bake"].f, Some([8, 1, 1]), &[("n", Literal::U32(8))]).unwrap();
+    let info = naga_ir::validate(&out.module).unwrap();
+    let wgsl = naga_ir::to_wgsl(&out.module, &info).unwrap();
+
+    let ep = &out.module.entry_points[0];
+    assert!(ep.function.expressions.iter().any(|(_, x)| matches!(x, Expression::ImageQuery { .. })));
+    assert!(ep.function.expressions.iter().any(|(_, x)| matches!(x, Expression::ImageLoad { .. })));
+    assert!(out.module.global_variables.iter().any(|(_, g)| {
+        g.space == AddressSpace::Handle && matches!(
+            out.module.types[g.ty].inner,
+            TypeInner::Image { dim: ImageDimension::D2, arrayed: false, class: ImageClass::Sampled { kind: ScalarKind::Float, multi: false } }
+        )
+    }));
+    assert!(wgsl.contains("textureLoad") && wgsl.contains("textureDimensions"));
+}
+
+#[test]
+fn bake_module_writes_storage_image_and_resource_type_helpers() {
+    let source = r#"
+bake_tex Mask 8x8 rgba8unorm on load mips(false) (uv: v2) { vec4f(uv, 0.0, 1.0) }
+bake_tex Volume 4x4x4 r16float on load mips(false) (p: v3) { p.x + p.y + p.z }
+"#;
+    let modules = [parse(0, source, &mut 0).unwrap()];
+    let p = Prog::index(&modules).unwrap();
+    let types = checked(&p);
+    for name in ["Mask", "Volume"] {
+        let out = lower_bake_module(&p, &types, p.bakes[name]).unwrap();
+        let info = naga_ir::validate(&out.module).unwrap();
+        let wgsl = naga_ir::to_wgsl(&out.module, &info).unwrap();
+        assert!(out.module.entry_points[0].function.body.iter().any(|s| matches!(s, Statement::ImageStore { .. })));
+        assert!(wgsl.contains("textureStore"));
+    }
+
+    let mut module = naga::Module::default();
+    let img = naga_ir::image(&mut module, ImageDimension::D2, false, ImageClass::Depth { multi: false });
+    let sampled = naga_ir::sampled_image(&mut module, ImageDimension::Cube, false, ScalarKind::Float, false);
+    let storage = naga_ir::storage_image(&mut module, ImageDimension::D3, false, StorageFormat::Rgba16Float, StorageAccess::STORE);
+    let samp = naga_ir::sampler(&mut module, true);
+    let accel = naga_ir::acceleration_structure(&mut module, false);
+    assert!(matches!(module.types[img].inner, TypeInner::Image { dim: ImageDimension::D2, class: ImageClass::Depth { multi: false }, .. }));
+    assert!(matches!(module.types[sampled].inner, TypeInner::Image { dim: ImageDimension::Cube, .. }));
+    assert!(matches!(module.types[storage].inner, TypeInner::Image { class: ImageClass::Storage { format: StorageFormat::Rgba16Float, .. }, .. }));
+    assert_eq!(module.types[samp].inner, TypeInner::Sampler { comparison: true });
+    assert_eq!(module.types[accel].inner, TypeInner::AccelerationStructure { vertex_return: false });
 }
