@@ -1,0 +1,26 @@
+# 01: Unified shape(q, n) hero prop — one CSG+material tree, default columns, half the tokens.
+use stdlib::sdf::solid::{sphere, capsule, round_box}
+use stdlib::materials::bsdf::{ggx, coat, emit_lobe}
+use stdlib::engines::realtime::{Realtime}
+
+kind Lantern @World (at: p3@World, height: m > 0m = 1.1m, glow: f = 1.0) {
+  shape(q, n) {
+    let iron = ggx([0.07, 0.08, 0.10], 0.34, 0.88)
+    let brass = ggx([0.78, 0.56, 0.22], 0.24, 0.92) + coat(0.5, 0.08)
+    let flame = emit_lobe([1.9, 0.85, 0.22] * glow)
+    let base = at + [0, 0.06, 0]
+    let top = at + [0, height, 0]
+    union(0.025) {
+      round_box(q - base, [0.22, 0.05, 0.22], 0.02) with iron
+      capsule(q, base, top, 0.032) with iron
+      sphere(q - (top + [0, 0.14, 0]), 0.14) with flame
+      sphere(q - (top + [0, 0.30, 0]), 0.09) with brass
+    }
+  }
+}
+
+build {
+  emit Lantern(at: [0, 0, 0]@World)
+  emit Lantern(at: [-0.85, 0, -0.35]@World, height: 0.85m, glow: 0.65)
+  emit Lantern(at: [0.85, 0, -0.35]@World, height: 0.95m, glow: 1.25)
+}

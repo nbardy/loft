@@ -1,0 +1,33 @@
+# 04: Pure-Loft compute with unified Table<T> & @compute(64, 1, 1) lowered directly to Naga IR (zero WGSL).
+struct Sample {
+  bucket: u,
+  weight: u,
+}
+
+struct Bin {
+  total: u,
+}
+
+@compute(64, 1, 1)
+pub fn noop_probe(src: Table<Sample>, count: u) {
+  let i = global_id(0)
+  if i < count {
+    let _ = src[i].weight
+  }
+}
+
+kernel histogram(src: Table<Sample>, dst: Table<Bin>, count: u) allow(atomics) {
+  let i = global_id(0)
+  if i < count {
+    let b = src[i].bucket & 63u
+    atomic_add(dst[b].total, src[i].weight)
+  }
+}
+
+schedule Main {
+  table(Samples, row: Sample, capacity: 1024)
+  table(Bins, row: Bin, capacity: 64)
+  pass count_bins reads [Samples] writes [Bins] {
+    compute(entry: histogram, extent: 16, src: Samples, dst: Bins, count: 1024u)
+  }
+}

@@ -1,0 +1,36 @@
+# 06: Hybrid Code + Sculpting — sparse 8x8x8 brick volume helpers and deterministic clay brushes.
+use stdlib::sculpt::brick_field::{brick_extent, brick_cell_index}
+use stdlib::sculpt::brushes::{smooth_falloff, brush_add, brush_subtract}
+use stdlib::sdf::solid::{sphere}
+use stdlib::materials::bsdf::{ggx}
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::sky::environment::{sky_color}
+
+pub fn clay_delta(dist: f, radius: f) -> f {
+  let w = smooth_falloff(dist, radius)
+  brush_add(0.0, dist, radius, 0.04) + brush_subtract(0.0, dist, radius, 0.01 * w)
+}
+
+pub fn brick_metric() -> f {
+  brick_extent(0.02) + f32(brick_cell_index(2u, 3u, 4u)) * 0.0001
+}
+
+kind ClayBust @World (at: p3@World, r: m > 0m = 0.55m) {
+  shape(q, n) {
+    let base = sphere(q - at, r)
+    let ridge = clay_delta(length(q - (at + [0, 0.25, 0.35])), 0.35)
+    (base + ridge * 1m) with ggx([0.52, 0.44, 0.38], 0.62, 0.0)
+  }
+}
+
+build { emit ClayBust(at: [0, 0, 0]@World) }
+
+schedule Main {
+  orbit(at: [0, 0, 0]@World, radius: 2.4m, height: 0.35m, period: 20s, fov: 38deg)
+  cull_indirect(ClayBust)
+  render_bundle(Vis64) { draw_indirect(ClayBust) }
+  find_shadow_map(ClayBust, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.5, 0.75, 0.4])
+  tonemap_aces(ColorHdr, sky: sky_color)
+}

@@ -1,0 +1,6 @@
+# 07: Large-world 120-240 FPS GPU frustum + Hi-Z + 3-LOD instanced PBR schedule.
+use stdlib::engines::raster_pbr::{RasterPbrInstanced}
+
+schedule Main {
+  RasterPbrInstanced(instance_capacity: 16384)
+}

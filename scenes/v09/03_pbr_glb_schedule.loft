@@ -1,0 +1,25 @@
+# 03: Racing / Photoreal PBR pattern — generic RasterPbrRt + automotive BSDFs + CSM helpers.
+# Render any .glb directly with: loft still model.glb out.png | loft bench model.glb | loft play model.glb
+use stdlib::engines::raster_pbr::{RasterPbrRt}
+use stdlib::materials::automotive::{clearcoat_metallic, wet_asphalt_finish, heated_brake_rotor}
+use stdlib::lighting::csm::{csm_texel_size, cascade_blend_weight}
+
+pub fn racing_car_paint() -> Bsdf {
+  clearcoat_metallic([0.04, 0.24, 0.26], [0.16, 0.62, 0.58], 0.22, 0.05)
+}
+
+pub fn damp_tarmac() -> Bsdf {
+  wet_asphalt_finish([0.11, 0.12, 0.13], 0.82, 0.18)
+}
+
+pub fn hot_disc() -> Bsdf {
+  heated_brake_rotor([0.32, 0.33, 0.35], 0.65)
+}
+
+pub fn shadow_metric(ndc: v2) -> f {
+  csm_texel_size(24.0, 2048u) + cascade_blend_weight(ndc)
+}
+
+schedule Main {
+  RasterPbrRt()
+}

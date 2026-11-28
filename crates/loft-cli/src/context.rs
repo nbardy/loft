@@ -8,7 +8,7 @@ use loft_parse::{
 use std::{fmt::Write as _, fs, path::{Path, PathBuf}};
 
 const GUIDE: &str = include_str!("../../../docs/context.md");
-const USAGE: &str = "usage: loft context [--section core|engines|motion|styles|passes|all]";
+const USAGE: &str = "usage: loft context [--section core|engines|motion|styles|passes|pbr|geometry|sculpt|cull|all]";
 
 enum Section {
     All,
@@ -17,6 +17,10 @@ enum Section {
     Motion,
     Styles,
     Passes,
+    Pbr,
+    Geometry,
+    Sculpt,
+    Cull,
 }
 
 impl Section {
@@ -30,6 +34,10 @@ impl Section {
                 "motion" => Self::Motion,
                 "styles" => Self::Styles,
                 "passes" => Self::Passes,
+                "pbr" => Self::Pbr,
+                "geometry" => Self::Geometry,
+                "sculpt" => Self::Sculpt,
+                "cull" => Self::Cull,
                 _ => return Err(Failure::Usage(USAGE.into())),
             },
             _ => return Err(Failure::Usage(USAGE.into())),
@@ -46,6 +54,10 @@ impl Section {
                 || path == Path::new("engines/roam.loft"),
             Self::Styles => group("styles") || group("materials") || group("post"),
             Self::Passes => matches!(item, Item::Schedule(_) | Item::Kernel(_)),
+            Self::Pbr => path == Path::new("engines/raster_pbr.loft") || group("lighting") || group("materials"),
+            Self::Geometry => group("geometry") || group("foliage") || group("sdf"),
+            Self::Sculpt => group("sculpt"),
+            Self::Cull => group("cull") || path == Path::new("engines/raster_pbr.loft"),
         }
     }
 }
