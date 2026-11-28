@@ -4,18 +4,14 @@
 //! literal, a scan's element type); after elaboration the tree is fully typed and every pass reads it unchanged.
 
 use loft_ir::{Code, Diag, Res, Span};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[derive(serde::Serialize, Clone, Debug)]
-pub struct Ident {
-    pub name: String,
-    pub span: Span,
-}
+pub struct Ident { pub name: String, pub span: Span }
 
 impl Ident {
     /// The parser uses the `..` token as a label; it cannot collide with an authored identifier.
-    pub fn is_spread(&self) -> bool {
-        self.name == ".."
-    }
+    pub fn is_spread(&self) -> bool { self.name == ".." }
 }
 
 #[derive(serde::Serialize, Clone, Debug, Default)]
@@ -26,7 +22,7 @@ pub struct Module {
     pub public: Vec<Span>,
     /// Authored declaration name to body range, including its opening delimiter.
     #[serde(skip)]
-    pub bodies: std::collections::HashMap<Span, Span>,
+    pub bodies: HashMap<Span, Span>,
     /// Linked names for authored callbacks used by compiler-generated code.
     pub links: Vec<(String, String)>,
     pub file: Option<u16>,
@@ -60,18 +56,10 @@ pub enum Item {
 }
 
 #[derive(serde::Serialize, Clone, Debug)]
-pub struct Import {
-    pub path: Vec<Ident>,
-    pub binding: ImportBinding,
-    pub span: Span,
-}
+pub struct Import { pub path: Vec<Ident>, pub binding: ImportBinding, pub span: Span }
 
 #[derive(serde::Serialize, Clone, Debug)]
-pub enum ImportBinding {
-    Module(Option<Ident>),
-    Selected(Vec<Ident>),
-    Wildcard,
-}
+pub enum ImportBinding { Module(Option<Ident>), Selected(Vec<Ident>), Wildcard }
 
 impl Item {
     pub fn declarations(&self) -> &[Ident] {
@@ -95,52 +83,26 @@ impl Item {
 }
 
 #[derive(serde::Serialize, Clone, Debug)]
-pub struct TargetDecl {
-    pub name: Ident,
-    pub format: Ident,
-    pub extent: TargetExtent,
-    pub samples: u32,
-    pub span: Span,
-}
+pub struct TargetDecl { pub name: Ident, pub format: Ident, pub extent: TargetExtent, pub samples: u32, pub span: Span }
 
 #[derive(serde::Serialize, Clone, Copy, Debug, PartialEq)]
-pub enum TargetExtent {
-    Fixed(u32, u32),
-    View(f64),
-}
+pub enum TargetExtent { Fixed(u32, u32), View(f64) }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TexDim {
-    D2(u32, u32),
-    D3(u32, u32, u32),
-    Cube(u32),
-}
+pub enum TexDim { D2(u32, u32), D3(u32, u32, u32), Cube(u32) }
 
 #[derive(serde::Serialize, Clone, Debug)]
-pub enum BakeClock {
-    Load,
-    Dirty(Vec<Ident>),
-}
+pub enum BakeClock { Load, Dirty(Vec<Ident>) }
 
 #[derive(serde::Serialize, Clone, Debug)]
-pub struct BakeDecl {
-    pub texel: FnDecl,
-    pub dim: TexDim,
-    pub format: Ident,
-    pub clock: BakeClock,
-    pub mips: bool,
-}
+pub struct BakeDecl { pub texel: FnDecl, pub dim: TexDim, pub format: Ident, pub clock: BakeClock, pub mips: bool }
 
 /// Permissions checked at a kernel's typed boundary.
 #[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum KernelCapability { Atomics, Workgroup, Subgroups, DynamicLoops }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Determinism {
-    #[default]
-    Det,
-    NonDet,
-}
+pub enum Determinism { #[default] Det, NonDet }
 
 impl Determinism {
     pub fn is_det(&self) -> bool { *self == Self::Det }
@@ -150,9 +112,9 @@ impl Determinism {
 pub struct KernelDecl {
     pub f: FnDecl,
     pub tier: Determinism,
-    pub allow: std::collections::BTreeSet<KernelCapability>,
+    pub allow: BTreeSet<KernelCapability>,
     /// Checked atomic destinations, keyed by the table parameter at this entry.
-    pub writes: std::collections::BTreeMap<String, Determinism>,
+    pub writes: BTreeMap<String, Determinism>,
 }
 
 #[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,60 +125,32 @@ pub enum GeometryProof { Required, Unproved(UnprovedReason) }
 
 /// `law name(h: K, dt, tbl: [T]) writes h.{a, b} { ... }`.
 #[derive(serde::Serialize, Clone, Debug)]
-pub struct LawDecl {
-    pub f: FnDecl,
-    pub tier: Determinism,
-    pub writes: Vec<Ident>,
-}
+pub struct LawDecl { pub f: FnDecl, pub tier: Determinism, pub writes: Vec<Ident> }
 
 /// `camera Main { at: ..., radius: ..., height: ..., period: ..., fov: ... }`: build-stage values.
 #[derive(serde::Serialize, Clone, Debug)]
-pub struct CameraDecl {
-    pub name: Ident,
-    pub fields: Vec<(Ident, Expr)>,
-}
+pub struct CameraDecl { pub name: Ident, pub fields: Vec<(Ident, Expr)> }
 
 /// `scan name(t: f32 in lo..hi, steps: N) @schedule(bake_lut) -> Table[T] { init: e; step(prev, t_i): e; }`:
 /// a sequential integration baked at load into an N-entry table, read with `sample_c2(name, t)`.
 #[derive(serde::Serialize, Clone, Debug)]
 pub struct ScanDecl {
-    pub name: Ident,
-    pub var: Ident,
-    pub var_ty: TyExpr,
-    pub lo: Expr,
-    pub hi: Expr,
-    pub steps: Expr,
+    pub name: Ident, pub var: Ident, pub var_ty: TyExpr, pub lo: Expr, pub hi: Expr, pub steps: Expr,
     /// `None` until elaboration (the type of `init`).
     pub elem: Option<TyExpr>,
-    pub init: Expr,
-    pub prev: Ident,
-    pub at: Ident,
-    pub step: Expr,
+    pub init: Expr, pub prev: Ident, pub at: Ident, pub step: Expr,
 }
 
 /// `const X: T = e;` (stage 1, plain WGSL) or `comptime const X: T = e;` (stage 0, overridable by the CLI).
 #[derive(serde::Serialize, Clone, Debug)]
-pub struct ConstDecl {
-    pub range: Option<RowRange>,
-    pub comptime: bool,
-    pub name: Ident,
-    pub ty: Option<TyExpr>,
-    pub value: Expr,
-}
+pub struct ConstDecl { pub range: Option<RowRange>, pub comptime: bool, pub name: Ident, pub ty: Option<TyExpr>, pub value: Expr }
 
 /// An authored or compiler-generated function attribute.
 #[derive(serde::Serialize, Clone, Debug)]
-pub struct Attr {
-    pub name: Ident,
-    pub args: Vec<Expr>,
-}
+pub struct Attr { pub name: Ident, pub args: Vec<Expr> }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ShaderStage {
-    Compute([u32; 3]),
-    Vertex,
-    Fragment,
-}
+pub enum ShaderStage { Compute([u32; 3]), Vertex, Fragment }
 
 impl Attr {
     pub fn shader_stage(&self) -> Res<Option<ShaderStage>> {
@@ -256,8 +190,7 @@ impl Attr {
 }
 
 fn compute_dimension(span: Span) -> Diag {
-    Diag::new(Code::E003, span, "workgroup dimension must be an integer literal in 1..=65535",
-        "use a positive integer literal")
+    Diag::new(Code::E003, span, "workgroup dimension must be an integer literal in 1..=65535", "use a positive integer literal")
 }
 
 #[derive(serde::Serialize, Clone, Debug)]
@@ -300,18 +233,12 @@ pub const SHAPE_NORMAL_PREFIX: &str = "#shape_normal_";
 pub const CSG_SMIN_PREFIX: &str = "#csg_smin_";
 pub const CSG_BUILTIN_PREFIX: &str = "#csg_builtin_";
 
-pub fn builtin_name(name: &str) -> &str {
-    name.strip_prefix(CSG_BUILTIN_PREFIX).unwrap_or(name)
-}
+pub fn builtin_name(name: &str) -> &str { name.strip_prefix(CSG_BUILTIN_PREFIX).unwrap_or(name) }
 
 #[derive(serde::Serialize, Clone, Debug)]
 pub struct KindDecl {
-    pub proof: GeometryProof,
-    pub name: Ident,
-    pub params: Vec<KindParam>,
-    pub row: Vec<RowField>,
-    pub queries: Vec<(QueryKind, FnDecl)>,
-    pub fns: Vec<FnDecl>,
+    pub proof: GeometryProof, pub name: Ident, pub params: Vec<KindParam>,
+    pub row: Vec<RowField>, pub queries: Vec<(QueryKind, FnDecl)>, pub fns: Vec<FnDecl>,
 }
 
 impl KindDecl {
@@ -322,17 +249,11 @@ impl KindDecl {
 
 /// `comptime name: T` or `comptime name: u32 in lo..hi`.
 #[derive(serde::Serialize, Clone, Debug)]
-pub struct KindParam {
-    pub name: Ident,
-    pub ty: TyExpr,
-    pub range: Option<(Expr, Expr)>,
-    pub span: Span,
-}
+pub struct KindParam { pub name: Ident, pub ty: TyExpr, pub range: Option<(Expr, Expr)>, pub span: Span }
 
 #[derive(serde::Serialize, Clone, Debug)]
 pub struct RowField {
-    pub name: Ident,
-    pub ty: TyExpr,
+    pub name: Ident, pub ty: TyExpr,
     /// `in lo..hi` (inclusive) or `> lo` / `>= lo`: checked at every emit, and the interval a divisor reads.
     pub range: Option<RowRange>,
     /// `= value`: what an `emit` that leaves the column out stores.
@@ -340,12 +261,7 @@ pub struct RowField {
 }
 
 #[derive(serde::Serialize, Clone, Debug)]
-pub struct RowRange {
-    pub lo: Expr,
-    pub hi: Option<Expr>,
-    /// `> lo`: the low end is excluded.
-    pub strict: bool,
-}
+pub struct RowRange { pub lo: Expr, pub hi: Option<Expr>, pub strict: bool }
 
 #[derive(serde::Serialize, Clone, Debug)]
 pub struct ScheduleDecl {
@@ -360,42 +276,28 @@ pub struct ScheduleDecl {
 /// `pass label: verb(args) { body calls };`
 #[derive(serde::Serialize, Clone, Debug)]
 pub struct PassDecl {
-    pub label: Ident,
-    pub verb: Ident,
+    pub label: Ident, pub verb: Ident,
     /// Outermost schedule call, separate from the template's diagnostic and resource paths.
     #[serde(skip)]
     pub call_site: Option<Span>,
-    pub args: Vec<Arg>,
-    pub body: Vec<(Ident, Vec<Arg>)>,
-    pub resources: Option<PassResources>,
+    pub args: Vec<Arg>, pub body: Vec<(Ident, Vec<Arg>)>, pub resources: Option<PassResources>,
     /// `on load` / `on dirty(...)`: the stage the step runs at. `None` runs it every frame.
     pub clock: Option<BakeClock>,
 }
 
 impl PassDecl {
-    pub fn scheduled_from(&self) -> Span {
-        self.call_site.unwrap_or(self.verb.span)
-    }
+    pub fn scheduled_from(&self) -> Span { self.call_site.unwrap_or(self.verb.span) }
 }
 
 /// A schedule function's parameter: `name`, `name = default`, or `..name` (every remaining positional argument).
 #[derive(serde::Serialize, Clone, Debug)]
-pub enum ScheduleParam {
-    One { name: Ident, default: Option<Expr> },
-    Rest(Ident),
-}
+pub enum ScheduleParam { One { name: Ident, default: Option<Expr> }, Rest(Ident) }
 
 #[derive(serde::Serialize, Clone, Debug)]
-pub struct PassResources {
-    pub reads: Vec<Ident>,
-    pub writes: Vec<Ident>,
-    pub body: Block,
-}
+pub struct PassResources { pub reads: Vec<Ident>, pub writes: Vec<Ident>, pub body: Block }
 
 #[derive(serde::Serialize, Clone, Debug)]
-pub struct Block {
-    pub stmts: Vec<Stmt>,
-}
+pub struct Block { pub stmts: Vec<Stmt> }
 
 #[derive(serde::Serialize, Clone, Debug)]
 pub enum Stmt {
@@ -415,11 +317,7 @@ pub enum Stmt {
 }
 
 #[derive(serde::Serialize, Clone, Debug)]
-pub struct Expr {
-    pub id: u32,
-    pub span: Span,
-    pub kind: ExprKind,
-}
+pub struct Expr { pub id: u32, pub span: Span, pub kind: ExprKind }
 
 #[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NumSuffix {
@@ -429,17 +327,11 @@ pub enum NumSuffix {
 }
 
 #[derive(serde::Serialize, Clone, Debug)]
-pub struct ExprBlock {
-    pub body: Block,
-    pub value: Box<Expr>,
-}
+pub struct ExprBlock { pub body: Block, pub value: Box<Expr> }
 
 /// An integer dispatch shares the conditional node's first arm and fallback.
 #[derive(serde::Serialize, Clone, Debug)]
-pub struct MatchCases {
-    pub first: (i64, Span),
-    pub rest: Vec<((i64, Span), Expr)>,
-}
+pub struct MatchCases { pub first: (i64, Span), pub rest: Vec<((i64, Span), Expr)> }
 
 impl MatchCases {
     pub fn arms<'a>(&'a self, first: &'a Expr) -> impl Iterator<Item = ((i64, Span), &'a Expr)> {
@@ -454,9 +346,7 @@ pub enum ExprKind {
     /// Explicit derivative inside an opted-out block; lowering supplies finite differences.
     FiniteDiff { function: Ident, parameter: Ident, args: Vec<Arg> },
     If {
-        condition: Box<Expr>,
-        then: ExprBlock,
-        otherwise: ExprBlock,
+        condition: Box<Expr>, then: ExprBlock, otherwise: ExprBlock,
         #[serde(skip_serializing_if = "Option::is_none")]
         cases: Option<Box<MatchCases>>,
     },
@@ -471,83 +361,40 @@ pub enum ExprKind {
     Ctor { ty: TyExpr, args: Vec<Arg> },
     Binary(BinOp, Box<Expr>, Box<Expr>),
     Unary(UnOp, Box<Expr>),
-
 }
 
 #[derive(serde::Serialize, Clone, Debug)]
-pub struct Arg {
-    pub name: Option<Ident>,
-    pub value: Expr,
-}
+pub struct Arg { pub name: Option<Ident>, pub value: Expr }
 
 impl Arg {
-    pub fn is_spread(&self) -> bool {
-        self.name.as_ref().is_some_and(Ident::is_spread)
-    }
+    pub fn is_spread(&self) -> bool { self.name.as_ref().is_some_and(Ident::is_spread) }
 }
 
 #[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BinOp {
-    Add,
-    Sub,
-    Mul,
-    Div,
-    Rem,
-    Lt,
-    Le,
-    Gt,
-    Ge,
-    Eq,
-    Ne,
-    And,
-    Or,
-    BitAnd,
-    BitOr,
-    BitXor,
-    Shl,
-    Shr,
+    Add, Sub, Mul, Div, Rem, Lt, Le, Gt, Ge, Eq, Ne, And, Or, BitAnd, BitOr, BitXor, Shl, Shr,
 }
 
 impl BinOp {
     pub fn wgsl(self) -> &'static str {
         match self {
-            BinOp::Add => "+",
-            BinOp::Sub => "-",
-            BinOp::Mul => "*",
-            BinOp::Div => "/",
-            BinOp::Rem => "%",
-            BinOp::Lt => "<",
-            BinOp::Le => "<=",
-            BinOp::Gt => ">",
-            BinOp::Ge => ">=",
-            BinOp::Eq => "==",
-            BinOp::Ne => "!=",
-            BinOp::And => "&&",
-            BinOp::Or => "||",
-            BinOp::BitAnd => "&",
-            BinOp::BitOr => "|",
-            BinOp::BitXor => "^",
-            BinOp::Shl => "<<",
-            BinOp::Shr => ">>",
+            Self::Add => "+", Self::Sub => "-", Self::Mul => "*", Self::Div => "/", Self::Rem => "%",
+            Self::Lt => "<", Self::Le => "<=", Self::Gt => ">", Self::Ge => ">=", Self::Eq => "==", Self::Ne => "!=",
+            Self::And => "&&", Self::Or => "||", Self::BitAnd => "&", Self::BitOr => "|", Self::BitXor => "^",
+            Self::Shl => "<<", Self::Shr => ">>",
         }
     }
 }
 
 #[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UnOp {
-    Neg,
-    Not,
-}
+pub enum UnOp { Neg, Not }
 
-pub fn frame_field(name:&str)->&str {
-    match name {"o"=>"origin","t"=>"tangent","n"=>"normal","b"=>"binormal",s=>s}
+pub fn frame_field(name: &str) -> &str {
+    match name { "o" => "origin", "t" => "tangent", "n" => "normal", "b" => "binormal", s => s }
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
-pub struct RawWgsl {
-    pub body: String,
-    pub references: Vec<Ident>,
-}
+pub struct RawWgsl { pub body: String, pub references: Vec<Ident> }
 
 impl FnDecl {
     pub fn shader_stage(&self) -> Res<Option<ShaderStage>> {
@@ -564,7 +411,7 @@ impl FnDecl {
     }
 
     // `wgsl det` was removed (2026-11-23): raw WGSL is never certified deterministic.
-    pub fn refuses_unverified_raw(&self)->bool{self.raw.is_some()}
+    pub fn refuses_unverified_raw(&self) -> bool { self.raw.is_some() }
 }
 
 /// Opaque entry parameter types use names that cannot collide with a declared type.
@@ -581,7 +428,7 @@ pub enum TyExpr {
     Field(SpaceRef),
     /// `frame@S`: origin and an orthonormal tangent, normal, binormal (a scan's element).
     Frame(SpaceRef),
-    /// `[K]`: a read-only table of kind `K` (a law's or check's other rows).
+    /// `[K]` or `Table<K>`: a table of kind or struct `K`.
     Table(Ident),
 }
 
@@ -598,32 +445,17 @@ impl TyExpr {
 
 /// `World`, or `'s` (a space variable in a fn signature, or a map's fresh space).
 #[derive(serde::Serialize, Clone, Debug)]
-pub struct SpaceRef {
-    pub name: String,
-    pub var: bool,
-    pub span: Span,
-}
+pub struct SpaceRef { pub name: String, pub var: bool, pub span: Span }
 
 #[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Geo {
-    Attach,
-    Target,
-    Pt,
-    Vec,
-    Dir,
-    Norm,
-}
+pub enum Geo { Attach, Target, Pt, Vec, Dir, Norm }
 
 impl Geo {
     /// The surface spelling: `p3`, `v3`, `d3`, `n3`.
     pub fn short(self) -> &'static str {
         match self {
-            Geo::Attach => "attach",
-            Geo::Target => "target",
-            Geo::Pt => "p3",
-            Geo::Vec => "v3",
-            Geo::Dir => "d3",
-            Geo::Norm => "n3",
+            Geo::Attach => "attach", Geo::Target => "target", Geo::Pt => "p3",
+            Geo::Vec => "v3", Geo::Dir => "d3", Geo::Norm => "n3",
         }
     }
 }
@@ -631,20 +463,13 @@ impl Geo {
 /// A checked space: declared, fresh (introduced by `map`, numbered), a signature variable, or the open source of a
 /// placement built by `place` (fixed where it is stored or composed, so it meets any space).
 #[derive(serde::Serialize, Clone, Debug, PartialEq, Eq, Hash)]
-pub enum Space {
-    Named(String),
-    Fresh(String, u32),
-    Var(String),
-    Open,
-}
+pub enum Space { Named(String), Fresh(String, u32), Var(String), Open }
 
 impl std::fmt::Display for Space {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Space::Named(n) => write!(f, "{n}"),
-            Space::Fresh(n, _) => write!(f, "{n}"),
-            Space::Var(n) => write!(f, "{n}"),
-            Space::Open => write!(f, "_"),
+            Space::Named(n) | Space::Fresh(n, _) | Space::Var(n) => f.write_str(n),
+            Space::Open => f.write_str("_"),
         }
     }
 }
@@ -652,11 +477,7 @@ impl std::fmt::Display for Space {
 /// Checked types. Units are f32 aliases in Phase 0 (`Meters`, `Rad`, ...); suffixes convert (`deg` to radians).
 #[derive(serde::Serialize, Clone, Debug, PartialEq)]
 pub enum Ty {
-    Void,
-    Bool,
-    U32,
-    I32,
-    F32,
+    Void, Bool, U32, I32, F32,
     /// An integer literal without suffix: converts to u32, i32 or f32 where used.
     AbstractInt,
     /// `vecN<f32>`, N in 2..=4, space-less.
@@ -675,7 +496,7 @@ pub enum Ty {
     Bsdf,
     /// A row id of a kind (a column typed `K`, the value of `emit K(...)`).
     Id(String),
-    /// A read-only table of a kind's rows (`[K]`), indexed by an id.
+    /// A read-only table of a kind's rows (`[K]` / `Table<K>`), indexed by an id.
     Table(String),
     /// A check's result: held, missed or unknown.
     Verdict,
@@ -684,14 +505,10 @@ pub enum Ty {
 impl std::fmt::Display for Ty {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Ty::Void => write!(f, "()"),
-            Ty::Bool => write!(f, "bool"),
-            Ty::U32 => write!(f, "u"),
-            Ty::I32 => write!(f, "i"),
-            Ty::F32 => write!(f, "f"),
-            Ty::AbstractInt => write!(f, "integer literal"),
-            Ty::VecN(3) => write!(f, "rgb"),
-            Ty::VecN(n) => write!(f, "v{n}"),
+            Ty::Void => f.write_str("()"), Ty::Bool => f.write_str("bool"),
+            Ty::U32 => f.write_str("u"), Ty::I32 => f.write_str("i"), Ty::F32 => f.write_str("f"),
+            Ty::AbstractInt => f.write_str("integer literal"),
+            Ty::VecN(3) => f.write_str("rgb"), Ty::VecN(n) => write!(f, "v{n}"),
             Ty::Geo(g, s) => write!(f, "{}@{s}", g.short()),
             Ty::Xform(a, b) => write!(f, "xf@{a}>{b}"),
             Ty::Map(a, b) => write!(f, "map {a} -> {b}"),
@@ -699,10 +516,10 @@ impl std::fmt::Display for Ty {
             Ty::Struct(k) => f.write_str(k.strip_prefix(GPU_HANDLE_PREFIX).unwrap_or(k)),
             Ty::Row(k) => write!(f, "row of {k}"),
             Ty::Frame(s) => write!(f, "frame@{s}"),
-            Ty::Bsdf => write!(f, "Bsdf"),
-            Ty::Id(k) => write!(f, "{k}"),
+            Ty::Bsdf => f.write_str("Bsdf"),
+            Ty::Id(k) => f.write_str(k),
             Ty::Table(k) => write!(f, "[{k}]"),
-            Ty::Verdict => write!(f, "verdict"),
+            Ty::Verdict => f.write_str("verdict"),
         }
     }
 }
