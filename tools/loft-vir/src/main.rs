@@ -12,13 +12,14 @@ use track::{Camera, Pose, Shot, Track};
 const USAGE: &str = "\
 loft-vir bench [--assets DIR] [--frames 120] [--warmup 15] [render options]\n\
 loft-vir [render|still|clip] [--assets DIR] --out FILE.png|FILE.mp4\n\
-  [--camera front_3q|chase|hood|trackside|oak_tree] [--station METRES]\n\
+  [--camera front_3q|chase|hood|cockpit|trackside|oak_tree] [--station METRES]\n\
   [--wetness 0.12] [--size 1280x720] [--frames 4] [--fps 60]\n\
-  [--shadow-size 2048] [--rt-reflections] [--frame N (still)]\n\
+  [--shadow-size 2048] [--rt-reflections] [--no-jitter] [--frame N (still)]\n\
   [--car-glb PATH] [--track TRACK.glb|RIBBON.json] [--trace POSES.jsonl|POSES.csv]\n\
 --car-glb accepts glTF 2.0/GLB in metres, Y-up, nose +Z (default: <assets>/gt_car.glb).\n\
 --vir-dir aliases --assets (defaults to the track directory or current directory).\n\
---rt-reflections builds triangle BLAS and updates the TLAS. RasterPbr lighting uses screen-space reflections.\n\
+--rt-reflections builds triangle BLAS/TLAS and runs RasterPbrRt hardware ray-queried reflections.\n\
+--no-jitter disables 8-frame Halton subpixel TAA jitter.\n\
 PNG saves the final frame. MP4 uses FFmpeg.\n\
 Trace rows contain x,y,z,yaw,pitch,roll,steer,wheel_spin (one pose per frame, angles in radians).\n\
 For per-wheel poses (FL, FR, RL, RR), use JSONL arrays for steer and spin or 14 CSV columns.";
@@ -98,10 +99,11 @@ fn run() -> Result<(), String> {
     let (mut car_glb, mut warmup) = (None, if bench { 15_u32 } else { 0 });
     let (mut camera, mut station, mut wetness) = (Camera::FrontThreeQuarter, None, 0.12_f32);
     let (mut size, mut frames, mut fps) = ([1280_u32, 720], if bench { 120_u32 } else { 4 }, 60_u32);
-    let (mut shadow_side, mut rt, mut still_frame) = (2048_u32, false, None::<u32>);
+    let (mut shadow_side, mut rt, mut jitter, mut still_frame) = (2048_u32, false, true, None::<u32>);
     while let Some(flag) = args.next() {
         if matches!(flag.as_str(), "--help" | "-h") { println!("{USAGE}"); return Ok(()); }
         if flag == "--rt-reflections" { rt = true; continue; }
+        if flag == "--no-jitter" { jitter = false; continue; }
         let value = args.next().ok_or_else(|| format!("missing value for {flag}"))?;
         match flag.as_str() {
             "--shadow-size" => shadow_side = parse(&value, &flag)?,
@@ -170,7 +172,8 @@ fn run() -> Result<(), String> {
         |poses| poses[i as usize],
     );
     let mut renderer = Renderer::new(&mesh, &car_glb, size, shadow_side, rt)?;
-    let shot = Shot { camera, anchor: pose(0), fps, wetness };
+    let anchor = if matches!(mode, Mode::Still) { pose(total - 1) } else { pose(first) };
+    let shot = Shot { camera, anchor, fps, wetness, jitter };
     let timings = match mode {
         Mode::Bench => {
             render_frames(&mut renderer, &shot, &pose, 0..warmup, false)?;
@@ -179,9 +182,10 @@ fn run() -> Result<(), String> {
         Mode::Render | Mode::Still | Mode::Clip => {
             let (out, video) = output.as_ref().expect("validated render output");
             if *video {
+                let clock = TimestampPool::new(&renderer, 1)?;
                 let mut timings = Vec::with_capacity(frames as usize);
                 clip(out, size, frames, fps, |i| {
-                    timings.extend(render_frames(&mut renderer, &shot, &pose, i..i + 1, true)?);
+                    timings.extend(render_frames_with_clock(&mut renderer, &shot, &pose, i..i + 1, true, clock.as_ref())?);
                     renderer.pixels()
                 })?;
                 timings
@@ -203,15 +207,23 @@ fn run() -> Result<(), String> {
     report(&renderer, size, shadow_side, warmup, &timings, bench)
 }
 
-// Resolve completed command buffers in batches. Metal can return stale timestamp
-// ends when a resolve is encoded in the same submission as the render passes.
-fn render_frames(renderer: &mut Renderer, shot: &Shot, pose: &impl Fn(u32) -> Pose,
-    frames: Range<u32>, timed: bool) -> Result<Vec<FrameTiming>, String> {
-    if frames.is_empty() { return Ok(Vec::new()); }
-    let stride = renderer.queries_per_frame;
-    if stride == 0 || stride > wgpu::QUERY_SET_MAX_QUERIES { return Err("invalid raster_pbr query count".into()); }
-    let batch_len = (wgpu::QUERY_SET_MAX_QUERIES / stride).min(frames.end - frames.start);
-    let clock = (timed && renderer.gpu.timestamps).then(|| {
+struct TimestampPool {
+    set: wgpu::QuerySet,
+    buffer: wgpu::Buffer,
+    stride: u32,
+    batch_len: u32,
+}
+
+impl TimestampPool {
+    fn new(renderer: &Renderer, batch_len: u32) -> Result<Option<Self>, String> {
+        let stride = renderer.queries_per_frame;
+        if stride == 0 || stride > wgpu::QUERY_SET_MAX_QUERIES {
+            return Err("invalid raster_pbr query count".into());
+        }
+        if !renderer.gpu.timestamps || batch_len == 0 {
+            return Ok(None);
+        }
+        let batch_len = (wgpu::QUERY_SET_MAX_QUERIES / stride).min(batch_len);
         let count = batch_len * stride;
         let set = renderer.gpu.device.create_query_set(&wgpu::QuerySetDescriptor {
             label: Some("VIR frame timestamps"), ty: wgpu::QueryType::Timestamp, count,
@@ -220,8 +232,25 @@ fn render_frames(renderer: &mut Renderer, shot: &Shot, pose: &impl Fn(u32) -> Po
             label: Some("VIR timestamp resolve"), size: u64::from(count) * 8, mapped_at_creation: false,
             usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
         });
-        (set, buffer)
-    });
+        Ok(Some(Self { set, buffer, stride, batch_len }))
+    }
+}
+
+// Resolve completed command buffers in batches. Metal can return stale timestamp
+// ends when a resolve is encoded in the same submission as the render passes.
+fn render_frames(renderer: &mut Renderer, shot: &Shot, pose: &impl Fn(u32) -> Pose,
+    frames: Range<u32>, timed: bool) -> Result<Vec<FrameTiming>, String> {
+    if frames.is_empty() { return Ok(Vec::new()); }
+    let clock = if timed { TimestampPool::new(renderer, frames.end - frames.start)? } else { None };
+    render_frames_with_clock(renderer, shot, pose, frames, timed, clock.as_ref())
+}
+
+fn render_frames_with_clock(renderer: &mut Renderer, shot: &Shot, pose: &impl Fn(u32) -> Pose,
+    frames: Range<u32>, timed: bool, clock: Option<&TimestampPool>) -> Result<Vec<FrameTiming>, String> {
+    if frames.is_empty() { return Ok(Vec::new()); }
+    let stride = clock.map_or(renderer.queries_per_frame, |c| c.stride);
+    if stride == 0 || stride > wgpu::QUERY_SET_MAX_QUERIES { return Err("invalid raster_pbr query count".into()); }
+    let batch_len = clock.map_or(frames.end - frames.start, |c| c.batch_len).min(frames.end - frames.start);
     let mut timings = Vec::new();
     for start in (frames.start..frames.end).step_by(batch_len as usize) {
         let end = start.saturating_add(batch_len).min(frames.end);
@@ -241,19 +270,19 @@ fn render_frames(renderer: &mut Renderer, shot: &Shot, pose: &impl Fn(u32) -> Po
         };
         for i in start..end {
             if pending.len() == 3 { retire(&renderer.gpu.device, pending.pop_front().expect("three in flight"))?; }
-            let options = FrameOptions { timestamps: clock.as_ref().map(|c| &c.0),
+            let options = FrameOptions { timestamps: clock.map(|c| &c.set),
                 timestamp_start: (i - start) * stride, ..Default::default() };
             let (submission, record) = renderer.frame(shot, pose(i), i, options)?;
             pending.push_back(submission);
             if clock.is_some() { coverage.push(record.timestamp_required); }
         }
         for submission in pending { retire(&renderer.gpu.device, submission)?; }
-        if let Some((set, buffer)) = &clock {
+        if let Some(pool) = clock {
             let g = &renderer.gpu;
             let mut enc = g.device.create_command_encoder(&Default::default());
-            enc.resolve_query_set(set, 0..(end - start) * stride, buffer, 0);
+            enc.resolve_query_set(&pool.set, 0..(end - start) * stride, &pool.buffer, 0);
             g.queue.submit([enc.finish()]);
-            let data = loft_runner::read_buffer(&g.device, &g.queue, buffer).map_err(|e| format!("timestamps: {e:?}"))?;
+            let data = loft_runner::read_buffer(&g.device, &g.queue, &pool.buffer).map_err(|e| format!("timestamps: {e:?}"))?;
             let rows = data.chunks_exact(stride as usize * 8);
             for ((frame, required), row) in timings[first..].iter_mut().zip(coverage).zip(rows) {
                 let (mut begin, mut finish) = (u64::MAX, 0);

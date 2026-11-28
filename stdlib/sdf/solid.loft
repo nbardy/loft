@@ -65,3 +65,39 @@ pub fn ellipsoid[S](v: v3@S, r: v3) -> f {
 
 # Polynomial smooth intersection with blend width k > 0.
 pub fn smax(a: f, b: f, k: f) -> f = -smin(-a, -b, k)
+
+# Tapered capsule interpolating radius from `ra` to `rb`; interval-proved Lipschitz bound is 1 + |rb - ra| / |b - a|.
+# context Tapered capsule from a to b interpolating radius ra to rb.
+pub fn taper[S](p: p3@S, a: p3@S, b: p3@S, ra: f, rb: f) -> f {
+  let pa = p - a
+  let ba = b - a
+  let h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-12), 0.0, 1.0)
+  length(pa - ba * h) - mix(ra, rb, h)
+}
+
+# Hollow thin shell of total wall `2 * half_thickness` around any SDF surface (cloth hoods, cloaks, armor). Preserves L(d).
+# context Hollow thin shell of total wall 2 * half_thickness around d.
+pub fn shell(d: f, half_thickness: f) -> f = abs(d) - half_thickness
+
+# Oriented half-space through `origin` with outward `normal`; clips `+normal` inside `intersect`/`max`/`smax` (never bare).
+# context Half-space plane clipping +normal; use inside intersect, max, or smax.
+pub fn plane_cut[S](p: p3@S, origin: p3@S, normal: rgb) -> f {
+  dot(p - origin, normalize(normal))
+}
+
+# Smooth 4-segment quadratic Bezier tapered curve (curved necks, beaks, plumes, hood arches, scythes).
+# context 4-segment quadratic Bezier tapered curve from a via b to c.
+pub fn bezier_taper[S](p: p3@S, a: p3@S, b: p3@S, c: p3@S, ra: f, rb: f) -> f {
+  let ab = b - a
+  let bc = c - b
+  let p1 = a + ab * 0.4375 + bc * 0.0625
+  let p2 = a + ab * 0.75 + bc * 0.25
+  let p3 = a + ab * 0.9375 + bc * 0.5625
+  let r1 = mix(ra, rb, 0.25)
+  let r2 = mix(ra, rb, 0.50)
+  let r3 = mix(ra, rb, 0.75)
+  min(
+    min(taper(p, a, p1, ra, r1), taper(p, p1, p2, r1, r2)),
+    min(taper(p, p2, p3, r2, r3), taper(p, p3, c, r3, rb))
+  )
+}

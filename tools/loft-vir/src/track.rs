@@ -230,13 +230,14 @@ fn parse_csv(line: &str) -> Result<TraceRow, String> {
 const SUN: Vec3 = [-0.58, 0.56, 0.59];
 
 #[derive(Clone, Copy)]
-pub enum Camera { Chase, Hood, FrontThreeQuarter, Trackside, OakTree }
+pub enum Camera { Chase, Hood, Cockpit, FrontThreeQuarter, Trackside, OakTree }
 impl FromStr for Camera {
     type Err = String;
     fn from_str(value: &str) -> Result<Self, String> {
         match value {
             "chase" => Ok(Self::Chase),
             "hood" => Ok(Self::Hood),
+            "cockpit" => Ok(Self::Cockpit),
             "front_3q" => Ok(Self::FrontThreeQuarter),
             "trackside" => Ok(Self::Trackside),
             "oak_tree" => Ok(Self::OakTree),
@@ -250,6 +251,7 @@ impl Camera {
         let (eye, aim, degrees) = match self {
             Self::Chase => (local(car, 0.35, 2.5, -6.4), local(car, 0., 0.8, 6.), 61_f32),
             Self::Hood => (local(car, -0.18, 1.18, 0.55), local(car, 0., 1.05, 24.), 69.),
+            Self::Cockpit => (local(car, -0.31, 0.94, -0.18), local(car, -0.28, 0.70, 24.0), 68.0),
             Self::FrontThreeQuarter => (local(car, 4.2, 1.9, 5.9), local(car, 0., 0.65, 0.1), 38.),
             Self::Trackside => (local(anchor, 12., 2.1, 16.), local(car, 0., 0.7, 0.), 27.),
             Self::OakTree => (local(anchor, 15., 3.3, 26.), local(car, 0., 0.7, 0.), 16.),
@@ -258,7 +260,7 @@ impl Camera {
     }
 }
 
-fn view_projection(eye: Vec3, forward: Vec3, fov: f32, [w, h]: [u32; 2], frame: u32) -> (Mat4, Mat4) {
+fn view_projection(eye: Vec3, forward: Vec3, fov: f32, near: f32, [w, h]: [u32; 2], frame: u32, jitter: bool) -> (Mat4, Mat4) {
     let vertical = if forward[1].abs() < 0.999 { UP } else { [0., 0., 1.] };
     let right = unit(cross(forward, vertical));
     let up = cross(right, forward);
@@ -270,11 +272,15 @@ fn view_projection(eye: Vec3, forward: Vec3, fov: f32, [w, h]: [u32; 2], frame: 
     let world = affine(right, up, back, eye);
     let sy = (0.5 * fov).tan().recip();
     let sx = sy * h as f32 / w as f32;
-    let (near, far) = (0.08_f32, 1800.);
+    let far = 1800_f32;
     let (a, b) = (far / (near - far), near * far / (near - far));
     // Rasterization and depth reconstruction use jitter; shaders remove it from velocity only.
-    let [x, y] = [[0., 0.], [-0.25, 1. / 6.], [0.25, -7. / 18.], [-0.375, -1. / 18.],
-        [0.125, 5. / 18.], [-0.125, -5. / 18.], [0.375, 1. / 18.], [-0.4375, 7. / 18.]][frame as usize % 8];
+    let [x, y] = if jitter {
+        [[0., 0.], [-0.25, 1. / 6.], [0.25, -7. / 18.], [-0.375, -1. / 18.],
+            [0.125, 5. / 18.], [-0.125, -5. / 18.], [0.375, 1. / 18.], [-0.4375, 7. / 18.]][frame as usize % 8]
+    } else {
+        [0., 0.]
+    };
     let (jx, jy) = (2. * x / w as f32, 2. * y / h as f32);
     let proj = [[sx, 0., 0., 0.], [0., sy, 0., 0.], [-jx, -jy, a, -1.], [0., 0., b, 0.]];
     let inverse = [[sx.recip(), 0., 0., 0.], [0., sy.recip(), 0., 0.],
@@ -364,13 +370,19 @@ pub struct Shot {
     pub anchor: Pose,
     pub fps: u32,
     pub wetness: f32,
+    pub jitter: bool,
 }
 
 impl Shot {
     pub fn projection(&self, car: Pose, i: u32, size: [u32; 2], shadow_side: u32) -> (Mat4, Mat4, Mat4, Vec3) {
         let (eye, forward, fov) = self.camera.view(self.anchor, car);
-        let (vp, inverse) = view_projection(eye, forward, fov, size, i);
+        let near = match self.camera {
+            Camera::Cockpit => 0.05_f32,
+            Camera::Chase | Camera::Hood | Camera::FrontThreeQuarter | Camera::Trackside | Camera::OakTree => 0.08,
+        };
+        let (vp, inverse) = view_projection(eye, forward, fov, near, size, i, self.jitter);
         let half = match self.camera {
+            Camera::Cockpit => 20.,
             Camera::Chase | Camera::Hood | Camera::FrontThreeQuarter => 24.,
             Camera::Trackside | Camera::OakTree => 45.,
         };
@@ -378,15 +390,20 @@ impl Shot {
     }
 
     pub fn frame_bytes(&self, (vp, inv, light, eye): (Mat4, Mat4, Mat4, Vec3),
-        previous: Option<(Mat4, u32)>, i: u32, ends: [u32; 2]) -> Vec<u8> {
+        previous: Option<(Mat4, u32)>, i: u32, ends: [u32; 2], history_epoch: u32) -> Vec<u8> {
         let (prev, prev_i) = previous.unwrap_or((vp, i));
         // Bit zero selects the hardware transfer on the sRGB output attachment.
-        let flags = 3 | ((i % 8) << 2) | ((prev_i % 8) << 5);
+        // Bit one opts into Halton subpixel jitter compensation in velocity and TAA.
+        let flags = if self.jitter {
+            3 | ((i % 8) << 2) | ((prev_i % 8) << 5)
+        } else {
+            1
+        };
         [vp, prev, inv].into_iter().flatten().chain([
             [eye[0], eye[1], eye[2], i as f32 / self.fps as f32],
             [SUN[0], SUN[1], SUN[2], 4.1], [1., 0.90, 0.74, self.wetness],
             [0.16, 0.38, 0.78, 1.14], [0.68, 0.75, 0.84, 0.],
-        ]).chain(light).flatten().map(f32::to_bits).chain([ends[0], ends[1], 1, flags])
+        ]).chain(light).flatten().map(f32::to_bits).chain([ends[0], ends[1], history_epoch, flags])
             .flat_map(u32::to_le_bytes).collect()
     }
 }

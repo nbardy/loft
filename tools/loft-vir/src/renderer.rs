@@ -11,10 +11,12 @@ use wgpu::{self as gpu, util::DeviceExt};
 struct RayScene {
     blases: Vec<ray::TriangleBlas>,
     draws: Vec<(usize, usize)>,
-    tlas: gpu::Tlas,
+    table: TableId,
 }
 impl RayScene {
-    fn build(device: &gpu::Device, queue: &gpu::Queue, scenes: &[PbrScene], pack: &PbrScenePack) -> Result<Self, String> {
+    fn build(device: &gpu::Device, queue: &gpu::Queue, scenes: &[PbrScene], pack: &PbrScenePack)
+        -> Result<(Self, gpu::Tlas), String>
+    {
         if !device.features().contains(gpu::Features::EXPERIMENTAL_RAY_QUERY) { return Err("hardware RT acceleration structures unavailable for this scene/device".into()); }
         let (mut blases, mut draws, mut draw) = (Vec::new(), Vec::new(), 0);
         for scene in scenes {
@@ -50,16 +52,16 @@ impl RayScene {
             return Err("hardware RT acceleration structures unavailable for this scene/device".into());
         }
         let tlas = ray::create_dynamic_tlas(device, draws.len() as u32).map_err(|e| format!("TLAS: {e:?}"))?;
-        Ok(Self { blases, draws, tlas })
+        Ok((Self { blases, draws, table: TableId(0) }, tlas))
     }
 
-    fn update(&mut self, device: &gpu::Device, enc: &mut gpu::CommandEncoder, draws: &[PackedDraw]) -> Result<(), String> {
+    fn update(&self, runner: &mut Runner, id: InstanceId, enc: &mut gpu::CommandEncoder, draws: &[PackedDraw]) -> Result<(), String> {
         let instances: Vec<_> = self.draws.iter().map(|&(draw_idx, blas_idx)| {
             let model = draws[draw_idx].model;
             let transform = std::array::from_fn(|j| model[j % 4][j / 4]);
             ray::TlasInstanceDesc { blas: &self.blases[blas_idx].blas, transform, custom_data: draw_idx as u32, mask: 0xff }
         }).collect();
-        ray::update_tlas(device, enc, &mut self.tlas, &instances).map_err(|e| format!("TLAS: {e:?}"))
+        runner.update_external_tlas(id, self.table, enc, &instances).map_err(runner_error)
     }
 }
 
@@ -73,9 +75,9 @@ fn draw_ranges(bundle: &mut Bundle, shadow_side: u32) -> Result<TableId, String>
     let mut found = [false; 3];
     for pass in &mut bundle.passes {
         let PassRun::RenderBundle { draws, depth, .. } = &mut pass.run else { continue };
-        for draw in draws.iter_mut().filter(|d| d.vertex_entry == "vs_pull") {
+        for draw in draws.iter_mut().filter(|d| matches!(d.vertex_entry.as_str(), "vs_pull" | "vs_pull_mask")) {
             let slot = match draw.fragment_entry.as_str() {
-                "fs_depth" => { shadow = depth.as_ref().map(|d| d.table); 0 }
+                "fs_depth" | "fs_depth_mask" => { shadow = depth.as_ref().map(|d| d.table); 0 }
                 "fs_gbuffer" => 1,
                 "fs_glass" => 2,
                 entry => return Err(format!("unexpected vertex-pulling pass {entry}")),
@@ -114,6 +116,7 @@ pub struct Renderer {
     resident: [Vec<Range<u32>>; 3],
     scratch: Vec<Range<u32>>,
     previous: Option<(Mat4, u32)>,
+    history_epoch: u32,
 }
 
 impl Renderer {
@@ -127,24 +130,56 @@ impl Renderer {
             return Err("view or shadow dimensions exceed device limits".into());
         }
         let scope = gpu.device.push_error_scope(gpu::ErrorFilter::Validation);
-        let ray = rt.then(|| RayScene::build(&gpu.device, &gpu.queue, &scenes, &pack)).transpose()?;
+        let ray_pair = rt.then(|| RayScene::build(&gpu.device, &gpu.queue, &scenes, &pack)).transpose()?;
         drop(scenes);
 
         let root = workspace_root(track).ok_or("cannot locate stdlib")?;
-        let src = Graph::file(&root.join("stdlib/engines/raster_pbr.loft"), "")?;
+        let src = if rt {
+            Graph::text(
+                &root,
+                Path::new("vir_raster_pbr_rt.loft"),
+                "use stdlib::engines::raster_pbr::{RasterPbrRt}\nschedule Main {\n    RasterPbrRt()\n}\n",
+            )
+        } else {
+            Graph::file(&root.join("stdlib/engines/raster_pbr.loft"), "")?
+        };
         let (program, _, mut compiled) = loft_passes::compile(&src, &[]).map_err(|d| d.render(&src))?;
         let (opaque, end) = (pack.opaque_corner_end, pack.glass_corner_end);
         let groups = [0..opaque, opaque..end].map(|range| CornerGroups::new(&pack, range, car.first));
-        let corner_rows = end.checked_add(opaque).ok_or("visible corner capacity exceeds u32")?;
+        let rt_corner_base = end.checked_add(opaque).ok_or("visible corner capacity exceeds u32")?;
+        let corner_rows = if rt {
+            rt_corner_base.checked_add(opaque).ok_or("RT corner capacity exceeds u32")?
+        } else {
+            rt_corner_base
+        };
         let history = u64::from(size[0]) * u64::from(size[1]) + 1;
-        let mut buffers = BTreeMap::new();
-        for (name, stride, rows, bytes) in [
-            ("PbrFrame", 352, 1, None), ("PbrDraws", 192, pack.draws.len() as u64, Some(pack.draws_bytes())),
+        let rt_history = u64::from(size[0].div_ceil(2)) * u64::from(size[1].div_ceil(2)) + 1;
+        let first_corner_bytes = rt.then(|| {
+            let mut first_corner = vec![0u32; pack.draws.len()];
+            let mut seen = vec![false; pack.draws.len()];
+            for (ci, corner) in pack.corners[..opaque as usize].iter().enumerate() {
+                let di = corner.draw_index as usize;
+                if !seen[di] {
+                    first_corner[di] = rt_corner_base + ci as u32;
+                    seen[di] = true;
+                }
+            }
+            first_corner.into_iter().flat_map(u32::to_le_bytes).collect::<Vec<u8>>()
+        });
+        let mut table_specs: Vec<(&str, u32, u64, Option<Vec<u8>>)> = vec![
+            ("PbrFrame", 352, 1, None),
+            ("PbrDraws", 192, pack.draws.len() as u64, Some(pack.draws_bytes())),
             ("PbrCorners", 8, u64::from(corner_rows), None),
             ("PbrVertices", 48, pack.vertices.len() as u64, Some(pack.vertices_bytes())),
             ("PbrAlbedoTexels", 4, pack.albedo_texels.len() as u64, Some(pack.texels_bytes())),
             ("PbrHistory", 8, history, None),
-        ] {
+        ];
+        if rt {
+            table_specs.push(("PbrFirstCorner", 4, pack.draws.len() as u64, first_corner_bytes));
+            table_specs.push(("PbrRtHistory", 8, rt_history, None));
+        }
+        let mut buffers = BTreeMap::new();
+        for (name, stride, rows, bytes) in table_specs {
             let id = compiled.compute.tables.get(name).ok_or_else(|| format!("missing table {name}"))?;
             let table = &mut compiled.compute.bundle.tables[id.0 as usize];
             let len = rows.saturating_mul(u64::from(stride));
@@ -156,7 +191,7 @@ impl Renderer {
             }
             // Lowering snapshots storage binding ranges, so capacities must already be final.
             table.capacity = u32::try_from(rows).map_err(|_| format!("{name} exceeds u32 capacity"))?;
-            if name == "PbrHistory" { continue; }
+            if matches!(name, "PbrHistory" | "PbrRtHistory") { continue; }
             table.lifetime = TableLifetime::External;
             table.initial = Box::new([]);
             let usage = gpu::BufferUsages::STORAGE | gpu::BufferUsages::COPY_DST;
@@ -170,19 +205,35 @@ impl Renderer {
             };
             buffers.insert(name, (table.format, Arc::new(buffer)));
         }
+        let tlas_format = if rt {
+            let id = compiled.compute.tables.get("SceneTlas").ok_or("missing table SceneTlas")?;
+            let table = &mut compiled.compute.bundle.tables[id.0 as usize];
+            table.lifetime = TableLifetime::External;
+            table.initial = Box::new([]);
+            Some(table.format)
+        } else {
+            None
+        };
         let frame = Arc::clone(&buffers["PbrFrame"].1);
         let draws = Arc::clone(&buffers["PbrDraws"].1);
         let corners = Arc::clone(&buffers["PbrCorners"].1);
+        let source_bytes = pack.corners_bytes();
+        // Retain an immutable unculled copy of opaque corners at rt_corner_base for RT hit lookup.
+        if rt && opaque > 0 {
+            gpu.queue.write_buffer(&corners, u64::from(rt_corner_base) * 8, &source_bytes[..opaque as usize * 8]);
+        }
         let source = gpu.device.create_buffer_init(&gpu::util::BufferInitDescriptor {
-            label: Some("unculled corners"), contents: &pack.corners_bytes(), usage: gpu::BufferUsages::COPY_SRC,
+            label: Some("unculled corners"), contents: &source_bytes, usage: gpu::BufferUsages::COPY_SRC,
         });
         let mut bundle = bundle::lower(&program, &compiled, size.into(),
             |_, _| vec![0; loft_passes::program::abi::FRAME_BYTES as usize])?;
         let base = (bundle.struct_layouts.len() - compiled.compute.bundle.struct_layouts.len()) as u32;
         let args = draw_ranges(&mut bundle, shadow_side)?;
         let queries_per_frame = 2 * bundle.passes.len() as u32;
+        let mut features = GpuFeatures::empty();
+        features.set(GpuFeatures::RAY_QUERY, gpu.device.features().contains(gpu::Features::EXPERIMENTAL_RAY_QUERY));
         let mut runner = Runner::attach(Arc::new(gpu.device.clone()), Arc::new(gpu.queue.clone()),
-            HostCaps { depth_convention: DepthConvention::StandardZeroToOne, msaa_samples: 1, features: GpuFeatures::empty() });
+            HostCaps { depth_convention: DepthConvention::StandardZeroToOne, msaa_samples: 1, features });
         let target = gpu.device.create_texture(&gpu::TextureDescriptor {
             label: Some("VIR output"), size: gpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
             mip_level_count: 1, sample_count: 1, dimension: gpu::TextureDimension::D2, format: loft_native::COLOR,
@@ -196,12 +247,23 @@ impl Renderer {
                 .ok_or("missing lowered PBR table")?;
             runner.bind_external_buffer(id, table.id, buffer).map_err(runner_error)?;
         }
+        let ray = if let (Some((mut ray, tlas)), Some(format)) = (ray_pair, tlas_format) {
+            let ElemFormat::Struct(index) = format else { return Err("expected SceneTlas row struct".into()) };
+            let table = bundle.tables.iter().find(|t| t.format == ElemFormat::Struct(base + index))
+                .ok_or("missing lowered SceneTlas table")?;
+            ray.table = table.id;
+            runner.bind_external_tlas(id, ray.table, tlas).map_err(runner_error)?;
+            Some(ray)
+        } else {
+            None
+        };
         runner.prepare_frame(id, &view).map_err(runner_error)?;
         if let Some(e) = pollster::block_on(scope.pop()) { return Err(e.to_string()); }
         gpu.queue.submit([]);
         gpu.device.poll(gpu::PollType::wait_indefinitely()).map_err(|e| e.to_string())?;
         Ok(Self { gpu, queries_per_frame, runner, id, args, size, shadow_side, target, view, frame, draws,
-            corners, source, pack, car, ray, groups, resident: Default::default(), scratch: vec![], previous: None })
+            corners, source, pack, car, ray, groups, resident: Default::default(), scratch: vec![],
+            previous: None, history_epoch: 0 })
     }
 
     pub fn frame(&mut self, shot: &Shot, car: Pose, i: u32, timing: FrameOptions<'_>)
@@ -232,11 +294,16 @@ impl Renderer {
         }
         let bytes = args.map(|row| row.map(u32::to_le_bytes));
         self.runner.write_table_bytes(self.id, self.args, 0, bytes.as_flattened().as_flattened()).map_err(runner_error)?;
-        self.gpu.queue.write_buffer(&self.frame, 0, &shot.frame_bytes(projection, self.previous, i, ends));
+        let discontinuous = self.previous.is_none_or(|(_, prev_i)| i != prev_i.saturating_add(1));
+        if discontinuous {
+            self.history_epoch = self.history_epoch.wrapping_add(1).max(1);
+        }
+        let prev_frame = if discontinuous { None } else { self.previous };
+        self.gpu.queue.write_buffer(&self.frame, 0, &shot.frame_bytes(projection, prev_frame, i, ends, self.history_epoch));
         let offset = self.car.first as u64 * size_of::<PackedDraw>() as u64;
-        let bytes = self.car.update(&mut self.pack, car, self.previous.is_none());
+        let bytes = self.car.update(&mut self.pack, car, discontinuous);
         self.gpu.queue.write_buffer(&self.draws, offset, bytes);
-        if let Some(ray) = &mut self.ray { ray.update(&self.gpu.device, &mut enc, &self.pack.draws)?; }
+        if let Some(ray) = &self.ray { ray.update(&mut self.runner, self.id, &mut enc, &self.pack.draws)?; }
         let record = self.runner.encode_frame(self.id, &mut enc, &self.view, f64::from(i) / f64::from(shot.fps), timing)
             .map_err(runner_error)?;
         self.previous = Some((vp, i));

@@ -52,9 +52,9 @@ impl Section {
             Self::Engines => group("engines") || group("schedules") || group("integrators"),
             Self::Motion => group("motion") || path == Path::new("engines/act.loft")
                 || path == Path::new("engines/roam.loft"),
-            Self::Styles => group("styles") || group("materials") || group("post"),
+            Self::Styles => group("styles") || group("materials") || group("post") || group("noise"),
             Self::Passes => matches!(item, Item::Schedule(_) | Item::Kernel(_)),
-            Self::Pbr => path == Path::new("engines/raster_pbr.loft") || group("lighting") || group("materials"),
+            Self::Pbr => path == Path::new("engines/raster_pbr.loft") || group("lighting") || group("materials") || group("noise"),
             Self::Geometry => group("geometry") || group("foliage") || group("sdf"),
             Self::Sculpt => group("sculpt"),
             Self::Cull => group("cull") || path == Path::new("engines/raster_pbr.loft"),

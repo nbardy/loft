@@ -1,0 +1,110 @@
+# Domain-warped 3D noise patterns and tangent-projected procedural bump maps.
+use stdlib::noise::value::{vnoise, fractal3}
+use stdlib::noise::cellular::{facet_site}
+
+# Project a 3D heightfield gradient `g` onto the surface tangent plane of `n` so normal perturbation
+# adds crisp surface relief without flipping normals or skewing grazing reflections.
+pub fn tangent_tilt(g: rgb, n: rgb, strength: f) -> rgb {
+  let t = g - n * dot(g, n)
+  let mag = length(t)
+  let clamped = t * (clamp(mag * strength, -0.85, 0.85) / max(mag, 1e-6))
+  -clamped
+}
+
+# Classic 3D domain warp: displaces `p` by a smooth low-frequency vector noise field.
+pub fn warp3(p: v3, freq: f, amp: f) -> v3 {
+  let q = p * freq
+  let wx = vnoise(q + [3.1, 1.7, 5.3]) - 0.5
+  let wy = vnoise(q + [17.4, 9.2, 2.8]) - 0.5
+  let wz = vnoise(q + [7.9, 23.1, 13.7]) - 0.5
+  p + [wx, wy, wz] * amp
+}
+
+# Domain-warped 4-octave 3D fBM in [0, 1] for weathered stone, ash, fabric folds, and organic mottling.
+# context Domain-warped 4-octave 3D fBM noise in [0, 1].
+pub fn warped_fbm(p: v3, scale: f, warp_amp: f) -> f {
+  let w = warp3(p * scale, 0.55, warp_amp)
+  fractal3(w, 4u, 2.08, 0.52)
+}
+
+# Heavy woven wool cloth heightfield in [0, 1]: warp/weft thread weave + domain-warped micro-creases.
+pub fn cloth_height(p: v3, weave_freq: f) -> f {
+  let w = warp3(p, 3.5, 0.045)
+  let u = w.x * weave_freq + w.z * (weave_freq * 0.65)
+  let v = w.y * weave_freq
+  let threads = clamp((0.5 * sin(u) * sin(v) + 0.25 * cos(u * 2.0) + 0.25 * cos(v * 2.0) + 1.0) / 1.5, 0.0, 1.0)
+  let folds = fractal3(warp3(p * 4.5, 0.8, 0.65), 3u, 2.1, 0.52)
+  0.34 * threads + 0.66 * folds
+}
+
+# Tangent normal tilt + height (`v4(tilt.x, tilt.y, tilt.z, height)`) for woven dark-fantasy cloth.
+# context Woven cloth bump (xyz tilt, w height in [0, 1]).
+pub fn cloth_bump(p: v3, n: rgb, weave_freq: f, strength: f) -> v4 {
+  let e = 0.0028
+  let h0 = cloth_height(p, weave_freq)
+  let gx = (cloth_height(p + [e, 0.0, 0.0], weave_freq) - h0) / e
+  let gy = (cloth_height(p + [0.0, e, 0.0], weave_freq) - h0) / e
+  let gz = (cloth_height(p + [0.0, 0.0, e], weave_freq) - h0) / e
+  let tilt = tangent_tilt([gx, gy, gz], n, strength)
+  v4(tilt, h0)
+}
+
+# Directional avian feather barbs & overlapping shingle relief stretched along `flow` (e.g. skull -> crown).
+pub fn feather_height(p: v3, flow: rgb, scale: f) -> f {
+  let f = normalize(flow + rgb(1e-6))
+  let along = dot(p, f)
+  let across = p - f * along
+  # Stretch coordinates along the feather axis so barbs & overlapping quills read anisotropically.
+  let aniso = across * (scale * 2.4) + f * (along * scale * 0.45)
+  let w = warp3(aniso, 0.5, 0.55)
+  let barbs = fractal3(w, 3u, 2.15, 0.50)
+  let shingles = 0.5 + 0.5 * sin(along * scale * 0.95 + barbs * 4.2)
+  0.65 * barbs + 0.35 * shingles
+}
+
+# Tangent normal tilt + height for avian plumage & feather-mantle relief.
+# context Directional feather barb bump (xyz tilt, w height in [0, 1]).
+pub fn feather_bump(p: v3, flow: rgb, n: rgb, scale: f, strength: f) -> v4 {
+  let e = 0.0022
+  let h0 = feather_height(p, flow, scale)
+  let gx = (feather_height(p + [e, 0.0, 0.0], flow, scale) - h0) / e
+  let gy = (feather_height(p + [0.0, e, 0.0], flow, scale) - h0) / e
+  let gz = (feather_height(p + [0.0, 0.0, e], flow, scale) - h0) / e
+  let tilt = tangent_tilt([gx, gy, gz], n, strength)
+  v4(tilt, h0)
+}
+
+# Fractured chiseled basalt heightfield: cellular crack network + domain-warped rock grain.
+pub fn stone_height(p: v3, scale: f) -> f {
+  let w = warp3(p * scale, 0.65, 0.42)
+  let cell = facet_site(w * 0.95)
+  let crack = smoothstep(0.02, 0.14, cell.w)
+  let grain = fractal3(w * 2.4, 4u, 2.12, 0.54)
+  0.38 * crack + 0.62 * grain
+}
+
+# Tangent normal tilt + crack/grain height for weathered basalt masonry and ruins.
+# context Fractured stone bump (xyz tilt, w height in [0, 1]).
+pub fn stone_bump(p: v3, n: rgb, scale: f, strength: f) -> v4 {
+  let e = max(0.014 / max(scale, 0.25), 1e-4)
+  let h0 = stone_height(p, scale)
+  let gx = (stone_height(p + [e, 0.0, 0.0], scale) - h0) / e
+  let gy = (stone_height(p + [0.0, e, 0.0], scale) - h0) / e
+  let gz = (stone_height(p + [0.0, 0.0, e], scale) - h0) / e
+  let tilt = tangent_tilt([gx, gy, gz], n, strength)
+  v4(tilt, h0)
+}
+
+# Hammered forged metal dents (wrought iron & tarnished antique gold) via 3D Worley cell basins.
+# context Hammered metal dent bump (xyz tilt, w height in [0, 1]).
+pub fn hammered_bump(p: v3, n: rgb, pitch: f, strength: f) -> v4 {
+  let inv_pitch = 1.0 / max(pitch, 1e-5)
+  let q = p * inv_pitch
+  let g = facet_site(q)
+  let d = q - g.xyz
+  let r = length(d)
+  let dimple = smoothstep(0.08, 0.52, r)
+  let dent_tilt = tangent_tilt(d, n, strength * (1.0 - smoothstep(0.35, 0.58, r)))
+  let micro = fractal3(p * (2.5 * inv_pitch), 3u, 2.0, 0.5)
+  v4(dent_tilt, 0.65 * dimple + 0.35 * micro)
+}

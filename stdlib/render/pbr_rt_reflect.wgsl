@@ -243,7 +243,7 @@ fn hit_uv(tri: HitTriangle) -> vec2f {
         tri.c.normal_yz_uv.zw * tri.weights.z;
 }
 
-fn hit_radiance(hit: RayIntersection, origin: vec3f, sun_dir: vec3f) -> vec3f {
+fn hit_radiance(hit: RayIntersection, origin: vec3f, sun_dir: vec3f, mirror: bool) -> vec3f {
     let tri = hit_triangle(hit);
     let w = tri.weights;
     let row = PbrDraws[hit.instance_custom_data];
@@ -254,7 +254,9 @@ fn hit_radiance(hit: RayIntersection, origin: vec3f, sun_dir: vec3f) -> vec3f {
     let v = unit_or(origin - world, vec3f(0, 1, 0));
     let normal = world_normal(draw.model, vec3f(pos_nx.w, nyz));
     let n = select(-normal, normal, dot(normal, v) >= 0.0);
-    let albedo = draw.base_color.rgb * albedo_texel(hit_uv(tri), 2u, row.albedo).rgb;
+    let dist = distance(origin, world);
+    let mip = select(2u, min(u32(floor(log2(max(1.0, dist * 0.25)))), 3u), mirror);
+    let albedo = draw.base_color.rgb * albedo_texel(hit_uv(tri), mip, row.albedo).rgb;
     let f = PbrFrame[0].uniforms;
     let metal = draw.pbr_params.y;
     let diffuse = albedo * (1.0 - metal) / PI;
@@ -288,16 +290,21 @@ fn trace_half(id: vec3u) {
     let v = normalize(f.eye_time.xyz - world);
     let n = normalize(nr.xyz);
     let rough = mix(nr.w, min(nr.w, textureLoad(MotionVec, p, 0).w), smoothstep(0.0, 0.4, coat));
-    let seed = hash32(id.x + id.y * textureDimensions(RawReflection).x) ^
-        hash32(bitcast<u32>(f.eye_time.w) ^ PbrFrame[0].limits.w);
-    let xi = vec2f(vec2u(hash32(seed), hash32(seed ^ 0x9e3779b9u)) >> vec2u(8u)) / 16777216.0;
-    let glossy = ggx_direction(n, v, rough, xi);
-    let dir = select(reflect(-v, n), glossy, dot(n, glossy) > 0.0);
-    let origin = world + n * 0.015;
+    let mirror = rough <= 0.035;
+    var dir = reflect(-v, n);
+    if !mirror {
+        let seed = hash32(id.x + id.y * textureDimensions(RawReflection).x) ^
+            hash32(bitcast<u32>(f.eye_time.w) ^ PbrFrame[0].limits.w);
+        let xi = vec2f(vec2u(hash32(seed), hash32(seed ^ 0x9e3779b9u)) >> vec2u(8u)) / 16777216.0;
+        let glossy = ggx_direction(n, v, rough, xi);
+        dir = select(dir, glossy, dot(n, glossy) > 0.0);
+    }
+    let origin = world + n * select(0.015, 0.005, mirror);
+    let t_min = select(0.001, 0.002, mirror);
     var radiance = vec3f(0.0);
     let sun_dir = unit_or(f.sun_dir_intensity.xyz, vec3f(0, 1, 0));
     var query: ray_query;
-    rayQueryInitialize(&query, SceneTlas, RayDesc(0u, 0xffu, 0.001, 10000.0, origin, dir));
+    rayQueryInitialize(&query, SceneTlas, RayDesc(0u, 0xffu, t_min, 10000.0, origin, dir));
     while rayQueryProceed(&query) {
         let candidate = rayQueryGetCandidateIntersection(&query);
         if candidate.kind == RAY_QUERY_INTERSECTION_TRIANGLE {
@@ -310,7 +317,7 @@ fn trace_half(id: vec3u) {
     }
     let hit = rayQueryGetCommittedIntersection(&query);
     if hit.kind == RAY_QUERY_INTERSECTION_TRIANGLE {
-        radiance = hit_radiance(hit, origin, sun_dir);
+        radiance = hit_radiance(hit, origin, sun_dir, mirror);
     } else {
         // The sampled GGX direction already integrates the rough lobe over time.
         radiance = environment_radiance(dir, sun_dir, 0.0);
@@ -330,6 +337,11 @@ fn denoise_half(id: vec3u) {
     }
     let p = full_pixel(id.xy);
     let guide = textureLoad(GBufferNormal, p, 0);
+    // Crisp mirrors bypass spatial blur and temporal history blend to avoid motion ghosting.
+    if guide.w <= 0.035 {
+        textureStore(FilteredReflection, id.xy, center);
+        return;
+    }
     let n0 = normalize(guide.xyz);
     var sum = vec3f(0.0);
     var total = 0.0;

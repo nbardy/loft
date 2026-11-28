@@ -47,6 +47,11 @@ fn context_is_compact_and_every_loft_fence_checks() {
     let passes = stdout(run(root, &["context", "--section", "passes"]));
     assert!(passes.contains("pub schedule Realtime"));
     assert!(!passes.contains("pub fn sphere"));
+    let pbr = stdout(run(root, &["context", "--section", "pbr"]));
+    assert!(pbr.contains("pub lobe ggx_bump(albedo:rgb,rough:f,metal:f,tilt:rgb)\n"));
+    assert!(pbr.contains("pub fn cloth_bump("));
+    let styles = stdout(run(root, &["context", "--section", "styles"]));
+    assert!(styles.contains("pub fn cloth_bump("));
     let invalid = run(root, &["context", "--section", "unknown"]);
     assert_eq!(invalid.status.code(), Some(5));
 

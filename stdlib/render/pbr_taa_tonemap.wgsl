@@ -123,7 +123,10 @@ fn jitter_delta_pixels() -> vec2f {
     }
     let clamped = clamp(history.rgb / history.a, low, high);
     let speed = length(motion.xy * vec2f(size));
-    let weight = 0.92 * history.a * exp(-0.055 * speed) * (1.0 - 0.88 * clamp(now.a, 0.0, 1.0));
+    // Thresholded glass damping keeps TAA active through low-alpha cockpit windshields
+    // while suppressing ghosting on heavy exterior reflections.
+    let glass_damp = smoothstep(0.28, 0.72, clamp(now.a, 0.0, 1.0));
+    let weight = 0.92 * history.a * exp(-0.055 * speed) * (1.0 - 0.88 * glass_damp);
     return vec4f(mix(now.rgb, clamped, weight), log_depth);
 }
 
@@ -177,6 +180,11 @@ fn full_pixel(q: vec2u) -> vec2u {
     }
     let p = full_pixel(id.xy);
     let guide = textureLoad(GBufferNormal, p, 0);
+    // Crisp mirrors bypass 3x3 spatial blur and temporal history blend to eliminate motion ghosting.
+    if guide.w <= 0.035 {
+        textureStore(RtReflectColor, id.xy, center);
+        return;
+    }
     let n0 = normalize(guide.xyz);
     var sum = vec3f(0.0);
     var total = 0.0;

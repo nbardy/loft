@@ -120,3 +120,81 @@ pub lobe sheen(color: rgb, rough: f, n: rgb, v: rgb, l: rgb) {
   let vis = 0.25 / max(nl + nv - nl * nv, 1e-6)
   v4(color * (d * vis * nl), 1.0)
 }
+
+# Full Kulla-Conty GGX PBR evaluated on a bump-perturbed shading normal `normalize(n + tilt)`.
+# Keeps geometric horizon shadowing on `n` so grazing bump tilts never leak light through backsides.
+# context Kulla-Conty GGX PBR on bump-tilted normal with horizon shadowing.
+pub lobe ggx_bump(albedo: rgb, rough: f, metal: f, tilt: rgb, n: rgb, v: rgb, l: rgb) {
+  let m_raw = n + tilt
+  let m = m_raw / max(length(m_raw), 1e-5)
+  let nv = max(dot(m, v), 0.02)
+  let f0 = mix(rgb(0.04), albedo, metal)
+  let fv = fresnel(f0, nv)
+  let eo = ggx_energy(rough, nv)
+  let trans = 1.0 - eo.x * dot(fv, [0.2126, 0.7152, 0.0722])
+  let gn = dot(n, l)
+  if gn <= 0.0 {
+    return v4(rgb(0.0), trans)
+  }
+  let nl = max(dot(m, l), 0.0)
+  let horizon = smoothstep(0.0, 0.12, gn)
+  let vl = v + l
+  let vl2 = dot(vl, vl)
+  var spec = rgb(0.0)
+  if nl > 0.0 && vl2 > 1e-8 {
+    let h = vl / sqrt(max(vl2, 1e-8))
+    let f = fresnel(f0, max(dot(v, h), 0.0))
+    spec = ggx_reflect(clamp(dot(m, h), 0.0, 1.0), nv, nl, rough, f, (rgb(1.0) + 20.0 * f0) / 21.0, eo)
+  }
+  let diffuse = albedo * (1.0 - metal) * (rgb(1.0) - fv) * (0.318309886 * nl)
+  v4((diffuse + spec) * horizon, trans)
+}
+
+# Clearcoat evaluated on a bump-perturbed shading normal `normalize(n + tilt)`.
+# context Clearcoat GGX lobe on bump-tilted normal with horizon shadowing.
+pub lobe coat_bump(weight: f, rough: f, tilt: rgb, n: rgb, v: rgb, l: rgb) {
+  let m_raw = n + tilt
+  let m = m_raw / max(length(m_raw), 1e-5)
+  let nv = max(dot(m, v), 0.02)
+  let eo = ggx_energy(rough, nv)
+  let fv = fresnel(rgb(0.04), nv).x
+  let trans = 1.0 - weight * eo.x * fv
+  let gn = dot(n, l)
+  if gn <= 0.0 {
+    return v4(rgb(0.0), trans)
+  }
+  let nl = dot(m, l)
+  let vl = v + l
+  let vl2 = dot(vl, vl)
+  var spec = rgb(0.0)
+  if nl > 0.0 && vl2 > 1e-8 {
+    let h = vl / sqrt(max(vl2, 1e-8))
+    let f = fresnel(rgb(0.04), max(dot(v, h), 0.0))
+    spec = ggx_reflect(clamp(dot(m, h), 0.0, 1.0), nv, nl, rough, f, rgb(1.8 / 21.0), eo)
+  }
+  v4(weight * spec * smoothstep(0.0, 0.12, gn), trans)
+}
+
+# Charlie velvet/cloth sheen evaluated on a bump-perturbed shading normal `normalize(n + tilt)`.
+# context Charlie cloth sheen on bump-tilted normal with horizon shadowing.
+pub lobe sheen_bump(color: rgb, rough: f, tilt: rgb, n: rgb, v: rgb, l: rgb) {
+  let m_raw = n + tilt
+  let m = m_raw / max(length(m_raw), 1e-5)
+  let nv = clamp(dot(m, v), 0.02, 1.0)
+  let inv_r = 1.0 / clamp(rough, 0.02, 1.0)
+  let gn = dot(n, l)
+  if gn <= 0.0 {
+    return v4(rgb(0.0), 1.0)
+  }
+  let nl = clamp(dot(m, l), 0.0, 1.0)
+  let vl = v + l
+  let vl2 = dot(vl, vl)
+  if nl <= 0.0 || vl2 <= 1e-8 {
+    return v4(rgb(0.0), 1.0)
+  }
+  let h = vl / sqrt(max(vl2, 1e-8))
+  let nh = clamp(dot(m, h), 0.0, 1.0)
+  let d = (2.0 + inv_r) * pow(max(1.0 - nh * nh, 0.0), 0.5 * inv_r) * 0.159154943
+  let vis = 0.25 / max(nl + nv - nl * nv, 1e-6)
+  v4(color * (d * vis * nl * smoothstep(0.0, 0.12, gn)), 1.0)
+}

@@ -38,10 +38,10 @@ with `dispatch(template, entry, invocation_count, hole: value)` and
 | --- | --- |
 | [engines/](engines/) | Render schedules such as Realtime, Woodblock, Reference and SpectralCaustic. Legacy gate scenes keep their paths for [engines/gates.json](../engines/gates.json), and Act and Roam retain compatibility exports here. |
 | [shapes/](shapes/) | Stock drawable kinds and reusable shape parts. |
-| [sdf/](sdf/) | Signed distance bounds, solids, marks and smooth composition. |
+| [sdf/](sdf/) | Signed distance bounds, solids (`sphere`, `capsule`, `round_box`, `round_cone`, `taper`, `bezier_taper`, `shell`, `plane_cut`), marks and smooth composition. |
 | [geometry/](geometry/) | Analytic intersections, mesh assets, Surface Nets SDF-to-mesh baking (`mesh_bake.loft`), 8x8 octahedral impostors (`impostor.loft`), growth, shells, sweeps and layout. |
 | [foliage/](foliage/) | Procedural branching trees, smooth-union foliage crowns, two-sided subsurface leaf BSDFs and scatter instance rows (`trees.loft`). |
-| [materials/](materials/) | BSDF lobes (`bsdf.loft`), chitin recipes (`chitin.loft`) and automotive/road surface recipes (`automotive.loft`: clearcoat metallic, Fresnel glass, heated brake rotors, wet asphalt). |
+| [materials/](materials/) | BSDF lobes (`bsdf.loft`, including bump-mapped `ggx_bump`, `coat_bump`, `sheen_bump`), chitin recipes (`chitin.loft`) and automotive/road surface recipes (`automotive.loft`: clearcoat metallic, Fresnel glass, heated brake rotors, wet asphalt). |
 | [lighting/](lighting/) | Emitters, world queries, two-cascade shadow projection and rotated Vogel PCF sampling ([csm.loft](lighting/csm.loft)). |
 | [sculpt/](sculpt/) | Sparse residual bricks, replayable brush operators, live point stamps and trilinear Lipschitz certification. |
 | [integrators/](integrators/) | Direct lighting and ReSTIR reservoir sampling. |
@@ -49,7 +49,7 @@ with `dispatch(template, entry, invocation_count, hole: value)` and
 | [post/](post/) | Display transforms and paper grain. |
 | [styles/](styles/) | Shading and pigment recipes. |
 | [motion/](motion/) | Act and Roam, body plans, gait laws, solvers, springs and audits. |
-| [noise/](noise/) | Value and cellular noise. |
+| [noise/](noise/) | Value noise (`value.loft`), cellular noise (`cellular.loft`), and domain-warped 3D bump/pattern helpers (`pattern.loft`: `warped_fbm`, `cloth_bump`, `feather_bump`, `stone_bump`, `hammered_bump`). |
 | [math/](math/) | Sampling utilities. |
 | [physics/](physics/) | Particle simulation and sorting kernels. |
 | [frames/](frames/) | Transport along frames. |

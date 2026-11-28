@@ -762,21 +762,177 @@ def convert_zup_jsonl(
     return records
 
 
+def mat3_log(r: Mat3) -> Vec3:
+    """SO(3) logarithm -> rotation vector (axis * angle)."""
+    tr = max(-1.0, min(1.0, (r[0][0] + r[1][1] + r[2][2] - 1.0) * 0.5))
+    theta = math.acos(tr)
+    w = (r[2][1] - r[1][2], r[0][2] - r[2][0], r[1][0] - r[0][1])
+    if theta < 1e-8:
+        return v_scale(w, 0.5)
+    s = math.sin(theta)
+    if abs(s) < 1e-8:
+        diag = (r[0][0], r[1][1], r[2][2])
+        k = max(range(3), key=lambda idx: diag[idx])
+        axis_raw = (
+            r[0][k] + (1.0 if k == 0 else 0.0),
+            r[1][k] + (1.0 if k == 1 else 0.0),
+            r[2][k] + (1.0 if k == 2 else 0.0),
+        )
+        return v_scale(v_unit(axis_raw), theta)
+    return v_scale(w, 0.5 * theta / s)
+
+
+def mat3_exp(w: Vec3) -> Mat3:
+    """SO(3) exponential (Rodrigues) from rotation vector -> 3x3 rotation."""
+    theta = v_norm(w)
+    if theta < 1e-12:
+        return m_identity()
+    return m_rot_axis(w, theta)
+
+
+def m_slerp(r0: Mat3, r1: Mat3, alpha: float) -> Mat3:
+    """Geodesic SO(3) spherical linear interpolation between rotation matrices."""
+    if alpha <= 0.0:
+        return r0
+    if alpha >= 1.0:
+        return r1
+    return m_mul(r0, mat3_exp(v_scale(mat3_log(m_mul(m_transpose(r0), r1)), alpha)))
+
+
+def mat3_from_col_major_mat4(m: list[float]) -> Mat3:
+    return (
+        (float(m[0]), float(m[4]), float(m[8])),
+        (float(m[1]), float(m[5]), float(m[9])),
+        (float(m[2]), float(m[6]), float(m[10])),
+    )
+
+
+def extract_ypr_from_loft(r_loft: Mat3) -> tuple[float, float, float]:
+    """Invert R_loft == R_y(yaw) @ R_z(pitch) @ R_x(roll)."""
+    yaw = math.atan2(-r_loft[2][0], r_loft[0][0])
+    s_pitch = max(-1.0, min(1.0, r_loft[1][0]))
+    pitch = math.asin(s_pitch)
+    roll = math.atan2(-r_loft[1][2], r_loft[1][1])
+    return (yaw, pitch, roll)
+
+
+def _lerp_float(a: float, b: float, alpha: float) -> float:
+    return (1.0 - alpha) * a + alpha * b
+
+
+def _lerp_scalar_or_list(a: Any, b: Any, alpha: float, digits: int) -> Any:
+    if isinstance(a, list) and isinstance(b, list):
+        return [round(_lerp_float(float(x), float(y), alpha), digits) for x, y in zip(a, b)]
+    return round(_lerp_float(float(a), float(b), alpha), digits)
+
+
+def _interp_record(r0: dict[str, Any], r1: dict[str, Any], tk: float, alpha: float) -> dict[str, Any]:
+    if alpha <= 0.0:
+        out = dict(r0)
+        out["t"] = round(tk, 6)
+        return out
+    if alpha >= 1.0:
+        out = dict(r1)
+        out["t"] = round(tk, 6)
+        return out
+
+    x = _lerp_float(float(r0["x"]), float(r1["x"]), alpha)
+    y = _lerp_float(float(r0["y"]), float(r1["y"]), alpha)
+    z = _lerp_float(float(r0["z"]), float(r1["z"]), alpha)
+
+    rot0 = m_mul(m_rot_y(float(r0["yaw"])), m_mul(m_rot_z(float(r0["pitch"])), m_rot_x(float(r0["roll"]))))
+    rot1 = m_mul(m_rot_y(float(r1["yaw"])), m_mul(m_rot_z(float(r1["pitch"])), m_rot_x(float(r1["roll"]))))
+    rot_i = m_slerp(rot0, rot1, alpha)
+    yaw, pitch, roll = extract_ypr_from_loft(rot_i)
+
+    rec: dict[str, Any] = {
+        "t": round(tk, 6),
+        "x": round(x, 6),
+        "y": round(y, 6),
+        "z": round(z, 6),
+        "yaw": round(yaw, 6),
+        "pitch": round(pitch, 6),
+        "roll": round(roll, 6),
+        "steer": _lerp_scalar_or_list(r0["steer"], r1["steer"], alpha, 6),
+        "wheel_spin": _lerp_scalar_or_list(r0["wheel_spin"], r1["wheel_spin"], alpha, 6),
+    }
+
+    for key in ("heave", "susp_roll", "susp_pitch"):
+        if key in r0 and key in r1:
+            rec[key] = round(_lerp_float(float(r0[key]), float(r1[key]), alpha), 6)
+
+    if "chassis_matrix" in r0 and "chassis_matrix" in r1:
+        rc0 = mat3_from_col_major_mat4(r0["chassis_matrix"])
+        rc1 = mat3_from_col_major_mat4(r1["chassis_matrix"])
+        rc = m_slerp(rc0, rc1, alpha)
+        rec["chassis_matrix"] = [round(v, 7) for v in mat4_col_major(rc, (x, y, z))]
+
+    if "wheels" in r0 and "wheels" in r1:
+        wheels_out: dict[str, Any] = {}
+        for name, w0 in r0["wheels"].items():
+            w1 = r1["wheels"][name]
+            pos = (
+                _lerp_float(float(w0["pos"][0]), float(w1["pos"][0]), alpha),
+                _lerp_float(float(w0["pos"][1]), float(w1["pos"][1]), alpha),
+                _lerp_float(float(w0["pos"][2]), float(w1["pos"][2]), alpha),
+            )
+            rw = m_slerp(
+                mat3_from_col_major_mat4(w0["matrix"]),
+                mat3_from_col_major_mat4(w1["matrix"]),
+                alpha,
+            )
+            w_entry: dict[str, Any] = {
+                "pos": [round(pos[0], 6), round(pos[1], 6), round(pos[2], 6)],
+                "matrix": [round(v, 7) for v in mat4_col_major(rw, pos)],
+                "steer": round(_lerp_float(float(w0["steer"]), float(w1["steer"]), alpha), 6),
+                "camber": round(_lerp_float(float(w0["camber"]), float(w1["camber"]), alpha), 6),
+                "spin": round(_lerp_float(float(w0["spin"]), float(w1["spin"]), alpha), 6),
+                "heave": round(_lerp_float(float(w0["heave"]), float(w1["heave"]), alpha), 6),
+            }
+            if "load_n" in w0 and "load_n" in w1:
+                w_entry["load_n"] = round(_lerp_float(float(w0["load_n"]), float(w1["load_n"]), alpha), 2)
+            wheels_out[name] = w_entry
+        rec["wheels"] = wheels_out
+
+    for key in ("station_m", "speed_m_s"):
+        if key in r0 and key in r1:
+            rec[key] = round(_lerp_float(float(r0[key]), float(r1[key]), alpha), 4)
+
+    if "controls" in r0 and "controls" in r1:
+        c0, c1 = r0["controls"], r1["controls"]
+        rec["controls"] = {
+            k: round(_lerp_float(float(c0[k]), float(c1[k]), alpha), 6)
+            for k in c0
+            if k in c1
+        }
+
+    return rec
+
+
 def downsample(records: list[dict[str, Any]], stride: int, fps: float | None) -> list[dict[str, Any]]:
     if stride > 1:
         records = records[::stride]
     if fps is not None and fps > 0.0 and len(records) >= 2:
-        period = 1.0 / fps
-        kept = [records[0]]
-        next_t = records[0]["t"] + period
-        for rec in records[1:]:
-            if rec["t"] + 1e-9 >= next_t:
-                kept.append(rec)
-                while next_t <= rec["t"] + 1e-9:
-                    next_t += period
-        if kept[-1] is not records[-1]:
-            kept.append(records[-1])
-        records = kept
+        t0 = float(records[0]["t"])
+        t_end = float(records[-1]["t"])
+        span = t_end - t0
+        if span > 0.0:
+            n_frames = int(math.floor(span * fps + 1e-9)) + 1
+            resampled: list[dict[str, Any]] = []
+            idx = 0
+            last_idx = len(records) - 2
+            for k in range(n_frames):
+                tk = t0 + k / fps
+                while idx < last_idx and float(records[idx + 1]["t"]) < tk:
+                    idx += 1
+                r0 = records[idx]
+                r1 = records[idx + 1]
+                ta = float(r0["t"])
+                tb = float(r1["t"])
+                dt = tb - ta
+                alpha = 0.0 if dt <= 1e-12 else max(0.0, min(1.0, (tk - ta) / dt))
+                resampled.append(_interp_record(r0, r1, tk, alpha))
+            records = resampled
     return records
 
 
@@ -893,7 +1049,7 @@ def main() -> int:
     origin: Vec3 = (0.0, 0.0, 0.0)
     if args.vir_meta is not None:
         meta = json.loads(args.vir_meta.read_text(encoding="utf-8"))
-        o = meta.get("origin", [0.0, 0.0, 0.0])
+        o = meta.get("origin") or meta.get("origin_source_xyz_m") or [0.0, 0.0, 0.0]
         origin = (float(o[0]), float(o[1]), float(o[2]))
     if args.origin is not None:
         parts = [float(x.strip()) for x in args.origin.split(",")]

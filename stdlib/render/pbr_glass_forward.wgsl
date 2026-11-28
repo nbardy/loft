@@ -272,24 +272,29 @@ fn project_glass(v: VertexInput, draw_index: u32) -> GlassVertex {
     // Air-to-glass reflectance for IOR 1.52 (0.04258 at normal incidence).
     let ratio = (1.52 - 1.0) / (1.52 + 1.0);
     let f0 = vec3f(ratio * ratio);
-    let fresnel = schlick(nv, f0).x;
+    let fresnel_raw = schlick(nv, f0).x;
+    // Looking out from inside a cockpit: cap grazing Fresnel, suppress unshadowed sun glare,
+    // attenuate fallback sky and interior SSR bounce, and halve tint absorption for clarity.
+    let fresnel = select(min(fresnel_raw, 0.22), fresnel_raw, front);
     let refl = reflect(-v, n);
     let hit = march_reflection(g.world + n * 0.035, refl, roughness);
-    var reflected = sky_reflection(refl, sun_dir, roughness);
+    var reflected = sky_reflection(refl, sun_dir, roughness) * select(0.15, 1.0, front);
     if hit.z > 0.0 {
         let p = to_pixel(hit.xy, textureDimensions(OpaqueColor));
-        reflected = mix(reflected, textureLoad(OpaqueColor, p, 0).rgb, hit.z);
+        let bounce = textureLoad(OpaqueColor, p, 0).rgb * select(0.35, 1.0, front);
+        reflected = mix(reflected, bounce, hit.z);
     }
     let nl = max(dot(n, sun_dir), 0.0);
     var sun = vec3f(0.0);
-    if nl > 0.0 && f.sun_dir_intensity.w > 0.0 {
+    if front && nl > 0.0 && f.sun_dir_intensity.w > 0.0 {
         let h = unit_or(v + sun_dir, n);
         // The finite sun disk broadens the otherwise subpixel GGX highlight.
         let spec = schlick(dot(v, h), f0) *
             ggx(nv, nl, clamp(dot(n, h), 0.0, 1.0), max(roughness, 0.055));
         sun = f.sun_color_wetness.rgb * f.sun_dir_intensity.w * (nl * min(spec, vec3f(16.0)));
     }
-    let absorption = (1.0 - fresnel) * clamp(draw.base_color.a, 0.0, 0.8);
+    let tint_alpha = clamp(draw.base_color.a, 0.0, 0.8) * select(0.5, 1.0, front);
+    let absorption = (1.0 - fresnel) * tint_alpha;
     let alpha = fresnel + absorption;
     let background = textureLoad(OpaqueColor, pixel, 0).rgb;
     let transmitted = absorption * background * draw.base_color.rgb;
