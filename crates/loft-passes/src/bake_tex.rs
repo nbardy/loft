@@ -1,11 +1,9 @@
 //! Texture declarations lower into an ordinary compute pass and an optional mip pass.
-use loft_ir::{DispatchExtent, ModuleId, PassBinding, PassDecl, PassId, PassRun, QueueClass, TableId};
-
-pub use loft_parse::ast::TexDim;
-pub use loft_emit::bake_tex::Clock;
-use loft_parse::ast::BakeDecl;
 use crate::Prog;
-use loft_ir::execution::ImageStorage;
+pub use loft_emit::bake_tex::Clock;
+use loft_ir::{BindAccess, DispatchExtent, ModuleId, PassBinding, PassDecl, PassId, PassRun, QueueClass, TableId, execution::ImageStorage};
+pub use loft_parse::ast::TexDim;
+use loft_parse::ast::BakeDecl;
 use naga::StorageFormat;
 
 const FORMATS: [(&str, StorageFormat, ImageStorage); 5] = [
@@ -20,53 +18,40 @@ const FORMATS: [(&str, StorageFormat, ImageStorage); 5] = [
 pub struct Bake {
     pub name: String,
     pub dim: TexDim,
-    pub format: naga::StorageFormat,
+    pub format: StorageFormat,
     pub clock: Clock,
     pub mips: bool,
     pub module: usize,
-    /// Rows produced by one shader invocation.
     pub rows_per_invocation: u32,
 }
 
 pub(crate) fn bake_module(p: &Prog, types: &[loft_parse::ast::Ty], decl: &BakeDecl, module: usize) -> loft_ir::Res<(Bake, String)> {
-    let (_, format, _) = FORMATS.into_iter().find(|(name, _, _)| *name == decl.format.name)
-        .expect("parser checks the bake format");
+    let (_, format, _) = FORMATS.into_iter().find(|(n, _, _)| *n == decl.format.name).expect("parser checks the bake format");
     let (clock, rows_per_invocation, wgsl) = loft_emit::emit::bake_module(p, types, decl)?;
-    let bake = Bake { name: decl.texel.name.name.clone(), dim: decl.dim, format, clock, mips: decl.mips, module, rows_per_invocation };
-    Ok((bake, wgsl))
+    Ok((Bake { name: decl.texel.name.name.clone(), dim: decl.dim, format, clock, mips: decl.mips, module, rows_per_invocation }, wgsl))
 }
 
 impl Bake {
-    pub fn size(&self) -> [u32; 3] {
-        loft_emit::bake_tex::size(self.dim)
-    }
-
-    pub fn workgroup(&self) -> [u32; 3] {
-        loft_emit::bake_tex::workgroup(self.dim)
-    }
+    pub fn size(&self) -> [u32; 3] { loft_emit::bake_tex::size(self.dim) }
+    pub fn workgroup(&self) -> [u32; 3] { loft_emit::bake_tex::workgroup(self.dim) }
 
     pub fn mip_count(&self) -> u32 {
-        let [w, h, d] = self.size();
         if !self.mips { return 1; }
-        let side = match self.dim {
-            TexDim::D2(..) | TexDim::Cube(_) => w.max(h),
-            TexDim::D3(..) => w.max(h).max(d),
-        };
+        let [w, h, d] = self.size();
+        let side = match self.dim { TexDim::D2(..) | TexDim::Cube(_) => w.max(h), TexDim::D3(..) => w.max(h).max(d) };
         u32::BITS - side.leading_zeros()
     }
 
     pub(crate) fn storage(&self) -> Result<ImageStorage, String> {
-        FORMATS.into_iter().find(|(_, format, _)| *format == self.format).map(|(_, _, storage)| storage)
-            .ok_or_else(|| "unsupported bake image format".into())
+        FORMATS.into_iter().find(|(_, f, _)| *f == self.format).map(|(_, _, s)| s).ok_or_else(|| "unsupported bake image format".into())
     }
 
     pub fn passes(&self, table: TableId, first: PassId) -> Vec<PassDecl> {
-        let size = self.size();
-        let mut group = self.workgroup();
+        let (size, mut group) = (self.size(), self.workgroup());
         group[1] *= self.rows_per_invocation;
         let mut passes = vec![PassDecl {
             id: first, wave: 0, queue: QueueClass::Graphics,
-            bindings: Box::new([PassBinding { group: 3, slot: 0, resource: table, access: loft_ir::BindAccess::StorageTex }]),
+            bindings: Box::new([PassBinding { group: 3, slot: 0, resource: table, access: BindAccess::StorageTex }]),
             run: PassRun::Compute {
                 module: ModuleId(self.module as u32), entry: "bake".into(),
                 dispatch: DispatchExtent::Fixed(std::array::from_fn(|i| size[i].div_ceil(group[i]))),
