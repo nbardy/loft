@@ -135,6 +135,29 @@ impl FnBuilder {
 
     pub fn store(&mut self, pointer: E, value: E) { self.push_stmt(S::Store { pointer, value }); }
 
+    pub fn image_load(
+        &mut self, image: E, coordinate: E, array_index: Option<E>, sample: Option<E>, level: Option<E>,
+    ) -> E {
+        self.push_expr(X::ImageLoad { image, coordinate, array_index, sample, level })
+    }
+
+    pub fn image_query(&mut self, image: E, query: naga::ImageQuery) -> E {
+        self.push_expr(X::ImageQuery { image, query })
+    }
+
+    pub fn image_sample(
+        &mut self, image: E, sampler: E, coordinate: E, level: naga::SampleLevel,
+    ) -> E {
+        self.push_expr(X::ImageSample {
+            image, sampler, gather: None, coordinate, array_index: None, offset: None,
+            level, depth_ref: None, clamp_to_edge: false,
+        })
+    }
+
+    pub fn image_store(&mut self, image: E, coordinate: E, array_index: Option<E>, value: E) {
+        self.push_stmt(S::ImageStore { image, coordinate, array_index, value });
+    }
+
     pub fn math(&mut self, fun: MathFunction, arg: E, rest: &[E]) -> E {
         self.push_expr(X::Math { fun, arg, arg1: rest.first().copied(), arg2: rest.get(1).copied(), arg3: rest.get(2).copied() })
     }

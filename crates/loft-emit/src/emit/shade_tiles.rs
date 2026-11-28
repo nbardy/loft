@@ -5,13 +5,8 @@ use loft_ir::{Res, Span};
 use loft_parse::ast::Ty;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// `edges:` of `shade_tiles`: `none`, `taps` (four BVH rays per edge pixel) or `coverage` (analytic, no extra rays).
 #[derive(Clone, Copy)]
-pub enum Visibility {
-    Center,
-    SubpixelEdges,
-    Coverage,
-}
+pub enum Visibility { Center, SubpixelEdges, Coverage }
 
 #[derive(Clone, Copy)]
 pub enum Lighting<'a> {
@@ -19,12 +14,8 @@ pub enum Lighting<'a> {
     World { callback: &'a str, visibility: Visibility },
 }
 
-pub struct WorldSource {
-    source: String,
-    sampled_bakes: BTreeSet<String>,
-}
+pub struct WorldSource { source: String, sampled_bakes: BTreeSet<String> }
 
-// The tiled module shares query code with the screen module and reads its World data through the raster LUT binding.
 pub fn world_source(
     p: &Prog, types: &[Ty], kinds: &[KindTable], queries: &[KindModule],
     fixed: &BTreeMap<(String, String), String>, span: Span,
@@ -39,33 +30,29 @@ pub fn module<'p>(
     mut em: Emitter<'p, '_>, luts: &'p [LutRef], kind: &KindModule, world: &WorldSource,
     (callback, sky): (&str, &str), visibility: Visibility, primary_world: u32,
 ) -> String {
-    let p = em.p;
-    let (functions, constants) = reachable(p, &[], &[sky, callback]);
+    let (functions, constants) = reachable(em.p, &[], &[sky, callback]);
     let symbols = paths::declarations(&kind.queries);
     let functions = functions.into_iter().filter(|f| !symbols.contains(fn_symbol(&f.name.name).as_str())).collect::<Vec<_>>();
-    let constants = constants.into_iter().filter(|name| !symbols.contains(format!("loft_const_{name}").as_str())).collect();
+    let constants = constants.into_iter().filter(|n| !symbols.contains(format!("loft_const_{n}").as_str())).collect();
     em.luts = luts;
     em.library(&functions, &constants);
     em.sampled_bakes.extend(world.sampled_bakes.iter().cloned());
     em.sampled_textures();
     let head = format!("{}{}{}", kind.raster_prefix, kind.queries, kind.raster_bindings);
-    let callback = fn_symbol(callback);
-    let sky = fn_symbol(sky);
     let mut out = render_template(include_str!("../../../../stdlib/core/tiled_hit.wgsl"), &[
-        ("HEAD", &head), ("WORLD", &world.source), ("LIBRARY", &em.out), ("CALLBACK", &callback),
+        ("HEAD", &head), ("WORLD", &world.source), ("LIBRARY", &em.out), ("CALLBACK", &fn_symbol(callback)),
     ]);
     let (shade, alpha) = match visibility {
         Visibility::Center => (include_str!("../../../../stdlib/render/shade_world_center.wgsl").to_owned(), "1.0"),
         Visibility::SubpixelEdges => {
             out.push_str(NEIGHBORS);
             out += &render_template(include_str!("../../../../stdlib/render/shade_edges.wgsl"), &[
-                ("PRIMARY_WORLD", &primary_world.to_string()), ("SKY", &sky),
+                ("PRIMARY_WORLD", &primary_world.to_string()), ("SKY", &fn_symbol(sky)),
             ]);
             (include_str!("../../../../stdlib/render/shade_world_taps.wgsl").to_owned(), "1.0")
         }
         Visibility::Coverage => {
             out.push_str(NEIGHBORS);
-            // World queries resolve every row's field, including silhouette pairs from different kinds.
             out += &render_template(COVERAGE, &[
                 ("USABLE", "true"),
                 ("SETUP", "  let leaf = LoftLeafRef(key >> 24u, key & 0xffffffu);\n  let at = world_at(leaf);"),
@@ -80,9 +67,6 @@ pub fn module<'p>(
     out
 }
 
-/// `edges: coverage` on the `light:` path: a ray kind's module (it has its own `trace` field) also owns the halo
-/// pixels next to its rows and encodes coverage in the HDR alpha. It can resolve only rows of its own kind, so an
-/// occluder of another kind is left to that kind's own-silhouette side.
 pub(super) fn bsdf_coverage() -> String {
     let coverage = render_template(COVERAGE, &[
         ("USABLE", "(key >> 24u) == kp.kind_id"),
