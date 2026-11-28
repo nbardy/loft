@@ -1,0 +1,23 @@
+[package]
+name = "loft-tools"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Composable DAG data-manipulation, inspection, slicing, and multi-shot look-dev tooling for Loft."
+
+[[bin]]
+name = "loft-tools"
+path = "src/main.rs"
+
+[dependencies]
+blake3 = "1"
+loft-cli = { path = "../../crates/loft-cli" }
+loft-native = { path = "../../crates/loft-native" }
+loft-passes = { path = "../../crates/loft-passes" }
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+tempfile = "3"
+
+[lints]
+workspace = true

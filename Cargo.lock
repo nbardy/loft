@@ -636,6 +636,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "loft-tools"
+version = "0.9.0"
+dependencies = [
+ "blake3",
+ "loft-cli",
+ "loft-native",
+ "loft-passes",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "loft-verify"
 version = "0.9.0"
 dependencies = [
