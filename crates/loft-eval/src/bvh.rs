@@ -1,40 +1,24 @@
 //! World geometry acceleration. The frozen wire stores topology and row addresses;
 //! the caller supplies per-kind intersections and owns the row data.
-use loft_check::program::Instance;
 use loft_abi::{BvhNode, LeafRef};
+use loft_check::program::Instance;
 use std::collections::HashMap;
 
 mod arena;
 pub use arena::pack_world;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BvhError {
-    TooManyInstances,
-    InvalidBounds(LeafRef),
-    DuplicateInstance(LeafRef),
-    ChangedMembership,
-    InvalidRay,
-}
+pub enum BvhError { TooManyInstances, InvalidBounds(LeafRef), DuplicateInstance(LeafRef), ChangedMembership, InvalidRay }
 
 /// A ray with a unit direction and an inclusive, nonnegative interval in metres.
 #[derive(Clone, Copy, Debug)]
-pub struct Ray {
-    origin: [f32; 3],
-    direction: [f32; 3],
-    near: f32,
-    far: f32,
-}
+pub struct Ray { origin: [f32; 3], direction: [f32; 3], near: f32, far: f32 }
 
 impl Ray {
     pub fn new(origin: [f32; 3], direction: [f32; 3], near: f32, far: f32) -> Result<Self, BvhError> {
         let length = direction.into_iter().map(|x| x * x).sum::<f32>().sqrt();
-        if !origin.into_iter().all(f32::is_finite)
-            || !length.is_finite()
-            || (length - 1.0).abs() > 1e-5
-            || !near.is_finite()
-            || near < 0.0
-            || far.is_nan()
-            || far < near
+        if !origin.into_iter().all(f32::is_finite) || !length.is_finite() || (length - 1.0).abs() > 1e-5
+            || !near.is_finite() || near < 0.0 || far.is_nan() || far < near
         {
             return Err(BvhError::InvalidRay);
         }
@@ -50,11 +34,7 @@ impl Ray {
         let (mut near, mut far) = (self.near, self.far);
         for i in 0..3 {
             let (o, d) = (self.origin[i], self.direction[i]);
-            if d == 0.0 {
-                if o < lo[i] || o > hi[i] { return None; }
-                continue;
-            }
-            // Direct division also handles an origin on the slab with a subnormal direction.
+            if d == 0.0 { if o < lo[i] || o > hi[i] { return None; } continue; }
             let (a, b) = ((lo[i] - o) / d, (hi[i] - o) / d);
             near = near.max(a.min(b));
             far = far.min(a.max(b));
@@ -65,10 +45,7 @@ impl Ray {
 }
 
 #[derive(Default)]
-pub struct Bvh2 {
-    nodes: Vec<BvhNode>,
-    leaves: Vec<LeafRef>,
-}
+pub struct Bvh2 { nodes: Vec<BvhNode>, leaves: Vec<LeafRef> }
 
 impl Bvh2 {
     pub fn build(instances: &[Instance]) -> Result<Self, BvhError> {
@@ -108,13 +85,9 @@ impl Bvh2 {
         self.split(child + 1, right);
     }
 
-    /// Refit in reverse node order, accepting any input order. Failure leaves the
-    /// previous tree usable. Membership changes require a rebuild.
     pub fn refit(&mut self, instances: &[Instance]) -> Result<(), BvhError> {
         let index = index_instances(instances)?;
-        if index.len() != self.leaves.len()
-            || self.leaves.iter().any(|r| !index.contains_key(&(r.kind_id, r.row_id)))
-        {
+        if index.len() != self.leaves.len() || self.leaves.iter().any(|r| !index.contains_key(&(r.kind_id, r.row_id))) {
             return Err(BvhError::ChangedMembership);
         }
         for i in (0..self.nodes.len()).rev() {
@@ -129,21 +102,14 @@ impl Bvh2 {
                     union(acc, (item.lo, item.hi))
                 })
             };
-            self.nodes[i].lo = lo;
-            self.nodes[i].hi = hi;
+            (self.nodes[i].lo, self.nodes[i].hi) = (lo, hi);
         }
         Ok(())
     }
 
-    fn intersect<E>(
-        &self,
-        mut ray: Ray,
-        any_hit: bool,
-        mut intersect: impl FnMut(LeafRef, Ray) -> Result<Option<f32>, E>,
-    ) -> Result<Option<(LeafRef, f32)>, E> {
+    fn intersect<E>(&self, mut ray: Ray, any_hit: bool, mut intersect: impl FnMut(LeafRef, Ray) -> Result<Option<f32>, E>) -> Result<Option<(LeafRef, f32)>, E> {
         let Some(root) = self.nodes.first() else { return Ok(None); };
         let Some(span) = ray.clip(root.lo, root.hi) else { return Ok(None); };
-        // With four-row leaves, median splits of up to u32::MAX rows fit in 32 slots.
         let mut stack = [(0, 0.); 32];
         stack[0] = (0, span.near);
         let (mut depth, mut best) = (1, None);
@@ -157,14 +123,10 @@ impl Bvh2 {
                 match [first, first + 1].map(|j| ray.clip(self.nodes[j].lo, self.nodes[j].hi).map(|s| (j, s.near))) {
                     [Some(a), Some(b)] => {
                         let (near, far) = if a.1 <= b.1 { (a, b) } else { (b, a) };
-                        stack[depth] = far;
-                        stack[depth + 1] = near;
+                        (stack[depth], stack[depth + 1]) = (far, near);
                         depth += 2;
                     }
-                    [Some(child), None] | [None, Some(child)] => {
-                        stack[depth] = child;
-                        depth += 1;
-                    }
+                    [Some(child), None] | [None, Some(child)] => { stack[depth] = child; depth += 1; }
                     [None, None] => {}
                 }
                 continue;
@@ -186,7 +148,6 @@ impl Bvh2 {
     pub fn trace<E>(&self, ray: Ray, intersect: impl FnMut(LeafRef, Ray) -> Result<Option<f32>, E>) -> Result<Option<(LeafRef, f32)>, E> {
         self.intersect(ray, false, intersect)
     }
-
     pub fn occluded<E>(&self, ray: Ray, intersect: impl FnMut(LeafRef, Ray) -> Result<Option<f32>, E>) -> Result<bool, E> {
         self.intersect(ray, true, intersect).map(|hit| hit.is_some())
     }
@@ -200,9 +161,7 @@ fn index_instances(instances: &[Instance]) -> Result<HashMap<(u32, u32), &Instan
         if (0..3).any(|i| !item.lo[i].is_finite() || !item.hi[i].is_finite() || item.lo[i] > item.hi[i]) {
             return Err(BvhError::InvalidBounds(leaf_ref(item)));
         }
-        if index.insert((item.kind, item.row), item).is_some() {
-            return Err(BvhError::DuplicateInstance(leaf_ref(item)));
-        }
+        if index.insert((item.kind, item.row), item).is_some() { return Err(BvhError::DuplicateInstance(leaf_ref(item))); }
     }
     Ok(index)
 }
@@ -214,6 +173,4 @@ fn union((lo, hi): Bounds, (other_lo, other_hi): Bounds) -> Bounds {
     (std::array::from_fn(|i| lo[i].min(other_lo[i])), std::array::from_fn(|i| hi[i].max(other_hi[i])))
 }
 
-fn bounds(instances: &[Instance]) -> Bounds {
-    instances.iter().fold(EMPTY, |acc, item| union(acc, (item.lo, item.hi)))
-}
+fn bounds(instances: &[Instance]) -> Bounds { instances.iter().fold(EMPTY, |acc, item| union(acc, (item.lo, item.hi))) }

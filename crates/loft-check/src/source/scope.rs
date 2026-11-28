@@ -4,27 +4,29 @@ use loft_parse::ast::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Clone)]
-struct Decl {
-    key: String,
-    span: Span,
-    public: bool,
-}
+struct Decl { key: String, span: Span, public: bool }
 
 #[derive(Default)]
-struct Names {
-    values: BTreeMap<String, Decl>,
-    spaces: BTreeMap<String, Decl>,
-}
+struct Names { values: BTreeMap<String, Decl>, spaces: BTreeMap<String, Decl> }
 
-fn e011(span: Span, msg: impl Into<String>, fix: impl Into<String>) -> Diag {
-    Diag::new(Code::E011, span, msg, fix)
+fn e011(span: Span, msg: impl Into<String>, fix: impl Into<String>) -> Diag { Diag::new(Code::E011, span, msg, fix) }
+fn error(span: Span, name: &str) -> Diag { e011(span, format!("unresolved name `{name}`"), "import a public declaration or use a local name") }
+fn private(site: Span, name: &str, declaration: Span) -> Diag {
+    e011(site, format!("`{name}` is private"), "import a public declaration").note(declaration, "private declaration here")
+}
+fn shared_space(n: &str) -> bool { matches!(n, "World" | "Local") }
+
+fn key(path: &str, name: &str) -> String {
+    // Encode the portable lexical path, independently of DFS order or source text.
+    let path: String = path.as_bytes().iter().map(|b| format!("{b:02x}")).collect();
+    format!("loft_m_{path}_{name}")
 }
 
 impl Names {
+    fn table(&self, space: bool) -> &BTreeMap<String, Decl> { if space { &self.spaces } else { &self.values } }
     fn insert(&mut self, space: bool, name: &str, decl: Decl, site: Span) -> Res<()> {
         let table = if space { &mut self.spaces } else { &mut self.values };
         if let Some(previous) = table.get(name) {
-            // Two imports can name the same declaration through a diamond.
             if previous.span == decl.span { return Ok(()); }
             return Err(e011(site, format!("`{name}` is bound twice"), "select distinct names or use qualified imports")
                 .note(previous.span, "first declaration here")
@@ -33,18 +35,6 @@ impl Names {
         table.insert(name.into(), decl);
         Ok(())
     }
-}
-
-fn error(span: Span, name: &str) -> Diag {
-    e011(span, format!("unresolved name `{name}`"), "import a public declaration or use a local name")
-}
-
-fn shared_space(n: &str) -> bool { matches!(n, "World" | "Local") }
-
-fn key(path: &str, name: &str) -> String {
-    // Encode the portable lexical path, independently of DFS order or source text.
-    let path: String = path.as_bytes().iter().map(|b| format!("{b:02x}")).collect();
-    format!("loft_m_{path}_{name}")
 }
 
 struct Linker<'a> {
@@ -64,31 +54,21 @@ impl<'a> Linker<'a> {
             for item in &node.module.items {
                 if matches!(item, Item::Camera(_)) { continue; }
                 let space = matches!(item, Item::Space(_));
-                for n in item.declarations() {
-                    *stock_names.entry((space, n.name.as_str())).or_insert(0usize) += 1;
-                }
+                for n in item.declarations() { *stock_names.entry((space, n.name.as_str())).or_insert(0usize) += 1; }
             }
         }
         let (mut bare, mut bare_spaces) = (HashSet::new(), HashSet::new());
         for (id, node) in graph.nodes.iter().enumerate() {
             let mut scope = Names::default();
-            let path = &graph.sources.files[id].0;
-            let stock = graph.is_stdlib(id);
+            let (path, stock, root) = (&graph.sources.files[id].0, graph.is_stdlib(id), id == usize::from(graph.entry));
             for item in &node.module.items {
-                if matches!(item, Item::Camera(_))
-                    || matches!(item, Item::Schedule(s) if s.params.is_empty()) && id == usize::from(graph.entry)
-                {
-                    continue;
-                }
+                if matches!(item, Item::Camera(_)) || matches!(item, Item::Schedule(s) if s.params.is_empty()) && root { continue; }
                 let space = matches!(item, Item::Space(_));
                 for n in item.declarations() {
                     if space && shared_space(&n.name) { continue; }
-                    let internal = n.name.starts_with('#');
-                    let root = id == usize::from(graph.entry);
                     let count = stock_names.get(&(space, n.name.as_str())).copied().unwrap_or(0);
-                    // Keep the existing bare ABI for unique library names. Lexically
-                    // resolved imports still work when two stdlib modules share a name.
-                    let keep = internal || stock && count == 1 || root && count == 0;
+                    // Keep the existing bare ABI for unique library names.
+                    let keep = n.name.starts_with('#') || stock && count == 1 || root && count == 0;
                     let key = if keep { n.name.clone() } else { key(path, &n.name) };
                     if keep { (if space { &mut bare_spaces } else { &mut bare }).insert(n.name.clone()); }
                     scope.insert(space, &n.name, Decl { key, span: n.span, public: node.module.public.contains(&n.span) }, n.span)?;
@@ -98,9 +78,7 @@ impl<'a> Linker<'a> {
         }
         let stock_public = names.iter().enumerate()
             .filter(|(id, _)| graph.is_stdlib(*id))
-            .flat_map(|(_, scope)| scope.values.iter()
-                .filter(|(n, d)| d.public && d.key.as_str() == n.as_str())
-                .map(|(n, d)| (n.clone(), d.clone())))
+            .flat_map(|(_, scope)| scope.values.iter().filter(|(n, d)| d.public && d.key.as_str() == n.as_str()).map(|(n, d)| (n.clone(), d.clone())))
             .collect();
         Ok(Self { graph, names, bare, bare_spaces, stock_public })
     }
@@ -119,7 +97,7 @@ impl<'a> Linker<'a> {
         }
         let node = &self.graph.nodes[usize::from(id)];
         for (import, ids) in &node.imports {
-            let dependencies = ids.iter().map(|&id| &self.names[usize::from(id)]).collect::<Vec<_>>();
+            let dependencies: Vec<_> = ids.iter().map(|&id| &self.names[usize::from(id)]).collect();
             let last = import.path.last().expect("parsed nonempty import");
             match &import.binding {
                 ImportBinding::Module(alias) => {
@@ -128,15 +106,15 @@ impl<'a> Linker<'a> {
                         return Err(e011(name.span, format!("module alias `{}` is bound twice", name.name), "choose distinct module aliases")
                             .note(first, "first import here"));
                     }
-                    if import.path[0].name == "std" && dependencies_are_intrinsic(import) {
+                    if import.path[0].name == "std" && matches!(import.path[1].name.as_str(), "math" | "color" | "quant") {
                         scope.intrinsic_modules.insert(name.name.as_str(), import);
                     }
                     // Old engine selections exposed their authored renderer callbacks.
                     if import.path[0].name == "engines" {
                         for &dep in &scope.modules[name.name.as_str()].0 {
-                            for (name, d) in &dep.values {
-                                if d.public && !name.starts_with(char::is_uppercase) {
-                                    scope.imported.insert(false, name, d.clone(), import.span)?;
+                            for (n, d) in &dep.values {
+                                if d.public && !n.starts_with(char::is_uppercase) {
+                                    scope.imported.insert(false, n, d.clone(), import.span)?;
                                 }
                             }
                         }
@@ -147,8 +125,8 @@ impl<'a> Linker<'a> {
                     for n in selected {
                         let mut found = false;
                         for dep in &dependencies {
-                            for (space, table) in [(false, &dep.values), (true, &dep.spaces)] {
-                                if let Some(d) = table.get(&n.name) {
+                            for space in [false, true] {
+                                if let Some(d) = dep.table(space).get(&n.name) {
                                     if !d.public { return Err(private(n.span, &n.name, d.span)); }
                                     scope.imported.insert(space, &n.name, d.clone(), n.span)?;
                                     found = true;
@@ -156,18 +134,14 @@ impl<'a> Linker<'a> {
                             }
                         }
                         if found || intrinsic_alias(import, &n.name) { continue; }
-                        // Imported from the wrong stock module: the name is unique, so bind the one that exists.
                         if let Some(decl) = self.stock_public.get(&n.name) {
                             scope.imported.insert(false, &n.name, decl.clone(), n.span)?;
                             continue;
                         }
-                        // Models import builtins from the catalog module they resemble (`mix_bsdf` from bsdf).
                         if crate::check::builtin_names().any(|b| b == n.name) {
                             return Err(e011(n.span, format!("`{}` is a builtin, not a member of this module", n.name),
                                 "builtins are always in scope; remove it from the import list"));
                         }
-                        // Name the module that does export it: models file helpers under the catalog
-                        // heading they resemble (`capsule_chain` under sdf::solid, 3 of 45 fresh crabs).
                         if let Some(module) = exporter(&self.graph.root, &n.name) {
                             return Err(e011(n.span, format!("`{}` is not exported here; `{module}` exports it", n.name),
                                 format!("import it with `use {module}::{{{}}}`", n.name)));
@@ -177,8 +151,8 @@ impl<'a> Linker<'a> {
                 }
                 ImportBinding::Wildcard => {
                     for dep in dependencies {
-                        for (space, table) in [(false, &dep.values), (true, &dep.spaces)] {
-                            for (name, d) in table {
+                        for space in [false, true] {
+                            for (name, d) in dep.table(space) {
                                 if d.public { scope.imported.insert(space, name, d.clone(), import.span)?; }
                             }
                         }
@@ -186,11 +160,11 @@ impl<'a> Linker<'a> {
                 }
             }
         }
-        for (space, local, imported) in [(false, &own.values, &scope.imported.values), (true, &own.spaces, &scope.imported.spaces)] {
-            for (name, d) in local {
-                if let Some(previous) = imported.get(name) {
-                    let namespace = if space { "space" } else { "name" };
-                    return Err(e011(d.span, format!("{namespace} `{name}` also imported"), "use a qualified import or rename the declaration")
+        for space in [false, true] {
+            for (name, d) in own.table(space) {
+                if let Some(previous) = scope.imported.table(space).get(name) {
+                    let ns = if space { "space" } else { "name" };
+                    return Err(e011(d.span, format!("{ns} `{name}` also imported"), "use a qualified import or rename the declaration")
                         .note(previous.span, "imported declaration here"));
                 }
             }
@@ -199,22 +173,12 @@ impl<'a> Linker<'a> {
     }
 }
 
-fn dependencies_are_intrinsic(import: &Import) -> bool {
-    matches!(import.path[1].name.as_str(), "math" | "color" | "quant")
-}
-
 fn intrinsic_alias(import: &Import, name: &str) -> bool {
-    import.path[0].name == "std"
-        && match import.path[1].name.as_str() {
-            "quant" => crate::quant::Quant::resolve(name).is_some(),
-            "math" => name == "TAU",
-            _ => false,
-        }
-}
-
-fn private(site: Span, name: &str, declaration: Span) -> Diag {
-    e011(site, format!("`{name}` is private"), "import a public declaration")
-        .note(declaration, "private declaration here")
+    import.path[0].name == "std" && match import.path[1].name.as_str() {
+        "quant" => crate::quant::Quant::resolve(name).is_some(),
+        "math" => name == "TAU",
+        _ => false,
+    }
 }
 
 struct Scope<'a> {
@@ -232,95 +196,54 @@ struct Scope<'a> {
 
 impl Scope<'_> {
     fn resolve(&self, name: &str, span: Span, space: bool) -> Res<Option<String>> {
-        if let Some(derived) = self.derivatives.get(name) {
-            return Ok(Some(derived.clone()));
-        }
+        if let Some(derived) = self.derivatives.get(name) { return Ok(Some(derived.clone())); }
         if let Some((alias, member)) = name.split_once("::") {
             let (modules, _) = self.modules.get(alias).ok_or_else(|| error(span, alias))?;
             for module in modules {
-                let table = if space {
-                    &module.spaces
-                } else {
-                    &module.values
-                };
-                if let Some(decl) = table.get(member) {
-                    if !decl.public {
-                        return Err(private(span, member, decl.span));
-                    }
+                if let Some(decl) = module.table(space).get(member) {
+                    if !decl.public { return Err(private(span, member, decl.span)); }
                     return Ok(Some(decl.key.clone()));
                 }
             }
-            if self
-                .intrinsic_modules
-                .get(alias)
-                .is_some_and(|import| intrinsic_alias(import, member))
-            {
+            if self.intrinsic_modules.get(alias).is_some_and(|import| intrinsic_alias(import, member)) {
                 return Ok(Some(member.to_owned()));
             }
             return Err(error(span, name));
         }
-        let (own, imported, bare) = if space {
-            (&self.own.spaces, &self.imported.spaces, self.bare_spaces)
-        } else {
-            (&self.own.values, &self.imported.values, self.bare)
-        };
-        if let Some(decl) = own.get(name).or_else(|| imported.get(name)) {
+        let bare = if space { self.bare_spaces } else { self.bare };
+        if let Some(decl) = self.own.table(space).get(name).or_else(|| self.imported.table(space).get(name)) {
             return Ok(Some(decl.key.clone()));
         }
-        if let Some((kind, helper)) = name.split_once('#')
-            && let Some(decl) = self.own.values.get(kind)
-        {
+        if let Some((kind, helper)) = name.split_once('#') && let Some(decl) = self.own.values.get(kind) {
             return Ok(Some(format!("{}#{helper}", decl.key)));
         }
-        // A stock catalog name resolves without an import: its bare name is its key and is unique. A missing
-        // or misplaced `use` (vnoise, smin, ggx, capsule_chain) was the commonest fresh-crab error left.
-        if !space && let Some(decl) = self.stock_public.get(name) {
-            return Ok(Some(decl.key.clone()));
-        }
-        // A public name of a module the file already imports from resolves as if it were listed, when exactly
-        // one such module has it: models list a few names and call another (`carapace` beside
-        // `use stdlib::materials::chitin::{wet}`, crab-tools-v1c).
+        if !space && let Some(decl) = self.stock_public.get(name) { return Ok(Some(decl.key.clone())); }
         if !space {
             let mut found = self.selected_from.iter().filter_map(|m| m.values.get(name).filter(|d| d.public));
-            if let (Some(decl), None) = (found.next(), found.next()) {
-                return Ok(Some(decl.key.clone()));
-            }
+            if let (Some(decl), None) = (found.next(), found.next()) { return Ok(Some(decl.key.clone())); }
         }
-        if bare.contains(name) {
-            return Err(error(span, name));
-        }
+        if bare.contains(name) { return Err(error(span, name)); }
         Ok(None)
     }
 
     fn ident(&self, n: &mut Ident) -> Res<()> {
-        if let Some(key) = self.resolve(&n.name, n.span, false)? {
-            n.name = key;
-        }
+        if let Some(key) = self.resolve(&n.name, n.span, false)? { n.name = key; }
         Ok(())
     }
 
     fn space(&self, n: &mut SpaceRef, locals: &[String]) -> Res<()> {
-        if !n.var
-            && !locals.contains(&n.name)
-            && let Some(key) = self.resolve(&n.name, n.span, true)?
-        {
-            n.name = key;
-        }
+        if !n.var && !locals.contains(&n.name) && let Some(key) = self.resolve(&n.name, n.span, true)? { n.name = key; }
         Ok(())
     }
 
     fn ty(&self, ty: &mut TyExpr, locals: &[String]) -> Res<()> {
         match ty {
             // Renderer recipes bind this ABI type when the complete program is linked.
-            TyExpr::Name(n) if n.name == "Radiance" => Ok(()),
-            TyExpr::Name(n) if n.name.starts_with(GPU_HANDLE_PREFIX) => Ok(()),
+            TyExpr::Name(n) if n.name == "Radiance" || n.name.starts_with(GPU_HANDLE_PREFIX) => Ok(()),
             TyExpr::Name(n) | TyExpr::Table(n) => self.ident(n),
             TyExpr::Array(ty, _, _) => self.ty(ty, locals),
             TyExpr::Geo(_, n) | TyExpr::Field(n) | TyExpr::Frame(n) => self.space(n, locals),
-            TyExpr::Xform(a, b) => {
-                self.space(a, locals)?;
-                self.space(b, locals)
-            }
+            TyExpr::Xform(a, b) => { self.space(a, locals)?; self.space(b, locals) }
         }
     }
 
@@ -331,40 +254,21 @@ impl Scope<'_> {
                     "use the normal in a material binding after `with`"));
             }
             ExprKind::Name(n) if !locals.contains(n) => {
-                if let Some(key) = self.resolve(n, e.span, false)? {
-                    *n = key;
-                }
+                if let Some(key) = self.resolve(n, e.span, false)? { *n = key; }
             }
             ExprKind::Name(_) | ExprKind::Num { .. } | ExprKind::Bool(_) | ExprKind::String(_) => {}
-            ExprKind::Call { callee, args } => {
-                self.ident(callee)?;
-                self.args(args, locals)?;
-            }
-            ExprKind::Ctor { ty, args } => {
-                self.ty(ty, locals)?;
-                self.args(args, locals)?;
-            }
-            ExprKind::FiniteDiff { function, args, .. } => {
-                self.ident(function)?;
-                self.args(args, locals)?;
-            }
+            ExprKind::Call { callee, args } => { self.ident(callee)?; self.args(args, locals)?; }
+            ExprKind::Ctor { ty, args } => { self.ty(ty, locals)?; self.args(args, locals)?; }
+            ExprKind::FiniteDiff { function, args, .. } => { self.ident(function)?; self.args(args, locals)?; }
             ExprKind::Member(base, _) | ExprKind::Unary(_, base) => self.expr(base, locals)?,
-            ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
-                self.expr(a, locals)?;
-                self.expr(b, locals)?;
-            }
+            ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => { self.expr(a, locals)?; self.expr(b, locals)?; }
             ExprKind::If { condition, then, otherwise, cases } => {
                 self.expr(condition, locals)?;
-                if let Some(cases) = cases {
-                    for (_, value) in &mut cases.rest { self.expr(value, locals)?; }
-                }
+                if let Some(cases) = cases { for (_, value) in &mut cases.rest { self.expr(value, locals)?; } }
                 self.arm(then, locals)?;
                 self.arm(otherwise, locals)?;
             }
-            ExprKind::Unproved { step_scale, body } => {
-                self.expr(step_scale, locals)?;
-                self.arm(body, locals)?;
-            }
+            ExprKind::Unproved { step_scale, body } => { self.expr(step_scale, locals)?; self.arm(body, locals)?; }
         }
         Ok(())
     }
@@ -374,20 +278,22 @@ impl Scope<'_> {
         self.block(&mut arm.body, &mut locals)?;
         self.expr(&mut arm.value, &locals)
     }
-
     fn args(&self, args: &mut [Arg], locals: &[String]) -> Res<()> {
         for arg in args { self.expr(&mut arg.value, locals)?; }
         Ok(())
     }
-
     fn fields(&self, fields: &mut [(Ident, Expr)], locals: &[String]) -> Res<()> {
         for (_, expr) in fields { self.expr(expr, locals)?; }
         Ok(())
     }
-
     fn block(&self, block: &mut Block, locals: &mut Vec<String>) -> Res<()> {
         for stmt in &mut block.stmts { self.stmt(stmt, locals)?; }
         Ok(())
+    }
+    fn scoped_block(&self, body: &mut Block, locals: &[String], var: &str) -> Res<()> {
+        let mut inside = locals.to_vec();
+        inside.push(var.to_owned());
+        self.block(body, &mut inside)
     }
 
     fn stmt(&self, stmt: &mut Stmt, locals: &mut Vec<String>) -> Res<()> {
@@ -397,10 +303,7 @@ impl Scope<'_> {
                 self.expr(value, locals)?;
                 locals.push(name.name.clone());
             }
-            Stmt::Assign { target, value, .. } => {
-                self.expr(target, locals)?;
-                self.expr(value, locals)?;
-            }
+            Stmt::Assign { target, value, .. } => { self.expr(target, locals)?; self.expr(value, locals)?; }
             Stmt::Map { name, head, stages } => {
                 self.expr(head, locals)?;
                 for e in stages.iter_mut().flat_map(|(_, args)| args) { self.expr(e, locals)?; }
@@ -414,26 +317,19 @@ impl Scope<'_> {
             }
             Stmt::Each { var, values, body, .. } => {
                 for e in values { self.expr(e, locals)?; }
-                let mut inside = locals.clone();
-                inside.push(var.name.clone());
-                self.block(body, &mut inside)?;
+                self.scoped_block(body, locals, &var.name)?;
             }
             Stmt::For { var, lo, hi, body, .. } => {
                 self.expr(lo, locals)?;
                 self.expr(hi, locals)?;
-                let mut inside = locals.clone();
-                inside.push(var.name.clone());
-                self.block(body, &mut inside)?;
+                self.scoped_block(body, locals, &var.name)?;
             }
             Stmt::Emit { kind, fields, bind, .. } => {
                 self.ident(kind)?;
                 self.fields(fields, locals)?;
                 if let Some(n) = bind { locals.push(n.name.clone()); }
             }
-            Stmt::ImportTable { kind, index, .. } => {
-                self.ident(kind)?;
-                self.expr(index, locals)?;
-            }
+            Stmt::ImportTable { kind, index, .. } => { self.ident(kind)?; self.expr(index, locals)?; }
             Stmt::Expr(e) => self.expr(e, locals)?,
         }
         Ok(())
@@ -472,9 +368,7 @@ impl Scope<'_> {
                     resolved.push_str(&crate::references::fn_symbol(&key));
                     raw.references.push(Ident { name: key, span: f.name.span });
                     resolved.push_str(&token[word.len()..]);
-                } else {
-                    resolved.push_str(token);
-                }
+                } else { resolved.push_str(token); }
             }
             raw.body = resolved;
         }
@@ -489,9 +383,7 @@ impl Scope<'_> {
             Item::Kernel(k) => self.function(&mut k.f)?,
             Item::Bake(b) => {
                 self.function(&mut b.texel)?;
-                if let BakeClock::Dirty(names) = &mut b.clock {
-                    for n in names { self.ident(n)?; }
-                }
+                if let BakeClock::Dirty(names) = &mut b.clock { for n in names { self.ident(n)?; } }
             }
             Item::TypeAlias(_, ty) => self.ty(ty, &[])?,
             Item::Struct(_, fields) => self.columns(fields)?,
@@ -505,17 +397,11 @@ impl Scope<'_> {
             Item::Kind(k) => {
                 for p in &mut k.params {
                     self.ty(&mut p.ty, &[])?;
-                    if let Some((lo, hi)) = &mut p.range {
-                        self.expr(lo, &[])?;
-                        self.expr(hi, &[])?;
-                    }
+                    if let Some((lo, hi)) = &mut p.range { self.expr(lo, &[])?; self.expr(hi, &[])?; }
                 }
                 self.columns(&mut k.row)?;
                 for (_, f) in &mut k.queries {
-                    if f.name.name == SHAPE_TRACE {
-                        retain_trace_preamble(f);
-                        f.name.name = "trace".into();
-                    }
+                    if f.name.name == SHAPE_TRACE { retain_trace_preamble(f); f.name.name = "trace".into(); }
                     self.function(f)?;
                 }
             }
@@ -527,7 +413,6 @@ impl Scope<'_> {
             }
             Item::Schedule(s) => {
                 if let Some((_, ty)) = &mut s.radiance { self.ty(ty, &[])?; }
-                // A schedule function's parameters are bound at each call site, not in this module.
                 let params: Vec<String> = s.params.iter().map(|p| match p {
                     ScheduleParam::One { name, .. } | ScheduleParam::Rest(name) => name.name.clone(),
                 }).collect();
@@ -535,16 +420,12 @@ impl Scope<'_> {
                     if let ScheduleParam::One { default: Some(value), .. } = param { self.expr(value, &[])?; }
                 }
                 for pass in &mut s.passes {
-                    // An explicit `pass` step's label names the pass, not a declaration.
                     if pass.resources.is_none() && !params.contains(&pass.verb.name) { self.ident(&mut pass.verb)?; }
                     self.args(&mut pass.args, &params)?;
                     if let Some(BakeClock::Dirty(names)) = &mut pass.clock {
                         for n in names.iter_mut().filter(|n| !params.contains(&n.name)) { self.ident(n)?; }
                     }
-                    for (name, args) in &mut pass.body {
-                        self.ident(name)?;
-                        self.args(args, &params)?;
-                    }
+                    for (name, args) in &mut pass.body { self.ident(name)?; self.args(args, &params)?; }
                     if let Some(resources) = &mut pass.resources {
                         if let [Stmt::Expr(Expr { kind: ExprKind::Call { args, .. }, .. })] = resources.body.stmts.as_slice()
                             && let Some(arg) = args.iter().find(|arg| arg.is_spread())
@@ -568,9 +449,7 @@ impl Scope<'_> {
         let name = match item {
             Item::Use(_) | Item::Build(_) => return,
             Item::Space(names) => {
-                for n in names {
-                    if let Some(d) = self.own.spaces.get(&n.name) { n.name.clone_from(&d.key); }
-                }
+                for n in names { if let Some(d) = self.own.spaces.get(&n.name) { n.name.clone_from(&d.key); } }
                 return;
             }
             Item::Struct(n, _) | Item::TypeAlias(n, _) | Item::World(n, _) => n,
@@ -592,17 +471,12 @@ impl Scope<'_> {
         for (f, x) in &mut module.diffs {
             let authored = format!("{}__d_{}", f.name, x.name);
             self.ident(f)?;
-            self.derivatives
-                .insert(authored, format!("{}__d_{}", f.name, x.name));
+            self.derivatives.insert(authored, format!("{}__d_{}", f.name, x.name));
         }
         for (name, decl) in self.own.values.iter().chain(&self.imported.values) {
-            if !name.starts_with('#') {
-                module.links.push((name.clone(), decl.key.clone()));
-            }
+            if !name.starts_with('#') { module.links.push((name.clone(), decl.key.clone())); }
         }
-        for item in &mut module.items {
-            self.item(item)?;
-        }
+        for item in &mut module.items { self.item(item)?; }
         Ok(())
     }
 }
@@ -613,13 +487,8 @@ fn retain_trace_preamble(f: &mut FnDecl) {
     let mut used = HashSet::new();
     f.body.stmts.reverse();
     f.body.stmts.retain(|stmt| {
-        if let Stmt::Let { name, .. } = stmt && !used.remove(&name.name) {
-            return false;
-        }
-        // Maps also introduce a space and can be required by a type annotation.
-        if let Stmt::Map { name, .. } = stmt {
-            used.remove(&name.name);
-        }
+        if let Stmt::Let { name, .. } = stmt && !used.remove(&name.name) { return false; }
+        if let Stmt::Map { name, .. } = stmt { used.remove(&name.name); }
         let mut refs = crate::references::References::default();
         refs.statement(stmt, &mut vec![]);
         used.extend(refs.names.into_iter().map(|(name, _)| name.to_owned()));
@@ -630,43 +499,25 @@ fn retain_trace_preamble(f: &mut FnDecl) {
 
 pub(super) fn link(graph: &Graph) -> Res<(Vec<Module>, u32)> {
     let linker = Linker::new(graph)?;
-    let mut recipe = None;
-    let mut library = vec![];
-    let mut modules = Vec::with_capacity(graph.nodes.len());
+    let (mut recipe, mut library, mut modules) = (None, vec![], Vec::with_capacity(graph.nodes.len()));
     for &id in &graph.order {
-        let node = &graph.nodes[usize::from(id)];
-        let mut module = node.module.clone();
+        let mut module = graph.nodes[usize::from(id)].module.clone();
         linker.scope(id)?.rewrite(&mut module)?;
-        // Schedule functions from any module, the scene's own included, are inlined where they are called.
         module.items.retain(|item| {
-            if let Item::Schedule(s) = item && !s.params.is_empty() {
-                library.push(s.clone());
-                false
-            } else {
-                true
-            }
+            if let Item::Schedule(s) = item && !s.params.is_empty() { library.push(s.clone()); false } else { true }
         });
         if id == graph.entry {
             for item in &mut module.items {
-                if let Item::Schedule(s) = item
-                    && module.public.contains(&s.name.span)
-                {
-                    s.implicit = true;
-                }
+                if let Item::Schedule(s) = item && module.public.contains(&s.name.span) { s.implicit = true; }
             }
         } else {
             module.items.retain_mut(|item| match item {
                 Item::Build(_) | Item::Camera(_) => false,
                 Item::Schedule(s) => {
-                    if graph.recipe.is_some_and(|(r, _)| r == id) {
-                        recipe = Some(s.clone());
-                    }
+                    if graph.recipe.is_some_and(|(r, _)| r == id) { recipe = Some(s.clone()); }
                     false
                 }
-                Item::Space(names) => {
-                    names.retain(|n| !shared_space(&n.name));
-                    !names.is_empty()
-                }
+                Item::Space(names) => { names.retain(|n| !shared_space(&n.name)); !names.is_empty() }
                 Item::Use(_) | Item::Struct(..) | Item::TypeAlias(..) | Item::Const(_) | Item::Fn(_)
                 | Item::Kind(_) | Item::Scan(_) | Item::Law(_) | Item::Kernel(_) | Item::Check(_)
                 | Item::Target(_) | Item::World(..) | Item::Bake(_) => true,
@@ -696,11 +547,8 @@ fn exporter(root: &std::path::Path, name: &str) -> Option<String> {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir() {
-                walk(&path, out);
-            } else if path.extension().is_some_and(|ext| ext == "loft") {
-                out.push(path);
-            }
+            if path.is_dir() { walk(&path, out); }
+            else if path.extension().is_some_and(|ext| ext == "loft") { out.push(path); }
         }
     }
     let stdlib = root.join("stdlib");
@@ -710,8 +558,7 @@ fn exporter(root: &std::path::Path, name: &str) -> Option<String> {
     files.into_iter().find_map(|path| {
         let text = std::fs::read_to_string(&path).ok()?;
         let declares = text.lines().any(|line| {
-            let mut words = line.split_whitespace().skip_while(|w| *w != "pub").skip(1)
-                .skip_while(|w| *w == "build");
+            let mut words = line.split_whitespace().skip_while(|w| *w != "pub").skip(1).skip_while(|w| *w == "build");
             words.next().is_some_and(|kind| matches!(kind, "fn" | "lobe" | "kind" | "const" | "type" | "schedule"))
                 && words.next().is_some_and(|w| w.split(|c: char| !(c.is_alphanumeric() || c == '_')).next() == Some(name))
         });

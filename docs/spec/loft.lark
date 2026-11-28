@@ -36,8 +36,8 @@ shader_attr: "@" ("compute" "(" MATCH_INT ("," MATCH_INT ("," MATCH_INT)?)? ","?
 shader_params: shader_param ("," shader_param)* ","?
 shader_param: LIDENT (":" shader_param_type)?
 shader_param_type: type_expr
-                 | "&"? "Table" "<" kind_ref ">"
-                 | ("Image2D" | "StorageImage2D") "<" LIDENT ">"
+                 | "&" "Table" "<" kind_ref ">"
+                 | ("Image" | "Image2D" | "Image3D" | "SampledImage2D" | "StorageImage2D") "<" LIDENT ">"
 lobe_decl:   "lobe" LIDENT "(" params? ")" fn_body
 fn_body:     "=" (expr | block) | block
 
@@ -85,6 +85,7 @@ type_expr:   unit_expr
            | "xf" "@" name_ref ">" name_ref
            | ("attach" | "target" | "frame") "@" name_ref
            | "[" kind_ref "]"
+           | "Table" "<" kind_ref ">"
            | "array" "[" type_expr "," INT "]"
            | kind_ref
 

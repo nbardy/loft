@@ -2,12 +2,7 @@
 //! paths and ordered dependency edges are the input to the module cache.
 use loft_ir::{Code, Diag, Res, Sources, Span};
 use loft_parse::ast::{Import, Item, Module, ScheduleDecl};
-use std::{
-    collections::HashMap,
-    fs, io,
-    ops::Deref,
-    path::{Path, PathBuf},
-};
+use std::{collections::HashMap, fs, io, ops::Deref, path::{Path, PathBuf}};
 
 mod scope;
 
@@ -31,11 +26,7 @@ impl Provider for Disk {
 }
 
 #[derive(Clone)]
-struct Node {
-    path: PathBuf,
-    module: Module,
-    imports: Vec<(Import, Vec<u16>)>,
-}
+struct Node { path: PathBuf, module: Module, imports: Vec<(Import, Vec<u16>)> }
 
 pub struct Graph {
     sources: Sources,
@@ -51,22 +42,14 @@ pub struct Graph {
 
 impl Deref for Graph {
     type Target = Sources;
-    fn deref(&self) -> &Sources {
-        &self.sources
-    }
+    fn deref(&self) -> &Sources { &self.sources }
 }
 
 /// Prefer the entry's checkout. For a loose file, use the invoking
 /// workspace or the checkout the executable was built from.
 pub fn workspace_root(path: &Path) -> Option<PathBuf> {
-    fn ancestor(path: &Path) -> Option<PathBuf> {
-        path.ancestors()
-            .find(|p| p.join("Cargo.toml").is_file() && p.join("stdlib").is_dir())
-            .map(Path::to_path_buf)
-    }
-    ancestor(path)
-        .or_else(|| ancestor(&std::env::current_dir().ok()?))
-        .or_else(|| ancestor(Path::new(env!("CARGO_MANIFEST_DIR"))))
+    let ancestor = |p: &Path| p.ancestors().find(|a| a.join("Cargo.toml").is_file() && a.join("stdlib").is_dir()).map(Path::to_path_buf);
+    ancestor(path).or_else(|| ancestor(&std::env::current_dir().ok()?)).or_else(|| ancestor(Path::new(env!("CARGO_MANIFEST_DIR"))))
 }
 
 impl Graph {
@@ -88,8 +71,7 @@ impl Graph {
         struct Overlay<'a> { entry: &'a Path, text: &'a str }
         impl Provider for Overlay<'_> {
             fn read(&self, path: &Path) -> io::Result<(PathBuf, String)> {
-                if path == self.entry { return Ok((path.into(), self.text.into())); }
-                Disk.read(path)
+                if path == self.entry { Ok((path.into(), self.text.into())) } else { Disk.read(path) }
             }
         }
         let canonical = root.canonicalize();
@@ -105,24 +87,27 @@ impl Graph {
                 sources: Sources::default(), nodes: vec![], order: vec![], root: root.into(),
                 entry: 0, core: 0, recipe: None, next: 0, error: None,
             },
-            provider,
-            interned: HashMap::new(),
-            active: vec![],
+            provider, interned: HashMap::new(), active: vec![],
         };
-        if let Err(error) = loader.load(&entry, suffix) {
-            loader.graph.error = Some(error);
-        }
+        if let Err(error) = loader.load(&entry, suffix) { loader.graph.error = Some(error); }
         loader.graph
     }
 
     pub fn compute_only(&self) -> bool {
-        schedule(&self.nodes[usize::from(self.entry)].module).is_some_and(compute_only)
+        schedule(&self.nodes[usize::from(self.entry)].module).is_some_and(|s| {
+            s.passes.iter().any(|p| p.resources.is_some()) && s.passes.iter().all(|p| p.resources.is_some() || p.verb.name == "table")
+        })
     }
 
     pub fn entry(&self) -> u16 { self.entry }
+    pub fn source_path(&self, id: u16) -> &Path { &self.nodes[usize::from(id)].path }
+
+    pub fn parsed(&self) -> Res<(Vec<Module>, u32)> {
+        if let Some(error) = &self.error { return Err(error.clone()); }
+        scope::link(self)
+    }
 
     fn is_stdlib(&self, id: usize) -> bool {
-        // A library file run as the entry still has the entry's lexical scope.
         if id == usize::from(self.entry) && id != usize::from(self.core) { return false; }
         let path = Path::new(&self.sources.files[id].0);
         path.starts_with("stdlib") && path.extension().is_some_and(|ext| ext == "loft")
@@ -137,16 +122,7 @@ struct Loader<'a> {
 }
 
 fn schedule(module: &Module) -> Option<&ScheduleDecl> {
-    module.items.iter().find_map(|item| {
-        if let Item::Schedule(s) = item && s.params.is_empty() { Some(s) } else { None }
-    })
-}
-
-fn complete(s: &ScheduleDecl) -> bool { s.passes.iter().any(|p| p.verb.name == "render_bundle") }
-
-fn compute_only(s: &ScheduleDecl) -> bool {
-    s.passes.iter().any(|p| p.resources.is_some())
-        && s.passes.iter().all(|p| p.resources.is_some() || p.verb.name == "table")
+    module.items.iter().find_map(|item| if let Item::Schedule(s) = item && s.params.is_empty() { Some(s) } else { None })
 }
 
 impl Loader<'_> {
@@ -158,15 +134,13 @@ impl Loader<'_> {
         self.graph.entry = self.visit(entry, Span::NONE, suffix)?;
         let root = &self.graph.nodes[usize::from(self.graph.entry)];
         let authored = schedule(&root.module);
-        if authored.is_some_and(complete) { return Ok(()); }
+        if authored.is_some_and(|s| s.passes.iter().any(|p| p.verb.name == "render_bundle")) { return Ok(()); }
         let mut candidates = Vec::new();
         for (import, ids) in &root.imports {
             for id in ids {
                 let node = &self.graph.nodes[usize::from(*id)];
                 let mut exported = node.module.items.iter().filter_map(|item| {
-                    if let Item::Schedule(s) = item && node.module.public.contains(&s.name.span) && s.params.is_empty() {
-                        Some(s)
-                    } else { None }
+                    if let Item::Schedule(s) = item && node.module.public.contains(&s.name.span) && s.params.is_empty() { Some(s) } else { None }
                 });
                 if let Some(first) = exported.next() && let Some(second) = exported.next() {
                     return Err(Diag::new(Code::E520, second.name.span, "multiple entry schedules in one module", "export a single schedule")
@@ -183,8 +157,7 @@ impl Loader<'_> {
             [] => {
                 let path = if authored.is_some_and(|s| s.passes.iter().any(|p| p.verb.name == "woodblock")) { WOODBLOCK } else { REALTIME };
                 let span = authored.map_or(Span::NONE, |s| s.name.span);
-                let recipe = self.visit(&self.graph.root.join(path), span, "")?;
-                self.graph.recipe = Some((recipe, span));
+                self.graph.recipe = Some((self.visit(&self.graph.root.join(path), span, "")?, span));
             }
             [candidate] => self.graph.recipe = Some(*candidate),
             [first, second, ..] => {
@@ -201,32 +174,24 @@ impl Loader<'_> {
         })?;
         if let Some(start) = self.active.iter().position(|p| p == &canonical) {
             let chain = self.active[start..].iter().chain([&canonical])
-                .map(|p| p.strip_prefix(&self.graph.root).unwrap_or(p).display().to_string())
-                .collect::<Vec<_>>().join(" -> ");
+                .map(|p| p.strip_prefix(&self.graph.root).unwrap_or(p).display().to_string()).collect::<Vec<_>>().join(" -> ");
             return Err(Diag::new(Code::E011, span, format!("module cycle: {chain}"), "remove one dependency"));
         }
         if let Some(&id) = self.interned.get(&canonical) { return Ok(id); }
-        if !suffix.is_empty() {
-            text.push('\n');
-            text.push_str(suffix);
-        }
-        let shown = canonical.strip_prefix(&self.graph.root)
-            .or_else(|_| path.strip_prefix(&self.graph.root))
-            .unwrap_or(&canonical);
+        if !suffix.is_empty() { text.push('\n'); text.push_str(suffix); }
+        let shown = canonical.strip_prefix(&self.graph.root).or_else(|_| path.strip_prefix(&self.graph.root)).unwrap_or(&canonical);
         let id = self.graph.sources.add(shown.to_string_lossy().into_owned(), text);
         let module = loft_parse::parse(id, &self.graph.sources.files[usize::from(id)].1, &mut self.graph.next)?;
         self.graph.nodes.push(Node { path: canonical.clone(), module, imports: vec![] });
         self.interned.insert(canonical.clone(), id);
         self.active.push(canonical.clone());
-        let uses = self.graph.nodes[usize::from(id)].module.items.iter()
-            .filter_map(|item| if let Item::Use(i) = item { Some(i.clone()) } else { None })
-            .collect::<Vec<_>>();
+        let uses: Vec<_> = self.graph.nodes[usize::from(id)].module.items.iter()
+            .filter_map(|item| if let Item::Use(i) = item { Some(i.clone()) } else { None }).collect();
         let mut imports = Vec::with_capacity(uses.len());
         for import in uses {
-            let parts = import.path.iter().map(|n| n.name.as_str()).collect::<Vec<_>>();
+            let parts: Vec<_> = import.path.iter().map(|n| n.name.as_str()).collect();
             let targets = self.targets(&parts, &canonical, import.span)?;
-            let mut ids = Vec::with_capacity(targets.len());
-            for path in targets { ids.push(self.visit(&path, import.span, "")?); }
+            let ids = targets.iter().map(|p| self.visit(p, import.span, "")).collect::<Res<_>>()?;
             imports.push((import, ids));
         }
         self.active.pop();
@@ -237,17 +202,12 @@ impl Loader<'_> {
 
     fn targets(&self, parts: &[&str], importing: &Path, span: Span) -> Res<Vec<PathBuf>> {
         let root = &self.graph.root;
-        let under = |mut path: PathBuf, components: &[&str]| {
-            path.extend(components);
-            path.with_extension("loft")
-        };
+        let under = |mut path: PathBuf, components: &[&str]| { path.extend(components); path.with_extension("loft") };
         let aliases: &[&str] = match parts {
             ["stdlib", first, rest @ ..] => return Ok(vec![under(root.join("stdlib").join(first), rest)]),
             ["self", first, rest @ ..] => return Ok(vec![under(importing.with_file_name(first), rest)]),
             ["engines", "woodblock"] => return Ok(vec![
-                root.join(WOODBLOCK),
-                root.join("stdlib/styles/woodblock.loft"),
-                root.join("stdlib/post/display.loft"),
+                root.join(WOODBLOCK), root.join("stdlib/styles/woodblock.loft"), root.join("stdlib/post/display.loft"),
             ]),
             ["engines", name @ ("realtime" | "reference" | "spectral_caustic")] => {
                 return Ok(vec![under(root.join("stdlib/engines").join(name), &[])]);
@@ -259,14 +219,5 @@ impl Loader<'_> {
             _ => return Err(Diag::new(Code::E011, span, format!("unsupported import {}", parts.join("::")), "start a module path with stdlib:: or self::")),
         };
         Ok(aliases.iter().map(|part| root.join(format!("stdlib/{part}.loft"))).collect())
-    }
-}
-
-impl Graph {
-    pub fn source_path(&self, id: u16) -> &Path { &self.nodes[usize::from(id)].path }
-
-    pub fn parsed(&self) -> Res<(Vec<Module>, u32)> {
-        if let Some(error) = &self.error { return Err(error.clone()); }
-        scope::link(self)
     }
 }
