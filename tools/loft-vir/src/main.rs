@@ -81,7 +81,7 @@ fn run() -> Result<(), String> {
     let mode = match args.peek().map(String::as_str) {
         Some("bench") => { args.next(); Mode::Bench }
         Some("render") => { args.next(); Mode::Render }
-        _ => Mode::Render,
+        Some(_) | None => Mode::Render,
     };
     let bench = matches!(mode, Mode::Bench);
     let (mut assets, mut out, mut trace, mut ribbon) = (None, None, None, None);

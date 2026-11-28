@@ -217,10 +217,10 @@ fn spin_angles(value: Angles) -> [f64; 4] {
 fn parse_csv(line: &str) -> Result<TraceRow, String> {
     let columns = line.split(',').map(|s| s.trim().parse::<f64>())
         .collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
-    match columns.as_slice() {
-        &[x, y, z, yaw, pitch, roll, s, w] =>
+    match *columns.as_slice() {
+        [x, y, z, yaw, pitch, roll, s, w] =>
             Ok((x, y, z, yaw, pitch, roll, Angles::Shared(s), Angles::Shared(w))),
-        &[x, y, z, yaw, pitch, roll, s0, s1, s2, s3, w0, w1, w2, w3] =>
+        [x, y, z, yaw, pitch, roll, s0, s1, s2, s3, w0, w1, w2, w3] =>
             Ok((x, y, z, yaw, pitch, roll, Angles::PerWheel([s0, s1, s2, s3]), Angles::PerWheel([w0, w1, w2, w3]))),
         _ => Err("expected eight columns or four steer and four spin values after roll".into()),
     }
