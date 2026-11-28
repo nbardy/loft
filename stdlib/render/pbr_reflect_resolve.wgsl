@@ -211,15 +211,24 @@ fn material_at(p: vec2i) -> Material {
         c.a, textureLoad(MotionVec, p, 0).w, c.rgb);
 }
 
-fn sun_visibility(world: vec3f, n: vec3f, sun_dir: vec3f, pixel: vec2f) -> f32 {
-    let light = PbrFrame[0].light_view_proj * vec4f(world + n * 0.008, 1.0);
-    if light.w <= 0.0 { return 1.0; }
-    let ndc = light.xyz / light.w;
+// The host supplies an orthographic far projection. Both passes snap the near
+// center in absolute light space so a moving far projection cannot move its grid.
+fn near_shadow_xy(world: vec3f) -> vec2f {
+    let light = PbrFrame[0].light_view_proj;
+    let right = normalize(vec3f(light[0].x, light[1].x, light[2].x));
+    let up = normalize(vec3f(light[0].y, light[1].y, light[2].y));
+    let eye = PbrFrame[0].uniforms.eye_time.xyz;
+    let texel = 36.0 / vec2f(1024.0, 2048.0);
+    let center = round(vec2f(dot(right, eye), dot(up, eye)) / texel) * texel;
+    return (vec2f(dot(right, world), dot(up, world)) - center) / 18.0;
+}
+
+fn shadow_pcf(ndc: vec3f, origin: vec2i, tile_size: vec2i, n: vec3f, sun_dir: vec3f, pixel: vec2f) -> f32 {
     let uv = ndc_uv(ndc.xy);
     if any(uv <= vec2f(0.0)) || any(uv >= vec2f(1.0)) || ndc.z <= 0.0 || ndc.z >= 1.0 {
         return 1.0;
     }
-    let size = textureDimensions(PbrShadowMap);
+
     let bias = mix(0.00010, 0.000025, max(dot(n, sun_dir), 0.0));
     // Stable interleaved gradient noise rotates an equal-area Vogel disk per screen pixel.
     let rotation = 2.0 * PI * fract(52.9829189 * fract(dot(pixel, vec2f(0.06711056, 0.00583715))));
@@ -228,11 +237,35 @@ fn sun_visibility(world: vec3f, n: vec3f, sun_dir: vec3f, pixel: vec2f) -> f32 {
         let radius = 1.75 * sqrt((f32(i) + 0.5) / 16.0);
         let angle = rotation + f32(i) * 2.39996323;
         let offset = radius * vec2f(cos(angle), sin(angle));
-        let tap = clamp(vec2i(floor(uv * vec2f(size) + offset)), vec2i(0), vec2i(size) - 1);
+        let tap = clamp(vec2i(floor(uv * vec2f(tile_size) + offset)), vec2i(0), tile_size - 1) + origin;
         light_sum += select(0.0, 1.0, ndc.z - bias <= textureLoad(PbrShadowMap, tap, 0));
     }
-    let edge = smoothstep(0.88, 0.99, max(abs(ndc.x), abs(ndc.y)));
-    return mix(light_sum / 16.0, 1.0, edge);
+    return light_sum / 16.0;
+}
+
+fn sun_visibility(world: vec3f, n: vec3f, sun_dir: vec3f, pixel: vec2f) -> f32 {
+    let receiver = world + n * 0.008;
+    let light = PbrFrame[0].light_view_proj * vec4f(receiver, 1.0);
+    if light.w <= 0.0 { return 1.0; }
+    let far_ndc = light.xyz / light.w;
+    let size = vec2i(textureDimensions(PbrShadowMap));
+    var tile = size;
+    var origin = vec2i(0);
+    var near_value = 1.0;
+    var far_weight = 1.0;
+    if (PbrFrame[0].limits.w & 256u) != 0u {
+        tile.x /= 2;
+        origin.x = tile.x;
+        let xy = near_shadow_xy(receiver);
+        far_weight = smoothstep(0.85, 0.98, max(abs(xy.x), abs(xy.y)));
+        if far_weight < 1.0 {
+            near_value = shadow_pcf(vec3f(xy, far_ndc.z), vec2i(0), tile, n, sun_dir, pixel);
+            if far_weight == 0.0 { return near_value; }
+        }
+    }
+    let edge = smoothstep(0.88, 0.99, max(abs(far_ndc.x), abs(far_ndc.y)));
+    let far_value = mix(shadow_pcf(far_ndc, origin, tile, n, sun_dir, pixel), 1.0, edge);
+    return mix(near_value, far_value, far_weight);
 }
 
 // Local hemisphere occlusion from actual neighbouring surfaces, independent of absolute
@@ -304,7 +337,7 @@ struct LitColor {
     @location(1) composite: vec4f,
 }
 
-@fragment fn fs_resolve(@builtin(position) p: vec4f) -> LitColor {
+fn resolve(p: vec4f, rt: vec4f) -> LitColor {
     let pixel = vec2i(p.xy);
     let uv = p.xy / vec2f(textureDimensions(SceneDepth));
     let z = textureLoad(SceneDepth, pixel, 0);
@@ -323,7 +356,12 @@ struct LitColor {
         let nv = max(dot(m.n, v), 0.0);
         let dir = reflect(-v, m.n);
         let roughness = mix(m.roughness, min(m.roughness, m.coat_roughness), smoothstep(0.0, 0.4, m.coat));
-        let reflected = trace_reflection(world + m.n * 0.045, dir, roughness);
+        var reflected = rt.rgb;
+        if rt.a < 0.0 {
+            reflected = trace_reflection(world + m.n * 0.045, dir, roughness);
+        } else if rt.a == 0.0 {
+            reflected = sky_reflection(dir, sun_dir, roughness);
+        }
         let grazing = 0.18 * (1.0 - nv) * (1.0 - m.roughness);
         // The grazing compensation must never create reflectance above one.
         let base_f = clamp(schlick(nv, m.f0) * (1.0 + grazing) * (1.0 - 0.45 * m.roughness),
@@ -338,4 +376,48 @@ struct LitColor {
     }
     let color = vec4f(clamp(radiance, vec3f(0.0), vec3f(65000.0)), 0.0);
     return LitColor(color, color);
+}
+
+@fragment fn fs_resolve(@builtin(position) p: vec4f) -> LitColor {
+    return resolve(p, vec4f(0, 0, 0, -1));
+}
+
+// Opt-in entry for a host that has run denoise_reflect_half. Only this entry
+// uses the additional binding. Glass samples its result through OpaqueColor.
+@group(3) @binding(6) var FilteredReflection: texture_2d<f32>;
+
+@fragment fn fs_resolve_rt(@builtin(position) p: vec4f) -> LitColor {
+    let pixel = vec2i(p.xy);
+    let z = textureLoad(SceneDepth, pixel, 0);
+    var rt = vec4f(0);
+    if z < 1.0 {
+        let nr = textureLoad(GBufferNormal, pixel, 0);
+        if nr.w <= 0.58 || textureLoad(GBufferCoat, pixel, 0).a >= 0.05 {
+            let full = vec2i(textureDimensions(SceneDepth));
+            let size = vec2i(textureDimensions(FilteredReflection));
+            let uv = p.xy / vec2f(full);
+            let h = PbrFrame[0].uniforms.inv_view_proj * vec4f((uv - 0.5) * vec2f(2, -2), z, 1);
+            let depth = log2(1.0 + 1.0 / h.w);
+            // Half texel q traces full pixel min(2*q+1, full-1). At an odd
+            // edge the last two representatives are only one full pixel apart.
+            let base = clamp(vec2i(floor((p.xy - 1.5) * 0.5)), vec2i(0), size - 1);
+            let first = min(2 * base + 1, full - 1);
+            let next = min(first + 2, full - 1);
+            let t = clamp(vec2f(pixel - first) / vec2f(max(next - first, vec2i(1))), vec2f(0), vec2f(1));
+            for (var y = 0; y <= 1; y++) {
+                for (var x = 0; x <= 1; x++) {
+                    let q = min(base + vec2i(x, y), size - 1);
+                    let tap = textureLoad(FilteredReflection, q, 0);
+                    if tap.a <= 0.0 { continue; }
+                    let g = textureLoad(GBufferNormal, min(2 * q + 1, full - 1), 0);
+                    let weight = select(1.0 - t.x, t.x, x == 1) * select(1.0 - t.y, t.y, y == 1) *
+                        pow(max(dot(normalize(nr.xyz), normalize(g.xyz)), 0.0), 32.0) *
+                        exp(-48.0 * abs(depth - tap.a) - 12.0 * abs(nr.w - g.w));
+                    rt += vec4f(tap.rgb, 1) * weight;
+                }
+            }
+            if rt.a > 1e-4 { rt = vec4f(rt.rgb / rt.a, 1); } else { rt = vec4f(0); }
+        }
+    }
+    return resolve(p, rt);
 }

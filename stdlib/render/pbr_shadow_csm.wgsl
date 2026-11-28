@@ -56,3 +56,81 @@ struct PackedVertex {
 
 // M2's draw form requires a fragment entry even for a depth-only attachment.
 @fragment fn fs_depth() {}
+
+@group(1) @binding(4) var<storage, read> PbrAlbedoTexels: array<u32>;
+
+struct ShadowVertex {
+    @builtin(position) position: vec4f,
+    @location(0) uv: vec2f,
+    @location(1) @interpolate(flat) draw_index: u32,
+    @location(2) tile_x: f32,
+}
+
+// The host supplies an orthographic far projection. Both passes snap the near
+// center in absolute light space so a moving far projection cannot move its grid.
+fn near_shadow_xy(world: vec3f) -> vec2f {
+    let light = PbrFrame[0].light_view_proj;
+    let right = normalize(vec3f(light[0].x, light[1].x, light[2].x));
+    let up = normalize(vec3f(light[0].y, light[1].y, light[2].y));
+    let eye = PbrFrame[0].uniforms.eye_time.xyz;
+    let texel = 36.0 / vec2f(1024.0, 2048.0);
+    let center = round(vec2f(dot(right, eye), dot(up, eye)) / texel) * texel;
+    return (vec2f(dot(right, world), dot(up, world)) - center) / 18.0;
+}
+
+// limits.w bit 8 enables two side-by-side cascades. Instance 0 writes the
+// camera-centered near tile and instance 1 writes the host's far projection.
+@vertex fn vs_pull_mask(@builtin(vertex_index) i: u32, @builtin(instance_index) cascade: u32) -> ShadowVertex {
+    if i >= min(PbrFrame[0].limits.x, arrayLength(&PbrCorners)) {
+        return ShadowVertex(vec4f(0.0, 0.0, 2.0, 1.0), vec2f(0.0), 0u, 0.0);
+    }
+    let corner = PbrCorners[i];
+    let v = PbrVertices[corner.x];
+    let world = PbrDraws[corner.y].instance.model * vec4f(v.position_normal_x.xyz, 1.0);
+    var clip = PbrFrame[0].light_view_proj * world;
+    var tile_x = 0.0;
+    if (PbrFrame[0].limits.w & 256u) != 0u {
+        if cascade == 0u { clip = vec4f(near_shadow_xy(world.xyz) * clip.w, clip.zw); }
+        tile_x = clip.x / clip.w;
+        clip.x = 0.5 * (clip.x + select(-clip.w, clip.w, cascade != 0u));
+    }
+    return ShadowVertex(clip, v.normal_yz_uv.zw, corner.y, tile_x);
+}
+
+fn shadow_alpha(uv: vec2f, footprint: vec2f, image: vec4u) -> f32 {
+    if image.w == 0u { return 1.0; }
+    var size = image.yz;
+    var base = image.x;
+    let rho = max(footprint.x * f32(size.x), footprint.y * f32(size.y));
+    let lod = min(u32(floor(log2(max(1.0, rho)) + 0.5)), image.w - 1u);
+    for (var mip = 0u; mip < lod; mip++) {
+        base += size.x * size.y;
+        size = max(size / 2u, vec2u(1u));
+    }
+    let p = clamp(uv, vec2f(0.0), vec2f(1.0)) * vec2f(size) - 0.5;
+    let q = vec2i(floor(p));
+    let hi = vec2i(size) - 1;
+    var alpha = 0.0;
+    let t = fract(p);
+    for (var y = 0; y < 2; y++) {
+        for (var x = 0; x < 2; x++) {
+            let c = vec2u(clamp(q + vec2i(x, y), vec2i(0), hi));
+            let rgba = unpack4x8unorm(PbrAlbedoTexels[base + c.y * size.x + c.x]);
+            alpha += rgba.a * select(1.0 - t.x, t.x, x == 1) * select(1.0 - t.y, t.y, y == 1);
+        }
+    }
+    return alpha;
+}
+
+@fragment fn fs_depth_mask(v: ShadowVertex) {
+    let footprint = max(abs(dpdx(v.uv)), abs(dpdy(v.uv)));
+    // The atlas transform moves the hardware X clip planes. Restore each tile's
+    // original clip boundary before a crossing triangle can write its neighbor.
+    if abs(v.tile_x) > 1.0 { discard; }
+    let row = PbrDraws[v.draw_index];
+    let draw = row.instance;
+    if (u32(draw.emissive_flags.w) & 2u) != 0u {
+        let cutoff = select(0.5, draw.base_color.a, draw.base_color.a > 0.0 && draw.base_color.a < 1.0);
+        if shadow_alpha(v.uv, footprint, row.albedo) < cutoff { discard; }
+    }
+}

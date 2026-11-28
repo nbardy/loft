@@ -110,8 +110,8 @@ fn to_linear(srgb: vec3f) -> vec3f {
 }
 
 // Mips are tightly packed, largest first, in sRGB RGBA8. Decode before interpolating.
-fn albedo_texel(uv: vec2f, footprint: vec2f, image: vec4u) -> vec3f {
-    if image.w == 0u { return vec3f(1.0); }
+fn albedo_texel(uv: vec2f, footprint: vec2f, image: vec4u) -> vec4f {
+    if image.w == 0u { return vec4f(1.0); }
     var size = image.yz;
     var base = image.x;
     let rho = max(footprint.x * f32(size.x), footprint.y * f32(size.y));
@@ -123,13 +123,13 @@ fn albedo_texel(uv: vec2f, footprint: vec2f, image: vec4u) -> vec3f {
     let p = clamp(uv, vec2f(0.0), vec2f(1.0)) * vec2f(size) - 0.5;
     let q = vec2i(floor(p));
     let hi = vec2i(size) - 1;
-    var color = vec3f(0.0);
+    var color = vec4f(0.0);
     let t = fract(p);
     for (var y = 0; y < 2; y++) {
         for (var x = 0; x < 2; x++) {
             let c = vec2u(clamp(q + vec2i(x, y), vec2i(0), hi));
             let rgba = unpack4x8unorm(PbrAlbedoTexels[base + c.y * size.x + c.x]);
-            color += to_linear(rgba.rgb) * select(1.0 - t.x, t.x, x == 1) * select(1.0 - t.y, t.y, y == 1);
+            color += vec4f(to_linear(rgba.rgb), rgba.a) * select(1.0 - t.x, t.x, x == 1) * select(1.0 - t.y, t.y, y == 1);
         }
     }
     return color;
@@ -182,11 +182,15 @@ fn clip_uv(clip: vec4f) -> vec2f {
     // clip_uv is normalized screen position even under perspective interpolation.
     // Take derivatives before divergent material branches; no resolution field is needed.
     let pixel_uv = vec2f(dpdx(current_uv.x), dpdy(current_uv.y));
-    var albedo = draw.base_color.rgb * albedo_texel(v.uv, max(abs(uv_dx), abs(uv_dy)), row.albedo);
+    let tex = albedo_texel(v.uv, max(abs(uv_dx), abs(uv_dy)), row.albedo);
+    let flags = u32(draw.emissive_flags.w);
+    let cutoff = select(0.5, draw.base_color.a, draw.base_color.a > 0.0 && draw.base_color.a < 1.0);
+    if (flags & 2u) != 0u && tex.a < cutoff { discard; }
+    var albedo = draw.base_color.rgb * tex.rgb;
     var n = normalize(v.normal);
     var roughness = draw.pbr_params.x;
     var coat = draw.pbr_params.zw;
-    if (u32(draw.emissive_flags.w) & 1u) != 0u {
+    if (flags & 1u) != 0u {
         let p = v.world.xz;
         let footprint = length(dx) + length(dy);
         let coarse = road_noise(p * 0.12).x;
@@ -207,7 +211,7 @@ fn clip_uv(clip: vec4f) -> vec2f {
         // Opt-in bit 2: ribbon UV is (chainage/8m, lateral offset/8m).
         // Generic asphalt hosts need not provide this parameterization.
         var rubber = 0.0;
-        if (u32(draw.emissive_flags.w) & 4u) != 0u {
+        if (flags & 4u) != 0u {
             let lateral = v.uv.y * 8.0;
             let line = 0.65 * sin(v.uv.x * 0.17) + 0.3 * sin(v.uv.x * 0.43);
             rubber = (1.0 - smoothstep(0.55, 1.9, abs(lateral - line))) * (0.7 + 0.3 * fine);
@@ -216,7 +220,7 @@ fn clip_uv(clip: vec4f) -> vec2f {
             mix(1.0, 0.52, local_wet) * (1.0 - 0.22 * rubber);
         roughness = mix(mix(roughness, 0.35, smoothstep(0.0, 0.3, local_wet)), 0.045, puddle);
         coat = mix(coat, vec2f(1.0, 0.045), puddle);
-    } else if (u32(draw.emissive_flags.w) & 8u) != 0u {
+    } else if (flags & 8u) != 0u {
         // Terrain detail is explicitly marked by the host, never applied to paint or glass.
         let soil = road_noise(v.world.xz * 12.0);
         let weight = 1.0 - smoothstep(0.35, 1.2, 12.0 * (length(dx) + length(dy)));

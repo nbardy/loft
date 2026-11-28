@@ -30,14 +30,21 @@ struct PbrTexelRow { rgba: u }
 struct PbrHistoryRow { rg: u, blue_depth: u }
 
 pub schedule RasterPbr {
+    raster_pbr("vs_pull", "fs_depth")
+}
+
+# For cutout casters call raster_pbr("vs_pull_mask", "fs_depth_mask").
+pub schedule raster_pbr(shadow_vertex, shadow_fragment) {
     table(PbrFrame, row: PbrFrameRow, capacity: 1)
     table(PbrDraws, row: PbrDrawRow, capacity: 4096)
     table(PbrVertices, row: PbrVertexRow, capacity: 262144)
     table(PbrCorners, row: PbrCornerRow, capacity: 786432)
     table(PbrAlbedoTexels, row: PbrTexelRow, capacity: 5242880)
     table(PbrHistory, row: PbrHistoryRow, capacity: 3686401)
-    pass sun_depth reads [PbrFrame, PbrDraws, PbrVertices, PbrCorners] writes [PbrShadowMap] {
-        draw("../render/pbr_shadow_csm.wgsl", "vs_pull", "fs_depth", cull: back, blend: opaque)
+    # With the mask entries, set frame_flags bit 8 and draw opaque corners with
+    # instance_count=2, first_instance=0. The default one-instance draw uses the full map.
+    pass sun_depth reads [PbrFrame, PbrDraws, PbrVertices, PbrCorners, PbrAlbedoTexels] writes [PbrShadowMap] {
+        draw("../render/pbr_shadow_csm.wgsl", shadow_vertex, shadow_fragment, cull: back, blend: opaque)
     }
     pass geometry reads [PbrFrame, PbrDraws, PbrVertices, PbrCorners, PbrAlbedoTexels] writes [GBufferAlbedo, GBufferNormal, GBufferCoat, MotionVec, SceneDepth] {
         draw("../render/pbr_gbuffer.wgsl", "vs_pull", "fs_gbuffer", cull: back, blend: opaque)

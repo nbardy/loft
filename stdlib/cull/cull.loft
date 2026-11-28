@@ -1,0 +1,29 @@
+# Storage tables for frustum_lod.wgsl. Bind HiZTex separately, using a valid
+# 1x1 view when hiz_mips is zero. hiz.wgsl operates only on texture mip views.
+pub struct CullUniformRow {
+    plane_0: v4, plane_1: v4, plane_2: v4, plane_3: v4, plane_4: v4, plane_5: v4,
+    view_proj_0: v4, view_proj_1: v4, view_proj_2: v4, view_proj_3: v4,
+    eye_focal: v4, hiz_width: u, hiz_height: u, hiz_mips: u, instance_count: u,
+    lod0_px: f, lod1_px: f, pad_0: u, pad_1: u,
+}
+pub struct MeshProtoRow {
+    lod0_first: u, lod0_count: u, lod1_first: u, lod1_count: u, lod2_first: u, lod2_count: u,
+    sphere_xy: v2, sphere_zr: v2, base_vertex: u, material_id: u,
+}
+pub struct InstanceRow {
+    model_0: v4, model_1: v4, model_2: v4, model_3: v4,
+    prev_model_0: v4, prev_model_1: v4, prev_model_2: v4, prev_model_3: v4,
+    proto_id: u, material_id: u, flags: u, pad: u,
+}
+pub struct IndirectDrawRow {
+    index_count: u, instance_count: u, first_index: u, base_vertex: i, first_instance: u,
+}
+struct VisibleIdRow { id: u }
+
+pub schedule CullTables {
+    table(CullUniform, row: CullUniformRow, capacity: 1)
+    table(MeshProtos, row: MeshProtoRow, capacity: 4096)
+    table(Instances, row: InstanceRow, capacity: 65536)
+    table(IndirectArgs, row: IndirectDrawRow, capacity: 12288)
+    table(VisibleInstanceIds, row: VisibleIdRow, capacity: 196608)
+}
