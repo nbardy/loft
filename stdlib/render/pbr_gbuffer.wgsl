@@ -197,9 +197,9 @@ fn clip_uv(clip: vec4f) -> vec2f {
         let fine = road_noise(p * 0.35 + vec2f(17.3, -8.1)).x;
         let basin = 0.68 * coarse + 0.32 * fine;
         let wetness = clamp(PbrFrame[0].uniforms.sun_color_wetness.w, 0.0, 1.0);
-        let local_wet = clamp(wetness * (0.55 + basin), 0.0, 1.0);
-        // Water fills low basins first; the default wetness already yields small mirror pools.
-        let puddle = smoothstep(0.34, 0.52, local_wet);
+        let local_wet = clamp(wetness * (0.45 + 0.95 * basin), 0.0, 1.0);
+        // Water collects in localized low basins while damp tarmac retains visible aggregate grit.
+        let puddle = smoothstep(0.48, 0.74, local_wet);
         let stone = road_noise(p * 90.0);
         let grit = road_noise(p * 175.0 + vec2f(4.7));
         let stone_weight = 1.0 - smoothstep(0.35, 1.2, 90.0 * footprint);

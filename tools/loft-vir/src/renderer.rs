@@ -303,22 +303,16 @@ impl Renderer {
         self.queue.write_buffer(&self.rows, 0, &self.pack.draws_bytes());
 
         let mut enc = self.device.create_command_encoder(&Default::default());
-        if let Some(stamps) = &self.timestamps {
-            // Pass-boundary writes need only TIMESTAMP_QUERY; start before TLAS so its cost is measured.
-            drop(enc.begin_compute_pass(&gpu::ComputePassDescriptor {
-                label: Some("frame start"),
-                timestamp_writes: Some(gpu::ComputePassTimestampWrites {
-                    query_set: &stamps.queries, beginning_of_pass_write_index: Some(0),
-                    end_of_pass_write_index: None,
-                }),
-            }));
-        }
         if let Some(ray) = &mut self.ray { ray.update(&self.device, &mut enc, &self.pack.draws)?; }
         let (opaque_end, glass_end) = (self.pack.opaque_corner_end, self.pack.glass_corner_end);
         let opaque = |pass: &mut gpu::RenderPass<'_>| if opaque_end > 0 { pass.draw(0..opaque_end, 0..1); };
         let [gbuffer, shadow, resolve, glass, temporal, tonemap] = &self.rasters;
+        let start_stamp = self.timestamps.as_ref().map(|stamps| gpu::RenderPassTimestampWrites {
+            query_set: &stamps.queries, beginning_of_pass_write_index: Some(0),
+            end_of_pass_write_index: None,
+        });
         let gbuffer_views = [&self.hdr[0], &self.hdr[1], &self.hdr[2], &self.hdr[3]];
-        gbuffer.record(&mut enc, &gbuffer_views, Some(depth(&self.depth, true)), false, None, opaque);
+        gbuffer.record(&mut enc, &gbuffer_views, Some(depth(&self.depth, true)), false, start_stamp, opaque);
         shadow.record(&mut enc, &[], Some(depth(&self.shadow, true)), false, None, opaque);
         resolve.record(&mut enc, &[&self.hdr[4], &self.hdr[5]], None, false, None, screen);
         if opaque_end < glass_end {
@@ -356,9 +350,9 @@ impl Renderer {
             let end = u64::from_le_bytes(data[8..16].try_into().map_err(|_| "short timestamp buffer")?);
             drop(data);
             stamps.read.unmap();
-            if end <= begin { return Err("GPU timestamps did not advance".to_string()); }
-            Ok((end - begin) as f64 * f64::from(self.queue.get_timestamp_period()) / 1e6)
-        }).transpose()?;
+            if begin == 0 || end <= begin { return Ok(None); }
+            Ok(Some((end - begin) as f64 * f64::from(self.queue.get_timestamp_period()) / 1e6))
+        }).transpose()?.flatten();
         self.previous = Some((vp, i));
         Ok(FrameTiming { wall_ms, gpu_ms })
     }
