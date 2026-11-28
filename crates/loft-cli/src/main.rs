@@ -4,6 +4,7 @@
 //!   loft show SCENE [MODULE] [--set ...]        print the generated WGSL (every module, or the one named)
 //!   loft still SCENE OUT.png [--t SECONDS] [--set ...]
 //!   loft still MODEL.glb [OUT.png | --out OUT.png] [--size WxH]
+//!   loft play SCENE.loft|MODEL.glb [--size WxH] [--frames N] [--headless] [--watch] [--orbit-speed RAD/S] [--fov DEG] [--set K=V]
 //!   loft bench MODEL.glb [--size WxH] [--warmup N] [--frames N]
 //!   loft still SCENE OUT.png --edit EDITED --kind K   recompile kind K from EDITED, swap it in live, check against a fresh load
 //!   loft gate [--approve]                       the five gates on every scene in engines/gates.json
@@ -14,6 +15,7 @@
 
 mod build;
 mod glb;
+pub mod play;
 mod render;
 mod clip;
 mod profile;
@@ -134,6 +136,7 @@ fn command(mut args: Vec<String>, set: &[(String, f64)]) -> Result<(), Failure> 
             exact(&args, 3, 3)?;
             render::source_still(&path, set, time, Path::new(&args[2]), max_frame)
         }
+        "play" => play::run(args, set),
         "bench" => {
             let size = model_size(&mut args)?;
             let mut count = |name, default, min| flag(&mut args, name)?.map_or(Ok(default), |s| {
@@ -174,7 +177,7 @@ fn command(mut args: Vec<String>, set: &[(String, f64)]) -> Result<(), Failure> 
             }
             Ok(())
         }
-        _ => Err(Failure::Usage("usage: loft build|check|show|still|bench|clip|gate|load|render|profile|controls|fmt|fork|context|diff|lint".into())),
+        _ => Err(Failure::Usage("usage: loft build|check|show|still|play|bench|clip|gate|load|render|profile|controls|fmt|fork|context|diff|lint".into())),
     }
 }
 

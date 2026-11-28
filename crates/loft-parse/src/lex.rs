@@ -25,11 +25,17 @@ pub enum Kind {
     End,
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct Lex<'a> {
-    pub(crate) kind: Kind,
-    pub(crate) text: &'a str,
-    pub(crate) span: Span,
+impl Kind {
+    pub fn is_trivia(self) -> bool {
+        matches!(self, Self::Space | Self::Newline | Self::Comment)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Lex<'a> {
+    pub kind: Kind,
+    pub text: &'a str,
+    pub span: Span,
 }
 
 fn continued(prev: &str, next: &str, depth: usize) -> bool {
@@ -87,7 +93,7 @@ pub(crate) fn lex(file: u16, source: &str) -> Res<Vec<Lex<'_>>> {
 }
 
 /// Feed the parser and source tools the same lexemes and delimiter diagnostics.
-pub(crate) fn scan<'a>(file: u16, source: &'a str, mut push: impl FnMut(Lex<'a>)) -> Res<()> {
+pub fn scan<'a>(file: u16, source: &'a str, mut push: impl FnMut(Lex<'a>)) -> Res<()> {
     let span = |lo: usize, hi: usize| Span { file, lo: lo as u32, hi: hi as u32 };
     let mut lexer = Kind::lexer(source);
     let mut groups = Vec::new();

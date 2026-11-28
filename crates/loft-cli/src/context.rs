@@ -3,7 +3,7 @@ use crate::budget::Failure;
 use loft_ir::Sources;
 use loft_parse::{
     ast::{Item, Module},
-    cst::{Cst, Kind, Node, Token, Trivia},
+    lex::{Kind, Lex, scan},
 };
 use std::{fmt::Write as _, fs, path::{Path, PathBuf}};
 
@@ -105,11 +105,11 @@ fn catalog(out: &mut String, library: &Path, section: &Section) -> Result<(), Fa
         if items.is_empty() {
             continue;
         }
-        let cst = Cst::parse(file, source).map_err(report)?;
-        let tokens = cst.tokens();
+        let mut tokens = Vec::new();
+        scan(file, source, |t| tokens.push(t)).map_err(report)?;
         writeln!(out, "stdlib::{name}").unwrap();
         for item in items {
-            signature(out, &ast, item, source, &cst.roots, &tokens);
+            signature(out, &ast, item, &tokens);
             out.push('\n');
         }
         out.push('\n');
@@ -135,129 +135,82 @@ fn public(ast: &Module, item: &Item) -> bool {
     item.declarations().first().is_some_and(|name| ast.public.contains(&name.span))
 }
 
-fn signature(out: &mut String, ast: &Module, item: &Item, source: &str, roots: &[Node], tokens: &[&Token]) {
-    // The AST selects exports. CST spans preserve authored spelling, including
-    // unit expressions and generic spaces that the AST represents canonically.
+fn signature(out: &mut String, ast: &Module, item: &Item, tokens: &[Lex<'_>]) {
     let names = item.declarations();
-    let name = roots.iter().position(|node| first(node).span == names[0].span)
-        .expect("public declaration has a name token");
-    let start = roots[..name].iter().rposition(|node| first(node).text(source) == "pub")
-        .expect("public declaration has a pub token");
-    if let Some(contract) = first(&roots[start]).leading.iter().rev().find_map(|(kind, span)| {
-        if *kind != Trivia::Comment {
-            return None;
-        }
-        source[span.lo as usize..span.hi as usize].strip_prefix("# context ")
-            .filter(|text| (1..=12).contains(&text.split_whitespace().count()))
-    }) {
+    let name = names[0].span;
+    let at = |offset| tokens.partition_point(|t| t.span.lo < offset);
+    let start = tokens[..at(name.lo)].iter().rposition(|t| t.text == "pub").unwrap();
+    let trivia = &tokens[..start];
+    let leading = trivia.iter().rposition(|t| !t.kind.is_trivia()).map_or(0, |i| {
+        // A comment on the previous declaration's line belongs to that declaration.
+        trivia[i..].iter().position(|t| t.kind == Kind::Newline).map_or(start, |n| i + n)
+    });
+    if let Some(contract) = trivia[leading..].iter().rev()
+        .filter_map(|t| t.text.strip_prefix("# context "))
+        .find(|s| (1..=12).contains(&s.split_whitespace().count()))
+    {
         writeln!(out, "# {contract}").unwrap();
     }
-
     if let Item::Schedule(schedule) = item {
-        // Print each pass as called, with its arguments. Bare verbs hid required arguments: models wrote
-        // `find_shadow_map` without `size:` (E520) because the catalog showed only `find_shadow_map`.
-        let body = ast.bodies[&names[0].span];
-        let index = roots.partition_point(|n| first(n).span.lo < body.lo);
-        let Node::Group { children, .. } = &roots[index] else {
-            unreachable!("schedule body is a group");
-        };
-        if !schedule.params.is_empty() {
-            // A schedule function prints as its signature, like a `fn`. Its body is pass plumbing (template paths
-            // and WGSL fragments), and printed without the parameter list it named `kinds`, `vis` and `tile` that
-            // the guide never declared: 1,746 characters of the trainer's prompt on the 23 Nov integration.
-            out.push_str("pub schedule ");
-            compact(out, source, tokens, names[0].span.lo, body.lo);
-            return;
+        let body = ast.bodies[&name];
+        compact(out, &tokens[start..at(body.lo)], false);
+        if schedule.params.is_empty() {
+            out.push_str(" {");
+            compact(out, &tokens[at(body.lo) + 1..at(body.hi) - 1], true);
+            out.push('}');
         }
-        write!(out, "pub schedule {} {{", schedule.name.name).unwrap();
-        let mut statements: Vec<(u32, u32)> = Vec::new();
-        for child in children {
-            let (lo, hi) = (first(child).span.lo, last(child).span.hi);
-            match statements.last_mut() {
-                Some(open) if !first(child).leading.iter().any(|(kind, _)| *kind == Trivia::Newline) => open.1 = hi,
-                _ => statements.push((lo, hi)),
-            }
-        }
-        for (i, &(lo, hi)) in statements.iter().enumerate() {
-            if i > 0 {
-                out.push_str("; ");
-            }
-            compact(out, source, tokens, lo, hi);
-        }
-        out.push('}');
         return;
     }
-
     if let Item::Fn(f) = item
         && f.attrs.iter().any(|a| a.name.name == "lobe")
         && let Some(light) = f.params.len().checked_sub(3).map(|i| &f.params[i])
     {
-        // Print a lobe as a material calls it. The renderer appends the last three parameters (n, v, l);
-        // printing the declared arity taught models to pass them (crab64: 9 of 20 Generate programs).
-        compact(out, source, tokens, first(&roots[start]).span.lo, light.name.span.lo);
-        if out.ends_with(',') {
-            out.pop();
-        }
+        // The renderer supplies the trailing light parameters at the material call site.
+        compact(out, &tokens[start..at(light.name.span.lo)], false);
+        if out.ends_with(',') { out.pop(); }
         out.push(')');
         return;
     }
-
     let end = match item {
-        Item::Space(_) => names.last().unwrap().span.hi,
-        Item::Target(t) => t.span.hi,
-        Item::Const(c) => c.range.as_ref()
-            .map_or(&c.value, |range| range.hi.as_ref().unwrap_or(&range.lo)).span.hi,
-        Item::TypeAlias(..) => type_end(roots, name + 2, source),
-        // Merge (lean2 body ranges + cut-unused): lean2's span lookup, without the removed State, Body, Solver,
-        // Plan and Retarget items.
-        Item::Struct(..) | Item::World(..) => ast.bodies[&names[0].span].hi,
-        Item::Fn(_) | Item::Kind(_) | Item::Scan(_) | Item::Law(_)
-        | Item::Kernel(_) | Item::Check(_)
-        | Item::Camera(_) | Item::Bake(_) => ast.bodies[&names[0].span].lo,
+        Item::Space(_) => at(names.last().unwrap().span.hi),
+        Item::Target(t) => at(t.span.hi),
+        Item::Const(c) => at(c.range.as_ref()
+            .map_or(&c.value, |r| r.hi.as_ref().unwrap_or(&r.lo)).span.hi),
+        Item::TypeAlias(..) => {
+            let rhs = at(name.hi);
+            let eq = rhs + tokens[rhs..].iter().position(|t| t.text == "=").unwrap();
+            let first = eq + 1 + tokens[eq + 1..].iter().position(|t| !t.kind.is_trivia()).unwrap();
+            let mut depth = 0usize;
+            first + tokens[first..].iter().position(|t| {
+                let end = depth == 0 && (matches!(t.kind, Kind::Newline | Kind::End) || t.text == ";");
+                match t.text { "[" => depth += 1, "]" => depth -= 1, _ => {} }
+                end
+            }).unwrap()
+        }
+        Item::Struct(..) | Item::World(..) => at(ast.bodies[&name].hi),
+        Item::Fn(_) | Item::Kind(_) | Item::Scan(_) | Item::Law(_) | Item::Kernel(_)
+        | Item::Check(_) | Item::Camera(_) | Item::Bake(_) => at(ast.bodies[&name].lo),
         Item::Schedule(_) | Item::Use(_) | Item::Build(_) => unreachable!("handled or unnamed"),
     };
-    compact(out, source, tokens, first(&roots[start]).span.lo, end);
+    compact(out, &tokens[start..end], false);
 }
 
-fn type_end(nodes: &[Node], first_type: usize, source: &str) -> u32 {
-    let mut end = first_type;
-    while let Some(node) = nodes.get(end + 1) {
-        let token = first(node);
-        if token.text(source).is_empty() || token.text(source) == ";"
-            || token.leading.iter().any(|(kind, _)| *kind == Trivia::Newline)
-        {
-            break;
+fn compact(out: &mut String, tokens: &[Lex<'_>], statements: bool) {
+    let word = |k| matches!(k, Kind::Word | Kind::Number | Kind::Grid | Kind::String);
+    let (mut depth, mut newline, mut prev_word, mut started) = (0usize, false, false, false);
+    for t in tokens {
+        if t.kind.is_trivia() {
+            newline |= statements && depth == 0 && t.kind == Kind::Newline;
+            continue;
         }
-        end += 1;
-    }
-    last(&nodes[end]).span.hi
-}
-
-fn compact(out: &mut String, source: &str, tokens: &[&Token], start: u32, end: u32) {
-    let from = tokens.partition_point(|t| t.span.lo < start);
-    let to = tokens.partition_point(|t| t.span.lo < end);
-    let mut previous = None::<&Token>;
-    for &token in &tokens[from..to] {
-        if let Some(prev) = previous
-            && matches!(token.kind, Kind::Word | Kind::Number | Kind::Grid | Kind::String)
-            && (matches!(prev.kind, Kind::Word | Kind::Number | Kind::Grid | Kind::String)
-                || matches!(prev.text(source), ")" | "]" | "}"))
-        {
-            out.push(' ');
+        if started && newline { out.push_str("; "); }
+        else if prev_word && word(t.kind) { out.push(' '); }
+        out.push_str(t.text);
+        if statements {
+            match t.text { "(" | "[" | "{" => depth += 1, ")" | "]" | "}" => depth -= 1, _ => {} }
         }
-        out.push_str(token.text(source));
-        previous = Some(token);
-    }
-}
-
-fn first(node: &Node) -> &Token {
-    match node {
-        Node::Leaf(token) | Node::Group { open: token, .. } => token,
-    }
-}
-
-fn last(node: &Node) -> &Token {
-    match node {
-        Node::Leaf(token) | Node::Group { close: token, .. } => token,
+        prev_word = word(t.kind) || matches!(t.text, ")" | "]" | "}");
+        newline = false;
+        started = true;
     }
 }
