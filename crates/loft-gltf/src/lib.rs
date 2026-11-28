@@ -1,4 +1,6 @@
 //! Stage-0 glTF handle (06 §18). Asset indices address the whole bundle.
+pub mod instanced;
+pub use instanced::{IndirectDrawArgsGpu, InstanceRowGpu, InstancedMeshPack, MeshProtoGpu};
 mod pbr;
 pub mod pbr_pack;
 

@@ -3,6 +3,8 @@
 //!   loft check SCENE [--set NAME=VALUE]...      compile and run any scheduled checks at --t (default 0)
 //!   loft show SCENE [MODULE] [--set ...]        print the generated WGSL (every module, or the one named)
 //!   loft still SCENE OUT.png [--t SECONDS] [--set ...]
+//!   loft still MODEL.glb [OUT.png | --out OUT.png] [--size WxH]
+//!   loft bench MODEL.glb [--size WxH] [--warmup N] [--frames N]
 //!   loft still SCENE OUT.png --edit EDITED --kind K   recompile kind K from EDITED, swap it in live, check against a fresh load
 //!   loft gate [--approve]                       the five gates on every scene in engines/gates.json
 //!   loft diff REFERENCE.png FRAME.png          compare a Phase 5 frame with its reference
@@ -11,6 +13,7 @@
 //! A scene loads the core prelude and its reachable authored modules.
 
 mod build;
+mod glb;
 mod render;
 mod clip;
 mod profile;
@@ -25,6 +28,18 @@ use std::process::ExitCode;
 /// Per kind, the cold bound derivation `check` warns about. The shipped scenes derive each kind in well under
 /// it; every slow case the Auncel authors measured was above it (2 to 9 min, and 7 to 125 s after restructuring).
 const SLOW_DERIVE_S: f64 = 10.0;
+
+fn model_path(path: &Path) -> bool {
+    path.extension().and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("glb") || ext.eq_ignore_ascii_case("gltf"))
+}
+
+fn model_size(args: &mut Vec<String>) -> Result<(u32, u32), Failure> {
+    let Some(value) = flag(args, "--size")? else { return Ok((1280, 800)); };
+    let positive = |n: &str| n.parse::<u32>().ok().filter(|v| *v > 0);
+    value.split_once('x').and_then(|(w, h)| Some((positive(w)?, positive(h)?)))
+        .ok_or_else(|| Failure::Usage("--size requires positive WxH dimensions".into()))
+}
 
 fn command(mut args: Vec<String>, set: &[(String, f64)]) -> Result<(), Failure> {
     let cmd = args.first().cloned().unwrap_or_default();
@@ -105,8 +120,32 @@ fn command(mut args: Vec<String>, set: &[(String, f64)]) -> Result<(), Failure> 
                 return Err(Failure::Usage("still --edit was retired; render the edited scene directly".into()));
             }
             if kind.is_some() { return Err(Failure::Usage("still --kind needs --edit SOURCE".into())); }
+            let path = scene(&args)?;
+            if model_path(&path) {
+                let size = model_size(&mut args)?;
+                let out = flag(&mut args, "--out")?.map(PathBuf::from);
+                exact(&args, 2, if out.is_some() { 2 } else { 3 })?;
+                let out = out.or_else(|| args.get(2).map(PathBuf::from)).unwrap_or_else(|| path.with_extension("png"));
+                if !out.extension().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case("png")) {
+                    return Err(Failure::Usage("still requires a .png output path".into()));
+                }
+                return glb::run_still(&path, &out, size, set, time, max_frame);
+            }
             exact(&args, 3, 3)?;
-            render::source_still(&scene(&args)?, set, time, Path::new(&args[2]), max_frame)
+            render::source_still(&path, set, time, Path::new(&args[2]), max_frame)
+        }
+        "bench" => {
+            let size = model_size(&mut args)?;
+            let mut count = |name, default, min| flag(&mut args, name)?.map_or(Ok(default), |s| {
+                s.parse::<u32>().ok().filter(|&v| v >= min)
+                    .ok_or_else(|| Failure::Usage(format!("{name} requires an integer >= {min}")))
+            });
+            let warmup = count("--warmup", 8, 0)?;
+            let frames = count("--frames", 60, 1)?;
+            exact(&args, 2, 2)?;
+            let path = scene(&args)?;
+            if !model_path(&path) { return Err(Failure::Usage("usage: loft bench MODEL.glb|MODEL.gltf".into())); }
+            glb::run_bench(&path, size, set, warmup, frames)
         }
         "load" => {
             let nonce: u32 = flag(&mut args, "--nonce")?.and_then(|s| s.parse().ok()).filter(|&n| n != 0)
@@ -135,7 +174,7 @@ fn command(mut args: Vec<String>, set: &[(String, f64)]) -> Result<(), Failure> 
             }
             Ok(())
         }
-        _ => Err(Failure::Usage("usage: loft build|check|show|still|clip|gate|load|render|profile|controls|fmt|fork|context|diff|lint".into())),
+        _ => Err(Failure::Usage("usage: loft build|check|show|still|bench|clip|gate|load|render|profile|controls|fmt|fork|context|diff|lint".into())),
     }
 }
 
@@ -144,9 +183,10 @@ fn exec_sibling(name: &str, subcommand: &str, args: &[String]) -> Result<ExitCod
     let sibling = exe.with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     let mut child = std::process::Command::new(&sibling);
     child.arg(subcommand).args(args);
-    let launch_error = |e: std::io::Error| match e.kind() {
-        std::io::ErrorKind::NotFound => Failure::Device(format!("{} is missing. Build it with tools/dev.sh build {name} using the same profile as loft.", sibling.display())),
-        _ => Failure::Device(format!("{}: {e}", sibling.display())),
+    let launch_error = |e: std::io::Error| if e.kind() == std::io::ErrorKind::NotFound {
+        Failure::Device(format!("{} is missing. Build it with tools/dev.sh build {name} using the same profile as loft.", sibling.display()))
+    } else {
+        Failure::Device(format!("{}: {e}", sibling.display()))
     };
     #[cfg(unix)]
     {
