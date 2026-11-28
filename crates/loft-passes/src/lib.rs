@@ -239,9 +239,12 @@ impl Compiled {
     }
 }
 
-fn arg<'e>(pd: &'e PassDecl, name: &str) -> Res<&'e Expr> {
+fn named_arg<'e>(pd: &'e PassDecl, name: &str) -> Option<&'e Expr> {
     pd.args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == name)).map(|a| &a.value)
-        .ok_or_else(|| Diag::new(Code::E520, pd.verb.span, format!("`{}` needs `{name}: ...`", pd.verb.name), format!("add `{name}: ...`")))
+}
+
+fn arg<'e>(pd: &'e PassDecl, name: &str) -> Res<&'e Expr> {
+    named_arg(pd, name).ok_or_else(|| Diag::new(Code::E520, pd.verb.span, format!("`{}` needs `{name}: ...`", pd.verb.name), format!("add `{name}: ...`")))
 }
 
 /// Expand the implicit kind groups where the source linker supplies a schedule.
@@ -268,25 +271,29 @@ fn kind_args<'a, 'e>(p: &Prog<'a>, args: impl Iterator<Item = &'e Expr>) -> Res<
 
 fn fn_name_arg<'e>(p: &Prog, pd: &'e PassDecl, name: &str) -> Res<&'e str> {
     let e = arg(pd, name)?;
-    match &e.kind {
-        ExprKind::Name(n) if p.fns.contains_key(n.as_str()) => Ok(n),
-        ExprKind::Name(n) => Err(Diag::new(Code::E011, e.span, format!("`{n}` is not declared or imported in this file"),
-            format!("import it from the catalog module that lists it, e.g. `use stdlib::integrators::direct::{{{n}}}`"))),
-        ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } | ExprKind::If { .. } | ExprKind::Num { .. } | ExprKind::Bool(_)
-        | ExprKind::String(_) | ExprKind::Member(..) | ExprKind::Index(..) | ExprKind::Call { .. } | ExprKind::Ctor { .. }
-        | ExprKind::Binary(..) | ExprKind::Unary(..) => Err(Diag::new(Code::E011, e.span, format!("`{name}:` names a library fn"), "write the fn's name, e.g. `sky: sky_color`")),
+    let ExprKind::Name(n) = &e.kind else {
+        return Err(Diag::new(Code::E011, e.span, format!("`{name}:` names a library fn"), "write the fn's name, e.g. `sky: sky_color`"));
+    };
+    if !p.fns.contains_key(n.as_str()) {
+        return Err(Diag::new(Code::E011, e.span, format!("`{n}` is not declared or imported in this file"),
+            format!("import it from the catalog module that lists it, e.g. `use stdlib::integrators::direct::{{{n}}}`")));
     }
+    Ok(n)
 }
 
 fn require_schedule_fn(p: &Prog, types: &mut Vec<Ty>, name: &str, span: Span, (params, output): (&[Ty], Ty), help: &str) -> Res<()> {
     let f = p.fns[name];
     let checker = check::Ck::new(p, types);
-    let actual = f.params.iter().map(|a| a.ty.as_ref().map(|t| checker.resolve(t, true)).transpose()).collect::<Res<Vec<_>>>()?;
-    let ret = f.ret.as_ref().map(|t| checker.resolve(t, true)).transpose()?;
+    let actual = schedule_params(&checker, f)?;
+    let ret = f.ret.as_ref().map(|ty| checker.resolve(ty, true)).transpose()?;
     if f.comptime || !actual.iter().map(Option::as_ref).eq(params.iter().map(Some)) || ret != Some(output) {
         return Err(Diag::new(Code::E003, span, format!("invalid schedule callback signature for {name}"), help));
     }
     Ok(())
+}
+
+fn schedule_params(checker: &check::Ck<'_, '_>, f: &FnDecl) -> Res<Vec<Option<Ty>>> {
+    f.params.iter().map(|a| a.ty.as_ref().map(|ty| checker.resolve(ty, true)).transpose()).collect()
 }
 
 fn as_v3(v: &RowVal, span: Span) -> Res<[f32; 3]> {

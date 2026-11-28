@@ -43,9 +43,11 @@ pub(crate) struct Facts<'p> { pub(crate) drawn: u32, pub(crate) edges: Visibilit
 enum Fact<'p> { Drawn(u32), Edges(&'static str), Aov(&'static str), Paper(Option<&'p str>) }
 enum Fragment<'p> { Text(String), Function(&'p str) }
 
-fn literal(e: &Expr) -> Option<Res<String>> {
-    let ExprKind::String(text) = &e.kind else { return None };
-    Some(serde_json::from_str::<String>(text).map_err(|err| Diag::new(Code::E003, e.span, format!("invalid string literal: {err}"), "write a quoted string")))
+fn literal(e: &Expr) -> Res<String> {
+    let ExprKind::String(text) = &e.kind else {
+        return Err(Diag::new(Code::E003, e.span, "expected a quoted string", "quote the file or entry name"));
+    };
+    serde_json::from_str(text).map_err(|err| Diag::new(Code::E003, e.span, format!("invalid string literal: {err}"), "write a quoted string"))
 }
 fn read(path: &Path, at: &Expr) -> Res<String> {
     std::fs::read_to_string(path).map_err(|err| Diag::new(Code::E011, at.span, format!("{}: {err}", path.display()), "name a WGSL file next to the schedule"))
@@ -111,7 +113,6 @@ impl<'a> FramePass<'a> {
                 "write dispatch(\"t.wgsl\", \"entry\", Pixels, hole: value) or draw(\"t.wgsl\", \"vs\", \"fs\", hole: value)"));
         };
         let positional: Vec<_> = args.iter().filter(|a| a.name.is_none()).map(|a| &a.value).collect();
-        let text = |e: &Expr| literal(e).unwrap_or_else(|| Err(Diag::new(Code::E003, e.span, "expected a quoted string", "quote the file or entry name")));
         let (mut holes, mut cull, mut blend) = (Vec::<(String, &'a Expr)>::new(), None, None);
         for arg in args {
             let Some(name) = &arg.name else { continue };
@@ -152,7 +153,7 @@ impl<'a> FramePass<'a> {
                     }
                     _ => ExtentSpec::Groups(compute_extent(p, types, overrides, extent)?),
                 };
-                (*file, Form::Compute { entry: text(entry)?, extent })
+                (*file, Form::Compute { entry: literal(entry)?, extent })
             }
             ("draw", [file, vertex, fragment]) => {
                 let (mut colors, mut depth) = (vec![], None);
@@ -178,12 +179,12 @@ impl<'a> FramePass<'a> {
                 let raster = (cull.is_some() || blend.is_some()).then(|| (cull.unwrap_or_default(), blend.unwrap_or_default()));
                 let stock = matches!(colors.as_slice(), [c] if c == "Swapchain");
                 let targets = (!stock || depth.is_some() || raster.is_some()).then_some(DrawTargets { colors, depth, raster });
-                (*file, Form::FullScreen { vertex: text(vertex)?, fragment: text(fragment)?, targets })
+                (*file, Form::FullScreen { vertex: literal(vertex)?, fragment: literal(fragment)?, targets })
             }
             _ => return Err(err(format!("`{}` with {} positional arguments in a frame pass", callee.name, positional.len()),
                 "write dispatch(template, entry, extent, ...) or draw(template, vertex, fragment, ...)")),
         };
-        let path = src.source_path(template.span.file).with_file_name(text(template)?);
+        let path = src.source_path(template.span.file).with_file_name(literal(template)?);
         Ok(Some(Self { decl, template: path, form, holes, reads, writes, named, kinds, reads_kinds }))
     }
 
@@ -197,37 +198,38 @@ impl<'a> FramePass<'a> {
     fn error(&self, msg: String, fix: impl Into<String>) -> Diag { Diag::new(Code::E520, self.decl.label.span, msg, fix) }
 
     pub(crate) fn module<'p>(&self, p: &Prog<'p>, types: &[Ty], src: &Graph, facts: &Facts<'p>) -> Res<String> {
-        let (mut roots, mut values) = (vec![], vec![]);
+        let (mut roots, mut values) = (vec![], BTreeMap::new());
         for (key, e) in &self.holes {
             let text = match Self::value(p, src, e, facts)? {
                 Fragment::Text(t) => t,
                 Fragment::Function(f) => { if !roots.contains(&f) { roots.push(f); } emit::fn_symbol(f) }
             };
-            values.push((key.as_str(), text));
+            values.insert(key.as_str(), text);
         }
         let template = std::fs::read_to_string(&self.template)
             .map_err(|err| self.error(format!("{}: {err}", self.template.display()), "name a WGSL template next to the schedule"))?;
-        Ok(emit::template_module(p, types, &roots, &self.fill(&template, &values, 0)?))
+        let mut out = String::with_capacity(template.len());
+        self.fill(&template, &values, 0, &mut out)?;
+        Ok(emit::template_module(p, types, &roots, &out))
     }
 
-    fn fill(&self, text: &str, values: &[(&str, String)], depth: u32) -> Res<String> {
-        let (mut out, mut rest) = (String::with_capacity(text.len()), text);
+    fn fill(&self, mut rest: &str, values: &BTreeMap<&str, String>, depth: u32, out: &mut String) -> Res<()> {
         while let Some((before, marker)) = rest.split_once("{{") {
             let Some((key, after)) = marker.split_once("}}") else {
                 return Err(self.error("an unclosed `{{` in the template".into(), "close the hole with `}}`"));
             };
-            let (_, value) = values.iter().find(|(k, _)| *k == key).ok_or_else(|| self.error(
+            let value = values.get(key).ok_or_else(|| self.error(
                 format!("the template has hole {{{{{key}}}}}, which `{}` does not fill", self.decl.label.name),
                 format!("add `{}: ...` to the call", key.to_ascii_lowercase())))?;
             if depth == MAX_NESTING {
                 return Err(self.error(format!("hole {{{{{key}}}}} nests more than {MAX_NESTING} deep"), "a fragment must not name its own hole"));
             }
             out.push_str(before);
-            out.push_str(&self.fill(value, values, depth + 1)?);
+            self.fill(value, values, depth + 1, out)?;
             rest = after;
         }
         out.push_str(rest);
-        Ok(out)
+        Ok(())
     }
 
     fn value<'p>(p: &Prog<'p>, src: &Graph, e: &Expr, facts: &Facts<'p>) -> Res<Fragment<'p>> {
@@ -235,11 +237,11 @@ impl<'a> FramePass<'a> {
             "fill a hole with WGSL text, a `.wgsl` fragment, a number, a library fn, or `if` over drawn, edges, aov and paper");
         match &e.kind {
             ExprKind::String(_) => {
-                let text = literal(e).expect("string")?;
+                let text = literal(e)?;
                 if text.ends_with(".wgsl") { return Ok(Fragment::Text(read(&src.source_path(e.span.file).with_file_name(&text), e)?)); }
                 Ok(Fragment::Text(text))
             }
-            ExprKind::Num { value, .. } if value.fract() == 0.0 => Ok(Fragment::Text(format!("{}", *value as i64))),
+            ExprKind::Num { value, .. } if value.fract() == 0.0 => Ok(Fragment::Text((*value as i64).to_string())),
             ExprKind::Num { value, .. } => Ok(Fragment::Text(format!("{value:?}"))),
             ExprKind::Name(n) => match fact(n, facts) {
                 Some(Fact::Paper(Some(f))) => Ok(Fragment::Function(f)),

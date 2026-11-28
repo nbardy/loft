@@ -164,6 +164,15 @@ pub struct Program {
 }
 
 impl Program {
+    /// The four words shared by culling, drawing and the GPU twin for each kind.
+    pub fn kind_words(&self) -> impl Iterator<Item = [u32; 4]> + '_ {
+        self.kinds.iter().enumerate().scan(0, |base, (id, kind)| {
+            let start = *base;
+            *base += kind.n_rows;
+            Some([id as u32, start, kind.n_rows, 0])
+        })
+    }
+
     pub fn module_named(&self, name: &str) -> Option<usize> {
         self.modules.iter().position(|m| m.name == name)
     }

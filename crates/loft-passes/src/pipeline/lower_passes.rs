@@ -1,12 +1,12 @@
 use super::{SceneInputs, Timings, schedule::{Schedule, Step}, stage0::Stage0Scene};
 use crate::{
     CompileOptions, Prog, bake_tex, emit,
-    frame_pass::{Facts, FramePass},
+    frame_pass::Facts,
     program::{Dispatch, DispatchRows, KindTable, Pass, ShaderModule, abi},
     shader::naga_module,
 };
 use emit::shade_tiles::{Lighting, Visibility};
-use loft_eval::{eval::{RowVal, Tables}, pack};
+use loft_eval::eval::{RowVal, Tables};
 use loft_ir::{Code, Diag, Res};
 use loft_parse::ast::*;
 use std::collections::BTreeMap;
@@ -18,10 +18,8 @@ pub(super) struct LoweredPasses {
     pub(super) passes: Vec<Pass>,
 }
 
-enum Lowered<'a> { Pass(Pass), Template(FramePass<'a>, usize) }
-
 pub(super) fn lower(
-    p: &Prog<'_>, types: &mut [Ty], input: &SceneInputs<'_, '_>,
+    p: &Prog<'_>, types: &[Ty], input: &SceneInputs<'_, '_>,
     schedule: &mut Schedule<'_>, scene: &mut Stage0Scene, timings: &mut Timings,
 ) -> Res<LoweredPasses> {
     let SceneInputs { modules, src, opts, .. } = *input;
@@ -56,24 +54,18 @@ pub(super) fn lower(
     let (visibility, sources) = lower_world(p, types, &opts, schedule, scene, &kind_modules, &fixed)?;
     let mut texts: Vec<_> = schedule.drawn.iter().map(|n| n.to_string()).zip(sources).collect();
     let dispatches = lower_dispatches(p, types, &opts, schedule, scene, &fixed, &mut texts)?;
-    let Schedule { path, steps, shadow_size, path_entry, paper, ids, .. } = schedule;
+    let Schedule { path, steps, shadow_size, path_entry, paper, ids, caster_ids, .. } = schedule;
     let Stage0Scene { kinds, lut_refs, .. } = scene;
-    let mut order = vec![];
+    let first_frame = texts.len();
     if let Some(path) = path.as_ref() {
         *shadow_size = 0;
-        order.push(Lowered::Pass(Pass::Path(texts.len())));
         let em = emit::Emitter::for_scene(p, types, lut_refs, &fixed);
         texts.push(("present".into(), emit::paths::module(em, kinds, &kind_modules, path, path_entry.expect("checked path entry"))?));
     } else {
         let facts = Facts { drawn: ids.len() as u32, edges: visibility, aov, paper: *paper };
-        for step in std::mem::take(steps) {
-            match step {
-                Step::Stock(pass) => order.push(Lowered::Pass(pass)),
-                Step::Frame(frame) => {
-                    let index = texts.len();
-                    texts.push((frame.decl.label.name.clone(), frame.module(p, types, src, &facts)?));
-                    order.push(Lowered::Template(frame, index));
-                }
+        for step in steps.iter() {
+            if let Step::Frame(frame) = step {
+                texts.push((frame.decl.label.name.clone(), frame.module(p, types, src, &facts)?));
             }
         }
     }
@@ -101,10 +93,19 @@ pub(super) fn lower(
         Ok(m)
     }).collect::<Res<Vec<_>>>()?;
     timings.lap("naga");
-    let passes = order.into_iter().map(|step| match step {
-        Lowered::Pass(pass) => Ok(pass),
-        Lowered::Template(frame, index) => frame.lowered(&shader_modules[index], index).map(Pass::Authored),
-    }).collect::<Res<Vec<_>>>()?;
+    // Frame templates were emitted in schedule order, before the bake modules.
+    let mut frame_modules = shader_modules.iter().enumerate().skip(first_frame);
+    let passes = if path.is_some() { vec![Pass::Path(first_frame)] } else {
+        steps.iter().map(|step| Ok(match step {
+            Step::Vis => Pass::Vis(ids.clone()),
+            Step::Shadow => Pass::Shadow(caster_ids.clone()),
+            Step::Shade => Pass::Shade(ids.clone()),
+            Step::Frame(frame) => {
+                let (index, module) = frame_modules.next().expect("emitted frame module");
+                Pass::Authored(frame.lowered(module, index)?)
+            }
+        })).collect::<Res<_>>()?
+    };
     Ok(LoweredPasses { bakes, dispatches, modules: shader_modules, passes })
 }
 
@@ -179,11 +180,11 @@ fn order_reads(schedule: &[crate::check::Scheduled<'_>], kinds: &[KindTable], di
             let Some(TyExpr::Table(read)) = &prm.ty else { continue };
             let read = read.name.as_str();
             if read == kind { lockstep.insert(kind); continue; }
-            let laws: Vec<_> = steps.iter().enumerate().filter_map(|(i, s)| (s.0 == read && s.2).then_some(i)).collect();
-            if laws.is_empty() { continue; }
+            let laws = || steps.iter().enumerate().filter_map(|(i, s)| (s.0 == read && s.2).then_some(i));
+            let Some(first) = laws().next() else { continue };
             lockstep.extend([kind, read]);
-            let before = laws.iter().any(|&w| w < r);
-            if before != (position(read) < position(kind)) || (before && laws.iter().any(|&w| w > r)) {
+            let before = first < r;
+            if before != (position(read) < position(kind)) || (before && laws().any(|w| w > r)) {
                 return Err(Diag::new(Code::E505, f.name.span,
                     format!("`{}` reads `{read}`, whose laws are scheduled on both sides of it or of `{kind}`'s first law", f.name.name),
                     format!("schedule every law that writes `{read}` together, all before or all after the laws of `{kind}`")));
@@ -214,12 +215,13 @@ fn lower_dispatches(
         Some(draw) => Ok(DispatchRows::Drawable(draw)),
         None => {
             let table = &scene.tables[p.kind_index(name)];
+            let mut scratch = vec![];
+            let checker = crate::check::Ck::new(p, &mut scratch);
             let stride = p.kinds[name].row.iter().try_fold(abi::HIDDEN_WORDS, |stride, f| {
-                let ty = crate::check::Ck::new(p, &mut vec![]).resolve(&f.ty, false)?;
-                Ok::<_, Diag>(stride + ty.words().expect("checked storable column"))
+                Ok::<_, Diag>(stride + checker.resolve(&f.ty, false)?.words().expect("checked storable column"))
             })?;
-            let mut words = vec![];
-            for row in table { pack(row, &mut words); words.extend([0.; abi::HIDDEN_WORDS as usize]); }
+            let mut words = Vec::with_capacity(table.len() * stride as usize);
+            for row in table { super::stage0::pack_row(row, [[0.; 3]; 2], 0., &mut words); }
             Ok(DispatchRows::Table { name: name.into(), n_rows: table.len() as u32, stride, words })
         }
     };

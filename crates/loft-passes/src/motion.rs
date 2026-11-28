@@ -154,13 +154,14 @@ pub(crate) fn motion_module(
             \x20   if i >= loft_advance_args.end_row { return; }\n\
             \x20   for (var w = 0u; w < STRIDE; w += 1u) { loft_prev[i * STRIDE + w] = rows[i * STRIDE + w]; }\n}\n");
     }
-    let mut bindings = vec![(1, 0, DispatchResource::Arguments), (2, 0, DispatchResource::Rows)];
-    if !checks.is_empty() { bindings.push((2, 1, DispatchResource::Results)); }
-    if has_events { bindings.push((2, 2, DispatchResource::Outbox)); }
+    use DispatchResource as R;
+    let mut bindings = vec![(1, 0, R::Arguments), (2, 0, R::Rows)];
+    bindings.extend((!checks.is_empty()).then_some((2, 1, R::Results)));
+    bindings.extend(has_events.then_some((2, 2, R::Outbox)));
     let mut dispatch_reads = vec![];
     for (j, (read, span)) in reads.iter().enumerate() {
         let own = *read == kind.name.name;
-        bindings.push(if own { (2, 3, DispatchResource::Previous) } else { (1, 4 + j as u32, DispatchResource::Read(j as u32)) });
+        bindings.push(if own { (2, 3, R::Previous) } else { (1, 4 + j as u32, R::Read(j as u32)) });
         dispatch_reads.push(DispatchRead { kind: read.clone(), input: if own { input.clone() } else { rows_of(read, *span)? }, previous: own });
     }
     Ok(Some((em.out, Dispatch {
@@ -189,6 +190,14 @@ fn motion_params(program: &Program) -> Vec<ParamMeta> {
         }
     }));
     result
+}
+
+pub(super) fn snapshot_entry(step: &Dispatch) -> Option<&'static str> {
+    step.reads.iter().any(|r| r.previous).then_some("snapshot")
+}
+
+pub(super) fn loop_run(body: Vec<PassDecl>) -> PassRun {
+    PassRun::PassLoop { max_iters: AdvanceArgs::MAX_TICKS, cond_buf: None, body: body.into() }
 }
 
 /// A tick pass running `entry` of `module` over the rows of `instances`.
@@ -224,6 +233,18 @@ pub(super) fn motion_table(program: &Program, step: &Dispatch, resource: Dispatc
         R::Luts => lut_table(program),
         R::Read(j) => row_table(program, &step.reads[j as usize].input, TableId(5 + j)).1,
         R::Previous => table(TableId(5 + step.reads.len() as u32), stride * 4, rows, Box::new([])),
+    }
+}
+
+pub(super) fn shared_resource(
+    step: &Dispatch, resource: DispatchResource, rows: Option<TableId>, luts: TableId, live: &[(&str, TableId)],
+) -> Option<TableId> {
+    use DispatchResource as R;
+    match resource {
+        R::Rows => rows,
+        R::Luts => Some(luts),
+        R::Read(j) => live.iter().find(|(name, _)| *name == step.reads[j as usize].kind.as_str()).map(|&(_, table)| table),
+        R::Arguments | R::Results | R::Outbox | R::Previous => None,
     }
 }
 
@@ -272,21 +293,14 @@ pub fn motion_group(program: &Program, steps: &[usize]) -> (Bundle, Vec<GroupTab
         let step = &program.dispatches[index];
         let mut results = None;
         let mut pass = motion_pass(&mut bundle, program, step, row, |bundle, resource| {
-            match resource {
-                R::Rows => return row,
-                R::Luts => return luts,
-                R::Read(j) => {
-                    if let Some(&(_, live)) = rows.iter().find(|(n, _)| *n == step.reads[j as usize].kind.as_str()) { return live; }
-                }
-                R::Arguments | R::Results | R::Outbox | R::Previous => {}
-            }
+            if let Some(id) = shared_resource(step, resource, Some(row), luts, &rows) { return id; }
             let id = push_table(bundle, motion_table(program, step, resource));
             if resource == R::Results { results = Some(id); }
             id
         });
-        if step.reads.iter().any(|r| r.previous) {
+        if let Some(snapshot) = snapshot_entry(step) {
             let module = ModuleId(bundle.modules.len() as u32 - 1);
-            body.push(PassDecl { id: PassId(body.len() as u32 + 1), run: ticks_run(step.tier, module, "snapshot", row), ..pass.clone() });
+            body.push(PassDecl { id: PassId(body.len() as u32 + 1), run: ticks_run(step.tier, module, snapshot, row), ..pass.clone() });
         }
         pass.id = PassId(body.len() as u32 + 1);
         body.push(pass);
@@ -294,7 +308,7 @@ pub fn motion_group(program: &Program, steps: &[usize]) -> (Bundle, Vec<GroupTab
     }
     bundle.passes.push(PassDecl {
         id: PassId(0), wave: 0, queue: QueueClass::AsyncCompute, bindings: Box::new([]),
-        run: PassRun::PassLoop { max_iters: AdvanceArgs::MAX_TICKS, cond_buf: None, body: body.into() },
+        run: loop_run(body),
     });
     (bundle, out)
 }

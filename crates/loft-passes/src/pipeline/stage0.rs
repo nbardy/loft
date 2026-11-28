@@ -64,14 +64,12 @@ pub(super) fn evaluate<'a>(
     let derived = derive_all(p, types, &opts, &tables, &luts, &mut plans)?;
     let (mut lut_words, lut_refs) = pack_luts(meshes, &luts, schedule.tiled_world.is_some());
     let (mut guard_table, guard_header) = (vec![None; plans.len()], lut_words.len());
-    let guarded: Vec<bool> = plans.iter().zip(&derived).map(|(pl, (d, _))|
-        pl.trace.is_some() && pl.surface.is_none() && pl.k.query(QueryKind::Visible).is_none() && d.iter().any(|s| s.guard.is_some())
-    ).collect();
-    if guarded.contains(&true) { lut_words.resize(guard_header + plans.len(), 0.0); }
+    let guarded = |d: &[ShapeBounds]| d.iter().any(|s| s.guard.is_some());
+    if derived.iter().any(|(d, _)| guarded(d)) { lut_words.resize(guard_header + plans.len(), 0.0); }
     let (mut kinds, mut instances, mut reports) = (vec![], vec![], vec![]);
-    for ((plan, (derived, derive_s)), &is_guarded) in plans.iter().zip(&derived).zip(&guarded) {
+    for (plan, (derived, derive_s)) in plans.iter().zip(&derived) {
         let first = lut_words.len();
-        if is_guarded {
+        if guarded(derived) {
             let addr = |n: usize| u32::try_from(n).map_err(|_| Diag::new(
                 Code::E602, plan.k.name.span, "visibility intervals exceed the LUT address range", "reduce the number of rows"));
             lut_words[guard_header + plan.id] = f32::from_bits(addr(lut_words.len())?);
@@ -365,10 +363,7 @@ impl KindPlan<'_, '_> {
                 let w = transform_point(&x, [0, 1, 2].map(|i| if c >> i & 1 == 0 { d.lo[i] as f32 } else { d.hi[i] as f32 }));
                 for i in 0..3 { lo[i] = lo[i].min(w[i]); hi[i] = hi[i].max(w[i]); }
             }
-            pack(row, &mut words);
-            words.extend(lo);
-            words.extend(hi);
-            words.push(self.step_scale.map_or(d.l as f32, f32::recip));
+            pack_row(row, [lo, hi], self.step_scale.map_or(d.l as f32, f32::recip), &mut words);
             lips.push(d.l as f32);
             instances.push(Instance { lo, hi, kind: self.id as u32, row: r as u32 });
         }
@@ -404,6 +399,11 @@ impl KindPlan<'_, '_> {
         };
         Ok((kind, report))
     }
+}
+
+pub(super) fn pack_row(row: &[RowVal], bounds: [[f32; 3]; 2], l: f32, out: &mut Vec<f32>) {
+    pack(row, out);
+    out.extend(bounds.into_iter().flatten().chain([l]));
 }
 
 fn pack_luts(meshes: &[gltf::Mesh], luts: &[Lut], tiled_world: bool) -> (Vec<f32>, Vec<emit::LutRef>) {

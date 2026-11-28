@@ -18,6 +18,7 @@ type Address = (u32, u32);
 type Bindings = BTreeMap<(String, ShaderStage), Vec<(Address, PassBinding)>>;
 type ShadowBounds = ([f32; 3], [f32; 3], u32);
 const LOCKSTEP_PASSES: u32 = 1 << 30;
+const FRAME_TIME_OFFSET: u32 = 140;
 
 #[derive(Default)]
 struct Builder {
@@ -308,15 +309,14 @@ fn prepare(
     let mut b = Builder::new(program, opts.nonce, arg_words, hdr_format)?;
     b.bundle.params = params;
     if opts.hardware_ray_query && !opts.overdraw { b.native_world(program)?; }
-    let (mut execution, mut kinds, mut bases, mut base) = (Execution::default(), Vec::new(), Vec::new(), 0);
-    for (i, kind) in program.kinds.iter().enumerate() {
-        let rows = b.table(motion::row_table(program, &DispatchRows::Drawable(i), TableId(0)).1);
-        let kp = b.words(4, [i as u32, base, kind.n_rows, 0]);
-        bases.push(base);
-        base += kind.n_rows;
-        b.bundle.rows.insert(KindId(i as u32), rows);
-        kinds.push((rows, kp));
-    }
+    let (mut execution, mut bases, mut total_rows) = (Execution::default(), Vec::new(), 0);
+    let kinds: Vec<_> = program.kind_words().map(|words @ [id, start, count, _]| {
+        let rows = b.table(motion::row_table(program, &DispatchRows::Drawable(id as usize), TableId(0)).1);
+        b.bundle.rows.insert(KindId(id), rows);
+        bases.push(start);
+        total_rows = start + count;
+        (rows, b.words(4, words))
+    }).collect();
 
     let luts = b.f32s(1, program.luts.iter().copied());
     let read_table = |b: &mut Builder, input: &DispatchRows| match input {
@@ -326,19 +326,17 @@ fn prepare(
     let bind_motion = |b: &mut Builder, step: &crate::program::Dispatch, mut rows: Option<TableId>, live: &[(&str, TableId)]| {
         use crate::program::DispatchResource as R;
         let res = step.bindings.iter().map(|binding| {
-            let id = match binding.resource {
-                R::Rows => *rows.get_or_insert_with(|| read_table(b, &step.input)),
-                R::Luts => luts,
-                R::Read(j) => {
-                    let read = &step.reads[j as usize];
-                    live.iter().find(|(n, _)| *n == read.kind.as_str()).map_or_else(|| read_table(b, &read.input), |&(_, r)| r)
+            let resource = binding.resource;
+            let id = motion::shared_resource(step, resource, rows, luts, live).unwrap_or_else(|| match resource {
+                R::Rows => *rows.insert(read_table(b, &step.input)),
+                R::Read(j) => read_table(b, &step.reads[j as usize].input),
+                R::Arguments | R::Results | R::Outbox | R::Previous => {
+                    let mut table = motion::motion_table(program, step, resource);
+                    if resource != R::Arguments { table.lifetime = TableLifetime::Transient; }
+                    b.table(table)
                 }
-                r @ (R::Arguments | R::Results | R::Outbox | R::Previous) => {
-                    let mut t = motion::motion_table(program, step, r);
-                    if r != R::Arguments { t.lifetime = TableLifetime::Transient; }
-                    b.table(t)
-                }
-            };
+                R::Luts => unreachable!("the frame always has a LUT table"),
+            });
             ((binding.group, binding.slot), id)
         }).collect();
         (rows, res)
@@ -346,7 +344,7 @@ fn prepare(
     for step in program.dispatches.iter().filter(|s| !opts.picture_only && !s.lockstep) {
         let (rows, res) = bind_motion(&mut b, step, None, &[]);
         b.pass(motion::ticks_run(step.tier, ModuleId(step.module as u32), &step.entry, rows.ok_or("fixed-step rows are missing")?), &res)?;
-        b.wave += 1;
+        b.next_wave()?;
     }
     let group: Vec<_> = program.dispatches.iter().filter(|s| s.lockstep).collect();
     if !group.is_empty() && !opts.picture_only {
@@ -355,12 +353,12 @@ fn prepare(
         for (step, &(_, rows)) in group.iter().zip(&live) {
             let (_, res) = bind_motion(&mut b, step, Some(rows), &live);
             let module = ModuleId(step.module as u32);
-            for entry in step.reads.iter().any(|r| r.previous).then_some("snapshot").into_iter().chain([step.entry.as_str()]) {
+            for entry in motion::snapshot_entry(step).into_iter().chain([step.entry.as_str()]) {
                 body.push(b.decl(LOCKSTEP_PASSES + body.len() as u32, motion::ticks_run(step.tier, module, entry, rows), &res)?);
             }
         }
-        b.pass(PassRun::PassLoop { max_iters: loft_abi::AdvanceArgs::MAX_TICKS, cond_buf: None, body: body.into() }, &Resources::new())?;
-        b.wave += 1;
+        b.pass(motion::loop_run(body), &Resources::new())?;
+        b.next_wave()?;
     }
 
     let count = program.kinds.len() as u32;
@@ -374,9 +372,9 @@ fn prepare(
     let (draw_args, shadow_args) = (args_buf(false), args_buf(true));
     let shade_args = b.words(3, (0..count).flat_map(|_| [0, 1, 1]));
     let present_args = b.words(4, [3, 1, 0, 0]);
-    let visible = b.transient(4, base);
+    let visible = b.transient(4, total_rows);
     let all_rows = b.words(1, program.kinds.iter().flat_map(|k| 0..k.n_rows));
-    let tiles = b.transient(4, count * size.0.div_ceil(8) * size.1.div_ceil(8));
+    let tiles = b.transient(4, count * size.0.div_ceil(crate::program::abi::TILE) * size.1.div_ceil(crate::program::abi::TILE));
     let (empty, far) = (Some([f64::from(u32::MAX), 0., 0., 0.]), Some([1., 0., 0., 0.]));
     let vis = b.texture(Role::Integer.format(precision), size, 1, empty);
     let depth = b.texture(Role::Depth.format(precision), size, 1, far);
@@ -441,7 +439,7 @@ fn prepare(
     let mut present = Resources::from([((1, 0), hdr), ((1, 1), vis)]);
     let spectral = program.path.as_ref().is_some_and(|p| matches!(p.integrator, crate::emit::paths::Integrator::Spectral));
     if let Some(path) = &program.path {
-        for (symbol, data) in path_words(program, path)? { present.insert(symbol, b.words(1, data)); }
+        present.extend(path_inputs(&mut b, program, path)?);
         if spectral {
             if !program.passes.iter().any(|p| matches!(p, Pass::Path(_))) { return Err("a path-traced program has a path pass".into()); }
             let bins = b.transient(4, 4 * 128 * 128);
@@ -552,7 +550,7 @@ fn prepare(
     }
     if authored.next().is_some() { return Err("authored compute position is outside the frame schedule".into()); }
     let shadow_wave = variants.first().map(|(id, _)| b.bundle.passes[id.0 as usize].wave);
-    b.bundle.resources.frame = Some(FrameData { main, variants, time_offset: 140 });
+    b.bundle.resources.frame = Some(FrameData { main, variants, time_offset: FRAME_TIME_OFFSET });
     let tables = &b.bundle.tables;
     execution.ranges = b.bundle.passes.iter().flat_map(|p| p.bindings.iter().filter_map(move |bi| match bi.access {
         BindAccess::ReadStorage | BindAccess::ReadWriteStorage => {
@@ -609,43 +607,25 @@ fn compute_bakes(program: &Program, tables: &BTreeMap<String, TableId>, bundle: 
     Ok(())
 }
 
-fn append_bvh(nodes: &mut Vec<u32>, leaves: &mut Vec<u32>, tree: &loft_eval::bvh::Bvh2) -> Result<u32> {
-    let node_base = u32::try_from(nodes.len() / 8).map_err(|_| "World BVH node address overflow")?;
-    let leaf_base = u32::try_from(leaves.len() / 2).map_err(|_| "World BVH leaf address overflow")?;
-    let root = if tree.nodes().is_empty() { 0 } else { node_base.checked_add(1).ok_or("World root overflow")? };
-    for n in tree.nodes() {
-        nodes.extend(n.lo.map(f32::to_bits));
-        nodes.push(n.left_or_first.checked_add(if n.count == 0 { node_base } else { leaf_base }).ok_or("World BVH offset overflow")?);
-        nodes.extend(n.hi.map(f32::to_bits));
-        nodes.push(n.count);
-    }
-    leaves.extend(tree.leaves().iter().flat_map(|r| [r.kind_id, r.row_id]));
-    Ok(root)
-}
-
-fn path_words(program: &Program, path: &crate::emit::paths::PathTrace) -> Result<[(Address, Vec<u32>); 5]> {
-    let (mut words, mut nodes, mut leaves) = (vec![0u32; 1 + 2 * program.kinds.len()], Vec::new(), Vec::new());
-    let word = |n: usize| u32::try_from(n).map_err(|_| "World arena exceeds its word address range");
-    let media_count = word(path.media.len())?;
-    let mut world_data = vec![word(path.worlds.len())?, media_count];
-    for world in &path.worlds {
-        let insts: Vec<_> = program.instances.iter().filter(|r| world.kinds.contains(&r.kind)).copied().collect();
-        let tree = loft_eval::bvh::Bvh2::build(&insts).map_err(|e| format!("invalid world BVH: {e:?}"))?;
-        world_data.extend([append_bvh(&mut nodes, &mut leaves, &tree)?, if world.media { media_count } else { 0 }]);
-    }
-    world_data.extend(path.media.as_flattened().as_flattened().iter().map(|v| v.to_bits()));
-    for (i, k) in program.kinds.iter().enumerate() {
-        (words[1 + i * 2], words[2 + i * 2]) = (word(words.len())?, k.stride);
-        words.extend(k.rows.iter().map(|v| v.to_bits()));
-    }
-    words[0] = word(words.len())?;
-    words.extend(world_data);
-    if nodes.is_empty() { nodes.resize(8, 0); }
-    if leaves.is_empty() { leaves.resize(2, 0); }
+fn path_inputs(b: &mut Builder, program: &Program, path: &crate::emit::paths::PathTrace) -> Result<[(Address, TableId); 5]> {
+    // The tiled ABI stores one arena. The path ABI binds its row, node and leaf sections separately.
+    let mut arena = vec![0.0; 12];
+    loft_eval::bvh::pack_world(&program.kinds, &program.instances, path, &mut arena).map_err(|d| {
+        if let Some(detail) = d.msg.strip_prefix("invalid tiled World bounds: ") {
+            format!("invalid world BVH: {detail}")
+        } else {
+            "World arena exceeds its word address range".into()
+        }
+    })?;
+    let [rows, nodes, leaves, lamps, end] = [0, 1, 2, 3, 5].map(|i| arena[i].to_bits() as usize);
+    let zero = [0.0; 8];
+    let mut table = |slot, words: &[f32]| ((2, slot), b.f32s(1, words.iter().copied()));
     Ok([
-        ((2, 0), words), ((2, 1), nodes), ((2, 4), leaves),
-        ((2, 2), program.luts.iter().map(|v| v.to_bits()).collect()),
-        ((2, 3), path.lamps.as_flattened().as_flattened().iter().map(|v| v.to_bits()).collect()),
+        table(0, &arena[rows..nodes]),
+        table(1, if nodes == leaves { &zero } else { &arena[nodes..leaves] }),
+        table(4, if leaves == lamps { &zero[..2] } else { &arena[leaves..lamps] }),
+        table(2, &program.luts),
+        table(3, &arena[lamps..end]),
     ])
 }
 
@@ -665,7 +645,7 @@ pub fn lower_twin(
         b.f32s(1, lut.iter().copied()), b.words(4, kind), b.f32s(8, samples.iter().copied()),
         b.transient(64, count), b.frame(frame),
     );
-    b.bundle.resources.frame = Some(FrameData { main: frame, variants: vec![], time_offset: 140 });
+    b.bundle.resources.frame = Some(FrameData { main: frame, variants: vec![], time_offset: FRAME_TIME_OFFSET });
     b.compute(0, "twin", DispatchExtent::Fixed([count.div_ceil(64), 1, 1]),
         &Resources::from([((1, 0), rows), ((1, 3), luts), ((1, 2), kp), ((3, 0), input), ((3, 1), output)]))?;
     Ok((b.bundle, rows, output))
