@@ -11,7 +11,9 @@ impl Reuse {
     pub(super) fn shadow_pass(p: &Program, wave: Option<u16>, photons: bool, indexed: impl Fn(&KindTable) -> bool) -> Option<(u16, u32, std::sync::Mutex<Self>)> {
         let (wave, mut shadows) = (wave?, p.passes.iter().enumerate().filter_map(|(i, pass)| if let Pass::Shadow(c) = pass { Some((i, c)) } else { None }));
         let (i, casters) = shadows.next()?;
-        if i == 0 || i + 1 >= p.passes.len() || shadows.next().is_some() || p.passes[..i].iter().any(|p| matches!(p, Pass::Shade(_))) { return None; }
+        if i == 0 || i + 1 >= p.passes.len() || shadows.next().is_some() || p.passes[..i].iter().any(|p| matches!(p, Pass::Shade(_)))
+            || p.passes.iter().any(|p| matches!(p, Pass::Authored(a) if matches!(&a.run, AuthoredRun::FullScreen { targets: Some(t), .. } if t.depth.as_deref() == Some("ShadowMap"))))
+        { return None; }
         let reuse = match p.shadow_clock { StepClock::Load => Self::Once { drawn: false }, StepClock::Dirty => Self::geometry(p, casters, indexed) };
         Some((wave, i as u32 + u32::from(photons), std::sync::Mutex::new(reuse)))
     }
@@ -30,7 +32,7 @@ impl Reuse {
             Pass::Authored(a) => a.bindings.iter().any(|&(g, s, view)| match view {
                 FrameView::DrawArgs | FrameView::Visible | FrameView::Instances | FrameView::KindBases => true,
                 FrameView::Visibility => !sampled(&p.modules[a.module].naga, g, s),
-                FrameView::ShadeArgs | FrameView::Tiles | FrameView::HdrSample | FrameView::HdrStore => false,
+                FrameView::ShadeArgs | FrameView::Tiles | FrameView::HdrSample | FrameView::HdrStore | FrameView::ShadowMap | FrameView::ShadowSampler => false,
             }),
         });
         let stock_cull = matches!(&cull.run, AuthoredRun::Compute { entry, extent: Extent::Instances { width: 64 } } if entry == "cull")

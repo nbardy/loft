@@ -70,7 +70,7 @@ impl<'a> FramePass<'a> {
         let [Stmt::Expr(Expr { kind: ExprKind::Call { callee, args }, .. })] = resources.body.stmts.as_slice() else {
             return Err(err("a frame pass body is one dispatch(...) or draw(...) call".into(), "write dispatch(\"t.wgsl\", \"entry\", Pixels, hole: value) or draw(\"t.wgsl\", \"vs\", \"fs\", hole: value)"));
         };
-        let (positional, mut holes, mut cull, mut blend) = (args.iter().filter(|a| a.name.is_none()).map(|a| &a.value).collect::<Vec<_>>(), Vec::<(String, &'a Expr)>::new(), None, None);
+        let (positional, mut holes, mut cull, mut blend, mut vertices) = (args.iter().filter(|a| a.name.is_none()).map(|a| &a.value).collect::<Vec<_>>(), Vec::<(String, &'a Expr)>::new(), None, None, None);
         for arg in args {
             let Some(name) = &arg.name else { continue };
             if callee.name == "draw" {
@@ -82,6 +82,18 @@ impl<'a> FramePass<'a> {
                 } else if name.name == "blend" {
                     let m = match word { "opaque" => BlendMode::Opaque, "additive" => BlendMode::Additive, "alpha" => BlendMode::Alpha, _ => return Err(err("invalid blend mode".into(), "use blend: opaque, additive or alpha")) };
                     if blend.replace(m).is_some() { return Err(err("blend is specified twice".into(), "specify blend once")); }
+                    continue;
+                } else if name.name == "vertices" {
+                    use loft_eval::eval::RowVal as Rv;
+                    let n = match loft_eval::stage0(p, types, &arg.value, overrides)? {
+                        Rv::U(n) if n > 0 => n,
+                        Rv::I(n) if n > 0 => n as u32,
+                        Rv::F(n) if n.fract() == 0.0 && (1.0..=f64::from(u32::MAX)).contains(&f64::from(n)) => n as u32,
+                        Rv::U(_) | Rv::I(_) | Rv::F(_) | Rv::V(_) | Rv::B(_) | Rv::X(_) => {
+                            return Err(err("invalid draw vertex count".into(), "use a positive integer expression for vertices"));
+                        }
+                    };
+                    if vertices.replace(n).is_some() { return Err(err("vertices is specified twice".into(), "specify vertices once")); }
                     continue;
                 }
             }
@@ -112,11 +124,17 @@ impl<'a> FramePass<'a> {
                             if colors.iter().any(|c| c == name) { return Err(err(format!("draw lists target `{name}` twice"), "list each attachment once")); }
                             colors.push(name.to_owned());
                         }
-                    } else if name == "Swapchain" { colors.push(name.to_owned()); }
+                    } else if matches!(name, "Swapchain" | "ColorHdr" | "Vis64") {
+                        if colors.iter().any(|c| c == name) { return Err(err(format!("draw lists target `{name}` twice"), "list each attachment once")); }
+                        colors.push(name.to_owned());
+                    } else if matches!(name, "DepthBuf" | "ShadowMap") && depth.replace(name.to_owned()).is_some() {
+                        return Err(err("a draw has at most one depth target".into(), "list one depth target in writes"));
+                    }
                 }
                 if colors.is_empty() && depth.is_none() { return Err(err("draw needs a render target".into(), "list color or depth targets in writes")); }
                 let raster = (cull.is_some() || blend.is_some()).then(|| (cull.unwrap_or_default(), blend.unwrap_or_default()));
-                let targets = (!matches!(colors.as_slice(), [c] if c == "Swapchain") || depth.is_some() || raster.is_some()).then_some(DrawTargets { colors, depth, raster });
+                let targets = (!matches!(colors.as_slice(), [c] if c == "Swapchain") || depth.is_some() || raster.is_some() || vertices.is_some())
+                    .then_some(DrawTargets { colors, depth, raster, vertices });
                 (*file, Form::FullScreen { vertex: literal(vertex)?, fragment: literal(fragment)?, targets })
             }
             _ => return Err(err(format!("`{}` with {} positional arguments in a frame pass", callee.name, positional.len()), "write dispatch(template, entry, extent, ...) or draw(template, vertex, fragment, ...)")),
@@ -165,6 +183,10 @@ impl<'a> FramePass<'a> {
             ExprKind::String(_) => { let t = literal(e)?; Ok(Fragment::Text(if t.ends_with(".wgsl") { read(&src.source_path(e.span.file).with_file_name(&t), e)? } else { t })) }
             ExprKind::Num { value, .. } if value.fract() == 0.0 => Ok(Fragment::Text((*value as i64).to_string())),
             ExprKind::Num { value, .. } => Ok(Fragment::Text(format!("{value:?}"))),
+            ExprKind::Unary(UnOp::Neg, inner) if matches!(inner.kind, ExprKind::Num { .. }) => {
+                let ExprKind::Num { value, .. } = inner.kind else { unreachable!() };
+                Ok(Fragment::Text(if value.fract() == 0.0 { format!("-{}", value as i64) } else { format!("-{value:?}") }))
+            }
             ExprKind::Name(n) => match fact(n, facts) {
                 Some(Fact::Paper(Some(f))) => Ok(Fragment::Function(f)),
                 Some(Fact::Paper(None)) => Err(bad("`paper` is unset: the schedule has no outline_and_paper".into())),

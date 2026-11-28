@@ -40,7 +40,7 @@ pub(super) fn compile(src: &Graph, opts: &CompileOptions<'_>) -> Res<(Program, R
     let stage0::Stage0Scene { tables, luts, params, segments, lut_words, kinds, instances, reports, .. } = scene;
     let program = Program {
         segments, param_ranges: reflect_params(&p, &types)?, bakes, path, dispatches, modules: shader_modules,
-        kinds, instances, camera, sun, params, shadow_size, luts: lut_words, passes, shadow_clock,
+        kinds, instances, camera, sun, params, shadow_size, luts: lut_words, passes, shadow_clock, compute: compute.clone(),
     };
     let drawn = drawn.iter().map(|d| (p.kind_index(d), d.to_string())).collect();
     Ok((program, Report { kinds: reports, ms: timings.ms }, Compiled { modules, types, tables, luts, drawn, meshes, compute }))

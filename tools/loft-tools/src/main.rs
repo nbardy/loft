@@ -7,6 +7,7 @@
 //!   loft-tools slice SCENE.loft --plane x=0 --out slice.png [--res 384]
 
 mod dag;
+mod diff;
 mod inspect;
 mod render;
 mod slice;
@@ -22,8 +23,9 @@ fn dispatch(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<Step
         "slice" => slice::run(session, scene, step),
         "render" => render::run_render(session, scene, step),
         "clip" => render::run_clip(session, scene, step),
+        "diff" => diff::run(session, scene, step),
         "trail" => trail::run(session, scene, step),
-        other => Err(format!("unknown tool `{other}` (expected: inspect, slice, render, clip, trail)")),
+        other => Err(format!("unknown tool `{other}` (expected: inspect, slice, render, clip, diff, trail)")),
     }
 }
 
@@ -70,7 +72,21 @@ fn run_cli() -> Result<bool, String> {
             println!("{}", serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?);
             Ok(false)
         }
-        other => Err(format!("unknown subcommand `{other}` (expected: run, inspect, slice)")),
+        "diff" => {
+            let a = args.get(1).ok_or("usage: loft-tools diff A.png B.png [--out DIFF.png] [--gain 4]")?;
+            let b = args.get(2).ok_or("usage: loft-tools diff A.png B.png [--out DIFF.png] [--gain 4]")?;
+            let out_p = cli_flag(&args, "--out").unwrap_or_else(|| "diff.png".into());
+            let gain: f64 = cli_flag(&args, "--gain").as_deref().unwrap_or("4").parse().map_err(|_| "invalid --gain")?;
+            let mut session = Session::new(PathBuf::from("out/loft_tools"))?;
+            let step = StepSpec {
+                id: "diff".into(), tool: "diff".into(), scene: None, after: vec![],
+                gate: false, cache: false, args: json!({ "a": a, "b": b, "out": out_p, "gain": gain }),
+            };
+            let out = diff::run(&mut session, Path::new("."), &step)?;
+            println!("{}", serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?);
+            Ok(false)
+        }
+        other => Err(format!("unknown subcommand `{other}` (expected: run, inspect, slice, diff)")),
     }
 }
 

@@ -1,6 +1,6 @@
 //! CPU spatial X-ray (`inspect`): exact bounds, shadow density, framing, and optional gate thresholds.
 use crate::dag::{Session, StepOutcome, StepSpec, parse_overrides};
-use loft_passes::{emit::Aov, program::{Draw, Orbit}};
+use loft_passes::{emit::Aov, program::{AuthoredRun, Draw, Orbit, Pass}};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -96,7 +96,40 @@ pub fn run(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<StepO
         }
     }
     let radius = if slo[0].is_finite() { let d = sub(shi, slo); 0.5 * dot(d, d).sqrt() + 0.05 } else { 0.0 };
-    let shadow_mm = if p.shadow_size > 0 { 2.0 * radius * 1000.0 / p.shadow_size as f32 } else { 0.0 };
+    // Compute TRUE shadow frustum radius strictly from `Pass::Shadow(ids)` casters (matching `bundle.rs`)!
+    let shadow_radius = p.passes.iter().find_map(|pass| {
+        let Pass::Shadow(ids) = pass else { return None };
+        let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+        for inst in p.instances.iter().filter(|i| ids.contains(&i.kind)) {
+            for a in 0..3 { lo[a] = lo[a].min(inst.lo[a]); hi[a] = hi[a].max(inst.hi[a]); }
+        }
+        lo[0].is_finite().then(|| { let d = sub(hi, lo); 0.5 * dot(d, d).sqrt() + 0.05 })
+    }).unwrap_or(radius);
+    let shadow_mm = if p.shadow_size > 0 { 2.0 * shadow_radius * 1000.0 / p.shadow_size as f32 } else { 0.0 };
+
+    // Audit authored GPU physics/render passes & storage table memory budgets!
+    let mut gpu_tables = Vec::new();
+    let mut gpu_table_kib = 0.0f64;
+    for (name, tid) in &p.compute.tables {
+        if let Some(t) = p.compute.bundle.tables.iter().find(|t| t.id == *tid) {
+            let kib = (f64::from(t.capacity) * f64::from(t.stride_bytes) / 1024.0 * 10.0).round() / 10.0;
+            gpu_table_kib += kib;
+            gpu_tables.push(json!({ "name": name, "capacity": t.capacity, "stride_bytes": t.stride_bytes, "kib": kib }));
+        }
+    }
+    let authored_passes: Vec<Value> = p.passes.iter().filter_map(|pass| {
+        let Pass::Authored(a) = pass else { return None };
+        let info = match &a.run {
+            AuthoredRun::Compute { entry, .. } => json!({ "label": a.label, "kind": "compute", "entry": entry }),
+            AuthoredRun::FullScreen { vertex, fragment, targets } => json!({
+                "label": a.label, "kind": "draw", "vertex": vertex, "fragment": fragment,
+                "vertices": targets.as_ref().and_then(|t| t.vertices).unwrap_or(3),
+                "colors": targets.as_ref().map(|t| &t.colors),
+                "depth": targets.as_ref().and_then(|t| t.depth.as_deref()),
+            }),
+        };
+        Some(info)
+    }).collect();
 
     let mut kinds = Vec::new();
     for (name, lo, hi, rows, draw, l_max) in &boxes {
@@ -130,8 +163,10 @@ pub fn run(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<StepO
         elapsed_ms: 0.0,
         artifacts: vec![],
         metrics: json!({
-            "t": r3(t), "scene_radius_m": r3(radius), "shadow_size": p.shadow_size,
-            "shadow_mm_per_texel": r3(shadow_mm), "global_l_max": r3(global_l_max),
+            "t": r3(t), "scene_radius_m": r3(radius), "shadow_radius_m": r3(shadow_radius),
+            "shadow_size": p.shadow_size, "shadow_mm_per_texel": r3(shadow_mm), "global_l_max": r3(global_l_max),
+            "gpu_table_kib": (gpu_table_kib * 10.0).round() / 10.0,
+            "gpu_tables": gpu_tables, "authored_passes": authored_passes,
             "kinds": kinds, "pairwise": pairs,
         }),
         message: if fails.is_empty() { None } else { Some(fails.join("; ")) },

@@ -205,7 +205,7 @@ pub struct Prepared {
 }
 
 pub fn lower_program(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Options, frame: impl Fn(bool, Option<ShadowBounds>) -> Vec<u8>) -> Result<Prepared> {
-    prepare(program, params, size, opts, frame, &AuthoredCompute::default())
+    prepare(program, params, size, opts, frame, &program.compute)
 }
 
 fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Options, frame: impl Fn(bool, Option<ShadowBounds>) -> Vec<u8>, compute: &AuthoredCompute) -> Result<Prepared> {
@@ -333,6 +333,7 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
                 let res: Resources = a.bindings.iter().map(|&(g, s, v)| ((g, s), match v {
                     FrameView::Instances => instances, FrameView::KindBases => bases, FrameView::DrawArgs => draw_args, FrameView::Visible => visible,
                     FrameView::Visibility => vis, FrameView::HdrStore | FrameView::HdrSample => hdr, FrameView::ShadeArgs => shade_args, FrameView::Tiles => tiles,
+                    FrameView::ShadowMap => shadow, FrameView::ShadowSampler => sampler,
                 })).chain(a.named_bindings.iter().map(|(g, s, n)| ((*g, *s), named[n.as_str()]))).collect();
                 match &a.run {
                     AuthoredRun::Compute { entry, extent } => {
@@ -345,20 +346,30 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
                         b.compute(a.module, entry, DispatchExtent::Fixed(groups), &res)?;
                     }
                     AuthoredRun::FullScreen { vertex, fragment, targets } => {
-                        let (mut colors, mut depth, mut shape) = (vec![], None, None);
+                        let (mut colors, mut depth_att, mut shape, mut shadow_pass) = (vec![], None, None, false);
+                        let mut draw_args_buf = present_args;
                         if let Some(targets) = targets {
+                            if let Some(v) = targets.vertices { draw_args_buf = b.words(4, [v, 1, 0, 0]); }
                             for name in targets.colors.iter().chain(&targets.depth) {
-                                let (id, extent, samples, format) = if name == "Swapchain" { (target, [size.0, size.1], 1, None) } else { let (e, s, f) = images[name.as_str()]; (named[name.as_str()], e, s, Some(f)) };
+                                let (id, extent, samples, format) = match name.as_str() {
+                                    "Swapchain" => (target, [size.0, size.1], 1, None),
+                                    "ColorHdr" => (hdr, [size.0, size.1], 1, Some(hdr_format)),
+                                    "Vis64" => (vis, [size.0, size.1], 1, Some(Role::Integer.format(precision))),
+                                    "DepthBuf" => (depth, [size.0, size.1], 1, Some(Role::Depth.format(precision))),
+                                    "ShadowMap" => { shadow_pass = true; (shadow, [side, side], 1, Some(Role::Depth.format(precision))) }
+                                    _ => { let (e, s, f) = images[name.as_str()]; (named[name.as_str()], e, s, Some(f)) }
+                                };
                                 if shape.replace((extent, samples)).is_some_and(|old| old != (extent, samples)) { return Err(format!("pass `{}` has attachments with different extents or sample counts", a.label)); }
                                 match format {
-                                    Some(ImageFormat::Depth32Float) => depth = Some(id),
+                                    Some(ImageFormat::Depth32Float) => depth_att = Some(id),
                                     Some(ImageFormat::Rg32Uint) if targets.raster.is_some_and(|(_, bl)| bl != execution::BlendMode::Opaque) => return Err(format!("pass `{}` blends into integer target `{name}`", a.label)),
                                     Some(ImageFormat::Rg32Uint | ImageFormat::Rgba16Float | ImageFormat::Rgba32Float) | None => colors.push(id),
                                 }
                             }
+                            if shadow_pass { variants.push((b.next_pass_id(), alternate.ok_or("missing alternate frame")?)); }
                             if let Some((cull, blend)) = targets.raster { execution.raster.push(execution::RasterState { pass: b.next_pass_id(), cull, blend }); }
                         } else { colors.push(target); }
-                        b.draw(a.module, (vertex, fragment), (present_args, 0, None), (&colors, depth, shape.map_or(1, |(_, s)| s)), &res)?;
+                        b.draw(a.module, (vertex, fragment), (draw_args_buf, 0, None), (&colors, depth_att, shape.map_or(1, |(_, s)| s)), &res)?;
                     }
                 }
             }

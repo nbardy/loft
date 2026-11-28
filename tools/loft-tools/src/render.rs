@@ -42,6 +42,24 @@ fn exposure_stats(rgba: &[u8]) -> (f64, f64, f64, f64) {
     (percentile(0.50), percentile(0.95), blown_pct, crushed_pct)
 }
 
+/// Synthesizes a high-contrast ink-on-parchment concept-art Silhouette check directly from the Normal AOV.
+/// Returns `(rgba, fill_pct)` where `fill_pct` is the percentage of foreground pixels.
+fn silhouette_from_normal(normal_rgba: &[u8]) -> (Vec<u8>, f64) {
+    let mut out = vec![0u8; normal_rgba.len()];
+    let mut fg = 0usize;
+    let total = (normal_rgba.len() / 4).max(1);
+    for (src, dst) in normal_rgba.as_chunks::<4>().0.iter().zip(out.as_chunks_mut::<4>().0.iter_mut()) {
+        if src[0] == 0 && src[1] == 0 && src[2] == 0 {
+            dst.copy_from_slice(&[230, 223, 211, 255]); // warm drafting parchment
+        } else {
+            fg += 1;
+            dst.copy_from_slice(&[12, 14, 20, 255]); // solid ink silhouette
+        }
+    }
+    let fill_pct = (fg as f64 * 100.0 / total as f64 * 100.0).round() / 100.0;
+    (out, fill_pct)
+}
+
 /// Synthesizes a neutral ZBrush/Blender studio Clay Matcap directly from the GPU Normal AOV buffer.
 fn clay_from_normal(normal_rgba: &[u8]) -> Vec<u8> {
     let mut out = vec![0u8; normal_rgba.len()];
@@ -123,16 +141,21 @@ pub fn run_render(session: &mut Session, scene: &Path, step: &StepSpec) -> Resul
         let mut beauty_blown = 0.0f64;
         for (i, ch) in channels.iter().enumerate() {
             let name = ch.as_str().ok_or("aov channel name must be string")?;
-            let (px, ms) = if name == "clay" {
+            let (px, ms, fill_pct) = if name == "clay" {
                 let (n_px, ms) = render_one(session, scene, &overrides, Aov::Normal, size, t, &[])?;
-                (clay_from_normal(&n_px), ms)
+                (clay_from_normal(&n_px), ms, None)
+            } else if name == "silhouette" {
+                let (n_px, ms) = render_one(session, scene, &overrides, Aov::Normal, size, t, &[])?;
+                let (sil, fill) = silhouette_from_normal(&n_px);
+                (sil, ms, Some(fill))
             } else {
                 let aov: Aov = name.parse().map_err(|e: &str| e.to_owned())?;
-                render_one(session, scene, &overrides, aov, size, t, &[])?
+                let (px, ms) = render_one(session, scene, &overrides, aov, size, t, &[])?;
+                (px, ms, None)
             };
             let (p50, p95, blown, crushed) = exposure_stats(&px);
             if name == "beauty" { beauty_blown = blown; }
-            ch_stats.push(json!({ "channel": name, "gpu_ms": ms, "p50_luma": p50, "p95_luma": p95, "blown_white_pct": blown, "crushed_black_pct": crushed }));
+            ch_stats.push(json!({ "channel": name, "gpu_ms": ms, "p50_luma": p50, "p95_luma": p95, "blown_white_pct": blown, "crushed_black_pct": crushed, "silhouette_fill_pct": fill_pct }));
             blit_tile(&mut canvas, cw, &px, size.0, size.1, i as u32 * size.0, 0);
         }
         loft_cli::write_png(&out_path, (cw, size.1), &canvas)?;

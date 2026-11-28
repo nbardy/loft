@@ -68,13 +68,20 @@ pub enum AuthoredRun {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
-pub struct DrawTargets { pub colors: Vec<String>, pub depth: Option<String>, #[serde(skip)] pub raster: Option<(CullMode, BlendMode)> }
+pub struct DrawTargets {
+    pub colors: Vec<String>,
+    pub depth: Option<String>,
+    #[serde(skip)]
+    pub raster: Option<(CullMode, BlendMode)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vertices: Option<u32>,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum Extent { Groups([u32; 3]), Instances { width: u32 }, Pixels { tile: [u32; 2] }, Target { name: String, tile: [u32; 2] } }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-pub enum FrameView { Instances, KindBases, DrawArgs, Visible, Visibility, HdrStore, HdrSample, ShadeArgs, Tiles }
+pub enum FrameView { Instances, KindBases, DrawArgs, Visible, Visibility, HdrStore, HdrSample, ShadeArgs, Tiles, ShadowMap, ShadowSampler }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ViewStore { Kinds, Named(&'static str) }
@@ -93,6 +100,8 @@ impl FrameView {
             "hdr_tex" => (Self::HdrSample, Named("ColorHdr"), false),
             "shade_args" => (Self::ShadeArgs, Named("TileLists"), true),
             "tiles" => (Self::Tiles, Named("TileLists"), true),
+            "shadow_tex" => (Self::ShadowMap, Named("ShadowMap"), false),
+            "shadow_smp" => (Self::ShadowSampler, Named("ShadowMap"), false),
             _ => return None,
         })
     }
@@ -112,7 +121,7 @@ pub struct Program {
     pub dispatches: Vec<Dispatch>, pub modules: Vec<ShaderModule>, pub kinds: Vec<KindTable>,
     pub instances: Vec<Instance>, pub camera: Orbit, pub sun: [f32; 3], pub params: Vec<f32>,
     pub param_ranges: Vec<(String, Option<[f32; 2]>)>, pub shadow_size: u32, pub luts: Vec<f32>,
-    pub passes: Vec<Pass>, pub shadow_clock: StepClock,
+    pub passes: Vec<Pass>, pub shadow_clock: StepClock, pub compute: crate::AuthoredCompute,
 }
 
 impl Program {

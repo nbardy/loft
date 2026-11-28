@@ -85,7 +85,7 @@ pub struct Compiled {
     pub drawn: Vec<(usize, String)>, pub meshes: Vec<gltf::Mesh>, pub compute: AuthoredCompute,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct AuthoredCompute {
     standalone: bool, positions: Vec<usize>, pub bundle: loft_ir::Bundle, pub tables: BTreeMap<String, loft_ir::TableId>,
     pub determinism: BTreeMap<loft_ir::TableId, Determinism>, pub truth: BTreeMap<String, loft_ir::Verdict>,
