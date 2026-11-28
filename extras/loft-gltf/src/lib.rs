@@ -37,8 +37,8 @@ impl GltfScene {
 use loft_check::{program::Instance, source::Graph};
 use loft_eval::bvh::{Bvh2, Ray};
 use loft_parse::ast::*;
-use serde::Deserialize;
-use std::{fs, path::{Path, PathBuf}};
+use pbr::load;
+use std::path::{Path, PathBuf};
 
 type Point = [f32; 3];
 type Triangle = [Point; 3];
@@ -134,131 +134,11 @@ pub fn words(meshes: &[Mesh]) -> Vec<f32> {
     data
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Document {
-    asset: Asset,
-    buffers: Vec<Buffer>,
-    buffer_views: Vec<View>,
-    accessors: Vec<Accessor>,
-    meshes: Vec<GltfMesh>,
-    #[serde(default)] materials: Vec<Material>,
-    #[serde(default)] extensions_used: Vec<String>,
-    #[serde(default)] skins: Vec<serde_json::Value>,
-    #[serde(default)] animations: Vec<serde_json::Value>,
-}
-#[derive(Deserialize)]
-struct Asset { version: String }
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Buffer { byte_length: usize, uri: Option<String> }
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct View {
-    buffer: usize,
-    #[serde(default)] byte_offset: usize,
-    byte_length: usize,
-    byte_stride: Option<usize>,
-}
-
-impl View {
-    fn bytes<'a>(&self, buffers: &'a [impl AsRef<[u8]>]) -> Result<&'a [u8], &'static str> {
-        let buffer = buffers.get(self.buffer).ok_or("missing buffer")?.as_ref();
-        let end = self.byte_offset.checked_add(self.byte_length).ok_or("buffer view overflows")?;
-        buffer.get(self.byte_offset..end).ok_or("buffer view out of bounds")
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Accessor {
-    buffer_view: usize,
-    #[serde(default)] byte_offset: usize,
-    component_type: u32,
-    count: usize,
-    #[serde(rename="type")] shape: String,
-    sparse: Option<serde_json::Value>,
-}
-
-impl Accessor {
-    fn elements<'a, B: AsRef<[u8]>>(
-        &self,
-        views: &[View],
-        buffers: &'a [B],
-        len: usize,
-        shape: &str,
-    ) -> Result<impl Iterator<Item = &'a [u8]> + use<'a, B>, &'static str> {
-        let view = views.get(self.buffer_view).ok_or("missing buffer view")?;
-        if self.sparse.is_some() || self.shape != shape {
-            return Err("unsupported accessor layout");
-        }
-        let bytes = view.bytes(buffers)?.get(self.byte_offset..).ok_or("accessor offset out of bounds")?;
-        let stride = view.byte_stride.unwrap_or(len);
-        if stride < len || self.count == 0
-            || (self.count - 1).checked_mul(stride).and_then(|n| n.checked_add(len)).is_none_or(|n| n > bytes.len())
-        {
-            return Err("accessor out of bounds");
-        }
-        Ok(bytes.chunks(stride).take(self.count).map(move |x| &x[..len]))
-    }
-}
-
-#[derive(Deserialize)]
-struct GltfMesh { name: Option<String>, primitives: Vec<Primitive> }
-#[derive(Deserialize)]
-struct Primitive {
-    attributes: BTreeMap<String, usize>,
-    indices: Option<usize>,
-    material: Option<usize>,
-    mode: Option<u32>,
-    targets: Option<serde_json::Value>,
-}
 #[derive(Clone, Copy)]
 struct Factors {
     color: Point,
     roughness: f32,
     metal: f32,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Material {
-    pbr_metallic_roughness: Option<Pbr>,
-    normal_texture: Option<serde_json::Value>,
-    emissive_texture: Option<serde_json::Value>,
-    emissive_factor: Option<Point>,
-    alpha_mode: Option<String>,
-}
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Pbr {
-    base_color_factor: Option<[f32; 4]>,
-    roughness_factor: Option<f32>,
-    metallic_factor: Option<f32>,
-    base_color_texture: Option<serde_json::Value>,
-    metallic_roughness_texture: Option<serde_json::Value>,
-}
-
-fn chunks(bytes: &[u8]) -> Result<(&[u8], &[u8]), String> {
-    let word = |i| bytes.get(i..i + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap()));
-    if word(4) != Some(2) || word(8) != u32::try_from(bytes.len()).ok() {
-        return Err("invalid glTF binary header".into());
-    }
-    let mut json = None;
-    let mut binary = None;
-    let mut start = 12;
-    while start < bytes.len() {
-        let len = word(start).ok_or("truncated glTF chunk")? as usize;
-        let tag = word(start + 4).ok_or("truncated glTF chunk")?;
-        let data = bytes.get(start + 8..).and_then(|x| x.get(..len)).ok_or("truncated glTF chunk data")?;
-        match tag {
-            0x4e4f534a if json.is_none() => json = Some(data),
-            0x004e4942 if binary.is_none() => binary = Some(data),
-            _ => return Err("unsupported or duplicate glTF chunk".into()),
-        }
-        start += 8 + len;
-    }
-    Ok((json.ok_or("no glTF JSON chunk")?, binary.unwrap_or(&[])))
 }
 
 fn relative(path: &Path, value: &str) -> Result<PathBuf, String> {
@@ -271,81 +151,6 @@ fn relative_to(base_dir: &Path, value: &str) -> Result<PathBuf, String> {
         return Err("glTF paths must be local and relative to the containing file".into());
     }
     Ok(base_dir.join(child))
-}
-
-fn load(path: &Path, out: &mut Vec<Mesh>) -> Result<GltfScene, String> {
-    let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let (json, binary) = if bytes.starts_with(b"glTF") { chunks(&bytes)? } else { (&bytes[..], &[][..]) };
-    let doc: Document = serde_json::from_slice(json).map_err(|e| e.to_string())?;
-    if doc.asset.version != "2.0" || !doc.extensions_used.is_empty() || !doc.skins.is_empty() || !doc.animations.is_empty() {
-        return Err("import supports static glTF 2.0 meshes without extensions, skins or animation".into());
-    }
-    let buffers = doc.buffers.iter().enumerate().map(|(i, b)| {
-        let data = match &b.uri {
-            Some(uri) => fs::read(relative(path, uri)?).map_err(|e| e.to_string())?,
-            None if i == 0 => binary.to_vec(),
-            None => return Err("glTF buffer has no source".into()),
-        };
-        if data.len() < b.byte_length { return Err("truncated glTF buffer".into()); }
-        Ok(data)
-    }).collect::<Result<Vec<_>, String>>()?;
-    let data = |index: usize, len: usize, shape: &str| {
-        let a = doc.accessors.get(index).ok_or("missing accessor")?;
-        a.elements(&doc.buffer_views, &buffers, len, shape)
-    };
-    let mut scene = GltfScene::default();
-    for (i, mesh) in doc.meshes.iter().enumerate() {
-        let mut triangles = Vec::new();
-        let mut factors = Vec::new();
-        for primitive in &mesh.primitives {
-            if primitive.mode.unwrap_or(4) != 4 || primitive.targets.is_some() {
-                return Err("mesh must use triangles without morph targets".into());
-            }
-            let pos = *primitive.attributes.get("POSITION").ok_or("missing POSITION")?;
-            if doc.accessors.get(pos).is_none_or(|a| a.component_type != 5126) { return Err("POSITION must be float32".into()); }
-            let positions = data(pos, 12, "VEC3")?.map(|x| std::array::from_fn(|i| f32::from_le_bytes(x[i * 4..i * 4 + 4].try_into().unwrap())))
-                .collect::<Vec<Point>>();
-            if !positions.iter().flatten().copied().all(f32::is_finite) { return Err("POSITION includes a nonfinite vertex".into()); }
-            let indices = match primitive.indices {
-                Some(i) => {
-                    let n = match doc.accessors.get(i).ok_or("missing index accessor")?.component_type {
-                        5121 => 1, 5123 => 2, 5125 => 4, _ => return Err("index must be unsigned".into()),
-                    };
-                    data(i, n, "SCALAR")?.map(|x| {
-                        let mut word = [0; 4];
-                        word[..n].copy_from_slice(x);
-                        u32::from_le_bytes(word) as usize
-                    }).collect::<Vec<_>>()
-                }
-                None => (0..positions.len()).collect(),
-            };
-            if !indices.len().is_multiple_of(3) || indices.iter().any(|&j| j >= positions.len()) {
-                return Err("invalid triangle indices".into());
-            }
-            let default = Material::default();
-            let material = primitive.material.map(|id| doc.materials.get(id).ok_or("unknown material")).transpose()?.unwrap_or(&default);
-            let pbr = material.pbr_metallic_roughness.as_ref();
-            if material.normal_texture.is_some() || material.emissive_texture.is_some()
-                || material.emissive_factor.is_some_and(|v| v != [0.; 3])
-                || material.alpha_mode.as_ref().is_some_and(|s| s != "OPAQUE")
-                || pbr.is_some_and(|p| p.base_color_texture.is_some() || p.metallic_roughness_texture.is_some()) {
-                return Err("mesh material requires unsupported textures, emission or blending".into());
-            }
-            let [r, g, b, _] = pbr.and_then(|p| p.base_color_factor).unwrap_or([1.; 4]);
-            let roughness = pbr.and_then(|p| p.roughness_factor).unwrap_or(1.);
-            let metal = pbr.and_then(|p| p.metallic_factor).unwrap_or(1.);
-            if indices.is_empty() {
-                return Err("mesh primitive contains no triangles".into());
-            }
-            triangles.extend(indices.as_chunks::<3>().0.iter().map(|tri| tri.map(|j| positions[j])));
-            factors.push((triangles.len(), Factors { color: [r, g, b], roughness, metal }));
-        }
-        let asset = MeshAsset(u32::try_from(out.len()).map_err(|_| "too many meshes")?);
-        let name = mesh.name.clone().unwrap_or_else(|| i.to_string());
-        if scene.meshes.insert(name.clone(), asset).is_some() { return Err(format!("duplicate mesh name {name}")); }
-        out.push(Mesh::new(triangles, factors)?);
-    }
-    Ok(scene)
 }
 
 pub fn lower(src: &Graph, modules: &mut [Module]) -> Res<Vec<Mesh>> {

@@ -242,3 +242,33 @@ fn relative_gltf_png_and_degenerate_uv_frame() {
     let inv_sqrt_5 = 5f32.sqrt().recip();
     assert_close(panel.vertices[1].tangent, [2. * inv_sqrt_5, -inv_sqrt_5, 0., 1.]);
 }
+
+#[test]
+fn stage0_keeps_primitive_material_ranges_and_rejects_pbr_extensions() {
+    use loft_check::source::Graph;
+    use loft_gltf::{lower, words};
+    use loft_ir::Code;
+    use std::path::Path;
+
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/loft-passes/tests/d1_assets");
+    let import = |name: &str| {
+        let graph = Graph::file(&assets.join(name), "").unwrap();
+        let (mut modules, _) = graph.parsed().unwrap();
+        lower(&graph, &mut modules)
+    };
+    let meshes = import("primitives.loft").unwrap();
+    let [mesh] = meshes.as_slice() else { panic!("expected one named mesh") };
+    assert_eq!(mesh.triangles.len(), 2);
+    let packed = words(&meshes);
+    let header = packed[7].to_bits() as usize;
+    let materials = packed[header + 2].to_bits() as usize;
+    assert_eq!(packed[materials].to_bits(), 2);
+    for (row, end, color) in [(materials + 1, 1, [1., 0., 0.]), (materials + 7, 2, [0., 1., 0.])] {
+        assert_eq!(packed[row].to_bits(), end);
+        assert_eq!(packed[row + 1..row + 4], color);
+    }
+
+    assert!(load_pbr(&assets.join("clearcoat.gltf")).is_ok());
+    let Err(diag) = import("clearcoat.loft") else { panic!("stage 0 accepted an extension") };
+    assert_eq!(diag.code, Code::E602);
+}

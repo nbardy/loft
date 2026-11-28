@@ -1,6 +1,8 @@
 //! Static glTF triangle meshes with GPU-ready vertices and metallic-roughness materials.
 
-use super::{Accessor, Asset, Buffer, GltfMesh, Point, Primitive, View, chunks, cross, dot, relative_to, sub};
+use super::{Factors, GltfScene, Mesh, Point, cross, dot, relative_to, sub};
+use loft_abi::MeshAsset;
+use std::collections::BTreeMap;
 use serde::Deserialize;
 use std::{borrow::Cow, fs, io::Cursor, path::Path};
 
@@ -119,37 +121,14 @@ pub fn load_pbr(path: &Path) -> Result<PbrScene, String> {
 /// Load a GLB or JSON glTF. Relative URIs resolve against `base_dir`.
 /// Select the declared default scene, the first scene, or all root nodes when there are no scenes.
 pub fn load_pbr_bytes(bytes: &[u8], base_dir: Option<&Path>) -> Result<PbrScene, String> {
-    let is_glb = bytes.starts_with(b"glTF");
-    let (json, bin) = if is_glb { chunks(bytes)? } else { (bytes, &[][..]) };
-    let doc: Document = serde_json::from_slice(json).map_err(|e| e.to_string())?;
-    if doc.asset.version != "2.0" {
-        return Err("PBR import requires glTF 2.0".into());
-    }
+    let (doc, bin) = Document::parse(bytes)?;
     for name in &doc.extensions_required {
         if !matches!(name.as_str(), "KHR_materials_clearcoat" | "KHR_materials_transmission" | "KHR_materials_ior") {
             return Err(format!("unsupported required glTF extension {name}"));
         }
     }
 
-    let buffers = doc.buffers.iter().enumerate().map(|(i, buffer)| {
-        let data = match &buffer.uri {
-            Some(uri) => Cow::Owned(read_uri(uri, base_dir)?),
-            None if i == 0 && is_glb => Cow::Borrowed(bin),
-            None => return Err(format!("glTF buffer {i} has no source")),
-        };
-        if data.len() < buffer.byte_length {
-            return Err(format!("truncated glTF buffer {i}"));
-        }
-        // A GLB can pad the BIN chunk beyond the buffer's declared length.
-        Ok(match data {
-            Cow::Borrowed(bytes) => Cow::Borrowed(&bytes[..buffer.byte_length]),
-            Cow::Owned(mut bytes) => {
-                bytes.truncate(buffer.byte_length);
-                Cow::Owned(bytes)
-            }
-        })
-    }).collect::<Result<Vec<_>, String>>()?;
-
+    let buffers = doc.read_buffers(bin, |uri| read_uri(uri, base_dir))?;
     let nodes = nodes(&doc)?;
     let mut textures: Vec<PbrTexture> = Vec::with_capacity(doc.textures.len());
     let mut decoded_images: Vec<Option<usize>> = vec![None; doc.images.len()];
@@ -161,7 +140,7 @@ pub fn load_pbr_bytes(bytes: &[u8], base_dir: Option<&Path>) -> Result<PbrScene,
             continue;
         }
         let bytes = match (image.buffer_view, image.uri.as_deref()) {
-            (Some(view), None) => Cow::Borrowed(doc.buffer_views.get(view).ok_or("missing image buffer view")?.bytes(&buffers)?),
+            (Some(view), None) => Cow::Borrowed(doc.buffer_views.as_deref().unwrap_or_default().get(view).ok_or("missing image buffer view")?.bytes(&buffers)?),
             (None, Some(uri)) => Cow::Owned(read_uri(uri, base_dir)?),
             (Some(_), Some(_)) | (None, None) => return Err(format!("image {} must have one source", texture.source)),
         };
@@ -169,12 +148,14 @@ pub fn load_pbr_bytes(bytes: &[u8], base_dir: Option<&Path>) -> Result<PbrScene,
         textures.push(decode_png(&bytes).map_err(|e| format!("image {}: {e}", texture.source))?);
     }
 
-    let geometry = Geometry { buffers: &buffers, views: &doc.buffer_views, accessors: &doc.accessors };
+    let geometry = Geometry { buffers: &buffers, views: doc.buffer_views.as_deref().unwrap_or_default(),
+        accessors: doc.accessors.as_deref().unwrap_or_default() };
     let material_count = doc.materials.len();
     let mut materials = doc.materials.into_iter().map(|m| m.load(textures.len())).collect::<Result<Vec<_>, _>>()?;
     let mut needs_default_material = false;
-    let mut meshes = Vec::with_capacity(doc.meshes.len());
-    for (i, mesh) in doc.meshes.into_iter().enumerate() {
+    let source_meshes = doc.meshes.unwrap_or_default();
+    let mut meshes = Vec::with_capacity(source_meshes.len());
+    for (i, mesh) in source_meshes.into_iter().enumerate() {
         let name = mesh.name.unwrap_or_else(|| i.to_string());
         let mut primitives = Vec::with_capacity(mesh.primitives.len());
         for (j, primitive) in mesh.primitives.iter().enumerate() {
@@ -201,18 +182,60 @@ pub fn load_pbr_bytes(bytes: &[u8], base_dir: Option<&Path>) -> Result<PbrScene,
     Ok(PbrScene { meshes, materials, textures, nodes })
 }
 
+/// Stage 0 imports named local meshes, independently of scene selection and vertex shading attributes.
+pub(super) fn load(path: &Path, out: &mut Vec<Mesh>) -> Result<GltfScene, String> {
+    let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let (doc, bin) = Document::parse(&bytes)?;
+    if !doc.extensions_used.is_empty() || !doc.extensions_required.is_empty()
+        || !doc.skins.is_empty() || !doc.animations.is_empty()
+    {
+        return Err("import supports static glTF 2.0 meshes without extensions, skins or animation".into());
+    }
+    if doc.buffers.is_none() {
+        return Err("missing buffers".into());
+    }
+    let buffers = doc.read_buffers(bin, |uri| fs::read(super::relative(path, uri)?).map_err(|e| e.to_string()))?;
+    let geometry = Geometry {
+        buffers: &buffers,
+        views: doc.buffer_views.as_deref().ok_or("missing bufferViews")?,
+        accessors: doc.accessors.as_deref().ok_or("missing accessors")?,
+    };
+    let default = Material::default();
+    let mut scene = GltfScene::default();
+    for (i, mesh) in doc.meshes.ok_or("missing meshes")?.into_iter().enumerate() {
+        let mut triangles = Vec::new();
+        let mut factors = Vec::new();
+        for primitive in mesh.primitives {
+            let (positions, indices) = geometry.triangles(&primitive)?;
+            let material = match primitive.material {
+                Some(id) => doc.materials.get(id).ok_or("unknown material")?,
+                None => &default,
+            };
+            triangles.extend(indices.as_chunks::<3>().0.iter().map(|tri| tri.map(|j| positions[j as usize])));
+            factors.push((triangles.len(), material.stage0_factors()?));
+        }
+        let asset = MeshAsset(u32::try_from(out.len()).map_err(|_| "too many meshes")?);
+        let name = mesh.name.unwrap_or_else(|| i.to_string());
+        if scene.meshes.insert(name.clone(), asset).is_some() {
+            return Err(format!("duplicate mesh name {name}"));
+        }
+        out.push(Mesh::new(triangles, factors)?);
+    }
+    Ok(scene)
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Document {
     asset: Asset,
-    #[serde(default)]
-    buffers: Vec<Buffer>,
-    #[serde(default)]
-    buffer_views: Vec<View>,
-    #[serde(default)]
-    accessors: Vec<VertexAccessor>,
-    #[serde(default)]
-    meshes: Vec<GltfMesh>,
+    #[serde(default, deserialize_with = "present_array")]
+    buffers: Option<Vec<Buffer>>,
+    #[serde(default, deserialize_with = "present_array")]
+    buffer_views: Option<Vec<View>>,
+    #[serde(default, deserialize_with = "present_array")]
+    accessors: Option<Vec<Accessor>>,
+    #[serde(default, deserialize_with = "present_array")]
+    meshes: Option<Vec<GltfMesh>>,
     #[serde(default)]
     materials: Vec<Material>,
     #[serde(default)]
@@ -226,14 +249,147 @@ struct Document {
     scene: Option<usize>,
     #[serde(default)]
     extensions_required: Vec<String>,
+    #[serde(default)]
+    extensions_used: Vec<String>,
+    #[serde(default)]
+    skins: Vec<serde::de::IgnoredAny>,
+    #[serde(default)]
+    animations: Vec<serde::de::IgnoredAny>,
+}
+
+// Stage 0 requires explicit geometry tables. PBR also accepts scenes with no meshes.
+// A present table must be an array in either case.
+fn present_array<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<T>>, D::Error> {
+    Vec::deserialize(d).map(Some)
+}
+
+impl Document {
+    fn parse(bytes: &[u8]) -> Result<(Self, Option<&[u8]>), String> {
+        let (json, bin) = if bytes.starts_with(b"glTF") {
+            let (json, bin) = chunks(bytes)?;
+            (json, Some(bin))
+        } else {
+            (bytes, None)
+        };
+        let doc: Self = serde_json::from_slice(json).map_err(|e| e.to_string())?;
+        if doc.asset.version != "2.0" {
+            return Err("import requires glTF 2.0".into());
+        }
+        Ok((doc, bin))
+    }
+
+    fn read_buffers<'a>(&self, bin: Option<&'a [u8]>, read: impl Fn(&str) -> Result<Vec<u8>, String>)
+        -> Result<Vec<Cow<'a, [u8]>>, String>
+    {
+        self.buffers.as_deref().unwrap_or_default().iter().enumerate().map(|(i, buffer)| {
+            let data = match &buffer.uri {
+                Some(uri) => Cow::Owned(read(uri)?),
+                None if i == 0 => Cow::Borrowed(bin.ok_or("glTF buffer 0 has no source")?),
+                None => return Err(format!("glTF buffer {i} has no source")),
+            };
+            if data.len() < buffer.byte_length {
+                return Err(format!("truncated glTF buffer {i}"));
+            }
+            // A GLB can pad the BIN chunk beyond the buffer's declared length.
+            Ok(match data {
+                Cow::Borrowed(bytes) => Cow::Borrowed(&bytes[..buffer.byte_length]),
+                Cow::Owned(mut bytes) => {
+                    bytes.truncate(buffer.byte_length);
+                    Cow::Owned(bytes)
+                }
+            })
+        }).collect()
+    }
 }
 
 #[derive(Deserialize)]
-struct VertexAccessor {
-    #[serde(flatten)]
-    accessor: Accessor,
-    #[serde(default)]
-    normalized: bool,
+struct Asset { version: String }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Buffer { byte_length: usize, uri: Option<String> }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct View {
+    buffer: usize,
+    #[serde(default)] byte_offset: usize,
+    byte_length: usize,
+    byte_stride: Option<usize>,
+}
+
+impl View {
+    fn bytes<'a>(&self, buffers: &'a [impl AsRef<[u8]>]) -> Result<&'a [u8], &'static str> {
+        let buffer = buffers.get(self.buffer).ok_or("missing buffer")?.as_ref();
+        let end = self.byte_offset.checked_add(self.byte_length).ok_or("buffer view overflows")?;
+        buffer.get(self.byte_offset..end).ok_or("buffer view out of bounds")
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Accessor {
+    buffer_view: usize,
+    #[serde(default)] byte_offset: usize,
+    component_type: u32,
+    count: usize,
+    #[serde(rename="type")] shape: String,
+    sparse: Option<serde_json::Value>,
+    #[serde(default)] normalized: bool,
+}
+
+impl Accessor {
+    fn elements<'a, B: AsRef<[u8]>>(
+        &self,
+        views: &[View],
+        buffers: &'a [B],
+        len: usize,
+        shape: &str,
+    ) -> Result<impl Iterator<Item = &'a [u8]> + use<'a, B>, &'static str> {
+        let view = views.get(self.buffer_view).ok_or("missing buffer view")?;
+        if self.sparse.is_some() || self.shape != shape {
+            return Err("unsupported accessor layout");
+        }
+        let bytes = view.bytes(buffers)?.get(self.byte_offset..).ok_or("accessor offset out of bounds")?;
+        let stride = view.byte_stride.unwrap_or(len);
+        if stride < len || self.count == 0
+            || (self.count - 1).checked_mul(stride).and_then(|n| n.checked_add(len)).is_none_or(|n| n > bytes.len())
+        {
+            return Err("accessor out of bounds");
+        }
+        Ok(bytes.chunks(stride).take(self.count).map(move |x| &x[..len]))
+    }
+}
+
+#[derive(Deserialize)]
+struct GltfMesh { name: Option<String>, primitives: Vec<Primitive> }
+#[derive(Deserialize)]
+struct Primitive {
+    attributes: BTreeMap<String, usize>,
+    indices: Option<usize>,
+    material: Option<usize>,
+    mode: Option<u32>,
+    targets: Option<serde_json::Value>,
+}
+
+fn chunks(bytes: &[u8]) -> Result<(&[u8], &[u8]), String> {
+    let word = |i| bytes.get(i..i + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap()));
+    if word(4) != Some(2) || word(8) != u32::try_from(bytes.len()).ok() {
+        return Err("invalid glTF binary header".into());
+    }
+    let mut json = None;
+    let mut binary = None;
+    let mut start = 12;
+    while start < bytes.len() {
+        let len = word(start).ok_or("truncated glTF chunk")? as usize;
+        let tag = word(start + 4).ok_or("truncated glTF chunk")?;
+        let data = bytes.get(start + 8..).and_then(|x| x.get(..len)).ok_or("truncated glTF chunk data")?;
+        match tag {
+            0x4e4f534a if json.is_none() => json = Some(data),
+            0x004e4942 if binary.is_none() => binary = Some(data),
+            _ => return Err("unsupported or duplicate glTF chunk".into()),
+        }
+        start += 8 + len;
+    }
+    Ok((json.ok_or("no glTF JSON chunk")?, binary.unwrap_or(&[])))
 }
 
 #[derive(Default, Deserialize)]
@@ -300,6 +456,19 @@ struct Ior {
 }
 
 impl Material {
+    fn stage0_factors(&self) -> Result<Factors, String> {
+        let pbr = &self.pbr_metallic_roughness;
+        if self.normal_texture.is_some() || self.emissive_texture.is_some()
+            || self.emissive_factor.is_some_and(|v| v != [0.; 3])
+            || self.alpha_mode.as_deref().is_some_and(|s| s != "OPAQUE")
+            || pbr.base_color_texture.is_some() || pbr.metallic_roughness_texture.is_some()
+        {
+            return Err("mesh material requires unsupported textures, emission or blending".into());
+        }
+        let [r, g, b, _] = pbr.base_color_factor.unwrap_or([1.; 4]);
+        Ok(Factors { color: [r, g, b], roughness: pbr.roughness_factor.unwrap_or(1.), metal: pbr.metallic_factor.unwrap_or(1.) })
+    }
+
     fn load(self, texture_count: usize) -> Result<PbrMaterial, String> {
         let texture = |info: Option<TextureInfo>| {
             info.map(|info| {
@@ -408,19 +577,19 @@ fn decode_png(bytes: &[u8]) -> Result<PbrTexture, String> {
 struct Geometry<'a, 'b> {
     buffers: &'a [Cow<'b, [u8]>],
     views: &'a [View],
-    accessors: &'a [VertexAccessor],
+    accessors: &'a [Accessor],
 }
 
 impl Geometry<'_, '_> {
     fn attribute<const N: usize>(&self, index: usize, semantic: &str, shape: &str) -> Result<Vec<[f32; N]>, String> {
         let a = self.accessors.get(index).ok_or("missing attribute accessor")?;
-        let (size, decode): (usize, fn(&[u8]) -> f32) = match (a.accessor.component_type, a.normalized, semantic) {
+        let (size, decode): (usize, fn(&[u8]) -> f32) = match (a.component_type, a.normalized, semantic) {
             (5126, false, _) => (4, |x| f32::from_le_bytes(x.try_into().unwrap())),
             (5121, true, "TEXCOORD_0") => (1, |x| f32::from(x[0]) / 255.),
             (5123, true, "TEXCOORD_0") => (2, |x| f32::from(u16::from_le_bytes(x.try_into().unwrap())) / 65535.),
             _ => return Err(format!("unsupported {semantic} component encoding")),
         };
-        let elements = a.accessor.elements(self.views, self.buffers, N * size, shape)?;
+        let elements = a.elements(self.views, self.buffers, N * size, shape)?;
         let values: Vec<[f32; N]> = elements.map(|elem| std::array::from_fn(|i| decode(&elem[i * size..(i + 1) * size]))).collect();
         if !values.iter().flatten().copied().all(f32::is_finite) {
             return Err(format!("{semantic} includes a nonfinite value"));
@@ -431,13 +600,13 @@ impl Geometry<'_, '_> {
     fn indices(&self, index: Option<usize>, count: usize) -> Result<Vec<u32>, String> {
         let indices: Vec<u32> = if let Some(index) = index {
             let a = self.accessors.get(index).ok_or("missing index accessor")?;
-            let size = match (a.accessor.component_type, a.normalized) {
+            let size = match (a.component_type, a.normalized) {
                 (5121, false) => 1,
                 (5123, false) => 2,
                 (5125, false) => 4,
                 _ => return Err("indices must be unsigned integers".into()),
             };
-            a.accessor.elements(self.views, self.buffers, size, "SCALAR")?.map(|elem| {
+            a.elements(self.views, self.buffers, size, "SCALAR")?.map(|elem| {
                 let mut word = [0; 4];
                 word[..size].copy_from_slice(elem);
                 u32::from_le_bytes(word)
@@ -451,13 +620,18 @@ impl Geometry<'_, '_> {
         Ok(indices)
     }
 
-    fn primitive(&self, primitive: &Primitive, material: usize) -> Result<PbrPrimitive, String> {
+    fn triangles(&self, primitive: &Primitive) -> Result<(Vec<Point>, Vec<u32>), String> {
         if primitive.mode.unwrap_or(4) != 4 || primitive.targets.is_some() {
             return Err("mesh must use triangles without morph targets".into());
         }
         let pos = *primitive.attributes.get("POSITION").ok_or("missing POSITION")?;
         let positions = self.attribute(pos, "POSITION", "VEC3")?;
         let indices = self.indices(primitive.indices, positions.len())?;
+        Ok((positions, indices))
+    }
+
+    fn primitive(&self, primitive: &Primitive, material: usize) -> Result<PbrPrimitive, String> {
+        let (positions, indices) = self.triangles(primitive)?;
         let mut vertices = positions.into_iter().map(|position| PbrVertex {
             position, normal: [0.; 3], uv: [0.; 2], tangent: [0.; 4],
         }).collect::<Vec<_>>();
@@ -611,7 +785,7 @@ fn nodes(doc: &Document) -> Result<Vec<PbrNode>, String> {
             return Err(format!("node {i} appears twice in the scene"));
         }
         let node = &doc.nodes[i];
-        if node.mesh.is_some_and(|m| m >= doc.meshes.len()) {
+        if node.mesh.is_some_and(|m| m >= doc.meshes.as_deref().unwrap_or_default().len()) {
             return Err(format!("node {i} references an unknown mesh"));
         }
         if node.skin.is_some() {

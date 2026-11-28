@@ -174,6 +174,16 @@ fn opaque_and_transparent_corners_are_partitioned() {
     assert_eq!(pack.glass_corner_end, 24);
     assert_eq!(pack.corners.len(), 24);
 
+    let indexed = pack.to_instanced();
+    assert_eq!(indexed.vertices_bytes(), pack.vertices_bytes());
+    assert_eq!(indexed.indirect_buckets().len(), 12);
+    assert_eq!(pack.triangle_blas_meshes().len(), 4);
+    for (id, (positions, indices)) in pack.triangle_blas_meshes().enumerate() {
+        assert_eq!(indexed.triangles(id as u32), (positions.as_slice(), indices));
+        assert_eq!(pack.draw_prototype(id), Some(id));
+        assert_eq!(pack.draw_prototype(id + 4), Some(id));
+    }
+
     for corner in &pack.corners[..pack.opaque_corner_end as usize] {
         assert!(!pack.is_transparent(corner.draw_index as usize));
     }
@@ -324,6 +334,26 @@ fn frame_animation_updates_model_prev_model_bounds_and_flags() {
     pack.recompute_bounds();
     assert_close(pack.bounds_min, [-2.0, 0.0, -3.0]);
     assert_close(pack.bounds_max, [21.0, 6.0, 0.0]);
+
+    // The snapshot follows public draw edits as well as the transform setters.
+    let mut shear = custom_rotor;
+    shear[0][0] = -2.;
+    shear[1][0] = 1.;
+    shear[1][1] = 4.;
+    pack.set_draw_transform(2, shear);
+    pack.draws[2].model[3][0] = 30.;
+    let spheres = pack.draw_bounding_spheres();
+    assert_eq!(spheres.len(), 3);
+    assert_close(spheres[2], [29.5, 7., -3., 2.5]);
+    let indexed = pack.to_instanced();
+    let instances = indexed.instances_bytes();
+    let rows = instances.as_chunks::<144>().0;
+    let draw = pack.draws[2].to_bytes();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(&rows[2][..128], &draw[..128]);
+    assert_eq!(pack.draw_prototype(2), Some(1));
+    assert_eq!(u32::from_le_bytes(rows[2][128..132].try_into().unwrap()), 1);
+    assert_eq!(u32::from_le_bytes(rows[2][132..136].try_into().unwrap()), 1);
 }
 
 #[test]
@@ -350,7 +380,7 @@ fn pbr_pack_source_has_no_domain_specific_words() {
     for word in forbidden {
         assert!(
             !words.iter().any(|token| token == word),
-            "found domain-specific word {word:?} in crates/loft-gltf/src/pbr_pack.rs"
+            "found domain-specific word {word:?} in extras/loft-gltf/src/pbr_pack.rs"
         );
     }
 }

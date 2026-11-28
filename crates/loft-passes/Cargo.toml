@@ -10,7 +10,7 @@ description = "Layer 2: parse, check, stage 0 (comptime rows), derived bounds an
 loft-check = { path = "../loft-check" }
 loft-eval = { path = "../loft-eval" }
 loft-emit = { path = "../loft-emit" }
-loft-gltf = { path = "../loft-gltf" }
+loft-gltf = { path = "../../extras/loft-gltf" }
 loft-abi = { path = "../loft-abi" }
 loft-parse = { path = "../loft-parse" }
 blake3 = "1"

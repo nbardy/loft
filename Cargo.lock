@@ -666,7 +666,9 @@ name = "loft-vir"
 version = "0.2.0"
 dependencies = [
  "loft-gltf",
+ "loft-ir",
  "loft-native",
+ "loft-passes",
  "loft-runner",
  "png",
  "pollster",

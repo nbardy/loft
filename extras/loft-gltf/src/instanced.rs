@@ -53,6 +53,12 @@ fn word(n: usize) -> u32 {
     u32::try_from(n).expect("mesh pack exceeds u32 addressing")
 }
 
+// Round outward so a boundary vertex survives a tangent culling plane.
+pub(super) fn outward_radius(radius_squared: f64) -> f32 {
+    let radius = radius_squared.sqrt() as f32;
+    if f64::from(radius).powi(2) < radius_squared { radius.next_up() } else { radius }
+}
+
 impl InstancedMeshPack {
     pub fn new() -> Self {
         Self::default()
@@ -95,9 +101,7 @@ impl InstancedMeshPack {
             .iter()
             .map(|v| (0..3).map(|i| (f64::from(v.position[i]) - f64::from(center[i])).powi(2)).sum::<f64>())
             .fold(0., f64::max);
-        let radius = radius_squared.sqrt() as f32;
-        // Round outward so a boundary vertex survives a tangent culling plane.
-        let radius = if f64::from(radius).powi(2) < radius_squared { radius.next_up() } else { radius };
+        let radius = outward_radius(radius_squared);
         let mut append = |indices: &[u32]| {
             let range = [word(self.indices.len()), word(indices.len())];
             self.indices.extend_from_slice(indices);

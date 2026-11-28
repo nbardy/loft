@@ -2,7 +2,8 @@
 //! `stdlib/engines/raster_pbr.loft` (`PbrVertices`, `PbrCorners`, `PbrDraws`, `PbrAlbedoTexels`).
 
 use crate::pbr::{AlphaMode, PbrMaterial, PbrScene, PbrTexture, PbrVertex};
-use std::collections::BTreeMap;
+use crate::InstancedMeshPack;
+use std::{collections::BTreeMap, ops::Range};
 
 /// Column-major 4x4 identity matrix.
 pub const IDENTITY_MAT4: [[f32; 4]; 4] = [
@@ -25,6 +26,12 @@ impl PackedVertex {
             normal_yz_uv: [v.normal[1], v.normal[2], v.uv[0], v.uv[1]],
             tangent: v.tangent,
         }
+    }
+
+    fn unpack(&self) -> PbrVertex {
+        let [x, y, z, nx] = self.position_normal_x;
+        let [ny, nz, u, v] = self.normal_yz_uv;
+        PbrVertex { position: [x, y, z], normal: [nx, ny, nz], uv: [u, v], tangent: self.tangent }
     }
 
     pub fn to_bytes(&self) -> [u8; 48] {
@@ -87,12 +94,20 @@ const _: () = assert!(std::mem::size_of::<PackedCorner>() == 8);
 const _: () = assert!(std::mem::size_of::<PackedDraw>() == 192);
 
 #[derive(Clone, Debug)]
+struct Prototype {
+    vertices: Range<usize>,
+    indices: Vec<u32>,
+    material: u32,
+    lo: [f32; 3],
+    hi: [f32; 3],
+}
+
+#[derive(Clone, Debug)]
 struct DrawMeta {
+    prototype: usize,
     scene_idx: usize,
     rest_model: [[f32; 4]; 4],
     material_name: String,
-    local_lo: [f32; 3],
-    local_hi: [f32; 3],
     transparent: bool,
 }
 
@@ -109,6 +124,7 @@ pub struct PbrScenePack {
     pub bounds_min: [f32; 3],
     pub bounds_max: [f32; 3],
     pub named_nodes: BTreeMap<(usize, String), Vec<usize>>,
+    prototypes: Vec<Prototype>,
     draw_meta: Vec<DrawMeta>,
 }
 
@@ -126,6 +142,8 @@ impl PbrScenePack {
         let mut named_nodes: BTreeMap<(usize, String), Vec<usize>> = BTreeMap::new();
         let (mut bounds_min, mut bounds_max, mut has_bounds) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3], false);
 
+        let mut prototypes = Vec::new();
+        let mut material_base = 0usize;
         for (scene_idx, scene) in scenes.iter().enumerate() {
             let mut mesh_used = vec![false; scene.meshes.len()];
             for node in &scene.nodes {
@@ -134,18 +152,18 @@ impl PbrScenePack {
                 }
             }
 
-            let mut prim_bases: Vec<Vec<Option<u32>>> = Vec::with_capacity(scene.meshes.len());
+            let mut mesh_prototypes: Vec<Vec<Option<usize>>> = Vec::with_capacity(scene.meshes.len());
             for (mesh_idx, mesh) in scene.meshes.iter().enumerate() {
                 if !mesh_used[mesh_idx] {
-                    prim_bases.push(Vec::new());
+                    mesh_prototypes.push(Vec::new());
                     continue;
                 }
-                let mut bases = Vec::with_capacity(mesh.primitives.len());
+                let mut ids = Vec::with_capacity(mesh.primitives.len());
                 for (prim_idx, prim) in mesh.primitives.iter().enumerate() {
                     let mat = scene.materials.get(prim.material)
                         .ok_or_else(|| format!("scene {scene_idx} mesh {:?} prim {prim_idx}: unknown material", mesh.name))?;
                     if material_is_discarded(mat) || prim.indices.is_empty() {
-                        bases.push(None);
+                        ids.push(None);
                         continue;
                     }
                     if !prim.indices.len().is_multiple_of(3)
@@ -153,12 +171,18 @@ impl PbrScenePack {
                     {
                         return Err(format!("scene {scene_idx} mesh {:?} prim {prim_idx}: invalid triangle indices", mesh.name));
                     }
-                    let base = u32::try_from(vertices.len()).map_err(|_| "vertex table exceeds u32 capacity")?;
+                    let base = vertices.len();
+                    let end = base.checked_add(prim.vertices.len()).ok_or("vertex table overflow")?;
+                    u32::try_from(end).map_err(|_| "vertex table exceeds u32 capacity")?;
+                    let material = material_base.checked_add(prim.material).and_then(|m| u32::try_from(m).ok())
+                        .ok_or("material table exceeds u32 capacity")?;
                     vertices.extend(prim.vertices.iter().map(PackedVertex::from_pbr));
-                    u32::try_from(vertices.len()).map_err(|_| "vertex table exceeds u32 capacity")?;
-                    bases.push(Some(base));
+                    ids.push(Some(prototypes.len()));
+                    prototypes.push(Prototype {
+                        vertices: base..end, indices: prim.indices.clone(), material, lo: prim.lo, hi: prim.hi,
+                    });
                 }
-                prim_bases.push(bases);
+                mesh_prototypes.push(ids);
             }
 
             let mut packed_tex: Vec<Option<[u32; 4]>> = vec![None; scene.textures.len()];
@@ -166,7 +190,9 @@ impl PbrScenePack {
                 let Some(mesh_idx) = node.mesh else { continue };
                 let node_model = col_major_mat4(node.transform);
                 for (prim_idx, prim) in scene.meshes[mesh_idx].primitives.iter().enumerate() {
-                    let Some(vertex_base) = prim_bases[mesh_idx][prim_idx] else { continue };
+                    let Some(id) = mesh_prototypes[mesh_idx][prim_idx] else { continue };
+                    let prototype = &prototypes[id];
+                    let vertex_base = prototype.vertices.start as u32;
                     let mat = &scene.materials[prim.material];
                     let albedo = match mat.base_color_tex {
                         None => [0; 4],
@@ -201,17 +227,17 @@ impl PbrScenePack {
                         scene_idx,
                         rest_model: node_model,
                         material_name: mat.name.clone(),
-                        local_lo: prim.lo,
-                        local_hi: prim.hi,
+                        prototype: id,
                         transparent,
                     });
                     named_nodes.entry((scene_idx, node.name.clone())).or_default().push(draw_usize);
                     let target = if transparent { &mut glass_corners } else { &mut opaque_corners };
-                    target.extend(prim.indices.iter().map(|&idx| PackedCorner { vertex: vertex_base + idx, draw_index }));
+                    target.extend(prototype.indices.iter().map(|&idx| PackedCorner { vertex: vertex_base + idx, draw_index }));
                     expand_aabb(&mut bounds_min, &mut bounds_max, node_model, prim.lo, prim.hi);
                     has_bounds = true;
                 }
             }
+            material_base = material_base.checked_add(scene.materials.len()).ok_or("material table overflow")?;
         }
 
         let opaque_corner_end = u32::try_from(opaque_corners.len()).map_err(|_| "corner table exceeds u32 capacity")?;
@@ -226,7 +252,7 @@ impl PbrScenePack {
         }
         Ok(Self {
             vertices, corners: opaque_corners, opaque_corner_end, glass_corner_end,
-            draws, albedo_texels, bounds_min, bounds_max, named_nodes, draw_meta,
+            draws, albedo_texels, bounds_min, bounds_max, named_nodes, prototypes, draw_meta,
         })
     }
 
@@ -235,6 +261,11 @@ impl PbrScenePack {
         for draw in &mut self.draws {
             draw.prev_model = draw.model;
         }
+    }
+
+    /// Override one draw's current world transform. Its prior frame remains available in `prev_model`.
+    pub fn set_draw_transform(&mut self, draw_index: usize, model: [[f32; 4]; 4]) {
+        self.draws[draw_index].model = model;
     }
 
     /// Position an entire packed scene by composing `world_from_scene` with each draw's rest transform.
@@ -280,9 +311,61 @@ impl PbrScenePack {
         }
         let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
         for (draw, meta) in self.draws.iter().zip(&self.draw_meta) {
-            expand_aabb(&mut lo, &mut hi, draw.model, meta.local_lo, meta.local_hi);
+            let p = &self.prototypes[meta.prototype];
+            expand_aabb(&mut lo, &mut hi, draw.model, p.lo, p.hi);
         }
         (self.bounds_min, self.bounds_max) = (lo, hi);
+    }
+
+    /// Current world-space [cx, cy, cz, radius] in draw order.
+    pub fn draw_bounding_spheres(&self) -> Vec<[f32; 4]> {
+        self.draws.iter().zip(&self.draw_meta).map(|(draw, meta)| {
+            let p = &self.prototypes[meta.prototype];
+            let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+            // Transform the box corners so nested nonuniform scales and shear stay conservative.
+            expand_aabb(&mut lo, &mut hi, draw.model, p.lo, p.hi);
+            let center = [0, 1, 2].map(|i| lo[i].midpoint(hi[i]));
+            let radius_squared = (0..3).map(|i| {
+                let c = f64::from(center[i]);
+                (c - f64::from(lo[i])).max(f64::from(hi[i]) - c).powi(2)
+            }).sum();
+            [center[0], center[1], center[2], crate::instanced::outward_radius(radius_squared)]
+        }).collect()
+    }
+
+    /// Index into `triangle_blas_meshes()` and the instanced prototype table for this draw.
+    pub fn draw_prototype(&self, draw_index: usize) -> Option<usize> {
+        self.draw_meta.get(draw_index).map(|m| m.prototype)
+    }
+
+    /// Local positions and LOD0 indices once per drawable primitive, in prototype ID order.
+    pub fn triangle_blas_meshes(&self) -> impl ExactSizeIterator<Item = (Vec<[f32; 3]>, &[u32])> {
+        self.prototypes.iter().map(move |p| {
+            let positions = self.vertices[p.vertices.clone()].iter().map(|v| {
+                let [x, y, z, _] = v.position_normal_x;
+                [x, y, z]
+            }).collect();
+            (positions, p.indices.as_slice())
+        })
+    }
+
+    /// Snapshot the indexed geometry and current/previous draw transforms. Instance IDs are
+    /// draw indices and material IDs index the concatenated source scene material tables.
+    /// glTF primitives supply LOD0, so both coarser buckets reuse its indices.
+    /// Like [`InstancedMeshPack::add_prototype`], this requires finite positions and
+    /// vertex addresses representable by the indirect draw's signed base vertex.
+    pub fn to_instanced(&self) -> InstancedMeshPack {
+        let mut pack = InstancedMeshPack::new();
+        for p in &self.prototypes {
+            let vertices: Vec<_> = self.vertices[p.vertices.clone()].iter().map(PackedVertex::unpack).collect();
+            pack.add_prototype(&vertices, &p.indices, None, None, p.material);
+        }
+        for (draw, meta) in self.draws.iter().zip(&self.draw_meta) {
+            let material = self.prototypes[meta.prototype].material;
+            let id = pack.push_instance(meta.prototype as u32, draw.prev_model, material, draw.emissive_flags[3] as u32);
+            pack.set_instance_transform(id, draw.model);
+        }
+        pack
     }
 
     pub fn vertices_bytes(&self) -> Vec<u8> {
