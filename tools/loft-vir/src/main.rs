@@ -13,7 +13,7 @@ const USAGE: &str = "\
 loft-vir bench [--assets DIR] [--frames 120] [--warmup 15] [render options]\n\
 loft-vir [render|still|clip] [--assets DIR] --out FILE.png|FILE.mp4\n\
   [--camera front_3q|chase|hood|trackside|oak_tree] [--station METRES]\n\
-  [--wetness 0.35] [--size 1280x720] [--frames 4] [--fps 60]\n\
+  [--wetness 0.12] [--size 1280x720] [--frames 4] [--fps 60]\n\
   [--shadow-size 2048] [--rt-reflections] [--frame N (still)]\n\
   [--car-glb PATH] [--track TRACK.glb|RIBBON.json] [--trace POSES.jsonl|POSES.csv]\n\
 --car-glb accepts glTF 2.0/GLB in metres, Y-up, nose +Z (default: <assets>/gt_car.glb).\n\
@@ -96,7 +96,7 @@ fn run() -> Result<(), String> {
     let bench = matches!(mode, Mode::Bench);
     let (mut assets, mut out, mut trace, mut ribbon) = (None, None, None, None);
     let (mut car_glb, mut warmup) = (None, if bench { 15_u32 } else { 0 });
-    let (mut camera, mut station, mut wetness) = (Camera::FrontThreeQuarter, None, 0.35_f32);
+    let (mut camera, mut station, mut wetness) = (Camera::FrontThreeQuarter, None, 0.12_f32);
     let (mut size, mut frames, mut fps) = ([1280_u32, 720], if bench { 120_u32 } else { 4 }, 60_u32);
     let (mut shadow_side, mut rt, mut still_frame) = (2048_u32, false, None::<u32>);
     while let Some(flag) = args.next() {

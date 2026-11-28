@@ -221,40 +221,58 @@ fn clip_uv(clip: vec4f) -> vec2f {
     if (flags & 1u) != 0u {
         let p = v.world.xz;
         let footprint = length(dx) + length(dy);
-        let coarse = road_noise(p * 0.12).x;
-        let fine = road_noise(p * 0.35 + vec2f(17.3, -8.1)).x;
-        let basin = 0.68 * coarse + 0.32 * fine;
+        let coarse = road_noise(p * 0.14).x;
+        let medium = road_noise(p * 1.45 + vec2f(17.3, -8.1)).x;
+        let aggregate = road_noise(p * 14.0 + vec2f(-5.2, 11.4));
+        let basin = 0.65 * coarse + 0.35 * medium;
         let wetness = clamp(PbrFrame[0].uniforms.sun_color_wetness.w, 0.0, 1.0);
-        let local_wet = clamp(wetness * (0.45 + 0.95 * basin), 0.0, 1.0);
-        // Water collects in localized low basins while damp tarmac retains visible aggregate grit.
-        let puddle = smoothstep(0.48, 0.74, local_wet);
-        let stone = road_noise(p * 90.0);
-        let grit = road_noise(p * 175.0 + vec2f(4.7));
-        let stone_weight = 1.0 - smoothstep(0.35, 1.2, 90.0 * footprint);
-        let grit_weight = 1.0 - smoothstep(0.35, 1.2, 175.0 * footprint);
-        let slope = 0.16 * stone.yz * stone_weight + 0.09 * grit.yz * grit_weight;
+        let local_wet = clamp(wetness * (0.35 + 1.05 * basin), 0.0, 1.0);
+        // Water collects only in localized low basins; dry/damp tarmac keeps gritty aggregate texture.
+        let puddle = smoothstep(0.52, 0.78, local_wet);
+        let stone = road_noise(p * 65.0);
+        let agg_weight = 1.0 - smoothstep(0.45, 1.6, 14.0 * footprint);
+        let stone_weight = 1.0 - smoothstep(0.35, 1.2, 65.0 * footprint);
+        let slope = 0.11 * aggregate.yz * agg_weight + 0.14 * stone.yz * stone_weight;
         let perturb = vec3f(slope.x, 0.0, slope.y);
         n = normalize(n - (perturb - n * dot(n, perturb)) * (1.0 - puddle));
         n = normalize(mix(n, vec3f(0.0, 1.0, 0.0), puddle));
-        // Opt-in bit 2: ribbon UV is (chainage/8m, lateral offset/8m).
-        // Generic asphalt hosts need not provide this parameterization.
         var rubber = 0.0;
         if (flags & 4u) != 0u {
             let lateral = v.uv.y * 8.0;
-            let line = 0.65 * sin(v.uv.x * 0.17) + 0.3 * sin(v.uv.x * 0.43);
-            rubber = (1.0 - smoothstep(0.55, 1.9, abs(lateral - line))) * (0.7 + 0.3 * fine);
+            let line = 0.55 * sin(v.uv.x * 0.17) + 0.25 * sin(v.uv.x * 0.43);
+            rubber = (1.0 - smoothstep(0.65, 2.2, abs(lateral - line))) * (0.65 + 0.35 * medium);
         }
-        albedo *= (1.0 + 0.10 * (stone.x - 0.5) * stone_weight) *
-            mix(1.0, 0.52, local_wet) * (1.0 - 0.22 * rubber);
-        roughness = mix(mix(roughness, 0.35, smoothstep(0.0, 0.3, local_wet)), 0.045, puddle);
-        coat = mix(coat, vec2f(1.0, 0.045), puddle);
+        let patch_var = 0.88 + 0.22 * coarse + 0.10 * (aggregate.x - 0.5) * agg_weight + 0.12 * (stone.x - 0.5) * stone_weight;
+        albedo *= patch_var * mix(1.0, 0.56, local_wet) * (1.0 - 0.24 * rubber);
+        let damp_rough = mix(max(roughness, 0.80), 0.50, smoothstep(0.15, 0.65, local_wet));
+        roughness = mix(damp_rough + 0.06 * (0.5 - aggregate.x) * agg_weight, 0.055, puddle);
+        coat = mix(coat, vec2f(0.95, 0.055), puddle);
     } else if (flags & 8u) != 0u {
-        // Terrain detail is explicitly marked by the host, never applied to paint or glass.
-        let soil = road_noise(v.world.xz * 12.0);
-        let weight = 1.0 - smoothstep(0.35, 1.2, 12.0 * (length(dx) + length(dy)));
-        let perturb = vec3f(soil.y, 0.0, soil.z) * (0.12 * weight);
+        // Terrain grass/meadow multi-scale organic variation.
+        let p = v.world.xz;
+        let footprint = length(dx) + length(dy);
+        let macro_patch = road_noise(p * 0.08).x;
+        let tuft = road_noise(p * 1.8 + vec2f(9.1, -3.4));
+        let blades = road_noise(p * 11.0);
+        let tuft_w = 1.0 - smoothstep(0.45, 1.8, 1.8 * footprint);
+        let blade_w = 1.0 - smoothstep(0.35, 1.3, 11.0 * footprint);
+        let perturb = vec3f(tuft.y * 0.14 * tuft_w + blades.y * 0.16 * blade_w, 0.0,
+            tuft.z * 0.14 * tuft_w + blades.z * 0.16 * blade_w);
         n = normalize(n - (perturb - n * dot(n, perturb)));
-        albedo *= 1.0 + 0.08 * (soil.x - 0.5) * weight;
+        let tint = mix(vec3f(0.84, 0.90, 0.76), vec3f(1.08, 1.02, 0.86), macro_patch);
+        albedo *= tint * (1.0 + 0.14 * (tuft.x - 0.5) * tuft_w + 0.10 * (blades.x - 0.5) * blade_w);
+        roughness = max(roughness, 0.92);
+    } else if (flags & 16u) != 0u {
+        // Organic foliage canopy leaf-cluster breakup (eliminates plastic sheen on trees).
+        let p3 = v.world.xz + vec2f(v.world.y * 0.73, -v.world.y * 0.59);
+        let leaf_a = road_noise(p3 * 1.9);
+        let leaf_b = road_noise(p3 * 6.5 + vec2f(13.7, -4.2));
+        let dapple = 0.72 + 0.42 * leaf_a.x + 0.18 * (leaf_b.x - 0.5);
+        let perturb = vec3f(leaf_a.y * 0.32 + leaf_b.y * 0.18, 0.15 * (leaf_a.x - 0.5),
+            leaf_a.z * 0.32 + leaf_b.z * 0.18);
+        n = normalize(n + perturb);
+        albedo *= dapple;
+        roughness = max(roughness, 0.88);
     }
     var motion = vec2f(0.0);
     var previous_depth = 0.0;

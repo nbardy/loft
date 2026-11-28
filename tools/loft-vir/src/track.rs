@@ -227,7 +227,7 @@ fn parse_csv(line: &str) -> Result<TraceRow, String> {
     }
 }
 
-const SUN: Vec3 = [-0.47, 0.76, 0.44];
+const SUN: Vec3 = [-0.58, 0.56, 0.59];
 
 #[derive(Clone, Copy)]
 pub enum Camera { Chase, Hood, FrontThreeQuarter, Trackside, OakTree }
@@ -384,8 +384,8 @@ impl Shot {
         let flags = 3 | ((i % 8) << 2) | ((prev_i % 8) << 5);
         [vp, prev, inv].into_iter().flatten().chain([
             [eye[0], eye[1], eye[2], i as f32 / self.fps as f32],
-            [SUN[0], SUN[1], SUN[2], 3.7], [1., 0.91, 0.77, self.wetness],
-            [0.27, 0.45, 0.78, 1.18], [0.65, 0.69, 0.74, 0.],
+            [SUN[0], SUN[1], SUN[2], 4.1], [1., 0.90, 0.74, self.wetness],
+            [0.16, 0.38, 0.78, 1.14], [0.68, 0.75, 0.84, 0.],
         ]).chain(light).flatten().map(f32::to_bits).chain([ends[0], ends[1], 1, flags])
             .flat_map(u32::to_le_bytes).collect()
     }
@@ -405,7 +405,8 @@ impl Car {
             let lc = name.to_ascii_lowercase();
             if lc.contains("asphalt") { 1 | 4 }
             else if lc.contains("paved") { 1 }
-            else if lc.contains("terrain") || lc.contains("grass") { 8 }
+            else if lc.contains("terrain") || lc.contains("grass") || lc.contains("vgin") || lc.contains("ortho") { 8 }
+            else if lc.contains("foliage") || lc.contains("tree") { 16 }
             else { 0 }
         });
         let mut wheels = vec![None; pack.draws.len() - first];

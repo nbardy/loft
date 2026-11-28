@@ -150,14 +150,14 @@ fn reflection_sample(p: vec3f, size: vec2u) -> RaySample {
 
 // xy contains the hit UV and z contains confidence, including screen-edge fade.
 fn march_reflection(origin: vec3f, dir: vec3f, roughness: f32) -> vec3f {
-    if roughness >= 0.72 { return vec3f(0.0); }
+    if roughness >= 0.48 { return vec3f(0.0); }
     let size = textureDimensions(SceneDepth);
     let start_sample = reflection_sample(origin, size);
     let start_pixel = to_pixel(start_sample.uv, size);
     var previous_t = 0.0;
     var previous_gap = -1e-4;
-    for (var i = 1; i <= 32; i++) {
-        let t = 0.14 + 0.055 * f32(i * i);
+    for (var i = 1; i <= 20; i++) {
+        let t = 0.16 + 0.11 * f32(i * i);
         var hit = reflection_sample(origin + dir * t, size);
         if !hit.valid { break; }
         if previous_gap < 0.0 && hit.gap >= 0.0 {
@@ -173,12 +173,12 @@ fn march_reflection(origin: vec3f, dir: vec3f, roughness: f32) -> vec3f {
                     low = mid;
                 }
             }
-            let thickness = 0.14 + 0.014 * high;
+            let thickness = 0.16 + 0.016 * high;
             if hit.gap <= thickness && any(to_pixel(hit.uv, size) != start_pixel) {
                 let edge = min(hit.uv, 1.0 - hit.uv);
                 let fade = smoothstep(0.0, 0.10, min(edge.x, edge.y));
-                return vec3f(hit.uv, fade * (1.0 - smoothstep(0.28, 0.72, roughness)) *
-                    (1.0 - smoothstep(42.0, 57.0, high)));
+                return vec3f(hit.uv, fade * (1.0 - smoothstep(0.24, 0.48, roughness)) *
+                    (1.0 - smoothstep(38.0, 52.0, high)));
             }
         }
         previous_t = t;
@@ -240,7 +240,7 @@ fn shadow_pcf(ndc: vec3f, origin: vec2i, tile_size: vec2i, gradient: vec2f, bias
 
 fn sun_visibility(world: vec3f, n: vec3f, sun_dir: vec3f, pixel: vec2f) -> f32 {
     let split = (PbrFrame[0].limits.w & 0x100u) != 0u;
-    let receiver = select(world + n * 0.008, world, split);
+    let receiver = select(world + n * 0.032, world, split);
     let light = PbrFrame[0].light_view_proj * vec4f(receiver, 1.0);
     if light.w <= 0.0 { return 1.0; }
     let far_ndc = light.xyz / light.w;
@@ -250,7 +250,7 @@ fn sun_visibility(world: vec3f, n: vec3f, sun_dir: vec3f, pixel: vec2f) -> f32 {
     var near_value = 1.0;
     var far_weight = 1.0;
     var gradient = vec2f(0);
-    var bias = mix(0.00010, 0.000025, max(dot(n, sun_dir), 0.0));
+    var bias = mix(0.00055, 0.00014, max(dot(n, sun_dir), 0.0));
     if split {
         tile.x /= 2;
         origin.x = tile.x;
@@ -384,6 +384,12 @@ fn resolve(p: vec4f, rt: vec4f) -> LitColor {
         let specular_ao = mix(ao, 1.0, 1.0 - m.roughness);
         radiance = direct_and_diffuse(m, world, v, sun_dir, p.xy, ao) +
             specular_ao * ((1.0 - coat_f) * base_f * base_reflect + coat_f * reflected);
+        let dist = length(world - f.eye_time.xyz);
+        if f.sky_zenith_exposure.a > 0.0 && dist > 18.0 {
+            let haze = clamp((1.0 - exp(-(dist - 18.0) * 0.00055)) * 0.65, 0.0, 0.65);
+            let fog_col = eval_sky(normalize(vec3f(-v.x, max(-v.y, 0.02), -v.z)), sun_dir);
+            radiance = mix(radiance, fog_col, haze);
+        }
     }
     let color = vec4f(clamp(radiance, vec3f(0.0), vec3f(65000.0)), 0.0);
     return LitColor(color, color);

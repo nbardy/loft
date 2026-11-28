@@ -408,10 +408,10 @@ def grade_ortho(photo):
             * np.clip((0.94 - r) / 0.16, 0, 1))
     # Neutral pavement/roofs retain their chromaticity. No per-tile exposure means
     # a pixel receives the same grade on either side of a georeferenced tile seam.
-    base = 0.72 * rgb + 0.025 * (1 - rgb)
-    base += 0.045 * (rgb - 0.5) * (1 - np.abs(2 * rgb - 1))
+    base = 0.64 * rgb + 0.015 * (1 - rgb)
+    base += 0.075 * (rgb - 0.5) * (1 - np.abs(2 * rgb - 1))
     luma = base @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
-    meadow = luma[..., None] * np.array([0.82, 1.05, 0.74], dtype=np.float32)
+    meadow = luma[..., None] * np.array([0.66, 0.92, 0.52], dtype=np.float32)
     graded = np.rint(np.clip(base * (1 - warm[..., None]) + meadow * warm[..., None], 0, 1) * 255).astype(np.uint8)
     return Image.fromarray(graded), float(warm.mean())
 
@@ -548,13 +548,16 @@ def build_trees(glb, source, road, ground, datum_z):
     selected.sort(key=lambda i: int(cells[i]))
     if len(selected) > 1600:
         selected = [selected[i] for i in np.linspace(0, len(selected) - 1, 1600).astype(int)]
-    trunk = glb.material("tree_trunk", (0.105, 0.057, 0.027), 0.96)
-    palette = np.linspace([220, 240, 205], [249, 233, 218], 64).astype(np.uint8)
+    trunk = glb.material("tree_trunk", (0.082, 0.048, 0.026), 0.96)
+    # 2D canopy tint texture: U = species hue variation, V = vertical crown AO (0=sunlit top, 1=shaded underside).
+    u_ramp = np.linspace([175, 228, 138], [242, 224, 168], 64, dtype=np.float32)
+    v_ao = np.linspace(1.12, 0.42, 16, dtype=np.float32)[:, None, None]
+    palette = np.clip(u_ramp[None] * v_ao, 0, 255).astype(np.uint8)
     stream = BytesIO()
-    Image.fromarray(np.repeat(palette[None], 4, axis=0)).save(stream, format="PNG")
-    tint = glb.texture(stream.getvalue(), "image/png", "Subtle canopy hue variation")
-    leaf = [glb.material("Virginia oak maple foliage", (0.055, 0.145, 0.028), 0.85, texture=tint),
-            glb.material("Virginia pine foliage", (0.024, 0.095, 0.043), 0.85, texture=tint)]
+    Image.fromarray(palette).save(stream, format="PNG")
+    tint = glb.texture(stream.getvalue(), "image/png", "Canopy hue and AO gradient")
+    leaf = [glb.material("Virginia oak maple foliage", (0.052, 0.135, 0.026), 0.90, texture=tint),
+            glb.material("Virginia pine foliage", (0.026, 0.092, 0.038), 0.92, texture=tint)]
     groups = defaultdict(list)
     records = []
     for i in selected:
@@ -566,14 +569,31 @@ def build_trees(glb, source, road, ground, datum_z):
         terrain_y = ground_height(ground, np.array([[*xy[i], base_z]]))[0] - road.origin[2]
         # Sink the trunk to both measured surfaces; do not float above the terrain grid.
         p[1] = min(p[1], terrain_y) - 0.15
-        groups[trunk].append(tube(p, p + (0, h * 0.68, 0), min(0.34, h * 0.016), 6, taper=0.58))
-        conifer = rng.random() < 0.32
+        lean = np.array([rng.uniform(-0.04, 0.04) * h, 0.0, rng.uniform(-0.04, 0.04) * h])
+        trunk_r = min(0.32, h * 0.015)
+        groups[trunk].append(tube(p, p + (0, h * 0.62, 0) + lean, trunk_r, 6, taper=0.52))
+        conifer = rng.random() < 0.30
         hue = rng.uniform(.04, .96)
-        for layer in range(3):
-            scale = (1 - 0.18 * layer) if conifer else (0.89 + 0.10 * np.sin(layer * 2))
-            center = p + (rng.uniform(-0.18, 0.18) * r, h * (0.46 + 0.17 * layer), rng.uniform(-0.18, 0.18) * r)
-            foliage = crown(center, (r * scale, h * 0.23, r * scale), rng)
-            foliage.uv[:] = (hue, .5)
+        clusters = 5 if not conifer else 4
+        for layer in range(clusters):
+            if conifer:
+                frac = layer / max(clusters - 1, 1)
+                scale_xz = r * (1.05 - 0.62 * frac)
+                scale_y = h * (0.20 - 0.03 * frac)
+                center = p + lean * (0.5 + 0.5 * frac) + (
+                    rng.uniform(-0.10, 0.10) * r, h * (0.34 + 0.50 * frac), rng.uniform(-0.10, 0.10) * r)
+            else:
+                az = rng.uniform(0, 2 * np.pi) if layer > 0 else 0.0
+                off_r = (0.0 if layer == 0 else rng.uniform(0.32, 0.58) * r)
+                lift = (0.76 if layer == 0 else rng.uniform(0.46, 0.72)) * h
+                scale_xz = r * (0.86 if layer == 0 else rng.uniform(0.54, 0.76))
+                scale_y = h * (0.24 if layer == 0 else rng.uniform(0.16, 0.22))
+                center = p + lean + (np.cos(az) * off_r, lift, np.sin(az) * off_r)
+            foliage = crown(center, (scale_xz, scale_y, scale_xz), rng)
+            # Map vertex height within the tree crown to V in [0.05 (top sunlit), 0.95 (underside shadow)].
+            rel_y = np.clip((foliage.pos[:, 1] - (p[1] + h * 0.28)) / max(h * 0.72, 1.0), 0.0, 1.0)
+            foliage.uv[:, 0] = np.clip(hue + rng.uniform(-0.06, 0.06), 0.02, 0.98)
+            foliage.uv[:, 1] = 0.95 - 0.90 * rel_y
             groups[leaf[int(conifer)]].append(foliage)
         records.append({"cell": [gx, gy], "source_xyz_m": [*xy[i].tolist(), base_z],
                         "canopy_height_m": h, "crown_radius_m": r,
@@ -743,16 +763,38 @@ def ellipsoid(center, scale, segments=24, rings=12):
 
 def crown(center, scale, rng):
     golden = (1 + np.sqrt(5)) / 2
-    p = np.array([[-1,golden,0],[1,golden,0],[-1,-golden,0],[1,-golden,0],
+    verts = list(unit(np.array([[-1,golden,0],[1,golden,0],[-1,-golden,0],[1,-golden,0],
                   [0,-1,golden],[0,1,golden],[0,-1,-golden],[0,1,-golden],
-                  [golden,0,-1],[golden,0,1],[-golden,0,-1],[-golden,0,1]], dtype=float)
-    faces = np.array([[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],
-                      [11,10,2],[10,7,6],[7,1,8],[3,9,4],[3,4,2],[3,2,6],[3,6,8],
-                      [3,8,9],[4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]])
+                  [golden,0,-1],[golden,0,1],[-golden,0,-1],[-golden,0,1]], dtype=float)))
+    base_faces = [[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],
+                  [11,10,2],[10,7,6],[7,1,8],[3,9,4],[3,4,2],[3,2,6],[3,6,8],
+                  [3,8,9],[4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]]
+    mid_cache = {}
+    def midpoint(a, b):
+        key = (a, b) if a < b else (b, a)
+        if key not in mid_cache:
+            m = verts[a] + verts[b]
+            m /= np.linalg.norm(m)
+            mid_cache[key] = len(verts)
+            verts.append(m)
+        return mid_cache[key]
+    faces = []
+    for a, b, c in base_faces:
+        ab, bc, ca = midpoint(a, b), midpoint(b, c), midpoint(c, a)
+        faces.extend([[a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]])
+    p = np.asarray(verts, dtype=float)
     angle = rng.uniform(0, 2 * np.pi)
     rotation = np.array([[np.cos(angle),0,np.sin(angle)],[0,1,0],[-np.sin(angle),0,np.cos(angle)]])
-    p = (unit(p) * rng.uniform(.87, 1.10, (12, 1))) @ rotation
-    return surface((p * scale + center)[None], faces=faces)
+    p = p @ rotation
+    # Organic multi-harmonic leafy silhouette displacement (zero flat hexagon facets).
+    phase = rng.uniform(0, 2 * np.pi, 3)
+    lobe = (1.0 + 0.14 * np.sin(3.0 * p[:, 0] + phase[0]) * np.cos(3.0 * p[:, 2] + phase[1])
+            + 0.10 * np.sin(5.0 * p[:, 1] + phase[2])
+            + rng.uniform(-0.07, 0.07, len(p)))
+    # Slightly flatten underside so crowns sit naturally over boughs.
+    lobe *= np.where(p[:, 1] < -0.25, 0.86, 1.0)
+    p = p * lobe[:, None]
+    return surface((p * scale + center)[None], faces=np.asarray(faces))
 
 
 def spline(x, keys, values):
