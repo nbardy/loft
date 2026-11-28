@@ -18,7 +18,7 @@ fn adapter() -> gpu::Adapter {
 }
 
 fn host(d: &Arc<gpu::Device>, q: &Arc<gpu::Queue>) -> Runner {
-    Runner::attach(d.clone(), q.clone(), HostCaps { depth_convention: DepthConvention::StandardZeroToOne,
+    Runner::attach(Arc::clone(d), Arc::clone(q), HostCaps { depth_convention: DepthConvention::StandardZeroToOne,
         msaa_samples: 1, features: GpuFeatures::empty() })
 }
 

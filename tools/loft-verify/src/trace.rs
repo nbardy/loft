@@ -121,10 +121,11 @@ pub(crate) fn run(args: &[String], set: &[(String, f64)], render: bool) -> Resul
     if recording.is_some() == replay.is_some() {
         return Err(usage("supply one of --record or --replay"));
     }
-    let json = match (flag(&mut args, "--format")?.as_deref(), &recording) {
-        (None, _) | (Some("binary"), Some(_)) => false,
-        (Some("json"), Some(_)) => true,
-        _ => return Err(usage("--format json|binary requires --record")),
+    let json = match flag(&mut args, "--format")?.as_deref() {
+        None => false,
+        Some("binary") if recording.is_some() => false,
+        Some("json") if recording.is_some() => true,
+        Some(_) => return Err(usage("--format json|binary requires --record")),
     };
     let time = flag(&mut args, if render { "--time" } else { "--t" })?;
     let out = flag(&mut args, "--out")?;
@@ -450,7 +451,7 @@ fn update(
     name: &str,
     value: [f32; 4],
 ) -> Result<()> {
-    if value[1..].iter().any(|&x| x != 0.) {
+    if value[1..].iter().any(|&x| x.abs() > 0. || x.is_nan()) {
         return Err(usage("this scene backend accepts scalar parameter values"));
     }
     let slot = params
@@ -494,9 +495,9 @@ fn step(ev: &mut Eval<'_, '_, f32>, src: &Sources) -> Result<()> {
     let kinds = ev.tables.len();
     let p = ev.p;
     let laws = || p.schedule.expect("compiled schedule").passes.iter().filter(|pass| pass.verb.name == "run_laws")
-        .flat_map(|pass| &pass.args).filter_map(|arg| match &arg.value.kind {
-            ExprKind::Name(name) => p.laws.get(name.as_str()).map(|law| &law.f),
-            _ => None,
+        .flat_map(|pass| &pass.args).filter_map(|arg| {
+            let ExprKind::Name(name) = &arg.value.kind else { return None };
+            p.laws.get(name.as_str()).map(|law| &law.f)
         });
     let mut own = vec![];
     for law in laws() {
@@ -580,7 +581,16 @@ fn step_laws(ev: &mut Eval<'_, '_, f32>, src: &Sources, kinds: usize, own: &[usi
                             ev.tables[table][index][column] =
                                 concrete(&value, target.span).map_err(diag)?;
                         }
-                        _ => {
+                        Stmt::Let { mutable: true, .. }
+                        | Stmt::Assign { op: Some(_), .. }
+                        | Stmt::Map { .. }
+                        | Stmt::Return(..)
+                        | Stmt::If { .. }
+                        | Stmt::Each { .. }
+                        | Stmt::For { .. }
+                        | Stmt::Emit { .. }
+                        | Stmt::ImportTable { .. }
+                        | Stmt::Expr(_) => {
                             return Err(device(format!(
                                 "{} uses statements outside the row-local twin adapter",
                                 law.name.name
@@ -626,9 +636,11 @@ fn snapshots(
                     let column = column(ev.p, kind, name)?;
                     let values = ev.tables[table]
                         .iter()
-                        .map(|row| match row[column] {
-                            RowVal::F(v) => Ok(v),
-                            _ => Err(device("snapshot write must be a scalar float")),
+                        .map(|row| {
+                            let RowVal::F(v) = row[column] else {
+                                return Err(device("snapshot write must be a scalar float"));
+                            };
+                            Ok(v)
                         })
                         .collect::<Result<_>>()?;
                     Ok((name.clone(), values))
@@ -693,7 +705,13 @@ fn adapt_returns(block: &mut loft_parse::ast::Block, id: u32) -> Result<()> {
                 }
             }
             Stmt::Each { body, .. } | Stmt::For { body, .. } => adapt_returns(body, id)?,
-            _ => {}
+            Stmt::Return(None, _)
+            | Stmt::Let { .. }
+            | Stmt::Assign { .. }
+            | Stmt::Map { .. }
+            | Stmt::Emit { .. }
+            | Stmt::ImportTable { .. }
+            | Stmt::Expr(_) => {}
         }
     }
     Ok(())
@@ -738,7 +756,17 @@ fn adapt_verdict(expr: &mut Expr, id: u32) -> Result<()> {
             callee.name = "vec2".into();
             Ok(())
         }
-        _ => Err(device("expected an explicit authored verdict")),
+        ExprKind::Unproved { .. }
+        | ExprKind::FiniteDiff { .. }
+        | ExprKind::Num { .. }
+        | ExprKind::Bool(_)
+        | ExprKind::String(_)
+        | ExprKind::Name(_)
+        | ExprKind::Member(..)
+        | ExprKind::Index(..)
+        | ExprKind::Ctor { .. }
+        | ExprKind::Binary(..)
+        | ExprKind::Unary(..) => Err(device("expected an explicit authored verdict")),
     }
 }
 

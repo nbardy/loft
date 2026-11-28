@@ -94,8 +94,11 @@ fn source_compute_bundle_runs_with_gpu_readback() {
     recv.recv().unwrap().unwrap();
     let view = slice.get_mapped_range().unwrap();
     let words = view
-        .chunks_exact(4)
-        .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .copied()
+        .map(u32::from_le_bytes)
         .collect::<Vec<_>>();
     let expected = [1, 2, 3, 4, 5, 6, 7, 8].iter().sum::<u32>();
     assert_eq!(

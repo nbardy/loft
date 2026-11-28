@@ -1,6 +1,10 @@
 //! Evaluate the validated deterministic compute subset in Naga's evaluation order.
 #[derive(Debug, PartialEq, Eq)]
-pub enum Error { Unsupported, Capacity, MissingEntry }
+pub enum Error {
+    Unsupported,
+    Capacity,
+    MissingEntry,
+}
 type Result<T> = std::result::Result<T, Error>;
 use naga::{
     Arena, BinaryOperator as B, Expression as E, Handle, Literal, MathFunction as M,
@@ -34,20 +38,20 @@ impl Value {
             U(x) => x,
             I(x) => x as u32,
             B(x) => x.into(),
-            _ => return Err(UNSUPPORTED),
+            List(_) | Ptr { .. } => return Err(UNSUPPORTED),
         })
     }
     fn index(&self) -> Result<usize> {
         Ok(match *self {
             U(x) => x as usize,
             I(x) if x >= 0 => x as usize,
-            _ => return Err(Error::Capacity),
+            I(_) | F(_) | B(_) | List(_) | Ptr { .. } => return Err(Error::Capacity),
         })
     }
     fn cond(&self) -> Result<bool> {
         match *self {
             B(b) => Ok(b),
-            _ => Err(UNSUPPORTED),
+            F(_) | U(_) | I(_) | List(_) | Ptr { .. } => Err(UNSUPPORTED),
         }
     }
     fn at(mut self, i: usize) -> Result<Self> {
@@ -57,7 +61,7 @@ impl Value {
                 Ok(self)
             }
             List(values) => values.get(i).cloned().ok_or(Error::Capacity),
-            _ => Err(UNSUPPORTED),
+            F(_) | U(_) | I(_) | B(_) => Err(UNSUPPORTED),
         }
     }
 }
@@ -68,7 +72,7 @@ fn scalar(kind: K, word: u32) -> Result<Value> {
         K::Uint => U(word),
         K::Sint => I(word as i32),
         K::Bool => B(word != 0),
-        _ => return Err(UNSUPPORTED),
+        K::AbstractInt | K::AbstractFloat => return Err(UNSUPPORTED),
     })
 }
 
@@ -83,13 +87,22 @@ fn cast(v: Value, kind: K, convert: bool) -> Result<Value> {
     if !convert {
         return scalar(kind, v.word()?);
     }
-    Ok(match (kind, v) {
-        (K::Float, U(x)) => F(x as f32),
-        (K::Float, I(x)) => F(x as f32),
-        (K::Uint, F(x)) => U(x as u32),
-        (K::Sint, F(x)) => I(x as i32),
-        (K::Bool, v) => B(v.word()? != 0),
-        (k, v) => scalar(k, v.word()?)?,
+    Ok(match kind {
+        K::Float => match v {
+            U(x) => F(x as f32),
+            I(x) => F(x as f32),
+            F(_) | B(_) | List(_) | Ptr { .. } => scalar(kind, v.word()?)?,
+        },
+        K::Uint => match v {
+            F(x) => U(x as u32),
+            U(_) | I(_) | B(_) | List(_) | Ptr { .. } => scalar(kind, v.word()?)?,
+        },
+        K::Sint => match v {
+            F(x) => I(x as i32),
+            U(_) | I(_) | B(_) | List(_) | Ptr { .. } => scalar(kind, v.word()?)?,
+        },
+        K::Bool => B(v.word()? != 0),
+        K::AbstractInt | K::AbstractFloat => return Err(UNSUPPORTED),
     })
 }
 
@@ -150,7 +163,7 @@ fn unpack(
             let n = match size {
                 naga::ArraySize::Constant(n) => n.get() as usize,
                 naga::ArraySize::Dynamic => bytes.ok_or(UNSUPPORTED)?.len() / stride,
-                _ => return Err(UNSUPPORTED),
+                naga::ArraySize::Pending(_) => return Err(UNSUPPORTED),
             };
             List(
                 (0..n)
@@ -158,7 +171,18 @@ fn unpack(
                     .collect::<Result<_>>()?,
             )
         }
-        _ => return Err(UNSUPPORTED),
+        T::Scalar(_)
+        | T::Atomic(_)
+        | T::Vector { .. }
+        | T::Matrix { .. }
+        | T::CooperativeMatrix { .. }
+        | T::Pointer { .. }
+        | T::ValuePointer { .. }
+        | T::Image { .. }
+        | T::Sampler { .. }
+        | T::AccelerationStructure { .. }
+        | T::RayQuery { .. }
+        | T::BindingArray { .. } => return Err(UNSUPPORTED),
     })
 }
 
@@ -175,15 +199,21 @@ fn pack(
             .copy_from_slice(&v.word()?.to_le_bytes());
         Ok(())
     };
-    match (&types[ty].inner, v) {
-        (T::Scalar(_) | T::Atomic(_), v) => store(0, v),
-        (T::Vector { .. }, List(v)) => {
+    match &types[ty].inner {
+        T::Scalar(_) | T::Atomic(_) => store(0, v),
+        T::Vector { .. } => {
+            let List(v) = v else {
+                return Err(UNSUPPORTED);
+            };
             for (i, v) in v.iter().enumerate() {
                 store(i * 4, v)?;
             }
             Ok(())
         }
-        (T::Matrix { rows, .. }, List(columns)) => {
+        T::Matrix { rows, .. } => {
+            let List(columns) = v else {
+                return Err(UNSUPPORTED);
+            };
             let stride = if *rows == naga::VectorSize::Bi { 8 } else { 16 };
             for (i, col) in columns.iter().enumerate() {
                 let List(col) = col else {
@@ -195,19 +225,32 @@ fn pack(
             }
             Ok(())
         }
-        (T::Struct { members, .. }, List(v)) => {
+        T::Struct { members, .. } => {
+            let List(v) = v else {
+                return Err(UNSUPPORTED);
+            };
             for (m, v) in members.iter().zip(v) {
                 pack(types, m.ty, v, &mut bytes[m.offset as usize..])?;
             }
             Ok(())
         }
-        (T::Array { base, stride, .. }, List(v)) => {
+        T::Array { base, stride, .. } => {
+            let List(v) = v else {
+                return Err(UNSUPPORTED);
+            };
             for (i, v) in v.iter().enumerate() {
                 pack(types, *base, v, &mut bytes[i * *stride as usize..])?;
             }
             Ok(())
         }
-        _ => Err(UNSUPPORTED),
+        T::CooperativeMatrix { .. }
+        | T::Pointer { .. }
+        | T::ValuePointer { .. }
+        | T::Image { .. }
+        | T::Sampler { .. }
+        | T::AccelerationStructure { .. }
+        | T::RayQuery { .. }
+        | T::BindingArray { .. } => Err(UNSUPPORTED),
     }
 }
 
@@ -277,7 +320,18 @@ fn binary(op: B, a: Value, b: Value) -> Result<Value> {
                 B::LessEqual => B($x <= $y),
                 B::Greater => B($x > $y),
                 B::GreaterEqual => B($x >= $y),
-                _ => return Err(UNSUPPORTED),
+                B::Add
+                | B::Subtract
+                | B::Multiply
+                | B::Divide
+                | B::Modulo
+                | B::And
+                | B::ExclusiveOr
+                | B::InclusiveOr
+                | B::LogicalAnd
+                | B::LogicalOr
+                | B::ShiftLeft
+                | B::ShiftRight => return Err(UNSUPPORTED),
             }
         };
     }
@@ -294,7 +348,14 @@ fn binary(op: B, a: Value, b: Value) -> Result<Value> {
                 B::ExclusiveOr => $tag($x ^ $y),
                 B::ShiftLeft => $tag($x.wrapping_shl($y as u32)),
                 B::ShiftRight => $tag($x.wrapping_shr($y as u32)),
-                _ => compare!($x, $y),
+                B::Equal
+                | B::NotEqual
+                | B::Less
+                | B::LessEqual
+                | B::Greater
+                | B::GreaterEqual
+                | B::LogicalAnd
+                | B::LogicalOr => compare!($x, $y),
             }
         };
     }
@@ -305,7 +366,19 @@ fn binary(op: B, a: Value, b: Value) -> Result<Value> {
             B::Multiply => F(x * y),
             B::Divide => F(x / y),
             B::Modulo => F(x % y),
-            _ => compare!(x, y),
+            B::Equal
+            | B::NotEqual
+            | B::Less
+            | B::LessEqual
+            | B::Greater
+            | B::GreaterEqual
+            | B::And
+            | B::ExclusiveOr
+            | B::InclusiveOr
+            | B::LogicalAnd
+            | B::LogicalOr
+            | B::ShiftLeft
+            | B::ShiftRight => compare!(x, y),
         },
         (U(x), U(y)) => integer!(U, x, y),
         (I(x), I(y)) => integer!(I, x, y),
@@ -315,22 +388,49 @@ fn binary(op: B, a: Value, b: Value) -> Result<Value> {
             B::LogicalAnd | B::And => B(x & y),
             B::LogicalOr | B::InclusiveOr => B(x | y),
             B::ExclusiveOr => B(x ^ y),
-            _ => compare!(x, y),
+            B::Add
+            | B::Subtract
+            | B::Multiply
+            | B::Divide
+            | B::Modulo
+            | B::Equal
+            | B::NotEqual
+            | B::Less
+            | B::LessEqual
+            | B::Greater
+            | B::GreaterEqual
+            | B::ShiftLeft
+            | B::ShiftRight => compare!(x, y),
         },
-        _ => return Err(UNSUPPORTED),
+        (
+            F(_) | U(_) | I(_) | B(_) | List(_) | Ptr { .. },
+            F(_) | U(_) | I(_) | B(_) | List(_) | Ptr { .. },
+        ) => return Err(UNSUPPORTED),
     })
 }
 
 fn unary(op: naga::UnaryOperator, a: Value) -> Result<Value> {
     use naga::UnaryOperator::*;
-    Ok(match (op, a) {
-        (op, List(a)) => List(a.into_iter().map(|a| unary(op, a)).collect::<Result<_>>()?),
-        (Negate, F(x)) => F(-x),
-        (Negate, I(x)) => I(x.wrapping_neg()),
-        (LogicalNot, B(x)) => B(!x),
-        (BitwiseNot, U(x)) => U(!x),
-        (BitwiseNot, I(x)) => I(!x),
-        _ => return Err(UNSUPPORTED),
+    if let List(a) = a {
+        return Ok(List(
+            a.into_iter().map(|a| unary(op, a)).collect::<Result<_>>()?,
+        ));
+    }
+    Ok(match op {
+        Negate => match a {
+            F(x) => F(-x),
+            I(x) => I(x.wrapping_neg()),
+            U(_) | B(_) | List(_) | Ptr { .. } => return Err(UNSUPPORTED),
+        },
+        LogicalNot => match a {
+            B(x) => B(!x),
+            F(_) | U(_) | I(_) | List(_) | Ptr { .. } => return Err(UNSUPPORTED),
+        },
+        BitwiseNot => match a {
+            U(x) => U(!x),
+            I(x) => I(!x),
+            F(_) | B(_) | List(_) | Ptr { .. } => return Err(UNSUPPORTED),
+        },
     })
 }
 
@@ -349,42 +449,41 @@ fn select(cond: Value, a: Value, b: Value) -> Result<Value> {
 }
 
 fn math(fun: M, args: Vec<Value>) -> Result<Value> {
-    let mut it = args.iter();
-    match (fun, args.as_slice()) {
-        (M::Dot, [List(a), List(b)]) => {
-            return a
-                .iter()
-                .cloned()
-                .zip(b.iter().cloned())
-                .map(|(x, y)| binary(B::Multiply, x, y))
-                .reduce(|x, y| binary(B::Add, x?, y?))
-                .ok_or(UNSUPPORTED)?;
-        }
-        (M::Cross, [List(a), List(b)]) if a.len() == 3 && b.len() == 3 => {
-            return (0..3)
-                .map(|i| {
-                    let j = (i + 1) % 3;
-                    let k = (i + 2) % 3;
-                    let p = binary(B::Multiply, a[j].clone(), b[k].clone())?;
-                    let q = binary(B::Multiply, a[k].clone(), b[j].clone())?;
-                    binary(B::Subtract, p, q)
-                })
-                .collect::<Result<_>>()
-                .map(List);
-        }
-        (M::Length | M::Normalize, [List(a)]) => {
-            let d = math(M::Dot, vec![List(a.clone()), List(a.clone())])?;
-            let l = math(M::Sqrt, vec![d])?;
-            return if fun == M::Length {
-                Ok(l)
-            } else {
-                binary(B::Divide, List(a.clone()), l)
-            };
-        }
-        (M::Distance, [a, b]) => {
-            return math(M::Length, vec![binary(B::Subtract, a.clone(), b.clone())?]);
-        }
-        _ => {}
+    if let (M::Dot, [List(a), List(b)]) = (fun, args.as_slice()) {
+        return a
+            .iter()
+            .cloned()
+            .zip(b.iter().cloned())
+            .map(|(x, y)| binary(B::Multiply, x, y))
+            .reduce(|x, y| binary(B::Add, x?, y?))
+            .ok_or(UNSUPPORTED)?;
+    }
+    if let (M::Cross, [List(a), List(b)]) = (fun, args.as_slice())
+        && a.len() == 3
+        && b.len() == 3
+    {
+        return (0..3)
+            .map(|i| {
+                let j = (i + 1) % 3;
+                let k = (i + 2) % 3;
+                let p = binary(B::Multiply, a[j].clone(), b[k].clone())?;
+                let q = binary(B::Multiply, a[k].clone(), b[j].clone())?;
+                binary(B::Subtract, p, q)
+            })
+            .collect::<Result<_>>()
+            .map(List);
+    }
+    if let (M::Length | M::Normalize, [List(a)]) = (fun, args.as_slice()) {
+        let d = math(M::Dot, vec![List(a.clone()), List(a.clone())])?;
+        let l = math(M::Sqrt, vec![d])?;
+        return if fun == M::Length {
+            Ok(l)
+        } else {
+            binary(B::Divide, List(a.clone()), l)
+        };
+    }
+    if let (M::Distance, [a, b]) = (fun, args.as_slice()) {
+        return math(M::Length, vec![binary(B::Subtract, a.clone(), b.clone())?]);
     }
     if let Some(n) = args
         .iter()
@@ -395,9 +494,12 @@ fn math(fun: M, args: Vec<Value>) -> Result<Value> {
                 math(
                     fun,
                     args.iter()
-                        .map(|a| match a {
-                            List(v) => v[i].clone(),
-                            _ => a.clone(),
+                        .map(|a| {
+                            if let List(v) = a {
+                                v[i].clone()
+                            } else {
+                                a.clone()
+                            }
                         })
                         .collect(),
                 )
@@ -405,37 +507,144 @@ fn math(fun: M, args: Vec<Value>) -> Result<Value> {
             .collect::<Result<_>>()
             .map(List);
     }
-    let a = it.next();
-    let b = it.next();
-    let c = it.next();
-    Ok(match (fun, a, b, c) {
-        (M::Abs, Some(F(x)), _, _) => F(x.abs()),
-        (M::Abs, Some(I(x)), _, _) => I(x.wrapping_abs()),
-        (M::Sqrt, Some(F(x)), _, _) => F(x.sqrt()),
-        (M::InverseSqrt, Some(F(x)), _, _) => F(1. / x.sqrt()),
-        (M::Floor, Some(F(x)), _, _) => F(x.floor()),
-        (M::Ceil, Some(F(x)), _, _) => F(x.ceil()),
-        (M::Trunc, Some(F(x)), _, _) => F(x.trunc()),
-        (M::Round, Some(F(x)), _, _) => F(x.round_ties_even()),
-        (M::Fract, Some(F(x)), _, _) => F(x - x.floor()),
-        (M::Sign, Some(F(x)), _, _) => F(if *x == 0. { 0. } else { x.signum() }),
-        (M::Min, Some(F(x)), Some(F(y)), _) => F(x.min(*y)),
-        (M::Max, Some(F(x)), Some(F(y)), _) => F(x.max(*y)),
-        (M::Clamp, Some(F(x)), Some(F(y)), Some(F(z))) => F(x.max(*y).min(*z)),
-        (M::Min, Some(U(x)), Some(U(y)), _) => U(*x.min(y)),
-        (M::Max, Some(U(x)), Some(U(y)), _) => U(*x.max(y)),
-        (M::Min, Some(I(x)), Some(I(y)), _) => I(*x.min(y)),
-        (M::Max, Some(I(x)), Some(I(y)), _) => I(*x.max(y)),
-        (M::Clamp, Some(I(x)), Some(I(y)), Some(I(z))) => I(*x.max(y).min(z)),
-        (M::Clamp, Some(U(x)), Some(U(y)), Some(U(z))) => U(*x.max(y).min(z)),
-        (M::Fma, Some(F(x)), Some(F(y)), Some(F(z))) => F(x.mul_add(*y, *z)),
-        (M::Mix, Some(F(x)), Some(F(y)), Some(F(z))) => F(x * (1. - z) + y * z),
-        (M::Step, Some(F(edge)), Some(F(x)), _) => F(u8::from(x >= edge) as f32),
-        (M::SmoothStep, Some(F(lo)), Some(F(hi)), Some(F(x))) => {
-            let t = ((x - lo) / (hi - lo)).clamp(0., 1.);
-            F(t * t * (3. - 2. * t))
-        }
-        _ => return Err(UNSUPPORTED),
+    Ok(match fun {
+        M::Abs => match args.as_slice() {
+            [F(x)] => F(x.abs()),
+            [I(x)] => I(x.wrapping_abs()),
+            _ => return Err(UNSUPPORTED),
+        },
+        M::Sqrt => match args.as_slice() {
+            [F(x)] => F(x.sqrt()),
+            _ => return Err(UNSUPPORTED),
+        },
+        M::InverseSqrt => match args.as_slice() {
+            [F(x)] => F(1. / x.sqrt()),
+            _ => return Err(UNSUPPORTED),
+        },
+        M::Floor => match args.as_slice() {
+            [F(x)] => F(x.floor()),
+            _ => return Err(UNSUPPORTED),
+        },
+        M::Ceil => match args.as_slice() {
+            [F(x)] => F(x.ceil()),
+            _ => return Err(UNSUPPORTED),
+        },
+        M::Trunc => match args.as_slice() {
+            [F(x)] => F(x.trunc()),
+            _ => return Err(UNSUPPORTED),
+        },
+        M::Round => match args.as_slice() {
+            [F(x)] => F(x.round_ties_even()),
+            _ => return Err(UNSUPPORTED),
+        },
+        M::Fract => match args.as_slice() {
+            [F(x)] => F(x - x.floor()),
+            _ => return Err(UNSUPPORTED),
+        },
+        M::Sign => match args.as_slice() {
+            [F(x)] => F(if x.abs() <= 0. { 0. } else { x.signum() }),
+            _ => return Err(UNSUPPORTED),
+        },
+        M::Min => match args.as_slice() {
+            [F(x), F(y)] => F(x.min(*y)),
+            [U(x), U(y)] => U(*x.min(y)),
+            [I(x), I(y)] => I(*x.min(y)),
+            _ => return Err(UNSUPPORTED),
+        },
+        M::Max => match args.as_slice() {
+            [F(x), F(y)] => F(x.max(*y)),
+            [U(x), U(y)] => U(*x.max(y)),
+            [I(x), I(y)] => I(*x.max(y)),
+            _ => return Err(UNSUPPORTED),
+        },
+        M::Clamp => match args.as_slice() {
+            [F(x), F(y), F(z)] => F(x.max(*y).min(*z)),
+            [I(x), I(y), I(z)] => I(*x.max(y).min(z)),
+            [U(x), U(y), U(z)] => U(*x.max(y).min(z)),
+            _ => return Err(UNSUPPORTED),
+        },
+        M::Fma => match args.as_slice() {
+            [F(x), F(y), F(z)] => F(x.mul_add(*y, *z)),
+            _ => return Err(UNSUPPORTED),
+        },
+        M::Mix => match args.as_slice() {
+            [F(x), F(y), F(z)] => F(x * (1. - z) + y * z),
+            _ => return Err(UNSUPPORTED),
+        },
+        M::Step => match args.as_slice() {
+            [F(edge), F(x)] => F(u8::from(x >= edge) as f32),
+            _ => return Err(UNSUPPORTED),
+        },
+        M::SmoothStep => match args.as_slice() {
+            [F(lo), F(hi), F(x)] => {
+                let t = ((x - lo) / (hi - lo)).clamp(0., 1.);
+                F(t * t * (3. - 2. * t))
+            }
+            _ => return Err(UNSUPPORTED),
+        },
+        M::Saturate
+        | M::Cos
+        | M::Cosh
+        | M::Sin
+        | M::Sinh
+        | M::Tan
+        | M::Tanh
+        | M::Acos
+        | M::Asin
+        | M::Atan
+        | M::Atan2
+        | M::Asinh
+        | M::Acosh
+        | M::Atanh
+        | M::Radians
+        | M::Degrees
+        | M::Modf
+        | M::Frexp
+        | M::Ldexp
+        | M::Exp
+        | M::Exp2
+        | M::Log
+        | M::Log2
+        | M::Pow
+        | M::Dot
+        | M::Dot4I8Packed
+        | M::Dot4U8Packed
+        | M::Outer
+        | M::Cross
+        | M::Distance
+        | M::Length
+        | M::Normalize
+        | M::FaceForward
+        | M::Reflect
+        | M::Refract
+        | M::Inverse
+        | M::Transpose
+        | M::Determinant
+        | M::QuantizeToF16
+        | M::CountTrailingZeros
+        | M::CountLeadingZeros
+        | M::CountOneBits
+        | M::ReverseBits
+        | M::ExtractBits
+        | M::InsertBits
+        | M::FirstTrailingBit
+        | M::FirstLeadingBit
+        | M::Pack4x8snorm
+        | M::Pack4x8unorm
+        | M::Pack2x16snorm
+        | M::Pack2x16unorm
+        | M::Pack2x16float
+        | M::Pack4xI8
+        | M::Pack4xU8
+        | M::Pack4xI8Clamp
+        | M::Pack4xU8Clamp
+        | M::Unpack4x8snorm
+        | M::Unpack4x8unorm
+        | M::Unpack2x16snorm
+        | M::Unpack2x16unorm
+        | M::Unpack2x16float
+        | M::Unpack4xI8
+        | M::Unpack4xU8 => return Err(UNSUPPORTED),
     })
 }
 
@@ -505,10 +714,20 @@ impl Eval<'_> {
         let expr = c.map_or(&self.ir.global_expressions, |c| c.expr);
         let e = |h| c.map_or_else(|| self.eval(None, h), |c| self.get(c, h));
         Ok(match &expr[h] {
-            E::Literal(Literal::F32(x)) => F(*x),
-            E::Literal(Literal::U32(x)) => U(*x),
-            E::Literal(Literal::I32(x)) => I(*x),
-            E::Literal(Literal::Bool(x)) => B(*x),
+            E::Literal(lit) => match *lit {
+                Literal::F32(x) => F(x),
+                Literal::U32(x) => U(x),
+                Literal::I32(x) => I(x),
+                Literal::Bool(x) => B(x),
+                Literal::F64(_)
+                | Literal::F16(_)
+                | Literal::U16(_)
+                | Literal::I16(_)
+                | Literal::U64(_)
+                | Literal::I64(_)
+                | Literal::AbstractInt(_)
+                | Literal::AbstractFloat(_) => return Err(UNSUPPORTED),
+            },
             E::Constant(k) => self.eval(None, self.ir.constants[*k].init)?,
             E::ZeroValue(ty) => unpack(&self.ir.types, *ty, None)?,
             E::Compose { ty, components } => {
@@ -520,10 +739,7 @@ impl Eval<'_> {
                     List(
                         values
                             .into_iter()
-                            .flat_map(|v| match v {
-                                List(v) => v,
-                                x => vec![x],
-                            })
+                            .flat_map(|v| if let List(v) = v { v } else { vec![v] })
                             .collect(),
                     )
                 } else {
@@ -593,7 +809,22 @@ impl Eval<'_> {
                 };
                 U(v.len() as u32)
             }
-            _ => return Err(UNSUPPORTED),
+            E::Override(_)
+            | E::ImageSample { .. }
+            | E::ImageLoad { .. }
+            | E::ImageQuery { .. }
+            | E::Derivative { .. }
+            | E::Relational { .. }
+            | E::CallResult(_)
+            | E::AtomicResult { .. }
+            | E::WorkGroupUniformLoadResult { .. }
+            | E::RayQueryVertexPositions { .. }
+            | E::RayQueryProceedResult
+            | E::RayQueryGetIntersection { .. }
+            | E::SubgroupBallotResult
+            | E::SubgroupOperationResult { .. }
+            | E::CooperativeLoad { .. }
+            | E::CooperativeMultiplyAdd { .. } => return Err(UNSUPPORTED),
         })
     }
 
@@ -613,7 +844,7 @@ impl Eval<'_> {
         match self.block(&mut c, &f.body)? {
             Flow::Return(v) => Ok(v),
             Flow::Next => Ok(None),
-            _ => Err(UNSUPPORTED),
+            Flow::Break | Flow::Continue => Err(UNSUPPORTED),
         }
     }
 
@@ -655,7 +886,7 @@ impl Eval<'_> {
                     }
                     match self.block(c, continuing)? {
                         Flow::Next => {}
-                        f => break f,
+                        f @ (Flow::Break | Flow::Continue | Flow::Return(_)) => break f,
                     }
                     if let Some(h) = break_if
                         && self.get(c, *h)?.cond()?
@@ -685,11 +916,13 @@ impl Eval<'_> {
                 }
                 S::Atomic {
                     pointer,
-                    fun: naga::AtomicFunction::Add,
+                    fun,
                     value,
                     result,
-                    ..
                 } => {
+                    if *fun != naga::AtomicFunction::Add {
+                        return Err(UNSUPPORTED);
+                    }
                     let (p, v) = (e(*pointer)?, e(*value)?);
                     let old = self.reference(c, &p)?.clone();
                     self.store(c, &p, binary(B::Add, old.clone(), v)?)?;
@@ -698,7 +931,19 @@ impl Eval<'_> {
                     }
                     Flow::Next
                 }
-                _ => return Err(UNSUPPORTED),
+                S::Switch { .. }
+                | S::Kill
+                | S::ControlBarrier(_)
+                | S::MemoryBarrier(_)
+                | S::ImageStore { .. }
+                | S::ImageAtomic { .. }
+                | S::WorkGroupUniformLoad { .. }
+                | S::RayQuery { .. }
+                | S::RayPipelineFunction(_)
+                | S::SubgroupBallot { .. }
+                | S::SubgroupGather { .. }
+                | S::SubgroupCollectiveOperation { .. }
+                | S::CooperativeStore { .. } => return Err(UNSUPPORTED),
             };
             if !matches!(flow, Flow::Next) {
                 return Ok(flow);
