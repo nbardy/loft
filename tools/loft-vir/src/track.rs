@@ -1,5 +1,6 @@
+use loft_gltf::{PackedDraw, PbrScene, PbrScenePack, load_pbr};
 use serde::Deserialize;
-use std::{fs, path::Path};
+use std::{fs, io::Write, ops::Range, path::Path, process::{Command, Stdio}, str::FromStr};
 
 pub type Vec3 = [f32; 3];
 pub type Mat4 = [[f32; 4]; 4];
@@ -223,5 +224,269 @@ fn parse_csv(line: &str) -> Result<TraceRow, String> {
         [x, y, z, yaw, pitch, roll, s0, s1, s2, s3, w0, w1, w2, w3] =>
             Ok((x, y, z, yaw, pitch, roll, Angles::PerWheel([s0, s1, s2, s3]), Angles::PerWheel([w0, w1, w2, w3]))),
         _ => Err("expected eight columns or four steer and four spin values after roll".into()),
+    }
+}
+
+const SUN: Vec3 = [-0.47, 0.76, 0.44];
+
+#[derive(Clone, Copy)]
+pub enum Camera { Chase, Hood, FrontThreeQuarter, Trackside, OakTree }
+impl FromStr for Camera {
+    type Err = String;
+    fn from_str(value: &str) -> Result<Self, String> {
+        match value {
+            "chase" => Ok(Self::Chase),
+            "hood" => Ok(Self::Hood),
+            "front_3q" => Ok(Self::FrontThreeQuarter),
+            "trackside" => Ok(Self::Trackside),
+            "oak_tree" => Ok(Self::OakTree),
+            _ => Err(format!("unknown camera {value}")),
+        }
+    }
+}
+impl Camera {
+    fn view(self, anchor: Pose, car: Pose) -> (Vec3, Vec3, f32) {
+        let local = |pose: Pose, x: f32, y: f32, forward: f32| point(pose.chassis(), [-x, y, forward]);
+        let (eye, aim, degrees) = match self {
+            Self::Chase => (local(car, 0.35, 2.5, -6.4), local(car, 0., 0.8, 6.), 61_f32),
+            Self::Hood => (local(car, -0.18, 1.18, 0.55), local(car, 0., 1.05, 24.), 69.),
+            Self::FrontThreeQuarter => (local(car, 4.2, 1.9, 5.9), local(car, 0., 0.65, 0.1), 38.),
+            Self::Trackside => (local(anchor, 12., 2.1, 16.), local(car, 0., 0.7, 0.), 27.),
+            Self::OakTree => (local(anchor, 15., 3.3, 26.), local(car, 0., 0.7, 0.), 16.),
+        };
+        (eye, unit(sub(aim, eye)), degrees.to_radians())
+    }
+}
+
+fn view_projection(eye: Vec3, forward: Vec3, fov: f32, [w, h]: [u32; 2], frame: u32) -> (Mat4, Mat4) {
+    let vertical = if forward[1].abs() < 0.999 { UP } else { [0., 0., 1.] };
+    let right = unit(cross(forward, vertical));
+    let up = cross(right, forward);
+    let back = scale(forward, -1.);
+    let view = [
+        [right[0], up[0], back[0], 0.], [right[1], up[1], back[1], 0.],
+        [right[2], up[2], back[2], 0.], [-dot(right, eye), -dot(up, eye), -dot(back, eye), 1.],
+    ];
+    let world = affine(right, up, back, eye);
+    let sy = (0.5 * fov).tan().recip();
+    let sx = sy * h as f32 / w as f32;
+    let (near, far) = (0.08_f32, 1800.);
+    let (a, b) = (far / (near - far), near * far / (near - far));
+    // Rasterization and depth reconstruction use jitter; shaders remove it from velocity only.
+    let [x, y] = [[0., 0.], [-0.25, 1. / 6.], [0.25, -7. / 18.], [-0.375, -1. / 18.],
+        [0.125, 5. / 18.], [-0.125, -5. / 18.], [0.375, 1. / 18.], [-0.4375, 7. / 18.]][frame as usize % 8];
+    let (jx, jy) = (2. * x / w as f32, 2. * y / h as f32);
+    let proj = [[sx, 0., 0., 0.], [0., sy, 0., 0.], [-jx, -jy, a, -1.], [0., 0., b, 0.]];
+    let inverse = [[sx.recip(), 0., 0., 0.], [0., sy.recip(), 0., 0.],
+        [0., 0., 0., b.recip()], [-jx / sx, -jy / sy, -1., a / b]];
+    (mul(proj, view), mul(world, inverse))
+}
+
+// Fixed light basis plus snapped absolute light-space XY keeps a stationary surface on
+// the same shadow texel as the car moves. Depth spans [-80, +120] metres along the sun ray.
+fn shadow_projection(focus: Vec3, half: f32, side: u32) -> Mat4 {
+    let back = unit(SUN);
+    let right = unit(cross(UP, back));
+    let up = cross(back, right);
+    let texel = 2. * half / side as f32;
+    let x = (dot(right, focus) / texel).round() * texel;
+    let y = (dot(up, focus) / texel).round() * texel;
+    let z = dot(back, focus);
+    let view = [
+        [right[0], up[0], back[0], 0.], [right[1], up[1], back[1], 0.],
+        [right[2], up[2], back[2], 0.], [-x, -y, -z, 1.],
+    ];
+    // Looking down -Z: +80 metres towards the sun maps to zero, -120 maps to one.
+    let ortho = [[half.recip(), 0., 0., 0.], [0., half.recip(), 0., 0.],
+        [0., 0., -1. / 200., 0.], [0., 0., 80. / 200., 1.]];
+    mul(ortho, view)
+}
+
+// VGIN terrain GLBs use JPEG; the shared importer currently decodes embedded PNG.
+pub fn load_track(path: &Path) -> Result<PbrScene, String> {
+    use serde_json::{Value, json};
+    let original = match load_pbr(path) { Ok(scene) => return Ok(scene), Err(error) => error };
+    let bytes = fs::read(path).map_err(|_| original.clone())?;
+    let chunk = |offset: usize, tag: &[u8; 4]| {
+        let header = bytes.get(offset..offset.checked_add(8)?)?;
+        if &header[4..] != tag { return None; }
+        let len = u32::from_le_bytes(header[..4].try_into().ok()?) as usize;
+        bytes.get(offset + 8..)?.get(..len)
+    };
+    let manifest = chunk(12, b"JSON").ok_or_else(|| original.clone())?;
+    let source = chunk(20 + manifest.len(), b"BIN\0").ok_or_else(|| original.clone())?;
+    let mut gltf: Value = serde_json::from_slice(manifest).map_err(|_| original.clone())?;
+    let mut images = gltf["images"].take();
+    let views = gltf["bufferViews"].as_array_mut().ok_or_else(|| original.clone())?;
+    let mut bin = source.to_vec();
+    for image in images.as_array_mut().ok_or_else(|| original.clone())? {
+        if image["mimeType"] != "image/jpeg" { continue; }
+        let index = image["bufferView"].as_u64().ok_or("JPEG must be embedded in the VIR GLB")?;
+        let view = views.get(index as usize).ok_or("invalid JPEG buffer view index")?;
+        let offset = view["byteOffset"].as_u64().unwrap_or(0) as usize;
+        let len = view["byteLength"].as_u64().ok_or("missing JPEG byte length")? as usize;
+        let jpeg = source.get(offset..).and_then(|tail| tail.get(..len)).ok_or("truncated JPEG buffer view")?;
+        let png = jpeg_png(jpeg).map_err(|e| format!("{}: terrain JPEG conversion: {e}", path.display()))?;
+        bin.resize(bin.len().next_multiple_of(4), 0);
+        image["bufferView"] = json!(views.len());
+        image["mimeType"] = json!("image/png");
+        views.push(json!({"buffer": 0, "byteOffset": bin.len(), "byteLength": png.len()}));
+        bin.extend(png);
+    }
+    if bin.len() == source.len() { return Err(original); }
+    gltf["images"] = images;
+    gltf["buffers"].get_mut(0).ok_or("missing GLB binary buffer")?["byteLength"] = json!(bin.len());
+    let json = serde_json::to_vec(&gltf).map_err(|e| e.to_string())?;
+    let glb = loft_gltf::write_glb(&json, &bin)?;
+    loft_gltf::load_pbr_bytes(&glb, path.parent()).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn jpeg_png(jpeg: &[u8]) -> Result<Vec<u8>, String> {
+    let mut child = Command::new("ffmpeg")
+        .args(["-nostdin", "-v", "error", "-f", "image2pipe", "-c:v", "mjpeg", "-i", "pipe:0",
+            "-frames:v", "1", "-c:v", "png", "-threads", "1", "-f", "image2pipe", "pipe:1"])
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+        .spawn().map_err(|e| format!("ffmpeg: {e}"))?;
+    let mut input = child.stdin.take().expect("piped stdin");
+    // Drain PNG output concurrently so neither side can fill its pipe and block the other.
+    let output = std::thread::scope(|scope| {
+        let _writer = scope.spawn(move || input.write_all(jpeg));
+        child.wait_with_output()
+    }).map_err(|e| format!("ffmpeg: {e}"))?;
+    if !output.status.success() || output.stdout.is_empty() {
+        return Err(format!("ffmpeg: {} {}", output.status, String::from_utf8_lossy(&output.stderr).trim()));
+    }
+    Ok(output.stdout)
+}
+
+pub struct Shot {
+    pub camera: Camera,
+    pub anchor: Pose,
+    pub fps: u32,
+    pub wetness: f32,
+}
+
+impl Shot {
+    pub fn projection(&self, car: Pose, i: u32, size: [u32; 2], shadow_side: u32) -> (Mat4, Mat4, Mat4, Vec3) {
+        let (eye, forward, fov) = self.camera.view(self.anchor, car);
+        let (vp, inverse) = view_projection(eye, forward, fov, size, i);
+        let half = match self.camera {
+            Camera::Chase | Camera::Hood | Camera::FrontThreeQuarter => 24.,
+            Camera::Trackside | Camera::OakTree => 45.,
+        };
+        (vp, inverse, shadow_projection(car.position, half, shadow_side), eye)
+    }
+
+    pub fn frame_bytes(&self, (vp, inv, light, eye): (Mat4, Mat4, Mat4, Vec3),
+        previous: Option<(Mat4, u32)>, i: u32, ends: [u32; 2]) -> Vec<u8> {
+        let (prev, prev_i) = previous.unwrap_or((vp, i));
+        // Bit zero selects the hardware transfer on the sRGB output attachment.
+        let flags = 3 | ((i % 8) << 2) | ((prev_i % 8) << 5);
+        [vp, prev, inv].into_iter().flatten().chain([
+            [eye[0], eye[1], eye[2], i as f32 / self.fps as f32],
+            [SUN[0], SUN[1], SUN[2], 3.7], [1., 0.91, 0.77, self.wetness],
+            [0.27, 0.45, 0.78, 1.18], [0.65, 0.69, 0.74, 0.],
+        ]).chain(light).flatten().map(f32::to_bits).chain([ends[0], ends[1], 1, flags])
+            .flat_map(u32::to_le_bytes).collect()
+    }
+}
+
+pub struct Car {
+    pub first: usize,
+    wheels: Vec<Option<(usize, Vec3)>>,
+    bytes: Vec<u8>,
+}
+
+impl Car {
+    pub fn new(scene: &PbrScene, pack: &mut PbrScenePack) -> Result<Self, String> {
+        let first = pack.named_nodes.range((1, String::new())..).flat_map(|(_, rows)| rows)
+            .copied().min().ok_or("car has no drawable triangles")?;
+        pack.set_material_flags(|name| {
+            let lc = name.to_ascii_lowercase();
+            if lc.contains("asphalt") { 1 | 4 }
+            else if lc.contains("paved") { 1 }
+            else if lc.contains("terrain") || lc.contains("grass") { 8 }
+            else { 0 }
+        });
+        let mut wheels = vec![None; pack.draws.len() - first];
+        for draw in &mut pack.draws[first..] { draw.emissive_flags[3] = 0.; }
+        for node in &scene.nodes {
+            let Some(mesh) = node.mesh else { continue };
+            let Some(wheel) = WHEELS.iter().position(|&w| node.name == w || scene.meshes[mesh].name == w) else { continue };
+            if let Some(indices) = pack.named_nodes.get(&(1, node.name.clone())) {
+                for &i in indices {
+                    wheels[i - first] = Some((wheel, point(pack.draws[i].model, [0.; 3])));
+                }
+            }
+        }
+        let bytes = Vec::with_capacity(wheels.len().saturating_mul(size_of::<PackedDraw>()));
+        Ok(Self { first, wheels, bytes })
+    }
+
+    pub fn update(&mut self, pack: &mut PbrScenePack, pose: Pose, first_frame: bool) -> &[u8] {
+        let chassis = pose.chassis();
+        self.bytes.clear();
+        for (i, wheel) in self.wheels.iter().enumerate() {
+            let parent = wheel.map_or(chassis, |(index, pivot)| mul(chassis, pose.wheel(index, pivot)));
+            let index = self.first + i;
+            let model = mul(parent, pack.rest_transform(index).expect("packed car draw"));
+            // Static rows never move. Snapshot only the dynamic suffix, after posing on the first frame.
+            pack.draws[index].prev_model = if first_frame { model } else { pack.draws[index].model };
+            pack.set_draw_transform(index, model);
+            self.bytes.extend(pack.draws[index].to_bytes());
+        }
+        &self.bytes
+    }
+}
+
+// Preserve triangle order (including blended glass). A single terrain primitive
+// can span the whole circuit, so bound groups of up to 128 adjacent triangles.
+pub struct CornerGroups {
+    spheres: Vec<(Range<u32>, Vec3, f32)>,
+    car: Range<u32>,
+}
+
+impl CornerGroups {
+    pub fn new(pack: &PbrScenePack, range: Range<u32>, car_first: usize) -> Self {
+        let mut start = range.start;
+        let mut spheres = Vec::new();
+        for draw in pack.corners[start as usize..range.end as usize].chunk_by(|a, b| a.draw_index == b.draw_index) {
+            let index = draw[0].draw_index as usize;
+            if index >= car_first { break; }
+            for group in draw.chunks(3 * 128) {
+                let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+                for corner in group {
+                    let [x, y, z, _] = pack.vertices[corner.vertex as usize].position_normal_x;
+                    let p = point(pack.draws[index].model, [x, y, z]);
+                    for k in 0..3 { lo[k] = lo[k].min(p[k]); hi[k] = hi[k].max(p[k]); }
+                }
+                let center = [0, 1, 2].map(|k| lo[k].midpoint(hi[k]));
+                let half = sub(hi, center);
+                let end = start + group.len() as u32;
+                spheres.push((start..end, center, dot(half, half).sqrt() + 0.01));
+                start = end;
+            }
+        }
+        Self { spheres, car: start..range.end }
+    }
+
+    pub fn visible(&self, matrix: Mat4, runs: &mut Vec<Range<u32>>) {
+        // WebGPU clip inequalities are w ± x, w ± y, z, and w - z.
+        let planes = [(0, 1., 1.), (0, -1., 1.), (1, 1., 1.), (1, -1., 1.), (2, 1., 0.), (2, -1., 1.)]
+            .map(|(axis, sign, w)| {
+                let [x, y, z, d] = matrix.map(|col| sign * col[axis] + w * col[3]);
+                let n = [x, y, z];
+                (n, d, dot(n, n).sqrt())
+            });
+        runs.clear();
+        let visible = self.spheres.iter().filter(|(_, p, r)|
+            planes.iter().all(|&(n, d, len)| dot(n, *p) + d >= -r * len));
+        for range in visible.map(|v| &v.0).chain(std::iter::once(&self.car)).filter(|r| !r.is_empty()) {
+            if let Some(last) = runs.last_mut() && last.end == range.start {
+                last.end = range.end;
+            } else {
+                runs.push(range.clone());
+            }
+        }
     }
 }
