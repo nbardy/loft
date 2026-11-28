@@ -2,7 +2,9 @@
 # dependencies = ["lark==1.3.1", "llguidance==1.9.1", "tiktoken"]
 # ///
 """Independent acceptance test of the decoding grammar, with the two lexer rules in §06.A.4."""
+from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
+import os
 from pathlib import Path
 import re
 import sys
@@ -154,6 +156,15 @@ def accepts(raw, generated=False):
     return earley, decoder.is_accepting() and not decoder.is_error(), None
 
 
+def check_file(path):
+    expected = path.suffix != ".invalid"
+    generated = path.resolve().is_relative_to(ROOT / "corpus/l5e") or path.resolve().is_relative_to(ROOT / "corpus/seeds")
+    earley, decoder, rejected = accepts(path.read_text(), generated)
+    if (earley, decoder) != (expected, expected):
+        return f"{path}: wanted {expected}, Earley={earley}, llguidance={decoder} (failing chunk starts at byte {rejected})"
+    return None
+
+
 def main():
     for source in (
         "kind Sand @World {}\nconst mask = 0u | 3i ^ 6 & 7 << 1 + 2 >> 1",
@@ -169,14 +180,15 @@ def main():
         names = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.loft"], cwd=ROOT)
         files = sorted({ROOT / name.decode() for name in names.split(b"\0") if name})
         files.append(fixtures / "review-reject.invalid")
-    failed = 0
-    for path in files:
-        expected = path.suffix != ".invalid"
-        generated = path.resolve().is_relative_to(ROOT / "corpus/l5e") or path.resolve().is_relative_to(ROOT / "corpus/seeds")
-        earley, decoder, rejected = accepts(path.read_text(), generated)
-        if (earley, decoder) != (expected, expected):
-            failed += 1
-            print(f"{path}: wanted {expected}, Earley={earley}, llguidance={decoder} (failing chunk starts at byte {rejected})")
+    workers = min(os.cpu_count() or 1, 6)
+    if len(files) >= 16 and workers > 1:
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            errors = [err for err in pool.map(check_file, files, chunksize=8) if err]
+    else:
+        errors = [err for err in map(check_file, files) if err]
+    for err in errors:
+        print(err)
+    failed = len(errors)
     card = (ROOT / "AGENT_CARD.md").read_text()
     tokens = len(tiktoken.get_encoding("o200k_base").encode_ordinary(card))
     if tokens >= 1400:
