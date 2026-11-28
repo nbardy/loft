@@ -1,6 +1,6 @@
-use super::{Prog, fn_name_arg, named_arg, require_schedule_fn};
+use super::{Prog, fail, fn_name_arg, named_arg, require_schedule_fn};
 use loft_emit::emit::shade_tiles::{Lighting, Visibility};
-use loft_ir::{Code, Diag, Res};
+use loft_ir::{Code, Res};
 use loft_parse::ast::{Arg, Expr, ExprKind, Geo, PassDecl, Space, Ty};
 use std::collections::BTreeSet;
 
@@ -8,13 +8,12 @@ pub(crate) fn lighting<'a>(p: &Prog, types: &mut Vec<Ty>, pass: &'a PassDecl) ->
     let mut names = BTreeSet::new();
     for arg in &pass.args {
         if let Some(n) = &arg.name && (!["light", "shade", "edges", "sun"].contains(&n.name.as_str()) || !names.insert(n.name.as_str())) {
-            return Err(Diag::new(Code::E003, n.span, format!("unknown or duplicate shade_tiles argument {}", n.name),
-                "use one shade or light callback, a sun direction and optional edges"));
+            return fail(Code::E003, n.span, format!("unknown or duplicate shade_tiles argument {}", n.name), "use one shade or light callback, a sun direction and optional edges");
         }
     }
     let mut pos = pass.args.iter().filter(|a| a.name.is_none());
     if !matches!(pos.next(), Some(Arg { value: Expr { kind: ExprKind::Name(n), .. }, .. }) if n == "Vis64") || pos.next().is_some() {
-        return Err(Diag::new(Code::E003, pass.verb.span, "shade_tiles needs one Vis64 input", "pass Vis64 first"));
+        return fail(Code::E003, pass.verb.span, "shade_tiles needs one Vis64 input", "pass Vis64 first");
     }
     let visibility = match named_arg(pass, "edges") {
         None => Visibility::Center,
@@ -22,13 +21,11 @@ pub(crate) fn lighting<'a>(p: &Prog, types: &mut Vec<Ty>, pass: &'a PassDecl) ->
             "none" => Visibility::Center,
             "coverage" => Visibility::Coverage,
             "taps" => Visibility::SubpixelEdges,
-            _ => return Err(Diag::new(Code::E602, e.span, "shade_tiles edges must be none, coverage or taps",
-                "use edges: coverage for analytic edge antialiasing or edges: taps for four rays per edge pixel")),
+            _ => return fail(Code::E602, e.span, "shade_tiles edges must be none, coverage or taps", "use edges: coverage for analytic edge antialiasing or edges: taps for four rays per edge pixel"),
         },
     };
     match (names.contains("light"), names.contains("shade"), visibility) {
-        (true, false, Visibility::SubpixelEdges) => Err(Diag::new(Code::E003, pass.verb.span,
-            "edges: taps needs a shade callback", "use shade: callback, or edges: coverage with light:")),
+        (true, false, Visibility::SubpixelEdges) => fail(Code::E003, pass.verb.span, "edges: taps needs a shade callback", "use shade: callback, or edges: coverage with light:"),
         (true, false, visibility) => Ok(Lighting::Bsdf(fn_name_arg(p, pass, "light")?, visibility)),
         (false, true, visibility) => {
             let callback = fn_name_arg(p, pass, "shade")?;
@@ -38,8 +35,7 @@ pub(crate) fn lighting<'a>(p: &Prog, types: &mut Vec<Ty>, pass: &'a PassDecl) ->
                 "write fn shade(w: World, h: Hit, wo: d3@World, ink: bool, px: v2) -> rgb")?;
             Ok(Lighting::World { callback, visibility })
         }
-        (true, true, _) | (false, false, _) => Err(Diag::new(Code::E003, pass.verb.span,
-            "shade_tiles needs either light or shade", "use shade: callback for World queries and subpixel coverage")),
+        (true, true, _) | (false, false, _) => fail(Code::E003, pass.verb.span, "shade_tiles needs either light or shade", "use shade: callback for World queries and subpixel coverage"),
     }
 }
 
@@ -52,25 +48,18 @@ mod tests {
     #[test]
     fn tiled_world_callback_keeps_raster_passes() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
-        let fixture = include_str!("../../../stdlib/engines/capsules.loft");
+        let (fixture, entry) = (include_str!("../../../stdlib/engines/capsules.loft"), root.join("stdlib/engines/capsules.loft"));
         let scene = format!("use stdlib::lighting::world::*\n{fixture}")
             .replace("schedule Main {", "fn probe(w: World, h: Hit, wo: d3@World, ink: bool, px: v2) -> rgb { visible(w, h.p, h.p) }\nschedule Main {")
             .replace("light: sun_sky", "shade: probe, edges: taps");
-        let entry = root.join("stdlib/engines/capsules.loft");
         let src = crate::source::Graph::text(&root, &entry, &scene);
         let (program, _, compiled) = crate::compile(&src, &[("count".into(), 1.0)]).unwrap_or_else(|e| panic!("{}", e.render(&src)));
         let labels: Vec<_> = program.passes.iter().map(|p| format!("{p:?}")).collect();
         assert!(matches!(&program.passes[..], [Pass::Authored(_), Pass::Vis(_), Pass::Authored(_), Pass::Shade(_), Pass::Authored(_)]), "{labels:?}");
-        assert!(program.path.is_none());
-        assert!(program.modules[0].wgsl.contains(", hit, wo, false, px)"));
+        assert!(program.path.is_none() && program.modules[0].wgsl.contains(", hit, wo, false, px)"));
         assert!(crate::bundle::lower(&program, &compiled, (64, 64), |_, _| vec![0; 256]).is_ok());
-
-        let src = crate::source::Graph::text(&root, &entry, &scene.replace("edges: taps", "edges: four"));
-        assert_eq!(crate::compile(&src, &[]).err().unwrap().code, Code::E602);
-
-        for scene in [scene.replace("edges: taps", "edges: coverage"),
-            format!("use stdlib::lighting::world::*\n{fixture}").replace("light: sun_sky", "light: sun_sky, edges: coverage")]
-        {
+        assert_eq!(crate::compile(&crate::source::Graph::text(&root, &entry, &scene.replace("edges: taps", "edges: four")), &[]).err().unwrap().code, Code::E602);
+        for scene in [scene.replace("edges: taps", "edges: coverage"), format!("use stdlib::lighting::world::*\n{fixture}").replace("light: sun_sky", "light: sun_sky, edges: coverage")] {
             let src = crate::source::Graph::text(&root, &entry, &scene);
             let (program, _, compiled) = crate::compile(&src, &[("count".into(), 1.0)]).unwrap_or_else(|e| panic!("{}", e.render(&src)));
             assert!(program.modules[0].wgsl.contains("loft_coverage_alpha(px, v, near.y != 0u)"));

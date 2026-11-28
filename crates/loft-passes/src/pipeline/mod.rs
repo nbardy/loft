@@ -2,7 +2,7 @@ mod lower_passes;
 mod schedule;
 mod stage0;
 
-use crate::{CompileOptions, Compiled, Prog, Report, check_modules, eval, gltf, parse_all, program::Program, reflect_params, source::Graph};
+use crate::{CompileOptions, Compiled, Prog, Report, check_modules, eval, fail, gltf, parse_all, program::Program, reflect_params, source::Graph};
 use loft_eval::as_f32;
 use loft_ir::{Code, Diag, Res, Span};
 use loft_parse::ast::*;
@@ -18,8 +18,7 @@ impl Timings {
 }
 
 pub(super) fn compile(src: &Graph, opts: &CompileOptions<'_>) -> Res<(Program, Report, Compiled)> {
-    let mut timings = Timings { clock: Instant::now(), ms: vec![] };
-    let mut modules = parse_all(src)?;
+    let (mut timings, mut modules) = (Timings { clock: Instant::now(), ms: vec![] }, parse_all(src)?);
     let meshes = gltf::lower(src, &mut modules)?;
     let resolved = opts.overrides.iter().map(|(n, v)| Ok((param_key(&modules, n)?, *v))).collect::<Res<Vec<_>>>()?;
     let opts = &CompileOptions { overrides: &resolved, ..*opts };
@@ -39,10 +38,9 @@ pub(super) fn compile(src: &Graph, opts: &CompileOptions<'_>) -> Res<(Program, R
         lower_passes::lower(&p, &types, &input, &mut schedule, &mut scene, &mut timings)?;
     let schedule::Schedule { drawn, compute, path, camera, sun, shadow_size, shadow_clock, .. } = schedule;
     let stage0::Stage0Scene { tables, luts, params, segments, lut_words, kinds, instances, reports, .. } = scene;
-    let param_ranges = reflect_params(&p, &types)?;
     let program = Program {
-        segments, param_ranges, bakes, path, dispatches, modules: shader_modules, kinds,
-        instances, camera, sun, params, shadow_size, luts: lut_words, passes, shadow_clock,
+        segments, param_ranges: reflect_params(&p, &types)?, bakes, path, dispatches, modules: shader_modules,
+        kinds, instances, camera, sun, params, shadow_size, luts: lut_words, passes, shadow_clock,
     };
     let drawn = drawn.iter().map(|d| (p.kind_index(d), d.to_string())).collect();
     Ok((program, Report { kinds: reports, ms: timings.ms }, Compiled { modules, types, tables, luts, drawn, meshes, compute }))
@@ -71,13 +69,12 @@ pub fn param_key(modules: &[Module], name: &str) -> Res<String> {
 fn apply_overrides(modules: &mut [Module], overrides: &[(String, f64)]) -> Res<()> {
     for c in modules.iter_mut().flat_map(|m| &mut m.items).filter_map(|it| if let Item::Const(c) = it { Some(c) } else { None }) {
         if c.comptime && let Some((_, v)) = overrides.iter().find(|(n, _)| n == &c.name.name) {
-            let integer = matches!(&c.ty, Some(TyExpr::Name(n)) if n.name == "u32" || n.name == "i32");
-            let bad_u = matches!(&c.ty, Some(TyExpr::Name(n)) if n.name == "u32") && !(0.0..=u32::MAX as f64).contains(v);
-            let bad_i = matches!(&c.ty, Some(TyExpr::Name(n)) if n.name == "i32") && !(i32::MIN as f64..=i32::MAX as f64).contains(v);
-            if !v.is_finite() || integer && (v.fract() != 0. || bad_u || bad_i) {
-                return Err(Diag::new(Code::E602, c.name.span, "invalid parameter override", "supply a finite value in the parameter type's domain"));
-            }
-            c.value.kind = ExprKind::Num { value: *v, float: !integer, text: v.to_string(), suffix: NumSuffix::None };
+            let ty_name = if let Some(TyExpr::Name(n)) = &c.ty { n.name.as_str() } else { "" };
+            let bad = !v.is_finite() || matches!(ty_name, "u32" | "i32") && (v.fract() != 0.
+                || ty_name == "u32" && !(0.0..=u32::MAX as f64).contains(v)
+                || ty_name == "i32" && !(i32::MIN as f64..=i32::MAX as f64).contains(v));
+            if bad { return fail(Code::E602, c.name.span, "invalid parameter override", "supply a finite value in the parameter type's domain"); }
+            c.value.kind = ExprKind::Num { value: *v, float: !matches!(ty_name, "u32" | "i32"), text: v.to_string(), suffix: NumSuffix::None };
         }
     }
     Ok(())
@@ -86,7 +83,7 @@ fn apply_overrides(modules: &mut [Module], overrides: &[(String, f64)]) -> Res<(
 fn check_scene(p: &Prog<'_>, types: &[Ty], overrides: &[(String, f64)], pending: Option<Span>) -> Res<()> {
     for (name, _) in overrides {
         if !p.consts.get(name.as_str()).is_some_and(|c| c.comptime) {
-            return Err(Diag::new(Code::E011, Span::NONE, format!("`--set {name}`: no scene parameter with this name"), "override a declared `param`"));
+            return fail(Code::E011, Span::NONE, format!("`--set {name}`: no scene parameter with this name"), "override a declared `param`");
         }
     }
     for c in p.consts.values() {
@@ -99,9 +96,6 @@ fn check_scene(p: &Prog<'_>, types: &[Ty], overrides: &[(String, f64)], pending:
             ev.validate_range(&c.name, range, x, c.value.span)?;
         }
     }
-    if let Some(span) = pending {
-        return Err(Diag::new(Code::E405, span, "Phase 4 lowering is pending for this checked program",
-            "use the typed front end to inspect the Phase 4 contract"));
-    }
+    if let Some(span) = pending { return fail(Code::E405, span, "Phase 4 lowering is pending for this checked program", "use the typed front end to inspect the Phase 4 contract"); }
     loft_eval::refine::check(p, types, overrides)
 }
