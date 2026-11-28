@@ -1,5 +1,5 @@
-use crate::track::{Mat4, Pose, UP, Vec3, WHEELS, add, affine, cross, dot, mul, point, scale, sub, unit};
-use loft_gltf::{AlphaMode, PbrScene, PbrTexture, load_pbr};
+use crate::track::{Mat4, Pose, UP, Vec3, WHEELS, affine, cross, dot, mul, point, scale, sub, unit};
+use loft_gltf::{AlphaMode, PackedDraw, PbrScene, PbrScenePack, load_pbr};
 use loft_runner::{ray_query as ray, readback};
 use std::{fs, io::Write, path::Path, process::{Command, Stdio}, str::FromStr, time::Instant};
 use wgpu::{self as gpu, util::DeviceExt};
@@ -9,7 +9,6 @@ const DEPTH: gpu::TextureFormat = gpu::TextureFormat::Depth32Float;
 const PNG: gpu::TextureFormat = gpu::TextureFormat::Rgba8Unorm;
 const SHADOW: u32 = 2048;
 const FRAME_BYTES: u64 = 352;
-const DRAW_BYTES: u64 = 192;
 const SUN: Vec3 = [-0.47, 0.76, 0.44];
 
 #[derive(Clone, Copy)]
@@ -41,39 +40,64 @@ impl Camera {
     }
 }
 
-struct Geometry {
-    vertices: gpu::Buffer,
-    indices: gpu::Buffer,
-    count: u32,
-    blas: Option<ray::TriangleBlas>,
-}
+struct Wheel { index: usize, name: String, rest: Mat4, pivot: Vec3 }
 
-#[derive(Clone, Copy)]
-enum Part { Track, Chassis, Wheel { index: usize, pivot: Vec3 } }
-struct Draw {
-    geometry: usize,
-    node: Mat4,
-    part: Part,
-    center: Vec3,
-    glass: bool,
-    material: [[f32; 4]; 3],
-    albedo: [u32; 4],
+struct RayScene {
+    blases: Vec<ray::TriangleBlas>,
+    draws: Vec<(usize, usize)>,
+    tlas: gpu::Tlas,
 }
-impl Draw {
-    fn model(&self, car: Pose) -> Mat4 {
-        match self.part {
-            Part::Track => self.node,
-            Part::Chassis => mul(car.chassis(), self.node),
-            Part::Wheel { index, pivot } => mul(mul(car.chassis(), car.wheel(index, pivot)), self.node),
+impl RayScene {
+    fn build(device: &gpu::Device, queue: &gpu::Queue, scenes: &[PbrScene], pack: &PbrScenePack) -> Result<Option<Self>, String> {
+        if !device.features().contains(gpu::Features::EXPERIMENTAL_RAY_QUERY) { return Ok(None); }
+        let (mut blases, mut draws, mut draw) = (Vec::new(), Vec::new(), 0);
+        for scene in scenes {
+            let mut cached: Vec<Vec<Option<usize>>> = scene.meshes.iter().map(|m| vec![None; m.primitives.len()]).collect();
+            for node in &scene.nodes {
+                let Some(mi) = node.mesh else { continue };
+                let mesh = &scene.meshes[mi];
+                for (pi, prim) in mesh.primitives.iter().enumerate() {
+                    let mat = &scene.materials[prim.material];
+                    if prim.indices.is_empty()
+                        || (mat.alpha_mode == AlphaMode::Mask && mat.base_color[3] < mat.alpha_cutoff)
+                    {
+                        continue;
+                    }
+                    if !pack.is_transparent(draw) && ray::has_triangle_capacity(device, prim.vertices.len(), prim.indices.len()) {
+                        let id = if let Some(id) = cached[mi][pi] {
+                            id
+                        } else {
+                            let blas = ray::build_triangle_blas(device, queue, ray::TriangleMeshInput {
+                                positions: &prim.positions(), indices: &prim.indices,
+                            }).map_err(|e| format!("{} BLAS: {e:?}", mesh.name))?;
+                            blases.push(blas);
+                            *cached[mi][pi].insert(blases.len() - 1)
+                        };
+                        draws.push((draw, id));
+                    }
+                    draw += 1;
+                }
+            }
         }
+        debug_assert_eq!(draw, pack.draws.len());
+        if draws.is_empty() || draws.len() > device.limits().max_tlas_instance_count as usize {
+            return Ok(None);
+        }
+        let tlas = ray::create_dynamic_tlas(device, draws.len() as u32).map_err(|e| format!("TLAS: {e:?}"))?;
+        Ok(Some(Self { blases, draws, tlas }))
+    }
+
+    fn update(&mut self, device: &gpu::Device, enc: &mut gpu::CommandEncoder, draws: &[PackedDraw]) -> Result<(), String> {
+        let instances: Vec<_> = self.draws.iter().map(|&(draw_idx, blas_idx)| {
+            let model = draws[draw_idx].model;
+            let transform = std::array::from_fn(|j| model[j % 4][j / 4]);
+            ray::TlasInstanceDesc { blas: &self.blases[blas_idx].blas, transform, custom_data: 0, mask: 0xff }
+        }).collect();
+        ray::update_tlas(device, enc, &mut self.tlas, &instances).map_err(|e| format!("TLAS: {e:?}"))
     }
 }
 
-struct Raster {
-    pipeline: gpu::RenderPipeline,
-    storage: gpu::BindGroup,
-    textures: Option<gpu::BindGroup>,
-}
+struct Raster { pipeline: gpu::RenderPipeline, storage: gpu::BindGroup, textures: Option<gpu::BindGroup> }
 impl Raster {
     fn record(
         &self, encoder: &mut gpu::CommandEncoder, colors: &[&gpu::TextureView],
@@ -98,16 +122,9 @@ impl Raster {
     }
 }
 
-pub struct FrameTiming {
-    pub wall_ms: f64,
-    pub gpu_ms: Option<f64>,
-}
+pub struct FrameTiming { pub wall_ms: f64, pub gpu_ms: Option<f64> }
 
-struct Timestamps {
-    queries: gpu::QuerySet,
-    resolve: gpu::Buffer,
-    read: gpu::Buffer,
-}
+struct Timestamps { queries: gpu::QuerySet, resolve: gpu::Buffer, read: gpu::Buffer }
 
 pub struct Renderer {
     pub adapter: String,
@@ -117,38 +134,54 @@ pub struct Renderer {
     size: [u32; 2],
     frame: gpu::Buffer,
     rows: gpu::Buffer,
-    gbuffer: [gpu::TextureView; 4],
+    // 0..4 G-buffer, 4 opaque, 5 HDR composite, 6 temporal history.
+    hdr: [gpu::TextureView; 7],
     depth: gpu::TextureView,
     shadow: gpu::TextureView,
-    opaque: gpu::TextureView,
-    hdr: gpu::TextureView,
-    history: gpu::TextureView,
     output: gpu::Texture,
     output_view: gpu::TextureView,
-    geometry: Vec<Geometry>,
-    draws: Vec<Draw>,
+    pack: PbrScenePack,
+    wheels: Vec<Wheel>,
+    ray: Option<RayScene>,
     rasters: [Raster; 6],
     save: (gpu::ComputePipeline, gpu::BindGroup, gpu::BindGroup),
-    tlas: Option<gpu::Tlas>,
-    previous: Option<(Pose, Mat4, u32)>,
+    previous: Option<(Mat4, u32)>,
 }
 
 impl Renderer {
     pub fn new(assets: &Path, car_glb: &Path, size: [u32; 2]) -> Result<Self, String> {
         let scenes = [load_track(&assets.join("vir_track.glb"))?, load_pbr(car_glb)?];
+        let mut pack = PbrScenePack::pack(&scenes)?;
+        // Bit 0: wet road detail; bit 2: asphalt ribbon rubber line; bit 3: terrain/grass detail.
+        pack.set_material_flags(|name| {
+            let lc = name.to_ascii_lowercase();
+            if lc.contains("asphalt") { 1 | 4 }
+            else if lc.contains("paved") { 1 }
+            else if lc.contains("terrain") || lc.contains("grass") { 8 }
+            else { 0 }
+        });
+        for (_, indices) in pack.named_nodes.range((1, String::new())..) {
+            for &idx in indices { pack.draws[idx].emissive_flags[3] = 0.0; }
+        }
+        let wheels: Vec<_> = scenes[1].nodes.iter().filter_map(|node| {
+            let mesh = scenes[1].meshes[node.mesh?].name.as_str();
+            let index = WHEELS.iter().position(|&w| w == node.name.as_str() || w == mesh)?;
+            let rest = std::array::from_fn(|i| std::array::from_fn(|j| node.transform[i * 4 + j]));
+            Some(Wheel { index, name: node.name.clone(), rest, pivot: point(rest, [0.; 3]) })
+        }).collect();
+
         let loft_native::Gpu { device, queue, adapter, .. } = loft_native::gpu()?;
-        let timestamps = device.features().contains(gpu::Features::TIMESTAMP_QUERY).then(|| Timestamps {
-            queries: device.create_query_set(&gpu::QuerySetDescriptor {
-                label: Some("frame timestamps"), ty: gpu::QueryType::Timestamp, count: 2,
-            }),
-            resolve: device.create_buffer(&gpu::BufferDescriptor {
-                label: Some("timestamp resolve"), size: 16, mapped_at_creation: false,
-                usage: gpu::BufferUsages::QUERY_RESOLVE | gpu::BufferUsages::COPY_SRC,
-            }),
-            read: device.create_buffer(&gpu::BufferDescriptor {
-                label: Some("timestamp readback"), size: 16, mapped_at_creation: false,
-                usage: gpu::BufferUsages::MAP_READ | gpu::BufferUsages::COPY_DST,
-            }),
+        let timestamps = device.features().contains(gpu::Features::TIMESTAMP_QUERY).then(|| {
+            let buf = |label, usage| device.create_buffer(&gpu::BufferDescriptor {
+                label: Some(label), size: 16, mapped_at_creation: false, usage,
+            });
+            Timestamps {
+                queries: device.create_query_set(&gpu::QuerySetDescriptor {
+                    label: Some("frame timestamps"), ty: gpu::QueryType::Timestamp, count: 2,
+                }),
+                resolve: buf("timestamp resolve", gpu::BufferUsages::QUERY_RESOLVE | gpu::BufferUsages::COPY_SRC),
+                read: buf("timestamp readback", gpu::BufferUsages::MAP_READ | gpu::BufferUsages::COPY_DST),
+            }
         });
         let limits = device.limits();
         let [w, h] = size.map(u64::from);
@@ -158,50 +191,45 @@ impl Renderer {
         {
             return Err(format!("render size {}x{} exceeds device limits", size[0], size[1]));
         }
-        let scope = device.push_error_scope(gpu::ErrorFilter::Validation);
-        let mut geometry = Vec::new();
-        let mut draws = Vec::new();
-        // The shared WGSL uses packed RGBA8 storage texels for both indexed and pulled vertices.
-        let mut texels = vec![255; 4];
-        for (scene, is_car) in scenes.iter().zip([false, true]) {
-            upload(&device, &queue, scene, is_car, &mut geometry, &mut draws, &mut texels)?;
-        }
-        if draws.is_empty() || DRAW_BYTES * draws.len() as u64 > limits.max_storage_buffer_binding_size
-            || texels.len() as u64 > limits.max_storage_buffer_binding_size
+        let (vertices_bytes, corners_bytes, texels_bytes) =
+            (pack.vertices_bytes(), pack.corners_bytes(), pack.texels_bytes());
+        let draws_bytes = (pack.draws.len() as u64).checked_mul(size_of::<PackedDraw>() as u64).unwrap_or(u64::MAX);
+        if pack.draws.is_empty()
+            || [vertices_bytes.len() as u64, corners_bytes.len() as u64, texels_bytes.len() as u64, draws_bytes]
+                .into_iter().any(|n| n > limits.max_storage_buffer_binding_size)
         {
             return Err("empty scene or assets exceed the device's storage binding size".into());
         }
-        let ray_count = draws.iter().filter(|draw| geometry[draw.geometry].blas.is_some()).count();
-        let tlas = if ray_count != 0 && ray_count <= limits.max_tlas_instance_count as usize {
-            Some(ray::create_dynamic_tlas(&device, ray_count as u32).map_err(|e| format!("TLAS: {e:?}"))?)
-        } else { None };
-        eprintln!("{adapter}, {} indexed draws, {} TLAS instances",
-            draws.len(), if tlas.is_some() { ray_count } else { 0 });
+
+        let scope = device.push_error_scope(gpu::ErrorFilter::Validation);
+        let ray = RayScene::build(&device, &queue, &scenes, &pack)?;
+        eprintln!("{adapter}, {} draws, {} TLAS instances",
+            pack.draws.len(), ray.as_ref().map_or(0, |r| r.draws.len()));
 
         let storage = |label, size| device.create_buffer(&gpu::BufferDescriptor {
             label: Some(label), size, mapped_at_creation: false,
             usage: gpu::BufferUsages::STORAGE | gpu::BufferUsages::COPY_DST,
         });
-        let frame = storage("PbrFrame", FRAME_BYTES);
-        let rows = storage("PbrDraws", DRAW_BYTES * draws.len() as u64);
-        let cache = storage("PbrHistory", history_bytes);
-        let atlas = buffer(&device, &texels, gpu::BufferUsages::STORAGE);
+        let (frame, rows, cache) = (storage("PbrFrame", FRAME_BYTES), storage("PbrDraws", draws_bytes), storage("PbrHistory", history_bytes));
+        let vertices = buffer(&device, &vertices_bytes, gpu::BufferUsages::STORAGE);
+        let corners = buffer(&device, &corners_bytes, gpu::BufferUsages::STORAGE);
+        let atlas = buffer(&device, &texels_bytes, gpu::BufferUsages::STORAGE);
         let view = |size, format| target(&device, size, format, gpu::TextureUsages::TEXTURE_BINDING)
             .create_view(&Default::default());
-        let gbuffer = std::array::from_fn(|_| view(size, HDR));
+        let hdr = std::array::from_fn(|_| view(size, HDR));
         let (depth, shadow) = (view(size, DEPTH), view([SHADOW; 2], DEPTH));
-        let (opaque, hdr, history) = (view(size, HDR), view(size, HDR), view(size, HDR));
         let output = target(&device, size, PNG, gpu::TextureUsages::COPY_SRC);
         let output_view = output.create_view(&Default::default());
 
-        let shader = |source: &'static str| device.create_shader_module(gpu::ShaderModuleDescriptor {
+        let [gbuffer_shader, shadow_shader, resolve_shader, glass_shader, taa_shader] = [
+            include_str!("../../../stdlib/render/pbr_gbuffer.wgsl"),
+            include_str!("../../../stdlib/render/pbr_shadow_csm.wgsl"),
+            include_str!("../../../stdlib/render/pbr_reflect_resolve.wgsl"),
+            include_str!("../../../stdlib/render/pbr_glass_forward.wgsl"),
+            include_str!("../../../stdlib/render/pbr_taa_tonemap.wgsl"),
+        ].map(|source| device.create_shader_module(gpu::ShaderModuleDescriptor {
             label: None, source: gpu::ShaderSource::Wgsl(source.into()),
-        });
-        let gbuffer_shader = shader(include_str!("../../../stdlib/render/pbr_gbuffer.wgsl"));
-        let shadow_shader = shader(include_str!("../../../stdlib/render/pbr_shadow_csm.wgsl"));
-        let resolve_shader = shader(include_str!("../../../stdlib/render/pbr_reflect_resolve.wgsl"));
-        let glass_shader = shader(include_str!("../../../stdlib/render/pbr_glass_forward.wgsl"));
-        let taa_shader = shader(include_str!("../../../stdlib/render/pbr_taa_tonemap.wgsl"));
+        }));
 
         let raster = |module: &gpu::ShaderModule, fragment: &str, formats: &[gpu::TextureFormat], mesh,
                       bindings: &[(u32, gpu::BindingResource<'_>)], samples: &[(u32, &gpu::TextureView)]| {
@@ -210,33 +238,33 @@ impl Renderer {
             let textures = (!samples.is_empty()).then(|| texture_group(&device, pipeline.get_bind_group_layout(3), samples));
             Raster { pipeline, storage, textures }
         };
-        let frame_binding = (0, frame.as_entire_binding());
-        let draw_binding = (1, rows.as_entire_binding());
-        let history_binding = (1, cache.as_entire_binding());
+        let mesh = [
+            (0, frame.as_entire_binding()), (1, rows.as_entire_binding()),
+            (2, vertices.as_entire_binding()), (3, corners.as_entire_binding()), (4, atlas.as_entire_binding()),
+        ];
+        let history_pair = [mesh[0].clone(), (1, cache.as_entire_binding())];
         let rasters = [
-            raster(&gbuffer_shader, "fs_gbuffer", &[HDR; 4], Some(true),
-                &[frame_binding.clone(), draw_binding.clone(), (4, atlas.as_entire_binding())], &[]),
-            raster(&shadow_shader, "", &[], Some(true), &[frame_binding.clone(), draw_binding.clone()], &[]),
-            raster(&resolve_shader, "fs_resolve", &[HDR; 2], None, std::slice::from_ref(&frame_binding),
-                &[(0, &gbuffer[0]), (1, &gbuffer[1]), (2, &gbuffer[2]), (3, &gbuffer[3]), (4, &depth), (5, &shadow)]),
-            raster(&glass_shader, "fs_glass", &[HDR], Some(false), &[frame_binding.clone(), draw_binding],
-                &[(0, &depth), (1, &opaque)]),
-            raster(&taa_shader, "fs_temporal", &[HDR], None, &[frame_binding.clone(), history_binding.clone()],
-                &[(0, &hdr), (1, &gbuffer[3]), (2, &depth)]),
-            raster(&taa_shader, "fs_tonemap", &[PNG], None, std::slice::from_ref(&frame_binding), &[(3, &history)]),
+            raster(&gbuffer_shader, "fs_gbuffer", &[HDR; 4], Some(true), &mesh, &[]),
+            raster(&shadow_shader, "", &[], Some(true), &mesh[..4], &[]),
+            raster(&resolve_shader, "fs_resolve", &[HDR; 2], None, &mesh[..1],
+                &[(0, &hdr[0]), (1, &hdr[1]), (2, &hdr[2]), (3, &hdr[3]), (4, &depth), (5, &shadow)]),
+            raster(&glass_shader, "fs_glass", &[HDR], Some(false), &mesh[..4], &[(0, &depth), (1, &hdr[4])]),
+            raster(&taa_shader, "fs_temporal", &[HDR], None, &history_pair,
+                &[(0, &hdr[5]), (1, &hdr[3]), (2, &depth)]),
+            raster(&taa_shader, "fs_tonemap", &[PNG], None, &mesh[..1], &[(3, &hdr[6])]),
         ];
         let compute = device.create_compute_pipeline(&gpu::ComputePipelineDescriptor {
             label: Some("save_history"), module: &taa_shader, entry_point: Some("save_history"),
             layout: None, compilation_options: Default::default(), cache: None,
         });
-        let save_storage = group(&device, compute.get_bind_group_layout(1), &[frame_binding, history_binding]);
-        let save_texture = texture_group(&device, compute.get_bind_group_layout(3), &[(3, &history)]);
+        let save_storage = group(&device, compute.get_bind_group_layout(1), &history_pair);
+        let save_texture = texture_group(&device, compute.get_bind_group_layout(3), &[(3, &hdr[6])]);
         if let Some(error) = pollster::block_on(scope.pop()) { return Err(error.to_string()); }
         // Finish asset uploads and BLAS builds before any measured frame, even with zero warmup.
         device.poll(gpu::PollType::wait_indefinitely()).map_err(|e| format!("GPU upload wait: {e}"))?;
         Ok(Self {
-            adapter, timestamps, device, queue, size, frame, rows, gbuffer, depth, shadow, opaque, hdr, history, output, output_view,
-            geometry, draws, rasters, save: (compute, save_storage, save_texture), tlas, previous: None,
+            adapter, timestamps, device, queue, size, frame, rows, hdr, depth, shadow, output, output_view,
+            pack, wheels, ray, rasters, save: (compute, save_storage, save_texture), previous: None,
         })
     }
 
@@ -244,7 +272,7 @@ impl Renderer {
         let started = Instant::now();
         let (eye, forward, fov) = camera.view(anchor, car);
         let (vp, inverse) = view_projection(eye, forward, fov, self.size, i);
-        let (previous_car, previous_vp, previous_i) = self.previous.unwrap_or((car, vp, i));
+        let (previous_vp, previous_i) = self.previous.unwrap_or((vp, i));
         let half = match camera {
             Camera::Chase | Camera::Hood | Camera::FrontThreeQuarter => 24.,
             Camera::Trackside | Camera::OakTree => 45.,
@@ -258,26 +286,25 @@ impl Renderer {
             [0.27, 0.45, 0.78, 1.18], [0.65, 0.69, 0.74, 0.],
         ].as_flattened());
         append_floats(&mut frame, light.as_flattened());
-        // Indexed draws have no corner ranges. The constant nonzero epoch keeps history across frames.
-        // Bit 0 remains the sRGB attachment flag. Bit 1 opts into the eight-sample jitter
-        // contract; bits 2..4 and 5..7 hold current/previous indices. Legacy hosts use zero.
+        // Bit 0: sRGB attachment flag; bit 1: eight-sample jitter; bits 2..4 / 5..7: current/prev indices.
         let jitter_flags = 2 | ((i % 8) << 2) | ((previous_i % 8) << 5);
-        frame.extend([0_u32, 0, 1, jitter_flags].into_iter().flat_map(u32::to_le_bytes));
+        frame.extend([self.pack.opaque_corner_end, self.pack.glass_corner_end, 1, jitter_flags]
+            .into_iter().flat_map(u32::to_le_bytes));
         self.queue.write_buffer(&self.frame, 0, &frame);
 
-        let models: Vec<_> = self.draws.iter().map(|draw| draw.model(car)).collect();
-        let mut rows = Vec::with_capacity(DRAW_BYTES as usize * self.draws.len());
-        for (draw, model) in self.draws.iter().zip(&models) {
-            append_floats(&mut rows, model.as_flattened());
-            append_floats(&mut rows, draw.model(previous_car).as_flattened());
-            append_floats(&mut rows, draw.material.as_flattened());
-            rows.extend(draw.albedo.into_iter().flat_map(u32::to_le_bytes));
+        if self.previous.is_some() { self.pack.begin_frame(); }
+        let car_model = car.chassis();
+        self.pack.set_scene_transform(1, car_model);
+        for wheel in &self.wheels {
+            let wheel_model = mul(mul(car_model, car.wheel(wheel.index, wheel.pivot)), wheel.rest);
+            self.pack.set_node_transform(1, &wheel.name, wheel_model);
         }
-        self.queue.write_buffer(&self.rows, 0, &rows);
+        if self.previous.is_none() { self.pack.begin_frame(); }
+        self.queue.write_buffer(&self.rows, 0, &self.pack.draws_bytes());
+
         let mut enc = self.device.create_command_encoder(&Default::default());
         if let Some(stamps) = &self.timestamps {
-            // Pass-boundary writes need only TIMESTAMP_QUERY, including on Metal/WebGPU.
-            // Start before TLAS work so its cost is included in the GPU frame interval.
+            // Pass-boundary writes need only TIMESTAMP_QUERY; start before TLAS so its cost is measured.
             drop(enc.begin_compute_pass(&gpu::ComputePassDescriptor {
                 label: Some("frame start"),
                 timestamp_writes: Some(gpu::ComputePassTimestampWrites {
@@ -286,32 +313,19 @@ impl Renderer {
                 }),
             }));
         }
-        if let Some(tlas) = &mut self.tlas {
-            let instances: Vec<_> = self.draws.iter().zip(&models).filter_map(|(draw, model)| {
-                let blas = &self.geometry[draw.geometry].blas.as_ref()?.blas;
-                let transform = std::array::from_fn(|j| model[j % 4][j / 4]);
-                Some(ray::TlasInstanceDesc { blas, transform, custom_data: 0, mask: 0xff })
-            }).collect();
-            ray::update_tlas(&self.device, &mut enc, tlas, &instances).map_err(|e| format!("TLAS: {e:?}"))?;
-        }
-        let opaque = |pass: &mut gpu::RenderPass<'_>| {
-            for (index, draw) in self.draws.iter().enumerate().filter(|(_, draw)| !draw.glass) {
-                self.indexed(pass, index, draw);
-            }
-        };
+        if let Some(ray) = &mut self.ray { ray.update(&self.device, &mut enc, &self.pack.draws)?; }
+        let (opaque_end, glass_end) = (self.pack.opaque_corner_end, self.pack.glass_corner_end);
+        let opaque = |pass: &mut gpu::RenderPass<'_>| if opaque_end > 0 { pass.draw(0..opaque_end, 0..1); };
         let [gbuffer, shadow, resolve, glass, temporal, tonemap] = &self.rasters;
-        gbuffer.record(&mut enc, &self.gbuffer.each_ref(), Some(depth(&self.depth, true)), false, None, opaque);
+        let gbuffer_views = [&self.hdr[0], &self.hdr[1], &self.hdr[2], &self.hdr[3]];
+        gbuffer.record(&mut enc, &gbuffer_views, Some(depth(&self.depth, true)), false, None, opaque);
         shadow.record(&mut enc, &[], Some(depth(&self.shadow, true)), false, None, opaque);
-        resolve.record(&mut enc, &[&self.opaque, &self.hdr], None, false, None, screen);
-        let mut transparent: Vec<_> = self.draws.iter().zip(&models).enumerate()
-            .filter(|(_, (draw, _))| draw.glass)
-            .map(|(index, (draw, model))| (index, dot(sub(point(*model, draw.center), eye), forward)))
-            .collect();
-        transparent.sort_by(|a, b| b.1.total_cmp(&a.1));
-        glass.record(&mut enc, &[&self.hdr], Some(depth(&self.depth, false)), true, None, |pass| {
-            for &(index, _) in &transparent { self.indexed(pass, index, &self.draws[index]); }
-        });
-        temporal.record(&mut enc, &[&self.history], None, false, None, screen);
+        resolve.record(&mut enc, &[&self.hdr[4], &self.hdr[5]], None, false, None, screen);
+        if opaque_end < glass_end {
+            glass.record(&mut enc, &[&self.hdr[5]], Some(depth(&self.depth, false)), true, None,
+                |pass| pass.draw(opaque_end..glass_end, 0..1));
+        }
+        temporal.record(&mut enc, &[&self.hdr[6]], None, false, None, screen);
         {
             let (pipeline, storage, texture) = &self.save;
             let mut pass = enc.begin_compute_pass(&Default::default());
@@ -329,15 +343,11 @@ impl Renderer {
             enc.resolve_query_set(&stamps.queries, 0..2, &stamps.resolve, 0);
             enc.copy_buffer_to_buffer(&stamps.resolve, 0, &stamps.read, 0, Some(16));
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
-            enc.map_buffer_on_submit(&stamps.read, gpu::MapMode::Read, .., move |result| {
-                let _ = tx.send(result);
-            });
+            enc.map_buffer_on_submit(&stamps.read, gpu::MapMode::Read, .., move |result| { let _ = tx.send(result); });
             rx
         });
         self.queue.submit([enc.finish()]);
         self.device.poll(gpu::PollType::wait_indefinitely()).map_err(|e| format!("GPU frame wait: {e}"))?;
-        // Wall time includes CPU encoding, uploads, submission, GPU work and timestamp copy/wait;
-        // it excludes pixel readback, image/video encoding and reporting.
         let wall_ms = started.elapsed().as_secs_f64() * 1000.;
         let gpu_ms = self.timestamps.as_ref().zip(mapped).map(|(stamps, rx)| {
             rx.recv().map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
@@ -349,22 +359,13 @@ impl Renderer {
             if end <= begin { return Err("GPU timestamps did not advance".to_string()); }
             Ok((end - begin) as f64 * f64::from(self.queue.get_timestamp_period()) / 1e6)
         }).transpose()?;
-        self.previous = Some((car, vp, i));
+        self.previous = Some((vp, i));
         Ok(FrameTiming { wall_ms, gpu_ms })
     }
 
-    fn indexed(&self, pass: &mut gpu::RenderPass<'_>, index: usize, draw: &Draw) {
-        let mesh = &self.geometry[draw.geometry];
-        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-        pass.set_index_buffer(mesh.indices.slice(..), gpu::IndexFormat::Uint32);
-        pass.draw_indexed(0..mesh.count, 0, index as u32..index as u32 + 1);
-    }
-
     pub fn counts(&self) -> (u64, usize, usize) {
-        let triangles = self.draws.iter().map(|draw| u64::from(self.geometry[draw.geometry].count / 3)).sum();
-        let instances = self.tlas.as_ref().map_or(0, |_| self.draws.iter()
-            .filter(|draw| self.geometry[draw.geometry].blas.is_some()).count());
-        (triangles, self.draws.len(), instances)
+        (u64::from(self.pack.glass_corner_end / 3), self.pack.draws.len(),
+            self.ray.as_ref().map_or(0, |r| r.draws.len()))
     }
 
     pub fn pixels(&self) -> Result<Vec<u8>, String> {
@@ -375,10 +376,7 @@ impl Renderer {
 // VGIN terrain GLBs use JPEG; the shared importer currently decodes embedded PNG.
 fn load_track(path: &Path) -> Result<PbrScene, String> {
     use serde_json::{Value, json};
-    let original = match load_pbr(path) {
-        Ok(scene) => return Ok(scene),
-        Err(error) => error,
-    };
+    let original = match load_pbr(path) { Ok(scene) => return Ok(scene), Err(error) => error };
     let bytes = fs::read(path).map_err(|_| original.clone())?;
     let chunk = |offset: usize, tag: &[u8; 4]| {
         let header = bytes.get(offset..offset.checked_add(8)?)?;
@@ -408,8 +406,7 @@ fn load_track(path: &Path) -> Result<PbrScene, String> {
     }
     if bin.len() == source.len() { return Err(original); }
     gltf["images"] = images;
-    let buffer = gltf["buffers"].get_mut(0).ok_or("missing GLB binary buffer")?;
-    buffer["byteLength"] = json!(bin.len());
+    gltf["buffers"].get_mut(0).ok_or("missing GLB binary buffer")?["byteLength"] = json!(bin.len());
     let json = serde_json::to_vec(&gltf).map_err(|e| e.to_string())?;
     let glb = loft_gltf::write_glb(&json, &bin)?;
     loft_gltf::load_pbr_bytes(&glb, path.parent()).map_err(|e| format!("{}: {e}", path.display()))
@@ -422,7 +419,7 @@ fn jpeg_png(jpeg: &[u8]) -> Result<Vec<u8>, String> {
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
         .spawn().map_err(|e| format!("ffmpeg: {e}"))?;
     let mut input = child.stdin.take().expect("piped stdin");
-    // Drain the PNG output concurrently so neither side can fill its pipe and block the other.
+    // Drain PNG output concurrently so neither side can fill its pipe and block the other.
     let output = std::thread::scope(|scope| {
         let _writer = scope.spawn(move || input.write_all(jpeg));
         child.wait_with_output()
@@ -433,105 +430,10 @@ fn jpeg_png(jpeg: &[u8]) -> Result<Vec<u8>, String> {
     Ok(output.stdout)
 }
 
-fn upload(
-    device: &gpu::Device, queue: &gpu::Queue, scene: &PbrScene, is_car: bool,
-    geometry: &mut Vec<Geometry>, draws: &mut Vec<Draw>, texels: &mut Vec<u8>,
-) -> Result<(), String> {
-    let images: Vec<_> = scene.textures.iter().map(|image| pack_image(texels, image)).collect();
-    for (mesh_index, mesh) in scene.meshes.iter().enumerate() {
-        let nodes: Vec<_> = scene.nodes.iter().filter(|node| node.mesh == Some(mesh_index)).collect();
-        if nodes.is_empty() { continue; }
-        for primitive in &mesh.primitives {
-            let mat = &scene.materials[primitive.material];
-            let glass = mat.transmission > 0. || match mat.alpha_mode {
-                AlphaMode::Opaque | AlphaMode::Mask => false,
-                AlphaMode::Blend => true,
-            };
-            if matches!(mat.alpha_mode, AlphaMode::Mask) && mat.base_color[3] < mat.alpha_cutoff { continue; }
-            let count = u32::try_from(primitive.indices.len()).map_err(|_| "too many indices")?;
-            let blas = if !glass && ray::has_triangle_capacity(device, primitive.vertices.len(), primitive.indices.len()) {
-                Some(ray::build_triangle_blas(device, queue, ray::TriangleMeshInput {
-                    positions: &primitive.positions(), indices: &primitive.indices,
-                }).map_err(|e| format!("{} BLAS: {e:?}", mesh.name))?)
-            } else { None };
-            let index_bytes: Vec<_> = primitive.indices.iter().copied().flat_map(u32::to_le_bytes).collect();
-            let id = geometry.len();
-            geometry.push(Geometry {
-                vertices: buffer(device, &primitive.vertex_bytes(), gpu::BufferUsages::VERTEX),
-                indices: buffer(device, &index_bytes, gpu::BufferUsages::INDEX), count, blas,
-            });
-            let name_lc = mat.name.to_ascii_lowercase();
-            let asphalt = !is_car && (name_lc.contains("asphalt") || name_lc.contains("paved"));
-            let terrain = !is_car && (name_lc.contains("terrain") || name_lc.contains("grass"));
-            let flags = if asphalt { 1 | if name_lc.contains("asphalt") { 4 } else { 0 } }
-                else if terrain { 8 } else { 0 };
-            let material = [mat.base_color, [mat.roughness, mat.metallic, mat.clearcoat, mat.clearcoat_roughness],
-                [mat.emissive[0], mat.emissive[1], mat.emissive[2], flags as f32]];
-            let albedo = mat.base_color_tex.map_or([0, 1, 1, 1], |i| images[i]);
-            for node in &nodes {
-                let node_matrix = std::array::from_fn(|i| std::array::from_fn(|j| node.transform[i * 4 + j]));
-                let wheel = WHEELS.iter().position(|&name| name == node.name.as_str() || name == mesh.name.as_str());
-                let part = if !is_car { Part::Track } else if let Some(index) = wheel {
-                    Part::Wheel { index, pivot: point(node_matrix, [0.; 3]) }
-                } else { Part::Chassis };
-                draws.push(Draw {
-                    geometry: id, node: node_matrix, part, glass, albedo, material,
-                    center: scale(add(primitive.lo, primitive.hi), 0.5),
-                });
-            }
-        }
-    }
-    Ok(())
-}
-
-fn pack_image(atlas: &mut Vec<u8>, image: &PbrTexture) -> [u32; 4] {
-    let mut start = atlas.len();
-    let base = (start / 4) as u32;
-    atlas.extend_from_slice(&image.rgba8);
-    let linear: [f32; 256] = std::array::from_fn(|i| {
-        let s = i as f32 / 255.;
-        if s <= 0.04045 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
-    });
-    let (mut w, mut h, mut levels) = (image.width as usize, image.height as usize, 1);
-    while w > 1 || h > 1 {
-        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
-        let mut mip = Vec::with_capacity(nw * nh * 4);
-        for y in 0..nh {
-            for x in 0..nw {
-                let (x0, x1, y0, y1) = (x * w / nw, (x + 1) * w / nw, y * h / nh, (y + 1) * h / nh);
-                let n = ((x1 - x0) * (y1 - y0)) as f32;
-                let mut sum = [0.; 4];
-                for sy in y0..y1 {
-                    for sx in x0..x1 {
-                        let pixel = start + 4 * (sy * w + sx);
-                        for c in 0..4 {
-                            let s = atlas[pixel + c];
-                            sum[c] += if c == 3 { f32::from(s) / 255. } else { linear[s as usize] };
-                        }
-                    }
-                }
-                mip.extend(sum.into_iter().enumerate().map(|(c, s)| {
-                    let v = s / n;
-                    let s = if c == 3 { v } else if v <= 0.0031308 { 12.92 * v } else { 1.055 * v.powf(1. / 2.4) - 0.055 };
-                    (255. * s).round() as u8
-                }));
-            }
-        }
-        start = atlas.len();
-        atlas.extend(mip);
-        (w, h, levels) = (nw, nh, levels + 1);
-    }
-    [base, image.width, image.height, levels]
-}
-
 fn pipeline(
     device: &gpu::Device, module: &gpu::ShaderModule, fragment: &str,
     formats: &[gpu::TextureFormat], mesh_depth_write: Option<bool>,
 ) -> gpu::RenderPipeline {
-    let vertex = [Some(gpu::VertexBufferLayout {
-        array_stride: 48, step_mode: gpu::VertexStepMode::Vertex,
-        attributes: &gpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32x4],
-    })];
     let targets: Vec<_> = formats.iter().map(|&format| Some(gpu::ColorTargetState {
         format, write_mask: gpu::ColorWrites::ALL,
         blend: (mesh_depth_write == Some(false)).then_some(gpu::BlendState::ALPHA_BLENDING),
@@ -540,8 +442,8 @@ fn pipeline(
         label: Some(if fragment.is_empty() { "shadow" } else { fragment }),
         layout: None,
         vertex: gpu::VertexState {
-            module, entry_point: Some(if mesh_depth_write.is_some() { "vs_mesh" } else { "vs_screen" }),
-            buffers: if mesh_depth_write.is_some() { &vertex } else { &[] }, compilation_options: Default::default(),
+            module, entry_point: Some(if mesh_depth_write.is_some() { "vs_pull" } else { "vs_screen" }),
+            buffers: &[], compilation_options: Default::default(),
         },
         primitive: gpu::PrimitiveState {
             cull_mode: if mesh_depth_write == Some(false) { None } else { mesh_depth_write.map(|_| gpu::Face::Back) },
@@ -552,9 +454,7 @@ fn pipeline(
             stencil: Default::default(),
             bias: if fragment.is_empty() {
                 gpu::DepthBiasState { constant: 2, slope_scale: 2.0, clamp: 0.0 }
-            } else {
-                Default::default()
-            },
+            } else { Default::default() },
         }),
         multisample: Default::default(), multiview_mask: None, cache: None,
         fragment: (!fragment.is_empty()).then_some(gpu::FragmentState {
