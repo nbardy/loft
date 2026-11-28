@@ -22,3 +22,30 @@ pub fn sun_sky(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
   }
   c
 }
+
+# Deep-crevice sun + sky integrator: crevice-deepening AO curve on diffuse sky patches and
+# Lagarde specular occlusion along the reflection lobe, preserving 1.0 on open surfaces.
+pub fn sun_sky_deep(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  let nv = max(dot(n, v), 0.0)
+  let r = 2.0 * nv * n - v
+  let ao_diff = ao * ao * (1.5 - 0.5 * ao)
+  let nv_ao = nv + ao
+  let spec_ao = clamp(nv_ao * nv_ao - 1.0 + ao, 0.0, 1.0)
+  var c = rgb(0.0)
+  for i in 0..14 {
+    var l = rgb(0.0)
+    var e = rgb(1.0)
+    if i == 1 {
+      l = sun
+      e = sun_color() * shadow
+    }
+    if i >= 2 {
+      l = sky_patch(u32(i - 2))
+      let refl = max(dot(l, r), 0.0)
+      let patch_ao = mix(ao_diff, spec_ao, refl * refl)
+      e = sky_dome(l) * (0.85 * 1.0471976 * patch_ao)
+    }
+    c = c + eval_bsdf(b, n, v, l) * e
+  }
+  c
+}

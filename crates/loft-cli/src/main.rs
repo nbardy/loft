@@ -2,7 +2,7 @@
 //!
 //!   loft check SCENE [--set NAME=VALUE]...      compile and run any scheduled checks at --t (default 0)
 //!   loft show SCENE [MODULE] [--set ...]        print the generated WGSL (every module, or the one named)
-//!   loft still SCENE OUT.png [--t SECONDS] [--set ...]
+//!   loft still SCENE OUT.png [--t SECONDS] [--size WxH] [--aov AOV] [--set ...]
 //!   loft still MODEL.glb [OUT.png | --out OUT.png] [--size WxH]
 //!   loft play SCENE.loft|MODEL.glb [--size WxH] [--frames N] [--headless] [--watch] [--orbit-speed RAD/S] [--fov DEG] [--set K=V]
 //!   loft bench MODEL.glb [--size WxH] [--warmup N] [--frames N]
@@ -122,9 +122,9 @@ fn command(mut args: Vec<String>, set: &[(String, f64)]) -> Result<(), Failure> 
                 return Err(Failure::Usage("still --edit was retired; render the edited scene directly".into()));
             }
             if kind.is_some() { return Err(Failure::Usage("still --kind needs --edit SOURCE".into())); }
+            let size = model_size(&mut args)?;
             let path = scene(&args)?;
             if model_path(&path) {
-                let size = model_size(&mut args)?;
                 let out = flag(&mut args, "--out")?.map(PathBuf::from);
                 exact(&args, 2, if out.is_some() { 2 } else { 3 })?;
                 let out = out.or_else(|| args.get(2).map(PathBuf::from)).unwrap_or_else(|| path.with_extension("png"));
@@ -133,8 +133,9 @@ fn command(mut args: Vec<String>, set: &[(String, f64)]) -> Result<(), Failure> 
                 }
                 return glb::run_still(&path, &out, size, set, time, max_frame);
             }
+            let aov = flag(&mut args, "--aov")?.map_or(Ok(loft_passes::emit::Aov::Beauty), |v| v.parse().map_err(|e: &str| Failure::Usage(e.into())))?;
             exact(&args, 3, 3)?;
-            render::source_still(&path, set, time, Path::new(&args[2]), max_frame)
+            render::source_still(&path, set, time, Path::new(&args[2]), size, aov, max_frame)
         }
         "play" => play::run(args, set),
         "bench" => {

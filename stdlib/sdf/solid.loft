@@ -101,3 +101,20 @@ pub fn bezier_taper[S](p: p3@S, a: p3@S, b: p3@S, c: p3@S, ra: f, rb: f) -> f {
     min(taper(p, p2, p3, r2, r3), taper(p, p3, c, r3, rb))
   )
 }
+
+# Exact 1-Lipschitz 4-segment quadratic Bezier tapered cone from a via b to c using round_cone.
+# context Exact 1-Lipschitz 4-segment quadratic Bezier round-cone curve from a via b to c.
+pub fn bezier_cone[S](p: p3@S, a: p3@S, b: p3@S, c: p3@S, ra: m, rb: m) -> m {
+  let ab = b - a
+  let bc = c - b
+  let p1 = a + ab * 0.4375 + bc * 0.0625
+  let p2 = a + ab * 0.75 + bc * 0.25
+  let p3 = a + ab * 0.9375 + bc * 0.5625
+  let r1 = mix(ra, rb, 0.25)
+  let r2 = mix(ra, rb, 0.50)
+  let r3 = mix(ra, rb, 0.75)
+  min(
+    min(round_cone(p, a, p1, ra, r1), round_cone(p, p1, p2, r1, r2)),
+    min(round_cone(p, p2, p3, r2, r3), round_cone(p, p3, c, r3, rb))
+  )
+}

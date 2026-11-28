@@ -306,8 +306,46 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
         debug_assert_eq!(self.env.len(), mark);
         let mut v = match out? { Flow::Ret(v) => v, Flow::Next => Val::Void };
         if let Some(x) = early { v = join_val(x, v, span)?; }
-        if let Some(a) = f.attrs.iter().find(|a| a.name.name == "lipschitz") { v = self.axiom(a, f, &args, v, span); }
+        v = if let Some(a) = f.attrs.iter().find(|a| a.name.name == "lipschitz") {
+            self.axiom(a, f, &args, v, span)
+        } else if let Val::S(s) = v {
+            Val::S(self.tighten_solid(f, &args, s))
+        } else { v };
         Ok(v)
+    }
+
+    /// Sound 1-Lipschitz tightening for certified `stdlib::sdf::solid` primitives whose Lipschitz
+    /// bound depends on argument preconditions (`r > 0` for `ellipsoid`; `ra, rb >= 0` and
+    /// un-clamped segment length for `round_cone`) and point-invariant shape parameters.
+    fn tighten_solid(&self, f: &FnDecl, args: &[Val<S>], s: S) -> S {
+        let l = s.lip();
+        if !l.is_finite() || l == 0.0
+            || !self.p.fns.get("sphere").is_some_and(|sp| {
+                sp.name.span.file == f.name.span.file && sp.attrs.iter().any(|a| a.name.name == "lipschitz")
+            })
+        {
+            return s;
+        }
+        let finite_v3 = |v: &[S]| v.len() == 3 && v.iter().all(|c| { let (lo, hi) = c.range(); lo.is_finite() && hi.is_finite() });
+        match (f.name.name.as_str(), args) {
+            ("ellipsoid", [Val::V(v, lv), Val::V(r, lr)])
+                if v.len() == 3 && r.len() == 3 && *lr == 0.0 && lv.is_finite()
+                    && r.iter().all(|c| { let (lo, hi) = c.range(); lo >= f64::from(f32::MIN_POSITIVE) && hi.is_finite() }) =>
+            {
+                s.with_lip(l.min(*lv))
+            }
+            ("round_cone", [Val::V(p, lp), Val::V(a, la), Val::V(b, lb), Val::S(ra), Val::S(rb)])
+                if p.len() == 3 && *la == 0.0 && *lb == 0.0 && ra.lip() == 0.0 && rb.lip() == 0.0 && lp.is_finite()
+                    && finite_v3(a) && finite_v3(b)
+                    && ra.range().0 >= 0.0 && ra.range().1.is_finite()
+                    && rb.range().0 >= 0.0 && rb.range().1.is_finite() =>
+            {
+                let d2 = a.iter().zip(b).map(|(ai, bi)| bi.sub(ai).sqr()).reduce(|acc, x| acc.add(&x)).unwrap();
+                let (len_lo, len_hi) = d2.un(Un::Sqrt).range();
+                if len_lo >= 1e-6 || len_hi <= ra.sub(rb).un(Un::Abs).range().0 { s.with_lip(l.min(*lp)) } else { s }
+            }
+            _ => s,
+        }
     }
 
     fn axiom(&mut self, a: &Attr, f: &FnDecl, args: &[Val<S>], v: Val<S>, span: Span) -> Val<S> {

@@ -108,3 +108,56 @@ pub fn hammered_bump(p: v3, n: rgb, pitch: f, strength: f) -> v4 {
   let micro = fractal3(p * (2.5 * inv_pitch), 3u, 2.0, 0.5)
   v4(dent_tilt, 0.65 * dimple + 0.35 * micro)
 }
+
+# Weathered asphalt road heightfield in [0, 1]: high-frequency mineral aggregate pebbles + domain-warped tar/wear cracks & macro breakup.
+pub fn asphalt_height(p: v3, scale: f) -> f {
+  let q = p * scale
+  let agg = facet_site(q * 6.5)
+  let pebble = smoothstep(0.04, 0.26, agg.w)
+  let cw = warp3(q * 0.65, 0.75, 0.62)
+  let wear = fractal3(cw * 0.6, 3u, 2.08, 0.52)
+  let ridge = abs(vnoise(cw * 1.4) * 2.0 - 1.0)
+  let crack = smoothstep(0.02, 0.14, ridge)
+  let wear_crack = mix(1.0, crack, smoothstep(0.32, 0.72, wear))
+  0.42 * pebble + 0.30 * wear_crack + 0.28 * wear
+}
+
+# World-space non-tiling asphalt bump (xyz tilt, w height in [0, 1]): mineral aggregate pebbles, tar cracks, and macro wear.
+# context Non-tiling asphalt road bump (xyz tilt, w height in [0, 1]).
+pub fn asphalt_bump(p: v3, n: rgb, scale: f, strength: f) -> v4 {
+  let e = max(0.008 / max(scale, 0.25), 1e-4)
+  let h0 = asphalt_height(p, scale)
+  let gx = (asphalt_height(p + [e, 0.0, 0.0], scale) - h0) / e
+  let gy = (asphalt_height(p + [0.0, e, 0.0], scale) - h0) / e
+  let gz = (asphalt_height(p + [0.0, 0.0, e], scale) - h0) / e
+  let tilt = tangent_tilt([gx, gy, gz], n, strength)
+  v4(tilt, h0)
+}
+
+# World-space turf heightfield in [0, 1]: anisotropic warped grass-blade/thatch micro-relief + patchy soil/clover macro variation.
+pub fn turf_height(p: v3, scale: f) -> f {
+  let q = p * scale
+  let clump_w = warp3(q * 0.35, 0.6, 0.65)
+  let clump = fractal3(clump_w, 3u, 2.05, 0.54)
+  let swirl = warp3(q * 1.4, 0.75, 0.55)
+  let b1 = fractal3([swirl.x * 5.2, swirl.y * 1.8, swirl.z * 2.1], 3u, 2.15, 0.50)
+  let rx = swirl.x * 0.5 - swirl.z * 0.8660254
+  let rz = swirl.x * 0.8660254 + swirl.z * 0.5
+  let b2 = vnoise([rx * 6.4 + 13.7, swirl.y * 2.2, rz * 2.3 + 5.1])
+  let blades = 0.62 * b1 + 0.38 * b2
+  let soil = vnoise(q * 3.8 + [4.3, 1.9, 8.7])
+  let tuft = smoothstep(0.28, 0.78, clump)
+  mix(0.35 * soil + 0.65 * clump, 0.68 * blades + 0.32 * clump, tuft)
+}
+
+# World-space non-tiling turf bump (xyz tilt, w height in [0, 1]): anisotropic grass/thatch blades and patchy soil/clover macro breakup.
+# context Non-tiling grass turf bump (xyz tilt, w height in [0, 1]).
+pub fn turf_bump(p: v3, n: rgb, scale: f, strength: f) -> v4 {
+  let e = max(0.009 / max(scale, 0.25), 1e-4)
+  let h0 = turf_height(p, scale)
+  let gx = (turf_height(p + [e, 0.0, 0.0], scale) - h0) / e
+  let gy = (turf_height(p + [0.0, e, 0.0], scale) - h0) / e
+  let gz = (turf_height(p + [0.0, 0.0, e], scale) - h0) / e
+  let tilt = tangent_tilt([gx, gy, gz], n, strength)
+  v4(tilt, h0)
+}

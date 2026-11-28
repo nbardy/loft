@@ -17,7 +17,14 @@ pub(super) fn request_auto() -> Result<Gpu, String> {
     features.set(F::EXPERIMENTAL_RAY_QUERY, traversal);
     #[allow(unsafe_code)]
     let experimental_features = if traversal { unsafe { wgpu::ExperimentalFeatures::enabled() } } else { Default::default() };
-    let mut limits = wgpu::Limits { max_compute_invocations_per_workgroup: al.max_compute_invocations_per_workgroup.min(384), ..Default::default() };
+    let mut limits = wgpu::Limits {
+        max_compute_invocations_per_workgroup: al.max_compute_invocations_per_workgroup.min(384),
+        max_storage_buffers_per_shader_stage: al.max_storage_buffers_per_shader_stage.min(32),
+        max_storage_buffer_binding_size: al.max_storage_buffer_binding_size.min(512 * 1024 * 1024),
+        max_buffer_size: al.max_buffer_size.min(1024 * 1024 * 1024),
+        max_color_attachment_bytes_per_sample: al.max_color_attachment_bytes_per_sample.min(64),
+        ..Default::default()
+    };
     if traversal { limits = loft_runner::ray_query::limits(limits, al); }
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("loft-runner"), required_features: features, experimental_features, required_limits: limits, ..Default::default()

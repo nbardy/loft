@@ -564,9 +564,9 @@ pub fn emit_kind_module<'a>(
     (aov, split_ao): (Aov, bool), guard: Option<(u32, f32)>, sources: &loft_ir::Sources,
 ) -> Res<KindModule> {
     let p = em.p;
-    let (light, coverage) = match lighting {
-        shade_tiles::Lighting::Bsdf(n, vis) => (Some(n), matches!(vis, shade_tiles::Visibility::Coverage)),
-        shade_tiles::Lighting::World { .. } => (None, false),
+    let (light, coverage, contact) = match lighting {
+        shade_tiles::Lighting::Bsdf(b, vis) => (Some(b.callback), matches!(vis, shade_tiles::Visibility::Coverage), b.contact),
+        shade_tiles::Lighting::World { .. } => (None, false, false),
     };
     em.header(abi::NONCE_PLACEHOLDER);
     let (roots, mesh): (Vec<&FnDecl>, _) = (k.queries.iter().map(|(_, f)| f).chain(&k.fns).collect(), matches!(draw, Draw::Mesh { .. }));
@@ -604,7 +604,7 @@ pub fn emit_kind_module<'a>(
     };
     let (mut horizon, mut finite_support) = ("0.0".to_owned(), true);
     for (i, (name, _)) in lobes.iter().enumerate() {
-        match *name { "ggx" | "coat" | "film" | "lambert" | "sheen" | "emit_lobe" => {} "sss" => horizon = format!("max({horizon}, clamp(b.l{i}_1 * 4.0, 0.0, 1.0))"), _ => finite_support = false }
+        match *name { "ggx" | "coat" | "film" | "lambert" | "sheen" | "emit_lobe" | "ggx_bump" | "coat_bump" | "sheen_bump" => {} "sss" => horizon = format!("max({horizon}, clamp(b.l{i}_1 * 4.0, 0.0, 1.0))"), _ => finite_support = false }
     }
     let support = if finite_support { format!("  if dot(n, l) <= -{horizon} && dot(l, l) > 0.0 {{ return vec3<f32>(0.0); }}\n") } else { String::new() };
     let _ = write!(em.out, "// The material's lobes, bottom first; `l = 0` asks for emitted radiance.\nstruct Bsdf {{\n{}\n}}\nfn eval_bsdf(b: Bsdf, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> vec3<f32> {{\n{support}  var c = vec3<f32>(0.0);\n  var emission = vec3<f32>(0.0);\n{evals}  return {result};\n}}\n\n", bfields.join("\n"));
@@ -625,14 +625,15 @@ pub fn emit_kind_module<'a>(
         let s = FINITE_DIFF_STEP;
         format!("let a0 = q_surface(row, {uv}.x - {s}, {uv}.y - {s});\n  let a1 = q_surface(row, {uv}.x + {s}, {uv}.y - {s});\n  let a2 = q_surface(row, {uv}.x - {s}, {uv}.y + {s});\n  let a3 = q_surface(row, {uv}.x + {s}, {uv}.y + {s});\n  let cr = cross((a1 - a0) + (a3 - a2), (a2 - a0) + (a3 - a1));")
     };
-    let (vis, mut geometry, twin_geo) = match draw {
+    let (vis, mut geometry, twin_geo, has_contact) = match draw {
         Draw::Surface { nu, nv } => (
             tpl(include_str!("../../../stdlib/core/surface_vis.wgsl"), &[("NU", &nu.to_string()), ("NV", &nv.to_string())])
                 + &surface::indexed_grid(p, k.query(QueryKind::Surface).expect("surface query"), nu, nv),
             tpl(include_str!("../../../stdlib/render/surface_geometry.wgsl"), &[("CROSS", &surface_cross("uv"))]),
             tpl(include_str!("../../../stdlib/render/surface_twin.wgsl"), &[("CROSS", &surface_cross("a"))]),
+            false,
         ),
-        Draw::Mesh { .. } => crate::mesh::draw(),
+        Draw::Mesh { .. } => { let (v, g, t) = crate::mesh::draw(); (v, g, t, false) }
         Draw::Analytic | Draw::Traced => {
             let primary_dir = if uses_world_hit { "loft_ray(v.pos.xy)" } else { "normalize(v.wp - ro)" };
             let (row_id, corner_id) = if tile_form(p, k, draw, aov, sources) {
@@ -646,16 +647,32 @@ pub fn emit_kind_module<'a>(
             };
             let dist = if count_steps { "((bitcast<u32>(t) & 0xffffff00u) | steps)" } else { "bitcast<u32>(t)" };
             let vis_twin = if k.query(QueryKind::Visible).is_some() { "q_visible(row, pl, dl)" } else { "0.0" };
+            let use_contact = contact && aov == Aov::Beauty && !split_ao;
+            let geo_tpl = if split_ao {
+                include_str!("../../../stdlib/render/ray_geometry_split_ao.wgsl")
+            } else if use_contact {
+                include_str!("../../../stdlib/render/ray_geometry_contact.wgsl")
+            } else {
+                include_str!("../../../stdlib/render/ray_geometry.wgsl")
+            };
             (
                 tpl(include_str!("../../../stdlib/core/ray_vis.wgsl"), &[("ROW_ID", row_id), ("CORNER_ID", corner_id), ("PRIMARY_DIRECTION", primary_dir), ("HIT", &hit), ("DISTANCE", dist)]),
-                tpl(if split_ao { include_str!("../../../stdlib/render/ray_geometry_split_ao.wgsl") } else { include_str!("../../../stdlib/render/ray_geometry.wgsl") }, &[("DISTANCE_BITS", if count_steps { "v.y & 0xffffff00u" } else { "v.y" })]),
+                tpl(geo_tpl, &[("DISTANCE_BITS", if count_steps { "v.y & 0xffffff00u" } else { "v.y" })]),
                 tpl(include_str!("../../../stdlib/core/ray_twin.wgsl"), &[("VISIBLE_TWIN", vis_twin)]),
+                use_contact,
             )
         }
     };
     let black = "vec3<f32>(0.0)";
     let (shade, diagnostics) = match aov {
-        Aov::Beauty => (light.map_or_else(|| black.into(), |l| format!("{}(b, n, -rd, sun, loft_shadow(p, n), ao)", fn_symbol(l))), ""),
+        Aov::Beauty => (light.map_or_else(|| black.into(), |l| {
+            let shadow = if contact {
+                if has_contact { "loft_shadow(p, n, px) * loft_contact_shadow" } else { "loft_shadow(p, n, px)" }
+            } else {
+                "loft_shadow(p, n)"
+            };
+            format!("{}(b, n, -rd, sun, {shadow}, ao)", fn_symbol(l))
+        }), ""),
         Aov::Albedo => (layout.first_field(|i, name| {
             let f = p.fns[name];
             f.params.iter().take(f.params.len().saturating_sub(3)).position(|p| p.name.name == "albedo").map(|j| format!("b.l{i}_{j}"))
@@ -672,7 +689,8 @@ pub fn emit_kind_module<'a>(
     let (edge_helpers, ownership, alpha) = if coverage && aov == Aov::Beauty && matches!(draw, Draw::Analytic | Draw::Traced) {
         (shade_tiles::bsdf_coverage(), shade_tiles::COVERAGE_OWNER, "loft_alpha")
     } else { (String::new(), "  if v.x == LOFT_EMPTY || (v.x >> 24u) != kp.kind_id { return; }\n", "1.0") };
-    let raster_bindings = tpl(include_str!("../../../stdlib/render/raster_bindings.wgsl"), &[("VIS", &vis), ("DIAGNOSTICS", diagnostics), ("SHADOW", include_str!("../../../stdlib/core/shadow.wgsl"))]);
+    let shadow_wgsl = if contact { include_str!("../../../stdlib/core/shadow_soft.wgsl") } else { include_str!("../../../stdlib/core/shadow.wgsl") };
+    let raster_bindings = tpl(include_str!("../../../stdlib/render/raster_bindings.wgsl"), &[("VIS", &vis), ("DIAGNOSTICS", diagnostics), ("SHADOW", shadow_wgsl)]);
     let shade = edge_helpers + &tpl(include_str!("../../../stdlib/render/shade_raster.wgsl"), &[("OWNERSHIP", ownership), ("GEOMETRY", &geometry), ("SHADE", &shade), ("ALPHA", alpha)]);
     let [l0, l1, l2] = unit(TWIN_LIGHT).map(|v| f32_lit(f64::from(v)));
     let twin = tpl(include_str!("../../../stdlib/render/query_twin.wgsl"), &[("TWIN_GEO", &twin_geo), ("L0", &l0), ("L1", &l1), ("L2", &l2)]);

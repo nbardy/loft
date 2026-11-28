@@ -8,7 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Copy)]
 pub enum Visibility { Center, SubpixelEdges, Coverage }
 #[derive(Clone, Copy)]
-pub enum Lighting<'a> { Bsdf(&'a str, Visibility), World { callback: &'a str, visibility: Visibility } }
+pub struct BsdfLight<'a> { pub callback: &'a str, pub contact: bool }
+#[derive(Clone, Copy)]
+pub enum Lighting<'a> { Bsdf(BsdfLight<'a>, Visibility), World { callback: &'a str, visibility: Visibility } }
 pub struct WorldSource { source: String, sampled_bakes: BTreeSet<String> }
 
 pub fn world_source(p: &Prog, types: &[Ty], kinds: &[KindTable], queries: &[KindModule], fixed: &BTreeMap<(String, String), String>, span: Span) -> Res<WorldSource> {
