@@ -1,0 +1,86 @@
+# Reusable 2-cascade Cascaded Shadow Map (CSM) + rotated Vogel PCF math (Algorithm 3).
+# Near dynamic cascade (1024^2-2048^2, snapped to light-space texels) + far cached cascade,
+# filtered with 16-tap interleaved-gradient-rotated Vogel spiral PCF and smooth border blending.
+
+pub const CSM_CASCADE_COUNT: u = 2
+pub const CSM_DEFAULT_PCF_TAPS: u = 16
+pub const CSM_GOLDEN_ANGLE: f = 2.39996323
+pub const CSM_TAU: f = 6.2831853
+pub const CSM_DEFAULT_BLEND_MARGIN: f = 0.12
+
+# Per-cascade orthographic shadow camera & PCF parameters (112-byte GPU-aligned storage row).
+# `vp_row0..vp_row3` hold the row-major light-space view-projection matrix, snapped to
+# light-space texel increments to prevent edge shimmering under camera translation.
+pub struct CsmCascadeRow {
+  vp_row0: v4,
+  vp_row1: v4,
+  vp_row2: v4,
+  vp_row3: v4,
+  center: v3,
+  half_extent: f,
+  split_near: f,
+  split_far: f,
+  texel_world_size: f,
+  depth_bias: f,
+  normal_bias: f,
+  filter_radius_texels: f,
+  resolution: u,
+  cascade_index: u,
+}
+
+# Rotated Vogel spiral offset on the unit disk for N-tap PCF shadow filtering.
+# `phi` is the per-pixel rotation angle in radians (e.g. `CSM_TAU * interleaved_gradient_noise(px)`).
+pub fn vogel_disk_offset(sample_idx: u, sample_count: u, phi: f) -> v2 {
+  let count = max(f32(sample_count), 1.0)
+  let r = sqrt((f32(sample_idx) + 0.5) / count)
+  let theta = f32(sample_idx) * CSM_GOLDEN_ANGLE + phi
+  [r * cos(theta), r * sin(theta)]
+}
+
+# Screen-space interleaved gradient noise in [0, 1) (Jimenez 2014).
+# Provides high-frequency, low-discrepancy per-pixel rotation for Vogel PCF with zero texture reads.
+pub fn interleaved_gradient_noise(px: v2) -> f {
+  fract(52.9829189 * fract(0.06711056 * px.x + 0.00583715 * px.y))
+}
+
+# Per-pixel PCF spiral rotation angle in [0, TAU).
+pub fn csm_rotation_angle(px: v2) -> f {
+  CSM_TAU * interleaved_gradient_noise(px)
+}
+
+# Smooth 2-cascade blend weight in [0, 1] from Cascade 0 light-space NDC xy in [-1, 1]^2.
+# Returns 0.0 inside the near cascade core (edge <= 1 - margin), smoothly ramps across the
+# border band, and returns 1.0 at and beyond the cascade edge (selecting the far cascade).
+pub fn cascade_blend_weight_margin(ndc_xy: v2, margin: f) -> f {
+  let m = clamp(margin, 0.01, 0.5)
+  let edge = max(abs(ndc_xy.x), abs(ndc_xy.y))
+  smoothstep(1.0 - m, 1.0, edge)
+}
+
+# Default 2-cascade blend weight using a 12% NDC border transition band.
+pub fn cascade_blend_weight(ndc_xy: v2) -> f {
+  cascade_blend_weight_margin(ndc_xy, CSM_DEFAULT_BLEND_MARGIN)
+}
+
+# World-space width of a single shadow map texel for an orthographic cascade.
+pub fn csm_texel_size(half_extent: f, resolution: u) -> f {
+  (2.0 * max(half_extent, 1e-4)) / max(f32(resolution), 1.0)
+}
+
+# Snap a cascade center's light-space XY position to whole shadow texels to eliminate shimmer.
+pub fn csm_snap_texel_xy(light_xy: v2, texel_size: f) -> v2 {
+  let ts = max(texel_size, 1e-6)
+  floor(light_xy / ts + [0.5, 0.5]) * ts
+}
+
+# Convert light-space NDC xy in [-1, 1]^2 (Y-up) to shadow texture UV in [0, 1]^2 (Y-down).
+pub fn csm_ndc_to_uv(ndc_xy: v2) -> v2 {
+  [ndc_xy.x * 0.5 + 0.5, 0.5 - ndc_xy.y * 0.5]
+}
+
+# Slope-scaled normal offset bias in world units to suppress self-shadowing acne at grazing angles.
+pub fn csm_receiver_normal_bias(texel_world_size: f, n_dot_l: f, base_scale: f) -> f {
+  let ndl = clamp(n_dot_l, 0.0, 1.0)
+  let sin_theta = sqrt(max(1.0 - ndl * ndl, 0.0))
+  max(texel_world_size, 0.0) * max(base_scale, 0.0) * (1.0 + sin_theta)
+}

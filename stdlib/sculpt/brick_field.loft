@@ -1,0 +1,113 @@
+# Sparse 8x8x8 brick volume primitives for Lipschitz-certified hybrid sculpting (Track 3).
+# A SculptField stores signed residual displacements `delta` in local object space and pairs
+# each 8x8x8 brick with a GPU-certified gradient bound `lip_bound >= max ||grad(delta)||`
+# (computed by `stdlib/sculpt/lipschitz_cert.wgsl`) so sphere tracing remains 100% sound.
+
+pub const BRICK_DIM: u = 8
+pub const BRICK_VOXELS: u = 512
+pub const BRICK_FLAG_ACTIVE: u = 1
+pub const BRICK_FLAG_DIRTY: u = 2
+
+# Sparse 8x8x8 brick descriptor (32-byte GPU storage row matching `lipschitz_cert.wgsl`).
+# `origin` is the minimum corner of voxel (0, 0, 0) in local sculpt space.
+# `voxel_size` is the uniform cell edge length in metres (> 0).
+# `lip_bound` is the certified Lipschitz upper bound L_brick = max ||grad(delta)||.
+# `atlas_offset` is the base voxel index (in SculptVoxelRow elements) inside SculptAtlas.
+pub struct BrickHeaderRow {
+  origin: v3,
+  voxel_size: f,
+  lip_bound: f,
+  atlas_offset: u,
+  flags: u,
+  generation: u,
+}
+
+# Single voxel sample stored linearly in SculptAtlas (512 rows per 8x8x8 brick, 16-byte stride).
+# `delta` is the signed residual added to the base procedural SDF (negative expands solid).
+# `roughness_delta` biases surface roughness; `mask` gates sculpt/paint; `paint_packed` holds RGBA8 paint.
+pub struct SculptVoxelRow {
+  delta: f,
+  roughness_delta: f,
+  mask: f,
+  paint_packed: u,
+}
+
+# Edge length of a single 8x8x8 brick in local units.
+pub fn brick_extent(voxel_size: f) -> f {
+  f32(BRICK_DIM) * max(voxel_size, 1e-6)
+}
+
+# Transform a world-space point into the brick volume's local sculpt space.
+pub fn world_to_brick_local[W, L](world_p: p3@W, world_to_local: xf@W>L) -> p3@L {
+  world_to_local * world_p
+}
+
+# Map a spatial point in space S into continuous brick-local voxel coordinates in [0, 8]^3.
+pub fn point_to_brick_coord[S](p: p3@S, origin: p3@S, voxel_size: f) -> v3 {
+  let rel = coords(p - origin)
+  rel / max(voxel_size, 1e-6)
+}
+
+# Map a local-space position to continuous voxel-center coordinates in [-0.5, 7.5]^3.
+pub fn local_to_voxel_coord(local_p: v3, origin: v3, voxel_size: f) -> v3 {
+  (local_p - origin) / max(voxel_size, 1e-6) - [0.5, 0.5, 0.5]
+}
+
+# Map a local-space position to normalized brick UVW coordinates in [0, 1]^3.
+pub fn local_to_brick_uvw(local_p: v3, origin: v3, voxel_size: f) -> v3 {
+  (local_p - origin) / brick_extent(voxel_size)
+}
+
+# Fractional trilinear interpolation weights in [0, 1]^3 for a local-space sample point.
+pub fn brick_trilinear_weights(local_p: v3, origin: v3, voxel_size: f) -> v3 {
+  let vc = clamp(local_to_voxel_coord(local_p, origin, voxel_size), [0.0, 0.0, 0.0], [7.0, 7.0, 7.0])
+  vc - floor(vc)
+}
+
+# Linear index inside an 8x8x8 brick in [0, 511], clamped per axis to [0, 7].
+pub fn brick_cell_index(ix: u, iy: u, iz: u) -> u {
+  let x = min(ix, BRICK_DIM - 1)
+  let y = min(iy, BRICK_DIM - 1)
+  let z = min(iz, BRICK_DIM - 1)
+  x + BRICK_DIM * (y + BRICK_DIM * z)
+}
+
+# Linear index into SculptAtlas for voxel (ix, iy, iz) of a brick starting at `atlas_offset`.
+pub fn brick_atlas_index(atlas_offset: u, ix: u, iy: u, iz: u) -> u {
+  atlas_offset + brick_cell_index(ix, iy, iz)
+}
+
+# True when `local_p` lies inside the brick's closed bounding box [origin, origin + extent].
+pub fn brick_contains(local_p: v3, origin: v3, voxel_size: f) -> bool {
+  let rel = local_p - origin
+  let ext = brick_extent(voxel_size)
+  let lo = min(rel.x, min(rel.y, rel.z))
+  let hi = max(rel.x, max(rel.y, rel.z))
+  lo >= 0.0 && hi <= ext
+}
+
+# Exact unsigned exterior distance to a brick's AABB (0.0 inside), for coarse brick skipping.
+pub fn brick_aabb_distance(local_p: v3, origin: v3, voxel_size: f) -> f {
+  let half = 0.5 * brick_extent(voxel_size)
+  let center = origin + [half, half, half]
+  let q = abs(local_p - center) - [half, half, half]
+  length(max(q, [0.0, 0.0, 0.0]))
+}
+
+# Combined Lipschitz upper bound for `base_d + delta` by the triangle inequality:
+# ||grad(f_base + delta)|| <= L_base + L_brick, floored at 1.0 for step-scale safety.
+pub fn sculpt_combined_lipschitz(lip_base: f, lip_brick: f) -> f {
+  max(max(lip_base, 0.0) + max(lip_brick, 0.0), 1.0)
+}
+
+# Conservative sphere-trace step scale (<= 1.0) for a sculpted brick.
+pub fn sculpt_step_scale(lip_base: f, lip_brick: f) -> f {
+  1.0 / sculpt_combined_lipschitz(lip_base, lip_brick)
+}
+
+# Lipschitz-safe residual combination of a procedural base SDF and a sculpted brick delta.
+# Preserves the exact zero isosurface (`base_d + delta == 0`) and sign while guaranteeing
+# ||grad(result)|| <= 1.0 everywhere inside the brick so sphere tracing never oversteps.
+pub fn sculpt_combine(base_d: f, delta: f, lip_base: f, lip_brick: f) -> f {
+  (base_d + delta) / sculpt_combined_lipschitz(lip_base, lip_brick)
+}

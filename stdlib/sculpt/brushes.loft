@@ -1,0 +1,108 @@
+# Parametric sculpt brush falloffs, operators, and deterministic stroke records (Track 3).
+# SDF sign convention: negative is inside the solid, positive is outside.
+# Every brush operator is pure and deterministic so interactive GPU strokes, undo logs,
+# and headless AI-agent sculpt commands replay bit-identically.
+
+pub const BRUSH_OP_ADD: u = 0
+pub const BRUSH_OP_SUBTRACT: u = 1
+pub const BRUSH_OP_CREASE: u = 2
+pub const BRUSH_OP_FLATTEN: u = 3
+pub const BRUSH_OP_INFLATE: u = 4
+
+# Deterministic replay record for one brush stamp or capsule stroke (80-byte GPU-aligned row).
+# Point stamps set `start_pos == end_pos`. `mirror_mask` bits 0/1/2 mirror across X/Y/Z.
+pub struct BrushStrokeRow {
+  op: u,
+  flags: u,
+  stroke_id: u,
+  mirror_mask: u,
+  start_pos: v3,
+  radius: f,
+  end_pos: v3,
+  strength: f,
+  plane_normal: v3,
+  pinch: f,
+  plane_offset: f,
+  hardness: f,
+  falloff_power: f,
+  pad: f,
+}
+
+# Compactly supported C2 smooth brush falloff in [0, 1] using the Wyvill cubic kernel (1 - t^2)^3.
+# Equals 1.0 at r = 0 with zero slope, and vanishes with zero first and second derivatives at r >= radius,
+# preventing gradient spikes across 8x8x8 brick boundaries.
+pub fn smooth_falloff(r: f, radius: f) -> f {
+  let t = clamp(r / max(radius, 1e-6), 0.0, 1.0)
+  let u = 1.0 - t * t
+  u * u * u
+}
+
+# Distance from point `p` to the brush stroke capsule segment [a, b].
+# Collapses cleanly to `length(p - a)` for single-point stamps where `a == b`.
+pub fn stroke_segment_distance(p: v3, a: v3, b: v3) -> f {
+  let pa = p - a
+  let ba = b - a
+  let baba = dot(ba, ba)
+  let h = select(clamp(dot(pa, ba) / max(baba, 1e-12), 0.0, 1.0), 0.0, baba < 1e-12)
+  length(pa - ba * h)
+}
+
+# Add clay: expands the solid outward by decreasing the signed residual delta.
+pub fn brush_add(delta: f, r: f, radius: f, strength: f) -> f {
+  delta - strength * smooth_falloff(r, radius)
+}
+
+# Subtract / carve clay: removes material by increasing the signed residual delta.
+pub fn brush_subtract(delta: f, r: f, radius: f, strength: f) -> f {
+  delta + strength * smooth_falloff(r, radius)
+}
+
+# Crease brush: carves a sharp central furrow while gently raising pinched flanking lips.
+# `pinch` in [0, 1] sharpens the groove profile and increases the shoulder ridge lift.
+pub fn brush_crease(delta: f, r: f, radius: f, strength: f, pinch: f) -> f {
+  let t = clamp(r / max(radius, 1e-6), 0.0, 1.0)
+  let w = smooth_falloff(r, radius)
+  let p = clamp(pinch, 0.0, 1.0)
+  let inv_t = 1.0 - t
+  let core = inv_t * inv_t
+  let groove = mix(w, core * core, p)
+  let ridge = 1.4 * t * t * core * w * p
+  delta + strength * (groove - ridge)
+}
+
+# Flatten / scrape brush: pulls the combined surface `base_d + delta` smoothly toward
+# the tangent plane signed distance `plane_d = dot(p - center, plane_normal)`.
+pub fn brush_flatten(base_d: f, delta: f, plane_d: f, r: f, radius: f, strength: f) -> f {
+  let w = clamp(strength, 0.0, 1.0) * smooth_falloff(r, radius)
+  let target_delta = plane_d - base_d
+  mix(delta, target_delta, w)
+}
+
+# Inflate brush: offsets the surface isotropically along its local normal within a narrow
+# band around the current zero isosurface `base_d + delta == 0`. Negative strength deflates.
+pub fn brush_inflate(base_d: f, delta: f, r: f, radius: f, strength: f) -> f {
+  let w = smooth_falloff(r, radius)
+  let band = smooth_falloff(abs(base_d + delta), max(radius, 1e-6))
+  delta - strength * w * band
+}
+
+# Dispatch any deterministic brush operator by `op` code for CPU/GPU/agent replay.
+pub fn apply_brush_stroke(
+  op: u,
+  base_d: f,
+  delta: f,
+  plane_d: f,
+  r: f,
+  radius: f,
+  strength: f,
+  pinch: f,
+) -> f {
+  match op {
+    0u => brush_add(delta, r, radius, strength),
+    1u => brush_subtract(delta, r, radius, strength),
+    2u => brush_crease(delta, r, radius, strength, pinch),
+    3u => brush_flatten(base_d, delta, plane_d, r, radius, strength),
+    4u => brush_inflate(base_d, delta, r, radius, strength),
+    _ => delta,
+  }
+}
