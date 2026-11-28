@@ -1,0 +1,410 @@
+# The Ash-Marsh Warden — Cloaked Heron Video-Game Boss (pure Loft v0.9.0)
+# Full-body boss stance: loft render scenes/boss_heron_v09.loft --out full.png --size 1280x720 --time 2.8
+# Close-up face portrait: loft render scenes/boss_heron_v09.loft --out face.png --size 1280x720 --time 2.0 --set close_up=1
+use stdlib::sdf::solid::{sphere, capsule, round_box, smin, ssub}
+use stdlib::materials::bsdf::{ggx, coat, sheen, sss, emit_lobe}
+use stdlib::noise::value::{fbm2}
+use stdlib::sky::environment::{sky_patch}
+
+param close_up: f = 0.0 in 0.0..1.0
+
+const HEAD_POS = [0.0, 2.08, 0.10]
+const LANTERN_POS = [0.70, 1.94, 0.34]
+
+# Smooth tapered capsule with tight Lipschitz bound (1 + |rb - ra| / |b - a|).
+fn taper[S](p: p3@S, a: p3@S, b: p3@S, ra: f, rb: f) -> f {
+  let pa = p - a
+  let ba = b - a
+  let h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-12), 0.0, 1.0)
+  length(pa - ba * h) - mix(ra, rb, h)
+}
+
+# Deep nocturnal ash-marsh twilight sky — atmospheric midnight indigo with low marsh mist.
+fn dusk_sky(d: rgb, sun: rgb) -> rgb {
+  let h = clamp(d.y, -0.25, 1.0)
+  let mist = [0.020, 0.030, 0.048]
+  let mid = [0.008, 0.013, 0.026]
+  let zenith = [0.003, 0.005, 0.011]
+  let horizon_band = exp(-abs(d.y - 0.01) * 8.0) * [0.032, 0.044, 0.066]
+  let moon_dir = normalize([-0.68, 0.44, -0.58])
+  let moon_haze = pow(max(dot(d, moon_dir), 0.0), 7.0) * [0.065, 0.095, 0.155]
+  let key_soft = pow(max(dot(d, sun), 0.0), 10.0) * [0.014, 0.018, 0.028]
+  let grad = mix(mist, mix(mid, zenith, smoothstep(0.08, 0.78, h)), smoothstep(-0.08, 0.24, h))
+  grad + horizon_band + moon_haze + key_soft
+}
+
+# Single eval_bsdf loop (fast Metal compile): emission + moonlight key + silver rim + warm lantern fill + dusk ambient.
+fn boss_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  var c = rgb(0.0)
+  for i in 0..10 {
+    var l = rgb(0.0)
+    var e = rgb(1.0)
+    if i == 1 {
+      # Sculpting cool moonlight key from upper front-left to carve deep facial planes & cloak folds.
+      l = sun
+      e = [1.58, 1.76, 2.18] * shadow
+    }
+    if i == 2 {
+      # Crisp silver-blue rim light from back-left separating obsidian cloak & plumes from twilight mist.
+      l = normalize([-0.74, 0.34, -0.58])
+      e = [2.25, 2.85, 3.85] * (0.28 + 0.72 * ao)
+    }
+    if i == 3 {
+      # Warm golden-amber lantern glow from front-right illuminating cheek, kintsugi gold, clasp, & drapery.
+      l = normalize([0.78, 0.18, 0.60])
+      e = [2.20, 1.48, 0.54] * (0.38 + 0.62 * shadow)
+    }
+    if i >= 4 {
+      l = sky_patch(u32(i - 4))
+      e = dusk_sky(l, sun) * (1.25 * ao)
+    }
+    c = c + eval_bsdf(b, n, v, l) * e
+  }
+  c
+}
+
+# 1. Sculpted emotional avian-humanoid head, deep gothic hood, battle-scarred kintsugi beak, & swept crown plumes.
+kind WardenHead @World (at: p3@World) {
+  shape(q, n) {
+    let h = at + HEAD_POS
+    let rel = q - h
+
+    # Iconic Great Blue Heron charcoal eye-stripe + crown crest + asymmetric weathered cheek battle scar!
+    let eye_y = rel.y - (0.012 - 0.08 * max(0.0, -rel.z))
+    let eye_band = exp(-pow(eye_y / 0.025, 2.0)) * smoothstep(0.012, 0.028, abs(rel.x)) * smoothstep(-0.08, 0.08, rel.z)
+    let crown_band = smoothstep(0.058, 0.098, rel.y) * smoothstep(-0.02, 0.09, -rel.z + 0.05)
+    let brow_shade = smoothstep(0.032, 0.058, rel.y) * smoothstep(0.06, 0.12, rel.z) * 0.25
+    # Crisp weathered battle scar slanting diagonally down the boss's left cheek (+X, visible in 3/4 portrait!).
+    let scar_d = abs((rel.x - 0.050) + (rel.y + 0.024) * 0.42)
+    let scar = (1.0 - smoothstep(0.0020, 0.0058, scar_d))
+      * smoothstep(-0.068, -0.050, rel.y) * (1.0 - smoothstep(-0.008, 0.006, rel.y))
+      * smoothstep(0.055, 0.085, rel.z)
+    let dark_mask = clamp(eye_band * 1.35 + crown_band * 0.92 + brow_shade, 0.0, 1.0)
+    let fgrain = fbm2([rel.x * 38.0, 0.0, rel.y * 38.0 + rel.z * 20.0])
+    # Weathered ash-bone avian plumage darkened cleanly into deep charcoal heron eye-ribbons.
+    let base_face = mix([0.28, 0.29, 0.33], [0.016, 0.019, 0.028], dark_mask) * (0.86 + 0.22 * fgrain)
+    let face_albedo = mix(base_face, [0.14, 0.024, 0.022], scar * 0.88)
+
+    let pale_plumage = ggx(face_albedo, 0.64 + 0.10 * fgrain, 0.0)
+      + sss([0.18, 0.20, 0.26], 0.14 * (1.0 - dark_mask))
+      + sheen([0.38, 0.42, 0.50], 0.70)
+    let neck_plumage = ggx([0.036, 0.041, 0.054] * (0.85 + 0.28 * fgrain), 0.74, 0.0)
+      + sheen([0.14, 0.18, 0.26], 0.68)
+    let hood_grain = fbm2([rel.x * 18.0, 0.0, rel.y * 18.0 + rel.z * 18.0])
+    let obsidian_hood = ggx([0.007, 0.008, 0.012] * (0.85 + 0.30 * hood_grain), 0.72, 0.04)
+      + sheen([0.08, 0.11, 0.19], 0.58)
+    let dark_horn = ggx([0.030, 0.034, 0.044], 0.24, 0.18) + coat(0.62, 0.12)
+    let antique_gold = ggx([0.84, 0.58, 0.18], 0.22, 0.94) + coat(0.35, 0.10)
+    # Single smooth wet eyeball with razor-sharp vertical predator pupil, molten ember-amber iris, & dark limbal ring!
+    let eye_c = h + [select(-0.044, 0.044, rel.x >= 0.0), 0.011, 0.104]
+    let ed = normalize(q - eye_c)
+    let gaze = normalize([select(-0.34, 0.34, rel.x >= 0.0), -0.04, 0.94])
+    let gaze_side = normalize(cross([0.0, 1.0, 0.0], gaze))
+    let px = dot(ed, gaze_side)
+    let py = ed.y
+    let p_rad = sqrt(px * px * 3.8 + py * py * 0.95)
+    let i_rad = sqrt(px * px + py * py)
+    let is_pupil = 1.0 - smoothstep(0.18, 0.25, p_rad)
+    let limbal = smoothstep(0.50, 0.72, i_rad)
+    let iris_col = mix([1.0, 0.62, 0.08], [0.45, 0.12, 0.02], limbal)
+    let iris_emit = mix([3.10, 1.35, 0.14], [0.35, 0.08, 0.01], limbal) * (1.0 - is_pupil)
+    let eye_mat = ggx(mix(iris_col, [0.005, 0.005, 0.008], is_pupil), 0.06, 0.0)
+      + emit_lobe(iris_emit) + coat(1.0, 0.025)
+
+    # Aristocratic gaunt avian-humanoid skull, sculpted cheekbones, gentle hollows, & melancholic brow.
+    let cranium = taper(q, h + [0.0, 0.066, -0.045], h + [0.0, 0.022, 0.065], 0.095, 0.080)
+    let face_taper = taper(q, h + [0.0, 0.016, 0.048], h + [0.0, -0.096, 0.072], 0.076, 0.031)
+    let cheek_l = taper(q, h + [-0.065, -0.006, 0.056], h + [-0.030, -0.072, 0.082], 0.030, 0.019)
+    let cheek_r = taper(q, h + [0.065, -0.006, 0.056], h + [0.030, -0.072, 0.082], 0.030, 0.019)
+    # Expressive melancholic brow: subtly lifted inner worry furrow, stern downward-swept outer arch!
+    let brow_l = taper(q, h + [-0.010, 0.049, 0.128], h + [-0.074, 0.033, 0.082], 0.017, 0.013)
+    let brow_r = taper(q, h + [0.010, 0.049, 0.128], h + [0.074, 0.033, 0.082], 0.017, 0.013)
+    let bridge = taper(q, h + [0.0, 0.050, 0.114], h + [0.0, 0.006, 0.150], 0.021, 0.018)
+    # Heavy hooded upper eyelids + sculpted lower lids for intense, haunted almond eyes!
+    let lid_ul = capsule(q, h + [-0.022, 0.022, 0.121], h + [-0.064, 0.015, 0.102], 0.009)
+    let lid_ur = capsule(q, h + [0.022, 0.022, 0.121], h + [0.064, 0.015, 0.102], 0.009)
+    let lid_ll = capsule(q, h + [-0.025, -0.003, 0.117], h + [-0.060, 0.000, 0.100], 0.0065)
+    let lid_lr = capsule(q, h + [0.025, -0.003, 0.117], h + [0.060, 0.000, 0.100], 0.0065)
+
+    let head_core = smin(smin(cranium, face_taper, 0.022), min(cheek_l, cheek_r), 0.018)
+    let head_brow = smin(head_core, min(min(brow_l, brow_r), bridge), 0.012)
+    # Deep recessed orbital sockets + soft, natural gaunt sub-zygomatic planes (zero sharp scoop dimples!).
+    let sockets = min(
+      sphere(q - (h + [-0.044, 0.011, 0.105]), 0.027),
+      sphere(q - (h + [0.044, 0.011, 0.105]), 0.027)
+    )
+    let hollows = min(
+      sphere(q - (h + [-0.084, -0.054, 0.086]), 0.044),
+      sphere(q - (h + [0.084, -0.054, 0.086]), 0.044)
+    )
+    let lids = min(min(lid_ul, lid_ur), min(lid_ll, lid_lr))
+    let skull = smin(ssub(ssub(head_brow, sockets, 0.008), hollows, 0.022), lids, 0.004)
+
+    # Continuous dark-slate feathered heron neck + layered throat hackles descending seamlessly into collar.
+    let neck_u = taper(q, h + [0.0, -0.075, 0.015], h + [0.0, -0.220, -0.020], 0.052, 0.066)
+    let neck_l = taper(q, h + [0.0, -0.210, -0.020], h + [0.0, -0.390, 0.025], 0.068, 0.115)
+    let hackle_c = taper(q, h + [0.0, -0.105, 0.055], h + [0.0, -0.300, 0.095], 0.032, 0.068)
+    let hackle_l = taper(q, h + [-0.042, -0.115, 0.035], h + [-0.082, -0.295, 0.075], 0.026, 0.052)
+    let hackle_r = taper(q, h + [0.042, -0.115, 0.035], h + [0.082, -0.295, 0.075], 0.026, 0.052)
+    let neck_all = smin(min(neck_u, neck_l), min(hackle_c, min(hackle_l, hackle_r)), 0.018)
+
+    # Long razor-tapered dark-horn dagger-beak with subtle downward hook, parted mandible, & battle notch.
+    let beak_u1 = taper(q, h + [0.0, 0.010, 0.118], h + [0.0, -0.018, 0.340], 0.029, 0.010)
+    let beak_u2 = taper(q, h + [0.0, -0.018, 0.340], h + [0.0, -0.044, 0.440], 0.010, 0.0025)
+    let beak_lo = taper(q, h + [0.0, -0.018, 0.112], h + [0.0, -0.046, 0.355], 0.021, 0.005)
+    let beak_notch = sphere(q - (h + [0.004, -0.003, 0.278]), 0.011)
+    let beak = ssub(smin(min(beak_u1, beak_u2), beak_lo, 0.005), beak_notch, 0.002)
+
+    # Antique-gold kintsugi repair band + delicate gold bridge clasp right at the beak root!
+    let kintsugi = min(
+      taper(q, h + [0.0, 0.001, 0.194], h + [0.0, -0.005, 0.222], 0.0245, 0.0225),
+      taper(q, h + [0.0, 0.011, 0.126], h + [0.0, 0.008, 0.140], 0.0295, 0.0285)
+    )
+
+    # Swept-back obsidian heron occipital plumes emerging sharply past the gothic hood silhouette.
+    let plume0 = taper(q, h + [-0.040, 0.125, -0.05], h + [-0.20, 0.36, -0.46], 0.014, 0.003)
+    let plume1 = taper(q, h + [0.020, 0.135, -0.06], h + [-0.06, 0.44, -0.52], 0.014, 0.003)
+    let plume2 = taper(q, h + [0.075, 0.115, -0.04], h + [0.06, 0.32, -0.42], 0.012, 0.003)
+    let plumes = min(min(plume0, plume1), plume2)
+
+    # Smooth sweeping pointed gothic cathedral cowl framing the face in dramatic shadow.
+    let cowl_back = taper(q, h + [0.0, -0.20, -0.05], h + [0.0, 0.13, -0.03], 0.255, 0.205)
+    let cowl_peak = taper(q, h + [0.0, 0.15, -0.01], h + [-0.015, 0.38, -0.25], 0.175, 0.028)
+    let cowl_l = taper(q, h + [0.0, 0.185, 0.122], h + [-0.145, 0.132, 0.108], 0.046, 0.048)
+    let cowl_r = taper(q, h + [0.0, 0.185, 0.122], h + [0.145, 0.132, 0.108], 0.046, 0.048)
+    let side_l = taper(q, h + [-0.145, 0.132, 0.108], h + [-0.205, -0.215, 0.100], 0.048, 0.068)
+    let side_r = taper(q, h + [0.145, 0.132, 0.108], h + [0.205, -0.215, 0.100], 0.048, 0.068)
+    let cowl_rim = smin(min(cowl_l, cowl_r), min(side_l, side_r), 0.038)
+    let cowl_outer = smin(smin(cowl_back, cowl_peak, 0.055), cowl_rim, 0.042)
+    let cowl_cavity = taper(q, h + [0.0, -0.15, 0.155], h + [0.0, 0.032, 0.145], 0.132, 0.146)
+    let hood = ssub(cowl_outer, cowl_cavity, 0.015)
+
+    # Smooth glossy eyeballs seated deep inside the hooded sockets (pupil + molten iris shaded cleanly on sphere).
+    let eyes = min(
+      sphere(q - (h + [-0.044, 0.011, 0.104]), 0.0185),
+      sphere(q - (h + [0.044, 0.011, 0.104]), 0.0185)
+    )
+
+    union(0.003) {
+      hood with obsidian_hood
+      skull with pale_plumage
+      neck_all with neck_plumage
+      plumes with obsidian_hood
+      beak with dark_horn
+      kintsugi with antique_gold
+      eyes with eye_mat
+    }
+  }
+}
+
+# 2. Ink-black obsidian boss cloak, razor-tapered layered feather mantle, gothic gold baldric & clasp, & talons.
+kind WardenCloak @World (at: p3@World) {
+  shape(q, n) {
+    let rel = q - at
+    let weave = fbm2([rel.x * 16.0, 0.0, rel.y * 14.0 + rel.z * 16.0])
+    let hem_dust = (1.0 - smoothstep(0.03, 0.40, rel.y)) * (0.35 + 0.65 * weave)
+    let cloak_col = mix([0.007, 0.008, 0.013], [0.032, 0.036, 0.046], hem_dust * 0.62)
+    let obsidian_cloth = ggx(cloak_col, 0.66 + 0.10 * weave, 0.04) + sheen([0.08, 0.11, 0.18], 0.56)
+    let inner_tunic = ggx([0.014, 0.016, 0.022] * (0.85 + 0.25 * weave), 0.78, 0.0) + sheen([0.045, 0.055, 0.085], 0.74)
+    let oxblood_trim = ggx([0.075, 0.009, 0.012], 0.70, 0.0) + sheen([0.12, 0.020, 0.020], 0.72)
+    let antique_gold = ggx([0.84, 0.58, 0.18], 0.22, 0.94) + coat(0.35, 0.10)
+    let dark_horn = ggx([0.030, 0.034, 0.044], 0.26, 0.16) + coat(0.55, 0.14)
+
+    # Tapered dark charcoal undertunic (stops cleanly below neck collar).
+    let tunic_u = taper(q, at + [0.0, 1.08, 0.02], at + [0.0, 1.66, 0.02], 0.19, 0.22)
+    let tunic_l = taper(q, at + [0.0, 0.14, 0.02], at + [0.0, 1.12, 0.02], 0.30, 0.19)
+    let tunic = smin(tunic_u, tunic_l, 0.06)
+
+    # Sweeping asymmetrical dark obsidian cloak with wind-driven diagonal flow & deep vertical drapery!
+    let p_fl = taper(q, at + [-0.15, 1.72, 0.10], at + [-0.36, 0.06, 0.22], 0.095, 0.165)
+    let p_fr = taper(q, at + [0.15, 1.72, 0.10], at + [0.34, 0.06, 0.20], 0.095, 0.160)
+    let p_sl = taper(q, at + [-0.26, 1.66, -0.02], at + [-0.62, 0.06, -0.06], 0.105, 0.190)
+    let p_sr = taper(q, at + [0.26, 1.66, -0.02], at + [0.54, 0.06, -0.08], 0.105, 0.180)
+    let p_bl = taper(q, at + [-0.20, 1.70, -0.14], at + [-0.52, 0.06, -0.40], 0.115, 0.205)
+    let p_br = taper(q, at + [0.20, 1.70, -0.14], at + [0.38, 0.06, -0.38], 0.115, 0.190)
+    let train = taper(q, at + [-0.04, 1.74, -0.18], at + [-0.22, 0.06, -0.58], 0.155, 0.275)
+
+    # Razor-tapered layered feather-mantle capelet (sharp pointed tips hugging the cloak cleanly — zero bulbous nubs!).
+    let m_l1 = taper(q, at + [-0.14, 1.84, 0.02], at + [-0.46, 1.38, 0.04], 0.105, 0.018)
+    let m_l2 = taper(q, at + [-0.16, 1.82, -0.06], at + [-0.50, 1.24, -0.14], 0.100, 0.016)
+    let m_l3 = taper(q, at + [-0.12, 1.76, 0.08], at + [-0.34, 1.18, 0.16], 0.075, 0.014)
+    let m_r1 = taper(q, at + [0.14, 1.84, 0.02], at + [0.46, 1.38, 0.04], 0.105, 0.018)
+    let m_r2 = taper(q, at + [0.16, 1.82, -0.06], at + [0.49, 1.24, -0.14], 0.100, 0.016)
+    let m_r3 = taper(q, at + [0.12, 1.76, 0.08], at + [0.34, 1.18, 0.16], 0.075, 0.014)
+    let mantle = smin(min(min(m_l1, m_l2), m_l3), min(min(m_r1, m_r2), m_r3), 0.035)
+
+    # Draped sleeves connecting shoulders to staff grip and poised left clawed hand.
+    let r_slv = smin(
+      taper(q, at + [0.30, 1.66, 0.02], at + [0.45, 1.44, 0.16], 0.092, 0.078),
+      taper(q, at + [0.45, 1.44, 0.16], at + [0.51, 1.38, 0.25], 0.078, 0.050),
+      0.03
+    )
+    let l_slv = smin(
+      taper(q, at + [-0.30, 1.66, 0.02], at + [-0.36, 1.34, 0.14], 0.092, 0.076),
+      taper(q, at + [-0.36, 1.34, 0.14], at + [-0.25, 1.32, 0.27], 0.074, 0.046),
+      0.03
+    )
+
+    let cloak_raw = smin(
+      smin(min(min(p_fl, p_fr), min(p_sl, p_sr)), min(min(p_bl, p_br), train), 0.040),
+      min(mantle, min(r_slv, l_slv)),
+      0.038
+    )
+    let hem_cut = round_box(q - (at + [0.0, -0.16, 0.0]), [1.25, 0.20, 1.25], 0.02)
+    let cloak = ssub(cloak_raw, hem_cut, 0.015)
+
+    # Subtle recessed dark oxblood waist girdle & flush woven inner stole edge (no protruding sausage!).
+    let sash = taper(q, at + [-0.20, 1.16, 0.14], at + [0.20, 1.16, 0.14], 0.034, 0.034)
+    let stole_l = taper(q, at + [-0.11, 1.72, 0.19], at + [-0.07, 1.22, 0.205], 0.018, 0.014)
+    let stole_r = taper(q, at + [0.11, 1.72, 0.19], at + [0.07, 1.22, 0.205], 0.018, 0.014)
+    let oxblood = min(sash, min(stole_l, stole_r))
+
+    # Ornate antique-gold winged heron-crest clasp & gothic waist belt buckle!
+    let clasp_core = taper(q, at + [0.0, 1.74, 0.220], at + [0.0, 1.59, 0.236], 0.048, 0.018)
+    let clasp_wings = min(
+      taper(q, at + [-0.02, 1.72, 0.225], at + [-0.13, 1.78, 0.200], 0.018, 0.008),
+      taper(q, at + [0.02, 1.72, 0.225], at + [0.13, 1.78, 0.200], 0.018, 0.008)
+    )
+    let buckle = round_box(q - (at + [0.0, 1.16, 0.224]), [0.062, 0.046, 0.018], 0.008)
+    let buckle_pin = taper(q, at + [0.0, 1.16, 0.240], at + [0.0, 1.05, 0.246], 0.016, 0.005)
+    let gold = min(min(clasp_core, clasp_wings), min(buckle, buckle_pin))
+
+    # Gaunt sculpted dark-horn talons gripping the staff (right), poised left hand, & perched avian feet!
+    let rh = min(
+      sphere(q - (at + [0.52, 1.38, 0.26]), 0.034),
+      min(
+        taper(q, at + [0.52, 1.40, 0.27], at + [0.58, 1.39, 0.30], 0.010, 0.004),
+        min(
+          taper(q, at + [0.52, 1.37, 0.27], at + [0.58, 1.36, 0.30], 0.010, 0.004),
+          taper(q, at + [0.52, 1.34, 0.26], at + [0.57, 1.33, 0.29], 0.009, 0.004)
+        )
+      )
+    )
+    let lh = min(
+      sphere(q - (at + [-0.24, 1.32, 0.29]), 0.030),
+      min(
+        taper(q, at + [-0.23, 1.33, 0.30], at + [-0.16, 1.36, 0.38], 0.009, 0.003),
+        min(
+          taper(q, at + [-0.24, 1.31, 0.30], at + [-0.18, 1.29, 0.40], 0.009, 0.003),
+          taper(q, at + [-0.25, 1.29, 0.29], at + [-0.21, 1.24, 0.37], 0.008, 0.003)
+        )
+      )
+    )
+    let leg_l = min(
+      taper(q, at + [-0.12, 0.38, 0.14], at + [-0.14, 0.02, 0.19], 0.028, 0.019),
+      min(
+        taper(q, at + [-0.14, 0.02, 0.19], at + [-0.17, 0.012, 0.35], 0.012, 0.004),
+        taper(q, at + [-0.14, 0.02, 0.19], at + [-0.24, 0.012, 0.31], 0.011, 0.004)
+      )
+    )
+    let leg_r = min(
+      taper(q, at + [0.12, 0.38, 0.05], at + [0.15, 0.02, 0.10], 0.028, 0.019),
+      min(
+        taper(q, at + [0.15, 0.02, 0.10], at + [0.18, 0.012, 0.26], 0.012, 0.004),
+        taper(q, at + [0.15, 0.02, 0.10], at + [0.25, 0.012, 0.22], 0.011, 0.004)
+      )
+    )
+    let talons = min(min(rh, lh), min(leg_l, leg_r))
+
+    union(0.005) {
+      cloak with obsidian_cloth
+      tunic with inner_tunic
+      oxblood with oxblood_trim
+      gold with antique_gold
+      talons with dark_horn
+    }
+  }
+}
+
+# 3. Crooked wrought-iron halberd-lantern staff with unified crescent blade, gothic cage, & golden-jade flame crystal.
+kind WardenStaff @World (at: p3@World) {
+  shape(q, n) {
+    let bot = at + [0.51, 0.01, 0.25]
+    let grip = at + [0.53, 1.38, 0.27]
+    let top = at + [0.56, 2.38, 0.30]
+    let hook_mid = at + [0.74, 2.44, 0.34]
+    let hook_tip = at + [0.70, 2.18, 0.34]
+    let lan = at + LANTERN_POS
+
+    let wrought_iron = ggx([0.065, 0.075, 0.095], 0.32, 0.90) + coat(0.25, 0.16)
+    let gold_collar = ggx([0.84, 0.58, 0.18], 0.22, 0.94)
+    let flame_core = emit_lobe([2.65, 2.35, 0.85]) + ggx([0.85, 0.78, 0.30], 0.08, 0.0)
+
+    let pole = min(taper(q, bot, grip, 0.018, 0.021), taper(q, grip, top, 0.021, 0.017))
+    let crook = min(capsule(q, top, hook_mid, 0.014), capsule(q, hook_mid, hook_tip, 0.011))
+    let blade_root = taper(q, top + [-0.01, -0.02, -0.01], top + [-0.16, -0.14, -0.03], 0.036, 0.026)
+    let blade_sweep = taper(q, top + [-0.15, -0.13, -0.03], top + [-0.30, -0.34, -0.06], 0.026, 0.004)
+    let blade_spur = taper(q, top + [0.0, 0.02, 0.0], top + [-0.08, 0.20, -0.02], 0.018, 0.003)
+    let blade = smin(min(blade_root, blade_sweep), blade_spur, 0.016)
+    let chain = capsule(q, hook_tip, lan + [0.0, 0.155, 0.0], 0.006)
+    let roof = taper(q, lan + [0.0, 0.155, 0.0], lan + [0.0, 0.085, 0.0], 0.008, 0.066)
+    let base = taper(q, lan + [0.0, -0.085, 0.0], lan + [0.0, -0.175, 0.0], 0.054, 0.006)
+    let bars = min(
+      min(
+        capsule(q, lan + [0.054, 0.085, 0.0], lan + [0.044, -0.085, 0.0], 0.0055),
+        capsule(q, lan + [-0.054, 0.085, 0.0], lan + [-0.044, -0.085, 0.0], 0.0055)
+      ),
+      min(
+        capsule(q, lan + [0.0, 0.085, 0.054], lan + [0.0, -0.085, 0.044], 0.0055),
+        capsule(q, lan + [0.0, 0.085, -0.054], lan + [0.0, -0.085, -0.044], 0.0055)
+      )
+    )
+    let iron_all = min(min(pole, crook), min(blade, min(chain, min(min(roof, base), bars))))
+
+    let rings = min(
+      taper(q, grip + [0.0, 0.09, 0.0], grip + [0.0, 0.12, 0.0], 0.026, 0.026),
+      taper(q, top + [0.0, -0.03, 0.0], top + [0.0, 0.01, 0.0], 0.025, 0.025)
+    )
+    let crystal = min(
+      taper(q, lan + [0.0, 0.070, 0.0], lan + [0.0, 0.0, 0.0], 0.008, 0.032),
+      taper(q, lan + [0.0, 0.0, 0.0], lan + [0.0, -0.066, 0.0], 0.032, 0.008)
+    )
+
+    union(0.003) {
+      iron_all with wrought_iron
+      rings with gold_collar
+      crystal with flame_core
+    }
+  }
+}
+
+# 4. Dark weathered matte basalt stepped sanctuary pedestal + grounded gothic stone ruins.
+kind SanctuaryDais @World (at: p3@World, half: rgb, r: f) {
+  shape(q, n) {
+    let grain = fbm2([q.x * 2.8, 0.0, q.z * 2.8 + q.y * 1.6])
+    let stone_col = mix([0.020, 0.024, 0.032], [0.046, 0.052, 0.064], grain)
+    let basalt = ggx(stone_col, 0.80 + 0.10 * grain, 0.02)
+    round_box(q - at, half, r) with basalt
+  }
+}
+
+build {
+  emit WardenHead(at: [0.0, 0.0, 0.0]@World)
+  emit WardenCloak(at: [0.0, 0.0, 0.0]@World)
+  emit WardenStaff(at: [0.0, 0.0, 0.0]@World)
+  # Stepped dark basalt sanctuary dais (top at y=0, lower tier top at y=-0.13).
+  emit SanctuaryDais(at: [0.0, -0.07, 0.0]@World, half: [1.45, 0.07, 1.45], r: 0.03)
+  emit SanctuaryDais(at: [0.0, -0.22, 0.0]@World, half: [2.65, 0.09, 2.65], r: 0.04)
+  # Two stepped gothic ruined monoliths firmly planted into the lower basalt platform!
+  emit SanctuaryDais(at: [-1.95, 0.02, -1.95]@World, half: [0.36, 0.18, 0.36], r: 0.03)
+  emit SanctuaryDais(at: [-1.95, 1.14, -1.95]@World, half: [0.22, 0.98, 0.22], r: 0.03)
+  emit SanctuaryDais(at: [-1.95, 2.18, -1.95]@World, half: [0.28, 0.10, 0.28], r: 0.025)
+  emit SanctuaryDais(at: [2.05, 0.02, -2.15]@World, half: [0.38, 0.18, 0.38], r: 0.03)
+  emit SanctuaryDais(at: [2.05, 0.86, -2.15]@World, half: [0.23, 0.72, 0.23], r: 0.03)
+}
+
+schedule Main {
+  orbit(
+    at: [0.08 * (1.0 - close_up), 1.24 + 0.82 * close_up, 0.02 + 0.16 * close_up]@World,
+    radius: 4.35m - 3.47m * close_up,
+    height: -0.08m + 0.06m * close_up,
+    period: 36s,
+    fov: 35deg - 3deg * close_up,
+  )
+  cull_indirect(WardenHead, WardenCloak, WardenStaff, SanctuaryDais)
+  render_bundle(Vis64) { draw_indirect(WardenHead, WardenCloak, WardenStaff, SanctuaryDais) }
+  find_shadow_map(WardenHead, WardenCloak, WardenStaff, SanctuaryDais, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: boss_light, sun: [0.44, 0.40, 0.80])
+  tonemap_aces(ColorHdr, sky: dusk_sky)
+}
