@@ -52,7 +52,8 @@ fn scalar_writes(module: &naga::Module, step: &Dispatch) -> Result<(), String> {
 
 fn collect(g: &Gpu, runner: &Runner, id: InstanceId, p: &Program, step: &Dispatch, rows: TableId, results: Option<TableId>) -> Result<MotionSample, String> {
     let (name, n_rows, stride, _) = step.input.view(&p.kinds).ok_or("dispatch input table is missing")?;
-    let state = read_words(g, &runner.export_buffer(id, rows).ok_or("missing state table")?, u32::from_le_bytes)?;
+    let state_buf = runner.export_buffer(id, rows).ok_or("missing state table")?;
+    let state = read_words(g, &state_buf, u32::from_le_bytes)?;
     let rows = state.chunks_exact(stride as usize).take(n_rows as usize);
     let fields = step.fields.iter().map(|(n, off)| (n.clone(), rows.clone().map(|r| f32::from_bits(r[*off as usize])).collect())).collect();
     let checks = match results.and_then(|t| runner.export_buffer(id, t)) {

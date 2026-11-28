@@ -238,7 +238,8 @@ impl<'p, 'a> Emitter<'p, 'a> {
 
     fn fields_of(shape: Shape, value: &str) -> (Shape, Vec<String>, Vec<String>) {
         let lobes = shape.lobes.iter().enumerate().flat_map(|(i, (_, a))| (0..*a).map(move |j| format!("{value}.l{i}_{j}"))).collect();
-        (shape, lobes, (0..shape.weights).map(|k| format!("{value}.mix{k}")).collect())
+        let weights = shape.weights;
+        (shape, lobes, (0..weights).map(|k| format!("{value}.mix{k}")).collect())
     }
 
     fn map_apply(&self, name: &str, inverse: bool, mut v: String, point: bool) -> String {

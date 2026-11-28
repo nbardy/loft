@@ -349,7 +349,10 @@ impl Loaded {
 
     pub fn picture_planes(&self, g: &Gpu) -> Result<(Vec<u8>, Vec<u8>), String> {
         let runner = self.runner.lock().unwrap();
-        let read = |id| -> Result<Vec<u8>, String> { loft_runner::read_texture(&g.device, &g.queue, &runner.export_texture(self.id, id).ok_or("missing picture plane")?, 0).map_err(runner_error) };
+        let read = |id| -> Result<Vec<u8>, String> {
+            let tex = runner.export_texture(self.id, id).ok_or("missing picture plane")?;
+            loft_runner::read_texture(&g.device, &g.queue, &tex, 0).map_err(runner_error)
+        };
         let [visibility, depth] = self.planes;
         Ok((read(visibility)?.as_chunks::<8>().0.iter().flat_map(|p| p[..4].iter().copied()).collect(), read(depth)?))
     }
@@ -365,7 +368,8 @@ impl Loaded {
         let id = runner.load_bundle(&bundle).map_err(runner_error)?;
         runner.bind_external_buffer(id, rows, src_rows).map_err(runner_error)?;
         g.try_submit(|enc| runner.encode_frame(id, enc, &self.color_view, 0., Default::default()).map_err(runner_error))?;
-        read_words(g, &runner.export_buffer(id, output).ok_or("missing twin output")?, f32::from_le_bytes)
+        let out_buf = runner.export_buffer(id, output).ok_or("missing twin output")?;
+        read_words(g, &out_buf, f32::from_le_bytes)
     }
 }
 
@@ -410,7 +414,8 @@ fn invert(m: M4) -> M4 {
     let mut a = [[0.0f64; 8]; 4];
     for (r, row) in a.iter_mut().enumerate() { for (dst, col) in row.iter_mut().zip(m) { *dst = f64::from(col[r]); } row[4 + r] = 1.0; }
     for c in 0..4 {
-        a.swap(c, (c..4).max_by(|&x, &y| a[x][c].abs().total_cmp(&a[y][c].abs())).expect("rows"));
+        let pivot_row = (c..4).max_by(|&x, &y| a[x][c].abs().total_cmp(&a[y][c].abs())).expect("rows");
+        a.swap(c, pivot_row);
         let d = a[c][c];
         for v in &mut a[c] { *v /= d; }
         let pivot = a[c];

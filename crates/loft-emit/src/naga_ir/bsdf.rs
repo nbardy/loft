@@ -10,7 +10,7 @@ pub enum MaterialLobe<'a> { Scattering(&'a FnDecl), Emission(&'a FnDecl) }
 /// Lower a fixed stack of lobes, bottom first, and its `eval_bsdf` function.
 pub fn lower_bsdf_module(p: &Prog<'_>, types: &[Ty], lobes: &[MaterialLobe<'_>]) -> Res<LoweredNaga> {
     let Some(first) = lobes.first() else { return Err(error(loft_ir::Span::NONE, "expected at least one material lobe")); };
-    let decl = |l: &MaterialLobe<'_>| match *l { MaterialLobe::Scattering(f) => (f, false), MaterialLobe::Emission(f) => (f, true) };
+    fn decl<'a>(l: &MaterialLobe<'a>) -> (&'a FnDecl, bool) { match *l { MaterialLobe::Scattering(f) => (f, false), MaterialLobe::Emission(f) => (f, true) } }
     let at = decl(first).0.name.span;
     let mut lower = ModuleLowerer::new(p, types);
     let (v3, v4) = (lower.ir_type(&Ty::VecN(3), at)?, lower.ir_type(&Ty::VecN(4), at)?);

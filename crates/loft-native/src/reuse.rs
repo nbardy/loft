@@ -91,7 +91,7 @@ fn static_caster(module: &Module, vertex: &str) -> Option<bool> {
         }
     }
     if let Some(frame) = frame {
-        let fns = module.functions.iter().map(|(id, f)| (f, &info[id])).chain(module.entry_points.iter().enumerate().map(|(i, e)| (&e.function, info.get_entry_point(i))));
+        let mut fns = module.functions.iter().map(|(id, f)| (f, &info[id])).chain(module.entry_points.iter().enumerate().map(|(i, e)| (&e.function, info.get_entry_point(i))));
         if !fns.all(|(f, info)| static_frame(f, info, frame)) { return None; }
     }
     Some(reads_params)

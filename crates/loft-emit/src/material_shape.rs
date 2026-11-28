@@ -49,7 +49,7 @@ impl Shape {
 
     pub fn eval(&self, shader: &mut String) -> String {
         let mix = |op, a: &str, b: &str, w: &str| { let [c, t, e] = ["c", "t", "e"].map(|f| format!("{op}({a}.{f},{b}.{f},{w})")); format!("LoftMaterial({c}, {t}, {e})") };
-        let mut stack = Vec::new();
+        let mut stack: Vec<String> = Vec::new();
         for (i, op) in self.ops.iter().enumerate() {
             let value = match *op {
                 Op::Lobe(l) if self.lobes[l].0 == "emit_lobe" => format!("LoftMaterial(vec3<f32>(0.0), 1.0, r{l}.xyz)"),

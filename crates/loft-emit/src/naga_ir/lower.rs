@@ -74,7 +74,7 @@ impl<'p, 'a> ModuleLowerer<'p, 'a> {
         let span = self.out.spans.record(f.name.span);
         let mut b = FnBuilder::new(fn_symbol(&name), span);
         for param in &f.params {
-            let ty = if let Some(ty) = &param.ty { match resolve(self.p, ty)? { Ty::Id(k) => Ty::Row(k), ty => ty } }
+            let ty = if let Some(ty) = &param.ty { match resolve(self.p, ty)? { Ty::Id(k) => Ty::Row(k), other @ (Ty::Void | Ty::Bool | Ty::U32 | Ty::I32 | Ty::F32 | Ty::AbstractInt | Ty::VecN(_) | Ty::Geo(..) | Ty::Xform(..) | Ty::Map(..) | Ty::Row(_) | Ty::Struct(_) | Ty::Array(..) | Ty::Frame(_) | Ty::Bsdf | Ty::Table(_) | Ty::Verdict) => other } }
                 else if let Some(k) = owner.filter(|_| param.name.name == "self") { Ty::Row(k.name.name.clone()) }
                 else { return Err(error(param.name.span, "shader parameter needs a checked type")); };
             let h = self.ir_type(&ty, param.name.span)?;
@@ -111,7 +111,7 @@ impl<'p, 'a> ModuleLowerer<'p, 'a> {
             let ExprKind::Name(name) = &table.kind else { return Err(error(table.span, "expected a table parameter")); };
             let scalar = match self.ty(target)? {
                 Ty::U32 => Scalar::U32, Ty::I32 => Scalar::I32,
-                ty => return Err(error(target.span, format!("portable direct kernels cannot accumulate {ty} atomically"))),
+                ty @ (Ty::Void | Ty::Bool | Ty::F32 | Ty::AbstractInt | Ty::VecN(_) | Ty::Geo(..) | Ty::Xform(..) | Ty::Map(..) | Ty::Row(_) | Ty::Struct(_) | Ty::Array(..) | Ty::Frame(_) | Ty::Bsdf | Ty::Id(_) | Ty::Table(_) | Ty::Verdict) => return Err(error(target.span, format!("portable direct kernels cannot accumulate {ty} atomically"))),
             };
             atomics.entry(name).or_default().insert(&field.name, scalar);
         }

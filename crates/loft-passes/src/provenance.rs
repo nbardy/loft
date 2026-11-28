@@ -28,7 +28,8 @@ impl Map {
     }
 
     pub fn origin(&self, span: naga::Span) -> Option<Span> {
-        let pos = self.changes.partition_point(|(at, _)| *at <= span.to_range()?.start);
+        let start = span.to_range()?.start;
+        let pos = self.changes.partition_point(|(at, _)| *at <= start);
         self.changes.get(pos.checked_sub(1)?)?.1.filter(|s| s.file != Span::NONE.file)
     }
 

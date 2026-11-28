@@ -30,7 +30,7 @@ pub(super) fn lower(p: &Prog<'_>, types: &[Ty], input: &SceneInputs<'_, '_>, sch
     let (visibility, sources) = lower_world(p, types, &opts, schedule, scene, &kind_modules, &fixed)?;
     let mut texts: Vec<_> = schedule.drawn.iter().map(|n| n.to_string()).zip(sources).collect();
     let dispatches = lower_dispatches(p, types, &opts, schedule, scene, &fixed, &mut texts)?;
-    let (Schedule { path, steps, shadow_size, path_entry, paper, ids, caster_ids, .. }, Stage0Scene { kinds, lut_refs, .. }, first_frame) = (schedule, scene, texts.len());
+    let (Schedule { path, steps, shadow_size, path_entry, paper, ids, caster_ids, .. }, Stage0Scene { kinds, lut_refs, lut_words, .. }, first_frame) = (schedule, scene, texts.len());
     if let Some(path) = path.as_ref() {
         *shadow_size = 0;
         texts.push(("present".into(), emit::paths::module(emit::Emitter::for_scene(p, types, lut_refs, &fixed), kinds, &kind_modules, path, path_entry.expect("checked path entry"))?));
@@ -46,7 +46,7 @@ pub(super) fn lower(p: &Prog<'_>, types: &[Ty], input: &SceneInputs<'_, '_>, sch
         bakes.push(bake);
     }
     timings.lap("emit");
-    if texts.iter().any(|(_, w)| w.contains("loft_ggx_energy(") && (w.contains("var<storage, read> luts:") || w.contains("var<storage, read> world_luts:"))) { scene.lut_words.extend(crate::bsdf::energy_words()); }
+    if texts.iter().any(|(_, w)| w.contains("loft_ggx_energy(") && (w.contains("var<storage, read> luts:") || w.contains("var<storage, read> world_luts:"))) { lut_words.extend(crate::bsdf::energy_words()); }
     let mut shader_modules = texts.into_iter().map(|(n, w)| {
         let mut m = naga_module(&n, w, src, features)?;
         if let Some(k) = p.kinds.get(n.as_str()) { let (file, line, col, _, _) = src.locate(k.name.span); m.span = Some((file, line, col)); }
