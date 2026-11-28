@@ -1,8 +1,7 @@
 use super::*;
 
 pub(super) fn indexed_grid<'a>(p: &Prog<'a>, query: &'a FnDecl, nu: u32, nv: u32) -> String {
-    let mut refs = References::default();
-    let mut local = query.params.iter().skip(1).map(|p| p.name.name.as_str()).collect();
+    let (mut refs, mut local) = (References::default(), query.params.iter().skip(1).map(|p| p.name.name.as_str()).collect());
     refs.block(&query.body, &mut local);
     if refs.names.iter().any(|(n, _)| *n == query.params[0].name.name) { return String::new(); }
     let (functions, constants) = reachable(p, &[query], &[]);
@@ -12,11 +11,5 @@ pub(super) fn indexed_grid<'a>(p: &Prog<'a>, query: &'a FnDecl, nu: u32, nv: u32
             || refs.calls.iter().any(|c| matches!(c.name.as_str(), "sun_color" | "sky_zenith" | "sky_horizon" | "has_sky"))
     }) { return String::new(); }
     let cols = nu + 1;
-    format!("\n@vertex fn vs_grid(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VsOut {{\n\
-  let r = visible[kp.base + ii];\n\
-  if r == LOFT_EMPTY {{ return VsOut(vec4f(2.0, 2.0, 2.0, 1.0), vec2f(0.0), r); }}\n\
-  let uv = vec2(f32(vi % {cols}u) / {nu}.0, f32(vi / {cols}u) / {nv}.0);\n\
-  let row = load_row(r);\n\
-  let wp = loft_xf_pt(loft_pose(row), q_surface(row, uv.x, uv.y));\n\
-  return VsOut(frame.view_proj * vec4<f32>(wp, 1.0), uv, r);\n}}\n")
+    format!("\n@vertex fn vs_grid(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VsOut {{\nlet r = visible[kp.base + ii];\nif r == LOFT_EMPTY {{ return VsOut(vec4f(2.0, 2.0, 2.0, 1.0), vec2f(0.0), r); }}\nlet uv = vec2(f32(vi % {cols}u) / {nu}.0, f32(vi / {cols}u) / {nv}.0);\nlet row = load_row(r);\nlet wp = loft_xf_pt(loft_pose(row), q_surface(row, uv.x, uv.y));\nreturn VsOut(frame.view_proj * vec4<f32>(wp, 1.0), uv, r);\n}}\n")
 }

@@ -18,9 +18,8 @@ fn row_value(e: &Expr, row: &str) -> bool {
 
 pub fn segment_arguments<'a>(p: &Prog<'_>, k: &'a KindDecl, sources: &Sources) -> Option<[&'a Expr; 4]> {
     let query = k.query(QueryKind::Visible)?;
-    let [row, ro, rd] = query.params.as_slice() else { return None; };
-    let [Stmt::Return(Some(result), _)] = query.body.stmts.as_slice() else { return None; };
-    let ExprKind::Call { callee, args } = &result.kind else { return None; };
+    let ([row, ro, rd], [Stmt::Return(Some(result), _)]) = (query.params.as_slice(), query.body.stmts.as_slice()) else { return None };
+    let ExprKind::Call { callee, args } = &result.kind else { return None };
     let span = p.fns.get(callee.name.as_str())?.name.span;
     let source = &sources.files.get(usize::from(span.file))?.1;
     let (a, b, ra, rb) = match (source.get(span.lo as usize..span.hi as usize)?, args.as_slice()) {
