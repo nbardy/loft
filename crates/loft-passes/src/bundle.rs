@@ -451,7 +451,7 @@ fn prepare(
     }
     b.bundle.resources.resets.extend([draw_args, shade_args]);
 
-    let mut tile_lists = BTreeMap::new();
+    let mut tile_lists: BTreeMap<usize, segment_tiles::TileList> = BTreeMap::new();
     for position in 0..=program.passes.len() {
         while authored.peek().is_some_and(|(slot, _)| *slot == position) {
             let (_, mut pass) = authored.next().expect("peeked authored pass");

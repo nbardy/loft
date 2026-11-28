@@ -39,6 +39,7 @@ pub fn lower_compute_module(
     Ok(lower.out)
 }
 
+#[allow(clippy::result_large_err)]
 pub fn validate(module: &naga::Module) -> Result<ModuleInfo, naga::WithSpan<ValidationError>> {
     Validator::new(ValidationFlags::all(), Capabilities::empty()).validate(module)
 }

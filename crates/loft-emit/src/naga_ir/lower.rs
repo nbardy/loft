@@ -339,7 +339,7 @@ impl<'p, 'a> ModuleLowerer<'p, 'a> {
                 let handle = self.function(f)?;
                 let mut args = self.operands(b, ParameterList::Function(f), args, at)?;
                 let orig = args[param];
-                let step = loft_check::FINITE_DIFF_STEP as f32;
+                let step = loft_check::FINITE_DIFF_STEP;
                 let h = b.literal(L::F32(step));
                 args[param] = b.bin(BinOp::Add, orig, h);
                 let hi = b.call(handle, args.clone(), true).expect("checked finite difference");
@@ -363,6 +363,7 @@ impl<'p, 'a> ModuleLowerer<'p, 'a> {
         Ok(b.pop_block())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn switch(&mut self, b: &mut FnBuilder, mut selector: E, key_ty: &Ty, cases: &MatchCases,
         first: &ExprBlock, fallback: &ExprBlock, (ptr, ty): (E, &Ty)) -> Res<S>
     {

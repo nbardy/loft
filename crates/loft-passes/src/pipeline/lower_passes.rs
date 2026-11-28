@@ -21,7 +21,7 @@ pub(super) struct LoweredPasses {
 enum Lowered<'a> { Pass(Pass), Template(FramePass<'a>, usize) }
 
 pub(super) fn lower(
-    p: &Prog<'_>, types: &mut Vec<Ty>, input: &SceneInputs<'_, '_>,
+    p: &Prog<'_>, types: &mut [Ty], input: &SceneInputs<'_, '_>,
     schedule: &mut Schedule<'_>, scene: &mut Stage0Scene, timings: &mut Timings,
 ) -> Res<LoweredPasses> {
     let SceneInputs { modules, src, opts, .. } = *input;
@@ -190,10 +190,11 @@ fn order_reads(schedule: &[crate::check::Scheduled<'_>], kinds: &[KindTable], di
             }
         }
     }
-    let kind_of = |d: &Dispatch| d.input.view(kinds).expect("validated dispatch rows").0;
-    let slots: Vec<_> = dispatches.iter().enumerate().filter_map(|(i, d)| lockstep.contains(kind_of(d)).then_some(i)).collect();
+    let slots: Vec<_> = dispatches.iter().enumerate().filter_map(|(i, d)| {
+        lockstep.contains(d.input.view(kinds).expect("validated dispatch rows").0).then_some(i)
+    }).collect();
     let mut sorted = slots.clone();
-    sorted.sort_by_key(|&i| position(kind_of(&dispatches[i])));
+    sorted.sort_by_key(|&i| position(dispatches[i].input.view(kinds).expect("validated dispatch rows").0));
     let mut dsts: Vec<_> = (0..dispatches.len()).collect();
     for (&src, dst) in sorted.iter().zip(slots) { dispatches[src].lockstep = true; dsts[src] = dst; }
     for i in 0..dsts.len() {
@@ -203,7 +204,7 @@ fn order_reads(schedule: &[crate::check::Scheduled<'_>], kinds: &[KindTable], di
 }
 
 fn lower_dispatches(
-    p: &Prog<'_>, types: &mut Vec<Ty>, opts: &CompileOptions<'_>, schedule: &Schedule<'_>,
+    p: &Prog<'_>, types: &[Ty], opts: &CompileOptions<'_>, schedule: &Schedule<'_>,
     scene: &Stage0Scene, fixed: &BTreeMap<(String, String), String>, texts: &mut Vec<(String, String)>,
 ) -> Res<Vec<Dispatch>> {
     let mut dispatches = vec![];

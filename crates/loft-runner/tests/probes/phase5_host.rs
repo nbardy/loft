@@ -98,8 +98,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         (DepthConvention::ReverseOneToZero, [blue, red]),
     ] {
         let mut runner = Runner::attach(
-            d.clone(),
-            q.clone(),
+            std::sync::Arc::clone(&d),
+            std::sync::Arc::clone(&q),
             HostCaps {
                 depth_convention,
                 msaa_samples: 1,
@@ -161,8 +161,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     if let Some(path) = std::env::args_os().nth(1) {
         let bytes = std::fs::read(path)?;
         let mut runner = Runner::attach(
-            d.clone(),
-            q.clone(),
+            std::sync::Arc::clone(&d),
+            std::sync::Arc::clone(&q),
             HostCaps {
                 depth_convention: DepthConvention::StandardZeroToOne,
                 msaa_samples: 1,

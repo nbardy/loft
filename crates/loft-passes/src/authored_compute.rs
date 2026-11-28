@@ -1,7 +1,7 @@
 use crate::{AuthoredCompute, Prog, arg, emit, shader::{naga_module, push_module, push_table}, source::Graph};
 use loft_emit::bake_tex::SAMPLE_TEXTURE_PREFIX;
 use loft_eval::{eval::RowVal, stage0};
-use loft_ir::{BindAccess, Code, Diag, DispatchExtent, ElemFormat, GpuFeatures, ModuleId, PassBinding, PassDecl, PassId, PassRun, QueueClass, Res, Span, StructLayout, TableDecl, TableId, TableLifetime, Verdict, execution::DESCRIPTOR};
+use loft_ir::{BindAccess, Code, Diag, DispatchExtent, ElemFormat, GpuFeatures, ModuleId, PassBinding, PassDecl as IrPassDecl, PassId, PassRun, QueueClass, Res, Span, StructLayout, TableDecl, TableId, TableLifetime, Verdict, execution::DESCRIPTOR};
 use loft_parse::ast::*;
 use std::collections::{BTreeMap, HashSet};
 
@@ -25,7 +25,7 @@ pub(crate) fn compute_extent(p: &Prog<'_>, types: &mut Vec<Ty>, overrides: &[(St
 impl AuthoredCompute {
     pub(super) fn append_to(
         &self, bundle: &mut loft_ir::Bundle, baked_tables: &BTreeMap<&str, TableId>,
-    ) -> impl Iterator<Item = (usize, PassDecl)> + use<'_> {
+    ) -> impl Iterator<Item = (usize, IrPassDecl)> + use<'_> {
         let layouts = bundle.struct_layouts.len() as u32;
         bundle.struct_layouts.extend(self.bundle.struct_layouts.iter().cloned());
         let aliases: BTreeMap<_, _> = baked_tables.iter().filter_map(|(n, id)| Some((*self.tables.get(*n)?, *id))).collect();
@@ -192,7 +192,7 @@ impl AuthoredCompute {
             .max().map(|g| [g.min(65535), 1, 1]);
         let mut append = |entry, extent, bindings: Vec<_>| -> Res<()> {
             let wave = self.bundle.passes.len().try_into().map_err(|_| err("too many compute passes".into()))?;
-            self.bundle.passes.push(PassDecl {
+            self.bundle.passes.push(IrPassDecl {
                 id: PassId(u32::from(wave)), wave, queue: QueueClass::Graphics, bindings: bindings.into_boxed_slice(),
                 run: PassRun::Compute { module, entry, dispatch: DispatchExtent::Fixed(extent) },
             });

@@ -187,9 +187,9 @@ impl<'p, 'a> Emitter<'p, 'a> {
         if self.baked_column.is_some() {
             params.push("loft_column_value: f32".into());
         }
-        let ret = f.ret.as_ref().map(|t| match self.resolve(t) {
-            Ty::Bsdf => format!(" -> {}", self.fn_struct(f)),
-            t => format!(" -> {}", self.wt(&t)),
+        let ret = f.ret.as_ref().map(|t| {
+            let ty = self.resolve(t);
+            if ty == Ty::Bsdf { format!(" -> {}", self.fn_struct(f)) } else { format!(" -> {}", self.wt(&ty)) }
         }).unwrap_or_default();
         let _ = writeln!(self.out, "fn {name}({}){ret} {{", params.join(", "));
         if let Some(raw)=&f.raw{
@@ -624,10 +624,13 @@ impl<'p, 'a> Emitter<'p, 'a> {
             }
             ExprKind::Ctor { args, .. } => {
                 let a: Vec<String> = args.iter().map(|x| self.expr(&x.value)).collect();
-                match self.ty_of(e) {
-                    Ty::Geo(Geo::Dir | Geo::Norm, _) => format!("normalize(vec3<f32>({}))", a.join(", ")),
-                    Ty::Xform(..) => format!("loft_xform_yaw({}, {})", a[0], a[1]),
-                    t => format!("{}({})", wty(t), a.join(", ")),
+                let t = self.ty_of(e);
+                if matches!(t, Ty::Geo(Geo::Dir | Geo::Norm, _)) {
+                    format!("normalize(vec3<f32>({}))", a.join(", "))
+                } else if matches!(t, Ty::Xform(..)) {
+                    format!("loft_xform_yaw({}, {})", a[0], a[1])
+                } else {
+                    format!("{}({})", wty(t), a.join(", "))
                 }
             }
             ExprKind::Call { callee, args } if matches!(callee.name.as_str(), "sample" | "sample_lod")

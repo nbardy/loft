@@ -18,8 +18,8 @@ impl PbrVertex {
     pub fn to_bytes(&self) -> [u8; 48] {
         let mut bytes = [0; 48];
         let components = self.position.into_iter().chain(self.normal).chain(self.uv).chain(self.tangent);
-        for (word, value) in bytes.chunks_exact_mut(4).zip(components) {
-            word.copy_from_slice(&value.to_le_bytes());
+        for (word, value) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(components) {
+            *word = value.to_le_bytes();
         }
         bytes
     }
@@ -396,9 +396,9 @@ fn decode_png(bytes: &[u8]) -> Result<PbrTexture, String> {
     pixels.truncate(info.buffer_size());
     let rgba8 = match info.color_type {
         ColorType::Rgba => pixels,
-        ColorType::Rgb => pixels.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        ColorType::Rgb => pixels.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
         ColorType::Grayscale => pixels.into_iter().flat_map(|y| [y, y, y, 255]).collect(),
-        ColorType::GrayscaleAlpha => pixels.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+        ColorType::GrayscaleAlpha => pixels.as_chunks::<2>().0.iter().flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
         // EXPAND resolves palette entries, including tRNS, before returning the frame.
         ColorType::Indexed => return Err("PNG palette did not expand".into()),
     };

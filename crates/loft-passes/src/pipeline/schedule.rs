@@ -325,12 +325,12 @@ impl Schedule<'_> {
     pub(super) fn select_drawables(&mut self, p: &Prog<'_>, tables: &Tables) -> Res<()> {
         let Self { decl: sched, drawn, casters, shadow_size, steps, path, tiled_world, compute, .. } = self;
         let populated = |k: &&str| !tables[p.kind_index(k)].is_empty();
-        let sorted_dup = |list: &[&str]| {
+        fn sorted_dup<'s>(list: &[&'s str]) -> (Vec<&'s str>, bool) {
             let mut v = list.to_vec();
             v.sort_unstable();
             let dup = v.windows(2).any(|w| w[0] == w[1]);
             (v, dup)
-        };
+        }
         drawn.retain(populated);
         casters.retain(populated);
         if sorted_dup(casters).1 {

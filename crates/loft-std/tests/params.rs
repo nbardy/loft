@@ -33,8 +33,10 @@ fn l23a_clamps_and_uploads_once() {
     let words: Vec<_> = p
         .take_upload()
         .unwrap()
-        .chunks_exact(4)
-        .map(|x| f32::from_le_bytes(x.try_into().unwrap()))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|x| f32::from_le_bytes(*x))
         .collect();
     assert_eq!(words, [0.75, 0., 0., 0., 1., 0.5, -1., 0.]);
     p.set(&scalar, &[10.]).unwrap();
