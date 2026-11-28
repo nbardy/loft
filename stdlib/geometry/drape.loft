@@ -1,0 +1,137 @@
+# Parametric catenary cloth hood and pleated cloak drape geometry for hardware-tessellated `surface(u, v)` patches.
+# All surface functions are C2 smooth with strictly non-degenerate tangents for analytical `dP/du x dP/dv` normals.
+
+# Parametric catenary gothic hood arch with overhanging brow peak, draped cheek curtains,
+# tension-line pleats, wind sway, and a hanging pointed back cowl tail (non-degenerate tip radius >= 0.016m).
+# `u` sweeps left collar (0) -> cheek -> pointed brow peak (0.5) -> cheek -> right collar (1).
+# `v` sweeps overhanging front fabric rim (0) -> taut skull crown (~0.35) -> hanging back cowl tail (1).
+# context Parametric catenary gothic hood point with brow peak and pleats.
+pub fn draped_hood_point[S](head: p3@S, u: f, v: f, wind: f) -> p3@S {
+  let s = 2.0 * u - 1.0
+  let s2 = s * s
+  let abs_s = sqrt(s2 + 0.012)
+  let peak = exp(-s2 * 10.0)
+
+  # Smooth taper from the open front arch into the hanging pointed back cowl tail (never collapses to a point).
+  let tail_taper = 1.0 - 0.89 * smootherstep(0.48, 1.0, v)
+  let sin_arch = sin(1.5707963 * s)
+  let shoulder_spread = (1.0 - smootherstep(0.45, 0.96, v)) * (s2 * s2)
+  let arch_x = sin_arch * (0.184 + 0.024 * sin(3.14159265 * v)) + s * (0.042 * shoulder_spread)
+
+  # Catenary gravity pull-in along the hanging cheek curtains so walls drape vertically instead of ballooning.
+  let cheek_d = (abs_s - 0.52) / 0.25
+  let cheek_zone = exp(-(cheek_d * cheek_d))
+  let catenary_in = -0.012 * s * cheek_zone * (1.0 - 0.45 * v)
+  let x_base = (arch_x + catenary_in) * tail_taper
+
+  # Spine profile along `v`: subtle crown rise then true catenary gravity sag into the hanging back cowl tail.
+  let crown_dv = (v - 0.34) / 0.24
+  let crown_rise = 0.012 * exp(-(crown_dv * crown_dv))
+  let back_t = smootherstep(0.32, 1.0, v)
+  let back_sag = 0.235 * (0.5 * (exp(1.42 * back_t) + exp(-1.42 * back_t)) - 1.0)
+  let y_top = 0.165 + crown_rise - back_sag
+
+  # Pointed gothic arch drop curving down the cheeks onto the shoulders (y ~ -0.26) with catenary hang.
+  let arch_drop = 0.372 * (abs_s - 0.10954451) + 0.095 * (0.5 * (exp(1.22 * s2) + exp(-1.22 * s2)) - 1.0)
+  let y_drop_scale = 1.0 - 0.87 * smootherstep(0.52, 1.0, v)
+  let y_base = y_top - arch_drop * y_drop_scale
+
+  # Longitudinal sweep: overhanging gothic brow peak (z ~ +0.20 at u=0.5, v=0) curving back at temples to frame the face.
+  let front_overhang = 0.096 * peak + 0.022 * (1.0 - s2)
+  let collar_tuck_z = 0.026 * (s2 * s2)
+  let z_front = 0.088 + front_overhang + collar_tuck_z
+  let z_back = -0.355 - 0.045 * peak
+  let z_base = mix(z_front, z_back, v) - 0.028 * sin(3.14159265 * v) * (1.0 - peak)
+
+  # Natural tension-line cloth folds: zero on the taut crown ridge (u ~ 0.5, v ~ 0.25), growing down cheeks & cowl.
+  let ts = s / 0.34
+  let tv = (v - 0.25) / 0.24
+  let crown_taut = exp(-(ts * ts + tv * tv))
+  let tip_guard = 1.0 - 0.86 * smootherstep(0.74, 1.0, v)
+  let fold_env = (1.0 - crown_taut) * tip_guard
+  let ph1 = u * 19.0 + v * 2.4 + wind * 0.45 * v
+  let ph2 = u * 31.0 - v * 3.1 + wind * 0.70 * v
+  let pleat = sin(ph1) + 0.5 * sin(ph2)
+
+  let out_x = s / sqrt(s2 + 0.08)
+  let out_y = (1.0 - s2) * 0.42
+  let wind_env = (0.18 + 0.82 * v * v) * (1.0 - 0.85 * crown_taut)
+
+  let x = x_base + out_x * (0.0080 * fold_env * pleat) - 0.062 * wind * wind_env
+  let y = y_base + out_y * (0.0045 * fold_env * pleat) - 0.0038 * fold_env * cos(ph1) * s2 + 0.014 * wind * wind_env * v
+  let z = z_base + 0.0055 * fold_env * cos(ph1) * (1.0 - 0.5 * v) - 0.046 * wind * wind_env * (0.35 + 0.65 * v)
+  head + v3(x, y, z)@S
+}
+
+# Parametric pleated cloak drape with regal draped shoulders, lean waist, sweeping wind-driven back train,
+# 7-9 natural asymmetrical gravity folds, and an organic wind-scalloped hem.
+# `u` sweeps front-left V-edge (0) -> left side (0.22) -> back train (0.50) -> right side (0.78) -> front-right V-edge (1).
+# `v` sweeps taut shoulder/collar yoke (0, y ~ 1.80) -> billowing asymmetric hem (1, y ~ 0.04).
+# context Parametric pleated cloak point with regal shoulders, wind train, scalloped hem.
+pub fn draped_cloak_point[S](root: p3@S, u: f, v: f, wind: f) -> p3@S {
+  let s = 2.0 * u - 1.0
+  let s2 = s * s
+  # Smooth C2 v^1.6 drift ramp with strictly positive base for analytical differentiation.
+  let v_drift = (pow(v + 0.002, 1.6) - 0.000048292) * 0.99686
+  let back_w = exp(-s2 * 3.0)
+
+  # Front V-opening half-angle measured from center back (-Z): snug at clasp, parting gracefully toward hem.
+  let phi_max = mix(2.72, 2.36, smootherstep(0.0, 0.92, v))
+  let phi_base = s * phi_max
+
+  # Natural asymmetrical vertical gravity drapery folds (shared phase with `drape_fold_ao`).
+  let p1 = u * 49.0 + 0.35 + v * 1.10 + 0.55 * sin(u * 13.0 - 0.6) + wind * 0.35 * v
+  let p2 = u * 29.5 - 0.80 - v * 0.75 + wind * 0.22 * v
+  let p3 = u * 73.0 + 1.10 + v * 1.50 + wind * 0.45 * v
+  let fold_wave = 0.62 * sin(p1) + 0.26 * sin(p2) + 0.12 * sin(p3)
+  let fold_env = smootherstep(0.03, 0.94, v)
+  let fold_r = 0.055 * fold_env * fold_wave
+  # Subtle azimuthal bunching sharpens fold ridges and deepens valleys while keeping d(phi)/du > 3.
+  let phi = phi_base - 0.015 * fold_env * cos(p1)
+
+  # Silhouette: collar yoke -> broad regal draped shoulders -> lean waist -> flaring billowing skirt & back train.
+  let sh_dv = (v - 0.12) / 0.105
+  let shoulder_cap = exp(-(sh_dv * sh_dv))
+  let wa_dv = (v - 0.40) / 0.17
+  let waist_pinch = exp(-(wa_dv * wa_dv))
+  let flare = smootherstep(0.26, 1.0, v)
+
+  let rx = 0.225 + 0.135 * shoulder_cap - 0.025 * waist_pinch + 0.340 * flare
+  let rz = 0.195 + 0.068 * shoulder_cap - 0.018 * waist_pinch + 0.330 * flare
+  let train_ext = (0.18 + 0.10 * wind) * v_drift * back_w
+  let rz_eff = rz + train_ext * 0.55
+
+  let r_x = rx + fold_r
+  let r_z = rz_eff + fold_r
+  let drift_x = (-0.05 - 0.30 * wind) * v_drift * (0.55 + 0.45 * back_w)
+  let drift_z = (-0.11 - 0.24 * wind) * v_drift * (0.45 + 0.55 * back_w) - train_ext * 0.45
+
+  let x = r_x * sin(phi) + drift_x
+  let z = -r_z * cos(phi) + drift_z
+
+  # Vertical fall from collar yoke (y ~ 1.80) over shoulders to organic wind-scalloped hem (y ~ 0.04..0.12).
+  let collar_y = 1.815 - 0.030 * s2
+  let drop_t = v - 0.055 * sin(3.14159265 * v) * (1.0 - 0.35 * back_w)
+  let base_y = mix(collar_y, 0.078, drop_t)
+
+  let hem_env = smootherstep(0.52, 1.0, v)
+  let hem_scallop = 0.024 * sin(u * 23.0 + 0.4 + wind * 0.45) + 0.014 * sin(u * 41.0 - 1.1) + 0.008 * cos(u * 67.0 + 0.7) + 0.014 * wind * sin(u * 17.0 + 0.9)
+  let front_lift = 0.036 * (s2 * s2)
+  let train_settle = -0.016 * back_w
+  let y = base_y + hem_env * (hem_scallop + front_lift + train_settle)
+  root + v3(x, y, z)@S
+}
+
+# Analytical fold-valley crevice AO in [0.25, 1.0] aligned with the pleats of `draped_cloak_point` / `draped_hood_point`.
+# Keeps deep cloth valleys velvety dark while fold ridges catch rim moonlight and lantern sheen.
+# context Analytical fold-valley crevice ambient occlusion in [0.25, 1.0] for cloth drapes.
+pub fn drape_fold_ao(u: f, v: f) -> f {
+  let p1 = u * 49.0 + 0.35 + v * 1.10 + 0.55 * sin(u * 13.0 - 0.6)
+  let p2 = u * 29.5 - 0.80 - v * 0.75
+  let p3 = u * 73.0 + 1.10 + v * 1.50
+  let wave = 0.62 * sin(p1) + 0.26 * sin(p2) + 0.12 * sin(p3)
+  let ridge = 0.5 + 0.5 * wave
+  let crevice = ridge * (0.42 + 0.58 * ridge)
+  let depth = 0.35 + 0.65 * smootherstep(0.04, 0.88, v)
+  clamp(mix(1.0, mix(0.25, 1.0, crevice), depth), 0.25, 1.0)
+}

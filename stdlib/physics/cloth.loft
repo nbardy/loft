@@ -1,0 +1,78 @@
+# General GPU XPBD / Verlet cloth drape physics schemas, grid/collider helpers, and schedule.
+# Matches `cloth_drape.wgsl` storage layouts verbatim (ClothNode: 64B, ClothCollider: 32B, ClothParams: 48B).
+
+# Per-particle cloth state row (64-byte GPU storage layout).
+# `pos.xyz` is world position and `pos.w` is inverse mass (`0.0` for pinned / immovable).
+# `prev.xyz` is previous world position (Verlet velocity = `pos.xyz - prev.xyz`).
+# `normal.xyz` is smooth unit surface normal and `normal.w` is local patch area.
+# `uv_pin.xy` is fabric UV used for rest lengths, `uv_pin.z` is pinned flag (0 or 1), `uv_pin.w` is thickness margin.
+pub struct ClothNode {
+  pos: v4,
+  prev: v4,
+  normal: v4,
+  uv_pin: v4,
+}
+
+# Capsule or sphere collider row (32-byte GPU storage layout).
+# `a.xyz` is segment start and `a.w` is `radius_a`; `b.xyz` is segment end and `b.w` is `radius_b`.
+# Set `a.xyz == b.xyz` and `a.w == b.w` for a sphere collider.
+pub struct ClothCollider {
+  a: v4,
+  b: v4,
+}
+
+# Cloth simulation parameter row (48-byte GPU storage layout).
+# `nu`, `nv`, `num_colliders`, `substeps` pack into `dims: vec4<u32>` at byte offset 0.
+# `dt_substeps` packs `(dt, damping, uv_scale, friction)`.
+# `wind_grav` packs `(wind.x, wind.y, wind.z, gravity)`.
+pub struct ClothParams {
+  nu: u,
+  nv: u,
+  num_colliders: u,
+  substeps: u,
+  dt_substeps: v4,
+  wind_grav: v4,
+}
+
+# Linear particle index for grid coordinate `(ix, iy)` in a cloth mesh of width `nu`.
+pub fn cloth_node_index(ix: u, iy: u, nu: u) -> u {
+  ix + iy * nu
+}
+
+# Normalized fabric UV in [0, 1]^2 for particle `(ix, iy)` on a `(nu, nv)` cloth sheet.
+pub fn cloth_grid_uv(ix: u, iy: u, nu: u, nv: u) -> v2 {
+  let u_denom = max(f32(nu) - 1.0, 1.0)
+  let v_denom = max(f32(nv) - 1.0, 1.0)
+  [f32(ix) / u_denom, f32(iy) / v_denom]
+}
+
+# Rest-length edge distance between two fabric UV coordinates scaled by `uv_scale`.
+pub fn cloth_rest_length(uv_a: v2, uv_b: v2, uv_scale: f) -> f {
+  length(uv_b - uv_a) * max(uv_scale, 0.0)
+}
+
+# Signed distance from point `p` to a tapered capsule (or sphere when `a == b`) collider.
+pub fn cloth_capsule_sdf(p: v3, a: v3, radius_a: f, b: v3, radius_b: f) -> f {
+  let pa = p - a
+  let ab = b - a
+  let ab2 = dot(ab, ab)
+  let t = select(clamp(dot(pa, ab) / max(ab2, 1e-12), 0.0, 1.0), 0.0, ab2 < 1e-12)
+  length(pa - ab * t) - mix(radius_a, radius_b, t)
+}
+
+# Reusable GPU cloth drape schedule sizing `ClothUniform`, `ClothColliders`, and `ClothNodes` tables.
+param cloth_u: u = 32
+param cloth_v: u = 32
+param cloth_colliders: u = 16
+
+pub schedule ClothDrape {
+  table(ClothUniform, row: ClothParams, capacity: 1)
+  table(ClothColliders, row: ClothCollider, capacity: cloth_colliders)
+  table(ClothNodes, row: ClothNode, capacity: cloth_u * cloth_v)
+  pass step reads [ClothUniform, ClothColliders] writes [ClothNodes] {
+    dispatch("cloth_drape.wgsl", "cloth_step", v3(f32((cloth_u + 7) / 8), f32((cloth_v + 7) / 8), 1.0))
+  }
+  pass normals reads [ClothUniform] writes [ClothNodes] {
+    dispatch("cloth_drape.wgsl", "cloth_normals", v3(f32((cloth_u + 7) / 8), f32((cloth_v + 7) / 8), 1.0))
+  }
+}

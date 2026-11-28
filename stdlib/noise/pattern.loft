@@ -1,5 +1,5 @@
 # Domain-warped 3D noise patterns and tangent-projected procedural bump maps.
-use stdlib::noise::value::{vnoise, fractal3}
+use stdlib::noise::value::{vnoise, noise2, fractal2, fractal3}
 use stdlib::noise::cellular::{facet_site}
 
 # Project a 3D heightfield gradient `g` onto the surface tangent plane of `n` so normal perturbation
@@ -160,4 +160,75 @@ pub fn turf_bump(p: v3, n: rgb, scale: f, strength: f) -> v4 {
   let gz = (turf_height(p + [0.0, 0.0, e], scale) - h0) / e
   let tilt = tangent_tilt([gx, gy, gz], n, strength)
   v4(tilt, h0)
+}
+
+# True UV-space 2/2 twill woven wool cloth bump: orthonormal tangent basis `(t_u, t_v)` from `n` and `warp_dir`,
+# analytical warp-over-weft yarn ridges with diagonal 2/2 twill stepping + subtle UV micro-wrinkles.
+# context True UV-space twill woven cloth bump (xyz tilt, w height in [0, 1]).
+pub fn uv_weave_bump(uv: v2, n: rgb, warp_dir: rgb, freq: f, strength: f) -> v4 {
+  let nn = normalize(n + rgb(1e-6))
+  # Build an orthonormal tangent basis (t_u, t_v) aligned with warp_dir in the tangent plane of n.
+  let proj = warp_dir - nn * dot(warp_dir, nn)
+  var t_u = [1.0, 0.0, 0.0]
+  if dot(proj, proj) > 1e-6 {
+    t_u = normalize(proj)
+  } else {
+    var fallback = [1.0, 0.0, 0.0]
+    if abs(nn.x) > 0.85 {
+      fallback = [0.0, 0.0, 1.0]
+    }
+    t_u = normalize(fallback - nn * dot(fallback, nn))
+  }
+  let t_v = normalize(cross(nn, t_u))
+
+  let f_safe = max(freq, 1e-3)
+  # Subtle UV-space loom-tension & yarn-slub domain warp for organic wool irregularity.
+  let slub_uv = uv * (f_safe * 0.14)
+  let slub_u = noise2(slub_uv + [2.3, 7.1]) * 0.16
+  let slub_v = noise2(slub_uv + [11.7, 3.9]) * 0.16
+  let wu = uv.x * f_safe + slub_u
+  let wv = uv.y * f_safe + slub_v
+
+  # 2/2 twill diagonal phase: fract(u * freq + v * freq * 0.5) with organic slub.
+  let twill_raw = wu + wv * 0.5
+  let twill_phase = twill_raw - floor(twill_raw)
+  let twill_angle = TAU * twill_phase
+  let twill_over = 0.5 + 0.5 * sin(twill_angle)
+  let warp_top = smoothstep(0.15, 0.85, twill_over)
+
+  # Analytical cylindrical warp & weft yarn cross-section ridges (2 threads per twill half-cycle).
+  let phi_u = TAU * (wu * 2.0)
+  let phi_v = TAU * (wv * 2.0)
+  let warp_ridge = 0.5 + 0.5 * cos(phi_u)
+  let weft_ridge = 0.5 + 0.5 * cos(phi_v)
+
+  # Over/under yarn heights and deep inter-yarn micro-cavity pores in [0, 1].
+  let h_warp = warp_ridge * (0.35 + 0.65 * twill_over)
+  let h_weft = weft_ridge * (0.35 + 0.65 * (1.0 - twill_over))
+  let weave_h = mix(h_weft, h_warp, warp_top)
+
+  # Scale-invariant analytical yarn & twill slopes (crisp and non-aliasing at any freq).
+  let d_twill = cos(twill_angle)
+  let twill_contrast = warp_ridge - weft_ridge * 0.45
+  let slope_u_weave = -sin(phi_u) * warp_top + d_twill * 0.55 * twill_contrast
+  let slope_v_weave = -sin(phi_v) * (1.0 - warp_top) + d_twill * 0.275 * twill_contrast
+
+  # Subtle domain-warped organic micro-wrinkles strictly in fabric UV space.
+  let w_uv = uv * (f_safe * 0.085) + [slub_u, slub_v] * 0.65
+  let e_w = 0.04
+  let wr0 = clamp(0.5 + 0.5 * fractal2(w_uv, 3u, 2.08, 0.52), 0.0, 1.0)
+  let wr_u = clamp(0.5 + 0.5 * fractal2(w_uv + [e_w, 0.0], 3u, 2.08, 0.52), 0.0, 1.0)
+  let wr_v = clamp(0.5 + 0.5 * fractal2(w_uv + [0.0, e_w], 3u, 2.08, 0.52), 0.0, 1.0)
+  let slope_u_wr = (wr_u - wr0) / e_w
+  let slope_v_wr = (wr_v - wr0) / e_w
+
+  let du = 0.72 * slope_u_weave + 0.28 * slope_u_wr
+  let dv = 0.72 * slope_v_weave + 0.28 * slope_v_wr
+  let height = clamp(0.76 * weave_h + 0.24 * wr0, 0.0, 1.0)
+
+  # Tangent-plane normal tilt clamped strictly to <= 0.85 magnitude.
+  let raw_tilt = -(t_u * du + t_v * dv)
+  let mag = length(raw_tilt)
+  let tilt = raw_tilt * (clamp(mag * strength, -0.85, 0.85) / max(mag, 1e-6))
+  v4(tilt, height)
 }
