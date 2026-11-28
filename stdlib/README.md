@@ -39,8 +39,9 @@ with `dispatch(template, entry, invocation_count, hole: value)` and
 | [engines/](engines/) | Render schedules such as Realtime, Woodblock, Reference and SpectralCaustic. Legacy gate scenes keep their paths for [engines/gates.json](../engines/gates.json), and Act and Roam retain compatibility exports here. |
 | [shapes/](shapes/) | Stock drawable kinds and reusable shape parts. |
 | [sdf/](sdf/) | Signed distance bounds, solids, marks and smooth composition. |
-| [geometry/](geometry/) | Analytic intersections, mesh assets, growth, shells, sweeps and layout. |
-| [materials/](materials/) | BSDF lobes and material recipes. |
+| [geometry/](geometry/) | Analytic intersections, mesh assets, Surface Nets SDF-to-mesh baking (`mesh_bake.loft`), 8x8 octahedral impostors (`impostor.loft`), growth, shells, sweeps and layout. |
+| [foliage/](foliage/) | Procedural branching trees, smooth-union foliage crowns, two-sided subsurface leaf BSDFs and scatter instance rows (`trees.loft`). |
+| [materials/](materials/) | BSDF lobes (`bsdf.loft`), chitin recipes (`chitin.loft`) and automotive/road surface recipes (`automotive.loft`: clearcoat metallic, Fresnel glass, heated brake rotors, wet asphalt). |
 | [lighting/](lighting/) | Emitters and world query interfaces. |
 | [integrators/](integrators/) | Direct lighting and ReSTIR reservoir sampling. |
 | [sky/](sky/) | Environment light, sky colour and background. |

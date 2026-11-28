@@ -1,0 +1,124 @@
+# Surface Nets SDF-to-mesh baking helpers: voxel grid mapping, edge zero-crossing
+# interpolation, Newton projection, finite-difference normals, and mesh row schemas.
+
+# Baked mesh vertex stored in a storage table.
+pub struct MeshVertexRow {
+  position: v3,
+  normal: v3,
+  uv: v2,
+}
+
+# Baked triangle indices and optional material tag.
+pub struct MeshTriRow {
+  i0: u,
+  i1: u,
+  i2: u,
+  material_id: u,
+}
+
+# Linearize a 3-D voxel coordinate (ix, iy, iz) in a cubic dim^3 grid.
+pub fn voxel_index(ix: u, iy: u, iz: u, dim: u) -> u {
+  ix + dim * (iy + dim * iz)
+}
+
+# Uniform cubic voxel pitch covering the axis-aligned box [lo, hi] across dim cells.
+pub fn cell_step_from_bounds[S](lo: p3@S, hi: p3@S, dim: u) -> f {
+  let span = hi - lo
+  let extent = max(span.x, max(span.y, span.z))
+  extent / max(f32(dim), 1.0)
+}
+
+# Position of grid corner (ix, iy, iz) in space S.
+pub fn voxel_corner[S](origin: p3@S, cell_size: f, ix: u, iy: u, iz: u) -> p3@S {
+  origin + v3(f32(ix) * cell_size, f32(iy) * cell_size, f32(iz) * cell_size)@S
+}
+
+# Center of voxel cell (ix, iy, iz) in space S.
+pub fn voxel_center[S](origin: p3@S, cell_size: f, ix: u, iy: u, iz: u) -> p3@S {
+  origin + v3(
+    (f32(ix) + 0.5) * cell_size,
+    (f32(iy) + 0.5) * cell_size,
+    (f32(iz) + 0.5) * cell_size,
+  )@S
+}
+
+# Map a cell-local dual vertex coordinate uvw in [0, 1]^3 into space S.
+pub fn voxel_local_to_pos[S](origin: p3@S, cell_size: f, ix: u, iy: u, iz: u, uvw: v3) -> p3@S {
+  origin + v3(
+    (f32(ix) + uvw.x) * cell_size,
+    (f32(iy) + uvw.y) * cell_size,
+    (f32(iz) + uvw.z) * cell_size,
+  )@S
+}
+
+# True when signed distances a and b straddle the zero isosurface (inside is < 0).
+pub fn has_sign_change(a: f, b: f) -> bool {
+  (a < 0.0) != (b < 0.0)
+}
+
+# Linear zero-crossing fraction t in [0, 1] along an edge with endpoint SDF values a and b.
+pub fn edge_zero_t(a: f, b: f) -> f {
+  let denom = a - b
+  let sign_d = select(-1.0, 1.0, denom >= 0.0)
+  let t = clamp((a * sign_d) / max(abs(denom), 1e-7), 0.0, 1.0)
+  select(0.5, t, abs(denom) >= 1e-7)
+}
+
+# Average accumulated edge crossings inside a cell, clamped to [0, 1]^3.
+pub fn dual_cell_mean(sum: v3, crossings: f) -> v3 {
+  if crossings <= 0.0 {
+    return [0.5, 0.5, 0.5]
+  }
+  clamp(sum / max(crossings, 1.0), [0.0, 0.0, 0.0], [1.0, 1.0, 1.0])
+}
+
+# Single damped Newton projection step moving dual vertex p toward the zero level set
+# using signed distance d and gradient grad, bounded in Euclidean length by max_step.
+pub fn project_zero[S](p: p3@S, d: f, grad: v3@S, max_step: f) -> p3@S {
+  let g_len = sqrt(max(dot(grad, grad), 1e-12))
+  let unit_g = grad / g_len
+  let delta = clamp(d / g_len, -max_step, max_step)
+  p - unit_g * delta
+}
+
+# Six-tap central finite-difference gradient from axis-offset SDF samples at step eps.
+pub fn central_diff_grad(dx_pos: f, dx_neg: f, dy_pos: f, dy_neg: f, dz_pos: f, dz_neg: f, eps: f) -> v3 {
+  let inv = 0.5 / max(eps, 1e-6)
+  [(dx_pos - dx_neg) * inv, (dy_pos - dy_neg) * inv, (dz_pos - dz_neg) * inv]
+}
+
+# Smooth unit surface normal from six-tap central finite-difference SDF samples.
+pub fn fd_normal(dx_pos: f, dx_neg: f, dy_pos: f, dy_neg: f, dz_pos: f, dz_neg: f, eps: f) -> v3 {
+  let g = central_diff_grad(dx_pos, dx_neg, dy_pos, dy_neg, dz_pos, dz_neg, eps)
+  let len = length(g)
+  if len < 1e-7 {
+    return [0.0, 1.0, 0.0]
+  }
+  g / max(len, 1e-7)
+}
+
+# Four-tap tetrahedral SDF gradient for stencil offsets
+# k0=(+1,-1,-1), k1=(-1,-1,+1), k2=(-1,+1,-1), k3=(+1,+1,+1) scaled by eps.
+pub fn tetra_grad(k0: f, k1: f, k2: f, k3: f, eps: f) -> v3 {
+  let inv = 0.25 / max(eps, 1e-6)
+  [
+    (k0 - k1 - k2 + k3) * inv,
+    (-k0 - k1 + k2 + k3) * inv,
+    (-k0 + k1 - k2 + k3) * inv,
+  ]
+}
+
+# Smooth unit surface normal from four-tap tetrahedral SDF samples.
+pub fn tetra_normal(k0: f, k1: f, k2: f, k3: f, eps: f) -> v3 {
+  let g = tetra_grad(k0, k1, k2, k3, eps)
+  let len = length(g)
+  if len < 1e-7 {
+    return [0.0, 1.0, 0.0]
+  }
+  g / max(len, 1e-7)
+}
+
+# Choose the shorter diagonal when triangulating a Surface Nets dual quad (p00, p10, p11, p01).
+pub fn quad_flip_diagonal(p00: v3, p10: v3, p11: v3, p01: v3) -> bool {
+  distance(p10, p01) < distance(p00, p11)
+}

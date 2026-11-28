@@ -1,0 +1,120 @@
+# Procedural branching tree and foliage crown SDF helpers, two-sided subsurface
+# leaf BSDF, and scatter/LiDAR foliage instance row schema.
+
+use stdlib::sdf::solid::{round_cone, sphere, ellipsoid}
+use stdlib::materials::bsdf::{ggx, sss, sheen}
+
+# Instanced foliage placement row for LiDAR canopy coordinates or procedural scatter
+# (64 B, 16-byte aligned).
+# position_yaw: (x, y, z, yaw_rad)
+# scale_lean: (height_scale, crown_scale, lean_x, lean_z)
+# crown_tint_seed: (tint_r, tint_g, tint_b, seed)
+pub struct FoliageInstanceRow {
+  position_yaw: v4,
+  scale_lean: v4,
+  crown_tint_seed: v4,
+  species_id: u,
+  lod_bias: u,
+  flags: u,
+  pad: u,
+}
+
+# Tapered trunk with gentle root flare and directional lean in space S.
+pub fn tapered_trunk[S](p: p3@S, base: p3@S, height: m, r_base: m, r_top: m, lean: v2) -> m {
+  let flare_top = base + v3(lean.x * 0.12 * height, 0.15 * height, lean.y * 0.12 * height)@S
+  let mid = base + v3(lean.x * 0.38 * height, 0.48 * height, lean.y * 0.38 * height)@S
+  let top = base + v3(lean.x * height, height, lean.y * height)@S
+  let r_mid = mix(r_base, r_top, 0.46)
+  smooth_union(0.22 * r_base) {
+    round_cone(p, base, flare_top, r_base * 1.32, r_base * 0.96)
+    round_cone(p, base, mid, r_base, r_mid)
+    round_cone(p, mid, top, r_mid, r_top)
+  }
+}
+
+# One two-segment bough radiating from `fork` at azimuth `az` with outward reach and lift.
+fn branch_limb[S](p: p3@S, fork: p3@S, az: f, spread: m, lift: m, r_root: m, r_tip: m) -> m {
+  let dx = cos(az)
+  let dz = sin(az)
+  let elbow = fork + v3(dx * 0.56 * spread, 0.48 * lift, dz * 0.56 * spread)@S
+  let tip = fork + v3(dx * spread, lift, dz * spread)@S
+  let r_mid = mix(r_root, r_tip, 0.52)
+  smooth_union(0.24 * r_root) {
+    round_cone(p, fork, elbow, r_root, r_mid)
+    round_cone(p, elbow, tip, r_mid, r_tip)
+  }
+}
+
+# Multi-branch canopy scaffold: four staggered primary boughs plus a central leader shoot.
+pub fn tree_branches[S](p: p3@S, fork: p3@S, spread: m, lift: m, r_root: m, r_tip: m, twist: f) -> m {
+  let a0 = twist + 0.15
+  let a1 = twist + 1.68
+  let a2 = twist + 3.24
+  let a3 = twist + 4.82
+  let leader_top = fork + v3(0.08 * spread * cos(twist), 1.08 * lift, 0.08 * spread * sin(twist))@S
+  let f0 = fork + v3(0.0, -0.10 * lift, 0.0)@S
+  let f1 = fork + v3(0.0, -0.02 * lift, 0.0)@S
+  let f2 = fork + v3(0.0, 0.06 * lift, 0.0)@S
+  let f3 = fork + v3(0.0, 0.14 * lift, 0.0)@S
+  smooth_union(0.28 * r_root) {
+    branch_limb(p, f0, a0, spread * 1.04, lift * 0.86, r_root * 0.92, r_tip)
+    branch_limb(p, f1, a1, spread * 0.96, lift * 0.94, r_root * 0.88, r_tip)
+    branch_limb(p, f2, a2, spread * 1.00, lift * 0.90, r_root * 0.86, r_tip)
+    branch_limb(p, f3, a3, spread * 0.90, lift * 1.00, r_root * 0.82, r_tip)
+    round_cone(p, fork, leader_top, r_root * 0.78, r_tip * 0.85)
+  }
+}
+
+# Organic multi-lobe foliage crown cluster built with smooth_union.
+pub fn foliage_crown[S](p: p3@S, center: p3@S, radius: m, height_ratio: f, seed: f) -> m {
+  let h = max(height_ratio, 0.45)
+  let c0 = cos(seed)
+  let s0 = sin(seed)
+  let c1 = cos(seed + 2.094395)
+  let s1 = sin(seed + 2.094395)
+  let c2 = cos(seed + 4.188790)
+  let s2 = sin(seed + 4.188790)
+  let dome = ellipsoid(p - center, [radius * 1.02, radius * h, radius * 0.98])
+  let lobe0 = sphere(p - (center + v3(c0 * 0.56 * radius, -0.12 * radius * h, s0 * 0.56 * radius)@S), radius * 0.64)
+  let lobe1 = sphere(p - (center + v3(c1 * 0.52 * radius, -0.04 * radius * h, s1 * 0.52 * radius)@S), radius * 0.60)
+  let lobe2 = sphere(p - (center + v3(c2 * 0.58 * radius, -0.10 * radius * h, s2 * 0.58 * radius)@S), radius * 0.62)
+  let tuft = sphere(p - (center + v3(s0 * 0.18 * radius, 0.52 * radius * h, -c0 * 0.18 * radius)@S), radius * 0.52)
+  smooth_union(0.32 * radius) {
+    dome
+    lobe0
+    lobe1
+    lobe2
+    tuft
+  }
+}
+
+# Complete procedural tree SDF combining tapered trunk, primary branches, and foliage crown.
+pub fn tree_sdf[S](p: p3@S, base: p3@S, trunk_h: m, trunk_r: m, crown_r: m, seed: f) -> m {
+  let lean = [0.05 * cos(seed * 1.7), 0.05 * sin(seed * 1.7)]
+  let fork = base + v3(lean.x * trunk_h * 0.88, trunk_h * 0.88, lean.y * trunk_h * 0.88)@S
+  let crown_center = base + v3(lean.x * trunk_h, trunk_h + crown_r * 0.58, lean.y * trunk_h)@S
+  let wood = smooth_union(0.18 * trunk_r) {
+    tapered_trunk(p, base, trunk_h, trunk_r, trunk_r * 0.42, lean)
+    tree_branches(p, fork, crown_r * 0.72, crown_r * 0.66, trunk_r * 0.40, trunk_r * 0.12, seed)
+  }
+  let canopy = foliage_crown(p, crown_center, crown_r, 0.84, seed)
+  smooth_union(0.08 * trunk_r) {
+    wood
+    canopy
+  }
+}
+
+# Two-sided subsurface leaf BSDF: waxy dielectric cuticle (GGX), chlorophyll-tinted
+# wrapped translucency (SSS), and grazing epidermis sheen.
+pub fn foliage_leaf(albedo: rgb, translucency: f, rough: f) -> Bsdf {
+  let t = clamp(translucency, 0.0, 1.0)
+  let r = clamp(rough, 0.12, 0.95)
+  let transmit_tint = albedo * [1.18, 1.24, 0.52]
+  let edge_sheen = mix(albedo, [0.85, 0.92, 0.72], 0.25) * 0.18
+  ggx(albedo, r, 0.0) + sss(transmit_tint, 0.25 * t) + sheen(edge_sheen, 0.65)
+}
+
+# Dry furrowed tree bark BSDF with subtle dusty grazing sheen.
+pub fn tree_bark(albedo: rgb, rough: f) -> Bsdf {
+  ggx(albedo, clamp(rough, 0.45, 0.98), 0.0) + sheen(albedo * 0.12, 0.85)
+}

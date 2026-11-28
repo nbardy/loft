@@ -1,0 +1,57 @@
+# Realistic automotive and road surface BSDF recipes built on stdlib::materials::bsdf.
+
+use stdlib::materials::bsdf::{ggx, coat, film, emit_lobe, sheen}
+
+# Metallic basecoat with suspended aluminum/mica flake specular under a glossy
+# polyurethane clearcoat.
+pub fn clearcoat_metallic(base: rgb, flake_tint: rgb, rough: f, coat_rough: f) -> Bsdf {
+  let r_base = clamp(rough, 0.08, 0.85)
+  let r_coat = clamp(coat_rough, 0.02, 0.35)
+  let pigment = ggx(base, min(r_base + 0.12, 0.95), 0.15)
+  let flake = ggx(mix(base, flake_tint, 0.65), r_base, 0.92)
+  mix_bsdf(pigment, flake, 0.55) + coat(1.0, r_coat)
+}
+
+# Tinted automotive glazing (windshields, side windows, headlamp lenses) with
+# IOR-scaled Fresnel coat and subtle laminated thin-film reflection.
+pub fn fresnel_glass_tint(tint: rgb, ior: f, rough: f) -> Bsdf {
+  let n_ior = clamp(ior, 1.05, 2.4)
+  let r = clamp(rough, 0.015, 0.45)
+  let r_amp = (n_ior - 1.0) / (n_ior + 1.0)
+  let f0 = r_amp * r_amp
+  let coat_w = clamp(f0 / 0.04, 0.25, 1.0)
+  let body = tint * (1.0 - clamp(f0 * 2.5, 0.0, 0.5))
+  ggx(body, r, 0.0) + film(0.12 * coat_w, n_ior, 380.0) + coat(coat_w, max(r * 0.5, 0.015))
+}
+
+# Cast-iron or carbon-ceramic brake rotor transitioning smoothly from brushed steel
+# (heat_01 = 0) to cherry-red and incandescent yellow-orange thermal glow (heat_01 = 1).
+pub fn heated_brake_rotor(base: rgb, heat_01: f) -> Bsdf {
+  let h = clamp(heat_01, 0.0, 1.0)
+  let glow = smoothstep(0.15, 1.0, h)
+  let low_col = mix([1.4, 0.08, 0.01], [3.6, 0.82, 0.08], smoothstep(0.15, 0.65, h))
+  let hot_col = mix(low_col, [6.2, 3.4, 1.05], smoothstep(0.65, 1.0, h))
+  let surface = mix(base, base * [0.72, 0.62, 0.58], glow * 0.45)
+  let r = mix(0.32, 0.44, glow)
+  ggx(surface, r, 0.88) + emit_lobe(hot_col * (glow * glow))
+}
+
+# Porous tarmac/asphalt surface darkening under moisture with a standing water
+# specular clearcoat emerging at higher wetness.
+pub fn wet_asphalt_finish(dry_albedo: rgb, dry_rough: f, wetness: f) -> Bsdf {
+  let w = clamp(wetness, 0.0, 1.0)
+  let r_dry = clamp(dry_rough, 0.35, 0.98)
+  let porous_dark = mix(1.0, 0.42, smoothstep(0.0, 0.75, w))
+  let albedo = dry_albedo * porous_dark
+  let rough = mix(r_dry, 0.16, w)
+  let film_w = smoothstep(0.15, 0.95, w)
+  let film_r = mix(0.22, 0.03, w)
+  ggx(albedo, rough, 0.0) + coat(film_w, film_r)
+}
+
+# Vulcanized tire rubber with soft micro-velvet sidewall sheen and tread wear polish.
+pub fn tire_rubber(albedo: rgb, wear: f) -> Bsdf {
+  let w = clamp(wear, 0.0, 1.0)
+  let rough = mix(0.78, 0.52, w)
+  ggx(albedo * mix(1.0, 0.88, w), rough, 0.0) + sheen(albedo * 0.14, 0.72)
+}
