@@ -1,5 +1,5 @@
 use crate::budget::Failure;
-use loft_parse::cst::{Cst, Kind};
+use loft_parse::lex::{Kind, scan};
 use std::{collections::HashMap, fs, path::Path};
 
 const TOKEN_CAP: usize = 10_000;
@@ -25,10 +25,11 @@ pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
 fn lint(path: &Path) -> Result<usize, Failure> {
     let source = fs::read_to_string(path)
         .map_err(|error| Failure::Usage(format!("{}: {error}", path.display())))?;
-    let cst = Cst::parse(0, &source)
+    let mut tokens = Vec::new();
+    scan(0, &source, |t| {
+        if !t.kind.is_trivia() && t.kind != Kind::End { tokens.push(t); }
+    })
         .map_err(|error| Failure::Usage(format!("{}: {}", path.display(), error.msg)))?;
-    let tokens = cst.tokens();
-    let tokens = &tokens[..tokens.len() - 1]; // The CST ends with the EOF leaf.
     let mut warnings = 0;
     if tokens.len() > TOKEN_CAP {
         eprintln!("{}: warning: {} Loft tokens exceeds the {TOKEN_CAP} token budget", path.display(), tokens.len());
@@ -38,7 +39,7 @@ fn lint(path: &Path) -> Result<usize, Failure> {
     // Anchor each window on a literal and count non-overlapping repeats.
     // Keep identifiers and punctuation exact, while allowing samples to vary.
     let keys: Vec<_> = tokens.iter().map(|token| {
-        if token.kind == Kind::Number { "#" } else { token.text(&source) }
+        if token.kind == Kind::Number { "#" } else { token.text }
     }).collect();
     let mut blocks = HashMap::new();
     for (start, block) in keys.windows(BLOCK_TOKENS).enumerate() {

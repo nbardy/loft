@@ -1,32 +1,32 @@
 use loft_parse::ast::{ExprKind, Item, NumSuffix};
-use loft_parse::cst::{Cst, Kind, Trivia};
+use loft_parse::lex::{Kind, Lex, scan};
 use std::{fs, path::Path};
 
-fn replay(tree: &Cst, source: &str) -> String {
-    let mut out = String::new();
-    for token in tree.tokens() {
-        for (_, span) in &token.leading {
-            out.push_str(&source[span.lo as usize..span.hi as usize]);
-        }
-        out.push_str(token.text(source));
-        for (_, span) in &token.trailing {
-            out.push_str(&source[span.lo as usize..span.hi as usize]);
-        }
-    }
-    out
+fn tokens(source: &str) -> Vec<Lex<'_>> {
+    let mut tokens = Vec::new();
+    let mut offset = 0;
+    scan(0, source, |t| {
+        assert_eq!(t.span.lo as usize, offset);
+        offset = t.span.hi as usize;
+        assert_eq!(t.text, &source[t.span.lo as usize..offset]);
+        tokens.push(t);
+    }).unwrap();
+    assert_eq!(tokens.last().unwrap().kind, Kind::End);
+    assert_eq!(offset, source.len());
+    tokens
 }
 
 #[test]
 fn preserves_comment_attachment_and_raw_braces() {
     let src = "# leading λ\r\nfn f(x: f) = wgsl (x: f) -> f { /* } /* { */ } */ if(x>0){return x;} // }\n return 0.; } # trailing\r\n";
-    let tree = Cst::parse(0, src).unwrap();
-    assert_eq!(replay(&tree, src), src);
-    let raw = tree
-        .tokens()
-        .into_iter()
-        .find(|t| t.kind == Kind::Raw)
-        .unwrap();
-    assert!(raw.trailing.iter().any(|(k, _)| *k == Trivia::Comment));
+    let tokens = tokens(src);
+    assert_eq!(tokens[0].text, "# leading λ");
+    assert_eq!(tokens[1].text, "\r\n");
+    let i = tokens.iter().position(|t| t.kind == Kind::Raw).unwrap();
+    assert!(tokens[i].text.ends_with("return 0.; }"));
+    assert_eq!(tokens[i + 1].kind, Kind::Space);
+    assert_eq!(tokens[i + 2].kind, Kind::Comment);
+    assert_eq!(tokens[i + 2].text, "# trailing");
 }
 
 #[test]
@@ -41,7 +41,7 @@ fn all_authored_files_replay_verbatim() {
             } else if path.extension().is_some_and(|ext| ext == "loft") {
                 let source = fs::read_to_string(&path).unwrap();
                 assert_eq!(
-                    replay(&Cst::parse(0, &source).unwrap(), &source),
+                    tokens(&source).iter().map(|t| t.text).collect::<String>(),
                     source,
                     "{}",
                     path.display()
