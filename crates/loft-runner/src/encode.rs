@@ -90,8 +90,17 @@ impl ComputeCache {
     pub fn prepare(d: &wgpu::Device, b: &Bundle, exec: &execution::Execution,
         adapter: Option<&wgpu::Adapter>, cache: Option<&wgpu::PipelineCache>,
         canvas: Option<(&attachments::Target<'_>, &Tables)>, clock: Option<fn() -> Duration>) -> Result<Self> {
+        let shaders = load_shaders(d, &b.modules, adapter, BTreeMap::new())?;
+        Self::prepare_linked(d, b, exec, adapter, cache, canvas, clock, shaders)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn prepare_linked(d: &wgpu::Device, b: &Bundle, exec: &execution::Execution,
+        adapter: Option<&wgpu::Adapter>, cache: Option<&wgpu::PipelineCache>,
+        canvas: Option<(&attachments::Target<'_>, &Tables)>, clock: Option<fn() -> Duration>,
+        shaders: BTreeMap<ModuleId, schedule::Shader>) -> Result<Self> {
         use wgpu::{BufferBindingType::{Storage, Uniform}, BufferUsages as U};
-        let schedule = schedule::Schedule::with_execution(b, d.features(), exec)?;
+        let (schedule, shaders) = schedule::Schedule::link(b, exec, shaders)?;
         let mut ranges = BTreeMap::new();
         for range in &exec.ranges {
             if ranges.insert((range.pass, range.group, range.slot), (range.offset, range.size)).is_some() {
@@ -129,14 +138,11 @@ impl ComputeCache {
         }
         if !ranges.is_empty() { return Err(RunnerError::AbiMismatch); }
         let templates = Templates::new(b, 256)?;
-        let sources = b.modules.iter().map(|module| {
-            let source = std::str::from_utf8(&module.bytes).map_err(|_| RunnerError::AbiMismatch)?;
-            Ok((module.id, source.to_owned()))
-        }).collect::<Result<Vec<_>>>()?;
+        let sources = shader_sources(d, &b.modules, shaders)?;
         let device = d.clone();
         let modules = create_all(sources, move |(id, source)| {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: None, source: wgpu::ShaderSource::Wgsl(source.into()),
+                label: None, source,
             });
             (id, module)
         })?.into_iter().collect::<BTreeMap<_, _>>();
@@ -273,6 +279,80 @@ impl ComputeCache {
         if let Operation::Ticks(_, f) = &self.passes.get(&id)?.op { Some(f) } else { None }
     }
 }
+
+fn load_shaders(d: &wgpu::Device, blobs: &[ModuleBlob], adapter: Option<&wgpu::Adapter>,
+    modules: BTreeMap<ModuleId, naga::Module>) -> Result<BTreeMap<ModuleId, schedule::Shader>> {
+    let downlevel = adapter.map_or_else(wgpu::DownlevelFlags::all, |a| a.get_downlevel_capabilities().flags);
+    schedule::modules(blobs, d.features(), downlevel, modules)
+}
+
+fn shader_sources(d: &wgpu::Device, blobs: &[ModuleBlob], mut shaders: BTreeMap<ModuleId, schedule::Shader>)
+    -> Result<Vec<(ModuleId, wgpu::ShaderSource<'static>)>> {
+    let browser = cfg!(target_arch = "wasm32") && d.adapter_info().backend == wgpu::Backend::BrowserWebGpu;
+    blobs.iter().map(|blob| {
+        let shader = shaders.remove(&blob.id).ok_or(RunnerError::AbiMismatch)?;
+        if !browser {
+            return Ok((blob.id, wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(shader.ir))));
+        }
+        // The browser backend re-emits IR as WGSL. Its writer can rename entry points and drop explicit layout.
+        if blob.target != ShaderTarget::Wgsl {
+            return Err(RunnerError::Unsupported("in-memory Naga IR on browser WebGPU"));
+        }
+        let source = std::str::from_utf8(&blob.bytes).map_err(|_| RunnerError::AbiMismatch)?;
+        Ok((blob.id, wgpu::ShaderSource::Wgsl(source.to_owned().into())))
+    }).collect()
+}
+
+impl Runner {
+    /// Load a bundle with caller-owned IR for the declarations tagged `ShaderTarget::NagaIr`.
+    /// The module IDs must match those declarations. Their byte payloads are opaque to this loader.
+    /// Image initializers still require WGSL. Browser WebGPU accepts only the WGSL path.
+    pub fn load_with_modules(&mut self, b: &Bundle, modules: BTreeMap<ModuleId, naga::Module>) -> Result<InstanceId> {
+        if modules.is_empty() && b.modules.iter().all(|blob| blob.target != ShaderTarget::NagaIr) {
+            return self.load_bundle(b);
+        }
+        let id = InstanceId(self.instances.len().try_into().map_err(|_| RunnerError::Capacity)?);
+        let device = &self.device;
+        let adapter = self.adapter.as_ref();
+        let exec = schedule::descriptor(b)?;
+        let mut decl = b.clone();
+        decl.tables.retain(|t| t.id != execution::DESCRIPTOR);
+        let mut shaders = load_shaders(device, &decl.modules, adapter, modules)?;
+        for initializer in &exec.initializers {
+            if initializer.image.is_some()
+                && let Some(pass) = decl.passes.iter().find(|p| Some(&p.id) == initializer.passes.first())
+                && let PassRun::Compute { module, .. } = &pass.run
+                && decl.modules.iter().any(|blob| blob.id == *module && blob.target == ShaderTarget::NagaIr)
+            {
+                return Err(RunnerError::Unsupported("image initializer requires WGSL"));
+            }
+        }
+        let mut tables = storage::allocations_with_execution(&decl, &device.limits(), &exec)?.into_iter().map(|(t, active, alloc)| {
+            let resource = storage::create(device, &self.queue, t, alloc, interop::buffer_usage(&decl, t.id),
+                decl.resources.comparison_samplers.contains(&t.id))?;
+            Ok((t.id, Table { decl: t.clone(), resource, active, epoch: 0 }))
+        }).collect::<Result<Tables>>()?;
+        let checkpoints = if let Some(state) = &decl.state {
+            let table = tables.get(&state.table).ok_or(RunnerError::UnknownResource)?;
+            let size = table.bytes()?.size();
+            (0..state.checkpoint_slots).map(|_| storage::allocate(device, size, wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST)).collect()
+        } else {
+            Vec::new()
+        };
+        let first_generated = decl.modules.len();
+        let initializers = initialize::Initializers::prepare(&exec, &mut decl, &mut tables, device, adapter)?;
+        // Initializers may append device-specific WGSL. The original declarations are already linked to IR.
+        shaders.extend(load_shaders(device, &decl.modules[first_generated..], adapter, BTreeMap::new())?);
+        let compute = ComputeCache::prepare_linked(device, &decl, &exec, adapter, self.pipeline_cache.as_ref(),
+            None, self.pipeline_clock, shaders)?;
+        initializers.check_params(compute.params.bytes().len() / 4)?;
+        self.instances.push(Instance { tables, decl, execution: exec, compute, initializers, checkpoints, resource_epoch: 0,
+            uploads: wgpu::util::StagingBelt::new(device.as_ref().clone(), 4096),
+            history: Default::default(), outbox: None, pick_source: None });
+        Ok(id)
+    }
+}
+
 struct Batch<'a> {
     encoder: &'a mut wgpu::CommandEncoder,
     timer: Option<&'a wgpu::QuerySet>,

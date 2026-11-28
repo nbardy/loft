@@ -5,10 +5,10 @@ use loft_passes::emit::Aov;
 pub mod ray_query;
 pub use motion::{motion_layout, sample_motion, sample_motion_timed};
 
-use loft_passes::program::{abi, Pass, Program};
-use loft_ir::{HostCaps, GpuFeatures, DepthConvention, InstanceId, ModuleId, TableId, KindId, ParamId, ParamMeta, IrTy};
+use loft_passes::program::{abi, Orbit, Pass, Program};
+use loft_ir::{HostCaps, GpuFeatures, DepthConvention, InstanceId, ModuleId, TableId, KindId, ParamId, ParamMeta, IrTy, precision::Precision};
 use loft_runner::{Runner, frame::FrameOptions};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, Ordering}};
 use std::time::Instant;
 
 pub struct Gpu {
@@ -27,16 +27,15 @@ pub fn gpu() -> Result<Gpu, String> {
     ray_query::request_auto()
 }
 
-static F32_ONLY: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(matches!(loft_ir::precision::DEFAULT, loft_ir::precision::Precision::F32));
+static F32_ONLY: AtomicBool = AtomicBool::new(matches!(loft_ir::precision::DEFAULT, Precision::F32));
 
 /// The process-wide precision choice, set once by `loft --precision f32`. Loading reads it.
-pub fn set_precision(p: loft_ir::precision::Precision) {
-    F32_ONLY.store(p == loft_ir::precision::Precision::F32, std::sync::atomic::Ordering::Relaxed);
+pub fn set_precision(p: Precision) {
+    F32_ONLY.store(p == Precision::F32, Ordering::Relaxed);
 }
 
-pub fn precision() -> loft_ir::precision::Precision {
-    if F32_ONLY.load(std::sync::atomic::Ordering::Relaxed) { loft_ir::precision::Precision::F32 } else { loft_ir::precision::Precision::Decided }
+pub fn precision() -> Precision {
+    if F32_ONLY.load(Ordering::Relaxed) { Precision::F32 } else { Precision::Decided }
 }
 
 fn device_features(device: &wgpu::Device) -> GpuFeatures {
@@ -71,7 +70,7 @@ pub struct LoadStats {
 
 pub struct Loaded {
     size: (u32, u32),
-    camera: loft_passes::program::Orbit,
+    camera: Orbit,
     sun: [f32; 3],
     light_view: Option<(M4, f32, [f32; 3])>,
     frame_table: TableId,
@@ -83,7 +82,6 @@ pub struct Loaded {
     kind_words: Vec<[u32; 4]>,
     params: Mutex<(Vec<f32>, bool)>,
     visibility: Mutex<reuse::Reuse>,
-    tiled_modules: std::collections::BTreeSet<ModuleId>,
     shadow: Option<(u16, u32, Mutex<reuse::Reuse>)>,
     color: wgpu::Texture,
     planes: [TableId; 2],
@@ -99,7 +97,6 @@ struct Clock {
     set: wgpu::QuerySet,
     resolve: wgpu::Buffer,
     read: wgpu::Buffer,
-    n: u32,
     period_ns: f64,
     coverage: Mutex<(Vec<bool>, Vec<usize>)>,
 }
@@ -116,8 +113,7 @@ pub struct FrameTiming {
     pub timestamp_required: Vec<bool>,
 }
 
-/// A `load_control` p50 above this means another client shares the GPU. Alone it reads 0.82-1.05 ms at 1280x800 on
-/// the M4; under a busy desktop 2-5 ms, while hermit-1 goes from 3.2-3.9 to 11-13 ms (perf-instrument.md).
+/// Maximum quiet `load_control` p50 in milliseconds.
 pub const QUIET_CONTROL_P50_MS: f64 = 1.10;
 
 /// One run of consecutive scene frames with a load control `[p50, p95]` measured right before and right after it.
@@ -140,16 +136,7 @@ struct ClockRead {
     submission: wgpu::SubmissionIndex,
     mapped: std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
     skipped: Vec<usize>,
-    bytes: u64,
     required: Vec<bool>,
-}
-
-fn bytes_of(words: &[u32]) -> Vec<u8> {
-    words.iter().flat_map(|w| w.to_le_bytes()).collect()
-}
-
-fn f32_bytes(xs: &[f32]) -> Vec<u8> {
-    xs.iter().flat_map(|w| w.to_le_bytes()).collect()
 }
 
 fn param_words(words: &[f32]) -> Vec<ParamMeta> {
@@ -157,10 +144,6 @@ fn param_words(words: &[f32]) -> Vec<ParamMeta> {
         id: ParamId(word as u32), name: word.to_string(), ty: IrTy::F32, offset_bytes: word as u32 * 4,
         default: [value, 0., 0., 0.], range: None,
     }).collect()
-}
-
-fn buffer(device: &wgpu::Device, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: size.max(16), usage, mapped_at_creation: false })
 }
 
 fn tex(device: &wgpu::Device, label: &str, size: (u32, u32), format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::Texture {
@@ -179,13 +162,16 @@ fn tex(device: &wgpu::Device, label: &str, size: (u32, u32), format: wgpu::Textu
 impl Clock {
     fn new(g: &Gpu, n: u32) -> Self {
         use wgpu::BufferUsages as U;
+        let buffer = |label, usage| g.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label), size: (u64::from(n) * 8).max(16), usage, mapped_at_creation: false,
+        });
         Self {
             set: g.device.create_query_set(&wgpu::QuerySetDescriptor {
                 label: Some("GPU timer"), ty: wgpu::QueryType::Timestamp, count: n,
             }),
-            resolve: buffer(&g.device, "ts resolve", u64::from(n) * 8, U::QUERY_RESOLVE | U::COPY_SRC),
-            read: buffer(&g.device, "ts read", u64::from(n) * 8, U::COPY_DST | U::MAP_READ),
-            n, period_ns: f64::from(g.queue.get_timestamp_period()),
+            resolve: buffer("ts resolve", U::QUERY_RESOLVE | U::COPY_SRC),
+            read: buffer("ts read", U::COPY_DST | U::MAP_READ),
+            period_ns: f64::from(g.queue.get_timestamp_period()),
             coverage: Mutex::new((vec![true; n as usize / 2], vec![])),
         }
     }
@@ -204,7 +190,7 @@ impl Clock {
         let submission = g.queue.submit([enc.finish()]);
         let (tx, mapped) = std::sync::mpsc::channel();
         self.read.map_async(wgpu::MapMode::Read, ..bytes, move |result| { let _ = tx.send(result); });
-        ClockRead { submission, mapped, skipped, bytes, required }
+        ClockRead { submission, mapped, skipped, required }
     }
 
     fn collect(&self, g: &Gpu, read: ClockRead) -> Result<(Vec<u64>, Vec<bool>), String> {
@@ -212,13 +198,13 @@ impl Clock {
         read.mapped.try_recv().map_err(|e| format!("timestamp callback: {e}"))?
             .map_err(|e| format!("timestamp map: {e}"))?;
         let mut ticks: Vec<u64> = {
-            let view = self.read.get_mapped_range(..read.bytes).map_err(|e| e.to_string())?;
+            let view = self.read.get_mapped_range(..read.required.len() as u64 * 16).map_err(|e| e.to_string())?;
             view.as_chunks::<8>().0.iter().copied().map(u64::from_le_bytes).collect()
         };
         self.read.unmap();
-        let mut required = read.required;
+        let ClockRead { mut required, skipped, .. } = read;
         validate_ticks(&ticks, &required)?;
-        for pass in read.skipped {
+        for pass in skipped {
             // Restore reporting in source pass order after resolving only the executed passes.
             let at = 2 * pass;
             ticks.splice(at..at, [0, 0]);
@@ -227,17 +213,27 @@ impl Clock {
         Ok((ticks, required))
     }
 
-    fn timing(&self, serial: usize, commands: u32, (ticks, required): (Vec<u64>, Vec<bool>)) -> Result<FrameTiming, String> {
-        let (first, last) = validate_ticks(&ticks, &required)?;
-        // Overlapping passes make consecutive ends non-monotonic; saturate as the pre-repair clock did.
-        let ms = |a: u64, b: u64| b.saturating_sub(a) as f64 * self.period_ns / 1e6;
-        // Pass starts can overlap on Metal; attribute cost by consecutive ends.
-        let pass_ms = ticks.as_chunks::<2>().0.iter().zip(&required).scan(first, |end, (&[_, next], &needed)| {
-            Some(if needed { ms(std::mem::replace(end, next), next) } else { 0.0 })
-        }).collect();
-        Ok(FrameTiming { serial, commands, gpu_ms: ms(first, last), pass_ms, ticks, timestamp_required: required })
+    fn read(&self, g: &Gpu) -> Result<(Vec<u64>, Vec<bool>), String> {
+        wait_for(g, None)?;
+        self.collect(g, self.resolve_completed(g))
     }
 
+    fn ms(&self, ticks: u64) -> f64 { ticks as f64 * self.period_ns / 1e6 }
+
+    fn read_single_pass_ms(&self, g: &Gpu) -> Result<f64, String> {
+        let (ticks, _) = self.read(g)?;
+        // Single-pass clocks require both timestamps and a positive span.
+        Ok(self.ms(ticks[1] - ticks[0]))
+    }
+
+    fn timing(&self, serial: usize, commands: u32, (ticks, required): (Vec<u64>, Vec<bool>)) -> Result<FrameTiming, String> {
+        let (first, last) = validate_ticks(&ticks, &required)?;
+        // Passes can overlap on Metal, including their ends.
+        let pass_ms = ticks.as_chunks::<2>().0.iter().zip(&required).scan(first, |end, (&[_, next], &needed)| {
+            Some(if needed { self.ms(next.saturating_sub(std::mem::replace(end, next))) } else { 0.0 })
+        }).collect();
+        Ok(FrameTiming { serial, commands, gpu_ms: self.ms(last - first), pass_ms, ticks, timestamp_required: required })
+    }
 }
 
 fn validate_ticks(ticks: &[u64], required: &[bool]) -> Result<(u64, u64), String> {
@@ -250,8 +246,7 @@ fn validate_ticks(ticks: &[u64], required: &[bool]) -> Result<(u64, u64), String
         if start == 0 || end == 0 || end < start {
             return Err(format!("unusable required timestamps {ticks:?}; required {required:?}"));
         }
-        // Passes overlap on Metal, so a later pass may end before an earlier one (seen in the profile
-        // fixture). The frame spans the earliest required start to the latest required end.
+        // The frame spans the earliest required start to the latest required end.
         span = Some(span.map_or((start, end), |(first, last): (u64, u64)| (first.min(start), last.max(end))));
     }
     span.filter(|(first, last)| last > first).ok_or_else(|| "no positive required GPU timestamp span".into())
@@ -285,11 +280,6 @@ fn wait_for(g: &Gpu, submission_index: Option<wgpu::SubmissionIndex>) -> Result<
         .map(|_| ()).map_err(|e| e.to_string())
 }
 
-fn read_clock(g: &Gpu, c: &Clock) -> Result<(Vec<u64>, Vec<bool>), String> {
-    wait_for(g, None)?;
-    c.collect(g, c.resolve_completed(g))
-}
-
 impl Gpu {
     pub fn triangle_control_ms(&self, size: (u32, u32)) -> Result<f64, String> {
         self.triangle_control(size).map(|[p50, _]| p50)
@@ -299,9 +289,7 @@ impl Gpu {
         self.control(size, "return vec4(0.25, 0.5, 0.75, 1.);")
     }
 
-    /// A full-screen ALU loop of about a scene's length. The one-triangle control is shorter than a GPU time
-    /// slice and read 0.075 ms throughout a load-27 run in which hermit-1 frames swung 4.3 to 11.7 ms; only a
-    /// probe as long as the work it vouches for is inflated by whatever inflates the work.
+    /// A full-screen ALU loop long enough to detect contention during a scene-length GPU workload.
     pub fn load_control(&self, size: (u32, u32)) -> Result<[f64; 2], String> {
         self.control(size, "var x = p.x * 0.001 + p.y * 0.0007;
             for (var i = 0u; i < 48u; i++) { x = fract(sin(x * 12.9898 + f32(i)) * 43758.5453); }
@@ -324,7 +312,7 @@ impl Gpu {
             modules: vec![ModuleBlob { id: ModuleId(0), target: ShaderTarget::Wgsl,
                 hash: *blake3::hash(source).as_bytes(), bytes: source.into() }],
             tables: vec![TableDecl { id: TableId(0), format: ElemFormat::U32, lifetime: TableLifetime::Static,
-                stride_bytes: 4, capacity: 4, initial: bytes_of(&[3, 1, 0, 0]).into() }],
+                stride_bytes: 4, capacity: 4, initial: [3_u32, 1, 0, 0].map(u32::to_le_bytes).as_flattened().into() }],
             passes: vec![PassDecl { id: PassId(0), wave: 0, queue: QueueClass::Graphics, bindings: Box::new([]),
                 run: PassRun::RenderBundle { draws: Box::new([IndirectDraw { module: ModuleId(0),
                     vertex_entry: "vs".into(), fragment_entry: "fs".into(), args: TableId(0), offset_bytes: 0, vertex: None, index: None }]),
@@ -342,10 +330,7 @@ impl Gpu {
                 timestamps: Some(&c.set), ..Default::default()
             }).map_err(runner_error)?;
             self.queue.submit([encoder.finish()]);
-            let (ticks, _) = read_clock(self, &c)?;
-            let duration = ticks[1].checked_sub(ticks[0]).filter(|&x| x > 0 && ticks[0] != 0)
-                .ok_or("speed control has unusable timestamps")?;
-            *ms = duration as f64 * c.period_ns / 1e6;
+            *ms = c.read_single_pass_ms(self)?;
         }
         let measured = &mut times[4..];
         measured.sort_by(f64::total_cmp);
@@ -354,13 +339,18 @@ impl Gpu {
 }
 
 fn attach_runner(g: &Gpu) -> Runner {
-    Runner::attach(Arc::new(g.device.clone()), Arc::new(g.queue.clone()), HostCaps {
-        depth_convention: DepthConvention::StandardZeroToOne, msaa_samples: 1,
-        features: device_features(&g.device),
-    }).with_pipeline_clock(|| {
-        static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    g.runner(device_features(&g.device)).with_pipeline_clock(|| {
+        static START: OnceLock<Instant> = OnceLock::new();
         START.get_or_init(Instant::now).elapsed()
     })
+}
+
+impl Gpu {
+    fn runner(&self, features: GpuFeatures) -> Runner {
+        Runner::attach(Arc::new(self.device.clone()), Arc::new(self.queue.clone()), HostCaps {
+            depth_convention: DepthConvention::StandardZeroToOne, msaa_samples: 1, features,
+        })
+    }
 }
 
 fn runner_error(err: loft_runner::RunnerError) -> String { format!("{err:?}") }
@@ -381,11 +371,7 @@ impl Loaded {
             p.camera, p.sun, size, 0., sun, alternate.map(|(lo, hi, side)| sun_camera(p.sun, lo, hi, side)));
         let plan = loft_passes::bundle::lower_program(p, params, size, loft_passes::bundle::Options {
             nonce, overdraw: aov == Aov::Overdraw, picture_only: true,
-            // Off until thin kinds can be narrowed in a constant number of GPU commands. Per-tile row lists cut
-            // Strand fragment launches from 96.9M to 6.2M with every hit kept, but each eligible kind then issues
-            // one scissored draw per 32-pixel tile: the full gate measured capsules-20 at 1006 commands against
-            // the manifest's 5, one more module, two more pipelines and a paired p95 0.01 to 0.26 ms slower
-            // (26 Nov 2026, agent_notes/2026-11-20_v1/OPEN.md).
+            // Tile-local draws exceeded the command budget (OPEN.md, 26 Nov 2026).
             segment_tiles: false,
             hardware_ray_query: loft_runner::ray_query::has_aabb_capacity(d, p.instances.len()),
             precision: precision(), features: device_features(d),
@@ -441,8 +427,7 @@ impl Loaded {
             if !p.bakes.is_empty() {
                 stats.load_bake_commands = report.commands;
                 if let Some(c) = clock {
-                    let ticks = read_clock(g, &c)?;
-                    let timing = c.timing(0, report.commands, ticks)?;
+                    let timing = c.timing(0, report.commands, c.read(g)?)?;
                     stats.load_bake_gpu_ms = Some(timing.gpu_ms);
                     stats.load_bake_pass_ms = report.stages.into_iter().zip(timing.pass_ms).collect();
                     stats.load_bake_ticks = timing.ticks;
@@ -478,7 +463,7 @@ impl Loaded {
             kind_tables,
             twin_sources: p.kinds.iter().map(|k| p.modules[k.module].naga.clone()).collect(),
             luts: p.luts.clone(), kind_words, params: Mutex::new((p.params.clone(), false)),
-            visibility, tiled_modules: plan.tiled_modules, shadow,
+            visibility, shadow,
             color, planes: [plan.visibility, plan.depth], color_view, clock, stats, precision: plan.precision })
     }
 
@@ -514,30 +499,27 @@ impl Loaded {
         // records all waves because this host cannot observe when it is submitted.
         let mut params = self.params.lock().unwrap();
         let mut runner = self.runner.lock().unwrap();
-        // Only the canonical cull -> Vis prefix is eligible, with no initializer or motion waves.
-        // Continue culling: later diagnostics can consume the visible row list even on a Vis cache hit.
-        let reuse_vis = match &mut *self.visibility.lock().unwrap() {
-            reuse::Reuse::EveryFrame => false,
-            reuse @ (reuse::Reuse::Once { .. } | reuse::Reuse::Static { .. }) => {
-                !reuse.needs_draw(&self.uniform(t, samples, false), params.1)
-            }
-        };
+        // Culling still runs so diagnostics can read the current row list.
+        let mut visibility = self.visibility.lock().unwrap();
+        let reuse_vis = !matches!(*visibility, reuse::Reuse::EveryFrame)
+            && !visibility.needs_draw(&self.uniform(t, samples, false), params.1);
         let skip = self.shadow.as_ref().filter(|(_, _, reuse)| {
             !reuse.lock().unwrap().needs_draw(&self.uniform(t, samples, true), params.1)
         });
         let mut enc = g.device.create_command_encoder(&Default::default());
+        let uniform = |table| self.uniform(t, samples, table != self.frame_table);
         let options = FrameOptions {
+            uniform: Some(&uniform),
             timestamps: clock.map(|c| &c.set), omit_wave: skip.map(|x| x.0),
             omit_waves: if reuse_vis { &[1] } else { &[] }, ..Default::default()
         };
-        let report = match self.record_report(&mut runner, &mut enc, &self.color_view, t, samples, options) {
+        let report = match runner.encode_frame(self.id, &mut enc, &self.color_view, t.into(), options) {
             Ok(report) => report,
             Err(error) => {
-                // The encoder holds the passes recorded before the failure: drop it unsubmitted. `needs_draw` above
-                // already marked the retained visibility and shadow maps as drawn, so mark them stale again.
-                self.visibility.lock().unwrap().forget();
+                // Discard the partial encoder and undo retention set by `needs_draw`.
+                visibility.forget();
                 if let Some((_, _, reuse)) = &self.shadow { reuse.lock().unwrap().forget(); }
-                return Err(error);
+                return Err(runner_error(error));
             }
         };
         let commands = report.commands;
@@ -551,31 +533,10 @@ impl Loaded {
         Ok((commands, g.queue.submit([enc.finish()])))
     }
 
-    pub fn record_frame(&self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView,
-        t: f32, samples: u32, timestamps: Option<&wgpu::QuerySet>, timestamp_start: u32) -> Result<u32, String> {
-        let mut params = self.params.lock().unwrap();
-        params.1 = true;
-        // A host-owned encoder may be submitted later, overwriting the internal attachments.
-        *self.visibility.lock().unwrap() = reuse::Reuse::EveryFrame;
-        self.record_report(&mut self.runner.lock().unwrap(), encoder, target, t, samples,
-            FrameOptions { timestamps, timestamp_start, ..Default::default() }).map(|report| report.commands)
-    }
-
     fn uniform(&self, t: f32, samples: u32, sun: bool) -> Vec<u8> {
         let mut bytes = frame_bytes(self.camera, self.sun, self.size, t, sun, self.light_view);
         bytes[188..192].copy_from_slice(&samples.to_le_bytes());
         bytes
-    }
-
-    fn record_report(&self, runner: &mut Runner, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView,
-        t: f32, samples: u32, options: FrameOptions<'_>) -> Result<loft_runner::frame::FrameRecord, String> {
-        let uniform = |table| self.uniform(t, samples, table != self.frame_table);
-        let scissors = |wave, module: ModuleId| (wave == 1 && self.tiled_modules.contains(&module))
-            .then_some(([self.size.0, self.size.1], loft_passes::bundle::SEGMENT_TILE_SIDE));
-        runner.encode_frame(self.id, encoder, target, t.into(), FrameOptions {
-            uniform: Some(&uniform), scissors: Some(&scissors), ..options
-        })
-            .map_err(runner_error)
     }
 
     /// Profile a finite stream on this device's queue. Immediate reads use one
@@ -587,11 +548,9 @@ impl Loaded {
         deferred: bool,
     ) -> Result<Vec<FrameTiming>, String> {
         use std::collections::VecDeque;
-        use std::sync::atomic::{AtomicBool, Ordering};
-
         let clock = self.clock.as_ref().ok_or("GPU timestamps are unavailable")?;
         let depth: usize = if deferred { 8 } else { 1 };
-        let clocks = (0..depth).map(|_| Clock::new(g, clock.n)).collect::<Vec<_>>();
+        let clocks = (0..depth).map(|_| Clock::new(g, clock.set.count())).collect::<Vec<_>>();
         type Submitted = (usize, u32, wgpu::SubmissionIndex, Arc<AtomicBool>);
         let mut submitted = VecDeque::<Submitted>::new();
         let mut resolving = VecDeque::<(usize, u32, ClockRead)>::new();
@@ -641,11 +600,8 @@ impl Loaded {
         Ok(timings)
     }
 
-    /// Profile `times` as consecutive blocks of `block` frames, each bracketed by a triangle control. A block whose
-    /// brackets are not both quiet is re-run up to `retries` times at the same frame times, so the orbit phase
-    /// stays the same. Every attempt is returned in order; the caller keeps the first quiet one per `index`.
-    /// A sample taken once before a multi-second batch cannot see contention that arrives during it (OPEN.md
-    /// reads 0.58 vs 3.65 ms for identical sources with zero contended verdicts); the brackets can.
+    /// Bracket each block with load controls and retry contended blocks at the same frame times.
+    /// Returns every attempt in order.
     pub fn profile_blocks(&self, g: &Gpu, size: (u32, u32), times: &[f32], block: usize, retries: usize)
         -> Result<Vec<Block>, String> {
         // The first frames after the control's own pipeline and clock activity are slow on a quiet machine too.
@@ -670,17 +626,13 @@ impl Loaded {
         Ok(attempts)
     }
 
-    /// After `frame`: waits, then the GPU time from the first pass's start to the last pass's end, in ms, and each
-    /// pass's share of it in schedule order.
-    /// The resolve goes in its own submit after the frame completes (19 Nov: resolving before Metal had written the
-    /// last passes' end samples read the previous frame's values).
+    /// Read total and per-pass GPU milliseconds after the submitted frame completes.
     pub fn gpu_ms(&self, g: &Gpu) -> Result<Option<(f64, Vec<f64>)>, String> {
         Ok(self.gpu_timing(g)?.map(|timing| (timing.gpu_ms, timing.pass_ms)))
     }
 
     pub fn gpu_timing(&self, g: &Gpu) -> Result<Option<FrameTiming>, String> {
-        let Some(c) = &self.clock else { return Ok(None) };
-        c.timing(0, 0, read_clock(g, c)?).map(Some)
+        self.clock.as_ref().map(|c| c.timing(0, 0, c.read(g)?)).transpose()
     }
 
     /// The presented picture, tightly packed RGBA8 (sRGB), top row first.
@@ -722,7 +674,7 @@ impl Loaded {
 }
 
 pub fn frame_bytes(
-    camera: loft_passes::program::Orbit, light: [f32; 3], size: (u32, u32),
+    camera: Orbit, light: [f32; 3], size: (u32, u32),
     t: f32, sun: bool, light_view: Option<(M4, f32, [f32; 3])>,
 ) -> Vec<u8> {
     let eye = camera.eye(t);
@@ -732,15 +684,13 @@ pub fn frame_bytes(
     let l = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
     let (light_vp, texel, dir) = light_view.unwrap_or(([[0.0; 4]; 4], 0.0, [0.0; 3]));
     let (vp, eye) = if sun { (light_vp, dir) } else { (vp, eye) };
-    let inv = invert(vp);
-    let mut w: Vec<f32> = vp.iter().flatten().copied().collect();
-    w.extend(inv.iter().flatten());
-    w.extend([eye[0], eye[1], eye[2], t, s[0] / l, s[1] / l, s[2] / l, texel]);
-    let mut b = f32_bytes(&w);
+    let mut b = Vec::with_capacity(abi::FRAME_BYTES as usize);
+    b.extend(vp.into_iter().chain(invert(vp)).flatten()
+        .chain([eye[0], eye[1], eye[2], t, s[0] / l, s[1] / l, s[2] / l, texel]).flat_map(f32::to_le_bytes));
     let cols = size.0.div_ceil(abi::TILE);
-    let tiles = [size.0, size.1, cols, cols * size.1.div_ceil(abi::TILE)];
-    b.extend(bytes_of(&[tiles[0], tiles[1], tiles[2], tiles[3], 0, u32::from(sun), u32::from(light_view.is_some()), 0]));
-    b.extend(f32_bytes(&light_vp.iter().flatten().copied().collect::<Vec<_>>()));
+    b.extend([size.0, size.1, cols, cols * size.1.div_ceil(abi::TILE), 0, u32::from(sun),
+        u32::from(light_view.is_some()), 0].into_iter().flat_map(u32::to_le_bytes));
+    b.extend(light_vp.into_iter().flatten().flat_map(f32::to_le_bytes));
     debug_assert_eq!(b.len() as u64, abi::FRAME_BYTES);
     b
 }
@@ -761,13 +711,7 @@ pub fn sun_camera(sun: [f32; 3], lo: [f32; 3], hi: [f32; 3], side: u32) -> (M4, 
 
 /// Column-major 4x4 product `a * b`.
 fn mul(a: M4, b: M4) -> M4 {
-    let mut r = [[0.0; 4]; 4];
-    for (c, col) in r.iter_mut().enumerate() {
-        for (row, v) in col.iter_mut().enumerate() {
-            *v = (0..4).map(|k| a[k][row] * b[c][k]).sum();
-        }
-    }
-    r
+    b.map(|col| std::array::from_fn(|row| (0..4).map(|k| a[k][row] * col[k]).sum()))
 }
 
 /// Right-handed perspective, depth 0..1.
@@ -816,11 +760,5 @@ fn invert(m: M4) -> M4 {
             }
         }
     }
-    let mut out = [[0.0; 4]; 4];
-    for (c, col) in out.iter_mut().enumerate() {
-        for (r, v) in col.iter_mut().enumerate() {
-            *v = a[r][4 + c] as f32;
-        }
-    }
-    out
+    std::array::from_fn(|c| std::array::from_fn(|r| a[r][4 + c] as f32))
 }

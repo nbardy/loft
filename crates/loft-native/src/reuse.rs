@@ -1,4 +1,4 @@
-use super::Program;
+use loft_passes::program::{AuthoredRun, Extent, FrameView, KindTable, Pass, Program, StepClock, abi};
 use naga::valid::{Capabilities, FunctionInfo, ValidationFlags, Validator};
 use naga::{Expression, Function, Handle, Module, ShaderStage, SwizzleComponent};
 use std::collections::BTreeMap;
@@ -11,55 +11,37 @@ pub(super) enum Reuse {
     EveryFrame,
     /// `find_shadow_map(...) on load`: the first frame draws the map and every later frame keeps it.
     Once { drawn: bool },
-    Static {
-        reads_params: bool,
-        last: Option<Vec<u8>>,
-    },
+    Static { reads_params: bool, last: Option<Vec<u8>> },
 }
 
 impl Reuse {
-    pub(super) fn shadow(
-        p: &Program,
-        casters: &[u32],
-        indexed: impl Fn(&loft_passes::program::KindTable) -> bool,
-    ) -> Self {
-        if p.shadow_clock == loft_passes::program::StepClock::Load {
-            return Self::Once { drawn: false };
+    pub(super) fn shadow(p: &Program, casters: &[u32], indexed: impl Fn(&KindTable) -> bool) -> Self {
+        match p.shadow_clock {
+            StepClock::Load => Self::Once { drawn: false },
+            StepClock::Dirty => Self::geometry(p, casters, indexed),
         }
-        Self::geometry(p, casters, indexed)
     }
 
     // A compacted cull list can submit equal-depth rows in different orders. Retention
     // keeps the first draw's legal winner at those pixels until the view invalidates.
-    pub(super) fn visibility(
-        p: &Program, indexed: impl Fn(&loft_passes::program::KindTable) -> bool,
-    ) -> Self {
+    pub(super) fn visibility(p: &Program, indexed: impl Fn(&KindTable) -> bool) -> Self {
         if p.camera.fixed_eye.is_none() { return Self::EveryFrame; }
         let Some(drawn) = Self::stock_visibility(p) else { return Self::EveryFrame; };
         Self::geometry(p, drawn, indexed)
     }
 
-    /// Native retention and segment tiling both require the stock culler to own these row lists.
+    /// Retain visibility only when the stock culler owns the row lists.
     fn stock_visibility(p: &Program) -> Option<&[u32]> {
-        use loft_passes::program::{AuthoredRun, Extent, FrameView, Pass};
-        let [Pass::Authored(cull), Pass::Vis(drawn), tail @ ..] = p.passes.as_slice() else {
-            return None;
-        };
-        if !p.bakes.is_empty()
-            || !p.dispatches.is_empty() || p.path.is_some() || tail.iter().any(|pass| match pass {
-                Pass::Vis(_) | Pass::Path(_) => true,
-                Pass::Shadow(_) | Pass::Shade(_) => false,
-                Pass::Authored(a) => a.bindings.iter().any(|(group, slot, view)| match view {
-                    FrameView::DrawArgs | FrameView::Visible | FrameView::Instances | FrameView::KindBases => true,
-                    FrameView::Visibility => !p.modules[a.module].naga.global_variables.iter().any(|(_, global)| {
-                        global.binding.as_ref().is_some_and(|b| (b.group, b.binding) == (*group, *slot))
-                            && matches!(p.modules[a.module].naga.types[global.ty].inner,
-                                naga::TypeInner::Image { class: naga::ImageClass::Sampled { .. }, .. })
-                    }),
-                    FrameView::ShadeArgs | FrameView::Tiles | FrameView::HdrSample | FrameView::HdrStore => false,
-                }),
-            })
-        {
+        let [Pass::Authored(cull), Pass::Vis(drawn), tail @ ..] = p.passes.as_slice() else { return None };
+        if !p.bakes.is_empty() || !p.dispatches.is_empty() || p.path.is_some() || tail.iter().any(|pass| match pass {
+            Pass::Vis(_) | Pass::Path(_) => true,
+            Pass::Shadow(_) | Pass::Shade(_) => false,
+            Pass::Authored(a) => a.bindings.iter().any(|&(group, slot, view)| match view {
+                FrameView::DrawArgs | FrameView::Visible | FrameView::Instances | FrameView::KindBases => true,
+                FrameView::Visibility => !sampled(&p.modules[a.module].naga, group, slot),
+                FrameView::ShadeArgs | FrameView::Tiles | FrameView::HdrSample | FrameView::HdrStore => false,
+            }),
+        }) {
             return None;
         }
         // An authored culler can use the clock, live data or previous outputs. Recognize the
@@ -70,19 +52,16 @@ impl Reuse {
         {
             return None;
         }
-        let prelude = include_str!("../../../stdlib/core/prelude.wgsl").replace("{{NONCE}}", loft_passes::program::abi::NONCE_PLACEHOLDER);
-        let source = &p.modules[cull.module].wgsl;
-        let Some(body) = source.strip_prefix(&prelude) else { return None; };
-        let template = include_str!("../../../stdlib/core/cull.wgsl");
+        // Compare the exact expanded source without constructing a replacement shader.
+        let (prelude, tail) = include_str!("../../../stdlib/core/prelude.wgsl").split_once("{{NONCE}}")?;
+        let (prefix, suffix) = include_str!("../../../stdlib/core/cull.wgsl").split_once("{{DRAW}}")?;
+        let draw = p.modules[cull.module].wgsl.strip_prefix(prelude)?.strip_prefix(abi::NONCE_PLACEHOLDER)?
+            .strip_prefix(tail)?.strip_prefix(prefix)?.strip_suffix(suffix)?;
         let stock = [include_str!("../../../stdlib/core/cull_single.wgsl"), include_str!("../../../stdlib/core/cull_multi.wgsl")];
-        if !stock.iter().any(|draw| body == template.replace("{{DRAW}}", draw)) {
-            return None;
-        }
-        Some(drawn)
+        stock.contains(&draw).then_some(drawn)
     }
 
-    fn geometry(p: &Program, casters: &[u32], indexed: impl Fn(&loft_passes::program::KindTable) -> bool,
-    ) -> Self {
+    fn geometry(p: &Program, casters: &[u32], indexed: impl Fn(&KindTable) -> bool) -> Self {
         let mut reads_params = false;
         for &id in casters {
             let kind = &p.kinds[id as usize];
@@ -92,10 +71,7 @@ impl Reuse {
             };
             reads_params |= params;
         }
-        Self::Static {
-            reads_params,
-            last: None,
-        }
+        Self::Static { reads_params, last: None }
     }
 
     /// A frame that was not recorded did not draw what `needs_draw` just retained.
@@ -129,13 +105,18 @@ impl Reuse {
     }
 }
 
+fn sampled(module: &Module, group: u32, binding: u32) -> bool {
+    module.global_variables.iter().any(|(_, global)| {
+        global.binding == Some(naga::ResourceBinding { group, binding })
+            && matches!(module.types[global.ty].inner, naga::TypeInner::Image { class: naga::ImageClass::Sampled { .. }, .. })
+    })
+}
+
 fn static_caster(module: &Module, vertex: &str) -> Option<bool> {
     let mut module = module.clone();
     let stages = [(ShaderStage::Vertex, vertex), (ShaderStage::Fragment, "fs")];
     module.entry_points.retain(|e| stages.contains(&(e.stage, e.name.as_str())));
-    if module.entry_points.len() != 2 {
-        return None;
-    }
+    if module.entry_points.len() != 2 { return None; }
     let mut validator = Validator::new(ValidationFlags::all(), Capabilities::all());
     validator.validate(&module).ok()?;
     naga::compact::compact(&mut module, naga::compact::KeepUnused::No);
@@ -151,24 +132,12 @@ fn static_caster(module: &Module, vertex: &str) -> Option<bool> {
         let slot = global.binding.as_ref().map(|b| (b.group, b.binding));
         match slot {
             Some((0, 0)) => {
-                let naga::TypeInner::Struct { members, span: 256 } = &module.types[global.ty].inner
-                else {
-                    return None;
-                };
-                if !members
-                    .iter()
-                    .map(|m| m.offset)
-                    .eq([0, 64, 128, 144, 160, 176, 192])
-                {
+                let naga::TypeInner::Struct { members, span: 256 } = &module.types[global.ty].inner else { return None };
+                if !members.iter().map(|m| m.offset).eq([0, 64, 128, 144, 160, 176, 192]) {
                     return None;
                 }
                 for (index, scalar) in [(2, naga::Scalar::F32), (5, naga::Scalar::U32)] {
-                    if module.types[members[index].ty].inner
-                        != (naga::TypeInner::Vector {
-                            size: naga::VectorSize::Quad,
-                            scalar,
-                        })
-                    {
+                    if module.types[members[index].ty].inner != (naga::TypeInner::Vector { size: naga::VectorSize::Quad, scalar }) {
                         return None;
                     }
                 }
@@ -181,15 +150,8 @@ fn static_caster(module: &Module, vertex: &str) -> Option<bool> {
     }
     if let Some(frame) = frame {
         let functions = module.functions.iter().map(|(id, f)| (f, &info[id]));
-        let entries = module
-            .entry_points
-            .iter()
-            .enumerate()
-            .map(|(i, e)| (&e.function, info.get_entry_point(i)));
-        if !functions
-            .chain(entries)
-            .all(|(f, info)| static_frame(f, info, frame))
-        {
+        let entries = module.entry_points.iter().enumerate().map(|(i, e)| (&e.function, info.get_entry_point(i)));
+        if !functions.chain(entries).all(|(f, info)| static_frame(f, info, frame)) {
             return None;
         }
     }
@@ -210,9 +172,7 @@ fn static_frame(f: &Function, info: &FunctionInfo, frame: Handle<naga::GlobalVar
         let next = match *expr {
             Expression::GlobalVariable(global) if global == frame => Some(FrameAccess::Struct),
             Expression::AccessIndex { base, index } => {
-                let Some((kind, credited)) = uses.get_mut(&base) else {
-                    continue;
-                };
+                let Some((kind, credited)) = uses.get_mut(&base) else { continue };
                 *credited += 1;
                 match (*kind, index) {
                     (FrameAccess::Struct, 0 | 1 | 3 | 4 | 6) | (FrameAccess::Tail, 0..=2) => None,
@@ -221,23 +181,13 @@ fn static_frame(f: &Function, info: &FunctionInfo, frame: Handle<naga::GlobalVar
                 }
             }
             Expression::Load { pointer } => {
-                let Some((FrameAccess::Tail, credited)) = uses.get_mut(&pointer) else {
-                    continue;
-                };
+                let Some((FrameAccess::Tail, credited)) = uses.get_mut(&pointer) else { continue };
                 *credited += 1;
                 Some(FrameAccess::Tail)
             }
-            Expression::Swizzle {
-                vector,
-                size,
-                pattern,
-            } if pattern[..size as usize]
-                .iter()
-                .all(|c| *c != SwizzleComponent::W) =>
-            {
-                let Some((FrameAccess::Tail, credited)) = uses.get_mut(&vector) else {
-                    continue;
-                };
+            Expression::Swizzle { vector, size, pattern }
+                if !pattern[..size as usize].contains(&SwizzleComponent::W) => {
+                let Some((FrameAccess::Tail, credited)) = uses.get_mut(&vector) else { continue };
                 *credited += 1;
                 None
             }

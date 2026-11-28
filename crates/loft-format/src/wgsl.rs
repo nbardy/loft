@@ -1,5 +1,5 @@
 //! Parse and validate WGSL with the caller's capabilities and diagnostic policy.
-use naga::{Module, WithSpan, front::wgsl::ParseError, valid::{ModuleInfo, ValidationError, Validator}};
+use naga::{Module, WithSpan, front::wgsl::{Frontend, Options, ParseError}, valid::{Capabilities, ModuleInfo, ValidationError, Validator}};
 
 #[derive(Debug)]
 pub enum Error {
@@ -26,7 +26,14 @@ impl std::fmt::Display for Error {
 }
 
 pub fn validate(source: &str, validator: &mut Validator) -> Result<(Module, ModuleInfo), Error> {
-    let module = naga::front::wgsl::parse_str(source).map_err(Error::Parse)?;
+    let module = parse(source, Capabilities::all()).map_err(Error::Parse)?;
     let info = validator.validate(&module).map_err(|e| Error::Validate(Box::new(e)))?;
     Ok((module, info))
+}
+
+/// Parse with the extensions granted by the caller, preserving the module for reflection and compilation.
+pub fn parse(source: &str, capabilities: Capabilities) -> Result<Module, ParseError> {
+    let mut options = Options::new();
+    options.capabilities = capabilities;
+    Frontend::new_with_options(options).parse(source)
 }

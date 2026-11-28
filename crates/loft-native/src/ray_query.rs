@@ -1,17 +1,6 @@
-//! Device negotiation. Requests the hardware ray query that native World traversal uses when the adapter grants it.
-use wgpu as gpu;
-
-/// Whether the adapter grants the ray-query feature with room for one AABB geometry and one instance.
-fn grants_ray_query(features: gpu::Features, limits: &gpu::Limits) -> bool {
-    features.contains(gpu::Features::EXPERIMENTAL_RAY_QUERY)
-        && limits.max_blas_geometry_count >= 1
-        && limits.max_blas_primitive_count >= 1
-        && limits.max_tlas_instance_count >= 1
-        && limits.max_acceleration_structures_per_shader_stage != 0
-        && limits.max_buffers_and_acceleration_structures_per_shader_stage != 0
-}
-
+//! Native device negotiation.
 use super::Gpu;
+use wgpu::Features as F;
 
 pub(super) fn request_auto() -> Result<Gpu, String> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
@@ -21,19 +10,15 @@ pub(super) fn request_auto() -> Result<Gpu, String> {
     }))
     .map_err(|e| format!("no adapter: {e}"))?;
     let adapter_limits = adapter.limits();
-    let adapter_features = adapter.features();
-    // PIPELINE_CACHE exists on Vulkan only: wgpu 30's Metal backend stubs `create_pipeline_cache` (it never uses
-    // MTLBinaryArchive), so on Metal the only cache across processes is the OS's own Metal shader cache.
-    let mut requested = wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::PIPELINE_CACHE | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES;
-    if grants_ray_query(adapter_features, &adapter_limits) {
-        requested |= wgpu::Features::EXPERIMENTAL_RAY_QUERY;
-    }
-    // SHADER_F16 is requested whenever the adapter has it, so `Precision::resolve` can tell a device that lacks it
-    // (recorded as `Resolved::HalfStorage`) from one that has it.
-    requested |= wgpu::Features::SHADER_F16;
-    let features = adapter_features & requested;
-    // Opt in only when the adapter grants the unstable native traversal feature.
-    let experimental_features = if features.contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY) {
+    let mut features = adapter.features() & (F::TIMESTAMP_QUERY | F::PIPELINE_CACHE
+        | F::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES | F::SHADER_F16 | F::EXPERIMENTAL_RAY_QUERY);
+    // The feature bit alone does not grant room to bind and build one acceleration structure.
+    let traversal = features.contains(F::EXPERIMENTAL_RAY_QUERY)
+        && [adapter_limits.max_blas_geometry_count, adapter_limits.max_blas_primitive_count,
+            adapter_limits.max_tlas_instance_count, adapter_limits.max_acceleration_structures_per_shader_stage,
+            adapter_limits.max_buffers_and_acceleration_structures_per_shader_stage].into_iter().all(|limit| limit > 0);
+    features.set(F::EXPERIMENTAL_RAY_QUERY, traversal);
+    let experimental_features = if traversal {
         #[allow(unsafe_code)]
         unsafe { wgpu::ExperimentalFeatures::enabled() }
     } else {
@@ -43,7 +28,7 @@ pub(super) fn request_auto() -> Result<Gpu, String> {
         max_compute_invocations_per_workgroup: adapter_limits.max_compute_invocations_per_workgroup.min(384),
         ..Default::default()
     };
-    if features.contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY) {
+    if traversal {
         limits = loft_runner::ray_query::limits(limits, adapter_limits);
     }
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
@@ -61,7 +46,7 @@ pub(super) fn request_auto() -> Result<Gpu, String> {
         queue,
         device_signature: format!("{} ({:?}) {} {}", info.name, info.backend, info.driver, info.driver_info),
         adapter: format!("{} ({:?})", info.name, info.backend),
-        timestamps: features.contains(wgpu::Features::TIMESTAMP_QUERY),
-        cache_key: features.contains(wgpu::Features::PIPELINE_CACHE).then(|| wgpu::util::pipeline_cache_key(&info)).flatten(),
+        timestamps: features.contains(F::TIMESTAMP_QUERY),
+        cache_key: features.contains(F::PIPELINE_CACHE).then(|| wgpu::util::pipeline_cache_key(&info)).flatten(),
     })
 }
