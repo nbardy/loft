@@ -1,0 +1,146 @@
+use super::error;
+use loft_check::{Prog, check::Ck};
+use loft_ir::{Res, Span};
+use loft_parse::ast::{Ty, TyExpr};
+use naga::{ArraySize, Handle, Module, Scalar, Span as IrSpan, StructMember, Type, TypeInner as T, VectorSize};
+use naga::proc::{Alignment, Layouter};
+use std::{collections::BTreeMap, num::NonZeroU32};
+
+pub(super) type H = Handle<Type>;
+
+#[derive(Default)]
+pub(super) struct TypeCache {
+    records: BTreeMap<(String, bool), H>,
+    layout: Layouter,
+}
+
+pub(super) fn resolve(p: &Prog<'_>, ty: &TyExpr) -> Res<Ty> {
+    Ck::new(p, &mut Vec::new()).resolve(ty, true)
+}
+
+pub(super) fn vector_size(n: u8, at: Span) -> Res<VectorSize> {
+    match n {
+        2 => Ok(VectorSize::Bi),
+        3 => Ok(VectorSize::Tri),
+        4 => Ok(VectorSize::Quad),
+        _ => Err(error(at, format!("invalid vector width {n}"))),
+    }
+}
+
+pub(super) fn insert(m: &mut Module, inner: T) -> H {
+    m.types.insert(Type { name: None, inner }, IrSpan::UNDEFINED)
+}
+
+impl TypeCache {
+    pub fn get(&mut self, m: &mut Module, p: &Prog<'_>, ty: &Ty, at: Span) -> Res<H> {
+        self.repr(m, p, ty, false, at)
+    }
+
+    fn repr(&mut self, m: &mut Module, p: &Prog<'_>, ty: &Ty, storage: bool, at: Span) -> Res<H> {
+        let inner = match ty {
+            Ty::Bool => T::Scalar(if storage { Scalar::U32 } else { Scalar::BOOL }),
+            Ty::U32 | Ty::Id(_) => T::Scalar(Scalar::U32),
+            Ty::I32 | Ty::AbstractInt => T::Scalar(Scalar::I32),
+            Ty::F32 => T::Scalar(Scalar::F32),
+            Ty::VecN(n) => T::Vector { size: vector_size(*n, at)?, scalar: Scalar::F32 },
+            Ty::Geo(..) => T::Vector { size: VectorSize::Tri, scalar: Scalar::F32 },
+            Ty::Xform(..) => {
+                let r = insert(m, T::Matrix { columns: VectorSize::Tri, rows: VectorSize::Tri, scalar: Scalar::F32 });
+                let t = insert(m, T::Vector { size: VectorSize::Tri, scalar: Scalar::F32 });
+                return self.record(m, "LoftXform", [("r", r), ("t", t)], at);
+            }
+            Ty::Frame(_) => {
+                let v = insert(m, T::Vector { size: VectorSize::Tri, scalar: Scalar::F32 });
+                return self.record(m, "LoftFrame", ["origin", "tangent", "normal", "binormal"].map(|n| (n, v)), at);
+            }
+            Ty::Array(elem, n) => {
+                let base = self.repr(m, p, elem, storage, at)?;
+                let size = NonZeroU32::new(*n).ok_or_else(|| error(at, "empty array"))?;
+                return self.array(m, base, ArraySize::Constant(size), at);
+            }
+            Ty::Struct(name) if name == "World" => T::Scalar(Scalar::U32),
+            Ty::Struct(name) | Ty::Row(name) => {
+                let key = (name.clone(), storage);
+                if let Some(&ty) = self.records.get(&key) { return Ok(ty); }
+                let fields = match ty {
+                    Ty::Struct(_) => p.structs.get(name.as_str()).map(|&(_, fields)| fields),
+                    Ty::Row(_) => p.kinds.get(name.as_str()).map(|k| k.row.as_slice()),
+                    Ty::Void | Ty::Bool | Ty::U32 | Ty::I32 | Ty::F32 | Ty::AbstractInt | Ty::VecN(_)
+                    | Ty::Geo(..) | Ty::Xform(..) | Ty::Map(..) | Ty::Array(..) | Ty::Frame(_)
+                    | Ty::Bsdf | Ty::Id(_) | Ty::Table(_) | Ty::Verdict => None,
+                }.ok_or_else(|| error(at, format!("unknown record {name}")))?;
+                let mut members = Vec::with_capacity(fields.len());
+                for field in fields {
+                    let ty = resolve(p, &field.ty)?;
+                    members.push((field.name.name.as_str(), self.repr(m, p, &ty, storage, field.name.span)?));
+                }
+                let symbol = format!("loft_type_{name}");
+                let ty = self.record(m, &symbol, members, at)?;
+                self.records.insert(key, ty);
+                return Ok(ty);
+            }
+            Ty::Void | Ty::Map(..) | Ty::Table(_) | Ty::Bsdf | Ty::Verdict =>
+                return Err(error(at, format!("{ty} has no standalone shader value type"))),
+        };
+        Ok(insert(m, inner))
+    }
+
+    pub fn array(&mut self, m: &mut Module, base: H, size: ArraySize, at: Span) -> Res<H> {
+        self.layout.update(m.to_ctx()).map_err(|e| error(at, e.to_string()))?;
+        let layout = self.layout[base];
+        let stride = rounded(layout.alignment, layout.size, at)?;
+        if let ArraySize::Constant(n) = size {
+            stride.checked_mul(n.get()).ok_or_else(|| error(at, "array layout is too large"))?;
+        }
+        Ok(insert(m, T::Array { base, size, stride }))
+    }
+
+    pub fn record<'n>(
+        &mut self, m: &mut Module, name: &str, fields: impl IntoIterator<Item = (&'n str, H)>, at: Span,
+    ) -> Res<H> {
+        self.layout.update(m.to_ctx()).map_err(|e| error(at, e.to_string()))?;
+        let (mut size, mut align) = (0u32, Alignment::ONE);
+        let mut members = Vec::new();
+        for (name, ty) in fields {
+            let layout = self.layout[ty];
+            let offset = rounded(layout.alignment, size, at)?;
+            align = align.max(layout.alignment);
+            size = offset.checked_add(layout.size).ok_or_else(|| error(at, "record layout is too large"))?;
+            members.push(StructMember { name: Some(name.into()), ty, binding: None, offset });
+        }
+        if members.is_empty() { return Err(error(at, "empty shader record")); }
+        let span = rounded(align, size, at)?;
+        Ok(m.types.insert(Type { name: Some(name.into()), inner: T::Struct { members, span } }, IrSpan::UNDEFINED))
+    }
+
+    pub fn storage(
+        &mut self, m: &mut Module, p: &Prog<'_>, table: &str, row: &str, atomics: &BTreeMap<&str, Scalar>, at: Span,
+    ) -> Res<H> {
+        let ty = if p.structs.contains_key(row) { Ty::Struct(row.into()) } else { Ty::Row(row.into()) };
+        let mut base = self.repr(m, p, &ty, true, at)?;
+        if !atomics.is_empty() {
+            let T::Struct { members, .. } = &m.types[base].inner else { return Err(error(at, "expected a storage record")); };
+            let mut fields = members.iter().map(|f| (f.name.clone().unwrap_or_default(), f.ty)).collect::<Vec<_>>();
+            for (name, ty) in &mut fields {
+                if let Some(&scalar) = atomics.get(name.as_str()) { *ty = insert(m, T::Atomic(scalar)); }
+            }
+            base = self.record(m, &format!("loft_storage_{table}"), fields.iter().map(|(n, t)| (n.as_str(), *t)), at)?;
+        }
+        self.array(m, base, ArraySize::Dynamic, at)
+    }
+
+    pub fn frame_uniform(&mut self, m: &mut Module, at: Span) -> Res<H> {
+        let mat = insert(m, T::Matrix { columns: VectorSize::Quad, rows: VectorSize::Quad, scalar: Scalar::F32 });
+        let f4 = insert(m, T::Vector { size: VectorSize::Quad, scalar: Scalar::F32 });
+        let u4 = insert(m, T::Vector { size: VectorSize::Quad, scalar: Scalar::U32 });
+        self.record(m, "FrameUniform", [
+            ("view_proj", mat), ("inv_view_proj", mat), ("eye", f4), ("sun", f4),
+            ("size", u4), ("cold", u4), ("light_vp", mat),
+        ], at)
+    }
+}
+
+fn rounded(align: Alignment, size: u32, at: Span) -> Res<u32> {
+    size.checked_add(align * 1 - 1).ok_or_else(|| error(at, "shader layout is too large"))?;
+    Ok(align.round_up(size))
+}

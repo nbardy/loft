@@ -2,6 +2,7 @@
 pub mod bake_tex;
 pub mod emit;
 pub mod events;
+pub mod naga_ir;
 #[path = "world/mesh.rs"]
 mod mesh;
 pub mod provenance;
