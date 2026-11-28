@@ -1,10 +1,12 @@
 //! Stage-0 glTF handle (06 §18). Asset indices address the whole bundle.
 mod pbr;
+pub mod pbr_pack;
 
 pub use pbr::{
     AlphaMode, PbrMaterial, PbrMesh, PbrNode, PbrPrimitive, PbrScene, PbrTexture, PbrVertex,
     load_pbr, load_pbr_bytes,
 };
+pub use pbr_pack::{PackedCorner, PackedDraw, PackedVertex, PbrScenePack};
 #[doc(hidden)]
 pub use pbr::write_glb;
 
