@@ -31,19 +31,10 @@ impl<'a> Prog<'a> {
             links: modules.iter().filter_map(|m| m.file.map(|file| (file, &m.links))).flat_map(|(file, links)| {
                 links.iter().map(move |(name, key)| ((file, name.as_str()), key.as_str()))
             }).collect(),
-            fns: BTreeMap::new(),
-            kinds: BTreeMap::new(),
-            kind_order: vec![],
-            consts: BTreeMap::new(),
-            worlds: BTreeMap::new(),
-            spaces: HashSet::new(),
-            structs: BTreeMap::new(),
-            aliases: BTreeMap::new(),
-            scans: BTreeMap::new(),
-            kernels: BTreeMap::new(),
-            bakes: BTreeMap::new(),
-            targets: BTreeMap::new(),
-            schedule: None,laws:BTreeMap::new(),checks:BTreeMap::new(),
+            fns: BTreeMap::new(), kinds: BTreeMap::new(), kind_order: vec![], consts: BTreeMap::new(),
+            worlds: BTreeMap::new(), spaces: HashSet::new(), structs: BTreeMap::new(), aliases: BTreeMap::new(),
+            scans: BTreeMap::new(), kernels: BTreeMap::new(), bakes: BTreeMap::new(), targets: BTreeMap::new(),
+            schedule: None, laws: BTreeMap::new(), checks: BTreeMap::new(),
         };
         let mut seen: BTreeMap<&str, Span> = BTreeMap::new();
         let mut name = |n: &'a Ident| -> Res<()> {
@@ -63,12 +54,8 @@ impl<'a> Prog<'a> {
                         }
                     }
                 }
-                Item::Use(_) => {}
-                Item::Camera(_) => {}
-                Item::Target(t) => {
-                    name(&t.name)?;
-                    p.targets.insert(&t.name.name, crate::check::target(t)?);
-                }
+                Item::Use(_) | Item::Camera(_) => {}
+                Item::Target(t) => { name(&t.name)?; p.targets.insert(&t.name.name, crate::check::target(t)?); }
                 Item::World(n, kinds) => {
                     name(n)?;
                     let mut seen = HashSet::new();
@@ -79,42 +66,16 @@ impl<'a> Prog<'a> {
                     }
                     p.worlds.insert(&n.name, kinds.as_slice());
                 }
-                Item::Bake(b) => {
-                    name(&b.texel.name)?;
-                    p.fns.insert(&b.texel.name.name, &b.texel);
-                    p.bakes.insert(&b.texel.name.name, b);
-                }
-                Item::Kernel(k) => {
-                    name(&k.f.name)?;
-                    p.kernels.insert(&k.f.name.name, k);
-                }
-                Item::Law(l)=>{name(&l.f.name)?;p.laws.insert(&l.f.name.name,l);}
-                Item::Check(f)=>{name(&f.name)?;p.checks.insert(&f.name.name,f);}
-                Item::Struct(n, fields) => {
-                    name(n)?;
-                    p.structs.insert(&n.name, (n, fields));
-                }
-                Item::TypeAlias(n, ty) => {
-                    name(n)?;
-                    p.aliases.insert(&n.name, (n, ty));
-                }
-                Item::Const(c) => {
-                    name(&c.name)?;
-                    p.consts.insert(&c.name.name, c);
-                }
-                Item::Build(f) | Item::Fn(f) => {
-                    name(&f.name)?;
-                    p.fns.insert(&f.name.name, f);
-                }
-                Item::Kind(k) => {
-                    name(&k.name)?;
-                    p.kinds.insert(&k.name.name, k);
-                    p.kind_order.push(&k.name.name);
-                }
-                Item::Scan(sc) => {
-                    name(&sc.name)?;
-                    p.scans.insert(&sc.name.name, sc);
-                }
+                Item::Bake(b) => { name(&b.texel.name)?; p.fns.insert(&b.texel.name.name, &b.texel); p.bakes.insert(&b.texel.name.name, b); }
+                Item::Kernel(k) => { name(&k.f.name)?; p.kernels.insert(&k.f.name.name, k); }
+                Item::Law(l) => { name(&l.f.name)?; p.laws.insert(&l.f.name.name, l); }
+                Item::Check(f) => { name(&f.name)?; p.checks.insert(&f.name.name, f); }
+                Item::Struct(n, fields) => { name(n)?; p.structs.insert(&n.name, (n, fields)); }
+                Item::TypeAlias(n, ty) => { name(n)?; p.aliases.insert(&n.name, (n, ty)); }
+                Item::Const(c) => { name(&c.name)?; p.consts.insert(&c.name.name, c); }
+                Item::Build(f) | Item::Fn(f) => { name(&f.name)?; p.fns.insert(&f.name.name, f); }
+                Item::Kind(k) => { name(&k.name)?; p.kinds.insert(&k.name.name, k); p.kind_order.push(&k.name.name); }
+                Item::Scan(sc) => { name(&sc.name)?; p.scans.insert(&sc.name.name, sc); }
                 Item::Schedule(s) => {
                     if let Some(prev) = p.schedule {
                         return Err(Diag::new(Code::E520, s.name.span, "a program has one schedule", "remove one")

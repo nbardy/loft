@@ -196,7 +196,17 @@ impl<S: Scalar> Val<S> {
         S::vector_basis(&mut components, l);
         Self::V(components, l)
     }
+    fn lip(&self) -> f64 {
+        match self {
+            Self::S(s) => s.lip(),
+            Self::V(_, l) => *l,
+            Self::Void | Self::B(_) | Self::U(_) | Self::I(_) | Self::X(_)
+            | Self::Row(..) | Self::MapRef(..) | Self::Bsdf(_) => 0.0,
+        }
+    }
 }
+
+enum StepKind { Smooth, Smoother, DSmooth, DSmoother }
 
 /// One baked scan: its parameter range and 12 words per frame (origin, tangent, normal, binormal).
 #[derive(Clone, Debug)]
@@ -369,23 +379,18 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
     /// `@lipschitz(p)` / `@lipschitz(max(a, b))`: the result's L is the named parameters' L; any other parameter
     /// that varies with the point voids the axiom (L unbounded, with the reason).
     fn axiom(&mut self, a: &Attr, f: &FnDecl, args: &[Val<S>], v: Val<S>, span: Span) -> Val<S> {
-        let names: Vec<&str> = match &a.args[0].kind {
-            ExprKind::Name(n) => vec![n],
-            ExprKind::Call { args, .. } => {
-                args.iter().filter_map(|x| if let ExprKind::Name(n) = &x.value.kind { Some(n.as_str()) } else { None }).collect()
-            }
-            ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } | ExprKind::If { .. } | ExprKind::Num { .. } | ExprKind::Bool(_) | ExprKind::String(_) | ExprKind::Member(..) | ExprKind::Index(..) | ExprKind::Ctor { .. } | ExprKind::Binary(..) | ExprKind::Unary(..) => vec![],
-        };
-        let lip_of = |x: &Val<S>| match x {
-            Val::S(s) => s.lip(),
-            Val::V(_, l) => *l,
-            Val::Void | Val::B(_) | Val::U(_) | Val::I(_) | Val::X(_) | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_) => 0.0,
+        let names: Vec<&str> = if let ExprKind::Name(n) = &a.args[0].kind {
+            vec![n]
+        } else if let ExprKind::Call { args, .. } = &a.args[0].kind {
+            args.iter().filter_map(|x| if let ExprKind::Name(n) = &x.value.kind { Some(n.as_str()) } else { None }).collect()
+        } else {
+            vec![]
         };
         let mut l = 0.0f64;
         for (prm, x) in f.params.iter().zip(args) {
             if names.contains(&prm.name.name.as_str()) {
-                l = l.max(lip_of(x));
-            } else if lip_of(x) > 0.0 {
+                l = l.max(x.lip());
+            } else if x.lip() > 0.0 {
                 if self.cause.is_none() {
                     self.cause = Some((
                         span,
@@ -395,10 +400,7 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                 l = f64::INFINITY;
             }
         }
-        match v {
-            Val::S(s) => Val::S(s.with_lip(l)),
-            other @ Val::Void | other @ Val::V(..) | other @ Val::B(_) | other @ Val::U(_) | other @ Val::I(_) | other @ Val::X(_) | other @ Val::Row(..) | other @ Val::MapRef(..) | other @ Val::Bsdf(_) => other,
-        }
+        if let Val::S(s) = v { Val::S(s.with_lip(l)) } else { v }
     }
 
     fn lookup(&self, n: &str) -> Option<&Slot<S>> {
@@ -469,18 +471,17 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                     None => Val::Void,
                 }));
             }
-            Stmt::If { cond, then, otherwise } => match self.expr(cond)? {
-                Val::B(Truth::Known(b)) => {
-                    let blk = if b { Some(then) } else { otherwise.as_ref() };
-                    if let Some(blk) = blk {
+            Stmt::If { cond, then, otherwise } => {
+                let c = self.expr(cond)?;
+                if let Val::B(Truth::Known(b)) = c {
+                    if let Some(blk) = if b { Some(then) } else { otherwise.as_ref() } {
                         return self.block(blk);
                     }
-                }
-                // F2: the condition holds at every point of the region or at none (it reads time), so each frame
-                // runs one arm everywhere. Run both from the same environment and join what each path leaves:
-                // variables where both fall through, values where both return. A path that returns while the
-                // other falls through is held in `forked` and joined into the call's result.
-                Val::B(Truth::PerFrame) => {
+                } else if let Val::B(Truth::PerFrame) = c {
+                    // F2: the condition holds at every point of the region or at none (it reads time), so each frame
+                    // runs one arm everywhere. Run both from the same environment and join what each path leaves:
+                    // variables where both fall through, values where both return. A path that returns while the
+                    // other falls through is held in `forked` and joined into the call's result.
                     let before = self.env.clone();
                     let a = self.block(then)?;
                     let after_a = std::mem::replace(&mut self.env, before);
@@ -494,25 +495,18 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                             self.env = after_a;
                             return Ok(Flow::Ret(join_val(x, y, cond.span)?));
                         }
-                        (Flow::Ret(x), Flow::Next) => {
-                            self.env = after_b;
-                            self.fork(x, cond.span)?;
-                        }
-                        (Flow::Next, Flow::Ret(y)) => {
-                            self.env = after_a;
-                            self.fork(y, cond.span)?;
-                        }
+                        (Flow::Ret(x), Flow::Next) => { self.env = after_b; self.fork(x, cond.span)?; }
+                        (Flow::Next, Flow::Ret(y)) => { self.env = after_a; self.fork(y, cond.span)?; }
                         (Flow::Next, Flow::Next) => self.env = join_env(after_a, after_b, cond.span)?,
                     }
-                }
-                _ => {
+                } else {
                     return Err(err(
                         cond.span,
                         "this branch depends on the point and cannot be decided over a region",
                         "Phase 0 derives bounds for straight-line fields; write the branch with min/max/select",
                     ));
                 }
-            },
+            }
             Stmt::Each { var, values, body, .. }=>{
                 for e in values{let value=self.expr(e)?; self.bind(&var.name,value); let flow=self.block(body)?;self.unbind();if let Flow::Ret(_)=flow{return Ok(flow)}}
             }
@@ -641,11 +635,19 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
         }).collect()
     }
 
-    pub fn validate_range(&mut self,name:&Ident,r:&'a RowRange,x:f32,sp:Span)->Res<()>{
-        let lo=crate::as_f32(concrete(&self.module_expr(&r.lo)?,r.lo.span)?,r.lo.span)?;
-        let hi=match &r.hi{Some(e)=>crate::as_f32(concrete(&self.module_expr(e)?,e.span)?,e.span)?,None=>f32::INFINITY};
-        if !x.is_finite() || !(if r.strict{x>lo}else{x>=lo}) || !(x<=hi){
-            return Err(Diag::new(Code::E602,sp,format!("{} = {x} outside declared range",name.name),format!("supply a value {} {lo} and <= {hi}",if r.strict{">"}else{">="})).note(r.lo.span,"declared here"))
+    pub fn validate_range(&mut self, name: &Ident, r: &'a RowRange, x: f32, sp: Span) -> Res<()> {
+        let lo = crate::as_f32(concrete(&self.module_expr(&r.lo)?, r.lo.span)?, r.lo.span)?;
+        let hi = match &r.hi {
+            Some(e) => crate::as_f32(concrete(&self.module_expr(e)?, e.span)?, e.span)?,
+            None => f32::INFINITY,
+        };
+        let in_range = (if r.strict { x > lo } else { x >= lo }) && x <= hi;
+        if !x.is_finite() || !in_range {
+            return Err(Diag::new(
+                Code::E602, sp,
+                format!("{} = {x} outside declared range", name.name),
+                format!("supply a value {} {lo} and <= {hi}", if r.strict { ">" } else { ">=" }),
+            ).note(r.lo.span, "declared here"));
         }
         Ok(())
     }
@@ -692,21 +694,13 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
     pub fn expr(&mut self, e: &'a Expr) -> Res<Val<S>> {
         // A composite abstract integer (for example -1 or 1 + 2) can
         // acquire a concrete type at its return or argument boundary.
-        let v = match (self.ty(e).clone(),self.expr_inner(e)?) {
-            (Ty::F32,Val::I(x))=>Val::S(S::c(f64::from(x))),
-            (Ty::F32,Val::U(x))=>Val::S(S::c(f64::from(x))),
-            (Ty::U32,Val::I(x))=>Val::U(x as u32),
-            (_,v)=>v,
+        let v = match (self.ty(e).clone(), self.expr_inner(e)?) {
+            (Ty::F32, Val::I(x)) => Val::S(S::c(f64::from(x))),
+            (Ty::F32, Val::U(x)) => Val::S(S::c(f64::from(x))),
+            (Ty::U32, Val::I(x)) => Val::U(x as u32),
+            (_, v) => v,
         };
-        let inf = match &v {
-            Val::S(s) => s.lip().is_infinite(),
-            Val::V(_, l) => l.is_infinite(),
-            Val::Void | Val::B(_) | Val::U(_) | Val::I(_) | Val::X(_) | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_) => false,
-        };
-        if inf && self.cause.is_none() {
-            self.cause = Some((e.span, "this expression has no finite Lipschitz bound over the region".into()));
-        }
-        Ok(v)
+        Ok(self.explained(v, e.span, "this expression has no finite Lipschitz bound over the region"))
     }
 
     fn ty(&self, e: &Expr) -> &Ty {
@@ -799,12 +793,13 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
         }
         if spatial {
             // Equality with a literal can introduce a jump even though each arm is smooth.
-            result = match result {
-                Val::S(value) => Val::S(value.with_lip(f64::INFINITY)),
-                Val::V(values, _) => Val::V(values, f64::INFINITY),
-                Val::B(Truth::PerFrame) => Val::B(Truth::PerPoint),
-                other => other,
-            };
+            if let Val::S(value) = result {
+                result = Val::S(value.with_lip(f64::INFINITY));
+            } else if let Val::V(values, _) = result {
+                result = Val::V(values, f64::INFINITY);
+            } else if matches!(result, Val::B(Truth::PerFrame)) {
+                result = Val::B(Truth::PerPoint);
+            }
         } else {
             self.env = after;
         }
@@ -844,16 +839,17 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
             ExprKind::If { condition, then, otherwise, cases: Some(cases) } =>
                 self.match_expr(condition, cases, &then.value, &otherwise.value),
             ExprKind::If { condition, then, otherwise, cases: None } => {
-                match self.expr(condition)? {
-                    Val::B(Truth::Known(true)) => self.expr_arm(then),
-                    Val::B(Truth::Known(false)) => self.expr_arm(otherwise),
-                    Val::B(Truth::PerFrame) => self.both_arms(then, otherwise, condition.span),
+                let e211 = || Diag::new(Code::E211, condition.span, "conditional block cannot be bounded over both paths", "use a continuous field expression");
+                let Val::B(truth) = self.expr(condition)? else { return Err(e211()) };
+                match truth {
+                    Truth::Known(true) => self.expr_arm(then),
+                    Truth::Known(false) => self.expr_arm(otherwise),
+                    Truth::PerFrame => self.both_arms(then, otherwise, condition.span),
                     // The value jumps where the condition flips, so the join's range encloses the field but no L
                     // does. (This arm used to keep the larger arm's L: `if p.x > 0.0 { sphere } else { 5.0 }`
                     // derived L = 1 for a field that steps by 6 at x = 0.)
-                    Val::B(Truth::PerPoint) if then.body.stmts.is_empty() && otherwise.body.stmts.is_empty() => {
-                        let a = self.expr(&then.value)?;
-                        let b = self.expr(&otherwise.value)?;
+                    Truth::PerPoint if then.body.stmts.is_empty() && otherwise.body.stmts.is_empty() => {
+                        let (a, b) = (self.expr(&then.value)?, self.expr(&otherwise.value)?);
                         if self.cause.is_none() {
                             self.cause = Some((condition.span, "a branch on the point: the field jumps where the condition flips".into()));
                         }
@@ -864,7 +860,7 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                             (_, _) => return Err(err(e.span, "incompatible interval branches", "use a continuous field expression")),
                         })
                     }
-                    _ => Err(Diag::new(Code::E211, condition.span, "conditional block cannot be bounded over both paths", "use a continuous field expression")),
+                    Truth::PerPoint => Err(e211()),
                 }
             }
             ExprKind::Num { value, .. } => {
@@ -1026,19 +1022,21 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                     return self.expr(&args[usize::from(b)].value);
                 }
                 if builtin == Some(Builtin::Place) {
-                    let Val::V(o,_)=self.expr(&args[0].value)? else {unreachable!("typed placement")};
-                    let exact=|s:&S|s.exact().map(|v|v as f32).ok_or_else(||err(e.span,"placement varies across the query","store it in a row"));
-                    let yaw=match args.get(1) {Some(a)=>match self.expr(&a.value)?{Val::S(x)=>exact(&x)?,Val::I(n)=>n as f32,_=>unreachable!("typed yaw")},None=>0.};
-                    return Ok(Val::X(Rigid::yaw([exact(&o[0])?,exact(&o[1])?,exact(&o[2])?],yaw)));
+                    let Val::V(o, _) = self.expr(&args[0].value)? else { unreachable!("typed placement") };
+                    let exact = |s: &S| s.exact().map(|v| v as f32).ok_or_else(|| err(e.span, "placement varies across the query", "store it in a row"));
+                    let yaw = if let Some(a) = args.get(1) {
+                        let v = self.expr(&a.value)?;
+                        if let Val::S(x) = v { exact(&x)? } else if let Val::I(n) = v { n as f32 } else { unreachable!("typed yaw") }
+                    } else { 0.0 };
+                    return Ok(Val::X(Rigid::yaw([exact(&o[0])?, exact(&o[1])?, exact(&o[2])?], yaw)));
                 }
                 if matches!(builtin, Some(Builtin::Sample | Builtin::SampleLod)) && function.is_none() {
                     let ExprKind::Name(name) = &args[0].value.kind else { unreachable!("checked texture name") };
                     let Val::V(uv, _) = self.expr(&args[1].value)? else { unreachable!("checked sampling coordinate") };
-                    let lod = match args.get(2).map(|arg| self.expr(&arg.value)).transpose()? {
-                        Some(Val::S(lod)) => lod,
-                        None => S::c(0.0),
-                        _ => unreachable!("checked LOD"),
-                    };
+                    let lod = if let Some(arg) = args.get(2) {
+                        let Val::S(lod) = self.expr(&arg.value)? else { unreachable!("checked LOD") };
+                        lod
+                    } else { S::c(0.0) };
                     return self.sample_bake(self.p.bakes[name.as_str()], &uv, lod, e.span);
                 }
                 if matches!(builtin, Some(Builtin::SampleC2 | Builtin::DSample)) {
@@ -1072,11 +1070,29 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
 
     fn binary(&mut self, op: BinOp, x: Val<S>, y: Val<S>, a: &Expr, b: &Expr, span: Span) -> Res<Val<S>> {
         use BinOp::*;
-        let sv = |i: &Val<S>| match i {
-            Val::I(i) => Val::S(S::c(f64::from(*i))),
-            Val::U(u) => Val::S(S::c(f64::from(*u))),
-            other @ Val::Void | other @ Val::S(_) | other @ Val::V(..) | other @ Val::B(_) | other @ Val::X(_) | other @ Val::Row(..) | other @ Val::MapRef(..) | other @ Val::Bsdf(_) => other.clone(),
-        };
+        macro_rules! int_op {
+            ($ctor:ident, $p:expr, $q:expr, $sh:expr, $kind:literal) => {
+                match op {
+                    Add => Val::$ctor($p.wrapping_add(*$q)),
+                    Sub => Val::$ctor($p.wrapping_sub(*$q)),
+                    Mul => Val::$ctor($p.wrapping_mul(*$q)),
+                    Div => Val::$ctor($p.checked_div(*$q).ok_or_else(|| err(span, concat!($kind, " division by zero"), "guard the divisor"))?),
+                    Rem => Val::$ctor($p.checked_rem(*$q).ok_or_else(|| err(span, concat!($kind, " remainder by zero"), "guard the divisor"))?),
+                    BitAnd => Val::$ctor($p & $q),
+                    BitOr => Val::$ctor($p | $q),
+                    BitXor => Val::$ctor($p ^ $q),
+                    Shl => Val::$ctor($p.wrapping_shl($sh)),
+                    Shr => Val::$ctor($p.wrapping_shr($sh)),
+                    Lt => Val::B(Truth::Known($p < $q)),
+                    Le => Val::B(Truth::Known($p <= $q)),
+                    Gt => Val::B(Truth::Known($p > $q)),
+                    Ge => Val::B(Truth::Known($p >= $q)),
+                    Eq => Val::B(Truth::Known($p == $q)),
+                    Ne => Val::B(Truth::Known($p != $q)),
+                    And | Or => unreachable!("checked"),
+                }
+            };
+        }
         Ok(match (op, &x, &y) {
             (_, Val::MapRef(name, inverse), Val::V(..)) => {
                 let point = matches!(self.ty(b), Ty::Geo(Geo::Pt, _));
@@ -1103,50 +1119,14 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                 // Rigid: an isometry keeps the bound.
                 Val::vector(out, *l)
             }
-            (_, Val::U(p), Val::U(q)) => match op {
-                Add => Val::U(p.wrapping_add(*q)),
-                Sub => Val::U(p.wrapping_sub(*q)),
-                Mul => Val::U(p.wrapping_mul(*q)),
-                Div => Val::U(p.checked_div(*q).ok_or_else(|| err(span, "u32 division by zero", "guard the divisor"))?),
-                Rem => Val::U(p.checked_rem(*q).ok_or_else(|| err(span, "u32 remainder by zero", "guard the divisor"))?),
-                BitAnd => Val::U(p & q),
-                BitOr => Val::U(p | q),
-                BitXor => Val::U(p ^ q),
-                Shl => Val::U(p.wrapping_shl(*q)),
-                Shr => Val::U(p.wrapping_shr(*q)),
-                Lt => Val::B(Truth::Known(p < q)),
-                Le => Val::B(Truth::Known(p <= q)),
-                Gt => Val::B(Truth::Known(p > q)),
-                Ge => Val::B(Truth::Known(p >= q)),
-                Eq => Val::B(Truth::Known(p == q)),
-                Ne => Val::B(Truth::Known(p != q)),
-                And | Or => unreachable!("checked"),
-            },
+            (_, Val::U(p), Val::U(q)) => int_op!(U, p, q, *q, "u32"),
             (_, Val::U(_), Val::I(q)) => return self.binary(op, x.clone(), Val::U(*q as u32), a, b, span),
             (_, Val::I(p), Val::U(_)) => return self.binary(op, Val::U(*p as u32), y.clone(), a, b, span),
-            (_, Val::I(p), Val::I(q)) if !matches!(self.ty(a), Ty::F32) => match op {
-                Add => Val::I(p.wrapping_add(*q)),
-                Sub => Val::I(p.wrapping_sub(*q)),
-                Mul => Val::I(p.wrapping_mul(*q)),
-                Div => Val::I(p.checked_div(*q).ok_or_else(|| err(span, "i32 division by zero", "guard the divisor"))?),
-                Rem => Val::I(p.checked_rem(*q).ok_or_else(|| err(span, "i32 remainder by zero", "guard the divisor"))?),
-                Lt => Val::B(Truth::Known(p < q)),
-                Le => Val::B(Truth::Known(p <= q)),
-                Gt => Val::B(Truth::Known(p > q)),
-                Ge => Val::B(Truth::Known(p >= q)),
-                Eq => Val::B(Truth::Known(p == q)),
-                Ne => Val::B(Truth::Known(p != q)),
-                BitAnd => Val::I(p & q),
-                BitOr => Val::I(p | q),
-                BitXor => Val::I(p ^ q),
-                Shl => Val::I(p.wrapping_shl(*q as u32)),
-                Shr => Val::I(p.wrapping_shr(*q as u32)),
-                And | Or => unreachable!("checked"),
-            },
+            (_, Val::I(p), Val::I(q)) if !matches!(self.ty(a), Ty::F32) => int_op!(I, p, q, *q as u32, "i32"),
             (And, Val::B(p), Val::B(q)) => Val::B(p.and(*q)),
             (Or, Val::B(p), Val::B(q)) => Val::B(p.or(*q)),
             (Eq | Ne, Val::B(p), Val::B(q)) => Val::B(p.equals(*q, op == Eq)),
-            _ => match (sv(&x), sv(&y)) {
+            _ => match (to_float(&x), to_float(&y)) {
                 (Val::S(p), Val::S(q)) => match op {
                     Add => Val::S(p.add(&q)),
                     Sub => Val::S(p.sub(&q)),
@@ -1156,17 +1136,13 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                     Rem | And | Or | BitAnd | BitOr | BitXor | Shl | Shr => unreachable!("checked float op {op:?}"),
                 },
                 (Val::V(p, lp), Val::V(q, lq)) => {
-                    let c: Vec<S> = p
-                        .iter()
-                        .zip(&q)
-                        .map(|(u, v)| match op {
-                            Add => u.add(v),
-                            Sub => u.sub(v),
-                            Mul => u.mul(v),
-                            Div => u.div(v),
-                            Rem | Lt | Le | Gt | Ge | Eq | Ne | And | Or | BitAnd | BitOr | BitXor | Shl | Shr => unreachable!("checked vector op"),
-                        })
-                        .collect();
+                    let c: Vec<S> = p.iter().zip(&q).map(|(u, v)| match op {
+                        Add => u.add(v),
+                        Sub => u.sub(v),
+                        Mul => u.mul(v),
+                        Div => u.div(v),
+                        Rem | Lt | Le | Gt | Ge | Eq | Ne | And | Or | BitAnd | BitOr | BitXor | Shl | Shr => unreachable!("checked vector op"),
+                    }).collect();
                     let l = match op {
                         Add | Sub => lp + lq,
                         Mul => max_mag(&p) * lq + max_mag(&q) * lp,
@@ -1180,29 +1156,28 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                 (Val::V(p, lp), Val::S(s)) => {
                     // Add and Sub broadcast the scalar (the checker admits `rgb + f` since crab-repair-v1);
                     // each channel moves by the scalar's change, so the bound adds.
-                    let c: Vec<S> = p.iter().map(|u| match op {
-                        Add => u.add(&s),
-                        Sub => u.sub(&s),
-                        Mul => u.mul(&s),
-                        _ => u.div(&s),
-                    }).collect();
-                    let l = match op {
-                        Add | Sub => lp + s.lip() * (p.len() as f64).sqrt(),
-                        Mul => norm(&p) * s.lip() + s.mag() * lp,
-                        _ if s.mig() > 0.0 => (lp * s.mag() + norm(&p) * s.lip()) / (s.mig() * s.mig()),
-                        _ => f64::INFINITY,
+                    let (c, l): (Vec<S>, f64) = match op {
+                        Add => (p.iter().map(|u| u.add(&s)).collect(), lp + s.lip() * (p.len() as f64).sqrt()),
+                        Sub => (p.iter().map(|u| u.sub(&s)).collect(), lp + s.lip() * (p.len() as f64).sqrt()),
+                        Mul => (p.iter().map(|u| u.mul(&s)).collect(), norm(&p) * s.lip() + s.mag() * lp),
+                        Div => (
+                            p.iter().map(|u| u.div(&s)).collect(),
+                            if s.mig() > 0.0 { (lp * s.mag() + norm(&p) * s.lip()) / (s.mig() * s.mig()) } else { f64::INFINITY },
+                        ),
+                        Rem | Lt | Le | Gt | Ge | Eq | Ne | And | Or | BitAnd | BitOr | BitXor | Shl | Shr => {
+                            unreachable!("checked vector op {op:?}")
+                        }
                     };
                     Val::vector(c, if lp == 0.0 && s.lip() == 0.0 { 0.0 } else { l })
                 }
                 (Val::S(s), Val::V(p, lp)) => {
-                    let c: Vec<S> = p.iter().map(|u| match op {
-                        Add => s.add(u),
-                        Sub => s.sub(u),
-                        _ => s.mul(u),
-                    }).collect();
-                    let l = match op {
-                        Add | Sub => lp + s.lip() * (p.len() as f64).sqrt(),
-                        _ => norm(&p) * s.lip() + s.mag() * lp,
+                    let (c, l): (Vec<S>, f64) = match op {
+                        Add => (p.iter().map(|u| s.add(u)).collect(), lp + s.lip() * (p.len() as f64).sqrt()),
+                        Sub => (p.iter().map(|u| s.sub(u)).collect(), lp + s.lip() * (p.len() as f64).sqrt()),
+                        Mul => (p.iter().map(|u| s.mul(u)).collect(), norm(&p) * s.lip() + s.mag() * lp),
+                        Div | Rem | Lt | Le | Gt | Ge | Eq | Ne | And | Or | BitAnd | BitOr | BitXor | Shl | Shr => {
+                            unreachable!("checked scalar-vector op {op:?}")
+                        }
                     };
                     Val::vector(c, if lp == 0.0 && s.lip() == 0.0 { 0.0 } else { l })
                 }
@@ -1278,90 +1253,24 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
             UnpackU2 => return crate::quant::twin(Quant::U2, &v, e.span),
             UnpackFp8E4m3 => return crate::quant::twin(Quant::Fp8E4M3, &v, e.span),
             UnpackFp8E5m2 => return crate::quant::twin(Quant::Fp8E5M2, &v, e.span),
-            FrameAxes => self.build(v,12),
-            HasSky=>Val::B(Truth::Known(self.p.kind_order.iter().position(|k|*k=="Sky").and_then(|i|self.tables.get(i)).is_some_and(|t|!t.is_empty()))),
-            SkyZenith | SkyHorizon | SunColor => {
-                let (kind, column, default) = match builtin {
-                    SkyZenith => ("Sky", 0, loft_check::defaults::ENV_DEFAULTS[1]),
-                    SkyHorizon => ("Sky", 1, loft_check::defaults::ENV_DEFAULTS[2]),
-                    SunColor => ("Sun", 1, loft_check::defaults::ENV_DEFAULTS[0]),
-                    _ => unreachable!("sky color builtin"),
-                };
-                if let Some(row) = self.p.kind_order.iter().position(|k| *k == kind)
-                    .and_then(|i| self.tables.get(i)).and_then(|rows| rows.first())
-                {
-                    Self::lift(&row[column])
-                } else {
-                    self.module_expr(&self.p.consts[default].value).expect("validated prelude default")
-                }
-            }
+            FrameAxes => self.build(v, 12),
+            HasSky => Val::B(Truth::Known(self.p.kind_order.iter().position(|k| *k == "Sky").and_then(|i| self.tables.get(i)).is_some_and(|t| !t.is_empty()))),
+            SkyZenith => self.env_color("Sky", 0, loft_check::defaults::ENV_DEFAULTS[1]),
+            SkyHorizon => self.env_color("Sky", 1, loft_check::defaults::ENV_DEFAULTS[2]),
+            SunColor => self.env_color("Sun", 1, loft_check::defaults::ENV_DEFAULTS[0]),
             Coords => v.remove(0),
             LoftZero => match &v[0] {
                 Val::S(_) => Val::S(S::c(0.0)),
                 Val::V(c, _) => Val::V(vec![S::c(0.0); c.len()], 0.0),
                 Val::U(_) => Val::U(0),
                 Val::I(_) => Val::I(0),
-                other @ Val::Void | other @ Val::B(_) | other @ Val::X(_) | other @ Val::Row(..) | other @ Val::MapRef(..) | other @ Val::Bsdf(_) => unreachable!("checked zero of {other:?}"),
+                other @ (Val::Void | Val::B(_) | Val::X(_) | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_)) => unreachable!("checked zero of {other:?}"),
             },
             LoftVec => v[0].clone(),
-            Smoothstep | Smootherstep | DSmoothstep | DSmootherstep => {
-                let (e0, e1, x) = (&v[0], &v[1], &v[2]);
-                let span = self.arith(BinOp::Sub, e1.clone(), e0.clone());
-                let num = self.arith(BinOp::Sub, x.clone(), e0.clone());
-                let t = saturate(&self.arith(BinOp::Div, num, span.clone()));
-                let c = |k: f64| Val::S(S::c(k));
-                let tt = self.arith(BinOp::Mul, t.clone(), t.clone());
-                match builtin {
-                    Smoothstep => {
-                        let two_t = self.arith(BinOp::Mul, c(2.0), t);
-                        let k = self.arith(BinOp::Sub, c(3.0), two_t);
-                        self.arith(BinOp::Mul, tt, k)
-                    }
-                    Smootherstep => {
-                        let a = self.arith(BinOp::Mul, c(6.0), t.clone());
-                        let a = self.arith(BinOp::Sub, a, c(15.0));
-                        let a = self.arith(BinOp::Mul, a, t.clone());
-                        let a = self.arith(BinOp::Add, a, c(10.0));
-                        let t3 = self.arith(BinOp::Mul, tt, t);
-                        let out = self.arith(BinOp::Mul, t3, a);
-                        // Constant edges: h is monotone, so its range is [h(lo), h(hi)], and L(h(x)) = sup|h'| L(x)
-                        // with sup|h'| = 15 / (8 |b - a|) (draft §2D). Interval arithmetic on the polynomial would
-                        // claim a range of [-5, 10] and ~40x the slope.
-                        match (&v[0], &v[1], &v[2]) {
-                            (Val::S(a), Val::S(b), Val::S(x)) if a.exact().is_some() && b.exact().is_some() && a.exact() != b.exact() => {
-                                let (a, b) = (a.exact().expect("exact"), b.exact().expect("exact"));
-                                let h = |x: f64| {
-                                    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-                                    t * t * t * ((6.0 * t - 15.0) * t + 10.0)
-                                };
-                                match x.exact() {
-                                    Some(_) => out,
-                                    None => {
-                                        let (lo, hi) = x.range();
-                                        let (p, q) = (h(lo), h(hi));
-                                        Val::S(S::c(p.min(q)).join(&S::c(p.max(q))).with_lip(1.875 / (b - a).abs() * x.lip()))
-                                    }
-                                }
-                            }
-                            _ => out,
-                        }
-                    }
-                    DSmoothstep => {
-                        let one_t = self.arith(BinOp::Sub, c(1.0), t.clone());
-                        let a = self.arith(BinOp::Mul, c(6.0), t);
-                        let a = self.arith(BinOp::Mul, a, one_t);
-                        self.arith(BinOp::Div, a, span)
-                    }
-                    DSmootherstep => {
-                        let one_t = self.arith(BinOp::Sub, c(1.0), t.clone());
-                        let oo = self.arith(BinOp::Mul, one_t.clone(), one_t);
-                        let a = self.arith(BinOp::Mul, c(30.0), tt);
-                        let a = self.arith(BinOp::Mul, a, oo);
-                        self.arith(BinOp::Div, a, span)
-                    }
-                    _ => unreachable!("smootherstep builtin"),
-                }
-            }
+            Smoothstep => self.smooth_step(StepKind::Smooth, &v),
+            Smootherstep => self.smooth_step(StepKind::Smoother, &v),
+            DSmoothstep => self.smooth_step(StepKind::DSmooth, &v),
+            DSmootherstep => self.smooth_step(StepKind::DSmoother, &v),
             Abs => map1(&v[0], Un::Abs),
             Sqrt => map1(&v[0], Un::Sqrt),
             Sin => map1(&v[0], Un::Sin),
@@ -1432,15 +1341,11 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                 Val::V(c, norm(a) * lb + norm(b) * la)
             }
             Dir | Normalize => normalize(v.swap_remove(0)),
-            Inv => match &v[0] {
-                Val::X(x) => Val::X(x.inv()),
-                other @ Val::Void | other @ Val::S(_) | other @ Val::V(..) | other @ Val::B(_) | other @ Val::U(_) | other @ Val::I(_) | other @ Val::Row(..) | other @ Val::MapRef(..) | other @ Val::Bsdf(_) => unreachable!("checked inv of {other:?}"),
-            },
-            F32 => match &v[0] {
-                Val::U(u) => Val::S(S::c(f64::from(*u))),
-                Val::I(i) => Val::S(S::c(f64::from(*i))),
-                other @ Val::Void | other @ Val::S(_) | other @ Val::V(..) | other @ Val::B(_) | other @ Val::X(_) | other @ Val::Row(..) | other @ Val::MapRef(..) | other @ Val::Bsdf(_) => other.clone(),
-            },
+            Inv => {
+                let Val::X(x) = &v[0] else { unreachable!("checked inv of {:?}", v[0]) };
+                Val::X(x.inv())
+            }
+            F32 => to_float(&v[0]),
             // Between integers WGSL reinterprets the bits (u32(-1) is 0xffffffff); from f32 it saturates.
             U32 | I32 => match (builtin, &v[0]) {
                 (U32, Val::I(i)) => Val::U(*i as u32),
@@ -1478,14 +1383,72 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
         })
     }
 
+    fn env_color(&mut self, kind: &str, column: usize, default: &str) -> Val<S> {
+        if let Some(row) = self.p.kind_order.iter().position(|k| *k == kind)
+            .and_then(|i| self.tables.get(i)).and_then(|rows| rows.first())
+        {
+            Self::lift(&row[column])
+        } else {
+            self.module_expr(&self.p.consts[default].value).expect("validated prelude default")
+        }
+    }
+
+    fn smooth_step(&mut self, kind: StepKind, v: &[Val<S>]) -> Val<S> {
+        let (e0, e1, x) = (&v[0], &v[1], &v[2]);
+        let span = self.arith(BinOp::Sub, e1.clone(), e0.clone());
+        let num = self.arith(BinOp::Sub, x.clone(), e0.clone());
+        let t = saturate(&self.arith(BinOp::Div, num, span.clone()));
+        let c = |k: f64| Val::S(S::c(k));
+        let tt = self.arith(BinOp::Mul, t.clone(), t.clone());
+        match kind {
+            StepKind::Smooth => {
+                let two_t = self.arith(BinOp::Mul, c(2.0), t);
+                let k = self.arith(BinOp::Sub, c(3.0), two_t);
+                self.arith(BinOp::Mul, tt, k)
+            }
+            StepKind::Smoother => {
+                let a = self.arith(BinOp::Mul, c(6.0), t.clone());
+                let a = self.arith(BinOp::Sub, a, c(15.0));
+                let a = self.arith(BinOp::Mul, a, t.clone());
+                let a = self.arith(BinOp::Add, a, c(10.0));
+                let t3 = self.arith(BinOp::Mul, tt, t);
+                let out = self.arith(BinOp::Mul, t3, a);
+                // Constant edges: h is monotone, so its range is [h(lo), h(hi)], and L(h(x)) = sup|h'| L(x)
+                // with sup|h'| = 15 / (8 |b - a|) (draft §2D). Interval arithmetic on the polynomial would
+                // claim a range of [-5, 10] and ~40x the slope.
+                if let (Val::S(a), Val::S(b), Val::S(x)) = (&v[0], &v[1], &v[2])
+                    && let (Some(a), Some(b), None) = (a.exact(), b.exact(), x.exact())
+                    && a != b
+                {
+                    let h = |x: f64| {
+                        let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+                        t * t * t * ((6.0 * t - 15.0) * t + 10.0)
+                    };
+                    let (lo, hi) = x.range();
+                    let (p, q) = (h(lo), h(hi));
+                    return Val::S(S::c(p.min(q)).join(&S::c(p.max(q))).with_lip(1.875 / (b - a).abs() * x.lip()));
+                }
+                out
+            }
+            StepKind::DSmooth => {
+                let one_t = self.arith(BinOp::Sub, c(1.0), t.clone());
+                let a = self.arith(BinOp::Mul, c(6.0), t);
+                let a = self.arith(BinOp::Mul, a, one_t);
+                self.arith(BinOp::Div, a, span)
+            }
+            StepKind::DSmoother => {
+                let one_t = self.arith(BinOp::Sub, c(1.0), t);
+                let oo = self.arith(BinOp::Mul, one_t.clone(), one_t);
+                let a = self.arith(BinOp::Mul, c(30.0), tt);
+                let a = self.arith(BinOp::Mul, a, oo);
+                self.arith(BinOp::Div, a, span)
+            }
+        }
+    }
+
     /// Records why a builtin's bound is unbounded, so E211 names the function rather than the expression.
     fn explained(&mut self, v: Val<S>, span: Span, why: &str) -> Val<S> {
-        let unbounded = match &v {
-            Val::S(s) => s.lip().is_infinite(),
-            Val::V(_, l) => l.is_infinite(),
-            Val::Void | Val::B(_) | Val::U(_) | Val::I(_) | Val::X(_) | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_) => false,
-        };
-        if unbounded && self.cause.is_none() {
+        if v.lip().is_infinite() && self.cause.is_none() {
             self.cause = Some((span, why.into()));
         }
         v
@@ -1594,11 +1557,23 @@ fn max_mag<S: Scalar>(v: &[S]) -> f64 {
     v.iter().map(S::mag).fold(0.0, f64::max)
 }
 
+fn to_float<S: Scalar>(v: &Val<S>) -> Val<S> {
+    if let Val::I(i) = v {
+        Val::S(S::c(f64::from(*i)))
+    } else if let Val::U(u) = v {
+        Val::S(S::c(f64::from(*u)))
+    } else {
+        v.clone()
+    }
+}
+
 fn length<S: Scalar>(v: &Val<S>) -> Val<S> {
-    match v {
-        Val::S(s) => Val::S(s.un(Un::Abs)),
-        Val::V(c, l) => Val::S(sum_sq(c).un(Un::Sqrt).with_lip(*l)),
-        other => unreachable!("checked length of {other:?}"),
+    if let Val::S(s) = v {
+        Val::S(s.un(Un::Abs))
+    } else if let Val::V(c, l) = v {
+        Val::S(sum_sq(c).un(Un::Sqrt).with_lip(*l))
+    } else {
+        unreachable!("checked length of {v:?}")
     }
 }
 
@@ -1702,25 +1677,13 @@ pub fn concrete<S: Scalar>(v: &Val<S>, span: Span) -> Res<RowVal> {
 }
 
 impl Scalar for f32 {
-    fn frame_time()->Self{0.0}
-    fn c(x: f64) -> f32 {
-        x as f32
-    }
-    fn add(&self, o: &f32) -> f32 {
-        self + o
-    }
-    fn sub(&self, o: &f32) -> f32 {
-        self - o
-    }
-    fn mul(&self, o: &f32) -> f32 {
-        self * o
-    }
-    fn div(&self, o: &f32) -> f32 {
-        self / o
-    }
-    fn neg(&self) -> f32 {
-        -self
-    }
+    fn frame_time() -> Self { 0.0 }
+    fn c(x: f64) -> f32 { x as f32 }
+    fn add(&self, o: &f32) -> f32 { self + o }
+    fn sub(&self, o: &f32) -> f32 { self - o }
+    fn mul(&self, o: &f32) -> f32 { self * o }
+    fn div(&self, o: &f32) -> f32 { self / o }
+    fn neg(&self) -> f32 { -self }
     fn un(&self, f: Un) -> f32 {
         match f {
             Un::Sin => self.sin(),
@@ -1736,32 +1699,14 @@ impl Scalar for f32 {
             Un::Tan => self.tan(),
             Un::Log => self.ln(),
             // WGSL sign(0) = 0.
-            Un::Sign => {
-                if *self > 0.0 {
-                    1.0
-                } else if *self < 0.0 {
-                    -1.0
-                } else {
-                    0.0
-                }
-            }
+            Un::Sign => if *self > 0.0 { 1.0 } else if *self < 0.0 { -1.0 } else { 0.0 },
         }
     }
-    fn min(&self, o: &f32) -> f32 {
-        f32::min(*self, *o)
-    }
-    fn max(&self, o: &f32) -> f32 {
-        f32::max(*self, *o)
-    }
-    fn pow(&self, o: &f32) -> f32 {
-        self.powf(*o)
-    }
-    fn sqr(&self) -> f32 {
-        self * self
-    }
-    fn atan2(&self, x: &f32) -> f32 {
-        f32::atan2(*self, *x)
-    }
+    fn min(&self, o: &f32) -> f32 { f32::min(*self, *o) }
+    fn max(&self, o: &f32) -> f32 { f32::max(*self, *o) }
+    fn pow(&self, o: &f32) -> f32 { self.powf(*o) }
+    fn sqr(&self) -> f32 { self * self }
+    fn atan2(&self, x: &f32) -> f32 { f32::atan2(*self, *x) }
     fn cmp(&self, op: BinOp, o: &f32) -> Option<bool> {
         Some(match op {
             BinOp::Lt => self < o,
@@ -1770,40 +1715,26 @@ impl Scalar for f32 {
             BinOp::Ge => self >= o,
             BinOp::Eq => self == o,
             BinOp::Ne => self != o,
-            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem | BinOp::And | BinOp::Or | BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor | BinOp::Shl | BinOp::Shr => unreachable!("comparison"),
+            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem | BinOp::And | BinOp::Or
+            | BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor | BinOp::Shl | BinOp::Shr => unreachable!("comparison"),
         })
     }
-    fn mag(&self) -> f64 {
-        f64::from(self.abs())
-    }
-    fn mig(&self) -> f64 {
-        f64::from(self.abs())
-    }
-    fn lip(&self) -> f64 {
-        0.0
-    }
-    fn with_lip(self, _: f64) -> f32 {
-        self
-    }
-    fn exact(&self) -> Option<f64> {
-        Some(f64::from(*self))
-    }
-    fn range(&self) -> (f64, f64) {
-        (f64::from(*self), f64::from(*self))
-    }
-    fn join(&self, _: &f32) -> f32 {
-        *self
-    }
+    fn mag(&self) -> f64 { f64::from(self.abs()) }
+    fn mig(&self) -> f64 { f64::from(self.abs()) }
+    fn lip(&self) -> f64 { 0.0 }
+    fn with_lip(self, _: f64) -> f32 { self }
+    fn exact(&self) -> Option<f64> { Some(f64::from(*self)) }
+    fn range(&self) -> (f64, f64) { (f64::from(*self), f64::from(*self)) }
+    fn join(&self, _: &f32) -> f32 { *self }
 }
 
 impl<'a> Eval<'_, 'a, crate::lip::Iv> {
     /// Find the proxy from natural intervals alone. An opted-out field's spatial
     /// derivatives cannot narrow the proxy or certify the march step.
     pub fn unproved_bounds(&mut self, trace: &'a FnDecl, kind: usize, row: usize, span: Span) -> Res<crate::lip::Derived> {
-        use crate::lip::{CELL, Derived, Iv, PAD, PAD_REL, REACH};
+        use crate::lip::{CELL, Derived, Iv, REACH};
         let mut evals = 0;
-        let mut low = [0.0; 3];
-        let mut high = [0.0; 3];
+        let (mut low, mut high) = ([0.0; 3], [0.0; 3]);
         for axis in 0..3 {
             for sign in [-1.0, 1.0] {
                 let mut best = f64::NEG_INFINITY;
@@ -1835,11 +1766,7 @@ impl<'a> Eval<'_, 'a, crate::lip::Iv> {
                 if sign < 0.0 { low[axis] = -best; } else { high[axis] = best; }
             }
         }
-        for i in 0..3 {
-            let pad = PAD + PAD_REL * (high[i] - low[i]);
-            low[i] -= pad;
-            high[i] += pad;
-        }
+        crate::lip::pad_bounds(&mut low, &mut high);
         Ok(Derived { lo: low, hi: high, l: 0.0, evals })
     }
 }
@@ -1944,10 +1871,12 @@ impl<'a, S: Scalar> Eval<'_, 'a, S> {
 }
 
 fn texel_lanes<S: Scalar>(value: Val<S>) -> Vec<S> {
-    match value {
-        Val::S(x) => vec![x],
-        Val::V(x, _) => x,
-        _ => unreachable!("bake returns a scalar or vec4"),
+    if let Val::S(x) = value {
+        vec![x]
+    } else if let Val::V(x, _) = value {
+        x
+    } else {
+        unreachable!("bake returns a scalar or vec4")
     }
 }
 

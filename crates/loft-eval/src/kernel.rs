@@ -17,6 +17,6 @@ pub fn kernel_argument<'a>(
         RowVal::B(n) => n.to_string(),
         RowVal::V(v) if (2..=4).contains(&v.len()) && v.iter().all(|n| n.is_finite()) =>
             format!("vec{}f({})", v.len(), v.into_iter().map(float).collect::<Vec<_>>().join(", ")),
-        _ => return Err(Diag::new(Code::E003, value.span, "kernel argument cannot be lowered as a constant", "supply a finite scalar or vector")),
+        RowVal::F(_) | RowVal::V(_) | RowVal::X(_) => return Err(Diag::new(Code::E003, value.span, "kernel argument cannot be lowered as a constant", "supply a finite scalar or vector")),
     })
 }

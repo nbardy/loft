@@ -1,31 +1,12 @@
 #[derive(Clone, Copy)]
 pub enum Quant {
-    DotI8,
-    DotU8,
-    Bf16,
-    PackBf16,
-    U4Lo,
-    U4Hi,
-    I4Lo,
-    I4Hi,
-    U2,
-    Fp8E4M3,
-    Fp8E5M2,
+    DotI8, DotU8, Bf16, PackBf16, U4Lo, U4Hi, I4Lo, I4Hi, U2, Fp8E4M3, Fp8E5M2,
 }
 
 impl Quant {
     pub const ALL: [Self; 11] = [
-        Self::DotI8,
-        Self::DotU8,
-        Self::Bf16,
-        Self::PackBf16,
-        Self::U4Lo,
-        Self::U4Hi,
-        Self::I4Lo,
-        Self::I4Hi,
-        Self::U2,
-        Self::Fp8E4M3,
-        Self::Fp8E5M2,
+        Self::DotI8, Self::DotU8, Self::Bf16, Self::PackBf16, Self::U4Lo, Self::U4Hi,
+        Self::I4Lo, Self::I4Hi, Self::U2, Self::Fp8E4M3, Self::Fp8E5M2,
     ];
 
     pub fn name(self) -> &'static str {
@@ -44,16 +25,11 @@ impl Quant {
         }
     }
 
-    pub fn resolve(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|op| op.name() == name)
-    }
+    pub fn resolve(name: &str) -> Option<Self> { Self::ALL.into_iter().find(|op| op.name() == name) }
 }
 
 #[derive(Clone, Copy)]
-pub enum Fp8 {
-    E4M3,
-    E5M2,
-}
+pub enum Fp8 { E4M3, E5M2 }
 
 impl Fp8 {
     pub fn layout(self) -> (u32, u32, u32) {
@@ -62,5 +38,4 @@ impl Fp8 {
             Self::E5M2 => (2, 15, 0x7c),
         }
     }
-
 }
