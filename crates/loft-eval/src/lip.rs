@@ -27,22 +27,14 @@ impl Iv {
     fn new(lo: f64, hi: f64, l: f64) -> Iv {
         if lo.is_nan() || hi.is_nan() { Iv { lo: f64::NEG_INFINITY, hi: f64::INFINITY, l: f64::INFINITY } } else { Iv { lo, hi, l } }
     }
-    fn contains_zero(&self) -> bool {
-        self.lo <= 0.0 && self.hi >= 0.0
-    }
+    fn contains_zero(&self) -> bool { self.lo <= 0.0 && self.hi >= 0.0 }
 }
 
 impl Scalar for Iv {
-    fn frame_time()->Self{Iv::new(f64::NEG_INFINITY,f64::INFINITY,0.0)}
-    fn c(x: f64) -> Iv {
-        Iv { lo: x, hi: x, l: 0.0 }
-    }
-    fn add(&self, o: &Iv) -> Iv {
-        Iv::new(self.lo + o.lo, self.hi + o.hi, self.l + o.l)
-    }
-    fn sub(&self, o: &Iv) -> Iv {
-        Iv::new(self.lo - o.hi, self.hi - o.lo, self.l + o.l)
-    }
+    fn frame_time() -> Self { Iv::new(f64::NEG_INFINITY, f64::INFINITY, 0.0) }
+    fn c(x: f64) -> Iv { Iv { lo: x, hi: x, l: 0.0 } }
+    fn add(&self, o: &Iv) -> Iv { Iv::new(self.lo + o.lo, self.hi + o.hi, self.l + o.l) }
+    fn sub(&self, o: &Iv) -> Iv { Iv::new(self.lo - o.hi, self.hi - o.lo, self.l + o.l) }
     fn mul(&self, o: &Iv) -> Iv {
         let p = [self.lo * o.lo, self.lo * o.hi, self.hi * o.lo, self.hi * o.hi];
         let lo = p.iter().copied().fold(f64::INFINITY, f64::min);
@@ -53,15 +45,12 @@ impl Scalar for Iv {
         if o.contains_zero() {
             return Iv { lo: f64::NEG_INFINITY, hi: f64::INFINITY, l: if self.l == 0.0 && o.l == 0.0 { 0.0 } else { f64::INFINITY } };
         }
-        let r = Iv { lo: 1.0 / o.hi, hi: 1.0 / o.lo, l: 0.0 };
-        let mut q = self.mul(&r);
+        let mut q = self.mul(&Iv { lo: 1.0 / o.hi, hi: 1.0 / o.lo, l: 0.0 });
         let m = o.mig();
         q.l = (ml(o.mag(), self.l) + ml(self.mag(), o.l)) / (m * m);
         q
     }
-    fn neg(&self) -> Iv {
-        Iv { lo: -self.hi, hi: -self.lo, l: self.l }
-    }
+    fn neg(&self) -> Iv { Iv { lo: -self.hi, hi: -self.lo, l: self.l } }
     fn un(&self, f: Un) -> Iv {
         let Iv { lo, hi, l } = *self;
         let jump = |lo_i: f64, hi_i: f64| if lo_i == hi_i || l == 0.0 { 0.0 } else { f64::INFINITY };
@@ -117,9 +106,10 @@ impl Scalar for Iv {
                 }
                 let m = self.mag();
                 let slope = if m < 1.0 { ml(1.0 / (1.0 - m * m).sqrt(), l) } else if l == 0.0 { 0.0 } else { f64::INFINITY };
-                match f {
-                    Un::Asin => Iv::new(lo.asin(), hi.asin(), slope),
-                    _ => Iv::new(hi.acos(), lo.acos(), slope),
+                if matches!(f, Un::Asin) {
+                    Iv::new(lo.asin(), hi.asin(), slope)
+                } else {
+                    Iv::new(hi.acos(), lo.acos(), slope)
                 }
             }
             Un::Tan => {
@@ -161,12 +151,8 @@ impl Scalar for Iv {
         let hi = corners.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         Iv::new(lo, hi, ml(1.0 / x.mig().hypot(y.mig()), l))
     }
-    fn min(&self, o: &Iv) -> Iv {
-        Iv::new(self.lo.min(o.lo), self.hi.min(o.hi), self.l.max(o.l))
-    }
-    fn max(&self, o: &Iv) -> Iv {
-        Iv::new(self.lo.max(o.lo), self.hi.max(o.hi), self.l.max(o.l))
-    }
+    fn min(&self, o: &Iv) -> Iv { Iv::new(self.lo.min(o.lo), self.hi.min(o.hi), self.l.max(o.l)) }
+    fn max(&self, o: &Iv) -> Iv { Iv::new(self.lo.max(o.lo), self.hi.max(o.hi), self.l.max(o.l)) }
     fn csg_smin(&self, b: &Iv, k: &Iv) -> Option<Iv> {
         if !k.mag().is_finite() {
             return Some(Iv::new(f64::NEG_INFINITY, f64::INFINITY, f64::INFINITY));
@@ -215,35 +201,15 @@ impl Scalar for Iv {
             BinOp::Ne => (self.hi < o.lo || self.lo > o.hi, self.exact().is_some() && self.exact() == o.exact()),
             BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem | BinOp::And | BinOp::Or | BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor | BinOp::Shl | BinOp::Shr => unreachable!("comparison"),
         };
-        if all {
-            Some(true)
-        } else if none {
-            Some(false)
-        } else {
-            None
-        }
+        if all { Some(true) } else if none { Some(false) } else { None }
     }
-    fn mag(&self) -> f64 {
-        self.lo.abs().max(self.hi.abs())
-    }
-    fn mig(&self) -> f64 {
-        if self.contains_zero() { 0.0 } else { self.lo.abs().min(self.hi.abs()) }
-    }
-    fn lip(&self) -> f64 {
-        self.l
-    }
-    fn with_lip(self, l: f64) -> Iv {
-        Iv { l, ..self }
-    }
-    fn exact(&self) -> Option<f64> {
-        (self.lo == self.hi).then_some(self.lo)
-    }
-    fn range(&self) -> (f64, f64) {
-        (self.lo, self.hi)
-    }
-    fn join(&self, o: &Iv) -> Iv {
-        Iv::new(self.lo.min(o.lo), self.hi.max(o.hi), self.l.max(o.l))
-    }
+    fn mag(&self) -> f64 { self.lo.abs().max(self.hi.abs()) }
+    fn mig(&self) -> f64 { if self.contains_zero() { 0.0 } else { self.lo.abs().min(self.hi.abs()) } }
+    fn lip(&self) -> f64 { self.l }
+    fn with_lip(self, l: f64) -> Iv { Iv { l, ..self } }
+    fn exact(&self) -> Option<f64> { (self.lo == self.hi).then_some(self.lo) }
+    fn range(&self) -> (f64, f64) { (self.lo, self.hi) }
+    fn join(&self, o: &Iv) -> Iv { Iv::new(self.lo.min(o.lo), self.hi.max(o.hi), self.l.max(o.l)) }
 }
 
 /// sin over [lo, hi]: the endpoints, plus ±1 where a crest or trough lies inside. |sin'| <= 1 keeps L.
@@ -416,7 +382,7 @@ impl Scalar for TraceIv {
             c.form = basis.as_ref().map(|basis| {
                 let mut axes = [const { None }; 4];
                 axes[i] = Some(Axis { weight: 1.0, fold: None });
-                Form { basis: basis.clone(), axes }
+                Form { basis: Rc::clone(basis), axes }
             });
         }
     }
@@ -534,15 +500,12 @@ fn derive_trace<'a>(ev: &mut Eval<'_, 'a, TraceIv>, trace: &'a FnDecl, kind: usi
         let r = 0.5 * (0..3).map(|i| (c.1[i] - c.0[i]).powi(2)).sum::<f64>().sqrt();
         Ok(Iv { lo: iv.lo.max(at.lo - iv.l * r), hi: iv.hi.min(at.hi + iv.l * r), l: iv.l })
     };
-    let split = |(lo, hi): Cell| -> Vec<Cell> {
+    let split = |(lo, hi): Cell| -> [Cell; 8] {
         let mid = [0, 1, 2].map(|i| 0.5 * (lo[i] + hi[i]));
-        (0..8)
-            .map(|k| {
-                let pick = |i: usize| if k >> i & 1 == 0 { (lo[i], mid[i]) } else { (mid[i], hi[i]) };
-                let (a, b, c) = (pick(0), pick(1), pick(2));
-                ([a.0, b.0, c.0], [a.1, b.1, c.1])
-            })
-            .collect()
+        std::array::from_fn(|k| (
+            [0, 1, 2].map(|i| if k >> i & 1 == 0 { lo[i] } else { mid[i] }),
+            [0, 1, 2].map(|i| if k >> i & 1 == 0 { mid[i] } else { hi[i] }),
+        ))
     };
     let size = |(lo, hi): &Cell| (0..3).map(|i| hi[i] - lo[i]).fold(0.0, f64::max);
     let none = || Diag::new(
@@ -588,35 +551,25 @@ fn derive_trace<'a>(ev: &mut Eval<'_, 'a, TraceIv>, trace: &'a FnDecl, kind: usi
     let mut hi = [0.0; 3];
     for axis in 0..3 {
         for sign in [1.0f64, -1.0] {
+            let key_of = |x: &Cell| if sign > 0.0 { x.1[axis] } else { -x.0[axis] };
+            let sort = |v: &mut [Cell]| v.sort_by(|a, b| key_of(a).total_cmp(&key_of(b)));
             let mut best = f64::NEG_INFINITY;
             let mut stack = alive.clone();
-            stack.sort_by(|a, b| {
-                let k = |x: &Cell| if sign > 0.0 { x.1[axis] } else { -x.0[axis] };
-                k(a).total_cmp(&k(b))
-            });
+            sort(&mut stack);
             while let Some(c) = stack.pop() {
-                let key = if sign > 0.0 { c.1[axis] } else { -c.0[axis] };
-                if key <= best {
-                    continue;
-                }
+                let key = key_of(&c);
+                if key <= best { continue; }
                 let iv = field(ev, c)?;
-                if iv.lo > 0.0 {
-                    continue;
-                }
+                if iv.lo > 0.0 { continue; }
                 if iv.hi <= 0.0 || size(&c) <= leaf {
                     best = key;
                     continue;
                 }
                 let mut kids = split(c);
-                kids.sort_by(|a, b| {
-                    let k = |x: &Cell| if sign > 0.0 { x.1[axis] } else { -x.0[axis] };
-                    k(a).total_cmp(&k(b))
-                });
+                sort(&mut kids);
                 stack.extend(kids);
             }
-            if best == f64::NEG_INFINITY {
-                return Err(none());
-            }
+            if best == f64::NEG_INFINITY { return Err(none()); }
             if best.abs() >= REACH {
                 return Err(Diag::new(
                     Code::E212,
@@ -625,18 +578,10 @@ fn derive_trace<'a>(ev: &mut Eval<'_, 'a, TraceIv>, trace: &'a FnDecl, kind: usi
                     "bound the shape (intersect with `sd_box`), or keep it within the search region",
                 ));
             }
-            if sign > 0.0 {
-                hi[axis] = best;
-            } else {
-                lo[axis] = -best;
-            }
+            if sign > 0.0 { hi[axis] = best; } else { lo[axis] = -best; }
         }
     }
-    for i in 0..3 {
-        let pad = PAD + PAD_REL * (hi[i] - lo[i]);
-        lo[i] -= pad;
-        hi[i] += pad;
-    }
+    pad_bounds(&mut lo, &mut hi);
     ev.cause = None;
     ev.vector_bound_changed = false;
     let l = field(ev, (lo, hi))?.l;
@@ -659,6 +604,14 @@ fn derive_trace<'a>(ev: &mut Eval<'_, 'a, TraceIv>, trace: &'a FnDecl, kind: usi
         l
     };
     Ok(Derived { lo, hi, l, evals: evals.get() })
+}
+
+pub(crate) fn pad_bounds(lo: &mut [f64; 3], hi: &mut [f64; 3]) {
+    for i in 0..3 {
+        let pad = PAD + PAD_REL * (hi[i] - lo[i]);
+        lo[i] -= pad;
+        hi[i] += pad;
+    }
 }
 
 /// Cells per side of the (u, v) square when bounding a parametric surface.
@@ -684,10 +637,6 @@ pub fn derive_surface<'a>(ev: &mut Eval<'_, 'a, Iv>, surface: &'a FnDecl, kind: 
     if (0..3).any(|a| !(hi[a] - lo[a]).is_finite()) {
         return Err(Diag::new(Code::E212, span, format!("row {row}: the surface has no finite bound over the unit square"), "keep the surface's terms bounded (no division by a value that may be 0)"));
     }
-    for i in 0..3 {
-        let pad = PAD + PAD_REL * (hi[i] - lo[i]);
-        lo[i] -= pad;
-        hi[i] += pad;
-    }
+    pad_bounds(&mut lo, &mut hi);
     Ok(Derived { lo, hi, l: 0.0, evals: (n * n) as u32 })
 }

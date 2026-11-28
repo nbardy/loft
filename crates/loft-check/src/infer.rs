@@ -13,37 +13,19 @@ pub(crate) struct Hints {
     pub returns: BTreeMap<String, Ty>,
     pub current: Option<String>,
 }
-fn syntax(
-    t: &Ty,
-    sp: Span,
-    spaces: &mut HashMap<Space, String>,
-    generalize: bool,
-) -> Option<TyExpr> {
-    let n = |name: &str| Ident {
-        name: name.into(),
-        span: sp,
-    };
+fn syntax(t: &Ty, sp: Span, spaces: &mut HashMap<Space, String>, generalize: bool) -> Option<TyExpr> {
+    let n = |name: &str| Ident { name: name.into(), span: sp };
     let mut space = |s: &Space| -> Option<SpaceRef> {
         let (name, var) = match s {
             Space::Var(n) => (n.clone(), true),
             s if generalize => {
                 let len = spaces.len();
-                (
-                    spaces
-                        .entry(s.clone())
-                        .or_insert_with(|| format!("S{len}"))
-                        .clone(),
-                    true,
-                )
+                (spaces.entry(s.clone()).or_insert_with(|| format!("S{len}")).clone(), true)
             }
             Space::Named(n) => (n.clone(), false),
             Space::Fresh(..) | Space::Open => return None,
         };
-        Some(SpaceRef {
-            name,
-            var,
-            span: sp,
-        })
+        Some(SpaceRef { name, var, span: sp })
     };
     Some(match t {
         Ty::F32 | Ty::AbstractInt => TyExpr::Name(n("f32")),
@@ -65,10 +47,7 @@ fn syntax(
 pub fn run(modules: &mut [Module]) -> Res<()> {
     loop {
         let p = Prog::index(modules)?;
-        if p.fns
-            .values()
-            .all(|f| f.params.iter().all(|a| a.ty.is_some()) && (f.ret.is_some() || f.comptime))
-        {
+        if p.fns.values().all(|f| f.params.iter().all(|a| a.ty.is_some()) && (f.ret.is_some() || f.comptime)) {
             return Ok(());
         }
         let mut types = vec![];
@@ -77,21 +56,13 @@ pub fn run(modules: &mut [Module]) -> Res<()> {
         ck.hints = Some(&mut hints);
         // A blocked site is revisited once its callees have types. Final check
         // always runs and diagnoses any unsolved holes at the author's span.
-        for f in p.fns.values() {
-            let _ = ck.func(f, None);
-        }
+        for f in p.fns.values() { let _ = ck.func(f, None); }
         for k in p.kinds.values() {
-            for (_, f) in &k.queries {
-                let _ = ck.func(f, Some(&k.name.name));
-            }
+            for (_, f) in &k.queries { let _ = ck.func(f, Some(&k.name.name)); }
         }
-        for sc in p.scans.values() {
-            let _ = ck.scan(sc);
-        }
+        for sc in p.scans.values() { let _ = ck.scan(sc); }
         for k in p.kernels.values() { let _ = ck.kernel(k); }
-        for law in p.laws.values() {
-            let _ = ck.motion(&law.f, Some(&law.writes));
-        }
+        for law in p.laws.values() { let _ = ck.motion(&law.f, Some(&law.writes)); }
         let mut progress = false;
         for item in modules.iter_mut().flat_map(|m| &mut m.items) {
             let Item::Fn(f) = item else { continue };
@@ -110,15 +81,11 @@ pub fn run(modules: &mut [Module]) -> Res<()> {
                     }
                 }
             }
-            if f.ret.is_none()
-                && let Some(t) = hints.returns.get(&f.name.name)
-            {
+            if f.ret.is_none() && let Some(t) = hints.returns.get(&f.name.name) {
                 f.ret = syntax(t, f.name.span, &mut spaces, false);
                 progress |= f.ret.is_some();
             }
         }
-        if !progress {
-            return Ok(());
-        }
+        if !progress { return Ok(()); }
     }
 }

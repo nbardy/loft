@@ -200,41 +200,20 @@ impl Ad<'_> {
                 }
                 BinOp::Mul => {
                     let (da, db) = (self.d(a)?, self.d(b)?);
-                    let l = match da {
-                        Some(da) => {
-                            let bc = self.cp(b);
-                            Some(self.bin(BinOp::Mul, da, bc))
-                        }
-                        None => None,
-                    };
-                    let r = match db {
-                        Some(db) => {
-                            let ac = self.cp(a);
-                            Some(self.bin(BinOp::Mul, ac, db))
-                        }
-                        None => None,
-                    };
+                    let l = da.map(|da| { let bc = self.cp(b); self.bin(BinOp::Mul, da, bc) });
+                    let r = db.map(|db| { let ac = self.cp(a); self.bin(BinOp::Mul, ac, db) });
                     self.add(l, r, false)
                 }
                 BinOp::Div => {
                     // (a / b)' = a' / b - a b' / b^2
                     let (da, db) = (self.d(a)?, self.d(b)?);
-                    let l = match da {
-                        Some(da) => {
-                            let bc = self.cp(b);
-                            Some(self.bin(BinOp::Div, da, bc))
-                        }
-                        None => None,
-                    };
-                    let r = match db {
-                        Some(db) => {
-                            let (ac, b1, b2) = (self.cp(a), self.cp(b), self.cp(b));
-                            let bb = self.bin(BinOp::Mul, b1, b2);
-                            let q = self.bin(BinOp::Div, db, bb);
-                            Some(self.bin(BinOp::Mul, ac, q))
-                        }
-                        None => None,
-                    };
+                    let l = da.map(|da| { let bc = self.cp(b); self.bin(BinOp::Div, da, bc) });
+                    let r = db.map(|db| {
+                        let (ac, b1, b2) = (self.cp(a), self.cp(b), self.cp(b));
+                        let bb = self.bin(BinOp::Mul, b1, b2);
+                        let q = self.bin(BinOp::Div, db, bb);
+                        self.bin(BinOp::Mul, ac, q)
+                    });
                     self.add(l, r, true)
                 }
                 BinOp::Rem => {
@@ -256,14 +235,9 @@ impl Ad<'_> {
                     TyExpr::Name(_) => ty.clone(),
                     TyExpr::Array(..) | TyExpr::Geo(..) | TyExpr::Xform(..) | TyExpr::Field(_) | TyExpr::Table(_) | TyExpr::Frame(_) => return Err(refuse("this constructor")),
                 };
-                let mut out = vec![];
-                for (a, d) in args.iter().zip(ds) {
-                    let v = match d {
-                        Some(d) => d,
-                        None => self.dz(&a.value)?,
-                    };
-                    out.push(Arg { name: None, value: v });
-                }
+                let out = args.iter().zip(ds)
+                    .map(|(a, d)| Ok(Arg { name: None, value: d.map_or_else(|| self.dz(&a.value), Ok)? }))
+                    .collect::<Res<_>>()?;
                 Some(self.e(sp, ExprKind::Ctor { ty, args: out }))
             }
             ExprKind::Call { callee, args } => return self.d_call(&callee.name, args, sp),
@@ -293,25 +267,28 @@ impl Ad<'_> {
         use Builtin::*;
         let builtin = lookup(builtin_name(f)).map(|spec| spec.id);
         Ok(Some(match builtin {
-            Some(Sin | Cos | Exp | Sqrt) => {
-                let dx = take(0).expect("checked: varies");
-                let x = c(self, 0);
-                let k = match builtin {
-                    Some(Sin) => self.call("cos", vec![x], sp),
-                    Some(Cos) => {
-                        let s = self.call("sin", vec![x], sp);
-                        self.neg(s)
-                    }
-                    Some(Exp) => self.call("exp", vec![x], sp),
-                    Some(Sqrt) => {
-                        let r = self.call("sqrt", vec![x], sp);
-                        let two = self.num(2.0, sp);
-                        let r2 = mul(self, two, r);
-                        return Ok(Some(self.bin(BinOp::Div, dx, r2)));
-                    }
-                    _ => unreachable!("smooth unary builtin"),
-                };
+            Some(Sin) => {
+                let (dx, x) = (take(0).expect("checked: varies"), c(self, 0));
+                let k = self.call("cos", vec![x], sp);
                 mul(self, k, dx)
+            }
+            Some(Cos) => {
+                let (dx, x) = (take(0).expect("checked: varies"), c(self, 0));
+                let s = self.call("sin", vec![x], sp);
+                let k = self.neg(s);
+                mul(self, k, dx)
+            }
+            Some(Exp) => {
+                let (dx, x) = (take(0).expect("checked: varies"), c(self, 0));
+                let k = self.call("exp", vec![x], sp);
+                mul(self, k, dx)
+            }
+            Some(Sqrt) => {
+                let (dx, x) = (take(0).expect("checked: varies"), c(self, 0));
+                let r = self.call("sqrt", vec![x], sp);
+                let two = self.num(2.0, sp);
+                let r2 = mul(self, two, r);
+                self.bin(BinOp::Div, dx, r2)
             }
             Some(Pow) => {
                 if take(1).is_some() {
@@ -371,14 +348,8 @@ impl Ad<'_> {
                 let (da, db, dt) = (take(0), take(1), take(2));
                 let mut out = None;
                 if da.is_some() || db.is_some() {
-                    let da = match da {
-                        Some(x) => x,
-                        None => self.dz(a[0])?,
-                    };
-                    let db = match db {
-                        Some(x) => x,
-                        None => self.dz(a[1])?,
-                    };
+                    let da = da.map_or_else(|| self.dz(a[0]), Ok)?;
+                    let db = db.map_or_else(|| self.dz(a[1]), Ok)?;
                     let t = c(self, 2);
                     out = Some(self.call("mix", vec![da, db, t], sp));
                 }
@@ -404,13 +375,9 @@ impl Ad<'_> {
             Some(U32 | I32 | LoftZero) => return Ok(None),
             Some(LoftVec) => take(0).expect("varies"),
             Some(Vec2 | Vec3 | Vec4 | Vec2f | Vec3f | Vec4f) => {
-                let mut out = vec![];
-                for (i, x) in a.iter().enumerate() {
-                    out.push(match take(i) {
-                        Some(d) => d,
-                        None => self.dz(x)?,
-                    });
-                }
+                let out = a.iter().enumerate()
+                    .map(|(i, x)| take(i).map_or_else(|| self.dz(x), Ok))
+                    .collect::<Res<_>>()?;
                 self.call(f, out, sp)
             }
             Some(SampleC2) => {
@@ -484,22 +451,12 @@ impl Ad<'_> {
                 let t2 = self.cp(target);
                 vec![Stmt::Assign { target: tt, op: None, value: d }, Stmt::Assign { target: t2, op: None, value: rhs }]
             }
-            Stmt::Return(v, span) => {
-                let v = match v {
-                    Some(e) => Some(self.dz(e)?),
-                    None => None,
-                };
-                vec![Stmt::Return(v, *span)]
-            }
-            Stmt::If { cond, then, otherwise } => {
-                let cond = self.cp(cond);
-                let then = self.block(then)?;
-                let otherwise = match otherwise {
-                    Some(o) => Some(self.block(o)?),
-                    None => None,
-                };
-                vec![Stmt::If { cond, then, otherwise }]
-            }
+            Stmt::Return(v, span) => vec![Stmt::Return(v.as_ref().map(|e| self.dz(e)).transpose()?, *span)],
+            Stmt::If { cond, then, otherwise } => vec![Stmt::If {
+                cond: self.cp(cond),
+                then: self.block(then)?,
+                otherwise: otherwise.as_ref().map(|o| self.block(o)).transpose()?,
+            }],
             Stmt::For { comptime, var, lo, hi, body, span } => {
                 let (lo, hi) = (self.cp(lo), self.cp(hi));
                 let shadowed = self.live.remove(&var.name);
@@ -620,9 +577,8 @@ pub fn run(modules: &mut Vec<Module>, next: &mut u32) -> Res<()> {
         }
     }
     for (k, f) in in_kinds {
-        let kd = modules.iter_mut().flat_map(|m| m.items.iter_mut()).find_map(|item| match item {
-            Item::Kind(kd) if kd.name.name == k => Some(kd),
-            Item::World(..) | Item::Bake(_) | Item::Kernel(_) | Item::Struct(..) | Item::TypeAlias(..) | Item::Build(_) | Item::Use(_) | Item::Law(_) | Item::Check(_) | Item::Camera(_) | Item::Target(_) | Item::Kind(_) | Item::Space(_) | Item::Const(_) | Item::Fn(_) | Item::Scan(_) | Item::Schedule(_) => None,
+        let kd = modules.iter_mut().flat_map(|m| m.items.iter_mut()).find_map(|item| {
+            if let Item::Kind(kd) = item && kd.name.name == k { Some(kd) } else { None }
         });
         kd.expect("the kind the jvp came from").fns.push(f);
     }
@@ -650,7 +606,7 @@ mod soundness_tests {
                         collect(item, ids);
                     }
                 }
-                _ => {}
+                serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) | serde_json::Value::String(_) => {}
             }
         }
         let mut result = HashSet::new();

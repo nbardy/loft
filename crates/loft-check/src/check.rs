@@ -109,8 +109,7 @@ pub fn check(p: &Prog, types: &mut Vec<Ty>) -> Res<CheckedEffects> {
             if let Some(range) = &field.range { ck.range(range)?; }
             if let Some(value) = &field.default {
                 let from = ck.expr(value)?;
-                if !ck.contextual(value, &from, &t) { ck.assignable(&from, &t, value.span)?; }
-                if from == Ty::AbstractInt { ck.set(value, t); }
+                ck.check_contextual(value, &from, &t)?;
             }
         }
     }
@@ -118,10 +117,10 @@ pub fn check(p: &Prog, types: &mut Vec<Ty>) -> Res<CheckedEffects> {
         ck.comptime = c.comptime;
         ck.scopes = vec![HashMap::new()];
         let t = ck.expr(&c.value)?;
-        if let Some(r)=&c.range {ck.range(r)?;}
+        if let Some(r) = &c.range { ck.range(r)?; }
         if let Some(ty) = &c.ty {
             let want = ck.resolve(ty, true)?;
-            ck.assignable(&t, &want, c.value.span)?; if t==Ty::AbstractInt {ck.set(&c.value,want);}
+            ck.check_assign(&c.value, &t, &want)?;
         }
     }
     for sc in p.scans.values() { ck.scan(sc)?; }
@@ -385,15 +384,13 @@ impl<'p,'a> Ck<'p,'a> {
         {
             return;
         }
-        match &e.kind {
-            ExprKind::If { cases: Some(_), .. } => { self.set(e, want.clone()); }
-            ExprKind::Unary(UnOp::Neg, value) if *want != Ty::U32 => self.coerce_match_int(value, want),
-            ExprKind::Binary(BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem, a, b) => {
-                self.coerce_match_int(a, want);
-                self.coerce_match_int(b, want);
-            }
-            ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } | ExprKind::Num { .. } | ExprKind::Bool(_) | ExprKind::String(_) | ExprKind::Name(_) | ExprKind::Member(..) | ExprKind::Index(..) | ExprKind::Call { .. } | ExprKind::Ctor { .. } | ExprKind::If { cases: None, .. }
-            | ExprKind::Unary(..) | ExprKind::Binary(..) => {}
+        if matches!(&e.kind, ExprKind::If { cases: Some(_), .. }) {
+            self.set(e, want.clone());
+        } else if let ExprKind::Unary(UnOp::Neg, value) = &e.kind && *want != Ty::U32 {
+            self.coerce_match_int(value, want);
+        } else if let ExprKind::Binary(BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem, a, b) = &e.kind {
+            self.coerce_match_int(a, want);
+            self.coerce_match_int(b, want);
         }
     }
 
@@ -508,9 +505,21 @@ impl<'p,'a> Ck<'p,'a> {
         Ok(())
     }
 
-    fn contextual(&mut self,e:&Expr,from:&Ty,to:&Ty)->bool{
-        if matches!(from,Ty::VecN(3)) && matches!(to,Ty::Geo(_,s) if !matches!(s,Space::Var(_))) && matches!(&e.kind,ExprKind::Ctor{ty:TyExpr::Name(n),..} if n.name=="vec3f"){
-            self.set(e,to.clone());return true;
+    fn check_assign(&mut self, e: &Expr, actual: &Ty, want: &Ty) -> Res<()> {
+        self.assignable(actual, want, e.span)?;
+        if *actual == Ty::AbstractInt { self.set(e, want.clone()); }
+        Ok(())
+    }
+
+    fn check_contextual(&mut self, e: &Expr, actual: &Ty, want: &Ty) -> Res<()> {
+        if self.contextual(e, actual, want) { return Ok(()); }
+        self.check_assign(e, actual, want)
+    }
+
+    fn contextual(&mut self, e: &Expr, from: &Ty, to: &Ty) -> bool {
+        if matches!(from, Ty::VecN(3)) && matches!(to, Ty::Geo(_, s) if !matches!(s, Space::Var(_))) && matches!(&e.kind, ExprKind::Ctor { ty: TyExpr::Name(n), .. } if n.name == "vec3f") {
+            self.set(e, to.clone());
+            return true;
         }
         false
     }
@@ -570,21 +579,18 @@ impl<'p,'a> Ck<'p,'a> {
         if let Some(h)=&mut self.hints {h.current=if f.ret.is_none(){Some(f.name.name.clone())}else{None};}
         self.scopes = vec![HashMap::new()];
         self.sig_vars.clear();
-        let mut note = |t: &TyExpr| match t {
-            TyExpr::Geo(_, s) | TyExpr::Field(s) | TyExpr::Frame(s) if s.var => self.sig_vars.push(s.name.clone()),
-            TyExpr::Name(_) | TyExpr::Array(..) | TyExpr::Geo(..) | TyExpr::Field(_) | TyExpr::Frame(_) | TyExpr::Table(_) | TyExpr::Xform(..) => {}
-        };
-        f.params.iter().filter_map(|p| p.ty.as_ref()).chain(f.ret.as_ref()).for_each(&mut note);
+        for t in f.params.iter().filter_map(|p| p.ty.as_ref()).chain(f.ret.as_ref()) {
+            if let TyExpr::Geo(_, s) | TyExpr::Field(s) | TyExpr::Frame(s) = t && s.var {
+                self.sig_vars.push(s.name.clone());
+            }
+        }
         // Defaults have the lexical scope of the declaration, before any parameter is bound.
         for prm in &f.params {
             if let Some(default) = &prm.default {
                 let actual = self.expr(default)?;
                 if let Some(annotation) = &prm.ty {
                     let want = self.resolve(annotation, true)?;
-                    if !self.contextual(default, &actual, &want) {
-                        self.assignable(&actual, &want, default.span)?;
-                        if actual == Ty::AbstractInt { self.set(default, want); }
-                    }
+                    self.check_contextual(default, &actual, &want)?;
                 } else if let Some(hints) = &mut self.hints {
                     hints.defaults.insert(prm.name.span, actual);
                 }
@@ -714,41 +720,21 @@ impl<'p,'a> Ck<'p,'a> {
                 (Ty::Bool, None) => 2,
                 (Ty::U32, Some((lo, hi))) => match (&lo.kind, &hi.kind) {
                     (ExprKind::Num { value: a, .. }, ExprKind::Num { value: b, .. }) => (*b - *a).max(0.0) as u64,
-                    _ => {
-                        return Err(Diag::new(
-                            Code::E402,
-                            prm.span,
-                            "a kind parameter's range must be literal",
-                            "write `kind K[n: u in 0..4] @S (...)`",
-                        ));
-                    }
+                    _ => return Err(Diag::new(Code::E402, prm.span, "a kind parameter's range must be literal", "write `kind K[n: u in 0..4] @S (...)`")),
                 },
-                (Ty::U32 | Ty::I32, None) => {
-                    return Err(Diag::new(
-                        Code::E402,
-                        prm.span,
-                        format!("`{}` has an unbounded domain", prm.name.name),
-                        format!("bound it in the kind parameter list: `{}: u in 0..{VARIANT_BUDGET}`", prm.name.name),
-                    ));
-                }
-                _ => {
-                    return Err(Diag::new(
-                        Code::E401,
-                        prm.span,
-                        format!("continuous value cannot parameterize kind identity: `{}` is `{t}`", prm.name.name),
-                        format!(
-                            "move `{}: {t}` into the kind’s column list so all instances share one compiled kind",
-                            prm.name.name
-                        ),
-                    ));
-                }
+                (Ty::U32 | Ty::I32, None) => return Err(Diag::new(
+                    Code::E402, prm.span, format!("`{}` has an unbounded domain", prm.name.name),
+                    format!("bound it in the kind parameter list: `{}: u in 0..{VARIANT_BUDGET}`", prm.name.name),
+                )),
+                _ => return Err(Diag::new(
+                    Code::E401, prm.span, format!("continuous value cannot parameterize kind identity: `{}` is `{t}`", prm.name.name),
+                    format!("move `{}: {t}` into the kind’s column list so all instances share one compiled kind", prm.name.name),
+                )),
             };
             variants = variants.saturating_mul(n);
             if variants > VARIANT_BUDGET {
                 return Err(Diag::new(
-                    Code::E402,
-                    prm.span,
-                    format!("kind variant budget exceeded ({variants} > max {VARIANT_BUDGET})"),
+                    Code::E402, prm.span, format!("kind variant budget exceeded ({variants} > max {VARIANT_BUDGET})"),
                     format!("move `{}` into the row; each variant is a separate shader module", prm.name.name),
                 ));
             }
@@ -756,11 +742,18 @@ impl<'p,'a> Ck<'p,'a> {
         Ok(())
     }
     fn kind(&mut self, k: &KindDecl) -> Res<()> {
-        self.scopes=vec![HashMap::new()];self.comptime=true;
+        self.scopes = vec![HashMap::new()];
+        self.comptime = true;
         for f in &k.row {
             let t = self.resolve(&f.ty, true)?;
-            if let Some(r)=&f.range {if !num(&t){return Err(e003(f.name.span,"range on a non-scalar row field","refine a numeric column"))}self.range(r)?;}
-            if let Some(e)=&f.default{let from=self.expr(e)?;self.assignable(&from,&t,e.span)?;if from==Ty::AbstractInt{self.set(e,t.clone());}}
+            if let Some(r) = &f.range {
+                if !num(&t) { return Err(e003(f.name.span, "range on a non-scalar row field", "refine a numeric column")); }
+                self.range(r)?;
+            }
+            if let Some(e) = &f.default {
+                let from = self.expr(e)?;
+                self.check_assign(e, &from, &t)?;
+            }
             if t.words().is_none() {
                 return Err(e003(f.ty.span(), format!("`{t}` cannot be stored in a row"), "use a scalar, vector, point or Xform"));
             }
@@ -874,8 +867,7 @@ impl<'p,'a> Ck<'p,'a> {
                 let mut t = self.expr(value)?;
                 if let Some(ty) = ty {
                     let want = self.resolve(ty, false)?;
-                    self.assignable(&t, &want, value.span)?;
-                    if t == Ty::AbstractInt { self.set(value, want.clone()); }
+                    self.check_assign(value, &t, &want)?;
                     t = want;
                 }
                 if self.kernel.is_some() {
@@ -885,27 +877,31 @@ impl<'p,'a> Ck<'p,'a> {
                     };
                     self.local_units.insert(name.span, dim);
                 }
-                if t == Ty::AbstractInt {
-                    t = Ty::I32;
-                }
+                if t == Ty::AbstractInt { t = Ty::I32; }
                 self.bind(&name.name, Local { ty: t, mutable: *mutable, map: None, span: name.span });
             }
             Stmt::Assign { target, value, .. } => {
-                if let ExprKind::Member(base,field)=&target.kind {
-                    let owned=self.ownership.as_ref().is_some_and(|(row,fields)|matches!(&base.kind,ExprKind::Name(n) if n==row) && fields.contains(&field.name));
-                    if !owned{return Err(Diag::new(Code::E501,field.span,"field assignment outside its declared writes set","declare the target field in the owning law’s writes clause"))}
-                    let want=self.expr(target)?;let t=self.expr(value)?;self.assignable(&t,&want,value.span)?;if t==Ty::AbstractInt{self.set(value,want);}
-                    return Ok(());
-                }
-                if let ExprKind::Index(base, _) = &target.kind
-                    && let ExprKind::Name(n) = &base.kind
-                    && self.lookup(n).is_some_and(|local| local.mutable && matches!(local.ty, Ty::Array(..)))
-                {
+                let indexed = match &target.kind {
+                    ExprKind::Member(base, field) => {
+                        let owned = self.ownership.as_ref().is_some_and(|(row, fields)| {
+                            matches!(&base.kind, ExprKind::Name(n) if n == row) && fields.contains(&field.name)
+                        });
+                        if !owned {
+                            return Err(Diag::new(Code::E501, field.span, "field assignment outside its declared writes set",
+                                "declare the target field in the owning law’s writes clause"));
+                        }
+                        true
+                    }
+                    ExprKind::Index(base, _) => matches!(&base.kind, ExprKind::Name(n)
+                        if self.lookup(n).is_some_and(|local| local.mutable && matches!(local.ty, Ty::Array(..)))),
+                    ExprKind::Name(_) | ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } | ExprKind::If { .. }
+                    | ExprKind::Num { .. } | ExprKind::Bool(_) | ExprKind::String(_) | ExprKind::Call { .. }
+                    | ExprKind::Ctor { .. } | ExprKind::Binary(..) | ExprKind::Unary(..) => false,
+                };
+                if indexed {
                     let want = self.expr(target)?;
                     let actual = self.expr(value)?;
-                    self.assignable(&actual, &want, value.span)?;
-                    if actual == Ty::AbstractInt { self.set(value, want); }
-                    return Ok(());
+                    return self.check_assign(value, &actual, &want);
                 }
                 let ExprKind::Name(n) = &target.kind else {
                     return Err(e003(target.span, "assignment needs a mutable local", "assign the whole variable or a mutable array element"));
@@ -929,18 +925,18 @@ impl<'p,'a> Ck<'p,'a> {
                     Some(e) => self.expr(e)?,
                     None => Ty::Void,
                 };
-                if let Some(h)=&mut self.hints && let Some(n)=&h.current && t!=Ty::Void {h.returns.insert(n.clone(),t);return Ok(());}
+                if let Some(h) = &mut self.hints && let Some(n) = &h.current && t != Ty::Void {
+                    h.returns.insert(n.clone(), t);
+                    return Ok(());
+                }
                 let want = self.ret.clone();
-                self.assignable(&t, &want, v.as_ref().map_or(*span, |e| e.span))?;
-                if let Some(e)=v && t==Ty::AbstractInt { self.set(e,want); }
+                if let Some(e) = v { self.check_assign(e, &t, &want)?; } else { self.assignable(&t, &want, *span)?; }
             }
             Stmt::If { cond, then, otherwise } => {
                 let t = self.expr(cond)?;
                 self.assignable(&t, &Ty::Bool, cond.span)?;
                 self.block(then)?;
-                if let Some(o) = otherwise {
-                    self.block(o)?;
-                }
+                if let Some(o) = otherwise { self.block(o)?; }
             }
             Stmt::Each { var, values, body, span } => {
                 if !self.comptime {
@@ -948,13 +944,10 @@ impl<'p,'a> Ck<'p,'a> {
                 }
                 let (first, rest) = values.split_first().ok_or_else(|| e003(*span, "empty untyped iteration list", "supply at least one value"))?;
                 let mut ty = self.expr(first)?;
-                if ty == Ty::AbstractInt {
-                    ty = self.set(first, Ty::F32);
-                }
+                if ty == Ty::AbstractInt { ty = self.set(first, Ty::F32); }
                 for e in rest {
                     let actual = self.expr(e)?;
-                    self.assignable(&actual, &ty, e.span)?;
-                    if actual == Ty::AbstractInt { self.set(e, ty.clone()); }
+                    self.check_assign(e, &actual, &ty)?;
                 }
                 self.scopes.push(HashMap::new());
                 self.bind(&var.name, Local { ty, mutable: false, map: None, span: var.span });
@@ -964,9 +957,7 @@ impl<'p,'a> Ck<'p,'a> {
             Stmt::For { comptime, var, lo, hi, body, span } => {
                 if *comptime && !self.comptime {
                     return Err(Diag::new(
-                        Code::E404,
-                        *span,
-                        "`comptime for` is stage 0 and runs only inside a `comptime fn`",
+                        Code::E404, *span, "`comptime for` is stage 0 and runs only inside a `comptime fn`",
                         "move the loop into a `comptime fn` that `emit`s rows, or drop `comptime` to keep a GPU loop",
                     ));
                 }
@@ -978,15 +969,14 @@ impl<'p,'a> Ck<'p,'a> {
                 }) {
                     self.require(KernelCapability::DynamicLoops, *span)?;
                 }
-                let a = self.expr(lo)?;
-                let b = self.expr(hi)?;
+                let (a, b) = (self.expr(lo)?, self.expr(hi)?);
                 let t = match (&a, &b) {
                     (Ty::AbstractInt, Ty::AbstractInt) => Ty::U32,
                     (Ty::AbstractInt, t) | (t, Ty::AbstractInt) => t.clone(),
                     _ => a.clone(),
                 };
-                self.assignable(&a, &t, lo.span)?;if a==Ty::AbstractInt{self.set(lo,t.clone());}
-                self.assignable(&b, &t, hi.span)?;if b==Ty::AbstractInt{self.set(hi,t.clone());}
+                self.check_assign(lo, &a, &t)?;
+                self.check_assign(hi, &b, &t)?;
                 if !matches!(t, Ty::U32 | Ty::I32) {
                     return Err(e003(lo.span, "a range loop counts integers", "write `for i in 0u..n`"));
                 }
@@ -1003,24 +993,19 @@ impl<'p,'a> Ck<'p,'a> {
                     return Err(Diag::new(Code::E011, kind.span, format!("unknown kind {}", kind.name), "declare the kind"));
                 }
                 let ty = self.expr(index)?;
-                self.assignable(&ty, &Ty::U32, index.span)?;
-                if ty == Ty::AbstractInt {
-                    self.set(index, Ty::U32);
-                }
+                self.check_assign(index, &ty, &Ty::U32)?;
             }
             Stmt::Emit { kind, fields, span, bind } => {
                 if !self.comptime {
                     return Err(Diag::new(
-                        Code::E404,
-                        *span,
-                        "`emit` appends a row at stage 0 and runs only inside a `comptime fn`",
+                        Code::E404, *span, "`emit` appends a row at stage 0 and runs only inside a `comptime fn`",
                         "call a `comptime fn` from the schedule's rows pass and emit there",
                     ));
                 }
                 let Some(k) = self.p.kinds.get(kind.name.as_str()) else {
                     return Err(Diag::new(Code::E011, kind.span, format!("unknown kind `{}`", kind.name), "declare the kind"));
                 };
-                let mut supplied=std::collections::HashSet::new();
+                let mut supplied = std::collections::HashSet::new();
                 for (f, e) in fields {
                     if f.is_spread() {
                         let ty = self.expr(e)?;
@@ -1035,26 +1020,25 @@ impl<'p,'a> Ck<'p,'a> {
                         }
                         continue;
                     }
-                    if !supplied.insert(f.name.as_str()){return Err(Diag::new(Code::E602,f.span,"row field supplied twice","keep one value for this field"))}
+                    if !supplied.insert(f.name.as_str()) {
+                        return Err(Diag::new(Code::E602, f.span, "row field supplied twice", "keep one value for this field"));
+                    }
                     let Some(rf) = k.row.iter().find(|r| r.name.name == f.name) else {
                         return Err(Diag::new(
-                            Code::E602,
-                            f.span,
-                            format!("`{}` has no row field `{}`", kind.name, f.name),
+                            Code::E602, f.span, format!("`{}` has no row field `{}`", kind.name, f.name),
                             format!("fields are: {}", k.row.iter().map(|r| r.name.name.as_str()).collect::<Vec<_>>().join(", ")),
                         ));
                     };
                     let want = self.resolve(&rf.ty, true)?;
                     let t = self.expr(e)?;
-                    if !self.contextual(e, &t, &want) { self.assignable(&t, &want, e.span)?; }
-                    if t == Ty::AbstractInt { self.set(e, want); }
+                    self.check_contextual(e, &t, &want)?;
                 }
-                if let Some(n) = bind {self.bind(&n.name,Local{ty:Ty::Id(kind.name.clone()),mutable:false,map:None,span:n.span});}
+                if let Some(n) = bind {
+                    self.bind(&n.name, Local { ty: Ty::Id(kind.name.clone()), mutable: false, map: None, span: n.span });
+                }
                 if let Some(missing) = k.row.iter().find(|r| r.default.is_none() && !supplied.contains(r.name.name.as_str())) {
                     return Err(Diag::new(
-                        Code::E602,
-                        *span,
-                        format!("row of `{}` misses `{}`", kind.name, missing.name.name),
+                        Code::E602, *span, format!("row of `{}` misses `{}`", kind.name, missing.name.name),
                         format!("give every field a value; add `{}: ...`", missing.name.name),
                     ));
                 }
@@ -1542,13 +1526,8 @@ impl<'p,'a> Ck<'p,'a> {
         let sp: Vec<Span> = args.iter().map(|a| a.value.span).collect();
         if callee.name.starts_with(CSG_BUILTIN_PREFIX) && matches!(builtin_name(&callee.name), "min" | "max") {
             for (arg, actual) in args.iter().zip(&ts) {
-                self.assignable(actual, &Ty::F32, arg.value.span)?;
-                if *actual == Ty::AbstractInt {
-                    self.set(&arg.value, Ty::F32);
-                }
-                if self.kernel.is_some() {
-                    self.expect_unit(&arg.value, [0.0; 4])?;
-                }
+                self.check_assign(&arg.value, actual, &Ty::F32)?;
+                if self.kernel.is_some() { self.expect_unit(&arg.value, [0.0; 4])?; }
             }
             return Ok(Ty::F32);
         }
@@ -1560,9 +1539,9 @@ impl<'p,'a> Ck<'p,'a> {
                 return Err(e003(span, format!("lobe `{}` takes {} argument(s) here (the last three, n, v, l, come from the light)", callee.name, f.params.len().saturating_sub(3)), "pass the lobe's own parameters")
                     .note(f.name.span, "declared here"));
             }
-            for (index, ((prm, t), s)) in f.params.iter().zip(&ts).zip(&sp).enumerate() {
-                let want = self.resolve(prm.ty.as_ref().ok_or_else(||e003(prm.name.span,"lobe parameter has no type","annotate the lobe parameter"))?, true)?;
-                self.assignable(t, &want, *s)?; if *t==Ty::AbstractInt {self.set(&args[index].value,want);}
+            for (index, (prm, t)) in f.params.iter().zip(&ts).enumerate() {
+                let want = self.resolve(prm.ty.as_ref().ok_or_else(|| e003(prm.name.span, "lobe parameter has no type", "annotate the lobe parameter"))?, true)?;
+                self.check_assign(&args[index].value, t, &want)?;
             }
             return Ok(Ty::Bsdf);
         }
@@ -1642,11 +1621,7 @@ impl<'p,'a> Ck<'p,'a> {
                 };
                 let rng = match tail {
                     [rng] => rng,
-                    [steps, rng] => {
-                        self.assignable(steps, &Ty::U32, args[3].value.span)?;
-                        if *steps == Ty::AbstractInt { self.set(&args[3].value, Ty::U32); }
-                        rng
-                    }
+                    [steps, rng] => { self.check_assign(&args[3].value, steps, &Ty::U32)?; rng }
                     _ => return Err(e003(span, "inscatter_joint takes four or five arguments", "omit steps for 24 integration steps")),
                 };
                 let named = |name: &str| self.resolve(&TyExpr::Name(Ident { name: name.into(), span }), true);
@@ -1679,8 +1654,7 @@ impl<'p,'a> Ck<'p,'a> {
                         "tag the kernel nondet or accumulate integers with an explicit fixed-point scale")),
                     Ty::Void | Ty::Bool | Ty::AbstractInt | Ty::Xform(..) | Ty::Map(..) | Ty::Row(_) | Ty::Frame(_) | Ty::Table(_) | Ty::Verdict | Ty::Struct(_) | Ty::Array(..) | Ty::Id(_) | Ty::Bsdf | Ty::Geo(..) | Ty::VecN(_) => return Err(e003(dst.value.span, "atomic destination must be u, i or f", "use a scalar accumulator")),
                 };
-                self.assignable(&ts[1], &ts[0], val.value.span)?;
-                if ts[1] == Ty::AbstractInt { self.set(&val.value, ts[0].clone()); }
+                self.check_assign(&val.value, &ts[1], &ts[0])?;
                 self.atomic_writes.entry(n.clone()).and_modify(|d| *d = (*d).max(det)).or_insert(det);
                 return Ok(Ty::Void);
             }
@@ -1822,9 +1796,8 @@ impl<'p,'a> Ck<'p,'a> {
     /// Binds a signature's space variables from an argument; a clash is E104.
     fn unify(&self, want: &Ty, got: &Ty, vars: &mut HashMap<String, Space>, span: Span, prm: &Ident) -> Res<Ty> {
         let (v, s, rebuild): (&String, &Space, fn(&Ty, Space) -> Ty) = match (want, got) {
-            (Ty::Geo(_, Space::Var(v)), Ty::Geo(_, s)) => (v, s, |w, s| match w {
-                Ty::Geo(g, _) => Ty::Geo(*g, s),
-                Ty::Void | Ty::Bool | Ty::AbstractInt | Ty::Xform(..) | Ty::Map(..) | Ty::Row(_) | Ty::Frame(_) | Ty::Table(_) | Ty::Verdict | Ty::Struct(_) | Ty::Array(..) | Ty::Id(_) | Ty::Bsdf | Ty::F32 | Ty::U32 | Ty::I32 | Ty::VecN(_) => w.clone(),
+            (Ty::Geo(_, Space::Var(v)), Ty::Geo(_, s)) => (v, s, |w, s| {
+                if let Ty::Geo(g, _) = w { Ty::Geo(*g, s) } else { w.clone() }
             }),
             (Ty::Frame(Space::Var(v)), Ty::Frame(s)) => (v, s, |_, s| Ty::Frame(s)),
             (Ty::Geo(_, Space::Var(_)) | Ty::Frame(Space::Var(_)), _) => return Ok(want.clone()),
@@ -1847,31 +1820,27 @@ impl<'p,'a> Ck<'p,'a> {
 
 /// `a.b.c` as written, for quoting the author's expression in a fix.
 fn path(e: &Expr) -> Option<String> {
-    match &e.kind {
-        ExprKind::Name(n) => Some(n.clone()),
-        ExprKind::Member(b, m) => path(b).map(|p| format!("{p}.{}", m.name)),
-        ExprKind::Num { .. }
-        | ExprKind::Bool(_) | ExprKind::String(_)
-        | ExprKind::Index(..)
-        | ExprKind::Call { .. }
-        | ExprKind::Ctor { .. }
-        | ExprKind::Binary(..)
-        | ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } | ExprKind::If { .. } | ExprKind::Unary(..) => None,
+    if let ExprKind::Name(n) = &e.kind {
+        Some(n.clone())
+    } else if let ExprKind::Member(b, m) = &e.kind {
+        path(b).map(|p| format!("{p}.{}", m.name))
+    } else {
+        None
     }
 }
 
 pub const MAP_OPS: [&str; 5] = ["mirror_x", "translate", "rot_x", "rot_y", "rot_z"];
 
 fn subst(t: &Ty, vars: &HashMap<String, Space>) -> Ty {
-    let s = |x: &Space| match x {
-        Space::Var(v) => vars.get(v).cloned().unwrap_or_else(|| x.clone()),
-        Space::Open | Space::Named(_) | Space::Fresh(..) => x.clone(),
-    };
-    match t {
-        Ty::Geo(g, x) => Ty::Geo(*g, s(x)),
-        Ty::Xform(a, b) => Ty::Xform(s(a), s(b)),
-        Ty::Frame(x) => Ty::Frame(s(x)),
-        other @ Ty::Void | other @ Ty::Bool | other @ Ty::U32 | other @ Ty::I32 | other @ Ty::F32 | other @ Ty::AbstractInt | other @ Ty::VecN(_) | other @ Ty::Map(..) | other @ Ty::Row(_) | other @ Ty::Table(_) | other @ Ty::Verdict | other @ Ty::Struct(_) | other @ Ty::Array(..) | other @ Ty::Id(_) | other @ Ty::Bsdf => other.clone(),
+    let s = |x: &Space| if let Space::Var(v) = x { vars.get(v).cloned().unwrap_or_else(|| x.clone()) } else { x.clone() };
+    if let Ty::Geo(g, x) = t {
+        Ty::Geo(*g, s(x))
+    } else if let Ty::Xform(a, b) = t {
+        Ty::Xform(s(a), s(b))
+    } else if let Ty::Frame(x) = t {
+        Ty::Frame(s(x))
+    } else {
+        t.clone()
     }
 }
 
@@ -1997,10 +1966,8 @@ fn binary(op: BinOp, a: &Ty, b: &Ty, _sa: Span, sb: Span, span: Span) -> Res<Ty>
 }
 
 fn geo_space(t: &Ty) -> Space {
-    match t {
-        Ty::Geo(_, s) => s.clone(),
-        other @ Ty::Void | other @ Ty::Bool | other @ Ty::U32 | other @ Ty::I32 | other @ Ty::F32 | other @ Ty::AbstractInt | other @ Ty::VecN(_) | other @ Ty::Xform(..) | other @ Ty::Map(..) | other @ Ty::Row(_) | other @ Ty::Frame(_) | other @ Ty::Table(_) | other @ Ty::Verdict | other @ Ty::Struct(_) | other @ Ty::Array(..) | other @ Ty::Id(_) | other @ Ty::Bsdf => unreachable!("geo_space of {other}"),
-    }
+    let Ty::Geo(_, s) = t else { unreachable!("geo_space of {t}") };
+    s.clone()
 }
 
 const EMIT_EVENT: &str = "emit_event";
@@ -2155,11 +2122,9 @@ pub fn check_kernel_argument<'a>(
 
 /// Every path through the block ends in `return value` (a tail expression parses as one).
 fn always_returns(b: &Block) -> bool {
-    b.stmts.last().is_some_and(|s| match s {
-        Stmt::Return(Some(_), _) => true,
-        Stmt::If { then, otherwise: Some(o), .. } => always_returns(then) && always_returns(o),
-        Stmt::Return(None, _) | Stmt::If { otherwise: None, .. } | Stmt::Let { .. } | Stmt::Assign { .. } | Stmt::Map { .. }
-        | Stmt::Each { .. } | Stmt::For { .. } | Stmt::Emit { .. } | Stmt::ImportTable { .. } | Stmt::Expr(_) => false,
+    b.stmts.last().is_some_and(|s| {
+        matches!(s, Stmt::Return(Some(_), _))
+            || matches!(s, Stmt::If { then, otherwise: Some(o), .. } if always_returns(then) && always_returns(o))
     })
 }
 

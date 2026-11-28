@@ -15,28 +15,20 @@ use loft_parse::ast::{Block, Expr, ExprKind, FnDecl, Stmt, Ty};
 pub fn supports_expr(types: &[Ty], e: &Expr) -> bool {
     use ExprKind::*;
     let visit = |e: &Expr| supports_expr(types, e);
-    if matches!(types.get(e.id as usize), Some(Ty::Xform(..))) {
-        match &e.kind {
-            Name(_) | Member(..) => {}
-            Call { callee, .. } if callee.name == "inv" => {}
-            _ => return false,
-        }
+    if matches!(types.get(e.id as usize), Some(Ty::Xform(..)))
+        && !matches!(&e.kind, Name(_) | Member(..))
+        && !matches!(&e.kind, Call { callee, .. } if callee.name == "inv")
+    {
+        return false;
     }
     match &e.kind {
         Num { .. } | Bool(_) | Name(_) => true,
         Member(e, _) | Unary(_, e) => visit(e),
         Index(a, b) | Binary(_, a, b) => visit(a) && visit(b),
-        If {
-            condition,
-            then,
-            otherwise,
-            cases,
-        } => {
+        If { condition, then, otherwise, cases } => {
             visit(condition)
                 && cases.as_ref().is_none_or(|cases| cases.rest.iter().all(|(_, value)| visit(value)))
-                && [then, otherwise]
-                    .iter()
-                    .all(|arm| supports_block(types, &arm.body) && visit(&arm.value))
+                && [then, otherwise].iter().all(|arm| supports_block(types, &arm.body) && visit(&arm.value))
         }
         Call { args, .. } | Ctor { args, .. } => args.iter().all(|a| visit(&a.value)),
         FiniteDiff { .. } | Unproved { .. } | String(_) => false,
@@ -56,14 +48,8 @@ pub fn supports_block(types: &[Ty], block: &Block) -> bool {
                 })
         }
         Stmt::Return(e, _) => e.as_ref().is_none_or(visit),
-        Stmt::If {
-            cond,
-            then,
-            otherwise,
-        } => {
-            visit(cond)
-                && supports_block(types, then)
-                && otherwise.as_ref().is_none_or(|b| supports_block(types, b))
+        Stmt::If { cond, then, otherwise } => {
+            visit(cond) && supports_block(types, then) && otherwise.as_ref().is_none_or(|b| supports_block(types, b))
         }
         Stmt::Each { values, body, .. } => values.iter().all(visit) && supports_block(types, body),
         Stmt::For { lo, hi, body, .. } => visit(lo) && visit(hi) && supports_block(types, body),
@@ -72,12 +58,13 @@ pub fn supports_block(types: &[Ty], block: &Block) -> bool {
 }
 
 pub fn stored_transforms_exact(fields: &[&RowVal]) -> bool {
-    fields.iter().all(|v| match v {
-        RowVal::X(x) if x.t != [0.0; 3] => x.r.iter().all(|r| {
-            r.iter().filter(|&&v| v.abs() == 1.0).count() == 1
-                && r.iter().all(|v| *v == 0.0 || v.abs() == 1.0)
-        }),
-        _ => true,
+    fields.iter().all(|v| {
+        let RowVal::X(x) = v else { return true };
+        x.t == [0.0; 3]
+            || x.r.iter().all(|r| {
+                r.iter().filter(|&&v| v.abs() == 1.0).count() == 1
+                    && r.iter().all(|v| *v == 0.0 || v.abs() == 1.0)
+            })
     })
 }
 
@@ -87,13 +74,8 @@ const CELL_WIDTH: f64 = 1.0 / 32.0;
 // The GPU checks the same eye radius. A more distant camera uses the outer interval.
 pub const EYE_REACH: f32 = 32.0;
 
-fn centre((lo, hi): Cell) -> [f64; 3] {
-    AXES.map(|i| (lo[i] + hi[i]) * 0.5)
-}
-
-fn norm(p: [f64; 3]) -> f64 {
-    p[0].hypot(p[1]).hypot(p[2])
-}
+fn centre((lo, hi): Cell) -> [f64; 3] { AXES.map(|i| (lo[i] + hi[i]) * 0.5) }
+fn norm(p: [f64; 3]) -> f64 { p[0].hypot(p[1]).hypot(p[2]) }
 
 fn include(hull: &mut Cell, cell: Cell) {
     for i in AXES {
@@ -105,11 +87,7 @@ fn include(hull: &mut Cell, cell: Cell) {
 fn proof_cube(outer: &Derived, posed: bool) -> ([f64; 3], f64) {
     let origin = centre((outer.lo, outer.hi));
     let half = AXES.map(|i| (outer.hi[i] - outer.lo[i]) * 0.5);
-    let radius = if posed {
-        norm(half) * 3.0_f64.sqrt()
-    } else {
-        half.into_iter().fold(0.0, f64::max)
-    };
+    let radius = if posed { norm(half) * 3.0_f64.sqrt() } else { half.into_iter().fold(0.0, f64::max) };
     (origin, radius + PAD + PAD_REL * (radius + norm(origin)))
 }
 

@@ -29,7 +29,11 @@ pub(crate) fn load(p: &Prog, kind: &KindDecl, source: &Graph, path: &str, span: 
             Ty::U32 => Column::Unsigned,
             Ty::I32 => Column::Signed,
             Ty::Bool => Column::Bool,
-            ty => return Err(error(field.ty.span(), format!("binary tables do not support {ty} columns"))),
+            ty @ (Ty::Void | Ty::AbstractInt | Ty::VecN(_) | Ty::Geo(..) | Ty::Xform(..)
+            | Ty::Map(..) | Ty::Row(_) | Ty::Struct(_) | Ty::Array(..) | Ty::Frame(_)
+            | Ty::Bsdf | Ty::Id(_) | Ty::Table(_) | Ty::Verdict) => {
+                return Err(error(field.ty.span(), format!("binary tables do not support {ty} columns")));
+            }
         };
         Ok((field.name.name.as_str(), layout, field.default.is_some()))
     }).collect::<Res<Vec<_>>>()?;
@@ -103,7 +107,7 @@ fn read(mut bytes: &[u8], schema: &[(&str, Column, bool)]) -> Result<Rows, Strin
     let mut result = Vec::with_capacity(rows);
     for index in 0..rows {
         let mask = take(&mut bytes, mask_len)?;
-        if cols % 8 != 0 && mask[mask_len - 1] >> (cols % 8) != 0 {
+        if !cols.is_multiple_of(8) && mask[mask_len - 1] >> (cols % 8) != 0 {
             return Err(format!("row {index} has bits outside the declared columns"));
         }
         let row = schema.iter().enumerate().map(|(i, (name, layout, has_default))| {

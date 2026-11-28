@@ -15,25 +15,18 @@ struct Term {
     row: bool,
 }
 type Env = HashMap<String, Term>;
-fn term(i: Iv, row: bool) -> Term {
-    Term { interval: i, row }
-}
-fn union(a: Term, b: Term) -> Term {
-    term(a.interval.join(&b.interval), a.row || b.row)
+fn term(interval: Iv, row: bool) -> Term { Term { interval, row } }
+fn union(a: Term, b: Term) -> Term { term(a.interval.join(&b.interval), a.row || b.row) }
+fn merge(a: Option<Term>, b: Option<Term>) -> Option<Term> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(union(a, b)),
+        (a, b) => a.or(b),
+    }
 }
 fn unknown(row: bool) -> Term {
-    term(
-        Iv {
-            lo: f64::NEG_INFINITY,
-            hi: f64::INFINITY,
-            l: 0.,
-        },
-        row,
-    )
+    term(Iv { lo: f64::NEG_INFINITY, hi: f64::INFINITY, l: 0.0 }, row)
 }
-fn num(x: f64) -> Term {
-    term(Iv::c(x), false)
-}
+fn num(x: f64) -> Term { term(Iv::c(x), false) }
 
 struct Proof<'a, 'b> {
     program: &'a Prog<'b>,
@@ -52,23 +45,15 @@ impl Proof<'_, '_> {
             ExprKind::FiniteDiff { .. } => unreachable!("finite differences occur within an opted-out body"),
             ExprKind::If { condition, then, otherwise, cases } => {
                 let row_condition = self.expr(condition, env)?.is_some_and(|v| v.row);
-                let mut result: Option<Term> = None;
+                let mut result = None;
                 for arm in [then, otherwise] {
                     let mut locals = env.clone();
                     self.block(&arm.body, &mut locals)?;
-                    let next = self.expr(&arm.value, &locals)?;
-                    result = match (result, next) {
-                        (Some(a), Some(b)) => Some(union(a, b)),
-                        (a, b) => a.or(b),
-                    };
+                    result = merge(result, self.expr(&arm.value, &locals)?);
                 }
                 if let Some(cases) = cases {
                     for (_, value) in &cases.rest {
-                        let next = self.expr(value, env)?;
-                        result = match (result, next) {
-                            (Some(a), Some(b)) => Some(union(a, b)),
-                            (a, b) => a.or(b),
-                        };
+                        result = merge(result, self.expr(value, env)?);
                     }
                 }
                 result.map(|mut value| { value.row |= row_condition; value })
@@ -78,33 +63,21 @@ impl Proof<'_, '_> {
             ExprKind::Name(n) => env.get(n).or_else(|| self.constants.get(n)).copied(),
             ExprKind::Member(b, f) => {
                 self.expr(b, env)?;
-                if matches!(&b.kind,ExprKind::Name(n) if n=="self") {
+                if matches!(&b.kind, ExprKind::Name(n) if n == "self") {
                     self.fields.get(&f.name).copied()
                 } else {
                     None
                 }
             }
-            ExprKind::Unary(UnOp::Neg, v) => {
-                self.expr(v, env)?.map(|v| term(v.interval.neg(), v.row))
-            }
-            ExprKind::Unary(UnOp::Not, v) => {
-                self.expr(v, env)?;
-                None
-            }
-            ExprKind::Index(a, b) => {
-                self.expr(a, env)?;
-                self.expr(b, env)?;
-                None
-            }
+            ExprKind::Unary(UnOp::Neg, v) => self.expr(v, env)?.map(|v| term(v.interval.neg(), v.row)),
+            ExprKind::Unary(UnOp::Not, v) => { self.expr(v, env)?; None }
+            ExprKind::Index(a, b) => { self.expr(a, env)?; self.expr(b, env)?; None }
             ExprKind::Ctor { args, .. } => {
-                for a in args {
-                    self.expr(&a.value, env)?;
-                }
+                for a in args { self.expr(&a.value, env)?; }
                 None
             }
             ExprKind::Binary(op, l, r) => {
-                let a = self.expr(l, env)?;
-                let b = self.expr(r, env)?;
+                let (a, b) = (self.expr(l, env)?, self.expr(r, env)?);
                 if *op == BinOp::Div
                     && let Some(den) = b
                     && den.row
@@ -128,7 +101,9 @@ impl Proof<'_, '_> {
                             BinOp::Sub => x.sub(&y),
                             BinOp::Mul => x.mul(&y),
                             BinOp::Div => x.div(&y),
-                            _ => return None,
+                            BinOp::Rem | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::Eq | BinOp::Ne
+                            | BinOp::And | BinOp::Or | BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor
+                            | BinOp::Shl | BinOp::Shr => return None,
                         },
                         depends_on_row,
                     ))
@@ -136,16 +111,11 @@ impl Proof<'_, '_> {
                 combined.or_else(|| depends_on_row.then(|| unknown(true)))
             }
             ExprKind::Call { callee, args } => {
-                let args = args
-                    .iter()
-                    .map(|a| self.expr(&a.value, env))
-                    .collect::<Res<Vec<_>>>()?;
+                let args = args.iter().map(|a| self.expr(&a.value, env)).collect::<Res<Vec<_>>>()?;
                 if callee.name.starts_with(CSG_SMIN_PREFIX) {
                     let row = args.iter().flatten().any(|t| t.row);
                     return Ok(match args.as_slice() {
-                        [Some(a), Some(b), Some(k)] => {
-                            a.interval.csg_smin(&b.interval, &k.interval).map(|i| term(i, row))
-                        }
+                        [Some(a), Some(b), Some(k)] => a.interval.csg_smin(&b.interval, &k.interval).map(|i| term(i, row)),
                         _ => row.then(|| unknown(true)),
                     });
                 }
@@ -159,10 +129,7 @@ impl Proof<'_, '_> {
                         ));
                     }
                     self.stack.push(callee.name.clone());
-                    let mut locals = f
-                        .params
-                        .iter()
-                        .zip(args)
+                    let mut locals = f.params.iter().zip(args)
                         .filter_map(|(p, t)| t.map(|x| (p.name.name.clone(), x)))
                         .collect();
                     // A proof failure inside a callee names the author's call too: a stdlib line alone
@@ -173,19 +140,13 @@ impl Proof<'_, '_> {
                     result
                 } else {
                     match (builtin_name(&callee.name), args.as_slice()) {
-                        ("max", [Some(a), Some(b)]) => {
-                            Some(term(a.interval.max(&b.interval), a.row || b.row))
-                        }
-                        ("min", [Some(a), Some(b)]) => {
-                            Some(term(a.interval.min(&b.interval), a.row || b.row))
-                        }
+                        ("max", [Some(a), Some(b)]) => Some(term(a.interval.max(&b.interval), a.row || b.row)),
+                        ("min", [Some(a), Some(b)]) => Some(term(a.interval.min(&b.interval), a.row || b.row)),
                         ("clamp", [Some(a), Some(b), Some(c)]) => Some(term(
                             a.interval.max(&b.interval).min(&c.interval),
                             a.row || b.row || c.row,
                         )),
-                        ("abs", [Some(a)]) => {
-                            Some(term(a.interval.un(crate::eval::Un::Abs), a.row))
-                        }
+                        ("abs", [Some(a)]) => Some(term(a.interval.un(crate::eval::Un::Abs), a.row)),
                         ("select", [Some(a), Some(b), _]) => Some(union(*a, *b)),
                         _ if args.iter().flatten().any(|t| t.row) => Some(unknown(true)),
                         _ => None,
@@ -209,44 +170,23 @@ impl Proof<'_, '_> {
                     let t = self.expr(value, env)?;
                     if let ExprKind::Name(n) = &target.kind {
                         env.remove(n);
-                        if let Some(t) = t {
-                            env.insert(n.clone(), t);
-                        }
+                        if let Some(t) = t { env.insert(n.clone(), t); }
                     }
                 }
                 Stmt::Return(e, _) => {
-                    let result = e
-                        .as_ref()
-                        .map(|v| self.expr(v, env))
-                        .transpose()
-                        .map(Option::flatten)?;
-                    return Ok(match (returns, result) {
-                        (Some(a), Some(b)) => Some(union(a, b)),
-                        (a, b) => a.or(b),
-                    });
+                    let result = e.as_ref().map(|v| self.expr(v, env)).transpose()?.flatten();
+                    return Ok(merge(returns, result));
                 }
                 Stmt::Map { head, stages, .. } => {
                     self.expr(head, env)?;
-                    for a in stages.iter().flat_map(|(_, v)| v) {
-                        self.expr(a, env)?;
-                    }
+                    for a in stages.iter().flat_map(|(_, v)| v) { self.expr(a, env)?; }
                 }
-                Stmt::If {
-                    cond,
-                    then,
-                    otherwise,
-                } => {
+                Stmt::If { cond, then, otherwise } => {
                     self.expr(cond, env)?;
-                    let mut yes = env.clone();
-                    let mut no = env.clone();
-                    let first = self.block(then, &mut yes)?;
-                    let second = if let Some(b) = otherwise {
-                        self.block(b, &mut no)?
-                    } else {
-                        None
-                    };
-                    for ret in [first, second].into_iter().flatten() {
-                        returns = Some(returns.map_or(ret, |v| union(v, ret)));
+                    let (mut yes, mut no) = (env.clone(), env.clone());
+                    returns = merge(returns, self.block(then, &mut yes)?);
+                    if let Some(b) = otherwise {
+                        returns = merge(returns, self.block(b, &mut no)?);
                     }
                     // A build-time row sample cannot choose the arm of a field proof.
                     for (name, value) in env.iter_mut() {
@@ -257,9 +197,7 @@ impl Proof<'_, '_> {
                 }
                 Stmt::For { body, .. } | Stmt::Each { body, .. } => {
                     let mut iter = env.clone();
-                    if let Some(ret) = self.block(body, &mut iter)? {
-                        returns = Some(returns.map_or(ret, |v| union(v, ret)));
-                    }
+                    returns = merge(returns, self.block(body, &mut iter)?);
                     for (name, value) in env.iter_mut() {
                         let next = iter.get(name).copied().unwrap_or(unknown(false));
                         if next.interval != value.interval || next.row != value.row {
@@ -267,9 +205,7 @@ impl Proof<'_, '_> {
                         }
                     }
                 }
-                Stmt::Expr(e) => {
-                    self.expr(e, env)?;
-                }
+                Stmt::Expr(e) => { self.expr(e, env)?; }
                 Stmt::Emit { .. } | Stmt::ImportTable { .. } => {}
             }
         }
@@ -288,46 +224,24 @@ pub fn check(p: &Prog, types: &[Ty], overrides: &[(String, f64)]) -> Res<()> {
     let mut unused_types = vec![];
     let checker = loft_check::check::Ck::new(p, &mut unused_types);
     for k in p.kinds.values() {
-        let Some(trace) = k.query(QueryKind::Trace) else {
-            continue;
-        };
+        let Some(trace) = k.query(QueryKind::Trace) else { continue };
         let mut fields = Env::new();
         for f in &k.row {
-            if !matches!(checker.resolve(&f.ty, true)?, Ty::F32 | Ty::I32 | Ty::U32) {
-                continue;
-            }
+            if !matches!(checker.resolve(&f.ty, true)?, Ty::F32 | Ty::I32 | Ty::U32) { continue; }
             let (lo, hi) = match &f.range {
                 None => (f32::NEG_INFINITY, f32::INFINITY),
                 Some(r) => {
                     let x = scalar(&r.lo)?;
                     (
                         if r.strict { x.next_up() } else { x },
-                        r.hi.as_ref()
-                            .map(&mut scalar)
-                            .transpose()?
-                            .unwrap_or(f32::INFINITY),
+                        r.hi.as_ref().map(&mut scalar).transpose()?.unwrap_or(f32::INFINITY),
                     )
                 }
             };
-            fields.insert(
-                f.name.name.clone(),
-                term(
-                    Iv {
-                        lo: lo.into(),
-                        hi: hi.into(),
-                        l: 0.,
-                    },
-                    true,
-                ),
-            );
+            fields.insert(f.name.name.clone(), term(Iv { lo: lo.into(), hi: hi.into(), l: 0. }, true));
         }
-        Proof {
-            program: p,
-            fields,
-            constants: constants.clone(),
-            stack: vec![],
-        }
-        .block(&trace.body, &mut Env::new())?;
+        Proof { program: p, fields, constants: constants.clone(), stack: vec![] }
+            .block(&trace.body, &mut Env::new())?;
     }
     Ok(())
 }
