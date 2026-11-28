@@ -223,16 +223,16 @@ fn clip_uv(clip: vec4f) -> vec2f {
         let footprint = length(dx) + length(dy);
         let coarse = road_noise(p * 0.14).x;
         let medium = road_noise(p * 1.45 + vec2f(17.3, -8.1)).x;
-        let aggregate = road_noise(p * 14.0 + vec2f(-5.2, 11.4));
+        let aggregate = road_noise(p * 32.0 + vec2f(-5.2, 11.4));
         let basin = 0.65 * coarse + 0.35 * medium;
         let wetness = clamp(PbrFrame[0].uniforms.sun_color_wetness.w, 0.0, 1.0);
         let local_wet = clamp(wetness * (0.35 + 1.05 * basin), 0.0, 1.0);
-        // Water collects only in localized low basins; dry/damp tarmac keeps gritty aggregate texture.
+        // Water collects only in localized low basins; dry/damp tarmac keeps fine-grain aggregate texture.
         let puddle = smoothstep(0.52, 0.78, local_wet);
-        let stone = road_noise(p * 65.0);
-        let agg_weight = 1.0 - smoothstep(0.45, 1.6, 14.0 * footprint);
-        let stone_weight = 1.0 - smoothstep(0.35, 1.2, 65.0 * footprint);
-        let slope = 0.11 * aggregate.yz * agg_weight + 0.14 * stone.yz * stone_weight;
+        let stone = road_noise(p * 95.0);
+        let agg_weight = 1.0 - smoothstep(0.45, 1.5, 32.0 * footprint);
+        let stone_weight = 1.0 - smoothstep(0.35, 1.2, 95.0 * footprint);
+        let slope = 0.045 * aggregate.yz * agg_weight + 0.065 * stone.yz * stone_weight;
         let perturb = vec3f(slope.x, 0.0, slope.y);
         n = normalize(n - (perturb - n * dot(n, perturb)) * (1.0 - puddle));
         n = normalize(mix(n, vec3f(0.0, 1.0, 0.0), puddle));

@@ -224,18 +224,18 @@ fn shadow_pcf(ndc: vec3f, origin: vec2i, tile_size: vec2i, gradient: vec2f, bias
         return 1.0;
     }
 
-    // Stable interleaved gradient noise rotates an equal-area Vogel disk per screen pixel.
+    // Stable interleaved gradient noise rotates an equal-area 9-tap Vogel disk per screen pixel (TAA-resolved).
     let rotation = 2.0 * PI * fract(52.9829189 * fract(dot(pixel, vec2f(0.06711056, 0.00583715))));
     var light_sum = 0.0;
-    for (var i = 0u; i < 16u; i++) {
-        let radius = 1.75 * sqrt((f32(i) + 0.5) / 16.0);
+    for (var i = 0u; i < 9u; i++) {
+        let radius = 1.65 * sqrt((f32(i) + 0.5) / 9.0);
         let angle = rotation + f32(i) * 2.39996323;
         let offset = radius * vec2f(cos(angle), sin(angle));
         let tap = clamp(vec2i(floor(uv * vec2f(tile_size) + offset)), vec2i(0), tile_size - 1) + origin;
         let delta = vec2f(tap - origin) + 0.5 - uv * vec2f(tile_size);
         light_sum += select(0.0, 1.0, ndc.z + dot(gradient, delta) - bias <= textureLoad(PbrShadowMap, tap, 0));
     }
-    return light_sum / 16.0;
+    return light_sum / 9.0;
 }
 
 fn sun_visibility(world: vec3f, n: vec3f, sun_dir: vec3f, pixel: vec2f) -> f32 {
@@ -280,11 +280,15 @@ fn sun_visibility(world: vec3f, n: vec3f, sun_dir: vec3f, pixel: vec2f) -> f32 {
 // terrain elevation. It darkens cavities and ground contacts without a fake world-Y plane.
 fn ambient_visibility(world: vec3f, n: vec3f, pixel: vec2i) -> f32 {
     let size = textureDimensions(SceneDepth);
-    let offsets = array(vec2i(3, 0), vec2i(-3, 0), vec2i(0, 3), vec2i(0, -3),
-        vec2i(7, 7), vec2i(-7, 7), vec2i(7, -7), vec2i(-7, -7));
+    let rot = 2.0 * PI * fract(52.9829189 * fract(dot(vec2f(pixel), vec2f(0.06711056, 0.00583715))));
+    let c = cos(rot);
+    let s = sin(rot);
+    let base = array(vec2f(3.5, 0.0), vec2f(-3.5, 0.0), vec2f(0.0, 7.5), vec2f(0.0, -7.5));
     var occlusion = 0.0;
-    for (var i = 0u; i < 8u; i++) {
-        let q = clamp(pixel + offsets[i], vec2i(0), vec2i(size) - 1);
+    for (var i = 0u; i < 4u; i++) {
+        let b = base[i];
+        let off = vec2i(round(vec2f(b.x * c - b.y * s, b.x * s + b.y * c)));
+        let q = clamp(pixel + off, vec2i(0), vec2i(size) - 1);
         let z = textureLoad(SceneDepth, q, 0);
         if z < 1.0 {
             let delta = world_at((vec2f(q) + 0.5) / vec2f(size), z) - world;
@@ -293,7 +297,7 @@ fn ambient_visibility(world: vec3f, n: vec3f, pixel: vec2i) -> f32 {
                 (1.0 - smoothstep(0.15, 0.85, r));
         }
     }
-    return 1.0 - 0.18 * occlusion / 8.0;
+    return 1.0 - 0.18 * occlusion / 4.0;
 }
 
 fn direct_and_diffuse(m: Material, world: vec3f, v: vec3f, sun_dir: vec3f, pixel: vec2f, ao: f32) -> vec3f {
