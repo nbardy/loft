@@ -11,6 +11,7 @@ loft-builtins = { path = "../loft-builtins" }
 loft-check = { path = "../loft-check" }
 loft-ir = { path = "../loft-ir" }
 loft-parse = { path = "../loft-parse" }
+naga = { workspace = true, features = ["wgsl-out"] }
 serde = { version = "1", features = ["derive"] }
 
 [lints]

@@ -1,0 +1,894 @@
+use super::{
+    LoweredNaga, error,
+    builder::{E, FnBuilder, Local, MapStage},
+    types::{H, TypeCache, insert, resolve, vector_size},
+};
+use loft_builtins::{Builtin, PolyRule, SigRule, lookup};
+use loft_check::{Prog, check::{Argument, MAP_OPS, ParameterList, bind_arguments, struct_fields}, references::{References, fn_symbol}};
+use loft_ir::{Res, Span};
+use loft_parse::ast::*;
+use naga::{
+    AddressSpace, ArraySize, Binding, BuiltIn, EntryPoint, Expression as X, Function, FunctionResult,
+    GlobalVariable, Handle, Literal as L, MathFunction as M, RelationalFunction, ResourceBinding,
+    Scalar, ScalarKind, ShaderStage, Statement as S, StorageAccess, SwitchCase, SwitchValue,
+    SwizzleComponent, TypeInner as T, UnaryOperator, VectorSize,
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) struct ModuleLowerer<'p, 'a> {
+    pub out: LoweredNaga,
+    pub cache: TypeCache,
+    pub p: &'p Prog<'a>,
+    types: &'p [Ty],
+    functions: BTreeMap<String, Handle<Function>>,
+    active: BTreeSet<String>,
+    constants: BTreeSet<String>,
+    frame: Option<Handle<GlobalVariable>>,
+}
+
+impl<'p, 'a> ModuleLowerer<'p, 'a> {
+    pub fn new(p: &'p Prog<'a>, types: &'p [Ty]) -> Self {
+        Self {
+            out: LoweredNaga { module: naga::Module::default(), spans: Default::default() },
+            cache: TypeCache::default(), p, types, functions: BTreeMap::new(), active: BTreeSet::new(),
+            constants: BTreeSet::new(), frame: None,
+        }
+    }
+
+    fn ty(&self, e: &Expr) -> Res<&'p Ty> {
+        self.types.get(e.id as usize).ok_or_else(|| error(e.span, "expression has no checked type"))
+    }
+
+    pub fn ir_type(&mut self, ty: &Ty, at: Span) -> Res<H> {
+        self.cache.get(&mut self.out.module, self.p, ty, at)
+    }
+
+    pub fn function(&mut self, f: &FnDecl) -> Res<Handle<Function>> {
+        let owner = self.p.kinds.values().find(|k| k.queries.iter().any(|(_, q)| std::ptr::eq(q, f)));
+        let name = owner.map_or_else(|| f.name.name.clone(), |k| format!("{}#{}", k.name.name, f.name.name));
+        if let Some(&handle) = self.functions.get(&name) { return Ok(handle); }
+        if !self.active.insert(name.clone()) { return Err(error(f.name.span, "recursive shader function")); }
+        let span = self.out.spans.record(f.name.span);
+        let mut b = FnBuilder::new(fn_symbol(&name), span);
+        for param in &f.params {
+            let ty = if let Some(ty) = &param.ty {
+                let ty = resolve(self.p, ty)?;
+                if let Ty::Id(k) = ty { Ty::Row(k) } else { ty }
+            } else if let Some(k) = owner.filter(|_| param.name.name == "self") {
+                Ty::Row(k.name.name.clone())
+            } else { return Err(error(param.name.span, "shader parameter needs a checked type")); };
+            let ty = self.ir_type(&ty, param.name.span)?;
+            let value = b.argument(&param.name.name, ty, None);
+            b.bind(&param.name.name, Local::Value(value));
+        }
+        self.body(&mut b, f)?;
+        self.active.remove(&name);
+        // Calls recursively append callees before the caller, even for shared dependencies.
+        let handle = self.out.module.functions.append(b.finish(), span);
+        self.functions.insert(name, handle);
+        Ok(handle)
+    }
+
+    fn body(&mut self, b: &mut FnBuilder, f: &FnDecl) -> Res<()> {
+        if f.raw.is_some() { return Err(error(f.name.span, "raw WGSL requires the WGSL emitter")); }
+        let ret = f.ret.as_ref().map(|t| resolve(self.p, t)).transpose()?.unwrap_or(Ty::Void);
+        if ret != Ty::Void {
+            b.function.result = Some(FunctionResult { ty: self.ir_type(&ret, f.name.span)?, binding: None });
+        }
+        self.block(b, &f.body, &ret)?;
+        Ok(())
+    }
+
+    pub fn compute(&mut self, f: &FnDecl, size: Option<[u32; 3]>, args: &[(&str, L)]) -> Res<()> {
+        let at = f.name.span;
+        let workgroup_size = workgroup(f, size)?;
+        if f.ret.is_some() { return Err(error(at, "compute entry must return void")); }
+        let mut atomics: BTreeMap<&str, BTreeMap<&str, Scalar>> = BTreeMap::new();
+        for target in References::function(f).atomic_targets {
+            let ExprKind::Member(row, field) = &target.kind else { return Err(error(target.span, "expected an atomic field")); };
+            let ExprKind::Index(table, _) = &row.kind else { return Err(error(row.span, "expected an indexed table")); };
+            let ExprKind::Name(name) = &table.kind else { return Err(error(table.span, "expected a table parameter")); };
+            let ty = self.ty(target)?;
+            let scalar = if *ty == Ty::U32 { Scalar::U32 } else if *ty == Ty::I32 { Scalar::I32 }
+                else { return Err(error(target.span, format!("portable direct kernels cannot accumulate {ty} atomically"))); };
+            atomics.entry(name).or_default().insert(&field.name, scalar);
+        }
+        self.frame(at)?;
+        let span = self.out.spans.record(at);
+        let mut b = FnBuilder::new(f.name.name.clone(), span);
+        let gid_ty = insert(&mut self.out.module, T::Vector { size: VectorSize::Tri, scalar: Scalar::U32 });
+        let gid = b.argument("loft_gid", gid_ty, Some(Binding::BuiltIn(BuiltIn::GlobalInvocationId)));
+        b.bind("#global_id", Local::Value(gid));
+        let mut slots = [0; 3];
+        let mut provided = BTreeMap::new();
+        for &(name, arg) in args {
+            if provided.insert(name, arg).is_some() { return Err(error(at, format!("duplicate compute argument {name}"))); }
+        }
+        for param in &f.params {
+            let name = param.name.name.as_str();
+            let at = param.name.span;
+            let syntax = param.ty.as_ref().ok_or_else(|| error(at, "compute parameter needs a checked type"))?;
+            let ty = resolve(self.p, syntax)?;
+            let local = if let Ty::Table(row) = &ty {
+                let fields = atomics.remove(name).unwrap_or_default();
+                let (group, access) = if fields.is_empty() { (1, StorageAccess::LOAD) }
+                    else { (2, StorageAccess::LOAD | StorageAccess::STORE) };
+                let ty = self.cache.storage(&mut self.out.module, self.p, name, row, &fields, at)?;
+                let binding = slots[group as usize];
+                slots[group as usize] += 1;
+                Local::Global(self.global(name, AddressSpace::Storage { access }, group, binding, ty, at))
+            } else {
+                let value = provided.remove(name).ok_or_else(|| error(at, format!("missing compute argument {name}")))?;
+                if !matches!((&ty, value), (Ty::Bool, L::Bool(_)) | (Ty::U32 | Ty::Id(_), L::U32(_))
+                    | (Ty::I32, L::I32(_)) | (Ty::F32, L::F32(_)))
+                {
+                    return Err(error(at, format!("expected a compute argument of type {ty}")));
+                }
+                if matches!(value, L::F32(n) if !n.is_finite()) {
+                    return Err(error(at, "compute argument must be finite"));
+                }
+                Local::Value(b.literal(value))
+            };
+            b.bind(name, local);
+        }
+        if let Some((name, _)) = provided.first_key_value() { return Err(error(at, format!("unknown compute argument {name}"))); }
+        self.body(&mut b, f)?;
+        self.out.module.entry_points.push(EntryPoint {
+            name: f.name.name.clone(), stage: ShaderStage::Compute, early_depth_test: None,
+            workgroup_size, workgroup_size_overrides: None, function: b.finish(), mesh_info: None,
+            task_payload: None, incoming_ray_payload: None,
+        });
+        Ok(())
+    }
+
+    fn global(&mut self, name: &str, space: AddressSpace, group: u32, binding: u32, ty: H, at: Span) -> Handle<GlobalVariable> {
+        let span = self.out.spans.record(at);
+        self.out.module.global_variables.append(GlobalVariable {
+            name: Some(name.into()), space, binding: Some(ResourceBinding { group, binding }), ty,
+            init: None, memory_decorations: Default::default(),
+        }, span)
+    }
+
+    fn frame(&mut self, at: Span) -> Res<Handle<GlobalVariable>> {
+        if let Some(frame) = self.frame { return Ok(frame); }
+        let ty = self.cache.frame_uniform(&mut self.out.module, at)?;
+        let frame = self.global("loft_frame", AddressSpace::Uniform, 0, 0, ty, at);
+        self.frame = Some(frame);
+        Ok(frame)
+    }
+
+    fn block(&mut self, b: &mut FnBuilder, block: &Block, ret: &Ty) -> Res<bool> {
+        for stmt in &block.stmts {
+            if self.statement(b, stmt, ret)? { return Ok(true); }
+        }
+        Ok(false)
+    }
+
+    fn statement(&mut self, b: &mut FnBuilder, stmt: &Stmt, ret: &Ty) -> Res<bool> {
+        let at = match stmt {
+            Stmt::Let { name, .. } | Stmt::Map { name, .. } => name.span,
+            Stmt::Assign { target, .. } => target.span,
+            Stmt::If { cond, .. } | Stmt::Expr(cond) => cond.span,
+            Stmt::Return(_, at) | Stmt::For { span: at, .. } | Stmt::Each { span: at, .. }
+            | Stmt::Emit { span: at, .. } | Stmt::ImportTable { span: at, .. } => *at,
+        };
+        let span = self.out.spans.record(at);
+        let old = std::mem::replace(&mut b.span, span);
+        let result = self.stmt(b, stmt, ret, at);
+        b.span = old;
+        result
+    }
+
+    fn stmt(&mut self, b: &mut FnBuilder, stmt: &Stmt, ret: &Ty, at: Span) -> Res<bool> {
+        match stmt {
+            Stmt::Let { mutable, name, value, .. } => {
+                let v = self.expr(b, value, None)?;
+                let local = if *mutable {
+                    let ty = self.ir_type(self.ty(value)?, name.span)?;
+                    let var = b.var(Some(name.name.clone()), ty);
+                    let ptr = b.push_expr(X::LocalVariable(var));
+                    b.store(ptr, v);
+                    Local::Var(var)
+                } else { Local::Value(v) };
+                b.bind(&name.name, local);
+            }
+            Stmt::Assign { target, op, value } => {
+                let (ptr, physical) = self.place(b, target)?.ok_or_else(|| error(at, "expected an assignable shader location"))?;
+                let ty = self.ty(target)?;
+                let v = if let Some(op) = op {
+                    let logical = self.ir_type(ty, at)?;
+                    let old = self.read(b, ptr, physical, logical, at)?;
+                    let rhs = self.expr(b, value, Some(ty))?;
+                    b.bin(*op, old, rhs)
+                } else { self.expr(b, value, Some(ty))? };
+                let v = if *ty == Ty::Bool && self.out.module.types[physical].inner == T::Scalar(Scalar::U32) {
+                    let zero = b.literal(L::U32(0));
+                    let one = b.literal(L::U32(1));
+                    b.push_expr(X::Select { condition: v, accept: one, reject: zero })
+                } else { v };
+                b.store(ptr, v);
+            }
+            Stmt::If { cond, then, otherwise } => {
+                let condition = self.expr(b, cond, None)?;
+                b.push_block();
+                let yes = self.block(b, then, ret)?;
+                let accept = b.pop_block();
+                b.push_block();
+                let no = otherwise.as_ref().map(|o| self.block(b, o, ret)).transpose()?.unwrap_or(false);
+                let reject = b.pop_block();
+                b.push_stmt(S::If { condition, accept, reject });
+                return Ok(yes && no);
+            }
+            Stmt::For { var, lo, hi, body, .. } => {
+                let ty = self.ty(lo)?;
+                let h = self.ir_type(ty, at)?;
+                let var_handle = b.var(Some(var.name.clone()), h);
+                let ptr = b.push_expr(X::LocalVariable(var_handle));
+                let first = self.expr(b, lo, None)?;
+                b.store(ptr, first);
+                b.push_block();
+                // The upper bound is re-evaluated per iteration in the enclosing Loft scope.
+                let i = b.load(ptr);
+                let end = self.expr(b, hi, Some(ty))?;
+                let condition = b.bin(BinOp::Ge, i, end);
+                let mut accept = naga::Block::new();
+                accept.push(S::Break, b.span);
+                b.push_stmt(S::If { condition, accept, reject: naga::Block::new() });
+                b.bind(&var.name, Local::Var(var_handle));
+                self.block(b, body, ret)?;
+                let body = b.pop_block();
+                b.push_block();
+                let i = b.load(ptr);
+                let one = b.literal(if *ty == Ty::U32 { L::U32(1) } else { L::I32(1) });
+                let next = b.bin(BinOp::Add, i, one);
+                b.store(ptr, next);
+                let continuing = b.pop_block();
+                b.push_stmt(S::Loop { body, continuing, break_if: None });
+            }
+            Stmt::Return(value, _) => {
+                let value = match value {
+                    Some(e) if *self.ty(e)? == Ty::Void => { self.effect(b, e)?; None }
+                    Some(e) => Some(self.expr(b, e, Some(ret))?),
+                    None => None,
+                };
+                b.push_stmt(S::Return { value });
+                return Ok(true);
+            }
+            Stmt::Expr(e) => self.effect(b, e)?,
+            Stmt::Map { name, head, stages } => self.map(b, name, head, stages)?,
+            Stmt::Each { .. } | Stmt::Emit { .. } | Stmt::ImportTable { .. } =>
+                return Err(error(at, "stage-0 statement cannot be emitted as a shader")),
+        }
+        Ok(false)
+    }
+
+    fn effect(&mut self, b: &mut FnBuilder, e: &Expr) -> Res<()> {
+        if *self.ty(e)? != Ty::Void { self.expr(b, e, None)?; return Ok(()); }
+        let ExprKind::Call { callee, args } = &e.kind else { return Err(error(e.span, "expected a shader call")); };
+        let old = std::mem::replace(&mut b.span, self.out.spans.record(e.span));
+        self.call(b, callee, args, &Ty::Void, e.span)?;
+        b.span = old;
+        Ok(())
+    }
+
+    fn expr(&mut self, b: &mut FnBuilder, e: &Expr, expected: Option<&Ty>) -> Res<E> {
+        let checked = self.ty(e)?;
+        let ty = if *checked == Ty::AbstractInt { expected.unwrap_or(checked) } else { checked };
+        let old = std::mem::replace(&mut b.span, self.out.spans.record(e.span));
+        let result = self.value(b, e, ty);
+        b.span = old;
+        result
+    }
+
+    fn value(&mut self, b: &mut FnBuilder, e: &Expr, ty: &Ty) -> Res<E> {
+        let at = e.span;
+        match &e.kind {
+            ExprKind::Num { value, .. } => Ok(b.literal(number(ty, *value, at)?)),
+            ExprKind::Bool(v) => Ok(b.literal(L::Bool(*v))),
+            ExprKind::Name(_) | ExprKind::Member(..) | ExprKind::Index(..) => self.access(b, e, ty),
+            ExprKind::Unary(op, arg) => {
+                if *op == UnOp::Neg && matches!(ty, Ty::I32 | Ty::AbstractInt)
+                    && let ExprKind::Num { value, .. } = arg.kind
+                {
+                    return Ok(b.literal(number(ty, -value, at)?));
+                }
+                let expr = self.expr(b, arg, Some(ty))?;
+                let op = match op { UnOp::Neg => UnaryOperator::Negate, UnOp::Not => UnaryOperator::LogicalNot };
+                Ok(b.push_expr(X::Unary { op, expr }))
+            }
+            ExprKind::Binary(op, a, c) => self.binary(b, *op, a, c, ty, at),
+            ExprKind::Call { callee, args } => self.call(b, callee, args, ty, at)?
+                .ok_or_else(|| error(at, "void call used as a value")),
+            ExprKind::Ctor { args, .. } => {
+                let mut values = Vec::new();
+                for (i, a) in args.iter().enumerate() {
+                    let want = if matches!(ty, Ty::Xform(..)) && i == 1 || width(ty).is_some() { Some(&Ty::F32) } else { None };
+                    values.push(self.expr(b, &a.value, want)?);
+                }
+                if matches!(ty, Ty::Xform(..)) && let [point, angle] = values.as_slice() {
+                    return self.yaw(b, ty, *point, *angle, at);
+                }
+                let value = self.vector_or_record(b, ty, args, values, at)?;
+                Ok(if matches!(ty, Ty::Geo(Geo::Dir | Geo::Norm, _)) { b.math(M::Normalize, value, &[]) } else { value })
+            }
+            ExprKind::If { condition, then, otherwise, cases } => {
+                let selector = self.expr(b, condition, None)?;
+                let h = self.ir_type(ty, at)?;
+                let ptr = b.temp(h);
+                let stmt = if let Some(cases) = cases {
+                    self.switch(b, selector, self.ty(condition)?, cases, then, otherwise, (ptr, ty))?
+                } else {
+                    let accept = self.arm(b, then, ptr, ty)?;
+                    let reject = self.arm(b, otherwise, ptr, ty)?;
+                    S::If { condition: selector, accept, reject }
+                };
+                b.push_stmt(stmt);
+                Ok(b.load(ptr))
+            }
+            ExprKind::Unproved { body, .. } if body.body.stmts.is_empty() => self.expr(b, &body.value, Some(ty)),
+            ExprKind::Unproved { body, .. } => {
+                let h = self.ir_type(ty, at)?;
+                let ptr = b.temp(h);
+                let body = self.arm(b, body, ptr, ty)?;
+                b.push_stmt(S::Block(body));
+                Ok(b.load(ptr))
+            }
+            ExprKind::FiniteDiff { function, parameter, args } => {
+                let f = self.p.fns.get(function.name.as_str()).copied().ok_or_else(|| error(at, "unknown differentiated function"))?;
+                let param = loft_check::finite_diff_parameter(f, parameter);
+                let handle = self.function(f)?;
+                let mut args = self.operands(b, ParameterList::Function(f), args, at)?;
+                let orig = args[param];
+                let step = loft_check::FINITE_DIFF_STEP as f32;
+                let h = b.literal(L::F32(step));
+                args[param] = b.bin(BinOp::Add, orig, h);
+                let hi = b.call(handle, args.clone(), true).expect("checked finite difference");
+                args[param] = b.bin(BinOp::Sub, orig, h);
+                let lo = b.call(handle, args, true).expect("checked finite difference");
+                let diff = b.bin(BinOp::Sub, hi, lo);
+                let denom = b.literal(L::F32(2.0 * step));
+                let denom = if let Some(size) = width(ty) { b.push_expr(X::Splat { size: vector_size(size, at)?, value: denom }) } else { denom };
+                Ok(b.bin(BinOp::Div, diff, denom))
+            }
+            ExprKind::String(_) => Err(error(at, "strings are stage-0 values")),
+        }
+    }
+
+    fn arm(&mut self, b: &mut FnBuilder, arm: &ExprBlock, ptr: E, ty: &Ty) -> Res<naga::Block> {
+        b.push_block();
+        if !self.block(b, &arm.body, &Ty::Void)? {
+            let value = self.expr(b, &arm.value, Some(ty))?;
+            b.store(ptr, value);
+        }
+        Ok(b.pop_block())
+    }
+
+    fn switch(&mut self, b: &mut FnBuilder, mut selector: E, key_ty: &Ty, cases: &MatchCases,
+        first: &ExprBlock, fallback: &ExprBlock, (ptr, ty): (E, &Ty)) -> Res<S>
+    {
+        let key = selector;
+        if *key_ty == Ty::F32 { selector = b.literal(L::U32(0)); }
+        let mut out = Vec::new();
+        for (i, ((pattern, at), expr)) in cases.arms(&first.value).enumerate() {
+            let tag = i as u32 + 1;
+            let value = match key_ty {
+                Ty::F32 => {
+                    let literal = b.literal(L::F32(pattern as f32));
+                    let condition = b.bin(BinOp::Eq, key, literal);
+                    let accept = b.literal(L::U32(tag));
+                    selector = b.push_expr(X::Select { condition, accept, reject: selector });
+                    SwitchValue::U32(tag)
+                }
+                Ty::U32 => SwitchValue::U32(pattern as u32),
+                Ty::I32 | Ty::AbstractInt => SwitchValue::I32(pattern as i32),
+                Ty::Void | Ty::Bool | Ty::VecN(_) | Ty::Geo(..) | Ty::Xform(..) | Ty::Map(..) | Ty::Row(_)
+                | Ty::Struct(_) | Ty::Array(..) | Ty::Frame(_) | Ty::Bsdf | Ty::Id(_) | Ty::Table(_) | Ty::Verdict =>
+                    return Err(error(at, format!("unsupported switch selector {key_ty}"))),
+            };
+            // Build all float selector expressions in the parent block before emitting the switch.
+            let body = if i == 0 { self.arm(b, first, ptr, ty)? } else {
+                b.push_block();
+                let value = self.expr(b, expr, Some(ty))?;
+                b.store(ptr, value);
+                b.pop_block()
+            };
+            out.push(SwitchCase { value, body, fall_through: false });
+        }
+        out.push(SwitchCase { value: SwitchValue::Default, body: self.arm(b, fallback, ptr, ty)?, fall_through: false });
+        Ok(S::Switch { selector, cases: out })
+    }
+
+    fn place(&mut self, b: &mut FnBuilder, e: &Expr) -> Res<Option<(E, H)>> {
+        let pair = match &e.kind {
+            ExprKind::Name(name) => match b.lookup(name) {
+                Some(&Local::Var(h)) => (b.push_expr(X::LocalVariable(h)), b.function.local_variables[h].ty),
+                Some(&Local::Global(h)) => (b.push_expr(X::GlobalVariable(h)), self.out.module.global_variables[h].ty),
+                Some(Local::Value(_) | Local::Map(..)) | None => return Ok(None),
+            },
+            ExprKind::Member(base, member) => {
+                // A failed place probe must leave index expressions unevaluated.
+                let ty = self.ty(base)?;
+                if width(ty).is_some() { return Ok(None); }
+                let Some((ptr, base)) = self.place(b, base)? else { return Ok(None); };
+                let T::Struct { members, .. } = &self.out.module.types[base].inner else { return Ok(None); };
+                let name = if matches!(ty, Ty::Frame(_)) { frame_field(&member.name) } else { &member.name };
+                let (i, m) = members.iter().enumerate().find(|(_, m)| m.name.as_deref() == Some(name))
+                    .ok_or_else(|| error(member.span, "unknown shader member"))?;
+                (b.field(ptr, i as u32), m.ty)
+            }
+            ExprKind::Index(base, index) => {
+                if width(self.ty(base)?).is_some() { return Ok(None); }
+                let Some((ptr, base)) = self.place(b, base)? else { return Ok(None); };
+                let T::Array { base: item, .. } = self.out.module.types[base].inner else { return Ok(None); };
+                let index = self.expr(b, index, None)?;
+                (b.push_expr(X::Access { base: ptr, index }), item)
+            }
+            ExprKind::Num { .. } | ExprKind::Bool(_) | ExprKind::String(_) | ExprKind::Unary(..)
+            | ExprKind::Binary(..) | ExprKind::Ctor { .. } | ExprKind::Call { .. } | ExprKind::If { .. }
+            | ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } => return Ok(None),
+        };
+        Ok(Some(pair))
+    }
+
+    fn access(&mut self, b: &mut FnBuilder, e: &Expr, ty: &Ty) -> Res<E> {
+        if let ExprKind::Member(base, m) = &e.kind && m.name == "cell"
+            && let ExprKind::Name(n) = &base.kind && let Some(Local::Map(_, stages)) = b.lookup(n)
+            && let Some(MapStage::Mirror(cell)) = stages.iter().find(|s| matches!(s, MapStage::Mirror(_)))
+        { return Ok(*cell); }
+        if let Some((ptr, physical)) = self.place(b, e)? {
+            let logical = self.ir_type(ty, e.span)?;
+            return self.read(b, ptr, physical, logical, e.span);
+        }
+        match &e.kind {
+            ExprKind::Name(n) => self.name(b, n, ty, e.span),
+            ExprKind::Index(base, index) => {
+                let base = self.expr(b, base, None)?;
+                let index = self.expr(b, index, None)?;
+                Ok(b.push_expr(X::Access { base, index }))
+            }
+            ExprKind::Member(base, member) => {
+                let v = self.expr(b, base, None)?;
+                let ty = self.ty(base)?;
+                if width(ty).is_some() {
+                    let mut pattern = [SwizzleComponent::X; 4];
+                    let len = member.name.len();
+                    if !(1..=4).contains(&len) { return Err(error(member.span, "invalid swizzle length")); }
+                    for (lane, c) in pattern.iter_mut().zip(member.name.bytes()) {
+                        *lane = match c {
+                            b'x' | b'r' => SwizzleComponent::X, b'y' | b'g' => SwizzleComponent::Y,
+                            b'z' | b'b' => SwizzleComponent::Z, b'w' | b'a' => SwizzleComponent::W,
+                            _ => return Err(error(member.span, "invalid swizzle component")),
+                        };
+                    }
+                    return Ok(if len == 1 { b.field(v, pattern[0] as u32) }
+                        else { b.push_expr(X::Swizzle { size: vector_size(len as u8, member.span)?, vector: v, pattern }) });
+                }
+                let h = self.ir_type(ty, base.span)?;
+                let name = if matches!(ty, Ty::Frame(_)) { frame_field(&member.name) } else { &member.name };
+                let T::Struct { members, .. } = &self.out.module.types[h].inner else { return Err(error(member.span, "expected a shader record")); };
+                let i = members.iter().position(|f| f.name.as_deref() == Some(name)).ok_or_else(|| error(member.span, "unknown shader member"))?;
+                Ok(b.field(v, i as u32))
+            }
+            ExprKind::Num { .. } | ExprKind::Bool(_) | ExprKind::String(_) | ExprKind::Unary(..)
+            | ExprKind::Binary(..) | ExprKind::Ctor { .. } | ExprKind::Call { .. } | ExprKind::If { .. }
+            | ExprKind::Unproved { .. } | ExprKind::FiniteDiff { .. } => Err(error(e.span, "expected a shader access")),
+        }
+    }
+
+    fn read(&self, b: &mut FnBuilder, ptr: E, physical: H, logical: H, at: Span) -> Res<E> {
+        match (&self.out.module.types[physical].inner, &self.out.module.types[logical].inner) {
+            (T::Scalar(Scalar::U32), T::Scalar(Scalar::BOOL)) => {
+                let value = b.load(ptr);
+                let zero = b.literal(L::U32(0));
+                Ok(b.bin(BinOp::Ne, value, zero))
+            }
+            (T::Atomic(a), T::Scalar(c)) if a == c => Ok(b.load(ptr)),
+            _ if physical == logical => Ok(b.load(ptr)),
+            (T::Struct { members: src, .. }, T::Struct { members: dst, .. }) if src.len() == dst.len() => {
+                let mut components = Vec::new();
+                for (i, (src, dst)) in src.iter().zip(dst).enumerate() {
+                    let ptr = b.field(ptr, i as u32);
+                    components.push(self.read(b, ptr, src.ty, dst.ty, at)?);
+                }
+                Ok(b.push_expr(X::Compose { ty: logical, components }))
+            }
+            (T::Array { base: src, size: ArraySize::Constant(n), .. }, T::Array { base: dst, size: ArraySize::Constant(m), .. }) if n == m => {
+                let mut components = Vec::new();
+                for i in 0..n.get() {
+                    let ptr = b.field(ptr, i);
+                    components.push(self.read(b, ptr, *src, *dst, at)?);
+                }
+                Ok(b.push_expr(X::Compose { ty: logical, components }))
+            }
+            _ => Err(error(at, "storage and shader value representations differ")),
+        }
+    }
+
+    fn name(&mut self, b: &mut FnBuilder, name: &str, ty: &Ty, at: Span) -> Res<E> {
+        if let Some(&Local::Value(v) | &Local::Map(v, _)) = b.lookup(name) { return Ok(v); }
+        if name == "time" {
+            let frame = self.frame(at)?;
+            let ptr = b.push_expr(X::GlobalVariable(frame));
+            let eye = b.field(ptr, 2);
+            let time = b.field(eye, 3);
+            return Ok(b.load(time));
+        }
+        if name == "SceneWorld" { return Ok(b.literal(L::U32(0))); }
+        if let Some(i) = self.p.worlds.keys().position(|&n| n == name) { return Ok(b.literal(L::U32(i as u32 + 1))); }
+        if let Some(c) = self.p.consts.get(name).copied() {
+            if self.p.param_slot(name).is_some() { return Err(error(at, "specialize runtime parameter values before direct lowering")); }
+            if !self.constants.insert(name.into()) { return Err(error(at, "cyclic shader constant")); }
+            let locals = std::mem::take(&mut b.locals);
+            let result = self.expr(b, &c.value, Some(ty));
+            b.locals = locals;
+            self.constants.remove(name);
+            return result;
+        }
+        Err(error(at, format!("unbound shader value {name}")))
+    }
+
+    fn binary(&mut self, b: &mut FnBuilder, op: BinOp, lhs: &Expr, rhs: &Expr, ty: &Ty, at: Span) -> Res<E> {
+        let (lt, rt) = (self.ty(lhs)?, self.ty(rhs)?);
+        if matches!(lt, Ty::Map(..)) {
+            return self.map_apply(b, lhs, rhs, at);
+        }
+        if matches!(lt, Ty::Xform(..)) {
+            let left = self.expr(b, lhs, None)?;
+            let right = self.expr(b, rhs, None)?;
+            return self.transform(b, left, right, rt, ty, at);
+        }
+        let vec = width(lt).or_else(|| width(rt));
+        let expected = if vec.is_some() { Some(&Ty::F32) }
+            else { numeric(ty).or_else(|| numeric(lt)).or_else(|| numeric(rt)) };
+        let mut left = self.expr(b, lhs, expected)?;
+        if matches!(op, BinOp::And | BinOp::Or) {
+            let ptr = b.temp(self.ir_type(&Ty::Bool, at)?);
+            b.store(ptr, left);
+            b.push_block();
+            let value = self.expr(b, rhs, None)?;
+            b.store(ptr, value);
+            let branch = b.pop_block();
+            let empty = naga::Block::new();
+            let (accept, reject) = if op == BinOp::And { (branch, empty) } else { (empty, branch) };
+            b.push_stmt(S::If { condition: left, accept, reject });
+            return Ok(b.load(ptr));
+        }
+        let shift = matches!(op, BinOp::Shl | BinOp::Shr);
+        let mut right = self.expr(b, rhs, if shift { Some(&Ty::U32) } else { expected })?;
+        if shift && matches!(rt, Ty::I32) { right = cast(b, right, ScalarKind::Uint); }
+        if let Some(n) = vec {
+            let size = vector_size(n, at)?;
+            for (value, t) in [(&mut left, lt), (&mut right, rt)] {
+                if width(t).is_none() { *value = broadcast(b, *value, t, size); }
+            }
+        }
+        let value = b.bin(op, left, right);
+        if vec.is_some() && matches!(op, BinOp::Eq | BinOp::Ne) {
+            let fun = if op == BinOp::Eq { RelationalFunction::All } else { RelationalFunction::Any };
+            return Ok(b.push_expr(X::Relational { fun, argument: value }));
+        }
+        Ok(value)
+    }
+
+    fn operands(&mut self, b: &mut FnBuilder, params: ParameterList<'a>, args: &[Arg], at: Span) -> Res<Vec<E>> {
+        let (params, declarations): (_, Vec<_>) = match params {
+            ParameterList::Function(f) => (ParameterList::Function(f), f.params.iter().map(|p| p.ty.as_ref()).collect()),
+            ParameterList::Struct(fields) => (ParameterList::Struct(fields), fields.iter().map(|f| Some(&f.ty)).collect()),
+        };
+        let slots = bind_arguments(params, args, at, |i| struct_fields(self.p, self.ty(&args[i].value)?, args[i].value.span))?;
+        let expected = declarations.into_iter().map(|t| t.map(|t| resolve(self.p, t)).transpose()).collect::<Res<Vec<_>>>()?;
+        let mut by_source = vec![None; args.len()];
+        for (slot, want) in slots.iter().zip(&expected) {
+            if let Argument::Supplied(i) = *slot { by_source[i] = want.as_ref(); }
+        }
+        let values = args.iter().zip(by_source).map(|(arg, ty)| self.expr(b, &arg.value, ty)).collect::<Res<Vec<_>>>()?;
+        slots.into_iter().zip(&expected).map(|(slot, want)| match slot {
+            Argument::Supplied(i) => Ok(values[i]),
+            Argument::Spread { argument, field } => Ok(b.field(values[argument], field as u32)),
+            Argument::Default(_, e) => {
+                let locals = std::mem::take(&mut b.locals);
+                let value = self.expr(b, e, want.as_ref());
+                b.locals = locals;
+                value
+            }
+        }).collect()
+    }
+
+    fn call(&mut self, b: &mut FnBuilder, id: &Ident, args: &[Arg], ty: &Ty, at: Span) -> Res<Option<E>> {
+        if let Some(&(_, fields)) = self.p.structs.get(id.name.as_str()) {
+            let values = self.operands(b, ParameterList::Struct(fields), args, at)?;
+            return self.compose(b, ty, values, at).map(Some);
+        }
+        if let Some(f) = self.p.fns.get(id.name.as_str()).copied() {
+            if *ty == Ty::Bsdf { return Err(error(at, "use a static material lobe list to lower a BSDF")); }
+            let handle = self.function(f)?;
+            let args = self.operands(b, ParameterList::Function(f), args, at)?;
+            return Ok(b.call(handle, args, *ty != Ty::Void));
+        }
+        let name = builtin_name(&id.name);
+        match (name, args) {
+            ("global_id", [axis]) => {
+                let Some(&Local::Value(base)) = b.lookup("#global_id") else { return Err(error(at, "global_id requires a compute entry")); };
+                let index = self.expr(b, &axis.value, Some(&Ty::U32))?;
+                return Ok(Some(b.push_expr(X::Access { base, index })));
+            }
+            ("workgroup_barrier", []) => {
+                b.push_stmt(S::ControlBarrier(naga::Barrier::WORK_GROUP));
+                return Ok(None);
+            }
+            ("atomic_add", [dst, val]) => {
+                let (pointer, h) = self.place(b, &dst.value)?.ok_or_else(|| error(at, "invalid atomic destination"))?;
+                if !matches!(self.out.module.types[h].inner, T::Atomic(_)) { return Err(error(at, "expected an atomic field")); }
+                let value = self.expr(b, &val.value, Some(self.ty(&dst.value)?))?;
+                b.push_stmt(S::Atomic { pointer, fun: naga::AtomicFunction::Add, value, result: None });
+                return Ok(None);
+            }
+            ("any" | "all", [arg]) => {
+                let argument = self.expr(b, &arg.value, None)?;
+                let fun = if name == "any" { RelationalFunction::Any } else { RelationalFunction::All };
+                return Ok(Some(b.push_expr(X::Relational { fun, argument })));
+            }
+            _ => {}
+        }
+        let spec = lookup(name).ok_or_else(|| error(at, format!("unsupported shader call {name}")))?;
+        if !(usize::from(spec.min_arity)..=usize::from(spec.max_arity)).contains(&args.len()) {
+            return Err(error(at, format!("invalid arity for {name}")));
+        }
+        if spec.id == Builtin::LoftZero {
+            let h = self.ir_type(ty, at)?;
+            return Ok(Some(b.push_expr(X::ZeroValue(h))));
+        }
+        let mut a = Vec::with_capacity(args.len());
+        for arg in args {
+            let expected = match spec.sig {
+                SigRule::Poly(PolyRule::VectorConstructor(_) | PolyRule::Place) => Some(&Ty::F32),
+                SigRule::Fixed(_, _) if let ExprKind::Num { value, .. } = arg.value.kind
+                    && value > f64::from(i32::MAX) && matches!(spec.id, Builtin::U32 | Builtin::F32) =>
+                    Some(if spec.id == Builtin::U32 { &Ty::U32 } else { &Ty::F32 }),
+                SigRule::Poly(PolyRule::Componentwise | PolyRule::Mix | PolyRule::Select) =>
+                    if width(ty).is_some() { Some(&Ty::F32) } else { numeric(ty) },
+                SigRule::Fixed(shapes, _) if shapes.get(a.len()) == Some(&loft_builtins::ArgShape::Float) => Some(&Ty::F32),
+                SigRule::Fixed(..) | SigRule::Poly(_) => None,
+            };
+            let t = self.ty(&arg.value)?;
+            let mut value = self.expr(b, &arg.value, expected)?;
+            if let SigRule::Poly(PolyRule::Componentwise | PolyRule::Mix) = spec.sig
+                && let Some(n) = width(ty) && width(t).is_none()
+            {
+                value = broadcast(b, value, t, vector_size(n, at)?);
+            }
+            a.push(value);
+        }
+        let x = a.first().copied().ok_or_else(|| error(at, format!("unsupported shader builtin {name}")))?;
+        if let Some(fun) = math_builtin(spec.id) {
+            let fun = if spec.id == Builtin::Length && *self.ty(&args[0].value)? == Ty::F32 { M::Abs } else { fun };
+            return Ok(Some(if spec.id == Builtin::Abs && *ty == Ty::U32 { x } else { b.math(fun, x, &a[1..]) }));
+        }
+        let value = match (spec.id, a.as_slice()) {
+            (Builtin::Vec2 | Builtin::Vec2f | Builtin::Vec3 | Builtin::Vec3f | Builtin::Vec4 | Builtin::Vec4f
+            | Builtin::FrameAxes, _) => self.vector_or_record(b, ty, args, a, at)?,
+            (Builtin::F32, _) => cast(b, x, ScalarKind::Float),
+            (Builtin::I32, _) => cast(b, x, ScalarKind::Sint),
+            (Builtin::U32, _) => cast(b, x, ScalarKind::Uint),
+            (Builtin::Coords | Builtin::LoftVec, _) => x,
+            (Builtin::Select | Builtin::Conditional, _) => {
+                if width(ty).is_some() || matches!(ty, Ty::Bool | Ty::U32 | Ty::I32 | Ty::AbstractInt | Ty::F32 | Ty::Id(_)) {
+                    b.push_expr(X::Select { condition: a[2], accept: a[1], reject: x })
+                } else {
+                    let ptr = b.temp(self.ir_type(ty, at)?);
+                    b.store(ptr, x);
+                    b.push_block();
+                    b.store(ptr, a[1]);
+                    let accept = b.pop_block();
+                    b.push_stmt(S::If { condition: a[2], accept, reject: naga::Block::new() });
+                    b.load(ptr)
+                }
+            }
+            (Builtin::Place, _) => {
+                let angle = a.get(1).copied().unwrap_or_else(|| b.literal(L::F32(0.0)));
+                self.yaw(b, ty, x, angle, at)?
+            }
+            (Builtin::Inv, _) => {
+                let r = b.field(x, 0);
+                let r = b.math(M::Transpose, r, &[]);
+                let t = b.field(x, 1);
+                let t = b.bin(BinOp::Mul, r, t);
+                let t = neg(b, t);
+                self.compose(b, ty, vec![r, t], at)?
+            }
+            _ => return Err(error(at, format!("unsupported shader builtin {name}"))),
+        };
+        Ok(Some(value))
+    }
+
+    fn vector_or_record(&mut self, b: &mut FnBuilder, ty: &Ty, args: &[Arg], components: Vec<E>, at: Span) -> Res<E> {
+        if let (Some(n), [arg], [value]) = (width(ty), args, components.as_slice()) {
+            if width(self.ty(&arg.value)?).is_some() { return Ok(*value); }
+            return Ok(b.push_expr(X::Splat { size: vector_size(n, at)?, value: *value }));
+        }
+        self.compose(b, ty, components, at)
+    }
+
+    fn compose(&mut self, b: &mut FnBuilder, ty: &Ty, components: Vec<E>, at: Span) -> Res<E> {
+        let ty = self.ir_type(ty, at)?;
+        Ok(b.push_expr(X::Compose { ty, components }))
+    }
+
+    fn yaw(&mut self, b: &mut FnBuilder, ty: &Ty, point: E, angle: E, at: Span) -> Res<E> {
+        let s = b.math(M::Sin, angle, &[]);
+        let c = b.math(M::Cos, angle, &[]);
+        let ns = neg(b, s);
+        let zero = b.literal(L::F32(0.0));
+        let one = b.literal(L::F32(1.0));
+        let mut cols = Vec::new();
+        for col in [[c, zero, ns], [zero, one, zero], [s, zero, c]] {
+            cols.push(self.compose(b, &Ty::VecN(3), col.to_vec(), at)?);
+        }
+        let matrix = insert(&mut self.out.module, T::Matrix {
+            columns: VectorSize::Tri, rows: VectorSize::Tri, scalar: Scalar::F32,
+        });
+        let r = b.push_expr(X::Compose { ty: matrix, components: cols });
+        self.compose(b, ty, vec![r, point], at)
+    }
+
+    fn transform(&mut self, b: &mut FnBuilder, a: E, c: E, rt: &Ty, ty: &Ty, at: Span) -> Res<E> {
+        let r = b.field(a, 0);
+        if matches!(rt, Ty::Xform(..)) {
+            let cr = b.field(c, 0);
+            let rot = b.bin(BinOp::Mul, r, cr);
+            let ct = b.field(c, 1);
+            let ct = b.bin(BinOp::Mul, r, ct);
+            let t = b.field(a, 1);
+            let t = b.bin(BinOp::Add, ct, t);
+            return self.compose(b, ty, vec![rot, t], at);
+        }
+        let value = b.bin(BinOp::Mul, r, c);
+        if matches!(rt, Ty::Geo(Geo::Pt, _)) {
+            let t = b.field(a, 1);
+            return Ok(b.bin(BinOp::Add, value, t));
+        }
+        Ok(value)
+    }
+
+    fn map(&mut self, b: &mut FnBuilder, name: &Ident, head: &Expr, stages: &[(Ident, Vec<Expr>)]) -> Res<()> {
+        let mut ops: Vec<(&Ident, &[Expr])> = Vec::new();
+        let point = if let ExprKind::Call { callee, args } = &head.kind && MAP_OPS.contains(&callee.name.as_str()) {
+            let [point] = args.as_slice() else { return Err(error(head.span, "a map head takes one point")); };
+            ops.push((callee, &[]));
+            &point.value
+        } else { head };
+        ops.extend(stages.iter().map(|(id, args)| (id, args.as_slice())));
+        let mut point = self.expr(b, point, None)?;
+        let mut lowered = Vec::new();
+        for (id, args) in ops {
+            let stage = match (id.name.as_str(), args) {
+                ("mirror_x", []) => {
+                    let x = b.field(point, 0);
+                    let zero = b.literal(L::F32(0.0));
+                    let condition = b.bin(BinOp::Ge, x, zero);
+                    let accept = b.literal(L::F32(1.0));
+                    let reject = b.literal(L::F32(-1.0));
+                    let cell = b.push_expr(X::Select { condition, accept, reject });
+                    let x = b.math(M::Abs, x, &[]);
+                    let y = b.field(point, 1);
+                    let z = b.field(point, 2);
+                    point = self.compose(b, &Ty::VecN(3), vec![x, y, z], id.span)?;
+                    lowered.push(MapStage::Mirror(cell));
+                    continue;
+                }
+                ("translate", [v]) => MapStage::Translate(self.expr(b, v, None)?),
+                (axis @ ("rot_x" | "rot_y" | "rot_z"), [angle]) => {
+                    let axis = ["rot_x", "rot_y", "rot_z"].iter().position(|&op| op == axis).expect("known rotation");
+                    MapStage::Rotate(axis, self.expr(b, angle, Some(&Ty::F32))?)
+                }
+                _ => return Err(error(id.span, "unknown map stage or invalid operands")),
+            };
+            point = self.map_stage(b, stage, point, true, false, id.span)?;
+            lowered.push(stage);
+        }
+        b.bind(&name.name, Local::Map(point, lowered));
+        Ok(())
+    }
+
+    fn map_apply(&mut self, b: &mut FnBuilder, map: &Expr, value: &Expr, at: Span) -> Res<E> {
+        let ExprKind::Member(base, member) = &map.kind else { return Err(error(at, "expected a map transform")); };
+        let ExprKind::Name(name) = &base.kind else { return Err(error(at, "expected a map name")); };
+        let Some(Local::Map(_, stages)) = b.lookup(name) else { return Err(error(at, "map is out of scope")); };
+        let inverse = member.name == "to_parent";
+        let stages: Vec<_> = if inverse { stages.iter().rev().copied().collect() } else { stages.clone() };
+        let point = matches!(self.ty(value)?, Ty::Geo(Geo::Pt, _));
+        let mut value = self.expr(b, value, None)?;
+        for stage in stages { value = self.map_stage(b, stage, value, point, inverse, at)?; }
+        Ok(value)
+    }
+
+    fn map_stage(&mut self, b: &mut FnBuilder, stage: MapStage, value: E, point: bool, inverse: bool, at: Span) -> Res<E> {
+        match stage {
+            MapStage::Translate(t) if point => Ok(b.bin(if inverse { BinOp::Sub } else { BinOp::Add }, value, t)),
+            MapStage::Translate(_) => Ok(value),
+            MapStage::Mirror(cell) => {
+                let one = b.literal(L::F32(1.0));
+                let scale = self.compose(b, &Ty::VecN(3), vec![cell, one, one], at)?;
+                Ok(b.bin(BinOp::Mul, value, scale))
+            }
+            MapStage::Rotate(axis, angle) => {
+                let angle = if inverse { neg(b, angle) } else { angle };
+                let s = b.math(M::Sin, angle, &[]);
+                let c = b.math(M::Cos, angle, &[]);
+                let mut lanes = [0, 1, 2].map(|i| b.field(value, i));
+                let [i, j] = [[1, 2], [0, 2], [0, 1]][axis];
+                let ci = b.bin(BinOp::Mul, c, lanes[i]);
+                let sj = b.bin(BinOp::Mul, s, lanes[j]);
+                let cj = b.bin(BinOp::Mul, c, lanes[j]);
+                let si = b.bin(BinOp::Mul, s, lanes[i]);
+                lanes[i] = b.bin(BinOp::Add, ci, sj);
+                lanes[j] = b.bin(BinOp::Sub, cj, si);
+                self.compose(b, &Ty::VecN(3), lanes.to_vec(), at)
+            }
+        }
+    }
+}
+
+fn workgroup(f: &FnDecl, supplied: Option<[u32; 3]>) -> Res<[u32; 3]> {
+    let at = f.name.span;
+    let mut attrs = f.attrs.iter().filter(|a| a.name.name == "compute");
+    let size = if let Some(attr) = attrs.next() {
+        let [x, y, z] = attr.args.as_slice() else { return Err(error(attr.name.span, "expected @compute(x, y, z)")); };
+        let mut size = [0; 3];
+        for (n, axis) in size.iter_mut().zip([x, y, z]) {
+            if let ExprKind::Num { value, float: false, suffix: NumSuffix::None, .. } = axis.kind { *n = value as u32; }
+            else { return Err(error(axis.span, "workgroup size must be an integer literal")); }
+        }
+        if attrs.next().is_some() || supplied.is_some_and(|s| s != size) { return Err(error(at, "conflicting workgroup sizes")); }
+        size
+    } else { supplied.ok_or_else(|| error(at, "compute entry needs a workgroup size"))? };
+    if size.contains(&0) || size[0] > 256 || size[1] > 256 || size[2] > 64 || size.into_iter().product::<u32>() > 256 {
+        return Err(error(at, "workgroup size exceeds portable limits"));
+    }
+    Ok(size)
+}
+
+fn width(ty: &Ty) -> Option<u8> {
+    if let Ty::VecN(n) = ty { Some(*n) } else if matches!(ty, Ty::Geo(..)) { Some(3) } else { None }
+}
+
+fn numeric(ty: &Ty) -> Option<&Ty> {
+    matches!(ty, Ty::U32 | Ty::I32 | Ty::F32).then_some(ty)
+}
+
+fn number(ty: &Ty, n: f64, at: Span) -> Res<L> {
+    let valid = match (ty, n) {
+        (Ty::F32, n) if (n as f32).is_finite() => L::F32(n as f32),
+        (Ty::U32 | Ty::Id(_), n) if (0.0..=f64::from(u32::MAX)).contains(&n) => L::U32(n as u32),
+        (Ty::I32 | Ty::AbstractInt, n) if (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&n) => L::I32(n as i32),
+        _ => return Err(error(at, format!("numeric literal cannot be represented as {ty}"))),
+    };
+    Ok(valid)
+}
+
+fn neg(b: &mut FnBuilder, expr: E) -> E { b.push_expr(X::Unary { op: UnaryOperator::Negate, expr }) }
+
+fn cast(b: &mut FnBuilder, expr: E, kind: ScalarKind) -> E { b.push_expr(X::As { expr, kind, convert: Some(4) }) }
+
+fn broadcast(b: &mut FnBuilder, value: E, ty: &Ty, size: VectorSize) -> E {
+    let value = if matches!(ty, Ty::I32 | Ty::U32) { cast(b, value, ScalarKind::Float) } else { value };
+    b.push_expr(X::Splat { size, value })
+}
+
+fn math_builtin(b: Builtin) -> Option<M> {
+    use Builtin::*;
+    Some(match b {
+        Abs => M::Abs, Acos => M::Acos, Asin => M::Asin, Atan => M::Atan, Atan2 => M::Atan2,
+        Clamp => M::Clamp, Cos => M::Cos, Exp => M::Exp, Exp2 => M::Exp2, Floor => M::Floor, Fma => M::Fma,
+        Fract => M::Fract, Log => M::Log, Log2 => M::Log2, Max => M::Max, Min => M::Min, Pow => M::Pow,
+        Round => M::Round, Saturate => M::Saturate, Sign => M::Sign, Sin => M::Sin, Smoothstep => M::SmoothStep,
+        Sqrt => M::Sqrt, Step => M::Step, Tan => M::Tan, Mix => M::Mix, Length => M::Length,
+        Distance | Dist => M::Distance, Dot => M::Dot, Cross => M::Cross, Normalize | Dir => M::Normalize,
+        Dot4I8 => M::Dot4I8Packed, Dot4U8 => M::Dot4U8Packed,
+        Select | Conditional | F32 | I32 | U32 | Vec2 | Vec2f | Vec3 | Vec3f | Vec4 | Vec4f | Coords
+        | LoftVec | LoftZero | Place | Inv | FrameAxes | Smootherstep | DSmoothstep | DSmootherstep
+        | Sample | SampleLod | SampleC2 | DSample | HasSky | SkyZenith | SkyHorizon | SunColor | Held | Missed
+        | Unknown | EvalBsdf | MixBsdf | GgxEnergy | UnpackBf16x2 | PackBf16x2 | UnpackU4Lo | UnpackU4Hi
+        | UnpackI4Lo | UnpackI4Hi | UnpackU2 | UnpackFp8E4m3 | UnpackFp8E5m2 => return None,
+    })
+}
