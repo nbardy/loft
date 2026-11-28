@@ -12,12 +12,7 @@ pub fn reflect(
 ) -> Result<BTreeMap<(u32, u32), Entry>> {
     let mut entries = BTreeMap::new();
     for (handle, var) in ir.global_variables.iter() {
-        let Some(binding) = var.binding.as_ref() else {
-            continue;
-        };
-        if usage[handle].is_empty() {
-            continue;
-        }
+        let Some(binding) = var.binding.as_ref().filter(|_| !usage[handle].is_empty()) else { continue };
         let address = (binding.group, binding.binding);
         let mut entry = match var.space {
             AddressSpace::Uniform => slot(binding.binding, wgpu::BufferBindingType::Uniform),
@@ -54,27 +49,23 @@ pub fn reflect(
                             _ => return Err(RunnerError::AbiMismatch),
                         };
                         match class {
-                            ImageClass::Sampled { kind, multi } => {
-                                let sample_type = match kind {
-                                    naga::ScalarKind::Float => wgpu::TextureSampleType::Float {
-                                        filterable: usage.sampling_set.iter().any(|s| s.image == handle),
-                                    },
-                                    naga::ScalarKind::Sint => wgpu::TextureSampleType::Sint,
-                                    naga::ScalarKind::Uint => wgpu::TextureSampleType::Uint,
-                                    naga::ScalarKind::Bool | naga::ScalarKind::AbstractInt | naga::ScalarKind::AbstractFloat =>
-                                        return Err(RunnerError::AbiMismatch),
+                            ImageClass::Sampled { multi, .. } | ImageClass::Depth { multi } => {
+                                use wgpu::TextureSampleType as T;
+                                let sample_type = if let ImageClass::Sampled { kind, .. } = class {
+                                    match kind {
+                                        naga::ScalarKind::Float => T::Float {
+                                            filterable: usage.sampling_set.iter().any(|s| s.image == handle),
+                                        },
+                                        naga::ScalarKind::Sint => T::Sint,
+                                        naga::ScalarKind::Uint => T::Uint,
+                                        naga::ScalarKind::Bool | naga::ScalarKind::AbstractInt | naga::ScalarKind::AbstractFloat =>
+                                            return Err(RunnerError::AbiMismatch),
+                                    }
+                                } else {
+                                    T::Depth
                                 };
-                                Binding::Texture {
-                                    sample_type,
-                                    view_dimension,
-                                    multisampled: multi,
-                                }
+                                Binding::Texture { sample_type, view_dimension, multisampled: multi }
                             }
-                            ImageClass::Depth { multi } => Binding::Texture {
-                                sample_type: wgpu::TextureSampleType::Depth,
-                                view_dimension,
-                                multisampled: multi,
-                            },
                             ImageClass::Storage { format, access } => Binding::StorageTexture {
                                 access: if access.contains(StorageAccess::ATOMIC) {
                                     wgpu::StorageTextureAccess::Atomic
@@ -113,18 +104,9 @@ pub fn reflect(
         use wgpu::BufferBindingType::{Storage, Uniform};
         let access = match entry.ty {
             Binding::Buffer { ty: Uniform, .. } if address == (0, 0) => None,
-            Binding::Buffer {
-                ty: Storage { read_only: true },
-                ..
-            } if matches!(address, (0, 1 | 2)) => None,
-            Binding::Buffer {
-                ty: Storage { read_only: true },
-                ..
-            } => Some(ReadStorage),
-            Binding::Buffer {
-                ty: Storage { read_only: false },
-                ..
-            } => Some(ReadWriteStorage),
+            Binding::Buffer { ty: Storage { read_only: true }, .. } if matches!(address, (0, 1 | 2)) => None,
+            Binding::Buffer { ty: Storage { read_only: true }, .. } => Some(ReadStorage),
+            Binding::Buffer { ty: Storage { read_only: false }, .. } => Some(ReadWriteStorage),
             Binding::Texture { .. } if entry.count.is_some() => Some(BindlessTexArray),
             Binding::Texture { .. } => Some(SampledTex),
             Binding::StorageTexture { .. } => Some(StorageTex),
@@ -132,11 +114,8 @@ pub fn reflect(
             Binding::AccelerationStructure { .. } => Some(AccelerationStructure),
             Binding::Buffer { ty: Uniform, .. } | Binding::ExternalTexture => return Err(RunnerError::AbiMismatch),
         };
-        if let Some(access) = access
-            && !pass
-                .bindings
-                .iter()
-                .any(|s| (u32::from(s.group), s.slot) == address && s.access == access)
+        if let Some(access) = access && !pass.bindings.iter()
+            .any(|s| (u32::from(s.group), s.slot) == address && s.access == access)
         {
             return Err(RunnerError::AbiMismatch);
         }

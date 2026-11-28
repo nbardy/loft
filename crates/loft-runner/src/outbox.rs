@@ -22,14 +22,10 @@ pub struct Outbox {
 impl Outbox {
     pub fn new(device: &wgpu::Device, size: u64) -> Result<Self> {
         capacity(size)?;
+        use wgpu::BufferUsages as U;
         Ok(Self {
             slots: std::array::from_fn(|_| Slot {
-                buffer: device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("event staging"),
-                    size,
-                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                    mapped_at_creation: false,
-                }),
+                buffer: crate::storage::buffer(device, Some("event staging"), size, U::COPY_DST | U::MAP_READ),
                 pending: None,
             }),
             ready: VecDeque::new(),
@@ -72,18 +68,13 @@ impl Outbox {
         let done: Completion = Arc::new(Mutex::new(None));
         slot.pending = Some((frame, Arc::clone(&done)));
         enc.map_buffer_on_submit(&slot.buffer, wgpu::MapMode::Read, .., move |status| {
-            let result = status
-                .as_ref()
-                .map_err(|_| RunnerError::Unsupported("outbox mapping failed"))
-                .and_then(|()| {
-                    let bytes = copy
-                        .get_mapped_range(..)
-                        .map_err(|_| RunnerError::Unsupported("outbox mapping failed"))?;
-                    Ok(decode(&bytes, frame)?)
-                });
-            if status.is_ok() {
+            let result = status.map_err(|_| RunnerError::Unsupported("outbox mapping failed")).and_then(|()| {
+                let result = copy.get_mapped_range(..)
+                    .map_err(|_| RunnerError::Unsupported("outbox mapping failed"))
+                    .and_then(|bytes| Ok(decode(&bytes, frame)?));
                 copy.unmap();
-            }
+                result
+            });
             *done.lock().unwrap() = Some(result);
         });
         self.frame += 1;
@@ -96,22 +87,16 @@ impl Outbox {
         if self.ready.front().is_some_and(|(frame, _)| *frame <= eligible) {
             return self.ready.pop_front().unwrap().1;
         }
-        let pending = self
-            .slots
-            .iter_mut()
-            .filter_map(|s| {
-                let (frame, _) = s.pending.as_ref()?;
-                (*frame <= eligible).then_some((*frame, s))
-            })
-            .min_by_key(|(f, _)| *f);
-        if let Some((_, slot)) = pending {
-            let (_, done) = slot.pending.as_ref().unwrap();
-            let completed = done.lock().unwrap().take();
-            if let Some(events) = completed {
-                slot.pending = None;
-                return events;
-            }
+        let pending = self.slots.iter_mut().filter_map(|slot| {
+            let (frame, _) = slot.pending.as_ref()?;
+            (*frame <= eligible).then_some((*frame, slot))
+        }).min_by_key(|(frame, _)| *frame);
+        let Some((_, slot)) = pending else { return Ok((vec![], 0)); };
+        let (_, done) = slot.pending.as_ref().expect("selected pending slot");
+        let result = done.lock().unwrap().take();
+        if result.is_some() {
+            slot.pending = None;
         }
-        Ok((vec![], 0))
+        result.unwrap_or_else(|| Ok((vec![], 0)))
     }
 }

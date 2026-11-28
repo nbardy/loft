@@ -28,19 +28,23 @@ impl Render {
                 })
         }) { return Ok(()); }
         let sources = self.spec.draws.iter().map(|draw| {
-            let args = tables[&draw.decl.args].bytes()?;
+            use command::DrawSource;
+            let table = &tables[&draw.decl.args];
+            let args = table.bytes()?;
             let offset = u64::from(draw.decl.offset_bytes);
-            let (source, size) = match draw.index {
-                Some((id, format)) => {
-                    let indices = tables[&id].bytes()?;
-                    if !indices.usage().contains(BufferUsages::INDEX) { return Err(RunnerError::AbiMismatch); }
-                    (command::DrawSource::Indexed { args, offset, indices, format }, 20)
-                }
-                None => (command::DrawSource::Indirect { args, offset }, 16),
+            let (source, size, index_size) = if let Some((id, format)) = draw.index {
+                let table = &tables[&id];
+                let indices = table.bytes()?;
+                let index_size = interop::logical_size(&table.decl);
+                interop::check_buffer(indices.size(), indices.usage(), index_size, BufferUsages::INDEX)?;
+                // Bind only the table's packed index words, even if an external buffer has padding.
+                (DrawSource::Indexed { args, offset, indices, format }, size_of::<util::DrawIndexedIndirectArgs>(), Some(index_size))
+            } else {
+                (DrawSource::Indirect { args, offset }, size_of::<util::DrawIndirectArgs>(), None)
             };
             if !args.usage().contains(BufferUsages::INDIRECT) { return Err(RunnerError::AbiMismatch); }
-            if offset + size > interop::logical_size(&tables[&draw.decl.args].decl).min(args.size()) { return Err(RunnerError::Capacity); }
-            Ok((source, vertex_buffer(draw, tables)?))
+            if offset + size as u64 > interop::logical_size(&table.decl).min(args.size()) { return Err(RunnerError::Capacity); }
+            Ok((source, vertex_buffer(draw, tables)?, index_size))
         }).collect::<super::Result<Vec<_>>>()?;
         let pipelines = match self.cached.take() {
             Some((old, pipelines, _, _)) if old == canvas => pipelines,
@@ -50,11 +54,11 @@ impl Render {
             }).collect(),
         };
         let formats: Vec<_> = canvas.colors.iter().copied().map(Some).collect();
-        let fixed = std::iter::once(fixed).chain(groups.iter().map(Group::bound)).collect::<Vec<_>>();
-        let draws = sources.into_iter().zip(&pipelines).map(|((source, vertex), pipeline)| command::Draw {
-            pipeline, groups: vec![], source, vertex,
+        let fixed = encode::bound_groups(fixed, groups).collect::<Vec<_>>();
+        let draws = sources.into_iter().zip(&pipelines).map(|((source, vertex, size), pipeline)| {
+            (command::Draw { pipeline, groups: Vec::new(), source, vertex }, size)
         });
-        let raster = command::Raster::prepare(device, &RenderBundleEncoderDescriptor {
+        let raster = command::Raster::prepare_sized(device, &RenderBundleEncoderDescriptor {
             color_formats: &formats, depth_stencil: canvas.depth_layout(), sample_count: canvas.samples, ..Default::default()
         }, &fixed, draws);
         self.cached = Some((canvas, pipelines, epoch, raster));
@@ -77,12 +81,12 @@ impl Render {
             if side == 0 || size.contains(&0) { return Err(RunnerError::Capacity); }
             let args = &tables[&draw.decl.args];
             let count = u64::from(size[0].div_ceil(side)) * u64::from(size[1].div_ceil(side));
-            if draw.decl.offset_bytes != 0 || count > interop::logical_size(&args.decl).min(args.bytes()?.size()) / 16 {
+            if draw.decl.offset_bytes != 0 || count > interop::logical_size(&args.decl).min(args.bytes()?.size()) / size_of::<util::DrawIndirectArgs>() as u64 {
                 return Err(RunnerError::Capacity);
             }
             let raster = command::Raster::Scissored {
                 pipeline: pipelines[0].clone(),
-                groups: std::iter::once(fixed).chain(groups.iter().map(Group::bound)).cloned().collect(),
+                groups: encode::bound_groups(fixed, groups).cloned().collect(),
                 vertex: vertex_buffer(draw, tables)?.cloned(),
                 args: args.bytes()?.clone(), size, side,
             };
@@ -96,7 +100,7 @@ fn vertex_buffer<'a>(draw: &schedule::Draw, tables: &'a BTreeMap<TableId, Table>
     if draw.vertex_layout.is_none() { return Ok(None); }
     let id = draw.decl.vertex.ok_or(RunnerError::AbiMismatch)?;
     let buffer = tables[&id].bytes()?;
-    if !buffer.usage().contains(BufferUsages::VERTEX) { return Err(RunnerError::AbiMismatch); }
+    interop::check_buffer(buffer.size(), buffer.usage(), interop::logical_size(&tables[&id].decl), BufferUsages::VERTEX)?;
     Ok(Some(buffer))
 }
 

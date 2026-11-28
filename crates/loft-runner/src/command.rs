@@ -84,12 +84,19 @@ impl Raster {
         device: &Device, desc: &RenderBundleEncoderDescriptor<'_>, fixed: &[&BindGroup],
         draws: impl IntoIterator<Item = Draw<'a>>,
     ) -> Self {
+        Self::prepare_sized(device, desc, fixed, draws.into_iter().map(|draw| (draw, None)))
+    }
+
+    pub(crate) fn prepare_sized<'a>(
+        device: &Device, desc: &RenderBundleEncoderDescriptor<'_>, fixed: &[&BindGroup],
+        draws: impl IntoIterator<Item = (Draw<'a>, Option<u64>)>,
+    ) -> Self {
         let mut enc = device.create_render_bundle_encoder(desc);
         for (i, group) in fixed.iter().enumerate() {
             enc.set_bind_group(i as u32, *group, &[]);
         }
         let mut count = 0;
-        for draw in draws {
+        for (draw, index_size) in draws {
             enc.set_pipeline(draw.pipeline);
             if let Some(vertex) = draw.vertex {
                 enc.set_vertex_buffer(0, vertex.slice(..));
@@ -101,7 +108,8 @@ impl Raster {
                 DrawSource::Direct { vertices, instances } => enc.draw(vertices, instances),
                 DrawSource::Indirect { args, offset } => enc.draw_indirect(args, offset),
                 DrawSource::Indexed { args, offset, indices, format } => {
-                    enc.set_index_buffer(indices.slice(..), format);
+                    let slice = index_size.map_or_else(|| indices.slice(..), |size| indices.slice(..size));
+                    enc.set_index_buffer(slice, format);
                     enc.draw_indexed_indirect(args, offset);
                 }
             }
@@ -150,11 +158,7 @@ impl Pass {
     pub fn record(&self, encoder: &mut CommandEncoder, stamps: Option<Stamps<'_>>) -> u32 {
         match self {
             Self::Compute(kernels) => record_compute(encoder, kernels, stamps),
-            Self::Render { colors, depth, rasters } => {
-                record_render(encoder, colors, depth.as_ref(), rasters, stamps);
-                rasters.iter().map(|r| match r { Raster::Bundle { draws, .. } => *draws,
-                    Raster::Scissored { size, side, .. } => size[0].div_ceil(*side) * size[1].div_ceil(*side) }).sum()
-            }
+            Self::Render { colors, depth, rasters } => record_render(encoder, colors, depth.as_ref(), rasters, stamps),
         }
     }
 }
@@ -178,7 +182,7 @@ fn record_compute(enc: &mut CommandEncoder, kernels: &[Dispatch], stamps: Option
 }
 
 fn record_render(enc: &mut CommandEncoder, colors: &[Color], depth: Option<&Depth>,
-                 rasters: &[Raster], stamps: Option<Stamps<'_>>) {
+                 rasters: &[Raster], stamps: Option<Stamps<'_>>) -> u32 {
     let colors: Vec<_> = colors.iter().map(|c| Some(RenderPassColorAttachment {
         view: &c.view, ops: c.ops, resolve_target: None, depth_slice: None,
     })).collect();
@@ -191,11 +195,13 @@ fn record_render(enc: &mut CommandEncoder, colors: &[Color], depth: Option<&Dept
     let mut pass = enc.begin_render_pass(&RenderPassDescriptor {
         color_attachments: &colors, depth_stencil_attachment, timestamp_writes, ..Default::default()
     });
+    let mut commands = 0;
     for run in rasters.chunk_by(|a,b| matches!((a,b), (Raster::Bundle { .. }, Raster::Bundle { .. }))) {
         match &run[0] {
-            Raster::Bundle { .. } => pass.execute_bundles(run.iter().filter_map(|r| match r {
-                Raster::Bundle { bundle, .. } => Some(bundle),
-                Raster::Scissored { .. } => None,
+            Raster::Bundle { .. } => pass.execute_bundles(run.iter().filter_map(|r| {
+                let Raster::Bundle { bundle, draws } = r else { return None; };
+                commands += *draws;
+                Some(bundle)
             })),
             Raster::Scissored { pipeline, groups, vertex, args, size, side } => {
                 pass.set_pipeline(pipeline);
@@ -210,7 +216,8 @@ fn record_render(enc: &mut CommandEncoder, colors: &[Color], depth: Option<&Dept
                     for x in (0..size[0]).step_by(*side as usize) {
                         pass.set_scissor_rect(x, y, (*side).min(size[0] - x), (*side).min(size[1] - y));
                         pass.draw_indirect(args, offset);
-                        offset += 16;
+                        offset += size_of::<util::DrawIndirectArgs>() as u64;
+                        commands += 1;
                     }
                 }
                 // Later draws inherit the scissor, including a following cached bundle.
@@ -218,6 +225,7 @@ fn record_render(enc: &mut CommandEncoder, colors: &[Color], depth: Option<&Dept
             }
         }
     }
+    commands
 }
 
 #[derive(Clone, PartialEq, Eq)]

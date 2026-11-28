@@ -26,7 +26,6 @@ pub fn allocations_with_execution<'a>(
     let mut samplers: BTreeMap<_, _> = exec.samplers.iter().map(|spec| (spec.table, *spec)).collect();
     if samplers.len() != exec.samplers.len() { return Err(RunnerError::AbiMismatch); }
     let mut seen = BTreeSet::new();
-    let mut buffers = BTreeSet::new();
     let mut out = Vec::new();
     for t in b.tables.iter().filter(|t| t.id != execution::DESCRIPTOR) {
         let role = roles.role(t.id);
@@ -46,9 +45,6 @@ pub fn allocations_with_execution<'a>(
         {
             return Err(RunnerError::AbiMismatch);
         }
-        if matches!(role, Role::Buffer) {
-            buffers.insert(t.id);
-        }
         let alloc = match role {
             Role::Buffer if t.lifetime == TableLifetime::External => Allocation::ExternalBuffer,
             Role::Buffer => Allocation::Buffer(bounds(t, t.capacity, limits)?),
@@ -60,7 +56,7 @@ pub fn allocations_with_execution<'a>(
         };
         out.push((t, active, alloc));
     }
-    if b.rows.values().any(|id| !buffers.contains(id)) {
+    if b.rows.values().any(|id| !seen.contains(id) || !matches!(roles.role(*id), Role::Buffer)) {
         return Err(RunnerError::UnknownResource);
     }
     if !samplers.is_empty() { return Err(RunnerError::AbiMismatch); }
@@ -150,13 +146,12 @@ pub fn preserve_capacity(next: &mut TableDecl, current: &TableDecl) -> Result<()
     Ok(())
 }
 
+pub(crate) fn buffer(d: &wgpu::Device, label: Option<&str>, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
+    d.create_buffer(&wgpu::BufferDescriptor { label, size, usage, mapped_at_creation: false })
+}
+
 pub(crate) fn allocate(d: &wgpu::Device, size: u64, usage: wgpu::BufferUsages) -> Arc<wgpu::Buffer> {
-    Arc::new(d.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: size.max(4),
-        usage,
-        mapped_at_creation: false,
-    }))
+    Arc::new(buffer(d, None, size.max(4), usage))
 }
 
 pub fn create(d: &wgpu::Device, q: &wgpu::Queue, t: &TableDecl, alloc: Allocation, usage: wgpu::BufferUsages, comparison: bool) -> Result<Resource> {
