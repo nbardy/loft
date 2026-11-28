@@ -1,7 +1,9 @@
+use stdlib::sculpt::brushes::{BrushStrokeUniform}
+
 # Sparse 8x8x8 brick volume primitives for Lipschitz-certified hybrid sculpting (Track 3).
 # A SculptField stores signed residual displacements `delta` in local object space and pairs
 # each 8x8x8 brick with a GPU-certified gradient bound `lip_bound >= max ||grad(delta)||`
-# (computed by `stdlib/sculpt/lipschitz_cert.wgsl`) so sphere tracing remains 100% sound.
+# (computed by `lipschitz_cert.wgsl`) for steps inside the certified brick.
 
 pub const BRICK_DIM: u = 8
 pub const BRICK_VOXELS: u = 512
@@ -11,7 +13,7 @@ pub const BRICK_FLAG_DIRTY: u = 2
 # Sparse 8x8x8 brick descriptor (32-byte GPU storage row matching `lipschitz_cert.wgsl`).
 # `origin` is the minimum corner of voxel (0, 0, 0) in local sculpt space.
 # `voxel_size` is the uniform cell edge length in metres (> 0).
-# `lip_bound` is the certified Lipschitz upper bound L_brick = max ||grad(delta)||.
+# `lip_bound` is the certified Lipschitz upper bound L_brick >= max ||grad(delta)||.
 # `atlas_offset` is the base voxel index (in SculptVoxelRow elements) inside SculptAtlas.
 pub struct BrickHeaderRow {
   origin: v3,
@@ -34,7 +36,7 @@ pub struct SculptVoxelRow {
 
 # Edge length of a single 8x8x8 brick in local units.
 pub fn brick_extent(voxel_size: f) -> f {
-  f32(BRICK_DIM) * max(voxel_size, 1e-6)
+  f32(BRICK_DIM) * voxel_size
 }
 
 # Transform a world-space point into the brick volume's local sculpt space.
@@ -45,12 +47,12 @@ pub fn world_to_brick_local[W, L](world_p: p3@W, world_to_local: xf@W>L) -> p3@L
 # Map a spatial point in space S into continuous brick-local voxel coordinates in [0, 8]^3.
 pub fn point_to_brick_coord[S](p: p3@S, origin: p3@S, voxel_size: f) -> v3 {
   let rel = coords(p - origin)
-  rel / max(voxel_size, 1e-6)
+  rel / voxel_size
 }
 
 # Map a local-space position to continuous voxel-center coordinates in [-0.5, 7.5]^3.
 pub fn local_to_voxel_coord(local_p: v3, origin: v3, voxel_size: f) -> v3 {
-  (local_p - origin) / max(voxel_size, 1e-6) - [0.5, 0.5, 0.5]
+  (local_p - origin) / voxel_size - [0.5, 0.5, 0.5]
 }
 
 # Map a local-space position to normalized brick UVW coordinates in [0, 1]^3.
@@ -110,4 +112,19 @@ pub fn sculpt_step_scale(lip_base: f, lip_brick: f) -> f {
 # ||grad(result)|| <= 1.0 everywhere inside the brick so sphere tracing never oversteps.
 pub fn sculpt_combine(base_d: f, delta: f, lip_base: f, lip_brick: f) -> f {
   (base_d + delta) / sculpt_combined_lipschitz(lip_base, lip_brick)
+}
+
+struct SculptBaseSample { distance: f }
+param sculpt_bricks: u = 64
+pub schedule SculptStroke {
+  table(BrushStroke, row: BrushStrokeUniform, capacity: 1)
+  table(BrickHeaders, row: BrickHeaderRow, capacity: sculpt_bricks)
+  table(SculptAtlas, row: SculptVoxelRow, capacity: sculpt_bricks * 512)
+  table(SculptBaseSdf, row: SculptBaseSample, capacity: sculpt_bricks * 512)
+  pass stamp reads [BrushStroke, SculptBaseSdf] writes [BrickHeaders, SculptAtlas] {
+    dispatch("brush_apply.wgsl", "apply_sculpt_brush", sculpt_bricks)
+  }
+  pass certify reads [SculptAtlas] writes [BrickHeaders] {
+    dispatch("lipschitz_cert.wgsl", "certify_brick_lipschitz", sculpt_bricks)
+  }
 }
