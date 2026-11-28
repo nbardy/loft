@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 // These are the only frame words that vary with the receiver frame alone.
 const TIME: std::ops::Range<usize> = 140..144;
-const SAMPLES: std::ops::Range<usize> = 188..192;
+pub(super) const SAMPLES: std::ops::Range<usize> = 188..192;
 
 pub(super) enum Reuse {
     EveryFrame,
@@ -19,18 +19,19 @@ impl Reuse {
         -> Option<(u16, u32, std::sync::Mutex<Self>)>
     {
         let wave = wave?;
-        let mut shadows = p.passes.iter().enumerate().filter_map(|(i, pass)| match pass {
-            Pass::Shadow(casters) => Some((i, casters)),
-            Pass::Vis(_) | Pass::Shade(_) | Pass::Authored(_) | Pass::Path(_) => None,
+        let mut shadows = p.passes.iter().enumerate().filter_map(|(i, pass)| {
+            let Pass::Shadow(casters) = pass else { return None };
+            Some((i, casters))
         });
         let (i, casters) = shadows.next()?;
         let valid = i > 0 && i + 1 < p.passes.len() && shadows.next().is_none()
             && !p.passes[..i].iter().any(|pass| matches!(pass, Pass::Shade(_)));
+        if !valid { return None; }
         let reuse = match p.shadow_clock {
             StepClock::Load => Self::Once { drawn: false },
             StepClock::Dirty => Self::geometry(p, casters, indexed),
         };
-        valid.then(|| (wave, i as u32 + u32::from(photons), std::sync::Mutex::new(reuse)))
+        Some((wave, i as u32 + u32::from(photons), std::sync::Mutex::new(reuse)))
     }
 
     // A compacted cull list can submit equal-depth rows in different orders. Retention

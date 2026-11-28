@@ -32,7 +32,7 @@ fn sample(g: &Gpu, p: &Program, seconds: f32, clock: Option<&Clock>) -> Result<(
             Some(c) => runner.advance_timed_into(id, enc, ticks, 0, &c.set),
             None => runner.advance_into(id, enc, ticks, 0),
         }.map_err(runner_error))?;
-        if let Some(c) = timed { ms += c.read_single_pass_ms(g)?; }
+        if let Some(c) = timed { ms += c.read(g, 0)?.gpu_ms; }
         Ok(id)
     };
     for (index, step) in p.dispatches.iter().enumerate().filter(|(_, step)| !step.lockstep) {
@@ -55,8 +55,9 @@ fn sample(g: &Gpu, p: &Program, seconds: f32, clock: Option<&Clock>) -> Result<(
 
 /// Stills sample a dispatch's writes as scalar f32 columns of its `Row`.
 fn scalar_writes(module: &naga::Module, step: &Dispatch) -> Result<(), String> {
-    let (_, row) = module.types.iter().find(|(_, ty)| ty.name.as_deref() == Some("Row")).ok_or("missing state row layout")?;
-    let naga::TypeInner::Struct { members, .. } = &row.inner else { return Err("missing state row layout".into()) };
+    let Some(naga::TypeInner::Struct { members, .. }) = module.types.iter()
+        .find(|(_, ty)| ty.name.as_deref() == Some("Row")).map(|(_, ty)| &ty.inner)
+    else { return Err("missing state row layout".into()) };
     for (field, _) in &step.fields {
         let name = format!("r_{field}");
         if !members.iter().any(|m| m.name.as_deref() == Some(&name) && module.types[m.ty].inner == naga::TypeInner::Scalar(naga::Scalar::F32)) {

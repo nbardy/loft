@@ -1,4 +1,4 @@
-use super::{Prog, fn_name_arg, require_schedule_fn};
+use super::{Prog, fn_name_arg, named_arg, require_schedule_fn};
 use loft_emit::emit::shade_tiles::{Lighting, Visibility};
 use loft_ir::{Code, Diag, Res};
 use loft_parse::ast::{Arg, Expr, ExprKind, Geo, PassDecl, Space, Ty};
@@ -16,13 +16,13 @@ pub(crate) fn lighting<'a>(p: &Prog, types: &mut Vec<Ty>, pass: &'a PassDecl) ->
     if !matches!(pos.next(), Some(Arg { value: Expr { kind: ExprKind::Name(n), .. }, .. }) if n == "Vis64") || pos.next().is_some() {
         return Err(Diag::new(Code::E003, pass.verb.span, "shade_tiles needs one Vis64 input", "pass Vis64 first"));
     }
-    let visibility = match pass.args.iter().find(|a| a.name.as_ref().is_some_and(|n| n.name == "edges")) {
+    let visibility = match named_arg(pass, "edges") {
         None => Visibility::Center,
-        Some(a) => match if let ExprKind::Name(n) = &a.value.kind { n.as_str() } else { "" } {
+        Some(e) => match if let ExprKind::Name(n) = &e.kind { n.as_str() } else { "" } {
             "none" => Visibility::Center,
             "coverage" => Visibility::Coverage,
             "taps" => Visibility::SubpixelEdges,
-            _ => return Err(Diag::new(Code::E602, a.value.span, "shade_tiles edges must be none, coverage or taps",
+            _ => return Err(Diag::new(Code::E602, e.span, "shade_tiles edges must be none, coverage or taps",
                 "use edges: coverage for analytic edge antialiasing or edges: taps for four rays per edge pixel")),
         },
     };

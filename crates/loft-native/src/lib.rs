@@ -174,7 +174,7 @@ impl Clock {
         ClockRead { submission, mapped, skipped, required }
     }
 
-    fn collect(&self, g: &Gpu, read: ClockRead) -> Result<(Vec<u64>, Vec<bool>), String> {
+    fn collect(&self, g: &Gpu, read: ClockRead, serial: usize, commands: u32) -> Result<FrameTiming, String> {
         g.wait(Some(read.submission))?;
         read.mapped.try_recv().map_err(|e| format!("timestamp callback: {e}"))?
             .map_err(|e| format!("timestamp map: {e}"))?;
@@ -184,26 +184,23 @@ impl Clock {
         };
         self.read.unmap();
         let ClockRead { mut required, skipped, .. } = read;
-        validate_ticks(&ticks, &required)?;
+        let (first, last) = validate_ticks(&ticks, &required)?;
         for pass in skipped {
             let at = 2 * pass;
             ticks.splice(at..at, [0, 0]);
             required.insert(pass, false);
         }
-        Ok((ticks, required))
-    }
-
-    fn read(&self, g: &Gpu) -> Result<(Vec<u64>, Vec<bool>), String> { g.wait(None)?; self.collect(g, self.resolve_completed(g)) }
-    fn ms(&self, ticks: u64) -> f64 { ticks as f64 * self.period_ns / 1e6 }
-    fn read_single_pass_ms(&self, g: &Gpu) -> Result<f64, String> { let (t, _) = self.read(g)?; Ok(self.ms(t[1] - t[0])) }
-
-    fn timing(&self, serial: usize, commands: u32, (ticks, required): (Vec<u64>, Vec<bool>)) -> Result<FrameTiming, String> {
-        let (first, last) = validate_ticks(&ticks, &required)?;
+        let ms = |count: u64| count as f64 * self.period_ns / 1e6;
         // Passes can overlap on Metal, including their ends.
         let pass_ms = ticks.as_chunks::<2>().0.iter().zip(&required).scan(first, |end, (&[_, next], &needed)| {
-            Some(if needed { self.ms(next.saturating_sub(std::mem::replace(end, next))) } else { 0.0 })
+            Some(if needed { ms(next.saturating_sub(std::mem::replace(end, next))) } else { 0.0 })
         }).collect();
-        Ok(FrameTiming { serial, commands, gpu_ms: self.ms(last - first), pass_ms, ticks, timestamp_required: required })
+        Ok(FrameTiming { serial, commands, gpu_ms: ms(last - first), pass_ms, ticks, timestamp_required: required })
+    }
+
+    fn read(&self, g: &Gpu, commands: u32) -> Result<FrameTiming, String> {
+        g.wait(None)?;
+        self.collect(g, self.resolve_completed(g), 0, commands)
     }
 }
 
@@ -296,7 +293,7 @@ impl Gpu {
             self.try_submit(|enc| runner.encode_frame(id, enc, &view, 0., FrameOptions {
                 timestamps: Some(&c.set), ..Default::default()
             }).map_err(runner_error))?;
-            *ms = c.read_single_pass_ms(self)?;
+            *ms = c.read(self, 0)?.gpu_ms;
         }
         let measured = &mut times[4..];
         measured.sort_by(f64::total_cmp);
@@ -363,7 +360,7 @@ impl Loaded {
             if !p.bakes.is_empty() {
                 stats.load_bake_commands = report.commands;
                 if let Some(c) = clock {
-                    let timing = c.timing(0, report.commands, c.read(g)?)?;
+                    let timing = c.read(g, report.commands)?;
                     stats.load_bake_gpu_ms = Some(timing.gpu_ms);
                     stats.load_bake_pass_ms = report.stages.into_iter().zip(timing.pass_ms).collect();
                     stats.load_bake_ticks = timing.ticks;
@@ -376,9 +373,7 @@ impl Loaded {
         let shadow = reuse::Reuse::shadow_pass(p, plan.shadow_wave, photons, indexed);
         let clock = g.timestamps.then(|| Clock::new(g, 2 * (p.passes.len() as u32 + u32::from(photons))));
         let kind_tables = (0..p.kinds.len()).map(|i| plan.bundle.rows[&KindId(i as u32)]).collect();
-        let kind_words = p.kinds.iter().enumerate().scan(0, |base, (i, k)| {
-            let start = *base; *base += k.n_rows; Some([i as u32, start, k.n_rows, 0])
-        }).collect();
+        let kind_words = p.kind_words().collect();
         let frame_table = plan.bundle.resources.frame.as_ref().ok_or("missing frame declaration")?.main;
         stats.resources_ms = resource_started.elapsed().as_secs_f64() * 1e3;
         Ok(Self {
@@ -442,7 +437,7 @@ impl Loaded {
 
     fn uniform(&self, t: f32, samples: u32, sun: bool) -> Vec<u8> {
         let mut bytes = frame_bytes(self.camera, self.sun, self.size, t, sun, self.light_view);
-        bytes[188..192].copy_from_slice(&samples.to_le_bytes());
+        bytes[reuse::SAMPLES].copy_from_slice(&samples.to_le_bytes());
         bytes
     }
 
@@ -464,7 +459,7 @@ impl Loaded {
         let collect_oldest = |res: &mut VecDeque<Res>, out: &mut Vec<_>| -> Result<(), String> {
             let (serial, commands, read) = res.pop_front().ok_or("timestamp slot did not resolve")?;
             let c = &clocks[serial % depth];
-            out.push(c.timing(serial, commands, c.collect(g, read)?)?);
+            out.push(c.collect(g, read, serial, commands)?);
             Ok(())
         };
         for (serial, t) in times.into_iter().enumerate() {
@@ -517,7 +512,7 @@ impl Loaded {
 
     /// Read total and per-pass GPU milliseconds after the submitted frame completes.
     pub fn gpu_ms(&self, g: &Gpu) -> Result<Option<(f64, Vec<f64>)>, String> { Ok(self.gpu_timing(g)?.map(|t| (t.gpu_ms, t.pass_ms))) }
-    pub fn gpu_timing(&self, g: &Gpu) -> Result<Option<FrameTiming>, String> { self.clock.as_ref().map(|c| c.timing(0, 0, c.read(g)?)).transpose() }
+    pub fn gpu_timing(&self, g: &Gpu) -> Result<Option<FrameTiming>, String> { self.clock.as_ref().map(|c| c.read(g, 0)).transpose() }
     /// The presented picture, tightly packed RGBA8 (sRGB), top row first.
     pub fn pixels(&self, g: &Gpu) -> Result<Vec<u8>, String> { loft_runner::read_texture(&g.device, &g.queue, &self.color, 0).map_err(runner_error) }
 
