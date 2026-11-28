@@ -13,7 +13,7 @@ struct FrameUniform {
 struct FrameRow {
     uniforms: FrameUniform,
     light_view_proj: mat4x4f,
-    limits: vec4u, // End of opaque corners, end of glass corners, history epoch, reserved.
+    limits: vec4u, // End of opaque corners, end of glass corners, history epoch, frame flags.
 }
 
 @group(1) @binding(0) var<storage, read> PbrFrame: array<FrameRow>;
@@ -31,6 +31,15 @@ struct DrawRow {
     albedo: vec4u, // First texel, width, height, number of mip levels.
 }
 
+// Masked draws may set bit 4 to supply alphaCutoff / baseColorFactor.a in
+// base_color.a (0 for unconditional coverage, >1 for unconditional discard).
+// The original bit-1 encoding reserves the endpoints for its 0.5 default.
+fn mask_cutoff(draw: DrawInstance) -> f32 {
+    let a = draw.base_color.a;
+    if (u32(draw.emissive_flags.w) & 16u) != 0u { return a; }
+    return select(0.5, a, a > 0.0 && a < 1.0);
+}
+
 struct PackedVertex {
     position_normal_x: vec4f,
     normal_yz_uv: vec4f,
@@ -40,22 +49,6 @@ struct PackedVertex {
 @group(1) @binding(1) var<storage, read> PbrDraws: array<DrawRow>;
 @group(1) @binding(2) var<storage, read> PbrVertices: array<PackedVertex>;
 @group(1) @binding(3) var<storage, read> PbrCorners: array<vec2u>;
-
-@vertex fn vs_mesh(@location(0) pos: vec3f, @builtin(instance_index) draw_index: u32) -> @builtin(position) vec4f {
-    return PbrFrame[0].light_view_proj * PbrDraws[draw_index].instance.model * vec4f(pos, 1.0);
-}
-
-@vertex fn vs_pull(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
-    if i >= min(PbrFrame[0].limits.x, arrayLength(&PbrCorners)) {
-        return vec4f(0.0, 0.0, 2.0, 1.0);
-    }
-    let corner = PbrCorners[i];
-    let pos = PbrVertices[corner.x].position_normal_x.xyz;
-    return PbrFrame[0].light_view_proj * PbrDraws[corner.y].instance.model * vec4f(pos, 1.0);
-}
-
-// M2's draw form requires a fragment entry even for a depth-only attachment.
-@fragment fn fs_depth() {}
 
 @group(1) @binding(4) var<storage, read> PbrAlbedoTexels: array<u32>;
 
@@ -80,21 +73,47 @@ fn near_shadow_xy(world: vec3f) -> vec2f {
 
 // limits.w bit 8 enables two side-by-side cascades. Instance 0 writes the
 // camera-centered near tile and instance 1 writes the host's far projection.
-@vertex fn vs_pull_mask(@builtin(vertex_index) i: u32, @builtin(instance_index) cascade: u32) -> ShadowVertex {
-    if i >= min(PbrFrame[0].limits.x, arrayLength(&PbrCorners)) {
-        return ShadowVertex(vec4f(0.0, 0.0, 2.0, 1.0), vec2f(0.0), 0u, 0.0);
+fn shadow_vertex(i: u32, cascade: u32) -> ShadowVertex {
+    let flags = PbrFrame[0].limits.w;
+    // A warm far tile was restored before this draw. Keeping a two-instance
+    // indirect command is safe; using one instance also saves vertex work.
+    if (cascade != 0u && (flags & 0x300u) == 0x300u) ||
+        i >= min(PbrFrame[0].limits.x, arrayLength(&PbrCorners)) {
+        return ShadowVertex(vec4f(0, 0, 2, 1), vec2f(0), 0u, 0.0);
     }
     let corner = PbrCorners[i];
     let v = PbrVertices[corner.x];
     let world = PbrDraws[corner.y].instance.model * vec4f(v.position_normal_x.xyz, 1.0);
     var clip = PbrFrame[0].light_view_proj * world;
     var tile_x = 0.0;
-    if (PbrFrame[0].limits.w & 256u) != 0u {
+    if (flags & 0x100u) != 0u {
         if cascade == 0u { clip = vec4f(near_shadow_xy(world.xyz) * clip.w, clip.zw); }
         tile_x = clip.x / clip.w;
         clip.x = 0.5 * (clip.x + select(-clip.w, clip.w, cascade != 0u));
     }
     return ShadowVertex(clip, v.normal_yz_uv.zw, corner.y, tile_x);
+}
+
+struct OpaqueShadow {
+    @builtin(position) position: vec4f,
+    @location(2) tile_x: f32,
+}
+
+@vertex fn vs_mesh(@location(0) pos: vec3f, @builtin(instance_index) draw_index: u32) -> OpaqueShadow {
+    return OpaqueShadow(PbrFrame[0].light_view_proj * PbrDraws[draw_index].instance.model * vec4f(pos, 1), 0.0);
+}
+
+@vertex fn vs_pull(@builtin(vertex_index) i: u32, @builtin(instance_index) cascade: u32) -> OpaqueShadow {
+    let v = shadow_vertex(i, cascade);
+    return OpaqueShadow(v.position, v.tile_x);
+}
+
+@fragment fn fs_depth(v: OpaqueShadow) {
+    if abs(v.tile_x) > 1.0 { discard; }
+}
+
+@vertex fn vs_pull_mask(@builtin(vertex_index) i: u32, @builtin(instance_index) cascade: u32) -> ShadowVertex {
+    return shadow_vertex(i, cascade);
 }
 
 fn shadow_alpha(uv: vec2f, footprint: vec2f, image: vec4u) -> f32 {
@@ -130,7 +149,23 @@ fn shadow_alpha(uv: vec2f, footprint: vec2f, image: vec4u) -> f32 {
     let row = PbrDraws[v.draw_index];
     let draw = row.instance;
     if (u32(draw.emissive_flags.w) & 2u) != 0u {
-        let cutoff = select(0.5, draw.base_color.a, draw.base_color.a > 0.0 && draw.base_color.a < 1.0);
-        if shadow_alpha(v.uv, footprint, row.albedo) < cutoff { discard; }
+        if shadow_alpha(v.uv, footprint, row.albedo) < mask_cutoff(draw) { discard; }
     }
+}
+
+// The first depth writer clears the atlas each frame. Restore only a valid far
+// tile; the near half is still clear for moving casters. Bit 9 is host-owned:
+// reset it on resize, light/projection, far-caster transform/mesh/alpha changes.
+@group(1) @binding(5) var<storage, read> PbrFarDepth: array<f32>;
+@group(3) @binding(0) var PbrShadowMap: texture_depth_2d;
+
+@vertex fn vs_restore_far(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+    if (PbrFrame[0].limits.w & 0x300u) != 0x300u { return vec4f(0, 0, 2, 1); }
+    let triangle = array(vec2f(0, -1), vec2f(2, -1), vec2f(0, 3));
+    return vec4f(triangle[i], 0, 1);
+}
+
+@fragment fn fs_restore_far(@builtin(position) p: vec4f) -> @builtin(frag_depth) f32 {
+    let q = vec2u(p.xy);
+    return PbrFarDepth[q.y * 1024u + (q.x - 1024u)];
 }

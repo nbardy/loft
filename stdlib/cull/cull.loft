@@ -21,9 +21,13 @@ pub struct IndirectDrawRow {
 struct VisibleIdRow { id: u }
 
 pub schedule CullTables {
+    cull_tables(65536)
+}
+
+pub schedule cull_tables(instance_capacity) {
     table(CullUniform, row: CullUniformRow, capacity: 1)
     table(MeshProtos, row: MeshProtoRow, capacity: 4096)
-    table(Instances, row: InstanceRow, capacity: 65536)
+    table(Instances, row: InstanceRow, capacity: instance_capacity)
     table(IndirectArgs, row: IndirectDrawRow, capacity: 12288)
-    table(VisibleInstanceIds, row: VisibleIdRow, capacity: 196608)
+    table(VisibleInstanceIds, row: VisibleIdRow, capacity: 3 * instance_capacity)
 }

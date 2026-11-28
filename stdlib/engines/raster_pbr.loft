@@ -1,3 +1,5 @@
+use stdlib::cull::cull::{cull_tables}
+
 target GBufferAlbedo: rgba16f view
 target GBufferNormal: rgba16f view
 target GBufferCoat: rgba16f view
@@ -8,6 +10,9 @@ target PbrShadowMap: depth32f 2048x2048
 target OpaqueColor: rgba16f view
 target HdrColor: rgba16f view
 target HistoryColor: rgba16f view
+
+target RawReflection: rgba16f view * 0.5
+target RtReflectColor: rgba16f view * 0.5
 
 struct PbrFrameRow {
     view_proj_0: v4, view_proj_1: v4, view_proj_2: v4, view_proj_3: v4,
@@ -33,35 +38,122 @@ pub schedule RasterPbr {
     raster_pbr("vs_pull", "fs_depth")
 }
 
-# For cutout casters call raster_pbr("vs_pull_mask", "fs_depth_mask").
+# The native GLB host identifies these two draw entries by name. Keep RasterPbr
+# as the sole zero-parameter entry; the other public schedules are callable recipes.
 pub schedule raster_pbr(shadow_vertex, shadow_fragment) {
+    pbr_tables(4096)
+    pbr_shadow(shadow_vertex, shadow_fragment)
+    pbr_geometry("vs_pull")
+    pbr_lighting("fs_resolve")
+    pbr_post("save_history")
+}
+
+schedule pbr_tables(draw_capacity) {
     table(PbrFrame, row: PbrFrameRow, capacity: 1)
-    table(PbrDraws, row: PbrDrawRow, capacity: 4096)
+    table(PbrDraws, row: PbrDrawRow, capacity: draw_capacity)
     table(PbrVertices, row: PbrVertexRow, capacity: 262144)
     table(PbrCorners, row: PbrCornerRow, capacity: 786432)
     table(PbrAlbedoTexels, row: PbrTexelRow, capacity: 5242880)
     table(PbrHistory, row: PbrHistoryRow, capacity: 3686401)
-    # With the mask entries, set frame_flags bit 8 and draw opaque corners with
-    # instance_count=2, first_instance=0. The default one-instance draw uses the full map.
+}
+
+# Split mode (bit 8): draw two instances on a rebuild. The orthographic
+# light_view_proj fits the far casters (typically ~140 m); near follows the eye.
+schedule pbr_shadow(shadow_vertex, shadow_fragment) {
     pass sun_depth reads [PbrFrame, PbrDraws, PbrVertices, PbrCorners, PbrAlbedoTexels] writes [PbrShadowMap] {
         draw("../render/pbr_shadow_csm.wgsl", shadow_vertex, shadow_fragment, cull: back, blend: opaque)
     }
-    pass geometry reads [PbrFrame, PbrDraws, PbrVertices, PbrCorners, PbrAlbedoTexels] writes [GBufferAlbedo, GBufferNormal, GBufferCoat, MotionVec, SceneDepth] {
-        draw("../render/pbr_gbuffer.wgsl", "vs_pull", "fs_gbuffer", cull: back, blend: opaque)
+}
+
+# On a cache hit (bits 8 and 9) only instance 0 contributes. Clear bit 9 and draw
+# both instances after any change to the far projection or its static casters.
+pub schedule pbr_cached_shadow(shadow_vertex, shadow_fragment = "fs_depth_mask") {
+    table(PbrFarDepth, row: PbrTexelRow, capacity: 2097152)
+    pass restore_far reads [PbrFrame, PbrFarDepth] writes [PbrShadowMap] {
+        draw("../render/pbr_shadow_csm.wgsl", "vs_restore_far", "fs_restore_far", blend: opaque)
     }
-    pass lighting reads [PbrFrame, GBufferAlbedo, GBufferNormal, GBufferCoat, MotionVec, SceneDepth, PbrShadowMap] writes [OpaqueColor, HdrColor] {
-        draw("../render/pbr_reflect_resolve.wgsl", "vs_screen", "fs_resolve", blend: opaque)
+    pbr_shadow(shadow_vertex, shadow_fragment)
+    pass save_far reads [PbrFrame, PbrShadowMap] writes [PbrFarDepth] {
+        dispatch("../render/pbr_reflect_resolve.wgsl", "save_far", [128, 256, 1])
     }
+}
+
+schedule pbr_geometry(vertex, ..instance_tables) {
+    pass geometry reads [PbrFrame, PbrDraws, PbrVertices, PbrCorners, PbrAlbedoTexels, instance_tables] writes [GBufferAlbedo, GBufferNormal, GBufferCoat, MotionVec, SceneDepth] {
+        draw("../render/pbr_gbuffer.wgsl", vertex, "fs_gbuffer", cull: back, blend: opaque)
+    }
+}
+
+schedule pbr_lighting(fragment, ..reflection) {
+    pass lighting reads [PbrFrame, GBufferAlbedo, GBufferNormal, GBufferCoat, MotionVec, SceneDepth, PbrShadowMap, reflection] writes [OpaqueColor, HdrColor] {
+        draw("../render/pbr_reflect_resolve.wgsl", "vs_screen", fragment, blend: opaque)
+    }
+}
+
+schedule pbr_post(history_entry, ..occlusion) {
     pass glass reads [PbrFrame, PbrDraws, PbrVertices, PbrCorners, SceneDepth, OpaqueColor] writes [HdrColor] {
         draw("../render/pbr_glass_forward.wgsl", "vs_pull", "fs_glass", cull: none, blend: alpha)
     }
     pass temporal reads [PbrFrame, PbrHistory, HdrColor, MotionVec, SceneDepth] writes [HistoryColor, PbrHistory] {
         draw("../render/pbr_taa_tonemap.wgsl", "vs_screen", "fs_temporal", blend: opaque)
     }
-    pass save_history reads [PbrFrame, HistoryColor] writes [PbrHistory] {
-        dispatch("../render/pbr_taa_tonemap.wgsl", "save_history", HistoryColor)
+    pass save_history reads [PbrFrame, HistoryColor, SceneDepth] writes [PbrHistory, occlusion] {
+        dispatch("../render/pbr_taa_tonemap.wgsl", history_entry, HistoryColor)
     }
     pass display reads [PbrFrame, HistoryColor] writes [Swapchain] {
         draw("../render/pbr_taa_tonemap.wgsl", "vs_screen", "fs_tonemap", blend: opaque)
     }
+}
+
+# The native trace needs the host triangle TLAS and a packed corner base per
+# custom draw ID. The current authored frame-pass linker can bind images and
+# tables. A native host can lower the graph with pbr_trace_screen, then replace
+# its trace dispatch and bindings with the native entry before loading the bundle.
+schedule pbr_trace_native(output) {
+    pass rt_reflect_trace reads [PbrFrame, PbrDraws, PbrVertices, PbrCorners, PbrAlbedoTexels, PbrFirstCorner,
+        GBufferNormal, GBufferCoat, MotionVec, SceneDepth, SceneTlas] writes [output] {
+        dispatch("../render/pbr_rt_reflect.wgsl", "rt_reflect_trace", output)
+    }
+}
+
+pub schedule pbr_trace_screen(output) {
+    pass rt_reflect_trace reads [PbrFrame, GBufferAlbedo, GBufferNormal, GBufferCoat, MotionVec, SceneDepth,
+        PbrShadowMap] writes [output] {
+        dispatch("../render/pbr_reflect_resolve.wgsl", "rt_reflect_trace", output)
+    }
+}
+
+pub schedule RasterPbrRt(trace = pbr_trace_native) {
+    pbr_tables(4096)
+    table(PbrFirstCorner, row: PbrTexelRow, capacity: 4096)
+    table(PbrRtHistory, row: PbrHistoryRow, capacity: 921601)
+    pbr_cached_shadow("vs_pull_mask")
+    pbr_geometry("vs_pull")
+    trace(RawReflection)
+    pass rt_reflect_denoise reads [PbrFrame, PbrRtHistory, RawReflection, GBufferNormal, MotionVec, SceneDepth] writes [RtReflectColor] {
+        dispatch("../render/pbr_taa_tonemap.wgsl", "rt_reflect_denoise", RtReflectColor)
+    }
+    pbr_lighting("fs_resolve_rt", RtReflectColor)
+    pass save_rt_history reads [PbrFrame, SceneDepth, RtReflectColor] writes [PbrRtHistory] {
+        dispatch("../render/pbr_reflect_resolve.wgsl", "save_rt_history", RtReflectColor)
+    }
+    pbr_post("save_history")
+}
+
+# Bind each geometry draw to IndirectArgs at bucket * 20 and to the packed
+# u32 index buffer. Upload ranges and population-based first_instance offsets
+# before culling, with zero instance counts on every frame. Off-camera casters
+# and sorted glass continue to use their full packed corner ranges.
+# Pass pbr_cached_shadow for a persistent far tile. The default graph has eight passes.
+pub schedule RasterPbrInstanced(instance_capacity = 65536, shadows = pbr_shadow) {
+    pbr_tables(4096)
+    cull_tables(instance_capacity)
+    table(PbrHiZ, row: PbrTexelRow, capacity: 57618)
+    pass frustum_cull reads [CullUniform, MeshProtos, Instances, PbrHiZ] writes [IndirectArgs, VisibleInstanceIds] {
+        dispatch("../cull/frustum_lod.wgsl", "frustum_cull", (instance_capacity + 63u) / 64u)
+    }
+    shadows("vs_pull_mask", "fs_depth_mask")
+    pbr_geometry("vs_instanced", MeshProtos, Instances, VisibleInstanceIds, IndirectArgs)
+    pbr_lighting("fs_resolve")
+    pbr_post("save_history_cull", PbrHiZ)
 }

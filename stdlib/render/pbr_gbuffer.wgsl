@@ -31,6 +31,15 @@ struct DrawRow {
     albedo: vec4u, // First texel, width, height, number of mip levels.
 }
 
+// Masked draws may set bit 4 to supply alphaCutoff / baseColorFactor.a in
+// base_color.a (0 for unconditional coverage, >1 for unconditional discard).
+// The original bit-1 encoding reserves the endpoints for its 0.5 default.
+fn mask_cutoff(draw: DrawInstance) -> f32 {
+    let a = draw.base_color.a;
+    if (u32(draw.emissive_flags.w) & 16u) != 0u { return a; }
+    return select(0.5, a, a > 0.0 && a < 1.0);
+}
+
 struct PackedVertex {
     position_normal_x: vec4f,
     normal_yz_uv: vec4f,
@@ -76,17 +85,17 @@ struct Geometry {
     @location(5) @interpolate(flat) draw_index: u32,
 }
 
-fn project_vertex(v: VertexInput, draw_index: u32) -> Geometry {
+fn project_vertex(v: VertexInput, draw_index: u32, model: mat4x4f, prev_model: mat4x4f) -> Geometry {
     let f = PbrFrame[0].uniforms;
-    let draw = PbrDraws[draw_index].instance;
-    let p = draw.model * vec4f(v.pos, 1.0);
+    let p = model * vec4f(v.pos, 1.0);
     let clip = f.view_proj * p;
-    return Geometry(clip, p.xyz, world_normal(draw.model, v.normal), v.uv, clip,
-        f.prev_view_proj * draw.prev_model * vec4f(v.pos, 1.0), draw_index);
+    return Geometry(clip, p.xyz, world_normal(model, v.normal), v.uv, clip,
+        f.prev_view_proj * prev_model * vec4f(v.pos, 1.0), draw_index);
 }
 
 @vertex fn vs_mesh(v: VertexInput, @builtin(instance_index) draw_index: u32) -> Geometry {
-    return project_vertex(v, draw_index);
+    let draw = PbrDraws[draw_index].instance;
+    return project_vertex(v, draw_index, draw.model, draw.prev_model);
 }
 
 @vertex fn vs_pull(@builtin(vertex_index) i: u32) -> Geometry {
@@ -95,7 +104,27 @@ fn project_vertex(v: VertexInput, draw_index: u32) -> Geometry {
         return Geometry(outside, vec3f(0.0), vec3f(0.0, 1.0, 0.0), vec2f(0.0), outside, outside, 0u);
     }
     let corner = PbrCorners[i];
-    return project_vertex(vertex_input(corner.x), corner.y);
+    let draw = PbrDraws[corner.y].instance;
+    return project_vertex(vertex_input(corner.x), corner.y, draw.model, draw.prev_model);
+}
+
+struct MeshProto {
+    lod0: vec2u, lod1: vec2u, lod2: vec2u, local_sphere: array<vec2f, 2>,
+    base_vertex: u32, material_id: u32,
+}
+struct InstanceRow {
+    model: mat4x4f, prev_model: mat4x4f,
+    proto_id: u32, material_override: u32, flags: u32, pad: u32,
+}
+@group(1) @binding(5) var<storage, read> VisibleInstanceIds: array<u32>;
+@group(1) @binding(6) var<storage, read> Instances: array<InstanceRow>;
+@group(1) @binding(7) var<storage, read> MeshProtos: array<MeshProto>;
+
+@vertex fn vs_instanced(@builtin(vertex_index) vertex: u32, @builtin(instance_index) visible: u32) -> Geometry {
+    let inst = Instances[VisibleInstanceIds[visible]];
+    let material = select(inst.material_override, MeshProtos[inst.proto_id].material_id,
+        inst.material_override == 0xffffffffu);
+    return project_vertex(vertex_input(vertex), material, inst.model, inst.prev_model);
 }
 
 struct GBuffer {
@@ -184,8 +213,7 @@ fn clip_uv(clip: vec4f) -> vec2f {
     let pixel_uv = vec2f(dpdx(current_uv.x), dpdy(current_uv.y));
     let tex = albedo_texel(v.uv, max(abs(uv_dx), abs(uv_dy)), row.albedo);
     let flags = u32(draw.emissive_flags.w);
-    let cutoff = select(0.5, draw.base_color.a, draw.base_color.a > 0.0 && draw.base_color.a < 1.0);
-    if (flags & 2u) != 0u && tex.a < cutoff { discard; }
+    if (flags & 2u) != 0u && tex.a < mask_cutoff(draw) { discard; }
     var albedo = draw.base_color.rgb * tex.rgb;
     var n = normalize(v.normal);
     var roughness = draw.pbr_params.x;

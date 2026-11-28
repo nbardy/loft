@@ -18,7 +18,7 @@ struct FrameRow {
 
 @group(1) @binding(0) var<storage, read> PbrFrame: array<FrameRow>;
 
-@group(1) @binding(1) var<storage, read_write> PbrHistory: array<vec2u>;
+@group(2) @binding(0) var<storage, read_write> PbrHistory: array<vec2u>;
 @group(3) @binding(0) var HdrColor: texture_2d<f32>;
 @group(3) @binding(1) var MotionVec: texture_2d<f32>;
 @group(3) @binding(2) var SceneDepth: texture_depth_2d;
@@ -46,7 +46,7 @@ fn f32_to_f16(x: f32) -> u32 {
 fn f16_to_f32(h: u32) -> f32 {
     let exp = (h >> 10u) & 0x1fu;
     let mant = h & 0x3ffu;
-    if exp == 0u { return 0.0; }
+    if exp == 0u { return f32(mant) / 16777216.0; }
     return bitcast<f32>(((exp + 112u) << 23u) | (mant << 13u));
 }
 
@@ -128,7 +128,7 @@ fn jitter_delta_pixels() -> vec2f {
 }
 
 // After the temporal draw, commit this frame's linear history with a size/epoch tag.
-@compute @workgroup_size(8, 8) fn save_history(@builtin(global_invocation_id) id: vec3u) {
+fn store_history(id: vec3u) {
     let size = textureDimensions(HistoryColor);
     let epoch = PbrFrame[0].limits.z;
     if any(id.xy >= size) || epoch == 0u || !history_fits(size) { return; }
@@ -156,4 +156,103 @@ fn srgb(x: vec3f) -> vec3f {
     // Set bit 0 for an sRGB attachment, which performs the transfer itself.
     let encode = (PbrFrame[0].limits.w & 1u) == 0u;
     return vec4f(select(linear, srgb(linear), encode), 1.0);
+}
+
+@group(1) @binding(1) var<storage, read> PbrRtHistory: array<vec2u>;
+@group(3) @binding(4) var RawReflection: texture_2d<f32>;
+@group(3) @binding(5) var GBufferNormal: texture_2d<f32>;
+@group(3) @binding(6) var RtReflectColor: texture_storage_2d<rgba16float, write>;
+
+fn full_pixel(q: vec2u) -> vec2u {
+    return min(q * 2u + 1u, textureDimensions(SceneDepth) - 1u);
+}
+
+@compute @workgroup_size(8, 8) fn rt_reflect_denoise(@builtin(global_invocation_id) id: vec3u) {
+    let size = textureDimensions(RtReflectColor);
+    if any(id.xy >= size) { return; }
+    let center = textureLoad(RawReflection, id.xy, 0);
+    if center.a <= 0.0 {
+        textureStore(RtReflectColor, id.xy, vec4f(0));
+        return;
+    }
+    let p = full_pixel(id.xy);
+    let guide = textureLoad(GBufferNormal, p, 0);
+    let n0 = normalize(guide.xyz);
+    var sum = vec3f(0.0);
+    var total = 0.0;
+    var low = center.rgb;
+    var high = center.rgb;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let q = vec2i(id.xy) + vec2i(x, y);
+            if any(q < vec2i(0)) || any(q >= vec2i(size)) { continue; }
+            let tap = textureLoad(RawReflection, q, 0);
+            if tap.a <= 0.0 { continue; }
+            let g = textureLoad(GBufferNormal, full_pixel(vec2u(q)), 0);
+            let n1 = normalize(g.xyz);
+            let spatial = f32((2 - abs(x)) * (2 - abs(y)));
+            let weight = spatial * pow(max(dot(n0, n1), 0.0), 32.0) *
+                exp(-48.0 * abs(tap.a - center.a) - 12.0 * abs(g.w - guide.w));
+            sum += weight * tap.rgb;
+            total += weight;
+            if weight > 0.05 { low = min(low, tap.rgb); high = max(high, tap.rgb); }
+        }
+    }
+    var color = sum / max(total, 1e-6);
+    let full_size = textureDimensions(SceneDepth);
+    let epoch = PbrFrame[0].limits.z;
+    if epoch != 0u && size.x <= (arrayLength(&PbrRtHistory) - 1u) / size.y &&
+        all(PbrRtHistory[0] == vec2u(dimensions_tag(full_size), epoch)) {
+        let motion = textureLoad(MotionVec, p, 0);
+        let full = vec2f(textureDimensions(SceneDepth));
+        let prev_uv = (vec2f(p) + 0.5 + jitter_delta_pixels()) / full + motion.xy;
+        if motion.z > 0.0 && all(prev_uv >= vec2f(0)) && all(prev_uv < vec2f(1)) {
+            let q = vec2u(prev_uv * full) / 2u;
+            let words = PbrRtHistory[1u + q.y * size.x + q.x];
+            let prev = vec4f(unpack_f16x2(words.x), unpack_f16x2(words.y));
+            let depth_match = 1.0 - smoothstep(0.012, 0.045, abs(prev.a - motion.z));
+            if prev.a > 0.0 {
+                color = mix(color, clamp(prev.rgb, low, high), 0.85 * depth_match);
+            }
+        }
+    }
+    textureStore(RtReflectColor, id.xy, vec4f(color, center.a));
+}
+
+@compute @workgroup_size(8, 8) fn save_history(@builtin(global_invocation_id) id: vec3u) {
+    store_history(id);
+}
+
+@group(2) @binding(1) var<storage, read_write> PbrHiZ: array<u32>;
+var<workgroup> tile_far: atomic<u32>;
+
+@compute @workgroup_size(8, 8) fn save_history_cull(@builtin(global_invocation_id) id: vec3u,
+        @builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) block: vec3u) {
+    store_history(id);
+    let size = textureDimensions(SceneDepth);
+    let tiles = (size + 7u) / 8u;
+    if tiles.x > (arrayLength(&PbrHiZ) - 18u) / tiles.y {
+        if all(id.xy == vec2u(0)) { PbrHiZ[16] = 0u; }
+        return;
+    }
+    if lane == 0u { atomicStore(&tile_far, 0u); }
+    workgroupBarrier();
+    if all(id.xy < size) {
+        // Nonnegative IEEE depth has the same ordering as its unsigned bits.
+        atomicMax(&tile_far, bitcast<u32>(textureLoad(SceneDepth, id.xy, 0)));
+    }
+    workgroupBarrier();
+    if lane == 0u {
+        PbrHiZ[18u + block.y * tiles.x + block.x] = atomicLoad(&tile_far);
+        if all(block.xy == vec2u(0)) {
+            let vp = PbrFrame[0].uniforms.view_proj;
+            for (var col = 0u; col < 4u; col++) {
+                for (var row = 0u; row < 4u; row++) {
+                    PbrHiZ[4u * col + row] = bitcast<u32>(vp[col][row]);
+                }
+            }
+            PbrHiZ[16] = size.x;
+            PbrHiZ[17] = size.y;
+        }
+    }
 }

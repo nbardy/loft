@@ -34,8 +34,8 @@ struct DrawIndexedIndirectArgs {
 @group(1) @binding(0) var<storage, read> CullUniform: array<CullUniformRow>;
 @group(1) @binding(1) var<storage, read> MeshProtos: array<MeshProto>;
 @group(1) @binding(2) var<storage, read> Instances: array<InstanceRow>;
-@group(1) @binding(3) var<storage, read_write> IndirectArgs: array<DrawIndexedIndirectArgs>;
-@group(1) @binding(4) var<storage, read_write> VisibleInstanceIds: array<u32>;
+@group(2) @binding(0) var<storage, read_write> IndirectArgs: array<DrawIndexedIndirectArgs>;
+@group(2) @binding(1) var<storage, read_write> VisibleInstanceIds: array<u32>;
 @group(3) @binding(0) var HiZTex: texture_2d<f32>;
 
 fn world_sphere(model: mat4x4f, sphere: vec4f) -> vec4f {
@@ -52,18 +52,26 @@ fn world_sphere(model: mat4x4f, sphere: vec4f) -> vec4f {
 
 // Hi-Z must bound the current occluders in view_proj (including jitter).
 // Reuse a previous pyramid only while its depths remain conservative in this view.
-fn occluded(c: CullUniformRow, clip: vec4f, radius: f32, min_w: f32, rows: mat4x4f) -> bool {
+fn projected_bounds(c: CullUniformRow, clip: vec4f, radius: f32, min_w: f32, rows: mat4x4f) -> ProjectedBounds {
     let ndc = clip.xyz / clip.w;
     // For q in the sphere, q_i/q_w - c_i/c_w has numerator
     // dot(row_i - ndc_i * row_w, q-center) and denominator >= min_w.
     let span = radius / min_w * vec3f(length(rows[0].xyz - ndc.x * rows[3].xyz),
         length(rows[1].xyz - ndc.y * rows[3].xyz), length(rows[2].xyz - ndc.z * rows[3].xyz));
     let nearest = ndc.z - span.z;
-    if nearest <= 0.0 { return false; }
     let uv = ndc.xy * vec2f(0.5, -0.5) + 0.5;
     let size = c.hiz_size_mips.xy;
     let lo = min(vec2u(clamp(uv - 0.5 * span.xy, vec2f(0), vec2f(1)) * vec2f(size)), size - 1u);
     let hi = min(vec2u(clamp(uv + 0.5 * span.xy, vec2f(0), vec2f(1)) * vec2f(size)), size - 1u);
+    return ProjectedBounds(lo, hi, nearest);
+}
+
+struct ProjectedBounds { lo: vec2u, hi: vec2u, nearest: f32 }
+
+fn occluded(c: CullUniformRow, bounds: ProjectedBounds) -> bool {
+    if bounds.nearest <= 0.0 { return false; }
+    let lo = bounds.lo;
+    let hi = bounds.hi;
     let extent = hi - lo + 1u;
     let level = min(u32(ceil(log2(f32(max(extent.x, extent.y))))), c.hiz_size_mips.z - 1u);
     // hiz.wgsl folds an odd trailing texel into the last parent. Normalizing
@@ -74,25 +82,29 @@ fn occluded(c: CullUniformRow, clip: vec4f, radius: f32, min_w: f32, rows: mat4x
     if any(b - a > vec2u(1u)) { return false; } // A truncated chain could leave interior cells unread.
     let farthest = max(max(textureLoad(HiZTex, a, level).x, textureLoad(HiZTex, b, level).x),
         max(textureLoad(HiZTex, vec2u(a.x, b.y), level).x, textureLoad(HiZTex, vec2u(b.x, a.y), level).x));
-    return nearest > farthest + 1e-5;
+    return bounds.nearest > farthest + 1e-5;
 }
 
-@compute @workgroup_size(64) fn frustum_lod(@builtin(global_invocation_id) id: vec3u) {
-    let c = CullUniform[0];
-    if id.x >= c.instance_count { return; }
-    let inst = Instances[id.x];
-    let proto = MeshProtos[inst.proto_id];
+struct Candidate {
+    clip: vec4f, sphere: vec4f, min_w: f32, visible: bool,
+}
+
+fn candidate(c: CullUniformRow, inst: InstanceRow, proto: MeshProto) -> Candidate {
     let sphere = world_sphere(inst.model, vec4f(proto.local_sphere[0], proto.local_sphere[1]));
-    for (var i = 0u; i < 6u; i++) {
-        if dot(c.planes[i], vec4f(sphere.xyz, 1.0)) < -sphere.w { return; }
-    }
-    let rows = transpose(c.view_proj);
     let clip = c.view_proj * vec4f(sphere.xyz, 1.0);
-    let min_w = clip.w - sphere.w * length(rows[3].xyz);
+    let min_w = clip.w - sphere.w * length(transpose(c.view_proj)[3].xyz);
+    for (var i = 0u; i < 6u; i++) {
+        if dot(c.planes[i], vec4f(sphere.xyz, 1.0)) < -sphere.w {
+            return Candidate(clip, sphere, min_w, false);
+        }
+    }
+    return Candidate(clip, sphere, min_w, true);
+}
+
+fn append_visible(id: u32, c: CullUniformRow, inst: InstanceRow, proto: MeshProto, v: Candidate) {
     var lod = 0u;
-    if min_w > 1e-5 {
-        if c.hiz_size_mips.z > 0u && occluded(c, clip, sphere.w, min_w, rows) { return; }
-        let diameter = 2.0 * sphere.w * c.eye_focal.w / clip.w;
+    if v.min_w > 1e-5 {
+        let diameter = 2.0 * v.sphere.w * c.eye_focal.w / v.clip.w;
         lod = u32(diameter < c.lod_px_thresholds.x) + u32(diameter < c.lod_px_thresholds.y);
     }
     // Sparse prototype chains use the nearest finer available range.
@@ -100,7 +112,61 @@ fn occluded(c: CullUniformRow, clip: vec4f, radius: f32, min_w: f32, rows: mat4x
     if lod == 1u && proto.lod1.y == 0u { lod = 0u; }
     let bucket = 3u * inst.proto_id + lod;
     let slot = atomicAdd(&IndirectArgs[bucket].instance_count, 1u);
-    VisibleInstanceIds[IndirectArgs[bucket].first_instance + slot] = id.x;
+    VisibleInstanceIds[IndirectArgs[bucket].first_instance + slot] = id;
+}
+
+// Native hosts can bind a complete mip chain. Loft's instanced schedule keeps
+// one conservative 8x8 level in a persistent table, populated by save_history.
+@compute @workgroup_size(64) fn frustum_lod(@builtin(global_invocation_id) id: vec3u) {
+    let c = CullUniform[0];
+    if id.x >= c.instance_count { return; }
+    let inst = Instances[id.x];
+    let proto = MeshProtos[inst.proto_id];
+    let v = candidate(c, inst, proto);
+    if !v.visible { return; }
+    if v.min_w > 1e-5 && c.hiz_size_mips.z > 0u &&
+        all(c.hiz_size_mips.xy == textureDimensions(HiZTex)) {
+        let bounds = projected_bounds(c, v.clip, v.sphere.w, v.min_w, transpose(c.view_proj));
+        if occluded(c, bounds) { return; }
+    }
+    append_visible(id.x, c, inst, proto, v);
+}
+
+@group(1) @binding(3) var<storage, read> PbrHiZ: array<u32>;
+
+// Words 0..16 are the previous jittered view-projection, 16..18 the extent.
+// The host sets hiz_mips=0 whenever an occluder moved or disappeared.
+fn history_occludes(c: CullUniformRow, b: ProjectedBounds) -> bool {
+    let size = c.hiz_size_mips.xy;
+    if b.nearest <= 0.0 || any(vec2u(PbrHiZ[16], PbrHiZ[17]) != size) { return false; }
+    for (var col = 0u; col < 4u; col++) {
+        let i = 4u * col;
+        let previous = vec4u(PbrHiZ[i], PbrHiZ[i+1u], PbrHiZ[i+2u], PbrHiZ[i+3u]);
+        if any(bitcast<vec4u>(c.view_proj[col]) != previous) { return false; }
+    }
+    let width = (size.x + 7u) / 8u;
+    let lo = b.lo / 8u;
+    let hi = b.hi / 8u;
+    if any(hi - lo > vec2u(1)) { return false; }
+    let a = 18u + lo.y * width;
+    let d = 18u + hi.y * width;
+    let farthest = max(max(PbrHiZ[a + lo.x], PbrHiZ[a + hi.x]),
+        max(PbrHiZ[d + lo.x], PbrHiZ[d + hi.x]));
+    return b.nearest > bitcast<f32>(farthest) + 1e-5;
+}
+
+@compute @workgroup_size(64) fn frustum_cull(@builtin(global_invocation_id) id: vec3u) {
+    let c = CullUniform[0];
+    if id.x >= c.instance_count { return; }
+    let inst = Instances[id.x];
+    let proto = MeshProtos[inst.proto_id];
+    let v = candidate(c, inst, proto);
+    if !v.visible { return; }
+    if c.hiz_size_mips.z > 0u && all(c.hiz_size_mips.xy > vec2u(0)) && v.min_w > 1e-5 {
+        let bounds = projected_bounds(c, v.clip, v.sphere.w, v.min_w, transpose(c.view_proj));
+        if history_occludes(c, bounds) { return; }
+    }
+    append_visible(id.x, c, inst, proto, v);
 }
 
 // Optional load-time preparation for packed indirect rows with zero bases.
