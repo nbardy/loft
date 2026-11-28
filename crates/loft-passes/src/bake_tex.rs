@@ -1,7 +1,7 @@
 //! Texture declarations lower into an ordinary compute pass and an optional mip pass.
-use crate::Prog;
+use crate::{Prog, program::ShaderModule, shader::naga_module_from_ir};
 pub use loft_emit::bake_tex::Clock;
-use loft_ir::{BindAccess, DispatchExtent, ModuleId, PassBinding, PassDecl, PassId, PassRun, QueueClass, TableId, execution::ImageStorage};
+use loft_ir::{Res, Sources, BindAccess, DispatchExtent, ModuleId, PassBinding, PassDecl, PassId, PassRun, QueueClass, TableId, execution::ImageStorage};
 pub use loft_parse::ast::TexDim;
 use loft_parse::ast::BakeDecl;
 use naga::StorageFormat;
@@ -25,10 +25,20 @@ pub struct Bake {
     pub rows_per_invocation: u32,
 }
 
-pub(crate) fn bake_module(p: &Prog, types: &[loft_parse::ast::Ty], decl: &BakeDecl, module: usize) -> loft_ir::Res<(Bake, String)> {
+pub(crate) fn bake_module(p: &Prog, types: &[loft_parse::ast::Ty], decl: &BakeDecl, module: usize) -> Res<(Bake, String)> {
+    let (bake, shader) = bake_shader(p, types, decl, module, None)?;
+    Ok((bake, shader.wgsl))
+}
+
+/// Keep the IR alongside the source at callers that accept a shader module.
+pub(crate) fn bake_shader(
+    p: &Prog<'_>, types: &[loft_parse::ast::Ty], decl: &BakeDecl, module: usize, src: Option<&Sources>,
+) -> Res<(Bake, ShaderModule)> {
     let (_, format, _) = FORMATS.into_iter().find(|(n, _, _)| *n == decl.format.name).expect("parser checks the bake format");
-    let (clock, rows_per_invocation, wgsl) = loft_emit::emit::bake_module(p, types, decl)?;
-    Ok((Bake { name: decl.texel.name.name.clone(), dim: decl.dim, format, clock, mips: decl.mips, module, rows_per_invocation }, wgsl))
+    let (clock, rows_per_invocation, lowered) = loft_emit::naga_ir::lower_bake(p, types, decl)?;
+    let name = &decl.texel.name;
+    let (shader, _) = naga_module_from_ir(&name.name, lowered, name.span, src)?;
+    Ok((Bake { name: name.name.clone(), dim: decl.dim, format, clock, mips: decl.mips, module, rows_per_invocation }, shader))
 }
 
 impl Bake {

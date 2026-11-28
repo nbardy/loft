@@ -1,11 +1,29 @@
 //! Texture dimensions, launch geometry and sampling code for WGSL emission.
 use loft_check::Prog;
-use loft_parse::ast::{BakeDecl, TexDim};
+use loft_ir::{Code, Diag, Res};
+use loft_parse::ast::{BakeClock, BakeDecl, TexDim};
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Clock { Load, Dirty(Vec<usize>) }
+
+pub(crate) fn clock(p: &Prog<'_>, clock: &BakeClock) -> Res<Clock> {
+    match clock {
+        BakeClock::Load => Ok(Clock::Load),
+        BakeClock::Dirty(names) => {
+            let mut words = BTreeSet::new();
+            for name in names {
+                let w = p.param_word(&name.name).ok_or_else(|| Diag::new(Code::E011, name.span,
+                    "dirty bake watches an unknown live parameter", "name a live scalar param"))?;
+                if !words.insert(w) {
+                    return Err(Diag::new(Code::E011, name.span, "duplicate dirty parameter", "watch each parameter once"));
+                }
+            }
+            Ok(Clock::Dirty(words.into_iter().collect()))
+        }
+    }
+}
 
 pub const SAMPLE_TEXTURE_PREFIX: &str = "loft_bake_texture_";
 const SAMPLE_SAMPLER: &str = "loft_bake_sampler";

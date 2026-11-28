@@ -1,6 +1,6 @@
 use super::error;
 use loft_check::{Prog, check::Ck};
-use loft_ir::{Res, Span};
+use loft_ir::{Code, Diag, Res, Span, StructLayout};
 use loft_parse::ast::{Ty, TyExpr};
 use naga::{
     ArraySize, Binding, BuiltIn, Handle, ImageClass, ImageDimension, Interpolation, Module, Scalar,
@@ -22,12 +22,31 @@ pub(super) enum IoRole {
 
 #[derive(Default)]
 pub(super) struct TypeCache {
-    records: BTreeMap<(String, bool), H>,
+    records: BTreeMap<(String, bool), Option<H>>,
     layout: Layouter,
 }
 
 pub(super) fn resolve(p: &Prog<'_>, ty: &TyExpr) -> Res<Ty> {
     Ck::new(p, &mut Vec::new()).resolve(ty, true)
+}
+
+/// The stride and member offsets of an authored storage row.
+pub fn struct_layout(p: &Prog<'_>, row: &str, span: Span) -> Res<StructLayout> {
+    let mut m = Module::default();
+    let ty = TypeCache::default().storage(&mut m, p, row, row, &BTreeMap::new(), span)?;
+    let T::Array { base, stride, .. } = m.types[ty].inner else { unreachable!("storage array") };
+    let T::Struct { members, .. } = &m.types[base].inner else {
+        return Err(error(span, format!("expected a storage record, found {row}")));
+    };
+    let offsets = members.iter().map(|m| m.offset).collect();
+    m.global_variables.append(naga::GlobalVariable {
+        name: None, space: naga::AddressSpace::Storage { access: StorageAccess::LOAD },
+        binding: Some(naga::ResourceBinding { group: 1, binding: 0 }), ty,
+        init: None, memory_decorations: Default::default(),
+    }, IrSpan::UNDEFINED);
+    super::validate(&m).map_err(|e| Diag::new(Code::E003, span, format!("invalid storage row {row}: {e}"),
+        "declare a WGSL host-shareable row"))?;
+    Ok(StructLayout { stride_bytes: stride, offsets })
 }
 
 pub(super) fn vector_size(n: u8, at: Span) -> Res<VectorSize> {
@@ -106,13 +125,15 @@ impl TypeCache {
             Ty::Struct(name) if name == "World" => T::Scalar(Scalar::U32),
             Ty::Struct(name) | Ty::Row(name) => {
                 let key = (name.clone(), storage);
-                if let Some(&ty) = self.records.get(&key) { return Ok(ty); }
-                let fields = match ty {
-                    Ty::Struct(_) => p.structs.get(name.as_str()).map(|&(_, fields)| fields),
-                    Ty::Row(_) => p.kinds.get(name.as_str()).map(|k| k.row.as_slice()),
-                    Ty::Void | Ty::Bool | Ty::U32 | Ty::I32 | Ty::F32 | Ty::AbstractInt | Ty::VecN(_)
-                    | Ty::Geo(..) | Ty::Xform(..) | Ty::Map(..) | Ty::Array(..) | Ty::Frame(_)
-                    | Ty::Bsdf | Ty::Id(_) | Ty::Table(_) | Ty::Verdict => None,
+                if let Some(&ty) = self.records.get(&key) {
+                    return ty.ok_or_else(|| error(at, format!("recursive shader record {name}")));
+                }
+                // A row layout must terminate even when a recursive struct has no value constructors.
+                self.records.insert(key.clone(), None);
+                let fields = if matches!(ty, Ty::Struct(_)) {
+                    p.structs.get(name.as_str()).map(|&(_, fields)| fields)
+                } else {
+                    p.kinds.get(name.as_str()).map(|k| k.row.as_slice())
                 }.ok_or_else(|| error(at, format!("unknown record {name}")))?;
                 let mut members = Vec::with_capacity(fields.len());
                 for field in fields {
@@ -121,7 +142,7 @@ impl TypeCache {
                 }
                 let symbol = format!("loft_type_{name}");
                 let ty = self.record(m, &symbol, members, at)?;
-                self.records.insert(key, ty);
+                self.records.insert(key, Some(ty));
                 return Ok(ty);
             }
             Ty::Void | Ty::Map(..) | Ty::Table(_) | Ty::Bsdf | Ty::Verdict =>
@@ -169,7 +190,10 @@ impl TypeCache {
         &mut self, m: &mut Module, p: &Prog<'_>, name: &str, role: IoRole, at: Span,
     ) -> Res<H> {
         let key = (name.to_owned(), false);
-        if let Some(&ty) = self.records.get(&key) { return Ok(ty); }
+        if let Some(&ty) = self.records.get(&key) {
+            return ty.ok_or_else(|| error(at, format!("recursive shader record {name}")));
+        }
+        self.records.insert(key.clone(), None);
         let (_, fields) = p.structs.get(name).copied().ok_or_else(|| error(at, format!("unknown record {name}")))?;
         let mut resolved = Vec::with_capacity(fields.len());
         for field in fields {
@@ -211,7 +235,7 @@ impl TypeCache {
             (fname, h, Some(binding))
         }).collect::<Vec<_>>();
         let handle = self.bound_record(m, &format!("loft_type_{name}"), members, at)?;
-        self.records.insert(key, handle);
+        self.records.insert(key, Some(handle));
         Ok(handle)
     }
 

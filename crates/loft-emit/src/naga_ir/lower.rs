@@ -25,6 +25,7 @@ pub(super) struct ModuleLowerer<'p, 'a> {
     active: BTreeSet<String>,
     constants: BTreeSet<String>,
     frame: Option<Handle<GlobalVariable>>,
+    params: Option<Handle<GlobalVariable>>,
     textures: BTreeMap<String, Handle<GlobalVariable>>,
     sampler: Option<Handle<GlobalVariable>>,
     stage: Option<ShaderStage>,
@@ -36,7 +37,7 @@ impl<'p, 'a> ModuleLowerer<'p, 'a> {
         Self {
             out: LoweredNaga { module: naga::Module::default(), spans: Default::default() },
             cache: TypeCache::default(), p, types, functions: BTreeMap::new(), active: BTreeSet::new(),
-            constants: BTreeSet::new(), frame: None, textures: BTreeMap::new(), sampler: None,
+            constants: BTreeSet::new(), frame: None, params: None, textures: BTreeMap::new(), sampler: None,
             stage: None, table_slot: 0,
         }
     }
@@ -50,6 +51,10 @@ impl<'p, 'a> ModuleLowerer<'p, 'a> {
     }
 
     pub fn function(&mut self, f: &FnDecl) -> Res<Handle<Function>> {
+        self.function_with_column(f, None)
+    }
+
+    fn function_with_column(&mut self, f: &FnDecl, column: Option<u32>) -> Res<Handle<Function>> {
         let owner = self.p.kinds.values().find(|k| k.queries.iter().any(|(_, q)| std::ptr::eq(q, f)));
         let name = owner.map_or_else(|| f.name.name.clone(), |k| format!("{}#{}", k.name.name, f.name.name));
         if let Some(&handle) = self.functions.get(&name) { return Ok(handle); }
@@ -66,6 +71,11 @@ impl<'p, 'a> ModuleLowerer<'p, 'a> {
             let ty = self.ir_type(&ty, param.name.span)?;
             let value = b.argument(&param.name.name, ty, None);
             b.bind(&param.name.name, Local::Value(value));
+        }
+        if let Some(id) = column {
+            let ty = self.ir_type(&Ty::F32, f.name.span)?;
+            let value = b.argument("loft_column_value", ty, None);
+            b.column = Some((id, value));
         }
         self.body(&mut b, f)?;
         self.active.remove(&name);
@@ -238,13 +248,19 @@ impl<'p, 'a> ModuleLowerer<'p, 'a> {
         Ok(())
     }
 
-    pub fn bake(&mut self, decl: &BakeDecl) -> Res<()> {
-        let at = decl.texel.name.span;
-        let (dim, workgroup_size, size, is_3d) = match decl.dim {
-            TexDim::D2(w, h) => (ImageDimension::D2, [8, 8, 1], [w, h, 1], false),
-            TexDim::D3(w, h, d) => (ImageDimension::D3, [4, 4, 4], [w, h, d], true),
-            TexDim::Cube(_) => return Err(error(at, "cube bake requires directional projection")),
+    pub fn bake(&mut self, decl: &BakeDecl) -> Res<u32> {
+        let f = &decl.texel;
+        let at = f.name.span;
+        let (dim, arrayed, coord_ty) = match decl.dim {
+            TexDim::D2(..) => (ImageDimension::D2, false, Ty::VecN(2)),
+            TexDim::D3(..) => (ImageDimension::D3, false, Ty::VecN(3)),
+            TexDim::Cube(_) => (ImageDimension::D2, true, Ty::Geo(Geo::Dir, Space::Named("World".into()))),
         };
+        let param = &f.params[0];
+        if resolve(self.p, param.ty.as_ref().expect("typed bake coordinate"))? != coord_ty {
+            return Err(loft_ir::Diag::new(loft_ir::Code::E003, param.name.span, "bake coordinate has the wrong type",
+                "use v2 for 2D, v3 for 3D or d3@World for cube"));
+        }
         let format = match decl.format.name.as_str() {
             "r8unorm" => StorageFormat::R8Unorm,
             "r16float" => StorageFormat::R16Float,
@@ -253,70 +269,122 @@ impl<'p, 'a> ModuleLowerer<'p, 'a> {
             "rgba16float" => StorageFormat::Rgba16Float,
             other => return Err(error(decl.format.span, format!("unsupported storage format {other}"))),
         };
-        let img_ty = types::storage_image(&mut self.out.module, dim, false, format, StorageAccess::STORE);
-        let img_var = self.global("loft_bake_out", AddressSpace::Handle, 0, 0, img_ty, at);
-        self.stage = Some(ShaderStage::Compute);
-        let texel_fn = self.function(&decl.texel);
-        self.stage = None;
-        let texel_fn = texel_fn?;
-        let ret_ty = decl.texel.ret.as_ref().map(|t| resolve(self.p, t)).transpose()?.unwrap_or(Ty::Void);
+        let img_ty = types::storage_image(&mut self.out.module, dim, arrayed, format, StorageAccess::STORE);
+        let img_var = self.global("baked", AddressSpace::Handle, 3, 0, img_ty, at);
+        let column = match decl.dim {
+            TexDim::D2(_, h) if h >= 64 => super::column::column(self.p, self.types, f),
+            TexDim::D2(..) | TexDim::D3(..) | TexDim::Cube(_) => None,
+        };
+        let texel_fn = self.function_with_column(f, column.map(|(_, e)| e.id))?;
+        let ret_ty = resolve(self.p, f.ret.as_ref().expect("typed bake texel"))?;
         let span = self.out.spans.record(at);
-        let mut b = FnBuilder::new("bake_tex".into(), span);
+        let mut b = FnBuilder::new("bake".into(), span);
+        let size = crate::bake_tex::size(decl.dim);
+        let workgroup_size = crate::bake_tex::workgroup(decl.dim);
         let gid_ty = insert(&mut self.out.module, T::Vector { size: VectorSize::Tri, scalar: Scalar::U32 });
         let gid = b.argument("loft_gid", gid_ty, Some(Binding::BuiltIn(BuiltIn::GlobalInvocationId)));
-        let gx = b.field(gid, 0);
-        let gy = b.field(gid, 1);
-        let sx = b.literal(L::U32(size[0]));
-        let sy = b.literal(L::U32(size[1]));
-        let oob_x = b.bin(BinOp::Ge, gx, sx);
-        let oob_y = b.bin(BinOp::Ge, gy, sy);
-        let mut oob = b.bin(BinOp::Or, oob_x, oob_y);
-        if is_3d {
-            let gz = b.field(gid, 2);
-            let sz = b.literal(L::U32(size[2]));
-            let oob_z = b.bin(BinOp::Ge, gz, sz);
-            oob = b.bin(BinOp::Or, oob, oob_z);
+        let extent = size.map(|n| b.literal(L::U32(n))).to_vec();
+        let extent = b.push_expr(X::Compose { ty: gid_ty, components: extent });
+        let mut args = Vec::with_capacity(2);
+        let rows = if column.is_some() { 4 } else { 1 };
+        let mut loop_state = None;
+        let mut uv = Vec::with_capacity(3);
+        let id = if let Some((prefix, value)) = column {
+            let gx = b.field(gid, 0);
+            let gy = b.field(gid, 1);
+            let x = bake_axis(&mut b, gx, size[0]);
+            let zero = b.literal(L::F32(0.0));
+            let column_coord = self.compose(&mut b, &Ty::VecN(2), vec![x, zero], at)?;
+            uv.push(x);
+            // The checked prefix and selected expression depend only on the column.
+            let mark = b.locals.len();
+            b.bind(&param.name.name, Local::Value(column_coord));
+            for stmt in prefix { self.statement(&mut b, stmt, &ret_ty)?; }
+            let value = self.expr(&mut b, value, Some(&Ty::F32))?;
+            b.locals.truncate(mark);
+            args.push(value);
+
+            let count = b.literal(L::U32(rows));
+            let u32_ty = self.ir_type(&Ty::U32, at)?;
+            let row = b.temp(u32_ty);
+            let zero = b.literal(L::U32(0));
+            b.store(row, zero);
+            let base = b.bin(BinOp::Mul, gy, count);
+            b.push_block();
+            let dy = b.load(row);
+            let done = b.bin(BinOp::Ge, dy, count);
+            bake_guard(&mut b, done, S::Break);
+            let y = b.bin(BinOp::Add, base, dy);
+            loop_state = Some((row, dy));
+            let z = b.field(gid, 2);
+            b.push_expr(X::Compose { ty: gid_ty, components: vec![gx, y, z] })
+        } else { gid };
+        let outside = b.bin(BinOp::Ge, id, extent);
+        let outside = b.push_expr(X::Relational { fun: RelationalFunction::Any, argument: outside });
+        bake_guard(&mut b, outside, if loop_state.is_some() { S::Break } else { S::Return { value: None } });
+        let lanes = if dim == ImageDimension::D3 { 3 } else { 2 };
+        for (i, n) in size.into_iter().enumerate().take(lanes).skip(uv.len()) {
+            let lane = b.field(id, i as u32);
+            uv.push(bake_axis(&mut b, lane, n));
         }
-        let mut ret_block = naga::Block::new();
-        ret_block.push(S::Return { value: None }, span);
-        b.push_stmt(S::If { condition: oob, accept: ret_block, reject: naga::Block::new() });
-        let half = b.literal(L::F32(0.5));
-        let axis = |b: &mut FnBuilder, lane: E, extent: u32| {
-            let f = cast(b, lane, ScalarKind::Float);
-            let num = b.bin(BinOp::Add, f, half);
-            let den = b.literal(L::F32(extent as f32));
-            b.bin(BinOp::Div, num, den)
+        let (coord, layer, value) = match decl.dim {
+            TexDim::D3(..) => (cast(&mut b, id, ScalarKind::Sint), None,
+                self.compose(&mut b, &coord_ty, uv, at)?),
+            TexDim::D2(..) | TexDim::Cube(_) => {
+                use SwizzleComponent::{X as Xc, Y as Yc};
+                let xy = b.push_expr(X::Swizzle { size: VectorSize::Bi, vector: id, pattern: [Xc, Yc, Xc, Xc] });
+                let coord = cast(&mut b, xy, ScalarKind::Sint);
+                if arrayed {
+                    let face = b.field(id, 2);
+                    (coord, Some(cast(&mut b, face, ScalarKind::Sint)), self.cube_direction(&mut b, face, [uv[0], uv[1]], at)?)
+                } else { (coord, None, self.compose(&mut b, &coord_ty, uv, at)?) }
+            }
         };
-        let (uv, coord) = if is_3d {
-            let gz = b.field(gid, 2);
-            let comps = vec![axis(&mut b, gx, size[0]), axis(&mut b, gy, size[1]), axis(&mut b, gz, size[2])];
-            (self.compose(&mut b, &Ty::VecN(3), comps, at)?, cast(&mut b, gid, ScalarKind::Sint))
-        } else {
-            let comps = vec![axis(&mut b, gx, size[0]), axis(&mut b, gy, size[1])];
-            let xy = b.push_expr(X::Swizzle {
-                size: VectorSize::Bi, vector: gid,
-                pattern: [SwizzleComponent::X, SwizzleComponent::Y, SwizzleComponent::X, SwizzleComponent::X],
-            });
-            (self.compose(&mut b, &Ty::VecN(2), comps, at)?, cast(&mut b, xy, ScalarKind::Sint))
-        };
-        let texel = b.call(texel_fn, vec![uv], true).ok_or_else(|| error(at, "bake texel must return a value"))?;
+        args.insert(0, value);
+        let texel = b.call(texel_fn, args, true).expect("typed bake result");
         let rgba = if ret_ty == Ty::F32 {
             let zero = b.literal(L::F32(0.0));
             let one = b.literal(L::F32(1.0));
             self.compose(&mut b, &Ty::VecN(4), vec![texel, zero, zero, one], at)?
-        } else if ret_ty == Ty::VecN(4) {
-            texel
-        } else {
-            return Err(error(at, format!("unsupported bake texel type {ret_ty}")));
-        };
+        } else { texel };
         let image = b.push_expr(X::GlobalVariable(img_var));
-        b.image_store(image, coord, None, rgba);
+        b.image_store(image, coord, layer, rgba);
+        if let Some((row, dy)) = loop_state {
+            let one = b.literal(L::U32(1));
+            let next = b.bin(BinOp::Add, dy, one);
+            b.store(row, next);
+            let body = b.pop_block();
+            b.push_stmt(S::Loop { body, continuing: naga::Block::new(), break_if: None });
+        }
         self.out.module.entry_points.push(EntryPoint {
-            name: "bake_tex".into(), stage: ShaderStage::Compute, early_depth_test: None,
+            name: "bake".into(), stage: ShaderStage::Compute, early_depth_test: None,
             workgroup_size, workgroup_size_overrides: None, function: b.finish(), mesh_info: None,
             task_payload: None, incoming_ray_payload: None,
         });
-        Ok(())
+        Ok(rows)
+    }
+
+    fn cube_direction(&mut self, b: &mut FnBuilder, face: E, uv: [E; 2], at: Span) -> Res<E> {
+        let one = b.literal(L::F32(1.0));
+        let two = b.literal(L::F32(2.0));
+        let [x, y] = uv.map(|v| {
+            let doubled = b.bin(BinOp::Mul, v, two);
+            b.bin(BinOp::Sub, doubled, one)
+        });
+        let (nx, ny, minus) = (neg(b, x), neg(b, y), b.literal(L::F32(-1.0)));
+        let ty = self.ir_type(&Ty::VecN(3), at)?;
+        let ptr = b.temp(ty);
+        let mut cases = Vec::new();
+        for (i, v) in [[one, ny, nx], [minus, ny, x], [x, one, y], [x, minus, ny], [x, ny, one], [nx, ny, minus]].into_iter().enumerate() {
+            b.push_block();
+            let vector = b.push_expr(X::Compose { ty, components: v.to_vec() });
+            b.store(ptr, vector);
+            let value = if i == 5 { SwitchValue::Default } else { SwitchValue::U32(i as u32) };
+            cases.push(SwitchCase { value, body: b.pop_block(), fall_through: false });
+        }
+        b.push_stmt(S::Switch { selector: face, cases });
+        let d = b.load(ptr);
+        Ok(b.math(M::Normalize, d, &[]))
     }
 
     fn global(&mut self, name: &str, space: AddressSpace, group: u32, binding: u32, ty: H, at: Span) -> Handle<GlobalVariable> {
@@ -333,6 +401,20 @@ impl<'p, 'a> ModuleLowerer<'p, 'a> {
         let frame = self.global("loft_frame", AddressSpace::Uniform, 0, 0, ty, at);
         self.frame = Some(frame);
         Ok(frame)
+    }
+
+    fn parameter(&mut self, b: &mut FnBuilder, slot: u32, at: Span) -> Res<E> {
+        let global = if let Some(var) = self.params { var } else {
+            let v4 = self.ir_type(&Ty::VecN(4), at)?;
+            let ty = self.cache.array(&mut self.out.module, v4, ArraySize::Dynamic, at)?;
+            let var = self.global("loft_params", AddressSpace::Storage { access: StorageAccess::LOAD }, 0, 2, ty, at);
+            self.params = Some(var);
+            var
+        };
+        let base = b.push_expr(X::GlobalVariable(global));
+        let index = b.literal(L::U32(slot));
+        let pointer = b.push_expr(X::Access { base, index });
+        Ok(b.load(pointer))
     }
 
     fn texture_global(&mut self, name: &str, bake: &BakeDecl, at: Span) -> Res<Handle<GlobalVariable>> {
@@ -434,6 +516,7 @@ impl<'p, 'a> ModuleLowerer<'p, 'a> {
     fn stmt(&mut self, b: &mut FnBuilder, stmt: &Stmt, ret: &Ty, at: Span) -> Res<bool> {
         match stmt {
             Stmt::Let { mutable, name, value, .. } => {
+                let first = b.function.expressions.len();
                 let v = self.expr(b, value, None)?;
                 let local = if *mutable {
                     let ty = self.ir_type(self.ty(value)?, name.span)?;
@@ -441,7 +524,13 @@ impl<'p, 'a> ModuleLowerer<'p, 'a> {
                     let ptr = b.push_expr(X::LocalVariable(var));
                     b.store(ptr, v);
                     Local::Var(var)
-                } else { Local::Value(v) };
+                } else {
+                    // Keep named loads visible to WGSL reflection even when the value has no later uses.
+                    if v.index() >= first && !b.function.expressions[v].needs_pre_emit() {
+                        b.function.named_expressions.insert(v, name.name.clone());
+                    }
+                    Local::Value(v)
+                };
                 b.bind(&name.name, local);
             }
             Stmt::Assign { target, op, value } => {
@@ -524,6 +613,7 @@ impl<'p, 'a> ModuleLowerer<'p, 'a> {
     }
 
     fn expr(&mut self, b: &mut FnBuilder, e: &Expr, expected: Option<&Ty>) -> Res<E> {
+        if let Some((id, value)) = b.column && id == e.id { return Ok(value); }
         let checked = self.ty(e)?;
         let ty = if *checked == Ty::AbstractInt { expected.unwrap_or(checked) } else { checked };
         let old = std::mem::replace(&mut b.span, self.out.spans.record(e.span));
@@ -769,7 +859,10 @@ impl<'p, 'a> ModuleLowerer<'p, 'a> {
         if name == "SceneWorld" { return Ok(b.literal(L::U32(0))); }
         if let Some(i) = self.p.worlds.keys().position(|&n| n == name) { return Ok(b.literal(L::U32(i as u32 + 1))); }
         if let Some(c) = self.p.consts.get(name).copied() {
-            if self.p.param_slot(name).is_some() { return Err(error(at, "specialize runtime parameter values before direct lowering")); }
+            if let Some(slot) = self.p.param_slot(name) {
+                let row = self.parameter(b, slot as u32, at)?;
+                return Ok(b.field(row, 0));
+            }
             if !self.constants.insert(name.into()) { return Err(error(at, "cyclic shader constant")); }
             let locals = std::mem::take(&mut b.locals);
             let result = self.expr(b, &c.value, Some(ty));
@@ -880,6 +973,19 @@ impl<'p, 'a> ModuleLowerer<'p, 'a> {
                 let argument = self.expr(b, &arg.value, None)?;
                 let fun = if name == "any" { RelationalFunction::Any } else { RelationalFunction::All };
                 return Ok(Some(b.push_expr(X::Relational { fun, argument })));
+            }
+            ("sun_color" | "sky_zenith" | "sky_horizon" | "has_sky", []) => {
+                let slot = match name { "sun_color" => 0, "sky_horizon" => 2, _ => 1 };
+                let value = self.parameter(b, slot, at)?;
+                if name == "has_sky" {
+                    let flag = b.field(value, 3);
+                    let zero = b.literal(L::F32(0.0));
+                    return Ok(Some(b.bin(BinOp::Ne, flag, zero)));
+                }
+                use SwizzleComponent::{X as Xc, Y as Yc, Z as Zc};
+                return Ok(Some(b.push_expr(X::Swizzle {
+                    size: VectorSize::Tri, vector: value, pattern: [Xc, Yc, Zc, Xc],
+                })));
             }
             ("sample" | "sample_lod", _) => return self.sample_texture(b, args, ty, at).map(Some),
             _ => {}
@@ -1083,19 +1189,29 @@ impl<'p, 'a> ModuleLowerer<'p, 'a> {
     }
 }
 
+fn bake_axis(b: &mut FnBuilder, lane: E, extent: u32) -> E {
+    let f = cast(b, lane, ScalarKind::Float);
+    let half = b.literal(L::F32(0.5));
+    let num = b.bin(BinOp::Add, f, half);
+    let den = b.literal(L::F32(extent as f32));
+    b.bin(BinOp::Div, num, den)
+}
+
+fn bake_guard(b: &mut FnBuilder, condition: E, exit: S) {
+    let mut accept = naga::Block::new();
+    accept.push(exit, b.span);
+    b.push_stmt(S::If { condition, accept, reject: naga::Block::new() });
+}
+
 fn workgroup(f: &FnDecl, supplied: Option<[u32; 3]>) -> Res<[u32; 3]> {
+    use loft_parse::ast::ShaderStage as Stage;
     let at = f.name.span;
-    let mut attrs = f.attrs.iter().filter(|a| a.name.name == "compute");
-    let size = if let Some(attr) = attrs.next() {
-        let [x, y, z] = attr.args.as_slice() else { return Err(error(attr.name.span, "expected @compute(x, y, z)")); };
-        let mut size = [0; 3];
-        for (n, axis) in size.iter_mut().zip([x, y, z]) {
-            if let ExprKind::Num { value, float: false, suffix: NumSuffix::None, .. } = axis.kind { *n = value as u32; }
-            else { return Err(error(axis.span, "workgroup size must be an integer literal")); }
-        }
-        if attrs.next().is_some() || supplied.is_some_and(|s| s != size) { return Err(error(at, "conflicting workgroup sizes")); }
-        size
-    } else { supplied.ok_or_else(|| error(at, "compute entry needs a workgroup size"))? };
+    let size = match f.shader_stage()? {
+        Some(Stage::Compute(size)) if supplied.is_none_or(|n| n == size) => size,
+        Some(Stage::Compute(_)) => return Err(error(at, "conflicting workgroup sizes")),
+        Some(Stage::Vertex | Stage::Fragment) => return Err(error(at, "expected a compute entry")),
+        None => supplied.ok_or_else(|| error(at, "compute entry needs a workgroup size"))?,
+    };
     if size.contains(&0) || size[0] > 256 || size[1] > 256 || size[2] > 64 || size.into_iter().product::<u32>() > 256 {
         return Err(error(at, "workgroup size exceeds portable limits"));
     }

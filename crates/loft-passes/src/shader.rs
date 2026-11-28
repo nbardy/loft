@@ -1,4 +1,5 @@
-use crate::{bsdf, program::ShaderModule, provenance};
+use crate::{bsdf, program::{ExpressionOrigin, ShaderModule}, provenance};
+use loft_emit::naga_ir::{self, LoweredNaga};
 use loft_ir::{Bundle, Code, Diag, ModuleBlob, ModuleId, Res, ShaderTarget, Sources, Span, TableDecl, TableId};
 
 pub(crate) fn push_module(bundle: &mut Bundle, bytes: Box<[u8]>) -> usize {
@@ -35,4 +36,28 @@ pub(crate) fn naga_module(name: &str, text: String, src: &Sources, features: lof
         .map_err(|e| diag(e.spans().find_map(|(s, _)| map.origin(*s)), e.emit_to_string(&map.shader)))?;
     let origins = map.expressions(&module, src);
     Ok(ShaderModule { name: name.into(), wgsl: map.shader, naga: module, span: None, origins })
+}
+
+pub(crate) fn naga_module_from_ir(
+    name: &str, lowered: LoweredNaga, at: Span, src: Option<&Sources>,
+) -> Res<(ShaderModule, naga::valid::ModuleInfo)> {
+    let LoweredNaga { module, spans } = lowered;
+    let diag = |at, message| Diag::new(Code::E701, at, format!("shader validation in {name}: {message}"),
+        "correct the shader expression at this source location");
+    let info = naga_ir::validate(&module).map_err(|e| {
+        diag(e.spans().find_map(|(s, _)| spans.origin(*s)).unwrap_or(at), format!("{e:?}"))
+    })?;
+    let wgsl = naga_ir::to_wgsl(&module, &info).map_err(|e| diag(at, e.to_string()))?;
+    let mut origins = Vec::new();
+    if let Some(src) = src {
+        for (id, function) in module.functions.iter() {
+            for (expression, _) in function.expressions.iter() {
+                if let Some(span) = spans.origin(function.expressions.get_span(expression)) {
+                    let (file, line, col, _, _) = src.locate(span);
+                    origins.push(ExpressionOrigin { function: id.index(), expression: expression.index(), span: (file, line, col) });
+                }
+            }
+        }
+    }
+    Ok((ShaderModule { name: name.into(), wgsl, naga: module, span: None, origins }, info))
 }

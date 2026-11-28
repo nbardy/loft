@@ -1,10 +1,10 @@
 use loft_check::{Prog, check::check};
 use loft_emit::naga_ir::{
-    self, LoweredNaga, MaterialLobe, lower_bake_module, lower_bsdf_module, lower_compute_module,
+    self, LoweredNaga, MaterialLobe, lower_bake, lower_bake_module, lower_bsdf_module, lower_compute_module,
     lower_fn_module, lower_vertex_fragment_module,
 };
 use loft_ir::Span;
-use loft_parse::{ast::{Attr, Expr, ExprKind, Ident, NumSuffix, QueryKind, Ty}, parse};
+use loft_parse::{ast::{QueryKind, Ty}, parse};
 use naga::{
     AddressSpace, Binding, BuiltIn, Expression, ImageClass, ImageDimension, Interpolation, Literal,
     MathFunction, ScalarKind, ShaderStage, Statement, StorageAccess, StorageFormat, TypeInner,
@@ -194,20 +194,51 @@ kernel accumulate(src: [Input], dst: [Output], n: u) allow(atomics, workgroup) {
 
 #[test]
 fn compute_attribute_supplies_the_workgroup_size() {
-    let modules = [parse(0, "fn pass() {}", &mut 0).unwrap()];
+    let modules = [parse(0, r#"
+struct Record { weight: f, enabled: bool }
+@compute(4, 2, 1) fn pass(rows: [Record], n: u) {
+    let i = global_id(0)
+    if i < n {
+        let enabled = rows[i].enabled
+    }
+}
+"#, &mut 0).unwrap()];
     let p = Prog::index(&modules).unwrap();
     let types = checked(&p);
-    let mut entry = (*p.fns["pass"]).clone();
-    // The current parser has no compute attribute syntax.
-    let span = entry.name.span;
-    let args = [4, 2, 1].map(|n| Expr {
-        id: u32::MAX, span,
-        kind: ExprKind::Num { value: f64::from(n), suffix: NumSuffix::None, text: n.to_string(), float: false },
-    }).into();
-    entry.attrs.push(Attr { name: Ident { name: "compute".into(), span }, args });
-    let out = lower_compute_module(&p, &types, &entry, None, &[]).unwrap();
-    validate(&out);
-    assert_eq!(out.module.entry_points[0].workgroup_size, [4, 2, 1]);
+    let out = lower_compute_module(&p, &types, p.fns["pass"], None, &[("n", Literal::U32(64))]).unwrap();
+    let info = validate(&out);
+    let ep = &out.module.entry_points[0];
+    assert_eq!(ep.workgroup_size, [4, 2, 1]);
+    assert_eq!(ep.function.arguments[0].binding, Some(Binding::BuiltIn(BuiltIn::GlobalInvocationId)));
+    let (handle, rows) = out.module.global_variables.iter().find(|(_, g)| g.name.as_deref() == Some("rows")).unwrap();
+    assert_eq!(rows.binding, Some(naga::ResourceBinding { group: 1, binding: 0 }));
+    assert!(info.get_entry_point(0)[handle].contains(naga::valid::GlobalUse::READ));
+    let wgsl = naga_ir::to_wgsl(&out.module, &info).unwrap();
+    assert!(wgsl.contains("@workgroup_size(4, 2, 1)"));
+}
+
+#[test]
+fn storage_layout_uses_padded_array_stride_and_nested_members() {
+    let source = r#"
+struct Inner { weight: f, direction: rgb, enabled: bool }
+struct Outer { stamp: u, pair: array[Inner, 2], done: bool }
+"#;
+    let modules = [parse(0, source, &mut 0).unwrap()];
+    let p = Prog::index(&modules).unwrap();
+    checked(&p);
+    let inner = naga_ir::struct_layout(&p, "Inner", Span::NONE).unwrap();
+    assert_eq!(inner.stride_bytes, 32);
+    assert_eq!(&*inner.offsets, &[0, 16, 28]);
+    let outer = naga_ir::struct_layout(&p, "Outer", Span::NONE).unwrap();
+    assert_eq!(outer.stride_bytes, 96);
+    assert_eq!(&*outer.offsets, &[0, 16, 80]);
+}
+
+#[test]
+fn storage_layout_rejects_recursive_records() {
+    let modules = [parse(0, "struct Link { next: array[Link, 1] }", &mut 0).unwrap()];
+    let p = Prog::index(&modules).unwrap();
+    assert!(naga_ir::struct_layout(&p, "Link", Span::NONE).is_err());
 }
 
 #[test]
@@ -389,4 +420,70 @@ bake_tex Volume 4x4x4 r16float on load mips(false) (p: v3) { p.x + p.y + p.z }
     assert!(matches!(module.types[storage].inner, TypeInner::Image { class: ImageClass::Storage { format: StorageFormat::Rgba16Float, .. }, .. }));
     assert_eq!(module.types[samp].inner, TypeInner::Sampler { comparison: true });
     assert_eq!(module.types[accel].inner, TypeInner::AccelerationStructure { vertex_return: false });
+}
+
+#[test]
+fn bake_dispatch_keeps_column_reuse_cube_layers_and_live_parameter_abi() {
+    use loft_emit::bake_tex::Clock;
+
+    let source = r#"
+space World
+param density: f = 2.0
+bake_tex Columns 9x65 r16float on load mips(false) (uv: v2) {
+    let q = uv * 2.0 - [1.0, 1.0]
+    abs(q.y - sin(q.x)) * 0.5
+}
+bake_tex Cube cube 8x8 rgba16float on load mips(false) (dir: d3@World) {
+    vec4f(dir.xyz, 1.0)
+}
+bake_tex Dirty 9x5x3 r8unorm on dirty(density) mips(false) (p: v3) {
+    clamp(p.z * density, 0.0, 1.0)
+}
+bake_tex Source 8x8 r32float on load mips(false) (uv: v2) { uv.x }
+bake_tex Copy 8x8 rgba8unorm on load mips(false) (uv: v2) {
+    vec4f(sample(Source, uv), sample(Columns, uv), 0.0, 1.0)
+}
+"#;
+    let modules = [parse(0, source, &mut 0).unwrap()];
+    let p = Prog::index(&modules).unwrap();
+    let types = checked(&p);
+    for (name, dim, format, workgroup, rows) in [
+        ("Columns", ImageDimension::D2, StorageFormat::R16Float, [8, 8, 1], 4),
+        ("Cube", ImageDimension::D2, StorageFormat::Rgba16Float, [8, 8, 6], 1),
+        ("Dirty", ImageDimension::D3, StorageFormat::R8Unorm, [4, 4, 4], 1),
+        ("Source", ImageDimension::D2, StorageFormat::R32Float, [8, 8, 1], 1),
+        ("Copy", ImageDimension::D2, StorageFormat::Rgba8Unorm, [8, 8, 1], 1),
+    ] {
+        let (clock, actual_rows, out) = lower_bake(&p, &types, p.bakes[name]).unwrap();
+        let info = validate(&out);
+        assert_eq!(actual_rows, rows);
+        let ep = &out.module.entry_points[0];
+        assert_eq!(ep.name, "bake");
+        assert_eq!(ep.workgroup_size, workgroup);
+        let (_, output) = out.module.global_variables.iter().next().unwrap();
+        assert_eq!(output.binding, Some(naga::ResourceBinding { group: 3, binding: 0 }));
+        assert_eq!(out.module.types[output.ty].inner, TypeInner::Image {
+            dim, arrayed: name == "Cube", class: ImageClass::Storage { format, access: StorageAccess::STORE },
+        });
+        let wgsl = naga_ir::to_wgsl(&out.module, &info).unwrap();
+        match name {
+            "Columns" => {
+                assert!(matches!(clock, Clock::Load));
+                assert!(ep.function.body.iter().any(|s| matches!(s, Statement::Loop { .. })));
+                assert_eq!(wgsl.matches("sin(").count(), 1);
+            }
+            "Cube" => {
+                assert!(ep.function.body.iter().any(|s| matches!(s, Statement::Switch { cases, .. } if cases.len() == 6)));
+                assert!(ep.function.body.iter().any(|s| matches!(s, Statement::ImageStore { array_index: Some(_), .. })));
+            }
+            "Dirty" => {
+                assert!(matches!(clock, Clock::Dirty(words) if words == [12]));
+                let (handle, params) = out.module.global_variables.iter().find(|(_, g)| g.name.as_deref() == Some("loft_params")).unwrap();
+                assert_eq!(params.binding, Some(naga::ResourceBinding { group: 0, binding: 2 }));
+                assert!(info.get_entry_point(0)[handle].contains(naga::valid::GlobalUse::READ));
+            }
+            "Copy" => assert!(wgsl.contains("textureLoad") && wgsl.contains("textureSampleLevel")),
+            _ => {}
+        }
+    }
 }
