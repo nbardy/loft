@@ -198,3 +198,45 @@ pub lobe sheen_bump(color: rgb, rough: f, tilt: rgb, n: rgb, v: rgb, l: rgb) {
   let vis = 0.25 / max(nl + nv - nl * nv, 1e-6)
   v4(color * (d * vis * nl * smoothstep(0.0, 0.12, gn)), 1.0)
 }
+
+# Fused bumped woven-cloth / velvet BSDF: dielectric Kulla-Conty GGX base + grazing Charlie sheen
+# sharing one bump-perturbed shading normal `normalize(n + tilt)` and loop-hoisted view terms.
+# context Fused bumped velvet/cloth BSDF (dielectric GGX + grazing Charlie sheen) with horizon shadowing.
+pub lobe velvet_bump(albedo: rgb, sheen_col: rgb, rough: f, sheen_rough: f, tilt: rgb, n: rgb, v: rgb, l: rgb) {
+  let m_raw = n + tilt
+  let m = m_raw / max(length(m_raw), 1e-5)
+  let nv = max(dot(m, v), 0.02)
+  let nv_s = clamp(nv, 0.02, 1.0)
+  let fv = fresnel(rgb(0.04), nv)
+  let eo = ggx_energy(rough, nv)
+  let inv_sr = 1.0 / clamp(sheen_rough, 0.02, 1.0)
+  let sheen_grazing = 0.60 + 0.40 * (1.0 - nv_s) * (1.0 - nv_s)
+  let trans = 1.0 - eo.x * dot(fv, [0.2126, 0.7152, 0.0722])
+  let gn = dot(n, l)
+  if gn <= 0.0 {
+    return v4(rgb(0.0), trans)
+  }
+  let nl = max(dot(m, l), 0.0)
+  let horizon = smoothstep(0.0, 0.12, gn)
+  let vl = v + l
+  let vl2 = dot(vl, vl)
+  var spec = rgb(0.0)
+  var sheen_term = rgb(0.0)
+  if nl > 0.0 && vl2 > 1e-8 {
+    let h = vl / sqrt(max(vl2, 1e-8))
+    let nh = clamp(dot(m, h), 0.0, 1.0)
+    let f = fresnel(rgb(0.04), max(dot(v, h), 0.0))
+    spec = ggx_reflect(nh, nv, nl, rough, f, rgb(1.8 / 21.0), eo)
+    let d_sheen = (2.0 + inv_sr) * pow(max(1.0 - nh * nh, 0.0), 0.5 * inv_sr) * 0.159154943
+    let vis_sheen = 0.25 / max(nl + nv_s - nl * nv_s, 1e-6)
+    sheen_term = sheen_col * (d_sheen * vis_sheen * nl * sheen_grazing)
+  }
+  let diffuse = albedo * (rgb(1.0) - fv) * (0.318309886 * nl)
+  v4((diffuse + spec + sheen_term) * horizon, trans)
+}
+
+# Convenience fabric BSDF alias for `velvet_bump` (avoids colliding with `stdlib::noise::pattern::cloth_bump`).
+# context Fused bumped fabric BSDF (dielectric GGX + grazing Charlie sheen).
+pub fn fabric_bsdf(albedo: rgb, sheen_col: rgb, rough: f, sheen_rough: f, tilt: rgb) -> Bsdf {
+  velvet_bump(albedo, sheen_col, rough, sheen_rough, tilt)
+}

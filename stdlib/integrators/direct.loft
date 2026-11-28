@@ -1,5 +1,6 @@
 use stdlib::sky::environment::{sky_patch, sky_dome}
 use stdlib::lighting::emitters
+use stdlib::lighting::ibl::{ibl_hemisphere_diffuse, ibl_prefiltered_env, micro_shadow}
 
 # The Bsdf under the sun (radiance factor 2.2, 2.0, 1.7, times the shadow map), plus the sky integrated by a fixed
 # 12-direction Fibonacci quadrature of the sphere (each 4 pi / 12 sr, times ambient occlusion, times an exposure of
@@ -44,6 +45,61 @@ pub fn sun_sky_deep(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb 
       let refl = max(dot(l, r), 0.0)
       let patch_ao = mix(ao_diff, spec_ao, refl * refl)
       e = sky_dome(l) * (0.85 * 1.0471976 * patch_ao)
+    }
+    c = c + eval_bsdf(b, n, v, l) * e
+  }
+  c
+}
+
+# Reusable analytical IBL sun + sky integrator:
+# - Lagarde/Frostbite aperture micro-shadowing (`micro_shadow`) on direct sunlight
+# - 12-direction upper-hemisphere Fibonacci quadrature (2x active hemisphere density vs full-sphere)
+# - Smooth 3-band diffuse irradiance (`ibl_hemisphere_diffuse`) blended with GGX-prefiltered
+#   sky/horizon/ground + sun-lobe reflections (`ibl_prefiltered_env`) and Lagarde specular AO
+# - Single loop with one `eval_bsdf` site for fast Metal/WGSL shader compilation.
+# context Analytical IBL sun + sky integrator with micro-shadowing, hemisphere diffuse, and prefiltered reflections.
+pub fn sun_sky_ibl(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  let nn = n / max(length(n), 1e-6)
+  let vv = v / max(length(v), 1e-6)
+  let nv = max(dot(nn, vv), 0.02)
+  let r_raw = 2.0 * nv * nn - vv
+  let r = r_raw / max(length(r_raw), 1e-6)
+
+  let zenith = sky_zenith()
+  let horizon = sky_horizon()
+  let ground = select([0.14, 0.12, 0.09], horizon * [0.22, 0.24, 0.28], has_sky())
+  let diff_env = ibl_hemisphere_diffuse(nn, zenith, horizon, ground)
+
+  let ao_diff = ao * ao * (1.5 - 0.5 * ao)
+  let nv_ao = nv + ao
+  let spec_ao = clamp(nv_ao * nv_ao - 1.0 + ao, 0.0, 1.0)
+  let sun_ms = micro_shadow(ao, max(dot(nn, sun), 0.0))
+
+  let up = select([0.0, 1.0, 0.0], [0.0, 0.0, 1.0], abs(nn.y) > 0.99)
+  let t = normalize(cross(up, nn))
+  let bt = cross(nn, t)
+
+  var c = rgb(0.0)
+  for i in 0..14 {
+    var l = rgb(0.0)
+    var e = rgb(1.0)
+    if i == 1 {
+      l = sun
+      e = sun_color() * (shadow * sun_ms)
+    }
+    if i >= 2 {
+      let k = f32(i - 2)
+      let zk = (k + 0.5) / 12.0
+      let rk = sqrt(max(1.0 - zk * zk, 0.0))
+      let phi = k * 2.39996323
+      l = t * (rk * cos(phi)) + bt * (rk * sin(phi)) + nn * zk
+      let refl = max(dot(l, r), 0.0)
+      let spec_w = refl * refl
+      let env_spec = ibl_prefiltered_env(l, 0.28, sun, zenith, horizon, ground)
+      let env_diff = mix(diff_env, ibl_prefiltered_env(l, 0.65, sun, zenith, horizon, ground), 0.35)
+      let env_rad = mix(env_diff, env_spec, spec_w)
+      let patch_ao = mix(ao_diff, spec_ao, spec_w)
+      e = env_rad * (0.85 * 0.52359878 * patch_ao)
     }
     c = c + eval_bsdf(b, n, v, l) * e
   }

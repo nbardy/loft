@@ -1,0 +1,59 @@
+# Closed-form analytical atmospheric scattering helpers: exponential height mist and point-light halos.
+# Zero extra render passes, numerically stable across grazing/horizontal rays and huge distances.
+
+# Closed-form analytical exponential height-fog integral along a ray segment [0, dist].
+# Density profile: sigma(y) = density * exp(-falloff * (y - mist_y)).
+# Integrates tau = density * exp(-b * (ro.y - mist_y)) * (1 - exp(-dist * rd.y * b)) / (rd.y * b)
+# with a C2-continuous Taylor singularity guard at |rd.y| < 1e-4 and overflow-safe exponents.
+# Returns v4(inscatter_rgb, transmittance) so callers composite via `color * m.w + m.xyz`.
+# context Analytical exponential height mist returning v4(inscatter_rgb, transmittance).
+pub fn height_mist(ro: v3, rd: v3, dist: f, mist_y: f, density: f, falloff: f, mist_col: rgb) -> v4 {
+  let d = max(dist, 0.0)
+  let d0 = max(density, 0.0)
+  let b = max(falloff, 1e-5)
+  let dir = rd / max(length(rd), 1e-6)
+  let rd_y = dir.y
+  let h0 = ro.y - mist_y
+  let e0 = exp(clamp(-b * h0, -40.0, 20.0))
+  let u = d * rd_y * b
+  var tau = 0.0
+  if abs(rd_y) < 1e-4 || abs(u) < 1e-3 {
+    let uc = clamp(u, -1.0, 1.0)
+    tau = d0 * e0 * d * (1.0 - 0.5 * uc + uc * uc * 0.16666667)
+  } else {
+    let h1 = h0 + d * rd_y
+    let e1 = exp(clamp(-b * h1, -40.0, 20.0))
+    tau = d0 * (e0 - e1) / (rd_y * b)
+  }
+  let trans = exp(-clamp(tau, 0.0, 40.0))
+  let inscatter = mist_col * (1.0 - trans)
+  v4(inscatter, trans)
+}
+
+# Apply analytical exponential height mist directly to scene linear radiance via Beer-Lambert blending.
+# context Composite analytical exponential height mist onto scene radiance.
+pub fn apply_height_mist(color: rgb, ro: v3, rd: v3, dist: f, mist_y: f, density: f, falloff: f, mist_col: rgb) -> rgb {
+  let m = height_mist(ro, rd, dist, mist_y, density, falloff, mist_col)
+  color * m.w + m.xyz
+}
+
+# Closed-form analytical Henyey-Greenstein + inverse-square point-light scattering integral
+# along ray segment [0, dist] passing near `light_pos` with softening core `radius`.
+# Naturally occludes behind surfaces at `dist`, vanishes behind the camera, and produces a
+# filmic atmospheric lantern halo in ~12 ALU ops with zero extra render passes.
+# context Analytical Henyey-Greenstein point-light atmospheric halo integral along a ray.
+pub fn point_light_halo(ro: v3, rd: v3, dist: f, light_pos: v3, color: rgb, radius: f) -> rgb {
+  let d = rd / max(length(rd), 1e-6)
+  let q = ro - light_pos
+  let b = dot(q, d)
+  let c = dot(q, q)
+  let r_min = max(radius, 1e-3)
+  let h = sqrt(max(c - b * b, 0.0) + r_min * r_min)
+  let d_clamped = max(dist, 0.0)
+  let integral = (atan((d_clamped + b) / h) - atan(b / h)) / h
+  let mu = clamp(-b / sqrt(max(c, 1e-6)), -1.0, 1.0)
+  let g = 0.45
+  let denom = max(1.0 + g * g - 2.0 * g * mu, 1e-4)
+  let phase = (1.0 - g * g) / (12.5663706 * denom * sqrt(denom))
+  color * max(integral * r_min * phase, 0.0)
+}

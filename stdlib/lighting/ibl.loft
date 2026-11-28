@@ -1,0 +1,110 @@
+# Analytical Image-Based Lighting (IBL), micro-shadowing, and thin-cloth translucency helpers.
+# Designed for zero-texture, energy-conserving AAA look-dev in Loft materials and integrators.
+
+fn ibl_pow5(x: f) -> f {
+  let x2 = x * x
+  x2 * x2 * x
+}
+
+# Smooth energy-conserving 3-band cosine-weighted hemisphere irradiance (E / pi).
+# Matches the exact Lambertian integral of a piecewise-linear zenith/horizon/ground dome
+# at zenith (2/3 Z + 1/3 H), horizon (2/(3*pi) Z + (1 - 4/(3*pi)) H + 2/(3*pi) G), and nadir,
+# with weights summing identically to 1.0 across all directions.
+# context Smooth energy-conserving 3-band hemisphere irradiance (zenith, horizon, ground).
+pub fn ibl_hemisphere_diffuse(n: rgb, zenith: rgb, horizon: rgb, ground: rgb) -> rgb {
+  let nn = n / max(length(n), 1e-6)
+  let y = clamp(nn.y, -1.0, 1.0)
+  let y2 = y * y
+  let wz = max(0.21220659 + 0.33333334 * y + 0.12112674 * y2, 0.0)
+  let wg = max(0.21220659 - 0.33333334 * y + 0.12112674 * y2, 0.0)
+  let wh = max(1.0 - wz - wg, 0.0)
+  zenith * wz + horizon * wh + ground * wg
+}
+
+# Lagarde Fresnel-Schlick with roughness attenuation to prevent glowing grazing rims on rough surfaces.
+# context Roughness-attenuated Fresnel-Schlick reflectance for IBL specular.
+pub fn ibl_fresnel_rough(f0: rgb, nv: f, rough: f) -> rgb {
+  let r = clamp(rough, 0.0, 1.0)
+  let mu = clamp(nv, 0.0, 1.0)
+  let f_max = max(rgb(1.0 - r), f0)
+  f0 + (f_max - f0) * ibl_pow5(1.0 - mu)
+}
+
+# Fdez-Aguera / Kulla-Conty multi-scattering IBL specular BRDF weight using Loft's GGX energy LUT.
+# Conserves energy for rough metals and honed/wet surfaces while preserving roughness Fresnel roll-off.
+# context Multi-scatter energy-conserving IBL specular reflectance weight from F0, N dot V, and roughness.
+pub fn ibl_specular_brdf(f0: rgb, nv: f, rough: f) -> rgb {
+  let r = clamp(rough, 0.02, 1.0)
+  let mu = clamp(nv, 0.02, 1.0)
+  let eo = ggx_energy(r, mu)
+  let f_ss = ibl_fresnel_rough(f0, mu, r)
+  let favg = (rgb(1.0) + 20.0 * f0) / 21.0
+  let ems = max(1.0 - eo.x, 0.0)
+  let f_ms = favg * favg * eo.y / max(rgb(1.0) - favg * (1.0 - eo.y), rgb(1e-6))
+  f_ss * eo.x + f_ms * ems
+}
+
+# Analytical GGX roughness-prefiltered environment reflection.
+# Convolves the 3-band sky/horizon/ground dome and a soft directional sun/moon reflection lobe
+# cleanly with alpha = rough^2, transitioning smoothly from crisp mirror reflections to broad
+# hemisphere irradiance with multi-scatter energy preservation.
+# context Analytical GGX roughness-prefiltered sky/horizon/ground + soft sun reflection lobe.
+pub fn ibl_prefiltered_env(r: rgb, rough: f, sun: rgb, zenith: rgb, horizon: rgb, ground: rgb) -> rgb {
+  let rr = r / max(length(r), 1e-6)
+  let sd = sun / max(length(sun), 1e-6)
+  let rc = clamp(rough, 0.02, 1.0)
+  let a = rc * rc
+  let ry = clamp(rr.y, -1.0, 1.0)
+
+  # Horizon transition and upper/lower dome bands widen smoothly with GGX alpha = rough^2.
+  let band_w = 0.025 + 0.65 * a
+  let sky_t = smoothstep(-band_w, band_w, ry)
+  let upper = mix(horizon, zenith, pow(clamp(ry, 0.0, 1.0), mix(0.50, 0.85, a)))
+  let h_band = exp(-abs(ry) / (0.12 + 0.55 * a)) * (0.18 * (1.0 - 0.65 * a))
+  let lower = mix(horizon * 0.40 + ground * 0.60, ground, sqrt(clamp(-ry, 0.0, 1.0)))
+  let env_dir = mix(lower, upper, sky_t) + horizon * h_band
+
+  # Rough lobes converge smoothly toward the energy-conserving hemisphere diffuse integral.
+  let env_broad = ibl_hemisphere_diffuse(rr, zenith, horizon, ground)
+  let dome = mix(env_dir, env_broad, clamp(a * (0.25 + 0.65 * a), 0.0, 1.0))
+
+  # GGX-convolved soft sun/moon disc lobe tinted harmoniously with the sky dome and gated above horizon.
+  let sr = max(dot(rr, sd), 0.0)
+  let sun_vis = smoothstep(-0.12, 0.15, sd.y)
+  let lobe_exp = clamp(2.0 / max(a * a, 0.004) - 2.0, 1.5, 180.0)
+  let lobe_gain = (0.35 + 1.35 * (1.0 - a)) / (1.0 + 3.5 * a)
+  let sun_tint = max(horizon * 1.35 + zenith * 0.45, rgb(0.0))
+  let sun_lobe = sun_tint * (pow(sr, lobe_exp) * lobe_gain * sun_vis)
+
+  # Subtle grazing/multi-scatter energy compensation so rough reflections never lose dome luminance.
+  let ms_lift = 1.0 + 0.08 * a * (1.0 - abs(ry))
+  dome * ms_lift + sun_lobe
+}
+
+# Lagarde / Frostbite aperture micro-shadowing: `clamp(n_dot_l + 2.0 * ao * ao - 1.0, 0.0, 1.0)`.
+# Lets bump, weave, and drapery fold crevices self-shadow grazing direct light instead of glowing.
+# context Lagarde/Frostbite aperture micro-shadowing in [0, 1] from AO and N dot L.
+pub fn micro_shadow(ao: f, n_dot_l: f) -> f {
+  let a = clamp(ao, 0.0, 1.0)
+  let nl = clamp(n_dot_l, 0.0, 1.0)
+  clamp(nl + 2.0 * a * a - 1.0, 0.0, 1.0)
+}
+
+# Physically grounded backlit thin-surface wool/feather translucency (BTDF / pi units).
+# Combines normal-distorted view-aligned forward scattering with backside wrap transmission
+# and grazing thin-edge modulation so cloaks, hoods, and plumage glow along backlit rims.
+# context Backlit thin-surface wool/feather transmission (forward scatter + backside wrap).
+pub fn cloth_translucency(n: rgb, v: rgb, l: rgb, tint: rgb, power: f) -> rgb {
+  let nn = n / max(length(n), 1e-6)
+  let vv = v / max(length(v), 1e-6)
+  let ll = l / max(length(l), 1e-6)
+  let h_raw = ll + nn * 0.35
+  let h_back = h_raw / max(length(h_raw), 1e-6)
+  let v_dot_h = clamp(dot(vv, -h_back), 0.0, 1.0)
+  let p = max(power, 1.0)
+  let forward = pow(v_dot_h, p)
+  let back_wrap = clamp((dot(-nn, ll) + 0.35) / 1.35, 0.0, 1.0)
+  let nv = clamp(abs(dot(nn, vv)), 0.0, 1.0)
+  let rim = 0.25 + 0.75 * pow(1.0 - nv, 1.5)
+  tint * ((forward * 0.80 + back_wrap * back_wrap * 0.28) * rim * 0.318309886)
+}

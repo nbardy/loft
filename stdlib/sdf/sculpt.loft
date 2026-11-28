@@ -1,0 +1,297 @@
+# Organic analytical SDF sculpting primitives (after Inigo Quilez) for characters, creatures, feathers, and cloth.
+# All primitives are @Space-polymorphic, numerically guarded against NaN/0-division, and interval-proved L = 1.00.
+
+use stdlib::sdf::solid::{ellipsoid, round_cone, smin, ssub}
+
+# Deterministic unit lateral axis perpendicular to a unit tangent `axis` (stage-0 / point-invariant).
+fn axis_u[S](axis: v3@S) -> v3@S {
+  let up = select(v3(0.0, 1.0, 0.0)@S, v3(0.0, 0.0, 1.0)@S, abs(axis.y) > 0.9)
+  let raw = cross(up, axis)
+  raw / max(length(raw), 1e-6)
+}
+
+# Twist-free parallel transport of lateral axis `prev_u` onto the next unit tangent `axis`.
+fn transport_u[S](prev_u: v3@S, axis: v3@S) -> v3@S {
+  let proj = prev_u - axis * dot(prev_u, axis)
+  let plen = length(proj)
+  if plen <= 1e-5 {
+    return axis_u(axis)
+  }
+  proj / max(plen, 1e-6)
+}
+
+# Orthonormal projection of `pa` onto `(u, v, w)`. Written component-wise so the interval analyzer
+# preserves the exact orthogonal Jacobian (L = 1.00).
+fn to_local[S](pa: v3@S, u: v3@S, v: v3@S, w: v3@S) -> v3 {
+  v3(
+    pa.x * u.x + pa.y * u.y + pa.z * u.z,
+    pa.x * v.x + pa.y * v.y + pa.z * v.z,
+    pa.x * w.x + pa.y * w.y + pa.z * w.z
+  )
+}
+
+# Oval tapered segment along `a -> b` in an explicit orthonormal frame `(u, v, axis)`.
+# Cross-section at `a` has semi-axes `(ra * fx, ra)` and tapers to `(rb * fx, rb)` at `b`.
+fn oval_segment_framed[S](p: p3@S, a: p3@S, b: p3@S, u: v3@S, v: v3@S, axis: v3@S, ra: m, rb: m, fx: f) -> m {
+  let ba = b - a
+  let len = length(ba)
+  let fx_c = max(fx, 0.05)
+  let ra_c = max(ra, 0.0)
+  let rb_c = max(rb, 0.0)
+  let s_min = min(fx_c, 1.0)
+  let sx = s_min / fx_c
+  let sy = s_min
+  let q = to_local(p - a, u, v, axis)
+  if len <= 1e-6 {
+    let rx0 = max(max(ra_c, rb_c) * fx_c, 1e-5)
+    let ry0 = max(max(ra_c, rb_c), 1e-5)
+    let rz0 = max(max(ra_c, rb_c) * s_min, 1e-5)
+    return ellipsoid(v3(q.x, q.y, q.z)@S, v3(rx0, ry0, rz0))
+  }
+  let qs = [q.x * sx, q.y * sy, q.z]@S
+  round_cone(qs, [0.0, 0.0, 0.0]@S, [0.0, 0.0, len]@S, ra_c * s_min, rb_c * s_min)
+}
+
+# Exact 3D almond/lens-shaped revolution solid (IQ `sdVesicaSegment`) between `a` and `b` with midpoint half-width `w`.
+# Built from the vesica's exact medial-axis inscribed ball envelope (`z(t) = d tan t`, `r(t) = R - d / cos t`)
+# folded across the midplane, giving crisp pointed tips, smooth circular-arc flanks, and interval-proved L = 1.00.
+# context 3D almond/lens vesica revolution solid from a to b with midpoint half-width w.
+pub fn vesica_segment[S](p: p3@S, a: p3@S, b: p3@S, w: m) -> m {
+  let ba = b - a
+  let len = length(ba)
+  let ww = max(w, 0.0)
+  if len <= 1e-6 {
+    return length(p - a) - ww
+  }
+  if ww <= 1e-6 {
+    return round_cone(p, a, b, 0.0, 0.0)
+  }
+  let c = mix(a, b, 0.5)
+  let span = max(len, 1e-6)
+  let axis = ba / span
+  let u = axis_u(axis)
+  let v = cross(axis, u)
+  let q = to_local(p - c, u, v, axis)
+  let r = 0.5 * len
+  if ww >= r {
+    return ellipsoid(v3(q.x, q.y, q.z)@S, v3(ww, ww, max(r, 1e-5)))
+  }
+  let d = 0.5 * (r * r - ww * ww) / max(ww, 1e-6)
+  let big_r = d + ww
+  let tmax = atan2(r, max(d, 1e-6))
+
+  let t1 = 0.20 * tmax
+  let t2 = 0.40 * tmax
+  let t3 = 0.60 * tmax
+  let t4 = 0.80 * tmax
+  let c1 = max(cos(t1), 1e-6)
+  let c2 = max(cos(t2), 1e-6)
+  let c3 = max(cos(t3), 1e-6)
+  let c4 = max(cos(t4), 1e-6)
+
+  let z1 = d * sin(t1) / c1
+  let z2 = d * sin(t2) / c2
+  let z3 = d * sin(t3) / c3
+  let z4 = d * sin(t4) / c4
+  let r1 = max(big_r - d / c1, 0.0)
+  let r2 = max(big_r - d / c2, 0.0)
+  let r3 = max(big_r - d / c3, 0.0)
+  let r4 = max(big_r - d / c4, 0.0)
+
+  let qf = [q.x, q.y, abs(q.z)]@S
+  let s0 = round_cone(qf, [0.0, 0.0, 0.0]@S, [0.0, 0.0, z1]@S, ww, r1)
+  let s1 = round_cone(qf, [0.0, 0.0, z1]@S, [0.0, 0.0, z2]@S, r1, r2)
+  let s2 = round_cone(qf, [0.0, 0.0, z2]@S, [0.0, 0.0, z3]@S, r2, r3)
+  let s3 = round_cone(qf, [0.0, 0.0, z3]@S, [0.0, 0.0, z4]@S, r3, r4)
+  let s4 = round_cone(qf, [0.0, 0.0, z4]@S, [0.0, 0.0, r]@S, r4, 0.0)
+  min(min(min(s0, s1), min(s2, s3)), s4)
+}
+
+# Smooth tapered 3D uneven capsule (convex hull of balls `(a, ra)` and `(b, rb)` with exact L = 1.00).
+# Ideal for sculpted bones, limbs, necks, fingers, and brow ridges.
+# context Smooth tapered 3D uneven capsule from (a, ra) to (b, rb).
+pub fn uneven_capsule_3d[S](p: p3@S, a: p3@S, b: p3@S, ra: m, rb: m) -> m {
+  round_cone(p, a, b, max(ra, 0.0), max(rb, 0.0))
+}
+
+# Anisotropic flattened/oval tapered segment oriented along `a -> b`.
+# Semi-axes `(rx, ry)` at `a` (lateral `u` vs vertical `v`), tapering cleanly to tip radius `r_tip` at `b`.
+# context Anisotropic oval tapered cone from a to b with base semi-axes (rx, ry) and tip radius r_tip.
+pub fn oval_cone[S](p: p3@S, a: p3@S, b: p3@S, rx: f, ry: f, r_tip: f) -> m {
+  let ba = b - a
+  let len = length(ba)
+  let rx_c = max(rx, 1e-5)
+  let ry_c = max(ry, 1e-5)
+  let r_min = min(rx_c, ry_c)
+  let r_max = max(rx_c, ry_c)
+  let rt = max(r_tip, 0.0)
+  if len <= 1e-6 {
+    return ellipsoid(p - a, v3(rx_c, ry_c, r_min))
+  }
+  let span = max(len, 1e-6)
+  let axis = ba / span
+  let u = axis_u(axis)
+  let v = cross(axis, u)
+  let q = to_local(p - a, u, v, axis)
+  let sx = r_min / rx_c
+  let sy = r_min / ry_c
+  let qs = [q.x * sx, q.y * sy, q.z]@S
+  let rb_s = rt * (r_min / r_max)
+  round_cone(qs, [0.0, 0.0, 0.0]@S, [0.0, 0.0, len]@S, r_min, rb_s)
+}
+
+# Quadratic Bezier curve (`a -> b -> c`) swept with a parallel-transported oval cross-section.
+# `flat_x` scales lateral width relative to height (`flat_x < 1` gives narrow tall beaks/blades; `flat_x > 1` gives wide ribbons).
+# context Quadratic Bezier swept with an oval flattened cross-section from a via b to c.
+pub fn oval_bezier[S](p: p3@S, a: p3@S, b: p3@S, c: p3@S, ra: m, rb: m, flat_x: f) -> m {
+  let ab = b - a
+  let bc = c - b
+  let p1 = a + ab * 0.4375 + bc * 0.0625
+  let p2 = a + ab * 0.75 + bc * 0.25
+  let p3 = a + ab * 0.9375 + bc * 0.5625
+  let r1 = mix(ra, rb, 0.25)
+  let r2 = mix(ra, rb, 0.50)
+  let r3 = mix(ra, rb, 0.75)
+
+  let d0 = p1 - a
+  let d1 = p2 - p1
+  let d2 = p3 - p2
+  let d3 = c - p3
+  let l0 = length(d0)
+  let l1 = length(d1)
+  let l2 = length(d2)
+  let l3 = length(d3)
+
+  let t0 = select(v3(0.0, 0.0, 1.0)@S, d0 / max(l0, 1e-6), l0 > 1e-6)
+  let t1 = select(t0, d1 / max(l1, 1e-6), l1 > 1e-6)
+  let t2 = select(t1, d2 / max(l2, 1e-6), l2 > 1e-6)
+  let t3 = select(t2, d3 / max(l3, 1e-6), l3 > 1e-6)
+
+  let u0 = axis_u(t0)
+  let v0 = cross(t0, u0)
+  let u1 = transport_u(u0, t1)
+  let v1 = cross(t1, u1)
+  let u2 = transport_u(u1, t2)
+  let v2 = cross(t2, u2)
+  let u3 = transport_u(u2, t3)
+  let v3_ax = cross(t3, u3)
+
+  let s0 = oval_segment_framed(p, a, p1, u0, v0, t0, ra, r1, flat_x)
+  let s1 = oval_segment_framed(p, p1, p2, u1, v1, t1, r1, r2, flat_x)
+  let s2 = oval_segment_framed(p, p2, p3, u2, v2, t2, r2, r3, flat_x)
+  let s3 = oval_segment_framed(p, p3, c, u3, v3_ax, t3, r3, rb, flat_x)
+  min(min(s0, s1), min(s2, s3))
+}
+
+# True 3D geometric sculpted feather: curved lanceolate flattened vane + raised central rachis quill spine.
+# Follows quadratic Bezier `base -> mid -> tip` with peak blade `width` and blade `thick`.
+# context 3D geometric sculpted feather vane with central rachis spine along base -> mid -> tip.
+pub fn feather_blade[S](p: p3@S, base: p3@S, mid: p3@S, tip: p3@S, width: m, thick: m) -> m {
+  let ab = mid - base
+  let bc = tip - mid
+  let p1 = base + ab * 0.4375 + bc * 0.0625
+  let p2 = base + ab * 0.75 + bc * 0.25
+  let p3 = base + ab * 0.9375 + bc * 0.5625
+
+  let d0 = p1 - base
+  let d1 = p2 - p1
+  let d2 = p3 - p2
+  let d3 = tip - p3
+  let l0 = length(d0)
+  let l1 = length(d1)
+  let l2 = length(d2)
+  let l3 = length(d3)
+
+  let t0 = select(v3(0.0, 0.0, 1.0)@S, d0 / max(l0, 1e-6), l0 > 1e-6)
+  let t1 = select(t0, d1 / max(l1, 1e-6), l1 > 1e-6)
+  let t2 = select(t1, d2 / max(l2, 1e-6), l2 > 1e-6)
+  let t3 = select(t2, d3 / max(l3, 1e-6), l3 > 1e-6)
+
+  let u0 = axis_u(t0)
+  let v0 = cross(t0, u0)
+  let u1 = transport_u(u0, t1)
+  let v1 = cross(t1, u1)
+  let u2 = transport_u(u1, t2)
+  let v2 = cross(t2, u2)
+  let u3 = transport_u(u2, t3)
+  let v3_ax = cross(t3, u3)
+
+  let ht = max(0.5 * thick, 1e-5)
+  let hw = max(0.5 * width, ht)
+  let aspect = hw / ht
+
+  # Lanceolate feather vane profile: narrow calamus entry -> broad shoulder -> sharp tapered tip.
+  let vh0 = ht * 0.24
+  let vh1 = ht * 0.90
+  let vh2 = ht * 1.00
+  let vh3 = ht * 0.66
+  let vh4 = ht * 0.12
+
+  let v_s0 = oval_segment_framed(p, base, p1, u0, v0, t0, vh0, vh1, aspect)
+  let v_s1 = oval_segment_framed(p, p1, p2, u1, v1, t1, vh1, vh2, aspect)
+  let v_s2 = oval_segment_framed(p, p2, p3, u2, v2, t2, vh2, vh3, aspect)
+  let v_s3 = oval_segment_framed(p, p3, tip, u3, v3_ax, t3, vh3, vh4, aspect)
+  let vane = min(min(v_s0, v_s1), min(v_s2, v_s3))
+
+  # Central tapering rachis (quill shaft) proud of the vane so it catches rim and specular light.
+  let qr0 = ht * 1.45
+  let qr1 = ht * 1.20
+  let qr2 = ht * 0.95
+  let qr3 = ht * 0.65
+  let qr4 = ht * 0.30
+  let q_s0 = round_cone(p, base, p1, qr0, qr1)
+  let q_s1 = round_cone(p, p1, p2, qr1, qr2)
+  let q_s2 = round_cone(p, p2, p3, qr2, qr3)
+  let q_s3 = round_cone(p, p3, tip, qr3, qr4)
+  let rachis = min(min(q_s0, q_s1), min(q_s2, q_s3))
+
+  smin(vane, rachis, max(ht * 0.5, 1e-5))
+}
+
+# Sculpted heavy rolled wool collar / hood rim cuff centered at `center` in the XZ plane.
+# `radius` is the major ring radius, `tube` is the rolled fabric half-thickness, and `droop` dips the front (+Z) toward the sternum.
+# Uses a bilaterally folded 16-segment 3D draped ring with C-infinity cosine front sag and interval-proved L = 1.00.
+# context Sculpted heavy rolled wool collar or hood cuff torus with front drape droop.
+pub fn collar_roll[S](p: p3@S, center: p3@S, radius: m, tube: m, droop: m) -> m {
+  let q = p - center
+  let pf = [abs(q.x), q.y, q.z]@S
+  let r_maj = max(radius, 1e-4)
+  let r_tube = max(tube, 1e-4)
+  let half_droop = 0.5 * droop
+
+  # 8 segments across phi in [0, pi] (mirrored by abs(q.x) to a full 16-segment smooth draped ring).
+  let s1 = 0.38268343
+  let c1 = 0.92387953
+  let s2 = 0.70710678
+  let c2 = 0.70710678
+  let s3 = 0.92387953
+  let c3 = 0.38268343
+
+  let p0 = [0.0, 0.0, -r_maj]@S
+  let p1 = [r_maj * s1, -half_droop * (1.0 - c1), -r_maj * c1]@S
+  let p2 = [r_maj * s2, -half_droop * (1.0 - c2), -r_maj * c2]@S
+  let p3 = [r_maj * s3, -half_droop * (1.0 - c3), -r_maj * c3]@S
+  let p4 = [r_maj, -half_droop, 0.0]@S
+  let p5 = [r_maj * s3, -half_droop * (1.0 + c3), r_maj * c3]@S
+  let p6 = [r_maj * s2, -half_droop * (1.0 + c2), r_maj * c2]@S
+  let p7 = [r_maj * s1, -half_droop * (1.0 + c1), r_maj * c1]@S
+  let p8 = [0.0, -droop, r_maj]@S
+
+  let seg0 = round_cone(pf, p0, p1, r_tube, r_tube)
+  let seg1 = round_cone(pf, p1, p2, r_tube, r_tube)
+  let seg2 = round_cone(pf, p2, p3, r_tube, r_tube)
+  let seg3 = round_cone(pf, p3, p4, r_tube, r_tube)
+  let seg4 = round_cone(pf, p4, p5, r_tube, r_tube)
+  let seg5 = round_cone(pf, p5, p6, r_tube, r_tube)
+  let seg6 = round_cone(pf, p6, p7, r_tube, r_tube)
+  let seg7 = round_cone(pf, p7, p8, r_tube, r_tube)
+  min(min(min(seg0, seg1), min(seg2, seg3)), min(min(seg4, seg5), min(seg6, seg7)))
+}
+
+# Sculpted orbital brow carving: smoothly subtracts left/right eye sockets from `base` and blends an overhanging brow `ridge`.
+# context Subtractive orbital eye-socket carving with smooth overhanging brow ridge blend.
+pub fn brow_carve(base: m, eye_l: m, eye_r: m, ridge: m) -> m {
+  let sockets = min(eye_l, eye_r)
+  let carved = ssub(base, sockets, 0.015)
+  smin(carved, ridge, 0.018)
+}

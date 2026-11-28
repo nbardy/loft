@@ -1,9 +1,11 @@
-# General GPU XPBD / Verlet cloth drape physics schemas, grid/collider helpers, and schedule.
-# Matches `cloth_drape.wgsl` storage layouts verbatim (ClothNode: 64B, ClothCollider: 32B, ClothParams: 48B).
+# General GPU XPBD / Verlet cloth drape physics schemas, grid/collider helpers,
+# moving-body collision bridge, and simulation + direct rendering schedules.
+# Matches `cloth_drape.wgsl` and `cloth_draw.wgsl` storage layouts verbatim
+# (ClothNode: 64B, ClothCollider: 32B, ClothParams: 48B).
 
 # Per-particle cloth state row (64-byte GPU storage layout).
 # `pos.xyz` is world position and `pos.w` is inverse mass (`0.0` for pinned / immovable).
-# `prev.xyz` is previous world position (Verlet velocity = `pos.xyz - prev.xyz`).
+# `prev.xyz` is previous world position (Verlet velocity = `pos.xyz - prev.xyz`), `prev.w` is accumulated sim time.
 # `normal.xyz` is smooth unit surface normal and `normal.w` is local patch area.
 # `uv_pin.xy` is fabric UV used for rest lengths, `uv_pin.z` is pinned flag (0 or 1), `uv_pin.w` is thickness margin.
 pub struct ClothNode {
@@ -46,6 +48,13 @@ pub fn cloth_grid_uv(ix: u, iy: u, nu: u, nv: u) -> v2 {
   [f32(ix) / u_denom, f32(iy) / v_denom]
 }
 
+# Total non-indexed triangle vertex count pulled by `vs_cloth` for a `(nu, nv)` cloth grid.
+pub fn cloth_draw_vertex_count(nu: u, nv: u) -> u {
+  let qu = select(0u, nu - 1u, nu > 1u)
+  let qv = select(0u, nv - 1u, nv > 1u)
+  qu * qv * 6u
+}
+
 # Rest-length edge distance between two fabric UV coordinates scaled by `uv_scale`.
 pub fn cloth_rest_length(uv_a: v2, uv_b: v2, uv_scale: f) -> f {
   length(uv_b - uv_a) * max(uv_scale, 0.0)
@@ -58,6 +67,157 @@ pub fn cloth_capsule_sdf(p: v3, a: v3, radius_a: f, b: v3, radius_b: f) -> f {
   let ab2 = dot(ab, ab)
   let t = select(clamp(dot(pa, ab) / max(ab2, 1e-12), 0.0, 1.0), 0.0, ab2 < 1e-12)
   length(pa - ab * t) - mix(radius_a, radius_b, t)
+}
+
+# Pack a tapered capsule/sphere endpoint `(p.xyz, radius)` matching `ClothCollider.a` / `.b`.
+pub fn cloth_collider_endpoint(p: v3, radius: f) -> v4 {
+  v4(p, max(radius, 0.0))
+}
+
+# Returns `1.0` if fabric coordinate `uv` lies in the pinned collar/shoulder seam, else `0.0`.
+# `pin_rows` is the normalized top seam depth (e.g. `1.5 / f32(nv)`), `clasp_width` in `(0, 1]`
+# selects how much of the collar width is anchored (use `1.0` for full shoulder/collar pinning).
+pub fn cloth_is_collar_pinned(uv: v2, pin_rows: f, clasp_width: f) -> f {
+  let half_w = clamp(clasp_width, 0.05, 1.0) * 0.5
+  let in_arc = abs(uv.x - 0.5) <= half_w + 1e-5
+  let in_top = uv.y <= max(pin_rows, 0.0) + 1e-5
+  select(0.0, 1.0, in_top && in_arc)
+}
+
+# Effective particle inverse mass (`0.0` for pinned collar/shoulder nodes, weighted free cloth below).
+pub fn cloth_pin_inv_mass(uv: v2, pin_rows: f, base_inv_mass: f) -> f {
+  let pinned = cloth_is_collar_pinned(uv, pin_rows, 1.0)
+  let hem_weight = mix(1.0, 0.78, smoothstep(0.65, 1.0, uv.y))
+  select(max(base_inv_mass, 0.0) * hem_weight, 0.0, pinned >= 0.5)
+}
+
+# World-space collar/shoulder anchor position on a moving character's upper torso frame.
+# Maps `uv.x` in `[0, 1]` around the neck/shoulder collar arc and `uv.y` slightly down the yoke.
+pub fn cloth_collar_anchor(
+  shoulder_center: v3,
+  shoulder_right: v3,
+  shoulder_fwd: v3,
+  uv: v2,
+  collar_radius: f,
+  neck_drop: f,
+) -> v3 {
+  let r = normalize(shoulder_right + [1e-6, 0.0, 0.0])
+  let f = normalize(shoulder_fwd + [0.0, 0.0, 1e-6])
+  let up = normalize(cross(f, r))
+  let s = 2.0 * uv.x - 1.0
+  let phi = s * 2.85
+  let rad = max(collar_radius, 0.05) + 0.045 * uv.y
+  let drop = neck_drop * (s * s) + 0.08 * uv.y
+  shoulder_center + r * (rad * sin(phi)) - f * (rad * 0.88 * cos(phi)) - up * drop
+}
+
+# Moving-body character capsule collider endpoint A (`xyz = start, w = radius_a`) for body `part` in `0..6`:
+# 0 = head/skull, 1 = neck/upper spine, 2 = broad shoulder yoke, 3 = torso/pelvis, 4 = left arm, 5 = right arm.
+pub fn cloth_head_body_collider_a(root: v3, yaw: f, head_tilt: f, part: u) -> v4 {
+  let c = cos(yaw)
+  let s = sin(yaw)
+  let right = [c, 0.0, -s]
+  let fwd = [s, 0.0, c]
+  let up = [0.0, 1.0, 0.0]
+
+  if part == 0u {
+    let head_a = root + up * 1.98 + fwd * (0.05 + 0.06 * sin(head_tilt))
+    return v4(head_a, 0.145)
+  }
+  if part == 1u {
+    return v4(root + up * 1.72 + fwd * 0.02, 0.115)
+  }
+  if part == 2u {
+    return v4(root + up * 1.66 - right * 0.25 - fwd * 0.02, 0.135)
+  }
+  if part == 3u {
+    return v4(root + up * 1.56, 0.205)
+  }
+  if part == 4u {
+    return v4(root + up * 1.62 - right * 0.27, 0.105)
+  }
+  v4(root + up * 1.62 + right * 0.27, 0.105)
+}
+
+# Moving-body character capsule collider endpoint B (`xyz = end, w = radius_b`) for body `part` in `0..6`.
+pub fn cloth_head_body_collider_b(root: v3, yaw: f, head_tilt: f, part: u) -> v4 {
+  let c = cos(yaw)
+  let s = sin(yaw)
+  let right = [c, 0.0, -s]
+  let fwd = [s, 0.0, c]
+  let up = [0.0, 1.0, 0.0]
+
+  if part == 0u {
+    let head_b = root + up * (2.11 - 0.03 * abs(head_tilt)) + fwd * (0.09 + 0.10 * sin(head_tilt))
+    return v4(head_b, 0.135)
+  }
+  if part == 1u {
+    return v4(root + up * 1.94 + fwd * (0.05 + 0.04 * sin(head_tilt)), 0.100)
+  }
+  if part == 2u {
+    return v4(root + up * 1.66 + right * 0.25 - fwd * 0.02, 0.135)
+  }
+  if part == 3u {
+    return v4(root + up * 0.74 - fwd * 0.03, 0.245)
+  }
+  if part == 4u {
+    return v4(root + up * 1.18 - right * 0.34 + fwd * 0.06, 0.088)
+  }
+  v4(root + up * 1.18 + right * 0.34 + fwd * 0.06, 0.088)
+}
+
+# Union signed distance from world point `p` to all 6 moving-body character capsules.
+pub fn cloth_head_body_sdf(p: v3, root: v3, yaw: f, head_tilt: f) -> f {
+  var best = 1e6
+  for i in 0u..6u {
+    let ca = cloth_head_body_collider_a(root, yaw, head_tilt, i)
+    let cb = cloth_head_body_collider_b(root, yaw, head_tilt, i)
+    let d = cloth_capsule_sdf(p, ca.xyz, ca.w, cb.xyz, cb.w)
+    best = min(best, d)
+  }
+  best
+}
+
+# Closest moving-body collider query at point `p`, returning `v4(push_normal.xyz, signed_distance)`.
+pub fn cloth_head_body_colliders(p: v3, root: v3, yaw: f, head_tilt: f) -> v4 {
+  var best_d = 1e6
+  var best_n = [0.0, 1.0, 0.0]
+  for i in 0u..6u {
+    let ca = cloth_head_body_collider_a(root, yaw, head_tilt, i)
+    let cb = cloth_head_body_collider_b(root, yaw, head_tilt, i)
+    let pa = p - ca.xyz
+    let ab = cb.xyz - ca.xyz
+    let ab2 = dot(ab, ab)
+    let t = select(clamp(dot(pa, ab) / max(ab2, 1e-12), 0.0, 1.0), 0.0, ab2 < 1e-12)
+    let to_p = pa - ab * t
+    let dist = length(to_p)
+    let d = dist - mix(ca.w, cb.w, t)
+    if d < best_d {
+      best_d = d
+      best_n = select([0.0, 1.0, 0.0], to_p / max(dist, 1e-6), dist > 1e-6)
+    }
+  }
+  v4(best_n, best_d)
+}
+
+# Smooth spatial + temporal gusting curl/wave wind field matching `cloth_drape.wgsl::cloth_turbulent_wind`.
+pub fn cloth_wind_gust(pos: v3, uv: v2, base_wind: v3, t: f) -> v3 {
+  let wind_mag = length(base_wind)
+  if wind_mag <= 1e-4 {
+    return [0.0, 0.0, 0.0]
+  }
+  let wind_dir = base_wind / wind_mag
+  let advect = dot(pos, wind_dir)
+  let gust_slow = sin(t * 1.55 - advect * 0.85 + pos.y * 0.45)
+  let gust_mid = sin(t * 3.15 - advect * 1.75 + uv.x * 4.712389 - uv.y * 2.4)
+  let gust_env = clamp(0.76 + 0.38 * gust_slow + 0.20 * gust_mid, 0.25, 1.55)
+
+  let pa = pos * 2.40 - base_wind * (t * 0.45) + [t * 1.95, -t * 1.25, t * 1.60]
+  let pb = pos * 5.20 + [uv.x * TAU, uv.y * 4.712389, t * 3.70]
+  let eddy_a = [sin(pa.y) * cos(pa.z), sin(pa.z) * cos(pa.x) * 0.55, sin(pa.x) * cos(pa.y)]
+  let eddy_b = [sin(pb.z) * 0.45, cos(pb.x) * 0.28, cos(pb.y) * 0.45]
+  let hem_w = 0.28 + 0.72 * smoothstep(0.06, 0.92, uv.y)
+  base_wind * gust_env + (eddy_a + eddy_b) * (wind_mag * 0.52 * hem_w)
 }
 
 # Reusable GPU cloth drape schedule sizing `ClothUniform`, `ClothColliders`, and `ClothNodes` tables.
@@ -75,4 +235,41 @@ pub schedule ClothDrape {
   pass normals reads [ClothUniform] writes [ClothNodes] {
     dispatch("cloth_drape.wgsl", "cloth_normals", v3(f32((cloth_u + 7) / 8), f32((cloth_v + 7) / 8), 1.0))
   }
+}
+
+# Callable GPU cloth simulation recipe sizing `ClothUniform`, `ClothColliders`, and `ClothNodes`
+# tables and dispatching the XPBD/Verlet gusting-wind step + smooth normal passes.
+pub schedule cloth_drape(nu = cloth_u, nv = cloth_v, max_colliders = cloth_colliders) {
+  table(ClothUniform, row: ClothParams, capacity: 1)
+  table(ClothColliders, row: ClothCollider, capacity: max_colliders)
+  table(ClothNodes, row: ClothNode, capacity: nu * nv)
+  pass step reads [ClothUniform, ClothColliders] writes [ClothNodes] {
+    dispatch("cloth_drape.wgsl", "cloth_step", v3(f32((nu + 7) / 8), f32((nv + 7) / 8), 1.0))
+  }
+  pass normals reads [ClothUniform] writes [ClothNodes] {
+    dispatch("cloth_drape.wgsl", "cloth_normals", v3(f32((nu + 7) / 8), f32((nv + 7) / 8), 1.0))
+  }
+}
+
+# Direct two-sided cloth mesh draw pass reading the live `ClothNodes` storage buffer
+# into caller-supplied HDR color and depth render targets.
+# Note: host draw args should use `cloth_draw_vertex_count(nu, nv)` vertices.
+pub schedule draw_cloth(color_target, depth_target) {
+  pass cloth_render reads [ClothUniform, ClothNodes] writes [color_target, depth_target] {
+    draw("cloth_draw.wgsl", "vs_cloth", "fs_cloth", cull: none, blend: opaque)
+  }
+}
+
+# Present `color_target` (named `ClothColor`) with twilight sky backdrop and ACES filmic tonemapping to `Swapchain`.
+pub schedule present_cloth(color_target) {
+  pass cloth_present reads [color_target] writes [Swapchain] {
+    draw("cloth_draw.wgsl", "vs_cloth_present", "fs_cloth_present", cull: none, blend: opaque)
+  }
+}
+
+# Complete self-contained GPU cloth simulation + two-sided woven wool rendering + ACES present.
+pub schedule cloth_drape_render(color_target, depth_target, nu = cloth_u, nv = cloth_v, max_colliders = cloth_colliders) {
+  cloth_drape(nu, nv, max_colliders)
+  draw_cloth(color_target, depth_target)
+  present_cloth(color_target)
 }

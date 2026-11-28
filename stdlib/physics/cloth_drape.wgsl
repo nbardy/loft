@@ -4,7 +4,7 @@
 
 struct ClothNode {
   pos: vec4<f32>,    // xyz = world position, w = inv_mass (0.0 for pinned / immovable)
-  prev: vec4<f32>,   // xyz = previous world position (Verlet velocity = pos - prev), w = aux
+  prev: vec4<f32>,   // xyz = previous world position (Verlet velocity = pos - prev), w = sim time
   normal: vec4<f32>, // xyz = unit surface normal, w = local patch area
   uv_pin: vec4<f32>, // xy = fabric UV for rest lengths, z = pinned flag (>= 0.5), w = collision thickness
 }
@@ -15,7 +15,7 @@ struct ClothCollider {
 }
 
 struct ClothParams {
-  dims: vec4<u32>,        // x = nu, y = nv, z = num_colliders, w = reserved
+  dims: vec4<u32>,        // x = nu, y = nv, z = num_colliders, w = solver_iters (0 -> default 4)
   dt_substeps: vec4<f32>, // x = dt, y = damping (default 0.985), z = uv_scale (default 1.0), w = friction (default 0.35)
   wind_grav: vec4<f32>,   // xyz = wind vector, w = gravity scalar (Y axis, e.g. -9.81)
 }
@@ -26,6 +26,40 @@ struct ClothParams {
 
 fn node_inv_mass(node: ClothNode) -> f32 {
   return select(0.0, node.pos.w, node.uv_pin.z < 0.5 && node.pos.w > 0.0);
+}
+
+// Smooth spatial + temporal gusting curl/wave wind field so cloth billows and folds organically
+// instead of swinging rigidly under a uniform wind vector. Zero base_wind stays calm.
+fn cloth_turbulent_wind(pos: vec3<f32>, uv: vec2<f32>, base_wind: vec3<f32>, sim_t: f32) -> vec3<f32> {
+  let wind_mag = length(base_wind);
+  if wind_mag <= 1e-4 {
+    return vec3<f32>(0.0);
+  }
+  let wind_dir = base_wind / wind_mag;
+  let advect = dot(pos, wind_dir);
+
+  // Macro gusting surge + traveling ripple sweeping smoothly from collar to hem.
+  let gust_slow = sin(sim_t * 1.55 - advect * 0.85 + pos.y * 0.45);
+  let gust_mid = sin(sim_t * 3.15 - advect * 1.75 + uv.x * 4.712389 - uv.y * 2.4);
+  let gust_env = clamp(0.76 + 0.38 * gust_slow + 0.20 * gust_mid, 0.25, 1.55);
+
+  // Two-octave divergence-free-like spatial+temporal curl eddies creating billowing cloth folds.
+  let pa = pos * 2.40 - base_wind * (sim_t * 0.45) + vec3<f32>(sim_t * 1.95, -sim_t * 1.25, sim_t * 1.60);
+  let pb = pos * 5.20 + vec3<f32>(uv.x * 6.2831853, uv.y * 4.712389, sim_t * 3.70);
+  let eddy_a = vec3<f32>(
+    sin(pa.y) * cos(pa.z),
+    sin(pa.z) * cos(pa.x) * 0.55,
+    sin(pa.x) * cos(pa.y),
+  );
+  let eddy_b = vec3<f32>(
+    sin(pb.z) * 0.45,
+    cos(pb.x) * 0.28,
+    cos(pb.y) * 0.45,
+  );
+  // Amplify lateral billow and flutter smoothly toward the free hanging hem.
+  let hem_w = 0.28 + 0.72 * smoothstep(0.06, 0.92, uv.y);
+  let turb = (eddy_a + eddy_b) * (wind_mag * 0.52 * hem_w);
+  return base_wind * gust_env + turb;
 }
 
 fn accum_constraint(
@@ -126,6 +160,7 @@ fn cloth_step(@builtin(global_invocation_id) gid: vec3<u32>) {
   let nu = params.dims.x;
   let nv = params.dims.y;
   let num_colliders = params.dims.z;
+  let solver_iters = clamp(select(4u, params.dims.w, params.dims.w > 0u), 2u, 6u);
   let max_nodes = arrayLength(&ClothNodes);
   let idx = gid.x + gid.y * nu;
   let in_bounds = gid.x < nu && gid.y < nv && idx < max_nodes;
@@ -140,13 +175,13 @@ fn cloth_step(@builtin(global_invocation_id) gid: vec3<u32>) {
   var cur_uv = vec2<f32>(0.0);
   var inv_mass = 0.0;
   var pos_w = 0.0;
-  var prev_w = 0.0;
+  var sim_t = 0.0;
   var thickness = 0.004;
 
   if in_bounds {
     let node = ClothNodes[idx];
     pos_w = node.pos.w;
-    prev_w = node.prev.w;
+    sim_t = node.prev.w + dt;
     cur_uv = node.uv_pin.xy;
     thickness = select(0.004, node.uv_pin.w, node.uv_pin.w > 0.0);
     inv_mass = node_inv_mass(node);
@@ -156,7 +191,13 @@ fn cloth_step(@builtin(global_invocation_id) gid: vec3<u32>) {
     cur_p = old_p;
 
     if inv_mass > 0.0 && dt > 0.0 {
-      let vel = (old_p - node.prev.xyz) * damping;
+      var vel = (old_p - node.prev.xyz) * damping;
+      let max_step = max(12.0 * dt, 0.08);
+      let vel_len = length(vel);
+      if vel_len > max_step {
+        vel = vel * (max_step / vel_len);
+      }
+
       var n = node.normal.xyz;
       let n2 = dot(n, n);
       if n2 > 1e-8 {
@@ -164,15 +205,20 @@ fn cloth_step(@builtin(global_invocation_id) gid: vec3<u32>) {
       } else {
         n = vec3<f32>(0.0, 1.0, 0.0);
       }
-      // Aerodynamic wind pressure projected onto the cloth surface normal + gravity.
-      let wind_drag = dot(params.wind_grav.xyz, n) * n;
-      let accel = vec3<f32>(0.0, params.wind_grav.w, 0.0) + wind_drag * inv_mass;
+
+      // Gusting spatial+temporal curl/wave wind: aerodynamic pressure on cloth normal
+      // plus gentle tangential air shear so folds flutter and billow organically.
+      let local_wind = cloth_turbulent_wind(old_p, cur_uv, params.wind_grav.xyz, sim_t);
+      let wind_norm = dot(local_wind, n) * n;
+      let wind_tang = local_wind - wind_norm;
+      let aero_force = wind_norm + wind_tang * 0.24;
+      let accel = vec3<f32>(0.0, params.wind_grav.w, 0.0) + aero_force * inv_mass;
       cur_p = old_p + vel + accel * (dt * dt);
       cur_p = solve_colliders(cur_p, prev_p, thickness, friction, num_colliders, &prev_p);
     }
 
     ClothNodes[idx].pos = vec4<f32>(cur_p, pos_w);
-    ClothNodes[idx].prev = vec4<f32>(prev_p, prev_w);
+    ClothNodes[idx].prev = vec4<f32>(prev_p, sim_t);
   }
 
   // Uniform barrier so all lanes in the 8x8 tile observe predicted positions before solving constraints.
@@ -183,8 +229,8 @@ fn cloth_step(@builtin(global_invocation_id) gid: vec3<u32>) {
   let nu_i = i32(nu);
   let nv_i = i32(nv);
 
-  // 2-pass Jacobi/XPBD stretch + shear + bend rest-length projection + collider push-out.
-  for (var pass_idx = 0u; pass_idx < 2u; pass_idx = pass_idx + 1u) {
+  // Multi-pass Jacobi/XPBD stretch + shear + bend rest-length projection + collider push-out.
+  for (var pass_idx = 0u; pass_idx < solver_iters; pass_idx = pass_idx + 1u) {
     if in_bounds && inv_mass > 0.0 {
       var corr = vec3<f32>(0.0);
       var w_sum = 0.0;
@@ -213,7 +259,7 @@ fn cloth_step(@builtin(global_invocation_id) gid: vec3<u32>) {
 
       cur_p = solve_colliders(cur_p, prev_p, thickness, friction, num_colliders, &prev_p);
       ClothNodes[idx].pos = vec4<f32>(cur_p, pos_w);
-      ClothNodes[idx].prev = vec4<f32>(prev_p, prev_w);
+      ClothNodes[idx].prev = vec4<f32>(prev_p, sim_t);
     }
 
     storageBarrier();
@@ -252,16 +298,20 @@ fn cloth_normals(@builtin(global_invocation_id) gid: vec3<u32>) {
   let p_u = ClothNodes[idx_u].pos.xyz;
   let p_d = ClothNodes[idx_d].pos.xyz;
 
-  // Area-weighted smooth vertex normal: (p_r - p_l) x (p_d - p_u).
-  let cross_n = cross(p_r - p_l, p_d - p_u);
-  let area2 = length(cross_n);
+  // Boundary-accurate central/one-sided tangents and smooth area-weighted vertex normal.
+  let span_u = f32(max(xr - xl, 1u));
+  let span_v = f32(max(yd - yu, 1u));
+  let dp_u = (p_r - p_l) / span_u;
+  let dp_v = (p_d - p_u) / span_v;
+  let cross_n = cross(dp_u, dp_v);
+  let area = length(cross_n);
   var n = ClothNodes[idx].normal.xyz;
-  if area2 > 1e-10 {
-    n = cross_n / area2;
+  if area > 1e-10 {
+    n = cross_n / area;
   } else if dot(n, n) > 1e-8 {
     n = normalize(n);
   } else {
     n = vec3<f32>(0.0, 1.0, 0.0);
   }
-  ClothNodes[idx].normal = vec4<f32>(n, area2 * 0.25);
+  ClothNodes[idx].normal = vec4<f32>(n, area);
 }

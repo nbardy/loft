@@ -1,42 +1,43 @@
-# The Ash-Marsh Warden — Cloaked Heron Video-Game Boss (v9: GPU-tessellated two-sided draped cloth hood & cloak + UV twill weave + exact L=1.00 SDF head/staff/ruins + FXAA + soft contact shadows)
-# Full-body boss stance: loft still scenes/boss_heron_v09.loft full.png --size 1280x720 --t 2.6
-# Close-up face portrait: loft still scenes/boss_heron_v09.loft face.png --size 1280x720 --t 2.0 --set close_up=1
+# The Ash-Marsh Warden — Cloaked Heron Video-Game Boss (v10: cohesive draped teardrop hood + layered shoulder capelet + animated wind cloth + regal dark beak + video-ready!)
+# Still full-body: loft still scenes/boss_heron_v09.loft full.png --size 1280x720 --t 2.2
+# Still portrait:  loft still scenes/boss_heron_v09.loft face.png --size 1280x720 --t 1.8 --set close_up=1
+# Animated clip:   loft clip scenes/boss_heron_v09.loft --size 1280x720 --frames 90 --fps 30 --out boss_heron_v10
 use stdlib::sdf::solid::{sphere, capsule, round_cone, ellipsoid, round_box, smin, smax, ssub, plane_cut, bezier_cone}
-use stdlib::geometry::drape::{draped_hood_point, draped_cloak_point, drape_fold_ao}
+use stdlib::geometry::drape::{draped_hood_point, draped_cloak_point, draped_capelet_point, drape_fold_ao}
 use stdlib::materials::bsdf::{ggx, coat, sss, emit_lobe, ggx_bump, coat_bump, sheen_bump}
 use stdlib::noise::pattern::{warped_fbm, uv_weave_bump, cloth_bump, feather_bump, stone_bump, hammered_bump, tangent_tilt}
 use stdlib::sky::environment::{sky_patch}
 
 param close_up: f = 0.0 in 0.0..1.0
 
-const HEAD_POS = [0.0, 2.05, 0.16]
+const HEAD_POS = [0.0, 2.04, 0.14]
 const LANTERN_POS = [0.68, 1.92, 0.36]
 
-# Localized 3D inverse-square warm amber-gold radiance from the hanging spirit-fire lantern.
+# Subtle warm candle-amber bounce from the hanging spirit-fire lantern (never mustard-yellow!).
 fn lantern_glow(q: p3@World, m: rgb, albedo: rgb) -> rgb {
   let to_l = [LANTERN_POS.x - q.x, LANTERN_POS.y - q.y, LANTERN_POS.z - q.z]
   let d2 = dot(to_l, to_l)
   let l = to_l / sqrt(max(d2, 1e-4))
   let nl = max(dot(m, l), 0.0)
-  let atten = 1.0 / (0.24 + d2 * 1.65)
-  albedo * [2.75, 1.62, 0.44] * (nl * atten * 0.46)
+  let atten = 1.0 / (0.30 + d2 * 1.80)
+  albedo * [1.90, 1.32, 0.56] * (nl * atten * 0.34)
 }
 
-# Deep nocturnal ash-marsh twilight sky — moody midnight indigo with subtle cold mist.
+# Deep nocturnal ash-marsh twilight sky.
 fn dusk_sky(d: rgb, sun: rgb) -> rgb {
   let h = clamp(d.y, -0.25, 1.0)
-  let mist = [0.016, 0.024, 0.038]
-  let mid = [0.006, 0.010, 0.020]
+  let mist = [0.015, 0.022, 0.036]
+  let mid = [0.006, 0.010, 0.019]
   let zenith = [0.002, 0.004, 0.008]
-  let horizon_band = exp(-abs(d.y - 0.01) * 8.5) * [0.025, 0.035, 0.052]
+  let horizon_band = exp(-abs(d.y - 0.01) * 8.5) * [0.024, 0.034, 0.050]
   let moon_dir = normalize([-0.68, 0.42, -0.60])
-  let moon_haze = pow(max(dot(d, moon_dir), 0.0), 7.0) * [0.050, 0.076, 0.125]
+  let moon_haze = pow(max(dot(d, moon_dir), 0.0), 7.0) * [0.048, 0.072, 0.120]
   let key_soft = pow(max(dot(d, sun), 0.0), 10.0) * [0.010, 0.014, 0.022]
   let grad = mix(mist, mix(mid, zenith, smoothstep(0.08, 0.78, h)), smoothstep(-0.08, 0.24, h))
   grad + horizon_band + moon_haze + key_soft
 }
 
-# Single eval_bsdf loop: emission + raking moonlight key (with soft contact shadow) + silver rim + warm lantern fill + deep AO dusk sky.
+# Single eval_bsdf loop: emission + raking moonlight key (soft contact shadow) + silver rim + warm lantern fill + deep AO dusk sky.
 fn boss_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
   let ao_deep = ao * ao * (1.5 - 0.5 * ao)
   var c = rgb(0.0)
@@ -45,68 +46,87 @@ fn boss_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
     var e = rgb(1.0)
     if i == 1 {
       l = sun
-      e = [1.95, 2.12, 2.60] * shadow
+      e = [1.92, 2.08, 2.55] * shadow
     }
     if i == 2 {
       l = normalize([-0.78, 0.36, -0.52])
-      e = [2.90, 3.60, 4.80] * (0.18 + 0.82 * ao_deep)
+      e = [2.85, 3.55, 4.75] * (0.16 + 0.84 * ao_deep)
     }
     if i == 3 {
       l = normalize([0.82, 0.14, 0.56])
-      e = [2.25, 1.42, 0.46] * (0.25 + 0.75 * shadow)
+      e = [1.85, 1.32, 0.58] * (0.22 + 0.78 * shadow)
     }
     if i >= 4 {
       l = sky_patch(u32(i - 4))
-      e = dusk_sky(l, sun) * (1.05 * ao_deep)
+      e = dusk_sky(l, sun) * (1.02 * ao_deep)
     }
     c = c + eval_bsdf(b, n, v, l) * e
   }
   c
 }
 
-# 1. Real two-sided GPU-tessellated catenary draped gothic wool hood with UV-space 2/2 twill weave & subtle gold rim embroidery!
-kind WardenHood @World (at: p3@World, wind: f = 0.22) {
+# 1. Teardrop inward-wrapping gothic wool hood (tucks cleanly into shoulder capelet — zero floating tent flaps!).
+kind WardenHood @World (at: p3@World, wind: f = 0.24) {
   surface(u, v) grid 84x56 {
-    draped_hood_point(at + HEAD_POS, u, v, wind)
+    let t = time / 1s
+    let gust = wind + 0.16 * sin(t * 2.1 + 0.4) + 0.06 * sin(t * 4.7)
+    draped_hood_point(at + HEAD_POS, u, v, gust)
   }
   material(p, n, uv) {
     let rel = p - (at + HEAD_POS)
-    let wb = uv_weave_bump(uv, n, [0.0, 1.0, 0.0], 96.0, 0.32)
+    let wb = uv_weave_bump(uv, n, [0.0, 1.0, 0.0], 110.0, 0.30)
     let soot = warped_fbm(rel, 6.5, 0.50)
     let fold_ao = drape_fold_ao(uv.x, uv.y)
-    # Deep cathedral interior darkness inside the cowl cavity (inward-facing normals + deep back cavity)!
-    let cavity = mix(0.22, 1.0, smoothstep(0.0, 0.35, dot(n, normalize([rel.x, rel.y + 0.12, rel.z + 0.05]))))
-    # Subtle tarnished gold embroidered border thread along the overhanging front brow rim!
-    let trim_band = smoothstep(0.008, 0.016, uv.y) * (1.0 - smoothstep(0.024, 0.036, uv.y))
-    let thread_dash = 0.55 + 0.45 * sin(uv.x * 260.0)
-    let is_gold = trim_band * thread_dash * smoothstep(0.08, 0.22, cavity)
-    let wool_col = mix([0.005, 0.006, 0.010], [0.022, 0.024, 0.032], soot * 0.55) * (0.55 + 0.50 * wb.w) * fold_ao * cavity
-    let col = mix(wool_col, [0.58, 0.40, 0.13] * (0.65 + 0.35 * wb.w), is_gold * 0.85)
-    let rough = mix(clamp(0.90 - 0.14 * wb.w, 0.72, 0.98), 0.34, is_gold)
-    let metal = is_gold * 0.88
+    let cavity = mix(0.18, 1.0, smoothstep(-0.05, 0.38, dot(n, normalize([rel.x, rel.y + 0.10, rel.z + 0.04]))))
+    # Ultra-subtle tarnished antique-bronze woven hairline along the outer cowl edge.
+    let trim = smoothstep(0.006, 0.013, uv.y) * (1.0 - smoothstep(0.018, 0.026, uv.y)) * smoothstep(0.12, 0.28, cavity)
+    let wool_col = mix([0.005, 0.006, 0.009], [0.020, 0.022, 0.029], soot * 0.52) * (0.56 + 0.48 * wb.w) * fold_ao * cavity
+    let col = mix(wool_col, [0.34, 0.24, 0.09] * (0.65 + 0.35 * wb.w), trim * 0.72)
     let m = normalize(n + wb.xyz)
-    ggx_bump(col, rough, metal, wb.xyz)
-      + sheen_bump([0.07, 0.10, 0.16] * (0.55 + 0.45 * wb.w) * fold_ao * cavity * (1.0 - is_gold), 0.66, wb.xyz)
+    ggx_bump(col, mix(clamp(0.90 - 0.14 * wb.w, 0.72, 0.98), 0.38, trim), trim * 0.80, wb.xyz)
+      + sheen_bump([0.06, 0.09, 0.15] * (0.55 + 0.45 * wb.w) * fold_ao * cavity * (1.0 - trim), 0.68, wb.xyz)
       + emit_lobe(lantern_glow(p, m, col))
   }
 }
 
-# 2. Real two-sided GPU-tessellated pleated obsidian wool cloak with 8 billowing gravity folds, UV twill weave & ash hem!
-kind WardenDrape @World (at: p3@World, wind: f = 0.26) {
-  surface(u, v) grid 96x64 {
-    draped_cloak_point(at, u, v, wind)
+# 2. Layered gothic shoulder capelet bridging the hood collar seamlessly over broad shoulders & elbows!
+kind WardenCapelet @World (at: p3@World, wind: f = 0.24) {
+  surface(u, v) grid 84x40 {
+    let t = time / 1s
+    let gust = wind + 0.20 * sin(t * 2.1 + 0.1) + 0.08 * sin(t * 4.3)
+    draped_capelet_point(at, u, v, gust)
   }
   material(p, n, uv) {
     let rel = p - at
-    let wb = uv_weave_bump(uv, n, [0.0, 1.0, 0.0], 140.0, 0.34)
+    let wb = uv_weave_bump(uv, n, [0.0, 1.0, 0.0], 115.0, 0.32)
+    let grime = warped_fbm(rel, 4.5, 0.55)
+    let fold_ao = drape_fold_ao(uv.x, uv.y)
+    let edge_fade = smoothstep(0.84, 0.98, uv.y)
+    let col = mix([0.004, 0.005, 0.009], [0.024, 0.027, 0.036], grime * 0.45 + edge_fade * 0.25) * (0.54 + 0.50 * wb.w) * fold_ao
+    let m = normalize(n + wb.xyz)
+    ggx_bump(col, clamp(0.88 - 0.14 * wb.w, 0.70, 0.98), 0.03, wb.xyz)
+      + sheen_bump([0.08, 0.12, 0.20] * (0.55 + 0.45 * wb.w) * fold_ao, 0.62, wb.xyz)
+      + emit_lobe(lantern_glow(p, m, col))
+  }
+}
+
+# 3. Monumental billowing full-length pleated obsidian cloak wrapping cleanly across the torso (NO bowling-pin overalls!).
+kind WardenDrape @World (at: p3@World, wind: f = 0.28) {
+  surface(u, v) grid 96x64 {
+    let t = time / 1s
+    let gust = wind + 0.28 * sin(t * 2.1 - 0.3) + 0.10 * sin(t * 3.9)
+    draped_cloak_point(at, u, v, gust)
+  }
+  material(p, n, uv) {
+    let rel = p - at
+    let wb = uv_weave_bump(uv, n, [0.0, 1.0, 0.0], 145.0, 0.32)
     let grime = warped_fbm(rel, 3.6, 0.58)
     let fold_ao = drape_fold_ao(uv.x, uv.y)
-    let hem_dust = smoothstep(0.68, 0.98, uv.y + (grime - 0.5) * 0.14) * (0.45 + 0.55 * grime)
-    # Subtle dark-oxblood woven selvedge border right along the front V-opening edges (u near 0 or 1)!
+    let hem_dust = smoothstep(0.70, 0.98, uv.y + (grime - 0.5) * 0.14) * (0.45 + 0.55 * grime)
     let edge_dist = min(uv.x, 1.0 - uv.x)
-    let selvedge = 1.0 - smoothstep(0.012, 0.026, edge_dist)
-    let base_wool = mix([0.005, 0.006, 0.010], [0.044, 0.046, 0.052], hem_dust * 0.72)
-    let wool_col = mix(base_wool, [0.068, 0.009, 0.012], selvedge * 0.85) * (0.54 + 0.52 * wb.w) * fold_ao
+    let selvedge = 1.0 - smoothstep(0.008, 0.018, edge_dist)
+    let base_wool = mix([0.004, 0.005, 0.009], [0.042, 0.044, 0.050], hem_dust * 0.70)
+    let wool_col = mix(base_wool, [0.055, 0.008, 0.011], selvedge * 0.80) * (0.54 + 0.52 * wb.w) * fold_ao
     let m = normalize(n + wb.xyz)
     ggx_bump(wool_col, clamp(0.90 - 0.14 * wb.w + 0.08 * hem_dust, 0.72, 0.98), 0.02, wb.xyz)
       + sheen_bump([0.07, 0.10, 0.16] * (0.55 + 0.45 * wb.w) * fold_ao, 0.66, wb.xyz)
@@ -114,259 +134,200 @@ kind WardenDrape @World (at: p3@World, wind: f = 0.26) {
   }
 }
 
-# 3. Exact L=1.00 sleek human-esque Great Blue Heron head, closed razor spear-beak, curved plumes, & glowing predator eyes!
+# 4. Regal, austere avian-humanoid Heron skull, razor dark-horn spear beak (NO bumblebee stripes!), deep-set shadowed eyes, & sleek scarfed neck!
 kind WardenHead @World (at: p3@World) {
   shape(q, n) {
     let h = at + HEAD_POS
     let rel = q - h
 
-    let fb = feather_bump(rel, [0.0, 0.24, -0.97], n, 42.0, 0.011)
-    let f_warp = warped_fbm(rel, 26.0, 0.45)
-    let eye_y = rel.y - (0.012 - 0.12 * max(0.0, -rel.z)) + (f_warp - 0.5) * 0.014
+    let fb = feather_bump(rel, [0.0, 0.24, -0.97], n, 46.0, 0.009)
+    let f_warp = warped_fbm(rel, 24.0, 0.42)
+    # Refined Great Blue Heron charcoal eye-stripe sweeping cleanly past deep-set shadowed sockets!
+    let eye_y = rel.y - (0.012 - 0.12 * max(0.0, -rel.z)) + (f_warp - 0.5) * 0.012
     let eye_band = exp(-pow(eye_y / 0.022, 2.0)) * smoothstep(0.008, 0.024, abs(rel.x)) * smoothstep(-0.10, 0.10, rel.z)
-    let crown_band = smoothstep(0.052, 0.088, rel.y + (f_warp - 0.5) * 0.018) * smoothstep(-0.04, 0.09, -rel.z + 0.04)
-    let cheek_shade = smoothstep(0.045, 0.085, abs(rel.x)) * smoothstep(-0.01, -0.08, rel.y) * 0.35
+    let crown_band = smoothstep(0.048, 0.084, rel.y + (f_warp - 0.5) * 0.016) * smoothstep(-0.04, 0.09, -rel.z + 0.04)
+    let cheek_shade = smoothstep(0.040, 0.082, abs(rel.x)) * smoothstep(-0.01, -0.075, rel.y) * 0.35
 
-    let scar_d = (rel.x - 0.046) + (rel.y + 0.022) * 0.44 + (f_warp - 0.5) * 0.004
-    let scar_zone = smoothstep(-0.068, -0.048, rel.y) * (1.0 - smoothstep(-0.008, 0.006, rel.y)) * smoothstep(0.045, 0.075, rel.z)
-    let scar_mask = (1.0 - smoothstep(0.0018, 0.0052, abs(scar_d))) * scar_zone
-    let scar_tilt = tangent_tilt([1.0, 0.44, 0.0], n, 0.32 * scar_mask * sign(scar_d))
+    let scar_d = (rel.x - 0.044) + (rel.y + 0.020) * 0.44 + (f_warp - 0.5) * 0.003
+    let scar_zone = smoothstep(-0.062, -0.044, rel.y) * (1.0 - smoothstep(-0.008, 0.004, rel.y)) * smoothstep(0.045, 0.075, rel.z)
+    let scar_mask = (1.0 - smoothstep(0.0016, 0.0045, abs(scar_d))) * scar_zone
+    let scar_tilt = tangent_tilt([1.0, 0.44, 0.0], n, 0.28 * scar_mask * sign(scar_d))
 
     let dark_mask = clamp(eye_band * 1.45 + crown_band * 0.95 + cheek_shade, 0.0, 1.0)
-    let micro_ao = 0.66 + 0.44 * fb.w
-    let base_face = mix([0.28, 0.27, 0.29], [0.012, 0.014, 0.020], dark_mask) * micro_ao * (0.85 + 0.26 * f_warp)
-    let face_albedo = mix(base_face, [0.11, 0.018, 0.016], scar_mask * 0.90)
+    let micro_ao = 0.68 + 0.40 * fb.w
+    # Cool pale ash-ivory avian skull/plumage (restrained, aristocratic, never yellow!).
+    let base_face = mix([0.28, 0.29, 0.32], [0.012, 0.014, 0.020], dark_mask) * micro_ao * (0.88 + 0.22 * f_warp)
+    let face_albedo = mix(base_face, [0.10, 0.018, 0.018], scar_mask * 0.85)
     let face_tilt = fb.xyz + scar_tilt
     let m_face = normalize(n + face_tilt)
-    let pale_plumage = ggx_bump(face_albedo, clamp(0.86 - 0.14 * fb.w, 0.68, 0.96), 0.0, face_tilt)
-      + sss([0.14, 0.15, 0.18], 0.08 * (1.0 - dark_mask))
-      + sheen_bump([0.22, 0.25, 0.32] * micro_ao, 0.78, face_tilt)
+    let pale_plumage = ggx_bump(face_albedo, clamp(0.84 - 0.12 * fb.w, 0.68, 0.96), 0.0, face_tilt)
+      + sss([0.14, 0.16, 0.20], 0.08 * (1.0 - dark_mask))
+      + sheen_bump([0.22, 0.26, 0.34] * micro_ao, 0.76, face_tilt)
       + emit_lobe(lantern_glow(q, m_face, face_albedo))
 
-    let nb = feather_bump(rel, [0.0, -0.96, 0.28], n, 32.0, 0.014)
-    let neck_ao = 0.58 + 0.50 * nb.w
-    let neck_col = [0.020, 0.023, 0.032] * neck_ao
-    let neck_plumage = ggx_bump(neck_col, 0.86, 0.0, nb.xyz)
-      + sheen_bump([0.08, 0.10, 0.16] * neck_ao, 0.70, nb.xyz)
-      + emit_lobe(lantern_glow(q, normalize(n + nb.xyz), neck_col))
+    # Sleek dark charcoal neck & wrapped collar scarf (ZERO hanging clay turkey wattles!).
+    let nb = cloth_bump(rel, n, 360.0, 0.005)
+    let neck_col = [0.012, 0.014, 0.020] * (0.62 + 0.42 * nb.w)
+    let neck_wrap = ggx_bump(neck_col, 0.88, 0.02, nb.xyz)
+      + sheen_bump([0.06, 0.08, 0.13], 0.72, nb.xyz)
 
-    let b_wear = warped_fbm(rel, 30.0, 0.42)
+    # Pure lethal honed dark-obsidian horn spear-beak with ONE subtle hairline tarnished-bronze kintsugi seam (NO bumblebee stripes!).
+    let b_wear = warped_fbm(rel, 32.0, 0.40)
     let mouth_y = -0.014 - max(rel.z - 0.12, 0.0) * 0.092
-    let mouth_seam = 1.0 - smoothstep(0.0012, 0.0040, abs(rel.y - mouth_y))
-    let b_ridge = sin(rel.y * 310.0 + b_wear * 4.5) * 0.55 + mouth_seam * sign(rel.y - mouth_y) * 2.2
-    let b_tilt = tangent_tilt([0.0, b_ridge, 0.25 * (b_wear - 0.5)], n, 0.24)
-    let horn_col = mix([0.018, 0.020, 0.026], [0.056, 0.052, 0.046], b_wear * 0.45) * (1.0 - 0.65 * mouth_seam)
-    let dark_horn = ggx_bump(horn_col, clamp(0.36 + 0.26 * b_wear, 0.24, 0.68), 0.08, b_tilt)
-      + coat_bump(0.30 * (1.0 - 0.55 * b_wear), 0.22, b_tilt)
+    let mouth_seam = 1.0 - smoothstep(0.0010, 0.0036, abs(rel.y - mouth_y))
+    let kintsugi_seam = 1.0 - smoothstep(0.0020, 0.0055, abs(rel.z - 0.215 + rel.y * 0.45))
+    let b_ridge = sin(rel.y * 320.0 + b_wear * 4.0) * 0.45 + mouth_seam * sign(rel.y - mouth_y) * 2.2
+    let b_tilt = tangent_tilt([0.0, b_ridge, 0.20 * (b_wear - 0.5)], n, 0.22)
+    let raw_horn = mix([0.016, 0.018, 0.024], [0.048, 0.048, 0.052], b_wear * 0.42) * (1.0 - 0.65 * mouth_seam)
+    let horn_col = mix(raw_horn, [0.62, 0.44, 0.16], kintsugi_seam * 0.90)
+    let dark_horn = ggx_bump(horn_col, mix(clamp(0.32 + 0.24 * b_wear, 0.22, 0.64), 0.26, kintsugi_seam), mix(0.10, 0.92, kintsugi_seam), b_tilt)
+      + coat_bump(0.32 * (1.0 - 0.55 * b_wear), 0.20, b_tilt)
       + emit_lobe(lantern_glow(q, normalize(n + b_tilt), horn_col))
 
-    let gb = hammered_bump(rel, n, 0.016, 0.16)
-    let gold_col = mix([0.52, 0.35, 0.10], [0.88, 0.64, 0.22], gb.w)
-    let antique_gold = ggx_bump(gold_col, clamp(0.36 - 0.14 * gb.w, 0.18, 0.42), 0.94, gb.xyz)
-      + emit_lobe(lantern_glow(q, normalize(n + gb.xyz), gold_col))
-
-    let eye_c = h + [select(-0.044, 0.044, rel.x >= 0.0), 0.010, 0.098]
+    # Deep-set haunting pale-gold predator eyes recessed inside shadowed brow sockets (NOT bulging cartoon golf balls!).
+    let eye_c = h + [select(-0.043, 0.043, rel.x >= 0.0), 0.010, 0.094]
     let ed = normalize(q - eye_c)
-    let gaze = normalize([select(-0.34, 0.34, rel.x >= 0.0), -0.05, 0.94])
+    let gaze = normalize([select(-0.30, 0.30, rel.x >= 0.0), -0.04, 0.95])
     let gaze_side = normalize(cross([0.0, 1.0, 0.0], gaze))
     let px = dot(ed, gaze_side)
     let py = ed.y
-    let p_rad = sqrt(px * px * 4.2 + py * py * 0.95)
+    let p_rad = sqrt(px * px * 4.5 + py * py * 0.95)
     let i_rad = sqrt(px * px + py * py)
-    let iris_fiber = 0.78 + 0.28 * sin(atan2(py, px) * 18.0 + i_rad * 22.0)
-    let is_pupil = 1.0 - smoothstep(0.16, 0.23, p_rad)
-    let limbal = smoothstep(0.46, 0.70, i_rad)
-    let iris_col = mix([1.0, 0.58, 0.06], [0.35, 0.08, 0.01], limbal) * iris_fiber
-    let iris_emit = mix([3.20, 1.28, 0.10], [0.28, 0.05, 0.01], limbal) * iris_fiber * (1.0 - is_pupil)
+    let is_pupil = 1.0 - smoothstep(0.14, 0.21, p_rad)
+    let limbal = smoothstep(0.42, 0.68, i_rad)
+    let iris_col = mix([0.95, 0.68, 0.18], [0.22, 0.08, 0.02], limbal)
+    let iris_emit = mix([2.25, 1.35, 0.30], [0.18, 0.06, 0.02], limbal) * (1.0 - is_pupil)
     let eye_mat = ggx(mix(iris_col, [0.004, 0.004, 0.007], is_pupil), 0.05, 0.0)
       + emit_lobe(iris_emit) + coat(1.0, 0.025)
 
-    # Exact L=1.00 sleek aristocratic heron-humanoid skull!
-    let cranium = ellipsoid(q - (h + [0.0, 0.032, -0.018]), [0.075, 0.080, 0.126])
-    let occiput = round_cone(q, h + [0.0, 0.048, -0.06], h + [0.0, 0.068, -0.175], 0.056m, 0.016m)
-    let face_wedge = ellipsoid(q - (h + [0.0, -0.028, 0.044]), [0.060, 0.070, 0.084])
-    let jaw = round_cone(q, h + [0.0, -0.035, 0.042], h + [0.0, -0.098, 0.058], 0.044m, 0.024m)
-    let cheek_l = round_cone(q, h + [-0.058, -0.008, 0.052], h + [-0.026, -0.072, 0.076], 0.024m, 0.015m)
-    let cheek_r = round_cone(q, h + [0.058, -0.008, 0.052], h + [0.026, -0.072, 0.076], 0.024m, 0.015m)
-    let bridge = round_cone(q, h + [0.0, 0.046, 0.085], h + [0.0, 0.006, 0.148], 0.025m, 0.021m)
-    let brow_l = round_cone(q, h + [-0.008, 0.044, 0.118], h + [-0.066, 0.030, 0.068], 0.017m, 0.012m)
-    let brow_r = round_cone(q, h + [0.008, 0.044, 0.118], h + [0.066, 0.030, 0.068], 0.017m, 0.012m)
-    let lid_ul = capsule(q, h + [-0.020, 0.021, 0.114], h + [-0.062, 0.014, 0.094], 0.0095)
-    let lid_ur = capsule(q, h + [0.020, 0.021, 0.114], h + [0.062, 0.014, 0.094], 0.0095)
-    let lid_ll = capsule(q, h + [-0.024, -0.004, 0.110], h + [-0.058, -0.001, 0.092], 0.0065)
-    let lid_lr = capsule(q, h + [0.024, -0.004, 0.110], h + [0.058, -0.001, 0.092], 0.0065)
+    # Sleek, sharp, aristocratic heron-humanoid skull (smooth jawline, zero lumpy clay chin!).
+    let cranium = ellipsoid(q - (h + [0.0, 0.032, -0.020]), [0.072, 0.076, 0.124])
+    let occiput = round_cone(q, h + [0.0, 0.046, -0.06], h + [0.0, 0.064, -0.175], 0.052m, 0.015m)
+    let face_wedge = ellipsoid(q - (h + [0.0, -0.020, 0.042]), [0.056, 0.060, 0.082])
+    let jaw = round_cone(q, h + [0.0, -0.028, 0.040], h + [0.0, -0.078, 0.054], 0.040m, 0.020m)
+    let cheek_l = round_cone(q, h + [-0.054, -0.006, 0.050], h + [-0.024, -0.060, 0.070], 0.022m, 0.014m)
+    let cheek_r = round_cone(q, h + [0.054, -0.006, 0.050], h + [0.024, -0.060, 0.070], 0.022m, 0.014m)
+    let bridge = round_cone(q, h + [0.0, 0.044, 0.082], h + [0.0, 0.006, 0.145], 0.024m, 0.020m)
+    # Fierce overhanging brow arch shadowing the deep-set sockets!
+    let brow_l = round_cone(q, h + [-0.008, 0.040, 0.118], h + [-0.066, 0.028, 0.066], 0.018m, 0.013m)
+    let brow_r = round_cone(q, h + [0.008, 0.040, 0.118], h + [0.066, 0.028, 0.066], 0.018m, 0.013m)
+    let lid_ul = capsule(q, h + [-0.020, 0.020, 0.112], h + [-0.060, 0.013, 0.090], 0.009)
+    let lid_ur = capsule(q, h + [0.020, 0.020, 0.112], h + [0.060, 0.013, 0.090], 0.009)
 
-    let head_base = smin(smin(cranium, occiput, 0.024), smin(face_wedge, jaw, 0.022), 0.022)
-    let head_planes = smin(smin(head_base, min(cheek_l, cheek_r), 0.018), min(bridge, min(brow_l, brow_r)), 0.014)
+    let head_base = smin(smin(cranium, occiput, 0.024), smin(face_wedge, jaw, 0.024), 0.022)
+    let head_planes = smin(smin(head_base, min(cheek_l, cheek_r), 0.020), min(bridge, min(brow_l, brow_r)), 0.014)
     let sockets = min(
-      sphere(q - (h + [-0.044, 0.010, 0.098]), 0.026),
-      sphere(q - (h + [0.044, 0.010, 0.098]), 0.026)
+      sphere(q - (h + [-0.043, 0.010, 0.096]), 0.025),
+      sphere(q - (h + [0.043, 0.010, 0.096]), 0.025)
     )
-    let hollows = min(
-      sphere(q - (h + [-0.080, -0.054, 0.076]), 0.044),
-      sphere(q - (h + [0.080, -0.054, 0.076]), 0.044)
-    )
-    let lids = min(min(lid_ul, lid_ur), min(lid_ll, lid_lr))
-    let skull = smin(ssub(ssub(head_planes, sockets, 0.007), hollows, 0.022), lids, 0.004)
+    let skull = smin(ssub(head_planes, sockets, 0.007), min(lid_ul, lid_ur), 0.004)
 
+    # Lethal razor-slender closed obsidian heron spear-beak!
     let beak_upper = bezier_cone(
-      q, h + [0.0, 0.008, 0.115], h + [0.0, -0.008, 0.295], h + [0.0, -0.044, 0.455], 0.028m, 0.0025m
+      q, h + [0.0, 0.008, 0.115], h + [0.0, -0.008, 0.295], h + [0.0, -0.042, 0.455], 0.026m, 0.0022m
     )
     let beak_lower = bezier_cone(
-      q, h + [0.0, -0.014, 0.110], h + [0.0, -0.022, 0.275], h + [0.0, -0.044, 0.435], 0.022m, 0.0025m
+      q, h + [0.0, -0.013, 0.110], h + [0.0, -0.020, 0.275], h + [0.0, -0.042, 0.435], 0.020m, 0.0022m
     )
-    let beak_body = smin(beak_upper, beak_lower, 0.006)
-    let beak_notch = sphere(q - (h + [0.003, -0.004, 0.285]), 0.010)
-    let beak = ssub(beak_body, beak_notch, 0.002)
+    let beak_notch = sphere(q - (h + [0.003, -0.004, 0.285]), 0.009)
+    let beak = ssub(smin(beak_upper, beak_lower, 0.006), beak_notch, 0.002)
 
-    let kintsugi = min(
-      round_cone(q, h + [0.0, -0.001, 0.195], h + [0.0, -0.006, 0.226], 0.0245m, 0.022m),
-      round_cone(q, h + [0.0, 0.006, 0.124], h + [0.0, 0.003, 0.138], 0.030m, 0.0285m)
-    )
-
+    # Clean dark-wrapped heron neck & high gothic scarf collar tucked smoothly into the mantle!
     let neck_curve = bezier_cone(
-      q, h + [0.0, -0.072, 0.005], h + [0.0, -0.210, -0.065], h + [0.0, -0.390, -0.010], 0.046m, 0.092m
+      q, h + [0.0, -0.064, 0.008], h + [0.0, -0.195, -0.055], h + [0.0, -0.360, -0.005], 0.046m, 0.092m
     )
-    let hackle_c = bezier_cone(
-      q, h + [0.0, -0.100, 0.035], h + [0.0, -0.220, 0.042], h + [0.0, -0.340, 0.048], 0.024m, 0.036m
-    )
-    let hackle_l = bezier_cone(
-      q, h + [-0.036, -0.110, 0.020], h + [-0.052, -0.220, 0.030], h + [-0.068, -0.320, 0.038], 0.018m, 0.028m
-    )
-    let hackle_r = bezier_cone(
-      q, h + [0.036, -0.110, 0.020], h + [0.052, -0.220, 0.030], h + [0.068, -0.320, 0.038], 0.018m, 0.028m
-    )
-    let neck_all = smin(neck_curve, min(hackle_c, min(hackle_l, hackle_r)), 0.014)
+    let scarf = round_cone(q, h + [0.0, -0.180, 0.010], h + [0.0, -0.320, 0.020], 0.088m, 0.145m)
+    let neck_all = smin(neck_curve, scarf, 0.025)
 
-    let plume0 = bezier_cone(q, h + [-0.025, 0.090, -0.06], h + [-0.14, 0.26, -0.28], h + [-0.26, 0.24, -0.54], 0.012m, 0.0025m)
-    let plume1 = bezier_cone(q, h + [0.015, 0.100, -0.07], h + [-0.04, 0.34, -0.30], h + [-0.12, 0.36, -0.60], 0.012m, 0.0025m)
-    let plume2 = bezier_cone(q, h + [0.055, 0.082, -0.05], h + [0.06, 0.23, -0.26], h + [0.12, 0.18, -0.48], 0.010m, 0.0025m)
+    # Sinuous curved heron occipital plumes emerging cleanly from beneath the back cowl tail (zero cloth clipping!).
+    let plume0 = bezier_cone(q, h + [-0.036, -0.22, -0.22], h + [-0.14, -0.24, -0.44], h + [-0.26, -0.32, -0.68], 0.011m, 0.0022m)
+    let plume1 = bezier_cone(q, h + [0.004, -0.26, -0.25], h + [-0.05, -0.29, -0.49], h + [-0.13, -0.38, -0.74], 0.011m, 0.0022m)
+    let plume2 = bezier_cone(q, h + [0.042, -0.23, -0.22], h + [0.08, -0.27, -0.42], h + [0.14, -0.35, -0.64], 0.009m, 0.0022m)
     let plumes = min(min(plume0, plume1), plume2)
 
     let eyes = min(
-      sphere(q - (h + [-0.044, 0.010, 0.098]), 0.0185),
-      sphere(q - (h + [0.044, 0.010, 0.098]), 0.0185)
+      sphere(q - (h + [-0.043, 0.010, 0.094]), 0.0145),
+      sphere(q - (h + [0.043, 0.010, 0.094]), 0.0145)
     )
 
     union(0.003) {
       skull with pale_plumage
-      neck_all with neck_plumage
-      plumes with neck_plumage
+      neck_all with neck_wrap
+      plumes with neck_wrap
       beak with dark_horn
-      kintsugi with antique_gold
       eyes with eye_mat
     }
   }
 }
 
-# 4. Inner undertunic, draped sleeves, layered raven/heron feather shawl, hammered gold clasp & buckle, & gaunt talons.
+# 5. Subtle shadowed inner core, single draped right staff-sleeve, refined antique-gold brooch clasp, & perched talons (NO red overalls, NO T-pose left arm!).
 kind WardenBody @World (at: p3@World) {
   shape(q, n) {
     let rel = q - at
-    let cb = cloth_bump(rel, n, 380.0, 0.0055)
-    let grime = warped_fbm(rel, 3.6, 0.58)
-    let cloth_ao = 0.62 + 0.44 * cb.w
+    let cb = cloth_bump(rel, n, 380.0, 0.005)
+    let cloth_ao = 0.52 + 0.48 * cb.w
     let m_cloth = normalize(n + cb.xyz)
+    let inner_col = [0.006, 0.007, 0.011] * cloth_ao
+    let inner_tunic = ggx_bump(inner_col, 0.92, 0.0, cb.xyz)
+      + sheen_bump([0.03, 0.04, 0.06] * cloth_ao, 0.78, cb.xyz)
+      + emit_lobe(lantern_glow(q, m_cloth, inner_col))
 
-    let mb = feather_bump(rel, [-0.25, -0.90, -0.35], n, 28.0, 0.018)
-    let m_ao = 0.56 + 0.52 * mb.w
-    let mantle_col = [0.009, 0.011, 0.018] * m_ao
-    let mantle_plumage = ggx_bump(mantle_col, clamp(0.76 - 0.20 * mb.w, 0.48, 0.88), 0.04, mb.xyz)
-      + sheen_bump([0.09, 0.13, 0.22] * m_ao, 0.58, mb.xyz)
-      + emit_lobe(lantern_glow(q, normalize(n + mb.xyz), mantle_col))
-
-    let tunic_col = [0.010, 0.011, 0.016] * cloth_ao
-    let inner_tunic = ggx_bump(tunic_col, 0.90, 0.0, cb.xyz)
-      + sheen_bump([0.035, 0.042, 0.062] * cloth_ao, 0.78, cb.xyz)
-      + emit_lobe(lantern_glow(q, m_cloth, tunic_col))
-    let ox_col = mix([0.045, 0.006, 0.008], [0.088, 0.011, 0.014], grime) * cloth_ao
-    let oxblood_trim = ggx_bump(ox_col, 0.84, 0.0, cb.xyz)
-      + sheen_bump([0.10, 0.018, 0.018] * cloth_ao, 0.74, cb.xyz)
-      + emit_lobe(lantern_glow(q, m_cloth, ox_col))
-
-    let gb = hammered_bump(rel, n, 0.018, 0.18)
-    let gold_col = mix([0.50, 0.34, 0.10], [0.88, 0.64, 0.22], gb.w)
+    let gb = hammered_bump(rel, n, 0.018, 0.16)
+    let gold_col = mix([0.46, 0.31, 0.09], [0.84, 0.60, 0.20], gb.w)
     let antique_gold = ggx_bump(gold_col, clamp(0.36 - 0.14 * gb.w, 0.18, 0.44), 0.94, gb.xyz)
       + emit_lobe(lantern_glow(q, normalize(n + gb.xyz), gold_col))
-    let horn_col = [0.022, 0.025, 0.032]
-    let dark_horn = ggx_bump(horn_col, 0.38 + 0.20 * grime, 0.12, gb.xyz * 0.4)
-      + coat_bump(0.35, 0.22, gb.xyz * 0.4)
+    let dark_horn = ggx_bump([0.018, 0.020, 0.026], 0.36, 0.12, gb.xyz * 0.3) + coat_bump(0.35, 0.20, gb.xyz * 0.3)
 
-    let tunic_u = round_cone(q, at + [0.0, 1.12, 0.03], at + [0.0, 1.72, 0.04], 0.160m, 0.205m)
-    let tunic_l = round_cone(q, at + [-0.04, 0.14, -0.02], at + [0.0, 1.15, 0.03], 0.265m, 0.160m)
-    let r_slv = bezier_cone(q, at + [0.24, 1.66, 0.04], at + [0.44, 1.44, 0.14], at + [0.51, 1.38, 0.26], 0.082m, 0.044m)
-    let l_slv = bezier_cone(q, at + [-0.24, 1.66, 0.04], at + [-0.36, 1.34, 0.16], at + [-0.24, 1.30, 0.30], 0.082m, 0.042m)
-    let tunic = smin(smin(tunic_u, tunic_l, 0.06), min(r_slv, l_slv), 0.025)
+    # Dark recessed inner silhouette + ONLY the right draped bell-sleeve reaching cleanly to grip the halberd!
+    let core_u = round_cone(q, at + [0.0, 1.12, 0.01], at + [0.0, 1.72, 0.02], 0.145m, 0.185m)
+    let core_l = round_cone(q, at + [-0.04, 0.16, -0.02], at + [0.0, 1.15, 0.01], 0.220m, 0.145m)
+    let r_slv = bezier_cone(q, at + [0.24, 1.66, 0.04], at + [0.43, 1.44, 0.14], at + [0.51, 1.38, 0.26], 0.088m, 0.052m)
+    let tunic = smin(smin(core_u, core_l, 0.06), r_slv, 0.030)
 
-    # Layered asymmetric feather-mantle capelet draped over the shoulders & sealing the collar!
-    let m_l1 = bezier_cone(q, at + [-0.14, 1.82, 0.02], at + [-0.38, 1.54, 0.04], at + [-0.52, 1.18, -0.04], 0.088m, 0.015m)
-    let m_l2 = bezier_cone(q, at + [-0.16, 1.80, -0.06], at + [-0.42, 1.48, -0.14], at + [-0.58, 1.08, -0.24], 0.085m, 0.014m)
-    let m_r1 = bezier_cone(q, at + [0.14, 1.82, 0.02], at + [0.36, 1.58, 0.04], at + [0.46, 1.28, -0.02], 0.082m, 0.015m)
-    let m_r2 = bezier_cone(q, at + [0.16, 1.80, -0.06], at + [0.38, 1.50, -0.12], at + [0.48, 1.18, -0.20], 0.080m, 0.014m)
-    let m_back = bezier_cone(q, at + [0.0, 1.80, -0.12], at + [-0.08, 1.46, -0.26], at + [-0.18, 1.04, -0.40], 0.135m, 0.026m)
-    let mantle = smin(min(m_l1, m_l2), smin(min(m_r1, m_r2), m_back, 0.028), 0.028)
-
-    let sash = bezier_cone(q, at + [-0.18, 1.16, 0.11], at + [0.0, 1.13, 0.21], at + [0.18, 1.16, 0.11], 0.028m, 0.028m)
-    let stole_l = bezier_cone(q, at + [-0.10, 1.72, 0.18], at + [-0.09, 1.44, 0.21], at + [-0.06, 1.18, 0.19], 0.015m, 0.012m)
-    let stole_r = bezier_cone(q, at + [0.10, 1.72, 0.18], at + [0.09, 1.44, 0.21], at + [0.06, 1.18, 0.19], 0.015m, 0.012m)
-    let oxblood = min(sash, min(stole_l, stole_r))
-
-    let clasp_core = round_cone(q, at + [0.0, 1.74, 0.222], at + [0.0, 1.59, 0.238], 0.042m, 0.016m)
+    # Single understated antique-gold winged heron-crest brooch pinning the wrapped cloak at the sternum!
+    let clasp_core = round_cone(q, at + [0.0, 1.76, 0.228], at + [0.0, 1.63, 0.240], 0.036m, 0.012m)
     let clasp_wings = min(
-      bezier_cone(q, at + [-0.02, 1.71, 0.226], at + [-0.08, 1.76, 0.218], at + [-0.15, 1.74, 0.19], 0.015m, 0.006m),
-      bezier_cone(q, at + [0.02, 1.71, 0.226], at + [0.08, 1.76, 0.218], at + [0.15, 1.74, 0.19], 0.015m, 0.006m)
+      bezier_cone(q, at + [-0.015, 1.74, 0.232], at + [-0.075, 1.78, 0.220], at + [-0.14, 1.75, 0.195], 0.013m, 0.005m),
+      bezier_cone(q, at + [0.015, 1.74, 0.232], at + [0.075, 1.78, 0.220], at + [0.14, 1.75, 0.195], 0.013m, 0.005m)
     )
-    let buckle = round_box(q - (at + [0.0, 1.14, 0.216]), [0.054, 0.040, 0.015], 0.007)
-    let buckle_pin = round_cone(q, at + [0.0, 1.14, 0.230], at + [0.0, 1.03, 0.236], 0.014m, 0.004m)
-    let gold = min(min(clasp_core, clasp_wings), min(buckle, buckle_pin))
+    let gold = min(clasp_core, clasp_wings)
 
+    # Gaunt right clawed hand gripping the halberd + subtle perched heron talons gripping the wet stone!
     let rh = min(
-      sphere(q - (at + [0.52, 1.38, 0.26]), 0.032),
+      sphere(q - (at + [0.52, 1.38, 0.26]), 0.030),
       min(
-        round_cone(q, at + [0.52, 1.40, 0.27], at + [0.58, 1.39, 0.30], 0.009m, 0.0035m),
+        round_cone(q, at + [0.52, 1.40, 0.27], at + [0.58, 1.39, 0.30], 0.0085m, 0.003m),
         min(
-          round_cone(q, at + [0.52, 1.37, 0.27], at + [0.58, 1.36, 0.30], 0.009m, 0.0035m),
-          round_cone(q, at + [0.52, 1.34, 0.26], at + [0.57, 1.33, 0.29], 0.008m, 0.0035m)
-        )
-      )
-    )
-    let lh = min(
-      sphere(q - (at + [-0.23, 1.30, 0.31]), 0.028),
-      min(
-        bezier_cone(q, at + [-0.22, 1.31, 0.32], at + [-0.18, 1.34, 0.36], at + [-0.14, 1.32, 0.40], 0.008m, 0.0025m),
-        min(
-          bezier_cone(q, at + [-0.23, 1.29, 0.32], at + [-0.19, 1.28, 0.37], at + [-0.16, 1.25, 0.42], 0.008m, 0.0025m),
-          bezier_cone(q, at + [-0.24, 1.27, 0.31], at + [-0.22, 1.24, 0.36], at + [-0.20, 1.20, 0.39], 0.007m, 0.0025m)
+          round_cone(q, at + [0.52, 1.37, 0.27], at + [0.58, 1.36, 0.30], 0.0085m, 0.003m),
+          round_cone(q, at + [0.52, 1.34, 0.26], at + [0.57, 1.33, 0.29], 0.0075m, 0.003m)
         )
       )
     )
     let leg_l = min(
-      round_cone(q, at + [-0.11, 0.40, 0.14], at + [-0.14, 0.02, 0.19], 0.026m, 0.018m),
+      round_cone(q, at + [-0.11, 0.36, 0.12], at + [-0.14, 0.02, 0.18], 0.024m, 0.016m),
       min(
-        round_cone(q, at + [-0.14, 0.02, 0.19], at + [-0.16, 0.012, 0.36], 0.011m, 0.0035m),
-        round_cone(q, at + [-0.14, 0.02, 0.19], at + [-0.24, 0.012, 0.31], 0.010m, 0.0035m)
+        round_cone(q, at + [-0.14, 0.02, 0.18], at + [-0.16, 0.012, 0.34], 0.010m, 0.003m),
+        round_cone(q, at + [-0.14, 0.02, 0.18], at + [-0.23, 0.012, 0.29], 0.009m, 0.003m)
       )
     )
     let leg_r = min(
-      round_cone(q, at + [0.11, 0.40, 0.05], at + [0.15, 0.02, 0.10], 0.026m, 0.018m),
+      round_cone(q, at + [0.11, 0.36, 0.04], at + [0.15, 0.02, 0.09], 0.024m, 0.016m),
       min(
-        round_cone(q, at + [0.15, 0.02, 0.10], at + [0.18, 0.012, 0.27], 0.011m, 0.0035m),
-        round_cone(q, at + [0.15, 0.02, 0.10], at + [0.25, 0.012, 0.22], 0.010m, 0.0035m)
+        round_cone(q, at + [0.15, 0.02, 0.09], at + [0.18, 0.012, 0.25], 0.010m, 0.003m),
+        round_cone(q, at + [0.15, 0.02, 0.09], at + [0.24, 0.012, 0.20], 0.009m, 0.003m)
       )
     )
-    let talons = min(min(rh, lh), min(leg_l, leg_r))
+    let talons = min(rh, min(leg_l, leg_r))
 
     union(0.004) {
       tunic with inner_tunic
-      mantle with mantle_plumage
-      oxblood with oxblood_trim
       gold with antique_gold
       talons with dark_horn
     }
   }
 }
 
-# 5. Exact L=1.00 hand-forged hammered wrought-iron curved scythe-halberd staff with gothic lantern & flame crystal.
+# 6. Hand-forged hammered wrought-iron curved scythe-halberd staff with gothic lantern & flame crystal.
 kind WardenStaff @World (at: p3@World) {
   shape(q, n) {
     let bot = at + [0.51, 0.01, 0.25]
@@ -380,7 +341,7 @@ kind WardenStaff @World (at: p3@World) {
     let iron_col = mix([0.040, 0.046, 0.058], [0.11, 0.052, 0.028], smoothstep(0.55, 0.85, rust) * 0.55) * (0.68 + 0.44 * ib.w)
     let wrought_iron = ggx_bump(iron_col, clamp(0.28 + 0.36 * rust, 0.22, 0.70), 0.88, ib.xyz)
       + emit_lobe(lantern_glow(q, normalize(n + ib.xyz), iron_col))
-    let gold_col = mix([0.50, 0.34, 0.10], [0.88, 0.64, 0.22], ib.w)
+    let gold_col = mix([0.46, 0.31, 0.09], [0.84, 0.60, 0.20], ib.w)
     let gold_collar = ggx_bump(gold_col, clamp(0.36 - 0.14 * ib.w, 0.18, 0.44), 0.94, ib.xyz)
       + emit_lobe(lantern_glow(q, normalize(n + ib.xyz), gold_col))
     let flame_core = emit_lobe([2.85, 2.20, 0.68]) + ggx([0.92, 0.72, 0.22], 0.08, 0.0)
@@ -421,7 +382,7 @@ kind WardenStaff @World (at: p3@World) {
   }
 }
 
-# 6. Fractured chiseled basalt sanctuary dais & angled broken stone ruins (Voronoi cracks + warped bump!).
+# 7. Fractured chiseled basalt sanctuary dais & angled broken stone ruins.
 kind SanctuaryDais @World (at: p3@World, half: rgb, r: f, tilt: f) {
   shape(q, n) {
     let sb = stone_bump(q, n, 2.2, 0.052)
@@ -441,8 +402,9 @@ kind SanctuaryDais @World (at: p3@World, half: rgb, r: f, tilt: f) {
 }
 
 build {
-  emit WardenHood(at: [0.0, 0.0, 0.0]@World, wind: 0.22)
-  emit WardenDrape(at: [0.0, 0.0, 0.0]@World, wind: 0.26)
+  emit WardenHood(at: [0.0, 0.0, 0.0]@World, wind: 0.24)
+  emit WardenCapelet(at: [0.0, 0.0, 0.0]@World, wind: 0.26)
+  emit WardenDrape(at: [0.0, 0.0, 0.0]@World, wind: 0.32)
   emit WardenHead(at: [0.0, 0.0, 0.0]@World)
   emit WardenBody(at: [0.0, 0.0, 0.0]@World)
   emit WardenStaff(at: [0.0, 0.0, 0.0]@World)
@@ -456,15 +418,15 @@ build {
 
 schedule Main {
   orbit(
-    at: [0.06 * (1.0 - close_up), 1.24 + 0.80 * close_up, 0.02 + 0.22 * close_up]@World,
+    at: [0.06 * (1.0 - close_up), 1.24 + 0.80 * close_up, 0.02 + 0.20 * close_up]@World,
     radius: 4.30m - 3.44m * close_up,
     height: -0.08m + 0.06m * close_up,
-    period: 36s,
+    period: 16s,
     fov: 35deg - 3deg * close_up,
   )
-  cull_indirect(WardenHood, WardenDrape, WardenHead, WardenBody, WardenStaff, SanctuaryDais)
-  render_bundle(Vis64) { draw_indirect(WardenHood, WardenDrape, WardenHead, WardenBody, WardenStaff, SanctuaryDais) }
-  find_shadow_map(WardenHood, WardenDrape, WardenHead, WardenBody, WardenStaff, SanctuaryDais, size: 1024)
+  cull_indirect(WardenHood, WardenCapelet, WardenDrape, WardenHead, WardenBody, WardenStaff, SanctuaryDais)
+  render_bundle(Vis64) { draw_indirect(WardenHood, WardenCapelet, WardenDrape, WardenHead, WardenBody, WardenStaff, SanctuaryDais) }
+  find_shadow_map(WardenHood, WardenCapelet, WardenDrape, WardenHead, WardenBody, WardenStaff, SanctuaryDais, size: 1024)
   tile_classify(Vis64, tile: 8)
   shade_tiles(Vis64, light: boss_light, sun: [0.42, 0.38, 0.82], contact: true)
   tonemap_aces(ColorHdr, sky: dusk_sky, aa: true)
