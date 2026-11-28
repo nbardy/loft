@@ -21,6 +21,7 @@ mod clip;
 mod profile;
 mod fork;
 mod context;
+mod inspect;
 mod lint;
 
 use loft_cli::{authored_checks, budget, budget::Failure, flag, overrides, render, sources, write_json};
@@ -45,7 +46,7 @@ fn model_size(args: &mut Vec<String>) -> Result<(u32, u32), Failure> {
 
 fn command(mut args: Vec<String>, set: &[(String, f64)]) -> Result<(), Failure> {
     let cmd = args.first().cloned().unwrap_or_default();
-    let time = if matches!(cmd.as_str(), "check" | "still") {
+    let time = if matches!(cmd.as_str(), "check" | "still" | "inspect") {
         flag(&mut args, "--t")?.map_or(Ok(0.0), |v| {
             v.parse::<f32>().ok().filter(|x| x.is_finite() && *x >= 0.)
                 .ok_or_else(|| Failure::Usage("--t takes nonnegative finite seconds".into()))
@@ -87,6 +88,15 @@ fn command(mut args: Vec<String>, set: &[(String, f64)]) -> Result<(), Failure> 
             let (program, _, _) = loft_passes::compile(&src, set)
                 .map_err(|d| Failure::Compile(render(&d, &src)))?;
             profile::show(&program, kind.as_deref().or_else(|| args.get(2).map(String::as_str)), plan, json)
+        }
+        "inspect" => {
+            let json = args.iter().any(|a| a == "--json");
+            args.retain(|a| a != "--json");
+            exact(&args, 2, 2)?;
+            let path = scene(&args)?;
+            let src = sources(&path).map_err(Failure::Usage)?;
+            let (program, _, _) = loft_passes::compile(&src, set).map_err(|d| Failure::Compile(render(&d, &src)))?;
+            inspect::run(&path, &program, time, json)
         }
         "check" => {
             exact(&args, 2, 2)?;

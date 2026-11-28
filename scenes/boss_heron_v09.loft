@@ -269,27 +269,28 @@ kind WardenHead @World (at: p3@World) {
     let ho = head_xf.pt(0.0, 0.0, 0.0)
     let rel = hp - ho
 
-    let fb = feather_bump(rel, [0.0, 0.24, -0.97], n, 52.0, 0.0085)
-    let f_warp = warped_fbm(rel, 24.0, 0.42)
-    let eye_y = rel.y - (0.012 - 0.12 * max(0.0, -rel.z)) + (f_warp - 0.5) * 0.012
-    let eye_band = exp(-pow(eye_y / 0.022, 2.0)) * smoothstep(0.008, 0.024, abs(rel.x)) * smoothstep(-0.10, 0.10, rel.z)
-    let crown_band = smoothstep(0.048, 0.084, rel.y + (f_warp - 0.5) * 0.016) * smoothstep(-0.04, 0.09, -rel.z + 0.04)
-    let cheek_shade = smoothstep(0.040, 0.082, abs(rel.x)) * smoothstep(-0.01, -0.075, rel.y) * 0.35
+    # Sleek Great Blue Heron markings: dark slate eye-stripe sweeping cleanly back from lores into trailing occipital crown!
+    let fb = feather_bump(rel, [0.0, 0.14, -0.99], n, 58.0, 0.007)
+    let f_warp = warped_fbm(rel, 26.0, 0.40)
+    let eye_y = rel.y - (0.018 - 0.06 * max(0.0, -rel.z)) + (f_warp - 0.5) * 0.009
+    let eye_band = exp(-pow(eye_y / 0.016, 2.0)) * smoothstep(0.010, 0.026, abs(rel.x)) * smoothstep(-0.14, 0.08, rel.z)
+    let crown_band = smoothstep(0.036, 0.060, rel.y + (f_warp - 0.5) * 0.012) * smoothstep(-0.08, 0.06, -rel.z + 0.02)
+    let throat_shade = smoothstep(-0.012, -0.052, rel.y) * 0.30
 
-    let scar_d = (rel.x - 0.044) + (rel.y + 0.020) * 0.44 + (f_warp - 0.5) * 0.003
-    let scar_zone = smoothstep(-0.062, -0.044, rel.y) * (1.0 - smoothstep(-0.008, 0.004, rel.y)) * smoothstep(0.045, 0.075, rel.z)
-    let scar_mask = (1.0 - smoothstep(0.0016, 0.0045, abs(scar_d))) * scar_zone
-    let scar_tilt = tangent_tilt([1.0, 0.44, 0.0], n, 0.28 * scar_mask * sign(scar_d))
+    let scar_d = (rel.x - 0.036) + (rel.y + 0.008) * 0.42 + (f_warp - 0.5) * 0.0025
+    let scar_zone = smoothstep(-0.038, -0.024, rel.y) * (1.0 - smoothstep(0.004, 0.014, rel.y)) * smoothstep(0.035, 0.065, rel.z)
+    let scar_mask = (1.0 - smoothstep(0.0014, 0.0040, abs(scar_d))) * scar_zone
+    let scar_tilt = tangent_tilt([1.0, 0.42, 0.0], n, 0.24 * scar_mask * sign(scar_d))
 
-    let dark_mask = clamp(eye_band * 1.45 + crown_band * 0.95 + cheek_shade, 0.0, 1.0)
-    let micro_ao = 0.68 + 0.40 * fb.w
-    let base_face = mix([0.28, 0.29, 0.32], [0.012, 0.014, 0.020], dark_mask) * micro_ao * (0.88 + 0.22 * f_warp)
-    let face_albedo = mix(base_face, [0.10, 0.018, 0.018], scar_mask * 0.85)
+    let dark_mask = clamp(eye_band * 1.50 + crown_band * 0.85 + throat_shade, 0.0, 1.0)
+    let micro_ao = 0.68 + 0.38 * fb.w
+    let base_face = mix([0.28, 0.29, 0.32], [0.010, 0.012, 0.018], dark_mask) * micro_ao * (0.90 + 0.20 * f_warp)
+    let face_albedo = mix(base_face, [0.10, 0.016, 0.016], scar_mask * 0.82)
     let face_tilt = fb.xyz + scar_tilt
     let m_face = normalize(n + face_tilt)
-    let pale_plumage = ggx_bump(face_albedo, clamp(0.84 - 0.12 * fb.w, 0.68, 0.96), 0.0, face_tilt)
-      + sss([0.14, 0.16, 0.20], 0.08 * (1.0 - dark_mask))
-      + sheen_bump([0.22, 0.26, 0.34] * micro_ao, 0.76, face_tilt)
+    let pale_plumage = ggx_bump(face_albedo, clamp(0.86 - 0.10 * fb.w, 0.72, 0.96), 0.0, face_tilt)
+      + sss([0.13, 0.15, 0.19], 0.07 * (1.0 - dark_mask))
+      + sheen_bump([0.20, 0.24, 0.32] * micro_ao, 0.76, face_tilt)
       + emit_lobe(lantern_and_mist(q, m_face, face_albedo, t))
 
     let nb = cloth_bump(q - at, n, 380.0, 0.005)
@@ -298,84 +299,89 @@ kind WardenHead @World (at: p3@World) {
       + sheen_bump([0.05, 0.07, 0.12], 0.72, nb.xyz)
       + emit_lobe(lantern_and_mist(q, normalize(n + nb.xyz), neck_col, t))
 
-    # Razor-slender laterally compressed honed dark-horn spear beak (oval_bezier!) + hairline tarnished-bronze kintsugi seam!
-    let b_wear = warped_fbm(rel, 32.0, 0.40)
-    let mouth_y = -0.013 - max(rel.z - 0.12, 0.0) * 0.090
-    let mouth_seam = 1.0 - smoothstep(0.0010, 0.0034, abs(rel.y - mouth_y))
-    let kintsugi_seam = 1.0 - smoothstep(0.0018, 0.0048, abs(rel.z - 0.215 + rel.y * 0.45))
-    let b_ridge = sin(rel.y * 320.0 + b_wear * 4.0) * 0.45 + mouth_seam * sign(rel.y - mouth_y) * 2.2
-    let b_tilt = tangent_tilt([0.0, b_ridge, 0.20 * (b_wear - 0.5)], n, 0.22)
-    let raw_horn = mix([0.015, 0.017, 0.023], [0.046, 0.047, 0.052], b_wear * 0.42) * (1.0 - 0.65 * mouth_seam)
+    # Sleek honed ebony-horn heron dagger beak (ZERO zebra ripples!) + subtle mouth tomia groove + hairline antique-bronze kintsugi seam!
+    let b_wear = warped_fbm(rel, 30.0, 0.36)
+    let mouth_y = -0.002 - max(rel.z - 0.10, 0.0) * 0.048
+    let mouth_seam = 1.0 - smoothstep(0.0009, 0.0032, abs(rel.y - mouth_y))
+    let kintsugi_seam = 1.0 - smoothstep(0.0016, 0.0044, abs(rel.z - 0.225 + rel.y * 0.42))
+    let b_ridge = mouth_seam * sign(rel.y - mouth_y) * 1.8 + 0.18 * (b_wear - 0.5)
+    let b_tilt = tangent_tilt([0.0, b_ridge, 0.15 * (b_wear - 0.5)], n, 0.055)
+    let raw_horn = mix([0.014, 0.016, 0.021], [0.036, 0.037, 0.042], b_wear * 0.40) * (1.0 - 0.65 * mouth_seam)
     let horn_col = mix(raw_horn, [0.64, 0.46, 0.17], kintsugi_seam * 0.90)
-    let dark_horn = ggx_bump(horn_col, mix(clamp(0.30 + 0.24 * b_wear, 0.20, 0.62), 0.24, kintsugi_seam), mix(0.10, 0.92, kintsugi_seam), b_tilt)
-      + coat_bump(0.34 * (1.0 - 0.55 * b_wear), 0.20, b_tilt)
+    let dark_horn = ggx_bump(horn_col, mix(clamp(0.36 + 0.22 * b_wear, 0.28, 0.66), 0.26, kintsugi_seam), mix(0.08, 0.90, kintsugi_seam), b_tilt)
+      + coat_bump(0.18 * (1.0 - 0.50 * b_wear), 0.28, b_tilt)
       + emit_lobe(lantern_and_mist(q, normalize(n + b_tilt), horn_col, t))
 
-    # Deep-set haunting pale-gold predator eyes rotating with the skull!
-    let eye_c = head_xf.pt(select(-0.043, 0.043, rel.x >= 0.0), 0.010, 0.092)
+    # Crystal-clear glowing molten-amber predator eye with razor-sharp black vertical slit pupil (NO white IBL blowout!).
+    let eye_c = head_xf.pt(select(-0.040, 0.040, rel.x >= 0.0), 0.015, 0.068)
     let ed = normalize(hp - eye_c)
-    let gaze = normalize([select(-0.28, 0.28, rel.x >= 0.0), -0.04, 0.95])
+    let gaze = normalize([select(-0.42, 0.42, rel.x >= 0.0), -0.02, 0.91])
     let gaze_side = normalize(cross([0.0, 1.0, 0.0], gaze))
     let px = dot(ed, gaze_side)
     let py = ed.y
-    let p_rad = sqrt(px * px * 4.6 + py * py * 0.95)
+    let p_rad = sqrt(px * px * 5.2 + py * py * 0.92)
     let i_rad = sqrt(px * px + py * py)
-    let is_pupil = 1.0 - smoothstep(0.14, 0.20, p_rad)
-    let limbal = smoothstep(0.42, 0.68, i_rad)
-    let iris_col = mix([0.95, 0.68, 0.18], [0.22, 0.08, 0.02], limbal)
-    let iris_emit = mix([2.30, 1.38, 0.30], [0.18, 0.06, 0.02], limbal) * (1.0 - is_pupil)
-    let eye_mat = ggx(mix(iris_col, [0.004, 0.004, 0.007], is_pupil), 0.05, 0.0)
-      + emit_lobe(iris_emit) + coat(1.0, 0.025)
+    let is_pupil = 1.0 - smoothstep(0.14, 0.21, p_rad)
+    let limbal = smoothstep(0.38, 0.66, i_rad)
+    let iris_col = mix([0.78, 0.48, 0.08], [0.16, 0.05, 0.01], limbal)
+    let iris_emit = mix([1.05, 0.54, 0.07], [0.08, 0.02, 0.005], limbal) * (1.0 - is_pupil)
+    let eye_mat = ggx(mix(iris_col, [0.002, 0.002, 0.004], is_pupil), 0.16, 0.0)
+      + emit_lobe(iris_emit) + coat(0.22, 0.08)
 
-    # IQ-sculpted aristocratic avian skull: vesica brows/eyelids + brow_carve sockets (zero chunky clay cylinders!).
-    let cranium = ellipsoid(hp - head_xf.pt(0.0, 0.032, -0.020), [0.070, 0.074, 0.122])
-    let occiput = round_cone(hp, head_xf.pt(0.0, 0.046, -0.06), head_xf.pt(0.0, 0.062, -0.172), 0.050m, 0.014m)
-    let face_wedge = ellipsoid(hp - head_xf.pt(0.0, -0.018, 0.040), [0.054, 0.058, 0.080])
-    let jaw = round_cone(hp, head_xf.pt(0.0, -0.028, 0.038), head_xf.pt(0.0, -0.076, 0.052), 0.038m, 0.018m)
-    let cheek_l = vesica_segment(hp, head_xf.pt(-0.056, -0.004, 0.048), head_xf.pt(-0.020, -0.062, 0.072), 0.018m)
-    let cheek_r = vesica_segment(hp, head_xf.pt(0.056, -0.004, 0.048), head_xf.pt(0.020, -0.062, 0.072), 0.018m)
-    let bridge = vesica_segment(hp, head_xf.pt(0.0, 0.048, 0.078), head_xf.pt(0.0, 0.006, 0.146), 0.020m)
+    # AUTHENTIC STREAMLINED GREAT BLUE HERON SKULL (horizontal aerodynamic dart — NO human forehead bump, NO hanging human chin!):
+    # Low flat cranium flowing seamlessly forward into the upper beak culmen and tapering sleekly back into the occiput & throat!
+    let cranium = ellipsoid(hp - head_xf.pt(0.0, 0.018, -0.025), [0.056, 0.048, 0.118])
+    let occiput = round_cone(hp, head_xf.pt(0.0, 0.020, -0.065), head_xf.pt(0.0, 0.014, -0.155), 0.040m, 0.013m)
+    # Continuous straight aerodynamic culmen / forehead-to-beak bridge (eliminates the "glued-on nose cone" seam!).
+    let culmen_bridge = oval_bezier(
+      hp, head_xf.pt(0.0, 0.046, -0.035), head_xf.pt(0.0, 0.034, 0.055), head_xf.pt(0.0, 0.018, 0.135), 0.030m, 0.016m, 0.72
+    )
+    # Sleek tapered avian throat & cheek sweep flowing directly from lower mandible back into neck (ZERO human chin!).
+    let throat = round_cone(hp, head_xf.pt(0.0, -0.010, 0.095), head_xf.pt(0.0, -0.038, -0.025), 0.022m, 0.036m)
+    let lore_l = round_cone(hp, head_xf.pt(-0.044, 0.004, 0.025), head_xf.pt(-0.018, 0.002, 0.115), 0.020m, 0.011m)
+    let lore_r = round_cone(hp, head_xf.pt(0.044, 0.004, 0.025), head_xf.pt(0.018, 0.002, 0.115), 0.020m, 0.011m)
 
-    # Sharp tapered vesica brow arches & sleek upper eyelids carved seamlessly via brow_carve!
-    let brow_l = vesica_segment(hp, head_xf.pt(-0.004, 0.040, 0.118), head_xf.pt(-0.066, 0.028, 0.064), 0.012m)
-    let brow_r = vesica_segment(hp, head_xf.pt(0.004, 0.040, 0.118), head_xf.pt(0.066, 0.028, 0.064), 0.012m)
-    let lid_ul = vesica_segment(hp, head_xf.pt(-0.024, 0.020, 0.109), head_xf.pt(-0.058, 0.014, 0.086), 0.0065m)
-    let lid_ur = vesica_segment(hp, head_xf.pt(0.024, 0.020, 0.109), head_xf.pt(0.058, 0.014, 0.086), 0.0065m)
-    let head_base = smin(smin(cranium, occiput, 0.024), smin(face_wedge, jaw, 0.024), 0.022)
-    let head_planes = smin(smin(head_base, min(cheek_l, cheek_r), 0.018), bridge, 0.014)
-    let sock_l = sphere(hp - head_xf.pt(-0.043, 0.010, 0.095), 0.023)
-    let sock_r = sphere(hp - head_xf.pt(0.043, 0.010, 0.095), 0.023)
+    # Low-profile fierce avian supraorbital brow ridge & sleek vesica upper eyelids!
+    let brow_l = vesica_segment(hp, head_xf.pt(-0.010, 0.036, 0.102), head_xf.pt(-0.056, 0.028, 0.038), 0.0085m)
+    let brow_r = vesica_segment(hp, head_xf.pt(0.010, 0.036, 0.102), head_xf.pt(0.056, 0.028, 0.038), 0.0085m)
+    let lid_ul = vesica_segment(hp, head_xf.pt(-0.024, 0.024, 0.088), head_xf.pt(-0.050, 0.020, 0.055), 0.0052m)
+    let lid_ur = vesica_segment(hp, head_xf.pt(0.024, 0.024, 0.088), head_xf.pt(0.050, 0.020, 0.055), 0.0052m)
+
+    let head_core = smin(smin(cranium, occiput, 0.022), smin(culmen_bridge, throat, 0.024), 0.022)
+    let head_planes = smin(head_core, min(lore_l, lore_r), 0.016)
+    let sock_l = sphere(hp - head_xf.pt(-0.040, 0.015, 0.070), 0.020)
+    let sock_r = sphere(hp - head_xf.pt(0.040, 0.015, 0.070), 0.020)
     let skull = smin(brow_carve(head_planes, sock_l, sock_r, min(brow_l, brow_r)), min(lid_ul, lid_ur), 0.004)
 
-    # Laterally compressed oval-bezier dark-horn spear beak!
+    # Razor-slender laterally compressed horizontal Great Blue Heron dagger beak flowing seamlessly out of the culmen!
     let beak_upper = oval_bezier(
-      hp, head_xf.pt(0.0, 0.009, 0.112), head_xf.pt(0.0, -0.008, 0.295), head_xf.pt(0.0, -0.042, 0.460), 0.025m, 0.0022m, 0.62
+      hp, head_xf.pt(0.0, 0.016, 0.105), head_xf.pt(0.0, 0.006, 0.285), head_xf.pt(0.0, -0.012, 0.455), 0.021m, 0.0020m, 0.56
     )
     let beak_lower = oval_bezier(
-      hp, head_xf.pt(0.0, -0.012, 0.108), head_xf.pt(0.0, -0.020, 0.275), head_xf.pt(0.0, -0.042, 0.440), 0.019m, 0.0022m, 0.60
+      hp, head_xf.pt(0.0, -0.006, 0.100), head_xf.pt(0.0, -0.009, 0.270), head_xf.pt(0.0, -0.013, 0.435), 0.016m, 0.0020m, 0.54
     )
-    let beak_notch = sphere(hp - head_xf.pt(0.003, -0.004, 0.285), 0.0085)
-    let beak = ssub(smin(beak_upper, beak_lower, 0.005), beak_notch, 0.002)
+    let beak_notch = sphere(hp - head_xf.pt(0.002, 0.003, 0.275), 0.0075)
+    let beak = ssub(smin(beak_upper, beak_lower, 0.004), beak_notch, 0.002)
 
-    # Sleek dark avian neck anchored to torso + heavy rolled wool collar cuff (NO bulbous grey pear!).
+    # Slender S-curved avian neck rising from collar_roll into the streamlined throat/occiput!
     let q_breath = q - [0.0, 0.022 * b, 0.0]
-    let neck_top = at + HEAD_BASE + [0.0, -0.058, 0.006]
-    let neck_mid = at + [0.0, 1.88, 0.04]
-    let neck_bot = at + [0.0, 1.72, 0.03]
-    let neck_curve = bezier_cone(q_breath, neck_top, neck_mid, neck_bot, 0.040m, 0.068m)
-    let wool_cuff = collar_roll(q_breath, at + [0.0, 1.815, 0.04], 0.168m, 0.026m, 0.045m)
+    let neck_top = at + HEAD_BASE + [0.0, -0.032, -0.020]
+    let neck_mid = at + [0.0, 1.90, -0.015]
+    let neck_bot = at + [0.0, 1.74, 0.025]
+    let neck_curve = bezier_cone(q_breath, neck_top, neck_mid, neck_bot, 0.034m, 0.062m)
+    let wool_cuff = collar_roll(q_breath, at + [0.0, 1.815, 0.035], 0.165m, 0.024m, 0.042m)
     let neck_all = smin(neck_curve, wool_cuff, 0.015)
 
-    # True 3D geometric sculpted feather_blade occipital plumes sweeping behind the cowl (constant endpoints -> exact L = 1.00!).
+    # True 3D geometric sculpted feather_blade occipital plumes sweeping behind the cowl!
     let h0 = at + HEAD_BASE
-    let plume0 = feather_blade(q_breath, h0 + [-0.036, -0.22, -0.22], h0 + [-0.15, -0.24, -0.45], h0 + [-0.28, -0.34, -0.70], 0.030m, 0.006m)
-    let plume1 = feather_blade(q_breath, h0 + [0.004, -0.26, -0.25], h0 + [-0.05, -0.29, -0.50], h0 + [-0.14, -0.40, -0.76], 0.032m, 0.006m)
-    let plume2 = feather_blade(q_breath, h0 + [0.042, -0.23, -0.22], h0 + [0.09, -0.27, -0.43], h0 + [0.16, -0.37, -0.66], 0.026m, 0.005m)
+    let plume0 = feather_blade(q_breath, h0 + [-0.034, -0.20, -0.22], h0 + [-0.15, -0.23, -0.45], h0 + [-0.28, -0.33, -0.70], 0.028m, 0.0055m)
+    let plume1 = feather_blade(q_breath, h0 + [0.004, -0.24, -0.25], h0 + [-0.05, -0.28, -0.50], h0 + [-0.14, -0.39, -0.76], 0.030m, 0.0055m)
+    let plume2 = feather_blade(q_breath, h0 + [0.040, -0.21, -0.22], h0 + [0.09, -0.26, -0.43], h0 + [0.16, -0.36, -0.66], 0.024m, 0.0050m)
     let plumes = min(min(plume0, plume1), plume2)
 
     let eyes = min(
-      sphere(hp - head_xf.pt(-0.043, 0.010, 0.092), 0.0145),
-      sphere(hp - head_xf.pt(0.043, 0.010, 0.092), 0.0145)
+      sphere(hp - head_xf.pt(-0.040, 0.015, 0.068), 0.0135),
+      sphere(hp - head_xf.pt(0.040, 0.015, 0.068), 0.0135)
     )
 
     let head_bound = sphere(q - (at + [0.0, 1.92, 0.0]), 0.92)
@@ -407,7 +413,7 @@ kind WardenBody @World (at: p3@World) {
     let gold_col = mix([0.48, 0.32, 0.09], [0.88, 0.64, 0.22], gb.w)
     let antique_gold = ggx_bump(gold_col, clamp(0.32 - 0.12 * gb.w, 0.16, 0.40), 0.96, gb.xyz)
       + emit_lobe(lantern_and_mist(q, normalize(n + gb.xyz), gold_col, t))
-    let dark_horn = ggx_bump([0.016, 0.018, 0.024], 0.34, 0.12, gb.xyz * 0.3) + coat_bump(0.35, 0.20, gb.xyz * 0.3)
+    let dark_horn = ggx_bump([0.012, 0.014, 0.019], 0.80, 0.03, gb.xyz * 0.25)
 
     # Slim deep-shadow inner core (no wide grey bowling-pin visible through parted cloak!) + breathing staff sleeve.
     let core_u = round_cone(q, at + [0.0, 1.15, 0.01], at + [0.0, 1.72 + 0.018 * b, 0.02], 0.115m, 0.150m)

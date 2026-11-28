@@ -382,7 +382,7 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
                         b.draw(program.kinds[k].module, (vs, "fs"), (args, offset, index), (&[color], Some(depth), 1), &res)?;
                     }
                     Pass::Shade(_) if opts.overdraw => { res.insert((1, 1), visible); execution.additive.push(b.next_pass_id()); b.draw(program.kinds[k].module, ("vs", "fs_overdraw"), (draw_args, offset, None), (&[hdr], None, 1), &res)?; }
-                    Pass::Shade(_) => { res.extend([((1, 1), visible), ((2, 0), vis), ((2, 1), hdr), ((2, 2), tiles), ((2, 3), shadow), ((2, 4), sampler)]); b.compute(program.kinds[k].module, "shade", DispatchExtent::Indirect { buf: shade_args, offset_bytes: id * 12 }, &res)?; }
+                    Pass::Shade(_) => { res.extend([((1, 1), visible), ((2, 0), vis), ((2, 1), hdr), ((2, 2), tiles), ((2, 3), shadow), ((2, 4), sampler), ((2, 5), depth)]); b.compute(program.kinds[k].module, "shade", DispatchExtent::Indirect { buf: shade_args, offset_bytes: id * 12 }, &res)?; }
                     Pass::Authored(_) | Pass::Path(_) => unreachable!(),
                 }
             },

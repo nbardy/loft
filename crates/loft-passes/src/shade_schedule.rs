@@ -80,6 +80,7 @@ mod tests {
         let src = crate::source::Graph::text(&root, &entry, &enhanced);
         let (program, _, compiled) = crate::compile(&src, &[("count".into(), 1.0)]).unwrap_or_else(|e| panic!("{}", e.render(&src)));
         assert!(program.modules[0].wgsl.contains("loft_shadow(p, n, px) * loft_contact_shadow"));
+        assert!(program.modules[0].wgsl.contains("min(ao, loft_screen_ao(p, n, px))"));
         assert!(program.modules.iter().any(|m| m.wgsl.contains("l_range < max(0.0312")));
         assert!(crate::bundle::lower(&program, &compiled, (64, 64), |_, _| vec![0; 256]).is_ok());
         assert_eq!(crate::compile(&crate::source::Graph::text(&root, &entry, &fixture.replace("light: sun_sky", "light: sun_sky, contact: 1")), &[]).err().unwrap().code, Code::E602);

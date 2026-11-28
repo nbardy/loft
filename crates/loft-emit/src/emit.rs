@@ -666,12 +666,21 @@ pub fn emit_kind_module<'a>(
     let black = "vec3<f32>(0.0)";
     let (shade, diagnostics) = match aov {
         Aov::Beauty => (light.map_or_else(|| black.into(), |l| {
-            let shadow = if contact {
-                if has_contact { "loft_shadow(p, n, px) * loft_contact_shadow" } else { "loft_shadow(p, n, px)" }
+            let (shadow, ao) = if contact {
+                let ao = match draw {
+                    Draw::Surface { .. } | Draw::Mesh { .. } => "loft_screen_ao(p, n, px)",
+                    Draw::Analytic | Draw::Traced => "min(ao, loft_screen_ao(p, n, px))",
+                };
+                let shadow = if has_contact {
+                    "loft_shadow(p, n, px) * loft_contact_shadow"
+                } else {
+                    "loft_shadow(p, n, px) * loft_screen_contact_shadow(p, n, sun, px)"
+                };
+                (shadow, ao)
             } else {
-                "loft_shadow(p, n)"
+                ("loft_shadow(p, n)", "ao")
             };
-            format!("{}(b, n, -rd, sun, {shadow}, ao)", fn_symbol(l))
+            format!("{}(b, n, -rd, sun, {shadow}, {ao})", fn_symbol(l))
         }), ""),
         Aov::Albedo => (layout.first_field(|i, name| {
             let f = p.fns[name];
@@ -690,7 +699,8 @@ pub fn emit_kind_module<'a>(
         (shade_tiles::bsdf_coverage(), shade_tiles::COVERAGE_OWNER, "loft_alpha")
     } else { (String::new(), "  if v.x == LOFT_EMPTY || (v.x >> 24u) != kp.kind_id { return; }\n", "1.0") };
     let shadow_wgsl = if contact { include_str!("../../../stdlib/core/shadow_soft.wgsl") } else { include_str!("../../../stdlib/core/shadow.wgsl") };
-    let raster_bindings = tpl(include_str!("../../../stdlib/render/raster_bindings.wgsl"), &[("VIS", &vis), ("DIAGNOSTICS", diagnostics), ("SHADOW", shadow_wgsl)]);
+    let contact_wgsl = if contact && aov == Aov::Beauty { concat!("\n\n", include_str!("../../../stdlib/core/screen_contact.wgsl")) } else { "" };
+    let raster_bindings = tpl(include_str!("../../../stdlib/render/raster_bindings.wgsl"), &[("VIS", &vis), ("DIAGNOSTICS", diagnostics), ("SHADOW", shadow_wgsl), ("CONTACT", contact_wgsl)]);
     let shade = edge_helpers + &tpl(include_str!("../../../stdlib/render/shade_raster.wgsl"), &[("OWNERSHIP", ownership), ("GEOMETRY", &geometry), ("SHADE", &shade), ("ALPHA", alpha)]);
     let [l0, l1, l2] = unit(TWIN_LIGHT).map(|v| f32_lit(f64::from(v)));
     let twin = tpl(include_str!("../../../stdlib/render/query_twin.wgsl"), &[("TWIN_GEO", &twin_geo), ("L0", &l0), ("L1", &l1), ("L2", &l2)]);

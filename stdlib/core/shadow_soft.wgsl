@@ -9,7 +9,7 @@ fn loft_shadow(p: vec3<f32>, n: vec3<f32>, px: vec2<u32>) -> f32 {
   if any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || q.z > 1.0 || q.z < 0.0 { return 1.0; }
   let texel = 1.0 / f32(textureDimensions(shadow_tex).x);
   let radius = 2.5 * texel;
-  let depth = q.z - 0.0005;
+  let depth = q.z - 0.00010;
   let pf = vec2<f32>(px);
   let ign = fract(52.9829189 * fract(dot(pf, vec2<f32>(0.06711056, 0.00583715))));
   let angle0 = ign * 6.2831853;

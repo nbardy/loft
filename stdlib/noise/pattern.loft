@@ -232,3 +232,92 @@ pub fn uv_weave_bump(uv: v2, n: rgb, warp_dir: rgb, freq: f, strength: f) -> v4 
   let tilt = raw_tilt * (clamp(mag * strength, -0.85, 0.85) / max(mag, 1e-6))
   v4(tilt, height)
 }
+
+# Hand-loomed medieval heavy wool bump in UV space: irregular slubbed hand-spun warp/weft yarn thickness modulation
+# (anisotropic low-frequency FBM along individual threads), coarse 2/2 broken twill weave, and micro fuzz/nap relief.
+# Returns `v4(tangent_tilt.xyz, height_ao)` with tangent tilt clamped strictly to <= 0.85 and height_ao in [0, 1].
+# context Hand-loomed medieval heavy wool bump with slubbed broken twill and fiber nap.
+pub fn medieval_wool_bump(uv: v2, n: rgb, warp_dir: rgb, freq: f, strength: f) -> v4 {
+  let nn = normalize(n + rgb(1e-6))
+  # Build an orthonormal tangent basis (t_u, t_v) aligned with warp_dir in the tangent plane of n.
+  let proj = warp_dir - nn * dot(warp_dir, nn)
+  var t_u = [1.0, 0.0, 0.0]
+  if dot(proj, proj) > 1e-6 {
+    t_u = normalize(proj)
+  } else {
+    var fallback = [1.0, 0.0, 0.0]
+    if abs(nn.x) > 0.85 {
+      fallback = [0.0, 0.0, 1.0]
+    }
+    t_u = normalize(fallback - nn * dot(fallback, nn))
+  }
+  let t_v = normalize(cross(nn, t_u))
+
+  let f_safe = max(freq, 1e-3)
+  # Low-frequency hand-loom tension wander gently curves warp & weft rows like hand-beaten medieval cloth.
+  let loom_uv = uv * (f_safe * 0.07)
+  let wander_u = fractal2(loom_uv + [3.7, 8.2], 2u, 2.05, 0.50) * 0.28
+  let wander_v = fractal2(loom_uv + [14.3, 2.9], 2u, 2.05, 0.50) * 0.28
+  let wu = uv.x * f_safe + wander_u
+  let wv = uv.y * f_safe + wander_v
+
+  # Irregular hand-spun slub thickness modulation stretched anisotropically along warp (v) and weft (u) yarns.
+  let warp_slub = clamp(0.55 + 0.65 * fractal2([wu * 0.65, wv * 0.08] + [5.1, 1.3], 3u, 2.05, 0.52), 0.22, 1.0)
+  let weft_slub = clamp(0.55 + 0.65 * fractal2([wu * 0.08, wv * 0.65] + [19.4, 11.7], 3u, 2.05, 0.52), 0.22, 1.0)
+  let macro_fbm = clamp(0.5 + 0.5 * fractal2(uv * (f_safe * 0.045) + [21.0, 9.5], 3u, 2.08, 0.52), 0.0, 1.0)
+
+  # Coarse 2/2 broken twill: periodic half-cycle reversal breaks mechanical diagonal stripes into interlocking wool floats.
+  let break_ang = TAU * (wv * 0.5)
+  let twill_raw = wu + wv * 0.5 + 0.28 * sin(break_ang)
+  let twill_phase = twill_raw - floor(twill_raw)
+  let twill_angle = TAU * twill_phase
+  let twill_over = 0.5 + 0.5 * sin(twill_angle)
+  let warp_top = smoothstep(0.18, 0.82, twill_over)
+
+  # Slub-modulated warp & weft yarn cross-sections (thin sections sharp, thick slubs plump & prominent).
+  let phi_u = TAU * (wu * 2.0)
+  let phi_v = TAU * (wv * 2.0)
+  let r_u = 0.5 + 0.5 * cos(phi_u)
+  let r_v = 0.5 + 0.5 * cos(phi_v)
+  let warp_full = mix(r_u * r_u, r_u * (1.35 - 0.35 * r_u), warp_slub)
+  let weft_full = mix(r_v * r_v, r_v * (1.35 - 0.35 * r_v), weft_slub)
+
+  let h_warp = warp_full * (0.30 + 0.70 * twill_over) * (0.74 + 0.36 * warp_slub)
+  let h_weft = weft_full * (0.30 + 0.70 * (1.0 - twill_over)) * (0.74 + 0.36 * weft_slub)
+  let weave_h = clamp(mix(h_weft, h_warp, warp_top), 0.0, 1.0)
+  let pore_ao = 0.42 + 0.58 * clamp(max(warp_full, weft_full), 0.0, 1.0)
+
+  # Scale-invariant analytical broken-twill & slub-weighted yarn slopes.
+  let d_twill = cos(twill_angle)
+  let d_break_v = 0.5 + 0.88 * cos(break_ang)
+  let twill_contrast = warp_full * (0.74 + 0.36 * warp_slub) - weft_full * (0.38 + 0.22 * weft_slub)
+  let slope_u_weave = -sin(phi_u) * warp_top * (0.72 + 0.45 * warp_slub) + d_twill * 0.52 * twill_contrast
+  let slope_v_weave = -sin(phi_v) * (1.0 - warp_top) * (0.72 + 0.45 * weft_slub) + d_twill * (0.52 * d_break_v) * twill_contrast
+
+  # Macro felted wool undulation & weave-scale creases in UV space.
+  let wr_uv = uv * (f_safe * 0.085) + [wander_u, wander_v] * 0.55
+  let e_w = 0.04
+  let wr0 = clamp(0.5 + 0.5 * fractal2(wr_uv, 3u, 2.08, 0.52), 0.0, 1.0)
+  let wr_u = clamp(0.5 + 0.5 * fractal2(wr_uv + [e_w, 0.0], 3u, 2.08, 0.52), 0.0, 1.0)
+  let wr_v = clamp(0.5 + 0.5 * fractal2(wr_uv + [0.0, e_w], 3u, 2.08, 0.52), 0.0, 1.0)
+  let slope_u_wr = (wr_u - wr0) / e_w
+  let slope_v_wr = (wr_v - wr0) / e_w
+
+  # Micro fiber fuzz & brushed wool nap variation breaking up specular sheen.
+  let nap_uv = uv * (f_safe * 2.65) + [wander_u * 2.2, wander_v * 2.2]
+  let e_n = 0.18
+  let nap0 = clamp(0.5 + 0.5 * fractal2(nap_uv, 2u, 2.18, 0.54), 0.0, 1.0)
+  let nap_u = clamp(0.5 + 0.5 * fractal2(nap_uv + [e_n, 0.0], 2u, 2.18, 0.54), 0.0, 1.0)
+  let nap_v = clamp(0.5 + 0.5 * fractal2(nap_uv + [0.0, e_n], 2u, 2.18, 0.54), 0.0, 1.0)
+  let slope_u_nap = (nap_u - nap0) / e_n
+  let slope_v_nap = (nap_v - nap0) / e_n
+
+  let du = 0.62 * slope_u_weave + 0.22 * slope_u_wr + 0.16 * slope_u_nap
+  let dv = 0.62 * slope_v_weave + 0.22 * slope_v_wr + 0.16 * slope_v_nap
+  let height_ao = clamp((0.64 * weave_h + 0.20 * wr0 + 0.16 * nap0) * (0.58 + 0.42 * pore_ao) * (0.85 + 0.30 * macro_fbm), 0.0, 1.0)
+
+  let raw_tilt = -(t_u * du + t_v * dv)
+  let mag = length(raw_tilt)
+  let tilt = raw_tilt * (clamp(mag * strength, -0.85, 0.85) / max(mag, 1e-6))
+  v4(tilt, height_ao)
+}

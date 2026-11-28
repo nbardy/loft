@@ -7,4 +7,4 @@
 @group(2) @binding(3) var shadow_tex: texture_depth_2d;
 @group(2) @binding(4) var shadow_smp: sampler_comparison;
 
-{{SHADOW}}
+{{SHADOW}}{{CONTACT}}
