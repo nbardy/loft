@@ -46,6 +46,16 @@ fn fs_bloom(in: BloomVert) -> @location(0) vec4<f32> {
   let px = clamp(vec2<i32>(in.clip.xy), vec2<i32>(0), dims - vec2<i32>(1));
   let vis = textureLoad(vis_tex, px, 0).x;
 
+  // Pure AOV pass-through (Normal / Albedo / ID / Depth): NO sky, NO bloom, NO tonemap, NO vignette!
+  // Guarantees crisp white-on-black Panel 1 Silhouettes and uncorrupted Panel 2 Clay / Panel 3 Normal AOVs.
+  let aov_mode = {{AOV_MODE}}u;
+  if aov_mode == 1u {
+    if vis == 0xffffffffu {
+      return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+    return vec4<f32>(clamp(sample_hdr_clamped(px, dims), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+  }
+
   // Base linear HDR color (or procedural sky if pixel missed all geometry)
   var hdr = sample_hdr_clamped(px, dims);
   if vis == 0xffffffffu {

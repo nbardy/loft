@@ -1,0 +1,159 @@
+# Frontier Tooling V2 End-to-End Smoke Showcase:
+# Exercises ALL 5 upgraded scene-agnostic tools together:
+#   1. `vol_build_custom` + `stdlib::field::brushes::*` (live pure-`.loft` sculpt op stack + PDE fairing)
+#   2. `vol_draw_custom` + `stdlib::field::materials::*` (custom Hessian-gauge skin + marble/bronze + 4-RoSy velvet + basalt)
+#   3. Multi-layer Zero-Capsule `VolField` Cloth (`vol_cloth_custom_*` Layer 1 @ 0.020 + `vol_cloth_layer2_*` Layer 2 @ 0.044)
+#   4. VolField-Collided Bishop Hair Groom (`vol_hair_sim` + `vol_hair_shadow` + `vol_hair_draw`, 1,536 Marschner child strands!)
+#   5. Fixed `bloom_present` AOV pass-through (crisp Panel 1 Silhouette | Panel 2 Clay | Panel 3 Normal | Panel 4 Beauty!)
+
+use stdlib::sdf::solid::{sphere, ellipsoid, round_box, round_cone, smin, ssub}
+use stdlib::sdf::sculpt::{tapered_ellipsoid}
+use stdlib::materials::bsdf::{ggx_bump, emit_lobe}
+use stdlib::noise::pattern::{stone_bump}
+use stdlib::lighting::lookdev::{lookdev_shade}
+use stdlib::field::field::{vol_build_custom, vol_cast_shadow, vol_draw_custom}
+use stdlib::field::field::{vol_cloth_custom_sim, vol_cloth_custom_shadow, vol_cloth_custom_draw}
+use stdlib::field::field::{vol_cloth_layer2_sim, vol_cloth_layer2_shadow, vol_cloth_layer2_draw}
+use stdlib::field::field::{vol_hair_sim, vol_hair_shadow, vol_hair_draw}
+use stdlib::field::brushes::{brush_sym_x, brush_planar_chisel, brush_crease_spline, brush_clay_buildup, brush_inflate_pinch, brush_voronoi_fracture, brush_flute_ribs, brush_scar_gouge, brush_fold_drape}
+use stdlib::field::materials::{mat_sculpted_skin, mat_carved_marble_bronze, mat_woven_velvet_4rosy, mat_chiseled_basalt}
+use stdlib::post::bloom::{bloom_present}
+
+# 1. Pure `.loft` Base SDF (`f_base`) — Noble Hero Bust on Fluted Pedestal!
+fn sentinel_base(p: p3@World) -> f {
+  let plinth = round_box(p - [0.0, 0.16, 0.0]@World, [0.34, 0.16, 0.30], 0.03)
+  let column = tapered_ellipsoid(p - [0.0, 0.44, 0.0]@World, [0.24, 0.24, 0.20], [0.28, 0.24, 0.22], -0.22, 0.22)
+  let chest = tapered_ellipsoid(p - [0.0, 0.78, 0.0]@World, [0.22, 0.24, 0.17], [0.34, 0.24, 0.21], -0.20, 0.20)
+  let neck = round_cone(p, [0.0, 0.94, -0.01]@World, [0.0, 1.10, 0.0]@World, 0.085m, 0.070m)
+  let head = ellipsoid(p - [0.0, 1.22, 0.01]@World, [0.135, 0.162, 0.150])
+  let jaw = ellipsoid(p - [0.0, 1.12, 0.045]@World, [0.095, 0.092, 0.105])
+  let nose = round_cone(p, [0.0, 1.24, 0.145]@World, [0.0, 1.175, 0.172]@World, 0.016m, 0.018m)
+  let upper_body = smin(smin(chest, neck, 0.035), smin(smin(head, jaw, 0.040), nose, 0.014), 0.028)
+  smin(smin(plinth, column, 0.045), upper_body, 0.040)
+}
+
+# 2. Pure `.loft` Sculpt Op Stack (`sculpt_fn`) composing ALL 8 brushes from `stdlib::field::brushes`!
+fn sentinel_sculpt(p: p3@World, d0: f) -> f {
+  let ps = brush_sym_x(p, 0.0005)
+  var d = d0
+
+  # Pedestal flutes + planar bevel + subtle Voronoi stone weathering (lower y < 0.56)
+  if p.y < 0.56 {
+    d = brush_flute_ribs(p, d, [0.0, 0.38, 0.0]@World, [0.0, 1.0, 0.0], 14.0, 0.012, 0.45)
+    d = brush_planar_chisel(ps, d, [0.0, 0.20, 0.0]@World, [0.72, 0.22, 0.66], 0.36, 0.016, 0.85)
+    d = brush_voronoi_fracture(p, d, [4.2, 5.4, 4.2], 0.09, 0.008)
+  }
+
+  # Sculpted clavicle/armor chest folds + crest ridge (`0.54..1.04`)
+  if p.y > 0.50 && p.y < 1.08 {
+    d = brush_clay_buildup(ps, d, [0.04, 0.90, 0.15]@World, [0.24, 0.93, 0.06]@World, 0.055, 0.022)
+    d = brush_crease_spline(ps, d, [0.02, 0.62, 0.18]@World, [0.22, 0.86, 0.14]@World, 0.030, 0.018)
+    d = brush_fold_drape(p, d, [0.0, 0.74, 0.16]@World, [0.0, -1.0, 0.15], 26.0, 0.010, 0.28)
+  }
+
+  # Facial anatomy: brow ridge buildup, cheekbone inflate, orbital socket hollow, heroic scar!
+  if p.y > 1.02 {
+    d = brush_clay_buildup(ps, d, [0.015, 1.255, 0.145]@World, [0.088, 1.248, 0.118]@World, 0.028, 0.016)
+    d = brush_inflate_pinch(ps, d, [0.065, 1.185, 0.118]@World, 0.055, 0.016, 0.25)
+    d = brush_inflate_pinch(ps, d, [0.048, 1.225, 0.132]@World, 0.038, -0.020, 0.35)
+    d = brush_crease_spline(ps, d, [0.010, 1.135, 0.142]@World, [0.044, 1.132, 0.132]@World, 0.014, 0.010)
+    d = brush_scar_gouge(p, d, [0.032, 1.265, 0.140]@World, [0.072, 1.155, 0.128]@World, 0.010, 0.011, 0.008)
+  }
+  d
+}
+
+# 3. Pure `.loft` Programmable Hessian-Gauge Shader (`shade_fn`) combining all 4 stdlib gauge materials!
+fn sentinel_shade(p: rgb, n: rgb, v: rgb, sun: rgb, geom: v4, d1: rgb, ao_sh: v2) -> rgb {
+  let skin = mat_sculpted_skin(p, n, v, sun, geom, d1, ao_sh, [0.56, 0.40, 0.33], [0.64, 0.26, 0.22], [0.76, 0.26, 0.14])
+  let armor = mat_carved_marble_bronze(p, n, v, sun, geom, d1, ao_sh, [0.68, 0.65, 0.60], [0.72, 0.50, 0.22], 0.35)
+  let tunic = mat_woven_velvet_4rosy(p, n, v, sun, geom, d1, ao_sh, [0.16, 0.06, 0.09], [0.42, 0.22, 0.24], 58.0)
+  let base_stone = mat_chiseled_basalt(p, n, v, sun, geom, d1, ao_sh, [0.16, 0.17, 0.19], [0.09, 0.18, 0.08], [0.42, 0.39, 0.34])
+
+  let m_tunic = smoothstep(0.46, 0.56, p.y)
+  let m_armor = smoothstep(0.76, 0.86, p.y)
+  let m_skin = smoothstep(0.95, 1.04, p.y)
+  let c1 = mix(base_stone, tunic, m_tunic)
+  let c2 = mix(c1, armor, m_armor)
+  mix(c2, skin, m_skin)
+}
+
+fn studio_sky(d: rgb, sun: rgb) -> rgb {
+  let h = clamp(d.y, -0.35, 1.0)
+  let bot = [0.022, 0.028, 0.044]
+  let mid = [0.052, 0.068, 0.105]
+  let top = [0.016, 0.026, 0.056]
+  let g = mix(bot, mix(mid, top, smoothstep(0.05, 0.72, h)), smoothstep(-0.20, 0.12, h))
+  let sun_halo = pow(max(dot(d, sun), 1e-5), 14.0) * [0.24, 0.16, 0.09]
+  g + sun_halo
+}
+
+fn floor_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  lookdev_shade(
+    b, n, v, sun, shadow, ao,
+    [2.35, 1.98, 1.52],
+    [0.26, 0.38, 0.58],
+    normalize([-0.65, 0.18, 0.55]),
+    [0.36, 0.22, 0.14],
+    [0.45, 0.22, 0.10],
+    0.08,
+    0.10,
+  )
+}
+
+kind StudioPlinth @World (at: p3@World) {
+  shape(q, n) {
+    let sb = stone_bump(q, n, 2.4, 0.016)
+    let r = length([q.x - at.x, q.z - at.z])
+    let ru = (r - 0.82) / 0.022
+    let rune_ring = exp(-(ru * ru)) * smoothstep(-0.04, 0.01, q.y - at.y)
+    let stone_col = mix([0.06, 0.065, 0.075], [0.13, 0.125, 0.12], sb.w)
+    let mat = ggx_bump(stone_col, 0.52, 0.04, sb.xyz) + emit_lobe([3.2, 1.65, 0.40] * rune_ring)
+    let disc = round_box(q - (at + [0.0, -0.06, 0.0]), [1.80, 0.05, 1.80], 0.015)
+    let bound = sphere(q - at, 2.15)
+    max(disc, bound) with mat
+  }
+}
+
+build {
+  emit StudioPlinth(at: [0.0, 0.0, 0.0]@World)
+}
+
+schedule Main {
+  orbit(
+    at: [0.0, 0.82, 0.0]@World,
+    radius: 2.15m,
+    height: 0.24m,
+    period: 36s,
+    fov: 35deg,
+  )
+
+  # 1. Custom Live VolField Sculpt + PDE Fairing!
+  vol_build_custom(sentinel_base, sentinel_sculpt, -0.75, 0.0, -0.75, 0.75, 1.55, 0.75, 0.18, 0.06, 0)
+
+  # 2. Multi-Layer Zero-Capsule VolField Cloth:
+  #    Layer 1: Crimson & gold inner shoulder stole (`layer_offset = 0.020`)
+  #    Layer 2: Midnight indigo & gold outer cloak (`layer_offset = 0.044` -> algebraically outside Layer 1!)
+  vol_cloth_custom_sim(-0.75, 0.0, -0.75, 0.75, 1.55, 0.75, 0.0, 0.96, 0.0, 0.62, 0.62, 2, 0.020, 0.35, 0.18)
+  vol_cloth_layer2_sim(-0.75, 0.0, -0.75, 0.75, 1.55, 0.75, 0.0, 0.99, -0.01, 0.76, 0.78, 2, 0.044, 0.48, 0.22)
+
+  # 3. VolField-Collided Bishop Hair Groom (64 guides -> 1,536 Marschner child locks snapping onto sculpted skull!)
+  vol_hair_sim(-0.75, 0.0, -0.75, 0.75, 1.55, 0.75, 0.0, 1.22, 0.01, 0.135, 0.162, 0.150, 0.36, 0, 0.36, 0.38, 0.18)
+
+  # 4. Ground + 2048px Shadows (VolField + Cloth Layers 1 & 2 + Bishop Hair!)
+  cull_indirect(StudioPlinth)
+  render_bundle(Vis64) { draw_indirect(StudioPlinth) }
+  find_shadow_map(StudioPlinth, size: 2048)
+  vol_cast_shadow(-0.75, 0.0, -0.75, 0.75, 1.55, 0.75)
+  vol_cloth_custom_shadow(2622)
+  vol_cloth_layer2_shadow(2622)
+  vol_hair_shadow(0.012, 0.0038, 168960)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: floor_light, sun: [0.62, 0.64, 0.48], contact: true)
+
+  # 5. Custom Hessian-Gauge VolField Draw + Multi-Layer Cloth + Bishop Hair + Fixed AOV Bloom!
+  vol_draw_custom(sentinel_shade, -0.75, 0.0, -0.75, 0.75, 1.55, 0.75, 0)
+  vol_cloth_custom_draw(0.26, 0.048, 0.058, 0.66, 0.50, 0.18, 0.48, 0.055, 2622)
+  vol_cloth_layer2_draw(0.075, 0.115, 0.24, 0.74, 0.58, 0.22, 0.58, 0.052, 2622)
+  vol_hair_draw(0.08, 0.042, 0.026, 0.30, 0.17, 0.085, 0.012, 0.0038, 168960)
+  bloom_present(studio_sky, 0.30, 0.90, 0.68, 0.14)
+}

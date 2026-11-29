@@ -1,0 +1,167 @@
+# Composable Pure-`.loft` VolField Sculpt Brush Operators (`stdlib::field::brushes`).
+# Designed for scene-owned `sculpt_fn(p: p3@World, d0: f) -> f` passed to `vol_build_custom(...)`.
+# All brushes are deterministic, NaN-free (zero `pow(neg, 2.0)`), and smooth-band friendly.
+
+use stdlib::sdf::solid::{smin, smax}
+
+# Fast 3D Voronoi cellular distance `(F1, F2)` for geological cleavage, cracked stone, and chipped armor.
+pub fn voronoi_3d(q: v3) -> v2 =
+  wgsl(q: v3) -> v2 {
+    let n = floor(q);
+    let f = fract(q);
+    var md1 = 8.0;
+    var md2 = 8.0;
+    for (var k = -1; k <= 1; k++) {
+      for (var j = -1; j <= 1; j++) {
+        for (var i = -1; i <= 1; i++) {
+          let g = vec3<f32>(f32(i), f32(j), f32(k));
+          let p = n + g;
+          let h = vec3<f32>(
+            dot(p, vec3<f32>(127.1, 311.7, 74.7)),
+            dot(p, vec3<f32>(269.5, 183.3, 246.1)),
+            dot(p, vec3<f32>(113.5, 271.9, 124.6)),
+          );
+          let o = fract(sin(h) * 43758.5453123);
+          let r = g + o - f;
+          let d = dot(r, r);
+          if d < md1 {
+            md2 = md1;
+            md1 = d;
+          } else if d < md2 {
+            md2 = d;
+          }
+        }
+      }
+    }
+    return vec2<f32>(sqrt(md1), sqrt(md2));
+  }
+
+# C2-smooth X-symmetry mirror for bilateral sculpting without a sharp midline crease (`smooth_k ~ 0.0004`).
+pub fn brush_sym_x[S](p: p3@S, smooth_k: f) -> p3@S {
+  [sqrt(p.x * p.x + max(smooth_k, 1e-8)), p.y, p.z]@S
+}
+
+# Distance and normalized station `(dist, t)` from `p` to 3D line segment `a -> b`.
+fn seg_dist_t[S](p: p3@S, a: p3@S, b: p3@S) -> v2 {
+  let pa = p - a
+  let ba = b - a
+  let baba = dot(ba, ba)
+  let h = clamp(dot(pa, ba) / max(baba, 1e-8), 0.0, 1.0)
+  v2(length(pa - ba * h), h)
+}
+
+# Compact C2 Wyvill falloff `(1 - t^2)^3` in `[0, 1]`.
+fn wyvill(r: f, radius: f) -> f {
+  let t = clamp(r / max(radius, 1e-5), 0.0, 1.0)
+  let u = 1.0 - t * t
+  u * u * u
+}
+
+# 1. Planar Chisel: cleaves a crisp beveled flat facet along plane `(origin, normal, offset)`.
+#    `bevel`: edge rounding width (e.g. `0.015`); `strength` in `[0, 1]`.
+pub fn brush_planar_chisel[S](p: p3@S, d: f, origin: p3@S, normal: rgb, offset: f, bevel: f, strength: f) -> f {
+  let n = normalize(normal)
+  let cut = dot(p - origin, n) - offset
+  mix(d, smax(d, cut, max(bevel, 1e-4)), clamp(strength, 0.0, 1.0))
+}
+
+# 2. DamStandard Crease Spline: carves a sharp V-groove with raised flanking pinch lips along `a -> b`.
+#    Positive `depth` carves a furrow; negative `depth` raises a pinched ridge!
+pub fn brush_crease_spline[S](p: p3@S, d: f, a: p3@S, b: p3@S, width: f, depth: f) -> f {
+  let sd = seg_dist_t(p, a, b)
+  let r = sd.x / max(width, 1e-4)
+  let end_fade = smoothstep(0.0, 0.14, sd.y) * smoothstep(1.0, 0.86, sd.y)
+  let groove = exp(-(r * r) * 3.4)
+  let dl = (r - 1.12) / 0.45
+  let lip = exp(-(dl * dl)) * 0.24
+  d + (groove - lip) * depth * end_fade
+}
+
+# 3. Clay Buildup: adds directional anatomical/architectural sculptural volume along `a -> b`.
+#    Positive `height` builds clay outward; negative `height` scoops a soft trough!
+pub fn brush_clay_buildup[S](p: p3@S, d: f, a: p3@S, b: p3@S, radius: f, height: f) -> f {
+  let sd = seg_dist_t(p, a, b)
+  let r = sd.x / max(radius, 1e-4)
+  let end_fade = smoothstep(0.0, 0.20, sd.y) * smoothstep(1.0, 0.80, sd.y)
+  d - exp(-(r * r) * 2.2) * height * end_fade
+}
+
+# 4. Inflate / Pinch: localized surface-band inflate (`amount > 0`) or hollow (`amount < 0`) around `center`.
+#    `pinch` in `[0, 1]` sharpens the peak into a taut ridge/knuckle or crease.
+pub fn brush_inflate_pinch[S](p: p3@S, d: f, center: p3@S, radius: f, amount: f, pinch: f) -> f {
+  let r = length(p - center)
+  let w = wyvill(r, radius)
+  let band = wyvill(abs(d), max(radius * 1.15, 1e-4))
+  let t = clamp(r / max(radius, 1e-5), 0.0, 1.0)
+  let inv = 1.0 - t
+  let sharp = inv * inv * inv * inv
+  let profile = mix(w, sharp, clamp(pinch, 0.0, 1.0))
+  d - amount * profile * band
+}
+
+# 5. Voronoi Fracture: chips geological rock seams, cracked marble, or weathered armor fractures!
+#    `scale`: anisotropic cell frequency (e.g. `[3.2, 5.0, 3.2]`); `crack_width` ~ `0.10`; `depth` ~ `0.012`.
+pub fn brush_voronoi_fracture[S](p: p3@S, d: f, scale: v3, crack_width: f, depth: f) -> f {
+  let q = v3(p.x * scale.x + 1.7, p.y * scale.y + 0.4, p.z * scale.z + 2.3)
+  let v = voronoi_3d(q)
+  let crack = smoothstep(max(crack_width, 1e-3), 0.0, v.y - v.x)
+  let strata = 0.5 + 0.5 * sin(p.y * 24.0 + sin(p.x * 5.2 + p.z * 4.6) * 1.1)
+  let chip = crack + (1.0 - strata) * 0.42 * smoothstep(0.15, 0.65, v.x)
+  d + chip * depth
+}
+
+# 6. Flute Ribs: architectural column fluting, armor pleating, or radial shell ribs around `axis` through `origin`.
+#    `freq`: rib count around circumference; `depth`: positive carves flutes, negative raises ribs; `sharp` in `[0, 1]`.
+pub fn brush_flute_ribs[S](p: p3@S, d: f, origin: p3@S, axis: rgb, freq: f, depth: f, sharp: f) -> f {
+  let ax = normalize(axis)
+  let rel = p - origin
+  let proj = rel - ax * dot(rel, ax)
+  let ref_u = select([0.0, 1.0, 0.0], [1.0, 0.0, 0.0], abs(ax.y) > 0.85)
+  let u = normalize(cross(ref_u, ax))
+  let v = cross(ax, u)
+  let ang = atan2(dot(proj, v), dot(proj, u))
+  let wave = 0.5 + 0.5 * cos(ang * freq)
+  let w2 = wave * wave
+  let profile = mix(wave, w2 * w2, clamp(sharp, 0.0, 1.0))
+  let band = wyvill(abs(d), 0.14)
+  d + (profile - 0.5) * depth * band
+}
+
+# 7. Scar Gouge: asymmetric calligraphic battle scar / claw gouge along `a -> b` with organic S-curl & raised scar lip!
+pub fn brush_scar_gouge[S](p: p3@S, d: f, a: p3@S, b: p3@S, width: f, depth: f, curl: f) -> f {
+  let pa = p - a
+  let ba = b - a
+  let baba = max(dot(ba, ba), 1e-8)
+  let h = clamp(dot(pa, ba) / baba, 0.0, 1.0)
+  let tang = ba / sqrt(baba)
+  let ref_u = select([0.0, 1.0, 0.0], [1.0, 0.0, 0.0], abs(tang.y) > 0.85)
+  let lat = normalize(cross(ref_u, tang))
+  let wobble = sin(h * 6.2831853) * curl
+  let offs = pa - ba * h - lat * wobble
+  let signed_lat = dot(offs, lat)
+  let r = length(offs) / max(width, 1e-4)
+  let end_fade = smoothstep(0.0, 0.12, h) * smoothstep(1.0, 0.84, h)
+  let cut = exp(-(r * r) * 4.2)
+  # Asymmetric raised scar welt on the +lat flank!
+  let dl = (signed_lat / max(width, 1e-4) - 1.05) / 0.52
+  let welt = exp(-(dl * dl)) * exp(-(r * r) * 0.45) * 0.34
+  d + (cut - welt) * depth * end_fade
+}
+
+# 8. Fold Drape: sculpted cloth/robe pleats or muscle striations flowing along `flow_dir` within `radius` of `origin`!
+pub fn brush_fold_drape[S](p: p3@S, d: f, origin: p3@S, flow_dir: rgb, freq: f, amp: f, radius: f) -> f {
+  let rel = p - origin
+  let r = length(rel)
+  let mask = wyvill(r, radius) * wyvill(abs(d), 0.16)
+  let fdir = normalize(flow_dir)
+  let ref_u = select([0.0, 1.0, 0.0], [1.0, 0.0, 0.0], abs(fdir.y) > 0.85)
+  let across = normalize(cross(ref_u, fdir))
+  let perp = cross(fdir, across)
+  let along = dot(rel, fdir)
+  let u_coord = dot(rel, across)
+  let v_coord = dot(rel, perp)
+  # Gently fanning drapery folds with harmonic secondary ripple
+  let phase = (u_coord + 0.28 * v_coord) * freq + sin(along * 4.5 + v_coord * 3.0) * 0.65
+  let fold = sin(phase) * 0.72 + sin(phase * 2.0 + 0.8) * 0.28
+  d + fold * amp * mask
+}

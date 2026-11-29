@@ -12,6 +12,7 @@ pub schedule bloom_present(sky, bloom_strength = 0.28, bloom_thresh = 0.85, warm
       bloom_thresh: bloom_thresh,
       warmth: warmth,
       vignette: vignette,
+      aov_mode: if aov != beauty { 1 } else { 0 },
     )
   }
 }

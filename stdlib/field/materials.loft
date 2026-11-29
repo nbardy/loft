@@ -1,0 +1,255 @@
+# Gauge-Invariant Hessian-Driven Surface Materials & Seamless U(1) RoSy Weave Helpers (`stdlib::field::materials`).
+# Designed for scene-owned `shade_fn(p: rgb, n: rgb, v: rgb, sun: rgb, h_k_cav_th: v4, d1: rgb, ao_sh: v2) -> rgb`
+# passed to `vol_draw_custom(...)`.
+#   h_k_cav_th = (mean_h, gauss_k, cavity, thickness)
+#   ao_sh      = (ao, shadow)
+# Every function is strictly NaN-free (zero `pow(neg, 2.0)`!) and UV-free!
+
+# Seamless U(1) 2-RoSy / 4-RoSy directional weave/grain aligned to principal curvature direction `d1`.
+# Invariant under `d1 -> -d1` (2-RoSy) and under `(d1, d2) -> (d2, -d1)` when `is_4rosy > 0.5` (4-RoSy).
+# Smoothly blends to isotropic triplanar micro-grain near umbilic points (`k1 ~ k2`) to eliminate shimmer!
+# Returns `v2(pattern_in_0_1, aniso_confidence_in_0_1)`.
+pub fn gauge_rosy_weave(p: rgb, n: rgb, d1: rgb, geom: v4, freq: f, is_4rosy: f) -> v2 {
+  let nn = normalize(n)
+  let t1_raw = d1 - nn * dot(d1, nn)
+  let t1_len = length(t1_raw)
+  let ref_a = select([0.0, 1.0, 0.0], [1.0, 0.0, 0.0], abs(nn.y) > 0.85)
+  let t1 = select(normalize(cross(ref_a, nn)), t1_raw / max(t1_len, 1e-5), t1_len > 1e-4)
+  let t2 = cross(nn, t1)
+
+  # Curvature anisotropy `|k1 - k2| = 2 * sqrt(max(H^2 - K, 0))` -> smooth umbilic fade!
+  let disc = sqrt(max(geom.x * geom.x - geom.y, 0.0)) * 2.0
+  let aniso = smoothstep(0.45, 4.2, disc)
+
+  # Even-power cosines are strictly pi-periodic (2-RoSy invariant under d1 -> -d1)!
+  let c1 = cos(dot(p, t1) * freq)
+  let c2 = cos(dot(p, t2) * freq)
+  let w_2rosy = c1 * c1
+  let w_4rosy = 0.5 * (c1 * c1 + c2 * c2) + 0.18 * (c1 * c1) * (c2 * c2)
+  let rosy = mix(w_2rosy, clamp(w_4rosy, 0.0, 1.0), clamp(is_4rosy, 0.0, 1.0))
+
+  # Smooth isotropic triplanar fallback at umbilics (`aniso -> 0`)
+  let iso = 0.5 + 0.25 * cos(p.x * freq * 0.72) * cos(p.y * freq * 0.72) + 0.25 * cos(p.z * freq * 0.72)
+  v2(mix(iso, rosy, aniso), aniso)
+}
+
+# Warm hemoglobin-tinted AO so organic crevices glow softly instead of turning grey/black.
+fn mat_warm_ao(ao: f) -> rgb {
+  let a = clamp(ao, 1e-4, 1.0)
+  let warm = [pow(a, 0.76), pow(a, 1.16), pow(a, 1.40)]
+  mix(warm, [a, a, a], a * 0.42)
+}
+
+# Safe GGX-like Blinn-Phong normalized highlight (zero `pow(neg, ...)`).
+fn mat_spec(n: rgb, v: rgb, sun: rgb, rough: f, f0: f, sh: f) -> f {
+  let h = normalize(sun + v)
+  let nh = max(dot(n, h), 1e-5)
+  let nv = max(dot(n, v), 0.0)
+  let rr = clamp(rough, 0.06, 0.96)
+  let sp = mix(180.0, 10.0, rr * rr)
+  let fres = f0 + (1.0 - f0) * pow(max(1.0 - nv, 1e-5), 5.0)
+  pow(nh, sp) * ((sp + 2.0) / 8.0) * fres * sh
+}
+
+# 1. Sculpted Living Skin (`mat_sculpted_skin`):
+#    Uses `H`/`K` for subtle knuckle/cheek warmth, `cavity` for velvety hemoglobin crevices,
+#    `thickness` for warm translucent terminator SSS, and `d1` for fine pore anisotropy!
+pub fn mat_sculpted_skin(
+  p: rgb,
+  n: rgb,
+  v: rgb,
+  sun: rgb,
+  geom: v4,
+  d1: rgb,
+  ao_sh: v2,
+  base_col: rgb,
+  blush_col: rgb,
+  sss_tint: rgb,
+) -> rgb {
+  let mean_h = geom.x
+  let gauss_k = geom.y
+  let cavity = geom.z
+  let thickness = geom.w
+  let ao = clamp(ao_sh.x, 0.05, 1.0)
+  let sh = clamp(ao_sh.y, 0.0, 1.0)
+
+  let nv = max(dot(n, v), 0.0)
+  let nl_raw = dot(n, sun)
+  let nl = max(nl_raw, 0.0)
+  let w_ao = mat_warm_ao(ao)
+
+  # Subtle convex blush on rounded cheeks/nose/knuckles + warm deepening in fine crevices
+  let convex = clamp(smoothstep(1.0, 8.5, mean_h) * 0.45 + smoothstep(2.0, 22.0, gauss_k) * 0.35, 0.0, 1.0)
+  let cav_m = smoothstep(0.08, 0.65, cavity)
+  let pore = gauge_rosy_weave(p, n, d1, geom, 140.0, 0.5).x
+  let alb0 = mix(base_col, blush_col, convex * 0.42 + thickness * 0.25)
+  let alb = mix(alb0, alb0 * [0.68, 0.44, 0.38], cav_m * 0.48) * (0.96 + 0.04 * pore)
+
+  # IQ 3-point + bounce + thickness-driven terminator SSS + soft peach-fuzz rim + skin oil coat!
+  let key_c = [1.85, 1.58, 1.26] * (nl * sh)
+  let sky_c = [0.22, 0.34, 0.54] * ((0.5 + 0.5 * n.y) * 0.48) * w_ao
+  let bnc_dir = normalize([-0.68, -0.22, 0.62])
+  let bnc_c = [0.36, 0.19, 0.12] * ((0.24 + 0.76 * max(dot(n, bnc_dir), 0.0)) * 0.44) * w_ao
+
+  let su = (nl_raw + 0.14) / 0.36
+  let sss_band = exp(-(su * su)) * (0.34 + 0.66 * sh)
+  let back_th = pow(max(dot(-sun, v), 1e-5), 3.0) * thickness * 0.42
+  let sss_c = sss_tint * (sss_band * (0.24 + 0.52 * thickness) + back_th) * w_ao
+
+  let spec_broad = mat_spec(n, v, sun, 0.46 - 0.06 * pore, 0.030, sh) * 0.24
+  let spec_coat = mat_spec(n, v, sun, 0.20, 0.035, sh) * 0.11
+  let fuzz = pow(max(1.0 - nv, 1e-5), 3.2) * mix([0.92, 0.88, 0.85], blush_col, 0.45) * (0.16 * ao)
+
+  alb * (key_c + sky_c + bnc_c + sss_c) + [1.0, 0.94, 0.86] * (spec_broad + spec_coat) + fuzz
+}
+
+# 2. Carved Marble & Burnished Bronze (`mat_carved_marble_bronze`):
+#    Veined marble aligned to principal direction `d1`, translucent thin stone (`thickness`),
+#    patina in `cavity`, and burnished bronze on convex ridges (`H, K`) or explicit `metal_mask`!
+pub fn mat_carved_marble_bronze(
+  p: rgb,
+  n: rgb,
+  v: rgb,
+  sun: rgb,
+  geom: v4,
+  d1: rgb,
+  ao_sh: v2,
+  marble_col: rgb,
+  bronze_col: rgb,
+  metal_mask: f,
+) -> rgb {
+  let mean_h = geom.x
+  let gauss_k = geom.y
+  let cavity = geom.z
+  let thickness = geom.w
+  let ao = clamp(ao_sh.x, 0.05, 1.0)
+  let sh = clamp(ao_sh.y, 0.0, 1.0)
+
+  let nv = max(dot(n, v), 0.0)
+  let nl_raw = dot(n, sun)
+  let nl = max(nl_raw, 0.0)
+
+  let weave = gauge_rosy_weave(p, n, d1, geom, 22.0, 0.0)
+  let vein_w = sin(dot(p, d1) * 14.0 + sin(p.y * 8.0 + p.x * 6.0) * 1.8)
+  let vein = smoothstep(0.65, 0.98, abs(vein_w)) * 0.28
+  let cav_m = smoothstep(0.08, 0.62, cavity)
+  let edge_gold = clamp(smoothstep(2.2, 9.0, mean_h) * 0.55 + smoothstep(6.0, 24.0, gauss_k) * 0.45, 0.0, 1.0)
+  let metal = clamp(max(metal_mask, edge_gold * 0.65 * (1.0 - cav_m)), 0.0, 1.0)
+
+  # Veined warm marble with verdigris/umber crevice patina
+  let stone = mix(marble_col, marble_col * [0.64, 0.66, 0.72], vein) * (0.94 + 0.06 * weave.x)
+  let stone_pat = mix(stone, [0.14, 0.22, 0.20], cav_m * 0.52)
+
+  # Diffuse + metallic reflection blend
+  let key_c = [1.85, 1.60, 1.28] * (nl * sh)
+  let sky_c = [0.22, 0.34, 0.52] * ((0.5 + 0.5 * n.y) * 0.48 * ao)
+  let bnc_dir = normalize([-0.62, -0.30, 0.58])
+  let bnc_c = [0.36, 0.22, 0.13] * ((0.22 + 0.78 * max(dot(n, bnc_dir), 0.0)) * 0.40 * ao)
+
+  let su = (nl_raw + 0.10) / 0.34
+  let sss_c = [0.68, 0.48, 0.28] * (exp(-(su * su)) * (0.12 + 0.38 * thickness) * (1.0 - metal) * ao)
+
+  let diff_col = mix(stone_pat, bronze_col * 0.16, metal)
+  let rough = mix(0.28 + 0.28 * cav_m, 0.22 + 0.20 * cav_m, metal)
+  let spec_s = mat_spec(n, v, sun, rough, mix(0.045, 0.85, metal), sh)
+  let spec_tint = mix([1.0, 0.96, 0.90], bronze_col * 1.45, metal)
+
+  # Fake environment sky/gold specular reflection for gleaming bronze!
+  let refl = n * (2.0 * dot(n, v)) - v
+  let env_sky = mix([0.20, 0.15, 0.11], [0.38, 0.52, 0.76], clamp(0.5 + 0.5 * refl.y, 0.0, 1.0))
+  let env_metal = bronze_col * env_sky * (metal * 0.78 * ao * (1.0 - cav_m * 0.5))
+  let rim = [0.46, 0.54, 0.68] * (pow(max(1.0 - nv, 1e-5), 3.6) * 0.16 * ao)
+
+  diff_col * (key_c + sky_c + bnc_c + sss_c) + spec_tint * (spec_s * mix(0.28, 0.72, metal)) + env_metal + rim
+}
+
+# 3. Seamless 4-RoSy Woven Velvet / Jacquard (`mat_woven_velvet_4rosy`):
+#    Aligns warp & weft threads along principal curvature directions `(d1, d2)` with ZERO UVs,
+#    darkens deep sculpted folds via `cavity`, and adds plush grazing velvet Fresnel sheen!
+pub fn mat_woven_velvet_4rosy(
+  p: rgb,
+  n: rgb,
+  v: rgb,
+  sun: rgb,
+  geom: v4,
+  d1: rgb,
+  ao_sh: v2,
+  fabric_col: rgb,
+  sheen_col: rgb,
+  weave_freq: f,
+) -> rgb {
+  let cavity = geom.z
+  let thickness = geom.w
+  let ao = clamp(ao_sh.x, 0.05, 1.0)
+  let sh = clamp(ao_sh.y, 0.0, 1.0)
+
+  let nv = max(dot(n, v), 0.0)
+  let nl_raw = dot(n, sun)
+  let nl = max(nl_raw, 0.0)
+
+  let w = gauge_rosy_weave(p, n, d1, geom, max(weave_freq, 10.0), 1.0)
+  let cav_m = smoothstep(0.06, 0.64, cavity)
+  let thread = 0.84 + 0.22 * w.x
+  let alb = mix(fabric_col * thread, fabric_col * 0.30, cav_m * 0.65)
+
+  let key_c = [2.25, 1.92, 1.52] * (nl * sh)
+  let sky_c = [0.24, 0.36, 0.56] * ((0.5 + 0.5 * n.y) * 0.56 * ao)
+  let bnc_dir = normalize([-0.65, -0.25, 0.55])
+  let bnc_c = [0.38, 0.22, 0.14] * ((0.22 + 0.78 * max(dot(n, bnc_dir), 0.0)) * 0.42 * ao)
+
+  # Plush velvet grazing micro-fiber scatter + warm backlit thin-edge glow
+  let fuzz = sheen_col * (pow(max(1.0 - nv, 1e-5), 2.8) * (0.38 + 0.62 * nl) * (0.45 + 0.55 * ao))
+  let su = (nl_raw + 0.16) / 0.38
+  let trans = sheen_col * (exp(-(su * su)) * (0.12 + 0.30 * thickness) * ao)
+
+  alb * (key_c + sky_c + bnc_c) + fuzz + trans
+}
+
+# 4. Chiseled Basalt / Weathered Stone (`mat_chiseled_basalt`):
+#    2-RoSy chisel grain aligned to `d1`, worn pale convex bevels (`H, K`), dark grime + moss in `cavity`!
+pub fn mat_chiseled_basalt(
+  p: rgb,
+  n: rgb,
+  v: rgb,
+  sun: rgb,
+  geom: v4,
+  d1: rgb,
+  ao_sh: v2,
+  stone_col: rgb,
+  moss_col: rgb,
+  wear_col: rgb,
+) -> rgb {
+  let mean_h = geom.x
+  let gauss_k = geom.y
+  let cavity = geom.z
+  let thickness = geom.w
+  let ao = clamp(ao_sh.x, 0.05, 1.0)
+  let sh = clamp(ao_sh.y, 0.0, 1.0)
+
+  let nv = max(dot(n, v), 0.0)
+  let nl_raw = dot(n, sun)
+  let nl = max(nl_raw, 0.0)
+
+  let grain = gauge_rosy_weave(p, n, d1, geom, 48.0, 0.0).x
+  let edge_wear = clamp(smoothstep(2.6, 10.5, mean_h) * 0.75 + smoothstep(6.0, 26.0, gauss_k) * 0.35, 0.0, 1.0)
+  let crevice = smoothstep(0.10, 0.62, cavity)
+  let moss_mask = crevice * smoothstep(-0.05, 0.55, n.y)
+
+  let s_mid = mix(stone_col * 0.82, stone_col * 1.18, grain * 0.65)
+  let s_worn = mix(s_mid, wear_col, edge_wear * 0.50)
+  let s_grime = mix(s_worn, stone_col * 0.24, crevice * 0.68)
+  let alb = mix(s_grime, moss_col, moss_mask * 0.78)
+
+  let rough = clamp(mix(0.68, 0.26, edge_wear * 0.55 + moss_mask * 0.40) - grain * 0.08, 0.18, 0.88)
+  let spec = mat_spec(n, v, sun, rough, 0.04, sh) * 0.28
+
+  let key_c = [1.95, 1.66, 1.32] * (nl * sh)
+  let sky_c = [0.22, 0.34, 0.52] * ((0.5 + 0.5 * n.y) * 0.52 * ao)
+  let bnc_dir = normalize([-0.65, -0.35, 0.55])
+  let bnc_c = [0.36, 0.20, 0.12] * ((0.22 + 0.78 * max(dot(n, bnc_dir), 0.0)) * 0.46 * ao)
+  let su = (nl_raw + 0.12) / 0.35
+  let sss_c = [0.55, 0.28, 0.12] * (exp(-(su * su)) * (0.35 + 0.65 * sh) * (0.08 + 0.30 * thickness) * ao)
+  let rim_c = [0.38, 0.48, 0.64] * (pow(max(1.0 - nv, 1e-5), 3.5) * 0.18 * ao)
+
+  alb * (key_c + sky_c + bnc_c + sss_c) + [spec, spec, spec] + rim_c
+}
