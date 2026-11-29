@@ -16,10 +16,27 @@ pub trait Provider {
     fn read(&self, path: &Path) -> io::Result<(PathBuf, String)>;
 }
 
+/// Strip Windows' `\\?\` verbatim drive prefix after `canonicalize()` so
+/// downstream `Path::join("stdlib/...")` and `with_file_name("../render/...")`
+/// resolve cleanly under Win32 `CreateFileW`.
+fn clean_canonicalize(path: &Path) -> io::Result<PathBuf> {
+    let canon = path.canonicalize()?;
+    #[cfg(windows)]
+    {
+        if let Some(s) = canon.to_str()
+            && let Some(stripped) = s.strip_prefix(r"\\?\")
+            && !stripped.starts_with(r"UNC\")
+        {
+            return Ok(PathBuf::from(stripped));
+        }
+    }
+    Ok(canon)
+}
+
 struct Disk;
 impl Provider for Disk {
     fn read(&self, path: &Path) -> io::Result<(PathBuf, String)> {
-        let canonical = path.canonicalize()?;
+        let canonical = clean_canonicalize(path)?;
         let text = fs::read_to_string(&canonical)?;
         Ok((canonical, text))
     }
@@ -56,7 +73,7 @@ impl Graph {
     /// Load a scene from its nearest workspace. The suffix is source owned by
     /// a client, such as an observation bake appended to the entry scene.
     pub fn file(path: &Path, suffix: &str) -> Result<Self, String> {
-        let entry = path.canonicalize().map_err(|e| format!("{}: {e}", path.display()))?;
+        let entry = clean_canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let root = workspace_root(&entry)
             .ok_or_else(|| format!("{}: cannot find a workspace with stdlib/ and Cargo.toml", path.display()))?;
         Ok(Self::load(&root, &entry, &Disk, suffix))
@@ -74,7 +91,7 @@ impl Graph {
                 if path == self.entry { Ok((path.into(), self.text.into())) } else { Disk.read(path) }
             }
         }
-        let canonical = root.canonicalize();
+        let canonical = clean_canonicalize(root);
         let root = canonical.as_deref().unwrap_or(root);
         let entry = root.join(entry);
         Self::load(root, &entry, &Overlay { entry: &entry, text }, "")
