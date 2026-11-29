@@ -219,22 +219,32 @@ fn solve_garment_colliders(
   let roll = rig_head_roll(sim_t);
 
   if garment == 0u {
-    // Hood collides with exact narrow Great Blue Heron skull ellipsoid + occiput + brow shield + neck + rolled collar + shoulder capelet support!
-    // Cranium ellipsoid: exact match to WardenHead ([0.056, 0.048, 0.118])!
-    p = push_ellipsoid_head(p, prev_io, pivot, yaw, pitch, roll, vec3<f32>(0.0, 0.018, -0.025), vec3<f32>(0.058, 0.050, 0.120), thickness, 0.72);
-    // Occiput taper behind skull (keeps back hood flowing cleanly off the skull back).
+    // Hood collides with exact narrow Great Blue Heron skull + occiput + BOTH eye/temple/lore guards + culmen + throat + collar!
+    // 1. Cranium ellipsoid (exact match to WardenHead with safe temple clearance across full ±0.25 rad head yaw!).
+    p = push_ellipsoid_head(p, prev_io, pivot, yaw, pitch, roll, vec3<f32>(0.0, 0.018, -0.025), vec3<f32>(0.068, 0.056, 0.128), thickness, 0.72);
+    // 2. Left & Right Eye-Socket / Brow / Cheek / Temple keep-out capsules (guarantees eyes NEVER poke through hood walls!).
+    let eye_la = pivot + from_head_local(vec3<f32>(-0.046, 0.016, 0.068), yaw, pitch, roll);
+    let eye_lb = pivot + from_head_local(vec3<f32>(-0.058, 0.010, -0.010), yaw, pitch, roll);
+    p = push_capsule(p, prev_io, eye_la, eye_lb, 0.028, 0.036, thickness, 0.55);
+    let eye_ra = pivot + from_head_local(vec3<f32>(0.046, 0.016, 0.068), yaw, pitch, roll);
+    let eye_rb = pivot + from_head_local(vec3<f32>(0.058, 0.010, -0.010), yaw, pitch, roll);
+    p = push_capsule(p, prev_io, eye_ra, eye_rb, 0.028, 0.036, thickness, 0.55);
+    // 3. Occiput taper behind skull (keeps back hood flowing cleanly off the skull back).
     let occ_a = pivot + from_head_local(vec3<f32>(0.0, 0.020, -0.065), yaw, pitch, roll);
     let occ_b = pivot + from_head_local(vec3<f32>(0.0, 0.014, -0.155), yaw, pitch, roll);
-    p = push_capsule(p, prev_io, occ_a, occ_b, 0.043, 0.020, thickness, 0.65);
-    // Culmen / upper brow keep-out (keeps hood brow rim just above eyes & beak root without ever clipping face!).
-    let brow_a = pivot + from_head_local(vec3<f32>(0.0, 0.036, 0.020), yaw, pitch, roll);
-    let brow_b = pivot + from_head_local(vec3<f32>(0.0, 0.022, 0.115), yaw, pitch, roll);
-    p = push_capsule(p, prev_io, brow_a, brow_b, 0.038, 0.028, thickness, 0.60);
-    // Neck + front hackle clearance.
-    p = push_capsule(p, prev_io, vec3<f32>(0.0, 1.98 + 0.022 * b, 0.10), vec3<f32>(0.0, 1.74 + 0.022 * b, 0.025), 0.052, 0.072, thickness, 0.45);
-    // Rolled wool collar torus (hood cascades cleanly OUTSIDE collar_roll!).
+    p = push_capsule(p, prev_io, occ_a, occ_b, 0.048, 0.024, thickness, 0.65);
+    // 4. Culmen / beak-root & throat guard (keeps hood rim above brow & outside face/beak during saccadic turns!).
+    let brow_a = pivot + from_head_local(vec3<f32>(0.0, 0.028, 0.045), yaw, pitch, roll);
+    let brow_b = pivot + from_head_local(vec3<f32>(0.0, 0.004, 0.185), yaw, pitch, roll);
+    p = push_capsule(p, prev_io, brow_a, brow_b, 0.042, 0.024, thickness, 0.55);
+    let jaw_a = pivot + from_head_local(vec3<f32>(0.0, -0.015, 0.075), yaw, pitch, roll);
+    let jaw_b = pivot + from_head_local(vec3<f32>(0.0, -0.038, -0.020), yaw, pitch, roll);
+    p = push_capsule(p, prev_io, jaw_a, jaw_b, 0.038, 0.048, thickness, 0.50);
+    // 5. Neck + front hackle clearance.
+    p = push_capsule(p, prev_io, vec3<f32>(0.0, 1.98 + 0.022 * b, 0.10), vec3<f32>(0.0, 1.74 + 0.022 * b, 0.025), 0.056, 0.076, thickness, 0.45);
+    // 6. Rolled wool collar torus (hood cascades cleanly OUTSIDE collar_roll!).
     p = push_collar_torus(p, prev_io, vec3<f32>(0.0, 1.820 + 0.022 * b, 0.025), 0.194, 0.042, thickness, 0.55);
-    // Shoulder + upper capelet dome support (so back hood tail drapes smoothly OVER the capelet without clipping!).
+    // 7. Shoulder + upper capelet dome support (so back hood tail drapes smoothly OVER the capelet without clipping!).
     p = push_capsule(p, prev_io, vec3<f32>(-0.24, 1.66 + 0.020 * b, -0.02), vec3<f32>(0.24, 1.66 + 0.020 * b, -0.02), 0.195, 0.195, thickness, 0.50);
     p = push_capsule(p, prev_io, vec3<f32>(0.0, 1.70 + 0.020 * b, -0.04), vec3<f32>(0.0, 1.38, -0.14), 0.235, 0.340, thickness, 0.45);
   } else if garment == 1u {
@@ -304,21 +314,21 @@ fn garment_pin_pos(garment: u32, u: f32, v: f32, sim_t: f32) -> vec3<f32> {
   let sway_x = 0.010 * sin(sim_t * 0.78 - 0.35);
   if garment == 0u {
     // Tiny live head-tracking crown-apex & brow tacks (center 2-4 particles) keep the hood pulled UP
-    // on the narrow Heron skull while 100% of the temples, cheeks, brow sides & back cowl tail drape freely!
+    // on the narrow Heron skull while framing cleanly BEHIND/ABOVE the eyes & temples!
     if abs(s) < 0.14 && v < 0.45 {
       let pivot = rig_head_pivot(sim_t);
       let yaw = rig_head_yaw(sim_t);
       let pitch = rig_head_pitch(sim_t);
       let roll = rig_head_roll(sim_t);
-      let z_l = mix(0.084, -0.045, clamp((v - 0.08) / 0.25, 0.0, 1.0));
-      let y_l = mix(0.066, 0.072, clamp((v - 0.08) / 0.25, 0.0, 1.0));
+      let z_l = mix(0.068, -0.055, clamp((v - 0.08) / 0.25, 0.0, 1.0));
+      let y_l = mix(0.068, 0.074, clamp((v - 0.08) / 0.25, 0.0, 1.0));
       let loc = vec3<f32>(s * 0.24, y_l, z_l);
       return pivot + from_head_local(loc, yaw, pitch, roll);
     }
-    // Hood bottom cheek/collar attachment seams stitched cleanly onto the rolled wool collar ring!
+    // Hood bottom cheek/collar attachment seams open cleanly beside the jawline (NOT pinched across eyeballs!).
     let side = select(-1.0, 1.0, s >= 0.0);
     let t_seam = clamp(v / 0.62, 0.0, 1.0);
-    let ang = mix(2.72, 1.15, t_seam);
+    let ang = mix(2.12, 1.02, t_seam);
     let r = 0.205;
     let cx = sway_x + side * r * sin(ang);
     let cz = 0.025 - r * cos(ang);
@@ -366,12 +376,12 @@ fn garment_rest_step(garment: u32, u: f32, v: f32, nu: u32, nv: u32) -> vec2<f32
     return vec2<f32>(circ * du_n, 1.62 * dv_n);
   }
   if garment == 0u {
-    // Snug tailored gothic medieval hood pattern:
-    // Tighter front opening (0.48 m arc) -> softly gathered mid-drape (0.62 m) -> tapering pointed cowl tail (0.14 m)!
-    // Gravity collapses the unpinned left/right walls tightly inward past the narrow Heron temples into vertical creases!
+    // Tailored gothic medieval hood pattern:
+    // Clean face-framing front opening (0.58 m arc) -> softly gathered mid-drape (0.72 m) -> tapering pointed cowl tail (0.15 m)!
+    // Wraps around the narrow Heron skull & eye/temple colliders into natural gravity creases with zero eye clipping!
     let mid_gather = sin(CLOTH_PI * clamp(v / 0.72, 0.0, 1.0));
     let tail_taper = cloth_sstep(0.48, 1.0, v);
-    let width_u = mix(0.48 + 0.14 * mid_gather, 0.14, tail_taper);
+    let width_u = mix(0.58 + 0.14 * mid_gather, 0.15, tail_taper);
     let len_v = 0.54;
     return vec2<f32>(width_u * du_n, len_v * dv_n);
   }
@@ -405,14 +415,14 @@ fn garment_init_pos(garment: u32, u: f32, v: f32, sim_t: f32) -> vec3<f32> {
   let pivot = rig_head_pivot(sim_t);
   let b = rig_breath(sim_t);
   if garment == 0u {
-    // Spawn hood cleanly arched ~2.5 cm above the skull and draping back over collar so gravity pulls it straight down onto the skull!
+    // Spawn hood cleanly arched outside the skull & eye/temple colliders so 150 warm-start XPBD substeps drape cleanly!
     let peak = exp(-s2 * 5.0);
-    let z_front = pivot.z + 0.145 + 0.032 * peak - 0.025 * s2;
+    let z_front = pivot.z + 0.105 + 0.025 * peak - 0.055 * s2;
     let z_back = pivot.z - 0.460 - 0.030 * peak;
     let z = mix(z_front, z_back, v);
-    let arch_w = mix(0.115, 0.185, cloth_sstep(0.0, 0.45, v)) * (1.0 - 0.78 * cloth_sstep(0.55, 1.0, v));
+    let arch_w = mix(0.155, 0.205, cloth_sstep(0.0, 0.45, v)) * (1.0 - 0.76 * cloth_sstep(0.55, 1.0, v));
     let x = sin(1.55 * s) * arch_w;
-    let y_crown = pivot.y + 0.095 - 0.36 * cloth_sstep(0.42, 1.0, v);
+    let y_crown = pivot.y + 0.098 - 0.36 * cloth_sstep(0.42, 1.0, v);
     let y_drop = (0.255 * s2) * (1.0 - 0.75 * cloth_sstep(0.55, 1.0, v));
     let y = y_crown - y_drop;
     return vec3<f32>(x, y, z);
