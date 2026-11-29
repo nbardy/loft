@@ -282,12 +282,33 @@ pub fn run_clip(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<
     let (mut max_blown, mut sum_p50) = (0.0f64, 0.0f64);
 
     let (_, loaded) = session.load(scene, &overrides, Aov::Beauty, size)?;
+    // Auto-capture 8 evenly spaced frames into a mandatory 4x2 contact-sheet filmstrip PNG!
+    let strip_slots = 8u32;
+    let (tw, th) = ((size.0 / 2).max(160), (size.1 / 2).max(90));
+    let (sw, sh) = (tw * 4, th * 2);
+    let mut filmstrip = vec![0u8; (sw * sh * 4) as usize];
+    let mut strip_idx = 0u32;
     for i in 0..frames {
         let t = (start + f64::from(i) / fps) as f32;
         let gpu = session.gpu()?;
         loaded.frame(gpu, t);
         if let Some(tm) = loaded.gpu_timing(gpu)? { times.push(tm.gpu_ms); }
         let px = loaded.pixels(gpu)?;
+        let target_frame = if frames <= strip_slots { i } else { (strip_idx * (frames - 1)) / (strip_slots - 1) };
+        if strip_idx < strip_slots && i == target_frame {
+            let mut tile = vec![0u8; (tw * th * 4) as usize];
+            for y in 0..th {
+                let sy = (y * size.1 / th).min(size.1 - 1);
+                for x in 0..tw {
+                    let sx = (x * size.0 / tw).min(size.0 - 1);
+                    let si = ((sy * size.0 + sx) * 4) as usize;
+                    let di = ((y * tw + x) * 4) as usize;
+                    tile[di..di + 4].copy_from_slice(&px[si..si + 4]);
+                }
+            }
+            blit_tile(&mut filmstrip, sw, &tile, tw, th, (strip_idx % 4) * tw, (strip_idx / 4) * th);
+            strip_idx += 1;
+        }
         if i == 0 || i == frames / 2 || i + 1 == frames {
             let (p50, _, blown, _) = exposure_stats(&px);
             max_blown = max_blown.max(blown);
@@ -299,6 +320,11 @@ pub fn run_clip(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<
     if let Some(parent) = out_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
+    let strip_path = out_path.with_file_name(format!(
+        "{}_filmstrip.png",
+        out_path.file_stem().and_then(|s| s.to_str()).unwrap_or("clip")
+    ));
+    loft_cli::write_png(&strip_path, (sw, sh), &filmstrip)?;
     let status = Command::new("ffmpeg")
         .args(["-y", "-nostdin", "-v", "error", "-framerate", &fps.to_string(), "-i"])
         .arg(stage.path().join("frame_%04d.png"))
@@ -313,8 +339,13 @@ pub fn run_clip(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<
     let p95_ms = (!times.is_empty()).then(|| percentile_nearest_rank(&times, 0.95));
     Ok(StepOutcome {
         id: step.id.clone(), tool: step.tool.clone(), status: "ok".into(), elapsed_ms: 0.0,
-        artifacts: vec![out_path.display().to_string()],
-        metrics: json!({ "frames": frames, "fps": fps, "size": [size.0, size.1], "p50_ms": p50_ms, "p95_ms": p95_ms, "sample_max_blown_white_pct": max_blown, "sample_avg_p50_luma": (sum_p50 / 3.0 * 1000.0).round() / 1000.0 }),
+        artifacts: vec![out_path.display().to_string(), strip_path.display().to_string()],
+        metrics: json!({
+            "frames": frames, "fps": fps, "size": [size.0, size.1],
+            "p50_ms": p50_ms, "p95_ms": p95_ms,
+            "filmstrip": strip_path.display().to_string(),
+            "sample_max_blown_white_pct": max_blown, "sample_avg_p50_luma": (sum_p50 / 3.0 * 1000.0).round() / 1000.0,
+        }),
         message: None,
     })
 }

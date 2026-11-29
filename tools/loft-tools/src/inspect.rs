@@ -71,9 +71,11 @@ pub fn run(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<StepO
     let overrides = step.args.get("set").map(parse_overrides).unwrap_or_default();
     let max_shadow_mm = step.args.get("max_shadow_mm").and_then(Value::as_f64);
     let max_l_cap = step.args.get("max_l").and_then(Value::as_f64);
+    let max_derive_s = step.args.get("max_derive_s").and_then(Value::as_f64);
 
     let entry = session.compile(scene, &overrides, Aov::Beauty)?;
     let p = &entry.program;
+    let total_derive_s: f64 = (entry.report.kinds.iter().map(|k| k.derive_s).sum::<f64>() * 1000.0).round() / 1000.0;
 
     let mut boxes = Vec::new();
     let (mut slo, mut shi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
@@ -134,8 +136,12 @@ pub fn run(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<StepO
     let mut kinds = Vec::new();
     for (name, lo, hi, rows, draw, l_max) in &boxes {
         let (fill, clip) = project_aabb(p.camera, t, 16.0 / 9.0, *lo, *hi);
+        let rep = entry.report.kinds.iter().find(|k| k.name == *name);
+        let derive_s = rep.map_or(0.0, |r| (r.derive_s * 1000.0).round() / 1000.0);
+        let bound_evals = rep.map_or(0, |r| r.evals);
         kinds.push(json!({
             "name": name, "draw": draw_label(*draw), "rows": rows, "l_max": r3(*l_max),
+            "derive_s": derive_s, "bound_evals": bound_evals,
             "lo": v3j(*lo), "hi": v3j(*hi), "screen_v_fill": r3(fill), "clipped_edges": clip,
         }));
     }
@@ -154,6 +160,9 @@ pub fn run(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<StepO
     if let Some(lim) = max_l_cap && f64::from(global_l_max) > lim {
         fails.push(format!("global_l_max {global_l_max:.3} > max_l {lim:.3}"));
     }
+    if let Some(lim) = max_derive_s && total_derive_s > lim {
+        fails.push(format!("total_derive_s {total_derive_s:.3} > max_derive_s {lim:.3}"));
+    }
 
     let status = if fails.is_empty() { "ok" } else { "fail" }.to_owned();
     Ok(StepOutcome {
@@ -164,7 +173,8 @@ pub fn run(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<StepO
         artifacts: vec![],
         metrics: json!({
             "t": r3(t), "scene_radius_m": r3(radius), "shadow_radius_m": r3(shadow_radius),
-            "shadow_size": p.shadow_size, "shadow_mm_per_texel": r3(shadow_mm), "global_l_max": r3(global_l_max),
+            "shadow_size": p.shadow_size, "shadow_mm_per_texel": r3(shadow_mm),
+            "global_l_max": r3(global_l_max), "total_derive_s": total_derive_s,
             "gpu_table_kib": (gpu_table_kib * 10.0).round() / 10.0,
             "gpu_tables": gpu_tables, "authored_passes": authored_passes,
             "kinds": kinds, "pairwise": pairs,

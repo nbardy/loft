@@ -1,6 +1,6 @@
 //! Topological DAG runner, shared compile/GPU session cache, and `blake3` step skip cache.
 use loft_native::{Gpu, Loaded};
-use loft_passes::{Compiled, emit::Aov, program::Program, source::Graph};
+use loft_passes::{Compiled, Report, emit::Aov, program::Program, source::Graph};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -49,6 +49,7 @@ pub struct StepOutcome {
 
 pub struct CompiledEntry {
     pub program: Program,
+    pub report: Report,
     pub compiled: Compiled,
 }
 
@@ -137,8 +138,8 @@ impl Session {
             return Ok(Arc::clone(hit));
         }
         let g = self.graph(scene)?;
-        let (program, _, compiled) = loft_passes::compile_aov(g, overrides, aov).map_err(|d| d.render(g))?;
-        let entry = Arc::new(CompiledEntry { program, compiled });
+        let (program, report, compiled) = loft_passes::compile_aov(g, overrides, aov).map_err(|d| d.render(g))?;
+        let entry = Arc::new(CompiledEntry { program, report, compiled });
         self.compiled.insert(key, Arc::clone(&entry));
         Ok(entry)
     }

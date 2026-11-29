@@ -85,8 +85,10 @@ fn draw_label(d: Draw) -> String {
     }
 }
 
+type KindBox = (String, [f32; 3], [f32; 3], usize, Draw, f32);
+
 pub(crate) fn run(path: &Path, program: &Program, time: f32, as_json: bool) -> Result<(), Failure> {
-    let mut kind_boxes: Vec<(String, [f32; 3], [f32; 3], usize, Draw, f32)> = Vec::new();
+    let mut kind_boxes: Vec<KindBox> = Vec::new();
     let (mut scene_lo, mut scene_hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
     for (id, k) in program.kinds.iter().enumerate() {
         let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
