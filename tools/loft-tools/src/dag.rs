@@ -119,6 +119,12 @@ impl Session {
         if p.is_absolute() { p } else { self.out_dir.join(p) }
     }
 
+    pub fn invalidate_scene(&mut self, scene: &Path) {
+        self.graphs.remove(scene);
+        self.compiled.retain(|k, _| k.scene != scene);
+        self.loaded.retain(|k, _| k.compile.scene != scene);
+    }
+
     pub fn graph(&mut self, scene: &Path) -> Result<&Graph, String> {
         let key = scene.to_path_buf();
         if !self.graphs.contains_key(&key) {

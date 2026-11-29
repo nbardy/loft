@@ -10,6 +10,7 @@ mod dag;
 mod diff;
 mod inspect;
 mod render;
+mod serve;
 mod slice;
 mod trail;
 
@@ -86,7 +87,16 @@ fn run_cli() -> Result<bool, String> {
             println!("{}", serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?);
             Ok(false)
         }
-        other => Err(format!("unknown subcommand `{other}` (expected: run, inspect, slice, diff)")),
+        "serve" => {
+            let scene = PathBuf::from(args.get(1).ok_or("usage: loft-tools serve SCENE [--port 7742] [--size 512x512] [--out-dir DIR] [--idle-timeout 180]")?);
+            let port: u16 = cli_flag(&args, "--port").as_deref().unwrap_or("7742").parse().map_err(|_| "invalid --port")?;
+            let size = cli_flag(&args, "--size").unwrap_or_else(|| "512x512".into());
+            let out_dir = PathBuf::from(cli_flag(&args, "--out-dir").unwrap_or_else(|| "out/loft_tools".into()));
+            let idle: u64 = cli_flag(&args, "--idle-timeout").as_deref().unwrap_or("180").parse().map_err(|_| "invalid --idle-timeout")?;
+            serve::run(&scene, &out_dir, port, &size, idle)?;
+            Ok(false)
+        }
+        other => Err(format!("unknown subcommand `{other}` (expected: run, inspect, slice, diff, serve)")),
     }
 }
 

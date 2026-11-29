@@ -98,6 +98,29 @@ fn blit_tile(canvas: &mut [u8], cw: u32, tile: &[u8], tw: u32, th: u32, ox: u32,
     }
 }
 
+fn parse_live(v: Option<&Value>) -> Vec<(String, f32)> {
+    let mut out = Vec::new();
+    if let Some(obj) = v.and_then(Value::as_object) {
+        for (k, val) in obj {
+            if let Some(n) = val.as_f64() {
+                out.push((k.clone(), n as f32));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+fn merge_live(base: &[(String, f32)], extra: &[(String, f32)]) -> Vec<(String, f32)> {
+    let mut out = base.to_vec();
+    for (k, v) in extra {
+        out.retain(|(ek, _)| ek != k);
+        out.push((k.clone(), *v));
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
 fn render_one(
     session: &mut Session,
     scene: &Path,
@@ -127,6 +150,7 @@ pub fn run_render(session: &mut Session, scene: &Path, step: &StepSpec) -> Resul
         .unwrap_or_else(|| format!("{}.png", step.id));
     let out_path = session.resolve_out(&out_rel);
     let overrides = step.args.get("set").map(parse_overrides).unwrap_or_default();
+    let live_base = parse_live(step.args.get("live"));
     let t = step.args.get("t").and_then(Value::as_f64).unwrap_or(0.0) as f32;
     let max_blown = step.args.get("max_blown_white_pct").and_then(Value::as_f64);
 
@@ -142,15 +166,15 @@ pub fn run_render(session: &mut Session, scene: &Path, step: &StepSpec) -> Resul
         for (i, ch) in channels.iter().enumerate() {
             let name = ch.as_str().ok_or("aov channel name must be string")?;
             let (px, ms, fill_pct) = if name == "clay" {
-                let (n_px, ms) = render_one(session, scene, &overrides, Aov::Normal, size, t, &[])?;
+                let (n_px, ms) = render_one(session, scene, &overrides, Aov::Normal, size, t, &live_base)?;
                 (clay_from_normal(&n_px), ms, None)
             } else if name == "silhouette" {
-                let (n_px, ms) = render_one(session, scene, &overrides, Aov::Normal, size, t, &[])?;
+                let (n_px, ms) = render_one(session, scene, &overrides, Aov::Normal, size, t, &live_base)?;
                 let (sil, fill) = silhouette_from_normal(&n_px);
                 (sil, ms, Some(fill))
             } else {
                 let aov: Aov = name.parse().map_err(|e: &str| e.to_owned())?;
-                let (px, ms) = render_one(session, scene, &overrides, aov, size, t, &[])?;
+                let (px, ms) = render_one(session, scene, &overrides, aov, size, t, &live_base)?;
                 (px, ms, None)
             };
             let (p50, p95, blown, crushed) = exposure_stats(&px);
@@ -226,12 +250,13 @@ pub fn run_render(session: &mut Session, scene: &Path, step: &StepSpec) -> Resul
                 }
                 vov.sort_by(|a, b| a.0.cmp(&b.0));
             }
+            let vlive = merge_live(&live_base, &parse_live(v.get("live")));
             let clay = v.get("clay").and_then(Value::as_bool).unwrap_or(false);
             let (px, ms) = if clay {
-                let (n_px, ms) = render_one(session, scene, &vov, Aov::Normal, size, vt, &[])?;
+                let (n_px, ms) = render_one(session, scene, &vov, Aov::Normal, size, vt, &vlive)?;
                 (clay_from_normal(&n_px), ms)
             } else {
-                render_one(session, scene, &vov, Aov::Beauty, size, vt, &[])?
+                render_one(session, scene, &vov, Aov::Beauty, size, vt, &vlive)?
             };
             let (p50, p95, blown, crushed) = exposure_stats(&px);
             view_stats.push(json!({ "index": i, "t": vt, "clay": clay, "gpu_ms": ms, "p50_luma": p50, "p95_luma": p95, "blown_white_pct": blown, "crushed_black_pct": crushed }));
@@ -250,10 +275,10 @@ pub fn run_render(session: &mut Session, scene: &Path, step: &StepSpec) -> Resul
     let size = parse_size(step.args.get("size"), (1280, 720))?;
     let clay = step.args.get("clay").and_then(Value::as_bool).unwrap_or(false);
     let (px, ms) = if clay {
-        let (n_px, ms) = render_one(session, scene, &overrides, Aov::Normal, size, t, &[])?;
+        let (n_px, ms) = render_one(session, scene, &overrides, Aov::Normal, size, t, &live_base)?;
         (clay_from_normal(&n_px), ms)
     } else {
-        render_one(session, scene, &overrides, Aov::Beauty, size, t, &[])?
+        render_one(session, scene, &overrides, Aov::Beauty, size, t, &live_base)?
     };
     let (p50, p95, blown, crushed) = exposure_stats(&px);
     loft_cli::write_png(&out_path, size, &px)?;
@@ -276,12 +301,20 @@ pub fn run_clip(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<
     let fps = step.args.get("fps").and_then(Value::as_f64).unwrap_or(30.0);
     let start = step.args.get("start").and_then(Value::as_f64).unwrap_or(0.0);
     let overrides = step.args.get("set").map(parse_overrides).unwrap_or_default();
+    let live_base = parse_live(step.args.get("live"));
 
     let stage = tempfile::tempdir().map_err(|e| e.to_string())?;
     let mut times = Vec::with_capacity(frames as usize);
     let (mut max_blown, mut sum_p50) = (0.0f64, 0.0f64);
 
-    let (_, loaded) = session.load(scene, &overrides, Aov::Beauty, size)?;
+    let (entry, loaded) = session.load(scene, &overrides, Aov::Beauty, size)?;
+    for (name, val) in &live_base {
+        let key = loft_passes::param_key(&entry.compiled.modules, name)
+            .map_err(|d| format!("live param `{name}`: {}", d.msg))?;
+        let word = entry.compiled.prog().param_word(&key)
+            .ok_or_else(|| format!("no live scalar param `{name}`"))?;
+        loaded.set_param_word(word, *val)?;
+    }
     // Auto-capture 8 evenly spaced frames into a mandatory 4x2 contact-sheet filmstrip PNG!
     let strip_slots = 8u32;
     let (tw, th) = ((size.0 / 2).max(160), (size.1 / 2).max(90));
