@@ -1,0 +1,108 @@
+# Inigo Quilez Living Look-Dev Lighting & Surface Helpers (Selfie Girl / Pixar Maquette Recipe).
+# Warm key + cool sky fill + warm-tinted skin AO + negative-N.L terminator SSS + directional bounce
+# + grazing velvet/cloth fuzz + corneal iris opposite-glow + warm/cool color grade + parabolic vignette.
+
+# Warm hemoglobin-tinted skin AO so facial crevices look velvety and alive instead of grey/black soot.
+# context Warm-tinted ambient occlusion for organic skin crevices.
+pub fn warm_skin_ao(ao: f) -> rgb {
+  let a = clamp(ao, 1e-4, 1.0)
+  let warm = [pow(a, 0.78), pow(a, 1.18), pow(a, 1.42)]
+  mix(warm, [a, a, a], a * 0.45)
+}
+
+# Warm subsurface light bleed right where N dot L dips slightly negative across the shadow terminator.
+# context Subsurface terminator red/amber glow at slightly negative N dot L.
+pub fn terminator_sss(nl_raw: f, shadow: f, tint: rgb) -> rgb {
+  let u = (nl_raw + 0.12) / 0.34
+  let band = exp(-(u * u))
+  let vis = 0.32 + 0.68 * clamp(shadow, 0.0, 1.0)
+  tint * (band * vis)
+}
+
+# Soft grazing-angle velvet/peach-fuzz sheen for cloth hoodies and fleshy skin silhouettes.
+# context Grazing-angle velvet/peach-fuzz Fresnel sheen modulated by AO.
+pub fn grazing_fuzz(n: rgb, v: rgb, ao: f, tint: rgb, power: f) -> rgb {
+  let nn = n / max(length(n), 1e-6)
+  let vv = v / max(length(v), 1e-6)
+  let rim = pow(max(1.0 - max(dot(nn, vv), 0.0), 1e-5), max(power, 1.0))
+  tint * (rim * clamp(ao, 0.0, 1.0))
+}
+
+# IQ corneal iris shading: radial fibers + crisp catchlight + diagonally opposite refraction glow + seated sclera rim.
+# context Corneal iris color with radial fibers, sharp catchlight, opposite-side refraction glow, and seated rim.
+pub fn corneal_iris(ed: rgb, hl_dir: v2, base_iris: rgb, pupil_r: f, iris_r: f) -> rgb {
+  let r = length([ed.x, ed.y])
+  let ang = atan2(ed.y, ed.x)
+  let fibers = 0.72 + 0.28 * sin(ang * 24.0 + sin(ang * 7.0) * 1.6 + r * 14.0)
+  let is_pupil = 1.0 - smoothstep(pupil_r * 0.85, pupil_r * 1.15, r)
+  let is_iris = 1.0 - smoothstep(iris_r * 0.86, iris_r * 1.06, r)
+  let hl = normalize([hl_dir.x, hl_dir.y])
+  let d_hl = length([ed.x - hl_dir.x, ed.y - hl_dir.y])
+  let catchlight = 1.0 - smoothstep(0.055, 0.082, d_hl)
+  let e_dir = [ed.x, ed.y] / max(r, 1e-4)
+  let opp = smoothstep(-0.15, 0.88, dot(e_dir, [-hl.x, -hl.y]))
+  let iris_col = base_iris * fibers * (0.68 + 0.85 * opp)
+  let limbal = smoothstep(iris_r * 0.72, iris_r * 1.04, r)
+  let iris_ring = mix(iris_col, base_iris * 0.16, limbal * 0.82)
+  let socket_rim = mix(0.42, 1.0, smoothstep(0.96, 0.56, r))
+  let sclera = [0.76, 0.73, 0.70] * socket_rim
+  let base = mix(sclera, mix(iris_ring, [0.008, 0.008, 0.012], is_pupil), is_iris)
+  mix(base, [1.45, 1.42, 1.38], catchlight * 0.92)
+}
+
+# Complete IQ 3-point + directional environment bounce + warm skin AO + terminator SSS + grazing fuzz shader.
+# context Complete IQ 3-point + bounce + terminator SSS + grazing fuzz look-dev integrator.
+pub fn lookdev_shade(
+  b: Bsdf,
+  n: rgb,
+  v: rgb,
+  sun: rgb,
+  shadow: f,
+  ao: f,
+  key_col: rgb,
+  sky_col: rgb,
+  bounce_dir: rgb,
+  bounce_col: rgb,
+  sss_tint: rgb,
+  sss_w: f,
+  fuzz_w: f,
+) -> rgb {
+  let nn = n / max(length(n), 1e-6)
+  let vv_raw = v / max(length(v), 1e-6)
+  # Horizon-clamp view vector on grazing SDF creases/rims so finite-diff normals with dot(n,v)<=0
+  # never trip ggx's fv=1.0 / spec=0.0 pitch-black collapse!
+  let vv = normalize(vv_raw + nn * max(0.08 - dot(nn, vv_raw), 0.0))
+  let ss = sun / max(length(sun), 1e-6)
+  let bd = bounce_dir / max(length(bounce_dir), 1e-6)
+  let nl_raw = dot(nn, ss)
+  let sh = clamp(shadow, 0.0, 1.0)
+  let a_col = mix([ao, ao, ao], warm_skin_ao(ao), clamp(sss_w * 2.0, 0.0, 1.0))
+
+  # 1. Warm sun key + crisp contact shadow
+  let key_e = key_col * sh
+  # 2. Luminous cool sky dome fill from above
+  let sky_w = clamp(0.50 + 0.50 * nn.y, 0.0, 1.0)
+  let sky_e = sky_col * (sky_w * 0.65) * a_col
+  # 3. Directional colored environment bounce (e.g., warm stone/bridge/lantern bounce into shadow side)
+  let bnc_w = clamp(0.25 + 0.75 * max(dot(nn, bd), 0.0), 0.0, 1.0)
+  let bnc_e = bounce_col * bnc_w * a_col
+  # 4. Warm terminator SSS + grazing velvet/fleshy silhouette lift
+  let sss_e = terminator_sss(nl_raw, sh, sss_tint) * (sss_w * 1.65) * a_col
+  let fuzz_e = grazing_fuzz(nn, vv, ao, mix([0.92, 0.95, 1.0], sss_tint, clamp(sss_w * 2.0, 0.0, 1.0)), 3.2) * fuzz_w
+
+  let c_emit = eval_bsdf(b, nn, vv, [0.0, 0.0, 0.0])
+  let c_key = eval_bsdf(b, nn, vv, ss) * key_e
+  let c_sky = eval_bsdf(b, nn, vv, normalize(nn + [0.0, 0.65, 0.0])) * sky_e
+  let c_bnc = eval_bsdf(b, nn, vv, bd) * bnc_e
+  let c_sss = eval_bsdf(b, nn, vv, nn) * (sss_e + fuzz_e)
+  c_emit + c_key + c_sky + c_bnc + c_sss
+}
+
+# IQ warm-highlights / cool-shadows filmic color grade + gentle parabolic vignette.
+# context Warm-highlight cool-shadow color grade with parabolic screen vignette.
+pub fn lookdev_grade(c: rgb, uv: v2, warmth: f, vig_pow: f) -> rgb {
+  let g = c * mix([1.0, 1.0, 1.0], [1.05, 1.01, 0.93], clamp(warmth, 0.0, 1.0))
+        + mix([0.0, 0.0, 0.0], [0.002, 0.005, 0.011], clamp(warmth, 0.0, 1.0))
+  let v4 = clamp(16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y), 1e-5, 1.0)
+  g * pow(v4, max(vig_pow, 0.01))
+}

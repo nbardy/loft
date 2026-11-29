@@ -204,9 +204,29 @@ fn build_fur_vertex(vid: u32, is_shadow: bool) -> FurVertex {
   let t_base = fd_unit_or(mix(sp.tang, sp_nb.tang, nb_w), sp.tang);
   let moss_interp = mix(sp.moss, sp_nb.moss, nb_w);
 
-  // Orthonormal frame perpendicular to strand tangent `t_base`.
-  let ref_up = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(t_base.y) > 0.90);
-  let ax_u = fd_unit_or(cross(ref_up, t_base), vec3<f32>(1.0, 0.0, 0.0));
+  // True Parallel-Transported Bishop Frame (zero-torsion fiber bundle connection from root -> tip!).
+  let root_t = fd_unit_or(FurGuideNodes[guide_id * VERTS_PER_GUIDE].tangent.xyz, vec3<f32>(0.0, -1.0, 0.0));
+  let init_ref = select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0), abs(root_t.z) > 0.85);
+  var ax_u = fd_unit_or(cross(init_ref, root_t), vec3<f32>(1.0, 0.0, 0.0));
+  var prev_t = root_t;
+  let f_step = clamp(s_eval * f32(VERTS_PER_GUIDE - 1u), 0.0, f32(VERTS_PER_GUIDE - 1u));
+  let max_j = min(u32(ceil(f_step)), VERTS_PER_GUIDE - 1u);
+  for (var j = 1u; j <= max_j; j++) {
+    let cur_t = select(
+      fd_unit_or(FurGuideNodes[guide_id * VERTS_PER_GUIDE + j].tangent.xyz, prev_t),
+      t_base,
+      j == max_j,
+    );
+    let b_ax = cross(prev_t, cur_t);
+    let bl = length(b_ax);
+    if bl > 1e-5 {
+      let axis = b_ax / bl;
+      let ct = clamp(dot(prev_t, cur_t), -1.0, 1.0);
+      ax_u = ax_u * ct + cross(axis, ax_u) * bl + axis * dot(axis, ax_u) * (1.0 - ct);
+    }
+    ax_u = fd_unit_or(ax_u - cur_t * dot(ax_u, cur_t), ax_u);
+    prev_t = cur_t;
+  }
   let ax_v = cross(t_base, ax_u);
 
   // Tight golden-angle disk root spread tuned to the gaunt ~1.55m spindly frame (dense coverage, zero bloat!)

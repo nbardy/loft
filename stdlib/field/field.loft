@@ -1,0 +1,174 @@
+# Loft Frontier Middle Representation (`VolField`): Live Code-Rooted Residual SDF + Declarative GPU Sculpt Ops
+# + Gauge-Invariant Hessian Shape Operator (H, K, d1, d2) + O(1) Cavity/Thickness + Exact Zero-Drift Physics Collision
+# + Parallel-Transported Bishop Fiber Bundles!
+
+pub struct VolCell {
+  d: f,
+}
+
+pub struct VolState {
+  frame_idx: u,
+  sculpt_ver: u,
+  pad0: u,
+  pad1: u,
+}
+
+pub struct VolClothNode {
+  pos: v4,
+  prev: v4,
+  normal: v4,
+  uv: v4,
+}
+
+pub struct VolClothMeta {
+  frame_idx: u,
+  pad0: u,
+  pad1: u,
+  pad2: u,
+}
+
+# 1. Bake any compiled `.loft` SDF `fn(p: p3@World) -> f` directly into a 96^3 VolField on Frame 0 (~1.5 ms)
+#    and replay declarative GPU sculpt operators (`planar_chisel`, `crease_spline`, `clay_buildup`, `voronoi_chip`)
+#    + Differential-Geometry PDE pass (`curvature_smooth`, `cavity_erode`)!
+pub schedule vol_build(
+  field,
+  bmin_x = -0.75, bmin_y = 0.0, bmin_z = -0.75,
+  bmax_x = 0.75, bmax_y = 1.50, bmax_z = 0.75,
+  sculpt_weight = 1.0,
+  dynamic = 0,
+) {
+  table(VolBase, row: VolCell, capacity: 884736)
+  table(VolScratch, row: VolCell, capacity: 884736)
+  table(VolField, row: VolCell, capacity: 884736)
+  table(VolStateBuf, row: VolState, capacity: 1)
+
+  pass vol_bake_pass reads [FrameUniform] writes [VolBase, VolField, VolStateBuf] {
+    dispatch(
+      "vol_bake.wgsl",
+      "vol_bake_main",
+      v3(24.0, 24.0, 24.0),
+      field: field,
+      bmin_x: bmin_x, bmin_y: bmin_y, bmin_z: bmin_z,
+      bmax_x: bmax_x, bmax_y: bmax_y, bmax_z: bmax_z,
+      dynamic: dynamic,
+    )
+  }
+
+  pass vol_sculpt_ops_pass reads [FrameUniform, VolBase] writes [VolScratch] {
+    dispatch(
+      "vol_sculpt.wgsl",
+      "vol_sculpt_ops",
+      v3(24.0, 24.0, 24.0),
+      bmin_x: bmin_x, bmin_y: bmin_y, bmin_z: bmin_z,
+      bmax_x: bmax_x, bmax_y: bmax_y, bmax_z: bmax_z,
+      sculpt_weight: sculpt_weight,
+    )
+  }
+
+  pass vol_sculpt_pde_pass reads [FrameUniform] writes [VolScratch, VolField, VolStateBuf] {
+    dispatch(
+      "vol_sculpt.wgsl",
+      "vol_sculpt_pde",
+      v3(24.0, 24.0, 24.0),
+      bmin_x: bmin_x, bmin_y: bmin_y, bmin_z: bmin_z,
+      bmax_x: bmax_x, bmax_y: bmax_y, bmax_z: bmax_z,
+      sculpt_weight: sculpt_weight,
+    )
+  }
+}
+
+# 2. Cast real 2048px shadows from the sculpted VolField directly into ShadowMap!
+pub schedule vol_cast_shadow(
+  bmin_x = -0.75, bmin_y = 0.0, bmin_z = -0.75,
+  bmax_x = 0.75, bmax_y = 1.50, bmax_z = 0.75,
+) {
+  pass vol_shadow_pass reads [FrameUniform, VolField] writes [ShadowMap] {
+    draw(
+      "vol_trace.wgsl",
+      "vs_vol",
+      "fs_vol_shadow",
+      cull: none,
+      blend: opaque,
+      vertices: 3,
+      bmin_x: bmin_x, bmin_y: bmin_y, bmin_z: bmin_z,
+      bmax_x: bmax_x, bmax_y: bmax_y, bmax_z: bmax_z,
+      aov_mode: 0,
+      viz_mode: 0,
+    )
+  }
+}
+
+# 3. Raymarch live sculpted VolField into ColorHdr + Vis64 + DepthBuf with Gauge-Invariant H/K/d1/Cavity/Thickness!
+#    viz_mode: 0=Beauty PBR, 1=Clay Maquette, 2=Mean H, 3=Gaussian K, 4=Principal d1 Stripes, 5=Cavity+Thickness, 99=auto(floor(t)%6).
+pub schedule vol_draw_scene(
+  bmin_x = -0.75, bmin_y = 0.0, bmin_z = -0.75,
+  bmax_x = 0.75, bmax_y = 1.50, bmax_z = 0.75,
+  viz_mode = 0,
+) {
+  pass vol_draw_pass reads [FrameUniform, VolField] writes [ColorHdr, Vis64, DepthBuf] {
+    draw(
+      "vol_trace.wgsl",
+      "vs_vol",
+      "fs_vol_draw",
+      cull: none,
+      blend: opaque,
+      vertices: 3,
+      bmin_x: bmin_x, bmin_y: bmin_y, bmin_z: bmin_z,
+      bmax_x: bmax_x, bmax_y: bmax_y, bmax_z: bmax_z,
+      aov_mode: if aov == normal { 1 } else { 0 },
+      viz_mode: viz_mode,
+    )
+  }
+}
+
+# 4. Zero-preset XPBD cloth colliding directly against live sculpted VolField (exact O(1) collision, zero capsules!).
+pub schedule vol_cloth_sim(
+  bmin_x = -0.75, bmin_y = 0.0, bmin_z = -0.75,
+  bmax_x = 0.75, bmax_y = 1.50, bmax_z = 0.75,
+  wind_x = 0.55, wind_z = 0.25,
+) {
+  table(VolClothNodes, row: VolClothNode, capacity: 480)
+  table(VolClothState, row: VolClothMeta, capacity: 1)
+  pass vol_cloth_sim_pass reads [FrameUniform, VolField] writes [VolClothNodes, VolClothState] {
+    dispatch(
+      "vol_cloth.wgsl",
+      "vol_cloth_step",
+      v3(1.0, 1.0, 1.0),
+      bmin_x: bmin_x, bmin_y: bmin_y, bmin_z: bmin_z,
+      bmax_x: bmax_x, bmax_y: bmax_y, bmax_z: bmax_z,
+      wind_x: wind_x, wind_z: wind_z,
+      aov_mode: 0,
+    )
+  }
+}
+
+# 5. Render soft matte velvet/wool VolField-collided XPBD cloth into ColorHdr + Vis64 + DepthBuf!
+pub schedule vol_cloth_draw(verts = 2622) {
+  pass vol_cloth_draw_pass reads [FrameUniform, VolClothNodes] writes [ColorHdr, Vis64, DepthBuf] {
+    draw(
+      "vol_cloth_draw.wgsl",
+      "vs_vol_cloth",
+      "fs_vol_cloth",
+      cull: none,
+      blend: opaque,
+      vertices: verts,
+      aov_mode: if aov == normal { 1 } else { 0 },
+    )
+  }
+}
+
+# 6. Render side-by-side 3-strand looping braids: LEFT = Naive `ref_up` (gimbal snap), RIGHT = Parallel-Transport Bishop!
+pub schedule vol_fiber_compare(sep_x = 0.38) {
+  pass vol_fiber_draw_pass reads [FrameUniform] writes [ColorHdr, Vis64, DepthBuf] {
+    draw(
+      "vol_fiber.wgsl",
+      "vs_fiber",
+      "fs_fiber",
+      cull: none,
+      blend: opaque,
+      vertices: 27648,
+      sep_x: sep_x,
+      aov_mode: if aov == normal { 1 } else { 0 },
+    )
+  }
+}

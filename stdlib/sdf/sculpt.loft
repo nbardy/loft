@@ -295,3 +295,27 @@ pub fn brow_carve(base: m, eye_l: m, eye_r: m, ridge: m) -> m {
   let carved = ssub(base, sockets, 0.015)
   smin(carved, ridge, 0.018)
 }
+
+# IQ C2-smooth absolute value (`sqrt(x^2 + k)`): eliminates the vertical lighting crease down facial symmetry planes!
+# context C2-smooth absolute value for seamless facial symmetry without midline creases.
+pub fn sabs(x: f, k: f) -> f = sqrt(x * x + max(k, 1e-8))
+
+# IQ tapered-Y ellipsoid: 3 semi-axes interpolate linearly from `r_bot` at `y0` to `r_top` at `y1`.
+# Ideal for sculpting organic jaws, craniums, torsos, and vessels in one continuous mass.
+# context Ellipsoid whose 3 radii vary linearly along Y from r_bot at y0 to r_top at y1.
+pub fn tapered_ellipsoid[S](p: v3@S, r_bot: v3, r_top: v3, y0: f, y1: f) -> m {
+  let u = clamp((p.y - y0) / max(y1 - y0, 1e-5), 0.0, 1.0)
+  let r = mix(r_bot, r_top, u)
+  ellipsoid(p, r)
+}
+
+# Plush 3D thickened cloth/hoodie shell (`abs(d) - thickness`) with real rim thickness and soft shadow casting.
+# context Thickened 3D shell surface abs(d) - thickness for plush hoods, collars, and cuffs.
+pub fn hood_shell(d: m, thickness: m) -> m = abs(d) - max(thickness, 0.0)
+
+# 2D offset of strand `k` in a 3-strand spinning braid along curve parameter `t` (IQ Selfie Girl hair volume trick).
+# context Spinning 3-strand braid cross-section offset along curve parameter t.
+pub fn braid_twist_offset(t: f, k: f, radius: f) -> v2 {
+  let ang = t * 18.0 + k * 2.0943951
+  [cos(ang) * radius, sin(ang) * radius]
+}

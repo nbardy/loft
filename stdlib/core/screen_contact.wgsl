@@ -19,10 +19,10 @@ fn loft_screen_ao(p: vec3<f32>, n: vec3<f32>, px: vec2<u32>) -> f32 {
     let theta = f32(i) * 2.39996323 + angle0;
     let q = clamp(pxi + vec2<i32>(round(vec2<f32>(cos(theta), sin(theta)) * r)), vec2<i32>(0), limit);
     let z = textureLoad(depth_tex, q, 0);
-    if z >= 1.0 { continue; }
+    if !(z > 0.0 && z < 1.0) { continue; }
     let v = loft_world_from_depth(vec2<f32>(q) + 0.5, z) - p;
     let d2 = dot(v, v);
-    if d2 < 1e-6 || d2 > 0.1444 { continue; }
+    if !(d2 >= 1e-6 && d2 <= 0.1444) { continue; }
     let dist = sqrt(d2);
     let sin_h = dot(n, v) / dist;
     let horiz = clamp((sin_h - 0.12) / 0.88, 0.0, 1.0);

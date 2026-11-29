@@ -8,6 +8,11 @@ Concrete mathematical patterns distilled from Inigo Quilez's *"Painting a Charac
 
 ```loft
 # Smooth absolute value — zero vertical seam down nose/forehead/chin!
+# NOTE for Loft `Traced` shapes: interval Lipschitz analysis bounds
+# `sqrt(x*x + k)` conservatively near `x = 0` (`|x|/sqrt(k)`).
+# Use `sabs` freely in materials & `VolField` `f_base` GPU-baked fields;
+# inside `Traced` geometry `shape()`, prefer bilateral `smin(left_prim, right_prim, k)`
+# to get BOTH a C² seam-free midline AND exact interval-proved `L = 1.0000`.
 fn sabs(x: f, k: f) -> f = sqrt(x * x + k)
 
 # Tapered-Y jaw/cranium ellipsoid (radii vary linearly with y)
@@ -79,9 +84,10 @@ Instead of 1-bit ribbons:
 ## 4. Plush Shelled Hoodie + Art-Directed Interior Occlusion
 
 ```loft
-# 1. Cut ellipsoid + thicken with abs(d) - thickness (real 3D rim!)
-let hood_outer = smax(ellipsoid(p_warp - hc, hr), plane_cut_front, 0.015)
-let hood_shell = abs(hood_outer) - 0.012 # 2.4 cm plush double-layer hood wall
+# 1. Shell FIRST (`abs(d) - thickness`), THEN slice the front opening (`smax`) so the hood stays open!
+#    (Slicing before shelling shells the flat cut plane too, creating a solid shield across the face!)
+let hood_wall = abs(ellipsoid(p_warp - hc, hr)) - 0.012 # 2.4 cm plush double-layer hood wall
+let hood_open = smax(hood_wall, plane_cut_front, 0.015)
 
 # 2. Low-freq macro drape warp (before SDF eval):
 #    p_warp = p + [0.014 * sin(p.y * 9.0 + p.z * 5.0), 0.008 * sin(p.x * 11.0), 0.012 * cos(p.y * 7.0)]
@@ -107,10 +113,13 @@ let face_frame_ao = 1.0 - 0.65 * smoothstep(0.08, -0.02, hood_outer)
 let skin_ao = mix([ao * ao * 0.55, ao * ao * 0.30, ao * ao * 0.25], [ao, ao, ao], ao)
 
 # 2. Subsurface warm red right at slightly negative N·L terminator:
+#    NOTE: NEVER write `pow(x, 2.0)` in WGSL/Loft if `x` can be negative (Metal returns NaN -> pitch black!).
+#    Always compute `let u = ...; exp(-(u * u))` and guard `pow(max(base, 1e-5), exp)`!
 let nl_raw = dot(n, sun)
 let diff = clamp(nl_raw, 0.0, 1.0) * shadow
-let sss_term = exp(-pow((nl_raw + 0.12) / 0.34, 2.0)) * (0.35 + 0.65 * shadow)
-let sss_rim  = pow(clamp(1.0 - max(dot(n, v), 0.0), 0.0, 1.0), 3.0) * ao
+let su = (nl_raw + 0.12) / 0.34
+let sss_term = exp(-(su * su)) * (0.35 + 0.65 * shadow)
+let sss_rim  = pow(max(1.0 - max(dot(n, v), 0.0), 1e-5), 3.0) * ao
 
 # 3. Three-point + directional environment bounce:
 let sky_fill = clamp(0.5 + 0.5 * n.y, 0.0, 1.0) * ao * [0.22, 0.32, 0.48]
