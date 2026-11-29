@@ -14,7 +14,7 @@
 | [sdf/sculpt.loft](sdf/sculpt.loft) | Organic/character SDF shapes: `vesica_segment`, `uneven_capsule_3d`, `oval_cone`, `oval_bezier`, `feather_blade`, `collar_roll`, `brow_carve`, `sabs`, `tapered_ellipsoid`, `hood_shell`, `braid_twist_offset` |
 | [sdf/creature.loft](sdf/creature.loft) | Anatomical/cave SDF helpers: `bony_limb`, `hunched_spine`, `rib_arch`, `clawed_digit`, `stalagmite`, `cave_mushroom` |
 | [sdf/marks.loft](sdf/marks.loft) | 2D mark SDFs: `isosceles_distance` |
-| [field/field.loft](field/field.loft) | Live `VolField` 96³ residual SDF + Hessian `(H,K,d1)` + zero-preset cloth/hair + Bishop fibers: `VolCell`, `VolState`, `VolClothNode`, `vol_build`, `vol_cast_shadow`, `vol_draw_scene`, `vol_cloth_sim`, `vol_cloth_draw`, `vol_fiber_compare` (+ `vol_*.wgsl`) |
+| [field/field.loft](field/field.loft) | Live `VolField` 96³ residual SDF + Hessian `(H,K,d1)` + zero-preset cloth/hair + Bishop fibers + Pixar clump hair: `vol_build(_custom)`, `vol_cast_shadow`, `vol_draw_scene`, `vol_draw_custom`, `vol_cloth_{sim,draw,custom_*,layer2_*}`, `vol_hair_*`, `pixar_hair_{sim,shadow,draw}`, `vol_fiber_compare` (+ `vol_*.wgsl`, `pixar_hair_*.wgsl`) |
 | [field/brushes.loft](field/brushes.loft) | Composable pure-`.loft` VolField sculpt brushes: `voronoi_3d`, `brush_sym_x`, `brush_planar_chisel`, `brush_crease_spline`, `brush_clay_buildup`, `brush_inflate_pinch`, `brush_voronoi_fracture`, `brush_flute_ribs`, `brush_scar_gouge`, `brush_fold_drape` |
 | [field/materials.loft](field/materials.loft) | UV-free Hessian & U(1) 2/4-RoSy surface shaders: `gauge_rosy_weave`, `mat_sculpted_skin`, `mat_carved_marble_bronze`, `mat_woven_velvet_4rosy`, `mat_chiseled_basalt` |
 | [sculpt/brick_field.loft](sculpt/brick_field.loft) | Sparse 8³ brick residuals + trilinear Lipschitz certification: `BrickHeaderRow`, `SculptVoxelRow`, `sculpt_combine`, `sculpt_step_scale`, `SculptStroke` (+ `brush_apply.wgsl`, `lipschitz_cert.wgsl`) |
@@ -34,6 +34,7 @@
 | Module | Purpose & Key Public Exports |
 | --- | --- |
 | [lighting/lookdev.loft](lighting/lookdev.loft) | IQ living look-dev lighting & eye/grade helpers: `warm_skin_ao`, `terminator_sss`, `grazing_fuzz`, `corneal_iris`, `lookdev_shade`, `lookdev_grade` |
+| [lighting/pixar_eye.loft](lighting/pixar_eye.loft) | Real-time 2-layer refracted parallax cornea eye BSDF (limbal ring, radial collarette, caustic glow, upper-lid shadow, caruncle, wet coat): `pixar_eye_bsdf` |
 | [lighting/ibl.loft](lighting/ibl.loft) | Zero-texture analytical IBL & micro-shadowing: `ibl_hemisphere_diffuse`, `ibl_fresnel_rough`, `ibl_specular_brdf`, `ibl_prefiltered_env`, `micro_shadow`, `cloth_translucency` |
 | [lighting/atmosphere.loft](lighting/atmosphere.loft) | Analytic height mist & light halos: `height_mist`, `apply_height_mist`, `point_light_halo` |
 | [lighting/csm.loft](lighting/csm.loft) | Cascaded shadow projection & rotated Vogel PCF: `CsmCascadeRow`, `vogel_disk_offset`, `interleaved_gradient_noise`, `cascade_blend_weight`, `csm_snap_texel_xy`, `csm_receiver_normal_bias` |

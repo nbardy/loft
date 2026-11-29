@@ -42,21 +42,24 @@ fn tapered_ellipsoid(p: rgb, r_bot: rgb, r_top: rgb, y0: f, y1: f) -> f {
      - Upper lid opens when `dot(p_eye, n_upper(bl)) < 0`
      - Lower lid opens when `dot(p_eye, n_lower(bl)) < 0`
    - `smin(head, lid_shell_cut, 0.003)` + subtle lower eye-bag torus.
-4. **Eye shader (corneal refraction + seated rim):**
+4. **Real-Time 2-Layer Parallax Cornea Eye (`stdlib::lighting::pixar_eye::pixar_eye_bsdf`):**
    ```loft
-   # `ed` = normalized point on eyeball in eye-local space (+Z forward)
-   let r = length([ed.x, ed.y])
-   let ang = atan2(ed.y, ed.x)
-   # Radially stretched polar iris fibers
-   let fibers = fbm([ang * 6.0, r * 1.4, 0.0])
-   # Sharp specular catchlight dot at `hl_pos` (e.g., [0.16, 0.22])
-   let catchlight = 1.0 - smoothstep(0.06, 0.085, length([ed.x - 0.16, ed.y - 0.22]))
-   # Diagonally opposite translucent iris glow (corneal refraction!)
-   let opp_glow = smoothstep(-0.2, 0.85, dot(normalize([ed.x, ed.y] + [1e-4, 0.0]), normalize([-0.16, -0.22])))
-   let iris_c = base_iris * (0.65 + 0.55 * fibers) * (0.75 + 0.70 * opp_glow)
-   # Darken outer eyeball boundary so eye seats into socket
-   let socket_rim = smoothstep(0.95, 0.55, r)
+   use stdlib::lighting::pixar_eye::pixar_eye_bsdf
+   # `ed`: normalized eye-local direction (+Z forward out of pupil)
+   # `eye_sign`: -1.0 for left eye (p.x < 0), +1.0 for right eye (p.x > 0)
+   # `lid_shadow_y`: vertical eye-local threshold where upper lid shadow begins (e.g. 0.26)
+   # Includes corneal parallax pull, dark limbal ring, radial stroma + golden collarette,
+   # opposite caustic crescent, upper-lid shadow, pink inner caruncle, wet coat(0.95, 0.032).
+   let eye_bsdf = pixar_eye_bsdf(
+     ed,
+     [0.14, 0.40, 0.54],   # iris_col
+     [0.64, 0.48, 0.22],   # collarette_col
+     0.18, 0.44,           # pupil_r, iris_r
+     0.26, eye_sign,       # lid_shadow_y, eye_sign
+     [0.35, 0.42],         # hl_dir (catchlight direction in XY)
+   )
    ```
+   *(Lightweight fallback: `stdlib::lighting::lookdev::corneal_iris(ed, base_iris)`.)*
 
 ---
 
@@ -137,5 +140,32 @@ let col = albedo * (diff * key_col + sky_fill + env_bounce)
 ## 6. Coordinated Non-Robotic Motion Curves
 
 - **Natural blinking (non-periodic feel):** `max(blink_pulse(t, 3.7), blink_pulse(t + 1.3, 5.3))` using coprime periods + sharp `smoothstep` attack/release, wired to eyelids + brow drop + cheek/nose lift + eye-bag thicken.
-- **Snappy organic head motion:** `pow(cos(t * w), 3.0)` (spikier hold-and-turn than plain sine).
+- **Snappy organic head motion:** `let c = cos(t * w); c * c * c` (spikier hold-and-turn than plain sine — and Metal NaN-safe!).
 - **Periodic glance away:** `smoothstep(0.0, 0.18, u) * exp(-4.5 * max(u - 0.18, 0.0))` (fast saccadic look-away, gentle exponential settle back).
+
+---
+
+## 7. Zero-Recompile Live 4-View Sculpt Server (`loft-tools serve`)
+
+```bash
+# 1. Start persistent GPU render server once (~1.5s warm compile, 180s auto-idle release):
+target/lab/loft-tools serve scenes/pixar_hero.loft --port 7742 --size 512x512 --out-dir out/sculpt
+
+# 2. Nudge live `param` scalars & render a 4-view Sculpt Sheet (Front | 3/4 | 90° Profile | Clay 3/4) in ~60 ms total!
+curl -s http://127.0.0.1:7742/render -H 'content-type: application/json' -d '{
+  "out": "round_01.png", "size": "512x512",
+  "live": { "nose_proj": 0.028, "lip_proj": 0.018, "jaw_w": 0.068 },
+  "sheet": [
+    { "live": { "cam_yaw": 0.0 } },
+    { "live": { "cam_yaw": 0.58 } },
+    { "live": { "cam_yaw": 1.57 } },
+    { "live": { "cam_yaw": -0.58 }, "clay": true }
+  ]
+}'
+
+# 3. After structural `.loft` edits (new primitives/expressions), hot-reload without restarting:
+curl -s -X POST http://127.0.0.1:7742/reload
+
+# 4. Shut down cleanly and free GPU:
+curl -s -X POST http://127.0.0.1:7742/quit
+```

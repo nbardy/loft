@@ -39,17 +39,21 @@ Follow IQ's iterative rhythm: **block silhouette → turn on clean 3-point light
   2. **Two-stage eye sockets:** Broad soft ellipsoid cutout (`smax` with `-sdf`) for the orbital hollow → smaller ellipsoid for the eyeball pocket → **`smin` a perfect sphere INTO the pocket** to form eyelids wrapping eyeball curvature → slice eyelids cleanly with two rotated planes (also drives blinking!) → subtle torus for lower eye-bag.
   3. **Nose:** Inflated cone + 4 smooth-blended spheres (tip, two wings, carved nostril cavities).
   4. **Mouth & Lips:** Carve mouth cavity (`smax`) → smooth-blend nose-to-mouth cone → carve subtle **philtrum** line depression → sculpt lips from a **3D parabolic curve shaped by a polynomial profile** (never two straight tubes).
-- **HARD CLAY GATE:** Before writing ANY material noise, hair ribbons, or physics, render **Silhouette + Clay Matcap** from front, 3/4, and profile. If the bare untextured Clay sculpt looks blobby, pinched, or uncanny, **STOP and fix the geometry first.** Shaders never rescue bad forms.
+- **HARD CLAY & LIVE 4-VIEW SCULPT SHEET GATE:** Before writing ANY material noise, hair ribbons, or physics, start `loft-tools serve scene.loft --port 7742 --size 512x512` (zero-recompile live `param` nudges at **~15 ms/view**) and render a **4-view Sculpt Sheet (`Front | 3/4 | 90° Side Profile | Clay 3/4`)**.
+  - **NEVER sculpt 3D facial coordinates from Front view alone.** The **90° Side Profile** instantly reveals buried lips, flat brow ridges, recessed ear bowls, and weak jaw silhouettes that look invisible from the front.
+  - Put structural proportions (`nose_proj`, `lip_proj`, `jaw_w`, `eye_sep`, `brow_proj`, etc.) in `param` floats so you can iterate 10+ sculpt rounds in seconds via `POST /render` (`live` overrides) before baking final constants back into the `.loft` file.
+  - If the bare untextured Clay sculpt looks blobby, pinched, or uncanny, **STOP and fix the geometry first.** Shaders never rescue bad forms.
 
 ---
 
-## 4. Volumetric Hair Masses (Not 1-Bit Spaghetti Ribbons)
+## 4. Real-Time Sculpted Clump Hair (Not 1-Bit Spaghetti Ribbons)
 
-Avoid spraying thousands of opaque, jagged 1-bit flat paper ribbons at a skull unless you have MSAA/alpha-to-coverage + deep opacity shadows. Instead, use IQ's volumetric lock hierarchy:
-- **Big → Medium → Small:** Build cohesive, bold 3D lock volumes from **3–6 strategic quadratic curves** multiplied via **bounded domain repetition** (e.g., `3 × 2 = 24` locks for the price of 3–4 curve evaluations).
-- **True 3D Strand Volume:** Distort the domain with a vertical cosine wave, then in each curve's local frame spin **2–3 circles along the curve parameter `t`** (forming 3D twisted/braided hair tubes) and add subtle radius noise to evoke individual hairs.
-- **Accent & Color Variation:** Hash the curve/tube index (`sin(id * k)`) to vary melanin tint or dye accent strands organically.
-- *Hybrid XPBD option:* When simulating hair/fur on GPU, drive **thickened volumetric lock tubes** (or tapered root-embedded strands with `min_aa_w` scaled by `root_taper`) from simulated guides, and keep wave frequencies safely below Nyquist (`< 6–9 rad` over `10–16` segments).
+Avoid spraying thousands of uniform 4 mm opaque paper ribbons at a skull unless you have MSAA/alpha-to-coverage + deep opacity shadows. Use a **2-tier sculpted clump hierarchy** (real-time `< 0.5 ms` in Loft via `stdlib::field::pixar_hair_{sim,shadow,draw}`):
+- **Cohesive Base Hair Volume First:** Always sculpt a smooth underlying hair crown/bun/nape SDF volume hugging the scalp underneath dynamic strands so back and 3/4 views NEVER reveal bald gaps between ribbons.
+- **Tier A — Big Sculpted Clump Locks:** 24–48 **Bishop parallel-transported** scalloped tapered locks (never `ref_up = (0,1,0)` which causes 90° bowtie kinks!) with micro-strand normal grooves (`sin(u * k)`), root-to-tip melanin gradient, and dual-lobe Marschner highlights.
+- **Tier B — Flyaway Wisps (Shadow-Excluded!):** 120–288 thin accent wisps tucked along temples, bangs, and crown — **skip Tier-B wisps in the shadow pass** (`vs_pixar_hair_shadow`) so single-texel shadow acne never paints dark wires across the face or neck.
+- **Alternative IQ Volumetric SDF Braids:** For pure-SDF hair, build 3–6 quadratic curves multiplied via bounded domain repetition, spinning 2–3 sub-circles in each curve's Bishop frame (`braid_twist_offset`).
+- *Hybrid XPBD option:* Keep wave frequencies safely below Nyquist (`< 6–9 rad` over `10–16` segments) and drive collisions directly against `VolField` (zero preset capsule drift).
 
 ---
 
@@ -68,18 +72,24 @@ Never stamp loud, high-contrast tiling bump across a 0-mm single-sided sheet —
 - **Subsurface Terminator Red:** Inject warm red/orange right when `dot(N, L)` dips slightly negative (`exp` / `smoothstep` around `N·L ∈ [-0.35, 0.15]`) so shadows look fleshy, never charcoal grey.
 - **Grazing Fleshy Brighten:** Gently lift skin luminance where `N` turns away from the camera (`1 - N·V`).
 - **Feature-Distance Coloring:** Compute color masks from **actual SDF distance to anatomical features** (nose, cheeks, lips, eyes) — warm blush on cheeks/nose tip, **warm red translucency inside nose/nostril shadows**, makeup/eyeliner from exact lip & eye SDFs, sparse tiled Gaussian freckles.
-- **Expressive Eyes:** White sclera darkened softly around the outer boundary (seats the eyeball into the socket!) + iris with **radially stretched polar noise** + crisp `smoothstep` catchlight dot + **brightened iris arc diagonally opposite the catchlight** (corneal lens refraction!).
+- **Expressive 2-Layer Eyes (Kill the Dead Doll Stare):** Use `stdlib::lighting::pixar_eye::pixar_eye_bsdf` paired with real geometry:
+  1. **Physical corneal bulge** (`smin` subtle front dome onto the eyeball sphere) so specular highlights curve cleanly across the cornea.
+  2. **Refracted iris parallax** (ray-refract view `V` by cornea IOR `1.376` onto a recessed concave iris plane), crisp dark **limbal ring**, radial collarette fibers, **opposite corneal caustic glow**, soft **upper-lid cast shadow**, pink inner **caruncle**, wet `coat(0.95, 0.032)`, and crisp twin catchlights.
+  3. **Solid wrapped eyelid shells + 2-segment curved winged lashes** (never flat black paint lines on spheres).
 
 ---
 
-## 7. Complete Lighting, Atmosphere, & Finishing Stack
+## 7. Complete Lighting, Atmosphere, & GPU Guardrails
 
 Never ship a hero character floating on an empty grey pancake under one cold directional light:
 1. **Warm Sun Key + Smooth Penumbra Shadows** (start contact shadows at `~0.004 m`, not `2.5 cm`!).
 2. **Cool Sky Dome Fill (`N.y`) + Normalized Multi-Scale AO:** Always normalize AO by total weight sum (`1.0 - k * occ / w_sum`) with micro facial taps (`0.005..0.15 m`) — NEVER clamp mild crevices to `0.0` black soot! Tint skin AO slightly warm.
 3. **Directional Environment Bounce Light:** Inject warm/colored bounce on the shadow side from a named world surface (e.g., red bridge/ground/lantern bounce along `-X` or `-Y`).
-4. **Evocative Defocused Background:** Even simple procedural ground/pillars/trees look painterly when pushed into depth-of-field defocus + atmospheric perspective.
-5. **Color Grade + Parabolic Vignette:** Subtle warm-key / cool-shadow color grade and gentle parabolic border darkening (`pow(16 * uv.x * uv.y * (1 - uv.x) * (1 - uv.y), p)`).
+4. **Evocative Defocused Background + Dual-Ring HDR Bloom (`stdlib::post::bloom::bloom_present`):** Pair subtle bloom + warm-key / cool-shadow grade + gentle parabolic vignette (`pow(max(16 * uv.x * uv.y * (1 - uv.x) * (1 - uv.y), 1e-5), p)`).
+5. **Loft / Apple Metal Shader Guardrails (Zero Black-NaN Surprises):**
+   - **NEVER write `pow(x, 2.0)` if `x` can be negative** — Apple Metal returns `NaN` (renders pitch black!). Always compute `let u = ...; u * u` and guard `pow(max(base, 1e-5), exp)`.
+   - **In custom `light` callbacks (like `lookdev_shade`), always call `eval_bsdf(b, n, v, [0.0, 0.0, 0.0])`** to collect `emit_lobe` radiance, and **horizon-clamp `v`** (`dot(n, v) >= 0.08`) so grazing SDF creases don't trigger GGX pitch-black collapse.
+   - **Portable compute kernels:** Keep 3D workgroups at `(4, 4, 4)` (`64 <= 384`), 2D tiles `(8, 8)`, and workgroup shared memory `< 16 KiB` (default WebGPU/Metal limit).
 
 ---
 

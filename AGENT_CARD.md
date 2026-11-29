@@ -1,12 +1,12 @@
-# Writing Loft v0.9
+# Writing Loft v0.10
 
-Run `loft context` for the full authoring guide and source-generated stdlib catalog. Filter by domain with `--section core|engines|motion|styles|passes|pbr|geometry|sculpt|cull`.
+Start with [stdlib/INDEX.md](stdlib/INDEX.md) (87-line stdlib map) and [docs/pipeline/LOFT_TOOLS_GUIDE.md](docs/pipeline/LOFT_TOOLS_GUIDE.md) (`loft-tools serve` 15 ms live sculpting & asset baking). Run `loft context` for the full catalog (`--section core|engines|motion|styles|passes|pbr|geometry|sculpt|cull`).
 
 ## Core Model
-- **One row = one instance.** Declare `kind Name @Space (columns...)`, populate rows with `build for` + `emit` (or `import_table` for binary `.lofttab`), and put reusable geometry/pose/BSDF math in `fn`.
-- **Prefer unified `shape(q, n)`** inside a `kind` whenever a hero object has multiple materials: write ONE CSG tree (`union(k) { ... with bsdf }`, `subtract { ... }`, `intersect { ... }`) instead of duplicating `trace(p)` and `material(p, n)`.
-- **Spaces & units are sound:** `p3@S` points, `v3@S` offsets, `d3@S` directions, `n3@S` normals, `xf@A>B` transforms, `m`/`s`/`rad`/`deg`. Only point literals carry a space (`[x, y, z]@S` or `p3(x, y, z)@S`). Any divisor column needs `> 0` (e.g. `radius: m > 0m`). Keep every SDF finite (use `round_box`, never an infinite plane).
-- **Unified GPU resources:** Use `Table<Row>` (alias of `[Row]`) for typed storage buffers and `Image<Fmt>` / `Image2D<Fmt>` / `StorageImage2D<Fmt>` / `Depth2D` / `Tlas` for GPU handles in `@compute(x, y, z)`, `@vertex`, and `@fragment` functions lowered directly to Naga IR.
+- **One row = one instance.** Declare `kind Name @Space (columns...)`, populate rows with `build for` + `emit` (or `import_table`), and put reusable math in `fn`.
+- **Prefer unified `shape(q, n)`** for multi-material heroes: write ONE CSG tree (`union(k) { ... with bsdf }`, `subtract { ... }`, `intersect { ... }`) instead of duplicating `trace` and `material`.
+- **Sound spaces & units:** `p3@S`, `v3@S`, `d3@S`, `n3@S`, `xf@A>B`, `m`/`s`/`rad`/`deg`. Only point literals carry `@S`. Any divisor column needs `> 0`. Keep every SDF finite (use `round_box`, never an infinite plane).
+- **Unified GPU resources:** Use `Table<Row>`, `Image2D<Fmt>`, `StorageImage2D<Fmt>`, `Depth2D`, `Tlas` in `@compute`/`@vertex`/`@fragment` functions lowered directly to Naga IR.
 
 ```loft
 use stdlib::sdf::solid::{sphere, capsule}
@@ -27,13 +27,13 @@ build { emit Relic(at: [0, 0, 0]@World) }
 ```
 
 ## Engines, PBR Assets & Stdlib
-- **Stock & PBR schedules:** `stdlib/engines/{realtime,woodblock,reference,act,roam,raster_pbr}.loft` are editable Loft source. Fork any engine with `loft fork engines/realtime my_engine.loft`.
-- **Native glTF 2.0 / `.glb`:** Render or benchmark any `.glb`/`.gltf` directly via `loft still model.glb out.png`, `loft bench model.glb`, or `loft play model.glb` (runs `stdlib/engines/raster_pbr.loft` on generic `loft-runner`). Use `RasterPbr`, `RasterPbrRt` (half-res hardware RT reflections + cached 2-cascade CSM), or `RasterPbrInstanced` (GPU frustum/Hi-Z/LOD culling via `stdlib/cull/cull.loft`).
-- **Procedural baking & sculpting:** Bake procedural SDFs to triangle meshes with `stdlib/geometry/mesh_bake.loft` (`surface_nets.wgsl`), bake distant LOD cards with `stdlib/geometry/impostor.loft`, scatter branching trees with `stdlib/foliage/trees.loft`, and layer Lipschitz-certified voxel sculpt edits with `stdlib/sculpt/brick_field.loft` + `brushes.loft`.
-- **SDF solids & bump-mapped PBR:** `stdlib::sdf::solid` provides `taper`, `bezier_taper`, `shell(d, half_thickness)` (wall `2 * half_thickness`), and `plane_cut` (clip inside `intersect`/`max`/`smax`, never bare). Pair `stdlib::materials::bsdf::{ggx_bump, coat_bump, sheen_bump}` with `stdlib::noise::pattern::{warped_fbm, cloth_bump, feather_bump, stone_bump, hammered_bump}` (`v4(tilt, height)`) for micro-relieved cloth, feathers, stone, and hammered metal.
+- **Editable engines:** `stdlib/engines/{realtime,woodblock,reference,raster_pbr}.loft`; fork via `loft fork engines/realtime my_engine.loft`.
+- **Native `.glb`/`.gltf`:** `loft still|play|bench model.glb` runs `RasterPbr`, `RasterPbrRt` (RT reflections + CSM), or `RasterPbrInstanced` (GPU frustum/Hi-Z culling in `stdlib/cull/cull.loft`).
+- **VolField, gauge shading & look-dev:** `stdlib/field/` provides 96³ live residual sculpting (`vol_build_custom` + `brushes.loft`), O(1) Hessian `(H,K,d1,cavity)` shading (`vol_draw_custom`, `materials.loft`), zero-capsule cloth (`vol_cloth_custom_*`), and Bishop hair (`vol_hair_*`, `pixar_hair_*`). Light with `stdlib/lighting/{lookdev,pixar_eye}.loft` + `stdlib/post/bloom.loft`.
+- **Baking, foliage & bump PBR:** `mesh_bake.loft` (Surface Nets), `impostor.loft` (8×8 octahedral LOD), `foliage/trees.loft`, `sculpt/brick_field.loft`, `sdf::solid::{taper,shell,plane_cut}`, `bsdf::{ggx,coat,sheen}_bump` + `noise::pattern::*_bump`.
 
 ## Verify Look, Soundness & Speed
-1. `loft check scene.loft` — types, `@Space`, Lipschitz bounds, and GPU `check` verdicts; `loft lint` & `loft show --plan`.
-2. `loft play scene.loft --watch` — 3-frames-in-flight live viewport loop with sub-100 ms hot-reload.
-3. `loft still scene.loft shot.png` / `loft clip` / `loft profile` (or `loft bench model.glb`) — measure warmed median/p95 GPU ms.
-4. **Look-based debugging:** When a material or silhouette looks wrong, render `--aov albedo` and `--aov normal` to isolate base color vs geometry normal before editing lighting or BSDFs.
+1. `loft check scene.loft` — types, `@Space`, Lipschitz bounds, CPU GPU-bundle dry-run, and GPU `check` verdicts (`loft lint`, `loft show --plan`).
+2. `loft-tools serve scene.loft --port 7742 --size 512x512` — zero-recompile HTTP render server (~15 ms/view live `param` nudges & 4-view `sheet`) or `loft-tools run graph.json` (`inspect`, `slice`, `aov`, `sheet`, `clip` + auto 4×2 filmstrip, `diff`, `trail`).
+3. `loft play scene.loft --watch` / `loft still` / `loft clip` / `loft profile`.
+4. **Look-based & Metal checks:** Inspect `aov` (`silhouette|clay|normal|beauty`) and 4-view `sheet` first. Never write `pow(neg, 2.0)` (Apple Metal returns `NaN` -> black); square explicitly (`u * u`) and clamp `pow(max(x, 1e-5), p)`.
