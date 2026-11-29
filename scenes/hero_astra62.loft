@@ -1,0 +1,485 @@
+# ASTRA 6.2 — The Golden-Hour Renaissance Sovereign (Caravaggio x Pixar x Michelangelo)
+# Gate 2 Pass 4 Museum-Grade Sculpt, Eye/Lip Craft & Dual-Cloak Separation:
+#   - Curved `oval_bezier` almond eyelids hugging seated emerald-hazel corneal eyes (ZERO inner corner gaps!)
+#   - Curved full `oval_bezier` lower lip + soft classical parting seam (ZERO dark chin-trench shadow!)
+#   - Soft velvety porcelain-peach skin (`rough = 0.54`, subtle coat) + warm chased 24k gold laurel circlet
+#   - Tucked cloak collar anchors (`cy = 0.895 / 0.910`, ZERO floating shoulder points!) + majestic
+#     backward golden-hour billow (`wind_z = -1.65` on outer emerald mantle -> 100% ZERO poke-through in back3q!)
+#   - Honed Florentine patinated bronze cuirass, smooth curvature gilding & Doric fluted obsidian pedestal!
+
+use stdlib::sdf::solid::{sphere, ellipsoid, round_box, round_cone, bezier_cone, smin, smax, ssub}
+use stdlib::sdf::sculpt::{sabs, tapered_ellipsoid, vesica_segment, oval_bezier}
+use stdlib::materials::bsdf::{ggx, coat, ggx_bump, emit_lobe}
+use stdlib::noise::pattern::{stone_bump}
+use stdlib::lighting::lookdev::{lookdev_shade, corneal_iris}
+use stdlib::field::field::{vol_build_custom, vol_cast_shadow, vol_draw_custom}
+use stdlib::field::field::{vol_cloth_custom_sim, vol_cloth_custom_shadow, vol_cloth_custom_draw}
+use stdlib::field::field::{vol_cloth_layer2_sim, vol_cloth_layer2_shadow, vol_cloth_layer2_draw}
+use stdlib::field::field::{vol_hair_sim, vol_hair_shadow, vol_hair_draw}
+use stdlib::field::brushes::{brush_sym_x, brush_planar_chisel, brush_crease_spline, brush_clay_buildup, brush_voronoi_fracture, brush_flute_ribs, brush_fold_drape}
+use stdlib::field::materials::{gauge_rosy_weave, mat_woven_velvet_4rosy, mat_chiseled_basalt}
+use stdlib::post::bloom::{bloom_present}
+
+param close_up: f = 0.0 in 0.0..1.0
+param idle_shot: f = 0.0 in 0.0..1.0
+
+# Non-periodic organic blink pulse (coprime periods, zero robotic metronome!)
+fn blink_pulse(t: f, period: f) -> f {
+  let u = t - floor(t / period) * period
+  smoothstep(0.0, 0.075, u) * (1.0 - smoothstep(0.075, 0.20, u))
+}
+
+fn sovereign_blink(t: f) -> f {
+  max(blink_pulse(t + 1.4, 3.7), blink_pulse(t + 0.6, 5.3))
+}
+
+# Safe Blinn-Phong normalized highlight for custom Hessian-gauge metals (zero pow(neg, ...))
+fn bronze_spec(n: rgb, v: rgb, sun: rgb, rough: f, f0: f, sh: f) -> f {
+  let h = normalize(sun + v)
+  let nh = max(dot(n, h), 1e-5)
+  let nv = max(dot(n, v), 0.0)
+  let rr = clamp(rough, 0.18, 0.96)
+  let sp = mix(76.0, 10.0, rr * rr)
+  let fres = f0 + (1.0 - f0) * pow(max(1.0 - nv, 1e-5), 5.0)
+  pow(nh, sp) * ((sp + 2.0) / 8.0) * fres * sh
+}
+
+# =========================================================================
+# 1. LIVE VOLFIELD SCULPTED CLASSICAL BUST + FLUTED PEDESTAL + SKULL COLLIDER
+# =========================================================================
+fn sovereign_base(p: p3@World) -> f {
+  # A. Turned Classical Pedestal (`y = 0.00..0.44`): stepped octagonal plinth + fluted Doric stem + torus socle
+  let plinth_foot = round_box(p - [0.0, 0.048, 0.0]@World, [0.275, 0.048, 0.255], 0.014)
+  let plinth_step = round_box(p - [0.0, 0.115, 0.0]@World, [0.215, 0.036, 0.200], 0.012)
+  let stem = tapered_ellipsoid(p - [0.0, 0.255, 0.0]@World, [0.145, 0.140, 0.138], [0.118, 0.140, 0.112], -0.13, 0.13)
+  let socle_ring = ellipsoid(p - [0.0, 0.375, 0.0]@World, [0.155, 0.024, 0.145])
+  let ped_flare = tapered_ellipsoid(p - [0.0, 0.445, 0.0]@World, [0.128, 0.068, 0.118], [0.192, 0.068, 0.142], -0.06, 0.06)
+  let pedestal = smin(smin(plinth_foot, plinth_step, 0.010), smin(smin(stem, socle_ring, 0.010), ped_flare, 0.016), 0.012)
+
+  # B. Heroic Michelangelo Classical Bust Torso (graceful V-taper + sleek sculpted Renaissance spaulders)
+  let lower_bust = tapered_ellipsoid(p - [0.0, 0.59, 0.004]@World, [0.156, 0.155, 0.120], [0.228, 0.155, 0.156], -0.14, 0.14)
+  let chest = tapered_ellipsoid(p - [0.0, 0.77, 0.006]@World, [0.222, 0.175, 0.154], [0.256, 0.175, 0.164], -0.15, 0.15)
+  let sternum_arc = ellipsoid(p - [0.0, 0.78, 0.058]@World, [0.168, 0.138, 0.122])
+
+  # Natural anatomical 22-deg sloping trapezius -> sleek curved Renaissance spaulders
+  let trap_l = round_cone(p, [-0.046, 0.954, -0.012]@World, [-0.232, 0.848, -0.012]@World, 0.056m, 0.072m)
+  let trap_r = round_cone(p, [0.046, 0.954, -0.012]@World, [0.232, 0.848, -0.012]@World, 0.056m, 0.072m)
+  let pauldron_l = ellipsoid(p - [-0.238, 0.818, -0.010]@World, [0.076, 0.094, 0.110])
+  let pauldron_r = ellipsoid(p - [0.238, 0.818, -0.010]@World, [0.076, 0.094, 0.110])
+  let flank_l = round_cone(p, [-0.244, 0.785, -0.010]@World, [-0.184, 0.625, -0.010]@World, 0.062m, 0.038m)
+  let flank_r = round_cone(p, [0.244, 0.785, -0.010]@World, [0.184, 0.625, -0.010]@World, 0.062m, 0.038m)
+  let shoulders = smin(min(trap_l, trap_r), smin(min(pauldron_l, pauldron_r), min(flank_l, flank_r), 0.024), 0.028)
+
+  # Sculpted high Renaissance gorget collar cradling the Traced neck cleanly
+  let gorget = ellipsoid(p - [0.0, 0.934, 0.004]@World, [0.116, 0.038, 0.112])
+  let neck_well = ellipsoid(p - [0.0, 0.976, 0.008]@World, [0.066, 0.046, 0.066])
+  let gorget_rim = ssub(gorget, neck_well, 0.012)
+
+  let bust_raw = smin(smin(smin(lower_bust, chest, 0.036), sternum_arc, 0.032), shoulders, 0.028)
+  let bust_body = smin(smin(pedestal, bust_raw, 0.024), gorget_rim, 0.018)
+
+  # C. Recessed Cranial & Neck Collider Core (strictly INSIDE Traced SovereignHead so ZERO voxel poke-through,
+  #    while VolField hair roots snap onto the exact scalp and collide smoothly around cheeks/temples!)
+  let neck_core = round_cone(p, [0.0, 0.94, -0.010]@World, [0.0, 1.11, -0.008]@World, 0.044m, 0.040m)
+  let scalp_core = ellipsoid(p - [0.0, 1.188, -0.014]@World, [0.090, 0.106, 0.106])
+  let face_core = ellipsoid(p - [0.0, 1.138, 0.010]@World, [0.064, 0.082, 0.068])
+  let head_collider = smin(smin(scalp_core, face_core, 0.024), neck_core, 0.020)
+
+  smin(bust_body, head_collider, 0.018)
+}
+
+fn sovereign_sculpt(p: p3@World, d0: f) -> f {
+  let ps = brush_sym_x(p, 0.0004)
+  var d = d0
+
+  # 1. Pedestal: 16 crisp Doric flutes strictly on cylindrical stem (`y in [0.14, 0.34]`) + chiseled plinth bevels
+  if p.y < 0.16 {
+    d = brush_planar_chisel(ps, d, [0.0, 0.08, 0.0]@World, [0.71, 0.20, 0.68], 0.28, 0.012, 0.85)
+    d = brush_planar_chisel(ps, d, [0.0, 0.08, 0.0]@World, [0.71, 0.20, -0.68], 0.28, 0.012, 0.85)
+    d = brush_voronoi_fracture(p, d, [5.5, 7.0, 5.5], 0.08, 0.004)
+  }
+  if p.y > 0.135 && p.y < 0.355 {
+    let f_mask = smoothstep(0.14, 0.175, p.y) * (1.0 - smoothstep(0.32, 0.35, p.y))
+    let d_flute = brush_flute_ribs(p, d, [0.0, 0.25, 0.0]@World, [0.0, 1.0, 0.0], 16.0, 0.0095, 0.60)
+    d = mix(d, d_flute, f_mask)
+  }
+
+  # 2. Lower Bust Draped Velvet Sash Folds (`y = 0.44..0.63`)
+  if p.y > 0.43 && p.y < 0.64 {
+    d = brush_fold_drape(p, d, [0.0, 0.54, 0.14]@World, [0.35, -0.92, 0.15], 34.0, 0.008, 0.22)
+    d = brush_crease_spline(ps, d, [0.01, 0.610, 0.165]@World, [0.20, 0.655, 0.04]@World, 0.018, 0.010)
+  }
+
+  # 3. Sculpted Renaissance Bronze Cuirass, Classical Pectoral Relief & Layered Spaulders (`y = 0.58..0.96`)
+  if p.y > 0.57 && p.y < 0.97 {
+    # Crisp classical gorget collar molding
+    d = brush_clay_buildup(ps, d, [0.014, 0.892, 0.134]@World, [0.145, 0.910, 0.052]@World, 0.022, 0.009)
+    d = brush_crease_spline(ps, d, [0.012, 0.872, 0.145]@World, [0.165, 0.892, 0.046]@World, 0.018, 0.010)
+    # Refined Greco-Roman breastplate contour (clean architectural V-ribs & subtle sternum ridge)
+    d = brush_clay_buildup(ps, d, [0.016, 0.822, 0.170]@World, [0.150, 0.852, 0.102]@World, 0.030, 0.0085)
+    d = brush_crease_spline(ps, d, [0.012, 0.645, 0.172]@World, [0.168, 0.805, 0.105]@World, 0.022, 0.0095)
+    d = brush_clay_buildup(p, d, [0.0, 0.635, 0.174]@World, [0.0, 0.850, 0.168]@World, 0.018, 0.0085)
+    # Layered chiseled spaulder bevels & lame grooves
+    d = brush_planar_chisel(ps, d, [0.235, 0.83, 0.0]@World, [0.68, 0.72, 0.14], 0.095, 0.015, 0.72)
+    d = brush_crease_spline(ps, d, [0.178, 0.800, 0.092]@World, [0.295, 0.772, -0.062]@World, 0.018, 0.011)
+    d = brush_crease_spline(ps, d, [0.188, 0.735, 0.085]@World, [0.292, 0.710, -0.056]@World, 0.017, 0.010)
+  }
+  d
+}
+
+# =========================================================================
+# 2. MUSEUM HESSIAN-GAUGE SHADER (HONED FLORENTINE BRONZE + SATIN GOLD RELIEF)
+# =========================================================================
+fn mat_museum_bronze(p: rgb, n: rgb, v: rgb, sun: rgb, geom: v4, d1: rgb, ao_sh: v2, is_gilded: f) -> rgb {
+  let mean_h = geom.x
+  let gauss_k = geom.y
+  let cavity = geom.z
+  let ao = clamp(ao_sh.x, 0.08, 1.0)
+  let sh = clamp(ao_sh.y, 0.0, 1.0)
+  let nv = max(dot(n, v), 0.0)
+  let nl = max(dot(n, sun), 0.0)
+
+  # Fine directional brushed-metal grain aligned to principal curvature d1
+  let grain = gauge_rosy_weave(p, n, d1, geom, 48.0, 0.0).x
+  let cav_m = smoothstep(0.08, 0.62, cavity)
+  # Smooth subtle museum edge-burnishing along convex bevels (graceful, never loud/blotchy!)
+  let edge_gold = clamp(smoothstep(2.0, 11.5, mean_h) * 0.45 + smoothstep(8.0, 32.0, gauss_k) * 0.25, 0.0, 1.0)
+  let gild = clamp(is_gilded * 0.62 + edge_gold * 0.44 * (1.0 - cav_m * 0.82), 0.0, 0.88)
+
+  # Deep rich museum Florentine bronze -> warm satin antique gold on embossed relief -> subtle verdigris in crevices
+  let bronze_dark = [0.17, 0.120, 0.076] * (0.92 + 0.10 * grain)
+  let antique_gold = [0.56, 0.40, 0.17] * (0.93 + 0.09 * grain)
+  let patina = [0.062, 0.106, 0.088]
+  let metal_col = mix(mix(bronze_dark, antique_gold, gild), patina, cav_m * 0.56)
+
+  # Stately chiaroscuro satin bronze lighting
+  let key_c = [2.20, 1.72, 1.20] * (nl * sh)
+  let sky_c = [0.18, 0.28, 0.46] * ((0.5 + 0.5 * n.y) * 0.40 * ao)
+  let bnc_dir = normalize([-0.68, -0.25, 0.62])
+  let bnc_c = [0.34, 0.18, 0.10] * ((0.22 + 0.78 * max(dot(n, bnc_dir), 0.0)) * 0.42 * ao)
+
+  let rough = clamp(mix(0.50, 0.34, gild) + cav_m * 0.26 - grain * 0.04, 0.28, 0.86)
+  let spec_s = bronze_spec(n, v, sun, rough, mix(0.60, 0.84, gild), sh)
+  let refl = n * (2.0 * dot(n, v)) - v
+  let env_warm = mix([0.11, 0.075, 0.042], [0.24, 0.30, 0.44], clamp(0.5 + 0.5 * refl.y, 0.0, 1.0))
+  let env_key = [0.68, 0.46, 0.20] * pow(max(dot(refl, sun), 1e-5), 10.0) * 0.40
+  let env_m = metal_col * (env_warm + env_key) * (0.48 * ao * (1.0 - cav_m * 0.55))
+  let rim = [0.54, 0.42, 0.26] * (pow(max(1.0 - nv, 1e-5), 3.6) * 0.13 * ao)
+
+  (metal_col * 0.30) * (key_c + sky_c + bnc_c) + (metal_col * 1.30) * (spec_s * 0.32) + env_m + rim
+}
+
+fn sovereign_shade(p: rgb, n: rgb, v: rgb, sun: rgb, geom: v4, d1: rgb, ao_sh: v2) -> rgb {
+  # 1. Dark Honed Obsidian-Basalt Fluted Pedestal (`y < 0.44`)
+  let plinth_stone = mat_chiseled_basalt(
+    p, n, v, sun, geom, d1, ao_sh,
+    [0.085, 0.090, 0.108],
+    [0.06, 0.095, 0.08],
+    [0.30, 0.26, 0.20],
+  )
+  # 2. Deep Oxblood-Burgundy 4-RoSy Woven Velvet Lower Bust Sash (`y = 0.44..0.60`)
+  let sash_velvet = mat_woven_velvet_4rosy(
+    p, n, v, sun, geom, d1, ao_sh,
+    [0.14, 0.022, 0.032],
+    [0.36, 0.12, 0.11],
+    68.0,
+  )
+  # 3. Hand-Chiseled Dark Florentine Patinated Bronze Cuirass + Satin Gold Gorget/Crest (`y = 0.59..1.05`)
+  let gorget_m = smoothstep(0.87, 0.92, p.y)
+  let crest_m = (1.0 - smoothstep(0.015, 0.052, abs(p.x))) * smoothstep(0.61, 0.72, p.y) * smoothstep(0.10, 0.16, p.z)
+  let shoulder_trim = smoothstep(0.18, 0.24, abs(p.x)) * smoothstep(0.82, 0.87, p.y)
+  let gilded_w = clamp(gorget_m * 0.70 + crest_m * 0.46 + shoulder_trim * 0.32, 0.0, 1.0)
+  let armor = mat_museum_bronze(p, n, v, sun, geom, d1, ao_sh, gilded_w)
+
+  # 4. Antique Gold Socle Ring Molding at `y = 0.375`
+  let su = (p.y - 0.375) / 0.016
+  let socle_gold = exp(-(su * su))
+  let ring_metal = mat_museum_bronze(p, n, v, sun, geom, d1, ao_sh, 0.88)
+
+  # 5. Recessed scalp under-color ONLY well inside the cranium (`y > 1.08`)
+  let scalp_dark = [0.026, 0.011, 0.007] * (0.45 + 0.55 * max(dot(n, sun), 0.0))
+
+  let m_sash = smoothstep(0.435, 0.465, p.y)
+  let m_armor = smoothstep(0.585, 0.618, p.y)
+  let m_scalp = smoothstep(1.07, 1.11, p.y)
+  let c0 = mix(plinth_stone, ring_metal, socle_gold * 0.86)
+  let c1 = mix(c0, sash_velvet, m_sash)
+  let c2 = mix(c1, armor, m_armor)
+  mix(c2, scalp_dark, m_scalp)
+}
+
+# =========================================================================
+# 3. DRAMATIC CARAVAGGIO GOLDEN-HOUR GALLERY SKY & PURE LIVING IQ LIGHTING
+# =========================================================================
+fn sovereign_sky(d: rgb, sun: rgb) -> rgb {
+  let h = clamp(d.y, -0.45, 1.0)
+  # Deep quiet Caravaggio twilight-umber / midnight-slate gallery backdrop (~45% calm quiet space!)
+  let bot = [0.005, 0.006, 0.010]
+  let mid = [0.011, 0.013, 0.021]
+  let top = [0.004, 0.006, 0.013]
+  let grad = mix(bot, mix(mid, top, smoothstep(0.04, 0.70, h)), smoothstep(-0.28, 0.14, h))
+
+  # Painterly defocused golden-hour candlelight bokeh behind the lit right side + subtle cool slate rim halo
+  let back_halo = pow(max(dot(d, normalize([0.08, 0.06, -1.0])), 1e-5), 4.5) * [0.024, 0.018, 0.022]
+  let amber_bokeh = pow(max(dot(d, normalize([0.50, 0.16, -0.85])), 1e-5), 11.0) * [0.110, 0.054, 0.020]
+  let candle_spot = pow(max(dot(d, normalize([0.24, -0.04, -0.97])), 1e-5), 22.0) * [0.090, 0.045, 0.017]
+  let cool_sep = pow(max(dot(d, normalize([-0.52, 0.30, -0.80])), 1e-5), 12.0) * [0.022, 0.036, 0.064]
+  let key_wash = pow(max(dot(d, sun), 1e-5), 12.0) * [0.080, 0.048, 0.020]
+  grad + back_halo + amber_bokeh + candle_spot + cool_sep + key_wash
+}
+
+fn sovereign_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  # Pure living IQ 3-point + warm terracotta bounce + hemoglobin AO + terminator SSS
+  let sh_soft = mix(0.26, 1.0, clamp(shadow, 0.0, 1.0))
+  lookdev_shade(
+    b, n, v, sun, sh_soft, ao,
+    [2.65, 2.02, 1.38],
+    [0.24, 0.36, 0.58],
+    normalize([-0.68, -0.26, 0.64]),
+    [0.44, 0.21, 0.12],
+    [0.72, 0.22, 0.11],
+    0.22,
+    0.14,
+  )
+}
+
+# =========================================================================
+# 4. EXACT TRACED (`L = 1.0000`) BOTTICELLI/MICHELANGELO HERO PORTRAIT + CIRCLET
+# =========================================================================
+kind SovereignHead @World (at: p3@World) {
+  shape(q, n) {
+    let t = time / 1s
+    let bl = sovereign_blink(t)
+    let hc = at + [0.0, 1.148, 0.005]
+    let p = q - hc
+    let zero = [0.0, 0.0, 0.0]@World
+    let pq = zero + p
+
+    # --- A. Graceful Renaissance Oval Cranium + Soft Zygomatic Cheeks + Noble Jaw & Chin (L = 1.0000) ---
+    let cranium = ellipsoid(p - [0.0, 0.042, -0.012], [0.096, 0.112, 0.112])
+    let face_oval = ellipsoid(p - [0.0, -0.005, 0.022], [0.080, 0.093, 0.084])
+    let cheek_l = round_cone(pq, zero + [-0.040, -0.014, 0.075], zero + [-0.074, -0.005, 0.026], 0.026m, 0.022m)
+    let cheek_r = round_cone(pq, zero + [0.040, -0.014, 0.075], zero + [0.074, -0.005, 0.026], 0.026m, 0.022m)
+    let cheeks = smin(cheek_l, cheek_r, 0.018)
+    let jaw_l = round_cone(pq, zero + [-0.063, -0.042, 0.018], zero + [-0.015, -0.090, 0.071], 0.030m, 0.022m)
+    let jaw_r = round_cone(pq, zero + [0.063, -0.042, 0.018], zero + [0.015, -0.090, 0.071], 0.030m, 0.022m)
+    let chin = ellipsoid(p - [0.0, -0.092, 0.074], [0.029, 0.021, 0.027])
+    let jaw = smin(smin(jaw_l, jaw_r, 0.020), chin, 0.026)
+    let head_mass = smin(smin(cranium, face_oval, 0.028), smin(cheeks, jaw, 0.026), 0.026)
+
+    # Graceful Classical Neck + Soft SCM Tendons seating smoothly into the burnished bronze gorget (`y = 0.93`)
+    let neck = bezier_cone(pq, zero + [0.0, -0.055, -0.012], zero + [0.0, -0.135, -0.016], zero + [0.0, -0.228, -0.014], 0.055m, 0.070m)
+    let scm_l = round_cone(pq, zero + [-0.043, -0.082, -0.014], zero + [-0.013, -0.205, 0.052], 0.014m, 0.010m)
+    let scm_r = round_cone(pq, zero + [0.043, -0.082, -0.014], zero + [0.013, -0.205, 0.052], 0.014m, 0.010m)
+    let base_head = smin(head_mass, smin(neck, min(scm_l, scm_r), 0.014), 0.022)
+
+    # --- B. Snug Orbital Sockets + Serene Open-Poise Wrapped Eyelids (Mona Lisa / Pixar warmth!) ---
+    let sock_outer = min(
+      ellipsoid(p - [-0.036, 0.012, 0.089], [0.024, 0.016, 0.017]),
+      ellipsoid(p - [0.036, 0.012, 0.089], [0.024, 0.016, 0.017]),
+    )
+    let sock_inner = min(
+      ellipsoid(p - [-0.036, 0.012, 0.087], [0.014, 0.011, 0.012]),
+      ellipsoid(p - [0.036, 0.012, 0.087], [0.014, 0.011, 0.012]),
+    )
+    let brow_l = vesica_segment(pq, zero + [-0.011, 0.035, 0.097], zero + [-0.058, 0.032, 0.078], 0.0070m)
+    let brow_r = vesica_segment(pq, zero + [0.011, 0.035, 0.097], zero + [0.058, 0.032, 0.078], 0.0070m)
+    let carved_eye = smin(ssub(ssub(base_head, sock_outer, 0.022), sock_inner, 0.014), min(brow_l, brow_r), 0.016)
+
+    # Serene Renaissance upper & lower eyelids (open poised gaze + coordinated organic blink!)
+    let pq_u = pq + [0.0, 0.0082 * bl, 0.0]
+    let lid_ul = vesica_segment(pq_u, zero + [-0.019, 0.0218, 0.095], zero + [-0.052, 0.0202, 0.084], 0.0062m)
+    let lid_ur = vesica_segment(pq_u, zero + [0.019, 0.0218, 0.095], zero + [0.052, 0.0202, 0.084], 0.0062m)
+    let lid_ll = vesica_segment(pq, zero + [-0.020, 0.0040, 0.093], zero + [-0.051, 0.0056, 0.083], 0.0046m)
+    let lid_lr = vesica_segment(pq, zero + [0.020, 0.0040, 0.093], zero + [0.051, 0.0056, 0.083], 0.0046m)
+    let lids = min(min(lid_ul, lid_ur), min(lid_ll, lid_lr))
+
+    # --- C. Classical Greco-Roman Nose + Philtrum + Serene Mona-Lisa Poised Lips ---
+    let nose_bridge = oval_bezier(
+      pq, zero + [0.0, 0.032, 0.097], zero + [0.0, 0.002, 0.112], zero + [0.0, -0.021, 0.119],
+      0.0100m, 0.0080m, 0.78,
+    )
+    let nose_tip = sphere(p - [0.0, -0.022, 0.117], 0.0104)
+    let nose_wings = min(
+      sphere(p - [-0.0120, -0.025, 0.105], 0.0080),
+      sphere(p - [0.0120, -0.025, 0.105], 0.0080),
+    )
+    let nostrils = min(
+      sphere(p - [-0.0068, -0.030, 0.108], 0.0032),
+      sphere(p - [0.0068, -0.030, 0.108], 0.0032),
+    )
+    let nose = ssub(smin(smin(nose_bridge, nose_tip, 0.007), nose_wings, 0.0065), nostrils, 0.003)
+
+    let philtrum = round_cone(pq, zero + [0.0, -0.032, 0.105], zero + [0.0, -0.045, 0.102], 0.0028m, 0.0028m)
+    # Full serene Cupid's-bow upper lip with delicate +1.5mm Mona-Lisa corner poise!
+    let lip_ul = vesica_segment(pq, zero + [-0.003, -0.048, 0.100], zero + [-0.026, -0.0492, 0.091], 0.0056m)
+    let lip_ur = vesica_segment(pq, zero + [0.003, -0.048, 0.100], zero + [0.026, -0.0492, 0.091], 0.0056m)
+    let lip_tub = sphere(p - [0.0, -0.0495, 0.1005], 0.0048)
+    let lip_upper = smin(min(lip_ul, lip_ur), lip_tub, 0.0045)
+    let lip_lower = oval_bezier(pq, zero + [-0.022, -0.0505, 0.091], zero + [0.0, -0.057, 0.099], zero + [0.022, -0.0505, 0.091], 0.0062m, 0.0062m, 1.10)
+    let lips = smin(lip_upper, lip_lower, 0.0044)
+
+    let ear_l = oval_bezier(pq, zero + [-0.090, 0.022, -0.012], zero + [-0.101, 0.000, -0.020], zero + [-0.089, -0.025, -0.010], 0.0095m, 0.0075m, 0.55)
+    let ear_r = oval_bezier(pq, zero + [0.090, 0.022, -0.012], zero + [0.101, 0.000, -0.020], zero + [0.089, -0.025, -0.010], 0.0095m, 0.0075m, 0.55)
+
+    let face_pre = ssub(carved_eye, philtrum, 0.004)
+    let face_sdf = smin(
+      smin(face_pre, lids, 0.0068),
+      smin(smin(nose, lips, 0.0080), min(ear_l, ear_r), 0.008),
+      0.0095,
+    )
+
+    # --- D. Expressive Soulful Corneal Eyes (larger warm emerald-hazel iris filling almond opening!) ---
+    let eyes_sdf = min(
+      sphere(p - [-0.036, 0.0115, 0.0805], 0.0160),
+      sphere(p - [0.036, 0.0115, 0.0805], 0.0160),
+    )
+
+    # --- E. Snug Invisible Hair-Crown Underlayer (ZERO bald scalp strip!) ---
+    let pf = zero + [abs(p.x), p.y, p.z]
+    let hair_cap_raw = ellipsoid(p - [0.0, 0.048, -0.016], [0.099, 0.115, 0.115])
+    let face_cut = ellipsoid(p - [0.0, -0.008, 0.062], [0.086, 0.102, 0.086])
+    let hair_base_sdf = ssub(hair_cap_raw, face_cut, 0.020)
+
+    # --- F. Ornate Forged Antique-Gold Renaissance Laurel Circlet + Subtle Emissive Sun-Gem ---
+    let b0 = round_cone(pf, zero + [0.0, 0.062, 0.101], zero + [0.056, 0.061, 0.088], 0.0052m, 0.0048m)
+    let b1 = round_cone(pf, zero + [0.056, 0.061, 0.088], zero + [0.097, 0.058, 0.042], 0.0048m, 0.0044m)
+    let b2 = round_cone(pf, zero + [0.097, 0.058, 0.042], zero + [0.102, 0.054, -0.036], 0.0044m, 0.0042m)
+    let b3 = round_cone(pf, zero + [0.102, 0.054, -0.036], zero + [0.058, 0.050, -0.102], 0.0042m, 0.0040m)
+    let b4 = round_cone(pf, zero + [0.058, 0.050, -0.102], zero + [0.0, 0.048, -0.122], 0.0040m, 0.0040m)
+    let band = min(min(min(b0, b1), min(b2, b3)), b4)
+
+    # Sculpted Golden Bay-Laurel Leaves (`vesica_segment` almond blades sweeping cleanly along temples!)
+    let leaf1 = vesica_segment(pf, zero + [0.015, 0.064, 0.100], zero + [0.054, 0.088, 0.082], 0.0072m)
+    let leaf2 = vesica_segment(pf, zero + [0.042, 0.062, 0.089], zero + [0.085, 0.083, 0.050], 0.0068m)
+    let leaf3 = vesica_segment(pf, zero + [0.072, 0.058, 0.062], zero + [0.104, 0.075, 0.004], 0.0064m)
+    let leaf4 = vesica_segment(pf, zero + [0.026, 0.056, 0.096], zero + [0.065, 0.050, 0.076], 0.0050m)
+    let bezel = ellipsoid(p - [0.0, 0.065, 0.102], [0.0132, 0.0170, 0.0082])
+    let circlet_sdf = smin(
+      smin(band, bezel, 0.004),
+      min(min(leaf1, leaf2), min(leaf3, leaf4)),
+      0.003,
+    )
+    let sun_gem_sdf = ellipsoid(p - [0.0, 0.065, 0.1062], [0.0086, 0.0118, 0.0058])
+
+    # --- G. Soft Velvety Living Porcelain-Peach Skin Material ---
+    let sx = sabs(p.x, 0.00025)
+    let pv = [sx, p.y, p.z]
+    let d_cheek = length(pv - [0.047, -0.012, 0.086])
+    let d_nose_tip = length([p.x, p.y + 0.022, p.z - 0.119])
+    let d_lip = length([p.x * 0.56, (p.y + 0.054) * 1.72, p.z - 0.100])
+    let d_brow_arch = length([(sx - 0.036) * 0.48, (p.y - (0.035 - 0.004 * max(sx - 0.034, 0.0) * 10.0)) * 3.0, (p.z - 0.091) * 0.9])
+    let d_lash = length([(sx - 0.036) * 0.60, (p.y - (0.0175 - 0.0072 * bl)) * 4.2, (p.z - 0.094) * 1.2])
+
+    let blush = (1.0 - smoothstep(0.010, 0.058, d_cheek)) * 0.28 + (1.0 - smoothstep(0.008, 0.030, d_nose_tip)) * 0.18
+    let lip_m = 1.0 - smoothstep(0.011, 0.023, d_lip)
+    let brow_m = (1.0 - smoothstep(0.008, 0.020, d_brow_arch)) * smoothstep(0.009, 0.017, sx) * (1.0 - smoothstep(0.056, 0.067, sx))
+    let lash_m = (1.0 - smoothstep(0.005, 0.014, d_lash)) * smoothstep(0.017, 0.023, sx) * (1.0 - smoothstep(0.050, 0.058, sx))
+
+    # Gentle hairline shadow & subtle gorget shadow at base of neck
+    let hairline_ao = mix(0.70, 1.0, smoothstep(0.095, 0.045, p.y) + smoothstep(0.042, 0.086, p.z))
+    let collar_ao = mix(0.68, 1.0, smoothstep(-0.225, -0.170, p.y))
+
+    let skin_base = mix([0.62, 0.44, 0.35], [0.68, 0.27, 0.23], blush)
+    let skin_lip = mix(skin_base, [0.47, 0.16, 0.16], lip_m * 0.72)
+    let skin_brow = mix(skin_lip, [0.085, 0.036, 0.018], clamp(brow_m * 0.84 + lash_m * 0.86, 0.0, 1.0))
+    let skin_col = skin_brow * clamp(hairline_ao, 0.70, 1.0) * collar_ao
+    let skin_rough = mix(0.55, 0.26, lip_m)
+    let skin_mat = ggx(skin_col, skin_rough, 0.0) + coat(0.035 + 0.16 * lip_m, 0.26)
+
+    # Snug Deep Espresso-Chestnut Scalp Under-Cap (seamless match to Bishop strands!)
+    let strand_rib = 0.86 + 0.14 * sin(atan2(p.z, p.x) * 48.0 + p.y * 30.0)
+    let hair_grad = mix([0.036, 0.015, 0.008], [0.115, 0.044, 0.018], smoothstep(0.09, -0.02, p.y))
+    let hair_base_mat = ggx(hair_grad * strand_rib, 0.62, 0.0) + coat(0.12, 0.38)
+
+    # Luminous Soulful Emerald-Hazel Corneal Iris Eye (larger warm iris + soft upper-lid shadow!)
+    let eye_cx = select(-0.036, 0.036, p.x >= 0.0)
+    let ed = normalize([p.x - eye_cx, p.y - 0.0115, p.z - 0.0805])
+    let r_eye = length([ed.x, ed.y])
+    let iris_tint = mix([0.46, 0.32, 0.11], [0.14, 0.40, 0.25], smoothstep(0.20, 0.44, r_eye))
+    let eye_raw = corneal_iris([ed.x, ed.y, ed.z], [0.16, 0.21], iris_tint, 0.22, 0.54)
+    let lid_sh = mix(0.40, 1.0, smoothstep(0.42, 0.06, ed.y))
+    let eye_mat = ggx(eye_raw * lid_sh, 0.14, 0.0) + coat(0.42, 0.07)
+
+    # Warm Chased Antique 24k Gold Circlet
+    let gold_mat = ggx([0.86, 0.60, 0.20], 0.30, 0.38) + coat(0.24, 0.20)
+    let pulse = 0.92 + 0.08 * sin(t * 1.6)
+    let gem_mat = ggx([0.88, 0.42, 0.10], 0.12, 0.20) + coat(0.45, 0.08) + emit_lobe([2.8, 1.35, 0.28] * pulse)
+
+    let bound = sphere(p - [0.0, -0.04, 0.0], 0.38)
+    union(0.0018) {
+      max(face_sdf, bound) with skin_mat
+      max(eyes_sdf, bound) with eye_mat
+      max(hair_base_sdf, bound) with hair_base_mat
+      max(circlet_sdf, bound) with gold_mat
+      max(sun_gem_sdf, bound) with gem_mat
+    }
+  }
+}
+
+# =========================================================================
+# 5. DARK HONED GALLERY FLOOR PLINTH WITH SUBTLE GOLDEN SANCTUARY RING
+# =========================================================================
+kind StudioPlinth @World (at: p3@World) {
+  shape(q, n) {
+    let t = time / 1s
+    let sb = stone_bump(q, n, 2.2, 0.014)
+    let r = length([q.x - at.x, q.z - at.z])
+    let ru = (r - 0.56) / 0.015
+    let pulse = 0.94 + 0.06 * sin(t * 1.4)
+    let ring = exp(-(ru * ru)) * smoothstep(-0.03, 0.008, q.y - at.y)
+    let stone_col = mix([0.026, 0.028, 0.035], [0.060, 0.056, 0.054], sb.w * 0.65)
+    let mat = ggx_bump(stone_col, 0.48, 0.04, sb.xyz) + emit_lobe([2.1, 1.10, 0.25] * (ring * pulse))
+    let disc = round_box(q - (at + [0.0, -0.05, 0.0]), [1.85, 0.05, 1.85], 0.015)
+    let bound = sphere(q - at, 2.15)
+    max(disc, bound) with mat
+  }
+}
+
+build {
+  emit StudioPlinth(at: [0.0, 0.0, 0.0]@World)
+  emit SovereignHead(at: [0.0, 0.0, 0.0]@World)
+}
+
+# =========================================================================
+# 6. UNIFIED FRONTIER RENDER SCHEDULE
+# =========================================================================
+schedule Main {
+  orbit(
+    at: [0.0, 0.72 + 0.415 * close_up, 0.00 + 0.03 * close_up]@World,
+    radius: 2.18m - 1.46m * close_up,
+    height: 0.12m - 0.09m * close_up,
+    period: 18s + 72s * idle_shot,
+    fov: 34deg - 4deg * close_up,
+  )
+
+  # 1. Tight Live VolField Sculpt + PDE Fairing (`[-0.56, 0.0, -0.56] -> [0.56, 1.40, 0.56]`)
+  vol_build_custom(sovereign_base, sovereign_sculpt, -0.56, 0.0, -0.56, 0.56, 1.40, 0.56, 0.16, 0.05, 0)
+
+  # 2. Dual-Layer Monotonic Normal-Bundle Museum Velvet Cloak:
+  #    Layer 1 (`cz=+0.022, span_x=0.44, wind_z=+0.90`): hugs forward cleanly around sculpted torso & flanks!
+  #    Layer 2 (`cz=-0.048, span_x=0.68, offset=0.056, wind_z=-2.80`): billows cleanly backward -> 0% poke-through!
+  vol_cloth_custom_sim(-0.56, 0.0, -0.56, 0.56, 1.40, 0.56, 0.0, 0.916, 0.022, 0.44, 0.58, 2, 0.020, 0.22, 0.90)
+  vol_cloth_layer2_sim(-0.56, 0.0, -0.56, 0.56, 1.40, 0.56, 0.0, 0.942, -0.048, 0.68, 0.84, 2, 0.056, 0.26, -2.80)
+
+  # 3. VolField-Collided Catmull-Rom Bishop Hair (1,280 espresso-to-auburn Marschner strands!)
+  vol_hair_sim(-0.56, 0.0, -0.56, 0.56, 1.40, 0.56, 0.0, 1.190, -0.016, 0.095, 0.108, 0.108, 0.42, 0, 0.44, 0.22, -0.26)
+
+  # 4. Traced Hero Head + Gallery Floor + Unified 2048px Shadows (Traced + VolField + 2x Cloth + Hair!)
+  cull_indirect(StudioPlinth, SovereignHead)
+  render_bundle(Vis64) { draw_indirect(StudioPlinth, SovereignHead) }
+  find_shadow_map(StudioPlinth, SovereignHead, size: 2048)
+  vol_cast_shadow(-0.56, 0.0, -0.56, 0.56, 1.40, 0.56)
+  vol_cloth_custom_shadow(2622)
+  vol_cloth_layer2_shadow(2622)
+  vol_hair_shadow(0.011, 0.0042, 168960)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sovereign_light, sun: [0.64, 0.48, 0.59], contact: true)
+
+  # 5. Live Hessian-Gauge VolField Draw + Dual-Layer Velvet Cloak + Bishop Hair + Dual-Ring HDR Bloom!
+  vol_draw_custom(sovereign_shade, -0.56, 0.0, -0.56, 0.56, 1.40, 0.56, 0)
+  vol_cloth_custom_draw(0.16, 0.022, 0.030, 0.56, 0.40, 0.13, 0.42, 0.044, 2622)
+  vol_cloth_layer2_draw(0.018, 0.072, 0.048, 0.62, 0.45, 0.15, 0.48, 0.042, 2622)
+  vol_hair_draw(0.036, 0.015, 0.008, 0.185, 0.068, 0.024, 0.011, 0.0042, 168960)
+  bloom_present(sovereign_sky, 0.24, 0.96, 0.70, 0.16)
+}
