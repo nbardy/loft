@@ -1,0 +1,79 @@
+# Frontier Showcase 1B — Pure Unsculpted `.loft` `f_base` Baseline (`sculpt_weight = 0.0`) for Exact Side-by-Side Comparison!
+
+use stdlib::sdf::solid::{sphere, ellipsoid, round_box, smin}
+use stdlib::sdf::sculpt::{tapered_ellipsoid}
+use stdlib::materials::bsdf::{ggx_bump, emit_lobe}
+use stdlib::noise::pattern::{stone_bump}
+use stdlib::lighting::lookdev::{lookdev_shade}
+use stdlib::field::field::{vol_build, vol_cast_shadow, vol_draw_scene}
+use stdlib::post::bloom::{bloom_present}
+
+fn monolith_base(p: p3@World) -> f {
+  let body = tapered_ellipsoid(p - [0.0, 0.64, 0.0]@World, [0.42, 0.56, 0.36], [0.24, 0.56, 0.22], -0.52, 0.52)
+  let base_plinth = round_box(p - [0.0, 0.14, 0.0]@World, [0.46, 0.14, 0.42], 0.04)
+  let crown = ellipsoid(p - [0.0, 1.14, 0.0]@World, [0.22, 0.16, 0.20])
+  smin(smin(body, base_plinth, 0.08), crown, 0.06)
+}
+
+fn twilight_sky(d: rgb, sun: rgb) -> rgb {
+  let h = clamp(d.y, -0.35, 1.0)
+  let bot = [0.022, 0.028, 0.044]
+  let mid = [0.052, 0.068, 0.105]
+  let top = [0.016, 0.026, 0.056]
+  let g = mix(bot, mix(mid, top, smoothstep(0.05, 0.72, h)), smoothstep(-0.20, 0.12, h))
+  let sun_halo = pow(max(dot(d, sun), 1e-5), 14.0) * [0.24, 0.16, 0.09]
+  let hu = (h - 0.02) / 0.18
+  let rim_haze = exp(-(hu * hu)) * [0.048, 0.042, 0.055]
+  g + sun_halo + rim_haze
+}
+
+fn floor_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  lookdev_shade(
+    b, n, v, sun, shadow, ao,
+    [2.35, 1.98, 1.52],
+    [0.26, 0.38, 0.58],
+    normalize([-0.65, 0.18, 0.55]),
+    [0.36, 0.22, 0.14],
+    [0.45, 0.22, 0.10],
+    0.08,
+    0.10,
+  )
+}
+
+kind SanctuaryFloor @World (at: p3@World) {
+  shape(q, n) {
+    let sb = stone_bump(q, n, 2.4, 0.018)
+    let r = length([q.x - at.x, q.z - at.z])
+    let ru = (r - 0.86) / 0.024
+    let rune_ring = exp(-(ru * ru)) * smoothstep(-0.04, 0.01, q.y - at.y)
+    let stone_col = mix([0.06, 0.065, 0.075], [0.13, 0.125, 0.12], sb.w)
+    let mat = ggx_bump(stone_col, 0.52, 0.04, sb.xyz) + emit_lobe([3.6, 1.75, 0.36] * rune_ring)
+    let disc = round_box(q - (at + [0.0, -0.06, 0.0]), [1.80, 0.05, 1.80], 0.015)
+    let bound = sphere(q - at, 2.15)
+    max(disc, bound) with mat
+  }
+}
+
+build {
+  emit SanctuaryFloor(at: [0.0, 0.0, 0.0]@World)
+}
+
+schedule Main {
+  orbit(
+    at: [0.0, 0.66, 0.0]@World,
+    radius: 2.35m,
+    height: 0.42m,
+    period: 360s,
+    fov: 36deg,
+  )
+  # Pure unsculpted f_base (`sculpt_weight = 0.0`)!
+  vol_build(monolith_base, -0.75, 0.0, -0.75, 0.75, 1.50, 0.75, 0.0, 0)
+  cull_indirect(SanctuaryFloor)
+  render_bundle(Vis64) { draw_indirect(SanctuaryFloor) }
+  find_shadow_map(SanctuaryFloor, size: 2048)
+  vol_cast_shadow(-0.75, 0.0, -0.75, 0.75, 1.50, 0.75)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: floor_light, sun: [0.64, 0.62, 0.46], contact: true)
+  vol_draw_scene(-0.75, 0.0, -0.75, 0.75, 1.50, 0.75, 99)
+  bloom_present(twilight_sky, 0.32, 0.88, 0.70, 0.14)
+}

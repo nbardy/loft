@@ -1,0 +1,51 @@
+# Frontier Showcase 2 — Side-by-Side Proof: Naive World-Up Frame (LEFT) vs. Parallel-Transported Bishop Frame (RIGHT)!
+# Both 3-strand looping figure-8 braids cross |t.y| > 0.95 twice:
+#   LEFT  (`use_bishop = 0`): Naive ref_up SNAPS 90 degrees into jagged bowtie kinks!
+#   RIGHT (`use_bishop = 1`): True Parallel-Transport Bishop Connection R(t_{j-1} -> t_j) flows like seamless silk!
+
+use stdlib::sdf::solid::{sphere, round_box}
+use stdlib::materials::bsdf::{ggx}
+use stdlib::lighting::lookdev::{lookdev_shade}
+use stdlib::field::field::{vol_fiber_compare}
+use stdlib::post::bloom::{bloom_present}
+
+fn studio_sky(d: rgb, sun: rgb) -> rgb {
+  let h = clamp(d.y, -0.35, 1.0)
+  let bot = [0.018, 0.022, 0.032]
+  let top = [0.032, 0.042, 0.062]
+  mix(bot, top, smoothstep(-0.2, 0.7, h))
+}
+
+fn stage_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  lookdev_shade(b, n, v, sun, shadow, ao, [2.2, 1.9, 1.55], [0.25, 0.36, 0.54], normalize([-0.6, 0.2, 0.6]), [0.28, 0.18, 0.12], [0.2, 0.1, 0.05], 0.0, 0.08)
+}
+
+kind StageFloor @World (at: p3@World) {
+  shape(q, n) {
+    let disc = round_box(q - (at + [0.0, -0.04, 0.0]), [1.60, 0.04, 1.60], 0.012)
+    let bound = sphere(q - at, 1.90)
+    max(disc, bound) with ggx([0.075, 0.082, 0.095], 0.58, 0.02)
+  }
+}
+
+build {
+  emit StageFloor(at: [0.0, 0.0, 0.0]@World)
+}
+
+schedule Main {
+  orbit(
+    at: [0.0, 0.72, 0.0]@World,
+    radius: 1.95m,
+    height: 0.18m,
+    period: 60s,
+    fov: 38deg,
+  )
+  cull_indirect(StageFloor)
+  render_bundle(Vis64) { draw_indirect(StageFloor) }
+  find_shadow_map(StageFloor, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: stage_light, sun: [0.58, 0.68, 0.45], contact: true)
+  # LEFT: Naive `ref_up` (gimbal-flip kink!) | RIGHT: Parallel-Transported Bishop Frame (zero twist!)
+  vol_fiber_compare(0.38)
+  bloom_present(studio_sky, 0.22, 0.95, 0.55, 0.14)
+}

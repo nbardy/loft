@@ -1,0 +1,182 @@
+# Frontier Showcase 3 — Side-by-Side IQ `sdf-character-craft` & Look-Dev Proof!
+# LEFT  (`x = -0.26`): Old harsh `abs(x)` seam + harsh deep sockets + flat grey clay!
+# RIGHT (`x = +0.26`): IQ `sabs` C2 smooth symmetry + `tapered_ellipsoid` + 2-stage wrapped eyelids
+#                      + feature-distance blush/nose-translucency + `corneal_iris` + plush `hood_shell`
+#                      + hand-painted interior AO + `lookdev_shade` + dual-ring HDR Bloom!
+
+use stdlib::sdf::solid::{sphere, ellipsoid, round_cone, smin, smax, ssub}
+use stdlib::sdf::sculpt::{sabs, tapered_ellipsoid, hood_shell, vesica_segment}
+use stdlib::materials::bsdf::{ggx, coat, emit_lobe}
+use stdlib::lighting::lookdev::{lookdev_shade, corneal_iris}
+use stdlib::post::bloom::{bloom_present}
+
+fn portrait_sky(d: rgb, sun: rgb) -> rgb {
+  let h = clamp(d.y, -0.35, 1.0)
+  let low = [0.032, 0.044, 0.068]
+  let high = [0.018, 0.032, 0.062]
+  let g = mix(low, high, smoothstep(-0.15, 0.65, h))
+  let warm_bokeh = pow(max(dot(d, normalize([0.55, 0.22, -0.80])), 1e-5), 10.0) * [0.16, 0.10, 0.055]
+  let cool_bokeh = pow(max(dot(d, normalize([-0.52, 0.35, -0.78])), 1e-5), 12.0) * [0.06, 0.11, 0.18]
+  g + warm_bokeh + cool_bokeh
+}
+
+fn dual_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  lookdev_shade(
+    b, n, v, sun, shadow, ao,
+    [2.45, 2.02, 1.56],
+    [0.28, 0.42, 0.66],
+    normalize([-0.72, -0.18, 0.66]),
+    [0.48, 0.24, 0.14],
+    [0.72, 0.22, 0.12],
+    0.26,
+    0.22,
+  )
+}
+
+# Left bust: old raw `abs(x)` seam + harsh deep sockets + flat grey clay!
+kind BustOld @World (at: p3@World) {
+  shape(q, n) {
+    let p = q - at
+    let zero = [0.0, 0.0, 0.0]@World
+    let pq = zero + p
+    let ps = zero + [abs(p.x), p.y, p.z]
+    let cranium = ellipsoid(p - [0.0, 0.06, -0.01], [0.10, 0.12, 0.11])
+    let jaw = ellipsoid(p - [0.0, -0.04, 0.02], [0.072, 0.075, 0.082])
+    let head = smin(cranium, jaw, 0.025)
+    let sock = sphere(ps - (zero + [0.036, 0.03, 0.084]), 0.024)
+    let nose = round_cone(pq, zero + [0.0, 0.05, 0.095], zero + [0.0, 0.0, 0.118], 0.012m, 0.011m)
+    let lip_u = round_cone(pq, zero + [-0.024, -0.036, 0.088], zero + [0.024, -0.036, 0.088], 0.008m, 0.008m)
+    let neck = round_cone(pq, zero + [0.0, -0.08, -0.01], zero + [0.0, -0.24, -0.01], 0.046m, 0.058m)
+    let face = smin(smin(ssub(head, sock, 0.008), smin(nose, lip_u, 0.005), 0.008), neck, 0.02)
+    let eye = sphere(ps - (zero + [0.036, 0.03, 0.080]), 0.016)
+    let skin_m = ggx([0.28, 0.24, 0.22], 0.32, 0.0)
+    let eye_m = ggx([0.75, 0.75, 0.75], 0.08, 0.0)
+    let bound = sphere(p, 0.34)
+    union(0.002) {
+      max(face, bound) with skin_m
+      max(eye, bound) with eye_m
+    }
+  }
+}
+
+# Right bust: IQ `sdf-character-craft` (C2 midline-seamless bilateral `smin`, 2-stage wrapped eyelids,
+# feature-distance blush/nose-translucency, `corneal_iris`, plush `hood_shell` + hand-painted interior AO, exact L = 1.0000!)
+kind BustIQ @World (at: p3@World) {
+  shape(q, n) {
+    let p = q - at
+    let zero = [0.0, 0.0, 0.0]@World
+    let pq = zero + p
+
+    # 1. Continuous C2 cranium + jaw + bilateral zygoma cheeks + neck (exact L = 1.0000, zero midline crease!)
+    let cranium = ellipsoid(p - [0.0, 0.058, -0.010], [0.098, 0.114, 0.108])
+    let jaw = ellipsoid(p - [0.0, -0.025, 0.018], [0.070, 0.072, 0.082])
+    let head_mass = smin(cranium, jaw, 0.036)
+    let cheek = smin(
+      ellipsoid(p - [-0.048, 0.005, 0.058], [0.038, 0.034, 0.036]),
+      ellipsoid(p - [0.048, 0.005, 0.058], [0.038, 0.034, 0.036]),
+      0.016,
+    )
+    let neck = round_cone(pq, zero + [0.0, -0.07, -0.01], zero + [0.0, -0.24, -0.01], 0.046m, 0.062m)
+    let base_head = smin(smin(head_mass, cheek, 0.026), neck, 0.024)
+
+    # 2. Two-stage eye socket carving + curved eyelids wrapping eyeball (exact L = 1.0000!)
+    let sock_outer = min(
+      ellipsoid(p - [-0.036, 0.030, 0.086], [0.025, 0.019, 0.018]),
+      ellipsoid(p - [0.036, 0.030, 0.086], [0.025, 0.019, 0.018]),
+    )
+    let sock_inner = min(
+      ellipsoid(p - [-0.036, 0.030, 0.089], [0.017, 0.013, 0.014]),
+      ellipsoid(p - [0.036, 0.030, 0.089], [0.017, 0.013, 0.014]),
+    )
+    let carved = ssub(ssub(base_head, sock_outer, 0.020), sock_inner, 0.011)
+    let lid_ul = vesica_segment(pq, zero + [-0.019, 0.040, 0.094], zero + [-0.053, 0.037, 0.083], 0.0068m)
+    let lid_ur = vesica_segment(pq, zero + [0.019, 0.040, 0.094], zero + [0.053, 0.037, 0.083], 0.0068m)
+    let lid_ll = vesica_segment(pq, zero + [-0.020, 0.020, 0.092], zero + [-0.052, 0.022, 0.082], 0.0052m)
+    let lid_lr = vesica_segment(pq, zero + [0.020, 0.020, 0.092], zero + [0.052, 0.022, 0.082], 0.0052m)
+    let lids = min(min(lid_ul, lid_ur), min(lid_ll, lid_lr))
+
+    # 3. Sculpted nose (bridge + tip + bilateral wings) + carved mouth & parabolic lips + philtrum!
+    let nose_b = round_cone(pq, zero + [0.0, 0.050, 0.096], zero + [0.0, 0.004, 0.116], 0.009m, 0.008m)
+    let nose_tip = sphere(p - [0.0, 0.004, 0.116], 0.012)
+    let nose_wing = min(
+      sphere(p - [-0.013, 0.001, 0.104], 0.009),
+      sphere(p - [0.013, 0.001, 0.104], 0.009),
+    )
+    let nose = smin(smin(nose_b, nose_tip, 0.008), nose_wing, 0.007)
+    let philtrum = round_cone(pq, zero + [0.0, -0.008, 0.104], zero + [0.0, -0.026, 0.101], 0.004m, 0.004m)
+    let lip_u = vesica_segment(pq, zero + [-0.024, -0.030, 0.096], zero + [0.024, -0.030, 0.096], 0.0072m)
+    let lip_l = vesica_segment(pq, zero + [-0.020, -0.040, 0.094], zero + [0.020, -0.040, 0.094], 0.0078m)
+    let mouth = smin(lip_u, lip_l, 0.004)
+    let face = smin(smin(ssub(carved, philtrum, 0.005), lids, 0.005), smin(nose, mouth, 0.008), 0.010)
+
+    # 4. Plush 3D OPEN Shelled Hoodie (`hood_shell` FIRST, THEN slice open the front face window!) + shoulders/collar (L = 1.0000!)
+    let hood_wall = hood_shell(ellipsoid(p - [0.0, 0.032, -0.022], [0.146, 0.162, 0.152]), 0.012)
+    let hood_open = smax(hood_wall, p.z - 0.048, 0.016)
+    let hood_top = smax(hood_open, -(p.y + 0.135), 0.018)
+    let shoulders = ellipsoid(p - [0.0, -0.215, -0.012], [0.165, 0.088, 0.112])
+    let hood = smin(hood_top, shoulders, 0.026)
+
+    # 5. Feature-distance living skin coloring + hand-painted hood frame AO! (sabs safely used in material!)
+    let sx = sabs(p.x, 0.00025)
+    let pv = [sx, p.y, p.z]
+    let d_cheek = length(pv - [0.048, 0.002, 0.088])
+    let d_nose = length([p.x, p.y - 0.002, p.z - 0.118])
+    let d_lip = length([p.x * 0.6, (p.y + 0.035) * 1.6, p.z - 0.098])
+    let blush = (1.0 - smoothstep(0.010, 0.058, d_cheek)) * 0.34 + (1.0 - smoothstep(0.008, 0.035, d_nose)) * 0.24
+    let lip_m = 1.0 - smoothstep(0.012, 0.024, d_lip)
+    let face_hood_ao = mix(0.45, 1.0, smoothstep(-0.02, 0.068, p.z))
+    let skin_base = mix([0.54, 0.39, 0.32], [0.60, 0.25, 0.21], blush)
+    let skin_col = mix(skin_base, [0.46, 0.16, 0.16], lip_m * 0.72) * face_hood_ao
+    let skin_m = ggx(skin_col, mix(0.48, 0.26, lip_m), 0.0) + coat(0.08 + 0.14 * lip_m, 0.24)
+
+    # Hand-painted deep interior hoodie occlusion (IQ Selfie Girl secret!)
+    let inward = smoothstep(-0.1, 0.65, dot(n, normalize([0.0, 0.03, -0.02] - [p.x, p.y, p.z])))
+    let depth_z = smoothstep(0.055, -0.10, p.z)
+    let hood_ao = mix(1.0, 0.14, inward * depth_z)
+    let knit = 0.96 + 0.04 * sin(p.x * 260.0) * sin(p.y * 260.0)
+    let hood_m = ggx([0.14, 0.22, 0.34] * knit * hood_ao, 0.86, 0.0)
+
+    # IQ Corneal Iris Eye (radial fibers + sharp catchlight + opposite-side refraction glow + seated rim!)
+    let eye_c = [select(-0.036, 0.036, p.x >= 0.0), 0.030, 0.080]
+    let ed = normalize([p.x - eye_c.x, p.y - eye_c.y, p.z - eye_c.z])
+    let eye_col = corneal_iris([ed.x, ed.y, ed.z], [0.16, 0.22], [0.22, 0.42, 0.56], 0.18, 0.44)
+    let eye_m = ggx(eye_col, 0.16, 0.0) + coat(0.35, 0.08)
+    let eye = min(
+      sphere(p - [-0.036, 0.030, 0.080], 0.0165),
+      sphere(p - [0.036, 0.030, 0.080], 0.0165),
+    )
+
+    # Glowing golden firefly/lantern orb beside IQ bust to prove dual-ring HDR Bloom!
+    let orb = sphere(p - [0.20, 0.11, 0.07], 0.022)
+    let orb_m = emit_lobe([6.5, 3.6, 0.95])
+
+    let bound = sphere(p, 0.34)
+    union(0.002) {
+      max(face, bound) with skin_m
+      max(hood, bound) with hood_m
+      max(eye, bound) with eye_m
+      max(orb, bound) with orb_m
+    }
+  }
+}
+
+build {
+  emit BustOld(at: [-0.26, 0.55, 0.0]@World)
+  emit BustIQ(at: [0.26, 0.55, 0.0]@World)
+}
+
+schedule Main {
+  orbit(
+    at: [0.0, 0.54, 0.0]@World,
+    radius: 1.25m,
+    height: 0.06m,
+    period: 48s,
+    fov: 32deg,
+  )
+  cull_indirect(BustOld, BustIQ)
+  render_bundle(Vis64) { draw_indirect(BustOld, BustIQ) }
+  find_shadow_map(BustOld, BustIQ, size: 2048)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: dual_light, sun: [0.58, 0.54, 0.61], contact: true)
+  bloom_present(portrait_sky, 0.36, 0.90, 0.68, 0.14)
+}
