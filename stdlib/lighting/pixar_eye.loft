@@ -1,0 +1,64 @@
+# Real-Time Pixar 2-Layer Eye Anatomy (Parallax Cornea + Recessed Concave Iris + Opposite Caustic
+# + Upper-Lid Cast Shadow + Soft Pink Inner Caruncle + Wet Cornea Clearcoat + Twin Studio Catchlights).
+
+use stdlib::materials::bsdf::{ggx, coat, emit_lobe}
+
+# Real-time 2-layer Pixar eye BSDF (exact L = 1.0000 friendly — call in material branch on eyeball!).
+# `ed`: normalized eye-local direction (`+Z` forward out of pupil).
+# `eye_sign`: `-1.0` for left eye (`p.x < 0`), `+1.0` for right eye (`p.x > 0`), so caruncle sits on inner nose corner.
+# `lid_shadow_y`: vertical eye-local threshold where upper eyelid shadow begins (e.g. `0.26`).
+# context Real-time 2-layer Pixar eye BSDF with refracted iris depth, limbal ring, caustic glow, lid shadow & wet cornea.
+pub fn pixar_eye_bsdf(
+  ed: rgb,
+  iris_col: rgb,
+  collarette_col: rgb,
+  pupil_r: f,
+  iris_r: f,
+  lid_shadow_y: f,
+  eye_sign: f,
+  hl_dir: v2,
+) -> Bsdf {
+  let r0 = length([ed.x, ed.y])
+  # 1. Corneal refraction parallax: pull iris plane inward so it reads recessed behind the wet cornea dome!
+  let dome_mask = 1.0 - smoothstep(0.0, iris_r * 1.15, r0)
+  let p_xy = [ed.x, ed.y] * (1.0 - 0.16 * dome_mask)
+  let r = length(p_xy)
+  let ang = atan2(p_xy.y, p_xy.x)
+
+  # 2. Rich multi-scale radial iris stroma fibers + golden inner collarette + deep limbal ring
+  let f1 = 0.5 + 0.5 * sin(ang * 26.0 + sin(ang * 7.0) * 1.8 + r * 16.0)
+  let f2 = 0.5 + 0.5 * sin(ang * 54.0 - sin(ang * 11.0) * 1.4 + r * 28.0)
+  let fibers = 0.62 + 0.30 * f1 + 0.22 * f2
+  let is_pupil = 1.0 - smoothstep(pupil_r * 0.84, pupil_r * 1.12, r)
+  let is_iris = 1.0 - smoothstep(iris_r * 0.88, iris_r * 1.05, r)
+  let col_ring = (1.0 - smoothstep(pupil_r * 1.05, iris_r * 0.68, r)) * (1.0 - is_pupil)
+  let limbal = smoothstep(iris_r * 0.72, iris_r * 1.02, r)
+
+  # 3. Corneal caustic crescent on side of recessed concave iris diagonally OPPOSITE key highlight!
+  let hl = normalize([hl_dir.x, hl_dir.y])
+  let e_dir = p_xy / max(r, 1e-4)
+  let opp = smoothstep(-0.18, 0.88, dot(e_dir, [-hl.x, -hl.y]))
+  let radial_caustic = smoothstep(pupil_r * 0.95, iris_r * 0.78, r) * (1.0 - limbal * 0.7)
+  let iris_base = mix(iris_col, collarette_col, col_ring * 0.55)
+  let iris_lit = iris_base * fibers * (0.58 + 1.15 * opp * radial_caustic)
+  let iris_final = mix(iris_lit, iris_col * 0.10, limbal * 0.88)
+
+  # 4. Warm seated ivory sclera + subtle rose-pink inner caruncle corner + orbital rim darkening
+  let inner_x = -ed.x * eye_sign
+  let caruncle = smoothstep(0.46, 0.86, inner_x) * (1.0 - smoothstep(0.18, 0.58, abs(ed.y)))
+  let sclera_rim = mix(0.46, 1.0, smoothstep(0.98, 0.54, r0))
+  let sclera = mix([0.84, 0.81, 0.78], [0.68, 0.34, 0.32], caruncle * 0.62) * sclera_rim
+
+  # 5. Upper-eyelid soft cast shadow crescent across top ~28% of iris/sclera (kills dead bug-eyed stare!)
+  let lid_sh = mix(0.26, 1.0, smoothstep(lid_shadow_y + 0.28, lid_shadow_y - 0.16, ed.y))
+  let base_eye = mix(sclera, mix(iris_final, [0.006, 0.007, 0.010], is_pupil), is_iris) * lid_sh
+
+  # 6. Crisp twin studio catchlights on the outer wet cornea dome (primary window + tiny opposite bounce dot)
+  let d_hl1 = length([ed.x - hl_dir.x, ed.y - hl_dir.y])
+  let catch1 = 1.0 - smoothstep(0.052, 0.078, d_hl1)
+  let d_hl2 = length([ed.x + hl_dir.x * 0.78, ed.y + hl_dir.y * 0.65])
+  let catch2 = (1.0 - smoothstep(0.026, 0.042, d_hl2)) * 0.45
+  let sparkle = (catch1 + catch2) * smoothstep(0.0, 0.25, ed.z) * mix(0.45, 1.0, lid_sh)
+
+  ggx(base_eye, 0.22, 0.0) + coat(0.95, 0.032) + emit_lobe([1.95, 1.92, 1.86] * sparkle)
+}

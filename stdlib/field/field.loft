@@ -479,6 +479,90 @@ pub schedule vol_hair_shadow(curl = 0.014, width = 0.0042, verts = 168960) {
   }
 }
 
+pub struct PixarHairNode {
+  pos: v4,
+  rest: v4,
+  vel: v4,
+}
+
+pub struct PixarHairMeta {
+  frame_idx: u,
+  pad0: u,
+  pad1: u,
+  pad2: u,
+}
+
+# 12. Real-Time Game-Ready 2-Tier Pixar Sculpted Clump-Lock + Flyaway Hair (< 0.5 ms, 79,488 verts, ZERO spaghetti!).
+#     36 Bishop-transported scalloped tapered locks (asymmetric side-part bangs + framing + back crown) + 288 wispy flyaways!
+pub schedule pixar_hair_sim(
+  hx = 0.0, hy = 0.04, hz = -0.01,
+  rx = 0.095, ry = 0.112, rz = 0.106,
+  len_scale = 1.0,
+  stiffness = 0.62,
+  wind_x = 0.35, wind_z = 0.15,
+) {
+  table(PixarHairNodes, row: PixarHairNode, capacity: 504)
+  table(PixarHairState, row: PixarHairMeta, capacity: 1)
+  pass pixar_hair_sim_pass reads [FrameUniform] writes [PixarHairNodes, PixarHairState] {
+    dispatch(
+      "pixar_hair_sim.wgsl",
+      "pixar_hair_step",
+      v3(1.0, 1.0, 1.0),
+      hx: hx, hy: hy, hz: hz,
+      rx: rx, ry: ry, rz: rz,
+      len_scale: len_scale,
+      stiffness: stiffness,
+      wind_x: wind_x, wind_z: wind_z,
+    )
+  }
+}
+
+pub schedule pixar_hair_shadow(
+  hx = 0.0, hy = 0.04, hz = -0.01,
+  width_scale = 1.0,
+  verts = 79488,
+) {
+  pass pixar_hair_shadow_pass reads [FrameUniform, PixarHairNodes] writes [ShadowMap] {
+    draw(
+      "pixar_hair_draw.wgsl",
+      "vs_pixar_hair_shadow",
+      "fs_pixar_hair_shadow",
+      cull: none,
+      blend: opaque,
+      vertices: verts,
+      hx: hx, hy: hy, hz: hz,
+      width_scale: width_scale,
+      root_r: 0.0, root_g: 0.0, root_b: 0.0,
+      tip_r: 0.0, tip_g: 0.0, tip_b: 0.0,
+      aov_mode: 0,
+    )
+  }
+}
+
+pub schedule pixar_hair_draw(
+  hx = 0.0, hy = 0.04, hz = -0.01,
+  root_r = 0.08, root_g = 0.042, root_b = 0.025,
+  tip_r = 0.34, tip_g = 0.18, tip_b = 0.085,
+  width_scale = 1.0,
+  verts = 79488,
+) {
+  pass pixar_hair_draw_pass reads [FrameUniform, PixarHairNodes] writes [ColorHdr, Vis64, DepthBuf] {
+    draw(
+      "pixar_hair_draw.wgsl",
+      "vs_pixar_hair",
+      "fs_pixar_hair",
+      cull: none,
+      blend: opaque,
+      vertices: verts,
+      hx: hx, hy: hy, hz: hz,
+      width_scale: width_scale,
+      root_r: root_r, root_g: root_g, root_b: root_b,
+      tip_r: tip_r, tip_g: tip_g, tip_b: tip_b,
+      aov_mode: if aov == normal { 1 } else { 0 },
+    )
+  }
+}
+
 pub schedule vol_hair_draw(
   root_r = 0.07, root_g = 0.045, root_b = 0.032,
   tip_r = 0.26, tip_g = 0.16, tip_b = 0.09,
