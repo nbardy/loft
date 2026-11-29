@@ -72,6 +72,7 @@ pub struct Session {
     compiled: HashMap<CompileKey, Arc<CompiledEntry>>,
     gpu: Option<Gpu>,
     loaded: HashMap<LoadKey, Arc<Loaded>>,
+    table_uploads: HashMap<(PathBuf, String), Vec<u8>>,
     pub outcomes: Vec<StepOutcome>,
 }
 
@@ -110,6 +111,7 @@ impl Session {
             compiled: HashMap::new(),
             gpu: None,
             loaded: HashMap::new(),
+            table_uploads: HashMap::new(),
             outcomes: Vec::new(),
         })
     }
@@ -123,6 +125,36 @@ impl Session {
         self.graphs.remove(scene);
         self.compiled.retain(|k, _| k.scene != scene);
         self.loaded.retain(|k, _| k.compile.scene != scene);
+        self.table_uploads.retain(|(s, _), _| s != scene);
+    }
+
+    pub fn write_table_all(&mut self, scene: &Path, table: &str, offset: u64, bytes: &[u8]) -> Result<usize, String> {
+        let off = usize::try_from(offset).map_err(|_| "table offset overflow")?;
+        let key = (scene.to_path_buf(), table.to_owned());
+        let cached = self.table_uploads.entry(key).or_default();
+        if off == 0 && bytes.len() >= cached.len() {
+            cached.clear();
+            cached.extend_from_slice(bytes);
+        } else {
+            let end = off.checked_add(bytes.len()).ok_or("table end overflow")?;
+            if cached.len() < end { cached.resize(end, 0); }
+            cached[off..end].copy_from_slice(bytes);
+        }
+        let mut count = 0usize;
+        for (lk, loaded) in &self.loaded {
+            if lk.compile.scene == scene {
+                loaded.write_table(table, offset, bytes)?;
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
+    pub fn table_names(&self, scene: &Path) -> Vec<String> {
+        self.loaded.iter()
+            .find(|(lk, _)| lk.compile.scene == scene)
+            .map(|(_, l)| l.table_names())
+            .unwrap_or_default()
     }
 
     pub fn graph(&mut self, scene: &Path) -> Result<&Graph, String> {
@@ -176,6 +208,11 @@ impl Session {
         }
         let gpu = self.gpu()?;
         let loaded = Arc::new(Loaded::with_aov(gpu, &entry.program, size, None, aov)?);
+        for ((s, tname), data) in &self.table_uploads {
+            if s == scene {
+                let _ = loaded.write_table(tname, 0, data);
+            }
+        }
         self.loaded.insert(lkey, Arc::clone(&loaded));
         Ok((entry, loaded))
     }

@@ -8,6 +8,7 @@ struct VolCell {
 }
 
 @group(1) @binding(0) var<storage, read> VolField: array<VolCell>;
+@group(1) @binding(1) var<storage, read> VolBase: array<VolCell>;
 
 const VOL_N: u32 = 96u;
 const VOL_NF: f32 = 96.0;
@@ -39,6 +40,27 @@ fn vc_sample(p: vec3<f32>) -> f32 {
   let x10 = mix(vc_cell(i0.x, i0.y + 1, i0.z), vc_cell(i0.x + 1, i0.y + 1, i0.z), f.x);
   let x01 = mix(vc_cell(i0.x, i0.y, i0.z + 1), vc_cell(i0.x + 1, i0.y, i0.z + 1), f.x);
   let x11 = mix(vc_cell(i0.x, i0.y + 1, i0.z + 1), vc_cell(i0.x + 1, i0.y + 1, i0.z + 1), f.x);
+  return mix(mix(x00, x10, f.y), mix(x01, x11, f.y), f.z);
+}
+
+fn vc_base_cell(ix: i32, iy: i32, iz: i32) -> f32 {
+  let cx = u32(clamp(ix, 0, i32(VOL_N) - 1));
+  let cy = u32(clamp(iy, 0, i32(VOL_N) - 1));
+  let cz = u32(clamp(iz, 0, i32(VOL_N) - 1));
+  return VolBase[cx + cy * VOL_N + cz * VOL_N * VOL_N].d;
+}
+
+fn vc_sample_base(p: vec3<f32>) -> f32 {
+  let bmin = vc_bmin();
+  let bmax = vc_bmax();
+  let uvw = (p - bmin) / max(bmax - bmin, vec3<f32>(1e-5));
+  let g = uvw * VOL_NF - vec3<f32>(0.5);
+  let i0 = vec3<i32>(floor(g));
+  let f = fract(g);
+  let x00 = mix(vc_base_cell(i0.x, i0.y, i0.z), vc_base_cell(i0.x + 1, i0.y, i0.z), f.x);
+  let x10 = mix(vc_base_cell(i0.x, i0.y + 1, i0.z), vc_base_cell(i0.x + 1, i0.y + 1, i0.z), f.x);
+  let x01 = mix(vc_base_cell(i0.x, i0.y, i0.z + 1), vc_base_cell(i0.x + 1, i0.y, i0.z + 1), f.x);
+  let x11 = mix(vc_base_cell(i0.x, i0.y + 1, i0.z + 1), vc_base_cell(i0.x + 1, i0.y + 1, i0.z + 1), f.x);
   return mix(mix(x00, x10, f.y), mix(x01, x11, f.y), f.z);
 }
 
@@ -302,6 +324,19 @@ fn fs_vol_custom(in: VolCustomVert) -> VolCustomFragOut {
     let base = mix(vec3<f32>(0.14, 0.16, 0.20), vec3<f32>(0.10, 0.82, 0.42), smoothstep(0.08, 0.68, so.cavity))
              + vec3<f32>(0.95, 0.48, 0.10) * smoothstep(0.45, 0.95, so.thickness) * 0.75;
     col = base * (0.40 + 0.60 * (max(dot(so.n, sun), 0.0) * 0.65 + 0.35 * ao));
+  } else if viz == 6u {
+    // Residual Delta Heatmap: amber = added clay (d_base > 0), cyan = carved away (d_base < 0), slate = untouched!
+    let d_base = vc_sample_base(hit_p);
+    let delta = clamp(d_base / max(vox * 4.5, 1e-4), -1.0, 1.0);
+    let neutral = vec3<f32>(0.34, 0.33, 0.32);
+    let base = select(
+      mix(neutral, vec3<f32>(0.10, 0.76, 0.96), smoothstep(0.04, 1.0, -delta)),
+      mix(neutral, vec3<f32>(0.98, 0.58, 0.12), smoothstep(0.04, 1.0, delta)),
+      delta >= 0.0,
+    );
+    let key = max(dot(so.n, sun), 0.0) * sh;
+    let sky = (0.5 + 0.5 * so.n.y) * ao;
+    col = base * (key * 1.15 + sky * 0.42 + 0.14);
   } else {
     let geom = vec4<f32>(so.mean_h, so.gauss_k, so.cavity, so.thickness);
     col = {{SHADE_FN}}(hit_p, so.n, view, sun, geom, so.d1, ao_sh);

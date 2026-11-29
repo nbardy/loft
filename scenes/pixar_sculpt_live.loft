@@ -1,0 +1,378 @@
+# Live Agent ZBrush Studio (`scenes/pixar_sculpt_live.loft`) — Best of Both Worlds!
+#   1. Live Analytical Pixar Base (`head_base_sdf`) baked into 96^3 `VolBase` (~3.8 mm voxels, sub-mm bisection!)
+#   2. Live Zero-Recompile ZBrush Residual Strokes (`Table<VolSculptOpRow>` uploaded via `loft-tools serve` `POST /table`)
+#      + Weickert Anisotropic Curvature Fairing (`vol_build_live`) + Click-to-3D Surface Picker (`POST /pick`)!
+#   3. O(1) Hessian-Gauge Pixar Subsurface Skin (`vol_draw_custom`: H/K/d1/Cavity/Thickness + live `head_viz` 0..5 + `vol_viz=6` Delta Heatmap!)
+#   4. Crisp Analytical `L = 1.0` 2-Layer Parallax Cornea Eyes (`pixar_eye_bsdf`), Winged Lashes, Brows, Scalp Mass & Knit Sweater!
+#   5. Real-Time 2-Tier Bishop Clump-Lock Pixar Hair (`pixar_hair_*`, < 0.5 ms)!
+
+use stdlib::sdf::solid::{sphere, ellipsoid, round_cone, smin, smax, ssub}
+use stdlib::sdf::sculpt::{sabs}
+use stdlib::materials::bsdf::{ggx}
+use stdlib::lighting::lookdev::{lookdev_shade}
+use stdlib::lighting::pixar_eye::{pixar_eye_bsdf}
+use stdlib::field::field::{vol_build_live, vol_cast_shadow, vol_draw_custom, pixar_hair_sim, pixar_hair_shadow, pixar_hair_draw}
+use stdlib::post::bloom::{bloom_present}
+
+# === Live Analytical Base Sliders (Still Editable AFTER ZBrush Sculpting!) ===
+param jaw_y: f = -0.028 in -0.055..-0.008
+param jaw_z: f = 0.014 in -0.010..0.042
+param chin_y: f = -0.067 in -0.095..-0.048
+param chin_z: f = 0.068 in 0.042..0.092
+
+param cheek_x: f = 0.039 in 0.026..0.060
+param cheek_y: f = 0.003 in -0.020..0.022
+param cheek_z: f = 0.062 in 0.038..0.082
+
+param brow_y: f = 0.047 in 0.030..0.066
+param brow_z: f = 0.084 in 0.064..0.106
+
+param eye_x: f = 0.0355 in 0.026..0.046
+param eye_y: f = 0.019 in 0.004..0.034
+param eye_z: f = 0.075 in 0.058..0.094
+param lid_open: f = 0.0102 in 0.004..0.016
+param lid_shadow_y: f = 0.20 in 0.00..0.55
+
+param nose_tip_y: f = -0.008 in -0.024..0.008
+param nose_tip_z: f = 0.113 in 0.094..0.132
+param nose_w: f = 0.0110 in 0.007..0.017
+
+param mouth_y: f = -0.034 in -0.054..-0.022
+param mouth_z: f = 0.089 in 0.070..0.108
+param mouth_w: f = 0.024 in 0.013..0.034
+param smile: f = 0.0085 in -0.004..0.014
+param neck_z: f = -0.016 in -0.035..0.005
+
+# Live inspection mode inside `head_skin_shade` (0=Beauty, 1=Clay, 2=Mean H, 3=Gauss K, 4=Darboux d1, 5=Cavity+Thick, 6=Residual Delta!)
+param head_viz: f = 0.0 in 0.0..6.0
+
+fn pixar_sky(d: rgb, sun: rgb) -> rgb {
+  let h = clamp(d.y, -0.35, 1.0)
+  let bot = [0.036, 0.044, 0.066]
+  let mid = [0.058, 0.074, 0.108]
+  let top = [0.024, 0.038, 0.072]
+  let g = mix(bot, mix(mid, top, smoothstep(0.0, 0.70, h)), smoothstep(-0.22, 0.14, h))
+  let b1 = pow(max(dot(d, normalize([0.48, 0.16, -0.86])), 1e-5), 14.0) * [0.22, 0.14, 0.075]
+  let b2 = pow(max(dot(d, normalize([-0.54, 0.30, -0.78])), 1e-5), 12.0) * [0.08, 0.14, 0.24]
+  let b3 = pow(max(dot(d, normalize([0.12, -0.18, -0.97])), 1e-5), 18.0) * [0.14, 0.09, 0.06]
+  g + b1 + b2 + b3
+}
+
+fn pixar_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  lookdev_shade(
+    b, n, v, sun, shadow, ao,
+    [2.50, 2.08, 1.66],
+    [0.34, 0.48, 0.74],
+    normalize([-0.72, -0.22, 0.65]),
+    [0.54, 0.28, 0.18],
+    [0.78, 0.26, 0.15],
+    0.24,
+    0.18,
+  )
+}
+
+# Analytical Pixar Base Head baked live into `VolBase` (sculpted non-destructively by `VolSculptOps`!)
+fn head_base_sdf(pq: p3@World) -> f {
+  let zero = [0.0, 0.0, 0.0]@World
+  let p = pq - zero
+
+  let cranium = ellipsoid(p - [0.0, 0.038, -0.014], [0.094, 0.098, 0.104])
+  let forehead = ellipsoid(p - [0.0, 0.050, 0.020], [0.080, 0.060, 0.076])
+  let jaw_core = ellipsoid(p - [0.0, jaw_y, jaw_z], [0.070, 0.058, 0.072])
+  let chin = ellipsoid(p - [0.0, chin_y, chin_z], [0.028, 0.020, 0.026])
+  let muzzle = ellipsoid(p - [0.0, mouth_y + 0.002, mouth_z - 0.034], [0.042, 0.028, 0.036])
+  let head_base = smin(
+    smin(smin(cranium, forehead, 0.032), jaw_core, 0.036),
+    smin(chin, muzzle, 0.026),
+    0.026,
+  )
+
+  let cheek = smin(
+    ellipsoid(p - [-cheek_x, cheek_y, cheek_z], [0.032, 0.026, 0.030]),
+    ellipsoid(p - [cheek_x, cheek_y, cheek_z], [0.032, 0.026, 0.030]),
+    0.020,
+  )
+  let brow_ridge = smin(
+    round_cone(pq, zero + [-0.016, brow_y + 0.002, brow_z + 0.002], zero + [-0.054, brow_y + 0.004, brow_z - 0.014], 0.009m, 0.007m),
+    round_cone(pq, zero + [0.016, brow_y + 0.002, brow_z + 0.002], zero + [0.054, brow_y + 0.004, brow_z - 0.014], 0.009m, 0.007m),
+    0.018,
+  )
+  let chin_dip = ellipsoid(p - [0.0, mouth_y - 0.018, mouth_z + 0.004], [0.018, 0.0055, 0.007])
+  let neck = round_cone(pq, zero + [0.0, -0.062, neck_z], zero + [0.0, -0.215, neck_z - 0.004], 0.038m, 0.045m)
+
+  let ear_l = ssub(
+    ellipsoid(p - [-0.091, 0.004, -0.018], [0.011, 0.026, 0.018]),
+    ellipsoid(p - [-0.101, 0.004, -0.015], [0.006, 0.013, 0.008]),
+    0.006,
+  )
+  let ear_r = ssub(
+    ellipsoid(p - [0.091, 0.004, -0.018], [0.011, 0.026, 0.018]),
+    ellipsoid(p - [0.101, 0.004, -0.015], [0.006, 0.013, 0.008]),
+    0.006,
+  )
+  let ears = min(ear_l, ear_r)
+  let head_sculpt = ssub(
+    smin(smin(smin(head_base, cheek, 0.030), brow_ridge, 0.022), smin(neck, ears, 0.010), 0.022),
+    chin_dip,
+    0.008,
+  )
+
+  # Orbital sockets + wrapped eyelids
+  let sock_l = ellipsoid(p - [-eye_x, eye_y + 0.002, eye_z + 0.011], [0.023, 0.019, 0.013])
+  let sock_r = ellipsoid(p - [eye_x, eye_y + 0.002, eye_z + 0.011], [0.023, 0.019, 0.013])
+  let head_carved = ssub(head_sculpt, min(sock_l, sock_r), 0.022)
+
+  let eye_r = 0.0195
+  let ulid_shell_l = abs(sphere(p - [-eye_x, eye_y, eye_z], eye_r + 0.0024)) - 0.0022
+  let ulid_shell_r = abs(sphere(p - [eye_x, eye_y, eye_z], eye_r + 0.0024)) - 0.0022
+  let llid_shell_l = abs(sphere(p - [-eye_x, eye_y, eye_z], eye_r + 0.0012)) - 0.0012
+  let llid_shell_r = abs(sphere(p - [eye_x, eye_y, eye_z], eye_r + 0.0012)) - 0.0012
+
+  let pl_l = p - [-eye_x, eye_y, eye_z]
+  let pl_r = p - [eye_x, eye_y, eye_z]
+  let ulid_l = smax(smax(ulid_shell_l, -(0.992 * pl_l.y + 0.125 * pl_l.x - lid_open), 0.0020), -pl_l.z - 0.003, 0.004)
+  let ulid_r = smax(smax(ulid_shell_r, -(0.992 * pl_r.y - 0.125 * pl_r.x - lid_open), 0.0020), -pl_r.z - 0.003, 0.004)
+  let llid_l = smax(smax(llid_shell_l, 0.996 * pl_l.y + 0.088 * pl_l.x + lid_open * 0.88, 0.0022), -pl_l.z - 0.003, 0.004)
+  let llid_r = smax(smax(llid_shell_r, 0.996 * pl_r.y - 0.088 * pl_r.x + lid_open * 0.88, 0.0022), -pl_r.z - 0.003, 0.004)
+  let lids = min(min(ulid_l, ulid_r), min(llid_l, llid_r))
+
+  # Delicate Pixar nose
+  let bridge = round_cone(pq, zero + [0.0, eye_y + 0.008, eye_z + 0.015], zero + [0.0, nose_tip_y + 0.003, nose_tip_z - 0.005], 0.0066m, 0.0060m)
+  let tip = sphere(p - [0.0, nose_tip_y, nose_tip_z], 0.0094)
+  let wing_l = ellipsoid(p - [-nose_w, nose_tip_y - 0.0025, nose_tip_z - 0.011], [0.0074, 0.0054, 0.0074])
+  let wing_r = ellipsoid(p - [nose_w, nose_tip_y - 0.0025, nose_tip_z - 0.011], [0.0074, 0.0054, 0.0074])
+  let nostril_l = sphere(p - [-nose_w * 0.68, nose_tip_y - 0.0082, nose_tip_z - 0.011], 0.0020)
+  let nostril_r = sphere(p - [nose_w * 0.68, nose_tip_y - 0.0082, nose_tip_z - 0.011], 0.0020)
+  let nose = ssub(smin(smin(bridge, tip, 0.008), min(wing_l, wing_r), 0.007), min(nostril_l, nostril_r), 0.0014)
+
+  # Cupid's bow lips + philtrum
+  let ulip_l = round_cone(pq, zero + [-0.0055, mouth_y + 0.0042, mouth_z + 0.006], zero + [-mouth_w, mouth_y + smile, mouth_z - 0.008], 0.0060m, 0.0030m)
+  let ulip_r = round_cone(pq, zero + [0.0055, mouth_y + 0.0042, mouth_z + 0.006], zero + [mouth_w, mouth_y + smile, mouth_z - 0.008], 0.0060m, 0.0030m)
+  let upper_lip = smin(ulip_l, ulip_r, 0.0045)
+  let llip_l = round_cone(pq, zero + [-0.004, mouth_y - 0.0045, mouth_z + 0.003], zero + [-mouth_w * 0.85, mouth_y + smile - 0.001, mouth_z - 0.008], 0.0068m, 0.0028m)
+  let llip_r = round_cone(pq, zero + [0.004, mouth_y - 0.0045, mouth_z + 0.003], zero + [mouth_w * 0.85, mouth_y + smile - 0.001, mouth_z - 0.008], 0.0068m, 0.0028m)
+  let lower_lip = smin(llip_l, llip_r, 0.006)
+  let philtrum = round_cone(pq, zero + [0.0, nose_tip_y - 0.011, mouth_z + 0.006], zero + [0.0, mouth_y + 0.010, mouth_z + 0.007], 0.0036m, 0.0036m)
+  let lips = smin(upper_lip, lower_lip, 0.0022)
+
+  smin(
+    smin(ssub(head_carved, philtrum, 0.0040), lids, 0.0055),
+    smin(nose, lips, 0.0075),
+    0.0070,
+  )
+}
+
+# Hessian-Gauge Pixar Subsurface Skin Shader (`vol_draw_custom`) with Live Inspection Overlay (`head_viz`)!
+fn head_skin_shade(p: rgb, n: rgb, v: rgb, sun: rgb, h_k_cav_th: v4, d1: rgb, ao_sh: v2) -> rgb {
+  let mean_h = h_k_cav_th.x
+  let gauss_k = h_k_cav_th.y
+  let cavity = h_k_cav_th.z
+  let thickness = h_k_cav_th.w
+  let ao = ao_sh.x
+  let sh = ao_sh.y
+
+  let nl_raw = dot(n, sun)
+  let key = max(nl_raw, 0.0) * sh
+  let sky = (0.5 + 0.5 * n.y) * ao
+
+  # Live inspection overlays (0 ms recompile via `"live": { "head_viz": 1..5 }`!)
+  if head_viz > 0.5 && head_viz < 1.5 {
+    let rim = pow(max(1.0 - max(dot(n, v), 0.0), 1e-5), 3.0) * ao
+    return [0.46, 0.43, 0.40] * (key * 1.45 + sky * 0.45 + rim * 0.25)
+  }
+  if head_viz >= 1.5 && head_viz < 2.5 {
+    let hs = clamp(mean_h * 0.055, -1.0, 1.0)
+    let c_pos = mix([0.20, 0.22, 0.26], [0.98, 0.72, 0.14], max(hs, 0.0))
+    let c_neg = mix([0.20, 0.22, 0.26], [0.08, 0.48, 0.96], max(-hs, 0.0))
+    let base = select(c_neg, c_pos, hs >= 0.0)
+    return base * (0.42 + 0.58 * (key * 0.75 + 0.25 * ao))
+  }
+  if head_viz >= 2.5 && head_viz < 3.5 {
+    let ks = clamp(gauss_k * 0.005, -1.0, 1.0)
+    let c_pos = mix([0.18, 0.20, 0.24], [0.96, 0.22, 0.68], max(ks, 0.0))
+    let c_neg = mix([0.18, 0.20, 0.24], [0.06, 0.86, 0.88], max(-ks, 0.0))
+    let base = select(c_neg, c_pos, ks >= 0.0)
+    return base * (0.42 + 0.58 * (key * 0.75 + 0.25 * ao))
+  }
+  if head_viz >= 3.5 && head_viz < 4.5 {
+    let c1 = cos(dot(p, d1) * 180.0)
+    let stripe = smoothstep(0.32, 0.88, c1 * c1)
+    let tint = mix([0.22, 0.58, 0.88], [0.96, 0.74, 0.28], abs(d1.y))
+    let base = mix([0.16, 0.18, 0.22], tint, stripe * 0.85)
+    return base * (0.42 + 0.58 * (key * 0.75 + 0.25 * ao))
+  }
+  if head_viz >= 4.5 && head_viz < 5.5 {
+    let base = mix([0.15, 0.17, 0.20], [0.10, 0.84, 0.44], smoothstep(0.08, 0.65, cavity))
+             + [0.96, 0.46, 0.12] * smoothstep(0.45, 0.95, thickness) * 0.78
+    return base * (0.40 + 0.60 * (key * 0.65 + 0.35 * ao))
+  }
+  if head_viz >= 5.5 {
+    # Exact Analytical Residual Delta Heatmap (0 ms recompile!): amber = clay added, cyan = carved away!
+    let d_base = head_base_sdf([0.0, 0.0, 0.0]@World + p)
+    let delta = clamp(d_base / 0.012, -1.0, 1.0)
+    let neutral = [0.34, 0.33, 0.32]
+    let c_add = mix(neutral, [0.98, 0.56, 0.10], smoothstep(0.04, 1.0, max(delta, 0.0)))
+    let c_sub = mix(neutral, [0.08, 0.78, 0.96], smoothstep(0.04, 1.0, max(-delta, 0.0)))
+    let base = select(c_sub, c_add, delta >= 0.0)
+    return base * (key * 1.15 + sky * 0.42 + 0.14)
+  }
+
+  # Full Living Pixar Subsurface Skin driven by Feature Distances + O(1) Hessian (H, Cavity, Thickness)!
+  let sx = sabs(p.x, 0.0002)
+  let pv = [sx, p.y, p.z]
+  let d_cheek = length(pv - [cheek_x, cheek_y + 0.004, cheek_z + 0.028])
+  let d_nose = length([p.x, p.y - nose_tip_y, p.z - nose_tip_z])
+  let d_lip = length([p.x * 0.62, (p.y - mouth_y) * 1.65, p.z - (mouth_z + 0.004)])
+  let d_eyeliner = length([sx - eye_x, (p.y - (eye_y + lid_open)) * 2.6, p.z - (eye_z + 0.016)])
+  let blush = (1.0 - smoothstep(0.008, 0.052, d_cheek)) * 0.34
+            + (1.0 - smoothstep(0.005, 0.026, d_nose)) * 0.22
+            + (1.0 - smoothstep(0.010, 0.038, length(pv - [0.092, 0.006, -0.016]))) * 0.24
+  let lip_mask = 1.0 - smoothstep(0.013, 0.024, d_lip)
+  let liner_mask = (1.0 - smoothstep(0.008, 0.017, d_eyeliner)) * 0.48
+
+  let skin_warm = mix([0.62, 0.44, 0.36], [0.68, 0.27, 0.23], blush)
+  let skin_lips = mix(skin_warm, [0.56, 0.20, 0.21], lip_mask * 0.78)
+  let albedo_base = mix(skin_lips, [0.16, 0.09, 0.08], liner_mask)
+
+  # Hessian cavity hemoglobin tint in crevices + subtle convex sheen lift on sculpted planes
+  let cav_m = smoothstep(0.10, 0.70, cavity)
+  let albedo = mix(albedo_base, albedo_base * [0.76, 0.56, 0.50], cav_m * 0.48)
+
+  # Warm Pixar 3-point + bounce + terminator SSS + thin-ear/nostril thickness transmission!
+  let su = (nl_raw + 0.12) / 0.34
+  let sss_term = exp(-(su * su)) * (0.35 + 0.65 * sh)
+  let thin_sss = smoothstep(0.38, 0.92, thickness) * (0.30 + 0.70 * max(dot(v, -sun), 0.0))
+  let bounce = max(dot(n, normalize([-0.72, -0.22, 0.65])), 0.0) * ao
+  let skin_ao = mix([ao * ao * 0.62, ao * ao * 0.36, ao * ao * 0.30], [ao, ao, ao], ao)
+
+  let h_vec = normalize(sun + v)
+  let nh = max(dot(n, h_vec), 0.0)
+  let spec_p = mix(22.0, 68.0, lip_mask)
+  let spec = pow(max(nh, 1e-5), spec_p) * sh * (0.14 + 0.26 * lip_mask)
+  let fres = pow(max(1.0 - max(dot(n, v), 0.0), 1e-5), 3.5) * ao
+
+  let diff = albedo * ([2.35, 1.96, 1.56] * key + [0.34, 0.48, 0.74] * sky * skin_ao + [0.54, 0.28, 0.18] * bounce)
+  let sss = albedo * [0.78, 0.24, 0.14] * (sss_term * 0.34 + thin_sss * 0.30 + fres * 0.18)
+  let hi = [1.0, 0.92, 0.84] * (spec + fres * 0.08)
+  diff + sss + hi
+}
+
+# Crisp Exact Analytical `L = 1.0` Eyes, Winged Lashes, Brows, Scalp Hair Cap & Knit Sweater!
+kind PixarDetails @World (at: p3@World) {
+  shape(q, n) {
+    let p = q - at
+    let zero = [0.0, 0.0, 0.0]@World
+    let pq = zero + p
+
+    let eye_r = 0.0195
+    let eyeball_l = smin(
+      sphere(p - [-eye_x, eye_y, eye_z], eye_r),
+      sphere(p - [-eye_x, eye_y, eye_z + 0.0078], eye_r * 0.64),
+      0.0025,
+    )
+    let eyeball_r = smin(
+      sphere(p - [eye_x, eye_y, eye_z], eye_r),
+      sphere(p - [eye_x, eye_y, eye_z + 0.0078], eye_r * 0.64),
+      0.0025,
+    )
+    let eyes_sdf = min(eyeball_l, eyeball_r)
+
+    let ly0 = eye_y + lid_open + 0.0005
+    let lash_l1 = round_cone(pq, zero + [-(eye_x - 0.013), ly0 - 0.0022, eye_z + 0.0185], zero + [-eye_x, ly0 + 0.0014, eye_z + 0.0205], 0.0012m, 0.0022m)
+    let lash_l2 = round_cone(pq, zero + [-eye_x, ly0 + 0.0014, eye_z + 0.0205], zero + [-(eye_x + 0.019), ly0 + 0.0052, eye_z + 0.0125], 0.0022m, 0.0034m)
+    let lash_r1 = round_cone(pq, zero + [eye_x - 0.013, ly0 - 0.0022, eye_z + 0.0185], zero + [eye_x, ly0 + 0.0014, eye_z + 0.0205], 0.0012m, 0.0022m)
+    let lash_r2 = round_cone(pq, zero + [eye_x, ly0 + 0.0014, eye_z + 0.0205], zero + [eye_x + 0.019, ly0 + 0.0052, eye_z + 0.0125], 0.0022m, 0.0034m)
+    let lashes_sdf = min(smin(lash_l1, lash_l2, 0.0035), smin(lash_r1, lash_r2, 0.0035))
+
+    let brow_l = smin(
+      round_cone(pq, zero + [-(eye_x - 0.015), brow_y + 0.0042, brow_z + 0.020], zero + [-(eye_x + 0.005), brow_y + 0.0078, brow_z + 0.013], 0.0023m, 0.0020m),
+      round_cone(pq, zero + [-(eye_x + 0.005), brow_y + 0.0078, brow_z + 0.013], zero + [-(eye_x + 0.023), brow_y + 0.0028, brow_z - 0.002], 0.0020m, 0.0010m),
+      0.005,
+    )
+    let brow_r = smin(
+      round_cone(pq, zero + [eye_x - 0.015, brow_y + 0.0042, brow_z + 0.020], zero + [eye_x + 0.005, brow_y + 0.0078, brow_z + 0.013], 0.0023m, 0.0020m),
+      round_cone(pq, zero + [eye_x + 0.005, brow_y + 0.0078, brow_z + 0.013], zero + [eye_x + 0.023, brow_y + 0.0028, brow_z - 0.002], 0.0020m, 0.0010m),
+      0.005,
+    )
+    let brows_sdf = min(brow_l, brow_r)
+
+    let sweater_body = ellipsoid(p - [0.0, -0.255, neck_z - 0.004], [0.168, 0.095, 0.105])
+    let collar_ring = ssub(
+      ellipsoid(p - [0.0, -0.168, neck_z + 0.002], [0.056, 0.028, 0.056]),
+      ellipsoid(p - [0.0, -0.155, neck_z + 0.002], [0.042, 0.036, 0.042]),
+      0.008,
+    )
+    let sweater_sdf = smax(smin(sweater_body, collar_ring, 0.018), -(p.y + 0.31), 0.016)
+
+    let scalp_cap = smax(
+      ellipsoid(p - [0.0, 0.038, -0.014], [0.095, 0.099, 0.104]),
+      0.943 * (p.z - 0.044) + 0.332 * (p.y - 0.055),
+      0.014,
+    )
+    let scalp_sdf = smax(scalp_cap, -(p.y - 0.002), 0.012)
+
+    let eye_sign = select(-1.0, 1.0, p.x >= 0.0)
+    let ec = [eye_x * eye_sign, eye_y, eye_z]
+    let ed = normalize([p.x - ec.x, p.y - ec.y, p.z - ec.z])
+    let eye_m = pixar_eye_bsdf(
+      ed,
+      [0.16, 0.46, 0.42],
+      [0.58, 0.42, 0.16],
+      0.19,
+      0.48,
+      lid_shadow_y,
+      eye_sign,
+      [0.17, 0.22],
+    )
+    let lash_m = ggx([0.028, 0.018, 0.014], 0.38, 0.0)
+    let brow_m = ggx([0.095, 0.052, 0.032], 0.62, 0.0)
+    let scalp_m = ggx([0.058, 0.030, 0.018], 0.55, 0.0)
+    let rib = 0.88 + 0.12 * sin(p.x * 240.0 + sin(p.y * 80.0) * 0.8) * (0.85 + 0.15 * sin(p.y * 320.0))
+    let sweater_m = ggx([0.13, 0.24, 0.23] * rib, 0.88, 0.0)
+
+    let bound = sphere(p - [0.0, -0.05, 0.0], 0.36)
+    union(0.0012) {
+      max(eyes_sdf, bound) with eye_m
+      max(lashes_sdf, bound) with lash_m
+      max(brows_sdf, bound) with brow_m
+      max(scalp_sdf, bound) with scalp_m
+      max(sweater_sdf, bound) with sweater_m
+    }
+  }
+}
+
+build {
+  emit PixarDetails(at: [0.0, 0.0, 0.0]@World)
+}
+
+schedule Main {
+  orbit(
+    at: [0.0, -0.015, 0.015]@World,
+    radius: 0.72m,
+    height: 0.025m,
+    period: 4.0s,
+    fov: 30deg,
+  )
+  # 1. Live Analytical Base -> VolBase + Live ZBrush `VolSculptOps` -> Weickert Fairing -> VolField!
+  #    Tight 0.36 m bust volume (~3.75 mm voxels, sub-mm bisected clay!)
+  vol_build_live(head_base_sdf, -0.18, -0.22, -0.16, 0.18, 0.17, 0.18, 0.20, 1.8, 1)
+
+  # 2. Real-Time 2-Tier Bishop Clump-Lock Pixar Hair (< 0.5 ms!)
+  pixar_hair_sim(0.0, 0.038, -0.014, 0.095, 0.100, 0.104, 1.0, 0.70, 0.24, 0.10)
+
+  # 3. Exact Analytical Eyes/Lashes/Brows/Scalp/Sweater + Unified 2048px Shadows!
+  cull_indirect(PixarDetails)
+  render_bundle(Vis64) { draw_indirect(PixarDetails) }
+  find_shadow_map(PixarDetails, size: 2048)
+  vol_cast_shadow(-0.18, -0.22, -0.16, 0.18, 0.17, 0.18)
+  pixar_hair_shadow(0.0, 0.038, -0.014, 1.0, 79488)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: pixar_light, sun: [0.56, 0.58, 0.59], contact: true)
+
+  # 4. Live Sculpted VolField Clay Head (Hessian-Gauge Skin + Live `head_viz` 0..6 including Exact Residual Delta!)
+  vol_draw_custom(head_skin_shade, -0.18, -0.22, -0.16, 0.18, 0.17, 0.18, 0)
+
+  # 5. Real-Time 2-Tier Pixar Hair + Filmic Bloom!
+  pixar_hair_draw(0.0, 0.038, -0.014, 0.028, 0.012, 0.007, 0.135, 0.052, 0.022, 1.0, 79488)
+  bloom_present(pixar_sky, 0.20, 1.05, 0.62, 0.12)
+}

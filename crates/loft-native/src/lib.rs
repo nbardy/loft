@@ -7,7 +7,7 @@ pub use motion::{motion_layout, sample_motion, sample_motion_timed};
 use loft_ir::{DepthConvention, GpuFeatures, HostCaps, InstanceId, IrTy, KindId, ModuleId, ParamId, ParamMeta, TableId, precision::Precision};
 use loft_passes::{emit::Aov, program::{Orbit, Program, abi}};
 use loft_runner::{Runner, frame::FrameOptions};
-use std::{collections::VecDeque, path::Path, sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, Ordering}}, time::Instant};
+use std::{collections::{BTreeMap, VecDeque}, path::Path, sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, Ordering}}, time::Instant};
 
 pub struct Gpu {
     pub device: wgpu::Device, pub queue: wgpu::Queue, pub adapter: String, raw_adapter: wgpu::Adapter,
@@ -33,6 +33,7 @@ pub struct LoadStats {
 pub struct Loaded {
     size: (u32, u32), camera: Orbit, sun: [f32; 3], light_view: Option<(M4, f32, [f32; 3])>,
     frame_table: TableId, runner: Mutex<Runner>, id: InstanceId, kind_tables: Vec<TableId>,
+    named_tables: BTreeMap<String, TableId>,
     twin_sources: Vec<naga::Module>, luts: Vec<f32>, kind_words: Vec<[u32; 4]>,
     params: Mutex<(Vec<f32>, bool)>, visibility: Mutex<reuse::Reuse>, shadow: Option<(u16, u32, Mutex<reuse::Reuse>)>,
     color: wgpu::Texture, planes: [TableId; 2], color_view: wgpu::TextureView, clock: Option<Clock>,
@@ -243,6 +244,7 @@ impl Loaded {
         Ok(Self {
             size, camera: p.camera, sun: p.sun, light_view: plan.shadow.map(|(lo, hi, side)| sun_camera(p.sun, lo, hi, side)),
             frame_table, runner: Mutex::new(runner), id, kind_tables: (0..p.kinds.len()).map(|i| plan.bundle.rows[&KindId(i as u32)]).collect(),
+            named_tables: plan.named_tables,
             twin_sources: p.kinds.iter().map(|k| p.modules[k.module].naga.clone()).collect(), luts: p.luts.clone(),
             kind_words: p.kind_words().collect(), params: Mutex::new((p.params.clone(), false)), visibility, shadow,
             color, planes: [plan.visibility, plan.depth], color_view,
@@ -258,6 +260,27 @@ impl Loaded {
             (*slot, params.1) = (value, true);
         }
         Ok(())
+    }
+
+    pub fn size(&self) -> (u32, u32) { self.size }
+
+    pub fn table_names(&self) -> Vec<String> { self.named_tables.keys().cloned().collect() }
+
+    pub fn write_table(&self, name: &str, offset: u64, bytes: &[u8]) -> Result<(), String> {
+        let &tid = self.named_tables.get(name).ok_or_else(|| format!("unknown table `{name}`"))?;
+        self.runner.lock().unwrap().write_table_bytes(self.id, tid, offset, bytes).map_err(runner_error)?;
+        self.params.lock().unwrap().1 = true;
+        Ok(())
+    }
+
+    pub fn unproject(&self, t: f32, u: f32, v: f32, depth: f32) -> [f32; 3] {
+        let eye = self.camera.eye(t);
+        let vp = mul(perspective(self.camera.fov, self.size.0 as f32 / self.size.1 as f32, 0.05, 400.0), look_at(eye, self.camera.at));
+        let inv = invert(vp);
+        let clip = [u * 2.0 - 1.0, 1.0 - v * 2.0, depth, 1.0];
+        let h: [f32; 4] = std::array::from_fn(|row| (0..4).map(|col| inv[col][row] * clip[col]).sum());
+        let denom = if h[3].abs() > 1e-6 { h[3] } else { 1e-6 };
+        [h[0] / denom, h[1] / denom, h[2] / denom]
     }
 
     pub fn baked_texture(&self, name: &str) -> Option<wgpu::Texture> { self.runner.lock().unwrap().image(self.id, name).map(|t| t.as_ref().clone()) }

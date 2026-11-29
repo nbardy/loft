@@ -382,3 +382,73 @@ pub fn run_clip(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<
         message: None,
     })
 }
+
+/// Click-to-3D Surface Picker: unprojects `(u, v)` image queries via the GPU `DepthBuf` + `Normal` AOV.
+pub fn run_pick(
+    session: &mut Session,
+    scene: &Path,
+    args: &Value,
+    default_size: (u32, u32),
+) -> Result<Value, String> {
+    let size = parse_size(args.get("size"), default_size)?;
+    let overrides = args.get("set").map(parse_overrides).unwrap_or_default();
+    let live = parse_live(args.get("live"));
+    let t = args.get("t").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+    let pts = args.get("points").and_then(Value::as_array)
+        .ok_or("pick requires `points`: [[u, v], ...]")?;
+
+    let (entry, loaded) = session.load(scene, &overrides, Aov::Normal, size)?;
+    for (name, val) in &live {
+        let key = loft_passes::param_key(&entry.compiled.modules, name)
+            .map_err(|d| format!("live param `{name}`: {}", d.msg))?;
+        let word = entry.compiled.prog().param_word(&key)
+            .ok_or_else(|| format!("no live scalar param `{name}`"))?;
+        loaded.set_param_word(word, *val)?;
+    }
+    let gpu = session.gpu()?;
+    loaded.frame(gpu, t);
+    let normals = loaded.pixels(gpu)?;
+    let (_, depth_bytes) = loaded.picture_planes(gpu)?;
+    let (w, h) = loaded.size();
+
+    let mut out = Vec::with_capacity(pts.len());
+    for pt in pts {
+        let pair = pt.as_array().ok_or("each point in `points` must be [u, v]")?;
+        if pair.len() != 2 { return Err("each point in `points` must have 2 elements [u, v]".into()); }
+        let raw_u = pair[0].as_f64().ok_or("point u must be a number")? as f32;
+        let raw_v = pair[1].as_f64().ok_or("point v must be a number")? as f32;
+        let u_norm = if raw_u > 1.0001 { raw_u / w as f32 } else { raw_u }.clamp(0.0, 1.0);
+        let v_norm = if raw_v > 1.0001 { raw_v / h as f32 } else { raw_v }.clamp(0.0, 1.0);
+        let px = ((u_norm * w as f32).floor() as i64).clamp(0, i64::from(w) - 1) as u32;
+        let py = ((v_norm * h as f32).floor() as i64).clamp(0, i64::from(h) - 1) as u32;
+        let idx = (py * w + px) as usize;
+        let n_off = idx * 4;
+        let d_off = idx * 4;
+        let nr = normals[n_off];
+        let ng = normals[n_off + 1];
+        let nb = normals[n_off + 2];
+        let depth = f32::from_le_bytes([
+            depth_bytes[d_off], depth_bytes[d_off + 1], depth_bytes[d_off + 2], depth_bytes[d_off + 3],
+        ]);
+        let hit = depth.is_finite() && depth < 0.99999 && !(nr == 0 && ng == 0 && nb == 0);
+        if hit {
+            let uc = (px as f32 + 0.5) / w as f32;
+            let vc = (py as f32 + 0.5) / h as f32;
+            let p = loaded.unproject(t, uc, vc, depth);
+            let nx = f32::from(nr) / 127.5 - 1.0;
+            let ny = f32::from(ng) / 127.5 - 1.0;
+            let nz = f32::from(nb) / 127.5 - 1.0;
+            let nl = (nx * nx + ny * ny + nz * nz).sqrt().max(1e-5);
+            let r4 = |x: f32| (f64::from(x) * 1e4).round() / 1e4;
+            out.push(json!({
+                "u": r4(u_norm), "v": r4(v_norm), "px": [px, py], "hit": true,
+                "p": [r4(p[0]), r4(p[1]), r4(p[2])],
+                "n": [r4(nx / nl), r4(ny / nl), r4(nz / nl)],
+                "depth": r4(depth),
+            }));
+        } else {
+            out.push(json!({ "u": raw_u, "v": raw_v, "px": [px, py], "hit": false }));
+        }
+    }
+    Ok(json!({ "t": t, "size": [w, h], "picks": out }))
+}

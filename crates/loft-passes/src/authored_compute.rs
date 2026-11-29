@@ -20,7 +20,7 @@ pub(crate) fn compute_extent(p: &Prog<'_>, types: &mut Vec<Ty>, overrides: &[(St
 }
 
 impl AuthoredCompute {
-    pub(super) fn append_to(&self, bundle: &mut loft_ir::Bundle, baked_tables: &BTreeMap<&str, TableId>) -> impl Iterator<Item = (usize, IrPassDecl)> + use<'_> {
+    pub(super) fn append_to(&self, bundle: &mut loft_ir::Bundle, baked_tables: &BTreeMap<&str, TableId>, resolved: &mut BTreeMap<String, TableId>) -> impl Iterator<Item = (usize, IrPassDecl)> + use<'_> {
         let layouts = bundle.struct_layouts.len() as u32;
         bundle.struct_layouts.extend(self.bundle.struct_layouts.iter().cloned());
         let aliases: BTreeMap<_, _> = baked_tables.iter().filter_map(|(n, id)| Some((*self.tables.get(*n)?, *id))).collect();
@@ -30,6 +30,11 @@ impl AuthoredCompute {
             if let ElemFormat::Struct(index) = &mut t.format { *index += layouts; }
             (source, push_table(bundle, t))
         }).collect();
+        for (name, orig) in &self.tables {
+            if let Some(&id) = tables.get(orig) {
+                resolved.insert(name.clone(), id);
+            }
+        }
         bundle.resources.resets.extend(self.bundle.resources.resets.iter().map(|t| tables[t]));
         let modules = bundle.modules.len() as u32;
         bundle.modules.extend(self.bundle.modules.iter().cloned().map(|mut m| { m.id.0 += modules; m }));

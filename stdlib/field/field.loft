@@ -13,6 +13,13 @@ pub struct VolState {
   pad1: u,
 }
 
+pub struct VolSculptOpRow {
+  p0_rad: v4,
+  p1_str: v4,
+  dir_op: v4,
+  op_cfg: v4,
+}
+
 pub struct VolClothNode {
   pos: v4,
   prev: v4,
@@ -253,14 +260,14 @@ pub schedule vol_build_custom(
 # 8. Scene-Programmable Hessian-Gauge VolField Raymarcher:
 #    Computes full 2x2 Hessian Shape Operator (`n`, `d1`, `d2`, `mean_h`, `gauss_k`, `cavity`, `thickness`) + AO/Shadow,
 #    then calls scene's `shade_fn(p: rgb, n: rgb, v: rgb, sun: rgb, h_k_cav_th: v4, d1: rgb, ao_sh: v2) -> rgb`!
-#    viz_mode: 0=Custom `shade_fn`, 1=Clay, 2=Mean H, 3=Gauss K, 4=d1 Flow, 5=Cavity+Thickness, 99=auto(floor(t)%6).
+#    viz_mode: 0=Custom `shade_fn`, 1=Clay, 2=Mean H, 3=Gauss K, 4=d1 Flow, 5=Cavity+Thickness, 6=Residual Delta, 99=auto.
 pub schedule vol_draw_custom(
   shade_fn,
   bmin_x = -0.75, bmin_y = 0.0, bmin_z = -0.75,
   bmax_x = 0.75, bmax_y = 1.50, bmax_z = 0.75,
   viz_mode = 0,
 ) {
-  pass vol_draw_c_pass reads [FrameUniform, VolField] writes [ColorHdr, Vis64, DepthBuf] {
+  pass vol_draw_c_pass reads [FrameUniform, VolField, VolBase] writes [ColorHdr, Vis64, DepthBuf] {
     draw(
       "vol_trace_custom.wgsl",
       "vs_vol_custom",
@@ -273,6 +280,62 @@ pub schedule vol_draw_custom(
       bmax_x: bmax_x, bmax_y: bmax_y, bmax_z: bmax_z,
       aov_mode: if aov == normal { 1 } else { 0 },
       viz_mode: viz_mode,
+    )
+  }
+}
+
+# 8b. Live Zero-Recompile ZBrush + Weickert Anisotropic Fairing VolField Stack:
+#     Bakes live analytical `.loft` `field(p)` into `VolBase`, then replays up to 256 live `VolSculptOps` rows
+#     uploaded dynamically via `loft-tools serve` `POST /table` (0 ms shader recompile!) + Weickert edge-preserving PDE!
+pub schedule vol_build_live(
+  field,
+  bmin_x = -0.22, bmin_y = -0.22, bmin_z = -0.22,
+  bmax_x = 0.22, bmax_y = 0.22, bmax_z = 0.22,
+  pde_smooth = 0.22,
+  edge_preserve = 1.6,
+  dynamic = 1,
+) {
+  table(VolBase, row: VolCell, capacity: 884736)
+  table(VolScratch, row: VolCell, capacity: 884736)
+  table(VolField, row: VolCell, capacity: 884736)
+  table(VolStateBuf, row: VolState, capacity: 1)
+  table(VolSculptOps, row: VolSculptOpRow, capacity: 256)
+
+  pass vol_bake_l_pass reads [FrameUniform] writes [VolBase, VolField, VolStateBuf] {
+    dispatch(
+      "vol_bake.wgsl",
+      "vol_bake_main",
+      v3(24.0, 24.0, 24.0),
+      field: field,
+      bmin_x: bmin_x, bmin_y: bmin_y, bmin_z: bmin_z,
+      bmax_x: bmax_x, bmax_y: bmax_y, bmax_z: bmax_z,
+      dynamic: dynamic,
+    )
+  }
+
+  pass vol_sculpt_l_ops_pass reads [FrameUniform, VolBase, VolSculptOps] writes [VolScratch, VolStateBuf] {
+    dispatch(
+      "vol_sculpt_live.wgsl",
+      "vol_sculpt_live_ops",
+      v3(24.0, 24.0, 24.0),
+      bmin_x: bmin_x, bmin_y: bmin_y, bmin_z: bmin_z,
+      bmax_x: bmax_x, bmax_y: bmax_y, bmax_z: bmax_z,
+      pde_smooth: pde_smooth,
+      edge_preserve: edge_preserve,
+      dynamic: dynamic,
+    )
+  }
+
+  pass vol_sculpt_l_pde_pass reads [FrameUniform, VolSculptOps] writes [VolScratch, VolField, VolStateBuf] {
+    dispatch(
+      "vol_sculpt_live.wgsl",
+      "vol_sculpt_live_pde",
+      v3(24.0, 24.0, 24.0),
+      bmin_x: bmin_x, bmin_y: bmin_y, bmin_z: bmin_z,
+      bmax_x: bmax_x, bmax_y: bmax_y, bmax_z: bmax_z,
+      pde_smooth: pde_smooth,
+      edge_preserve: edge_preserve,
+      dynamic: dynamic,
     )
   }
 }

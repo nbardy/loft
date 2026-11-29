@@ -202,6 +202,7 @@ pub struct Options {
 pub struct Prepared {
     pub bundle: Bundle, pub visibility: TableId, pub depth: TableId, pub shadow: Option<ShadowBounds>,
     pub shadow_wave: Option<u16>, pub tiled_modules: BTreeSet<ModuleId>, pub precision: Resolved,
+    pub named_tables: BTreeMap<String, TableId>,
 }
 
 pub fn lower_program(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Options, frame: impl Fn(bool, Option<ShadowBounds>) -> Vec<u8>) -> Result<Prepared> {
@@ -306,7 +307,8 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
             named.insert(name.as_str(), b.table(table));
         }
     }
-    let (mut authored, mut present) = (compute.append_to(&mut b.bundle, &named).peekable(), Resources::from([((1, 0), hdr), ((1, 1), vis)]));
+    let mut named_tables: BTreeMap<String, TableId> = named.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect();
+    let (mut authored, mut present) = (compute.append_to(&mut b.bundle, &named, &mut named_tables).peekable(), Resources::from([((1, 0), hdr), ((1, 1), vis)]));
     let spectral = program.path.as_ref().is_some_and(|p| matches!(p.integrator, crate::emit::paths::Integrator::Spectral));
     if let Some(path) = &program.path {
         present.extend(path_inputs(&mut b, program, path)?);
@@ -415,7 +417,7 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
     })).collect();
     b.bundle.tables.extend(execution.table());
     let tiled_modules = tile_lists.keys().map(|&k| ModuleId(program.kinds[k].module as u32)).collect();
-    Ok(Prepared { bundle: b.bundle, visibility: vis, depth, shadow: shadow_bounds, shadow_wave, tiled_modules, precision })
+    Ok(Prepared { bundle: b.bundle, visibility: vis, depth, shadow: shadow_bounds, shadow_wave, tiled_modules, precision, named_tables })
 }
 
 fn target_size(name: &str, extent: loft_parse::ast::TargetExtent, size: (u32, u32)) -> Result<[u32; 2]> {
