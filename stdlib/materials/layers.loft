@@ -1,0 +1,45 @@
+pub struct SlabMaterial {
+  albedo_top: rgb, albedo_bottom: rgb, trans_tint: rgb,
+  roughness_top: f, roughness_bottom: f, coat_weight_top: f,
+  translucency: f, normal_blend: f
+}
+pub struct SlabSurface {
+  n_geom: rgb, n_macro: rgb, rho_d: rgb, tau_d: rgb,
+  roughness: f, coat_weight: f, blade_thinness: f, n_dot_v: f
+}
+pub struct SlabSample { wi: rgb, throughput_mul: rgb, pdf: f, is_transmission: bool }
+
+pub fn wet_porosity(albedo: rgb, porosity: f, pore_water: f) -> rgb =
+  wgsl(albedo: rgb, porosity: f, pore_water: f) -> rgb {
+    return wet_porosity(albedo, porosity, pore_water);
+  }
+pub fn dielectric_film(n: rgb, v: rgb, l: rgb, rough: f, f0: f, weight: f) -> v2 =
+  wgsl(n: rgb, v: rgb, l: rgb, rough: f, f0: f, weight: f) -> v2 {
+    return dielectric_film(n, v, l, rough, f0, weight);
+  }
+pub fn toksvig_roughness(rough: f, n_var: f) -> f =
+  wgsl(rough: f, n_var: f) -> f {
+    return toksvig_roughness(rough, n_var);
+  }
+pub fn porous_velvet(albedo: rgb, index_match: f, thickness: f, fuzz: f, n: rgb, v: rgb, l: rgb) -> rgb =
+  wgsl(albedo: rgb, index_match: f, thickness: f, fuzz: f, n: rgb, v: rgb, l: rgb) -> rgb {
+    return porous_velvet(albedo, index_match, thickness, fuzz, n, v, l);
+  }
+pub fn strata_stack(slope: f, cavity: f, curvature: f, wetness: f, scour: f, age: f) -> rgb =
+  wgsl(slope: f, cavity: f, curvature: f, wetness: f, scour: f, age: f) -> rgb {
+    return strata_stack(slope, cavity, curvature, wetness, scour, age);
+  }
+pub fn thin_slab(m: SlabMaterial, n: rgb, across: rgb, along: rgb, proxy: rgb, front: bool, blade: rgb, jitter: f, view: rgb, extinction: rgb) -> SlabSurface =
+  wgsl(m: SlabMaterial, n: rgb, across: rgb, along: rgb, proxy: rgb, front: bool, blade: rgb, jitter: f, view: rgb, extinction: rgb) -> SlabSurface {
+    return thin_slab(m, n, across, along, proxy, front, blade, jitter, view, extinction);
+  }
+pub fn slab_direct(s: SlabSurface, view: rgb, light: rgb, radiance: rgb) -> rgb =
+  wgsl(s: SlabSurface, view: rgb, light: rgb, radiance: rgb) -> rgb {
+    return slab_direct(s,view,light,radiance);
+  }
+pub fn slab_ibl(s: SlabSurface, front: rgb, back: rgb, ao: f) -> rgb =
+  wgsl(s: SlabSurface, front: rgb, back: rgb, ao: f) -> rgb { return slab_ibl(s,front,back,ao); }
+pub fn slab_pdf(s: SlabSurface, view: rgb, wi: rgb) -> f =
+  wgsl(s: SlabSurface, view: rgb, wi: rgb) -> f { return slab_pdf(s,view,wi); }
+pub fn sample_slab_bsdf(s: SlabSurface, view: rgb, u_lobe: f, u_dir: v2) -> SlabSample =
+  wgsl(s: SlabSurface, view: rgb, u_lobe: f, u_dir: v2) -> SlabSample { return sample_slab_bsdf(s,view,u_lobe,u_dir); }

@@ -1,0 +1,25 @@
+use stdlib::post::display::{agx_display}
+pub fn forest_film(c: rgb) -> rgb = wgsl(c: rgb) -> rgb {
+  let y=max(1e-7,dot(c,vec3f(0.2126,0.7152,0.0722)));
+  let exposed=y*pow(clamp(y/0.23,0.005,4.0),0.42);
+  let display_y=loft_user_agx_display(vec3f(exposed)).g;
+  let chroma=(c/y-1)*display_y;
+  let hi=max(0.00001,max(chroma.r,max(chroma.g,chroma.b)));
+  let lo=max(0.00001,-min(chroma.r,min(chroma.g,chroma.b)));
+  let sat=min(1.07,min((0.98-display_y)/hi,display_y/lo));
+  let print=clamp(vec3f(display_y)+chroma*max(0.0,sat),vec3f(0.0011),vec3f(0.974));
+  // Print look: shadow chroma falls with exposure. Roll off weak colour
+  // casts in near-neutral mist while retaining transmitted leaf colour.
+  let Y=dot(print,vec3f(0.2126,0.7152,0.0722));
+  let residual=print-Y;
+  let strength=max(abs(residual.r),max(abs(residual.g),abs(residual.b)))/max(0.002,Y);
+  let gain=(0.57+0.88*smoothstep(0.018,0.32,Y))*(0.20+0.80*smoothstep(0.12,0.58,strength));
+  let base=clamp(vec3f(Y)+residual*gain,vec3f(0.0011),vec3f(0.974));
+  let light=dot(base,vec3f(0.2126,0.7152,0.0722));
+  let dye=base-light;
+  let density=max(abs(dye.r),max(abs(dye.g),abs(dye.b)))/(0.001+light);
+  let response=mix(0.70,1.30,smoothstep(0.008,0.29,light))*mix(0.12,1.0,smoothstep(0.045,0.47,density));
+  let stock=vec3f(light)+dye*response;
+  // Yellow dye crossover warms transmitted greens while preserving neutral whites.
+  return clamp(stock+vec3f(0.30*max(0.0,stock.g-stock.r),0,0),vec3f(0.0011),vec3f(0.974));
+}

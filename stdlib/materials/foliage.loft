@@ -1,3 +1,4 @@
+use stdlib::materials::layers::{thin_slab,slab_direct,slab_ibl}
 use stdlib::materials::bsdf::{ggx_dv}
 
 # Unit n, v and l share a space. v and l point from the surface to the eye
@@ -72,16 +73,16 @@ pub fn build_leaf_surface(mat: LeafMaterial, n_raw: rgb, across: rgb, along: rgb
     front_facing: bool, blade: rgb, instance_jitter: f, view: rgb) -> LeafSurface =
   wgsl(mat: LeafMaterial, n_raw: rgb, across: rgb, along: rgb, n_proxy_shell: rgb,
     front_facing: bool, blade: rgb, instance_jitter: f, view: rgb) -> LeafSurface {
-    return build_leaf_surface(mat,n_raw,across,along,n_proxy_shell,front_facing,blade,instance_jitter,view);
+    return loft_user_thin_slab(mat,n_raw,across,along,n_proxy_shell,front_facing,blade,instance_jitter,view,vec3f(4.2,1.35,6.8));
   }
 pub fn multi_bounce_ao(ao: f, rho_d: rgb) -> rgb = wgsl(ao: f, rho_d: rgb) -> rgb {
   return multi_bounce_ao(ao,rho_d);
 }
 pub fn eval_leaf_direct_light(s: LeafSurface, view: rgb, light_dir: rgb, light_radiance: rgb) -> rgb =
   wgsl(s: LeafSurface, view: rgb, light_dir: rgb, light_radiance: rgb) -> rgb {
-    return eval_leaf_direct_light(s,view,light_dir,light_radiance);
+  return loft_user_slab_direct(s,view,light_dir,light_radiance);
   }
 pub fn eval_leaf_ibl(s: LeafSurface, sky_front: rgb, sky_back: rgb, ao: f) -> rgb =
   wgsl(s: LeafSurface, sky_front: rgb, sky_back: rgb, ao: f) -> rgb {
-    return eval_leaf_ibl(s,sky_front,sky_back,ao);
+  return loft_user_slab_ibl(s,sky_front,sky_back,ao);
   }

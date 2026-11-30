@@ -1,0 +1,5 @@
+pub struct SurfaceFields { wet_film: f, pore_water: f, sky_open: f, biomass: f, scour: f, tannin_stain: f }
+pub fn surface_fields(state: v4, wet_delta: f, lap_b: f, up: f, sky: f, area: f, height: f, flood: f, rain: f, dt: f) -> SurfaceFields =
+  wgsl(state: v4, wet_delta: f, lap_b: f, up: f, sky: f, area: f, height: f, flood: f, rain: f, dt: f) -> SurfaceFields {
+    return surface_fields(state,wet_delta,lap_b,up,sky,area,height,flood,rain,dt);
+  }

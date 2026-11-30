@@ -1,0 +1,38 @@
+use self::world::{clearing}
+use stdlib::materials::foliage::{foliage_shade,foliage_chlorophyll_color}
+use stdlib::lighting::gtao_gi::{gtao_half_field,GtaoHalf}
+use self::look::{forest_film}
+struct IrradianceRow { a0:v4, b0:v4, a1:v4, b1:v4, a2:v4, b2:v4, a3:v4, b3:v4 }
+target GroveShadow: depth32f 1024x1024
+schedule Main {
+  clearing(65536)
+  table(PatchLighting,row: IrradianceRow,capacity: 65536)
+  pass cast reads [FrameUniform,Patches,PatchLighting] writes [GroveShadow] {
+    draw("raster.wgsl","light_vs","light_fs",light_access: "read",bake_light: "",vertices: 392640,cull: none,
+      site: "site.wgsl", geometry: "geometry.wgsl", optics: "optics.wgsl",
+      canopy: "../../stdlib/lighting/canopy_light_field.wgsl", layers: "../../stdlib/materials/layers.wgsl", foliage: "../../stdlib/materials/foliage_adapter.wgsl",
+      color: foliage_chlorophyll_color, shade: foliage_shade, normal: if aov == normal { 1 } else { 0 })
+  }
+  pass incident_light reads [FrameUniform,Patches,Habitat,GroveShadow] writes [PatchLighting] {
+    dispatch("raster.wgsl","cache_light",1023,light_access: "read_write",bake_light: "light_bake.wgsl",
+      site: "site.wgsl", geometry: "geometry.wgsl", optics: "optics.wgsl",
+      canopy: "../../stdlib/lighting/canopy_light_field.wgsl", layers: "../../stdlib/materials/layers.wgsl", foliage: "../../stdlib/materials/foliage_adapter.wgsl",
+      color: foliage_chlorophyll_color, shade: foliage_shade, normal: if aov == normal { 1 } else { 0 })
+  }
+  pass grove reads [FrameUniform,Patches,Habitat,PatchLighting] writes [ColorHdr,Vis64,DepthBuf] {
+    draw("raster.wgsl","camera_vs","camera_fs",light_access: "read",bake_light: "",vertices: 392640,cull: none,blend: opaque,
+      site: "site.wgsl", geometry: "geometry.wgsl", optics: "optics.wgsl",
+      canopy: "../../stdlib/lighting/canopy_light_field.wgsl", layers: "../../stdlib/materials/layers.wgsl", foliage: "../../stdlib/materials/foliage_adapter.wgsl",
+      color: foliage_chlorophyll_color, shade: foliage_shade, normal: if aov == normal { 1 } else { 0 })
+  }
+  gtao_half_field(0.34,0.73,0.13)
+  pass film reads [FrameUniform,ColorHdr,Vis64,GtaoHalf,SceneLights] writes [Swapchain] {
+    draw("present.wgsl","vs_local","display",vertices: 3,cull: none,grade: forest_film,
+      local_lights: "../../stdlib/lighting/local_lights.wgsl",bilateral: "../../stdlib/lighting/gtao_bilateral.wgsl",
+      aov_mode: if aov != beauty { 1 } else { 0 },has_vol: 0,vol_inc: "",vol_cell: "0.0",vol_n: 1,
+      bmin_x: 0,bmin_y: 0,bmin_z: 0,bmax_x: 0,bmax_y: 0,bmax_z: 0,contact_steps: 5,
+      site: "site.wgsl", geometry: "geometry.wgsl", optics: "optics.wgsl",
+      canopy: "../../stdlib/lighting/canopy_light_field.wgsl", layers: "../../stdlib/materials/layers.wgsl", foliage: "../../stdlib/materials/foliage_adapter.wgsl",
+      color: foliage_chlorophyll_color, shade: foliage_shade, normal: if aov == normal { 1 } else { 0 })
+  }
+}

@@ -22,3 +22,15 @@ pub schedule gtao_gi(
       aov_mode: if aov != beauty { 1 } else { 0 })
   }
 }
+
+# Horizon integration at half width/height; full-resolution 3x3 joint bilateral
+# resolve applies the illumination ratio to the original linear HDR radiance.
+pub target GtaoHalf: rgba16f view * 0.5
+# Leave the half-resolution illumination available to a composed display pass.
+pub schedule gtao_half_field(radius,strength,gi_bounce) {
+  pass gtao_half reads [FrameUniform, ColorHdr, Vis64] writes [GtaoHalf] {
+    draw("gtao_half.wgsl","vs_gtao","fs_half",vertices: 3,cull: none,gtao: "gtao_gi.wgsl",
+      radius: radius,strength: strength,gi_bounce: gi_bounce,sky_r: 0.40,sky_g: 0.45,sky_b: 0.30,
+      ground_r: 0.18,ground_g: 0.14,ground_b: 0.07,aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+}

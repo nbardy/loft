@@ -151,10 +151,8 @@ fn ll_specular(l0: vec3<f32>, ab: vec3<f32>, refl: vec3<f32>, n: vec3<f32>,
   return distribution * smith * fresnel * norm*norm;
 }
 
-@fragment
-fn fs_local(in: LocalVertex) -> @location(0) vec4<f32> {
+fn local_lit(in: LocalVertex, hdr:vec4f) -> vec4f {
   let px = vec2<i32>(in.pos.xy);
-  let hdr = textureLoad(hdr_tex, px, 0);
   if {{AOV_MODE}}u == 1u || in.span.x >= in.span.y { return hdr; }
   let z = ll_depth(px);
   if z == 0.0 { return hdr; }
@@ -162,13 +160,12 @@ fn fs_local(in: LocalVertex) -> @location(0) vec4<f32> {
   let view = -loft_ray(in.pos.xy);
   let p = frame.eye.xyz - view*z;
   let limit = vec2<i32>(textureDimensions(vis_tex)) - 1;
-  let cr = cross(ll_tangent(p, z, px, vec2<i32>(1,0), limit), ll_tangent(p, z, px, vec2<i32>(0,1), limit));
   var n = view;
-  if dot(cr,cr) >= 1e-18 { n = normalize(cr) * select(-1.0, 1.0, dot(cr,view) >= 0.0); }
   let c = max(hdr.rgb, vec3<f32>(0));
   let albedo = clamp(mix(vec3<f32>(0.28), c/(0.35+c), 0.75), vec3<f32>(0.08), vec3<f32>(0.85));
-  let refl = reflect(-view,n);
-  let nv = max(dot(n,view),0.08);
+  var refl = view;
+  var nv = 1.0;
+  var have_normal = false;
   let jitter = fract(52.9829189 * fract(dot(vec2<f32>(px), vec2<f32>(0.06711056,0.00583715))));
   var lit = vec3<f32>(0);
   for (var i = in.span.x; i < in.span.y; i++) {
@@ -180,6 +177,14 @@ fn fs_local(in: LocalVertex) -> @location(0) vec4<f32> {
     let to_light = l0 + ab * clamp(-dot(l0,ab)/max(dot(ab,ab),1e-6), 0.0, 1.0);
     let d = length(to_light);
     if d >= l.pos_rad.w { continue; }
+    // Reconstruct the surface once, only when a light can actually reach it.
+    if !have_normal {
+      let cr = cross(ll_tangent(p, z, px, vec2<i32>(1,0), limit), ll_tangent(p, z, px, vec2<i32>(0,1), limit));
+      if dot(cr,cr) >= 1e-18 { n = normalize(cr) * select(-1.0, 1.0, dot(cr,view) >= 0.0); }
+      refl = reflect(-view,n);
+      nv = max(dot(n,view),0.08);
+      have_normal = true;
+    }
     let dir = to_light / max(d,1e-5);
     let nd = dot(n,dir);
     let wrap = select(clamp(l.cfg.y, 0.0, 0.45), 0.0, kind == 2u);
@@ -212,3 +217,5 @@ fn fs_local(in: LocalVertex) -> @location(0) vec4<f32> {
   }
   return vec4<f32>(max(hdr.rgb + lit, vec3<f32>(0)), hdr.a);
 }
+
+@fragment fn fs_local(in:LocalVertex)->@location(0) vec4f {return local_lit(in,textureLoad(hdr_tex,vec2i(in.pos.xy),0));}
