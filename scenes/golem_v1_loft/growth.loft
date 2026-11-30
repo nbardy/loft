@@ -1,0 +1,32 @@
+use self::mantle::{coat_beauty}
+use self::materials::{key_radiance}
+use stdlib::materials::foliage::{broadleaf_material, build_leaf_surface, eval_leaf_direct_light, eval_leaf_ibl, foliage_chlorophyll_color, foliage_shade}
+
+struct FeltStaple { root: v4, bend: v4, tip: v4, bed: v4 }
+struct Shoot { anchor: v4, axis: v4 }
+
+pub schedule anchor_moss(count = 3072) {
+  table(Shoots, row: Shoot, capacity: count)
+  pass moss_roots reads [FrameUniform,VolField] writes [Shoots] {
+    dispatch("anchor.wgsl","anchor",48)
+  }
+}
+
+pub schedule growth_shadow(staples = 1024) {
+  table(FeltStaples, row: FeltStaple, capacity: staples)
+  pass beard_and_moss_shadow reads [FrameUniform,VolHairLocks,Shoots,TuftBeds,FeltStaples] writes [ShadowMap] {
+    draw("growth.wgsl","vs_growth","fs_shadow",vertices: 1548288 + staples * 1296,cull: none,blend: opaque,
+      aov_mode: 0,view_kind: coat_beauty,tufts: "tuft.wgsl",nap: "nap.wgsl",felt: "felt.wgsl",sun_color: key_radiance,shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",
+      foliage: "../../stdlib/materials/foliage.wgsl",color: foliage_chlorophyll_color,shade: foliage_shade,
+      material: broadleaf_material,surface: build_leaf_surface,direct: eval_leaf_direct_light,ibl: eval_leaf_ibl)
+  }
+}
+
+pub schedule draw_growth(staples = 1024,view = coat_beauty) {
+  pass beard_and_moss reads [FrameUniform,VolHairLocks,Shoots,TuftBeds,FeltStaples,ShadowMap] writes [ColorHdr,Vis64,DepthBuf] {
+    draw("growth.wgsl","vs_growth","fs_growth",vertices: 1548288 + staples * 1296,cull: none,blend: opaque,
+      aov_mode: if aov != beauty { 1 } else { 0 },view_kind: view,tufts: "tuft.wgsl",nap: "nap.wgsl",felt: "felt.wgsl",sun_color: key_radiance,shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",
+      foliage: "../../stdlib/materials/foliage.wgsl",color: foliage_chlorophyll_color,shade: foliage_shade,
+      material: broadleaf_material,surface: build_leaf_surface,direct: eval_leaf_direct_light,ibl: eval_leaf_ibl)
+  }
+}

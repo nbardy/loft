@@ -1,0 +1,22 @@
+pub fn wool(p: rgb,n: rgb,v: rgb,sun: rgb,geom: v4,d1: rgb,occ: v4) -> rgb {
+  let catchlight=pow(1.0-clamp(dot(n,v),0.0,1.0),3.0)
+  let nap=0.78+0.35*vnoise(p*[290,86,310])
+  let alcove=1.0-0.42*clamp(geom.z,0.0,1.0)
+  let base=mix([0.049,0.038,0.062],[0.096,0.049,0.061],smoothstep(0.115,0.21,p.y))
+  let moon=max(dot(n,sun),0.0)*min(occ.z,occ.y)
+  base*nap*alcove*([0.34,0.34,0.46]*occ.x+[0.67,0.98,1.38]*moon)+catchlight*moon*[0.025,0.070,0.105]
+}
+pub fn marsh_sky(rd: rgb,sun: rgb) -> rgb {
+  let horizon=1.0-smoothstep(-0.18,0.43,rd.y)
+  let clouds=fbm2(rd*[3.8,9.0,3.8]+[1.4,4.7,0.3])
+  let wake=pow(max(dot(rd,normalize([-0.62,0.12,-0.72])),0.0),8.0)
+  let sky=mix([0.009,0.016,0.027],[0.036,0.054,0.065],horizon)
+  sky*(0.52+1.0*clouds)+wake*[0.017,0.034,0.045]*(0.40+clouds)
+}
+# The next resolve applies the 16-tap shadow to this moon exposure in world space.
+pub fn moonlight(b: Bsdf,n: rgb,v: rgb,sun: rgb,shadow: f,ao: f) -> rgb {
+  let moon=eval_bsdf(b,n,v,sun)*[2.2,2.88,3.8]
+  let sky=eval_bsdf(b,n,v,normalize([0.22,0.69,0.69]))*[0.85,0.89,1.01]
+  let bounce=eval_bsdf(b,n,v,n)*[0.38,0.38,0.41]
+  moon+(sky+bounce)*ao+eval_bsdf(b,n,v,[0,0,0])
+}

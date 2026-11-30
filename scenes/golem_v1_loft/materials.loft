@@ -1,0 +1,113 @@
+use stdlib::noise::value::{vnoise, fbm2}
+
+# Slanted, branching cleavage in world mm. The ridges remain continuous through the joint.
+fn cleavage(w: rgb) -> f {
+  let k = w.x + 0.51*w.y-0.33*w.z + 8.0*sin(w.z*0.048)+3.4*sin(w.y*0.12)
+  let main = abs(fract(k/69+0.5)-0.5)*69
+  let branch = abs(fract((0.94*w.y-0.22*w.x+0.52*w.z+4.0*sin(w.x*0.052))/61+0.5)-0.5)*61
+  min(main,branch+smoothstep(5,18,main)*6)
+}
+
+pub fn break_surface(p: rgb) -> f {
+  let n = fbm2(p*37)
+  let w = p*1000
+  let cut = 1-smoothstep(0.7,4.2,cleavage(w))
+  let where = smoothstep(0.42,0.63,vnoise(p*16+[7,3,2]))
+  let gravel = 3.9*(n-0.5)+2.1*(vnoise(p*91)-0.5)
+  gravel + 6.5*cut*where
+}
+
+pub fn key_radiance() -> rgb { sun_color() }
+
+# Millimetre-scale inclusions collect along the edges of the dark cleavage.
+
+pub fn quarry_color(p: rgb,n: rgb) -> rgb {
+  let band = vnoise(p*[26,68,30]+[4,2,1])
+  let speck = vnoise(p*680+[3,1,8])
+  let w = p*1000
+  let seam = abs(fract((w.y*0.65+w.x*0.19-w.z*0.24+2.3*sin(w.x*0.084)+4*band)/17+0.5)-0.5)*17
+  let ore = (1-smoothstep(0.18,0.65,seam))*smoothstep(0.53,0.76,vnoise(p*63+[2,7,3]))*smoothstep(0.26,0.69,speck)
+  let grains = smoothstep(0.66,0.87,speck)*(0.27+0.73*band)
+  let grain = 0.89+0.19*speck
+  let open = smoothstep(0.43,0.72,vnoise(p*16+[7,3,2]))
+  let dist = cleavage(p*1000)
+  let cut = (1-smoothstep(0.45,1.9,dist))*open
+  let lip = (1-smoothstep(0.45,1.3,abs(dist-2.35)))*open
+  let basalt = mix([0.057,0.071,0.082],[0.113,0.120,0.123],band)*grain
+  basalt*(1-0.59*cut)+[0.029,0.026,0.020]*lip+[0.044,0.041,0.033]*ore+[0.038,0.037,0.032]*grains
+}
+
+# The socket margin uses the same two arcs as the aperture in the cranial shell.
+pub fn lid_color(p: rgb,n: rgb) -> rgb {
+  let dx = abs(p.x)-0.043
+  let dy = p.y-select(0.137,0.139,p.x>0)+0.12*dx
+  let upper = length([0.92*dx,dy+0.020])-0.0237
+  let lower = length([0.80*dx,dy-0.027])-0.033
+  let aperture = max(upper,lower)
+  let rim = 1-smoothstep(0.0005,0.0028,abs(aperture))
+  let fold = 1-smoothstep(0.0003,0.0012,abs(aperture-0.0036-0.00048*sin(470*p.x)))
+  let broken = smoothstep(0.25,0.72,vnoise(p*327))
+  let surface = quarry_color(p,n)*[0.46,0.42,0.39]*(1-0.53*fold*broken)
+  mix(surface,[0.051,0.027,0.015],rim*0.76)
+}
+
+pub fn stone_light(p: rgb,n: rgb,v: rgb,sun: rgb,geom: v4,d1: rgb,occ: v4,rain: f) -> rgb {
+  let w = p*1000
+  let ledge = 1-smoothstep(-0.187,-0.175,p.y)
+  let cavity = smoothstep(0.08,0.65,geom.z)
+  let hollow = smoothstep(4,68,-geom.x)
+  let arris = smoothstep(12,92,geom.x)*(1-cavity)
+  let thin = smoothstep(0.25,0.90,geom.w)
+  let grain = vnoise(p*960)
+  let seed = fbm2(p*[54,34,60]+[4,11,6])
+  let shelf = smoothstep(0.46,0.86,n.y)
+  let pocket = shelf*smoothstep(0.44,0.73,seed+0.22*cavity+0.10*hollow)
+  let moss = pocket*clamp(0.05+0.53*cavity+0.38*hollow+0.67*ledge,0,1)
+  let fresh = quarry_color(p,n)*(1-0.34*ledge)*(1-0.22*cavity)
+  let wear = [0.035,0.034,0.028]*arris*(0.42+0.58*thin)
+  let rock = mix(fresh+wear,mix([0.074,0.103,0.034],[0.172,0.177,0.067],grain),moss)
+  let drainage = vnoise(p*[105,24,117]+[3,0,2])
+  let film = clamp(rain*(0.21+0.55*smoothstep(0.36,0.80,drainage)+0.19*cavity)*(1-0.87*moss),0,1)
+  # Project a cleavage direction onto the tangent plane. Its sign stays continuous
+  # across the d1 sign ambiguity that occurs at nearly spherical knuckles.
+  let plane = [0.19,0.65,-0.24]
+  let tangent = plane-n*dot(n,plane)
+  let ridge = abs(fract((dot(w,plane)+2.3*sin(w.x*0.084))/17+0.5)-0.5)
+  let chip = (1-smoothstep(0.025,0.12,ridge))*smoothstep(0.49,0.68,drainage)
+  let nn = normalize(n+tangent*((grain-0.5)*0.22-0.12*chip))
+  let h = normalize(sun+v)
+  let facing = max(dot(nn,v),0)
+  let key = max(0,dot(nn,sun))*occ.z*(0.40+0.60*occ.y)
+  let facet = dot(h,d1)
+  let nh = max(dot(nn,h),0.0001)
+  let spec = pow(nh,mix(14,66,film))*(1-0.53*facet*facet)
+  let env = [0.33,0.46,0.59]*(0.57+0.28*n.y)*occ.x
+  let graze = pow(max(0.001,1-facing),3)
+  let rim = max(dot(n,normalize([-0.56,0.58,-0.66])),0)
+  let edge_light = [0.080,0.128,0.151]*(0.19+0.81*rim)*graze*(0.45+film)*occ.x
+  rock*(1-0.27*film)*(env+sun_color()*key)+sun_color()*key*spec*(0.019+0.081*film)+edge_light
+}
+
+# Camera rays intersect three concentric hill ranges beyond the ford.
+pub fn twilight(rd: rgb,sun: rgb,air: f) -> rgb = wgsl(rd: rgb,sun: rgb,air: f) -> rgb {
+  let ro=frame.eye.xyz;
+  let horizon=exp(-4.0*abs(rd.y-0.015));
+  let afterglow=pow(max(dot(rd,normalize(vec3f(-0.74,0.10,-0.66)))*0.5+0.5,0.0),4.0);
+  var col=mix(vec3f(0.037,0.079,0.125),vec3f(0.122,0.168,0.193),horizon);
+  col+=vec3f(0.145,0.068,0.025)*afterglow*horizon;
+  for(var i=0u;i<3u;i++){
+    let j=f32(i);
+    let ring=8.8-2.6*j;
+    let a=max(dot(rd.xz,rd.xz),0.0001);
+    let b=dot(ro.xz,rd.xz);
+    let t=(-b+sqrt(max(0.0,b*b-a*(dot(ro.xz,ro.xz)-ring*ring))))/a;
+    let q=ro+t*rd;
+    let phi=atan2(q.z,q.x);
+    let ridge=0.41-0.30*j+(0.15+0.035*j)*sin(3.0*phi+1.8*j)+0.11*sin(6.0*phi+1.15*j)+0.044*sin(13.0*phi-1.3*j)+0.019*cos(25.0*phi+j);
+    let cover=(1.0-smoothstep(-0.035,0.048,q.y-ridge))*(0.38+0.14*j);
+    let veil=exp(-1.7*max(ridge-q.y,0.0));
+    let relief=mix(vec3f(0.111,0.149,0.165),vec3f(0.041,0.076,0.091),0.5*j);
+    col=mix(col,relief+vec3f(0.017,0.020,0.018)*(1.0-veil)+vec3f(0.031,0.014,0.005)*afterglow*(1.0-0.5*j),cover);
+  }
+  return col*air;
+}
