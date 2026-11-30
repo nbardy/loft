@@ -4,7 +4,7 @@ use emit::paths::PathTrace;
 use eval::{Eval, Lut, RowVal, Tables, Val};
 use lip::Iv;
 use loft_check::{defaults, geometry_fields};
-use loft_eval::{as_f32, pack, stage0};
+use loft_eval::{as_f32, pack, stage0, unpack_field};
 use loft_ir::{Code, Diag, Res, Span};
 use loft_parse::ast::*;
 
@@ -92,16 +92,21 @@ fn evaluate_rows(p: &Prog<'_>, types: &[Ty], src: &crate::source::Graph, opts: &
     let mut ev: Eval<f32> = Eval::new(p, types, vec![vec![]; p.kind_order.len()], opts.overrides);
     (ev.luts, ev.source) = (luts, Some(src));
     for f in &schedule.rows_fns { ev.call_fn(f, vec![], f.name.span)?; }
+    let mut scratch = vec![];
+    let ck = loft_check::check::Ck::new(p, &mut scratch);
     for sample in opts.samples {
         let k = p.kinds.get(sample.kind.as_str()).ok_or_else(|| Diag::new(Code::E602, Span::NONE, "snapshot names an unknown kind", "sample the same scene revision"))?;
         let t = p.kind_index(&sample.kind);
         for (field, values) in &sample.fields {
             let col = k.row.iter().position(|f| f.name.name == *field).ok_or_else(|| Diag::new(Code::E602, k.name.span, "snapshot field is absent", "sample the current row layout"))?;
-            if ev.tables[t].len() != values.len() { return fail(Code::E602, k.name.span, "motion row count differs from build", "sample the same scene and parameter values"); }
-            for (i, x) in values.iter().enumerate() {
-                if !x.is_finite() { return fail(Code::E602, k.row[col].name.span, "nonfinite motion result", "guard the law expression"); }
-                if let Some(range) = &k.row[col].range { ev.validate_range(&k.row[col].name, range, *x, k.row[col].name.span)?; }
-                ev.tables[t][i][col] = RowVal::F(*x);
+            let rf = &k.row[col];
+            let ty = ck.resolve(&rf.ty, true)?;
+            let width = ty.words().expect("checked row field") as usize;
+            if ev.tables[t].len().checked_mul(width) != Some(values.len()) { return fail(Code::E602, rf.name.span, "motion field size differs from build", "sample the same scene and parameter values"); }
+            for (i, words) in values.chunks_exact(width).enumerate() {
+                let value = unpack_field(&ty, words).ok_or_else(|| Diag::new(Code::E602, rf.name.span, "invalid or nonfinite motion result", "guard the law expression"))?;
+                if let Some(range) = &rf.range { ev.validate_range(&rf.name, range, as_f32(value.clone(), rf.name.span)?, rf.name.span)?; }
+                ev.tables[t][i][col] = value;
             }
         }
     }

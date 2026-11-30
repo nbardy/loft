@@ -50,3 +50,22 @@ pub fn pack(row: &[RowVal], out: &mut Vec<f32>) {
         }
     }
 }
+
+/// Decode one packed row field, checking finiteness only for floating-point lanes.
+pub fn unpack_field(ty: &Ty, words: &[f32]) -> Option<RowVal> {
+    if ty.words()? as usize != words.len() { return None; }
+    let finite = || words.iter().all(|x| x.is_finite());
+    Some(match ty {
+        Ty::U32 | Ty::Id(_) => RowVal::U(words[0].to_bits()),
+        Ty::I32 => RowVal::I(words[0].to_bits() as i32),
+        Ty::Bool if matches!(words[0], 0.0 | 1.0) => RowVal::B(words[0] != 0.0),
+        Ty::F32 if finite() => RowVal::F(words[0]),
+        Ty::VecN(_) | Ty::Geo(..) | Ty::Frame(_) if finite() => RowVal::V(words.to_vec()),
+        Ty::Xform(..) if finite() => RowVal::X(eval::Rigid {
+            r: std::array::from_fn(|i| std::array::from_fn(|j| words[3 * j + i])),
+            t: [words[9], words[10], words[11]],
+        }),
+        Ty::Void | Ty::AbstractInt | Ty::Map(..) | Ty::Row(_) | Ty::Table(_) | Ty::Verdict | Ty::Struct(_) | Ty::Array(..) | Ty::Bsdf
+        | Ty::Bool | Ty::F32 | Ty::VecN(_) | Ty::Geo(..) | Ty::Frame(_) | Ty::Xform(..) => return None,
+    })
+}

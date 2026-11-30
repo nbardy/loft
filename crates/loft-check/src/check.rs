@@ -24,7 +24,6 @@ pub struct Ck<'p, 'a> {
     pub(crate) hints: Option<&'p mut crate::infer::Hints>,
     kernel: Option<&'a KernelDecl>,
     atomic_writes: BTreeMap<String, Determinism>,
-    pending_lowering: Option<Span>,
     local_units: HashMap<Span, Dimension>,
     expr_units: HashMap<u32, Dimension>,
     ownership: Option<(String, Vec<String>)>,
@@ -48,7 +47,6 @@ pub const VARIANT_BUDGET: u64 = 8;
 
 pub struct CheckedEffects {
     pub kernels: BTreeMap<String, BTreeMap<String, Determinism>>,
-    pub pending_lowering: Option<Span>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -178,7 +176,7 @@ pub fn check(p: &Prog, types: &mut Vec<Ty>) -> Res<CheckedEffects> {
     for k in p.kernels.values() { effects.insert(k.f.name.name.clone(), ck.kernel(k)?); }
     for law in p.laws.values() { ck.motion(&law.f, Some(&law.writes))?; }
     for f in p.checks.values() { ck.motion(f, None)?; }
-    Ok(CheckedEffects { kernels: effects, pending_lowering: ck.pending_lowering })
+    Ok(CheckedEffects { kernels: effects })
 }
 
 /// Types one stage-0 expression (a schedule argument): it may read `comptime const`s and call any fn.
@@ -357,7 +355,7 @@ impl<'p, 'a> Ck<'p, 'a> {
         Self {
             p, types, scopes: vec![], comptime: false, stage: None, ret: Ty::Void, fresh: 0, sig_vars: vec![],
             hints: None, ownership: None, query: false, kernel: None, atomic_writes: BTreeMap::new(),
-            pending_lowering: None, local_units: HashMap::new(), expr_units: HashMap::new(),
+            local_units: HashMap::new(), expr_units: HashMap::new(),
         }
     }
 
@@ -1426,11 +1424,6 @@ impl<'p, 'a> Ck<'p, 'a> {
         }
         if let Some(world) = crate::world::WorldCall::resolve(&callee.name, &ts, span)? {
             if matches!(world.query, crate::world::WorldQuery::Sky { .. }) { self.p.linked(callee.span, "sky_dome")?; }
-            if !matches!(world.query, crate::world::WorldQuery::Trace { .. } | crate::world::WorldQuery::Visible { .. }
-                | crate::world::WorldQuery::Sky { .. } | crate::world::WorldQuery::Medium { .. })
-            {
-                self.pending_lowering.get_or_insert(span);
-            }
             return self.world_query(world, span);
         }
         if let Some(ty) = self.call_special(callee, args, &ts, &sp, span)? { return Ok(ty); }

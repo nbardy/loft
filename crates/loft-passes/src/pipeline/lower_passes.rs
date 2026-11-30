@@ -70,7 +70,7 @@ fn lower_world(p: &Prog<'_>, types: &[Ty], opts: &CompileOptions<'_>, schedule: 
         if sched.passes.iter().any(|pass| pass.verb.name == "run_laws") && opts.samples.is_empty() { return fail(Code::E405, sched.name.span, "tiled World queries need a geometry snapshot", "snapshot motion before shading with World queries"); }
         let primary_world = if drawn.len() == ids.len() { 0 } else { let idx = world.worlds.len() as u32; world.worlds.push(emit::paths::WorldResources { kinds: ids.clone(), media: false }); idx };
         loft_eval::bvh::pack_world(kinds, instances, world, lut_words)?;
-        let wgsl = emit::shade_tiles::world_source(p, types, kinds, kind_modules, fixed, p.fns[callback].name.span)?;
+        let wgsl = emit::shade_tiles::world_source(p, types, kinds, kind_modules, fixed, (callback, sky))?;
         return Ok((visibility, kind_modules.iter().map(|k| emit::shade_tiles::module(emit::Emitter::new(p, types), lut_refs, k, &wgsl, (callback, sky), visibility, primary_world)).collect()));
     }
     let vis = if matches!(lighting, Lighting::Bsdf(_, Visibility::Coverage)) && opts.aov == emit::Aov::Beauty { Visibility::Coverage } else { Visibility::Center };

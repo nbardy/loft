@@ -26,9 +26,9 @@ pub(super) fn compile(src: &Graph, opts: &CompileOptions<'_>) -> Res<(Program, R
     timings.lap("parse+ad");
 
     let mut types = vec![];
-    let pending = check_modules(&mut modules, &mut types)?;
+    check_modules(&mut modules, &mut types)?;
     let p = Prog::index(&modules)?;
-    check_scene(&p, &types, opts.overrides, pending)?;
+    check_scene(&p, &types, opts.overrides)?;
     timings.lap("check");
     let mut schedule = schedule::resolve(&p, &modules, &mut types, src, opts)?;
     timings.lap("schedule");
@@ -80,7 +80,7 @@ fn apply_overrides(modules: &mut [Module], overrides: &[(String, f64)]) -> Res<(
     Ok(())
 }
 
-fn check_scene(p: &Prog<'_>, types: &[Ty], overrides: &[(String, f64)], pending: Option<Span>) -> Res<()> {
+fn check_scene(p: &Prog<'_>, types: &[Ty], overrides: &[(String, f64)]) -> Res<()> {
     for (name, _) in overrides {
         if !p.consts.get(name.as_str()).is_some_and(|c| c.comptime) {
             return fail(Code::E011, Span::NONE, format!("`--set {name}`: no scene parameter with this name"), "override a declared `param`");
@@ -96,6 +96,5 @@ fn check_scene(p: &Prog<'_>, types: &[Ty], overrides: &[(String, f64)], pending:
             ev.validate_range(&c.name, range, x, c.value.span)?;
         }
     }
-    if let Some(span) = pending { return fail(Code::E405, span, "Phase 4 lowering is pending for this checked program", "use the typed front end to inspect the Phase 4 contract"); }
     loft_eval::refine::check(p, types, overrides)
 }

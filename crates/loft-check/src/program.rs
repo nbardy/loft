@@ -87,7 +87,8 @@ pub struct Dispatch {
     pub workgroup_x: u32,
     pub input: DispatchRows,
     pub bindings: Vec<DispatchBinding>,
-    pub fields: Vec<(String, u32)>,
+    /// Written columns as (name, word offset, word width) in the packed row.
+    pub fields: Vec<(String, u32, u32)>,
     pub layout_hash: [u8; 32],
     pub checks: Vec<String>,
     /// Tables the laws and checks read (`[K]` parameters), in binding order (`DispatchResource::Read(j)`).
@@ -96,6 +97,15 @@ pub struct Dispatch {
     /// Runs one tick per dispatch, in program order with the other lockstep dispatches (a cross-kind read).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lockstep: bool,
+}
+
+impl Dispatch {
+    pub fn read_writes<'a>(&self, rows: impl Iterator<Item = &'a [f32]> + Clone) -> Vec<(String, Vec<f32>)> {
+        self.fields.iter().map(|(name, offset, width)| {
+            let lanes = *offset as usize..(*offset + *width) as usize;
+            (name.clone(), rows.clone().flat_map(|row| row[lanes.clone()].iter().copied()).collect())
+        }).collect()
+    }
 }
 
 /// One table a fixed-step dispatch reads. A read of the dispatch's own kind (`previous`) sees the rows as the last

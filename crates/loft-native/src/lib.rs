@@ -2,7 +2,7 @@
 mod motion;
 pub mod ray_query;
 mod reuse;
-pub use motion::{motion_layout, sample_motion, sample_motion_timed};
+pub use motion::{sample_motion, sample_motion_timed, sample_motion_with_params};
 
 use loft_ir::{DepthConvention, GpuFeatures, HostCaps, InstanceId, IrTy, KindId, ModuleId, ParamId, ParamMeta, TableId, precision::Precision};
 use loft_passes::{emit::Aov, program::{Orbit, Program, abi}};

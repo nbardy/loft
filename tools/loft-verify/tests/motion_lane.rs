@@ -847,7 +847,7 @@ fn authored_gpu_heron_and_boss_verdicts() {
         };
         let (bytes, stride, state_bytes, _) = capture(1);
         let field = |row: &[u8], name: &str| {
-            let off = step.fields.iter().find(|(n, _)| n == name).unwrap().1 as usize * 4;
+            let off = step.fields.iter().find(|(n, _, _)| n == name).unwrap().1 as usize * 4;
             f32::from_le_bytes(row[off..off + 4].try_into().unwrap())
         };
         let mut crouch = f32::INFINITY;

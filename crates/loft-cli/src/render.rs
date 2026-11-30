@@ -7,7 +7,6 @@ use std::{path::{Path, PathBuf}, process::Command, time::Instant};
 pub(crate) fn source_still(scene: &Path, set: &[(String, f64)], t: f32, out: &Path, size: (u32, u32), aov: Aov, max_frame: Option<f64>) -> Result<(), Failure> {
     let src = sources(scene).map_err(Failure::Usage)?;
     let (mut p, _, _) = loft_passes::compile_aov(&src, set, aov).map_err(|d| Failure::Compile(d.render(&src)))?;
-    native::motion_layout(&p).map_err(Failure::Compile)?;
     let g = native::gpu().map_err(Failure::Device)?;
     if max_frame.is_some() { budget::timestamps(g.timestamps)?; }
     if !p.dispatches.is_empty() {
@@ -88,7 +87,6 @@ pub(crate) fn run(args: &[String], set: &[(String, f64)]) -> Result<(), Failure>
     }.map_err(Failure::Usage)?;
     let (mut program, _, compiled) = loft_passes::compile_aov(&src, set, opts.aov)
         .map_err(|d| Failure::Compile(d.render(&src)))?;
-    native::motion_layout(&program).map_err(Failure::Compile)?;
     if let Some(limit) = opts.max_build {
         let ms = began.elapsed().as_secs_f64() * 1000.0;
         if ms > limit { return Err(Failure::Budget(format!("CPU build {ms:.3} ms exceeds {limit:.3} ms"))); }
@@ -111,7 +109,7 @@ pub(crate) fn run(args: &[String], set: &[(String, f64)]) -> Result<(), Failure>
     let g = native::gpu().map_err(Failure::Device)?;
     if opts.max_frame.is_some() { budget::timestamps(g.timestamps)?; }
     if !program.dispatches.is_empty() {
-        let sampled = native::sample_motion(&g, &program, opts.start).map_err(Failure::Device)?;
+        let sampled = native::sample_motion_with_params(&g, &program, opts.start, &live).map_err(Failure::Device)?;
         if sampled.iter().any(|sample| !sample.fields.is_empty()) {
             // Rebuild bounds and row data for the sampled pose before rendering.
             program = loft_passes::compile_snapshot_aov(&src, set, &sampled, opts.aov)

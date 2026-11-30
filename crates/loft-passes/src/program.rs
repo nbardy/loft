@@ -111,6 +111,7 @@ impl FrameView {
 pub enum StepClock { #[default] Dirty, Load }
 
 #[derive(Debug)]
+/// Each field contains its packed words in row order, with integer bits stored verbatim.
 pub struct MotionSample { pub kind: String, pub fields: Vec<(String, Vec<f32>)>, pub checks: Vec<(String, Vec<[f32; 2]>)> }
 
 /// Compiler-owned endpoint balls in world space, indexed by the native kind module.

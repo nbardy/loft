@@ -1,5 +1,5 @@
 //! Shared world lowering for the authored path schedules.
-use super::{Emitter, KindModule, LUTS, fn_symbol, reachable, tpl};
+use super::{Emitter, KindModule, LUTS, References, fn_symbol, reachable, tpl};
 use loft_check::{Prog, program::{Draw, KindTable, abi}};
 pub use loft_check::paths::{Integrator, PathTrace, WorldResources, cpu};
 use loft_ir::{Code, Diag, Res, Span};
@@ -24,8 +24,11 @@ fn namespace(text: &str, kind: usize) -> String {
     out
 }
 
-pub(super) fn emit_world(em: &mut Emitter<'_, '_>, kinds: &[KindTable], queries: &[KindModule], spectral: bool, storage: WorldStorage, span: Span) -> Res<()> {
+pub(super) fn emit_world(em: &mut Emitter<'_, '_>, kinds: &[KindTable], queries: &[KindModule], spectral: bool, storage: WorldStorage, roots: &[&FnDecl], span: Span) -> Res<()> {
     let p = em.p;
+    let (helpers, _) = reachable(p, roots, &[]);
+    let calls: Vec<_> = roots.iter().chain(&helpers).flat_map(|f| References::function(f).calls).filter(|c| !p.fns.contains_key(c.name.as_str())).collect();
+    let material = calls.iter().any(|c| c.name == "material");
     let (prefix, buffer, base) = match storage {
         WorldStorage::Screen => ([crate::BVH_WGSL, include_str!("../../../../stdlib/render/world_storage.wgsl"), LUTS].as_slice(), "world_words", "i"),
         WorldStorage::Tiled => ([crate::BVH_TRAVERSAL, include_str!("../../../../stdlib/render/tiled_world.wgsl")].as_slice(), "luts", "bitcast<u32>(luts[0]) + i"),
@@ -38,7 +41,17 @@ pub(super) fn emit_world(em: &mut Emitter<'_, '_>, kinds: &[KindTable], queries:
     let vol = payload("Vol")?;
     let radiance = &vol.1.first().ok_or_else(|| Diag::new(Code::E003, vol.0.span, "Vol has no radiance field", "use the Vol payload from stdlib::lighting::world"))?.ty;
     if em.resolve(radiance) == Ty::VecN(3) { em.out.push_str(include_str!("../../../../stdlib/render/world_rgb_medium.wgsl")); }
+    if let Some(call) = calls.iter().find(|c| matches!(c.name.as_str(), "light" | "pick_light")) {
+        payload("Lit")?;
+        if em.resolve(radiance) != Ty::VecN(3) {
+            return Err(Diag::new(Code::E405, call.span, "World lamps need Radiance = rgb", "supply a lamp sampler for the schedule's custom radiance"));
+        }
+        super::table_struct(em, "loft_type_Lit", "Lit", None);
+        let count = match storage { WorldStorage::Screen => "arrayLength(&world_lamps)", WorldStorage::Tiled => "bitcast<u32>(luts[4])" };
+        em.out += &tpl(include_str!("../../../../stdlib/render/world_lights.wgsl"), &[("COUNT", count)]);
+    }
     let (mut local, mut field, mut eval, mut isect, mut optics) = (vec![], vec![], vec![], vec![], vec![]);
+    let mut world_eval = vec![];
     for (i, (kind, module)) in kinds.iter().zip(queries).enumerate() {
         let decl = p.kinds[kind.name.as_str()];
         if matches!(kind.draw, Draw::Surface { .. } | Draw::Mesh { .. }) {
@@ -59,6 +72,10 @@ pub(super) fn emit_world(em: &mut Emitter<'_, '_>, kinds: &[KindTable], queries:
         let uv = if decl.query(QueryKind::Material).expect("draw material").params.len() == 4 { ", vec2<f32>(0.0)" } else { "" };
         let mat = format!("\n    case {i}u: {{\n      let row = kind{i}_load_row(h.at);\n      let xf = loft_xf_inv(kind{i}_loft_pose(row));\n      let b = kind{i}_q_material(row, loft_xf_pt(xf, h.p), loft_xf_vec(xf, select(-h.n, h.n, h.entering)){uv});");
         eval.push(format!("{mat}\n      return kind{i}_eval_bsdf(b, h.n, wo, wi);\n    }}"));
+        if material {
+            let uv = if uv.is_empty() { "" } else { ", h.uv" };
+            world_eval.push(format!("case {i}u: {{ let row = kind{i}_load_row(at); let xf = loft_xf_inv(kind{i}_loft_pose(row));\n      let b = kind{i}_q_material(row, h.local_p, loft_xf_vec(xf, h.n){uv});\n      return kind{i}_eval_bsdf(b, n, wo, wi); }}"));
+        }
         if spectral {
             let layout = super::material_layout(p, decl)?;
             let f = |j, zero| layout.first_field(|i, name| has_dispersion_fields(em, p.fns[name]).then(|| format!("b.l{i}_{j}")), zero);
@@ -71,6 +88,7 @@ pub(super) fn emit_world(em: &mut Emitter<'_, '_>, kinds: &[KindTable], queries:
     em.out += &tpl(include_str!("../../../../stdlib/render/world_dispatch.wgsl"), &[
         ("LOCAL", &local.join("\n")), ("FIELD", &field.join("\n")), ("INTERSECT", &isect.join("\n")), ("EVAL", &eval.join("\n")),
     ]);
+    if material { em.out += &tpl(include_str!("../../../../stdlib/render/world_material.wgsl"), &[("EVAL", &world_eval.join("\n"))]); }
     if spectral { em.out += &tpl(include_str!("../../../../stdlib/render/world_optics.wgsl"), &[("OPTICS", &optics.join("\n"))]); }
     Ok(())
 }
@@ -92,7 +110,7 @@ pub fn module(mut em: Emitter<'_, '_>, kinds: &[KindTable], queries: &[KindModul
     let (span, spectral) = (f.name.span, matches!(path.integrator, Integrator::Spectral));
     let mut helper = vec![p.linked(span, "sky_dome")?];
     em.header(abi::NONCE_PLACEHOLDER);
-    emit_world(&mut em, kinds, queries, spectral, WorldStorage::Screen, span)?;
+    emit_world(&mut em, kinds, queries, spectral, WorldStorage::Screen, &[f], span)?;
     em.out += &linked_template(p, span, include_str!("../../../../stdlib/render/world_path.wgsl"), &[
         ("RESERVOIR_ADD", "reservoir_add"), ("RESERVOIR_SCALE", "reservoir_scale"), ("RESERVOIR_REUSE", "reservoir_reuse"),
     ], &mut helper)?;

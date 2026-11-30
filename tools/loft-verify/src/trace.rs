@@ -425,15 +425,20 @@ fn execute_native(
         }
     }
     let mut tables = compiled.tables.clone();
+    let mut scratch = vec![];
+    let ck = loft_check::check::Ck::new(&prog, &mut scratch);
     for sample in &samples {
         let rows = &mut tables[prog.kind_index(&sample.kind)];
         for (name, values) in &sample.fields {
             let field = column(&prog, &sample.kind, name)?;
-            if values.len() != rows.len() {
+            let ty = ck.resolve(&prog.kinds[sample.kind.as_str()].row[field].ty, true)
+                .map_err(|d| device(d.msg))?;
+            let width = ty.words().expect("checked field") as usize;
+            if rows.len().checked_mul(width) != Some(values.len()) {
                 return Err(device("incomplete native state readback"));
             }
-            for (row, value) in rows.iter_mut().zip(values) {
-                row[field] = RowVal::F(*value);
+            for (row, words) in rows.iter_mut().zip(values.chunks_exact(width)) {
+                row[field] = loft_eval::unpack_field(&ty, words).ok_or_else(|| device("invalid native state readback"))?;
             }
         }
     }
@@ -632,17 +637,12 @@ fn snapshots(
             let fields = step
                 .fields
                 .iter()
-                .map(|(name, _)| {
+                .map(|(name, _, width)| {
                     let column = column(ev.p, kind, name)?;
-                    let values = ev.tables[table]
-                        .iter()
-                        .map(|row| {
-                            let RowVal::F(v) = row[column] else {
-                                return Err(device("snapshot write must be a scalar float"));
-                            };
-                            Ok(v)
-                        })
-                        .collect::<Result<_>>()?;
+                    let mut values = Vec::with_capacity(ev.tables[table].len() * *width as usize);
+                    for row in &ev.tables[table] {
+                        loft_eval::pack(&row[column..column + 1], &mut values);
+                    }
                     Ok((name.clone(), values))
                 })
                 .collect::<Result<_>>()?;

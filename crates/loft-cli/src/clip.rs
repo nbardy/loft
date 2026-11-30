@@ -110,7 +110,6 @@ pub(crate) fn run(args: &[String], set: &[(String, f64)]) -> Result<(), Failure>
     let began = Instant::now();
     let src = sources(&c.scene).map_err(Failure::Usage)?;
     let (p, _, compiled) = loft_passes::compile_aov(&src, set, c.aov).map_err(|d| Failure::Compile(d.render(&src)))?;
-    native::motion_layout(&p).map_err(Failure::Compile)?;
     let mut build_ms = began.elapsed().as_secs_f64() * 1000.;
     limit("CPU build", build_ms, c.max_build)?;
     let g = native::gpu().map_err(Failure::Device)?;
@@ -151,7 +150,9 @@ pub(crate) fn run(args: &[String], set: &[(String, f64)]) -> Result<(), Failure>
     let mut pipelines = 0;
     for i in 0..c.frames {
         let t = (c.start + f64::from(i) / c.fps) as f32;
-        let (samples, motion_ms) = native::sample_motion_timed(&g, &p, t).map_err(Failure::Device)?;
+        // Each snapshot rebuilds geometry bounds. Reusing runner state would also insert
+        // frame-dependent stores into fused laws, changing the replay's dispatch boundaries.
+        let (samples, motion_ms) = native::sample_motion_timed(&g, &p, t, &live).map_err(Failure::Device)?;
         for (name, verdict) in check_records(&p, &samples) {
             let Verdict::Held { margin } = verdict else {
                 return Err(Failure::Truth(format!("frame {i} {name}: {verdict}")));

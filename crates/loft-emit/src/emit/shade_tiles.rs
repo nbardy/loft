@@ -1,7 +1,7 @@
 //! Lower the shade callback against the existing raster and World contracts.
 use super::{Emitter, KindModule, LutRef, fn_symbol, paths, reachable, tpl};
 use loft_check::{Prog, program::KindTable};
-use loft_ir::{Res, Span};
+use loft_ir::Res;
 use loft_parse::ast::Ty;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,10 +13,10 @@ pub struct BsdfLight<'a> { pub callback: &'a str, pub contact: bool }
 pub enum Lighting<'a> { Bsdf(BsdfLight<'a>, Visibility), World { callback: &'a str, visibility: Visibility } }
 pub struct WorldSource { source: String, sampled_bakes: BTreeSet<String> }
 
-pub fn world_source(p: &Prog, types: &[Ty], kinds: &[KindTable], queries: &[KindModule], fixed: &BTreeMap<(String, String), String>, span: Span) -> Res<WorldSource> {
+pub fn world_source(p: &Prog, types: &[Ty], kinds: &[KindTable], queries: &[KindModule], fixed: &BTreeMap<(String, String), String>, (callback, sky): (&str, &str)) -> Res<WorldSource> {
     let mut em = Emitter::new(p, types);
     em.fixed = fixed;
-    paths::emit_world(&mut em, kinds, queries, false, paths::WorldStorage::Tiled, span)?;
+    paths::emit_world(&mut em, kinds, queries, false, paths::WorldStorage::Tiled, &[p.fns[callback], p.fns[sky]], p.fns[callback].name.span)?;
     Ok(WorldSource { source: em.out, sampled_bakes: em.sampled_bakes })
 }
 

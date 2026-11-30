@@ -4,6 +4,8 @@ use loft_ir::{Code, Diag, Res, Span};
 use loft_parse::ast::{BinOp, Block, Expr, ExprKind, FnDecl, Stmt, TyExpr, builtin_name};
 use std::{collections::BTreeSet, fmt::Write};
 
+pub(super) const WORLD_MATERIAL: &str = "world material";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Op { Lobe(usize), Layer, Mix(usize), Select(usize) }
 
@@ -15,6 +17,7 @@ pub(super) enum Combine { Layer, Mix, Select }
 
 impl Shape {
     pub fn lobe(name: &str, arity: usize) -> Self { Self { lobes: vec![(name.to_owned(), arity)], weights: 0, ops: vec![Op::Lobe(0)] } }
+    pub fn world() -> Self { Self::lobe(WORLD_MATERIAL, 1) }
 
     pub fn join(a: Shape, b: Shape, combine: Combine) -> Self {
         if combine == Combine::Select && a.same_as(&b) { return a; }
@@ -88,6 +91,7 @@ pub(super) fn shape_of(p: &Prog, e: &Expr, env: &[(String, Option<Shape>)], stac
             Ok(Shape::join(shape_of(p, &a.value, env, stack)?, shape_of(p, &b.value, env, stack)?, if is_bsdf_mix(&callee.name) { Combine::Mix } else { Combine::Select }))
         }
         ExprKind::Call { callee, args } if is_lobe(p, &callee.name) => Ok(Shape::lobe(&callee.name, args.len())),
+        ExprKind::Call { callee, .. } if callee.name == "material" && !p.fns.contains_key("material") => Ok(Shape::world()),
         ExprKind::Call { callee, .. } => match p.fns.get(callee.name.as_str()) { Some(f) if returns_bsdf(f) => fn_shape(p, f, stack), Some(_) | None => Err(no_layout(e)) },
         ExprKind::Name(n) => lookup_local(env, n).ok_or_else(|| no_layout(e)),
         ExprKind::If { then, otherwise, cases: Some(cases), .. } => {

@@ -41,6 +41,7 @@ pub(crate) fn motion_module(p: &Prog, types: &[Ty], kind: &KindDecl, fixed: &std
 
     let ((module, input), mut em) = (output()?, Emitter::new(p, types));
     (em.fixed, em.motion, em.motion_tier) = (fixed, true, tier);
+    // The shared header declares ParamsBuf at (0, 2), which the runner binds for every pass.
     em.header(abi::NONCE_PLACEHOLDER);
     em.row_header(kind);
     let previous = reads.iter().any(|(r, _)| *r == kind.name.name);
@@ -82,11 +83,12 @@ pub(crate) fn motion_module(p: &Prog, types: &[Ty], kind: &KindDecl, fixed: &std
                     Ty::F32 => field.clone(), Ty::I32 | Ty::U32 | Ty::Id(_) => format!("bitcast<f32>({field})"),
                     Ty::Bool => format!("select(0.0, 1.0, {field})"), Ty::VecN(_) | Ty::Geo(..) => format!("{field}[{j}u]"),
                     Ty::Xform(..) if j < 9 => format!("{field}.r[{}u][{}u]", j / 3, j % 3), Ty::Xform(..) => format!("{field}.t[{}u]", j - 9),
-                    Ty::Void | Ty::AbstractInt | Ty::Map(..) | Ty::Row(_) | Ty::Frame(_) | Ty::Table(_) | Ty::Verdict | Ty::Struct(_) | Ty::Array(..) | Ty::Bsdf => unreachable!("checked row field"),
+                    Ty::Frame(_) => format!("{field}.{}[{}u]", ["origin", "tangent", "normal", "binormal"][(j / 3) as usize], j % 3),
+                    Ty::Void | Ty::AbstractInt | Ty::Map(..) | Ty::Row(_) | Ty::Table(_) | Ty::Verdict | Ty::Struct(_) | Ty::Array(..) | Ty::Bsdf => unreachable!("checked row field"),
                 };
                 writeln!(em.out, "    rows[i * STRIDE + {}u] = {lane};", offset + j).unwrap();
             }
-            dispatch_fields.push((f.name.name.clone(), offset));
+            dispatch_fields.push((f.name.name.clone(), offset, width));
         }
         offset += width;
     }

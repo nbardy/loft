@@ -17,7 +17,7 @@ pub mod shade_tiles;
 mod surface;
 mod thin;
 pub use thin::segment_arguments;
-use material_shape::{Combine, Shape, fn_shape, is_bsdf_mix, is_bsdf_select, is_lobe, shape_of};
+use material_shape::{Combine, Shape, WORLD_MATERIAL, fn_shape, is_bsdf_mix, is_bsdf_select, is_lobe, shape_of};
 
 const PRELUDE: &str = include_str!("../../../stdlib/core/prelude.wgsl");
 const LUTS: &str = concat!(include_str!("../../../stdlib/core/luts.wgsl"), "\n");
@@ -96,8 +96,12 @@ impl<'p, 'a> Emitter<'p, 'a> {
 
     fn lobe_fields(&self, lobes: &[(&str, usize)], weights: usize) -> Vec<String> {
         lobes.iter().enumerate().flat_map(|(i, (lobe, arity))| {
-            self.p.fns[lobe].params.iter().take(*arity).enumerate()
-                .map(move |(j, prm)| format!("  l{i}_{j}: {},", wty(&self.resolve(prm.ty.as_ref().expect("typed")))))
+            (0..*arity).map(move |j| {
+                let ty = if *lobe == WORLD_MATERIAL { "loft_type_Hit".into() } else {
+                    wty(&self.resolve(self.p.fns[lobe].params[j].ty.as_ref().expect("typed")))
+                };
+                format!("  l{i}_{j}: {ty},")
+            })
         }).chain((0..weights).map(|k| format!("  mix{k}: f32,"))).collect()
     }
 
@@ -192,6 +196,7 @@ impl<'p, 'a> Emitter<'p, 'a> {
     fn fn_struct(&mut self, f: &FnDecl) -> String { fn_shape(self.p, f, &mut BTreeSet::new()).map_or_else(|_| "Bsdf".into(), |s| self.bsdf_struct(&s)) }
 
     fn bsdf_struct(&mut self, shape: &Shape) -> String {
+        if shape.same_as(&Shape::world()) { return "LoftWorldMaterial".into(); }
         if self.material.as_ref().is_some_and(|m| m.key() == shape.key()) { return "Bsdf".into(); }
         let hash = shape.key().bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100000001b3));
         let name = format!("LoftBsdf_{hash:016x}");
@@ -430,17 +435,22 @@ impl<'p, 'a> Emitter<'p, 'a> {
             return format!("{}{}({})", if self.motion { "motion_" } else { "" }, fn_symbol(&callee.name), a.join(", "));
         }
         if let Ok(Some(call)) = loft_check::world::WorldCall::resolve(&callee.name, &a, e.span) {
-            use loft_check::world::WorldQuery::*;
+            use loft_check::world::{LightSelection, WorldQuery::*};
             let w = call.world.as_deref().unwrap_or("0u");
-            match call.query {
-                Trace { ray } => return format!("loft_trace({w}, {ray})"),
-                Visible { a, b } => return format!("loft_visible({w}, {a}, {b})"),
-                Sky { direction } => return format!("{}({direction})", fn_symbol(self.p.linked(callee.span, "sky_dome").expect("checked sky binding"))),
-                Medium { point } => return format!("loft_medium({w}, {point})"),
-                Material { .. } | Light { .. } => {}
-            }
+            return match call.query {
+                Trace { ray } => format!("loft_trace({w}, {ray})"),
+                Visible { a, b } => format!("loft_visible({w}, {a}, {b})"),
+                Sky { direction } => format!("{}({direction})", fn_symbol(self.p.linked(callee.span, "sky_dome").expect("checked sky binding"))),
+                Medium { point } => format!("loft_medium({w}, {point})"),
+                Material { hit } => format!("loft_material({w}, {hit})"),
+                Light { selection: LightSelection::Indexed(i), point, rng } => format!("loft_light({w}, {i}, {point}, {rng})"),
+                Light { selection: LightSelection::Pick, point, rng } => format!("loft_pick_light({w}, {point}, {rng})"),
+            };
         }
         let name = builtin_name(&callee.name);
+        if name == "eval_bsdf" && shape_of(self.p, &args[0].value, &self.bsdf_locals, &mut BTreeSet::new()).is_ok_and(|s| s.same_as(&Shape::world())) {
+            return format!("loft_eval_material({})", a.join(", "));
+        }
         if matches!(name, "held" | "missed") { return format!("CheckValue({}u, 0u, {})", if name == "held" { 1 } else { 2 }, a[0]); }
         let symbol = match lookup(name) {
             Some(s) if self.motion && self.motion_tier.is_det() && s.motion_math == MotionClass::Fixed => return format!("det_{}({})", s.name, a.join(", ")),
@@ -473,7 +483,8 @@ impl<'p, 'a> Emitter<'p, 'a> {
                 Ty::VecN(n) => format!("vec{n}<f32>({})", words(offset..offset + u32::from(*n))),
                 Ty::Geo(..) => vec3(offset),
                 Ty::Xform(..) => format!("LoftXform(mat3x3<f32>({}), {})", words(offset..offset + 9), vec3(offset + 9)),
-                other @ (Ty::Void | Ty::AbstractInt | Ty::Map(..) | Ty::Row(_) | Ty::Frame(_) | Ty::Table(_)
+                Ty::Frame(_) => format!("LoftFrame({}, {}, {}, {})", vec3(offset), vec3(offset + 3), vec3(offset + 6), vec3(offset + 9)),
+                other @ (Ty::Void | Ty::AbstractInt | Ty::Map(..) | Ty::Row(_) | Ty::Table(_)
                 | Ty::Verdict | Ty::Struct(_) | Ty::Array(..) | Ty::Bsdf) => unreachable!("checked row field type {other}"),
             });
             fields.push(format!("  r_{}: {},", rf.name.name, wty(&t))); loads.push(load);
@@ -527,7 +538,14 @@ impl<'p, 'a> Emitter<'p, 'a> {
     fn library(&mut self, fns: &[&FnDecl], consts: &BTreeSet<String>) { self.constants(consts); for f in fns { self.func(f, &fn_symbol(&f.name.name)); } }
 }
 
-fn material_layout(p: &Prog, k: &KindDecl) -> Res<Shape> { fn_shape(p, k.query(QueryKind::Material).expect("checked material"), &mut BTreeSet::new()) }
+fn material_layout(p: &Prog, k: &KindDecl) -> Res<Shape> {
+    let f = k.query(QueryKind::Material).expect("checked material");
+    let shape = fn_shape(p, f, &mut BTreeSet::new())?;
+    if shape.lobes.iter().any(|(name, _)| name == WORLD_MATERIAL) {
+        return Err(loft_ir::Diag::new(loft_ir::Code::E405, f.name.span, "a kind material needs a static lobe layout", "evaluate World materials in a World shader"));
+    }
+    Ok(shape)
+}
 
 pub struct KindModule { raster_prefix: String, queries: String, raster_bindings: String, shade: String, twin: String, sampled_bakes: BTreeSet<String> }
 impl KindModule {

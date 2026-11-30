@@ -68,10 +68,10 @@ pub fn front(src: &Graph) -> Res<(Vec<Module>, Vec<Ty>)> {
     Ok((modules, types))
 }
 
-fn check_modules(modules: &mut [Module], types: &mut Vec<Ty>) -> Res<Option<Span>> {
+fn check_modules(modules: &mut [Module], types: &mut Vec<Ty>) -> Res<()> {
     let mut effects = check::check(&Prog::index(modules)?, types)?;
     for item in modules.iter_mut().flat_map(|m| &mut m.items) { if let Item::Kernel(k) = item { k.writes = effects.kernels.remove(&k.f.name.name).expect("checked kernel"); } }
-    Ok(effects.pending_lowering)
+    Ok(())
 }
 
 pub struct KindReport {

@@ -4,22 +4,27 @@ use loft_ir::{GpuFeatures, InstanceId, TableId};
 use loft_passes::{motion as fusion, program::{Dispatch, MotionSample, Program}};
 use loft_runner::Runner;
 
-pub fn sample_motion(g: &Gpu, p: &Program, seconds: f32) -> Result<Vec<MotionSample>, String> { sample(g, p, seconds, None).map(|(s, _)| s) }
-pub fn sample_motion_timed(g: &Gpu, p: &Program, seconds: f32) -> Result<(Vec<MotionSample>, f64), String> {
-    sample(g, p, seconds, (g.timestamps && !p.dispatches.is_empty()).then(|| Clock::new(g, 2)).as_ref())
+pub fn sample_motion(g: &Gpu, p: &Program, seconds: f32) -> Result<Vec<MotionSample>, String> { sample_motion_with_params(g, p, seconds, &[]) }
+pub fn sample_motion_with_params(g: &Gpu, p: &Program, seconds: f32, params: &[(usize, f32)]) -> Result<Vec<MotionSample>, String> {
+    sample(g, p, seconds, params, None).map(|(s, _)| s)
 }
-pub fn motion_layout(p: &Program) -> Result<(), String> { p.dispatches.iter().try_for_each(|s| scalar_writes(&p.modules[s.module].naga, s)) }
+pub fn sample_motion_timed(g: &Gpu, p: &Program, seconds: f32, params: &[(usize, f32)]) -> Result<(Vec<MotionSample>, f64), String> {
+    sample(g, p, seconds, params, (g.timestamps && !p.dispatches.is_empty()).then(|| Clock::new(g, 2)).as_ref())
+}
 
-fn sample(g: &Gpu, p: &Program, seconds: f32, clock: Option<&Clock>) -> Result<(Vec<MotionSample>, f64), String> {
+fn sample(g: &Gpu, p: &Program, seconds: f32, params: &[(usize, f32)], clock: Option<&Clock>) -> Result<(Vec<MotionSample>, f64), String> {
     let mut ms = 0.0;
     if p.dispatches.is_empty() { return Ok((vec![], ms)); }
     if !seconds.is_finite() || seconds < 0. || f64::from(seconds) * 120. >= f64::from(u32::MAX) {
         return Err("motion time must be finite, nonnegative and representable in 120 Hz ticks".into());
     }
-    motion_layout(p)?;
     let (ticks, mut runner, mut samples) = ((f64::from(seconds) * 120.).round() as u32, g.runner(GpuFeatures::empty()), vec![]);
     let mut run_bundle = |runner: &mut Runner, bundle: &loft_ir::Bundle, active: bool| -> Result<InstanceId, String> {
         let (id, timed) = (runner.load_bundle(bundle).map_err(runner_error)?, clock.filter(|_| active));
+        for &(word, value) in params {
+            let meta = bundle.params.iter().find(|m| m.offset_bytes as usize / 4 == word).ok_or("unknown motion parameter word")?;
+            runner.set_param(id, meta.id, &[value]).map_err(runner_error)?;
+        }
         g.try_submit(|enc| match timed { Some(c) => runner.advance_timed_into(id, enc, ticks, 0, &c.set), None => runner.advance_into(id, enc, ticks, 0) }.map_err(runner_error))?;
         if let Some(c) = timed { ms += c.read(g, 0)?.gpu_ms; }
         Ok(id)
@@ -39,23 +44,12 @@ fn sample(g: &Gpu, p: &Program, seconds: f32, clock: Option<&Clock>) -> Result<(
     Ok((samples.into_iter().map(|(_, sample)| sample).collect(), ms))
 }
 
-fn scalar_writes(module: &naga::Module, step: &Dispatch) -> Result<(), String> {
-    let Some(naga::TypeInner::Struct { members, .. }) = module.types.iter().find(|(_, ty)| ty.name.as_deref() == Some("Row")).map(|(_, ty)| &ty.inner) else { return Err("missing state row layout".into()) };
-    for (field, _) in &step.fields {
-        let name = format!("r_{field}");
-        if !members.iter().any(|m| m.name.as_deref() == Some(&name) && module.types[m.ty].inner == naga::TypeInner::Scalar(naga::Scalar::F32)) {
-            return Err(format!("law writes `{field}`, which is not a scalar float: native motion sampling reads only scalar f32 law writes. Keep the vector field fixed and write scalars (e.g. `phase`, `x`) that the pose or trace reads"));
-        }
-    }
-    Ok(())
-}
-
 fn collect(g: &Gpu, runner: &Runner, id: InstanceId, p: &Program, step: &Dispatch, rows: TableId, results: Option<TableId>) -> Result<MotionSample, String> {
     let (name, n_rows, stride, _) = step.input.view(&p.kinds).ok_or("dispatch input table is missing")?;
     let state_buf = runner.export_buffer(id, rows).ok_or("missing state table")?;
-    let state = read_words(g, &state_buf, u32::from_le_bytes)?;
+    let state = read_words(g, &state_buf, f32::from_le_bytes)?;
     let rows = state.chunks_exact(stride as usize).take(n_rows as usize);
-    let fields = step.fields.iter().map(|(n, off)| (n.clone(), rows.clone().map(|r| f32::from_bits(r[*off as usize])).collect())).collect();
+    let fields = step.read_writes(rows);
     let checks = match results.and_then(|t| runner.export_buffer(id, t)) {
         Some(result) => {
             let records = read_words(g, &result, u32::from_le_bytes)?;
