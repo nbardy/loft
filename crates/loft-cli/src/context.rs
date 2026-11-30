@@ -55,8 +55,8 @@ impl Section {
             Self::Styles => group("styles") || group("materials") || group("post") || group("noise"),
             Self::Passes => matches!(item, Item::Schedule(_) | Item::Kernel(_)),
             Self::Pbr => path == Path::new("engines/raster_pbr.loft") || group("lighting") || group("materials") || group("noise"),
-            Self::Geometry => group("geometry") || group("foliage") || group("sdf"),
-            Self::Sculpt => group("sculpt"),
+            Self::Geometry => group("geometry") || group("mesh") || group("foliage") || group("sdf"),
+            Self::Sculpt => group("sculpt") || group("field"),
             Self::Cull => group("cull") || path == Path::new("engines/raster_pbr.loft"),
         }
     }

@@ -1,27 +1,15 @@
-# Loft studio quickstart
+# Loft v1.0 studio quickstart
 
 ## One-Shot Hero Recipe
 
-1. Copy the [marsh golem hero](../scenes/marsh_golem_hero/) directory and open `main.loft`.
-2. Block the silhouette in `anatomy.loft`. Keep the mask and its material boundaries in `mask.loft`.
-3. Set the hero view and frame the face against a quiet part of the sky.
-4. Seed sheets, sweeps, locks and model-attached lantern rows in the schedule, as in `regalia.wgsl`.
-5. Copy the [foliage A/B](../scenes/queue6_foliage_smoke.loft) for backlit fronds. Vary thickness from root to tip.
-6. Place the lantern behind the silhouette and center the `studio_vol_fog` clear pocket on its flame.
-7. Follow fog with `studio_lut_present` for the split-tone grade and FXAA.
-8. Run `target/lab/loft check scenes/<hero>/main.loft`, then compare a four-view plate and its gray thumbnail.
-
-## 1. Scene layout
-
-Save this scene as `scenes/relic/main.loft`. The sphere is a live volume.
-The small analytic stud shares its depth buffer and casts into the studio shadow map.
+Save this starter as `scenes/hero/main.loft`. Shape the main mass in `body`, shade it in `resin`, and emit at least one analytic caster for the shared shadow frustum.
 
 ```loft
 use stdlib::engines::studio_lookdev::{studio_lookdev}
-param radius: f = 0.18 in 0.10..0.25
-fn relic(p: rgb) -> f { length(p) - radius }
-fn resin(p: rgb, n: rgb, v: rgb, sun: rgb, h_k_cav_th: v4, d1: rgb, occ: v4) -> rgb {
-  [0.7,0.45,0.3] * (0.18*occ.x + max(dot(n,sun),0.0)*min(occ.y,occ.z))
+
+fn body(p: p3@World) -> f { length(p - [0,0,0]@World) - 0.18 }
+fn resin(p: rgb, n: rgb, v: rgb, sun: rgb, geom: v4, d1: rgb, occ: v4) -> rgb {
+  [0.70,0.45,0.30] * (0.18*occ.x + max(dot(n,sun),0.0)*min(occ.y,occ.z))
 }
 kind Stud @World (at: p3@World) {
   trace(q) = sphere(q-at,0.04)
@@ -30,120 +18,104 @@ kind Stud @World (at: p3@World) {
 build { emit Stud(at: [0.13,0.09,0.12]@World) }
 schedule Main {
   orbit(at: [0,0,0]@World, radius: 0.85m, height: 0.1m, period: 12s, fov: 38deg)
-  studio_lookdev(relic,resin,sun_sky,sky_color,Stud)
+  studio_lookdev(body,resin,sun_sky,sky_color,Stud)
 }
 ```
 
-Use a `world` group as the final argument to include several analytic kinds.
-Keep the geometry within the bake bounds. The default cube spans −0.35 to +0.35 metres on each axis.
-
-## 2. Live VolField 128³ sculpt and custom shading
-
-`vol_build_live` evaluates the signed distance at voxel centres, applies `VolSculptOps`,
-and writes the sculpted distances to `VolField`. Upload brush rows to change the surface.
-The recipe above includes these calls. When composing your own schedule, keep the bounds and resolution identical.
-
-```loft
-vol_build_live(relic,-0.35,-0.35,-0.35,0.35,0.35,0.35,0.18,2.0,1,128)
-# After analytic shading:
-vol_draw_custom_v2(resin,-0.35,-0.35,-0.35,0.35,0.35,0.35,0,128,3.2)
-```
-
-The seven-argument `resin` callback above receives world position, normal, view and sun directions,
-`(mean curvature, Gaussian curvature, cavity, thickness)`, principal direction and
-`occ = (ao, vol_sh, map_sh, base_delta_m)`. Return linear HDR RGB.
-
-## 3. Data-driven GPU hair
-
-`vol_hair_locks_shadow()` declares `VolHairLocks`. Follow it with `vol_hair_locks_draw()` after opaque shading.
-Each 16-float row contains four cubic Bézier control points in metres, each followed by one scalar.
-
-| Words | xyz | w |
-| --- | --- | --- |
-| 0–3 | Root | Width radius, positive to activate |
-| 4–7 | First handle | Thickness radius |
-| 8–11 | Second handle | Wave amplitude |
-| 12–15 | Tip | Tint multiplier, negative to skip casting shadows |
-
-The picker returns `lock_id` from `0x7778_0000 | id`.
-
-## 4. Data-driven GPU parametric meshes
-
-Call `mesh_sweeps_shadow(256)` and `mesh_sheets_shadow(64)` after `find_shadow_map` to declare their tables.
-Call `mesh_sweeps_draw(256,3.2)` and `mesh_sheets_draw(64,3.2)` after opaque shading, using matching capacities.
-
-| Table | Consecutive groups of four floats | Pick |
-| --- | --- | --- |
-| `MeshSweeps` (24) | P0 + start radius, P1 + end radius, P2 + aspect, P3 + twist, flute count/amplitude/cap/material, linear RGB + roughness | `0x7779_0000 \| id`, `sweep_id` |
-| `MeshSheets` (28) | Top left + active, top right + flare, bottom left + pleat count, bottom right + pleat amplitude, sag xyz + flutter speed, scallop count/depth/collar bow/material, linear RGB + trim width | `0x777A_0000 \| id`, `sheet_id` |
-
-Sweeps use parallel transport along the curve. Set flute amplitude to 1 for facets.
-Cap modes 0, 1 and 2 give rounded, open and pointed ends.
-Sheets use world-space corners and two-sided normals. A negative material ID skips shadow casting.
-
-Custom sibling `.wgsl` passes plug directly into any schedule alongside `studio_lookdev`:
-
-```loft
-pass badge reads [FrameUniform, ShadowMap] writes [ColorHdr, Vis64, DepthBuf] {
-  draw("badge.wgsl", "vs_badge", "fs_badge", cull: none, blend: opaque, vertices: 36)
-}
-```
-
-## 5. GPU multi-horizon GTAO and bent-normal GI
-
-Import `stdlib::lighting::gtao_gi::{gtao_gi}` and place this call after opaque shading and before local lighting or presentation.
-
-```loft
-gtao_gi(0.22, 0.68, 0.25)
-```
-
-The arguments set radius in metres, AO strength and bounce gain. Three slices take four samples on either side.
-Geometry participates by writing its metric eye distance into the second visibility word.
-
-### SceneLights
-
-Studio applies local lights after the 3×3 bilateral GTAO resolve and before bloom.
-POST this warm point lantern and cyan capsule lightbar to `/table` (64 bytes per row).
-
-```json
-{"table":"SceneLights","replace":true,"rows":[[-0.159,0.083,0.128,0.56,0,0,0,0,1,0.36,0.085,0.24,0.031,0.17,0.35,1],[-0.164,-0.241,0.176,0.39,0.14,-0.241,0.161,1,0.09,0.72,1,0.16,0.026,0.03,0.35,0]]}
-```
-
-Pack world XYZ + range, endpoint B or outward axis + type (0 point, 1 capsule, 2 spot), then linear RGB + intensity.
-The last four words set emitter radius, wrap (spot outer cosine for spots), contact length and shadow bit 0.
-Update world positions with the model pose. Pass an empty row array with `replace` to clear all lights.
-
-## 6. Interactive look-dev server
+From the checkout root, check the scene and start the server. Give each concurrent run its own port and output directory.
 
 ```sh
-loft-tools serve scenes/relic/main.loft --port 7742 --size 512x512
+target/lab/loft check scenes/hero/main.loft
+target/lab/loft-tools serve scenes/hero/main.loft --port 7742 --size 512x512 --out-dir out/hero
 ```
 
-In another terminal, request a four-view plate, a cropped plate, or a single resin clay frame.
+In another terminal, capture the front, three-quarter, profile and clay views. Inspect `out/hero/plate.webp` and `plate_gray_thumb.webp` alongside the exposure and focal-contrast metrics in the reply. The `.webp` extension selects WebP q=95, method 6 (`cwebp` on PATH). Use lossless PNG for pixel diffs.
 
 ```sh
 url=http://127.0.0.1:7742
-curl -sS "$url/render" -d '{"preset":"aaa_plate","out":"plate.webp"}'
-curl -sS "$url/render" -d '{"preset":"aaa_plate","crop":[0.25,0.15,0.75,0.85],"out":"detail.webp"}'
-curl -sS "$url/render" -d '{"clay":true,"t":1.5,"size":"512x512","out":"resin.png"}'
-curl -sS "$url/pick" -d '{"points":[[0.5,0.5]],"t":1.5}'
-curl -sS "$url/table" -d '{"table":"MeshSweeps","replace":true,"rows":[[-0.2,0,0,0.02,-0.2,0.2,0,0.01,0,0.25,0,1,0.2,0.1,0,0,6,1,0,1,0.75,0.4,0.12,0.3]]}'
-curl -sS "$url/reload" -d '{}'
+curl -fsS "$url/render" -d '{"preset":"aaa_plate","size":"512x512","out":"plate.webp"}'
+curl -fsS "$url/pick" -d '{"points":[[0.5,0.5]],"t":1.5}'
+curl -fsS "$url/render" -d '{"preset":"aaa_plate","crop":[0.25,0.15,0.75,0.85],"out":"detail.webp"}'
 ```
 
-A `.webp` output uses local `cwebp` at quality 95, method 6. Use PNG for pixel diffs.
-The plate contains front, hero three-quarter, profile and hero clay views.
-Inspect `plate_gray_thumb.webp` for value balance. The reply reports hero focal range,
-figure/ground luminance difference, silhouette fill and per-view exposure.
-`replace` clears unused rows. Reload after editing source and upload the desired tables again.
+## Sculpt, sweep, drape and groom
 
-## 7. glTF 2.0 export and discovery
+The studio already builds a live 128³ `VolField` across −0.35 to +0.35 m on each axis. `VolSculptOps` rows edit the field. The material callback receives the tricubic normal, `geom = (mean curvature, Gaussian curvature, cavity, thickness)`, principal direction `d1` and `occ = (AO, volume shadow, map shadow, residual distance in metres)`. Return linear HDR RGB.
+
+The studio declares the following live tables. Pack each row as consecutive groups of four floats. Units are world metres unless specified.
+
+| Table | Capacity × floats | Groups in upload order |
+| --- | --- | --- |
+| `MeshSweeps` | 256 × 24 | Bézier P0/start radius, P1/end radius, P2/aspect, P3/twist (rad), flute count/amplitude/cap/material, linear RGB/roughness |
+| `MeshSheets` | 64 × 28 | Top left/active, top right/flare, bottom left/pleat count, bottom right/amplitude, sag XYZ/flutter speed, scallop count/depth/collar bow/material, linear RGB/trim width |
+| `VolHairLocks` | 128 × 16 | Bézier root/half-width, handle/half-thickness, handle/wave amplitude, tip/tint multiplier |
+
+A positive first W activates each row. Negative mesh material IDs or lock tints skip shadow casting. Pick a row via `sweep_id`, `sheet_id` or `lock_id`. Upload one table per request. `replace` clears the unused tail.
 
 ```sh
-loft-tools export scenes/relic/main.loft --out asset.glb --tables strokes.json
+curl -fsS "$url/table" -d '{"table":"MeshSweeps","replace":true,"rows":[[-0.2,0,0,0.02,-0.2,0.2,0,0.01,0,0.25,0,1,0.2,0.1,0,0,6,1,0,1,0.75,0.4,0.12,0.3]]}'
 ```
 
-Supply a table-name-to-rows JSON object or a `VolSculptOps` row array.
-The exported surface follows the sculpted field at `--iso` (default 0) and time `--t`.
-Use `--bounds x0,y0,z0,x1,y1,z1` for custom bakers. Mesh positions are in metres.
-Find related modules and schedules in the [stdlib index](../stdlib/INDEX.md).
+## Compose a custom studio schedule
+
+For custom passes, copy the body of [studio_lookdev](../stdlib/engines/studio_lookdev.loft) into your schedule and substitute your scene's callbacks and values. The following top-level imports cover mesh, hair, lighting and the alternate finish.
+
+```loft
+use stdlib::mesh::mesh::{mesh_sweeps_shadow, mesh_sweeps_draw, mesh_sheets_shadow, mesh_sheets_draw}
+use stdlib::field::field::{vol_build_live, vol_cast_shadow, vol_draw_custom_v2, vol_hair_locks_shadow, vol_hair_locks_draw}
+use stdlib::lighting::gtao_gi::{gtao_gi}
+use stdlib::lighting::local_lights::{local_lights_apply, local_lights_vol_apply}
+use stdlib::engines::studio_ray::{studio_vol_fog, studio_lut_present}
+```
+
+1. Build the field, draw analytic visibility and call `find_shadow_map`. Add `vol_cast_shadow`, `vol_hair_locks_shadow()`, `mesh_sweeps_shadow(256)` and `mesh_sheets_shadow(64)`.
+2. After analytic shading and `vol_draw_custom_v2`, call `vol_hair_locks_draw(shadow_soft: 3.2)`, `mesh_sweeps_draw(256,3.2)` and `mesh_sheets_draw(64,3.2)`. Match field bounds/resolution, mesh capacities and hair pivot/tilt across shadow and draw passes.
+3. Call `gtao_gi(0.22,0.68,0.25)` for 3×3 bilateral GTAO and bent-normal GI (radius in metres, strength, bounce). Then call `local_lights_vol_apply(-0.35,-0.35,-0.35,0.35,0.35,0.35,128)` with your bake bounds and resolution. For a scene without a field, use `local_lights_apply(64,16)` (capacity, contact steps).
+4. Replace the studio's final `bloom_present` call with the pair below for heterogeneous fog. Set the clear-pocket centre and radius in metres. Both passes use the same sky callback. The second reads `VolFogHdr` and presents a cinematic split-tone 3D LUT (cool shadow toe, warm highlight roll-off) and FXAA.
+
+```loft
+studio_vol_fog(sky_color, lx: 0.0, ly: 0.12, lz: 0.16, clear_r: 0.07)
+studio_lut_present(sky_color, contrast: 1.08, vignette: 0.14)
+```
+
+For a lantern or emissive lightbar, pair the visible emitter with a `SceneLights` row. Pack XYZ/range, endpoint B or outward spot axis/type (0 point, 1 capsule, 2 spot), linear RGB/intensity, emitter radius/wrap/contact length/shadow flags. For spots, wrap is the outer cosine. Set bit 0 to cast shadows. Update world positions with the pose.
+
+```sh
+curl -fsS "$url/table" -d '{"table":"SceneLights","replace":true,"rows":[[0,0.12,0.16,0.56,0,0,0,0,1,0.36,0.085,0.24,0.031,0.17,0.35,1]]}'
+```
+
+## LeafSurface and the Lantern Test
+
+Use thin-walled bifacial shading on authored leaf, fern or moss geometry. Draw both sides with `cull: none`. The [Lantern Test scene](../scenes/queue6_foliage_smoke.loft) binds the typed callbacks below. Its [fragment shader](../scenes/queue6_fronds.wgsl) compares front- and backlit tissue under matched lighting.
+
+```loft
+use stdlib::materials::foliage::{LeafSurface, broadleaf_material, build_leaf_surface, eval_leaf_direct_light, eval_leaf_ibl, foliage_chlorophyll_color, foliage_shade}
+```
+
+Place `{{FOLIAGE}}` at module scope in your sibling WGSL. In the Loft `draw(...)` arguments below, the include path is relative to `scenes/hero/main.loft`. The fragment's legacy helpers also require the `color` and `shade` bindings.
+
+```loft
+foliage: "../../stdlib/materials/foliage.wgsl", color: foliage_chlorophyll_color, shade: foliage_shade,
+material: broadleaf_material, surface: build_leaf_surface, direct: eval_leaf_direct_light, ibl: eval_leaf_ibl
+```
+
+Inside your WGSL fragment, use a single coordinate space. Supply normalized view and light directions pointing away from the sheet, an anatomical frame, an outward proxy-shell normal and the rasterizer's `@builtin(front_facing)`. The surface blends the proxy into `n_macro` and carries face-specific waxy cuticle Fresnel and backlit transmission.
+
+```wgsl
+let footprint = fwidth(leaf_vein_phase(uv, half_width_ratio));
+let blade = leaf_blade(uv, half_width_ratio, footprint); // two normal slopes and thickness (mm)
+let s = {{SURFACE}}({{MATERIAL}}(), n_raw, across, along, n_proxy_shell, front_facing, blade, instance_jitter, view);
+return {{DIRECT}}(s, view, light_dir, light_radiance) + {{IBL}}(s, sky_front, sky_back, ao);
+```
+
+Include visibility and falloff in incident radiance. Pass front/back irradiance divided by π to IBL, which applies Jiménez `multi_bounce_ao(ao, rho_d)`. For paths, the WGSL fragment also provides `sample_leaf_bsdf(s, wo, u_lobe, u_dir)` and `leaf_bsdf_pdf(s, wo, wi)`. Terminate on zero PDF.
+
+## Iterate and export
+
+After source edits, reload and re-upload live rows. Export a sculpted field with a table-name-to-rows JSON object or a `VolSculptOps` row array. Find motion modules and other public APIs in the [stdlib index](../stdlib/INDEX.md).
+
+```sh
+curl -fsS "$url/reload" -d '{}'
+curl -fsS "$url/quit" -d '{}'
+target/lab/loft-tools export scenes/hero/main.loft --out out/hero/asset.glb --tables strokes.json
+```

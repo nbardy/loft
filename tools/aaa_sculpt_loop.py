@@ -15,7 +15,7 @@ interleaved 3D craft steps in either:
      Runs an explicit comma-separated `step[:renders]` schedule.
 
 Steps:
-  - `concept`: Study brief (+ optional ref scene/image) & Loft skills/docs, author NOTES.md & base clay
+  - `concept`: Study brief (+ optional ref scene/image) & the Loft quickstart and stdlib index, author NOTES.md & base clay
   - `sculpt`:  Live ZBrush depth-shaping (`POST /pick`, `POST /table`, 3x3 labeled brackets, 4x crops)
   - `shader`:  Material, grooming, shared ShadowMap & atmospheric look-dev brackets
   - `reflect`: Brutally honest art-director self-critique + failure log + targeted fixes
@@ -24,19 +24,19 @@ Steps:
 Examples:
   # Adaptive self-choosing loop (defaults --scene to scenes/<name>/main.loft):
   python3 tools/aaa_sculpt_loop.py \\
-    --name golem_aaa \\
-    --brief /path/to/golem_aaa_brief.md \\
+    --name hero_asset \\
+    --brief /path/to/hero_asset_brief.md \\
     --port 7756 \\
-    --out-dir /path/to/out/golem_aaa \\
+    --out-dir /path/to/out/hero_asset \\
     --auto-steps 5
 
   # Fixed deterministic plan (explicit single-file --scene remains 100% supported):
   python3 tools/aaa_sculpt_loop.py \\
-    --name golem_aaa \\
-    --scene scenes/golem_aaa.loft \\
-    --brief /path/to/golem_aaa_brief.md \\
+    --name hero_asset \\
+    --scene scenes/hero_asset.loft \\
+    --brief /path/to/hero_asset_brief.md \\
     --port 7756 \\
-    --out-dir /path/to/out/golem_aaa \\
+    --out-dir /path/to/out/hero_asset \\
     --plan concept:2,sculpt:2,shader:2,reflect:2,sculpt:2,shader:1,final:1
 """
 
@@ -108,7 +108,9 @@ def latest_render_png(out_dir: Path) -> Path | None:
 
 def latest_render(out_dir: Path) -> Path | None:
     images = render_images(out_dir)
-    return images[-1] if images else None
+    # The server writes the gray companion after the color plate on every preset render.
+    return next((p for p in reversed(images) if not p.stem.endswith("_gray_thumb")),
+                images[-1] if images else None)
 
 
 def build_gallery_html(out_dir: Path, name: str, state: dict[str, Any]) -> None:
@@ -224,18 +226,20 @@ def shared_rules(args: argparse.Namespace) -> str:
 - **Workdir:** `{args.workdir}`
 {isolation_rule}{modular_block}
 - **Dedicated GPU server port:** `{args.port}` ONLY. Write all renders and `NOTES.md` into `{args.out_dir}`.
-- Save plates and thumbnails as `.webp`. For Pillow use `image.save(path, format="WEBP", quality=95, method=6)`. Keep pixel-diff inputs lossless.
-- **Fast interactive GPU usage:** Do NOT wrap `loft-tools serve` or `curl` inside `agent-build --gpu` (there may be a long background training lock). Instead, keep tile sizes lean (`384x384` for 3×3 brackets, `512x512` for 4-view sheets, `768x768` for final Hero) and **ALWAYS shut down port `{args.port}` cleanly via `curl -s -X POST http://127.0.0.1:{args.port}/quit` before ending EVERY step!**
-- **Use ALL Loft v0.10+ Live Studio & Step-0 Crusher Tools (see `docs/LOFT_QUICKSTART.md`):**
-  - **Batteries-included default schedule (`stdlib/engines/studio_lookdev.loft`):** Start fast with `use stdlib::engines::studio_lookdev::{{studio_lookdev}}` (or fork/compose its passes directly in `main.loft`).
-  - **128³ `VolField` Live Sculpt:** `vol_build_live(..., 128)` + `vol_draw_custom_v2` with shared 16-tap world-unit `ShadowMap` soft shadows & `C¹` tricubic B-spline normals.
-  - **GPU Multi-Horizon GTAO + Bent-Normal GI (`stdlib/lighting/gtao_gi.loft`):** Call `gtao_gi(0.22, 0.68, 0.25)` right before `bloom_present` / `tonemap_aces` (~0.94 ms GPU Jiménez horizon AO + soft sky/ground GI!).
-  - **Data-Driven GPU Procedural Meshes (`stdlib/mesh/mesh.loft`):** `mesh_sweeps_shadow`/`mesh_sweeps_draw` (`MeshSweeps` 24-float spline tubes with flutes/facets/taper/twist for fingers, columns, weapons, horns, cages) and `mesh_sheets_shadow`/`mesh_sheets_draw` (`MeshSheets` 28-float pleated/scalloped two-sided drapery strips for cloaks, stoles, banners) — live-editable via `POST /table` and pickable via `POST /pick` (`sweep_id` / `sheet_id`)!
-  - **Data-Driven GPU Hair (`VolHairLocks`):** `vol_hair_locks_shadow` / `vol_hair_locks_draw` (16-float Bishop clump rows, live via `POST /table` and `POST /pick`).
-  - **Custom sibling `.wgsl` passes:** Drop custom shading, groom, or post `.wgsl` shaders right next to `main.loft` and plug them directly into your schedule.
-  - **1-Call `"preset": "aaa_plate"` & Resin-AO Clay (`POST /render`):** Renders Front | Hero 3/4 | 90° Profile | Resin-AO Clay with burned labels + auto `*_gray_thumb.webp` + focal-range/exposure metrics in one request! Also supports `"crop": [u0, v0, u1, v1]` 4× zoom tiles, 3×3 multi-variant `"sheet"` brackets (`"cols": 3`, `"burn_labels": true`), differential-geometry overlays (`head_viz = 0/2/4/6`), and `POST /reload`.
-  - **glTF 2.0 Export:** `target/lab/loft-tools export {args.scene} --out asset.glb --tables <strokes.json>` exports sculpted surfaces cleanly.
-  - Visually inspect every image you render before deciding the next edit!"""
+- Start the server with `target/lab/loft-tools serve "{args.scene}" --port {args.port} --out-dir "{args.out_dir}"`. Use 384×384 tiles for brackets, 512×512 for plates, 768×768 for the final hero. End each step with `curl -fsS -X POST http://127.0.0.1:{args.port}/quit`.
+- Keep the interactive server and its HTTP requests outside the exclusive GPU build lock.
+- Save renders with a `.webp` output name. The server writes WebP q=95 directly. Use lossless inputs for pixel diffs.
+
+## Loft v1.0 studio
+- Start with `use stdlib::engines::studio_lookdev::{{studio_lookdev}}`. Choose geometry and materials from the brief.
+- Sculpt the main form in the 128³ `VolField` with tricubic normals. Add Bézier tubes (`MeshSweeps`), two-sided patches (`MeshSheets`) or Bishop-frame clumps (`VolHairLocks`) through the studio's live tables. Use `POST /pick` to locate rows and `POST /table` to edit them.
+- The studio runs `stdlib/lighting/gtao_gi.loft` (3×3 bilateral GTAO and bent-normal GI), then `stdlib/lighting/local_lights.loft` (shadowed point sources, spots and emissive capsule lightbars). Put local emitters in `SceneLights`.
+- For heterogeneous volumetric fog with a clear pocket, copy the studio schedule and replace its bloom presentation with `studio_vol_fog` then `studio_lut_present` from `stdlib/engines/studio_ray.loft` (cinematic split-tone 3D LUT and FXAA).
+- When the brief calls for organic foliage, including leaves, fronds or ground cover, use `stdlib/materials/foliage.{{loft,wgsl}}`. Its thin-walled bifacial `LeafSurface` combines a proxy-shell macro normal (`n_macro`), Jiménez multi-bounce AO, waxy cuticle Fresnel and backlit translucency. For dense botanical or prop detail, you can seed hundreds to thousands of curved blades/sweeps in a startup GPU compute pass (see `scenes/queue6_foliage_smoke.loft`) at real-time `<15 ms` GPU framerates.
+- Save live tables in the scene’s strokes JSON as a table-name-to-rows object. Replay each entry with `POST /table` as `{{"table":name,"rows":rows,"replace":true}}`. Record live parameter values in `NOTES.md` and send them as `live` on render requests.
+- For posed or moving forms, see `stdlib/motion/{{lie,bundle,dcm,dcm_walker,cosserat,skin,pipeline}}.loft` in the index.
+- Send `{{"preset":"aaa_plate","out":"plate.webp"}}` to `POST /render` for labeled front, three-quarter, profile and clay views, a grayscale thumbnail and exposure metrics. Use `crop` for details, per-view `tables` in `sheet` brackets, and `POST /reload` after source edits.
+- Visually inspect every image you render before deciding the next edit!"""
 
 
 def router_prompt(
@@ -256,7 +260,7 @@ def router_prompt(
 Inspect your attached latest render and your current `NOTES.md` mental state, then choose **ONE** of the 4 steps below that will create the **largest single jump in AAA visual quality** right now:
 
 1. `sculpt` — Live ZBrush depth shaping (`POST /pick`, `POST /table`, 3×3 brackets, 4× crops), silhouette/proportion/anatomy fixes, or geometric/groom curve restructuring.
-2. `shader` — Material tactile realism, fur/feather/moss/bone/metal shading, shared `ShadowMap` soft shadows, lighting drama, exposure, and atmospheric depth.
+2. `shader` — Tactile realism of the materials in the brief, shared `ShadowMap` soft shadows, lighting drama, exposure, and atmospheric depth.
 3. `reflect` — Brutal art-director self-critique, failure ledger, subtracting distracting noise, and targeted before-vs-after remediation of the top 3 visual flaws.
 4. `final` — Lock and capture the complete final AAA showcase package (ONLY choose `final` early if your honest estimate is **>= 8.8 / 10** and no major silhouette, anatomy, or lighting flaw remains; otherwise keep iterating!).
 
@@ -286,6 +290,12 @@ def step_prompt(
     entry_name = Path(args.scene).name
     focus_block = f"\n## Router Focus for This Step\n{router_reason}\n" if router_reason else ""
 
+    discovery = (
+        "\nFirst read only `docs/LOFT_QUICKSTART.md` and `stdlib/INDEX.md`, in that order. "
+        "Use the recipe to start the scene and the index to find individual signatures as needed.\n"
+        if step_idx == 1 else ""
+    )
+
     if kind == "concept":
         ref_line = f"- Original reference scene to study & dramatically surpass: `{args.ref_scene}`\n" if args.ref_scene else ""
         ref_img = f"- Original reference render attached via `-i` (`{args.ref_image}`)\n" if args.ref_image else ""
@@ -303,18 +313,17 @@ def step_prompt(
         else:
             arch_plan_line = (
                 "   - Technical architecture plan (what lives in `128³ VolField` for live ZBrush depth shaping, "
-                "what lives in crisp analytical `Traced` SDFs, and what lives in volumetric Bishop fur/feather/cloth/hair WGSL or `VolHairLocks`)."
+                "what lives in crisp analytical `Traced` SDFs, and what lives in procedural meshes, `VolHairLocks` or sibling WGSL)."
             )
             author_line = f"2. Author `{args.scene}` (and optional `{scope_dir}/{stem}_groom.wgsl`), verify with `target/lab/loft check {args.scene}`."
-        return f"""# Step {step_idx:02d}/{total_label} — CONCEPT, SKILLS STUDY & CLAY-FIRST BASE (`{args.name}`)
+        return f"""# Step {step_idx:02d}/{total_label} — CONCEPT & CLAY-FIRST BASE (`{args.name}`)
+{discovery}
 
 You are an elite AAA character/creature sculptor & look-dev technical director working in **Loft**.
 
 ## Creative Concept & AAA Brief
 {brief_text}
 
-## Mandatory Context Card to Read First (Compact — Start Here!)
-Read **`docs/LOFT_QUICKSTART.md`** first (1-page studio reference covering `studio_lookdev`, `128³ VolField`, `VolHairLocks`, `MeshSweeps`/`MeshSheets`, `gtao_gi`, `"preset": "aaa_plate"`, `POST /pick`, `POST /table`, and `export --glb`). Consult `.agents/skills/sdf-character-craft/SKILL.md` and `stdlib/INDEX.md` only as needed for deeper recipes.
 {ref_line}{ref_img}
 
 {shared_rules(args)}
@@ -325,7 +334,7 @@ Read **`docs/LOFT_QUICKSTART.md`** first (1-page studio reference covering `stud
 {arch_plan_line}
 {author_line}
 3. Start `loft-tools serve` on port `{args.port}` and perform **{renders}** clay-first + beauty turnaround iteration(s) (`{tag}_r1.webp` ... `{tag}_r{renders}.webp`) using **`"preset": "aaa_plate"`** (1-call Front | Hero 3/4 | 90° Profile | Resin-AO Clay + automatic `*_gray_thumb.webp` + focal-contrast telemetry!), visually inspecting EVERY render to nail bold silhouette, massing, and framing BEFORE fine detail.
-4. Append your Step {step_idx:02d} 3D learnings (what worked, what failed, next priorities) to `{notes}`, and cleanly `POST /quit` port `{args.port}`."""
+4. Append your Step {step_idx:02d} 3D learnings (what worked, what failed, next priorities) to `{notes}`, save the initial table map in `{strokes}` (use `{{}}` for no uploads), and cleanly `POST /quit` port `{args.port}`."""
 
     if kind == "sculpt":
         geom_edit_line = (
@@ -334,6 +343,7 @@ Read **`docs/LOFT_QUICKSTART.md`** first (1-page studio reference covering `stud
             else "   - If geometric changes also belong in the analytical `.loft` base, procedural meshes (`MeshSweeps` / `MeshSheets`), or groom curves (`VolHairLocks` / `.wgsl`), make them and `POST /reload`!"
         )
         return f"""# Step {step_idx:02d}/{total_label} — LIVE ZBRUSH DEPTH SHAPING & ANATOMY SCULPT (`{args.name}`)
+{discovery}
 
 Continue directly from your previous step and `{notes}`.
 Focus ruthlessly on **3D silhouette, depth shaping, sculptural planes, crevices, and micro-anatomy** using Loft's live ZBrush & procedural mesh tools!
@@ -356,6 +366,7 @@ Focus ruthlessly on **3D silhouette, depth shaping, sculptural planes, crevices,
             else f"`{args.scene}` and companion `.wgsl` files"
         )
         return f"""# Step {step_idx:02d}/{total_label} — SHADER, GROOM, LIGHTING & ATMOSPHERE LOOK-DEV (`{args.name}`)
+{discovery}
 
 Continue directly from your previous step and `{notes}`.
 Focus ruthlessly on **material richness, believable tactile surfaces, shared soft `ShadowMap` shadows, GPU multi-horizon `gtao_gi(...)` crevice AO + bent-normal GI, lighting drama, and atmospheric depth**—zero flat plastic, zero washed-out whites, zero muddy midtones!
@@ -364,11 +375,11 @@ Focus ruthlessly on **material richness, believable tactile surfaces, shared sof
 
 ## Deliverables for This Step ({renders} Render Iteration(s))
 1. Upgrade shaders in {shader_target}:
-   - Enable **`stdlib::lighting::gtao_gi::gtao_gi`** (right before `bloom_present`/`tonemap_aces`) and maximize Loft's **shared 16-tap world-unit `ShadowMap` soft shadows** across `VolField`, analytic SDFs, `MeshSweeps`/`MeshSheets`, and `VolHairLocks` / custom `.wgsl` passes (ensure `find_shadow_map` tightly covers the full character & casters at `2048px`!).
+   - Use the studio’s **`gtao_gi`** after opaque geometry and before local lighting, and tune Loft's **shared 16-tap world-unit `ShadowMap` soft shadows** across `VolField`, analytic SDFs, `MeshSweeps`/`MeshSheets`, and `VolHairLocks` / custom `.wgsl` passes (ensure `find_shadow_map` tightly covers the full character & casters at `2048px`!).
    - Push tactile material contrast: curvature-driven cavity darkening & edge wear (`mean_h`, `cavity`, `thickness`, `occ` from `vol_draw_custom_v2`), directional specular roughness breakup, rich warm-to-cool key/fill/rim separation, and living micro-surface detail matching every material in your brief.
-2. Start `loft-tools serve` on port `{args.port}`, load `{strokes}` via `POST /table`, and run **{renders}** look-dev render iteration(s) (`{tag}_r1.webp` ... `{tag}_r{renders}.webp`):
+2. Start `loft-tools serve` on port `{args.port}`, replay each table from `{strokes}` via `POST /table`, and run **{renders}** look-dev render iteration(s) (`{tag}_r1.webp` ... `{tag}_r{renders}.webp`):
    - Include at least ONE **3×3 labeled look-dev/lighting bracket** (`"burn_labels": true`, varying key angle/gain, rim/atmosphere, and material richness).
-   - Verify exposure telemetry (`blown_white_pct == 0.0`, `crushed_black_pct <= 1.0`, clean `pass_ms`) and inspect a **grayscale + 25% thumbnail value hierarchy check** (via `"preset": "aaa_plate"` or Pillow)!
+   - Verify exposure telemetry (`blown_white_pct == 0.0`, `crushed_black_pct <= 1.0`, clean `pass_ms`) and inspect a **grayscale thumbnail value hierarchy check** (via `"preset": "aaa_plate"` or Pillow)!
 3. Append shader & lighting learnings (what elevated realism/style vs. what looked plastic or flat) to `{notes}`, and cleanly `POST /quit` port `{args.port}`."""
 
     if kind == "reflect":
@@ -378,6 +389,7 @@ Focus ruthlessly on **material richness, believable tactile surfaces, shared sof
             else f"`{args.scene}` / `.wgsl` / `{strokes}`"
         )
         return f"""# Step {step_idx:02d}/{total_label} — BRUTAL ART-DIRECTOR REFLECTION & SURGICAL REMEDIATION (`{args.name}`)
+{discovery}
 
 **STOP DEFENDING YOUR OWN WORK.** Put on the hat of a ruthless AAA Art Director (*FromSoftware / Pixar / Arcane / Sony Imageworks*) inspecting your latest renders with fresh eyes.
 {focus_block}
@@ -395,19 +407,20 @@ Focus ruthlessly on **material richness, believable tactile surfaces, shared sof
     # kind == "final"
     clean_note = f" (and keep `{scope_dir}/` free of unused scratch files)" if is_dir else ""
     return f"""# Step {step_idx:02d}/{total_label} — FINAL AAA LOCK, SHOWCASE CAPTURE & LEARNINGS SYNTHESIS (`{args.name}`)
+{discovery}
 
 Lock your best sculpt, groom, shaders, and lighting for `{args.name}` and capture the definitive AAA showcase package!
 {focus_block}
 {shared_rules(args)}
 
 ## Final Deliverables
-1. Ensure `target/lab/loft check {args.scene}` passes cleanly with zero errors and `{strokes}` contains your exact winning `VolSculptOps` (padded/clean) + winning `live` parameters{clean_note}.
-2. Start `loft-tools serve` on port `{args.port}`, upload `{strokes}` via `POST /table` (`"replace": true`), and render:
+1. Ensure `target/lab/loft check {args.scene}` passes cleanly with zero errors and `{strokes}` contains the winning table rows{clean_note}.
+2. Start `loft-tools serve` on port `{args.port}`, replay each table from `{strokes}` via `POST /table`, and render:
    - `final_hero.webp` (`768×768` Hero 3/4 Beauty Portrait/Shot)
    - `final_sheet.webp` (via `"preset": "aaa_plate"` or `512×512`/view 4-view `"burn_labels": true`: Front | Hero 3/4 | 90° Profile | Resin-AO Clay)
    - `final_inspect.webp` (`512×512`/view 4-panel `"burn_labels": true`: Beauty | Mean H | Darboux d1 | Exact Residual Delta)
    - `final_crops.webp` (`512×512`/view 2×2 `"burn_labels": true` with 4× `"crop"` close-ups of your hero focal details!)
-   - `final_sheet_gray_thumb.webp` (grayscale + 25% thumbnail value-hierarchy check — emitted automatically by `"preset": "aaa_plate"` or Pillow)
+   - `final_sheet_gray_thumb.webp` (grayscale thumbnail value-hierarchy check — emitted automatically by `"preset": "aaa_plate"` or Pillow)
    - Optional glTF 2.0 export: `target/lab/loft-tools export {args.scene} --out {args.out_dir}/{args.name}.glb --tables {strokes}` (when your scene uses `VolField`).
 3. Cleanly `POST /quit` port `{args.port}` and verify port closed.
 4. Visually inspect all final renders, write a concise **Final AAA Scorecard & Distilled 3D Craft Learnings** section in `{notes}` (honest 1–10 score, verified metrics `p50`/`p95`/`blown`/`gpu_ms`/`pass_ms`, and top takeaways for Loft's AAA modeling workflow), and return a crisp summary."""
@@ -589,7 +602,7 @@ def execute_step(
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Loft AAA iterative Codex resume sculpt & look-dev loop")
-    ap.add_argument("--name", required=True, help="Short asset name (e.g. golem_aaa, heron_aaa)")
+    ap.add_argument("--name", required=True, help="Short asset name (e.g. hero_asset)")
     ap.add_argument(
         "--scene",
         default="",
