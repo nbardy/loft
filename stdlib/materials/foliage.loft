@@ -48,3 +48,40 @@ pub fn foliage_shade(n: rgb, v: rgb, l: rgb, albedo: rgb, thickness: f, wetness:
   let spec = foliage_dew_spec(face,v,l,wetness)
   (diffuse+transmit+rgb(spec))*light + (albedo+rgb(0.23*foliage_velvet_sheen(face,v)))*sky
 }
+
+# Typed shader callbacks. The companion WGSL fragment owns both record layouts
+# and the optical equations so custom raster and compute passes agree.
+pub struct LeafMaterial {
+  albedo_top: rgb, albedo_bottom: rgb, trans_tint: rgb,
+  roughness_top: f, roughness_bottom: f, coat_weight_top: f,
+  translucency: f, normal_blend: f
+}
+pub struct LeafSurface {
+  n_geom: rgb, n_macro: rgb, rho_d: rgb, tau_d: rgb,
+  roughness: f, coat_weight: f, blade_thinness: f, n_dot_v: f
+}
+
+pub fn broadleaf_material() -> LeafMaterial = wgsl() -> LeafMaterial {
+  return broadleaf_material();
+}
+pub fn leaf_blade(uv: v2, half_width_ratio: f, footprint: f) -> rgb =
+  wgsl(uv: v2, half_width_ratio: f, footprint: f) -> rgb {
+    return leaf_blade(uv,half_width_ratio,footprint);
+  }
+pub fn build_leaf_surface(mat: LeafMaterial, n_raw: rgb, across: rgb, along: rgb, n_proxy_shell: rgb,
+    front_facing: bool, blade: rgb, instance_jitter: f, view: rgb) -> LeafSurface =
+  wgsl(mat: LeafMaterial, n_raw: rgb, across: rgb, along: rgb, n_proxy_shell: rgb,
+    front_facing: bool, blade: rgb, instance_jitter: f, view: rgb) -> LeafSurface {
+    return build_leaf_surface(mat,n_raw,across,along,n_proxy_shell,front_facing,blade,instance_jitter,view);
+  }
+pub fn multi_bounce_ao(ao: f, rho_d: rgb) -> rgb = wgsl(ao: f, rho_d: rgb) -> rgb {
+  return multi_bounce_ao(ao,rho_d);
+}
+pub fn eval_leaf_direct_light(s: LeafSurface, view: rgb, light_dir: rgb, light_radiance: rgb) -> rgb =
+  wgsl(s: LeafSurface, view: rgb, light_dir: rgb, light_radiance: rgb) -> rgb {
+    return eval_leaf_direct_light(s,view,light_dir,light_radiance);
+  }
+pub fn eval_leaf_ibl(s: LeafSurface, sky_front: rgb, sky_back: rgb, ao: f) -> rgb =
+  wgsl(s: LeafSurface, sky_front: rgb, sky_back: rgb, ao: f) -> rgb {
+    return eval_leaf_ibl(s,sky_front,sky_back,ao);
+  }
