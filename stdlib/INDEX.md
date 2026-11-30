@@ -27,6 +27,10 @@ Paths below are relative to `stdlib/`. Start with the [studio quickstart](../doc
 | --- | --- |
 | [materials/bsdf.loft](materials/bsdf.loft) | Energy-conserving Kulla-Conty GGX & layered lobes: `lambert`, `ggx`, `coat`, `film`, `sss`, `emit_lobe`, `sheen`, `ggx_bump`, `coat_bump`, `sheen_bump`, `velvet_bump`, `fabric_bsdf` |
 | [materials/automotive.loft](materials/automotive.loft) | Automotive/road BSDF presets: `clearcoat_metallic`, `fresnel_glass_tint`, `heated_brake_rotor`, `wet_asphalt_finish`, `tire_rubber` |
+| [materials/botanical_maps.loft](materials/botanical_maps.loft) | Analytical pinna, moss and cedar charts. Each lookup returns pigment, the tangent-space normal of the differentiated height, roughness, relative thickness and cavity occlusion. [WGSL](materials/botanical_maps.wgsl) |
+| [materials/water.loft](materials/water.loft) | Amber-tannin transmittance in metres, Fresnel at the free surface, obstacle wakes with derivative slopes and shear-weighted cellular riffle foam. [WGSL](materials/water.wgsl) |
+| [materials/layers.loft](materials/layers.loft) | Porous wetting, GGX films, Toksvig variance, finite Kubelka–Munk velvet, substrate weights and a bifacial thin slab. The [WGSL fragment](materials/layers.wgsl) provides direct lighting, both hemispheres of IBL and matched BSDF sampling for the wrapped diffuse and forward-scattering transmission lobes. |
+| [ecology/surface_fields.loft](ecology/surface_fields.loft) | Four-neighbour film flux, pore storage, flood scour, diffusing logistic biomass and tannin stain. [GPU tile baker](ecology/surface_bake.wgsl) and [scene chart](../scenes/north_shore_showcase/bake_ecology.wgsl). |
 | [materials/foliage.loft](materials/foliage.loft) | Thin-walled bifacial PBR callbacks and records. `LeafMaterial`, `LeafSurface`, `broadleaf_material`, `leaf_blade`, `build_leaf_surface`, `eval_leaf_direct_light`, `eval_leaf_ibl`, `multi_bounce_ao`. |
 | [materials/foliage.wgsl](materials/foliage.wgsl) | WGSL implementations and path sampling. `sample_leaf_bsdf`, `leaf_bsdf_pdf`. Bind `color` and `shade` when including this fragment. [Lantern Test](../scenes/queue6_foliage_smoke.loft). |
 | [materials/chitin.loft](materials/chitin.loft) | Crustacean/carapace material helpers: `granules`, `carapace`, `limb_albedo`, `limb_tilt`, `limb` |
@@ -37,7 +41,8 @@ Paths below are relative to `stdlib/`. Start with the [studio quickstart](../doc
 ### Lighting, Sky, Integrators & Post
 | Module | Purpose & Key Public Exports |
 | --- | --- |
-| [lighting/gtao_gi.loft](lighting/gtao_gi.loft) | `gtao_gi` applies multi-horizon AO, bent-normal GI and a 3×3 bilateral resolve into `ColorHdr`. |
+| [lighting/canopy_light_field.loft](lighting/canopy_light_field.loft) | Directional CIE sky, clumped gap transmission, two-stream canopy bounce and Henyey–Greenstein mist. |
+| [lighting/gtao_gi.loft](lighting/gtao_gi.loft) | `gtao_gi` applies multi-horizon AO, bent-normal GI and a 3×3 bilateral resolve. `gtao_half_field` exposes half-resolution horizons for a composed 3×3 joint bilateral resolve. |
 | [lighting/local_lights.loft](lighting/local_lights.loft) | Shadowed points, spots and capsule lightbars. `LocalLightRow`, `local_lights_apply` (contact shadows), `local_lights_vol_apply` (also traces `VolField`). Upload `SceneLights` in world space. |
 | [lighting/lookdev.loft](lighting/lookdev.loft) | IQ living look-dev lighting & eye/grade helpers: `warm_skin_ao`, `terminator_sss`, `grazing_fuzz`, `corneal_iris`, `lookdev_shade`, `lookdev_grade` |
 | [lighting/pixar_eye.loft](lighting/pixar_eye.loft) | `pixar_eye_bsdf` shades a refractive cornea, iris and wet coat. |
@@ -80,6 +85,7 @@ Paths below are relative to `stdlib/`. Start with the [studio quickstart](../doc
 
 | Directory | Contents & Key Exports |
 | --- | --- |
+| [engines/studio_pathtrace_4k.loft](engines/studio_pathtrace_4k.loft) | Progressive linear HDR exposure for up to 8,294,400 pixels. Accumulate radiance, reflectance, normal, depth and the luminance second moment. Three variance-guided À-Trous passes filter the demodulated film. Supply a GPU transport schedule and display callback. [North Shore](../scenes/north_shore_showcase/main_4k.loft) traces the same procedural patches as the game camera. |
 | [engines/studio_ray.loft](engines/studio_ray.loft) | `studio_vol_fog` integrates heterogeneous fog around a clear pocket. `studio_lut_present` presents it with the Storm Amber 3D LUT and FXAA. |
 | [engines/studio_lookdev.loft](engines/studio_lookdev.loft) | `studio_lookdev` composes live sculpting, meshes, hair, GTAO, local lights and bloom. |
 | [engines/](engines/) | **Render schedules:** `realtime.loft` (`Realtime`), `woodblock.loft` (`Woodblock`/`woodblock`), `reference.loft` (`Reference`), `spectral_caustic.loft` (`SpectralCaustic`), `raster_pbr.loft` (`RasterPbr`, `RasterPbrRt`, `RasterPbrInstanced`). |

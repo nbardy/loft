@@ -1,0 +1,24 @@
+use stdlib::ecology::surface_fields::{surface_fields}
+use stdlib::lighting::local_lights::{LocalLightRow}
+pub struct GrovePatch { p0: v4, p1: v4, p2: v4, p3: v4, n0: v4, n1: v4, n2: v4, n3: v4 }
+pub struct HabitatCell { hydro: v4, cover: v4 }
+struct StemRoot { root: v4 }
+struct MortonKey { code:u,id:u }
+struct NodeRow { lo:v4, hi:v4 }
+struct HydroScratch { site:v4, flux:v4, updated:v4 }
+pub schedule clearing(capacity) {
+  orbit(at: [0.0,1.35,-1.6]@World,radius: 6.25m,height: 1.0m,period: 48s,fov: 43deg)
+  table(Patches,row: GrovePatch,capacity: capacity)
+  table(Habitat,row: HabitatCell,capacity: 4096)
+  table(Roots,row: StemRoot,capacity: 96)
+  table(SceneLights,row: LocalLightRow,capacity: 1)
+  table(HydroWork,row: HydroScratch,capacity: 4096)
+  table(Keys,row: MortonKey,capacity: 65536)
+  table(Nodes,row: NodeRow,capacity: 131072)
+  pass clearing_geometry reads [FrameUniform] writes [Patches,Roots,SceneLights,Habitat,HydroWork,Keys,Nodes] {
+    dispatch("clearing.wgsl","build_world",1,site: "site.wgsl",geometry: "geometry.wgsl",
+      canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",
+      ecology: "../../stdlib/ecology/surface_fields.wgsl",step: surface_fields,
+      weather: "bake_ecology.wgsl",stand: "stand.wgsl",growth: "grow.wgsl",hierarchy: "hierarchy.wgsl")
+  }
+}

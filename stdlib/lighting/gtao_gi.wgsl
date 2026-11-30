@@ -30,8 +30,7 @@ fn gtao_arc(h: f32, n: f32) -> f32 {
   return 0.25 * (-cos(2.0*h-n) + cos(n) + 2.0*h*sin(n));
 }
 
-@fragment
-fn fs_gtao(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+fn gtao_color(pos: vec4<f32>) -> vec4<f32> {
   let limit = vec2<i32>(textureDimensions(hdr_tex)) - 1;
   let px = clamp(vec2<i32>(pos.xy), vec2<i32>(0), limit);
   let hdr = textureLoad(hdr_tex, px, 0);
@@ -97,3 +96,5 @@ fn fs_gtao(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
   let albedo = hdr_pos / (1.0+hdr_pos);
   return vec4<f32>(max(hdr.rgb*visibility + albedo*gi*max(f32({{GI_BOUNCE}}),0.0), vec3<f32>(0)), hdr.a);
 }
+
+@fragment fn fs_gtao(@builtin(position) pos: vec4f) -> @location(0) vec4f {return gtao_color(pos);}

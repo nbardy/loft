@@ -1,0 +1,11 @@
+pub fn canopy_light_field(n: rgb, w: rgb, sky: rgb, gap: f, omega: rgb, domega: f) -> rgb =
+  wgsl(n: rgb, w: rgb, sky: rgb, gap: f, omega: rgb, domega: f) -> rgb {
+    return canopy_light_field(n,w,sky,gap,omega,domega);
+  }
+pub fn canopy_gap(mu: f, lai: f, clumping: f) -> f = wgsl(mu: f, lai: f, clumping: f) -> f {
+  return canopy_gap(mu,lai,clumping);
+}
+pub fn canopy_mist(ray: rgb, incoming: rgb, gap: f, tau: f, incident: rgb) -> rgb =
+  wgsl(ray: rgb, incoming: rgb, gap: f, tau: f, incident: rgb) -> rgb {
+    return canopy_mist(ray,incoming,gap,tau,incident);
+  }

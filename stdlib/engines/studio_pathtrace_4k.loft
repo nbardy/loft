@@ -1,0 +1,40 @@
+# Scene samples are linear radiance plus first-hit reflectance, normal and distance.
+struct FilmRow { value: v4 }
+struct CameraHistoryRow { eye: v4, vp0: v4, vp1: v4, vp2: v4, vp3: v4 }
+target BatchAlbedo: rgba16f view
+target BatchGeometry: rgba16f view
+target TraceBatch: rgba16f view
+target FilmGuide: rgba16f view
+target FilmA: rgba16f view
+target FilmB: rgba16f view
+pub schedule studio_pathtrace_4k(sample_pass,film) {
+  table(Exposure,row: FilmRow,capacity: 8294400)
+  table(AlbedoMoment,row: FilmRow,capacity: 8294400)
+  table(NormalDepth,row: FilmRow,capacity: 8294400)
+  table(ExposureCamera,row: CameraHistoryRow,capacity: 1)
+  sample_pass(TraceBatch,BatchAlbedo,BatchGeometry)
+  pass path_accumulate reads [FrameUniform,TraceBatch,BatchAlbedo,BatchGeometry,ExposureCamera] writes [Exposure,AlbedoMoment,NormalDepth] {
+    dispatch("exposure.wgsl","accumulate",TraceBatch,camera_state: "film_state.wgsl")
+  }
+  pass remember_camera reads [FrameUniform] writes [ExposureCamera] {
+    dispatch("film_camera.wgsl","remember",1,camera_state: "film_state.wgsl")
+  }
+  pass resolve_guide reads [FrameUniform,AlbedoMoment,NormalDepth] writes [FilmGuide] {
+    draw("film_guide.wgsl","screen","guide",vertices: 3,cull: none)
+  }
+  pass demodulate reads [FrameUniform,Exposure,AlbedoMoment,FilmGuide] writes [FilmA] {
+    draw("film_display.wgsl","screen","demodulate",vertices: 3,cull: none)
+  }
+  pass atrous_1 reads [FrameUniform,FilmA,NormalDepth,AlbedoMoment] writes [FilmB] {
+    draw("film_atrous.wgsl","screen","filter_film",vertices: 3,cull: none,input: "FilmA",stride: 1)
+  }
+  pass atrous_2 reads [FrameUniform,FilmB,NormalDepth,AlbedoMoment] writes [FilmA] {
+    draw("film_atrous.wgsl","screen","filter_film",vertices: 3,cull: none,input: "FilmB",stride: 2)
+  }
+  pass atrous_4 reads [FrameUniform,FilmA,NormalDepth,AlbedoMoment] writes [FilmB] {
+    draw("film_atrous.wgsl","screen","filter_film",vertices: 3,cull: none,input: "FilmA",stride: 4)
+  }
+  pass expose reads [FrameUniform,FilmB,FilmGuide] writes [Swapchain] {
+    draw("film_reconstruct.wgsl","screen","present",vertices: 3,cull: none,grade: film)
+  }
+}

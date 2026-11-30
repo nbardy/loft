@@ -1,0 +1,15 @@
+use self::look::{forest_film}
+use stdlib::materials::foliage::{foliage_shade,foliage_chlorophyll_color}
+use self::world::{clearing}
+use stdlib::engines::studio_pathtrace_4k::{studio_pathtrace_4k}
+schedule sample_clearing(batch_target,albedo_target,geometry_target) {
+  pass path_sample reads [FrameUniform,Exposure,ExposureCamera,Patches,Nodes,Habitat] writes [batch_target,albedo_target,geometry_target] {
+    dispatch("../../stdlib/engines/progressive.wgsl","path_sample",batch_target,transport: "trace.wgsl",bounces: "transport.wgsl",rays: "rays.wgsl",sobol: "../../stdlib/engines/sobol.wgsl",camera_state: "../../stdlib/engines/film_state.wgsl",
+      water: "../../stdlib/materials/water.wgsl",site: "site.wgsl",geometry: "geometry.wgsl",optics: "optics.wgsl",botany: "../../stdlib/materials/botanical_maps.wgsl",layers: "../../stdlib/materials/layers.wgsl", foliage: "../../stdlib/materials/foliage_adapter.wgsl",
+      canopy: "../../stdlib/lighting/canopy_light_field.wgsl",color: foliage_chlorophyll_color,shade: foliage_shade,batch: 8)
+  }
+}
+schedule Main {
+  clearing(65536)
+  studio_pathtrace_4k(sample_clearing,forest_film)
+}
