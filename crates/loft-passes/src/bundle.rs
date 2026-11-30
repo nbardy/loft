@@ -1,5 +1,5 @@
 //! Convert the existing lowered schedule to the pass-derived bundle ABI.
-use crate::{AuthoredCompute, Compiled, motion, program::{AuthoredRun, DispatchRows, Draw, Extent, FrameView, Pass, Program}, shader::{push_module, push_table}};
+use crate::{AuthoredCompute, Compiled, motion, program::{AuthoredRun, DispatchRows, Draw, Extent, FrameView, Pass, Program, abi}, shader::{push_module, push_table}};
 use loft_ir::{*, execution::{self, Execution, Image, Initializer}, precision::{Precision, Resolved, Role}};
 use naga::{AddressSpace, ShaderStage, StorageAccess, TypeInner, valid};
 use std::collections::{BTreeMap, BTreeSet};
@@ -308,6 +308,27 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
         }
     }
     let mut named_tables: BTreeMap<String, TableId> = named.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect();
+    if !opts.picture_only {
+        for (i, k) in program.kinds.iter().enumerate() {
+            let Some(module) = program.module_named(&format!("{}.bounds", k.name)) else { continue };
+            let (rows, kp) = kinds[i];
+            let mut res = Resources::from([((2, 0), rows), ((2, 1), instances), ((1, 2), kp), ((1, 3), luts)]);
+            for (j, &r) in k.reads.iter().enumerate() { res.insert((1, 4 + j as u32), kinds[r as usize].0); }
+            let entry = &program.modules[module].naga.entry_points[0].name;
+            if entry == "refresh_rigid" { res.insert((1, 0), read_table(&mut b, &DispatchRows::Drawable(i))); }
+            let n = if entry == "refresh_grid" { k.n_rows } else { k.n_rows.div_ceil(64) };
+            b.compute(module, entry, DispatchExtent::Fixed([n.min(65535), n.div_ceil(65535), 1]), &res)?;
+            b.next_wave()?;
+        }
+    }
+    let fitted = if let (false, Some(module), Some(_)) = (opts.picture_only, program.module_named("loft.frame_bounds"), alternate) {
+        let mask = program.passes.iter().filter_map(|p| if let Pass::Shadow(ids) = p { Some(ids) } else { None }).flatten().fold(0u32, |mask, &k| mask | (1 << k));
+        let (fit_main, fit_alt) = (b.frame(vec![0; abi::FRAME_BYTES as usize]), b.frame(vec![0; abi::FRAME_BYTES as usize]));
+        let res = Resources::from([((1, 0), instances), ((1, 1), b.words(1, [mask, side])), ((2, 0), fit_main), ((2, 1), fit_alt)]);
+        b.compute(module, "fit", DispatchExtent::Fixed([1, 1, 1]), &res)?;
+        b.next_wave()?;
+        Some((b.next_pass_id(), fit_main, fit_alt))
+    } else { None };
     let (mut authored, mut present) = (compute.append_to(&mut b.bundle, &named, &mut named_tables).peekable(), Resources::from([((1, 0), hdr), ((1, 1), vis)]));
     let spectral = program.path.as_ref().is_some_and(|p| matches!(p.integrator, crate::emit::paths::Integrator::Spectral));
     if let Some(path) = &program.path {
@@ -409,6 +430,10 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
     }
     if authored.next().is_some() { return Err("authored compute position is outside the frame schedule".into()); }
     let shadow_wave = variants.first().map(|(id, _)| b.bundle.passes[id.0 as usize].wave);
+    if let Some((first, fit_main, fit_alt)) = fitted {
+        let sun: BTreeSet<_> = variants.iter().map(|(id, _)| *id).collect();
+        variants = b.bundle.passes.iter().filter(|p| p.id.0 >= first.0).map(|p| (p.id, if sun.contains(&p.id) { fit_alt } else { fit_main })).collect();
+    }
     b.bundle.resources.frame = Some(FrameData { main, variants, time_offset: FRAME_TIME_OFFSET });
     let tables = &b.bundle.tables;
     execution.ranges = b.bundle.passes.iter().flat_map(|p| p.bindings.iter().filter_map(move |bi| match bi.access {

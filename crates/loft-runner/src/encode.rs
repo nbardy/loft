@@ -66,6 +66,7 @@ pub(super) struct ComputeCache {
     clock: Option<fn() -> Duration>,
     rasters: Vec<(RasterRecipe, wgpu::RenderPipeline)>,
     templates: Templates,
+    gpu_templates: BTreeSet<TableId>,
     order: Vec<Order>,
     passes: BTreeMap<PassId, Command>,
     waves: BTreeMap<PassId, u16>,
@@ -133,6 +134,10 @@ impl ComputeCache {
         }
         if !ranges.is_empty() { return Err(RunnerError::AbiMismatch); }
         let templates = Templates::new(b, 256)?;
+        // A writable frame variant is produced on the GPU before it is selected.
+        let gpu_templates = b.resources.frame.iter().flat_map(|f| &f.variants).map(|(_, t)| *t).filter(|t| {
+            b.passes.iter().flat_map(|p| &p.bindings).any(|binding| binding.resource == *t && binding.access == loft_ir::BindAccess::ReadWriteStorage)
+        }).collect();
         let sources = shader_sources(d, &b.modules, shaders)?;
         let device = d.clone();
         let modules: BTreeMap<_, _> = create_all(sources, move |(id, source)| {
@@ -224,7 +229,7 @@ impl ComputeCache {
         }
         let waves = loft_std::bundle::passes(&b.passes).map(|p| (p.id, p.wave)).collect();
         Ok(Self { waves, fixed, frame, input_buffer, param_buffer, params, input, outbox: schedule.outbox,
-            mip_pipelines: Default::default(), creates, cache: cache.cloned(), clock, rasters, templates, order: schedule.order, passes })
+            mip_pipelines: Default::default(), creates, cache: cache.cloned(), clock, rasters, templates, gpu_templates, order: schedule.order, passes })
     }
 
     pub fn resource_bindings(&self, id: TableId) -> impl Iterator<Item = &wgpu::BindGroupLayoutEntry> {
@@ -400,8 +405,11 @@ impl Instance {
             if raster_error.is_some() || initializers.contains(&id) || options.omit_wave == Some(wave) || options.omit_waves.contains(&wave) { return; }
             if let Some(bytes) = c.templates.change(id, &mut template, clock.time as f32) {
                 batch.flush();
-                let bytes = options.uniform.map_or(bytes, |f| f(template.expect("selected frame table")));
-                upload(&mut self.uploads, batch.encoder, &bytes, &c.frame, 0);
+                let selected = template.expect("selected frame table");
+                if c.gpu_templates.contains(&selected) {
+                    let src = tables[&selected].bytes().expect("validated frame storage");
+                    batch.encoder.copy_buffer_to_buffer(src, 0, &c.frame, 0, Some(c.frame.size()));
+                } else { upload(&mut self.uploads, batch.encoder, &options.uniform.map_or(bytes, |f| f(selected)), &c.frame, 0); }
             }
             let cmd = &c.passes[&id];
             match &cmd.op {

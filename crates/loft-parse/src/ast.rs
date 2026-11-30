@@ -217,6 +217,8 @@ pub struct Param {
 
 #[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QueryKind {
+    /// Live conservative AABB corner in the query space; false selects lower, true upper.
+    Bound,
     /// Closed-form ray hit: `(self, ro: Pt[S], rd: Dir[S]) -> f32`, negative for a miss.
     Visible,
     /// Distance field: `(self, p: Pt[S]) -> Field[T]`, sphere traced with the derived L.

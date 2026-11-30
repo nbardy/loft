@@ -567,6 +567,29 @@ pub fn kind_reads(p: &Prog, k: &KindDecl) -> Vec<String> {
     reads
 }
 
+pub fn bounds_module(mut em: Emitter<'_, '_>, k: &KindDecl, draw: Draw) -> String {
+    em.header(abi::NONCE_PLACEHOLDER);
+    em.motion = true;
+    em.row_header(k);
+    em.motion = false;
+    let template = if let Some(q) = k.query(QueryKind::Bound).or_else(|| k.query(QueryKind::Surface)) {
+        let p = em.p;
+        em.tables.insert(k.name.name.clone(), "load_row".into());
+        for (j, read) in kind_reads(p, k).iter().enumerate() { em.foreign_table(p.kinds[read.as_str()], 1, 4 + j as u32); }
+        let (lib, consts) = reachable(p, &[q], &[]);
+        em.library(&lib, &consts);
+        em.func(q, "loft_live_bound");
+        em.sampled_textures();
+        if k.query(QueryKind::Bound).is_some() { include_str!("../../../stdlib/core/bounds_query.wgsl").to_owned() }
+        else if let Draw::Surface { nu, nv } = draw { tpl(include_str!("../../../stdlib/core/bounds_grid.wgsl"), &[("NU", &nu.to_string()), ("NV", &nv.to_string())]) }
+        else { unreachable!("surface query draws a grid") }
+    } else {
+        em.row_loader(k, "Row", "loft_initial_rows", "loft_initial_row");
+        include_str!("../../../stdlib/core/bounds_rigid.wgsl").into()
+    };
+    em.out + include_str!("../../../stdlib/core/bounds_store.wgsl") + &template
+}
+
 pub fn tile_form(p: &Prog, k: &KindDecl, draw: Draw, aov: Aov, sources: &loft_ir::Sources) -> bool {
     draw == Draw::Analytic && aov == Aov::Beauty && segment_arguments(p, k, sources).is_some()
 }
@@ -587,7 +610,7 @@ pub fn emit_kind_module<'a>(
         shade_tiles::Lighting::World { .. } => (None, false, false),
     };
     em.header(abi::NONCE_PLACEHOLDER);
-    let (roots, mesh): (Vec<&FnDecl>, _) = (k.queries.iter().map(|(_, f)| f).chain(&k.fns).collect(), matches!(draw, Draw::Mesh { .. }));
+    let (roots, mesh): (Vec<&FnDecl>, _) = (k.queries.iter().filter(|(q, _)| *q != QueryKind::Bound).map(|(_, f)| f).chain(&k.fns).collect(), matches!(draw, Draw::Mesh { .. }));
     let mesh_lobe = mesh.then(|| p.linked(k.name.span, "ggx")).transpose()?;
     let (lib, consts) = reachable(p, &roots, &light.into_iter().chain(mesh_lobe).collect::<Vec<_>>());
     em.row_header(k);
@@ -633,7 +656,7 @@ pub fn emit_kind_module<'a>(
     em.library(&lib, &consts);
     for f in &k.fns { em.func(f, "loft_surface_jvp"); }
     for (which, f) in &k.queries {
-        em.func(f, match which { QueryKind::Visible => "q_visible", QueryKind::Trace => "q_trace", QueryKind::Material => "q_material", QueryKind::Surface => "q_surface" });
+        em.func(f, match which { QueryKind::Bound => continue, QueryKind::Visible => "q_visible", QueryKind::Trace => "q_trace", QueryKind::Material => "q_material", QueryKind::Surface => "q_surface" });
     }
 
     let (count_steps, uses_world_hit) = (aov == Aov::SdfSteps && draw == Draw::Traced, light.is_none() && aov == Aov::Beauty);

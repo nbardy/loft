@@ -1,0 +1,44 @@
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::materials::bsdf::{ggx}
+use stdlib::motion::lie::{dq_from_rt_dual, q_from_axis_angle, q_id}
+use stdlib::motion::skin::{dq_skin2_point}
+use self::stage::{SandDeck, stage_sky}
+
+# Two palette entries bend and twist a tube with material stripes. The
+# midpoint stays round under the 125-degree twist.
+kind Sleeve @World (real: v4 = [0, 0, 0, 1], dual: v4 = [0, 0, 0, 0]) {
+  surface(u, v) grid 32x48 {
+    let phi = 6.283185307 * v
+    let p = [2.0 * u - 1.0, 0.20 * cos(phi), 0.20 * sin(phi)]
+    let w = smoothstep(0.21, 0.79, u)
+    let skinned = dq_skin2_point(p, q_id(), v4(0.0), real, dual, w)
+    [skinned.x, skinned.y + 0.75, skinned.z]@World
+  }
+  material(p, n, uv) {
+    let stripe = smoothstep(0.39, 0.58, cos(44.0 * uv.y + 0.8 * uv.x))
+    ggx(mix([0.025, 0.23, 0.33], [0.98, 0.67, 0.18], stripe), 0.40, 0.0)
+  }
+}
+
+law flex(sleeve: Sleeve, dt) writes sleeve.{real, dual} {
+  let bend = 0.5 - 0.5 * cos(2.6 * time)
+  let real = q_from_axis_angle([1.0, 0.0, 0.0], 2.1816616rad * bend)
+  sleeve.real = real
+  sleeve.dual = dq_from_rt_dual(real, [0.0, 0.36 * bend, 0.22 * bend])
+}
+
+camera Main { eye: [2.5, 2.0, 3.6]@World, at: [0, 0.74, 0]@World, fov: 0.64 }
+build {
+  emit Sleeve()
+  emit SandDeck(radius: 30)
+}
+schedule Main {
+  run_laws(flex)
+  use_camera(Main)
+  cull_indirect(Sleeve, SandDeck)
+  render_bundle(Vis64) { draw_indirect(Sleeve, SandDeck) }
+  find_shadow_map(Sleeve, size: 512)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [-0.45, 0.82, -0.35])
+  tonemap_aces(ColorHdr, sky: stage_sky)
+}

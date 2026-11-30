@@ -23,6 +23,11 @@ kind Scramble @World (
   phase: f = 0.0, swing: f = 0.0, aim: f = 0.0,
   toe_bias: f = 0.0
 ) {
+  bound(high) {
+    let hip_offset = [0.24, 0.0, 0.82 * abs(crab_depth(0))]
+    let reach = hip_offset + v3(CRAB_SHORT + CRAB_LONG + 0.055)
+    [x, CRAB_HEIGHT, 0.0]@World + select(-reach, reach, high)
+  }
   trace(p) {
     let trunk = [x, CRAB_HEIGHT, 0.0]@World
     var d = round_box(p - trunk, [0.38, 0.19, 0.46], 0.12)

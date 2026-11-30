@@ -30,6 +30,15 @@ Each position or label binds one distinct parameter. A missing argument takes it
 `= expression` default. The compiler checks defaults in the declaring module at stage zero.
 Supplied expressions evaluate once in source order, then omitted defaults evaluate in declaration order.
 
+### Live bounds
+
+A drawn kind can supply a conservative live AABB with `bound(high)`. Return the lower
+corner for `false` and the upper corner for `true`, as points in the kind's query
+space. The linker uses these corners after laws write the kind's rows or rows it
+reads. Stage 0 still derives the geometry bounds and the Lipschitz certificate. A
+traced field must retain that certificate throughout its live deformation. A
+parametric draw without `bound` uses the exact raster grid for its live AABB.
+
 ### 2.2 Spaces, Affine Geometry & Domain Maps
 
 * `p3@S - p3@S -> v3@S`; `p3@S + v3@S -> p3@S`; `p3@S + p3@S -> E101`; `S1 != S2 -> E104`.

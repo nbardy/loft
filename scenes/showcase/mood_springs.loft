@@ -26,10 +26,13 @@ fn pin(event: f, side: f, front: f) -> p3@World {
   [catch.x + 0.57 * front, 0.0, catch.z + 0.46 * side]@World
 }
 
+const creature_extent = [1.55, 0.85, 1.25]
+
 kind Creature @World (
   phase: f = 0.0, bob: m = 0m, bob_rate: f = 0.0, tail: v4 = [0, 0, 0, 0],
   tail_rate: v4 = [0, 0, 0, 0], impact: f = 0.0
 ) {
+  bound(high) { [0.0, 0.55, 0.0]@World + select(-creature_extent, creature_extent, high) }
   trace(p) {
     let affect = performance(time)
     let stride = mood_stride(affect, 1s, 0.11m, 0rad)
@@ -79,7 +82,7 @@ kind Creature @World (
       field = min(field, capsule(p, claw, claw + [0.17, -0.02, -spread], 0.046))
     }
     # Supply a finite scene-space extent across the animated poses.
-    max(field, box_sdf(p - [0.0, 0.55, 0.0]@World, [1.55, 0.85, 1.25]))
+    max(field, box_sdf(p - [0.0, 0.55, 0.0]@World, creature_extent))
   }
   material(p, n) {
     let alert = strike_envelope(time, 5.55s, 0.9s, 0.38s)

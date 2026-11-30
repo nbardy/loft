@@ -17,8 +17,11 @@ kind Ferry @World () {
   }
 }
 
+fn signal_center(t: s, height: m) -> p3@World = [clamp(t, 0.0, 4.0) * deck_speed + 1.28, height, -0.74]@World
+
 kind Signal @World (height: m = 0.24m) {
-  trace(p) = sphere(p - [clamp(time, 0.0, 4.0) * deck_speed + 1.28, height, -0.74]@World, 0.085)
+  bound(high) { signal_center(time, height) + v3(select(-0.085, 0.085, high)) }
+  trace(p) = sphere(p - signal_center(time, height), 0.085)
   material(p, n) = ggx([0.98, 0.72, 0.22], 0.38, 0.0)
 }
 

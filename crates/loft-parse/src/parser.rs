@@ -692,11 +692,12 @@ impl<'src> Parser<'src, '_> {
         let n = self.ident()?;
         let q = match n.name.as_str() {
             "trace" => QueryKind::Trace,
+            "bound" => QueryKind::Bound,
             "material" => QueryKind::Material,
             "visible" => QueryKind::Visible,
             "surface" => QueryKind::Surface,
             "lipschitz" => return Err(diag(Code::E210, n.span, "authored Lipschitz bound", "remove the bound and refine the row columns")),
-            _ => return Err(diag(Code::E405, n.span, "unknown or unsupported kind query", "write shape, trace, material, visible or surface")),
+            _ => return Err(diag(Code::E405, n.span, "unknown or unsupported kind query", "write shape, trace, material, visible, surface or bound")),
         };
         if has_shape && matches!(q, QueryKind::Trace | QueryKind::Material) {
             return Err(shape_query_conflict(n.span));
@@ -705,6 +706,7 @@ impl<'src> Parser<'src, '_> {
         let scalar = ty("f32", n.span);
         let geo = |g| TyExpr::Geo(g, space.clone());
         let (sig, ret) = match q {
+            QueryKind::Bound => (vec![ty("bool", n.span)], geo(Geo::Pt)),
             QueryKind::Trace => (vec![geo(Geo::Pt)], TyExpr::Field(space.clone())),
             QueryKind::Visible => (vec![geo(Geo::Pt), geo(Geo::Dir)], scalar.clone()),
             QueryKind::Surface => (vec![scalar.clone(), scalar], geo(Geo::Pt)),

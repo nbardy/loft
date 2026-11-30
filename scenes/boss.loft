@@ -19,6 +19,12 @@ kind HermitBoss @World (
   foot_x: f = 0.0, foot_z: f = 0.0, pin_x: f = 0.0, pin_z: f = 0.0,
   slipping: f = 0.0, hits: f = 0.0, composure: f = 1.0, windup: f = 0.0
 ) {
+  bound(high) {
+    let limbs = [0.95, 0.10, abs(boss_depth(0))] + v3(1.25 + 1.35 + 0.155)
+    let appendages = [1.7, 1.28 + abs(windup) + 0.32 * abs(composure), 2.4]
+    let extent = max(limbs, appendages)
+    [x, BOSS_REST, z]@World + select(-extent, extent, high)
+  }
   trace(p) {
     let trunk = [x, BOSS_REST, z]@World
     let body = round_box(p - trunk, [1.10, 0.50, 0.91], 0.35)

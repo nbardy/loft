@@ -89,18 +89,16 @@ pub fn dq_apply(real: v4, dual: v4, point: v3) -> v3 = q_rot(real, point) + dq_t
 
 pub fn dq_transform_point(pose: DualQuat, point: v3) -> v3 = dq_apply(pose.real, pose.dual, point)
 
-fn dq_blend_weights(a_real: v4, b_real: v4, weight: f) -> v2 {
-  let u = clamp(weight, 0.0, 1.0)
-  [1.0 - u, select(u, -u, dot(a_real, b_real) < 0.0)]
+# For differentiable skinning, the caller supplies a weight in [0, 1].
+pub fn dq_blend_weights(a_real: v4, b_real: v4, weight: f) -> v2 {
+  let sign = select(1.0, -1.0, dot(a_real, b_real) < 0.0)
+  [1.0 - weight, sign * weight]
 }
 
-pub fn dq_blend2_real(a_real: v4, b_real: v4, weight: f) -> v4 {
-  let w = dq_blend_weights(a_real, b_real, weight)
+pub fn dq_weighted_real(a_real: v4, b_real: v4, w: v2) -> v4 =
   normalize(w.x * a_real + w.y * b_real)
-}
 
-pub fn dq_blend2_dual(a_real: v4, a_dual: v4, b_real: v4, b_dual: v4, weight: f) -> v4 {
-  let w = dq_blend_weights(a_real, b_real, weight)
+pub fn dq_weighted_dual(a_real: v4, a_dual: v4, b_real: v4, b_dual: v4, w: v2) -> v4 {
   let r = w.x * a_real + w.y * b_real
   # Unit inputs and hemisphere alignment keep |r| >= 1/sqrt(2).
   # Project onto the Study quadric after normalizing the shared scale.
@@ -109,6 +107,12 @@ pub fn dq_blend2_dual(a_real: v4, a_dual: v4, b_real: v4, b_dual: v4, weight: f)
   let dual = (w.x * a_dual + w.y * b_dual) * inv_len
   dual - real * dot(real, dual)
 }
+
+pub fn dq_blend2_real(a_real: v4, b_real: v4, weight: f) -> v4 =
+  dq_weighted_real(a_real, b_real, dq_blend_weights(a_real, b_real, clamp(weight, 0.0, 1.0)))
+
+pub fn dq_blend2_dual(a_real: v4, a_dual: v4, b_real: v4, b_dual: v4, weight: f) -> v4 =
+  dq_weighted_dual(a_real, a_dual, b_real, b_dual, dq_blend_weights(a_real, b_real, clamp(weight, 0.0, 1.0)))
 
 pub build fn dq_blend2(a: DualQuat, b: DualQuat, weight: f) -> DualQuat =
   DualQuat(dq_blend2_real(a.real, b.real, weight), dq_blend2_dual(a.real, a.dual, b.real, b.dual, weight))

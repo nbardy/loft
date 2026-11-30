@@ -274,8 +274,7 @@ kind HeronPart @World (
   ax: m, ay: m, az: m, bx: m, by: m, bz: m,
   width: f = 1.0, height: f = 1.0
 ) {
-  # Parametric surfaces evaluate pose at the vertices. The frozen culler
-  # sees the starting pose, which is inside the fixed review camera.
+  # The raster grid supplies the bound for each live pose.
   surface(u, v) grid 24x20 {
     let start = [ax, ay, az]@World
     let end = [bx, by, bz]@World

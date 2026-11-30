@@ -1,3 +1,4 @@
+use stdlib::motion::body::{lean_stretch, torso_radius}
 use stdlib::geometry::analytic::{ray_capsule, ray_sphere, hit_min}
 use stdlib::materials::bsdf::{ggx, coat}
 use stdlib::motion::body::{Deck, lane, put, nibble}
@@ -32,6 +33,10 @@ pub kind Trunk @World (
   support_kind: f = 3.0, cop_margin: m = 0m, steps: f = 0.0, stalls: f = 0.0,
   swing_lift: m = 0.115m, crab_details: bool = true
 ) {
+  bound(high) {
+    let trunk = deck_pose * [x, rest_h, z]@Deck
+    trunk + v3(select(-1.0, 1.0, high) * torso_radius(torso, lean))
+  }
   trace(p) {
     let here = inv(deck_pose) * p
     let trunk = [x, rest_h, z]@Deck
@@ -40,8 +45,8 @@ pub kind Trunk @World (
     let d = here - trunk
     let q = [c * d.x - s * d.z, d.y - lean * d.x, s * d.x + c * d.z]@Torso
     let field = round_box(q - [0]@Torso, torso, 0.12)
-    if crab_details { return crab_outline(field, q, here, trunk, yaw, neck) }
-    field
+    let distance = if crab_details { crab_outline(field, q, here, trunk, yaw, neck) } else { field }
+    distance / max(1.0, lean_stretch(lean))
   }
   material(p, n) {
     let height = (inv(deck_pose) * p).y
@@ -58,6 +63,14 @@ pub kind Leg @World (
   anchor_x: m, anchor_z: m, age: f = 0.12, clock: f = 0.0, span: f = 0.0, aim_x: m = 0m, aim_z: m = 0m,
   hip_x: m, hip_y: m, hip_z: m, knee_x: m, knee_y: m, knee_z: m, toe_x: m, toe_y: m, toe_z: m, slide: m = 0m
 ) {
+  bound(high) {
+    let sign = select(-1.0, 1.0, high)
+    let hip = sign * [hip_x, hip_y, hip_z] + v3(0.054)
+    let knee = sign * [knee_x, knee_y, knee_z] + v3(0.054)
+    let toe = sign * [toe_x, toe_y, toe_z] + v3(0.047)
+    let edge = sign * max(max(hip, knee), toe)
+    [edge.x, edge.y, edge.z]@World
+  }
   visible(ro, rd) {
     let hip = [hip_x, hip_y, hip_z]@World
     let knee = [knee_x, knee_y, knee_z]@World

@@ -21,6 +21,14 @@ kind HuntingHeron @World (
   pin_x: f = 0.0, foot_y: f = 0.0,
   look_x: f = -1.25, look_y: f = 0.13, look_z: f = 3.0
 ) {
+  bound(high) {
+    let sign = select(-1.0, 1.0, high)
+    let trunk = [x, hip_y, 0.0]
+    let legs = sign * trunk + [0.135, 0.09, 0.055] + v3(0.45 + 0.48 + 0.027)
+    let neck = sign * heron_shoulder(self).xyz + v3(HERON_NECK + 0.29 + 0.072)
+    let corner = sign * max(legs, neck)
+    [corner.x, corner.y, corner.z]@World
+  }
   trace(p) {
     let hip = [x, hip_y, 0.0]@World
     let shoulder = heron_shoulder(self)

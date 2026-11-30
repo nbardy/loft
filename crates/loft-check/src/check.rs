@@ -745,6 +745,7 @@ impl<'p, 'a> Ck<'p, 'a> {
             let sig: Vec<Ty> = f.params.iter().skip(1).filter_map(|p| p.ty.as_ref().map(|t| self.resolve(t, true))).collect::<Res<_>>()?;
             let ret = f.ret.as_ref().map(|t| (matches!(t, TyExpr::Field(_)), self.resolve(t, true)));
             let (want, ok, space) = match q {
+                QueryKind::Bound => ("bound(high: bool)", sig == [Ty::Bool] && matches!(&ret, Some((false, Ok(Ty::Geo(Geo::Pt, _))))), ret.as_ref().and_then(|(_, r)| r.as_ref().ok())),
                 QueryKind::Visible => (
                     "query visible(self, ro: Pt[S], rd: Dir[S]) -> f32",
                     matches!(sig.as_slice(), [Ty::Geo(Geo::Pt, a), Ty::Geo(Geo::Dir, b)] if a == b) && matches!(ret, Some((false, Ok(Ty::F32)))),

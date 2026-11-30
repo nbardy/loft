@@ -1,0 +1,31 @@
+use stdlib::motion::lie::{DualQuat, dq_apply, dq_blend_weights, dq_weighted_real, dq_weighted_dual, q_conj, q_rot}
+
+# Unit rigid dual quaternions use XYZW for both halves. Conjugating both
+# gives the inverse because the real and dual halves satisfy the Study condition.
+pub build fn dq_inverse(real: v4, dual: v4) -> DualQuat = DualQuat(q_conj(real), q_conj(dual))
+
+# Pull a posed point back before sampling a rest-space distance field.
+# Weights must be given for this transform. A spatially varying blend has
+# its own inverse problem and need not preserve signed distances.
+pub fn dq_inv_apply(real: v4, dual: v4, p: v3) -> v3 = dq_apply(q_conj(real), q_conj(dual), p)
+
+# w is the second joint's weight in [0, 1]. Align both halves to one hemisphere.
+pub fn dq_skin2_point(p: v3, r0: v4, d0: v4, r1: v4, d1: v4, w: f) -> v3 {
+  let weights = dq_blend_weights(r0, r1, w)
+  dq_apply(dq_weighted_real(r0, r1, weights), dq_weighted_dual(r0, d0, r1, d1, weights), p)
+}
+
+# Rotate a supplied normal by the same blended orientation. A procedural
+# surface with varying weights can differentiate its full deformation instead.
+pub fn dq_skin2_normal(n: v3, r0: v4, d0: v4, r1: v4, d1: v4, w: f) -> v3 =
+  q_rot(dq_weighted_real(r0, r1, dq_blend_weights(r0, r1, w)), n)
+
+# Weight is one on the bone segment and falls smoothly to zero at falloff.
+pub fn dq_capsule_weight(p: v3, a: v3, b: v3, falloff: m) -> f {
+  let ab = b - a
+  let len2 = dot(ab, ab)
+  let t = if len2 > 0.0 { clamp(dot(p - a, ab) / len2, 0.0, 1.0) } else { 0.0 }
+  let radius = length(p - mix(a, b, t))
+  if falloff <= 0m { return select(0.0, 1.0, radius == 0m) }
+  1.0 - smoothstep(0m, falloff, radius)
+}

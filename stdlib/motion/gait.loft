@@ -1,3 +1,4 @@
+use stdlib::motion::dcm_walker::{brake_velocity, capture_landing}
 use stdlib::motion::body::{Walker, Deck, lane, put, nibble}
 use stdlib::motion::solve::{ik_reachable_end, quintic_plan, step_spring_exact}
 use stdlib::motion::roam::{default_turn}
@@ -130,6 +131,20 @@ pub fn commanded(t: s, scale: f) -> v2 {
   if t <= 1.7s { return [0.82, 0.11] * scale }
   if t <= 3.2s { return [-0.88, -0.12] * scale }
   [0.0, 0.0]
+}
+
+fn walker_command(w: Walker, t: s) -> v2 {
+  if w.sites > 3 { return commanded(t, w.stick_scale) }
+  let swing = 2.0 * w.swing_time
+  # Keep the sagittal capture lead inside a sole during a single support exchange.
+  let tc = sqrt(w.rest_h / 9.81)
+  let scale = if w.sites == 2 && w.sole > 0m { min(w.stick_scale, 0.85 * w.sole / (0.89 * tc)) } else { w.stick_scale }
+  if abs(t - 1.7s) < swing || abs(t - 3.2s) < swing {
+    let change = select(1.7s, 3.2s, t > 2.45s)
+    return brake_velocity(commanded(change - 0.1s, scale),
+                          commanded(change + 0.1s, scale), t - change, swing)
+  }
+  commanded(t, scale)
 }
 
 pub fn root_at(w: Walker, i: u, centre: v2, turn: v2, lean: rad) -> p3@Deck {
@@ -277,7 +292,8 @@ pub law step(w: Walker, dt: s) writes w.{x, z, vx, vz, lean, lean_rate, last_bea
   let v = [w.vx, w.vz]
   let tc2 = w.rest_h / 9.81
   let tc = sqrt(tc2)
-  let want = (commanded(time, w.stick_scale) - v) / (0.5 * tc)
+  let stick = walker_command(w, time)
+  let want = (stick - v) / (0.5 * tc)
   let limited = want * min(1.0, 5.4 / max(length(want), 1e-6))
   let links = join([w.boundary_a, w.boundary_b])
   let speed = length(v)
@@ -294,7 +310,7 @@ pub law step(w: Walker, dt: s) writes w.{x, z, vx, vz, lean, lean_rate, last_bea
   var next: u = 8
   var eager = 0.3
   for i in 0..8 {
-    if w.sites <= 3 && i < w.sites && lane(sa, sb, i) == 0.0 {
+    if w.sites <= 3 && out == 0 && i < w.sites && lane(sa, sb, i) == 0.0 {
       let progress = length(goal(w, i, c, facing, lead) - [lane(xa, xb, i), lane(za, zb, i)]) / stride
       if progress > eager {
         eager = progress
@@ -303,9 +319,12 @@ pub law step(w: Walker, dt: s) writes w.{x, z, vx, vz, lean, lean_rate, last_bea
     }
   }
   let remain = hold(xa, xb, za, zb, hull(xa, xb, za, zb, w.sites, out + select(0, nibble(next % 8), next < 8)), capture, w.sole)
-  # The travel axis is the commanded direction: the velocity of the sway itself must not tilt it.
-  let stick = commanded(time, w.stick_scale)
-  let axis = if length(stick) > 1e-3 { stick / length(stick) } else { [facing.x, -facing.y] }
+  # The travel axis follows the stick, so the lateral sway cannot rotate it.
+  # Keep the old side until the body brakes through zero. A sole-limited
+  # command also benefits from two-step placement while cruising.
+  let plan_capture = w.sites <= 3 && length(stick - commanded(time, w.stick_scale)) > 1e-4
+  let travel = if plan_capture && dot(v, stick) < 0.0 && length(v) > 0.04 { -stick } else { stick }
+  let axis = if length(travel) > 1e-3 { travel / length(travel) } else { [facing.x, -facing.y] }
   let sway = if next < 8 && remain.w > 0.0 { uncaught(capture - remain.xy, axis) } else { [0.0, 0.0] }
   let wanted = c - limited * tc2 + sway * 3.0
   let current = hold(xa, xb, za, zb, links, wanted, w.sole)
@@ -336,7 +355,7 @@ pub law step(w: Walker, dt: s) writes w.{x, z, vx, vz, lean, lean_rate, last_bea
   var lifter: u = 8
   var best = -1.0
   for i in 0..8 {
-    if i < w.sites && lane(sa, sb, i) == 0.0 && lane(aa, ab, i) >= 0.12 {
+    if (w.sites > 3 || out == 0) && i < w.sites && lane(sa, sb, i) == 0.0 && lane(aa, ab, i) >= 0.12 {
       let target = goal(w, i, c, facing, lead)
       let progress = length(target - [lane(xa, xb, i), lane(za, zb, i)]) / stride
       let leader = u32(lane(w.lead_a, w.lead_b, i))
@@ -395,7 +414,13 @@ pub law step(w: Walker, dt: s) writes w.{x, z, vx, vz, lean, lean_rate, last_bea
       let elapsed = if lifting { 0.0 } else { min(lane(ca, cb, i) + dt, duration) }
       let u = min(1.0, elapsed / duration)
       let remaining = (1.0 - u) * duration
-      let next = home + v * remaining + spill * (exp(remaining / tc) - 1.0)
+      let nominal = home + v * remaining + spill * (exp(remaining / tc) - 1.0)
+      let next = if plan_capture {
+        let future = walker_command(w, time + remaining + duration)
+        let lateral = beyond.xy - goal(w, i, c, heading, [0.0, 0.0])
+        let cross_travel = lateral - axis * dot(lateral, axis)
+        capture_landing(nominal, capture, cop, future, cross_travel, tc, remaining, duration)
+      } else { nominal }
       let previous_goal = [lane(ga, gb, i), lane(ha, hb, i)]
       let retarget = if lifting { next } else { previous_goal + (next - previous_goal) * (1.0 - smoothstep(0.5, 0.85, u)) }
       # A landing is a new pin, admitted inside the reach annulus of the trunk the pose law reads.

@@ -10,6 +10,10 @@ kind Strider @World (
   phase: f = 0.0,
   foot_y: m = 0.0m,
 ) {
+  bound(high) {
+    let sign = select(-1.0, 1.0, high)
+    at + [sign * 1.65, select(-0.12, 0.88, high), sign * (max(1.60, stride_r + 0.045) + 0.03)]
+  }
   shape(q, n) {
     let body_at = at + [0, 0.58 + 0.04 * sin(phase * 2.0), 0]
     let l_foot = at + [-0.14, max(0.0, sin(phase)) * 0.14, cos(phase) * stride_r]

@@ -1,6 +1,6 @@
 //! `loft`: the meta engine's command line.
 //!
-//!   loft check SCENE [--set NAME=VALUE]...      compile and run any scheduled checks at --t (default 0)
+//!   loft check SCENE [--offline] [--set NAME=VALUE]...   compile and run scheduled checks at --t unless offline
 //!   loft show SCENE [MODULE] [--set ...]        print the generated WGSL (every module, or the one named)
 //!   loft still SCENE OUT.png [--t SECONDS] [--size WxH] [--aov AOV] [--set ...]
 //!   loft still MODEL.glb [OUT.png | --out OUT.png] [--size WxH]
@@ -99,13 +99,15 @@ fn command(mut args: Vec<String>, set: &[(String, f64)]) -> Result<(), Failure> 
             inspect::run(&path, &program, time, json)
         }
         "check" => {
+            let offline = args.iter().any(|a| a == "--offline");
+            args.retain(|a| a != "--offline");
             exact(&args, 2, 2)?;
             let src = sources(&scene(&args)?).map_err(Failure::Usage)?;
             let (program, report, compiled) = loft_passes::compile(&src, set).map_err(|d| Failure::Compile(render(&d, &src)))?;
             // Dry-run full GPU bundle lowering on CPU so table/attachment/WGSL wiring bugs never survive `loft check`!
             loft_passes::bundle::lower(&program, &compiled, (64, 64), |_, _| vec![0u8; 256]).map_err(Failure::Compile)?;
             let mut failed = false;
-            if program.dispatches.iter().any(|m| !m.checks.is_empty()) {
+            if !offline && program.dispatches.iter().any(|m| !m.checks.is_empty()) {
                 let g = loft_cli::native::gpu().map_err(Failure::Device)?;
                 for (name, verdict) in authored_checks(&g, &program, time).map_err(Failure::Device)? {
                     println!("check {name} at t={time}: {verdict}");

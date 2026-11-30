@@ -51,6 +51,26 @@ pub kind Walker[sites: u in 1..9] @World (
   cruise: s = 0s, cruise_steps: f = 0.0, cycle: s = 0s, cycle_pred: s = 0s, trail: m = 0m,
   swing_lift: m = 0.115m, crab_details: bool = true
 ) {
+  bound(high) {
+    let drift = [clamp(time, 0.0, 4.0) * deck_speed, 0.0, 0.0]
+    let trunk = [x, rest_h, z]@Deck
+    let c = cos(yaw)
+    let s = sin(yaw)
+    let sign = select(-1.0, 1.0, high)
+    let center = deck_pose * (trunk + drift)
+    var edge = sign * center.xyz + v3(torso_radius(torso, lean))
+    for i in 0..sites {
+      let hip = walker_hip(self, i, trunk, c, s)
+      let toe = walker_toe(self, i)
+      let joint = walker_knee(self, i, hip, toe, c, s)
+      let a = deck_pose * (hip + drift)
+      let b = deck_pose * (joint + drift)
+      let tip = deck_pose * (toe + drift)
+      edge = max(edge, max(sign * a.xyz, sign * b.xyz) + v3(0.054))
+      edge = max(edge, sign * tip.xyz + v3(0.047))
+    }
+    [sign * edge.x, sign * edge.y, sign * edge.z]@World
+  }
   trace(p) {
     let drift = [clamp(time, 0.0, 4.0) * deck_speed, 0.0, 0.0]@Deck - [0]@Deck
     let here = inv(deck_pose) * p - drift
@@ -60,27 +80,15 @@ pub kind Walker[sites: u in 1..9] @World (
     let d = here - trunk
     let q = [c * d.x - s * d.z, d.y - lean * d.x, s * d.x + c * d.z]@Body
     var field = round_box(q - [0]@Body, torso, 0.12)
-    let tx = [toe_x0, toe_x1, toe_x2, toe_x3]
-    let tx2 = [toe_x4, toe_x5, toe_x6, toe_x7]
-    let ty = [toe_y0, toe_y1, toe_y2, toe_y3]
-    let ty2 = [toe_y4, toe_y5, toe_y6, toe_y7]
-    let tz = [toe_z0, toe_z1, toe_z2, toe_z3]
-    let tz2 = [toe_z4, toe_z5, toe_z6, toe_z7]
     for i in 0..sites {
-      let tip = [lane(tx, tx2, i), lane(ty, ty2, i), lane(tz, tz2, i)]@Deck
-      let rx = lane(socket_xa, socket_xb, i)
-      let rz = lane(socket_za, socket_zb, i)
-      let hip = trunk + [c * rx + s * rz, lean * rx, -s * rx + c * rz]
-      # The knee vector of the plan, mirrored per side and turned with the trunk. [0, 1, 0] is the old pole exactly.
-      let side = select(-1.0, 1.0, rz > 0.0)
-      let bend = [c * knee.x + s * knee.z * side, knee.y, -s * knee.x + c * knee.z * side]
-      let pole = dir([0.28 * (tip.x - hip.x) + bend.x, bend.y, 0.28 * (tip.z - hip.z) + bend.z]@Deck)
-      let knee = solve_2bone_ik(hip, tip, upper, lower, pole)
+      let tip = walker_toe(self, i)
+      let hip = walker_hip(self, i, trunk, c, s)
+      let knee = walker_knee(self, i, hip, tip, c, s)
       field = min(field, min(capsule(here, hip, knee, 0.054), capsule(here, knee, tip, 0.036)))
       field = min(field, sphere(here - tip, 0.047))
     }
-    if crab_details { return crab_outline(field, q, here, trunk, yaw, neck) }
-    field
+    let distance = if crab_details { crab_outline(field, q, here, trunk, yaw, neck) } else { field }
+    distance / max(1.0, lean_stretch(lean))
   }
   material(p, n) {
     let height = (inv(deck_pose) * p).y
@@ -88,6 +96,38 @@ pub kind Walker[sites: u in 1..9] @World (
     ggx(pigment, 0.39, 0.0) + coat(0.32, 0.13)
   }
 }
+
+fn walker_toe(w: Walker, i: u) -> p3@Deck {
+  let x = lane([w.toe_x0, w.toe_x1, w.toe_x2, w.toe_x3], [w.toe_x4, w.toe_x5, w.toe_x6, w.toe_x7], i)
+  let y = lane([w.toe_y0, w.toe_y1, w.toe_y2, w.toe_y3], [w.toe_y4, w.toe_y5, w.toe_y6, w.toe_y7], i)
+  let z = lane([w.toe_z0, w.toe_z1, w.toe_z2, w.toe_z3], [w.toe_z4, w.toe_z5, w.toe_z6, w.toe_z7], i)
+  [x, y, z]@Deck
+}
+
+fn walker_hip(w: Walker, i: u, trunk: p3@Deck, c: f, s: f) -> p3@Deck {
+  let x = lane(w.socket_xa, w.socket_xb, i)
+  let z = lane(w.socket_za, w.socket_zb, i)
+  trunk + [c * x + s * z, w.lean * x, -s * x + c * z]
+}
+
+fn walker_knee(w: Walker, i: u, hip: p3@Deck, toe: p3@Deck, c: f, s: f) -> p3@Deck {
+  # The knee pole is mirrored per side, then turned with the trunk.
+  let side = select(-1.0, 1.0, lane(w.socket_za, w.socket_zb, i) > 0.0)
+  let k = w.knee
+  let bend = [c * k.x + s * k.z * side, k.y, -s * k.x + c * k.z * side]
+  let pole = dir([0.28 * (toe.x - hip.x) + bend.x, bend.y, 0.28 * (toe.z - hip.z) + bend.z]@Deck)
+  solve_2bone_ik(hip, toe, w.upper, w.lower, pole)
+}
+
+# Spectral norm of the trunk shear (and of its inverse); yaw is an isometry.
+pub fn lean_stretch(lean: rad) -> f {
+  let h = 0.5 * abs(lean)
+  sqrt(1.0 + h * h) + h
+}
+
+# The crab outline reaches 0.63 m forward, 0.46 m sideways and 0.28 m up.
+pub fn torso_radius(half: rgb, lean: rad) -> m =
+  max(0.88, length(half) + 0.12) * lean_stretch(lean)
 
 # Sites 0..3 of a pair are lane `a`, sites 4..7 lane `b`; `i % 4` keeps the unused read in range.
 # 16 to the power i: the weight of site i in a packed hull. The grammar has no shift operators.

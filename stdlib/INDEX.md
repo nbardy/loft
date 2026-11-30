@@ -99,8 +99,8 @@ rows in either table.
 | [engines/](engines/) | **Render schedules:** `realtime.loft` (`Realtime`), `woodblock.loft` (`Woodblock`/`woodblock`), `reference.loft` (`Reference`), `spectral_caustic.loft` (`SpectralCaustic`), `raster_pbr.loft` (`RasterPbr`, `RasterPbrRt`, `RasterPbrInstanced`). **Gate scenes** (pinned by `engines/gates.json`): `capsules.loft`, `blobs.loft`, `hermit.loft`, `coral_shrine.loft`. **Compat shims:** `act.loft`, `roam.loft`, `realtime_matched.loft`. |
 | [styles/](styles/) | Stylized shading callbacks: `woodblock.loft` (`woodblock_pigment`), `cel.loft` (`cel`), `watercolour.loft` (`watercolour`), `backlight.loft` (`backlight`). |
 | [motion/](motion/) | Articulated kinematics & hexapod/octopod gait: `solve.loft` (`solve_2bone_ik`, `solve_s_neck_ik`, `step_spring_exact`, `capture_point_ff`), `springs.loft` (`spring_follow`, `squash_stretch`), `mood.loft`, `act.loft`, `roam.loft`, `body.loft` (`Walker`), `gait.loft`, `legs.loft` (`Trunk`/`Leg`), `audit.loft`. |
-| [motion/lie.loft](motion/lie.loft), [bundle.loft](motion/bundle.loft) | SO(3)/SE(3) rotations and dual quaternions, with Shapere–Wilczek body motion from shape changes. |
-| [motion/dcm.loft](motion/dcm.loft), [cosserat.loft](motion/cosserat.loft), [pipeline.loft](motion/pipeline.loft) | Two-step DCM foot placement, Cosserat rods and composed foot, body and accent helpers. |
+| [motion/lie.loft](motion/lie.loft), [skin.loft](motion/skin.loft), [bundle.loft](motion/bundle.loft) | SO(3)/SE(3) rotations, dual-quaternion skinning and inverse pullbacks, and Shapere–Wilczek body motion from shape changes. |
+| [motion/dcm.loft](motion/dcm.loft), [dcm_walker.loft](motion/dcm_walker.loft), [cosserat.loft](motion/cosserat.loft), [pipeline.loft](motion/pipeline.loft) | Two-step DCM foot placement, Walker reversal braking, Cosserat rods and composed foot, body and accent helpers. |
 | [migration/](migration/) | Legacy Phase 5 observation harness only (`bead_observation.loft`, `trace_coverage.loft`). Do not use in new scenes. |
 
 ---

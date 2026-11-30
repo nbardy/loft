@@ -30,6 +30,25 @@ pub(super) fn lower(p: &Prog<'_>, types: &[Ty], input: &SceneInputs<'_, '_>, sch
     let (visibility, sources) = lower_world(p, types, &opts, schedule, scene, &kind_modules, &fixed)?;
     let mut texts: Vec<_> = schedule.drawn.iter().map(|n| n.to_string()).zip(sources).collect();
     let dispatches = lower_dispatches(p, types, &opts, schedule, scene, &fixed, &mut texts)?;
+    let written = |i| dispatches.iter().find(|d| matches!(d.input, DispatchRows::Drawable(j) if i == j) && !d.fields.is_empty());
+    let mut fit = false;
+    for (i, (k, name)) in scene.kinds.iter().zip(&schedule.drawn).enumerate() {
+        let decl = p.kinds[*name];
+        let foreign = k.reads.iter().any(|&r| written(r as usize).is_some());
+        let own = written(i).map(|d| &d.fields);
+        let rigid = !foreign && crate::pose_field(decl).is_some_and(|pose| own.is_some_and(|cols| {
+            cols.iter().any(|(name, _, _)| *name == decl.row[pose].name.name)
+                && loft_check::geometry_fields(decl).iter().all(|&j| cols.iter().all(|(name, _, _)| *name != decl.row[j].name.name))
+        }));
+        if schedule.path.is_some() || !(own.is_some() || foreign) || !(rigid || decl.query(QueryKind::Bound).is_some() || matches!(k.draw, crate::program::Draw::Surface { .. })) { continue; }
+        texts.push((format!("{name}.bounds"), emit::bounds_module(emit::Emitter::for_scene(p, types, &scene.lut_refs, &fixed), decl, k.draw)));
+        fit |= schedule.caster_ids.contains(&(i as u32));
+    }
+    if fit && schedule.path.is_none() {
+        let mut em = emit::Emitter::new(p, types);
+        em.header(abi::NONCE_PLACEHOLDER);
+        texts.push(("loft.frame_bounds".into(), em.out + include_str!("../../../../stdlib/core/shadow_fit.wgsl")));
+    }
     let (Schedule { path, steps, shadow_size, path_entry, paper, ids, caster_ids, .. }, Stage0Scene { kinds, lut_refs, lut_words, .. }, first_frame) = (schedule, scene, texts.len());
     if let Some(path) = path.as_ref() {
         *shadow_size = 0;

@@ -387,13 +387,18 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
         match s {
             Stmt::Let { name, value, .. } => { let v = self.expr(value)?; self.bind(&name.name, v); }
             Stmt::Assign { target, op, value } => {
-                let ExprKind::Name(n) = &target.kind else { unreachable!("checked: names only") };
                 let mut v = self.expr(value)?;
                 if let Some(op) = op {
                     let old = self.expr(target)?;
                     v = self.binary(*op, old, v, target, value, value.span)?;
                 }
-                self.env.iter_mut().rev().find(|(k, _)| k == n).expect("checked: declared").1 = Slot::Val(v);
+                if let ExprKind::Member(base, field) = &target.kind && let Val::Row(k, r) = self.expr(base)? {
+                    let col = self.p.kinds[self.p.kind_order[k]].row.iter().position(|f| f.name.name == field.name).expect("checked column");
+                    self.tables[k][r][col] = concrete(&v, target.span)?;
+                } else {
+                    let ExprKind::Name(n) = &target.kind else { unreachable!("checked assignment target") };
+                    self.env.iter_mut().rev().find(|(k, _)| k == n).expect("checked: declared").1 = Slot::Val(v);
+                }
             }
             Stmt::Map { name, head, stages } => {
                 let (point, mut all) = match &head.kind {

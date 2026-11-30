@@ -125,10 +125,10 @@ impl<'a> Prog<'a> {
 
 /// The space a kind's queries are asked in: the surface's point, or the first point parameter.
 pub fn kind_space(k: &KindDecl) -> &str {
-    let t = match k.queries.first() {
+    let t = match k.queries.iter().find(|(q, _)| *q != QueryKind::Bound) {
         Some((QueryKind::Surface, f)) => f.ret.as_ref(),
         Some((QueryKind::Visible | QueryKind::Trace | QueryKind::Material, f)) => f.params.get(1).and_then(|p| p.ty.as_ref()),
-        None => None,
+        Some((QueryKind::Bound, _)) | None => None,
     };
     match t { Some(TyExpr::Geo(_, s)) => &s.name, _ => "World" }
 }

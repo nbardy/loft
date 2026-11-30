@@ -1,0 +1,23 @@
+use stdlib::motion::dcm::{dcm_foot_target, dcm_periodic_offset, dcm_reversal_velocity}
+
+# Use one complete support exchange to brake and another to restart.
+# Splitting at zero also removes the velocity slope at the reversal.
+pub fn brake_velocity(before: v2, after: v2, elapsed: s, horizon: s) -> v2 {
+  if elapsed < 0s { return dcm_reversal_velocity(before, v2(0.0), 1.0 + elapsed / horizon) }
+  dcm_reversal_velocity(v2(0.0), after, elapsed / horizon)
+}
+
+# The following step advances with the new velocity and alternates the
+# lateral separation. Discount the terminal periodic mode by its swing time.
+# Keep the steady gait's nominal home as the placement preference when
+# the capture solution and the anatomical home disagree.
+pub fn capture_landing(home: v2, point: v2, cmp: v2, velocity: v2, lateral: v2,
+                       tau: s, remaining: s, swing: s) -> v2 {
+  let forward = velocity * swing
+  let stride = forward + lateral
+  let periodic = dcm_periodic_offset([1.0, 1.0], tau, swing)
+  let terminal = periodic.x * forward + periodic.y * lateral
+  let planned = dcm_foot_target(point, cmp, tau, remaining, swing, stride, terminal, 0m).xz
+  let correction = planned - home
+  home + correction * min(0.25, 0.045 / max(length(correction), 1e-6))
+}

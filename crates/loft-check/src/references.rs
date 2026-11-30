@@ -145,7 +145,7 @@ impl<'a> References<'a> {
 /// Fields read by the trace, visible and surface queries, in row layout order.
 pub fn geometry_fields(kind: &KindDecl) -> Vec<usize> {
     let mut refs = References { row_reads: Some(BTreeSet::new()), ..References::default() };
-    for (_, query) in kind.queries.iter().filter(|(q, _)| *q != QueryKind::Material) {
+    for (_, query) in kind.queries.iter().filter(|(q, _)| !matches!(q, QueryKind::Material | QueryKind::Bound)) {
         refs.block(&query.body, &mut vec![]);
     }
     let reads = refs.row_reads.unwrap();
