@@ -117,8 +117,40 @@ fn sky_reflection(dir: vec3f, sun_dir: vec3f, roughness: f32) -> vec3f {
 
 fn ndc_uv(p: vec2f) -> vec2f { return p * vec2f(0.5, -0.5) + 0.5; }
 
+// Recover the jittered perspective ray relative to the eye. In an eye-translated inverse
+// matrix, subtracting terms of order eye / near costs precision in both sky rays and lit positions.
+fn view_ray_dir(uv: vec2f) -> vec3f {
+    let f = PbrFrame[0].uniforms;
+    let ndc = (uv - 0.5) * vec2f(2.0, -2.0);
+    let vp = f.view_proj;
+    let ivp = f.inv_view_proj;
+    let fwd = vec3f(vp[0].w, vp[1].w, vp[2].w);
+    if abs(ivp[0].w) + abs(ivp[1].w) < 1e-6 && abs(dot(fwd, fwd) - 1.0) < 1e-3 &&
+        abs(dot(fwd, f.eye_time.xyz) + vp[3].w) < 1e-2 {
+        let jx = dot(fwd, vec3f(vp[0].x, vp[1].x, vp[2].x));
+        let jy = dot(fwd, vec3f(vp[0].y, vp[1].y, vp[2].y));
+        let ray = ivp[0].xyz * (ndc.x - jx) + ivp[1].xyz * (ndc.y - jy) + fwd;
+        return unit_or(ray, vec3f(0.0, 1.0, 0.0));
+    }
+    let p = ivp * vec4f(ndc, 0.9999, 1.0);
+    return unit_or(p.xyz / p.w - f.eye_time.xyz, vec3f(0.0, 1.0, 0.0));
+}
+
 fn world_at(uv: vec2f, z: f32) -> vec3f {
-    let p = PbrFrame[0].uniforms.inv_view_proj * vec4f((uv - 0.5) * vec2f(2.0, -2.0), z, 1.0);
+    let f = PbrFrame[0].uniforms;
+    let ndc = (uv - 0.5) * vec2f(2.0, -2.0);
+    let vp = f.view_proj;
+    let ivp = f.inv_view_proj;
+    let fwd = vec3f(vp[0].w, vp[1].w, vp[2].w);
+    if abs(ivp[0].w) + abs(ivp[1].w) < 1e-6 && abs(dot(fwd, fwd) - 1.0) < 1e-3 &&
+        abs(dot(fwd, f.eye_time.xyz) + vp[3].w) < 1e-2 {
+        let jx = dot(fwd, vec3f(vp[0].x, vp[1].x, vp[2].x));
+        let jy = dot(fwd, vec3f(vp[0].y, vp[1].y, vp[2].y));
+        let ray = ivp[0].xyz * (ndc.x - jx) + ivp[1].xyz * (ndc.y - jy) + fwd;
+        let hw = z * ivp[2].w + ivp[3].w;
+        return f.eye_time.xyz + ray / hw;
+    }
+    let p = ivp * vec4f(ndc, z, 1.0);
     return p.xyz / p.w;
 }
 
@@ -358,8 +390,7 @@ fn resolve(p: vec4f, rt: vec4f) -> LitColor {
     var radiance = vec3f(0.0);
     if z >= 1.0 {
         if f.sky_zenith_exposure.a > 0.0 {
-            // A point before infinity works with finite and infinite far projections.
-            radiance = eval_sky(normalize(world_at(uv, 0.9999) - f.eye_time.xyz), sun_dir);
+            radiance = eval_sky(view_ray_dir(uv), sun_dir);
         }
     } else {
         let world = world_at(uv, z);
@@ -471,7 +502,7 @@ fn resolve(p: vec4f, rt: vec4f) -> LitColor {
             let uv = (vec2f(p) + 0.5) / vec2f(size);
             let f = PbrFrame[0].uniforms;
             let h = f.inv_view_proj * vec4f((uv - 0.5) * vec2f(2, -2), z, 1);
-            let world = h.xyz / h.w;
+            let world = world_at(uv, z);
             let dir = reflect(normalize(world - f.eye_time.xyz), m.n);
             let roughness = mix(m.roughness, min(m.roughness, m.coat_roughness), smoothstep(0.0, 0.4, m.coat));
             sample_color = vec4f(trace_reflection(world + m.n * 0.045, dir, roughness), log2(1.0 + 1.0 / h.w));

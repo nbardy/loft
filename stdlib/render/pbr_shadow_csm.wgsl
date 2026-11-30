@@ -116,16 +116,7 @@ struct OpaqueShadow {
     return shadow_vertex(i, cascade);
 }
 
-fn shadow_alpha(uv: vec2f, footprint: vec2f, image: vec4u) -> f32 {
-    if image.w == 0u { return 1.0; }
-    var size = image.yz;
-    var base = image.x;
-    let rho = max(footprint.x * f32(size.x), footprint.y * f32(size.y));
-    let lod = min(u32(floor(log2(max(1.0, rho)) + 0.5)), image.w - 1u);
-    for (var mip = 0u; mip < lod; mip++) {
-        base += size.x * size.y;
-        size = max(size / 2u, vec2u(1u));
-    }
+fn alpha_level(uv: vec2f, size: vec2u, base: u32) -> f32 {
     let p = clamp(uv, vec2f(0.0), vec2f(1.0)) * vec2f(size) - 0.5;
     let q = vec2i(floor(p));
     let hi = vec2i(size) - 1;
@@ -141,15 +132,36 @@ fn shadow_alpha(uv: vec2f, footprint: vec2f, image: vec4u) -> f32 {
     return alpha;
 }
 
+// The packed atlas requests linear mip filtering. Rounding LOD made a tiny
+// footprint change switch every pixel on a face to another mip in one frame.
+fn shadow_alpha(uv: vec2f, dx: vec2f, dy: vec2f, image: vec4u) -> f32 {
+    if image.w == 0u { return 1.0; }
+    var size = image.yz;
+    var base = image.x;
+    let extent = vec2f(size);
+    let rho = max(length(dx * extent), length(dy * extent));
+    let lod = clamp(log2(max(1.0, rho)), 0.0, f32(image.w - 1u));
+    for (var mip = 0u; mip < u32(lod); mip++) {
+        base += size.x * size.y;
+        size = max(size / 2u, vec2u(1u));
+    }
+    let fine = alpha_level(uv, size, base);
+    let weight = fract(lod);
+    if weight == 0.0 { return fine; }
+    let coarse = alpha_level(uv, max(size / 2u, vec2u(1u)), base + size.x * size.y);
+    return mix(fine, coarse, weight);
+}
+
 @fragment fn fs_depth_mask(v: ShadowVertex) {
-    let footprint = max(abs(dpdx(v.uv)), abs(dpdy(v.uv)));
+    let uv_dx = dpdx(v.uv);
+    let uv_dy = dpdy(v.uv);
     // The atlas transform moves the hardware X clip planes. Restore each tile's
     // original clip boundary before a crossing triangle can write its neighbor.
     if abs(v.tile_x) > 1.0 { discard; }
     let row = PbrDraws[v.draw_index];
     let draw = row.instance;
     if (u32(draw.emissive_flags.w) & 2u) != 0u {
-        if shadow_alpha(v.uv, footprint, row.albedo) < mask_cutoff(draw) { discard; }
+        if shadow_alpha(v.uv, uv_dx, uv_dy, row.albedo) < mask_cutoff(draw) { discard; }
     }
 }
 

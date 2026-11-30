@@ -139,16 +139,7 @@ fn to_linear(srgb: vec3f) -> vec3f {
 }
 
 // Mips are tightly packed, largest first, in sRGB RGBA8. Decode before interpolating.
-fn albedo_texel(uv: vec2f, footprint: vec2f, image: vec4u) -> vec4f {
-    if image.w == 0u { return vec4f(1.0); }
-    var size = image.yz;
-    var base = image.x;
-    let rho = max(footprint.x * f32(size.x), footprint.y * f32(size.y));
-    let lod = min(u32(floor(log2(max(1.0, rho)) + 0.5)), image.w - 1u);
-    for (var mip = 0u; mip < lod; mip++) {
-        base += size.x * size.y;
-        size = max(size / 2u, vec2u(1u));
-    }
+fn albedo_level(uv: vec2f, size: vec2u, base: u32) -> vec4f {
     let p = clamp(uv, vec2f(0.0), vec2f(1.0)) * vec2f(size) - 0.5;
     let q = vec2i(floor(p));
     let hi = vec2i(size) - 1;
@@ -162,6 +153,26 @@ fn albedo_texel(uv: vec2f, footprint: vec2f, image: vec4u) -> vec4f {
         }
     }
     return color;
+}
+
+// The packed atlas requests linear mip filtering. Rounding LOD made a tiny
+// footprint change switch every pixel on a face to another mip in one frame.
+fn albedo_texel(uv: vec2f, dx: vec2f, dy: vec2f, image: vec4u) -> vec4f {
+    if image.w == 0u { return vec4f(1.0); }
+    var size = image.yz;
+    var base = image.x;
+    let extent = vec2f(size);
+    let rho = max(length(dx * extent), length(dy * extent));
+    let lod = clamp(log2(max(1.0, rho)), 0.0, f32(image.w - 1u));
+    for (var mip = 0u; mip < u32(lod); mip++) {
+        base += size.x * size.y;
+        size = max(size / 2u, vec2u(1u));
+    }
+    let fine = albedo_level(uv, size, base);
+    let weight = fract(lod);
+    if weight == 0.0 { return fine; }
+    let coarse = albedo_level(uv, max(size / 2u, vec2u(1u)), base + size.x * size.y);
+    return mix(fine, coarse, weight);
 }
 
 fn stone_hash(p: vec2f) -> f32 {
@@ -211,7 +222,7 @@ fn clip_uv(clip: vec4f) -> vec2f {
     // clip_uv is normalized screen position even under perspective interpolation.
     // Take derivatives before divergent material branches; no resolution field is needed.
     let pixel_uv = vec2f(dpdx(current_uv.x), dpdy(current_uv.y));
-    let tex = albedo_texel(v.uv, max(abs(uv_dx), abs(uv_dy)), row.albedo);
+    let tex = albedo_texel(v.uv, uv_dx, uv_dy, row.albedo);
     let flags = u32(draw.emissive_flags.w);
     if (flags & 2u) != 0u && tex.a < mask_cutoff(draw) { discard; }
     var albedo = draw.base_color.rgb * tex.rgb;

@@ -85,6 +85,20 @@ fn jitter_delta_pixels() -> vec2f {
     return samples[(flags >> 5u) & 7u] - samples[(flags >> 2u) & 7u];
 }
 
+fn rgb_to_ycocg(c: vec3f) -> vec3f {
+    let co = c.r - c.b;
+    let t = c.b + co * 0.5;
+    let cg = c.g - t;
+    return vec3f(t + cg * 0.5, co, cg);
+}
+
+fn ycocg_to_rgb(c: vec3f) -> vec3f {
+    let t = c.x - c.z * 0.5;
+    let g = c.z + t;
+    let b = t - c.y * 0.5;
+    return max(vec3f(b + c.y, g, b), vec3f(0.0));
+}
+
 @fragment fn fs_temporal(@builtin(position) p: vec4f) -> @location(0) vec4f {
     let size = textureDimensions(HdrColor);
     let pixel = vec2i(p.xy);
@@ -111,23 +125,29 @@ fn jitter_delta_pixels() -> vec2f {
     let history = previous_color(prev_uv, motion.z, size);
     if history.a <= 1e-4 { return current; }
 
-    var low = now.rgb;
-    var high = now.rgb;
+    // Clip history against the current 3x3 neighborhood in luma and chroma.
+    var m1 = rgb_to_ycocg(now.rgb);
+    var m2 = m1 * m1;
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
+            if x == 0 && y == 0 { continue; }
             let q = clamp(pixel + vec2i(x, y), vec2i(0), vec2i(size) - 1);
-            let sample_color = textureLoad(HdrColor, q, 0).rgb;
-            low = min(low, sample_color);
-            high = max(high, sample_color);
+            let c = rgb_to_ycocg(textureLoad(HdrColor, q, 0).rgb);
+            m1 += c;
+            m2 += c * c;
         }
     }
-    let clamped = clamp(history.rgb / history.a, low, high);
-    let speed = length(motion.xy * vec2f(size));
+    m1 /= 9.0;
+    let sigma = sqrt(max(m2 / 9.0 - m1 * m1, vec3f(0.0)));
+    let speed_px = length(motion.xy * vec2f(size));
+    let gamma = mix(1.25, 0.75, clamp(speed_px * 0.15, 0.0, 1.0));
+    let previous = rgb_to_ycocg(history.rgb / history.a);
+    let hist = ycocg_to_rgb(clamp(previous, m1 - gamma * sigma, m1 + gamma * sigma));
     // Thresholded glass damping keeps TAA active through low-alpha cockpit windshields
     // while suppressing ghosting on heavy exterior reflections.
     let glass_damp = smoothstep(0.28, 0.72, clamp(now.a, 0.0, 1.0));
-    let weight = 0.92 * history.a * exp(-0.055 * speed) * (1.0 - 0.88 * glass_damp);
-    return vec4f(mix(now.rgb, clamped, weight), log_depth);
+    let weight = 0.92 * history.a * exp(-0.055 * speed_px) * (1.0 - 0.88 * glass_damp);
+    return vec4f(mix(now.rgb, hist, weight), log_depth);
 }
 
 // After the temporal draw, commit this frame's linear history with a size/epoch tag.

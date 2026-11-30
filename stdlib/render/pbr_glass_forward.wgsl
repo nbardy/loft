@@ -61,7 +61,7 @@ fn world_normal(model: mat4x4f, n: vec3f) -> vec3f {
     let z = model[2].xyz;
     let cofactor_x = cross(y, z);
     let cofactor = mat3x3f(cofactor_x, cross(z, x), cross(x, y));
-    return normalize((cofactor * n) * select(-1.0, 1.0, dot(x, cofactor_x) >= 0.0));
+    return unit_or((cofactor * n) * select(-1.0, 1.0, dot(x, cofactor_x) >= 0.0), vec3f(0.0, 1.0, 0.0));
 }
 
 @group(3) @binding(0) var SceneDepth: texture_depth_2d;
@@ -257,18 +257,25 @@ fn project_glass(v: VertexInput, draw_index: u32) -> GlassVertex {
 }
 
 @fragment fn fs_glass(g: GlassVertex, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+    // Tokuyoshi (2019) Geometric Specular AA on glass curvature; MUST precede the manual depth
+    // `discard` below to satisfy WGSL uniform-control-flow rules for `dpdx`/`dpdy`.
+    let n_raw = unit_or(g.normal, vec3f(0.0, 1.0, 0.0));
+    let n = select(-n_raw, n_raw, front);
+    let dx = dpdx(n);
+    let dy = dpdy(n);
+    let variance = 0.25 * (dot(dx, dx) + dot(dy, dy));
+    let draw = PbrDraws[g.draw_index].instance;
+    let r = clamp(draw.pbr_params.x, 0.02, 0.05);
+    let glass_roughness = sqrt(clamp(r * r + min(1.5 * variance, 0.14), 0.001, 1.0));
+
     let pixel = vec2i(g.position.xy);
     // M2 cannot bind a sampled attachment as read-only depth. Test against opaque depth explicitly.
     if g.position.z >= textureLoad(SceneDepth, pixel, 0) { discard; }
 
     let f = PbrFrame[0].uniforms;
-    let draw = PbrDraws[g.draw_index].instance;
-    let v = normalize(f.eye_time.xyz - g.world);
-    let n_raw = normalize(g.normal);
-    let n = select(-n_raw, n_raw, front);
+    let v = unit_or(f.eye_time.xyz - g.world, n);
     let nv = max(dot(n, v), 1e-4);
     let sun_dir = unit_or(f.sun_dir_intensity.xyz, vec3f(0.0, 1.0, 0.0));
-    let roughness = clamp(draw.pbr_params.x, 0.02, 0.05);
     // Air-to-glass reflectance for IOR 1.52 (0.04258 at normal incidence).
     let ratio = (1.52 - 1.0) / (1.52 + 1.0);
     let f0 = vec3f(ratio * ratio);
@@ -277,8 +284,8 @@ fn project_glass(v: VertexInput, draw_index: u32) -> GlassVertex {
     // attenuate fallback sky and interior SSR bounce, and halve tint absorption for clarity.
     let fresnel = select(min(fresnel_raw, 0.22), fresnel_raw, front);
     let refl = reflect(-v, n);
-    let hit = march_reflection(g.world + n * 0.035, refl, roughness);
-    var reflected = sky_reflection(refl, sun_dir, roughness) * select(0.15, 1.0, front);
+    let hit = march_reflection(g.world + n * 0.035, refl, glass_roughness);
+    var reflected = sky_reflection(refl, sun_dir, glass_roughness) * select(0.15, 1.0, front);
     if hit.z > 0.0 {
         let p = to_pixel(hit.xy, textureDimensions(OpaqueColor));
         let bounce = textureLoad(OpaqueColor, p, 0).rgb * select(0.35, 1.0, front);
@@ -290,7 +297,7 @@ fn project_glass(v: VertexInput, draw_index: u32) -> GlassVertex {
         let h = unit_or(v + sun_dir, n);
         // The finite sun disk broadens the otherwise subpixel GGX highlight.
         let spec = schlick(dot(v, h), f0) *
-            ggx(nv, nl, clamp(dot(n, h), 0.0, 1.0), max(roughness, 0.055));
+            ggx(nv, nl, clamp(dot(n, h), 0.0, 1.0), max(glass_roughness, 0.055));
         sun = f.sun_color_wetness.rgb * f.sun_dir_intensity.w * (nl * min(spec, vec3f(16.0)));
     }
     let tint_alpha = clamp(draw.base_color.a, 0.0, 0.8) * select(0.5, 1.0, front);
