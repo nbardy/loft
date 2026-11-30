@@ -171,3 +171,7 @@ benchmark workarounds into `crates/`. These rules are hard boundaries going forw
    the same verb names and call signatures, and make new language ergonomics (`v3(...)@Space`, `match`, `if` over `emit`,
    fixed arrays, `struct` returns, `target`) strictly additive so existing rollouts (`out/spark_pairs/`, `corpus/`,
    `scenes/`, `engines/gates.json`) keep compiling and rendering.
+
+---
+
+*See also: [FUTURE_DIRECTIONS.md](FUTURE_DIRECTIONS.md) for the empirical Loft vs. Free-3D findings, local/emissive lighting architecture, 4-pillar Motion Meta-Engine scorecard, and queued implementation roadmap.*

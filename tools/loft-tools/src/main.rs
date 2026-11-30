@@ -8,6 +8,7 @@
 
 mod dag;
 mod diff;
+mod export;
 mod inspect;
 mod render;
 mod serve;
@@ -21,12 +22,13 @@ use std::{fs, path::{Path, PathBuf}, process::ExitCode};
 fn dispatch(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<StepOutcome, String> {
     match step.tool.as_str() {
         "inspect" => inspect::run(session, scene, step),
+        "export" => export::run(session, scene, step),
         "slice" => slice::run(session, scene, step),
         "render" => render::run_render(session, scene, step),
         "clip" => render::run_clip(session, scene, step),
         "diff" => diff::run(session, scene, step),
         "trail" => trail::run(session, scene, step),
-        other => Err(format!("unknown tool `{other}` (expected: inspect, slice, render, clip, diff, trail)")),
+        other => Err(format!("unknown tool `{other}` (expected: inspect, slice, export, render, clip, diff, trail)")),
     }
 }
 
@@ -34,12 +36,25 @@ fn cli_flag(args: &[String], name: &str) -> Option<String> {
     args.windows(2).find(|w| w[0] == name).map(|w| w[1].clone())
 }
 
+const USAGE: &str = "Usage:
+  loft-tools run GRAPH.json
+  loft-tools inspect SCENE.loft [--t S] [--json]
+  loft-tools slice SCENE.loft [--plane x=0] [--out OUT.png] [--res N]
+  loft-tools diff A.png B.png [--out DIFF.png] [--gain N]
+  loft-tools serve SCENE.loft [--port PORT] [--size WxH] [--out-dir DIR] [--idle-timeout S]
+  loft-tools export SCENE.loft --out ASSET.glb [--tables TABLE.json] [--iso F] [--bounds x0,y0,z0,x1,y1,z1] [--t S] [--set K=V]
+  loft-tools help | -h | --help
+
+Graph steps: inspect, slice, render (still, sheet, sweep, aov), export, clip, diff, trail.";
+
 fn run_cli() -> Result<bool, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let Some(cmd) = args.first().map(String::as_str) else {
-        return Err("usage: loft-tools run GRAPH.json | inspect SCENE [--t S] [--json] | slice SCENE --plane x=0 --out OUT.png".into());
-    };
-    match cmd {
+    match args.first().map(String::as_str).unwrap_or("help") {
+        "help" | "-h" | "--help" => {
+            println!("{USAGE}");
+            Ok(false)
+        }
+        "export" => export::cli(&args[1..]),
         "run" => {
             let path = args.get(1).ok_or("usage: loft-tools run GRAPH.json")?;
             let text = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
@@ -96,7 +111,7 @@ fn run_cli() -> Result<bool, String> {
             serve::run(&scene, &out_dir, port, &size, idle)?;
             Ok(false)
         }
-        other => Err(format!("unknown subcommand `{other}` (expected: run, inspect, slice, diff, serve)")),
+        other => Err(format!("unknown subcommand `{other}` (expected: run, inspect, slice, diff, export, serve)")),
     }
 }
 

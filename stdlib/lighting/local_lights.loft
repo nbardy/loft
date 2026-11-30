@@ -1,0 +1,40 @@
+target LocalLitHdr: rgba16f view
+
+# Four vec4s in upload order, all positions, ranges and radii in world metres.
+pub struct LocalLightRow {
+  pos_rad: v4,  # Source or endpoint A, falloff range. Nonpositive range disables the row.
+  end_type: v4, # Endpoint B or outward spot axis, type (0 point, 1 capsule, 2 spot).
+  col_pow: v4,  # Linear RGB, intensity. Nonpositive intensity disables the row.
+  cfg: v4,      # Emitter radius, wrap or spot outer cosine, contact length, shadow flags (bit 0).
+}
+
+pub schedule local_lights_apply(capacity = 64, contact_steps = 16) {
+  table(SceneLights, row: LocalLightRow, capacity: capacity)
+  pass local_lights_pass reads [FrameUniform, ColorHdr, Vis64, SceneLights] writes [LocalLitHdr] {
+    draw("local_lights.wgsl", "vs_local", "fs_local", cull: none, blend: opaque, vertices: 3,
+      has_vol: 0, vol_inc: "", vol_cell: "0.0", vol_n: 1,
+      bmin_x: 0, bmin_y: 0, bmin_z: 0, bmax_x: 0, bmax_y: 0, bmax_z: 0,
+      contact_steps: contact_steps, aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+  pass local_lights_blit reads [LocalLitHdr] writes [ColorHdr] {
+    draw("local_lights_blit.wgsl", "vs_local_blit", "fs_local_blit", cull: none, blend: opaque, vertices: 3)
+  }
+}
+
+pub schedule local_lights_vol_apply(
+  bmin_x = -0.35, bmin_y = -0.35, bmin_z = -0.35,
+  bmax_x = 0.35, bmax_y = 0.35, bmax_z = 0.35, vol_n = 128,
+  capacity = 64, contact_steps = 16,
+) {
+  table(SceneLights, row: LocalLightRow, capacity: capacity)
+  pass local_lights_vol_pass reads [FrameUniform, ColorHdr, Vis64, SceneLights, VolField] writes [LocalLitHdr] {
+    draw("local_lights.wgsl", "vs_local", "fs_local", cull: none, blend: opaque, vertices: 3,
+      has_vol: 1, vol_inc: "struct VolCell { d: f32 } @group(1) @binding(1) var<storage, read> VolField: array<VolCell>;",
+      vol_cell: "VolField[index].d", vol_n: vol_n,
+      bmin_x: bmin_x, bmin_y: bmin_y, bmin_z: bmin_z, bmax_x: bmax_x, bmax_y: bmax_y, bmax_z: bmax_z,
+      contact_steps: contact_steps, aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+  pass local_lights_vol_blit reads [LocalLitHdr] writes [ColorHdr] {
+    draw("local_lights_blit.wgsl", "vs_local_blit", "fs_local_blit", cull: none, blend: opaque, vertices: 3)
+  }
+}

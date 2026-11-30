@@ -1,0 +1,48 @@
+# Batteries-included composable Look-Dev schedule:
+# VolField 128^3 + Analytic/World Kinds + VolHairLocks + MeshSweeps + MeshSheets + GTAO/GI + Bloom Present.
+# Pass a single kind or a `world` group as `scene_kinds` (at least one caster populates the ShadowMap frustum).
+use stdlib::field::field::{vol_build_live, vol_cast_shadow, vol_draw_custom_v2, vol_hair_locks_shadow, vol_hair_locks_draw}
+use stdlib::mesh::mesh::{mesh_sweeps_shadow, mesh_sweeps_draw, mesh_sheets_shadow, mesh_sheets_draw}
+use stdlib::lighting::gtao_gi::{gtao_gi}
+use stdlib::lighting::local_lights::{local_lights_vol_apply}
+use stdlib::post::bloom::{bloom_present}
+
+pub schedule studio_lookdev(
+  field,
+  shade_fn,
+  light_fn,
+  sky,
+  scene_kinds,
+  bmin_x = -0.35, bmin_y = -0.35, bmin_z = -0.35,
+  bmax_x = 0.35, bmax_y = 0.35, bmax_z = 0.35,
+  vol_n = 128,
+  sun_x = -0.65, sun_y = 0.62, sun_z = 0.44,
+  shadow_size = 2048,
+  shadow_soft = 3.2,
+  gtao_radius = 0.22,
+  gtao_strength = 0.68,
+  gi_bounce = 0.25,
+  bloom_strength = 0.14,
+  bloom_thresh = 1.05,
+  pivot_x = 0.0, pivot_y = 0.0, pivot_z = 0.0, tilt_rad = 0.0,
+  hair_root_r = 0.036, hair_root_g = 0.016, hair_root_b = 0.010,
+  hair_tip_r = 0.195, hair_tip_g = 0.082, hair_tip_b = 0.036,
+) {
+  vol_build_live(field, bmin_x, bmin_y, bmin_z, bmax_x, bmax_y, bmax_z, 0.18, 2.0, 1, vol_n)
+  cull_indirect(scene_kinds)
+  render_bundle(Vis64) { draw_indirect(scene_kinds) }
+  find_shadow_map(scene_kinds, size: shadow_size)
+  vol_cast_shadow(bmin_x, bmin_y, bmin_z, bmax_x, bmax_y, bmax_z, vol_n)
+  vol_hair_locks_shadow(pivot_x, pivot_y, pivot_z, tilt_rad)
+  mesh_sweeps_shadow(256)
+  mesh_sheets_shadow(64)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: light_fn, sun: [sun_x, sun_y, sun_z], contact: true)
+  vol_draw_custom_v2(shade_fn, bmin_x, bmin_y, bmin_z, bmax_x, bmax_y, bmax_z, 0, vol_n, shadow_soft)
+  vol_hair_locks_draw(pivot_x, pivot_y, pivot_z, tilt_rad, hair_root_r, hair_root_g, hair_root_b, hair_tip_r, hair_tip_g, hair_tip_b, shadow_soft)
+  mesh_sweeps_draw(256, shadow_soft)
+  mesh_sheets_draw(64, shadow_soft)
+  gtao_gi(gtao_radius, gtao_strength, gi_bounce)
+  local_lights_vol_apply(bmin_x, bmin_y, bmin_z, bmax_x, bmax_y, bmax_z, vol_n)
+  bloom_present(sky, bloom_strength, bloom_thresh, 0.38, 0.08)
+}

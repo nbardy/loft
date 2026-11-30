@@ -14,17 +14,32 @@
 | [sdf/sculpt.loft](sdf/sculpt.loft) | Organic/character SDF shapes: `vesica_segment`, `uneven_capsule_3d`, `oval_cone`, `oval_bezier`, `feather_blade`, `collar_roll`, `brow_carve`, `sabs`, `tapered_ellipsoid`, `hood_shell`, `braid_twist_offset` |
 | [sdf/creature.loft](sdf/creature.loft) | Anatomical/cave SDF helpers: `bony_limb`, `hunched_spine`, `rib_arch`, `clawed_digit`, `stalagmite`, `cave_mushroom` |
 | [sdf/marks.loft](sdf/marks.loft) | 2D mark SDFs: `isosceles_distance` |
-| [field/field.loft](field/field.loft) | Live `VolField` 96³ residual SDF + Hessian `(H,K,d1)` + zero-preset cloth/hair + Bishop fibers + Pixar clump hair: `vol_build(_custom)`, `vol_cast_shadow`, `vol_draw_scene`, `vol_draw_custom`, `vol_cloth_{sim,draw,custom_*,layer2_*}`, `vol_hair_*`, `pixar_hair_{sim,shadow,draw}`, `vol_fiber_compare` (+ `vol_*.wgsl`, `pixar_hair_*.wgsl`) |
+| [field/field.loft](field/field.loft) | Live `VolField` residual SDF and Hessian `(H,K,d1)`. `vol_build(_custom)`, `vol_cast_shadow`, `vol_draw_scene`, `vol_draw_custom(_v2)`, `vol_cloth_{sim,draw,custom_*,layer2_*}`, `vol_hair_*`, `vol_hair_locks_{shadow,draw}`, `pixar_hair_{sim,shadow,draw}`, `vol_fiber_compare`. |
 | [field/brushes.loft](field/brushes.loft) | Composable pure-`.loft` VolField sculpt brushes: `voronoi_3d`, `brush_sym_x`, `brush_planar_chisel`, `brush_crease_spline`, `brush_clay_buildup`, `brush_inflate_pinch`, `brush_voronoi_fracture`, `brush_flute_ribs`, `brush_scar_gouge`, `brush_fold_drape` |
 | [field/materials.loft](field/materials.loft) | UV-free Hessian & U(1) 2/4-RoSy surface shaders: `gauge_rosy_weave`, `mat_sculpted_skin`, `mat_carved_marble_bronze`, `mat_woven_velvet_4rosy`, `mat_chiseled_basalt` |
 | [sculpt/brick_field.loft](sculpt/brick_field.loft) | Sparse 8³ brick residuals + trilinear Lipschitz certification: `BrickHeaderRow`, `SculptVoxelRow`, `sculpt_combine`, `sculpt_step_scale`, `SculptStroke` (+ `brush_apply.wgsl`, `lipschitz_cert.wgsl`) |
 | [sculpt/brushes.loft](sculpt/brushes.loft) | Replayable brush operators & stamp constants: `BrushStrokeRow`, `BrushStrokeUniform`, `brush_add/subtract/crease/flatten/inflate`, `apply_brush_stroke` |
+
+`vol_draw_custom_v2` takes the same schedule arguments as `vol_draw_custom`. Its shader callback receives
+`v4(ao, volume_shadow, map_shadow, base_distance_m)` as the seventh argument.
+
+Call `vol_hair_locks_shadow` after setting up `ShadowMap`, then `vol_hair_locks_draw` before presentation.
+Pass the same pivot and Z-axis tilt in radians to both. Upload up to 128 rows to `VolHairLocks`, each with
+four Bézier control points whose fourth components are half-width, half-thickness, wave amplitude in
+meters, and tint multiplier. Non-positive half-width marks an inactive row. Negative tint draws a wisp
+that receives shadows and skips casting. `/pick` returns each lock's zero-based row index as `lock_id`.
+
+`VolSculptOps` accepts an active opcode 99 row carrying the symmetry pivot in `p0_rad.xyz` and the plane
+normal in `p1_str.xyz`. Upload a complete prefix with `POST /table` and `"replace": true` to clear all remaining
+rows in either table.
 
 ### Materials, BSDFs & Procedural Noise
 | Module | Purpose & Key Public Exports |
 | --- | --- |
 | [materials/bsdf.loft](materials/bsdf.loft) | Energy-conserving Kulla-Conty GGX & layered lobes: `lambert`, `ggx`, `coat`, `film`, `sss`, `emit_lobe`, `sheen`, `ggx_bump`, `coat_bump`, `sheen_bump`, `velvet_bump`, `fabric_bsdf` |
 | [materials/automotive.loft](materials/automotive.loft) | Automotive/road BSDF presets: `clearcoat_metallic`, `fresnel_glass_tint`, `heated_brake_rotor`, `wet_asphalt_finish`, `tire_rubber` |
+| [materials/foliage.loft](materials/foliage.loft) | `foliage_shade` combines two-sided chlorophyll transmission, velvet sky sheen and patchy wet-dew GGX over a four-state leaf palette. |
+| [materials/foliage.wgsl](materials/foliage.wgsl) | Use `frond_surface` and `frond_light` on sheet or lock UVs. The [smoke scene](../scenes/queue6_foliage_smoke.loft) shows the draw bindings. |
 | [materials/chitin.loft](materials/chitin.loft) | Crustacean/carapace material helpers: `granules`, `carapace`, `limb_albedo`, `limb_tilt`, `limb` |
 | [noise/value.loft](noise/value.loft) | Fast 2D/3D value noise & FBM: `hash3`, `vnoise`, `fbm2`, `noise2`, `fractal2`, `fractal3` |
 | [noise/cellular.loft](noise/cellular.loft) | Voronoi / Worley cellular noise: `cellular2`, `facet_site` |
@@ -33,6 +48,9 @@
 ### Lighting, Sky, Integrators & Post
 | Module | Purpose & Key Public Exports |
 | --- | --- |
+| [lighting/gtao_gi.loft](lighting/gtao_gi.loft) | 3×3 depth-, ID- and luminance-filtered GTAO with bent-normal sky/ground GI: `gtao_gi`, `GtaoHdr` |
+| [lighting/local_lights.loft](lighting/local_lights.loft) | Attach points, spots and Karis capsule lightbars to a model by updating world-space `SceneLights` rows with its pose. `local_lights_apply` adds contact shadows. |
+| | Use `local_lights_vol_apply` to include baked field occlusion. |
 | [lighting/lookdev.loft](lighting/lookdev.loft) | IQ living look-dev lighting & eye/grade helpers: `warm_skin_ao`, `terminator_sss`, `grazing_fuzz`, `corneal_iris`, `lookdev_shade`, `lookdev_grade` |
 | [lighting/pixar_eye.loft](lighting/pixar_eye.loft) | Real-time 2-layer refracted parallax cornea eye BSDF (limbal ring, radial collarette, caustic glow, upper-lid shadow, caruncle, wet coat): `pixar_eye_bsdf` |
 | [lighting/ibl.loft](lighting/ibl.loft) | Zero-texture analytical IBL & micro-shadowing: `ibl_hemisphere_diffuse`, `ibl_fresnel_rough`, `ibl_specular_brdf`, `ibl_prefiltered_env`, `micro_shadow`, `cloth_translucency` |
@@ -55,6 +73,7 @@
 | [physics/fur.loft](physics/fur.loft) | 256×12 FTL/XPBD guide-tuft fur (`fur_sim`, `fur_cast_shadow`, `fur_draw_scene`) + `fur_*.wgsl` *(note: CaveGolem preset)* |
 | [physics/particle_*.wgsl](physics/) | Raw WGSL compute kernels for FLIP fluid (`particle_flip.wgsl`), radix sort (`particle_sort.wgsl`), splash (`particle_splash.wgsl`) |
 | [geometry/analytic.loft](geometry/analytic.loft) | Exact ray intersections: `ray_sphere`, `ray_capsule`, `ray_round_cone`, `ray_ground`, `ray_capsule_chain`, `capsule_chain`, `hit_min` |
+| [mesh/mesh.loft](mesh/mesh.loft) | GPU parametric tubes and drapery: `MeshSweepRow`, `MeshSheetRow`, `mesh_sweeps_{shadow,draw}`, `mesh_sheets_{shadow,draw}` |
 | [geometry/mesh_bake.loft](geometry/mesh_bake.loft) | GPU Surface Nets SDF-to-mesh extraction: `MeshVertexRow`, `MeshTriRow`, `BakeUniformRow`, `BakeMeshSurfaceNets` (+ `surface_nets.wgsl`) |
 | [geometry/impostor.loft](geometry/impostor.loft) | 8×8 octahedral impostor atlas bake & sampling: `oct_hemi_encode/decode`, `ImpostorInstanceRow`, `BakeImpostorAtlas` (+ `impostor_bake.wgsl`) |
 | [geometry/mesh.loft](geometry/mesh.loft) | Mesh asset type & drawable kind: `MeshAsset`, `Mesh` |
@@ -74,9 +93,14 @@
 
 | Directory | Contents & Key Exports |
 | --- | --- |
+| [engines/studio_ray.loft](engines/studio_ray.loft) | `studio_vol_fog` integrates volumetric dusk fog with a clear pocket around the lantern. |
+| | Follow with `studio_lut_present` for the filmic split-tone 3D LUT and FXAA. |
+| [engines/studio_lookdev.loft](engines/studio_lookdev.loft) | Forkable live sculpt, mesh, hair, lighting and presentation schedule: `studio_lookdev` |
 | [engines/](engines/) | **Render schedules:** `realtime.loft` (`Realtime`), `woodblock.loft` (`Woodblock`/`woodblock`), `reference.loft` (`Reference`), `spectral_caustic.loft` (`SpectralCaustic`), `raster_pbr.loft` (`RasterPbr`, `RasterPbrRt`, `RasterPbrInstanced`). **Gate scenes** (pinned by `engines/gates.json`): `capsules.loft`, `blobs.loft`, `hermit.loft`, `coral_shrine.loft`. **Compat shims:** `act.loft`, `roam.loft`, `realtime_matched.loft`. |
 | [styles/](styles/) | Stylized shading callbacks: `woodblock.loft` (`woodblock_pigment`), `cel.loft` (`cel`), `watercolour.loft` (`watercolour`), `backlight.loft` (`backlight`). |
 | [motion/](motion/) | Articulated kinematics & hexapod/octopod gait: `solve.loft` (`solve_2bone_ik`, `solve_s_neck_ik`, `step_spring_exact`, `capture_point_ff`), `springs.loft` (`spring_follow`, `squash_stretch`), `mood.loft`, `act.loft`, `roam.loft`, `body.loft` (`Walker`), `gait.loft`, `legs.loft` (`Trunk`/`Leg`), `audit.loft`. |
+| [motion/lie.loft](motion/lie.loft), [bundle.loft](motion/bundle.loft) | SO(3)/SE(3) rotations and dual quaternions, with Shapere–Wilczek body motion from shape changes. |
+| [motion/dcm.loft](motion/dcm.loft), [cosserat.loft](motion/cosserat.loft), [pipeline.loft](motion/pipeline.loft) | Two-step DCM foot placement, Cosserat rods and composed foot, body and accent helpers. |
 | [migration/](migration/) | Legacy Phase 5 observation harness only (`bead_observation.loft`, `trace_coverage.loft`). Do not use in new scenes. |
 
 ---

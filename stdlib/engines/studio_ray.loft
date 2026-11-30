@@ -1,0 +1,25 @@
+use stdlib::noise::value::{fbm2}
+
+target VolFogHdr: rgba16f view
+
+fn studio_on() -> bool { true }
+
+# Positions, pocket radius, bank height and sky distance are in world metres.
+pub schedule studio_vol_fog(sky, lx = -0.19, ly = -0.045, lz = 0.085, clear_r = 0.070,
+                            bank_y = -0.17, max_dist = 2.4, enabled = studio_on) {
+  pass studio_fog_pass reads [FrameUniform, ColorHdr, Vis64, ShadowMap] writes [VolFogHdr] {
+    draw("../render/studio_vol_fog.wgsl", "vs_fog", "fs_fog",
+      sky: sky, fbm: fbm2, enabled: enabled, lx: lx, ly: ly, lz: lz, clear_r: clear_r,
+      bank_y: bank_y, max_dist: max_dist, aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+}
+
+# The raster compiler takes its sky callback from the swapchain pass.
+# Fog has already composited that same sky in linear HDR.
+pub schedule studio_lut_present(sky, contrast = 1.08, vignette = 0.14, enabled = studio_on) {
+  pass studio_present_pass reads [FrameUniform, VolFogHdr] writes [Swapchain] {
+    draw("../render/studio_lut_present.wgsl", "vs_present", "fs_present",
+      sky: sky, contrast: contrast, vignette: vignette, enabled: enabled,
+      aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+}

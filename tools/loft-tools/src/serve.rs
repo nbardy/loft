@@ -54,42 +54,22 @@ fn parse_size_str(s: &str) -> Result<(u32, u32), String> {
     Ok((w.max(64), h.max(64)))
 }
 
-fn push_word(dst: &mut Vec<u8>, v: &Value) -> Result<(), String> {
-    if let Some(f) = v.as_f64() {
-        dst.extend_from_slice(&(f as f32).to_le_bytes());
-        return Ok(());
-    }
-    if let Some(obj) = v.as_object() {
-        if let Some(u) = obj.get("u32").and_then(Value::as_u64) {
-            let n = u32::try_from(u).map_err(|_| format!("u32 out of range: {u}"))?;
-            dst.extend_from_slice(&n.to_le_bytes());
-            return Ok(());
-        }
-        if let Some(i) = obj.get("i32").and_then(Value::as_i64) {
-            let n = i32::try_from(i).map_err(|_| format!("i32 out of range: {i}"))?;
-            dst.extend_from_slice(&n.to_le_bytes());
-            return Ok(());
-        }
-    }
-    Err(format!("unsupported table word `{v}` (expected number, {{\"u32\": n}}, or {{\"i32\": n}})"))
-}
-
-fn parse_table_bytes(args: &Value) -> Result<(String, u64, Vec<u8>), String> {
-    let table = args.get("table").and_then(Value::as_str).ok_or("table upload requires `table` name")?.to_owned();
+fn upload_table(session: &mut Session, scene: &Path, args: &Value) -> Result<(String, u64, usize, usize), String> {
+    let table = args.get("table").and_then(Value::as_str).ok_or("table upload requires `table` name")?;
     let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0);
-    let mut bytes = Vec::new();
-    if let Some(words) = args.get("words").and_then(Value::as_array) {
-        bytes.reserve(words.len() * 4);
-        for w in words { push_word(&mut bytes, w)?; }
-    } else if let Some(rows) = args.get("rows").and_then(Value::as_array) {
-        for row in rows {
-            let arr = row.as_array().ok_or("each item in `rows` must be an array of words")?;
-            for w in arr { push_word(&mut bytes, w)?; }
+    let replace = args.get("replace").map(|v| v.as_bool().ok_or("`replace` must be a boolean")).transpose()?.unwrap_or(false);
+    let src = args.get("words").or_else(|| args.get("rows")).ok_or("table upload requires `words` or `rows` array")?;
+    let bytes = render::pack_table_rows(src)?;
+    if replace {
+        if args.get("offset").is_some_and(|v| v.as_u64() != Some(0)) {
+            return Err("table replacement requires offset 0".into());
         }
-    } else {
-        return Err("table upload requires `words` or `rows` array".into());
+        let (n_bytes, instances) = render::replace_table_bytes(session, scene, table, bytes)?;
+        return Ok((table.to_owned(), 0, n_bytes, instances));
     }
-    Ok((table, offset, bytes))
+    let n_bytes = bytes.len();
+    let instances = session.write_table_all(scene, table, offset, &bytes)?;
+    Ok((table.to_owned(), offset, n_bytes, instances))
 }
 
 pub fn run(scene: &Path, out_dir: &Path, port: u16, warm_size: &str, idle_secs: u64) -> Result<(), String> {
@@ -117,6 +97,10 @@ pub fn run(scene: &Path, out_dir: &Path, port: u16, warm_size: &str, idle_secs: 
         }
         match listener.accept() {
             Ok((mut stream, _)) => {
+                // On macOS, accepted sockets can inherit O_NONBLOCK from a non-blocking listener;
+                // force blocking mode + read timeout so bodyless POST /quit or /reload never flakes.
+                let _ = stream.set_nonblocking(false);
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
                 last_active = Instant::now();
                 let Ok((method, path, body)) = read_request(&mut stream) else {
                     write_json(&mut stream, "400 Bad Request", &json!({ "error": "malformed request" }));
@@ -138,11 +122,7 @@ pub fn run(scene: &Path, out_dir: &Path, port: u16, warm_size: &str, idle_secs: 
                                 continue;
                             }
                         };
-                        match parse_table_bytes(&args).and_then(|(table, offset, bytes)| {
-                            let n_bytes = bytes.len();
-                            let instances = session.write_table_all(scene, &table, offset, &bytes)?;
-                            Ok((table, offset, n_bytes, instances))
-                        }) {
+                        match upload_table(&mut session, scene, &args) {
                             Ok((table, offset, n_bytes, instances)) => write_json(&mut stream, "200 OK", &json!({
                                 "ok": true, "table": table, "offset": offset, "bytes": n_bytes,
                                 "instances": instances, "elapsed_ms": (tr.elapsed().as_secs_f64() * 1e3 * 10.0).round() / 10.0

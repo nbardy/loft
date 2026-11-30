@@ -1,0 +1,28 @@
+# Front view at t=0. Left is opaque plastic, right is living foliage.
+use stdlib::materials::foliage::{foliage_chlorophyll_color, foliage_shade}
+use stdlib::materials::bsdf::{ggx_dv}
+
+kind Lantern @World (at: p3@World) {
+  trace(q) = round_box(q-at,[0.020,0.034,0.020],0.005)
+  material(q,n) = emit_lobe([2.8,0.91,0.19])
+}
+const Lamp = [0,0.055,-0.13]
+fn lamp_position() -> rgb { Lamp }
+fn dusk(d: rgb, sun: rgb) -> rgb {
+  mix([0.11,0.094,0.095],[0.025,0.045,0.091],smoothstep(-0.36,0.27,d.y))
+}
+build { emit Lantern(at: [0,0,0]@World + Lamp) }
+
+schedule Main {
+  orbit(at: [0,0.025,0]@World, radius: 1.06m, height: 0.066m, period: 30s, fov: 41deg)
+  cull_indirect(Lantern)
+  render_bundle(Vis64) { draw_indirect(Lantern) }
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0,0.36,-0.93])
+  pass fronds reads [FrameUniform] writes [ColorHdr, Vis64, DepthBuf] {
+    draw("queue6_fronds.wgsl", "vs_frond", "fs_frond", cull: none, blend: opaque, vertices: 2160,
+      foliage: "../stdlib/materials/foliage.wgsl", color: foliage_chlorophyll_color,
+      shade: foliage_shade, ggx_dv: ggx_dv, lamp: lamp_position)
+  }
+  tonemap_aces(ColorHdr, sky: dusk)
+}

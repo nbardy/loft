@@ -1,7 +1,5 @@
-// Programmable Hessian-Gauge VolField Raymarcher (`vol_draw_custom`)!
-// Evaluates exact 4-step bisected surface hit + 2x2 Hessian Shape Operator (n, d1, d2, H, K, cavity, thickness)
-// + 5-tap multi-scale volumetric AO + IQ quadratic-penumbra soft shadow, then calls the scene's OWN `.loft`
-// `{{SHADE_FN}}(hit_p, n, view, sun, vec4(H, K, cavity, thickness), d1, vec2(ao, sh))`!
+// Trilinear surface tracing with cubic B-spline shading derivatives.
+{{SHADOW_PCF}}
 
 struct VolCell {
   d: f32,
@@ -10,8 +8,8 @@ struct VolCell {
 @group(1) @binding(0) var<storage, read> VolField: array<VolCell>;
 @group(1) @binding(1) var<storage, read> VolBase: array<VolCell>;
 
-const VOL_N: u32 = 96u;
-const VOL_NF: f32 = 96.0;
+const VOL_N: u32 = {{VOL_N}}u;
+const VOL_NF: f32 = f32({{VOL_N}});
 
 fn vc_bmin() -> vec3<f32> {
   return vec3<f32>(f32({{BMIN_X}}), f32({{BMIN_Y}}), f32({{BMIN_Z}}));
@@ -74,33 +72,81 @@ struct ShapeOp {
   thickness: f32,
 }
 
+struct VcSplineWeights {
+  w: vec4<f32>,
+  dw: vec4<f32>,
+  d2w: vec4<f32>,
+}
+
+fn vc_bspline_weights(t: f32) -> VcSplineWeights {
+  let u = 1.0 - t;
+  let t2 = t * t;
+  let u2 = u * u;
+  return VcSplineWeights(
+    vec4<f32>(u2 * u, 4.0 + t2 * (3.0 * t - 6.0), 4.0 + u2 * (3.0 * u - 6.0), t2 * t) / 6.0,
+    vec4<f32>(-u2, t * (3.0 * t - 4.0), u * (4.0 - 3.0 * u), t2) * 0.5,
+    vec4<f32>(u, 3.0 * t - 2.0, 3.0 * u - 2.0, t),
+  );
+}
+
+struct VcSplineSample {
+  d: f32,
+  grad: vec3<f32>,
+  h_diag: vec3<f32>,
+  h_mixed: vec3<f32>, // xy, xz, yz
+}
+
+fn vc_sample_bspline(p: vec3<f32>) -> VcSplineSample {
+  let inv_dx = VOL_NF / max(vc_bmax() - vc_bmin(), vec3<f32>(1e-5));
+  let g = (p - vc_bmin()) * inv_dx - vec3<f32>(0.5);
+  let base = vec3<i32>(floor(g)) - vec3<i32>(1);
+  let f = fract(g);
+  let bx = vc_bspline_weights(f.x);
+  let by = vc_bspline_weights(f.y);
+  let bz = vc_bspline_weights(f.z);
+
+  var d = 0.0;
+  var grad = vec3<f32>(0.0);
+  var h_diag = vec3<f32>(0.0);
+  var h_mixed = vec3<f32>(0.0);
+  // Each of the 64 storage taps contributes to the value and all derivatives.
+  // Contract x first so the four taps in each row are reused 10 ways.
+  for (var iz = 0; iz < 4; iz++) {
+    for (var iy = 0; iy < 4; iy++) {
+      let y = base.y + iy;
+      let z = base.z + iz;
+      let row = vec4<f32>(
+        vc_cell(base.x, y, z), vc_cell(base.x + 1, y, z),
+        vc_cell(base.x + 2, y, z), vc_cell(base.x + 3, y, z),
+      );
+      let fx = dot(row, bx.w);
+      let dx = dot(row, bx.dw);
+      let dxx = dot(row, bx.d2w);
+      let wy = by.w[iy];
+      let wz = bz.w[iz];
+      let dy = by.dw[iy];
+      let dz = bz.dw[iz];
+      let wyz = wy * wz;
+      d += fx * wyz;
+      grad += vec3<f32>(dx * wyz, fx * dy * wz, fx * wy * dz);
+      h_diag += vec3<f32>(dxx * wyz, fx * by.d2w[iy] * wz, fx * wy * bz.d2w[iz]);
+      h_mixed += vec3<f32>(dx * dy * wz, dx * wy * dz, fx * dy * dz);
+    }
+  }
+  return VcSplineSample(d, grad * inv_dx, h_diag * inv_dx * inv_dx, h_mixed * inv_dx.xxy * inv_dx.yzz);
+}
+
 fn vc_shape_op(p: vec3<f32>, vox: f32) -> ShapeOp {
-  let h = vox * 1.45;
-  let inv_h2 = 1.0 / (h * h);
-  let inv_4h2 = 0.25 * inv_h2;
-
-  let f0 = vc_sample(p);
-  let fx_p = vc_sample(p + vec3<f32>(h, 0.0, 0.0));
-  let fx_m = vc_sample(p - vec3<f32>(h, 0.0, 0.0));
-  let fy_p = vc_sample(p + vec3<f32>(0.0, h, 0.0));
-  let fy_m = vc_sample(p - vec3<f32>(0.0, h, 0.0));
-  let fz_p = vc_sample(p + vec3<f32>(0.0, 0.0, h));
-  let fz_m = vc_sample(p - vec3<f32>(0.0, 0.0, h));
-
-  let grad = vec3<f32>(fx_p - fx_m, fy_p - fy_m, fz_p - fz_m) / (2.0 * h);
+  let sample = vc_sample_bspline(p);
+  let grad = sample.grad;
   let gl = max(length(grad), 1e-5);
-  let n = grad / gl;
-
-  let hxx = (fx_p - 2.0 * f0 + fx_m) * inv_h2;
-  let hyy = (fy_p - 2.0 * f0 + fy_m) * inv_h2;
-  let hzz = (fz_p - 2.0 * f0 + fz_m) * inv_h2;
-
-  let hxy = (vc_sample(p + vec3<f32>(h, h, 0.0)) - vc_sample(p + vec3<f32>(h, -h, 0.0))
-           - vc_sample(p + vec3<f32>(-h, h, 0.0)) + vc_sample(p + vec3<f32>(-h, -h, 0.0))) * inv_4h2;
-  let hxz = (vc_sample(p + vec3<f32>(h, 0.0, h)) - vc_sample(p + vec3<f32>(h, 0.0, -h))
-           - vc_sample(p + vec3<f32>(-h, 0.0, h)) + vc_sample(p + vec3<f32>(-h, 0.0, -h))) * inv_4h2;
-  let hyz = (vc_sample(p + vec3<f32>(0.0, h, h)) - vc_sample(p + vec3<f32>(0.0, h, -h))
-           - vc_sample(p + vec3<f32>(0.0, -h, h)) + vc_sample(p + vec3<f32>(0.0, -h, -h))) * inv_4h2;
+  let n = select(vec3<f32>(0.0, 1.0, 0.0), grad / gl, gl > 1e-5);
+  let hxx = sample.h_diag.x;
+  let hyy = sample.h_diag.y;
+  let hzz = sample.h_diag.z;
+  let hxy = sample.h_mixed.x;
+  let hxz = sample.h_mixed.y;
+  let hyz = sample.h_mixed.z;
 
   let ref_a = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(n.y) > 0.85);
   let e1 = normalize(cross(ref_a, n));
@@ -126,7 +172,10 @@ fn vc_shape_op(p: vec3<f32>, vox: f32) -> ShapeOp {
   let k1 = mean_h + disc;
   let k2 = mean_h - disc;
   let gauss_k = k1 * k2;
-  let theta = 0.5 * atan2(2.0 * s12, s11 - s22);
+  var theta = 0.0;
+  if disc > 1e-8 {
+    theta = 0.5 * atan2(s12, diff);
+  }
   let ct = cos(theta);
   let st = sin(theta);
   let d1 = normalize(e1 * ct + e2 * st);
@@ -190,6 +239,10 @@ fn vc_ao_shadow(p: vec3<f32>, n: vec3<f32>, sun: vec3<f32>, vox: f32) -> vec2<f3
     t_s += clamp(d * 0.78, vox * 0.7, 0.10);
   }
   return vec2<f32>(ao, sh);
+}
+
+fn vc_shadow_map_pcf(p: vec3<f32>, n: vec3<f32>, sun: vec3<f32>, vox: f32, px: vec2<f32>) -> f32 {
+  return vol_shadow_map_pcf(p, n, sun, vox, px, f32({{SHADOW_SOFT}}));
 }
 
 fn vc_march(ro: vec3<f32>, rd: vec3<f32>, hit_p_out: ptr<function, vec3<f32>>) -> bool {
@@ -273,16 +326,17 @@ fn fs_vol_custom(in: VolCustomVert) -> VolCustomFragOut {
 
   let aov_mode = {{AOV_MODE}}u;
   if aov_mode == 1u {
-    return VolCustomFragOut(vec4<f32>(so.n * 0.5 + 0.5, 1.0), vec2<u32>(0x77770001u, 0u), frag_z);
+    return VolCustomFragOut(vec4<f32>(so.n * 0.5 + 0.5, 1.0), vec2<u32>(0x77770001u, bitcast<u32>(length(hit_p - frame.eye.xyz))), frag_z);
   }
 
   let sun = normalize(frame.sun.xyz);
   let view_raw = -rd;
   // Horizon-clamp view vector on grazing creases so custom shaders never collapse to black
   let view = normalize(view_raw + so.n * max(0.06 - dot(so.n, view_raw), 0.0));
-  let ao_sh = vc_ao_shadow(hit_p, so.n, sun, vox);
-  let ao = ao_sh.x;
-  let sh = ao_sh.y;
+  let ao_sh_vol = vc_ao_shadow(hit_p, so.n, sun, vox);
+  let sh_map = vc_shadow_map_pcf(hit_p, so.n, sun, vox, in.clip.xy);
+  let ao = ao_sh_vol.x;
+  let sh = min(ao_sh_vol.y, sh_map);
 
   let viz_raw = {{VIZ_MODE}}u;
   let viz = select(viz_raw, u32(max(floor(frame.eye.w), 0.0)) % 6u, viz_raw == 99u);
@@ -310,13 +364,12 @@ fn fs_vol_custom(in: VolCustomVert) -> VolCustomFragOut {
     );
     col = base * (0.42 + 0.58 * (max(dot(so.n, sun), 0.0) * 0.75 + 0.25 * ao));
   } else if viz == 4u {
-    let so_m = vc_shape_op(hit_p, vox * 1.9);
-    let aniso = smoothstep(0.6, 5.5, sqrt(max(so_m.mean_h * so_m.mean_h - so_m.gauss_k, 0.0)) * 2.0);
-    let c1 = cos(dot(hit_p, so_m.d1) * 52.0);
-    let c2 = cos(dot(hit_p, so_m.d2) * 52.0);
+    let aniso = smoothstep(0.6, 5.5, sqrt(max(so.mean_h * so.mean_h - so.gauss_k, 0.0)) * 2.0);
+    let c1 = cos(dot(hit_p, so.d1) * 52.0);
+    let c2 = cos(dot(hit_p, so.d2) * 52.0);
     let stripe1 = smoothstep(0.32, 0.86, c1 * c1);
     let stripe2 = smoothstep(0.50, 0.92, c2 * c2);
-    let dir_tint = mix(vec3<f32>(0.22, 0.58, 0.88), vec3<f32>(0.96, 0.74, 0.28), abs(so_m.d1.y));
+    let dir_tint = mix(vec3<f32>(0.22, 0.58, 0.88), vec3<f32>(0.96, 0.74, 0.28), abs(so.d1.y));
     let slate = vec3<f32>(0.16, 0.18, 0.23);
     let base = mix(slate, mix(slate * 0.78, dir_tint, stripe1 * 0.85 + stripe2 * 0.22), 0.35 + 0.65 * aniso);
     col = base * (0.42 + 0.58 * (max(dot(so.n, sun), 0.0) * 0.75 + 0.25 * ao));
@@ -326,12 +379,13 @@ fn fs_vol_custom(in: VolCustomVert) -> VolCustomFragOut {
     col = base * (0.40 + 0.60 * (max(dot(so.n, sun), 0.0) * 0.65 + 0.35 * ao));
   } else if viz == 6u {
     // Residual Delta Heatmap: amber = added clay (d_base > 0), cyan = carved away (d_base < 0), slate = untouched!
-    let d_base = vc_sample_base(hit_p);
-    let delta = clamp(d_base / max(vox * 4.5, 1e-4), -1.0, 1.0);
+    // Subtract the sampled hit error so identical bakes stay neutral.
+    let residual = vc_sample_base(hit_p) - vc_sample(hit_p);
+    let delta = clamp(residual / max(vox * 4.5, 1e-4), -1.0, 1.0);
     let neutral = vec3<f32>(0.34, 0.33, 0.32);
     let base = select(
-      mix(neutral, vec3<f32>(0.10, 0.76, 0.96), smoothstep(0.04, 1.0, -delta)),
-      mix(neutral, vec3<f32>(0.98, 0.58, 0.12), smoothstep(0.04, 1.0, delta)),
+      mix(neutral, vec3<f32>(0.10, 0.76, 0.96), smoothstep(0.06, 1.0, -delta)),
+      mix(neutral, vec3<f32>(0.98, 0.58, 0.12), smoothstep(0.06, 1.0, delta)),
       delta >= 0.0,
     );
     let key = max(dot(so.n, sun), 0.0) * sh;
@@ -339,8 +393,8 @@ fn fs_vol_custom(in: VolCustomVert) -> VolCustomFragOut {
     col = base * (key * 1.15 + sky * 0.42 + 0.14);
   } else {
     let geom = vec4<f32>(so.mean_h, so.gauss_k, so.cavity, so.thickness);
-    col = {{SHADE_FN}}(hit_p, so.n, view, sun, geom, so.d1, ao_sh);
+    col = {{SHADE_FN}}(hit_p, so.n, view, sun, geom, so.d1, {{SHADE_INPUT}});
   }
 
-  return VolCustomFragOut(vec4<f32>(max(col, vec3<f32>(0.0)), 1.0), vec2<u32>(0x77770001u, 0u), frag_z);
+  return VolCustomFragOut(vec4<f32>(max(col, vec3<f32>(0.0)), 1.0), vec2<u32>(0x77770001u, bitcast<u32>(length(hit_p - frame.eye.xyz))), frag_z);
 }

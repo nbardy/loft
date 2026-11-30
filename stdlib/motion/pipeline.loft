@@ -1,0 +1,47 @@
+use stdlib::motion::bundle::{connection_body_twist, kinetic_twist_blend}
+use stdlib::motion::dcm::{dcm_foot_target, dcm_point, dcm_time_constant}
+use stdlib::motion::mood::{Mood, mood_stride}
+use stdlib::motion::springs::{anticipation_overshoot, spring_follow, squash_stretch}
+
+# The support solve runs independently of the expression applied to the
+# visual rig. COM height is the balance model's height above its support.
+pub fn motion_foot_plan(com: v3, velocity: v2, cmp: v2, gravity: f, support_y: m,
+                        remaining: s, next_time: s, second_stride: v2, terminal_offset: v2,
+                        landing_y: m) -> v3 {
+  let tau = dcm_time_constant(com.y, support_y, gravity)
+  let point = dcm_point(com, velocity, support_y, gravity)
+  dcm_foot_target(point, cmp, tau, remaining, next_time, second_stride, terminal_offset, landing_y)
+}
+
+# Both candidates share a body frame. At full physics weight this exactly
+# reconstructs the requested momentum, including the moving limbs.
+pub fn motion_body_twist(locked: v4, shape: v3, momentum: v3, steered: v3,
+                         steering_metric: v4, physics_weight: f) -> v3 {
+  let physical = connection_body_twist(locked, shape, momentum)
+  kinetic_twist_blend(steered, steering_metric, physical, locked, physics_weight)
+}
+
+# Finite action accent. The existing spring envelope supplies the windup
+# and overshoot, and the release eases the additive layer back to zero.
+pub fn motion_accent(progress: f, style_weight: f) -> f =
+  clamp(style_weight, 0.0, 1.0) * anticipation_overshoot(progress, 0.42, 0.24) *
+  (1.0 - smootherstep(0.70, 1.0, progress))
+
+pub fn motion_bob(state: v2, neutral: m, accent: f, affect: Mood, style_weight: f, dt: s) -> v2 {
+  let gain = clamp(style_weight, 0.0, 1.0)
+  let target = neutral + gain * neutral * (affect.origin.y - 1.0) - 0.032m * accent
+  spring_follow(state.x, state.y, target, mix(2.5, affect.tangent.x, gain), mix(1.0, affect.tangent.y, gain), dt)
+}
+
+pub fn motion_swing_lift(affect: Mood, lift: m, style_weight: f) -> m =
+  mix(lift, mood_stride(affect, 1s, lift, 0rad).y, clamp(style_weight, 0.0, 1.0))
+
+pub fn motion_squash(affect: Mood, bob_rate: f, impact: f, style_weight: f) -> v3 =
+  squash_stretch(bob_rate, impact, clamp(style_weight, 0.0, 1.0) * affect.tangent.z)
+
+# Anticipatory head yaw can read a future steering sample. The physics
+# root and latched contact targets are unaffected by this lead.
+pub fn motion_head_lead(affect: Mood, heading_error: rad, accent: f, style_weight: f) -> rad {
+  let steer = clamp(style_weight, 0.0, 1.0) * (0.65 + affect.normal.x) * heading_error
+  clamp(steer + 0.16rad * accent, -0.50rad, 0.50rad)
+}

@@ -1,0 +1,80 @@
+use self::mask::{head_axes, mask_stone, eye_stone, eye_axes, orbit_cut}
+use self::anatomy::{sculpt_p, dais}
+use stdlib::noise::value::{vnoise, fbm2}
+
+pub fn marsh_sky(d: rgb, sun: rgb) -> rgb {
+  let shore = [0.022,0.040,0.046]
+  let v = v3(d.x,0,d.z)
+  let far = 0.047+0.061*sin(4.6*d.x+3.2*d.z)+0.028*sin(9.1*d.z-2.0*d.x)
+  let near = -0.012+0.024*sin(9.7*d.z+4.1*d.x)+0.012*sin(17.0*d.x)
+  let cloud = fbm2(d*[4.9,12.4,4.9]+[2.7,1.3,4.2])
+  let dusk = mix([0.032,0.064,0.082],[0.087,0.145,0.158],smoothstep(0.24,0.78,cloud))
+  let sky = mix(dusk,[0.016,0.039,0.058],smoothstep(0.07,0.55,d.y))
+  let distant = mix([0.043,0.078,0.086],sky,smoothstep(far-0.013,far+0.016,d.y))
+  let trees = vnoise(113.0*v+[0,2.2,0])
+  let spires = 0.058*pow(max(trees,0.0001),2.4)
+  let ridge = mix([0.014,0.029,0.032],distant,smoothstep(near+spires-0.005,near+spires+0.006,d.y))
+  mix(shore,ridge,smoothstep(-0.144,-0.040,d.y))
+}
+
+fn calcite(p: rgb,q: rgb,n: rgb) -> rgb {
+  let mineral = fbm2(3.7*p+[0.8,4.0,1.8])
+  let pits = smoothstep(0.71,0.88,vnoise(p*43.0))*smoothstep(0.36,0.68,mineral)
+  let iron = smoothstep(0.46,0.80,mineral+0.11*n.y)
+  let bone = mix([0.77,0.622,0.399],[0.379,0.263,0.141],iron)*(1.0-0.33*pits)
+  let fissure = abs(q.x+0.22+0.19*q.y+0.052*(vnoise(q*12.0)-0.5))
+  let branch = abs(q.x+0.272-0.31*(q.y-0.27)+0.015*sin(22.0*q.y))
+  let cracks = (1.0-smoothstep(0.002,0.014,min(fissure,branch+0.08*max(0.28-q.y,0.0))))*
+               smoothstep(0.10,0.44,q.y+0.15*mineral)*smoothstep(0.0,0.22,q.z)
+  let socket = 1.0-smoothstep(0.018,0.119,abs(orbit_cut(q)))
+  let ivory = mix(bone,[0.071,0.047,0.028],socket*0.87)*(1.0-0.42*cracks)
+  let scalp = smoothstep(0.36,0.56,q.y)*smoothstep(-0.09,0.24,0.20-q.z)
+  mix(ivory,[0.045,0.067,0.026]*(0.68+mineral),scalp)
+}
+
+fn basalt(p: rgb,n: rgb,platform: f) -> rgb {
+  let sediment = fbm2(p*1.65)
+  let speck = vnoise(p*36.0)
+  let bed = abs(fract(p.y*3.9+p.x*0.64+p.z*0.33+0.61*sediment)-0.5)
+  let lamina = (1.0-smoothstep(0.014,0.091,bed))*smoothstep(0.39,0.72,sediment)
+  let stone = mix([0.063,0.083,0.096],[0.193,0.215,0.211],sediment)*(0.88+0.20*speck-0.29*lamina)
+  let moss = smoothstep(0.50,0.67,0.72*fbm2(p*4.0)+0.28*speck)*smoothstep(0.2,0.82,n.y)
+  let pad = mix([0.039,0.068,0.031],[0.145,0.174,0.062],speck)
+  let back = smoothstep(3.45,3.74,p.y+0.32*p.x)*smoothstep(0.25,0.67,n.y)*
+             (1.0-smoothstep(1.04,1.39,p.z))
+  mix(stone,pad,max(moss*(0.38+0.59*platform),back*(0.80+0.15*sediment)))
+}
+
+pub fn guardian_shade(hit: rgb,n: rgb,v: rgb,sun: rgb,geom: v4,d1: rgb,occ: v4) -> rgb {
+  let p = sculpt_p(hit)
+  let q = head_axes(p)
+  let grain = vnoise(p*39.0)-0.5
+  let bump = v3(grain,vnoise(p*37.0+[4,0,7])-0.5,vnoise(p*43.0+[2,3,1])-0.5)
+  let m = normalize(n+0.105*(bump-n*dot(n,bump)))
+  let shade = min(occ.y,occ.z)
+  let key = max(dot(m,sun),0.0)*shade
+  let sky = (0.55+0.45*n.y)*occ.x
+  let bounce = max(dot(m,[-0.31,-0.81,0.49]),0.0)
+  let light = [1.41,1.17,0.89]*key+[0.30,0.43,0.62]*sky+[0.10,0.081,0.049]*(0.40+bounce)
+  let h = (sun+v)/max(length(sun+v),0.0001)
+  if abs(q.x)<0.84 && q.y > -0.65 && q.y < 0.71 && q.z > -0.58 && q.z < 1.81 {
+    let skull = mask_stone(q)
+    let eye = eye_stone(q)
+    if eye<skull && eye<0.035 {
+      let e = eye_axes(q)
+      let across = e.x
+      let up = e.y
+      let iris = length(v2(across/0.165,up/0.039))
+      let amber = 1.0-smoothstep(0.75,1.03,iris)
+      let pupil = smoothstep(0.20,0.34,length(v2(across/0.069,up/0.19)))
+      let glint = 1.0-smoothstep(0.006,0.021,length(v2(across+0.046,up-0.016)))
+      return [0.024,0.019,0.013]+[2.1,0.60,0.046]*amber*pupil+[1.7,1.42,0.91]*glint
+    }
+    if skull<0.032 { return calcite(p,q,n)*light+[0.18,0.157,0.117]*pow(max(dot(m,h),0.0001),27.0)*key }
+  }
+  let platform = 1.0-smoothstep(0.01,0.10,abs(dais(p)))
+  let cavity = 1.0-0.19*clamp(geom.z,0.0,1.0)
+  let wet = pow(max(dot(m,h),0.0001),48.0)*shade
+  let rim = pow(max(1.0-dot(n,v),0.0001),3.3)*smoothstep(-0.28,0.66,n.y)*occ.x
+  basalt(p,m,platform)*light*cavity + [0.15,0.18,0.20]*wet + [0.039,0.066,0.084]*rim
+}

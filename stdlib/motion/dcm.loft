@@ -1,0 +1,55 @@
+# Constant-height LIPM on a support phase. Horizontal pairs are (x,z),
+# world triples are (x,y,z), and gravity is a positive magnitude in m/s^2.
+pub fn dcm_time_constant(com_y: m, ground_y: m, gravity: f) -> s =
+  sqrt(max(0.001m, com_y - ground_y) / max(0.001, gravity))
+
+pub fn dcm_point(com: v3, velocity: v2, ground_y: m, gravity: f) -> v2 =
+  com.xz + dcm_time_constant(com.y, ground_y, gravity) * velocity
+
+pub fn dcm_advance(point: v2, cmp: v2, tau: s, elapsed: s) -> v2 =
+  cmp + (point - cmp) * exp(max(0s, elapsed) / tau)
+
+# Exact stable and unstable mode evolution under a held CMP. Returns COM
+# followed by velocity. Supply the current relative-height time constant.
+pub fn dcm_state_step(com: v2, velocity: v2, cmp: v2, tau: s, dt: s) -> v4 {
+  if dt <= 0s { return v4(com, velocity) }
+  let offset = com - cmp
+  let lead = tau * velocity
+  let grow = exp(dt / tau)
+  let divergent = (offset + lead) * grow
+  let convergent = (offset - lead) / grow
+  v4(cmp + 0.5 * (divergent + convergent), (divergent - convergent) * (0.5 / tau))
+}
+
+# Command velocity can cross zero without normalizing or changing branch.
+pub fn dcm_reversal_velocity(before: v2, after: v2, progress: f) -> v2 =
+  mix(before, after, smootherstep(0.0, 1.0, progress))
+
+# Periodic DCM offset from the new support: the sagittal displacement has
+# equal sign each step, while the lateral displacement changes sign.
+# Coordinates here are along the gait axis and across it. Step time and tau are positive.
+pub fn dcm_periodic_offset(stride: v2, tau: s, step_time: s) -> v2 {
+  let x = step_time / tau
+  let grow = exp(x)
+  let excess = if x < 0.01 { x * (1.0 + x * (0.5 + x * (1.0 / 6.0 + x / 24.0))) } else { grow - 1.0 }
+  [stride.x / excess, stride.y / (grow + 1.0)]
+}
+
+# Exact two-step solve at fixed tau. Predict xi1 under the current CMP,
+# then require xi2 = p2 + terminal_offset, with p2 = p1 + second_stride.
+# The second support uses its foot as CMP. The caller supplies the terrain
+# height at p1; contact geometry and the next phase's tau stay explicit.
+pub fn dcm_foot_target(point: v2, cmp: v2, tau: s, remaining: s, next_time: s,
+                       second_stride: v2, terminal_offset: v2, ground_y: m) -> v3 {
+  let touchdown = dcm_advance(point, cmp, tau, remaining)
+  let first_foot = touchdown - (second_stride + terminal_offset) * exp(-max(0s, next_time) / tau)
+  [first_foot.x, ground_y, first_foot.y]
+}
+
+# Use flywheel momentum about world X/Z to shift the centroidal moment
+# pivot within an explicit budget: CMP-CoP = (-Ldot_z, Ldot_x)/F_y.
+pub fn dcm_recovery_cmp(cop: v2, momentum: v2, normal_force: f, recovery_time: s, max_offset: m) -> v2 {
+  let torque = -momentum / max(0.001s, recovery_time)
+  let offset = [-torque.y, torque.x] / max(0.001, normal_force)
+  cop + offset * min(1.0, max(0m, max_offset) / max(1e-8, length(offset)))
+}

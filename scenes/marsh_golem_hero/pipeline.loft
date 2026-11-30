@@ -1,0 +1,92 @@
+use stdlib::field::field::{VolCell, VolState, VolHairLockRow, vol_cast_shadow, vol_draw_custom_v2}
+use stdlib::mesh::mesh::{MeshSweepRow, MeshSheetRow, mesh_sweeps_draw}
+use stdlib::lighting::local_lights::{LocalLightRow}
+use stdlib::lighting::gtao_gi::{gtao_gi}
+use stdlib::materials::foliage::{foliage_shade, foliage_chlorophyll_color}
+use stdlib::noise::value::{fbm2}
+use self::anatomy::{guardian_field}
+use self::surface::{guardian_shade, marsh_sky}
+
+# Same two draws as local_lights_vol_apply. Its stock wrapper allocates an empty
+# SceneLights here; this scene owns that allocation earlier so frame zero is lit.
+target LocalLitHdr: rgba16f view
+target VolFogHdr: rgba16f view
+
+fn grade_enabled() -> bool { true }
+
+schedule local_lights_vol_apply(x0,y0,z0,x1,y1,z1,n) {
+  pass lamplight reads [FrameUniform,ColorHdr,Vis64,SceneLights,VolField] writes [LocalLitHdr] {
+    draw("../../stdlib/lighting/local_lights.wgsl","vs_local","fs_local",cull: none,blend: opaque,vertices: 3,
+      has_vol: 1, vol_inc: "struct VolCell { d:f32 } @group(1) @binding(1) var<storage,read> VolField:array<VolCell>;",
+      vol_cell: "VolField[index].d", vol_n: n, contact_steps: 16,
+      bmin_x: x0,bmin_y: y0,bmin_z: z0,bmax_x: x1,bmax_y: y1,bmax_z: z1,
+      aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+  pass lamp_composite reads [LocalLitHdr] writes [ColorHdr] {
+    draw("../../stdlib/lighting/local_lights_blit.wgsl","vs_local_blit","fs_local_blit",cull: none,blend: opaque,vertices: 3)
+  }
+}
+
+pub schedule marsh_portrait(ground,x0,y0,z0,x1,y1,z1,lx,ly,lz) {
+  table(VolBase,row: VolCell,capacity: 2097152)
+  table(VolField,row: VolCell,capacity: 2097152)
+  table(VolStateBuf,row: VolState,capacity: 1)
+  table(MeshSweeps,row: MeshSweepRow,capacity: 31)
+  table(MeshSheets,row: MeshSheetRow,capacity: 32)
+  table(VolHairLocks,row: VolHairLockRow,capacity: 128)
+  table(SceneLights,row: LocalLightRow,capacity: 3)
+  pass carve reads [FrameUniform] writes [VolBase,VolField,VolStateBuf] {
+    dispatch("../../stdlib/field/vol_bake.wgsl","vol_bake_main",v3(32,32,32),field: guardian_field,
+      vol_n: 128,dynamic: 0,bmin_x: x0,bmin_y: y0,bmin_z: z0,bmax_x: x1,bmax_y: y1,bmax_z: z1)
+  }
+  pass dress_guardian reads [FrameUniform] writes [MeshSweeps,MeshSheets,VolHairLocks,SceneLights,VolStateBuf] {
+    dispatch("regalia.wgsl","dress",1,mantle: "mantle.wgsl",lx: lx,ly: ly,lz: lz)
+  }
+  cull_indirect(ground)
+  render_bundle(Vis64) { draw_indirect(ground) }
+  find_shadow_map(ground,size: 1024)
+  vol_cast_shadow(x0,y0,z0,x1,y1,z1,128)
+  pass mantle_shadow reads [FrameUniform,VolHairLocks] writes [ShadowMap] {
+    draw("../../stdlib/field/vol_clump_hair.wgsl","vs_vol_hair_locks_shadow","fs_vol_hair_locks_shadow",
+      cull: none,vertices: 147456,shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",
+      hair_config: "VhlConfig(vec3f(0.09,0.17,0.04),0.0,vec3f(0),vec3f(0),0.0,0u)")
+  }
+  pass iron_shadow reads [FrameUniform,MeshSweeps] writes [ShadowMap] {
+    draw("../../stdlib/mesh/mesh_sweep.wgsl","vs_mesh_sweep_shadow","fs_mesh_sweep_shadow",cull: none,
+      vertices: 59520,shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",shadow_soft: 0,aov_mode: 0)
+  }
+  pass cloth_shadow reads [FrameUniform,MeshSheets] writes [ShadowMap] {
+    draw("../../stdlib/mesh/mesh_surface.wgsl","vs_mesh_sheet_shadow","fs_mesh_sheet_shadow",cull: none,
+      vertices: 110592,shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",shadow_soft: 0,aov_mode: 0)
+  }
+  tile_classify(Vis64,tile: 8)
+  shade_tiles(Vis64,light: sun_sky,sun: [-0.65,0.70,0.35],contact: true)
+  vol_draw_custom_v2(guardian_shade,x0,y0,z0,x1,y1,z1,0,128,2.6)
+  pass moss_locks reads [FrameUniform,VolHairLocks,ShadowMap] writes [ColorHdr,Vis64,DepthBuf] {
+    draw("locks.wgsl","vs_vol_hair_locks","fs_moss_lock",cull: none,blend: opaque,vertices: 147456,
+      locks: "../../stdlib/field/vol_clump_hair.wgsl",shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",
+      hair_config: if aov == normal { "VhlConfig(vec3f(0.09,0.17,0.04),0.0,vec3f(0),vec3f(0),2.6,1u)" }
+                   else { "VhlConfig(vec3f(0.09,0.17,0.04),0.0,vec3f(0),vec3f(0),2.6,0u)" },
+      fronds: "fronds.wgsl",foliage: "../../stdlib/materials/foliage.wgsl",color: foliage_chlorophyll_color,
+      shade: foliage_shade,lx: lx,ly: ly,lz: lz)
+  }
+  mesh_sweeps_draw(31,2.6)
+  pass drapery reads [FrameUniform,MeshSheets,ShadowMap] writes [ColorHdr,Vis64,DepthBuf] {
+    draw("sheets.wgsl","vs_mesh_sheet","fs_mantle_sheet",cull: none,blend: opaque,vertices: 110592,
+      sheets: "../../stdlib/mesh/mesh_surface.wgsl",shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",
+      shadow_soft: 2.6,aov_mode: if aov == normal { 1 } else { 0 },
+      fronds: "fronds.wgsl",foliage: "../../stdlib/materials/foliage.wgsl",color: foliage_chlorophyll_color,
+      shade: foliage_shade,lx: lx,ly: ly,lz: lz)
+  }
+  gtao_gi(0.081,0.62,0.19,0.27,0.39,0.54,0.16,0.115,0.072)
+  local_lights_vol_apply(x0,y0,z0,x1,y1,z1,128)
+  pass marsh_mist reads [FrameUniform,ColorHdr,Vis64,ShadowMap] writes [VolFogHdr] {
+    draw("mist.wgsl","vs_mist","fs_mist",sky: marsh_sky,fbm: fbm2,lx: lx,ly: ly,lz: lz,
+      clear_r: 0.044,aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+  pass present reads [FrameUniform,VolFogHdr] writes [Swapchain] {
+    draw("../../stdlib/render/studio_lut_present.wgsl","vs_present","fs_present",
+      sky: marsh_sky,contrast: 1.065,vignette: 0.095,enabled: grade_enabled,
+      aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+}

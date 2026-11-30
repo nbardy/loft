@@ -48,9 +48,54 @@ pub struct StepOutcome {
 }
 
 pub struct CompiledEntry {
+    pub global_l_max: f32,
     pub program: Program,
     pub report: Report,
     pub compiled: Compiled,
+}
+
+pub fn max_bound(bounds: impl Iterator<Item = f32>) -> f32 {
+    let mut largest = 0.0f32;
+    for bound in bounds {
+        if !bound.is_finite() { return bound; }
+        largest = largest.max(bound);
+    }
+    largest
+}
+
+#[derive(Default, Serialize)]
+pub struct Warnings(Vec<String>);
+
+impl Warnings {
+    fn push(&mut self, message: String) {
+        if !self.0.contains(&message) {
+            eprintln!("warning: {message}");
+            self.0.push(message);
+        }
+    }
+
+    pub fn check_bound(&mut self, bound: f32) {
+        let reason = if !bound.is_finite() { "non-finite" } else if bound > 8.0 { "> 8.0" } else { return };
+        self.push(format!("global_l_max = {bound:.1} ({reason}); sphere-tracing steps will shrink dramatically and surfaces may vanish — consider baking into a VolField (vol_build_custom) or tightening domain frequency"));
+    }
+
+    pub fn live_words(&mut self, entry: &CompiledEntry, live: &[(String, f32)]) -> Result<Vec<(usize, f32)>, String> {
+        let mut words = Vec::with_capacity(live.len());
+        if live.is_empty() { return Ok(words); }
+        let prog = entry.compiled.prog();
+        for (name, value) in live {
+            let key = loft_passes::param_key(&entry.compiled.modules, name)
+                .map_err(|d| format!("live param `{name}`: {}", d.msg))?;
+            if let Some(word) = prog.param_word(&key) {
+                words.push((word, *value));
+            } else if prog.consts.get(key.as_str()).is_some_and(|c| c.comptime) {
+                self.push(format!("live param '{name}' has no live scalar uniform and is ignored — use 'set' instead"));
+            } else {
+                self.push(format!("unknown live param '{name}' is ignored — check the declared parameter name"));
+            }
+        }
+        Ok(words)
+    }
 }
 
 #[derive(Hash, PartialEq, Eq, Clone)]
@@ -177,7 +222,8 @@ impl Session {
         }
         let g = self.graph(scene)?;
         let (program, report, compiled) = loft_passes::compile_aov(g, overrides, aov).map_err(|d| d.render(g))?;
-        let entry = Arc::new(CompiledEntry { program, report, compiled });
+        let global_l_max = max_bound(program.kinds.iter().flat_map(|k| k.lipschitz.iter().copied()));
+        let entry = Arc::new(CompiledEntry { global_l_max, program, report, compiled });
         self.compiled.insert(key, Arc::clone(&entry));
         Ok(entry)
     }

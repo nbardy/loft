@@ -7,8 +7,8 @@ struct VolCell {
 
 @group(1) @binding(0) var<storage, read> VolField: array<VolCell>;
 
-const VOL_N: u32 = 96u;
-const VOL_NF: f32 = 96.0;
+const VOL_N: u32 = {{VOL_N}}u;
+const VOL_NF: f32 = f32({{VOL_N}});
 
 fn vol_bmin() -> vec3<f32> {
   return vec3<f32>(f32({{BMIN_X}}), f32({{BMIN_Y}}), f32({{BMIN_Z}}));
@@ -301,7 +301,7 @@ fn fs_vol_draw(in: VolVert) -> VolFragOut {
   // Normal AOV mode (automatically feeds `loft-tools` Silhouette + Clay Matcap + Normal strips!)
   let aov_mode = {{AOV_MODE}}u;
   if aov_mode == 1u {
-    return VolFragOut(vec4<f32>(so.n * 0.5 + 0.5, 1.0), vec2<u32>(0x77770001u, 0u), frag_z);
+    return VolFragOut(vec4<f32>(so.n * 0.5 + 0.5, 1.0), vec2<u32>(0x77770001u, bitcast<u32>(length(hit_p - frame.eye.xyz))), frag_z);
   }
 
   let sun = normalize(frame.sun.xyz);
@@ -390,5 +390,5 @@ fn fs_vol_draw(in: VolVert) -> VolFragOut {
     col = albedo * (key_c + sky_c + bounce_c + sss_c) + vec3<f32>(spec) + rim_c;
   }
 
-  return VolFragOut(vec4<f32>(col, 1.0), vec2<u32>(0x77770001u, 0u), frag_z);
+  return VolFragOut(vec4<f32>(col, 1.0), vec2<u32>(0x77770001u, bitcast<u32>(length(hit_p - frame.eye.xyz))), frag_z);
 }
