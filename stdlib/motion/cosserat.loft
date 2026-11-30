@@ -1,0 +1,36 @@
+use stdlib::motion::lie::{q_conj, q_exp, q_log, q_mul, q_norm, q_rot}
+use stdlib::motion::springs::{spring_follow_v3}
+
+# Material +Y is the rod tangent. Darboux x/z are bends, y is twist.
+# Adjacent frames have unit quaternions and principal relative angle <= pi.
+pub fn cosserat_darboux(start: v4, end: v4, segment_length: m) -> v3 {
+  if segment_length <= 0m { return v3(0.0) }
+  q_log(q_mul(q_conj(start), end)) / segment_length
+}
+
+# Active rest curvature, in rad/m. Pride opens the existing bends, a
+# sneak folds the base forward, and weariness drops the unsupported tip.
+pub fn cosserat_rest_curvature(rest: v3, along: f, pride: f, sneak: f, weariness: f) -> v3 {
+  let u = clamp(along, 0.0, 1.0)
+  let tip = smootherstep(0.35, 1.0, u)
+  let open = 1.0 - 0.35 * clamp(pride, 0.0, 1.0)
+  let fold = 2.6 * (1.0 - tip) * clamp(sneak, 0.0, 1.0)
+  let droop = 3.5 * tip * clamp(weariness, 0.0, 1.0)
+  [open * rest.x, rest.y, open * rest.z - fold - droop]
+}
+
+# Diagonal linear constitutive law in the material frame. The exact damped
+# step holds the active rest strain for dt. Read curvature in origin.xyz
+# and the curvature rate in tangent.xyz, and retain both each tick.
+pub fn cosserat_relax(curvature: v3, rate: v3, rest: v3, hz: f, damping: f, dt: s) -> frame@World =
+  spring_follow_v3(curvature, rate, rest, hz, damping, dt)
+
+pub fn cosserat_step_frame(start: v4, curvature: v3, segment_length: m) -> v4 =
+  q_norm(q_mul(start, q_exp(curvature * segment_length)))
+
+# An unshearable, inextensible discrete edge with the geodesic midpoint
+# tangent. The caller can reuse the same bend increment for the end frame.
+pub fn cosserat_edge(start: v4, curvature: v3, segment_length: m) -> v3 {
+  let mid = cosserat_step_frame(start, curvature, 0.5 * segment_length)
+  q_rot(mid, [0m, segment_length, 0m])
+}

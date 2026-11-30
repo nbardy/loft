@@ -15,11 +15,28 @@ use loft_ir::{Code, Diag, Res, Span};
 use loft_parse::ast::{Expr, Ty};
 pub use kernel::kernel_argument;
 
-/// Stage-0 value of a schedule argument.
+/// Evaluate schedule arguments and optionally record parameters folded into their values.
+/// Reads are recorded after local lookup, including reads inside helpers and constant initializers.
+pub struct ScheduleArgs<'a> {
+    pub overrides: &'a [(String, f64)],
+    pub reads: Option<&'a mut std::collections::BTreeSet<String>>,
+}
+
+impl ScheduleArgs<'_> {
+    fn checked(&mut self, p: &Prog, types: &[Ty], e: &Expr) -> Res<RowVal> {
+        let mut ev = Eval::<f32>::new(p, types, vec![], self.overrides);
+        ev.param_reads = self.reads.as_deref_mut();
+        eval::concrete(&ev.expr(e)?, e.span)
+    }
+
+    pub fn value(&mut self, p: &Prog, types: &mut Vec<Ty>, e: &Expr) -> Res<RowVal> {
+        check::check_stage0_expr(p, types, e)?;
+        self.checked(p, types, e)
+    }
+}
+
 pub fn stage0(p: &Prog, types: &mut Vec<Ty>, e: &Expr, overrides: &[(String, f64)]) -> Res<RowVal> {
-    check::check_stage0_expr(p, types, e)?;
-    let mut ev: Eval<f32> = Eval::new(p, types, vec![], overrides);
-    eval::concrete(&ev.expr(e)?, e.span)
+    ScheduleArgs { overrides, reads: None }.value(p, types, e)
 }
 
 pub fn as_f32(v: RowVal, span: Span) -> Res<f32> {

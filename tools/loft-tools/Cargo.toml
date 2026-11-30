@@ -13,6 +13,9 @@ path = "src/main.rs"
 [dependencies]
 blake3 = "1"
 loft-cli = { path = "../../crates/loft-cli" }
+loft-ir = { path = "../../crates/loft-ir" }
+loft-runner = { path = "../../crates/loft-runner" }
+wgpu.workspace = true
 loft-native = { path = "../../crates/loft-native" }
 loft-passes = { path = "../../crates/loft-passes" }
 serde = { version = "1", features = ["derive"] }

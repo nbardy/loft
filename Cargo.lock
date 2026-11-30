@@ -641,11 +641,14 @@ version = "0.10.0"
 dependencies = [
  "blake3",
  "loft-cli",
+ "loft-ir",
  "loft-native",
  "loft-passes",
+ "loft-runner",
  "serde",
  "serde_json",
  "tempfile",
+ "wgpu",
 ]
 
 [[package]]

@@ -1,5 +1,5 @@
 //! CPU spatial X-ray (`inspect`): exact bounds, shadow density, framing, and optional gate thresholds.
-use crate::dag::{Session, StepOutcome, StepSpec, parse_overrides};
+use crate::dag::{Session, StepOutcome, StepSpec, Warnings, max_bound, parse_overrides};
 use loft_passes::{emit::Aov, program::{AuthoredRun, Draw, Orbit, Pass}};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -79,7 +79,9 @@ pub fn run(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<StepO
 
     let mut boxes = Vec::new();
     let (mut slo, mut shi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
-    let mut global_l_max = 0.0f32;
+    let global_l_max = entry.global_l_max;
+    let mut warnings = Warnings::default();
+    warnings.check_bound(global_l_max);
     for (id, k) in p.kinds.iter().enumerate() {
         let (mut lo, mut hi, mut n) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3], 0usize);
         for inst in p.instances.iter().filter(|i| i.kind == id as u32) {
@@ -92,8 +94,7 @@ pub fn run(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<StepO
             }
         }
         if n > 0 {
-            let l_max = k.lipschitz.iter().copied().fold(0.0f32, f32::max);
-            global_l_max = global_l_max.max(l_max);
+            let l_max = max_bound(k.lipschitz.iter().copied());
             boxes.push((k.name.clone(), lo, hi, n, k.draw, l_max));
         }
     }
@@ -157,7 +158,7 @@ pub fn run(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<StepO
     if let Some(lim) = max_shadow_mm && f64::from(shadow_mm) > lim {
         fails.push(format!("shadow_mm_per_texel {shadow_mm:.2} > max_shadow_mm {lim:.2}"));
     }
-    if let Some(lim) = max_l_cap && f64::from(global_l_max) > lim {
+    if let Some(lim) = max_l_cap && (!global_l_max.is_finite() || f64::from(global_l_max) > lim) {
         fails.push(format!("global_l_max {global_l_max:.3} > max_l {lim:.3}"));
     }
     if let Some(lim) = max_derive_s && total_derive_s > lim {
@@ -174,7 +175,7 @@ pub fn run(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<StepO
         metrics: json!({
             "t": r3(t), "scene_radius_m": r3(radius), "shadow_radius_m": r3(shadow_radius),
             "shadow_size": p.shadow_size, "shadow_mm_per_texel": r3(shadow_mm),
-            "global_l_max": r3(global_l_max), "total_derive_s": total_derive_s,
+            "warnings": warnings, "global_l_max": r3(global_l_max), "total_derive_s": total_derive_s,
             "gpu_table_kib": (gpu_table_kib * 10.0).round() / 10.0,
             "gpu_tables": gpu_tables, "authored_passes": authored_passes,
             "kinds": kinds, "pairwise": pairs,

@@ -1,0 +1,28 @@
+use self::pipeline::{marsh_portrait}
+
+param close_up: f = 0.0 in 0.0..1.0
+param lantern_transmission: f = 1.0 in 0.0..1.0
+
+fn wick_transmission() -> f { lantern_transmission }
+
+# A small peat core sits inside the carved drum. Fen water and hummocks
+# outside the drum receive the geometric shadow in the atmosphere pass.
+kind Fen @World (at: p3@World) {
+  trace(q) = round_box(q-at,[0.19,0.010,0.19],0.018)
+  material(q,n) {
+    let p = (q-at).xyz
+    let shoal = vnoise([8.1*p.x,0.38,6.4*p.z])
+    let ripple = vnoise([23.0*p.x,2.0,79.0*p.z+1.6*shoal])
+    let peat = smoothstep(0.40,0.66,shoal+0.095*(ripple-0.5))
+    let water = mix([0.011,0.024,0.026],[0.035,0.040,0.022],peat)*(0.93+0.12*ripple)
+    ggx(water,0.61+0.26*peat,0.015)
+  }
+}
+build { emit Fen(at: [0,-0.281,0]@World) }
+
+schedule Main {
+  # aaa_plate samples this orbit directly: 0 s front, 1.5625 s hero, 5.625 s profile.
+  orbit(at: [-0.0012+0.074*close_up,0.0048+0.086*close_up,0.0216+0.106*close_up]@World,
+    radius: 1.67080m-0.411m*close_up,height: 0.17561m-0.043m*close_up,period: 22.5s,fov: 27.920deg-7.7deg*close_up)
+  marsh_portrait(Fen,-0.357,-0.316,-0.355,0.366,0.365,0.436,0.09888,-0.03060,0.16992,wick_transmission)
+}

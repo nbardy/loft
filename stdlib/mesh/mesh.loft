@@ -1,0 +1,74 @@
+# Data-driven GPU procedural parametric triangle meshes (`MeshSweeps` & `MeshSheets`).
+# Zero CPU vertex buffers; evaluated directly on GPU with ShadowMap + Vis64 + DepthBuf + ColorHdr + Normal AOV.
+
+# 96 bytes (6 x v4 = 24 f32 words per row).
+pub struct MeshSweepRow {
+  p0_r0: v4,    # xyz = P0, w = start radius rx0 (> 0 active; <= 0 inactive)
+  p1_r1: v4,    # xyz = P1, w = end radius rx1 (<= 0 -> defaults to r0)
+  p2_asp: v4,   # xyz = P2, w = aspect ry/rx (<= 0 -> defaults to 1.0)
+  p3_tw: v4,    # xyz = P3, w = twist radians along t in [0, 1]
+  prof_mat: v4, # x = flute/facet count, y = flute amp (|y|<1 smooth ribs, y>=1 crisp N-gon),
+                # z = cap_taper (0=rounded domes, 1=open/flat, 2=blunt root -> needle tip),
+                # w = mat_id (0=stone/matte, 1=metal/brass, 2=wood/bone, 3=cloth/velvet, 4=emissive; negative skips shadow)
+  color_rm: v4, # rgb = linear albedo (all 0 -> neutral [0.45, 0.43, 0.40]), w = roughness (<=0 -> 0.45)
+}
+
+# 112 bytes (7 x v4 = 28 f32 words per row).
+pub struct MeshSheetRow {
+  c00_w: v4,    # xyz = top-left P00 (u=0,v=0), w = active (> 0 active; <= 0 inactive)
+  c10_fl: v4,   # xyz = top-right P10 (u=1,v=0), w = bottom hem flare along normal (m)
+  c01_pl: v4,   # xyz = bottom-left P01 (u=0,v=1), w = pleat frequency (cycles across u)
+  c11_pa: v4,   # xyz = bottom-right P11 (u=1,v=1), w = pleat amplitude at hem (m)
+  sag_wind: v4, # xyz = gravity sag / wind offset at hem (m), w = wind flutter speed (rad/s; 0 = static)
+  hem_mat: v4,  # x = scallop freq, y = scallop depth [0..0.4], z = top collar arch bow (m),
+                # w = mat_id (0=velvet/wool, 1=silk/satin, 2=linen/matte, 3=brocade/metal, 4=leaf; negative skips shadow)
+  color_tr: v4, # rgb = primary linear albedo (all 0 -> [0.22, 0.08, 0.09]), w = accent hem trim width in v (0 = none)
+}
+
+pub schedule mesh_sweeps_shadow(capacity = 256) {
+  table(MeshSweeps, row: MeshSweepRow, capacity: capacity)
+  pass mesh_sweeps_shadow_pass reads [FrameUniform, MeshSweeps] writes [ShadowMap] {
+    draw(
+      "mesh_sweep.wgsl", "vs_mesh_sweep_shadow", "fs_mesh_sweep_shadow",
+      cull: none, blend: opaque, vertices: capacity * 1920,
+      shadow_pcf: "../field/vol_shadow_pcf.wgsl",
+      shadow_soft: 0.0, aov_mode: 0,
+    )
+  }
+}
+
+pub schedule mesh_sweeps_draw(capacity = 256, shadow_soft = 2.8) {
+  pass mesh_sweeps_draw_pass reads [FrameUniform, MeshSweeps, ShadowMap] writes [ColorHdr, Vis64, DepthBuf] {
+    draw(
+      "mesh_sweep.wgsl", "vs_mesh_sweep", "fs_mesh_sweep",
+      cull: none, blend: opaque, vertices: capacity * 1920,
+      shadow_pcf: "../field/vol_shadow_pcf.wgsl",
+      shadow_soft: shadow_soft,
+      aov_mode: if aov == normal { 1 } else { 0 },
+    )
+  }
+}
+
+pub schedule mesh_sheets_shadow(capacity = 64) {
+  table(MeshSheets, row: MeshSheetRow, capacity: capacity)
+  pass mesh_sheets_shadow_pass reads [FrameUniform, MeshSheets] writes [ShadowMap] {
+    draw(
+      "mesh_surface.wgsl", "vs_mesh_sheet_shadow", "fs_mesh_sheet_shadow",
+      cull: none, blend: opaque, vertices: capacity * 3456,
+      shadow_pcf: "../field/vol_shadow_pcf.wgsl",
+      shadow_soft: 0.0, aov_mode: 0,
+    )
+  }
+}
+
+pub schedule mesh_sheets_draw(capacity = 64, shadow_soft = 2.8) {
+  pass mesh_sheets_draw_pass reads [FrameUniform, MeshSheets, ShadowMap] writes [ColorHdr, Vis64, DepthBuf] {
+    draw(
+      "mesh_surface.wgsl", "vs_mesh_sheet", "fs_mesh_sheet",
+      cull: none, blend: opaque, vertices: capacity * 3456,
+      shadow_pcf: "../field/vol_shadow_pcf.wgsl",
+      shadow_soft: shadow_soft,
+      aov_mode: if aov == normal { 1 } else { 0 },
+    )
+  }
+}

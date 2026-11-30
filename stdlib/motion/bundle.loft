@@ -1,0 +1,70 @@
+# Planar coordinates (x, z), with positive angle turning x towards z.
+# Twists and momenta pack the linear pair first, then the angular component.
+# A locked inertia v4 packs (mass, first moment x/z, inertia about the origin).
+fn quarter_turn(v: v2) -> v2 = [-v.y, v.x]
+
+fn wedge(a: v2, b: v2) -> f = dot(quarter_turn(a), b)
+
+# Rigid trunk centered at the origin, with two point masses at arms.xy and arms.zw.
+# The trunk mass and yaw inertia are positive. Limb masses can be zero.
+pub fn locked_inertia_2d(trunk_mass: f, trunk_yaw_inertia: f, limb_mass: v2, arms: v4) -> v4 {
+  let first = limb_mass.x * arms.xy + limb_mass.y * arms.zw
+  let yaw = trunk_yaw_inertia + limb_mass.x * dot(arms.xy, arms.xy) + limb_mass.y * dot(arms.zw, arms.zw)
+  v4(trunk_mass + limb_mass.x + limb_mass.y, first, yaw)
+}
+
+fn inertia_apply(inertia: v4, twist: v3) -> v3 =
+  v3(inertia.x * twist.xy + twist.z * quarter_turn(inertia.yz), inertia.w * twist.z + wedge(inertia.yz, twist.xy))
+
+fn inertia_solve(inertia: v4, momentum: v3) -> v3 {
+  let centre = inertia.yz / inertia.x
+  let reduced_yaw = inertia.w - dot(inertia.yz, centre)
+  let spin = (momentum.z - wedge(centre, momentum.xy)) / reduced_yaw
+  v3(momentum.xy / inertia.x - spin * quarter_turn(centre), spin)
+}
+
+# Body-frame momentum coupling B(r) rdot. arm_rates are shape motion alone.
+pub fn shape_momentum(limb_mass: v2, arms: v4, arm_rates: v4) -> v3 {
+  let a = limb_mass.x * arm_rates.xy
+  let b = limb_mass.y * arm_rates.zw
+  v3(a + b, wedge(arms.xy, a) + wedge(arms.zw, b))
+}
+
+# I(r) xi + B(r) rdot = mu. Supply mu in the current body frame.
+# With mu = 0 this is the horizontal lift -A(r) rdot.
+pub fn connection_body_twist(inertia: v4, shape: v3, momentum: v3) -> v3 = inertia_solve(inertia, momentum - shape)
+
+# Body-twist exponential followed by right composition with the current pose.
+# Displacement uses sin(theta)/theta and (1-cos(theta))/theta at all angles.
+pub fn geometric_phase_step(pose: v3, twist: v3, dt: s) -> v3 {
+  let angle = twist.z * dt
+  let x = angle * angle
+  let s = if x < 1e-4 { 1.0 + x * (-1.0 / 6.0 + x / 120.0) } else { sin(angle) / angle }
+  let c = if x < 1e-4 { angle * (0.5 + x * (-1.0 / 24.0 + x / 720.0)) } else {
+    let half_sine = sin(0.5 * angle)
+    2.0 * half_sine * half_sine / angle
+  }
+  let local_step = dt * (s * twist.xy + c * quarter_turn(twist.xy))
+  let world_step = cos(pose.z) * local_step + sin(pose.z) * quarter_turn(local_step)
+  v3(pose.xy + world_step, pose.z + angle)
+}
+
+# Curvature dA + [A,A] for the body-twist connection columns (xi = A rdot).
+# Inputs are the two columns and their cross derivatives at the same shape.
+pub fn connection_curvature(a1: v3, a2: v3, d_a2_dr1: v3, d_a1_dr2: v3) -> v3 {
+  let bracket = a1.z * quarter_turn(a2.xy) - a2.z * quarter_turn(a1.xy)
+  d_a2_dr1 - d_a1_dr2 + v3(bracket, 0.0)
+}
+
+# Signed small-loop yaw per oriented shape area. SO(2) is abelian, so the
+# SE(2) bracket contributes translation only. Yaw comes from the cross derivatives.
+pub fn connection_curvature_yaw(a1: v3, a2: v3, d_a2_dr1: v3, d_a1_dr2: v3) -> f =
+  connection_curvature(a1, a2, d_a2_dr1, d_a1_dr2).z
+
+# Minimize the weighted sum of squared kinetic distances to the two twists.
+# Both metrics must be positive definite and written at the same body origin.
+pub fn kinetic_twist_blend(a: v3, metric_a: v4, b: v3, metric_b: v4, weight: f) -> v3 {
+  let u = clamp(weight, 0.0, 1.0)
+  let momentum = mix(inertia_apply(metric_a, a), inertia_apply(metric_b, b), u)
+  inertia_solve(mix(metric_a, metric_b, u), momentum)
+}

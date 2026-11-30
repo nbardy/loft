@@ -2,6 +2,7 @@
 use crate::{AuthoredCompute, Prog, authored_compute::compute_extent, emit, fail, program::{AuthoredPass, AuthoredRun, DrawTargets, Extent, FrameView, ShaderModule, ViewStore, abi}, source::Graph};
 use emit::{Aov, shade_tiles::Visibility};
 use loft_check::check::Target;
+use loft_eval::ScheduleArgs;
 use loft_ir::{Code, Diag, ImageFormat, Res, execution::{BlendMode, CullMode}};
 use loft_parse::ast::*;
 use std::{collections::BTreeMap, path::{Path, PathBuf}};
@@ -40,7 +41,7 @@ impl<'a> FramePass<'a> {
         matches!(resources.body.stmts.as_slice(), [Stmt::Expr(Expr { kind: ExprKind::Call { callee, .. }, .. })] if callee.name == "draw")
     }
 
-    pub(crate) fn classify(p: &Prog<'a>, types: &mut Vec<Ty>, src: &Graph, overrides: &[(String, f64)], decl: &'a PassDecl, resources: &'a PassResources, compute: &AuthoredCompute) -> Res<Option<Self>> {
+    pub(crate) fn classify(p: &Prog<'a>, types: &mut Vec<Ty>, src: &Graph, params: &mut ScheduleArgs<'_>, decl: &'a PassDecl, resources: &'a PassResources, compute: &AuthoredCompute) -> Res<Option<Self>> {
         let (kinds_named, names) = (|n: &str| crate::kinds_named(p, n), || resources.reads.iter().chain(&resources.writes));
         if !Self::draws(resources) && !names().any(|n| stock_store(&n.name) || kinds_named(&n.name).is_some() || p.targets.contains_key(n.name.as_str())) { return Ok(None); }
         let mut named = BTreeMap::new();
@@ -85,7 +86,7 @@ impl<'a> FramePass<'a> {
                     continue;
                 } else if name.name == "vertices" {
                     use loft_eval::eval::RowVal as Rv;
-                    let n = match loft_eval::stage0(p, types, &arg.value, overrides)? {
+                    let n = match params.value(p, types, &arg.value)? {
                         Rv::U(n) if n > 0 => n,
                         Rv::I(n) if n > 0 => n as u32,
                         Rv::F(n) if n.fract() == 0.0 && (1.0..=f64::from(u32::MAX)).contains(&f64::from(n)) => n as u32,
@@ -110,7 +111,7 @@ impl<'a> FramePass<'a> {
                         if !reads.contains(&name) && !writes.contains(&name) { return Err(err(format!("dispatch extent target {name} is absent from the pass"), "list the target in reads or writes")); }
                         ExtentSpec::Target(name.to_owned())
                     }
-                    _ => ExtentSpec::Groups(compute_extent(p, types, overrides, extent)?),
+                    _ => ExtentSpec::Groups(compute_extent(p, types, params, extent)?),
                 };
                 (*file, Form::Compute { entry: literal(entry)?, extent })
             }

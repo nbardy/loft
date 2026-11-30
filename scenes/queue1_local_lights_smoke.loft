@@ -1,0 +1,52 @@
+# Front view at t=0. POST each JSON line below to /table before capturing.
+# For motion, update row 0 xyz from lantern_center(t) before rendering the same t.
+# {"table":"MeshSheets","replace":true,"rows":[[-0.105,-0.022,0.034,1,-0.018,-0.009,0.073,0.012,-0.195,-0.175,0.044,5,-0.039,-0.206,0.080,0.012,0,-0.006,0.004,0,5,0.027,0.008,0,0.10,0.12,0.17,0.052],[0.018,-0.009,0.073,1,0.105,-0.022,0.034,0.012,0.039,-0.206,0.080,5,0.195,-0.175,0.044,0.012,0,-0.006,0.004,0,5,0.027,0.008,0,0.10,0.12,0.17,0.052]]}
+# {"table":"MeshSweeps","replace":true,"rows":[[0,-0.32,0,0.154,0,-0.295,0,0.116,0,-0.18,0,0.94,0,-0.155,0,0.13,8,0.1,0,1,0.24,0.25,0.26,0.26]]}
+# {"table":"SceneLights","replace":true,"rows":[[-0.159,0.083,0.128,0.56,0,0,0,0,1,0.36,0.085,0.24,0.031,0.17,0.35,1],[-0.164,-0.241,0.176,0.39,0.14,-0.241,0.161,1,0.09,0.72,1,0.16,0.026,0.03,0.35,0],[0.21,0.26,-0.035,0.57,-0.72,-0.67,0.17,2,0.33,0.48,1,0.26,0.033,0.70,0.35,0]]}
+
+use stdlib::engines::studio_lookdev::{studio_lookdev}
+
+fn lantern_center(t: f) -> rgb {
+  [-0.159 + 0.026*sin(1.57079633*t), 0.083 + 0.012*sin(3.14159265*t), 0.128]
+}
+
+fn bust(p: p3@World) -> f {
+  let skull = ellipsoid(p-[0,0.134,0]@World,[0.089,0.116,0.082])
+  let jaw = ellipsoid(p-[0,0.078,0.025]@World,[0.070,0.061,0.070])
+  let neck = capsule(p,[0,-0.050,0]@World,[0,0.075,-0.006]@World,0.048)
+  let chest = ellipsoid(p-[0,-0.089,-0.01]@World,[0.150,0.103,0.083])
+  let cheek = ellipsoid(p-[0,0.121,0.046]@World,[0.079,0.055,0.053])
+  let nose = capsule(p,[0,0.153,0.079]@World,[0,0.109,0.107]@World,0.017)
+  let eye = p - [0,0.154,0.081]@World
+  let socket = (length(([abs(eye.x)-0.039,eye.y,eye.z])/[0.030,0.014,0.022])-1.0)*0.014
+  let face = ssub(smin(smin(skull,jaw,0.019),cheek,0.01),socket,0.006)
+  let head = smin(face,nose,0.009)
+  let body = smin(smin(head,neck,0.015),chest,0.024)
+  let lamp = (p-[0,0,0]@World).xyz - lantern_center(time/1s)
+  let glass = (length(lamp/[0.016,0.022,0.016])-1.0)*0.016
+  min(body,glass)
+}
+
+fn glaze(p: rgb, n: rgb, v: rgb, sun: rgb, geom: v4, tangent: rgb, occ: v4) -> rgb {
+  if p.x < -0.115 && p.y > 0.035 { return [1.8,0.62,0.10] }
+  let key = max(dot(n,sun),0.0) * min(occ.y,occ.z)
+  let h = (v+sun)/max(length(v+sun),0.00001)
+  let shine = pow(max(dot(n,h),0.00001),40.0)
+  [0.41,0.32,0.26]*(0.29*occ.x + 0.70*key) + [0.30,0.24,0.18]*shine*key
+}
+
+fn backdrop(d: rgb, sun: rgb) -> rgb {
+  mix([0.029,0.037,0.049],[0.066,0.080,0.094],smoothstep(-0.4,0.3,d.y))
+}
+
+kind Foot @World (at: p3@World) {
+  trace(q) = round_box(q-at,[0.184,0.014,0.143],0.009)
+  material(q,n) = ggx([0.12,0.11,0.10],0.31,0.35)
+}
+
+build { emit Foot(at: [0,-0.318,0]@World) }
+schedule Main {
+  orbit(at: [0,-0.035,0]@World, radius: 0.99m, height: 0.075m, period: 16s, fov: 39deg)
+  studio_lookdev(bust,glaze,sun_sky,backdrop,Foot,
+    -0.25,-0.22,-0.14,0.25,0.265,0.165,96,0.46,0.80,0.36,512,2.8,0.085,0.72,0.23,0.09,1.05)
+}

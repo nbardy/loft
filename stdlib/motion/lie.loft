@@ -1,0 +1,154 @@
+# Hamilton quaternions in xyzw order. Rotation vectors are full angles in radians.
+# Products compose right to left. q_rot takes a unit quaternion.
+pub fn q_id() -> v4 = [0.0, 0.0, 0.0, 1.0]
+
+pub fn q_mul(a: v4, b: v4) -> v4 =
+  v4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz))
+
+pub fn q_conj(q: v4) -> v4 = v4(-q.xyz, q.w)
+
+pub fn q_norm(q: v4) -> v4 {
+  let m = abs(q)
+  let peak = max(max(m.x, m.y), max(m.z, m.w))
+  if peak == 0.0 { return q_id() }
+  let scaled = q / peak
+  scaled / length(scaled)
+}
+
+pub fn q_rot(q: v4, p: v3) -> v3 {
+  let t = 2.0 * cross(q.xyz, p)
+  p + q.w * t + cross(q.xyz, t)
+}
+
+pub fn q_from_axis_angle(axis: v3, angle: rad) -> v4 {
+  let m = abs(axis)
+  let peak = max(m.x, max(m.y, m.z))
+  if peak == 0.0 { return q_id() }
+  let scaled = axis / peak
+  let half_angle = 0.5 * angle
+  v4(scaled * (sin(half_angle) / length(scaled)), cos(half_angle))
+}
+
+pub fn q_exp(omega: v3) -> v4 {
+  let x = dot(omega, omega)
+  if x < 1e-4 {
+    # sin(theta/2)/theta and cos(theta/2), through theta^6.
+    let s = 0.5 + x * (-1.0 / 48.0 + x * (1.0 / 3840.0 - x / 645120.0))
+    let c = 1.0 + x * (-1.0 / 8.0 + x * (1.0 / 384.0 - x / 46080.0))
+    return v4(omega * s, c)
+  }
+  let angle = sqrt(x)
+  v4(omega * (sin(0.5 * angle) / angle), cos(0.5 * angle))
+}
+
+pub fn q_log(rotation: v4) -> v3 {
+  let unit = q_norm(rotation)
+  # Canonicalize the double cover, including the lexicographic tie at pi.
+  let flip = unit.w < 0.0 || (unit.w == 0.0 && (unit.x < 0.0 ||
+    (unit.x == 0.0 && (unit.y < 0.0 || (unit.y == 0.0 && unit.z < 0.0)))))
+  let q = select(unit, -unit, flip)
+  let x = dot(q.xyz, q.xyz)
+  if x < 1e-4 {
+    # 2 asin(r)/r, through r^6. This includes the identity exactly.
+    return q.xyz * (2.0 + x * (1.0 / 3.0 + x * (3.0 / 20.0 + x * 5.0 / 56.0)))
+  }
+  let r = sqrt(x)
+  q.xyz * (2.0 * atan2(r, q.w) / r)
+}
+
+pub fn q_slerp(a: v4, b: v4, weight: f) -> v4 {
+  let from = q_norm(a)
+  let to = q_norm(b)
+  let arc = q_log(q_mul(q_conj(from), to))
+  q_norm(q_mul(from, q_exp(arc * clamp(weight, 0.0, 1.0))))
+}
+
+# JointPalette row: std430 layout is 32 bytes, with real at 0 and dual at 16.
+pub struct DualQuat { real: v4, dual: v4 }
+pub struct Twist { angular: v3, linear: v3 }
+
+# Loft constructs named records at Stage 0. Runtime queries can use the
+# same algebra on the two v4 fields read from a palette row.
+pub fn dq_from_rt_dual(unit_rotation: v4, translation: v3) -> v4 =
+  0.5 * q_mul(v4(translation, 0.0), unit_rotation)
+
+pub build fn dq_from_rt(rotation: v4, translation: v3) -> DualQuat {
+  let real = q_norm(rotation)
+  DualQuat(real, dq_from_rt_dual(real, translation))
+}
+
+pub fn dq_mul_dual(a_real: v4, a_dual: v4, b_real: v4, b_dual: v4) -> v4 =
+  q_mul(a_real, b_dual) + q_mul(a_dual, b_real)
+
+pub build fn dq_mul(a: DualQuat, b: DualQuat) -> DualQuat =
+  DualQuat(q_mul(a.real, b.real), dq_mul_dual(a.real, a.dual, b.real, b.dual))
+
+fn dq_translation(real: v4, dual: v4) -> v3 = 2.0 * q_mul(dual, q_conj(real)).xyz
+
+pub fn dq_apply(real: v4, dual: v4, point: v3) -> v3 = q_rot(real, point) + dq_translation(real, dual)
+
+pub fn dq_transform_point(pose: DualQuat, point: v3) -> v3 = dq_apply(pose.real, pose.dual, point)
+
+fn dq_blend_weights(a_real: v4, b_real: v4, weight: f) -> v2 {
+  let u = clamp(weight, 0.0, 1.0)
+  [1.0 - u, select(u, -u, dot(a_real, b_real) < 0.0)]
+}
+
+pub fn dq_blend2_real(a_real: v4, b_real: v4, weight: f) -> v4 {
+  let w = dq_blend_weights(a_real, b_real, weight)
+  normalize(w.x * a_real + w.y * b_real)
+}
+
+pub fn dq_blend2_dual(a_real: v4, a_dual: v4, b_real: v4, b_dual: v4, weight: f) -> v4 {
+  let w = dq_blend_weights(a_real, b_real, weight)
+  let r = w.x * a_real + w.y * b_real
+  # Unit inputs and hemisphere alignment keep |r| >= 1/sqrt(2).
+  # Project onto the Study quadric after normalizing the shared scale.
+  let inv_len = 1.0 / length(r)
+  let real = r * inv_len
+  let dual = (w.x * a_dual + w.y * b_dual) * inv_len
+  dual - real * dot(real, dual)
+}
+
+pub build fn dq_blend2(a: DualQuat, b: DualQuat, weight: f) -> DualQuat =
+  DualQuat(dq_blend2_real(a.real, b.real, weight), dq_blend2_dual(a.real, a.dual, b.real, b.dual, weight))
+
+# Rigid exponential uses the SO(3) left Jacobian on the linear twist.
+pub fn se3_exp_translation(angular: v3, linear: v3) -> v3 {
+  let x = dot(angular, angular)
+  let a = if x < 0.04 { 0.5 + x * (-1.0 / 24.0 + x * (1.0 / 720.0 - x / 40320.0)) } else {
+    let s = sin(0.5 * sqrt(x))
+    2.0 * s * s / x
+  }
+  let b = if x < 0.04 { 1.0 / 6.0 + x * (-1.0 / 120.0 + x * (1.0 / 5040.0 - x / 362880.0)) } else {
+    let theta = sqrt(x)
+    (theta - sin(theta)) / (theta * x)
+  }
+  let once = cross(angular, linear)
+  linear + a * once + b * cross(angular, once)
+}
+
+pub build fn se3_exp(angular: v3, linear: v3) -> DualQuat =
+  dq_from_rt(q_exp(angular), se3_exp_translation(angular, linear))
+
+# angular is the principal rotation vector returned by q_log.
+pub fn se3_log_linear(angular: v3, translation: v3) -> v3 {
+  let x = dot(angular, angular)
+  let c = if x < 0.04 { 1.0 / 12.0 + x * (1.0 / 720.0 + x * (1.0 / 30240.0 + x / 1209600.0)) } else {
+    # Half-angle form is regular at pi, the end of the principal branch.
+    let half_angle = 0.5 * sqrt(x)
+    (1.0 - half_angle * cos(half_angle) / sin(half_angle)) / x
+  }
+  let once = cross(angular, translation)
+  translation - 0.5 * once + c * cross(angular, once)
+}
+
+pub build fn se3_log(pose: DualQuat) -> Twist {
+  let angular = q_log(pose.real)
+  Twist(angular, se3_log_linear(angular, dq_translation(pose.real, pose.dual)))
+}
+
+pub build fn se3_adjoint(pose: DualQuat, twist: Twist) -> Twist {
+  let angular = q_rot(pose.real, twist.angular)
+  Twist(angular, q_rot(pose.real, twist.linear) + cross(dq_translation(pose.real, pose.dual), angular))
+}

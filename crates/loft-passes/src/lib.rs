@@ -78,7 +78,7 @@ pub struct KindReport {
     pub name: String, pub proof: GeometryProof, pub rows: usize, pub shapes: usize, pub l_min: f64, pub l_max: f64,
     pub evals: u64, pub cache_hits: usize, pub guard_words: std::ops::Range<usize>, pub derive_s: f64, pub draw: Draw,
 }
-pub struct Report { pub kinds: Vec<KindReport>, pub ms: Vec<(&'static str, f64)> }
+pub struct Report { pub folded_schedule_params: std::collections::BTreeSet<String>, pub kinds: Vec<KindReport>, pub ms: Vec<(&'static str, f64)> }
 
 pub struct Compiled {
     pub modules: Vec<Module>, pub types: Vec<Ty>, pub tables: Tables, pub luts: Vec<eval::Lut>,

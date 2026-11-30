@@ -41,6 +41,13 @@ pub struct VolHairNode {
   bishop_u: v4,
 }
 
+pub struct VolHairLockRow {
+  p0_rx: v4,
+  p1_ry: v4,
+  p2_wv: v4,
+  p3_cfg: v4,
+}
+
 pub struct VolHairMeta {
   frame_idx: u,
   pad0: u,
@@ -72,6 +79,7 @@ pub schedule vol_build(
       bmin_x: bmin_x, bmin_y: bmin_y, bmin_z: bmin_z,
       bmax_x: bmax_x, bmax_y: bmax_y, bmax_z: bmax_z,
       dynamic: dynamic,
+      vol_n: 96,
     )
   }
 
@@ -102,6 +110,7 @@ pub schedule vol_build(
 pub schedule vol_cast_shadow(
   bmin_x = -0.75, bmin_y = 0.0, bmin_z = -0.75,
   bmax_x = 0.75, bmax_y = 1.50, bmax_z = 0.75,
+  vol_n = 96,
 ) {
   pass vol_shadow_pass reads [FrameUniform, VolField] writes [ShadowMap] {
     draw(
@@ -115,6 +124,7 @@ pub schedule vol_cast_shadow(
       bmax_x: bmax_x, bmax_y: bmax_y, bmax_z: bmax_z,
       aov_mode: 0,
       viz_mode: 0,
+      vol_n: vol_n,
     )
   }
 }
@@ -138,6 +148,7 @@ pub schedule vol_draw_scene(
       bmax_x: bmax_x, bmax_y: bmax_y, bmax_z: bmax_z,
       aov_mode: if aov == normal { 1 } else { 0 },
       viz_mode: viz_mode,
+      vol_n: 96,
     )
   }
 }
@@ -225,6 +236,7 @@ pub schedule vol_build_custom(
       bmin_x: bmin_x, bmin_y: bmin_y, bmin_z: bmin_z,
       bmax_x: bmax_x, bmax_y: bmax_y, bmax_z: bmax_z,
       dynamic: dynamic,
+      vol_n: 96,
     )
   }
 
@@ -258,7 +270,8 @@ pub schedule vol_build_custom(
 }
 
 # 8. Scene-Programmable Hessian-Gauge VolField Raymarcher:
-#    Computes full 2x2 Hessian Shape Operator (`n`, `d1`, `d2`, `mean_h`, `gauss_k`, `cavity`, `thickness`) + AO/Shadow,
+#    Computes full 2x2 Hessian Shape Operator (`n`, `d1`, `d2`, `mean_h`, `gauss_k`, `cavity`, `thickness`) + AO/Shadow
+#    (combining volumetric self-shadowing with 16-tap soft Vogel-disk `ShadowMap` PCF from analytic props & Bishop hair!),
 #    then calls scene's `shade_fn(p: rgb, n: rgb, v: rgb, sun: rgb, h_k_cav_th: v4, d1: rgb, ao_sh: v2) -> rgb`!
 #    viz_mode: 0=Custom `shade_fn`, 1=Clay, 2=Mean H, 3=Gauss K, 4=d1 Flow, 5=Cavity+Thickness, 6=Residual Delta, 99=auto.
 pub schedule vol_draw_custom(
@@ -266,8 +279,35 @@ pub schedule vol_draw_custom(
   bmin_x = -0.75, bmin_y = 0.0, bmin_z = -0.75,
   bmax_x = 0.75, bmax_y = 1.50, bmax_z = 0.75,
   viz_mode = 0,
+  vol_n = 96,
+  shadow_soft = 2.8,
 ) {
-  pass vol_draw_c_pass reads [FrameUniform, VolField, VolBase] writes [ColorHdr, Vis64, DepthBuf] {
+  vol_draw_custom_pass(
+    shade_fn, "vec2<f32>(ao, sh)",
+    bmin_x, bmin_y, bmin_z, bmax_x, bmax_y, bmax_z, viz_mode, vol_n, shadow_soft,
+  )
+}
+
+# The callback's last argument is v4(ambient AO, volume shadow, map shadow, exact residual base distance in meters).
+pub schedule vol_draw_custom_v2(
+  shade_fn,
+  bmin_x = -0.75, bmin_y = 0.0, bmin_z = -0.75,
+  bmax_x = 0.75, bmax_y = 1.50, bmax_z = 0.75,
+  viz_mode = 0,
+  vol_n = 96,
+  shadow_soft = 2.8,
+) {
+  vol_draw_custom_pass(
+    shade_fn, "vec4<f32>(ao, ao_sh_vol.y, sh_map, vc_sample_base(hit_p) - vc_sample(hit_p))",
+    bmin_x, bmin_y, bmin_z, bmax_x, bmax_y, bmax_z, viz_mode, vol_n, shadow_soft,
+  )
+}
+
+schedule vol_draw_custom_pass(
+  shade_fn, shade_input,
+  bmin_x, bmin_y, bmin_z, bmax_x, bmax_y, bmax_z, viz_mode, vol_n, shadow_soft,
+) {
+  pass vol_draw_c_pass reads [FrameUniform, VolField, VolBase, ShadowMap] writes [ColorHdr, Vis64, DepthBuf] {
     draw(
       "vol_trace_custom.wgsl",
       "vs_vol_custom",
@@ -276,15 +316,19 @@ pub schedule vol_draw_custom(
       blend: opaque,
       vertices: 3,
       shade_fn: shade_fn,
+      shade_input: shade_input,
+      shadow_pcf: "vol_shadow_pcf.wgsl",
       bmin_x: bmin_x, bmin_y: bmin_y, bmin_z: bmin_z,
       bmax_x: bmax_x, bmax_y: bmax_y, bmax_z: bmax_z,
       aov_mode: if aov == normal { 1 } else { 0 },
       viz_mode: viz_mode,
+      vol_n: vol_n,
+      shadow_soft: shadow_soft,
     )
   }
 }
 
-# 8b. Live Zero-Recompile ZBrush + Weickert Anisotropic Fairing VolField Stack:
+# 8b. Live Zero-Recompile ZBrush + Weickert Anisotropic Fairing VolField Stack (96^3 or 128^3 HD!):
 #     Bakes live analytical `.loft` `field(p)` into `VolBase`, then replays up to 256 live `VolSculptOps` rows
 #     uploaded dynamically via `loft-tools serve` `POST /table` (0 ms shader recompile!) + Weickert edge-preserving PDE!
 pub schedule vol_build_live(
@@ -294,10 +338,11 @@ pub schedule vol_build_live(
   pde_smooth = 0.22,
   edge_preserve = 1.6,
   dynamic = 1,
+  vol_n = 96,
 ) {
-  table(VolBase, row: VolCell, capacity: 884736)
-  table(VolScratch, row: VolCell, capacity: 884736)
-  table(VolField, row: VolCell, capacity: 884736)
+  table(VolBase, row: VolCell, capacity: vol_n * vol_n * vol_n)
+  table(VolScratch, row: VolCell, capacity: vol_n * vol_n * vol_n)
+  table(VolField, row: VolCell, capacity: vol_n * vol_n * vol_n)
   table(VolStateBuf, row: VolState, capacity: 1)
   table(VolSculptOps, row: VolSculptOpRow, capacity: 256)
 
@@ -305,11 +350,12 @@ pub schedule vol_build_live(
     dispatch(
       "vol_bake.wgsl",
       "vol_bake_main",
-      v3(24.0, 24.0, 24.0),
+      v3(f32(vol_n / 4), f32(vol_n / 4), f32(vol_n / 4)),
       field: field,
       bmin_x: bmin_x, bmin_y: bmin_y, bmin_z: bmin_z,
       bmax_x: bmax_x, bmax_y: bmax_y, bmax_z: bmax_z,
       dynamic: dynamic,
+      vol_n: vol_n,
     )
   }
 
@@ -317,12 +363,13 @@ pub schedule vol_build_live(
     dispatch(
       "vol_sculpt_live.wgsl",
       "vol_sculpt_live_ops",
-      v3(24.0, 24.0, 24.0),
+      v3(f32(vol_n / 4), f32(vol_n / 4), f32(vol_n / 4)),
       bmin_x: bmin_x, bmin_y: bmin_y, bmin_z: bmin_z,
       bmax_x: bmax_x, bmax_y: bmax_y, bmax_z: bmax_z,
       pde_smooth: pde_smooth,
       edge_preserve: edge_preserve,
       dynamic: dynamic,
+      vol_n: vol_n,
     )
   }
 
@@ -330,12 +377,100 @@ pub schedule vol_build_live(
     dispatch(
       "vol_sculpt_live.wgsl",
       "vol_sculpt_live_pde",
-      v3(24.0, 24.0, 24.0),
+      v3(f32(vol_n / 4), f32(vol_n / 4), f32(vol_n / 4)),
       bmin_x: bmin_x, bmin_y: bmin_y, bmin_z: bmin_z,
       bmax_x: bmax_x, bmax_y: bmax_y, bmax_z: bmax_z,
       pde_smooth: pde_smooth,
       edge_preserve: edge_preserve,
       dynamic: dynamic,
+      vol_n: vol_n,
+    )
+  }
+}
+
+# Data-driven cubic Bézier clumps. Declare the table in the shadow schedule before drawing it.
+pub schedule vol_hair_locks_shadow(pivot_x = 0.0, pivot_y = 0.0, pivot_z = 0.0, tilt_rad = 0.0) {
+  table(VolHairLocks, row: VolHairLockRow, capacity: 128)
+  pass vol_hair_locks_shadow_pass reads [FrameUniform, VolHairLocks] writes [ShadowMap] {
+    draw(
+      "vol_clump_hair.wgsl", "vs_vol_hair_locks_shadow", "fs_vol_hair_locks_shadow",
+      cull: none, blend: opaque, vertices: 147456,
+      shadow_pcf: "vol_shadow_pcf.wgsl",
+      hair_config: "VhlConfig(vec3<f32>(f32({{PIVOT_X}}), f32({{PIVOT_Y}}), f32({{PIVOT_Z}})), f32({{TILT_RAD}}), vec3<f32>(0.0), vec3<f32>(0.0), 0.0, 0u)",
+      pivot_x: pivot_x, pivot_y: pivot_y, pivot_z: pivot_z, tilt_rad: tilt_rad,
+    )
+  }
+}
+
+pub schedule vol_hair_locks_draw(
+  pivot_x = 0.0, pivot_y = 0.0, pivot_z = 0.0, tilt_rad = 0.0,
+  root_r = 0.036, root_g = 0.016, root_b = 0.010,
+  tip_r = 0.195, tip_g = 0.082, tip_b = 0.036,
+  shadow_soft = 2.8,
+) {
+  pass vol_hair_locks_draw_pass reads [FrameUniform, VolHairLocks, ShadowMap] writes [ColorHdr, Vis64, DepthBuf] {
+    draw(
+      "vol_clump_hair.wgsl", "vs_vol_hair_locks", "fs_vol_hair_locks",
+      cull: none, blend: opaque, vertices: 147456,
+      shadow_pcf: "vol_shadow_pcf.wgsl",
+      hair_config: "VhlConfig(vec3<f32>(f32({{PIVOT_X}}), f32({{PIVOT_Y}}), f32({{PIVOT_Z}})), f32({{TILT_RAD}}), vec3<f32>(f32({{ROOT_R}}), f32({{ROOT_G}}), f32({{ROOT_B}})), vec3<f32>(f32({{TIP_R}}), f32({{TIP_G}}), f32({{TIP_B}})), f32({{SHADOW_SOFT}}), {{AOV_MODE}}u)",
+      pivot_x: pivot_x, pivot_y: pivot_y, pivot_z: pivot_z, tilt_rad: tilt_rad,
+      root_r: root_r, root_g: root_g, root_b: root_b,
+      tip_r: tip_r, tip_g: tip_g, tip_b: tip_b,
+      shadow_soft: shadow_soft, aov_mode: if aov == normal { 1 } else { 0 },
+    )
+  }
+}
+
+# 8c. True 3D Closed Volumetric Bishop Pixar Hair Clumps (80 scalloped oval tubes + sweeping bangs, < 0.5 ms!):
+pub schedule pixar_clump_hair_shadow(
+  hx = 0.0, hy = 0.038, hz = -0.014,
+  hair_vol = 1.0,
+  bang_drop = 0.0,
+  len_scale = 1.0,
+) {
+  pass pixar_clump_shadow_pass reads [FrameUniform] writes [ShadowMap] {
+    draw(
+      "pixar_clump_hair.wgsl",
+      "vs_clump_hair_shadow",
+      "fs_clump_hair_shadow",
+      cull: none,
+      blend: opaque,
+      vertices: 53760,
+      hx: hx, hy: hy, hz: hz,
+      hair_vol: hair_vol,
+      bang_drop: bang_drop,
+      len_scale: len_scale,
+      root_r: 0.0, root_g: 0.0, root_b: 0.0,
+      tip_r: 0.0, tip_g: 0.0, tip_b: 0.0,
+      aov_mode: 0,
+    )
+  }
+}
+
+pub schedule pixar_clump_hair_draw(
+  hx = 0.0, hy = 0.038, hz = -0.014,
+  hair_vol = 1.0,
+  bang_drop = 0.0,
+  len_scale = 1.0,
+  root_r = 0.036, root_g = 0.016, root_b = 0.010,
+  tip_r = 0.195, tip_g = 0.082, tip_b = 0.036,
+) {
+  pass pixar_clump_draw_pass reads [FrameUniform] writes [ColorHdr, Vis64, DepthBuf] {
+    draw(
+      "pixar_clump_hair.wgsl",
+      "vs_clump_hair",
+      "fs_clump_hair",
+      cull: none,
+      blend: opaque,
+      vertices: 53760,
+      hx: hx, hy: hy, hz: hz,
+      hair_vol: hair_vol,
+      bang_drop: bang_drop,
+      len_scale: len_scale,
+      root_r: root_r, root_g: root_g, root_b: root_b,
+      tip_r: tip_r, tip_g: tip_g, tip_b: tip_b,
+      aov_mode: if aov == normal { 1 } else { 0 },
     )
   }
 }

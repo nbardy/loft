@@ -1,0 +1,399 @@
+use stdlib::geometry::analytic::{ray_ground}
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::materials::bsdf::{ggx, coat}
+use stdlib::motion::bundle::{connection_body_twist, connection_curvature_yaw, geometric_phase_step, locked_inertia_2d, shape_momentum}
+use stdlib::motion::cosserat::{cosserat_darboux, cosserat_edge, cosserat_relax, cosserat_rest_curvature, cosserat_step_frame}
+use stdlib::motion::dcm::{dcm_periodic_offset, dcm_recovery_cmp, dcm_reversal_velocity, dcm_state_step, dcm_time_constant}
+use stdlib::motion::lie::{dq_from_rt, dq_transform_point, q_exp, q_id, q_mul, q_rot}
+use stdlib::motion::mood::{Mood, mix_mood, mood_exhausted, mood_proud, mood_timid}
+use stdlib::motion::pipeline::{motion_accent, motion_bob, motion_body_twist, motion_foot_plan, motion_head_lead, motion_squash, motion_swing_lift}
+use stdlib::motion::solve::{solve_2bone_ik}
+use stdlib::motion::springs::{spring_follow}
+use stdlib::sdf::solid::{box_sdf}
+
+const ground_y = 0.075m
+const com_height = 0.82m
+const half_stance = 0.11m
+const step_time = 0.4s
+const step_ticks = u32(48)
+const steps = u32(8)
+const gravity = 9.81
+const normal_force = 3.41 * gravity
+const pitch_inertia = 0.48
+const forward_speed = 0.52
+const neck_length = 0.15m
+const wing_mass = [0.34, 0.27]
+
+fn intent(t: s) -> v2 = dcm_reversal_velocity([forward_speed, 0.0], [-0.47, 0.0], (t - 0.87s) / 0.58s)
+
+fn bearing(t: s) -> rad = 0.40rad * smootherstep(0.76s, 1.36s, t) - 0.54rad * smootherstep(1.36s, 2.0s, t)
+
+fn affect_at(sneak: f, weary: f) -> Mood = mix_mood(mix_mood(mood_proud(), mood_timid(), sneak), mood_exhausted(), weary)
+
+# Two wing masses sweep a closed shape loop every 0.8 s during the walk.
+# Shape and derivative ease to a stop together after the retreat.
+fn wing_shape(t: s) -> v4 {
+  let omega = 7.853981634
+  let clock = omega * t
+  let fade = clamp((t - 2.8s) / 0.4s, 0.0, 1.0)
+  let gain = 1.0 - smootherstep(0.0, 1.0, fade)
+  let edge = fade * (1.0 - fade)
+  let gain_rate = -75.0 * edge * edge
+  let shape = [0.58 * sin(clock), 0.46 * cos(clock)]
+  let rates = [0.58 * omega * cos(clock), -0.46 * omega * sin(clock)]
+  v4(gain * shape, gain * rates + gain_rate * shape)
+}
+
+fn wing_arms(r: v2) -> v4 =
+  [-0.04 - 0.27 * cos(r.x), 0.16 - 0.27 * sin(r.x), 0.02 - 0.24 * cos(r.y), -0.15 - 0.24 * sin(r.y)]
+
+fn wing_rates(r: v2, rate: v2) -> v4 =
+  [0.27 * sin(r.x) * rate.x, -0.27 * cos(r.x) * rate.x, 0.24 * sin(r.y) * rate.y, -0.24 * cos(r.y) * rate.y]
+
+fn wing_inertia(arms: v4) -> v4 = locked_inertia_2d(2.8, 0.19, wing_mass, arms)
+
+fn connection_column(r: v2, basis: v2) -> v3 {
+  let arms = wing_arms(r)
+  connection_body_twist(wing_inertia(arms), shape_momentum(wing_mass, arms, wing_rates(r, basis)), v3(0.0))
+}
+
+fn wing_curvature(r: v2) -> f {
+  let ex = [1.0, 0.0]
+  let ez = [0.0, 1.0]
+  let h = 0.002
+  let da2 = (connection_column(r + h * ex, ez) - connection_column(r - h * ex, ez)) / (2.0 * h)
+  let da1 = (connection_column(r + h * ez, ex) - connection_column(r - h * ez, ex)) / (2.0 * h)
+  connection_curvature_yaw(connection_column(r, ex), connection_column(r, ez), da2, da1)
+}
+
+fn yaw_local(v: v3, yaw: rad) -> v3 = q_rot(q_exp([0.0, -yaw, 0.0]), v)
+
+kind Heron @World (
+  physics_weight: f in 0.0..1.0 = 0.86, style_weight: f in 0.0..1.0 = 0.88,
+  x: m = 0m, z: m = 0m, vx: f, vz: f,
+  pin_x: m, pin_z: m, from_x: m, from_z: m, aim_x: m, aim_z: m,
+  cmp_x: m = 0m, cmp_z: m = 0m, stance_side: f = 1.0, swing_u: f = 0.0, lift: m = 0m,
+  phase_x: m = 0m, phase_z: m = 0m, yaw: rad = 0rad, gauge_yaw: f,
+  bob: m = 0m, bob_rate: f = 0.0, scale_x: f = 1.0, scale_y: f = 1.0,
+  pitch: rad = 0rad, pitch_rate: f = 0.0, head_lead: rad = 0rad,
+  neck_bend: f = 0.0, neck_bend_rate: f = 0.0, neck_twist: f = 0.0, neck_twist_rate: f = 0.0,
+  sneak: f = 0.0, weary: f = 0.0
+) {}
+
+law walk(w: Heron, dt: s) writes w.{x, z, vx, vz, pin_x, pin_z, from_x, from_z, aim_x, aim_z, cmp_x, cmp_z,
+  stance_side, swing_u, lift, phase_x, phase_z, yaw, gauge_yaw, bob, bob_rate, scale_x, scale_y, pitch, pitch_rate,
+  head_lead, neck_bend, neck_bend_rate, neck_twist, neck_twist_rate, sneak, weary} {
+  let tick = u32(max(0.0, floor(time * 120.0 + 0.5) - 1.0))
+  let step = tick / step_ticks
+  let edge = tick % step_ticks == 0u
+  let moving = step < steps
+  let tau = dcm_time_constant(ground_y + com_height, ground_y, gravity)
+  let com = [w.x, w.z]
+  let velocity = [w.vx, w.vz]
+  let sneak = smootherstep(0.73s, 1.42s, time) * (1.0 - smootherstep(1.72s, 2.27s, time))
+  let weary = smootherstep(2.08s, 3.14s, time)
+  let affect = affect_at(sneak, weary)
+  let style = w.style_weight
+  let accent = motion_accent((time - 0.78s) / 0.92s, style)
+  var pin = [w.pin_x, w.pin_z]
+  var from = [w.from_x, w.from_z]
+  var aim = [w.aim_x, w.aim_z]
+  var cmp = [w.cmp_x, w.cmp_z]
+  var side = w.stance_side
+  var lift = w.lift
+  var gauge = w.gauge_yaw
+  let wing = wing_shape(time)
+  if edge && step <= steps {
+    if step > 0u {
+      from = pin
+      pin = aim
+      side = -side
+    }
+    if moving {
+      let start = f32(step) * step_time
+      let terminal = step >= steps - 2u
+      let last = step == steps - 1u
+      let advance = intent(start + 1.5 * step_time).x * step_time
+      let exit_stride = intent(start + 2.5 * step_time).x * step_time
+      let second = select([advance, 2.0 * half_stance * side], v2(0.0), last)
+      let offset = dcm_periodic_offset([exit_stride, -2.0 * half_stance * side], tau, step_time)
+      let exit = select(offset, v2(0.0), terminal)
+      cmp = dcm_recovery_cmp(pin, [0.0, pitch_inertia * w.pitch_rate], normal_force, 0.48s, 0.014m)
+      let plan = motion_foot_plan([com.x, ground_y + com_height, com.y], velocity, cmp, gravity, ground_y,
+        step_time, step_time, second, exit, ground_y)
+      aim = plan.xz
+      lift = motion_swing_lift(affect, 0.132m, style)
+      gauge = wing_curvature(wing.xy)
+    } else {
+      cmp = pin
+      aim = from
+    }
+  }
+
+  var state = v4(com, velocity)
+  if moving {
+    state = dcm_state_step(com, velocity, cmp, tau, dt)
+  } else {
+    # The last landing sets xi = pin. Evolve only the convergent mode to
+    # keep roundoff from exciting the unstable mode during an indefinite hold.
+    let error = (com - pin) * exp(-dt / tau)
+    state = v4(pin + error, -error / tau)
+  }
+  let u = select(0.0, f32(tick % step_ticks + 1u) / f32(step_ticks), moving)
+  let arch = sin(3.141592654 * u)
+  let bob = motion_bob([w.bob, w.bob_rate], 0.026m * arch * arch, accent, affect, style, dt)
+  let impact = select(0.0, 0.16 * (1.0 - smootherstep(0.0, 0.20, min(u, 1.0 - u))) *
+    smootherstep(0s, 0.22s, time), moving)
+  let scale = motion_squash(affect, bob.y, impact, style)
+  let pitch_goal = clamp(-0.18rad * state.z + style * affect.origin.z * 0.45 + 0.16rad * accent, -0.30rad, 0.30rad)
+  # Apply the same held centroidal torque to the pitch spring that shifted the CMP.
+  let pitch_accel = (pin.x - cmp.x) * normal_force / pitch_inertia
+  let frequency = 6.283185307 * affect.tangent.x
+  let pitch = spring_follow(w.pitch, w.pitch_rate, pitch_goal + pitch_accel / max(1.0, frequency * frequency),
+    affect.tangent.x, affect.tangent.y, dt)
+
+  let arms = wing_arms(wing.xy)
+  let shape_velocity = shape_momentum(wing_mass, arms, wing_rates(wing.xy, wing.zw))
+  let steer = [0.0, 0.0, 6.0 * (bearing(time) - w.yaw)]
+  let twist = motion_body_twist(wing_inertia(arms), shape_velocity, v3(0.0), steer, wing_inertia(wing_arms(v2(0.0))), w.physics_weight)
+  let phase = geometric_phase_step([w.phase_x, w.phase_z, w.yaw], twist, dt)
+  let head = motion_head_lead(affect, bearing(time + 0.14s) - phase.z, accent, style)
+  let neck_rest = [0.0, 2.2 * head, -4.4 * pitch.x - 1.3 * accent]
+  let neck = cosserat_relax([0.0, w.neck_twist, w.neck_bend], [0.0, w.neck_twist_rate, w.neck_bend_rate],
+    neck_rest, affect.tangent.x, affect.tangent.y, dt)
+
+  w.x = state.x
+  w.z = state.y
+  w.vx = state.z
+  w.vz = state.w
+  w.pin_x = pin.x
+  w.pin_z = pin.y
+  w.from_x = from.x
+  w.from_z = from.y
+  w.aim_x = aim.x
+  w.aim_z = aim.y
+  w.cmp_x = cmp.x
+  w.cmp_z = cmp.y
+  w.stance_side = side
+  w.swing_u = u
+  w.lift = lift
+  w.gauge_yaw = gauge
+  w.phase_x = phase.x
+  w.phase_z = phase.y
+  w.yaw = phase.z
+  w.bob = bob.x
+  w.bob_rate = bob.y
+  w.scale_x = scale.x
+  w.scale_y = scale.y
+  w.pitch = pitch.x
+  w.pitch_rate = pitch.y
+  w.head_lead = head
+  w.neck_twist = neck.origin.y
+  w.neck_twist_rate = neck.tangent.y
+  w.neck_bend = neck.origin.z
+  w.neck_bend_rate = neck.tangent.z
+  w.sneak = sneak
+  w.weary = weary
+}
+
+# Five inextensible edges, with rest bends of opposite sign in the lower
+# and upper neck. All curvature is measured in the edge's material frame.
+fn neck_link(root: p3@World, yaw: rad, pitch: rad, drive: v3, mood: v2, link: u) -> frame@World {
+  let base_bend = [5.2, 3.0, -3.5, -5.2]
+  let yaw_q = q_exp([0.0, -yaw, 0.0])
+  var frame = q_mul(yaw_q, q_exp([0.0, 0.0, -0.73 + pitch]))
+  var start = root
+  var end = root
+  for i in 0..5 {
+    if i <= link {
+      let along = f32(i) * 0.25
+      let bend = select(base_bend[i % 4u], -2.4, i == 4u)
+      let rest = cosserat_rest_curvature([0.0, 0.14, bend], along, (1.0 - mood.x) * (1.0 - mood.y), mood.x, mood.y)
+      let next = cosserat_step_frame(frame, rest + drive, neck_length)
+      let strain = cosserat_darboux(frame, next, neck_length)
+      let offset = cosserat_edge(frame, strain, neck_length)
+      start = end
+      end = end + offset
+      frame = next
+    }
+  }
+  let gaze = q_mul(yaw_q, q_exp([0.0, -drive.y * 0.42, pitch - 0.16 * mood.y]))
+  let fwd = q_rot(gaze, [1.0, 0.0, 0.0])
+  let lateral = q_rot(gaze, [0.0, 0.0, 1.0])
+  let zero = [0]@World
+  frame_axes(start, end - start, [fwd.x, fwd.y, fwd.z]@World - zero, [lateral.x, lateral.y, lateral.z]@World - zero)
+}
+
+fn part_endpoints(a: p3@World, b: p3@World) -> frame@World {
+  let zero = a - a
+  frame_axes(a, b - a, zero, zero)
+}
+
+fn heron_part(part: u, root: p3@World, heading: v2, drive: v3, mood: v2,
+               wing: v4, near_toe: p3@World, far_toe: p3@World, width: f) -> frame@World {
+  let yaw = heading.x
+  if part == 0u {
+    return part_endpoints(root + yaw_local([-0.32 * width, 0.044, 0.0], yaw),
+      root + yaw_local([0.32 * width, 0.044, 0.0], yaw))
+  }
+  if part == 1u {
+    return part_endpoints(root + yaw_local([-0.17, 0.06, 0.0], yaw), root + yaw_local([-0.48, 0.1, 0.0], yaw))
+  }
+  if part < 4u {
+    let side = select(-1.0, 1.0, part == 2u)
+    let arms = wing_arms(wing.xy)
+    let tip = select(arms.zw, arms.xy, part == 2u)
+    return part_endpoints(root + yaw_local([0.14, 0.08, side * 0.143], yaw), root + yaw_local([tip.x, 0.048, tip.y], yaw))
+  }
+  if part < 12u {
+    let near = part < 8u
+    let side = select(-1.0, 1.0, near)
+    let toe = if near { near_toe } else { far_toe }
+    let bone = (part - 4u) % 4u
+    if bone == 2u { return part_endpoints(toe, toe + [0.109, -0.002, 0.029 * side]) }
+    if bone == 3u { return part_endpoints(toe, toe + [0.087, -0.002, -0.033 * side]) }
+    let hip = root + yaw_local([-0.024, 0.0, side * 0.093], yaw)
+    let pole = yaw_local([-1.0, 0.12, side * 0.12], yaw)
+    let knee = solve_2bone_ik(hip, toe, 0.46m, 0.49m, dir([pole.x, pole.y, pole.z]@World))
+    if bone == 0u { return part_endpoints(hip, knee) }
+    return part_endpoints(knee, toe)
+  }
+  let collar = root + yaw_local([0.202, 0.095, 0.0], yaw)
+  let link = if part < 17u { part - 12u } else { 4u }
+  let neck = neck_link(collar, yaw, heading.y, drive, mood, link)
+  if part < 17u { return neck }
+  let head = neck.origin + neck.tangent
+  let face = neck.normal
+  if part == 17u { return part_endpoints(head - face * 0.085, head + face * 0.112) }
+  part_endpoints(head + face * 0.061, head + face * 0.322 + [0.0, -0.028, 0.0])
+}
+
+kind HeronPart @World (
+  part: u in 0..19, radius_a: m > 0m, radius_b: m > 0m,
+  cap_a: m, cap_b: m, shoulder: f,
+  ax: m, ay: m, az: m, bx: m, by: m, bz: m,
+  width: f = 1.0, height: f = 1.0
+) {
+  # Parametric surfaces evaluate pose at the vertices. The frozen culler
+  # sees the starting pose, which is inside the fixed review camera.
+  surface(u, v) grid 24x20 {
+    let start = [ax, ay, az]@World
+    let end = [bx, by, bz]@World
+    let extent = end - start
+    let span = max(1e-5, length(extent))
+    let axis = extent / span
+    let cross_axis = cross([0.0, 0.0, 1.0]@World - [0]@World, axis)
+    let up = cross_axis / max(1e-5, length(cross_axis))
+    let side = cross(axis, up)
+    let angle = 3.141592654 * v
+    let axial = cos(angle)
+    let progress = 0.5 * (1.0 - axial)
+    let station = mix(-cap_a, span + cap_b, progress)
+    let radius = mix(radius_a, radius_b, progress) * sin(angle) * (1.0 + shoulder * axial * axial)
+    let around = 6.283185307 * u
+    start + axis * station + radius * (side * (width * cos(around)) + up * (height * sin(around)))
+  }
+  material(p, n, uv) {
+    var color = rgb(0.0)
+    if part < 4u {
+      color = mix([0.055, 0.105, 0.14], [0.18, 0.29, 0.33], smoothstep(0.9m, 1.14m, p.y))
+    } else if part < 12u {
+      color = [0.25, 0.16, 0.085]
+    } else if part < 17u {
+      color = mix([0.17, 0.28, 0.32], [0.82, 0.83, 0.73], smoothstep(0.97m, 1.57m, p.y))
+    } else if part == 17u {
+      let around = sin(6.283185307 * uv.x)
+      let eye = length([(around - 0.36) * 0.075, (uv.y - 0.58) * 0.21])
+      let brow = smoothstep(0.40, 0.79, uv.y) * smoothstep(0.02, 0.60, around)
+      let feather = mix([0.86, 0.85, 0.75], [0.18, 0.26, 0.29], 0.66 * brow)
+      let gold = mix(feather, [0.96, 0.64, 0.20], 1.0 - smoothstep(0.010, 0.019, eye))
+      color = mix(gold, [0.021, 0.032, 0.037], 1.0 - smoothstep(0.004, 0.008, eye))
+    } else {
+      color = mix([0.52, 0.24, 0.05], [0.90, 0.55, 0.14], smoothstep(0.10, 0.75, uv.y))
+    }
+    ggx(color, 0.49, 0.0) + coat(select(0.04, 0.13, part == 17u), 0.13)
+  }
+}
+
+law articulate(n: HeronPart, dt: s, bodies: [Heron]) writes n.{ax, ay, az, bx, by, bz, width, height} {
+  let w = bodies[0]
+  let root = [w.x + w.phase_x, ground_y + com_height + w.bob, w.z + w.phase_z]@World
+  let u = clamp(w.swing_u, 0.0, 1.0)
+  let turn = smootherstep(0.0, 1.0, u)
+  let xy = mix([w.from_x, w.from_z], [w.aim_x, w.aim_z], turn)
+  let arch = u * (1.0 - u)
+  let raised = 64.0 * arch * arch * arch * w.lift
+  let swing = [xy.x, ground_y + 0.014m + raised, xy.y]@World
+  let stance = [w.pin_x, ground_y + 0.014m, w.pin_z]@World
+  let near = if w.stance_side > 0.0 { stance } else { swing }
+  let far = if w.stance_side > 0.0 { swing } else { stance }
+  let drive = [0.70 * w.head_lead, w.neck_twist, w.neck_bend]
+  let mood = [w.sneak * w.style_weight, w.weary * w.style_weight]
+  let pose = heron_part(n.part, root, [w.yaw, w.pitch], drive, mood, wing_shape(time), near, far, w.scale_x)
+  let end = pose.origin + pose.tangent
+  n.ax = pose.origin.x
+  n.ay = pose.origin.y
+  n.az = pose.origin.z
+  n.bx = end.x
+  n.by = end.y
+  n.bz = end.z
+  n.width = select(1.0, w.scale_x, n.part == 0u)
+  n.height = select(1.0, w.scale_y * 0.94, n.part == 0u)
+}
+
+kind Deck @World () {
+  visible(ro, rd) = ray_ground(ro - ([0.0, ground_y, 0.0]@World - [0]@World), rd, 2.5m)
+  trace(p) = box_sdf(p - [0.0, ground_y - 0.025m, 0.0]@World, [2.5, 0.025, 2.5])
+  material(p, n) {
+    let grid = abs(fract(p.xz * 4.0 + v2(0.5)) - v2(0.5))
+    let line = 1.0 - smoothstep(0.005, 0.014, min(grid.x, grid.y))
+    ggx(mix([0.28, 0.32, 0.31], [0.20, 0.25, 0.25], line * 0.72), 0.84, 0.0)
+  }
+}
+
+fn studio_sky(rd: rgb, sun: rgb) -> rgb = mix([0.48, 0.56, 0.54], [0.18, 0.29, 0.36], smoothstep(0.0, 0.65, rd.y))
+
+camera Main { eye: [1.68, 1.47, 3.75]@World, at: [0.31, 0.89, 0.0]@World, fov: 0.57 }
+
+build {
+  let tau = dcm_time_constant(ground_y + com_height, ground_y, gravity)
+  let stride = forward_speed * step_time
+  let offset = dcm_periodic_offset([stride, -2.0 * half_stance], tau, step_time)
+  emit Heron(vx: (0.5 * stride + offset.x) / tau, vz: (half_stance + offset.y) / tau,
+    pin_x: 0.5 * stride, pin_z: half_stance, from_x: -0.5 * stride, from_z: -half_stance,
+    aim_x: -0.5 * stride, aim_z: -half_stance, gauge_yaw: wing_curvature(wing_shape(0s).xy))
+  let bind = dq_from_rt(q_id(), [0.0, ground_y + com_height, 0.0])
+  let rest = dq_transform_point(bind, v3(0.0))
+  let root = [rest.x, rest.y, rest.z]@World
+  let near = [0.5 * stride, ground_y + 0.014m, half_stance]@World
+  let far = [-0.5 * stride, ground_y + 0.014m, -half_stance]@World
+  build for i in 0..19 {
+    let pose = heron_part(i, root, v2(0.0), v3(0.0), v2(0.0), wing_shape(0s), near, far, 1.0)
+    let end = pose.origin + pose.tangent
+    let bone = i % 4u
+    let radii = if i == 0u { [0.18, 0.18] } else if i == 1u { [0.105, 0.021] } else if i < 4u { [0.09, 0.025] }
+      else if i < 12u { [0.036, 0.020, 0.014, 0.013][bone] * [1.0, 0.72] }
+      else if i < 17u { [0.088, 0.078] - v2(0.010 * f32(i - 12u)) }
+      else if i == 17u { [0.073, 0.073] } else { [0.035, 0.004] }
+    let ovoid = i == 0u || i == 17u
+    let abutting = i >= 4u && i < 17u
+    let caps = radii * select(0.0, 0.95, abutting)
+    emit HeronPart(part: i, radius_a: radii.x, radius_b: radii.y, cap_a: caps.x, cap_b: caps.y,
+      shoulder: select(0.65, 0.0, ovoid), height: select(1.0, 0.94, i == 0u),
+      ax: pose.origin.x, ay: pose.origin.y, az: pose.origin.z, bx: end.x, by: end.y, bz: end.z)
+  }
+  emit Deck()
+  emit Sun(dir: dir([-0.44, 0.78, 0.45]@World), color: [2.80, 2.48, 2.10])
+  emit Sky(zenith: [0.19, 0.33, 0.49], horizon: [0.55, 0.64, 0.65])
+}
+
+schedule Main {
+  run_laws(walk, articulate)
+  use_camera(Main)
+  cull_indirect(HeronPart, Deck)
+  render_bundle(Vis64) { draw_indirect(HeronPart, Deck) }
+  find_shadow_map(HeronPart, Deck, size: 2048)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [-0.44, 0.78, 0.45])
+  tonemap_aces(ColorHdr, sky: studio_sky)
+}

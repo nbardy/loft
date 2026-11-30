@@ -1,0 +1,643 @@
+# MARA V3 — Genuinely Pretty & Captivating Stylized Heroine (`scenes/mara_v3_pretty.loft`)
+# Built following the 6 Disney / Pixar / Arcane / Spider-Gwen Beauty-Appeal Laws:
+#   1. Graceful soft oval-heart face silhouette (NO alien cheekbone bulge, NO witchy V-chin!)
+#   2. Big, soulful, TALL-ARCHED eyes with large emerald-gold irises (0.62!), calm parallel gaze & lush curved dark lashes!
+#   3. Slender continuous S-curve delicate nose (pretty in BOTH Front AND 90-deg Profile!)
+#   4. Soft, balanced, confident warm smile nestled naturally into cheeks (NO duck-pout, NO twisted grimace!)
+#   5. Luminous creamy-peach velvety skin under flattering warm 3/4 beauty key + delicate rose blush + cool midnight rim!
+#   6. Lush sweeping curtain bangs framing forehead + sleek brass tinkerer goggles + peeking ear & delicate gold hoop + cozy pine knit!
+
+use stdlib::sdf::solid::{sphere, ellipsoid, round_cone, smin, smax, ssub}
+use stdlib::sdf::sculpt::{sabs}
+use stdlib::materials::bsdf::{ggx, coat}
+use stdlib::lighting::lookdev::{lookdev_shade}
+use stdlib::lighting::pixar_eye::{pixar_eye_bsdf}
+use stdlib::field::field::{vol_build_live, vol_cast_shadow, vol_draw_custom}
+use stdlib::post::bloom::{bloom_present}
+
+# === Live Beauty-Appeal Proportion, Expression & Lighting Sliders ===
+param jaw_w: f = 0.0565 in 0.048..0.068
+param jaw_y: f = -0.032 in -0.046..-0.018
+param chin_y: f = -0.073 in -0.084..-0.060
+param chin_z: f = 0.066 in 0.054..0.078
+
+param cheek_x: f = 0.036 in 0.028..0.046
+param cheek_y: f = -0.006 in -0.018..0.008
+param cheek_z: f = 0.058 in 0.046..0.070
+
+# Big, soulful, properly spaced tall-arched eyes (`eye_x = 0.0325` -> classic 1-eye-width apart!)
+param eye_x: f = 0.0325 in 0.027..0.038
+param eye_y: f = 0.0155 in 0.008..0.025
+param eye_z: f = 0.0715 in 0.062..0.080
+param lid_open_l: f = 0.0130 in 0.007..0.017
+param lid_open_r: f = 0.0135 in 0.007..0.017
+param brow_y: f = 0.0445 in 0.036..0.054
+param brow_asym: f = 0.0024 in -0.002..0.006
+
+# Slender, refined, delicate S-curve nose (pretty in Front AND 90-deg Profile!)
+param nose_tip_y: f = -0.0095 in -0.018..0.002
+param nose_tip_z: f = 0.1055 in 0.094..0.114
+param nose_w: f = 0.0074 in 0.005..0.011
+
+# Soft, balanced, confident warm smile (sitting gently ON the muzzle, ZERO pucker/pout!)
+param mouth_y: f = -0.0385 in -0.046..-0.030
+param mouth_z: f = 0.0912 in 0.082..0.100
+param mouth_w: f = 0.0282 in 0.020..0.034
+param smile_l: f = 0.0058 in -0.002..0.012
+param smile_r: f = 0.0080 in 0.000..0.014
+param neck_z: f = -0.017 in -0.028..-0.004
+
+# Flattering Velvety Beauty Look-Dev Sliders
+param key_gain: f = 1.06 in 0.70..1.45
+param skin_warm: f = 1.04 in 0.80..1.30
+param sss_rich: f = 0.96 in 0.50..1.50
+param blush_amt: f = 0.75 in 0.0..1.4
+param freckle_amt: f = 0.52 in 0.0..1.2
+param lip_rich: f = 1.08 in 0.50..1.50
+param head_viz: f = 0.0 in 0.0..6.0
+
+# Subtle graceful 3.5-deg head tilt around neck pivot `[0, -0.090, -0.015]`
+fn untilted(p: rgb) -> rgb {
+  let pivot = [0.0, -0.090, -0.015]
+  let ang = -0.061
+  let c = cos(ang)
+  let s = sin(ang)
+  let q = p - pivot
+  pivot + [q.x * c - q.y * s, q.x * s + q.y * c, q.z]
+}
+
+fn torus_z(p: rgb, r_maj: f, r_min: f) -> f {
+  let qx = length([p.x, p.y]) - r_maj
+  length([qx, p.z]) - r_min
+}
+
+fn mara_sky(d: rgb, sun: rgb) -> rgb {
+  # Moody midnight workshop backdrop with warm golden defocused lantern bokeh!
+  let h = clamp(d.y, -0.35, 1.0)
+  let bot = [0.012, 0.018, 0.036]
+  let mid = [0.022, 0.038, 0.068]
+  let top = [0.010, 0.017, 0.040]
+  let g = mix(bot, mix(mid, top, smoothstep(0.0, 0.70, h)), smoothstep(-0.22, 0.18, h))
+  let b1 = pow(max(dot(d, normalize([0.52, 0.18, -0.83])), 1e-5), 14.0) * [0.34, 0.17, 0.065]
+  let b2 = pow(max(dot(d, normalize([-0.54, 0.24, -0.80])), 1e-5), 18.0) * [0.22, 0.12, 0.055]
+  let b3 = pow(max(dot(d, normalize([-0.64, -0.10, -0.76])), 1e-5), 12.0) * [0.04, 0.13, 0.26]
+  g + b1 + b2 + b3
+}
+
+fn mara_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  lookdev_shade(
+    b, n, v, sun, shadow, ao,
+    [1.68 * key_gain, 1.28 * key_gain, 0.90 * key_gain], # Warm golden beauty tungsten key
+    [0.16, 0.27, 0.52],                                  # Soft cool midnight skylight fill
+    normalize([-0.72, -0.22, 0.66]),
+    [0.38, 0.17, 0.12],                                  # Gentle warm wood bounce
+    [0.78, 0.24, 0.14],                                  # Soft peach-coral SSS
+    0.20,
+    0.16,
+  )
+}
+
+# Local schedules for Mara V3's 104-lock flowing layered copper-auburn hair (`scenes/mara_v3_hair.wgsl`)
+schedule mara_v3_hair_shadow(
+  hx = 0.0, hy = 0.038, hz = -0.016,
+  hair_vol = 1.04,
+  bang_drop = 1.00,
+  len_scale = 0.96,
+  tilt_rad = 0.061,
+) {
+  pass mara_v3_hair_sh_pass reads [FrameUniform] writes [ShadowMap] {
+    draw(
+      "mara_v3_hair.wgsl",
+      "vs_mara_hair_shadow",
+      "fs_mara_hair_shadow",
+      cull: none,
+      blend: opaque,
+      vertices: 69888,
+      hx: hx, hy: hy, hz: hz,
+      hair_vol: hair_vol,
+      bang_drop: bang_drop,
+      len_scale: len_scale,
+      tilt_rad: tilt_rad,
+      root_r: 0.0, root_g: 0.0, root_b: 0.0,
+      tip_r: 0.0, tip_g: 0.0, tip_b: 0.0,
+      aov_mode: 0,
+    )
+  }
+}
+
+schedule mara_v3_hair_draw(
+  hx = 0.0, hy = 0.038, hz = -0.016,
+  hair_vol = 1.04,
+  bang_drop = 1.00,
+  len_scale = 0.96,
+  tilt_rad = 0.061,
+  root_r = 0.020, root_g = 0.007, root_b = 0.004,
+  tip_r = 0.148, tip_g = 0.048, tip_b = 0.016,
+) {
+  pass mara_v3_hair_dr_pass reads [FrameUniform] writes [ColorHdr, Vis64, DepthBuf] {
+    draw(
+      "mara_v3_hair.wgsl",
+      "vs_mara_hair",
+      "fs_mara_hair",
+      cull: none,
+      blend: opaque,
+      vertices: 69888,
+      hx: hx, hy: hy, hz: hz,
+      hair_vol: hair_vol,
+      bang_drop: bang_drop,
+      len_scale: len_scale,
+      tilt_rad: tilt_rad,
+      root_r: root_r, root_g: root_g, root_b: root_b,
+      tip_r: tip_r, tip_g: tip_g, tip_b: tip_b,
+      aov_mode: if aov == normal { 1 } else { 0 },
+    )
+  }
+}
+
+# =====================================================================
+# MARA V3 GRACEFUL PRETTY HEAD (128^3 Live ZBrush `VolBase`!)
+# =====================================================================
+fn mara_head_base_sdf(pq_w: p3@World) -> f {
+  let zero = [0.0, 0.0, 0.0]@World
+  let p_raw = (pq_w - zero).xyz
+  let w_tilt = smoothstep(-0.15, -0.05, p_raw.y)
+  let p = mix(p_raw, untilted(p_raw), w_tilt)
+  let pq = zero + p
+
+  # 1. GRACEFUL SOFT OVAL-HEART SILHOUETTE (Classic Disney/Pixar/Arcane Pretty Proportions!)
+  #    Smooth temples -> gentle rounded cheekbones -> soft curved U-heart jaw -> delicate rounded chin!
+  let cranium = ellipsoid(p - [0.0, 0.040, -0.015], [0.088, 0.096, 0.102])
+  let forehead = ellipsoid(p - [0.0, 0.048, 0.020], [0.075, 0.058, 0.074])
+  let jaw_core = ellipsoid(p - [0.0, jaw_y, 0.016], [jaw_w, 0.054, 0.065])
+  let chin = ellipsoid(p - [0.0, chin_y, chin_z], [0.021, 0.017, 0.020])
+  let muzzle = ellipsoid(p - [0.0, mouth_y + 0.003, mouth_z - 0.036], [0.034, 0.024, 0.030])
+  let head_base = smin(
+    smin(smin(cranium, forehead, 0.032), jaw_core, 0.038),
+    smin(chin, muzzle, 0.028),
+    0.026,
+  )
+
+  # Gentle, soft, flattering cheekbones (NEVER bulging into an alien diamond!)
+  let cheek = smin(
+    ellipsoid(p - [-cheek_x, cheek_y, cheek_z], [0.024, 0.022, 0.025]),
+    ellipsoid(p - [ cheek_x, cheek_y + 0.001, cheek_z], [0.024, 0.022, 0.025]),
+    0.024,
+  )
+  # Soft feminine supraorbital brow cushion (gentle arch, zero heavy Neanderthal ledge!)
+  let brow_ridge = smin(
+    round_cone(pq, zero + [-0.012, brow_y - 0.002, 0.084], zero + [-0.050, brow_y + 0.001, 0.068], 0.0075m, 0.0058m),
+    round_cone(pq, zero + [ 0.012, brow_y - 0.001 + brow_asym * 0.5, 0.084], zero + [ 0.050, brow_y + 0.002 + brow_asym * 0.6, 0.068], 0.0075m, 0.0058m),
+    0.020,
+  )
+  let chin_soft = ellipsoid(p - [0.0, mouth_y - 0.016, mouth_z + 0.004], [0.013, 0.0025, 0.0025])
+
+  # Slender, graceful, slightly longer neck + delicate peeking left ear!
+  let neck = round_cone(pq, zero + [0.0, -0.068, neck_z + 0.003], zero + [0.0, -0.220, neck_z - 0.008], 0.0275m, 0.0345m)
+  let ear_l = ssub(
+    ellipsoid(p - [-0.092, 0.000, -0.002], [0.0125, 0.025, 0.0165]),
+    ellipsoid(p - [-0.100, 0.000, 0.001], [0.0058, 0.012, 0.0075]),
+    0.005,
+  )
+  let ear_r = ssub(
+    ellipsoid(p - [ 0.088, 0.000, -0.016], [0.010, 0.023, 0.015]),
+    ellipsoid(p - [ 0.096, 0.000, -0.013], [0.0052, 0.011, 0.0070]),
+    0.005,
+  )
+  let head_sculpt = ssub(
+    smin(smin(smin(head_base, cheek, 0.032), brow_ridge, 0.024), smin(neck, min(ear_l, ear_r), 0.010), 0.022),
+    chin_soft,
+    0.006,
+  )
+
+  # 2. SOULFUL, TALL-ARCHED, RECESSED PIXAR EYE SOCKETS (ZERO Bulge, ZERO Under-Eye Pouches!)
+  #    Socket centered slightly higher (`eye_y + 0.004`) so the smooth cheek meets the lower lid cleanly with ZERO bag!
+  let sock_l = ellipsoid(p - [-eye_x, eye_y + 0.004, eye_z + 0.014], [0.0225, 0.0165, 0.0155])
+  let sock_r = ellipsoid(p - [ eye_x, eye_y + 0.004, eye_z + 0.014], [0.0225, 0.0165, 0.0155])
+  let head_carved = ssub(head_sculpt, min(sock_l, sock_r), 0.018)
+
+  let eye_r = 0.0220
+  let pl_l = p - [-eye_x, eye_y, eye_z]
+  let pl_r = p - [ eye_x, eye_y, eye_z]
+
+  # Soft rounded bell-curve upper eyelid arch (tall, pretty, soulful Disney/Pixar curve!)
+  let ulid_shell_l = abs(sphere(pl_l, eye_r + 0.0018)) - 0.0017
+  let ulid_shell_r = abs(sphere(pl_r, eye_r + 0.0018)) - 0.0017
+  let arch_l = pl_l.y + 0.065 * pl_l.x + 7.5 * pl_l.x * pl_l.x
+  let arch_r = pl_r.y - 0.065 * pl_r.x + 7.5 * pl_r.x * pl_r.x
+  let ulid_l = smax(smax(ulid_shell_l, -(arch_l - lid_open_l), 0.0022), -pl_l.z - 0.003, 0.0040)
+  let ulid_r = smax(smax(ulid_shell_r, -(arch_r - lid_open_r), 0.0022), -pl_r.z - 0.003, 0.0040)
+
+  # Sleek thin lower eyelid rim (ZERO lower-eye pouch or bag!)
+  let llid_shell_l = abs(sphere(pl_l, eye_r + 0.0005)) - 0.0007
+  let llid_shell_r = abs(sphere(pl_r, eye_r + 0.0005)) - 0.0007
+  let larch_l = pl_l.y + 0.045 * pl_l.x - 4.0 * pl_l.x * pl_l.x
+  let larch_r = pl_r.y - 0.045 * pl_r.x - 4.0 * pl_r.x * pl_r.x
+  let llid_l = smax(smax(llid_shell_l, larch_l + 0.0094, 0.0036), -pl_l.z - 0.003, 0.0045)
+  let llid_r = smax(smax(llid_shell_r, larch_r + 0.0094, 0.0036), -pl_r.z - 0.003, 0.0045)
+
+  let inner_bridge_l = ellipsoid(p - [-(eye_x - 0.0175), eye_y - 0.001, eye_z + 0.013], [0.0080, 0.0090, 0.0110])
+  let inner_bridge_r = ellipsoid(p - [ (eye_x - 0.0175), eye_y - 0.001, eye_z + 0.013], [0.0080, 0.0090, 0.0110])
+  let lids = smin(
+    smin(min(ulid_l, ulid_r), min(llid_l, llid_r), 0.0048),
+    min(inner_bridge_l, inner_bridge_r),
+    0.0070,
+  )
+
+  # 3. SLENDER, DELICATE, GRACEFUL S-CURVE NOSE (Pretty in Front AND 90-deg Profile!)
+  let glabella = round_cone(pq, zero + [0.0, eye_y + 0.014, eye_z + 0.015], zero + [0.0, eye_y + 0.002, eye_z + 0.021], 0.0056m, 0.0040m)
+  let bridge = round_cone(pq, zero + [0.0, eye_y + 0.002, eye_z + 0.021], zero + [0.0, nose_tip_y + 0.001, nose_tip_z - 0.004], 0.0040m, 0.0036m)
+  let tip = ellipsoid(p - [0.0, nose_tip_y + 0.0012, nose_tip_z], [0.0060, 0.0054, 0.0066])
+  let wing_l = ellipsoid(p - [-nose_w, nose_tip_y - 0.0022, nose_tip_z - 0.008], [0.0048, 0.0036, 0.0050])
+  let wing_r = ellipsoid(p - [ nose_w, nose_tip_y - 0.0022, nose_tip_z - 0.008], [0.0048, 0.0036, 0.0050])
+  let nostril_l = sphere(p - [-nose_w * 0.60, nose_tip_y - 0.0052, nose_tip_z - 0.0078], 0.0012)
+  let nostril_r = sphere(p - [ nose_w * 0.60, nose_tip_y - 0.0052, nose_tip_z - 0.0078], 0.0012)
+  let nose_core = smin(smin(glabella, bridge, 0.0070), tip, 0.0068)
+  let nose = ssub(smin(nose_core, min(wing_l, wing_r), 0.0062), min(nostril_l, nostril_r), 0.0010)
+
+  # 4. SOFT, GRACEFUL, PRETTY CONFIDENT SMILE (Harmonious Cupid's Bow + Plush Lower Lip, ZERO Pucker!)
+  let ulip_l = round_cone(pq, zero + [-0.0052, mouth_y + 0.0024, mouth_z + 0.0024], zero + [-mouth_w * 0.96, mouth_y + smile_l, mouth_z - 0.0022], 0.0029m, 0.0018m)
+  let ulip_r = round_cone(pq, zero + [ 0.0052, mouth_y + 0.0024, mouth_z + 0.0024], zero + [ mouth_w * 1.00, mouth_y + smile_r, mouth_z - 0.0020], 0.0029m, 0.0018m)
+  let upper_lip = smin(ulip_l, ulip_r, 0.0028)
+  let llip_l = round_cone(pq, zero + [-0.0042, mouth_y - 0.0026, mouth_z + 0.0022], zero + [-mouth_w * 0.88, mouth_y + smile_l - 0.0004, mouth_z - 0.0024], 0.0040m, 0.0018m)
+  let llip_r = round_cone(pq, zero + [ 0.0042, mouth_y - 0.0026, mouth_z + 0.0022], zero + [ mouth_w * 0.92, mouth_y + smile_r - 0.0004, mouth_z - 0.0022], 0.0040m, 0.0018m)
+  let lower_lip = smin(llip_l, llip_r, 0.0042)
+  let seam_l = round_cone(pq, zero + [0.0, mouth_y - 0.0001, mouth_z + 0.0046], zero + [-mouth_w * 0.98, mouth_y + smile_l + 0.0001, mouth_z - 0.0010], 0.0013m, 0.0011m)
+  let seam_r = round_cone(pq, zero + [0.0, mouth_y - 0.0001, mouth_z + 0.0046], zero + [ mouth_w * 1.02, mouth_y + smile_r + 0.0001, mouth_z - 0.0008], 0.0013m, 0.0011m)
+  let lips = ssub(smin(upper_lip, lower_lip, 0.0016), min(seam_l, seam_r), 0.0012)
+
+  let philtrum = round_cone(pq, zero + [0.0, nose_tip_y - 0.008, mouth_z + 0.004], zero + [0.0, mouth_y + 0.007, mouth_z + 0.005], 0.0018m, 0.0018m)
+
+  smin(
+    smin(ssub(head_carved, philtrum, 0.0016), lids, 0.0072),
+    smin(nose, lips, 0.0068),
+    0.0072,
+  )
+}
+
+# =====================================================================
+# MARA V3 LUMINOUS CREAMY-PEACH VELVET SKIN SHADER (ZERO SUNBURN, ZERO PLASTIC!)
+# =====================================================================
+fn mara_skin_shade(p_w: rgb, n: rgb, v: rgb, sun: rgb, h_k_cav_th: v4, d1: rgb, ao_sh: v2) -> rgb {
+  let mean_h = h_k_cav_th.x
+  let gauss_k = h_k_cav_th.y
+  let cavity = h_k_cav_th.z
+  let thickness = h_k_cav_th.w
+  let ao = ao_sh.x
+  let sh = ao_sh.y
+
+  let nl_raw = dot(n, sun)
+  let key = max(nl_raw, 0.0) * sh
+  let sky = (0.5 + 0.5 * n.y) * ao
+
+  # Live inspection overlays (0 ms recompile via `head_viz = 1..6`!)
+  if head_viz > 0.5 && head_viz < 1.5 {
+    let rim = pow(max(1.0 - max(dot(n, v), 0.0), 1e-5), 3.0) * ao
+    return [0.46, 0.43, 0.40] * (key * 1.35 + sky * 0.40 + rim * 0.25)
+  }
+  if head_viz >= 1.5 && head_viz < 2.5 {
+    let hs = clamp(mean_h * 0.055, -1.0, 1.0)
+    let c_pos = mix([0.20, 0.22, 0.26], [0.98, 0.72, 0.14], max(hs, 0.0))
+    let c_neg = mix([0.20, 0.22, 0.26], [0.08, 0.48, 0.96], max(-hs, 0.0))
+    let base = select(c_neg, c_pos, hs >= 0.0)
+    return base * (0.42 + 0.58 * (key * 0.75 + 0.25 * ao))
+  }
+  if head_viz >= 2.5 && head_viz < 3.5 {
+    let ks = clamp(gauss_k * 0.005, -1.0, 1.0)
+    let c_pos = mix([0.18, 0.20, 0.24], [0.96, 0.22, 0.68], max(ks, 0.0))
+    let c_neg = mix([0.18, 0.20, 0.24], [0.06, 0.86, 0.88], max(-ks, 0.0))
+    let base = select(c_neg, c_pos, ks >= 0.0)
+    return base * (0.42 + 0.58 * (key * 0.75 + 0.25 * ao))
+  }
+  if head_viz >= 3.5 && head_viz < 4.5 {
+    let c1 = cos(dot(p_w, d1) * 180.0)
+    let stripe = smoothstep(0.32, 0.88, c1 * c1)
+    let tint = mix([0.22, 0.58, 0.88], [0.96, 0.74, 0.28], abs(d1.y))
+    let base = mix([0.16, 0.18, 0.22], tint, stripe * 0.85)
+    return base * (0.42 + 0.58 * (key * 0.75 + 0.25 * ao))
+  }
+  if head_viz >= 4.5 && head_viz < 5.5 {
+    let base = mix([0.15, 0.17, 0.20], [0.10, 0.84, 0.44], smoothstep(0.08, 0.65, cavity))
+             + [0.96, 0.46, 0.12] * smoothstep(0.45, 0.95, thickness) * 0.78
+    return base * (0.40 + 0.60 * (key * 0.65 + 0.35 * ao))
+  }
+  if head_viz >= 5.5 {
+    let d_base = mara_head_base_sdf([0.0, 0.0, 0.0]@World + p_w)
+    let delta = clamp(d_base / 0.0032, -1.0, 1.0)
+    let neutral = [0.34, 0.33, 0.32]
+    let c_add = mix(neutral, [0.98, 0.56, 0.10], smoothstep(0.06, 1.0, max(delta, 0.0)))
+    let c_sub = mix(neutral, [0.08, 0.78, 0.96], smoothstep(0.06, 1.0, max(-delta, 0.0)))
+    let base = select(c_sub, c_add, delta >= 0.0)
+    return base * (key * 1.15 + sky * 0.42 + 0.14)
+  }
+
+  # Head-local frame for masks
+  let w_tilt = smoothstep(-0.15, -0.05, p_w.y)
+  let p = mix(p_w, untilted(p_w), w_tilt)
+  let zero = [0.0, 0.0, 0.0]@World
+  let pq = zero + p
+  let sx = sabs(p.x, 0.00015)
+  let pv = [sx, p.y, p.z]
+
+  # 1. LUMINOUS CREAMY-PEACH VELVET SKIN (Flattering Pixar Beauty Palette — ZERO chalky white, ZERO sunburn!)
+  let z_forehead = smoothstep(0.018, 0.070, p.y)
+  let z_jaw_cool = smoothstep(-0.032, -0.095, p.y)
+  let base_skin = [0.465, 0.295, 0.232] * [1.0 + 0.05 * (skin_warm - 1.0), 1.0, 1.0 - 0.07 * (skin_warm - 1.0)]
+  let skin_z1 = mix(base_skin, [0.505, 0.338, 0.256], z_forehead * 0.45)
+  let skin_z2 = mix(skin_z1, [0.375, 0.252, 0.228], z_jaw_cool * 0.40)
+
+  # Subtle flattering painterly warmth variation (gentle, smooth — zero blotchy noise!)
+  let brush_a = sin(p.x * 68.0 + p.y * 36.0 + sin(p.y * 28.0 - p.z * 44.0) * 1.2)
+  let painterly = brush_a * 0.025
+  let skin_painted = skin_z2 * [1.0 + painterly, 1.0 + painterly * 0.5, 1.0 - painterly * 0.5]
+
+  # Soft, pretty, flattering rose-peach blush (gentle halo on cheeks & ear, whisper on nose tip — ZERO sunburn!)
+  let d_cheek = length(pv - [cheek_x + 0.008, cheek_y - 0.002, cheek_z + 0.024])
+  let d_nose = length([p.x, p.y - nose_tip_y, p.z - nose_tip_z])
+  let d_ear = length(pv - [0.092, 0.000, -0.002])
+  let d_undereye = length([sx - eye_x, (p.y - (eye_y - 0.012)) * 2.2, p.z - (eye_z + 0.016)])
+  let undereye_bright = (1.0 - smoothstep(0.005, 0.020, d_undereye)) * 0.14
+  let blush = ((1.0 - smoothstep(0.008, 0.044, d_cheek)) * 0.24
+             + (1.0 - smoothstep(0.004, 0.016, d_nose)) * 0.14
+             + (1.0 - smoothstep(0.008, 0.034, d_ear)) * 0.22) * blush_amt
+  let skin_rested = mix(skin_painted, [0.54, 0.375, 0.305], undereye_bright)
+  let skin_blush = mix(skin_rested, [0.58, 0.245, 0.225], clamp(blush, 0.0, 0.34))
+
+  # Delicate, pretty scatter of tiny warm freckles across nose bridge & upper cheek apples!
+  let freck_zone = (1.0 - smoothstep(0.006, 0.044, length([p.x * 0.62, (p.y + 0.005) * 1.55, p.z - 0.096])))
+                 * smoothstep(0.068, 0.088, p.z)
+  let fu1 = p.x * 185.0 + 0.30 * sin(p.y * 120.0)
+  let fv1 = p.y * 185.0 + 0.30 * cos(p.x * 120.0)
+  let ci1 = floor(fu1)
+  let cj1 = floor(fv1)
+  let jx1 = fract(sin(ci1 * 127.1 + cj1 * 311.7) * 43758.5) * 0.54 - 0.27
+  let jy1 = fract(sin(ci1 * 269.5 + cj1 * 183.3) * 43758.5) * 0.54 - 0.27
+  let keep1 = smoothstep(0.46, 0.52, fract(sin(ci1 * 419.2 + cj1 * 371.9) * 43758.5))
+  let d_dot1 = length([fract(fu1) - 0.5 - jx1, fract(fv1) - 0.5 - jy1])
+  let freck = (1.0 - smoothstep(0.09, 0.18, d_dot1)) * keep1 * freck_zone * freckle_amt
+  let skin_freck = mix(skin_blush, [0.28, 0.135, 0.085], clamp(freck * 0.48, 0.0, 0.42))
+
+  # Soft, Pretty Rose-Coral Lips (crisp graceful outline + gentle satin highlight!)
+  let d_ulip = smin(
+    round_cone(pq, zero + [-0.0052, mouth_y + 0.0024, mouth_z + 0.0024], zero + [-mouth_w * 0.96, mouth_y + smile_l, mouth_z - 0.0022], 0.0029m, 0.0018m),
+    round_cone(pq, zero + [ 0.0052, mouth_y + 0.0024, mouth_z + 0.0024], zero + [ mouth_w * 1.00, mouth_y + smile_r, mouth_z - 0.0020], 0.0029m, 0.0018m),
+    0.0028,
+  )
+  let d_llip = smin(
+    round_cone(pq, zero + [-0.0042, mouth_y - 0.0026, mouth_z + 0.0022], zero + [-mouth_w * 0.88, mouth_y + smile_l - 0.0004, mouth_z - 0.0024], 0.0040m, 0.0018m),
+    round_cone(pq, zero + [ 0.0042, mouth_y - 0.0026, mouth_z + 0.0022], zero + [ mouth_w * 0.92, mouth_y + smile_r - 0.0004, mouth_z - 0.0022], 0.0040m, 0.0018m),
+    0.0042,
+  )
+  let d_lips_exact = min(d_ulip, d_llip)
+  let lip_mask = 1.0 - smoothstep(0.0006, 0.0042, d_lips_exact)
+  let d_seam = min(
+    round_cone(pq, zero + [0.0, mouth_y - 0.0001, mouth_z + 0.0046], zero + [-mouth_w * 0.98, mouth_y + smile_l + 0.0001, mouth_z - 0.0010], 0.0013m, 0.0011m),
+    round_cone(pq, zero + [0.0, mouth_y - 0.0001, mouth_z + 0.0046], zero + [ mouth_w * 1.02, mouth_y + smile_r + 0.0001, mouth_z - 0.0008], 0.0013m, 0.0011m),
+  )
+  let seam_dark = (1.0 - smoothstep(0.0004, 0.0026, d_seam)) * 0.56
+
+  let lip_col = [0.54, 0.175, 0.190] * [lip_rich, 0.94, 0.94]
+  let skin_lips = mix(skin_freck, lip_col, lip_mask * 0.82)
+  let skin_seam = skin_lips * (1.0 - seam_dark)
+
+  # Soft ambient shadow beneath sweeping curtain bangs & goggles + delicate soft smoky upper lash-line bloom!
+  let bang_sh = smoothstep(0.048, 0.092, p.y) * smoothstep(0.020, 0.088, p.z) * 0.30
+  let lid_cur = select(lid_open_l, lid_open_r, p.x >= 0.0)
+  let d_lash = length([sx - eye_x, (p.y - (eye_y + lid_cur)) * 3.0, p.z - (eye_z + 0.019)])
+  let liner_mask = (1.0 - smoothstep(0.004, 0.011, d_lash)) * 0.42
+  let albedo_0 = mix(skin_seam * (1.0 - bang_sh), [0.11, 0.055, 0.052], liner_mask)
+
+  # Gentle warm cavity tint (soft — never muddy/dirty!)
+  let cav_m = smoothstep(0.16, 0.72, cavity)
+  let albedo = mix(albedo_0, albedo_0 * [0.84, 0.58, 0.52], cav_m * 0.36)
+
+  # 2. FLATTERING PIXAR BEAUTY REMBRANDT + SOFT VELVETY SSS + COOL MIDNIGHT RIM (ZERO PLASTIC!)
+  let key_wrap = smoothstep(-0.22, 0.95, nl_raw) * (0.24 + 0.76 * sh)
+  let su = (nl_raw + 0.06) / 0.38
+  let sss_term = exp(-(su * su)) * (0.38 + 0.62 * sh)
+  let su_deep = (nl_raw + 0.26) / 0.48
+  let sss_deep = exp(-(su_deep * su_deep)) * ao
+  let thin_sss = smoothstep(0.36, 0.90, thickness) * (0.40 + 0.60 * max(dot(v, -sun), 0.0))
+
+  let shadow_side = smoothstep(0.24, -0.35, nl_raw)
+  let bounce = max(dot(n, normalize([-0.72, -0.22, 0.66])), 0.0) * ao
+  let skin_ao = mix([ao * ao * 0.66, ao * ao * 0.38, ao * ao * 0.36], [ao, ao, ao], ao)
+
+  # Soft satin highlight ONLY on lower lip, tiny nose tip, and gentle cheek sheen (zero shiny plastic forehead!)
+  let h_vec = normalize(sun + v)
+  let nh = max(dot(n, h_vec), 0.0)
+  let glint_mask = clamp((1.0 - smoothstep(0.003, 0.013, d_nose)) * 0.48 + lip_mask * 0.92 + (1.0 - smoothstep(0.008, 0.030, d_cheek)) * 0.16, 0.0, 1.0)
+  let spec_p = mix(46.0, 76.0, lip_mask)
+  let spec = pow(max(nh, 1e-5), spec_p) * sh * (0.012 + 0.15 * glint_mask)
+
+  # Soft velvety peach-fuzz edge + crisp cool midnight cyan rim light!
+  let fres_v = pow(max(1.0 - max(dot(n, v), 0.0), 1e-5), 3.0) * ao
+  let rim_cool = max(dot(n, normalize([-0.80, 0.26, -0.54])), 0.0) * pow(max(1.0 - max(dot(n, v), 0.0), 1e-5), 2.3) * ao
+  let peach_fuzz = fres_v * (0.28 + 0.72 * max(nl_raw + 0.3, 0.0))
+
+  let diff = albedo * (
+      [1.62 * key_gain, 1.24 * key_gain, 0.88 * key_gain] * (key * 0.84 + key_wrap * 0.20)
+    + [0.18, 0.28, 0.52] * (sky * 0.78 + shadow_side * 0.40) * skin_ao
+    + [0.40, 0.18, 0.13] * bounce * 0.78
+  )
+  let sss = albedo * [0.84, 0.24, 0.13] * sss_rich * (sss_term * 0.38 + sss_deep * 0.12 + thin_sss * 0.32)
+  let hi = [1.0, 0.84, 0.72] * spec
+         + [0.32, 0.68, 1.05] * rim_cool * 0.58
+         + [0.96, 0.64, 0.48] * peach_fuzz * 0.14
+  diff + sss + hi
+}
+
+# =====================================================================
+# MARA V3 SOULFUL PIXAR EYES, LUSH CURVED LASHES, GRACEFUL BROWS,
+# CHIC BRASS GOGGLES, DELICATE GOLD HOOP & COZY PINE TURTLENECK!
+# =====================================================================
+kind MaraV3Details @World (at: p3@World) {
+  shape(q, n) {
+    let p_raw = (q - at).xyz
+    let zero = [0.0, 0.0, 0.0]@World
+    let pq_raw = zero + p_raw
+
+    let p = untilted(p_raw)
+    let pq = zero + p
+
+    # 1. Soulful Eyeballs (`eye_r = 0.0220`) calmly seated inside smooth deep sockets!
+    let eye_r = 0.0220
+    let eyeball_l = smin(
+      sphere(p - [-eye_x, eye_y, eye_z], eye_r),
+      sphere(p - [-eye_x, eye_y, eye_z + 0.0082], eye_r * 0.66),
+      0.0024,
+    )
+    let eyeball_r = smin(
+      sphere(p - [ eye_x, eye_y, eye_z], eye_r),
+      sphere(p - [ eye_x, eye_y, eye_z + 0.0082], eye_r * 0.66),
+      0.0024,
+    )
+    let eyes_sdf = min(eyeball_l, eyeball_r)
+
+    # 2. Delicate Pink Medial Canthus + Subtle Wet Tear Meniscus
+    let canth_l = ellipsoid(p - [-(eye_x - 0.0165), eye_y - 0.0018, eye_z + 0.0165], [0.0040, 0.0034, 0.0042])
+    let canth_r = ellipsoid(p - [ (eye_x - 0.0165), eye_y - 0.0018, eye_z + 0.0165], [0.0040, 0.0034, 0.0042])
+    let ty0 = eye_y - 0.0092
+    let tear_l = round_cone(pq, zero + [-(eye_x - 0.012), ty0 + 0.0012, eye_z + 0.0190], zero + [-(eye_x + 0.012), ty0 + 0.0008, eye_z + 0.0174], 0.00048m, 0.00040m)
+    let tear_r = round_cone(pq, zero + [ (eye_x - 0.012), ty0 + 0.0012, eye_z + 0.0190], zero + [ (eye_x + 0.012), ty0 + 0.0008, eye_z + 0.0174], 0.00048m, 0.00040m)
+    let canthus_sdf = min(min(canth_l, canth_r), min(tear_l, tear_r))
+
+    # 3. Lush, Graceful Curved Upper Eyelash Ribbon hugging the rounded upper lid curve seamlessly!
+    let lyl = eye_y + lid_open_l
+    let lyr = eye_y + lid_open_r
+    let wl_l1 = round_cone(pq, zero + [-(eye_x - 0.0140), lyl - 0.0036, eye_z + 0.0195], zero + [-eye_x, lyl + 0.0002, eye_z + 0.0226], 0.0009m, 0.0017m)
+    let wl_l2 = round_cone(pq, zero + [-eye_x, lyl + 0.0002, eye_z + 0.0226], zero + [-(eye_x + 0.0155), lyl - 0.0014, eye_z + 0.0162], 0.0017m, 0.0021m)
+    let wing_l = round_cone(pq, zero + [-(eye_x + 0.0135), lyl - 0.0012, eye_z + 0.0168], zero + [-(eye_x + 0.0220), lyl + 0.0028, eye_z + 0.0140], 0.0019m, 0.00042m)
+    let wing_l2 = round_cone(pq, zero + [-(eye_x + 0.0095), lyl - 0.0002, eye_z + 0.0190], zero + [-(eye_x + 0.0175), lyl + 0.0040, eye_z + 0.0168], 0.0013m, 0.00034m)
+
+    let wl_r1 = round_cone(pq, zero + [eye_x - 0.0140, lyr - 0.0036, eye_z + 0.0195], zero + [eye_x, lyr + 0.0002, eye_z + 0.0226], 0.0009m, 0.0017m)
+    let wl_r2 = round_cone(pq, zero + [eye_x, lyr + 0.0002, eye_z + 0.0226], zero + [eye_x + 0.0155, lyr - 0.0014, eye_z + 0.0162], 0.0017m, 0.0021m)
+    let wing_r = round_cone(pq, zero + [eye_x + 0.0135, lyr - 0.0012, eye_z + 0.0168], zero + [eye_x + 0.0220, lyr + 0.0030, eye_z + 0.0140], 0.0019m, 0.00042m)
+    let wing_r2 = round_cone(pq, zero + [eye_x + 0.0095, lyr - 0.0002, eye_z + 0.0190], zero + [eye_x + 0.0175, lyr + 0.0042, eye_z + 0.0168], 0.0013m, 0.00034m)
+    let lashes_sdf = min(
+      smin(smin(wl_l1, wl_l2, 0.0024), min(wing_l, wing_l2), 0.0020),
+      smin(smin(wl_r1, wl_r2, 0.0024), min(wing_r, wing_r2), 0.0020),
+    )
+
+    # 4. Graceful, Refined Feminine Arched Chestnut Eyebrows (riding cleanly ON brow surface!)
+    let brow_l = smin(
+      round_cone(pq, zero + [-(eye_x - 0.015), brow_y + 0.0016, 0.1035], zero + [-(eye_x + 0.004), brow_y + 0.0052, 0.0970], 0.0028m, 0.0022m),
+      round_cone(pq, zero + [-(eye_x + 0.004), brow_y + 0.0052, 0.0970], zero + [-(eye_x + 0.022), brow_y + 0.0004, 0.0840], 0.0022m, 0.0007m),
+      0.0055,
+    )
+    let brow_r = smin(
+      round_cone(pq, zero + [ eye_x - 0.015, brow_y + 0.0024 + brow_asym * 0.4, 0.1035], zero + [eye_x + 0.004, brow_y + 0.0064 + brow_asym, 0.0970], 0.0028m, 0.0022m),
+      round_cone(pq, zero + [ eye_x + 0.004, brow_y + 0.0064 + brow_asym, 0.0970], zero + [eye_x + 0.022, brow_y + 0.0012 + brow_asym * 0.6, 0.0840], 0.0022m, 0.0007m),
+      0.0055,
+    )
+    let brows_sdf = min(brow_l, brow_r)
+
+    # 5. Chic, Sleek Scuffed Brass & Leather Tinkerer Goggles perched stylishly above sweeping curtain bangs!
+    let gp = p - [0.0, 0.107, 0.085]
+    let gc = cos(0.50)
+    let gs = sin(0.50)
+    let g = [gp.x, gp.y * gc - gp.z * gs, gp.y * gs + gp.z * gc]
+    let gl_p = g - [-0.032, 0.0, -0.003]
+    let gr_p = g - [ 0.032, 0.0, -0.003]
+    let g_ang = 0.24
+    let gl = [gl_p.x * cos(g_ang) + gl_p.z * sin(g_ang), gl_p.y, -gl_p.x * sin(g_ang) + gl_p.z * cos(g_ang)]
+    let gr = [gr_p.x * cos(-g_ang) + gr_p.z * sin(-g_ang), gr_p.y, -gr_p.x * sin(-g_ang) + gr_p.z * cos(-g_ang)]
+
+    let rim_l = smin(torus_z(gl - [0.0, 0.0, 0.006], 0.0215, 0.0040), torus_z(gl - [0.0, 0.0, -0.003], 0.0225, 0.0038), 0.0035)
+    let rim_r = smin(torus_z(gr - [0.0, 0.0, 0.006], 0.0215, 0.0040), torus_z(gr - [0.0, 0.0, -0.003], 0.0225, 0.0038), 0.0035)
+    let bridge_bar = round_cone(zero + g, zero + [-0.012, 0.002, 0.005], zero + [0.012, 0.002, 0.005], 0.0026m, 0.0026m)
+    let rivet_l = sphere(gl - [-0.0235, 0.0, 0.001], 0.0034)
+    let rivet_r = sphere(gr - [ 0.0235, 0.0, 0.001], 0.0034)
+    # Delicate gleaming gold hoop earring hanging cleanly from her peeking left ear!
+    let ep = p - [-0.098, -0.021, 0.005]
+    let earring = torus_z([ep.z, ep.y, ep.x], 0.0110, 0.0016)
+    let brass_sdf = min(smin(min(rim_l, rim_r), min(bridge_bar, min(rivet_l, rivet_r)), 0.0022), earring)
+
+    let lens_l = smax(sphere(gl - [0.0, 0.0, -0.005], 0.0205), -(gl.z - 0.0015), 0.002)
+    let lens_r = smax(sphere(gr - [0.0, 0.0, -0.005], 0.0205), -(gr.z - 0.0015), 0.002)
+    let lens_sdf = min(lens_l, lens_r)
+
+    let strap_band = smax(
+      abs(ellipsoid(p - [0.0, 0.092, -0.010], [0.088, 0.062, 0.096])) - 0.0028,
+      abs(p.y - (0.096 - (p.z - 0.036) * 0.20)) - 0.0068,
+      0.003,
+    )
+    let leather_sdf = smax(smax(strap_band, p.z - 0.038, 0.004), -(p.y - 0.080), 0.004)
+
+    # 6. Sleek Cozy Ribbed Forest-Pine Turtleneck (lowered slightly to reveal graceful slender neck!) + Leather Workshop Strap!
+    let sweater_body = ellipsoid(p_raw - [0.0, -0.258, neck_z - 0.004], [0.172, 0.098, 0.108])
+    let collar_base = ssub(
+      ellipsoid(p_raw - [0.0, -0.156, neck_z + 0.001], [0.048, 0.032, 0.046]),
+      ellipsoid(p_raw - [0.0, -0.144, neck_z + 0.001], [0.031, 0.038, 0.031]),
+      0.008,
+    )
+    let collar_cuff = torus_z([p_raw.x, p_raw.z - (neck_z + 0.001), p_raw.y + 0.142], 0.040, 0.0105)
+    let sweater_sdf = smax(smin(sweater_body, smin(collar_base, collar_cuff, 0.012), 0.018), -(p_raw.y + 0.32), 0.016)
+
+    # Diagonal workshop leather satchel strap across right shoulder with brass buckle accent!
+    let strap_s = round_cone(pq_raw, zero + [0.062, -0.168, 0.042], zero + [0.125, -0.265, 0.055], 0.010m, 0.010m)
+    let strap_on_sw = smax(strap_s, sweater_sdf - 0.003, 0.003)
+
+    let scalp_cap = smax(
+      ellipsoid(p - [0.0, 0.040, -0.018], [0.078, 0.090, 0.094]),
+      0.935 * (p.z - 0.022) + 0.355 * (p.y - 0.064),
+      0.014,
+    )
+    let scalp_sdf = smax(scalp_cap, -(p.y - 0.020), 0.012)
+
+    # Materials: BIG soulful jewel emerald-teal irises (`0.62`), calm parallel eye contact (`gx = -0.06`, ZERO cross-eye!)
+    let eye_sign = select(-1.0, 1.0, p.x >= 0.0)
+    let ec = [eye_x * eye_sign, eye_y, eye_z]
+    let ed_raw = normalize([p.x - ec.x, p.y - ec.y, p.z - ec.z])
+    let gx = -0.07
+    let ed = normalize([ed_raw.x * cos(gx) + ed_raw.z * sin(gx), ed_raw.y - 0.015, -ed_raw.x * sin(gx) + ed_raw.z * cos(gx)])
+    let eye_m = pixar_eye_bsdf(
+      ed,
+      [0.08, 0.44, 0.38], # Rich jewel emerald-seafoam iris
+      [0.82, 0.56, 0.16], # Warm honey-gold starburst collarette
+      0.24,               # Soulful deep dark pupil
+      0.62,               # BIG pretty Pixar iris (fills ~68% of eye — minimal distracting white!)
+      0.20,               # Soft upper-lid cast shadow crescent
+      eye_sign,
+      [0.24, 0.28],       # Bright dual studio catchlights
+    )
+    let canth_m = ggx([0.48, 0.22, 0.22], 0.20, 0.0) + coat(0.88, 0.04)
+    let lash_m = ggx([0.016, 0.010, 0.008], 0.36, 0.0)
+    let b_grain = 0.82 + 0.18 * sin(p.x * 580.0 + p.y * 320.0)
+    let brow_m = ggx([0.145, 0.056, 0.024] * b_grain, 0.72, 0.0)
+    let scuff = 0.86 + 0.14 * sin(p.x * 320.0 + p.y * 280.0) * sin(p.z * 360.0)
+    let brass_m = ggx([0.82, 0.58, 0.22] * scuff, 0.22 + 0.10 * (1.0 - scuff), 0.94) + coat(0.35, 0.10)
+    let lens_m = ggx([0.08, 0.19, 0.22], 0.05, 0.10) + coat(0.98, 0.020)
+    let leather_m = ggx([0.12, 0.062, 0.036], 0.72, 0.0)
+    let scalp_m = ggx([0.030, 0.012, 0.008], 0.62, 0.0)
+    let rib = 0.80 + 0.20 * sin(p_raw.x * 240.0 + sin(p_raw.y * 90.0) * 0.7) * (0.86 + 0.14 * sin(p_raw.y * 320.0))
+    let sweater_m = ggx([0.052, 0.155, 0.148] * rib, 0.92, 0.0)
+
+    let bound = sphere(p_raw - [0.0, -0.04, 0.0], 0.39)
+    union(0.0008) {
+      max(eyes_sdf, bound) with eye_m
+      max(canthus_sdf, bound) with canth_m
+      max(lashes_sdf, bound) with lash_m
+      max(brows_sdf, bound) with brow_m
+      max(brass_sdf, bound) with brass_m
+      max(lens_sdf, bound) with lens_m
+      max(min(leather_sdf, strap_on_sw), bound) with leather_m
+      max(scalp_sdf, bound) with scalp_m
+      max(sweater_sdf, bound) with sweater_m
+    }
+  }
+}
+
+build {
+  emit MaraV3Details(at: [0.0, 0.0, 0.0]@World)
+}
+
+schedule Main {
+  orbit(
+    at: [0.0, -0.012, 0.014]@World,
+    radius: 0.68m,
+    height: 0.022m,
+    period: 4.0s,
+    fov: 30deg,
+  )
+  # 1. 128^3 Live ZBrush `VolField` (~2.57 mm voxels) + Weickert Anisotropic Fairing!
+  vol_build_live(mara_head_base_sdf, -0.165, -0.195, -0.155, 0.165, 0.145, 0.175, 0.18, 2.0, 1, 128)
+
+  # 2. Soulful Eyes, Lush Curved Lashes, Graceful Brows, Chic Brass Goggles, Gold Hoop & Cozy Pine Sweater!
+  cull_indirect(MaraV3Details)
+  render_bundle(Vis64) { draw_indirect(MaraV3Details) }
+  find_shadow_map(MaraV3Details, size: 2048)
+  vol_cast_shadow(-0.165, -0.195, -0.155, 0.165, 0.145, 0.175, 128)
+  mara_v3_hair_shadow(0.0, 0.038, -0.016, 1.04, 1.00, 0.96, 0.061)
+  tile_classify(Vis64, tile: 8)
+  # Flattering 3/4 Beauty Rembrandt Warm Tungsten Key (`[0.78, 0.44, 0.42]`) — lights both eyes + sculpts soft cheekbones!
+  shade_tiles(Vis64, light: mara_light, sun: [0.78, 0.44, 0.42], contact: true)
+
+  # 3. 128^3 Luminous Creamy-Peach Velvet Skin!
+  vol_draw_custom(mara_skin_shade, -0.165, -0.195, -0.155, 0.165, 0.145, 0.175, 0, 128)
+
+  # 4. 104-Lock Flowing Layered Copper-Auburn Hair with Curtain Bangs & Cheek Tendrils!
+  mara_v3_hair_draw(0.0, 0.038, -0.016, 1.04, 1.00, 0.96, 0.061, 0.020, 0.007, 0.004, 0.148, 0.048, 0.016)
+
+  # 5. Subtle Filmic Bloom + Clean AOV Pass-Through!
+  bloom_present(mara_sky, 0.16, 1.02, 0.66, 0.14)
+}

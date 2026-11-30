@@ -8,7 +8,7 @@ use loft_check::check::{Argument, ParameterList, bind_arguments, struct_fields};
 use loft_check::quant::Quant;
 use loft_ir::{Code, Diag, Res, Span};
 use loft_parse::ast::*;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// A scalar domain. `lip` is the scalar's Lipschitz bound in the traced point (always 0 for `f32`).
 pub trait Scalar: Clone + std::fmt::Debug {
@@ -215,6 +215,7 @@ pub struct Eval<'p, 'a, S> {
     pub types: &'p [Ty],
     pub tables: Tables,
     pub overrides: &'p [(String, f64)],
+    pub(crate) param_reads: Option<&'p mut BTreeSet<String>>,
     evaluating_defaults: Vec<u32>,
     records: Vec<Vec<Val<S>>>,
     env: Vec<(&'a str, Slot<S>)>,
@@ -234,6 +235,9 @@ pub struct Eval<'p, 'a, S> {
     /// Tables past the program's kinds are snapshots: entry j is the kind of table `kinds + j`.
     pub snapshots: Vec<usize>,
 }
+
+const SPATIAL_BRANCH: &str = "a point-dependent select() or conditional can jump across the predicate boundary, so the SDF has no proven Lipschitz bound";
+pub(crate) const BRANCH_FIX: &str = "blend continuously with mix, smin or smax, or bake the field into a VolField";
 
 fn err(span: Span, msg: impl Into<String>, fix: impl Into<String>) -> Diag { Diag::new(Code::E701, span, msg, fix) }
 fn norm<S: Scalar>(v: &[S]) -> f64 { v.iter().map(|x| x.mag() * x.mag()).sum::<f64>().sqrt() }
@@ -265,7 +269,7 @@ fn add_lanes<S: Scalar>(sum: &mut Option<Vec<S>>, vals: impl Iterator<Item = S>)
 impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
     pub fn new(p: &'p Prog<'a>, types: &'p [Ty], tables: Tables, overrides: &'p [(String, f64)]) -> Self {
         Eval {
-            p, types, tables, overrides, evaluating_defaults: vec![], records: vec![], env: vec![], cause: None,
+            p, types, tables, overrides, param_reads: None, evaluating_defaults: vec![], records: vec![], env: vec![], cause: None,
             steps: 0, vector_bound_changed: false, time: S::frame_time(), luts: &[], source: None,
             imports: HashMap::new(), forked: None, views: BTreeMap::new(), snapshots: vec![],
         }
@@ -442,7 +446,7 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                 Val::B(Truth::PerPoint) | Val::Void | Val::S(_) | Val::V(..) | Val::U(_) | Val::I(_) | Val::X(_)
                 | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_) => {
                     return Err(err(cond.span, "this branch depends on the point and cannot be decided over a region",
-                        "Phase 0 derives bounds for straight-line fields; write the branch with min/max/select"));
+                        BRANCH_FIX));
                 }
             },
             Stmt::Each { var, values, body, .. } => {
@@ -712,7 +716,7 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
             ExprKind::If { condition, then, otherwise, cases: Some(cases) } =>
                 self.match_expr(condition, cases, &then.value, &otherwise.value),
             ExprKind::If { condition, then, otherwise, cases: None } => {
-                let e211 = || Diag::new(Code::E211, condition.span, "conditional block cannot be bounded over both paths", "use a continuous field expression");
+                let e211 = || Diag::new(Code::E211, condition.span, SPATIAL_BRANCH, BRANCH_FIX);
                 let Val::B(truth) = self.expr(condition)? else { return Err(e211()) };
                 match truth {
                     Truth::Known(true) => self.expr_arm(then),
@@ -721,7 +725,7 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                     Truth::PerPoint if then.body.stmts.is_empty() && otherwise.body.stmts.is_empty() => {
                         let (a, b) = (self.expr(&then.value)?, self.expr(&otherwise.value)?);
                         if self.cause.is_none() {
-                            self.cause = Some((condition.span, "a branch on the point: the field jumps where the condition flips".into()));
+                            self.cause = Some((condition.span, SPATIAL_BRANCH.into()));
                         }
                         Ok(match (a, b) {
                             (Val::S(a), Val::S(b)) => Val::S(a.join(&b).with_lip(f64::INFINITY)),
@@ -742,6 +746,9 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                 }
                 if n == "time" { return Ok(Val::S(self.time.clone())); }
                 let c = self.p.consts[n.as_str()];
+                if c.comptime && let Some(reads) = &mut self.param_reads {
+                    reads.insert(n.clone());
+                }
                 if let Some((_, x)) = self.overrides.iter().find(|(k, _)| k == n) {
                     return Ok(num_val(&self.types[c.value.id as usize], *x, *x));
                 }
@@ -1090,11 +1097,17 @@ impl<'p, 'a, S: Scalar> Eval<'p, 'a, S> {
                     Val::Bsdf(vec![Layer::Mix(a.clone(), b.clone(), S::c(0.0).join(&S::c(1.0)))])
                 }
                 Val::B(Truth::PerFrame) => join_val(v[0].clone(), v[1].clone(), e.span)?,
-                Val::Void | Val::S(_) | Val::V(..) | Val::B(_) | Val::U(_) | Val::I(_) | Val::X(_) | Val::Row(..) | Val::MapRef(..) | Val::Bsdf(_) => match (&v[0], &v[1]) {
-                    (Val::S(a), Val::S(b)) => Val::S(a.join(b).with_lip(f64::INFINITY)),
-                    (Val::V(a, _), Val::V(b, _)) => Val::V(a.iter().zip(b).map(|(p, q)| p.join(q)).collect(), f64::INFINITY),
-                    other => unreachable!("checked select on {other:?}"),
-                },
+                Val::B(Truth::PerPoint) => {
+                    if self.cause.is_none() {
+                        self.cause = Some((e.span, SPATIAL_BRANCH.into()));
+                    }
+                    match (&v[0], &v[1]) {
+                        (Val::S(a), Val::S(b)) => Val::S(a.join(b).with_lip(f64::INFINITY)),
+                        (Val::V(a, _), Val::V(b, _)) => Val::V(a.iter().zip(b).map(|(p, q)| p.join(q)).collect(), f64::INFINITY),
+                        other => unreachable!("checked select on {other:?}"),
+                    }
+                }
+                other => unreachable!("checked boolean predicate, got {other:?}"),
             },
             Length => length(&v[0]),
             Distance | Dist => length(&self.arith(BinOp::Sub, v[0].clone(), v[1].clone())),

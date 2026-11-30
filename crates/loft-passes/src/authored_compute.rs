@@ -1,6 +1,6 @@
 use crate::{AuthoredCompute, Prog, arg, emit, fail, shader::{naga_module, naga_module_from_ir, push_module, push_table}, source::Graph};
 use loft_emit::{bake_tex::SAMPLE_TEXTURE_PREFIX, naga_ir};
-use loft_eval::{eval::RowVal, stage0};
+use loft_eval::{ScheduleArgs, eval::RowVal};
 use loft_ir::{BindAccess, Code, Diag, DispatchExtent, ElemFormat, GpuFeatures, ModuleId, PassBinding, PassDecl as IrPassDecl, PassId, PassRun, QueueClass, Res, TableDecl, TableId, TableLifetime, Verdict, execution::DESCRIPTOR};
 use loft_parse::ast::*;
 use std::collections::{BTreeMap, HashSet};
@@ -9,8 +9,8 @@ fn schedule_name(expr: &Expr) -> Res<&str> {
     if let ExprKind::Name(name) = &expr.kind { Ok(name) } else { fail(Code::E003, expr.span, "expected a declared name", "supply the name without quotes") }
 }
 
-pub(crate) fn compute_extent(p: &Prog<'_>, types: &mut Vec<Ty>, overrides: &[(String, f64)], value: &Expr) -> Res<[u32; 3]> {
-    let extent = match stage0(p, types, value, overrides)? {
+pub(crate) fn compute_extent(p: &Prog<'_>, types: &mut Vec<Ty>, params: &mut ScheduleArgs<'_>, value: &Expr) -> Res<[u32; 3]> {
+    let extent = match params.value(p, types, value)? {
         RowVal::U(x) if (1..=65535).contains(&x) => return Ok([x, 1, 1]),
         RowVal::I(x) if (1..=65535).contains(&x) => return Ok([x as u32, 1, 1]),
         RowVal::F(x) => [x, 1.0, 1.0], RowVal::V(v) if v.len() == 3 => [v[0], v[1], v[2]],
@@ -47,7 +47,7 @@ impl AuthoredCompute {
         }))
     }
 
-    pub(super) fn declare_table<'a>(&mut self, p: &Prog<'a>, types: &mut Vec<Ty>, overrides: &[(String, f64)], decl: &'a PassDecl) -> Res<(&'a str, &'a str)> {
+    pub(super) fn declare_table<'a>(&mut self, p: &Prog<'a>, types: &mut Vec<Ty>, params: &mut ScheduleArgs<'_>, decl: &'a PassDecl) -> Res<(&'a str, &'a str)> {
         let name = decl.args.first().filter(|a| a.name.is_none()).ok_or_else(|| Diag::new(Code::E003, decl.verb.span, "table needs a name and capacity", "write table(Name, capacity: n)"))?;
         let (name, mut options) = (schedule_name(&name.value)?, HashSet::new());
         for opt in &decl.args[1..] {
@@ -59,7 +59,7 @@ impl AuthoredCompute {
         if !p.structs.contains_key(row) && !p.kinds.contains_key(row) { return fail(Code::E011, decl.verb.span, format!("unknown storage row {row}"), "declare a struct to define the row layout"); }
         if self.tables.contains_key(name) || p.bakes.contains_key(name) { return fail(Code::E011, decl.verb.span, format!("duplicate table {name}"), "give the table a unique name"); }
         let expr = arg(decl, "capacity")?;
-        let capacity = match stage0(p, types, expr, overrides)? {
+        let capacity = match params.value(p, types, expr)? {
             RowVal::U(n) => n, RowVal::I(n) if n > 0 => n as u32,
             RowVal::I(_) | RowVal::F(_) | RowVal::V(_) | RowVal::B(_) | RowVal::X(_) => return fail(Code::E602, expr.span, "invalid table capacity", "use a positive integer row count"),
         };
@@ -73,14 +73,14 @@ impl AuthoredCompute {
         Ok((name, row))
     }
 
-    pub(super) fn lower(&mut self, p: &Prog<'_>, types: &mut Vec<Ty>, src: &Graph, overrides: &[(String, f64)], (decl, resources, rows): (&PassDecl, &PassResources, &BTreeMap<&str, &str>), features: GpuFeatures) -> Res<()> {
+    pub(super) fn lower(&mut self, p: &Prog<'_>, types: &mut Vec<Ty>, src: &Graph, params: &mut ScheduleArgs<'_>, (decl, resources, rows): (&PassDecl, &PassResources, &BTreeMap<&str, &str>), features: GpuFeatures) -> Res<()> {
         let err = |msg: String| Diag::new(Code::E520, decl.label.span, msg, "match the pass body, tables and declared resource effects");
         if self.truth.contains_key(&decl.label.name) { return Err(err(format!("duplicate compute pass {}", decl.label.name))); }
         let [Stmt::Expr(Expr { kind: ExprKind::Call { callee, args }, .. })] = resources.body.stmts.as_slice() else { return Err(err("a compute pass needs one compute(...) or dispatch(...) call".into())); };
         let allowed = self.allowed_resources(p, resources, err)?;
         let (entry, extent, wgsl, mut bindings, converted, tier) = match (callee.name.as_str(), args.as_slice()) {
             ("dispatch", [Arg { value: Expr { kind: ExprKind::String(file), .. }, .. }, Arg { value: Expr { kind: ExprKind::String(entry), .. }, .. }, extent]) => {
-                let (extent, file, entry) = (compute_extent(p, types, overrides, &extent.value)?, serde_json::from_str::<String>(file).map_err(|e| err(format!("invalid WGSL file literal: {e}")))?, serde_json::from_str::<String>(entry).map_err(|e| err(format!("invalid WGSL entry literal: {e}")))?);
+                let (extent, file, entry) = (compute_extent(p, types, params, &extent.value)?, serde_json::from_str::<String>(file).map_err(|e| err(format!("invalid WGSL file literal: {e}")))?, serde_json::from_str::<String>(entry).map_err(|e| err(format!("invalid WGSL entry literal: {e}")))?);
                 let path = src.source_path(decl.label.span.file).with_file_name(file);
                 let (wgsl, bindings) = link_raw_compute(&std::fs::read_to_string(&path).map_err(|e| err(format!("{}: {e}", path.display())))?, &entry, &allowed, &self.bundle.tables).map_err(err)?;
                 (entry, extent, wgsl, bindings, Vec::new(), Determinism::NonDet)
@@ -88,16 +88,16 @@ impl AuthoredCompute {
             ("compute", args) => {
                 let (bad, mut named) = (|| err("write compute(entry: kernel_name, extent: n, parameter: value, ...)".into()), BTreeMap::new());
                 for arg in args { if named.insert(arg.name.as_ref().ok_or_else(bad)?.name.as_str(), &arg.value).is_some() { return Err(bad()); } }
-                let (entry, extent) = (schedule_name(named.remove("entry").ok_or_else(bad)?)?, compute_extent(p, types, overrides, named.remove("extent").ok_or_else(bad)?)?);
+                let (entry, extent) = (schedule_name(named.remove("entry").ok_or_else(bad)?)?, compute_extent(p, types, params, named.remove("extent").ok_or_else(bad)?)?);
                 if let Some(kernel) = p.kernels.get(entry) {
-                    let workgroup = named.remove("workgroup").map_or(Ok([1; 3]), |e| compute_extent(p, types, overrides, e))?;
+                    let workgroup = named.remove("workgroup").map_or(Ok([1; 3]), |e| compute_extent(p, types, params, e))?;
                     if workgroup[0] > 256 || workgroup[1] > 256 || workgroup[2] > 64 || workgroup.into_iter().product::<u32>() > 256 { return Err(err("workgroup size exceeds the portable device limits".into())); }
                     let float_atomics = match (emit::kernel_uses_float(kernel, types), named.remove("fixed_scale")) {
                         (false, None) => emit::FloatAtomics::Native,
                         (false, Some(_)) => return Err(err("fixed_scale requires a float atomic destination".into())),
                         (true, None) => return Err(err("float atomic compute requires a portable fixed_scale".into())),
                         (true, Some(scale)) => {
-                            let scale = match stage0(p, types, scale, overrides)? {
+                            let scale = match params.value(p, types, scale)? {
                                 RowVal::U(n) if n.is_power_of_two() && n <= (1 << 24) => n,
                                 RowVal::I(n) if n > 0 && (n as u32).is_power_of_two() && n <= (1 << 24) => n as u32,
                                 RowVal::U(_) | RowVal::I(_) | RowVal::F(_) | RowVal::V(_) | RowVal::B(_) | RowVal::X(_) => return Err(err("fixed_scale must be a positive integer power of two up to 2^24".into())),
@@ -124,7 +124,7 @@ impl AuthoredCompute {
                             *slot += 1;
                             table_args.push((name, row.name.as_str(), binding, self.bundle.tables[id.0 as usize].capacity));
                             bindings.push(binding);
-                        } else { arguments.push(loft_eval::kernel_argument(p, types, kernel, value, ty, overrides)?); }
+                        } else { arguments.push(params.kernel_argument(p, types, kernel, value, ty)?); }
                     }
                     if !named.is_empty() { return Err(bad()); }
                     let (wgsl, converted) = emit::kernel_module(p, types, kernel, &arguments, &table_args, workgroup, float_atomics);
@@ -140,7 +140,7 @@ impl AuthoredCompute {
                 } else {
                     let f = p.fns.get(entry).copied().ok_or_else(|| err(format!("unknown kernel {entry}")))?;
                     if !matches!(f.shader_stage()?, Some(ShaderStage::Compute(_))) { return Err(err(format!("{entry} needs a compute attribute"))); }
-                    let (workgroup, mut constants, mut tables) = (named.remove("workgroup").map(|e| compute_extent(p, types, overrides, e)).transpose()?, Vec::new(), BTreeMap::new());
+                    let (workgroup, mut constants, mut tables) = (named.remove("workgroup").map(|e| compute_extent(p, types, params, e)).transpose()?, Vec::new(), BTreeMap::new());
                     for param in &f.params {
                         let name = param.name.name.as_str();
                         let value = named.remove(name).ok_or_else(|| err(format!("compute entry {entry} is missing {name}")))?;
@@ -149,7 +149,7 @@ impl AuthoredCompute {
                             let table = schedule_name(value)?;
                             if rows.get(table) != Some(&row.as_str()) { return Err(err(format!("{name} needs a table of {row}"))); }
                             tables.insert(name, table);
-                        } else { constants.push((name, compute_argument(p, types, overrides, value, &ty)?)); }
+                        } else { constants.push((name, compute_argument(p, types, params, value, &ty)?)); }
                     }
                     if !named.is_empty() { return Err(bad()); }
                     let mut lowered = naga_ir::lower_compute_module(p, types, f, workgroup, &constants)?;
@@ -204,9 +204,9 @@ impl AuthoredCompute {
     }
 }
 
-fn compute_argument(p: &Prog<'_>, types: &mut Vec<Ty>, overrides: &[(String, f64)], value: &Expr, want: &Ty) -> Res<naga::Literal> {
+fn compute_argument(p: &Prog<'_>, types: &mut Vec<Ty>, params: &mut ScheduleArgs<'_>, value: &Expr, want: &Ty) -> Res<naga::Literal> {
     use naga::Literal as L;
-    let (v, actual) = (stage0(p, types, value, overrides)?, &types[value.id as usize]);
+    let (v, actual) = (params.value(p, types, value)?, &types[value.id as usize]);
     let invalid = || Diag::new(Code::E003, value.span, format!("expected a finite compute argument of type {want}, found {actual}"), "supply a stage-0 scalar of the declared type");
     if *actual == Ty::AbstractInt && let ExprKind::Num { value: n, .. } = value.kind {
         return match want {

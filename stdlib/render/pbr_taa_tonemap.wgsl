@@ -53,24 +53,28 @@ fn f16_to_f32(h: u32) -> f32 {
 fn pack_f16x2(v: vec2f) -> u32 { return f32_to_f16(v.x) | (f32_to_f16(v.y) << 16u); }
 fn unpack_f16x2(p: u32) -> vec2f { return vec2f(f16_to_f32(p & 0xffffu), f16_to_f32(p >> 16u)); }
 
+fn history_tap(q: vec2i, expected_depth: f32, size: vec2u) -> vec4f {
+    let px = vec2u(clamp(q, vec2i(0), vec2i(size) - 1));
+    let packed = PbrHistory[1u + px.y * size.x + px.x];
+    let blue_depth = unpack_f16x2(packed.y);
+    let delta = abs(blue_depth.y - expected_depth);
+    let depth_match = (1.0 - smoothstep(0.013, 0.045, delta)) * select(0.0, 1.0, blue_depth.y > 0.0);
+    return vec4f(unpack_f16x2(packed.x), blue_depth.x, 1.0) * depth_match;
+}
+
 fn previous_color(uv: vec2f, expected_depth: f32, size: vec2u) -> vec4f {
     let p = uv * vec2f(size) - 0.5;
     let base = vec2i(floor(p));
-    let fraction = fract(p);
-    var color = vec4f(0.0);
-    for (var y = 0; y < 2; y++) {
-        for (var x = 0; x < 2; x++) {
-            let q = vec2u(clamp(base + vec2i(x, y), vec2i(0), vec2i(size) - 1));
-            let packed = PbrHistory[1u + q.y * size.x + q.x];
-            let blue_depth = unpack_f16x2(packed.y);
-            let delta = abs(blue_depth.y - expected_depth);
-            let depth_match = (1.0 - smoothstep(0.013, 0.045, delta)) * select(0.0, 1.0, blue_depth.y > 0.0);
-            let w = depth_match * select(1.0 - fraction.x, fraction.x, x == 1) *
-                select(1.0 - fraction.y, fraction.y, y == 1);
-            color += vec4f(unpack_f16x2(packed.x), blue_depth.x, 1.0) * w;
-        }
+    let a = history_tap(base, expected_depth, size);
+    let b = history_tap(base + vec2i(1, 0), expected_depth, size);
+    let c = history_tap(base + vec2i(0, 1), expected_depth, size);
+    let d = history_tap(base + vec2i(1, 1), expected_depth, size);
+    var t = fract(p);
+    if min(min(a.a, b.a), min(c.a, d.a)) == 1.0 {
+        // Bias toward the nearer texel without negative lobes or extra history reads.
+        t = mix(t, t * t * (3.0 - 2.0 * t), 0.25);
     }
-    return color;
+    return mix(mix(a, b, t.x), mix(c, d, t.x), t.y);
 }
 
 // Opt-in via limits.w bit 1; bit 0 retains the sRGB attachment contract.
@@ -83,6 +87,20 @@ fn jitter_delta_pixels() -> vec2f {
         vec2f(0.125, -5.0 / 18.0), vec2f(-0.125, 5.0 / 18.0),
         vec2f(0.375, -1.0 / 18.0), vec2f(-0.4375, -7.0 / 18.0));
     return samples[(flags >> 5u) & 7u] - samples[(flags >> 2u) & 7u];
+}
+
+fn rgb_to_ycocg(c: vec3f) -> vec3f {
+    let co = c.r - c.b;
+    let t = c.b + co * 0.5;
+    let cg = c.g - t;
+    return vec3f(t + cg * 0.5, co, cg);
+}
+
+fn ycocg_to_rgb(c: vec3f) -> vec3f {
+    let t = c.x - c.z * 0.5;
+    let g = c.z + t;
+    let b = t - c.y * 0.5;
+    return max(vec3f(b + c.y, g, b), vec3f(0.0));
 }
 
 @fragment fn fs_temporal(@builtin(position) p: vec4f) -> @location(0) vec4f {
@@ -103,7 +121,37 @@ fn jitter_delta_pixels() -> vec2f {
         return current;
     }
 
-    let motion = textureLoad(MotionVec, pixel, 0);
+    // 3x3 closest-depth velocity dilation (StandardZeroToOne: smaller z = nearer surface) paired
+    // with Salvi (2016) YCoCg 1st/2nd moment accumulation and glass-alpha min/max tracking:
+    // - Foreground edges (A-pillars, wings, mirrors) borrow their own velocity instead of background
+    //   track velocity, preventing silhouette smearing.
+    // - Forward glass does not write MotionVec; tracking alpha across the 3x3 lets glass_damp catch
+    //   both low-alpha borders (0.02..0.25) and opaque trim pixels adjacent to glass.
+    var best_px = pixel;
+    var nearest = z;
+    var m1 = rgb_to_ycocg(now.rgb);
+    var m2 = m1 * m1;
+    var min_alpha = now.a;
+    var max_alpha = now.a;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            if x == 0 && y == 0 { continue; }
+            let q = clamp(pixel + vec2i(x, y), vec2i(0), vec2i(size) - 1);
+            let depth = textureLoad(SceneDepth, q, 0);
+            if depth < nearest {
+                nearest = depth;
+                best_px = q;
+            }
+            let tap = textureLoad(HdrColor, q, 0);
+            let c = rgb_to_ycocg(tap.rgb);
+            m1 += c;
+            m2 += c * c;
+            min_alpha = min(min_alpha, tap.a);
+            max_alpha = max(max_alpha, tap.a);
+        }
+    }
+    // Motion.xy and its expected previous log depth belong to the same surface.
+    let motion = textureLoad(MotionVec, best_px, 0);
     let prev_uv = uv + motion.xy + jitter_delta_pixels() / vec2f(size);
     if motion.z <= 0.0 || any(prev_uv < vec2f(0.0)) || any(prev_uv >= vec2f(1.0)) {
         return current;
@@ -111,23 +159,26 @@ fn jitter_delta_pixels() -> vec2f {
     let history = previous_color(prev_uv, motion.z, size);
     if history.a <= 1e-4 { return current; }
 
-    var low = now.rgb;
-    var high = now.rgb;
-    for (var y = -1; y <= 1; y++) {
-        for (var x = -1; x <= 1; x++) {
-            let q = clamp(pixel + vec2i(x, y), vec2i(0), vec2i(size) - 1);
-            let sample_color = textureLoad(HdrColor, q, 0).rgb;
-            low = min(low, sample_color);
-            high = max(high, sample_color);
-        }
-    }
-    let clamped = clamp(history.rgb / history.a, low, high);
-    let speed = length(motion.xy * vec2f(size));
-    // Thresholded glass damping keeps TAA active through low-alpha cockpit windshields
-    // while suppressing ghosting on heavy exterior reflections.
-    let glass_damp = smoothstep(0.28, 0.72, clamp(now.a, 0.0, 1.0));
-    let weight = 0.92 * history.a * exp(-0.055 * speed) * (1.0 - 0.88 * glass_damp);
-    return vec4f(mix(now.rgb, clamped, weight), log_depth);
+    // Salvi (2016) YCoCg variance clipping: motion-adaptive sigma radius `gamma` tightens from
+    // 1.25 (static AA) to 0.75 (fast motion) to reject ghosting without RGB box color bleed.
+    m1 /= 9.0;
+    let sigma = sqrt(max(m2 / 9.0 - m1 * m1, vec3f(0.0)));
+    let speed_px = length(motion.xy * vec2f(size));
+    let gamma = mix(1.25, 0.75, clamp(speed_px * 0.15, 0.0, 1.0));
+    let previous = rgb_to_ycocg(history.rgb / history.a);
+    let hist = ycocg_to_rgb(clamp(previous, m1 - gamma * sigma, m1 + gamma * sigma));
+    let glass_edge = clamp((max_alpha - min_alpha) * 4.0, 0.0, 1.0);
+    let glass_damp = max(smoothstep(0.02, 0.25, max_alpha), glass_edge);
+    let alpha = 0.92 * history.a * exp(-0.055 * speed_px) * (1.0 - 0.85 * glass_damp);
+
+    // Rational Karis/Lottes luma-weighted temporal blend (kills 1-px specular/rotor fireflies):
+    // Multiplying `w_now = (1-a)/(1+L_now)` and `w_hist = a/(1+L_hist)` by `(1+L_now)(1+L_hist)`
+    // cancels the common denominator so `w_now + w_hist >= 1.0` unconditionally for any HDR luma.
+    let luma = vec3f(0.2126, 0.7152, 0.0722);
+    let w_now = (1.0 - alpha) * (1.0 + dot(hist, luma));
+    let w_hist = alpha * (1.0 + dot(now.rgb, luma));
+    let color = (now.rgb * w_now + hist * w_hist) / (w_now + w_hist);
+    return vec4f(min(color, vec3f(65504.0)), log_depth);
 }
 
 // After the temporal draw, commit this frame's linear history with a size/epoch tag.
@@ -166,6 +217,10 @@ fn srgb(x: vec3f) -> vec3f {
 @group(3) @binding(5) var GBufferNormal: texture_2d<f32>;
 @group(3) @binding(6) var RtReflectColor: texture_storage_2d<rgba16float, write>;
 
+fn guide_normal(n: vec3f) -> vec3f {
+    return n * inverseSqrt(max(dot(n, n), 1e-20));
+}
+
 fn full_pixel(q: vec2u) -> vec2u {
     return min(q * 2u + 1u, textureDimensions(SceneDepth) - 1u);
 }
@@ -185,7 +240,7 @@ fn full_pixel(q: vec2u) -> vec2u {
         textureStore(RtReflectColor, id.xy, center);
         return;
     }
-    let n0 = normalize(guide.xyz);
+    let n0 = guide_normal(guide.xyz);
     var sum = vec3f(0.0);
     var total = 0.0;
     var low = center.rgb;
@@ -197,7 +252,7 @@ fn full_pixel(q: vec2u) -> vec2u {
             let tap = textureLoad(RawReflection, q, 0);
             if tap.a <= 0.0 { continue; }
             let g = textureLoad(GBufferNormal, full_pixel(vec2u(q)), 0);
-            let n1 = normalize(g.xyz);
+            let n1 = guide_normal(g.xyz);
             let spatial = f32((2 - abs(x)) * (2 - abs(y)));
             let weight = spatial * pow(max(dot(n0, n1), 0.0), 32.0) *
                 exp(-48.0 * abs(tap.a - center.a) - 12.0 * abs(g.w - guide.w));
@@ -206,7 +261,7 @@ fn full_pixel(q: vec2u) -> vec2u {
             if weight > 0.05 { low = min(low, tap.rgb); high = max(high, tap.rgb); }
         }
     }
-    var color = sum / max(total, 1e-6);
+    var color = select(center.rgb, sum / max(total, 1e-6), total > 0.0);
     let full_size = textureDimensions(SceneDepth);
     let epoch = PbrFrame[0].limits.z;
     if epoch != 0u && size.x <= (arrayLength(&PbrRtHistory) - 1u) / size.y &&

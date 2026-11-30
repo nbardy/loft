@@ -41,6 +41,8 @@ decisions live in [the v1 specification](docs/spec/README.md). Current rework pl
 
 ## Changes
 
+Check [BUGS.md](BUGS.md) before render work and add new `[3d-rendering]` reports at the top with reproduction evidence.
+
 Predict the measurable result before implementation. Keep shared contracts in the workspace
 crates and scene-specific behavior in authored libraries. Run focused checks on the edited
 crate. Keep the Phase 5 source archive in `examples/` read-only.

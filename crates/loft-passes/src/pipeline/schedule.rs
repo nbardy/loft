@@ -1,11 +1,12 @@
 use crate::{AuthoredCompute, CompileOptions, GPU_ORDER, Prog, arg, as_v3, check, emit, eval::Tables, fail, frame_pass::{FramePass, stock_store}, kind_args, named_arg, program::{Orbit, StepClock, abi}, schedule_params, shade_schedule, source::Graph};
 use emit::{paths::{PathTrace, WorldResources}, shade_tiles::{Lighting, Visibility}};
-use loft_eval::{as_f32, stage0};
+use loft_eval::{ScheduleArgs, as_f32};
 use loft_ir::{Code, Diag, Res, Span};
 use loft_parse::ast::*;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 pub(super) struct Schedule<'a> {
+    pub(super) folded_params: BTreeSet<String>,
     pub(super) decl: &'a ScheduleDecl, pub(super) rows_fns: Vec<&'a FnDecl>, pub(super) camera: Orbit, pub(super) sun: [f32; 3],
     pub(super) lighting: Lighting<'a>, pub(super) sky: &'a str, pub(super) steps: Vec<Step<'a>>, pub(super) drawn: Vec<&'a str>,
     casters: Vec<&'a str>, pub(super) caster_ids: Vec<u32>, pub(super) shadow_size: u32, pub(super) shadow_clock: StepClock,
@@ -23,6 +24,8 @@ struct Draft<'a> {
 
 pub(super) fn resolve<'a>(p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<Ty>, src: &Graph, opts: &CompileOptions<'_>) -> Res<Schedule<'a>> {
     let CompileOptions { overrides, features, aov, .. } = *opts;
+    let mut folded_params = BTreeSet::new();
+    let args = &mut ScheduleArgs { overrides, reads: Some(&mut folded_params) };
     let sched = p.schedule.ok_or_else(|| Diag::new(Code::E520, Span::NONE, "the program has no `schedule`", "add `schedule Main { ... }` to the scene"))?;
     let mut rows_fns: Vec<&FnDecl> = modules.iter().flat_map(|m| &m.items).filter_map(|item| if let Item::Build(f) = item { Some(f) } else { None }).collect();
     let (mut draft, mut compute) = (Draft::default(), AuthoredCompute { standalone: src.compute_only(), ..AuthoredCompute::default() });
@@ -39,7 +42,7 @@ pub(super) fn resolve<'a>(p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<T
         if let Some(resources) = &pd.resources {
             if pd.clock.is_some() { return fail(Code::E520, pd.label.span, "`on` is lowered for `find_shadow_map` only in this build", "remove the clause; the pass runs every frame"); }
             let custom = resources.reads.iter().chain(&resources.writes).all(|r| compute_rows.contains_key(r.name.as_str()) || p.bakes.contains_key(r.name.as_str()));
-            if (!custom || FramePass::draws(resources)) && let Some(frame) = FramePass::classify(p, types, src, overrides, pd, resources, &compute)? {
+            if (!custom || FramePass::draws(resources)) && let Some(frame) = FramePass::classify(p, types, src, args, pd, resources, &compute)? {
                 check_reads(&available, frame.reads.iter().map(|&r| (r, pd.label.span)))?;
                 if !labels.insert(pd.label.name.as_str()) || compute.truth.contains_key(&pd.label.name) || p.kinds.contains_key(pd.label.name.as_str()) {
                     return fail(Code::E505, pd.label.span, format!("duplicate render pass {}", pd.label.name), "give each frame pass its own label and schedule one producer per renderer resource");
@@ -51,7 +54,7 @@ pub(super) fn resolve<'a>(p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<T
             }
             if labels.contains(pd.label.name.as_str()) { return fail(Code::E505, pd.label.span, format!("duplicate pass {}", pd.label.name), "give each pass its own label"); }
             check_reads(&available, resources.reads.iter().map(|r| (r.name.as_str(), r.span)))?;
-            compute.lower(p, types, src, overrides, (pd, resources, &compute_rows), features)?;
+            compute.lower(p, types, src, args, (pd, resources, &compute_rows), features)?;
             compute.positions.resize(compute.bundle.passes.len(), if path_position.is_some() { 1 } else { draft.steps.len() });
             available.extend(resources.writes.iter().map(|r| r.name.as_str()));
             continue;
@@ -61,7 +64,7 @@ pub(super) fn resolve<'a>(p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<T
         if pd.clock.is_some() && verb != "find_shadow_map" { return fail(Code::E520, pd.verb.span, format!("`on` is lowered for `find_shadow_map` only in this build, not `{verb}`"), "remove the clause; the step runs every frame"); }
         match verb {
             "table" => {
-                let (name, row) = compute.declare_table(p, types, overrides, pd)?;
+                let (name, row) = compute.declare_table(p, types, args, pd)?;
                 if p.targets.contains_key(name) { return fail(Code::E011, pd.label.span, format!("`{name}` already names a target"), "choose a distinct table name"); }
                 compute_rows.insert(name, row);
                 available.insert(name);
@@ -70,7 +73,7 @@ pub(super) fn resolve<'a>(p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<T
                 if !pd.args.is_empty() || !p.fns[v].params.is_empty() { return fail(Code::E405, pd.verb.span, "a rows pass calls a `comptime fn` with no arguments", "read stage-0 constants inside the fn"); }
                 rows_fns.push(p.fns[v]);
             }
-            _ => draft.lower_pass(p, modules, types, overrides, pd)?,
+            _ => draft.lower_pass(p, modules, types, args, pd)?,
         }
         if verb == "screen_pass" { path_position = Some(compute.positions.len()); }
         let (reads, writes) = renderer_effects(verb, has_shadow);
@@ -95,15 +98,15 @@ pub(super) fn resolve<'a>(p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<T
         return fail(Code::E520, sched.name.span, "conflicting raster and presentation recipes", "use one shade and film recipe for the raster schedule");
     }
     let tiled_world = (world_lighting && aov == emit::Aov::Beauty).then(|| PathTrace { integrator: emit::paths::Integrator::Reference, bounces: 0, lens: [0.0, 1.0], lamps: vec![], worlds: vec![], media: vec![] });
-    Ok(Schedule { decl: sched, rows_fns, camera, sun, lighting, sky, steps, drawn, casters, shadow_size, shadow_clock, path, tiled_world, path_entry, paper, compute, ids: vec![], caster_ids: vec![] })
+    Ok(Schedule { folded_params, decl: sched, rows_fns, camera, sun, lighting, sky, steps, drawn, casters, shadow_size, shadow_clock, path, tiled_world, path_entry, paper, compute, ids: vec![], caster_ids: vec![] })
 }
 
 impl<'a> Draft<'a> {
-    fn lower_pass(&mut self, p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<Ty>, overrides: &[(String, f64)], pd: &'a PassDecl) -> Res<()> {
+    fn lower_pass(&mut self, p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<Ty>, params: &mut ScheduleArgs<'_>, pd: &'a PassDecl) -> Res<()> {
         match pd.verb.name.as_str() {
             "run_laws" | "check" => {}
-            "orbit" => self.camera = Some(orbit(p, types, overrides, pd)?),
-            "use_camera" => self.camera = Some(named_camera(p, modules, types, overrides, pd)?),
+            "orbit" => self.camera = Some(orbit(p, types, params, pd)?),
+            "use_camera" => self.camera = Some(named_camera(p, modules, types, params, pd)?),
             "render_bundle" => {
                 if !matches!(pd.args.first().map(|a| &a.value.kind), Some(ExprKind::Name(n)) if n == "Vis64") { return fail(Code::E405, pd.verb.span, "the bundle draws into `Vis64` only", "write `render_bundle(Vis64) { draw_indirect(K); }`"); }
                 for (call, args) in &pd.body {
@@ -114,14 +117,14 @@ impl<'a> Draft<'a> {
             }
             "find_shadow_map" => {
                 self.casters = kind_args(p, pd.args.iter().filter(|a| a.name.is_none()).map(|a| &a.value))?;
-                self.shadow_size = eval_f32(p, types, overrides, arg(pd, "size")?)? as u32;
+                self.shadow_size = eval_f32(p, types, params, arg(pd, "size")?)? as u32;
                 if !(64..=8192).contains(&self.shadow_size) { return fail(Code::E520, pd.verb.span, "a shadow map needs a size of 64 to 8192 texels", "write `find_shadow_map(Kind, ..., size: 1024u)`"); }
                 self.shadow_clock = shadow_clock(pd, &self.casters)?;
                 self.steps.push(Step::Shadow);
             }
-            "shade_tiles" => { self.light = Some(shade_schedule::lighting(p, types, pd)?); self.sun = Some(eval_v3(p, types, overrides, arg(pd, "sun")?)?); self.steps.push(Step::Shade); }
+            "shade_tiles" => { self.light = Some(shade_schedule::lighting(p, types, pd)?); self.sun = Some(eval_v3(p, types, params, arg(pd, "sun")?)?); self.steps.push(Step::Shade); }
             "screen_pass" => {
-                let (entry, path) = screen_pass(p, types, overrides, pd)?;
+                let (entry, path) = screen_pass(p, types, params, pd)?;
                 self.path_entry = Some(entry);
                 if self.path.replace(path).is_some() { return fail(Code::E505, pd.verb.span, "duplicate path pass", "schedule one path integrator"); }
             }
@@ -160,27 +163,27 @@ fn shadow_clock(pd: &PassDecl, casters: &[&str]) -> Res<StepClock> {
     }
 }
 
-fn eval_f32(p: &Prog<'_>, types: &mut Vec<Ty>, overrides: &[(String, f64)], e: &Expr) -> Res<f32> { as_f32(stage0(p, types, e, overrides)?, e.span) }
-fn eval_v3(p: &Prog<'_>, types: &mut Vec<Ty>, overrides: &[(String, f64)], e: &Expr) -> Res<[f32; 3]> { as_v3(&stage0(p, types, e, overrides)?, e.span) }
+fn eval_f32(p: &Prog<'_>, types: &mut Vec<Ty>, params: &mut ScheduleArgs<'_>, e: &Expr) -> Res<f32> { as_f32(params.value(p, types, e)?, e.span) }
+fn eval_v3(p: &Prog<'_>, types: &mut Vec<Ty>, params: &mut ScheduleArgs<'_>, e: &Expr) -> Res<[f32; 3]> { as_v3(&params.value(p, types, e)?, e.span) }
 
-fn orbit(p: &Prog<'_>, types: &mut Vec<Ty>, overrides: &[(String, f64)], pd: &PassDecl) -> Res<Orbit> {
-    let opt = |n, default, types: &mut Vec<Ty>| named_arg(pd, n).map_or(Ok(default), |e| eval_f32(p, types, overrides, e));
-    Ok(Orbit { at: eval_v3(p, types, overrides, arg(pd, "at")?)?, radius: eval_f32(p, types, overrides, arg(pd, "radius")?)?, height: opt("height", 0.5, types)?, period: opt("period", 24.0, types)?, fov: eval_f32(p, types, overrides, arg(pd, "fov")?)?, fixed_eye: None })
+fn orbit(p: &Prog<'_>, types: &mut Vec<Ty>, params: &mut ScheduleArgs<'_>, pd: &PassDecl) -> Res<Orbit> {
+    let opt = |n, default, types: &mut Vec<Ty>, params: &mut ScheduleArgs| named_arg(pd, n).map_or(Ok(default), |e| eval_f32(p, types, params, e));
+    Ok(Orbit { at: eval_v3(p, types, params, arg(pd, "at")?)?, radius: eval_f32(p, types, params, arg(pd, "radius")?)?, height: opt("height", 0.5, types, params)?, period: opt("period", 24.0, types, params)?, fov: eval_f32(p, types, params, arg(pd, "fov")?)?, fixed_eye: None })
 }
 
-fn named_camera(p: &Prog<'_>, modules: &[Module], types: &mut Vec<Ty>, overrides: &[(String, f64)], pd: &PassDecl) -> Res<Orbit> {
+fn named_camera(p: &Prog<'_>, modules: &[Module], types: &mut Vec<Ty>, params: &mut ScheduleArgs<'_>, pd: &PassDecl) -> Res<Orbit> {
     let [Arg { value: Expr { kind: ExprKind::Name(name), .. }, .. }] = pd.args.as_slice() else { return fail(Code::E520, pd.verb.span, "use_camera needs a declared camera", "write use_camera(CameraName)"); };
     let fields = &modules.iter().flat_map(|m| &m.items).find_map(|it| if let Item::Camera(c) = it && c.name.name == *name { Some(c) } else { None }).ok_or_else(|| Diag::new(Code::E520, pd.verb.span, format!("unknown camera {name}"), "declare the camera at module scope"))?.fields;
     let find = |names: &[&str]| fields.iter().find(|(n, _)| names.contains(&n.name.as_str())).map(|(_, e)| e);
     let field = |names: &[&str]| find(names).ok_or_else(|| Diag::new(Code::E520, pd.verb.span, format!("camera needs {}", names[0]), "supply the camera field"));
-    let (at, fov) = (eval_v3(p, types, overrides, field(&["at", "target"])?)?, eval_f32(p, types, overrides, field(&["fov"])?)?);
+    let (at, fov) = (eval_v3(p, types, params, field(&["at", "target"])?)?, eval_f32(p, types, params, field(&["fov"])?)?);
     Ok(match find(&["eye"]) {
-        Some(e) => Orbit { at, fov, fixed_eye: Some(eval_v3(p, types, overrides, e)?), radius: 0.0, height: 0.0, period: 1.0 },
-        None => Orbit { at, fov, fixed_eye: None, radius: eval_f32(p, types, overrides, field(&["radius"])?)?, height: find(&["height"]).map_or(Ok(0.5), |e| eval_f32(p, types, overrides, e))?, period: find(&["period"]).map_or(Ok(24.0), |e| eval_f32(p, types, overrides, e))? },
+        Some(e) => Orbit { at, fov, fixed_eye: Some(eval_v3(p, types, params, e)?), radius: 0.0, height: 0.0, period: 1.0 },
+        None => Orbit { at, fov, fixed_eye: None, radius: eval_f32(p, types, params, field(&["radius"])?)?, height: find(&["height"]).map_or(Ok(0.5), |e| eval_f32(p, types, params, e))?, period: find(&["period"]).map_or(Ok(24.0), |e| eval_f32(p, types, params, e))? },
     })
 }
 
-fn screen_pass<'a>(p: &Prog<'a>, types: &mut Vec<Ty>, overrides: &[(String, f64)], pd: &'a PassDecl) -> Res<(&'a str, PathTrace)> {
+fn screen_pass<'a>(p: &Prog<'a>, types: &mut Vec<Ty>, params: &mut ScheduleArgs<'_>, pd: &'a PassDecl) -> Res<(&'a str, PathTrace)> {
     let Some(ExprKind::Name(entry)) = pd.args.first().map(|a| &a.value.kind) else { return fail(Code::E405, pd.verb.span, "screen pass needs a path function", "name a fn with signature (v3, v3, u, u) -> rgb"); };
     let f = p.fns.get(entry.as_str()).ok_or_else(|| Diag::new(Code::E011, pd.args[0].value.span, format!("unknown path function {entry}"), "name a declared fn"))?;
     let (checker, rgb) = (check::Ck::new(p, types), Some(Ty::VecN(3)));
@@ -192,10 +195,10 @@ fn screen_pass<'a>(p: &Prog<'a>, types: &mut Vec<Ty>, overrides: &[(String, f64)
         Some(_) => return fail(Code::E003, pd.verb.span, "spectral requires a boolean", "use spectral: true or omit the option"),
     };
     let e = arg(pd, "bounces")?;
-    let bounces = eval_f32(p, types, overrides, e)?;
+    let bounces = eval_f32(p, types, params, e)?;
     if bounces.fract() != 0.0 || !(0.0..=64.0).contains(&bounces) { return fail(Code::E602, e.span, "invalid path bounce count", "use an integer from 0 to 64"); }
-    let opt = |n, default, types: &mut Vec<Ty>| named_arg(pd, n).map_or(Ok(default), |e| eval_f32(p, types, overrides, e));
-    let (radius, focus) = (opt("lens_radius", 0.0, types)?, opt("focus", 1.0, types)?);
+    let opt = |n, default, types: &mut Vec<Ty>, params: &mut ScheduleArgs| named_arg(pd, n).map_or(Ok(default), |e| eval_f32(p, types, params, e));
+    let (radius, focus) = (opt("lens_radius", 0.0, types, params)?, opt("focus", 1.0, types, params)?);
     if !radius.is_finite() || radius < 0.0 || !focus.is_finite() || focus <= 0.0 { return fail(Code::E602, pd.verb.span, "invalid thin lens", "use a nonnegative lens radius and positive focus distance"); }
     Ok((entry, PathTrace { integrator, bounces: bounces as u32, lens: [radius, focus], lamps: vec![], worlds: vec![], media: vec![] }))
 }

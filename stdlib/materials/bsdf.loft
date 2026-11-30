@@ -7,7 +7,7 @@ fn pow5(x: f) -> f {
 }
 
 # Isotropic GGX with height-correlated Smith masking and shadowing.
-fn ggx_dv(nh: f, nv: f, nl: f, rough: f) -> f {
+pub fn ggx_dv(nh: f, nv: f, nl: f, rough: f) -> f {
   let a = max(rough * rough, 0.002)
   let a2 = a * a
   let q = (1.0 - nh * nh) + nh * nh * a2

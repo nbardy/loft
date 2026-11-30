@@ -1,0 +1,650 @@
+# MARA — The Midnight Workshop Tinkerer (`scenes/mara_astra62.loft`)
+# Astra 6.2 Ultra — Stylized AAA Pixar/Arcane Character Maquette
+# Architecture:
+#   1. 128^3 Tight Bust `VolField` (~2.66 mm voxels, 4-step sub-0.3 mm bisected surface) + Weickert Anisotropic Fairing
+#      + Live Zero-Recompile ZBrush `VolSculptOps` (`POST /pick`, `POST /table`, 3x3 multi-variant `sheet` & `sweep`)!
+#   2. Synchronized 5-deg Curious Head Tilt + Compact Inverted-Heart Face + Asymmetric Smirk, Single Cheek Dimple,
+#      Relaxed Heavy-Lidded Upper Eyelids (left ~1.6 mm lower), Arched Right Brow (+3.2 mm), Tight Pink Inner Canthus,
+#      Ski-Jump Button Nose & Asymmetric Warm Freckles.
+#   3. Exact L=1.0 `MaraDetails`: Amber-Flecked Emerald `pixar_eye_bsdf` Eyes, Tapered Winged Fan Lashes, Wet Tear Meniscus,
+#      Pink Inner Caruncle, Feathered Brows, Scuffed Brass & Leather Tinkerer Goggles, Single Left Brass Hoop Earring,
+#      & Chunky Dark Forest-Pine Knit Turtleneck.
+#   4. Custom 3D Closed Volumetric Bishop Hair Clumps (`mara_astra_hair.wgsl`): Sweeping Diagonal Bangs,
+#      Rebellious Crown Cowlick (Ahoge), Right Side Falling Free, Left Side Tucked Behind Peeking Ear!
+
+use stdlib::sdf::solid::{sphere, ellipsoid, round_cone, smin, smax, ssub}
+use stdlib::sdf::sculpt::{sabs, collar_roll}
+use stdlib::materials::bsdf::{ggx, coat, fabric_bsdf}
+use stdlib::lighting::lookdev::{lookdev_shade}
+use stdlib::lighting::pixar_eye::{pixar_eye_bsdf}
+use stdlib::field::field::{vol_build_live, vol_cast_shadow, vol_draw_custom}
+use stdlib::post::bloom::{bloom_present}
+
+# === Live Sweeping Proportions, Asymmetry & Look-Dev Params ===
+param tilt_deg: f = 5.0 in -12.0..12.0
+param jaw_w: f = 0.060 in 0.044..0.068
+param jaw_y: f = -0.027 in -0.046..-0.012
+param jaw_z: f = 0.015 in -0.004..0.032
+param chin_y: f = -0.064 in -0.080..-0.048
+param chin_z: f = 0.072 in 0.056..0.088
+
+param cheek_x: f = 0.0320 in 0.024..0.046
+param cheek_y: f = -0.0040 in -0.016..0.014
+param cheek_z: f = 0.0535 in 0.046..0.078
+
+param brow_y: f = 0.0445 in 0.034..0.058
+param brow_arch_r: f = 0.0032 in 0.000..0.0065
+param brow_z: f = 0.0865 in 0.070..0.098
+
+param eye_x: f = 0.0330 in 0.028..0.040
+param eye_y: f = 0.0165 in 0.006..0.026
+param eye_z: f = 0.0715 in 0.062..0.086
+param lid_open: f = 0.0092 in 0.0045..0.0135
+param lid_asym: f = 0.0014 in 0.000..0.0035
+param lid_shadow_y: f = 0.18 in 0.05..0.55
+
+param nose_tip_y: f = -0.0045 in -0.015..0.005
+param nose_tip_z: f = 0.111 in 0.098..0.124
+param nose_w: f = 0.0092 in 0.007..0.014
+
+param mouth_y: f = -0.0345 in -0.044..-0.024
+param mouth_z: f = 0.0910 in 0.080..0.102
+param mouth_w: f = 0.0224 in 0.017..0.032
+param smirk_l: f = 0.0006 in -0.003..0.008
+param smirk_r: f = 0.0064 in 0.000..0.014
+param neck_z: f = -0.016 in -0.030..0.000
+
+param hair_vol: f = 1.00 in 0.85..1.18
+param bang_drop: f = 0.24 in -0.20..0.80
+param hair_len: f = 0.90 in 0.72..1.12
+param goggle_y: f = 0.085 in 0.072..0.102
+param goggle_z: f = 0.072 in 0.042..0.088
+
+# Live Lighting, Color & Inspection Controls
+param key_gain: f = 1.10 in 0.55..1.50
+param skin_warm: f = 1.04 in 0.70..1.35
+param lip_rich: f = 0.95 in 0.50..1.40
+param head_viz: f = 0.0 in 0.0..6.0
+param inspect_bare: f = 0.0 in 0.0..1.0
+
+# --- Head Tilt Coordinate Transform (shared across VolField, MaraDetails, and WGSL Hair!) ---
+fn world_to_head(p: rgb, frac: f) -> rgb {
+  let a = tilt_deg * 0.017453292 * frac
+  let c = cos(a)
+  let s = sin(a)
+  let pivot = [0.0, -0.062, -0.014]
+  let rel = p - pivot
+  [c * rel.x + s * rel.y + pivot.x, -s * rel.x + c * rel.y + pivot.y, p.z]
+}
+
+fn mara_hair_cfg() -> v4 {
+  let len_or_hide = select(hair_len, -1.0, inspect_bare > 0.5)
+  v4(tilt_deg * 0.017453292, hair_vol, bang_drop, len_or_hide)
+}
+
+# Local schedule referencing `mara_astra_hair.wgsl` right beside `mara_astra62.loft`!
+# 86 locks * 18 segs * 14 sides * 6 verts = 130,032 verts (silky-smooth oval tubes, zero polygonal faceting!)
+schedule mara_hair_shadow(hx = 0.0, hy = 0.038, hz = -0.014) {
+  pass mara_hair_shadow_pass reads [FrameUniform] writes [ShadowMap] {
+    draw(
+      "mara_astra_hair.wgsl",
+      "vs_clump_hair_shadow",
+      "fs_clump_hair_shadow",
+      cull: none,
+      blend: opaque,
+      vertices: 130032,
+      hair_cfg: mara_hair_cfg,
+      hx: hx, hy: hy, hz: hz,
+      root_r: 0.0, root_g: 0.0, root_b: 0.0,
+      tip_r: 0.0, tip_g: 0.0, tip_b: 0.0,
+      aov_mode: 0,
+    )
+  }
+}
+
+schedule mara_hair_draw(
+  hx = 0.0, hy = 0.038, hz = -0.014,
+  root_r = 0.038, root_g = 0.016, root_b = 0.010,
+  tip_r = 0.255, tip_g = 0.095, tip_b = 0.035,
+) {
+  pass mara_hair_draw_pass reads [FrameUniform] writes [ColorHdr, Vis64, DepthBuf] {
+    draw(
+      "mara_astra_hair.wgsl",
+      "vs_clump_hair",
+      "fs_clump_hair",
+      cull: none,
+      blend: opaque,
+      vertices: 130032,
+      hair_cfg: mara_hair_cfg,
+      hx: hx, hy: hy, hz: hz,
+      root_r: root_r, root_g: root_g, root_b: root_b,
+      tip_r: tip_r, tip_g: tip_g, tip_b: tip_b,
+      aov_mode: if aov == normal { 1 } else { 0 },
+    )
+  }
+}
+
+# Quiet Midnight Workshop Studio Backdrop (~45% dark calm value group + subtle tungsten & twilight bokeh!)
+fn mara_sky(d: rgb, sun: rgb) -> rgb {
+  let h = clamp(d.y, -0.35, 1.0)
+  let bot = [0.008, 0.012, 0.022]
+  let mid = [0.014, 0.022, 0.040]
+  let top = [0.006, 0.011, 0.026]
+  let g = mix(bot, mix(mid, top, smoothstep(0.0, 0.70, h)), smoothstep(-0.22, 0.16, h))
+  # Restrained out-of-focus tungsten workshop lamp & cool twilight window bokeh (keeps backdrop calm & dark!)
+  let b1 = pow(max(dot(d, normalize([0.64, 0.22, -0.74])), 1e-5), 22.0) * [0.09, 0.048, 0.018]
+  let b2 = pow(max(dot(d, normalize([-0.62, 0.28, -0.73])), 1e-5), 20.0) * [0.030, 0.062, 0.120]
+  let b3 = pow(max(dot(d, normalize([0.32, -0.22, -0.92])), 1e-5), 28.0) * [0.028, 0.018, 0.014]
+  g + b1 + b2 + b3
+}
+
+# 3-Point Midnight Workshop Lighting: Sculpting Warm Tungsten Key (45-deg side-high-right) + Cool Twilight Fill
+fn mara_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  lookdev_shade(
+    b, n, v, sun, shadow, ao,
+    [1.76 * key_gain, 1.34 * key_gain, 0.94 * key_gain],
+    [0.14, 0.25, 0.48],
+    normalize([-0.76, -0.30, 0.52]),
+    [0.26, 0.12, 0.07],
+    [0.72, 0.22, 0.12],
+    0.20,
+    0.18,
+  )
+}
+
+# Analytical Mara Head Base baked live into 128^3 `VolBase` (~2.66 mm voxels!)
+fn mara_head_base_sdf(pq: p3@World) -> f {
+  let zero = [0.0, 0.0, 0.0]@World
+  let pw = pq - zero
+  let w_tilt = smoothstep(-0.145, -0.055, pw.y)
+  let p = world_to_head(pw, w_tilt)
+  let p_head = world_to_head(pw, 1.0)
+  let pq_h = zero + p
+  let pq_s = zero + p_head
+
+  # 1. Compact inverted-heart face: generous cranium -> soft rounded cheeks -> sleek jaw -> pointed forward chin!
+  let cranium = ellipsoid(p - [0.0, 0.039, -0.015], [0.089, 0.094, 0.099])
+  let forehead = ellipsoid(p - [0.0, 0.049, 0.019], [0.076, 0.057, 0.072])
+  let jaw_core = ellipsoid(p - [0.0, jaw_y, jaw_z + 0.002], [jaw_w, 0.054, 0.068])
+  let chin = ellipsoid(p - [0.0, chin_y, chin_z], [0.020, 0.017, 0.022])
+  let muzzle = ellipsoid(p - [0.0, mouth_y + 0.002, mouth_z - 0.038], [0.035, 0.023, 0.031])
+  let head_base = smin(
+    smin(smin(cranium, forehead, 0.028), jaw_core, 0.034),
+    smin(chin, muzzle, 0.022),
+    0.022,
+  )
+
+  # Lively rounded cheeks (smooth youthful heart-oval silhouette, right cheek softly lifted from smirk!)
+  let cheek = smin(
+    ellipsoid(p_head - [-cheek_x, cheek_y - 0.001, cheek_z], [0.026, 0.023, 0.022]),
+    ellipsoid(p_head - [cheek_x, cheek_y + 0.0020, cheek_z + 0.001], [0.026, 0.0235, 0.0225]),
+    0.022,
+  )
+
+  # Asymmetric brow ridge (right brow arched ~3.2 mm higher!)
+  let brow_ridge = smin(
+    round_cone(pq_s, zero + [-0.015, brow_y + 0.0005, brow_z + 0.001], zero + [-0.050, brow_y + 0.0018, brow_z - 0.014], 0.0080m, 0.0060m),
+    round_cone(pq_s, zero + [0.015, brow_y + 0.0018, brow_z + 0.001], zero + [0.050, brow_y + 0.0018 + brow_arch_r, brow_z - 0.014], 0.0082m, 0.0062m),
+    0.015,
+  )
+  let chin_soft = ellipsoid(p_head - [0.0, mouth_y - 0.015, mouth_z + 0.007], [0.014, 0.0032, 0.0032])
+
+  # Slender neck + sculpted peeking ears (clear anatomical relief proud of cranium, concha hollow & clean lobe!)
+  let neck = round_cone(pq_h, zero + [0.0, -0.060, neck_z], zero + [0.0, -0.185, neck_z - 0.004], 0.036m, 0.044m)
+  let ear_l = ssub(
+    ellipsoid(p_head - [-0.0845, 0.002, -0.014], [0.0112, 0.0230, 0.0160]),
+    ellipsoid(p_head - [-0.0940, 0.003, -0.010], [0.0062, 0.0125, 0.0080]),
+    0.0045,
+  )
+  let ear_r = ssub(
+    ellipsoid(p_head - [0.0845, 0.002, -0.014], [0.0112, 0.0230, 0.0160]),
+    ellipsoid(p_head - [0.0940, 0.003, -0.010], [0.0062, 0.0125, 0.0080]),
+    0.0045,
+  )
+  let head_sculpt = ssub(
+    smin(smin(smin(head_base, cheek, 0.036), brow_ridge, 0.019), smin(neck, min(ear_l, ear_r), 0.010), 0.019),
+    chin_soft,
+    0.006,
+  )
+
+  # 2. Rested Upper Orbital Sockets (ZERO dark under-eye trough!) + Smooth Flush Cheek Support + Almond Eyelids!
+  let sock_l = ellipsoid(p_head - [-(eye_x + 0.002), eye_y + 0.0050, eye_z + 0.014], [0.0208, 0.0130, 0.0115])
+  let sock_r = ellipsoid(p_head - [eye_x + 0.002, eye_y + 0.0050, eye_z + 0.014], [0.0208, 0.0130, 0.0115])
+  let head_carved = ssub(head_sculpt, min(sock_l, sock_r), 0.016)
+
+  # Soft infraorbital cheek transition (tucked gently under lower lid without protruding shelf!)
+  let infra_l = ellipsoid(p_head - [-eye_x, eye_y - 0.0145, eye_z + 0.002], [0.0175, 0.010, 0.0115])
+  let infra_r = ellipsoid(p_head - [eye_x, eye_y - 0.0145, eye_z + 0.002], [0.0175, 0.010, 0.0115])
+  let canthus_l = ellipsoid(p_head - [-(eye_x - 0.0150), eye_y - 0.0015, eye_z + 0.0108], [0.0054, 0.0040, 0.0050])
+  let canthus_r = ellipsoid(p_head - [eye_x - 0.0150, eye_y - 0.0015, eye_z + 0.0108], [0.0054, 0.0040, 0.0050])
+  let head_canthus = smin(smin(head_carved, min(infra_l, infra_r), 0.018), min(canthus_l, canthus_r), 0.0055)
+
+  let eye_r = 0.0192
+  let ulid_shell_l = abs(sphere(p_head - [-eye_x, eye_y, eye_z], eye_r + 0.0016)) - 0.0014
+  let ulid_shell_r = abs(sphere(p_head - [eye_x, eye_y, eye_z], eye_r + 0.0016)) - 0.0014
+  let llid_shell_l = abs(sphere(p_head - [-eye_x, eye_y, eye_z], eye_r + 0.0004)) - 0.0004
+  let llid_shell_r = abs(sphere(p_head - [eye_x, eye_y, eye_z], eye_r + 0.0004)) - 0.0004
+
+  let open_ur = lid_open
+  let open_ul = lid_open - lid_asym
+  let open_l = lid_open - 0.0002
+  let pl_l = p_head - [-eye_x, eye_y, eye_z]
+  let pl_r = p_head - [eye_x, eye_y, eye_z]
+  let curve_l = 0.14 * (pl_l.x * pl_l.x) / eye_r
+  let curve_r = 0.14 * (pl_r.x * pl_r.x) / eye_r
+  let ulid_l = smax(smax(ulid_shell_l, -(0.988 * pl_l.y + 0.135 * pl_l.x + curve_l - open_ul), 0.0018), -pl_l.z - 0.002, 0.0035)
+  let ulid_r = smax(smax(ulid_shell_r, -(0.988 * pl_r.y - 0.135 * pl_r.x + curve_r - open_ur), 0.0018), -pl_r.z - 0.002, 0.0035)
+  let llid_l = smax(smax(llid_shell_l, 0.995 * pl_l.y + 0.095 * pl_l.x - 0.10 * (pl_l.x * pl_l.x) / eye_r + open_l, 0.0026), -pl_l.z - 0.002, 0.0045)
+  let llid_r = smax(smax(llid_shell_r, 0.995 * pl_r.y - 0.095 * pl_r.x - 0.10 * (pl_r.x * pl_r.x) / eye_r + open_l, 0.0026), -pl_r.z - 0.002, 0.0045)
+  let lids = min(min(ulid_l, ulid_r), min(llid_l, llid_r))
+
+  # 3. Ski-Jump Upturned Button Nose + Compact Alae + Subtle Nostril Hollows
+  let bridge_top = round_cone(pq_s, zero + [0.0, eye_y + 0.008, eye_z + 0.017], zero + [0.0, eye_y - 0.004, nose_tip_z - 0.016], 0.0058m, 0.0044m)
+  let bridge_tip = round_cone(pq_s, zero + [0.0, eye_y - 0.004, nose_tip_z - 0.016], zero + [0.0, nose_tip_y + 0.0015, nose_tip_z - 0.003], 0.0044m, 0.0052m)
+  let bridge = smin(bridge_top, bridge_tip, 0.007)
+  let tip = sphere(p_head - [0.0, nose_tip_y + 0.001, nose_tip_z], 0.0080)
+  let wing_l = ellipsoid(p_head - [-nose_w, nose_tip_y - 0.0026, nose_tip_z - 0.010], [0.0062, 0.0044, 0.0062])
+  let wing_r = ellipsoid(p_head - [nose_w, nose_tip_y - 0.0026, nose_tip_z - 0.010], [0.0062, 0.0044, 0.0062])
+  let nostril_l = sphere(p_head - [-nose_w * 0.66, nose_tip_y - 0.0070, nose_tip_z - 0.010], 0.0015)
+  let nostril_r = sphere(p_head - [nose_w * 0.66, nose_tip_y - 0.0070, nose_tip_z - 0.010], 0.0015)
+  let nose = ssub(smin(smin(bridge, tip, 0.0070), min(wing_l, wing_r), 0.0060), min(nostril_l, nostril_r), 0.0012)
+
+  # 4. Lopsided Closed-Mouth Smirk (refined Cupid's bow, fuller lower lip, right corner lifted — dimple sculpted via VolSculptOps!)
+  let ulip_l = round_cone(pq_s, zero + [-0.0045, mouth_y + 0.0026, mouth_z + 0.0038], zero + [-mouth_w, mouth_y + smirk_l, mouth_z - 0.0022], 0.0033m, 0.0015m)
+  let ulip_r = round_cone(pq_s, zero + [0.0045, mouth_y + 0.0028, mouth_z + 0.0040], zero + [mouth_w * 1.04, mouth_y + smirk_r, mouth_z - 0.0038], 0.0034m, 0.0016m)
+  let upper_lip = smin(ulip_l, ulip_r, 0.0024)
+  let llip_l = round_cone(pq_s, zero + [-0.0035, mouth_y - 0.0034, mouth_z + 0.0032], zero + [-mouth_w * 0.86, mouth_y + smirk_l - 0.0008, mouth_z - 0.0024], 0.0045m, 0.0016m)
+  let llip_r = round_cone(pq_s, zero + [0.0035, mouth_y - 0.0033, mouth_z + 0.0033], zero + [mouth_w * 0.92, mouth_y + smirk_r - 0.0008, mouth_z - 0.0038], 0.0046m, 0.0016m)
+  let lower_lip = smin(llip_l, llip_r, 0.0034)
+  let seam_l = round_cone(pq_s, zero + [0.0, mouth_y - 0.0002, mouth_z + 0.0062], zero + [-mouth_w * 1.03, mouth_y + smirk_l + 0.0002, mouth_z - 0.0010], 0.0015m, 0.0011m)
+  let seam_r = round_cone(pq_s, zero + [0.0, mouth_y - 0.0002, mouth_z + 0.0062], zero + [mouth_w * 1.07, mouth_y + smirk_r + 0.0002, mouth_z - 0.0026], 0.0015m, 0.0011m)
+  let lips = ssub(smin(upper_lip, lower_lip, 0.0013), min(seam_l, seam_r), 0.0013)
+
+  let philtrum = round_cone(pq_s, zero + [0.0, nose_tip_y - 0.009, mouth_z + 0.005], zero + [0.0, mouth_y + 0.0085, mouth_z + 0.0055], 0.0026m, 0.0026m)
+
+  smin(
+    smin(ssub(head_canthus, philtrum, 0.0030), lids, 0.0054),
+    smin(nose, lips, 0.0058),
+    0.0058,
+  )
+}
+
+# Soft 2D-projected Gaussian freckle dot helper on front face (`z > 0.065`) in head-local coordinates
+fn freckle_dot(p: rgb, cx: f, cy: f, r: f) -> f {
+  let d = length([p.x - cx, p.y - cy]) / max(r, 1e-4)
+  exp(-(d * d)) * smoothstep(0.065, 0.082, p.z)
+}
+
+# 3-Zone Pixar/Arcane Subsurface Skin + Asymmetric Freckles + Curve-Bounded Terracotta-Rose Smirk Lips + Head Viz!
+fn mara_skin_shade(pw: rgb, n: rgb, v: rgb, sun: rgb, h_k_cav_th: v4, d1: rgb, ao_sh: v2) -> rgb {
+  let mean_h = h_k_cav_th.x
+  let gauss_k = h_k_cav_th.y
+  let cavity = h_k_cav_th.z
+  let thickness = h_k_cav_th.w
+  let ao = ao_sh.x
+  let sh = ao_sh.y
+
+  let nl_raw = dot(n, sun)
+  let key = max(nl_raw, 0.0) * sh
+  let sky = (0.5 + 0.5 * n.y) * ao
+
+  # Live Differential Geometry & Residual Delta Inspection (`head_viz = 1..6`, 0 ms recompile!)
+  if head_viz > 0.5 && head_viz < 1.5 {
+    let rim = pow(max(1.0 - max(dot(n, v), 0.0), 1e-5), 3.0) * ao
+    return [0.46, 0.43, 0.40] * (key * 1.35 + sky * 0.40 + rim * 0.25)
+  }
+  if head_viz >= 1.5 && head_viz < 2.5 {
+    let hs = clamp(mean_h * 0.055, -1.0, 1.0)
+    let c_pos = mix([0.20, 0.22, 0.26], [0.98, 0.72, 0.14], max(hs, 0.0))
+    let c_neg = mix([0.20, 0.22, 0.26], [0.08, 0.48, 0.96], max(-hs, 0.0))
+    let base = select(c_neg, c_pos, hs >= 0.0)
+    return base * (0.42 + 0.58 * (key * 0.75 + 0.25 * ao))
+  }
+  if head_viz >= 2.5 && head_viz < 3.5 {
+    let ks = clamp(gauss_k * 0.005, -1.0, 1.0)
+    let c_pos = mix([0.18, 0.20, 0.24], [0.96, 0.22, 0.68], max(ks, 0.0))
+    let c_neg = mix([0.18, 0.20, 0.24], [0.06, 0.86, 0.88], max(-ks, 0.0))
+    let base = select(c_neg, c_pos, ks >= 0.0)
+    return base * (0.42 + 0.58 * (key * 0.75 + 0.25 * ao))
+  }
+  if head_viz >= 3.5 && head_viz < 4.5 {
+    let c1 = cos(dot(pw, d1) * 180.0)
+    let stripe = smoothstep(0.32, 0.88, c1 * c1)
+    let tint = mix([0.22, 0.58, 0.88], [0.96, 0.74, 0.28], abs(d1.y))
+    let base = mix([0.16, 0.18, 0.22], tint, stripe * 0.85)
+    return base * (0.42 + 0.58 * (key * 0.75 + 0.25 * ao))
+  }
+  if head_viz >= 4.5 && head_viz < 5.5 {
+    let base = mix([0.15, 0.17, 0.20], [0.10, 0.84, 0.44], smoothstep(0.08, 0.65, cavity))
+             + [0.96, 0.46, 0.12] * smoothstep(0.45, 0.95, thickness) * 0.78
+    return base * (0.40 + 0.60 * (key * 0.65 + 0.35 * ao))
+  }
+  if head_viz >= 5.5 {
+    let d_base = mara_head_base_sdf([0.0, 0.0, 0.0]@World + pw)
+    let delta = clamp(d_base / 0.0040, -1.0, 1.0)
+    let neutral = [0.34, 0.33, 0.32]
+    let c_add = mix(neutral, [0.98, 0.56, 0.10], smoothstep(0.14, 0.95, max(delta, 0.0)))
+    let c_sub = mix(neutral, [0.08, 0.78, 0.96], smoothstep(0.14, 0.95, max(-delta, 0.0)))
+    let base = select(c_sub, c_add, delta >= 0.0)
+    return base * (key * 1.15 + sky * 0.42 + 0.14)
+  }
+
+  # Transform surface hit into tilted head-local coords for crisp anatomical coloring!
+  let w_tilt = smoothstep(-0.145, -0.055, pw.y)
+  let p = world_to_head(pw, w_tilt)
+  let p_h = world_to_head(pw, 1.0)
+  let zero = [0.0, 0.0, 0.0]@World
+  let pq = zero + p_h
+  let sx = sabs(p_h.x, 0.00015)
+  let pv = [sx, p_h.y, p_h.z]
+
+  # 1. 3-Zone Warm Living Skin + Rested Eye Under-Area + Blush + Fleshy Pink Inner Canthus Tint
+  let z_forehead = smoothstep(0.018, 0.070, p_h.y)
+  let z_jaw_cool = smoothstep(-0.025, -0.085, p.y)
+  let base_skin = [0.495, 0.322, 0.248] * [1.0 + 0.06 * (skin_warm - 1.0), 1.0, 1.0 - 0.08 * (skin_warm - 1.0)]
+  let skin_z1 = mix(base_skin, [0.530, 0.358, 0.272], z_forehead * 0.50)
+  let skin_z2 = mix(skin_z1, [0.405, 0.288, 0.242], z_jaw_cool * 0.48)
+
+  let d_cheek = length(pv - [cheek_x + 0.007, cheek_y - 0.004, cheek_z + 0.022])
+  let d_nose = length([p_h.x, p_h.y - nose_tip_y, p_h.z - nose_tip_z])
+  let d_ear = length(pv - [0.089, 0.002, -0.016])
+  let d_undereye = length([sx - eye_x, (p_h.y - (eye_y - 0.014)) * 2.4, p_h.z - (eye_z + 0.016)])
+  let undereye_lift = (1.0 - smoothstep(0.005, 0.018, d_undereye)) * 0.11
+  let blush = (1.0 - smoothstep(0.006, 0.036, d_cheek)) * 0.28
+            + (1.0 - smoothstep(0.004, 0.018, d_nose)) * 0.20
+            + (1.0 - smoothstep(0.008, 0.034, d_ear)) * 0.24
+  let skin_rested = mix(skin_z2, [0.57, 0.405, 0.330], undereye_lift)
+  let skin_blush = mix(skin_rested, [0.59, 0.205, 0.170], clamp(blush, 0.0, 0.48))
+
+  # Subtle rose-pink inner canthus warmth bridging eye corner cleanly to nose
+  let d_canthus = length([sx - (eye_x - 0.0145), p_h.y - (eye_y - 0.0012), p_h.z - (eye_z + 0.0145)])
+  let canthus_tint = (1.0 - smoothstep(0.0025, 0.0075, d_canthus)) * 0.48
+  let skin_canthus = mix(skin_blush, [0.59, 0.24, 0.24], canthus_tint)
+
+  # 2. Asymmetric Warm Tinkerer Freckles across Nose Bridge & Upper Cheeks (NEVER mirrored!)
+  let f_l = freckle_dot(p_h, -0.017, 0.002, 0.0016) * 0.44
+          + freckle_dot(p_h, -0.024, -0.001, 0.0019) * 0.40
+          + freckle_dot(p_h, -0.030, -0.005, 0.0015) * 0.36
+          + freckle_dot(p_h, -0.021, -0.007, 0.0014) * 0.34
+          + freckle_dot(p_h, -0.036, 0.001, 0.0017) * 0.38
+          + freckle_dot(p_h, -0.013, -0.003, 0.0013) * 0.32
+  let f_mid = freckle_dot(p_h, -0.004, 0.003, 0.0014) * 0.44
+            + freckle_dot(p_h, 0.003, 0.001, 0.0016) * 0.48
+            + freckle_dot(p_h, -0.001, -0.002, 0.0013) * 0.40
+            + freckle_dot(p_h, 0.006, 0.005, 0.0012) * 0.36
+  let f_r = freckle_dot(p_h, 0.016, 0.003, 0.0016) * 0.42
+          + freckle_dot(p_h, 0.023, 0.000, 0.0014) * 0.38
+          + freckle_dot(p_h, 0.029, -0.004, 0.0018) * 0.46
+          + freckle_dot(p_h, 0.035, 0.001, 0.0014) * 0.36
+          + freckle_dot(p_h, 0.020, -0.006, 0.0013) * 0.32
+          + freckle_dot(p_h, 0.032, -0.009, 0.0015) * 0.36
+  let freckle_m = clamp(f_l + f_mid + f_r, 0.0, 0.56)
+  let skin_freckled = mix(skin_canthus, [0.27, 0.110, 0.056], freckle_m)
+
+  # 3. Crisp Curve-Bounded Upper/Lower Differentiated Terracotta-Rose Smirk Lips!
+  let d_ulip = smin(
+    round_cone(pq, zero + [-0.0042, mouth_y + 0.0024, mouth_z + 0.0042], zero + [-mouth_w, mouth_y + smirk_l, mouth_z - 0.0020], 0.0038m, 0.0017m),
+    round_cone(pq, zero + [0.0042, mouth_y + 0.0026, mouth_z + 0.0044], zero + [mouth_w * 1.04, mouth_y + smirk_r, mouth_z - 0.0036], 0.0039m, 0.0017m),
+    0.0024,
+  )
+  let d_llip = smin(
+    round_cone(pq, zero + [-0.0034, mouth_y - 0.0034, mouth_z + 0.0048], zero + [-mouth_w * 0.86, mouth_y + smirk_l - 0.0008, mouth_z - 0.0022], 0.0053m, 0.0019m),
+    round_cone(pq, zero + [0.0034, mouth_y - 0.0033, mouth_z + 0.0050], zero + [mouth_w * 0.92, mouth_y + smirk_r - 0.0008, mouth_z - 0.0034], 0.0055m, 0.0019m),
+    0.0032,
+  )
+  let d_lips_exact = min(d_ulip, d_llip)
+  let lip_mask = 1.0 - smoothstep(0.0006, 0.0024, d_lips_exact)
+  let is_upper = clamp((d_llip - d_ulip) * 420.0 + 0.5, 0.0, 1.0)
+  let d_seam = min(
+    round_cone(pq, zero + [0.0, mouth_y - 0.0002, mouth_z + 0.0046], zero + [-mouth_w * 1.03, mouth_y + smirk_l + 0.0002, mouth_z - 0.0010], 0.0014m, 0.0011m),
+    round_cone(pq, zero + [0.0, mouth_y - 0.0002, mouth_z + 0.0046], zero + [mouth_w * 1.07, mouth_y + smirk_r + 0.0002, mouth_z - 0.0026], 0.0014m, 0.0011m),
+  )
+  let seam_dark = (1.0 - smoothstep(0.0006, 0.0030, d_seam)) * 0.54
+
+  let lip_low = [0.46, 0.155, 0.140] * [lip_rich, 0.94, 0.94]
+  let lip_up = [0.34, 0.105, 0.098] * [lip_rich, 0.94, 0.94]
+  let lip_col = mix(lip_low, lip_up, is_upper)
+  let skin_lips = mix(skin_freckled, lip_col, lip_mask * 0.92)
+  let skin_seam = skin_lips * (1.0 - seam_dark)
+
+  # 4. Real ShadowMap PCF (`ao_sh.y`) now casts soft tungsten shadows from copper bangs & brass goggles!
+  #    Keep only subtle upper lashline liner + micro ambient cushion occlusion right beneath goggle cup.
+  let gog_rim_ao = (1.0 - smoothstep(0.008, 0.018, abs(p_h.y - (goggle_y - 0.009)))) * smoothstep(0.045, 0.080, p_h.z) * 0.08
+  let open_u_s = select(lid_open - lid_asym, lid_open, p_h.x >= 0.0)
+  let d_lash = length([sx - eye_x, (p_h.y - (eye_y + open_u_s)) * 3.0, p_h.z - (eye_z + 0.017)])
+  let liner_mask = (1.0 - smoothstep(0.0035, 0.0105, d_lash)) * 0.46
+  let albedo_0 = mix(skin_seam * (1.0 - gog_rim_ao), [0.10, 0.055, 0.048], liner_mask)
+
+  # Hessian cavity warm hemoglobin tint + subtle micro-pore sheen variation
+  let cav_m = smoothstep(0.12, 0.72, cavity)
+  let albedo = mix(albedo_0, albedo_0 * [0.76, 0.54, 0.48], cav_m * 0.42)
+  let pore = 0.5 + 0.5 * sin(p_h.x * 460.0 + sin(p_h.y * 420.0) * 1.4) * sin(p_h.z * 440.0 + p_h.y * 380.0)
+
+  # 5. Rich 45-deg Sculpting Tungsten Key + Soft Twilight Fill (smooth terminator with zero contour banding!)
+  let su = (nl_raw + 0.18) / 0.46
+  let sss_term = exp(-(su * su)) * (0.34 + 0.66 * sh)
+  let sh_edge = 4.0 * sh * (1.0 - sh)
+  let thin_sss = smoothstep(0.40, 0.92, thickness) * (0.30 + 0.70 * max(dot(v, -sun), 0.0))
+  let bounce = max(dot(n, normalize([-0.76, -0.30, 0.52])), 0.0) * ao
+  let skin_ao = mix([ao * ao * 0.58, ao * ao * 0.34, ao * ao * 0.28], [ao, ao, ao], ao)
+
+  let h_vec = normalize(sun + v)
+  let nh = max(dot(n, h_vec), 0.0)
+  let spec_p = mix(28.0 + 12.0 * pore, 56.0, lip_mask * (1.0 - 0.4 * is_upper))
+  let spec = pow(max(nh, 1e-5), spec_p) * sh * (0.10 + 0.04 * pore + 0.14 * lip_mask * (1.0 - 0.4 * is_upper))
+  let fres = pow(max(1.0 - max(dot(n, v), 0.0), 1e-5), 3.3) * ao
+  let rim_l = max(dot(n, normalize([-0.68, 0.36, -0.64])), 0.0) * fres
+
+  let diff = albedo * ([1.82 * key_gain, 1.35 * key_gain, 0.94 * key_gain] * key + [0.18, 0.29, 0.56] * sky * skin_ao + [0.28, 0.13, 0.08] * bounce)
+  let sss = albedo * [0.80, 0.22, 0.11] * (sss_term * 0.34 + sh_edge * max(nl_raw, 0.0) * 0.24 + thin_sss * 0.26 + fres * 0.14)
+  let hi = [1.0, 0.88, 0.72] * spec + [0.40, 0.64, 0.98] * rim_l * 0.62 + [0.95, 0.78, 0.66] * fres * 0.06
+  diff + sss + hi
+}
+
+# Exact L = 1.0 Analytical Eyes, Fan Lashes, Pink Inner Caruncle, Asymmetric Brows, Brass Goggles, Hoop Earring & Pine Knit Sweater!
+kind MaraDetails @World (at: p3@World) {
+  shape(q, n) {
+    let pw = q - at
+    let ph = world_to_head(pw, 1.0)
+    let zero = [0.0, 0.0, 0.0]@World
+    let pq_h = zero + ph
+    let pq_w = zero + pw
+
+    # 1. Eyeballs with physical corneal bulge (recessed nicely inside orbital socket)
+    let eye_r = 0.0192
+    let eyeball_l = smin(
+      sphere(ph - [-eye_x, eye_y, eye_z], eye_r),
+      sphere(ph - [-eye_x, eye_y, eye_z + 0.0076], eye_r * 0.64),
+      0.0025,
+    )
+    let eyeball_r = smin(
+      sphere(ph - [eye_x, eye_y, eye_z], eye_r),
+      sphere(ph - [eye_x, eye_y, eye_z + 0.0076], eye_r * 0.64),
+      0.0025,
+    )
+    let eyes_sdf = min(eyeball_l, eyeball_r)
+
+    # 2. Delicate Tight Upper Lashline + 3-Strand Tapered Winged Fan Lashes (hugging asymmetric lid heights!)
+    let ly_l = eye_y + (lid_open - lid_asym) + 0.0002
+    let ly_r = eye_y + lid_open + 0.0002
+
+    let wl_l1 = round_cone(pq_h, zero + [-(eye_x - 0.0125), ly_l - 0.0024, eye_z + 0.0175], zero + [-eye_x, ly_l + 0.0008, eye_z + 0.0198], 0.00055m, 0.00085m)
+    let wl_l2 = round_cone(pq_h, zero + [-eye_x, ly_l + 0.0008, eye_z + 0.0198], zero + [-(eye_x + 0.0145), ly_l - 0.0005, eye_z + 0.0140], 0.00085m, 0.00105m)
+    let fan_l1 = round_cone(pq_h, zero + [-(eye_x + 0.0125), ly_l + 0.0000, eye_z + 0.0152], zero + [-(eye_x + 0.0195), ly_l + 0.0040, eye_z + 0.0138], 0.00095m, 0.00028m)
+    let fan_l2 = round_cone(pq_h, zero + [-(eye_x + 0.0085), ly_l + 0.0008, eye_z + 0.0176], zero + [-(eye_x + 0.0150), ly_l + 0.0048, eye_z + 0.0172], 0.00080m, 0.00024m)
+    let fan_l3 = round_cone(pq_h, zero + [-(eye_x + 0.0140), ly_l - 0.0006, eye_z + 0.0138], zero + [-(eye_x + 0.0202), ly_l + 0.0020, eye_z + 0.0124], 0.00080m, 0.00022m)
+
+    let wl_r1 = round_cone(pq_h, zero + [eye_x - 0.0125, ly_r - 0.0024, eye_z + 0.0175], zero + [eye_x, ly_r + 0.0008, eye_z + 0.0198], 0.00055m, 0.00085m)
+    let wl_r2 = round_cone(pq_h, zero + [eye_x, ly_r + 0.0008, eye_z + 0.0198], zero + [eye_x + 0.0145, ly_r - 0.0005, eye_z + 0.0140], 0.00085m, 0.00105m)
+    let fan_r1 = round_cone(pq_h, zero + [eye_x + 0.0125, ly_r + 0.0000, eye_z + 0.0152], zero + [eye_x + 0.0195, ly_r + 0.0040, eye_z + 0.0138], 0.00095m, 0.00028m)
+    let fan_r2 = round_cone(pq_h, zero + [eye_x + 0.0085, ly_r + 0.0008, eye_z + 0.0176], zero + [eye_x + 0.0150, ly_r + 0.0048, eye_z + 0.0172], 0.00080m, 0.00024m)
+    let fan_r3 = round_cone(pq_h, zero + [eye_x + 0.0140, ly_r - 0.0006, eye_z + 0.0138], zero + [eye_x + 0.0202, ly_r + 0.0020, eye_z + 0.0124], 0.00080m, 0.00022m)
+
+    let lashes_l = smin(smin(wl_l1, wl_l2, 0.0018), min(min(fan_l1, fan_l2), fan_l3), 0.0016)
+    let lashes_r = smin(smin(wl_r1, wl_r2, 0.0018), min(min(fan_r1, fan_r2), fan_r3), 0.0016)
+    let lashes_sdf = min(lashes_l, lashes_r)
+
+    # 3. Tight Wet Lower Tear Meniscus + Subtle Pink Inner Caruncle (NO bulging bump!)
+    let ty0 = eye_y - (lid_open + 0.0012) * 0.85
+    let tear_l = round_cone(pq_h, zero + [-(eye_x - 0.0110), ty0 + 0.0012, eye_z + 0.0165], zero + [-(eye_x + 0.010), ty0 + 0.0010, eye_z + 0.0154], 0.00040m, 0.00038m)
+    let tear_r = round_cone(pq_h, zero + [eye_x - 0.0110, ty0 + 0.0012, eye_z + 0.0165], zero + [eye_x + 0.010, ty0 + 0.0010, eye_z + 0.0154], 0.00040m, 0.00038m)
+    let caruncle_l = ellipsoid(ph - [-(eye_x - 0.0135), eye_y - 0.0012, eye_z + 0.0135], [0.0024, 0.0018, 0.0020])
+    let caruncle_r = ellipsoid(ph - [eye_x - 0.0135, eye_y - 0.0012, eye_z + 0.0135], [0.0024, 0.0018, 0.0020])
+    let tears_sdf = min(min(tear_l, tear_r), min(caruncle_l, caruncle_r))
+
+    # 4. Asymmetric Feathered Eyebrows (flush in -90 Profile, zero voxel clipping in +3/4 Hero!)
+    let brow_l = smin(
+      round_cone(pq_h, zero + [-(eye_x - 0.015), brow_y + 0.0014, brow_z + 0.0176], zero + [-(eye_x - 0.002), brow_y + 0.0038, brow_z + 0.0142], 0.0020m, 0.0018m),
+      round_cone(pq_h, zero + [-(eye_x - 0.002), brow_y + 0.0038, brow_z + 0.0142], zero + [-(eye_x + 0.022), brow_y + 0.0004, brow_z - 0.0018], 0.0018m, 0.00065m),
+      0.0075,
+    )
+    let brow_r = smin(
+      round_cone(pq_h, zero + [eye_x - 0.015, brow_y + 0.0026, brow_z + 0.0176], zero + [eye_x - 0.002, brow_y + 0.0050 + brow_arch_r * 0.85, brow_z + 0.0142], 0.0020m, 0.0018m),
+      round_cone(pq_h, zero + [eye_x - 0.002, brow_y + 0.0050 + brow_arch_r * 0.85, brow_z + 0.0142], zero + [eye_x + 0.022, brow_y + 0.0014 + brow_arch_r * 0.35, brow_z - 0.0018], 0.0018m, 0.00065m),
+      0.0075,
+    )
+    let brows_sdf = min(brow_l, brow_r)
+
+    # 5. Scuffed Brass & Leather Tinkerer Goggles pushed up proudly onto Forehead Hairline!
+    # Tilted back ~32 deg (`cos = 0.848, sin = 0.530`) sitting cleanly ON TOP of bangs!
+    let gp_rel = ph - [0.0, goggle_y, goggle_z]
+    let cg = 0.8480481
+    let sg = 0.5299193
+    let pg = [gp_rel.x, cg * gp_rel.y - sg * gp_rel.z, sg * gp_rel.y + cg * gp_rel.z]
+    let gx_abs = abs(pg.x)
+    let g_ring = length([gx_abs - 0.0315, pg.y])
+
+    let bezel_main = length([g_ring - 0.0225, pg.z - 0.0110]) - 0.0036
+    let bezel_lip = length([g_ring - 0.0195, pg.z - 0.0142]) - 0.0020
+    let pq_g = zero + [gx_abs, pg.y, pg.z]
+    let bridge_bar = round_cone(zero + pg, zero + [-0.0115, 0.0010, 0.0115], zero + [0.0115, 0.0010, 0.0115], 0.0024m, 0.0024m)
+    let bridge_pin = sphere(pg - [0.0, 0.0028, 0.0152], 0.0030)
+    let side_lug = round_cone(pq_g, zero + [0.0550, 0.0, 0.0085], zero + [0.0605, 0.0, 0.0040], 0.0036m, 0.0028m)
+    let gog_brass_raw = smin(min(bezel_main, bezel_lip), smin(smin(bridge_bar, bridge_pin, 0.0012), side_lug, 0.0016), 0.0012)
+
+    # Recessed dark tinted bottle-green workshop glass lenses inside each bezel
+    let gog_lens_raw = smax(
+      ellipsoid([gx_abs - 0.0315, pg.y, pg.z - 0.0080], [0.0205, 0.0205, 0.0046]),
+      -pg.z + 0.0030,
+      0.0012,
+    )
+
+    # Cushioned aged espresso-leather eye-cups + wrap-around head strap curving over hair!
+    let eye_cup = smax(abs(g_ring - 0.0218) - 0.0036, abs(pg.z - 0.0010) - 0.0082, 0.0024)
+    let sh_x = abs(ph.x)
+    let pq_sh = zero + [sh_x, ph.y, ph.z]
+    let st_a = round_cone(pq_sh, zero + [0.056, goggle_y - 0.002, goggle_z + 0.002], zero + [0.098, 0.066, 0.016], 0.0050m, 0.0050m)
+    let st_b = round_cone(pq_sh, zero + [0.098, 0.066, 0.016], zero + [0.094, 0.052, -0.058], 0.0050m, 0.0050m)
+    let st_c = round_cone(pq_sh, zero + [0.094, 0.052, -0.058], zero + [0.0, 0.044, -0.114], 0.0050m, 0.0050m)
+    let gog_leather_raw = smin(eye_cup, min(st_a, min(st_b, st_c)), 0.0028)
+
+    let hide_props = inspect_bare * 1.6
+    let gog_brass_sdf = gog_brass_raw + hide_props
+    let gog_lens_sdf = gog_lens_raw + hide_props
+    let gog_leather_sdf = gog_leather_raw + hide_props
+
+    # 6. Single Small Brass Hoop Earring on Peeking Left Ear (`-X` lobe, clearly visible in Front & -90 Profile)!
+    let qe = ph - [-0.0875, -0.023, -0.012]
+    let hx_e = 0.906 * qe.x - 0.423 * qe.z
+    let hz_e = 0.423 * qe.x + 0.906 * qe.z
+    let hoop_sdf = length([length([hz_e, qe.y]) - 0.0096, hx_e]) - 0.0019 + hide_props
+
+    # 7. Chunky Dark Forest-Pine Knit Turtleneck (higher cozy collar framing neck cleanly!)
+    let sweater_body = ellipsoid(pw - [0.0, -0.236, neck_z - 0.004], [0.168, 0.095, 0.105])
+    let collar_base = collar_roll(pq_w, zero + [0.0, -0.132, neck_z + 0.002], 0.047m, 0.0155m, 0.008m)
+    let collar_fold = collar_roll(pq_w, zero + [0.0, -0.112, neck_z + 0.003], 0.044m, 0.0125m, 0.006m)
+    let sweater_sdf = smax(smin(sweater_body, smin(collar_base, collar_fold, 0.008), 0.016), -(pw.y + 0.31), 0.016)
+
+    # 8. Snug Chestnut Under-Cap tucked inside hair crown (zero exposed temple edge!)
+    let scalp_cap = smax(
+      ellipsoid(ph - [0.0, 0.042, -0.017], [0.0900, 0.0945, 0.0985]),
+      0.915 * (ph.z - 0.044) + 0.405 * (ph.y - 0.052),
+      0.014,
+    )
+    let scalp_sdf = smax(scalp_cap, -(ph.y - 0.030), 0.012) + hide_props
+
+    # === Materials ===
+    let eye_sign = select(-1.0, 1.0, ph.x >= 0.0)
+    let ec = [eye_x * eye_sign, eye_y, eye_z]
+    # Subtle 2.6-deg inward toe-in gaze so Mara locks eyes directly with camera!
+    let ed_raw = normalize([ph.x - ec.x, ph.y - ec.y, ph.z - ec.z])
+    let ed = normalize([ed_raw.x + 0.042 * eye_sign, ed_raw.y, ed_raw.z])
+    let eye_lid_sh = select(lid_shadow_y - 0.08, lid_shadow_y, ph.x >= 0.0)
+    let eye_m = pixar_eye_bsdf(
+      ed,
+      [0.11, 0.43, 0.28],      # Deep emerald iris
+      [0.78, 0.54, 0.14],      # Warm amber-gold inner flecks/collarette!
+      0.19,                    # Velvety pupil
+      0.49,                    # Large expressive Pixar/Arcane iris
+      eye_lid_sh,
+      eye_sign,
+      [0.22, 0.26],            # Warm-right key catchlight
+    )
+    let lash_m = ggx([0.024, 0.014, 0.010], 0.36, 0.0)
+    let tear_m = ggx([0.62, 0.28, 0.28], 0.12, 0.0) + coat(0.92, 0.038)
+    let b_grain = 0.72 + 0.28 * sin(ph.x * 920.0 + ph.y * 580.0)
+    let brow_m = ggx([0.135, 0.048, 0.022] * b_grain, 0.78, 0.0)
+    let scalp_m = ggx([0.072, 0.026, 0.012], 0.62, 0.0)
+
+    # Scuffed antique brass + patina (goggles & hoop earring)
+    let scuff = 0.86 + 0.14 * sin(ph.x * 380.0 + ph.y * 290.0) * cos(ph.z * 340.0)
+    let brass_m = ggx([0.66, 0.47, 0.18] * scuff, clamp(0.32 - 0.08 * scuff, 0.20, 0.45), 0.90)
+    let leather_m = ggx([0.11, 0.062, 0.036] * (0.90 + 0.10 * sin(ph.x * 260.0)), 0.74, 0.0)
+    let lens_m = ggx([0.028, 0.048, 0.038], 0.16, 0.15) + coat(0.95, 0.035)
+
+    # Quiet chunky dark forest-pine knit fabric (matte + rich subtle macro rib & micro weave bump!)
+    let rib_wave = sin(pw.x * 240.0 + sin(pw.y * 60.0) * 0.6)
+    let purl_wave = sin(pw.y * 340.0)
+    let rib = 0.84 + 0.16 * rib_wave * (0.86 + 0.14 * purl_wave)
+    let knit_tilt = [0.065 * cos(pw.x * 240.0 + sin(pw.y * 60.0) * 0.6), 0.045 * cos(pw.y * 340.0), 0.0]
+    let sweater_m = fabric_bsdf([0.046, 0.096, 0.076] * rib, [0.11, 0.17, 0.14], 0.88, 0.60, knit_tilt)
+
+    let bound = sphere(pw - [0.0, -0.05, 0.0], 0.38)
+    union(0.0010) {
+      max(eyes_sdf, bound) with eye_m
+      max(lashes_sdf, bound) with lash_m
+      max(tears_sdf, bound) with tear_m
+      max(brows_sdf, bound) with brow_m
+      max(scalp_sdf, bound) with scalp_m
+      max(min(gog_brass_sdf, hoop_sdf), bound) with brass_m
+      max(gog_leather_sdf, bound) with leather_m
+      max(gog_lens_sdf, bound) with lens_m
+      max(sweater_sdf, bound) with sweater_m
+    }
+  }
+}
+
+build {
+  emit MaraDetails(at: [0.0, 0.0, 0.0]@World)
+}
+
+schedule Main {
+  orbit(
+    at: [0.0, -0.010, 0.015]@World,
+    radius: 0.68m,
+    height: 0.024m,
+    period: 4.0s,
+    fov: 30deg,
+  )
+  # 1. 128^3 Tight Bust `VolField` (~2.66 mm voxels!) + Live ZBrush `VolSculptOps` + 6x Weickert Anisotropic Fairing!
+  vol_build_live(mara_head_base_sdf, -0.170, -0.190, -0.160, 0.170, 0.150, 0.180, 0.16, 6.0, 1, 128)
+
+  # 2. Exact L=1.0 Analytical Eyes, Fan Lashes, Caruncle, Brows, Brass Goggles, Hoop Earring & Pine Knit Sweater + 2048px Shadows!
+  cull_indirect(MaraDetails)
+  render_bundle(Vis64) { draw_indirect(MaraDetails) }
+  find_shadow_map(MaraDetails, size: 2048)
+  vol_cast_shadow(-0.170, -0.190, -0.160, 0.170, 0.150, 0.180, 128)
+  mara_hair_shadow(0.0, 0.039, -0.015)
+  tile_classify(Vis64, tile: 8)
+  # Warm tungsten desk-lamp sculpting key from 45-deg high-side-right (clean iris illumination + crisp shadows!)
+  shade_tiles(Vis64, light: mara_light, sun: [0.76, 0.50, 0.40], contact: true)
+
+  # 3. 128^3 Hessian-Gauge Pixar/Arcane Skin + Real 16-Tap Soft ShadowMap PCF (`shadow_soft = 3.2`)!
+  vol_draw_custom(mara_skin_shade, -0.170, -0.190, -0.160, 0.170, 0.150, 0.180, 0, 128, 3.2)
+
+  # 4. Custom 3D Closed Volumetric Bishop Hair Clumps (sweeping diagonal bangs, ahoge cowlick, left ear peek!)
+  mara_hair_draw(0.0, 0.039, -0.015, 0.024, 0.009, 0.005, 0.220, 0.074, 0.025)
+
+  # 5. Subtle Filmic Bloom + Clean AOV Pass-Through!
+  bloom_present(mara_sky, 0.16, 1.04, 0.62, 0.16)
+}

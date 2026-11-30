@@ -397,7 +397,7 @@ fn derive_trace<'a>(ev: &mut Eval<'_, 'a, TraceIv>, trace: &'a FnDecl, kind: usi
     if !l.is_finite() {
         let (at, why) = ev.cause.clone().unwrap_or((span, "unbounded".into()));
         return Err(Diag::new(Code::E211, span, format!("sphere tracer requires a proven Lipschitz bound; row {row} derives `Unbounded`"),
-            "clamp the denominator away from zero, keep branches out of the field, or move the term to `material`").note(at, why));
+            format!("for a point-dependent branch, {}. For a divisor, clamp it away from zero, or move the term to `material`", crate::eval::BRANCH_FIX)).note(at, why));
     }
     let l = l.max(1e-6);
     let nearest = l as f32;

@@ -63,6 +63,11 @@ fn vertex_input(index: u32) -> VertexInput {
                        v.normal_yz_uv.zw, v.tangent);
 }
 
+fn unit_normal(n: vec3f) -> vec3f {
+    let n2 = dot(n, n);
+    return select(vec3f(0.0, 1.0, 0.0), n * inverseSqrt(max(n2, 1e-20)), n2 > 1e-20);
+}
+
 // Cofactors give the inverse transpose up to determinant magnitude.
 fn world_normal(model: mat4x4f, n: vec3f) -> vec3f {
     let x = model[0].xyz;
@@ -70,7 +75,7 @@ fn world_normal(model: mat4x4f, n: vec3f) -> vec3f {
     let z = model[2].xyz;
     let cofactor_x = cross(y, z);
     let cofactor = mat3x3f(cofactor_x, cross(z, x), cross(x, y));
-    return normalize((cofactor * n) * select(-1.0, 1.0, dot(x, cofactor_x) >= 0.0));
+    return unit_normal((cofactor * n) * select(-1.0, 1.0, dot(x, cofactor_x) >= 0.0));
 }
 
 @group(1) @binding(4) var<storage, read> PbrAlbedoTexels: array<u32>;
@@ -139,16 +144,7 @@ fn to_linear(srgb: vec3f) -> vec3f {
 }
 
 // Mips are tightly packed, largest first, in sRGB RGBA8. Decode before interpolating.
-fn albedo_texel(uv: vec2f, footprint: vec2f, image: vec4u) -> vec4f {
-    if image.w == 0u { return vec4f(1.0); }
-    var size = image.yz;
-    var base = image.x;
-    let rho = max(footprint.x * f32(size.x), footprint.y * f32(size.y));
-    let lod = min(u32(floor(log2(max(1.0, rho)) + 0.5)), image.w - 1u);
-    for (var mip = 0u; mip < lod; mip++) {
-        base += size.x * size.y;
-        size = max(size / 2u, vec2u(1u));
-    }
+fn albedo_level(uv: vec2f, size: vec2u, base: u32) -> vec4f {
     let p = clamp(uv, vec2f(0.0), vec2f(1.0)) * vec2f(size) - 0.5;
     let q = vec2i(floor(p));
     let hi = vec2i(size) - 1;
@@ -162,6 +158,26 @@ fn albedo_texel(uv: vec2f, footprint: vec2f, image: vec4u) -> vec4f {
         }
     }
     return color;
+}
+
+// The packed atlas requests linear mip filtering. Rounding LOD made a tiny
+// footprint change switch every pixel on a face to another mip in one frame.
+fn albedo_texel(uv: vec2f, dx: vec2f, dy: vec2f, image: vec4u) -> vec4f {
+    if image.w == 0u { return vec4f(1.0); }
+    var size = image.yz;
+    var base = image.x;
+    let extent = vec2f(size);
+    let rho = max(length(dx * extent), length(dy * extent));
+    let lod = clamp(log2(max(1.0, rho)), 0.0, f32(image.w - 1u));
+    for (var mip = 0u; mip < u32(lod); mip++) {
+        base += size.x * size.y;
+        size = max(size / 2u, vec2u(1u));
+    }
+    let fine = albedo_level(uv, size, base);
+    let weight = fract(lod);
+    if weight == 0.0 { return fine; }
+    let coarse = albedo_level(uv, max(size / 2u, vec2u(1u)), base + size.x * size.y);
+    return mix(fine, coarse, weight);
 }
 
 fn stone_hash(p: vec2f) -> f32 {
@@ -211,11 +227,19 @@ fn clip_uv(clip: vec4f) -> vec2f {
     // clip_uv is normalized screen position even under perspective interpolation.
     // Take derivatives before divergent material branches; no resolution field is needed.
     let pixel_uv = vec2f(dpdx(current_uv.x), dpdy(current_uv.y));
-    let tex = albedo_texel(v.uv, max(abs(uv_dx), abs(uv_dy)), row.albedo);
+    // Tokuyoshi & Kaplanyan (2019) Geometric Specular AA:
+    // Estimate sub-pixel normal variance sigma^2 = 0.25 * (|dn/dx|^2 + |dn/dy|^2) via 2x2 quad
+    // derivatives and fold it into squared GGX roughness below. MUST execute before any divergent
+    // alpha-mask `discard` so WGSL/Metal uniform-control-flow validation holds and quad lanes agree.
+    let vn = unit_normal(v.normal);
+    let dndu = dpdx(vn);
+    let dndv = dpdy(vn);
+    let variance = 0.25 * (dot(dndu, dndu) + dot(dndv, dndv));
+    let tex = albedo_texel(v.uv, uv_dx, uv_dy, row.albedo);
     let flags = u32(draw.emissive_flags.w);
     if (flags & 2u) != 0u && tex.a < mask_cutoff(draw) { discard; }
     var albedo = draw.base_color.rgb * tex.rgb;
-    var n = normalize(v.normal);
+    var n = vn;
     var roughness = draw.pbr_params.x;
     var coat = draw.pbr_params.zw;
     if (flags & 1u) != 0u {
@@ -234,8 +258,8 @@ fn clip_uv(clip: vec4f) -> vec2f {
         let stone_weight = 1.0 - smoothstep(0.35, 1.2, 95.0 * footprint);
         let slope = 0.045 * aggregate.yz * agg_weight + 0.065 * stone.yz * stone_weight;
         let perturb = vec3f(slope.x, 0.0, slope.y);
-        n = normalize(n - (perturb - n * dot(n, perturb)) * (1.0 - puddle));
-        n = normalize(mix(n, vec3f(0.0, 1.0, 0.0), puddle));
+        n = unit_normal(n - (perturb - n * dot(n, perturb)) * (1.0 - puddle));
+        n = unit_normal(mix(n, vec3f(0.0, 1.0, 0.0), puddle));
         var rubber = 0.0;
         if (flags & 4u) != 0u {
             let lateral = v.uv.y * 8.0;
@@ -258,7 +282,7 @@ fn clip_uv(clip: vec4f) -> vec2f {
         let blade_w = 1.0 - smoothstep(0.35, 1.3, 11.0 * footprint);
         let perturb = vec3f(tuft.y * 0.14 * tuft_w + blades.y * 0.16 * blade_w, 0.0,
             tuft.z * 0.14 * tuft_w + blades.z * 0.16 * blade_w);
-        n = normalize(n - (perturb - n * dot(n, perturb)));
+        n = unit_normal(n - (perturb - n * dot(n, perturb)));
         let tint = mix(vec3f(0.84, 0.90, 0.76), vec3f(1.08, 1.02, 0.86), macro_patch);
         albedo *= tint * (1.0 + 0.14 * (tuft.x - 0.5) * tuft_w + 0.10 * (blades.x - 0.5) * blade_w);
         roughness = max(roughness, 0.92);
@@ -270,7 +294,7 @@ fn clip_uv(clip: vec4f) -> vec2f {
         let dapple = 0.72 + 0.42 * leaf_a.x + 0.18 * (leaf_b.x - 0.5);
         let perturb = vec3f(leaf_a.y * 0.32 + leaf_b.y * 0.18, 0.15 * (leaf_a.x - 0.5),
             leaf_a.z * 0.32 + leaf_b.z * 0.18);
-        n = normalize(n + perturb);
+        n = unit_normal(n + perturb);
         albedo *= dapple;
         roughness = max(roughness, 0.88);
     }
@@ -282,8 +306,14 @@ fn clip_uv(clip: vec4f) -> vec2f {
         motion = clip_uv(v.previous_clip) - current_uv - jitter_delta_pixels() * pixel_uv;
         previous_depth = log2(1.0 + v.previous_clip.w);
     }
+    // Fold isotropic normal variance into GGX alpha^2 (Tokuyoshi 2019 Eq. 12) to kill 1-px bevel
+    // and brake-rotor specular staircasing at 1 spp. Caps (0.18 base / 0.14 coat) prevent hard
+    // polygon creases from turning matte; floors (0.002 / 0.0009) keep GGX D numerically bounded.
+    let r_sq = clamp(roughness * roughness + min(2.0 * variance, 0.18), 0.002, 1.0);
+    let cr_sq = clamp(coat.y * coat.y + min(1.5 * variance, 0.14), 0.0009, 1.0);
+    coat.y = select(clamp(coat.y, 0.028, 1.0), sqrt(cr_sq), coat.x > 0.0);
     return GBuffer(vec4f(albedo, clamp(draw.pbr_params.y, 0.0, 1.0)),
-        vec4f(n, clamp(roughness, 0.028, 1.0)),
+        vec4f(n, sqrt(r_sq)),
         vec4f(draw.emissive_flags.rgb, clamp(coat.x, 0.0, 1.0)),
-        vec4f(motion, previous_depth, clamp(coat.y, 0.028, 1.0)));
+        vec4f(motion, previous_depth, coat.y));
 }

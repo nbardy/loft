@@ -36,14 +36,14 @@ pub(super) fn compile(src: &Graph, opts: &CompileOptions<'_>) -> Res<(Program, R
     let mut scene = stage0::evaluate(&p, &mut types, &input, &mut schedule, &mut timings)?;
     let lower_passes::LoweredPasses { bakes, dispatches, modules: shader_modules, passes } =
         lower_passes::lower(&p, &types, &input, &mut schedule, &mut scene, &mut timings)?;
-    let schedule::Schedule { drawn, compute, path, camera, sun, shadow_size, shadow_clock, .. } = schedule;
+    let schedule::Schedule { folded_params, drawn, compute, path, camera, sun, shadow_size, shadow_clock, .. } = schedule;
     let stage0::Stage0Scene { tables, luts, params, segments, lut_words, kinds, instances, reports, .. } = scene;
     let program = Program {
         segments, param_ranges: reflect_params(&p, &types)?, bakes, path, dispatches, modules: shader_modules,
         kinds, instances, camera, sun, params, shadow_size, luts: lut_words, passes, shadow_clock, compute: compute.clone(),
     };
     let drawn = drawn.iter().map(|d| (p.kind_index(d), d.to_string())).collect();
-    Ok((program, Report { kinds: reports, ms: timings.ms }, Compiled { modules, types, tables, luts, drawn, meshes, compute }))
+    Ok((program, Report { folded_schedule_params: folded_params, kinds: reports, ms: timings.ms }, Compiled { modules, types, tables, luts, drawn, meshes, compute }))
 }
 
 /// The declaration key of the `param` an author names on the command line (`--set NAME=V`, `--live NAME=V`).

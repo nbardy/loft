@@ -298,7 +298,7 @@ pub fn run(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<StepO
         }
     }
 
-    loft_cli::write_png(&out_path, (res as u32, res as u32), &rgba)?;
+    crate::render::write_still(&out_path, (res as u32, res as u32), &rgba)?;
     Ok(StepOutcome {
         id: step.id.clone(),
         tool: step.tool.clone(),

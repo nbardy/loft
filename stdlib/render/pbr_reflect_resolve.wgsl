@@ -37,6 +37,25 @@ fn schlick(cosine: f32, f0: vec3f) -> vec3f {
     return f0 + (1.0 - f0) * x2 * x2 * x;
 }
 
+// Karis / Lazarov (UE4 Mobile) analytical split-sum GGX EnvBRDF fit:
+// Replaces a 2D BRDF LUT texture fetch with 6 FMAs; preserves grazing energy conservation
+// without the ad-hoc `1 - 0.45*roughness` darkening that made car paint look like brushed foil.
+fn env_brdf_approx(f0: vec3f, roughness: f32, nv: f32) -> vec3f {
+    let c0 = vec4f(-1.0, -0.0275, -0.572, 0.022);
+    let c1 = vec4f(1.0, 0.0425, 1.04, -0.04);
+    let r = roughness * c0 + c1;
+    let a004 = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
+    let ab = vec2f(-1.04, 1.04) * a004 + r.zw;
+    return f0 * ab.x + vec3f(ab.y);
+}
+
+// Lagarde & de Rousiers (Frostbite 2014) roughness-dependent Specular Occlusion:
+// Tight cones (low roughness) keep reflections at grazing nv while crevices (low ao) suppress
+// fake bright sky leakage inside wheel wells, brake calipers, and under side skirts.
+fn specular_occlusion(nv: f32, ao: f32, roughness: f32) -> f32 {
+    return clamp(pow(max(nv + ao, 0.001), exp2(-16.0 * roughness - 1.0)) - 1.0 + ao, 0.0, 1.0);
+}
+
 // GGX D with height-correlated Smith visibility, returning D * G / (4 N.V N.L).
 fn ggx(nv: f32, nl: f32, nh: f32, roughness: f32) -> f32 {
     let a = roughness * roughness;
@@ -87,38 +106,96 @@ fn sky_radiance(dir: vec3f, sun_dir: vec3f, roughness: f32, disk_strength: f32) 
     let cloud = 0.57 * cloud_noise(cloud_p) + 0.29 * cloud_noise(cloud_p * 2.03 + 7.1) +
         0.14 * cloud_noise(cloud_p * 4.11 - 3.7);
     let wisps = smoothstep(0.57, 0.78, cloud) * smoothstep(0.08, 0.35, dir.y);
-    let glow = pow(max(mu, 0.0), 12.0) * vec3f(0.28, 0.15, 0.065);
+    // Broaden the cosine-power aureole at constant integrated energy.
+    let glow_power = 12.0 / (1.0 + 3.0 * roughness * roughness);
+    let glow = pow(max(mu, 0.0), glow_power) * ((glow_power + 1.0) / 13.0) * vec3f(0.28, 0.15, 0.065);
     var color = sky + daylight * (glow + disk_strength * disc * sun_transmit * 12.0);
     color = mix(color, color + 0.22 * f.sky_horizon_pad.rgb, wisps * (1.0 - 0.6 * roughness));
 
     return color;
 }
 
+// Prefiltered procedural hemisphere environment radiance:
+// - `blur = 0.018 + 0.24*r^2` avoids the 1-deg black-to-sky step that produced plastic chrome
+//   horizon stripes across car doors; width scales with GGX lobe variance r^2.
+// - Ground bounce transitions from sunlit horizon tarmac (~0.14 + 0.12*sky_horizon) to dark
+//   asphalt nadir (~0.045) via nadir^0.65, darkened when wet.
+// - Azimuthal 3-harmonic treeline silhouette gives glossy doors natural scenery breakup.
 fn environment_radiance(dir: vec3f, sun_dir: vec3f, roughness: f32) -> vec3f {
     let f = PbrFrame[0].uniforms;
-    let blur = 0.0015 + 0.10 * roughness * roughness;
+    let r2 = roughness * roughness;
+    let blur = 0.018 + 0.24 * r2;
     let sky_weight = smoothstep(-0.04 - blur, -0.02 + blur, dir.y);
-    let ground = vec3f(0.035, 0.039, 0.042) * max(f.sky_horizon_pad.rgb, vec3f(0)) *
-        mix(1.0, 0.65, clamp(f.sun_color_wetness.w, 0.0, 1.0));
+    let nadir = clamp(-dir.y, 0.0, 1.0);
+    let ground_base = mix(vec3f(0.14, 0.145, 0.155) + f.sky_horizon_pad.xyz * 0.12,
+        vec3f(0.042, 0.046, 0.052), pow(nadir, 0.65));
+    let wetness = clamp(f.sun_color_wetness.w, 0.0, 1.0);
+    let ground = ground_base * mix(1.0, 0.65, wetness);
     if sky_weight == 0.0 { return ground; }
-    return mix(ground, sky_radiance(dir, sun_dir, roughness, 0.0), sky_weight);
+    // Direct GGX owns the reflected solar disk. The atmosphere supplies its aureole.
+    var sky = sky_radiance(dir, sun_dir, roughness, 0.0);
+    if dir.y > -0.01 - blur * 0.5 && dir.y < 0.095 + blur * 1.4 {
+        let az = atan2(dir.z, dir.x);
+        let tree_h = 0.045 + 0.025 * sin(az * 5.0 + 0.7) + 0.015 * cos(az * 13.0 - 1.2) + 0.010 * sin(az * 23.0);
+        let tree_mask = smoothstep(-0.01 - blur * 0.5, 0.01 + blur * 0.5, dir.y) *
+            (1.0 - smoothstep(tree_h - blur, tree_h + blur * 1.4, dir.y));
+        let tree_col = mix(vec3f(0.075, 0.095, 0.055), f.sky_horizon_pad.xyz * 0.42, clamp(roughness * 0.75 + 0.15, 0.0, 1.0));
+        sky = mix(sky, tree_col, tree_mask * (1.0 - 0.65 * r2));
+    }
+    return mix(ground, sky, sky_weight);
 }
 
 fn eval_sky(dir: vec3f, sun_dir: vec3f) -> vec3f {
     return sky_radiance(dir, sun_dir, 0.0, 1.0);
 }
 
-fn sky_reflection(dir: vec3f, sun_dir: vec3f, roughness: f32) -> vec3f {
-    // The direct GGX term owns the solar disk; the environment retains its warm glow.
-    let sharp = environment_radiance(dir, sun_dir, roughness);
-    let broad = environment_radiance(unit_or(dir + vec3f(0.0, 0.65, 0.0), dir), sun_dir, 1.0);
-    return mix(sharp, broad, roughness * roughness);
-}
-
 fn ndc_uv(p: vec2f) -> vec2f { return p * vec2f(0.5, -0.5) + 0.5; }
 
+// Reconstruct camera-relative ray/world position when `view_proj` is a standard perspective
+// matrix whose camera sits at `eye_time.xyz`, avoiding `f32` cancellation of `eye / near`
+// inside `inv_view_proj` at large world coordinates (e.g. VIR ~1 km from origin).
+//
+// ANTI-REGRESSION (LOFT-BUG-2026-11-30-001, see BUGS.md): do NOT go back to
+// `inv_view_proj * vec4(ndc, z, 1)` followed by `xyz / w` for lit pixels. With the eye ~1 km
+// from the origin and near = 0.08 m, `inv_view_proj` carries terms of about +/-11562
+// (≈ eye / near). These cancel almost completely, so a stationary surface's rebuilt world
+// position jitters 15–90 mm per frame for millimetre camera moves. The split-cascade CSM depth
+// bias is ~4e-6 NDC, about 10 mm. Whole car panels and guardrails therefore flipped in and out
+// of self-shadow every frame (the v8.3 hero-video flicker). Sky rays at z = 0.9999 jitter by
+// 0.3–1.3 px for the same reason. Here `eye + ray / hw` uses only small, well-conditioned
+// terms; the generic fallback keeps hosts with non-standard projections working.
+fn view_ray_dir(uv: vec2f) -> vec3f {
+    let f = PbrFrame[0].uniforms;
+    let ndc = (uv - 0.5) * vec2f(2.0, -2.0);
+    let vp = f.view_proj;
+    let ivp = f.inv_view_proj;
+    let fwd = vec3f(vp[0].w, vp[1].w, vp[2].w);
+    if abs(ivp[0].w) + abs(ivp[1].w) < 1e-6 && abs(dot(fwd, fwd) - 1.0) < 1e-3 &&
+        abs(dot(fwd, f.eye_time.xyz) + vp[3].w) < 1e-2 {
+        let jx = dot(fwd, vec3f(vp[0].x, vp[1].x, vp[2].x));
+        let jy = dot(fwd, vec3f(vp[0].y, vp[1].y, vp[2].y));
+        let ray = ivp[0].xyz * (ndc.x - jx) + ivp[1].xyz * (ndc.y - jy) + fwd;
+        return unit_or(ray, vec3f(0.0, 1.0, 0.0));
+    }
+    let p = ivp * vec4f(ndc, 0.9999, 1.0);
+    return unit_or(p.xyz / p.w - f.eye_time.xyz, vec3f(0.0, 1.0, 0.0));
+}
+
 fn world_at(uv: vec2f, z: f32) -> vec3f {
-    let p = PbrFrame[0].uniforms.inv_view_proj * vec4f((uv - 0.5) * vec2f(2.0, -2.0), z, 1.0);
+    let f = PbrFrame[0].uniforms;
+    let ndc = (uv - 0.5) * vec2f(2.0, -2.0);
+    let vp = f.view_proj;
+    let ivp = f.inv_view_proj;
+    let fwd = vec3f(vp[0].w, vp[1].w, vp[2].w);
+    if abs(ivp[0].w) + abs(ivp[1].w) < 1e-6 && abs(dot(fwd, fwd) - 1.0) < 1e-3 &&
+        abs(dot(fwd, f.eye_time.xyz) + vp[3].w) < 1e-2 {
+        let jx = dot(fwd, vec3f(vp[0].x, vp[1].x, vp[2].x));
+        let jy = dot(fwd, vec3f(vp[0].y, vp[1].y, vp[2].y));
+        let ray = ivp[0].xyz * (ndc.x - jx) + ivp[1].xyz * (ndc.y - jy) + fwd;
+        let hw = z * ivp[2].w + ivp[3].w;
+        return f.eye_time.xyz + ray / hw;
+    }
+    let p = ivp * vec4f(ndc, z, 1.0);
     return p.xyz / p.w;
 }
 
@@ -149,8 +226,7 @@ fn reflection_sample(p: vec3f, size: vec2u) -> RaySample {
 }
 
 // xy contains the hit UV and z contains confidence, including screen-edge fade.
-fn march_reflection(origin: vec3f, dir: vec3f, roughness: f32) -> vec3f {
-    if roughness >= 0.48 { return vec3f(0.0); }
+fn march_reflection(origin: vec3f, dir: vec3f) -> vec3f {
     let size = textureDimensions(SceneDepth);
     let start_sample = reflection_sample(origin, size);
     let start_pixel = to_pixel(start_sample.uv, size);
@@ -177,8 +253,7 @@ fn march_reflection(origin: vec3f, dir: vec3f, roughness: f32) -> vec3f {
             if hit.gap <= thickness && any(to_pixel(hit.uv, size) != start_pixel) {
                 let edge = min(hit.uv, 1.0 - hit.uv);
                 let fade = smoothstep(0.0, 0.10, min(edge.x, edge.y));
-                return vec3f(hit.uv, fade * (1.0 - smoothstep(0.24, 0.48, roughness)) *
-                    (1.0 - smoothstep(38.0, 52.0, high)));
+                return vec3f(hit.uv, fade * (1.0 - smoothstep(38.0, 52.0, high)));
             }
         }
         previous_t = t;
@@ -202,7 +277,7 @@ fn material_at(p: vec2i) -> Material {
     let a = textureLoad(GBufferAlbedo, p, 0);
     let n = textureLoad(GBufferNormal, p, 0);
     let c = textureLoad(GBufferCoat, p, 0);
-    return Material(a.rgb, mix(vec3f(0.04), a.rgb, a.a), a.a, normalize(n.xyz), n.w,
+    return Material(a.rgb, mix(vec3f(0.04), a.rgb, a.a), a.a, unit_or(n.xyz, vec3f(0.0, 1.0, 0.0)), n.w,
         c.a, textureLoad(MotionVec, p, 0).w, c.rgb);
 }
 
@@ -276,28 +351,34 @@ fn sun_visibility(world: vec3f, n: vec3f, sun_dir: vec3f, pixel: vec2f) -> f32 {
     return mix(near_value, far_value, far_weight);
 }
 
-// Local hemisphere occlusion from actual neighbouring surfaces, independent of absolute
-// terrain elevation. It darkens cavities and ground contacts without a fake world-Y plane.
-fn ambient_visibility(world: vec3f, n: vec3f, pixel: vec2i) -> f32 {
+// Local 8-tap IGN-rotated Vogel SSAO in world space (0.65 m radius, max darkening 0.58 -> AO in
+// [0.42, 1.0]). `radius_px` MUST stay clamped to [3, 48] px: unclamped world projection explodes
+// to ~2,000 px on near cockpit dashboards and thrashes Apple Silicon TBDR L1 texture cache.
+fn ambient_visibility(world: vec3f, n: vec3f, pixel: vec2i, inv_clip_w: f32) -> f32 {
     let size = textureDimensions(SceneDepth);
-    let rot = 2.0 * PI * fract(52.9829189 * fract(dot(vec2f(pixel), vec2f(0.06711056, 0.00583715))));
-    let c = cos(rot);
-    let s = sin(rot);
-    let base = array(vec2f(3.5, 0.0), vec2f(-3.5, 0.0), vec2f(0.0, 7.5), vec2f(0.0, -7.5));
-    var occlusion = 0.0;
-    for (var i = 0u; i < 4u; i++) {
-        let b = base[i];
-        let off = vec2i(round(vec2f(b.x * c - b.y * s, b.x * s + b.y * c)));
+    let rot = fract(52.9829189 * fract(dot(vec2f(pixel), vec2f(0.06711056, 0.00583715)))) * 6.2831853;
+    let projection_y = transpose(PbrFrame[0].uniforms.view_proj)[1].xyz;
+    let radius_px = clamp(0.65 * 0.5 * f32(size.y) * length(projection_y) * abs(inv_clip_w), 3.0, 48.0);
+    let axis = vec2f(cos(rot), sin(rot)) * radius_px;
+    let disk = mat2x2f(axis, vec2f(-axis.y, axis.x));
+    // Equal-area Vogel spiral, sqrt((i + 0.5) / 8) at golden-angle increments.
+    let taps = array(vec2f(0.2500000, 0.0000000), vec2f(-0.3192901, 0.2924959),
+        vec2f(0.0488725, -0.5568765), vec2f(0.4024445, 0.5249176),
+        vec2f(-0.7385351, -0.1306365), vec2f(0.6996049, -0.4450314),
+        vec2f(-0.2340042, 0.8704838), vec2f(-0.4462713, -0.8592682));
+    var occ = 0.0;
+    for (var i = 0u; i < 8u; i++) {
+        let off = vec2i(round(disk * taps[i]));
         let q = clamp(pixel + off, vec2i(0), vec2i(size) - 1);
         let z = textureLoad(SceneDepth, q, 0);
         if z < 1.0 {
             let delta = world_at((vec2f(q) + 0.5) / vec2f(size), z) - world;
-            let r = length(delta);
-            occlusion += smoothstep(0.025, 0.15, dot(n, delta)) *
-                (1.0 - smoothstep(0.15, 0.85, r));
+            occ += smoothstep(0.025, 0.15, dot(n, delta)) *
+                (1.0 - smoothstep(0.15 * 0.15, 0.65 * 0.65, dot(delta, delta)));
         }
     }
-    return 1.0 - 0.18 * occlusion / 4.0;
+    occ *= 0.125;
+    return clamp(1.0 - occ * 0.58, 0.42, 1.0);
 }
 
 fn direct_and_diffuse(m: Material, world: vec3f, v: vec3f, sun_dir: vec3f, pixel: vec2f, ao: f32) -> vec3f {
@@ -323,20 +404,30 @@ fn direct_and_diffuse(m: Material, world: vec3f, v: vec3f, sun_dir: vec3f, pixel
     return color;
 }
 
-// A host ray-query implementation can return the same linear radiance here.
-fn trace_reflection(world_pos: vec3f, refl_dir: vec3f, roughness: f32) -> vec3f {
-    let f = PbrFrame[0].uniforms;
-    let sun_dir = unit_or(f.sun_dir_intensity.xyz, vec3f(0.0, 1.0, 0.0));
-    let sky = sky_reflection(refl_dir, sun_dir, roughness);
-    let hit = march_reflection(world_pos, refl_dir, roughness);
-    if hit.z <= 0.0 { return sky; }
+// Both lobes share the mirror ray and hit shading. Alpha is geometric confidence.
+fn screen_reflection(world_pos: vec3f, refl_dir: vec3f, sun_dir: vec3f, roughness: f32) -> vec4f {
+    if roughness >= 0.48 { return vec4f(0.0); }
+    let hit = march_reflection(world_pos, refl_dir);
+    if hit.z <= 0.0 { return vec4f(0.0); }
     let size = textureDimensions(SceneDepth);
     let p = to_pixel(hit.xy, size);
     let hit_world = world_at((vec2f(p) + 0.5) / vec2f(size), textureLoad(SceneDepth, p, 0));
     // Evaluate reflected hit color from its G-buffer. This avoids feeding the current resolve back into SSR.
     let m = material_at(p);
     let facing = smoothstep(0.02, 0.25, dot(m.n, -refl_dir));
-    return mix(sky, direct_and_diffuse(m, hit_world, -refl_dir, sun_dir, vec2f(p) + 0.5, 1.0), hit.z * facing);
+    return vec4f(direct_and_diffuse(m, hit_world, -refl_dir, sun_dir, vec2f(p) + 0.5, 1.0), hit.z * facing);
+}
+
+// The half-resolution RT producer samples one GGX lobe. Match its sampling roughness
+// when distributing the denoised radiance between the two resolve lobes.
+fn rt_sample_roughness(m: Material) -> f32 {
+    return mix(m.roughness, min(m.roughness, m.coat_roughness), smoothstep(0.0, 0.4, m.coat));
+}
+
+fn reflection_lobe(dir: vec3f, sun_dir: vec3f, roughness: f32, hit: vec4f, weight: f32) -> vec3f {
+    let confidence = hit.a * weight;
+    if confidence >= 1.0 { return hit.rgb; }
+    return mix(environment_radiance(dir, sun_dir, roughness), hit.rgb, confidence);
 }
 
 @vertex fn vs_screen(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
@@ -358,36 +449,39 @@ fn resolve(p: vec4f, rt: vec4f) -> LitColor {
     var radiance = vec3f(0.0);
     if z >= 1.0 {
         if f.sky_zenith_exposure.a > 0.0 {
-            // A point before infinity works with finite and infinite far projections.
-            radiance = eval_sky(normalize(world_at(uv, 0.9999) - f.eye_time.xyz), sun_dir);
+            // Camera-relative ray works with finite and infinite far projections without eye/near cancellation.
+            radiance = eval_sky(view_ray_dir(uv), sun_dir);
         }
     } else {
+        let h = f.inv_view_proj * vec4f((uv - 0.5) * vec2f(2.0, -2.0), z, 1.0);
         let world = world_at(uv, z);
         let m = material_at(pixel);
-        let v = normalize(f.eye_time.xyz - world);
-        let nv = max(dot(m.n, v), 0.0);
+        let v = unit_or(f.eye_time.xyz - world, m.n);
+        let nv = clamp(dot(m.n, v), 0.0, 1.0);
         let dir = reflect(-v, m.n);
-        let roughness = mix(m.roughness, min(m.roughness, m.coat_roughness), smoothstep(0.0, 0.4, m.coat));
-        var reflected = rt.rgb;
+        let lobes = vec2f(m.roughness, m.coat_roughness);
+        let coated = m.coat > 0.001;
+        var hit = rt;
+        var weights = vec2f(1.0);
         if rt.a < 0.0 {
-            reflected = trace_reflection(world + m.n * 0.045, dir, roughness);
-        } else if rt.a == 0.0 {
-            reflected = sky_reflection(dir, sun_dir, roughness);
+            hit = screen_reflection(world + m.n * 0.045, dir, sun_dir,
+                select(m.roughness, min(m.roughness, m.coat_roughness), coated));
+            weights = 1.0 - smoothstep(vec2f(0.24), vec2f(0.48), lobes);
+        } else if rt.a > 0.0 {
+            weights = max(vec2f(0.0), 1.0 - 1.5 * abs(lobes - rt_sample_roughness(m)));
         }
-        let grazing = 0.18 * (1.0 - nv) * (1.0 - m.roughness);
-        // The grazing compensation must never create reflectance above one.
-        let base_f = clamp(schlick(nv, m.f0) * (1.0 + grazing) * (1.0 - 0.45 * m.roughness),
-            vec3f(0.0), vec3f(1.0));
+        let ao = ambient_visibility(world, m.n, pixel, h.w);
+        let base = reflection_lobe(dir, sun_dir, m.roughness, hit, weights.x);
+        let base_f = clamp(env_brdf_approx(m.f0, m.roughness, nv), vec3f(0.0), vec3f(1.0));
+        let spec_ao_base = specular_occlusion(nv, ao, m.roughness);
         let coat_f = m.coat * schlick(nv, vec3f(0.04)).x;
-        var base_reflect = reflected;
-        if m.roughness > roughness {
-            base_reflect = mix(reflected, sky_reflection(dir, sun_dir, m.roughness),
-                min((m.roughness - roughness) * 1.5, 1.0));
+        // direct_and_diffuse already applies coat transmission to its ambient diffuse term.
+        radiance = direct_and_diffuse(m, world, v, sun_dir, p.xy, ao) + base * base_f * (spec_ao_base * (1.0 - coat_f));
+        if coated {
+            let coat = reflection_lobe(dir, sun_dir, m.coat_roughness, hit, weights.y);
+            let spec_ao_coat = specular_occlusion(nv, ao, m.coat_roughness);
+            radiance += coat * (coat_f * spec_ao_coat);
         }
-        let ao = ambient_visibility(world, m.n, pixel);
-        let specular_ao = mix(ao, 1.0, 1.0 - m.roughness);
-        radiance = direct_and_diffuse(m, world, v, sun_dir, p.xy, ao) +
-            specular_ao * ((1.0 - coat_f) * base_f * base_reflect + coat_f * reflected);
         let dist = length(world - f.eye_time.xyz);
         if f.sky_zenith_exposure.a > 0.0 && dist > 18.0 {
             let haze = clamp((1.0 - exp(-(dist - 18.0) * 0.00055)) * 0.65, 0.0, 0.65);
@@ -432,7 +526,7 @@ fn resolve(p: vec4f, rt: vec4f) -> LitColor {
                     if tap.a <= 0.0 { continue; }
                     let g = textureLoad(GBufferNormal, min(2 * q + 1, full - 1), 0);
                     let weight = select(1.0 - t.x, t.x, x == 1) * select(1.0 - t.y, t.y, y == 1) *
-                        pow(max(dot(normalize(nr.xyz), normalize(g.xyz)), 0.0), 32.0) *
+                        pow(max(dot(unit_or(nr.xyz, vec3f(0.0)), unit_or(g.xyz, vec3f(0.0))), 0.0), 32.0) *
                         exp(-48.0 * abs(depth - tap.a) - 12.0 * abs(nr.w - g.w));
                     rt += vec4f(tap.rgb, 1) * weight;
                 }
@@ -471,10 +565,13 @@ fn resolve(p: vec4f, rt: vec4f) -> LitColor {
             let uv = (vec2f(p) + 0.5) / vec2f(size);
             let f = PbrFrame[0].uniforms;
             let h = f.inv_view_proj * vec4f((uv - 0.5) * vec2f(2, -2), z, 1);
-            let world = h.xyz / h.w;
-            let dir = reflect(normalize(world - f.eye_time.xyz), m.n);
-            let roughness = mix(m.roughness, min(m.roughness, m.coat_roughness), smoothstep(0.0, 0.4, m.coat));
-            sample_color = vec4f(trace_reflection(world + m.n * 0.045, dir, roughness), log2(1.0 + 1.0 / h.w));
+            let world = world_at(uv, z);
+            let dir = reflect(unit_or(world - f.eye_time.xyz, -m.n), m.n);
+            let roughness = rt_sample_roughness(m);
+            let sun_dir = unit_or(f.sun_dir_intensity.xyz, vec3f(0.0, 1.0, 0.0));
+            let hit = screen_reflection(world + m.n * 0.045, dir, sun_dir, roughness);
+            sample_color = vec4f(reflection_lobe(dir, sun_dir, roughness, hit,
+                1.0 - smoothstep(0.24, 0.48, roughness)), log2(1.0 + 1.0 / h.w));
         }
     }
     textureStore(RawReflection, id.xy, clamp(sample_color, vec4f(0), vec4f(65000)));

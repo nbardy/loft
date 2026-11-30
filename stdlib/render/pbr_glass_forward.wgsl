@@ -61,7 +61,7 @@ fn world_normal(model: mat4x4f, n: vec3f) -> vec3f {
     let z = model[2].xyz;
     let cofactor_x = cross(y, z);
     let cofactor = mat3x3f(cofactor_x, cross(z, x), cross(x, y));
-    return normalize((cofactor * n) * select(-1.0, 1.0, dot(x, cofactor_x) >= 0.0));
+    return unit_or((cofactor * n) * select(-1.0, 1.0, dot(x, cofactor_x) >= 0.0), vec3f(0.0, 1.0, 0.0));
 }
 
 @group(3) @binding(0) var SceneDepth: texture_depth_2d;
@@ -138,9 +138,12 @@ fn sky_radiance(dir: vec3f, sun_dir: vec3f, roughness: f32, disk_strength: f32) 
 
 fn environment_radiance(dir: vec3f, sun_dir: vec3f, roughness: f32) -> vec3f {
     let f = PbrFrame[0].uniforms;
-    let blur = 0.0015 + 0.10 * roughness * roughness;
-    let sky_weight = smoothstep(-0.04 - blur, -0.02 + blur, dir.y);
-    let ground = vec3f(0.035, 0.039, 0.042) * max(f.sky_horizon_pad.rgb, vec3f(0)) *
+    let blur = 0.10 * roughness * roughness;
+    let sky_weight = smoothstep(-0.12 - blur, 0.06 + blur, dir.y);
+    // Warm-grey asphalt receives skylight and Lambertian bounce from the low sun.
+    let ground_light = max(f.sky_horizon_pad.rgb, vec3f(0.0)) +
+        max(f.sun_color_wetness.rgb, vec3f(0.0)) * (max(f.sun_dir_intensity.w, 0.0) * max(sun_dir.y, 0.0) / PI);
+    let ground = vec3f(0.10, 0.092, 0.082) * ground_light *
         mix(1.0, 0.65, clamp(f.sun_color_wetness.w, 0.0, 1.0));
     if sky_weight == 0.0 { return ground; }
     return mix(ground, sky_radiance(dir, sun_dir, roughness, 0.0), sky_weight);
@@ -159,11 +162,6 @@ fn sky_reflection(dir: vec3f, sun_dir: vec3f, roughness: f32) -> vec3f {
 
 fn ndc_uv(p: vec2f) -> vec2f { return p * vec2f(0.5, -0.5) + 0.5; }
 
-fn world_at(uv: vec2f, z: f32) -> vec3f {
-    let p = PbrFrame[0].uniforms.inv_view_proj * vec4f((uv - 0.5) * vec2f(2.0, -2.0), z, 1.0);
-    return p.xyz / p.w;
-}
-
 fn to_pixel(uv: vec2f, size: vec2u) -> vec2i {
     return clamp(vec2i(uv * vec2f(size)), vec2i(0), vec2i(size) - 1);
 }
@@ -177,7 +175,7 @@ struct RaySample {
 fn reflection_sample(p: vec3f, size: vec2u) -> RaySample {
     let f = PbrFrame[0].uniforms;
     let clip = f.view_proj * vec4f(p, 1.0);
-    if clip.w <= 0.0 { return RaySample(vec2f(0.0), 0.0, false); }
+    if clip.w <= 1e-8 { return RaySample(vec2f(0.0), 0.0, false); }
     let ndc = clip.xyz / clip.w;
     let uv = ndc_uv(ndc.xy);
     if any(uv <= vec2f(0.0)) || any(uv >= vec2f(1.0)) || ndc.z <= 0.0 || ndc.z >= 1.0 {
@@ -186,7 +184,10 @@ fn reflection_sample(p: vec3f, size: vec2u) -> RaySample {
     let pixel = to_pixel(uv, size);
     let z = textureLoad(SceneDepth, pixel, 0);
     if z >= 1.0 { return RaySample(uv, -1000.0, true); }
-    let surface = world_at((vec2f(pixel) + 0.5) / vec2f(size), z);
+    let sample_uv = (vec2f(pixel) + 0.5) / vec2f(size);
+    let h = f.inv_view_proj * vec4f((sample_uv - 0.5) * vec2f(2.0, -2.0), z, 1.0);
+    if abs(h.w) <= 1e-8 { return RaySample(uv, 0.0, false); }
+    let surface = h.xyz / h.w;
     return RaySample(uv, distance(f.eye_time.xyz, p) - distance(f.eye_time.xyz, surface), true);
 }
 
@@ -257,18 +258,25 @@ fn project_glass(v: VertexInput, draw_index: u32) -> GlassVertex {
 }
 
 @fragment fn fs_glass(g: GlassVertex, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+    // Tokuyoshi (2019) Geometric Specular AA on glass curvature; MUST precede the manual depth
+    // `discard` below to satisfy WGSL uniform-control-flow rules for `dpdx`/`dpdy`.
+    let n_raw = unit_or(g.normal, vec3f(0.0, 1.0, 0.0));
+    let n = select(-n_raw, n_raw, front);
+    let dx = dpdx(n);
+    let dy = dpdy(n);
+    let variance = 0.25 * (dot(dx, dx) + dot(dy, dy));
+    let draw = PbrDraws[g.draw_index].instance;
+    let r = clamp(draw.pbr_params.x, 0.02, 0.05);
+    let glass_roughness = sqrt(clamp(r * r + min(1.5 * variance, 0.14), 0.001, 1.0));
+
     let pixel = vec2i(g.position.xy);
     // M2 cannot bind a sampled attachment as read-only depth. Test against opaque depth explicitly.
     if g.position.z >= textureLoad(SceneDepth, pixel, 0) { discard; }
 
     let f = PbrFrame[0].uniforms;
-    let draw = PbrDraws[g.draw_index].instance;
-    let v = normalize(f.eye_time.xyz - g.world);
-    let n_raw = normalize(g.normal);
-    let n = select(-n_raw, n_raw, front);
+    let v = unit_or(f.eye_time.xyz - g.world, n);
     let nv = max(dot(n, v), 1e-4);
     let sun_dir = unit_or(f.sun_dir_intensity.xyz, vec3f(0.0, 1.0, 0.0));
-    let roughness = clamp(draw.pbr_params.x, 0.02, 0.05);
     // Air-to-glass reflectance for IOR 1.52 (0.04258 at normal incidence).
     let ratio = (1.52 - 1.0) / (1.52 + 1.0);
     let f0 = vec3f(ratio * ratio);
@@ -277,8 +285,8 @@ fn project_glass(v: VertexInput, draw_index: u32) -> GlassVertex {
     // attenuate fallback sky and interior SSR bounce, and halve tint absorption for clarity.
     let fresnel = select(min(fresnel_raw, 0.22), fresnel_raw, front);
     let refl = reflect(-v, n);
-    let hit = march_reflection(g.world + n * 0.035, refl, roughness);
-    var reflected = sky_reflection(refl, sun_dir, roughness) * select(0.15, 1.0, front);
+    let hit = march_reflection(g.world + n * 0.035, refl, glass_roughness);
+    var reflected = sky_reflection(refl, sun_dir, glass_roughness) * select(0.15, 1.0, front);
     if hit.z > 0.0 {
         let p = to_pixel(hit.xy, textureDimensions(OpaqueColor));
         let bounce = textureLoad(OpaqueColor, p, 0).rgb * select(0.35, 1.0, front);
@@ -290,15 +298,20 @@ fn project_glass(v: VertexInput, draw_index: u32) -> GlassVertex {
         let h = unit_or(v + sun_dir, n);
         // The finite sun disk broadens the otherwise subpixel GGX highlight.
         let spec = schlick(dot(v, h), f0) *
-            ggx(nv, nl, clamp(dot(n, h), 0.0, 1.0), max(roughness, 0.055));
+            ggx(nv, nl, clamp(dot(n, h), 0.0, 1.0), max(glass_roughness, 0.055));
         sun = f.sun_color_wetness.rgb * f.sun_dir_intensity.w * (nl * min(spec, vec3f(16.0)));
     }
     let tint_alpha = clamp(draw.base_color.a, 0.0, 0.8) * select(0.5, 1.0, front);
     let absorption = (1.0 - fresnel) * tint_alpha;
-    let alpha = fresnel + absorption;
+    let material_alpha = fresnel + absorption;
+    // Floor output alpha to 0.14 so TAA's `glass_damp = smoothstep(0.02, 0.25, max_alpha)` detects
+    // every windshield/window border pixel (forward glass skips MotionVec); the extra background
+    // term below mathematically cancels the floored alpha during straight-alpha blending so visual
+    // glass transmittance stays physically exact.
+    let alpha = clamp(material_alpha, 0.14, 1.0);
     let background = textureLoad(OpaqueColor, pixel, 0).rgb;
-    let transmitted = absorption * background * draw.base_color.rgb;
-    // Straight-alpha output gives the Fresnel reflection its full energy when blended.
-    let color = (fresnel * reflected + sun + transmitted) / max(alpha, 1e-4);
+    // Return the extra background removed by the TAA alpha floor during straight-alpha blending.
+    let transmitted = background * (absorption * draw.base_color.rgb + (alpha - material_alpha));
+    let color = (fresnel * reflected + sun + transmitted) / alpha;
     return vec4f(clamp(color, vec3f(0.0), vec3f(65000.0)), alpha);
 }

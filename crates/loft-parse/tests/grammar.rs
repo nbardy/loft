@@ -38,3 +38,18 @@ fn authoring_guide_uses_the_native_parser() {
     }
     assert!(blocks>0);
 }
+
+#[test]
+fn combinator_arity_reports_the_child_count_at_the_closing_brace() {
+    for (block, count) in [
+        ("union(0.01) { x }", 1), ("smooth_union(0.01) { x; }", 1),
+        ("intersect {\n x\n}", 1), ("subtract { }", 0),
+    ] {
+        let src = format!("fn surface(x: f) -> f = {block}");
+        let err = loft_parse::parse(0, &src, &mut 0).unwrap_err();
+        assert_eq!(err.msg, format!("combinator block requires at least 2 children (found {count})"));
+        assert_eq!(&src[err.span.lo as usize..err.span.hi as usize], "}");
+    }
+    let src = "kind K @World { shape(q, n) = union(0.01) { leaf(q) with red() } }";
+    assert!(loft_parse::parse(0, src, &mut 0).unwrap_err().msg.contains("found 1"));
+}

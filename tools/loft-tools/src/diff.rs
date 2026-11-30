@@ -76,7 +76,7 @@ pub fn run(session: &mut Session, _scene: &Path, step: &StepSpec) -> Result<Step
     };
     let changed_pct = (changed as f64 * 100.0 / n.max(1) as f64 * 100.0).round() / 100.0;
 
-    loft_cli::write_png(&out_path, (cw, ha), &canvas)?;
+    crate::render::write_still(&out_path, (cw, ha), &canvas)?;
     let fail = max_mae.is_some_and(|cap| mae > cap);
     Ok(StepOutcome {
         id: step.id.clone(),

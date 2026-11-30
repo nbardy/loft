@@ -1,0 +1,109 @@
+use stdlib::field::field::{VolCell, VolState, VolHairLockRow, vol_cast_shadow, vol_draw_custom_v2}
+use stdlib::mesh::mesh::{MeshSweepRow, MeshSheetRow, mesh_sweeps_draw}
+use stdlib::lighting::local_lights::{LocalLightRow}
+use stdlib::materials::foliage::{foliage_shade, foliage_chlorophyll_color, broadleaf_material, build_leaf_surface, eval_leaf_direct_light, eval_leaf_ibl}
+use stdlib::noise::value::{fbm2, vnoise}
+use self::anatomy::{dais,guardian_field}
+use self::mask::{head_axes}
+use self::surface::{guardian_shade,marsh_sky}
+
+struct PackedVertex { a:u32, b:u32, c:u32, d:u32 }
+struct AirCell { sample:v2 }
+struct Word { value:u32 }
+target LocalLitHdr: rgba16f view
+target MarshBackdrop: rgba16f view
+target AirIntegral: rgba16f view * 0.5
+target VolFogHdr: rgba16f view
+
+pub schedule marsh_portrait(ground,x0,y0,z0,x1,y1,z1,lx,ly,lz,lantern_transmission) {
+  table(GuardianSolid,row:VolCell,capacity:4096000)
+  table(VolBase,row:VolCell,capacity:4096000)
+  table(VolField,row:VolCell,capacity:4096000)
+  table(VolStateBuf,row:VolState,capacity:1)
+  table(StoneVertices,row:PackedVertex,capacity:28069)
+  table(StoneIndices,row:Word,capacity:68777)
+  table(MarshAir,row:AirCell,capacity:256000)
+  table(StormAmber,row:Word,capacity:35937)
+  table(MeshSweeps,row:MeshSweepRow,capacity:79)
+  table(MeshSheets,row:MeshSheetRow,capacity:6192)
+  table(VolHairLocks,row:VolHairLockRow,capacity:16327)
+  table(SceneLights,row:LocalLightRow,capacity:3)
+  pass mineral_lod reads [FrameUniform,VolStateBuf] writes [StoneVertices,StoneIndices] {
+    dispatch("load_stone.wgsl","load_stone",1075,data:"stone_data.wgsl")
+  }
+  pass mantle_tracts reads [FrameUniform,VolStateBuf] writes [MeshSheets,VolHairLocks] {
+    dispatch("mantle.wgsl","plant",352,guides:"tracts.wgsl")
+  }
+  pass film_stock reads [FrameUniform,VolStateBuf] writes [StormAmber] {
+    dispatch("grade.wgsl","grade",562)
+  }
+  pass chisel reads [FrameUniform,VolStateBuf] writes [VolBase,VolField,GuardianSolid] {
+    dispatch("carve.wgsl","carve",v3(40,40,40),body:guardian_field,dais:dais,x0:x0,y0:y0,z0:z0,x1:x1,y1:y1,z1:z1)
+  }
+  pass air_lighting reads [FrameUniform,GuardianSolid,VolStateBuf] writes [MarshAir] {
+    dispatch("air.wgsl","fill_air",v3(20,10,20),noise:vnoise,fbm:fbm2,
+      x0:x0,y0:y0,z0:z0,x1:x1,y1:y1,z1:z1,lx:lx,ly:ly,lz:lz,clear_r:0.024)
+  }
+  pass dress_guardian reads [FrameUniform] writes [MeshSweeps,SceneLights,VolStateBuf] {
+    dispatch("regalia.wgsl","dress",1,lx:lx,ly:ly,lz:lz)
+  }
+  cull_indirect(ground)
+  render_bundle(Vis64) { draw_indirect(ground) }
+  find_shadow_map(ground,size:1024)
+  vol_cast_shadow(-0.354,-0.307,-0.354,0.354,-0.200,0.354,160)
+  pass cortex_shadow reads [FrameUniform,StoneVertices,StoneIndices] writes [ShadowMap] {
+    draw("stone.wgsl","vs_shadow","fs_shadow",cull:none,vertices:137553,shadow_pcf:"../../stdlib/field/vol_shadow_pcf.wgsl",head:head_axes,fbm:fbm2,noise:vnoise,aov_mode:0)
+  }
+  pass iron_shadow reads [FrameUniform,MeshSweeps] writes [ShadowMap] {
+    draw("../../stdlib/mesh/mesh_sweep.wgsl","vs_mesh_sweep_shadow","fs_mesh_sweep_shadow",cull:none,
+      vertices:151680,shadow_pcf:"../../stdlib/field/vol_shadow_pcf.wgsl",shadow_soft:0,aov_mode:0)
+  }
+  pass fern_shadow reads [FrameUniform,MeshSheets] writes [ShadowMap] {
+    draw("sheets.wgsl","vs_leaf_shadow","fs_leaf_shadow",cull:none,vertices:520128,
+        shadow_pcf:"../../stdlib/field/vol_shadow_pcf.wgsl",fronds:"fronds.wgsl",foliage:"../../stdlib/materials/foliage.wgsl",
+        color:foliage_chlorophyll_color,shade:foliage_shade,material:broadleaf_material,surface:build_leaf_surface,
+        direct:eval_leaf_direct_light,ibl:eval_leaf_ibl,transmission:lantern_transmission,
+        x0:x0,y0:y0,z0:z0,x1:x1,y1:y1,z1:z1,aov_mode:0)
+  }
+  tile_classify(Vis64,tile:8)
+  shade_tiles(Vis64,light:sun_sky,sun:[-0.55,0.72,0.43],contact:true)
+  vol_draw_custom_v2(guardian_shade,-0.354,-0.307,-0.354,0.354,-0.200,0.354,0,160,1.9)
+  pass cortex reads [FrameUniform,StoneVertices,StoneIndices,ShadowMap] writes [ColorHdr,Vis64,DepthBuf] {
+    draw("stone.wgsl","vs_stone","fs_stone",cull:none,vertices:137553,
+      shadow_pcf:"../../stdlib/field/vol_shadow_pcf.wgsl",head:head_axes,fbm:fbm2,noise:vnoise,aov_mode:if aov == normal {1} else {0})
+  }
+  mesh_sweeps_draw(79,1.9)
+  pass lamplight reads [FrameUniform,ColorHdr,Vis64,SceneLights,GuardianSolid] writes [LocalLitHdr] {
+    draw("../../stdlib/lighting/local_lights.wgsl","vs_local","fs_local",cull:none,vertices:3,
+      has_vol:1,vol_inc:"@group(1) @binding(1) var<storage,read> GuardianSolid:array<f32>;",vol_cell:"GuardianSolid[index]",
+      vol_n:160,contact_steps:6,bmin_x:x0,bmin_y:y0,bmin_z:z0,bmax_x:x1,bmax_y:y1,bmax_z:z1,
+      aov_mode:if aov != beauty {1} else {0})
+  }
+  # Leaves evaluate the practical with their own BTDF and write directly into the lit image.
+  pass moss_locks reads [FrameUniform,VolHairLocks,ShadowMap,SceneLights,GuardianSolid] writes [LocalLitHdr,Vis64,DepthBuf] {
+    draw("locks.wgsl","vs_fiber","fs_fiber",cull:none,vertices:685734,
+      shadow_pcf:"../../stdlib/field/vol_shadow_pcf.wgsl",fronds:"fronds.wgsl",foliage:"../../stdlib/materials/foliage.wgsl",
+      color:foliage_chlorophyll_color,shade:foliage_shade,material:broadleaf_material,surface:build_leaf_surface,
+        direct:eval_leaf_direct_light,ibl:eval_leaf_ibl,transmission:lantern_transmission,
+        x0:x0,y0:y0,z0:z0,x1:x1,y1:y1,z1:z1,aov_mode:if aov == normal {1} else {0})
+  }
+  pass fern_blades reads [FrameUniform,MeshSheets,ShadowMap,SceneLights,GuardianSolid] writes [LocalLitHdr,Vis64,DepthBuf] {
+    draw("sheets.wgsl","vs_leaf","fs_leaf",cull:none,vertices:520128,
+        shadow_pcf:"../../stdlib/field/vol_shadow_pcf.wgsl",fronds:"fronds.wgsl",foliage:"../../stdlib/materials/foliage.wgsl",
+        color:foliage_chlorophyll_color,shade:foliage_shade,material:broadleaf_material,surface:build_leaf_surface,
+        direct:eval_leaf_direct_light,ibl:eval_leaf_ibl,transmission:lantern_transmission,
+        x0:x0,y0:y0,z0:z0,x1:x1,y1:y1,z1:z1,aov_mode:if aov == normal {1} else {0})
+  }
+  pass landscape reads [FrameUniform,LocalLitHdr,Vis64,ShadowMap] writes [MarshBackdrop] {
+    draw("landscape.wgsl","vs_land","fs_land",sky:marsh_sky,fbm:fbm2,noise:vnoise,aov_mode:if aov != beauty {1} else {0})
+  }
+  pass marsh_mist reads [FrameUniform,Vis64,MarshAir] writes [AirIntegral] {
+    draw("mist.wgsl","vs_mist","fs_mist",lx:lx,ly:ly,lz:lz,aov_mode:if aov != beauty {1} else {0})
+  }
+  pass resolve_air reads [FrameUniform,MarshBackdrop,Vis64,AirIntegral] writes [VolFogHdr] {
+    draw("resolve_air.wgsl","vs_resolve","fs_resolve",aov_mode:if aov != beauty {1} else {0})
+  }
+  pass present reads [FrameUniform,VolFogHdr,StormAmber] writes [Swapchain] {
+    draw("present.wgsl","vs_present","fs_present",sky:marsh_sky,aov_mode:if aov != beauty {1} else {0})
+  }
+}

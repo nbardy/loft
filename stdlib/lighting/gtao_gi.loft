@@ -1,0 +1,24 @@
+target GtaoHdr: rgba16f view
+
+pub schedule gtao_gi(
+  radius = 0.25,
+  strength = 0.72,
+  gi_bounce = 0.28,
+  sky_r = 0.34, sky_g = 0.44, sky_b = 0.62,
+  ground_r = 0.24, ground_g = 0.17, ground_b = 0.12,
+) {
+  pass gtao_gi_apply reads [FrameUniform, ColorHdr, Vis64] writes [GtaoHdr] {
+    draw(
+      "gtao_gi.wgsl", "vs_gtao", "fs_gtao",
+      cull: none, blend: opaque, vertices: 3,
+      radius: radius, strength: strength, gi_bounce: gi_bounce,
+      sky_r: sky_r, sky_g: sky_g, sky_b: sky_b,
+      ground_r: ground_r, ground_g: ground_g, ground_b: ground_b,
+      aov_mode: if aov != beauty { 1 } else { 0 },
+    )
+  }
+  pass gtao_gi_blit reads [GtaoHdr, Vis64] writes [ColorHdr] {
+    draw("gtao_blit.wgsl", "vs_gtao_blit", "fs_gtao_blit", cull: none, blend: opaque, vertices: 3,
+      aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+}

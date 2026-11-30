@@ -853,12 +853,15 @@ impl<'src> Parser<'src, '_> {
         let start = self.pop().span;
         let width = if self.eat("(") { let v = self.expr(0)?; self.expect(")")?; Some(v) } else { None };
         self.expect("{")?; self.seps();
-        let first = part(self)?;
-        self.expect(";")?; self.seps();
-        let mut parts = vec![first, part(self)?];
+        let mut parts = Vec::new();
         while !self.is("}") {
-            self.expect(";")?; self.seps();
-            if !self.is("}") { parts.push(part(self)?); }
+            parts.push(part(self)?);
+            self.end()?;
+        }
+        if parts.len() < 2 {
+            return Err(diag(Code::E001, self.cur().span,
+                format!("combinator block requires at least 2 children (found {})", parts.len()),
+                "add another child, or write a single child directly without the combinator"));
         }
         Ok((width, parts, start.to(self.pop().span)))
     }

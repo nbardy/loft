@@ -1,0 +1,31 @@
+use self::anatomy::{sculpt_p,inscription}
+use stdlib::noise::value::{vnoise, fbm2}
+
+pub fn marsh_sky(d: rgb, sun: rgb) -> rgb {
+  let q = v3(4.2*d.x+0.7*d.y,-4.7*d.z+4.3,12.0*d.y+3.2)
+  let w = q+v3(0,0,1.65*vnoise(q*0.63))
+  let cloud = 0.53*vnoise(w)+0.29*vnoise(w*2.07)+0.13*vnoise(w*4.13)+0.05*vnoise(w*8.3)
+  let opening = smoothstep(0.28,0.67,cloud)
+  mix([0.033,0.077,0.098],[0.008,0.017,0.039],smoothstep(-0.06,0.29,d.y))*(0.69+1.06*opening)+
+    [0.024,0.042,0.052]*opening*opening
+}
+
+pub fn guardian_shade(hit:rgb,n:rgb,v:rgb,sun:rgb,geom:v4,d1:rgb,occ:v4) -> rgb {
+  let p = sculpt_p(hit)
+  let strata = fbm2(p*3.7)
+  let fine = vnoise(p*43.0)
+  let silt = smoothstep(0.48,0.72,0.54*strata+0.46*fbm2(p*11.0))
+  let seam = abs(fract(0.35*p.x+0.62*p.z+3.3*strata)-0.50)
+  let sediment = (1.0-smoothstep(0.013,0.074,seam))*silt
+  let wet = mix([0.039,0.046,0.047],[0.105,0.126,0.126],strata)+[0.043,0.047,0.044]*sediment
+  let moss = smoothstep(0.48,0.69,0.67*strata+0.33*fine)*smoothstep(0.32,0.73,n.y)
+  let groove = inscription(atan2(p.z,p.x),p.y)*smoothstep(-0.57,-0.52,p.y)*(1.0-smoothstep(-0.32,-0.28,p.y))
+  let base = (1.0-0.46*smoothstep(0.013,0.066,groove))*mix(wet,[0.094,0.140,0.045]*(0.65+fine),moss)
+  let sh = min(occ.y,occ.z)
+  let key = max(dot(n,sun),0.0)*sh
+  let moon = max(dot(n,normalize(v3(0.86,0.58,-0.33))),0.0)*occ.x
+  let vsky = (0.6+0.4*n.y)*occ.x
+  let h = normalize(sun+v)
+  base*([0.69,0.68,0.56]*key+[0.22,0.36,0.50]*moon+[0.23,0.34,0.41]*vsky+[0.052,0.048,0.038])+
+    [0.17,0.20,0.21]*pow(max(dot(n,h),0.00001),46.0)*sh
+}

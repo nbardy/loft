@@ -16,7 +16,7 @@ struct VolState {
 @group(1) @binding(1) var<storage, read_write> VolField: array<VolCell>;
 @group(1) @binding(2) var<storage, read_write> VolStateBuf: array<VolState>;
 
-const VOL_N: u32 = 96u;
+const VOL_N: u32 = {{VOL_N}}u;
 
 @compute @workgroup_size(4, 4, 4)
 fn vol_bake_main(@builtin(global_invocation_id) gid: vec3<u32>) {

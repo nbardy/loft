@@ -99,4 +99,36 @@ Never ship a hero character floating on an empty grey pancake under one cold dir
 - **Mandatory Filmstrip Gate:** NEVER ship or claim success on an animated clip without extracting a **4×2 contact-sheet filmstrip** and visually inspecting EVERY frame for clipping (eyes through hood, limbs through rock, hair explosions).
 - **Absolute Visual Bar (No Delta Inflation):** Grade every render 1–10 against real Pixar/FromSoftware/IQ reference — never call a 4/10 "AAA" just because it improved over a broken v1.
 
+---
+
+## 9. Live Headless ZBrush Sculpting & Automated AAA Resume Loop (`tools/aaa_sculpt_loop.py`)
+
+For high-craft hero creatures, bosses, and portraits, combine Loft's zero-recompile live sculpting studio (`128³ VolField` + `C¹` tricubic B-spline normals + shared world-unit `ShadowMap` shadows + `VolHairLocks` + `POST /pick` + `POST /table` + 3×3 `"burn_labels": true` brackets + `"crop"` 4× zoom tiles) with the reusable multi-step Codex resume harness:
+
+```bash
+# Adaptive self-choosing router mode (defaults --scene to scenes/<name>/main.loft):
+python3 tools/aaa_sculpt_loop.py \
+  --name golem_aaa \
+  --brief /path/to/brief.md \
+  --port 7756 \
+  --out-dir /path/to/out/golem_aaa \
+  --model gpt-6.2-astra --effort xhigh \
+  --auto-steps 5
+
+# Fixed deterministic plan mode (single-file --scene scenes/foo.loft also supported):
+python3 tools/aaa_sculpt_loop.py \
+  --name golem_aaa --scene scenes/golem_aaa/main.loft --brief /path/to/brief.md \
+  --port 7756 --out-dir /path/to/out/golem_aaa \
+  --plan concept:2,sculpt:2,shader:2,reflect:2,sculpt:2,shader:1,final:1
+```
+
+- **Multi-file component directory convention (`scenes/<name>/`):** By default, `--scene` resolves to `scenes/<name>/main.loft` and grants the worker write scope strictly inside `scenes/<name>/*` and `--out-dir` (keeping single-file `--scene scenes/foo.loft` 100% backward-compatible). Split complex assets into composable sibling modules instead of one giant monolithic file:
+  - `scenes/<name>/main.loft` — entry `camera`, `build`, and `schedule Main` importing siblings via `use self::<module>::{...}` (e.g., `use self::head::{head_sdf}`, `use self::materials::{hero_shade}`).
+  - `scenes/<name>/{head,body,props,materials}.loft` (or domain-specific modules like `skull.loft`, `wings.loft`, `dais.loft`) — export shared items with `pub fn`, `pub kind`, `pub struct`, or `pub schedule helper(arg = ...)` (inlineable `pub schedule` helpers must declare at least one parameter, even a defaulted one).
+  - `scenes/<name>/*.wgsl` — sibling custom groom/cloth/effect shaders; `draw("groom.wgsl", ...)` and `dispatch(...)` resolve automatically next to the owning `.loft` file, and both `loft check` and `loft-tools serve` (`POST /reload`) compile the entire module graph cleanly.
+  - `scenes/<name>/strokes.json` — locked `VolSculptOps` / `VolHairLocks` + `live` parameter recipe (`scenes/<stem>_strokes.json` in single-file mode).
+- **Adaptive router (`--auto-steps N`):** After `concept`, runs `N` lightweight structured-JSON router turns (`--router-effort low`, `--output-schema`) with the latest PNG attached so the model chooses ONE of the 4 steps (`sculpt`, `shader`, `reflect`, or `final`), render count (`1..3`), honest score estimate, and exact visual bottleneck before running that step at `--effort xhigh`.
+- **Step archetypes:** `concept` (study brief + skills/docs + modular clay base), `sculpt` (live `POST /pick` + `VolSculptOps` / `VolHairLocks` + 3×3 brackets + 4× crops), `shader` (materials, grooming, shared shadows & lighting brackets), `reflect` (brutal art-director critique + failure log in `NOTES.md` + targeted fixes), and `final` (768px hero, 4-view, diff-geom, 4× crops, grayscale gate).
+- Persists `session_id` and router rationale to `loop_state.json` (resumable via `--resume-state`) and auto-builds `gallery.html` + cumulative `NOTES.md` after every step.
+
 For exact Loft-ready math recipes for every section above, read [references/iq_patterns.md](references/iq_patterns.md).

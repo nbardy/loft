@@ -39,8 +39,8 @@ struct VolSculptOpRow {
 @group(1) @binding(3) var<storage, read_write> VolField: array<VolCell>;
 @group(1) @binding(4) var<storage, read_write> VolStateBuf: array<VolState>;
 
-const VOL_N: u32 = 96u;
-const VOL_NF: f32 = 96.0;
+const VOL_N: u32 = {{VOL_N}}u;
+const VOL_NF: f32 = f32({{VOL_N}});
 const MAX_OPS: u32 = 256u;
 
 fn vl_idx(c: vec3<u32>) -> u32 {
@@ -65,6 +65,36 @@ fn vl_sample_base(p: vec3<f32>, bmin: vec3<f32>, bmax: vec3<f32>) -> f32 {
   let x01 = mix(vl_base_cell(i0.x, i0.y, i0.z + 1), vl_base_cell(i0.x + 1, i0.y, i0.z + 1), f.x);
   let x11 = mix(vl_base_cell(i0.x, i0.y + 1, i0.z + 1), vl_base_cell(i0.x + 1, i0.y + 1, i0.z + 1), f.x);
   return mix(mix(x00, x10, f.y), mix(x01, x11, f.y), f.z);
+}
+
+struct VlSymmetry {
+  pivot: vec3<f32>,
+  normal: vec3<f32>,
+}
+
+fn vl_symmetry(n_ops: u32) -> VlSymmetry {
+  for (var i = 0u; i < n_ops; i++) {
+    let op = VolSculptOps[i];
+    if op.op_cfg.w < 0.5 {
+      break;
+    }
+    if op.dir_op.w > 98.5 && op.dir_op.w < 99.5 {
+      let normal = op.p1_str.xyz;
+      let n2 = dot(normal, normal);
+      if n2 > 1e-10 {
+        return VlSymmetry(op.p0_rad.xyz, normal * inverseSqrt(n2));
+      }
+    }
+  }
+  return VlSymmetry(vec3<f32>(0.0), vec3<f32>(1.0, 0.0, 0.0));
+}
+
+fn vl_mirror_pos(p: vec3<f32>, sym_pivot: vec3<f32>, sym_n: vec3<f32>) -> vec3<f32> {
+  return p - 2.0 * dot(p - sym_pivot, sym_n) * sym_n;
+}
+
+fn vl_mirror_dir(v: vec3<f32>, sym_n: vec3<f32>) -> vec3<f32> {
+  return v - 2.0 * dot(v, sym_n) * sym_n;
 }
 
 fn vl_smin(a: f32, b: f32, k: f32) -> f32 {
@@ -168,6 +198,34 @@ fn vl_apply_op_once(
   return d;
 }
 
+struct VlCompound {
+  sum: f32,
+  peak: f32,
+  applied: f32,
+}
+
+fn vl_apply_stroke(
+  p: vec3<f32>, d: f32, a: vec3<f32>, b: vec3<f32>, n: vec3<f32>,
+  op: VolSculptOpRow, code: u32, stack: ptr<function, VlCompound>,
+) -> f32 {
+  let rad = max(op.p0_rad.w, 1e-4);
+  let next = vl_apply_op_once(p, d, a, b, n, rad, op.p1_str.w, code, op.op_cfg.y, op.op_cfg.z);
+  if code != 2u && code != 3u && code != 5u {
+    return next;
+  }
+  let limit = rad * 0.45;
+  let delta = clamp(next - d, -limit, limit);
+  let sum = (*stack).sum + delta;
+  let peak = max((*stack).peak, abs(delta));
+  // Preserve a single stroke and soften overlap toward twice the strongest
+  // local contribution. Both SDF signs are bounded, including reversed brushes.
+  let excess = max(abs(sum) - peak, 0.0);
+  let applied = sign(sum) * (min(abs(sum), peak) + peak * excess / max(peak + excess, 1e-8));
+  let step = applied - (*stack).applied;
+  *stack = VlCompound(sum, peak, applied);
+  return d + step;
+}
+
 @compute @workgroup_size(4, 4, 4)
 fn vol_sculpt_live_ops(@builtin(global_invocation_id) gid: vec3<u32>) {
   if gid.x >= VOL_N || gid.y >= VOL_N || gid.z >= VOL_N {
@@ -197,6 +255,8 @@ fn vol_sculpt_live_ops(@builtin(global_invocation_id) gid: vec3<u32>) {
   let p = mix(bmin, bmax, uvw);
   let n_ops = min(arrayLength(&VolSculptOps), MAX_OPS);
 
+  let plane = vl_symmetry(n_ops);
+
   // 1) Pre-pass: ZBrush Grab / Move strokes (op == 7) smoothly warp base evaluation coordinate `q`!
   var q = p;
   var warped = false;
@@ -221,10 +281,9 @@ fn vol_sculpt_live_ops(@builtin(global_invocation_id) gid: vec3<u32>) {
       q = q - delta * (m * m);
       warped = true;
     }
-    if op.op_cfg.x > 0.5 && abs(a.x) + abs(b.x) > 1e-4 {
-      let am = vec3<f32>(-a.x, a.y, a.z);
-      let bm = vec3<f32>(-b.x, b.y, b.z);
-      let dm = (bm - am) * str;
+    if op.op_cfg.x > 0.5 && (abs(dot(a - plane.pivot, plane.normal)) + abs(dot(b - plane.pivot, plane.normal))) > 1e-4 {
+      let bm = vl_mirror_pos(b, plane.pivot, plane.normal);
+      let dm = vl_mirror_dir(delta, plane.normal);
       let d2 = length(q - bm) / rad;
       if d2 < 1.0 {
         let m2 = 1.0 - d2 * d2;
@@ -235,6 +294,8 @@ fn vol_sculpt_live_ops(@builtin(global_invocation_id) gid: vec3<u32>) {
   }
 
   var d = select(d_raw, vl_sample_base(q, bmin, bmax), warped);
+
+  var stack = VlCompound(0.0, 0.0, 0.0);
 
   // 2) Replay live additive / subtractive / crease / Darboux flatten / inflate / ribbon strokes
   for (var i = 0u; i < n_ops; i++) {
@@ -249,18 +310,12 @@ fn vol_sculpt_live_ops(@builtin(global_invocation_id) gid: vec3<u32>) {
     let a = op.p0_rad.xyz;
     let b = op.p1_str.xyz;
     let n = op.dir_op.xyz;
-    let rad = op.p0_rad.w;
-    let str = op.p1_str.w;
-    let sym = op.op_cfg.x > 0.5;
-    let bk = op.op_cfg.y;
-    let taper = op.op_cfg.z;
-
-    d = vl_apply_op_once(p, d, a, b, n, rad, str, code, bk, taper);
-    if sym && (abs(a.x) > 1e-4 || abs(b.x) > 1e-4) {
-      let am = vec3<f32>(-a.x, a.y, a.z);
-      let bm = vec3<f32>(-b.x, b.y, b.z);
-      let nm = vec3<f32>(-n.x, n.y, n.z);
-      d = vl_apply_op_once(p, d, am, bm, nm, rad, str, code, bk, taper);
+    d = vl_apply_stroke(p, d, a, b, n, op, code, &stack);
+    if op.op_cfg.x > 0.5 && (abs(dot(a - plane.pivot, plane.normal)) > 1e-4 || abs(dot(b - plane.pivot, plane.normal)) > 1e-4) {
+      let am = vl_mirror_pos(a, plane.pivot, plane.normal);
+      let bm = vl_mirror_pos(b, plane.pivot, plane.normal);
+      let nm = vl_mirror_dir(n, plane.normal);
+      d = vl_apply_stroke(p, d, am, bm, nm, op, code, &stack);
     }
   }
 
@@ -315,6 +370,7 @@ fn vol_sculpt_live_pde(@builtin(global_invocation_id) gid: vec3<u32>) {
     let uvw = (vec3<f32>(gid) + vec3<f32>(0.5)) / VOL_NF;
     let p = mix(bmin, bmax, uvw);
     let n_ops = min(arrayLength(&VolSculptOps), MAX_OPS);
+    let plane = vl_symmetry(n_ops);
     for (var i = 0u; i < n_ops; i++) {
       let op = VolSculptOps[i];
       if op.op_cfg.w < 0.5 {
@@ -332,8 +388,8 @@ fn vol_sculpt_live_pde(@builtin(global_invocation_id) gid: vec3<u32>) {
         sm = min(0.48, sm + clamp(op.p1_str.w, 0.0, 0.48) * m * m);
       }
       if op.op_cfg.x > 0.5 {
-        let am = vec3<f32>(-op.p0_rad.x, op.p0_rad.y, op.p0_rad.z);
-        let bm = vec3<f32>(-op.p1_str.x, op.p1_str.y, op.p1_str.z);
+        let am = vl_mirror_pos(op.p0_rad.xyz, plane.pivot, plane.normal);
+        let bm = vl_mirror_pos(op.p1_str.xyz, plane.pivot, plane.normal);
         let d2 = vl_seg_dist_t(p, am, bm).x;
         if d2 < rad {
           let u2 = d2 / rad;

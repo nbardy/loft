@@ -344,8 +344,16 @@ fn a_branch_on_time_is_bounded_by_its_arms_and_a_branch_on_the_point_is_not() {
             panic!("{text}");
         }
     }
-    expect(Code::E211, &kind("", "let o = [0,0,0]@Body; return select(sphere(q - o, 0.5), 5.0, q.x > 0.0);", OK_MATERIAL));
-    expect(Code::E211, &kind("", "let o = [0,0,0]@Body; let d = if q.x > 0.0 { sphere(q - o, 0.5) } else { 5.0 }; return d;", OK_MATERIAL));
+    for trace in [
+        "let o = [0,0,0]@Body; return select(sphere(q - o, 0.5), 5.0, q.x > 0.0);",
+        "let o = [0,0,0]@Body; let d = if q.x > 0.0 { sphere(q - o, 0.5) } else { 5.0 }; return d;",
+    ] {
+        let (code, text) = compile(&kind("", trace, OK_MATERIAL)).unwrap_err();
+        assert_eq!(code, Code::E211);
+        for hint in ["predicate boundary", "mix", "smin", "smax", "VolField"] {
+            assert!(text.contains(hint), "{text}");
+        }
+    }
 }
 
 /// F9b: an untyped integer const as a loop bound in a function the trace reaches was emitted `i32` against the
