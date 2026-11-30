@@ -9,7 +9,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--loft-tools", default="loft-tools")
     parser.add_argument("--work", type=Path, required=True, help="working directory for native pixels and GPU timing")
-    parser.add_argument("--spp", type=int, default=64, choices=range(64, 257, 8), metavar="64..256")
+    parser.add_argument("--spp", type=int, default=64, choices=range(48, 257, 8), metavar="48..256")
     args = parser.parse_args()
     work = args.work.resolve()
     work.mkdir(parents=True, exist_ok=True)

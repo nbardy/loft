@@ -1,24 +1,40 @@
-# Persistent linear HDR accumulation. The scene supplies its intersection +
-# transport fragment and the tables it reads. A changed camera restarts the exposure.
-struct ExposureRow { sum_count: v4 }
+# Scene samples are linear radiance plus first-hit reflectance, normal and distance.
+struct FilmRow { value: v4 }
 struct CameraHistoryRow { eye: v4, vp0: v4, vp1: v4, vp2: v4, vp3: v4 }
-target FilmGuide: rgba16f view
+target BatchAlbedo: rgba16f view
+target BatchGeometry: rgba16f view
 target TraceBatch: rgba16f view
-target FilmPrint: rgba16f view
-pub schedule studio_pathtrace_4k(sample_pass,film,focus_distance) {
-  table(Exposure,row: ExposureRow,capacity: 8294400)
+target FilmGuide: rgba16f view
+target FilmA: rgba16f view
+target FilmB: rgba16f view
+pub schedule studio_pathtrace_4k(sample_pass,film) {
+  table(Exposure,row: FilmRow,capacity: 8294400)
+  table(AlbedoMoment,row: FilmRow,capacity: 8294400)
+  table(NormalDepth,row: FilmRow,capacity: 8294400)
   table(ExposureCamera,row: CameraHistoryRow,capacity: 1)
-  sample_pass(TraceBatch,FilmGuide)
-  pass path_accumulate reads [FrameUniform,TraceBatch,ExposureCamera] writes [Exposure] {
+  sample_pass(TraceBatch,BatchAlbedo,BatchGeometry)
+  pass path_accumulate reads [FrameUniform,TraceBatch,BatchAlbedo,BatchGeometry,ExposureCamera] writes [Exposure,AlbedoMoment,NormalDepth] {
     dispatch("exposure.wgsl","accumulate",TraceBatch,camera_state: "film_state.wgsl")
   }
   pass remember_camera reads [FrameUniform] writes [ExposureCamera] {
     dispatch("film_camera.wgsl","remember",1,camera_state: "film_state.wgsl")
   }
-  pass path_display reads [FrameUniform,Exposure,FilmGuide] writes [FilmPrint] {
-    draw("film_display.wgsl","screen","display",vertices: 3,cull: none,grade: film,focus_distance: focus_distance)
+  pass resolve_guide reads [FrameUniform,AlbedoMoment,NormalDepth] writes [FilmGuide] {
+    draw("film_guide.wgsl","screen","guide",vertices: 3,cull: none)
   }
-  pass path_present reads [FrameUniform,FilmPrint] writes [Swapchain] {
-    draw("film_reconstruct.wgsl","screen","present",vertices: 3,cull: none)
+  pass demodulate reads [FrameUniform,Exposure,AlbedoMoment,FilmGuide] writes [FilmA] {
+    draw("film_display.wgsl","screen","demodulate",vertices: 3,cull: none)
+  }
+  pass atrous_1 reads [FrameUniform,FilmA,NormalDepth,AlbedoMoment] writes [FilmB] {
+    draw("film_atrous.wgsl","screen","filter_film",vertices: 3,cull: none,input: "FilmA",stride: 1)
+  }
+  pass atrous_2 reads [FrameUniform,FilmB,NormalDepth,AlbedoMoment] writes [FilmA] {
+    draw("film_atrous.wgsl","screen","filter_film",vertices: 3,cull: none,input: "FilmB",stride: 2)
+  }
+  pass atrous_4 reads [FrameUniform,FilmA,NormalDepth,AlbedoMoment] writes [FilmB] {
+    draw("film_atrous.wgsl","screen","filter_film",vertices: 3,cull: none,input: "FilmA",stride: 4)
+  }
+  pass expose reads [FrameUniform,FilmB,FilmGuide] writes [Swapchain] {
+    draw("film_reconstruct.wgsl","screen","present",vertices: 3,cull: none,grade: film)
   }
 }

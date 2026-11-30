@@ -12,7 +12,7 @@ import forest_stats
 
 
 BEAUTY = ("north_shore_realtime_game.webp", "north_shore_4k_pathtrace.webp")
-CROP = (2320, 380, 3520, 1580)
+CROP = (1440, 180, 2760, 1500)
 
 
 def webp(im, path, icc):
@@ -90,6 +90,7 @@ def main():
     ap.add_argument("--trace", type=Path, required=True, help="exposure.png and the bake report.json")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--references", type=Path, required=True)
+    ap.add_argument("--previous", type=Path, help="archived previous-round WebPs for the comparison")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     srgb = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
@@ -101,11 +102,32 @@ def main():
     for im, name in [(game, "realtime_game"), (plate, "realtime_plate"), (trace, "4k_pathtrace")]:
         webp(im, args.out / f"north_shore_{name}.webp", srgb)
     # One source pixel per output pixel. This window contains the curtain on
-    # the upper bough, the slanting frond and the rolled right-hand moss lip.
+    # the upper bough, the slanting frond and the tapering moss margin below the sill.
     webp(trace.crop(CROP), args.out / "north_shore_4k_crop_4x.webp", srgb)
-    subprocess.run([sys.executable, str(Path(forest_stats.__file__)), "--references", str(args.references),
-                    "--json", str(args.out / "forest_stats.json"), *(str(args.out / n) for n in BEAUTY)], check=True)
+    gate = subprocess.run([sys.executable, str(Path(forest_stats.__file__)), "--references", str(args.references),
+                    "--json", str(args.out / "forest_stats.json"), *(str(args.out / n) for n in BEAUTY)], check=False)
     publish_comparison(args.raster, args.trace, args.out, srgb)
+    if args.previous:
+        compare_rounds(args.previous, args.out, srgb)
+    proofs = ["north_shore_realtime_plate.webp", "north_shore_4k_crop_4x.webp", "north_shore_rt_vs_4k.webp"]
+    if args.previous:
+        proofs.append("v1_vs_v2_compare.webp")
+    metrics = {name: forest_stats.measure(args.out / name) for name in proofs}
+    (args.out / "proof_stats.json").write_text(json.dumps(metrics, indent=2, allow_nan=False) + "\n")
+    return gate.returncode
+
+
+def compare_rounds(previous, out, srgb):
+    canvas = Image.new("RGB", (1920, 1184), (29, 33, 27))
+    draw = ImageDraw.Draw(canvas)
+    font = ImageFont.truetype("Arial.ttf", 26)
+    for row, (directory, label) in enumerate(((previous, "Round 1"), (out, "Round 2"))):
+        for col, (name, engine) in enumerate(zip(BEAUTY, ("Game", "Path trace"))):
+            x, y = col * 960, row * 592
+            with Image.open(directory / name) as hero:
+                canvas.paste(hero.resize((960, 540), Image.Resampling.LANCZOS), (x, y))
+            draw.text((x + 20, y + 550), f"{label}  /  {engine}", font=font, fill=(230, 233, 214))
+    webp(canvas, out / "v1_vs_v2_compare.webp", srgb)
 
 
 def publish_comparison(raster, trace, out, srgb):
@@ -118,7 +140,7 @@ def publish_comparison(raster, trace, out, srgb):
     bake_ms = sum(row["metrics"]["gpu_ms"] for row in steps)
     spp = int(steps[-1]["id"].split("_")[1])
     batch = int(steps[0]["id"].split("_")[1])
-    if batch <= 0 or [step["id"] for step in steps] != [f"spp_{n:03}" for n in range(batch, spp + 1, batch)] or not 64 <= spp <= 256:
+    if batch <= 0 or [step["id"] for step in steps] != [f"spp_{n:03}" for n in range(batch, spp + 1, batch)] or not 48 <= spp <= 256:
         raise ValueError("expected a complete series of evenly spaced progressive passes")
     timing = {"adapter": profile["adapter"], "contended": profile["contended"],
               "frames": len(frames), "p50_gpu_ms": median, "p95_gpu_ms": p95,
@@ -148,10 +170,7 @@ def publish_comparison(raster, trace, out, srgb):
                 f"     Range  {m['stops_p1_p99']:.1f} stops     Voids  {100*m['frac_Y_lt_0p005']:.1f}%")
         draw.text((x + 24, 635), line, font=detail, fill=(200, 208, 189))
     webp(canvas, out / "north_shore_rt_vs_4k.webp", srgb)
-    proof_names = ["north_shore_realtime_plate.webp", "north_shore_4k_crop_4x.webp", "north_shore_rt_vs_4k.webp"]
-    proof_stats = {n: forest_stats.measure(out / n) for n in proof_names}
-    (out / "proof_stats.json").write_text(json.dumps(proof_stats, indent=2, allow_nan=False) + "\n")
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

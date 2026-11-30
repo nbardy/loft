@@ -1,0 +1,7 @@
+pub struct BotanicalMaps { albedo:rgb, tangent_normal:rgb, roughness:f, thickness:f, cavity_ao:f }
+pub fn leaf_analytical_maps(uv:v2,age:f,side:bool)->BotanicalMaps =
+  wgsl(uv:v2,age:f,side:bool)->BotanicalMaps {return leaf_analytical_maps(uv,age,side);}
+pub fn moss_analytical_maps(p:rgb,n:rgb,uv:v2,moisture:f)->BotanicalMaps =
+  wgsl(p:rgb,n:rgb,uv:v2,moisture:f)->BotanicalMaps {return moss_analytical_maps(p,n,uv,moisture);}
+pub fn cedar_bark_analytical_maps(uv:v2,y:f,moisture:f)->BotanicalMaps =
+  wgsl(uv:v2,y:f,moisture:f)->BotanicalMaps {return cedar_bark_analytical_maps(uv,y,moisture);}

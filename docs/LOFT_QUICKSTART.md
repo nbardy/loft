@@ -112,13 +112,13 @@ Include visibility and falloff in incident radiance. Pass front/back irradiance 
 
 ## North Shore clearing
 
-The [game camera](../scenes/north_shore_showcase/main.loft) and [progressive camera](../scenes/north_shore_showcase/main_4k.loft) call the same `clearing` schedule. It grows surface patches in metres from a fixed seed. A fixed-count Strauss process positions 96 stems around four foreground anchors. Change the rock, branch or fern definition in [grow.wgsl](../scenes/north_shore_showcase/grow.wgsl) to change both views.
+The [game camera](../scenes/north_shore_showcase/main.loft) and [progressive camera](../scenes/north_shore_showcase/main_4k.loft) call the same `clearing` schedule. It grows surface patches in metres from a fixed seed. A fixed-count Strauss process positions 96 stems around five foreground anchors. Change the rock, branch or fern definition in [grow.wgsl](../scenes/north_shore_showcase/grow.wgsl) to change both views.
 
-A 64 × 64 terrain chart evolves the mobile water film, pore storage and biomass in forty explicit steps. Each 16 × 16 tile has no-flow edges. Flood height, slope and exposure constrain the moss cover. Each material receives the local stores and the actual surface normal. The game camera caches static directional irradiance, then resolves contact AO and lantern lighting for the current view.
+A 64 × 64 terrain chart evolves the mobile water film, pore storage and biomass in forty explicit steps. Flux and biomass diffuse across the entire catchment, with no-flow faces at its outer boundary. Flood height, slope and exposure constrain the moss cover. Each material receives the local stores and the actual surface normal. The game camera caches static directional irradiance, then resolves contact AO and lantern lighting for the current view.
 
-The thin-surface BSDF accepts independent front and back reflectance, an outward proxy normal, physical thickness in millimetres and wavelength-dependent extinction in inverse millimetres. `sample_slab_bsdf` returns a direction, PDF and throughput multiplier. The compatibility path `materials/foliage.wgsl` uses the same implementation. Include `materials/layers.wgsl` alone for paper, cloth or any other sheet. The legacy foliage file assembles the generic equations with the leaf adapters and retains the original `color` and `shade` bindings. Run `python3 tools/loft-verify/foliage_compat.py --write` after editing either fragment.
+The thin-surface BSDF accepts independent front and back reflectance, an outward proxy normal, physical thickness in millimetres and wavelength-dependent extinction in inverse millimetres. `sample_slab_bsdf` returns a direction, PDF and throughput multiplier. The compatibility path `materials/foliage.wgsl` uses the same implementation. Include `materials/layers.wgsl` alone for paper, cloth or any other sheet. The legacy foliage file assembles the generic equations with the analytical botanical maps and leaf adapters and retains the original `color` and `shade` bindings. Run `python3 tools/loft-verify/foliage_compat.py --write` after editing these fragments.
 
-The progressive engine accepts a sample schedule, a film callback and the lens focus distance in metres. The sample schedule fills `TraceBatch` with linear RGB sums and a sample count in alpha, and `FilmGuide` with first-hit reflectance and depth in metres. Each dispatch adds eight jittered finite-aperture paths per pixel in this scene. The camera matrix and eye identify an exposure. A single Loft Tools graph keeps its GPU buffers alive across captures.
+The progressive engine accepts a sample schedule and film callback. The sample schedule fills `TraceBatch` with the radiance sum and count, `BatchAlbedo` with mean reflectance and mean squared luminance, and `BatchGeometry` with mean normal and depth. The film retains these statistics across batches and applies three variance-guided À-Trous passes at strides 1, 2 and 4. Each dispatch adds eight jittered finite-aperture paths per pixel in this scene. The camera matrix and eye identify an exposure. A single Loft Tools graph keeps its GPU buffers alive across captures.
 
 From the repository root, assign the installed binary directory to `LOFT_BIN` and the destination for native intermediates to `WORK`.
 
@@ -129,7 +129,7 @@ From the repository root, assign the installed binary directory to `LOFT_BIN` an
 python3 tools/loft-verify/forest_bake.py --loft-tools "$LOFT_BIN/loft-tools" --work "$WORK/trace" --spp 64
 ```
 
-The plate uses four 640 × 360 tiles. Run the graph from the repository root, then package the five ICC-tagged q95 WebPs and score the two decoded beauty images against the five reference files.
+The plate uses four 640 × 360 tiles. Run the graph from the repository root, then package the ICC-tagged q95 WebPs and score the two decoded beauty images against the five reference files.
 
 ```sh
 cat > "$WORK/plate.json" <<EOF
@@ -138,7 +138,8 @@ cat > "$WORK/plate.json" <<EOF
 ]}
 EOF
 "$LOFT_BIN/loft-tools" run "$WORK/plate.json"
-python3 tools/loft-verify/forest_bundle.py --raster "$WORK" --trace "$WORK/trace" --references "$REFS" --out "$OUT"
+python3 tools/loft-verify/forest_bundle.py --raster "$WORK" --trace "$WORK/trace" --references "$REFS" --out "$OUT" --previous "$OUT/v1"
+python3 tools/loft-verify/forest_parity.py --loft-tools "$LOFT_BIN/loft-tools" --work "$WORK/parity" --out "$OUT/parity.json"
 ```
 
 ## Iterate and export

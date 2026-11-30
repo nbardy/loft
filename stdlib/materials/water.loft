@@ -1,0 +1,5 @@
+pub fn tannin_transmittance(metres:f)->rgb =
+  wgsl(metres:f)->rgb {return tannin_transmittance(metres);}
+pub fn water_fresnel(mu:f)->f = wgsl(mu:f)->f {return water_fresnel(mu);}
+pub fn obstacle_wake(p:v2,r:f)->rgb = wgsl(p:v2,r:f)->rgb {return obstacle_wake(p,r);}
+pub fn riffle_foam(chart:v2,shear:f)->f = wgsl(chart:v2,shear:f)->f {return riffle_foam(chart,shear);}

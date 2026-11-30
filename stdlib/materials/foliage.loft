@@ -1,4 +1,5 @@
-use stdlib::materials::layers::{thin_slab,slab_direct,slab_ibl}
+use stdlib::materials::botanical_maps::{BotanicalMaps}
+use stdlib::materials::layers::{SlabSurface,thin_slab,slab_direct,slab_ibl}
 use stdlib::materials::bsdf::{ggx_dv}
 
 # Unit n, v and l share a space. v and l point from the surface to the eye
@@ -86,3 +87,7 @@ pub fn eval_leaf_ibl(s: LeafSurface, sky_front: rgb, sky_back: rgb, ao: f) -> rg
   wgsl(s: LeafSurface, sky_front: rgb, sky_back: rgb, ao: f) -> rgb {
   return loft_user_slab_ibl(s,sky_front,sky_back,ao);
   }
+
+# The five coupled botanical channels can shade either face of an authored leaf.
+pub fn botanical_slab(m:BotanicalMaps,n:rgb,front:bool,v:rgb)->SlabSurface =
+  wgsl(m:BotanicalMaps,n:rgb,front:bool,v:rgb)->SlabSurface {return botanical_slab(m,n,front,v);}

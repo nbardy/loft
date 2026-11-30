@@ -1,6 +1,8 @@
 // Four corners per parametric patch. UV is packed independently of the normal.
 // Both engines use the diagonal (0,2); material and organ ID are exactly representable.
 struct Patch { p:array<vec4f,4>, n:array<vec4f,4> }
+const ACTIVE_PATCHES=64952u;const FIRE_START=54712u;
+const FAN=13u;const BRONZE=14u;const HEART=15u;
 const NPATCH=65536u;
 const SOIL=1u; const STONE=2u; const MOSS=3u; const BARK=4u; const CEDAR=5u;
 const FERN=6u; const SPRAY=7u; const BEARD=8u; const WATER=9u; const CARVED=10u; const FIRE=11u; const TURF=12u;

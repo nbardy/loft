@@ -2,55 +2,14 @@ use self::look::{forest_film}
 use stdlib::materials::foliage::{foliage_shade,foliage_chlorophyll_color}
 use self::world::{clearing}
 use stdlib::engines::studio_pathtrace_4k::{studio_pathtrace_4k}
-struct MortonKey { code: u, id: u }
-struct NodeRow { lo: v4, hi: v4 }
-schedule sample_clearing(batch_target,guide_target) {
-  pass path_sample reads [FrameUniform,Exposure,ExposureCamera,Patches,Nodes,Habitat] writes [batch_target,guide_target] {
-    dispatch("../../stdlib/engines/progressive.wgsl","path_sample",batch_target,transport: "trace.wgsl",camera_state: "../../stdlib/engines/film_state.wgsl",
-      site: "site.wgsl",geometry: "geometry.wgsl",optics: "optics.wgsl",layers: "../../stdlib/materials/layers.wgsl", foliage: "../../stdlib/materials/foliage_adapter.wgsl",
+schedule sample_clearing(batch_target,albedo_target,geometry_target) {
+  pass path_sample reads [FrameUniform,Exposure,ExposureCamera,Patches,Nodes,Habitat] writes [batch_target,albedo_target,geometry_target] {
+    dispatch("../../stdlib/engines/progressive.wgsl","path_sample",batch_target,transport: "trace.wgsl",bounces: "transport.wgsl",rays: "rays.wgsl",sobol: "../../stdlib/engines/sobol.wgsl",camera_state: "../../stdlib/engines/film_state.wgsl",
+      water: "../../stdlib/materials/water.wgsl",site: "site.wgsl",geometry: "geometry.wgsl",optics: "optics.wgsl",botany: "../../stdlib/materials/botanical_maps.wgsl",layers: "../../stdlib/materials/layers.wgsl", foliage: "../../stdlib/materials/foliage_adapter.wgsl",
       canopy: "../../stdlib/lighting/canopy_light_field.wgsl",color: foliage_chlorophyll_color,shade: foliage_shade,batch: 8)
   }
 }
 schedule Main {
   clearing(65536)
-  table(KeysA,row: MortonKey,capacity: 65536)
-  table(KeysB,row: MortonKey,capacity: 65536)
-  table(Nodes,row: NodeRow,capacity: 131072)
-  pass morton reads [FrameUniform,Patches] writes [KeysA] {
-    dispatch("hierarchy.wgsl","sort_tiles",512,geometry: "geometry.wgsl",output: "KeysA",input: "KeysB",run: 128)
-  }
-  pass merge_128 reads [FrameUniform,KeysA] writes [KeysB] {
-    dispatch("hierarchy.wgsl","merge_runs",512,geometry: "geometry.wgsl",output: "KeysB",input: "KeysA",run: 128)
-  }
-  pass merge_256 reads [FrameUniform,KeysB] writes [KeysA] {
-    dispatch("hierarchy.wgsl","merge_runs",512,geometry: "geometry.wgsl",output: "KeysA",input: "KeysB",run: 256)
-  }
-  pass merge_512 reads [FrameUniform,KeysA] writes [KeysB] {
-    dispatch("hierarchy.wgsl","merge_runs",512,geometry: "geometry.wgsl",output: "KeysB",input: "KeysA",run: 512)
-  }
-  pass merge_1024 reads [FrameUniform,KeysB] writes [KeysA] {
-    dispatch("hierarchy.wgsl","merge_runs",512,geometry: "geometry.wgsl",output: "KeysA",input: "KeysB",run: 1024)
-  }
-  pass merge_2048 reads [FrameUniform,KeysA] writes [KeysB] {
-    dispatch("hierarchy.wgsl","merge_runs",512,geometry: "geometry.wgsl",output: "KeysB",input: "KeysA",run: 2048)
-  }
-  pass merge_4096 reads [FrameUniform,KeysB] writes [KeysA] {
-    dispatch("hierarchy.wgsl","merge_runs",512,geometry: "geometry.wgsl",output: "KeysA",input: "KeysB",run: 4096)
-  }
-  pass merge_8192 reads [FrameUniform,KeysA] writes [KeysB] {
-    dispatch("hierarchy.wgsl","merge_runs",512,geometry: "geometry.wgsl",output: "KeysB",input: "KeysA",run: 8192)
-  }
-  pass merge_16384 reads [FrameUniform,KeysB] writes [KeysA] {
-    dispatch("hierarchy.wgsl","merge_runs",512,geometry: "geometry.wgsl",output: "KeysA",input: "KeysB",run: 16384)
-  }
-  pass merge_32768 reads [FrameUniform,KeysA] writes [KeysB] {
-    dispatch("hierarchy.wgsl","merge_runs",512,geometry: "geometry.wgsl",output: "KeysB",input: "KeysA",run: 32768)
-  }
-  pass leaf_bounds reads [FrameUniform,Patches,KeysB] writes [Nodes] {
-    dispatch("hierarchy.wgsl","bottom",512,geometry: "geometry.wgsl",output: "KeysA",input: "KeysB",run: 1)
-  }
-  pass root_bounds reads [FrameUniform,Patches] writes [Nodes] {
-    dispatch("hierarchy.wgsl","upper",1,geometry: "geometry.wgsl",output: "KeysA",input: "KeysB",run: 1)
-  }
-  studio_pathtrace_4k(sample_clearing,forest_film,5.20)
+  studio_pathtrace_4k(sample_clearing,forest_film)
 }

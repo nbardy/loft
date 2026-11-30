@@ -83,3 +83,17 @@ fn frond_surface(uv: vec2f, variation: f32, moisture: f32) -> FrondSurface {
 fn frond_light(s: FrondSurface, n: vec3f, v: vec3f, l: vec3f, light: vec3f, sky: vec3f) -> vec3f {
     return {{SHADE}}(n, v, l, s.albedo, s.thickness, s.wetness, light, sky);
 }
+
+// n is the view-facing, perturbed anatomical normal in world space.
+fn botanical_slab(m:BotanicalMaps,n:vec3f,front:bool,v:vec3f)->SlabSurface {
+    var body=broadleaf_material();
+    body.albedo_top=m.albedo;body.albedo_bottom=m.albedo;
+    // Chlorophyll-rich lamina transmits a narrow green band, while dry
+    // tissue retains the longer wavelengths of the russet pigment.
+    let green=smoothstep(-.08,.22,(m.albedo.g-m.albedo.r)/max(m.albedo.g+m.albedo.r,.001));
+    body.trans_tint=mix(vec3f(.58,.24,.065),vec3f(.415,.66,.103),green);
+    body.translucency=.64;
+    body.roughness_top=m.roughness;body.roughness_bottom=m.roughness;
+    let axis=select(-n,n,front);
+    return thin_slab(body,axis,vec3f(0),vec3f(0),axis,front,vec3f(0,0,m.thickness*.78),0,v,vec3f(4.2,1.35,6.8));
+}

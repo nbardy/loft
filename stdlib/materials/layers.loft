@@ -43,3 +43,9 @@ pub fn slab_pdf(s: SlabSurface, view: rgb, wi: rgb) -> f =
   wgsl(s: SlabSurface, view: rgb, wi: rgb) -> f { return slab_pdf(s,view,wi); }
 pub fn sample_slab_bsdf(s: SlabSurface, view: rgb, u_lobe: f, u_dir: v2) -> SlabSample =
   wgsl(s: SlabSurface, view: rgb, u_lobe: f, u_dir: v2) -> SlabSample { return sample_slab_bsdf(s,view,u_lobe,u_dir); }
+pub fn lateral_slab(s:SlabSurface,v:rgb,l:rgb,t:f)->rgb =
+  wgsl(s:SlabSurface,v:rgb,l:rgb,t:f)->rgb {return lateral_slab(s,v,l,t);}
+pub fn sample_lateral_slab(s:SlabSurface,view:rgb,thickness:f,u_lobe:f,u_dir:v2)->SlabSample =
+  wgsl(s:SlabSurface,view:rgb,thickness:f,u_lobe:f,u_dir:v2)->SlabSample {
+    return sample_lateral_slab(s,view,thickness,u_lobe,u_dir);
+  }

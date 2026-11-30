@@ -216,3 +216,21 @@ fn strata_stack(slope:f32,cavity:f32,curvature:f32,wetness:f32,scour:f32,age:f32
     let stain=(1-cover)*saturate(wetness*(0.14+0.62*cavity)*age);
     return vec3f(1-cover-stain,stain,cover);
 }
+
+// Unit-integral lobes share the same body budget as the slab. Transmission and
+// reflection coefficients sum to at most one before directional attenuation.
+fn lateral_slab(s:SlabSurface,v:vec3f,l:vec3f,t:f32)->vec3f {
+    let thin=1-clamp(t,0,1);let mu=dot(s.n_geom,l);
+    let extent=.65*thin;
+    let pigment=mix(vec3f(1),exp(-vec3f(4.2,1.35,6.8)*t),1-smoothstep(-.06,.20,mu));
+    let g=.72;let phase=(1-g*g)/(12.56637*pow(1+g*g-2*g*dot(-l,v),1.5));
+    let rim=.55*thin*pow(1-s.n_dot_v,2);
+    let body=leaf_body_budget(leaf_fresnel(s.n_dot_v),s.coat_weight);
+    let spread=body*pigment*(s.rho_d*leaf_wrap(mu,extent)+s.tau_d*mix(leaf_wrap(-mu,extent),phase,rim));
+    return mix(slab_direct(s,v,l,vec3f(1)),spread,.42*thin);
+}
+fn sample_lateral_slab(s:SlabSurface,v:vec3f,t:f32,u:f32,xi:vec2f)->SlabSample {
+    var sample=sample_slab_bsdf(s,v,u,xi);
+    if sample.pdf>0 {sample.throughput_mul=lateral_slab(s,v,sample.wi,t)/sample.pdf;}
+    return sample;
+}

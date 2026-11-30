@@ -1,25 +1,19 @@
 use stdlib::post::display::{agx_display}
-pub fn forest_film(c: rgb) -> rgb = wgsl(c: rgb) -> rgb {
-  let y=max(1e-7,dot(c,vec3f(0.2126,0.7152,0.0722)));
-  let exposed=y*pow(clamp(y/0.23,0.005,4.0),0.42);
-  let display_y=loft_user_agx_display(vec3f(exposed)).g;
-  let chroma=(c/y-1)*display_y;
-  let hi=max(0.00001,max(chroma.r,max(chroma.g,chroma.b)));
-  let lo=max(0.00001,-min(chroma.r,min(chroma.g,chroma.b)));
-  let sat=min(1.07,min((0.98-display_y)/hi,display_y/lo));
-  let print=clamp(vec3f(display_y)+chroma*max(0.0,sat),vec3f(0.0011),vec3f(0.974));
-  // Print look: shadow chroma falls with exposure. Roll off weak colour
-  // casts in near-neutral mist while retaining transmitted leaf colour.
-  let Y=dot(print,vec3f(0.2126,0.7152,0.0722));
-  let residual=print-Y;
-  let strength=max(abs(residual.r),max(abs(residual.g),abs(residual.b)))/max(0.002,Y);
-  let gain=(0.57+0.88*smoothstep(0.018,0.32,Y))*(0.20+0.80*smoothstep(0.12,0.58,strength));
-  let base=clamp(vec3f(Y)+residual*gain,vec3f(0.0011),vec3f(0.974));
-  let light=dot(base,vec3f(0.2126,0.7152,0.0722));
-  let dye=base-light;
-  let density=max(abs(dye.r),max(abs(dye.g),abs(dye.b)))/(0.001+light);
-  let response=mix(0.70,1.30,smoothstep(0.008,0.29,light))*mix(0.12,1.0,smoothstep(0.045,0.47,density));
-  let stock=vec3f(light)+dye*response;
-  // Yellow dye crossover warms transmitted greens while preserving neutral whites.
-  return clamp(stock+vec3f(0.30*max(0.0,stock.g-stock.r),0,0),vec3f(0.0011),vec3f(0.974));
+pub fn forest_film(c:rgb)->rgb = wgsl(c:rgb)->rgb {
+  let light=max(vec3f(0),c)*vec3f(1.05,1.025,.98);
+  let coeff=vec3f(.2126,.7152,.0722);
+  let rgb=loft_user_agx_display(light);
+  let Y=dot(rgb,coeff);
+  // Retain pigment colour through the diffuse shoulder. Very bright emitters
+  // roll towards the AgX white point as their available display gamut narrows.
+  let ratio=light/max(dot(light,coeff),1e-6);
+  let hue=mix(rgb,ratio*Y,.36*smoothstep(.025,.22,Y)*(1-smoothstep(.45,.94,Y)));
+  let saturation=mix(.80,1.15,smoothstep(.015,.25,Y));
+  let toe=.12+.88*smoothstep(.008,.145,Y);
+  let dye=(hue-Y)*saturation;
+  let density=(max(hue.r,max(hue.g,hue.b))-min(hue.r,min(hue.g,hue.b)))/max(.001,max(hue.r,max(hue.g,hue.b)));
+  // The neutral axis keeps mist and wet stone grey through the shoulder.
+  let purity=mix(.28,1.0,smoothstep(.15,.66,density));
+  let print=vec3f(Y)+dye*purity*mix(.69,1.09,smoothstep(.004,.26,Y));
+  return clamp(print*toe*(1.0+.16*(1-Y)),vec3f(0),vec3f(1));
 }
