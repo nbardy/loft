@@ -4,6 +4,7 @@
 {{GEOMETRY}}
 {{TYPES}}
 {{SHRUBS}}
+{{RELIEF}}
 @group(1) @binding(0) var<storage,read> Roots:array<vec4f>;
 @group(1) @binding(1) var<storage,read> Habitat:array<EcoCell>;
 @group(1) @binding(2) var<storage,read> RockSites:array<u32>;
@@ -40,16 +41,26 @@ fn ground_point(xz:vec2f)->vec3f {
     let erode=(fb(xz*6.7)-.5)*.11;
     return vec3f(xz.x,terrain(xz)+erode,xz.y);
 }
-fn bole_point(id:u32,uv:vec2f)->vec3f {
-    let t=uv.y*(.22+.78*uv.y);let axis=trunk_axis(id,t);
-    let v=trunk(id,vec2f(uv.x,t));let a=TURN*uv.x;
-    let d=vec3f(cos(a),0,sin(a));let radius=stand(id).w;
-    let h=v.p.y;let ring=vec3f(d.x*11.,h*.69,d.z*11.)+vec3f(f32(id)*.43);
-    let field=grain3(ring+.91*grain3(ring*.34));
-    let fibre=grain3(ring*vec3f(2.8,1.35,2.8)+2.1);
-    let relief=.10*(field-.50)-.020*(1.-smoothstep(.012,.085,abs(fibre-.50)));
-    return axis+(v.p-axis)*mix(1.,{{FLARE}}(h-stand(id).y,uv.x,radius),.16)
-        +d*relief*min(1.,radius/.28)*(1.-.72*t);
+// xyz is the displaced position; w travels with the same vertex through both
+// integrators. Bark needs only the angle for its UV since height is metric.
+fn bole_point(id:u32,uv:vec2f)->vec4f {
+    let v=clamp(uv.y,0.,1.);let t=v*(.22+.78*v);
+    let axis=trunk_axis(id,t);let root=stand(id);
+    let a=TURN*fract(uv.x);let h=axis.y-root.y;
+    var sculpt:vec2f;
+    if cedar_species(id) {sculpt={{CEDAR_RELIEF}}(a,h,root.w,id);}
+    else {sculpt={{BROAD_RELIEF}}(a,h,root.w,id);}
+    let ring=circle(a)*(root.w*(1.-.84*t)+sculpt.x);
+    return vec4f(axis+vec3f(ring.x,0,ring.y),sculpt.y);
+}
+fn snag_point(uv:vec2f)->vec4f {
+    let chart=vec2f(fract(uv.x),clamp(uv.y,0.,1.));
+    let p=snag(chart,false).p;let a=TURN*chart.x;let root=stand(0u);
+    let relief={{CEDAR_RELIEF}}(a,p.y-root.y,root.w,0u);
+    // The torn lip inherits the outer displacement, fading into the hollow.
+    let shell=1.-smoothstep(8./12.,10./12.,chart.y);
+    let ring=circle(a)*(shell*relief.x);
+    return vec4f(p+vec3f(ring.x,0,ring.y),shell*relief.y);
 }
 fn stone_point(piece:u32,uv:vec2f)->vec3f {
     let ring=array<vec2f,17>(vec2f(0,.43),vec2f(.072,.46),vec2f(.155,.32),vec2f(.22,.239),
@@ -102,7 +113,7 @@ fn water_site(uv:vec2f)->vec3f {
     let z=mix(-19.,6.5,uv.y);let x=creek(z)+(uv.x-.5)*5.3;
     return vec3f(x,creek_wave(vec2f(x,z)).x,z);
 }
-// The 96×32 near-rock mesh carries centimetre-scale cushions. The same mesh
+// The 112 shrine-rock latitude bands resolve both walls of the cleft. This mesh
 // subsequently supplies the rooting triangles for shoots and crevice ferns.
 fn mantle_point(rock:u32,uv:vec2f)->vec3f {
     let p=rock_point(rock,uv);let center=rock_shape(rock).xyz;
@@ -113,7 +124,9 @@ fn mantle_point(rock:u32,uv:vec2f)->vec3f {
     let grain=.62*grain3(p*5.7)+.26*grain3(p*12.3+3.2)+.12*grain3(p*27.6);
     let facet=.5-abs(2.*grain-1.);
     let joint=p.y-center.y-.13+.082*(p.x-center.x)+.065*(grain3(p*3.8)-.5);
-    let cut=(1.-smoothstep(.012,.106,abs(joint)))*smoothstep(.23,.82,outward.z);
+    // Two bevels break at the bedding plane; soften their corners over 7 mm.
+    let bevel=sqrt(joint*joint+.007*.007);
+    let cut=clamp((.111-bevel)/.083,0.,1.)*smoothstep(.23,.82,outward.z);
     let shelf=select(0.,.093*face_mat(uv),rock==0u);
     let rise=.054*(facet-.25)-.123*cut+shelf+cap*(.051*(smoothstep(.24,.77,bed)-.45)+.018*(tufts-.5));
     return p+outward*rise;
@@ -127,31 +140,42 @@ fn surface_vertex(kind:u32,id:u32,cell:u32,c:vec2f,uv:vec2f)->Vertex {
         let dz=ground_point(xz+dv*24.)-ground_point(xz-dv*24.);
         return vertex(ground_point(xz),cross(dz,dx),uv,SOIL,0u);
     }
-    case 1u: {
-        let duv=vec2f(.001,0);
-        let dx=mantle_point(id,uv+duv)-mantle_point(id,uv-duv);
-        let dy=mantle_point(id,uv+duv.yx)-mantle_point(id,uv-duv.yx);
-        return vertex(mantle_point(id,uv),cross(dy,dx),uv,STONE,id);
+    case 1u,2u,3u: {
+        let rock=id+array<u32,3>(0u,1u,4u)[kind-1u];
+        // Sample a one-cell secant so the shading normal follows the resolved
+        // wall of the undercut, including where the chart reverses slope.
+        let step_uv=.5/vec2f(CHARTS[kind].yz);
+        let dx=vec2f(step_uv.x,0);let dy=vec2f(0,step_uv.y);
+        let n=cross(mantle_point(rock,uv+dy)-mantle_point(rock,uv-dy),
+                    mantle_point(rock,uv+dx)-mantle_point(rock,uv-dx));
+        return vertex(mantle_point(rock,uv),n,uv,STONE,rock);
     }
-    case 2u: {return boulder(id+8u,uv);}
-    case 3u: {
-        let v=snag(uv,uv.y>.7);let p=v.p+v.n*.019*(grain3(v.p*vec3f(34,2.7,34))-.5);
-        return Vertex(p,v.n,uv,v.tag);
+    case 4u: {return boulder(id+8u,uv);}
+    case 5u: {
+        let p=snag_point(uv);
+        let n=cross(snag_point(uv+dv).xyz-snag_point(uv-dv).xyz,
+                    snag_point(uv+du).xyz-snag_point(uv-du).xyz);
+        let inner=(cell/CHARTS[5].y)*3u>=2u*CHARTS[5].z;
+        return vertex(p.xyz,n,vec2f(uv.x,p.w),select(CEDAR,HEART,inner),0u);
     }
-    case 4u,5u: {
-        let tree=id+select(1u,9u,kind==5u);
-        return vertex(bole_point(tree,uv),cross(bole_point(tree,uv+dv)-bole_point(tree,uv-dv),
-            bole_point(tree,uv+du)-bole_point(tree,uv-du)),uv,select(BARK,CEDAR,cedar_species(tree)),tree);
+    case 6u,7u: {
+        var tree=0u;
+        if kind==6u {tree=HERO_CEDARS[id];}else{tree=MIDDLE_BOLES[id];}
+        let p=bole_point(tree,uv);
+        let n=cross(bole_point(tree,uv+dv).xyz-bole_point(tree,uv-dv).xyz,
+                    bole_point(tree,uv+du).xyz-bole_point(tree,uv-du).xyz);
+        return vertex(p.xyz,n,vec2f(uv.x,p.w),select(BARK,CEDAR,cedar_species(tree)),tree);
     }
-    case 6u: {if id<7u {return blank(uv);} return branch(id,uv);}
-    case 7u: {
+    case 8u: {return trunk(id+9u,uv);}
+    case 9u: {if id<7u {return blank(uv);} return branch(id,uv);}
+    case 10u: {
         let p=stone_point(id,uv);
         let n=cross(stone_point(id,uv+dv)-stone_point(id,uv-dv),stone_point(id,uv+du)-stone_point(id,uv-du));
         return vertex(p,n,uv,select(CARVED,BRONZE,id==7u),id);
     }
-    case 8u: {return pebble(cell,c);}
-    case 9u: {return vertex(water_site(uv),UP,uv,WATER,0u);}
-    case 10u: {
+    case 11u: {return pebble(cell,c);}
+    case 12u: {return vertex(water_site(uv),UP,uv,WATER,0u);}
+    case 13u: {
         if id>=448u {
             let p=water_site(vec2f(uv.x,(f32(id-448u)+uv.y)/176.));return vertex(vec3f(p.x,-2.,p.z),-UP,uv,WATER,1u);
         }
@@ -163,9 +187,9 @@ fn surface_vertex(kind:u32,id:u32,cell:u32,c:vec2f,uv:vec2f)->Vertex {
         }
         let p=water_site(edge);return vertex(vec3f(p.x,mix(-2.,p.y,uv.y),p.z),n,uv,WATER,1u);
     }
-    case 11u: {let p=shrub_surface(cane(id),0u,0u,uv);return vertex(p.p,p.normal,uv,BARK,id+4096u);}
-    case 12u: {return grow_vertex(65312u+cell,c);}
-    case 13u: {
+    case 14u: {let p=shrub_surface(cane(id),0u,0u,uv);return vertex(p.p,p.normal,uv,BARK,id+4096u);}
+    case 15u: {return grow_vertex(65312u+cell,c);}
+    case 16u: {
         let v=trunk(8u+id,uv);return Vertex(v.p+vec3f(-.8,0,-26.),v.n,uv,v.tag);
     }
     default: {return pendant(id,uv);}
@@ -173,7 +197,7 @@ fn surface_vertex(kind:u32,id:u32,cell:u32,c:vec2f,uv:vec2f)->Vertex {
 }
 fn bake_surface(i:u32){
     var p:Patch;
-    if i<CHARTS[15].x {
+    if i<CHARTS[18].x {
         var k=0u;while i>=CHARTS[k+1u].x {k++;}
         let grid=CHARTS[k];let cell=i-grid.x;let id=cell/(grid.y*grid.z);
         for(var j=0u;j<4u;j++){
@@ -191,7 +215,7 @@ fn instance(origin:vec3f,side:vec3f,up:vec3f,along:vec3f,scale:vec3f,proto:u32,m
     p.n[0].w=tag(m,id);p.n[1].w=f32(proto);return p;
 }
 fn fern_support(root:vec3f,rock:u32)->vec3f {
-    let grid=CHARTS[1];let first=grid.x+grid.y*grid.z*rock;var level=-100.;
+    let grid=rock_grid(rock);let first=grid.x;var level=-100.;
     for(var i=0u;i<grid.y*grid.z;i++){
         let m=Patches[first+i];
         for(var j=1u;j<=2u;j++){
@@ -317,7 +341,7 @@ fn rooted_colony(idx:u32,uv:vec2f,i:u32,lamp:bool)->Patch {
 }
 fn moss_site(i:u32)->Patch {
     if i%32u==0u {
-        let grid=CHARTS[7];let piece=array<u32,10>(1,2,3,5,9,10,11,11,12,13)[hash_u(i+27u)%10u];
+        let grid=CHARTS[10];let piece=array<u32,10>(1,2,3,5,9,10,11,11,12,13)[hash_u(i+27u)%10u];
         let index=grid.x+(piece*grid.z+hash_u(i+19u)%grid.z)*grid.y+hash_u(i+91u)%grid.y;
         return rooted_colony(index,vec2f(rnd(i+51u),rnd(i+79u)),i,true);
     }
@@ -329,9 +353,9 @@ fn moss_site(i:u32)->Patch {
     let t=(f32(sector/cols)+(f32(j/8u)+rnd(i+91u))/8.)/f32(rows);
     let edge=.12+.145*sin(TURN*u*3.+f32(rock))+.083*sin(TURN*u*7.+f32(rock));
     let chart=vec2f(fract(u),.5+asin(clamp(mix(edge,.9997,t),-.1,.9997))/PI);
-    let grid=select(CHARTS[1],CHARTS[2],rock>=8u);
+    let grid=rock_grid(rock);
     let coord=chart*vec2f(grid.yz);let cell=min(vec2u(coord),grid.yz-1u);
-    let idx=grid.x+grid.y*grid.z*select(rock,rock-8u,rock>=8u)+cell.y*grid.y+cell.x;
+    let idx=grid.x+cell.y*grid.y+cell.x;
     // The chart reserves more trials for visible rocks. Cap accepted density in m²
     // before the coverage test so collars of neighbouring tufts admit shafts of sky.
     let mesh=Patches[idx];
@@ -342,9 +366,9 @@ fn moss_site(i:u32)->Patch {
     if rnd(i+449u)>1480.*area/f32(64u*cols*rows) {var empty:Patch;return empty;}
     return rooted_colony(idx,fract(coord),i,false);
 }
-fn chart_index(grid:vec4u,organ:u32,chart:vec2f)->u32 {
+fn chart_index(grid:vec4u,chart:vec2f)->u32 {
     let cell=min(vec2u(chart*vec2f(grid.yz)),grid.yz-1u);
-    return grid.x+grid.y*grid.z*organ+cell.y*grid.y+cell.x;
+    return grid.x+cell.y*grid.y+cell.x;
 }
 fn dress(idx:u32,uv:vec2f,i:u32,proto:u32,scale:vec3f,material:u32)->Patch {
     let foot=patch_surface(idx,uv);let n=foot.n;
@@ -384,7 +408,7 @@ fn floor_site(i:u32,moss:bool)->Patch {
     let tile=(vec2f(f32(j%128u),f32(j/128u))+vec2f(rnd(i+51u),rnd(i+93u)))/vec2f(128.,f32(rows));
     let xz=mix(vec2f(-4.,-8.),vec2f(4.,4.),tile);
     let chart=(xz-vec2f(-17,-26))/vec2f(34,33);let grid=CHARTS[0];
-    let idx=chart_index(grid,0u,chart);let uv=fract(chart*vec2f(grid.yz));let foot=patch_surface(idx,uv);
+    let idx=chart_index(grid,chart);let uv=fract(chart*vec2f(grid.yz));let foot=patch_surface(idx,uv);
     let area=96./(128.*f32(rows)*max(.28,foot.n.y));
     if !moss {return litter_site(idx,uv,i,false,area);}
     var empty:Patch;let cover=soil_cover(foot.p,foot.n);
@@ -393,9 +417,9 @@ fn floor_site(i:u32,moss:bool)->Patch {
     return dress(idx,uv,i,proto,vec3f(.63+.78*rnd(i+33u)),MOSS);
 }
 fn rock_litter(i:u32)->Patch {
-    let j=i-ROCK_LITTER;let rock=j/2048u;let grid=CHARTS[1];
+    let j=i-ROCK_LITTER;let rock=j/2048u;let grid=rock_grid(rock);
     let cell=j%2048u;let chart=(vec2f(f32(cell%64u),f32(cell/64u))+vec2f(rnd(i+9u),rnd(i+27u)))/vec2f(64,32);
-    let idx=chart_index(grid,rock,chart);let m=Patches[idx];
+    let idx=chart_index(grid,chart);let m=Patches[idx];
     let area=.5*(length(cross(m.p[1].xyz-m.p[0].xyz,m.p[2].xyz-m.p[0].xyz))+
                  length(cross(m.p[2].xyz-m.p[0].xyz,m.p[3].xyz-m.p[0].xyz)));
     return litter_site(idx,fract(chart*vec2f(grid.yz)),i,true,max(1e-8,area*f32(grid.y*grid.z)/2048.));
@@ -408,13 +432,18 @@ fn face_colony(i:u32)->Patch {
     let a=TURN*rnd(i+83u);let delta=circle(a)*sqrt(rnd(i+49u));
     let chart=center+radii*delta*(.95+.13*sin(5.*a));
     let grid=CHARTS[1];let size=(.82+.70*rnd(i+71u))*(.63+.60*face_mat(chart));
-    return dress(chart_index(grid,0u,chart),fract(chart*vec2f(grid.yz)),i,24u+hash_u(i)%16u,vec3f(size),MOSS);
+    return dress(chart_index(grid,chart),fract(chart*vec2f(grid.yz)),i,24u+hash_u(i)%16u,vec3f(size),MOSS);
 }
 fn timber_site(i:u32)->Patch {
-    let j=i-TIMBER;let snag_site=j<1024u;let grid=select(CHARTS[4],CHARTS[3],snag_site);
-    let tree=select((j/256u)%8u,0u,snag_site);
+    let j=i-TIMBER;let snag_site=j<1024u;var grid=CHARTS[5];
+    if !snag_site {
+        // Uniformly visit the same eight trees irrespective of their chart sizes.
+        let slot=(j/256u)%8u;
+        if slot<2u {grid=organ_grid(CHARTS[6],slot);}
+        else {grid=organ_grid(CHARTS[7],slot-2u);}
+    }
     let chart=vec2f(rnd(i+19u),rnd(i+37u)*select(.51,.667,snag_site));
-    let idx=chart_index(grid,tree,chart);let uv=fract(chart*vec2f(grid.yz));let foot=patch_surface(idx,uv);
+    let idx=chart_index(grid,chart);let uv=fract(chart*vec2f(grid.yz));let foot=patch_surface(idx,uv);
     var empty:Patch;if mat_id(foot.tag)!=CEDAR || abs(foot.n.y)>.72 {return empty;}
     let size=.44+1.06*rnd(i+7u);
     if rnd(i+79u)<.64 {
@@ -431,19 +460,19 @@ fn wake_site(i:u32)->Patch {
     let water_y=creek_wave(r.xz).x;
     if abs(r.y-water_y)>.90*r.w {return empty;}
     let u=(f32(j%48u)+rnd(i+19u))/48.;
-    let grid=select(CHARTS[1],CHARTS[2],rock>=8u);let organ=select(rock,rock-8u,rock>=8u);
+    let grid=rock_grid(rock);
     var lo=.001;var hi=.999;var foot:Vertex;
     for(var k=0u;k<8u;k++){
         let t=(lo+hi)*.5;let chart=vec2f(u,t);
-        foot=patch_surface(chart_index(grid,organ,chart),fract(chart*vec2f(grid.yz)));
+        foot=patch_surface(chart_index(grid,chart),fract(chart*vec2f(grid.yz)));
         if foot.p.y<creek_wave(foot.p.xz).x {lo=t;}else{hi=t;}
     }
     if abs(foot.p.y-creek_wave(foot.p.xz).x)>.025 {return empty;}
     let outward=normalize(foot.p.xz-r.xz);
     let xz=foot.p.xz+outward*(.007+.062*rnd(i+31u));
-    let water=CHARTS[9];let chart=bed_chart(xz);
+    let water=CHARTS[12];let chart=bed_chart(xz);
     if any(chart<=vec2f(0)) || any(chart>=vec2f(1)) {return empty;}
-    return dress(chart_index(water,0u,chart),fract(chart*vec2f(water.yz)),i,BUBBLES,vec3f(.56+.89*rnd(i+63u)),TURF);
+    return dress(chart_index(water,chart),fract(chart*vec2f(water.yz)),i,BUBBLES,vec3f(.56+.89*rnd(i+63u)),TURF);
 }
 fn bake_plant(i:u32){
     var p:Patch;

@@ -37,7 +37,7 @@ def comparison(hero, crop, reference):
     header = ImageFont.load_default(size=32)
     label = ImageFont.load_default(size=22)
     columns = [
-        ("Pure-Math Loft v5.2  /  Apple M4 Metal", hero, crop),
+        ("Pure-Math Loft v5.3  /  Apple M4 Metal", hero, crop),
         ("Blender Cycles  /  CPU", read_rgb(reference / "bespoke_hero.webp", HERO_SIZE),
          read_rgb(reference / "bespoke_crop_1x1.webp", crop.size)),
     ]
@@ -47,6 +47,24 @@ def comparison(hero, crop, reference):
         sheet.paste(wide.resize((width, 675), Image.Resampling.LANCZOS), (x, 64))
         draw.text((x, 753), "Native detail   1200 x 1200", font=label, fill=(214, 218, 209))
         sheet.paste(detail, (x, 798))
+    return sheet
+
+
+def trunk_comparison(crop, reference_crop):
+    # Both inputs are the native crop at (1008, 129). Preserve pixel scale.
+    panels = [("Behind the lantern", (180, 0, 500, 580)),
+              ("Right foreground", (880, 185, 1200, 765))]
+    sheet = Image.new("RGB", (664, 1274), (22, 25, 23))
+    draw = ImageDraw.Draw(sheet)
+    font = ImageFont.load_default(size=21)
+    for column, (engine, image) in enumerate([("Pure-Math Loft v5.3", crop),
+                                              ("Blender Cycles", reference_crop)]):
+        x = 8 + column * 328
+        draw.text((x, 8), engine, font=font, fill="white")
+        for row, (label, box) in enumerate(panels):
+            y = 39 + row * 614
+            draw.text((x, y), label, font=font, fill=(202, 207, 198))
+            sheet.paste(image.crop(box), (x, y + 27))
     return sheet
 
 
@@ -69,7 +87,7 @@ def boulder_comparison(hero, reference, upload):
             resample=Image.Resampling.BICUBIC)
     sheet = Image.new("RGB", (2*size[0], size[1]+42), (22,25,23))
     draw = ImageDraw.Draw(sheet)
-    for i, (name, frame) in enumerate((("Pure-Math Loft v5.2", hero.crop(BOULDER_BOX)),
+    for i, (name, frame) in enumerate((("Pure-Math Loft v5.3", hero.crop(BOULDER_BOX)),
                                         ("Blender Cycles", detail))):
         draw.text((i*size[0]+12, 9), name, font=ImageFont.load_default(size=20), fill="white")
         sheet.paste(frame, (i*size[0], 42))
@@ -89,11 +107,13 @@ def main():
     crop = hero.crop(CROP_BOX)
     game = read_rgb(args.capture / "realtime.png", (1280, 720))
     for name, frame in [
-        ("north_shore_v52_hero", hero),
-        ("north_shore_v52_crop_1x1", crop),
-        ("north_shore_v52_realtime", game),
-        ("north_shore_v52_boulder_zoom", boulder_comparison(hero, args.cycles, args.boulder_reference)),
-        ("v52_vs_cycles_compare", comparison(hero, crop, args.cycles)),
+        ("north_shore_v53_hero", hero),
+        ("north_shore_v53_crop_1x1", crop),
+        ("north_shore_v53_realtime", game),
+        ("north_shore_v53_trunk_zoom", trunk_comparison(crop,
+            read_rgb(args.cycles / "bespoke_crop_1x1.webp", crop.size))),
+        ("north_shore_v53_boulder_zoom", boulder_comparison(hero, args.cycles, args.boulder_reference)),
+        ("v53_vs_cycles_compare", comparison(hero, crop, args.cycles)),
     ]:
         write_webp(args.capture / f"{name}.webp", frame)
 

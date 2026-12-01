@@ -8,10 +8,12 @@
 struct V { @builtin(position) clip:vec4f,@location(0) n:vec3f,@location(1) uv:vec2f,
     @location(2) @interpolate(flat) id:u32,@location(3) @interpolate(flat) m:u32,
     @location(4) p:vec3f,@location(5) light:vec3f,@location(6) @interpolate(flat) tile:u32 }
-const LODS=array<vec2u,15>(vec2u(2),vec2u(2),vec2u(1,2),vec2u(2),vec2u(4,2),vec2u(2,3),
-    vec2u(4,1),vec2u(2),vec2u(1),vec2u(2),vec2u(1),vec2u(1),vec2u(1),vec2u(2),vec2u(1));
-// The submerged cobble chart is sampled by refracted_bed. Its primary raster span is empty.
-const OFFSETS=array<u32,16>(0u,3072u,9216u,15872u,16640u,25856u,30032u,36752u,44432u,44432u,46544u,47168u,48704u,48864u,50592u,50862u);
+const LODS=array<vec2u,18>(
+    vec2u(2,2),vec2u(2,4),vec2u(2,2),vec2u(2,2),vec2u(1,2),vec2u(2,2),
+    vec2u(2,4),vec2u(2,2),vec2u(2,2),vec2u(4,1),vec2u(2,2),vec2u(1,1),
+    vec2u(2,2),vec2u(1,1),vec2u(1,1),vec2u(1,1),vec2u(2,2),vec2u(1,1));
+// Prefix sums of the strided charts. Submerged cobbles have no primary raster span.
+const OFFSETS=array<u32,19>(0u,3072u,4416u,6720u,7872u,14528u,17984u,26176u,28864u,31648u,38368u,46048u,46048u,48160u,48784u,50320u,50480u,52208u,52478u);
 const NEAR_FERNS=84u;
 const SPRAY_CARDS=SPRIGS-NEAR_FERNS;
 const FERN_LOD_QUADS=240u; // 24 rachis quads + 36 cambered pinnae × two wings × three bands
@@ -19,7 +21,7 @@ fn mesh_vertex(index:u32,j:u32)->V {
     var i=index;
     let c=array<vec2u,4>(vec2u(0),vec2u(1,0),vec2u(1),vec2u(0,1))[j];
     var id=0u;var n=UP;var p=vec3f(0);var uv=vec2f(c);var m=0u;var light=vec3f(1);var tile=EMPTY;
-    if i<OFFSETS[15] {
+    if i<OFFSETS[18] {
         var k=0u;while i>=OFFSETS[k+1u] {k++;}
         let grid=CHARTS[k];let stride=LODS[k];let size=grid.yz/stride;
         let local=i-OFFSETS[k];let id0=grid.x+grid.y*grid.z*(local/(size.x*size.y));
@@ -27,7 +29,7 @@ fn mesh_vertex(index:u32,j:u32)->V {
         id=id0+cell.x+grid.y*cell.y;let mesh=Patches[id];m=mat_id(mesh.n[0].w);
         p=mesh.p[j].xyz;n=mesh.n[j].xyz;uv=unpack_uv(mesh.p[j].w);light=Visibility[id][j].xyz;
     }else{
-        i-=OFFSETS[15];
+        i-=OFFSETS[18];
         var slot=0u;var local_corner=j;var billboard=false;
         if i<SPRAY_CARDS {
             var plant=i;
@@ -109,7 +111,7 @@ fn normal_unpack(oct:u32)->vec3f {
 {{BAKE}}
 @vertex fn photograph(@builtin(vertex_index) vi:u32)->V {
     let index=vi/6u;let j=array<u32,6>(0,1,2,0,2,3)[vi%6u];
-    if index>=OFFSETS[15] && index<OFFSETS[15]+SPRAY_CARDS {return mesh_vertex(index,j);}
+    if index>=OFFSETS[18] && index<OFFSETS[18]+SPRAY_CARDS {return mesh_vertex(index,j);}
     let v=RasterVertices[4u*index+j];
     if v.material==0u {return V(vec4f(3,3,1,1),UP,vec2f(0),0u,0u,vec3f(0),vec3f(0),EMPTY);}
     return V(frame.view_proj*vec4f(v.p,1),normal_unpack(v.oct),unpack2x16unorm(v.uv),v.id,v.material,

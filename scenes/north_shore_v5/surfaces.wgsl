@@ -108,6 +108,27 @@ fn box_map(tile:u32,p:vec3f,n:vec3f,v:vec3f,fp:f32)->MaterialMap {
     return MaterialMap(mix(first.color,second.color,w),mix(first.tilt,second.tilt,w),
         mix(first.width4,second.width4,w),mix(first.sky,second.sky,w));
 }
+// A cut through granite exposes a volume. Sample the broken mineral grains in
+// metres on the actual hit point, even if the interpolated normal faces the sky.
+fn cleft_granite(p:vec3f,fp:f32)->MaterialMap {
+    let q=p/.0063;
+    let cell=vec3i(floor(q));let f=fract(q);
+    var nearest=4.;var second=4.;var mineral=.5;var facet=vec3f(0);
+    for(var z=-1;z<=1;z++){for(var y=-1;y<=1;y++){for(var x=-1;x<=1;x++){
+        let off=vec3i(x,y,z);let k=cell+off;
+        let d=vec3f(off)+.19+.62*vec3f(lattice(k),lattice(k+17),lattice(k-29))-f;
+        let dist=dot(d,d);
+        if dist<nearest {
+            second=nearest;nearest=dist;mineral=lattice(k+41);facet=d;
+        }else{second=min(second,dist);}
+    }}}
+    let weight=1.-smoothstep(.002,.013,fp);
+    let mica=1.-smoothstep(.12,.38,mineral);
+    let joint=1.-smoothstep(.01,.13,second-nearest);
+    let crystal=mix(vec3f(.102,.116,.120),vec3f(.237,.241,.226),mineral);
+    let pigment=crystal*(1.-.53*mica)*(1.-.17*joint);
+    return MaterialMap(mix(vec3f(.157,.167,.164),pigment,weight),weight*.28*facet,.18,.90);
+}
 // At a silhouette a resolved microfacet can turn away from the viewer.
 // Keep it on the visible side of the tangent plane; flipping the entire
 // perturbed normal would send lighting and secondary rays into solid rock.
@@ -175,9 +196,9 @@ fn shade_material(id:u32,m:u32,p:vec3f,n0:vec3f,uv:vec2f,v:vec3f,fp:f32)->Surfac
     if m==BARK || m==CEDAR || m==HEART {
         var axis=UP;var across=safeunit(cross(n0,axis));var height=p.y;
         var circumference=TURN*stand_seed(organ).w;
-        if id>=CHARTS[6].x && id<CHARTS[7].x {
+        if id>=CHARTS[9].x && id<CHARTS[10].x {
             // Measure the section and stem axis from this branch's welded rings.
-            let grid=CHARTS[6];let first=grid.x+((id-grid.x)/(grid.y*grid.z))*(grid.y*grid.z);
+            let grid=CHARTS[9];let first=grid.x+((id-grid.x)/(grid.y*grid.z))*(grid.y*grid.z);
             let root=Patches[first];let crown=Patches[first+(grid.z-1u)*grid.y];
             let a=.5*(root.p[0].xyz+Patches[first+grid.y/2u].p[0].xyz);
             let b=.5*(crown.p[3].xyz+Patches[first+(grid.z-1u)*grid.y+grid.y/2u].p[3].xyz);
@@ -185,6 +206,9 @@ fn shade_material(id:u32,m:u32,p:vec3f,n0:vec3f,uv:vec2f,v:vec3f,fp:f32)->Surfac
             circumference=TURN*distance(a,root.p[0].xyz);
         }
         if organ>=4096u {circumference=.048;}
+        let sculpted=id>=CHARTS[5].x && id<CHARTS[8].x;
+        // Close a whole number of 256 mm fibre tiles around the welded seam.
+        if sculpted {circumference=.256*max(1.,round(circumference/.256));}
         let strip=grain3(p*vec3f(15,.92,15));
         let chart=vec2f(uv.x*circumference+.011*(strip-.5),height)+.256*vec2f(rnd(organ),rnd(organ+42u));
         let f=chart_map(0u,chart,across,axis,n,v,fp);
@@ -194,6 +218,12 @@ fn shade_material(id:u32,m:u32,p:vec3f,n0:vec3f,uv:vec2f,v:vec3f,fp:f32)->Surfac
         let ridge=smoothstep(.42,.80,.65*strip+.35*f.sky);
         let silver=vec3f(.28,.216,.157)*(.66+.44*f.sky);
         col=mix(col*(.69+.31*f.sky),silver,.67*ridge);
+        if sculpted && m!=HEART {
+            let fissure=uv.y; // Barycentric cavity of the actual displaced vertices.
+            let outer=mix(col,vec3f(.235,.196,.159)*(.72+.45*f.sky),.43*(1.-fissure));
+            let cinnamon=mix(vec3f(.065,.030,.016),vec3f(.123,.061,.031),f.sky);
+            col=mix(outer,cinnamon,.76*fissure)*mix(1.,.79,fissure);
+        }
         if m==HEART {col*=vec3f(1.31,.87,.68);}
         col=mix(col,vec3f(.028,.054,.010)*(.62+.70*strip),moss*.86);
         let bn=relief_normal(n0,.76*f.tilt,v);
@@ -209,7 +239,19 @@ fn shade_material(id:u32,m:u32,p:vec3f,n0:vec3f,uv:vec2f,v:vec3f,fp:f32)->Surfac
     }
     var col=vec3f(0);var grad=vec3f(0);var width4=0.;
     if cover<1. {
-        let base=box_map(select(1u,3u,soil),coord,n0,v,fp);
+        var base:MaterialMap;
+        var cleft=0.;
+        if organ==0u && m==STONE {
+            let center=rock_shape(0u).xyz;
+            let joint=p.y-center.y-.13+.082*(p.x-center.x);
+            cleft=(1.-smoothstep(.14,.25,abs(joint)))*smoothstep(.30,.59,p.z-center.z);
+        }
+        if cleft<1. {base=box_map(select(1u,3u,soil),coord,n0,v,fp);}
+        if cleft>0. {
+            let chip=cleft_granite(p,fp);
+            base=MaterialMap(mix(base.color,chip.color,cleft),mix(base.tilt,chip.tilt,cleft),
+                mix(base.width4,chip.width4,cleft),mix(base.sky,chip.sky,cleft));
+        }
         col=base.color*(.81+.42*broad)*mix(.53,1.,base.sky);
         if !soil {
             let cool=vec3f(.212,.235,.24)*(.65+.60*broad);

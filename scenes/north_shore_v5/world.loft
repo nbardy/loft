@@ -1,5 +1,5 @@
 use stdlib::ecology::surface_fields::{surface_fields}
-use stdlib::botany::pipe_model::{buttress_flare}
+use stdlib::botany::trunk_relief::{cedar_fluted_bark_displacement,deciduous_bark_relief}
 use stdlib::botany::cambered_leaves::{cambered_leaf}
 use stdlib::botany::forest_litter::{open_air_moss_tuft,fallen_twig_needle,wood_sorrel_leaflet,peeling_bark_ribbon,shed_cedar_fan}
 use stdlib::textures::micro_craft::{shredded_cedar_bark}
@@ -74,10 +74,10 @@ pub schedule creek_forest(capacity) {
       litter: "../../stdlib/botany/forest_litter.wgsl",tuft: open_air_moss_tuft,woody: fallen_twig_needle,sorrel: wood_sorrel_leaflet,bark_strip: peeling_bark_ribbon,shed: shed_cedar_fan)
   }
   pass stone_and_timber reads [FrameUniform,Roots,Habitat] writes [Patches] {
-    dispatch("geometry.wgsl","populate",256, site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",colonies: "colonies.wgsl",growth: "../north_shore_showcase/grow.wgsl",flare: buttress_flare,shrubs: "../../stdlib/botany/understory_shrubs.wgsl")
+    dispatch("geometry.wgsl","populate",256, site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",colonies: "colonies.wgsl",growth: "../north_shore_showcase/grow.wgsl",relief: "../../stdlib/botany/trunk_relief.wgsl",cedar_relief: cedar_fluted_bark_displacement,broad_relief: deciduous_bark_relief,shrubs: "../../stdlib/botany/understory_shrubs.wgsl")
   }
   pass attach_plants reads [FrameUniform,Roots,RockSites,Habitat] writes [Patches] {
-    dispatch("geometry.wgsl","plants",256, site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",colonies: "colonies.wgsl",growth: "../north_shore_showcase/grow.wgsl",flare: buttress_flare,shrubs: "../../stdlib/botany/understory_shrubs.wgsl")
+    dispatch("geometry.wgsl","plants",256, site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",colonies: "colonies.wgsl",growth: "../north_shore_showcase/grow.wgsl",relief: "../../stdlib/botany/trunk_relief.wgsl",cedar_relief: cedar_fluted_bark_displacement,broad_relief: deciduous_bark_relief,shrubs: "../../stdlib/botany/understory_shrubs.wgsl")
   }
   pass centroids reads [FrameUniform,Patches,TlasReady] writes [Nodes,TlasKeys] {
     dispatch("hierarchy.wgsl","centroids",8192, geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl")
