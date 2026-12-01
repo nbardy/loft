@@ -1,0 +1,18 @@
+# A parent-before-child scaffold in metres. Root zero is its own parent.
+# topology = (parent index, state, terminal pipe radius, reserved).
+# States: 0 unused/shed, 1 living bud, 2 persistent axis, 3 dead stub.
+pub struct GrowthNode { site_light: v4, topology: v4 }
+pub struct AttractionPoint { site_light: v4 }
+
+# Fill SeedNodes and Attractors before this pass. Their w is local sky openness
+# [0,1]. Each round claims markers within influence, consumes them within kill,
+# and appends at most one child per owner. Stable index order breaks ties.
+# A full output stops admitting buds. One workgroup owns one tree and uses
+# 4 * marker_count + 260 bytes of shared memory. Match the input marker count.
+pub schedule colonize(capacity, marker_count, rounds, step, influence, kill, photo, droop, shade) {
+  table(TreeNodes, row: GrowthNode, capacity: capacity)
+  pass grow_crown reads [FrameUniform,SeedNodes,Attractors] writes [TreeNodes] {
+    dispatch("colonization.wgsl","grow_crown",1, markers: marker_count, rounds: rounds,
+      step: step, influence: influence, kill: kill, photo: photo, droop: droop, shade: shade)
+  }
+}

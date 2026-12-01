@@ -1,0 +1,12 @@
+# Sample a caller's area-preserving surface chart with sprig_sample. Supply
+# its point, outward unit normal, moisture [0,1] and size in scene units.
+# 24 vertices per site (triangle list). The four forms share one draw budget.
+pub struct SprigPoint { p:rgb, normal:rgb, tip:f, form:u }
+pub fn sprig_sample(id:u, count:u, seed:u)->v2 =
+  wgsl(id:u,count:u,seed:u)->v2 {return sprig_sample(id,count,seed);}
+# Include micro_sprigs.wgsl in the consuming template. Form 0 is leafy moss,
+# 1 is a curved sporophyte, 2 is peat and 3 is a fallen needle.
+pub fn micro_sprig(p:rgb, n:rgb, moisture:f, size:f, seed:u, vertex:u)->SprigPoint =
+  wgsl(p:rgb,n:rgb,moisture:f,size:f,seed:u,vertex:u)->SprigPoint {
+    return micro_sprig(p,n,moisture,size,seed,vertex);
+  }

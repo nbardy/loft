@@ -1,0 +1,10 @@
+# root, heading (length in metres), transverse unit vector, peak arch,
+# half span, age [0,1]. All measurements are in the caller's space.
+pub struct Frond { root:rgb, arch:f, heading:rgb, width:f, side:rgb, age:f }
+pub struct FrondPoint { p:rgb, normal:rgb, n_macro:rgb, uv:v2 }
+# Part zero is the rachis. Parts 1..2*pairs are alternating pinnae/sprays.
+# uv.x crosses the card, uv.y runs from base to tip. Include frond_cards.wgsl.
+pub fn frond_card(f:Frond, part:u, pairs:u, cedar:bool, uv:v2, shell:rgb, transfer:f)->FrondPoint =
+  wgsl(f:Frond, part:u, pairs:u, cedar:bool, uv:v2, shell:rgb, transfer:f)->FrondPoint {
+    return frond_card(f,part,pairs,cedar,uv,shell,transfer);
+  }
