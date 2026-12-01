@@ -126,18 +126,23 @@ fn lava_radiance(k:f32)->vec3f {
     let i=u32(t);
     return mix(LavaSpectrum[i].xyz,LavaSpectrum[min(i+1u,255u)].xyz,fract(t));
 }
-// Reversible shear in material coordinates. Periodic longitudinal travel keeps
-// the banks stationary; the centre advances at 12 mm/s on a four-metre tile.
+// Backtrace in channel coordinates. The core translates at 12 mm/s; two
+// localized curling motions shear the advancing skin while the banks rest.
 fn lava_uv(p:vec2f,time:f32)->vec2f {
-    let across=abs(fract(p.x)-.5);
-    return p-vec2f(0,.003*time*(1.-smoothstep(.10,.34,across)));
+    let channel={{CHANNEL}}(p.y);
+    let x=fract(p.x-channel.x+.5)-.5;
+    let mobile=1.-smoothstep(channel.y,channel.y+.085,abs(x));
+    var q=vec2f(x,p.y-.003*time*mobile);
+    q={{VORTEX}}(q,vec2f(.026,.43),vec2f(1.,.25),.094,.27*sin(.46*time));
+    q={{VORTEX}}(q,vec2f(-.018,.49),vec2f(1.,.5),.178,-.42*sin(.23*time));
+    return p+mobile*(vec2f(q.x-x+{{CHANNEL}}(q.y).x-channel.x,q.y-p.y));
 }
-// Chain rule for the cross-channel velocity gradient of lava_uv.
+// Transform the baked gradient by the transpose of the backtrace Jacobian.
 fn lava_advected_normal(b:vec3f,p:vec2f,time:f32)->vec3f {
-    let x=fract(p.x)-.5;
-    let t=clamp((abs(x)-.10)/.24,0.,1.);
-    let shear=.003*time*sign(x)*6.*t*(1.-t)/.24;
-    return normalize(vec3f(b.x+shear*b.y,b.z,b.y));
+    let h=.5/1024.;
+    let du=(lava_uv(p+vec2f(h,0),time)-lava_uv(p-vec2f(h,0),time))/(2.*h);
+    let dv=(lava_uv(p+vec2f(0,h),time)-lava_uv(p-vec2f(0,h),time))/(2.*h);
+    return normalize(vec3f(dot(b.xy,du),b.z,dot(b.xy,dv)));
 }
 fn lava_basalt(n:vec3f,v:vec3f,l:vec3f,rough:f32,pit:f32)->vec3f {
     let nl=max(.0001,dot(n,l));
@@ -202,4 +207,21 @@ fn scatter_heat(@builtin(global_invocation_id) gid:vec3u,@builtin(workgroup_id) 
         textureStore({{BOUNCE_OUT}},p,scatter_at(p));
     }}
     if lane==0u {LavaBounceReady[slot]=1u;}
+}
+
+// Rough dielectric sky reflection. Integrate an overcast upper hemisphere
+// and two elongated breaks in its cloud deck, broadened by the lobe variance.
+fn lava_glass(n:vec3f,v:vec3f,rough:f32,visibility:f32)->vec3f {
+    let r=reflect(-v,n);
+    let alpha=rough*rough;
+    let elevation=smoothstep(-.10,.23+alpha,r.y);
+    let horizon=exp(-4.*abs(r.y-.17));
+    let band=r.y-.36-.23*r.x+.12*r.z;
+    let width=.063+.72*alpha;
+    let window=.063/width*exp(-.5*band*band/(width*width));
+    let seam=exp(-abs(r.y-.63+.32*r.z)/(.024+.5*alpha))*.024/(.024+.5*alpha);
+    let sky=elevation*(vec3f(.14,.24,.43)+horizon*vec3f(.9,1.2,1.7)
+                      +window*vec3f(3.4,4.2,5.)+seam*vec3f(1.7,2.2,2.7));
+    let f=.048+.952*pow(1.-clamp(dot(n,v),0.,1.),5.);
+    return sky*f*visibility/(1.+4.*alpha);
 }

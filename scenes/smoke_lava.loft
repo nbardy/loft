@@ -1,14 +1,46 @@
-use stdlib::textures::lava_crust::{bake_lava_crust,LavaRelief,LavaNormal}
-use stdlib::domains::lava_magma::{bake_lava_transport,LavaBounce,lava_radiance,lava_uv,lava_basalt}
-use stdlib::render::bloom_kawase::{bloom_kawase}
+use stdlib::textures::lava_crust::{bake_lava_crust,LavaRelief,LavaNormal,lava_channel,lava_vortex}
+use stdlib::domains::lava_magma::{bake_lava_transport,LavaBounce,lava_radiance,lava_uv,lava_basalt,lava_glass}
+use stdlib::ref::filament_brdf::{fil_agx}
+
+# --live close_up=1 selects the macro camera on the same flow.
+param close_up: f = 0.0 in 0.0..1.0
+fn shot_focus() -> rgb { mix([2.06,0.105,1.95],[2.11,0.10,1.43],close_up) }
+fn shot_eye() -> rgb { shot_focus()+mix([1.95,2.6,-2.9],[1.52,2.02,-0.76],close_up) }
+target FlowSurface: rgba16f view
+target Steam: rgba16f view * 0.5
+target GlowHalf: rgba16f view * 0.5
+target GlowQuarter: rgba16f view * 0.25
+target GlowUp: rgba16f view * 0.5
 
 schedule Main {
   bake_lava_crust()
   bake_lava_transport()
-  pass night_flow reads [FrameUniform,LavaRelief,LavaNormal,LavaSpectrum,LavaBounce] writes [ColorHdr,DepthBuf] {
-    draw("smoke_lava.wgsl","terrain","night_flow",vertices: 276480,cull: none,
+  pass night_flow reads [FrameUniform,LavaRelief,LavaNormal,LavaSpectrum,LavaBounce] writes [FlowSurface,DepthBuf] {
+    draw("smoke_lava.wgsl","terrain","night_flow",vertices: 312480,cull: none,
       transport: "../stdlib/domains/lava_magma.wgsl",bounce_out: "unused_bounce",materialx: "../stdlib/ref/openpbr_mx.wgsl",
-      access: "read",store: "",radiator: lava_radiance,advect: lava_uv,basalt: lava_basalt)
+      access: "read",store: "",radiator: lava_radiance,advect: lava_uv,basalt: lava_basalt,glass: lava_glass,
+      channel: lava_channel,vortex: lava_vortex,focus: shot_focus,eye_at: shot_eye)
   }
-  bloom_kawase(0.095)
+  pass steam_column reads [FrameUniform,FlowSurface,LavaRelief] writes [Steam] {
+    draw("smoke_lava_air.wgsl","screen","steam",vertices: 3,cull: none,focus: shot_focus,eye_at: shot_eye)
+  }
+  pass gas_over_flow reads [FlowSurface,Steam] writes [ColorHdr] {
+    draw("smoke_lava_air.wgsl","screen","composite",vertices: 3,cull: none,focus: shot_focus,eye_at: shot_eye)
+  }
+  pass scatter_half reads [ColorHdr] writes [GlowHalf] {
+    draw("../stdlib/render/bloom_kawase.wgsl","screen","downsample",vertices: 3,cull: none,
+      source: "hdr_tex",detail: "unused",karis: 1,scatter: 0.05)
+  }
+  pass scatter_quarter reads [GlowHalf] writes [GlowQuarter] {
+    draw("../stdlib/render/bloom_kawase.wgsl","screen","downsample",vertices: 3,cull: none,
+      source: "GlowHalf",detail: "unused",karis: 0,scatter: 0.05)
+  }
+  pass scatter_up reads [GlowQuarter,GlowHalf] writes [GlowUp] {
+    draw("../stdlib/render/bloom_kawase.wgsl","screen","upsample",vertices: 3,cull: none,
+      source: "GlowQuarter",detail: "GlowHalf",karis: 0,scatter: 0.05)
+  }
+  pass agx_present reads [ColorHdr,GlowUp] writes [Swapchain] {
+    draw("smoke_lava_display.wgsl","screen","present",vertices: 3,cull: none,
+      filament: "../stdlib/ref/filament_brdf.wgsl",display: fil_agx)
+  }
 }
