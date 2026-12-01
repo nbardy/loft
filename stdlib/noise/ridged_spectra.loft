@@ -1,0 +1,11 @@
+# Include value3, grad_deriv and ridged_spectra. Footprint is lattice units/pixel at the base octave.
+# micro_grit returns (pink, white) signed bands. For ridged_mf start with (6, 0.85, 2, 1) and a measured footprint.
+
+pub fn bandlimit_weight(frequency: f, footprint: f) -> f =
+  wgsl(frequency: f, footprint: f) -> f { return bandlimit_weight(frequency, footprint); }
+
+pub fn ridged_mf(p: v2, octaves: u, hurst: f, gain: f, offset: f, footprint: f) -> f =
+  wgsl(p: v2, octaves: u, hurst: f, gain: f, offset: f, footprint: f) -> f { return ridged_mf(p, octaves, hurst, gain, offset, footprint); }
+
+pub fn micro_grit(p: v2, footprint: f) -> v2 =
+  wgsl(p: v2, footprint: f) -> v2 { return micro_grit(p, footprint); }

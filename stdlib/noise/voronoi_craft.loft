@@ -1,0 +1,11 @@
+# Include value3 and voronoi_craft. Distances are in lattice units. u and v are in [0,1].
+# voronoi_smooth is a soft minimum of site distances (try sharpness 8); it can be negative.
+
+pub fn voronoi_edge(p: v2) -> f =
+  wgsl(p: v2) -> f { return voronoi_edge(p); }
+
+pub fn voronoi_smooth(p: v2, sharpness: f) -> f =
+  wgsl(p: v2, sharpness: f) -> f { return voronoi_smooth(p, sharpness); }
+
+pub fn voronoise(p: v2, u: f, v: f) -> f =
+  wgsl(p: v2, u: f, v: f) -> f { return voronoise(p, u, v); }

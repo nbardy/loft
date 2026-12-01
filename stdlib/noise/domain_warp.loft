@@ -1,0 +1,5 @@
+# Include value3, grad_deriv and domain_warp. The signed intermediate vectors are reusable material coordinates.
+pub struct NoiseWarp { value: f, q: v2, r: v2 }
+
+pub fn domain_warp2(p: v2, strength: f) -> NoiseWarp =
+  wgsl(p: v2, strength: f) -> NoiseWarp { return domain_warp2(p, strength); }
