@@ -265,7 +265,7 @@ fn leaf_contour(uv:vec2f)->vec3f {
     let tooth=bm_c(.962)+.038*bm_cos(100.531*v);
     return bm_mul(width,tooth)-u;
 }
-fn leaf_analytical_maps_filtered(uv:vec2f,age:f32,side:bool,cycles:f32)->BotanicalMaps {
+fn leaf_vein_maps(uv:vec2f,age:f32,side:bool,cycles:f32,vein_width:f32)->BotanicalMaps {
     let u=bm_abs(vec3f(uv.x,1,0));let v=vec3f(uv.y,0,1);
     let edge=leaf_contour(uv);
     let taper=bm_c(.049)-.032*v;
@@ -274,7 +274,7 @@ fn leaf_analytical_maps_filtered(uv:vec2f,age:f32,side:bool,cycles:f32)->Botanic
     let rib_phase=9*v-2.46*u-.77*bm_mul(u,u);
     let d1=bm_fold(rib_phase);
     let fade=smoothstep(.24,.95,cycles);
-    let band=mix(bm_c(1)-bm_smooth(.018,.115,d1),bm_c(.133),fade);
+    let band=mix(bm_c(1)-bm_smooth(.018*vein_width,.115*vein_width,d1),bm_c(.133*vein_width),fade);
     let rib=bm_mul(bm_c(1)-mid,band);
     // Diagonal vascular anastomoses intersect the pinnate hierarchy.
     let a=bm_fold(22*u+3*bm_sin(6.283185*rib_phase)*.12);
@@ -290,6 +290,9 @@ fn leaf_analytical_maps_filtered(uv:vec2f,age:f32,side:bool,cycles:f32)->Botanic
     let pigment=mix(green,russet,senesce)*(1-.32*rib.x-.37*mid.x);
     let rough=mix(select(.72,.24,side),select(.85,.34,side),clamp(.6*cells.x+.4*age,0,1));
     return BotanicalMaps(pigment,bm_normal(relief),rough,clamp(t,0,1),1-.22*mid.x-.13*rib.x);
+}
+fn leaf_analytical_maps_filtered(uv:vec2f,age:f32,side:bool,cycles:f32)->BotanicalMaps {
+    return leaf_vein_maps(uv,age,side,cycles,1.);
 }
 fn leaf_analytical_maps(uv:vec2f,age:f32,side:bool)->BotanicalMaps {
     return leaf_analytical_maps_filtered(uv,age,side,0.0);
@@ -384,6 +387,27 @@ fn cedar_bark_analytical_maps(uv:vec2f,y:f32,moisture:f32)->BotanicalMaps {
     let surface=mix(wood,vec3f(.202,.097,.047),.48*fresh)*(1-.38*wet);
     return BotanicalMaps(mix(surface,vec3f(.044,.075,.021),climb),bm_normal(h),
       .84-.33*wet+.04*fibre.x,.83+.15*plate.x,.42+.58*plate.x);
+}
+
+fn fern_pinna_chart(uv:vec2f)->vec2f {
+    let x=2*uv.x-1;let t=uv.y;
+    let envelope=pow(max(.0001,sin(3.14159265*t)),.72)*(1.14-.29*t);
+    let w=abs(x)/max(.035,envelope);
+    let phase=t*16-.93*w-.11*w*w+select(.04,.48,x>0);
+    return vec2f((fract(phase)-.5)*2.72,w);
+}
+// A flattened Thuja fan has secondary branchlets bearing decussate scale
+// leaves. Each bifurcating rank tapers into individual sprays at its margin.
+fn cedar_fan_contour(uv:vec2f,seed:f32)->f32 {
+    let t=uv.y;let x=2*uv.x-1;let ax=abs(x);let phase=fract(seed*.618034);
+    let width=(.79+.09*sin(11*t+phase*6))*pow(max(.0001,sin(3.14159*t)),.55);
+    let reach=ax/max(width,.014);
+    let rank=6*t-1.49*reach+.24*reach*reach+select(phase*.25,.43+phase*.25,x>0);
+    let dy=fract(rank)-.50;
+    let stem=(.080-.044*reach)-abs(dy);
+    let fork=fract(reach*6.2-.88*abs(dy)+.32*sin(rank*1.4))-.5;
+    let spurs=min(.36-.23*reach-abs(dy),.34-.28*reach-abs(fork));
+    return max(.028*(1-.66*t)-ax,min(1-reach,max(stem,spurs)));
 }
 
 // Compatibility with existing two-slot foliage fragments and typed callbacks.

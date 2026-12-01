@@ -32,11 +32,11 @@ fn trunk(id:u32,uv:vec2f)->Vertex {
     return vertex(p,vec3f(dir.x,0.05,dir.y),uv,select(BARK,CEDAR,cedar_species(id)),id);
 }
 fn snag(uv:vec2f,inner:bool)->Vertex {
-    let a=TURN*uv.x;let step=floor(uv.x*48+.5)%48;let root=stand(0u);
+    let a=TURN*uv.x;let step_value=floor(uv.x*48+.5)%48;let root=stand(0u);
     let split=floor((.52*cos(a-.6)+.24*cos(3*a+.4)+.18*sin(5*a))*5)*.16;
     // One split opens down the camera-facing grain and exposes the inner shell.
     let broken=smoothstep(.25,.90,cos(a-1.04))*(.72+.24*cos(3*a+.3));
-    let ledge=2.22+split+.09*sin(2*a)+.08*rnd(u32(step)/2u)-broken;
+    let ledge=2.22+split+.09*sin(2*a)+.08*rnd(u32(step_value)/2u)-broken;
     let row=uv.y*12;let t=min(row/8,1.0);
     let buttress=pow(1-t,5)*(.14+.41*pow(.5+.5*cos(5*a+.8),3));
     var r=.42-.065*t+buttress+.034*cos(7*a+.3*t);
@@ -81,12 +81,12 @@ fn twig(id:u32,uv:vec2f)->Vertex {
     let dir=safeunit(ax*0.48+side*0.92+vec3f(0,0.16+0.37*rnd(id+2u),0));
     let maple=branch_id/7u==4u;
     let span=select(.65+.82*rnd(id+45u),.43+.26*rnd(id+45u),maple);
-    let width=select(.16+.30*rnd(id+3u),.18+.12*rnd(id+3u),maple);
+    let width=select(.25+.35*rnd(id+3u),.18+.12*rnd(id+3u),maple);
     let across=safeunit(cross(dir,vec3f(0.12,1,0.13)));
     if branch_id<7u {return vertex(root,ax,uv,FAN,id);}
     let cedar=cedar_species(branch_id/7u);
-    let drop=select(select(.12,.24+.12*rnd(id+7u),maple),.46,cedar);
-    let tilt=select(.07,.62*(rnd(id+8u)-.5),maple);
+    let drop=select(select(.12,.24+.12*rnd(id+7u),maple),.54+.26*rnd(id+41u),cedar);
+    let tilt=select(.55*(rnd(id+35u)-.5)+.31*uv.y,.86*(rnd(id+8u)-.5),maple);
     let cross_axis=normalize(across+vec3f(0,tilt,0));
     let p=root+dir*span*uv.y+cross_axis*(2*uv.x-1)*width-vec3f(0,drop*uv.y*uv.y,0);
     return vertex(p,cross(cross_axis,dir*span-vec3f(0,2*drop*uv.y,0)),uv,select(SPRAY,FAN,cedar),id);
@@ -94,7 +94,7 @@ fn twig(id:u32,uv:vec2f)->Vertex {
 fn fern_root(id:u32)->vec4f {
     if id==4u {
         // A small colony is rooted in the wet joint, within reach of the wick.
-        return vec4f(SHRINE.x-.236,shrine_floor()+.634,SHRINE.z+.145,.17);
+        return vec4f(SHRINE.x-.202,shrine_floor()+.637,SHRINE.z+.198,.212);
     }
     if id<4u {
         let r=rock_shape(array<u32,4>(2,1,3,0)[id]);
@@ -119,11 +119,31 @@ fn fern(id:u32,uv:vec2f)->Vertex {
     }
     let width=span*(.117+.052*rnd(id+52u)); let xx=uv.x*2-1;
     let along=vec3f(dir.x*cos(theta),sin(theta),dir.y*cos(theta));
-    let across=vec3f(-dir.y,0,dir.x);
+    let level=vec3f(-dir.y,0,dir.x);
+    let top=-cross(along,level);
+    let twist=(.28+.68*rnd(id+311u))*sin(3.4*uv.y+4*rnd(id+582u))+.34*(age-.45);
+    let across=level*cos(twist)+top*sin(twist);let normal=top*cos(twist)-level*sin(twist);
+    let cup=.36+.24*sin(2.9*uv.y+f32(id));let bend=width*cup*xx*xx;
     let p=root.xyz+span*vec3f(dir.x*travel.x,travel.y,dir.y*travel.x)+across*(width*xx);
-    let normal=-cross(along,across);
-    let curl=0.014*sin(PI*uv.y)*(1+0.6*sin(8*uv.y+f32(id)));
-    return vertex(p+normal*(curl*xx*xx)+along*(0.045*span*xx*xx),normal+across*(0.42*xx),uv,FERN,id);
+    return vertex(p+normal*bend+along*(.032*span*xx*xx),normal-across*(2*cup*xx),uv,FERN,id);
+}
+// Each foreground pinna attaches to an alternating node on the actual bent
+// rachis. Two half-blades meet at a physical fold, with separate tip pitch.
+fn pinna(index:u32,uv:vec2f)->Vertex {
+    let frond=index/28u;let rank=(index%28u)/2u;let hand=select(-1.,1.,(index&1u)==0u);
+    let t=.072+(f32(rank)+select(0.,.41,hand>0)+.21*rnd(index+750u))*.063;
+    let root=fern(frond,vec2f(.5,t));let next=fern(frond,vec2f(.5,t+.015));
+    let stalk=safeunit(next.p-root.p);let outward=hand*safeunit(cross(root.n,stalk));
+    let span=fern_root(frond/12u).w*(.93+.57*rnd(frond+99u));
+    let length_m=span*(.13+.052*rnd(frond+52u))*pow(sin(PI*t),.58)*(.86+.29*rnd(index+19u));
+    let direction=normalize(outward+stalk*(.31+.45*t)+root.n*(.31*(rnd(index+22u)-.5)));
+    let blade_axis=normalize(cross(direction,root.n))*hand;
+    let across=normalize(blade_axis+root.n*(.84*(rnd(index+31u)-.5)+(.4+.6*rnd(index))*uv.y));
+    let normal=normalize(cross(across,direction))*hand;
+    let u=2*uv.x-1;let width=length_m*(.128+.041*rnd(index+66u));let cup=.43;
+    let tip=(.10+.31*rnd(index+929u))*uv.y*uv.y;
+    let point=root.p+length_m*(uv.y*direction-tip*root.n)+width*(u*across+cup*u*u*normal);
+    return vertex(point,normal-2*cup*u*across+direction*tip,uv,FERN,1000u+index);
 }
 fn curtain(id:u32,uv:vec2f)->Vertex {
     let branch_id=select(id/4u,(id-2688u)%7u+7u,id>=2688u);
@@ -145,7 +165,7 @@ fn shrine(piece:u32,uv:vec2f)->Vertex {
         vec2f(1.19,0.39),vec2f(1.32,0.20),vec2f(1.34,0.10),vec2f(1.42,0.15),vec2f(1.57,0.013));
     if piece<16u && piece!=7u {
         let lo=profile[piece]; let hi=profile[piece+1u]; let pr=mix(lo,hi,t);
-        let radial=vec3f(dir.x,0,dir.y); let chip=0.016*(noise(dir*23+pr.x*6)-0.5);
+        let radial=vec3f(dir.x,0,dir.y); let chip=(.008+.019*smoothstep(.56,.81,noise(dir*12+pr.x*4)))*(noise(dir*23+pr.x*6)-.5);
         let eave=select(0.0,0.042*cos(a*4)*smoothstep(0.28,0.52,pr.y),piece>=9u&&piece<14u);
         return vertex(root+radial*(pr.y+chip)+vec3f(0,pr.x+eave,0),radial*(hi.x-lo.x)+vec3f(0,lo.y-hi.y,0),uv,CARVED,piece);
     }
@@ -173,16 +193,21 @@ fn grow_vertex(q:u32,c:vec2f)->Vertex {
     if i<4560u { return trunk(1u+i/48u,patch_uv(i,8,6,c)); } i-=4560u;
     if i<8064u { return branch(i/12u,patch_uv(i,4,3,c)); } i-=8064u;
     if i<10752u { return twig(i/2u,patch_uv(i,1,2,c)); } i-=10752u;
-    if i<4608u { return fern(i/6u,patch_uv(i,1,6,c)); } i-=4608u;
+    if i<4608u { let uv=patch_uv(i,1,6,c);
+        let halfwidth=.018*(1-.70*uv.y);
+        return fern(i/6u,vec2f(select(uv.x,.5+halfwidth*(uv.x-1),i<360u),uv.y)); } i-=4608u;
     if i<5544u { return curtain(i/2u,patch_uv(i,1,2,c)); } i-=5544u;
     if i<640u { return shrine(i/32u,patch_uv(i,16,2,c)); } i-=640u;
     if i<128u { return shrine(20u,patch_uv(i,16,8,c)); } i-=128u;
     if i<4608u {
-        let parent=i/576u; let value=vec2f(rnd(i+551u),rnd(i+9073u));
+        if i<3360u {
+            let side=f32(i&1u);return pinna(i/2u,vec2f(.5*(c.x+side),c.y));
+        }
+        let parent=(i-3360u)%8u; let value=vec2f(rnd(i+551u),rnd(i+9073u));
         let uv0=vec2f(value.x,.45+.54*value.y);let at=boulder(parent,uv0);
         if colonization(uv0,at.p,parent,Habitat[eco_index(at.p.xz)])<.035 {return vertex(at.p,at.n,c,TURF,i);} let r=rock_shape(parent).w;
         let az=TURN*rnd(i+431u); let dir=vec3f(cos(az),0,sin(az));
-        let length_m=(0.015+0.052*rnd(i+752u))*min(1.0,r+0.2);
+        let length_m=(0.009+0.026*rnd(i+752u))*min(1.0,r+0.2);
         let uv=c; let pos=at.p-at.n*0.001+at.n*length_m*uv.y+dir*length_m*(uv.x-0.5)*0.8;
         return vertex(pos,at.n,uv,TURF,i);
     } i-=4608u;
@@ -198,13 +223,30 @@ fn grow_vertex(q:u32,c:vec2f)->Vertex {
         let a=uv.x*TURN;let lat=(uv.y-.5)*PI;let n=vec3f(cos(lat)*cos(a),sin(lat),cos(lat)*sin(a));
         return vertex(vec3f(x,terrain(vec2f(x,z))+.035,z)+n*vec3f(1,.62,.86)*radius,n,uv,STONE,id+112u);
     }
+    i-=4992u;
+    // The second half of each foreground blade shares its central crease.
+    if i<360u {let uv=patch_uv(i,1,6,c);return fern(i/6u,vec2f(.5+.018*(1-.70*uv.y)*uv.x,uv.y));}
+    i-=360u;
+    if i<160u {
+        let uv=patch_uv(i,16,10,c);
+        let a0=vec2f(-3.18,-4.5);let a1=a0+vec2f(.768375,-.64)*4.45;
+        let axis=mix(a0,a1,uv.y);let rest=mix(terrain(a0),terrain(a1),uv.y)+.18-.10*sin(PI*uv.y);
+        let radius=(.28-.071*uv.y)*(.96+.08*cos(TURN*uv.x*5));
+        let a=TURN*uv.x;let n=LOG_FRAME*vec3f(cos(a),0,sin(a));
+        let center=vec3f(axis.x,rest,axis.y);
+        return vertex(center+radius*n,n,uv,CEDAR,150u);
+    }
+    i-=160u;
+    if i<64u {
+        let z=-5.9+8.4*rnd(i+532u);let x=creek(z)-1.5-1.7*rnd(i+715u);
+        let dir=circle(TURN*rnd(i+18u));let side=vec2f(-dir.y,dir.x);
+        let xz=vec2f(x,z)+dir*(.08+.50*rnd(i+42u))*c.y+side*(c.x-.5)*.022*(1-.74*c.y);
+        return vertex(vec3f(xz.x,terrain(xz)+.015+.05*sin(PI*c.y),xz.y),vec3f(0,1,0),c,BARK,i);
+    }
     return vertex(vec3f(0,-40,0),vec3f(0,1,0),vec2f(0),0,0);
 }
 
 fn grow_patch(id:u32) {
-    if id==0u {
-        SceneLights[0]=Light(vec4f(SHRINE.x-.032,shrine_floor()+.80,SHRINE.z+.062,2.2),vec4f(0),vec4f(1,.33,.054,.46),vec4f(0.05,0.18,0.20,1));
-    }
     var corners:Patch;
     for(var j=0u;j<4u;j++){
         let c=array<vec2f,4>(vec2f(0),vec2f(1,0),vec2f(1),vec2f(0,1))[j];

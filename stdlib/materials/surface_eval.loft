@@ -1,0 +1,20 @@
+use stdlib::materials::layers::{SlabSample}
+pub struct SurfaceClosure { n:rgb, body:rgb, through:rgb, rough:f, coat:f, fuzz:f, f0:rgb }
+pub fn surface_closure(n:rgb,pigment:rgb,rough:f,t:f,coat:f,sheet:f,fuzz:f)->SurfaceClosure =
+  wgsl(n:rgb,pigment:rgb,rough:f,t:f,coat:f,sheet:f,fuzz:f)->SurfaceClosure {return surface_closure(n,pigment,rough,t,coat,sheet,fuzz);}
+pub fn surface_eval(s:SurfaceClosure,v:rgb,l:rgb)->rgb =
+  wgsl(s:SurfaceClosure,v:rgb,l:rgb)->rgb {return surface_eval(s,v,l);}
+pub fn surface_pdf(s:SurfaceClosure,v:rgb,l:rgb)->f =
+  wgsl(s:SurfaceClosure,v:rgb,l:rgb)->f {return surface_pdf(s,v,l);}
+pub fn surface_sample(s:SurfaceClosure,v:rgb,u:f,xi:v2)->SlabSample =
+  wgsl(s:SurfaceClosure,v:rgb,u:f,xi:v2)->SlabSample {return surface_sample(s,v,u,xi);}
+pub fn surface_sky(s:SurfaceClosure,v:rgb,front:rgb,back:rgb,specular:rgb)->rgb =
+  wgsl(s:SurfaceClosure,v:rgb,front:rgb,back:rgb,specular:rgb)->rgb {return surface_sky(s,v,front,back,specular);}
+pub fn granite_surface(p:rgb,n:rgb,wet:f,foot:f)->SurfaceClosure =
+  wgsl(p:rgb,n:rgb,wet:f,foot:f)->SurfaceClosure {return granite_surface(p,n,wet,foot);}
+pub fn cedar_surface(q:rgb,n:rgb,height:f,wet:f,basal:f,heart:bool,log_top:bool)->SurfaceClosure =
+  wgsl(q:rgb,n:rgb,height:f,wet:f,basal:f,heart:bool,log_top:bool)->SurfaceClosure {return cedar_surface(q,n,height,wet,basal,heart,log_top);}
+pub fn moss_surface(q:rgb,n:rgb,shoot:f,wet:f,sheet:bool)->SurfaceClosure =
+  wgsl(q:rgb,n:rgb,shoot:f,wet:f,sheet:bool)->SurfaceClosure {return moss_surface(q,n,shoot,wet,sheet);}
+pub fn litter_surface(p:rgb,n:rgb,wet:f,foot:f)->SurfaceClosure =
+  wgsl(p:rgb,n:rgb,wet:f,foot:f)->SurfaceClosure {return litter_surface(p,n,wet,foot);}

@@ -1,3 +1,5 @@
+// Rope-free near-first traversal of packed quads split on (0,2). The caller
+// supplies Patches, Nodes, NPATCH, unpack_uv, safeunit and patch_covered.
 struct Node { lo:vec3f, id:u32, hi:vec3f, pad:u32 }
 struct RayHit { t:f32, id:u32, uv:vec2f, n:vec3f, tri:u32 }
 fn box_near(n:Node,o:vec3f,inv:vec3f)->f32 {
@@ -31,7 +33,7 @@ fn intersect(o:vec3f,d:vec3f,limit:f32,any_hit:bool)->RayHit {
                 let b=vec3f(1-u-v,u,v);
                 let uv=unpack_uv(p.p[0].w)*b.x+unpack_uv(p.p[j].w)*u+unpack_uv(p.p[k].w)*v;
                 let tag=p.n[0].w;
-                if leaf_mask(mat_id(tag),uv,floor(tag/16))<0 {continue;}
+                if !patch_covered(tag,uv) {continue;}
                 hit=RayHit(t,id,uv,safeunit(p.n[0].xyz*b.x+p.n[j].xyz*u+p.n[k].xyz*v),tri);
                 if any_hit {return hit;}
             }
@@ -40,5 +42,3 @@ fn intersect(o:vec3f,d:vec3f,limit:f32,any_hit:bool)->RayHit {
     }
     return hit;
 }
-fn disk(uv:vec2f)->vec2f {return sqrt(uv.x)*vec2f(cos(TURN*uv.y),sin(TURN*uv.y));}
-fn cosine_ray(n:vec3f,uv:vec2f)->vec3f {return leaf_basis(n)*vec3f(disk(uv),sqrt(1-uv.x));}

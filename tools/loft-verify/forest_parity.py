@@ -25,8 +25,16 @@ def instrument(work):
     root = Path(__file__).resolve().parents[2]
     scene = work / "scenes/north_shore_showcase"
     shutil.copytree(root / "scenes/north_shore_showcase", scene, dirs_exist_ok=True)
-    if not (work / "stdlib").exists():
-        (work / "stdlib").symlink_to(root / "stdlib", target_is_directory=True)
+    # Keep demodulation and the denoiser, then sample the central remodulated
+    # radiance. Both pinhole cameras now bypass their optical spread function.
+    from forest_crop import use_film_kernel
+    sensor = (root / "stdlib/engines/film_reconstruct.wgsl").read_text().split("@fragment")[0]
+    use_film_kernel(root, work, sensor + """
+@fragment fn present(@builtin(position) px:vec4f)->@location(0) vec4f {
+    let p=vec2i(px.xy);
+    return vec4f({{GRADE}}(textureLoad(FilmB,p,0).rgb*textureLoad(FilmGuide,p,0).rgb),1);
+}
+""")
     look = scene / "look.loft"
     look.write_text("""pub fn forest_film(c:rgb)->rgb = wgsl(c:rgb)->rgb {
       let Y=dot(max(c,vec3f(0)),vec3f(.2126,.7152,.0722));
@@ -42,16 +50,24 @@ def instrument(work):
     if ")*.012;" not in text:
         raise ValueError("unrecognized lens setup")
     tracer.write_text(text.replace(")*.012;", ")*0.0;"))
+    # Read the pinhole radiance before optical reconstruction in both cameras.
+    # Preserve the label in blue on the same centre ray as the energy measurement.
+    scheduler = scene / "main.loft"
+    text = scheduler.read_text()
+    film = text.index("  pass film reads [FrameUniform,SensorInput]")
+    scheduler.write_text(text[:film].replace("writes [SensorInput]", "writes [Swapchain]").replace(
+        '"display",vertices: 3', '"display",grade: forest_film,vertices: 3') + "}\n")
     present = scene / "present.wgsl"
     text = present.read_text()
-    hook = "return vec4f({{GRADE}}(mist_color(pos,rd,depth,local_lit(in,ao).rgb)),1);"
+    hook = "return vec4f(mist_color(pos,rd,depth,ao.rgb),depth);"
     if hook not in text:
         raise ValueError("unrecognized atmosphere resolve")
-    present.write_text(text.replace(hook, """
+    present.write_text(text.replace("vec4f(env_radiance(frame.eye.xyz,loft_ray(in.pos.xy)),80)",
+                                    "vec4f({{GRADE}}(env_radiance(frame.eye.xyz,loft_ray(in.pos.xy))).rg,0,1)").replace(hook, """
       let code=u32(round(textureLoad(hdr_tex,p,0).a));
       let label=f32(select(code%16u,32u+code/16u,code%16u==CARVED))/255;
       let id=select(pow((label+.055)/1.055,2.4),label/12.92,label<=.04045);
-      return vec4f({{GRADE}}(mist_color(pos,rd,depth,local_lit(in,ao).rgb)).rg,id,1);"""))
+      return vec4f({{GRADE}}(mist_color(pos,rd,depth,ao.rgb)).rg,id,1);"""))
     return scene
 
 

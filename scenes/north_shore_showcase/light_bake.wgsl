@@ -1,21 +1,9 @@
 {{SOBOL}}
 {{BOUNCES}}
-// Both integrators use the same surface transport. The cache integrates this
-// incident radiance over a sphere once, retaining both diffuse hemispheres.
+{{PROBE}}
 fn baked_corner(p:vec3f,n:vec3f)->VertexLight {
-    var up=vec3f(0);var down=vec3f(0);var visibility=0.0;
     let wet=p.y<creek_wave(p.xz).x-.018 && abs(p.x-creek(p.z))<2.6;
-    let basis=leaf_basis(n);let key=419721u;
-    for(var i=0u;i<80u;i++){
-        let z=2*sobol(i,0u,key)-1;let az=TURN*sobol(i,1u,key);let r=sqrt(1-z*z);
-        let w=basis*vec3f(r*cos(az),r*sin(az),z);
-        var rho=vec3f(0);var geometry=vec4f(0);
-        let origin=p+select(-n,n,z>=0)*.004;
-        let L=trace_radiance(origin,w,i,key,false,wet,.005,&rho,&geometry);
-        up+=L*max(z,0);down+=L*max(-z,0);
-        if z>0 && intersect(origin,w,55,true).id==0xffffffffu {visibility+=.025;}
-    }
-    return VertexLight(vec4f(up*.05,visibility),vec4f(down*.05,1));
+    return vertex_irradiance(p,n,wet,distance(p,flame_center())<5.,256u);
 }
 var<workgroup> ready:u32;
 @compute @workgroup_size(64) fn cache_light(@builtin(global_invocation_id) gid:vec3u,@builtin(local_invocation_index) lane:u32){
@@ -33,7 +21,11 @@ var<workgroup> ready:u32;
         let h=intersect(o,down,3,false);
         if h.id!=0xffffffffu {
             let point=o+down*h.t;let normal=select(-h.n,h.n,h.n.y>=0);
-            CreekBed[i]=vec4f(baked_corner(point,normal).front.rgb,point.y);
+            let light=baked_corner(point,normal);let mesh=Patches[h.id];let tag=u32(mesh.n[0].w);
+            let s=forest_surface(tag%16u,point,h.n,mesh.p[1].xyz-mesh.p[0].xyz,h.uv,tag/16u,
+                Habitat[eco_index(point.xz)],h.n.y>=0,.013,-down);
+            let c=surface_sky(s.bsdf,-down,light.front.rgb,light.back.rgb,light.front.rgb);
+            CreekBed[i]=BedSample(vec4f(c,point.y),vec4f(1,0,0,0));
         }
     }
     let facet=Patches[i];var out:LightPatch;

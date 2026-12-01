@@ -1,17 +1,17 @@
-fn pinna_chart(uv:vec2f)->vec2f {
-    let x=2*uv.x-1;let t=uv.y;
-    let envelope=pow(max(.0001,sin(PI*t)),.72)*(1.14-.29*t);
-    let w=abs(x)/max(.035,envelope);
-    let phase=t*16-.93*w-.11*w*w+select(.04,.48,x>0);
-    return vec2f((fract(phase)-.5)*2.72,w);
-}
 // A rachis and its two attached ranks of pinnae. The width taper, swept tips
 // and alternate insertion coordinates are shared by visibility and shading.
 fn leaf_mask(m:u32,uv:vec2f,id:f32)->f32 {
     let x=uv.x*2-1; let ax=abs(x); let t=uv.y;
     if m==TURF {
-        let track=abs(fract((x+t*0.12)*2.8)-0.5)*2;
-        return min(1-t,0.78*(1-t)-track);
+        let tuft=fract(id*.618034);var mask=-1.;
+        for(var k=0;k<5;k++){
+            let phase=f32(k)*2.39996+tuft*6.28318;
+            let length_m=.62+.35*sin(phase+1.1);
+            let u=t/length_m;
+            let stalk=.78*sin(phase)*u+.23*cos(phase+2*u)*u;
+            mask=max(mask,min(1-u,.077*(1-.81*u)-abs(x-stalk)));
+        }
+        return mask;
     }
     if m==SPRAY {
         // Opposite petioles carry palmately lobed laminae; light shows through
@@ -27,145 +27,124 @@ fn leaf_mask(m:u32,uv:vec2f,id:f32)->f32 {
         return max(0.030*(1-0.67*t)-ax,max(petiole,rim-length(q)));
     }
     if m==FERN {
-        let chart=pinna_chart(uv);
+        if id>=1000 {return leaf_contour(vec2f(2*uv.x-1,uv.y)).x;}
+        if id<60 {return 1.;}
+        let chart=fern_pinna_chart(uv);
         return max((.028+.017*(1-t)-ax)*8,select(-1.0,min(1-chart.y,leaf_contour(chart).x),t>.08));
     }
     if m==FAN {
-        let env=.88*pow(max(.001,sin(PI*t)),.56);let w=ax/max(env,.019);
-        let v=t*9-1.75*w+.32*w*w;
-        let scale=abs(fract(v)-.5)*2;
-        let branchlet=.77*(1-.49*w)-scale+.12*cos(35*w+v);
-        return max(.035*(1-.7*t)-ax,min(1-w,branchlet));
+        return cedar_fan_contour(uv,id);
     }
     if m==BEARD {
         var best=-1.0;
         for(var i=0;i<7;i++){
             let k=f32(i); let end=0.36+0.61*fract(sin(k*13.1+id*0.12)*4517.1);
             let s=t/end; let track=(k/3.0-1)*0.63*(0.24+0.75*t)+0.075*sin(7*t+k+id);
-            let fringes=0.45+0.55*abs(sin(t*91+k*5));
-            best=max(best,min(1-s,(.072+.132*fringes)*(1-0.77*s)-abs(x-track)));
+            let fringes=.30+.49*abs(sin(t*61+k*5))+.21*sin(t*173+id*.76+k);
+            best=max(best,min(1-s,(.032+.084*fringes)*(1-0.77*s)-abs(x-track)));
         }
         return best;
     }
     return 1.0;
 }
-fn thin(m:u32)->bool {return m==FERN || m==SPRAY || m==BEARD || m==FAN || m==TURF;}
+fn patch_covered(tag:f32,uv:vec2f)->bool {return leaf_mask(mat_id(tag),uv,floor(tag/16))>=0.;}
 fn flame(uv:vec2f)->vec3f {
     let core=(1-smoothstep(.17,.86,uv.y))*(.88+.12*cos(TURN*uv.x));
-    return mix(vec3f(5.8,.71,.035),vec3f(28,9.5,1.4),core);
+    return mix(vec3f(11.6,1.42,.070),vec3f(56,19,2.8),core);
 }
-fn material_at(m:u32,p:vec3f,n:vec3f,uv:vec2f,id:u32,eco:EcoCell,top:bool,foot:f32,view:vec3f)->BotanicalMaps {
-    var a=BotanicalMaps(vec3f(.10),vec3f(0,0,1),.76,1,1);
-    if m==FERN || m==SPRAY || m==FAN {
-        var chart=pinna_chart(uv);var age=frond_age(id);
-        if m==SPRAY {
-            let x=2*uv.x-1;chart=vec2f((fract(5*uv.y+select(0.0,.4,x>0))-.5)*2.3,clamp(abs(x),0,1));
-            age=.45*rnd(id/8u+19u);
-        }
-        if m==FAN {let w=abs(uv.x*2-1);chart=vec2f((fract(9*uv.y-1.75*w+.32*w*w)-.5)*2,w);age=.26*rnd(id/8u+39u);}
-        a=leaf_analytical_maps_filtered(chart,age,top,foot*select(110.0,230.0,m==FAN));
-        // Sun-exposed blades invest in carotenoids; shaded leaves stay
-        // darker, with more chlorophyll per area. Age still belongs to the frond.
-        let exposure=smoothstep(.04,.81,eco.hydro.z);
-        if m!=FAN {a.albedo*=mix(vec3f(.83,.83,.94),vec3f(1.24,1.22,.73),exposure);}
-        if m==FAN {a.albedo*=vec3f(.57,.79,.88);a.thickness=mix(.30,.78,a.thickness);}
-        let resolve=1-smoothstep(.0012,.010,foot);
-        a.tangent_normal=normalize(mix(vec3f(0,0,1),a.tangent_normal,resolve));
-        if m==FERN {
-            // The pinna midrib runs outward on either side of the rachis.
-            // Rotate its chart into the frond frame and cup each blade locally.
-            let hand=select(-1.0,1.0,uv.x>.5);let g=a.tangent_normal;
-            let axial=.34*chart.x*(1-chart.y)*smoothstep(.04,.16,chart.y);
-            a.tangent_normal=normalize(vec3f(hand*(g.y-.31*g.x),-g.x+axial,g.z));
-        }
-        return a;
+fn foliage_maps(m:u32,p:vec3f,uv:vec2f,id:u32,eco:EcoCell,top:bool,foot:f32)->BotanicalMaps {
+    var chart=fern_pinna_chart(uv);var age=frond_age(id);
+    if m==FERN && id>=1000u {chart=vec2f(2*uv.x-1,uv.y);age=frond_age((id-1000u)/28u);}
+    if m==FERN && id<60u {chart=vec2f(0,uv.y);}
+    if m==SPRAY {
+        let x=2*uv.x-1;chart=vec2f((fract(5*uv.y+select(0.0,.4,x>0))-.5)*2.3,clamp(abs(x),0,1));
+        age=.45*rnd(id/8u+19u);
     }
-    if m==CEDAR || m==HEART {
-        a=cedar_bark_analytical_maps(vec2f(uv.x,p.y),p.y-stand_seed(min(id,95u)).y,eco.hydro.y);
-        // The bark chart wraps u once per circumference, while its axial v
-        // already measures metres. Convert the height derivatives to slopes.
-        let circumference=TURN*max(.10,stand_seed(min(id,95u)).w);
-        a.tangent_normal=normalize(vec3f(a.tangent_normal.x/circumference,a.tangent_normal.yz));
-        if m==CEDAR {let base=exp(-max(0.0,p.y-stand_seed(min(id,95u)).y)/.65);a.albedo=mix(a.albedo,vec3f(.046,.080,.021),base*(1-a.cavity_ao));}
-        if m==HEART {a.albedo=mix(a.albedo,vec3f(.223,.082,.029),.54);a.roughness=.42;}
-        return a;
+    if m==FAN {let w=abs(uv.x*2-1);chart=vec2f((fract(9*uv.y-1.75*w+.32*w*w)-.5)*2,w);age=.26*rnd(id/8u+39u);}
+    var a=leaf_vein_maps(chart,age,true,foot*select(110.0,230.0,m==FAN),select(.72,.41,m==FERN));
+    // The same folded optical mid-surface presents a recessed vein above
+    // and a raised rib below. Only the exposed cuticle differs by face.
+    if !top {a.roughness=clamp(.72+(a.roughness-.24)*1.3,.72,.85);}
+    // Sun-exposed blades invest in carotenoids; shaded leaves stay
+    // darker, with more chlorophyll per area. Age still belongs to the frond.
+    let exposure=smoothstep(.04,.81,eco.hydro.z);
+    if m!=FAN {a.albedo*=mix(vec3f(.83,.83,.94),vec3f(1.24,1.22,.73),exposure);}
+    if m==FAN {a.albedo*=vec3f(.57,.79,.88);a.thickness=mix(.30,.78,a.thickness);}
+    let resolve=1-smoothstep(.0012,.010,foot);
+    a.tangent_normal=normalize(mix(vec3f(0,0,1),a.tangent_normal,resolve));
+    if m==FERN && id<1000u {
+        // The pinna midrib runs outward on either side of the rachis.
+        // Rotate its chart into the frond frame and cup each blade locally.
+        let hand=select(-1.0,1.0,uv.x>.5);let g=a.tangent_normal;
+        let axial=.34*chart.x*(1-chart.y)*smoothstep(.04,.16,chart.y);
+        a.tangent_normal=normalize(vec3f(hand*(g.y-.31*g.x),-g.x+axial,g.z));
     }
-    if m==BARK {let bark=.5+.5*cos(TURN*(uv.x*8+.12*p.y));
-        a.albedo=mix(vec3f(.065,.042,.026),vec3f(.185,.127,.069),bark);return a;}
-    if m==FIRE {a.albedo=flame(uv);return a;}
-    if m==BRONZE {a.albedo=vec3f(.217,.109,.040);a.roughness=.29;return a;}
-    if m==WATER {a.albedo=vec3f(.38,.31,.21);a.roughness=.04;return a;}
-    let chart=p.xz+vec2f(.39,.72)*p.y;
-    if m==BEARD || m==TURF || m==MOSS {
-        a=moss_analytical_maps_filtered(vec3f(0),n,chart,eco.hydro.y,foot);
-        if m==BEARD {a.albedo=mix(a.albedo,vec3f(.125,.18,.05),.38);a.thickness*=1-.87*uv.y;}
-        a.albedo=porous_velvet(a.albedo,.16*eco.hydro.y,.013,.24,n,view,OPENING);
-        return a;
-    }
-    let coarse=.65*grain3(p*3.1)+.35*grain3(p*7.2);
-    var moss=0.0;
-    if m==SOIL {
-        a.albedo=mix(vec3f(.007,.004,.002),vec3f(.072,.047,.022),coarse);
-        moss=smoothstep(.38,.76,eco.hydro.w+.58*(coarse-.5))*smoothstep(.06,.32,p.y);
-        if p.y<creek_wave(p.xz).x {a.albedo=mix(vec3f(.064,.049,.033),vec3f(.24,.19,.124),coarse);}
-    } else {
-        let gravel=mix(grain3(p*75+f32(id)),.5,smoothstep(.005,.018,foot));
-        let dry=mix(vec3f(.046,.047,.043),vec3f(.245,.232,.194),coarse)*(.68+.62*gravel);
-        a.albedo=wet_porosity(dry,.67,eco.hydro.y)*mix(.45,.90,smoothstep(.05,.36,p.y));
-        let strata=strata_stack(1-saturate(n.y),1-coarse,.2,eco.hydro.y,eco.cover.x,.95);
-        a.albedo*=vec3f(1)-strata.y*vec3f(.24,.32,.41);
-        a.roughness=toksvig_roughness(mix(.64,.24,eco.hydro.y),.055*smoothstep(.003,.022,foot));
-        if m==CARVED && id>=4u && id<=7u {a.roughness=.19;}
-        if m==STONE && id<112u {
-            let edge=colonization(uv,p,id,eco);
-            let collar=smoothstep(-.050,-.010,edge)*(1-smoothstep(.0,.035,edge));
-            a.albedo*=1-.49*collar;moss=smoothstep(.0,.060,edge);
-        }
-    }
-    if moss>.001 {
-        var tuft_chart=p.xz;
-        if abs(n.y)<.72 {tuft_chart=select(p.zy,p.xy,abs(n.z)>abs(n.x));}
-        var topcoat=moss_analytical_maps_filtered(vec3f(0),n,tuft_chart,eco.hydro.y,foot);
-        topcoat.albedo=porous_velvet(topcoat.albedo,.19*eco.hydro.y,.022,.30,n,view,OPENING);
-        let tuft_shade=.64+.63*smoothstep(.24,.77,coarse);
-        a.albedo=mix(a.albedo,topcoat.albedo*tuft_shade,moss);a.tangent_normal=normalize(mix(a.tangent_normal,topcoat.tangent_normal,moss));
-        a.cavity_ao=mix(1.0,topcoat.cavity_ao,moss);a.roughness=mix(a.roughness,topcoat.roughness,moss);
-        a.thickness=mix(a.thickness,topcoat.thickness,moss);
-    }
+    let wax=grain3(p*vec3f(96,148,106)+vec3f(f32(id)*.31));
+    let wet=mix(wax,.5,smoothstep(.0018,.012,foot));
+    if top {a.roughness=mix(a.roughness,.12,smoothstep(.35,.70,wet)*eco.hydro.y);}
+    a.albedo*=mix(.69,1.10,wet)*(1-.25*smoothstep(.44,.98,a.thickness));
+    a.tangent_normal=normalize(vec3f((.31+.79*smoothstep(.67,.96,a.thickness))*a.tangent_normal.xy,a.tangent_normal.z));
     return a;
 }
-fn mapped_normal(a:BotanicalMaps,raw:vec3f,across:vec3f,view:vec3f)->vec3f {
-    let tx=across-raw*dot(across,raw);
-    let tangent=select(leaf_basis(raw)[0],safeunit(tx),dot(tx,tx)>.0000001);
-    let v=a.tangent_normal;
-    let n=safeunit(v.z*raw+v.x*tangent+v.y*cross(raw,tangent));
-    return select(-n,n,dot(n,view)>=0);
+struct ForestSurface { bsdf:SurfaceClosure, shell:ShellHit, amount:f32, wood:bool, horizontal:bool }
+fn forest_surface(m:u32,p:vec3f,raw:vec3f,across:vec3f,uv:vec2f,id:u32,eco:EcoCell,front:bool,foot:f32,v:vec3f)->ForestSurface {
+    let n=select(-raw,raw,front);let wet=saturate(eco.hydro.y);
+    var hit=ShellHit(p,n,.5,0,0);var amount=0.;
+    let wood=m==CEDAR || m==HEART || m==BARK;
+    var cover=select(0.,1.,m==MOSS);
+    if m==STONE && id<112u {cover=smoothstep(.0,.105,colonization(uv,p,id,eco));}
+    var closure=surface_closure(n,vec3f(.16),.76,1.,.08,0.,0.);
+    if m==SOIL {
+        let humus=grain3(p*3.2);
+        if p.y<creek_wave(p.xz).x {
+            closure.body=mix(vec3f(.049,.030,.014),vec3f(.255,.183,.094),humus)*(.84+.30*grain3(p*51.));
+        }else{
+            closure=litter_surface(p,n,wet,foot);
+            cover=smoothstep(.38,.78,eco.hydro.w+.65*(humus-.5))*smoothstep(.07,.40,p.y);
+        }
+    }
+    if m==STONE || m==CARVED {closure=granite_surface(p,n,wet,foot);}
+    if wood || cover>.002 || m==TURF || m==BEARD {
+        let sheet_tuft=m==TURF || m==BEARD;
+        amount=select(cover,select(.59,.34,m==BARK),wood)*smoothstep(.0,.22,dot(n,v))*(1-smoothstep(.008,.036,foot));
+        if amount>.004 {
+            if id==150u && wood {
+                hit=volume_carve(transpose(LOG_FRAME)*p,transpose(LOG_FRAME)*n,transpose(LOG_FRAME)*v,wood,amount,foot);
+                hit.position=LOG_FRAME*hit.position;hit.normal=LOG_FRAME*hit.normal;
+            }else{hit=volume_carve(p,n,v,wood,amount,foot);}
+        }
+        let q=hit.position;
+        if wood {
+            let basal=exp(-max(0.,q.y-terrain(q.xz))/1.35)*wet;
+            closure=cedar_surface(select(q,transpose(LOG_FRAME)*q,id==150u),hit.normal,hit.height,wet,basal,m==HEART,id==150u);
+        }else{
+            let felt=moss_surface(q,hit.normal,select(hit.height,uv.y,sheet_tuft),wet,sheet_tuft);
+            closure=interpolate_surface(closure,felt,select(cover,1.,sheet_tuft));
+        }
+    }
+    if m==FERN || m==FAN || m==SPRAY {
+        let a=foliage_maps(m,p,uv,id,eco,front,foot);
+        let rgb=a.albedo*a.cavity_ao;
+        let normal=mapped_normal(a.tangent_normal,raw,across,v);
+        closure=surface_closure(normal,rgb,a.roughness,a.thickness,.17,1.,0.);
+        // Carotenoids and tannins remain as chlorophyll decays. Couple the
+        // transmitted spectrum to the measured reflectance of the same blade.
+        let russet=smoothstep(.75,1.9,rgb.r/max(.002,rgb.g));
+        closure.through=mix(closure.through,closure.through*vec3f(1.48,.54,.37),russet);
+        closure.through=min(closure.through,vec3f(1)-closure.body);
+    }
+    if m==BRONZE {closure=surface_closure(n,vec3f(.31,.143,.045),.25,1.,.72,0.,0.);closure.f0=vec3f(.69,.39,.15);}
+    if m==FIRE {closure.body=vec3f(1);}
+    if m==WATER {closure.body=vec3f(.38,.31,.21);}
+    // A strongly folded resolved microfacet can face into its macro shell.
+    // Project it into the outgoing hemisphere before sampling the VNDF.
+    closure.n=normalize(closure.n+v*max(0.,.045-dot(closure.n,v)));
+    return ForestSurface(closure,hit,amount,wood,id==150u && wood);
 }
-fn tissue(s:BotanicalMaps)->vec3f {return s.albedo*mix(.30,1.0,s.cavity_ao);}
-fn env_radiance(p:vec3f,w:vec3f)->vec3f {
-    let sky=canopy_sky(w,ZENITH);
-    // Distant unresolved needle fans; geometry supplies near and middle ranks.
-    let dome=w.xz/max(0.095,0.48+w.y);
-    let leaves=fb(dome*8.3+vec2f(1.17,-2.4))+0.19*(fb(dome*85)-0.5);
-    let opening=smoothstep(.435,.526,leaves+0.12*w.y);
-    return mix(vec3f(0.095,0.132,0.035)*(0.6+leaves),sky*1.7,opening)*mix(0.32,1.0,smoothstep(-0.18,0.04,w.y));
-}
-fn mist_color(p:vec3f,rd:vec3f,d:f32,c:vec3f)->vec3f {
-    let tau=max(0.0,d-3.4)*.024; let gap=canopy_gap(0.65,2.0+1.7*noise(p.xz*0.18),0.65);
-    let scatter=canopy_mist(rd,OPENING,0.15+0.85*gap,tau,ZENITH*0.78);
-    return c*exp(-tau)+scatter+vec3f(0.21,0.21,0.205)*(1-exp(-tau))*gap;
-}
-
-
-fn incoming_sky(p:vec3f,d:vec3f)->vec3f {
-    if d.y<0 {return vec3f(.018,.022,.013);}
-    let gap=canopy_gap(d.y,sky_lai(p,d),.74);
-    let projected=p.xz+d.xz*max(0.0,6.8-p.y)/max(.15,d.y);
-    let window=creek_window(projected);
-    // Where the creek opens directly to the sky, the distant tree line no
-    // longer lies above the receiver. The resolved branches still occlude it.
-    let sky=mix(env_radiance(p,d),canopy_sky(d,ZENITH)*1.45,.54*(1-smoothstep(.40,1.12,window)));
-    // Directional radiance, before the receiver cosine. The low-frequency
-    // canopy term integrates first and subsequent orders of leaf scatter.
-    return canopy_light_field(d,d,sky,gap,vec3f(.12,.27,.083),PI);
+fn forest_shadow(s:ForestSurface,p:vec3f,n:vec3f,l:vec3f,foot:f32)->f32 {
+    if s.horizontal {
+        var h=s.shell;h.position=transpose(LOG_FRAME)*h.position;
+        return shell_visibility(h,transpose(LOG_FRAME)*p,transpose(LOG_FRAME)*n,transpose(LOG_FRAME)*l,s.wood,s.amount,foot);
+    }
+    return shell_visibility(s.shell,p,n,l,s.wood,s.amount,foot);
 }
