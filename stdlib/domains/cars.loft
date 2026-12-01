@@ -1,0 +1,27 @@
+# Pair with cars.wgsl in a draw template. Unit disk profiles use the XY wheel
+# plane and +Z outboard. Angles are radians, section parameters span [0,1].
+# Rows run along U. To join equal-length spans with C2 continuity, construct
+# their rows from consecutive four-station windows using car_span in cars.wgsl.
+pub struct BezierRow { p0: rgb, p1: rgb, p2: rgb, p3: rgb }
+pub fn bezier_patch(a: BezierRow, b: BezierRow, c: BezierRow, d: BezierRow, uv: v2) -> rgb =
+  wgsl(a: BezierRow, b: BezierRow, c: BezierRow, d: BezierRow, uv: v2) -> rgb {
+    let u=car_bernstein(uv.x);
+    let v=car_bernstein(uv.y);
+    return v.x*car_curve(a,u)+v.y*car_curve(b,u)+v.z*car_curve(c,u)+v.w*car_curve(d,u);
+  }
+# Normalized bevel height. Multiply by recess depth for displacement.
+pub fn panel_gap(offset: f, half_width: f, bevel: f) -> f {
+  smoothstep(half_width,half_width+bevel,abs(offset))
+}
+pub fn tire_profile(angle: f, section: f, radius: f, rim: f, half_width: f) -> rgb =
+  wgsl(angle: f, section: f, radius: f, rim: f, half_width: f) -> rgb {
+    return car_tire(angle,section,radius,rim,half_width);
+  }
+pub fn wheel_spoke(index: f, count: f, t: f, section: f, radius: f) -> rgb =
+  wgsl(index: f, count: f, t: f, section: f, radius: f) -> rgb {
+    return car_spoke(index,count,t,section,radius);
+  }
+pub fn brake_rotor(angle: f, section: f, radius: f, half_width: f) -> rgb =
+  wgsl(angle: f, section: f, radius: f, half_width: f) -> rgb {
+    return car_rotor(angle,section,radius,half_width);
+  }

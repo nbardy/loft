@@ -1,0 +1,27 @@
+use stdlib::textures::car_materials::{bake_car_materials,CarAlbedoAO,CarNormalRM}
+use stdlib::domains::cars::{bezier_patch,panel_gap,tire_profile,wheel_spoke,brake_rotor}
+use stdlib::materials::dfg_lut::{DfgLut}
+use stdlib::materials::openpbr::{openpbr_prepare,openpbr_eval}
+target StudioDepth: depth32f view
+# The camera and studio are fixed. Preserve the photographed plate until the
+# viewport changes; the independent material baker is reusable in animated scenes.
+target StudioPlate: rgba16f view
+struct PlateSize { w: u, h: u }
+schedule Main {
+  table(PlateSizes,row: PlateSize,capacity: 1)
+  bake_car_materials()
+  pass coupe reads [FrameUniform,CarAlbedoAO,CarNormalRM,DfgLut,PlateSizes] writes [StudioPlate,StudioDepth] {
+    draw("smoke_car_materials.wgsl","studio_vs","studio_fs",vertices: 106374,cull: none,
+      publish: "", access: "read",
+      domain: "../stdlib/domains/cars.wgsl", tire: tire_profile, spoke: wheel_spoke, rotor: brake_rotor, gap: panel_gap, patch: bezier_patch,
+      dfg: "../stdlib/materials/dfg_lut.wgsl", bsdf: "../stdlib/materials/openpbr.wgsl",
+      prepare: openpbr_prepare, evaluate: openpbr_eval)
+  }
+  pass display_plate reads [FrameUniform,StudioPlate] writes [Swapchain,PlateSizes] {
+    draw("smoke_car_materials.wgsl","screen","show_plate",vertices: 3,cull: none,
+      publish: "PlateSizes[0]=frame.size.xy;", access: "read_write",
+      domain: "../stdlib/domains/cars.wgsl", tire: tire_profile, spoke: wheel_spoke, rotor: brake_rotor, gap: panel_gap, patch: bezier_patch,
+      dfg: "../stdlib/materials/dfg_lut.wgsl", bsdf: "../stdlib/materials/openpbr.wgsl",
+      prepare: openpbr_prepare, evaluate: openpbr_eval)
+  }
+}
