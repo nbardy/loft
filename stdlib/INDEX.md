@@ -117,3 +117,7 @@ Paths below are relative to `stdlib/`. Start with the [studio quickstart](../doc
 - `stdlib/botany/{colonization,pipe_model,branch_weld,frond_cards,micro_sprigs,understory_shrubs}` — Palubicki Space Colonization, Da Vinci Pipe Model + buttress roots, smooth branch-collar welding, curved fronds, 3D micro-sprig moss & understory shrubs.
 - `stdlib/render/{tlas_blas,bloom_kawase,svgf,atrous_split}` + `stdlib/lighting/{ibl_octa,xegtao,froxel_fog,vol_equiangular,canopy_light_field}` + `stdlib/sampling/pmj02` — Two-level 100k+ instance `TLAS+BLAS` BVH, Real-Time AAA (`realtime_aaa`) and Slow Cinema (`cinema_pathtrace`, `studio_pathtrace_4k`, `loft_apex_merged`) meta-engines.
 - `stdlib/domains/{roads_asphalt,grass_meadow}` + `docs/META_ENGINE_ARCHITECTURE.md` + `docs/research/{PROCEDURAL_NOISE_AND_MICROTEXTURE_STUDY,AAA_REALISM_POSTMORTEM}.md`.
+
+## v1.0 Micro-Texture Craft & Cycles-Parity Showcase (`v1.0.0-rc4`)
+- `stdlib/textures/micro_craft` — Pure-math `0.08 mm/px` footprint-filtered micro-surfaces (`torn_volcanic_glass`, `wet_gneiss_granite`, `shredded_cedar_bark`) + `docs/research/MICROTEXTURE_CRAFT_STUDY.md`.
+- `stdlib/botany/cambered_leaves` + `scenes/north_shore_v5/{main,main_4k}.loft` — Displaced granite/cedar geometry, 3D cambered/twisted leaves, volumetric blackbody flame, `15.25 ms` GPU p95 720p game mode & `8m44s` 128-spp Metal cinema master (`8.21×` faster than CPU Cycles).
