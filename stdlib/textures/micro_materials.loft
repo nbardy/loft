@@ -1,0 +1,25 @@
+use stdlib::materials::micro_surface::{MicroSurface}
+use stdlib::engines::micro_studio::{micro_studio}
+
+# Public evaluators use object-local metres, +Z out, a unit normal, treatment
+# in [0,1] and footprint in metres. The studio supplies the atom/filter sources.
+
+pub fn coarse_biotite_granite(p: v3, n: v3, moisture: f, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, moisture: f, fp: f) -> MicroSurface { return coarse_biotite_granite(p,n,moisture,fp); }
+
+pub fn nephrite_imperial_jade(p: v3, n: v3, polish: f, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, polish: f, fp: f) -> MicroSurface { return nephrite_imperial_jade(p,n,polish,fp); }
+
+pub fn hammered_patinated_bronze(p: v3, n: v3, patina: f, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, patina: f, fp: f) -> MicroSurface { return hammered_patinated_bronze(p,n,patina,fp); }
+
+fn wave1_material(p: v3, n: v3, specimen: f, fp: f) -> MicroSurface {
+  if specimen < 0.5 { coarse_biotite_granite(p,n,0.28,fp) }
+  else if specimen < 1.5 { nephrite_imperial_jade(p,n,0.9,fp) }
+  else { hammered_patinated_bronze(p,n,0.86,fp) }
+}
+
+# Link this material family's WGSL once for all three passes.
+pub schedule wave1_studio(selector) {
+  micro_studio(wave1_material,selector,"micro_materials.wgsl")
+}
