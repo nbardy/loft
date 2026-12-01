@@ -1,0 +1,26 @@
+use stdlib::textures::grass_blade::{bake_grass_blades,GrassPigment,GrassSurface}
+use stdlib::domains::grass_meadow::{meadow_tuft,meadow_light}
+param close_up:u = 0
+fn macro_view() -> bool { close_up != 0u }
+
+target MeadowShadow: depth32f 2048x2048
+target MeadowLight: rgba16f view
+target MeadowDepth: depth32f view
+schedule Main {
+  bake_grass_blades()
+  pass cast reads [FrameUniform] writes [MeadowShadow] {
+    draw("smoke_grass.wgsl","casters","depth_only",vertices: 1590144,cull: none,
+      domain: "../stdlib/domains/grass_meadow.wgsl", tuft: meadow_tuft, shade: meadow_light,
+      optics: "../stdlib/materials/layers.wgsl", macro_view: macro_view)
+  }
+  pass slope reads [FrameUniform,GrassPigment,GrassSurface,MeadowShadow] writes [MeadowLight,MeadowDepth] {
+    draw("smoke_grass.wgsl","plants","light",vertices: 1590144,cull: none,
+      domain: "../stdlib/domains/grass_meadow.wgsl", tuft: meadow_tuft, shade: meadow_light,
+      optics: "../stdlib/materials/layers.wgsl", macro_view: macro_view)
+  }
+  pass photograph reads [FrameUniform,MeadowLight] writes [Swapchain] {
+    draw("smoke_grass.wgsl","screen","photograph",vertices: 3,cull: none,
+      domain: "../stdlib/domains/grass_meadow.wgsl", tuft: meadow_tuft, shade: meadow_light,
+      optics: "../stdlib/materials/layers.wgsl", macro_view: macro_view)
+  }
+}

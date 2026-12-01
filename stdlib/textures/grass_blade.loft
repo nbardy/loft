@@ -1,0 +1,11 @@
+# Eight vertical specimen strips. U crosses the blade, V runs base to tip.
+# Linear RGB + dew coverage; signed tangent normal XY + roughness + thickness (mm).
+pub target GrassPigment: rgba16f 1024x1024
+pub target GrassSurface: rgba16f 1024x1024
+struct GrassBakeFlag { ready:u }
+pub schedule bake_grass_blades(seed = 0) {
+  table(GrassReady,row: GrassBakeFlag,capacity: 256)
+  pass bake_blades reads [FrameUniform] writes [GrassPigment,GrassSurface,GrassReady] {
+    dispatch("grass_blade.wgsl","bake",[16,16,1], seed: seed)
+  }
+}
