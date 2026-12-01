@@ -1,0 +1,26 @@
+use stdlib::materials::micro_surface::{MicroSurface}
+use stdlib::engines::micro_studio::{micro_studio}
+
+# Local metres, +Z out. Treatment in [0,1], fragment footprint in metres.
+pub fn honed_carrara_marble(p: v3, n: v3, honing: f, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, honing: f, fp: f) -> MicroSurface { return honed_carrara_marble(p,n,honing,fp); }
+
+pub fn folded_damascus_steel(p: v3, n: v3, etch: f, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, etch: f, fp: f) -> MicroSurface { return folded_damascus_steel(p,n,etch,fp); }
+
+pub fn wet_split_slate(p: v3, n: v3, wetness: f, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, wetness: f, fp: f) -> MicroSurface { return wet_split_slate(p,n,wetness,fp); }
+
+pub fn aged_fullgrain_leather(p: v3, n: v3, wear: f, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, wear: f, fp: f) -> MicroSurface { return aged_fullgrain_leather(p,n,wear,fp); }
+
+fn wave2_material(p: v3, n: v3, specimen: f, fp: f) -> MicroSurface {
+  if specimen < 0.5 { honed_carrara_marble(p,n,0.82,fp) }
+  else if specimen < 1.5 { folded_damascus_steel(p,n,0.9,fp) }
+  else if specimen < 2.5 { wet_split_slate(p,n,0.82,fp) }
+  else { aged_fullgrain_leather(p,n,0.84,fp) }
+}
+
+pub schedule wave2_studio(selector) {
+  micro_studio(wave2_material,selector,"micro_materials_wave2.wgsl")
+}

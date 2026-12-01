@@ -1,0 +1,6 @@
+use stdlib::textures::micro_materials_wave2::{wave2_studio}
+
+# Honed marble, etched steel, wet split slate, worn full-grain hide.
+param specimen: f = 0.0 in 0.0..3.0
+fn selected_specimen() -> f { specimen }
+schedule Main { wave2_studio(selected_specimen) }
