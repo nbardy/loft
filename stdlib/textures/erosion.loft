@@ -1,0 +1,41 @@
+use stdlib::noise::value::{hash3}
+
+# Periodic geology, rainfall, colonisation habitat and circumferential strain.
+# The native load clock owns this seed image even if playback starts at t > 0.
+fn substrate_noise(uv: v2, nx: i, ny: i, seed: i) -> f {
+  let p = fract(uv) * [f32(nx),f32(ny)]
+  let x = i32(floor(p.x))
+  let y = i32(floor(p.y))
+  let q = fract(p)
+  let w = q*q*([3.0,3.0]-2.0*q)
+  let i1 = (x+1)%nx
+  let j1 = (y+1)%ny
+  mix(mix(hash3(x,y,seed),hash3(i1,y,seed),w.x),
+      mix(hash3(x,j1,seed),hash3(i1,j1,seed),w.x),w.y)
+}
+pub bake_tex AtlasSubstrate 128x128 rgba16float on load mips(false) (uv: v2) {
+  let warp = [substrate_noise(uv,4,3,33)-0.5,substrate_noise(uv,3,5,12)-0.5]
+  let p = uv + 0.15*warp
+  let rock = 0.54*substrate_noise(p,5,5,73)+0.30*substrate_noise(p,13,12,39)+0.16*substrate_noise(p,26,24,61)
+  let rain = smoothstep(0.42,0.76,substrate_noise(p,8,7,49))
+  let bed = 0.48*substrate_noise(p,5,6,18)+0.34*substrate_noise(p,12,15,59)+0.18*substrate_noise(p,29,31,43)
+  let weakness = substrate_noise(uv+[0.115*warp.x,0.0],21,3,91)
+  [rock,rain,bed,weakness]
+}
+
+struct GrowthRow { state: v4 }
+# Two Jacobi passes, each advancing eight explicit lattice steps on overlapping
+# halos. A completed first packing group marks the preceding bake complete.
+pub schedule erode_atlas(ready) {
+  table(AtlasSprouts,row: GrowthRow,capacity: 16384)
+  table(AtlasGrowth,row: GrowthRow,capacity: 16384)
+  pass nucleate_mat reads [FrameUniform,ready,AtlasSubstrate] writes [AtlasSprouts] {
+    dispatch("erosion.wgsl","evolve", [16,16,1], input_decl: "",
+      initial: "return tb_seed(s);", output: "AtlasSprouts")
+  }
+  pass age_mat reads [FrameUniform,ready,AtlasSubstrate,AtlasSprouts] writes [AtlasGrowth] {
+    dispatch("erosion.wgsl","evolve", [16,16,1],
+      input_decl: "@group(1) @binding(3) var<storage,read> AtlasSprouts: array<vec4f>;",
+      initial: "return AtlasSprouts[u32(q.x+128*q.y)];", output: "AtlasGrowth")
+  }
+}

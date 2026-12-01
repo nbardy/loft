@@ -1,0 +1,39 @@
+use stdlib::textures::erosion::{erode_atlas,AtlasSubstrate}
+use stdlib::textures::gabor::{gabor_kernel}
+use stdlib::textures::microflake::{microflake_slope}
+use stdlib::textures::histogram_blend::{histogram_blend_rank}
+
+# Mineral grades have the marginal X=U². Bake its CDF and quantile at the
+# LUT endpoints. A by-example material can supply measured curves instead.
+bake_tex MineralGrade 256x1 rgba16float on load mips(false) (uv: v2) {
+  let x = clamp((uv.x*256.0-0.5)/255.0,0.0,1.0)
+  [sqrt(x),x*x,0.0,1.0]
+}
+
+pub target AtlasAlbedoAO: rgba16f 1024x1024
+pub target AtlasNormalRT: rgba16f 1024x1024
+pub target AtlasRelief: rgba32f 1024x1024
+struct AtlasFlag { ready: u }
+
+# All three targets must have the same even square extent. For 2048 use
+# three scene-local targets with the same binding names and pass them in.
+# Recipe 4 is a 2x2 atlas, or request a full tile of cedar (0), granite (1),
+# moss (2) or fern (3). Pack 0 contains linear RGB and cavity AO. Pack 1
+# contains the tangent normal XY mapped to [0,1], roughness and normalized
+# tissue/material thickness. +Y follows increasing V. Heights are in tile widths.
+# Bind these outputs in the consumer. The first frame publishes them, including
+# when playback starts at nonzero time. Subsequent dispatches only read flags.
+pub schedule bake_pbr_atlas(albedo = AtlasAlbedoAO, normal = AtlasNormalRT, relief = AtlasRelief, recipe = 4) {
+  table(AtlasReady,row: AtlasFlag,capacity: 256)
+  erode_atlas(AtlasReady)
+  pass deposit_surface reads [FrameUniform,AtlasSubstrate,AtlasGrowth,MineralGrade] writes [albedo,relief,AtlasReady] {
+    dispatch("atlas_baker.wgsl","deposit",[16,16,1], recipe: recipe, relief_in: "unused_input", relief_out: "AtlasRelief",
+      gabor: "gabor.wgsl", gabor_kernel: gabor_kernel, histogram: "histogram_blend.wgsl",
+      blend_rank: histogram_blend_rank, flakes: "microflake.wgsl", flake_slope: microflake_slope)
+  }
+  pass pack_surface reads [FrameUniform,relief] writes [normal,AtlasReady] {
+    dispatch("atlas_baker.wgsl","pack_surface",[16,16,1], recipe: recipe, relief_in: "AtlasRelief", relief_out: "unused_output",
+      gabor: "gabor.wgsl", gabor_kernel: gabor_kernel, histogram: "histogram_blend.wgsl",
+      blend_rank: histogram_blend_rank, flakes: "microflake.wgsl", flake_slope: microflake_slope)
+  }
+}
