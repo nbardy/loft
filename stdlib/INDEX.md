@@ -108,3 +108,12 @@ Paths below are relative to `stdlib/`. Start with the [studio quickstart](../doc
 
 - [core/](core/) contains the WGSL fragments used by the stock passes in [core.loft](core.loft).
 - [render/](render/) contains raster, path, studio and PBR shaders used by the engine schedules.
+
+## v1.0 Meta-Engine & Procedural Expansion (`v1.0.0-rc3`)
+- `stdlib/materials/openpbr` + `dfg_lut` + `volume_carve` + `surface_eval` + `water` + `botanical_maps` + `layers` — OpenPBR Surface (EON diffuse, Kulla–Conty multiscatter GGX, Zeltner/Charlie sheen, anisotropic GGX, thin-film, Burley SSS), load-time DFG LUT, 3D shell Voronoi volume carving, refractive tannin water.
+- `stdlib/ref/{filament_brdf,openpbr_mx,xegtao_ref,pbrt_v4_ref}` — Direct pinned upstream Apache 2.0 / MIT shader ports (`google/filament`, `MaterialX`, `Intel XeGTAO`, `PBRT-v4`).
+- `stdlib/noise/{grad_deriv,domain_warp,curl_flow,ridged_spectra,voronoi_craft,tile_untile}` — IQ analytical-derivative `noised` & slope-damped erosion, coupled 2-stage domain warp, Bridson curl + Vlachos dual-phase flow, Musgrave ridged multifractal + Nyquist micro-grit, constant-width Voronoi edges, Heitz–Neyret histogram-preserving untiling.
+- `stdlib/textures/{gabor,erosion,microflake,histogram_blend,atlas_baker,asphalt_puddles,grass_blade}` — Stage-0 multi-pass pure-math PBR atlas bakers.
+- `stdlib/botany/{colonization,pipe_model,branch_weld,frond_cards,micro_sprigs,understory_shrubs}` — Palubicki Space Colonization, Da Vinci Pipe Model + buttress roots, smooth branch-collar welding, curved fronds, 3D micro-sprig moss & understory shrubs.
+- `stdlib/render/{tlas_blas,bloom_kawase,svgf,atrous_split}` + `stdlib/lighting/{ibl_octa,xegtao,froxel_fog,vol_equiangular,canopy_light_field}` + `stdlib/sampling/pmj02` — Two-level 100k+ instance `TLAS+BLAS` BVH, Real-Time AAA (`realtime_aaa`) and Slow Cinema (`cinema_pathtrace`, `studio_pathtrace_4k`, `loft_apex_merged`) meta-engines.
+- `stdlib/domains/{roads_asphalt,grass_meadow}` + `docs/META_ENGINE_ARCHITECTURE.md` + `docs/research/{PROCEDURAL_NOISE_AND_MICROTEXTURE_STUDY,AAA_REALISM_POSTMORTEM}.md`.
