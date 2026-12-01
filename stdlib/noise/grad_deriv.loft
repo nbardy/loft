@@ -1,0 +1,17 @@
+# Include value3 and grad_deriv. Value fields are [0,1]. Gradient-lattice fields are signed.
+# The first component is the field; the rest are its analytical input-space derivatives.
+
+pub fn noised2(p: v2) -> v3 =
+  wgsl(p: v2) -> v3 { return noised2(p); }
+
+pub fn noised3(p: v3) -> v4 =
+  wgsl(p: v3) -> v4 { return noised3(p); }
+
+pub fn gradnoise2(p: v2) -> v3 =
+  wgsl(p: v2) -> v3 { return gradnoise2(p); }
+
+pub fn gradnoise3(p: v3) -> v4 =
+  wgsl(p: v3) -> v4 { return gradnoise3(p); }
+
+pub fn fbm_erosion(p: v2, octaves: u, k: f, footprint: f) -> v3 =
+  wgsl(p: v2, octaves: u, k: f, footprint: f) -> v3 { return fbm_erosion(p, octaves, k, footprint); }

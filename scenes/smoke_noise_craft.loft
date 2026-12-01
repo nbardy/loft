@@ -1,0 +1,19 @@
+use stdlib::noise::grad_deriv::{fbm_erosion}
+use stdlib::noise::domain_warp::{NoiseWarp,domain_warp2}
+use stdlib::noise::curl_flow::{FlowPhases,curl_boundary2,dual_phase_flow}
+use stdlib::noise::ridged_spectra::{ridged_mf,micro_grit}
+use stdlib::noise::voronoi_craft::{voronoi_edge,voronoi_smooth,voronoise}
+use stdlib::noise::tile_untile::{hp_blend,untile_weights}
+
+# The six panels and their captions are drawn by Metal in one pass.
+schedule Main {
+  pass noise_atlas reads [FrameUniform] writes [Swapchain] {
+    draw("smoke_noise_craft.wgsl","screen","atlas",vertices: 3,cull: none,
+      lattice_src: "../stdlib/noise/value3.wgsl", grad: "../stdlib/noise/grad_deriv.wgsl",
+      warp: "../stdlib/noise/domain_warp.wgsl", flow: "../stdlib/noise/curl_flow.wgsl",
+      spectra: "../stdlib/noise/ridged_spectra.wgsl", cells: "../stdlib/noise/voronoi_craft.wgsl",
+      tile: "../stdlib/noise/tile_untile.wgsl", erosion: fbm_erosion, distort: domain_warp2,
+      deflect: curl_boundary2, phases: dual_phase_flow, ridged: ridged_mf, grit: micro_grit,
+      edge: voronoi_edge, organic: voronoi_smooth, sites: voronoise, weights: untile_weights, blend_z: hp_blend)
+  }
+}

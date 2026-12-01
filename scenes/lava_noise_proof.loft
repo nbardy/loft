@@ -1,0 +1,18 @@
+use stdlib::noise::domain_warp::{domain_warp2,NoiseWarp}
+use stdlib::noise::curl_flow::{curl2}
+use stdlib::noise::ridged_spectra::{micro_grit}
+
+# --live close_up=1 moves the camera to the torn skin near the advancing toe.
+# Both shots query one metre-space surface. The short side of the macro is 260 mm.
+param close_up: f = 0.0 in 0.0..1.0
+fn lava_camera() -> f { close_up }
+
+schedule Main {
+  pass lava_field reads [FrameUniform] writes [Swapchain] {
+    draw("lava_noise_proof.wgsl","screen","lava",vertices: 3,cull: none,
+      lattice_src: "../stdlib/noise/value3.wgsl",derivatives: "../stdlib/noise/grad_deriv.wgsl",
+      warp: "../stdlib/noise/domain_warp.wgsl",flow: "../stdlib/noise/curl_flow.wgsl",
+      spectra: "../stdlib/noise/ridged_spectra.wgsl",camera: lava_camera,
+      bend: domain_warp2,current: curl2,grit: micro_grit)
+  }
+}

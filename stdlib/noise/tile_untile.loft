@@ -1,0 +1,11 @@
+# Include value3 and tile_untile. Four weights correspond to 00,10,01,11.
+# Call untile_offset on each integer vertex. hp_blend takes four standard-normal samples and nonzero weights.
+
+pub fn untile_weights(p: v2) -> v4 =
+  wgsl(p: v2) -> v4 { return untile_weights(p); }
+
+pub fn untile_offset(x: i, y: i) -> v2 =
+  wgsl(x: i, y: i) -> v2 { return untile_offset(vec2i(x, y)); }
+
+pub fn hp_blend(gaussian: v4, weights: v4) -> f =
+  wgsl(gaussian: v4, weights: v4) -> f { return hp_blend(gaussian, weights); }

@@ -1,0 +1,18 @@
+# Include value3, grad_deriv and curl_flow. Distances and positions share units. Period and width must be positive.
+# psi packs a streamfunction and its two derivatives. Blend samples at uv0/uv1 using blend.
+pub struct FlowPhases { uv0: v2, uv1: v2, blend: f }
+
+pub fn curl2(p: v2) -> v2 =
+  wgsl(p: v2) -> v2 { return curl2(p); }
+
+pub fn curl3(p: v3) -> v3 =
+  wgsl(p: v3) -> v3 { return curl3(p); }
+
+pub fn curl_boundary2(psi: v3, distance: f, normal: v2, width: f) -> v2 =
+  wgsl(psi: v3, distance: f, normal: v2, width: f) -> v2 { return curl_boundary2(psi, distance, normal, width); }
+
+pub fn curl_boundary3(p: v3, distance: f, normal: v3, width: f) -> v3 =
+  wgsl(p: v3, distance: f, normal: v3, width: f) -> v3 { return curl_boundary3(p, distance, normal, width); }
+
+pub fn dual_phase_flow(uv: v2, velocity: v2, time_s: f, period: f) -> FlowPhases =
+  wgsl(uv: v2, velocity: v2, time_s: f, period: f) -> FlowPhases { return dual_phase_flow(uv, velocity, time_s, period); }
