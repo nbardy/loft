@@ -1,0 +1,11 @@
+# One arching Vaccinium cane, in metres. heading sets nonzero horizontal reach and
+# final rise. arch adds the mid-cane lift. Fork 0 is the main cane, 1..8
+# are its laterals. Organ 0 is the woody sweep, 1..7 are alternate leaves.
+# For wood sample a wrapped (angle,length) chart. For leaves sample both
+# halves of the folded (width,length) chart. Draw the lamina two-sided.
+pub struct ShrubCane { root:rgb, arch:f, heading:rgb, leaf_length:f, seed:u }
+pub struct ShrubPoint { p:rgb, normal:rgb, age:f }
+pub fn shrub_surface(cane:ShrubCane, fork:u, organ:u, uv:v2)->ShrubPoint =
+  wgsl(cane:ShrubCane,fork:u,organ:u,uv:v2)->ShrubPoint {
+    return shrub_surface(cane,fork,organ,uv);
+  }
