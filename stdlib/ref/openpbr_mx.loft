@@ -1,0 +1,47 @@
+# Typed callbacks for template passes including the companion openpbr_mx.wgsl.
+# Directions share one orthonormal space. Direct surface responses include the light cosine.
+
+pub fn mx_oren_nayar(nv: f, nl: f, lv: f, rough: f) -> f =
+  wgsl(nv: f, nl: f, lv: f, rough: f) -> f {
+    return mx_oren_nayar(nv, nl, lv, rough);
+  }
+
+pub fn mx_eon(nv: f, nl: f, lv: f, rough: f, color: rgb) -> rgb =
+  wgsl(nv: f, nl: f, lv: f, rough: f, color: rgb) -> rgb {
+    return mx_eon(nv, nl, lv, rough, color);
+  }
+
+pub fn mx_sheen_dir(x: f, y: f) -> f =
+  wgsl(x: f, y: f) -> f {
+    return mx_sheen_dir(x, y);
+  }
+
+pub fn mx_sheen(n: rgb, v: rgb, l: rgb, rough: f) -> v2 =
+  wgsl(n: rgb, v: rgb, l: rgb, rough: f) -> v2 {
+    return mx_sheen(n, v, l, rough);
+  }
+
+pub fn mx_ggx_albedo(nv: f, alpha: f, f0: rgb, f90: rgb) -> rgb =
+  wgsl(nv: f, alpha: f, f0: rgb, f90: rgb) -> rgb {
+    return mx_ggx_albedo(nv, alpha, f0, f90);
+  }
+
+pub fn mx_thin_film(c: f, nm: f, film_ior: f, eta3: rgb, k3: rgb, schlick: bool, f0: rgb) -> rgb =
+  wgsl(c: f, nm: f, film_ior: f, eta3: rgb, k3: rgb, schlick: bool, f0: rgb) -> rgb {
+    return mx_thin_film(c, nm, film_ior, eta3, k3, schlick, f0);
+  }
+
+pub fn mx_layer(top: rgb, throughput: rgb, base: rgb) -> rgb =
+  wgsl(top: rgb, throughput: rgb, base: rgb) -> rgb {
+    return mx_layer(top, throughput, base);
+  }
+
+pub fn mx_thin_walled(n: rgb, v: rgb, l: rgb, base: rgb, rough: f, g: f) -> rgb =
+  wgsl(n: rgb, v: rgb, l: rgb, base: rgb, rough: f, g: f) -> rgb {
+    return mx_thin_walled(n, v, l, base, rough, g);
+  }
+
+pub fn mx_surface(n: rgb, v: rgb, l: rgb, base: rgb, rough: f, metal: f, sheen: f, leaf: f, film_nm: f) -> rgb =
+  wgsl(n: rgb, v: rgb, l: rgb, base: rgb, rough: f, metal: f, sheen: f, leaf: f, film_nm: f) -> rgb {
+    return mx_surface(n, v, l, base, rough, metal, sheen, leaf, film_nm);
+  }

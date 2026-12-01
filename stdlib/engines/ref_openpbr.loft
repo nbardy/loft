@@ -1,0 +1,17 @@
+use stdlib::ref::openpbr_mx::{mx_surface}
+use stdlib::ref::filament_brdf::{fil_agx}
+use stdlib::engines::ref_filament::{shootout_display}
+
+# The MaterialX surface shares the fixture fog and display with Filament.
+pub schedule materialx_surface(scene,output) {
+  pass materialx_surface_light reads [FrameUniform] writes [output] {
+    draw("../../scenes/meta_engine_shootout/realtime.wgsl","screen","shade",vertices: 3,cull: none,
+      scene: scene,screen: "../../scenes/meta_engine_shootout/screen.wgsl",library: "../ref/openpbr_mx.wgsl",
+      lookup: "../ref/filament_brdf.wgsl",adapter: "../../scenes/meta_engine_shootout/openpbr.wgsl",
+      fog: "../../scenes/meta_engine_shootout/studio_fog.wgsl",material: mx_surface)
+  }
+}
+schedule Main {
+  materialx_surface("../../scenes/meta_engine_shootout/scene.wgsl",ColorHdr)
+  shootout_display(fil_agx)
+}

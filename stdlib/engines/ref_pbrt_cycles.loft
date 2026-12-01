@@ -1,0 +1,21 @@
+use stdlib::ref::pbrt_v4_ref::{pmj02_sample}
+use stdlib::ref::filament_brdf::{fil_agx}
+use stdlib::engines::ref_filament::{shootout_display}
+
+# RGB surface + volume path transport with two-proposal MIS and roulette.
+# The requested filename identifies the panel; its sampled kernels are PBRT-v4.
+pub param path_spp: f = 8 in 1..256
+pub param path_seed: f = 0 in 0..16777215
+fn sample_count() -> f { path_spp }
+fn realization() -> f { path_seed }
+pub schedule pbrt_transport(scene,output) {
+  pass integrate_radiance reads [FrameUniform] writes [output] {
+    draw("../../scenes/meta_engine_shootout/path_frame.wgsl","screen","integrate",vertices: 3,cull: none,
+      scene: scene,screen: "../../scenes/meta_engine_shootout/screen.wgsl",pbrt: "../ref/pbrt_v4_ref.wgsl",
+      path: "../../scenes/meta_engine_shootout/path.wgsl",samples: sample_count,jitter: pmj02_sample,seed: realization)
+  }
+}
+schedule Main {
+  pbrt_transport("../../scenes/meta_engine_shootout/scene.wgsl",ColorHdr)
+  shootout_display(fil_agx)
+}

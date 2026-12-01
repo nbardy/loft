@@ -1,0 +1,23 @@
+use stdlib::engines::ref_filament::{ShootDFG,filament_table,filament_surface}
+use stdlib::engines::ref_openpbr::{materialx_surface}
+use stdlib::engines::ref_pbrt_cycles::{pbrt_transport}
+use stdlib::engines::loft_apex_merged::{apex_surface}
+
+target FilamentPanel: rgba16f view
+target OpenPbrPanel: rgba16f view
+target PbrtPanel: rgba16f view
+target ApexPanel: rgba16f view
+
+# The same scene argument supplies camera, silhouettes, material swatches and
+# emitter to every schedule. Render individual engine entries for full-size tiles.
+schedule Main {
+  filament_table(ShootDFG)
+  filament_surface("meta_engine_shootout/scene.wgsl",FilamentPanel)
+  materialx_surface("meta_engine_shootout/scene.wgsl",OpenPbrPanel)
+  pbrt_transport("meta_engine_shootout/scene.wgsl",PbrtPanel)
+  apex_surface("meta_engine_shootout/scene.wgsl",ApexPanel)
+  pass compare reads [FrameUniform,FilamentPanel,OpenPbrPanel,PbrtPanel,ApexPanel] writes [Swapchain] {
+    draw("meta_engine_shootout/plate.wgsl","screen","compare",vertices: 3,cull: none,
+      screen: "meta_engine_shootout/screen.wgsl",filament: "../stdlib/ref/filament_brdf.wgsl")
+  }
+}

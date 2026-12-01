@@ -1,0 +1,87 @@
+# Typed callbacks for template passes including the companion filament_brdf.wgsl.
+# Directions share one orthonormal space. Direct surface responses include the light cosine.
+
+pub fn fil_D_GGX(alpha: f, nh: f) -> f =
+  wgsl(alpha: f, nh: f) -> f {
+    return fil_D_GGX(alpha, nh);
+  }
+
+pub fn fil_V_SmithGGXCorrelated(alpha: f, nv: f, nl: f) -> f =
+  wgsl(alpha: f, nv: f, nl: f) -> f {
+    return fil_V_SmithGGXCorrelated(alpha, nv, nl);
+  }
+
+pub fn fil_F_Schlick(f0: rgb, f90: f, vh: f) -> rgb =
+  wgsl(f0: rgb, f90: f, vh: f) -> rgb {
+    return fil_F_Schlick(f0, f90, vh);
+  }
+
+pub fn fil_D_Charlie(alpha: f, nh: f) -> f =
+  wgsl(alpha: f, nh: f) -> f {
+    return fil_D_Charlie(alpha, nh);
+  }
+
+pub fn fil_V_Neubelt(nv: f, nl: f) -> f =
+  wgsl(nv: f, nl: f) -> f {
+    return fil_V_Neubelt(nv, nl);
+  }
+
+pub fn fil_Fd_Burley(alpha: f, nv: f, nl: f, lh: f) -> f =
+  wgsl(alpha: f, nv: f, nl: f, lh: f) -> f {
+    return fil_Fd_Burley(alpha, nv, nl, lh);
+  }
+
+pub fn fil_dfg_integrate(no_v: f, rough: f, samples: u) -> v2 =
+  wgsl(no_v: f, rough: f, samples: u) -> v2 {
+    return fil_dfg_integrate(no_v, rough, samples);
+  }
+
+pub fn fil_dfg(no_v: f, rough: f) -> v2 =
+  wgsl(no_v: f, rough: f) -> v2 {
+    return fil_dfg(no_v, rough);
+  }
+
+pub fn fil_energy(f0: rgb, dfg_y: f) -> rgb =
+  wgsl(f0: rgb, dfg_y: f) -> rgb {
+    return fil_energy(f0, dfg_y);
+  }
+
+pub fn fil_ibl_dfg(f0: rgb, dfg: v2) -> rgb =
+  wgsl(f0: rgb, dfg: v2) -> rgb {
+    return fil_ibl_dfg(f0, dfg);
+  }
+
+pub fn fil_specular(n: rgb, v: rgb, l: rgb, f0: rgb, rough: f, dfg: v2) -> rgb =
+  wgsl(n: rgb, v: rgb, l: rgb, f0: rgb, rough: f, dfg: v2) -> rgb {
+    return fil_specular(n, v, l, f0, rough, dfg);
+  }
+
+pub fn fil_subsurface(v: rgb, l: rgb, nl: f, diffuse: rgb, subsurface: rgb, thickness: f, power: f, occlusion: f, spec: rgb) -> rgb =
+  wgsl(v: rgb, l: rgb, nl: f, diffuse: rgb, subsurface: rgb, thickness: f, power: f, occlusion: f, spec: rgb) -> rgb {
+    return fil_subsurface(v, l, nl, diffuse, subsurface, thickness, power, occlusion, spec);
+  }
+
+pub fn fil_subsurface_ibl(diffuse_irradiance: rgb, opposite_radiance: rgb, color: rgb, thickness: f) -> rgb =
+  wgsl(diffuse_irradiance: rgb, opposite_radiance: rgb, color: rgb, thickness: f) -> rgb {
+    return fil_subsurface_ibl(diffuse_irradiance, opposite_radiance, color, thickness);
+  }
+
+pub fn fil_surface(n: rgb, v: rgb, l: rgb, base: rgb, rough: f, metal: f, sheen: f, leaf: f, dfg: v2) -> rgb =
+  wgsl(n: rgb, v: rgb, l: rgb, base: rgb, rough: f, metal: f, sheen: f, leaf: f, dfg: v2) -> rgb {
+    return fil_surface(n, v, l, base, rough, metal, sheen, leaf, dfg);
+  }
+
+pub fn fil_fog(view: rgb, density: rgb, falloff: f, limits: rgb, fog_radiance: rgb, sun_dir: rgb, sun_radiance: rgb, sun_params: v2) -> v4 =
+  wgsl(view: rgb, density: rgb, falloff: f, limits: rgb, fog_radiance: rgb, sun_dir: rgb, sun_radiance: rgb, sun_params: v2) -> v4 {
+    return fil_fog(view, density, falloff, limits, fog_radiance, sun_dir, sun_radiance, sun_params);
+  }
+
+pub fn fil_agx_rec2020(linear: rgb) -> rgb =
+  wgsl(linear: rgb) -> rgb {
+    return fil_agx_rec2020(linear);
+  }
+
+pub fn fil_agx(rgb: rgb) -> rgb =
+  wgsl(rgb: rgb) -> rgb {
+    return fil_agx(rgb);
+  }

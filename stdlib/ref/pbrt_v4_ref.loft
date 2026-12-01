@@ -1,0 +1,22 @@
+# Include pbrt_v4_ref.wgsl in a custom pass to use these typed callbacks.
+# Unit directions point away from a scattering vertex. Distances are metres.
+pub fn sobol_owen(index:u,dimension:u,seed:u) -> f =
+  wgsl(index:u,dimension:u,seed:u) -> f { return pbrtSobol(index,dimension,seed); }
+pub fn pmj02_sample(x:u,y:u,index:u) -> v2 =
+  wgsl(x:u,y:u,index:u) -> v2 { return pbrtPMJ(vec2u(x,y),index); }
+pub fn permute_sample(index:u,count:u,seed:u) -> u =
+  wgsl(index:u,count:u,seed:u) -> u { return pbrtPermutation(index,count,seed); }
+pub fn power_heuristic(nf:f,pf:f,ng:f,pg:f) -> f =
+  wgsl(nf:f,pf:f,ng:f,pg:f) -> f { return pbrtPowerHeuristic(nf,pf,ng,pg); }
+pub fn hg_phase(cos_theta:f,g:f) -> f =
+  wgsl(cos_theta:f,g:f) -> f { return pbrtHG(cos_theta,g); }
+pub fn hg_sample(wo:rgb,g:f,xi:v2) -> v4 =
+  wgsl(wo:rgb,g:f,xi:v2) -> v4 { return pbrtSampleHG(wo,g,xi); }
+pub fn majorant_step(xi:f,sigma:f) -> f =
+  wgsl(xi:f,sigma:f) -> f { return pbrtMajorantStep(xi,sigma); }
+pub fn ratio_weight(sigma_t:f,sigma_maj:f) -> f =
+  wgsl(sigma_t:f,sigma_maj:f) -> f { return pbrtRatioWeight(sigma_t,sigma_maj); }
+pub fn equiangular(ray_o:rgb,ray_d:rgb,light:rgb,start:f,end:f,xi:f) -> v2 =
+  wgsl(ray_o:rgb,ray_d:rgb,light:rgb,start:f,end:f,xi:f) -> v2 {
+    return pbrtEquiangular(ray_o,ray_d,light,start,end,xi);
+  }

@@ -1,0 +1,47 @@
+use stdlib::ref::filament_brdf::{fil_agx}
+use stdlib::ref::openpbr_mx::{mx_eon}
+use stdlib::ref::xegtao_ref
+use stdlib::ref::pbrt_v4_ref
+use stdlib::engines::ref_filament::{ShootDFG,filament_table,shootout_display}
+
+target ShootGeom: rgba16f view
+target ShootMips: rgba16f view * 0.5
+target ShootMist: rgba16f view * 0.5
+target ShootAO: rgba16f view
+target ShootFiltered: rgba16f view
+
+pub schedule apex_surface(scene,output) {
+  pass scene_depth reads [FrameUniform] writes [ShootGeom] {
+    draw("../../scenes/meta_engine_shootout/geometry.wgsl","screen","geometry",vertices: 3,cull: none,
+      scene: scene,screen: "../../scenes/meta_engine_shootout/screen.wgsl")
+  }
+  pass depth_pyramid reads [FrameUniform,ShootGeom] writes [ShootMips] {
+    dispatch("../../scenes/meta_engine_shootout/gtao_depth.wgsl","prefilterDepth",ShootMips,
+      scene: scene,xe: "../ref/xegtao_ref.wgsl")
+  }
+  pass horizon_slices reads [FrameUniform,ShootGeom,ShootMips] writes [ShootAO] {
+    draw("../../scenes/meta_engine_shootout/gtao.wgsl","screen","gtao",vertices: 3,cull: none,
+      scene: scene,xe: "../ref/xegtao_ref.wgsl")
+  }
+  pass bilateral_visibility reads [FrameUniform,ShootGeom,ShootAO] writes [ShootFiltered] {
+    draw("../../scenes/meta_engine_shootout/gtao_filter.wgsl","screen","filterAO",vertices: 3,cull: none,
+      scene: scene,xe: "../ref/xegtao_ref.wgsl")
+  }
+  pass equiangular_mist reads [FrameUniform,ShootGeom] writes [ShootMist] {
+    draw("../../scenes/meta_engine_shootout/apex_mist.wgsl","screen","integrateMist",vertices: 3,cull: none,
+      scene: scene,screen: "../../scenes/meta_engine_shootout/screen.wgsl",pbrt: "../ref/pbrt_v4_ref.wgsl",
+      path: "../../scenes/meta_engine_shootout/path.wgsl")
+  }
+  pass apex_surface_light reads [FrameUniform,ShootDFG,ShootFiltered,ShootMist,ShootGeom] writes [output] {
+    draw("../../scenes/meta_engine_shootout/realtime.wgsl","screen","shade",vertices: 3,cull: none,
+      scene: scene,screen: "../../scenes/meta_engine_shootout/screen.wgsl",library: "{{FILAMENT}} {{MATERIALX}}",
+      filament: "../ref/filament_brdf.wgsl",materialx: "../ref/openpbr_mx.wgsl",lookup: "../../scenes/meta_engine_shootout/lookup.wgsl",
+      adapter: "../../scenes/meta_engine_shootout/apex.wgsl",apex_brdf: "../../scenes/meta_engine_shootout/apex_brdf.wgsl",
+      fil_env: "../../scenes/meta_engine_shootout/fil_environment.wgsl")
+  }
+}
+schedule Main {
+  filament_table(ShootDFG)
+  apex_surface("../../scenes/meta_engine_shootout/scene.wgsl",ColorHdr)
+  shootout_display(fil_agx)
+}

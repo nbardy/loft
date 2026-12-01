@@ -1,0 +1,32 @@
+use stdlib::ref::filament_brdf::{fil_agx}
+
+pub target ShootDFG: rgba16f 64x64
+
+# RG holds Filament's two multiscatter DFG integrals. The stock runner draws
+# this fixed-resolution pass once per frame; profiles include its full cost.
+pub schedule filament_table(output) {
+  pass integrate_filament_dfg reads [FrameUniform] writes [output] {
+    draw("../../scenes/meta_engine_shootout/dfg.wgsl","screen","integrateDFG",vertices: 3,cull: none,
+      filament: "../ref/filament_brdf.wgsl",screen: "../../scenes/meta_engine_shootout/screen.wgsl")
+  }
+}
+
+pub schedule filament_surface(scene,output) {
+  pass filament_surface_light reads [FrameUniform,ShootDFG] writes [output] {
+    draw("../../scenes/meta_engine_shootout/realtime.wgsl","screen","shade",vertices: 3,cull: none,
+      scene: scene,screen: "../../scenes/meta_engine_shootout/screen.wgsl",library: "../ref/filament_brdf.wgsl",
+      lookup: "../../scenes/meta_engine_shootout/lookup.wgsl",adapter: "../../scenes/meta_engine_shootout/filament.wgsl",
+      fog: "../../scenes/meta_engine_shootout/studio_fog.wgsl",fil_env: "../../scenes/meta_engine_shootout/fil_environment.wgsl")
+  }
+}
+pub schedule shootout_display(grade) {
+  pass display_radiance reads [ColorHdr] writes [Swapchain] {
+    draw("../../scenes/meta_engine_shootout/film.wgsl","screen","display",vertices: 3,cull: none,
+      screen: "../../scenes/meta_engine_shootout/screen.wgsl",filament: "../ref/filament_brdf.wgsl",grade: grade)
+  }
+}
+schedule Main {
+  filament_table(ShootDFG)
+  filament_surface("../../scenes/meta_engine_shootout/scene.wgsl",ColorHdr)
+  shootout_display(fil_agx)
+}
