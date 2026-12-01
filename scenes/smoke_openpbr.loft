@@ -1,0 +1,31 @@
+use stdlib::materials::dfg_lut::{DfgLut}
+use stdlib::materials::openpbr::{openpbr_prepare,openpbr_eval,openpbr_sample,openpbr_pdf,openpbr_bssrdf}
+
+# Beauty: 1440x760. The albedo AOV is a linear RGBA8 diagnostic readback.
+# loft render scenes/smoke_openpbr.loft --aov albedo --size 20x73 --out furnace.png
+# x = roughness (x+1)/20. Four blocks of nine materials per estimator,
+# ordered by N.V = 0.15, 0.4, 0.75, 1. First 36 rows use independent MIS
+# quadrature in a fragment pass. Rows 36..71 integrate the public path
+# sampler in a compute pass bound to the same DfgLut.
+# Row 72 integrates the Burley profile over area for 20 sets of RGB diffusion lengths.
+# Decode |rho-1|, maximum RGB channel, as (65536*R+256*G+B)/1048576.
+# 0xffffff signals invalid data. Run the readback assertion on the lossless PNG:
+# uv run --with pillow python -c 'from PIL import Image; im=Image.open("furnace.png").convert("RGB"); assert im.size==(20,73); e=max(int.from_bytes(bytes(p),"big") for p in im.getdata())/1048576; print(e); assert e<0.02'
+struct FurnaceReading { value: v4 }
+schedule Main {
+  table(Furnace, row: FurnaceReading, capacity: 720)
+  pass path_furnace reads [FrameUniform,DfgLut] writes [Furnace] {
+    dispatch("smoke_openpbr.wgsl","integrate_paths",23,
+      dfg: "../stdlib/materials/dfg_lut.wgsl", bsdf: "../stdlib/materials/openpbr.wgsl",
+      prepare: openpbr_prepare, evaluate: openpbr_eval, sample_bsdf: openpbr_sample, density: openpbr_pdf,
+      diffusion: openpbr_bssrdf, furnace: if aov == albedo { 1 } else { 0 },
+      access: "read_write", store: "Furnace[i] = vec4f(furnace_error(pixel),1);")
+  }
+  pass material_balls reads [FrameUniform,DfgLut,Furnace] writes [Swapchain] {
+    draw("smoke_openpbr.wgsl","ball_vs","ball_fs",vertices: 3,cull: none,
+      dfg: "../stdlib/materials/dfg_lut.wgsl", bsdf: "../stdlib/materials/openpbr.wgsl",
+      prepare: openpbr_prepare, evaluate: openpbr_eval, sample_bsdf: openpbr_sample, density: openpbr_pdf,
+      diffusion: openpbr_bssrdf, access: "read", store: "",
+      furnace: if aov == albedo { 1 } else { 0 })
+  }
+}

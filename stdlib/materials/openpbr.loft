@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: Apache-2.0
+# Loft port of AcademySoftwareFoundation/MaterialX OpenPBR Surface and
+# Google Filament (The Android Open Source Project). See openpbr.wgsl for
+# authors, references and optical conventions. https://www.apache.org/licenses/LICENSE-2.0
+use stdlib::materials::dfg_lut::{DfgLut}
+
+# In a draw/dispatch template include dfg_lut.wgsl and openpbr.wgsl, declare
+# DfgLut: texture_2d<f32> in a free binding, and list DfgLut in pass reads.
+# World directions transform with transpose(openpbr_frame(N,T)) * direction.
+pub struct OpenPbrParams {
+  base_color: rgb, metallic: f, diffuse_roughness: f, roughness_x: f, roughness_y: f,
+  specular_weight: f, ior: f, transmission: f, transmission_color: rgb,
+  subsurface_weight: f, subsurface_color: rgb, subsurface_radius_m: rgb,
+  sheen_color: rgb, sheen_weight: f, sheen_roughness: f, sheen_ltc: bool,
+  coat_weight: f, coat_roughness: f, coat_ior: f, film_ior: f, film_nm: f
+}
+pub struct OpenPbrBsdf {
+  p: OpenPbrParams, v: rgb, alpha: v2, f0: rgb, compensation: rgb,
+  diffuse_scale: rgb, coat_pass: rgb, sheen_pass: rgb, sheen_scale: rgb, probabilities: v4
+}
+pub struct OpenPbrSample { wi: rgb, weight: rgb, pdf: f }
+pub fn openpbr_defaults() -> OpenPbrParams = wgsl() -> OpenPbrParams {
+  return openpbr_defaults();
+}
+pub fn openpbr_prepare(p: OpenPbrParams, v: rgb) -> OpenPbrBsdf =
+  wgsl(p: OpenPbrParams, v: rgb) -> OpenPbrBsdf { return openpbr_prepare(p,v,DfgLut); }
+pub fn openpbr_eval(s: OpenPbrBsdf, l: rgb) -> rgb =
+  wgsl(s: OpenPbrBsdf, l: rgb) -> rgb { return openpbr_eval(s,l); }
+pub fn openpbr_sample(s: OpenPbrBsdf, xi: rgb) -> OpenPbrSample =
+  wgsl(s: OpenPbrBsdf, xi: rgb) -> OpenPbrSample { return openpbr_sample(s,xi); }
+pub fn openpbr_pdf(s: OpenPbrBsdf, l: rgb) -> f =
+  wgsl(s: OpenPbrBsdf, l: rgb) -> f { return openpbr_pdf(s,l); }
+pub fn burley_diffusion_profile(radius_m: f, distance_m: rgb) -> rgb =
+  wgsl(radius_m: f, distance_m: rgb) -> rgb { return burley_diffusion_profile(radius_m,distance_m); }
+pub fn burley_sample_radius(distance_m: f, u: v2) -> f =
+  wgsl(distance_m: f, u: v2) -> f { return burley_sample_radius(distance_m,u); }
+
+# For nonlocal diffusion, integrate the same-point BSDF in solid angle and
+# the BSSRDF over the illuminated surface. openpbr_eval is the angular marginal.
+pub fn openpbr_eval_local(s: OpenPbrBsdf, l: rgb) -> rgb =
+  wgsl(s: OpenPbrBsdf, l: rgb) -> rgb { return openpbr_eval_local(s,l); }
+pub fn openpbr_bssrdf(s: OpenPbrBsdf, l: rgb, separation_m: f) -> rgb =
+  wgsl(s: OpenPbrBsdf, l: rgb, separation_m: f) -> rgb { return openpbr_bssrdf(s,l,separation_m); }
+
+pub fn energy_compensation(dfg: v2, f0: rgb) -> rgb =
+  wgsl(dfg: v2, f0: rgb) -> rgb { return energy_compensation(dfg,f0); }
+pub fn eval_eon_diffuse(v: rgb, l: rgb, color: rgb, rough: f) -> rgb =
+  wgsl(v: rgb, l: rgb, color: rgb, rough: f) -> rgb { return eval_eon_diffuse(v,l,color,rough); }
+pub fn eval_multiscatter_ggx(v: rgb, l: rgb, alpha: v2, f0: rgb, compensation: rgb) -> rgb =
+  wgsl(v: rgb, l: rgb, alpha: v2, f0: rgb, compensation: rgb) -> rgb {
+    return eval_multiscatter_ggx(v,l,alpha,f0,compensation);
+  }
+pub fn eval_sheen(s: OpenPbrBsdf, l: rgb) -> rgb =
+  wgsl(s: OpenPbrBsdf, l: rgb) -> rgb { return eval_sheen(s,l); }

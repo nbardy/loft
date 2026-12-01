@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Apache-2.0
+# Adapted for Loft from AcademySoftwareFoundation/MaterialX (pbrlib) and
+# google/filament (CubemapIBL, Copyright 2015 The Android Open Source Project).
+# https://www.apache.org/licenses/LICENSE-2.0
+#
+# Integrate the Schlick F0/F90 bases with the visible GGX normal distribution.
+# The independent cosine proposal integrates Charlie with Neubelt visibility.
+# The fourth lane is padding for the filterable WebGPU storage format.
+pub bake_tex DfgLut 64x64 rgba16float on load mips(false) (uv: v2) {
+  let nv = clamp((uv.x * 64.0 - 0.5) / 63.0, 0.0001, 1.0)
+  let rough = clamp((uv.y * 64.0 - 0.5) / 63.0, 0.0, 1.0)
+  let alpha = max(rough * rough, 0.001)
+  let view = vec3f(sqrt(max(1.0 - nv * nv, 0.0)), 0.0, nv)
+  let stretched = normalize(vec3f(alpha * view.x, 0.0, nv))
+  let gv = length(vec2f(alpha * view.x, nv))
+  let charlie_power = 1.0 / max(rough, 0.05)
+  var sum = vec3f(0.0, 0.0, 0.0)
+  for i in 0..1024 {
+    let u = (f32(i) + 0.5) / 1024.0
+    let phi = 6.283185307 * fract(f32(i) * 0.618033989 + 0.25)
+    let axis = vec2f(cos(phi), sin(phi))
+    let z = 1.0 - u * (1.0 + stretched.z)
+    let cap = vec3f(axis * sqrt(max(0.0, 1.0 - z*z)), z) + stretched
+    let h = normalize(vec3f(alpha * cap.xy, max(cap.z, 0.0)))
+    let vh = dot(view, h)
+    let light = 2.0 * vh * h - view
+    var split = vec2f(0.0, 0.0)
+    if light.z > 0.0 {
+      let gl = length(vec3f(alpha * light.xy, light.z))
+      let ratio = light.z * (nv + gv) / (light.z * gv + nv * gl)
+      let grazing = pow(clamp(1.0 - vh, 0.0, 1.0), 5.0)
+      split = vec2f(1.0 - grazing, grazing) * ratio
+    }
+    let nl = sqrt(1.0 - u)
+    let hc = normalize(view + vec3f(axis * sqrt(u), nl))
+    let sheen = (2.0 + charlie_power) * pow(max(1.0 - hc.z*hc.z, 0.0), 0.5 * charlie_power) /
+      (8.0 * (nl + nv - nl * nv))
+    sum = sum + vec3f(split, sheen)
+  }
+  vec4f(sum / 1024.0, 1.0)
+}
+
+# Includes the exact normal-incidence and roughness-one boundary texels.
+pub fn dfg_sample(n_dot_v: f, roughness: f) -> rgb {
+  let p = clamp(vec2f(n_dot_v, roughness), 0.0, 1.0)
+  sample_lod(DfgLut, (p * 63.0 + vec2f(0.5, 0.5)) / 64.0, 0.0).xyz
+}
