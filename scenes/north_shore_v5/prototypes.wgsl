@@ -1,0 +1,146 @@
+{{GEOMETRY}}
+{{TYPES}}
+{{VALUE3}}
+{{LEAVES}}
+@group(1) @binding(0) var<storage,read_write> Leaves:array<Patch>;
+@group(1) @binding(1) var<storage,read_write> Nodes:array<Node>;
+const TAU=6.2831853;
+const PI=3.14159265;
+fn spine(f:u32,seed:u32,t:f32)->vec3f {
+    let sweep=(rnd(seed)-.5)*.17;let phase=TAU*rnd(seed+11u);
+    let sag=array<f32,3>(.34,.17,.27)[f];
+    return vec3f(sweep*sin(PI*t)+.021*t*sin(6.*t+phase),
+        (.13+.12*rnd(seed+9u))*sin(PI*t)-sag*t*t,t);
+}
+fn stem(f:u32,seed:u32,t:f32,u:f32)->LeafPoint {
+    let c=spine(f,seed,t);let a=TAU*u;let radius=select(.006,.011,f==1u)*(1.-.94*t);
+    let n=vec3f(cos(a),sin(a),0);
+    return LeafPoint(c+radius*n,n);
+}
+fn blade(f:u32,seed:u32,k:u32,uv:vec2f)->LeafPoint {
+    let pairs=select(7u,18u,f==2u);let hand=select(-1.,1.,(k&1u)==0u);
+    let t=(f32(k/2u)+.46+.31*hand+.25*rnd(seed+k))/f32(pairs)*.87+.061;
+    let root=spine(f,seed,t);
+    let spread=pow(max(.0001,sin(PI*pow(t,.72))),.58)*(1.-.35*t);
+    let len=select(.28+.16*rnd(k+seed),.131+.058*rnd(seed+551u),f==2u)*spread;
+    let axis=normalize(vec3f(hand,.38*(rnd(seed+31u*k)-.41),.31+.38*t));
+    let wing=normalize(cross(UP,axis)+UP*(rnd(seed+71u*k)-.5)*1.03);
+    return {{LAMINA}}(root,axis,wing,len,len*select(.29,.092,f==2u),.16+.22*rnd(seed+k+16u),
+                     (rnd(seed+11u*k)-.5)*1.40,select(.075,.22,f==2u),uv);
+}
+// A leaf grows at one of four nodes on a laterally branching alder shoot.
+fn alder_joint(seed:u32,k:u32,t:f32)->vec3f {
+    let hand=select(-1.,1.,(k&1u)==0u);
+    let at=.13+.142*f32(k/2u)+.032*rnd(seed+k);
+    let reach=(.26+.14*sin(PI*at))*(1.-.48*at)*(.85+.28*rnd(seed+k*41u));
+    return spine(1u,seed,at)+vec3f(hand*reach*t,.028*sin(PI*t)+(.12*rnd(seed+k*13u)-.073)*t,
+                                      (.115+.11*(1.-at))*t);
+}
+fn alder(seed:u32,slot:u32,uv:vec2f)->LeafPoint {
+    let arm=slot/40u;let k=slot%40u;
+    if k<4u {
+        let t=(f32(k)+uv.y)*.25;let pt=alder_joint(seed,arm,t);
+        return LeafPoint(pt+vec3f(0,0,(uv.x-.5)*.009*(1.-.85*t)),UP);
+    }
+    let leaf=(k-4u)/9u;let cell=(k-4u)%9u;
+    let v=vec2f((f32(cell%3u)+uv.x)/3.,(f32(cell/3u)+uv.y)/3.);
+    let t=.24+.245*f32(leaf);let base=alder_joint(seed,arm,t);
+    let ax=normalize(alder_joint(seed,arm,t+.01)-base);
+    let side=normalize(cross(UP,ax));let hand=select(-1.,1.,((arm+leaf)&1u)==0u);
+    let dir=normalize(.83*ax+side*hand*select(.77,.13,leaf==3u)+UP*(rnd(seed+arm*4u+leaf)-.6)*.72);
+    let wing=normalize(cross(UP,dir)+UP*(rnd(seed+arm*19u+leaf)-.50));
+    let len=.10+.081*rnd(seed+arm*53u+leaf*17u);
+    return {{LAMINA}}(base,dir,wing,len,len*.30,.21,(rnd(seed+arm+leaf)-.5)*1.32,.088,v);
+}
+fn cedar_arm(seed:u32,k:u32,t:f32)->vec3f {
+    let hand=select(-1.,1.,(k&1u)==0u);
+    let s=.06+.087*f32(k/2u)+.024*rnd(seed+k);let base=spine(0u,seed,s);
+    let radius=(.16+.31*sin(PI*pow(s,.76)))*(1.-.39*s)*(.85+.31*rnd(seed+7u*k));
+    let bend=.09+.17*rnd(seed+951u+k);
+    return base+vec3f(hand*radius*(t-.13*t*t),-.045*t-bend*t*t,.055*t+.14*t*t);
+}
+fn cedar(seed:u32,k:u32,uv:vec2f)->LeafPoint {
+    let branch=k/22u;let part=k%22u;
+    if part<2u {
+        let t=(f32(part)+uv.y)*.5;let c=cedar_arm(seed,branch,t);
+        return LeafPoint(c+vec3f(0,0,(uv.x-.5)*.013*(1.-.8*t)),UP);
+    }
+    let needle=part-2u;let s=.045+.094*f32(needle/2u)+.029*f32(needle&1u);
+    let base=cedar_arm(seed,branch,s);let axis=normalize(cedar_arm(seed,branch,s+.01)-base);
+    let side=normalize(cross(UP,axis));let h=select(-1.,1.,(needle&1u)!=0u);
+    let dir=normalize(.61*axis+side*h-.11*UP);
+    let len=(.039+.063*(1.-s))*(.81+.35*rnd(k+seed));
+    // One folded diamond represents a terminal, decussate scale spray.
+    let tip=base+len*(dir-.18*UP);
+    let mid=mix(base,tip,.48);let wing=normalize(cross(UP,dir))*len*.15;
+    var pt=base;if uv.x>.5 && uv.y<.5 {pt=mid+wing;}
+    if uv.y>.5 {pt=select(mid-wing,tip,uv.x>.5);}
+    return LeafPoint(pt,normalize(UP+wing*(2.*uv.x-1.)*9.-.3*dir));
+}
+fn cushion_height(r:f32,az:f32,seed:u32)->f32 {
+    let edge=.020*(1.+.21*sin(3.*az+f32(seed))+.15*cos(5.*az-.13*f32(seed)));
+    return (.0029+.0051*rnd(seed+7u))*pow(max(0.,1.-r*r/(edge*edge)),.68);
+}
+fn cushion(seed:u32,k:u32,uv:vec2f)->LeafPoint {
+    let a=(f32(k%12u)+uv.x)*TAU/12.;let t=(f32(k/12u)+uv.y)/4.;
+    let edge=.020*(1.+.21*sin(3.*a+f32(seed))+.15*cos(5.*a-.13*f32(seed)));
+    let r=edge*t;let radial=vec3f(cos(a),0,sin(a));
+    let q=r*radial+UP*(cushion_height(r,a,seed)-.00065);
+    let slope=(cushion_height(max(0.,r-.0005),a,seed)-cushion_height(r+.0005,a,seed))/.001;
+    return LeafPoint(q,normalize(UP+radial*slope));
+}
+fn rosette(f:u32,seed:u32,k:u32,uv:vec2f)->LeafPoint {
+    let shoot=k/6u;let rank=k%6u;let az=TAU*rnd(seed+shoot*17u);
+    let r=.014*sqrt(rnd(seed+shoot*59u));let radial=vec3f(cos(az),0,sin(az));
+    let origin=r*radial+UP*cushion_height(r,az,seed);let axis=normalize(UP+.48*radial);let height=.0034+.00125*rnd(seed+shoot*37u);
+    let s=f32(rank)/6.;let phi=az+2.399963*f32(rank);
+    let out=vec3f(cos(phi),0,sin(phi));let side=normalize(cross(out,UP));
+    let root=origin+axis*height*.74*s+radial*.004*s*s;
+    let tip=root+height*(axis*(.40-.11*s)+out*select(.48,.31,f==4u));
+    let mid=mix(root,tip,.46);let wing=.00105*side;
+    var pt=root;if uv.x>.5 && uv.y<.5 {pt=mid+wing+UP*.00025;}
+    if uv.y>.5 {pt=select(mid-wing,tip,uv.x>.5);}
+    return LeafPoint(pt,normalize(out+UP*.8+side*.28*(2.*uv.x-1.)));
+}
+@compute @workgroup_size(64) fn model(@builtin(global_invocation_id) gid:vec3u){
+    let i=gid.x;if Leaves[i].n[3].w<0. {return;}
+    let index=i/512u;let f=index/8u;let seed=(index%8u)*973u+41u;let k=i%512u;var p:Patch;
+    for(var j=0u;j<4u;j++){
+        let c=array<vec2f,4>(vec2f(0),vec2f(1,0),vec2f(1),vec2f(0,1))[j];
+        var pt:LeafPoint;var uv=c;var m=array<u32,5>(FAN,SPRAY,FERN,MOSS,MOSS)[f];
+        if f>=3u {
+            if k>=120u {break;}
+            if k<72u {pt=rosette(f,seed,k,c);uv=vec2f(f32(f-3u),.65*f32(k%6u)/6.+.35*c.y);}
+            else {pt=cushion(seed,k-72u,c);uv=vec2f(f32(f-3u),.12+.25*c.y);m=TURF;}
+        }else if k<24u {
+            let t=(f32(k/3u)+c.y)/8.;pt=stem(f,seed,t,(f32(k%3u)+c.x)/3.);m=BARK;
+        }else if f==0u {
+            if k>=464u {break;}pt=cedar(seed,k-24u,c);
+        }else if f==1u {
+            if k>=504u {break;}
+            let part=(k-24u)%40u;pt=alder(seed,k-24u,c);
+            if part<4u {m=BARK;}else{
+                let cell=(part-4u)%9u;uv=(vec2f(f32(cell%3u),f32(cell/3u))+c)/3.;
+            }
+        }else {
+            let rows=select(8u,6u,f==2u);let num=select(14u,36u,f==2u);
+            let slot=k-24u;let organ=slot/(rows*2u);if organ>=num {break;}
+            uv=vec2f((f32(slot%2u)+c.x)*.5,(f32((slot/2u)%rows)+c.y)/f32(rows));
+            pt=blade(f,seed,organ,uv);
+        }
+        p.p[j]=vec4f(pt.p,pack_uv(uv));p.n[j]=vec4f(pt.n,f32(m));
+    }
+    p.n[3].w=-1.;Leaves[i]=p;
+}
+@compute @workgroup_size(256) fn bound_models(@builtin(workgroup_id) g:vec3u,@builtin(local_invocation_index) lane:u32){
+    let base=2u*CAPACITY+g.x*1024u;
+    if Nodes[base+1u].link!=0u {return;}
+    for(var j=lane;j<512u;j+=256u){
+        let id=g.x*512u+j;Nodes[base+512u+j]=patch_box(Leaves[id],id);
+    }
+    storageBarrier();
+    for(var w=256u;w>0u;w/=2u){
+        if lane<w {let i=w+lane;let child=base+2u*i;Nodes[base+i]=combine(Nodes[child],Nodes[child+1u],child);}
+        storageBarrier();
+    }
+}
