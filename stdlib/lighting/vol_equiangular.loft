@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+# offset is the light's signed axial projection from the start of the ray,
+# d its perpendicular distance, span the segment length. Result is (t, pdf/m).
+pub fn equiangular_segment(offset: f, d: f, span: f, u0: f) -> v2 =
+  wgsl(offset: f, d: f, span: f, u0: f) -> v2 {
+    if span <= 0 { return vec2f(0); }
+    let u = clamp(u0, 0.0, 1.0);
+    let a = -offset;
+    let b = span-offset;
+    if d == 0 {
+        // A collinear light outside has an invertible reciprocal-square CDF.
+        // An on-segment point is singular; the explicit uniform proposal has
+        // full support and leaves the physical emitter model to the caller.
+        if a*b <= 0 { return vec2f(span*u, 1/span); }
+        let z = a*b/mix(b,a,u);
+        return vec2f(span*u*z/b, a*b/(span*z*z));
+    }
+    let angle = atan2(d*span, d*d+a*b);
+    // Rotate from the nearer CDF endpoint to avoid subtracting two nearly
+    // equal angles for distant lights, and cancellation at segment endpoints.
+    let phi = min(u,1-u)*angle;
+    let s = sin(phi);
+    let c = cos(phi);
+    var t: f32;
+    if u <= 0.5 { t = s*(d*d+a*a)/(d*c-a*s); }
+    else { t = span-s*(d*d+b*b)/(d*c+b*s); }
+    t = clamp(t,0.0,span);
+    let z = t-offset;
+    return vec2f(t,d/(angle*(d*d+z*z)));
+  }

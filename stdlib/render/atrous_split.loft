@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+# Each stride reads both lobes from the preceding pass and writes two MRTs.
+target DiffuseA: rgba32f view
+target GlossyA: rgba32f view
+target DiffuseB: rgba32f view
+target GlossyB: rgba32f view
+
+pub schedule atrous_split(film) {
+  pass separate_lobes reads [FrameUniform,CinemaDiffuse,CinemaGlossy,CinemaAlbedo,CinemaF0,CinemaGeometry] writes [DiffuseA,GlossyA] {
+    draw("atrous_split.wgsl","screen","separate",vertices: 3,cull: none,d_input: "DiffuseB",s_input: "GlossyB",stride: 1,film: film)
+  }
+  pass atrous_1 reads [FrameUniform,DiffuseA,GlossyA,CinemaAlbedo,CinemaF0,CinemaGeometry] writes [DiffuseB,GlossyB] {
+    draw("atrous_split.wgsl","screen","wavelet",vertices: 3,cull: none,d_input: "DiffuseA",s_input: "GlossyA",stride: 1,film: film)
+  }
+  pass atrous_2 reads [FrameUniform,DiffuseB,GlossyB,CinemaAlbedo,CinemaF0,CinemaGeometry] writes [DiffuseA,GlossyA] {
+    draw("atrous_split.wgsl","screen","wavelet",vertices: 3,cull: none,d_input: "DiffuseB",s_input: "GlossyB",stride: 2,film: film)
+  }
+  pass atrous_4 reads [FrameUniform,DiffuseA,GlossyA,CinemaAlbedo,CinemaF0,CinemaGeometry] writes [DiffuseB,GlossyB] {
+    draw("atrous_split.wgsl","screen","wavelet",vertices: 3,cull: none,d_input: "DiffuseA",s_input: "GlossyA",stride: 4,film: film)
+  }
+  pass atrous_8 reads [FrameUniform,DiffuseB,GlossyB,CinemaAlbedo,CinemaF0,CinemaGeometry] writes [DiffuseA,GlossyA] {
+    draw("atrous_split.wgsl","screen","wavelet",vertices: 3,cull: none,d_input: "DiffuseB",s_input: "GlossyB",stride: 8,film: film)
+  }
+  pass atrous_16 reads [FrameUniform,DiffuseA,GlossyA,CinemaAlbedo,CinemaF0,CinemaGeometry] writes [DiffuseB,GlossyB] {
+    draw("atrous_split.wgsl","screen","wavelet",vertices: 3,cull: none,d_input: "DiffuseA",s_input: "GlossyA",stride: 16,film: film)
+  }
+  pass cinema_display reads [FrameUniform,DiffuseB,GlossyB,CinemaDiffuse,CinemaGlossy,CinemaAlbedo,CinemaF0] writes [Swapchain] {
+    draw("atrous_split.wgsl","screen","present",vertices: 3,cull: none,d_input: "DiffuseB",s_input: "GlossyB",stride: 1,film: film)
+  }
+}

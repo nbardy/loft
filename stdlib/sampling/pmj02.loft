@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+# Bind this function together with pmj02.wgsl in an authored pass.
+# pair is a semantic 2D dimension. index is the absolute path number.
+pub fn pmj02(px: u, py: u, index: u, pair: u) -> v2 =
+  wgsl(px: u, py: u, index: u, pair: u) -> v2 {
+    return pmj_pair(vec2u(px, py), index, pair);
+  }
