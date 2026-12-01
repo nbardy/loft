@@ -1,0 +1,26 @@
+use stdlib::domains::roads_asphalt::{road_crown}
+use stdlib::textures::microflake::{microflake_slope}
+use stdlib::textures::histogram_blend::{histogram_blend_rank}
+use stdlib::textures::gabor::{gabor_kernel}
+use stdlib::materials::layers::{wet_porosity}
+
+# UV (0..1) spans 7.2 m across the crown and 6 m along station.
+# Linear RGB + ambient occlusion. Signed cross/along slopes + roughness + water coverage.
+pub target RoadColorAO: rgba16f 1024x1024
+pub target RoadSlopeRW: rgba16f 1024x1024
+# Absolute elevation in metres, perceptual roughness, water coverage, unused.
+pub target RoadElevation: rgba16f 1024x1024
+struct RoadFlag { ready: u }
+pub schedule bake_asphalt(seed = 543) {
+  table(RoadReady,row: RoadFlag,capacity: 256)
+  pass deposit_asphalt reads [FrameUniform] writes [RoadColorAO,RoadElevation,RoadReady] {
+    dispatch("asphalt_puddles.wgsl","deposit",[16,16,1], seed: seed, height_out: "RoadElevation", height_in: "unused_height",
+      layers: "../materials/layers.wgsl", wet: wet_porosity, crown: road_crown, flake: microflake_slope,
+      rank: histogram_blend_rank, gabor: "gabor.wgsl", gabor_kernel: gabor_kernel)
+  }
+  pass pack_asphalt reads [FrameUniform,RoadElevation] writes [RoadSlopeRW,RoadReady] {
+    dispatch("asphalt_puddles.wgsl","pack",[16,16,1], seed: seed, height_out: "unused_height", height_in: "RoadElevation",
+      layers: "../materials/layers.wgsl", wet: wet_porosity, crown: road_crown, flake: microflake_slope,
+      rank: histogram_blend_rank, gabor: "gabor.wgsl", gabor_kernel: gabor_kernel)
+  }
+}

@@ -1,0 +1,24 @@
+use stdlib::textures::asphalt_puddles::{bake_asphalt,RoadColorAO,RoadSlopeRW,RoadElevation}
+use stdlib::domains::roads_asphalt::{road_hermite,road_crown}
+use stdlib::materials::openpbr::{eval_multiscatter_ggx}
+
+# Fixed-camera photographic proof. Cache four subpixel samples at the master
+# resolution. The final pass fits the frame to the requested viewport.
+target RoadProof: rgba16f 1400x880
+struct ProofFlag { ready: u }
+schedule Main {
+  bake_asphalt()
+  table(ProofReady,row: ProofFlag,capacity: 256)
+  pass road_at_dusk reads [FrameUniform,RoadColorAO,RoadSlopeRW,RoadElevation] writes [RoadProof,ProofReady] {
+    dispatch("smoke_roads.wgsl","expose",[16,16,1],
+      deck: "../stdlib/domains/roads_asphalt.wgsl", hermite: road_hermite, crown: road_crown,
+      optics: "../stdlib/materials/openpbr.wgsl", dfg: "../stdlib/materials/dfg_lut.wgsl",
+      specular: eval_multiscatter_ggx, proof_out: "RoadProof", proof_in: "unused_input")
+  }
+  pass present_road reads [FrameUniform,RoadProof] writes [Swapchain] {
+    draw("smoke_roads.wgsl","screen","present",vertices: 3,cull: none,
+      deck: "../stdlib/domains/roads_asphalt.wgsl", hermite: road_hermite, crown: road_crown,
+      optics: "../stdlib/materials/openpbr.wgsl", dfg: "../stdlib/materials/dfg_lut.wgsl",
+      specular: eval_multiscatter_ggx, proof_out: "unused_output", proof_in: "RoadProof")
+  }
+}
