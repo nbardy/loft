@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: Apache-2.0
+# Allocate exact capacities. The producer fills BlasTriangles, BlasPrototypes,
+# TlasInstances and both Morton domain corners (TlasDomain). Use instance_of()
+# for signed nonuniform scale + quaternion rotation. Prototypes use contiguous triangle runs:
+# (first triangle, triangle count, node offset, nextPow2(ceil(count / 4))).
+# Reserve 2*leaf_capacity nodes per prototype. Local heap index zero is unused.
+# populate(instances) must return immediately when TlasReady[0] is set. The
+# final dispatch publishes the immutable tree after all workgroups finish.
+# Authored dispatches have no load clock in v1, so later frames test the flag.
+# Query shaders include tlas_blas.wgsl. Loft reflects storage access from the
+# shared declarations, so list the six traversal buffers in the pass writes.
+struct TriangleRow { a:v4, b:v4, c:v4, attributes:v4 }
+struct InstanceRow { rotation:v4, translation:v4, scale:v4, inverse_scale:v4, lower:v4, upper:v4 }
+struct NodeRow { lower:v4, upper:v4 }
+struct FourWords { data:v4 }
+struct PairRow { a:u, b:u }
+struct FlagRow { value:u }
+
+pub schedule tlas_blas(instances, prototypes, triangles, blas_nodes, populate) {
+  table(TlasInstances,row: InstanceRow,capacity: instances)
+  table(BlasPrototypes,row: FourWords,capacity: prototypes)
+  table(BlasTriangles,row: TriangleRow,capacity: triangles)
+  table(BlasNodes,row: NodeRow,capacity: blas_nodes)
+  table(TlasDomain,row: FourWords,capacity: 2)
+  table(TlasKeys,row: PairRow,capacity: instances * 2)
+  table(TlasBins,row: FlagRow,capacity: 16384)
+  table(TlasNodes,row: NodeRow,capacity: ((instances + 3) / 4) * 2)
+  table(TlasReady,row: FlagRow,capacity: 1)
+  populate(instances)
+
+  pass build_prototypes reads [FrameUniform] writes [TlasReady,BlasTriangles,BlasPrototypes,BlasNodes] {
+    dispatch("tlas_blas.wgsl","build_blas",(prototypes+31)/32)
+  }
+  pass morton_centroids reads [FrameUniform] writes [TlasDomain,TlasReady,TlasInstances,TlasKeys,BlasPrototypes,BlasNodes] {
+    dispatch("tlas_blas.wgsl","morton_keys",(instances+63)/64)
+  }
+  pass sort_morton_keys reads [FrameUniform] writes [TlasReady,TlasKeys,TlasBins] {
+    dispatch("tlas_blas.wgsl","sort_morton",1)
+  }
+  pass bound_leaves reads [FrameUniform] writes [TlasReady,TlasInstances,TlasKeys,TlasNodes] {
+    dispatch("tlas_blas.wgsl","build_leaves",(instances+255)/256)
+  }
+  pass link_radix_tree reads [FrameUniform] writes [TlasReady,TlasNodes,TlasKeys] {
+    dispatch("tlas_blas.wgsl","link_radix",(instances+255)/256)
+  }
+  pass publish_tlas reads [FrameUniform] writes [TlasReady] {
+    dispatch("tlas_blas.wgsl","publish",1)
+  }
+}
