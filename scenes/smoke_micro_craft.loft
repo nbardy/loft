@@ -1,0 +1,34 @@
+use stdlib::textures::micro_craft::{CraftSurface,torn_volcanic_glass,wet_gneiss_granite,shredded_cedar_bark}
+use stdlib::textures::gabor::{gabor_kernel}
+use stdlib::materials::openpbr::{OpenPbrParams,openpbr_defaults}
+use stdlib::materials::dfg_lut::{DfgLut}
+
+# --live specimen=0 (glass), 1 (wet rock), 2 (cedar). Field of view 96 mm.
+param specimen: f = 0.0 in 0.0..2.0
+fn sample_id() -> f { specimen }
+target CraftRelief: rgba16f 1536x1536
+target CraftHorizon: rgba16f 1536x1536
+
+schedule Main {
+  pass bake_relief reads [FrameUniform] writes [CraftRelief] {
+    draw("smoke_micro_craft.wgsl","screen","relief",vertices: 3,cull: none,
+      lattice_src: "../stdlib/noise/value3.wgsl", grad: "../stdlib/noise/grad_deriv.wgsl",
+      spectra: "../stdlib/noise/ridged_spectra.wgsl", craft: "../stdlib/textures/micro_craft.wgsl",
+      gabor_atom: gabor_kernel, glass: torn_volcanic_glass, granite: wet_gneiss_granite, cedar: shredded_cedar_bark,
+      sample_id: sample_id, dfg: "../stdlib/materials/dfg_lut.wgsl", pbr: "../stdlib/materials/openpbr.wgsl", defaults: openpbr_defaults)
+  }
+  pass bake_horizons reads [FrameUniform,CraftRelief] writes [CraftHorizon] {
+    draw("smoke_micro_craft.wgsl","screen","horizons",vertices: 3,cull: none,
+      lattice_src: "../stdlib/noise/value3.wgsl", grad: "../stdlib/noise/grad_deriv.wgsl",
+      spectra: "../stdlib/noise/ridged_spectra.wgsl", craft: "../stdlib/textures/micro_craft.wgsl",
+      gabor_atom: gabor_kernel, glass: torn_volcanic_glass, granite: wet_gneiss_granite, cedar: shredded_cedar_bark,
+      sample_id: sample_id, dfg: "../stdlib/materials/dfg_lut.wgsl", pbr: "../stdlib/materials/openpbr.wgsl", defaults: openpbr_defaults)
+  }
+  pass photograph reads [FrameUniform,CraftRelief,CraftHorizon,DfgLut] writes [Swapchain] {
+    draw("smoke_micro_craft.wgsl","screen","photograph",vertices: 3,cull: none,
+      lattice_src: "../stdlib/noise/value3.wgsl", grad: "../stdlib/noise/grad_deriv.wgsl",
+      spectra: "../stdlib/noise/ridged_spectra.wgsl", craft: "../stdlib/textures/micro_craft.wgsl",
+      gabor_atom: gabor_kernel, glass: torn_volcanic_glass, granite: wet_gneiss_granite, cedar: shredded_cedar_bark,
+      sample_id: sample_id, dfg: "../stdlib/materials/dfg_lut.wgsl", pbr: "../stdlib/materials/openpbr.wgsl", defaults: openpbr_defaults)
+  }
+}
