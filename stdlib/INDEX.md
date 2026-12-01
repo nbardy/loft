@@ -120,4 +120,9 @@ Paths below are relative to `stdlib/`. Start with the [studio quickstart](../doc
 
 ## v1.0 Micro-Texture Craft & Cycles-Parity Showcase (`v1.0.0-rc4`)
 - `stdlib/textures/micro_craft` — Pure-math `0.08 mm/px` footprint-filtered micro-surfaces (`torn_volcanic_glass`, `wet_gneiss_granite`, `shredded_cedar_bark`) + `docs/research/MICROTEXTURE_CRAFT_STUDY.md`.
+- `stdlib/textures/micro_filter` — Metric footprint filtering, analytic residual height jets, unresolved slope variance and normal reconstruction.
+- `stdlib/textures/micro_atoms` — Physical-mm crystals, Gabor fibre packets, peening, shell fractures, optical-depth veins and sheltered deposits.
+- `stdlib/materials/micro_surface` — Linear `MicroSurface` material contract and anisotropic OpenPBR adapter.
+- `stdlib/textures/micro_materials` — Granite, nephrite and patinated bronze evaluators; `wave1_studio(selector)` links the family.
+- `stdlib/engines/micro_studio` — `micro_studio(evaluate)` photographs a 96 mm field with relief, horizon shadows and spatial subsurface transport. Optional control callback and WGSL fragment.
 - `stdlib/botany/cambered_leaves` + `scenes/north_shore_v5/{main,main_4k}.loft` — Displaced granite/cedar geometry, 3D cambered/twisted leaves, volumetric blackbody flame, `15.25 ms` GPU p95 720p game mode & `8m44s` 128-spp Metal cinema master (`8.21×` faster than CPU Cycles).

@@ -1,0 +1,35 @@
+# Millimetre-space atoms on an XY material chart. Include micro_filter's sources.
+# Positive scales; jitter, wear, deposition seeds in [0,1]. Packet returns signed
+# carrier and rejected power. Veins return RGB contributions at 0, 1.5 and 4 mm
+# summed after spectral extinction. Curvature opens toward air (inverse mm).
+
+pub struct McCrystal {
+  cell_id_hash: f, edge_dist_mm: f, grain_cleavage_normal: v3,
+  grain_phase: f, offset_mm: v2
+}
+
+pub struct McPeen {
+  height_mm: f, cavity: f, rim: f, curvature: f
+}
+
+pub struct McChip {
+  height_mm: f, fracture: f, lip: f, terrace: f
+}
+
+pub fn mc_packet(q: v2, scale: f) -> v2 =
+  wgsl(q: v2, scale: f) -> v2 { return mc_packet(q,scale); }
+
+pub fn mc_polycrystal(p_mm: v2, scale_mm: f, jitter: f) -> McCrystal =
+  wgsl(p_mm: v2, scale_mm: f, jitter: f) -> McCrystal { return mc_polycrystal(p_mm,scale_mm,jitter); }
+
+pub fn mc_hammer_peen(p_mm: v2, cell_mm: f, depth_mm: f) -> McPeen =
+  wgsl(p_mm: v2, cell_mm: f, depth_mm: f) -> McPeen { return mc_hammer_peen(p_mm,cell_mm,depth_mm); }
+
+pub fn mc_conchoidal_chip(p_mm: v2, edge_sdf_mm: f, scale_mm: f) -> McChip =
+  wgsl(p_mm: v2, edge_sdf_mm: f, scale_mm: f) -> McChip { return mc_conchoidal_chip(p_mm,edge_sdf_mm,scale_mm); }
+
+pub fn mc_fibrous_veins(p_mm: v3, flow_dir: v2, scale_mm: f) -> v3 =
+  wgsl(p_mm: v3, flow_dir: v2, scale_mm: f) -> v3 { return mc_fibrous_veins(p_mm,flow_dir,scale_mm); }
+
+pub fn mc_crevice_deposit(height_mm: f, curvature: f, wear_mask: f, seed_noise: f) -> f =
+  wgsl(height_mm: f, curvature: f, wear_mask: f, seed_noise: f) -> f { return mc_crevice_deposit(height_mm,curvature,wear_mask,seed_noise); }

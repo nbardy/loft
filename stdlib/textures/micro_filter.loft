@@ -1,0 +1,25 @@
+# Fragment-stage chart filters. Supply value3, grad_deriv and ridged_spectra WGSL.
+# scale is the requested pixel footprint divided by the measured screen pitch (positive).
+# microrelief returns mm, two screen-space height differentials (mm/pixel) and
+# unresolved mean-square slope per axis. reconstruct_normal takes p in mm.
+
+pub fn mc_pitch(q: v2) -> f =
+  wgsl(q: v2) -> f { return mc_pitch(q); }
+
+pub fn mc_noise(q: v2, scale: f) -> f =
+  wgsl(q: v2, scale: f) -> f { return mc_noise(q,scale); }
+
+pub fn mc_edge(x: f, bevel: f, scale: f) -> f =
+  wgsl(x: f, bevel: f, scale: f) -> f { return mc_edge(x,bevel,scale); }
+
+pub fn mc_grain(q: v2, scale: f) -> f =
+  wgsl(q: v2, scale: f) -> f { return mc_grain(q,scale); }
+
+pub fn mc_microrelief(chart: v2, point_mm: v3, strength: f, scale: f) -> v4 =
+  wgsl(chart: v2, point_mm: v3, strength: f, scale: f) -> v4 { return mc_microrelief(chart,point_mm,strength,scale); }
+
+pub fn mc_fold_roughness(base_rough: f, extra_var: f) -> f =
+  wgsl(base_rough: f, extra_var: f) -> f { return mc_fold_roughness(base_rough,extra_var); }
+
+pub fn mc_reconstruct_normal(p: v3, n: v3, dh_coarse: v2, d_micro: v2) -> v3 =
+  wgsl(p: v3, n: v3, dh_coarse: v2, d_micro: v2) -> v3 { return mc_reconstruct_normal(p,n,dh_coarse,d_micro); }

@@ -1,0 +1,6 @@
+use stdlib::textures::micro_materials::{wave1_studio}
+
+# Granite, nephrite, hammered bronze.
+param specimen: f = 0.0 in 0.0..2.0
+fn selected_specimen() -> f { specimen }
+schedule Main { wave1_studio(selected_specimen) }
