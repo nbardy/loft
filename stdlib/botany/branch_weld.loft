@@ -1,0 +1,11 @@
+# Cross sections use the tangent, transported seam and radial slope from pipe_model.
+# u is one turn, v is local to this internode. profile scales the tube radius.
+# At forks, sample bark_uv and parent_uv separately and mix by parent_weight:
+# interpolating their angles would introduce a fractional-turn texture seam.
+pub struct BranchEnd { center:rgb, radius:f, axis:rgb, arc:f, seam:rgb, slope:f }
+pub struct WeldPoint { p:rgb, bark_uv:v2, parent_uv:v2, parent_weight:f }
+# Include branch_weld.wgsl in the consuming WGSL template.
+pub fn branch_surface(base:BranchEnd, tip:BranchEnd, lateral:bool, uv:v2, profile:f)->WeldPoint =
+  wgsl(base:BranchEnd, tip:BranchEnd, lateral:bool, uv:v2, profile:f)->WeldPoint {
+    return branch_surface(base,tip,lateral,uv,profile);
+  }

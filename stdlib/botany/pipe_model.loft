@@ -1,0 +1,22 @@
+use stdlib::botany::colonization::{GrowthNode}
+
+# tangent/radius, transported seam/arc length, and
+# (continuing child or -1, summed r^n, immediate child count, radial slope per metre).
+pub struct PipeSection { axis_radius:v4, seam_arc:v4, fork:v4 }
+
+pub schedule pipe_model(capacity, exponent = 2.35) {
+  table(Pipes,row: PipeSection,capacity: capacity)
+  pass size_pipes reads [FrameUniform,TreeNodes] writes [Pipes] {
+    dispatch("pipe_model.wgsl","size_pipes",1, exponent: exponent)
+  }
+}
+
+# Multiply the bole radius by this profile. height is measured above the root
+# plane, theta in turns. The flutes widen and reach sideways at ground contact.
+pub fn buttress_flare(height:f, theta:f, root_radius:f) -> f {
+  let h = max(0.0,height) / max(0.00001,root_radius)
+  let a = theta * 6.2831853
+  let twist = 0.38 * sin(1.7*h + 2.0*a)
+  let ribs = 0.5 + 0.5*cos(6.0*a + 1.22*sin(a) + 0.76*sin(3.0*a-0.5) + twist)
+  1.0 + 0.35*exp(-1.8*h) + (0.12*exp(-0.42*h)+2.25*exp(-1.13*h))*ribs*ribs
+}

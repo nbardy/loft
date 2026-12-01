@@ -1,0 +1,46 @@
+# One specimen and shadow map. Both panels resolve the same coverage and depth.
+use stdlib::botany::colonization::{GrowthNode, AttractionPoint, colonize}
+use stdlib::botany::pipe_model::{pipe_model, buttress_flare}
+use stdlib::botany::branch_weld::{branch_surface}
+use stdlib::botany::frond_cards::{frond_card}
+use stdlib::botany::micro_sprigs::{sprig_sample, micro_sprig}
+
+target BotanicalShadow: depth32f 2048x2048
+target BotanicalDepth: depth32f view
+target BotanicalBeauty: rgba16f view
+target BotanicalClay: rgba16f view
+
+schedule Main {
+  table(SeedNodes,row: GrowthNode,capacity: 133)
+  table(Attractors,row: AttractionPoint,capacity: 864)
+  pass seed_habitat reads [FrameUniform] writes [SeedNodes,Attractors] {
+    dispatch("smoke_botany.wgsl","habitat",14,
+      weld: "../stdlib/botany/branch_weld.wgsl", branch: branch_surface, flare: buttress_flare,
+      cards: "../stdlib/botany/frond_cards.wgsl", card: frond_card,
+      sprigs: "../stdlib/botany/micro_sprigs.wgsl", scatter: sprig_sample, sprig: micro_sprig,
+      maps: "../stdlib/materials/botanical_maps.wgsl")
+  }
+  colonize(640,864,12,0.19,0.89,0.195,0.17,0.31,0.37)
+  pipe_model(640,2.35)
+  pass cast_specimen reads [FrameUniform,TreeNodes,Pipes] writes [BotanicalShadow] {
+    draw("smoke_botany.wgsl","shadow_vs","shadow_fs",vertices: 3516240,cull: none,
+      weld: "../stdlib/botany/branch_weld.wgsl", branch: branch_surface, flare: buttress_flare,
+      cards: "../stdlib/botany/frond_cards.wgsl", card: frond_card,
+      sprigs: "../stdlib/botany/micro_sprigs.wgsl", scatter: sprig_sample, sprig: micro_sprig,
+      maps: "../stdlib/materials/botanical_maps.wgsl")
+  }
+  pass photograph reads [FrameUniform,TreeNodes,Pipes,BotanicalShadow] writes [BotanicalBeauty,BotanicalClay,BotanicalDepth] {
+    draw("smoke_botany.wgsl","camera_vs","specimen",vertices: 3516246,cull: none,
+      weld: "../stdlib/botany/branch_weld.wgsl", branch: branch_surface, flare: buttress_flare,
+      cards: "../stdlib/botany/frond_cards.wgsl", card: frond_card,
+      sprigs: "../stdlib/botany/micro_sprigs.wgsl", scatter: sprig_sample, sprig: micro_sprig,
+      maps: "../stdlib/materials/botanical_maps.wgsl")
+  }
+  pass compare reads [FrameUniform,BotanicalBeauty,BotanicalClay] writes [Swapchain] {
+    draw("smoke_botany.wgsl","fullscreen","plate",vertices: 3,cull: none,
+      weld: "../stdlib/botany/branch_weld.wgsl", branch: branch_surface, flare: buttress_flare,
+      cards: "../stdlib/botany/frond_cards.wgsl", card: frond_card,
+      sprigs: "../stdlib/botany/micro_sprigs.wgsl", scatter: sprig_sample, sprig: micro_sprig,
+      maps: "../stdlib/materials/botanical_maps.wgsl")
+  }
+}
