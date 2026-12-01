@@ -1,0 +1,22 @@
+use stdlib::textures::rock_strata::{bake_rock_strata,RockColorAO,RockNormalRP}
+use stdlib::domains::rocks_cliffs::{scatter_river_cobbles}
+
+struct PlateStamp { width:u, height:u }
+target RiverPlate: rgba16f view
+schedule Main {
+  table(PlateExtent,row: PlateStamp,capacity: 256)
+  bake_rock_strata()
+  scatter_river_cobbles()
+  pass riverbank reads [FrameUniform,RiverCobbles,RockColorAO,RockNormalRP] writes [RiverPlate,PlateExtent] {
+    dispatch("smoke_rocks_cliffs.wgsl","expose_plate",[16,16,1],plate_out: "RiverPlate",plate_in: "unused_read",
+      geometry: "../stdlib/domains/rocks_cliffs.wgsl",seed: 79,access: "read",publish: "",
+      layers: "../stdlib/materials/layers.wgsl",openpbr: "../stdlib/materials/openpbr.wgsl",
+      dfg: "../stdlib/materials/dfg_lut.wgsl")
+  }
+  pass display_plate reads [FrameUniform,RiverPlate] writes [Swapchain] {
+    draw("smoke_rocks_cliffs.wgsl","screen","display",vertices: 3,cull: none,
+      geometry: "../stdlib/domains/rocks_cliffs.wgsl",seed: 79,access: "read",publish: "",
+      layers: "../stdlib/materials/layers.wgsl",openpbr: "../stdlib/materials/openpbr.wgsl",
+      dfg: "../stdlib/materials/dfg_lut.wgsl",plate_out: "unused_plate",plate_in: "RiverPlate")
+  }
+}
