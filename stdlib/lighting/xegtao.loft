@@ -9,19 +9,13 @@ target RawHorizon: rgba16f view * 0.5
 pub target BentVisibility: rgba16f view * 0.5
 
 pub schedule xegtao(radius = 1.3) {
-  pass depth_half reads [AaaGuide] writes [DepthHalf] {
-    draw("xegtao.wgsl","screen","reduce_full",vertices: 3,cull: none,radius: radius)
-  }
-  pass depth_quarter reads [DepthHalf] writes [DepthQuarter] {
-    draw("xegtao.wgsl","screen","reduce_half",vertices: 3,cull: none,radius: radius)
-  }
-  pass depth_eighth reads [DepthQuarter] writes [DepthEighth] {
-    draw("xegtao.wgsl","screen","reduce_quarter",vertices: 3,cull: none,radius: radius)
+  pass depth_pyramid reads [AaaGuide] writes [DepthHalf,DepthQuarter,DepthEighth] {
+    dispatch("xegtao.wgsl","prefilter",DepthHalf,radius: radius,src: "sampled",dst: "")
   }
   pass horizon_slices reads [FrameUniform,AaaGuide,DepthHalf,DepthQuarter,DepthEighth] writes [RawHorizon] {
-    draw("xegtao.wgsl","screen","horizons",vertices: 3,cull: none,radius: radius)
+    draw("xegtao.wgsl","screen","horizons",vertices: 3,cull: none,radius: radius,src: "",dst: "storage")
   }
   pass horizon_denoise reads [AaaGuide,RawHorizon] writes [BentVisibility] {
-    draw("xegtao.wgsl","screen","denoise",vertices: 3,cull: none,radius: radius)
+    draw("xegtao.wgsl","screen","denoise",vertices: 3,cull: none,radius: radius,src: "",dst: "storage")
   }
 }

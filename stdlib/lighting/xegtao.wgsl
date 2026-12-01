@@ -17,29 +17,64 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 @group(1) @binding(0) var AaaGuide:texture_2d<f32>;
-@group(1) @binding(1) var DepthHalf:texture_2d<f32>;
-@group(1) @binding(2) var DepthQuarter:texture_2d<f32>;
-@group(1) @binding(3) var DepthEighth:texture_2d<f32>;
+@group(1) @binding(1) var {{SRC}}DepthHalf:texture_2d<f32>;
+@group(1) @binding(2) var {{SRC}}DepthQuarter:texture_2d<f32>;
+@group(1) @binding(3) var {{SRC}}DepthEighth:texture_2d<f32>;
 @group(1) @binding(4) var RawHorizon:texture_2d<f32>;
+@group(2) @binding(0) var {{DST}}DepthHalf:texture_storage_2d<rgba16float,write>;
+@group(2) @binding(1) var {{DST}}DepthQuarter:texture_storage_2d<rgba16float,write>;
+@group(2) @binding(2) var {{DST}}DepthEighth:texture_storage_2d<rgba16float,write>;
 const search_radius=f32({{RADIUS}});
 @vertex fn screen(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
     return vec4f(array(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[i],0,1);
 }
 // Filter around the farthest valid surface. Thin foreground objects must not
 // become solid near-depth walls at coarse levels.
-fn reduce_depth(image:texture_2d<f32>, q:vec2i, channel:u32)->f32 {
-    var depth=vec4f(0);
-    let hi=vec2i(textureDimensions(image))-1;
-    for(var k=0;k<4;k++){
-        depth[k]=textureLoad(image,min(q*2+vec2i(k&1,k>>1),hi),0)[channel];
-    }
+fn reduce_depth(depth:vec4f)->f32 {
     let far=max(max(depth.x,depth.y),max(depth.z,depth.w));
     let w=clamp(1-(far-depth)/(.5*search_radius),vec4f(0),vec4f(1))*sign(depth);
     return dot(w,depth)/max(dot(w,vec4f(1)),1e-5);
 }
-@fragment fn reduce_full(@builtin(position) p:vec4f)->@location(0) vec4f {return vec4f(reduce_depth(AaaGuide,vec2i(p.xy),3u),0,0,1);}
-@fragment fn reduce_half(@builtin(position) p:vec4f)->@location(0) vec4f {return vec4f(reduce_depth(DepthHalf,vec2i(p.xy),0u),0,0,1);}
-@fragment fn reduce_quarter(@builtin(position) p:vec4f)->@location(0) vec4f {return vec4f(reduce_depth(DepthQuarter,vec2i(p.xy),0u),0,0,1);}
+fn stored_depth(z:f32)->f32 {
+    // Storage is positive binary16. Preserve its precision in shared f32
+    // even on devices without the optional shader-f16 conversion capability.
+    let exponent=bitcast<f32>(bitcast<u32>(z)&0x7f800000u);
+    let step=max(5.96046448e-8,exponent/1024.0);
+    return round(z/step)*step;
+}
+var<workgroup> half_tile:array<f32,64>;
+var<workgroup> quarter_tile:array<f32,16>;
+@compute @workgroup_size(8,8) fn prefilter(@builtin(global_invocation_id) gid:vec3u,
+    @builtin(local_invocation_id) lid:vec3u,@builtin(workgroup_id) group:vec3u) {
+    let hi=vec2i(textureDimensions(AaaGuide))-1; let p=vec2i(min(gid.xy,textureDimensions({{DST}}DepthHalf)-1))*2;
+    var tap=vec4f(0);
+    for(var k=0;k<4;k++){
+        tap[k]=textureLoad(AaaGuide,min(p+vec2i(k&1,k>>1),hi),0).w;
+    }
+    let half_z=reduce_depth(tap);
+    // Match the rounding of three separate RGBA16F levels. Padded lanes
+    // duplicate the image edge and participate in both uniform barriers.
+    half_tile[lid.y*8u+lid.x]=stored_depth(half_z);
+    if all(gid.xy<textureDimensions({{DST}}DepthHalf)){
+        textureStore({{DST}}DepthHalf,vec2i(gid.xy),vec4f(half_z,0,0,1));
+    }
+    workgroupBarrier();
+    if all(lid.xy<vec2u(4)){
+        let q=group.xy*4u+lid.xy;
+        let local=min(q,textureDimensions({{DST}}DepthQuarter)-1)-group.xy*4u;
+        let i=16u*local.y+2u*local.x;
+        let z=reduce_depth(vec4f(half_tile[i],half_tile[i+1u],half_tile[i+8u],half_tile[i+9u]));
+        quarter_tile[lid.y*4u+lid.x]=stored_depth(z);
+        if all(q<textureDimensions({{DST}}DepthQuarter)){textureStore({{DST}}DepthQuarter,vec2i(q),vec4f(z,0,0,1));}
+    }
+    workgroupBarrier();
+    if all(lid.xy<vec2u(2)){
+        let i=8u*lid.y+2u*lid.x;
+        let z=reduce_depth(vec4f(quarter_tile[i],quarter_tile[i+1u],quarter_tile[i+4u],quarter_tile[i+5u]));
+        let q=group.xy*2u+lid.xy;
+        if all(q<textureDimensions({{DST}}DepthEighth)){textureStore({{DST}}DepthEighth,vec2i(q),vec4f(z,0,0,1));}
+    }
+}
 
 fn hilbert64(pixel:vec2u)->u32 {
     var p=pixel&vec2u(63);
@@ -55,9 +90,9 @@ fn hilbert64(pixel:vec2u)->u32 {
     return index;
 }
 fn sample_depth(px:vec2i, step_px:f32)->f32 {
-    if step_px>16 {return textureLoad(DepthEighth,px/8,0).x;}
-    if step_px>7 {return textureLoad(DepthQuarter,px/4,0).x;}
-    return textureLoad(DepthHalf,px/2,0).x;
+    if step_px>16 {return textureLoad({{SRC}}DepthEighth,px/8,0).x;}
+    if step_px>7 {return textureLoad({{SRC}}DepthQuarter,px/4,0).x;}
+    return textureLoad({{SRC}}DepthHalf,px/2,0).x;
 }
 fn representative(q:vec2i)->vec2i {return min(q*2+1,vec2i(textureDimensions(AaaGuide))-1);}
 @fragment fn horizons(@builtin(position) pixel:vec4f)->@location(0) vec4f {
