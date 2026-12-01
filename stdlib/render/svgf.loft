@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: Apache-2.0
+# Independent implementation after Schied et al., HPG 2017, doi:10.1145/3105762.3105770.
+use stdlib::lighting::xegtao::{AaaGuide}
+# Motion.xy = previous UV minus current UV, z = expected previous ray length,
+# w = valid. Supply object motion here as well as camera motion for moving meshes.
+pub target AaaMotion: rgba16f view
+pub target SvgfSignal: rgba16f view * 0.25
+pub target SvgfIndirect: rgba16f view * 0.25
+target TemporalLight: rgba16f view * 0.25
+target TemporalStats: rgba32f view * 0.25
+target WaveletA: rgba16f view * 0.25
+target WaveletB: rgba16f view * 0.25
+
+struct HistoryRow { color_length:v4, guide:v4, moments:v4 }
+struct ViewRow { c0:v4,c1:v4,c2:v4,c3:v4,eye:v4,viewport:v4 }
+# Reserve one history row per quarter-resolution pixel at the maximum viewport.
+pub schedule svgf_history(capacity) {
+  table(PreviousView,row: ViewRow,capacity: 1)
+  table(SvgfHistory,row: HistoryRow,capacity: capacity)
+}
+pub schedule svgf(history_limit = 32) {
+  pass svgf_temporal reads [FrameUniform,AaaGuide,AaaMotion,SvgfSignal,SvgfHistory] writes [TemporalLight,TemporalStats,SvgfHistory] {
+    draw("svgf.wgsl","screen","temporal",vertices: 3,cull: none,input: "TemporalLight",stride: 1,limit: history_limit)
+  }
+  pass svgf_step_1 reads [TemporalLight,AaaGuide] writes [WaveletA] {
+    draw("svgf.wgsl","screen","wavelet",vertices: 3,cull: none,input: "TemporalLight",stride: 1,limit: history_limit)
+  }
+  pass svgf_step_2 reads [WaveletA,AaaGuide] writes [WaveletB] {
+    draw("svgf.wgsl","screen","wavelet",vertices: 3,cull: none,input: "WaveletA",stride: 2,limit: history_limit)
+  }
+  pass svgf_step_4 reads [WaveletB,AaaGuide] writes [SvgfIndirect] {
+    draw("svgf.wgsl","screen","wavelet",vertices: 3,cull: none,input: "WaveletB",stride: 4,limit: history_limit)
+  }
+  pass svgf_save reads [FrameUniform,TemporalLight,TemporalStats,AaaGuide] writes [SvgfHistory,PreviousView] {
+    dispatch("svgf.wgsl","save",TemporalLight,input: "TemporalLight",stride: 1,limit: history_limit)
+  }
+}

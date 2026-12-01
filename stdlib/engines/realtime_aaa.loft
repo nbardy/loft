@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+use stdlib::lighting::ibl_octa::{ibl_lighting}
+use stdlib::lighting::xegtao::{xegtao}
+use stdlib::lighting::froxel_fog::{froxel_fog}
+use stdlib::render::svgf::{svgf_history,svgf}
+use stdlib::render::bloom_kawase::{bloom_kawase}
+
+# geometry() writes AaaGuide (world N, ray distance), AaaSurface (linear base
+# color, signed roughness: negative for metals), AaaDirect (direct+emission),
+# and AaaMotion (previous minus current UV, previous distance, valid).
+# A zero guide distance denotes sky. PreviousView is the prior camera pose.
+# Diffuse irradiance varies slowly. Filter it at quarter width and height,
+# then apply full-resolution albedo, specular and direct light at the receiver.
+pub schedule realtime_aaa(geometry,medium,sun,lamp,ao_radius = 1.3,fog_far = 40.0,
+                          scatter = 0.13,noise_fraction = 0.35,history_capacity = 129600) {
+  svgf_history(history_capacity)
+  geometry()
+  xegtao(ao_radius)
+  ibl_lighting(svgf,noise_fraction)
+  froxel_fog(medium,sun,lamp,fog_far)
+  bloom_kawase(scatter)
+}
