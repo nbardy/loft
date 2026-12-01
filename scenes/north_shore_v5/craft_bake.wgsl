@@ -26,8 +26,11 @@ fn humus(mm:vec2f)->vec4f {
     let pulp=noised2(vec2f(seam/3.1,mm.y/8.)).x;
     let fines=noised2(mm/1.8+9.1).x;
     let ribbon=smoothstep(.47,.77,pulp+.18*(fines-.5));
-    return vec4f(mix(vec3f(.021,.012,.006),vec3f(.121,.068,.032),ribbon)*(.67+.66*fines),
-        1.7*fold+1.45*ribbon+.40*fines);
+    let grit=noised2(mm/3.2+vec2f(12,17)).x;
+    let flake=smoothstep(.66,.85,grit+.13*(fines-.5));
+    let loam=mix(vec3f(.026,.015,.009),vec3f(.128,.082,.050),.42*ribbon+.58*grit);
+    let peat=mix(loam,vec3f(.244,.210,.151),.74*flake)*(.71+.51*fines);
+    return vec4f(peat,1.65*fold+.86*ribbon+.61*fines+1.45*flake);
 }
 fn moss_bed(mm:vec2f,peat:vec4f)->vec4f {
     let chart=mm+2.4*vec2f(noised2(mm/14.2+9.).x,noised2(mm/17.9-3.).x);
@@ -67,6 +70,27 @@ fn organic_sample(layer:vec4f,r:f32)->Specimen {
     let slope=-2.*vec2f(dpdx(layer.w),dpdy(layer.w)); // 0.5 mm per texel
     return Specimen(layer,vec4f(slope,r*r*r*r,0));
 }
+// Adjacent mineral crystals share broken, angular contacts. Distances in mm.
+fn granite_chip(mm:vec2f)->vec4f {
+    let coarse=noised2(mm/18.+7.).x;
+    let q=(mm+1.8*vec2f(coarse,noised2(mm/11.).x))/4.6;
+    let cell=vec2i(floor(q));let uv=fract(q);
+    var first=8.;var second=8.;var mineral=0.;
+    for(var z=-1;z<=1;z++){for(var x=-1;x<=1;x++){
+        let off=vec2i(x,z);let id=cell+off;
+        let d=vec2f(off)+.12+.76*vec2f(lattice(vec3i(id,29)),lattice(vec3i(id,47)))-uv;
+        let r=dot(d,d);
+        if r<first {second=first;first=r;mineral=lattice(vec3i(id,91));}
+        else {second=min(second,r);}
+    }}
+    let joint=1.-smoothstep(.012,.13,second-first);
+    let fine=noised2(mm*1.23+3.).x;
+    let matrix=mix(vec3f(.115,.126,.124),vec3f(.195,.202,.188),coarse);
+    let feldspar=mix(matrix,vec3f(.34,.319,.272),.56*smoothstep(.56,.85,mineral));
+    let fleck=mix(feldspar,vec3f(.028,.031,.030),.43*(1.-smoothstep(.10,.30,mineral)));
+    return vec4f(fleck*mix(.84,1.11,fine)*(1.-.17*joint),
+                 .54*mineral+.22*fine-.31*joint+1.15*coarse);
+}
 @fragment fn deposit(@builtin(position) px:vec4f)->Specimen {
     let row=u32(px.y)/544u;
     let uv=vec2f(px.x,px.y-544.*f32(row))*.0005;
@@ -74,7 +98,7 @@ fn organic_sample(layer:vec4f,r:f32)->Specimen {
     // Fragment derivatives in both library evaluators need uniform control
     // flow. All four rows share this metric chart, including its 16 mm apron.
     let cedar=surface_sample({{CEDAR}}(uv,p,.59,.0005));
-    let rock=surface_sample({{GRANITE}}(p,vec3f(0,0,1),.44,.0005));
+    let rock=organic_sample(granite_chip(uv*1000.),.64);
     let peat=humus(uv*1000.);
     let moss=organic_sample(moss_bed(uv*1000.,peat),.79);
     let soil=organic_sample(peat,.86);

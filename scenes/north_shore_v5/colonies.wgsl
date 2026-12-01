@@ -17,3 +17,16 @@ fn stone_cover(p:vec3f,n:vec3f,uv:vec2f,organ:u32,lan:bool)->f32 {
     let margin=edge-.19*sluice+.13*(joint-.46)*(1.-smoothstep(.28,.92,n.y));
     return smoothstep(-.015,.036,margin)*(1.-.53*sluice)*smoothstep(-.06,.14,p.y);
 }
+
+// The two surviving patches of old growth sit on different joints of the shrine rock.
+// Use the same chart for displaced substrate, attached rosettes and the moss boundary.
+fn face_mat(uv:vec2f)->f32 {
+    let left=(uv-vec2f(.385,.552))/vec2f(.019,.038);
+    let shelf=(uv-vec2f(.267,.566))/vec2f(.039,.035);
+    let margin=.88+.26*noise(uv*117.)+.14*(noise(uv*253.)-.5);
+    return smoothstep(0.,1.,margin-min(dot(left,left),dot(shelf,shelf)));
+}
+fn soil_cover(p:vec3f,n:vec3f)->f32 {
+    return smoothstep(.13,.47,p.y)*smoothstep(.28,.62,.53*n.y+
+        1.42*(grain3(p*2.6)-.5)+.16*(grain3(p*17.)-.5));
+}

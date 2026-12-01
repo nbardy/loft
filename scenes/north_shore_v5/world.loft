@@ -1,7 +1,8 @@
 use stdlib::ecology::surface_fields::{surface_fields}
 use stdlib::botany::pipe_model::{buttress_flare}
 use stdlib::botany::cambered_leaves::{cambered_leaf}
-use stdlib::textures::micro_craft::{wet_gneiss_granite,shredded_cedar_bark}
+use stdlib::botany::forest_litter::{open_air_moss_tuft,fallen_twig_needle,wood_sorrel_leaflet,peeling_bark_ribbon,shed_cedar_fan}
+use stdlib::textures::micro_craft::{shredded_cedar_bark}
 use stdlib::textures::gabor::{gabor_kernel}
 target RawColor: rgba16f 544x2176
 target RawSlope: rgba16f 544x2176
@@ -21,8 +22,8 @@ pub schedule creek_forest(capacity) {
   table(CraftReady,row: Scalar,capacity: 1)
   table(BlockMeans,row: Pair,capacity: 16384)
   table(Patches,row: PatchRow,capacity: capacity)
-  table(Leaves,row: PatchRow,capacity: 20480)
-  table(Nodes,row: Pair,capacity: 1089536)
+  table(Leaves,row: PatchRow,capacity: 23552)
+  table(Nodes,row: Pair,capacity: 1095680)
   table(TlasKeys,row: Key,capacity: 1048576)
   table(TlasBins,row: Scalar,capacity: 16384)
   table(TlasReady,row: Scalar,capacity: 1)
@@ -36,7 +37,7 @@ pub schedule creek_forest(capacity) {
     draw("craft_bake.wgsl","screen","deposit",vertices: 3,cull: none,
       value3: "../../stdlib/noise/value3.wgsl",grad: "../../stdlib/noise/grad_deriv.wgsl",
       spectra: "../../stdlib/noise/ridged_spectra.wgsl",craft: "../../stdlib/textures/micro_craft.wgsl",
-      gabor_atom: gabor_kernel,cedar: shredded_cedar_bark,granite: wet_gneiss_granite)
+      gabor_atom: gabor_kernel,cedar: shredded_cedar_bark)
   }
   pass join_material_edges reads [FrameUniform,RawColor,RawSlope,CraftReady] writes [SurfaceColor,SurfaceSlope] {
     dispatch("craft_atlas.wgsl","wrap",256)
@@ -65,10 +66,12 @@ pub schedule creek_forest(capacity) {
     dispatch("seed.wgsl","ground",1, site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",ecology: "../../stdlib/ecology/surface_fields.wgsl",step: surface_fields,stand: "../north_shore_showcase/stand.wgsl",weather: "../north_shore_showcase/bake_ecology.wgsl")
   }
   pass botany reads [FrameUniform] writes [Leaves] {
-    dispatch("prototypes.wgsl","model",320, geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",value3: "../../stdlib/noise/value3.wgsl",leaves: "../../stdlib/botany/cambered_leaves.wgsl",lamina: cambered_leaf)
+    dispatch("prototypes.wgsl","model",368, geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",value3: "../../stdlib/noise/value3.wgsl",leaves: "../../stdlib/botany/cambered_leaves.wgsl",lamina: cambered_leaf,
+      litter: "../../stdlib/botany/forest_litter.wgsl",tuft: open_air_moss_tuft,woody: fallen_twig_needle,sorrel: wood_sorrel_leaflet,bark_strip: peeling_bark_ribbon,shed: shed_cedar_fan)
   }
   pass plant_blas reads [FrameUniform] writes [Nodes,Leaves] {
-    dispatch("prototypes.wgsl","bound_models",40, geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",value3: "../../stdlib/noise/value3.wgsl",leaves: "../../stdlib/botany/cambered_leaves.wgsl",lamina: cambered_leaf)
+    dispatch("prototypes.wgsl","bound_models",46, geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",value3: "../../stdlib/noise/value3.wgsl",leaves: "../../stdlib/botany/cambered_leaves.wgsl",lamina: cambered_leaf,
+      litter: "../../stdlib/botany/forest_litter.wgsl",tuft: open_air_moss_tuft,woody: fallen_twig_needle,sorrel: wood_sorrel_leaflet,bark_strip: peeling_bark_ribbon,shed: shed_cedar_fan)
   }
   pass stone_and_timber reads [FrameUniform,Roots,Habitat] writes [Patches] {
     dispatch("geometry.wgsl","populate",256, site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",colonies: "colonies.wgsl",growth: "../north_shore_showcase/grow.wgsl",flare: buttress_flare,shrubs: "../../stdlib/botany/understory_shrubs.wgsl")

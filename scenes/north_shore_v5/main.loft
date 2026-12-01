@@ -34,7 +34,7 @@ schedule Main {
       site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",
       layers: "../../stdlib/materials/layers.wgsl",volume: "../../stdlib/materials/volume_carve.wgsl",surface: "../../stdlib/materials/surface_eval.wgsl",openpbr: "../../stdlib/materials/openpbr.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",pool_resolve: "../../stdlib/render/stream_resolve.wgsl")
   }
-  table(RasterVertices,row: RasterRow,capacity: 397208)
+  table(RasterVertices,row: RasterRow,capacity: 472424)
   table(RasterReady,row: Flag,capacity: 1)
   pass form_lod reads [FrameUniform,Patches,Leaves,Nodes,Visibility] writes [RasterVertices,RasterReady] {
     dispatch("coverage.wgsl","store_vertices",512,bake: "bake_vertices.wgsl",access: "read_write",geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl")
@@ -43,7 +43,7 @@ schedule Main {
     dispatch("coverage.wgsl","seal_vertices",1,bake: "bake_vertices.wgsl",access: "read_write",geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl")
   }
   pass canopy reads [FrameUniform,Patches,Leaves,Nodes,Visibility,SprayAtlas,RasterVertices] writes [ForestNormal,ForestChart,Vis64,DepthBuf] {
-    draw("coverage.wgsl","photograph","cover",bake: "",access: "read",vertices: 595812,cull: none,blend: opaque,geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl")
+    draw("coverage.wgsl","photograph","cover",bake: "",access: "read",vertices: 708636,cull: none,blend: opaque,geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl")
   }
   pass understory reads [FrameUniform,ForestNormal,ForestChart,Vis64,Patches,Visibility,CreekBed,PoolOptics,AtlasAlbedoAO,AtlasNormalRT,CreekSurface] writes [SensorInput] {
     draw("realtime.wgsl","screen","resolve",vertices: 3,cull: none,cache: "cache.wgsl",access: "read",pool_access: "read",cache_bake: "",probe_bake: "",

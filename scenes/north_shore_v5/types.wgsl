@@ -6,7 +6,19 @@ const CAPACITY=524288u;
 const EMPTY=0xffffffffu;
 const UP=vec3f(0,1,0);
 const PROTO_PATCHES=512u;
-const PROTO_COUNT=40u;
+const TWIG=40u;
+const NEEDLE=41u;
+const SORREL_PLANT=42u;
+const RIBBON=43u;
+const BUBBLES=44u;
+const SHED_FAN=45u;
+const BANK_MOSS=MOSS_START+MOSS_COUNT;
+const BANK_LITTER=BANK_MOSS+16384u;
+const ROCK_LITTER=BANK_LITTER+12288u;
+const FACE_MOSS=ROCK_LITTER+16384u;
+const TIMBER=FACE_MOSS+1920u;
+const WAKE=TIMBER+4096u;
+const DRESSED_END=WAKE+5376u;
 struct Node { lo:vec3f,link:u32,hi:vec3f,id:u32 }
 fn basis(p:Patch)->mat3x3f {return mat3x3f(p.p[1].xyz,p.p[2].xyz,p.p[3].xyz);}
 fn dual(b:mat3x3f)->mat3x3f {

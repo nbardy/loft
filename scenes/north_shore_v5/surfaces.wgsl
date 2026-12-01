@@ -16,17 +16,26 @@
 @group(1) @binding(4) var AtlasNormalRT:texture_2d<f32>;
 @group(3) @binding(4) var CreekSurface:texture_2d<f32>;
 fn water_optics(p:vec3f)->vec3f {
-    let q=vec2i(clamp(bed_chart(p.xz),vec2f(0),vec2f(.999999))*vec2f(512,1024));
-    return textureLoad(CreekSurface,q,0).xyz;
+    let size=vec2i(textureDimensions(CreekSurface));
+    let pos=clamp(bed_chart(p.xz)*vec2f(size)-.5,vec2f(0),vec2f(size-1));
+    let q=vec2i(floor(pos));let one=min(q+1,size-1);let f=fract(pos);
+    let a=mix(textureLoad(CreekSurface,q,0),textureLoad(CreekSurface,vec2i(one.x,q.y),0),f.x);
+    let b=mix(textureLoad(CreekSurface,vec2i(q.x,one.y),0),textureLoad(CreekSurface,one,0),f.x);
+    let wave=mix(a,b,f.y);
+    let phase=dot(p.xz,vec2f(161.,103.))+1.4*sin(16.*p.z)+frame.eye.w*2.;
+    let ripple=.00019*cos(phase)*vec2f(161.,103.+22.4*cos(16.*p.z));
+    let cell=p.xz*136.+.21*vec2f(sin(67.*p.z),sin(54.*p.x));
+    let ring=1.-smoothstep(.044,.17,abs(length(fract(cell)-.5)-.34));
+    return vec3f(wave.xy+ripple,wave.z*(.32+.68*ring));
 }
 {{RAYS}}
 fn sky(d:vec3f)->vec3f {
     let gaps=smoothstep(.36,.62,fb(d.xz*13./max(.21,.54+d.y)+vec2f(0,3))+.16*d.y);
-    let horizon=smoothstep(-.11,.19,d.y);let clear=vec3f(.70,.81,.96);
+    let horizon=smoothstep(-.11,.19,d.y);let clear=vec3f(.94,1.06,1.18);
     let sunbreak=smoothstep(.64,.97,dot(d,normalize(vec3f(-.35,.82,-.51))));
     // A cloud-bright break along the creek lights the glass along the reflected direction.
     let opening=smoothstep(.855,1.105,dot(d,normalize(vec3f(-.19,.63,-.75)))+.29*fb(d.xz*7.3));
-    return opening*vec3f(3.16,3.48,3.83)+mix(vec3f(.026,.044,.031),clear*(.98+1.72*sunbreak+.56*max(d.y,0.)),horizon*mix(.08+.92*gaps,1.,smoothstep(.2,.76,d.y)));
+    return opening*vec3f(3.16,3.48,3.83)+mix(vec3f(.026,.044,.031),clear*(1.15+1.72*sunbreak+.56*max(d.y,0.)),horizon*mix(.08+.92*gaps,1.,smoothstep(.2,.76,d.y)));
 }
 fn sky_at(origin:vec3f,d:vec3f)->vec3f {
     var radiance=sky(d);
@@ -42,8 +51,9 @@ fn sky_at(origin:vec3f,d:vec3f)->vec3f {
     }
     return radiance;
 }
+fn aerial_transmittance(dist:f32)->f32 {return exp(-.010*max(0.,dist-12.));}
 fn fog(p:vec3f,c:vec3f,dist:f32)->vec3f {
-    return mix(vec3f(.255,.294,.31),c,exp(-.015*max(0.,dist-8.)));
+    return mix(vec3f(.255,.294,.31),c,aerial_transmittance(dist));
 }
 // The length of screen-Y's world-space row is cot(vertical FOV / 2).
 // Use full film height even when tracing a native crop of that film.
@@ -118,6 +128,8 @@ fn shade_material(id:u32,m:u32,p:vec3f,n0:vec3f,uv:vec2f,v:vec3f,fp:f32)->Surfac
         return surface_closure(n,mix(vec3f(.034,.054,.013),vec3f(.119,.141,.046),tip),.84,.38,.06,.34,.16);
     }
     if m==TURF {
+        // Small gas caps above the water use the same substrate ID in both integrators.
+        if id>=WAKE {return surface_closure(n,vec3f(.59,.66,.65),.19,.65,.48,.14,0.);}
         let field=box_map(2u,p,n0,v,fp);
         let damp=smoothstep(.25,.73,grain3(p*5.4+.62*grain3(p*13.)));
         let pigment=field.color*mix(vec3f(.73,.84,.67),vec3f(1.16,1.06,.81),damp)
@@ -127,28 +139,37 @@ fn shade_material(id:u32,m:u32,p:vec3f,n0:vec3f,uv:vec2f,v:vec3f,fp:f32)->Surfac
     }
     if m==MOSS {
         let dry=uv.x>.5;let tip=smoothstep(.44,.95,uv.y);
-        let col=select(mix(vec3f(.020,.059,.009),vec3f(.193,.301,.067),tip),
-            mix(vec3f(.048,.073,.010),vec3f(.343,.327,.085),tip),dry);
+        let col=select(mix(vec3f(.014,.039,.007),vec3f(.201,.300,.052),tip),
+            mix(vec3f(.039,.055,.009),vec3f(.298,.285,.062),tip),dry);
         let moisture=grain3(p*6.3+.81*grain3(p*15.));
         let hue=mix(vec3f(.58,.72,.70),vec3f(1.28,1.10,.60),smoothstep(.30,.69,moisture));
         return surface_closure(n,col*hue*(.73+.42*rnd(organ)),.69,.29,.08,.43,.22);
     }
     if id>=MACRO {
+        if m==HEART {
+            let tone=rnd(organ+29u);let fibre=sin(31.*uv.x+1.8*sin(4.*uv.y));
+            var col=mix(vec3f(.060,.027,.011),vec3f(.212,.100,.032),tone);
+            if id>=TIMBER {col=mix(vec3f(.071,.032,.016),vec3f(.31,.218,.135),tone*.72+.25*uv.y);}
+            return surface_closure(n,col*(.91+.09*fibre),.72,1.,.09,0.,0.);
+        }
         if m==BARK {
             let stem=Patches[id];let axis=normalize(stem.p[3].xyz);
             let f=chart_map(0u,vec2f(.008*uv.x,dot(p-stem.p[0].xyz,axis)),stem.p[1].xyz/max(.001,length(stem.p[1].xyz)),axis,n,v,fp);
             return surface_closure(n,f.color*f.sky,pow(min(1.,f.width4),.25),.8,.09,0.,0.);
         }
-        let tone=rnd(organ+31u);var col=mix(vec3f(.023,.067,.014),vec3f(.16,.277,.038),tone);
+        let tone=rnd(organ+31u);let spent=(7u*organ+12u)%25u<3u;
+        var col=mix(vec3f(.017,.052,.012),vec3f(.126,.217,.032),tone);
         var rough=.33;var thick=.30;
         if m==FERN {
-            col=mix(vec3f(.018,.070,.015),vec3f(.088,.177,.029),tone);
-            col=mix(col,vec3f(.181,.080,.024),f32((tone>.89 || organ==45u) && organ!=47u));
+            col=mix(vec3f(.012,.045,.013),vec3f(.078,.180,.033),tone);
+            rough=.24;thick=.37;
+            col=mix(col,vec3f(.181,.080,.024),f32(spent));
         }
         if m==FAN {col=(.73+.53*tone)*vec3f(.027,.084,.047);rough=.54;thick=.41;}
         let mid=exp(-45.*abs(uv.x-.5));let vein=pow(.5+.5*cos(96.*(uv.y-.29*abs(uv.x-.5))),10.);
-        col=mix(col*(.86+.22*uv.y),vec3f(.141,.179,.042),.45*mid+.12*vein);
-        let s=surface_closure(n,col,select(.63,rough,dot(v,n0)>0.),thick,.24,.74,0.);
+        col=mix(col*(.86+.22*uv.y),vec3f(.141,.179,.042),.63*mid+.12*vein);
+        let wax=select(.24,.40+.18*mid,m==FERN && !spent);
+        let s=surface_closure(n,col,select(.56,rough-.06*mid,dot(v,n0)>0.),thick,wax,.64,0.);
         return s;
     }
     if m==BARK || m==CEDAR || m==HEART {
@@ -170,6 +191,9 @@ fn shade_material(id:u32,m:u32,p:vec3f,n0:vec3f,uv:vec2f,v:vec3f,fp:f32)->Surfac
         let moss=(1.-smoothstep(.24,2.3,p.y-terrain(p.xz)))*smoothstep(.38,.67,grain3(p*vec3f(4,1.4,4))+.14*n0.y);
         let exposed=smoothstep(.31,.76,strip);
         var col=f.color*mix(vec3f(.85,1.04,1.12),vec3f(1.34,1.52,1.59),exposed)*mix(.41,1.,f.sky);
+        let ridge=smoothstep(.42,.80,.65*strip+.35*f.sky);
+        let silver=vec3f(.28,.216,.157)*(.66+.44*f.sky);
+        col=mix(col*(.69+.31*f.sky),silver,.67*ridge);
         if m==HEART {col*=vec3f(1.31,.87,.68);}
         col=mix(col,vec3f(.028,.054,.010)*(.62+.70*strip),moss*.86);
         let bn=relief_normal(n0,.76*f.tilt,v);
@@ -177,17 +201,27 @@ fn shade_material(id:u32,m:u32,p:vec3f,n0:vec3f,uv:vec2f,v:vec3f,fp:f32)->Surfac
     }
     let soil=m==SOIL;let lamp=m==CARVED;let peb=m==STONE && organ>=112u;
     let broad=grain3(p*4.2);let coord=p+vec3f(.024,.033,.029)*broad;
-    let wet=smoothstep(.21,.78,grain3(p*vec3f(20,2.7,20)+.73*broad))*(.7+.3*(1.-max(0.,n0.y)));
+    let wet=smoothstep(.21,.78,grain3(p*select(vec3f(11.4),vec3f(20,2.7,20),lamp || soil)+.73*broad))*(.7+.3*(1.-max(0.,n0.y)));
     var cover=0.;
-    if soil {cover=smoothstep(.17,.45,p.y)*smoothstep(.34,.64,broad+.13*n0.y);}
-    else if !peb {cover=stone_cover(p,n0,uv,organ,lamp);}
+    if soil {cover=soil_cover(p,n0);}
+    else if !peb {cover=stone_cover(p,n0,uv,organ,lamp);
+        if organ==0u && !lamp {cover=max(cover,smoothstep(.01,.45,face_mat(uv)));}
+    }
     var col=vec3f(0);var grad=vec3f(0);var width4=0.;
     if cover<1. {
         let base=box_map(select(1u,3u,soil),coord,n0,v,fp);
         col=base.color*(.81+.42*broad)*mix(.53,1.,base.sky);
         if !soil {
             let cool=vec3f(.212,.235,.24)*(.65+.60*broad);
-            col=mix(col,cool,select(.21,.46,lamp))*(1.-wet*select(.27,.16,lamp));
+            col=mix(col,cool,select(.135,.36,lamp))*(1.-wet*select(.27,.16,lamp));
+            let lichen=smoothstep(.64,.79,grain3(p*26.)+.16*(grain3(p*142.)-.5));
+            col=mix(col,vec3f(.251,.268,.204),.25*lichen);
+            if !peb && !lamp {
+                let center=rock_shape(organ).xyz;
+                let seam=p.y-center.y-.13+.082*(p.x-center.x)+.065*(grain3(p*3.8)-.5);
+                let damp=(1.-smoothstep(.014,.13,abs(seam)))*smoothstep(.13,.86,n0.z);
+                col*=.85-.35*damp;
+            }
             if peb {col*=mix(vec3f(.48,.55,.59),vec3f(1.13,1.08,.92),rnd(organ+88u));}
         }
         grad=base.tilt;width4=base.width4;
@@ -196,10 +230,11 @@ fn shade_material(id:u32,m:u32,p:vec3f,n0:vec3f,uv:vec2f,v:vec3f,fp:f32)->Surfac
         let moss=box_map(2u,coord,n0,v,fp);
         let fresh=.69*grain3(p*4.8+.53*broad)+.31*grain3(p*16.);
         let velvet=moss.color*mix(vec3f(.69,.82,.62),vec3f(1.28,1.09,.73),smoothstep(.31,.69,fresh))*moss.sky;
-        col=mix(col,velvet,cover);grad=mix(grad,moss.tilt,cover);width4=mix(width4,moss.width4,cover);
+        col=mix(col,velvet*select(.76,.93,lamp),cover);grad=mix(grad,moss.tilt,cover);width4=mix(width4,moss.width4,cover);
     }
     let bent=relief_normal(n0,grad,v);
-    var s=surface_closure(bent,col,pow(min(1.,width4),.25),1.,mix(.20+.21*wet,.045,cover),0.,.17*cover);
+    let polish=select(1.,.58,lamp && n0.y<-.35);
+    var s=surface_closure(bent,col,polish*pow(min(1.,width4),.25),1.,mix(.20+.21*wet,.045,cover),0.,.17*cover);
     s.f0=vec3f(mix(.042,.0204,wet));return s;
 }
 fn leaf_eval(s:SurfaceClosure,v:vec3f,l:vec3f)->vec3f {
@@ -222,5 +257,5 @@ fn lantern_nee(p:vec3f,s:SurfaceClosure,v:vec3f,xi:vec2f)->vec3f {
     let r=.033*sqrt(xi.x);let ray=delta+r*(side*cos(TURN*xi.y)+cross(d,side)*sin(TURN*xi.y));
     let l=normalize(ray);let value=leaf_eval(s,v,l);if dot(value,value)<1.e-9 {return vec3f(0);}
     if scene_hit(p+l*.0009,l,max(.001,length(ray)-.014),true).id!=EMPTY {return vec3f(0);}
-    return value*vec3f(.208,.080,.015)/max(.008,rr);
+    return value*vec3f(.376,.143,.025)/max(.008,rr);
 }
