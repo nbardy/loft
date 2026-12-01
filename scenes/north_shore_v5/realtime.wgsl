@@ -24,11 +24,11 @@
     let hemi=.48+.52*s.n.y;
     let upper=vec3f(.55,.64,.74)*hemi+vec3f(.16,.18,.12);
     let back=vec3f(.16,.20,.13)+vec3f(.69,.81,.84)*(1.-hemi);
-    var col=surface_sky(s,eye,upper,back,upper)*multi_bounce_ao(.37+.63*light.y,s.body);
+    var col=surface_sky(s,eye,upper,back,upper)*multi_bounce_ao(.23+.77*light.y,s.body);
     col+=leaf_eval(s,eye,sun)*vec3f(2.65,2.32,1.73)*(.09+.91*light.x);
     if light.z>0. {
         let delta=firelight()-p;
-        col+=light.z*surface_eval(s,eye,normalize(delta))*vec3f(.185,.071,.014)/max(.009,dot(delta,delta));
+        col+=light.z*surface_eval(s,eye,normalize(delta))*vec3f(.376,.143,.025)/max(.009,dot(delta,delta));
     }
     return vec4f(vol.rgb+vol.w*fog(p,col,depth),depth);
 }

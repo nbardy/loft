@@ -71,11 +71,14 @@ def display(c):
                       [.079223,.079166,.879142]], dtype=np.float32)
     outset = np.array([[1.196880,-.052897,-.052971],[-.098020,1.151904,-.098042],
                        [-.099030,-.098961,1.151073]], dtype=np.float32)
-    x = np.clip((np.log2(np.maximum(c*1.66 @ inset, 1e-8))+12.47393)/16.5, 0, 1)
+    x = np.clip((np.log2(np.maximum(c*1.76 @ inset, 1e-8))+12.47393)/16.5, 0, 1)
     y = (((((15.5*x-40.14)*x+31.96)*x-6.868)*x+.4298)*x+.1191)*x-.00232
     rgb = np.clip(np.maximum(y @ outset, 0)**2.2, 0, 1)
     lum = (rgb @ np.array([.2126,.7152,.0722], dtype=np.float32))[...,None]
-    rgb = np.clip((lum+(rgb-lum)*.995)*np.maximum(.00001,lum)**.082, 0, 1)
+    density = np.maximum(.00001, lum)**.113
+    t = np.clip((lum*density-.018)/.170, 0, 1)
+    toe = .64+.38*t*t*(3-2*t)
+    rgb = np.clip((lum+(rgb-lum)*1.05)*density*toe, 0, 1)
     srgb = np.where(rgb <= .0031308, 12.92*rgb, 1.055*rgb**(1/2.4)-.055)
     return Image.fromarray(np.round(srgb*255).astype(np.uint8))
 

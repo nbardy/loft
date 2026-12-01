@@ -28,7 +28,7 @@ fn trace(px:vec2u,index:u32,key:u32,crop:bool,albedo:ptr<function,vec3f>,normal:
         if in_water {weight*=tannin_transmittance(hit.t);}
         if bounce==0u {
             *albedo=clamp(s.body+.24*s.through,vec3f(.01),vec3f(1));*normal=s.n;
-            L+=fog(p,vec3f(0),hit.t);weight*=exp(-.015*max(0.,hit.t-8.));
+            L+=fog(p,vec3f(0),hit.t);weight*=aerial_transmittance(hit.t);
         }
         if bed_guide && m!=WATER {
             *albedo=mix(*albedo,s.body,.86);*normal=normalize(.22*(*normal)+.78*s.n);bed_guide=false;

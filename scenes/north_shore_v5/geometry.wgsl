@@ -110,7 +110,12 @@ fn mantle_point(rock:u32,uv:vec2f)->vec3f {
     let cap=smoothstep(.54,.71,uv.y);
     let bed=grain3(p*6.8+vec3f(2.3,.9,4.2));
     let tufts=grain3(p*14.6+.91*bed);
-    let rise=cap*(.051*(smoothstep(.24,.77,bed)-.45)+.018*(tufts-.5));
+    let grain=.62*grain3(p*5.7)+.26*grain3(p*12.3+3.2)+.12*grain3(p*27.6);
+    let facet=.5-abs(2.*grain-1.);
+    let joint=p.y-center.y-.13+.082*(p.x-center.x)+.065*(grain3(p*3.8)-.5);
+    let cut=(1.-smoothstep(.012,.106,abs(joint)))*smoothstep(.23,.82,outward.z);
+    let shelf=select(0.,.093*face_mat(uv),rock==0u);
+    let rise=.054*(facet-.25)-.123*cut+shelf+cap*(.051*(smoothstep(.24,.77,bed)-.45)+.018*(tufts-.5));
     return p+outward*rise;
 }
 fn surface_vertex(kind:u32,id:u32,cell:u32,c:vec2f,uv:vec2f)->Vertex {
@@ -236,7 +241,7 @@ fn spray_site(i:u32)->Patch {
         family=2u;variant=3u;organ=47u;
     }else if i<6144u {
         let id=i-5376u;let root=fern_root(id/12u);
-        if id/12u==4u {var dead:Patch;return dead;}
+
         let a=f32(id%12u)*2.399963+TURN*rnd(id/12u+17u);let age=frond_age(id);
         var dir=vec3f(cos(a),0,sin(a));
         if id/12u==3u {
@@ -251,6 +256,27 @@ fn spray_site(i:u32)->Patch {
         var span=root.w*(.93+.57*rnd(id+99u))*mix(.78,1.,age);origin=root.xyz;
         if id>=42u && id<47u {span*=array<f32,5>(.84,.73,.58,.97,.63)[id-42u];}
         if id<48u {origin=fern_support(origin,array<u32,4>(2,1,3,0)[id/12u]);}
+        if id/12u==4u {
+            // The inherited clump-four coordinates are on the lantern cup, high above this notch.
+            let foot=crevice_support(vec2f(.278,.576));
+            origin=foot.p+foot.n*.004;
+            let turn=(f32((id*5u)%12u)-5.5)*.25+.19*(rnd(id+5u)-.5);
+            let radial=normalize(vec3f(foot.n.x,0,foot.n.z));
+            dir=normalize(radial*cos(turn)+cross(UP,radial)*sin(turn));
+            span=(.36+.17*rnd(id+91u))*mix(.83,1.,age);
+            if id==49u {
+                // An upturned crozier clears the undercut, then leans across the dark stone.
+                dir=normalize(vec3f(-.60,0,.80));span=.66;
+            }
+        }
+        if id==24u {
+            // The creek-stone juvenile leans over the pool. Solve its metric span
+            // from the actual rooting triangle to the free tip, using the juvenile cantilever.
+            let tip=vec3f(-.023,1.65,2.69)-origin;
+            let pitch=atan2(tip.y,length(tip.xz))-1.3134;
+            dir=normalize(vec3f(tip.x,0,tip.z))*cos(pitch)+UP*sin(pitch);
+            span=length(tip);
+        }
         side=normalize(cross(UP,dir));
         along=dir;
         scale=span*vec3f(.77+.20*rnd(id+81u),1.,1.);family=2u;organ=id;variant=u32(round(7.*age));
@@ -285,7 +311,7 @@ fn rooted_colony(idx:u32,uv:vec2f,i:u32,lamp:bool)->Patch {
     let az=TURN*rnd(i+782u);let x=normalize(cross(n,select(UP,vec3f(1,0,0),abs(n.y)>.9)));
     let side=x*cos(az)+cross(n,x)*sin(az);
     let species=select(3u,4u,rnd(i+73u)<smoothstep(.43,.74,v)*.59);
-    let size=(.87+.25*rnd(i+31u))*select(1.,.47,lamp);
+    let size=(.63+.79*rnd(i+31u))*select(1.,.47,lamp);
     var colony=instance(pt-n*.00045,side,n,cross(side,n),vec3f(size),species*8u+hash_u(i)%8u,MOSS,i);
     colony.p[0].w=f32(idx);colony.n[2].w=pack_uv(uv);return colony;
 }
@@ -306,12 +332,128 @@ fn moss_site(i:u32)->Patch {
     let grid=select(CHARTS[1],CHARTS[2],rock>=8u);
     let coord=chart*vec2f(grid.yz);let cell=min(vec2u(coord),grid.yz-1u);
     let idx=grid.x+grid.y*grid.z*select(rock,rock-8u,rock>=8u)+cell.y*grid.y+cell.x;
+    // The chart reserves more trials for visible rocks. Cap accepted density in m²
+    // before the coverage test so collars of neighbouring tufts admit shafts of sky.
+    let mesh=Patches[idx];
+    let patch_area=.5*(length(cross(mesh.p[1].xyz-mesh.p[0].xyz,mesh.p[2].xyz-mesh.p[0].xyz))+
+                       length(cross(mesh.p[2].xyz-mesh.p[0].xyz,mesh.p[3].xyz-mesh.p[0].xyz)));
+    let sin_lat=mix(edge,.9997,t);
+    let area=patch_area*f32(grid.y*grid.z)*(1.-edge)/(PI*sqrt(max(.0001,1.-sin_lat*sin_lat)));
+    if rnd(i+449u)>1480.*area/f32(64u*cols*rows) {var empty:Patch;return empty;}
     return rooted_colony(idx,fract(coord),i,false);
+}
+fn chart_index(grid:vec4u,organ:u32,chart:vec2f)->u32 {
+    let cell=min(vec2u(chart*vec2f(grid.yz)),grid.yz-1u);
+    return grid.x+grid.y*grid.z*organ+cell.y*grid.y+cell.x;
+}
+fn dress(idx:u32,uv:vec2f,i:u32,proto:u32,scale:vec3f,material:u32)->Patch {
+    let foot=patch_surface(idx,uv);let n=foot.n;
+    let x=normalize(cross(n,select(UP,vec3f(1,0,0),abs(n.y)>.9)));
+    let az=TURN*rnd(i+623u);let side=x*cos(az)+cross(n,x)*sin(az);
+    var p=instance(foot.p+.0005*n,side,n,cross(side,n),scale,proto,material,i);
+    p.p[0].w=f32(idx);p.n[2].w=pack_uv(uv);return p;
+}
+fn litter_site(idx:u32,uv:vec2f,i:u32,rock:bool,area_per_site:f32)->Patch {
+    var empty:Patch;let foot=patch_surface(idx,uv);
+    if foot.n.y<select(.19,.46,rock) || foot.p.y<select(.075,.115,rock) {return empty;}
+    let k=rnd(i+99u)/area_per_site;let sticks=select(85.,45.,rock);
+    // Larger debris lodges in the lee of the shrine boulder at the bank toe.
+    let pocket=select(0.,1.-smoothstep(.14,.67,distance(foot.p.xz,SHRINE.xz+vec2f(-.29,1.19))),!rock);
+    let size=.55+.93*rnd(i+13u);
+    if k<sticks {
+        if rnd(i+481u)<pocket*.19 {
+            return dress(idx,uv,i,SHED_FAN,vec3f(.69+.48*rnd(i+17u)),HEART);
+        }
+        let proto=select(NEEDLE,TWIG,rnd(i+41u)<.09+.14*pocket);
+        return dress(idx,uv,i,proto,vec3f(1.12*size,1.12*size,size),HEART);
+    }
+    let fans=select(8.6,1.65,rock);
+    if k<sticks+fans {
+        if grain3(foot.p*2.7)<.42 {return empty;}
+        let l=.07+.15*rnd(i+29u);
+        return dress(idx,uv,i,SHED_FAN,vec3f(l/.15),HEART);
+    }
+    let cover=select(soil_cover(foot.p,foot.n),stone_cover(foot.p,foot.n,foot.uv,u32(foot.tag)/16u,false),rock);
+    if k<sticks+fans+select(8.,6.,rock) && distance(foot.p.xz,SHRINE.xz)>.52 && rnd(i)<.45*cover {
+        return dress(idx,uv,i,SORREL_PLANT,vec3f(.74*size),SPRAY);
+    }
+    return empty;
+}
+fn floor_site(i:u32,moss:bool)->Patch {
+    let j=select(i-BANK_LITTER,i-BANK_MOSS,moss);let rows=select(96u,128u,moss);
+    let tile=(vec2f(f32(j%128u),f32(j/128u))+vec2f(rnd(i+51u),rnd(i+93u)))/vec2f(128.,f32(rows));
+    let xz=mix(vec2f(-4.,-8.),vec2f(4.,4.),tile);
+    let chart=(xz-vec2f(-17,-26))/vec2f(34,33);let grid=CHARTS[0];
+    let idx=chart_index(grid,0u,chart);let uv=fract(chart*vec2f(grid.yz));let foot=patch_surface(idx,uv);
+    let area=96./(128.*f32(rows)*max(.28,foot.n.y));
+    if !moss {return litter_site(idx,uv,i,false,area);}
+    var empty:Patch;let cover=soil_cover(foot.p,foot.n);
+    if rnd(i+17u)>=140.*area*cover*cover*.93 {return empty;}
+    let proto=24u+hash_u(i)%16u;
+    return dress(idx,uv,i,proto,vec3f(.63+.78*rnd(i+33u)),MOSS);
+}
+fn rock_litter(i:u32)->Patch {
+    let j=i-ROCK_LITTER;let rock=j/2048u;let grid=CHARTS[1];
+    let cell=j%2048u;let chart=(vec2f(f32(cell%64u),f32(cell/64u))+vec2f(rnd(i+9u),rnd(i+27u)))/vec2f(64,32);
+    let idx=chart_index(grid,rock,chart);let m=Patches[idx];
+    let area=.5*(length(cross(m.p[1].xyz-m.p[0].xyz,m.p[2].xyz-m.p[0].xyz))+
+                 length(cross(m.p[2].xyz-m.p[0].xyz,m.p[3].xyz-m.p[0].xyz)));
+    return litter_site(idx,fract(chart*vec2f(grid.yz)),i,true,max(1e-8,area*f32(grid.y*grid.z)/2048.));
+}
+fn face_colony(i:u32)->Patch {
+    var empty:Patch;if rnd(i+177u)>.28 {return empty;}
+    let j=i-FACE_MOSS;let left=j<720u;
+    let center=select(vec2f(.267,.566),vec2f(.385,.552),left);
+    let radii=select(vec2f(.039,.035),vec2f(.019,.038),left);
+    let a=TURN*rnd(i+83u);let delta=circle(a)*sqrt(rnd(i+49u));
+    let chart=center+radii*delta*(.95+.13*sin(5.*a));
+    let grid=CHARTS[1];let size=(.82+.70*rnd(i+71u))*(.63+.60*face_mat(chart));
+    return dress(chart_index(grid,0u,chart),fract(chart*vec2f(grid.yz)),i,24u+hash_u(i)%16u,vec3f(size),MOSS);
+}
+fn timber_site(i:u32)->Patch {
+    let j=i-TIMBER;let snag_site=j<1024u;let grid=select(CHARTS[4],CHARTS[3],snag_site);
+    let tree=select((j/256u)%8u,0u,snag_site);
+    let chart=vec2f(rnd(i+19u),rnd(i+37u)*select(.51,.667,snag_site));
+    let idx=chart_index(grid,tree,chart);let uv=fract(chart*vec2f(grid.yz));let foot=patch_surface(idx,uv);
+    var empty:Patch;if mat_id(foot.tag)!=CEDAR || abs(foot.n.y)>.72 {return empty;}
+    let size=.44+1.06*rnd(i+7u);
+    if rnd(i+79u)<.64 {
+        if soil_cover(foot.p,UP)*exp(-max(0.,foot.p.y-terrain(foot.p.xz))*.91)<rnd(i) {return empty;}
+        return dress(idx,uv,i,24u+hash_u(i)%16u,vec3f(size),MOSS);
+    }
+    let side=normalize(cross(UP,foot.n));let axis=cross(foot.n,side);
+    let splinter=snag_site && chart.y>.42;
+    var p=instance(foot.p-.001*foot.n,side,axis,foot.n,vec3f(.4+.93*rnd(i+73u),size*select(1.,.52,splinter),size),RIBBON,HEART,i);
+    p.p[0].w=f32(idx);return p;
+}
+fn wake_site(i:u32)->Patch {
+    var empty:Patch;let j=i-WAKE;let rock=j/48u;let r=rock_shape(rock);
+    let water_y=creek_wave(r.xz).x;
+    if abs(r.y-water_y)>.90*r.w {return empty;}
+    let u=(f32(j%48u)+rnd(i+19u))/48.;
+    let grid=select(CHARTS[1],CHARTS[2],rock>=8u);let organ=select(rock,rock-8u,rock>=8u);
+    var lo=.001;var hi=.999;var foot:Vertex;
+    for(var k=0u;k<8u;k++){
+        let t=(lo+hi)*.5;let chart=vec2f(u,t);
+        foot=patch_surface(chart_index(grid,organ,chart),fract(chart*vec2f(grid.yz)));
+        if foot.p.y<creek_wave(foot.p.xz).x {lo=t;}else{hi=t;}
+    }
+    if abs(foot.p.y-creek_wave(foot.p.xz).x)>.025 {return empty;}
+    let outward=normalize(foot.p.xz-r.xz);
+    let xz=foot.p.xz+outward*(.007+.062*rnd(i+31u));
+    let water=CHARTS[9];let chart=bed_chart(xz);
+    if any(chart<=vec2f(0)) || any(chart>=vec2f(1)) {return empty;}
+    return dress(chart_index(water,0u,chart),fract(chart*vec2f(water.yz)),i,BUBBLES,vec3f(.56+.89*rnd(i+63u)),TURF);
 }
 fn bake_plant(i:u32){
     var p:Patch;
     if i<MOSS_START {p=spray_site(i-MACRO);}
-    else if i<MOSS_START+MOSS_COUNT {p=moss_site(i-MOSS_START);}
+    else if i<BANK_MOSS {p=moss_site(i-MOSS_START);}
+    else if i<ROCK_LITTER {p=floor_site(i,i<BANK_LITTER);}
+    else if i<FACE_MOSS {p=rock_litter(i);}
+    else if i<TIMBER {p=face_colony(i);}
+    else if i<WAKE {p=timber_site(i);}
+    else if i<DRESSED_END {p=wake_site(i);}
     p.n[3].w=-1.;Patches[i]=p;
 }
 @compute @workgroup_size(64) fn populate(@builtin(global_invocation_id) g:vec3u){

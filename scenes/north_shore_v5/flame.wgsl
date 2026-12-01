@@ -21,7 +21,7 @@ fn flame_volume(o:vec3f,d:vec3f,limit:f32,xi:f32)->vec4f {
             let z=p.y/.244;if z<0. || z>=1. {continue;}
             let drift=vec2f(.041*z*z-.024*sin(7.*z+time*3.)*z,.014*sin(8.*z-time*4.)*z);
             let q=(p.xz-drift)*vec2f(1.,1.08);
-            let radius=(.017+.047*sin(PI*pow(z,.71)))*(1.-.91*z);
+            let radius=(.018+.053*sin(PI*pow(z,.71)))*(1.-.91*z);
             let rho=length(q)/radius;
             let side=clamp(q.x/max(.001,radius),-1.,1.);
             let mantle=(.77+.23*side)*exp(-22.*pow(rho-.70,2.))*(1.-smoothstep(.69,1.,z));
@@ -34,7 +34,7 @@ fn flame_volume(o:vec3f,d:vec3f,limit:f32,xi:f32)->vec4f {
                 *smoothstep(.05,.25,z)*(1.-smoothstep(.48,.92,z));
             let kelvin=1510.+505.*mantle+185.*core+610.*hot-180.*tongue+61.*sin(18.*z-5.*time);
             let absorb=1.-exp(-density*20.*dt);
-            L+=tr*absorb*blackbody(kelvin)*5.25;tr*=1.-absorb;
+            L+=tr*absorb*blackbody(kelvin)*(6.9+4.2*core);tr*=1.-absorb;
         }
     }
     let lamp=firelight();let mist=sphere_segment(o,d,lamp,.46,limit);

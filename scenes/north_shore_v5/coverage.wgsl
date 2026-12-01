@@ -12,7 +12,7 @@ const LODS=array<vec2u,15>(vec2u(2),vec2u(2),vec2u(1,2),vec2u(2),vec2u(4,2),vec2
     vec2u(4,1),vec2u(2),vec2u(1),vec2u(2),vec2u(1),vec2u(1),vec2u(1),vec2u(2),vec2u(1));
 // The submerged cobble chart is sampled by refracted_bed. Its primary raster span is empty.
 const OFFSETS=array<u32,16>(0u,3072u,9216u,15872u,16640u,25856u,30032u,36752u,44432u,44432u,46544u,47168u,48704u,48864u,50592u,50862u);
-const NEAR_FERNS=72u;
+const NEAR_FERNS=84u;
 const SPRAY_CARDS=SPRIGS-NEAR_FERNS;
 const FERN_LOD_QUADS=240u; // 24 rachis quads + 36 cambered pinnae × two wings × three bands
 fn mesh_vertex(index:u32,j:u32)->V {
@@ -31,12 +31,12 @@ fn mesh_vertex(index:u32,j:u32)->V {
         var slot=0u;var local_corner=j;var billboard=false;
         if i<SPRAY_CARDS {
             var plant=i;
-            if plant>=5376u {plant+=48u;}
+            if plant>=5376u {plant+=60u;}
             if plant>=5376u+744u {plant+=24u;}
             id=MACRO+plant;billboard=true;
         }else if i<SPRAY_CARDS+NEAR_FERNS*FERN_LOD_QUADS {
             let q=i-SPRAY_CARDS;let frond=q/FERN_LOD_QUADS;
-            id=MACRO+5376u+frond+select(0u,744u-48u,frond>=48u);
+            id=MACRO+5376u+frond+select(0u,744u-60u,frond>=60u);
             slot=q%FERN_LOD_QUADS;
             if slot>=24u {
                 // Sample both wings and three longitudinal bands, including the actual tip corner.
@@ -45,8 +45,14 @@ fn mesh_vertex(index:u32,j:u32)->V {
             }
         }else{
             let q=i-SPRAY_CARDS-NEAR_FERNS*FERN_LOD_QUADS;
-            // Three alternate ranks span each subpixel shoot at the same colony sites.
-            let colony=q/3u;id=MOSS_START+24u*colony;slot=colony%12u*6u+2u*(q%3u)+1u;
+            if q<12288u {
+                let colony=q/3u;id=MOSS_START+48u*colony;
+                slot=(colony%16u)*9u+3u+2u*(q%3u);
+            }else{
+                // One in four new sites keeps full metric length at game distance.
+                let pair=(q-12288u)/2u;id=BANK_MOSS+4u*pair;
+                slot=(q-12288u)%2u;
+            }
         }
         let plant=Patches[id];let mat=basis(plant);let proto=prototype_index(plant);
         if plant.n[0].w==0. {return V(vec4f(3,3,1,1),UP,uv,id,0u,p,light,EMPTY);}
@@ -64,7 +70,23 @@ fn mesh_vertex(index:u32,j:u32)->V {
             let q=rect*(vec2f(c)*2.-1.);uv=.5+.5*q;
             p=plant.p[0].xyz+mat*(ctr+radius*(q.x*axes[0]+q.y*axes[1]));
             tile=40u*proto+view;m=mat_id(plant.n[0].w);
+        }else if id>=BANK_MOSS && (proto==TWIG || proto==NEEDLE || proto==RIBBON) {
+            let strip=proto==RIBBON;
+            let t=(f32(slot)+f32(c.y))*.5;let x=f32(c.x)*2.-1.;
+            let len=select(.064,.19,proto==TWIG);let radius=select(.0011,.0039,proto==TWIG);
+            var local=vec3f(.17*len*t*(1.-t)+x*radius*(1.-.86*t),radius+.15*len*t*(1.-t),len*(t-.5));
+            var normal=UP;
+            if strip {
+                local=vec3f(.011*x*(1.-.85*t),.28*t,.028*sin(2.12*t));normal=vec3f(0,0,1);
+            }
+            p=plant.p[0].xyz+mat*local;n=dual(mat)*normal;uv=vec2f(f32(c.x),t);m=HEART;
         }else{
+            if id>=BANK_MOSS {
+                if proto==BUBBLES {slot=12u*(id%7u)+slot*3u;}
+                else if proto==SORREL_PLANT {slot=51u*(id%5u)+3u+16u*slot+9u;}
+                else if proto==SHED_FAN {slot=8u+12u*(id%16u)+slot;}
+                else {slot=9u*((id/4u)%16u)+5u+slot*2u;}
+            }
             let leaf=Leaves[proto*512u+slot];p=plant.p[0].xyz+mat*leaf.p[local_corner].xyz;
             n=dual(mat)*leaf.n[local_corner].xyz;uv=unpack_uv(leaf.p[local_corner].w);m=mat_id(leaf.n[0].w);
         }

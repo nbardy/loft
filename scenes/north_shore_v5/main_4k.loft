@@ -16,7 +16,7 @@ schedule Main {
   table(AlbedoMoment,row: FilmRow,capacity: 8294400)
   table(NormalDepth,row: FilmRow,capacity: 8294400)
   table(ExposureCamera,row: CameraRow,capacity: 1)
-  table(SunVisibility,row: SunHint,capacity: 465408)
+  table(SunVisibility,row: SunHint,capacity: 521856)
   pass incident_sun reads [FrameUniform,Patches,Nodes,Leaves] writes [SunVisibility] {
     dispatch("sun_hint.wgsl","bake",512, geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",rays: "rays.wgsl")
   }

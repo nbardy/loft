@@ -1,0 +1,20 @@
+use stdlib::botany::cambered_leaves::{LeafPoint}
+# Companion WGSL uses LeafPoint (cambered_leaves.wgsl) and rnd (noise/value3.wgsl).
+# All charts are rooted at the origin, +Y up, in metres. Transform into the
+# support's tangent frame after sampling. Draw double-sided quads, UV in [0,1].
+# Draw 16..29 shoots per tuft. Parts 0..2 wrap its stem, 3..8 are star leaves.
+pub fn open_air_moss_tuft(seed:u,shoot:u,part:u,uv:v2)->LeafPoint =
+  wgsl(seed:u,shoot:u,part:u,uv:v2)->LeafPoint { return open_air_moss_tuft(seed,shoot,part,uv); }
+# Horizontal tapered wood along +Z. Wrap uv.x into 3+ sides, sample uv.y at 0, .5, 1.
+pub fn fallen_twig_needle(length_m:f,radius_m:f,bend:f,uv:v2)->LeafPoint =
+  wgsl(length_m:f,radius_m:f,bend:f,uv:v2)->LeafPoint { return fallen_twig_needle(length_m,radius_m,bend,uv); }
+# One notched leaflet. Rotate three about one petiole. Sample 4 width × 4 length bands.
+pub fn wood_sorrel_leaflet(length_m:f,uv:v2)->LeafPoint =
+  wgsl(length_m:f,uv:v2)->LeafPoint { return wood_sorrel_leaflet(length_m,uv); }
+# Bark lies in XY, lifted toward +Z. Sample both sides of the fold and six height bands.
+pub fn peeling_bark_ribbon(length_m:f,half_width_m:f,curl_m:f,seed:u,uv:v2)->LeafPoint =
+  wgsl(length_m:f,half_width_m:f,curl_m:f,seed:u,uv:v2)->LeafPoint { return peeling_bark_ribbon(length_m,half_width_m,curl_m,seed,uv); }
+# A fallen cedar spray lies along +Z. Quads 0..7 form the axis, then 16 side shoots
+# of 12 quads each (axis + five pairs of scale leaves). Length is tip to base.
+pub fn shed_cedar_fan(length_m:f,seed:u,quad:u,uv:v2)->LeafPoint =
+  wgsl(length_m:f,seed:u,quad:u,uv:v2)->LeafPoint { return shed_cedar_fan(length_m,seed,quad,uv); }
