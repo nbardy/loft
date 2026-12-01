@@ -1,0 +1,15 @@
+# Include xegtao_ref.wgsl in the consuming draw/dispatch for the shared kernels.
+# Each cosine pair is the positive/negative screen-direction horizon; the
+# four results are the view-space bent-normal moment and scalar visibility.
+pub fn xe_slice_integral(normal: rgb, view: rgb, phi: f, cosines: v2) -> v4 =
+  wgsl(normal: rgb, view: rgb, phi: f, cosines: v2) -> v4 {
+    return xeIntegrateSlice(xeSlice(normal, view, phi), view, cosines);
+  }
+
+pub fn xe_hilbert_r2(x: u, y: u, temporal: u) -> v2 =
+  wgsl(x: u, y: u, temporal: u) -> v2 { return xeNoise(vec2u(x,y),temporal); }
+
+pub fn xe_depth_edges(center_z: f, left_right_top_bottom: v4) -> u =
+  wgsl(center_z: f, left_right_top_bottom: v4) -> u {
+    return xePackEdges(xeCalculateEdges(center_z,left_right_top_bottom));
+  }
