@@ -1,0 +1,12 @@
+use stdlib::engines::cinema_pathtrace::{cinema_pathtrace}
+use stdlib::post::display::{agx_display}
+
+param film_pixels: u = 2073600 in 1..8294400
+param raw_film: f = 0 in 0..1
+fn print_film(raw: rgb, clean: rgb) -> rgb {
+  agx_display(mix(clean,raw,raw_film)*1.15)
+}
+schedule Main {
+  orbit(at: [0,0.72,0]@World,radius: 4.25m,height: 0.80m,period: 64s,fov: 38deg)
+  cinema_pathtrace("smoke_cinema_pathtrace.wgsl",film_pixels,8,5,0.091,4.27,print_film)
+}

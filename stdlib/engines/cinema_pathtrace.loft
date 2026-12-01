@@ -1,0 +1,137 @@
+# SPDX-License-Identifier: Apache-2.0
+use stdlib::sampling::pmj02::{pmj02}
+use stdlib::lighting::vol_equiangular::{equiangular_segment}
+use stdlib::render::atrous_split::{atrous_split}
+
+struct CinemaRow { value: v4 }
+struct CinemaCameraRow { eye: v4, vp0: v4, vp1: v4, vp2: v4, vp3: v4 }
+pub struct CinemaSample { diffuse: rgb, glossy: rgb, rho: rgb, f0: rgb, geometry: v4, rough: f }
+
+# A path is classified by its first scattering lobe. Direct lighting evaluates
+# both lobes. Later vertices inherit the class, including paths through fog.
+pub fn cinema_path(px: u, py: u, index: u, radius: f, focus: f, depth: u) -> CinemaSample =
+  wgsl(px: u, py: u, index: u, radius: f, focus: f, depth: u) -> CinemaSample {
+    let pixel = vec2u(px,py);
+    let central = loft_ray(vec2f(frame.size.xy)*0.5);
+    let forward_ray = loft_ray(vec2f(pixel)+cinema_uv(pixel,index,0u));
+    let u = cinema_uv(pixel,index,1u);
+    let phi = 6.283185307*u.y;
+    let pupil = radius*sqrt(u.x)*vec2f(cos(phi),sin(phi));
+    let right = normalize(cross(central,select(vec3f(0,1,0),vec3f(0,0,1),abs(central.y)>.999)));
+    var o = frame.eye.xyz + pupil.x*right + pupil.y*cross(right,central);
+    var d = normalize(frame.eye.xyz + forward_ray*(focus/dot(central,forward_ray))-o);
+    var result = loft_type_CinemaSample(vec3f(0),vec3f(0),vec3f(1),vec3f(1),vec4f(0),1);
+    var weight = vec3f(1);
+    var glossy_path = false;
+    var rng = cinema_hash(cinema_hash(px+frame.size.x*py)^cinema_hash(index+1u));
+    for (var bounce=0u; bounce<depth; bounce++) {
+        let hit = scene_hit(o,d,scene_far,false);
+        let pt = o+d*hit.t;
+        let mat = scene_material(hit.id,pt);
+        if bounce==0u {
+            result.rho = select(mat.base,vec3f(1),hit.id==0u);
+            result.f0 = select(mat.f0,vec3f(1),hit.id==0u || any(mat.emission>vec3f(0)));
+            result.geometry = vec4f(hit.n,hit.t);
+            result.rough = mat.rough;
+        }
+        let dim = 2u+4u*bounce;
+        let ul = cinema_uv(pixel,index,dim);
+        let light = scene_light(min(u32(ul.x*f32(scene_light_count)),scene_light_count-1u));
+        let mist = weight*volume_direct(o,d,hit.t,light,ul.y,&rng)*f32(scene_light_count);
+        if glossy_path { result.glossy += mist; } else { result.diffuse += mist; }
+
+        // Score the ballistic endpoint even when the sampled continuation
+        // scatters early. Ratio tracking replaces a noisy binary survival
+        // indicator for surface NEE, visible emission and the environment.
+        let endpoint = weight*ratio_transmission(o,d,hit.t,&rng);
+        var emitted = mat.emission;
+        if hit.id==0u { emitted = scene_sky(d); }
+        if bounce==0u || glossy_path { result.glossy += endpoint*emitted; }
+        else { result.diffuse += endpoint*emitted; }
+
+        let n = faceForward(hit.n,d,hit.n);
+        let v = -d;
+        let nv = max(dot(n,v),1e-5);
+        let start = pt+n*0.00015;
+        let to_light = light.p-start;
+        let r = length(to_light);
+        let l = to_light/max(r,1e-8);
+        let nl = dot(n,l);
+        if hit.id!=0u && nl>0 && r>0.0002 && scene_hit(start,l,r,true).id==0u {
+            let h = normalize(v+l);
+            let fres = mat.f0+(1-mat.f0)*pow(1-saturate(dot(v,h)),5.0);
+            let incident = endpoint*light.intensity*(f32(scene_light_count)*ratio_transmission(start,l,r,&rng)/(r*r));
+            let diffuse = mat.base*(1-fres)*(nl*0.318309886)*incident;
+            let glossy = fres*leaf_ggx(saturate(dot(n,h)),nv,nl,mat.rough).x*incident;
+            if bounce==0u { result.diffuse += diffuse; result.glossy += glossy; }
+            else if glossy_path { result.glossy += diffuse+glossy; }
+            else { result.diffuse += diffuse+glossy; }
+        }
+        if bounce+1u==depth { break; }
+        // Analog free flight chooses between the next surface and a real
+        // medium collision. Equiangular NEE above accounts for direct light
+        // at that collision in expectation; continue only its indirect path.
+        let flight = delta_flight(o,d,hit.t,&rng);
+        let uv = cinema_uv(pixel,index,dim+1u);
+        if flight < hit.t {
+            o += d*flight;
+            let mu = 1-2*uv.x;
+            let a = 6.283185307*uv.y;
+            d = vec3f(sqrt(max(0.0,1-mu*mu))*vec2f(cos(a),sin(a)),mu);
+            weight *= scene_scatter_albedo;
+            continue;
+        }
+        if hit.id==0u || all(mat.base+mat.f0==vec3f(0)) { break; }
+        let choose = cinema_uv(pixel,index,dim+2u);
+        let p_spec = clamp(max(mat.f0.x,max(mat.f0.y,mat.f0.z)),0.12,0.87);
+        let basis = leaf_basis(n);
+        if choose.x<p_spec {
+            let h = basis*leaf_sample_vndf(transpose(basis)*v,mat.rough,uv);
+            d = reflect(-v,h);
+            let cos_i = dot(n,d);
+            if cos_i<=0 { break; }
+            let ggx = leaf_ggx(saturate(dot(n,h)),nv,cos_i,mat.rough);
+            let fres = mat.f0+(1-mat.f0)*pow(1-saturate(dot(v,h)),5.0);
+            weight *= fres*ggx.x/(p_spec*ggx.y);
+            if bounce==0u { glossy_path = true; }
+        } else {
+            let a = 6.283185307*uv.y;
+            d = basis*vec3f(sqrt(uv.x)*vec2f(cos(a),sin(a)),sqrt(1-uv.x));
+            let fres = mat.f0+(1-mat.f0)*pow(1-saturate(dot(v,normalize(v+d))),5.0);
+            weight *= mat.base*(1-fres)/(1-p_spec);
+        }
+        o = start;
+        if bounce>=2u {
+            let survive = clamp(max(weight.r,max(weight.g,weight.b)),0.05,0.95);
+            if choose.y>=survive { break; }
+            weight /= survive;
+        }
+    }
+    return result;
+  }
+
+# A scene whose intersection function binds a BVH or a texture atlas can
+# supply its own version of this pass with those resources listed in reads.
+pub schedule cinema_sample(world,batch,depth,radius,focus) {
+  pass sample_cinema reads [FrameUniform,ExposureCamera] writes [CinemaDiffuse,CinemaGlossy,CinemaAlbedo,CinemaF0,CinemaGeometry] {
+    dispatch("../lighting/vol_equiangular.wgsl","trace_batch",Pixels,world: world,sampling: "../sampling/pmj02.wgsl",sequence: pmj02,angle: equiangular_segment,
+      layers: "../materials/layers.wgsl",camera_state: "film_state.wgsl",integrate: cinema_path,batch: batch,depth: depth,radius: radius,focus: focus)
+  }
+}
+
+# world is a WGSL scene fragment. pixels is the film table capacity; batch,
+# depth, pupil radius (m) and axial focus distance (m) are positive literals
+# except radius may be zero. film(raw,filtered) maps linear HDR to display.
+pub schedule cinema_pathtrace(world,pixels,batch,depth,radius,focus,film,sample_pass = cinema_sample) {
+  table(CinemaDiffuse,row: CinemaRow,capacity: pixels)
+  table(CinemaGlossy,row: CinemaRow,capacity: pixels)
+  table(CinemaAlbedo,row: CinemaRow,capacity: pixels)
+  table(CinemaF0,row: CinemaRow,capacity: pixels)
+  table(CinemaGeometry,row: CinemaRow,capacity: pixels)
+  table(ExposureCamera,row: CinemaCameraRow,capacity: 1)
+  sample_pass(world,batch,depth,radius,focus)
+  pass remember_camera reads [FrameUniform] writes [ExposureCamera] {
+    dispatch("film_camera.wgsl","remember",1,camera_state: "film_state.wgsl")
+  }
+  atrous_split(film)
+}
