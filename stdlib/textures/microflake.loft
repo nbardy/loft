@@ -1,0 +1,7 @@
+# Isotropic GGX slopes with the long tail truncated at the 96th percentile.
+# u,v are independent uniform marks and spread is the GGX scale parameter.
+pub fn microflake_slope(u: f, v: f, spread: f) -> v2 {
+  let p = 0.96 * u
+  let radius = spread * sqrt(p / (1.0-p))
+  radius * [cos(6.28318531*v),sin(6.28318531*v)]
+}

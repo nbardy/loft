@@ -1,0 +1,6 @@
+# Lagae et al., SIGGRAPH 2009. Delta is in impulse-domain units, theta is the
+# wave normal in radians, a is inverse width and F0 is cycles per unit.
+pub fn gabor_kernel(delta: v2, theta: f, a: f, F0: f) -> f {
+  exp(-3.14159265 * a * a * dot(delta,delta)) *
+    cos(6.28318531 * F0 * dot(delta,[cos(theta),sin(theta)]))
+}

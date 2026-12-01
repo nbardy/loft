@@ -1,0 +1,8 @@
+use stdlib::textures::atlas_baker::{bake_pbr_atlas,AtlasAlbedoAO,AtlasNormalRT}
+
+schedule Main {
+  bake_pbr_atlas()
+  pass specimens reads [FrameUniform,AtlasAlbedoAO,AtlasNormalRT] writes [Swapchain] {
+    draw("smoke_texbake.wgsl","screen","plate",vertices: 3,cull: none)
+  }
+}

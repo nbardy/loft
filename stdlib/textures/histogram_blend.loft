@@ -1,0 +1,16 @@
+# Heitz & Neyret (HPG 2018). Input ranks are values of the source CDF.
+# Map through the paired Winitzki inverse-erf / erf approximation, preserving
+# unit variance in Gaussian space. Apply the source quantile to the result.
+fn gaussian_score(rank: f) -> f {
+  let e = clamp(2.0*rank-1.0,-0.999999,0.999999)
+  let l = log(1.0-e*e)
+  let k = 4.330747+0.5*l
+  # Rationalized inverse avoids subtracting two nearly equal roots at rank 0.5.
+  sign(e)*sqrt((-2.0*l/0.147)/(sqrt(k*k-l/0.147)+k))
+}
+pub fn histogram_blend_rank(a: f, b: f, t: f) -> f {
+  let w = [1.0-t,t]
+  let z = dot([gaussian_score(a),gaussian_score(b)],w)/length(w)
+  let q = 0.5*z*z
+  0.5+0.5*sign(z)*sqrt(max(0.0,1.0-exp(-q*(1.273239545+0.147*q)/(1.0+0.147*q))))
+}
