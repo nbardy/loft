@@ -4,9 +4,12 @@
 {{GEOMETRY}}
 {{BOTANY}}
 {{LAYERS}}
-{{FOLIAGE}}
+{{VOLUME}}
+{{SURFACE}}
 {{OPTICS}}
+{{ATMOSPHERE}}
 {{RAYS}}
+{{FLAME}}
 {{SOBOL}}
 @group(1) @binding(0) var<storage,read> Patches:array<Patch>;
 @group(1) @binding(1) var<storage,read> Nodes:array<Node>;

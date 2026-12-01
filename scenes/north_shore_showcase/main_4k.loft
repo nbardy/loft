@@ -1,12 +1,14 @@
 use self::look::{forest_film}
-use stdlib::materials::foliage::{foliage_shade,foliage_chlorophyll_color}
 use self::world::{clearing}
 use stdlib::engines::studio_pathtrace_4k::{studio_pathtrace_4k}
+# Smaller batches give interactive previews. The bake can amortize host readback.
+param studio_batch: f = 8 in 8..32
+fn studio_samples()->f = studio_batch
 schedule sample_clearing(batch_target,albedo_target,geometry_target) {
   pass path_sample reads [FrameUniform,Exposure,ExposureCamera,Patches,Nodes,Habitat] writes [batch_target,albedo_target,geometry_target] {
-    dispatch("../../stdlib/engines/progressive.wgsl","path_sample",batch_target,transport: "trace.wgsl",bounces: "transport.wgsl",rays: "rays.wgsl",sobol: "../../stdlib/engines/sobol.wgsl",camera_state: "../../stdlib/engines/film_state.wgsl",
-      water: "../../stdlib/materials/water.wgsl",site: "site.wgsl",geometry: "geometry.wgsl",optics: "optics.wgsl",botany: "../../stdlib/materials/botanical_maps.wgsl",layers: "../../stdlib/materials/layers.wgsl", foliage: "../../stdlib/materials/foliage_adapter.wgsl",
-      canopy: "../../stdlib/lighting/canopy_light_field.wgsl",color: foliage_chlorophyll_color,shade: foliage_shade,batch: 8)
+    dispatch("../../stdlib/engines/progressive.wgsl","path_sample",batch_target,transport: "trace.wgsl",bounces: "transport.wgsl",rays: "../../stdlib/render/patch_intersect.wgsl",flame: "flame.wgsl",sobol: "../../stdlib/engines/sobol.wgsl",camera_state: "../../stdlib/engines/film_state.wgsl",
+      water: "../../stdlib/materials/water.wgsl",value3: "../../stdlib/noise/value3.wgsl",site: "site.wgsl",geometry: "geometry.wgsl",volume: "../../stdlib/materials/volume_carve.wgsl",surface: "../../stdlib/materials/surface_eval.wgsl",atmosphere: "atmosphere.wgsl",optics: "optics.wgsl",botany: "../../stdlib/materials/botanical_maps.wgsl",layers: "../../stdlib/materials/layers.wgsl",
+      canopy: "../../stdlib/lighting/canopy_light_field.wgsl",batch: "{{SAMPLE_COUNT}}()",sample_count: studio_samples)
   }
 }
 schedule Main {

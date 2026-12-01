@@ -10,7 +10,7 @@
     let camera=ExposureCamera[0];
     let same=same_camera(camera,film_camera());
     let offset=u32(select(0.0,Exposure[gid.y*frame.size.x+gid.x].w,same));
-    let batch={{BATCH}}u*max(1u,frame.cold.w);
+    let batch=u32({{BATCH}})*max(1u,frame.cold.w);
     var sum=vec3f(0);
     var rho=vec3f(0);var geometry=vec4f(0);var moment=0.0;
     for(var j=0u;j<batch;j++){

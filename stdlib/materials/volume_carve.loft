@@ -1,0 +1,5 @@
+pub struct ShellHit { position:rgb, normal:rgb, height:f, fibre:f, travel:f }
+pub fn volume_carve(p:rgb,n:rgb,v:rgb,bark:bool,amount:f,foot:f)->ShellHit =
+  wgsl(p:rgb,n:rgb,v:rgb,bark:bool,amount:f,foot:f)->ShellHit {return volume_carve(p,n,v,bark,amount,foot);}
+pub fn shell_visibility(hit:ShellHit,p:rgb,n:rgb,l:rgb,bark:bool,amount:f,foot:f)->f =
+  wgsl(hit:ShellHit,p:rgb,n:rgb,l:rgb,bark:bool,amount:f,foot:f)->f {return shell_visibility(hit,p,n,l,bark,amount,foot);}

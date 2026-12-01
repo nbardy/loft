@@ -26,15 +26,44 @@ def webp(im, path, icc):
     luma = rgb @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
     cb = (rgb[:, :, 2] - luma) / 1.772
     cr = (rgb[:, :, 0] - luma) / 1.402
-    # Fit one chroma pair to four lumas. Brighter samples carry more colour
-    # information; weighting preserves small luminous gaps beside dark leaves.
-    weight = ((luma + 15) / 100) ** 4
-    def block_mean(plane):
-        return plane.reshape(height // 2, 2, width // 2, 2).mean((1, 3))
-    norm = block_mean(weight)
-    cb, cr = (block_mean(c * weight) / norm for c in (cb, cr))
+    # Fit the chroma grid to the VP8 decoder's bilinear reconstruction.
+    # A thin neutral sky gap is particularly sensitive to green colour bleed.
+    # An independent box average cannot account for its four shared samples.
+    chroma_range = rgb.max(axis=2) - rgb.min(axis=2)
+    weight = 1 + 32 * np.exp(-(chroma_range / 19)**2) * (.25 + (luma / 135)**2)
+
     def reconstruct(chroma):
         return np.asarray(Image.fromarray(chroma).resize((width, height), Image.Resampling.BILINEAR))
+
+    def transpose_axis(full):
+        even, odd = full[:, ::2], full[:, 1::2]
+        half = .75 * (even + odd)
+        half[:, :-1] += .25 * even[:, 1:]
+        half[:, 1:] += .25 * odd[:, :-1]
+        half[:, 0] += .25 * even[:, 0]
+        half[:, -1] += .25 * odd[:, -1]
+        return half
+
+    def adjoint(plane):
+        return transpose_axis(transpose_axis(plane).T).T
+
+    def fit(plane):
+        diagonal = adjoint(weight)
+        x = adjoint(weight * plane) / diagonal
+        residual = adjoint(weight * (plane - reconstruct(x)))
+        scaled = residual / diagonal
+        direction = scaled.copy()
+        for _ in range(12):
+            product = adjoint(weight * reconstruct(direction))
+            previous = np.sum(residual * scaled)
+            step = previous / max(np.sum(direction * product), 1e-16)
+            x += step * direction
+            residual -= step * product
+            scaled = residual / diagonal
+            direction = scaled + direction * (np.sum(residual * scaled) / max(previous, 1e-16))
+        return x
+
+    cb, cr = fit(cb), fit(cr)
     blue = 1.772 * reconstruct(cb)
     red = 1.402 * reconstruct(cr)
     green = -(0.299 * red + 0.114 * blue) / 0.587
@@ -84,6 +113,29 @@ def webp(im, path, icc):
         raise ValueError(f"could not preserve WebP channel headroom in {path}")
 
 
+def publish_native_comparison(game, studio, previous, out, icc):
+    from forest_crop import ORIGIN, WIDTH
+
+    with Image.open(previous) as before:
+        if before.size != studio.size:
+            raise ValueError("the previous studio exposure must have the same native dimensions")
+        window = (*ORIGIN, ORIGIN[0] + WIDTH, ORIGIN[1] + WIDTH)
+        strip_height = WIDTH * studio.height // studio.width
+        lower = 54 + strip_height + 63
+        board = Image.new("RGB", (2 * WIDTH, lower + WIDTH), (26, 31, 29))
+        draw = ImageDraw.Draw(board)
+        font = ImageFont.truetype("Helvetica.ttc", 27)
+        for column, (im, title) in enumerate(((before, "Round 2"), (studio, "Round 3"))):
+            x = column * WIDTH
+            draw.text((x + 22, 12), title + "  /  full frame", fill=(219, 224, 214), font=font)
+            board.paste(im.resize((WIDTH, strip_height), Image.Resampling.LANCZOS), (x, 54))
+            draw.text((x + 22, lower - 51), title + "  /  native crop", fill=(219, 224, 214), font=font)
+            board.paste(im.crop(window), (x, lower))
+    for image, name in ((game, "north_shore_v3_realtime"), (studio, "north_shore_v3_4k"),
+                        (studio.crop(window), "north_shore_v3_crop_1x1"), (board, "v2_vs_v3_compare")):
+        webp(image, out / f"{name}.webp", icc)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--raster", type=Path, required=True, help="game.png, plate.png and profile.json")
@@ -91,6 +143,7 @@ def main():
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--references", type=Path, required=True)
     ap.add_argument("--previous", type=Path, help="archived previous-round WebPs for the comparison")
+    ap.add_argument("--compare-studio", type=Path, help="package Round 3 with a prior native 4K exposure")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     srgb = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
@@ -98,6 +151,11 @@ def main():
     trace = Image.open(args.trace / "exposure.png").convert("RGB")
     if game.size != (1280, 720) or trace.size != (3840, 2160):
         raise ValueError("expected the native 720p and 4K camera frames")
+    if args.compare_studio:
+        publish_native_comparison(game, trace, args.compare_studio, args.out, srgb)
+        return subprocess.run([sys.executable, str(Path(forest_stats.__file__)), "--references", str(args.references),
+                               "--json", str(args.out / "forest_stats_v3.json"), str(args.out / "north_shore_v3_realtime.webp"),
+                               str(args.out / "north_shore_v3_4k.webp")], check=False).returncode
     plate = Image.open(args.raster / "plate.png")
     for im, name in [(game, "realtime_game"), (plate, "realtime_plate"), (trace, "4k_pathtrace")]:
         webp(im, args.out / f"north_shore_{name}.webp", srgb)

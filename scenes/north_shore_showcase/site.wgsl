@@ -1,12 +1,9 @@
+{{VALUE3}}
 // Coordinates in metres. Stream flows toward +Z through the clearing.
 const PI=3.14159265; const TURN=6.2831853;
 const OPENING=vec3f(-0.434,0.611,-0.662);
 const ZENITH=vec3f(10.8,11.0,10.1);
 const SHRINE=vec3f(0.94,0,-0.75);
-fn hash_u(x:u32)->u32 {
-    var h=x^(x>>16u); h*=0x7feb352du; h^=h>>15u; h*=0x846ca68bu; return h^(h>>16u);
-}
-fn rnd(x:u32)->f32 { return f32(hash_u(x)>>8u)/16777216; }
 fn nh(p:vec2i)->f32 { return rnd(bitcast<u32>(p.x)*73856093u^bitcast<u32>(p.y)*19349663u); }
 fn noise(p:vec2f)->f32 {
     let i=vec2i(floor(p)); let t=fract(p); let f=t*t*(3-2*t);
@@ -48,17 +45,6 @@ struct EcoCell { hydro:vec4f, cover:vec4f }
 fn eco_index(xz:vec2f)->u32 {
     let c=vec2u(clamp((xz-vec2f(-16,-25))*2,vec2f(0),vec2f(63))); return c.x+64u*c.y;
 }
-// Isotropic lattice noise keeps a single projection from stretching into
-// streaks on the front slope of a rock.
-fn lattice(p:vec3i)->f32 {return rnd(bitcast<u32>(p.x)*0x8da6b343u ^ bitcast<u32>(p.y)*0xd8163841u ^ bitcast<u32>(p.z)*0xcb1ab31fu);}
-fn grain3(p:vec3f)->f32 {
-    let i=vec3i(floor(p)); let s=fract(p); let f=s*s*(3-2*s);
-    let a=mix(lattice(i),lattice(i+vec3i(1,0,0)),f.x);
-    let b=mix(lattice(i+vec3i(0,1,0)),lattice(i+vec3i(1,1,0)),f.x);
-    let c=mix(lattice(i+vec3i(0,0,1)),lattice(i+vec3i(1,0,1)),f.x);
-    let d=mix(lattice(i+vec3i(0,1,1)),lattice(i+1),f.x);
-    return mix(mix(a,b,f.y),mix(c,d,f.y),f.z);
-}
 fn rock_shape(id:u32)->vec4f {
     let bank=select(-1.0,1.0,(id&1u)==0u);
     var z=mix(4.7,-19.0,rnd(id*13u+24u)); var x=creek(z)+bank*(0.5+3.35*rnd(id+41u));
@@ -81,14 +67,31 @@ fn colonization(uv:vec2f,p:vec3f,id:u32,eco:EcoCell)->f32 {
         +.044*(fb(p.xz*11+vec2f(p.y*6,k))-.5)-.08*(eco.hydro.w-.5);
     return (uv.y-margin)*smoothstep(-.16,.18,p.y) - .18*(1-smoothstep(-.16,.18,p.y));
 }
+// Columns map the fallen cedar’s across, grain and radial axes to world.
+const LOG_FRAME=mat3x3f(vec3f(.64,0,.768375),vec3f(.768375,0,-.64),vec3f(0,1,0));
 fn creek_wave(xz:vec2f)->vec3f {
     let w1=obstacle_wake(xz-vec2f(-1.62,1.22),.78);
     let w2=obstacle_wake(xz-vec2f(-.65,2.85),.56);
-    let w3=obstacle_wake(xz-vec2f(creek(-3.1),-3.1),.47);
+    let phi=dot(xz,vec2f(13.8,9.4))+.64*sin(dot(xz,vec2f(3.2,-2.7)));
+    let psi=dot(xz,vec2f(-11.3,8.6))+.81*cos(2.3*xz.y);
+    let capillary=vec3f(.0015*sin(phi)+.00095*sin(psi),
+        .0015*cos(phi)*(vec2f(13.8,9.4)+.64*cos(dot(xz,vec2f(3.2,-2.7)))*vec2f(3.2,-2.7))
+        +.00095*cos(psi)*vec2f(-11.3,8.6-1.863*sin(2.3*xz.y)));
     let drop=tanh((xz.y+.55)*3);
-    return vec3f(.095+max(0.0,-xz.y-4)*.044-.027*drop,0,select(0.0,-.044,xz.y< -4)-.081*(1-drop*drop))+w1+w2+w3;
+    return vec3f(.095+max(0.0,-xz.y-4)*.044-.027*drop,0,select(0.0,-.044,xz.y< -4)-.081*(1-drop*drop))+w1+w2+capillary;
 }
 fn creek_foam(p:vec3f)->f32 {
-    let d=creek_wave(p.xz);let shear=smoothstep(.044,.12,length(d.yz))*exp(-.73*pow(abs(p.x-creek(p.z)),2));
-    return riffle_foam(p.xz,shear);
+    let waves=obstacle_wake(p.xz-vec2f(-1.62,1.22),.78)+obstacle_wake(p.xz-vec2f(-.65,2.85),.56);let shear=smoothstep(.025,.10,length(waves.yz))*exp(-.73*pow(abs(p.x-creek(p.z)),2));
+    let plunge=exp(-4.2*pow(p.z+.35,2)-1.9*pow(p.x-creek(p.z),2));
+    let shelter=exp(-3.4*dot(p.xz-vec2f(-.89,1.83),p.xz-vec2f(-.89,1.83)));
+    let advected=p.xz+vec2f(.13*sin(2.1*p.z+.4*sin(3*p.x)),.11*sin(4*p.x+p.z));
+    return riffle_foam(advected,saturate(.88*shear+.79*plunge+.60*shelter));
+}
+
+const BED_SIZE=vec2i(128,256);
+fn bed_chart(xz:vec2f)->vec2f {return vec2f((xz.x-creek(xz.y))/5.3+.5,(xz.y+19)/25.5);}
+
+fn probe_site(uv:vec2f)->vec3f {
+    let z=mix(-19.,6.5,uv.y);let x=creek(z)+(uv.x-.5)*5.3;
+    return vec3f(x,creek_wave(vec2f(x,z)).x+.018,z);
 }

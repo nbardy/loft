@@ -1,3 +1,4 @@
+// Keys are normalized to the supplied scene bounding box before Morton sorting.
 fn interleave(x:u32)->u32 {
     var t=x&1023u; t=(t|(t<<16u))&0x030000ffu;t=(t|(t<<8u))&0x0300f00fu;
     t=(t|(t<<4u))&0x030c30c3u;return (t|(t<<2u))&0x09249249u;
@@ -8,7 +9,7 @@ fn less_key(a:Key,b:Key)->bool { return a.code<b.code || (a.code==b.code && a.id
 fn build_hierarchy(lane:u32){
     for(var i=lane;i<NPATCH;i+=256u){
         let p=Patches[i];let c=(p.p[0].xyz+p.p[1].xyz+p.p[2].xyz+p.p[3].xyz)*.25;
-        let v=vec3u(saturate((c-vec3f(-18,-1,-27))/vec3f(36,19,35))*1023);
+        let v=vec3u(saturate((c-PATCH_BOUNDS_MIN)/PATCH_BOUNDS_EXTENT)*1023);
         let code=interleave(v.x)|(interleave(v.y)<<1u)|(interleave(v.z)<<2u);
         Keys[i]=Key(select(0xffffffffu,code,p.n[0].w>0),i);
     }
