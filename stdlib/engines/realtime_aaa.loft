@@ -9,9 +9,10 @@ use stdlib::render::bloom_kawase::{bloom_kawase}
 # color, signed roughness: negative for metals), AaaDirect (direct+emission),
 # and AaaMotion (previous minus current UV, previous distance, valid).
 # A zero guide distance denotes sky. PreviousView is the prior camera pose.
-# Indirect illumination is demodulated until after its three wavelet passes.
+# Diffuse irradiance varies slowly. Filter it at quarter width and height,
+# then apply full-resolution albedo, specular and direct light at the receiver.
 pub schedule realtime_aaa(geometry,medium,sun,lamp,ao_radius = 1.3,fog_far = 40.0,
-                          scatter = 0.13,noise_fraction = 0.35,history_capacity = 518400) {
+                          scatter = 0.13,noise_fraction = 0.35,history_capacity = 129600) {
   svgf_history(history_capacity)
   geometry()
   xegtao(ao_radius)

@@ -165,8 +165,8 @@ fn court_point(q:u32,c:vec2f)->Point {
     }
     j-=882u;
     // Clusters of windswept cypress beyond the arcade break up the sky gaps.
-    if j>=17409u {
-        let k=j-17409u;let id=k/256u;
+    if j>=6849u {
+        let k=j-6849u;let id=k/256u;
         let uv=(vec2f(f32(k%32u),f32((k/32u)%8u))+c)/vec2f(32,8);
         let axis=normalize(vec3f(.91,.28,-.30))*select(-1.0,1.0,id==1u);
         let lateral=normalize(cross(vec3f(0,1,0),axis));let up=cross(axis,lateral);
@@ -174,8 +174,8 @@ fn court_point(q:u32,c:vec2f)->Point {
         let n=ring*cos(TAU_C*uv.y)+axis*sin(TAU_C*uv.y);
         return Point(lamp+axis*.302+ring*.105+n*.017,n,uv,GOLD);
     }
-    if j>=16896u {
-        let k=j-16896u;
+    if j>=6336u {
+        let k=j-6336u;
         if k==512u {
             // The raised garden bank occludes the feet of the far cypresses.
             return arcade_to_world(Point(vec3f((c.x-.5)*70,.48*c.y,-15.2),
@@ -187,7 +187,7 @@ fn court_point(q:u32,c:vec2f)->Point {
             +1.25*cos(x*.28-layer)+.38*sin(1.08*x+layer)+.19*cos(2.7*x);
         return Point(vec3f(x,hill*c.y,z),vec3f(0,0,1),c,10u);
     }
-    let id=j/768u;let uv=(vec2f(f32(j%16u),f32((j/16u)%48u))+c)/vec2f(16,48);
+    let id=j/288u;let uv=(vec2f(f32(j%12u),f32((j/12u)%24u))+c)/vec2f(12,24);
     let seed=f32(id)*103.17;let rand=fract(sin(seed+3.7)*7351.74);
     let x=(f32(id%11u)-5)*3.1+2.1*rand;let z=-16.8-f32(id/11u)*9.4-3.7*rand;
     let height=2.2+3.5*fract(rand*171.4);let h=uv.y;let a=TAU_C*uv.x;

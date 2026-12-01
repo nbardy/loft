@@ -64,7 +64,7 @@ fn court_mist(p:rgb)->f {
 }
 
 # A callable producer (parameterized schedules are retained by Loft's linker).
-schedule court_mesh(draw_count = 259479) {
+schedule court_mesh(draw_count = 196119) {
   pass court_geometry reads [FrameUniform,PreviousView] writes [AaaGuide,AaaSurface,AaaDirect,AaaMotion,DepthBuf] {
     draw("smoke_realtime_aaa.wgsl","mesh","material",vertices: draw_count,cull: none,
          lamp: court_lamp,sunlight: court_sun,center: lamp_position)
@@ -72,5 +72,5 @@ schedule court_mesh(draw_count = 259479) {
 }
 schedule Main {
   orbit(at: [0.0,1.99,-0.22]@World,radius: 8.5m,height: 1.02m,period: 240s,fov: 39deg)
-  realtime_aaa(court_mesh,court_mist,court_sun,court_lamp,history_capacity: 230400)
+  realtime_aaa(court_mesh,court_mist,court_sun,court_lamp,history_capacity: 57600)
 }

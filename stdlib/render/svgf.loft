@@ -4,16 +4,16 @@ use stdlib::lighting::xegtao::{AaaGuide}
 # Motion.xy = previous UV minus current UV, z = expected previous ray length,
 # w = valid. Supply object motion here as well as camera motion for moving meshes.
 pub target AaaMotion: rgba16f view
-pub target SvgfSignal: rgba16f view * 0.5
-pub target SvgfIndirect: rgba16f view * 0.5
-target TemporalLight: rgba16f view * 0.5
-target TemporalStats: rgba32f view * 0.5
-target WaveletA: rgba16f view * 0.5
-target WaveletB: rgba16f view * 0.5
+pub target SvgfSignal: rgba16f view * 0.25
+pub target SvgfIndirect: rgba16f view * 0.25
+target TemporalLight: rgba16f view * 0.25
+target TemporalStats: rgba32f view * 0.25
+target WaveletA: rgba16f view * 0.25
+target WaveletB: rgba16f view * 0.25
 
 struct HistoryRow { color_length:v4, guide:v4, moments:v4 }
 struct ViewRow { c0:v4,c1:v4,c2:v4,c3:v4,eye:v4,viewport:v4 }
-# Reserve one history row per half-resolution pixel at the maximum viewport.
+# Reserve one history row per quarter-resolution pixel at the maximum viewport.
 pub schedule svgf_history(capacity) {
   table(PreviousView,row: ViewRow,capacity: 1)
   table(SvgfHistory,row: HistoryRow,capacity: capacity)

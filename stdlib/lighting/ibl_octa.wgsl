@@ -28,10 +28,11 @@ fn hash32(x:u32)->u32 {
 }
 @fragment fn incident(@builtin(position) px:vec4f)->@location(0) vec4f {
     let h=vec2i(px.xy);
-    let p=min(2*h+1,vec2i(textureDimensions(AaaGuide))-1);
+    // Pick the same full-resolution receiver used by the half-rate bent normal.
+    let p=min(4*h+1,vec2i(textureDimensions(AaaGuide))-1);
     let guide=textureLoad(AaaGuide,p,0);
     if guide.w<=0 {return vec4f(0);}
-    let ao=textureLoad(BentVisibility,h,0);
+    let ao=textureLoad(BentVisibility,p/2,0);
     let n=normalize(ao.xyz);
     let tangent=normalize(cross(select(vec3f(0,1,0),vec3f(1,0,0),abs(n.y)>.95),n));
     let seed=hash32(u32(h.x)+65537u*u32(h.y)+719u*u32(max(0.0,frame.eye.w)*120.0));
@@ -57,13 +58,13 @@ fn hash32(x:u32)->u32 {
     let a004=min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y;
     let ab=vec2f(-1.04,1.04)*a004+r.zw;
     let spec=radiance(reflect(rd,n),i32(round(rough*4)))*max(vec3f(0),f0*ab.x+ab.y);
-    // Joint bilateral expansion keeps half-rate diffuse lighting on its receiver.
-    let q=(px.xy-1.5)*.5;
+    // Joint bilateral expansion keeps quarter-rate diffuse lighting on its receiver.
+    let q=(px.xy-1.5)*.25;
     let base=vec2i(floor(q));
     var total=vec3f(0); var weights=0.0;
     for(var k=0;k<4;k++){
         let h=clamp(base+vec2i(k&1,k>>1),vec2i(0),vec2i(textureDimensions(SvgfIndirect))-1);
-        let s=textureLoad(AaaGuide,min(2*h+1,vec2i(textureDimensions(AaaGuide))-1),0);
+        let s=textureLoad(AaaGuide,min(4*h+1,vec2i(textureDimensions(AaaGuide))-1),0);
         let t=1-abs(q-vec2f(h));
         let w=max(.0001,t.x*t.y)*pow(max(0.0,dot(s.xyz,n)),8.0)/(1+80*abs(s.w-g.w));
         total+=w*textureLoad(SvgfIndirect,h,0).rgb; weights+=w;

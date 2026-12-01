@@ -14,7 +14,7 @@ const Y=vec3f(.2126,.7152,.0722);
 @vertex fn screen(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
     return vec4f(array(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[i],0,1);
 }
-fn receiver(h:vec2i)->vec2i {return min(h*2+1,vec2i(textureDimensions(AaaGuide))-1);}
+fn receiver(h:vec2i)->vec2i {return min(h*4+1,vec2i(textureDimensions(AaaGuide))-1);}
 struct Accumulated { @location(0) light:vec4f, @location(1) stats:vec4f }
 @fragment fn temporal(@builtin(position) pixel:vec4f)->Accumulated {
     let h=vec2i(pixel.xy); let p=receiver(h); let size=vec2i(textureDimensions(SvgfSignal));
@@ -22,7 +22,7 @@ struct Accumulated { @location(0) light:vec4f, @location(1) stats:vec4f }
     let sample_rgb=textureLoad(SvgfSignal,h,0).rgb;
     let y=dot(Y,sample_rgb); let moments=vec2f(y,y*y);
     var prior=vec4f(0); var prior_m=vec2f(0); var sum=0.0;
-    let projected=(vec2f(p)-1+motion.xy*vec2f(frame.size.xy))*.5;
+    let projected=(vec2f(p)-1+motion.xy*vec2f(frame.size.xy))*.25;
     if guide.w>0 && motion.w>.5 && motion.z>0 {
         for(var k=0;k<4;k++){
             let q=vec2i(floor(projected))+vec2i(k&1,k>>1);

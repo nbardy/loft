@@ -41,7 +41,12 @@ fn tent(px:vec2f)->vec3f {
     return vec4f(mix(textureLoad({{DETAIL}},vec2i(px.xy),0).rgb,tent(px.xy),.65),1);
 }
 @fragment fn present(@builtin(position) px:vec4f)->@location(0) vec4f {
-    let hdr=mix(textureLoad({{DETAIL}},vec2i(px.xy),0).rgb,tent(px.xy),clamp(f32({{SCATTER}}),0.0,1.0));
+    // The broad lobe has already traversed three radius-1.5 tent levels.
+    // The final native-pixel reconstruction uses a normalized radius-1 tent.
+    let q=px.xy*vec2f(textureDimensions({{SOURCE}}))/vec2f(textureDimensions({{DETAIL}}))-.5;
+    let p=vec2i(floor(q));let f=fract(q);
+    let bloom=mix(mix(tap(p),tap(p+vec2i(1,0)),f.x),mix(tap(p+vec2i(0,1)),tap(p+1),f.x),f.y);
+    let hdr=mix(textureLoad({{DETAIL}},vec2i(px.xy),0).rgb,bloom,clamp(f32({{SCATTER}}),0.0,1.0));
     let x=max(hdr,vec3f(0));
     // Linear display values: the sRGB attachment supplies the transfer curve.
     return vec4f(clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),vec3f(0),vec3f(1)),1);
