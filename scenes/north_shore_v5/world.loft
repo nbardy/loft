@@ -1,0 +1,74 @@
+# Bake the de-lit reference exemplars once per checkout with swatches.py REF_DIRECTORY.
+use stdlib::ecology::surface_fields::{surface_fields}
+use stdlib::botany::pipe_model::{buttress_flare}
+use stdlib::botany::cambered_leaves::{cambered_leaf}
+pub target AtlasAlbedoAO: rgba16f 1024x1024
+pub target CreekSurface: rgba16f 512x1024
+pub target AtlasNormalRT: rgba16f 1024x1024
+struct PatchRow { p0:v4,p1:v4,p2:v4,p3:v4,n0:v4,n1:v4,n2:v4,n3:v4 }
+struct Pair { a:v4,b:v4 }
+struct Work { a:v4,b:v4,c:v4 }
+struct Scalar { value:u }
+struct Root { p:v4 }
+struct Key { key:u,id:u }
+pub schedule creek_forest(capacity) {
+  orbit(at: [0,1.35,-1.6]@World,radius: 6.25m,height: 1.0m,period: 48s,fov: 43deg)
+  table(SwatchReady,row: Scalar,capacity: 16384)
+  table(Patches,row: PatchRow,capacity: capacity)
+  table(Leaves,row: PatchRow,capacity: 20480)
+  table(Nodes,row: Pair,capacity: 1089536)
+  table(TlasKeys,row: Key,capacity: 1048576)
+  table(TlasBins,row: Scalar,capacity: 16384)
+  table(TlasReady,row: Scalar,capacity: 1)
+  table(Roots,row: Root,capacity: 96)
+  table(Habitat,row: Pair,capacity: 4096)
+  table(HydroWork,row: Work,capacity: 4096)
+  table(RockSites,row: Scalar,capacity: 113)
+  pass microdetail reads [FrameUniform] writes [AtlasAlbedoAO,AtlasNormalRT,SwatchReady] {
+    dispatch("swatch_atlas.wgsl","deposit",[128,128,1], samples: "../../out/north_shore_v5/exemplars.wgsl",value3: "../../stdlib/noise/value3.wgsl",untile: "../../stdlib/noise/tile_untile.wgsl")
+  }
+  pass seal_swatches reads [FrameUniform] writes [SwatchReady] {
+    dispatch("swatch_atlas.wgsl","publish",256, samples: "../../out/north_shore_v5/exemplars.wgsl",value3: "../../stdlib/noise/value3.wgsl",untile: "../../stdlib/noise/tile_untile.wgsl")
+  }
+  table(BankRocks,row: Root,capacity: 224)
+  table(CreekReady,row: Scalar,capacity: 1)
+  pass map_banks reads [FrameUniform] writes [BankRocks,CreekReady] {
+    dispatch("creek.wgsl","obstacles",2,canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl")
+  }
+  pass creek_interface reads [FrameUniform] writes [CreekSurface,BankRocks,CreekReady] {
+    dispatch("creek.wgsl","current",512,canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl")
+  }
+  pass seal_interface reads [FrameUniform] writes [CreekReady] {
+    dispatch("creek.wgsl","seal",1,canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl")
+  }
+  pass substrate reads [FrameUniform] writes [Roots,Habitat,HydroWork,RockSites] {
+    dispatch("seed.wgsl","ground",1, site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",ecology: "../../stdlib/ecology/surface_fields.wgsl",step: surface_fields,stand: "../north_shore_showcase/stand.wgsl",weather: "../north_shore_showcase/bake_ecology.wgsl")
+  }
+  pass botany reads [FrameUniform] writes [Leaves] {
+    dispatch("prototypes.wgsl","model",320, geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",value3: "../../stdlib/noise/value3.wgsl",leaves: "../../stdlib/botany/cambered_leaves.wgsl",lamina: cambered_leaf)
+  }
+  pass plant_blas reads [FrameUniform] writes [Nodes,Leaves] {
+    dispatch("prototypes.wgsl","bound_models",40, geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",value3: "../../stdlib/noise/value3.wgsl",leaves: "../../stdlib/botany/cambered_leaves.wgsl",lamina: cambered_leaf)
+  }
+  pass stone_and_timber reads [FrameUniform,Roots,Habitat] writes [Patches] {
+    dispatch("geometry.wgsl","populate",256, site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",colonies: "colonies.wgsl",growth: "../north_shore_showcase/grow.wgsl",flare: buttress_flare,shrubs: "../../stdlib/botany/understory_shrubs.wgsl")
+  }
+  pass attach_plants reads [FrameUniform,Roots,RockSites,Habitat] writes [Patches] {
+    dispatch("geometry.wgsl","plants",256, site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",colonies: "colonies.wgsl",growth: "../north_shore_showcase/grow.wgsl",flare: buttress_flare,shrubs: "../../stdlib/botany/understory_shrubs.wgsl")
+  }
+  pass centroids reads [FrameUniform,Patches,TlasReady] writes [Nodes,TlasKeys] {
+    dispatch("hierarchy.wgsl","centroids",8192, geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl")
+  }
+  pass sort_tlas reads [FrameUniform] writes [TlasKeys,TlasBins,TlasReady] {
+    dispatch("../../stdlib/render/tlas_blas.wgsl","sort_morton",1)
+  }
+  pass subtrees reads [FrameUniform,Patches,TlasReady] writes [Nodes,TlasKeys] {
+    dispatch("hierarchy.wgsl","subtrees",2048, geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl")
+  }
+  pass grove reads [FrameUniform,TlasReady] writes [Nodes] {
+    dispatch("hierarchy.wgsl","forest",1, geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl")
+  }
+  pass publish_tlas reads [FrameUniform] writes [TlasReady] {
+    dispatch("../../stdlib/render/tlas_blas.wgsl","publish",1)
+  }
+}

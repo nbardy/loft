@@ -1,0 +1,7 @@
+# Axis and wing are independent directions. Length and half-width are metres.
+# roll is radians along the blade. droop and serration are fractions of length and width.
+pub struct LeafPoint { p:rgb,n:rgb }
+pub fn cambered_leaf(root:rgb,axis:rgb,wing:rgb,length_m:f,width_m:f,droop:f,roll:f,teeth:f,uv:v2)->LeafPoint =
+  wgsl(root:rgb,axis:rgb,wing:rgb,length_m:f,width_m:f,droop:f,roll:f,teeth:f,uv:v2)->LeafPoint {
+    return cambered_leaf(root,axis,wing,length_m,width_m,droop,roll,teeth,uv);
+  }

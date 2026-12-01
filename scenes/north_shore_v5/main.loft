@@ -1,0 +1,57 @@
+use self::world::{creek_forest,CreekSurface,AtlasAlbedoAO,AtlasNormalRT}
+use self::film::{forest_print}
+use stdlib::lighting::vol_equiangular::{equiangular_segment}
+target SprayAtlas: rgba16f 3840x6400
+struct RasterRow { a:v4,b:v4 }
+struct Flag { ready:u }
+target SensorInput: rgba16f view
+target ForestNormal: rgba16f view
+target ForestChart: rgba16f view
+struct Irradiance { value:v4 }
+struct Corners { a:v4,b:v4,c:v4,d:v4 }
+struct Bed { radiance_depth:v4,valid:v4 }
+schedule Main {
+  creek_forest(524288)
+  table(Visibility,row: Corners,capacity: 268800)
+  table(CreekBed,row: Bed,capacity: 262144)
+  table(PoolOptics,row: Irradiance,capacity: 1612975)
+  table(SprayReady,row: Flag,capacity: 1)
+  pass bake_sprays reads [FrameUniform,Nodes,Leaves] writes [SprayAtlas,SprayReady] {
+    dispatch("impostor.wgsl","bake",1024, geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",rays: "rays.wgsl")
+  }
+  pass seal_sprays reads [FrameUniform] writes [SprayReady] {
+    dispatch("impostor.wgsl","seal",1, geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",rays: "rays.wgsl")
+  }
+  pass light reads [FrameUniform,Patches,Nodes,Leaves,AtlasAlbedoAO,AtlasNormalRT] writes [Visibility,CreekBed] {
+    dispatch("cache.wgsl","illumination",256,access: "read_write",pool_access: "read",cache_bake: "bake_light.wgsl",probe_bake: "",
+      colonies: "colonies.wgsl",materials: "surfaces.wgsl",rays: "rays.wgsl",flame: "flame.wgsl",angle: equiangular_segment,geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",
+      site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",
+      layers: "../../stdlib/materials/layers.wgsl",volume: "../../stdlib/materials/volume_carve.wgsl",surface: "../../stdlib/materials/surface_eval.wgsl",openpbr: "../../stdlib/materials/openpbr.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",pool_resolve: "../../stdlib/render/stream_resolve.wgsl")
+  }
+  pass creek_reflection reads [FrameUniform,Patches,Nodes,Leaves,AtlasAlbedoAO,AtlasNormalRT] writes [PoolOptics] {
+    dispatch("cache.wgsl","bake_probes",175,access: "read",pool_access: "read_write",cache_bake: "",probe_bake: "../../stdlib/render/stream_probes.wgsl",
+      colonies: "colonies.wgsl",materials: "surfaces.wgsl",rays: "rays.wgsl",flame: "flame.wgsl",angle: equiangular_segment,geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",
+      site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",
+      layers: "../../stdlib/materials/layers.wgsl",volume: "../../stdlib/materials/volume_carve.wgsl",surface: "../../stdlib/materials/surface_eval.wgsl",openpbr: "../../stdlib/materials/openpbr.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",pool_resolve: "../../stdlib/render/stream_resolve.wgsl")
+  }
+  table(RasterVertices,row: RasterRow,capacity: 482400)
+  table(RasterReady,row: Flag,capacity: 1)
+  pass form_lod reads [FrameUniform,Patches,Leaves,Nodes,Visibility] writes [RasterVertices,RasterReady] {
+    dispatch("coverage.wgsl","store_vertices",512,bake: "bake_vertices.wgsl",access: "read_write",geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl")
+  }
+  pass seal_lod reads [FrameUniform] writes [RasterReady] {
+    dispatch("coverage.wgsl","seal_vertices",1,bake: "bake_vertices.wgsl",access: "read_write",geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl")
+  }
+  pass canopy reads [FrameUniform,Patches,Leaves,Nodes,Visibility,SprayAtlas,RasterVertices] writes [ForestNormal,ForestChart,Vis64,DepthBuf] {
+    draw("coverage.wgsl","photograph","cover",bake: "",access: "read",vertices: 723600,cull: none,blend: opaque,geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl")
+  }
+  pass understory reads [FrameUniform,ForestNormal,ForestChart,Vis64,Patches,Visibility,CreekBed,PoolOptics,AtlasAlbedoAO,AtlasNormalRT,CreekSurface] writes [SensorInput] {
+    draw("realtime.wgsl","screen","resolve",vertices: 3,cull: none,cache: "cache.wgsl",access: "read",pool_access: "read",cache_bake: "",probe_bake: "",
+      colonies: "colonies.wgsl",materials: "surfaces.wgsl",rays: "rays.wgsl",flame: "flame.wgsl",angle: equiangular_segment,geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",
+      site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",
+      layers: "../../stdlib/materials/layers.wgsl",volume: "../../stdlib/materials/volume_carve.wgsl",surface: "../../stdlib/materials/surface_eval.wgsl",openpbr: "../../stdlib/materials/openpbr.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",pool_resolve: "../../stdlib/render/stream_resolve.wgsl")
+  }
+  pass sensor reads [FrameUniform,SensorInput] writes [Swapchain] {
+    draw("sensor.wgsl","screen","expose",vertices: 3,cull: none,focus: 5.42,pupil: 0.012,fov: 0.750492,grade: forest_print,normal: 0)
+  }
+}

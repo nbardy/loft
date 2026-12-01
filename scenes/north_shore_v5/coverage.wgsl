@@ -1,0 +1,103 @@
+{{GEOMETRY}}
+{{TYPES}}
+@group(1) @binding(0) var<storage,read> Patches:array<Patch>;
+@group(1) @binding(1) var<storage,read> Leaves:array<Patch>;
+@group(1) @binding(2) var<storage,read> Nodes:array<Node>;
+@group(1) @binding(3) var<storage,read> Visibility:array<array<vec4f,4>>;
+@group(1) @binding(4) var SprayAtlas:texture_2d<f32>;
+struct V { @builtin(position) clip:vec4f,@location(0) n:vec3f,@location(1) uv:vec2f,
+    @location(2) @interpolate(flat) id:u32,@location(3) @interpolate(flat) m:u32,
+    @location(4) p:vec3f,@location(5) light:vec3f,@location(6) @interpolate(flat) tile:u32 }
+const LODS=array<vec2u,14>(vec2u(2),vec2u(2),vec2u(1),vec2u(2),vec2u(4,2),vec2u(2),
+    vec2u(4,1),vec2u(2),vec2u(1),vec2u(2),vec2u(1),vec2u(1),vec2u(1),vec2u(2));
+// The submerged cobble chart is sampled by refracted_bed. Its primary raster span is empty.
+const OFFSETS=array<u32,15>(0u,3072u,9216u,22528u,23296u,32512u,38776u,45496u,53176u,53176u,55288u,55912u,57448u,57608u,59336u);
+fn mesh_vertex(index:u32,j:u32)->V {
+    var i=index;
+    let c=array<vec2u,4>(vec2u(0),vec2u(1,0),vec2u(1),vec2u(0,1))[j];
+    var id=0u;var n=UP;var p=vec3f(0);var uv=vec2f(c);var m=0u;var light=vec3f(1);var tile=EMPTY;
+    if i<OFFSETS[14] {
+        var k=0u;while i>=OFFSETS[k+1u] {k++;}
+        let grid=CHARTS[k];let stride=LODS[k];let size=grid.yz/stride;
+        let local=i-OFFSETS[k];let id0=grid.x+grid.y*grid.z*(local/(size.x*size.y));
+        let cell=vec2u(local%size.x,(local/size.x)%size.y)*stride+c*(stride-1u);
+        id=id0+cell.x+grid.y*cell.y;let mesh=Patches[id];m=mat_id(mesh.n[0].w);
+        p=mesh.p[j].xyz;n=mesh.n[j].xyz;uv=unpack_uv(mesh.p[j].w);light=Visibility[id][j].xyz;
+    }else{
+        i-=OFFSETS[14];
+        var slot=0u;var local_corner=j;var billboard=false;
+        if i<6608u {
+            id=MACRO+i+select(0u,48u,i>=5376u);billboard=true;
+        }else if i<6608u+48u*456u {
+            let q=i-6608u;id=MACRO+5376u+q/456u;slot=q%456u;
+        }else{
+            let q=i-6608u-48u*456u;
+            id=MOSS_START+24u*(q/4u);slot=(q/4u)%12u*6u+q%4u+2u;
+        }
+        let plant=Patches[id];let mat=basis(plant);let proto=prototype_index(plant);
+        if plant.n[0].w==0. {return V(vec4f(3,3,1,1),UP,uv,id,0u,p,light,EMPTY);}
+        if id>=MOSS_START {light=Visibility[u32(plant.p[0].w)][0].xyz;}
+        else{light=Visibility[id][0].xyz;}
+        if billboard {
+            let b=Nodes[CAPACITY*2u+1024u*proto+1u];let ctr=(b.lo+b.hi)*.5;let radius=.5*length(b.hi-b.lo);
+            let v=normalize(transpose(dual(mat))*(frame.eye.xyz-plant.p[0].xyz)-ctr);
+            let az=u32(i32(round(atan2(v.x,v.z)*1.2732395))+8)%8u;
+            let el=u32(clamp(round(asin(clamp(v.y,-1.,1.))/.69)+2.,0.,4.));let view=az+8u*el;
+            let axes=spray_frame(view);let q=vec2f(c)*2.-1.;
+            p=plant.p[0].xyz+mat*(ctr+radius*(q.x*axes[0]+q.y*axes[1]));
+            tile=40u*proto+view;m=mat_id(plant.n[0].w);
+        }else{
+            let leaf=Leaves[proto*512u+slot];p=plant.p[0].xyz+mat*leaf.p[local_corner].xyz;
+            n=dual(mat)*leaf.n[local_corner].xyz;uv=unpack_uv(leaf.p[local_corner].w);m=mat_id(leaf.n[0].w);
+        }
+    }
+    return V(frame.view_proj*vec4f(p,1),n,uv,id,m,p,light,tile);
+}
+// Static world-space vertices stay valid under camera motion. Pack attributes once,
+// so every moving frame fetches only 32 bytes per corner of the decimated mesh.
+struct RasterVertex { p:vec3f,id:u32,oct:u32,uv:u32,light:u32,material:u32 }
+@group(2) @binding(0) var<storage,{{ACCESS}}> RasterVertices:array<RasterVertex>;
+@group(2) @binding(1) var<storage,read_write> RasterReady:array<u32>;
+fn normal_pack(n0:vec3f)->u32 {
+    let n=n0/max(1.e-10,abs(n0.x)+abs(n0.y)+abs(n0.z));
+    return pack2x16snorm(select(n.xy,(1.-abs(n.yx))*select(vec2f(-1),vec2f(1),n.xy>=vec2f(0)),n.z<0.));
+}
+fn normal_unpack(oct:u32)->vec3f {
+    let xy=unpack2x16snorm(oct);let z=1.-abs(xy.x)-abs(xy.y);
+    return vec3f(select(xy,(1.-abs(xy.yx))*select(vec2f(-1),vec2f(1),xy>=vec2f(0)),z<0.),z);
+}
+{{BAKE}}
+@vertex fn photograph(@builtin(vertex_index) vi:u32)->V {
+    let index=vi/6u;let j=array<u32,6>(0,1,2,0,2,3)[vi%6u];
+    if index>=OFFSETS[14] && index<OFFSETS[14]+6608u {return mesh_vertex(index,j);}
+    let v=RasterVertices[4u*index+j];
+    if v.material==0u {return V(vec4f(3,3,1,1),UP,vec2f(0),0u,0u,vec3f(0),vec3f(0),EMPTY);}
+    return V(frame.view_proj*vec4f(v.p,1),normal_unpack(v.oct),unpack2x16unorm(v.uv),v.id,v.material,
+             v.p,unpack4x8unorm(v.light).xyz,EMPTY);
+}
+struct Coverage { @location(0) normal:vec4f,@location(1) chart:vec4f,@location(2) vis:vec2u }
+@fragment fn cover(v:V)->Coverage {
+    var n=v.n;var m=v.m;var uv=v.uv;
+    let footprint=160.*max(length(dpdx(v.uv)),length(dpdy(v.uv)));
+    if v.tile!=EMPTY {
+        let origin=vec2i(160u*vec2u(v.tile%24u,v.tile/24u));
+        let xy=clamp(v.uv*160.-.5,vec2f(0),vec2f(158.999));
+        var tap=textureLoad(SprayAtlas,origin+vec2i(round(xy)),0);
+        if footprint<1. {
+            // Reconstruct magnified silhouettes from neighbouring covered subpixels.
+            let base=origin+vec2i(xy);let f=fract(xy);var coverage=0.;var best=0.;var normal=vec3f(0);
+            for(var j=0u;j<4u;j++){
+                let off=vec2i(i32(j&1u),i32(j/2u));
+                let w=select(1.-f.x,f.x,off.x!=0)*select(1.-f.y,f.y,off.y!=0);
+                let sample=textureLoad(SprayAtlas,base+off,0);
+                if sample.w>=.5 {coverage+=w;normal+=w*sample.xyz;if w>best {best=w;tap=sample;}}
+            }
+            if coverage<.47 {discard;}tap=vec4f(normal,tap.w);
+        }
+        if tap.w<.5 {discard;}
+        n=dual(basis(Patches[v.id]))*tap.xyz;m=u32(tap.w);uv=vec2f(.26,.5);
+    }
+    if m==0u {discard;}
+    return Coverage(vec4f(normalize(n),f32(m)+.25*v.light.z),vec4f(uv,v.light.xy),
+        vec2u(v.id+1u,bitcast<u32>(distance(frame.eye.xyz,v.p))));
+}
