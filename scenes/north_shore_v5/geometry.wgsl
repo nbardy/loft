@@ -50,7 +50,10 @@ fn bole_point(id:u32,uv:vec2f)->vec4f {
     var sculpt:vec2f;
     if cedar_species(id) {sculpt={{CEDAR_RELIEF}}(a,h,root.w,id);}
     else {sculpt={{BROAD_RELIEF}}(a,h,root.w,id);}
-    let ring=circle(a)*(root.w*(1.-.84*t)+sculpt.x);
+    // The tapered wood core of a young cedar can be thinner than a basal
+    // fissure at the crown. Attenuate the relief on those final internodes.
+    let crown=1.-.40*smoothstep(.78,1.,t);
+    let ring=circle(a)*(root.w*(1.-.84*t)+crown*sculpt.x);
     return vec4f(axis+vec3f(ring.x,0,ring.y),sculpt.y);
 }
 fn snag_point(uv:vec2f)->vec4f {

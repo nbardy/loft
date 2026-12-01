@@ -1,6 +1,8 @@
 # Sample a periodic section in radians, height above the root plane and
 # undeformed basal radius in metres. Add x to the radius and use y as a
-# cavity mask. Include trunk_relief.wgsl and noise/value3.wgsl in the pass.
+# cavity mask. Keep the seed fixed along one stem. For mature cedars use
+# roughly 1 cm circumferential spacing on camera-facing detail meshes.
+# Include trunk_relief.wgsl and noise/value3.wgsl in the pass.
 pub fn cedar_fluted_bark_displacement(angle_rad:f,height_m:f,radius_m:f,seed:u)->v2 =
   wgsl(angle_rad:f,height_m:f,radius_m:f,seed:u)->v2 {
     return cedar_fluted_bark_displacement(angle_rad,height_m,radius_m,seed);
