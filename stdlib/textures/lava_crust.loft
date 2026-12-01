@@ -1,0 +1,20 @@
+use stdlib::textures::gabor::{gabor_kernel}
+
+# A tile spans 4 m in both directions. X runs across the flow, V downstream.
+# Relief = height (m), temperature (K), exposed melt fraction, vesicle depth [0,1].
+# Normal = signed tangent XYZ (+Z out of surface), perceptual roughness.
+pub target LavaRelief: rgba16f 1024x1024
+pub target LavaNormal: rgba16f 1024x1024
+struct LavaFlag { ready: u }
+
+pub schedule bake_lava_crust(melt_kelvin = 1500.0) {
+  table(LavaReady,row: LavaFlag,capacity: 256)
+  pass deform_crust reads [FrameUniform] writes [LavaRelief,LavaReady] {
+    dispatch("lava_crust.wgsl","deform",[16,16,1],src: "unused_relief",dst: "LavaRelief",
+      melt_kelvin: melt_kelvin,noise: "gabor.wgsl",gabor_kernel: gabor_kernel)
+  }
+  pass crust_normals reads [FrameUniform,LavaRelief] writes [LavaNormal,LavaReady] {
+    dispatch("lava_crust.wgsl","normals",[16,16,1],src: "LavaRelief",dst: "unused_relief",
+      melt_kelvin: melt_kelvin,noise: "gabor.wgsl",gabor_kernel: gabor_kernel)
+  }
+}

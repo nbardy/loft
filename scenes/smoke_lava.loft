@@ -1,0 +1,14 @@
+use stdlib::textures::lava_crust::{bake_lava_crust,LavaRelief,LavaNormal}
+use stdlib::domains::lava_magma::{bake_lava_transport,LavaBounce,lava_radiance,lava_uv,lava_basalt}
+use stdlib::render::bloom_kawase::{bloom_kawase}
+
+schedule Main {
+  bake_lava_crust()
+  bake_lava_transport()
+  pass night_flow reads [FrameUniform,LavaRelief,LavaNormal,LavaSpectrum,LavaBounce] writes [ColorHdr,DepthBuf] {
+    draw("smoke_lava.wgsl","terrain","night_flow",vertices: 276480,cull: none,
+      transport: "../stdlib/domains/lava_magma.wgsl",bounce_out: "unused_bounce",materialx: "../stdlib/ref/openpbr_mx.wgsl",
+      access: "read",store: "",radiator: lava_radiance,advect: lava_uv,basalt: lava_basalt)
+  }
+  bloom_kawase(0.095)
+}
