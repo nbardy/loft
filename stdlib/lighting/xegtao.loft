@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+# Intel XeGTAO, Copyright (C) 2016-2021 Intel Corporation. See xegtao.wgsl.
+# Input is world unit normal and positive eye-ray distance in metres (zero = sky).
+pub target AaaGuide: rgba16f view
+target DepthHalf: rgba16f view * 0.5
+target DepthQuarter: rgba16f view * 0.25
+target DepthEighth: rgba16f view * 0.125
+target RawHorizon: rgba16f view * 0.5
+pub target BentVisibility: rgba16f view * 0.5
+
+pub schedule xegtao(radius = 1.3) {
+  pass depth_half reads [AaaGuide] writes [DepthHalf] {
+    draw("xegtao.wgsl","screen","reduce_full",vertices: 3,cull: none,radius: radius)
+  }
+  pass depth_quarter reads [DepthHalf] writes [DepthQuarter] {
+    draw("xegtao.wgsl","screen","reduce_half",vertices: 3,cull: none,radius: radius)
+  }
+  pass depth_eighth reads [DepthQuarter] writes [DepthEighth] {
+    draw("xegtao.wgsl","screen","reduce_quarter",vertices: 3,cull: none,radius: radius)
+  }
+  pass horizon_slices reads [FrameUniform,AaaGuide,DepthHalf,DepthQuarter,DepthEighth] writes [RawHorizon] {
+    draw("xegtao.wgsl","screen","horizons",vertices: 3,cull: none,radius: radius)
+  }
+  pass horizon_denoise reads [AaaGuide,RawHorizon] writes [BentVisibility] {
+    draw("xegtao.wgsl","screen","denoise",vertices: 3,cull: none,radius: radius)
+  }
+}

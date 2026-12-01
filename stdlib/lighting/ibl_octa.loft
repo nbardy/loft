@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: Apache-2.0
+# Split-sum environment prefilter after Google's Filament (Apache-2.0).
+# Six adjacent square charts. Perceptual roughness is quantized to quarters;
+# the last chart stores cosine-convolved sky irradiance divided by pi.
+use stdlib::lighting::xegtao::{AaaGuide, BentVisibility}
+use stdlib::render::svgf::{SvgfSignal, SvgfIndirect}
+
+pub target AaaSurface: rgba16f view
+pub target AaaDirect: rgba16f view
+pub target OpaqueLit: rgba16f view
+
+# A blue-hour sky with a broad luminous opening in the western cloud bank.
+pub fn octa_sky(d: rgb) -> rgb {
+  let up = max(0.0,d.y)
+  let horizon = [0.042,0.083,0.121]
+  let sky = mix(horizon,[0.008,0.026,0.062],sqrt(up))
+  let ground = [0.009,0.013,0.016]
+  let west = max(0.0,dot(d,normalize([-0.76,0.35,-0.49])))
+  mix(ground,sky,smoothstep(-0.17,0.04,d.y)) + [1.25,1.68,1.82]*pow(west,32.0)
+}
+
+# Direction and quadrature weight. Call this from an on-load bake for a
+# different environment. V=N in the GGX importance sampling integral.
+pub fn octa_probe_direction(uv: v2, i: u) -> v4 {
+  let band = floor(uv.x*6.0)
+  let x = fract(uv.x*6.0)*2.0-1.0
+  let y = uv.y*2.0-1.0
+  let z0 = 1.0-abs(x)-abs(y)
+  let nx = select(x,(1.0-abs(y))*select(-1.0,1.0,x>=0.0),z0<0.0)
+  let ny = select(y,(1.0-abs(x))*select(-1.0,1.0,y>=0.0),z0<0.0)
+  let n = normalize([nx,ny,z0])
+  let axis = [0.0,select(0.0,1.0,abs(n.z)>0.96),select(1.0,0.0,abs(n.z)>0.96)]
+  let tangent = normalize(cross(axis,n))
+  let u = (f32(i)+0.5)/128.0
+  let phi = 2.39996323*f32(i)
+  let alpha = min(band*0.25,1.0)*min(band*0.25,1.0)
+  let h2 = (1.0-u)/(1.0+(alpha*alpha-1.0)*u)
+  let z = select(2.0*h2-1.0,sqrt(1.0-u),band==5.0)
+  let d = n*z+(tangent*cos(phi)+cross(n,tangent)*sin(phi))*sqrt(max(0.0,1.0-z*z))
+  v4(d,select(max(0.0,z),1.0,band==5.0))
+}
+
+pub bake_tex OctaRadiance 384x64 rgba16float on load mips(false) (uv: v2) {
+  var sum = v4(0.0)
+  for i in 0u..128u {
+    let s = octa_probe_direction(uv,i)
+    sum = sum + v4(octa_sky(s.xyz),1.0)*s.w
+  }
+  v4(sum.xyz/max(sum.w,0.0001),1.0)
+}
+
+pub schedule ibl_lighting(denoise,noise_fraction = 0.35) {
+  pass diffuse_incident reads [FrameUniform,AaaGuide,BentVisibility,OctaRadiance] writes [SvgfSignal] {
+    draw("ibl_octa.wgsl","screen","incident",vertices: 3,cull: none,noise: noise_fraction,skyfn: octa_sky)
+  }
+  denoise(32)
+  pass opaque_ibl reads [FrameUniform,AaaGuide,AaaSurface,AaaDirect,OctaRadiance,SvgfIndirect] writes [OpaqueLit] {
+    draw("ibl_octa.wgsl","screen","opaque",vertices: 3,cull: none,noise: noise_fraction,skyfn: octa_sky)
+  }
+}

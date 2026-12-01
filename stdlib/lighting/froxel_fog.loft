@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+# Frustum volumes after Wronski, SIGGRAPH 2014. Linear HDR, world metres.
+use stdlib::lighting::xegtao::{AaaGuide}
+use stdlib::lighting::ibl_octa::{OpaqueLit,OctaRadiance}
+
+# A sample's direction points toward the source. Radiance includes shadow
+# visibility and distance falloff. Medium returns extinction in inverse metres.
+pub struct FogLight { direction:rgb, radiance:rgb }
+pub fn fog_light(direction:rgb,radiance:rgb)->FogLight =
+  wgsl(direction:rgb,radiance:rgb)->FogLight { return loft_type_FogLight(direction,radiance); }
+target FroxelCells: rgba16f 80x1440
+target FroxelLut: rgba16f 80x1440
+
+pub schedule froxel_fog(medium,sun,lamp,far = 40.0,anisotropy = 0.48) {
+  pass inject_froxels reads [FrameUniform,OctaRadiance] writes [FroxelCells] {
+    draw("froxel_fog.wgsl","screen","inject",vertices: 3,cull: none,
+      medium: medium,sunlight: sun,lamplight: lamp,far: far,g: anisotropy,lut: "FroxelLut",dest: "FogWrite")
+  }
+  pass integrate_columns reads [FrameUniform,FroxelCells] writes [FroxelLut] {
+    dispatch("froxel_fog.wgsl","integrate",[10,6,1],
+      medium: medium,sunlight: sun,lamplight: lamp,far: far,g: anisotropy,lut: "FogRead",dest: "FroxelLut")
+  }
+  pass fog_over_opaque reads [FrameUniform,AaaGuide,OpaqueLit,FroxelLut] writes [ColorHdr] {
+    draw("froxel_fog.wgsl","screen","composite",vertices: 3,cull: none,
+      medium: medium,sunlight: sun,lamplight: lamp,far: far,g: anisotropy,lut: "FroxelLut",dest: "FogWrite")
+  }
+}

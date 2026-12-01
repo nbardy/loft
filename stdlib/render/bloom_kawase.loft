@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: Apache-2.0
+# Jimenez, Next Generation Post Processing in Call of Duty (2014).
+# Each level has unit DC gain. Scatter redistributes a fraction of linear HDR.
+target BloomHalf: rgba16f view * 0.5
+target BloomQuarter: rgba16f view * 0.25
+target BloomEighth: rgba16f view * 0.125
+target BloomSixteenth: rgba16f view * 0.0625
+target BloomUpEighth: rgba16f view * 0.125
+target BloomUpQuarter: rgba16f view * 0.25
+target BloomUpHalf: rgba16f view * 0.5
+
+pub schedule bloom_kawase(scatter = 0.13) {
+  pass bloom_down_2 reads [ColorHdr] writes [BloomHalf] {
+    draw("bloom_kawase.wgsl","screen","downsample",vertices: 3,cull: none,
+      source: "hdr_tex",detail: "BloomDetail",karis: 1,scatter: scatter)
+  }
+  pass bloom_down_4 reads [BloomHalf] writes [BloomQuarter] {
+    draw("bloom_kawase.wgsl","screen","downsample",vertices: 3,cull: none,
+      source: "BloomHalf",detail: "BloomDetail",karis: 0,scatter: scatter)
+  }
+  pass bloom_down_8 reads [BloomQuarter] writes [BloomEighth] {
+    draw("bloom_kawase.wgsl","screen","downsample",vertices: 3,cull: none,
+      source: "BloomQuarter",detail: "BloomDetail",karis: 0,scatter: scatter)
+  }
+  pass bloom_down_16 reads [BloomEighth] writes [BloomSixteenth] {
+    draw("bloom_kawase.wgsl","screen","downsample",vertices: 3,cull: none,
+      source: "BloomEighth",detail: "BloomDetail",karis: 0,scatter: scatter)
+  }
+  pass bloom_up_8 reads [BloomSixteenth,BloomEighth] writes [BloomUpEighth] {
+    draw("bloom_kawase.wgsl","screen","upsample",vertices: 3,cull: none,
+      source: "BloomSixteenth",detail: "BloomEighth",karis: 0,scatter: scatter)
+  }
+  pass bloom_up_4 reads [BloomUpEighth,BloomQuarter] writes [BloomUpQuarter] {
+    draw("bloom_kawase.wgsl","screen","upsample",vertices: 3,cull: none,
+      source: "BloomUpEighth",detail: "BloomQuarter",karis: 0,scatter: scatter)
+  }
+  pass bloom_up_2 reads [BloomUpQuarter,BloomHalf] writes [BloomUpHalf] {
+    draw("bloom_kawase.wgsl","screen","upsample",vertices: 3,cull: none,
+      source: "BloomUpQuarter",detail: "BloomHalf",karis: 0,scatter: scatter)
+  }
+  pass bloom_present reads [BloomUpHalf,ColorHdr] writes [Swapchain] {
+    draw("bloom_kawase.wgsl","screen","present",vertices: 3,cull: none,
+      source: "BloomUpHalf",detail: "hdr_tex",karis: 0,scatter: scatter)
+  }
+}
