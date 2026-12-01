@@ -1,0 +1,15 @@
+# One rooted tussock in Y-up metres. Draw 960 triangle-list vertices per tuft.
+# Pass a stable tuft seed and shared time in seconds. Forms: green blade (0),
+# fallen straw (1), petiole (2), clover leaflet (3), flower corolla (4), awned grass culm (6).
+pub struct MeadowVertex { p:rgb, across:rgb, along:rgb, shell:rgb, uv:v2, form:u, strip:u }
+pub fn meadow_tuft(root:rgb,seed:u,size:f,time:f,vertex:u)->MeadowVertex =
+  wgsl(root:rgb,seed:u,size:f,time:f,vertex:u)->MeadowVertex {
+    return meadow_tuft(root,seed,size,time,vertex);
+  }
+
+# Linear radiance. eye and key are unit world directions toward camera and sun.
+# Supply GrassPigment / GrassSurface samples and direct visibility in [0,1].
+pub fn meadow_light(v:MeadowVertex,ink:v4,surf:v4,eye:rgb,key:rgb,radiance:rgb,sky_fill:rgb,vis:f)->rgb =
+  wgsl(v:MeadowVertex,ink:v4,surf:v4,eye:rgb,key:rgb,radiance:rgb,sky_fill:rgb,vis:f)->rgb {
+    return meadow_light(v,ink,surf,eye,key,radiance,sky_fill,vis);
+  }
