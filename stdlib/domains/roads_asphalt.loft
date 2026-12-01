@@ -1,0 +1,6 @@
+# Road station is world Z in metres. Knots are (lateral position, dx/dz).
+pub fn road_hermite(t: f, span: f, a: v2, b: v2) -> f {
+  let s = clamp(t,0.0,1.0)
+  (1.0-s)*(1.0-s)*((1.0+2.0*s)*a.x+s*span*a.y) + s*s*((3.0-2.0*s)*b.x+(s-1.0)*span*b.y)
+}
+pub fn road_crown(offset: f) -> f { 0.02*(3.6-min(abs(offset),3.6)) }
