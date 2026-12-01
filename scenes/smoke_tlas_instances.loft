@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+use stdlib::render::tlas_blas::{tlas_blas}
+
+# 1 audits hits (RGB = cobble/moss/fern), 2 counts sorted instances by prototype.
+param inspect_hits: f = 0 in 0..2
+fn audit_enabled()->f { inspect_hits }
+
+schedule scatter_creek(instances) {
+  pass creek_habitat reads [FrameUniform] writes [TlasReady,TlasInstances,BlasPrototypes,BlasTriangles,TlasDomain] {
+    dispatch("smoke_tlas_instances.wgsl","habitat",(instances+63)/64,audit: audit_enabled,library: "../stdlib/render/tlas_blas.wgsl")
+  }
+}
+schedule Main {
+  tlas_blas(106496u,3u,604u,400u,scatter_creek)
+  pass creek_rays reads [FrameUniform] writes [TlasDomain,TlasInstances,TlasNodes,TlasKeys,BlasPrototypes,BlasTriangles,BlasNodes,Swapchain] {
+    draw("smoke_tlas_instances.wgsl","screen","creek",vertices: 3,cull: none,audit: audit_enabled,library: "../stdlib/render/tlas_blas.wgsl")
+  }
+}
