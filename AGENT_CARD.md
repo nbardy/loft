@@ -10,6 +10,7 @@ Read [the one-shot hero recipe](docs/LOFT_QUICKSTART.md) first, then [the stdlib
 
 | Need | Where to start under `stdlib/` |
 | --- | --- |
+| Rock, cedar, volcanic glass | Author metric relief, horizon shadows and filtered roughness with the [texture craft guide](docs/TEXTURE_CRAFT_GUIDE.md). |
 | Sculpted mass | `field/field.loft` bakes a live 128³ `VolField` in the studio. Shade tricubic normals, curvature, cavity and thickness with `vol_draw_custom_v2`. |
 | Curves, fabric, hair | Upload Bézier `MeshSweeps` and two-sided `MeshSheets` from `mesh/mesh.loft`, or Bishop-frame `VolHairLocks` from `field/field.loft`. |
 | Bounce and local emitters | `lighting/gtao_gi.loft` applies 3×3 bilateral GTAO and bent-normal GI. `lighting/local_lights.loft` adds shadowed point lanterns, capsule lightbars and spots via `SceneLights`. |

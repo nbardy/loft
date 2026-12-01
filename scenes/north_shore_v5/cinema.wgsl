@@ -15,6 +15,7 @@ fn trace(px:vec2u,index:u32,key:u32,crop:bool,albedo:ptr<function,vec3f>,normal:
     var o=frame.eye.xyz+right*lens.x+cross(right,forward)*lens.y;
     var d=normalize(frame.eye.xyz+rd*(5.42/dot(forward,rd))-o);
     var L=vec3f(0);var weight=vec3f(1);var in_water=false;var bed_guide=false;var delta_chain=true;
+    var cone=0.;let ray_spread=pixel_angle(full.y);
     for(var bounce=0u;bounce<5u;bounce++){
         let hit=scene_hit(o,d,85.,false);
         let vol=flame_volume(o,d,hit.t,sobol(index,44u+bounce%4u,key));
@@ -22,7 +23,8 @@ fn trace(px:vec2u,index:u32,key:u32,crop:bool,albedo:ptr<function,vec3f>,normal:
         if delta_chain {L+=weight*vol.rgb;}weight*=vol.w;
         if hit.id==EMPTY {L+=weight*sky_at(o,d);break;}
         let p=o+d*hit.t;let v=-d;let m=hit.material;
-        let s=shade_material(hit.id,m,p,hit.n,hit.uv,v);
+        cone+=hit.t*ray_spread;
+        let s=shade_material(hit.id,m,p,hit.n,hit.uv,v,cone/max(.12,abs(dot(hit.n,v))));
         if in_water {weight*=tannin_transmittance(hit.t);}
         if bounce==0u {
             *albedo=clamp(s.body+.24*s.through,vec3f(.01),vec3f(1));*normal=s.n;

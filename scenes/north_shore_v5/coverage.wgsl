@@ -8,15 +8,18 @@
 struct V { @builtin(position) clip:vec4f,@location(0) n:vec3f,@location(1) uv:vec2f,
     @location(2) @interpolate(flat) id:u32,@location(3) @interpolate(flat) m:u32,
     @location(4) p:vec3f,@location(5) light:vec3f,@location(6) @interpolate(flat) tile:u32 }
-const LODS=array<vec2u,14>(vec2u(2),vec2u(2),vec2u(1),vec2u(2),vec2u(4,2),vec2u(2),
-    vec2u(4,1),vec2u(2),vec2u(1),vec2u(2),vec2u(1),vec2u(1),vec2u(1),vec2u(2));
+const LODS=array<vec2u,15>(vec2u(2),vec2u(2),vec2u(1,2),vec2u(2),vec2u(4,2),vec2u(2,3),
+    vec2u(4,1),vec2u(2),vec2u(1),vec2u(2),vec2u(1),vec2u(1),vec2u(1),vec2u(2),vec2u(1));
 // The submerged cobble chart is sampled by refracted_bed. Its primary raster span is empty.
-const OFFSETS=array<u32,15>(0u,3072u,9216u,22528u,23296u,32512u,38776u,45496u,53176u,53176u,55288u,55912u,57448u,57608u,59336u);
+const OFFSETS=array<u32,16>(0u,3072u,9216u,15872u,16640u,25856u,30032u,36752u,44432u,44432u,46544u,47168u,48704u,48864u,50592u,50862u);
+const NEAR_FERNS=72u;
+const SPRAY_CARDS=SPRIGS-NEAR_FERNS;
+const FERN_LOD_QUADS=240u; // 24 rachis quads + 36 cambered pinnae × two wings × three bands
 fn mesh_vertex(index:u32,j:u32)->V {
     var i=index;
     let c=array<vec2u,4>(vec2u(0),vec2u(1,0),vec2u(1),vec2u(0,1))[j];
     var id=0u;var n=UP;var p=vec3f(0);var uv=vec2f(c);var m=0u;var light=vec3f(1);var tile=EMPTY;
-    if i<OFFSETS[14] {
+    if i<OFFSETS[15] {
         var k=0u;while i>=OFFSETS[k+1u] {k++;}
         let grid=CHARTS[k];let stride=LODS[k];let size=grid.yz/stride;
         let local=i-OFFSETS[k];let id0=grid.x+grid.y*grid.z*(local/(size.x*size.y));
@@ -24,15 +27,26 @@ fn mesh_vertex(index:u32,j:u32)->V {
         id=id0+cell.x+grid.y*cell.y;let mesh=Patches[id];m=mat_id(mesh.n[0].w);
         p=mesh.p[j].xyz;n=mesh.n[j].xyz;uv=unpack_uv(mesh.p[j].w);light=Visibility[id][j].xyz;
     }else{
-        i-=OFFSETS[14];
+        i-=OFFSETS[15];
         var slot=0u;var local_corner=j;var billboard=false;
-        if i<6608u {
-            id=MACRO+i+select(0u,48u,i>=5376u);billboard=true;
-        }else if i<6608u+48u*456u {
-            let q=i-6608u;id=MACRO+5376u+q/456u;slot=q%456u;
+        if i<SPRAY_CARDS {
+            var plant=i;
+            if plant>=5376u {plant+=48u;}
+            if plant>=5376u+744u {plant+=24u;}
+            id=MACRO+plant;billboard=true;
+        }else if i<SPRAY_CARDS+NEAR_FERNS*FERN_LOD_QUADS {
+            let q=i-SPRAY_CARDS;let frond=q/FERN_LOD_QUADS;
+            id=MACRO+5376u+frond+select(0u,744u-48u,frond>=48u);
+            slot=q%FERN_LOD_QUADS;
+            if slot>=24u {
+                // Sample both wings and three longitudinal bands, including the actual tip corner.
+                let leaf=slot-24u;let band=(leaf%6u)/2u;
+                slot=24u+(leaf/6u)*12u+(2u*band+c.y)*2u+leaf%2u;
+            }
         }else{
-            let q=i-6608u-48u*456u;
-            id=MOSS_START+24u*(q/4u);slot=(q/4u)%12u*6u+q%4u+2u;
+            let q=i-SPRAY_CARDS-NEAR_FERNS*FERN_LOD_QUADS;
+            // Three alternate ranks span each subpixel shoot at the same colony sites.
+            let colony=q/3u;id=MOSS_START+24u*colony;slot=colony%12u*6u+2u*(q%3u)+1u;
         }
         let plant=Patches[id];let mat=basis(plant);let proto=prototype_index(plant);
         if plant.n[0].w==0. {return V(vec4f(3,3,1,1),UP,uv,id,0u,p,light,EMPTY);}
@@ -43,7 +57,11 @@ fn mesh_vertex(index:u32,j:u32)->V {
             let v=normalize(transpose(dual(mat))*(frame.eye.xyz-plant.p[0].xyz)-ctr);
             let az=u32(i32(round(atan2(v.x,v.z)*1.2732395))+8)%8u;
             let el=u32(clamp(round(asin(clamp(v.y,-1.,1.))/.69)+2.,0.,4.));let view=az+8u*el;
-            let axes=spray_frame(view);let q=vec2f(c)*2.-1.;
+            let axes=spray_frame(view);let ext=.5*(b.hi-b.lo);
+            // The baked projection fits inside the orthogonal support of its BLAS box.
+            // One atlas texel of padding retains bilinear edge coverage on magnification.
+            let rect=min(vec2f(1),vec2f(dot(ext,abs(axes[0])),dot(ext,abs(axes[1])))/radius+2./160.);
+            let q=rect*(vec2f(c)*2.-1.);uv=.5+.5*q;
             p=plant.p[0].xyz+mat*(ctr+radius*(q.x*axes[0]+q.y*axes[1]));
             tile=40u*proto+view;m=mat_id(plant.n[0].w);
         }else{
@@ -69,7 +87,7 @@ fn normal_unpack(oct:u32)->vec3f {
 {{BAKE}}
 @vertex fn photograph(@builtin(vertex_index) vi:u32)->V {
     let index=vi/6u;let j=array<u32,6>(0,1,2,0,2,3)[vi%6u];
-    if index>=OFFSETS[14] && index<OFFSETS[14]+6608u {return mesh_vertex(index,j);}
+    if index>=OFFSETS[15] && index<OFFSETS[15]+SPRAY_CARDS {return mesh_vertex(index,j);}
     let v=RasterVertices[4u*index+j];
     if v.material==0u {return V(vec4f(3,3,1,1),UP,vec2f(0),0u,0u,vec3f(0),vec3f(0),EMPTY);}
     return V(frame.view_proj*vec4f(v.p,1),normal_unpack(v.oct),unpack2x16unorm(v.uv),v.id,v.material,
@@ -82,7 +100,7 @@ struct Coverage { @location(0) normal:vec4f,@location(1) chart:vec4f,@location(2
     if v.tile!=EMPTY {
         let origin=vec2i(160u*vec2u(v.tile%24u,v.tile/24u));
         let xy=clamp(v.uv*160.-.5,vec2f(0),vec2f(158.999));
-        var tap=textureLoad(SprayAtlas,origin+vec2i(round(xy)),0);
+        var tap=vec4f(0);
         if footprint<1. {
             // Reconstruct magnified silhouettes from neighbouring covered subpixels.
             let base=origin+vec2i(xy);let f=fract(xy);var coverage=0.;var best=0.;var normal=vec3f(0);
@@ -94,6 +112,7 @@ struct Coverage { @location(0) normal:vec4f,@location(1) chart:vec4f,@location(2
             }
             if coverage<.47 {discard;}tap=vec4f(normal,tap.w);
         }
+        else {tap=textureLoad(SprayAtlas,origin+vec2i(round(xy)),0);}
         if tap.w<.5 {discard;}
         n=dual(basis(Patches[v.id]))*tap.xyz;m=u32(tap.w);uv=vec2f(.26,.5);
     }

@@ -45,34 +45,85 @@ fn sky_at(origin:vec3f,d:vec3f)->vec3f {
 fn fog(p:vec3f,c:vec3f,dist:f32)->vec3f {
     return mix(vec3f(.255,.294,.31),c,exp(-.015*max(0.,dist-8.)));
 }
-struct Map { color:vec3f, slope:vec2f, rough:f32 }
-fn atlas(tile:u32,uv:vec2f)->Map {
-    let cell=vec2i(fract(uv)*512.)+vec2i(i32(tile%2u)*512,i32(tile/2u)*512);
-    let pack=textureLoad(AtlasNormalRT,cell,0);
-    return Map(textureLoad(AtlasAlbedoAO,cell,0).rgb,2.*pack.xy-1.,pack.z);
+// The length of screen-Y's world-space row is cot(vertical FOV / 2).
+// Use full film height even when tracing a native crop of that film.
+fn pixel_angle(height:f32)->f32 {
+    let vp=frame.view_proj;
+    return 2./(height*length(vec3f(vp[0].y,vp[1].y,vp[2].y)));
 }
-struct Mineral { color:vec3f, grad:vec3f, rough:f32 }
-fn box_map(tile:u32,p:vec3f,n:vec3f)->Mineral {
-    let w=pow(abs(n),vec3f(5.));let a=w/max(.000001,w.x+w.y+w.z);
-    let x=atlas(tile,p.zy);let y=atlas(tile,p.xz+vec2f(.36,.78));let z=atlas(tile,p.xy+vec2f(.18,.49));
-    let gradient=a.x*vec3f(0,x.slope.y,x.slope.x)+a.y*vec3f(y.slope.x,0,y.slope.y)+a.z*vec3f(z.slope,0);
-    return Mineral(a.x*x.color+a.y*y.color+a.z*z.color,gradient,dot(a,vec3f(x.rough,y.rough,z.rough)));
+// Packed levels are independent periodic 256 mm patches. Both moments must use the
+// same coverage weights or the recovered subpixel slope variance can become negative.
+struct Texel { pigment_sky:vec4f, slope_moment_height:vec4f }
+fn mip_sample(tile:u32,chart:vec2f,level:u32)->Texel {
+    let side=512u>>level;
+    let pos=fract(chart/.256)*f32(side)-.5;
+    let base=vec2i(floor(pos));let f=fract(pos);
+    let origin=vec2i(vec2u(1024u-2u*side,512u*tile));
+    var t:Texel;
+    for(var j=0u;j<4u;j++){
+        let corner=vec2i(vec2u(j&1u,j>>1u));
+        let xy=origin+((base+corner)&vec2i(i32(side)-1));
+        let w=select(1.-f,f,corner!=vec2i(0));
+        t.pigment_sky+=w.x*w.y*textureLoad(AtlasAlbedoAO,xy,0);
+        t.slope_moment_height+=w.x*w.y*textureLoad(AtlasNormalRT,xy,0);
+    }
+    return t;
+}
+struct MaterialMap { color:vec3f, tilt:vec3f, width4:f32, sky:f32 }
+fn chart_map(tile:u32,chart:vec2f,x:vec3f,y:vec3f,n:vec3f,v:vec3f,fp:f32)->MaterialMap {
+    let lod=clamp(log2(max(fp,.0005)/.0005),0.,9.);
+    let level=u32(lod);let side=512u>>level;
+    let address=vec2i(vec2u(1024u-2u*side,512u*tile))+vec2i(fract(chart/.256)*f32(side));
+    // Single-step relief parallax, faded as the ray footprint exceeds the relief.
+    let h=.001*textureLoad(AtlasNormalRT,address,0).w;
+    let uv=chart+h*(1.-smoothstep(.003,.015,fp))*vec2f(dot(x,v),dot(y,v))/max(.32,dot(n,v));
+    let a=mip_sample(tile,uv,level);let b=mip_sample(tile,uv,min(9u,level+1u));
+    let c=mix(a.pigment_sky,b.pigment_sky,fract(lod));
+    let g=mix(a.slope_moment_height,b.slope_moment_height,fract(lod));
+    return MaterialMap(c.rgb,x*g.x+y*g.y,max(.0001,g.z-.5*dot(g.xy,g.xy)),c.a);
+}
+fn rock_plane(tile:u32,p:vec3f,n:vec3f,v:vec3f,fp:f32,k:u32)->MaterialMap {
+    let axes=array<vec3f,3>(vec3f(1,0,0),vec3f(0,1,0),vec3f(0,0,1));
+    let x=axes[(k+1u)%3u];let y=axes[(k+2u)%3u];
+    return chart_map(tile,vec2f(dot(p,x),dot(p,y))+.071*f32(k),x,y,n,v,fp);
+}
+fn box_map(tile:u32,p:vec3f,n:vec3f,v:vec3f,fp:f32)->MaterialMap {
+    let a=abs(n);let major=select(select(0u,1u,a.y>a.x),2u,a.z>max(a.x,a.y));
+    let k=(major+1u)%3u;let j=(major+2u)%3u;
+    let minor=select(k,j,a[j]>a[k]);
+    let w=.5*smoothstep(.62,1.,a[minor]/max(a[major],.001));
+    let first=rock_plane(tile,p,n,v,fp,major);
+    if w==0. {return first;}
+    let second=rock_plane(tile,p,n,v,fp,minor);
+    return MaterialMap(mix(first.color,second.color,w),mix(first.tilt,second.tilt,w),
+        mix(first.width4,second.width4,w),mix(first.sky,second.sky,w));
+}
+// At a silhouette a resolved microfacet can turn away from the viewer.
+// Keep it on the visible side of the tangent plane; flipping the entire
+// perturbed normal would send lighting and secondary rays into solid rock.
+fn relief_normal(raw:vec3f,tilt:vec3f,v:vec3f)->vec3f {
+    let perturbed=normalize(raw+tilt-raw*dot(raw,tilt));
+    // Solid substrates retain their exterior even when interpolation turns
+    // their coarse normal past the silhouette of the intersected triangle.
+    return normalize(perturbed+v*max(0.,.015-dot(perturbed,v)));
 }
 {{COLONIES}}
-fn shade_material(id:u32,m:u32,p:vec3f,n0:vec3f,uv:vec2f,v:vec3f)->SurfaceClosure {
+fn shade_material(id:u32,m:u32,p:vec3f,n0:vec3f,uv:vec2f,v:vec3f,fp:f32)->SurfaceClosure {
     let organ=u32(Patches[id].n[0].w)/16u;
     let n=select(-n0,n0,dot(v,n0)>=0.);
     if m==WATER {return surface_closure(n,vec3f(.25,.19,.10),.055,1.,1.,0.,0.);}
     if m==BRONZE {var s=surface_closure(n,vec3f(.044,.028,.012),.37,1.,.61,0.,0.);s.f0=vec3f(.21,.098,.033);return s;}
+    if m==BEARD {
+        let tip=smoothstep(.22,.93,uv.y);
+        return surface_closure(n,mix(vec3f(.034,.054,.013),vec3f(.119,.141,.046),tip),.84,.38,.06,.34,.16);
+    }
     if m==TURF {
-        // The cushions are short porous mats under the individual 3–5 mm shoots.
-        let field=box_map(2u,p*1.61,n0);
-        let local=grain3(p*113.);
-        let damp=smoothstep(.22,.78,grain3(p*5.4+.62*grain3(p*13.)));
-        let pigment=field.color*mix(vec3f(.42,.57,.39),vec3f(1.24,1.16,.69),damp)
-            *select(vec3f(.87,1.04,.85),vec3f(1.22,1.09,.70),uv.x>.5)*(.50+.86*local);
-        let gn=normalize(n0+1.13*(field.grad-n0*dot(n0,field.grad)));
-        return surface_closure(select(-gn,gn,dot(gn,v)>=0.),pigment,.78,.41,.065,.16,.22);
+        let field=box_map(2u,p,n0,v,fp);
+        let damp=smoothstep(.25,.73,grain3(p*5.4+.62*grain3(p*13.)));
+        let pigment=field.color*mix(vec3f(.73,.84,.67),vec3f(1.16,1.06,.81),damp)
+            *select(vec3f(.93,1.04,.89),vec3f(1.18,1.08,.71),uv.x>.5)*field.sky;
+        let gn=relief_normal(n0,field.tilt,v);
+        return surface_closure(gn,pigment,pow(min(1.,field.width4),.25),.55,.065,.09,.20);
     }
     if m==MOSS {
         let dry=uv.x>.5;let tip=smoothstep(.44,.95,uv.y);
@@ -83,12 +134,16 @@ fn shade_material(id:u32,m:u32,p:vec3f,n0:vec3f,uv:vec2f,v:vec3f)->SurfaceClosur
         return surface_closure(n,col*hue*(.73+.42*rnd(organ)),.69,.29,.08,.43,.22);
     }
     if id>=MACRO {
-        if m==BARK {return surface_closure(n,vec3f(.067,.046,.020),.66,.8,.09,0.,0.);}
+        if m==BARK {
+            let stem=Patches[id];let axis=normalize(stem.p[3].xyz);
+            let f=chart_map(0u,vec2f(.008*uv.x,dot(p-stem.p[0].xyz,axis)),stem.p[1].xyz/max(.001,length(stem.p[1].xyz)),axis,n,v,fp);
+            return surface_closure(n,f.color*f.sky,pow(min(1.,f.width4),.25),.8,.09,0.,0.);
+        }
         let tone=rnd(organ+31u);var col=mix(vec3f(.023,.067,.014),vec3f(.16,.277,.038),tone);
         var rough=.33;var thick=.30;
         if m==FERN {
-            col=mix(vec3f(.020,.079,.014),vec3f(.102,.201,.027),tone);
-            col=mix(col,vec3f(.181,.080,.024),max(smoothstep(.84,.98,frond_age(organ)),f32(organ>=750u && organ<756u)));
+            col=mix(vec3f(.018,.070,.015),vec3f(.088,.177,.029),tone);
+            col=mix(col,vec3f(.181,.080,.024),f32((tone>.89 || organ==45u) && organ!=47u));
         }
         if m==FAN {col=(.73+.53*tone)*vec3f(.027,.084,.047);rough=.54;thick=.41;}
         let mid=exp(-45.*abs(uv.x-.5));let vein=pow(.5+.5*cos(96.*(uv.y-.29*abs(uv.x-.5))),10.);
@@ -97,45 +152,54 @@ fn shade_material(id:u32,m:u32,p:vec3f,n0:vec3f,uv:vec2f,v:vec3f)->SurfaceClosur
         return s;
     }
     if m==BARK || m==CEDAR || m==HEART {
-        var chart=vec2f(uv.x+ .021*sin(2.4*p.y+f32(organ))+.013*sin(TURN*uv.x*3.+1.7*p.y),p.y*.43);
-        if id>=152032u && id<178912u {chart=vec2f(uv.x*.32,uv.y*.91);}
-        let f=atlas(0u,chart+vec2f(rnd(organ),rnd(organ+42u)));
-        let detail=atlas(0u,chart*vec2f(3.,1.7)+vec2f(.19,.61));
-        let fibres=grain3(p*vec3f(47,2.6,47)+vec3f(.46*sin(p.y*3.)));
-        let strip=grain3(p*vec3f(18,.92,18)+.8*fibres);
-        let groove=1.-smoothstep(.025,.11,abs(strip-.5));
+        var axis=UP;var across=safeunit(cross(n0,axis));var height=p.y;
+        var circumference=TURN*stand_seed(organ).w;
+        if id>=CHARTS[6].x && id<CHARTS[7].x {
+            // Measure the section and stem axis from this branch's welded rings.
+            let grid=CHARTS[6];let first=grid.x+((id-grid.x)/(grid.y*grid.z))*(grid.y*grid.z);
+            let root=Patches[first];let crown=Patches[first+(grid.z-1u)*grid.y];
+            let a=.5*(root.p[0].xyz+Patches[first+grid.y/2u].p[0].xyz);
+            let b=.5*(crown.p[3].xyz+Patches[first+(grid.z-1u)*grid.y+grid.y/2u].p[3].xyz);
+            axis=safeunit(b-a);across=safeunit(cross(axis,n0));height=dot(p-a,axis);
+            circumference=TURN*distance(a,root.p[0].xyz);
+        }
+        if organ>=4096u {circumference=.048;}
+        let strip=grain3(p*vec3f(15,.92,15));
+        let chart=vec2f(uv.x*circumference+.011*(strip-.5),height)+.256*vec2f(rnd(organ),rnd(organ+42u));
+        let f=chart_map(0u,chart,across,axis,n,v,fp);
         let moss=(1.-smoothstep(.24,2.3,p.y-terrain(p.xz)))*smoothstep(.38,.67,grain3(p*vec3f(4,1.4,4))+.14*n0.y);
-        var col=mix(mix(f.color,detail.color,.27),vec3f(.155,.103,.067)*(.33+fibres),.21)*(.80+.37*fibres)*(1.-.47*groove);
-        if m==HEART {col*=vec3f(1.39,.90,.68);}
-        col=mix(col,vec3f(.043,.082,.014)*(.68+.65*fibres),moss*.86);
-        col=mix(col,vec3f(.242,.181,.134),.18*(1.-moss))*(1.+.16*strip);
-        let normal=mapped_normal(normalize(vec3f(.48*f.slope+.20*detail.slope,1)),n0,vec3f(-n0.z,.00001,n0.x),v);
-        return surface_closure(normal,col,.68+.12*strip,1.,.11,0.,.06*moss);
+        let exposed=smoothstep(.31,.76,strip);
+        var col=f.color*mix(vec3f(.85,1.04,1.12),vec3f(1.34,1.52,1.59),exposed)*mix(.41,1.,f.sky);
+        if m==HEART {col*=vec3f(1.31,.87,.68);}
+        col=mix(col,vec3f(.028,.054,.010)*(.62+.70*strip),moss*.86);
+        let bn=relief_normal(n0,.76*f.tilt,v);
+        return surface_closure(bn,col,pow(min(1.,f.width4),.25),1.,.11,0.,.06*moss);
     }
     let soil=m==SOIL;let lamp=m==CARVED;let peb=m==STONE && organ>=112u;
     let broad=grain3(p*4.2);let coord=p+vec3f(.024,.033,.029)*broad;
-    let stone=box_map(select(1u,3u,soil),coord*select(1.84,.87,soil),n0);
-    let runoff=grain3(p*vec3f(27,2.7,27)+.73*broad);
-    let rind=grain3(p*17.1);let grain=grain3(p*148.);
-    let wet=smoothstep(.21,.78,runoff)*(.7+.3*(1.-max(0.,n0.y)));
-    var col=mix(stone.color,select(vec3f(.225,.225,.211),vec3f(.080,.051,.029),soil),select(.48,.14,soil))*(.82+.46*broad)*(1.-.29*wet);
-    if lamp {col=mix(col,vec3f(.247,.253,.240)*(.56+.72*broad),.35)*(1.-.18*wet);}
-    if !soil && !lamp {col*=mix(vec3f(.56,.63,.66),vec3f(.92),broad);}
-    if peb {col*=mix(vec3f(.58,.63,.67),vec3f(1.14,1.04,.87),rnd(organ+88u));}
-    let crust=smoothstep(.61,.74,rind+.14*(grain-.5))*select(.61,.82,lamp);
-    if !soil {col=mix(col,vec3f(.235,.250,.177)*(.74+.39*grain),crust);}
+    let wet=smoothstep(.21,.78,grain3(p*vec3f(20,2.7,20)+.73*broad))*(.7+.3*(1.-max(0.,n0.y)));
     var cover=0.;
     if soil {cover=smoothstep(.17,.45,p.y)*smoothstep(.34,.64,broad+.13*n0.y);}
     else if !peb {cover=stone_cover(p,n0,uv,organ,lamp);}
-    var grad=stone.grad;var rough=mix(.62,.28,wet);
-    if cover>.001 {
-        let moss=box_map(2u,coord*1.18,n0);
-        let fresh=.69*grain3(p*4.8+.53*broad)+.31*grain3(p*16.);
-        let velvet=mix(moss.color,vec3f(.105,.166,.023),.22)*mix(vec3f(.42,.67,.63),vec3f(1.40,1.16,.77),smoothstep(.31,.69,fresh))*(.60+.72*grain);
-        col=mix(col,velvet,cover);grad=mix(grad,1.34*moss.grad,cover);rough=mix(rough,.83,cover);
+    var col=vec3f(0);var grad=vec3f(0);var width4=0.;
+    if cover<1. {
+        let base=box_map(select(1u,3u,soil),coord,n0,v,fp);
+        col=base.color*(.81+.42*broad)*mix(.53,1.,base.sky);
+        if !soil {
+            let cool=vec3f(.212,.235,.24)*(.65+.60*broad);
+            col=mix(col,cool,select(.21,.46,lamp))*(1.-wet*select(.27,.16,lamp));
+            if peb {col*=mix(vec3f(.48,.55,.59),vec3f(1.13,1.08,.92),rnd(organ+88u));}
+        }
+        grad=base.tilt;width4=base.width4;
     }
-    let bent=normalize(n0+.83*(grad-n0*dot(n0,grad)));
-    var s=surface_closure(select(-bent,bent,dot(bent,v)>=0.),col,rough,1.,mix(.20+.21*wet,.045,cover),0.,.17*cover);
+    if cover>0. {
+        let moss=box_map(2u,coord,n0,v,fp);
+        let fresh=.69*grain3(p*4.8+.53*broad)+.31*grain3(p*16.);
+        let velvet=moss.color*mix(vec3f(.69,.82,.62),vec3f(1.28,1.09,.73),smoothstep(.31,.69,fresh))*moss.sky;
+        col=mix(col,velvet,cover);grad=mix(grad,moss.tilt,cover);width4=mix(width4,moss.width4,cover);
+    }
+    let bent=relief_normal(n0,grad,v);
+    var s=surface_closure(bent,col,pow(min(1.,width4),.25),1.,mix(.20+.21*wet,.045,cover),0.,.17*cover);
     s.f0=vec3f(mix(.042,.0204,wet));return s;
 }
 fn leaf_eval(s:SurfaceClosure,v:vec3f,l:vec3f)->vec3f {

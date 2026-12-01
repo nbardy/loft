@@ -37,7 +37,7 @@ def comparison(hero, crop, reference):
     header = ImageFont.load_default(size=32)
     label = ImageFont.load_default(size=22)
     columns = [
-        ("Loft v5  /  Apple M4 Metal", hero, crop),
+        ("Pure-Math Loft v5.1  /  Apple M4 Metal", hero, crop),
         ("Blender Cycles  /  CPU", read_rgb(reference / "bespoke_hero.webp", HERO_SIZE),
          read_rgb(reference / "bespoke_crop_1x1.webp", crop.size)),
     ]
@@ -62,10 +62,10 @@ def main():
     crop = hero.crop(CROP_BOX)
     game = read_rgb(args.capture / "realtime.png", (1280, 720))
     for name, frame in [
-        ("north_shore_v5_hero", hero),
-        ("north_shore_v5_crop_1x1", crop),
-        ("north_shore_v5_realtime", game),
-        ("loft_v5_vs_cycles_compare", comparison(hero, crop, args.cycles)),
+        ("north_shore_v5_puremath_hero", hero),
+        ("north_shore_v5_puremath_crop_1x1", crop),
+        ("north_shore_v5_puremath_realtime", game),
+        ("puremath_v5_vs_cycles", comparison(hero, crop, args.cycles)),
     ]:
         write_webp(args.capture / f"{name}.webp", frame)
 

@@ -19,7 +19,7 @@
         let c=mix(refracted_bed(p,refract(d,wn,1./1.333)),creek_radiance(p,reflect(d,wn)),f);
         return vec4f(vol.rgb+vol.w*fog(p,mix(c,vec3f(.77,.82,.80),w.z),depth),depth);
     }
-    let s=shade_material(id,m,p,n,uv,eye);let sun=normalize(vec3f(-.69,.73,.19));
+    let s=shade_material(id,m,p,n,uv,eye,pixel_angle(f32(frame.size.y))*depth/max(.12,abs(dot(n,eye))));let sun=normalize(vec3f(-.69,.73,.19));
     let light=vec3f(chart.zw,fract(pack.w)*4.);
     let hemi=.48+.52*s.n.y;
     let upper=vec3f(.55,.64,.74)*hemi+vec3f(.16,.18,.12);

@@ -11,6 +11,9 @@ fn stone_cover(p:vec3f,n:vec3f,uv:vec2f,organ:u32,lan:bool)->f32 {
     let edge=uv.y-lip+.046*(f-.5)+.015*(grain3(p*83.)-.5);
     // Water washes hollows out of the light-facing lip, leaving islands on steep rock.
     let sluice=smoothstep(.47,.68,f+.10*(1.-n.y))*(1.-smoothstep(.13,.82,n.y));
-    let margin=edge-.185*sluice;
+    // Downslope tongues collect in damp joints, leaving larger exposed
+    // shoulders between them. Geometry scatter and shading use this boundary.
+    let joint=grain3(p*vec3f(6.8,2.1,6.8)+1.4*f);
+    let margin=edge-.19*sluice+.13*(joint-.46)*(1.-smoothstep(.28,.92,n.y));
     return smoothstep(-.015,.036,margin)*(1.-.53*sluice)*smoothstep(-.06,.14,p.y);
 }

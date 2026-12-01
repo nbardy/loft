@@ -40,7 +40,7 @@ curl -fsS "$url/render" -d '{"preset":"aaa_plate","crop":[0.25,0.15,0.75,0.85],"
 
 ## Sculpt, sweep, drape and groom
 
-The studio already builds a live 128³ `VolField` across −0.35 to +0.35 m on each axis. `VolSculptOps` rows edit the field. The material callback receives the tricubic normal, `geom = (mean curvature, Gaussian curvature, cavity, thickness)`, principal direction `d1` and `occ = (AO, volume shadow, map shadow, residual distance in metres)`. Return linear HDR RGB.
+The studio already builds a live 128³ `VolField` across −0.35 to +0.35 m on each axis. `VolSculptOps` rows edit the field. The material callback receives the tricubic normal, `geom = (mean curvature, Gaussian curvature, cavity, thickness)`, principal direction `d1` and `occ = (AO, volume shadow, map shadow, residual distance in metres)`. Return linear HDR RGB. For metric material detail, follow the [texture craft guide](TEXTURE_CRAFT_GUIDE.md).
 
 The studio declares the following live tables. Pack each row as consecutive groups of four floats. Units are world metres unless specified.
 

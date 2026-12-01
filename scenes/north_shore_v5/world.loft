@@ -1,10 +1,15 @@
-# Bake the de-lit reference exemplars once per checkout with swatches.py REF_DIRECTORY.
 use stdlib::ecology::surface_fields::{surface_fields}
 use stdlib::botany::pipe_model::{buttress_flare}
 use stdlib::botany::cambered_leaves::{cambered_leaf}
-pub target AtlasAlbedoAO: rgba16f 1024x1024
+use stdlib::textures::micro_craft::{wet_gneiss_granite,shredded_cedar_bark}
+use stdlib::textures::gabor::{gabor_kernel}
+target RawColor: rgba16f 544x2176
+target RawSlope: rgba16f 544x2176
+target SurfaceColor: rgba16f 512x2048
+target SurfaceSlope: rgba16f 512x2048
+pub target AtlasAlbedoAO: rgba16f 1024x2048
 pub target CreekSurface: rgba16f 512x1024
-pub target AtlasNormalRT: rgba16f 1024x1024
+pub target AtlasNormalRT: rgba16f 1024x2048
 struct PatchRow { p0:v4,p1:v4,p2:v4,p3:v4,n0:v4,n1:v4,n2:v4,n3:v4 }
 struct Pair { a:v4,b:v4 }
 struct Work { a:v4,b:v4,c:v4 }
@@ -13,7 +18,8 @@ struct Root { p:v4 }
 struct Key { key:u,id:u }
 pub schedule creek_forest(capacity) {
   orbit(at: [0,1.35,-1.6]@World,radius: 6.25m,height: 1.0m,period: 48s,fov: 43deg)
-  table(SwatchReady,row: Scalar,capacity: 16384)
+  table(CraftReady,row: Scalar,capacity: 1)
+  table(BlockMeans,row: Pair,capacity: 16384)
   table(Patches,row: PatchRow,capacity: capacity)
   table(Leaves,row: PatchRow,capacity: 20480)
   table(Nodes,row: Pair,capacity: 1089536)
@@ -24,11 +30,25 @@ pub schedule creek_forest(capacity) {
   table(Habitat,row: Pair,capacity: 4096)
   table(HydroWork,row: Work,capacity: 4096)
   table(RockSites,row: Scalar,capacity: 113)
-  pass microdetail reads [FrameUniform] writes [AtlasAlbedoAO,AtlasNormalRT,SwatchReady] {
-    dispatch("swatch_atlas.wgsl","deposit",[128,128,1], samples: "../../out/north_shore_v5/exemplars.wgsl",value3: "../../stdlib/noise/value3.wgsl",untile: "../../stdlib/noise/tile_untile.wgsl")
+  # Fragment evaluators need chart derivatives. Rasterize temporary specimens once
+  # and publish their filtered levels to persistent storage textures.
+  pass material_specimens reads [FrameUniform,CraftReady] writes [RawColor,RawSlope] {
+    draw("craft_bake.wgsl","screen","deposit",vertices: 3,cull: none,
+      value3: "../../stdlib/noise/value3.wgsl",grad: "../../stdlib/noise/grad_deriv.wgsl",
+      spectra: "../../stdlib/noise/ridged_spectra.wgsl",craft: "../../stdlib/textures/micro_craft.wgsl",
+      gabor_atom: gabor_kernel,cedar: shredded_cedar_bark,granite: wet_gneiss_granite)
   }
-  pass seal_swatches reads [FrameUniform] writes [SwatchReady] {
-    dispatch("swatch_atlas.wgsl","publish",256, samples: "../../out/north_shore_v5/exemplars.wgsl",value3: "../../stdlib/noise/value3.wgsl",untile: "../../stdlib/noise/tile_untile.wgsl")
+  pass join_material_edges reads [FrameUniform,RawColor,RawSlope,CraftReady] writes [SurfaceColor,SurfaceSlope] {
+    dispatch("craft_atlas.wgsl","wrap",256)
+  }
+  pass material_horizons reads [FrameUniform,SurfaceColor,SurfaceSlope,CraftReady] writes [AtlasAlbedoAO,AtlasNormalRT,BlockMeans] {
+    dispatch("craft_filter.wgsl","filter_tiles",256)
+  }
+  pass material_minification reads [FrameUniform,BlockMeans,CraftReady] writes [AtlasAlbedoAO,AtlasNormalRT] {
+    dispatch("craft_coarse.wgsl","filter_coarse",64)
+  }
+  pass seal_materials reads [FrameUniform] writes [CraftReady] {
+    dispatch("craft_seal.wgsl","publish",1)
   }
   table(BankRocks,row: Root,capacity: 224)
   table(CreekReady,row: Scalar,capacity: 1)

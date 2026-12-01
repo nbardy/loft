@@ -2,7 +2,7 @@
     if RasterReady[0]!=0u {return;}
     for(var i=g.x;i<arrayLength(&RasterVertices);i+=32768u){
         let index=i/4u;
-        if index>=OFFSETS[14] && index<OFFSETS[14]+6608u {continue;}
+        if index>=OFFSETS[15] && index<OFFSETS[15]+SPRAY_CARDS {continue;}
         let v=mesh_vertex(index,i%4u);
         RasterVertices[i]=RasterVertex(v.p,v.id,normal_pack(v.n),pack2x16unorm(v.uv),pack4x8unorm(vec4f(v.light,0)),v.m);
     }

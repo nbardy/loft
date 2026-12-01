@@ -8,25 +8,40 @@ const TAU=6.2831853;
 const PI=3.14159265;
 fn spine(f:u32,seed:u32,t:f32)->vec3f {
     let sweep=(rnd(seed)-.5)*.17;let phase=TAU*rnd(seed+11u);
-    let sag=array<f32,3>(.34,.17,.27)[f];
+    if f==2u {
+        // Integrate the exported frond's cantilever under gravity. The eight fern
+        // prototypes span ages, so a mature tip can hang below its rhizome.
+        let age=f32((seed-41u)/973u)/7.;let ds=t/8.;
+        var theta=1.40-.72*age;let load=1.7+4.*age;var reach=vec2f(0);
+        for(var i=0u;i<8u;i++){
+            let u=(f32(i)+.5)*ds;let bend=-load*(1.-u)*(1.-u)*max(.35,cos(theta));
+            let a=theta+.5*bend*ds;reach+=ds*vec2f(cos(a),sin(a));theta+=bend*ds;
+        }
+        return vec3f(.44*sweep*sin(PI*t),reach.y,reach.x);
+    }
+    let sag=select(.34,.17,f==1u);
     return vec3f(sweep*sin(PI*t)+.021*t*sin(6.*t+phase),
         (.13+.12*rnd(seed+9u))*sin(PI*t)-sag*t*t,t);
 }
 fn stem(f:u32,seed:u32,t:f32,u:f32)->LeafPoint {
-    let c=spine(f,seed,t);let a=TAU*u;let radius=select(.006,.011,f==1u)*(1.-.94*t);
-    let n=vec3f(cos(a),sin(a),0);
+    let c=spine(f,seed,t);let a=TAU*u;let radius=array<f32,3>(.006,.011,.0044)[f]*(1.-.94*t);
+    let tangent=normalize(spine(f,seed,t+.001)-c);
+    let across=normalize(cross(tangent,vec3f(1,0,0)));let n=cos(a)*cross(across,tangent)+sin(a)*across;
     return LeafPoint(c+radius*n,n);
 }
-fn blade(f:u32,seed:u32,k:u32,uv:vec2f)->LeafPoint {
-    let pairs=select(7u,18u,f==2u);let hand=select(-1.,1.,(k&1u)==0u);
-    let t=(f32(k/2u)+.46+.31*hand+.25*rnd(seed+k))/f32(pairs)*.87+.061;
-    let root=spine(f,seed,t);
+fn blade(seed:u32,k:u32,uv:vec2f)->LeafPoint {
+    let hand=select(-1.,1.,(k&1u)==0u);
+    let t=(f32(k/2u)+.46+.31*hand+.25*rnd(seed+k))/18.*.87+.061;
+    let root=spine(2u,seed,t);let stalk=normalize(spine(2u,seed,t+.003)-root);
+    let across=normalize(cross(UP,stalk));let crown=cross(stalk,across);
+    let roll=.28+.56*sin(3.4*t+6.*rnd(seed+582u));
+    let wing_axis=across*cos(roll)+crown*sin(roll);
+    let axis=normalize(hand*wing_axis+stalk*(.46+.50*t)+crown*(.22*rnd(seed+31u*k)-.14));
+    let wing=normalize(cross(crown,axis)+crown*(rnd(seed+71u*k)-.5)*.78);
     let spread=pow(max(.0001,sin(PI*pow(t,.72))),.58)*(1.-.35*t);
-    let len=select(.28+.16*rnd(k+seed),.131+.058*rnd(seed+551u),f==2u)*spread;
-    let axis=normalize(vec3f(hand,.38*(rnd(seed+31u*k)-.41),.31+.38*t));
-    let wing=normalize(cross(UP,axis)+UP*(rnd(seed+71u*k)-.5)*1.03);
-    return {{LAMINA}}(root,axis,wing,len,len*select(.29,.092,f==2u),.16+.22*rnd(seed+k+16u),
-                     (rnd(seed+11u*k)-.5)*1.40,select(.075,.22,f==2u),uv);
+    let len=(.128+.054*rnd(seed+551u))*(.86+.25*rnd(seed+k*107u))*spread;
+    return {{LAMINA}}(root,axis,wing,len,len*(.100+.029*rnd(seed+k*53u)),.16+.22*rnd(seed+k+16u),
+                     (rnd(seed+11u*k)-.5)*1.40,.22,uv);
 }
 // A leaf grows at one of four nodes on a laterally branching alder shoot.
 fn alder_joint(seed:u32,k:u32,t:f32)->vec3f {
@@ -126,7 +141,7 @@ fn rosette(f:u32,seed:u32,k:u32,uv:vec2f)->LeafPoint {
             let rows=select(8u,6u,f==2u);let num=select(14u,36u,f==2u);
             let slot=k-24u;let organ=slot/(rows*2u);if organ>=num {break;}
             uv=vec2f((f32(slot%2u)+c.x)*.5,(f32((slot/2u)%rows)+c.y)/f32(rows));
-            pt=blade(f,seed,organ,uv);
+            pt=blade(seed,organ,uv);
         }
         p.p[j]=vec4f(pt.p,pack_uv(uv));p.n[j]=vec4f(pt.n,f32(m));
     }

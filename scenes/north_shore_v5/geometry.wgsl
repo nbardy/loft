@@ -80,9 +80,38 @@ fn stone_point(piece:u32,uv:vec2f)->vec3f {
     // A continuous 3D vector field keeps the faces welded even where a moulding has a hard normal.
     return p+.012*fracture*radial+UP*(.012*fracture+.004*(grain3(p*93.)-.5))*max(.16,eaves);
 }
+// Three-sided tapered filaments grow in small colonies along the underside of the crossing cedar.
+fn pendant(id:u32,uv:vec2f)->Vertex {
+    let tuft=id/3u;let seed=id*71u+689u;
+    let t=(f32(tuft)+.22+.50*rnd(tuft*17u+313u))*.098+.013*(rnd(seed)-.5);
+    // Anchor to the same polygonal surface as the five-segment limb at grazing incidence.
+    let station=clamp(t*5.,0.,4.999);
+    let a=limb(7u,floor(station)/5.);let b=limb(7u,(floor(station)+1.)/5.);
+    let wood=mix(a,b,fract(station));
+    let lateral=(rnd(seed+1u)-.5)*1.15*wood.w;
+    let base=wood.xyz+vec3f(0,-sqrt(max(0.,wood.w*wood.w-lateral*lateral))*.88,lateral);
+    let fall=(.13+.32*rnd(tuft+83u))*(.48+.74*rnd(seed+2u));
+    let v=uv.y;let wind=vec2f(.025*sin(3.7*v+5.*rnd(seed)),.012*sin(6.1*v+4.*rnd(seed+3u)));
+    let c=base+vec3f(wind.x,-fall,wind.y)*v;
+    let radius=(.0017+.0024*rnd(seed+4u))*(1.-.95*v);
+    let ring=circle(TURN*uv.x+f32(id));
+    let normal=vec3f(ring.x,.012,ring.y);
+    return vertex(c+radius*normal,normal,uv,BEARD,id);
+}
 fn water_site(uv:vec2f)->vec3f {
     let z=mix(-19.,6.5,uv.y);let x=creek(z)+(uv.x-.5)*5.3;
     return vec3f(x,creek_wave(vec2f(x,z)).x,z);
+}
+// The 96×32 near-rock mesh carries centimetre-scale cushions. The same mesh
+// subsequently supplies the rooting triangles for shoots and crevice ferns.
+fn mantle_point(rock:u32,uv:vec2f)->vec3f {
+    let p=rock_point(rock,uv);let center=rock_shape(rock).xyz;
+    let outward=safeunit((p-center)*vec3f(.70,1.45,1.));
+    let cap=smoothstep(.54,.71,uv.y);
+    let bed=grain3(p*6.8+vec3f(2.3,.9,4.2));
+    let tufts=grain3(p*14.6+.91*bed);
+    let rise=cap*(.051*(smoothstep(.24,.77,bed)-.45)+.018*(tufts-.5));
+    return p+outward*rise;
 }
 fn surface_vertex(kind:u32,id:u32,cell:u32,c:vec2f,uv:vec2f)->Vertex {
     let du=vec2f(.0007,0);let dv=du.yx;
@@ -93,7 +122,13 @@ fn surface_vertex(kind:u32,id:u32,cell:u32,c:vec2f,uv:vec2f)->Vertex {
         let dz=ground_point(xz+dv*24.)-ground_point(xz-dv*24.);
         return vertex(ground_point(xz),cross(dz,dx),uv,SOIL,0u);
     }
-    case 1u,2u: {return boulder(id+select(0u,8u,kind==2u),uv);}
+    case 1u: {
+        let duv=vec2f(.001,0);
+        let dx=mantle_point(id,uv+duv)-mantle_point(id,uv-duv);
+        let dy=mantle_point(id,uv+duv.yx)-mantle_point(id,uv-duv.yx);
+        return vertex(mantle_point(id,uv),cross(dy,dx),uv,STONE,id);
+    }
+    case 2u: {return boulder(id+8u,uv);}
     case 3u: {
         let v=snag(uv,uv.y>.7);let p=v.p+v.n*.019*(grain3(v.p*vec3f(34,2.7,34))-.5);
         return Vertex(p,v.n,uv,v.tag);
@@ -125,13 +160,15 @@ fn surface_vertex(kind:u32,id:u32,cell:u32,c:vec2f,uv:vec2f)->Vertex {
     }
     case 11u: {let p=shrub_surface(cane(id),0u,0u,uv);return vertex(p.p,p.normal,uv,BARK,id+4096u);}
     case 12u: {return grow_vertex(65312u+cell,c);}
-    default: {
+    case 13u: {
         let v=trunk(8u+id,uv);return Vertex(v.p+vec3f(-.8,0,-26.),v.n,uv,v.tag);
-    }}
+    }
+    default: {return pendant(id,uv);}
+    }
 }
 fn bake_surface(i:u32){
     var p:Patch;
-    if i<CHARTS[14].x {
+    if i<CHARTS[15].x {
         var k=0u;while i>=CHARTS[k+1u].x {k++;}
         let grid=CHARTS[k];let cell=i-grid.x;let id=cell/(grid.y*grid.z);
         for(var j=0u;j<4u;j++){
@@ -161,9 +198,23 @@ fn fern_support(root:vec3f,rock:u32)->vec3f {
     }
     return vec3f(root.x,select(root.y,level+.004,level> -99.),root.z);
 }
+// A chart root follows the same (0,2) diagonal as the TLAS and the visible rock.
+fn patch_surface(idx:u32,uv:vec2f)->Vertex {
+    let mesh=Patches[idx];
+    let tri=select(1u,2u,uv.y>uv.x);
+    let b=select(vec3f(1.-uv.x,uv.x-uv.y,uv.y),vec3f(1.-uv.y,uv.x,uv.y-uv.x),tri==2u);
+    let pt=b.x*mesh.p[0].xyz+b.y*mesh.p[tri].xyz+b.z*mesh.p[tri+1u].xyz;
+    let n=normalize(b.x*mesh.n[0].xyz+b.y*mesh.n[tri].xyz+b.z*mesh.n[tri+1u].xyz);
+    let chart=b.x*unpack_uv(mesh.p[0].w)+b.y*unpack_uv(mesh.p[tri].w)+b.z*unpack_uv(mesh.p[tri+1u].w);
+    return Vertex(pt,n,chart,mesh.n[0].w);
+}
+fn crevice_support(chart:vec2f)->Vertex {
+    let grid=CHARTS[1];let coord=chart*vec2f(grid.yz);let cell=vec2u(coord);
+    return patch_surface(grid.x+cell.x+cell.y*grid.y,fract(coord));
+}
 fn spray_site(i:u32)->Patch {
     var origin=vec3f(0);var along=vec3f(0,0,1);var side=vec3f(1,0,0);var scale=vec3f(1.);
-    var family=0u;var organ=i;
+    var family=0u;var organ=i;var variant=hash_u(i+61u)%8u;
     if i<5376u {
         let a=twig(i,vec2f(.5,0));let b=twig(i,vec2f(.5,1));let r=twig(i,vec2f(1.,0));
         if distance(a.p,b.p)<.03 {var dead:Patch;return dead;}
@@ -176,6 +227,13 @@ fn spray_site(i:u32)->Patch {
         // The inherited twig chart points left on some limbs. Gravity remains world-down.
         if dot(cross(along,side),UP)<0. {side=-side;}
         scale=vec3f(max(.10,distance(r.p,a.p)*2.),length_m,length_m);
+    }else if i==5376u+47u {
+        // The front fissure has its own rhizome. A stalk rooted on the crown
+        // sinks behind the convex moss shoulder before it reaches this face.
+        let foot=crevice_support(vec2f(.3983,.7083));
+        origin=foot.p+.001*foot.n;along=normalize(vec3f(-.118,-.956,.270));
+        side=normalize(cross(UP,along));scale=vec3f(.80,.83,.83);
+        family=2u;variant=3u;organ=47u;
     }else if i<6144u {
         let id=i-5376u;let root=fern_root(id/12u);
         if id/12u==4u {var dead:Patch;return dead;}
@@ -183,12 +241,19 @@ fn spray_site(i:u32)->Patch {
         var dir=vec3f(cos(a),0,sin(a));
         if id/12u==3u {
             let outward=normalize(vec3f(root.x-SHRINE.x,0,root.z-SHRINE.z));
-            dir=normalize(dir-outward*1.95*min(0.,dot(dir,outward)));
+            // Fronds facing the pedestal grow along its sides. Reflecting them
+            // across the crown stacks the mature blades on the same front ledge.
+            let sideways=cross(UP,outward);let into=max(0.,-dot(dir,outward));
+            let hand=select(-1.,1.,dot(dir,sideways)>=0.);
+            dir=normalize(dir+into*(1.10*outward+hand*sideways));
         }
-        let span=root.w*(.79+.41*rnd(id+99u));origin=root.xyz;
+        // Older blades retain the exported cantilever reach across the front of the rock.
+        var span=root.w*(.93+.57*rnd(id+99u))*mix(.78,1.,age);origin=root.xyz;
+        if id>=42u && id<47u {span*=array<f32,5>(.84,.73,.58,.97,.63)[id-42u];}
         if id<48u {origin=fern_support(origin,array<u32,4>(2,1,3,0)[id/12u]);}
         side=normalize(cross(UP,dir));
-        along=normalize(dir*(.39+.64*age)+UP*(.90-.59*age));scale=vec3f(span);family=2u;organ=id;
+        along=dir;
+        scale=span*vec3f(.77+.20*rnd(id+81u),1.,1.);family=2u;organ=id;variant=u32(round(7.*age));
     }else{
         let k=i-6144u;let arm=shrub_axis(cane(k/8u),1u+k%8u);
         origin=arm.root;along=normalize(arm.heading);side=normalize(cross(UP,along));
@@ -196,31 +261,25 @@ fn spray_site(i:u32)->Patch {
         family=1u;organ=4096u+k;
     }
     if i>=5376u+744u && i<6144u {
-        let k=i-5376u-744u;let site=k/6u;
-        let chart=array<vec2f,4>(vec2f(.38,.71),vec2f(.31,.84),vec2f(.08,.74),vec2f(.53,.90))[site];
-        let u=chart+vec2f(.005*rnd(k),.007*rnd(k+17u));let support=boulder(0u,u);
-        origin=support.p+.001*support.n;
-        let radial=normalize(vec3f(support.n.x,0,support.n.z));
-        let a=f32(k%6u)*2.39996+.78*f32(site);
-        along=normalize(vec3f(cos(a),.18+.55*rnd(k+19u),sin(a))+.73*radial);
-        var span=.19+.20*rnd(k+51u);
-        if site==0u || site==1u {
-            along=normalize(.79*radial+.53*vec3f(cos(a),-.57-.68*rnd(k+9u),sin(a)));
-            span=.32+.18*rnd(k+51u);
-        }
-        side=normalize(cross(UP,along));scale=vec3f(span);
+        let k=i-5376u-744u;let site=k/6u;let crown=3u+(site/2u);
+        if k%6u>=crown {var empty:Patch;return empty;}
+        let chart=array<vec2f,4>(vec2f(.318,.615),vec2f(.334,.826),vec2f(.226,.573),vec2f(.149,.712))[site];
+        let foot=crevice_support(chart+.002*vec2f(rnd(k),rnd(k+17u)));
+        origin=foot.p+foot.n*.002;
+        let radial=normalize(vec3f(foot.n.x,0,foot.n.z));let tangent=cross(UP,radial);
+        // Keep every rhizome's fans in the air-facing half-space of its own ledge.
+        let hand=f32(k%6u)/f32(crown-1u)*2.-1.;let turn=1.20*hand+.15*(rnd(k+7u)-.5);
+        along=normalize(radial*cos(turn)+tangent*sin(turn));side=cross(UP,along);
+        let span=array<f32,4>(.18,.21,.17,.23)[site]*(.66+.64*rnd(k+51u));
+        scale=span*vec3f(.76,1.,1.);variant=3u+(hash_u(k+71u)%5u);
     }
-    return instance(origin,side,normalize(cross(along,side)),along,scale,family*8u+(hash_u(i+61u)%8u),
+    return instance(origin,side,normalize(cross(along,side)),along,scale,family*8u+variant,
         array<u32,3>(FAN,SPRAY,FERN)[family],organ);
 }
 fn rooted_colony(idx:u32,uv:vec2f,i:u32,lamp:bool)->Patch {
-    let mesh=Patches[idx];
-    let tri=select(1u,2u,uv.y>uv.x);
-    let b=select(vec3f(1.-uv.x,uv.x-uv.y,uv.y),vec3f(1.-uv.y,uv.x,uv.y-uv.x),tri==2u);
-    let pt=b.x*mesh.p[0].xyz+b.y*mesh.p[tri].xyz+b.z*mesh.p[tri+1u].xyz;
-    let n=normalize(b.x*mesh.n[0].xyz+b.y*mesh.n[tri].xyz+b.z*mesh.n[tri+1u].xyz);
-    let chart=b.x*unpack_uv(mesh.p[0].w)+b.y*unpack_uv(mesh.p[tri].w)+b.z*unpack_uv(mesh.p[tri+1u].w);
-    let v=grain3(pt*4.1+4.);let cover=stone_cover(pt,n,chart,u32(mesh.n[0].w)/16u,lamp);
+    let foot=patch_surface(idx,uv);
+    let pt=foot.p;let n=foot.n;
+    let v=grain3(pt*4.1+4.);let cover=stone_cover(pt,n,foot.uv,u32(foot.tag)/16u,lamp);
     var dead:Patch;
     if cover<.12 || rnd(i+179u)>cover*(.44+.53*smoothstep(.26,.65,v)) {return dead;}
     let az=TURN*rnd(i+782u);let x=normalize(cross(n,select(UP,vec3f(1,0,0),abs(n.y)>.9)));

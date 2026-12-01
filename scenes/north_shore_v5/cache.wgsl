@@ -31,7 +31,7 @@ fn reflected_hit(o:vec3f,d:vec3f)->vec4f {
         if under.id==EMPTY {return vec4f(.11,.083,.041,5);}
         h=under;p+=d*(h.t+.018);m=mat_id(Patches[h.id].n[0].w);
     }
-    let s=shade_material(h.id,h.material,p,h.n,h.uv,-d);
+    let s=shade_material(h.id,h.material,p,h.n,h.uv,-d,.025/max(.2,abs(dot(h.n,d))));
     return vec4f(direct_approx(h.id,p,s,-d),distance(o,p));
 }
 {{PROBE_BAKE}}

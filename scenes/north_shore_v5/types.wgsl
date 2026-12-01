@@ -13,12 +13,12 @@ fn dual(b:mat3x3f)->mat3x3f {
     return mat3x3f(b[0]/dot(b[0],b[0]),b[1]/dot(b[1],b[1]),b[2]/dot(b[2],b[2]));
 }
 // Layout (start patch, circumferential cells, longitudinal cells, organ count).
-const CHARTS=array<vec4u,15>(
+const CHARTS=array<vec4u,16>(
     vec4u(0,128,96,1),vec4u(12288,96,32,8),vec4u(36864,16,8,104),
     vec4u(50176,96,32,1),vec4u(53248,144,64,8),vec4u(126976,24,12,87),
     vec4u(152032,8,5,672),vec4u(178912,128,12,20),vec4u(209632,6,4,1440),
     vec4u(244192,48,176,1),vec4u(252640,1,1,624),vec4u(253264,4,6,64),
-    vec4u(254800,16,10,1),vec4u(254960,16,6,72),vec4u(261872,1,1,0));
+    vec4u(254800,16,10,1),vec4u(254960,16,6,72),vec4u(261872,3,3,30),vec4u(262142,1,1,0));
 fn prototype_index(p:Patch)->u32 {return u32(p.n[1].w);}
 fn empty_node()->Node {return Node(vec3f(1e8),0u,vec3f(-1e8),EMPTY);}
 fn combine(a:Node,b:Node,link:u32)->Node {return Node(min(a.lo,b.lo),link,max(a.hi,b.hi),EMPTY);}
