@@ -1,0 +1,39 @@
+use self::world::{creek_forest}
+use self::film::{forest_print}
+use stdlib::textures::atlas_baker::{AtlasAlbedoAO,AtlasNormalRT}
+target SensorInput: rgba16f view
+target ForestNormal: rgba16f view
+target ForestChart: rgba16f view
+struct Irradiance { value:v4 }
+struct Corners { a:v4,b:v4,c:v4,d:v4 }
+struct Bed { radiance_depth:v4,valid:v4 }
+schedule Main {
+  creek_forest(262144)
+  table(Visibility,row: Corners,capacity: 147456)
+  table(CreekBed,row: Bed,capacity: 32768)
+  table(PoolOptics,row: Irradiance,capacity: 1612975)
+  pass light reads [FrameUniform,Patches,Nodes,Prototypes,AtlasAlbedoAO,AtlasNormalRT] writes [Visibility,CreekBed] {
+    dispatch("cache.wgsl","illumination",2304,access: "read_write",pool_access: "read",cache_bake: "bake_light.wgsl",probe_bake: "",
+      materials: "surfaces.wgsl",rays: "rays.wgsl",types: "types.wgsl",cutout: "cutout.wgsl",
+      site: "../north_shore_showcase/site.wgsl",geometry: "../north_shore_showcase/geometry.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",
+      botany: "../../stdlib/materials/botanical_maps.wgsl",layers: "../../stdlib/materials/layers.wgsl",volume: "../../stdlib/materials/volume_carve.wgsl",surface: "../../stdlib/materials/surface_eval.wgsl",pool_resolve: "../../stdlib/render/stream_resolve.wgsl")
+  }
+  pass creek_reflection reads [FrameUniform,Patches,Nodes,Prototypes,AtlasAlbedoAO,AtlasNormalRT] writes [PoolOptics] {
+    dispatch("cache.wgsl","bake_probes",175,access: "read",pool_access: "read_write",cache_bake: "",probe_bake: "../../stdlib/render/stream_probes.wgsl",
+      materials: "surfaces.wgsl",rays: "rays.wgsl",types: "types.wgsl",cutout: "cutout.wgsl",
+      site: "../north_shore_showcase/site.wgsl",geometry: "../north_shore_showcase/geometry.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",
+      botany: "../../stdlib/materials/botanical_maps.wgsl",layers: "../../stdlib/materials/layers.wgsl",volume: "../../stdlib/materials/volume_carve.wgsl",surface: "../../stdlib/materials/surface_eval.wgsl",pool_resolve: "../../stdlib/render/stream_resolve.wgsl")
+  }
+  pass canopy reads [FrameUniform,Patches,Prototypes] writes [ForestNormal,ForestChart,Vis64,DepthBuf] {
+    draw("coverage.wgsl","photograph","cover",vertices: 1474560,cull: none,blend: opaque,geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",botany: "../../stdlib/materials/botanical_maps.wgsl",cutout: "cutout.wgsl")
+  }
+  pass understory reads [FrameUniform,ForestNormal,ForestChart,Vis64,Patches,Visibility,CreekBed,PoolOptics,AtlasAlbedoAO,AtlasNormalRT] writes [SensorInput] {
+    draw("realtime.wgsl","screen","resolve",vertices: 3,cull: none,cache: "cache.wgsl",access: "read",pool_access: "read",cache_bake: "",probe_bake: "",
+      materials: "surfaces.wgsl",rays: "rays.wgsl",types: "types.wgsl",cutout: "cutout.wgsl",
+      site: "../north_shore_showcase/site.wgsl",geometry: "../north_shore_showcase/geometry.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",
+      botany: "../../stdlib/materials/botanical_maps.wgsl",layers: "../../stdlib/materials/layers.wgsl",volume: "../../stdlib/materials/volume_carve.wgsl",surface: "../../stdlib/materials/surface_eval.wgsl",pool_resolve: "../../stdlib/render/stream_resolve.wgsl")
+  }
+  pass sensor reads [FrameUniform,SensorInput] writes [Swapchain] {
+    draw("../../stdlib/engines/sensor_resolve.wgsl","screen","expose",vertices: 3,cull: none,focus: 5.42,pupil: 0.012,fov: 0.750492,grade: forest_print,normal: 0)
+  }
+}

@@ -1,0 +1,6 @@
+use stdlib::post::display::{agx_display}
+pub fn forest_print(c:rgb)->rgb {
+  let img = agx_display(c*1.13)
+  let y = dot(img,[0.2126,0.7152,0.0722])
+  clamp((y+(img-y)*1.15)*pow(max(0.00001,y),0.14),[0,0,0],[1,1,1])
+}

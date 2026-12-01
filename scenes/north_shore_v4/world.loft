@@ -1,0 +1,42 @@
+use stdlib::textures::atlas_baker::{bake_pbr_atlas,AtlasAlbedoAO,AtlasNormalRT}
+use stdlib::ecology::surface_fields::{surface_fields}
+use stdlib::botany::colonization::{GrowthNode,AttractionPoint,colonize}
+use stdlib::botany::pipe_model::{pipe_model,buttress_flare}
+use stdlib::botany::understory_shrubs::{shrub_surface}
+pub struct PatchRow { p0:v4,p1:v4,p2:v4,p3:v4,n0:v4,n1:v4,n2:v4,n3:v4 }
+struct Pair { a:v4,b:v4 }
+struct Work { a:v4,b:v4,c:v4 }
+struct Scalar { value:u }
+struct Root { p:v4 }
+struct Key { key:u,id:u }
+pub schedule creek_forest(capacity) {
+  orbit(at: [0,1.35,-1.6]@World,radius: 6.25m,height: 1.0m,period: 48s,fov: 43deg)
+  bake_pbr_atlas(recipe: 4)
+  table(Patches,row: PatchRow,capacity: capacity)
+  table(Prototypes,row: Pair,capacity: 6144)
+  table(Nodes,row: Pair,capacity: 532480)
+  table(Keys,row: Key,capacity: 4096)
+  table(Roots,row: Root,capacity: 96)
+  table(Habitat,row: Pair,capacity: 4096)
+  table(HydroWork,row: Work,capacity: 4096)
+  table(SeedNodes,row: GrowthNode,capacity: 20)
+  table(RockSites,row: Scalar,capacity: 113)
+  table(Attractors,row: AttractionPoint,capacity: 192)
+  pass substrate reads [FrameUniform] writes [Roots,Habitat,HydroWork,SeedNodes,Attractors,RockSites] {
+    dispatch("seed.wgsl","ground",1,canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",ecology: "../../stdlib/ecology/surface_fields.wgsl",step: surface_fields,stand: "../north_shore_showcase/stand.wgsl",weather: "../north_shore_showcase/bake_ecology.wgsl")
+  }
+  colonize(384,192,13,0.18,0.92,0.15,0.15,0.25,0.32)
+  pipe_model(384,2.35)
+  pass grow reads [FrameUniform,Roots,Habitat,TreeNodes,Pipes] writes [Patches,Prototypes] {
+    dispatch("geometry.wgsl","populate",2304,canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",site: "../north_shore_showcase/site.wgsl",geometry: "../north_shore_showcase/geometry.wgsl",value3: "../../stdlib/noise/value3.wgsl",growth: "../north_shore_showcase/grow.wgsl",types: "types.wgsl",weld: "../../stdlib/botany/branch_weld.wgsl",flare: buttress_flare,cards: "../../stdlib/botany/frond_cards.wgsl",sprigs: "../../stdlib/botany/micro_sprigs.wgsl",shrubs: "../../stdlib/botany/understory_shrubs.wgsl",shrub: shrub_surface)
+  }
+  pass attach_shoots reads [FrameUniform,RockSites] writes [Patches] {
+    dispatch("geometry.wgsl","moss",1536,canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",site: "../north_shore_showcase/site.wgsl",geometry: "../north_shore_showcase/geometry.wgsl",value3: "../../stdlib/noise/value3.wgsl",growth: "../north_shore_showcase/grow.wgsl",types: "types.wgsl",weld: "../../stdlib/botany/branch_weld.wgsl",flare: buttress_flare,cards: "../../stdlib/botany/frond_cards.wgsl",sprigs: "../../stdlib/botany/micro_sprigs.wgsl",shrubs: "../../stdlib/botany/understory_shrubs.wgsl",shrub: shrub_surface)
+  }
+  pass cluster reads [FrameUniform,Patches] writes [Nodes] {
+    dispatch("hierarchy.wgsl","blocks",4096,geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl")
+  }
+  pass enclose reads [FrameUniform] writes [Nodes,Keys] {
+    dispatch("hierarchy.wgsl","forest",1,geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl")
+  }
+}
