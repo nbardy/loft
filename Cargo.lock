@@ -611,6 +611,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "loft-postfx"
+version = "0.10.0"
+dependencies = [
+ "wgpu",
+]
+
+[[package]]
 name = "loft-runner"
 version = "0.10.0"
 dependencies = [

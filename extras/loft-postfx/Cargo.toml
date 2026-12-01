@@ -1,0 +1,13 @@
+[package]
+name = "loft-postfx"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Host-side helpers for native Loft apps: f64 large-world camera math, the AgX/bloom/FXAA/RCAS display chain and a Dual-Kawase rough-transmission pyramid."
+
+[dependencies]
+wgpu.workspace = true
+
+[lints]
+workspace = true
