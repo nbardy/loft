@@ -1,0 +1,24 @@
+# Fragment-stage material evaluators. Positions and footprint are metres.
+# Lava uses a tangent chart, chart-space velocity and dimensionless strain gradient.
+# Granite takes object-space position, unit geometric normal (+Y up) and runoff [0,1].
+# Cedar UV is unwrapped arc length and axial length in metres. P anchors weathering.
+# Normal is chart-local (+Z out) for lava/cedar and object-space for granite.
+# Return linear base colour and emission, physical relief, perceptual roughness,
+# water coverage and quartz volume fraction. Include micro_craft.wgsl, value3,
+# grad_deriv and ridged_spectra. Bind gabor_atom to textures::gabor::gabor_kernel.
+pub struct CraftSurface {
+  base_color: rgb, emission: rgb, normal: v3, height_m: f,
+  roughness: f, wetness: f, quartz: f
+}
+pub fn torn_volcanic_glass(p: v2, flow_vel: v2, stress_grad: v2, fp: f) -> CraftSurface =
+  wgsl(p: v2, flow_vel: v2, stress_grad: v2, fp: f) -> CraftSurface {
+    return torn_volcanic_glass(p,flow_vel,stress_grad,fp);
+  }
+pub fn wet_gneiss_granite(p: v3, n: v3, runoff: f, fp: f) -> CraftSurface =
+  wgsl(p: v3, n: v3, runoff: f, fp: f) -> CraftSurface {
+    return wet_gneiss_granite(p,n,runoff,fp);
+  }
+pub fn shredded_cedar_bark(uv: v2, p: v3, moisture: f, fp: f) -> CraftSurface =
+  wgsl(uv: v2, p: v3, moisture: f, fp: f) -> CraftSurface {
+    return shredded_cedar_bark(uv,p,moisture,fp);
+  }
