@@ -1,0 +1,8 @@
+use stdlib::textures::plumage_study::{plumage_sample,plumage_optics}
+use stdlib::engines::lighting_study::{lighting_study}
+
+param specimen: f = 0.0 in 0.0..3.0
+fn finish() -> f { specimen }
+schedule Main {
+  lighting_study(plumage_sample,finish,"../stdlib/textures/plumage_study.wgsl",plumage_optics)
+}

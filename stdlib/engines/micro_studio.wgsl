@@ -137,7 +137,7 @@ fn studio_radiance(base: vec2f, pitch: f32, strata: f32) -> vec3f {
     let n=normalize(s.normal+max(0.,.10-dot(s.normal,view))*view);
     let basis=openpbr_frame(n,s.tangent);
     let wo=transpose(basis)*view;
-    let p=micro_to_openpbr(s);
+    let p={{OPTICS}}(s,{{CONTROL}}());
     let b=openpbr_prepare(p,wo,DfgLut);
     let ambient=OP_PI*eval_eon_diffuse(wo,vec3f(0,0,1),s.base_color,p.diffuse_roughness);
     let key_local=transpose(basis)*ST_KEY;

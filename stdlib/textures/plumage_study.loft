@@ -1,0 +1,26 @@
+use stdlib::materials::micro_surface::{MicroSurface}
+use stdlib::materials::openpbr::{OpenPbrParams}
+
+# XY and footprint in metres. +Z points out of the relief chart.
+pub fn plumage_sample(p: v3, n: v3, choice: f, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, choice: f, fp: f) -> MicroSurface {
+    return plum_surface(p,n,u32(clamp(choice+.5,0.,3.)),fp);
+  }
+
+pub fn iridescent_contour_feathers(p: v3, n: v3, fp: f) -> MicroSurface { plumage_sample(p,n,0.0,fp) }
+
+pub fn fluffed_plume_down(p: v3, n: v3, fp: f) -> MicroSurface { plumage_sample(p,n,1.0,fp) }
+
+pub fn barbed_flight_primary(p: v3, n: v3, fp: f) -> MicroSurface { plumage_sample(p,n,2.0,fp) }
+
+pub fn keratin_beak_and_scutes(p: v3, n: v3, fp: f) -> MicroSurface { plumage_sample(p,n,3.0,fp) }
+
+pub fn plumage_optics(s: MicroSurface, choice: f) -> OpenPbrParams =
+  wgsl(s: MicroSurface, choice: f) -> OpenPbrParams {
+    var p = micro_to_openpbr(s);
+    if choice < .5 && s.coat > 0. {
+      p.film_nm = 209.;
+      p.film_ior = 1.38;
+    }
+    return p;
+  }

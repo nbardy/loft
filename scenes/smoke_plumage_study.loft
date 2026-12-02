@@ -1,0 +1,10 @@
+use stdlib::textures::plumage_study::{plumage_sample,plumage_optics}
+use stdlib::engines::micro_studio::{micro_studio}
+
+param specimen: f = 0.0 in 0.0..3.0
+fn finish() -> f { specimen }
+param width_mm: f = 96.0 in 96.0..1800.0
+fn view_window() -> v2 { [width_mm,16.0] }
+schedule Main {
+  micro_studio(plumage_sample,finish,"../stdlib/textures/plumage_study.wgsl",view_window,plumage_optics)
+}
