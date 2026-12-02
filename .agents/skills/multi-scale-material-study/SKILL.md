@@ -37,15 +37,7 @@ framing. Pass position, height and pixel footprint in metres to
 fixed in world units. At 1200 pixels across, the predicted pitches are
 0.080, 0.400 and 1.500 mm/pixel.
 
-The stock studio shows 96 mm from a 120 mm bake. For wider cells, use a
-study-local copy of the same harness. Set visible width and bake span together
-(visible widths 96 / 480 / 1800 mm, bake spans 120 / 600 / 2250 mm with the
-stock 80% crop). Keep `ST_TEXEL = ST_SPAN / bake_resolution` and update all
-matching target sizes and texel mappings if you change bake resolution. Keep
-the relief and horizon probe distances in mm. Check the actual height bounds
-and texture apron against the longest probe plus parallax; enlarge padding
-where needed without changing visible width. Record both mm/texel and mm/pixel.
-Resizing a 96 mm render leaves the physical study at 96 mm.
+Pass the optional `window` callback to [`micro_studio`](../../../stdlib/engines/micro_studio.loft) (as in [`smoke_granite_study.loft`](../../../scenes/smoke_granite_study.loft)) returning `vec2(width_mm, max_relief_mm)` for 96 / 480 / 1800 mm — no study-local copy of `micro_studio` is needed. The studio scales sample coordinates, footprint, and the 1.25× bake span automatically while keeping slopes exact. Record both mm/texel and mm/pixel. Resizing a 96 mm render leaves the physical study at 96 mm.
 
 ## Three spatial-frequency budgets
 
@@ -66,17 +58,19 @@ on/off at fixed base roughness, and bracket SSS weight and radius against
 geometric thickness with a zero-SSS control. Use diagnostic channels in
 study-local outputs, before display encoding.
 
-## Iterate on CPU, then inspect native crops
+## Iterate natively on Metal with warm `loft-tools` + `--gpu-burst`
 
-Run **4–7 visual refinement rounds** using the CPU SwiftShader Vulkan adapter
-through `agent-build --sim`. Select the software ICD and confirm the adapter
-in the log. Open the matrix and examine full-size, grayscale and 25% views
-each round. Save the case, physical pitch, overrides, diagnostic results and
-one concrete visual correction per round. Subtract dense detail before adding
-another layer. Complete the band-energy, roughness, coat and SSS diagnostics
-before queuing **one final native Metal capture batch** with
-`agent-build --gpu-share` (50% GPU, equivalent to `--gpu-util 50`). Keep
-exclusive GPU slots free.
+Run **4–7 visual refinement rounds** natively on Apple M4 Metal using warm
+single-compile batching (`loft-tools run GRAPH.json` with `sweep`/`sheet`, or
+`loft-tools serve`) wrapped in **`agent-build --gpu-burst`** (`<= 90 s`,
+1-at-a-time, automatically verifies host memory floor and live hardware GPU
+headroom `<= 85%` so short renders never stall behind long ML training runs).
+Do **not** spawn 12 cold `loft render` processes in a loop or hack CPU
+SwiftShader wrappers. Open the matrix and examine full-size, grayscale and 25%
+views each round. Save the case, physical pitch, overrides, diagnostic results
+and one concrete visual correction per round. Subtract dense detail before
+adding another layer. Use **`agent-build --zero-contention --timing-json`**
+strictly when measuring contention-free `loft profile` frame times.
 
 Reject the study if any native crop shows one of these failures:
 
