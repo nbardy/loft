@@ -127,5 +127,6 @@ Paths below are relative to `stdlib/`. Start with the [studio quickstart](../doc
 - `stdlib/materials/micro_surface` — Linear `MicroSurface` material contract and anisotropic OpenPBR adapter.
 - `stdlib/textures/micro_materials` — Granite, nephrite and patinated bronze evaluators; `wave1_studio(selector)` links the family.
 - `stdlib/textures/micro_materials_wave2` — Honed Carrara marble, folded Damascus steel, wet split slate and aged full-grain leather. Link with `wave2_studio(selector)`.
+- `stdlib/textures/micro_atlas_baker` — `bake_micro_atlas(evaluate,library,pitch_m)` bakes four periodic PBR tiles with four-direction horizon visibility and ten slope-moment levels. Use `atlas_chart_map`, `atlas_box_map` and `atlas_relief_normal` in `textures/micro_atlas_baker.wgsl`. [3D recipe](../docs/TEXTURE_CRAFT_GUIDE.md#use-the-same-evaluator-on-a-3d-surface)
 - `stdlib/engines/micro_studio` — `micro_studio(evaluate)` photographs a 96 mm field with relief, horizon shadows and spatial subsurface transport. Optional control callback and WGSL fragment.
 - `stdlib/botany/cambered_leaves` + `scenes/north_shore_v5/{main,main_4k}.loft` — Displaced granite/cedar geometry, 3D cambered/twisted leaves, volumetric blackbody flame, `15.25 ms` GPU p95 720p game mode & `8m44s` 128-spp Metal cinema master (`8.21×` faster than CPU Cycles).

@@ -1,0 +1,38 @@
+# Four periodic 512² material rows, each with ten side-by-side mip levels.
+target MicroRawColor: rgba16f 544x2176
+target MicroRawSlope: rgba16f 544x2176
+target MicroJoinedColor: rgba16f 512x2048
+target MicroJoinedSlope: rgba16f 512x2048
+pub target MicroAlbedoAO: rgba16f 1024x2048
+pub target MicroSlopeMoment: rgba32f 1024x2048
+struct MicroFlag { ready:u }
+struct MicroBlock { albedo:v4,slope:v4 }
+
+# evaluate(p_m,n,row,fp_m) -> MicroSurface. row is 0,1,2,3. A custom deposit
+# can combine independently compiled MicroSurface and CraftSurface libraries.
+pub schedule bake_micro_atlas(evaluate,library = "",pitch_m = 0.0005,deposit = micro_atlas_patches) {
+  table(MicroAtlasReady,row: MicroFlag,capacity: 1)
+  table(MicroBlockMeans,row: MicroBlock,capacity: 16384)
+  deposit(MicroRawColor,MicroRawSlope,MicroAtlasReady,pitch_m,evaluate,library)
+  pass join_material_edges reads [FrameUniform,MicroRawColor,MicroRawSlope,MicroAtlasReady] writes [MicroJoinedColor,MicroJoinedSlope] {
+    dispatch("micro_atlas_join.wgsl","wrap",256)
+  }
+  pass material_horizons reads [FrameUniform,MicroJoinedColor,MicroJoinedSlope,MicroAtlasReady] writes [MicroAlbedoAO,MicroSlopeMoment,MicroBlockMeans] {
+    dispatch("micro_atlas_mips.wgsl","filter_tiles",256,block_out: "MicroBlockMeans",block_in: "UnusedBlockInput")
+  }
+  pass material_minification reads [FrameUniform,MicroBlockMeans,MicroAtlasReady] writes [MicroAlbedoAO,MicroSlopeMoment] {
+    dispatch("micro_atlas_mips.wgsl","filter_coarse",64,block_out: "UnusedBlockOutput",block_in: "MicroBlockMeans")
+  }
+  pass seal_materials reads [FrameUniform] writes [MicroAtlasReady] {
+    dispatch("micro_atlas_seal.wgsl","publish",1)
+  }
+}
+pub schedule micro_atlas_patches(color,slope,ready,pitch_m,evaluate,library) {
+  pass material_specimens reads [FrameUniform,ready] writes [color,slope] {
+    draw("micro_atlas_deposit.wgsl","screen","deposit",vertices: 3,cull: none,
+      pitch_m: pitch_m,recipe: "micro_atlas_surface.wgsl",evaluate: evaluate,library: library,
+      noise: "../noise/value3.wgsl",grad: "../noise/grad_deriv.wgsl",spectra: "../noise/ridged_spectra.wgsl",
+      filter: "micro_filter.wgsl",atoms: "micro_atoms.wgsl",dfg: "../materials/dfg_lut.wgsl",
+      pbr: "../materials/openpbr.wgsl",surface: "../materials/micro_surface.wgsl")
+  }
+}

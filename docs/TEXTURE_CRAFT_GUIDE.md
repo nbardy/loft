@@ -4,6 +4,43 @@ Start with the smallest feature the camera must resolve. For cedar, that might b
 ending at a torn strip. For gneiss, it might be the edge of a 2 mm crystal catching the sky.
 Keep the feature in the same place through a change of light, view and resolution.
 
+## Photograph a material in six lines
+
+The studio supplies the relief bake, horizon lighting, OpenPBR response and subsurface transport for a 96 mm macro view. Here is the complete second gallery scene.
+
+```loft
+use stdlib::textures::micro_materials_wave2::{wave2_studio}
+
+# Honed marble, etched steel, wet split slate, worn full-grain hide.
+param specimen: f = 0.0 in 0.0..3.0
+fn selected_specimen() -> f { specimen }
+schedule Main { wave2_studio(selected_specimen) }
+```
+
+For a new specimen, implement `evaluate(p_m,n,treatment,fp_m) -> MicroSurface` on the local XY chart, with +Z out. A material can fit in roughly 60 lines of WGSL. Use `micro_filter` to measure footprint and fold unresolved slope power into roughness, and `micro_atoms` to form crystals, fractures or fibre packets. Return their shared pigment, relief, normal and optical properties through `micro_surface`. A family schedule calls `micro_studio(evaluate,selector,"your_material.wgsl")` to photograph it. [First six-line scene](../scenes/smoke_micro_studio.loft) · [Second six-line scene](../scenes/smoke_micro_studio_wave2.loft)
+
+### Seven specimens in five material classes
+
+From the checkout root, with the rc9 `loft` executable on `PATH`, each command writes one square macro photograph.
+
+| Specimen | Physical class | What to look for | Command |
+| --- | --- | --- | --- |
+| `coarse_biotite_granite` | Crystalline aggregate | Interlocking quartz and feldspar meet at angular contacts. Mica plates share a cleavage normal across each glint. | `loft render scenes/smoke_micro_studio.loft --live specimen=0 --size 1200x1200 --out coarse_biotite_granite.png` |
+| `nephrite_imperial_jade` | Translucent mineral | Felted fibres at three optical depths soften inside the polished body and emerge at shell fractures. | `loft render scenes/smoke_micro_studio.loft --live specimen=1 --size 1200x1200 --out nephrite_imperial_jade.png` |
+| `hammered_patinated_bronze` | Worked metal | Peening forms rims and sheltered hollows. Burnished metal reflects along the tool stroke while oxide collects below. | `loft render scenes/smoke_micro_studio.loft --live specimen=2 --size 1200x1200 --out hammered_patinated_bronze.png` |
+| `honed_carrara_marble` | Translucent mineral | Honing truncates calcite facets. Folded impurity veins persist below the surface. | `loft render scenes/smoke_micro_studio_wave2.loft --live specimen=0 --size 1200x1200 --out honed_carrara_marble.png` |
+| `folded_damascus_steel` | Worked metal | A cut through a twisted 44-layer billet exposes folded eyes. Etch depth follows the nickel and oxide boundary. | `loft render scenes/smoke_micro_studio_wave2.loft --live specimen=1 --size 1200x1200 --out folded_damascus_steel.png` |
+| `wet_split_slate` | Laminated stone | Cross-joints terminate cleavage plates. Water pools on low benches and leaves the raised lips dry. | `loft render scenes/smoke_micro_studio_wave2.loft --live specimen=2 --size 1200x1200 --out wet_split_slate.png` |
+| `aged_fullgrain_leather` | Fibrous organic | Contact polishes grain crowns. Open folds expose rough collagen beneath the dyed grain. | `loft render scenes/smoke_micro_studio_wave2.loft --live specimen=3 --size 1200x1200 --out aged_fullgrain_leather.png` |
+
+### Use the same evaluator on a 3D surface
+
+Inside a scene schedule, `bake_micro_atlas(coarse_biotite_granite,"../../stdlib/textures/micro_materials.wgsl")` bakes four 512² periodic rows at 0.5 mm/texel. The companion path here assumes a scene one directory below `scenes/`. The evaluator's third argument receives the row number. Wrap it to choose a treatment or a different material per row. Supply `pitch_m:` to change the bake pitch.
+
+Bind `MicroAlbedoAO` and `MicroSlopeMoment` as sampled textures with those WGSL names and include `micro_atlas_baker.wgsl`. Call `atlas_chart_map(row,uv_m,tangent,bitangent,n,v,fp_m,pitch_m)` for a measured chart or `atlas_box_map(row,p_m,n,v,fp_m,pitch_m)` for rock. Use unit directions, a view vector toward the eye and a positive footprint in metres. Read linear `color`, sky visibility `sky`, `atlas_relief_normal(n,map.tilt,v)` and perceptual roughness `min(1,map.width4)^(1/4)`. The two atlas textures carry the isotropic surface response. The consumer supplies its coat, transmission and other optical layers.
+
+The bake joins a 32-texel apron including the slope of the blend, measures four horizons at radii 1 through 64 texels in powers of two, and area-averages ten levels. Every level carries the mean slope and `E[r⁴ + |s|²/2]`. Bilinear and trilinear sampling use the same weights for both, then subtract `|E[s]|²/2` to recover the filtered width, up to storage precision. [Baker](../stdlib/textures/micro_atlas_baker.loft)
+
 ## 1. Work in physical coordinates
 
 Write down the patch width, feature wavelengths, relief amplitude and texel pitch in **millimetres**.
@@ -117,7 +154,7 @@ For fibres, stretch the local chart along the bundle, place a Gabor atom at a ha
 to zero before a one-bin radius. Sum the 3×3 neighbouring bins. Mask the packets with surviving strip thickness.
 Inspect a grazing view for individual fibre ends and short mineral steps. [Facet and packet implementations](../stdlib/textures/micro_craft.wgsl)
 
-## 6. Reject these six failures at native resolution
+## 6. Reject these seven failures at native resolution
 
 | Reject | Check or repair |
 | --- | --- |
@@ -125,5 +162,6 @@ Inspect a grazing view for individual fibre ends and short mineral steps. [Facet
 | Smooth wax between marks | Light a quiet patch at a grazing angle and inspect its bands of relief. |
 | Uniform diamond or comb hatching | Follow adjacent fibres to distinct ends and cross-breaks. |
 | Spot-coloured mineral noise | Move the light. Keep pigment attached to the grain and glints attached to face orientation. |
+| Salt-and-pepper speckle on distant stone | Inspect at 0.5–2 m FOV, not just 96 mm macro; compress weathered crystal albedo contrast and let meso-scale fracture planes carry distance reads. |
 | Low-DPI macro atlases | Report mm/texel and mm/pixel. A 4 m / 1024 bake loses periods below 7.8125 mm. |
 | Upscaled references | Record the source rectangle in pixels and compare its unresized crop beside the native render. |

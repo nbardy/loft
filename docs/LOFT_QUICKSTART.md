@@ -1,5 +1,20 @@
 # Loft v1.0 studio quickstart
 
+## A six-line material studio
+
+```loft
+use stdlib::textures::micro_materials::{wave1_studio}
+
+# Granite, nephrite, hammered bronze.
+param specimen: f = 0.0 in 0.0..2.0
+fn selected_specimen() -> f { specimen }
+schedule Main { wave1_studio(selected_specimen) }
+```
+
+With `loft` on `PATH`, run `loft render scenes/smoke_micro_studio.loft --live specimen=1 --size 1200x1200 --out jade.png`. The selector photographs nephrite across a 96 mm field. Wave 2 uses the same six-line pattern with `wave2_studio` and selectors 0 through 3.
+
+Build a specimen in roughly 60 lines of WGSL with `micro_filter`, `micro_atoms` and the `MicroSurface` contract. The studio supplies lighting and capture. For a 3D scene, `micro_atlas_baker` bakes the same evaluator once for filtered lookups in raster or path shading. [Seven runnable specimens and the atlas recipe](TEXTURE_CRAFT_GUIDE.md#seven-specimens-in-five-material-classes) · [Wave 2 scene](../scenes/smoke_micro_studio_wave2.loft)
+
 ## One-Shot Hero Recipe
 
 Save this starter as `scenes/hero/main.loft`. Shape the main mass in `body`, shade it in `resin`, and emit at least one analytic caster for the shared shadow frustum.
