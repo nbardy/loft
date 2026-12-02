@@ -1,0 +1,10 @@
+use stdlib::engines::micro_studio::{micro_studio}
+use stdlib::textures::foliage_study::{foliage_sample}
+
+param specimen: f = 0.0 in 0.0..3.0
+param width_mm: f = 480.0 in 96.0..1800.0
+fn finish() -> f { specimen }
+fn view_window() -> v2 { [width_mm,24.0] }
+schedule Main {
+  micro_studio(foliage_sample,finish,"../stdlib/textures/foliage_study.wgsl",view_window)
+}

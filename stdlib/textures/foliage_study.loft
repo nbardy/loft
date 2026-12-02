@@ -1,0 +1,13 @@
+use stdlib::materials::micro_surface::{MicroSurface}
+
+# Local metres, +Z faces the viewer. The shared chart uses a physical tap footprint.
+pub fn foliage_sample(p: v3,n: v3,choice: f,fp: f) -> MicroSurface =
+  wgsl(p: v3,n: v3,choice: f,fp: f) -> MicroSurface {
+    let kind = u32(clamp(choice+0.5,0.,3.));
+    return leaf_surface(p,n,fp,kind,leaf_finish(kind));
+  }
+
+pub fn waxy_sword_fern(p: v3,n: v3,fp: f) -> MicroSurface { foliage_sample(p,n,0.0,fp) }
+pub fn shingled_ivy_armor(p: v3,n: v3,fp: f) -> MicroSurface { foliage_sample(p,n,1.0,fp) }
+pub fn translucent_broadleaf_sorrel(p: v3,n: v3,fp: f) -> MicroSurface { foliage_sample(p,n,2.0,fp) }
+pub fn dried_russet_frond(p: v3,n: v3,fp: f) -> MicroSurface { foliage_sample(p,n,3.0,fp) }
