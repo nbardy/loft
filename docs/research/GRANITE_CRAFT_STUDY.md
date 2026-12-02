@@ -83,6 +83,25 @@ The frequency measurement uses the lossless native render. Decode the sRGB trans
 
 The paired-render measurement asks a different question. At the same camera location neutralize mineral identity, crystal displacement, crystal-dependent roughness variation and submillimetre residual relief, then photograph the remaining face with the same lights. The reported fraction is `1 − Var(full − neutralized) / Var(full)` in linear luminance. It includes broad framing, finite tool cuts, joints and weathering. This residual test and the frequency partition measure different properties of the same photographs.
 
+## Native Metal results
+
+All twelve 1200 × 1200 views use the same local origin and studio lights on Apple M4 Metal. The table gives percentages. Columns group the 480 mm and 1800 mm views in that order. The 96 mm exposures intentionally resolve mineral boundaries.
+
+| Specimen | 30–250 mm, 480 / 1800 | 2–8 mm, 480 / 1800 | Paired structural fraction, 480 / 1800 |
+| --- | ---: | ---: | ---: |
+| Weathered coastal | 74.0 / 71.7 | 6.0 / 2.3 | 93.3 / 99.3 |
+| Chiselled Aji | 71.2 / 76.3 | 12.0 / 3.7 | 94.2 / 99.9 |
+| Split Sierra | 35.4 / 48.7 | 24.2 / 12.8 | 50.1 / 85.0 |
+| Flamed and honed | 38.3 / 15.1 | 11.8 / 2.4 | 74.3 / 95.9 |
+
+Across the 120 mm hand-lens bake footprint, a fixed dry coastal rind spans 0.180–0.249 in linear luminance (absolute span 0.070). Its 5th and 95th percentiles are 0.192 and 0.238, a 20.8% interval relative to its median. This probe holds bulk composition and wetness fixed while retaining the full mineral population.
+
+The final height probe sampled 1,440,000 positions per view covering the 1.25× overscan, with 0 samples outside the modeled ray interval across all twelve views. The coastal macro spans approximately -24.7 to 22.1 mm inside the ±42 mm bracket. Height ranges are quantized readbacks.
+
+At 96 mm, the 2–8 mm band carries 14.9% of coastal, 11.2% of Aji, 31.5% of Sierra and 21.7% of flamed/honed luminance power. Crystal edges and individual pits also contribute power below 2 mm. Across adjacent widths, correlations between a downsampled tighter photograph and its matching central patch range from 0.864 to 0.985. The diagonal aplite, coastal joint and slab bevel remain in register.
+
+The coastal joint and dressed Aji shoulder lead at 480 mm. The fresh Sierra face retains the most visible mineral contrast there, with a distinct pale intrusion interrupting the coarser crystal body. At 1800 mm the broad mottling on the coastal and Aji fields is still more evenly distributed than the localized weathering on the Cycles reference. The flamed/honed boundary accounts for much of that slab's long-wavelength power. At boulder width 79.9% lies above 250 mm.
+
 ## Reproduction checks
 
 The release-candidate `loft check` accepts the new smoke scene and both existing micro-studio smoke scenes. `loft-tools inspect` reports the relief bake, horizon bake and photograph passes. Both Earley and llguidance accept the new material, the smoke scene and the updated studio. In the repository-wide static run, 669 of 670 grammar fixtures matched their expected result. Both parsers reject the uppercase parameter `F0` in `stdlib/textures/gabor.loft` on the unchanged rc9 baseline as well.
