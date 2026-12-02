@@ -24,6 +24,8 @@ const ST_KEY = vec3f(-.56,.34,.755);
 const ST_RIM = vec3f(.50,-.84,.21);
 const ST_KEY_RGB = vec3f(1.05,.97,.84);
 const ST_RIM_RGB = vec3f(.73,.78,.81);
+// A rear strip illuminates sheets. The front rim still lights solid relief.
+const ST_SHEET_RIM = vec3f(.419,-.688,-.592);
 
 @vertex fn screen(@builtin(vertex_index) i:u32) -> @builtin(position) vec4f {
     return vec4f(array(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[i],0,1);
@@ -35,7 +37,7 @@ fn studio_at(mm: vec2f, pitch_mm: f32) -> MicroSurface {
     let zoom = {{WINDOW}}().x/96.;
     var s = {{EVALUATE}}(vec3f(mm*(.001*zoom),0),vec3f(0,0,1),{{CONTROL}}(),(.001*zoom)*pitch_mm);
     s.height_m /= zoom;
-    s.sss_radius_mm /= zoom;
+    if s.thickness_mm<=0. { s.sss_radius_mm /= zoom; }
     return s;
 }
 fn studio_uv(mm: vec2f) -> vec2f { return .5+mm*vec2f(1,-1)/ST_SPAN; }
@@ -149,7 +151,10 @@ fn studio_radiance(base: vec2f, pitch: f32, strata: f32) -> vec3f {
         .48*ST_RIM_RGB*max(0.,rim_local.z)*studio_visibility(ST_RIM,horizon)*rim;
     let substrate=b.coat_pass*b.diffuse_scale*s.micro_ao;
     var radiance=substrate*(1.-s.sss_weight)*diffuse;
-    if s.sss_weight>.0001 {
+    if s.thickness_mm>0. {
+        radiance+=substrate*(s.sss_weight*s.sss_color*studio_incident(tr)
+            +.65*ST_RIM_RGB*micro_thin_transmission(s,n,view,normalize(ST_SHEET_RIM)));
+    } else if s.sss_weight>.0001 {
         let sigma=-log(clamp(s.sss_color,vec3f(.006),vec3f(.98)))/max(.01,s.sss_radius_mm);
         var irradiance=vec3f(0);
         var penetration=vec3f(0);

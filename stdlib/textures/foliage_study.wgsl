@@ -2,7 +2,7 @@
 // inside the blade. u runs along its midrib, v is signed distance across it.
 struct LeafBlade {
     uv: vec2f, margin: f32, span: f32, width: f32, seed: f32,
-    arch: f32, maturity: f32, stem: f32, level: f32
+    arch: f32, maturity: f32, stem: f32, level: f32, layers: f32
 }
 fn leaf_rotate(p: vec2f, a: f32) -> vec2f {
     let cs=vec2f(cos(a),sin(a));
@@ -44,7 +44,7 @@ fn fern_blade(mm: vec2f, pitch: f32, layer: f32, dry: f32, fp: f32) -> LeafBlade
     let margin=min(max(stalk,d),min(t,1.-t)*length_mm-.75);
     let arch=1.9*envelope-1.5*along+.8*sin(along*3.+seed*5.)+v*(.09+.13*rndleaf)+.68*layer;
     return LeafBlade(vec2f(u,v),margin,span,max(.8,halfw),seed+.16*rndleaf,arch,
-        .28+.41*envelope+.22*seed-.23*along,smoothstep(-.55,.55,stalk-d),layer);
+        .28+.41*envelope+.22*seed-.23*along,smoothstep(-.55,.55,stalk-d),layer,0.);
 }
 
 // Offset strata expose older plates between young ones. Each leaf closes
@@ -86,7 +86,7 @@ fn broad_blade(mm: vec2f, pitch: f32, layer: f32, sorrel: bool, dry: f32, fp: f3
     let camber=sin(3.14159*t)*(1.-crossv*crossv);
     let arch=2.9*camber+(seed-.46)*.13*v+.018*u+dry*2.8*crossv*crossv+1.15*layer;
     return LeafBlade(vec2f(u,v),d,span,max(1.,halfw),seed,arch,
-        .20+.38*seed+.32*camber,0.,layer);
+        .20+.38*seed+.32*camber,0.,layer,0.);
 }
 
 // An older, sheltered blade has its own curved rib behind the exposed
@@ -94,12 +94,14 @@ fn broad_blade(mm: vec2f, pitch: f32, layer: f32, sorrel: bool, dry: f32, fp: f3
 fn leaf_ground(mm: vec2f) -> LeafBlade {
     let q=leaf_rotate(mm,.84)+13.*leaf_noise(mm/35.);
     let v=(fract(q.x/51.+.21*sin(q.y/42.))-.5)*51.;
-    return LeafBlade(vec2f(q.y,v),14.,79.,27.,.31,-2.+.7*leaf_noise(mm/22.),.35,0.,0.);
+    return LeafBlade(vec2f(q.y,v),14.,79.,27.,.31,-2.+.7*leaf_noise(mm/22.),.35,0.,0.,0.);
 }
 fn leaf_over(under: LeafBlade, top: LeafBlade) -> LeafBlade {
     if top.margin<=0. { return under; }
     var b=top;
-    b.arch=mix(under.arch,top.arch,smoothstep(0.,1.8,top.margin));
+    let cover=smoothstep(0.,1.8,top.margin);
+    b.arch=mix(under.arch,top.arch,cover);
+    b.layers=under.layers+cover;
     return b;
 }
 fn fern_layers(mm: vec2f, dry: f32, fp: f32) -> LeafBlade {
@@ -189,7 +191,10 @@ fn leaf_tissue(mm: vec2f,kind: u32,f: LeafFinish,fp: f32) -> MicroSurface {
     // Reflected pigment can vary strongly across a crown. The absorption
     // length must still distinguish a thin lamina from a thick vein at the rim.
     s.sss_color=f.trans*(.83+.15*age+.045*ridge);
-    s.sss_radius_mm=f.radius*(1.-.43*fiber)*(1.+.18*cut);
+    let lamina=mix(.22,.42,f.dry)+.06*(1.-age);
+    let tissue_mm=lamina+1.12*fiber+1.85*saturate(b.layers-1.);
+    s.thickness_mm=mix(2.4,tissue_mm,smoothstep(0.,.7,b.layers));
+    s.sss_radius_mm=.15*f.radius*(1.-.43*fiber)*(1.+.18*cut);
     s.sss_weight=f.scatter*(1.-.49*fiber)*(.78+.22*leafiness);
     return s;
 }

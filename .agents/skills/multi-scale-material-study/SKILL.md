@@ -58,6 +58,25 @@ on/off at fixed base roughness, and bracket SSS weight and radius against
 geometric thickness with a zero-SSS control. Use diagnostic channels in
 study-local outputs, before display encoding.
 
+### Anti-repetition and periodicity-spike gate
+
+At **480 mm** and **1800 mm**, use the same windowed linear-luminance crop
+and inspect the 2D power spectrum in radial and azimuthal coordinates over
+**30–250 mm**. For each local peak, divide its power by the median power of
+neighboring bins at comparable wavelength, excluding the peak and its
+window skirt. Record the largest ratio and require **<12×** at both widths.
+Check paired peaks and their harmonics for a directional lattice even when
+the integrated meso-energy budget passes. Inspect the **1800 mm** plate at
+**25%** specifically for repeating brick courses, corduroy waves and square
+tile cadences. Reject visible repetition.
+
+Set `MicroSurface.thickness_mm` for thin materials. Start with **0.20–0.45 mm**
+for leaf lamina, **1.0–1.8 mm** for midribs and veins, **2+ mm** for opaque
+overlaps, and **0.30–0.60 mm** for linen or feather vanes. Author the absorption
+tint and length with `sss_color` and `sss_radius_mm`. Compare lamina, vein and
+overlap samples under rear light and repeat with `sss_weight = 0`. Leave
+`thickness_mm` at zero for solid wax, horn, stone or jade.
+
 ## Iterate natively on Metal with warm `loft-tools` + `--gpu-burst`
 
 Run **4–7 visual refinement rounds** natively on Apple M4 Metal using warm
@@ -89,8 +108,8 @@ Follow every flat matrix with
 Keep the evaluator, physical feature sizes and winning finish. Check curved
 highlight travel and anisotropy on the sphere, normal and coat separation
 across the beveled ridge, and thickness-dependent transmission in the wedge.
-The 3D specimen keeps an analytic silhouette and reads relief through its
-material normals. Use the flat pass for relief displacement and micro-horizons.
+The 3D specimens keep analytic silhouettes and use surface charts and relief
+horizons for shadowing. Use the flat pass to inspect deeper view-ray displacement.
 The 18% grey floor exposes exposure drift and gives a contact-shadow reference.
 Use the target showcase's exact key, fill, rim, bounce and exposure. Start with
 the matching stock rig and match scene values in the study-local rig definition

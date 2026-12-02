@@ -2,6 +2,8 @@ use stdlib::materials::openpbr::{OpenPbrParams}
 
 # Linear surface colours; height in m, diffusion radius in mm. N and T share
 # the caller's frame. Anisotropy [-1,1] exchanges axes at zero. AO is visibility.
+# Positive thickness in mm opts into thin-sheet transmission. Zero or
+# negative thickness retains solid transport.
 # sheen is linear fibre tint times coverage. sheen_rough is LTC lobe roughness.
 # Include openpbr.wgsl and dfg_lut.wgsl in templates using the OpenPBR adapter.
 
@@ -9,7 +11,7 @@ pub struct MicroSurface {
   base_color: rgb, emission: rgb, normal: v3, height_m: f,
   roughness: f, metallic: f, anisotropy: f, tangent: v3,
   coat: f, coat_rough: f, ior: f,
-  sss_weight: f, sss_color: rgb, sss_radius_mm: f, micro_ao: f,
+  sss_weight: f, sss_color: rgb, sss_radius_mm: f, thickness_mm: f, micro_ao: f,
   sheen: rgb, sheen_rough: f
 }
 

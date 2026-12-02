@@ -72,6 +72,10 @@ fn cs_linen(p: vec3f,n: vec3f,fp: f32) -> MicroSurface {
     let g2=vec2f(y.slope.x-.09*y.slope.y,turn*y.slope.x+y.slope.y);
     var s=cs_surface(n,base,d.x+y.height,g+g2,.78-.14*wick,y.variance,vec2f(-turn,1));
     s.ior=1.46;
+    s.thickness_mm=mix(.33,.56,wick);
+    s.sss_weight=.19;
+    s.sss_color=vec3f(.76,.66,.49);
+    s.sss_radius_mm=.62;
     return s;
 }
 

@@ -3,6 +3,8 @@ use stdlib::materials::dfg_lut::{DfgLut}
 use stdlib::materials::micro_surface::{MicroSurface,micro_to_openpbr}
 use stdlib::post::display::{agx_display}
 
+target StudyRelief: rgba16f 768x1536
+
 # 0 canopy, 1 marsh, 2 film studio, 3 rake. Fractional values round to the nearest rig.
 pub param light_rig: f = 0.0 in 0.0..3.0
 fn lighting_rig() -> f { light_rig }
@@ -11,10 +13,18 @@ fn lighting_default_preset() -> f { 0.8 }
 fn studio_optics(s: MicroSurface, treatment: f) -> OpenPbrParams { micro_to_openpbr(s) }
 
 # evaluate(p_m, n, preset(), pixel_pitch_m) -> MicroSurface.
-# Specimen-local metres, +Y up, chart +Z toward camera. library is caller-relative.
+# Surface-chart metres with specimen depth in Z, +Y up, +Z out.
+# The returned normal and tangent share the chart frame. library is caller-relative.
 # optics(surface, treatment) supplies specimen OpenPbrParams. The floor keeps its grey calibration.
 pub schedule lighting_study(evaluate, preset = lighting_default_preset, library = "", optics = studio_optics) {
-  pass light_specimen reads [FrameUniform,DfgLut] writes [Swapchain] {
+  pass bake_study_relief reads [FrameUniform] writes [StudyRelief] {
+    draw("lighting_study.wgsl","screen","bake_study_relief",vertices: 3,cull: none,
+      evaluate: evaluate,preset: preset,optics: optics,library: library,rig: lighting_rig,display: agx_display,
+      lattice_src: "../noise/value3.wgsl",grad: "../noise/grad_deriv.wgsl",spectra: "../noise/ridged_spectra.wgsl",
+      filter: "../textures/micro_filter.wgsl",atoms: "../textures/micro_atoms.wgsl",
+      dfg: "../materials/dfg_lut.wgsl",pbr: "../materials/openpbr.wgsl",surface: "../materials/micro_surface.wgsl")
+  }
+  pass light_specimen reads [FrameUniform,DfgLut,StudyRelief] writes [Swapchain] {
     draw("lighting_study.wgsl","screen","photograph",vertices: 3,cull: none,
       evaluate: evaluate,preset: preset,optics: optics,library: library,rig: lighting_rig,display: agx_display,
       lattice_src: "../noise/value3.wgsl",grad: "../noise/grad_deriv.wgsl",spectra: "../noise/ridged_spectra.wgsl",

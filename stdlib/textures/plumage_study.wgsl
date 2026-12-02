@@ -129,6 +129,10 @@ fn plum_feather(p: vec3f, n: vec3f, fp_m: f32, f: FeatherFinish) -> MicroSurface
     s.roughness = mc_fold_roughness(f.rough+.045*margin+.028*exposure*broad-.034*shaft,variance);
     s.tangent = along; s.anisotropy = -f.aniso;
     s.coat = f.oil*(.65+.35*inside); s.coat_rough = .32; s.ior = 1.56;
+    s.thickness_mm = mix(.30,.56,inside)+.85*shaft;
+    s.sss_weight = .22;
+    s.sss_color = vec3f(.65,.72,.79);
+    s.sss_radius_mm = .64;
     return s;
 }
 

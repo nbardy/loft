@@ -9,9 +9,11 @@
 {{LIBRARY}}
 
 @group(1) @binding(0) var DfgLut: texture_2d<f32>;
+@group(1) @binding(1) var StudyRelief: texture_2d<f32>;
 
 const STUDY_EPS = .00003; // 30 µm geometric hit tolerance
 const STUDY_BALL = vec3f(-.049,.048,0.);
+const STUDY_RADIUS = .048;
 const STUDY_RIDGE = vec3f(.043,.014,.047);
 const STUDY_EAR = vec3f(.041,0.,-.022);
 const STUDY_EAR_HEIGHT = .079;
@@ -37,7 +39,7 @@ fn study_ear(p: vec3f) -> f32 {
 fn study_distances(p: vec3f) -> vec3f {
     let q = abs(p-STUDY_RIDGE)-vec3f(.031,.010,.012);
     let ridge = length(max(q,vec3f(0)))+min(max(q.x,max(q.y,q.z)),0.)-.004;
-    return vec3f(length(p-STUDY_BALL)-.048,ridge,study_ear(p-STUDY_EAR));
+    return vec3f(length(p-STUDY_BALL)-STUDY_RADIUS,ridge,study_ear(p-STUDY_EAR));
 }
 fn study_distance(p: vec3f) -> f32 {
     let d = study_distances(p);
@@ -53,7 +55,7 @@ fn study_normal(p: vec3f) -> vec3f {
 
 // All three solids fit in a 115 mm bounding sphere. Both camera and
 // shadow rays use the same conservative field. The floor is analytic.
-fn study_trace(o: vec3f, w: vec3f, limit: f32, steps: u32) -> f32 {
+fn study_trace(o: vec3f, w: vec3f, limit: f32, steps: u32, ignore: u32) -> f32 {
     let q = o-vec3f(0,.045,0);
     let b = dot(q,w);
     let h = b*b-dot(q,q)+.115*.115;
@@ -62,14 +64,16 @@ fn study_trace(o: vec3f, w: vec3f, limit: f32, steps: u32) -> f32 {
     let end = min(limit,-b+r);
     var t = max(0.,-b-r);
     for (var i=0u; i<steps && t<end; i++) {
-        let d = study_distance(o+t*w);
+        var distances = vec4f(study_distances(o+t*w),limit);
+        distances[ignore] = limit;
+        let d = min(distances.x,min(distances.y,distances.z));
         if d<STUDY_EPS { return t; }
         t += d;
     }
     return limit;
 }
 fn study_visible(o: vec3f, w: vec3f) -> f32 {
-    return select(0.,1.,study_trace(o,w,.25,32u)==.25);
+    return select(0.,1.,study_trace(o,w,.25,32u,3u)==.25);
 }
 
 struct StudyLight {
@@ -129,6 +133,116 @@ fn study_sky(rig: StudyRig, w: vec3f) -> vec3f {
     let sky = rig.sky+rig.zenith*y*y+rig.skybreak*smoothstep(.82,1.,y)*vec3f(.78,.90,1.);
     return mix(rig.bounce,sky,smoothstep(-.18,0.,w.y));
 }
+// Each atlas tile evaluates one surface chart at a 0.5 mm pitch.
+const STUDY_TEXEL = .0005;
+const STUDY_ROWS = array(0.,768.,1152.,1536.);
+const STUDY_ANCHORS = array(
+    STUDY_BALL+vec3f(0,-.045,STUDY_RADIUS),
+    STUDY_RIDGE+vec3f(0,-.045,.016),
+    STUDY_EAR+vec3f(0,.5*STUDY_EAR_HEIGHT-.045,.0015+.5*STUDY_TAPER*STUDY_EAR_HEIGHT)
+);
+const STUDY_CHART_N = vec3f(0,0,1);
+
+fn study_sphere_chart(n: vec3f) -> vec2f {
+    // Stereographic chart with its pole at the rear. Reciprocal point
+    // scale is (1+n.z)/2, equal along both chart axes.
+    return 2.*STUDY_RADIUS*n.xy/max(.12,1.+n.z);
+}
+fn study_chart(p: vec3f, n: vec3f, part: u32) -> vec2f {
+    if part==0u { return study_sphere_chart(n); }
+    if part==1u {
+        let q = p-STUDY_RIDGE;
+        let core = vec2f(.031,.010);
+        let wall = abs(n.xy);
+        // Unroll each straight fillet by arc length before laying out its
+        // wall. At a compound corner share the extension between the axes.
+        let arc = .004*atan2(max(wall,vec2f(1e-6)),vec2f(max(n.z,1e-6)));
+        let side = wall/max(1e-6,wall.x+wall.y)*max(0.,.012-q.z);
+        return clamp(q.xy,-core,core)+sign(n.xy)*(arc+side);
+    }
+    let q = p-STUDY_EAR;
+    let front_z = .0015+STUDY_TAPER*(STUDY_EAR_HEIGHT-q.y);
+    return vec2f(q.x+n.x*max(0.,front_z-q.z),
+        (q.y-.5*STUDY_EAR_HEIGHT)*sqrt(1.+STUDY_TAPER*STUDY_TAPER)
+        +max(0.,(n.y-STUDY_TAPER)/(1.-STUDY_TAPER))*max(0.,front_z-q.z));
+}
+fn study_chart_point(uv: vec2f, part: u32) -> vec3f {
+    // Keep depth as a third coordinate for volumetric pigment and
+    // depth-skewed charts. The evaluator's height is a graph over XY.
+    var depth = 0.;
+    switch part {
+        case 0u: {
+            let q = uv/(2.*STUDY_RADIUS);
+            depth = -2.*STUDY_RADIUS*dot(q,q)/(1.+dot(q,q));
+        }
+        case 1u: {
+            let outside = max(vec2f(0),abs(uv)-vec2f(.031,.010));
+            let travel = length(outside);
+            depth = .004*(cos(min(.5*OP_PI,travel/.004))-1.)-max(0.,travel-.002*OP_PI);
+        }
+        default: {
+            let edge = .5*STUDY_EAR_HEIGHT*sqrt(1.+STUDY_TAPER*STUDY_TAPER);
+            let y = clamp(uv.y,-edge,edge);
+            depth = -STUDY_TAPER*y/sqrt(1.+STUDY_TAPER*STUDY_TAPER)
+                -max(max(0.,abs(uv.x)-.024),max(0.,uv.y-edge));
+        }
+    }
+    return STUDY_ANCHORS[part]+vec3f(uv,depth);
+}
+fn study_chart_frame(n: vec3f) -> mat3x3f {
+    // Shortest rotation from +Z is the orthonormal stereographic frame.
+    // The excluded rear pole is outside every camera-visible chart.
+    let k = 1./max(1e-4,1.+n.z);
+    return mat3x3f(vec3f(1.-n.x*n.x*k,-n.x*n.y*k,-n.x),
+                    vec3f(-n.x*n.y*k,1.-n.y*n.y*k,-n.y),n);
+}
+fn study_atlas_center(part: u32) -> vec2f {
+    return vec2f(384.,.5*(STUDY_ROWS[part]+STUDY_ROWS[part+1u]));
+}
+@fragment fn bake_study_relief(@builtin(position) px: vec4f) -> @location(0) vec4f {
+    let part = u32(px.y>=768.)+u32(px.y>=1152.);
+    let uv = (px.xy-study_atlas_center(part))*vec2f(1,-1)*STUDY_TEXEL;
+    let s = {{EVALUATE}}(study_chart_point(uv,part),STUDY_CHART_N,{{PRESET}}(),STUDY_TEXEL);
+    return vec4f(s.height_m*1000.,0,0,1);
+}
+fn study_height(uv: vec2f, part: u32) -> f32 {
+    let texel = study_atlas_center(part)+uv*vec2f(1,-1)/STUDY_TEXEL-.5;
+    let xy = clamp(texel,vec2f(0,STUDY_ROWS[part]),vec2f(766,STUDY_ROWS[part+1u]-2.));
+    let lo = vec2i(floor(xy));
+    let f = fract(xy);
+    let a = textureLoad(StudyRelief,lo,0).x;
+    let b = textureLoad(StudyRelief,lo+vec2i(1,0),0).x;
+    let c = textureLoad(StudyRelief,lo+vec2i(0,1),0).x;
+    let d = textureLoad(StudyRelief,lo+vec2i(1,1),0).x;
+    return .001*mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
+}
+fn study_relief_horizon(uv: vec2f, basis: mat3x3f, part: u32, axis: vec3f, h0: f32) -> f32 {
+    let local = transpose(basis)*axis;
+    if length(local.xy)<.001 { return -1.; }
+    let dir = normalize(local.xy);
+    let tangent = basis*vec3f(dir,0);
+    let steps = array(.00055,.0011,.0021,.0039,.0069,.012);
+    var horizon = -1.;
+    for (var k=0u; k<6u; k++) {
+        let r = steps[k];
+        var tap = uv+r*dir;
+        var sag = 0.;
+        if part==0u {
+            let angle = r/STUDY_RADIUS;
+            let neighbor = cos(angle)*basis[2]+sin(angle)*tangent;
+            tap = study_sphere_chart(neighbor);
+            sag = STUDY_RADIUS*(1.-cos(angle));
+        }
+        // A 0.09 mm bias rejects interpolation noise and isolated subtexel spikes.
+        horizon = max(horizon,(study_height(tap,part)-h0-sag-.00009)/r);
+    }
+    return horizon;
+}
+fn study_relief_shadow(n: vec3f, w: vec3f, horizon: f32) -> f32 {
+    let cosine = dot(n,w);
+    let slope = cosine/max(.001,sqrt(max(0.,1.-cosine*cosine)));
+    return smoothstep(-.055,.055,slope-horizon);
+}
 fn study_light_frame(axis: vec3f) -> mat3x3f {
     let right = normalize(cross(vec3f(0,1,0),axis));
     return mat3x3f(right,cross(axis,right),axis);
@@ -164,7 +278,9 @@ fn study_transmit(s: MicroSurface, b: OpenPbrBsdf, p: vec3f, n: vec3f, w: vec3f)
 const STUDY_BRDF_TAPS = 16u;
 const STUDY_LIGHT_TAPS = 8u;
 
-fn study_shade(s: MicroSurface, p: vec3f, ng: vec3f, v: vec3f, rig: StudyRig, floor: bool, ear: bool) -> vec3f {
+fn study_shade(s: MicroSurface, p: vec3f, ng: vec3f, v: vec3f, rig: StudyRig,
+               part: u32, horizons: vec2f) -> vec3f {
+    let floor = part==3u;
     let n = normalize(s.normal+max(0.,.08-dot(s.normal,v))*v);
     let basis = openpbr_frame(n,s.tangent);
     let wo = transpose(basis)*v;
@@ -173,6 +289,7 @@ fn study_shade(s: MicroSurface, p: vec3f, ng: vec3f, v: vec3f, rig: StudyRig, fl
     let b = openpbr_prepare(params,wo,DfgLut);
     let o = p+4.*STUDY_EPS*ng;
     var result = s.emission;
+    let cavity = 1.-.22*smoothstep(.16,1.05,max(horizons.x,horizons.y));
 
     // BRDF samples cover the continuous sky and glossy reflections in the
     // rectangular sources. Balance MIS adds the complementary light samples.
@@ -184,13 +301,13 @@ fn study_shade(s: MicroSurface, p: vec3f, ng: vec3f, v: vec3f, rig: StudyRig, fl
         let w = basis*sample.wi;
         let above = select(w.y>0.,dot(w,ng)>0.,!floor);
         if !above || study_visible(o,w)==0. { continue; }
-        var incoming = study_sky(rig,w)*s.micro_ao;
+        var incoming = study_sky(rig,w)*(s.micro_ao*cavity);
         for (var j=0u; j<2u && w.y>0.; j++) {
             let light = rig.lights[j];
             let pdf = study_light_pdf(light,transpose(study_light_frame(light.axis))*w);
             if pdf>0. {
                 let ratio = f32(STUDY_LIGHT_TAPS)*pdf/(f32(STUDY_BRDF_TAPS)*sample.pdf);
-                incoming += light.radiance/(1.+ratio);
+                incoming += study_relief_shadow(ng,w,horizons[j])*light.radiance/(1.+ratio);
             }
         }
         result += sample.weight*incoming/f32(STUDY_BRDF_TAPS);
@@ -210,10 +327,21 @@ fn study_shade(s: MicroSurface, p: vec3f, ng: vec3f, v: vec3f, rig: StudyRig, fl
             let wi = transpose(basis)*w;
             var reflected = vec3f(0);
             if dot(ng,w)>0. && wi.z>0. && study_visible(o,w)>0. {
-                reflected = openpbr_eval(b,wi)*wi.z;
+                reflected = study_relief_shadow(ng,w,horizons[j])*openpbr_eval(b,wi)*wi.z;
             }
             var transmitted = vec3f(0);
-            if ear { transmitted = study_transmit(s,b,p,ng,w); }
+            if s.thickness_mm>0. {
+                // The proxy is solid for macro shadows. A thin wall can
+                // receive rear light through itself, with other solids still
+                // occluding it. Limit that approximation to the curved rim.
+                let rim = select(1.-smoothstep(.13,.44,dot(ng,v)),1.,part==2u);
+                if dot(ng,w)<0. && rim>0. && study_trace(p,w,.25,32u,part)==.25 {
+                    transmitted = rim*b.sheen_pass*b.coat_pass*b.diffuse_scale
+                        *micro_thin_transmission(s,ng,v,w);
+                }
+            } else if part==2u {
+                transmitted = study_transmit(s,b,p,ng,w);
+            }
             if area {
                 let pdf = study_light_pdf(light,local);
                 let denom = f32(count)*pdf;
@@ -240,25 +368,43 @@ fn study_shade(s: MicroSurface, p: vec3f, ng: vec3f, v: vec3f, rig: StudyRig, fl
     let right = normalize(cross(forward,vec3f(0,1,0)));
     let ray = normalize(forward+xy.x*right+xy.y*cross(right,forward));
     let floor_t = select(4.,min(4.,-eye.y/min(ray.y,-1e-6)),ray.y<0.);
-    let t = study_trace(eye,ray,floor_t,64u);
+    let t = study_trace(eye,ray,floor_t,64u,3u);
     let specimen = t<floor_t;
     let p = eye+t*ray;
-    let distances = study_distances(p);
-    let ear = distances.z<min(distances.x,distances.y);
-    let ng = select(vec3f(0,1,0),study_normal(p),specimen);
-    let plane = select(eye+ray*.355,p,specimen);
-    let pitch_m = pixel*t/max(.20,dot(ng,-ray));
+    var part = 0u;
+    var ng = vec3f(0,1,0);
+    var uv = clamp((eye+ray*.355-STUDY_BALL).xy,vec2f(-.12),vec2f(.12));
+    if specimen {
+        let d = study_distances(p);
+        part = select(select(0u,1u,d.y<d.x),2u,d.z<min(d.x,d.y));
+        ng = study_normal(p);
+        uv = study_chart(p,ng,part);
+    }
+    let basis = study_chart_frame(ng);
+    let pitch_m = pixel*min(t,.48)/max(.20,dot(ng,-ray));
+    let chart_scale = select(1.,2./max(.12,1.+ng.z),part==0u);
 
-    // The shared materials use fragment derivatives. Evaluate in uniform
-    // control flow, with a bounded chart position in lanes that miss the object.
-    var s = {{EVALUATE}}(plane-vec3f(0,.045,0),ng,{{PRESET}}(),pitch_m);
+    // Both material calls run outside non-uniform control flow. Shadow
+    // rays read the same chart from the bake and need no pixel derivatives.
+    var s = {{EVALUATE}}(study_chart_point(uv,part),STUDY_CHART_N,{{PRESET}}(),pitch_m*chart_scale);
     let rig = study_rig(u32(clamp({{RIG}}()+.5,0.,3.)));
-    if !specimen {
+    var horizons = vec2f(-1);
+    if specimen {
+        s.normal = normalize(basis*s.normal);
+        s.tangent = normalize(basis*s.tangent);
+        let h0 = study_height(uv,part);
+        for (var j=0u; j<2u; j++) {
+            if op_luma(rig.lights[j].flux)>0. {
+                horizons[j] = study_relief_horizon(uv,basis,part,rig.lights[j].axis,h0);
+            }
+        }
+    } else {
         if floor_t>=4. { return vec4f({{DISPLAY}}(vec3f(.18)),1); }
+        part = 3u;
         s = micro_surface_default(vec3f(.18),ng);
         s.roughness = .8;
     }
-    let radiance = study_shade(s,p,ng,-ray,rig,!specimen,specimen && ear);
+    let radiance = study_shade(s,p,ng,-ray,rig,part,horizons);
     // Fade the grey floor into the sweep before reaching the camera horizon.
     let sweep = select(smoothstep(.65,1.8,t),0.,specimen);
     return vec4f({{DISPLAY}}(mix(radiance,vec3f(.18),sweep)),1);
