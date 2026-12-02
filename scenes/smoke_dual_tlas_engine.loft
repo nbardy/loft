@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+use stdlib::engines::dual_tlas_engine::{build_dual_tlas,cinema_tlas_pass,realtime_tlas_pass}
+
+# The sibling shader supplies one ground patch and two transforms of a shared
+# two-patch prototype. The fourth top-level slot is empty.
+# Cinema accumulates up to 32 additional samples per pixel on each frame.
+param batch_size: f = 2 in 0..32
+param guide_plane: f = 0 in 0..7
+fn samples()->f { batch_size }
+fn plane()->f { guide_plane }
+
+schedule Main {
+  orbit(at: [0,0.55,0]@World,radius: 4.2m,height: 1.7m,period: 18s,fov: 42deg)
+  build_dual_tlas(4,1,2,"smoke_dual_tlas_engine.wgsl")
+
+  # Exercise both consumers of the built buffers. The last pass is presented.
+  realtime_tlas_pass(4,"smoke_dual_tlas_engine.wgsl")
+  cinema_tlas_pass(262144,"smoke_dual_tlas_engine.wgsl",samples,plane)
+}

@@ -1,0 +1,107 @@
+# SPDX-License-Identifier: Apache-2.0
+use stdlib::post::display::{agx_display}
+
+struct DualPatchRow { p0:v4,p1:v4,p2:v4,p3:v4,n0:v4,n1:v4,n2:v4,n3:v4 }
+struct DualNodeRow { lo:v3,link:u,hi:v3,id:u }
+struct DualKeyRow { key:u,id:u }
+struct DualWord { value:u }
+struct DualFilmRow { value:v4 }
+struct DualCameraRow { eye:v4,vp0:v4,vp1:v4,vp2:v4,vp3:v4,size:v4 }
+
+target DualRasterColor: rgba16f view
+target DualRasterDepth: depth32f view
+
+# Static world in metres. Supply slots and leaf_slots as positive power-of-two
+# literals. slots counts world quads, instances, and padding together.
+# Each prototype owns leaf_slots local patches. Pad with dual_empty_patch().
+# Geometry WGSL defines dual_patch_at(slot), dual_leaf_at(prototype, slot)
+# and DUAL_MORTON_MIN / DUAL_MORTON_MAX (vec3f, positive span on every axis).
+# A zero prototype count supports patch-only scenes. The tree builds once per load.
+pub schedule build_dual_tlas(slots, prototypes, leaf_slots, geometry) {
+  table(DualPatches,row: DualPatchRow,capacity: slots + prototypes * leaf_slots)
+  table(DualNodes,row: DualNodeRow,capacity: 2 * (slots + prototypes * leaf_slots))
+  table(TlasKeys,row: DualKeyRow,capacity: 2 * slots)
+  table(TlasBins,row: DualWord,capacity: 16384)
+  table(TlasReady,row: DualWord,capacity: 1)
+
+  pass populate_dual_scene reads [FrameUniform,TlasReady] writes [DualPatches,DualNodes] {
+    dispatch("dual_tlas_build.wgsl","populate",(slots+prototypes*leaf_slots+63)/64,
+      scene: "dual_tlas_scene.wgsl",geometry: geometry,patch_access: "read_write",node_access: "read_write",
+      slots: slots,leaf_slots: leaf_slots)
+  }
+  pass build_dual_prototypes reads [FrameUniform,TlasReady] writes [DualPatches,DualNodes] {
+    dispatch("dual_tlas_build.wgsl","build_prototypes",prototypes+1,
+      scene: "dual_tlas_scene.wgsl",geometry: geometry,patch_access: "read_write",node_access: "read_write",
+      slots: slots,leaf_slots: leaf_slots)
+  }
+  pass dual_centroids reads [FrameUniform,TlasReady] writes [DualPatches,TlasKeys,DualNodes] {
+    dispatch("dual_tlas_build.wgsl","centroids",(slots+63)/64,
+      scene: "dual_tlas_scene.wgsl",geometry: geometry,patch_access: "read_write",node_access: "read_write",
+      slots: slots,leaf_slots: leaf_slots)
+  }
+  pass dual_radix_sort reads [FrameUniform] writes [TlasReady,TlasKeys,TlasBins] {
+    dispatch("../render/tlas_blas.wgsl","sort_morton",1)
+  }
+  pass dual_subtrees reads [FrameUniform,TlasReady] writes [DualPatches,TlasKeys,DualNodes] {
+    dispatch("dual_tlas_build.wgsl","subtrees",(slots+255)/256,
+      scene: "dual_tlas_scene.wgsl",geometry: geometry,patch_access: "read_write",node_access: "read_write",
+      slots: slots,leaf_slots: leaf_slots)
+  }
+  pass dual_grove reads [FrameUniform,TlasReady] writes [DualNodes] {
+    dispatch("dual_tlas_build.wgsl","grove",1,
+      scene: "dual_tlas_scene.wgsl",geometry: geometry,patch_access: "read_write",node_access: "read_write",
+      slots: slots,leaf_slots: leaf_slots)
+  }
+  pass publish_dual_tlas reads [FrameUniform] writes [TlasReady] {
+    dispatch("../render/tlas_blas.wgsl","publish",1)
+  }
+}
+
+fn dual_batch()->f { 2 }
+fn dual_beauty()->f { 0 }
+
+# Both modes call dual_material(hit: DualHit, view: vec3f) -> DualSurface.
+# Return linear diffuse albedo in [0,1] and finite linear HDR emission.
+# Hit normals are face-forward world-space vectors. View points toward the
+# previous vertex (the eye at the first hit). Keep the material time-invariant.
+# pixels is the maximum width * height (8294400 for UHD).
+# plane() selects beauty (0), low/high half-float bytes for RGB/albedo/normal
+# (1..6), or the low/high sample-count bytes in R/G (7). Display is linear RGB.
+# Use a lossless 8-bit sRGB capture for the byte planes. Combine each byte pair
+# into a binary16 channel and decode it to linear float RGB for OIDN.
+pub schedule cinema_tlas_pass(pixels, material, batch = dual_batch, plane = dual_beauty, film = agx_display) {
+  table(DualExposure,row: DualFilmRow,capacity: pixels)
+  table(DualAlbedo,row: DualFilmRow,capacity: pixels)
+  table(DualNormal,row: DualFilmRow,capacity: pixels)
+  table(DualCamera,row: DualCameraRow,capacity: 1)
+  pass dual_path_sample reads [FrameUniform,DualPatches,DualNodes] writes [DualExposure,DualAlbedo,DualNormal,DualCamera] {
+    dispatch("dual_tlas_cinema.wgsl","expose",Pixels,batch: batch, material: material,
+      scene: "dual_tlas_scene.wgsl",patch_access: "read",node_access: "read",
+      rays: "dual_tlas_rays.wgsl",light: "dual_tlas_light.wgsl",sobol: "sobol.wgsl",camera_state: "film_state.wgsl")
+  }
+  pass dual_remember_camera reads [FrameUniform] writes [DualCamera] {
+    dispatch("dual_tlas_cinema.wgsl","remember",1,batch: batch,material: material,
+      scene: "dual_tlas_scene.wgsl",patch_access: "read",node_access: "read",
+      rays: "dual_tlas_rays.wgsl",light: "dual_tlas_light.wgsl",sobol: "sobol.wgsl",camera_state: "film_state.wgsl")
+  }
+  pass dual_film_readout reads [FrameUniform,DualExposure,DualAlbedo,DualNormal] writes [Swapchain] {
+    draw("dual_tlas_readout.wgsl","dual_screen","readout",vertices: 3,cull: none,
+      light: "dual_tlas_light.wgsl",plane: plane,film: film)
+  }
+}
+
+# slots matches build_dual_tlas. Rasterize the direct patches and project one
+# conservative screen rectangle per instance. Only those rectangles ray-query
+# the prototype for coverage, material attributes and exact depth.
+pub schedule realtime_tlas_pass(slots, material, film = agx_display) {
+  pass dual_raster reads [FrameUniform,DualPatches,DualNodes] writes [DualRasterColor,DualRasterDepth] {
+    draw("dual_tlas_realtime.wgsl","raster_vertex","raster_surface",vertices: 6*slots,cull: none,
+      scene: "dual_tlas_scene.wgsl",patch_access: "read",node_access: "read",
+      rays: "dual_tlas_rays.wgsl",light: "dual_tlas_light.wgsl",material: material,film: film)
+  }
+  pass dual_realtime_resolve reads [FrameUniform,DualRasterColor,DualRasterDepth] writes [Swapchain] {
+    draw("dual_tlas_realtime.wgsl","dual_screen","resolve",vertices: 3,cull: none,
+      scene: "dual_tlas_scene.wgsl",patch_access: "read",node_access: "read",
+      rays: "dual_tlas_rays.wgsl",light: "dual_tlas_light.wgsl",material: material,film: film)
+  }
+}
