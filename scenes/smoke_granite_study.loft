@@ -1,0 +1,10 @@
+use stdlib::textures::granite_study::{granite_studio}
+
+# Coastal, chiselled Aji, split Sierra, flamed/honed.
+param specimen: f = 0.0 in 0.0..3.0
+param width_mm: f = 480.0 in 96.0..1800.0
+fn finish() -> f { specimen }
+# The coastal flake rises outside the original hand-lens studio slab.
+# At 96 mm the 42 mm bracket moves rays at most 10.5 mm into 12 mm overscan.
+fn view_window() -> v2 { [width_mm,max(42.0,0.1875*width_mm)] }
+schedule Main { granite_studio(finish,view_window) }

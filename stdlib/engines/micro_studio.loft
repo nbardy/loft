@@ -4,30 +4,32 @@ use stdlib::materials::micro_surface::{MicroSurface}
 target StudioRelief: rgba16f 1536x1536
 target StudioHorizon: rgba16f 1536x1536
 target StudioTransport: rgba16f 1536x1536
+fn studio_window() -> v2 { [96.0,18.0] }
 fn studio_treatment() -> f { 0.8 }
 
 # evaluate(p_m, n, control(), pixel_pitch_m) -> MicroSurface. +Z faces the eye.
-# The 120 mm chart brackets heights (-18,+18) mm; the central 96 mm is pictured.
+# window() supplies [visible width, maximum absolute relief] in physical mm.
+# The bake spans 1.25 widths. Keep the view-ray excursion inside its overscan.
 # A Loft evaluator can be passed alone. A raw WGSL companion is relative to its
 # caller. The material family owns it. The studio owns every target and light.
-pub schedule micro_studio(evaluate,control = studio_treatment,library = "") {
+pub schedule micro_studio(evaluate,control = studio_treatment,library = "",window = studio_window) {
   pass bake_relief reads [FrameUniform] writes [StudioRelief] {
     draw("micro_studio.wgsl","screen","relief",vertices: 3,cull: none,
-      evaluate: evaluate,control: control,library: library,
+      evaluate: evaluate,control: control,window: window,library: library,
       lattice_src: "../noise/value3.wgsl",grad: "../noise/grad_deriv.wgsl",spectra: "../noise/ridged_spectra.wgsl",
       filter: "../textures/micro_filter.wgsl",atoms: "../textures/micro_atoms.wgsl",
       dfg: "../materials/dfg_lut.wgsl",pbr: "../materials/openpbr.wgsl",surface: "../materials/micro_surface.wgsl")
   }
   pass bake_horizons reads [FrameUniform,StudioRelief] writes [StudioHorizon,StudioTransport] {
     draw("micro_studio.wgsl","screen","horizons",vertices: 3,cull: none,
-      evaluate: evaluate,control: control,library: library,
+      evaluate: evaluate,control: control,window: window,library: library,
       lattice_src: "../noise/value3.wgsl",grad: "../noise/grad_deriv.wgsl",spectra: "../noise/ridged_spectra.wgsl",
       filter: "../textures/micro_filter.wgsl",atoms: "../textures/micro_atoms.wgsl",
       dfg: "../materials/dfg_lut.wgsl",pbr: "../materials/openpbr.wgsl",surface: "../materials/micro_surface.wgsl")
   }
   pass photograph reads [FrameUniform,StudioRelief,StudioHorizon,StudioTransport,DfgLut] writes [Swapchain] {
     draw("micro_studio.wgsl","screen","photograph",vertices: 3,cull: none,
-      evaluate: evaluate,control: control,library: library,
+      evaluate: evaluate,control: control,window: window,library: library,
       lattice_src: "../noise/value3.wgsl",grad: "../noise/grad_deriv.wgsl",spectra: "../noise/ridged_spectra.wgsl",
       filter: "../textures/micro_filter.wgsl",atoms: "../textures/micro_atoms.wgsl",
       dfg: "../materials/dfg_lut.wgsl",pbr: "../materials/openpbr.wgsl",surface: "../materials/micro_surface.wgsl")
