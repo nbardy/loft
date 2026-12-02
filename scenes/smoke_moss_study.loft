@@ -1,0 +1,10 @@
+use stdlib::textures::moss_study::{moss_sample}
+use stdlib::engines::micro_studio::{micro_studio}
+
+param specimen: f = 0.0 in 0.0..3.0
+param width_mm: f = 480.0 in 96.0..1800.0
+fn finish() -> f { specimen }
+fn view_window() -> v2 { [width_mm,max(32.0,0.1875*width_mm)] }
+schedule Main {
+  micro_studio(moss_sample,finish,"../stdlib/textures/moss_study.wgsl",view_window)
+}

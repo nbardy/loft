@@ -1,0 +1,8 @@
+use stdlib::textures::moss_study::{moss_sample}
+use stdlib::engines::lighting_study::{lighting_study}
+
+param specimen: f = 0.0 in 0.0..3.0
+fn finish() -> f { specimen }
+schedule Main {
+  lighting_study(moss_sample,finish,"../stdlib/textures/moss_study.wgsl")
+}
