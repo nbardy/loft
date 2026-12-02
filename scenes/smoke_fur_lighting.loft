@@ -1,0 +1,23 @@
+use stdlib::engines::lighting_study::{lighting_study}
+use stdlib::materials::micro_surface::{MicroSurface}
+use stdlib::textures::fur_study::{fur_sample}
+
+param specimen: f = 3.0 in 0.0..3.0
+param sss_gain: f = 1.0 in 0.0..1.0
+param coat_gain: f = 1.0 in 0.0..1.0
+param anisotropy_gain: f = 1.0 in 0.0..1.0
+fn finish() -> f { specimen }
+fn gains(s: MicroSurface,scatter: f,wet: f,aniso: f) -> MicroSurface =
+  wgsl(s: MicroSurface,scatter: f,wet: f,aniso: f) -> MicroSurface {
+    var fur = s;
+    fur.sss_weight *= scatter;
+    fur.coat *= wet;
+    fur.anisotropy *= aniso;
+    return fur;
+  }
+fn sample_fur(p: v3,n: v3,choice: f,fp: f) -> MicroSurface {
+  gains(fur_sample(p,n,choice,fp),sss_gain,coat_gain,anisotropy_gain)
+}
+schedule Main {
+  lighting_study(sample_fur,finish,"../stdlib/textures/fur_study.wgsl")
+}

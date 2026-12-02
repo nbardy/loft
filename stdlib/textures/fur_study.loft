@@ -1,0 +1,13 @@
+use stdlib::materials::micro_surface::{MicroSurface}
+
+# Local metres, +Y towards the crown and +Z out. The fibre chart is continuous
+# down the face of a lock. fp is the physical width of a shading sample.
+pub fn fur_sample(p: v3,n: v3,choice: f,fp: f) -> MicroSurface =
+  wgsl(p: v3,n: v3,choice: f,fp: f) -> MicroSurface {
+    return fur_surface(p,n,fp,u32(clamp(choice+0.5,0.,3.)));
+  }
+
+pub fn matted_shaggy_pelt(p: v3,n: v3,fp: f) -> MicroSurface { fur_sample(p,n,0.0,fp) }
+pub fn soft_undercoat_tuft(p: v3,n: v3,fp: f) -> MicroSurface { fur_sample(p,n,1.0,fp) }
+pub fn wet_mud_tipped_locks(p: v3,n: v3,fp: f) -> MicroSurface { fur_sample(p,n,2.0,fp) }
+pub fn sun_bleached_backlit_mane(p: v3,n: v3,fp: f) -> MicroSurface { fur_sample(p,n,3.0,fp) }

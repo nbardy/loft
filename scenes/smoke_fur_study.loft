@@ -1,0 +1,10 @@
+use stdlib::engines::micro_studio::{micro_studio}
+use stdlib::textures::fur_study::{fur_sample}
+
+param specimen: f = 0.0 in 0.0..3.0
+param width_mm: f = 480.0 in 96.0..1800.0
+fn finish() -> f { specimen }
+fn view_window() -> v2 { [width_mm,18.0] }
+schedule Main {
+  micro_studio(fur_sample,finish,"../stdlib/textures/fur_study.wgsl",view_window)
+}
