@@ -1,0 +1,10 @@
+use stdlib::engines::lighting_study::{lighting_study}
+use stdlib::textures::micro_materials::{nephrite_imperial_jade}
+
+# --live light_rig=0 canopy, 1 marsh, 2 film studio, 3 rake.
+param polish: f = 0.9 in 0.0..1.0
+fn jade_polish() -> f { polish }
+
+schedule Main {
+  lighting_study(nephrite_imperial_jade,jade_polish,"../stdlib/textures/micro_materials.wgsl")
+}

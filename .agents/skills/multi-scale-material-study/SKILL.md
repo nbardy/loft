@@ -1,0 +1,114 @@
+---
+name: multi-scale-material-study
+description: >-
+  Run Loft 4×3 ingredient and lighting studies for Forest, Heron, and Hairy,
+  Leafy, or Pixar Golems. Use for material or finish comparisons across physical
+  scales, native-crop review, and 3D verification under calibrated scene light.
+---
+
+# Multi-scale material study
+
+Start with the feature and finish decision the showcase needs. Name one focal cue,
+the reference crop and its scale, the light that should reveal it, and the quiet
+areas around it. Define the form in clay before adding surface detail. Read the
+[Texture Craft Guide](../../../docs/TEXTURE_CRAFT_GUIDE.md) and pair with
+`visual-art-direction` and [SDF Character Craft](../sdf-character-craft/SKILL.md)
+for composition and character forms.
+
+## 4×3 flat-slab matrix
+
+Use four distinct rows (four material recipes, finish settings, or light
+treatments on one locked material). Write a prediction for each row. Compare
+every row in all three columns with the same calibrated
+[`micro_studio`](../../../stdlib/engines/micro_studio.loft) relief,
+horizon, transport and photograph passes. Approve a material only after
+inspecting all three widths.
+
+| Column | Physical subject width | What must read |
+| --- | ---: | --- |
+| Macro | 96 mm | Grain boundaries, cleavage, cut fibres, coat edges, relief shadows |
+| Prop / Character Mid | 480 mm | Fracture planes, feather groups, locks, drape or sculpted bevels |
+| Scene / Boulder Distance | 1800 mm | Large masses, quiet areas and coherent highlights |
+
+Keep the chart origin, seed, evaluator, aspect ratio, camera, exposure and
+sampling policy fixed across cells. Change only the row variable and physical
+framing. Pass position, height and pixel footprint in metres to
+`evaluate(p_m, n, treatment, fp_m) -> MicroSurface`. Keep feature wavelengths
+fixed in world units. At 1200 pixels across, the predicted pitches are
+0.080, 0.400 and 1.500 mm/pixel.
+
+The stock studio shows 96 mm from a 120 mm bake. For wider cells, use a
+study-local copy of the same harness. Set visible width and bake span together
+(visible widths 96 / 480 / 1800 mm, bake spans 120 / 600 / 2250 mm with the
+stock 80% crop). Keep `ST_TEXEL = ST_SPAN / bake_resolution` and update all
+matching target sizes and texel mappings if you change bake resolution. Keep
+the relief and horizon probe distances in mm. Check the actual height bounds
+and texture apron against the longest probe plus parallax; enlarge padding
+where needed without changing visible width. Record both mm/texel and mm/pixel.
+Resizing a 96 mm render leaves the physical study at 96 mm.
+
+## Three spatial-frequency budgets
+
+| Band | Author and measure |
+| --- | --- |
+| Meso-structure, 30–250 mm | Require **≥65%** of band-limited linear luminance contrast energy at **both** 480 and 1800 mm. Build fracture planes, plumage layers, fur locks, cloth folds, Pixar bevels or moss cushions into the form and relief. |
+| Surface fabric, 1–8 mm | Harmonize weathered albedo. Budget **Δ ≤ 0.15–0.22** in linear reflectance over this band for outdoor and character materials. Use the tight end for quiet areas. Carry detail through relief, normal cleavage, anisotropic specular and sheen in the target material. |
+| Micro-roughness, <1 mm | Filter using the physical pixel footprint. Attenuate resolved slopes and fold rejected analytic slope variance σ² into perceptual OpenPBR GGX roughness `min(1, (r⁴ + σ²)^(1/4))` once. Compare light elevation with the relief horizon for self-shadowing. Require **<1.5%** shift in integrated linear specular energy at 4× minification. |
+
+On an interior crop, remove DC and window the edges. Integrate squared linear
+luminance over the 30–250 mm wavelength band and divide by energy over all
+resolved non-DC bands. Keep the crop rule, exposure and masks fixed. Compare
+the specular-only linear result at native pitch with a four-times-coarser
+render of the same physical area, weighting pixels by covered area. Record
+`abs(E_coarse - E_native) / E_native`. Use a measurable specular signal for
+this test. Inspect roughness against the predicted folded value, compare coat
+on/off at fixed base roughness, and bracket SSS weight and radius against
+geometric thickness with a zero-SSS control. Use diagnostic channels in
+study-local outputs, before display encoding.
+
+## Iterate on CPU, then inspect native crops
+
+Run **4–7 visual refinement rounds** using the CPU SwiftShader Vulkan adapter
+through `agent-build --sim`. Select the software ICD and confirm the adapter
+in the log. Open the matrix and examine full-size, grayscale and 25% views
+each round. Save the case, physical pitch, overrides, diagnostic results and
+one concrete visual correction per round. Subtract dense detail before adding
+another layer. Complete the band-energy, roughness, coat and SSS diagnostics
+before queuing **one final native Metal capture batch** with
+`agent-build --gpu-share` (50% GPU, equivalent to `--gpu-util 50`). Keep
+exclusive GPU slots free.
+
+Reject the study if any native crop shows one of these failures:
+
+1. **Voronoi rubber dots.** Rounded islands repeat across a smooth host without a physical fracture, fold or exposed layer.
+2. **Smooth wax gaps.** Quiet material loses its fabric under grazing light or reads as melted filler between marks.
+3. **Uniform comb hatching.** Fibres, feather barbs, knit or tool marks run in equally spaced lines with identical ends.
+4. **Spot-coloured noise.** Pigment becomes isolated flecks rather than tracking the grain, wear or surviving layer.
+5. **Salt-and-pepper distance static.** Fine detail sparkles or breaks up the form at 480 or 1800 mm.
+6. **Flat SSS.** The thin edge looks painted. It shows no increase in transmission as thickness falls under a rear light, or still glows with SSS disabled.
+7. **Uninspected renders.** Open every final image and its native crops. Compare with an unresized reference crop and log its pixel rectangle.
+
+## Verify the finalist in 3D
+
+Follow every flat matrix with
+[`lighting_study`](../../../stdlib/engines/lighting_study.loft).
+Keep the evaluator, physical feature sizes and winning finish. Check curved
+highlight travel and anisotropy on the sphere, normal and coat separation
+across the beveled ridge, and thickness-dependent transmission in the wedge.
+The 3D specimen keeps an analytic silhouette and reads relief through its
+material normals. Use the flat pass for relief displacement and micro-horizons.
+The 18% grey floor exposes exposure drift and gives a contact-shadow reference.
+Use the target showcase's exact key, fill, rim, bounce and exposure. Start with
+the matching stock rig and match scene values in the study-local rig definition
+when the target differs.
+
+| `light_rig` | Rig | Inspect |
+| --- | --- | --- |
+| 0 | Rainforest Overcast + Warm Lantern Bounce | Zenith skybreak, warm 2400 K lower-left bounce and damp canopy-floor separation |
+| 1 | Golden-Hour Marsh Rim | 12° sun on Heron feather rims, hair silhouettes and the thin backlit wedge |
+| 2 | Pixar / Film 3-Point Character Studio | 40° azimuth / 35° elevation soft key, 1:3 cool fill and overhead/back rim |
+| 3 | Harsh Grazing Raking Inspector | 14° key across relief, roughness transitions, coat boundaries and anisotropy |
+
+Use the [jade smoke scene](../../../scenes/smoke_lighting_study.loft) as a wiring
+example. Bundle the matrix, native crops, the winning 3D view, the measured
+diagnostics and the selected settings in the handoff.
