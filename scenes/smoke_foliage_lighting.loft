@@ -1,0 +1,21 @@
+use stdlib::engines::lighting_study::{lighting_study}
+use stdlib::materials::micro_surface::{MicroSurface}
+use stdlib::textures::foliage_study::{foliage_sample}
+
+param specimen: f = 2.0 in 0.0..3.0
+param sss_gain: f = 1.0 in 0.0..1.0
+param coat_gain: f = 1.0 in 0.0..1.0
+fn finish() -> f { specimen }
+fn control(s: MicroSurface,scatter: f,coat: f) -> MicroSurface =
+  wgsl(s: MicroSurface,scatter: f,coat: f) -> MicroSurface {
+    var leaf = s;
+    leaf.sss_weight *= scatter;
+    leaf.coat *= coat;
+    return leaf;
+  }
+fn sample_leaf(p: v3,n: v3,choice: f,fp: f) -> MicroSurface {
+  control(foliage_sample(p,n,choice,fp),sss_gain,coat_gain)
+}
+schedule Main {
+  lighting_study(sample_leaf,finish,"../stdlib/textures/foliage_study.wgsl")
+}
