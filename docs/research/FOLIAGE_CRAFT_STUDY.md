@@ -6,7 +6,35 @@ The fern and dry litter use three overlapping frond layers. The evergreen couple
 
 For comparison, I inspected 360 × 300 native crops from Oregon State University’s photographs. Upper-left pixel coordinates were (113,50) for the fern’s rib and toothed tip, (58,50) for the salal’s connecting veins, and (120,50) for sorrel’s petiole and distal notch. The photographs have no scale bar. [Sword fern](https://landscapeplants.oregonstate.edu/sites/landscapeplants.oregonstate.edu/files/plantimage/pomu28.jpg) · [Salal](https://landscapeplants.oregonstate.edu/sites/landscapeplants.oregonstate.edu/files/plantimage/gash66.jpg) · [Redwood sorrel](https://landscapeplants.oregonstate.edu/sites/landscapeplants.oregonstate.edu/files/plantimage/oxor22.jpg)
 
-## Native Metal measurements
+## V2 study design
+
+The focal cue is a dark vein crossing a blade lit from behind. Run the same evaluator in both stock rc20 studios. In the overcast rig, look for the convexity of the pinnae and highlights on water beads. In the marsh rim, examine the front of the wedge for unbroken veins across bright tissue. In the rake, follow the shadow from the upper blade onto the lower one. Keep the 96, 480 and 1800 mm chart origins and the order of the four specimens fixed.
+
+For the repetition check, use the same central 90% square, linear Rec.709 luminance, Hann-weighted mean removal and separable Hann window as the band-power measurement. Test every 3 × 3 local maximum in the 30–250 mm band of the **unsmoothed 2D power spectrum**. Compare with the median at all azimuths within ±max(0.9 bin, 7.5% of the peak radius), excluding DC and a 2.1-bin disc around the peak and its conjugate. Report the maximum. On the archived v1 lossless photographs, the 480 / 1800 mm ratios were 12.43 / 99.93× for fern, 10.77 / 51.11× for broadleaf, 9.67 / 51.13× for sorrel and 21.39 / 68.97× for russet.
+
+## Round-five 1200² checkpoint
+
+These numbers and the five checkpoint WebPs come from the same Apple M4 revision in `study_foliage_v2/evidence/r5/`. Fern and sorrel still exceed at least one gate. Broadleaf and russet pass the two FFT widths, the meso budget, all three specular comparisons and the slope target.
+
+| Finish | Meso power, 480 / 1800 mm (%) | FFT peak, 480 / 1800 mm (× median) | Specular drift, 96 / 480 / 1800 mm (%) | RMS slope / v1 | Backlit lamina / vein / double lamina |
+|---|---:|---:|---:|---:|---:|
+| Fern | 56.87 / 67.76 | 6.94 / 12.55 | 3.819 / 2.514 / 0.174 | 2.98× | 0.13264 / 0.03103 / 0.02084 |
+| Broadleaf | 83.69 / 86.85 | 9.31 / 11.45 | 0.118 / 0.201 / 1.472 | 3.10× | 0.10147 / 0.01994 / 0.02989 |
+| Sorrel | 72.53 / 77.74 | 11.26 / 12.02 | 0.167 / 1.132 / 2.544 | 2.98× | 0.15709 / 0.04224 / 0.05422 |
+| Russet | 81.42 / 78.69 | 9.52 / 10.65 | 0.115 / 0.749 / 0.595 | 2.67× | 0.06345 / 0.01657 / 0.01036 |
+
+The transmission checkpoint averages positive transmitted-light samples on the rig 1 wedge front. All four controls with SSS disabled returned zero over the entire image. Normal slope is RMS `length(n.xy)/n.z` at 480 mm and 1200², measured on the actual material normals. The reflection channel isolates the studio's base and coat response before display encoding.
+
+### Native refinement observations
+
+1. Neighbor-cell placement broke the rows of whole fronds. The first 600² Metal proof still showed long comb shadows and grooves in the exposed backing. At 480 mm the fern had only 27.85% meso power.
+2. Attaching density to the plant's site kept a thinning stand from cutting off a blade midway. Moving relief into pinna camber and varying absorption across crowns brought the broadleaf and sorrel above 81% meso power at 480 mm. Their normal slopes were still below twice the baseline.
+3. Taller attached veins reached 2.79–2.96× baseline slope contrast on the fresh finishes. Round crown highlights and parallel sorrel folds remained conspicuous in the distance plate. The isolated marsh sun already distinguished all three tissue classes and gave zero transmission with scattering disabled.
+4. Connected growth patches replaced the round crowns. Sorrel gained a fan of veins radiating from each petiole. Grazing light picked out the folds, but the unfiltered 1800 mm fern reflection drifted 3.05%.
+5. Integrating the exponential vein profile over the tap and carrying its rejected slope variance into GGX brought that fern drift to 0.17%. The dew-bearing broadleaf and dry litter passed both FFT widths in the full 1200² photographs. The flat fern showed a crowded overlap at its centre.
+6. Lowering the lip between blades left more of the broadleaf face visible. The 600² fern reached 65.02 / 79.00% meso power, but its slope contrast fell to 2.35×. The dry margin also needed more relief.
+
+## V1 native Metal measurements
 
 The chart origin, exposure and lights stayed fixed. At 96, 480 and 1800 mm, the 1200² photograph samples 0.080, 0.400 and 1.500 mm/pixel. The 1536² relief bake spans 1.25 times the width, giving 0.078125, 0.390625 and 1.464844 mm/texel. The sampled overscan heights ran from −12.18 to +16.65 mm inside the ±24 mm ray bracket.
 
@@ -21,7 +49,7 @@ For band power, decode the lossless photograph to linear Rec.709 luminance and t
 
 In a separate linear-albedo probe, the 1st–99th percentile spans of the 1–8 mm band at 96 mm were 0.201, 0.060, 0.109 and 0.201 in row order. The widest corresponding span at 480 mm was 0.130. These intervals describe typical fabric contrast. Individual silhouettes and torn margins exceed them.
 
-## Backlight and coat
+## V1 backlight and coat
 
 Rig 0 uses the rainforest skybreak and warm low bounce. Rig 1 sends a 12° rear sun through a wedge tapering from 18.8 to 3 mm. The table isolates transmitted linear luminance on its front face. Both masks span the central 24 mm horizontally. Their heights are 65–73 mm and 32–40 mm, corresponding to 4.2–5.8 mm and 10.8–12.4 mm of geometric thickness. The stock shader calculates the exit path along the light direction. The radii below are calibrated to this enlarged inspection wedge.
 
@@ -34,7 +62,7 @@ Rig 0 uses the rainforest skybreak and warm low bounce. Rig 1 sends a 12° rear 
 
 All four transmitted-only images were zero everywhere with SSS disabled. Half, nominal and double radii gave sorrel thin-region means of 0.04821, 0.08019 and 0.10473. The corresponding thick-region means were 0.01593, 0.04349 and 0.07476. The nominal radius keeps the bright rim distinct while the veins hold their color. Removing coat at fixed base roughness changed the evergreen’s overcast sphere highlight. Both russet coat settings yielded identical pixels, with sampled perceptual roughness 0.730–0.776.
 
-## Six refinement rounds
+## V1 refinement rounds
 
 Each round used checked Loft scenes, warm sheets on Apple M4 Metal and serialized 90-second GPU bursts. I reviewed all twelve 1200² photographs at 25%, in grayscale and in unresized [495,705) × [495,705) crops.
 
@@ -45,4 +73,4 @@ Each round used checked Loft scenes, warm sheets on Apple M4 Metal and serialize
 5. Narrowing the absorption-tint range restored thin-edge transmission on all four finishes. Fern and russet still had macro fabric spans of 0.246 and 0.230.
 6. Deeper frond pigments reduced both spans to 0.201. The evergreen retains its overlapping lips at character width, while sorrel merges into the palest, quietest field at scene width.
 
-The two smoke scenes expose the same specimen order, 0–3. The flat scene takes `width_mm`. The 3D scene takes `light_rig`, `sss_gain` and `coat_gain`. The output’s `evidence/r6/` directory contains the final lossless sheets, render graphs and measurement JSON.
+The two smoke scenes expose the same specimen order, 0–3. The flat scene takes `width_mm`. The 3D scene takes `light_rig`, `sss_gain` and `coat_gain`. The v1 output directory, `study_foliage_leaves/evidence/r6/`, holds its lossless sheets, render graphs and measurements.
