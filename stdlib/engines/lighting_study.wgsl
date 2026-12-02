@@ -157,7 +157,7 @@ fn study_transmit(s: MicroSurface, b: OpenPbrBsdf, p: vec3f, n: vec3f, w: vec3f)
     // Beer-Lambert relative to survival at one material diffusion length.
     let tint = clamp(s.sss_color,vec3f(.006),vec3f(.98));
     let sigma = -log(tint)/max(.01,s.sss_radius_mm);
-    return (cosine/OP_PI)*b.coat_pass*b.diffuse_scale*s.sss_weight
+    return (cosine/OP_PI)*b.sheen_pass*b.coat_pass*b.diffuse_scale*s.sss_weight
         *sqrt(tint)*exp(-sigma*(1000.*path));
 }
 

@@ -1,0 +1,10 @@
+use stdlib::engines::micro_studio::{micro_studio}
+use stdlib::textures::pixar_stylized_study::{pixar_stylized_sample}
+
+param specimen: f = 0.0 in 0.0..3.0
+param width_mm: f = 480.0 in 96.0..1800.0
+fn finish() -> f { specimen }
+fn window() -> v2 { [width_mm,18.0] }
+schedule Main {
+  micro_studio(pixar_stylized_sample,finish,"../stdlib/textures/pixar_stylized_study.wgsl",window)
+}
