@@ -15,8 +15,10 @@
 
 const ST_SPAN = 120.;  // millimetres, central 96 mm visible
 const ST_TEXEL = ST_SPAN/1536.;
-const ST_BOTTOM = -18.;
-const ST_TOP = 18.;
+fn studio_half_depth() -> f32 {
+    let window={{WINDOW}}();
+    return window.y*(96./window.x);
+}
 const ST_EYE = vec3f(.18,-.25,1.);
 const ST_KEY = vec3f(-.56,.34,.755);
 const ST_RIM = vec3f(.50,-.84,.21);
@@ -27,7 +29,14 @@ const ST_RIM_RGB = vec3f(.73,.78,.81);
     return vec4f(array(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[i],0,1);
 }
 fn studio_at(mm: vec2f, pitch_mm: f32) -> MicroSurface {
-    return {{EVALUATE}}(vec3f(mm*.001,0),vec3f(0,0,1),{{CONTROL}}(),.001*pitch_mm);
+    // The ray, horizon and transport passes work in the original studio units.
+    // A similarity transform preserves every slope. Convert physical lengths
+    // back together so parallax and diffusion stay registered to the pigment.
+    let zoom = {{WINDOW}}().x/96.;
+    var s = {{EVALUATE}}(vec3f(mm*(.001*zoom),0),vec3f(0,0,1),{{CONTROL}}(),(.001*zoom)*pitch_mm);
+    s.height_m /= zoom;
+    s.sss_radius_mm /= zoom;
+    return s;
 }
 fn studio_uv(mm: vec2f) -> vec2f { return .5+mm*vec2f(1,-1)/ST_SPAN; }
 fn studio_read(tex: texture_2d<f32>, mm: vec2f) -> vec4f {
@@ -43,7 +52,7 @@ fn studio_read(tex: texture_2d<f32>, mm: vec2f) -> vec4f {
     let h=1000.*s.height_m;
     // Geometric thickness to the common rear slab plane, kept distinct from
     // the material's mean free path. ZW are height slopes in the slab frame.
-    return vec4f(h,max(.01,h-ST_BOTTOM),dpdx(h)/ST_TEXEL,-dpdy(h)/ST_TEXEL);
+    return vec4f(h,max(.01,h+studio_half_depth()),dpdx(h)/ST_TEXEL,-dpdy(h)/ST_TEXEL);
 }
 fn studio_visibility(w: vec3f,horizon: vec4f) -> f32 {
     let horizontal=max(.0001,length(w.xy));
@@ -88,9 +97,10 @@ struct StudioShelter {
         max(0.,dot(n,ST_RIM))*studio_visibility(ST_RIM,slopes)));
 }
 fn studio_hit(base: vec2f) -> vec2f {
-    var hi=ST_TOP; var lo=hi;
+    let top=studio_half_depth();
+    var hi=top; var lo=hi;
     for(var i=1;i<=40;i++) {
-        lo=ST_TOP-f32(i)*(ST_TOP-ST_BOTTOM)/40.;
+        lo=top-f32(i)*(2.*top)/40.;
         if lo<=studio_read(StudioRelief,base+ST_EYE.xy*lo).x { break; }
         hi=lo;
     }

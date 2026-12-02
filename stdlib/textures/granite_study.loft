@@ -1,0 +1,27 @@
+use stdlib::materials::micro_surface::{MicroSurface}
+use stdlib::engines::micro_studio::{micro_studio}
+
+# Fragment-stage relief chart, local XY metres and +Z out. fp is the tap
+# footprint in metres. Each finish owns its treatment and its physical scale.
+pub fn weathered_coastal_granite(p: v3, n: v3, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, fp: f) -> MicroSurface { return weathered_coastal_granite(p,n,fp); }
+
+pub fn chiselled_aji_granite(p: v3, n: v3, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, fp: f) -> MicroSurface { return chiselled_aji_granite(p,n,fp); }
+
+pub fn split_sierra_granite(p: v3, n: v3, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, fp: f) -> MicroSurface { return split_sierra_granite(p,n,fp); }
+
+pub fn flamed_honed_granite(p: v3, n: v3, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, fp: f) -> MicroSurface { return flamed_honed_granite(p,n,fp); }
+
+fn granite_sample(p: v3, n: v3, choice: f, fp: f) -> MicroSurface {
+  if choice < 0.5 { weathered_coastal_granite(p,n,fp) }
+  else if choice < 1.5 { chiselled_aji_granite(p,n,fp) }
+  else if choice < 2.5 { split_sierra_granite(p,n,fp) }
+  else { flamed_honed_granite(p,n,fp) }
+}
+
+pub schedule granite_studio(selector,window) {
+  micro_studio(granite_sample,selector,"granite_study.wgsl",window)
+}
