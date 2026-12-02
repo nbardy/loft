@@ -2,6 +2,30 @@
 
 At 96 mm, individual guard hairs cross a darker lock and fork near its end. At 480 mm, the lock joins a group with a common direction of fall. At 1800 mm, shadowed partings carry the shape. The reference is Roy Wood’s muskox shoulder, crop [715,895) × [42,222) in the 900 × 637 original. Pale fibres cross shorter dark ones at uneven angles. [NPS photograph](https://www.nps.gov/bela/learn/nature/images/Muskox2_1.jpg) · [NPS description of the two coats](https://www.nps.gov/bela/learn/nature/muskox.htm)
 
+## V2 native measurements
+
+The selected pelt uses a shifted shoulder part, a deep root bed and up to two independently tapered locks per search cell. The clay fractures in surface coordinates after deposition. Guard carriers, packet envelopes and mineral grit use analytic slopes. A matched 96 mm crop showed that screen-quad strand normals had introduced a diamond pattern in wet highlights.
+
+| Finish | 30–250 mm power at 480 / 1800 mm | Maximum raw FFT spike at 480 / 1800 mm |
+| --- | ---: | ---: |
+| Matted pelt | 65.12% / 70.71% | 10.29× / 11.25× |
+| Soft undercoat | 66.47% / 71.33% | 11.23× / 11.78× |
+| Wet mud-tipped locks | 67.72% / 68.12% | 9.52× / 10.76× |
+| Bleached mane | 77.33% / 75.64% | 9.03× / 11.87× |
+
+These Apple M4 Metal measurements use the selected 1200² shoulder-position trial for the pelt and the sixth-round photographs for the other three recipes. The geometry, material settings, seed and light match the branch for those three recipes. The 5%-inset, mean-subtracted Hann window uses unsmoothed single-bin peaks and excludes the window skirt from each background median.
+
+| Finish | Round 6 meso height at 480 mm, v1 → v2 RMS | Round 6 integrated specular drift, 96 / 480 / 1800 mm |
+| --- | ---: | ---: |
+| Matted pelt | 1.40 → 3.04 mm | 0.002% / 0.046% / 0.004% |
+| Soft undercoat | 1.04 → 2.88 mm | 0.002% / 0.003% / 0.017% |
+| Wet mud-tipped locks | 1.14 → 2.77 mm | 0.025% / 0.151% / 0.005% |
+| Bleached mane | 1.22 → 2.72 mm | 0.005% / 0.095% / 0.004% |
+
+Height was read back on the 640² chart and integrated over 30–250 mm. For specular drift, compare the 1200² and 300² area means of linear base-plus-coat reflection over the same window.
+
+Under the marsh sun, wedge fibres at or below 0.8 mm transmit 3.19× the root luminance for undercoat and 3.30× for mane. Zero-SSS readbacks are zero. The first six complete rounds and the native shoulder-position trials are in the external study’s evidence directory. The final branch-source capture and optical readback are queued.
+
 ## Final measurements on Apple M4 Metal
 
 | Finish | 30–250 mm power at 480 mm | At 1800 mm | 1–8 mm albedo span | 4× specular drift (%) at 96 / 480 / 1800 mm |
