@@ -1,0 +1,10 @@
+use stdlib::textures::cloth_steel_study::{cloth_steel_sample,cloth_steel_response}
+use stdlib::engines::micro_studio::{micro_studio}
+
+param specimen: f = 0.0 in 0.0..3.0
+param width_mm: f = 480.0 in 96.0..1800.0
+fn view_window() -> v2 { [width_mm,32.0] }
+fn finish() -> f { specimen }
+schedule Main {
+  micro_studio(cloth_steel_sample,finish,"../stdlib/textures/cloth_steel_study.wgsl",view_window,cloth_steel_response)
+}

@@ -12,7 +12,7 @@ fn studio_optics(s: MicroSurface, treatment: f) -> OpenPbrParams { micro_to_open
 
 # evaluate(p_m, n, preset(), pixel_pitch_m) -> MicroSurface.
 # Specimen-local metres, +Y up, chart +Z toward camera. library is caller-relative.
-# optics(surface, treatment) supplies the OpenPBR parameters, including coat film.
+# optics(surface, treatment) supplies specimen OpenPbrParams. The floor keeps its grey calibration.
 pub schedule lighting_study(evaluate, preset = lighting_default_preset, library = "", optics = studio_optics) {
   pass light_specimen reads [FrameUniform,DfgLut] writes [Swapchain] {
     draw("lighting_study.wgsl","screen","photograph",vertices: 3,cull: none,

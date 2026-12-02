@@ -15,7 +15,7 @@ fn studio_optics(s: MicroSurface, treatment: f) -> OpenPbrParams { micro_to_open
 # The bake spans 1.25 widths. Keep the view-ray excursion inside its overscan.
 # A Loft evaluator can be passed alone. A raw WGSL companion is relative to its
 # caller. The material family owns it. The studio owns every target and light.
-# optics(surface, treatment) supplies the OpenPBR parameters, including coat film.
+# optics(surface, treatment) supplies OpenPbrParams when a finish needs coat film or sheen.
 pub schedule micro_studio(evaluate,control = studio_treatment,library = "",window = studio_window,optics = studio_optics) {
   pass bake_relief reads [FrameUniform] writes [StudioRelief] {
     draw("micro_studio.wgsl","screen","relief",vertices: 3,cull: none,
