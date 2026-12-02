@@ -10,19 +10,22 @@ fn cedar_fluted_bark_displacement(angle_rad:f32,height_m:f32,radius_m:f32,seed:u
     let fold=.5+.5*cos(5.*a+1.3*sin(2.*a)+.42*sin(h*.7+a));
     let buttress=r*exp(-h/max(.08,1.75*r))*(.12+.86*fold*fold*fold);
 
-    // Two incisions part and meet along a plate. Their shared phase also
-    // shapes the four ridge octaves, keeping the deepest cut in the valley.
+    // Two incisions part and meet along a plate. Most of its shoulder is
+    // weathered wood: a wrapped, elongated four-octave field breaks the ribs
+    // into asymmetric faces, while the shared seam keeps the incisions open.
     let bands=clamp(round(28.*r),7.,18.);
     let phase=bands*a+1.6*sin(3.*a+.28*h)+4.8*drift;
     let fork=smoothstep(.39,.74,grain3(domain*1.37+3.7));
     let seam=min(abs(sin(.5*phase)),abs(sin(.5*phase-1.14*fork)));
     let furrow=1.-smoothstep(.10,.58,seam);
-    let fine=grain3(domain*2.07+.6);
-    let plate=.75*seam+.15*abs(sin(phase+2.4*fine))+
-        .071*abs(sin(2.*phase+3.5*fine))+.029*abs(sin(4.*phase+5.*fine));
-    let scale=min(1.,r/.29)*(.60+.40*exp(-h/12.));
-    let incision=mix(.018,.030,fine);
-    return vec2f(buttress+scale*(.103*(plate-.46)-incision*furrow),furrow);
+    let q=vec3f(.61*bands*ring,.94*h)+vec3f(.77,-1.29,.63)*drift+9.*rnd(seed+57u);
+    let wood=.56*grain3(q)+.27*grain3(2.03*q+2.7)+
+             .12*grain3(4.09*q-5.1)+.05*grain3(8.17*q+7.3);
+    let plate=clamp(.038*(seam-.46)+.119*(wood-.5),-.055,.055);
+    let girth=min(1.,r/.29);
+    let scale=girth*(.60+.40*exp(-h/12.));
+    let incision=girth*mix(.018,.030,grain3(domain*2.07+.6));
+    return vec2f(buttress+scale*plate-incision*furrow,furrow);
 }
 
 fn deciduous_bark_relief(angle_rad:f32,height_m:f32,radius_m:f32,seed:u32)->vec2f {

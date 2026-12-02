@@ -111,7 +111,7 @@ fn box_map(tile:u32,p:vec3f,n:vec3f,v:vec3f,fp:f32)->MaterialMap {
 // A cut through granite exposes a volume. Sample the broken mineral grains in
 // metres on the actual hit point, even if the interpolated normal faces the sky.
 fn cleft_granite(p:vec3f,fp:f32)->MaterialMap {
-    let q=p/.0063;
+    let q=p/.0047;
     let cell=vec3i(floor(q));let f=fract(q);
     var nearest=4.;var second=4.;var mineral=.5;var facet=vec3f(0);
     for(var z=-1;z<=1;z++){for(var y=-1;y<=1;y++){for(var x=-1;x<=1;x++){
@@ -127,7 +127,7 @@ fn cleft_granite(p:vec3f,fp:f32)->MaterialMap {
     let joint=1.-smoothstep(.01,.13,second-nearest);
     let crystal=mix(vec3f(.102,.116,.120),vec3f(.237,.241,.226),mineral);
     let pigment=crystal*(1.-.53*mica)*(1.-.17*joint);
-    return MaterialMap(mix(vec3f(.157,.167,.164),pigment,weight),weight*.28*facet,.18,.90);
+    return MaterialMap(mix(vec3f(.157,.167,.164),pigment,.42*weight),weight*.12*facet,.18,.90);
 }
 // At a silhouette a resolved microfacet can turn away from the viewer.
 // Keep it on the visible side of the tangent plane; flipping the entire
@@ -218,11 +218,12 @@ fn shade_material(id:u32,m:u32,p:vec3f,n0:vec3f,uv:vec2f,v:vec3f,fp:f32)->Surfac
         let ridge=smoothstep(.42,.80,.65*strip+.35*f.sky);
         let silver=vec3f(.28,.216,.157)*(.66+.44*f.sky);
         col=mix(col*(.69+.31*f.sky),silver,.67*ridge);
-        if sculpted && m!=HEART {
+        if sculpted && m==CEDAR {
             let fissure=uv.y; // Barycentric cavity of the actual displaced vertices.
-            let outer=mix(col,vec3f(.235,.196,.159)*(.72+.45*f.sky),.43*(1.-fissure));
+            let weathered=vec3f(.255,.194,.147)*(.61+.62*f.sky);
+            let outer=mix(col*vec3f(1.11,1.015,.94),weathered,(.19+.28*exposed)*(1.-fissure));
             let cinnamon=mix(vec3f(.065,.030,.016),vec3f(.123,.061,.031),f.sky);
-            col=mix(outer,cinnamon,.76*fissure)*mix(1.,.79,fissure);
+            col=mix(outer,cinnamon,.44*fissure)*mix(1.,.91,fissure);
         }
         if m==HEART {col*=vec3f(1.31,.87,.68);}
         col=mix(col,vec3f(.028,.054,.010)*(.62+.70*strip),moss*.86);
