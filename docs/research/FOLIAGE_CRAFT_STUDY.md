@@ -10,6 +10,8 @@ For comparison, I inspected 360 × 300 native crops from Oregon State University
 
 The focal cue is a dark vein crossing a blade lit from behind. Run the same evaluator in both stock rc20 studios. In the overcast rig, look for the convexity of the pinnae and highlights on water beads. In the marsh rim, examine the front of the wedge for unbroken veins across bright tissue. In the rake, follow the shadow from the upper blade onto the lower one. Keep the 96, 480 and 1800 mm chart origins and the order of the four specimens fixed.
 
+The lamina model spans 0.18–0.32 mm. Vein cores span 0.95–1.65 mm, and the next overlapping blade adds optical thickness drawn from 0.63–1.36 mm. The raised rib and the absorbing vein share the same filtered profile. Nominal scattering weights for fern, broadleaf, sorrel and russet are 0.58, 0.54, 0.62 and 0.31. Their mean free paths are 0.71, 0.65, 0.59 and 0.68 mm. Both studios pass these values into rc20's thin-sheet transmission. The smear of a vein narrower than a pixel also contributes slope variance to the GGX base and coat.
+
 For the repetition check, use the same central 90% square, linear Rec.709 luminance, Hann-weighted mean removal and separable Hann window as the band-power measurement. Test every 3 × 3 local maximum in the 30–250 mm band of the **unsmoothed 2D power spectrum**. Compare with the median at all azimuths within ±max(0.9 bin, 7.5% of the peak radius), excluding DC and a 2.1-bin disc around the peak and its conjugate. Report the maximum. On the archived v1 lossless photographs, the 480 / 1800 mm ratios were 12.43 / 99.93× for fern, 10.77 / 51.11× for broadleaf, 9.67 / 51.13× for sorrel and 21.39 / 68.97× for russet.
 
 ## Round-five 1200² checkpoint
@@ -33,6 +35,7 @@ The transmission checkpoint averages positive transmitted-light samples on the r
 4. Connected growth patches replaced the round crowns. Sorrel gained a fan of veins radiating from each petiole. Grazing light picked out the folds, but the unfiltered 1800 mm fern reflection drifted 3.05%.
 5. Integrating the exponential vein profile over the tap and carrying its rejected slope variance into GGX brought that fern drift to 0.17%. The dew-bearing broadleaf and dry litter passed both FFT widths in the full 1200² photographs. The flat fern showed a crowded overlap at its centre.
 6. Lowering the lip between blades left more of the broadleaf face visible. The 600² fern reached 65.02 / 79.00% meso power, but its slope contrast fell to 2.35×. The dry margin also needed more relief.
+7. A taller camber, direct tangent-plane projection of the height gradient and a softer fern cuticle produced 75.20 / 75.39% meso power in the 1200² fern photographs. Their peak ratios were 12.74 / 12.83×. Specular drift at 96 / 480 / 1800 mm was 1.079 / 1.746 / 0.448%. The 480 mm reflection and both periodicity checks still miss their thresholds. The quarter-scale fern field and native close-up are archived with this revision. The round-five WebPs have a separate shader snapshot.
 
 ## V1 native Metal measurements
 
