@@ -1,0 +1,31 @@
+use stdlib::materials::micro_surface::{MicroSurface}
+use stdlib::materials::openpbr::{OpenPbrParams}
+
+# Local XY metres. Warp runs roughly along +Y. Supply the pixel footprint in metres.
+pub fn slubbed_marsh_linen(p: v3,n: v3,fp: f) -> MicroSurface =
+  wgsl(p: v3,n: v3,fp: f) -> MicroSurface { return cs_linen(p,n,fp); }
+pub fn embroidered_indigo_silk(p: v3,n: v3,fp: f) -> MicroSurface =
+  wgsl(p: v3,n: v3,fp: f) -> MicroSurface { return cs_silk(p,n,fp); }
+pub fn oiled_hide_straps(p: v3,n: v3,fp: f) -> MicroSurface =
+  wgsl(p: v3,n: v3,fp: f) -> MicroSurface { return cs_hide(p,n,fp); }
+pub fn forged_crescent_scythe(p: v3,n: v3,fp: f) -> MicroSurface =
+  wgsl(p: v3,n: v3,fp: f) -> MicroSurface { return cs_steel(p,n,fp); }
+
+pub fn cloth_steel_sample(p: v3,n: v3,choice: f,fp: f) -> MicroSurface {
+  if choice < 0.5 { slubbed_marsh_linen(p,n,fp) }
+  else if choice < 1.5 { embroidered_indigo_silk(p,n,fp) }
+  else if choice < 2.5 { oiled_hide_straps(p,n,fp) }
+  else { forged_crescent_scythe(p,n,fp) }
+}
+
+pub fn cloth_steel_response(s: MicroSurface,choice: f) -> OpenPbrParams =
+  wgsl(s: MicroSurface,choice: f) -> OpenPbrParams {
+    var p = micro_to_openpbr(s);
+    if choice < 0.5 {
+        p.sheen_ltc = true;
+        p.sheen_weight = 0.26;
+        p.sheen_color = vec3f(.92,.83,.67);
+        p.sheen_roughness = .59;
+    }
+    return p;
+  }

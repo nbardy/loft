@@ -137,7 +137,7 @@ fn studio_radiance(base: vec2f, pitch: f32, strata: f32) -> vec3f {
     let n=normalize(s.normal+max(0.,.10-dot(s.normal,view))*view);
     let basis=openpbr_frame(n,s.tangent);
     let wo=transpose(basis)*view;
-    let p=micro_to_openpbr(s);
+    let p={{RESPONSE}}(s);
     let b=openpbr_prepare(p,wo,DfgLut);
     let ambient=OP_PI*eval_eon_diffuse(wo,vec3f(0,0,1),s.base_color,p.diffuse_roughness);
     let key_local=transpose(basis)*ST_KEY;
@@ -186,7 +186,14 @@ fn studio_radiance(base: vec2f, pitch: f32, strata: f32) -> vec3f {
             }
         }
     }
-    return radiance+reflection/20.+s.emission;
+    var sheen=vec3f(0);
+    if p.sheen_weight>0. {
+        // Use the same irradiance and relief visibility as the diffuse studio lights.
+        sheen=OP_PI*(vec3f(.29,.32,.37)*tr.x*eval_sheen(b,vec3f(0,0,1))+
+            .78*ST_KEY_RGB*max(0.,key_local.z)*studio_visibility(ST_KEY,horizon)*eval_sheen(b,key_local)+
+            .48*ST_RIM_RGB*max(0.,rim_local.z)*studio_visibility(ST_RIM,horizon)*eval_sheen(b,rim_local));
+    }
+    return b.sheen_pass*(radiance+reflection/20.)+sheen+s.emission;
 }
 @fragment fn photograph(@builtin(position) px: vec4f) -> @location(0) vec4f {
     let size=vec2f(frame.size.xy); let pitch=96./min(size.x,size.y);

@@ -1,5 +1,5 @@
 use stdlib::materials::dfg_lut::{DfgLut}
-use stdlib::materials::micro_surface::{MicroSurface}
+use stdlib::materials::micro_surface::{MicroSurface,micro_to_openpbr}
 use stdlib::post::display::{agx_display}
 
 # 0 canopy, 1 marsh, 2 film studio, 3 rake. Fractional values round to the nearest rig.
@@ -9,10 +9,11 @@ fn lighting_default_preset() -> f { 0.8 }
 
 # evaluate(p_m, n, preset(), pixel_pitch_m) -> MicroSurface.
 # Specimen-local metres, +Y up, chart +Z toward camera. library is caller-relative.
-pub schedule lighting_study(evaluate, preset = lighting_default_preset, library = "") {
+# response(surface) supplies specimen OpenPbrParams. The floor keeps its grey calibration.
+pub schedule lighting_study(evaluate, preset = lighting_default_preset, library = "",response = micro_to_openpbr) {
   pass light_specimen reads [FrameUniform,DfgLut] writes [Swapchain] {
     draw("lighting_study.wgsl","screen","photograph",vertices: 3,cull: none,
-      evaluate: evaluate,preset: preset,library: library,rig: lighting_rig,display: agx_display,
+      evaluate: evaluate,preset: preset,library: library,response: response,rig: lighting_rig,display: agx_display,
       lattice_src: "../noise/value3.wgsl",grad: "../noise/grad_deriv.wgsl",spectra: "../noise/ridged_spectra.wgsl",
       filter: "../textures/micro_filter.wgsl",atoms: "../textures/micro_atoms.wgsl",
       dfg: "../materials/dfg_lut.wgsl",pbr: "../materials/openpbr.wgsl",surface: "../materials/micro_surface.wgsl")

@@ -1,0 +1,30 @@
+use stdlib::textures::cloth_steel_study::{cloth_steel_sample,cloth_steel_response}
+use stdlib::engines::lighting_study::{lighting_study}
+use stdlib::materials::micro_surface::{MicroSurface}
+use stdlib::materials::openpbr::{OpenPbrParams}
+
+param specimen: f = 0.0 in 0.0..3.0
+fn finish() -> f { specimen }
+fn optics(s: MicroSurface) -> OpenPbrParams { cloth_steel_response(s,specimen) }
+
+# Register the long seam and the crescent across the sphere and front ridge.
+# Position, normal and thread tangent use the same rigid placement.
+fn turn(v: v3,a: f) -> v3 =
+  wgsl(v: v3,a: f) -> v3 { return vec3f(cos(a)*v.x-sin(a)*v.y,sin(a)*v.x+cos(a)*v.y,v.z); }
+fn to_fixture(s: MicroSurface,a: f) -> MicroSurface =
+  wgsl(s: MicroSurface,a: f) -> MicroSurface {
+    let r=mat2x2f(cos(a),sin(a),-sin(a),cos(a));
+    var result=s;
+    result.normal=vec3f(r*s.normal.xy,s.normal.z);
+    result.tangent=vec3f(r*s.tangent.xy,s.tangent.z);
+    return result;
+  }
+fn placed(p: v3,n: v3,choice: f,fp: f) -> MicroSurface {
+  let angle = if choice > 2.5 { 1.42 } else { 0.55 }
+  let offset = if choice > 2.5 { 0.010 } else { 0.0 }
+  let q = turn(p-[0.005,-0.016,0.045],angle)-[offset,0.0,0.0]
+  to_fixture(cloth_steel_sample(q,turn(n,angle),choice,fp),-angle)
+}
+schedule Main {
+  lighting_study(placed,finish,"../stdlib/textures/cloth_steel_study.wgsl",optics)
+}

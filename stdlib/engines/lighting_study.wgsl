@@ -168,7 +168,9 @@ fn study_shade(s: MicroSurface, p: vec3f, ng: vec3f, v: vec3f, rig: StudyRig, fl
     let n = normalize(s.normal+max(0.,.08-dot(s.normal,v))*v);
     let basis = openpbr_frame(n,s.tangent);
     let wo = transpose(basis)*v;
-    let b = openpbr_prepare(micro_to_openpbr(s),wo,DfgLut);
+    var params = micro_to_openpbr(s);
+    if !floor { params = {{RESPONSE}}(s); }
+    let b = openpbr_prepare(params,wo,DfgLut);
     let o = p+4.*STUDY_EPS*ng;
     var result = s.emission;
 
