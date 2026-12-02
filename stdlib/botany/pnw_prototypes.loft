@@ -1,0 +1,64 @@
+# Pacific Northwest prototype geometry for instancing and bottom-level BVHs.
+# Samples are in local metres, +Y up, woody shoots growing generally toward +Z.
+# LeafPoint holds position p and unit normal n. Transform both when instancing.
+# Include noise/value3.wgsl and botany/{cambered_leaves,forest_litter,pnw_prototypes}.wgsl
+# once in the pass. Bind these functions as typed callbacks, as in smoke_pnw_prototypes.
+# Use UV in [0,1] and the documented index ranges. Foliage quads are two-sided.
+
+use stdlib::botany::cambered_leaves::{LeafPoint}
+
+# Sword-fern centreline, t in [0,1] from rhizome to tip. Any u32 seed is valid.
+pub fn pnw_fern_spine(seed:u,t:f)->v3 =
+  wgsl(seed:u,t:f)->v3 { return pnw_fern_spine(seed,t); }
+# Rachis tube. uv.x wraps the circumference and uv.y follows the spine.
+# Sample three sides and eight length bands for 24 quads.
+pub fn pnw_fern_rachis(seed:u,uv:v2)->LeafPoint =
+  wgsl(seed:u,uv:v2)->LeafPoint { return pnw_fern_rachis(seed,uv); }
+# Pinna k=0..35, alternating sides. uv.x crosses the blade, uv.y follows its midrib.
+# Sample two width bands and at least six length bands. Eighth-length stations
+# capture the peaks and troughs of the four serration cycles.
+pub fn pnw_fern_pinna(seed:u,k:u,uv:v2)->LeafPoint =
+  wgsl(seed:u,k:u,uv:v2)->LeafPoint { return pnw_fern_pinna(seed,k,uv); }
+
+# Alder/maple shoot: 12 laterals of 40 quads. Each starts with four twig quads,
+# then four blades of nine quads each, row-major in their 3-by-3 UV chart.
+# Slots 480..503 form the main stem (three sides by eight length bands).
+pub fn pnw_alder_shoot(seed:u,slot:u,uv:v2)->LeafPoint =
+  wgsl(seed:u,slot:u,uv:v2)->LeafPoint { return pnw_alder_shoot(seed,slot,uv); }
+
+# Cedar: 20 laterals of 22 quads. Each starts with two twig quads, then ten
+# staggered scale pairs. Slots 440..463 form the main stem (three by eight).
+# The folded scale quads use the (0,0) to (1,1) diagonal.
+pub fn pnw_cedar_bough(seed:u,k:u,uv:v2)->LeafPoint =
+  wgsl(seed:u,k:u,uv:v2)->LeafPoint { return pnw_cedar_bough(seed,k,uv); }
+
+# A family is a variation key mixed into the seed. Each colony has 16..29
+# shoots, with 6..22 mm stems. Each shoot contributes nine quads (three stem
+# sides, six leaves). Use corner UVs for the leaves.
+pub fn pnw_moss_quad_count(family:u,seed:u)->u =
+  wgsl(family:u,seed:u)->u { return pnw_moss_quad_count(family,seed); }
+pub fn pnw_moss_colony(family:u,seed:u,k:u,uv:v2)->LeafPoint =
+  wgsl(family:u,seed:u,k:u,uv:v2)->LeafPoint { return pnw_moss_colony(family,seed,k,uv); }
+
+pub const PNW_TWIG: u = 0
+pub const PNW_NEEDLE: u = 1
+pub const PNW_SORREL: u = 2
+pub const PNW_SHED_CEDAR: u = 3
+pub const PNW_BARK_RIBBON: u = 4
+# Counts in kind order: 6, 6, 255, 200, 12. Unknown kinds have zero quads.
+pub fn pnw_litter_quad_count(kind:u)->u =
+  wgsl(kind:u)->u { return pnw_litter_quad_count(kind); }
+# Use corner UVs. Sorrel has five petioles, each bearing three notched leaflets.
+# The bark ribbon extends along +Z and curls toward +Y. An unknown kind returns
+# a zero position and normal, so use the count to select valid indices first.
+pub fn pnw_litter_element(kind:u,seed:u,k:u,uv:v2)->LeafPoint =
+  wgsl(kind:u,seed:u,k:u,uv:v2)->LeafPoint { return pnw_litter_element(kind,seed,k,uv); }
+
+# Bounds of the tessellated triangles, padded by 20 micrometres per side.
+# Build leaves from quad corners and reduce pairs with pnw_blas_union.
+# The caller owns the node layout, links, and primitive IDs.
+pub struct PnwBounds { lo:v3,hi:v3 }
+pub fn pnw_quad_bounds(a:v3,b:v3,c:v3,d:v3)->PnwBounds =
+  wgsl(a:v3,b:v3,c:v3,d:v3)->PnwBounds { return pnw_quad_bounds(a,b,c,d); }
+pub fn pnw_blas_union(a:PnwBounds,b:PnwBounds)->PnwBounds =
+  wgsl(a:PnwBounds,b:PnwBounds)->PnwBounds { return pnw_blas_union(a,b); }

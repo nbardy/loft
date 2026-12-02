@@ -1,0 +1,28 @@
+# Samples the five local-metre prototype families and reduces a pair of bounds.
+use stdlib::botany::pnw_prototypes::{pnw_fern_spine, pnw_fern_rachis, pnw_fern_pinna, pnw_alder_shoot, pnw_cedar_bough}
+use stdlib::botany::pnw_prototypes::{pnw_moss_quad_count, pnw_moss_colony, pnw_litter_quad_count, pnw_litter_element}
+use stdlib::botany::pnw_prototypes::{pnw_quad_bounds, pnw_blas_union}
+
+struct SampleRow { p:v4,n:v4 }
+
+schedule Main {
+  table(PrototypeSamples,row: SampleRow,capacity: 13)
+  pass sample_prototypes reads [FrameUniform] writes [PrototypeSamples] {
+    dispatch("smoke_pnw_prototypes.wgsl","sample_prototypes",1,
+      noise: "../stdlib/noise/value3.wgsl",
+      leaves: "../stdlib/botany/cambered_leaves.wgsl",
+      litter: "../stdlib/botany/forest_litter.wgsl",
+      prototypes: "../stdlib/botany/pnw_prototypes.wgsl",
+      fern_spine: pnw_fern_spine,
+      fern_rachis: pnw_fern_rachis,
+      fern_pinna: pnw_fern_pinna,
+      alder_shoot: pnw_alder_shoot,
+      cedar_bough: pnw_cedar_bough,
+      moss_count: pnw_moss_quad_count,
+      moss_colony: pnw_moss_colony,
+      litter_count: pnw_litter_quad_count,
+      litter_element: pnw_litter_element,
+      quad_bounds: pnw_quad_bounds,
+      blas_union: pnw_blas_union)
+  }
+}
