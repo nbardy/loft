@@ -1,0 +1,8 @@
+use stdlib::engines::lighting_study::{lighting_study}
+use stdlib::textures::pixar_stylized_study::{pixar_stylized_sample}
+
+param specimen: f = 0.0 in 0.0..3.0
+fn finish() -> f { specimen }
+schedule Main {
+  lighting_study(pixar_stylized_sample,finish,"../stdlib/textures/pixar_stylized_study.wgsl")
+}

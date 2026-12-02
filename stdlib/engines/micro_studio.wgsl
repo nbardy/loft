@@ -186,7 +186,16 @@ fn studio_radiance(base: vec2f, pitch: f32, strata: f32) -> vec3f {
             }
         }
     }
-    return radiance+reflection/20.+s.emission;
+    var layered=radiance+reflection/20.;
+    if p.sheen_weight>0. {
+        // The sky term uses the integrated directional albedo of the fibre layer.
+        // Direct sources use its directional BRDF and the same relief horizons as GGX.
+        let fuzz=(1.-b.sheen_pass)*vec3f(.29,.32,.37)*tr.x+
+            OP_PI*(.78*ST_KEY_RGB*max(0.,key_local.z)*studio_visibility(ST_KEY,horizon)*eval_sheen(b,key_local)+
+                   .48*ST_RIM_RGB*max(0.,rim_local.z)*studio_visibility(ST_RIM,horizon)*eval_sheen(b,rim_local));
+        layered=b.sheen_pass*layered+fuzz;
+    }
+    return layered+s.emission;
 }
 @fragment fn photograph(@builtin(position) px: vec4f) -> @location(0) vec4f {
     let size=vec2f(frame.size.xy); let pitch=96./min(size.x,size.y);

@@ -1,0 +1,21 @@
+use stdlib::materials::micro_surface::{MicroSurface}
+
+# Fragment evaluators on the local metre chart. Supply the physical tap footprint.
+pub fn hand_sculpted_clay_stone(p: v3, n: v3, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, fp: f) -> MicroSurface { return hand_sculpted_clay_stone(p,n,fp); }
+
+pub fn gouache_glazed_ceramic_wood(p: v3, n: v3, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, fp: f) -> MicroSurface { return gouache_glazed_ceramic_wood(p,n,fp); }
+
+pub fn stylized_plush_felt_moss(p: v3, n: v3, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, fp: f) -> MicroSurface { return stylized_plush_felt_moss(p,n,fp); }
+
+pub fn warm_wax_rune_gem(p: v3, n: v3, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, fp: f) -> MicroSurface { return warm_wax_rune_gem(p,n,fp); }
+
+pub fn pixar_stylized_sample(p: v3, n: v3, specimen: f, fp: f) -> MicroSurface {
+  if specimen < 0.5 { hand_sculpted_clay_stone(p,n,fp) }
+  else if specimen < 1.5 { gouache_glazed_ceramic_wood(p,n,fp) }
+  else if specimen < 2.5 { stylized_plush_felt_moss(p,n,fp) }
+  else { warm_wax_rune_gem(p,n,fp) }
+}
