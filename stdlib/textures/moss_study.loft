@@ -1,0 +1,20 @@
+use stdlib::materials::micro_surface::{MicroSurface}
+
+# Evaluators take object-local metres. The first two finishes share a cushion
+# history, so wet and exposed areas can be compared at identical coordinates.
+pub fn plush_feather_moss(p: v3, n: v3, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, fp: f) -> MicroSurface { return moss_material(p,n,fp,0u); }
+
+pub fn dry_ochre_crown_moss(p: v3, n: v3, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, fp: f) -> MicroSurface { return moss_material(p,n,fp,1u); }
+
+pub fn crustose_stone_lichen(p: v3, n: v3, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, fp: f) -> MicroSurface { return moss_material(p,n,fp,2u); }
+
+pub fn wet_forest_humus_litter(p: v3, n: v3, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, fp: f) -> MicroSurface { return moss_material(p,n,fp,3u); }
+
+pub fn moss_sample(p: v3, n: v3, specimen: f, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, specimen: f, fp: f) -> MicroSurface {
+    return moss_material(p,n,fp,u32(clamp(specimen+0.5,0.,3.)));
+  }
