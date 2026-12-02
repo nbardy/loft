@@ -1,0 +1,7 @@
+use stdlib::textures::bark_wood_study::{bark_wood_studio}
+
+param specimen: f = 0.0 in 0.0..3.0
+param width_mm: f = 480.0 in 96.0..1800.0
+fn finish() -> f { specimen }
+fn view_window() -> v2 { [width_mm,max(32.0,0.1875*width_mm)] }
+schedule Main { bark_wood_studio(finish,view_window) }

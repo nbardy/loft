@@ -1,0 +1,8 @@
+use stdlib::textures::bark_wood_study::{bark_wood_sample}
+use stdlib::engines::lighting_study::{lighting_study}
+
+param specimen: f = 0.0 in 0.0..3.0
+fn finish() -> f { specimen }
+schedule Main {
+  lighting_study(bark_wood_sample,finish,"../stdlib/textures/bark_wood_study.wgsl")
+}

@@ -1,0 +1,26 @@
+use stdlib::materials::micro_surface::{MicroSurface}
+use stdlib::engines::micro_studio::{micro_studio}
+
+# Local metres, +Y along the stem, +Z out of the front face.
+pub fn old_growth_cedar_bark(p: v3, n: v3, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, fp: f) -> MicroSurface { return wood_finish(0u,p,n,fp); }
+
+pub fn knotted_burl_heartwood(p: v3, n: v3, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, fp: f) -> MicroSurface { return wood_finish(1u,p,n,fp); }
+
+pub fn burnished_ash_staff(p: v3, n: v3, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, fp: f) -> MicroSurface { return wood_finish(2u,p,n,fp); }
+
+pub fn weathered_split_timber(p: v3, n: v3, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, fp: f) -> MicroSurface { return wood_finish(3u,p,n,fp); }
+
+pub fn bark_wood_sample(p: v3, n: v3, specimen: f, fp: f) -> MicroSurface {
+  if specimen < 0.5 { old_growth_cedar_bark(p,n,fp) }
+  else if specimen < 1.5 { knotted_burl_heartwood(p,n,fp) }
+  else if specimen < 2.5 { burnished_ash_staff(p,n,fp) }
+  else { weathered_split_timber(p,n,fp) }
+}
+
+pub schedule bark_wood_studio(selector,window) {
+  micro_studio(bark_wood_sample,selector,"bark_wood_study.wgsl",window)
+}
