@@ -10,15 +10,20 @@ Read [the one-shot hero recipe](docs/LOFT_QUICKSTART.md) first, then [the stdlib
 
 | Need | Where to start under `stdlib/` |
 | --- | --- |
-| Rock, cedar, volcanic glass | Start with the [six-line material studio and seven specimens](docs/TEXTURE_CRAFT_GUIDE.md#photograph-a-material-in-six-lines). Bake the same evaluator for 3D with `textures/micro_atlas_baker`. |
+| Rock, bark, fabric, metal | Start with `materials/pbr_pack` for mipmapped PBR, Toksvig roughness and Heitz–Neyret untiling. Use `tools/fetch_cc0_packs.py` and `tools/import_{pbr_pack,mtlx,blend,shader,shadergraph,fal_patina}.py` for CC0, image maps, MaterialX, Blender, GLSL/SPIR-V/Shadertoy, Unity ShaderGraph and fal.ai. |
+| Procedural stone, cedar, volcanic glass | Start with the [six-line material studio and seven specimens](docs/TEXTURE_CRAFT_GUIDE.md#photograph-a-material-in-six-lines). Bake the same evaluator for 3D with `textures/micro_atlas_baker`. |
 | Sculpted mass | `field/field.loft` bakes a live 128³ `VolField` in the studio. Shade tricubic normals, curvature, cavity and thickness with `vol_draw_custom_v2`. |
-| Curves, fabric, hair | Upload Bézier `MeshSweeps` and two-sided `MeshSheets` from `mesh/mesh.loft`, or Bishop-frame `VolHairLocks` from `field/field.loft`. |
+| Curves, fabric, hair | Upload Bézier `MeshSweeps` and two-sided `MeshSheets` from `mesh/mesh.loft`, or Bishop-frame `VolHairLocks` from `field/field.loft`. Shade with extended `openpbr` and `materials/{hair_marschner,glint_ggx,woven_cloth}`. |
 | Bounce and local emitters | `lighting/gtao_gi.loft` applies 3×3 bilateral GTAO and bent-normal GI. `lighting/local_lights.loft` adds shadowed point lanterns, capsule lightbars and spots via `SceneLights`. |
 | Atmosphere and finish | In a custom schedule, replace the studio's bloom presentation with `studio_vol_fog` then `studio_lut_present` from `engines/studio_ray.loft` for heterogeneous fog, a clear pocket, a cinematic split-tone 3D LUT and FXAA. |
 | Leaves, ferns, moss | `materials/foliage.{loft,wgsl}` provides thin-walled bifacial `LeafSurface` shading with a proxy-shell normal, waxy cuticle, transmission and Jiménez multi-bounce AO. See the [Lantern Test](scenes/queue6_foliage_smoke.loft) for front/back lighting. |
 | Motion | `motion/{lie,bundle,dcm,dcm_walker,cosserat,skin,pipeline}.loft` covers rigid transforms, momentum, foot placement, flexible rods, skinning and composed motion. |
 
+Use `textures/bandlimit_lod` for footprint-filtered raymarched detail and foliage (`strength = 0.0` bypass). Choose AA for the pipeline. See [Bandlimiting and AA](docs/BANDLIMIT_AND_AA.md).
+
 ## Check and inspect
+
+Start from a canonical hero and check for deprecated look-alikes. See [Core Renders](docs/CORE_RENDERS.md).
 
 Run `target/lab/loft check scenes/hero/main.loft`, then `target/lab/loft-tools serve scenes/hero/main.loft --port 7742 --size 512x512`. Request a four-view beauty/clay plate and its grayscale thumbnail. The server encodes `.webp` at q=95 with `cwebp`.
 

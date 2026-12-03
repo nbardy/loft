@@ -44,6 +44,12 @@ Follow IQ's iterative rhythm: **block silhouette → turn on clean 3-point light
   - Put structural proportions (`nose_proj`, `lip_proj`, `jaw_w`, `eye_sep`, `brow_proj`, etc.) in `param` floats so you can iterate 10+ sculpt rounds in seconds via `POST /render` (`live` overrides) before baking final constants back into the `.loft` file.
   - If the bare untextured Clay sculpt looks blobby, pinched, or uncanny, **STOP and fix the geometry first.** Shaders never rescue bad forms.
 
+### Material and AA gates after clay
+
+- **Real PBR first.** Start rock, bark, cloth, and metal with `pbr_pack` using Poly Haven CC0, MaterialX, or fal.ai packs before authoring procedural noise. See [Core Renders and importers](../../../docs/CORE_RENDERS.md).
+- **Keep stone and organic skin free of blanket gloss.** For porous stone, use base `roughness` 0.72–0.92, EON `diffuse_roughness` ≈ 0.85, and local damp patches with `coat_rough >= 0.42`. Keep unfiltered sky reflections off faces.
+- **Bandlimit fine detail with `bandlimit_lod`.** Use 8× Halton TAA for realtime, edge-aware RGSS for SDF stills, and 2×2 SSAA for dense raster stills. Set `strength = 0.0` for exact filtering bypass and use `aa_none` for raw AA diagnostics. See [Bandlimiting and AA](../../../docs/BANDLIMIT_AND_AA.md).
+
 ---
 
 ## 4. Real-Time Sculpted Clump Hair (Not 1-Bit Spaghetti Ribbons)

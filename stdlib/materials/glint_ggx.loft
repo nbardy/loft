@@ -1,15 +1,19 @@
 # +Z surface normal, unit directions point away. UV and footprint are in
 # metres, and glint_log_density is log2(facets per square metre).
+# context GGX roughness, log2 facet density, facet roughness, and Fresnel F0
 pub struct GlintParams { roughness: f, glint_log_density: f, glint_roughness: f, f0: rgb }
 
+# context Baseline sparkle parameters for footprint-filtered GGX
 pub fn glint_defaults() -> GlintParams =
   wgsl() -> GlintParams { return glint_defaults(); }
 
+# context Evaluate glints with a square footprint in meters
 pub fn glint_eval(p: GlintParams, wo: v3, wi: v3, uv: v2, footprint_m: f) -> rgb =
   wgsl(p: GlintParams, wo: v3, wi: v3, uv: v2, footprint_m: f) -> rgb {
     return glint_eval(p,wo,wi,uv,footprint_m);
   }
 
+# context Evaluate GGX glints with directional UV derivatives in meters
 pub fn eval_glint_ggx(wo: v3, wi: v3, uv: v2, duv_dx: v2, duv_dy: v2,
                      roughness: f, glint_log_density: f, glint_roughness: f, f0: rgb) -> rgb =
   wgsl(wo: v3, wi: v3, uv: v2, duv_dx: v2, duv_dy: v2,
