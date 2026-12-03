@@ -1,0 +1,5 @@
+use stdlib::materials::pbr_pack::{pbr_pack_studio}
+
+schedule Smoke {
+  pbr_pack_studio(257)
+}

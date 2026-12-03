@@ -1,0 +1,80 @@
+use stdlib::materials::micro_surface::{MicroSurface,micro_to_openpbr}
+use stdlib::materials::openpbr::{OpenPbrParams}
+use stdlib::materials::dfg_lut::{DfgLut}
+use stdlib::post::display::{agx_display}
+
+pub struct PbrPackHeaderRow {
+  width: u, height: u, mip_count: u, untile_enable: u,
+  tile_size_mm: f, height_scale_mm: f, thickness_scale_mm: f, sss_weight: f,
+  sss_color: rgb, sss_radius_mm: f
+}
+pub struct PbrPackTexelRow { a: u, b: u, c: u, gaussian: u }
+
+pub schedule pbr_pack_tables(capacity) {
+  table(PbrPackHeaderTable, row: PbrPackHeaderRow, capacity: 1)
+  table(PbrPackTexels, row: PbrPackTexelRow, capacity: capacity)
+}
+
+pub param pack_window_mm: f = 96.0 in 1.0..100000.0
+pub param pack_height_mm: f = 12.0 in 0.0..10000.0
+pub param pack_untile: f = -1.0 in -1.0..1.0
+pub param pack_light_rig: f = 0.0 in 0.0..3.0
+fn pack_window() -> v2 { [pack_window_mm, max(0.01,pack_height_mm*0.5)] }
+fn pack_toggle() -> f { pack_untile }
+fn pack_rig() -> f { pack_light_rig }
+fn pack_optics(s: MicroSurface, control: f) -> OpenPbrParams { micro_to_openpbr(s) }
+
+target StudioRelief: rgba16f 1536x1536
+target StudioHorizon: rgba16f 1536x1536
+target StudioTransport: rgba16f 1536x1536
+target StudyRelief: rgba16f 768x1536
+
+# The stock WGSL is shared. Its schedule cannot extend the reads of its passes,
+# so declare the table reads here with the same render targets and entry points.
+pub schedule pbr_pack_studio(capacity) {
+  pbr_pack_tables(capacity)
+  pass bake_relief reads [FrameUniform,PbrPackHeaderTable,PbrPackTexels] writes [StudioRelief] {
+    draw("../engines/micro_studio.wgsl","screen","relief",vertices: 3,cull: none,
+      evaluate: "pbr_pack_chart",control: pack_toggle,window: pack_window,optics: pack_optics,library: "pbr_pack.wgsl",
+      lattice_src: "../noise/value3.wgsl",untile_src: "../noise/tile_untile.wgsl",
+      grad: "../noise/grad_deriv.wgsl",spectra: "../noise/ridged_spectra.wgsl",
+      filter: "../textures/micro_filter.wgsl",atoms: "../textures/micro_atoms.wgsl",
+      dfg: "dfg_lut.wgsl",pbr: "openpbr.wgsl",surface: "micro_surface.wgsl")
+  }
+  pass bake_horizons reads [FrameUniform,StudioRelief] writes [StudioHorizon,StudioTransport] {
+    draw("../engines/micro_studio.wgsl","screen","horizons",vertices: 3,cull: none,
+      evaluate: "pbr_pack_chart",control: pack_toggle,window: pack_window,optics: pack_optics,library: "pbr_pack.wgsl",
+      lattice_src: "../noise/value3.wgsl",untile_src: "../noise/tile_untile.wgsl",
+      grad: "../noise/grad_deriv.wgsl",spectra: "../noise/ridged_spectra.wgsl",
+      filter: "../textures/micro_filter.wgsl",atoms: "../textures/micro_atoms.wgsl",
+      dfg: "dfg_lut.wgsl",pbr: "openpbr.wgsl",surface: "micro_surface.wgsl")
+  }
+  pass photograph reads [FrameUniform,StudioRelief,StudioHorizon,StudioTransport,DfgLut,PbrPackHeaderTable,PbrPackTexels] writes [Swapchain] {
+    draw("../engines/micro_studio.wgsl","screen","photograph",vertices: 3,cull: none,
+      evaluate: "pbr_pack_chart",control: pack_toggle,window: pack_window,optics: pack_optics,library: "pbr_pack.wgsl",
+      lattice_src: "../noise/value3.wgsl",untile_src: "../noise/tile_untile.wgsl",
+      grad: "../noise/grad_deriv.wgsl",spectra: "../noise/ridged_spectra.wgsl",
+      filter: "../textures/micro_filter.wgsl",atoms: "../textures/micro_atoms.wgsl",
+      dfg: "dfg_lut.wgsl",pbr: "openpbr.wgsl",surface: "micro_surface.wgsl")
+  }
+}
+
+pub schedule pbr_pack_lighting(capacity) {
+  pbr_pack_tables(capacity)
+  pass bake_study_relief reads [FrameUniform,PbrPackHeaderTable,PbrPackTexels] writes [StudyRelief] {
+    draw("../engines/lighting_study.wgsl","screen","bake_study_relief",vertices: 3,cull: none,
+      evaluate: "pbr_pack_chart",preset: pack_toggle,optics: pack_optics,library: "pbr_pack.wgsl",rig: pack_rig,display: agx_display,
+      lattice_src: "../noise/value3.wgsl",untile_src: "../noise/tile_untile.wgsl",
+      grad: "../noise/grad_deriv.wgsl",spectra: "../noise/ridged_spectra.wgsl",
+      filter: "../textures/micro_filter.wgsl",atoms: "../textures/micro_atoms.wgsl",
+      dfg: "dfg_lut.wgsl",pbr: "openpbr.wgsl",surface: "micro_surface.wgsl")
+  }
+  pass light_specimen reads [FrameUniform,DfgLut,StudyRelief,PbrPackHeaderTable,PbrPackTexels] writes [Swapchain] {
+    draw("../engines/lighting_study.wgsl","screen","photograph",vertices: 3,cull: none,
+      evaluate: "pbr_pack_chart",preset: pack_toggle,optics: pack_optics,library: "pbr_pack.wgsl",rig: pack_rig,display: agx_display,
+      lattice_src: "../noise/value3.wgsl",untile_src: "../noise/tile_untile.wgsl",
+      grad: "../noise/grad_deriv.wgsl",spectra: "../noise/ridged_spectra.wgsl",
+      filter: "../textures/micro_filter.wgsl",atoms: "../textures/micro_atoms.wgsl",
+      dfg: "dfg_lut.wgsl",pbr: "openpbr.wgsl",surface: "micro_surface.wgsl")
+  }
+}
