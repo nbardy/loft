@@ -1,0 +1,6 @@
+use stdlib::materials::micro_surface::{MicroSurface}
+
+pub fn import_copper_surface(p: v3, n: v3, control: f, pitch: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, control: f, pitch: f) -> MicroSurface {
+    return import_copper_surface(p,n,control,pitch);
+  }
