@@ -1,0 +1,20 @@
+use stdlib::materials::continuum::{ContinuumState,continuum_inputs,continuum_bank_tables,continuum_reduce_and_publish}
+
+# context Seed (nonnegative integer) changes the bast/rind donors and the branch and furrow arrangement.
+pub fn continuum_bark_inputs(seed: u) -> ContinuumState {
+  continuum_inputs([0,0,0,0],seed,1,0.46,[0.000625,0.000625])
+}
+
+# context furrow_depth scales relief (0.25–2; default 1), moss_amount controls crevice colonization (0–1; default 0.48), and wound_density is occupancy of eligible branch sites (0–1; default 0.23). These edits leave the donors intact.
+pub fn continuum_bark_growth(furrow_depth: f, moss_amount: f, wound_density: f) -> v3 {
+  [furrow_depth,moss_amount,wound_density]
+}
+
+# context Populate bark rind and exposed bast donors. Consumers bind ContinuumBank and ContinuumStatus and supply continuum_load in their shader.
+pub schedule continuum_bark(inputs) {
+  continuum_bank_tables(ContinuumBank,ContinuumStatus,inputs)
+  pass bark_deposit reads [FrameUniform,ContinuumStatus] writes [ContinuumBank] {
+    dispatch("continuum_bark_deposit.wgsl","deposit",64,core: "continuum.wgsl",inputs: inputs)
+  }
+  continuum_reduce_and_publish(ContinuumBank,ContinuumStatus,inputs)
+}

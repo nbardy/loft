@@ -1,0 +1,23 @@
+param width_m: f = 1.8 in 0.012..10
+param center_x: f = 0 in -20..20
+param center_y: f = 0 in -20..20
+param circumference_m: f = 0 in 0..10
+# shape: flat material crop, studio sphere, rounded granite outcrop, bark trunk
+param shape: f = 0 in 0..3
+# rig: film studio or grazing rake
+param rig: f = 0 in 0..1
+# channel: beauty, albedo, normal, roughness, clay, phase audit, periodic-closure audit
+param channel: f = 0 in 0..6
+
+fn view_frame() -> v4 { [width_m,center_x,center_y,circumference_m] }
+fn view_mode() -> v3 { [shape,rig,channel] }
+
+pub schedule showcase(adapter,material,controls) {
+  pass photograph reads [FrameUniform,ContinuumBank,ContinuumStatus] writes [Swapchain] {
+    draw("view.wgsl","screen","photograph",vertices: 3,cull: none,
+      core: "../../stdlib/materials/continuum.wgsl",adapter: adapter,material: material,
+      frame_window: view_frame,mode: view_mode,controls: controls)
+  }
+}
+
+pub fn integer_seed(x: f) -> u = wgsl(x: f) -> u { return u32(round(x)); }
