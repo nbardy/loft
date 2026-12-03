@@ -22,12 +22,15 @@ struct OpenPbrParams {
     subsurface_weight: f32, subsurface_color: vec3f, subsurface_radius_m: vec3f,
     sheen_color: vec3f, sheen_weight: f32, sheen_roughness: f32, sheen_ltc: bool,
     coat_weight: f32, coat_roughness: f32, coat_ior: f32, film_ior: f32, film_nm: f32,
+    specular_color: vec3f, coat_darkening: f32, coat_normal: vec3f,
+    subsurface_anisotropy: f32, opacity: f32, transmission_dispersion: f32,
 }
 struct OpenPbrBsdf {
     p: OpenPbrParams, v: vec3f, alpha: vec2f, f0: vec3f, compensation: vec3f,
     diffuse_scale: vec3f, coat_pass: vec3f, sheen_pass: vec3f, sheen_scale: vec3f,
     // Mixture probabilities: base GGX, coat GGX, transmitted cosine, reflected cosine.
     probabilities: vec4f,
+    base_darkening: vec3f, conductor: vec3f,
 }
 struct OpenPbrSample { wi: vec3f, weight: vec3f, pdf: f32 }
 alias loft_type_OpenPbrParams = OpenPbrParams;
@@ -37,7 +40,8 @@ alias loft_type_OpenPbrSample = OpenPbrSample;
 fn openpbr_defaults() -> OpenPbrParams {
     return OpenPbrParams(vec3f(0.8), 0, 0, 0.4, 0.4, 1, 1.5, 0, vec3f(1),
                          0, vec3f(0.8), vec3f(0.001),
-                         vec3f(1), 0, 0.5, false, 0, 0.15, 1.5, 1.4, 0);
+                         vec3f(1), 0, 0.5, false, 0, 0.15, 1.5, 1.4, 0,
+                         vec3f(1), 0, vec3f(0,0,1), 0, 1, 0);
 }
 fn openpbr_frame(n: vec3f, tangent: vec3f) -> mat3x3f {
     let projected = tangent - n*dot(n,tangent);
@@ -69,6 +73,23 @@ fn op_f0(eta: f32) -> f32 {
 }
 fn op_schlick(f0: vec3f, vh: f32) -> vec3f {
     return mix(f0,vec3f(1),pow(saturate(1.0-vh),5.0));
+}
+// OpenPBR F82 tint preserves F0 and F90, and targets tint * Schlick at 1/7.
+fn op_f82_fresnel(f0: vec3f, tint: vec3f, vh: f32) -> vec3f {
+    const edge = 1.0/7.0;
+    let c = saturate(vh);
+    let bump = c*pow(1.0-c,6.0)/(edge*pow(1.0-edge,6.0));
+    return saturate(op_schlick(f0,c)-bump*(1.0-tint)*op_schlick(f0,edge));
+}
+fn op_base_fresnel(s: OpenPbrBsdf, vh: f32) -> vec3f {
+    let p = s.p;
+    if all(p.specular_color==vec3f(1)) {
+        return op_schlick(s.f0,vh)*s.compensation;
+    }
+    // Both populations share the GGX NDF. Their tint curves differ.
+    let dielectric = mix(vec3f(op_f0(p.ior)),p.specular_color,pow(saturate(1.0-vh),5.0));
+    return (s.compensation-s.conductor)*dielectric
+         + s.conductor*op_f82_fresnel(p.base_color,p.specular_color,vh);
 }
 fn op_d(h: vec3f, a: vec2f) -> f32 {
     let scaled = vec3f(h.xy/a,h.z);
@@ -172,6 +193,42 @@ fn op_coat_albedo(p: OpenPbrParams, v: vec3f) -> vec3f {
     return sum/48.0;
 }
 
+// Converts base-local directions to the isotropic coat frame. The identity
+// path leaves the old GGX sample sequence and projection unchanged.
+fn op_coat_frame(p: OpenPbrParams) -> mat3x3f {
+    return openpbr_frame(p.coat_normal,vec3f(1,0,0));
+}
+fn op_has_separate_coat(p: OpenPbrParams) -> bool {
+    return p.coat_weight>0.0 && any(p.coat_normal!=vec3f(0,0,1));
+}
+fn op_coat_darkening(p: OpenPbrParams, lut: texture_2d<f32>, coat_vz: f32) -> vec3f {
+    let eta = max(1.0,p.coat_ior);
+    // d'Eon's hemisphere-average Fresnel fit for IOR 1–3.
+    let e = min(eta,3.0);
+    let average = max(0.0,log((10893.0*e-1438.2)/(-774.4*e*e+10212.0*e+1.0)));
+    let kr = 1.0-(1.0-average)/(eta*eta);
+    let rough = sqrt(p.roughness_x*p.roughness_y);
+    let fd = op_f0(p.ior);
+    let dw = saturate(p.specular_weight*fd);
+    let rb = mix(mix(1.0,rough,dw),rough,p.metallic);
+    let k = mix(op_coat_fresnel(p,coat_vz),vec3f(kr),rb);
+    let dfg = dfg_lookup(lut,1.0,rough).rg;
+    let dielectric = saturate(p.specular_weight*(fd*dfg.x+p.specular_color*dfg.y)
+                                *energy_compensation(dfg,vec3f(fd)));
+    let medium = mix(mix(p.base_color,p.subsurface_color,p.subsurface_weight),
+                     p.transmission_color,p.transmission);
+    let metal = saturate((p.base_color*dfg.x+dfg.y)*energy_compensation(dfg,p.base_color));
+    let base = saturate(mix(mix(medium,vec3f(1),dielectric),metal,p.metallic));
+    let delta = (1.0-k)/max(vec3f(1e-7),1.0-base*k);
+    return mix(vec3f(1),delta,saturate(p.coat_weight*p.coat_darkening));
+}
+
+// Henyey–Greenstein density in solid angle.
+fn op_hg_phase(cosine: f32, anisotropy: f32) -> f32 {
+    let g = clamp(anisotropy,-0.9,0.9);
+    return (1.0-g*g)/(4.0*OP_PI*pow(1.0+g*g-2.0*g*clamp(cosine,-1.0,1.0),1.5));
+}
+
 fn op_zeltner_albedo(x: f32, y: f32) -> f32 {
     let s = y*(0.0206607+1.58491*y)/(0.0379424+y*(1.32227+y));
     let m = y*(-0.193854+y*(-1.14885+y*(1.7932-0.95943*y*y)))/(0.046391+y);
@@ -234,10 +291,17 @@ fn openpbr_prepare(p: OpenPbrParams, v: vec3f, lut: texture_2d<f32>) -> OpenPbrB
     // Both populations have the same NDF: combine the two compensated
     // Schlick bases without applying dielectric absorption to the conductors.
     s.compensation = dielectric+conductor;
+    s.conductor = conductor;
     s.f0 = (dielectric*fd+conductor*p.base_color)/max(s.compensation,vec3f(1e-8));
-    s.diffuse_scale = (1.0-p.metallic)*(1.0-saturate(dw*(fd*dfg.x+dfg.y)*cd));
+    s.diffuse_scale = (1.0-p.metallic)*(1.0-saturate(dw*(fd*dfg.x+p.specular_color*dfg.y)*cd));
     s.coat_pass = vec3f(1);
-    if p.coat_weight>0.0 { s.coat_pass -= p.coat_weight*saturate(op_coat_albedo(p,v)); }
+    s.base_darkening = vec3f(1);
+    if p.coat_weight>0.0 {
+        var cv = v;
+        if op_has_separate_coat(p) { cv = transpose(op_coat_frame(p))*v; }
+        if cv.z>0.0 { s.coat_pass -= p.coat_weight*saturate(op_coat_albedo(p,cv)); }
+        if p.coat_darkening>0.0 { s.base_darkening = op_coat_darkening(p,lut,cv.z); }
+    }
     s.sheen_pass = vec3f(1);
     if p.sheen_weight>0.0 {
         let rough = max(0.05,p.sheen_roughness);
@@ -251,7 +315,9 @@ fn openpbr_prepare(p: OpenPbrParams, v: vec3f, lut: texture_2d<f32>) -> OpenPbrB
             s.sheen_pass -= s.sheen_scale*e;
         }
     }
-    let lower = s.sheen_pass*s.coat_pass;
+    let lower = s.sheen_pass*s.coat_pass*s.base_darkening;
+    // Schlick's directional integral is a proposal weight for tinted metal.
+    // The sampler and its PDF use the same mixture; evaluation uses the F82 curve.
     let base_spec = (s.f0*dfg.x+dfg.y)*s.compensation;
     let diffuse = lower*s.diffuse_scale;
     let front_color = mix(p.base_color,p.subsurface_color,p.subsurface_weight);
@@ -267,20 +333,54 @@ fn openpbr_prepare(p: OpenPbrParams, v: vec3f, lut: texture_2d<f32>) -> OpenPbrB
 fn openpbr_eval_local(s: OpenPbrBsdf, l: vec3f) -> vec3f {
     let p = s.p;
     if s.v.z<=0.0 || l.z==0.0 { return vec3f(0); }
+    let separate = op_has_separate_coat(p);
+    var base = vec3f(0);
+    var transmitted = vec3f(0);
     if l.z<0.0 {
         // The two-sided sheet scatters into its opposite hemisphere.
-        return s.sheen_pass*s.coat_pass*s.diffuse_scale*p.transmission
-             *eval_eon_diffuse(s.v,-l,p.transmission_color,p.diffuse_roughness);
-    }
-    let diffuse = s.diffuse_scale*((1.0-p.transmission)*(1.0-p.subsurface_weight))*eval_eon_diffuse(s.v,l,p.base_color,p.diffuse_roughness);
-    let glossy = eval_multiscatter_ggx(s.v,l,s.alpha,s.f0,s.compensation);
-    var base = s.coat_pass*(diffuse+glossy);
-    if p.coat_weight>0.0 {
+        transmitted = s.sheen_pass*s.coat_pass*s.diffuse_scale*p.transmission
+                    *eval_eon_diffuse(s.v,-l,p.transmission_color,p.diffuse_roughness)*s.base_darkening;
+        if p.subsurface_anisotropy!=0.0 {
+            let g = clamp(p.subsurface_anisotropy,-0.9,0.9);
+            // Blend in a projected phase density. The cosine floor bounds the
+            // grazing weight without increasing its solid-angle integral.
+            let phase = op_hg_phase(dot(-s.v,l),g)/max(abs(l.z),0.05);
+            let scattered = s.sheen_pass*s.coat_pass*s.diffuse_scale*p.transmission
+                          *p.transmission_color*s.base_darkening*phase;
+            transmitted = mix(transmitted,scattered,abs(g));
+        }
+        if !separate { return transmitted; }
+    } else {
+        let diffuse = s.diffuse_scale*((1.0-p.transmission)*(1.0-p.subsurface_weight))
+                    *eval_eon_diffuse(s.v,l,p.base_color,p.diffuse_roughness);
         let h = normalize(s.v+l);
-        let a = vec2f(max(0.001,p.coat_roughness*p.coat_roughness));
-        base += p.coat_weight*op_dv(s.v,l,h,a)*op_coat_fresnel(p,dot(s.v,h));
+        var glossy: vec3f;
+        if all(p.specular_color==vec3f(1)) {
+            glossy = eval_multiscatter_ggx(s.v,l,s.alpha,s.f0,s.compensation);
+        } else {
+            glossy = op_dv(s.v,l,h,s.alpha)*op_base_fresnel(s,dot(s.v,h));
+        }
+        base = s.coat_pass*(diffuse+glossy)*s.base_darkening;
+    }
+    if p.coat_weight>0.0 {
+        var cv = s.v;
+        var cl = l;
+        var projection = 1.0;
+        if separate {
+            let frame = transpose(op_coat_frame(p));
+            cv = frame*s.v;
+            cl = frame*l;
+            // The API returns f in base projected measure, even for a tilted coat.
+            projection = max(0.0,cl.z)/abs(l.z);
+        }
+        if min(cv.z,cl.z)>0.0 {
+            let h = normalize(cv+cl);
+            let a = vec2f(max(0.001,p.coat_roughness*p.coat_roughness));
+            base += p.coat_weight*op_dv(cv,cl,h,a)*op_coat_fresnel(p,dot(cv,h))*projection;
+        }
     }
     var result = s.sheen_pass*base;
+    if l.z<0.0 { return result+transmitted; }
     if p.sheen_weight>0.0 { result += eval_sheen(s,l); }
     return result;
 }
@@ -290,7 +390,7 @@ fn openpbr_eval_local(s: OpenPbrBsdf, l: vec3f) -> vec3f {
 fn op_subsurface_integral(s: OpenPbrBsdf, l: vec3f) -> vec3f {
     if min(s.v.z,l.z)<=0.0 { return vec3f(0); }
     return s.sheen_pass*s.coat_pass*s.diffuse_scale*((1.0-s.p.transmission)*s.p.subsurface_weight/OP_PI)
-         *s.p.subsurface_color;
+         *s.p.subsurface_color*s.base_darkening;
 }
 fn openpbr_bssrdf(s: OpenPbrBsdf, l: vec3f, separation_m: f32) -> vec3f {
     return op_subsurface_integral(s,l)*burley_diffusion_profile(separation_m,s.p.subsurface_radius_m);
@@ -303,9 +403,18 @@ fn openpbr_eval(s: OpenPbrBsdf, l: vec3f) -> vec3f {
 fn openpbr_pdf(s: OpenPbrBsdf, l: vec3f) -> f32 {
     let w = s.probabilities;
     if s.v.z<=0.0 { return 0.0; }
-    if l.z<=0.0 { return w.z*abs(l.z)/OP_PI; }
     let a = vec2f(max(0.001,s.p.coat_roughness*s.p.coat_roughness));
-    return w.x*op_vndf_pdf(s.v,l,s.alpha)+w.y*op_vndf_pdf(s.v,l,a)+w.w*l.z/OP_PI;
+    if !op_has_separate_coat(s.p) {
+        if l.z<=0.0 { return w.z*abs(l.z)/OP_PI; }
+        return w.x*op_vndf_pdf(s.v,l,s.alpha)+w.y*op_vndf_pdf(s.v,l,a)+w.w*l.z/OP_PI;
+    }
+    let frame = transpose(op_coat_frame(s.p));
+    let cv = frame*s.v;
+    let cl = frame*l;
+    var coat_pdf = 0.0;
+    if w.y>0.0 && min(cv.z,cl.z)>0.0 { coat_pdf = w.y*op_vndf_pdf(cv,cl,a); }
+    if l.z<=0.0 { return coat_pdf+w.z*abs(l.z)/OP_PI; }
+    return w.x*op_vndf_pdf(s.v,l,s.alpha)+coat_pdf+w.w*l.z/OP_PI;
 }
 fn op_cosine(u: vec2f) -> vec3f {
     let phi = OP_TAU*u.x;
@@ -319,8 +428,17 @@ fn openpbr_sample(s: OpenPbrBsdf, xi: vec3f) -> OpenPbrSample {
     if xi.z<w.x+w.y {
         let coat = vec2f(max(0.001,s.p.coat_roughness*s.p.coat_roughness));
         let a = select(coat,s.alpha,xi.z<w.x);
-        wi = reflect(-s.v,op_vndf(s.v,a,xi.xy));
-        if wi.z<=0.0 { return OpenPbrSample(vec3f(0),vec3f(0),0); }
+        if xi.z>=w.x && op_has_separate_coat(s.p) {
+            let frame = op_coat_frame(s.p);
+            let cv = transpose(frame)*s.v;
+            if cv.z<=0.0 { return OpenPbrSample(vec3f(0),vec3f(0),0); }
+            let cl = reflect(-cv,op_vndf(cv,a,xi.xy));
+            if cl.z<=0.0 { return OpenPbrSample(vec3f(0),vec3f(0),0); }
+            wi = frame*cl;
+        } else {
+            wi = reflect(-s.v,op_vndf(s.v,a,xi.xy));
+            if wi.z<=0.0 { return OpenPbrSample(vec3f(0),vec3f(0),0); }
+        }
     } else {
         wi = op_cosine(xi.xy);
         if xi.z<w.x+w.y+w.z { wi = -wi; }

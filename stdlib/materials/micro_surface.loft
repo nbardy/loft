@@ -5,6 +5,8 @@ use stdlib::materials::openpbr::{OpenPbrParams}
 # Positive thickness in mm opts into thin-sheet transmission. Zero or
 # negative thickness retains solid transport.
 # sheen is linear fibre tint times coverage. sheen_rough is LTC lobe roughness.
+# coat_normal and bent_normal share normal's frame. back_color is linear RGB
+# or [-1,-1,-1] for the same pigment on both sides. Opacity is coverage [0,1].
 # Include openpbr.wgsl and dfg_lut.wgsl in templates using the OpenPBR adapter.
 
 pub struct MicroSurface {
@@ -12,7 +14,9 @@ pub struct MicroSurface {
   roughness: f, metallic: f, anisotropy: f, tangent: v3,
   coat: f, coat_rough: f, ior: f,
   sss_weight: f, sss_color: rgb, sss_radius_mm: f, thickness_mm: f, micro_ao: f,
-  sheen: rgb, sheen_rough: f
+  sheen: rgb, sheen_rough: f,
+  specular_color: rgb, coat_normal: v3, coat_darkening: f, subsurface_anisotropy: f,
+  back_color: rgb, opacity: f, bent_normal: v3
 }
 
 pub fn micro_surface_default(base_color: rgb, normal: v3) -> MicroSurface =

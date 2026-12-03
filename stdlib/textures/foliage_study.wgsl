@@ -278,6 +278,8 @@ fn leaf_surface(p: vec3f,n: vec3f,fp_m: f32,kind: u32,f: LeafFinish) -> MicroSur
     // have a singular screen Jacobian even though both chart slopes are finite.
     let chart=vec3f(gradient,0.);
     s.normal=normalize(fabric_n/max(1e-5,dot(fabric_n,n))-(chart-n*dot(chart,n)));
+    s.coat_normal=s.normal;
+    s.bent_normal=s.normal;
     s.height_m+=micro.x*.001;
     s.roughness=mc_fold_roughness(s.roughness,micro.w);
     return s;

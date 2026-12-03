@@ -118,14 +118,16 @@ fn studio_box(w: vec3f,center: vec3f,half_size: vec2f,feather: f32) -> f32 {
     let edge=1.-smoothstep(half_size*(1.-feather),half_size*(1.+feather),uv);
     return edge.x*edge.y*step(.001,dot(center,w));
 }
+fn studio_sky_fill(w: vec3f) -> vec3f {
+    return mix(vec3f(.043,.037,.029),vec3f(.30,.33,.38),smoothstep(-.19,.83,w.z));
+}
 fn studio_sky(w: vec3f) -> vec3f {
-    let sky=mix(vec3f(.043,.037,.029),vec3f(.30,.33,.38),smoothstep(-.19,.83,w.z));
     let key=studio_box(w,normalize(ST_KEY),vec2f(.62,.23),.32);
     let strip=studio_box(w,normalize(ST_RIM),vec2f(.53,.18),.25);
     // A narrow white reflector near camera gives polished faces an in-focus
     // reference against a blurred scattering volume below the surface.
     let card=studio_box(w,normalize(vec3f(-.35,.43,.83)),vec2f(.37,.036),.42);
-    return sky+4.8*ST_KEY_RGB*key+4.6*ST_RIM_RGB*strip+vec3f(1.55)*card;
+    return studio_sky_fill(w)+4.8*ST_KEY_RGB*key+4.6*ST_RIM_RGB*strip+vec3f(1.55)*card;
 }
 fn studio_incident(tr: vec4f) -> vec3f {
     return vec3f(.29,.32,.37)*tr.x+.78*ST_KEY_RGB*tr.z+.48*ST_RIM_RGB*tr.w;
@@ -139,17 +141,29 @@ fn studio_radiance(base: vec2f, pitch: f32, strata: f32) -> vec3f {
     let n=normalize(s.normal+max(0.,.10-dot(s.normal,view))*view);
     let basis=openpbr_frame(n,s.tangent);
     let wo=transpose(basis)*view;
-    let p={{OPTICS}}(s,{{CONTROL}}());
+    var p={{OPTICS}}(s,{{CONTROL}}());
+    var coat_basis=basis;
+    var coat_view=wo;
+    if op_has_separate_coat(p) {
+        let coat=openpbr_frame(s.normal,s.tangent)*p.coat_normal;
+        p.coat_normal=normalize(transpose(basis)*coat);
+        coat_basis=basis*op_coat_frame(p);
+        coat_view=transpose(coat_basis)*view;
+    }
     let b=openpbr_prepare(p,wo,DfgLut);
     let ambient=OP_PI*eval_eon_diffuse(wo,vec3f(0,0,1),s.base_color,p.diffuse_roughness);
     let key_local=transpose(basis)*ST_KEY;
     let rim_local=transpose(basis)*ST_RIM;
     let key=OP_PI*eval_eon_diffuse(wo,key_local,s.base_color,p.diffuse_roughness);
     let rim=OP_PI*eval_eon_diffuse(wo,rim_local,s.base_color,p.diffuse_roughness);
-    let diffuse=vec3f(.29,.32,.37)*tr.x*ambient+
+    var sky=vec3f(.29,.32,.37);
+    if any(s.bent_normal!=s.normal) {
+        sky*=studio_sky_fill(s.bent_normal)/studio_sky_fill(s.normal);
+    }
+    let diffuse=sky*tr.x*ambient+
         .78*ST_KEY_RGB*max(0.,key_local.z)*studio_visibility(ST_KEY,horizon)*key+
         .48*ST_RIM_RGB*max(0.,rim_local.z)*studio_visibility(ST_RIM,horizon)*rim;
-    let substrate=b.coat_pass*b.diffuse_scale*s.micro_ao;
+    let substrate=b.coat_pass*b.diffuse_scale*s.micro_ao*b.base_darkening;
     var radiance=substrate*(1.-s.sss_weight)*diffuse;
     if s.thickness_mm>0. {
         radiance+=substrate*(s.sss_weight*s.sss_color*studio_incident(tr)
@@ -178,15 +192,16 @@ fn studio_radiance(base: vec2f, pitch: f32, strata: f32) -> vec3f {
         let l=reflect(-wo,h);
         if l.z>0. {
             let w=basis*l;
-            reflection+=b.coat_pass*op_schlick(b.f0,dot(wo,h))*b.compensation*op_ratio(wo,l,b.alpha)
-                        *studio_sky(w)*studio_visibility(w,horizon);
+            var f=b.coat_pass*op_schlick(b.f0,dot(wo,h))*b.compensation;
+            if any(p.specular_color!=vec3f(1)) { f=b.coat_pass*op_base_fresnel(b,dot(wo,h)); }
+            reflection+=f*op_ratio(wo,l,b.alpha)*studio_sky(w)*studio_visibility(w,horizon)*b.base_darkening;
         }
-        if s.coat>.001 {
-            let a=vec2f(max(.001,s.coat_rough*s.coat_rough));
-            let hc=op_vndf(wo,a,u); let lc=reflect(-wo,hc);
+        if p.coat_weight>.001 && coat_view.z>0. {
+            let a=vec2f(max(.001,p.coat_roughness*p.coat_roughness));
+            let hc=op_vndf(coat_view,a,u); let lc=reflect(-coat_view,hc);
             if lc.z>0. {
-                let w=basis*lc;
-                reflection+=s.coat*op_coat_fresnel(p,dot(wo,hc))*op_ratio(wo,lc,a)
+                let w=coat_basis*lc;
+                reflection+=p.coat_weight*op_coat_fresnel(p,dot(coat_view,hc))*op_ratio(coat_view,lc,a)
                             *studio_sky(w)*studio_visibility(w,horizon);
             }
         }
@@ -200,7 +215,10 @@ fn studio_radiance(base: vec2f, pitch: f32, strata: f32) -> vec3f {
                    .48*ST_RIM_RGB*max(0.,rim_local.z)*studio_visibility(ST_RIM,horizon)*eval_sheen(b,rim_local));
         layered=b.sheen_pass*layered+fuzz;
     }
-    return layered+s.emission;
+    let radiance_with_emission=layered+s.emission;
+    if p.opacity>=1. { return radiance_with_emission; }
+    // Composite coverage in linear light before tone mapping and supersampling.
+    return mix(vec3f(.18),radiance_with_emission,saturate(p.opacity));
 }
 @fragment fn photograph(@builtin(position) px: vec4f) -> @location(0) vec4f {
     let size=vec2f(frame.size.xy); let pitch=96./min(size.x,size.y);

@@ -14,6 +14,8 @@ fn to_fixture(s: MicroSurface,a: f) -> MicroSurface =
     let r=mat2x2f(cos(a),sin(a),-sin(a),cos(a));
     var result=s;
     result.normal=vec3f(r*s.normal.xy,s.normal.z);
+    result.coat_normal=vec3f(r*s.coat_normal.xy,s.coat_normal.z);
+    result.bent_normal=vec3f(r*s.bent_normal.xy,s.bent_normal.z);
     result.tangent=vec3f(r*s.tangent.xy,s.tangent.z);
     return result;
   }
