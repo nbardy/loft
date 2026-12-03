@@ -1,0 +1,53 @@
+# The source sculpt uses metres and +Z up. Camera and light rows preserve that
+# coordinate system all the way through these authored raster passes.
+struct LensRow {
+  eye: v4, right: v4, up: v4, forward: v4,
+  limits: u, casters: u, pad0: u, pad1: u
+}
+struct VertexRow { x: f, y: f, z: f, normal: u, pigment: u, chart: u, form: u }
+struct TriangleRow { first: u, second: u, third: u }
+struct GradeRow { rgb: u }
+
+use stdlib::materials::pbr_pack::{PbrPackHeaderRow,PbrPackTexelRow}
+
+target KeyDepth: depth32f 2048x2048
+target MoonDepth: depth32f 2048x2048
+target SceneDepth: depth32f view
+target SurfaceColor: rgba16f view
+target MarshColor: rgba16f view
+target GlowX: rgba16f view * 0.5
+
+schedule Main {
+  table(Lens, row: LensRow, capacity: 1)
+  table(Vertices, row: VertexRow, capacity: 2010000)
+  table(Triangles, row: TriangleRow, capacity: 3168000)
+  table(PbrPackHeaderTable, row: PbrPackHeaderRow, capacity: 1)
+  table(PbrPackTexels, row: PbrPackTexelRow, capacity: 269055)
+  table(StormLut, row: GradeRow, capacity: 274625)
+
+  pass dusk_shadows reads [Lens, Vertices, Triangles] writes [KeyDepth] {
+    draw("mesh.wgsl", "key_vertex", "shadow_depth", vertices: 9504000, cull: none,
+      view_src: "view.wgsl", shading: "", noise: "", untile_src: "", pack: "", fiber: "", openpbr: "", dfg: "")
+  }
+  pass moon_shadows reads [Lens, Vertices, Triangles] writes [MoonDepth] {
+    draw("mesh.wgsl", "moon_vertex", "shadow_depth", vertices: 9504000, cull: none,
+      view_src: "view.wgsl", shading: "", noise: "", untile_src: "", pack: "", fiber: "", openpbr: "", dfg: "")
+  }
+  pass sculpture reads [Lens, Vertices, Triangles, PbrPackHeaderTable, PbrPackTexels, KeyDepth, MoonDepth] writes [SurfaceColor, SceneDepth] {
+    draw("mesh.wgsl", "camera_vertex", "surface_fragment", vertices: 9504000, cull: none,
+      view_src: "view.wgsl", shading: "surface.wgsl", noise: "grain.wgsl",
+      untile_src: "../../stdlib/noise/tile_untile.wgsl", pack: "../../stdlib/materials/pbr_pack.wgsl",
+      fiber: "../../stdlib/materials/micro_surface.wgsl", openpbr: "../../stdlib/materials/openpbr.wgsl",
+      dfg: "../../stdlib/materials/dfg_lut.wgsl")
+  }
+  pass marsh_air reads [Lens, SurfaceColor, SceneDepth, MoonDepth] writes [MarshColor] {
+    draw("air.wgsl", "screen", "integrate_air", vertices: 3, cull: none,
+      view_src: "view.wgsl", noise: "grain.wgsl")
+  }
+  pass halation reads [MarshColor] writes [GlowX] {
+    draw("film.wgsl", "screen", "blur_emission", vertices: 3, cull: none, view_src: "view.wgsl")
+  }
+  pass storm_amber reads [Lens, MarshColor, GlowX, SceneDepth, StormLut] writes [Swapchain] {
+    draw("film.wgsl", "screen", "display", vertices: 3, cull: none, view_src: "view.wgsl")
+  }
+}
