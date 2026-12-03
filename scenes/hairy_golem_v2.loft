@@ -1,0 +1,362 @@
+# Hairy Cave Golem v2. The original suit, cameras and guide simulation are shared.
+use stdlib::sdf::solid::{sphere, capsule, round_cone, ellipsoid, round_box, smin, smax, ssub, bezier_cone}
+use stdlib::sdf::sculpt::{vesica_segment, brow_carve}
+use stdlib::materials::bsdf::{ggx, ggx_bump, coat_bump, emit_lobe}
+use stdlib::noise::pattern::{warped_fbm, stone_bump}
+use stdlib::lighting::ibl::{ibl_hemisphere_diffuse, ibl_prefiltered_env, micro_shadow}
+use stdlib::physics::fur::{fur_sim, fur_cast_shadow}
+
+use stdlib::materials::dfg_lut::{DfgLut}
+
+target LocalLitHdr: rgba16f view
+
+param close_up: f = 0.0 in 0.0..1.0
+param idle_shot: f = 0.0 in 0.0..1.0
+
+# Exact synchronized spindly cave-creature kinematics (matches `stdlib/physics/fur_sim.wgsl`!)
+fn golem_breath(t: f) -> f = 0.5 - 0.5 * cos(t * 1.15)
+fn golem_head_yaw(t: f) -> f = 0.28 * sin(t * 0.52 - 0.35) + 0.055 * sin(t * 1.18 + 0.60)
+fn golem_head_pitch(t: f) -> f = -0.055 * sin(t * 0.44 + 0.80) + 0.022 * sin(t * 1.05)
+fn golem_head_roll(t: f) -> f = 0.085 * sin(t * 0.48 + 0.40)
+
+fn golem_head_pivot(at: p3@World, t: f) -> p3@World {
+  let b = golem_breath(t)
+  at + [0.0, 1.24 + 0.018 * 1.10 * b, 0.28 + 0.012 * b]
+}
+
+# Dark Wet Limestone Cavern Backdrop: cool pale-cyan overhead fissure shaft + faint amber cave depth mist!
+fn cavern_sky(d: rgb, sun: rgb) -> rgb {
+  let h = clamp(d.y, -0.55, 1.0)
+  let floor_mist = [0.018, 0.014, 0.012]
+  let cave_wall = [0.010, 0.016, 0.022]
+  let vault_dark = [0.004, 0.008, 0.014]
+  let grad = mix(floor_mist, mix(cave_wall, vault_dark, smoothstep(0.08, 0.72, h)), smoothstep(-0.32, 0.08, h))
+
+  # Damp limestone cavern wall striations & subtle subterranean fog wisps
+  let wall_n = warped_fbm([d.x * 2.8, d.y * 4.0, d.z * 2.8], 1.75, 0.55)
+  let wall_tex = [0.008, 0.015, 0.020] * smoothstep(0.32, 0.84, wall_n) * (1.0 - smoothstep(0.45, 0.92, abs(h)))
+
+  # Cool pale-cyan skylight fissure shaft breaking overhead & behind the spindly cave-dweller!
+  let shaft_rim = pow(max(dot(d, normalize([-0.48, 0.68, -0.55])), 0.0), 7.0) * [0.075, 0.135, 0.168]
+  let fissure_top = pow(max(dot(d, sun), 0.0), 10.0) * [0.055, 0.098, 0.125]
+  let back_mist = pow(max(dot(d, normalize([0.04, 0.14, -1.0])), 0.0), 4.5) * [0.024, 0.042, 0.052]
+  # Subtle warm amber-fungus cavern depth glow near horizon
+  let fungus_haze = exp(-pow(abs(h + 0.10) / 0.18, 2.0)) * [0.026, 0.015, 0.006]
+
+  grad + wall_tex + shaft_rim + fissure_top + back_mist + fungus_haze
+}
+
+# Subterranean Wet Limestone Cavern Lighting Rig (cyan fissure and amber under-bounce!)
+fn cave_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  let ao_deep = ao * ao * (1.36 - 0.36 * ao)
+  let ms_sun = micro_shadow(ao, max(dot(n, sun), 0.0))
+  let rim_dir = normalize([-0.48, 0.68, -0.55])
+  let under_dir = normalize([0.42, -0.62, 0.66])
+  let fill_dir = normalize([-0.72, 0.12, 0.68])
+  let ms_fill = micro_shadow(ao, max(dot(n, fill_dir), 0.0))
+
+  let zenith_c = [0.026, 0.050, 0.068]
+  let horizon_c = [0.030, 0.046, 0.058]
+  let ground_c = [0.032, 0.018, 0.008]
+  let refl = normalize(2.0 * dot(n, v) * n - v)
+  let env_d = ibl_hemisphere_diffuse(n, zenith_c, horizon_c, ground_c)
+  let env_s = ibl_prefiltered_env(refl, 0.42, sun, zenith_c, horizon_c, ground_c)
+
+  var c = rgb(0.0)
+  for i in 0..7 {
+    var l = rgb(0.0)
+    var e = rgb(1.0)
+    if i == 1 {
+      # 1. Cool Pale-Cyan Overhead Cave-Fissure Skylight (with 2048px soft fur + golem shadows!)
+      l = sun
+      e = [2.45, 3.35, 3.85] * (shadow * (0.20 + 0.80 * ms_sun))
+    }
+    if i == 2 {
+      # 2. Dramatic Backlit Pale-Cyan Cave-Shaft Rim
+      l = rim_dir
+      e = [3.60, 5.20, 6.20] * (0.24 + 0.76 * ao_deep)
+    }
+    if i == 3 {
+      # 3. Warm Bioluminescent Amber-Fungus Under-Bounce
+      l = under_dir
+      e = [1.95, 1.08, 0.32] * (0.28 + 0.72 * ao_deep)
+    }
+    if i == 4 {
+      # 4. Cool Damp Cavern Wall Fill
+      l = fill_dir
+      e = [0.46, 0.64, 0.78] * (0.22 + 0.78 * ms_fill) * (0.30 + 0.70 * ao_deep)
+    }
+    if i == 5 {
+      l = normalize(n + [0.0, 0.35, 0.0])
+      e = env_d * (2.2 * ao_deep)
+    }
+    if i == 6 {
+      l = refl
+      e = env_s * (0.58 * ao_deep)
+    }
+    c = c + eval_bsdf(b, n, v, l) * e
+  }
+  c
+}
+
+# 1. Animated ~1.55m Skinny, Hunched, Spindly Stalactite-Stone Cave-Creature (exact L = 1.0000!)
+kind CaveGolem @World (at: p3@World) {
+  shape(q, n) {
+    let t = time / 1s
+    let b = golem_breath(t)
+    let dy = 0.018 * b
+    let dz = 0.012 * b
+    let pivot = golem_head_pivot(at, t)
+    let yaw = golem_head_yaw(t)
+    let pitch = golem_head_pitch(t)
+    let roll = golem_head_roll(t)
+
+    let zero = [0.0, 0.0, 0.0]@World
+    map head_xf = q |> move(zero - pivot) |> rot_y(-yaw) |> rot_x(-pitch) |> rot_z(-roll)
+    let hp = head_xf.p
+
+    # --- Wet Stalactite Limestone & Cave-Moss Materials ---
+    let sb = stone_bump(q, n, 3.6, 0.022)
+    let grain = warped_fbm(q * 3.2, 2.5, 0.65)
+    let moss_n = warped_fbm(q * 2.6 + [1.7, 0.5, -1.2], 1.9, 0.52)
+    let damp_moss = smoothstep(0.30, 0.78, n.y) * smoothstep(0.38, 0.78, moss_n) * smoothstep(0.25, 1.45, q.y)
+    let pale_limestone = [0.125, 0.128, 0.122]
+    let dark_slate = [0.036, 0.042, 0.046]
+    let stone_base = mix(dark_slate, pale_limestone, smoothstep(0.28, 0.80, grain) * 0.68) * (0.64 + 0.44 * sb.w)
+    let moss_tint = mix([0.040, 0.088, 0.035], [0.075, 0.142, 0.048], moss_n)
+    let stone_col = mix(stone_base, moss_tint, damp_moss * 0.68)
+    let stone_rough = clamp(mix(0.68, 0.92, damp_moss) + (0.5 - sb.w) * 0.10, 0.48, 0.96)
+    let stone_mat = ggx_bump(stone_col, stone_rough, 0.02, sb.xyz)
+      + coat_bump(0.10 * (1.0 - damp_moss), 0.36, sb.xyz * 0.35)
+
+    # Detailed Luminous Subterranean Cave-Dweller Eyes: striated pale-amber iris + dark obsidian limbal ring + sharp vertical slit pupil!
+    let ho = head_xf.pt(0.0, 0.0, 0.0)
+    let rel_h = hp - ho
+    let eye_c = head_xf.pt(select(-0.040, 0.040, rel_h.x >= 0.0), 0.020, 0.090)
+    let ed = normalize(hp - eye_c)
+    let p_rad = sqrt(ed.x * ed.x * 5.2 + ed.y * ed.y * 0.95)
+    let i_rad = sqrt(ed.x * ed.x + ed.y * ed.y)
+    let is_pupil = 1.0 - smoothstep(0.19, 0.27, p_rad)
+    let limbal = smoothstep(0.52, 0.80, i_rad)
+    let azimuth = atan2(ed.y, ed.x)
+    let iris_tex = 0.72 + 0.16 * sin(azimuth * 29.0 + 2.0 * sin(azimuth * 7.0) + i_rad * 13.0)
+    let lid_shadow = 1.0 - 0.58 * smoothstep(0.08, 0.52, ed.y)
+    let collarette = 1.0 - smoothstep(0.20, 0.50, i_rad)
+    let pulse = 0.90 + 0.10 * sin(t * 2.6)
+    let iris_col = mix(mix([0.46, 0.22, 0.042], [0.77, 0.48, 0.10], collarette), [0.02, 0.015, 0.008], limbal) * iris_tex
+    let iris_emit = mix([0.82, 0.39, 0.065], [0.02, 0.01, 0.004], limbal) * iris_tex * lid_shadow * (1.0 - is_pupil) * pulse
+    let catch_dot = smoothstep(0.985, 0.996, dot(ed, normalize([0.28, 0.48, 0.83])))
+    let eye_mat = ggx(mix(iris_col, [0.002, 0.002, 0.003], is_pupil), 0.38, 0.0)
+      + emit_lobe(iris_emit + [1.20, 1.05, 0.75] * catch_dot) + coat(0.23, 0.18)
+
+    # --- Gaunt Expressive Subterranean Head (Head-Local, exact L = 1.0000!) ---
+    let cranium = ellipsoid(hp - head_xf.pt(0.0, 0.040, -0.020), [0.094, 0.112, 0.108])
+    let jaw_cone = round_cone(hp, head_xf.pt(0.0, -0.008, 0.036), head_xf.pt(0.0, -0.106, 0.092), 0.066m, 0.028m)
+    let cheek_l = round_cone(hp, head_xf.pt(-0.074, -0.004, 0.068), head_xf.pt(-0.084, -0.020, 0.005), 0.026m, 0.022m)
+    let cheek_r = round_cone(hp, head_xf.pt(0.074, -0.004, 0.068), head_xf.pt(0.084, -0.020, 0.005), 0.026m, 0.022m)
+    let ear_l = round_cone(hp, head_xf.pt(-0.090, 0.024, -0.006), head_xf.pt(-0.146, 0.054, -0.044), 0.017m, 0.006m)
+    let ear_r = round_cone(hp, head_xf.pt(0.090, 0.024, -0.006), head_xf.pt(0.146, 0.054, -0.044), 0.017m, 0.006m)
+    let skull_raw = smin(
+      smin(cranium, jaw_cone, 0.024),
+      smin(min(cheek_l, cheek_r), min(ear_l, ear_r), 0.012),
+      0.018,
+    )
+
+    # Sunken hollow cheekbones + heavy craggy overhanging brow + deep eye sockets + hooked stone nose
+    let hollow_l = sphere(hp - head_xf.pt(-0.062, -0.044, 0.076), 0.034)
+    let hollow_r = sphere(hp - head_xf.pt(0.062, -0.044, 0.076), 0.034)
+    let brow_l = vesica_segment(hp, head_xf.pt(-0.008, 0.056, 0.112), head_xf.pt(-0.084, 0.046, 0.074), 0.016m)
+    let brow_r = vesica_segment(hp, head_xf.pt(0.008, 0.056, 0.112), head_xf.pt(0.084, 0.046, 0.074), 0.016m)
+    let sock_l = sphere(hp - head_xf.pt(-0.040, 0.020, 0.098), 0.031)
+    let sock_r = sphere(hp - head_xf.pt(0.040, 0.020, 0.098), 0.031)
+    let nose = round_cone(hp, head_xf.pt(0.0, 0.042, 0.106), head_xf.pt(0.0, -0.016, 0.128), 0.013m, 0.017m)
+    let mouth_cut = round_box(hp - head_xf.pt(0.0, -0.066, 0.104), [0.044, 0.008, 0.024], 0.004)
+
+    let head_carved = ssub(
+      smin(brow_carve(ssub(skull_raw, min(hollow_l, hollow_r), 0.014), sock_l, sock_r, min(brow_l, brow_r)), nose, 0.009),
+      mouth_cut,
+      0.006,
+    )
+    let eyes_sdf = min(
+      sphere(hp - head_xf.pt(-0.040, 0.020, 0.090), 0.0205),
+      sphere(hp - head_xf.pt(0.040, 0.020, 0.090), 0.0205),
+    )
+
+    # --- Sharp Hunched C-Arch Spine, Narrow Bony Shoulders & Gaunt Ribcage (synced with heave!) ---
+    let qb = q - [0.0, dy, dz]
+    let neck = round_cone(qb, at + [0.0, 1.24, 0.25], at + [0.0, 1.38, 0.06], 0.045m, 0.056m)
+    let spine_up = bezier_cone(qb, at + [0.0, 1.38, 0.06], at + [0.0, 1.47, -0.14], at + [0.0, 1.16, -0.26], 0.062m, 0.075m)
+    let spine_ridge = bezier_cone(qb, at + [0.0, 1.44, -0.05], at + [0.0, 1.49, -0.20], at + [0.0, 1.06, -0.30], 0.024m, 0.022m)
+    let clav_bar = round_cone(qb, at + [-0.17, 1.34, 0.02], at + [0.17, 1.34, 0.02], 0.058m, 0.058m)
+    let scap_l = round_cone(qb, at + [-0.16, 1.36, -0.04], at + [-0.11, 1.16, -0.22], 0.052m, 0.040m)
+    let scap_r = round_cone(qb, at + [0.16, 1.36, -0.04], at + [0.11, 1.16, -0.22], 0.052m, 0.040m)
+    let ribcage = ellipsoid(qb - (at + [0.0, 1.14, -0.06]), [0.152, 0.182, 0.132])
+    let rib_arc = round_cone(qb, at + [-0.145, 1.10, -0.02], at + [0.145, 1.10, -0.02], 0.022m, 0.022m)
+    let uarm_l = round_cone(qb, at + [-0.175, 1.33, 0.01], at + [-0.30, 0.90, -0.06], 0.045m, 0.038m)
+    let uarm_r = round_cone(qb, at + [0.175, 1.33, 0.01], at + [0.30, 0.90, -0.06], 0.045m, 0.038m)
+
+    let upper_body = smin(
+      smin(smin(neck, spine_up, 0.032), smin(spine_ridge, clav_bar, 0.026), 0.032),
+      smin(smin(ribcage, rib_arc, 0.018), smin(min(scap_l, scap_r), min(uarm_l, uarm_r), 0.024), 0.028),
+      0.032,
+    )
+
+    # --- Pinched Waist, Lower C-Spine, Elongated Spindly Forearms, Bony Fingers & Crouched Bowed Legs ---
+    let spine_lo = bezier_cone(q, at + [0.0, 1.16, -0.26], at + [0.0, 0.90, -0.23], at + [0.0, 0.66, -0.13], 0.070m, 0.060m)
+    let waist = ellipsoid(q - (at + [0.0, 0.88, -0.12]), [0.095, 0.132, 0.092])
+    let pelvis = ellipsoid(q - (at + [0.0, 0.68, -0.14]), [0.132, 0.092, 0.102])
+
+    # Knobby stone elbows + long spindly forearms + splayed bony fingers reaching onto wet cavern rock!
+    let elbow_l = sphere(q - (at + [-0.30, 0.90, -0.06]), 0.052)
+    let elbow_r = sphere(q - (at + [0.30, 0.90, -0.06]), 0.052)
+    let fore_l = round_cone(q, at + [-0.30, 0.90, -0.06], at + [-0.34, 0.22, 0.25], 0.042m, 0.034m)
+    let fore_r = round_cone(q, at + [0.30, 0.90, -0.06], at + [0.34, 0.22, 0.25], 0.042m, 0.034m)
+    let hand_l = min(
+      round_cone(q, at + [-0.34, 0.22, 0.25], at + [-0.41, 0.06, 0.36], 0.024m, 0.010m),
+      round_cone(q, at + [-0.34, 0.22, 0.25], at + [-0.30, 0.05, 0.40], 0.024m, 0.010m),
+    )
+    let hand_r = min(
+      round_cone(q, at + [0.34, 0.22, 0.25], at + [0.41, 0.06, 0.36], 0.024m, 0.010m),
+      round_cone(q, at + [0.34, 0.22, 0.25], at + [0.30, 0.05, 0.40], 0.024m, 0.010m),
+    )
+
+    # Crouched thin bowed legs + knobby knees + skinny shins + splayed gripping rocky toes!
+    let thigh_l = round_cone(q, at + [-0.11, 0.66, -0.12], at + [-0.22, 0.44, 0.16], 0.058m, 0.048m)
+    let thigh_r = round_cone(q, at + [0.11, 0.66, -0.12], at + [0.22, 0.44, 0.16], 0.058m, 0.048m)
+    let knee_l = sphere(q - (at + [-0.22, 0.44, 0.16]), 0.055)
+    let knee_r = sphere(q - (at + [0.22, 0.44, 0.16]), 0.055)
+    let shin_l = round_cone(q, at + [-0.22, 0.44, 0.16], at + [-0.18, 0.08, -0.02], 0.042m, 0.034m)
+    let shin_r = round_cone(q, at + [0.22, 0.44, 0.16], at + [0.18, 0.08, -0.02], 0.042m, 0.034m)
+    let foot_l = min(
+      round_cone(q, at + [-0.18, 0.08, -0.02], at + [-0.24, 0.04, 0.16], 0.032m, 0.014m),
+      round_cone(q, at + [-0.18, 0.08, -0.02], at + [-0.14, 0.04, 0.18], 0.030m, 0.014m),
+    )
+    let foot_r = min(
+      round_cone(q, at + [0.18, 0.08, -0.02], at + [0.24, 0.04, 0.16], 0.032m, 0.014m),
+      round_cone(q, at + [0.18, 0.08, -0.02], at + [0.14, 0.04, 0.18], 0.030m, 0.014m),
+    )
+
+    let lower_core = smin(smin(spine_lo, waist, 0.030), pelvis, 0.030)
+    let forearms = smin(smin(min(elbow_l, elbow_r), min(fore_l, fore_r), 0.022), min(hand_l, hand_r), 0.016)
+    let legs = smin(
+      smin(min(thigh_l, thigh_r), min(knee_l, knee_r), 0.022),
+      smin(min(shin_l, shin_r), min(foot_l, foot_r), 0.018),
+      0.022,
+    )
+
+    let body_all = smin(
+      smin(head_carved, upper_body, 0.024),
+      smin(lower_core, min(forearms, legs), 0.032),
+      0.034,
+    )
+
+    let bound = sphere(q - (at + [0.0, 0.78, 0.04]), 1.12)
+    union(0.002) {
+      max(body_all, bound) with stone_mat
+      max(eyes_sdf, bound) with eye_mat
+    }
+  }
+}
+
+# 2. Separate Static Wet Stalagmite Limestone Cavern Rock Plinth & Bioluminescent Fungus Clusters (exact L = 1.0000!)
+kind CavernPlinth @World (at: p3@World) {
+  shape(q, n) {
+    let t = time / 1s
+    let pb = stone_bump(q, n, 2.2, 0.026)
+    let moss_n = warped_fbm(q * 2.1 + [0.8, 0.3, -1.5], 1.8, 0.54)
+    let wet_moss = smoothstep(0.45, 0.88, n.y) * smoothstep(0.40, 0.80, moss_n)
+    let rock_col = mix([0.024, 0.029, 0.034], [0.068, 0.072, 0.074], pb.w * 0.72)
+    let rock_moss = mix(rock_col, [0.038, 0.086, 0.034], wet_moss * 0.74)
+    let rock_mat = ggx_bump(rock_moss, mix(0.72, 0.94, wet_moss), 0.02, pb.xyz)
+      + coat_bump(0.10 * (1.0 - wet_moss), 0.36, pb.xyz * 0.35)
+
+    let glow_pulse = 0.86 + 0.14 * sin(t * 1.9 + q.x * 4.0)
+    let fungus_mat = ggx([0.14, 0.08, 0.02], 0.35, 0.0)
+      + emit_lobe([0.85, 0.37, 0.055] * glow_pulse)
+
+    # Damp layered cavern limestone rock mound directly supporting splayed rocky toes & fingers
+    let mound_top = ellipsoid(q - (at + [0.0, -0.14, 0.06]), [0.95, 0.18, 0.88])
+    let mound_base = ellipsoid(q - (at + [0.0, -0.32, 0.02]), [1.42, 0.24, 1.32])
+    let ledge_l = ellipsoid(q - (at + [-0.52, -0.06, 0.22]), [0.36, 0.12, 0.34])
+    let ledge_r = ellipsoid(q - (at + [0.52, -0.06, 0.22]), [0.36, 0.12, 0.34])
+
+    # Framing wet stalagmite spires rising behind/beside the crouched cave-dweller (never blocking views!)
+    let stag1 = round_cone(q, at + [-0.88, -0.25, -0.52], at + [-0.94, 0.72, -0.58], 0.22m, 0.045m)
+    let stag2 = round_cone(q, at + [-0.66, -0.25, -0.72], at + [-0.62, 0.42, -0.76], 0.16m, 0.035m)
+    let stag3 = round_cone(q, at + [0.84, -0.25, -0.56], at + [0.90, 0.64, -0.62], 0.20m, 0.042m)
+    let stag4 = round_cone(q, at + [0.64, -0.25, -0.76], at + [0.60, 0.34, -0.80], 0.15m, 0.034m)
+
+    let cavern_rock = smin(
+      smin(smin(mound_top, mound_base, 0.08), min(ledge_l, ledge_r), 0.06),
+      smin(min(stag1, stag2), min(stag3, stag4), 0.06),
+      0.08,
+    )
+
+    # Small glowing bioluminescent amber-fungus clusters nestled in rock crevices!
+    let f1 = sphere(q - (at + [0.58, 0.04, 0.34]), 0.045)
+    let f2 = sphere(q - (at + [0.64, 0.02, 0.28]), 0.032)
+    let f3 = sphere(q - (at + [-0.56, 0.03, 0.36]), 0.038)
+    let f4 = sphere(q - (at + [0.76, 0.06, -0.34]), 0.042)
+    let fungus_sdf = min(min(f1, f2), min(f3, f4))
+
+    let bound = sphere(q - (at + [0.0, 0.12, -0.08]), 1.85)
+    union(0.004) {
+      max(cavern_rock, bound) with rock_mat
+      max(fungus_sdf, bound) with fungus_mat
+    }
+  }
+}
+
+build {
+  emit CaveGolem(at: [0.0, 0.0, 0.0]@World)
+  emit CavernPlinth(at: [0.0, 0.0, 0.0]@World)
+}
+
+schedule Main {
+  orbit(
+    at: [0.0, 0.78 + 0.46 * close_up, 0.04 + 0.26 * close_up]@World,
+    radius: 3.45m - 2.73m * close_up,
+    height: 0.18m - 0.12m * close_up,
+    period: 18s + 72s * idle_shot,
+    fov: 38deg - 6deg * close_up,
+  )
+  # 1. Multi-Workgroup GPU Shared-Memory FTL + XPBD Fur Guide Solver (gentle damp cavern draft!)
+  fur_sim(256u, 0, -0.55, -0.30)
+  # 2. Render Skinny Spindly CaveGolem + Damp CavernPlinth into Vis64 + DepthBuf + 2048px ShadowMap!
+  cull_indirect(CaveGolem, CavernPlinth)
+  render_bundle(Vis64) {
+    draw_indirect(CaveGolem)
+    draw_indirect(CavernPlinth)
+  }
+  find_shadow_map(CaveGolem, CavernPlinth, size: 2048)
+  # 3. All 9,216 procedural lank shaggy fur strands cast real 2048px soft shadows onto gaunt stone & cavern rock!
+  fur_cast_shadow(552960u)
+  # 4. Shade CaveGolem + CavernPlinth with Subterranean Cavern Lighting + DepthBuf contact shadows!
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: cave_light, sun: [0.36, 0.84, 0.41], contact: true)
+  # Resolve granite and moss on visible hits before drawing the shared groom.
+  pass cave_stone reads [FrameUniform, ColorHdr, Vis64, DfgLut] writes [LocalLitHdr] {
+    draw("hairy_golem_v2/stone.wgsl","screen","stone",vertices: 3,cull: none,
+      granite: "../stdlib/textures/granite_study.wgsl", moss: "../stdlib/textures/moss_study.wgsl",
+      glint: "../stdlib/materials/glint_ggx.wgsl", beauty: if aov == beauty { 1 } else { 0 },
+      lattice_src: "../stdlib/noise/value3.wgsl", grad: "../stdlib/noise/grad_deriv.wgsl",
+      spectra: "../stdlib/noise/ridged_spectra.wgsl", filter: "../stdlib/textures/micro_filter.wgsl",
+      atoms: "../stdlib/textures/micro_atoms.wgsl", surface: "../stdlib/materials/micro_surface.wgsl",
+      dfg: "../stdlib/materials/dfg_lut.wgsl", pbr: "../stdlib/materials/openpbr.wgsl")
+  }
+  pass stone_resolve reads [LocalLitHdr] writes [ColorHdr] {
+    draw("../stdlib/lighting/local_lights_blit.wgsl","vs_local_blit","fs_local_blit",vertices: 3,cull: none)
+  }
+  pass cave_pelt reads [FrameUniform, FurGuideNodes, ShadowMap] writes [ColorHdr, Vis64, DepthBuf] {
+    draw("hairy_golem_v2/pelt.wgsl","vs_fur_scene","pelt",cull: none,blend: opaque,vertices: 552960u,
+      ribbons: "../stdlib/physics/fur_draw.wgsl", fiber: "../stdlib/materials/hair_marschner.wgsl",
+      groom: "../stdlib/textures/fur_study.wgsl",
+      aov_mode: if aov == normal { 1 } else if aov == albedo { 2 } else { 0 },
+      lattice_src: "../stdlib/noise/value3.wgsl", grad: "../stdlib/noise/grad_deriv.wgsl",
+      spectra: "../stdlib/noise/ridged_spectra.wgsl", filter: "../stdlib/textures/micro_filter.wgsl",
+      atoms: "../stdlib/textures/micro_atoms.wgsl", surface: "../stdlib/materials/micro_surface.wgsl",
+      dfg: "../stdlib/materials/dfg_lut.wgsl", pbr: "../stdlib/materials/openpbr.wgsl")
+  }
+  # 6. ACES Filmic Tonemap + Wet Limestone Cavern Backdrop + FXAA!
+  tonemap_aces(ColorHdr, sky: cavern_sky, aa: true)
+}
