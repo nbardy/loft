@@ -1,0 +1,50 @@
+use self::stone::{crag, roll, pitch, yaw}
+
+fn stone_hand(p: rgb) -> f {
+  let palm = crag(pitch(roll(p-[223,-132,116],-0.17),-0.45),[43,32,51])
+  var fingers = 300.0
+  for i in 0..4 {
+    let j = f32(i)
+    let fan = (j-1.5)
+    let fx = 220+fan*20
+    let reach = 170-3*fan*fan-4*fan
+    let knuckle = crag(pitch(roll(p-[fx,-145,reach-15],0.08*fan),-0.45),[12,17,26])
+    let mid = crag(pitch(yaw(p-[fx+fan*2,-157,reach+7],0.1*fan),-0.51),[10,12,19])
+    let end = crag(pitch(p-[fx+fan*3,-171,reach+19],-0.98),[9,10,15])
+    fingers = min(fingers,min(knuckle,smin(mid,end,2.5)))
+  }
+  let thumb = crag(roll(pitch(p-[184,-146,122],-0.55),-0.55),[16,14,32])
+  let pad = crag(pitch(yaw(p-[173,-165,142],-0.45),-0.90),[12,14,21])
+  min(smin(palm,fingers,3.0),smin(thumb,pad,3.0))
+}
+
+pub fn body_mass(w: rgb) -> f {
+  # One elbow advances and one shoulder rises, breaking the frontal arch.
+  let handed = clamp(w.x/140.0,-1,1)
+  let p = [abs(w.x),w.y-6*handed,w.z-11*handed]
+  let back = crag(pitch(w-[0,71,-49],0.48),[124,135,101])
+  let chest = crag(pitch(w-[0,56,3],0.39),[131,96,82])
+  let pelvis = crag(pitch(w-[0,-57,-84],0.23),[104,77,81])
+  let spine = crag(pitch(w-[0,132,-10],0.58),[99,88,96])
+  var trunk = smin(smin(back,chest,17),smin(pelvis,spine,18),18)
+  let pec = crag(roll(p-[62,69,65],0.19),[61,57,38])
+  trunk = smin(trunk,pec,7)
+  let haunch = crag(pitch(roll(p-[100,-86,-56],-0.25),0.79),[62,80,59])
+  let knee = crag(pitch(p-[108,-106,0],0.52),[47,45,44])
+  let hock = crag(pitch(p-[102,-137,-70],-0.89),[41,49,63])
+  let foot = crag(pitch(p-[102,-162,-44],0.04),[47,25,72])
+  let legs = min(smin(haunch,knee,8),smin(hock,foot,6))
+  let shoulder = crag(roll(pitch(p-[146,132,-4],0.22),-0.42),[82,71,83])
+  let upper = crag(roll(pitch(p-[199,67,-7],-0.16),0.34),[46,80,53])
+  let elbow = crag(roll(p-[219,21,-5],0.32),[49,46,52])
+  let forearm = crag(pitch(roll(p-[228,-42,47],0.06),-0.63),[51,94,47])
+  let cuff = crag(pitch(roll(p-[227,-96,92],-0.03),-0.68),[38,48,36])
+  let ridge = crag(pitch(roll(p-[251,-34,52],0.07),-0.64),[29,80,38])
+  let arms = min(smin(shoulder,upper,10),min(smin(elbow,forearm,6),smin(ridge,cuff,6)))
+  let shell = min(smin(smin(trunk,legs,10),arms,10),smin(cuff,stone_hand(p),5))
+  # A single broken escarpment rises on the far shoulder, then steps down the back.
+  let spire = crag(roll(pitch(w-[-141,185,-39],-0.29),0.32),[34,62,39])
+  let stump = crag(roll(pitch(w-[-187,166,-43],-0.21),0.55),[28,51,33])
+  let dorsal = crag(pitch(roll(w-[24,155,-90],-0.31),-0.51),[39,58,43])
+  min(shell,min(spire,min(stump,dorsal)))
+}

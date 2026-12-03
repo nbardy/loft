@@ -1,0 +1,61 @@
+use self::materials::{key_radiance}
+use stdlib::field::field::{VolHairLockRow}
+
+# Felted peat follows the nape and the outside of the planted arm. The coordinate
+# changes continuously from a shoulder yoke to the descending arc around the elbow.
+pub fn peat_depth(w: rgb) -> f {
+  let side = clamp(w.x/90.0,-1,1)
+  let x = abs(w.x)
+  let y = w.y-6*side
+  let z = w.z-11*side
+  let arm_x = 218-0.31*clamp(y-30,0,160)
+  let arm_z = -3+0.49*max(15-y,0)
+  let phi = atan2(z-arm_z,x-arm_x)
+  let outer = smoothstep(85,202,x)
+  let dorsal = 1-smoothstep(-97,-12,z)
+  let back_hem = 111-122*dorsal+14*sin(0.040*x+0.8)
+  let arm_hem = -11+19*sin(2*phi+0.6)+12*cos(3*phi-0.5)+8*side
+  let hem = mix(back_hem,arm_hem,outer)
+  let top = smoothstep(hem-19,hem+18,y)
+  let inward = smoothstep(0.06,0.90,outer+0.97*dorsal+0.84*smoothstep(105,185,y))
+  let neckline = 1-smoothstep(61+41*outer,92+44*outer,z)
+  let armhole = smoothstep(98,181,x+0.67*max(0,y-28)+max(0,-z-48))
+  let feather = top*neckline*inward*armhole
+  let flute = 0.5+0.5*cos(7*phi+0.035*y+0.7*sin(0.039*y)+0.5*side)
+  let nap = 0.5+0.5*sin(0.064*z-0.032*x+0.019*y)
+  feather*(7.0+5.2*flute*flute+3.0*nap)
+}
+
+pub fn peat_light(p: rgb,n: rgb,v: rgb,sun: rgb,occ: v4) -> rgb {
+  felt_bed(p,n,v,sun,occ)
+}
+fn felt_bed(p: rgb,n: rgb,v: rgb,sun: rgb,occ: v4) -> rgb =
+  wgsl(p: rgb,n: rgb,v: rgb,sun: rgb,occ: v4) -> rgb { return bed_light(p,n,v,sun,occ); }
+
+# Two outward normals measured on the peat bed keep a broad, turning lock
+# resting across the shoulder. Width and fork stations remain editable per guide.
+pub struct TuftBed { root: v4, tip: v4 }
+pub fn coat_beauty() -> f { 0.0 }
+
+pub schedule cast_mantle(capacity = 128) {
+  table(VolHairLocks,row: VolHairLockRow,capacity: capacity)
+  table(TuftBeds,row: TuftBed,capacity: capacity)
+  pass mantle_shadow reads [FrameUniform,VolHairLocks,TuftBeds] writes [ShadowMap] {
+    draw("locks.wgsl","vs_mantle_shadow","fs_vol_hair_locks_shadow",
+      cull: none,blend: opaque,vertices: capacity * 3360,
+      view_kind: coat_beauty,hair: "../../stdlib/materials/hair_marschner.wgsl",tufts: "tuft.wgsl",nap: "nap.wgsl",sun_color: key_radiance, clump_library: "../../stdlib/field/vol_clump_hair.wgsl",
+      shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",
+      hair_config: "VhlConfig(vec3f(0),0.0,vec3f(0),vec3f(0),0.0,0u)")
+  }
+}
+
+pub schedule draw_mantle(capacity = 128, view = coat_beauty) {
+  pass mantle_draw reads [FrameUniform,VolHairLocks,TuftBeds,ShadowMap] writes [ColorHdr,Vis64,DepthBuf] {
+    draw("locks.wgsl","vs_mantle","fs_mantle",
+      cull: none,blend: opaque,vertices: capacity * 3360,
+      view_kind: view,hair: "../../stdlib/materials/hair_marschner.wgsl",tufts: "tuft.wgsl",nap: "nap.wgsl",sun_color: key_radiance, clump_library: "../../stdlib/field/vol_clump_hair.wgsl",
+      shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",
+      hair_config: "VhlConfig(vec3f(0),0.0,vec3f(0.059,0.043,0.034),vec3f(0.240,0.221,0.126),4.4,{{AOV_MODE}}u)",
+      aov_mode: if aov == normal { 1 } else { 0 })
+  }
+}

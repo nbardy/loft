@@ -1,0 +1,106 @@
+use self::stone::{crag, roll, pitch, yaw, cut_line}
+use stdlib::sdf::solid::{sphere, ellipsoid}
+use stdlib::materials::bsdf::{ggx, emit_lobe}
+use self::materials::{lid_color}
+
+# A sweeping arris is shared by the frontal plane and the underside of each brow.
+# The tail recedes in Z and both planes run back inside the vault at the temple.
+fn brow_shelf(w: rgb) -> f {
+  let lateral = sqrt(w.x*w.x+9.0)
+  let u = clamp(lateral/92.0,0,1)
+  let side = w.x/92.0
+  let crest_y = 173.0-24.0*u-4.0*u*u+3.8*sin(3.9*u)+7.5*side
+  let crest_z = 182.0+27.0*sin(3.14*u)-42.0*u*u+3.0*side
+  let y = w.y-crest_y
+  let z = w.z-crest_z
+  let roof = 0.76*z+0.65*y
+  let soffit = 0.48*z-0.88*y
+  let lip = smax(roof,soffit,6.0)
+  let rear = 111.0+9*u-w.z
+  let seat = max(rear,max(lateral-91.0,-y-25.0))
+  smax(lip,seat,6.5)
+}
+
+# Each socket has a deep broad hollow and a stone bed behind the narrow aperture.
+# Its lower rim runs uphill from the inner corner to become the zygomatic arch.
+fn orbital_bed(w: rgb) -> f {
+  let p = [abs(w.x)-43,w.y-138-w.x*0.023,w.z-165]
+  let bed = crag(roll(p,-0.075),[30,19,22])
+  let aperture = (length([p.x/23.5,(p.y+0.097*p.x)/8.3,(p.z-22)/22])-1)*8.3
+  ssub(bed,aperture,2.4)
+}
+
+pub fn skull(w: rgb) -> f {
+  let p = [abs(w.x),w.y,w.z]
+  let vault = crag(pitch(w-[0,150,108],0.13),[91,89,76])
+  let occiput = crag(pitch(w-[0,150,68],0.47),[87,80,68])
+  let jaw = crag(pitch(w-[0,75,141],-0.13),[70,55,53])
+  let chin = crag(pitch(w-[0,54,170],0.05),[48,31,33])
+  let side = crag(roll(pitch(p-[65,89,144],0.16),-0.26),[29,51,45])
+  let mask = smin(smin(vault,occiput,11),smin(jaw,min(chin,side),5),7)
+  let eye_p = p-[43,138+w.x*0.023,192]
+  let orbit = (length(roll(eye_p,-0.10)/[38,25,39])-1)*25
+  let recessed = ssub(mask,orbit,4.5)
+  let cheek_p = roll(yaw(p-[57,107,161],0.33),0.30)
+  let cheek_blank = crag(cheek_p,[39,29,39])
+  let cheek_roof = 0.95*cheek_p.y+0.29*cheek_p.z-18.0
+  let cheek_face = 0.27*cheek_p.x-0.43*cheek_p.y+0.85*cheek_p.z-28.0
+  let cheek = smax(cheek_blank,max(cheek_roof,cheek_face),4.0)
+  let root = crag(pitch(w-[0,140,174],-0.28),[16,48,28])
+  let tip_blank = crag(pitch(w-[0,112,193],-0.16),[21,18,25])
+  let tip = smax(tip_blank,0.92*(w.z-214)-0.31*(w.y-111),2.8)
+  let lip_p = w-[0,85,178]
+  let muzzle = smax(crag(pitch(lip_p,-0.04),[46,17,25]),
+                    0.23*p.x+0.27*lip_p.y+0.91*lip_p.z-24.0,3)
+  let vent_p = pitch(roll(p-[13,104,209],0.33),-0.58)
+  let vent = (length(vent_p/[5.5,9,12])-1)*5.5
+  let bridge = ssub(smin(root,tip,6),vent,2.1)
+  let frontal = smin(recessed,smin(brow_shelf(w),bridge,11),10)
+  let face = smin(smin(frontal,cheek,7),smin(orbital_bed(w),muzzle,4),5)
+  let lips = w.y-(73.0-0.085*p.x+0.003*w.x)
+  let mouth = max(abs(lips)-3.5,max(180-w.z,p.x-43))
+  let crown = crag(roll(pitch(w-[-25,212,112],0.17),0.16),[37,40,45])
+  let crown_r = crag(roll(w-[32,207,106],-0.30),[35,32,42])
+  let forehead = min(max(face,-mouth),min(crown,crown_r))
+  # The fissure follows the surface. Its floor survives where the crown changes thickness.
+  let line = abs(w.x+0.30*(w.y-202)-3+1.4*sin((w.y-202)*0.10))
+  let fissure = 5.5*(1-smoothstep(0.8,5.5,line))*smoothstep(189,205,w.y)*smoothstep(130,150,w.z)
+  let stone = forehead + fissure
+  let seal = [w.x+23,w.y-220]
+  let stem = cut_line(seal,[0,-12],[0,12])
+  let fork = min(cut_line(seal,[-10,9],[0,0]),cut_line(seal,[0,-4],[10,6]))
+  let rune = max(min(stem,fork)-3.2,142-w.z)
+  let scar = max(abs(w.x-55-0.32*(w.y-106))-2.3,max(96-w.y,max(w.y-123,180-w.z)))
+  max(max(stone,min(stone+6.0,-rune)),-scar)
+}
+
+pub kind Ember @World (at: p3@World) {
+  shape(q,n) {
+    let d = q-at
+    let eye_uv = (d.xy-[0.0004,-0.0006])/[0.013,0.0075]
+    let radial = length(eye_uv)
+    let spoke = sin(17*atan2(eye_uv.y,eye_uv.x)+3*sin(radial*7)+0.8*sin(31*atan2(eye_uv.y,eye_uv.x)))
+    let iris = (1-smoothstep(0.54,0.96,radial))*(0.80+0.20*spoke)
+    let pupil = 1-smoothstep(0.70,1.0,length((eye_uv-[0.08,-0.04])/[0.17,0.37]))
+    # The ellipsoid chord filters the internal warm source through more wax at its centre.
+    let chord = 2*0.0105*sqrt(max(0,1-dot(d.xy/[0.0185,0.0095],d.xy/[0.0185,0.0095])))
+    let cloud = vnoise(d*274+[3,1,9])
+    let wax = exp(-chord*[28,85,166]*(0.72+0.53*cloud))
+    let coal = ([0.29,0.049,0.005]+4.90*iris*[0.99,0.65,0.16]*wax)*(1-0.92*pupil)
+    # The two intersecting arcs taper the aperture toward both canthi. The shell
+    # overlaps the field behind the eye, so the ember remains seated at grazing angles.
+    let x = select(-d.x,d.x,at.x>0)
+    let y = d.y+0.12*x
+    let upper = length([0.92*x,y+0.020])-0.0237
+    let lower = length([0.80*x,y-0.027])-0.033
+    let aperture = max(max(upper,lower),-d.z-0.004)
+    let surround = ellipsoid(d+[0,0,0.006],[0.026,0.018,0.019])
+    let lids = ssub(surround,aperture,0.0013)
+    let bound = sphere(d,0.034)
+    let basalt = lid_color(q.xyz,n.xyz)
+    union(0.00015) {
+      max(lids,bound) with ggx(basalt,0.88,0)
+      max(ellipsoid(d,[0.0185,0.0095,0.0105]),bound) with ggx([0.19,0.071,0.013],0.30,0)+emit_lobe(coal)
+    }
+  }
+}
