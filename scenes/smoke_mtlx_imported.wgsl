@@ -322,10 +322,24 @@ fn mx_standard_surface_to_micro(base: vec3f, n: vec3f, t: vec3f, emission: vec3f
                                 sheen: vec3f, sheen_rough: f32, height_m: f32) -> MicroSurface {
     let normal = mx_normal(n);
     let tangent = mx_unit(t-normal*dot(normal,t),mx_tangent(normal));
-    return MicroSurface(base,emission,normal,height_m,clamp(rough,0.0,1.0),saturate(metal),
-                        clamp(aniso,-1.0,1.0),tangent,saturate(coat),saturate(coat_rough),
-                        max(ior,1.0),saturate(sss),sss_color,max(radius_mm,0.0),
-                        max(thickness_mm,0.0),saturate(ao),sheen,saturate(sheen_rough));
+    var s = micro_surface_default(base,normal);
+    s.emission = emission;
+    s.height_m = height_m;
+    s.roughness = clamp(rough,0.0,1.0);
+    s.metallic = saturate(metal);
+    s.anisotropy = clamp(aniso,-1.0,1.0);
+    s.tangent = tangent;
+    s.coat = saturate(coat);
+    s.coat_rough = saturate(coat_rough);
+    s.ior = max(ior,1.0);
+    s.sss_weight = saturate(sss);
+    s.sss_color = sss_color;
+    s.sss_radius_mm = max(radius_mm,0.0);
+    s.thickness_mm = max(thickness_mm,0.0);
+    s.micro_ao = saturate(ao);
+    s.sheen = sheen;
+    s.sheen_rough = saturate(sheen_rough);
+    return s;
 }
 fn mx_open_pbr_surface_to_micro(base: vec3f, n: vec3f, t: vec3f, emission: vec3f,
                                 rough: f32, metal: f32, aniso: f32, ior: f32,
