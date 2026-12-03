@@ -37,6 +37,22 @@ alias loft_type_OpenPbrParams = OpenPbrParams;
 alias loft_type_OpenPbrBsdf = OpenPbrBsdf;
 alias loft_type_OpenPbrSample = OpenPbrSample;
 
+// Isotropize tangent slope covariance, then add it to squared GGX alpha.
+fn openpbr_fold_slope_variance(roughness: f32, slope_var_trace: f32) -> f32 {
+    if slope_var_trace <= 0.0 { return roughness; }
+    let alpha = roughness * roughness;
+    return sqrt(sqrt(alpha * alpha + 0.5 * slope_var_trace));
+}
+
+// Fragment-only small-tilt fit. Call in uniform control flow on a unit normal.
+fn openpbr_specular_aa(n: vec3f, roughness: f32, strength: f32) -> f32 {
+    let dx = dpdx(n);
+    let dy = dpdy(n);
+    if strength <= 0.0 { return roughness; }
+    let trace = (dot(dx, dx) + dot(dy, dy)) / 12.0;
+    return openpbr_fold_slope_variance(roughness, trace * saturate(strength));
+}
+
 fn openpbr_defaults() -> OpenPbrParams {
     return OpenPbrParams(vec3f(0.8), 0, 0, 0.4, 0.4, 1, 1.5, 0, vec3f(1),
                          0, vec3f(0.8), vec3f(0.001),

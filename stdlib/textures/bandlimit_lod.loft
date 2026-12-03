@@ -1,0 +1,52 @@
+# Include bandlimit_lod.wgsl in the consuming shader. Widths are full pitches.
+# Positive feature widths and transverse plane intersections are required.
+# Strength zero preserves the original surface, unit gain, or authored bevel.
+pub struct BlCanopySurface { normal: v3, albedo: v3, roughness: f }
+
+# context Full ray cone width at the given axial depth
+pub fn bl_footprint_width(initial_width: f, depth: f, spread: f) -> f =
+  wgsl(initial_width: f, depth: f, spread: f) -> f {
+    return bl_footprint_width(initial_width, depth, spread);
+  }
+
+# context Project a ray differential onto the same tangent plane
+pub fn bl_plane_column(origin_delta: v3, direction_delta: v3, hit_t: f, ray_dir: v3, geometric_normal: v3) -> v3 =
+  wgsl(origin_delta: v3, direction_delta: v3, hit_t: f, ray_dir: v3, geometric_normal: v3) -> v3 {
+    return bl_plane_column(origin_delta, direction_delta, hit_t, ray_dir, geometric_normal);
+  }
+
+# context Fold unresolved slope covariance trace into perceptual roughness
+pub fn bl_fold_roughness(roughness: f, slope_var_trace: f, strength: f) -> f =
+  wgsl(roughness: f, slope_var_trace: f, strength: f) -> f {
+    return bl_fold_roughness(roughness, slope_var_trace, strength);
+  }
+
+# context Decode squared GGX width matrix into axes and angle
+pub fn bl_ggx_axes(width_matrix: v3) -> v3 =
+  wgsl(width_matrix: v3) -> v3 { return bl_ggx_axes(width_matrix); }
+
+# context Retain chart detail according to footprint over feature width
+pub fn bl_chart_keep(pixel_width: f, feature_width: f) -> f =
+  wgsl(pixel_width: f, feature_width: f) -> f { return bl_chart_keep(pixel_width, feature_width); }
+
+# context Gaussian attenuation of a wave across both pixel axes
+pub fn bl_wave_gain(cycles: v2, strength: f) -> f =
+  wgsl(cycles: v2, strength: f) -> f { return bl_wave_gain(cycles, strength); }
+
+# context Fade noise octaves beyond the Nyquist frequency
+pub fn bl_octave_weight(frequency: f, pixel_width: f, strength: f) -> f =
+  wgsl(frequency: f, pixel_width: f, strength: f) -> f {
+    return bl_octave_weight(frequency, pixel_width, strength);
+  }
+
+# context Widen a shading bevel to the pixel footprint radius
+pub fn bl_sdf_bevel_lod(bevel: f, pixel_width: f, strength: f) -> f =
+  wgsl(bevel: f, pixel_width: f, strength: f) -> f {
+    return bl_sdf_bevel_lod(bevel, pixel_width, strength);
+  }
+
+# context Converge sprig normal pigment and roughness toward canopy shading
+pub fn bl_canopy_converge(surface: BlCanopySurface, colony_normal: v3, colony_rgb: v3, slope_var_trace: f, keep: f, strength: f) -> BlCanopySurface =
+  wgsl(surface: BlCanopySurface, colony_normal: v3, colony_rgb: v3, slope_var_trace: f, keep: f, strength: f) -> BlCanopySurface {
+    return bl_canopy_converge(surface, colony_normal, colony_rgb, slope_var_trace, keep, strength);
+  }
