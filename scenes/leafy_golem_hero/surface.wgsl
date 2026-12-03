@@ -171,7 +171,7 @@ fn leaf_material(s: Material, i: Varying, footprint: f32, top: bool) -> Material
     }
     if id == PAD {
         let gray = vec3f(dot(root,LUMA));
-        color = max(vec3f(0),gray+1.39*(root-gray))*vec3f(1.40,1.27,1.)*(.73+.44*tissue);
+        color = max(vec3f(0),gray+1.16*(root-gray))*vec3f(1.17,1.13,.94)*(.73+.44*tissue);
     } else if blade {
         // The packed signed reciprocal length is constant over a whole chart.
         let chart_key = bitcast<u32>(i32(round(i.chart.w*(32767./128.))));
@@ -179,7 +179,6 @@ fn leaf_material(s: Material, i: Varying, footprint: f32, top: bool) -> Material
         let hue = 2.*rnd(chart_key ^ 0x97a53bc1u)-1.;
         color *= leaf_value*(vec3f(1)+hue*vec3f(.10,0.,-.09));
     }
-    if id == PAD { color = root*(.73+.44*tissue); }
     let v = saturate(i.chart.y);
     let midrib = exp(-narrow/max(.015,.057*(1.-.65*v)));
     let axial = v-abs(distance*i.chart.w)*(1.11+.68*narrow);
@@ -204,9 +203,11 @@ fn leaf_material(s: Material, i: Varying, footprint: f32, top: bool) -> Material
     out.color *= 1.-.5*thin;
     let transmission_tint = select(vec3f(.38,.68,.23),vec3f(.58,.89,.21),id==PAD);
     out.transmission = thin*transmission_tint*exp(-vec3f(4.2,1.35,6.8)*thickness)*(1.-.64*sparse*crown);
-    out.roughness = mix(select(.75,.29,top)+.12*tissue, .81+.10*tissue, sparse);
+    let exposed_cuticle = select(0.,smoothstep(.04,.58,s.normal.z),id==LEAF && !small);
+    let blade_roughness = mix(select(.75,.29,top)+.12*tissue,.28+.08*tissue,exposed_cuticle);
+    out.roughness = mix(blade_roughness, .81+.10*tissue, sparse);
     out.specular = mix(select(.62,1.,top),.10,sparse*crown);
-    out.coat = select(.025,.32,top)*(1.-sparse);
+    out.coat = mix(select(.025,.32,top)*(1.-sparse),.76,exposed_cuticle);
     if id == PAD {
         // At the shallow dais angle the sky reflection can obscure the chartreuse pigment.
         out.specular = .32;
@@ -232,28 +233,24 @@ fn material(i: Varying, n: vec3f, footprint: f32, top: bool) -> Material {
         }
         case BONE: {
             let q = vec3f(.8*p.x+.6*p.y,-.48*p.x+.64*p.y+.60*p.z,.36*p.x-.48*p.y+.80*p.z);
-            let mineral = grain3(q*24.);
+            let grain = (grain3(q*58.)-.5)*(1.-smoothstep(.38,1.,58.*footprint));
             let pore = grain_with_gradient(q*105.+vec3f(1.9,3.8,.43));
-            let pore_filter = 1.-smoothstep(.30,.95,105.*footprint);
-            let pores = smoothstep(.64,.86,pore.w)*pore_filter;
-            let bedding = grain3(q*vec3f(24.,12.,7.));
-            let ridge_axis = vec3f(12.,-6.,105.);
-            let ridge_phase = dot(q,ridge_axis)+2.4*bedding;
-            let ridge_filter = smoothstep(.29,.70,bedding)*(1.-smoothstep(.8,2.8,105.*footprint));
-            let fluting = sin(ridge_phase)*ridge_filter;
-            let slope = -.17*pore.xyz*pores+.13*cos(ridge_phase)*ridge_filter*normalize(ridge_axis);
+            let pore_filter = 1.-smoothstep(.42,1.,105.*footprint);
+            let pores = smoothstep(.60,.81,pore.w)*pore_filter;
+            let slope = -.30*pore.xyz*pores;
             let micro = vec3f(.80*slope.x-.48*slope.y+.36*slope.z,
                               .60*slope.x+.64*slope.y-.48*slope.z,.60*slope.y+.80*slope.z);
             s.normal = normalize(n+micro-n*dot(n,micro));
-            // Signed mesh curvature follows the orbital walls, bill seams and jaw folds.
+            // Squared relative visibility doubles the optical depth in the orbital walls,
+            // bill seams and jaw folds while leaving open bone at the same AO.
             let cavity = smoothstep(.018,.28,-i.chart.z);
-            s.color = vec3f(.62,.56,.46)*(.97+.06*mineral+.04*fluting-.17*pores)*mix(1.,.66,cavity);
-            s.roughness = .73+.07*mineral+.06*pores;
-            s.ao = mix(.90,.30,cavity);
+            s.color = vec3f(.64,.556,.435)*(1.+.09*grain-.23*pores)*mix(1.,.58,cavity);
+            s.roughness = .765+.05*grain+.06*pores;
+            s.ao = .90*sq(mix(1.,1./3.,cavity));
             s.specular = .30;
             s.transmission = vec3f(.095,.046,.017)*(1.-.72*cavity);
         }
-        case SOCKET: { s.color = vec3f(.008,.006,.004)*(.80+.35*field); s.ao = .15; s.specular = .18; }
+        case SOCKET: { s.color = vec3f(.008,.006,.004)*(.80+.35*field); s.ao = .025; s.specular = .18; }
         case MOSS, LEAF, FIBRE, PAD: { return leaf_material(s,i,footprint,top); }
         case IRIS: {
             let amber = smoothstep(.08,.63,base.r);
@@ -346,7 +343,7 @@ fn light(s: Material, v: vec3f, l: vec3f, leaf: bool) -> vec3f {
         // same view-facing sheet normal. Transmission enters on the back side.
         let diffuse = budget*max(0.,nl+.25)/sq(1.25);
         let sheen = vec3f(1)*min(f*s.specular,fv)*nl*
-            ((1.-s.coat*fv)*ggx(s.roughness,nh,nl,nv)+s.coat*ggx(.14,nh,nl,nv));
+            ((1.-s.coat*fv)*ggx(s.roughness,nh,nl,nv)+s.coat*ggx(.32,nh,nl,nv));
         let fuzz = vec3f(.39,.43,.35)*s.fuzz*.16*pow(saturate(1.-nv),3.)*diffuse;
         let velvet = s.color*s.velvet*(.85*sq(1.-nv)+.48*sq(saturate(dot(v,l))))*sqrt(nl);
         return s.color*diffuse+sheen+fuzz+velvet;
@@ -397,19 +394,25 @@ fn light(s: Material, v: vec3f, l: vec3f, leaf: bool) -> vec3f {
     let shelter = max(key_shadow,moon_shadow);
     let beneath_canopy = id == BASALT || (leaf && id != PAD);
     let ambient = s.ao*select(1.,mix(.48,1.,shelter),beneath_canopy);
-    let fill_tint = select(vec3f(.101,.145,.192),vec3f(.134,.143,.145),id==BONE);
+    let fill_tint = select(vec3f(.101,.145,.192),vec3f(.139,.142,.137),id==BONE);
     let fill = fill_tint*mix(.37,1.,saturate(.54+.46*n.z))*ambient;
     let reflected = reflect(-v,s.normal);
     let rim = fresnel(dot(v,s.normal));
     var env = sky(reflected)+vec3f(.19,.27,.34)*smoothstep(-.08,.20,reflected.z)*(1.-smoothstep(.70,1.,reflected.z));
     if leaf {
-        // The wax coat retains a sharper reflection of the blue horizon than leaf tissue.
         env = mix(env,vec3f(.065,.113,.142),sq(s.roughness)*(1.-s.coat));
     }
     var color = s.color*fill*(1.-.83*s.metal)+s.emission+
         env*mix(vec3f(rim*s.specular),s.color,s.metal)*(1.-.54*s.roughness)*ambient;
     if leaf {
         color += s.transmission*vec3f(.046,.067,.071)*ambient+s.color*fill*s.velvet*.7*sq(1.-saturate(dot(v,n)));
+    }
+    if id == LEAF {
+        // A rolled blade can face the open sky on either side. Its wax reflects
+        // that opening even where the leaf tissue sits below the canopy.
+        let sky_opening = smoothstep(-.12,.30,reflected.z)*(1.-smoothstep(.55,.98,reflected.z));
+        let wax = s.coat*rim*(1.-rim)*sky_opening;
+        color += (env+vec3f(.12,.21,.31))*wax*mix(.42,1.,shelter);
     }
     color += light(s,v,l,leaf)*key_light*key_shadow;
     color += light(s,v,MOON,leaf)*moon_light*moon_shadow;

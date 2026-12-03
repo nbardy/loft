@@ -70,10 +70,10 @@ fn dais_density(p: vec3f) -> f32 {
     let wick_mist = blown_mist*(.032+.46*sheet+.68*filament)*(.14+1.55*body)*(.018+.982*opening);
     let curtain = exp(-sq((along-front)/(.067+.064*body))-sq((l.z-crest)/(.29+.09*abs(across)))-sq((across-.07)/1.22));
     let stream = exp(-sq((along-.72)/1.02)-sq(across/1.69)-sq((l.z-.08-.085*across-.15*(coarse-.5))/.60));
-    // Thin the low veil over the body while retaining the wick filaments and fen banks.
     let body_clearing = pocket(p,vec3f(.02,-1.43,1.22),vec3f(.38,.55,.65));
     let body_fog = low_fog+.42*stream*(.39+.98*body)*(.04+.96*opening);
-    var extinction = body_fog*(1.-.35*body_clearing)+wick_mist+1.25*curtain*opening*(.24+.93*body);
+    // Trim the body's optical depth by a quarter before adding the wick and banks.
+    var extinction = .75*body_fog*(1.-.35*body_clearing)+wick_mist+1.25*curtain*opening*(.24+.93*body);
     extinction *= .76*(.012+.988*smoothstep(.15,.43,length(l)));
     extinction += .92*bank(p,vec3f(-1.55,-2.52,-.36),vec3f(1.72,.39,.18),2.8)
         + .89*bank(p,vec3f(2.26,-1.47,-.39),vec3f(1.54,.46,.17),8.2)
