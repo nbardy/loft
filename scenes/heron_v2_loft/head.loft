@@ -1,0 +1,131 @@
+# Skull frame: rostral is +Z, dorsal is +Y. The field and the thin jaw share the pose.
+pub fn skull_space(p: p3@World) -> p3@World {
+  let d=p-[-0.022,0.219,0.042]@World
+  [0.88295*d.x+0.46947*d.z,d.y,-0.46947*d.x+0.88295*d.z]@World
+}
+
+# Rounded positive part. Its first derivative is continuous through both inflections of the hook.
+fn bend(x: f, width: f) -> f {
+  let offset=x+width
+  let ramp=clamp(offset,0.0,2.0*width)
+  max(x-width,0.0)+ramp*ramp/(4.0*width)
+}
+fn bill_roof(z: f) -> f =
+  0.036-0.220*z-0.245*bend(z-0.091,0.021)-0.80*bend(z-0.138,0.020)-0.56*bend(z-0.163,0.009)
+
+fn bill_depth(z: f) -> f {
+  let s=clamp((0.182-z)/0.153,0.0,1.0)
+  0.0005+s*(0.028+0.029*s)
+}
+
+fn bill(q: p3@World) -> f {
+  let s=clamp((0.182-q.z)/0.153,0.0,1.0)
+  let side=length([q.x,0.0006])-0.0006
+  let width=0.00024+s*(0.024+0.009*s)
+  let deep=bill_depth(q.z)
+  let roof=bill_roof(q.z)
+  let floor_y=roof-deep
+  # Two angled walls meet a rounded dorsal keel. The underside rolls up to the cutting edge.
+  let ridge=(q.y-roof+0.61*side)*0.85
+  let wall=side-width+0.17*(q.y-floor_y)
+  let edge=floor_y-q.y+0.066*side
+  let section=smax(smax(ridge,wall,0.00085),edge,0.00062)
+  max(section,max(0.012-q.z,q.z-0.182))
+}
+
+# The antorbital recess opens into a tapered naris. Its dorsal and ventral margins share the nasal saddle.
+fn nasal_void(q: p3@World) -> f {
+  let z=q.z-0.079
+  let y=q.y-0.0050+0.224*z
+  let oval=ellipsoid([q.x,y,z]@World-[0,0,0]@World,[0.115,0.0078,0.029])
+  let wedge=(y+0.20*z-0.008)*0.95
+  smax(oval,wedge,0.0018)
+}
+
+pub fn maxilla(p: p3@World) -> f {
+  let q=skull_space(p)
+  let s=abs(q.x)
+  let pair=[s,q.y,q.z]@World
+  let brain=ellipsoid(q-[0,0.006,-0.010]@World,[0.048,0.041,0.064])
+  let cheek=ellipsoid(q-[0,-0.010,0.024]@World,[0.039,0.026,0.047])
+  let brow=ellipsoid([s-0.032,q.y-0.025+0.19*q.z,q.z-0.020]@World-[0,0,0]@World,[0.019,0.011,0.045])
+  let lip=bezier_taper(pair,[0.033,0.024,-0.014]@World,[0.055,0.038,0.021]@World,[0.029,0.013,0.061]@World,0.0085,0.0042)
+  let lacrimal=bezier_taper(pair,[0.030,0.021,0.052]@World,[0.039,0.013,0.045]@World,[0.027,-0.011,0.044]@World,0.006,0.0036)
+  let vault=smin(smin(brain,cheek,0.011),smin(brow,lip,0.006),0.007)
+  let whole=smin(smin(vault,lacrimal,0.005),bill(q),0.010)
+  let oz=q.z-0.023
+  let oy=q.y-0.002+0.29*oz
+  let orbit=ellipsoid([s-0.049,oy,oz]@World-[0,0,0]@World,[0.043,0.023,0.033])
+  let canal=ellipsoid([q.x,oy+0.002,oz-0.003]@World-[0,0,0]@World,[0.085,0.0095,0.012])
+  let cavity=ssub(whole,smin(orbit,canal,0.0035),0.0036)
+  # The interorbital lamina lies at the median plane, behind the near orbital lip.
+  let medial=ellipsoid([q.x-0.024*oz,q.y+0.001+0.18*oz,oz]@World-[0,0,0]@World,[0.0072,0.026,0.038])
+  let optic=ellipsoid([q.x,q.y+0.003-0.25*oz,oz+0.005]@World-[0,0,0]@World,[0.085,0.0064,0.0090])
+  let cranial=smin(cavity,ssub(medial,optic,0.0015),0.0035)
+  let pore=ellipsoid([q.x,q.y+0.005+0.35*(q.z-0.121),q.z-0.121]@World-[0,0,0]@World,[0.080,0.0026,0.0047])
+  # Shallow branching suture cut only into the outer table of the frontal.
+  let seam_z=0.004+0.44*s+0.0011*sin(530.0*s)+0.00065*sin(1100.0*s)
+  let seam=max(abs(q.z-seam_z)-0.00070,0.036-0.20*s-q.y)
+  let etched=ssub(cranial,seam,0.00045)
+  # Paired shallow grooves leave the culmen proud as it extends from the nasals.
+  let axial=smoothstep(0.035,0.053,q.z)*(1.0-smoothstep(0.105,0.132,q.z))
+  let rail=0.0105-0.045*(q.z-0.050)
+  let groove=max(abs(s-rail)-0.0016*axial,bill_roof(q.z)-0.61*s-0.0018*axial-q.y)
+  let upper=ssub(ssub(etched,min(nasal_void(q),pore),0.0018),max(groove,max(0.035-q.z,q.z-0.132)),0.00065)
+  # Withdraw the sampled shell inside the exact distal bill over a 20 mm overlap.
+  max(upper+0.0022*smoothstep(0.139,0.160,q.z),q.z-0.162)
+}
+
+pub fn bone_color(q: p3@World) -> rgb {
+  let side=abs(q.x)
+  let y=q.y-0.002+0.29*(q.z-0.023)
+  let orbit=1.0-smoothstep(0.42,1.18,length([(q.z-0.023)/0.035,y/0.026]))
+  let cavity=orbit*(1.0-smoothstep(0.012,0.039,side))
+  let seam_z=0.004+0.44*side+0.0011*sin(530.0*side)+0.00065*sin(1100.0*side)
+  let seam=(1.0-smoothstep(0.00045,0.0013,abs(q.z-seam_z)))*smoothstep(0.017,0.031,q.y)
+  let mineral=0.7*vnoise(q.xyz*161.0)+0.3*vnoise(q.xyz*477.0)
+  let face=mix([0.47,0.321,0.191],[0.80,0.696,0.515],0.47+0.44*smoothstep(0.003,0.038,q.y+q.z*0.22))
+  # Fine growth laminae run aft from the beak hinge and divide the cranial plate.
+  let flow=q.z+0.16*side-0.19*q.y
+  let wiggle=0.0013*sin(side*293.0+q.y*213.0)+0.0007*sin(q.y*780.0)
+  let fracture=(1.0-smoothstep(0.00018,0.00082,abs(flow+0.016+wiggle)))*smoothstep(0.000,0.027,q.y)
+  let root=abs(q.y+0.011-0.115*q.z+0.0013*sin(q.z*191.0))
+  let hairline=(1.0-smoothstep(0.00022,0.00080,root))*smoothstep(0.04,0.08,q.z)*(1.0-smoothstep(0.12,0.153,q.z))
+  let horn=smoothstep(0.126,0.182,q.z)
+  mix(mix(face*(0.85+0.27*mineral-0.30*seam-0.27*fracture-0.21*hairline),[0.325,0.163,0.039],0.87*horn),[0.061,0.038,0.026],cavity*0.94)
+}
+
+# Paired mandibular rami stay separated until the symphysis, leaving an aperture under the bill.
+pub fn jaw_distance(p: p3@World) -> f {
+  let q=skull_space(p)
+  let z=q.z
+  let s=clamp((0.159-z)/0.156,0.0,1.0)
+  let hinge=smoothstep(-0.017,0.021,z)
+  let center=0.034*s*(1.45-0.45*s)*(1.0-smoothstep(0.112,0.157,z))-0.008*(1.0-hinge)
+  let width=(0.00042+0.0074*s)*(0.40+0.60*hinge)
+  let deep=(0.00038+0.0115*s)*(0.32+0.68*hinge)
+  let crown=bill_roof(max(z,0.013))-bill_depth(max(z,0.013))-0.0025-0.0028*(1.0-s)+0.006*(1.0-hinge)
+  let cross_x=abs(q.x)-center
+  let upper=q.y-crown+0.23*abs(cross_x)
+  let lower=crown-deep-q.y+0.23*abs(cross_x)
+  let walls=abs(cross_x)-width+0.10*(q.y-crown)
+  let span=max(-0.017-z,z-0.159)
+  let ramus=max(span,smax(smax(upper,lower,0.002),walls,0.0018))
+  let pair=[abs(q.x),q.y,q.z]@World
+  let condyle=ellipsoid([abs(q.x)-0.033,q.y+0.025,q.z-0.005]@World-[0,0,0]@World,[0.008,0.013,0.021])
+  let surangular=bezier_cone(pair,[0.032,-0.024,-0.006]@World,[0.042,-0.038,0.034]@World,[0.023,-0.025,0.075]@World,0.0044,0.0024)
+  let jaw=smin(smin(ramus,condyle,0.004),surangular,0.0023)
+  min(max(bill(q),0.141-z),jaw)
+}
+pub kind HeronMask @World (at: p3@World) {
+  bound(high) { at+select([-0.120,-0.082,-0.077],[0.068,0.060,0.181],high) }
+  trace(p) = jaw_distance(p-(at-[-0.022,0.219,0.042]@World))
+
+  material(p,n) = ggx(bone_color(skull_space(p-(at-[-0.022,0.219,0.042]@World))),0.60,0.035)
+}
+
+pub fn horn_path(p: rgb) -> f {
+  let q=skull_space([p.x,p.y,p.z]@World)
+  let sheet=clamp((bill_roof(q.z)-q.y)/max(bill_depth(q.z),0.0005),0.0,1.0)
+  smoothstep(0.049,0.092,q.z)*exp(-bill_depth(q.z)*(0.34+0.66*(1.0-sheet))/0.0049)
+}

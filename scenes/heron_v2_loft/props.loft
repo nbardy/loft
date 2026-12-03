@@ -1,0 +1,61 @@
+# Broken obsidian pavers are cut to different lengths. The groove continues down into the top face.
+pub kind TempleStone @World (at: p3@World, half: rgb, age: f) {
+  bound(high) { at + select(-half,half,high) }
+  trace(p) {
+    let q = p-at
+    let box = round_box(q,half,0.0026)
+    let chip = (abs(q.x)+0.84*abs(q.z)-half.x-0.84*half.z+min(half.x,half.z)*0.30)*0.73
+    let spall = (0.83*q.x+q.y-0.66*q.z-0.83*half.x-half.y-0.66*half.z+0.013)*0.68
+    let path = q.x + 0.31*q.z + 0.082*abs(q.z+0.019) + 0.003*sin(105.0*q.z+age)-0.19*half.x
+    let cleft = max(abs(path)-0.0017,half.y-0.005-q.y)
+    max(max(box,-cleft),max(chip,spall))
+  }
+  material(p,n) {
+    let q = p-at
+    let grain = fbm2(q.xyz*[46.0,29.0,64.0]+[age,0,0])
+    let vein = abs(q.x+0.31*q.z+0.082*abs(q.z+0.019)+0.003*sin(q.z*105.0+age)-0.19*half.x)
+    let join = smoothstep(0.0013,0.0031,vein)
+    let stone = mix([0.022,0.025,0.032],[0.075,0.088,0.095],grain)
+    let cut=stone*[0.46,0.48,0.52]*(0.48+0.52*join)
+    let glaze=smoothstep(0.53,0.74,grain)*(0.12+0.20*(1.0-join))
+    mix_bsdf(lambert(cut),ggx(cut,0.42+0.23*grain,0.09),0.035+glaze)
+  }
+}
+
+# A cluster of worn engaged shafts ends in a shattered, pierced lancet.
+pub kind LancetRuin @World (at: p3@World, height: f, fracture: f) {
+  bound(high) { at+select([-0.10,-0.01,-0.10],[0.10,height+0.04,0.10],high) }
+  trace(p) {
+    let q=p-at
+    let drift=clamp(q.y,0.0,height)*fracture
+    let x=q.x-drift
+    let z=q.z-0.19*drift
+    let side=max(abs(x),abs(z))
+    let oct=max(side,0.708*(abs(x)+abs(z)))
+    let skirt=max(oct-0.073,max(-q.y,q.y-0.026))
+    let plinth=max(oct-0.060,max(0.017-q.y,q.y-0.047))
+    let trunk=oct-0.038
+    let rib_a=length([abs(x)-0.022,abs(z)-0.029])-0.015
+    let rib_b=length([abs(x)-0.035,z])-0.012
+    let collar=max(oct-0.050,abs(q.y-height*0.66)-0.006)
+    let ashlar=min(min(trunk,rib_a),min(rib_b,collar))
+    let break_top=q.y-height-0.55*x+0.89*z+0.68*abs(x-0.013)
+    let bare=max(ashlar,max(-q.y,break_top))
+    let lancet=max(abs(x)-0.017,max(abs(x)*1.7+q.y-height-0.002,height*0.70-q.y))
+    max(min(min(bare,plinth),skirt),-lancet)
+  }
+  material(p,n) {
+    let q=p-at
+    let strata=fbm2(q.xyz*[24,75,32])
+    let ash=mix([0.021,0.030,0.040],[0.067,0.084,0.089],strata)
+    ggx(ash,0.73,0.045)
+  }
+}
+
+pub kind MarshFloor @World (at: p3@World) {
+  trace(p) = round_box(p-at,[9.0,0.012,9.0],0.005)
+  material(p,n) {
+    let silt=fbm2(p.xyz*[13.0,9.0,26.0])
+    lambert(mix([0.009,0.014,0.019],[0.021,0.032,0.037],silt))
+  }
+}
