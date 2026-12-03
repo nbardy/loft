@@ -1,0 +1,21 @@
+use stdlib::materials::continuum::{ContinuumState,continuum_inputs,continuum_bank_tables,continuum_reduce_and_publish}
+
+param tilt: f = 0.0 in 0.0..1.0
+fn specimen() -> ContinuumState {
+  continuum_inputs([tilt,0.125,-2.0,3.25],37,9,0.5,[0.001,0.002])
+}
+struct ProbeWord { value: u }
+schedule Main {
+  continuum_bank_tables(ContinuumBank,ContinuumStatus,specimen)
+  table(VerifyWords,row: ProbeWord,capacity: 72)
+  pass deposit_fields reads [FrameUniform,ContinuumStatus] writes [ContinuumBank,VerifyWords] {
+    dispatch("deposit.wgsl","deposit",32,core: "../../stdlib/materials/continuum.wgsl",inputs: specimen)
+  }
+  continuum_reduce_and_publish(ContinuumBank,ContinuumStatus,specimen)
+  pass measure_fields reads [FrameUniform,ContinuumBank,ContinuumStatus] writes [VerifyWords] {
+    dispatch("verify.wgsl","measure",1,core: "../../stdlib/materials/continuum.wgsl",out_words: "VerifyWords",in_words: "UnusedWords")
+  }
+  pass show_words reads [FrameUniform,VerifyWords] writes [Swapchain] {
+    draw("verify.wgsl","screen","show_word",vertices: 3,cull: none,core: "../../stdlib/materials/continuum.wgsl",out_words: "UnusedWords",in_words: "VerifyWords")
+  }
+}
