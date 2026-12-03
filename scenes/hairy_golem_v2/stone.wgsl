@@ -46,11 +46,11 @@
     let wo = local*v;
     var p = openpbr_defaults();
     p.base_color = mix(rock.base_color*select(vec3f(.32,.37,.39),vec3f(.55,.51,.45),body),cushion.base_color*vec3f(.45,.39,.35),cover);
-    p.diffuse_roughness=.60;
-    p.roughness_x=mix(.46,.84,cover); p.roughness_y=p.roughness_x;
-    p.coat_weight=.23*(1.-cover); p.coat_darkening=.82; p.coat_ior=1.333;
-    p.coat_roughness=.36; p.coat_normal=local*ng;
-    p.specular_color=vec3f(.83,.92,.96);
+    p.diffuse_roughness=.84;
+    p.roughness_x=mix(.78,.90,cover); p.roughness_y=p.roughness_x;
+    p.coat_weight=select(.10,.03,body)*(1.-cover); p.coat_darkening=.45; p.coat_ior=1.333;
+    p.coat_roughness=.54; p.coat_normal=local*normalize(mix(n,ng,.25));
+    p.specular_color=vec3f(.85,.88,.90);
     let s=openpbr_prepare(p,wo,DfgLut);
     let key=local*normalize(frame.sun.xyz);
     let rim=local*normalize(vec3f(-.48,.68,-.55));

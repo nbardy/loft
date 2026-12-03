@@ -30,18 +30,20 @@ fn wet_granite(p:vec3f,n:vec3f,v:vec3f,sun:vec3f,occ:vec4f,film:f32,basalt:vec3f
   let slate=mix(vec3f(.28,.42,.49),vec3f(.77,.54,.35),warm);
   let fresh=mix(basalt*.88,clay.base_color*slate,.45)+.12*grain.pigment;
   m.base_color=mix(fresh,mix(vec3f(.052,.084,.023),vec3f(.16,.18,.049),grain.quartz),lichen);
-  m.roughness_x=clay.roughness; m.roughness_y=m.roughness_x;
-  m.diffuse_roughness=.67;
-  m.coat_normal=basis*n; m.coat_weight=film*(1.-.94*lichen); m.coat_darkening=1.;
-  m.coat_ior=1.333; m.coat_roughness=.19;
+  m.roughness_x=clamp(clay.roughness+.12,.76,.92); m.roughness_y=m.roughness_x;
+  m.diffuse_roughness=.86;
+  // Damp porous rock darkens slightly in rain without turning into glossy plastic.
+  let damp=film*(1.-.94*lichen)*smoothstep(.15,.85,n.y);
+  m.coat_normal=basis*normalize(mix(nn,n,.25)); m.coat_weight=.14*damp; m.coat_darkening=.55*film*(1.-.94*lichen);
+  m.coat_ior=1.333; m.coat_roughness=.48;
   let s=openpbr_prepare(m,normalize(vec3f(view.xy,max(.035,view.z))),DfgLut);
   let direct=openpbr_eval(s,light)*max(0.,light.z);
-  let glints=eval_glint_ggx(view,light,mm*.001,dpdx(mm)*.001,dpdy(mm)*.001,.4,19.,.10,vec3f(.62,.59,.49));
-  let mica=(.065*grain.mica+.018*grain.quartz)*min(glints,vec3f(2.5));
+  let glints=eval_glint_ggx(view,light,mm*.001,dpdx(mm)*.001,dpdy(mm)*.001,.58,19.,.14,vec3f(.52,.50,.44));
+  let mica=(.038*grain.mica+.012*grain.quartz)*min(glints,vec3f(1.4));
   let sky=vec3f(.33,.46,.60)*(.64+.28*n.y)*occ.x;
-  let mirror={{SKY}}(reflect(-v,n),sun)*m.coat_weight*op_coat_fresnel(m,saturate(dot(v,n)))*occ.x;
+  let mirror={{SKY}}(reflect(-v,nn),sun)*(.16*m.coat_weight)*op_coat_fresnel(m,saturate(dot(v,nn)))*occ.x;
   return sky*m.base_color*s.base_darkening*s.coat_pass+mirror+
-         {{KEY_COLOR}}()*occ.z*(.4+.6*occ.y)*(2.6*direct+mica*max(0.,light.z));
+         {{KEY_COLOR}}()*occ.z*(.4+.6*occ.y)*(2.4*direct+mica*max(0.,light.z));
 }
 
 fn bed_light(p:vec3f,n:vec3f,v:vec3f,sun:vec3f,occ:vec4f)->vec3f {
