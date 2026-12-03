@@ -1,0 +1,10 @@
+# The WGSL companion uses MicroSurface and OpenPbrParams from the engine.
+# Pass the generated material companion to the engine's library argument.
+pub fn mx_texcoord(p: v3) -> v2 =
+  wgsl(p: v3) -> v2 { return mx_texcoord(p); }
+
+pub fn mx_position(p: v3) -> v3 =
+  wgsl(p: v3) -> v3 { return mx_position(p); }
+
+pub fn mx_normal(n: v3) -> v3 =
+  wgsl(n: v3) -> v3 { return mx_normal(n); }

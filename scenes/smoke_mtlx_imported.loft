@@ -1,0 +1,29 @@
+use stdlib::materials::micro_surface::{MicroSurface}
+use stdlib::materials::openpbr::{OpenPbrParams}
+use stdlib::engines::micro_studio::{micro_studio}
+
+# 0 Marble 3D, 1 Jade, 2 OpenPBR Velvet, 3 OpenPBR Car Paint.
+param specimen: f = 0.0 in 0.0..3.0
+fn finish() -> f { specimen }
+fn window() -> v2 { [96.0,0.1] }
+
+fn sample(p: v3, n: v3, choice: f, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, choice: f, fp: f) -> MicroSurface {
+    // Scale the source's object chart so its veins fit the 96 mm studio swatch.
+    if choice < 0.5 { return marble_eval(32.0*p,n,32.0*fp); }
+    if choice < 1.5 { return jade_eval(p,n,fp); }
+    if choice < 2.5 { return velvet_eval(p,n,fp); }
+    return carpaint_eval(p,n,fp);
+  }
+
+fn optics(s: MicroSurface, choice: f) -> OpenPbrParams =
+  wgsl(s: MicroSurface, choice: f) -> OpenPbrParams {
+    if choice < 0.5 { return marble_optics(s,choice); }
+    if choice < 1.5 { return jade_optics(s,choice); }
+    if choice < 2.5 { return velvet_optics(s,choice); }
+    return carpaint_optics(s,choice);
+  }
+
+schedule Main {
+  micro_studio(sample,finish,"smoke_mtlx_imported.wgsl",window,optics)
+}
