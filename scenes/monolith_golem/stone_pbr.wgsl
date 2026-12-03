@@ -70,9 +70,11 @@ fn stone_surface(p: vec3f, n: vec3f, v: vec3f, base: vec3f, recess: f32) -> Ston
 
   // White-balance the warm scan into slate. Bring back green chroma solely
   // where the photo contains it and the sculpt supplies a sheltered seat.
-  let balanced = color*vec3f(.62,.96,1.58);
+  let balanced = color*vec3f(.58,.96,1.72);
   let luminance = stone_luma(balanced);
-  let relief = .81+.19*smoothstep(.18,.66,height);
+  // Concentrate the relief contrast in the photographed lows. The upper
+  // stone planes keep the scan's albedo as the pits lose incident light.
+  let relief = 1.-.26*(1.-smoothstep(.32,.64,height));
   let mineral = base*mix(vec3f(luminance),balanced,.23)*(relief/.32);
   let green = smoothstep(.035,.16,(color.g-.74*color.r)/max(color.r,.10));
   let moss = recess*green*smoothstep(.20,.70,1.-height);
@@ -88,7 +90,7 @@ fn stone_light(s: StoneSurface, n: vec3f, v: vec3f, sun: vec3f, direct: f32, ao:
   let specular = eval_multiscatter_ggx(
     local_v,local_l,vec2f(s.roughness*s.roughness),vec3f(.029),vec3f(1));
   let horizon = smoothstep(-.035,.095,dot(n,sun));
-  let key = (diffuse + .48*specular) * vec3f(5.8,4.61,3.33)
+  let key = (diffuse + .48*specular) * vec3f(4.65,3.78,2.96)
           * (max(local_l.z,0.)*direct*horizon);
   // Broad colored diffuse fill keeps the carved planes legible in shadow.
   let sky = mix(.25,1.,smoothstep(-.65,.85,n.y));
