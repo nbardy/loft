@@ -279,7 +279,8 @@ struct Frag { @location(0) color: vec4f, @location(1) vis: vec2u }
     let chart=vec3f(cos(TAUC*uv.x)*.015,uv.y*.12+f32(h.id)*.041,0);
     lit=vane_light(h.id,uv,chart,pitch,structure,warp,weft,v,l,sh,look.x)+ridge*vec3f(.055,.061,.065);
   } else if h.id<=4u || h.id==9u || h.id==74u {
-    lit=mantle_silk(uv,h.id,structure,warp,v,l,sh,pitch,ridge)*(.86+.22*dye);
+    let lining=(h.id==0u && dot(h.n,v)>0.) || h.id==74u;
+    lit=mantle_silk(uv,h.id,structure,warp,v,l,sh,pitch,ridge,lining)*(.86+.22*dye);
   } else if h.id==5u {
     let k=cos(TAUC*uv.x);
     let bevel=smoothstep(.41,.73,k);

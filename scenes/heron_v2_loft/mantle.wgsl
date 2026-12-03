@@ -130,11 +130,13 @@ fn cloth_geometry(uv:vec2f)->ClothGeom {
 }
 
 fn mantle_silk(uv:vec2f, id:u32, n:vec3f, warp:vec3f, v:vec3f, l:vec3f,
-               sh:f32, pitch:f32, braid:f32)->vec3f {
+               sh:f32, pitch:f32, braid:f32, lining:bool)->vec3f {
   // The laid cord follows the cut hem. Scale its millimetre chart along the narrow stole separately.
   let width=select(.72,.046,id==3u);
   let mm=vec2f(uv.x*width*1000.,(uv.y-.91)*280.);
-  let border=cs_border(mm,pitch*1000.);
+  // Undo the study chart's shear so the embroidery stays at the hem all around the garment.
+  let border_chart=vec2f(mm.x-.18*mm.y,.22*mm.x+mm.y)/1.0396;
+  let border=cs_border(border_chart,pitch*1000.);
   let gold=max(border.gold,braid);
   let frame_local=transpose(openpbr_frame(n,warp));
   let wo=frame_local*v;
@@ -146,6 +148,10 @@ fn mantle_silk(uv:vec2f, id:u32, n:vec3f, warp:vec3f, v:vec3f, l:vec3f,
   var yarn=woven_defaults();
   yarn.warp_color=vec3f(.032,.081,.21);
   yarn.weft_color=vec3f(.142,.037,.126);
+  if lining {
+    yarn.warp_color=vec3f(.071,.029,.061);
+    yarn.weft_color=vec3f(.143,.057,.080);
+  }
   yarn.sheen_color=vec3f(.13,.17,.24);
   let sky=vec3f(.019,.028,.064)*(.65+.35*n.y);
   let silk=sky+min(vec3f(2),woven_eval(yarn,wo,wi,mask))*max(wi.z,0.)*sh*vec3f(1.68,2.,2.26)
