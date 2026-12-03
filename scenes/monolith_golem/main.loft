@@ -8,13 +8,23 @@ use stdlib::field::field::{vol_build_live, vol_cast_shadow}
 param brow_proj: f = 0.015 in -0.05..0.10
 param jaw_drop: f = 0.0 in -0.06..0.12
 # 0 basalt, 1 granite, 2 sandstone, 3 bronze, 4 jade, 5 obsidian.
-param material_preset: f = 0.0 in 0.0..5.0
+param material_preset: f = 5.0 in 0.0..5.0
 fn selected_material() -> f = material_preset
+param obsidian_variant: f = 0.0 in 0.0..4.0
+param samples_per_pixel: f = 16.0 in 4.0..32.0
+fn glass_variant() -> f = obsidian_variant
+fn glass_samples() -> f = samples_per_pixel
 
 param audit_hdr: f = 0.0 in 0.0..1.0
 fn hdr_audit() -> f = audit_hdr
 
 target StoneHdr: rgba16f view
+target TransportHdr: rgba32f view
+struct RayCell { distance: f, runner_up: f, nearest: u, mask0: u, mask1: u, mask2: u }
+struct RayBlock {
+  center_radius: v4, width: v4,
+  x: v4, y: v4, z: v4, ab: v4, a_b: v4, bc: v4, b_c: v4, ac: v4, a_c: v4, abc: v4, a_bc: v4
+}
 
 # A split lintel, wide nasal keel and sorrowfully falling outer corners.
 # The right temple sits lower and further back than the left.
@@ -46,30 +56,55 @@ fn head_field(q: p3@World) -> f {
   smax(lip,-crown_split,0.009)
 }
 
-# Support planes bevel the basalt. Each plane has a unit normal in world space,
-# including those on very flat finger and shoulder fragments.
-fn slab(p: rgb, axis: rgb, k: f) -> f {
-  let l = max(length(axis),0.00001)
-  abs(dot(p,axis/l))-k/l
+# Signed support planes are reused to bake the ray rows once per scene.
+fn block_axis(a: rgb,b: rgb,c: rgb,i: u) -> rgb {
+  match i {
+    0u => a, 1u => b, 2u => c,
+    3u => a+0.63*b, 4u => a-0.94*b,
+    5u => b+0.78*c, 6u => b-0.88*c,
+    7u => a+0.85*c, 8u => a-0.75*c,
+    9u => 0.86*a+b+c, _ => a-0.82*b+0.89*c,
+  }
+}
+
+fn block_limit(i: u) -> f {
+  match i {
+    0u => 0.94, 1u => 0.92, 2u => 0.94,
+    3u => 1.15, 4u => 1.33,
+    5u => 1.18, 6u => 1.27,
+    7u => 1.25, 8u => 1.19,
+    9u => 1.55, _ => 1.54,
+  }
+}
+
+fn block_support(a: rgb,b: rgb,c: rgb,i: u) -> v4 {
+  let n = block_axis(a,b,c,i)
+  let l = max(length(n),0.00001)
+  v4(n.x/l,n.y/l,n.z/l,block_limit(i)/l)
+}
+
+fn support_distance(p: rgb, plane: v4) -> f = abs(dot(p,plane.xyz))-plane.w
+
+fn block_combine(flat: f,chamfer: f,flanks: f,corners: f,radial: f,k: f) -> f =
+  max(radial,smax(smax(flat,chamfer,k),smax(flanks,corners,k),k))
+
+fn block_field(p: v3@World, axis: rgb, rx: f, ry: f, rz: f) -> f {
+  let uy = normalize(axis)
+  let uz = normalize(cross([1,0,0],uy))
+  let ux = cross(uy,uz)
+  let a = ux/rx
+  let b = uy/ry
+  let c = uz/rz
+  let k = min(rx,min(ry,rz))*0.13
+  let flat = max(support_distance(p.xyz,block_support(a,b,c,0u)),max(support_distance(p.xyz,block_support(a,b,c,1u)),support_distance(p.xyz,block_support(a,b,c,2u))))
+  let chamfer = max(max(support_distance(p.xyz,block_support(a,b,c,3u)),support_distance(p.xyz,block_support(a,b,c,4u))),max(support_distance(p.xyz,block_support(a,b,c,5u)),support_distance(p.xyz,block_support(a,b,c,6u))))
+  let flanks = max(support_distance(p.xyz,block_support(a,b,c,7u)),support_distance(p.xyz,block_support(a,b,c,8u)))
+  let corners = max(support_distance(p.xyz,block_support(a,b,c,9u)),support_distance(p.xyz,block_support(a,b,c,10u)))
+  block_combine(flat,chamfer,flanks,corners,sphere(p,1.20*max(rx,max(ry,rz))),k)
 }
 
 kind Basalt @World (at: p3@World, axis: rgb, rx: f > 0, ry: f > 0, rz: f > 0, tone: f) {
-  trace(q) {
-    let p = q-at
-    let uy = normalize(axis)
-    let uz = normalize(cross([1,0,0],uy))
-    let ux = cross(uy,uz)
-    let a = ux/rx
-    let b = uy/ry
-    let c = uz/rz
-    let k = min(rx,min(ry,rz))*0.13
-    let flat = max(slab(p.xyz,a,0.94),max(slab(p.xyz,b,0.92),slab(p.xyz,c,0.94)))
-    let chamfer = max(max(slab(p.xyz,a+0.63*b,1.15),slab(p.xyz,a-0.94*b,1.33)),max(slab(p.xyz,b+0.78*c,1.18),slab(p.xyz,b-0.88*c,1.27)))
-    let flanks = max(slab(p.xyz,a+0.85*c,1.25),slab(p.xyz,a-0.75*c,1.19))
-    let corners = max(slab(p.xyz,0.86*a+b+c,1.55),slab(p.xyz,a-0.82*b+0.89*c,1.54))
-    let radial = sphere(p,1.20*max(rx,max(ry,rz)))
-    max(radial,smax(smax(flat,chamfer,k),smax(flanks,corners,k),k))
-  }
+  trace(q) = block_field(q-at,axis,rx,ry,rz)
   material(q,n) = emit_lobe([tone,0.0,0.0])
 }
 
@@ -78,21 +113,23 @@ fn ember_center(side: u) -> rgb {
   [0.179,2.165,1.084]
 }
 
-kind Ember @World (at: p3@World, tilt: f) {
-  trace(q) {
-    let p = q-at
-    let bulb = ellipsoid(p,[0.111,0.065,0.081])
-    max(bulb,abs(0.983*p.y+tilt*p.x)-0.043)
-  }
-  material(q,n) {
-    let p = q-at
+fn eye_field(p: v3@World, tilt: f) -> f {
+  let bulb = ellipsoid(p,[0.111,0.065,0.081])
+  max(bulb,abs(0.983*p.y+tilt*p.x)-0.043)
+}
+
+fn eye_emission(p: v3@World) -> rgb {
     let u = p.x/0.056
     let v = p.y/0.048
     let r = sqrt(u*u+v*v)
     let fire = 1.0-smoothstep(0.42,1.24,r)
     let core = 1.0-smoothstep(0.04,0.24,r)
-    emit_lobe(([0.28,0.079,0.008]+[1.65,0.64,0.055]*fire+[1.1,0.71,0.24]*core)*0.80)
-  }
+    ([0.28,0.079,0.008]+[1.65,0.64,0.055]*fire+[1.1,0.71,0.24]*core)*0.80
+}
+
+kind Ember @World (at: p3@World, tilt: f) {
+  trace(q) = eye_field(q-at,tilt)
+  material(q,n) = emit_lobe(eye_emission(q-at))
 }
 
 # Shared by the cut and the mineral stain that gathers along it.
@@ -115,17 +152,18 @@ fn dais_cuts(q: p3@World, local: rgb) -> f {
   min(dais_cracks(local),rune)
 }
 
+fn dais_field(q: p3@World, v: v3@World) -> f {
+  let x = v.x
+  let z = v.z
+  let rim = max(abs(x)-2.23,max(abs(z)-1.46,max(abs(0.49*x+0.87*z)-1.72,max(abs(-0.53*x+0.84*z)-1.70,abs(0.87*x-0.49*z)-2.09))))
+  let top = smax(rim,abs(v.y+0.142)-0.14,0.095)
+  let lower = smax(rim+0.115,abs(v.y+0.354)-0.078,0.07)
+  let course = min(top,lower)
+  max(sphere(v,2.80),max(course,-dais_cuts(q,v.xyz)))
+}
+
 kind Dais @World (at: p3@World) {
-  trace(q) {
-    let v = q-at
-    let x = v.x
-    let z = v.z
-    let rim = max(abs(x)-2.23,max(abs(z)-1.46,max(abs(0.49*x+0.87*z)-1.72,max(abs(-0.53*x+0.84*z)-1.70,abs(0.87*x-0.49*z)-2.09))))
-    let top = smax(rim,abs(v.y+0.142)-0.14,0.095)
-    let lower = smax(rim+0.115,abs(v.y+0.354)-0.078,0.07)
-    let course = min(top,lower)
-    max(sphere(v,2.80),max(course,-dais_cuts(q,v.xyz)))
-  }
+  trace(q) = dais_field(q,q-at)
   material(q,n) = emit_lobe([1.0,0.0,0.0])
 }
 
@@ -156,93 +194,113 @@ fn oct_encode(n: rgb) -> v2 = wgsl(n: rgb) -> v2 {
   return select(p.xy,hemi,p.z < 0.)*.5+.5;
 }
 
+# Columns are center, orientation, and radii plus the legacy material tone.
+fn slab_row(column: u, center: v4, axis: v4, radii: v4) -> v4 {
+  match column { 0u => center, 1u => axis, _ => radii }
+}
+
+fn slab_layout(i: u, column: u) -> v4 {
+  match i {
+    # Pelvis, pitched spine, rib vault and the deep rear haunch.
+    0u => slab_row(column,[0,0.92,-0.45,0],[0,1,0.12,0],[0.66,0.65,0.7,0.27]),
+    1u => slab_row(column,[-0.04,1.8,-0.27,0],[-0.06,1,0.35,0],[0.91,1.04,0.68,0.29]),
+    2u => slab_row(column,[-0.08,2.27,-0.33,0],[-0.13,1,0.15,0],[1.09,0.63,0.79,0.4]),
+    3u => slab_row(column,[0.02,1.56,0.21,0],[0.12,1,-0.3,0],[0.6,0.55,0.34,0.25]),
+
+    # Broken standing stones along the withers. The tallest leans into the loaded shoulder.
+    4u => slab_row(column,[-0.63,2.68,-0.39,0],[-0.33,1,-0.19,0],[0.3,0.61,0.29,0.67]),
+    5u => slab_row(column,[-0.98,2.53,-0.44,0],[-0.47,1,-0.28,0],[0.265,0.5,0.3,0.47]),
+    6u => slab_row(column,[-0.32,2.72,-0.53,0],[-0.14,1,-0.16,0],[0.25,0.37,0.24,0.48]),
+    7u => slab_row(column,[0.5,2.55,-0.49,0],[0.17,1,-0.15,0],[0.37,0.38,0.38,0.38]),
+    8u => slab_row(column,[0.88,2.47,-0.38,0],[0.29,1,0.18,0],[0.3,0.32,0.39,0.56]),
+
+    # Paired rib plates angle under the forward head and overlap at the sternum.
+    9u => slab_row(column,[-0.44,1.89,0.36,0],[-0.43,1,0.12,0],[0.42,0.16,0.215,0.46]),
+    10u => slab_row(column,[-0.38,1.62,0.29,0],[-0.43,1,0.12,0],[0.375,0.16,0.215,0.375]),
+    11u => slab_row(column,[-0.32,1.35,0.22,0],[-0.43,1,0.12,0],[0.33,0.16,0.215,0.29]),
+    12u => slab_row(column,[0.44,1.89,0.36,0],[0.43,1,0.12,0],[0.42,0.16,0.215,0.46]),
+    13u => slab_row(column,[0.38,1.62,0.29,0],[0.43,1,0.12,0],[0.375,0.16,0.215,0.375]),
+    14u => slab_row(column,[0.32,1.35,0.22,0],[0.43,1,0.12,0],[0.33,0.16,0.215,0.29]),
+
+    # Left scapula, deltoid, two upper-arm masses, braced forearm and wrist.
+    15u => slab_row(column,[-1.01,2.38,-0.04,0],[-0.46,1,0.15,0],[0.61,0.53,0.58,0.54]),
+    16u => slab_row(column,[-1.19,2.52,-0.02,0],[-0.56,1,0.21,0],[0.53,0.29,0.52,0.69]),
+    17u => slab_row(column,[-1.275,1.96,-0.035,0],[-0.25,-1.04,0.17,0],[0.36,0.6119,0.38,0.32]),
+    18u => slab_row(column,[-1.43,1.49,0.09,0],[-0.07,1,-0.35,0],[0.405,0.46,0.37,0.4]),
+    19u => slab_row(column,[-1.465,0.972,0.39,0],[-0.05,-1.096,0.62,0],[0.386,0.7057,0.335,0.4]),
+    20u => slab_row(column,[-1.62,1.035,0.465,0],[0.06,-0.91,0.59,0],[0.212,0.5974,0.2,0.62]),
+    21u => slab_row(column,[-1.49,0.45,0.72,0],[-0.05,1,-0.46,0],[0.306,0.22,0.285,0.43]),
+    22u => slab_row(column,[-1.46,0.267,0.84,0],[-0.09,1,0.16,0],[0.371,0.192,0.335,0.5]),
+
+    # Four bent fingers. Each contact has a proximal stone and a separate hooked terminal. The thumb opposes them.
+    23u => slab_row(column,[-1.1861,0.25,1.039,0],[0.0498,-0.07,0.25,0],[0.096,0.1731,0.101,0.56]),
+    24u => slab_row(column,[-1.15,0.1285,1.174,0],[0.0224,-0.173,0.02,0],[0.082,0.1273,0.091,0.43]),
+    25u => slab_row(column,[-1.3687,0.25,1.104,0],[0.0166,-0.07,0.25,0],[0.096,0.1704,0.101,0.62]),
+    26u => slab_row(column,[-1.3567,0.1285,1.239,0],[0.0075,-0.173,0.02,0],[0.082,0.1264,0.091,0.43]),
+    27u => slab_row(column,[-1.5513,0.25,1.091,0],[-0.0166,-0.07,0.25,0],[0.096,0.1704,0.101,0.56]),
+    28u => slab_row(column,[-1.5633,0.1285,1.226,0],[-0.0075,-0.173,0.02,0],[0.082,0.1264,0.091,0.43]),
+    29u => slab_row(column,[-1.7339,0.25,1.026,0],[-0.0498,-0.07,0.25,0],[0.096,0.1731,0.101,0.62]),
+    30u => slab_row(column,[-1.77,0.1285,1.161,0],[-0.0224,-0.173,0.02,0],[0.082,0.1273,0.091,0.43]),
+    31u => slab_row(column,[-1.115,0.2095,0.985,0],[0.17,-0.131,0.23,0],[0.12,0.2076,0.12,0.45]),
+    32u => slab_row(column,[-1.04,0.101,1.16,0],[-0.02,-0.094,0.12,0],[0.087,0.0999,0.089,0.53]),
+
+    # Flexed hind leg, projecting kneecap, compressed shin, heel and split toes.
+    33u => slab_row(column,[-0.69,0.93,-0.52,0],[-0.23,1,0.37,0],[0.5,0.64,0.55,0.36]),
+    34u => slab_row(column,[-0.83,0.73,-0.1,0],[-0.16,1,-0.22,0],[0.36,0.405,0.38,0.55]),
+    35u => slab_row(column,[-0.815,0.505,-0.52,0],[0.13,-0.45,-0.54,0],[0.286,0.4754,0.27,0.26]),
+    36u => slab_row(column,[-0.77,0.225,-0.63,0],[0,1,-0.05,0],[0.332,0.218,0.52,0.44]),
+    37u => slab_row(column,[-0.57,0.118,-0.23,0],[-0.1,1,0.08,0],[0.105,0.114,0.29,0.36]),
+    38u => slab_row(column,[-0.75,0.118,-0.16,0],[-0.1,1,0.08,0],[0.105,0.114,0.29,0.41]),
+    39u => slab_row(column,[-0.93,0.118,-0.23,0],[-0.1,1,0.08,0],[0.105,0.114,0.29,0.46]),
+
+    # Right scapula, deltoid, two upper-arm masses, braced forearm and wrist.
+    40u => slab_row(column,[1.01,2.225,-0.04,0],[0.46,1,0.15,0],[0.61,0.53,0.58,0.54]),
+    41u => slab_row(column,[1.19,2.365,-0.02,0],[0.56,1,0.21,0],[0.53,0.29,0.52,0.69]),
+    42u => slab_row(column,[1.275,1.8825,0.095,0],[0.25,-0.885,0.43,0],[0.36,0.5736,0.38,0.32]),
+    43u => slab_row(column,[1.43,1.49,0.35,0],[0.07,1,-0.35,0],[0.405,0.46,0.37,0.4]),
+    44u => slab_row(column,[1.465,0.972,0.65,0],[0.05,-1.096,0.62,0],[0.386,0.7057,0.335,0.4]),
+    45u => slab_row(column,[1.62,1.035,0.725,0],[-0.06,-0.91,0.59,0],[0.212,0.5974,0.2,0.62]),
+    46u => slab_row(column,[1.49,0.45,0.98,0],[0.05,1,-0.46,0],[0.306,0.22,0.285,0.43]),
+    47u => slab_row(column,[1.46,0.267,1.1,0],[0.09,1,0.16,0],[0.371,0.192,0.335,0.5]),
+
+    # Four bent fingers. Each contact has a proximal stone and a separate hooked terminal. The thumb opposes them.
+    48u => slab_row(column,[1.1861,0.25,1.299,0],[-0.0498,-0.07,0.25,0],[0.096,0.1731,0.101,0.56]),
+    49u => slab_row(column,[1.15,0.1285,1.449,0],[-0.0224,-0.173,0.05,0],[0.082,0.1316,0.091,0.43]),
+    50u => slab_row(column,[1.3687,0.25,1.364,0],[-0.0166,-0.07,0.25,0],[0.096,0.1704,0.101,0.62]),
+    51u => slab_row(column,[1.3567,0.1285,1.514,0],[-0.0075,-0.173,0.05,0],[0.082,0.1307,0.091,0.43]),
+    52u => slab_row(column,[1.5513,0.25,1.351,0],[0.0166,-0.07,0.25,0],[0.096,0.1704,0.101,0.56]),
+    53u => slab_row(column,[1.5633,0.1285,1.501,0],[0.0075,-0.173,0.05,0],[0.082,0.1307,0.091,0.43]),
+    54u => slab_row(column,[1.7339,0.25,1.286,0],[0.0498,-0.07,0.25,0],[0.096,0.1731,0.101,0.62]),
+    55u => slab_row(column,[1.77,0.1285,1.436,0],[0.0224,-0.173,0.05,0],[0.082,0.1316,0.091,0.43]),
+    56u => slab_row(column,[1.115,0.2095,1.245,0],[-0.17,-0.131,0.23,0],[0.12,0.2076,0.12,0.45]),
+    57u => slab_row(column,[1.04,0.101,1.42,0],[0.02,-0.094,0.12,0],[0.087,0.0999,0.089,0.53]),
+
+    # Flexed hind leg, projecting kneecap, compressed shin, heel and split toes.
+    58u => slab_row(column,[0.69,0.93,-0.52,0],[0.23,1,0.37,0],[0.5,0.64,0.55,0.36]),
+    59u => slab_row(column,[0.83,0.73,-0.1,0],[0.16,1,-0.22,0],[0.36,0.405,0.38,0.55]),
+    60u => slab_row(column,[0.815,0.505,-0.52,0],[-0.13,-0.45,-0.54,0],[0.286,0.4754,0.27,0.26]),
+    61u => slab_row(column,[0.77,0.225,-0.63,0],[0,1,-0.05,0],[0.332,0.218,0.52,0.44]),
+    62u => slab_row(column,[0.57,0.118,-0.23,0],[0.1,1,0.08,0],[0.105,0.114,0.29,0.36]),
+    63u => slab_row(column,[0.75,0.118,-0.16,0],[0.1,1,0.08,0],[0.105,0.114,0.29,0.41]),
+    _ => slab_row(column,[0.93,0.118,-0.23,0],[0.1,1,0.08,0],[0.105,0.114,0.29,0.46]),
+  }
+}
+
+fn ray_eye(p: p3@World, side: u) -> f =
+  eye_field(p-[ember_center(side)]@World,if side == 0u { -0.15 } else { 0.15 })
+
+fn ray_dais(p: p3@World) -> f = dais_field(p,p-[0,0,0]@World)
+
 build {
   emit Dais(at: [0,0,0]@World)
   emit Ember(at: [ember_center(0u)]@World,tilt: -0.15)
   emit Ember(at: [ember_center(1u)]@World,tilt: 0.15)
-
-  # Pelvis, pitched spine, rib vault and the deep rear haunch.
-  emit Basalt(at: [0,0.92,-0.45]@World, axis: [0,1,0.12], rx: 0.66, ry: 0.65, rz: 0.7, tone: 0.27)
-  emit Basalt(at: [-0.04,1.8,-0.27]@World, axis: [-0.06,1,0.35], rx: 0.91, ry: 1.04, rz: 0.68, tone: 0.29)
-  emit Basalt(at: [-0.08,2.27,-0.33]@World, axis: [-0.13,1,0.15], rx: 1.09, ry: 0.63, rz: 0.79, tone: 0.4)
-  emit Basalt(at: [0.02,1.56,0.21]@World, axis: [0.12,1,-0.3], rx: 0.6, ry: 0.55, rz: 0.34, tone: 0.25)
-
-  # Broken standing stones along the withers. The tallest leans into the loaded shoulder.
-  emit Basalt(at: [-0.63,2.68,-0.39]@World, axis: [-0.33,1,-0.19], rx: 0.3, ry: 0.61, rz: 0.29, tone: 0.67)
-  emit Basalt(at: [-0.98,2.53,-0.44]@World, axis: [-0.47,1,-0.28], rx: 0.265, ry: 0.5, rz: 0.3, tone: 0.47)
-  emit Basalt(at: [-0.32,2.72,-0.53]@World, axis: [-0.14,1,-0.16], rx: 0.25, ry: 0.37, rz: 0.24, tone: 0.48)
-  emit Basalt(at: [0.5,2.55,-0.49]@World, axis: [0.17,1,-0.15], rx: 0.37, ry: 0.38, rz: 0.38, tone: 0.38)
-  emit Basalt(at: [0.88,2.47,-0.38]@World, axis: [0.29,1,0.18], rx: 0.3, ry: 0.32, rz: 0.39, tone: 0.56)
-
-  # Paired rib plates angle under the forward head and overlap at the sternum.
-  emit Basalt(at: [-0.44,1.89,0.36]@World, axis: [-0.43,1,0.12], rx: 0.42, ry: 0.16, rz: 0.215, tone: 0.46)
-  emit Basalt(at: [-0.38,1.62,0.29]@World, axis: [-0.43,1,0.12], rx: 0.375, ry: 0.16, rz: 0.215, tone: 0.375)
-  emit Basalt(at: [-0.32,1.35,0.22]@World, axis: [-0.43,1,0.12], rx: 0.33, ry: 0.16, rz: 0.215, tone: 0.29)
-  emit Basalt(at: [0.44,1.89,0.36]@World, axis: [0.43,1,0.12], rx: 0.42, ry: 0.16, rz: 0.215, tone: 0.46)
-  emit Basalt(at: [0.38,1.62,0.29]@World, axis: [0.43,1,0.12], rx: 0.375, ry: 0.16, rz: 0.215, tone: 0.375)
-  emit Basalt(at: [0.32,1.35,0.22]@World, axis: [0.43,1,0.12], rx: 0.33, ry: 0.16, rz: 0.215, tone: 0.29)
-
-  # Left scapula, deltoid, two upper-arm masses, braced forearm and wrist.
-  emit Basalt(at: [-1.01,2.38,-0.04]@World, axis: [-0.46,1,0.15], rx: 0.61, ry: 0.53, rz: 0.58, tone: 0.54)
-  emit Basalt(at: [-1.19,2.52,-0.02]@World, axis: [-0.56,1,0.21], rx: 0.53, ry: 0.29, rz: 0.52, tone: 0.69)
-  emit Basalt(at: [-1.275,1.96,-0.035]@World, axis: [-0.25,-1.04,0.17], rx: 0.36, ry: 0.6119, rz: 0.38, tone: 0.32)
-  emit Basalt(at: [-1.43,1.49,0.09]@World, axis: [-0.07,1,-0.35], rx: 0.405, ry: 0.46, rz: 0.37, tone: 0.4)
-  emit Basalt(at: [-1.465,0.972,0.39]@World, axis: [-0.05,-1.096,0.62], rx: 0.386, ry: 0.7057, rz: 0.335, tone: 0.4)
-  emit Basalt(at: [-1.62,1.035,0.465]@World, axis: [0.06,-0.91,0.59], rx: 0.212, ry: 0.5974, rz: 0.2, tone: 0.62)
-  emit Basalt(at: [-1.49,0.45,0.72]@World, axis: [-0.05,1,-0.46], rx: 0.306, ry: 0.22, rz: 0.285, tone: 0.43)
-  emit Basalt(at: [-1.46,0.267,0.84]@World, axis: [-0.09,1,0.16], rx: 0.371, ry: 0.192, rz: 0.335, tone: 0.5)
-
-  # Four bent fingers. Each contact has a proximal stone and a separate hooked terminal. The thumb opposes them.
-  emit Basalt(at: [-1.1861,0.25,1.039]@World, axis: [0.0498,-0.07,0.25], rx: 0.096, ry: 0.1731, rz: 0.101, tone: 0.56)
-  emit Basalt(at: [-1.15,0.1285,1.174]@World, axis: [0.0224,-0.173,0.02], rx: 0.082, ry: 0.1273, rz: 0.091, tone: 0.43)
-  emit Basalt(at: [-1.3687,0.25,1.104]@World, axis: [0.0166,-0.07,0.25], rx: 0.096, ry: 0.1704, rz: 0.101, tone: 0.62)
-  emit Basalt(at: [-1.3567,0.1285,1.239]@World, axis: [0.0075,-0.173,0.02], rx: 0.082, ry: 0.1264, rz: 0.091, tone: 0.43)
-  emit Basalt(at: [-1.5513,0.25,1.091]@World, axis: [-0.0166,-0.07,0.25], rx: 0.096, ry: 0.1704, rz: 0.101, tone: 0.56)
-  emit Basalt(at: [-1.5633,0.1285,1.226]@World, axis: [-0.0075,-0.173,0.02], rx: 0.082, ry: 0.1264, rz: 0.091, tone: 0.43)
-  emit Basalt(at: [-1.7339,0.25,1.026]@World, axis: [-0.0498,-0.07,0.25], rx: 0.096, ry: 0.1731, rz: 0.101, tone: 0.62)
-  emit Basalt(at: [-1.77,0.1285,1.161]@World, axis: [-0.0224,-0.173,0.02], rx: 0.082, ry: 0.1273, rz: 0.091, tone: 0.43)
-  emit Basalt(at: [-1.115,0.2095,0.985]@World, axis: [0.17,-0.131,0.23], rx: 0.12, ry: 0.2076, rz: 0.12, tone: 0.45)
-  emit Basalt(at: [-1.04,0.101,1.16]@World, axis: [-0.02,-0.094,0.12], rx: 0.087, ry: 0.0999, rz: 0.089, tone: 0.53)
-
-  # Flexed hind leg, projecting kneecap, compressed shin, heel and split toes.
-  emit Basalt(at: [-0.69,0.93,-0.52]@World, axis: [-0.23,1,0.37], rx: 0.5, ry: 0.64, rz: 0.55, tone: 0.36)
-  emit Basalt(at: [-0.83,0.73,-0.1]@World, axis: [-0.16,1,-0.22], rx: 0.36, ry: 0.405, rz: 0.38, tone: 0.55)
-  emit Basalt(at: [-0.815,0.505,-0.52]@World, axis: [0.13,-0.45,-0.54], rx: 0.286, ry: 0.4754, rz: 0.27, tone: 0.26)
-  emit Basalt(at: [-0.77,0.225,-0.63]@World, axis: [0,1,-0.05], rx: 0.332, ry: 0.218, rz: 0.52, tone: 0.44)
-  emit Basalt(at: [-0.57,0.118,-0.23]@World, axis: [-0.1,1,0.08], rx: 0.105, ry: 0.114, rz: 0.29, tone: 0.36)
-  emit Basalt(at: [-0.75,0.118,-0.16]@World, axis: [-0.1,1,0.08], rx: 0.105, ry: 0.114, rz: 0.29, tone: 0.41)
-  emit Basalt(at: [-0.93,0.118,-0.23]@World, axis: [-0.1,1,0.08], rx: 0.105, ry: 0.114, rz: 0.29, tone: 0.46)
-
-  # Right scapula, deltoid, two upper-arm masses, braced forearm and wrist.
-  emit Basalt(at: [1.01,2.225,-0.04]@World, axis: [0.46,1,0.15], rx: 0.61, ry: 0.53, rz: 0.58, tone: 0.54)
-  emit Basalt(at: [1.19,2.365,-0.02]@World, axis: [0.56,1,0.21], rx: 0.53, ry: 0.29, rz: 0.52, tone: 0.69)
-  emit Basalt(at: [1.275,1.8825,0.095]@World, axis: [0.25,-0.885,0.43], rx: 0.36, ry: 0.5736, rz: 0.38, tone: 0.32)
-  emit Basalt(at: [1.43,1.49,0.35]@World, axis: [0.07,1,-0.35], rx: 0.405, ry: 0.46, rz: 0.37, tone: 0.4)
-  emit Basalt(at: [1.465,0.972,0.65]@World, axis: [0.05,-1.096,0.62], rx: 0.386, ry: 0.7057, rz: 0.335, tone: 0.4)
-  emit Basalt(at: [1.62,1.035,0.725]@World, axis: [-0.06,-0.91,0.59], rx: 0.212, ry: 0.5974, rz: 0.2, tone: 0.62)
-  emit Basalt(at: [1.49,0.45,0.98]@World, axis: [0.05,1,-0.46], rx: 0.306, ry: 0.22, rz: 0.285, tone: 0.43)
-  emit Basalt(at: [1.46,0.267,1.1]@World, axis: [0.09,1,0.16], rx: 0.371, ry: 0.192, rz: 0.335, tone: 0.5)
-
-  # Four bent fingers. Each contact has a proximal stone and a separate hooked terminal. The thumb opposes them.
-  emit Basalt(at: [1.1861,0.25,1.299]@World, axis: [-0.0498,-0.07,0.25], rx: 0.096, ry: 0.1731, rz: 0.101, tone: 0.56)
-  emit Basalt(at: [1.15,0.1285,1.449]@World, axis: [-0.0224,-0.173,0.05], rx: 0.082, ry: 0.1316, rz: 0.091, tone: 0.43)
-  emit Basalt(at: [1.3687,0.25,1.364]@World, axis: [-0.0166,-0.07,0.25], rx: 0.096, ry: 0.1704, rz: 0.101, tone: 0.62)
-  emit Basalt(at: [1.3567,0.1285,1.514]@World, axis: [-0.0075,-0.173,0.05], rx: 0.082, ry: 0.1307, rz: 0.091, tone: 0.43)
-  emit Basalt(at: [1.5513,0.25,1.351]@World, axis: [0.0166,-0.07,0.25], rx: 0.096, ry: 0.1704, rz: 0.101, tone: 0.56)
-  emit Basalt(at: [1.5633,0.1285,1.501]@World, axis: [0.0075,-0.173,0.05], rx: 0.082, ry: 0.1307, rz: 0.091, tone: 0.43)
-  emit Basalt(at: [1.7339,0.25,1.286]@World, axis: [0.0498,-0.07,0.25], rx: 0.096, ry: 0.1731, rz: 0.101, tone: 0.62)
-  emit Basalt(at: [1.77,0.1285,1.436]@World, axis: [0.0224,-0.173,0.05], rx: 0.082, ry: 0.1316, rz: 0.091, tone: 0.43)
-  emit Basalt(at: [1.115,0.2095,1.245]@World, axis: [-0.17,-0.131,0.23], rx: 0.12, ry: 0.2076, rz: 0.12, tone: 0.45)
-  emit Basalt(at: [1.04,0.101,1.42]@World, axis: [0.02,-0.094,0.12], rx: 0.087, ry: 0.0999, rz: 0.089, tone: 0.53)
-
-  # Flexed hind leg, projecting kneecap, compressed shin, heel and split toes.
-  emit Basalt(at: [0.69,0.93,-0.52]@World, axis: [0.23,1,0.37], rx: 0.5, ry: 0.64, rz: 0.55, tone: 0.36)
-  emit Basalt(at: [0.83,0.73,-0.1]@World, axis: [0.16,1,-0.22], rx: 0.36, ry: 0.405, rz: 0.38, tone: 0.55)
-  emit Basalt(at: [0.815,0.505,-0.52]@World, axis: [-0.13,-0.45,-0.54], rx: 0.286, ry: 0.4754, rz: 0.27, tone: 0.26)
-  emit Basalt(at: [0.77,0.225,-0.63]@World, axis: [0,1,-0.05], rx: 0.332, ry: 0.218, rz: 0.52, tone: 0.44)
-  emit Basalt(at: [0.57,0.118,-0.23]@World, axis: [0.1,1,0.08], rx: 0.105, ry: 0.114, rz: 0.29, tone: 0.36)
-  emit Basalt(at: [0.75,0.118,-0.16]@World, axis: [0.1,1,0.08], rx: 0.105, ry: 0.114, rz: 0.29, tone: 0.41)
-  emit Basalt(at: [0.93,0.118,-0.23]@World, axis: [0.1,1,0.08], rx: 0.105, ry: 0.114, rz: 0.29, tone: 0.46)
+  build for i in 0..65 {
+    let p = slab_layout(u32(i),0u)
+    let axis = slab_layout(u32(i),1u)
+    let b = slab_layout(u32(i),2u)
+    emit Basalt(at: [p.xyz]@World, axis: axis.xyz, rx: b.x, ry: b.y, rz: b.z, tone: b.w)
+  }
 }
 
 schedule Main {
@@ -281,9 +339,31 @@ schedule Main {
       shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",shadow_soft: 3.2,vol_n: 128,
       bmin_x: -0.76,bmin_y: 1.39,bmin_z: 0.12,bmax_x: 0.66,bmax_y: 2.84,bmax_z: 1.43)
   }
-  pass stone_film reads [FrameUniform,StoneHdr,Vis64] writes [Swapchain] {
+  table(RayBlocks, row: RayBlock, capacity: 65)
+  table(RayGrid, row: RayCell, capacity: 40960)
+  pass ray_blocks reads [FrameUniform] writes [RayBlocks] {
+    dispatch("ray_blocks.wgsl","bake_ray_blocks",v3(2,1,1),
+      layout: slab_layout,support: block_support,ray_storage: "ray_storage.wgsl")
+  }
+  pass ray_grid reads [FrameUniform,RayBlocks] writes [RayGrid] {
+    dispatch("ray_grid.wgsl","bake_ray_grid",v3(10,8,8),preset: selected_material,
+      ray_bounds: "ray_bounds.wgsl",ray_storage: "ray_storage.wgsl",combine: block_combine,dais: ray_dais,eye: ray_eye)
+  }
+  pass obsidian_transport reads [FrameUniform,StoneHdr,Vis64,VolField,RayGrid,RayBlocks,PbrPackHeaderTable,PbrPackTexels] writes [TransportHdr] {
+    draw("transport.wgsl","vs_transport","fs_transport",vertices: 3,cull: none,
+      ray_bounds: "ray_bounds.wgsl",ray_storage: "ray_storage.wgsl",combine: block_combine,dais: ray_dais,eye: ray_eye,
+      ember_center: ember_center,eye_emission: eye_emission,cuts: dais_cuts,
+      stone_pbr: "stone_pbr.wgsl",glass: "obsidian.wgsl",glints: "../../stdlib/materials/glint_ggx.wgsl",
+      pack: "../../stdlib/materials/pbr_pack.wgsl",untile_src: "../../stdlib/noise/tile_untile.wgsl",
+      lattice_src: "../../stdlib/noise/value3.wgsl",micro_surface: "../../stdlib/materials/micro_surface.wgsl",
+      openpbr: "../../stdlib/materials/openpbr.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",
+      bands: "../../stdlib/textures/bandlimit_lod.wgsl",rig: "studio_lights.wgsl",
+      preset: selected_material,variant: glass_variant,samples: glass_samples,
+      aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+  pass stone_film reads [FrameUniform,TransportHdr,Vis64] writes [Swapchain] {
     draw("film.wgsl","vs_bloom","fs_twilight",stock_film: "../../stdlib/post/bloom.wgsl",
-      sky: highlands,audit: hdr_audit,bloom_strength: 0.065,bloom_thresh: 1.05,warmth: 0.24,vignette: 0.035,
+      sky: highlands,preset: selected_material,audit: hdr_audit,bloom_strength: 0.065,bloom_thresh: 1.05,warmth: 0.24,vignette: 0.035,
       aov_mode: if aov != beauty { 1 } else { 0 })
   }
 }

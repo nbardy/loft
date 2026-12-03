@@ -17,6 +17,15 @@ fn oct_decode(encoded: vec2f) -> vec3f {
   return normalize(vec3f(xy,z));
 }
 
+fn encode_transport(n: vec3f, cavity: f32, wear: f32) -> vec4f {
+  let p = n/dot(abs(n),vec3f(1));
+  let folded = (1.-abs(p.yx))*select(vec2f(-1),vec2f(1),p.xy>=vec2f(0));
+  // The head pass owns RGB only. Two five-bit masks fit exactly in a
+  // binary16 channel, so it carries the same bevel data as the slab pass.
+  let masks = round(saturate(vec2f(cavity,wear))*31.);
+  return vec4f(select(p.xy,folded,p.z<0.)*.5+.5,(32.*masks.x+masks.y)/1024.,1.);
+}
+
 fn traced_bevel(pixel: vec2i, id: u32, n: vec3f, footprint: f32) -> f32 {
   let offsets = array(vec2i(-1,0),vec2i(1,0),vec2i(0,-1),vec2i(0,1));
   let hi = vec2i(textureDimensions(vis_tex))-1;
@@ -52,17 +61,6 @@ fn granite_ledge(pixel: vec2i, hit: vec2u, ao: f32, footprint: f32) -> f32 {
   return smoothstep(.012,.110,shelter);
 }
 
-fn rib_embers(p: vec3f, n: vec3f, cavity: f32) -> f32 {
-  let x = abs(p.x);
-  let y = p.y+.43*x+.12*p.z;
-  // Heat lands on the exposed upper wall just under each overlapping rib.
-  let seam = min(abs(y-1.947),min(abs(y-1.641),abs(y-1.345)));
-  let chest = smoothstep(.28,.40,x)*(1.-smoothstep(.57,.72,x))
-             *smoothstep(.24,.39,p.z)*(1.-smoothstep(.429,.49,p.z));
-  return chest*(1.-smoothstep(.002,.029,seam))*smoothstep(.02,.36,n.y)
-       *smoothstep(.19,.48,cavity);
-}
-
 fn studio_finite(c: vec3f) -> bool {
   return all((bitcast<vec3u>(c) & vec3u(0x7f800000u)) != vec3u(0x7f800000u));
 }
@@ -90,6 +88,7 @@ fn studio_finite(c: vec3f) -> bool {
   if tone == 1. {
     let cuts = {{CUTS}}(p,p);
     let cut = 1.-smoothstep(.001,.041,cuts);
+    if preset == 5u { return encode_transport(n,cut,0.); }
     let crack_floor = 1.-smoothstep(.003,.024,cuts);
     // Granite favors upward crack seats. Bronze also inhabits the front runes.
     let growth = crack_floor*select(upward,1.,preset == 3u);
@@ -98,13 +97,14 @@ fn studio_finite(c: vec3f) -> bool {
   }
   let cavity = 1.-smoothstep(.54,.95,ao);
   let wear = traced_bevel(pixel,hit.x,n,footprint)*(1.-.84*cavity);
+  if preset == 5u { return encode_transport(n,cavity,wear); }
   let shoulder = smoothstep(2.23,2.49,p.y)*smoothstep(.58,.84,abs(p.x));
   var growth = 0.;
   if preset == 1u && shoulder*upward > 0. {
     growth = shoulder*upward*granite_ledge(pixel,hit,ao,footprint);
   }
   let knuckles = (1.-smoothstep(.18,.35,p.y))*smoothstep(.85,1.1,abs(p.x));
-  let site = StoneSite(p,n,footprint,tone,cavity,wear,growth,wear*knuckles,rib_embers(p,n,cavity));
+  let site = StoneSite(p,n,footprint,tone,cavity,wear,growth,wear*knuckles,0.);
   return vec4f(stone_light(stone_surface(site,preset),n,-ray,sun,direct,joint_ao),1);
 }
 
@@ -140,8 +140,9 @@ fn shade_head_stone(p: vec3f, n: vec3f, v: vec3f, sun: vec3f, geom: vec4f, d1: v
   let wear = smoothstep(4.,21.,geom.x)*(1.-.87*cavity);
   let lintel_and_nose = smoothstep(.88,1.12,p.z)*smoothstep(1.91,2.12,p.y);
   let thin_edge = max(.78*wear,geom.w)*lintel_and_nose*(1.-.6*cavity);
-  let site = StoneSite(p,n,footprint,.64,cavity,wear,0.,thin_edge,cleft*mix(.54,1.,hollow));
+  let site = StoneSite(p,n,footprint,.64,cavity,wear,0.,thin_edge,0.);
   let preset = u32(round(clamp({{PRESET}}(),0.,5.)));
+  if preset == 5u { return encode_transport(n,cavity,wear).rgb; }
   let stone = stone_surface(site,preset);
   let ao = mix(.13,1.,occ.x*occ.x)*(1.-.61*hollow);
   let lit = stone_light(stone,n,v,sun,min(occ.y,occ.z),ao);

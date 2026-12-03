@@ -148,17 +148,6 @@ fn jade(site: StoneSite, relief: StoneRelief) -> StoneSurface {
   return s;
 }
 
-fn obsidian(site: StoneSite, relief: StoneRelief) -> StoneSurface {
-  let glass = mix(vec3f(.036,.043,.053),vec3f(.064,.072,.080),site.tone);
-  let base = glass*(1.+.23*site.wear+.05*stone_grain(site,44.));
-  var s = finish_stone(site,relief,base,.66-.16*site.wear,.20);
-  s.specular = .57;
-  // Cleavage elongates the GGX lobe along the carved edges.
-  s.anisotropy = .31*site.wear;
-  s.emission = vec3f(.43,.087,.013)*site.fire;
-  return s;
-}
-
 fn stone_surface(site: StoneSite, preset: u32) -> StoneSurface {
   let relief = stone_relief(site,1.65);
   switch preset {
@@ -166,7 +155,6 @@ fn stone_surface(site: StoneSite, preset: u32) -> StoneSurface {
     case 2u: { return sandstone(site,relief); }
     case 3u: { return bronze(site,relief); }
     case 4u: { return jade(site,relief); }
-    case 5u: { return obsidian(site,relief); }
     default: { return basalt(site,relief); }
   }
 }
