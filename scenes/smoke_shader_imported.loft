@@ -1,0 +1,7 @@
+use stdlib::engines::lighting_study::{lighting_study}
+use self::import_copper::{import_copper_surface}
+
+fn import_treatment() -> f { 0.8 }
+schedule Main {
+  lighting_study(import_copper_surface,import_treatment,"import_copper.wgsl")
+}
