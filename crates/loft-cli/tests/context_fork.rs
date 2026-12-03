@@ -20,29 +20,35 @@ fn stdout(output: Output) -> String {
 fn context_is_compact_and_every_loft_fence_checks() {
     let root = Path::new(ROOT);
     let context = stdout(run(root, &["context"]));
-    assert_eq!(context, stdout(run(root, &["context", "--section", "all"])));
+    assert_eq!(context, stdout(run(root, &["context", "--section", "core"])));
     let words = context.split_whitespace().count();
-    assert!(words <= 2400, "context has {words} words");
+    assert!(words <= 1400, "default core context has {words} words");
     assert!(context.starts_with("# Loft authoring context\n"));
-    assert!(context.contains("pub fn sphere[S](v:v3@S,r:f)->f\n"));
-    assert!(context.contains("pub kind Sun@World(dir:d3@World,color:rgb)"));
-    assert!(context.contains("pub schedule Realtime"));
-    assert!(context.contains("pub schedule SpectralCaustic {type Radiance=v4; orbit("));
-    // Pass calls keep their arguments; a bare `find_shadow_map` hid its required `size:`.
-    assert!(context.contains("find_shadow_map(Casters,size:1024)"));
-    // A schedule function is a signature. Its body once printed here without its parameters, WGSL fragments and all.
-    assert!(context.contains("pub schedule tile_classify(vis,tile=8)\n"));
-    assert!(!context.contains("core/classify.wgsl"));
-    assert!(context.contains("# Hit.t is -1 on a miss and -2 on unresolved marches.\npub struct Hit"));
+    assert!(context.contains("loft context --section pbr|engines|styles|passes|geometry|sculpt|cull|motion|all"));
+    assert!(context.contains("docs/BANDLIMIT_AND_AA.md"));
+    assert!(context.contains("docs/CORE_RENDERS.md"));
     let builtins = context.lines().find_map(|line| line.strip_prefix("Builtins (always in scope, never imported): ")).unwrap();
     for name in ["held", "missed"] {
         assert!(builtins.split_whitespace().any(|word| word == name));
     }
     assert!(context.contains("Types: f32 u32 i32"));
+
+    let all = stdout(run(root, &["context", "--section", "all"]));
+    assert!(all.starts_with("# Loft authoring context\n"));
+    assert!(all.contains("pub fn sphere[S](v:v3@S,r:f)->f\n"));
+    assert!(all.contains("pub kind Sun@World(dir:d3@World,color:rgb)"));
+    assert!(all.contains("pub schedule Realtime"));
+    assert!(all.contains("pub schedule SpectralCaustic {type Radiance=v4; orbit("));
+    // Pass calls keep their arguments; a bare `find_shadow_map` hid its required `size:`.
+    assert!(all.contains("find_shadow_map(Casters,size:1024)"));
+    // A schedule function is a signature. Its body once printed here without its parameters, WGSL fragments and all.
+    assert!(all.contains("pub schedule tile_classify(vis,tile=8)\n"));
+    assert!(!all.contains("core/classify.wgsl"));
+    assert!(all.contains("# Hit.t is -1 on a miss and -2 on unresolved marches.\npub struct Hit"));
     // Lobes print at material-call arity; the declared n, v, l tail made models pass six arguments to ggx.
-    assert!(context.contains("pub lobe ggx(albedo:rgb,rough:f,metal:f)\n"));
-    assert!(context.contains("pub lobe lambert(albedo:rgb)\n"));
-    assert!(context.contains("pub law step(w:Walker,dt:s) writes w.{"));
+    assert!(all.contains("pub lobe ggx(albedo:rgb,rough:f,metal:f)\n"));
+    assert!(all.contains("pub lobe lambert(albedo:rgb)\n"));
+    assert!(all.contains("pub law step(w:Walker,dt:s) writes w.{"));
 
     let passes = stdout(run(root, &["context", "--section", "passes"]));
     assert!(passes.contains("pub schedule Realtime"));
@@ -50,6 +56,8 @@ fn context_is_compact_and_every_loft_fence_checks() {
     let pbr = stdout(run(root, &["context", "--section", "pbr"]));
     assert!(pbr.contains("pub lobe ggx_bump(albedo:rgb,rough:f,metal:f,tilt:rgb)\n"));
     assert!(pbr.contains("pub fn cloth_bump("));
+    assert!(pbr.contains("pub fn bl_footprint_width("));
+    assert!(pbr.contains("pub schedule pbr_pack_lighting("));
     let styles = stdout(run(root, &["context", "--section", "styles"]));
     assert!(styles.contains("pub fn cloth_bump("));
     let invalid = run(root, &["context", "--section", "unknown"]);
