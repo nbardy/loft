@@ -79,7 +79,23 @@ fn fs_sanctuary(in: LocalVertex) -> @location(0) vec4<f32> {
   }
   var base_hdr=hdr.rgb;
   let kind_id=id>>24u;
-  if kind_id>=1u && kind_id<=3u {
+  if kind_id==3u {
+    // Open marsh is drowned peat, not masonry: the moss chart is a mm-scale stone texture and
+    // tiled the 18 m floor in chartreuse blotches. Keep only decimetre-scale reed litter and a
+    // thin, broken water film whose sheen borrows the mist colour, so the fog keeps the floor.
+    let litter=moss_bank(p.xz*95.+vec2f(17.,-9.)).x;
+    let silt=smoothstep(-.35,.75,litter);
+    let peat=hdr.rgb*mix(vec3f(.86,.90,.96),vec3f(1.05,1.03,.90),silt);
+    let nv=saturate(dot(n,view));
+    let film=.30+.34*(1.-silt);
+    var bog=openpbr_defaults();
+    bog.base_color=albedo; bog.coat_ior=1.333;
+    bog.coat_weight=film; bog.coat_darkening=.92;
+    let sky=smoothstep(-.12,.50,reflect(-view,n).y)*vec3f(.040,.062,.080);
+    base_hdr=peat*op_coat_darkening(bog,DfgLut,nv)+film*sky*op_coat_fresnel(bog,nv);
+    albedo=albedo*.70;
+    spec_weight=vec3f(.06)+film*.18;
+  } else if kind_id>=1u && kind_id<=2u {
     let mm=p.xz*1000.+p.y*vec2f(310.,680.);
     let bank=moss_bank(mm);
     let cover=smoothstep(.13,.66,bank.x)*(.26+.74*saturate(n.y));

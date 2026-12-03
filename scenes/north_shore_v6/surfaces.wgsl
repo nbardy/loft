@@ -215,10 +215,12 @@ fn shade_material(id:u32,m:u32,p:vec3f,n0:vec3f,uv:vec2f,v:vec3f,fp:f32,finish:p
         let f=chart_map(0u,chart,across,axis,n,v,fp);
         let moss=(1.-smoothstep(.24,2.3,p.y-terrain(p.xz)))*smoothstep(.38,.67,grain3(p*vec3f(4,1.4,4))+.14*n0.y);
         let exposed=smoothstep(.31,.76,strip);
-        var col=f.color*mix(vec3f(.85,1.04,1.12),vec3f(1.34,1.52,1.59),exposed)*mix(.41,1.,f.sky);
+        // Scanned bark carries its own plate/fissure value range; keep the exposed-strip lift
+        // and silver ridges as a light glaze so they do not paint vertical smears over it.
+        var col=f.color*mix(vec3f(.92,.97,1.01),vec3f(1.13,1.17,1.19),exposed)*mix(.50,1.,f.sky);
         let ridge=smoothstep(.42,.80,.65*strip+.35*f.sky);
         let silver=vec3f(.28,.216,.157)*(.66+.44*f.sky);
-        col=mix(col*(.69+.31*f.sky),silver,.67*ridge);
+        col=mix(col*(.74+.26*f.sky),silver,.30*ridge);
         if sculpted && m==CEDAR {
             let fissure=uv.y; // Barycentric cavity of the actual displaced vertices.
             let weathered=vec3f(.255,.194,.147)*(.61+.62*f.sky);
@@ -243,13 +245,15 @@ fn shade_material(id:u32,m:u32,p:vec3f,n0:vec3f,uv:vec2f,v:vec3f,fp:f32,finish:p
     if cover<1. {
         let scale=select(.256/1.8,1.,soil);
         let base=box_map(select(1u,3u,soil),coord*scale,n0,v,fp*scale);
-        col=base.color*(.81+.42*broad)*mix(.53,1.,base.sky);
+        // The scanned rock already holds its mottling; a broad ±21 % swing plus a cool
+        // wash read as camouflage blotches across the boulder faces.
+        col=base.color*select(.91+.18*broad,.81+.42*broad,soil)*mix(.53,1.,base.sky);
         if !soil {
             // Preserve a quiet mineral fabric over the much larger chipped planes.
             let fabric=grain3(p*168.)-.5;
             col*=1.+.055*fabric*(1.-smoothstep(.001,.006,fp));
-            let cool=vec3f(.212,.235,.24)*(.65+.60*broad);
-            col=mix(col,cool,select(.135,.36,lamp));
+            let cool=vec3f(.212,.235,.24)*(.80+.30*broad);
+            col=mix(col,cool,select(.06,.36,lamp));
             let lichen=smoothstep(.64,.79,grain3(p*26.)+.10*(broad-.5));
             col=mix(col,vec3f(.251,.268,.204),.25*lichen);
             if !peb && !lamp {

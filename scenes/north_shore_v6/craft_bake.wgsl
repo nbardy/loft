@@ -9,6 +9,7 @@
 {{GRANITE}}
 {{WOOD}}
 {{MOSS}}
+{{CC0}}
 
 @group(1) @binding(0) var<storage,read> CraftReady:array<u32>;
 @vertex fn screen(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
@@ -71,6 +72,22 @@ fn moss_bed(mm:vec2f,peat:vec4f)->vec4f {
     let pigment=mix(litter,green*(.83+.39*island),cover);
     return vec4f(pigment,peat.w*.38+(3.3+3.4*island+height)*(1.-.90*slot));
 }
+// One full scan period spans one 256 mm atlas chart, so the 16 mm overscan apron
+// repeats the chart's own start and the edge join is an identity.
+fn cc0_specimen(pack:u32,chart:vec2f,size:vec2i,relief_mm:f32)->Specimen {
+    let s=cc0_sample(pack,chart,size);
+    var col=s.albedo*mix(1.,s.ao,.55);
+    if pack==0u {
+        // The scan is a warm pitted sandstone. Keep its value structure (pits,
+        // fractures, lichen) but regrade hue and mean to the shore granite at ~.215.
+        let y=dot(col,vec3f(.2126,.7152,.0722));
+        col=mix(vec3f(y),col,.24)*vec3f(.94,.985,1.03)*(.215/.34);
+    } else {
+        // Bark Brown 02 is close to weathered cedar; warm it slightly toward cinnamon.
+        col*=vec3f(1.07,.97,.90);
+    }
+    return Specimen(vec4f(col,relief_mm*(s.height-.5)),vec4f(s.slope,s.roughness4,0));
+}
 fn organic_sample(layer:vec4f,r:f32)->Specimen {
     let slope=-2.*vec2f(dpdx(layer.w),dpdy(layer.w)); // 0.5 mm per texel
     return Specimen(layer,vec4f(slope,r*r*r*r,0));
@@ -95,8 +112,18 @@ fn organic_sample(layer:vec4f,r:f32)->Specimen {
     let moss=Specimen(mix(shoots.color_height,cushion.color_height,.22),
                       mix(shoots.slope_width,cushion.slope_width,.22));
     let soil=organic_sample(peat,.86);
+    let chart=p.xy/.256;
+    let rock_scan=cc0_size(0u);let bark_scan=cc0_size(1u);
     switch row {
-        case 0u:{return cedar;} case 1u:{return rock;}
+        case 0u:{
+            if bark_scan.x>0 {return cc0_specimen(1u,chart,bark_scan,7.);}
+            return cedar;
+        }
+        case 1u:{
+            // The rock chart spans 1.8 m; ~30 mm of real pitting in chart units.
+            if rock_scan.x>0 {return cc0_specimen(0u,chart,rock_scan,30./scale);}
+            return rock;
+        }
         case 2u:{return moss;} default:{return soil;}
     }
 }

@@ -15,6 +15,13 @@ struct Work { a:v4,b:v4,c:v4 }
 struct Scalar { value:u }
 struct Root { p:v4 }
 struct Key { key:u,id:u }
+# stdlib::materials::pbr_pack row layout; graph renders supply the Poly Haven CC0 scans.
+struct PackHeaderRow {
+  width: u, height: u, mip_count: u, untile_enable: u,
+  tile_size_mm: f, height_scale_mm: f, thickness_scale_mm: f, sss_weight: f,
+  sss_color: rgb, sss_radius_mm: f
+}
+struct PackTexelRow { a: u, b: u, c: u, gaussian: u }
 pub schedule creek_forest(capacity) {
   orbit(at: [0,1.35,-1.6]@World,radius: 6.25m,height: 1.0m,period: 48s,fov: 43deg)
   table(CraftReady,row: Scalar,capacity: 1)
@@ -29,10 +36,14 @@ pub schedule creek_forest(capacity) {
   table(Habitat,row: Pair,capacity: 4096)
   table(HydroWork,row: Work,capacity: 4096)
   table(RockSites,row: Scalar,capacity: 113)
+  table(RockPackHeader,row: PackHeaderRow,capacity: 1)
+  table(RockPackTexels,row: PackTexelRow,capacity: 89685)
+  table(BarkPackHeader,row: PackHeaderRow,capacity: 1)
+  table(BarkPackTexels,row: PackTexelRow,capacity: 89685)
   # Fragment evaluators need chart derivatives. Rasterize temporary specimens once
   # and publish their filtered levels to persistent storage textures.
-  pass material_specimens reads [FrameUniform,CraftReady] writes [RawColor,RawSlope] {
-    draw("craft_bake.wgsl","screen","deposit",vertices: 3,cull: none,
+  pass material_specimens reads [FrameUniform,CraftReady,RockPackHeader,RockPackTexels,BarkPackHeader,BarkPackTexels] writes [RawColor,RawSlope] {
+    draw("craft_bake.wgsl","screen","deposit",vertices: 3,cull: none,cc0: "cc0_pack.wgsl",
       value3: "../../stdlib/noise/value3.wgsl",grad: "../../stdlib/noise/grad_deriv.wgsl",
       spectra: "../../stdlib/noise/ridged_spectra.wgsl",filter: "../../stdlib/textures/micro_filter.wgsl",atoms: "../../stdlib/textures/micro_atoms.wgsl",
       granite: "../../stdlib/textures/granite_study.wgsl",wood: "../../stdlib/textures/bark_wood_study.wgsl",
