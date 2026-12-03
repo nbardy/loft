@@ -23,6 +23,9 @@ const FLAME = 17u;
 const THREAD = 18u;
 const PAD = 19u;
 const LUMA = vec3f(.22,.70,.08);
+const BANDLIMIT_STRENGTH = 1.0;
+// Pigment and orientation correlate across clusters of adjacent fine sprigs.
+const CROWN_SPRIG_SIZE = .016;
 
 struct Material {
     color: vec3f, normal: vec3f, emission: vec3f,
@@ -69,7 +72,7 @@ fn visibility(map: texture_depth_2d, clip: vec4f, radius: f32) -> f32 {
     return sum / 12.;
 }
 
-fn key_visibility(clip: vec4f) -> f32 {
+fn key_visibility(clip: vec4f, min_radius: f32) -> f32 {
     let q = clip.xyz / max(.001,clip.w);
     if clip.w <= 0. || q.z > 1. || any(abs(q.xy) > vec2f(.94)) { return 1.; }
     let uv = q.xy * vec2f(.5,-.5)+.5;
@@ -86,7 +89,7 @@ fn key_visibility(clip: vec4f) -> f32 {
     // The .50 m dusk emitter subtends a wider penumbra as the receiver
     // separates from its nearest group of blockers. Keep contact shadows tight.
     let penumbra = .50*max(0.,clip.w-blocker)/max(.01,1.90*clip.w*blocker);
-    return visibility(KeyDepth,clip,clamp(penumbra,.0028,.017));
+    return visibility(KeyDepth,clip,clamp(penumbra,min_radius,.017));
 }
 
 fn texture_basis(n: vec3f) -> mat3x3f {
@@ -263,6 +266,20 @@ fn fine_foliage(s: Material, i: Varying, dx: vec3f, dy: vec3f, fp: f32, top: boo
     return out;
 }
 
+fn crown_normal(p: vec3f) -> vec3f {
+    // Ellipsoidal support fitted in metres to the upper back and moss bed.
+    let radii = vec3f(1.34,1.38,.92);
+    return normalize((p-vec3f(-.05,-.53,3.30))/(radii*radii));
+}
+
+fn crown_pigment(p: vec3f) -> vec3f {
+    // World-space colony and moisture patches are shared by all sprig charts.
+    let colonies = macro_noise(p*5.9 + vec3f(2,7,1));
+    let moisture = macro_noise(p*15.3);
+    let green = smoothstep(.32,.70,.82*colonies+.18*moisture);
+    return mix(vec3f(.021,.039,.017),vec3f(.058,.110,.043),green);
+}
+
 fn material(i: Varying, n: vec3f, dx: vec3f, dy: vec3f, footprint: f32,
             chart_dx: vec2f, chart_dy: vec2f, top: bool) -> Material {
     let p = i.p;
@@ -434,21 +451,53 @@ fn light(s: Material, v: vec3f, l: vec3f, leaf: bool) -> vec3f {
     let dndy = 2.*dpdy(s.normal);
     let var_n = dot(dndx,dndx)+dot(dndy,dndy);
     let leaf = id == MOSS || id == LEAF || id == FIBRE || id == PAD;
-    if leaf { s.roughness = sqrt(clamp(s.roughness*s.roughness+.35*var_n,0.,.96)); }
+    let p = i.p;
+    var canopy_fade = 0.;
+    var canopy_n = n;
+    let sprig = id == MOSS || id == FIBRE || (id == LEAF && i.chart.w <= 0.);
+    if BANDLIMIT_STRENGTH > 0. && sprig && p.z > 3.24 {
+        let lens = Lens[0];
+        let depth = dot(p-lens.eye.xyz,lens.forward.xyz);
+        // All four SSAA samples use the resolved pitch for representation LOD.
+        let spread = 2.*max(lens.forward.w,.001)/f32(frame.size.y);
+        let w = bl_footprint_width(0.,depth,spread);
+        let keep = bl_chart_keep(w,CROWN_SPRIG_SIZE);
+        let strength = BANDLIMIT_STRENGTH*smoothstep(3.24,3.54,p.z);
+        canopy_fade = saturate(strength)*(1.-keep);
+        if canopy_fade > 0. {
+            canopy_n = crown_normal(p);
+            let retained = 1.-canopy_fade;
+            // The original differential boost applies only to the retained
+            // normal band. The discarded sprig population has its own fit.
+            let roughness = sqrt(clamp(s.roughness*s.roughness+.35*var_n*retained*retained,0.,.96));
+            let filtered = bl_canopy_converge(BlCanopySurface(s.normal,s.color,roughness),
+                canopy_n,crown_pigment(p),.46,keep,strength);
+            s.normal = filtered.normal;
+            s.color = filtered.albedo;
+            s.roughness = min(1.,filtered.roughness);
+            s.velvet = mix(s.velvet,.46,1.-retained*retained);
+            s.ao = mix(s.ao,.52,canopy_fade);
+        }
+    }
+    if leaf && canopy_fade == 0. {
+        s.roughness = sqrt(clamp(s.roughness*s.roughness+.35*var_n,0.,.96));
+    }
     if id == HIGHLANDS {
         let far = smoothstep(18.,85.,length(i.p.xy));
         let color = i.pigment.rgb*(.32+.30*grain3(i.p*.63)+.43*saturate(dot(n,MOON)));
         return vec4f(mix(color*vec3f(.23,.37,.49),sky(-v)*.72,.08+.67*far),0);
     }
-    let p = i.p;
     let key_delta = KEY-p;
     let key_distance = dot(key_delta,key_delta);
     let l = normalize(key_delta);
     // Bias follows the entering face for both sides of the thin foliage.
-    let key_p = p + face*select(-.003,.003,dot(face,l)>=0.) + l*.012;
-    let moon_p = p + face*select(-.003,.003,dot(face,MOON)>=0.) + MOON*.015;
-    let key_shadow = key_visibility(key_clip(key_p));
-    let moon_shadow = visibility(MoonDepth,moon_clip(moon_p),.0029);
+    let receiver = mix(face,canopy_n,canopy_fade);
+    let key_p = p + receiver*select(-.003,.003,dot(receiver,l)>=0.) + l*.012;
+    let moon_p = p + receiver*select(-.003,.003,dot(receiver,MOON)>=0.) + MOON*.015;
+    // At the dome scale, widen the receiver filter on the same caster maps
+    // so surrounding solid geometry still casts shadows.
+    let key_shadow = key_visibility(key_clip(key_p),mix(.0028,.012,canopy_fade));
+    let moon_shadow = visibility(MoonDepth,moon_clip(moon_p),mix(.0029,.009,canopy_fade));
     let key_rig = .15+.85*smoothstep(.83,.978,dot(normalize(KEY_AIM-KEY),-l));
     let key_light = vec3f(3.12,2.59,1.91)*(key_rig*21./(key_distance+1.));
     let moon_light = vec3f(.78,1.33,1.76)*select(vec3f(1),vec3f(1.12,.97,.76),id==BONE);
@@ -469,7 +518,8 @@ fn light(s: Material, v: vec3f, l: vec3f, leaf: bool) -> vec3f {
     let beneath_canopy = id == BASALT || (leaf && id != PAD);
     let ambient = s.ao*select(1.,mix(.48,1.,shelter),beneath_canopy);
     let fill_tint = select(vec3f(.101,.145,.192),vec3f(.139,.142,.137),id==BONE);
-    let fill = (fill_tint*mix(.37,1.,saturate(.54+.46*n.z))+select(vec3f(0),dais_bounce,dais))*ambient;
+    let fill_n = mix(n,canopy_n,canopy_fade);
+    let fill = (fill_tint*mix(.37,1.,saturate(.54+.46*fill_n.z))+select(vec3f(0),dais_bounce,dais))*ambient;
     let reflected = reflect(-v,s.normal);
     let rim = fresnel(dot(v,s.normal));
     var env = sky(reflected)+vec3f(.19,.27,.34)*smoothstep(-.08,.20,reflected.z)*(1.-smoothstep(.70,1.,reflected.z));
@@ -479,7 +529,7 @@ fn light(s: Material, v: vec3f, l: vec3f, leaf: bool) -> vec3f {
     var color = s.color*fill*(1.-.83*s.metal)+s.emission+
         env*mix(vec3f(rim*s.specular),s.color,s.metal)*(1.-.54*s.roughness)*ambient;
     if leaf {
-        color += s.transmission*vec3f(.046,.067,.071)*ambient+s.color*fill*s.velvet*.7*sq(1.-saturate(dot(v,n)));
+        color += s.transmission*vec3f(.046,.067,.071)*ambient+s.color*fill*s.velvet*.7*sq(1.-saturate(dot(v,fill_n)));
     }
     color += light(s,v,l,leaf)*key_light*key_shadow;
     color += light(s,v,MOON,leaf)*moon_light*moon_shadow;

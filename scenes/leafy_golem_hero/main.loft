@@ -29,14 +29,14 @@ schedule Main {
   pass dusk_shadows reads [Lens, Vertices, Triangles] writes [KeyDepth] {
     draw("mesh.wgsl", "key_vertex", "shadow_depth", vertices: 9504000, cull: none,
       view_src: "view.wgsl", shading: "", noise: "", untile_src: "", pack: "", fiber: "", openpbr: "", dfg: "",
-      grad: "", spectra: "", filter: "", atoms: "", foliage: "", moss: "")
+      grad: "", spectra: "", filter: "", atoms: "", foliage: "", moss: "", bandlimit: "")
   }
   pass moon_shadows reads [Lens, Vertices, Triangles] writes [MoonDepth] {
     draw("mesh.wgsl", "moon_vertex", "shadow_depth", vertices: 9504000, cull: none,
       view_src: "view.wgsl", shading: "", noise: "", untile_src: "", pack: "", fiber: "", openpbr: "", dfg: "",
-      grad: "", spectra: "", filter: "", atoms: "", foliage: "", moss: "")
+      grad: "", spectra: "", filter: "", atoms: "", foliage: "", moss: "", bandlimit: "")
   }
-  pass sculpture reads [Lens, Vertices, Triangles, PbrPackHeaderTable, PbrPackTexels, KeyDepth, MoonDepth] writes [SurfaceColor, SceneDepth] {
+  pass sculpture reads [FrameUniform, Lens, Vertices, Triangles, PbrPackHeaderTable, PbrPackTexels, KeyDepth, MoonDepth] writes [SurfaceColor, SceneDepth] {
     draw("mesh.wgsl", "camera_vertex", "surface_fragment", vertices: 9504000, cull: none,
       view_src: "view.wgsl", shading: "surface.wgsl", noise: "grain.wgsl",
       untile_src: "../../stdlib/noise/tile_untile.wgsl", pack: "../../stdlib/materials/pbr_pack.wgsl",
@@ -44,7 +44,8 @@ schedule Main {
       dfg: "../../stdlib/materials/dfg_lut.wgsl",
       grad: "../../stdlib/noise/grad_deriv.wgsl", spectra: "../../stdlib/noise/ridged_spectra.wgsl",
       filter: "../../stdlib/textures/micro_filter.wgsl", atoms: "../../stdlib/textures/micro_atoms.wgsl",
-      foliage: "../../stdlib/textures/foliage_study.wgsl", moss: "../../stdlib/textures/moss_study.wgsl")
+      foliage: "../../stdlib/textures/foliage_study.wgsl", moss: "../../stdlib/textures/moss_study.wgsl",
+      bandlimit: "../../stdlib/textures/bandlimit_lod.wgsl")
   }
   pass marsh_air reads [Lens, SurfaceColor, SceneDepth, MoonDepth] writes [MarshColor] {
     draw("air.wgsl", "screen", "integrate_air", vertices: 3, cull: none,
