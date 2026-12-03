@@ -1,7 +1,0 @@
-pub schedule moor_water(sky,softness = 4.4) {
-  pass water_surface reads [FrameUniform,VolField,ShadowMap] writes [ColorHdr,Vis64,DepthBuf] {
-    draw("moor.wgsl","vs_water","fs_water",cull: none,blend: opaque,vertices: 3,
-      sky: sky,shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",
-      softness: softness,aov_mode: if aov != beauty { 1 } else { 0 })
-  }
-}

@@ -1,8 +1,0 @@
-{{LATTICE_SRC}}
-{{GRAD}}
-{{SPECTRA}}
-{{FILTER}}
-{{ATOMS}}
-{{DFG}}
-{{PBR}}
-{{SURFACE}}
