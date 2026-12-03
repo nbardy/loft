@@ -17,13 +17,14 @@ fn stone_luma(c: vec3f) -> f32 {
   return dot(c,vec3f(.2126,.7152,.0722));
 }
 
-fn stone_surface(p: vec3f, n: vec3f, v: vec3f, base: vec3f, recess: f32) -> StoneSurface {
+fn stone_surface(p: vec3f, n: vec3f, v: vec3f, base: vec3f, frequency: f32,
+                 roughness_range: vec2f, bump: f32, moss_seat: f32) -> StoneSurface {
   let header = PbrPackHeaderTable[0];
   if header.mip_count == 0u || header.tile_size_mm <= 0. {
-    return StoneSurface(base,n,.85,1.);
+    return StoneSurface(base,n,mix(roughness_range.x,roughness_range.y,.5),1.);
   }
 
-  let scale = 1000. / header.tile_size_mm;
+  let scale = 1000. * frequency / header.tile_size_mm;
   let tile = p * scale;
   let distance_m = length(frame.eye.xyz-p);
   let px_m = 2.*distance_m / (f32(frame.size.y)*abs(frame.view_proj[1][1]));
@@ -35,7 +36,9 @@ fn stone_surface(p: vec3f, n: vec3f, v: vec3f, base: vec3f, recess: f32) -> Ston
   let tangents = array(vec3f(0,0,-sign_n.x),vec3f(1,0,0),vec3f(sign_n.z,0,0));
   let bitangents = array(vec3f(0,1,0),vec3f(0,0,-sign_n.y),vec3f(0,1,0));
   let axes2 = n*n;
-  let weights = axes2*axes2;
+  let axes4 = axes2*axes2;
+  let axes8 = axes4*axes4;
+  let weights = axes8/dot(axes8,vec3f(1));
   var color = vec3f(0);
   var slope = vec3f(0);
   var mean_cosine = 0.;
@@ -65,8 +68,9 @@ fn stone_surface(p: vec3f, n: vec3f, v: vec3f, base: vec3f, recess: f32) -> Ston
   let mean_len = clamp(mean_cosine/sum_w,.001,1.);
   // Toksvig preserves the filtered-away normal variance in the GGX lobe.
   let variance = 2.*(1.-mean_len)/mean_len;
-  let roughness = clamp(sqrt(sqrt(.16 + .62*roughness4/sum_w + variance)),.72,.92);
-  let normal = normalize(n+.84*(slope-n*dot(slope,n)));
+  let filtered_roughness = sqrt(sqrt(.16 + .62*roughness4/sum_w + variance));
+  let roughness = mix(roughness_range.x,roughness_range.y,saturate((filtered_roughness-.72)/.20));
+  let normal = normalize(n+bump*(slope-n*dot(slope,n)));
 
   // White-balance the warm scan into slate. Bring back green chroma solely
   // where the photo contains it and the sculpt supplies a sheltered seat.
@@ -76,9 +80,11 @@ fn stone_surface(p: vec3f, n: vec3f, v: vec3f, base: vec3f, recess: f32) -> Ston
   // stone planes keep the scan's albedo as the pits lose incident light.
   let relief = 1.-.26*(1.-smoothstep(.32,.64,height));
   let mineral = base*mix(vec3f(luminance),balanced,.23)*(relief/.32);
-  let green = smoothstep(.035,.16,(color.g-.74*color.r)/max(color.r,.10));
-  let moss = recess*green*smoothstep(.20,.70,1.-height);
-  let albedo = mix(mineral,mineral*vec3f(.69,1.07,.50),moss);
+  // The scan is warm even in its greenest patches. Recover its green excess
+  // relative to bare rock, then keep it in the low points of the photograph.
+  let green = smoothstep(.64,.81,color.g/max(color.r,.10));
+  let moss = moss_seat*green*(1.-smoothstep(.44,.66,height));
+  let albedo = mix(mineral,mineral*vec3f(.82,1.05,.67),moss);
   return StoneSurface(clamp(albedo,vec3f(.006),vec3f(.68)),normal,roughness,mix(.48,1.,ao));
 }
 
@@ -92,9 +98,9 @@ fn stone_light(s: StoneSurface, n: vec3f, v: vec3f, sun: vec3f, direct: f32, ao:
   let horizon = smoothstep(-.035,.095,dot(n,sun));
   let key = (diffuse + .48*specular) * vec3f(4.65,3.78,2.96)
           * (max(local_l.z,0.)*direct*horizon);
-  // Broad colored diffuse fill keeps the carved planes legible in shadow.
+  // Keep the warm key on exposed planes while sheltering both fill and bounce in joints.
   let sky = mix(.25,1.,smoothstep(-.65,.85,n.y));
-  let ambient = mix(vec3f(.065,.054,.043),vec3f(.33,.49,.64),sky);
+  let ambient = .70*mix(vec3f(.065,.054,.043),vec3f(.33,.49,.64),sky);
   let bounce = vec3f(.13,.107,.074)*smoothstep(-.42,.89,dot(n,vec3f(.23,-.45,.86)));
-  return (key*mix(.75,1.,s.micro_ao)+s.albedo*(ambient+bounce)*ao*s.micro_ao);
+  return key*mix(.75,1.,s.micro_ao)*mix(.60,1.,ao)+s.albedo*(ambient+bounce)*ao*s.micro_ao;
 }

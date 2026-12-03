@@ -33,36 +33,46 @@ fn oct_decode(encoded: vec2f) -> vec3f {
   let n = oct_decode(packed.xy);
   let ray = loft_ray(px.xy);
   let p = frame.eye.xyz + ray*bitcast<f32>(hit.y);
-  var base = mix(vec3f(.088,.110,.118),vec3f(.233,.224,.196),tone);
-  var moss = 0.;
+  let joint_ao = mix(.10,1.,ao*ao*ao);
   if tone == 1. {
-    base = mix(vec3f(.095,.104,.111),vec3f(.142,.151,.140),smoothstep(.33,.86,n.y));
-    moss = (1.-smoothstep(.0,.065,{{CRACKS}}(p))) * smoothstep(.17,.75,n.y);
-  } else {
-    let shoulder = smoothstep(1.98,2.19,p.y)*(1.-smoothstep(2.57,2.76,p.y));
-    let inner = smoothstep(.62,.86,abs(p.x))*(1.-smoothstep(1.10,1.32,abs(p.x)));
-    moss = shoulder*inner*smoothstep(.11,.47,n.y)*smoothstep(.10,.58,-n.x*sign(p.x))
-         * (1.-smoothstep(.58,.90,ao));
+    let slate = .75*mix(vec3f(.085,.104,.120),vec3f(.127,.150,.161),smoothstep(.33,.86,n.y));
+    let grime = 1.-smoothstep(.001,.036,{{CUTS}}(p,p));
+    let base = slate*mix(vec3f(1),vec3f(.25,.31,.35),grime);
+    let stone = stone_surface(p,n,-ray,base,1.,vec2f(.76,.87),.84,0.);
+    return vec4f(stone_light(stone,n,-ray,normalize(frame.sun.xyz),direct,joint_ao),1);
   }
-  let stone = stone_surface(p,n,-ray,base,moss);
-  return vec4f(stone_light(stone,n,-ray,normalize(frame.sun.xyz),direct,mix(.18,1.,ao*ao)),1);
+  let base = .80*vec3f(1.055,1.,.96)*mix(vec3f(.088,.110,.118),vec3f(.233,.224,.196),tone);
+  let shoulder = smoothstep(.55,.98,abs(p.x));
+  let back = 1.-smoothstep(-.36,.12,p.z);
+  let upper_body = smoothstep(1.91,2.21,p.y)*max(shoulder,back);
+  let ledge = smoothstep(.55,.83,n.y)*(1.-smoothstep(.72,.94,ao));
+  let stone = stone_surface(p,n,-ray,base,1.,vec2f(.80,.92),.84,upper_body*ledge);
+  return vec4f(stone_light(stone,n,-ray,normalize(frame.sun.xyz),direct,joint_ao),1);
 }
 
 fn studio_finite(c: vec3f) -> bool {
   return all((bitcast<vec3u>(c) & vec3u(0x7f800000u)) != vec3u(0x7f800000u));
 }
 
+fn ember_spill(p: vec3f, n: vec3f, center: vec3f) -> f32 {
+  // Place the source near the luminous front of the eye, inside the socket.
+  let to_eye = center+vec3f(0,0,.063)-p;
+  let d2 = dot(to_eye,to_eye);
+  let facing = saturate(dot(n,to_eye)*inverseSqrt(max(d2,1e-6)));
+  let radius2 = .07*.07;
+  let edge = 1.-smoothstep(.105,.205,sqrt(d2));
+  return facing*edge*radius2/(radius2+d2);
+}
+
 fn shade_head_stone(p: vec3f, n: vec3f, v: vec3f, sun: vec3f, geom: vec4f, d1: vec3f, occ: vec4f) -> vec3f {
   let brow_wear = smoothstep(4.,24.,geom.x)*smoothstep(-.18,.69,n.y);
   let cavity = smoothstep(.05,.56,geom.z);
-  let face = mix(vec3f(.201,.208,.194),vec3f(.233,.228,.206),brow_wear*.30);
-  let stone = stone_surface(p,n,v,face,0.);
-  let ao = occ.x*(1.-.53*cavity);
+  let face = .80*mix(vec3f(.200,.189,.172),vec3f(.216,.201,.179),brow_wear*.30);
+  let stone = stone_surface(p,n,v,face,1.25,vec2f(.74,.84),.67,0.);
+  let ao = mix(.10,1.,occ.x*occ.x)*(1.-.65*cavity);
   let c = stone_light(stone,n,v,sun,min(occ.y,occ.z),ao);
-  let eye = select(vec3f(-.296,2.131,1.107),vec3f(.179,2.165,1.147),p.x > -.058);
-  let to_eye = eye-p;
-  let light = exp(-110.*dot(to_eye,to_eye))*max(dot(n,to_eye/max(length(to_eye),.001)),0.);
-  let lit = c + vec3f(.085,.029,.004)*light;
+  let spill = ember_spill(p,n,{{EMBER_CENTER}}(0u))+ember_spill(p,n,{{EMBER_CENTER}}(1u));
+  let lit = c + stone.albedo*vec3f(3.6,1.45,.27)*spill;
   // The stock volume draw clamps its output to zero. Mark bad HDR upstream of it.
   return select(vec3f(65504.,0.,65504.),lit,studio_finite(lit));
 }
