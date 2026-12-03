@@ -1,0 +1,16 @@
+use stdlib::engines::lighting_study::{lighting_study}
+use stdlib::materials::micro_surface::{MicroSurface}
+
+# 0 dry stone, 1 clear glaze, 2 clear glaze with internal trapping,
+# 3 Schlick bronze, 4 F82 bronze, 5 two-sided leaf.
+param specimen: f = 0.0 in 0.0..5.0
+fn finish() -> f { specimen }
+
+fn sample(p: v3, n: v3, choice: f, fp: f) -> MicroSurface =
+  wgsl(p: v3, n: v3, choice: f, fp: f) -> MicroSurface {
+    return sota_sample(p,n,choice,fp);
+  }
+
+schedule Main {
+  lighting_study(sample,finish,"smoke_openpbr_sota.wgsl")
+}

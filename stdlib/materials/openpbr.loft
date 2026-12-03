@@ -7,16 +7,21 @@ use stdlib::materials::dfg_lut::{DfgLut}
 # In a draw/dispatch template include dfg_lut.wgsl and openpbr.wgsl, declare
 # DfgLut: texture_2d<f32> in a free binding, and list DfgLut in pass reads.
 # World directions transform with transpose(openpbr_frame(N,T)) * direction.
+# coat_normal is in the base shading frame. Opacity is surface coverage.
+# transmission_dispersion is the Abbe number, with 0 disabling dispersion.
 pub struct OpenPbrParams {
   base_color: rgb, metallic: f, diffuse_roughness: f, roughness_x: f, roughness_y: f,
   specular_weight: f, ior: f, transmission: f, transmission_color: rgb,
   subsurface_weight: f, subsurface_color: rgb, subsurface_radius_m: rgb,
   sheen_color: rgb, sheen_weight: f, sheen_roughness: f, sheen_ltc: bool,
-  coat_weight: f, coat_roughness: f, coat_ior: f, film_ior: f, film_nm: f
+  coat_weight: f, coat_roughness: f, coat_ior: f, film_ior: f, film_nm: f,
+  specular_color: rgb, coat_darkening: f, coat_normal: v3,
+  subsurface_anisotropy: f, opacity: f, transmission_dispersion: f
 }
 pub struct OpenPbrBsdf {
   p: OpenPbrParams, v: rgb, alpha: v2, f0: rgb, compensation: rgb,
-  diffuse_scale: rgb, coat_pass: rgb, sheen_pass: rgb, sheen_scale: rgb, probabilities: v4
+  diffuse_scale: rgb, coat_pass: rgb, sheen_pass: rgb, sheen_scale: rgb, probabilities: v4,
+  base_darkening: rgb, conductor: rgb
 }
 pub struct OpenPbrSample { wi: rgb, weight: rgb, pdf: f }
 pub fn openpbr_defaults() -> OpenPbrParams = wgsl() -> OpenPbrParams {

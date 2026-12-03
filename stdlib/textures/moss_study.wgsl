@@ -341,5 +341,7 @@ fn moss_material(p: vec3f,n: vec3f,fp: f32,finish: u32) -> MicroSurface {
         result.micro_ao=mix(result.micro_ao,s.micro_ao,t);
     }
     result.normal=normalize(result.normal);
+    result.coat_normal=result.normal;
+    result.bent_normal=result.normal;
     return result;
 }

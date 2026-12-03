@@ -286,5 +286,7 @@ fn plum_surface(p: vec3f,n: vec3f,id: u32,fp: f32) -> MicroSurface {
     }
     let slope = vec3f(g,0);
     s.normal = normalize(n-(slope-n*dot(n,slope)));
+    s.coat_normal=s.normal;
+    s.bent_normal=s.normal;
     return s;
 }

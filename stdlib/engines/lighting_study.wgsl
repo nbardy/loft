@@ -63,11 +63,23 @@ fn study_trace(o: vec3f, w: vec3f, limit: f32, steps: u32, ignore: u32) -> f32 {
     let r = sqrt(h);
     let end = min(limit,-b+r);
     var t = max(0.,-b-r);
+    var ignore_part = ignore;
     for (var i=0u; i<steps && t<end; i++) {
         var distances = vec4f(study_distances(o+t*w),limit);
-        distances[ignore] = limit;
+        distances[ignore_part] = limit;
         let d = min(distances.x,min(distances.y,distances.z));
-        if d<STUDY_EPS { return t; }
+        if d<STUDY_EPS {
+            if ignore_part!=2u && distances.z<min(distances.x,distances.y) {
+                let p = o+t*w;
+                let ng = study_normal(p);
+                // The ear is one thin sheet. A cutout also passes shadow rays.
+                if study_cutout(study_chart(p,ng,2u)) {
+                    ignore_part = 2u;
+                    continue;
+                }
+            }
+            return t;
+        }
         t += d;
     }
     return limit;
@@ -203,7 +215,14 @@ fn study_atlas_center(part: u32) -> vec2f {
     let part = u32(px.y>=768.)+u32(px.y>=1152.);
     let uv = (px.xy-study_atlas_center(part))*vec2f(1,-1)*STUDY_TEXEL;
     let s = {{EVALUATE}}(study_chart_point(uv,part),STUDY_CHART_N,{{PRESET}}(),STUDY_TEXEL);
-    return vec4f(s.height_m*1000.,0,0,1);
+    let p = {{OPTICS}}(s,{{PRESET}}());
+    let cutout = part==2u && s.thickness_mm>0. && p.opacity<.5;
+    return vec4f(s.height_m*1000.,f32(cutout),0,1);
+}
+fn study_cutout(uv: vec2f) -> bool {
+    let xy = study_atlas_center(2u)+uv*vec2f(1,-1)/STUDY_TEXEL;
+    let texel = vec2i(clamp(xy,vec2f(0,1152),vec2f(767,1535)));
+    return textureLoad(StudyRelief,texel,0).y>.5;
 }
 fn study_height(uv: vec2f, part: u32) -> f32 {
     let texel = study_atlas_center(part)+uv*vec2f(1,-1)/STUDY_TEXEL-.5;
@@ -272,7 +291,7 @@ fn study_transmit(s: MicroSurface, b: OpenPbrBsdf, p: vec3f, n: vec3f, w: vec3f)
     let tint = clamp(s.sss_color,vec3f(.006),vec3f(.98));
     let sigma = -log(tint)/max(.01,s.sss_radius_mm);
     return (cosine/OP_PI)*b.sheen_pass*b.coat_pass*b.diffuse_scale*s.sss_weight
-        *sqrt(tint)*exp(-sigma*(1000.*path));
+        *sqrt(tint)*exp(-sigma*(1000.*path))*b.base_darkening;
 }
 
 const STUDY_BRDF_TAPS = 16u;
@@ -286,6 +305,11 @@ fn study_shade(s: MicroSurface, p: vec3f, ng: vec3f, v: vec3f, rig: StudyRig,
     let wo = transpose(basis)*v;
     var params = micro_to_openpbr(s);
     if !floor { params = {{OPTICS}}(s,{{PRESET}}()); }
+    // The adapter uses the material frame. Transport uses the view-corrected base.
+    if op_has_separate_coat(params) && any(n!=s.normal) {
+        let coat = openpbr_frame(s.normal,s.tangent)*params.coat_normal;
+        params.coat_normal = normalize(transpose(basis)*coat);
+    }
     let b = openpbr_prepare(params,wo,DfgLut);
     let o = p+4.*STUDY_EPS*ng;
     var result = s.emission;
@@ -302,6 +326,16 @@ fn study_shade(s: MicroSurface, p: vec3f, ng: vec3f, v: vec3f, rig: StudyRig,
         let above = select(w.y>0.,dot(w,ng)>0.,!floor);
         if !above || study_visible(o,w)==0. { continue; }
         var incoming = study_sky(rig,w)*(s.micro_ao*cavity);
+        if any(s.bent_normal!=s.normal) && sample.wi.z>0. {
+            // Redirect only diffuse sky irradiance. Gloss and area lights keep
+            // their original directions and MIS weights.
+            let sky_delta = study_sky(rig,s.bent_normal)-study_sky(rig,s.normal);
+            let diffuse = (1.-params.transmission)*b.sheen_pass*b.coat_pass*b.diffuse_scale*b.base_darkening
+                *((1.-params.subsurface_weight)*eval_eon_diffuse(b.v,sample.wi,params.base_color,params.diffuse_roughness)
+                  +params.subsurface_weight*params.subsurface_color/OP_PI);
+            let delta = max(sky_delta,-study_sky(rig,w));
+            result += diffuse*delta*(sample.wi.z/sample.pdf)*(s.micro_ao*cavity)/f32(STUDY_BRDF_TAPS);
+        }
         for (var j=0u; j<2u && w.y>0.; j++) {
             let light = rig.lights[j];
             let pdf = study_light_pdf(light,transpose(study_light_frame(light.axis))*w);
@@ -326,8 +360,8 @@ fn study_shade(s: MicroSurface, p: vec3f, ng: vec3f, v: vec3f, rig: StudyRig,
             if w.y<=0. { continue; }
             let wi = transpose(basis)*w;
             var reflected = vec3f(0);
-            if dot(ng,w)>0. && wi.z>0. && study_visible(o,w)>0. {
-                reflected = study_relief_shadow(ng,w,horizons[j])*openpbr_eval(b,wi)*wi.z;
+            if dot(ng,w)>0. && (wi.z>0. || op_has_separate_coat(params)) && study_visible(o,w)>0. {
+                reflected = study_relief_shadow(ng,w,horizons[j])*openpbr_eval(b,wi)*abs(wi.z);
             }
             var transmitted = vec3f(0);
             if s.thickness_mm>0. {
@@ -336,7 +370,7 @@ fn study_shade(s: MicroSurface, p: vec3f, ng: vec3f, v: vec3f, rig: StudyRig,
                 // occluding it. Limit that approximation to the curved rim.
                 let rim = select(1.-smoothstep(.13,.44,dot(ng,v)),1.,part==2u);
                 if dot(ng,w)<0. && rim>0. && study_trace(p,w,.25,32u,part)==.25 {
-                    transmitted = rim*b.sheen_pass*b.coat_pass*b.diffuse_scale
+                    transmitted = rim*b.sheen_pass*b.coat_pass*b.diffuse_scale*b.base_darkening
                         *micro_thin_transmission(s,ng,v,w);
                 }
             } else if part==2u {
@@ -391,6 +425,13 @@ fn study_shade(s: MicroSurface, p: vec3f, ng: vec3f, v: vec3f, rig: StudyRig,
     var horizons = vec2f(-1);
     if specimen {
         s.normal = normalize(basis*s.normal);
+        s.coat_normal = normalize(basis*s.coat_normal);
+        s.bent_normal = normalize(basis*s.bent_normal);
+        if part==2u && ng.z<0. && s.thickness_mm>0. && all(s.back_color>=vec3f(0)) {
+            let front_color = s.base_color;
+            s.base_color = s.back_color;
+            s.back_color = front_color;
+        }
         s.tangent = normalize(basis*s.tangent);
         let h0 = study_height(uv,part);
         for (var j=0u; j<2u; j++) {
