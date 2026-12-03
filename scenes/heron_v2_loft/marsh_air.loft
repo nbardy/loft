@@ -1,0 +1,17 @@
+target VolFogHdr: rgba16f view
+pub schedule marsh_air(sky,look) {
+  pass shadowed_marsh_air reads [FrameUniform,ColorHdr,Vis64,SceneLights,ShadowMap] writes [VolFogHdr] {
+    draw("marsh_air.wgsl","vs_air","fs_air",vertices: 3,cull: none,blend: opaque,
+      sky: sky,noise: fbm2,look: look,shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",
+      skip: if aov != beauty { 1 } else { 0 })
+  }
+}
+
+pub schedule present_marsh(sky,contrast = 1.06,vignette = 0.24) {
+  pass print_marsh reads [FrameUniform,VolFogHdr] writes [Swapchain] {
+    draw("../../stdlib/render/studio_lut_present.wgsl","vs_present","fs_present",
+      sky: sky,contrast: contrast,vignette: vignette,enabled: air_enabled,
+      aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+}
+fn air_enabled() -> bool = true

@@ -1,0 +1,131 @@
+use stdlib::engines::studio_lookdev::{studio_lookdev}
+use self::head::{HeronMask,maxilla,skull_space,bone_color,jaw_distance,horn_path}
+use self::body::{habit}
+use self::skull_field::{skull_bake,draw_habit,cache_lamp_blockers,load_lamp_blockers}
+use self::props::{TempleStone, LancetRuin, MarshFloor}
+use self::moss::{moss_draw}
+use self::materials::{linen, marsh_sky, moonlight}
+use self::vestments::{regalia_shadow,regalia_draw,fittings_draw}
+use self::analytic_shadow::{analytic_penumbra}
+use self::marsh_air::{marsh_air,present_marsh}
+use stdlib::field::field::{vol_build_live, vol_cast_shadow, vol_draw_custom_v2, vol_hair_locks_shadow, vol_hair_locks_draw}
+use stdlib::mesh::mesh::{mesh_sweeps_shadow, mesh_sheets_shadow, mesh_sheets_draw}
+use stdlib::lighting::gtao_gi::{gtao_gi}
+use self::lantern::{light_sanctuary}
+
+param nape_setback: f = 0.024 in 0.0..0.036
+param inspect_field: f = 0 in 0..6
+param moon_rim: f = 1.32 in 0.3..2.3
+param surface_gain: f = 1.20 in 0.3..2.0
+param bank_gain: f = 1.15 in 0.4..2.0
+param train_reach: f = 1.11 in 0.45..1.7
+param plume_sweep: f = 0.93 in 0.35..1.7
+fn drape() -> rgb = [train_reach,inspect_field,plume_sweep]
+fn look() -> rgb = [moon_rim,surface_gain,bank_gain]
+fn mask_pigment(p: rgb) -> rgb = bone_color(skull_space([p.x,p.y,p.z]@World))
+fn lamp_jaw(p: rgb) -> f = jaw_distance([p.x,p.y,p.z]@World)
+fn sculpt(p: p3@World) -> f = habit(p,nape_setback)
+
+fn sculpt_surface(p: rgb,n: rgb,v: rgb,sun: rgb,geom: v4,d1: rgb,occ: v4) -> rgb {
+  let relief=0.55+0.45*max(dot(n,normalize([0.3,0.75,0.58])),0.0)
+  if inspect_field == 2 {
+    let h=clamp(geom.x*0.020,-1.0,1.0)
+    return mix([0.16,0.17,0.19],select([0.040,0.40,0.73],[0.82,0.42,0.065],h>0),abs(h))*relief
+  }
+  if inspect_field == 4 {
+    let aniso=smoothstep(3.0,17.0,sqrt(max(geom.x*geom.x-geom.y,0.0)))
+    let stripe=cos(dot(p,d1)*248.0)
+    let tint=mix([0.043,0.33,0.58],[0.76,0.48,0.12],abs(d1.y))
+    return mix([0.11,0.12,0.14],tint,(0.28+0.72*stripe*stripe)*aniso)*relief
+  }
+  if inspect_field == 6 {
+    let delta=clamp(occ.w/0.009,-1.0,1.0)
+    return mix([0.22,0.22,0.23],select([0.025,0.52,0.87],[0.91,0.36,0.04],delta>0),abs(delta))*relief
+  }
+  let wp=[p.x,p.y,p.z]@World
+
+  let bone=bone_color(skull_space(wp))
+  let shadow=min(occ.y,occ.z)
+  let moon=max(dot(n,sun),0.0)*shadow
+  let sky=max(dot(n,normalize([0.25,0.69,0.69])),0.0)
+  let pocket=clamp(geom.z,0.0,1.0)
+  let ridge=smoothstep(3.0,69.0,geom.x)*(1.0-pocket)
+  let chalk=clamp(0.5+0.60*(vnoise(p*231.0)-0.5)+0.26*(vnoise(p*555.0)-0.5),0.0,1.0)
+  let pore=(1.0-smoothstep(0.24,0.45,chalk))*surface_gain
+  let pigment=bone*(1.0-0.30*pore)*(1.0-0.46*pocket)+ridge*geom.w*[0.038,0.028,0.016]
+  let h=normalize(v+sun)
+  let grain=1.0-0.32*abs(dot(d1,h))
+  let glint=pow(max(dot(n,h),0.0),18.0+27.0*chalk)*grain*moon
+  let lip=pow(1.0-clamp(dot(n,v),0.0,1.0),2.8)*moon
+  let crown=smoothstep(0.224,0.248,p.y)*(1.0-pocket)
+  let skylight=crown*pow(max(n.y,0.0),2.4)*occ.x
+  let sky_edge=pow(1.0-clamp(dot(n,v),0.0,1.0),2.6)*smoothstep(-0.12,0.58,n.y)
+  let transmitted=horn_path(p)*max(-dot(n,sun),0.0)*[0.79,0.32,0.078]*occ.x
+  transmitted+pigment*skylight*moon_rim*[0.035,0.13,0.29]+pigment*([0.16,0.17,0.21]+sky*[0.34,0.36,0.41])*occ.x+pigment*moon*[0.72,1.00,1.32]+moon_rim*(0.16*glint+0.28*lip+0.29*sky_edge*crown*occ.x)*[0.46,0.79,1.30]
+
+}
+
+world Sanctuary { things: [HeronMask,TempleStone,LancetRuin,MarshFloor] }
+world Casters { things: [HeronMask,TempleStone,LancetRuin] }
+
+build {
+  emit HeronMask(at: [-0.022,0.219,0.042]@World)
+  emit Sun(dir: dir([-0.62,0.50,-0.60]@World), color: [2.8,3.2,3.9])
+  emit Sky(zenith: [0.019,0.033,0.062], horizon: [0.105,0.145,0.178])
+  # Staggered ashlar with exposed broken courses beneath the flagstones.
+  emit TempleStone(at: [-0.1965,-0.292,-0.1815]@World, half: [0.0199,0.011,0.0592], age: 0)
+  emit TempleStone(at: [-0.0595,-0.29074,-0.1815]@World, half: [0.0839,0.011,0.0592], age: 1.83)
+  emit TempleStone(at: [0.0985,-0.29064,-0.1815]@World, half: [0.0709,0.011,0.0592], age: 3.66)
+  emit TempleStone(at: [0.2215,-0.29179,-0.1815]@World, half: [0.0489,0.011,0.0592], age: 5.49)
+  emit TempleStone(at: [-0.176,-0.29344,-0.0605]@World, half: [0.0954,0.011,0.0592], age: 7.32)
+  emit TempleStone(at: [0.0115,-0.29242,-0.0605]@World, half: [0.0889,0.011,0.0592], age: 9.15)
+  emit TempleStone(at: [0.189,-0.29101,-0.0605]@World, half: [0.0854,0.011,0.0592], age: 10.98)
+  emit TempleStone(at: [-0.2025,-0.29282,0.0605]@World, half: [0.0559,0.011,0.0592], age: 12.81)
+  emit TempleStone(at: [-0.0595,-0.2935,0.0605]@World, half: [0.0839,0.011,0.0592], age: 14.64)
+  emit TempleStone(at: [0.0985,-0.2928,0.0605]@World, half: [0.0709,0.011,0.0592], age: 16.47)
+  emit TempleStone(at: [0.2215,-0.29137,0.0605]@World, half: [0.0489,0.011,0.0592], age: 18.3)
+  emit TempleStone(at: [-0.176,-0.29102,0.1815]@World, half: [0.0954,0.011,0.0592], age: 20.13)
+  emit TempleStone(at: [0.0115,-0.29243,0.1815]@World, half: [0.0889,0.011,0.0592], age: 21.96)
+  emit TempleStone(at: [0.195,-0.29344,0.1815]@World, half: [0.0494,0.011,0.0592], age: 23.79)
+  emit TempleStone(at: [0.002,-0.31,0]@World, half: [0.258,0.009,0.208], age: 25.62)
+  emit TempleStone(at: [-0.005,-0.328,-0.006]@World, half: [0.279,0.012,0.223], age: 27.45)
+  emit MarshFloor(at: [0,-0.370,0]@World)
+  emit LancetRuin(at: [-0.852,-0.362,-0.127]@World, height: 0.427, fracture: -0.061)
+  emit LancetRuin(at: [0.278,-0.361,-0.570]@World, height: 0.635, fracture: 0.047)
+  emit LancetRuin(at: [-0.632,-0.361,0.321]@World, height: 0.342, fracture: 0.018)
+  emit LancetRuin(at: [-0.419,-0.361,-0.738]@World, height: 0.448, fracture: -0.016)
+}
+
+# Mantle 176 × 72, nine panels 96 × 40, 64 vanes 16 × 48, turned hem 176 × 4.
+const REGALIA_VERTICES = 582528
+
+schedule Main {
+  # At three-quarter view the nearest plinth corner projects below the staff foot.
+  orbit(at: [0.060,-0.024,-0.027]@World, radius: 1.38m, height: 0.095m, period: 12s, fov: 36deg)
+  vol_build_live(sculpt,-0.15,-0.212,-0.105,0.205,0.283,0.232,0.18,2.0,1,128)
+  cull_indirect(Sanctuary)
+  render_bundle(Vis64) { draw_indirect(Sanctuary) }
+  find_shadow_map(Casters,size: 2048)
+  vol_cast_shadow(-0.15,-0.212,-0.105,0.205,0.283,0.232,128)
+  skull_bake(maxilla,-0.107,0.163,-0.038,0.050,0.274,0.208)
+  vol_hair_locks_shadow()
+  mesh_sweeps_shadow(256)
+  mesh_sheets_shadow(64)
+  regalia_shadow(REGALIA_VERTICES,look,drape)
+  tile_classify(Vis64,tile: 8)
+  shade_tiles(Vis64,light: moonlight,sun: [-0.62,0.50,-0.60],contact: true)
+  analytic_penumbra(4.0)
+  vol_draw_custom_v2(sculpt_surface,-0.107,0.163,-0.038,0.050,0.274,0.208,0,128,4.0)
+  cache_lamp_blockers(128)
+  draw_habit(linen,-0.15,-0.212,-0.105,0.205,0.283,0.232)
+  vol_hair_locks_draw(shadow_soft: 4.0)
+  fittings_draw(256)
+  mesh_sheets_draw(64,4.0)
+  regalia_draw(REGALIA_VERTICES,look,drape)
+  moss_draw(480)
+  gtao_gi(0.066,0.76,0.16)
+  load_lamp_blockers(128)
+  light_sanctuary(mask_pigment,lamp_jaw,horn_path)
+  marsh_air(marsh_sky,look)
+  present_marsh(marsh_sky,contrast: 1.06,vignette: 0.24)
+}

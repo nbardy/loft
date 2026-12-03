@@ -1,0 +1,58 @@
+# All sewn surfaces share one pattern in the camera and light-space draws.
+pub schedule regalia_shadow(count,look,drape) {
+  pass vestment_shadow reads [FrameUniform,VolSculptOps] writes [ShadowMap] {
+    draw("vestments.wgsl","v_shadow","f_shadow",vertices: count, cull: none, blend: opaque,
+      shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl", lattice_src: "../../stdlib/noise/value3.wgsl",
+      grad: "../../stdlib/noise/grad_deriv.wgsl",
+      spectra: "../../stdlib/noise/ridged_spectra.wgsl",
+      filter: "../../stdlib/textures/micro_filter.wgsl",
+      atoms: "../../stdlib/textures/micro_atoms.wgsl",
+      dfg: "../../stdlib/materials/dfg_lut.wgsl",
+      pbr: "../../stdlib/materials/openpbr.wgsl",
+      surface: "../../stdlib/materials/micro_surface.wgsl",
+      cloth: "../../stdlib/textures/cloth_steel_study.wgsl",
+      plum_study: "../../stdlib/textures/plumage_study.wgsl",
+      woven: "../../stdlib/materials/woven_cloth.wgsl",
+      hair: "../../stdlib/materials/hair_marschner.wgsl",
+      glints: "../../stdlib/materials/glint_ggx.wgsl",
+      mantle: "mantle.wgsl",plumage: "plumage.wgsl",drape: drape,look: look,grain: vnoise,normal_view: 0)
+  }
+}
+pub schedule regalia_draw(count,look,drape) {
+  pass vestment_draw reads [FrameUniform,VolSculptOps,ShadowMap] writes [ColorHdr,Vis64,DepthBuf] {
+    draw("vestments.wgsl","v_regalia","f_regalia",vertices: count, cull: none, blend: opaque,
+      shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl", lattice_src: "../../stdlib/noise/value3.wgsl",
+      grad: "../../stdlib/noise/grad_deriv.wgsl",
+      spectra: "../../stdlib/noise/ridged_spectra.wgsl",
+      filter: "../../stdlib/textures/micro_filter.wgsl",
+      atoms: "../../stdlib/textures/micro_atoms.wgsl",
+      dfg: "../../stdlib/materials/dfg_lut.wgsl",
+      pbr: "../../stdlib/materials/openpbr.wgsl",
+      surface: "../../stdlib/materials/micro_surface.wgsl",
+      cloth: "../../stdlib/textures/cloth_steel_study.wgsl",
+      plum_study: "../../stdlib/textures/plumage_study.wgsl",
+      woven: "../../stdlib/materials/woven_cloth.wgsl",
+      hair: "../../stdlib/materials/hair_marschner.wgsl",
+      glints: "../../stdlib/materials/glint_ggx.wgsl",
+      mantle: "mantle.wgsl",plumage: "plumage.wgsl",drape: drape,look: look,grain: vnoise,normal_view: if aov == normal { 1 } else { 0 })
+  }
+}
+
+pub schedule fittings_draw(capacity = 256) {
+  pass metal_and_horn reads [FrameUniform,MeshSweeps,ShadowMap] writes [ColorHdr,Vis64,DepthBuf] {
+    draw("fittings.wgsl","vs_mesh_sweep","fs_fittings",cull: none,blend: opaque,vertices: capacity*1920,
+      lattice_src: "../../stdlib/noise/value3.wgsl",
+      grad: "../../stdlib/noise/grad_deriv.wgsl",
+      spectra: "../../stdlib/noise/ridged_spectra.wgsl",
+      filter: "../../stdlib/textures/micro_filter.wgsl",
+      atoms: "../../stdlib/textures/micro_atoms.wgsl",
+      dfg: "../../stdlib/materials/dfg_lut.wgsl",
+      pbr: "../../stdlib/materials/openpbr.wgsl",
+      surface: "../../stdlib/materials/micro_surface.wgsl",
+      plum_study: "../../stdlib/textures/plumage_study.wgsl",
+      wood: "../../stdlib/textures/bark_wood_study.wgsl",
+      cloth: "../../stdlib/textures/cloth_steel_study.wgsl",
+      sweep: "../../stdlib/mesh/mesh_sweep.wgsl",grain: vnoise,
+      shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",shadow_soft: 4.0,aov_mode: if aov == normal { 1 } else { 0 })
+  }
+}
