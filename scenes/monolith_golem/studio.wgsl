@@ -1,5 +1,4 @@
-// The original studio's sculpt replay is now an explicit VolSculptOps upload.
-// Here the traced pieces and the stock VolField draw share one stone material.
+// Both the traced pieces and the stock VolField draw use the selected finish.
 {{STONE_PBR}}
 {{VOLUME}}
 
@@ -18,40 +17,95 @@ fn oct_decode(encoded: vec2f) -> vec3f {
   return normalize(vec3f(xy,z));
 }
 
+fn traced_bevel(pixel: vec2i, id: u32, n: vec3f, footprint: f32) -> f32 {
+  let offsets = array(vec2i(-1,0),vec2i(1,0),vec2i(0,-1),vec2i(0,1));
+  let hi = vec2i(textureDimensions(vis_tex))-1;
+  var turn = 0.;
+  for (var i = 0u; i < 4u; i++) {
+    let q = clamp(pixel+offsets[i],vec2i(0),hi);
+    let neighbor = textureLoad(hdr_tex,q,0).rgb;
+    // Trace IDs prevent the normal step across an occlusion from painting wear.
+    if textureLoad(vis_tex,q,0).x == id && neighbor.z >= 1. {
+      turn = max(turn,length(n-oct_decode(neighbor.xy)));
+    }
+  }
+  return smoothstep(3.5,17.,turn/footprint);
+}
+
+fn granite_ledge(pixel: vec2i, hit: vec2u, ao: f32, footprint: f32) -> f32 {
+  let offsets = array(vec2i(-1,0),vec2i(1,0),vec2i(0,-1),vec2i(0,1));
+  let hi = vec2i(textureDimensions(vis_tex))-1;
+  let stride = i32(clamp(round(.034/footprint),1.,6.));
+  let depth = bitcast<f32>(hit.y);
+  var shelter = 1.-ao;
+  // Extend the deposit over the few centimeters of the same ledge next to a
+  // sheltered sample. The depth check keeps it inside the joint at silhouettes.
+  for (var i = 0u; i < 4u; i++) {
+    let q = clamp(pixel+offsets[i]*stride,vec2i(0),hi);
+    let near_hit = textureLoad(vis_tex,q,0).xy;
+    let payload = textureLoad(hdr_tex,q,0).z;
+    if near_hit.x == hit.x && abs(bitcast<f32>(near_hit.y)-depth) < .072 && payload >= 1. {
+      let sample_ao = f32(((u32(payload)-1u) >> 3u) & 15u)/15.;
+      shelter = max(shelter,.70*(1.-sample_ao));
+    }
+  }
+  return smoothstep(.012,.110,shelter);
+}
+
+fn rib_embers(p: vec3f, n: vec3f, cavity: f32) -> f32 {
+  let x = abs(p.x);
+  let y = p.y+.43*x+.12*p.z;
+  // Heat lands on the exposed upper wall just under each overlapping rib.
+  let seam = min(abs(y-1.947),min(abs(y-1.641),abs(y-1.345)));
+  let chest = smoothstep(.28,.40,x)*(1.-smoothstep(.57,.72,x))
+             *smoothstep(.24,.39,p.z)*(1.-smoothstep(.429,.49,p.z));
+  return chest*(1.-smoothstep(.002,.029,seam))*smoothstep(.02,.36,n.y)
+       *smoothstep(.19,.48,cavity);
+}
+
+fn studio_finite(c: vec3f) -> bool {
+  return all((bitcast<vec3u>(c) & vec3u(0x7f800000u)) != vec3u(0x7f800000u));
+}
+
 @fragment fn fs_traced_stone(@builtin(position) px: vec4f) -> @location(0) vec4f {
   let pixel = vec2i(px.xy);
   let hit = textureLoad(vis_tex,pixel,0).xy;
   if hit.x == 0xffffffffu { return vec4f(0); }
   let packed = textureLoad(hdr_tex,pixel,0).rgb;
-  if {{AOV_MODE}}u == 1u || packed.z < 1. { return vec4f(packed,1); }
-  // Keep any invalid trace payload visible to the HDR audit before integer decode.
+  // Preserve audit visibility before decoding a possibly invalid payload.
   if !studio_finite(packed) { return vec4f(65504.,0.,65504.,1.); }
+  if {{AOV_MODE}}u == 1u || packed.z < 1. { return vec4f(packed,1); }
   let payload = u32(packed.z)-1u;
   let tone = f32(payload & 7u)/7.;
   let ao = f32((payload >> 3u) & 15u)/15.;
   let direct = f32(payload >> 7u)/15.;
   let n = oct_decode(packed.xy);
   let ray = loft_ray(px.xy);
-  let p = frame.eye.xyz + ray*bitcast<f32>(hit.y);
-  let joint_ao = mix(.10,1.,ao*ao*ao);
+  let p = frame.eye.xyz+ray*bitcast<f32>(hit.y);
+  let sun = normalize(frame.sun.xyz);
+  let footprint = stone_footprint(p,n,-ray);
+  let preset = u32(round(clamp({{PRESET}}(),0.,5.)));
+  let joint_ao = mix(.13,1.,ao*ao*ao);
+  let upward = smoothstep(.58,.74,n.y);
   if tone == 1. {
-    let slate = .75*mix(vec3f(.085,.104,.120),vec3f(.127,.150,.161),smoothstep(.33,.86,n.y));
-    let grime = 1.-smoothstep(.001,.036,{{CUTS}}(p,p));
-    let base = slate*mix(vec3f(1),vec3f(.25,.31,.35),grime);
-    let stone = stone_surface(p,n,-ray,base,1.,vec2f(.76,.87),.84,0.);
-    return vec4f(stone_light(stone,n,-ray,normalize(frame.sun.xyz),direct,joint_ao),1);
+    let cuts = {{CUTS}}(p,p);
+    let cut = 1.-smoothstep(.001,.041,cuts);
+    let crack_floor = 1.-smoothstep(.003,.024,cuts);
+    // Granite favors upward crack seats. Bronze also inhabits the front runes.
+    let growth = crack_floor*select(upward,1.,preset == 3u);
+    let site = StoneSite(p,n,footprint,tone,cut,0.,growth,0.,0.);
+    return vec4f(stone_light(dais_surface(site,preset),n,-ray,sun,direct,joint_ao),1);
   }
-  let base = .80*vec3f(1.055,1.,.96)*mix(vec3f(.088,.110,.118),vec3f(.233,.224,.196),tone);
-  let shoulder = smoothstep(.55,.98,abs(p.x));
-  let back = 1.-smoothstep(-.36,.12,p.z);
-  let upper_body = smoothstep(1.91,2.21,p.y)*max(shoulder,back);
-  let ledge = smoothstep(.55,.83,n.y)*(1.-smoothstep(.72,.94,ao));
-  let stone = stone_surface(p,n,-ray,base,1.,vec2f(.80,.92),.84,upper_body*ledge);
-  return vec4f(stone_light(stone,n,-ray,normalize(frame.sun.xyz),direct,joint_ao),1);
-}
-
-fn studio_finite(c: vec3f) -> bool {
-  return all((bitcast<vec3u>(c) & vec3u(0x7f800000u)) != vec3u(0x7f800000u));
+  let cavity = 1.-smoothstep(.54,.95,ao);
+  let wear = traced_bevel(pixel,hit.x,n,footprint)*(1.-.84*cavity);
+  let shoulder = smoothstep(2.23,2.49,p.y)*smoothstep(.58,.84,abs(p.x));
+  var growth = 0.;
+  if preset == 1u && shoulder*upward > 0. {
+    growth = shoulder*upward*granite_ledge(pixel,hit,ao,footprint);
+  }
+  let knuckles = (1.-smoothstep(.18,.35,p.y))*smoothstep(.85,1.1,abs(p.x));
+  let site = StoneSite(p,n,footprint,tone,cavity,wear,growth,wear*knuckles,rib_embers(p,n,cavity));
+  return vec4f(stone_light(stone_surface(site,preset),n,-ray,sun,direct,joint_ao),1);
 }
 
 fn ember_spill(p: vec3f, n: vec3f, center: vec3f) -> f32 {
@@ -64,15 +118,37 @@ fn ember_spill(p: vec3f, n: vec3f, center: vec3f) -> f32 {
   return facing*edge*radius2/(radius2+d2);
 }
 
+fn forehead_cleft(p: vec3f, footprint: f32) -> f32 {
+  // The same tilted chart as head_field's crown split.
+  let local = p-vec3f(-.06,2.08,.73);
+  let x = local.x+.067*local.y;
+  let y = local.y-.067*local.x;
+  let z = local.z-.085*local.x;
+  let slit = abs(x+.19*y-.076);
+  let width = max(.023,footprint);
+  return (1.-smoothstep(.008,width,slit))*smoothstep(.32,.37,y)*smoothstep(.16,.26,z);
+}
+
 fn shade_head_stone(p: vec3f, n: vec3f, v: vec3f, sun: vec3f, geom: vec4f, d1: vec3f, occ: vec4f) -> vec3f {
-  let brow_wear = smoothstep(4.,24.,geom.x)*smoothstep(-.18,.69,n.y);
-  let cavity = smoothstep(.05,.56,geom.z);
-  let face = .80*mix(vec3f(.200,.189,.172),vec3f(.216,.201,.179),brow_wear*.30);
-  let stone = stone_surface(p,n,v,face,1.25,vec2f(.74,.84),.67,0.);
-  let ao = mix(.10,1.,occ.x*occ.x)*(1.-.65*cavity);
-  let c = stone_light(stone,n,v,sun,min(occ.y,occ.z),ao);
-  let spill = ember_spill(p,n,{{EMBER_CENTER}}(0u))+ember_spill(p,n,{{EMBER_CENTER}}(1u));
-  let lit = c + stone.albedo*vec3f(3.6,1.45,.27)*spill;
-  // The stock volume draw clamps its output to zero. Mark bad HDR upstream of it.
-  return select(vec3f(65504.,0.,65504.),lit,studio_finite(lit));
+  let left = {{EMBER_CENTER}}(0u);
+  let right = {{EMBER_CENTER}}(1u);
+  let footprint = stone_footprint(p,n,v);
+  let cleft = forehead_cleft(p,footprint);
+  let hollow = smoothstep(.05,.55,geom.z);
+  let socket = (1.-smoothstep(.091,.168,min(distance(p,left),distance(p,right))))*smoothstep(.06,.29,geom.z);
+  let cavity = max(hollow,max(.92*socket,cleft));
+  let wear = smoothstep(4.,21.,geom.x)*(1.-.87*cavity);
+  let lintel_and_nose = smoothstep(.88,1.12,p.z)*smoothstep(1.91,2.12,p.y);
+  let thin_edge = max(.78*wear,geom.w)*lintel_and_nose*(1.-.6*cavity);
+  let site = StoneSite(p,n,footprint,.64,cavity,wear,0.,thin_edge,cleft*mix(.54,1.,hollow));
+  let preset = u32(round(clamp({{PRESET}}(),0.,5.)));
+  let stone = stone_surface(site,preset);
+  let ao = mix(.13,1.,occ.x*occ.x)*(1.-.61*hollow);
+  let lit = stone_light(stone,n,v,sun,min(occ.y,occ.z),ao);
+  let spill = ember_spill(p,n,left)+ember_spill(p,n,right);
+  // The hot socket walls also catch on oxidized metal and near-black glass.
+  let response = .88*stone.albedo+vec3f(.032,.025,.011);
+  let color = lit+response*vec3f(3.6,1.45,.27)*spill;
+  // The stock volume draw clamps output to zero, so flag invalid HDR here.
+  return select(vec3f(65504.,0.,65504.),color,studio_finite(color));
 }

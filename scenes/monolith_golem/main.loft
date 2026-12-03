@@ -7,6 +7,10 @@ use stdlib::field::field::{vol_build_live, vol_cast_shadow}
 
 param brow_proj: f = 0.015 in -0.05..0.10
 param jaw_drop: f = 0.0 in -0.06..0.12
+# 0 basalt, 1 granite, 2 sandstone, 3 bronze, 4 jade, 5 obsidian.
+param material_preset: f = 0.0 in 0.0..5.0
+fn selected_material() -> f = material_preset
+
 param audit_hdr: f = 0.0 in 0.0..1.0
 fn hdr_audit() -> f = audit_hdr
 
@@ -262,7 +266,8 @@ schedule Main {
       pack: "../../stdlib/materials/pbr_pack.wgsl",untile_src: "../../stdlib/noise/tile_untile.wgsl",
       lattice_src: "../../stdlib/noise/value3.wgsl",micro_surface: "../../stdlib/materials/micro_surface.wgsl",
       openpbr: "../../stdlib/materials/openpbr.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",
-      cuts: dais_cuts,ember_center: ember_center,aov_mode: if aov != beauty { 1 } else { 0 })
+      bands: "../../stdlib/textures/bandlimit_lod.wgsl",
+      preset: selected_material,cuts: dais_cuts,ember_center: ember_center,aov_mode: if aov != beauty { 1 } else { 0 })
   }
   pass stone_head reads [FrameUniform,VolField,VolBase,ShadowMap,PbrPackHeaderTable,PbrPackTexels] writes [StoneHdr,Vis64,DepthBuf] {
     draw("studio.wgsl","vs_vol_custom","fs_vol_custom",vertices: 3,cull: none,blend: opaque,
@@ -270,7 +275,8 @@ schedule Main {
       pack: "../../stdlib/materials/pbr_pack.wgsl",untile_src: "../../stdlib/noise/tile_untile.wgsl",
       lattice_src: "../../stdlib/noise/value3.wgsl",micro_surface: "../../stdlib/materials/micro_surface.wgsl",
       openpbr: "../../stdlib/materials/openpbr.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",
-      cuts: dais_cuts,ember_center: ember_center,aov_mode: if aov == normal { 1 } else { 0 },viz_mode: 0,
+      bands: "../../stdlib/textures/bandlimit_lod.wgsl",
+      preset: selected_material,cuts: dais_cuts,ember_center: ember_center,aov_mode: if aov == normal { 1 } else { 0 },viz_mode: 0,
       shade_fn: "shade_head_stone",shade_input: "vec4f(ao,ao_sh_vol.y,sh_map,0.)",
       shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",shadow_soft: 3.2,vol_n: 128,
       bmin_x: -0.76,bmin_y: 1.39,bmin_z: 0.12,bmax_x: 0.66,bmax_y: 2.84,bmax_z: 1.43)
