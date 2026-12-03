@@ -1,0 +1,12 @@
+# +X warp, +Y weft, +Z fabric normal. All colors are linear RGB.
+# The lane order for paired fields is (warp, weft). Angles are radians.
+pub struct WovenParams {
+  warp_color: rgb, weft_color: rgb, gamma_s: v2, gamma_v: v2, k_d: v2,
+  a_warp: f, a_weft: f, yarn_tilt: v2, eta: f, sheen_color: rgb, sheen_roughness: f
+}
+
+pub fn woven_defaults() -> WovenParams =
+  wgsl() -> WovenParams { return woven_defaults(); }
+
+pub fn woven_eval(p: WovenParams, wo: v3, wi: v3, warp_mask: f) -> rgb =
+  wgsl(p: WovenParams, wo: v3, wi: v3, warp_mask: f) -> rgb { return woven_eval(p,wo,wi,warp_mask); }

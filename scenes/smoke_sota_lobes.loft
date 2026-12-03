@@ -1,0 +1,23 @@
+use stdlib::materials::hair_marschner::{hair_defaults,hair_sigma_from_melanin,hair_scattering}
+use stdlib::materials::glint_ggx::{glint_defaults,eval_glint_ggx}
+use stdlib::materials::woven_cloth::{woven_defaults,woven_eval}
+use stdlib::post::display::{agx_display}
+
+# Turn the light to separate the fiber highlights, or zoom out to test filtering.
+param light_angle: f = 0.0 in -1.2..1.2
+param camera_angle: f = 0.0 in -0.55..0.55
+param zoom: f = 1.0 in 0.5..20.0
+fn light_turn() -> f { light_angle }
+fn camera_turn() -> f { camera_angle }
+fn camera_zoom() -> f { zoom }
+
+schedule Main {
+  pass specimens reads [FrameUniform] writes [Swapchain] {
+    draw("smoke_sota_lobes.wgsl","specimen_vertex","specimen_fragment",vertices: 3,cull: none,
+      hair_src: "../stdlib/materials/hair_marschner.wgsl", hair_preset: hair_defaults,
+      pigment: hair_sigma_from_melanin, hair: hair_scattering,
+      glint_src: "../stdlib/materials/glint_ggx.wgsl", glint_preset: glint_defaults, glint: eval_glint_ggx,
+      cloth_src: "../stdlib/materials/woven_cloth.wgsl", cloth_preset: woven_defaults, cloth: woven_eval,
+      light_turn: light_turn, camera_turn: camera_turn, zoom: camera_zoom, display: agx_display)
+  }
+}

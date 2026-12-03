@@ -1,0 +1,23 @@
+# Chiang cylindrical fiber. Directions point away, +X runs root to tip,
+# +Z is the ribbon normal. Absorption is linear RGB per fiber radius.
+pub struct HairParams {
+  sigma_a: rgb, beta_m: f, beta_n: f, eta: f, alpha_rad: f, h: f
+}
+
+pub fn hair_defaults() -> HairParams =
+  wgsl() -> HairParams { return hair_defaults(); }
+
+pub fn hair_sigma_from_melanin(eumelanin: f, pheomelanin: f) -> rgb =
+  wgsl(eumelanin: f, pheomelanin: f) -> rgb { return hair_sigma_from_melanin(eumelanin,pheomelanin); }
+
+pub fn hair_sigma_from_reflectance(base_color: rgb, beta_n: f) -> rgb =
+  wgsl(base_color: rgb, beta_n: f) -> rgb { return hair_sigma_from_reflectance(base_color,beta_n); }
+
+pub fn hair_eval(p: HairParams, wo: v3, wi: v3) -> rgb =
+  wgsl(p: HairParams, wo: v3, wi: v3) -> rgb { return hair_eval(p,wo,wi); }
+
+pub fn hair_eval_world(p: HairParams, tangent: v3, v: v3, l: v3) -> rgb =
+  wgsl(p: HairParams, tangent: v3, v: v3, l: v3) -> rgb { return hair_eval_world(p,tangent,v,l); }
+
+pub fn hair_scattering(p: HairParams, wo: v3, wi: v3) -> rgb =
+  wgsl(p: HairParams, wo: v3, wi: v3) -> rgb { return hair_scattering(p,wo,wi); }

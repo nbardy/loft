@@ -1,0 +1,18 @@
+# +Z surface normal, unit directions point away. UV and footprint are in
+# metres, and glint_log_density is log2(facets per square metre).
+pub struct GlintParams { roughness: f, glint_log_density: f, glint_roughness: f, f0: rgb }
+
+pub fn glint_defaults() -> GlintParams =
+  wgsl() -> GlintParams { return glint_defaults(); }
+
+pub fn glint_eval(p: GlintParams, wo: v3, wi: v3, uv: v2, footprint_m: f) -> rgb =
+  wgsl(p: GlintParams, wo: v3, wi: v3, uv: v2, footprint_m: f) -> rgb {
+    return glint_eval(p,wo,wi,uv,footprint_m);
+  }
+
+pub fn eval_glint_ggx(wo: v3, wi: v3, uv: v2, duv_dx: v2, duv_dy: v2,
+                     roughness: f, glint_log_density: f, glint_roughness: f, f0: rgb) -> rgb =
+  wgsl(wo: v3, wi: v3, uv: v2, duv_dx: v2, duv_dy: v2,
+       roughness: f, glint_log_density: f, glint_roughness: f, f0: rgb) -> rgb {
+    return eval_glint_ggx(wo,wi,uv,duv_dx,duv_dy,roughness,glint_log_density,glint_roughness,f0);
+  }
