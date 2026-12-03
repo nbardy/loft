@@ -8,14 +8,19 @@ sickle and lantern, the ground cover and the pine silhouettes. It adds
 64 notched lily pads in clusters on the dais and at the bog waterline.
 
 `main.loft` owns the render graph. Two depth passes cast dusk and moon
-shadows from the triangle tables. The sculpture pass shades the actual
-leaf sheets on both sides and applies the photographed, histogram-untiled
-stone maps in triplanar space with Toksvig normal variance. The same
-packed-map decoder samples rough linen on the tunic and leaf litter on
-the fen. The atmosphere pass integrates density along the camera ray up
-to the raster depth, with additional strata near the lantern, moon
-shadowing and directional scattering through the lantern bays. Depth-based defocus softens the distant trees.
-Emissive halation and the Storm-Amber display LUT complete the image.
+shadows from the triangle tables. The sculpture pass feeds the mesh's broad
+blade and radial pad charts into the shared foliage study for venation,
+cuticle roughness and thickness-dependent transmission. Screen-space normal
+variance broadens the leaf specular lobes. The shared moss study shades the
+dais tufts, and the packed leaf litter supplies the fen's albedo, normals and
+roughness.
+
+The sculpture and marsh air render at twice the view width and height. The
+air pass integrates fog against each subpixel's raster depth, with directional
+scattering through the lantern bays. The film pass softens distant scenery
+using the same depths, then resolves the four HDR samples with gentle luminance
+weights and averages their emissive signal. Halation and the Storm-Amber LUT
+operate at the resolved view scale.
 
 ## Render
 
@@ -35,11 +40,13 @@ without requesting the GPU. `--max-wait MINUTES` controls the GPU queue
 timeout.
 
 The camera rows carry the original azimuth, elevation, target and film
-gate for both compositions. The default render uses a 1536×1536 Metal
-frame for each camera and resamples to 1024×1024 with Lanczos. The script
+gate for both compositions. `--size` sets the resolved view size. The
+default renders 3072×3072 internal samples to a 1536×1536 view and
+resamples that view to 1024×1024 for delivery. `--size 1024` renders
+2048×2048 internal samples for a native 1024×1024 delivery. The script
 writes quality-95 hero, close-up and side-by-side WebPs plus a JSON report
-with mesh counts, native pass timings, exposure statistics and output
-hashes.
+with internal and resolved sizes, mesh counts, native pass timings, exposure
+statistics and output hashes.
 
 ## Assets
 

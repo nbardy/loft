@@ -111,18 +111,20 @@ fn integrate_segment(initial: Air, eye: vec3f, d: vec3f, start: f32, stop: f32,
     if stop <= start { return initial; }
     let ds = (stop-start)/f32(steps);
     let moon = vec3f(1.32,2.41,3.06)*phase(dot(d,MOON),.36);
+    // Sky scattered into the fen lifts its low fog while the hollows stay cool.
+    let overcast = vec3f(.043,.078,.108);
     var air = initial;
     for(var k = 0u; k < steps; k++) {
         let p = eye+d*(start+(f32(k)+jitter)*ds);
         var density = fen_density(p);
-        var incident = vec3f(.036,.065,.088)+moon*.56;
+        var incident = overcast+moon*.56;
         if local {
             density += dais_density(p);
             let delta = LAMP-p;
             let r2 = max(.0001,dot(delta,delta));
             let l = delta*inverseSqrt(r2);
             let intensity = lantern_bays(-l)*phase(dot(d,l),.63)/(r2+.012);
-            incident = vec3f(.036,.065,.088)+moon*moon_exposure(p)*.80+
+            incident = overcast+moon*moon_exposure(p)*.80+
                 vec3f(3.25,.98,.136)*intensity*exp(-.42*sqrt(r2));
         }
         let attenuation = exp(-1.04*density*ds);

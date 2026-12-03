@@ -138,89 +138,133 @@ fn detail_pack(uv: vec2f, footprint: f32, base: u32) -> PbrPackSample {
     return pbr_pack_mix(a, b, fract(lod));
 }
 
-fn leaf_material(s: Material, i: Varying, footprint: f32, top: bool) -> Material {
+// The imported broad blades carry signed distance across the midrib (metres),
+// normalized distance along it, normalized edge reach, and reciprocal length.
+// Pads carry petiole-centred XY metres, rim reach, and reciprocal radius.
+fn blade_chart(b: LeafBlade, offset: vec2f) -> LeafBlade {
+    var tap = b;
+    tap.uv += offset;
+    return tap;
+}
+
+fn blade_surface(s: Material, i: Varying, dx: vec3f, dy: vec3f,
+                 chart_dx: vec2f, chart_dy: vec2f, top: bool) -> Material {
     let p = i.p;
-    let id = i.finish_id;
+    let pad = i.finish_id == PAD;
+    let underside = !top && !pad;
     let root = i.pigment.rgb;
     let age = i.pigment.a;
-    let x = i.chart.z;
-    let narrow = abs(x);
-    let distance = i.chart.x;
-    let blade = id == LEAF || id == FIBRE || id == PAD;
-    let small = id == FIBRE || (id == LEAF && i.chart.w < 0.);
-    let colony_patch = macro_noise(p*5.9 + vec3f(2,7,1));
-    let tissue = grain3(p*39. + vec3f(4.7,.92,6.1));
-    let crown = smoothstep(3.24, 3.54, p.z);
-    let birth = saturate((root.g - .07)*3.4 + .37*colony_patch);
-    let dry = smoothstep(1.10, 1.65, root.r/max(.015, root.g));
-    var color = mix(vec3f(.017,.054,.031),vec3f(.059,.136,.062),saturate(.65*colony_patch+.33*birth));
-    color = mix(color, vec3f(.026,.024,.012), (1.-smoothstep(.03,.48,age))*(.26+.25*(1.-birth)));
-    color = mix(color,vec3f(.110,.202,.068),smoothstep(.35,.95,age)*smoothstep(.26,.83,birth)*.72);
-    color = mix(color,vec3f(.157,.091,.034),dry*smoothstep(.40,.89,age)*.66);
-    if crown > 0. {
-        // The original visible bed carries a mix of green shoot tips and dry litter.
-        let colony = macro_noise(p*15.3);
-        let pigment = mix(vec3f(.015,.047,.025), vec3f(.092,.134,.057),smoothstep(.27,.72,colony*.52+birth*.48));
-        color = mix(color, mix(pigment, vec3f(.093,.057,.025), dry*.58), crown*.79);
-    }
-    if id == MOSS {
-        let grit = .58*grain3(p*48.)+.42*grain3(p*121.);
-        let tuft = smoothstep(.33,.69,colony_patch*.56+tissue*.44);
-        let bed = mix(vec3f(.012,.013,.008),vec3f(.051,.100,.037),tuft)*(.52+1.11*grit);
-        color = mix(mix(color, root*vec3f(.41,.56,.58), .52),bed,crown);
-    }
-    if id == PAD {
-        let gray = vec3f(dot(root,LUMA));
-        color = max(vec3f(0),gray+1.16*(root-gray))*vec3f(1.17,1.13,.94)*(.73+.44*tissue);
-    } else if blade {
-        // The packed signed reciprocal length is constant over a whole chart.
-        let chart_key = bitcast<u32>(i32(round(i.chart.w*(32767./128.))));
-        let leaf_value = .80+.40*rnd(chart_key);
-        let hue = 2.*rnd(chart_key ^ 0x97a53bc1u)-1.;
-        color *= leaf_value*(vec3f(1)+hue*vec3f(.10,0.,-.09));
-    }
-    let v = saturate(i.chart.y);
-    let midrib = exp(-narrow/max(.015,.057*(1.-.65*v)));
-    let axial = v-abs(distance*i.chart.w)*(1.11+.68*narrow);
-    let phase = 7.6*axial+.18*sin(9.7*axial)+.12*sin(19.*axial+.7)+.09*narrow*sin(21.*v);
-    let bell = saturate(.5+.5*cos(6.2831853*phase));
-    let edge = smoothstep(.018,.075,narrow)*(1.-smoothstep(.81,1.,narrow));
-    let vein_filter = 1.-smoothstep(.10,.52,footprint*max(12.,abs(i.chart.w))*9.);
-    let ribs = edge*mix(.13,pow(bell,17.+13.*narrow),vein_filter);
-    let branch_phase = 7.1*narrow+2.5*v+.33*sin(10.*v+4.4*x)+fract(phase+.5)*1.51;
-    let veins = vein_filter*ribs*pow(saturate(.5+.5*cos(6.2831853*branch_phase)),7.);
-    if blade {
-        color *= 1.-.22*ribs-.15*veins;
-        color = mix(color,vec3f(.098,.145,.062),.16*midrib);
-    }
-    let broad_underside = !top && blade && !small && id != PAD;
-    if broad_underside { color *= .68; }
+    let span = 1000. / max(1.,i.chart.w);
+    let size = select(max(1.,span / 112.),1.,pad);
+    let chart_metric = select(vec2f(span,1000.),vec2f(1000.),pad);
+    let raw = select(i.chart.yx,i.chart.xy,pad) * chart_metric;
+    let raw_dx = select(chart_dx.yx,chart_dx,pad) * chart_metric;
+    let raw_dy = select(chart_dy.yx,chart_dy,pad) * chart_metric;
+    let uv = raw / size;
+    let reach = abs(i.chart.z);
+    let width = select(span*.25*sqrt(max(.04,sin(3.14159*saturate(i.chart.y)))),span,pad) / size;
+    let key = u32(round(i.chart.w * (32767./128.)));
+    let seed = rnd(key);
+    let dry = smoothstep(1.1,1.65,root.r/max(.015,root.g));
+    let maturity = saturate(.68*age+.32*seed);
+    let b = LeafBlade(uv,max(0.,1.-reach)*width,span/size,width,seed,0.,maturity,0.,3.,1.);
+    let pigment_uv = uv + vec2f(185.7,92.3)*seed;
+    let fp = max(.06,max(length(raw_dx),length(raw_dy))/size);
+    let kind = select(1u,2u,pad);
+    var f = leaf_finish(kind);
+    f.dry = select(.40*dry,.18,pad);
+    f.dew = 0.;
+    f.net = select(1.,.59,pad);
+    f.rough = select(.44,.49,pad);
+    let leaf = leaf_chart_tissue(pigment_uv,kind,f,fp,b,pad);
+    let step_mm = max(.35,.28*fp);
+    let offset = vec2f(step_mm,0);
+    let hu = leaf_chart_tissue(pigment_uv+offset,kind,f,fp,blade_chart(b,offset),pad).height_m;
+    let hv = leaf_chart_tissue(pigment_uv+offset.yx,kind,f,fp,blade_chart(b,offset.yx),pad).height_m;
+    let slope = (vec2f(hu,hv)-leaf.height_m) * (.34/step_mm);
+    let veins = vec2f(dot(slope,raw_dx),dot(slope,raw_dy));
+
+    // Physical cuticle relief uses the pre-branch screen Jacobian. A covered
+    // sample at a leaf boundary never differentiates the neighboring material.
+    let cuticle = mc_microrelief_differentials(raw/.73,.016,1.,raw_dx/.73,raw_dy/.73,
+        1000.*dx,1000.*dy,vec2f(0));
+    let n = mc_normal_from_differentials(s.normal,dx,dy,veins+.001*cuticle.yz);
     var out = s;
-    out.color = color*(.86+.29*tissue);
-    let sparse = select(0., 1., small || id == MOSS);
-    let thickness = select(1.20, mix(.17,.09,v)+.74*midrib+.36*ribs+.07*veins, blade);
-    let thin = select(0., .56*(1.-smoothstep(.14,.57,thickness)), blade);
-    out.color *= 1.-.5*thin;
-    let transmission_tint = select(vec3f(.38,.68,.23),vec3f(.58,.89,.21),id==PAD);
-    out.transmission = thin*transmission_tint*exp(-vec3f(4.2,1.35,6.8)*thickness)*(1.-.64*sparse*crown);
-    let exposed_cuticle = select(0.,smoothstep(.04,.58,s.normal.z),id==LEAF && !small);
-    let blade_roughness = mix(select(.75,.29,top)+.12*tissue,.28+.08*tissue,exposed_cuticle);
-    out.roughness = mix(blade_roughness, .81+.10*tissue, sparse);
-    out.specular = mix(select(.62,1.,top),.10,sparse*crown);
-    out.coat = mix(select(.025,.32,top)*(1.-sparse),.76,exposed_cuticle);
-    if id == PAD {
-        // At the shallow dais angle the sky reflection can obscure the chartreuse pigment.
+    out.normal = normalize(mix(s.normal,n,.57));
+    out.color = leaf.base_color * (.82+.38*seed) *
+        mix(vec3f(.94,.91,.88),vec3f(1.48,.79,.37),dry);
+    let crown = smoothstep(3.24,3.54,p.z);
+    out.color *= select(1.05+.25*maturity,.65,underside) * mix(1.,.80,crown);
+    out.ao = mix(.59,.89,leaf.micro_ao)*select(1.,.79,underside);
+    out.roughness = clamp(mc_fold_roughness(leaf.roughness,cuticle.w),.42,.56);
+    out.roughness = select(out.roughness,.64+.07*(1.-age),underside);
+    out.specular = select(.44,.24,underside);
+    out.coat = select(mix(.16,.24,maturity),.035,underside);
+    out.fuzz = select(.025,.15,underside);
+    let leaf_path = leaf.thickness_mm / max(.15,leaf.sss_radius_mm);
+    out.transmission = .49*leaf.sss_weight*pow(max(vec3f(.001),leaf.sss_color),vec3f(leaf_path));
+    if pad {
+        let pondweed = smoothstep(.34,.68,macro_noise(p*20. + vec3f(8,4,2)));
+        let rim = smoothstep(.64,1.,reach);
+        let weather = rim*mix(.17,.78,pondweed);
+        let pad_tint = clamp(root.g/.20,.54,1.46);
+        out.color = mix(1.06*leaf.base_color,vec3f(.173,.191,.052),weather)*pad_tint;
+        out.ao = mix(.95,.69,rim*mix(.31,1.,pondweed));
+        out.normal = normalize(mix(out.normal,s.normal,.28));
         out.specular = .32;
-        out.coat = .12;
+        out.coat = .16;
     }
-    out.fuzz = select(.22,.03,top)*(1.-sparse*crown);
-    out.velvet = .34*sparse*crown;
-    let roots = select(smoothstep(.02,.52,v),smoothstep(.29,.69,colony_patch),id==MOSS);
-    out.ao = select(mix(.47,.79,roots)*mix(1.,.76,crown*sparse)*select(1.,.78,broad_underside),.78,id==PAD);
     return out;
 }
 
-fn material(i: Varying, n: vec3f, footprint: f32, top: bool) -> Material {
+fn fine_foliage(s: Material, i: Varying, dx: vec3f, dy: vec3f, fp: f32, top: bool) -> Material {
+    let p = i.p;
+    let root = i.pigment.rgb;
+    let age = i.pigment.a;
+    let colony_patch = macro_noise(p*5.9 + vec3f(2,7,1));
+    let tissue = mix(.5,grain3(p*39.+vec3f(4.7,.92,6.1)),bandlimit_weight(1.,39.*fp));
+    let crown = smoothstep(3.24,3.54,p.z);
+    let birth = saturate((root.g-.07)*3.4+.37*colony_patch);
+    let dry = smoothstep(1.1,1.65,root.r/max(.015,root.g));
+    var color = mix(vec3f(.017,.054,.031),vec3f(.059,.136,.062),saturate(.65*colony_patch+.33*birth));
+    color = mix(color,vec3f(.026,.024,.012),(1.-smoothstep(.03,.48,age))*(.26+.25*(1.-birth)));
+    color = mix(color,vec3f(.110,.202,.068),smoothstep(.35,.95,age)*smoothstep(.26,.83,birth)*.72);
+    color = mix(color,vec3f(.157,.091,.034),dry*smoothstep(.40,.89,age)*.66);
+    let colony = macro_noise(p*15.3);
+    let pigment = mix(vec3f(.015,.047,.025),vec3f(.092,.134,.057),smoothstep(.27,.72,colony*.52+birth*.48));
+    color = mix(color,mix(pigment,vec3f(.093,.057,.025),dry*.58),crown*.79);
+    let moss = i.finish_id == MOSS;
+    var out = s;
+    out.color = color * (.86+.29*tissue);
+    out.roughness = .81+.10*tissue;
+    out.specular = mix(select(.37,.52,top),.10,crown);
+    out.fuzz = select(.22,.03,top)*(1.-crown);
+    out.velvet = .34*crown;
+    let roots = select(smoothstep(.02,.52,i.chart.y),smoothstep(.29,.69,colony_patch),moss);
+    out.ao = mix(.47,.79,roots)*mix(1.,.76,crown);
+    if moss {
+        let grit = .58*grain3(p*48.)+.42*grain3(p*121.);
+        let tuft = smoothstep(.33,.69,colony_patch*.56+tissue*.44);
+        let bed = mix(vec3f(.012,.013,.008),vec3f(.051,.100,.037),tuft)*(.52+1.11*grit);
+        out.color = mix(mix(out.color,root*vec3f(.41,.56,.58),.52),bed,crown);
+        if p.z < .85 {
+            let moss_turf = moss_canopy_differentials(p,s.normal,fp,dry*.26,dx,dy);
+            let dais = 1.-smoothstep(.38,.85,p.z);
+            out.color = mix(out.color,moss_turf.base_color*vec3f(.75,.77,.67),dais*.76);
+            out.normal = normalize(mix(s.normal,moss_turf.normal,dais*.48));
+            out.roughness = mix(out.roughness,moss_turf.roughness,dais);
+            out.ao = mix(out.ao,moss_turf.micro_ao*.9,dais);
+            out.specular = mix(out.specular,.21,dais);
+            out.velvet = mix(out.velvet,.47,dais);
+        }
+    } else {
+        out.transmission = vec3f(.043,.104,.027) * (1.-.68*crown);
+    }
+    return out;
+}
+
+fn material(i: Varying, n: vec3f, dx: vec3f, dy: vec3f, footprint: f32,
+            chart_dx: vec2f, chart_dy: vec2f, top: bool) -> Material {
     let p = i.p;
     let id = i.finish_id;
     let base = i.pigment.rgb;
@@ -229,7 +273,14 @@ fn material(i: Varying, n: vec3f, footprint: f32, top: bool) -> Material {
     switch id {
         case BASALT, PLINTH: {
             s = basalt(s,p,footprint,id==PLINTH,clamp(base.g*7.8,.38,1.17));
-            if id == BASALT { s.ao *= mix(1.,.56,smoothstep(.025,.42,-i.chart.z)); }
+            if id == BASALT {
+                s.ao *= mix(1.,.56,smoothstep(.025,.42,-i.chart.z));
+            } else {
+                let damp = smoothstep(.34,.69,field)*smoothstep(.15,.82,n.z);
+                s.color *= mix(vec3f(1),vec3f(.82,.94,.89),damp);
+                s.roughness = mix(s.roughness,.49,damp);
+                s.specular = mix(s.specular,.49,damp);
+            }
         }
         case BONE: {
             let q = vec3f(.8*p.x+.6*p.y,-.48*p.x+.64*p.y+.60*p.z,.36*p.x-.48*p.y+.80*p.z);
@@ -251,7 +302,12 @@ fn material(i: Varying, n: vec3f, footprint: f32, top: bool) -> Material {
             s.transmission = vec3f(.095,.046,.017)*(1.-.72*cavity);
         }
         case SOCKET: { s.color = vec3f(.008,.006,.004)*(.80+.35*field); s.ao = .025; s.specular = .18; }
-        case MOSS, LEAF, FIBRE, PAD: { return leaf_material(s,i,footprint,top); }
+        case PAD: { return blade_surface(s,i,dx,dy,chart_dx,chart_dy,top); }
+        case LEAF: {
+            if i.chart.w > 0. { return blade_surface(s,i,dx,dy,chart_dx,chart_dy,top); }
+            return fine_foliage(s,i,dx,dy,footprint,top);
+        }
+        case MOSS, FIBRE: { return fine_foliage(s,i,dx,dy,footprint,top); }
         case IRIS: {
             let amber = smoothstep(.08,.63,base.r);
             s.color = .31*base;
@@ -265,15 +321,22 @@ fn material(i: Varying, n: vec3f, footprint: f32, top: bool) -> Material {
         case BOG: {
             let shoal = macro_noise(p*vec3f(.62,.82,2.1));
             let fine = grain3(p*vec3f(13.,19.,5.));
-            let flecks = grain3(p*vec3f(51.,72.,11.))/(1.+sq(33.*footprint));
-            let peat = smoothstep(.37,.68,shoal+.21*(field-.5)+.13*(fine-.5));
             let litter = detail_pack(p.xy*.80,footprint*.80,179370u);
-            let mottling = dot(litter.a.rgb,LUMA);
-            let biomass = .69+2.30*mottling+.35*flecks;
-            s.color = mix(vec3f(.025,.046,.052),vec3f(.087,.103,.057)*biomass,peat);
-            s.color *= .64+.63*field;
-            s.roughness = mix(.33,.88,peat);
-            s.specular = .21*(1.-peat);
+            let peat = smoothstep(.34,.66,shoal+.20*(field-.5)+.16*(fine-.5)+.14*(litter.height-.5));
+            // The litter retains its channel-to-channel variation through the
+            // golden olive regrade. Standing water progressively masks its relief.
+            let gold = smoothstep(.39,.72,field*.57+shoal*.43);
+            let organic = vec3f(.037,.049,.028)+litter.a.rgb*vec3f(1.00,1.11,.88);
+            let shoals = organic*mix(vec3f(.72,.89,.80),vec3f(1.12,1.12,.88),gold);
+            let water = vec3f(.020,.039,.049)*(1.+.45*field);
+            s.color = mix(water,shoals,peat);
+            // This pack projects along world +X/+Y, including at the shoal boundary.
+            let slope = vec3f(litter.normal.xy,0);
+            s.normal = normalize(n+(.035+.47*peat)*(slope-n*dot(n,slope)));
+            let litter_r = sqrt(sqrt(max(0.,litter.roughness4)));
+            s.roughness = mix(.29,clamp(.23+.76*litter_r,.51,.96),peat);
+            s.specular = mix(.34,.14,peat);
+            s.ao = mix(1.,mix(.80,1.,litter.a.a),peat);
         }
         case WOOL, THREAD: {
             let cloth = detail_pack(i.chart.xy*3.2,footprint*3.2,89685u);
@@ -343,7 +406,7 @@ fn light(s: Material, v: vec3f, l: vec3f, leaf: bool) -> vec3f {
         // same view-facing sheet normal. Transmission enters on the back side.
         let diffuse = budget*max(0.,nl+.25)/sq(1.25);
         let sheen = vec3f(1)*min(f*s.specular,fv)*nl*
-            ((1.-s.coat*fv)*ggx(s.roughness,nh,nl,nv)+s.coat*ggx(.32,nh,nl,nv));
+            ((1.-s.coat*fv)*ggx(s.roughness,nh,nl,nv)+s.coat*ggx(s.roughness,nh,nl,nv));
         let fuzz = vec3f(.39,.43,.35)*s.fuzz*.16*pow(saturate(1.-nv),3.)*diffuse;
         let velvet = s.color*s.velvet*(.85*sq(1.-nv)+.48*sq(saturate(dot(v,l))))*sqrt(nl);
         return s.color*diffuse+sheen+fuzz+velvet;
@@ -357,22 +420,30 @@ fn light(s: Material, v: vec3f, l: vec3f, leaf: bool) -> vec3f {
 @fragment fn surface_fragment(i: Varying, @builtin(front_facing) top: bool) -> @location(0) vec4f {
     let dx = dpdx(i.p);
     let dy = dpdy(i.p);
+    let chart_dx = dpdx(i.chart.xy);
+    let chart_dy = dpdy(i.chart.xy);
     let footprint = max(length(dx),length(dy));
     let v = normalize(Lens[0].eye.xyz-i.p);
     let face = normalize(cross(dy,dx));
     let n = normalize(i.n)*select(-1.,1.,dot(i.n,face)>=0.);
     let id = i.finish_id;
+    var s = material(i,n,dx,dy,footprint,chart_dx,chart_dy,top);
+    // Keep derivatives out of the material dispatch. The 2x footprint still
+    // samples the roughness broadening at the final pixel's angular scale.
+    let dndx = 2.*dpdx(s.normal);
+    let dndy = 2.*dpdy(s.normal);
+    let var_n = dot(dndx,dndx)+dot(dndy,dndy);
+    let leaf = id == MOSS || id == LEAF || id == FIBRE || id == PAD;
+    if leaf { s.roughness = sqrt(clamp(s.roughness*s.roughness+.35*var_n,0.,.96)); }
     if id == HIGHLANDS {
         let far = smoothstep(18.,85.,length(i.p.xy));
         let color = i.pigment.rgb*(.32+.30*grain3(i.p*.63)+.43*saturate(dot(n,MOON)));
         return vec4f(mix(color*vec3f(.23,.37,.49),sky(-v)*.72,.08+.67*far),0);
     }
-    let s = material(i,n,footprint,top);
     let p = i.p;
     let key_delta = KEY-p;
     let key_distance = dot(key_delta,key_delta);
     let l = normalize(key_delta);
-    let leaf = id == MOSS || id == LEAF || id == FIBRE || id == PAD;
     // Bias follows the entering face for both sides of the thin foliage.
     let key_p = p + face*select(-.003,.003,dot(face,l)>=0.) + l*.012;
     let moon_p = p + face*select(-.003,.003,dot(face,MOON)>=0.) + MOON*.015;
@@ -390,12 +461,15 @@ fn light(s: Material, v: vec3f, l: vec3f, leaf: bool) -> vec3f {
     let lamp_bay = (.60+.18*lantern_bays(-lamp_dir))*hood;
     let wick = select(vec3f(1.94,.650,.122),vec3f(5.5,2.1,.43),leaf);
     let lamp_light = wick*lamp_bay/(distance2+.068);
+    let dais = id == PAD || id == PLINTH || (id == MOSS && p.z < .55);
+    let hearth = exp(-.77*dot(landing.xy,landing.xy)) * smoothstep(-.69,-.03,p.z);
+    let dais_bounce = vec3f(.22,.104,.027)*hearth*mix(.34,1.,saturate(.5+.5*n.z));
     // Use the two existing light maps as a canopy exposure proxy for indirect light.
     let shelter = max(key_shadow,moon_shadow);
     let beneath_canopy = id == BASALT || (leaf && id != PAD);
     let ambient = s.ao*select(1.,mix(.48,1.,shelter),beneath_canopy);
     let fill_tint = select(vec3f(.101,.145,.192),vec3f(.139,.142,.137),id==BONE);
-    let fill = fill_tint*mix(.37,1.,saturate(.54+.46*n.z))*ambient;
+    let fill = (fill_tint*mix(.37,1.,saturate(.54+.46*n.z))+select(vec3f(0),dais_bounce,dais))*ambient;
     let reflected = reflect(-v,s.normal);
     let rim = fresnel(dot(v,s.normal));
     var env = sky(reflected)+vec3f(.19,.27,.34)*smoothstep(-.08,.20,reflected.z)*(1.-smoothstep(.70,1.,reflected.z));
@@ -406,13 +480,6 @@ fn light(s: Material, v: vec3f, l: vec3f, leaf: bool) -> vec3f {
         env*mix(vec3f(rim*s.specular),s.color,s.metal)*(1.-.54*s.roughness)*ambient;
     if leaf {
         color += s.transmission*vec3f(.046,.067,.071)*ambient+s.color*fill*s.velvet*.7*sq(1.-saturate(dot(v,n)));
-    }
-    if id == LEAF {
-        // A rolled blade can face the open sky on either side. Its wax reflects
-        // that opening even where the leaf tissue sits below the canopy.
-        let sky_opening = smoothstep(-.12,.30,reflected.z)*(1.-smoothstep(.55,.98,reflected.z));
-        let wax = s.coat*rim*(1.-rim)*sky_opening;
-        color += (env+vec3f(.12,.21,.31))*wax*mix(.42,1.,shelter);
     }
     color += light(s,v,l,leaf)*key_light*key_shadow;
     color += light(s,v,MOON,leaf)*moon_light*moon_shadow;

@@ -70,6 +70,7 @@ def append_pads(vertices, faces, chart):
         (3.33,-.29,-.714,7,.18), (-2.79,2.37,-.714,6,.16),
     ]
     v, f, c = [vertices], [faces], [chart]
+    pad_form = []
     n = len(vertices)
     count = 0
     for cx, cy, cz, quantity, scale in colonies:
@@ -91,23 +92,30 @@ def append_pads(vertices, faces, chart):
             idx = np.concatenate((np.column_stack((path*0,inner,inner+1)),
                                   np.column_stack((inner,outer,outer+1)),
                                   np.column_stack((inner,outer+1,inner+1))))
-            normal = np.broadcast_to([0,0,1],positions.shape)
+            sides = positions[idx]
+            face_normals = np.cross(sides[:,1]-sides[:,0],sides[:,2]-sides[:,0])
+            normal = np.zeros_like(positions)
+            for corner in idx.T:
+                np.add.at(normal,corner,face_normals)
+            normal /= np.linalg.norm(normal,axis=1,keepdims=True)
             tint = np.array([.153,.198,.053])*rng.uniform(.55,1.43)
             pigment = np.broadcast_to(tint,positions.shape).copy()
             pigment[1+len(theta):] *= rng.uniform(.78,1.18,(len(theta),1))
             v.append(np.column_stack((positions,normal,pigment)))
             f.append(np.column_stack((idx+n,np.full(len(idx),19))))
             sheet = np.zeros((len(positions),7),"<f4")
-            unit = (positions-center)/radius
-            sheet[:,3] = unit[:,1]*radius
-            sheet[:,4] = (unit[:,0]+1)*.5
+            cs, sn = np.cos(angle), np.sin(angle)
+            sheet[:,3:5] = (positions-center)[:,:2] @ [[cs,-sn],[sn,cs]]
+            sheet[:,4] /= .84
             sheet[:,5] = rng.uniform(.37,.90)
-            sheet[:,6] = np.minimum(1.,abs(unit[:,1]))
+            sheet[1:1+len(theta),6] = np.minimum(1.,np.linalg.norm(sheet[1:1+len(theta),3:5],axis=1)/radius)
+            sheet[1+len(theta):,6] = 1.
             c.append(sheet)
+            pad_form.extend([1./radius]*len(sheet))
             n += len(positions)
             count += 1
     return (np.vstack(v).astype("<f4"),np.vstack(f).astype("<i4"),
-            np.vstack(c).astype("<f4"),count)
+            np.vstack(c).astype("<f4"),np.asarray(pad_form,dtype="<f4"),count)
 
 
 def foliage_charts(faces, chart):
@@ -169,12 +177,13 @@ def prepare(source, packs, stage):
     path = source/"workspace/.build/polish/marsh.mesh"
     v, f, charts = read_mesh(path)
     source_faces, source_vertices = len(f),len(v)
-    v, f, charts, pads = append_pads(v,f,charts)
+    v, f, charts, pad_form, pads = append_pads(v,f,charts)
     if len(v) > 2010000 or len(f) > 3168000:
         raise ValueError("Mesh exceeds the Loft draw table capacities")
     form, blades, fine_blades = foliage_charts(f,charts)
-    # Only actual blades use a signed reciprocal length. Other charts still
-    # carry their original surface UVs and curvature for wool, bone and metal.
+    form[source_vertices:] = pad_form
+    # Blades store reciprocal length and pads reciprocal radius. The other
+    # finishes keep their original surface UVs and curvature.
     words = np.zeros((len(v),7),"<u4")
     words[:,:3] = v[:,:3].view("<u4")
     words[:,3] = oct_encode(v[:,3:6])
@@ -310,6 +319,7 @@ def deliver(stage, source, output, size):
     metrics = orjson.loads((stage/"geometry.json").read_bytes())
     metrics["capture_size"] = [size,size]
     metrics["delivery_size"] = [1024,1024]
+    metrics["internal_size"] = [2*size,2*size]
     metrics["views"] = {}
 
     def save(image, name):
@@ -342,7 +352,7 @@ def main():
     parser.add_argument("--packs",type=Path,default=BRAIN/"scratch/cc0_aaa_showcase/packs")
     parser.add_argument("--output",type=Path,default=BRAIN/"scratch/hero_leafy_golem")
     parser.add_argument("--bin-dir",type=Path,default=BIN)
-    parser.add_argument("--size",type=int,default=1536,help="Square Metal render size before downsampling")
+    parser.add_argument("--size",type=int,default=1536,help="Square resolved Metal size (each internal axis is twice this)")
     parser.add_argument("--max-wait",type=int,default=10,help="Minutes to wait for the exclusive GPU slot")
     parser.add_argument("--prepared",type=Path,help="Write and verify the input tables without rendering")
     parser.add_argument("--capture-only",type=Path,help=argparse.SUPPRESS)
@@ -353,7 +363,7 @@ def main():
     if args.capture_only:
         capture(binary,args.capture_only,args.size)
         return
-    subprocess.run([args.bin_dir.resolve()/"loft","check",HERE/"main.loft"],cwd=ROOT,check=True)
+    subprocess.run([args.bin_dir.resolve()/"loft","check","--offline",HERE/"main.loft"],cwd=ROOT,check=True)
     if args.prepared:
         args.prepared.mkdir(parents=True,exist_ok=True)
         prepare(args.source,args.packs,args.prepared)

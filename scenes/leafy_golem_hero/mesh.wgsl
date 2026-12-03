@@ -4,6 +4,12 @@
 {{OPENPBR}}
 {{FIBER}}
 {{PACK}}
+{{GRAD}}
+{{SPECTRA}}
+{{FILTER}}
+{{ATOMS}}
+{{FOLIAGE}}
+{{MOSS}}
 
 struct VertexRow { x: f32, y: f32, z: f32, normal: u32, pigment: u32, chart: u32, form: u32 };
 struct TriangleRow { first: u32, second: u32, third: u32 };

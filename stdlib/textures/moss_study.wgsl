@@ -28,13 +28,19 @@ fn moss_ease_slope(lo: f32,hi: f32,x: f32) -> f32 {
 }
 
 fn moss_finish(p: vec3f,n: vec3f,fp: f32,col: vec3f,h: f32,slope: vec2f,rough: f32,grit: f32) -> MicroSurface {
-    let mm=p*1000.;
-    let scale=fp/max(1e-9,max(length(dpdx(p)),length(dpdy(p))));
-    let residual=mc_microrelief(moss_chart(p)/.72,mm,1.,scale);
+    return moss_finish_differentials(p,n,fp,col,h,slope,rough,grit,dpdx(p),dpdy(p));
+}
+
+fn moss_finish_differentials(p: vec3f,n: vec3f,fp: f32,col: vec3f,h: f32,
+    slope: vec2f,rough: f32,grit: f32,px: vec3f,py: vec3f) -> MicroSurface {
+    let scale=fp/max(1e-9,max(length(px),length(py)));
+    let dx=1000.*px; let dy=1000.*py;
+    let residual=mc_microrelief_differentials(moss_chart(p)/.72,1.,scale,
+        dx.xy/.72,dy.xy/.72,dx,dy,vec2f(0));
     // Differentiate the load-bearing envelope in its physical chart. A
     // screen quad may straddle two disjoint parallax hits on a shoot tip.
     let g=vec3f(slope,0.);
-    let micro=mc_reconstruct_normal(mm,n,vec2f(0),grit*residual.yz);
+    let micro=mc_normal_from_differentials(n,dx,dy,grit*residual.yz);
     let ng=normalize(micro-(g-dot(g,n)*n));
     var s=micro_surface_default(max(col,vec3f(.003)),ng);
     s.height_m=.001*(h+grit*residual.x);
@@ -120,6 +126,10 @@ fn moss_cushions(mm: vec2f) -> vec3f {
     return cushion-vec3f(.48,0,0);
 }
 fn moss_canopy(p: vec3f,n: vec3f,fp_m: f32,dry: f32) -> MicroSurface {
+    return moss_canopy_differentials(p,n,fp_m,dry,dpdx(p),dpdy(p));
+}
+
+fn moss_canopy_differentials(p: vec3f,n: vec3f,fp_m: f32,dry: f32,dx: vec3f,dy: vec3f) -> MicroSurface {
     let mm=moss_chart(p); let fp=1000.*fp_m;
     let field=.74*moss_bank(mm)+.62*moss_cushions(mm); let bank=field.x;
     let bed=moss_noise(NOISE_ROT*mm/12.+7.);
@@ -157,7 +167,7 @@ fn moss_canopy(p: vec3f,n: vec3f,fp_m: f32,dry: f32) -> MicroSurface {
     let needle_luster=turf*tips*(1.-.84*dry);
     let h=19.8*(crown-.5)+5.2*(turf-.5)+2.5*bank+.48*bed+
         turf*(.21*leaves+.12*tips+.09*stems+.40*seta+.45*tufts+.67*upper.cover);
-    var s=moss_finish(p,n,fp_m,color,h,slope+leaf_slope,.72+.08*dry-.065*needle_luster,.013);
+    var s=moss_finish_differentials(p,n,fp_m,color,h,slope+leaf_slope,.72+.08*dry-.065*needle_luster,.013,dx,dy);
     s.ior=1.40; s.micro_ao=.82+.18*turf;
     s.anisotropy=.19*turf; s.tangent=vec3f(upper.axis,.12);
     s.sss_weight=(1.-.74*dry)*.17*tips*turf;

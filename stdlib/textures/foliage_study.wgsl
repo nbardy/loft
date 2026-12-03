@@ -162,24 +162,33 @@ fn leaf_rib(distance: f32, width: f32, fp: f32) -> vec2f {
     return vec2f(width*(F.y-F.x)/aperture,max(0.,(G.y-G.x)/(2.*width*aperture)-slope*slope));
 }
 fn leaf_tissue(mm: vec2f,kind: u32,f: LeafFinish,fp: f32) -> MicroSurface {
-    let b=leaf_layout(mm,kind,fp);
+    return leaf_chart_tissue(mm,kind,f,fp,leaf_layout(mm,kind,fp),false);
+}
+
+// The study lays out its own blades. A mesh can supply the same anatomy
+// directly in physical millimetres, with a full radial fan for peltate pads.
+fn leaf_chart_tissue(mm: vec2f,kind: u32,f: LeafFinish,fp: f32,b: LeafBlade,radial: bool) -> MicroSurface {
     let blade=smoothstep(0.,.86,b.layers);
     let u=b.uv.x; let v=b.uv.y;
-    let t=saturate(u/b.span); let across=saturate(abs(v)/b.width);
+    let t=saturate(select(u,length(b.uv),radial)/b.span);
+    let across=saturate(select(abs(v),length(b.uv),radial)/b.width);
     let w=.25+.72*(1.-t);
     let midrib=leaf_rib(v,w,fp);
-    let spine=blade*midrib.x;
+    let spine=select(blade*midrib.x,0.,radial);
     let pitch=clamp(b.span*.095,2.4,9.8);
     let curve=.64*abs(v)+(.006+.015*f.net)*v*v+.22*pitch*sin(u/(pitch*1.8)+b.seed*11.)+.08*v*sin(u/12.);
     // Sorrel veins fan out from the petiole; the other blades carry arcing laterals.
-    let fan=atan2(v,max(.6,u))/.205+.24*across*sin(4.1*t+b.seed);
-    let phase=select((u-curve)/pitch+.21*sign(v)+.16*sin(t*13.+b.seed*7.),fan,kind==2u);
-    let vein_pitch=select(pitch,max(.8,.205*length(b.uv)),kind==2u);
+    // An integer number of spokes closes the full circle without a seam.
+    let angle=atan2(v,select(max(.6,u),u+1e-6,radial));
+    let fan=angle*select(1./.205,19./6.2831853,radial)+.24*across*sin(4.1*t+b.seed);
+    let fanned=kind==2u || radial;
+    let phase=select((u-curve)/pitch+.21*sign(v)+.16*sin(t*13.+b.seed*7.),fan,fanned);
+    let vein_pitch=select(pitch,max(.8,select(.205,6.2831853/19.,radial)*length(b.uv)),fanned);
     let dist=abs(fract(phase+.5)-.5)*vein_pitch;
     let fork=abs(fract(phase+.5+.28*smoothstep(.25,.89,across))-.5)*vein_pitch;
     let side=leaf_rib(dist,.14+.018*pitch,fp);
     let branch=leaf_rib(fork,.21,fp);
-    let attachment=select(1.,smoothstep(.06,.26,across)*smoothstep(.06,.19,t),kind==2u);
+    let attachment=select(1.,smoothstep(.06,.26,across)*smoothstep(.06,.19,t),fanned);
     let side_mask=blade*attachment*bandlimit_weight(1.,fp/vein_pitch)*(.9-.59*across);
     let fork_mask=.5*smoothstep(.26,.72,across);
     let veins=side_mask*(side.x+fork_mask*branch.x);
@@ -233,7 +242,7 @@ fn leaf_tissue(mm: vec2f,kind: u32,f: LeafFinish,fp: f32) -> MicroSurface {
     s.coat_rough=select(.31,.38,kind==0u)-.18*bead;
     let resolved=1.17*gain*edge;
     // A single directional rib contributes half its slope variance per isotropic GGX axis.
-    let missed=.5*resolved*resolved*(1.18*1.18*blade*blade*midrib.y
+    let missed=.5*resolved*resolved*(select(1.18*1.18*blade*blade*midrib.y,0.,radial)
         +.64*.64*side_mask*side_mask*(side.y+fork_mask*fork_mask*branch.y));
     s.roughness=mc_fold_roughness(s.roughness,missed);
     s.coat_rough=mc_fold_roughness(s.coat_rough,missed);

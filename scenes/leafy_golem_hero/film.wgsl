@@ -1,8 +1,9 @@
 {{VIEW_SRC}}
 
-@group(3) @binding(0) var MarshColor: texture_2d<f32>;
+@group(3) @binding(0) var {{COLOR_SRC}}: texture_2d<f32>;
 @group(3) @binding(1) var GlowX: texture_2d<f32>;
-@group(3) @binding(2) var SceneDepth: texture_depth_2d;
+// The resolve pairs color with depth. The display pairs color with halation.
+@group(3) @binding(1) var SceneDepth: texture_depth_2d;
 @group(1) @binding(1) var<storage, read> StormLut: array<u32>;
 
 @vertex fn screen(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
@@ -11,17 +12,17 @@
 }
 
 fn signal(p: vec2i) -> f32 {
-    let hi = vec2i(textureDimensions(MarshColor))-1;
-    let a = textureLoad(MarshColor,clamp(p,vec2i(0),hi),0).a;
-    let b = textureLoad(MarshColor,clamp(p+vec2i(1,0),vec2i(0),hi),0).a;
-    let c = textureLoad(MarshColor,clamp(p+vec2i(0,1),vec2i(0),hi),0).a;
-    let d = textureLoad(MarshColor,clamp(p+vec2i(1,1),vec2i(0),hi),0).a;
+    let hi = vec2i(textureDimensions({{COLOR_SRC}}))-1;
+    let a = textureLoad({{COLOR_SRC}},clamp(p,vec2i(0),hi),0).a;
+    let b = textureLoad({{COLOR_SRC}},clamp(p+vec2i(1,0),vec2i(0),hi),0).a;
+    let c = textureLoad({{COLOR_SRC}},clamp(p+vec2i(0,1),vec2i(0),hi),0).a;
+    let d = textureLoad({{COLOR_SRC}},clamp(p+vec2i(1,1),vec2i(0),hi),0).a;
     return (a+b+c+d)*.25;
 }
 
 @fragment fn blur_emission(@builtin(position) p: vec4f) -> @location(0) vec4f {
     let xy = 2*vec2i(p.xy);
-    let scale = f32(textureDimensions(MarshColor).x)/1024.;
+    let scale = f32(textureDimensions({{COLOR_SRC}}).x)/1024.;
     let radius = vec3f(1.8,6.,16.)*scale;
     let weights = array(.307,.221,.099,.026);
     var spread = vec3f(signal(xy))*weights[0];
@@ -57,7 +58,7 @@ fn grade(c: vec3f) -> vec3f {
 }
 
 fn far_focus(p: vec2i, size: vec2f) -> vec3f {
-    let sample_color = textureLoad(MarshColor,p,0).rgb;
+    let sample_color = textureLoad({{COLOR_SRC}},p,0).rgb;
     let depth = textureLoad(SceneDepth,p,0);
     let z = NEAR*FAR/(FAR-depth*(FAR-NEAR));
     if z < 20. { return sample_color; }
@@ -75,14 +76,34 @@ fn far_focus(p: vec2i, size: vec2f) -> vec3f {
         let neighbor = textureLoad(SceneDepth,uv,0);
         // Preserve the foreground contour while letting the distant silhouettes soften.
         let w = step((1.-NEAR/20.)*FAR/(FAR-NEAR),neighbor);
-        sum += w*textureLoad(MarshColor,uv,0).rgb;
+        sum += w*textureLoad({{COLOR_SRC}},uv,0).rgb;
         weight += w;
     }
     return sum/weight;
 }
 
+@fragment fn resolve_marsh(@builtin(position) p: vec4f) -> @location(0) vec4f {
+    let size = vec2f(textureDimensions({{COLOR_SRC}}));
+    let xy = 2 * vec2i(p.xy);
+    let taps = array(vec2i(0), vec2i(1,0), vec2i(0,1), vec2i(1));
+    var radiance = vec3f(0);
+    var energy = 0.;
+    var weight = 0.;
+    for (var i = 0u; i < 4u; i++) {
+        let q = xy + taps[i];
+        let sample_color = far_focus(q, size);
+        // Keep ordinary edge coverage close to a box average. Compress the
+        // influence of bright outliers while conserving the emitter signal.
+        let w = 1. / (1. + .24 * dot(sample_color, vec3f(.2126,.7152,.0722)));
+        radiance += w * sample_color;
+        weight += w;
+        energy += textureLoad({{COLOR_SRC}},q,0).a;
+    }
+    return vec4f(radiance / weight, .25 * energy);
+}
+
 @fragment fn display(@builtin(position) p: vec4f) -> @location(0) vec4f {
-    let size = vec2f(textureDimensions(MarshColor));
+    let size = vec2f(textureDimensions({{COLOR_SRC}}));
     let xy = vec2i(p.xy*.5);
     let radius = vec3f(1.8,6.,16.)*(size.x/2048.);
     let weights = array(.307,.221,.099,.026);
@@ -95,7 +116,7 @@ fn far_focus(p: vec2i, size: vec2f) -> vec3f {
             glow(xy+vec2i(0,offset.z)).b+glow(xy-vec2i(0,offset.z)).b);
     }
     let spill = spread.r*vec3f(.155,.091,.032)+spread.g*vec3f(.114,.052,.014)+spread.b*vec3f(.064,.020,.004);
-    let hdr = far_focus(vec2i(p.xy),size)+spill;
+    let hdr = textureLoad({{COLOR_SRC}},vec2i(p.xy),0).rgb+spill;
     let uv = 2.*p.xy/size-1.;
     let vignette = 1.-.125*pow(min(dot(uv,uv)*.66,1.),1.55);
     let display_rgb = grade(hdr*vignette);

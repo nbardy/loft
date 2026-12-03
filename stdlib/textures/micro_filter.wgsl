@@ -15,13 +15,17 @@ fn mc_grain(q: vec2f, scale: f32) -> f32 {
 // differentials and rejected slope variance. Rotation is applied to both
 // Jacobian columns. Holding LOD constant avoids differentiating a quad's LOD.
 fn mc_microrelief(chart: vec2f, point_mm: vec3f, strength: f32, scale: f32) -> vec4f {
+    return mc_microrelief_differentials(chart,strength,scale,dpdx(chart),dpdy(chart),
+        dpdx(point_mm),dpdy(point_mm),vec2f(dpdx(strength),dpdy(strength)));
+}
+
+fn mc_microrelief_differentials(chart: vec2f, strength: f32, scale: f32,
+    chart_dx: vec2f, chart_dy: vec2f, ex: vec3f, ey: vec3f, strength_delta: vec2f) -> vec4f {
     var q = chart;
-    var dx = dpdx(q);
-    var dy = dpdy(q);
+    var dx = chart_dx;
+    var dy = chart_dy;
     var amplitude = strength;
-    var envelope_grad = vec2f(dpdx(strength),dpdy(strength));
-    let ex = dpdx(point_mm);
-    let ey = dpdy(point_mm);
+    var envelope_grad = strength_delta;
     let area = cross(ex,ey);
     // Trace of J J^T in the surface metric. A unit-amplitude signed
     // quintic value field has expected variance 3620/4851 on each slope axis.
@@ -53,10 +57,13 @@ fn mc_fold_roughness(base_rough: f32, extra_var: f32) -> f32 {
 // Both differentials are height changes per screen pixel, in the units of p.
 // Obtain dh_coarse at symmetric half-pixel offsets, with the footprint fixed.
 fn mc_reconstruct_normal(p: vec3f, n: vec3f, dh_coarse: vec2f, d_micro: vec2f) -> vec3f {
-    let rx = cross(dpdy(p),n);
-    let ry = cross(n,dpdx(p));
-    let det = dot(dpdx(p),rx);
-    let derivative = dh_coarse+d_micro;
+    return mc_normal_from_differentials(n,dpdx(p),dpdy(p),dh_coarse+d_micro);
+}
+
+fn mc_normal_from_differentials(n: vec3f, dx: vec3f, dy: vec3f, derivative: vec2f) -> vec3f {
+    let rx = cross(dy,n);
+    let ry = cross(n,dx);
+    let det = dot(dx,rx);
     let slope = (rx*derivative.x+ry*derivative.y)*sign(det)/max(abs(det),1e-16);
     return normalize(n-slope);
 }
