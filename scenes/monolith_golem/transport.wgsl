@@ -1,5 +1,7 @@
 {{STONE_PBR}}
 {{GLASS}}
+{{CORE}}
+{{OBSIDIAN}}
 {{RIG}}
 {{RAY_BOUNDS}}
 
@@ -209,9 +211,11 @@ fn fire_seams(p: vec3f, n: vec3f, id: u32) -> f32 {
          *(1.-smoothstep(.005,.029,seam))*smoothstep(-.12,.28,n.y);
 }
 
-fn material(hit: SurfaceHit, fp: f32, variant: u32, primary: bool) -> StoneSurface {
+fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bool) -> StoneSurface {
   let p = hit.p;
   let n = hit.n;
+  let footprint = continuum_fp_from_cone(cone_w,n,view);
+  let fp = sqrt(footprint.width_m*footprint.min_axis_m);
   if hit.id == LEFT_EYE || hit.id == RIGHT_EYE {
     let emit = 1.9*{{EYE_EMISSION}}(p-{{EMBER_CENTER}}(hit.id-LEFT_EYE));
     return StoneSurface(vec3f(0),n,1.,0.,0.,0.,0.,emit,1.);
@@ -226,6 +230,10 @@ fn material(hit: SurfaceHit, fp: f32, variant: u32, primary: bool) -> StoneSurfa
     let base = mix(mortar,select(ground,slab,hit.id==DAIS),smoothstep(.001,.031,cuts));
     let norm = normalize(n+.022*vec3f(sin(53.*p.x+sin(12.*p.z)),0,sin(42.*p.z+sin(14.*p.x))));
     return StoneSurface(base,norm,.83,0.,.38,0.,0.,vec3f(0),1.);
+  }
+  if round({{PRESET}}()) == 6. {
+    let g = continuum_obsidian(p,n,footprint,{{CONTROLS}}());
+    return StoneSurface(g.albedo,g.normal,g.roughness,0.,OBSIDIAN_F0/.08,0.,0.,vec3f(0),1.);
   }
   let fire = select(0.,fire_seams(p,n,hit.id),variant==4u);
   let site = StoneSite(p,n,fp,.6,hit.cavity,hit.wear,0.,0.,fire);
@@ -319,6 +327,8 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
   var hit = first;
   var stone = surface;
   var wo = v;
+  var cone_w = fp;
+  var spread = fp/max(distance(first.p,frame.eye.xyz),1e-5);
   var energy = vec3f(1);
   var result = vec3f(0);
   var hits = 0u;
@@ -332,7 +342,7 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
     result += energy*stone.emission;
     if vertex+1u == PATH_VERTICES || hit.id == LEFT_EYE || hit.id == RIGHT_EYE { break; }
     if op_luma(energy*stone.albedo) > .00018 {
-      result += energy*direct_studio(hit,stone,wo,light_xi,fp,vertex==0u);
+      result += energy*direct_studio(hit,stone,wo,light_xi,cone_w,vertex==0u);
     }
     let sample = sample_bsdf(hit,stone,wo,xi);
     energy *= sample.weight;
@@ -349,7 +359,11 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
     hits += 1u << (6u*vertex);
     hit = world_surface(o,sample.d,next);
     wo = -sample.d;
-    stone = material(hit,bl_footprint_width(fp,next.t,.021),variant,false);
+    // Propagate the perpendicular cone before projecting it onto the next face.
+    let width = select(1.,stone.roughness,sample.specular);
+    cone_w = continuum_advance_cone(cone_w,next.t,spread,width);
+    spread += 2.*width*width;
+    stone = material(hit,cone_w,wo,variant,false);
     found_emit = found_emit || any(stone.emission > vec3f(1e-4));
     found_reflection = found_reflection || (sample.specular && hit.id != DAIS && hit.id != FLOOR);
   }
@@ -411,8 +425,8 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
       color += studio_backdrop(d)*f32(count/4u);
       continue;
     }
-    let fp = stone_footprint(first.p,first.n,-d);
-    let surface = material(first,fp,variant,true);
+    let fp = 2.*distance(frame.eye.xyz,first.p)/(f32(frame.size.y)*abs(frame.view_proj[1][1]));
+    let surface = material(first,fp,-d,variant,true);
     for (var i=tap; i<count; i+=4u) {
       let path = integrate(first,surface,-d,fp,i,count,key,variant);
       color += mix(path.light,studio_backdrop(d),backdrop);

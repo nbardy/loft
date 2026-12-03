@@ -5,10 +5,12 @@ use stdlib::materials::bsdf::{emit_lobe}
 use stdlib::materials::pbr_pack::{pbr_pack_tables}
 use stdlib::field::field::{vol_build_live, vol_cast_shadow}
 
+use stdlib::materials::continuum_obsidian::{bake_continuum_obsidian,obsidian_controls}
+
 param brow_proj: f = 0.015 in -0.05..0.10
 param jaw_drop: f = 0.0 in -0.06..0.12
-# 0 basalt, 1 granite, 2 sandstone, 3 bronze, 4 jade, 5 obsidian.
-param material_preset: f = 5.0 in 0.0..5.0
+# 0 basalt, 1 granite, 2 sandstone, 3 bronze, 4 jade, 5 legacy obsidian, 6 Continuum Obsidian.
+param material_preset: f = 5.0 in 0.0..6.0
 fn selected_material() -> f = material_preset
 param obsidian_variant: f = 0.0 in 0.0..4.0
 param samples_per_pixel: f = 16.0 in 4.0..32.0
@@ -307,6 +309,7 @@ schedule Main {
   orbit(at: [0,1.35,0.10]@World, radius: 8.75m, height: 1.16m, period: 8s, fov: 32deg)
   # 256² through 1² mip chain plus nine 256-entry inverse-histogram LUTs.
   pbr_pack_tables(89685)
+  bake_continuum_obsidian()
   vol_build_live(head_field,-0.76,1.39,0.12,0.66,2.84,1.43,0.14,2.1,1,128)
   cull_indirect(Basalt,Ember,Dais)
   render_bundle(Vis64) {
@@ -349,7 +352,7 @@ schedule Main {
     dispatch("ray_grid.wgsl","bake_ray_grid",v3(10,8,8),preset: selected_material,
       ray_bounds: "ray_bounds.wgsl",ray_storage: "ray_storage.wgsl",combine: block_combine,dais: ray_dais,eye: ray_eye)
   }
-  pass obsidian_transport reads [FrameUniform,StoneHdr,Vis64,VolField,RayGrid,RayBlocks,PbrPackHeaderTable,PbrPackTexels] writes [TransportHdr] {
+  pass obsidian_transport reads [FrameUniform,StoneHdr,Vis64,VolField,RayGrid,RayBlocks,PbrPackHeaderTable,PbrPackTexels,ContinuumBank] writes [TransportHdr] {
     draw("transport.wgsl","vs_transport","fs_transport",vertices: 3,cull: none,
       ray_bounds: "ray_bounds.wgsl",ray_storage: "ray_storage.wgsl",combine: block_combine,dais: ray_dais,eye: ray_eye,
       ember_center: ember_center,eye_emission: eye_emission,cuts: dais_cuts,
@@ -358,6 +361,7 @@ schedule Main {
       lattice_src: "../../stdlib/noise/value3.wgsl",micro_surface: "../../stdlib/materials/micro_surface.wgsl",
       openpbr: "../../stdlib/materials/openpbr.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",
       bands: "../../stdlib/textures/bandlimit_lod.wgsl",rig: "studio_lights.wgsl",
+      core: "../../stdlib/materials/continuum.wgsl",obsidian: "../../stdlib/materials/continuum_obsidian.wgsl",controls: obsidian_controls,
       preset: selected_material,variant: glass_variant,samples: glass_samples,
       aov_mode: if aov != beauty { 1 } else { 0 })
   }
