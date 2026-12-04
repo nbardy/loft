@@ -4,6 +4,7 @@
 # ///
 """Capture the fixed-tick Monolith performance and audit the exact GPU pose words."""
 import argparse
+from contextlib import ExitStack
 from hashlib import sha256
 import json
 from math import cos, degrees, sin
@@ -192,19 +193,32 @@ def main():
     out=args.archive.resolve()/"renders"
     work=ROOT/".scratch"/"director"
     out.mkdir(parents=True,exist_ok=True)
-    work.mkdir(parents=True,exist_ok=True)
     signals=json.loads(args.signals.read_text())
     assert signals["source_sha256"]==sha256(args.wav.read_bytes()).hexdigest()
+    revision=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
+    if not args.review:
+        # Reuse only completed frames from the same committed graph, waveform and table.
+        if subprocess.check_output(["git","diff","HEAD","--name-only"],cwd=ROOT).strip():
+            raise RuntimeError("Commit the scored scene before using the delivery frame cache")
+        digest=sha256(args.signals.read_bytes()).hexdigest()
+        work=work/f"{revision[:12]}-{digest[:12]}"
+    work.mkdir(parents=True,exist_ok=True)
     packet=signals["rates"]["24"]
     rows=np.asarray(packet["rows"])
     assert rows.shape==(COUNT,4) and np.isfinite(rows).all()
     timings=[]
     gpu=("--gpu-burst","--gpu-util",str(args.gpu_util),"--cpu","10","--max-minutes","5","Monolith director capture")
-    with studio(ROOT/"target/lab/loft-tools",work,60,scene=SHOT,gpu=gpu) as post:
+    with ExitStack() as batch:
+        def start_batch():
+            return batch.enter_context(studio(ROOT/"target/lab/loft-tools",work,60,scene=SHOT,gpu=gpu))
+        post=start_batch()
+        admitted_at=monotonic()
         def capture(n,filename,size=SIZE,settings=None,readback=False):
             start=monotonic()
-            result=post("render",{"t":n/FPS,"size":size,"out":filename,"set":settings or {},
+            staged="capture.next.png"
+            result=post("render",{"t":n/FPS,"size":size,"out":staged,"set":settings or {},
                 "live":{"audit_hdr":0,"joint_readback":float(readback)}})
+            (work/staged).replace(work/filename)
             duration=result["metrics"].get("gpu_ms")
             if duration is not None:
                 timings.append(duration)
@@ -226,13 +240,21 @@ def main():
         camera_bounds={}
         for i,n in enumerate(STORY if args.review else range(COUNT)):
             # set overrides compile native camera matrices. Evict old views before filling GPU memory.
+            if monotonic()-admitted_at>215:
+                batch.close()
+                post=start_batch()
+                admitted_at=monotonic()
+                post("table",packet)
             if i%6==0:
                 post("reload")
                 post("table",packet)
-            capture(n,f"f{n:03}.png",settings=camera_frames[n])
+            filename=f"f{n:03}.png"
+            if args.review or not (work/filename).exists():
+                capture(n,filename,settings=camera_frames[n])
             if not args.review and n in STORY:
                 mask_path=f"mask{n:03}.png"
-                capture(n,mask_path,settings=camera_frames[n],readback=2)
+                if not (work/mask_path).exists():
+                    capture(n,mask_path,settings=camera_frames[n],readback=2)
                 mask=np.asarray(image(work/mask_path))[:,:,0]>127
                 y,x=np.nonzero(mask)
                 camera_bounds[str(n)]={"bounds_px_inclusive":[int(x.min()),int(y.min()),int(x.max()),int(y.max())],
@@ -268,7 +290,7 @@ def main():
            (("cinematic_director_cut_fast_h264",COUNT),("gorilla_arm_vault_run_h264",58))}
     dump(out/"ik_camera_audit.json",audit)
     dump(out.parent/"metrics.json",{"scene":str(SHOT.relative_to(ROOT)),"size":SIZE,"clips":clips,
-        "revision":subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
+        "revision":revision,
         "adapter":json.loads(subprocess.check_output(["system_profiler","SPDisplaysDataType","-json"]))["SPDisplaysDataType"][0]["_name"],
         "shared_gpu_util_percent":args.gpu_util,"exclusive_benchmark":False,"kinematics":measured,
         "snaps":audit["ik_snap_count"],"vaults":audit["forelimb_vaults"],"lateral_hip_excursion_m":audit["run_lateral_hip_excursion_m"],
