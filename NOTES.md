@@ -47,7 +47,7 @@ Rendered source `502c8cb5`. Both AV1 movies decode at 768×512 and 24 fps. The m
 | Measurement | Final |
 | --- | ---: |
 | Simulation samples, inclusive of the 8 s endpoint | 769 at 96 Hz |
-| Largest delivered link turn | 19.0973° per frame (19.0986° bound) |
+| Largest delivered link turn | 19.0972° per frame (19.0986° bound) |
 | Pole-crossing and target-teleport stress peak | 4.774643° per tick (4.774648° bound) |
 | Largest planted wrist or ankle drift | 0.000580 mm |
 | Largest rigid link length error | 0.000175 mm |
@@ -62,3 +62,7 @@ The angular guarantee follows from the radius of the update ball around each old
 The head leads the planted pivot, resolves into an open-mouth recoil and then tucks into the shrug. The hands cross the chest on three alternating beats, return outside the face and open to different heights. The rear foot is partly occluded by the large thigh in the lateral walk. The brow is easier to read in the native clip than on the reduced plate. The close strike instrument reports signed chest-field values at interior finger witnesses. Every scored impact contains an actual overlap and the deepest sampled value stays within 7.0 mm.
 
 Reproduce with `uv run --script scenes/monolith_golem/render_motion.py ARCHIVE`. Add `--review` for the 12-pose draft and its audit. The capture uses the prebuilt binaries and a cooperative GPU reservation. The five changed Loft files passed `./target/lab/loft check`, the skill validator passed, and the rollout diff under `crates/` is empty.
+
+## 2026-12-04 07:37 UTC · Repository preflight
+
+The repository-wide static command passed shell syntax, dependency boundaries, core vocabulary, host GPU pins and corpus provenance (295 Phase 5 identities). Its two-worker grammar scan of the full checkout reached the 35-minute cooperative slot limit, exit 75, before producing a verdict. A separate token count found 1,400 tokens in the author card against its strict under-1,400 budget. The card is byte-identical to the rollout base. The five requested per-source Loft checks and the delivered motion audit completed successfully.
