@@ -53,7 +53,7 @@ def capture_plan(preview):
     if preview:
         sizes = {HERO_SIZE: "510x568", DETAIL_SIZE: "560x560"}
         shots = {name: (sizes.get(size, size), overrides | {
-            "samples": min(12, overrides.get("samples", 1)),
+            "samples": min(4, overrides.get("samples", 1)),
         }) for name, (size, overrides) in shots.items()}
     plan = {}
     for name, (size, overridden) in shots.items():
@@ -70,19 +70,29 @@ def render_frame(post, work, name, size, live):
     tile_edge = 64 if live["samples"] > 1 else 112
     tile_size = f"{tile_edge}x{tile_edge}"
     image = Image.new("RGB", (width, height))
+    folder = work / "tiles" / name
+    folder.mkdir(parents=True, exist_ok=True)
     tiles = []
     for y in range(0, height, tile_edge):
         for x in range(0, width, tile_edge):
             tile = dict(tile_x=x, tile_y=y, image_w=width, image_h=height)
-            try:
-                frame = render(post, "_tile", tile_size, live | tile)
-            except RuntimeError as error:
-                raise RuntimeError(f"{name}: tile at ({x}, {y}) of {size}: {error}") from error
+            stem = folder / f"{x}-{y}"
+            pixels_path = stem.with_suffix(".png")
+            metadata_path = stem.with_suffix(".json")
+            if pixels_path.is_file() and metadata_path.is_file():
+                frame = json.loads(metadata_path.read_text())
+            else:
+                try:
+                    frame = render(post, "_tile", tile_size, live | tile)
+                except RuntimeError as error:
+                    raise RuntimeError(f"{name}: tile at ({x}, {y}) of {size}: {error}") from error
+                (work / "_tile.png").replace(pixels_path)
+                metadata_path.write_text(json.dumps(frame))
             tiles.append(frame)
             # Keep the same GPU pipeline for edge tiles. Drop padding on
             # the CPU; the shader returns before tracing beyond the film.
             box = (0, 0, min(tile_edge, width - x), min(tile_edge, height - y))
-            with Image.open(work / "_tile.png") as pixels:
+            with Image.open(pixels_path) as pixels:
                 image.paste(pixels.crop(box).convert("RGB"), (x, y))
     image.save(work / f"{name}.png")
     return {"size": size, "live": live, "tiles": tiles}
@@ -110,6 +120,7 @@ def capture(work, shots):
         "allocation_pct": int(os.environ["AGENT_BUILD_GPU_PCT"]),
         "contention": subprocess.check_output(["agent-build", "--status"], text=True),
     })
+    manifest.write_text(json.dumps(metadata, indent=2) + "\n")
     with server(SCENE, work) as post:
         for name, (size, overrides) in todo.items():
             print(name, flush=True)

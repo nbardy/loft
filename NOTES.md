@@ -71,3 +71,11 @@
 **Hypothesis / direction.** Limit transported draws to 64 × 64. Relative to 112 × 112 this is at most 32.7% of the work per submission at unchanged 12 spp and preserves the parent ray grid. Keep the larger tile for single-ray data and seam probes. Add the parent origin to any failed tile report so a residual issue can be tied to the exact part of the sculpt.
 
 **Alternatives considered.** The 112 px tile is sufficient for base clay but the root entails slow grazing and repeated bounce/shadow tests. A smaller native draw retains the same depth, shadow and Monte Carlo estimator and can use the existing five-minute booking.
+
+## $(date -Iseconds) · Checkpoint the native tile grid
+
+**Observed result after rendering.** At 64 px, Metal completed the matched base beauty. It rejected the base HDR audit at parent origin (320, 384), even though the previous larger base audit completed. That narrows the remaining problem to native tile execution or readback as well as carved geometry cost. The rejected tile returned a stale end timestamp and provided no valid pixels.
+
+**Hypothesis / direction.** Use four transported paths per preview pixel, one at each rotated grid offset, and keep the full three-vertex transport and all single-ray data channels. Save the completed tiles before moving to the next native submission. Per-draw transport work decreases by another factor of three. If Metal still rejects a tile, relaunch with the next pending tile from the exact matching film, seed and revision.
+
+**Alternatives considered.** Filling a failed tile from its neighbours or zeroing an audit tile would invalidate the study. The preview can trade noise for a shorter native command while the 32-spp capture remains available through the normal entry point.
