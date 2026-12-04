@@ -22,8 +22,8 @@ pub param lava_progress: f = 0.0 in 0.0..1.0
 fn lava_fill() -> f = lava_progress
 param audit_hdr: f = 0.0 in 0.0..1.0
 fn hdr_audit() -> f = audit_hdr
-# Raw transport channels: primary seam, primary eye, reflected lava.
-param audit_lava: f = 0.0 in 0.0..1.0
+# Raw transport channels: primary seam, primary eye, reflected lava (2: seams only).
+param audit_lava: f = 0.0 in 0.0..2.0
 fn lava_audit() -> f = audit_lava
 
 target StoneHdr: rgba16f view

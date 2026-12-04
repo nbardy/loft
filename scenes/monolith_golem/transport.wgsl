@@ -233,9 +233,10 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
   let footprint = continuum_fp_from_cone(cone_w,n,view);
   let fp = sqrt(footprint.width_m*footprint.min_axis_m);
   if hit.id == LEFT_EYE || hit.id == RIGHT_EYE {
-    let q = p-{{EMBER_CENTER}}(hit.id-LEFT_EYE);
+    let side = hit.id-LEFT_EYE;
+    let q = p-{{EMBER_CENTER}}(side);
     var emit = 1.9*{{EYE_EMISSION}}(q);
-    if round({{PRESET}}())==6. { emit = molten_eye(q,fp,{{LAVA_FILL}}()); }
+    if round({{PRESET}}())==6. { emit = molten_eye(q,fp,{{LAVA_FILL}}(),side); }
     return StoneSurface(vec3f(0),n,1.,0.,0.,0.,0.,emit,1.);
   }
   if hit.id == FLOOR || hit.id == DAIS {
@@ -355,7 +356,8 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
   var hits = 0u;
   var found_emit = false;
   var found_reflection = false;
-  let audit = {{LAVA_AUDIT}}()>.5;
+  let audit_mode = {{LAVA_AUDIT}}();
+  let audit = audit_mode>.5;
   var specular_head_path = false;
   var lava = vec3f(0);
   for (var vertex = 0u; vertex < PATH_VERTICES; vertex++) {
@@ -370,7 +372,7 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
       if vertex==0u {
         if hit.id==HEAD { lava.r = contribution; }
         if hit.id==LEFT_EYE || hit.id==RIGHT_EYE { lava.g = contribution; }
-      } else if specular_head_path {
+      } else if specular_head_path && (audit_mode<1.5 || hit.id==HEAD) {
         lava.b += contribution;
       }
     }

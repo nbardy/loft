@@ -40,6 +40,7 @@ def capture_graph(out, size, samples, preview):
     if not preview:
         # An orbit later gives the same camera with a different convection phase.
         render("eye_rephase", PROGRESS[0], lava=1, time=QUARTER + 8)
+        render("seam_reflection", PROGRESS[-1], lava=2)
 
     graph = out / "capture.json"
     graph.write_text(json.dumps({"scene": str(SCENE / "main.loft"),
@@ -61,7 +62,7 @@ def write_sheet(panels, path):
                               header + height + footer), (15, 18, 22))
     draw = ImageDraw.Draw(sheet)
     draw.text((gap + 8, 11), "MOLTEN EYES", font=ImageFont.load_default(size=26), fill="#f6ebda")
-    draw.text((gap + 9, 41), "MONOLITH GOLEM   /   2.5× FACE STUDY", font=ImageFont.load_default(size=13),
+    draw.text((gap + 9, 41), "MONOLITH GOLEM   /   2.5x FACE STUDY", font=ImageFont.load_default(size=13),
               fill="#aab1b8")
     for i, panel in enumerate(panels):
         x = gap + i * (width + gap)
@@ -97,22 +98,25 @@ def main():
     raw = out / "evidence"
     raw.mkdir(parents=True, exist_ok=True)
     # Render the canonical crop at its actual pixel density.
-    size, samples = (500, 12) if args.preview else (1000, 32)
+    size, samples = (500, 12) if args.preview else (1250, 32)
     report = capture_graph(raw, size, samples, args.preview)
     panels = [crop(image(raw / f"beauty_{i}.png")) for i in range(len(PROGRESS))]
     aovs = [crop(image(raw / f"transport_{i}.png")) for i in range(len(PROGRESS))]
     write_sheet(panels, out / "lava_seam_growth_5step.webp")
     frames = []
+    capture_times = {step["id"]: step["metrics"]["gpu_ms"] for step in report["steps"]}
     for i, progress in enumerate(PROGRESS):
         frames.append({
             "lava_progress": progress,
             "nonfinite_hdr_pixels": None if args.preview else invalid_pixels(image(raw / f"hdr_{i}.png")),
+            "beauty_gpu_ms": capture_times[f"beauty_{i}"],
             **measure(aovs[i]),
         })
     metrics = {
         "mode": "multi_bounce_hdr", "camera_time_s": QUARTER, "crop_uv": CROP, "zoom": 2.5,
         "native_size": [size, size], "tile_size": list(panels[0].size),
         "samples_per_pixel": samples, "max_continuation_bounces": 2,
+        "gpu_p95_ms": max(frame["beauty_gpu_ms"] for frame in frames),
         "frames": frames, "capture_report": "evidence/report.json",
         "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
     }
@@ -123,12 +127,17 @@ def main():
             "changed_eye_pixels": sum(g > 2 and abs(g - other_g) > 2 for (_, g, _), (_, other_g, _)
                                       in zip(aovs[0].getdata(), later.getdata())),
         }
+        reflected_seams = crop(image(raw / "seam_reflection.png"))
+        metrics["reflected_seam_pixels_on_nonemitting_head_at_peak"] = measure(reflected_seams)[
+            "reflected_lava_pixels_on_nonemitting_head"
+        ]
         metrics["nonfinite_hdr_pixels"] = sum(frame["nonfinite_hdr_pixels"] for frame in frames)
 
     (out / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
     print(json.dumps(metrics, indent=2), flush=True)
     if report.get("gate_failed") or (not args.preview and (
         metrics["nonfinite_hdr_pixels"]
+        or not metrics["reflected_seam_pixels_on_nonemitting_head_at_peak"]
         or not metrics["eye_convection_after_one_camera_orbit"]["changed_eye_pixels"]
         or frames[0]["primary_seam_pixels"]
         or frames[-1]["primary_seam_pixels"] <= frames[1]["primary_seam_pixels"]

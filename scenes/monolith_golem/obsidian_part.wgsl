@@ -76,7 +76,7 @@ fn heat_fracture(p: vec3f,n: vec3f,fp: MaterialFootprint,crack: OrbitalFracture,
   let near_eye = exp(-4.5*crack.arrival_m);
   let aged = 1.-smoothstep(.039,.26,behind);
   let pulse = grain3(p*43.+vec3f(.11,-.69,.23)*frame.eye.w);
-  let heat = (460.+165.*near_eye+70.*pulse)*cross_core*(.66+.34*max(near_eye,aged));
+  let heat = (445.+165.*near_eye+70.*pulse)*cross_core*(.61+.39*max(near_eye,aged));
   return .67*filled*aperture*molten_radiance(1140.+heat);
 }
 

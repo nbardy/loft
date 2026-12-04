@@ -7,16 +7,18 @@ fn molten_radiance(kelvin: f32) -> vec3f {
          (exp(c2_nm_k/(lambda_nm*kelvin))-1.);
 }
 
-fn molten_eye(p: vec3f, width: f32, progress: f32) -> vec3f {
-  let time = frame.eye.w;
+fn molten_eye(p: vec3f, width: f32, progress: f32, side: u32) -> vec3f {
+  let time = frame.eye.w+1.73*f32(side);
   let q = p*vec3f(22.,31.,17.);
   // Advect a slow curl and the smaller crust rafts at different rates.
   let drift = vec3f(.49,-.74,.32)*time;
   let roll = grain3(q+drift);
   let folded = q+vec3f(1.7*roll,.58*roll,-1.30*roll);
   let rafts = mix(.5,grain3(2.51*folded+.34*drift),1.-smoothstep(.007,.022,width));
-  let open = smoothstep(.27,.74,.62*roll+.38*rafts);
+  let open = smoothstep(.27,.68,.62*roll+.38*rafts);
   let rim = 1.-smoothstep(.46,1.04,length(p.xy/vec2f(.107,.054)));
-  let hot = (1210.+(480.+105.*progress)*open)*(.91+.09*rim)+85.*rim;
+  // Thin cresting liquid reaches the yellow-white end of the display while
+  // the larger, cooler rafts keep texture in the pools below the lids.
+  let hot = (1210.+(575.+70.*progress)*open)*(.91+.09*rim)+85.*rim;
   return 1.16*molten_radiance(hot);
 }
