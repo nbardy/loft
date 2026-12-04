@@ -73,3 +73,5 @@ uv run --script scenes/monolith_golem/render_motion.py "$ARCHIVE" \
   --wav "$ARCHIVE/inputs/roar_master_v3.wav" \
   --signals "$ARCHIVE/inputs/audio_signals.json" --gpu-util 45
 ```
+
+The repository-wide static checks passed the dependency, host-pin and corpus checks. The grammar stage was resumed after its initial slot expired. Both recognizers produced the expected file results, then the author-card size check failed at 1,400 tokens against a strict below-1,400 limit. AGENT_CARD.md has the identical Git blob on the base revision and the delivery revision (802163f8).
