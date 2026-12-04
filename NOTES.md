@@ -55,3 +55,34 @@ The two historical beauty columns reuse original lossless sources and their HDR 
 **Hypothesis.** The supplementary 10 m view has a black triangular corner. At this size the old .85 m orthographic ray origin lies behind the oblique slab for part of the frame. Translate the camera origins outward along their own rays by enough to cover the z excursion of the film plane. Predict identical output for every compact specimen and window up to 1.8 m, continuous basalt in the 10 m corner, and zero invalid HDR pixels.
 
 **Alternatives considered.** Cropping the corner would change the stated 10 m field. Filling it in post would hide an incorrect ray intersection. Preserve the exact orthographic camera lines and correct their entry parameter.
+
+**Observed after recapture.** The 10 m panel now has continuous basalt to the lower-right edge. The block still shows a pinched, reflective floor running through a chipped outer bank into a broad right-hand basin. The corresponding depth, normal and self-shadow images all terminate at the same two outline notches. Both final q95 WebPs were opened and visually inspected.
+
+## Final measurements
+
+| Measurement | Result |
+|---|---:|
+| Invalid linear HDR pixels in 30 selected beauty and diagnostic images | 0 / 17,236,000 |
+| Maximum visible host-field recession, block / Monolith | 20.37 / 79.75 mm |
+| Block pixels deeper than 10 mm | 2,167 |
+| Block silhouette area removed, coverage-weighted | 679.82 px |
+| Light-facing cavity area shadowed by the same block | 3,263.92 px |
+| Quenched / hackly / breccia block area, coverage-weighted | 5,033 / 1,675 / 3,274 px |
+| Depth discrepancy against 16-sample reference over 8,417 edge pixels, mean / p95 / max | 0.047 / 0.105 / 3.347 mm |
+| Minimum flat triplanar normal dot / donor wrap error on Apple M4 Metal | 0.99999994 / 0 |
+
+The remaining error is concentrated at partially covered rims. The measurement supports removal of the old shading-only cliff and quantifies finite-pixel coverage error. The full hero has less uninterrupted forehead gloss than v1.2, with mirror returns concentrated inside the brow and shoulder cuts. The farthest slab exposes one seeded event within a large expanse of matrix. The 6 mm camera sits inside a dark glass facet.
+
+The warmed CLI checked all four changed Loft files and both shared bark/granite consumers. Both grammar recognizers accepted all four changed files. The repository grammar command separately failed its unchanged 1,400-token author card against a strictly-under-1,400 limit. The repository-wide static check expired after waiting 25 minutes for the heavy slot. No Cargo build was run. The diff against 93ae391b is empty under crates/. All GPU captures used a shared allocation. The archived timings are acquisition records, unsuitable for throughput comparisons.
+
+## Reproduction
+
+From the worktree root, set ARCH to this rollout archive. The original controls and their linear HDR masks are under evidence/controls. The selected hero source is f16a3a09 and the studio source is d778d339. The final source archive includes both changes.
+
+```sh
+agent-build --gpu-burst --gpu-util 50 --max-minutes 5 "Capture the 32-path portrait" uv run --script scenes/continuum_obsidian_sheet/capture_volume.py hero "$ARCH/evidence/final"
+agent-build --gpu-burst --gpu-util 50 --max-minutes 5 "Capture the specimen and audit views" uv run --script scenes/continuum_obsidian_sheet/capture_volume.py studio "$ARCH/evidence/final"
+uv run --script scenes/continuum_obsidian_sheet/compose_volume.py "$ARCH/evidence/controls" "$ARCH" /Users/nicholasbardy/git/loft/out/pairwise_continuum_2026_12_04/renders/ref_obsidian_real_photo.webp
+```
+
+For interactive use, set variant=2 and carve_volume=1 in the Monolith or specimen scene. The original single-frame route remains available. For the native 1,400² comparison, capture_volume.py uses capture_carved.loft and applies the original film to the mean of 32 linear path samples.

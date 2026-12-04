@@ -41,7 +41,7 @@ def depth_convergence(native, high):
     spread = ImageChops.subtract(gray.filter(ImageFilter.MaxFilter(3)),gray.filter(ImageFilter.MinFilter(3)))
     table = [96*linear(i) for i in range(256)]
     finer = high.getchannel(0).point(table,mode="F").resize(gray.size,Image.Resampling.BOX)
-    errors = sorted(abs(table[b]-h) for b,h,e in zip(gray.tobytes(),finer.getdata(),spread.tobytes())
+    errors = sorted(abs(table[b]-h) for b,h,e in zip(gray.tobytes(),memoryview(finer.tobytes()).cast("f"),spread.tobytes())
                     if e>=8)
     return {"edge_pixels":len(errors),"mean_absolute_mm":sum(errors)/len(errors),
             "p95_absolute_mm":errors[int(.95*len(errors))],
@@ -175,6 +175,16 @@ def compose(controls, archive, photo):
                 hdr_masks=masks,nonfinite_hdr_pixels=nonfinite,audited_hdr_pixels=sum(m["pixels"] for m in masks),
                 geometry=evidence,removal_lipschitz=2.90,source_sha256=source,
                 files={p.name:{"size":rgb(p).size,"sha256":digest(p)} for p in (sheet,details)})
+    moments = (archive/"evidence/moments.log").read_text().splitlines()
+    if moments[-1]!="PASS":
+        raise ValueError("The native Continuum moment gate did not pass")
+    flat = next(json.loads(line) for line in moments if line.startswith('{"frame": 1,'))
+    report["native_moment_gate"] = {"adapter":next(line for line in moments if line.startswith("Adapter ")),
+                                  "flat_min_normal_dot":min(flat["projection_dots"]),
+                                  "max_donor_wrap_error":flat["max_wrap_error"]}
+    witness = archive/"evidence/portrait_witness.json"
+    if witness.exists():
+        report["direct_portrait_comparison"] = json.loads(witness.read_text())
     (out/"metrics.json").write_text(json.dumps(report,indent=2)+"\n")
     return evidence
 
