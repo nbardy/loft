@@ -15,7 +15,7 @@
     let channel = u32({{CAMERA}}().w);
     var rgb = hdr.rgb;
     if channel==0u {
-        rgb *= .84;
+        rgb *= .64;
         rgb = saturate(rgb*(2.51*rgb+.03)/(rgb*(2.43*rgb+.59)+.14));
     }
     // The material targets linear RGB. PNG is a display-space artifact.

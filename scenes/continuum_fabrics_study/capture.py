@@ -79,13 +79,13 @@ def shot_specs(index, preview):
         yield "scale-6", "360x240", dict(specimen=0, window_mm=6, samples=12)
         yield "scale-24", "360x240", dict(specimen=0, window_mm=24, samples=12)
         return
-    yield "film", "900x630", dict(specimen=1, rig=0)
-    yield "rake", "720x504", dict(specimen=1, rig=1)
-    yield "solo", "640x480", dict(specimen=2, rig=int(index==3))
+    yield "film", "900x630", dict(specimen=1, rig=0, samples=64)
+    yield "rake", "720x504", dict(specimen=1, rig=1, samples=64)
+    yield "solo", "640x480", dict(specimen=2, rig=int(index==3), samples=72)
     for width in WINDOWS:
-        yield f"scale-{width}", "360x240", dict(specimen=0, window_mm=width, samples=24)
+        yield f"scale-{width}", "360x240", dict(specimen=0, window_mm=width, samples=32)
     for seed in (2, 3):
-        yield f"seed-{seed}", "360x240", dict(specimen=0, window_mm=480, seed=seed, samples=24)
+        yield f"seed-{seed}", "360x240", dict(specimen=0, window_mm=480, seed=seed, samples=32)
     for channel in (1,2,3):
         yield f"aov-{channel}", "384x268", dict(specimen=1, channel=channel)
     yield "seam", "96x64", dict(channel=4)
@@ -101,7 +101,8 @@ def shot(post, work, name, size, live):
 
     started = time.monotonic()
     image = name + ".png"
-    m = render(image, live)
+    # Serve retains live values at a fixed resolution across render requests.
+    m = render(image, dict(live, audit_hdr=0))
     render("audit.png", dict(live, audit_hdr=1))
     width, height = map(int,size.split("x"))
     with Image.open(work/"audit.png") as check:
@@ -152,6 +153,47 @@ def capture(out, indices, preview):
                 metadata.write_text(json.dumps(dict(frames=frames,**allocation),indent=2)+"\n")
 
 
+def verify(out):
+    work = out/"verification"
+    work.mkdir(parents=True,exist_ok=True)
+    profile_path = work/"profile.json"
+    subprocess.run([LOFT,"profile",SCENE,"--size","80x60","--warmup","0","--frames","3","--json",
+                    profile_path],cwd=ROOT,check=True)
+    profile = json.loads(profile_path.read_text())
+    count = profile["passes"].index("continuum_publish")+1
+    result = dict(adapter=profile["adapter"],contended=profile["contended"],
+                  allocation_percent=int(os.environ["AGENT_BUILD_GPU_PCT"]),
+                  frame_count=3, resolution="80x60",
+                  bake_ms=[sum(times[:count]) for times in profile["gpu_pass_ms"]],
+                  frame_p95_ms=sorted(profile["gpu_frame_ms"])[-1])
+    with server(work) as post:
+        states = []
+        for index,(seed,wear,recipe,expected) in enumerate((
+            (1,.20,0,(1,1,1)), (1,.80,0,(1,1,1)),
+            (2,.80,0,(2,2,1)), (2,.80,1,(3,2,1)),
+        )):
+            name = f"state-{index}.png"
+            post("render",dict(out=name,size="64x32",t=1.25,
+                 live=dict(fabric=recipe,seed=seed,wear=wear,channel=5,audit_hdr=0)))
+            with Image.open(work/name) as image:
+                actual = image.convert("RGB").getpixel((32,16))
+            if actual!=expected:
+                raise ValueError(f"Expected generation/seed/ready {expected}, observed {actual}")
+            states.append(dict(seed=seed,wear=wear,fabric=recipe,generation_seed_ready=actual))
+
+        response = []
+        for wear in (.20,.80):
+            name = f"live-wear-{wear}.png"
+            post("render",dict(out=name,size="360x240",t=1.25,
+                 live=dict(fabric=0,seed=1,wear=wear,channel=3,specimen=0,window_mm=24,audit_hdr=0)))
+            with Image.open(work/name) as image:
+                response.append(hashlib.sha256(image.convert("RGB").tobytes()).hexdigest())
+        if response[0]==response[1]:
+            raise ValueError("Live wear failed to affect roughness")
+    result["live_edit"] = dict(states=states,roughness_sha256=response)
+    (work/"result.json").write_text(json.dumps(result,indent=2)+"\n")
+
+
 def frame(work, name):
     with Image.open(work/(name+".png")) as im:
         return im.convert("RGB")
@@ -197,7 +239,7 @@ class Sheet:
         self.im.crop((0,0,self.im.width,self.y+8)).save(path,"WEBP",quality=95,method=6)
 
 
-def compose(out, preview):
+def compose(out, preview, base):
     work = out/("before" if preview else "frames")
     def row(keys, view):
         return [frame(work,f"{key}-{view}") for key in keys]
@@ -220,14 +262,14 @@ def compose(out, preview):
         with Image.open(ref_path) as im:
             photos.append(ImageOps.exif_transpose(im).convert("RGB"))
 
-    compare = Sheet(2520,2280,"Five fabrics, five photographs",
-                    "Loft Continuum  /  Procedural cloth under multi-bounce HDR studio lighting")
-    compare.heading("Draped swatches")
-    compare.row(row(keys,"solo"),names,351)
-    compare.heading("Unsplash references")
-    compare.row(photos,[refs[k]["photographer"] for k in keys],351,centers=CROPS)
-    compare.heading("Weave and pile at 24 mm")
-    compare.row(row(keys,"scale-24"),[cue for _,_,cue in FABRICS],290,contain=True)
+    compare = Sheet(2160,3860,"Five fabrics, five photographs",
+                    "Loft Continuum  /  Procedural swatches paired with Unsplash reference crops")
+    for i,(key,name,cue) in enumerate(FABRICS):
+        compare.heading(name)
+        rig = "Grazing Rake" if key=="velvet" else "Film Studio"
+        compare.row([frame(work,f"{key}-solo"),photos[i],frame(work,f"{key}-scale-24")],
+                    [rig, "Unsplash  ·  "+refs[key]["photographer"], "24 mm  ·  "+cue],485,
+                    centers=[(.5,.5),CROPS[i],(.5,.5)])
     compare.save(out/"fabrics_5way_vs_unsplash.webp")
 
     master = Sheet(2180,9800,"Silk and the fabric continuum",
@@ -260,7 +302,7 @@ def compose(out, preview):
         frame(work,f"{key}-film").save(individual/f"{key}.webp","WEBP",quality=95,method=6)
     batches = {k:json.loads((work/(k+".json")).read_text()) for k in keys}
     all_frames = [frame_data for batch in batches.values() for frame_data in batch["frames"].values()]
-    changes = subprocess.check_output(["git","diff","--numstat","4990ec6e","--","crates/"],cwd=ROOT,text=True)
+    changes = subprocess.check_output(["git","diff","--numstat",base,"--","crates/"],cwd=ROOT,text=True)
     if changes:
         raise ValueError(f"Rust core changed:\n{changes}")
     outputs = sorted(out.glob("*.webp"))+sorted(individual.glob("*.webp"))
@@ -268,7 +310,10 @@ def compose(out, preview):
         nonfinite_hdr_pixels=sum(f["nonfinite_hdr_pixels"] for f in all_frames),
         audited_hdr_pixels=sum(int(f["size"].split("x")[0])*int(f["size"].split("x")[1]) for f in all_frames),
         lossless_frames=len(all_frames),
+        source_commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
+        verification=json.loads((out/"verification/result.json").read_text()),
         crates_changed_loc=0,
+        baseline_commit=subprocess.check_output(["git","rev-parse",base],cwd=ROOT,text=True).strip(),
         persistent_bank_bytes=174762*20+48,
         batches=batches,
         outputs={str(p.relative_to(out)): hashlib.sha256(p.read_bytes()).hexdigest() for p in outputs},
@@ -282,9 +327,15 @@ if __name__=="__main__":
     parser.add_argument("--fabric",type=int,choices=range(len(FABRICS)),action="append")
     parser.add_argument("--preview",action="store_true")
     parser.add_argument("--compose",action="store_true")
+    parser.add_argument("--verify",action="store_true")
+    parser.add_argument("--base",help="Branch starting commit for the zero-core-diff assertion")
     args = parser.parse_args()
     destination = args.output.resolve()
     if args.compose:
-        compose(destination,args.preview)
+        if not args.preview and not args.base:
+            parser.error("--compose needs --base to verify the core diff")
+        compose(destination,args.preview,args.base)
+    elif args.verify:
+        verify(destination)
     else:
         capture(destination,args.fabric if args.fabric is not None else range(len(FABRICS)),args.preview)

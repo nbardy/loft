@@ -5,8 +5,8 @@ param window_mm: f = 480 in 6..20000
 param specimen: f = 1 in 0..2
 # 0 Film Studio, 1 Grazing Rake
 param rig: f = 0 in 0..1
-# 0 beauty, 1 albedo, 2 world normal, 3 roughness, 4 ball chart seam probe
-param channel: f = 0 in 0..4
+# 0 beauty, 1 albedo, 2 world normal, 3 roughness, 4 ball chart seam probe, 5 bank state
+param channel: f = 0 in 0..5
 param samples: f = 32 in 4..96
 param audit_hdr: f = 0 in 0..1
 
@@ -18,7 +18,7 @@ target FabricHdr: rgba32f view
 
 schedule Main {
   bake_continuum_fabric()
-  pass fabric_transport reads [FrameUniform,ContinuumBank] writes [FabricHdr] {
+  pass fabric_transport reads [FrameUniform,ContinuumBank,ContinuumStatus] writes [FabricHdr] {
     draw("studio.wgsl","screen","photograph",vertices: 3,cull: none,
       core: "../../stdlib/materials/continuum.wgsl",
       fabrics: "../../stdlib/materials/continuum_fabrics.wgsl",

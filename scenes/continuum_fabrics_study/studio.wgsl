@@ -6,6 +6,7 @@
 {{LIGHTING}}
 
 @group(1) @binding(0) var<storage,read> ContinuumBank: array<ContinuumRow>;
+@group(1) @binding(1) var<storage,read> ContinuumStatus: array<ContinuumState>;
 fn continuum_load(i: u32) -> ContinuumRow { return ContinuumBank[i]; }
 
 const MISS = 0u;
@@ -56,14 +57,12 @@ fn ray_box(o: vec3f,d: vec3f,extent: vec3f) -> vec2f {
 
 fn trace(o: vec3f,d: vec3f,setup: vec4f) -> Hit {
     var h = Hit(FAR,MISS);
+    // The orthographic zoom has an unbounded primary textile chart. Give it
+    // the same lamps as the 3D specimens without a floor cutting across it.
+    if setup.z==0. { return h; }
     if d.y < -1e-5 {
         let t = (FLOOR_Y-o.y)/d.y;
         if t>0. && t<h.t { h = Hit(t,FLOOR); }
-    }
-    if setup.z==0. {
-        // The primary patch is intersected analytically below. Subsequent
-        // transport sees the environment and physical studio floor.
-        return h;
     }
     if setup.z==1. {
         let s = o-BALL_CENTER;
@@ -119,7 +118,7 @@ fn get_surface(p: vec3f,d: vec3f,kind: u32,width: f32,setup: vec4f) -> Surface {
     if kind==FLOOR {
         let n = vec3f(0,1,0);
         let t = vec3f(1,0,0);
-        let material = FabricSurface(vec3f(.105,.115,.129),n,t,.82,1.,vec3f(0),.6);
+        let material = FabricSurface(vec3f(.061,.072,.084),n,t,.82,1.,vec3f(0),.6);
         return Surface(p,n,material,openpbr_frame(n,t),vec2f(.82*.82));
     }
     let chart = fabric_chart(p,d,kind,setup);
@@ -178,9 +177,9 @@ fn sample_density(v: vec3f,l: vec3f,a: vec2f,gloss: f32) -> f32 {
     return mix(l.z*.318309886,op_vndf_pdf(v,l,a),gloss);
 }
 
-fn rand3(i: u32,count: u32,key: u32) -> vec3f {
+fn rand3(i: u32,count: u32,key: u32,jitter: vec3f) -> vec3f {
     let shift = vec3f(fabric_rand(key),fabric_rand(key+611u),fabric_rand(key+1249u));
-    return fract(shift+vec3f((f32(i)+.5)/f32(count),f32(i)*.754877666,f32(i)*.569840291));
+    return fract(shift+jitter+vec3f((f32(i)+.5)/f32(count),f32(i)*.754877666,f32(i)*.569840291));
 }
 
 fn direct(s: Surface,v: vec3f,xi: vec3f,gloss: f32,rake: bool,setup: vec4f) -> vec3f {
@@ -196,7 +195,7 @@ fn direct(s: Surface,v: vec3f,xi: vec3f,gloss: f32,rake: bool,setup: vec4f) -> v
         max(1e-7,cards.a+sample_density(v,l,s.alpha,gloss));
 }
 
-fn path(first: Surface,d: vec3f,pitch: f32,i: u32,count: u32,setup: vec4f) -> Path {
+fn path(first: Surface,d: vec3f,pitch: f32,i: u32,count: u32,setup: vec4f,jitter: vec3f) -> Path {
     var s = first;
     var wo = -d;
     var energy = vec3f(1.);
@@ -209,8 +208,8 @@ fn path(first: Surface,d: vec3f,pitch: f32,i: u32,count: u32,setup: vec4f) -> Pa
         let v = normalize(transpose(s.basis)*wo+vec3f(0.,0.,max(0.,.015-dot(wo,s.cloth.normal))));
         let gloss = clamp(.16+.18*(s.cloth.stretch-1.)+.31*(1.-v.z),.16,.63);
         let seed = 21u+713u*step;
-        result += energy*direct(s,v,rand3(i,count,seed+941u),gloss,is_rake,setup);
-        let xi = rand3(i,count,seed);
+        result += energy*direct(s,v,rand3(i,count,seed+941u,jitter.zxy),gloss,is_rake,setup);
+        let xi = rand3(i,count,seed,jitter);
         var l = op_cosine(xi.yz);
         if xi.x<gloss { l = reflect(-v,op_vndf(v,s.alpha,xi.yz)); }
         let wi = s.basis*l;
@@ -268,6 +267,10 @@ fn seam_probe(uv: vec2f,ctl: vec3f) -> vec4f {
     let setup = vec4f(ctl.xy,cam.y,ctl.z);
     let size = vec2f(frame.size.xy);
     if cam.w==4. { return seam_probe(px.xy/size,ctl); }
+    if cam.w==5. {
+        let status = ContinuumStatus[0];
+        return vec4f(vec3f(vec3u(status.generation,status.seed&255u,status.ready))/255.,0.);
+    }
     let span = select(select(.444,.292,cam.y==2.),cam.x*.001,cam.y==0.);
     let pitch = span/size.x;
     let wo = normalize(vec3f(select(.06,.17,cam.y==1.),select(.07,.19,cam.y>0.),1.));
@@ -275,6 +278,10 @@ fn seam_probe(uv: vec2f,ctl: vec3f) -> vec4f {
     let right = normalize(cross(vec3f(0,1,0),wo));
     let up = cross(wo,right);
     let count = max(4u,4u*u32({{SAMPLES}}()*.25));
+    // Shift both low-discrepancy sequences per pixel to suppress polygonal
+    // bands from shared reflection and shadow rays at the edges of the cards.
+    let key = u32(px.x)+u32(size.x)*u32(px.y);
+    let jitter = vec3f(fabric_rand(3u*key),fabric_rand(3u*key+1u),fabric_rand(3u*key+2u));
     let aa = array(vec2f(-.375,-.125),vec2f(.125,-.375),vec2f(-.125,.375),vec2f(.375,.125));
     var sum = vec3f(0.);
     var stats = vec2u(0);
@@ -302,7 +309,7 @@ fn seam_probe(uv: vec2f,ctl: vec3f) -> vec4f {
             case 3u: { sum += .25*vec3f(s.cloth.roughness); }
             default: {
                 for (var i=tap;i<count;i+=4u) {
-                    let sample = path(s,d,pitch,i,count,setup);
+                    let sample = path(s,d,pitch,i,count,setup,jitter);
                     sum += sample.light;
                     stats += vec2u(u32(sample.bounces>=1u),u32(sample.bounces>=2u));
                 }
