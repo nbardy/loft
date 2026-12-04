@@ -5,7 +5,7 @@ use stdlib::materials::bsdf::{emit_lobe}
 use stdlib::materials::pbr_pack::{pbr_pack_tables}
 use stdlib::field::field::{vol_build_live, vol_cast_shadow}
 
-use stdlib::materials::continuum_obsidian::{bake_continuum_obsidian,obsidian_controls}
+use stdlib::materials::continuum_obsidian::{bake_continuum_obsidian,obsidian_controls,volume_controls}
 
 param brow_proj: f = 0.015 in -0.05..0.10
 param jaw_drop: f = 0.0 in -0.06..0.12
@@ -363,7 +363,8 @@ pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observa
     draw("transport.wgsl","vs_transport","fs_transport",vertices: 3,cull: none,
       ray_bounds: "ray_bounds.wgsl",ray_storage: "ray_storage.wgsl",combine: block_combine,dais: ray_dais,eye: ray_eye,
       ember_center: ember_center,eye_emission: eye_emission,cuts: dais_cuts,
-      molten: "molten.wgsl",lava_fill: lava_fill,lava_audit: lava_audit,
+      cut: "../../stdlib/materials/volume_fissures.wgsl",carved_material: "../../stdlib/materials/continuum_carved_obsidian.wgsl",
+      volume_controls: volume_controls,molten: "molten.wgsl",lava_fill: lava_fill,lava_audit: lava_audit,
       stone_pbr: "stone_pbr.wgsl",glass: "obsidian.wgsl",glints: "../../stdlib/materials/glint_ggx.wgsl",
       pack: "../../stdlib/materials/pbr_pack.wgsl",untile_src: "../../stdlib/noise/tile_untile.wgsl",
       lattice_src: "../../stdlib/noise/value3.wgsl",micro_surface: "../../stdlib/materials/micro_surface.wgsl",
@@ -379,7 +380,7 @@ pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observa
   }
   pass stone_film reads [FrameUniform,TransportHdr,Vis64] writes [Swapchain] {
     draw("film.wgsl","vs_bloom","fs_twilight",stock_film: "../../stdlib/post/bloom.wgsl",
-      sky: highlands,preset: preset,audit: hdr_audit,lava_audit: lava_audit,
+      volume_controls: volume_controls,sky: highlands,preset: preset,audit: hdr_audit,lava_audit: lava_audit,
       bloom_strength: 0.065,bloom_thresh: 1.05,warmth: 0.24,vignette: 0.035,
       aov_mode: if aov != beauty { 1 } else { 0 })
   }

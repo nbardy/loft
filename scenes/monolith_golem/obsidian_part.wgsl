@@ -1,3 +1,4 @@
+{{CARVED_MATERIAL}}
 struct OrbitalFracture {
   distance_m: f32,
   arrival_m: f32,
@@ -81,7 +82,11 @@ fn heat_fracture(p: vec3f,n: vec3f,fp: MaterialFootprint,crack: OrbitalFracture,
 }
 
 fn part_surface(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,
-                ctl: vec4f,seed: u32,radius: f32,head: bool) -> StoneSurface {
+                ctl: vec4f,seed: u32,radius: f32,head: bool,depth: f32) -> StoneSurface {
+  if depth >= 0. {
+    let s = carved_obsidian(p,n,fp,ctl,seed,cut_scale(radius),depth);
+    return StoneSurface(s.albedo,s.normal,s.roughness,0.,s.f0/.08,0.,0.,vec3f(0),1.);
+  }
   var offset = part_offset(seed);
   if ctl.y == 2. {
     // Quarry blocks are extracted at an existing joint. Put its tensile

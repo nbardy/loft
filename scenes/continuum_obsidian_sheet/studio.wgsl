@@ -7,9 +7,13 @@
 }
 {{SPECIMENS}}
 {{SOFTBOXES}}
+{{CUT}}
+{{CARVED_MATERIAL}}
+{{CARVED_STUDIO}}
 fn studio_px(px: vec2f) -> vec4f {
     let cam = {{CAMERA}}();
     let ctl = {{CONTROLS}}();
+    if {{VOLUME_CONTROLS}}().x>.5 && ctl.y==2. && cam.y<=1. { return carved_photo(px,cam,ctl); }
     let size = vec2f(frame.size.xy);
     let uv = (px-.5*size)*vec2f(1,-1)/size.x;
     let anchor = glass_anchor(u32(ctl.x));

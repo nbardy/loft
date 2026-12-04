@@ -9,6 +9,13 @@ pub param polish: f = 0.85 in 0..1
 # context Fractional extent of impact damage around the seeded flaw sites
 pub param scar_density: f = 0.60 in 0..1
 
+# Opt-in geometry for basalt fissures on the Monolith and the studio block pair.
+pub param carve_volume: f = 0 in 0..1
+# 0 beauty, 1 host depth (80 mm white), 2 geometric normal, 3 exposed boundary,
+# 4 visibility toward a fixed raking lamp, 5 object coverage. Studio adds 6 albedo, 7 roughness, 8 outline loss, 9 self-shadow.
+pub param volume_channel: f = 0 in 0..9
+pub fn volume_controls() -> v2 = [carve_volume,volume_channel]
+
 pub fn obsidian_controls() -> v4 = v4(floor(seed+0.5),floor(variant+0.5),polish,scar_density)
 fn obsidian_inputs() -> ContinuumState {
   continuum_inputs([0,0,0,0],u32(floor(seed+0.5)),1,0.5,[0.001,0.001])
