@@ -42,3 +42,15 @@ The donor is `car_self_driving/projects/loft_audio_core` at workspace revision `
 Double a plate's long dimension while keeping thickness fixed and the long-axis term in its modal frequency falls by four. Increase cavity volume fourfold and its Helmholtz frequency halves. Move the receiver one metre along a direct ray and its arrival shifts about 140 samples at 48 kHz. With a fixed seed, changing one contact should leave preceding samples identical. These interventions isolate what the listener is hearing.
 
 For the study, render dry, chamber return and master, reopen every export, check objective integrity, audition each at a known level, and decode the mux. The [sound-direction skill](../.agents/skills/audio-sound-direction/SKILL.md) defines the listening and headroom gates. The rollout notes record observed results and limitations.
+
+### Reproduce the acting preview
+
+From the Loft checkout, pass the Study 03 acting preview as the picture. The script reads the six bind-sculpt rows, emits the 48 kHz dry and chamber mix, measures the reopened WAVs and the AAC decode, and verifies the copied AV1 payload. Each output channel uses 24 significant bits in a signed PCM32 WAV container. FFmpeg, ffprobe and uv must be on PATH.
+
+```sh
+agent-build --sim --cpu-cores 1 -- env OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+  uv run --script tools/audio/loft_obsidian_audio_v2.py \
+  --out renders --picture /path/to/study_03_turn_roar_chestbeat_stance/renders/acting_preview.mp4
+```
+
+The IR WAV is the reflection-only transfer from the mouth to the camera at native convolution gain. Each stone location has its own transfer. Reconstructing the full room requires those individual sends. The dry WAV includes direct air travel and the same final linked gain envelope used on the master. Contact impulses and the room dimensions are authored estimates. The ear can judge their plausibility from the three distinct arrivals and the sound that hangs in the open stance.
