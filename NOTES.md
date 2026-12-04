@@ -17,3 +17,7 @@ Score after render, playback, graph sampling and mux decode.
 ## 2026-12-04 08:58 UTC · verify the imported clock at the file boundary
 
 The public module and consumer both passed the prebuilt checker. The 44.1 kHz opposite-polarity bass fixture retained 0.988 rumble and 0.008 roar at tick 40. A 120 ms silence retained its partial final frame. FFmpeg's streaming resampler buffered away a valid one-sample 8 kHz WAV. Decode at the native rate, then use finite-length polyphase resampling with an explicit rational ratio. Predict one silent row at each rate and the exact native duration for that file. A minimum-duration restriction would discard a real input. The archived v2 master measures +4.59 dB of formants over rumble during 3.94–5.04 s. Its 120–165 Hz chest energy fractions are 13.77%, 9.00% and 14.51%.
+
+The one-sample file now produces one all-zero row on both clocks and reports 0.000125 s. The opposite-polarity stereo bass and 1.2 kHz mono tone probes separated their intended lanes. The 1.2 kHz fixture gave 1.000 roar and 0.002 rumble at tick 40. Both Python entry points pass the repository Ruff configuration.
+
+For integration, import `sample_audio` from `stdlib::audio::signal`. Call `sample_audio(192,24)` for this shot (or `sample_audio(768,96)` on the simulation clock), then upload `.rates["24"]` (or `.rates["96"]`) from the JSON to `POST /table`. The published one-row table is `CurrentAudio`. Its four f32 lanes are seam reach, roar peak, impact shock, and padding. The minimal consumer is `scenes/audio_signal/main.loft`.
