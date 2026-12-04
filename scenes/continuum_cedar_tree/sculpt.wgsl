@@ -106,7 +106,7 @@ fn cut_lane(u: f32,v: f32,pitch: f32,count: i32,seed: u32,thin: bool) -> f32 {
         cut = max(cut,min(tip,min(lip,peak)));
     }
     // Each event has zero support before its column edge. At a row change
-    // either dropped neighbour is > .97 m away and outside its .55 m support.
+    // a dropped run is at least .639 m away, outside its .55 m support.
     return cut;
 }
 
@@ -137,16 +137,6 @@ fn join_wood(a: f32,b: f32) -> f32 {
     return min(a,b)-h*h/(4.*.17);
 }
 
-struct WoodField { bole: f32, branch: f32, stump: f32 }
-
-fn wood_fields(p: vec3f,seed: u32,carve: bool) -> WoodField {
-    let a = bole_site(p);
-    let b = limb_site(p,BRANCH);
-    let c = limb_site(p,STUMP);
-    return WoodField(max(a.cap,carved_side(a,BOLE,seed,carve)),
-        max(b.cap,carved_side(b,BRANCH,seed,carve)),max(c.cap,carved_side(c,STUMP,seed,carve)));
-}
-
 fn soil_distance(p: vec3f) -> f32 {
     // Layered duff has a broad irregular lip, rounded into a shallow bed.
     let xz = p.xz-vec2f(-.055,.044);
@@ -163,13 +153,18 @@ fn soil_distance(p: vec3f) -> f32 {
 struct SceneField { value: f32, step_m: f32, id: u32 }
 
 fn scene_field(p: vec3f,seed: u32,carve: bool) -> SceneField {
-    let w = wood_fields(p,seed,carve);
-    let tree = join_wood(w.bole,w.branch);
+    let a = bole_site(p);
+    let b = limb_site(p,BRANCH);
+    let c = limb_site(p,STUMP);
+    let bole = max(a.cap,carved_side(a,BOLE,seed,carve));
+    let branch = max(b.cap,carved_side(b,BRANCH,seed,carve));
+    let stump = max(c.cap,carved_side(c,STUMP,seed,carve));
+    let tree = join_wood(bole,branch);
     let soil = soil_distance(p);
-    let wood = min(tree,w.stump);
+    let wood = min(tree,stump);
     let value = min(wood,soil);
-    var id = select(BRANCH,BOLE,w.bole<=w.branch);
-    if w.stump<tree { id=STUMP; }
+    var id = select(BRANCH,BOLE,bole<=branch);
+    if stump<tree { id=STUMP; }
     if soil<wood { id=SOIL; }
 
     // For the active shell, |dB/dr|=1 and |dB/da|<2.40 m including
@@ -181,10 +176,9 @@ fn scene_field(p: vec3f,seed: u32,carve: bool) -> SceneField {
     // the periodic angle chart (r>=.30 in all active cuts except limbs,
     // r>=.105 there) gives a padded 25 m/m bound. Above the roots and
     // inside the active shell the tighter bound is restricted to y>1.35.
-    let base = wood_fields(p,seed,false);
-    let b = min(join_wood(base.bole,base.branch),base.stump);
-    let step_all = max(b/9.,wood/select(9.,25.,carve));
-    let upper = max(b/4.1,wood/select(4.1,13.8,carve));
+    let base = min(join_wood(max(a.cap,a.side),max(b.cap,b.side)),max(c.cap,c.side));
+    let step_all = max(base/9.,wood/select(9.,25.,carve));
+    let upper = max(base/4.1,wood/select(4.1,13.8,carve));
     let step_wood = max(step_all,min(max(0.,p.y-1.35),upper));
     return SceneField(value,min(step_wood,soil/1.9),id);
 }

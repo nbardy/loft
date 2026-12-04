@@ -41,7 +41,7 @@ fn trace(o: vec3f,d: vec3f,limit: f32,seed: u32,carve: bool,want_normal: bool) -
             if want_normal { hit.ng=scene_normal(p,seed,carve,s.id); }
             return hit;
         }
-        t += max(.000012,s.step_m);
+        t += s.step_m;
     }
     return hit;
 }
@@ -147,7 +147,7 @@ fn backdrop(uv: vec2f) -> vec3f {
     return vec3f(.092,.113,.101)*falloff;
 }
 
-fn photograph_sample(px: vec2f,offset: vec2f,size: vec2f,mode: vec4u,ctl: vec3f,i: u32) -> vec3f {
+fn photograph_sample(px: vec2f,offset: vec2f,size: vec2f,mode: vec4u,ctl: vec3f,tap: u32,tap_count: u32) -> vec3f {
     let cam = camera(mode.x);
     let c = (px+offset-.5*size)*vec2f(1,-1)/size.x;
     let r = normalize(cross(vec3f(0,1,0),cam.v));
@@ -181,7 +181,17 @@ fn photograph_sample(px: vec2f,offset: vec2f,size: vec2f,mode: vec4u,ctl: vec3f,
     if channel==2u { return .5+.5*s.normal; }
     if channel==3u { return vec3f(s.roughness); }
     let key = hash_u(u32(px.x)+u32(size.x)*u32(px.y));
-    let c_hdr = wood_path(h,s,cam.v,pitch,mode.y==1u,seed,carve,channel==4u,i,mode.w,key);
+    // Reuse the first hit and filtered material for samples on this tap.
+    // The path index still identifies the same four-way interleaved strata.
+    var c_hdr = vec3f(0);
+    var count = 0u;
+    for (var i=tap;i<mode.w;i+=tap_count) {
+        let path = wood_path(h,s,cam.v,pitch,mode.y==1u,seed,carve,channel==4u,i,mode.w,key);
+        if invalid(path) { return path; }
+        c_hdr += path;
+        count += 1u;
+    }
+    c_hdr /= f32(count);
     // Let the sweep disappear into the studio surround at the edge of frame.
     if h.id==FLOOR {
         return mix(c_hdr,backdrop(c),smoothstep(2.3,5.7,length(h.p.xz)));
@@ -200,15 +210,16 @@ fn photograph_sample(px: vec2f,offset: vec2f,size: vec2f,mode: vec4u,ctl: vec3f,
     if mode.z==9u { return vec4f(seam_probe(px.xy/size,u32(round(ctl.z))),1); }
     let taps = array(vec2f(-.375,-.125),vec2f(.125,-.375),vec2f(-.125,.375),vec2f(.375,.125));
     let beauty = mode.z==0u || mode.z==4u;
-    let count = select(1u,mode.w,beauty);
+    let count = select(1u,4u,beauty && mode.w>=4u);
     var sum = vec3f(0);
     var bad = false;
     for (var i=0u;i<count;i++) {
-        let value = photograph_sample(px.xy,select(vec2f(0),taps[i%4u],beauty && count>=4u),size,mode,ctl,i);
+        let value = photograph_sample(px.xy,select(vec2f(0),taps[i],count==4u),size,mode,ctl,i,count);
         bad = bad || invalid(value);
-        sum += value;
+        let weight = select(1u,1u+(mode.w-1u-i)/count,beauty);
+        sum += value*f32(weight);
     }
-    let rgb = sum/f32(count);
+    let rgb = sum/f32(select(1u,mode.w,beauty));
     if ctl.y>.5 {
         return vec4f(select(vec3f(0),vec3f(1,0,1),bad || invalid(rgb)),1);
     }

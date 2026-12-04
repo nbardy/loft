@@ -11,3 +11,11 @@
 **Reference.** Inspected the archived pairwise cedar sheet and its linked Wright Park Arboretum photograph of *Thuja plicata* before authoring. Native bark around (1810, 550)–(2510, 1250) has broken grey ribbons above burgundy crevices and exposed copper fibres. The camera orientation in the JPEG is sideways relative to the trunk; the final comparison will rotate a registered crop upright. The pairwise archive contains its assembled plate; the original JPEG still resolves at the source path used by the existing capture script.
 
 **Observed result after rendering.** Pending first clay capture.
+
+## $(date -Iseconds) · Preflight the ray budget
+
+**Hypothesis / direction.** Four rotated-grid primary rays can share their intersections and projected footprints across the 32 transported samples without changing which paths are evaluated. Reuse the same stem sites for B and B + H. The primary geometry cost goes from 32 traces to four per pixel, and each distance query constructs three stem sites instead of six. Keep every step at or below the proved bound even in the last fraction of a millimetre.
+
+**Alternatives considered.** Disabling indirect transport would remove the cavity-fill evidence. Bumping the hit tolerance would swallow the fine carving. Both reductions would affect the study's subject.
+
+**Observed result after rendering.** Pending GPU admission. Prebuilt Loft validated the authored schedule. The shared GPU gate is currently waiting on macOS memory pressure from overlapping jobs.
