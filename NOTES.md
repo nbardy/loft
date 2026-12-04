@@ -30,6 +30,14 @@
 
 **Alternatives considered.** Rotating or hiding the forehead fault would relocate the problem. A contrast boost after mip filtering would amplify every chart and chisel mark equally. Keep the close-up steps in the registered donor and change geological size and mark strength before filtering.
 
-**Observed.** Pending iteration 2.
+**Observed.** At `5d7162e6` the native forehead probe measures 2.18× Coastal, 3.16× Aji and 2.18× Quarry relative to v1.2. The opening fades into short pockets, and the 96 mm slab has no hard tile seam. The hand specimen shows the intended hornblende shape, but the 1,800 mm slab repeats that blade in a regular cadence. The inset sampler had safe support yet lacked enough freedom to rotate and recenter the grain distribution.
 
 The first 96 mm slab also revealed sharp square joins in the donor and overlong cleavage grooves. Reuse the inset sampler's overlapping interior charts so the physical tile edge stays out of the resolved footprint. Reduce the terrace amplitude from 74 µm to 36 µm and localize it within grain interiors. A partly polished feldspar face should show discrete cleavage terraces rather than full-field hatch marks. The first 1,800 mm Coastal slab was quiet between faults, with fine grain still visible on the native image.
+
+## 2026-12-04 06:53 UTC · Randomize mineral observations inside the donor
+
+**Hypothesis.** Use the existing equilateral interpolation lattice with local donor coordinates at each vertex. A 0.28-span lattice edge plus a per-vertex shift of at most 0.125 span on either chart axis fits inside 0.405 span from the center. Even mip 5's half texel is only 0.0625 span. Rotate and recenter each lookup, keep a tighter direction range for the Aji tool courses, and blend the raw slope tensors with the pigment. This should remove the wide blade cadence and keep the near donor edge closed. Expect the intact portrait probe to remain above 1.4× v1.2 for Coastal, with the 1,800 mm surfaces visually quiet between faults.
+
+**Alternatives considered.** A blurred wide view would hide the cadence at the expense of the required mineral contrast. The old periodic triangle sampler randomizes its phase but wraps through crystal faces below a millimetre. Retain the variance filtering and use only safe interior observations.
+
+**Observed.** Pending iteration 3.
