@@ -84,6 +84,16 @@ fn studio_px(px: vec2f) -> vec4f {
     }
     if hit {
         let fp = continuum_fp_from_cone(pitch,n,v);
+        if cam.w==6. && ctl.y==3. {
+            let history = glass_history(p,fp.width_m,ctl,u32(ctl.x));
+            let across = history.wall.xyz;
+            let aa = max(.00022,.5*length(vec2f(dot(fp.dx_m,across),dot(fp.dy_m,across))));
+            let lip = basalt_lip(history,p,aa,u32(ctl.x));
+            // Each primary names a boundary mechanism at its wall, so
+            // wide glass interiors cannot inflate the crack-type counts.
+            let types = array(vec3f(1,0,0),vec3f(0,1,0),vec3f(0,0,1));
+            return vec4f(types[history.boundary]*f32(abs(history.wall.w)<lip.width),1);
+        }
         var s = continuum_obsidian(p,n,fp,ctl);
         if cam.y==2. {
             // The chip bed and the rolled exterior meet on this physical lip.
@@ -126,7 +136,7 @@ fn studio_px(px: vec2f) -> vec4f {
             default: {}
         }
     }
-    if cam.w==5. { return vec4f(0,0,0,1); }
+    if cam.w>=5. { return vec4f(0,0,0,1); }
     if {{AUDIT}}()>.5 {
         let invalid = any((bitcast<vec3u>(light)&vec3u(0x7f800000u))==vec3u(0x7f800000u));
         return vec4f(select(vec3f(0),vec3f(1,0,1),invalid),1);

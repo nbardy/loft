@@ -116,10 +116,14 @@ fn veil_density(rest: vec3f,seed: u32,fp: f32) -> vec2f {
     let thread = saturate((min(distance_m+aa,w_m)-max(distance_m-aa,-w_m))/(2.*aa));
     return vec2f(smoke,thread*plume.y*smoothstep(.51,.74,plume.z)*(1.-smoothstep(.006,.012,fp)));
 }
+const QUENCHED_VEIN = 0u;
+const HACKLY_RIND = 1u;
+const BRECCIA_COLLAR = 2u;
 struct GlassHistory {
     sd: f32, tangent: vec3f, key: u32, wear: f32, grad: vec3f, height: f32, healed: f32, ash: f32,
     // xyz points out across the surviving rind; w is metres outside the opening.
     wall: vec4f,
+    boundary: u32,
 }
 fn glass_history(p: vec3f,fp: f32,ctl: vec4f,seed: u32) -> GlassHistory {
     let anchor = glass_anchor(seed);
@@ -249,7 +253,8 @@ fn glass_history(p: vec3f,fp: f32,ctl: vec4f,seed: u32) -> GlassHistory {
                      (1.-smoothstep(.12*local_width,local_width+feather,abs(dd)))*(.28+.72*grit));
     }
     var wall = vec4f(0,0,1,1e5);
-    if ctl.y==2. {
+    var boundary = HACKLY_RIND;
+    if ctl.y>=2. {
         // The old shear, tensile stem and attached daughters all expose the
         // same glass interior. Keep the smooth wall of the widest open crack.
         let branch_n = normalize(plane);
@@ -265,11 +270,15 @@ fn glass_history(p: vec3f,fp: f32,ctl: vec4f,seed: u32) -> GlassHistory {
         wall = vec4f(select(-stem_n,stem_n,stem_d>.5*(throw_m-.012*ends)),stem_edge);
         sd = stem_d;
         tangent = normalize(gx+gy*stem.y);
-        let branch_edge = abs(branch_d)-width*(2.3+2.*fabric);
+        // Fault centers are shared across finishes. In the vesicular finish
+        // the quenched daughters retain a much smaller cold aperture.
+        let branch_w = select(width*(2.3+2.*fabric),clamp(width,.00048,.0022),ctl.y==3.);
+        let branch_edge = abs(branch_d)-branch_w;
         if branch_edge<wall.w {
             wall = vec4f(sign(branch_d)*branch_n,branch_edge);
             sd = branch_d;
             tangent = normalize(local_t);
+            boundary = QUENCHED_VEIN;
         }
         // Cooling shear cuts across younger blows. A wider, one-sided step
         // follows the opening along strike and pinches shut at the joint tips.
@@ -283,6 +292,7 @@ fn glass_history(p: vec3f,fp: f32,ctl: vec4f,seed: u32) -> GlassHistory {
             wall = vec4f(select(-1.,1.,shear_d>.5*(right-left))*normalize(shear_n),shear_edge);
             sd = shear_d;
             tangent = normalize((.93-.37*slope)*jx+(.37+.93*slope)*jy);
+            boundary = HACKLY_RIND;
         }
         // A quarry blow can unzip the seed's principal weakness beyond the
         // small impact basin. Its kinks pivot about the actual tensile root.
@@ -309,9 +319,10 @@ fn glass_history(p: vec3f,fp: f32,ctl: vec4f,seed: u32) -> GlassHistory {
             wall = vec4f(select(-1.,1.,bank_d>.5*(lip1-lip0))*normalize(bank_n),root_edge);
             sd = bank_d;
             tangent = normalize(a0+tilt*b0);
+            boundary = BRECCIA_COLLAR;
         }
     }
-    return GlassHistory(sd,tangent,select(0u,k,sd>0. && wear>.02),wear,grad,height,healed,ash,wall);
+    return GlassHistory(sd,tangent,select(0u,k,sd>0. && wear>.02),wear,grad,height,healed,ash,wall,boundary);
 }
 
 // The two nearest nuclei define an actual 3D bisector. Its intersection with
@@ -367,8 +378,79 @@ fn basalt_pore(p: vec3f,fp: f32,seed: u32) -> vec4f {
     return resolved*vec4f(.72*bowl*delta/radius,bowl*bowl);
 }
 
+struct BasaltVesicle { slope: vec3f, height: f32, variance: f32 }
+fn basalt_vesicle(p: vec3f, fp: f32, seed: u32, pitch: f32, radii: vec2f) -> BasaltVesicle {
+    let gain = continuum_band_gain(fp,.32/radii.y,.70/radii.y);
+    // Volume-average the squared derivative of -0.22*r*(1-|q/r|²)²
+    // over a cell. Two thirds of its isotropic slope trace are tangential.
+    let mean_r3 = .25*(radii.y+radii.x)*(dot(radii,radii));
+    let trace = (1024.*3.14159265/945.)*.22*.22*mean_r3/(pitch*pitch*pitch);
+    let variance = trace*(1.-gain*gain);
+    if gain==0. { return BasaltVesicle(vec3f(0),0.,variance); }
+    let grid = p/pitch;
+    let cell = bitcast<vec3u>(vec3i(floor(grid)));
+    let key = continuum_hash(seed^(cell.x*73856093u)^(cell.y*19349663u)^(cell.z*83492791u));
+    let r = mix(radii.x,radii.y,glass_random(key+7u));
+    let jitter = vec3f(vec3u(key&1023u,(key>>10u)&1023u,(key>>20u)&1023u))/1023.-.5;
+    let q = ((fract(grid)-.5)*pitch-(pitch-2.*r)*jitter)/r;
+    let bowl = max(0.,1.-dot(q,q));
+    return BasaltVesicle(gain*.88*bowl*q,-gain*.22*r*bowl*bowl,variance);
+}
+
+fn basalt_step_integral(x: f32) -> f32 {
+    let t = saturate(x);
+    return t*t*t*(1.-.5*t)+max(x-1.,0.);
+}
+// Box-integrate an eroded terrace in the projected pixel. The negative
+// side lies down in the glass.
+fn basalt_step(edge: f32, center: f32, width: f32, depth: f32, aa: f32) -> vec2f {
+    let d = edge-center;
+    if d<=-.5*width-aa { return vec2f(-depth,0.); }
+    if d>=.5*width+aa { return vec2f(0.); }
+    let sample_interval = .5+(d+vec2f(-aa,aa))/width;
+    let h = width*(basalt_step_integral(sample_interval.y)-basalt_step_integral(sample_interval.x))/(2.*aa);
+    let slope = smoothstep(0.,1.,sample_interval.y)-smoothstep(0.,1.,sample_interval.x);
+    return vec2f(-depth*(1.-h),depth*slope/(2.*aa));
+}
+
+struct BasaltLip { profile: vec2f, fragments: f32, glaze: f32, width: f32 }
+fn basalt_lip(h: GlassHistory, p: vec3f, aa: f32, seed: u32) -> BasaltLip {
+    let edge = h.wall.w;
+    let dist = abs(edge);
+    switch h.boundary {
+        case QUENCHED_VEIN: {
+            let glaze = exp(-dist/(.0015+aa))*.0015/(.0015+aa);
+            return BasaltLip(basalt_step(edge,.0006,.0032,.0012,aa),0.,glaze,.004);
+        }
+        case HACKLY_RIND: {
+            // Two staggered brittle steps leave a tread between the breaks.
+            let tread = .006+.009*h.ash;
+            let lip = basalt_step(edge,.0014,.004,.0032,aa);
+            let riser = basalt_step(edge,tread,.0038,.0025,aa);
+            let fragments = .34*exp(-abs(edge-tread*.62)/(.006+aa))*.006/(.006+aa);
+            return BasaltLip(lip+riser,fragments,0.,tread+.005);
+        }
+        default: {
+            // Two crossing cleavage directions break the collar into angular
+            // clasts. The old root owns their envelope on either side of the lip.
+            let t = dot(p,vec3f(.78,.34,-.52));
+            let u = dot(p,vec3f(-.18,.89,.42));
+            let phase = 6.283185*glass_random(seed+372u);
+            let a = 1.-abs(sin(143.*t+33.*u+phase));
+            let b = 1.-abs(sin(97.*u-23.*t+1.4*sin(57.*t)+phase));
+            let ash = .42+.58*min(a,b);
+            let collar = .012+.022*h.ash;
+            let occupancy = exp(-dist/(collar*.39+aa))*(collar*.39)/(collar*.39+aa);
+            let chips = smoothstep(.48,.88,ash)*continuum_band_gain(aa*2.,36.,86.);
+            let lip = basalt_step(edge,-.001,.006,.004+.002*chips,aa);
+            let collar_step = basalt_step(edge,collar*(.30+.57*chips),.0055,.004,aa);
+            return BasaltLip(lip+collar_step,occupancy*(.15+.85*chips),0.,collar);
+        }
+    }
+}
+
 fn glass_macro(p: vec3f,n: vec3f,fp: MaterialFootprint,ctl: vec4f,seed: u32) -> ContinuumMacroState {
-    if ctl.y==2. {
+    if ctl.y>=2. {
         // A single volume owns the host and every opening. Looking around a
         // beveled corner cannot switch fracture histories as the normal turns.
         let h = glass_history(p,fp.width_m,ctl,seed);
@@ -394,6 +476,37 @@ fn glass_macro(p: vec3f,n: vec3f,fp: MaterialFootprint,ctl: vec4f,seed: u32) -> 
         // excursion for sparse crystal tips so the host stays continuous.
         let basalt = (vec3f(.019,.021,.023)+.005*fabric+.003*grains+
                       vec3f(.006,.005,.003)*crystal)*(1.-.14*pore.w);
+        if ctl.y==3. {
+            // Stagger the two sizes in volume so a bevel cuts different
+            // profiles of the same vesicles, with no normal-driven handoff.
+            let cavity = basalt_vesicle(p,fp.width_m,seed+411u,.052,vec2f(.0145,.0225));
+            let small = basalt_vesicle(p+vec3f(.016,.021,-.014),fp.width_m,seed+511u,.032,vec2f(.0075,.0135));
+            let lip = basalt_lip(h,p,aa,seed);
+            let relief = cavity.height+small.height;
+            let crust = 1.-exposed;
+            let crust_color = basalt*(1.-.25*saturate(-relief/.005));
+            // Curl the vitreous skin near the opening. The oblique fold
+            // rotates the softbox return while the glass stays nearly black.
+            let flow = glass_flow(p,seed);
+            let fold = 86.*flow.x;
+            let band = continuum_band_gain(fp.width_m,12.,27.);
+            let curl = band*.00070;
+            let glass_grad = curl*86.*sin(fold)*flow.yzw;
+            let glass = vec3f(.0055,.008,.011)+band*(.5+.5*cos(fold))*vec3f(.001,.0018,.0027);
+            let color = mix(crust_color,glass,exposed)+lip.fragments*vec3f(.033,.027,.019)
+                        +lip.glaze*vec3f(.010,.017,.022);
+            let rough_host = .66+.10*fabric+.035*grains-.023*crystal;
+            let rough_glass = .049+.023*h.ash+.028*lip.glaze;
+            let rough = mix(rough_host,rough_glass,exposed)+lip.fragments*.16;
+            let variance = crust*crust*(cavity.variance+small.variance);
+            let grad = h.grad*mix(.5,1.35,exposed)+across*lip.profile.y
+                     +crust*(cavity.slope+small.slope+pore.xyz)
+                     +exposed*glass_grad;
+            let height = h.height+lip.profile.x+crust*relief-exposed*curl*cos(fold);
+            let flow_axis = normalize(cross(flow.yzw,vec3f(.2,.1,1.)));
+            return ContinuumMacroState(h.sd,h.tangent,h.key,flow_axis,h.wear,color,
+                continuum_fold_residual_variance(rough,variance),exposed,normalize(n-(grad-n*dot(n,grad))),height);
+        }
         // Lower glass lies behind a 3–12 mm bevel. Its slope, chipped
         // breccia and narrow quenched selvage all follow the same lip.
         let bevel = .003+.009*h.ash;
@@ -591,10 +704,10 @@ fn continuum_obsidian_seeded(p: vec3f,n: vec3f,fp: MaterialFootprint,ctl: vec4f,
     let m = glass_macro(p,n,fp,ctl,seed);
     let seam = exp(-abs(m.d_seam_m)/.013);
     // Quiet glass bends the card slightly; freshly broken faces keep Wallner relief.
-    let weight0 = .045+.145*smoothstep(.072,.12,m.r_base)+.72*m.wear_mask*select(1.,1.-m.facies_mix,ctl.y==2.);
+    let weight0 = .045+.145*smoothstep(.072,.12,m.r_base)+.72*m.wear_mask*select(1.,1.-m.facies_mix,ctl.y>=2.);
     var weight1 = max(seam*.82,m.wear_mask*.74);
     var f0 = OBSIDIAN_F0;
-    if ctl.y==2. {
+    if ctl.y>=2. {
         // Recessed pores interrupt the coherent air/mineral interface. The
         // fresh glass preserves its full Fresnel return across the open face.
         f0 = mix(.020,OBSIDIAN_F0,m.facies_mix);

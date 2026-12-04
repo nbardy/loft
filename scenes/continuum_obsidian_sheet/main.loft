@@ -5,8 +5,8 @@ param window_mm: f = 480 in 1..20000
 param specimen: f = 0 in 0..2
 # context 0 film studio, 1 grazing strip
 param rig: f = 0 in 0..1
-# context 0 beauty, 1 linear albedo, 2 world normal, 3 perceptual roughness, 4 cause occupancy, 5 camera-facing block facet
-param channel: f = 0 in 0..5
+# context 0 beauty, 1 linear albedo, 2 world normal, 3 perceptual roughness, 4 cause occupancy, 5 camera-facing block facet, 6 fissure types
+param channel: f = 0 in 0..6
 # context Lock the slab camera to the impact-root fracture through the zoom
 param anchored: f = 0 in 0..1
 fn lock_seam() -> f = anchored

@@ -1,7 +1,7 @@
 fn part_surface(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,
                 ctl: vec4f,seed: u32,radius: f32) -> StoneSurface {
   var offset = part_offset(seed);
-  if ctl.y == 2. {
+  if ctl.y >= 2. {
     // Quarry blocks are extracted at an existing joint. Put its tensile
     // root near the block centre, with a seeded offset through the rind.
     offset = glass_anchor(seed) + offset * .11;

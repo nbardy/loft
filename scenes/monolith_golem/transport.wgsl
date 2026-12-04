@@ -354,7 +354,7 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
     let light_xi = strata(sample_id,count,hash_u(0x537e9a17u*(vertex+1u))).wyzx;
     result += energy*stone.emission;
     if vertex+1u == PATH_VERTICES || hit.id == LEFT_EYE || hit.id == RIGHT_EYE { break; }
-    let rough_host = round({{PRESET}}())==6. && {{CONTROLS}}().y==2. &&
+    let rough_host = round({{PRESET}}())==6. && {{CONTROLS}}().y>=2. &&
                      (hit.id<LEFT_EYE || hit.id==HEAD) && stone.roughness>=.49;
     if rough_host || op_luma(energy*stone.albedo) > .00018 {
       result += energy*direct_studio(hit,stone,wo,light_xi,cone_w,vertex==0u,rough_host);
