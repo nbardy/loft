@@ -1,4 +1,4 @@
-use stdlib::materials::continuum_obsidian::{bake_continuum_obsidian,obsidian_controls}
+use stdlib::materials::continuum_obsidian::{bake_continuum_obsidian,obsidian_controls,volume_controls}
 # context Horizontal field of view on the rest-space slab in millimetres
 param window_mm: f = 480 in 1..20000
 # context 0 slab, 1 sphere and beveled block, 2 tumbled hand specimen
@@ -19,6 +19,8 @@ schedule Main {
   pass specimen_studio reads [FrameUniform,ContinuumBank] writes [Swapchain] {
     draw("studio.wgsl","screen","photograph",vertices: 3,cull: none,
       core: "../../stdlib/materials/continuum.wgsl",obsidian: "../../stdlib/materials/continuum_obsidian.wgsl",
+      cut: "../../stdlib/materials/volume_fissures.wgsl",carved_material: "../../stdlib/materials/continuum_carved_obsidian.wgsl",
+      carved_studio: "carved_studio.wgsl",volume_controls: volume_controls,
       specimens: "specimens.wgsl",softboxes: "softboxes.wgsl",
       camera: sheet_camera,locked: lock_seam,controls: obsidian_controls,audit: sheet_audit)
   }

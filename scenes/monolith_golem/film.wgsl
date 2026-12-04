@@ -28,6 +28,7 @@ fn sky_at(uv:vec2f)->vec3f {
   if {{AUDIT}}() > .5 {
     return vec4f(select(vec3f(0),vec3f(1,0,1),nonfinite_rgb(col) || all(col == vec3f(65504.,0.,65504.))),1);
   }
+  if {{VOLUME_CONTROLS}}().x>.5 && {{VOLUME_CONTROLS}}().y>.5 { return vec4f(col,1); }
   if {{LAVA_AUDIT}}() > .5 { return vec4f(clamp(col,vec3f(0),vec3f(1)),1.); }
   var glow=vec3f(0.);
   for(var i=0u;i<12u;i++){

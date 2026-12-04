@@ -5,17 +5,20 @@ use stdlib::materials::bsdf::{emit_lobe}
 use stdlib::materials::pbr_pack::{pbr_pack_tables}
 use stdlib::field::field::{vol_build_live, vol_cast_shadow}
 
-use stdlib::materials::continuum_obsidian::{bake_continuum_obsidian,obsidian_controls}
+use stdlib::materials::continuum_obsidian::{bake_continuum_obsidian,obsidian_controls,volume_controls}
 
 param brow_proj: f = 0.015 in -0.05..0.10
 param jaw_drop: f = 0.0 in -0.06..0.12
 # 0 basalt, 1 granite, 2 sandstone, 3 bronze, 4 jade, 5 legacy obsidian, 6 Continuum Obsidian.
 param material_preset: f = 6.0 in 0.0..6.0
-fn selected_material() -> f = material_preset
+pub fn selected_material() -> f = material_preset
 param obsidian_variant: f = 0.0 in 0.0..4.0
 param samples_per_pixel: f = 16.0 in 4.0..32.0
 fn glass_variant() -> f = obsidian_variant
 fn glass_samples() -> f = samples_per_pixel
+fn all_paths() -> f = 0
+pub schedule direct_transport(field) {}
+
 
 # Distance travelled by magma from the two sockets through the cooling cracks.
 pub param lava_progress: f = 0.0 in 0.0..1.0
@@ -27,7 +30,7 @@ param audit_lava: f = 0.0 in 0.0..2.0
 fn lava_audit() -> f = audit_lava
 
 target StoneHdr: rgba16f view
-target TransportHdr: rgba32f view
+pub target TransportHdr: rgba32f view
 struct RayCell { distance: f, runner_up: f, nearest: u, mask0: u, mask1: u, mask2: u }
 struct RayBlock {
   center_radius: v4, width: v4,
@@ -313,7 +316,7 @@ pub build fn assemble_monolith() {
 
 build { assemble_monolith() }
 
-pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observation_src,recipe_inputs,preset) {
+pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observation_src,recipe_inputs,preset,path_sample = all_paths,resolve_batch = direct_transport) {
   orbit(at: [0,1.35,0.10]@World, radius: 8.75m, height: 1.16m, period: 8s, fov: 32deg)
   # 256² through 1² mip chain plus nine 256-entry inverse-histogram LUTs.
   pbr_pack_tables(89685)
@@ -363,7 +366,8 @@ pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observa
     draw("transport.wgsl","vs_transport","fs_transport",vertices: 3,cull: none,
       ray_bounds: "ray_bounds.wgsl",ray_storage: "ray_storage.wgsl",combine: block_combine,dais: ray_dais,eye: ray_eye,
       ember_center: ember_center,eye_emission: eye_emission,cuts: dais_cuts,
-      molten: "molten.wgsl",lava_fill: lava_fill,lava_audit: lava_audit,
+      cut: "../../stdlib/materials/volume_fissures.wgsl",carved_material: "../../stdlib/materials/continuum_carved_obsidian.wgsl",
+      volume_controls: volume_controls,molten: "molten.wgsl",lava_fill: lava_fill,lava_audit: lava_audit,
       stone_pbr: "stone_pbr.wgsl",glass: "obsidian.wgsl",glints: "../../stdlib/materials/glint_ggx.wgsl",
       pack: "../../stdlib/materials/pbr_pack.wgsl",untile_src: "../../stdlib/noise/tile_untile.wgsl",
       lattice_src: "../../stdlib/noise/value3.wgsl",micro_surface: "../../stdlib/materials/micro_surface.wgsl",
@@ -374,12 +378,13 @@ pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observa
       filter: "../../stdlib/textures/micro_filter.wgsl",atoms: "../../stdlib/textures/micro_atoms.wgsl",
       study: study_src,observation_type: "../../stdlib/textures/study_observation.wgsl",observation: observation_src,
       wrapped: wrapped_src,inputs: recipe_inputs,controls: obsidian_controls,bsdf: "bsdf.wgsl",
-      preset: preset,variant: glass_variant,samples: glass_samples,
+      preset: preset,variant: glass_variant,samples: glass_samples,path_sample: path_sample,
       aov_mode: if aov != beauty { 1 } else { 0 })
   }
+  resolve_batch(TransportHdr)
   pass stone_film reads [FrameUniform,TransportHdr,Vis64] writes [Swapchain] {
     draw("film.wgsl","vs_bloom","fs_twilight",stock_film: "../../stdlib/post/bloom.wgsl",
-      sky: highlands,preset: preset,audit: hdr_audit,lava_audit: lava_audit,
+      volume_controls: volume_controls,sky: highlands,preset: preset,audit: hdr_audit,lava_audit: lava_audit,
       bloom_strength: 0.065,bloom_thresh: 1.05,warmth: 0.24,vignette: 0.035,
       aov_mode: if aov != beauty { 1 } else { 0 })
   }

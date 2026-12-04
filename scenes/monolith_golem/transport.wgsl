@@ -1,6 +1,7 @@
 {{STONE_PBR}}
 {{GLASS}}
 {{CORE}}
+{{CUT}}
 {{MATERIAL}}
 {{MOLTEN}}
 {{PART}}
@@ -93,7 +94,12 @@ fn body_distance(p: vec3f, ignore: u32) -> Hit {
     while mask != 0u {
       let id = group*32u+firstTrailingBit(mask);
       mask &= mask-1u;
-      let d = geometry_distance(p,id);
+      var d = geometry_distance(p,id);
+      // Removal can only shrink the occupied volume, so the original grid
+      // masks and exterior lower bounds still cover every carved hit.
+      if carving() && id<LEFT_EYE && d<.0005 {
+        d = fracture_step(d,1.,rock_cut(p,id).height);
+      }
       if d < nearest.t { nearest = Hit(d,id); }
     }
   }
@@ -110,23 +116,45 @@ fn ray_hit(o: vec3f, d: vec3f, start: f32, limit: f32, floor_visible: bool, igno
   let hull = span(o,inv,GRID_MIN,GRID_MIN+CELL_SIZE*vec3f(GRID_SIZE));
   let head = span(o,inv,HEAD_MIN+HEAD_PAD,HEAD_MAX-HEAD_PAD);
   let end = min(hull.y,result.t);
+  let cut_on = carving();
   var t = max(start,hull.x);
-  for (var step = 0u; step < 104u && t < end; step++) {
+  for (var step = 0u; step < select(104u,512u,cut_on) && t < end; step++) {
     let p = o+t*d;
     let body = body_distance(p,ignore);
     var advance = body.t;
     var id = body.id;
+    var cell_limit = FAR;
     if head.x < head.y {
       if t < head.x {
         advance = min(advance,max(head.x-t,.0003));
       } else if t < head.y {
-        let field = head_distance(p);
+        var field = head_distance(p);
+        if cut_on {
+          // Each partial of a trilinear interpolant is a convex combination
+          // of four edge slopes. The cell bound applies only to its exit.
+          let q = head_chart(p);
+          let i = floor(q+sign(d)*.000015);
+          let c = head_corners(vec3i(i));
+          let dx = max(abs(c[0].yw-c[0].xz),abs(c[1].yw-c[1].xz));
+          let dy = max(abs(c[0].zw-c[0].xy),abs(c[1].zw-c[1].xy));
+          let dz = abs(c[1]-c[0]);
+          let slope = 128.*vec3f(max(dx.x,dx.y),max(dy.x,dy.y),max(max(dz.x,dz.y),max(dz.z,dz.w)))/(HEAD_MAX-HEAD_MIN);
+          let lip = max(1.,length(slope));
+          field = fracture_step(field,lip,rock_cut(p,HEAD).height);
+          let exit_t = (i+select(vec3f(0),vec3f(1),d>vec3f(0))-q)*(HEAD_MAX-HEAD_MIN)*inv/128.;
+          let exits = select(vec3f(FAR),exit_t,abs(d)>vec3f(1e-9));
+          cell_limit = max(.000001,min(exits.x,min(exits.y,exits.z)));
+        }
         if field < advance { advance = field; id = HEAD; }
       }
     }
-    if advance < .00065 && id != MISS { return Hit(t,id); }
+    if advance < select(.00065,.000095,cut_on) && id != MISS { return Hit(t,id); }
     // The analytic pieces are unit Lipschitz. The sampled head follows the
     // original volume tracer's conservative scale through edited voxels.
+    if cut_on {
+      t += min(cell_limit,max(.000001,advance));
+      continue;
+    }
     t += max(advance*select(.92,.55,id==HEAD),.00033);
   }
   return result;
@@ -176,6 +204,18 @@ fn surface_gradient(p: vec3f, id: u32) -> vec3f {
 fn world_surface(o: vec3f, d: vec3f, hit: Hit) -> SurfaceHit {
   let p = o+hit.t*d;
   if hit.id >= FLOOR { return SurfaceHit(p,vec3f(0,1,0),0.,0.,hit.id); }
+  if carving() && (hit.id<LEFT_EYE || hit.id==HEAD) {
+    let e = vec2f(.00015,0);
+    let grad_cut = vec3f(rock_cut(p+e.xyy,hit.id).height-rock_cut(p-e.xyy,hit.id).height,
+                         rock_cut(p+e.yxy,hit.id).height-rock_cut(p-e.yxy,hit.id).height,
+                         rock_cut(p+e.yyx,hit.id).height-rock_cut(p-e.yyx,hit.id).height)/(2.*e.x);
+    var base: f32;
+    var ng: vec3f;
+    if hit.id==HEAD { base = head_distance(p); ng = 128.*head_gradient(p); }
+    else { base = block_distance(p,hit.id); ng = block_gradient(p,hit.id); }
+    let g = ng+grad_cut;
+    return SurfaceHit(p,select(-d,normalize(g),dot(g,g)>1e-10),max(0.,-base),0.,hit.id);
+  }
   let g = surface_gradient(p,hit.id);
   let n = select(-d,normalize(g),dot(g,g)>1e-10);
   var cavity = .16;
@@ -227,6 +267,27 @@ fn head_frame() -> mat3x3f {
   return mat3x3f(x,cross(z,x),z);
 }
 
+struct RockFrame { center: vec3f, radius: f32, axes: mat3x3f }
+fn rock_frame(id: u32) -> RockFrame {
+  if id==HEAD { return RockFrame(HEAD_CENTER,.46,head_frame()); }
+  let row = RayBlocks[id];
+  let x = normalize(row.planes[0].xyz);
+  let b = row.planes[1].xyz;
+  let y = normalize(b-x*dot(b,x));
+  let z = cross(x,y);
+  return RockFrame(row.center_radius.xyz,.5*(row.planes[0].w+row.planes[2].w),
+                   mat3x3f(x,y,z*sign(dot(z,row.planes[2].xyz))));
+}
+fn carving() -> bool {
+  return {{VOLUME_CONTROLS}}().x>.5 && round({{PRESET}}())==6. && {{CONTROLS}}().y==2.;
+}
+fn cut_scale(radius: f32) -> f32 { return clamp(.90*radius,.090,.52); }
+fn rock_cut(p: vec3f,id: u32) -> FractureCut {
+  let rock = rock_frame(id);
+  let seed = u32({{CONTROLS}}().x)^continuum_hash(id*2654435761u+17u);
+  return fracture_cut(transpose(rock.axes)*(p-rock.center),cut_scale(rock.radius),seed);
+}
+
 fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bool) -> StoneSurface {
   let p = hit.p;
   let n = hit.n;
@@ -236,7 +297,7 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
     let side = hit.id-LEFT_EYE;
     let q = p-{{EMBER_CENTER}}(side);
     var emit = 1.9*{{EYE_EMISSION}}(q);
-    if round({{PRESET}}())==6. { emit = molten_eye(q,fp,{{LAVA_FILL}}(),side); }
+    if round({{PRESET}}())==6. && !carving() { emit = molten_eye(q,fp,{{LAVA_FILL}}(),side); }
     return StoneSurface(vec3f(0),n,1.,0.,0.,0.,0.,emit,1.);
   }
   if hit.id == FLOOR || hit.id == DAIS {
@@ -255,25 +316,15 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
     // Keep all 32 seed bits: a float control would alias distinct histories.
     // Only the rest-space lookup changes; every stone reads the same two donors.
     let rock_seed = u32(ctl.x)^continuum_hash(hit.id*2654435761u+17u);
-    var center = HEAD_CENTER;
-    var radius = .46;
-    var frame_ws = head_frame();
-    if hit.id < LEFT_EYE {
-      center = RayBlocks[hit.id].center_radius.xyz;
-      radius = .5*(RayBlocks[hit.id].planes[0].w+RayBlocks[hit.id].planes[2].w);
-      // The fitted support planes follow each block's long axis. Strip scale
-      // and keep the third plane's handedness so a millimetre stays a millimetre.
-      let x = normalize(RayBlocks[hit.id].planes[0].xyz);
-      let b = RayBlocks[hit.id].planes[1].xyz;
-      let y = normalize(b-x*dot(b,x));
-      let z = cross(x,y);
-      frame_ws = mat3x3f(x,y,z*sign(dot(z,RayBlocks[hit.id].planes[2].xyz)));
-    }
+    let rock = rock_frame(hit.id);
+    let radius = rock.radius;
+    let frame_ws = rock.axes;
+    let center = rock.center;
     let local = transpose(frame_ws);
     let local_fp = MaterialFootprint(local*footprint.dx_m,local*footprint.dy_m,
                                      footprint.width_m,footprint.min_axis_m);
     var surface = part_surface(local*(p-center),local*n,local*vec3f(0,-1,0),
-                               local_fp,ctl,rock_seed,radius,hit.id==HEAD);
+                               local_fp,ctl,rock_seed,radius,hit.id==HEAD,select(-1.,hit.cavity,carving()));
     surface.normal = frame_ws*surface.normal;
     return surface;
   }
@@ -283,6 +334,7 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
 }
 
 fn ray_origin(hit: SurfaceHit, d: vec3f) -> vec3f {
+  if carving() { return hit.p+hit.n*.00055+d*.00012; }
   let bump = select(.0029,.0052,hit.id==HEAD);
   return hit.p + hit.n*bump + d*.0008;
 }
@@ -291,7 +343,7 @@ fn departed_block(hit: SurfaceHit, d: vec3f) -> u32 {
   // The planes, spherical cap and smooth maxima form a convex intersection.
   // An outward ray cannot return to its own slab, even when sliding past a
   // long nearly parallel face; other slabs and the concave head still test.
-  return select(MISS,hit.id,hit.id<LEFT_EYE && dot(hit.n,d)>.035);
+  return select(MISS,hit.id,!carving() && hit.id<LEFT_EYE && dot(hit.n,d)>.035);
 }
 
 fn reflectance(s: StoneSurface) -> vec3f {
@@ -442,10 +494,16 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
   let aa = array(vec2f(-.375,-.125),vec2f(.125,-.375),vec2f(-.125,.375),vec2f(.375,.125));
   var color = vec3f(0);
   var hits = 0u;
-  for (var tap=0u; tap<4u; tap++) {
+  // The capture schedule may take just one original path per submission.
+  // Its camera stratum and low-discrepancy sequence still use the full count.
+  let batch = u32(round({{PATH_SAMPLE}}()));
+  let tap_begin = select(0u,(batch-1u)%4u,batch>0u);
+  let tap_end = select(4u,tap_begin+1u,batch>0u);
+  let tap_weight = f32(select(count/4u,1u,batch>0u));
+  for (var tap=tap_begin; tap<tap_end; tap++) {
     let d = loft_ray(px.xy+aa[tap]);
     var first: SurfaceHit;
-    if edge {
+    if edge || carving() {
       // Edge taps recast both the etched geometry and the volume, so coverage
       // comes from visibility rather than filtering neighbouring shaded pixels.
       let hit = ray_hit(frame.eye.xyz,d,0.,FAR,true,MISS);
@@ -464,14 +522,35 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
       let masks = u32(packed.z*1024.);
       first = SurfaceHit(p,n,f32(masks>>5u)/31.,f32(masks&31u)/31.,id);
     }
+    let channel = u32(round({{VOLUME_CONTROLS}}().y));
+    if carving() && channel>0u {
+      if first.id<LEFT_EYE || first.id==HEAD {
+        var aov = vec3f(0.);
+        switch channel {
+          case 1u: { aov = vec3f(first.cavity/.096); }
+          case 2u: { aov = .5+.5*first.n; }
+          case 3u: {
+            let cut = rock_cut(first.p,first.id);
+            if first.cavity>.0005 { aov[cut.cause] = 1.; }
+          }
+          case 4u: {
+            let l = normalize(vec3f(-.91,.23,.35));
+            aov = vec3f(f32(dot(first.n,l)>0. && ray_hit(ray_origin(first,l),l,0.,FAR,false,MISS).id==MISS));
+          }
+          default: { aov = vec3f(1); }
+        }
+        color += aov*tap_weight;
+      }
+      continue;
+    }
     if first.id == MISS {
-      if !audit { color += studio_backdrop(d)*f32(count/4u); }
+      if !audit { color += studio_backdrop(d)*tap_weight; }
       continue;
     }
     var backdrop = 0.;
     if first.id == FLOOR { backdrop = smoothstep(10.,33.,distance(frame.eye.xyz,first.p)); }
     if backdrop >= 1. {
-      if !audit { color += studio_backdrop(d)*f32(count/4u); }
+      if !audit { color += studio_backdrop(d)*tap_weight; }
       continue;
     }
     let fp = 2.*distance(frame.eye.xyz,first.p)/(f32(frame.size.y)*abs(frame.view_proj[1][1]));
@@ -479,12 +558,12 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
     // half-width cone into both the donor lookup and subsequent bounces.
     let tap_width = fp*select(1.,.5,round({{PRESET}}())>=7.);
     let surface = material(first,tap_width,-d,variant,true);
-    for (var i=tap; i<count; i+=4u) {
+    for (var i=select(tap,batch-1u,batch>0u); i<select(count,batch,batch>0u); i+=4u) {
       let path = integrate(first,surface,-d,tap_width,i,count,key,variant);
       color += select(mix(path.light,studio_backdrop(d),backdrop),path.light,audit);
       hits += path.hits;
     }
   }
   // Alpha packs four six-bit sample counters for direct HDR readback.
-  return vec4f(color/f32(count),f32(hits));
+  return vec4f(color/f32(select(count,1u,batch>0u)),f32(hits));
 }
