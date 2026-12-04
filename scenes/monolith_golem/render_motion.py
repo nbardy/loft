@@ -197,11 +197,15 @@ def main():
     assert signals["source_sha256"]==sha256(args.wav.read_bytes()).hexdigest()
     revision=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
     if not args.review:
-        # Reuse only completed frames from the same committed graph, waveform and table.
-        if subprocess.check_output(["git","diff","HEAD","--name-only"],cwd=ROOT).strip():
-            raise RuntimeError("Commit the scored scene before using the delivery frame cache")
-        digest=sha256(args.signals.read_bytes()).hexdigest()
-        work=work/f"{revision[:12]}-{digest[:12]}"
+        # Include working sources so a local edit invalidates the cache before it is committed.
+        digest=sha256(args.signals.read_bytes())
+        digest.update((ROOT/"target/lab/loft-tools").read_bytes())
+        for folder in (SCENE,ROOT/"stdlib"):
+            for source in sorted(folder.rglob("*")):
+                if source.suffix in (".py",".loft",".wgsl"):
+                    digest.update(str(source.relative_to(ROOT)).encode())
+                    digest.update(source.read_bytes())
+        work=work/digest.hexdigest()[:20]
     work.mkdir(parents=True,exist_ok=True)
     packet=signals["rates"]["24"]
     rows=np.asarray(packet["rows"])
