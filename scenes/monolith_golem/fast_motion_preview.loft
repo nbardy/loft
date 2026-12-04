@@ -47,8 +47,8 @@ fn preview_sky(rd: rgb, sun: rgb) -> rgb {
 }
 
 camera Main {
-  eye: [8.2 * sin(view_yaw), 1.69, 8.2 * cos(view_yaw)]@World,
-  at: [0,1.54,0.10]@World,
+  eye: [8.4 * sin(view_yaw), 1.70, 8.4 * cos(view_yaw)]@World,
+  at: [0,1.58,0.10]@World,
   fov: 32deg
 }
 

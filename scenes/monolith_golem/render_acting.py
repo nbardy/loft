@@ -43,10 +43,13 @@ SCENE_PATH = SCENE / "fast_motion_preview.loft"
 
 
 def capture(post, n, name, *, audit=0, clay=0, yaw=0.0):
-    return post("render", {
+    request = {
         "t": n / FPS, "size": f"{SIZE[0]}x{SIZE[1]}", "out": name,
-        "live": {"audit_hdr": audit, "clay": clay}, "set": {"view_yaw": yaw},
-    })
+        "live": {"audit_hdr": audit, "clay": clay},
+    }
+    if yaw:
+        request["set"] = {"view_yaw": yaw}
+    return post("render", request)
 
 
 def reframe(source, n):
@@ -58,8 +61,8 @@ def reframe(source, n):
 
     push = ease(70, 94) * (1.0 - ease(151, 171))
     width, height = source.size
-    w, h = width * (1.0 - 0.16 * push), height * (1.0 - 0.16 * push)
-    x, y = width / 2, height * (0.50 - 0.053 * push)
+    w, h = width * (1.0 - 0.12 * push), height * (1.0 - 0.12 * push)
+    x, y = width / 2, height * (0.50 - 0.042 * push)
     return source.resize(SIZE, Image.Resampling.LANCZOS, box=(x-w/2, y-h/2, x+w/2, y+h/2))
 
 
@@ -123,6 +126,8 @@ def final(output, temporary):
         raise RuntimeError(f"Pre-film audit found {bad_pixels} non-finite pixels")
 
     panels = []
+    strip = []
+    strip_frames = {0, 58, 78, 99, 136, 145, 163, 191}
     image_hashes = set()
     labels = dict(STORY)
     for n in range(FRAMES):
@@ -132,6 +137,9 @@ def final(output, temporary):
         still.save(path)
         if n in labels:
             panels.append((n, labels[n], still))
+        if n in strip_frames:
+            strip.append((n, labels.get(n, f"Frame {n:03d}"), still))
+    sheet(output / "acting_filmstrip_8f.webp", strip, "Obsidian Monolith  /  clip inspection", 4)
     sheet(output / "acting_storyboard_12f.webp", panels, "Obsidian Monolith  /  turn, roar, chest beat, challenge", 4)
 
     clip = output / "acting_preview.mp4"
@@ -146,10 +154,13 @@ def final(output, temporary):
     if (probe["codec_name"], probe["r_frame_rate"], int(probe["nb_read_frames"])) != ("av1", "24/1", FRAMES):
         raise RuntimeError(f"Unexpected video stream {probe}")
 
+    hardware = json.loads(subprocess.check_output(["system_profiler", "SPDisplaysDataType", "-json"]))
+    adapter = hardware["SPDisplaysDataType"][0]["_name"]
     gpu = [entry["gpu_ms"] for entry in metrics if entry.get("gpu_ms") is not None]
     (output.parent / "metrics.json").write_text(json.dumps({
         "scene": str(SCENE_PATH.relative_to(ROOT)),
         "schedule": "fast_motion_preview",
+        "adapter": f"{adapter} (Metal)",
         "gpu_contention": "cooperative 50% allocation; not an exclusive benchmark",
         "render_size": list(SIZE),
         "clip": {k: probe[k] for k in ("codec_name", "r_frame_rate", "nb_read_frames", "duration", "width", "height")},

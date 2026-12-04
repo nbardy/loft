@@ -53,4 +53,16 @@ Native clip moved the character across all three frames. The first wrist reached
 
 ### Observed result
 
-Pending the first posed proxy sheet.
+The two proxy clay sheets show movement on the server. The planted opening, readable head tilt and mouth, and raised palms all separate. The two strike poses still put the inside fist near an eye. The tight crop also trims the outer fingers at roar apex and leaves little headroom at the challenge.
+
+## 2026-12-04 05:12 UTC · Put the strikes on the ribs and protect the silhouette
+
+### Direction and prediction
+
+- Bring the striking wrists down 0.25 m and tip the curled knuckles forward before yawing them into the sternum. The tilted fist should touch the ribs around 1.8 m above the dais while leaving both eyes legible. Reduce the guard height and let the opposite wrist recoil out.
+- Reduce the optical push on the roar from 16% to 12%, pull elbows inward slightly, and leave more margin above the final palms. Keep the framing wide for the opening support change.
+- Add a small breath and head watch to the existing held approach handoff over 0–2.4 s. A synthetic gait would overlap the separate locomotion study and weaken the contact handoff.
+
+### Observed result
+
+Pending the final clay and beauty review.

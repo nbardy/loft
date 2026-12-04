@@ -41,6 +41,8 @@ fn strike(t: s, beat: s) -> f = strike_envelope(t, beat - 0.111s, 0.37s, 0.024s)
 fn kick(t: s, beat: s) -> f =
   spring_follow(0.0, 4.2, 0.0, 4.2, 0.57, max(0s, t - beat)).x
 
+# A shallow inhale during the approach handoff leaves both fists loaded.
+fn prelude(t: s) -> f = smootherstep(0.12s, 1.10s, t) * (1.0 - smootherstep(1.10s, 2.35s, t))
 fn roar(t: s) -> f = smootherstep(3.77s, 4.14s, t) * (1.0 - smootherstep(4.87s, 5.41s, t))
 fn bow(t: s) -> f = smootherstep(3.57s, 3.78s, t) * (1.0 - smootherstep(3.78s, 4.03s, t))
 fn spread(t: s) -> f = smootherstep(6.58s, 7.35s, t)
@@ -64,7 +66,7 @@ fn chest_pose(t: s, root: frame@World) -> frame@World {
   let a = left_kicks(t)
   let b = right_kick(t)
   let recoil = a + b
-  let lean = 0.075 * bow(t) - 0.19 * rise - 0.11 * roar(t) - 0.91 * recoil + 0.08 * spread(t)
+  let lean = 0.030 * prelude(t) + 0.075 * bow(t) - 0.19 * rise - 0.11 * roar(t) - 0.91 * recoil + 0.08 * spread(t)
   let chest_rot = q_mul(yaw(body_yaw(t) + 0.65rad * (b - a)), q_mul(pitch(1rad * lean), roll(0.65rad * (a - b))))
   let hinge = pose_point(root, HIP_HINGE) + [0,0,-0.46*recoil]
   rigid(HIP_HINGE, hinge, chest_rot)
@@ -72,8 +74,8 @@ fn chest_pose(t: s, root: frame@World) -> frame@World {
 
 pub fn skull_pose(t: s) -> frame@World {
   # Keep rim and sockets glued to the same skull transform. The eyes lead the turn.
-  let head_yaw = OPEN_YAW * (1.0 - smootherstep(2.49s, 3.37s, t))
-  let angle = 0.08 * bow(t) - 0.37 * roar(t) + 0.06 * spread(t) - 0.48 * (left_kicks(t) + right_kick(t))
+  let head_yaw = OPEN_YAW * (1.0 - smootherstep(2.49s, 3.37s, t)) + 0.13rad * prelude(t)
+  let angle = -0.055 * prelude(t) + 0.08 * bow(t) - 0.37 * roar(t) + 0.06 * spread(t) - 0.48 * (left_kicks(t) + right_kick(t))
   let head_rot = q_mul(yaw(head_yaw), pitch(1rad * angle))
   let chest = chest_pose(t, root_pose(t))
   rigid(HEAD_HINGE, pose_point(chest, HEAD_HINGE), head_rot)
@@ -106,9 +108,9 @@ fn arm(t: s, chest: frame@World, side: f, piece: u) -> frame@World {
   let bind = pose([-0.33, 0, -0.10], yaw(OPEN_YAW))
   let lift = if right { smootherstep(2.66s, 3.45s, t) } else { smootherstep(3.03s, 3.69s, t) }
   let ready = [side * 1.73, if right { 0.83 } else { 0.65 }, 0.43]
-  let flare = ready + [side * 0.55, 0.52, -0.12]
-  let wind = [side * 1.49, if right { 1.79 } else { 1.88 }, 1.46]
-  let hit = [side * 0.43, if right { 2.01 } else { 2.05 }, if right { 1.11 } else { 1.07 }]
+  let flare = ready + [side * 0.42, 0.52, -0.12]
+  let wind = [side * 1.49, if right { 1.67 } else { 1.76 }, 1.39]
+  let hit = [side * 0.43, if right { 1.76 } else { 1.80 }, if right { 1.19 } else { 1.16 }]
   let hit_weight = if right { strike(t, 6.0416667s) } else { strike(t, 5.6666667s) + strike(t, 6.375s) }
   let challenge = [side * 2.51, if right { 2.39 } else { 2.58 }, 0.58]
   let swing = [side * 0.37, -0.28, -0.23] * sin(3.1415927 * open)
@@ -120,7 +122,7 @@ fn arm(t: s, chest: frame@World, side: f, piece: u) -> frame@World {
 
   # Wrist roll follows the strike into the ribs, then presents the palms on the spread.
   let cock = q_mul(yaw(side * 0.18rad), pitch(-0.55rad))
-  let punch = yaw(side * -2.93rad)
+  let punch = q_mul(yaw(side * -2.93rad), pitch(-0.57rad))
   let challenge_hand = q_mul(roll(side * -0.32rad), pitch(-2.02rad))
   let hand = q_slerp(cock, q_slerp(yaw(side * -2.15rad), punch, hit_weight), guard)
   let wrist_rot = q_slerp(pose_rotation(bind), q_mul(pose_rotation(chest), q_slerp(hand, challenge_hand, open)), lift)
