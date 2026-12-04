@@ -5,9 +5,15 @@ fn bark_axis(site: StemSite) -> mat3x3f {
     return site.frame*mat3x3f(vec3f(n.y,0,-n.x),vec3f(0,1,0),vec3f(n.x,0,n.y));
 }
 
-fn intact_fibre(site: StemSite,ng: vec3f,fp: MaterialFootprint,uv: vec2f,
+fn intact_fibre(site: StemSite,ng: vec3f,fp: MaterialFootprint,chart_uv: vec2f,
                 seed: u32,depth: f32,y: f32) -> CedarSurface {
     let period = TURN*site.chart_radius;
+    let turns = floor(chart_uv.x/period+.5);
+    let centered = fma(-turns,period,chart_uv.x);
+    // Align native float representations of u and u+C before entering
+    // the fine donor stencil. Use an extra turn near the back branch.
+    let anchor = select(1.,2.,centered<-.4375*period);
+    let uv = vec2f(fma(anchor-turns,period,chart_uv.x)-anchor*period,chart_uv.y);
     let basis = bark_axis(site);
     let metric = mat2x2f(vec2f(site.chart_radius/max(.10,length(site.xy)),0),vec2f(0,1));
     let dx = metric*(transpose(basis)*fp.dx_m).xy;

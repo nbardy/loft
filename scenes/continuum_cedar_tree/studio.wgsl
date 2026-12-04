@@ -137,9 +137,11 @@ fn seam_probe(uv: vec2f,seed: u32) -> vec3f {
     let b = intact_fibre(site,n,fp,other,seed,e,y);
     // Report a strict threshold mask: metres for cuts, Euclidean error for
     // the finish, and 1-cosine for the resulting shading normals.
-    return vec3f(f32(abs(d-e)>=.001),
-        f32(max(length(a.color-b.color),abs(a.roughness-b.roughness))>=.001),
-        f32(dot(a.normal,b.normal)<=.99999));
+    let cut_failed = invalid(vec3f(d,e,0)) || abs(d-e)>=.001;
+    let finish_failed = invalid(a.color) || invalid(b.color) || invalid(vec3f(a.roughness,b.roughness,0))
+        || max(length(a.color-b.color),abs(a.roughness-b.roughness))>=.001;
+    let normal_failed = invalid(a.normal) || invalid(b.normal) || dot(a.normal,b.normal)<=.99999;
+    return vec3f(f32(cut_failed),f32(finish_failed),f32(normal_failed));
 }
 
 fn backdrop(uv: vec2f) -> vec3f {
