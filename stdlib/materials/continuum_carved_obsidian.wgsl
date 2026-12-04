@@ -42,15 +42,20 @@ fn carved_obsidian(p: vec3f,n: vec3f,fp: MaterialFootprint,ctl: vec4f,seed: u32,
     let cut = fracture_cut(p,scale,seed);
     let aa = min(.006,.45*fp.width_m);
     let rim = select(select(.013,.030,cut.cause==1u),.048,cut.cause==2u)*scale;
-    let glass = smoothstep(max(.00025,rim-aa),rim+.018*scale+aa,depth);
+    // Host fragments bridge the brecciated margin. Their solid-looking
+    // facets peter out before the deepest part of the glass pool.
+    let grains = glass_grit(p*125.,seed+803u);
+    let clast = basalt_clast(p,seed+372u)*continuum_band_gain(fp.width_m,28.,85.);
+    let thickness = rim+select(0.,scale*(.014*grains+.065*clast),cut.cause==2u);
+    let glass = smoothstep(max(.00025,thickness-aa),thickness+.018*scale+aa,depth);
     let collar = smoothstep(.0002,.011*scale,depth)*(1.-glass);
-    let chip = select(0.,basalt_clast(p,seed+372u)*continuum_band_gain(fp.width_m,30.,90.),cut.cause==2u)*collar;
+    let chip = select(0.,clast,cut.cause==2u)*collar;
     let pore = basalt_pore(p,fp.width_m,seed);
     let pit = basalt_vesicle(p,n,fp.width_m,seed+411u,.052,vec2f(.0145,.0225),
                              normalize(vec3f(.65,-.18,.65)),.195);
     let gas = .27+.73*smoothstep(.27,.68,glass_grit(p*9.3,seed+716u));
     let fabric = glass_grit(p*32.,seed+801u);
-    let matrix = vec3f(.023,.026,.029)*(.86+.30*fabric-.13*pore.w);
+    let matrix = vec3f(.021,.024,.027)*(.73+.51*fabric+.20*(grains-.5)*continuum_band_gain(fp.width_m,70.,175.)-.18*pore.w);
     let color = mix(matrix,vec3f(.0043,.0062,.0081),glass)+chip*vec3f(.030,.022,.014);
     let rough = mix(.58+.10*fabric,.046+.025*(1.-ctl.z),glass)+.12*chip;
     let slope = (1.-glass)*(gas*pit.slope+pore.xyz);

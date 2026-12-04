@@ -5,7 +5,6 @@
 import argparse
 import hashlib
 import json
-import math
 from pathlib import Path
 from PIL import Image, ImageDraw
 from study_capture import face_crop, font
@@ -30,8 +29,8 @@ def equivalent_pixels(image, band=0):
 
 def depth_stats(im):
     hist = im.getchannel(0).histogram()
-    return {"max_mm": 80*linear(max(i for i,n in enumerate(hist) if n)),
-            "pixels_over_10mm": sum(n for i,n in enumerate(hist) if 80*linear(i)>10),
+    return {"max_mm": 96*linear(max(i for i,n in enumerate(hist) if n)),
+            "pixels_over_10mm": sum(n for i,n in enumerate(hist) if 96*linear(i)>10),
             "clipped_pixels": hist[255]}
 
 
@@ -59,7 +58,7 @@ def compose(controls, archive, photo):
     depths = [Image.new("RGB",depth.size),Image.new("RGB",depth.size),depth]
     w = 490
     xs = [224+i*(w+10) for i in range(3)]
-    plate = Image.new("RGB",(xs[-1]+w+32,2170),PAPER)
+    plate = Image.new("RGB",(xs[-1]+w+32,2240),PAPER)
     d = ImageDraw.Draw(plate)
     label(d,(30,18),"Obsidian in carved basalt",56,serif=True)
     label(d,(32,95),"Monolith Golem   /   66 stones   ·   32 samples per pixel   ·   matched camera, seed and exposure",24,SUB)
@@ -67,7 +66,7 @@ def compose(controls, archive, photo):
         label(d,(x,150),name,32,serif=True)
     y=202
     for title,caption,row in [("Monolith","Full figure",heroes),("Face","2.5× crop",[face_crop(h) for h in heroes]),
-                              ("Beveled block","Film Studio",blocks),("Recession","0–80 mm",depths)]:
+                              ("Beveled block","Film Studio",blocks),("Recession","0–96 mm",depths)]:
         d.line((32,y,plate.width-32,y),fill="#afb3ad",width=1)
         label(d,(32,y+18),title,28,serif=True)
         label(d,(32,y+63),caption,21,SUB)
@@ -106,8 +105,8 @@ def compose(controls, archive, photo):
     row("The exposed glass",[(rgb(photo),"Tumbled obsidian · reference photograph"),
                             (raw("specimens"),"Film Studio · sphere and beveled block"),
                             (raw("rake"),"Grazing strip · same solids")],310)
-    row("Surface recession and fracture walls",[(face_crop(raw("hero_depth")),"Face · 0–80 mm"),
-          (depth,"Block · 0–80 mm"),(specimen("normal"),"Geometric wall normal"),
+    row("Surface recession and fracture walls",[(face_crop(raw("hero_depth")),"Face · 0–96 mm"),
+          (depth,"Block · 0–96 mm"),(specimen("normal"),"Geometric wall normal"),
           (specimen("boundary"),"Red vein · green rind · blue breccia")],345)
     row("Optics and geometric evidence",[(specimen("albedo"),"Linear albedo"),
            (specimen("roughness"),"Perceptual roughness"),(specimen("outline_loss"),"Lost silhouette coverage"),
@@ -149,7 +148,7 @@ def compose(controls, archive, photo):
     report=dict(mode="multi_bounce_hdr",hero_spp=32,hero_camera_time_s=7.31,hero_size=heroes[0].size,
                 face_crop=[409,246,969,806],block_crop=BLOCK,base_parts=66,seed=1,
                 controls={"v1.2":"7d5cc9f4","study_01":"454a136b","source":str(controls)},
-                depth_unit="80 mm × inverse_sRGB(byte / 255); depth is minus the parent field at the carved hit",
+                depth_unit="96 mm × inverse_sRGB(byte / 255); depth is minus the parent field at the carved hit",
                 historical_depth="Exact analytical zero from the two undisplaced forms",
                 hdr_masks=masks,nonfinite_hdr_pixels=nonfinite,audited_hdr_pixels=sum(m["pixels"] for m in masks),
                 geometry=evidence,removal_lipschitz=2.90,source_sha256=source,

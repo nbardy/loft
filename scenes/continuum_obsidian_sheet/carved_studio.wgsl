@@ -53,7 +53,19 @@ fn carved_sample(px: vec2f,cam: vec4f,ctl: vec4f,channel: u32) -> vec3f {
     let right = normalize(cross(vec3f(0,1,0),v));
     let up = cross(v,right);
     let span = select(.56,.001*cam.x,slab);
-    let origin = select(vec3f(0,.104,0),vec3f(0),slab)+v*.85+span*(right*uv.x+up*uv.y);
+    var slab_center = vec3f(.027,.019,0);
+    if slab && {{LOCKED}}()>.5 {
+        // The rest-space root has t=0, c=0 at z=0. Pin the optical axis
+        // to its actual recessed hit, which stays fixed throughout the dolly.
+        let bits = continuum_hash(seed);
+        let a = 1.95*(f32(bits&1023u)/1023.-.5);
+        let phi = 6.28318*f32((bits>>10u)&1023u)/1023.;
+        let along = vec2f(cos(a),sin(a));
+        let xy = .32*sin(phi)*(-.32*along+.313*vec2f(-along.y,along.x));
+        let start = vec3f(xy,.12);
+        slab_center = start-vec3f(0,0,specimen_hit(start,vec3f(0,0,-1),.4,seed,true,true));
+    }
+    let origin = select(vec3f(0,.104,0),slab_center,slab)+v*.85+span*(right*uv.x+up*uv.y);
     var o = origin;
     var dir = -v;
     var throughput = 1.;
@@ -97,7 +109,7 @@ fn carved_sample(px: vec2f,cam: vec4f,ctl: vec4f,channel: u32) -> vec3f {
         let visible = specimen_visible(p,n,key,seed,slab);
         if channel>0u {
             switch channel {
-                case 1u: { return vec3f(depth/.08); }
+                case 1u: { return vec3f(depth/.096); }
                 case 2u: { return .5+.5*n; }
                 case 3u: {
                     var cause = vec3f(0.);

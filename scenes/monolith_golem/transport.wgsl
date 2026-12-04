@@ -297,7 +297,7 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
     let side = hit.id-LEFT_EYE;
     let q = p-{{EMBER_CENTER}}(side);
     var emit = 1.9*{{EYE_EMISSION}}(q);
-    if round({{PRESET}}())==6. { emit = molten_eye(q,fp,{{LAVA_FILL}}(),side); }
+    if round({{PRESET}}())==6. && !carving() { emit = molten_eye(q,fp,{{LAVA_FILL}}(),side); }
     return StoneSurface(vec3f(0),n,1.,0.,0.,0.,0.,emit,1.);
   }
   if hit.id == FLOOR || hit.id == DAIS {
@@ -521,7 +521,7 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
       if first.id<LEFT_EYE || first.id==HEAD {
         var aov = vec3f(0.);
         switch channel {
-          case 1u: { aov = vec3f(first.cavity/.08); }
+          case 1u: { aov = vec3f(first.cavity/.096); }
           case 2u: { aov = .5+.5*first.n; }
           case 3u: {
             let cut = rock_cut(first.p,first.id);
