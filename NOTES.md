@@ -19,3 +19,11 @@
 **Alternatives considered.** Lowering the output size would not shrink the cold transport shader. Rebuilding the toolchain would not affect that shader, and the study uses the warmed binaries.
 
 **Observed result.** Pending a one-pipeline graph render.
+
+## 2026-12-04 06:37 UTC — Keep the original donor bake, trim the portrait's unreachable work
+
+**Hypothesis.** The full portrait shader specializes two bark charts per rounded timber part and four primary samples per pixel. Its hand-lens direct donor reconstruction can be computed in the fine bank instead. At the locked 1,400 px Monolith framing, the screen-space footprint is already larger than the 1.22 mm crossover, so this should leave matched portraits effectively identical while reducing cold Metal compilation. Keep the registered original evaluator active for hand-lens studio specimens and keep the fine 0.102 mm bank active for billet lookups.
+
+**Alternatives considered.** Cutting transport bounces or changing geometry would spoil the fixed studio comparison. A coarse color lookup would discard the slope variance and tear fibres that the fine bank already carries.
+
+**Observed result.** Pending native GPU readback.

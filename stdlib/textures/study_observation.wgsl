@@ -13,7 +13,7 @@ fn study_linear(s: StudyObservation) -> ContinuumTexel {
 // seam. Each overlapping patch reads an inset of the source, never a hard
 // wrap across opposite sides of the photographed study chart.
 fn study_patch(bank: u32, q: vec2f, period: f32, footprint: f32, state: ContinuumState,
-               rotate: bool, broad_contrast: f32) -> ContinuumTexel {
+               rotate: bool, broad_contrast: f32, native_detail: f32) -> ContinuumTexel {
     let gain = bitcast<f32>(state.gain_bits);
     let pitch = bitcast<f32>(select(state.pitch0_bits,state.pitch1_bits,bank==1u));
     let span = 256.*pitch;
@@ -27,7 +27,6 @@ fn study_patch(bank: u32, q: vec2f, period: f32, footprint: f32, state: Continuu
     let neighbor = vec2i(sign(frac));
     let w = .5*smoothstep(vec2f(.39),vec2f(.5),abs(frac));
     let lod = log2(max(1.,footprint/pitch));
-    let detail = 1.-smoothstep(.00082,.00122,footprint);
     let turns = array(vec2f(1,0),vec2f(0,1),vec2f(-1,0),vec2f(0,-1));
     var sum: ContinuumTexel;
     for (var i=0u; i<4u; i++) {
@@ -51,7 +50,7 @@ fn study_patch(bank: u32, q: vec2f, period: f32, footprint: f32, state: Continuu
             let mean = continuum_sample_mip(bank,vec2f(.5),8u,gain);
             tile = continuum_mix(mean,baked,broad_contrast);
         }
-        if bank==1u && detail>0. {
+        if native_detail>0. {
             // At a hand-lens footprint the fine inset cannot supply the exact
             // local fibre or crystal phase everywhere on this broad face.
             // Recover its registered residual from the ORIGINAL evaluator at
@@ -67,7 +66,7 @@ fn study_patch(bank: u32, q: vec2f, period: f32, footprint: f32, state: Continuu
             resolved.slope_height_r4 += tile.slope_height_r4-baked.slope_height_r4;
             resolved.second_mask += vec4f(d.xxy*shift_mu.xyy+shift_mu.xxy*d.xyy+
                 shift_mu.xxy*shift_mu.xyy,0);
-            tile = continuum_mix(tile,resolved,detail);
+            tile = continuum_mix(tile,resolved,native_detail);
         }
         let t = continuum_pullback(tile,rot);
         sum.pigment_phase += alpha*t.pigment_phase;
@@ -78,12 +77,12 @@ fn study_patch(bank: u32, q: vec2f, period: f32, footprint: f32, state: Continuu
 }
 
 fn study_chart(q: vec2f, period: f32, footprint: f32, state: ContinuumState, rotate: bool,
-               broad_contrast: f32) -> ContinuumTexel {
-    var broad = study_patch(1u,q,period,footprint,state,rotate,broad_contrast);
-    let original = 1.-smoothstep(.00082,.00122,footprint);
+               broad_contrast: f32, use_native_detail: bool) -> ContinuumTexel {
+    let original = select(0.,1.-smoothstep(.00082,.00122,footprint),use_native_detail);
+    var broad = study_patch(1u,q,period,footprint,state,rotate,broad_contrast,original);
     let fine_weight = 1.-original;
     if fine_weight>0. {
-        let fine = study_patch(0u,q,period,footprint,state,rotate,1.);
+        let fine = study_patch(0u,q,period,footprint,state,rotate,1.,0.);
         let a = broad.slope_height_r4.xy;
         let b = fine.slope_height_r4.xy*fine_weight;
         broad.pigment_phase = vec4f(broad.pigment_phase.rgb+fine_weight*fine.pigment_phase.rgb,

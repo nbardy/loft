@@ -217,7 +217,9 @@ fn bark_cut_surface(chart: BarkChart, fp: MaterialFootprint,
     let old_gain = select(mix(contrast,.10+.13*retained,merged),1.,billet);
     let cedar_gain = mix(.42+.22*retained,.23+.15*retained,merged);
     let rind_gain = select(old_gain,cedar_gain,cedar);
-    let t = study_chart(warped,period,major,state,false,rind_gain);
+    // The portrait's footprint resolves the baked fibres. Keep the live
+    // hand-lens evaluator on the studio chart and out of the billet tracer.
+    let t = study_chart(warped,period,major,state,false,rind_gain,!billet);
     if cedar {
         // Oxidized bark carries the donor's fibre pigment even between
         // events. Grey fibres survive only along the raised, broken lips.
