@@ -5,7 +5,7 @@ use stdlib::materials::continuum_obsidian::{bake_continuum_obsidian,obsidian_con
 param path_sample: f = 0 in 0..32
 fn sample_index() -> f = path_sample
 struct PathSum { radiance_count: v4 }
-schedule resolve_paths() {
+pub schedule resolve_paths() {
   table(PathSums,row: PathSum,capacity: 1960000)
   pass accumulate_paths reads [FrameUniform,TransportHdr] writes [PathSums] {
     dispatch("path_sum.wgsl","accumulate",TransportHdr,sample_index: sample_index)

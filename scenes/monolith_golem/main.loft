@@ -17,7 +17,7 @@ param samples_per_pixel: f = 16.0 in 4.0..32.0
 fn glass_variant() -> f = obsidian_variant
 fn glass_samples() -> f = samples_per_pixel
 fn all_paths() -> f = 0
-schedule direct_transport() {}
+pub schedule direct_transport() {}
 
 
 # Distance travelled by magma from the two sockets through the cooling cracks.
