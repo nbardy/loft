@@ -27,3 +27,11 @@
 **Alternatives considered.** Cutting transport bounces or changing geometry would spoil the fixed studio comparison. A coarse color lookup would discard the slope variance and tear fibres that the fine bank already carries.
 
 **Observed result.** Pending native GPU readback.
+
+## 2026-12-04 06:39 UTC — Use the two registered banks for wrapped studio specimens
+
+**Hypothesis.** The same cold fragment-compile stall affects the studio when the ray tracer inlines the direct donor reconstruction at every possible patch and bounce. Let wrapped cedar reconstruct from the baked 4 mm broad observations plus the 0.102 mm fine residual, the same data the portrait uses. A 0.2 mm fibre still spans about two fine texels. The explicit original-source studio comparison still evaluates the exact analytic donor. Expect the studio cold graph to produce frames inside the five-minute burst and the wrapped near view to retain the larger fibre tears.
+
+**Alternatives considered.** Leave the live direct reconstruction inside the wrapped shading loop and extend the gate. Both GPU shares are currently reserved by running jobs, so a regular shared allocation with a longer limit cannot start. The original comparison channel already provides an analytic hand-lens control and the bake samples that same function.
+
+**Observed result.** Pending native preview. The first studio server has not emitted an image during its initial shared burst.
