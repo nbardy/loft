@@ -4,6 +4,11 @@
 @fragment fn fs_acting(in: BloomVert) -> @location(0) vec4f {
   let dims = vec2i(textureDimensions(hdr_tex));
   let px = clamp(vec2i(in.clip.xy), vec2i(0), dims - 1);
+  if {{JOINTS}}() > 1.5 {
+    let id=textureLoad(vis_tex,px,0).x;
+    let covered=id>=0x77770100u && id<0x77770144u;
+    return vec4f(vec3f(select(0.,1.,covered)),1.);
+  }
   if {{JOINTS}}() > 0.5 {
     // A column is one little-endian byte. Invert Swapchain sRGB so the PNG preserves all f32 bits.
     let x=u32(px.x); let y=u32(px.y);

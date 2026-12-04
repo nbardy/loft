@@ -1,7 +1,8 @@
 {{STORAGE}}
 {{RIG}}
 @group(1) @binding(0) var<storage,read> MotionKeys: array<vec4f>;
-@group(1) @binding(1) var<storage,read_write> ActingParts: array<ActingPart>;
+@group(1) @binding(1) var<storage,read> CurrentAudio: array<vec4f>;
+@group(1) @binding(2) var<storage,read_write> ActingParts: array<ActingPart>;
 
 @compute @workgroup_size(64)
 fn pose_parts(@builtin(global_invocation_id) thread: vec3u) {
@@ -36,6 +37,16 @@ fn pose_parts(@builtin(global_invocation_id) thread: vec3u) {
         rot={{MUL}}(normalize(vec4f(cross(a,d),1.+dot(a,d))),parent);
       }
     }
+    if (id>=23u && id<=32u) || (id>=48u && id<=57u) {
+      // Rotate both phalanges about the same knuckle so the finger stays articulated.
+      let right=id>=48u;
+      let digit=(id-select(23u,48u,right))/2u;
+      let proximal=id-(id-select(23u,48u,right))%2u;
+      let pivot={{LAYOUT}}(proximal,0u).xyz-vec3f(0.,-0.025,0.12);
+      let spread=array(0.43,0.14,-0.15,-0.46,0.53)[digit]*select(1.,-1.,right)*MotionKeys[k+31u].x;
+      at+= {{ROTATE}}(rot,pivot-anchor); anchor=pivot;
+      rot={{MUL}}(rot,yaw(spread));
+    }
     let axis = {{LAYOUT}}(id,1u).xyz;
     let sizes = {{LAYOUT}}(id,2u);
     let uy = normalize(axis);
@@ -59,6 +70,8 @@ fn pose_parts(@builtin(global_invocation_id) thread: vec3u) {
     let center=MotionKeys[k+4u].xyz+{{ROTATE}}(part.rotation,bind-NECK);
     part.center_radius=vec4f(center,select(0.135,1.04,id==HEAD));
     part.controls=vec4f(select(0.29,0.76,id==HEAD),face.y,face.x,face.z);
+    let audio_row=CurrentAudio[0];
+    part.planes[0]=vec4f(audio_row.xyz,MotionKeys[k+31u].x);
   }
   ActingParts[id] = part;
 }

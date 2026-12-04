@@ -26,3 +26,11 @@ A fixed-tick bake gives a seekable study. An interactive controller retains the 
 The worked 96 Hz, 24 fps example and its readback instrument are in `scenes/monolith_golem/fast_motion_preview.loft` and `scenes/monolith_golem/render_motion.py`. The source takes the initial bind, support changes and acting score all the way to the traced stone attachments.
 
 In a custom WGSL pass, include `stdlib/motion/solve.wgsl` alongside the Loft callbacks. It declares the `SoftLimb` record used by the compiled function signatures.
+
+## Charge through the shoulders
+
+For a gorilla arm-vault, stage the gait in the direction of travel. Reach with both fists, staggering the catches slightly. Latch each fist in world space ahead of its shoulder. Let the elbow open and carry the rising shoulder past that support. Delay the hip crest and gather the bent rear legs underneath the trunk while the arms bear weight. The rear toes then drive as the fists release and reach again. Ease the travel distance and its derivative into the last catch before the planted pivot.
+
+Measure each complete forelimb stance in the same world frame as the drawing pass. Record shoulder height gain and signed shoulder travel relative to the planted fist, rear-toe clearance and transverse hip excursion. A sub-millimetre pin alone says nothing about how the body crosses it.
+
+Deliver motion previews with FFmpeg using `-c:v libx264 -pix_fmt yuv420p -movflags +faststart`. Use stereo 48 kHz AAC for a muxed score. Verify H.264, yuv420p, frame count and duration with ffprobe and confirm the MP4 moov atom precedes mdat.
