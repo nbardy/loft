@@ -55,3 +55,13 @@ The baked native graph reached the first 1,400 px beauty in under 30 seconds of 
 **Alternatives considered.** A tighter crop would hide the mismatched end grain and would break comparison framing. Applying the transverse recipe to the sphere pole would add a cut surface to a round specimen and would obscure the actual chart limitation.
 
 **Observed result.** Pending the final trunk capture.
+
+## 2026-12-04 06:49 UTC — Resolve the seam below the stock display quantization
+
+**Observed.** All three narrow seam probes read zero. The six-probe set includes three windows spanning the full turn and the centered chart boundary. Those broader probes peak at one display code, which only bounds the error between 0.0001225 and 0.0003676 with the stock 16× encoding. At 1,800 mm, the directional power peaks are 7.49× in both beauty and albedo and the nominal 440 mm recurrence is below 0.05 in magnitude. At 480 mm, local structure pushes the strongest 65 mm peaks to 12.33× in beauty and 21.50× in albedo. Keep those figures in the archive.
+
+**Hypothesis.** Increasing the diagnostic encoding gain to 512× gives a half-code error of 0.00000383 and can distinguish genuine nonclosure from quantization. Preserve the six samples and the stock gain for existing captures. The shape, material and radiance stay fixed.
+
+**Alternatives considered.** Treating a one-code stock result as a measured value could falsely pass the 0.0002 requirement. Restricting the test to the front seam would hide the less precise centered-chart boundary.
+
+**Observed result.** Pending the high-resolution repeat of the seam probe.

@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 BASELINE_COMMIT = "2747f5ab55f2907effa19272b147ae62ae19da31"
 REQUIRED_SEAM_ERROR = .0002
-SEAM_SCALE = 16
+SEAM_SCALE = 512
 HERO_SETTINGS = dict(seed=1, samples_per_pixel=32)
 STUDIO_SETTINGS = dict(seed=1, variant=0, width_m=.48, shape=0, rig=0, channel=0,
                        center_x=0, center_y=0, circumference_m=0, original=0, samples=32)
@@ -82,13 +82,14 @@ def audit(folder, name, size):
 
 def closure_probes():
     # Compare equivalent charts over the full turn, including u = 0 and the
-    # centered chart's branch cut. The stock channel emits round(255*16*error)
-    # after compensating for swapchain transfer. Preserve the half-code bound.
+    # centered chart's branch cut. Compensating for swapchain transfer gives
+    # an integer round(255*gain*error). Preserve the half-code error bound.
     for seed in (1, 2, 3):
         for center_y, width in ((0, .18), (.19, .72)):
             name = f"closure-{seed}-{width:g}"
             live = STUDIO_SETTINGS | dict(seed=seed, center_y=center_y, width_m=width,
-                                         circumference_m=.65973446, channel=6, audit_hdr=0)
+                                         circumference_m=.65973446, seam_gain=SEAM_SCALE,
+                                         channel=6, audit_hdr=0)
             yield name, "1024x640", live
 
 
