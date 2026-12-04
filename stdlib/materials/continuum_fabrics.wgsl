@@ -56,7 +56,15 @@ fn fabric_yarn(q: vec2f, id: u32, seed: u32, r: FabricRecipe, crushed: bool) -> 
             top_warp = (thread.y+shift)%4u<2u;
         }
     }
-    let h = crown*select(vec2f(.28,1.),vec2f(1.,.28),top_warp)*(1.+.73*girth);
+    var lift = select(vec2f(.28,1.),vec2f(1.,.28),top_warp);
+    if id==1u || id==4u {
+        // The yarn dives under the crest that is actually in contact with it.
+        // Its depression goes to zero at the next cell edge, joining the
+        // strand through the float without a rectangular height step.
+        let opposite = crown.yx*crown.yx;
+        lift = 1.-.82*opposite*select(vec2f(1,0),vec2f(0,1),top_warp);
+    }
+    let h = crown*lift*(1.+.73*girth);
     let overlap = smoothstep(-.13,.13,h.x-h.y);
     // The short denim underpass exposes white weft only at the interlacing.
     // Gaps along a long indigo float retain the neighboring dyed filaments.
@@ -209,7 +217,9 @@ fn continuum_fabric(chart: FabricChart, rest: vec3f, footprint: MaterialFootprin
     let roughness = clamp(continuum_fold_residual_variance(m.r_eff,loss),.12,1.);
     let n = normalize(basis*vec3f(-m.mu*chart.strength-slope,1.));
     let warp = normalize(basis*vec3f(local_warp,0.));
-    let albedo = saturate(color*(1.+.52*tex.pigment_phase.rgb+.085*fiber_tint)*mix(1.,1.19,w));
+    // Coarse wool exposes more of each twisted ply above the spun core.
+    let filament_contrast = select(.085,.18,id==4u);
+    let albedo = saturate(color*(1.+.52*tex.pigment_phase.rgb+filament_contrast*fiber_tint)*mix(1.,1.19,w));
     let stretch = mix(1.,r.stretch,chart.strength*(1.-.28*w)*(1.-smoothstep(6.,8.,lod)));
     let sheen = r.sheen*mix(1.,.69,w)*mix(.84,1.12,tex.second_mask.w);
     return FabricSurface(albedo,n,warp,roughness,stretch,sheen,r.sheen_width);
