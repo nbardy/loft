@@ -1,12 +1,28 @@
 fn specimen_material(p: vec3f,ng: vec3f,fp: MaterialFootprint,shape: u32,period: f32) -> StudioSurface {
     let ctl = {{CONTROLS}}();
     if {{PROVENANCE}}().x>.5 {
-        let axis = select(select(0u,1u,abs(ng.y)>abs(ng.x)),2u,abs(ng.z)>=max(abs(ng.x),abs(ng.y)));
-        let b = continuum_box_basis(axis,ng);
-        let o = study_granite_texel((transpose(b)*p).xy,fp.width_m,u32(round(ctl.w)));
-        let grad = b*vec3f(o.slope,0);
-        let n = normalize(ng - (grad-ng*dot(ng,grad)));
-        return StudioSurface(o.color,n,clamp(sqrt(sqrt(o.r4)),.04,1.),n,0.,.043);
+        // Evaluate the uncached study on the same three projections as the
+        // wrapper. An abrupt winner-take-all chart boundary would otherwise
+        // appear as a triangular material change in the old sphere.
+        let basis = continuum_surface_frame(ng);
+        let weights = granite_chart_weights(ng);
+        var sum: ContinuumTexel;
+        for (var axis=0u;axis<3u;axis++) {
+            if weights[axis]==0. { continue; }
+            let chart = transpose(continuum_box_basis(axis,ng));
+            let dx = (chart*fp.dx_m).xy;
+            let dy = (chart*fp.dy_m).xy;
+            let width = continuum_major_axis(dot(dx,dx),dot(dx,dy),dot(dy,dy));
+            let o = study_granite_texel((chart*p).xy,width,u32(round(ctl.w)));
+            let j = mat2x2f((chart*basis[0]).xy,(chart*basis[1]).xy);
+            let t = continuum_pullback(study_linear(o),j);
+            sum.pigment_phase += weights[axis]*t.pigment_phase;
+            sum.slope_height_r4 += weights[axis]*t.slope_height_r4;
+            sum.second_mask += weights[axis]*t.second_mask;
+        }
+        let m = continuum_reconstruct_moments(sum);
+        let n = basis*m.normal_ts;
+        return StudioSurface(sum.pigment_phase.rgb+.25,n,clamp(m.r_eff,.04,1.),n,0.,.043);
     }
     let s = continuum_granite_surface(p,ng,vec3f(0,-1,0),fp,ContinuumStatus[0],ctl.xy);
     return StudioSurface(s.albedo,s.normal,s.roughness,s.flake_normal,s.coverage,.043);

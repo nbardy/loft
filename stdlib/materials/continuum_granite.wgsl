@@ -172,6 +172,12 @@ fn continuum_granite_macro(p: vec3f, ng: vec3f, gravity: vec3f, fp: f32,
 
 struct GraniteSurface { albedo: vec3f, normal: vec3f, roughness: f32, flake_normal: vec3f, coverage: f32, height_m: f32 }
 
+fn granite_chart_weights(ng: vec3f) -> vec3f {
+    var w = continuum_tri_weights(ng,6.);
+    w *= smoothstep(vec3f(.025),vec3f(.095),w);
+    return w/dot(w,vec3f(1));
+}
+
 fn continuum_granite_surface(p: vec3f, ng: vec3f, gravity: vec3f, fp: MaterialFootprint,
                                state: ContinuumState, exposure: vec2f) -> GraniteSurface {
     let seed = state.seed;
@@ -180,9 +186,7 @@ fn continuum_granite_surface(p: vec3f, ng: vec3f, gravity: vec3f, fp: MaterialFo
     let face = continuum_granite_macro(p,ng,gravity,fp.width_m,seed,mafic,
         mix(exposure.x,.96,aged),mix(exposure.y,1.,aged));
     let basis = continuum_surface_frame(ng);
-    var weights = continuum_tri_weights(ng,6.);
-    weights *= smoothstep(vec3f(.025),vec3f(.095),weights);
-    weights /= dot(weights,vec3f(1));
+    let weights = granite_chart_weights(ng);
     var t: ContinuumTexel;
     for (var axis=0u; axis<3u; axis++) {
         if weights[axis]==0. { continue; }
