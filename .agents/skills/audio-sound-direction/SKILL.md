@@ -29,3 +29,9 @@ Play the actual dry WAV through the entire gesture. Describe what changes in tim
 Audition the isolated IR at a comfortable level, then listen to it driven by the same source. Identify the first discrete reflection and the length, color and placement of the tail. Match the level for dry/wet timbre comparisons, then listen again at delivery gain. Play the whole stereo master, its mono fold-down and the decoded picture mix. Check whether successive impacts stay countable under the returning roar.
 
 Record the playback path, file, time and concrete observation. If the available interface supplies only plots or meters, record the outstanding listening gate. Numerical clearance alone cannot establish that a creature sounds alive. Revise the physical cause of a defect, re-render, and repeat the audition on the exported result.
+
+## Solid stone and movie delivery
+
+A planted basalt knuckle or a strike on solid obsidian couples a short rock fracture and inharmonic mineral clacks to a broadband seismic pulse. Keep hollow drum and Helmholtz cavity resonances out of solid-stone contacts. A stable chest pitch around 142 Hz was audible as a bongo in the owner review. Audition successive isolated strikes and check the decay under the room return.
+
+Encode every MP4 with `-c:v libx264 -pix_fmt yuv420p -movflags +faststart`. Mux stereo `-c:a aac -ar 48000 -ac 2` for picture with sound. AV1 in MP4 is prohibited for Loft delivery. Transcode incoming AV1 footage before handoff and probe the actual output for H.264, pixel format, AAC, presentation length and start time.

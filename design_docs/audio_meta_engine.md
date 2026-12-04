@@ -54,3 +54,16 @@ agent-build --sim --cpu-cores 1 -- env OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 
 ```
 
 The IR WAV is the reflection-only transfer from the mouth to the camera at native convolution gain. Each stone location has its own transfer. Reconstructing the full room requires those individual sends. The dry WAV includes direct air travel and the same final linked gain envelope used on the master. Contact impulses and the room dimensions are authored estimates. The ear can judge their plausibility from the three distinct arrivals and the sound that hangs in the open stance.
+
+### Drive a Loft scene from a recorded performance
+
+The v3 study keeps the v2 spatial mixer and picture score. The contact source uses a single ground displacement, a fracture front and damped shear modes from the sculpt dimensions. The mouth source uses alternating glottal closures and turbulent flow to excite three jaw-dependent resonators. Both feed the room before mastering. Use the same `--out` and `--picture` arguments with `tools/audio/loft_obsidian_audio_v3.py` for the H.264/AAC edition.
+
+Extract the **delivered master** so the controls include direct travel, reflections and mastering. The extractor accepts mono or multichannel WAVs and measures energy across channels. At 96 Hz it follows the 30–180 Hz pressure, a 400–2800 Hz RMS/peak blend and coincident high-frequency fracture and bass onsets. Each 24 Hz row averages four reach samples and retains the maxima of the light and shock lanes. The last frame uses its available samples. Row zero covers the interval beginning at sample zero. These are offline, frame-integrated controls.
+
+```sh
+uv run --script tools/audio/extract_signals.py renders/roar_master_v3.wav --out renders --plot
+jq '.rates["24"]' renders/audio_signals.json | curl -fsS http://127.0.0.1:7742/table -d @-
+```
+
+Serve [the minimal consumer](../scenes/audio_signal/main.loft) for that upload. In another scene, import `sample_audio` from `stdlib::audio::signal` and call `sample_audio(row_count, hz)` before passes that read `CurrentAudio`. Match the capacity and rate to the uploaded packet. Each row is four little-endian f32 words in the order rumble, roar peak, impact shock, padding. The current row is zero outside the score. Use rumble for spatial reach, roar for emission and tint, and shock for a short displacement. The consumer's top strip encodes all three lanes for comparison with the JSON.
