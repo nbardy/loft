@@ -13,7 +13,7 @@ param jaw_drop: f = 0.0 in -0.06..0.12
 param material_preset: f = 5.0 in 0.0..6.0
 fn selected_material() -> f = material_preset
 param obsidian_variant: f = 0.0 in 0.0..4.0
-param samples_per_pixel: f = 16.0 in 4.0..32.0
+param samples_per_pixel: f = 16.0 in 4.0..96.0
 fn glass_variant() -> f = obsidian_variant
 fn glass_samples() -> f = samples_per_pixel
 

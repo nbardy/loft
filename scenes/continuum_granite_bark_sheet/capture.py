@@ -88,7 +88,7 @@ def capture(work, material, group):
     manifest["bank_bytes"] = bank["capacity"] * bank["stride_bytes"]
     manifest["source_commit"] = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if group == "monolith":
-        frames = [(f"hero-{v}", HERO_SIZE, dict(variant=v, seed=1, samples_per_pixel=32))
+        frames = [(f"hero-{v}", HERO_SIZE, dict(variant=v, seed=1, samples_per_pixel=96))
                   for v in range(3)]
     else:
         frames = study_frames(material)

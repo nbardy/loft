@@ -309,6 +309,12 @@ fn direct_studio(hit: SurfaceHit, s: StoneSurface, wo: vec3f, xi: vec4f, fp: f32
   if ray_hit(ray_origin(hit,l),l,0.,FAR,false,departed_block(hit,l)).id != MISS { return vec3f(0); }
   let f = op_schlick(reflectance(s),nl);
   var brdf = s.albedo*(1.-f)*.318309886;
+  if round({{PRESET}}()) >= 7. {
+    // A wide wood or stone highlight subtends several softboxes. Use
+    // their sampled apertures for this portion of the same GGX integral.
+    let basis = transpose(openpbr_frame(s.normal,vec3f(.8,.22,-.17)));
+    brdf += smoothstep(.10,.35,s.roughness)*continuum_smooth_ggx_lobe(basis*wo,basis*l,s.roughness,reflectance(s));
+  }
   if primary && s.scatter > 0. {
     // A sparse mica lobe uses the same window visibility as the base.
     let basis = transpose(openpbr_frame(s.normal,vec3f(.8,.19,-.3)));
@@ -353,7 +359,10 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
     if next.id == MISS {
       // The panel portion of the diffuse integral uses next-event sampling.
       // The complementary bounce estimator owns the dim continuous fill.
-      if sample.specular { result += energy*env_radiance(sample.d); }
+      if sample.specular {
+        let area_weight = select(0.,smoothstep(.10,.35,stone.roughness),round({{PRESET}}())>=7.);
+        result += energy*mix(env_radiance(sample.d),env_fill(sample.d),area_weight);
+      }
       else { result += energy*env_fill(sample.d); }
       break;
     }
@@ -380,7 +389,7 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
   let ray = loft_ray(px.xy);
   let t = bitcast<f32>(h.y);
   let variant = u32(clamp(round({{VARIANT}}()),0.,4.));
-  let count = 4u*u32(clamp(round({{SAMPLES}}()*.25),1.,8.));
+  let count = 4u*u32(clamp(round({{SAMPLES}}()*.25),1.,24.));
   let center = frame.eye.xyz+ray*t;
   let n = unpack_normal(packed.xy);
   let view_size = vec2i(textureDimensions(vis_tex));
@@ -427,11 +436,17 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
       continue;
     }
     let fp = 2.*distance(frame.eye.xyz,first.p)/(f32(frame.size.y)*abs(frame.view_proj[1][1]));
-    let surface = material(first,fp,-d,variant,true);
+    // Four primary strata cover a quarter pixel area each. Carry their
+    // half-width cone into both the donor lookup and subsequent bounces.
+    let tap_width = fp*select(1.,.5,round({{PRESET}}())>=7.);
+    let surface = material(first,tap_width,-d,variant,true);
     for (var i=tap; i<count; i+=4u) {
-      let path = integrate(first,surface,-d,fp,i,count,key,variant);
+      let path = integrate(first,surface,-d,tap_width,i,count,key,variant);
       color += mix(path.light,studio_backdrop(d),backdrop);
-      hits += path.hits;
+      // Alpha stores four six-bit counters exactly. Probe a uniform subset
+      // when photographic sampling exceeds the original 32-path audit.
+      let probes = min(count,32u);
+      if (i+1u)*probes/count != i*probes/count { hits += path.hits; }
     }
   }
   // Alpha packs four six-bit sample counters for direct HDR readback.
