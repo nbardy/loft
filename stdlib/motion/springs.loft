@@ -121,3 +121,14 @@ pub fn curved_swing_arc(start: v3, end: v3, lift_vec: v3, lateral_vec: v3, u: f)
   let lat_bell = 16.0 * t * t * s * s
   mix(start, end, prog) + lift_vec * lift_bell + lateral_vec * lat_bell
 }
+
+# Pendulum arm-vault trajectory for knuckle-walking primates: returns (vertical_hoist, forward_surge)
+# over vault stance phase u in [0, 1]. Hoists the trunk upward and swings it smoothly through the
+# planted arms with zero velocity discontinuity at entry/exit.
+pub fn arm_vault_hoist(u: f, hoist_h: m, surge_z: m) -> v2 {
+  let t = clamp(u, 0.0, 1.0)
+  let s = sin(3.141592654 * t)
+  let hoist = hoist_h * s * s * (1.12 - 0.24 * t)
+  let surge = surge_z * (smootherstep(0.0, 1.0, t) - t)
+  [hoist, surge]
+}
