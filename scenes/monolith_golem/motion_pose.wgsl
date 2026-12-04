@@ -425,29 +425,29 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
 
     let gaze_lock = sm5(2.35, 2.82, t);
     let hy_tgt = -yaw * gaze_lock - 0.18 * (1.0 - gaze_lock) * smstep(1.2, 2.35, t);
-    let hp_tgt = 0.06 * w_walk + 0.22 * roar_in - 0.42 * roar_hold + 0.025 * roar_vib + 0.08 * chest_win + 0.15 * chall_on;
-    let hr_tgt = -0.08 * walk_roll + 0.22 * roar_hold - 0.14 * chall_on;
+    let hp_tgt = 0.06 * w_walk + 0.22 * roar_in - 0.31 * roar_hold + 0.025 * roar_vib + 0.08 * chest_win + 0.15 * chall_on;
+    let hr_tgt = -0.08 * walk_roll + 0.18 * roar_hold - 0.14 * chall_on;
     var imp_hp = 0.0;
     if step_dt > 0.0 {
-      imp_hp += {{IMPACT_IMP}}(t, 3.98, step_dt, -3.1);
+      imp_hp += {{IMPACT_IMP}}(t, 3.98, step_dt, -2.5);
       imp_hp += {{IMPACT_IMP}}(t, 5.66, step_dt,  1.0);
       imp_hp += {{IMPACT_IMP}}(t, 6.02, step_dt,  1.0);
       imp_hp += {{IMPACT_IMP}}(t, 6.38, step_dt,  1.1);
     }
     let s_hy = {{SPRING_F}}(head_yaw, head_yaw_v, hy_tgt, 4.4, 0.52, step_dt);
     head_yaw = s_hy.x; head_yaw_v = s_hy.y;
-    let s_hp = {{SPRING_IMP}}(head_pitch, head_pitch_v, hp_tgt, imp_hp, 4.2, 0.40, step_dt);
+    let s_hp = {{SPRING_IMP}}(head_pitch, head_pitch_v, hp_tgt, imp_hp, 4.2, 0.42, step_dt);
     head_pitch = s_hp.x; head_pitch_v = s_hp.y;
     let s_hr = {{SPRING_F}}(head_roll, head_roll_v, hr_tgt, 3.6, 0.46, step_dt);
     head_roll = s_hr.x; head_roll_v = s_hr.y;
 
-    let jaw_tgt = 0.005 * w_walk - 0.015 * roar_in + (0.21 + 0.02 * roar_vib) * roar_hold + 0.035 * chest_win + (0.02 + 0.01 * breath) * chall_on;
-    let imp_j = select(0.0, {{IMPACT_IMP}}(t, 3.98, step_dt, 2.4), step_dt > 0.0);
+    let jaw_tgt = 0.005 * w_walk - 0.015 * roar_in + (0.22 + 0.02 * roar_vib) * roar_hold + 0.035 * chest_win + (0.02 + 0.01 * breath) * chall_on;
+    let imp_j = select(0.0, {{IMPACT_IMP}}(t, 3.98, step_dt, 2.5), step_dt > 0.0);
     let s_jaw = {{SPRING_IMP}}(jaw, jaw_v, jaw_tgt, imp_j, 5.5, 0.42, step_dt);
     jaw = s_jaw.x; jaw_v = s_jaw.y;
 
-    let bf_tgt = 0.15 * w_walk + 0.85 * sm5(2.45, 3.10, t) + 0.30 * roar_hold - 0.25 * chall_on;
-    let ba_tgt = 0.85 * chall_on - 0.25 * roar_hold;
+    let bf_tgt = 0.15 * w_walk + 0.80 * sm5(2.45, 3.10, t) + 0.25 * roar_hold - 0.25 * chall_on;
+    let ba_tgt = 0.58 * chall_on - 0.20 * roar_hold;
     let s_bf = {{SPRING_F}}(brow_f, brow_fv, bf_tgt, 4.5, 0.55, step_dt);
     brow_f = s_bf.x; brow_fv = s_bf.y;
     let s_ba = {{SPRING_F}}(brow_a, brow_av, ba_tgt, 3.8, 0.50, step_dt);
@@ -477,18 +477,18 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     let l_guard  = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.56, 1.02 - BIND_SPINE.y, 0.64 - BIND_SPINE.z));
     let l_inhale = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.14, 1.00 - BIND_SPINE.y, 0.84 - BIND_SPINE.z));
     let r_inhale = chest_pos + {{Q_ROT}}(spine_q, vec3f( 1.14, 1.00 - BIND_SPINE.y, 0.84 - BIND_SPINE.z));
-    let l_roar   = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.80, 1.26 + 0.03 * roar_vib - BIND_SPINE.y, 0.48 - BIND_SPINE.z));
-    let r_roar   = chest_pos + {{Q_ROT}}(spine_q, vec3f( 1.80, 1.26 - 0.03 * roar_vib - BIND_SPINE.y, 0.48 - BIND_SPINE.z));
-    let l_wind   = chest_pos + {{Q_ROT}}(spine_q, vec3f(-2.02, 1.78 - BIND_SPINE.y, 0.38 - BIND_SPINE.z));
-    let l_strike = chest_pos + {{Q_ROT}}(spine_q, vec3f(-0.34, 1.46 - BIND_SPINE.y, 0.66 - BIND_SPINE.z));
-    let l_recoil = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.56, 1.32 - BIND_SPINE.y, 0.72 - BIND_SPINE.z));
-    let r_wind   = chest_pos + {{Q_ROT}}(spine_q, vec3f( 2.02, 1.78 - BIND_SPINE.y, 0.38 - BIND_SPINE.z));
-    let r_strike = chest_pos + {{Q_ROT}}(spine_q, vec3f( 0.34, 1.46 - BIND_SPINE.y, 0.66 - BIND_SPINE.z));
-    let r_recoil = chest_pos + {{Q_ROT}}(spine_q, vec3f( 1.56, 1.32 - BIND_SPINE.y, 0.72 - BIND_SPINE.z));
-    let l_dip    = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.30, 0.98 - BIND_SPINE.y, 0.68 - BIND_SPINE.z));
-    let r_dip    = chest_pos + {{Q_ROT}}(spine_q, vec3f( 1.30, 0.98 - BIND_SPINE.y, 0.68 - BIND_SPINE.z));
-    let l_chall  = chest_pos + {{Q_ROT}}(spine_q, vec3f(-2.34, 1.98 + 0.05 * breath - BIND_SPINE.y, 0.50 - BIND_SPINE.z));
-    let r_chall  = chest_pos + {{Q_ROT}}(spine_q, vec3f( 2.34, 1.98 + 0.05 * breath - BIND_SPINE.y, 0.50 - BIND_SPINE.z));
+    let l_roar   = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.86, 1.48 + 0.04 * roar_vib - BIND_SPINE.y, 0.56 - BIND_SPINE.z));
+    let r_roar   = chest_pos + {{Q_ROT}}(spine_q, vec3f( 1.86, 1.48 - 0.04 * roar_vib - BIND_SPINE.y, 0.56 - BIND_SPINE.z));
+    let l_wind   = chest_pos + {{Q_ROT}}(spine_q, vec3f(-2.14, 2.02 - BIND_SPINE.y, 0.36 - BIND_SPINE.z));
+    let l_strike = chest_pos + {{Q_ROT}}(spine_q, vec3f(-0.34, 1.42 - BIND_SPINE.y, 0.68 - BIND_SPINE.z));
+    let l_recoil = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.62, 1.38 - BIND_SPINE.y, 0.72 - BIND_SPINE.z));
+    let r_wind   = chest_pos + {{Q_ROT}}(spine_q, vec3f( 2.14, 2.02 - BIND_SPINE.y, 0.36 - BIND_SPINE.z));
+    let r_strike = chest_pos + {{Q_ROT}}(spine_q, vec3f( 0.34, 1.42 - BIND_SPINE.y, 0.68 - BIND_SPINE.z));
+    let r_recoil = chest_pos + {{Q_ROT}}(spine_q, vec3f( 1.62, 1.38 - BIND_SPINE.y, 0.72 - BIND_SPINE.z));
+    let l_dip    = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.28, 0.96 - BIND_SPINE.y, 0.70 - BIND_SPINE.z));
+    let r_dip    = chest_pos + {{Q_ROT}}(spine_q, vec3f( 1.28, 0.96 - BIND_SPINE.y, 0.70 - BIND_SPINE.z));
+    let l_chall  = chest_pos + {{Q_ROT}}(spine_q, vec3f(-2.30, 2.12 + 0.05 * breath - BIND_SPINE.y, 0.62 - BIND_SPINE.z));
+    let r_chall  = chest_pos + {{Q_ROT}}(spine_q, vec3f( 2.30, 2.12 + 0.05 * breath - BIND_SPINE.y, 0.62 - BIND_SPINE.z));
 
     // Right wrist acting trajectory
     if t >= 2.55 && t < 3.60 {
@@ -674,18 +674,20 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
   let f_thigh_r = frame_from_seg(BIND_HIP_R, BIND_KN_R, bind_kn_pole_r, out_hip_r, out_kn_r, live_kn_pole_r);
   let f_shin_r  = frame_from_seg(BIND_KN_R, BIND_ANK_R, bind_kn_pole_r, out_kn_r, out_ank_r, live_kn_pole_r);
 
-  // Hand orientations: flat planted knuckles -> curled chest-beat fists -> palms-up/forward challenge hands!
+  // Hand orientations: flat planted knuckles -> fierce clenched roar/chest-beat fists -> palms-up/forward challenge hands!
   let act_l = sm5(2.88, 3.35, target_t);
   let act_r = sm5(2.55, 3.05, target_t);
+  let roar_phase  = sm5(3.92, 4.24, target_t) * (1.0 - sm5(5.12, 5.40, target_t));
   let chest_phase = sm5(5.25, 5.48, target_t) * (1.0 - sm5(6.48, 6.68, target_t));
-  let hand_yaw_l   = mix(WALK_YAW, yaw + 0.65 * chest_phase - 0.55 * out_hand_open, act_l);
-  let hand_pitch_l = -0.18 * out_hl_sw * (1.0 - act_l) - (0.35 + 0.55 * chest_phase + 0.95 * out_hand_open) * act_l;
-  let hand_roll_l  = (0.45 * chest_phase - 0.72 * out_hand_open) * act_l;
+
+  let hand_yaw_l   = mix(WALK_YAW, yaw + 0.42 * roar_phase + 0.85 * chest_phase - 0.32 * out_hand_open, act_l);
+  let hand_pitch_l = -0.18 * out_hl_sw * (1.0 - act_l) + (-0.32 - 0.48 * roar_phase + 0.18 * chest_phase - 0.55 * out_hand_open) * act_l;
+  let hand_roll_l  = (0.65 * roar_phase + 0.72 * chest_phase + 2.35 * out_hand_open) * act_l;
   let f_hand_l = frame_from_q(BIND_WR_L, out_wr_l, rot_yxz(hand_yaw_l, hand_pitch_l, hand_roll_l));
 
-  let hand_yaw_r   = mix(WALK_YAW, yaw - 0.65 * chest_phase + 0.55 * out_hand_open, act_r);
-  let hand_pitch_r = -0.18 * out_hr_sw * (1.0 - act_r) - (0.35 + 0.55 * chest_phase + 0.95 * out_hand_open) * act_r;
-  let hand_roll_r  = (-0.45 * chest_phase + 0.72 * out_hand_open) * act_r;
+  let hand_yaw_r   = mix(WALK_YAW, yaw - 0.42 * roar_phase - 0.85 * chest_phase + 0.32 * out_hand_open, act_r);
+  let hand_pitch_r = -0.18 * out_hr_sw * (1.0 - act_r) + (-0.32 - 0.48 * roar_phase + 0.18 * chest_phase - 0.55 * out_hand_open) * act_r;
+  let hand_roll_r  = (-0.65 * roar_phase - 0.72 * chest_phase - 2.35 * out_hand_open) * act_r;
   let f_hand_r = frame_from_q(BIND_WR_R, out_wr_r, rot_yxz(hand_yaw_r, hand_pitch_r, hand_roll_r));
 
   // Hind feet: stay flat on ground during stance, subtle pitch during swing

@@ -79,4 +79,24 @@ Reading the owner's Wave 1 feedback logs (`study_02_gorilla_knuckle_gait` 5.5/10
 - Render the 12-frame storyboard, 4-frame level side-profile contact audit, and 4-frame chest-up face/brow/roar close-up sheet for ruthless visual critique before the full 24 fps MP4 bake.
 
 ### Observed Result
-Pending preview render.
+- Preview render succeeded cleanly (`compile_ms: 7660 ms`, `0` non-finite HDR pixels across all 5 beats).
+- **Visual critique of `motion_contact_12f_opus.webp`, `audit_side_contacts_4f.webp`, and `audit_face_acting_4f.webp`:**
+  - **Strengths:** Flush 1 mm floor grounding works beautifully — planted knuckles and toes sit right on the floor grid with zero penetration, and lifted swinging fists separate cleanly above their contact shadows. Roaring mouth cavern, chest-beat eye clearance, and splayed-finger challenge silhouette all read clearly. Zero IK snaps (`elbow_l min = 41.8°`, `elbow_r min = 57.3°`, `0.0 mm` planted wrist drift).
+  - **Defects found on inspection (must fix before final MP4 bake):**
+    1. **Double-gamma washed-out clay:** Manual `pow(..., 1/2.2)` in `motion_clay.wgsl` doubled Swapchain's native sRGB conversion, turning our dark twilight studio & obsidian clay into pale chalky gray.
+    2. **Roar apex (`4.28 s`) head pitch & fists:** Head pitched slightly too far back (`-0.42 rad`), nearly hiding the eyes at close-up top edge, while roar hands read as flat horizontal palms instead of ferocious clenched gorilla fists.
+    3. **Chest-beat overswing & fist angle (`5.50–6.38 s`):** Wind-up arc can swing higher/wider (`y = 2.04 m, x = ±2.16 m`) for juicier Disney arcs, and striking wrist needs slightly more downward knuckle pitch so the heavy basalt knuckles land squarely on the middle ribs.
+    4. **Challenge stance (`7.45 s`) hand roll & cocked brow:** Hands faced sideways like "stop" palms instead of open palms-up/forward *"what — fight me!"* attitude, and `brow_asym = 0.85` slightly grazed the left eye bulb (`0.60` keeps both blazing eyes cleanly visible while retaining the cocked defiant squint).
+    5. **Framing & label typography:** `camera_mode = 1` (walk) was too head-on; moving to a richer 40° 3/4 angle showcases stride depth and rear haunch propulsion. `camera_mode = 2` (side) and `camera_mode = 3` (face close-up) clipped slightly at top edge. Default PIL font lacked the em-dash glyph (`—`), so replace with ASCII `--`.
+
+---
+
+## 2026-12-04 · Attempt 3 · Lighting Contrast, Expressive Acting Polish & Full 24 fps Bake
+
+### Hypothesis / Direction
+- Remove double-gamma in `motion_clay.wgsl` (output ACES linear directly to sRGB Swapchain) and tune studio lighting contrast (rich charcoal-obsidian clay, warm raking key, cool rim, crisp dark contact shadows, vivid molten amber eyes).
+- Refine Beat 3 roar (`head_pitch = -0.31 rad`, fierce clenched mid-high fists), Beat 4 chest beats (wider/higher `y = 2.04 m` Bézier overswing wind-up + knuckle-square sternum pitch), and Beat 5 challenge stance (open palms-up/forward arms-wide V-sweep + `brow_asym = 0.60` + proud chest puff).
+- Shift `camera_mode = 1` to a richer 40° 3/4 gorilla walk angle, expand `camera_mode = 2` & `3` headroom, and bake all final deliverables (`gorilla_walk_opus.mp4`, `acting_opus.mp4`, `motion_contact_12f_opus.webp`, `ik_snap_audit.json`).
+
+### Observed Result
+Pending full render and final visual inspection.

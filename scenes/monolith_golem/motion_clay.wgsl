@@ -234,20 +234,20 @@ fn make_camera(uv_ndc: vec2f, aspect: f32) -> array<vec3f, 2> {
     at = mix(mix(mix(mix(a1, a2, b2), a3, b3), a4, b4), a5, b5);
     fov_deg = mix(36.0, 38.0, b5);
   } else if mode == 1u {
-    // Stationary 3/4 Gorilla Walk Study Camera (stationary grid makes zero-slip crystal clear!)
-    eye = vec3f(3.35, 1.68, 5.65);
-    at  = vec3f(-0.32, 1.24, -0.68);
+    // Rich 40-deg 3/4 Stationary Gorilla Walk Study Camera (shows stride depth, bounce, & stationary grid!)
+    eye = vec3f(4.65, 1.72, 4.85);
+    at  = vec3f(-0.42, 1.18, -0.72);
     fov_deg = 36.0;
   } else if mode == 2u {
-    // Level Side-Profile Contact Audit Camera (nearly orthographic)
-    eye = vec3f(11.5, 1.20, -0.75);
-    at  = vec3f(-0.4, 1.20, -0.75);
-    fov_deg = 17.0;
+    // Level Side-Profile Contact Audit Camera (nearly orthographic, full silhouette headroom)
+    eye = vec3f(11.8, 1.32, -0.75);
+    at  = vec3f(-0.4, 1.32, -0.75);
+    fov_deg = 21.0;
   } else {
-    // Chest-Up Acting Close-Up (roar jaw-drop, brow furrow, glowing eyes)
-    eye = vec3f(0.45, 1.88, 4.35);
-    at  = vec3f(0.0, 1.82, 0.25);
-    fov_deg = 32.0;
+    // Chest-Up Acting Close-Up (roar jaw-drop, brow furrow, glowing eyes with clean headroom)
+    eye = vec3f(0.42, 2.02, 4.75);
+    at  = vec3f(0.0, 1.94, 0.25);
+    fov_deg = 34.0;
   }
 
   let fwd = normalize(at - eye);
@@ -272,11 +272,11 @@ fn nonfinite(c: vec3f) -> bool {
   let ro = cam[0];
   let rd = cam[1];
 
-  // Quiet sculptural twilight studio backdrop
+  // Quiet dramatic twilight studio backdrop (linear HDR; Swapchain applies sRGB encoding!)
   let h = clamp(rd.y * 0.5 + 0.5, 0.0, 1.0);
-  var col = mix(vec3f(0.11, 0.13, 0.15), vec3f(0.24, 0.28, 0.32), smoothstep(0.32, 0.85, h));
-  let horizon_glow = exp(-12.0 * abs(rd.y + 0.02)) * 0.08;
-  col += vec3f(0.14, 0.15, 0.17) * horizon_glow;
+  var col = mix(vec3f(0.025, 0.032, 0.042), vec3f(0.085, 0.110, 0.135), smoothstep(0.30, 0.85, h));
+  let horizon_glow = exp(-10.0 * abs(rd.y + 0.02)) * 0.06;
+  col += vec3f(0.11, 0.13, 0.16) * horizon_glow;
 
   // Raymarch
   var t = 0.05;
@@ -314,55 +314,52 @@ fn nonfinite(c: vec3f) -> bool {
       var rough = 0.58;
 
       if hit.mat == MAT_FLOOR {
-        // Architectural meter + half-meter scale grid on quiet charcoal floor
+        // Architectural meter + half-meter scale grid on deep slate floor (linear space)
         let g1 = abs(fract(p.xz + 0.5) - 0.5);
-        let major = 1.0 - smoothstep(0.012, 0.026, min(g1.x, g1.y));
+        let major = 1.0 - smoothstep(0.012, 0.028, min(g1.x, g1.y));
         let g2 = abs(fract(p.xz * 2.0 + 0.5) - 0.5);
         let minor = 1.0 - smoothstep(0.008, 0.020, min(g2.x, g2.y));
-        let fade = exp(-0.028 * dot(p.xz, p.xz));
-        let base = vec3f(0.145, 0.155, 0.165);
-        albedo = mix(base, vec3f(0.26, 0.28, 0.30), (0.28 * minor + 0.62 * major) * fade);
-        rough = 0.85;
+        let fade = exp(-0.024 * dot(p.xz, p.xz));
+        let base = vec3f(0.055, 0.062, 0.072);
+        albedo = mix(base, vec3f(0.17, 0.19, 0.22), (0.30 * minor + 0.72 * major) * fade);
+        rough = 0.84;
       } else if hit.mat == MAT_DAIS {
         let cut = 1.0 - smoothstep(0.002, 0.035, {{CUTS}}(p, p));
-        albedo = mix(vec3f(0.19, 0.19, 0.20), vec3f(0.07, 0.07, 0.08), cut);
-        rough = 0.76;
+        albedo = mix(vec3f(0.095, 0.098, 0.105), vec3f(0.02, 0.02, 0.024), cut);
+        rough = 0.74;
       } else if hit.mat == MAT_HEAD {
-        // Sculptural charcoal-obsidian clay so jaw cavern, brow ridges, and cheekbones read crisply!
+        // Sculptural dark volcanic clay-obsidian so jaw cavern, brow ridges, and cheekbones pop!
         let q_loc = {{Q_ROT}}(gm.head_q_inv, p - gm.head_pos_jaw.xyz);
         let jd = max(0.0, gm.head_pos_jaw.w);
-        // Darken interior of roaring mouth cavern for unmistakable theatrical readability
-        let in_mouth = smoothstep(0.18, 0.40, q_loc.z) * (1.0 - smoothstep(0.0, 0.26, abs(q_loc.y + 0.28 + 0.45 * jd))) * (1.0 - smoothstep(0.18, 0.32, abs(q_loc.x)));
-        albedo = mix(vec3f(0.25, 0.24, 0.235), vec3f(0.035, 0.025, 0.022), in_mouth * smoothstep(0.02, 0.12, jd) * (1.0 - ao * 0.55));
-        rough = 0.42;
+        let in_mouth = smoothstep(0.15, 0.38, q_loc.z) * (1.0 - smoothstep(0.0, 0.26, abs(q_loc.y + 0.28 + 0.45 * jd))) * (1.0 - smoothstep(0.18, 0.32, abs(q_loc.x)));
+        albedo = mix(vec3f(0.155, 0.148, 0.144), vec3f(0.008, 0.005, 0.004), in_mouth * smoothstep(0.02, 0.12, jd) * (1.0 - ao * 0.45));
+        rough = 0.36;
       } else {
-        // 65 Basalt slabs: subtle per-stone tonal variation preserving each monolith facet!
+        // 65 Basalt slabs: crisp sculpted obsidian-clay tonal contrast per rock!
         let tone = hit.tone;
-        albedo = mix(vec3f(0.16, 0.165, 0.175), vec3f(0.32, 0.305, 0.29), tone);
-        rough = mix(0.55, 0.36, tone);
+        albedo = mix(vec3f(0.075, 0.080, 0.088), vec3f(0.21, 0.198, 0.188), tone);
+        rough = mix(0.52, 0.30, tone);
       }
 
-      // Warm key + cool sky fill + crisp rim + 1-bounce warm ground return + Fresnel obsidian sheen
+      // Warm raking key + cool sky fill + strong silhouette rim + 1-bounce warm ground return
       let ndl = max(0.0, dot(n, key_dir));
       let ndv = max(0.001, dot(n, v));
       let hvec = normalize(key_dir + v);
       let ndh = max(0.0, dot(n, hvec));
       let fresnel = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
-      let spec_p = mix(12.0, 64.0, 1.0 - rough);
-      let spec = pow(ndh, spec_p) * (0.14 + 0.45 * (1.0 - rough)) * sh;
+      let spec_p = mix(14.0, 72.0, 1.0 - rough);
+      let spec = pow(ndh, spec_p) * (0.18 + 0.55 * (1.0 - rough)) * sh;
 
-      let key_col = vec3f(1.48, 1.32, 1.12) * (ndl * sh);
-      let sky_fill = vec3f(0.22, 0.29, 0.38) * (0.5 + 0.5 * n.y) * ao;
-      let ground_bounce = vec3f(0.20, 0.15, 0.11) * max(0.0, -n.y) * ao * 0.75;
-      let rim = vec3f(0.45, 0.56, 0.70) * (pow(1.0 - ndv, 3.0) * max(0.0, dot(n, rim_dir)) * 0.85 * ao);
+      let key_col = vec3f(2.15, 1.92, 1.62) * (ndl * sh);
+      let sky_fill = vec3f(0.18, 0.26, 0.38) * (0.5 + 0.5 * n.y) * ao;
+      let ground_bounce = vec3f(0.18, 0.13, 0.09) * max(0.0, -n.y) * ao * 0.80;
+      let rim = vec3f(0.55, 0.72, 0.92) * (pow(1.0 - ndv, 2.8) * max(0.0, dot(n, rim_dir)) * 0.95 * ao);
 
-      var lit = albedo * (key_col + sky_fill + ground_bounce) + vec3f(1.15, 1.05, 0.95) * (spec + fresnel * 0.14 * ao) + rim;
-      // Warm magma spill from glowing eyes onto brow, bridge, and cheeks
-      lit += (albedo * 0.85 + vec3f(0.06, 0.03, 0.01)) * (ember_glow(p, n, gm.eye_l.xyz, boost) + ember_glow(p, n, gm.eye_r.xyz, boost));
+      var lit = albedo * (key_col + sky_fill + ground_bounce) + vec3f(1.25, 1.15, 1.05) * (spec + fresnel * 0.16 * ao) + rim;
+      lit += (albedo * 0.90 + vec3f(0.05, 0.025, 0.008)) * (ember_glow(p, n, gm.eye_l.xyz, boost) + ember_glow(p, n, gm.eye_r.xyz, boost));
 
-      // Subtle distance fog for depth separation
-      let fog = 1.0 - exp(-0.0014 * t * t);
-      col = mix(lit, vec3f(0.14, 0.16, 0.19), fog);
+      let fog = 1.0 - exp(-0.0016 * t * t);
+      col = mix(lit, vec3f(0.045, 0.055, 0.070), fog);
     }
   }
 
@@ -374,8 +371,8 @@ fn nonfinite(c: vec3f) -> bool {
     let te = dot(ec - ro, rd);
     if te > 0.0 && te < t + 0.12 {
       let d_ray = length((ro + rd * te) - ec);
-      let halo = exp(-d_ray * 16.0) * 0.16 * boost_h;
-      col += vec3f(1.4, 0.45, 0.08) * halo;
+      let halo = exp(-d_ray * 16.0) * 0.14 * boost_h;
+      col += vec3f(1.4, 0.42, 0.06) * halo;
     }
   }
 
@@ -383,8 +380,8 @@ fn nonfinite(c: vec3f) -> bool {
     return vec4f(select(vec3f(0.0), vec3f(1.0, 0.0, 1.0), nonfinite(col)), 1.0);
   }
 
+  // Swapchain target is sRGB, so output ACES filmic linear directly (zero double-gamma!).
   let mapped = aces_film(col);
-  let vig = pow(clamp(16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y), 1e-4, 1.0), 0.06);
-  let srgb = pow(clamp(mapped * vig, vec3f(0.0), vec3f(1.0)), vec3f(1.0 / 2.2));
-  return vec4f(srgb, 1.0);
+  let vig = pow(clamp(16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y), 1e-4, 1.0), 0.07);
+  return vec4f(clamp(mapped * vig, vec3f(0.0), vec3f(1.0)), 1.0);
 }

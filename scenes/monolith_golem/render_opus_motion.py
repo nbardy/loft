@@ -374,7 +374,7 @@ def run_ik_snap_audit(out_json: Path) -> dict:
         recoil_z, recoil_vz = _spring_imp(recoil_z, recoil_vz, -0.04*roar_in+0.06*roar_hold+0.03*chall_on, irz, 4.6, 0.36, sdt)
         shrug_l, shrug_lv = _spring_imp(shrug_l, shrug_lv, 0.05*hl_sw*w_walk-0.09*roar_in+0.17*roar_hold+0.11*(bl1+bl2)+(0.10+0.025*breath)*chall_on, (_imp(t,5.66,sdt,1.1)+_imp(t,6.38,sdt,1.2)) if sdt>0 else 0.0, 4.0, 0.42, sdt)
         shrug_r, shrug_rv = _spring_imp(shrug_r, shrug_rv, 0.05*hr_sw*w_walk-0.09*roar_in+0.17*roar_hold+0.13*br+(0.10+0.025*breath)*chall_on, _imp(t,6.02,sdt,1.1) if sdt>0 else 0.0, 4.0, 0.42, sdt)
-        jaw, jaw_v = _spring_imp(jaw, jaw_v, 0.005*w_walk-0.015*roar_in+(0.21+0.02*roar_vib)*roar_hold+0.035*chest_win+(0.02+0.01*breath)*chall_on, _imp(t,3.98,sdt,2.4) if sdt>0 else 0.0, 5.5, 0.42, sdt)
+        jaw, jaw_v = _spring_imp(jaw, jaw_v, 0.005*w_walk-0.015*roar_in+(0.22+0.02*roar_vib)*roar_hold+0.035*chest_win+(0.02+0.01*breath)*chall_on, _imp(t,3.98,sdt,2.5) if sdt>0 else 0.0, 5.5, 0.42, sdt)
 
         yq = _q_axis((0,1,0), yaw)
         pel_p = _vadd((com[0], bob_y, com[1]), _q_rot(yq, BIND_PELVIS))
@@ -394,11 +394,11 @@ def run_ik_snap_audit(out_json: Path) -> dict:
         wr_r_raw = (hr_pos[0], WY+hr_pos[1], hr_pos[2])
         r_g, l_g = tp(1.56,1.02,0.64), tp(-1.56,1.02,0.64)
         l_in, r_in = tp(-1.14,1.00,0.84), tp(1.14,1.00,0.84)
-        l_ro, r_ro = tp(-1.80,1.26+0.03*roar_vib,0.48), tp(1.80,1.26-0.03*roar_vib,0.48)
-        l_wi, l_st, l_re = tp(-2.02,1.78,0.38), tp(-0.34,1.46,0.66), tp(-1.56,1.32,0.72)
-        r_wi, r_st, r_re = tp( 2.02,1.78,0.38), tp( 0.34,1.46,0.66), tp( 1.56,1.32,0.72)
-        l_dp, r_dp = tp(-1.30,0.98,0.68), tp(1.30,0.98,0.68)
-        l_ch, r_ch = tp(-2.34,1.98+0.05*breath,0.50), tp(2.34,1.98+0.05*breath,0.50)
+        l_ro, r_ro = tp(-1.86,1.48+0.04*roar_vib,0.56), tp(1.86,1.48-0.04*roar_vib,0.56)
+        l_wi, l_st, l_re = tp(-2.14,2.02,0.36), tp(-0.34,1.42,0.68), tp(-1.62,1.38,0.72)
+        r_wi, r_st, r_re = tp( 2.14,2.02,0.36), tp( 0.34,1.42,0.68), tp( 1.62,1.38,0.72)
+        l_dp, r_dp = tp(-1.28,0.96,0.70), tp(1.28,0.96,0.70)
+        l_ch, r_ch = tp(-2.30,2.12+0.05*breath,0.62), tp(2.30,2.12+0.05*breath,0.62)
 
         if 2.55 <= t < 3.60:
             p0 = (hr_p[2][0], WY, hr_p[2][1])
@@ -552,7 +552,7 @@ def main():
                 with Image.open(work / fn) as im:
                     tiles_12.append((im.convert("RGB"), lbl))
             make_grid(tiles_12, 4, out_dir / "motion_contact_12f_opus.webp",
-                      title="Monolith Golem — Soft-IK + Spore-DCM + Disney Springs (8.0s Arc)")
+                      title="Monolith Golem -- Soft-IK + Spore-DCM + Disney Springs (8.0s Arc)")
 
             # 2. Side-profile contact check & Face close-up check (for visual critique!)
             side_tiles = []
@@ -591,17 +591,23 @@ def main():
                 # 4. Gorilla knuckle-walk 24 fps (0.0..2.4 s = 58 frames)
                 walk_dir = work / "walk"
                 walk_dir.mkdir(exist_ok=True)
+                t_w = time.monotonic()
                 for f in range(58):
                     ts = f / 24.0
                     render_frame(post, f"walk/f_{f:04d}.png", ts, 1, args.size, audit_hdr=0)
+                    if (f + 1) % 29 == 0:
+                        print(f"walk {f+1}/58 ({time.monotonic() - t_w:.1f}s)", flush=True)
                 encode_mp4(walk_dir / "f_%04d.png", 24, out_dir / "gorilla_walk_opus.mp4")
 
                 # 5. Full 8.0s acting sequence 24 fps (0.0..8.0 s = 192 frames)
                 act_dir = work / "act"
                 act_dir.mkdir(exist_ok=True)
+                t_a = time.monotonic()
                 for f in range(192):
                     ts = f / 24.0
                     render_frame(post, f"act/f_{f:04d}.png", ts, 0, args.size, audit_hdr=0)
+                    if (f + 1) % 32 == 0:
+                        print(f"acting {f+1}/192 ({time.monotonic() - t_a:.1f}s)", flush=True)
                 encode_mp4(act_dir / "f_%04d.png", 24, out_dir / "acting_opus.mp4")
 
         # Update audit JSON with HDR check & render wall time
