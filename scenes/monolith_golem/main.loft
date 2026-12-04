@@ -30,7 +30,7 @@ struct RayBlock {
 
 # A split lintel, wide nasal keel and sorrowfully falling outer corners.
 # The right temple sits lower and further back than the left.
-fn head_field(q: p3@World) -> f {
+pub fn head_field(q: p3@World) -> f {
   let v = q - [-0.06, 2.08, 0.73]@World
   let x = v.x + 0.067 * v.y
   let y = v.y - 0.067 * v.x
@@ -90,7 +90,7 @@ fn support_distance(p: rgb, plane: v4) -> f = abs(dot(p,plane.xyz))-plane.w
 fn block_combine(flat: f,chamfer: f,flanks: f,corners: f,radial: f,k: f) -> f =
   max(radial,smax(smax(flat,chamfer,k),smax(flanks,corners,k),k))
 
-fn block_field(p: v3@World, axis: rgb, rx: f, ry: f, rz: f) -> f {
+pub fn block_field(p: v3@World, axis: rgb, rx: f, ry: f, rz: f) -> f {
   let uy = normalize(axis)
   let uz = normalize(cross([1,0,0],uy))
   let ux = cross(uy,uz)
@@ -110,17 +110,17 @@ kind Basalt @World (at: p3@World, axis: rgb, rx: f > 0, ry: f > 0, rz: f > 0, to
   material(q,n) = emit_lobe([tone,0.0,0.0])
 }
 
-fn ember_center(side: u) -> rgb {
+pub fn ember_center(side: u) -> rgb {
   if side == 0u { return [-0.296,2.131,1.044] }
   [0.179,2.165,1.084]
 }
 
-fn eye_field(p: v3@World, tilt: f) -> f {
+pub fn eye_field(p: v3@World, tilt: f) -> f {
   let bulb = ellipsoid(p,[0.111,0.065,0.081])
   max(bulb,abs(0.983*p.y+tilt*p.x)-0.043)
 }
 
-fn eye_emission(p: v3@World) -> rgb {
+pub fn eye_emission(p: v3@World) -> rgb {
     let u = p.x/0.056
     let v = p.y/0.048
     let r = sqrt(u*u+v*v)
@@ -201,7 +201,7 @@ fn slab_row(column: u, center: v4, axis: v4, radii: v4) -> v4 {
   match column { 0u => center, 1u => axis, _ => radii }
 }
 
-fn slab_layout(i: u, column: u) -> v4 {
+pub fn slab_layout(i: u, column: u) -> v4 {
   match i {
     # Pelvis, pitched spine, rib vault and the deep rear haunch.
     0u => slab_row(column,[0,0.92,-0.45,0],[0,1,0.12,0],[0.66,0.65,0.7,0.27]),
