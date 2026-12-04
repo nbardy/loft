@@ -127,10 +127,12 @@ fn studio_px(px: vec2f) -> vec4f {
         let dome = sqrt(dot(xy,xy)+.17*.17);
         p.z = -.19*(dome-.17);
         if ctl.y==1. && {{LOCKED}}()<.5 {
-            // Slice through one veil on the same physical plane at every
-            // magnification. Its z derivative stays negative by construction.
+            // Keep the v1.1 slab cut registered for voting at every scale.
+            // The legacy bedding coordinate fixes only camera depth; smoke is volumetric.
             let center = anchor+vec3f(shift,0);
-            let target_u = glass_level(i32(floor(glass_flow(center,u32(ctl.x)).x/GLASS_BED_M)),u32(ctl.x))+.005;
+            let layer = i32(floor(glass_flow(center,u32(ctl.x)).x/.235));
+            let jitter = glass_random(continuum_hash(bitcast<u32>(layer)^u32(ctl.x)));
+            let target_u = (f32(layer)+.20+.60*jitter)*.235+.005;
             var z = 0.;
             for (var i=0u;i<4u;i++) {
                 let f = glass_flow(center+vec3f(0,0,z),u32(ctl.x));
@@ -193,7 +195,7 @@ fn studio_px(px: vec2f) -> vec4f {
             s.roughness = mix(s.roughness,.27,dust);
         }
         let refl = reflect(-v,s.normal);
-        let f = OBSIDIAN_F0+(1.-OBSIDIAN_F0)*pow(1.-saturate(dot(s.normal,v)),5.);
+        let f = s.f0+(1.-s.f0)*pow(1.-saturate(dot(s.normal,v)),5.);
         let key = normalize(select(vec3f(-.55,.76,.67),vec3f(-.92,.29,.17),cam.z>.5));
         light = (1.-f)*s.albedo*(.62+1.9*max(dot(s.normal,key),0.))+
                 studio_light(refl,s.roughness,cam.z>.5,cam.y==2.)*f;
