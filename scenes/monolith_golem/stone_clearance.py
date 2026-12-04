@@ -34,22 +34,24 @@ def convex_vertices():
     return np.unique(verts[(verts@coeff.T <= bounds+1e-7).all(axis=1)].round(9),axis=0)
 
 
-def rounded_vertices(vertices, radii):
-    # Binary search along each convex vertex ray for a point inside the actual rounded block.
-    planes = PLANES / radii
-    lengths = np.linalg.norm(planes,axis=1)
-    projections = abs(vertices @ PLANES.T)
+def slab_field(local,radii):
+    # The four max groups and their rounded joins mirror block_combine.
+    lengths = np.linalg.norm(PLANES / radii,axis=1)
+    plane = (abs((local/radii) @ PLANES.T)-LIMITS)/lengths
     k = 0.13*radii.min()
     def smax(a,b):
         return np.maximum(a,b)+np.maximum(k-abs(a-b),0)**2/(4*k)
+    rounded = smax(smax(plane[..., :3].max(axis=-1),plane[..., 3:7].max(axis=-1)),
+                   smax(plane[..., 7:9].max(axis=-1),plane[..., 9:].max(axis=-1)))
+    return np.maximum(rounded,np.linalg.norm(local,axis=-1)-1.20*radii.max())
+
+
+def rounded_vertices(vertices, radii):
+    # Each ray yields a witness inside the same rounded block used for camera and shadow.
     lo,hi = np.zeros(len(vertices)),np.ones(len(vertices))
     for _ in range(24):
         mid = 0.5*(lo+hi)
-        plane = (projections*mid[:,None]-LIMITS)/lengths
-        smooth = smax(smax(plane[:,:3].max(axis=1),plane[:,3:7].max(axis=1)),
-                      smax(plane[:,7:9].max(axis=1),plane[:,9:].max(axis=1)))
-        radial = mid*np.linalg.norm(vertices*radii,axis=1)-1.20*radii.max()
-        inside = np.maximum(radial,smooth) <= 0
+        inside = slab_field((vertices*radii)*mid[:,None],radii) <= 0
         lo,hi = np.where(inside,mid,lo),np.where(inside,hi,mid)
     return vertices*lo[:,None]
 
@@ -105,6 +107,10 @@ def floor_audit(keys, scene):
     hips = np.array([float(a) for a in re.search(r'const HIPS = vec3f\(([^)]+)',src)[1].split(",")])
     verts = convex_vertices()
     lower,upper = [],[]
+    impacts = np.flatnonzero(keys[:,28,2])
+    strike_ticks = [np.arange(n-8,n+9) for n in impacts]
+    hands = [[] for n in impacts]
+    ribs = []
     for idx,(ctr,axis,size) in enumerate(stones):
         center,y,radii = ctr[:3],unit(axis[:3]),size[:3]
         z = unit(np.cross([1.,0.,0.],y))
@@ -142,12 +148,32 @@ def floor_audit(keys, scene):
             bound = local_up[:,1]*upright-1.20*radii.max()*np.linalg.norm(local_up[:,[0,2]],axis=1)
             outer = np.where(local_up[:,1]>=0,np.maximum(outer,bound),outer)
         lower.append(center_y+outer)
-        upper.append(center_y+(proj@rounded_vertices(verts,radii).T).min(axis=1))
+        witnesses = rounded_vertices(verts,radii)
+        upper.append(center_y+(proj@witnesses.T).min(axis=1))
+        if idx==3 or 9<=idx<15:
+            ribs.append((center,basis,radii))
+        if 21<=idx<33 or 46<=idx<58:
+            local = center-pivot+(witnesses*radii)@basis.T
+            for beat,ticks in enumerate(strike_ticks):
+                if (idx>=46) != (beat==1):
+                    continue
+                world = at[ticks,None,:]+rotate(q[ticks,None,:],local)
+                inverse = keys[ticks,3]*np.array([-1.,-1.,-1.,1.])
+                hands[beat].append(hips+rotate(inverse[:,None,:],world-keys[ticks,2,None,:3]))
+    strikes = []
+    for impact,ticks,fingers in zip(impacts,strike_ticks,hands):
+        cloud = np.concatenate(fingers,axis=1)
+        contact = np.minimum.reduce([slab_field((cloud-center)@basis,radii).min(axis=1)
+                                     for center,basis,radii in ribs])
+        strikes.append({"impact_tick":int(impact),"at_impact_field_m":float(contact[ticks==impact][0]),
+                        "minimum_field_m":float(contact.min()),"minimum_tick":int(ticks[contact.argmin()])})
+
     lo,hi = np.array(lower),np.array(upper)
     def minimum(grid):
         part,tick = np.unravel_index(np.argmin(grid),grid.shape)
         return {"y_m":float(grid[part,tick]),"stone":int(part),"tick":int(tick)}
     return {"reference":"world y=0; flat dais top is -0.002 m", "lower_bound":minimum(lo),
-            "inner_witness":minimum(hi), "witnesses_below_dais":[int(i) for i in np.flatnonzero(hi.min(axis=1)<-0.002)],
+            "inner_witness":minimum(hi),
+            "strike_witnesses":strikes, "strike_test":"minimum chest-local sternum/rib field at interior hand witnesses; negative proves overlap", "witnesses_below_dais":[int(i) for i in np.flatnonzero(hi.min(axis=1)<-0.002)],
             "lowest_per_stone":[{"stone":i,"lower_y_m":float(min(lo[i])),"witness_y_m":float(min(hi[i]))}
                                 for i in range(65)]}
