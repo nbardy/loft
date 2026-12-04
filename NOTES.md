@@ -45,3 +45,11 @@
 **Alternatives considered.** A beauty-only preview would leave the physical comparisons and finite HDR result unavailable until a second GPU admission. A sustained or exclusive booking cannot start while the current jobs hold all the slots. The checkpointed preview uses the approved short batch and preserves a complete measurement candidate if it fits.
 
 **Observed result after rendering.** Waiting for GPU admission.
+
+## $(date -Iseconds) · Keep each Metal draw below the command-buffer limit
+
+**Observed result after rendering.** The 510 × 568 base clay capture loaded the new scene on Apple M4 Metal and produced a complete image plus a black HDR audit. The lower bole has mass, the stump reads as cut wood in silhouette, and the branch face is visibly distinct from the collar. The foremost root protrudes beyond the plinth and shows a blunt basal termination. The initial carved draw was rejected before any pixels were read. macOS logged `kIOGPUCommandBufferCallbackErrorHang`, and the native renderer rejected its stale end timestamp three times. The first two bookings had expired at the pressure gate before this admitted batch.
+
+**Hypothesis / direction.** Split the identical full-image ray grid into tiles with a maximum edge of 112 px. Hold pixel footprint, film coordinates, random seed and audit mask fixed by passing the parent image size and integer origin. At 510 × 568 this caps individual tiles at 4.4% of full-frame pixel work and should stay well inside the command-buffer window. Shorten the forward root by 190 mm of radial reach and widen the soil front by about 100 mm so the root dies into the duff.
+
+**Alternatives considered.** Accepting rejected timestamps could hide missing renders. Reducing ray steps would undo the silhouette convergence fix. Tiling bounds each submission while preserving the SDF, coverage, sampling and radiance audit.

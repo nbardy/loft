@@ -10,11 +10,17 @@ param carve: f = 1 in 0..1
 param audit_hdr: f = 0 in 0..1
 param samples: f = 24 in 1..128
 param seed: f = 17 in 1..65535
+# An optional film window keeps a tiled still in one camera and pixel grid.
+param tile_x: f = 0 in 0..4096
+param tile_y: f = 0 in 0..4096
+param image_w: f = 0 in 0..4096
+param image_h: f = 0 in 0..4096
 
 fn integer_seed(x: f) -> u = wgsl(x: f) -> u { return u32(round(x)); }
 fn cedar_inputs() -> ContinuumState { continuum_bark_inputs(integer_seed(seed)) }
 fn cedar_view() -> v4 { [view,rig,channel,samples] }
 fn cedar_controls() -> v3 { [carve,audit_hdr,seed] }
+fn cedar_film() -> v4 { [tile_x,tile_y,image_w,image_h] }
 
 schedule Main {
   continuum_bark(cedar_inputs)
@@ -29,6 +35,6 @@ schedule Main {
       study: "../../stdlib/textures/bark_wood_study.wgsl",observation: "../../stdlib/materials/bark_observation.wgsl",
       bark: "../../stdlib/materials/continuum_bark.wgsl",sculpt: "sculpt.wgsl",finish: "finish.wgsl",
       softboxes: "../continuum_obsidian_sheet/softboxes.wgsl",bsdf: "../monolith_golem/bsdf.wgsl",
-      view: cedar_view,controls: cedar_controls)
+      view: cedar_view,controls: cedar_controls,film: cedar_film)
   }
 }

@@ -61,6 +61,29 @@ def capture_plan(preview):
     return plan
 
 
+def render_frame(post, work, name, size, live):
+    width, height = map(int, size.split("x"))
+    # The Metal watchdog limits a single command buffer. Keep CPU assembly
+    # lossless and preserve the full-size film, including pixel RNG indices.
+    tile_edge = 112 if live["samples"] <= 12 else 88
+    cols = (width + tile_edge - 1) // tile_edge
+    rows = (height + tile_edge - 1) // tile_edge
+    image = Image.new("RGB", (width, height))
+    tiles = []
+    for row in range(rows):
+        y, y1 = row * height // rows, (row + 1) * height // rows
+        for col in range(cols):
+            x, x1 = col * width // cols, (col + 1) * width // cols
+            tile = dict(tile_x=x, tile_y=y, image_w=width, image_h=height)
+            frame = render(post, "_tile", f"{x1-x}x{y1-y}", live | tile)
+            tiles.append(frame)
+            with Image.open(work / "_tile.png") as pixels:
+                image.paste(pixels.convert("RGB"), (x, y))
+    image.save(work / f"{name}.png")
+    return {"size": size, "live": live, "tiles": tiles}
+
+
+
 def capture(work, shots):
     work.mkdir(parents=True, exist_ok=True)
     manifest = work / "capture.json"
@@ -89,7 +112,7 @@ def capture(work, shots):
             # Graphics and audit requests assign every live parameter; Loft
             # carries these values over when a later request omits a key.
             live = dict(view=0, rig=0, channel=0, carve=1, audit_hdr=0, samples=1, seed=SEED) | overrides
-            frames[name] = render(post, name, size, live) | {"batch": batch}
+            frames[name] = render_frame(post, work, name, size, live) | {"batch": batch}
             # Keep completed captures if the scheduler ends a shared batch.
             checkpoint = manifest.with_suffix(".tmp")
             checkpoint.write_text(json.dumps(metadata, indent=2) + "\n")

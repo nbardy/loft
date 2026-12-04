@@ -40,7 +40,7 @@ fn bole_site(p: vec3f) -> StemSite {
     let a = atan2(n.x,n.y);
     // Root fins carry unequal reaches and heights through the collar. The
     // continuously narrowing bole keeps its slow lean above the root flare.
-    let roots = max(max(root_fin(n,vec2f(.398,.917),y,1.17,.69),
+    let roots = max(max(root_fin(n,vec2f(.398,.917),y,1.17,.50),
                         root_fin(n,vec2f(-.788,.616),y,1.31,.66)),
                     max(root_fin(n,vec2f(.962,-.274),y,.87,.61),
                         max(root_fin(n,vec2f(-.673,-.740),y,.95,.42),
@@ -140,7 +140,7 @@ fn join_wood(a: f32,b: f32) -> f32 {
 fn soil_distance(p: vec3f) -> f32 {
     // Layered duff has a broad irregular lip, rounded into a shallow bed.
     let xz = p.xz-vec2f(-.055,.044);
-    let q = xz*vec2f(.476,.811);
+    let q = xz*vec2f(.476,.748);
     let edge = (length(q)-1.)*1.23+.029*sin(5.7*p.x+3.9*p.z)+.022*sin(8.1*p.z-2.4*p.x);
     let hill = .061*sin(1.57*p.x+.7)*cos(2.53*p.z-.14)
         +.027*sin(6.3*p.x+3.8*p.z)*sin(5.2*p.z-1.6*p.x)

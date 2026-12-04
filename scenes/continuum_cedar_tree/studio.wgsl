@@ -206,17 +206,20 @@ fn photograph_sample(px: vec2f,offset: vec2f,size: vec2f,mode: vec4u,ctl: vec3f,
 }
 
 @fragment fn photograph(@builtin(position) px: vec4f) -> @location(0) vec4f {
-    let size = vec2f(frame.size.xy);
+    let film = {{FILM}}();
+    let size = select(vec2f(frame.size.xy),film.zw,all(film.zw>vec2f(0)));
+    // Use parent pixel coordinates for every tap and every scramble.
+    let px_full = film.xy+px.xy;
     let mode = vec4u(round({{VIEW}}()));
     let ctl = {{CONTROLS}}();
-    if mode.z==9u { return vec4f(seam_probe(px.xy/size,u32(round(ctl.z))),1); }
+    if mode.z==9u { return vec4f(seam_probe(px_full/size,u32(round(ctl.z))),1); }
     let taps = array(vec2f(-.375,-.125),vec2f(.125,-.375),vec2f(-.125,.375),vec2f(.375,.125));
     let beauty = mode.z==0u || mode.z==4u;
     let count = select(1u,4u,beauty && mode.w>=4u);
     var sum = vec3f(0);
     var bad = false;
     for (var i=0u;i<count;i++) {
-        let value = photograph_sample(px.xy,select(vec2f(0),taps[i],count==4u),size,mode,ctl,i,count);
+        let value = photograph_sample(px_full,select(vec2f(0),taps[i],count==4u),size,mode,ctl,i,count);
         bad = bad || invalid(value);
         let weight = select(1u,1u+(mode.w-1u-i)/count,beauty);
         sum += value*f32(weight);
