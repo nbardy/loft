@@ -146,7 +146,8 @@ fn bake() {
         let ready=vec3f(s*1.63,0.86,0.48);
         let flare=vec3f(s*2.11,1.57,0.28);
         let cock=vec3f(s*1.80,1.82,1.02);
-        let hit=vec3f(s*0.45,1.45,1.07);
+        // Curled fingertips project behind the wrist at impact. Land their surfaces on the ribs.
+        let hit=vec3f(s*0.45,1.45,select(1.32,1.33,i==1u));
         let punch={{ARC}}(cock,hit,vec3f(s*0.08,0.20,0.29),hand[i].x);
         let rest=mix(mix(ready,flare,roar),punch,guard);
         let wide=vec3f(s*2.62,select(2.57,2.36,i==1u),0.69);

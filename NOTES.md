@@ -29,3 +29,7 @@ The 65 rows have different left and right forearm lengths. Measure each chain fr
 ## 2026-12-04 06:45 UTC · Delivery capture
 
 With the 0.15 m patella correction applied to the first history, the conservative lower bound for every body stone is above the old floor. The new bake also lowers the upright contact targets to the actual dais. Capture both movies from the revised source. Use a modest optical push as the gaze locks and pull back for the wide palm silhouette. The second camera gives the walk a more lateral view of the loaded arms. Rescore the new GPU history before judging the movies.
+
+## 2026-12-04 06:47 UTC · Strike depth at the scored ticks
+
+The front view conceals strike depth. Transforming inner hand-surface witnesses into the middle rib and sternum fields found intersections of 0.22–0.24 m on the original score. A depth sweep puts near contact 0.25–0.26 m farther toward camera. Move the strike destination outward on the chest-local Z axis. Keep the spring, wind-up, lateral sweep, impact ticks and recoil. Predict fingertip/rib overlap of centimetres or less at the apex. A frontal wrist-to-sternum distance alone would miss this.
