@@ -187,34 +187,38 @@ class Sheet:
     def row(self, images, labels, height):
         margin, gap = 42, 14
         w = (self.im.width-2*margin-gap*(len(images)-1))//len(images)
+        cells = []
         for i, (im,label) in enumerate(zip(images,labels,strict=True)):
             x = margin+i*(w+gap)
             cell = ImageOps.fit(im,(w,height),method=Image.Resampling.LANCZOS)
             self.im.paste(cell,(x,self.y))
+            cells.append((x,self.y,x+w,self.y+height))
             self.d.text((x+1,self.y+height+9),label,font=font(25),fill=SUB)
         self.y += height+60
+        return cells
 
     def save(self, path):
         self.im.crop((0,0,self.im.width,self.y+10)).save(path,"WEBP",quality=95,method=6)
 
 
-def compose(work, out, photo):
+def compose(work, out, photo, baseline=None):
     def read(name):
         with Image.open(work/f"{name}.png") as im:
             return im.convert("RGB")
     hero = Sheet(1728,3000,"Obsidian on the Monolith",
                  "Loft Continuum  /  Three finishes in the multi-bounce HDR studio")
     portraits = [read(f"hero-{i}") for i in range(3)]
-    hero.row(portraits,FINISH,536)
+    full = hero.row(portraits,FINISH,536)
     hero.heading("Face and shoulder  ·  2.5×")
     def crop_port(p):
         return p.crop(tuple(round(v*p.width) for v in (.292,.176,.692,.576)))
-    hero.row([crop_port(p) for p in portraits],FINISH,536)
+    face = hero.row([crop_port(p) for p in portraits],FINISH,536)
     hero.heading("Tumbled volcanic glass")
     with Image.open(photo) as ref:
         hero.row([ref.convert("RGB"),read("specimen")],
                  ["Reference photograph","Continuum specimen  /  Film Studio"],475)
-    hero.save(out/"obsidian_monolith_3way_sheet.webp")
+    hero_path = out/("obsidian_monolith_3way_v12.webp" if baseline else "obsidian_monolith_3way_sheet.webp")
+    hero.save(hero_path)
 
     master = Sheet(2224,5200,"Obsidian across scales","Loft Continuum  /  Physical windows in rest-space metres")
     windows = [12,96,480,1800,10000]
@@ -231,16 +235,55 @@ def compose(work, out, photo):
     master.row([read(f"zoom-{w}") for w in zoom],list(map(mm,zoom)),260)
     for rig, label in enumerate(["Film Studio","Grazing Rake"]):
         master.heading(f"Sphere and beveled block  ·  {label}")
-        master.row([read(f"studio-{v}-{rig}") for v in range(3)],FINISH,435)
+        cells = master.row([read(f"studio-{v}-{rig}") for v in range(3)],FINISH,435)
+        if rig == 0:
+            blocks = cells
     master.heading("PBR breakdown  ·  Tumbled / Fractured")
     master.row([read(f"aov-{i}") for i in range(1,4)]+[read("studio-0-0")],
                ["Albedo","World normal","Roughness","Beauty"],326)
-    master.save(out/"obsidian_continuum_master_sheet.webp")
+    master_path = out/("obsidian_continuum_master_v12.webp" if baseline else "obsidian_continuum_master_sheet.webp")
+    master.save(master_path)
+    paths = [hero_path,master_path]
+    if baseline:
+        individual = out/"individual"
+        individual.mkdir(exist_ok=True)
+        for portrait, name in zip(portraits,("tumbled","veil","basalt_obsidian"),strict=True):
+            path = individual/f"monolith_{name}.webp"
+            portrait.save(path,"WEBP",quality=95,method=6)
+            paths.append(path)
+
+        # Crop both encoded voting plates using the compositor's actual cell
+        # rectangles. This keeps framing, downsampling and WebP generation equal.
+        pair = Sheet(2278,3200,"Obsidian finish comparison",
+                     "Loft Continuum  /  Matched camera, lighting and exposure")
+        labels = ["Veil  /  v1.1","Veil  /  v1.2","Basalt–Obsidian  /  v1.1","Basalt–Obsidian  /  v1.2"]
+        for heading,boxes,previous,current in [
+            ("Monolith",full,"monolith_3way",hero_path),
+            ("Face and shoulder  ·  2.5×",face,"monolith_3way",hero_path),
+            ("Beveled block  ·  Film Studio",blocks,"master_sheet",master_path),
+        ]:
+            pair.heading(heading)
+            images = []
+            with Image.open(baseline/f"continuum_obsidian_v11_{previous}.webp") as old, Image.open(current) as new:
+                if old.size != new.size:
+                    raise ValueError(f"Plate dimensions differ: {old.size} and {new.size}")
+                for x,y,right,bottom in boxes[1:]:
+                    if previous=="master_sheet":
+                        # Anchor the square on the table so the block keeps its contact shadow.
+                        x += round(.495*(right-x))
+                        y = bottom-(right-x)
+                    images.extend(im.crop((x,y,right,bottom)) for im in (old,new))
+            pair.row(images,labels,536)
+        path = out/"obsidian_v11_vs_v12_pairwise.webp"
+        pair.save(path)
+        paths.append(path)
+    return paths
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference",required=True,type=Path)
+    parser.add_argument("--baseline",type=Path,help="directory with the archived v1.1 voting sheets; emit the v1.2 pairwise set")
     parser.add_argument("--out",required=True,type=Path)
     parser.add_argument("--shared",action="store_true",help="request a bounded 50% visual capture")
     parser.add_argument("--work",type=Path,help="retain lossless frames and native timestamps")
@@ -261,6 +304,11 @@ def main():
         tables = layout["gpu_tables"]
         metrics = dict(loft_check=checks,tables=tables,
                        persistent_bytes=sum(row["capacity"]*row["stride_bytes"] for row in tables))
+        if args.baseline:
+            metrics["baseline_sheets_sha256"] = {
+                name: hashlib.sha256((args.baseline/name).read_bytes()).hexdigest()
+                for name in ("continuum_obsidian_v11_monolith_3way.webp","continuum_obsidian_v11_master_sheet.webp")
+            }
         for group in ("studio","monolith"):
             gate = ["--gpu-burst","--gpu-util","50","--max-minutes","5","Obsidian visual capture"] if args.shared else ["--gpu"]
             subprocess.run(["agent-build",*gate,"--max-wait","10","--",sys.executable,__file__,
@@ -268,7 +316,7 @@ def main():
                            env=dict(os.environ, WGPU_BACKEND="metal",
                                     **({"AGENT_BUILD_MIN_FREE_PCT":"20"} if args.shared else {})))
             metrics[group] = json.loads((work/f"{group}.json").read_text())
-        compose(work,out,args.reference)
+        paths = compose(work,out,args.reference,args.baseline)
         metrics["nonfinite_hdr_pixels"] = sum(sum(metrics[g]["nonfinite_hdr_pixels"].values())
                                                for g in ("studio","monolith"))
         metrics["audited_hdr_pixels"] = 0
@@ -277,8 +325,8 @@ def main():
                 width, height = map(int,metrics[group]["frames"][name]["size"].split("x"))
                 metrics["audited_hdr_pixels"] += width*height
         metrics["sheets"] = {}
-        for name in ("obsidian_monolith_3way_sheet.webp","obsidian_continuum_master_sheet.webp"):
-            path = out/name
+        for path in paths:
+            name = str(path.relative_to(out))
             with Image.open(path) as sheet:
                 metrics["sheets"][name] = dict(size=sheet.size,sha256=hashlib.sha256(path.read_bytes()).hexdigest())
         (out/"metrics.json").write_text(json.dumps(metrics,indent=2)+"\n")
