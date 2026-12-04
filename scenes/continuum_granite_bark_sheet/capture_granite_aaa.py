@@ -202,9 +202,14 @@ def compose(work, out):
     for group, manifest in groups.items():
         if set(manifest["frames"]) != {name for name, _, _ in shots(group)}:
             raise ValueError(f"Incomplete {group} captures")
-    if len({group["commit"] for group in groups.values()}) != 1:
-        raise ValueError("Final images came from different revisions")
     revision = groups["hero"]["commit"]
+    studio_revision = groups["specimen"]["commit"]
+    studio_sources = ("stdlib/", "scenes/continuum_granite_bark_sheet/*.loft",
+                      "scenes/continuum_granite_bark_sheet/*.wgsl",
+                      "scenes/monolith_golem/bsdf.wgsl", "scenes/continuum_obsidian_sheet/*.wgsl")
+    if (groups["scales"]["commit"] != studio_revision or subprocess.check_output(
+            ["git","diff","--name-only",studio_revision,revision,"--",*studio_sources], cwd=ROOT)):
+        raise ValueError("Final images came from different studio shaders")
     if subprocess.check_output(["git","diff","--stat",ROLLOUT_BASE,revision,"--","crates/"], cwd=ROOT):
         raise ValueError("The captured revision changed Rust core files")
 

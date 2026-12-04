@@ -40,4 +40,12 @@ The first 96 mm slab also revealed sharp square joins in the donor and overlong 
 
 **Alternatives considered.** A blurred wide view would hide the cadence at the expense of the required mineral contrast. The old periodic triangle sampler randomizes its phase but wraps through crystal faces below a millimetre. Retain the variance filtering and use only safe interior observations.
 
-**Observed.** Pending iteration 3.
+**Observed.** The triangular interior charts dropped the previous 35 mm albedo repeat correlation from 0.229 to 0.010 for Coastal, 0.368 to 0.043 for Aji, and 0.218 to 0.010 for Quarry. The intact forehead contrast is 1.52×, 1.91× and 1.54× v1.2. The wide slabs read quiet at native size and 25%. The three published-size plates reveal two remaining issues: Coastal averages 0.738 display-linear luma versus 0.690 in v1.2, and the 12 mm views enlarge the baked donor past its useful sampling pitch.
+
+## 2026-12-04 07:02 UTC · Recenter stone reflectance and restore the hand-lens residual
+
+**Hypothesis.** Reduce the fine-donor reflectance offset in the three mineral beds, strongest on Coastal. Keep the existing light rig and crystal phase and preserve the quartz/feldspar-to-mafic contrast. The Coastal forehead should land between 0.67 and 0.71 display-linear luma with at least 1.4× the v1.2 detail band. At footprints below 64 µm evaluate the original analytic grain at the same donor coordinates, then pull back its moments with the same chart rotation. The 12 mm and anchored 6 mm panels should gain relief detail without changing the crystal identity or affecting the 1,800 mm frames.
+
+**Alternatives considered.** Darkening the scene would break the comparison with both the gray floor and the archived camera. Altering the kiln roughness or flake F₀ would dim highlights while leaving the raised diffuse mean. A new detail noise would float across the recorded crystal contacts.
+
+**Observed.** Pending iteration 4.
