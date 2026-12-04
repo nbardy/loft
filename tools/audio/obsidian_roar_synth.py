@@ -37,6 +37,8 @@ AIR_DENSITY = 1.2
 IR_SECONDS = 2.4
 IR_EXPORT_GAIN = 0.8
 MASTER_DBTP = -1.5
+CHAMBER_LEAK_HZ = 44.0
+LATE_IR_NORM = 0.10
 
 BEATS = (
     ("Knuckle walk", 0.0, 2.4),
@@ -135,7 +137,6 @@ def render_impacts(track, rng):
 
 def resonant_band(x, frequency, bandwidth):
     # Demodulation makes the moving complex pole a fixed one-pole filter.
-    # Prepending zero makes phase advance by the local frequency at each sample.
     phase = np.exp(2j * np.pi * np.cumsum(np.broadcast_to(frequency, x.shape)) / RATE)
     radius = np.exp(-np.pi * bandwidth / RATE)
     return 2 * np.real(signal.lfilter([1 - radius], [1, -radius], x * phase.conj()) * phase)
@@ -232,7 +233,7 @@ def early_paths(room, source, receiver, pressure_reflection, size):
         taps = np.zeros(size)
         for length, delay, wall_hits in zip(lengths, air_delays, hits):
             if wall_hits.sum() == order:
-                gain = 0.55 * direct / length * np.prod((pressure_reflection * specularity)**wall_hits)
+                gain = 0.46 * direct / length * np.prod((pressure_reflection * specularity)**wall_hits)
                 deposit_fractional(taps, delay, gain)
         lowpass = signal.butter(1, 9700 / order, fs=RATE, output="sos")
         air += signal.sosfilt(lowpass, taps)
@@ -264,7 +265,10 @@ def modal_tail(room, source, receivers, size):
     receiver_weight = np.cos(wavenumbers[:, None, :] * receivers).prod(axis=2)
     norm = 2 ** np.count_nonzero(indices, axis=1)
     taper = smoothstep((cutoff - frequencies) / 55)
-    gains = (norm * source_weight * taper / frequencies)[:, None] * receiver_weight
+    # The opening relieves slow pressure swings. Keep the wall eigenfunctions
+    # for geometry while approximating the opening with first-order leakage.
+    radiation = frequencies / np.hypot(frequencies, CHAMBER_LEAK_HZ)
+    gains = (norm * source_weight * radiation * taper / frequencies)[:, None] * receiver_weight
 
     modal_rate = 2000  # Adequate bandwidth for the low modes before bandlimited interpolation.
     t = np.arange(round(IR_SECONDS * modal_rate)) / modal_rate
@@ -277,7 +281,8 @@ def modal_tail(room, source, receivers, size):
     late = signal.resample_poly(late, RATE // modal_rate, 1, axis=0)[:size]
     t = np.arange(size) / RATE
     late *= (smoothstep((t - 0.034) / 0.074) * smoothstep((t[-1] - t) / 0.10))[:, None]
-    late *= 0.24 / np.sqrt(np.mean(np.sum(late**2, axis=0)))
+    # Calibrate the diffuse return so its longest modes stay behind contact.
+    late *= LATE_IR_NORM / np.sqrt(np.mean(np.sum(late**2, axis=0)))
     return late, len(frequencies)
 
 
@@ -307,7 +312,9 @@ def chamber_ir():
         "ideal_air_to_rock_pressure_reflection": reflect,
         "arrivals": arrivals,
         "cavity_mode_count": mode_count,
+        "modal_leakage_knee_hz": CHAMBER_LEAK_HZ,
         "late_onset_ms": 34,
+        "late_ir_l2_norm": LATE_IR_NORM,
         "ir_export_gain": IR_EXPORT_GAIN,
     }
 
@@ -452,6 +459,15 @@ def render(out):
         raise ValueError("Fold rate escaped the spec")
     if not -28 <= voice["dry_half_f0_to_f0_db"] < 0:
         raise ValueError("Dry roar missed the period-doubling energy gate")
+
+    for event in events:
+        onset = event["sample"]
+        response = np.max(np.abs(master[onset:onset + samples(0.3)]), axis=1)
+        split = samples(0.045)
+        event["master_peak_delay_ms"] = float(np.argmax(response) * 1000 / RATE)
+        event["first_45ms_to_next_255ms_peak_db"] = float(db(response[:split].max() / response[split:].max()))
+        if event["master_peak_delay_ms"] >= 45:
+            raise ValueError(f"Cavity masks contact on picture frame {event['frame']}")
 
     data = {}
     for name, audio in (("roar_master.wav", master), ("roar_dry.wav", dry),
