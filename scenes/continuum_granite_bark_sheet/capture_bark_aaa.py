@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image, ImageOps
 
 from capture import FINISHES, HERO_SIZE, MONOLITH, PHOTOS, SCRATCH, STUDY_SIZE, Sheet, TOOLS
-from capture import face_crop, render, server
+from capture import face_crop
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -30,6 +30,7 @@ SOURCES = (
     "stdlib/materials/continuum_bark.wgsl",
     "stdlib/materials/bark_observation.wgsl",
     "stdlib/textures/bark_wood_study.wgsl",
+    "stdlib/textures/study_observation.wgsl",
     "scenes/monolith_golem/bark.loft",
     "scenes/monolith_golem/bark_part.wgsl",
     "scenes/continuum_granite_bark_sheet/bark.loft",
@@ -68,8 +69,7 @@ def write_json(path, data):
     path.write_text(json.dumps(data, indent=2) + "\n")
 
 
-def audit(post, folder, name, size, live):
-    render(post, "audit-" + name, size, dict(live, audit_hdr=1))
+def audit(folder, name, size):
     with Image.open(folder / f"audit-{name}.png") as source:
         colors = source.convert("RGB").getcolors(2)
         if source.size != tuple(map(int, size.split("x"))) or not colors:
@@ -80,34 +80,46 @@ def audit(post, folder, name, size, live):
         return dict(audited_pixels=source.width * source.height, nonfinite_hdr_pixels=count)
 
 
-def record_frame(post, folder, name, size, live):
-    print(f"Capture {name}", flush=True)
-    frame = render(post, name, size, dict(live, audit_hdr=0))
-    frame.update(audit(post, folder, name, size, live))
-    if frame["nonfinite_hdr_pixels"]:
-        raise ValueError(f"{name}: {frame['nonfinite_hdr_pixels']} nonfinite HDR pixels")
-    return frame
-
-
-def closure_probes(post, folder):
+def closure_probes():
     # Compare equivalent charts over the full turn, including u = 0 and the
     # centered chart's branch cut. The stock channel emits round(255*16*error)
     # after compensating for swapchain transfer. Preserve the half-code bound.
-    result = {}
     for seed in (1, 2, 3):
         for center_y, width in ((0, .18), (.19, .72)):
             name = f"closure-{seed}-{width:g}"
             live = STUDIO_SETTINGS | dict(seed=seed, center_y=center_y, width_m=width,
                                          circumference_m=.65973446, channel=6, audit_hdr=0)
-            frame = render(post, name, "1024x640", live)
-            picture = rgb(folder / f"{name}.png")
-            code = max(hi for _, hi in picture.getextrema())
-            frame.update(peak_srgb_code=code, max_error_upper_bound=(code + .5) / (255 * SEAM_SCALE))
-            result[name] = frame
+            yield name, "1024x640", live
+
+
+def capture_graph(folder, scene, frames, probes, tables):
+    # The native graph loads only its Beauty pipeline. Its session still
+    # shares loaded geometry and both donor banks between the frames.
+    steps = []
+    for name, size, live in (*frames, *probes):
+        args = dict(size=size, t=7.31, live=dict(live, audit_hdr=0))
+        if tables:
+            args["tables"] = tables
+        steps.append(dict(id=name, tool="render", args=args))
+        if not name.startswith("closure-"):
+            audit_args = dict(args, live=dict(live, audit_hdr=1))
+            steps.append(dict(id="audit-" + name, tool="render", args=audit_args))
+    graph = folder / "capture_graph.json"
+    write_json(graph, dict(scene=str(scene), out_dir=str(folder), steps=steps))
+    subprocess.run([TOOLS, "run", graph], check=True, cwd=ROOT)
+    report = json.loads((folder / "report.json").read_text())
+    result = {}
+    for step in report["steps"]:
+        info = step["metrics"]
+        if step["status"] != "ok" or any("live param" in w for w in info.get("warnings", [])):
+            raise ValueError(step)
+        result[step["id"]] = info
     return result
 
 
 def capture_group(work, group):
+    if not os.environ.get("LOFT_GPU_HOLDER"):
+        raise RuntimeError("Native capture requires an agent-build GPU allocation")
     folder = work / group
     folder.mkdir(parents=True, exist_ok=True)
     monolith = group == "monolith"
@@ -123,18 +135,27 @@ def capture_group(work, group):
         shared_gate_status=subprocess.check_output(["agent-build", "--status"], text=True),
         frames={},
     )
-    with server(scene, folder) as post:
-        if monolith:
-            post("table", json.loads((MONOLITH / "strokes.json").read_text()))
-            for finish in range(3):
-                name = f"hero-{finish}"
-                manifest["frames"][name] = record_frame(
-                    post, folder, name, HERO_SIZE, HERO_SETTINGS | dict(variant=finish))
-        else:
-            for name, settings in studio_frames(group):
-                manifest["frames"][name] = record_frame(post, folder, name, STUDY_SIZE, STUDIO_SETTINGS | settings)
-            if group == "scales":
-                manifest["closure"] = closure_probes(post, folder)
+    tables = {}
+    if monolith:
+        strokes = json.loads((MONOLITH / "strokes.json").read_text())
+        tables = {strokes["table"]: strokes["rows"]}
+        frames = [(f"hero-{finish}", HERO_SIZE, HERO_SETTINGS | dict(variant=finish)) for finish in range(3)]
+    else:
+        frames = [(name, STUDY_SIZE, STUDIO_SETTINGS | settings) for name, settings in studio_frames(group)]
+    probes = list(closure_probes()) if group == "scales" else []
+    results = capture_graph(folder, scene, frames, probes, tables)
+    for name, size, live in frames:
+        frame = dict(results[name], size=size, live=dict(live, audit_hdr=0))
+        frame.update(audit(folder, name, size))
+        if frame["nonfinite_hdr_pixels"]:
+            raise ValueError(f"{name}: {frame['nonfinite_hdr_pixels']} nonfinite HDR pixels")
+        manifest["frames"][name] = frame
+    if probes:
+        manifest["closure"] = {}
+        for name, size, live in probes:
+            code = max(hi for _, hi in rgb(folder / f"{name}.png").getextrema())
+            manifest["closure"][name] = dict(results[name], size=size, live=live, peak_srgb_code=code,
+                                              max_error_upper_bound=(code + .5) / (255 * SEAM_SCALE))
     write_json(folder / "metrics.json", manifest)
 
 
@@ -156,17 +177,19 @@ def spectral_metrics(picture, width_m):
     x, y = np.meshgrid(np.fft.rfftfreq(w, pitch), np.fft.fftfreq(h, pitch))
     radius = np.hypot(x, y)
     band = (radius >= 1 / .250) & (radius <= 1 / .030)
+    neighborhood = radius < 1.22 / .030 + 2 / (w * pitch)
+    near_r, near_x, near_y, near_power = (v[neighborhood] for v in (radius, x, y, power))
     # Compare a peak with the neighboring bins at comparable wavelengths.
     # A small physical pitch can leave only a few resolvable independent
     # bins in the narrow angular sector used for this directional material.
     peaks = []
     for row, col in zip(*np.nonzero(band), strict=True):
         r = radius[row, col]
-        is_neighbor = ((abs(radius - r) <= max(.22 * r, 2 / (w * pitch)))
-                       & (np.hypot(x - x[row, col], y - y[row, col]) > 2 / (w * pitch))
-                       & (np.hypot(x + x[row, col], y + y[row, col]) > 2 / (w * pitch))
-                       & (x != 0))
-        background = np.median(power[is_neighbor])
+        is_neighbor = ((abs(near_r - r) <= max(.22 * r, 2 / (w * pitch)))
+                       & (np.hypot(near_x - x[row, col], near_y - y[row, col]) > 2 / (w * pitch))
+                       & (np.hypot(near_x + x[row, col], near_y + y[row, col]) > 2 / (w * pitch))
+                       & (near_x != 0))
+        background = np.median(near_power[is_neighbor])
         if background > 0:
             peaks.append((float(power[row, col] / background), float(r)))
     peak_ratio, peak_frequency = max(peaks)
