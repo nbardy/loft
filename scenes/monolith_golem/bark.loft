@@ -1,0 +1,17 @@
+use self::main::{assemble_monolith,render_monolith}
+use stdlib::materials::continuum::{ContinuumState}
+use stdlib::materials::continuum_obsidian::{obsidian_controls}
+use stdlib::materials::continuum_bark::{continuum_bark,continuum_bark_finish_inputs}
+
+fn inputs() -> ContinuumState {
+  let ctl = obsidian_controls()
+  continuum_bark_finish_inputs(u32(ctl.x),ctl.y)
+}
+fn wrapped_preset() -> f = 8
+build { assemble_monolith() }
+
+schedule Main {
+  continuum_bark(inputs)
+  render_monolith("wrapped_bank.wgsl","bark_part.wgsl","../../stdlib/materials/continuum_bark.wgsl",
+    "../../stdlib/textures/bark_wood_study.wgsl","../../stdlib/materials/bark_observation.wgsl",inputs,wrapped_preset)
+}

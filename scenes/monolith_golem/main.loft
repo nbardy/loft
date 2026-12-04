@@ -293,7 +293,7 @@ fn ray_eye(p: p3@World, side: u) -> f =
 
 fn ray_dais(p: p3@World) -> f = dais_field(p,p-[0,0,0]@World)
 
-build {
+pub build fn assemble_monolith() {
   emit Dais(at: [0,0,0]@World)
   emit Ember(at: [ember_center(0u)]@World,tilt: -0.15)
   emit Ember(at: [ember_center(1u)]@World,tilt: 0.15)
@@ -305,11 +305,12 @@ build {
   }
 }
 
-schedule Main {
+build { assemble_monolith() }
+
+pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observation_src,recipe_inputs,preset) {
   orbit(at: [0,1.35,0.10]@World, radius: 8.75m, height: 1.16m, period: 8s, fov: 32deg)
   # 256² through 1² mip chain plus nine 256-entry inverse-histogram LUTs.
   pbr_pack_tables(89685)
-  bake_continuum_obsidian()
   vol_build_live(head_field,-0.76,1.39,0.12,0.66,2.84,1.43,0.14,2.1,1,128)
   cull_indirect(Basalt,Ember,Dais)
   render_bundle(Vis64) {
@@ -328,7 +329,7 @@ schedule Main {
       lattice_src: "../../stdlib/noise/value3.wgsl",micro_surface: "../../stdlib/materials/micro_surface.wgsl",
       openpbr: "../../stdlib/materials/openpbr.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",
       bands: "../../stdlib/textures/bandlimit_lod.wgsl",
-      preset: selected_material,cuts: dais_cuts,ember_center: ember_center,aov_mode: if aov != beauty { 1 } else { 0 })
+      preset: preset,cuts: dais_cuts,ember_center: ember_center,aov_mode: if aov != beauty { 1 } else { 0 })
   }
   pass stone_head reads [FrameUniform,VolField,VolBase,ShadowMap,PbrPackHeaderTable,PbrPackTexels] writes [StoneHdr,Vis64,DepthBuf] {
     draw("studio.wgsl","vs_vol_custom","fs_vol_custom",vertices: 3,cull: none,blend: opaque,
@@ -337,7 +338,7 @@ schedule Main {
       lattice_src: "../../stdlib/noise/value3.wgsl",micro_surface: "../../stdlib/materials/micro_surface.wgsl",
       openpbr: "../../stdlib/materials/openpbr.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",
       bands: "../../stdlib/textures/bandlimit_lod.wgsl",
-      preset: selected_material,cuts: dais_cuts,ember_center: ember_center,aov_mode: if aov == normal { 1 } else { 0 },viz_mode: 0,
+      preset: preset,cuts: dais_cuts,ember_center: ember_center,aov_mode: if aov == normal { 1 } else { 0 },viz_mode: 0,
       shade_fn: "shade_head_stone",shade_input: "vec4f(ao,ao_sh_vol.y,sh_map,0.)",
       shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",shadow_soft: 3.2,vol_n: 128,
       bmin_x: -0.76,bmin_y: 1.39,bmin_z: 0.12,bmax_x: 0.66,bmax_y: 2.84,bmax_z: 1.43)
@@ -349,7 +350,7 @@ schedule Main {
       layout: slab_layout,support: block_support,ray_storage: "ray_storage.wgsl")
   }
   pass ray_grid reads [FrameUniform,RayBlocks] writes [RayGrid] {
-    dispatch("ray_grid.wgsl","bake_ray_grid",v3(10,8,8),preset: selected_material,
+    dispatch("ray_grid.wgsl","bake_ray_grid",v3(10,8,8),preset: preset,
       ray_bounds: "ray_bounds.wgsl",ray_storage: "ray_storage.wgsl",combine: block_combine,dais: ray_dais,eye: ray_eye)
   }
   pass obsidian_transport reads [FrameUniform,StoneHdr,Vis64,VolField,RayGrid,RayBlocks,PbrPackHeaderTable,PbrPackTexels,ContinuumBank] writes [TransportHdr] {
@@ -361,13 +362,22 @@ schedule Main {
       lattice_src: "../../stdlib/noise/value3.wgsl",micro_surface: "../../stdlib/materials/micro_surface.wgsl",
       openpbr: "../../stdlib/materials/openpbr.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",
       bands: "../../stdlib/textures/bandlimit_lod.wgsl",rig: "studio_lights.wgsl",
-      core: "../../stdlib/materials/continuum.wgsl",obsidian: "../../stdlib/materials/continuum_obsidian.wgsl",controls: obsidian_controls,
-      preset: selected_material,variant: glass_variant,samples: glass_samples,
+      core: "../../stdlib/materials/continuum.wgsl",material: material_src,part: part_src,
+      grad: "../../stdlib/noise/grad_deriv.wgsl",spectra: "../../stdlib/noise/ridged_spectra.wgsl",
+      filter: "../../stdlib/textures/micro_filter.wgsl",atoms: "../../stdlib/textures/micro_atoms.wgsl",
+      study: study_src,observation_type: "../../stdlib/textures/study_observation.wgsl",observation: observation_src,
+      wrapped: wrapped_src,inputs: recipe_inputs,controls: obsidian_controls,bsdf: "bsdf.wgsl",
+      preset: preset,variant: glass_variant,samples: glass_samples,
       aov_mode: if aov != beauty { 1 } else { 0 })
   }
   pass stone_film reads [FrameUniform,TransportHdr,Vis64] writes [Swapchain] {
     draw("film.wgsl","vs_bloom","fs_twilight",stock_film: "../../stdlib/post/bloom.wgsl",
-      sky: highlands,preset: selected_material,audit: hdr_audit,bloom_strength: 0.065,bloom_thresh: 1.05,warmth: 0.24,vignette: 0.035,
+      sky: highlands,preset: preset,audit: hdr_audit,bloom_strength: 0.065,bloom_thresh: 1.05,warmth: 0.24,vignette: 0.035,
       aov_mode: if aov != beauty { 1 } else { 0 })
   }
+}
+
+schedule Main {
+  bake_continuum_obsidian()
+  render_monolith("../../stdlib/materials/continuum_obsidian.wgsl","obsidian_part.wgsl","","","",obsidian_controls,selected_material)
 }
