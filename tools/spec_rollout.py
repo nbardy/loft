@@ -18,8 +18,10 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
+import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -117,6 +119,90 @@ def setup_worktree(
             subprocess.run(["cp", "-c", str(src_bin), str(dst_bin)], check=True)
 
 
+DOC_REF_RE = re.compile(
+    r"(?:(?:docs|design_docs|specs|stdlib|\.agents/skills)/[A-Za-z0-9_./-]+\.(?:md|loft|wgsl)|AGENT_CARD\.md|AGENTS\.md)"
+)
+
+
+def parse_transcript_telemetry(transcript_jsonl: Path) -> dict:
+    """Extract normalized tool, token, command, and doc-usage telemetry from Codex JSONL."""
+    turns = 0
+    tool_calls = 0
+    shell_cmds = 0
+    loft_checks = 0
+    render_calls = 0
+    token_usage: dict[str, int] = {}
+    docs_referenced: set[str] = set()
+    stdlib_referenced: set[str] = set()
+    parse_errors = 0
+
+    if not transcript_jsonl.is_file():
+        return {"parse_errors": 1}
+
+    for line in transcript_jsonl.read_text(errors="replace").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            parse_errors += 1
+            continue
+        ev_type = str(ev.get("type", ""))
+        if ev_type == "turn.completed":
+            turns += 1
+            usage = ev.get("usage")
+            if isinstance(usage, dict):
+                for k, v in usage.items():
+                    if isinstance(v, int):
+                        token_usage[k] = token_usage.get(k, 0) + v
+        item = ev.get("item")
+        if isinstance(item, dict) and ev_type in ("item.started", "item.completed"):
+            itype = str(item.get("type", ""))
+            if ev_type == "item.started" and itype in ("command_execution", "mcp_tool_call", "web_search", "file_change"):
+                tool_calls += 1
+            if ev_type == "item.started" and itype == "command_execution":
+                shell_cmds += 1
+                cmd_str = str(item.get("command", ""))
+                if "loft check" in cmd_str:
+                    loft_checks += 1
+                if "loft-tools" in cmd_str or "/render" in cmd_str or "capture.py" in cmd_str:
+                    render_calls += 1
+                for m in DOC_REF_RE.findall(cmd_str):
+                    if m.startswith("stdlib/"):
+                        stdlib_referenced.add(m)
+                    else:
+                        docs_referenced.add(m)
+            for field in ("text", "path"):
+                val = item.get(field)
+                if isinstance(val, str):
+                    for m in DOC_REF_RE.findall(val):
+                        if m.startswith("stdlib/"):
+                            stdlib_referenced.add(m)
+                        else:
+                            docs_referenced.add(m)
+
+    return {
+        "turns": turns,
+        "tool_calls": tool_calls,
+        "shell_commands": shell_cmds,
+        "loft_check_commands": loft_checks,
+        "render_commands": render_calls,
+        "token_usage": token_usage,
+        "docs_and_skills_accessed": sorted(docs_referenced),
+        "stdlib_files_accessed": sorted(stdlib_referenced),
+        "jsonl_parse_errors": parse_errors,
+    }
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def run_one_study(
     spec: dict,
     study: dict,
@@ -161,15 +247,20 @@ def run_one_study(
         "-",
     ]
 
-    started = datetime.now(timezone.utc).isoformat()
+    started_dt = datetime.now(timezone.utc)
     with prompt_file.open("r") as stdin_f, transcript_jsonl.open("w") as out_f, stderr_log.open("w") as err_f:
         proc = subprocess.run(cmd, stdin=stdin_f, stdout=out_f, stderr=err_f, text=True)
-    finished = datetime.now(timezone.utc).isoformat()
+    finished_dt = datetime.now(timezone.utc)
+    duration_s = round((finished_dt - started_dt).total_seconds(), 2)
 
     # Archive NOTES.md and full commit log from the worktree
     wt_notes = wt_path / "NOTES.md"
+    notes_present = False
+    notes_words = 0
     if wt_notes.is_file():
         shutil.copy2(wt_notes, archive_dir / "NOTES.md")
+        notes_present = True
+        notes_words = len(wt_notes.read_text(errors="replace").split())
 
     commits_raw = run(
         ["git", "log", f"{base_rev}..HEAD", "--format=%H%x1f%s%x1f%b%x1e"],
@@ -189,7 +280,76 @@ def run_one_study(
         })
     (archive_dir / "git_commits.json").write_text(json.dumps(commits, indent=2) + "\n")
 
+    files_changed = [
+        line.strip()
+        for line in run(["git", "diff", "--name-only", base_rev, "HEAD"], cwd=wt_path, check=False).stdout.splitlines()
+        if line.strip()
+    ]
+    diff_stat = run(["git", "diff", "--stat", base_rev, "HEAD"], cwd=wt_path, check=False).stdout.strip()
     crates_diff = run(["git", "diff", "--stat", base_rev, "HEAD", "--", "crates/"], cwd=wt_path, check=False).stdout.strip()
+
+    artifacts = []
+    for art in sorted((archive_dir / "renders").rglob("*")):
+        if art.is_file():
+            artifacts.append({
+                "path": str(art.relative_to(archive_dir)),
+                "bytes": art.stat().st_size,
+                "sha256": sha256_file(art),
+                "suffix": art.suffix.lower(),
+            })
+
+    telemetry = parse_transcript_telemetry(transcript_jsonl)
+    trace_metadata = {
+        "schema_version": "loft.rollout.trace.v1",
+        "spec_id": spec["spec_id"],
+        "run_id": run_id,
+        "study_id": study_id,
+        "study_title": study["title"],
+        "wave": study["wave"],
+        "engine": study["engine"],
+        "model": model,
+        "reasoning_effort": reasoning_effort,
+        "exit_code": proc.returncode,
+        "started_utc": started_dt.isoformat(),
+        "finished_utc": finished_dt.isoformat(),
+        "duration_s": duration_s,
+        "onboarding_docs_assigned": spec.get("onboarding_docs", []),
+        "base_files_assigned": study.get("base_files", []),
+        "git": {
+            "worktree": str(wt_path),
+            "branch": branch_name,
+            "base_rev": base_rev,
+            "head_sha": commits[0]["sha"] if commits else base_rev,
+            "commit_count": len(commits),
+            "files_changed": files_changed,
+            "crates_loc_clean": crates_diff == "",
+            "diff_stat": diff_stat,
+            "commits_file": "git_commits.json",
+        },
+        "notes": {
+            "present": notes_present,
+            "word_count": notes_words,
+            "path": "NOTES.md" if notes_present else None,
+        },
+        "telemetry": telemetry,
+        "artifacts": artifacts,
+        "files": {
+            "prompt": "prompt.md",
+            "transcript_jsonl": "transcript.jsonl",
+            "stderr_log": "stderr.log",
+            "last_message": "last_message.md",
+            "commits": "git_commits.json",
+        },
+        "human_eval": {
+            "score": None,
+            "pairwise_rank": None,
+            "verdict": None,
+            "failure_tags": [],
+            "notes": "",
+        },
+    }
+    (archive_dir / "trace_metadata.json").write_text(json.dumps(trace_metadata, indent=2) + "\n")
+
     summary = {
         "study_id": study_id,
         "wave": study["wave"],
@@ -198,13 +358,12 @@ def run_one_study(
         "model": model,
         "reasoning_effort": reasoning_effort,
         "exit_code": proc.returncode,
-        "started_utc": started,
-        "finished_utc": finished,
+        "duration_s": duration_s,
         "commit_count": len(commits),
         "head_sha": commits[0]["sha"] if commits else base_rev,
         "crates_loc_clean": crates_diff == "",
-        "archive_dir": str(archive_dir),
-        "transcript_jsonl": str(transcript_jsonl),
+        "artifact_count": len(artifacts),
+        "trace_metadata": str(archive_dir / "trace_metadata.json"),
     }
     (archive_dir / "rollout_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     return summary

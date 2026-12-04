@@ -9,8 +9,10 @@
   "onboarding_docs": [
     "AGENTS.md",
     "AGENT_CARD.md",
+    "docs/LOFT_QUICKSTART.md",
     "design_docs/meta_engine.md",
     "design_docs/continuum_materials.md",
+    "docs/design/motion.md",
     "docs/STUDIES.md",
     ".agents/skills/continuum-pbr-craft/SKILL.md"
   ],
