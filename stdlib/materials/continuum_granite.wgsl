@@ -182,7 +182,7 @@ fn granite_chart_weights(ng: vec3f) -> vec3f {
 // study's low-frequency pigment, tilt and height to the intact host BEFORE
 // applying its apron. Blending two absolute baselines paints an outcrop-
 // shaped spot even when their crystal populations are individually correct.
-fn granite_exposure_chart(local: vec3f,host_q: vec2f,width: f32,state: ContinuumState) -> ContinuumTexel {
+fn granite_exposure_chart(local: vec3f,host_q: vec2f,width: f32,state: ContinuumState,boulder: bool) -> ContinuumTexel {
     let gain = bitcast<f32>(state.gain_bits);
     let finish = u32(bitcast<f32>(state.p1));
     let micro = bitcast<f32>(state.pitch0_bits);
@@ -197,6 +197,22 @@ fn granite_exposure_chart(local: vec3f,host_q: vec2f,width: f32,state: Continuum
 
     let pitch = bitcast<f32>(state.pitch1_bits);
     let level = log2(max(1.,width/pitch));
+    if boulder {
+        // Each dressed block can expose one complete original section.
+        // The wall's low-band subtraction would remove its weathered skin:
+        // retain the measured finish on this finite cut, fade into intact
+        // crystals before a second copy could appear at the donor boundary.
+        let xy = max(abs(local.x),abs(local.y));
+        let skin = 1.-smoothstep(.275,.375,xy);
+        if skin==0. { return intact; }
+        let uv = .5+local.xy/(256.*pitch);
+        var dressed = continuum_sample_trilinear(1u,uv,level,gain);
+        let resolved = 1.-smoothstep(.00082,.00122,width);
+        if resolved>0. {
+            dressed = continuum_mix(dressed,study_linear(study_granite_texel(local.xy,width,finish)),resolved);
+        }
+        return continuum_mix(intact,dressed,skin*.87);
+    }
     // Keep the broad coastal cloud out of the quarry. In its near field the
     // measured source contributes features relative to a 96 mm surround;
     // after the fine contacts disappear only the residual of the 6 mm lip
@@ -242,8 +258,8 @@ fn granite_exposure_chart(local: vec3f,host_q: vec2f,width: f32,state: Continuum
     return continuum_mix(intact,source,support*smoothstep(0.,1.,surround-level));
 }
 
-fn continuum_granite_surface(p: vec3f, ng: vec3f, gravity: vec3f, fp: MaterialFootprint,
-                               state: ContinuumState, exposure: vec2f) -> GraniteSurface {
+fn granite_cut_surface(p: vec3f, ng: vec3f, gravity: vec3f, fp: MaterialFootprint,
+                       state: ContinuumState, exposure: vec2f, boulder: bool) -> GraniteSurface {
     let seed = state.seed;
     let mafic = bitcast<f32>(state.p0);
     let aged = f32(bitcast<f32>(state.p1)>1.5);
@@ -265,7 +281,7 @@ fn continuum_granite_surface(p: vec3f, ng: vec3f, gravity: vec3f, fp: MaterialFo
         let dx = (b*fp.dx_m).xy;
         let dy = (b*fp.dy_m).xy;
         let width = continuum_major_axis(dot(dx,dx),dot(dx,dy),dot(dy,dy));
-        let observation = granite_exposure_chart(b*local_p,(b*host_p).xy,width,state);
+        let observation = granite_exposure_chart(b*local_p,(b*host_p).xy,width,state,boulder);
         let j = mat2x2f((b*basis[0]).xy,(b*basis[1]).xy);
         let chart = continuum_pullback(observation,j);
         t.pigment_phase += weights[axis]*chart.pigment_phase;
@@ -291,6 +307,11 @@ fn continuum_granite_surface(p: vec3f, ng: vec3f, gravity: vec3f, fp: MaterialFo
     let coverage = t.pigment_phase.a*.22*continuum_band_gain(fp.width_m,310.,1300.);
     return GraniteSurface(color,normal,rough,normal,coverage,
         macro_weight*face.macro_height_m+t.slope_height_r4.z);
+}
+
+fn continuum_granite_surface(p: vec3f, ng: vec3f, gravity: vec3f, fp: MaterialFootprint,
+                             state: ContinuumState, exposure: vec2f) -> GraniteSurface {
+    return granite_cut_surface(p,ng,gravity,fp,state,exposure,false);
 }
 
 // Cosine-weighted response. Mixing projected responses accounts for the

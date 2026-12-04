@@ -148,8 +148,8 @@ fn bark_field(uv: vec2f, period: f32, spacing: vec2f, seed: u32) -> vec3f {
         mix(b-a,d-c,w.y)*dw.x,mix(c-a,d-b,w.x)*dw.y);
 }
 
-fn continuum_bark_surface(chart: BarkChart, fp: MaterialFootprint,
-                            state: ContinuumState, growth: vec3f) -> BarkSurface {
+fn bark_cut_surface(chart: BarkChart, fp: MaterialFootprint,
+                    state: ContinuumState, growth: vec3f, billet: bool) -> BarkSurface {
     let seed = state.seed;
     let period = chart.circumference_m;
     var uv = chart.uv;
@@ -191,7 +191,9 @@ fn continuum_bark_surface(chart: BarkChart, fp: MaterialFootprint,
     // describe the rind's local average. The real, seeded trunk furrows
     // continue to supply their own relief, moisture and terminations.
     let merged = smoothstep(.00070,.0022,major);
-    let rind_gain = mix(contrast,.10+.13*retained,merged);
+    // A short billet fits one source section: its cinnamon/silver wood
+    // layers survive even when individual bast fibres fold into a mip.
+    let rind_gain = select(mix(contrast,.10+.13*retained,merged),1.,billet);
     let t = study_chart(warped,period,major,state,false,rind_gain);
     let m = continuum_reconstruct_moments(continuum_pullback(t,j));
     // The study already owns the cinnamon/silver layer transition. Long
@@ -210,4 +212,9 @@ fn continuum_bark_surface(chart: BarkChart, fp: MaterialFootprint,
     let normal = chart.frame_ws*normalize(vec3f(-slope,1));
     return BarkSurface(saturate(color),normal,clamp(m.r_eff-.04*macro_weight*wet,.18,1.),
         t.slope_height_r4.z+macro_weight*(f.height+wound.height));
+}
+
+fn continuum_bark_surface(chart: BarkChart, fp: MaterialFootprint,
+                          state: ContinuumState, growth: vec3f) -> BarkSurface {
+    return bark_cut_surface(chart,fp,state,growth,false);
 }

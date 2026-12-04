@@ -15,7 +15,7 @@ fn part_surface(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,
     let period = 6.28318530718*radius;
     let uv = vec2f(radius*atan2(radial.x,radial.z),p.y)+offset;
     let chart = BarkChart(uv,period,chart_frame,radius/max(.20*radius,r));
-    side = continuum_bark_surface(chart,fp,state,growth);
+    side = bark_cut_surface(chart,fp,state,growth,true);
     let g = side.normal/max(.01,dot(side.normal,radial))-radial;
     side.normal = normalize(n+g-n*dot(n,g));
   }
@@ -25,7 +25,7 @@ fn part_surface(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,
     let sign_y = sign(n.y);
     let cut_n = vec3f(0,sign_y,0);
     let basis = mat3x3f(vec3f(1,0,0),vec3f(0,0,-sign_y),cut_n);
-    let cut = continuum_bark_surface(BarkChart((transpose(basis)*p).xy+offset,0.,basis,1.),fp,state,growth);
+    let cut = bark_cut_surface(BarkChart((transpose(basis)*p).xy+offset,0.,basis,1.),fp,state,growth,true);
     let g = cut.normal/max(.01,dot(cut.normal,cut_n))-cut_n;
     let cut_normal = normalize(n+g-n*dot(n,g));
     side.albedo = mix(side.albedo,cut.albedo,cap);
