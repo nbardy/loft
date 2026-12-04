@@ -198,7 +198,7 @@ def main():
     assert rows.shape==(COUNT,4) and np.isfinite(rows).all()
     timings=[]
     gpu=("--gpu-burst","--gpu-util",str(args.gpu_util),"--cpu","10","--max-minutes","5","Monolith director capture")
-    with studio(ROOT/"target/lab/loft-tools",work,10,scene=SHOT,gpu=gpu) as post:
+    with studio(ROOT/"target/lab/loft-tools",work,60,scene=SHOT,gpu=gpu) as post:
         def capture(n,filename,size=SIZE,settings=None,readback=False):
             start=monotonic()
             result=post("render",{"t":n/FPS,"size":size,"out":filename,"set":settings or {},
