@@ -62,10 +62,11 @@ fn stone_fabric_with_mafics(mm: vec2f, size: f32, fp: f32, exposed: bool) -> Sto
             +.018*(c.grain_phase-.5);
         // Feldspar cleaves in short steps. Quartz keeps the irregular chip
         // from the original grain instead of acquiring the parallel planes.
-        let layer=fract(along/lamella+.37);
+        let layer=fract(along/(1.38*lamella)+.37);
         let terrace=smoothstep(.25,.40,layer)-smoothstep(.64,.97,layer);
-        ledge=interior*bandlimit_weight(1.,fp/lamella)
-            *(.074*terrace*(1.-quartz)*(1.-dark)+.062*shell*quartz);
+        let fresh=smoothstep(-.24,.36,fines+.54*clouds);
+        ledge=interior*bandlimit_weight(1.,fp/(1.38*lamella))
+            *(.036*terrace*fresh*(1.-quartz)*(1.-dark)+.048*shell*quartz);
     }
     let col=mix(mix(feld,smoky,quartz),mafic_color,dark)
         +.038*fines+.031*clouds+.029*dust+.014*grit-.062*inclusion*(1.-mica)-.031*contact+.012*cleavage*mica;
@@ -227,9 +228,9 @@ fn weathered_coastal_granite(p: vec3f,n: vec3f,fp: f32) -> MicroSurface {
 }
 
 fn aji_granite_face(p: vec3f,fp: f32,landmark: bool) -> GraniteStudyFace {
-    return aji_granite_cut(p,fp,landmark,stone_fabric(1000.*p.xy,2.,1000.*fp));
+    return aji_granite_cut(p,fp,landmark,stone_fabric(1000.*p.xy,2.,1000.*fp),1.);
 }
-fn aji_granite_cut(p: vec3f,fp: f32,landmark: bool,g: StoneFabric) -> GraniteStudyFace {
+fn aji_granite_cut(p: vec3f,fp: f32,landmark: bool,g: StoneFabric,marks: f32) -> GraniteStudyFace {
     let mm=1000.*p.xy;
     let bed=stone_weather(mm/125.+3.4); let wear=stone_weather(mm/47.+6.5);
     let grit=stone_weather(mm/2.5-9.);
@@ -270,8 +271,8 @@ fn aji_granite_cut(p: vec3f,fp: f32,landmark: bool,g: StoneFabric) -> GraniteStu
     // The single battered shoulder below belongs only to the study outcrop.
     if !landmark {
         let dressed=vec3f(.167,.183,.190)+.41*(g.pigment-vec3f(.29,.281,.266))
-            +shoulder*(.033+.019*g.quartz)-.047*hollow+.064*bruised;
-        let relief=-1.28*hollow+.26*shoulder+.20*grit*envelope+impact*peen.height_mm*peen_keep;
+            +marks*(shoulder*(.033+.019*g.quartz)-.047*hollow+.064*bruised);
+        let relief=marks*(-1.28*hollow+.26*shoulder+.20*grit*envelope+impact*peen.height_mm*peen_keep);
         return GraniteStudyFace(g,StoneState(dressed,relief,.64-.18*g.mica,.029,.29,0.));
     }
     let runnel=mm.x+.14*mm.y+49.+17.*stone_weather(mm/131.+1.6)+3.8*wear;

@@ -4,17 +4,17 @@ fn study_granite_face(p: vec2f, fp_m: f32, finish: u32, landmark: bool) -> Grani
         return weathered_coastal_granite_face(vec3f(p,0),fp_m);
     }
     let aji = finish == 1u;
-    let g = stone_fabric_with_mafics(1000.*p,select(5.2,3.4,aji),1000.*fp_m,true);
+    let g = stone_fabric_with_mafics(1000.*p,select(6.6,3.8,aji),1000.*fp_m,true);
     let minerals = g.pigment-vec3f(.29,.281,.266);
     if aji {
-        var dressed = aji_granite_cut(vec3f(p,0),fp_m,false,g);
-        // The steel point leaves a matte bed; keep the original indentations
-        // while allowing dark agglomerates to survive the portrait footprint.
-        dressed.finish.color = max(vec3f(.025),dressed.finish.color+.56*minerals);
+        // Blunt, partly weathered strikes leave lower ridges, and the exposed
+        // granitic bed is less blue where those ridges have worn away.
+        var dressed = aji_granite_cut(vec3f(p,0),fp_m,false,g,.64);
+        dressed.finish.color = max(vec3f(.025),dressed.finish.color+vec3f(.012,.007,.002)+.54*minerals);
         dressed.finish.grain_gain = .58;
         return dressed;
     }
-    let mean = select(vec3f(.252,.244,.227),vec3f(.241,.231,.214),finish==2u);
+    let mean = select(vec3f(.245,.238,.224),vec3f(.241,.231,.214),finish==2u);
     return GraniteStudyFace(g,StoneState(max(vec3f(.025),mean+.95*minerals),0.,.68-.15*g.mica,
         .031-.011*g.mica,.85,0.));
 }

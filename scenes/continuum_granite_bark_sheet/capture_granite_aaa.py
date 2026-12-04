@@ -14,14 +14,15 @@ import subprocess
 import numpy as np
 from PIL import Image, ImageOps
 
-from capture import FINISHES, HERE, MONOLITH, PHOTOS, ROOT, SCRATCH, Sheet, face_crop, render, server
+from capture import FINISHES, HERE, MONOLITH, PHOTOS, ROOT, SCRATCH, TOOLS, Sheet, face_crop, render, server
 
 LABELS = FINISHES["granite"]
 V12 = Path.home() / "git/loft/out/pairwise_continuum_2026_12_04/v12_wrapped_granite_bark"
 WINDOWS_MM = (12, 96, 480, 1800, 10000)
 ZOOM_MM = (1800, 480, 96, 24, 6)
-FOREHEAD = (684, 369, 776, 419)
+FOREHEAD = (704, 418, 775, 446)
 ROLLOUT_BASE = "93ae391b"
+CAMERA_TIME = 7.31
 
 
 def shots(group):
@@ -63,16 +64,30 @@ def read(folder, name):
         return im.convert("RGB")
 
 
-def capture(work, group):
+def manifest_for(scene):
+    return dict(commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
+                scene=str(scene.relative_to(ROOT)), camera_time=CAMERA_TIME,
+                gate=subprocess.check_output(["agent-build","--status"],text=True), frames={})
+
+
+def verify_hdr(folder, name, size, frame):
+    mask = read(folder, name+"-hdr-audit")
+    colors = mask.getcolors(2)
+    if mask.size != tuple(map(int, size.split("x"))) or not colors or any(
+            rgb not in ((0,0,0), (255,0,255)) for _, rgb in colors):
+        raise ValueError(f"Invalid HDR mask for {name}")
+    bad = sum(n for n, rgb in colors if rgb == (255,0,255))
+    if bad:
+        raise ValueError(f"{name} has {bad} non-finite HDR pixels")
+    return frame | dict(audited_pixels=mask.width*mask.height, nonfinite_hdr_pixels=bad)
+
+
+def capture_hero(work):
+    group = "hero"
     folder = work / group
     folder.mkdir(parents=True, exist_ok=True)
-    scene = (MONOLITH if group == "hero" else HERE) / "granite.loft"
-    manifest = dict(
-        commit=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
-        scene=str(scene.relative_to(ROOT)),
-        gate=subprocess.check_output(["agent-build", "--status"], text=True),
-        camera_time=7.31, frames={},
-    )
+    scene = MONOLITH / "granite.loft"
+    manifest = manifest_for(scene)
     out = folder / "frames.json"
     if out.exists():
         saved = json.loads(out.read_text())
@@ -80,27 +95,47 @@ def capture(work, group):
             raise ValueError(f"{folder} already contains captures from {saved['commit']}")
         manifest = saved
     with server(scene, folder) as post:
-        if group == "hero":
-            strokes = (MONOLITH / "strokes.json").read_bytes()
-            post("table", json.loads(strokes))
-            manifest["strokes_sha256"] = sha256(strokes).hexdigest()
+        strokes = (MONOLITH / "strokes.json").read_bytes()
+        post("table", json.loads(strokes))
+        manifest["strokes_sha256"] = sha256(strokes).hexdigest()
         for name, size, live in shots(group):
             if name in manifest["frames"] and (folder / (name+".png")).is_file():
                 continue
             print(f"{group} {name}", flush=True)
             frame = render(post, name, size, dict(live, audit_hdr=0))
             render(post, name+"-hdr-audit", size, dict(live, audit_hdr=1))
-            mask = read(folder, name+"-hdr-audit")
-            colors = mask.getcolors(2)
-            if mask.size != tuple(map(int, size.split("x"))) or not colors or any(
-                    rgb not in ((0,0,0), (255,0,255)) for _, rgb in colors):
-                raise ValueError(f"Invalid HDR mask for {name}")
-            bad = sum(n for n, rgb in colors if rgb == (255,0,255))
-            if bad:
-                raise ValueError(f"{name} has {bad} non-finite HDR pixels")
-            manifest["frames"][name] = frame | dict(audited_pixels=mask.width*mask.height,
-                                                     nonfinite_hdr_pixels=bad)
+            manifest["frames"][name] = verify_hdr(folder,name,size,frame)
             out.write_text(json.dumps(manifest, indent=2)+"\n")
+
+
+def capture_studio(work):
+    scene = HERE / "granite.loft"
+    manifest = manifest_for(scene)
+    groups = ("specimen","scales")
+    graph_path = work/"studio-graph.json"
+    # One Metal beauty pipeline serves both the scale and specimen shots.
+    # The HDR mask and AOVs are live shader controls in that same pipeline.
+    steps = []
+    for group in groups:
+        (work/group).mkdir(parents=True,exist_ok=True)
+        for name,size,live in shots(group):
+            for audit, suffix in ((0,""), (1,"-hdr-audit")):
+                shot = name+suffix
+                args = dict(out=f"{group}/{shot}.png",size=size,t=CAMERA_TIME,live=live|dict(audit_hdr=audit))
+                steps.append(dict(id=shot,tool="render",args=args))
+    graph_path.write_text(json.dumps(dict(scene=str(scene),out_dir=str(work),steps=steps),indent=2)+"\n")
+    subprocess.run([TOOLS,"run",graph_path],check=True)
+    report = json.loads((work/"report.json").read_text())
+    records = {step["id"]: step for step in report["steps"]}
+    for group in groups:
+        frames = {}
+        for name,size,live in shots(group):
+            record = records[name]
+            frame = record["metrics"] | dict(live=live|dict(audit_hdr=0),wall_s=record["elapsed_ms"]/1000)
+            if any("live param" in warning for warning in frame["warnings"]):
+                raise ValueError(frame["warnings"])
+            frames[name] = verify_hdr(work/group,name,size,frame)
+        (work/group/"frames.json").write_text(json.dumps(manifest|dict(frames=frames),indent=2)+"\n")
 
 
 def legacy(variant, frame):
@@ -130,8 +165,8 @@ def forehead(im):
     luma = linear_luma(im.crop(FOREHEAD))
     # Remove slow light variation and coverage-level noise with a two-scale
     # bandpass. Report native display-linear values, after the matched film.
-    band = blur(luma, 1)-blur(luma, 6)
-    return dict(mean=float(luma.mean()), band_rms=float(np.std(band[8:-8,8:-8])),
+    band = blur(luma,.6)-blur(luma,1.8)
+    return dict(mean=float(luma.mean()), band_rms=float(np.std(band[5:-5,5:-5])),
                 p10=float(np.quantile(luma,.1)), p90=float(np.quantile(luma,.9)))
 
 
@@ -235,7 +270,7 @@ def compose(work, out):
                  nonfinite_hdr_pixels=sum(f["nonfinite_hdr_pixels"] for f in v12_frames)),
         audited_hdr_pixels=sum(f["audited_pixels"] for f in frames),
         nonfinite_hdr_pixels=sum(f["nonfinite_hdr_pixels"] for f in frames),
-        forehead_portrait_rect_px=FOREHEAD, forehead_linear_luma=measurement,
+        forehead_portrait_rect_px=FOREHEAD, forehead_band_sigmas_px=[.6,1.8], forehead_linear_luma=measurement,
         wide_albedo={label: quiet_face(scale(f"wide-albedo-{v}")) for v,label in enumerate(LABELS)},
         secondary_hit_pixels=sum(normals.histogram()[1:]),
         parts=66, crates_loc_changed=0, bank_bytes=v12_groups["studio"]["bank_bytes"], webp=webp,
@@ -245,7 +280,7 @@ def compose(work, out):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("step", choices=("hero","specimen","scales","compose"))
+    parser.add_argument("step", choices=("hero","studio","compose"))
     parser.add_argument("work", type=Path, help="Directory for native frames and HDR audit masks")
     parser.add_argument("--out", type=Path, help="Directory for composed WebPs and metrics")
     args = parser.parse_args()
@@ -256,4 +291,5 @@ if __name__ == "__main__":
     else:
         if not os.environ.get("LOFT_GPU_HOLDER"):
             parser.error("run GPU captures through agent-build")
-        capture(args.work.resolve(), args.step)
+        capture = capture_hero if args.step == "hero" else capture_studio
+        capture(args.work.resolve())

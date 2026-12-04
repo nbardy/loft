@@ -21,12 +21,12 @@ fn granite_joint_set(p: vec3f, ng: vec3f, flow: vec3f, fp: f32, seed: u32,
     let amp = .51 * min(step-lo,hi-step);
     let angle = 5.9*q.x+1.9*q.y+phase;
     let shorter = 29.0*q.x-7.2*q.y+phase;
-    // The summed gradient bound is .122 m/m, including the short joint edge.
+    // The summed gradient bound is .175 m/m, including the chipped edge.
     let chips = 108.*q.x+24.*q.y-.71*phase;
-    let warp = .011*sin(angle) + .00093*sin(shorter) + .00023*sin(chips);
+    let warp = .011*sin(angle) + .00196*sin(shorter) + .00041*sin(chips);
     let dw = .011*cos(angle)*(5.9*basis+1.9*transverse)
-        + .00093*cos(shorter)*(29.*basis-7.2*transverse)
-        + .00023*cos(chips)*(108.*basis+24.*transverse);
+        + .00196*cos(shorter)*(29.*basis-7.2*transverse)
+        + .00041*cos(chips)*(108.*basis+24.*transverse);
     let grad = n + dw;
     let flow_speed = length(flow);
     let downstream = flow/max(flow_speed,1e-9);
@@ -62,24 +62,38 @@ fn granite_joint_set(p: vec3f, ng: vec3f, flow: vec3f, fp: f32, seed: u32,
         let u = q-center;
         let t = length(u/radii);
         let ends = 1.-smoothstep(.68,1.,t);
-        let gap = .54+.26*sin(11.5*q.x+phase)+.13*sin(32.8*q.x-.4*phase)+.07*sin(chips);
+        let gap_coarse = 11.5*q.x+phase;
+        let gap_fine = 32.8*q.x-.4*phase;
+        let gap = .54+.26*sin(gap_coarse)+.13*sin(gap_fine)+.07*sin(chips);
+        // Intact bridges interrupt the dark openings while the inherited
+        // plane and its oxide apron continue through the healed sections.
+        let break_t = saturate((gap-.22)/.52);
+        let broken = break_t*break_t*(3.-2.*break_t);
+        let db = (6.*break_t*(1.-break_t)/.52)*(
+            (.26*11.5*cos(gap_coarse)+.13*32.8*cos(gap_fine))*basis+.07*cos(chips)*(108.*basis+24.*transverse));
+        let mouth = mix(.07,1.,broken);
         let w = mix(.004,.019,r.y)*mix(.45,1.42,gap);
         let f = max(w,.55*fp);
         let x = d/f;
         let trench = exp(-.75*x*x);
-        let opening = ends*trench*w/f;
+        let cut = trench*w/f;
+        let opening = ends*mouth*cut;
         let bw = max(2.36*f,.010);
         let b = (d-1.15*w)/bw;
         let bank = exp(-b*b);
         let friability = .73+.18*sin(q.x*15.4+phase)+.09*sin(q.x*51.-phase);
-        let rise = mix(.006,.029,r.z)*friability;
-        let depth = mix(.005,.027,r.w)*(.62+.64*gap);
-        let h_m = ends*(rise*bank-depth*trench*w/f);
-        let slope_d = ends*(-2.*b*rise*bank/bw + 1.5*x*depth*trench*w/(f*f));
+        let lip = mix(.006,.029,r.z)*friability;
+        let pocket = mix(.005,.027,r.w)*(.62+.64*gap);
+        let rise = lip*mix(.62,1.,broken);
+        let depth = pocket*mouth;
+        let profile = rise*bank-depth*cut;
+        let h_m = ends*profile;
+        let slope_d = ends*(-2.*b*rise*bank/bw + 1.5*x*depth*cut/f);
         let slope_t = -6.*saturate((t-.68)/.32)*(1.-saturate((t-.68)/.32))/.32;
         let grad_t = (u.x*basis/(radii.x*radii.x)+u.y*transverse/(radii.y*radii.y))/max(t,.001);
         result.height += h_m;
-        result.slope += slope_d*grad + (rise*bank-depth*trench*w/f)*slope_t*grad_t;
+        result.slope += slope_d*grad + profile*slope_t*grad_t
+            + ends*(.38*lip*bank-.93*pocket*cut)*db;
         result.opening = max(result.opening,opening);
         result.bank = max(result.bank,ends*exp(-abs(d)/(mix(.071,.114,r.x)*select(.61,1.,d>=0.))));
         if ends > .001 && abs(d) < abs(result.distance) {
@@ -183,10 +197,15 @@ fn granite_chart_weights(ng: vec3f) -> vec3f {
 fn granite_exposure_chart(local: vec3f,host_q: vec2f,width: f32,state: ContinuumState) -> ContinuumTexel {
     let gain = bitcast<f32>(state.gain_bits);
     let finish = u32(bitcast<f32>(state.p1));
-    let fine_pitch = bitcast<f32>(state.pitch0_bits);
-    let lod = log2(max(1.,width/fine_pitch));
-    if lod>=8. { return continuum_sample_mip(0u,vec2f(.5),8u,gain); }
-    var intact = continuum_sample_meso_tri(0u,host_q/(256.*fine_pitch),lod,gain,state.seed,0u,finish!=1u);
+    let unresolved = smoothstep(.0035,.009,width);
+    if unresolved==1. { return continuum_sample_mip(0u,vec2f(.5),8u,gain); }
+    // The nonperiodic study inset cannot wrap through a full-size crystal.
+    // Sample overlapping interior charts; fade to its mean only after a
+    // footprint spans several millimetres.
+    var intact = study_patch(0u,host_q,0.,width,state,finish!=1u,1.);
+    if unresolved>0. {
+        intact = continuum_mix(intact,continuum_sample_mip(0u,vec2f(.5),8u,gain),unresolved);
+    }
 
     let pitch = bitcast<f32>(state.pitch1_bits);
     let level = log2(max(1.,width/pitch));
