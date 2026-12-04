@@ -1,15 +1,16 @@
-# 66-rock Obsidian Monolith Golem — Stateful Spore-DCM + Soft-IK + Disney Spring Motion Preview.
+# 66-rock Obsidian Monolith Golem — Wave 1.6 Director's Cut Motion Preview.
+# Gorilla Knuckle-Vault Arm-Hoist Run + Dual-Signal Lava Seams + Cinematic Camera.
 # 0 LOC in crates/: pure stdlib/motion + scenes/monolith_golem.
 use self::main::{slab_layout, block_support, block_combine, dais_field, dais_cuts, eye_field, eye_emission, ember_center, hdr_audit}
 use stdlib::sdf::solid::{ellipsoid, round_box, smin, smax, ssub}
 use stdlib::motion::solve::{soft_clamp_reach, ik_soft_end, solve_2bone_ik_soft, ik_hinge_angle}
 use stdlib::motion::dcm::{dcm_time_constant, dcm_quadruped_cop, dcm_guided_step}
-use stdlib::motion::springs::{spring_follow, spring_impulse, cubic_bezier_v3, curved_swing_arc}
-use stdlib::motion::act::{act_beat_envelope, act_impact_impulse}
+use stdlib::motion::springs::{spring_follow, spring_impulse, cubic_bezier_v3, curved_swing_arc, arm_vault_hoist}
+use stdlib::motion::act::{act_beat_envelope, act_impact_impulse, act_camera_tremor}
 use stdlib::motion::lie::{q_from_axis_angle, q_mul, q_rot, q_conj, q_norm}
 
-# 0: Full 8.0s hero cinematic camera, 1: Fixed low 3/4 gorilla walk camera,
-# 2: Level side-profile contact audit camera, 3: Chest-up acting close-up.
+# 0: Full 8.0s Director's Cut Cinematic Camera, 1: Close Side/3-4 Arm-Vault Run Audit,
+# 2: Level Side-Profile Contact Audit, 3: Head-Tracked Dual-Signal Lava Face Close-Up.
 param camera_mode: f = 0.0 in 0.0..3.0
 fn cam_mode() -> f = camera_mode
 
@@ -42,7 +43,6 @@ fn head_field_expr(v: rgb, jaw_drop: f, brow_proj: f, brow_furrow: f, brow_asym:
   let jd = max(0.0, jaw_drop)
   let jaw = ellipsoid(v3(x, y + 0.24 + jaw_drop, z - 0.105 + 0.14 * jd)@World, [0.425, 0.30, 0.35])
   let chin = smax(jaw, 0.86 * z - 0.49 * y - 0.52 - 0.32 * jd, 0.036)
-  # Brow furrow pitches inner corners sharply down toward the nasal bridge; brow_asym cocks right brow.
   let side_bias = x / max(0.04, a)
   let brow_y_shift = 0.085 * brow_furrow * clamp(0.32 - a, -0.18, 0.32) - 0.048 * brow_asym * side_bias
   let brow_p = v3(a - 0.235, y - 0.255 + 0.26 * a + brow_y_shift, z - 0.333 + 0.32 * a - brow_proj)@World
@@ -56,9 +56,8 @@ fn head_field_expr(v: rgb, jaw_drop: f, brow_proj: f, brow_furrow: f, brow_asym:
   let temple = smin(smin(skull, chin, 0.075), cheek, 0.038)
   let pocket = ellipsoid(v3(a - 0.237, y - 0.065 + 0.15 * (a - 0.237), z - 0.401)@World, [0.174, 0.101, 0.180])
   let face = smin(smin(ssub(temple, pocket, 0.035), brow, 0.036), bridge, 0.045)
-  # Roaring mouth cavity opens vertically and deepens smoothly as jaw_drop rises!
-  let mouth_ry = 0.023 + 0.62 * jd
-  let mouth_rz = 0.085 + 0.78 * jd
+  let mouth_ry = 0.023 + 0.64 * jd
+  let mouth_rz = 0.085 + 0.80 * jd
   let mouth = ellipsoid(v3(x, y + 0.279 + 0.46 * jd + 0.28 * x * x, z - 0.432 + 0.10 * jd)@World, [0.307, mouth_ry, mouth_rz])
   let lip = smax(face, -mouth, 0.014)
   let crown_split = max(abs(x + 0.19 * y - 0.076) - 0.012, max(0.33 - y, 0.17 - z))
@@ -67,19 +66,20 @@ fn head_field_expr(v: rgb, jaw_drop: f, brow_proj: f, brow_furrow: f, brow_asym:
 
 # Native Loft stateful rig kind + law exercising our upgraded stdlib/motion primitives.
 pub kind GolemRig @World (
-  com_x: m = -0.98m, com_z: m = -1.56m, vx: f = 0.38, vz: f = 0.60,
+  com_x: m = -1.67m, com_z: m = -2.67m, vx: f = 0.66, vz: f = 1.06,
   bob_y: m = -0.22m, bob_vy: f = 0.0, jaw: f = 0.0, jaw_v: f = 0.0,
-  elbow_l: rad = 0.85rad, elbow_r: rad = 0.85rad
+  elbow_l: rad = 0.90rad, elbow_r: rad = 0.90rad
 ) {}
 
 pub law step_rig(g: GolemRig, dt: s) writes g.{com_x, com_z, vx, vz, bob_y, bob_vy, jaw, jaw_v, elbow_l, elbow_r} {
   let tau = dcm_time_constant(1.45m, 0.0m, 9.81)
   let cop = dcm_quadruped_cop([-1.2, -1.0], [1.2, -1.0], [-0.8, -1.8], [0.8, -1.8], 1.0, 1.0, 1.0, 1.0)
-  let dcm = dcm_guided_step([g.com_x, g.com_z], [g.vx, g.vz], cop, [0.0, 0.0], tau, dt, 1.35, 0.50m)
-  let bob = spring_impulse(g.bob_y, g.bob_vy, -0.20, act_impact_impulse(time, 0.64s, dt, -0.85), 3.0, 0.45, dt)
-  let jaw_s = spring_follow(g.jaw, g.jaw_v, 0.21 * smootherstep(3.96s, 4.24s, time), 5.5, 0.42, dt)
+  let dcm = dcm_guided_step([g.com_x, g.com_z], [g.vx, g.vz], cop, [0.0, 0.0], tau, dt, 1.45, 0.55m)
+  let vault = arm_vault_hoist(clamp(time / 0.44s, 0.0, 1.0), 0.25m, 0.16m)
+  let bob = spring_impulse(g.bob_y, g.bob_vy, -0.23 + vault.x, act_impact_impulse(time, 0.42s, dt, -0.75), 3.8, 0.48, dt)
+  let jaw_s = spring_follow(g.jaw, g.jaw_v, 0.23 * smootherstep(3.96s, 4.24s, time), 5.5, 0.42, dt)
   let sh = [-1.15, 2.16, 0.0]@World
-  let wr = [-1.34, 0.48, 0.50]@World
+  let wr = [-1.34, 0.444, 0.46]@World
   let pole = dir([-0.45, -0.10, -0.88]@World)
   let rest = dir([-0.22, -0.82, 0.52]@World)
   let el = solve_2bone_ik_soft(sh, wr, 0.9407m, 1.2174m, pole, rest, 0.08)
@@ -97,17 +97,18 @@ pub law step_rig(g: GolemRig, dt: s) writes g.{com_x, com_z, vx, vz, bob_y, bob_
   g.elbow_r = ang
 }
 
-# Posed GPU tables written once per frame by pose_golem and traced by clay_golem.
 struct PosedBlock {
   center_radius: v4, info: v4,
   p0: v4, p1: v4, p2: v4, p3: v4, p4: v4, p5: v4, p6: v4, p7: v4, p8: v4, p9: v4, p10: v4
 }
 
+# PosedMeta carries head pose, dual-signal lava parameters (rumble_signal, roar_peak_signal,
+# impact_flash), 8 hierarchical group bounding spheres, and live IK audit telemetry.
 struct PosedMeta {
   head_pos_jaw: v4, head_q_inv: v4, brow_ember: v4,
   eye_l: v4, eye_r: v4, com_yaw: v4,
   g0: v4, g1: v4, g2: v4, g3: v4, g4: v4, g5: v4, g6: v4, g7: v4,
-  audit0: v4, audit1: v4
+  audit0: v4, lava_sig: v4
 }
 
 camera Main { eye: [0.0, 1.48, 7.60]@World, at: [0.0, 1.42, 0.0]@World, fov: 0.60 }
@@ -133,6 +134,7 @@ schedule Main {
       spring_imp: spring_impulse,
       bezier3: cubic_bezier_v3,
       swing_arc: curved_swing_arc,
+      vault_hoist: arm_vault_hoist,
       beat_env: act_beat_envelope,
       impact_imp: act_impact_impulse,
       q_axis: q_from_axis_angle,
@@ -152,6 +154,8 @@ schedule Main {
       cuts: dais_cuts,
       eye_sdf: eye_field,
       eye_emit: eye_emission,
+      ember_center: ember_center,
+      cam_tremor: act_camera_tremor,
       q_rot: q_rot,
       audit: hdr_audit,
       cam_mode: cam_mode,
