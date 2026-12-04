@@ -174,8 +174,18 @@ def quiet_face(im):
     luma = linear_luma(im.crop((210,155,990,595)))
     # The low band corresponds to ~22 mm blur sigma at 1.5 mm/px.
     low = blur(luma, 15)
+    # The second attempt repeated its 35 mm cell at 23 native pixels. Sample
+    # nearby horizontal and vertical lags on the intact upper-left patch.
+    intact_rect = (160,35,740,185)
+    intact = linear_luma(im.crop(intact_rect))
+    band = (blur(intact,.6)-blur(intact,5.))[16:-16,16:-16]
+    correlation = max(
+        float(np.corrcoef(axis[:,lag:].ravel(),axis[:,:-lag].ravel())[0,1])
+        for axis in (band,band.T) for lag in (22,23,24)
+    )
     return dict(crop=[210,155,990,595], mm_per_px=1.5, mean=float(luma.mean()),
-                low_band_p90_minus_p10=float(np.quantile(low,.9)-np.quantile(low,.1)))
+                low_band_p90_minus_p10=float(np.quantile(low,.9)-np.quantile(low,.1)),
+                repeat_crop_px=intact_rect, repeat_lag_px=[22,23,24], previous_grid_peak_corr=correlation)
 
 
 def fit_specimen(im, sheet, height):
@@ -263,7 +273,7 @@ def compose(work, out):
     for path in sorted(out.glob("granite*.webp")):
         with Image.open(path) as im:
             webp[path.name] = dict(size=im.size, sha256=sha256(path.read_bytes()).hexdigest())
-    normals = studio("aov-7").getchannel("R")
+    secondary = studio("aov-7").getchannel("R")
     report = dict(
         engine="multi_bounce_hdr", groups=groups,
         v12=dict(commit=baseline["source_commit"], hdr_pixels=sum(f["audited_pixels"] for f in v12_frames),
@@ -272,7 +282,7 @@ def compose(work, out):
         nonfinite_hdr_pixels=sum(f["nonfinite_hdr_pixels"] for f in frames),
         forehead_portrait_rect_px=FOREHEAD, forehead_band_sigmas_px=[.6,1.8], forehead_linear_luma=measurement,
         wide_albedo={label: quiet_face(scale(f"wide-albedo-{v}")) for v,label in enumerate(LABELS)},
-        secondary_hit_pixels=sum(normals.histogram()[1:]),
+        secondary_hit_pixels=sum(secondary.histogram()[1:]),
         parts=66, crates_loc_changed=0, bank_bytes=v12_groups["studio"]["bank_bytes"], webp=webp,
     )
     (out/"metrics.json").write_text(json.dumps(report, indent=2)+"\n")

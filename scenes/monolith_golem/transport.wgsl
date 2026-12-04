@@ -340,6 +340,7 @@ fn direct_studio(hit: SurfaceHit, s: StoneSurface, wo: vec3f, xi: vec4f, fp: f32
       brdf += s.scatter*.010*min(flakes,vec3f(.45));
     }
   }
+  if all(s.flake==vec3f(0)) { return light * brdf * (nl*inv_pdf); }
   let host = brdf*nl;
   let response = studio_flake_direct(host,s.flake,reflectance(s),wo,l);
   return light*response*inv_pdf;
