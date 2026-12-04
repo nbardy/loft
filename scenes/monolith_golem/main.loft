@@ -17,7 +17,7 @@ param samples_per_pixel: f = 16.0 in 4.0..32.0
 fn glass_variant() -> f = obsidian_variant
 fn glass_samples() -> f = samples_per_pixel
 fn all_paths() -> f = 0
-pub schedule direct_transport() {}
+pub schedule direct_transport(field) {}
 
 
 # Distance travelled by magma from the two sockets through the cooling cracks.
@@ -381,7 +381,7 @@ pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observa
       preset: preset,variant: glass_variant,samples: glass_samples,path_sample: path_sample,
       aov_mode: if aov != beauty { 1 } else { 0 })
   }
-  resolve_batch()
+  resolve_batch(TransportHdr)
   pass stone_film reads [FrameUniform,TransportHdr,Vis64] writes [Swapchain] {
     draw("film.wgsl","vs_bloom","fs_twilight",stock_film: "../../stdlib/post/bloom.wgsl",
       volume_controls: volume_controls,sky: highlands,preset: preset,audit: hdr_audit,lava_audit: lava_audit,
