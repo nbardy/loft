@@ -1,0 +1,34 @@
+use stdlib::materials::continuum::{ContinuumState}
+use stdlib::materials::continuum_bark::{continuum_bark,continuum_bark_inputs}
+
+# Lower bole, bark detail, and the sawn branch collar.
+param view: f = 0 in 0..2
+param rig: f = 0 in 0..1
+# Beauty, albedo, shading normal, roughness, clay, depth, wood ID, local shadow, geometric normal, seam.
+param channel: f = 0 in 0..9
+param carve: f = 1 in 0..1
+param audit_hdr: f = 0 in 0..1
+param samples: f = 24 in 1..128
+param seed: f = 17 in 1..65535
+
+fn integer_seed(x: f) -> u = wgsl(x: f) -> u { return u32(round(x)); }
+fn cedar_inputs() -> ContinuumState { continuum_bark_inputs(integer_seed(seed)) }
+fn cedar_view() -> v4 { [view,rig,channel,samples] }
+fn cedar_controls() -> v3 { [carve,audit_hdr,seed] }
+
+schedule Main {
+  continuum_bark(cedar_inputs)
+  pass multi_bounce_hdr reads [FrameUniform,ContinuumBank,ContinuumStatus] writes [Swapchain] {
+    draw("studio.wgsl","screen","photograph",vertices: 3,cull: none,
+      core: "../../stdlib/materials/continuum.wgsl",bank: "../continuum_granite_bark_sheet/bank.wgsl",
+      lattice_src: "../../stdlib/noise/value3.wgsl",grad: "../../stdlib/noise/grad_deriv.wgsl",
+      spectra: "../../stdlib/noise/ridged_spectra.wgsl",filter: "../../stdlib/textures/micro_filter.wgsl",
+      atoms: "../../stdlib/textures/micro_atoms.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",
+      pbr: "../../stdlib/materials/openpbr.wgsl",surface: "../../stdlib/materials/micro_surface.wgsl",
+      observation_type: "../../stdlib/textures/study_observation.wgsl",
+      study: "../../stdlib/textures/bark_wood_study.wgsl",observation: "../../stdlib/materials/bark_observation.wgsl",
+      bark: "../../stdlib/materials/continuum_bark.wgsl",sculpt: "sculpt.wgsl",finish: "finish.wgsl",
+      softboxes: "../continuum_obsidian_sheet/softboxes.wgsl",bsdf: "../monolith_golem/bsdf.wgsl",
+      view: cedar_view,controls: cedar_controls)
+  }
+}
