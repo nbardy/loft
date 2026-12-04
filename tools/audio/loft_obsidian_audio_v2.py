@@ -6,13 +6,13 @@
 """Render the obsidian score. uv run --script THIS --out renders --picture acting_preview.mp4"""
 
 import argparse
-from dataclasses import dataclass
-from itertools import product
 import json
 import math
-from pathlib import Path
 import re
 import subprocess
+from dataclasses import dataclass
+from itertools import pairwise, product
+from pathlib import Path
 
 import matplotlib
 
@@ -62,7 +62,9 @@ def radiators():
     text = SCULPT.read_text()
     rows = {}
     for row in (10, 13, 24, 49, 36, 61):
-        m = re.search(rf"^\s*{row}u => slab_row\(column,\[([^\]]+)\],\[[^\]]+\],\[([^\]]+)\]\)", text, re.M)
+        m = re.search(
+            rf"^\s*{row}u => slab_row\(column,\[([^\]]+)\],\[[^\]]+\],\[([^\]]+)\]\)", text, re.MULTILINE
+        )
         if not m:
             raise ValueError(f"missing slab_layout row {row} in {SCULPT}")
         rows[row] = tuple(np.array([float(s) for s in values.split(",")][:3]) for values in m.groups())
@@ -221,7 +223,7 @@ def voice(rng):
     mouth_sound = mouth_sound / np.sqrt(1 + (mouth_sound / knee) ** 2)
     mouth_sound = signal.resample_poly(mouth_sound, 1, 2)
     gate = smooth((t[::2] - 3.40) / 0.18) * smooth((5.56 - t[::2]) / 0.12)
-    y = mouth_sound * gate
+    y = signal.sosfilt(signal.butter(2, 18, btype="highpass", fs=FS, output="sos"), mouth_sound * gate)
     # One calibration of the full pressure gesture leaves natural variation within it.
     y *= 0.39 / rms(y[int(0.65 * FS) : int(1.52 * FS)])
     return y, {
@@ -380,7 +382,21 @@ def render():
     dry *= fade
     master = dry + wet * fade
     finite(master, "master")
-    gain = 0.85 / max(true_peak(master), true_peak(dry))
+    # Look one 5 ms block either side of each peak. The same smooth fader rides both
+    # ears AND both exports; room direction and dry/return balance survive mastering.
+    block = FS // 200
+    relative = np.maximum(abs(dry) / rms(dry), abs(master) / rms(master))
+    peak = relative.reshape(-1, 2 * block).max(axis=1)
+    adjacent = np.maximum.reduce([peak, np.r_[peak[0], peak[:-1]], np.r_[peak[1:], peak[-1]]])
+    fader = np.minimum(1, (4.75 / np.maximum(adjacent, 1e-12)) ** 0.97)
+    ride = np.interp(np.arange(N), (np.arange(len(fader)) + 0.5) * block, fader)[:, None]
+    dry *= ride
+    master *= ride
+    # Reserve margin for AAC reconstruction and unusually steep legitimate contact fronts.
+    gain = min(
+        0.85 / max(true_peak(master), true_peak(dry)),
+        0.30 / max(np.max(abs(np.diff(master, axis=0))), np.max(abs(np.diff(dry, axis=0)))),
+    )
     return (
         master * gain,
         dry * gain,
@@ -392,6 +408,7 @@ def render():
             "voice": fold_qa,
             "chest_neck_hz": CHEST_NECK_HZ,
             "shared_program_gain": gain,
+            "maximum_linked_gain_reduction_db": -db(fader.min()),
             "ir_kind": "mouth to coincident camera, reflections only; native convolution gain",
         },
     )
@@ -650,6 +667,8 @@ def main():
             )
         result = measure(decoded, window)
         result["active_window"] = domain
+        if path != paths[2]:
+            result["pass"]["whole_program_crest"] = 7 <= result["crest_full_db"] <= 16
         result["integrated_lufs"], result["ffmpeg_dbtp"] = loudness(path)
         result["pass"]["ffmpeg_true_peak"] = result["ffmpeg_dbtp"] <= db(0.92)
         qa["files"][path.name] = result
@@ -681,6 +700,7 @@ def main():
         raise ValueError("truncated audio")
     decoded = decoded[:N]
     result = measure(decoded, decoded[active])
+    result["pass"]["whole_program_crest"] = 7 <= result["crest_full_db"] <= 16
     result["integrated_lufs"], result["ffmpeg_dbtp"] = loudness(preview)
     result["pass"]["ffmpeg_true_peak"] = result["ffmpeg_dbtp"] <= db(0.92)
     qa["files"][preview.name] = result
@@ -695,9 +715,7 @@ def main():
             if ev["kind"] == "chest"
         ),
         "mouth_ir_onset_within_one_sample": abs(qa["ir_onset_error_samples"]) <= 1,
-        "darkening_tail": all(
-            a["t60_from_t20_s"] > b["t60_from_t20_s"] for a, b in zip(room_bands, room_bands[1:])
-        ),
+        "darkening_tail": all(a["t60_from_t20_s"] > b["t60_from_t20_s"] for a, b in pairwise(room_bands)),
         "decoded_audio_alignment": lag == 0 and qa["mux"]["decoded_master_correlation"] > 0.99,
     }
     qa["objective_pass"] = all(all(v["pass"].values()) for v in qa["files"].values()) and all(
