@@ -12,7 +12,7 @@ import subprocess
 
 from PIL import Image, ImageDraw, ImageFont
 
-from render_monolith import QUARTER, ROOT, SCENE, VIEWS, image, save_webp
+from render_monolith import QUARTER, ROOT, SCENE, VIEWS, image, peak_histogram, save_webp
 
 PROGRESS = (0.0, 0.25, 0.5, 0.75, 1.0)
 CROP = VIEWS[-1]["crop"]
@@ -73,17 +73,18 @@ def write_sheet(panels, path):
 
 
 def invalid_pixels(audit):
-    return sum(pixel != (0, 0, 0) for pixel in audit.getdata())
+    return sum(peak_histogram(audit)[1:])
 
 
 def measure(aov):
     # Ignore two sRGB codes near zero. This is support on the display grid,
     # while the bloom-free blue channel comes only from sampled GGX paths.
+    red, green, blue = (channel.tobytes() for channel in aov.split())
     return {
-        "primary_seam_pixels": sum(r > 2 for r, _, _ in aov.getdata()),
-        "primary_eye_pixels": sum(g > 2 for _, g, _ in aov.getdata()),
+        "primary_seam_pixels": sum(r > 2 for r in red),
+        "primary_eye_pixels": sum(g > 2 for g in green),
         "reflected_lava_pixels_on_nonemitting_head": sum(
-            b > 2 and r <= 2 and g <= 2 for r, g, b in aov.getdata()),
+            b > 2 and r <= 2 and g <= 2 for r, g, b in zip(red, green, blue, strict=True)),
     }
 
 
@@ -116,16 +117,18 @@ def main():
         "mode": "multi_bounce_hdr", "camera_time_s": QUARTER, "crop_uv": CROP, "zoom": 2.5,
         "native_size": [size, size], "tile_size": list(panels[0].size),
         "samples_per_pixel": samples, "max_continuation_bounces": 2,
-        "gpu_p95_ms": max(frame["beauty_gpu_ms"] for frame in frames),
+        "gpu_p95_ms": max(frame["beauty_gpu_ms"] for frame in frames),  # Nearest rank of five.
         "frames": frames, "capture_report": "evidence/report.json",
         "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
     }
     if not args.preview:
         later = crop(image(raw / "eye_rephase.png"))
+        initial_eye = aovs[0].getchannel("G").tobytes()
+        later_eye = later.getchannel("G").tobytes()
         metrics["eye_convection_after_one_camera_orbit"] = {
             "seconds": 8,
-            "changed_eye_pixels": sum(g > 2 and abs(g - other_g) > 2 for (_, g, _), (_, other_g, _)
-                                      in zip(aovs[0].getdata(), later.getdata())),
+            "changed_eye_pixels": sum(g > 2 and abs(g - other_g) > 2
+                                      for g, other_g in zip(initial_eye, later_eye, strict=True)),
         }
         reflected_seams = crop(image(raw / "seam_reflection.png"))
         metrics["reflected_seam_pixels_on_nonemitting_head_at_peak"] = measure(reflected_seams)[
@@ -135,12 +138,13 @@ def main():
 
     (out / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
     print(json.dumps(metrics, indent=2), flush=True)
+    seam_pixels = [frame["primary_seam_pixels"] for frame in frames]
     if report.get("gate_failed") or (not args.preview and (
         metrics["nonfinite_hdr_pixels"]
         or not metrics["reflected_seam_pixels_on_nonemitting_head_at_peak"]
         or not metrics["eye_convection_after_one_camera_orbit"]["changed_eye_pixels"]
-        or frames[0]["primary_seam_pixels"]
-        or frames[-1]["primary_seam_pixels"] <= frames[1]["primary_seam_pixels"]
+        or seam_pixels[0]
+        or any(a >= b for a, b in zip(seam_pixels[:-1], seam_pixels[1:], strict=True))
         or any(frame["reflected_lava_pixels_on_nonemitting_head"] == 0 for frame in frames)
     )):
         raise SystemExit("Lava transport or HDR audit failed")

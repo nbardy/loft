@@ -19,4 +19,22 @@ The inherited three-vertex integrator should sample the eyes and cracks at every
 
 **Alternatives considered.** Keep the inherited studio-card positions, apertures and intensity as visual references. Abandon the idea of grading down the cool highlights after transport or moving the camera to expose more of the far cheek. Both would change the comparison with the standard Monolith close-up.
 
-**Observed result after rendering.** Pending capture.
+**Observed result after rendering.** The 32-spp plate shows broken yellow-white crests across both pools and subdued red-orange at the outer cracks. Both roots are visible at 0.25. By 0.50 the prominent near cheek seam clears the lower lid. At 0.75 it forks down the cheek, and by 1.0 the remaining visible tips extend and cool. The last increment is subtle in the reference crop. The far cheek stays partly occluded and the brightest neutral card patches still compete in grayscale. I reviewed both WebP plates, the final 500 px tiles, the 25% grayscale thumbnail and the fissure-only reflection overlay.
+
+The fissure-only overlay picked up warm light on the brow and the planes immediately below both sockets, with 591 resolved reflected pixels above threshold outside the directly emissive mask at peak. The reflected light is concentrated around the sockets with sparse hits further across the face. Direct seam support grew 0 / 375 / 827 / 1,357 / 1,407 pixels in the five matched crops. At fixed progress and the same camera position eight seconds later, 1,351 of 1,523 eye pixels changed by more than two sRGB codes. All 7,812,500 native HDR pixels across the five beauty frames passed the pre-display finite audit.
+
+The final look is a 7/10 study. The hot openings against darker moving crust and the way narrow seams taper into the surrounding glass match the Kīlauea reference qualitatively. The golem has shorter, straighter branching and brighter central crests at its stylized exposure. [USGS aerial photograph of the active Kīlauea lava lake](https://www.usgs.gov/media/images/active-lava-lake-summit-kilauea-volcano)
+
+
+## Reproduction and scope
+
+The main scene now defaults to Continuum Obsidian, material preset 6. The live `lava_progress` control sets travel independently of the convection clock. The fracture coordinate is projected strike distance in the head's rest frame. The Planck model uses the three-wavelength RGB approximation inherited from the North Shore flame.
+
+The final render used an Apple M4 Metal adapter with a shared `agent-build` burst allocation at 45%. It used 32 samples per pixel, four camera strata, and up to two continuation bounces. Native frames were 1250×1250 and yielded 500×500 tiles from the canonical UV crop at 7.31 s. The nearest-rank p95 across five beauty GPU timestamps was 3151 ms under contention. This timing is capture metadata.
+
+```sh
+agent-build --gpu-burst --gpu-util 45 --cpu 15 --max-minutes 5 "capture lava study" --max-wait 10 -- \
+  uv run --script scenes/monolith_golem/capture_lava.py /path/to/archive/renders
+```
+
+The prebuilt `loft check` passed for the edited main scene, the Granite and Bark callers, and the Obsidian specimen. The branch diff for `crates/` is empty. The capture was made from `8e400a3e`. The later capture-script cleanup was checked against the archived lossless images and reproduced every saved count.
