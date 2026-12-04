@@ -113,6 +113,7 @@ def floor_audit(keys, scene):
     samples = np.concatenate([verts, [verts[faces[:,j]].mean(axis=0) for j in range(22) if faces[:,j].any()],
                               [verts[a]+f*(verts[b]-verts[a]) for a,b in edges for f in (0.25,0.5,0.75)]])
     lower,upper = [],[]
+    knuckle_drifts = []
     impacts = np.flatnonzero(keys[:,28,2])
     strike_ticks = [np.arange(n-8,n+9) for n in impacts]
     hands = [[] for n in impacts]
@@ -144,6 +145,24 @@ def floor_audit(keys, scene):
                 new = unit((sb-sa) if first else (sc-sb))
                 swing = unit(np.column_stack((np.cross(old,new),1+(old*new).sum(axis=1))))
                 q = product(swing,parent)
+        if 23<=idx<=32 or 48<=idx<=57:
+            first = 48 if idx>=48 else 23
+            digit, distal = divmod(idx-first,2)
+            joint = stones[idx-distal,0,:3]-np.array([0.,-0.025,0.12])
+            angle = [0.43,0.14,-0.15,-0.46,0.53][digit]*(-1 if idx>=48 else 1)*keys[:,31,0]
+            at = at+rotate(q,joint-pivot)
+            pivot = joint
+            zero = np.zeros(len(keys))
+            q = product(q,np.column_stack([zero,np.sin(angle/2),zero,np.cos(angle/2)]))
+            if distal:
+                # Track the actual terminal stone's lowest bind-space surface witness.
+                surface = (rounded_vertices(samples,radii)*radii)@basis.T
+                local = center-pivot+surface[surface[:,1].argmin()]
+                world = at+rotate(q,local)
+                planted = np.flatnonzero(keys[:,j,3]>0.5)
+                spans = np.split(planted,np.flatnonzero(np.diff(planted)!=1)+1)
+                drift = max(np.linalg.norm(world[r]-world[r[0]],axis=1).max() for r in spans if len(r))
+                knuckle_drifts.append({"stone":idx,"max_world_drift_m":float(drift)})
         local_up = rotate(q*np.array([-1.,-1.,-1.,1.]),np.array([0.,1.,0.]))
         center_y = at[:,1]+(local_up*(center-pivot)).sum(axis=1)
         proj = (local_up@basis)*radii
@@ -179,7 +198,7 @@ def floor_audit(keys, scene):
         part,tick = np.unravel_index(np.argmin(grid),grid.shape)
         return {"y_m":float(grid[part,tick]),"stone":int(part),"tick":int(tick)}
     return {"reference":"world y=0; flat dais top is -0.002 m", "lower_bound":minimum(lo),
-            "inner_witness":minimum(hi),
+            "inner_witness":minimum(hi),"terminal_knuckle_witnesses":knuckle_drifts,
             "strike_witnesses":strikes, "strike_test":"minimum chest-local sternum/rib field at interior hand witnesses; negative proves overlap", "witnesses_below_dais":[int(i) for i in np.flatnonzero(hi.min(axis=1)<-0.002)],
             "lowest_per_stone":[{"stone":i,"lower_y_m":float(min(lo[i])),"witness_y_m":float(min(hi[i]))}
                                 for i in range(65)]}
