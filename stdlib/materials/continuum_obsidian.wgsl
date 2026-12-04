@@ -428,7 +428,7 @@ fn basalt_clast(p: vec3f, seed: u32) -> f32 {
     let key = continuum_hash(seed^(i.x*73856093u)^(i.y*19349663u)^(i.z*83492791u));
     let jitter = vec3f(vec3u(key&1023u,(key>>10u)&1023u,(key>>20u)&1023u))/1023.-.5;
     let q = abs(fract(grid)-.5-.23*jitter);
-    let wedge = q.x+q.y*.85+q.z*1.28;
+    let wedge = q.x+q.y*.91+q.z*1.28;
     return 1.-smoothstep(.22,.33,wedge);
 }
 fn basalt_lip(h: GlassHistory, p: vec3f, aa: f32, seed: u32) -> BasaltLip {

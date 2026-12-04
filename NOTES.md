@@ -20,4 +20,12 @@ Keep the current 3D fracture centers and per-rock frames. Younger daughters cont
 
 **Alternatives considered.** Adding pigment spots would deepen the dots from the first pass. Darkening the whole lamp or changing the camera would compromise the comparison. Removing the large pores entirely would return the forearm to v1.2's soft wax surface.
 
-**Observed result.** Pending the second render.
+**Observed result.** At native 1,400 px the second pass reads as pitted basalt on the knuckle, brow, cheek and left shoulder. The eyes remain the light accents. The face crop has quieter smoother lands between the oblique groups, and the 96 mm glass no longer has the large diagonal division from the first pass. The beveled block shows the narrow quenched seam across the front and a subtler flare of pits than the first pass. The sphere and anchored slab make the stepped rind and fragmented collar easier to distinguish. Camera, pose, key and exposure match both columns.
+
+## 2026-12-04 05:08 UTC · Close the clast support and verify the selected finish
+
+**Hypothesis.** The thinnest weight of the angular clast field must exceed 0.33/(0.5−0.115) = 0.8572. Raising the Y coefficient from .85 to .91 leaves a 22 mm/m margin in normalized cell coordinates before a cell edge, where both mask and derivative are zero. This should produce no visible difference at hero scale. The diagnostic builds check all three fracture classes through a 480 mm wall map and compare fixed 12 mm to 10 m windows and independent seeds. Predict no clipped crop edges and no non-finite HDR pixels.
+
+**Alternatives considered.** Turning up secondary edge glints made the bulbous first-round white marks. Keep the selected balance of dark glass and crust and test the material at resolving pitches.
+
+**Observed result.** Pending the archived render.

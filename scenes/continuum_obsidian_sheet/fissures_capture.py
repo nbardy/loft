@@ -21,6 +21,8 @@ HERO = Path("scenes/monolith_golem/main.loft")
 STUDIO = Path("scenes/continuum_obsidian_sheet/main.loft")
 # The v1.2 voting plate cuts the right-hand specimen just past the chart midpoint.
 BLOCK_CROP = (360, 68, 720, 428)
+SCALE_WINDOWS = (12, 96, 480, 1800, 10000)
+ZOOM_WINDOWS = (1800, 480, 96, 24, 6)
 
 
 def read(path):
@@ -49,7 +51,10 @@ def capture(source, out, group, variant, preview):
                 if frame["nonfinite_hdr_pixels"]:
                     raise RuntimeError(f"{name} has nonfinite HDR pixels")
             if live.get("channel") == 6:
-                counts = dict((c, n) for n, c in read(out / f"{name}.png").getcolors(4))
+                colors = read(out / f"{name}.png").getcolors(4)
+                if colors is None:
+                    raise RuntimeError(f"{name} returned extra colors in its boundary mask")
+                counts = {c: n for n, c in colors}
                 frame["boundary_pixels"] = {
                     label: counts.get(rgb, 0) for label, rgb in (
                         ("quenched", (255, 0, 0)), ("hackly", (0, 255, 0)), ("breccia", (0, 0, 255)))
@@ -70,9 +75,16 @@ def capture(source, out, group, variant, preview):
                 for channel, name in enumerate(("albedo", "normals", "roughness"), 1):
                     shot(name, "720x450", **studio, specimen=1, rig=0, channel=channel)
                 shot("types", "720x450", **studio, specimen=1, rig=0, channel=6)
-                for width in (1800, 480, 96, 24, 6):
+                for width in ZOOM_WINDOWS:
                     shot(f"zoom_{width}", "640x400", **dict(studio, anchored=1, window_mm=width),
                          specimen=0, rig=0, channel=0)
+                if not preview:
+                    for width in SCALE_WINDOWS:
+                        shot(f"scale_{width}", "640x400", **dict(studio, window_mm=width),
+                             specimen=0, rig=0, channel=0)
+                    for seed in (2, 3):
+                        shot(f"seed_{seed}", "640x400", **dict(studio, seed=seed),
+                             specimen=0, rig=0, channel=0)
                 shot("types_slab", "640x400", **dict(studio, anchored=1, window_mm=480),
                      specimen=0, rig=0, channel=6)
     revision = subprocess.check_output(["git", "rev-parse", "HEAD" if source == ROOT else BASELINE],
@@ -99,18 +111,26 @@ def compose(baseline, study, out):
     pair.row([read(run / "specimens.png").crop(BLOCK_CROP) for run in runs], labels, 560)
     pair.save(out / "basalt_fissures_sheet.webp")
 
-    detail = Sheet(1600, 2200, "Basalt fissure details",
+    detail = Sheet(1600, 3200, "Basalt fissure details",
                    "The same material under a grazing key, in rest-space zooms and through PBR channels")
     detail.heading("Specimens  /  Grazing key and boundary types")
     detail.row([read(study / f"{name}.png") for name in ("rake", "types")],
                ["Grazing rake", "Red quenched  ·  Green hackly  ·  Blue breccia"], 425)
+    detail.heading("Fracture boundaries  /  480 mm")
+    detail.row([read(study / f"{name}.png") for name in ("zoom_480", "types_slab")],
+               ["Glass and fractured crust", "Red quenched  ·  Green hackly  ·  Blue breccia"], 390)
     detail.heading("PBR channels  /  Film Studio")
     detail.row([read(study / f"{name}.png") for name in ("albedo", "normals", "roughness")],
                ["Albedo", "World normal", "Perceptual roughness"], 300)
     detail.heading("Anchored zoom  /  Tensile root")
-    zooms = (1800, 480, 96, 24, 6)
-    detail.row([read(study / f"zoom_{width}.png") for width in zooms],
-               [f"{width:,} mm" for width in zooms], 180)
+    detail.row([read(study / f"zoom_{width}.png") for width in ZOOM_WINDOWS],
+               [f"{width:,} mm" for width in ZOOM_WINDOWS], 180)
+    detail.heading("Physical windows  /  Seed 1")
+    detail.row([read(study / f"scale_{width}.png") for width in SCALE_WINDOWS],
+               [f"{width:,} mm" for width in SCALE_WINDOWS], 180)
+    detail.heading("Independent fracture histories  /  480 mm")
+    detail.row([read(study / f"{name}.png") for name in ("scale_480", "seed_2", "seed_3")],
+               ["Seed 1", "Seed 2", "Seed 3"], 300)
     detail.save(out / "basalt_fissures_detail.webp")
 
     report = {label: {group: json.loads((run / f"{group}.json").read_text())
@@ -118,13 +138,18 @@ def compose(baseline, study, out):
               for label, run in zip(("v1_2", "study_01"), runs, strict=True)}
     audited = [frame for version in report.values() for group in version.values()
                for frame in group["frames"].values() if "audited_pixels" in frame]
-    if len(audited) != 10:
-        raise RuntimeError(f"Expected 10 native HDR audit masks, found {len(audited)}")
+    expected_frames = 5 + len(SCALE_WINDOWS) + len(ZOOM_WINDOWS) + 2
+    if len(audited) != expected_frames:
+        raise RuntimeError(f"Expected {expected_frames} native HDR audit masks, found {len(audited)}")
     bounds = report["study_01"]["studio"]["frames"]["types_slab"]["boundary_pixels"]
     if not all(bounds.values()):
         raise RuntimeError(f"Anchored cause plate must expose each boundary type: {bounds}")
     report.update(nonfinite_hdr_pixels=sum(frame["nonfinite_hdr_pixels"] for frame in audited),
                   audited_hdr_pixels=sum(frame["audited_pixels"] for frame in audited),
+                  audited_hdr_frames=len(audited), metal_adapter="Apple M4",
+                  pose_time_s=7.31, framed_rock_parts=66, face_crop_scale=2.5,
+                  nominal_vesicle_diameter_mm=[[15, 27], [29, 45]],
+                  nominal_vesicle_center_depth_mm=[1.2, 4.39],
                   face_crop_px=[409, 246, 969, 806], block_crop_px=BLOCK_CROP,
                   sheets={path.name: {"size": read(path).size,
                                       "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
