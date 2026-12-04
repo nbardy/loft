@@ -86,6 +86,19 @@ def inspect_keys(path):
     return answer
 
 
+def push_in(path, frame):
+    # Ease into the face after the plant, then give back the room used by the open hands.
+    def ease(a,b):
+        u = min(1.,max(0.,(frame-a)/(b-a)))
+        return u*u*(3.-2.*u)
+    push = ease(66,95)*(1.-ease(149,169))
+    if push>0:
+        still = image(path)
+        w,h = still.size
+        box = (0.046*w*push,0.020*h*push,w*(1.-0.046*push),h*(1.-0.072*push))
+        still.resize(still.size,Image.Resampling.LANCZOS,box=box).save(path)
+
+
 def plate(work, out):
     w,h,cap = 336,224,30
     board = Image.new("RGB",(4*w,3*(h+cap)+48),(23,30,34))
@@ -126,7 +139,7 @@ def main():
     work.mkdir(parents=True,exist_ok=True)
     timings=[]
     gpu=("--gpu-burst","--gpu-util",str(args.gpu_util),"--cpu","5","--max-minutes","5","Monolith pose capture")
-    with studio(ROOT/"target/lab/loft-tools",work,10,scene=SHOT,gpu=gpu) as post:
+    with studio(ROOT/"target/lab/loft-tools",work,30,scene=SHOT,gpu=gpu) as post:
         def capture(n, filename, *, size=SIZE, yaw=0., joints=0.):
             result=post("render",{"t":n/FPS,"size":size,"out":filename,
                 "set":{"view_yaw":yaw}, "live":{"audit_hdr":0,"joint_readback":joints}})
@@ -142,6 +155,7 @@ def main():
             raise RuntimeError("Measured link angle exceeded the declared bound")
         for n in (STORY if args.review else range(COUNT)):
             capture(n,f"f{n:03}.png")
+            push_in(work/f"f{n:03}.png",n)
         if not args.review:
             for n in range(58):
                 capture(n,f"w{n:03}.png",yaw=0.42)
