@@ -33,7 +33,7 @@ fn trace(o: vec3f,d: vec3f,limit: f32,seed: u32,carve: bool,want_normal: bool) -
     let exit = max(lo,hi);
     var t = max(0.,max(enter.x,max(enter.y,enter.z)));
     let end = min(hit.t,min(exit.x,min(exit.y,exit.z)));
-    for (var j=0u;j<450u && t<end;j++) {
+    for (var j=0u;j<1100u && t<end;j++) {
         let p = o+d*t;
         let s = scene_field(p,seed,carve);
         if s.value<HIT_M {
@@ -115,8 +115,8 @@ struct Camera { center: vec3f, v: vec3f, width: f32 }
 fn camera(view: u32) -> Camera {
     switch view {
         case 1u: { return Camera(vec3f(-.245,1.22,.55),normalize(vec3f(-.33,.055,1.)),.78); }
-        case 2u: { return Camera(vec3f(.995,2.19,.57),normalize(vec3f(.55,.43,1.)),.98); }
-        default: { return Camera(vec3f(-.105,1.33,0.),normalize(vec3f(.219,.24,1.)),3.95); }
+        case 2u: { return Camera(vec3f(.982,2.15,.55),normalize(vec3f(.55,.43,1.)),.91); }
+        default: { return Camera(vec3f(-.105,1.49,0.),normalize(vec3f(.219,.24,1.)),4.48); }
     }
 }
 

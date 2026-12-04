@@ -8,7 +8,7 @@ const DEPTH_M = .038;
 const HIT_M = .00012;
 const BRANCH_START = vec3f(.29,1.78,.11);
 const BRANCH_AXIS = vec3f(.77959269,.42343940,.46193147);
-const BRANCH_END = 1.025;
+const BRANCH_END = .958;
 const STUMP_ORIGIN = vec3f(-1.39,.032,.32);
 const STUMP_AXIS = vec3f(-.11902013,.99183442,.04562276);
 const STUMP_END = .53;
@@ -64,7 +64,7 @@ fn limb_site(p: vec3f,id: u32) -> StemSite {
     let r = length(xy);
     let n = select(vec2f(0,1),xy/max(r,1e-6),r>1e-6);
     let a = atan2(n.x,n.y);
-    let r_base = select(.287-.115*t,.327-.057*t,stump);
+    let r_base = select(.295-.092*t,.327-.057*t,stump);
     let collar = select(.033,.097,stump)*(1.-smoothstep(0.,select(.72,.69,stump),t));
     let radius = r_base+collar+.009*sin(3.*a+.8*t)+.006*sin(5.*a-1.4*t);
     let radius_safe = mix(.10,radius,smoothstep(.025,.10,r));
@@ -176,10 +176,22 @@ fn scene_field(p: vec3f,seed: u32,carve: bool) -> SceneField {
     // the periodic angle chart (r>=.30 in all active cuts except limbs,
     // r>=.105 there) gives a padded 25 m/m bound. Above the roots and
     // inside the active shell the tighter bound is restricted to y>1.35.
-    let base = min(join_wood(max(a.cap,a.side),max(b.cap,b.side)),max(c.cap,c.side));
-    let step_all = max(base/9.,wood/select(9.,25.,carve));
-    let upper = max(base/4.1,wood/select(4.1,13.8,carve));
-    let step_wood = max(step_all,min(max(0.,p.y-1.35),upper));
+    let base_tree = join_wood(max(a.cap,a.side),max(b.cap,b.side));
+    let base_stump = max(c.cap,c.side);
+    let generic_tree = max(base_tree/9.,tree/select(9.,25.,carve));
+    let generic_stump = max(base_stump/9.,stump/select(9.,25.,carve));
+    let r_bole = length(a.xy);
+    let r_branch = length(b.xy);
+    let r_stump = length(c.xy);
+    // These local bounds omit the steep interior core extension. Restrict
+    // each step to its valid region. The .84 factor covers axial centre
+    // motion (maximum transverse Jacobian norm <= 1.19).
+    let flank = .84*max(0.,min(r_bole-.46,r_branch-.11));
+    let stump_shell = .84*max(0.,r_stump-.12);
+    let side_tree = min(flank,max(base_tree/4.7,tree/select(4.7,13.4,carve)));
+    let upper_tree = min(max(0.,p.y-1.35),max(base_tree/4.1,tree/select(4.1,13.8,carve)));
+    let side_stump = min(stump_shell,max(base_stump/1.6,stump/select(1.6,11.,carve)));
+    let step_wood = min(max(generic_tree,max(side_tree,upper_tree)),max(generic_stump,side_stump));
     return SceneField(value,min(step_wood,soil/1.9),id);
 }
 
