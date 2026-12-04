@@ -64,7 +64,9 @@ fn specimen_material(p: vec3f,ng: vec3f,fp: MaterialFootprint,shape: u32,period:
         return StudioSurface(s.albedo,s.normal,s.roughness,s.normal,0.,.043);
     }
     let chart = wood_specimen_chart(p,ng,shape,period);
-    let s = continuum_bark_surface(chart,fp,ContinuumStatus[0],ctl.xyz);
+    // A flat hand-lens study can recover the original residual in its
+    // registered centre. Curved surfaces keep only the baked optics.
+    let s = bark_cut_surface(chart,fp,ContinuumStatus[0],ctl.xyz,false,shape==0u);
     return StudioSurface(s.albedo,s.normal,s.roughness,s.normal,0.,.043);
 }
 fn specimen_phase(uv: vec2f) -> vec3f { return vec3f(0); }

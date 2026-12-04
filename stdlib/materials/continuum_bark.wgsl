@@ -165,7 +165,7 @@ fn bark_field(uv: vec2f, period: f32, spacing: vec2f, seed: u32) -> vec3f {
 }
 
 fn bark_cut_surface(chart: BarkChart, fp: MaterialFootprint,
-                    state: ContinuumState, growth: vec3f, billet: bool) -> BarkSurface {
+                    state: ContinuumState, growth: vec3f, billet: bool, hand_lens: bool) -> BarkSurface {
     let seed = state.seed;
     let period = chart.circumference_m;
     var uv = chart.uv;
@@ -224,7 +224,7 @@ fn bark_cut_surface(chart: BarkChart, fp: MaterialFootprint,
     let rind_gain = select(old_gain,cedar_gain,cedar);
     // Keep the fine baked fibre residual in the same moment ledger as the
     // broad rind, including when a bounce integrates over both bands.
-    let t = study_chart(warped,period,major,state,false,rind_gain);
+    let t = study_chart(warped,period,major,state,false,rind_gain,hand_lens);
     if cedar {
         // Oxidized bark carries the donor's fibre pigment even between
         // events. Grey fibres survive only along the raised, broken lips.
@@ -278,5 +278,5 @@ fn bark_cut_surface(chart: BarkChart, fp: MaterialFootprint,
 
 fn continuum_bark_surface(chart: BarkChart, fp: MaterialFootprint,
                           state: ContinuumState, growth: vec3f) -> BarkSurface {
-    return bark_cut_surface(chart,fp,state,growth,false);
+    return bark_cut_surface(chart,fp,state,growth,false,false);
 }

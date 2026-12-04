@@ -59,8 +59,9 @@ fn study_patch(bank: u32, q: vec2f, period: f32, footprint: f32, state: Continuu
 }
 
 fn study_chart(q: vec2f, period: f32, footprint: f32, state: ContinuumState, rotate: bool,
-               broad_contrast: f32) -> ContinuumTexel {
+               broad_contrast: f32, hand_lens: bool) -> ContinuumTexel {
     var broad = study_patch(1u,q,period,footprint,state,rotate,broad_contrast);
+    let host = broad;
     let fine = study_patch(0u,q,period,footprint,state,rotate,1.);
     let a = broad.slope_height_r4.xy;
     let b = fine.slope_height_r4.xy;
@@ -70,5 +71,24 @@ fn study_chart(q: vec2f, period: f32, footprint: f32, state: ContinuumState, rot
     broad.second_mask += vec4f(fine.second_mask.xyz+a.xxy*b.xyy+b.xxy*a.xyy,0);
     broad.second_mask.w = fine.second_mask.w;
     broad.slope_height_r4 += fine.slope_height_r4;
+    if hand_lens && period == 0. && state.seed == 1u {
+        // The centre of the original chart needs only one exact observation.
+        // Fade it before the first overlapping patch introduces another site.
+        let exact_weight = (1.-smoothstep(.00012,.00032,footprint))*
+            (1.-smoothstep(.145,.170,max(abs(q.x),abs(q.y))));
+        if exact_weight > 0. {
+            let pitch = bitcast<f32>(state.pitch1_bits);
+            let gain = bitcast<f32>(state.gain_bits);
+            let baked = continuum_sample_mip(1u,.5+q/(256.*pitch),0u,gain);
+            let exact = study_linear(study_native_texel(q,footprint,u32(bitcast<f32>(state.p1))));
+            let shift = host.slope_height_r4.xy-baked.slope_height_r4.xy;
+            let slope = exact.slope_height_r4.xy;
+            var resolved = exact;
+            resolved.pigment_phase += vec4f(host.pigment_phase.rgb-baked.pigment_phase.rgb,0);
+            resolved.slope_height_r4 += host.slope_height_r4-baked.slope_height_r4;
+            resolved.second_mask += vec4f(slope.xxy*shift.xyy+shift.xxy*slope.xyy+shift.xxy*shift.xyy,0);
+            broad = continuum_mix(broad,resolved,exact_weight);
+        }
+    }
     return broad;
 }

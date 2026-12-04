@@ -65,3 +65,13 @@ The baked native graph reached the first 1,400 px beauty in under 30 seconds of 
 **Alternatives considered.** Treating a one-code stock result as a measured value could falsely pass the 0.0002 requirement. Restricting the test to the front seam would hide the less precise centered-chart boundary.
 
 **Observed result.** Pending the high-resolution repeat of the seam probe.
+
+## 2026-12-04 06:52 UTC — Restore the wrapped hand-lens residual at the registered origin
+
+**Observed.** The weathered-plate hero shows shorter overlapping grey lips and darker reddish creases across the forehead and shoulders. The plate fixes the continuous light bands from v1.2. The baked-only 96 mm zoom shows fibres and chips, but the 6 mm frame at native size looks too smooth for the reference. A 4 mm broad donor plus a residual field translated for untiling cannot reconstruct the original analytic fibre phase everywhere at hand-lens pitch.
+
+**Hypothesis.** Inside the seed-one chart's central donor, replace the two-bank reconstruction with the original exact evaluator plus the same broad pigment and slope offset. Do this below 0.32 mm/pixel and fade out before the first donor overlap. One original evaluation per shaded chart should retain hand-lens fibres without the previous compile cost of evaluating every overlapping patch. Expect the 6 and 24 mm views to gain detail and the Monolith, wrapped trunk, 480 mm and 1,800 mm probes to keep their current appearance.
+
+**Alternatives considered.** The old per-patch live implementation timed out during Metal startup. More brightness contrast at the same sample locations would only exaggerate the blurred pattern. Keep the centre anchor and original fibre evaluator so the residual stays in the same place through zoom.
+
+**Observed result.** Pending restored-fibre capture.
