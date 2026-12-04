@@ -1,9 +1,8 @@
-use self::main::{block_field, dais_field, ember_center, eye_emission, eye_field, head_sculpt, slab_layout}
+use self::main::{block_field, dais_field, ember_center, eye_emission, eye_field, head_sculpt, hdr_audit, slab_layout}
 use self::acting::{HEAD_CENTER, ember_gain, open_jaw, pose_point, pose_rotation, skull_pose, stone_pose}
 use stdlib::motion::lie::{q_rot}
 use stdlib::integrators::direct::{sun_sky}
 
-param audit_hdr: f = 0.0 in 0.0..1.0
 param view_yaw: f = 0.0 in -1.58..1.58
 param clay: f = 0.0 in 0.0..1.0
 
@@ -120,10 +119,8 @@ schedule Main {
   shade_tiles(Vis64, light: sun_sky, sun: [-0.56,0.71,0.43], contact: true)
   pass acting_film reads [FrameUniform,ColorHdr,Vis64] writes [Swapchain] {
     draw("acting_film.wgsl","vs_bloom","fs_acting",vertices: 3,cull: none,
-      stock_film: "../../stdlib/post/bloom.wgsl",sky: preview_sky,audit: preview_audit,
+      stock_film: "../../stdlib/post/bloom.wgsl",sky: preview_sky,audit: hdr_audit,
       aov_mode: if aov != beauty { 1 } else { 0 },bloom_strength: 0.055,bloom_thresh: 1.10,
       warmth: 0.0,vignette: 0.072)
   }
 }
-
-fn preview_audit() -> f = audit_hdr

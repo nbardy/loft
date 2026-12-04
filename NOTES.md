@@ -1,6 +1,6 @@
 # Obsidian Monolith Golem · Study 03
 
-## 2026-12-04 05:08 UTC · Plant, pivot, and strike against the original sculpt
+## 2026-12-04 04:59 UTC · Plant, pivot, and strike against the original sculpt
 
 ### Direction and prediction
 
@@ -19,4 +19,15 @@
 
 ### Observed result
 
-Pending the first rendered motion sheet.
+The warmed server compiled the scene, but the first clay request stopped on an ambiguous audit parameter. The checker also reported a head Lipschitz bound of 85.75, high enough to threaten tracing through the mouth and brow.
+
+## 2026-12-04 05:05 UTC · Restore a shared audit control and tighten the head certificate
+
+### Direction and prediction
+
+- Import the original audit callback so every request can set the single `audit_hdr` control. Express the rounded sagittal coordinate as a 2D norm. It has the same radius and an analytic Lipschitz bound of 1, while interval differentiation of `sqrt(x*x + c)` divides the maximum slope numerator by the minimum denominator.
+- Keep the bounded posed trace and the mouth sculpt. A separate moving volumetric bake would duplicate the visibility and transform path. Expect the head certificate to fall below 8, and the first clay frames to show the original slab silhouette and a distinct opening.
+
+### Observed result
+
+Pending rendered clay.

@@ -18,7 +18,7 @@ fn glass_variant() -> f = obsidian_variant
 fn glass_samples() -> f = samples_per_pixel
 
 param audit_hdr: f = 0.0 in 0.0..1.0
-fn hdr_audit() -> f = audit_hdr
+pub fn hdr_audit() -> f = audit_hdr
 
 target StoneHdr: rgba16f view
 target TransportHdr: rgba32f view
@@ -35,7 +35,8 @@ pub fn head_sculpt(q: p3@World, brow: f, drop: f, gape: f) -> f {
   let x = v.x + 0.067 * v.y
   let y = v.y - 0.067 * v.x
   let z = v.z - 0.085 * v.x
-  let a = sqrt(x*x + 0.0003)
+  # A Euclidean norm supplies a tight slope bound through the rounded symmetry plane.
+  let a = length([x,0.017320508])
   let cr = ellipsoid(v3(x, y-0.10, z+0.02)@World, [0.55,0.55,0.44])
   let forehead = smax(cr, y*0.66+z*0.75-0.49, 0.04)
   let skull = smax(forehead, a*0.88+z*0.47-0.506, 0.045)
