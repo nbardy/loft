@@ -51,9 +51,11 @@ def capture_plan(preview):
     # audit so the checkpoint preserves matching evidence after an exit.
     shots = {key: DIAGNOSTICS[key] for key in ("clay-base", "clay-cut")} | FINAL | DIAGNOSTICS
     if preview:
+        branch = {"end-grain": shots.pop("end-grain")}
+        shots = {key: shots.pop(key) for key in ("clay-base", "clay-cut")} | branch | shots
         sizes = {HERO_SIZE: "510x568", DETAIL_SIZE: "560x560"}
         shots = {name: (sizes.get(size, size), overrides | {
-            "samples": min(8 if name == "end-grain" else 4, overrides.get("samples", 1)),
+            "samples": min(4, overrides.get("samples", 1)),
         }) for name, (size, overrides) in shots.items()}
     plan = {}
     for name, (size, overridden) in shots.items():
