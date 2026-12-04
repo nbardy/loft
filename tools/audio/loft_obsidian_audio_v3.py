@@ -24,8 +24,17 @@ def stone(event, radii, rng):
     seismic = (1 - u * u) * np.exp(-0.5 * u * u)
     debris = band(rng.normal(size=len(t)), 27, 83)
     seismic += 0.16 * np.tanh(debris / rms(debris)) * np.exp(-t / 0.076)
-    grit = band(rng.normal(size=len(t)), 1100, 8100)
+    fracture_noise = rng.normal(size=len(t))
+    grit = band(fracture_noise, 1100, 8100)
     crack = 0.68 * np.tanh(grit / rms(grit)) * np.exp(-t / 0.008)
+    # A propagating fracture sheds chips over several milliseconds. Preserve the
+    # irregular, lower-mid body beneath the bright initial face-to-face contact.
+    crush = band(fracture_noise, 235, 1350)
+    burst = np.exp(-t / 0.011)
+    for delay, level in [(0.009 + 0.006 * event.uv[0], 0.69), (0.022 + 0.011 * event.uv[1], 0.42)]:
+        dt = np.maximum(t - delay, 0)
+        burst += level * smooth(dt / 0.0011) * np.exp(-dt / 0.010)
+    crack += 0.68 * burst * np.tanh(crush / rms(crush))
     # Rough shear paths end on irregular faces. Each projecting edge has its own flight and loss.
     shear_speed = np.sqrt(54e9 / (2 * (1 + 0.25) * 2880))
     freqs = shear_speed / (4 * np.sort(radii)[::-1]) * rng.uniform(0.84, 1.15, 3)
@@ -33,8 +42,8 @@ def stone(event, radii, rng):
     for i, freq in enumerate(freqs):
         for delay, level in [(0, 1), (rng.uniform(0.009, 0.030), 0.37), (rng.uniform(0.033, 0.057), 0.16)]:
             dt = np.maximum(t - delay, 0)
-            clack += level / (1 + i) * np.sin(2 * np.pi * freq * dt) * np.exp(-dt / (0.010 - i * 0.002))
-    y = (0.86 * seismic + crack + 0.39 * clack) * smooth(t / 0.0007) * event.impulse / 145
+            clack += level / (1 + i) * np.sin(2 * np.pi * freq * dt) * np.exp(-dt / (0.0055 - i * 0.0012))
+    y = (0.86 * seismic + crack + 0.32 * clack) * smooth(t / 0.0007) * event.impulse / 145
     room.finite(y, "fracture and ground displacement")
     return y, freqs.round(1).tolist()
 
@@ -79,7 +88,11 @@ def roar(rng):
     flow = aperture * (0.69 + 0.30 * np.sin(np.pi * phase) + 0.20 * secondary)
     closure = np.diff(flow, prepend=flow[0]) * rate / 700
     jet = band(rng.normal(size=len(t)), 380, 3600, rate)
-    drive = 0.55 * np.tanh(closure) + (0.21 + 0.60 * aperture) * jet / rms(jet)
+    # Abrupt pressure release at contact of the folds radiates a bipolar pulse.
+    # Ventricular loading changes both pulse strength and the instant of closure.
+    offset = ((phase % 1) - 0.5 - 0.035 * secondary) / (pitch * 0.00038)
+    release = (1 - offset**2) * np.exp(-0.5 * offset**2) * (0.94 + 0.61 * secondary)
+    drive = release + 0.55 * np.tanh(closure) + (0.09 + 0.49 * aperture) * jet / rms(jet)
     formants = [390 + 460 * jaw, 850 + 540 * jaw, 1580 + 810 * jaw]
     tract = sum(
         weight * resonator(drive, freq, width, rate)
