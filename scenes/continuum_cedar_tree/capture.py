@@ -70,6 +70,10 @@ def render_frame(post, work, name, size, live):
     # The Metal watchdog limits a single command buffer. Keep CPU assembly
     # lossless and preserve the full-size film, including pixel RNG indices.
     tile_edge = 64 if live["samples"] > 1 else 112
+    # The branch-audit failure completed as four 32 px tiles with the
+    # original parent rays. Use that submission size on a direct replay.
+    if live["samples"] > 4 or (live["view"] == 2 and live["audit_hdr"]):
+        tile_edge = 32
     tile_size = f"{tile_edge}x{tile_edge}"
     image = Image.new("RGB", (width, height))
     folder = work / "tiles" / name
@@ -89,7 +93,9 @@ def render_frame(post, work, name, size, live):
                 except RuntimeError as error:
                     raise RuntimeError(f"{name}: tile at ({x}, {y}) of {size}: {error}") from error
                 (work / "_tile.png").replace(pixels_path)
-                metadata_path.write_text(json.dumps(frame))
+                checkpoint = metadata_path.with_suffix(".tmp")
+                checkpoint.write_text(json.dumps(frame))
+                checkpoint.replace(metadata_path)
             tiles.append(frame)
             # Keep the same GPU pipeline for edge tiles. Drop padding on
             # the CPU; the shader returns before tracing beyond the film.
