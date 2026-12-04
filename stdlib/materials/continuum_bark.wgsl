@@ -248,7 +248,13 @@ fn bark_cut_surface(chart: BarkChart, fp: MaterialFootprint,
         let flake_depth = .0035*fabric_gain;
         let slope = m.mu+transpose(j)*(f.slope+flake_depth*flakes.yz)+transpose(metric)*wound.slope;
         let normal = chart.frame_ws*normalize(vec3f(-slope,1));
-        let roughness = clamp(m.r_eff+.04+.05*exposed-.07*recess,.57,1.);
+        // A smoothstep-interpolated uniform lattice has mean slope variance
+        // 26/175 per normalized axis. Fold only the flake band lost to LOD.
+        let flake_u = vec2f(j[0].x,j[1].x)/.014;
+        let flake_v = vec2f(j[0].y,j[1].y)/.047;
+        let flake_var = (13./175.)*.0035*.0035*(dot(flake_u,flake_u)+dot(flake_v,flake_v));
+        let base_roughness = clamp(m.r_eff+.04+.05*exposed-.07*recess,.57,1.);
+        let roughness = min(1.,sqrt(sqrt(pow(base_roughness,4.)+(1.-fabric_gain*fabric_gain)*flake_var)));
         return BarkSurface(saturate(color),normal,roughness,
             .84*t.slope_height_r4.z+f.height+wound.height+flake_depth*(flakes.x-.5));
     }
