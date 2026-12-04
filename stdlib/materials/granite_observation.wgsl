@@ -10,12 +10,14 @@ fn study_granite_face(p: vec2f, fp_m: f32, finish: u32, landmark: bool) -> Grani
         // Blunt, partly weathered strikes leave lower ridges, and the exposed
         // granitic bed is less blue where those ridges have worn away.
         var dressed = aji_granite_cut(vec3f(p,0),fp_m,false,g,.64);
-        dressed.finish.color = max(vec3f(.025),dressed.finish.color+vec3f(.012,.007,.002)+.54*minerals);
+        dressed.finish.color = max(vec3f(.025),dressed.finish.color+vec3f(.004,-.001,-.006)+.54*minerals);
         dressed.finish.grain_gain = .58;
         return dressed;
     }
-    let mean = select(vec3f(.245,.238,.224),vec3f(.241,.231,.214),finish==2u);
-    return GraniteStudyFace(g,StoneState(max(vec3f(.025),mean+.95*minerals),0.,.68-.15*g.mica,
+    // Meter the exposed beds in linear reflectance before the film shoulder.
+    // Keep the dark population distinct from the lighter quartz and feldspar.
+    let mean = select(vec3f(.202,.195,.183),vec3f(.218,.208,.193),finish==2u);
+    return GraniteStudyFace(g,StoneState(max(vec3f(.025),mean+1.02*minerals),0.,.68-.15*g.mica,
         .031-.011*g.mica,.85,0.));
 }
 fn study_rock_height(f: GraniteStudyFace) -> f32 {

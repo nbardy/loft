@@ -207,20 +207,28 @@ fn granite_mineral_chart(q: vec2f,width: f32,state: ContinuumState) -> Continuum
     let weights = vec3f(abs(1.-f.x-f.y),select(f.x,1.-f.y,upper),select(f.y,1.-f.x,upper));
     let blend = weights*weights/dot(weights,weights);
     let lod = min(5.,log2(max(1.,width/pitch)));
-    let aji = bitcast<f32>(state.p1)==1.;
+    let finish = u32(bitcast<f32>(state.p1));
+    let resolve = 1.-smoothstep(.000026,.000064,width);
     var intact: ContinuumTexel;
     for (var i=0u;i<3u;i++) {
         let site = sites[i];
         let key = bitcast<vec2u>(site);
         let hash = continuum_hash(continuum_hash(key.x ^ state.seed) ^ key.y);
         let random = unpack4x8unorm(hash);
-        let angle = (random.z-.5)*select(6.2831853,.56,aji);
+        let angle = (random.z-.5)*select(6.2831853,.56,finish==1u);
         let rotation = mat2x2f(vec2f(cos(angle),sin(angle)),vec2f(-sin(angle),cos(angle)));
         let origin = vec2f(f32(site.x)+.5*f32(site.y),.86602540378*f32(site.y));
         // The largest offset is 0.28 + 0.125 of the span, inside even
         // the half-texel filter at mip 5. Shared sites agree across edges.
         let uv = .5+.28*(rotation*(plane-origin))+.25*(random.xy-.5);
-        let t = continuum_pullback(continuum_sample_trilinear(0u,uv,lod,gain),rotation);
+        var observation = continuum_sample_trilinear(0u,uv,lod,gain);
+        if resolve>0. {
+            // Below the bake pitch, re-evaluate the precise source location
+            // with the existing grain so the cleavage stays on its crystal.
+            let donor = (uv-.5)*span+study_fine_origin();
+            observation = continuum_mix(observation,study_linear(granite_intact_texel(donor,width,finish)),resolve);
+        }
+        let t = continuum_pullback(observation,rotation);
         intact.pigment_phase += blend[i]*t.pigment_phase;
         intact.slope_height_r4 += blend[i]*t.slope_height_r4;
         intact.second_mask += blend[i]*t.second_mask;

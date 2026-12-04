@@ -8,7 +8,7 @@ pub fn continuum_granite_inputs(seed: u, mafic_ratio: f) -> ContinuumState {
 # The fine inset spans 46.08 mm, the single ledge exposure 768 mm. Both store the
 # original study in metric chart coordinates and invalidate on finish changes.
 pub fn continuum_granite_finish_inputs(seed: u, mafic_ratio: f, finish: f) -> ContinuumState {
-  continuum_inputs([mafic_ratio,finish,0,0],seed,7,0.27,[0.00018,0.003])
+  continuum_inputs([mafic_ratio,finish,0,0],seed,8,0.27,[0.00018,0.003])
 }
 
 # context joint_density ranges from sparse 0 to dense 1 (default 0.50). weathering goes from fresh 0 to exposed 1 (default 0.55). These live exposed-face edits leave the donor snapshot intact.
