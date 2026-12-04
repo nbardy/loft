@@ -21,3 +21,11 @@ pub fn capture_landing(home: v2, point: v2, cmp: v2, velocity: v2, lateral: v2,
   let correction = planned - home
   home + correction * min(0.25, 0.045 / max(length(correction), 1e-6))
 }
+
+# Requested CMP for a moving reference. With a feasible support point,
+# xi error decays at 1/recovery seconds. Project the result onto actual soles
+# before passing it to dcm_state_step. The caller owns COM and velocity.
+pub fn tracking_cmp(point: v2, reference: v2, velocity: v2, tau: s, recovery: s) -> v2 {
+  let desired_point = reference + tau * velocity
+  point - tau * velocity + (tau / max(0.001s,recovery)) * (point-desired_point)
+}

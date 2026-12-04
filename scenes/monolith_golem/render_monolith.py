@@ -29,15 +29,15 @@ VIEWS = [
 
 
 @contextmanager
-def studio(binary, output, wait_minutes):
+def studio(binary, output, wait_minutes, *, scene=SCENE / "main.loft", gpu=("--gpu",)):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     if shutil.which("agent-build") is None:
         raise RuntimeError("agent-build is required to serialize native GPU work")
     command = [
-        "agent-build", "--gpu", "--max-wait", str(wait_minutes), "--",
-        binary, "serve", SCENE / "main.loft",
+        "agent-build", *gpu, "--max-wait", str(wait_minutes), "--",
+        binary, "serve", scene,
         "--port", str(port), "--size", "512x512", "--out-dir", output, "--idle-timeout", "60",
     ]
 
@@ -57,19 +57,23 @@ def studio(binary, output, wait_minutes):
         return result
 
     with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, text=True) as proc:
+        ready = None
         try:
             for line in proc.stdout:
                 print(line.rstrip(), flush=True)
                 if line.startswith("{") and json.loads(line).get("ready"):
+                    ready = json.loads(line)
                     break
             else:
                 raise RuntimeError(f"loft-tools exited before startup ({proc.wait()})")
+            post.ready = ready
             yield post
         finally:
             if proc.poll() is None:
                 try:
-                    post("quit")
-                    proc.wait(timeout=10)
+                    if ready:
+                        post("quit")
+                        proc.wait(timeout=10)
                 finally:
                     if proc.poll() is None:
                         proc.terminate()
