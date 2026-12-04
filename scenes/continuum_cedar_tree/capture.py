@@ -57,6 +57,7 @@ PROBE = {
 def capture(work, shots):
     work.mkdir(parents=True, exist_ok=True)
     metadata = {
+        "adapter": "Apple M4 / Metal" if sys.platform == "darwin" else sys.platform,
         "allocation_pct": int(os.environ["AGENT_BUILD_GPU_PCT"]),
         "contention": subprocess.check_output(["agent-build", "--status"], text=True),
         "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=HERE, text=True).strip(),
@@ -80,10 +81,12 @@ def compose(work, photo):
         with Image.open(work / (name + ".png")) as image:
             return image.convert("RGB")
 
-    ref = ImageOps.exif_transpose(Image.open(photo))
-    # The legacy source lacks an upright display orientation. Use the same
-    # unresampled bark rectangle as the Wave 1.5 critique and turn it upright.
-    ref = ref.crop(REF_CROP).transpose(Image.Transpose.ROTATE_270)
+    # The Wave 1.5 rectangle is in JPEG pixel coordinates. Crop first,
+    # then apply the photograph's EXIF orientation exactly once.
+    with Image.open(photo) as source:
+        orientation = source.getexif().get(274, 1)
+        ref = ImageOps.exif_transpose(source.crop(REF_CROP)).convert("RGB")
+    ref.save(work / "reference-crop.png")
     sheet = Sheet(1858, 2400, "Western red cedar",
                   "Lower bole, buttress roots and sawn timber · Multi-bounce HDR")
     sheet.row([read("hero"), read("hero-rake")],
@@ -120,7 +123,7 @@ def compose(work, photo):
         "seed": SEED,
         "reference": {"name": "Wright Park Arboretum Western red cedar (Thuja plicata)",
                       "path": str(photo), "sha256": sha256(photo.read_bytes()).hexdigest(),
-                      "native_crop": list(REF_CROP), "rotation_degrees_clockwise": 90},
+                      "native_crop": list(REF_CROP), "exif_orientation": orientation},
         "capture": json.loads((work / "capture.json").read_text()),
         "hdr": {"audit_masks": checks, "pixels": sum(a["pixels"] for a in checks.values()),
                 "nonfinite_hdr_pixels": sum(a["nonfinite_hdr_pixels"] for a in checks.values())},
