@@ -131,6 +131,7 @@ def capture_group(work, group):
         source_hashes={name: sha256((ROOT / name).read_bytes()).hexdigest() for name in SOURCES},
         scene=str(scene.relative_to(ROOT)),
         bank_bytes=bank["capacity"] * bank["stride_bytes"],
+        backend=os.environ.get("WGPU_BACKEND"),
         gpu_allocation_percent=int(os.environ["AGENT_BUILD_GPU_PCT"]),
         shared_gate_status=subprocess.check_output(["agent-build", "--status"], text=True),
         frames={},
@@ -174,24 +175,37 @@ def spectral_metrics(picture, width_m):
     window = np.hanning(h)[:, None] * np.hanning(w)
     data = (luma - np.average(luma, weights=window)) * window
     power = abs(np.fft.rfft2(data)) ** 2
+    # Four orthogonal sine tapers distinguish a coherent line from the
+    # expected extremes of a single noisy periodogram. Score meso power
+    # separately with the standard interior Hann window.
+    taps_y = np.pi * np.arange(1, h + 1) / (h + 1)
+    taps_x = np.pi * np.arange(1, w + 1) / (w + 1)
+    stable_power = np.zeros_like(power)
+    for yy, xx in ((1, 1), (1, 2), (2, 1), (2, 2)):
+        taper = np.sin(yy * taps_y[:, None]) * np.sin(xx * taps_x)
+        centered = luma - np.average(luma, weights=taper ** 2)
+        stable_power += abs(np.fft.rfft2(centered * taper)) ** 2
     x, y = np.meshgrid(np.fft.rfftfreq(w, pitch), np.fft.fftfreq(h, pitch))
     radius = np.hypot(x, y)
     band = (radius >= 1 / .250) & (radius <= 1 / .030)
     neighborhood = radius < 1.22 / .030 + 2 / (w * pitch)
-    near_r, near_x, near_y, near_power = (v[neighborhood] for v in (radius, x, y, power))
+    near_r, near_x, near_y, near_power = (v[neighborhood] for v in (radius, x, y, stable_power))
     # Compare a peak with the neighboring bins at comparable wavelengths.
-    # A small physical pitch can leave only a few resolvable independent
-    # bins in the narrow angular sector used for this directional material.
+    # Compare along the local direction when enough independent bins fit.
     peaks = []
     for row, col in zip(*np.nonzero(band), strict=True):
         r = radius[row, col]
-        is_neighbor = ((abs(near_r - r) <= max(.22 * r, 2 / (w * pitch)))
-                       & (np.hypot(near_x - x[row, col], near_y - y[row, col]) > 2 / (w * pitch))
-                       & (np.hypot(near_x + x[row, col], near_y + y[row, col]) > 2 / (w * pitch))
-                       & (near_x != 0))
+        skirt = 2 / (w * pitch)
+        is_neighbor = ((abs(near_r - r) <= max(.22 * r, skirt))
+                       & (np.hypot(near_x - x[row, col], near_y - y[row, col]) > skirt)
+                       & (np.hypot(near_x + x[row, col], near_y + y[row, col]) > skirt)
+                       & (near_r != 0))
+        same_band = is_neighbor & (abs(near_x*x[row, col] + near_y*y[row, col]) >= .88*r*near_r)
+        if np.count_nonzero(same_band) >= 8:
+            is_neighbor = same_band
         background = np.median(near_power[is_neighbor])
         if background > 0:
-            peaks.append((float(power[row, col] / background), float(r)))
+            peaks.append((float(stable_power[row, col] / background), float(r)))
     peak_ratio, peak_frequency = max(peaks)
     mirror = np.full_like(power, 2)
     mirror[:, 0] = 1
@@ -210,7 +224,6 @@ def spectral_metrics(picture, width_m):
                           for axis, (a, b) in overlaps.items()}
     return dict(mm_per_pixel=pitch * 1000, crop_px=[margin, margin, picture.width-margin, picture.height-margin],
                 meso_energy_fraction=float(np.sum((power * mirror)[band]) / np.sum(power * mirror)),
-                strongest_peak_amplitude_over_neighbor_median=peak_ratio ** .5,
                 strongest_peak_power_over_neighbor_median=peak_ratio,
                 strongest_peak_wavelength_mm=1000 / peak_frequency,
                 nominal_lag_correlations=lags)
@@ -316,6 +329,7 @@ def compose(work, baseline, reference, out):
             "beauty": spectral_metrics(read("scales", f"scale-{mm}"), mm / 1000),
             "albedo": spectral_metrics(read("scales", f"slab-albedo-{mm}"), mm / 1000),
         } for mm in (480, 1800)},
+        spectrum_method="Hann-windowed meso energy; four-sine-taper recurrence peaks, 30–250 mm",
         seam_error_upper_bound=closure,
         seam_error_threshold=REQUIRED_SEAM_ERROR,
         audited_hdr_pixels=sum(f["audited_pixels"] for f in audit_frames),
