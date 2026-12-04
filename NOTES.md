@@ -21,3 +21,9 @@ The public module and consumer both passed the prebuilt checker. The 44.1 kHz op
 The one-sample file now produces one all-zero row on both clocks and reports 0.000125 s. The opposite-polarity stereo bass and 1.2 kHz mono tone probes separated their intended lanes. The 1.2 kHz fixture gave 1.000 roar and 0.002 rumble at tick 40. Both Python entry points pass the repository Ruff configuration.
 
 For integration, import `sample_audio` from `stdlib::audio::signal`. Call `sample_audio(192,24)` for this shot (or `sample_audio(768,96)` on the simulation clock), then upload `.rates["24"]` (or `.rates["96"]`) from the JSON to `POST /table`. The published one-row table is `CurrentAudio`. Its four f32 lanes are seam reach, roar peak, impact shock, and padding. The minimal consumer is `scenes/audio_signal/main.loft`.
+
+## 2026-12-04 09:48 UTC · leave crest margin for the dry stem and AAC
+
+The first render put 84.80% of sustained roar energy in the target band, +10.94 dB over rumble. Chest energy around the bongo pitch fell to 0.95%, 0.51% and 0.25% in the three receiving windows. The three master peaks arrived 25.58, 21.96 and 22.98 ms after emission. GPU calibration matched all 21 sRGB channel readings exactly, including silence at frame 192. Core Audio playback of the delivered sources and AAC decode was initiated. The host chat audio interface cannot hear the playback device.
+
+The room and active-performance checks passed. Whole-file crest narrowly failed on dry (16.15 dB) and AAC (16.04 dB). Preserve the first mix in attempts/e63d0f43. Reduce the existing linked lookahead target from 4.75 to 3.9 times source RMS for v3. That should trim another fraction of a dB off the largest peaks as the shot RMS falls, keeping the whole-file crest below 16 dB and all chest arrivals inside their picture frames. A constant volume change leaves crest unchanged. Keep the same physical sources and the same QA thresholds.

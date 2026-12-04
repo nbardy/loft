@@ -172,7 +172,8 @@ def main():
     parser.add_argument("--picture", type=Path, required=True)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    master, dry, ir, qa = room.render(stone, roar, inhale)
+    # The short mineral fronts need an extra crest margin after AAC reconstruction.
+    master, dry, ir, qa = room.render(stone, roar, inhale, peak_ratio=3.9)
     del qa["chest_neck_hz"]
     for event in qa["events"]:
         event["mineral_modes_hz"] = event.pop("plate_modes_hz")

@@ -308,7 +308,7 @@ def add_at(track, start, x):
         track[start : start + count] += x[:count]
 
 
-def render(contact_source=contact_sound, mouth_source=voice, inhale_source=None):
+def render(contact_source=contact_sound, mouth_source=voice, inhale_source=None, peak_ratio=4.75):
     rng = np.random.default_rng(SEED)
     rows = radiators()
     stems = {}
@@ -399,7 +399,7 @@ def render(contact_source=contact_sound, mouth_source=voice, inhale_source=None)
     relative = np.maximum(abs(dry) / rms(dry), abs(master) / rms(master))
     peak = relative.reshape(-1, 2 * block).max(axis=1)
     adjacent = np.maximum.reduce([peak, np.r_[peak[0], peak[:-1]], np.r_[peak[1:], peak[-1]]])
-    fader = np.minimum(1, (4.75 / np.maximum(adjacent, 1e-12)) ** 0.97)
+    fader = np.minimum(1, (peak_ratio / np.maximum(adjacent, 1e-12)) ** 0.97)
     ride = np.interp(np.arange(N), (np.arange(len(fader)) + 0.5) * block, fader)[:, None]
     for event in events:
         # Hold the fader across the direct contact and the first wall returns. Releasing
