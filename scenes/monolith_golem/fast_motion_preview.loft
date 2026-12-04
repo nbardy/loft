@@ -1,8 +1,5 @@
 use self::main::{block_combine, block_support, dais_field, ember_center, eye_emission, eye_field, head_sculpt, hdr_audit, slab_layout}
 use stdlib::motion::solve::{limb_bind,soft_2bone_step}
-use stdlib::motion::dcm::{dcm_state_step}
-use stdlib::motion::dcm_walker::{capture_landing,tracking_cmp}
-use stdlib::motion::gait::{support_hull,hold}
 use stdlib::motion::legs::{goal}
 use stdlib::motion::springs::{impact_spring,swing_arc}
 use stdlib::motion::lie::{q_rot, q_conj, q_mul, q_slerp}
@@ -11,6 +8,15 @@ use stdlib::materials::bsdf::{ggx_dv}
 use stdlib::sky::environment::{sky_dome}
 
 param view_yaw: f = 0.0 in -1.58..1.58
+# Camera placements are supplied by the director score at delivery time, in world metres.
+param track_x: f = 0.0 in -12.0..12.0
+param track_z: f = 0.0 in -12.0..12.0
+param track_y: f = 1.49 in 0.0..5.0
+param dolly: f = 8.4 in 2.0..12.0
+param crane: f = 1.38 in 0.15..5.0
+param rumble_signal: f = 0.0 in 0.0..1.0
+param roar_peak_signal: f = 0.0 in 0.0..1.0
+fn lava_bands() -> v2 = [rumble_signal,roar_peak_signal]
 param clay: f = 0.0 in 0.0..1.0
 
 param joint_readback: f = 0.0 in 0.0..1.0
@@ -46,8 +52,8 @@ fn preview_ember(p: v3@World, gain: f) -> rgb = eye_emission(p) * gain * (1.0-cl
 
 kind PreviewDais @World () {
   # Keep the shadow frustum fixed across the widest reach, including raised palms.
-  bound(high) = if high { [5.60,4.45,4.50]@World } else { [-5.60,-0.45,-4.50]@World }
-  trace(q) = dais_field([q.x/2.45,q.y,q.z/2.75]@World,v3(q.x/2.45,q.y,q.z/2.75)@World)
+  bound(high) = if high { [6.25,4.45,6.25]@World } else { [-6.25,-0.45,-6.25]@World }
+  trace(q) = dais_field([q.x/2.75,q.y,q.z/4.20]@World,v3(q.x/2.75,q.y,q.z/4.20)@World)
   material(q,n) = stone(0.18,0.80)
 }
 
@@ -57,8 +63,8 @@ fn preview_sky(rd: rgb, sun: rgb) -> rgb {
 }
 
 camera Main {
-  eye: [8.4 * sin(view_yaw), 1.38, 8.4 * cos(view_yaw)]@World,
-  at: [0.12,1.49,-0.14]@World,
+  eye: [track_x + dolly * sin(view_yaw), crane, track_z + dolly * cos(view_yaw)]@World,
+  at: [track_x,track_y,track_z]@World,
   fov: 32deg
 }
 
@@ -72,8 +78,7 @@ schedule Main {
   table(MotionKeys,row: MotionWord,capacity: 24608)
   pass bake_motion reads [FrameUniform] writes [MotionKeys] {
     dispatch("performance.wgsl","bake",1,solve: "../../stdlib/motion/solve.wgsl",rig: "motion_rig.wgsl",mul: q_mul,rotate: q_rot,
-      bind: limb_bind,ik: soft_2bone_step,advance: dcm_state_step,
-      track: tracking_cmp,home: goal,landing: capture_landing,hull: support_hull,hold: hold,
+      bind: limb_bind,ik: soft_2bone_step,home: goal,
       spring: impact_spring,arc: swing_arc,slerp: q_slerp)
   }
   table(ActingParts, row: ActingPart, capacity: 68)
@@ -89,7 +94,7 @@ schedule Main {
     draw("acting_proxy.wgsl","vs_proxy","fs_shadow",vertices: 396,cull: none,blend: opaque,
       storage: "acting_storage.wgsl", shadow_pcf: "",
       combine: block_combine, head: head_sculpt, eye: eye_field, head_center: head_center,
-      rotate: q_rot, conjugate: q_conj, light: preview_light, ember: preview_ember,
+      rotate: q_rot, conjugate: q_conj, light: preview_light, ember: preview_ember, bands: lava_bands,
       aov_mode: 0, shadow_fn: "1.0")
   }
   tile_classify(Vis64, tile: 8)
@@ -98,7 +103,7 @@ schedule Main {
     draw("acting_proxy.wgsl","vs_proxy","fs_surface",vertices: 408,cull: none,blend: opaque,
       storage: "acting_storage.wgsl", shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",
       combine: block_combine, head: head_sculpt, eye: eye_field, head_center: head_center,
-      rotate: q_rot, conjugate: q_conj, light: preview_light, ember: preview_ember,
+      rotate: q_rot, conjugate: q_conj, light: preview_light, ember: preview_ember, bands: lava_bands,
       aov_mode: if aov == normal { 1 } else { 0 },
       shadow_fn: "vol_shadow_map_pcf(p,n,sun,0.012,in.clip.xy,1.9)")
   }
