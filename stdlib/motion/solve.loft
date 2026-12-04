@@ -63,6 +63,81 @@ pub fn solve_2bone_ik[S](root: p3@S, end: p3@S, l1: m, l2: m, pole: d3@S) -> p3@
   root + along * span + side * sqrt(max(0.0, l1 * l1 - span * span))
 }
 
+# Smooth C1 reach clamping that keeps a two-bone limb strictly away from both
+# the straight-lock (l1 + l2) and collapsed (|l1 - l2|) singularities. Targets
+# inside the comfortable interior pass through unchanged (zero planted drift),
+# while targets approaching extension asymptotically cap below (l1 + l2).
+pub fn soft_clamp_reach(d: m, l1: m, l2: m, soft: f) -> m {
+  let max_reach = max(1e-4m, l1 + l2)
+  let min_raw = abs(l1 - l2)
+  let margin = clamp(soft, 0.01, 0.25) * max_reach
+  let eps_hi = max(0.012 * max_reach, 0.18 * margin)
+  let hi_limit = max_reach - eps_hi
+  let hi_start = max(min_raw + 0.02 * max_reach, hi_limit - margin)
+  let hi_cap = max(1e-4m, hi_limit - hi_start)
+  let hi_d = if d > hi_start {
+    let u = d - hi_start
+    hi_start + hi_cap * (u / (u + hi_cap))
+  } else { d }
+  let lo_limit = min_raw + eps_hi
+  let lo_start = min(hi_start, lo_limit + 0.5 * margin)
+  let lo_cap = max(1e-4m, lo_start - lo_limit)
+  if hi_d < lo_start {
+    let u = lo_start - hi_d
+    lo_start - lo_cap * (u / (u + lo_cap))
+  } else { hi_d }
+}
+
+# Soft-clamped endpoint along the chord from root to tgt.
+pub fn ik_soft_end[S](root: p3@S, tgt: p3@S, l1: m, l2: m, pole: d3@S, soft: f) -> p3@S {
+  let delta = tgt - root
+  let n = length(delta)
+  let axis = if n > 1e-6 { delta / n } else { pole * 1.0 }
+  root + axis * soft_clamp_reach(n, l1, l2, soft)
+}
+
+# Soft-clamped two-bone IK with geodesic parallel-transport pole regularization.
+# `pole` is the desired bend direction at the limb's nominal `rest_dir` chord.
+# Parallel-transporting `pole` from `rest_dir` to the live chord keeps the bend
+# plane unit-length and C-infinity smooth even if the chord crosses +/-pole,
+# placing the sole topological pole at -rest_dir (outside the anatomical workspace).
+pub fn solve_2bone_ik_soft[S](root: p3@S, tgt: p3@S, l1: m, l2: m,
+                              pole: d3@S, rest_dir: d3@S, soft: f) -> p3@S {
+  let delta = tgt - root
+  let raw_d = length(delta)
+  let d = soft_clamp_reach(raw_d, l1, l2, soft)
+  let rest_v = rest_dir * 1.0
+  let along = if raw_d > 1e-6 { delta / raw_d } else { rest_v }
+  let p_orth = pole * 1.0 - rest_v * dot(pole, rest_v)
+  let p_len = length(p_orth)
+  let xyz = rest_v.xyz
+  let seed = if abs(xyz.x) < abs(xyz.y) { [1.0, 0.0, 0.0]@S } else { [0.0, 1.0, 0.0]@S }
+  let p0 = if p_len > 1e-5 { p_orth / p_len } else { dir(cross(rest_v, seed - [0.0, 0.0, 0.0]@S)) * 1.0 }
+  let denom = 1.0 + dot(along, rest_v)
+  let transported = if denom > 1e-3 {
+    p0 - (rest_v + along) * (dot(p0, along) / denom)
+  } else {
+    p0
+  }
+  let side_raw = transported - along * dot(transported, along)
+  let side_len = length(side_raw)
+  let side = if side_len > 1e-6 { side_raw / side_len } else { p0 }
+  let span = (d * d + l1 * l1 - l2 * l2) / (2.0 * d)
+  root + along * span + side * sqrt(max(0.0, l1 * l1 - span * span))
+}
+
+# Flexion angle (radians, 0 = straight, pi = folded) at a two-bone hinge.
+pub fn ik_hinge_angle[S](root: p3@S, mid: p3@S, end: p3@S) -> rad {
+  let u = mid - root
+  let v = end - mid
+  let lu = length(u)
+  let lv = length(v)
+  if lu <= 1e-6 || lv <= 1e-6 { return 0.0rad }
+  let a = u / lu
+  let b = v / lv
+  atan2(length(cross(a, b)), dot(a, b))
+}
+
 # Constant-length S in the plane spanned by the chord and bend direction.
 # Six equal links have signed transverse steps [+1, 0, -1, -1, 0, +1].
 # The caller supplies a perpendicular unit bend and checks len/3 <= chord <= len.
