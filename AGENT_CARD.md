@@ -1,6 +1,6 @@
 # Writing Loft v1.0
 
-Read [the one-shot hero recipe](docs/LOFT_QUICKSTART.md) first, then [the stdlib index](stdlib/INDEX.md) for module paths and exports. From the checkout, run `target/lab/loft context --section geometry` for public signatures. Other sections include `sculpt`, `pbr`, `engines`, `motion`, `core`, `styles`, `passes` and `cull`.
+Read [the one-shot hero recipe](docs/LOFT_QUICKSTART.md) first, [Meta-Engine Philosophy & Anti-Patterns](design_docs/meta_engine.md) before touching architecture, and [the stdlib index](stdlib/INDEX.md) for module paths and exports. From the checkout, run `target/lab/loft context --section geometry` for public signatures. Other sections include `sculpt`, `pbr`, `engines`, `motion`, `core`, `styles`, `passes` and `cull`.
 
 ## Build the scene
 
@@ -10,8 +10,10 @@ Read [the one-shot hero recipe](docs/LOFT_QUICKSTART.md) first, then [the stdlib
 
 | Need | Where to start under `stdlib/` |
 | --- | --- |
-| Rock, bark, fabric, metal | Start with `materials/pbr_pack` for mipmapped PBR, Toksvig roughness and Heitz–Neyret untiling. Use `tools/fetch_cc0_packs.py` and `tools/import_{pbr_pack,mtlx,blend,shader,shadergraph,fal_patina}.py` for CC0, image maps, MaterialX, Blender, GLSL/SPIR-V/Shadertoy, Unity ShaderGraph and fal.ai. |
-| Procedural stone, cedar, volcanic glass | Start with the [six-line material studio and seven specimens](docs/TEXTURE_CRAFT_GUIDE.md#photograph-a-material-in-six-lines). Bake the same evaluator for 3D with `textures/micro_atlas_baker`. |
+| **Multi-scale hero materials (0.2 mm → 20 m, pure code)** | Start with **`materials/continuum.{loft,wgsl}`** (`2×256²` linear-moment pyramid, 3.33 MiB, `0 LOC` in `crates/`), [design_docs/continuum_materials.md](design_docs/continuum_materials.md), and skill [continuum-pbr-craft](.agents/skills/continuum-pbr-craft/SKILL.md). Wrap existing winning shaders (`bark_wood_study.wgsl`, `granite_study.wgsl`, `woven_cloth.wgsl`) rather than rewriting from scratch. |
+| **Material & character look-dev studies** | Follow [docs/STUDIES.md](docs/STUDIES.md) for standardized multi-bounce HDR shader-ball/slab studies, anchored zooms, PBR AOVs, Sets of Golems, and pairwise branching/reflection. |
+| Imported CC0 / static PBR packs | `materials/pbr_pack` for mipmapped PBR, Toksvig roughness and Heitz–Neyret untiling. Use `tools/fetch_cc0_packs.py` and `tools/import_{pbr_pack,mtlx,blend,shader,shadergraph,fal_patina}.py` for CC0, image maps, MaterialX, Blender, GLSL/SPIR-V/Shadertoy, Unity ShaderGraph and fal.ai. |
+| Procedural stone, cedar, volcanic glass (legacy/wrapping base) | [six-line material studio and seven specimens](docs/TEXTURE_CRAFT_GUIDE.md#photograph-a-material-in-six-lines) (`textures/{granite_study,bark_wood_study}.wgsl`); promote into `materials/continuum` for multi-scale 3D heroes. |
 | Sculpted mass | `field/field.loft` bakes a live 128³ `VolField` in the studio. Shade tricubic normals, curvature, cavity and thickness with `vol_draw_custom_v2`. |
 | Curves, fabric, hair | Upload Bézier `MeshSweeps` and two-sided `MeshSheets` from `mesh/mesh.loft`, or Bishop-frame `VolHairLocks` from `field/field.loft`. Shade with extended `openpbr` and `materials/{hair_marschner,glint_ggx,woven_cloth}`. |
 | Bounce and local emitters | `lighting/gtao_gi.loft` applies 3×3 bilateral GTAO and bent-normal GI. `lighting/local_lights.loft` adds shadowed point lanterns, capsule lightbars and spots via `SceneLights`. |
