@@ -57,6 +57,7 @@ def studio(binary, output, wait_minutes, *, scene=SCENE / "main.loft", gpu=("--g
         return result
 
     with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, text=True) as proc:
+        ready = None
         try:
             for line in proc.stdout:
                 print(line.rstrip(), flush=True)
@@ -70,8 +71,9 @@ def studio(binary, output, wait_minutes, *, scene=SCENE / "main.loft", gpu=("--g
         finally:
             if proc.poll() is None:
                 try:
-                    post("quit")
-                    proc.wait(timeout=10)
+                    if ready:
+                        post("quit")
+                        proc.wait(timeout=10)
                 finally:
                     if proc.poll() is None:
                         proc.terminate()

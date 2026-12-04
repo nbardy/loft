@@ -9,6 +9,7 @@ from hashlib import sha256
 import json
 from math import ceil
 from pathlib import Path
+from time import sleep
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -38,18 +39,23 @@ DETAILS = (
     (99, 1.57, "Roar · profile"),
     (189, -0.65, "Stance · three-quarter"),
 )
-SHARED_GPU = ("--gpu-util", "50", "--cpu-cores", "3")
 SCENE_PATH = SCENE / "fast_motion_preview.loft"
 
 
-def capture(post, n, name, *, audit=0, clay=0, yaw=0.0):
+def capture(post, n, name, *, gpu_share, audit=0, clay=0, yaw=0.0):
     request = {
         "t": n / FPS, "size": f"{SIZE[0]}x{SIZE[1]}", "out": name,
         "live": {"audit_hdr": audit, "clay": clay},
     }
     if yaw:
         request["set"] = {"view_yaw": yaw}
-    return post("render", request)
+    result = post("render", request)
+    if gpu_share < 50:
+        # Pace the request stream when other jobs already reserve most of the device.
+        elapsed = result["elapsed_ms"]
+        gpu_ms = result["metrics"].get("gpu_ms")
+        sleep(max(0, (100 * (gpu_ms if gpu_ms is not None else elapsed) / gpu_share - elapsed) / 1000))
+    return result
 
 
 def reframe(source, n):
@@ -88,12 +94,12 @@ def sheet(path, panels, title, cols):
     save_webp(plate, path)
 
 
-def review(output, temporary):
-    with studio(ROOT / "target/lab/loft-tools", temporary, 10, scene=SCENE_PATH, gpu=SHARED_GPU) as post:
+def review(output, temporary, gpu_share):
+    with studio(ROOT / "target/lab/loft-tools", temporary, 10, scene=SCENE_PATH, gpu=("--gpu-util", str(gpu_share), "--cpu-cores", "2")) as post:
         for n, _ in STORY:
-            capture(post, n, f"c{n:03d}.png", clay=1)
+            capture(post, n, f"c{n:03d}.png", gpu_share=gpu_share, clay=1)
         for i, (n, yaw, _) in enumerate(DETAILS):
-            capture(post, n, f"d{i}.png", clay=1, yaw=yaw)
+            capture(post, n, f"d{i}.png", gpu_share=gpu_share, clay=1, yaw=yaw)
     sheet(output / "acting_clay_12f.webp", [
         (n, label, reframe(image(temporary / f"c{n:03d}.png"), n)) for n, label in STORY
     ], "Monolith golem  /  motion in clay", 4)
@@ -107,15 +113,15 @@ def percentile95(values):
     return ordered[ceil(len(ordered) * 0.95) - 1] if ordered else None
 
 
-def final(output, temporary):
+def final(output, temporary, gpu_share):
     metrics = []
     bad_pixels = 0
-    with studio(ROOT / "target/lab/loft-tools", temporary, 10, scene=SCENE_PATH, gpu=SHARED_GPU) as post:
+    with studio(ROOT / "target/lab/loft-tools", temporary, 10, scene=SCENE_PATH, gpu=("--gpu-util", str(gpu_share), "--cpu-cores", "2")) as post:
         for n in range(FRAMES):
-            result = capture(post, n, f"f{n:03d}.png")
+            result = capture(post, n, f"f{n:03d}.png", gpu_share=gpu_share)
             stats = result["metrics"]
             metrics.append({"frame": n, "elapsed_ms": result["elapsed_ms"], **stats})
-            capture(post, n, "audit.png", audit=1)
+            capture(post, n, "audit.png", gpu_share=gpu_share, audit=1)
             # The pre-film audit is all black unless the shader writes magenta.
             bad_pixels += SIZE[0] * SIZE[1] - image(temporary / "audit.png").histogram()[0]
             if n % FPS == 0:
@@ -161,7 +167,7 @@ def final(output, temporary):
         "scene": str(SCENE_PATH.relative_to(ROOT)),
         "schedule": "fast_motion_preview",
         "adapter": f"{adapter} (Metal)",
-        "gpu_contention": "cooperative 50% allocation; not an exclusive benchmark",
+        "gpu_contention": f"cooperative {gpu_share}% allocation; not an exclusive benchmark",
         "render_size": list(SIZE),
         "clip": {k: probe[k] for k in ("codec_name", "r_frame_rate", "nb_read_frames", "duration", "width", "height")},
         "startup_ms": startup,
@@ -181,11 +187,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--review", action="store_true", help="Render the clay motion and multi-view sheets")
+    parser.add_argument("--gpu-util", type=int, choices=range(1, 101), default=50, metavar="PERCENT")
     args = parser.parse_args()
     output = args.archive.resolve() / "renders"
     output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="monolith-acting-") as staging:
-        (review if args.review else final)(output, Path(staging))
+        (review if args.review else final)(output, Path(staging), args.gpu_util)
 
 
 if __name__ == "__main__":
