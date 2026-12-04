@@ -17,3 +17,7 @@ The inherited reference has a deep silver-edged chip across the left shoulder an
 ## 2026-12-04 18:05 KST · Charcoal host and chilled glass margin
 
 First Film Studio exposure, 640 × 400. The sphere and bevel clearly interrupt the silhouette; softbox reflections sit inside both cuts. Interlocking grains are legible, but the host reads pale beige and the glass above the block's fissure ends in a hard, flat patch. Keep the first PNG in preview/specimens.png. Lowering exposure would also dim the reflection and grey ground. Instead lower the quarry matrix reflectance to about half its first value, keep a cooler quartz population, and curl the last few millimetres of the glass margin into the incident light. The white card in the bed should survive and the host should move toward charcoal. The geometry itself stays on the B+H field.
+
+## 2026-12-04 18:38 KST · Film Studio result
+
+The cooled quarry matrix separates the broad black glass from the darker chipped face of the block. The thin surviving mineral layer cuts through the smooth reflection, and the overhanging glass tongues visibly connect to the open bed. One upper glass bank remains very smooth and its transition catches a hard studio-card edge. The positive depth field reaches 20.37 mm at specimen scale. The undamaged solid minus the carved outline integrates to 969.45 sphere and 1641.61 block pixel-equivalents at 1120 × 700. The pre-film HDR audit found 0 invalid pixels out of 784,000.
