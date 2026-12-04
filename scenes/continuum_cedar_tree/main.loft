@@ -22,9 +22,33 @@ fn cedar_view() -> v4 { [view,rig,channel,samples] }
 fn cedar_controls() -> v3 { [carve,audit_hdr,seed] }
 fn cedar_film() -> v4 { [tile_x,tile_y,image_w,image_h] }
 
+struct CedarCutRow { heights: v4 }
+struct CedarCutState { seed: u, dirty: u }
+
 schedule Main {
+  table(CedarCuts,row: CedarCutRow,capacity: 1048576)
+  table(CedarCutStamp,row: CedarCutState,capacity: 1)
+  pass cut_classify reads [FrameUniform] writes [CedarCutStamp] {
+    dispatch("cut_seed.wgsl","classify",1,controls: cedar_controls,chart: "cut_chart.wgsl")
+  }
+  pass cut_atlas_0 reads [FrameUniform,CedarCutStamp] writes [CedarCuts] {
+    dispatch("cut_bake.wgsl","deposit",v3(128,32,1),band: 0,chart: "cut_chart.wgsl",
+      pattern: "cut_pattern.wgsl",noise: "../../stdlib/noise/value3.wgsl")
+  }
+  pass cut_atlas_1 reads [FrameUniform,CedarCutStamp] writes [CedarCuts] {
+    dispatch("cut_bake.wgsl","deposit",v3(128,32,1),band: 1,chart: "cut_chart.wgsl",
+      pattern: "cut_pattern.wgsl",noise: "../../stdlib/noise/value3.wgsl")
+  }
+  pass cut_atlas_2 reads [FrameUniform,CedarCutStamp] writes [CedarCuts] {
+    dispatch("cut_bake.wgsl","deposit",v3(128,32,1),band: 2,chart: "cut_chart.wgsl",
+      pattern: "cut_pattern.wgsl",noise: "../../stdlib/noise/value3.wgsl")
+  }
+  pass cut_atlas_3 reads [FrameUniform,CedarCutStamp] writes [CedarCuts] {
+    dispatch("cut_bake.wgsl","deposit",v3(128,32,1),band: 3,chart: "cut_chart.wgsl",
+      pattern: "cut_pattern.wgsl",noise: "../../stdlib/noise/value3.wgsl")
+  }
   continuum_bark(cedar_inputs)
-  pass multi_bounce_hdr reads [FrameUniform,ContinuumBank,ContinuumStatus] writes [Swapchain] {
+  pass multi_bounce_hdr reads [FrameUniform,ContinuumBank,ContinuumStatus,CedarCuts] writes [Swapchain] {
     draw("studio.wgsl","screen","photograph",vertices: 3,cull: none,
       core: "../../stdlib/materials/continuum.wgsl",bank: "../continuum_granite_bark_sheet/bank.wgsl",
       lattice_src: "../../stdlib/noise/value3.wgsl",grad: "../../stdlib/noise/grad_deriv.wgsl",
@@ -33,7 +57,7 @@ schedule Main {
       pbr: "../../stdlib/materials/openpbr.wgsl",surface: "../../stdlib/materials/micro_surface.wgsl",
       observation_type: "../../stdlib/textures/study_observation.wgsl",
       study: "../../stdlib/textures/bark_wood_study.wgsl",observation: "../../stdlib/materials/bark_observation.wgsl",
-      bark: "../../stdlib/materials/continuum_bark.wgsl",sculpt: "sculpt.wgsl",finish: "finish.wgsl",
+      bark: "../../stdlib/materials/continuum_bark.wgsl",chart: "cut_chart.wgsl",sculpt: "sculpt.wgsl",finish: "finish.wgsl",
       softboxes: "../continuum_obsidian_sheet/softboxes.wgsl",bsdf: "../monolith_golem/bsdf.wgsl",
       view: cedar_view,controls: cedar_controls,film: cedar_film)
   }

@@ -53,3 +53,11 @@
 **Hypothesis / direction.** Split the identical full-image ray grid into tiles with a maximum edge of 112 px. Hold pixel footprint, film coordinates, random seed and audit mask fixed by passing the parent image size and integer origin. At 510 × 568 this caps individual tiles at 4.4% of full-frame pixel work and should stay well inside the command-buffer window. Shorten the forward root by 190 mm of radial reach and widen the soil front by about 100 mm so the root dies into the duff.
 
 **Alternatives considered.** Accepting rejected timestamps could hide missing renders. Reducing ray steps would undo the silhouette convergence fix. Tiling bounds each submission while preserving the SDF, coverage, sampling and radiance audit.
+
+## $(date -Iseconds) · Bake the cut once per seed
+
+**Observed result after rendering.** The tiled native base and audit ran successfully. With carving enabled, Metal still aborted a tiled command buffer. The timing validator rejected the stale end timestamp and preserved only the completed base evidence. Tiling alone did not remove enough repeated work from the expensive SDF ray path.
+
+**Hypothesis / direction.** A 1024 × 1024 periodic metric atlas stores three cut charts in one 16 MiB table. The axial step is 5.13 mm and the bole's transverse step is 3.90 mm. Thus a 20–46 mm opening spans 5–12 samples before interpolation. The expensive stagger and lip functions are baked a quarter atlas at a time when the seed changes. Four bilinear reads at the radially slipped chart coordinate replace the lane loops at each ray step. An interpolated scalar remains in its sample range, and each partial derivative is a convex average of the corresponding analytic secants. This preserves the established bounds and maximum depth. All ray types still trace B + H and material shading still reads the actual geometric recession.
+
+**Alternatives considered.** Reducing the SDF iteration budget would alter the silhouette. Replacing recesses with bump or parallax would remove the shadow control. Suppressing GPU timing errors would leave unverified pixels. A cut atlas reduces work while preserving the same physical representation and native checks.

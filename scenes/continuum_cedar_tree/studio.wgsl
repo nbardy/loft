@@ -13,12 +13,32 @@
 {{BARK}}
 {{SOFTBOXES}}
 {{BSDF}}
+{{CHART}}
+
+@group(1) @binding(2) var<storage,read> CedarCuts: array<CedarCutRow>;
+
+fn cedar_cut(uv: vec2f,period: f32,side: f32,id: u32) -> f32 {
+    // Depth slip inclines the wall through the shell. The atlas is periodic
+    // in azimuth and interpolated in metres, independent of pixel footprint.
+    let u = uv.x+.30*clamp(-side,0.,DEPTH_M);
+    let q = vec2f(fract(u/period)*f32(CUT_RES),saturate((uv.y-CUT_Y0)/CUT_SPAN_Y)*f32(CUT_RES-1u));
+    let lo = vec2u(floor(q));
+    let hi = vec2u((lo.x+1u)%CUT_RES,min(lo.y+1u,CUT_RES-1u));
+    let j = id-1u;
+    let a = CedarCuts[lo.y*CUT_RES+(lo.x%CUT_RES)].heights[j];
+    let b = CedarCuts[lo.y*CUT_RES+hi.x].heights[j];
+    let c = CedarCuts[hi.y*CUT_RES+(lo.x%CUT_RES)].heights[j];
+    let d = CedarCuts[hi.y*CUT_RES+hi.x].heights[j];
+    let f = fract(q);
+    return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
+}
+
 {{SCULPT}}
 {{FINISH}}
 
 struct CedarHit { p: vec3f, ng: vec3f, t: f32, id: u32 }
 
-fn trace(o: vec3f,d: vec3f,limit: f32,seed: u32,carve: bool,want_normal: bool) -> CedarHit {
+fn trace(o: vec3f,d: vec3f,limit: f32,carve: bool,want_normal: bool) -> CedarHit {
     var hit = CedarHit(vec3f(0),vec3f(0,1,0),limit,0u);
     if d.y<-.00001 {
         let floor_t = (-.222-o.y)/d.y;
@@ -35,10 +55,10 @@ fn trace(o: vec3f,d: vec3f,limit: f32,seed: u32,carve: bool,want_normal: bool) -
     let end = min(hit.t,min(exit.x,min(exit.y,exit.z)));
     for (var j=0u;j<1100u && t<end;j++) {
         let p = o+d*t;
-        let s = scene_field(p,seed,carve);
+        let s = scene_field(p,carve);
         if s.value<HIT_M {
             hit = CedarHit(p,hit.ng,t,s.id);
-            if want_normal { hit.ng=scene_normal(p,seed,carve,s.id); }
+            if want_normal { hit.ng=scene_normal(p,carve,s.id); }
             return hit;
         }
         t += s.step_m;
@@ -46,7 +66,7 @@ fn trace(o: vec3f,d: vec3f,limit: f32,seed: u32,carve: bool,want_normal: bool) -
     return hit;
 }
 
-fn cedar_direct(h: CedarHit,s: CedarSurface,wo: vec3f,xi: vec4f,rake: bool,seed: u32,carve: bool) -> vec3f {
+fn cedar_direct(h: CedarHit,s: CedarSurface,wo: vec3f,xi: vec4f,rake: bool,carve: bool) -> vec3f {
     let primary = select(.73,.86,rake);
     var index = 0u;
     var probability = primary;
@@ -63,7 +83,7 @@ fn cedar_direct(h: CedarHit,s: CedarSurface,wo: vec3f,xi: vec4f,rake: bool,seed:
     let l = normalize(axis+right*xy.x+cross(axis,right)*xy.y);
     let nl = dot(s.normal,l);
     if nl<=0. || dot(h.ng,l)<=0. { return vec3f(0); }
-    if trace(h.p+.00043*h.ng+.00012*l,l,14.,seed,carve,false).id!=0u { return vec3f(0); }
+    if trace(h.p+.00043*h.ng+.00012*l,l,14.,carve,false).id!=0u { return vec3f(0); }
     let cosine = dot(axis,l);
     let light = c.radiance*card(l,c.axis,c.extent,0.)*(4.*extent.x*extent.y*cosine*cosine*cosine/probability);
     let f0 = vec3f(.042);
@@ -86,12 +106,12 @@ fn wood_path(h0: CedarHit,s0: CedarSurface,v: vec3f,pitch: f32,rake: bool,seed: 
         var xi = strata(i,count,hash_u(0x537e9a17u*(bounce+1u)));
         xi.y = fract(xi.y+.31*rnd(salt+51u));
         xi.z = fract(xi.z+.31*rnd(salt+73u));
-        light += weight*cedar_direct(h,s,wo,xi,rake,seed,carve);
+        light += weight*cedar_direct(h,s,wo,xi,rake,carve);
         let b = studio_sample_bsdf(h.ng,s.normal,s.color,s.roughness,vec3f(.042),wo,
             strata(i,count,hash_u(salt+0x97532acbu)));
         weight *= b.weight;
         if max(weight.x,max(weight.y,weight.z))<.00008 { break; }
-        let next = trace(h.p+.00043*h.ng+.00012*b.d,b.d,14.,seed,carve,true);
+        let next = trace(h.p+.00043*h.ng+.00012*b.d,b.d,14.,carve,true);
         // The cards are integrated by next-event estimation. A BSDF miss
         // supplies only the lower-frequency environment, exactly once.
         if next.id==0u { return light+weight*sheet_fill(b.d,rake); }
@@ -131,8 +151,8 @@ fn seam_probe(uv: vec2f,seed: u32) -> vec3f {
     let chart = vec2f(angle*site.chart_radius,y);
     let period = TURN*site.chart_radius;
     let other = chart+vec2f(period,0);
-    let d = cedar_cut(chart,period,-.018,seed);
-    let e = cedar_cut(other,period,-.018,seed);
+    let d = cedar_cut(chart,period,-.018,BOLE);
+    let e = cedar_cut(other,period,-.018,BOLE);
     let a = intact_fibre(site,n,fp,chart,seed,d,y);
     let b = intact_fibre(site,n,fp,other,seed,e,y);
     // Report a strict threshold mask: metres for cuts, Euclidean error for
@@ -158,7 +178,7 @@ fn photograph_sample(px: vec2f,offset: vec2f,size: vec2f,mode: vec4u,ctl: vec3f,
     let channel = mode.z;
     let carve = ctl.x>.5;
     let seed = u32(round(ctl.z));
-    let h = trace(o,-cam.v,14.,seed,carve,true);
+    let h = trace(o,-cam.v,14.,carve,true);
     if h.id==0u { return select(vec3f(0),backdrop(c),channel==0u || channel==4u); }
     let on_wood = h.id<=STUMP;
     switch channel {
@@ -171,7 +191,7 @@ fn photograph_sample(px: vec2f,offset: vec2f,size: vec2f,mode: vec4u,ctl: vec3f,
             if !on_wood { return vec3f(0); }
             let l = normalize(vec3f(-.92,.29,.24));
             if dot(l,h.ng)<=0. { return vec3f(0); }
-            let occluder = trace(h.p+.00043*h.ng+.00012*l,l,.115,seed,carve,false);
+            let occluder = trace(h.p+.00043*h.ng+.00012*l,l,.115,carve,false);
             return vec3f(f32(h.id==occluder.id));
         }
         case 8u: { return select(vec3f(0),.5+.5*h.ng,on_wood); }
