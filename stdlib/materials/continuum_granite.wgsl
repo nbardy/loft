@@ -192,21 +192,51 @@ fn granite_chart_weights(ng: vec3f) -> vec3f {
     return w/dot(w,vec3f(1));
 }
 
+fn granite_mineral_chart(q: vec2f,width: f32,state: ContinuumState) -> ContinuumTexel {
+    let gain = bitcast<f32>(state.gain_bits);
+    let unresolved = smoothstep(.0035,.009,width);
+    if unresolved==1. { return continuum_sample_mip(0u,vec2f(.5),8u,gain); }
+    let pitch = bitcast<f32>(state.pitch0_bits);
+    let span = 256.*pitch;
+    let plane = q/(.28*span);
+    let lattice = vec2f(plane.x-.57735026919*plane.y,1.15470053838*plane.y);
+    let cell = vec2i(floor(lattice));
+    let f = fract(lattice);
+    let upper = f.x+f.y>1.;
+    let sites = array(cell+select(vec2i(0),vec2i(1),upper),cell+vec2i(1,0),cell+vec2i(0,1));
+    let weights = vec3f(abs(1.-f.x-f.y),select(f.x,1.-f.y,upper),select(f.y,1.-f.x,upper));
+    let blend = weights*weights/dot(weights,weights);
+    let lod = min(5.,log2(max(1.,width/pitch)));
+    let aji = bitcast<f32>(state.p1)==1.;
+    var intact: ContinuumTexel;
+    for (var i=0u;i<3u;i++) {
+        let site = sites[i];
+        let key = bitcast<vec2u>(site);
+        let hash = continuum_hash(continuum_hash(key.x ^ state.seed) ^ key.y);
+        let random = unpack4x8unorm(hash);
+        let angle = (random.z-.5)*select(6.2831853,.56,aji);
+        let rotation = mat2x2f(vec2f(cos(angle),sin(angle)),vec2f(-sin(angle),cos(angle)));
+        let origin = vec2f(f32(site.x)+.5*f32(site.y),.86602540378*f32(site.y));
+        // The largest offset is 0.28 + 0.125 of the span, inside even
+        // the half-texel filter at mip 5. Shared sites agree across edges.
+        let uv = .5+.28*(rotation*(plane-origin))+.25*(random.xy-.5);
+        let t = continuum_pullback(continuum_sample_trilinear(0u,uv,lod,gain),rotation);
+        intact.pigment_phase += blend[i]*t.pigment_phase;
+        intact.slope_height_r4 += blend[i]*t.slope_height_r4;
+        intact.second_mask += blend[i]*t.second_mask;
+    }
+    if unresolved>0. {
+        intact = continuum_mix(intact,continuum_sample_mip(0u,vec2f(.5),8u,gain),unresolved);
+    }
+    return intact;
+}
+
 // The original ledge supplies relief on a finite fault apron. The pad
 // outside the apron sees the intact mineral bank at every viewing distance.
 fn granite_exposure_chart(local: vec3f,host_q: vec2f,width: f32,state: ContinuumState) -> ContinuumTexel {
     let gain = bitcast<f32>(state.gain_bits);
     let finish = u32(bitcast<f32>(state.p1));
-    let unresolved = smoothstep(.0035,.009,width);
-    if unresolved==1. { return continuum_sample_mip(0u,vec2f(.5),8u,gain); }
-    // The nonperiodic study inset cannot wrap through a full-size crystal.
-    // Sample overlapping interior charts; fade to its mean only after a
-    // footprint spans several millimetres.
-    var intact = study_patch(0u,host_q,0.,width,state,finish!=1u,1.);
-    if unresolved>0. {
-        intact = continuum_mix(intact,continuum_sample_mip(0u,vec2f(.5),8u,gain),unresolved);
-    }
-
+    var intact = granite_mineral_chart(host_q,width,state);
     let pitch = bitcast<f32>(state.pitch1_bits);
     let level = log2(max(1.,width/pitch));
     if level>=2. || abs(local.x)>.35 || abs(local.z)>.28 || abs(local.y)>.34 {
