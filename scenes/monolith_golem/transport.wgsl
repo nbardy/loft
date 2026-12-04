@@ -572,6 +572,11 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
     let tap_width = fp*select(1.,.5,round({{PRESET}}())>=7.);
     let surface = material(first,tap_width,-d,variant,true);
     for (var i=select(tap,batch-1u,batch>0u); i<select(count,batch,batch>0u); i+=4u) {
+      if {{LAVA_AUDIT}}()>3.5 {
+        let lit = any(surface.emission>vec3f(0));
+        color += vec3f(f32(lit && first.id==HEAD),f32(lit && (first.id==LEFT_EYE || first.id==RIGHT_EYE)),0);
+        continue;
+      }
       if {{LAVA_AUDIT}}()>2.5 {
         // Linear emitter RGB / 128 preserves the roar headroom in an sRGB PNG.
         color += surface.emission/128.;

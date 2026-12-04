@@ -44,8 +44,8 @@ def capture(out, group):
             size = "700x700"
             shots = [(name, dict(pose((r, p, .6, .2)), audit_lava=a, samples_per_pixel=4))
                      for name, r, p, a in [
-                         ("short", .55, 0, 1), ("long", .85, 0, 1),
-                         ("quiet", .85, 0, 3), ("loud", .85, 1, 3), ("fullscope", .85, 1, 1)]]
+                         ("short", .55, 0, 4), ("long", .85, 0, 4),
+                         ("quiet", .85, 0, 3), ("loud", .85, 1, 3), ("fullscope", .85, 1, 4)]]
         else:
             live.update(pose(STEPS[index]))
             shots = [(f"beauty_{index}", {})]
