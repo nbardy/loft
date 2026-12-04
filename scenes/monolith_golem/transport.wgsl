@@ -2,6 +2,7 @@
 {{GLASS}}
 {{CORE}}
 {{MATERIAL}}
+{{MOLTEN}}
 {{PART}}
 {{BSDF}}
 {{RIG}}
@@ -17,6 +18,7 @@ struct VolCell { d: f32 }
 const FAR = 80.;
 const FLOOR_Y = -.441;
 const PATH_VERTICES = 3u;
+const HEAD_CENTER = vec3f(-.06,2.08,.73);
 
 struct Hit { t: f32, id: u32 }
 struct SurfaceHit {
@@ -219,13 +221,22 @@ fn part_offset(seed: u32) -> vec3f {
   return 2.7*(vec3f(part_random(seed+1u),part_random(seed+2u),part_random(seed+3u))-.5);
 }
 
+fn head_frame() -> mat3x3f {
+  let x = normalize(vec3f(1,.067,.085));
+  let z = normalize(cross(x,vec3f(0,1,0)));
+  return mat3x3f(x,cross(z,x),z);
+}
+
 fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bool) -> StoneSurface {
   let p = hit.p;
   let n = hit.n;
   let footprint = continuum_fp_from_cone(cone_w,n,view);
   let fp = sqrt(footprint.width_m*footprint.min_axis_m);
   if hit.id == LEFT_EYE || hit.id == RIGHT_EYE {
-    let emit = 1.9*{{EYE_EMISSION}}(p-{{EMBER_CENTER}}(hit.id-LEFT_EYE));
+    let side = hit.id-LEFT_EYE;
+    let q = p-{{EMBER_CENTER}}(side);
+    var emit = 1.9*{{EYE_EMISSION}}(q);
+    if round({{PRESET}}())==6. { emit = molten_eye(q,fp,{{LAVA_FILL}}(),side); }
     return StoneSurface(vec3f(0),n,1.,0.,0.,0.,0.,emit,1.);
   }
   if hit.id == FLOOR || hit.id == DAIS {
@@ -244,11 +255,9 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
     // Keep all 32 seed bits: a float control would alias distinct histories.
     // Only the rest-space lookup changes; every stone reads the same two donors.
     let rock_seed = u32(ctl.x)^continuum_hash(hit.id*2654435761u+17u);
-    var center = vec3f(-.06,2.08,.73);
+    var center = HEAD_CENTER;
     var radius = .46;
-    let head_x = normalize(vec3f(1,.067,.085));
-    let head_z = normalize(cross(head_x,vec3f(0,1,0)));
-    var frame_ws = mat3x3f(head_x,cross(head_z,head_x),head_z);
+    var frame_ws = head_frame();
     if hit.id < LEFT_EYE {
       center = RayBlocks[hit.id].center_radius.xyz;
       radius = .5*(RayBlocks[hit.id].planes[0].w+RayBlocks[hit.id].planes[2].w);
@@ -264,7 +273,7 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
     let local_fp = MaterialFootprint(local*footprint.dx_m,local*footprint.dy_m,
                                      footprint.width_m,footprint.min_axis_m);
     var surface = part_surface(local*(p-center),local*n,local*vec3f(0,-1,0),
-                               local_fp,ctl,rock_seed,radius);
+                               local_fp,ctl,rock_seed,radius,hit.id==HEAD);
     surface.normal = frame_ws*surface.normal;
     return surface;
   }
@@ -347,12 +356,26 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
   var hits = 0u;
   var found_emit = false;
   var found_reflection = false;
+  let audit_mode = {{LAVA_AUDIT}}();
+  let audit = audit_mode>.5;
+  var specular_head_path = false;
+  var lava = vec3f(0);
   for (var vertex = 0u; vertex < PATH_VERTICES; vertex++) {
     let xi = strata(sample_id,count,hash_u(key+0x97532acbu*vertex));
     // Shift the BSDF samples per pixel. Share the direct-light sequence
     // across the image so unoccluded matte surfaces do not acquire static.
     let light_xi = strata(sample_id,count,hash_u(0x537e9a17u*(vertex+1u))).wyzx;
     result += energy*stone.emission;
+    if audit {
+      // Isolate the existing path terms before bloom and display mapping.
+      let contribution = energy.r*stone.emission.r;
+      if vertex==0u {
+        if hit.id==HEAD { lava.r = contribution; }
+        if hit.id==LEFT_EYE || hit.id==RIGHT_EYE { lava.g = contribution; }
+      } else if specular_head_path && (audit_mode<1.5 || hit.id==HEAD) {
+        lava.b += contribution;
+      }
+    }
     if vertex+1u == PATH_VERTICES || hit.id == LEFT_EYE || hit.id == RIGHT_EYE { break; }
     let rough_host = round({{PRESET}}())==6. && {{CONTROLS}}().y==2. &&
                      (hit.id<LEFT_EYE || hit.id==HEAD) && stone.roughness>=.49;
@@ -360,6 +383,7 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
       result += energy*direct_studio(hit,stone,wo,light_xi,cone_w,vertex==0u,rough_host);
     }
     let sample = studio_sample_bsdf(hit.n,stone.normal,stone.albedo,stone.roughness,reflectance(stone),wo,xi);
+    if vertex==0u { specular_head_path = hit.id==HEAD && sample.specular; }
     energy *= sample.weight;
     if max(energy.r,max(energy.g,energy.b)) < .000075 { break; }
     let o = ray_origin(hit,sample.d);
@@ -391,7 +415,7 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
     found_emit = found_emit || any(stone.emission > vec3f(1e-4));
     found_reflection = found_reflection || (sample.specular && hit.id != DAIS && hit.id != FLOOR);
   }
-  return PathResult(result,hits+(u32(found_emit)<<12u)+(u32(found_reflection)<<18u));
+  return PathResult(select(result,lava,audit),hits+(u32(found_emit)<<12u)+(u32(found_reflection)<<18u));
 }
 
 @fragment fn fs_transport(@builtin(position) px: vec4f) -> @location(0) vec4f {
@@ -404,6 +428,7 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
   let t = bitcast<f32>(h.y);
   let variant = u32(clamp(round({{VARIANT}}()),0.,4.));
   let count = 4u*u32(clamp(round({{SAMPLES}}()*.25),1.,8.));
+  let audit = {{LAVA_AUDIT}}()>.5;
   let center = frame.eye.xyz+ray*t;
   let n = unpack_normal(packed.xy);
   let view_size = vec2i(textureDimensions(vis_tex));
@@ -440,13 +465,13 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
       first = SurfaceHit(p,n,f32(masks>>5u)/31.,f32(masks&31u)/31.,id);
     }
     if first.id == MISS {
-      color += studio_backdrop(d)*f32(count/4u);
+      if !audit { color += studio_backdrop(d)*f32(count/4u); }
       continue;
     }
     var backdrop = 0.;
     if first.id == FLOOR { backdrop = smoothstep(10.,33.,distance(frame.eye.xyz,first.p)); }
     if backdrop >= 1. {
-      color += studio_backdrop(d)*f32(count/4u);
+      if !audit { color += studio_backdrop(d)*f32(count/4u); }
       continue;
     }
     let fp = 2.*distance(frame.eye.xyz,first.p)/(f32(frame.size.y)*abs(frame.view_proj[1][1]));
@@ -456,7 +481,7 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
     let surface = material(first,tap_width,-d,variant,true);
     for (var i=tap; i<count; i+=4u) {
       let path = integrate(first,surface,-d,tap_width,i,count,key,variant);
-      color += mix(path.light,studio_backdrop(d),backdrop);
+      color += select(mix(path.light,studio_backdrop(d),backdrop),path.light,audit);
       hits += path.hits;
     }
   }

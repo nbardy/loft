@@ -10,15 +10,21 @@ use stdlib::materials::continuum_obsidian::{bake_continuum_obsidian,obsidian_con
 param brow_proj: f = 0.015 in -0.05..0.10
 param jaw_drop: f = 0.0 in -0.06..0.12
 # 0 basalt, 1 granite, 2 sandstone, 3 bronze, 4 jade, 5 legacy obsidian, 6 Continuum Obsidian.
-param material_preset: f = 5.0 in 0.0..6.0
+param material_preset: f = 6.0 in 0.0..6.0
 fn selected_material() -> f = material_preset
 param obsidian_variant: f = 0.0 in 0.0..4.0
 param samples_per_pixel: f = 16.0 in 4.0..32.0
 fn glass_variant() -> f = obsidian_variant
 fn glass_samples() -> f = samples_per_pixel
 
+# Distance travelled by magma from the two sockets through the cooling cracks.
+pub param lava_progress: f = 0.0 in 0.0..1.0
+fn lava_fill() -> f = lava_progress
 param audit_hdr: f = 0.0 in 0.0..1.0
 fn hdr_audit() -> f = audit_hdr
+# Raw transport channels: primary seam, primary eye, reflected lava (2: seams only).
+param audit_lava: f = 0.0 in 0.0..2.0
+fn lava_audit() -> f = audit_lava
 
 target StoneHdr: rgba16f view
 target TransportHdr: rgba32f view
@@ -357,6 +363,7 @@ pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observa
     draw("transport.wgsl","vs_transport","fs_transport",vertices: 3,cull: none,
       ray_bounds: "ray_bounds.wgsl",ray_storage: "ray_storage.wgsl",combine: block_combine,dais: ray_dais,eye: ray_eye,
       ember_center: ember_center,eye_emission: eye_emission,cuts: dais_cuts,
+      molten: "molten.wgsl",lava_fill: lava_fill,lava_audit: lava_audit,
       stone_pbr: "stone_pbr.wgsl",glass: "obsidian.wgsl",glints: "../../stdlib/materials/glint_ggx.wgsl",
       pack: "../../stdlib/materials/pbr_pack.wgsl",untile_src: "../../stdlib/noise/tile_untile.wgsl",
       lattice_src: "../../stdlib/noise/value3.wgsl",micro_surface: "../../stdlib/materials/micro_surface.wgsl",
@@ -372,7 +379,8 @@ pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observa
   }
   pass stone_film reads [FrameUniform,TransportHdr,Vis64] writes [Swapchain] {
     draw("film.wgsl","vs_bloom","fs_twilight",stock_film: "../../stdlib/post/bloom.wgsl",
-      sky: highlands,preset: preset,audit: hdr_audit,bloom_strength: 0.065,bloom_thresh: 1.05,warmth: 0.24,vignette: 0.035,
+      sky: highlands,preset: preset,audit: hdr_audit,lava_audit: lava_audit,
+      bloom_strength: 0.065,bloom_thresh: 1.05,warmth: 0.24,vignette: 0.035,
       aov_mode: if aov != beauty { 1 } else { 0 })
   }
 }
