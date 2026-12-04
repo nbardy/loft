@@ -42,5 +42,20 @@
 - Arm-vault vertical trunk hoist excursion `>= 0.24 m` during `0.0–2.4 s`; lateral roll `<= 5.5°` (zero waddle!).
 - `0` non-finite HDR pixels across all 5 beats including blazing crimson-red roar peak.
 
-### Observed Result
-Pending kinematics prototype & preview inspection.
+### Observed Result (Final Wave 1.6 Director's Cut Verification)
+- **Full 24 fps H.264 render & audit completed cleanly** (`compile_ms: 1759.3 ms`, `arm-vault run 58/58` in `12.9 s`, `director cut 192/192` in `38.0 s`, `0` non-finite HDR pixels across all 6 beats including crimson-red roar peak).
+- **Verified `libx264` MP4 streams (`ffprobe` + visual inspection of decoded filmstrips & all 3 `.webp` sheets):**
+  - `renders/gorilla_arm_vault_run_neon_h264.mp4`: `h264`, `yuv420p`, `768×512`, `24 fps`, `58` frames (`2.417 s`), `+faststart`. Side/3/4 tracking shot clearly demonstrates all 3 charging arm-vault bounds (`32.27 cm` vertical trunk hoist through planted arms, `1.78°` max lateral roll — zero waddle!, tucked rear-leg gather, `0.000 mm` planted knuckle drift).
+  - `renders/cinematic_director_cut_neon_h264.mp4`: `h264`, `yuv420p`, `768×512`, `24 fps`, `192` frames (`8.000 s`), `+faststart`. Full cinematic camera choreography (low 3/4 tracking dolly → crane-down look-up push-in → tight crimson-red roar → damped `act_camera_tremor` chest-beat shockwaves → heroic challenge pull-back & drift).
+  - `renders/director_contact_12f_neon.webp`: 12-frame labeled storyboard covering every beat, hoist apex, look-up rumble seams, crimson-red roar surge, chest-beat recoil, and splayed-finger challenge stance.
+  - `renders/lava_dual_signal_4f_neon.webp`: 4 head-tracked face close-ups clearly demonstrating dual-signal separation: (1) calm amber run (`rumble = 0.06, peak = 0.00`), (2) look-up widened orange orbital seams (`rumble = 0.80, peak = 0.00`), (3) blazing incandescent crimson-red roar surge + glowing throat (`rumble = 1.00, peak = 0.96`), (4) cocked-brow ember settle (`rumble = 0.68, peak = 0.00`).
+  - `renders/audit_arm_vault_side_4f_neon.webp`: level side-profile audit proving flush 1 mm knuckle grounding, +32 cm upward trunk hoist, and cleanly airborne tucked rear feet during each vault.
+- **IK & Camera Audit (`renders/ik_camera_audit.json`):**
+  - `zero_ik_snaps = true`, `0` snaps across all 193 frames (`elbow_l min = 39.66°`, `elbow_r min = 59.53°`, `knee_l min = 71.40°`, `knee_r min = 63.82°`).
+  - `trunk_vertical_hoist_cm = 32.27 cm`, `max_lateral_roll_deg = 1.78°`, `max_planted_knuckle_drift_l = 0.000 mm`, `max_planted_knuckle_drift_r = 0.000 mm`, `max_run_reach_l = 0.8992`, `max_run_reach_r = 0.8719`.
+  - `roar_peak_jaw_drop_m = 0.2553 m`, `challenge_max_wrist_span_m = 4.804 m`, `hdr_nonfinite_pixels = 0`.
+- **Honest self-critique:**
+  - At the tightest visceral roar push-in (`t = 4.32 s`, `director_contact_12f_neon.webp` panel 7), the top ~3% of the skull crown grazes the top frame edge (keeping both blazing crimson eyes and gaping maw centered and intense like a monster-movie close-up; raising `a3.y` by `+0.08 m` or pulling `e3.z` back `0.25 m` in Wave 2 would add full crown headroom if desired).
+  - The dual signals (`rumble_signal`, `roar_peak_signal`) in this fast motion preview are analytical beat-locked envelopes matching `specs/obsidian_golem_epic_v2.md`; in Wave 2 integration they drop straight onto the live `AudioSignals` GPU buffer from `study_02_audio_v3_dual_signal_graph` with zero shader architecture changes.
+  - `crates/` diff against `335af142`: **0 LOC**.
+
