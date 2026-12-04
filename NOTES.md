@@ -37,3 +37,9 @@ Study 02 has now committed its public audio clock at `11fdcca3`. The direct tabl
 ## 2026-12-04 09:19 UTC · Measure photographed headroom
 
 The revised hull projection predicts 5.8% top margin and 10.4% ground margin at frame 185. Verify the native framing with the existing visibility IDs. At the same camera and tick as the beauty, read a binary mask of the 68 actor parts and record its pixel bounding box. This catches errors in the host projection, fingertip silhouette or visibility pass that a camera-position log would miss.
+
+## 2026-12-04 09:47 UTC · Native readback and first contact sheet
+
+**Observed.** Metal measured 0.4405, 0.4438 and 0.4471 m of shoulder rise while the fists held. The worst terminal knuckle moved 0.000579 mm. All three strikes intersected a rib at the intended exposure. The low camera shows the forearms supporting the ribcage and both rear feet gathering, and the close-up clearly shows the descending lower jaw. Two visual issues remain. At frame 104 the lava still photographs amber even at 0.812 vocal excitation on the reference waveform. The current camera follows every centimetre of root surge, so the ground markings do too much of the work to convey forward speed.
+
+**Direction.** Reduce green and blue exponentially with vocal pressure while increasing red HDR magnitude. Darken reflected light under the molten pools so the film curve retains a red highlight at the roar crest. Give the tracking dolly 72% of the body's forward travel and keep its speed smooth through the individual catches. Expect the golem to gain about a metre against the lens over the run and the final waveform to move the orbital light from orange to visibly red. Retain the tested physical contacts and challenge pose.

@@ -135,7 +135,7 @@ def plate(work, out):
         board.save(out)
 
 
-def camera(frame, hip, shock):
+def camera(frame, hips, shock):
     t = frame/FPS
 
     def ease(start, end):
@@ -144,7 +144,14 @@ def camera(frame, hip, shock):
 
     pivot, inhale = ease(2.32,3.42), ease(3.36,3.94)
     roar, guard, wide = ease(3.91,4.40), ease(4.97,5.55), ease(6.38,7.63)
-    # Lag the pursuit very slightly, then lead the eyes as the body comes upright.
+    # Track a rail through the catches. The extra 28% of body travel registers across the frame.
+    hip=hips[frame*4].copy()
+    if t<2.4:
+        anchors=[0,77,154,230]
+        for axis in (0,2):
+            rail=np.interp(frame*4,anchors,hips[anchors,axis])
+            hip[axis]=hips[230,axis]+0.72*(rail-hips[230,axis])
+    # Leave room in front of the gaze, then settle on it during the planted pivot.
     x = hip[0] - 0.15*(1-pivot) - 0.08*pivot
     z = hip[2] + 0.32 + 0.48*pivot
     shake = float(shock)*ease(5.3,5.5)*(1-ease(6.51,6.66))
@@ -231,7 +238,7 @@ def main():
         audit=inspect_keys(work/"keys.png")
         keys=np.asarray(image(work/"keys.png"))[:,:,0].copy().view("<f4").reshape(769,32,4)
         measured=motion_metrics(audit)
-        camera_frames=[camera(n,keys[n*4,0,:3],rows[n,2]) for n in range(COUNT)]
+        camera_frames=[camera(n,keys[:,0,:3],rows[n,2]) for n in range(COUNT)]
         audit["camera"]={"fov_vertical_deg":32,"sample_hz":FPS,"native_camera_overrides":camera_frames}
         audit["audio"]={"sha256":signals["source_sha256"],"file":args.wav.name,"bands_hz":[[30,180],[400,2800]],
                         "frame_rows":rows[:,:3].tolist()}

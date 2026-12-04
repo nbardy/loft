@@ -179,18 +179,20 @@ fn normal(p: vec3f, id: u32) -> vec3f {
   rough=mix(rough,0.17,glass);
   var lit = {{LIGHT}}(tone,rough,n,-rd,sun,shadow,0.82);
   let bands=ActingParts[id].planes[0].xy;
-  let heat=mix(vec3f(1.,0.24,0.018),vec3f(1.,0.014,0.003),bands.y);
+  // The ACES shoulder flattens high red radiance. Suppress green as the voice rises
+  // so the photographed crest stays crimson at the same time its linear HDR power grows.
+  let heat=vec3f(1.,0.255*exp(-7.8*bands.y),0.017*exp(-4.5*bands.y));
   let gain=0.85+7.8*bands.y;
   lit+=vec3f(0.18,0.26,0.34)*pow(1.-max(0.,dot(n,-rd)),3.)*smoothstep(-0.4,0.85,n.y-n.z);
   if id==HEAD {
     let cut=orbital_fault(local,bands.x);
     let molten=1.-smoothstep(-0.002,0.0025,cut);
-    lit+=heat*gain*molten*(0.65+0.35*mineral);
+    lit=mix(lit,0.09*lit+heat*gain*(0.65+0.35*mineral),molten);
     let mouth=smoothstep(0.006,0.17,ctl.z)*(1.-smoothstep(0.14,0.27,abs(local.y+0.27+0.4*ctl.z)))
       *(1.-smoothstep(0.20,0.41,local.z))*(1.-smoothstep(0.25,0.38,abs(local.x)));
     lit*=1.-0.92*mouth;
   }
-  if id>=EYES {lit+=heat*gain*(0.58+{{EMBER}}(local,1.).x);}
+  if id>=EYES {lit=lit*0.12+heat*gain*(0.58+{{EMBER}}(local,1.).x);}
   if {{AOV_MODE}}u == 1u { lit = 0.5 + 0.5*n; }
   return Surface(vec4f(lit,1.),vec2u(0x77770100u + id,bitcast<u32>(t)),depth_at(p));
 }
