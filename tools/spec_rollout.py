@@ -236,18 +236,23 @@ def run_one_study(
         if final_text:
             last_msg.write_text(final_text + "\n")
 
-    # Archive NOTES.md and full commit log from the worktree
+    git_cwd = wt_path if wt_path.is_dir() else owning_repo
+    git_rev = "HEAD" if wt_path.is_dir() else branch_name
+
+    # Archive NOTES.md and full commit log from the worktree (or archive/branch if self-cleaned)
     wt_notes = wt_path / "NOTES.md"
+    arch_notes = archive_dir / "NOTES.md"
     notes_present = False
     notes_words = 0
     if wt_notes.is_file():
-        shutil.copy2(wt_notes, archive_dir / "NOTES.md")
+        shutil.copy2(wt_notes, arch_notes)
+    if arch_notes.is_file():
         notes_present = True
-        notes_words = len(wt_notes.read_text(errors="replace").split())
+        notes_words = len(arch_notes.read_text(errors="replace").split())
 
     commits_raw = run(
-        ["git", "log", f"{base_rev}..HEAD", "--format=%H%x1f%s%x1f%b%x1e"],
-        cwd=wt_path,
+        ["git", "log", f"{base_rev}..{git_rev}", "--format=%H%x1f%s%x1f%b%x1e"],
+        cwd=git_cwd,
         check=False,
     ).stdout
     commits = []
@@ -265,11 +270,11 @@ def run_one_study(
 
     files_changed = [
         line.strip()
-        for line in run(["git", "diff", "--name-only", base_rev, "HEAD"], cwd=wt_path, check=False).stdout.splitlines()
+        for line in run(["git", "diff", "--name-only", base_rev, git_rev], cwd=git_cwd, check=False).stdout.splitlines()
         if line.strip()
     ]
-    diff_stat = run(["git", "diff", "--stat", base_rev, "HEAD"], cwd=wt_path, check=False).stdout.strip()
-    crates_diff = run(["git", "diff", "--stat", base_rev, "HEAD", "--", "crates/"], cwd=wt_path, check=False).stdout.strip()
+    diff_stat = run(["git", "diff", "--stat", base_rev, git_rev], cwd=git_cwd, check=False).stdout.strip()
+    crates_diff = run(["git", "diff", "--stat", base_rev, git_rev, "--", "crates/"], cwd=git_cwd, check=False).stdout.strip()
 
     artifacts = []
     for art in sorted((archive_dir / "renders").rglob("*")):
