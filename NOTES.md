@@ -9,3 +9,13 @@
 **Baseline observed.** The archived v1.2 image source is `2747f5ab`. The head and arms read as bleached ribbons, with crown convergence and closely spaced near-white bands. On the curved trunk the broad transitions look washed and the cap has conspicuous diagonal streaks. The supplied western red cedar photograph shows thin grey laminae over heterogeneous red-brown layers, with dark pockets and torn, curved bundles. Native reference crop inspected at (1810, 550)–(2510, 1250) in the 4096 × 2304 source.
 
 **Candidate observed.** Pending first native Metal capture.
+
+## 2026-12-04 06:35 UTC — Warm only the portrait pipeline that the study uses
+
+**Observed.** The first curved pilot reached Apple's native fragment compiler but had emitted no frame when the four-minute shared burst expired. A stack sample placed the wait in Metal render-pipeline creation, before the HTTP listener. All three bark entry points passed the warmed Loft checks. The focused two-recognizer command reached the independent author-card budget check and failed on the existing 1,400-token card.
+
+**Hypothesis.** A native render graph can keep Beauty hot across the portrait and HDR-mask requests without warming the unused Normal pipeline first. The settings and transport path stay identical. Give the first cold fragment compile a five-minute shared burst.
+
+**Alternatives considered.** Lowering the output size would not shrink the cold transport shader. Rebuilding the toolchain would not affect that shader, and the study uses the warmed binaries.
+
+**Observed result.** Pending a one-pipeline graph render.
