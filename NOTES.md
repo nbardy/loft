@@ -98,5 +98,23 @@ Reading the owner's Wave 1 feedback logs (`study_02_gorilla_knuckle_gait` 5.5/10
 - Refine Beat 3 roar (`head_pitch = -0.31 rad`, fierce clenched mid-high fists), Beat 4 chest beats (wider/higher `y = 2.04 m` Bézier overswing wind-up + knuckle-square sternum pitch), and Beat 5 challenge stance (open palms-up/forward arms-wide V-sweep + `brow_asym = 0.60` + proud chest puff).
 - Shift `camera_mode = 1` to a richer 40° 3/4 gorilla walk angle, expand `camera_mode = 2` & `3` headroom, and bake all final deliverables (`gorilla_walk_opus.mp4`, `acting_opus.mp4`, `motion_contact_12f_opus.webp`, `ik_snap_audit.json`).
 
-### Observed Result
-Pending full render and final visual inspection.
+### Observed Result (Final Delivery Verification)
+- **Full 24 fps render & audit completed cleanly in 73.3 s** (`compile_ms: 3284.7 ms`, `walk 58/58` in `12.4 s`, `acting 192/192` in `47.5 s`, `0` non-finite HDR pixels across all 5 beats).
+- **Verified MP4 streams (`ffprobe` + decoded filmstrip visual inspection):**
+  - `renders/gorilla_walk_opus.mp4`: `h264`, `768×512`, `24 fps`, `58` frames (`2.417 s`), rich 40° 3/4 view over stationary architectural floor grid showing clear alternating knuckle lifts, heavy DCM shoulder sway, vertical impact bounce, zero slip, and zero floor clip.
+  - `renders/acting_opus.mp4`: `h264`, `768×512`, `24 fps`, `192` frames (`8.000 s`), seamless stateful 120 Hz performance across all 5 beats with rich obsidian-clay contrast and vivid molten eye glow.
+  - `renders/motion_contact_12f_opus.webp`: crisp 4×3 labeled storyboard (`2048×1196`) verifying anticipation, curved arcs, sternum impacts with eyes unobscured, roar maw, and open-handed challenge stance.
+- **IK Snap & Contact Audit (`renders/ik_snap_audit.json`):**
+  - `zero_ik_snaps = true`, `0` snaps across all 193 sampled 24 fps frames (`120 Hz` physics).
+  - `elbow_l`: `min = 41.80°`, `max = 121.24°`, `walk_max = 239.66 deg/s` (`9.99°/frame`), `all_max = 414.70 deg/s` (at deliberate chest-beat whip `t = 5.625 s`).
+  - `elbow_r`: `min = 57.33°`, `max = 126.36°`, `walk_max = 212.04 deg/s` (`8.83°/frame`), `all_max = 315.38 deg/s` (at `t = 5.917 s`).
+  - `knee_l`: `min = 84.12°`, `max = 133.97°`, `walk_max = 157.68 deg/s` (`6.57°/frame`), `all_max = 162.98 deg/s`.
+  - `knee_r`: `min = 73.74°`, `max = 132.67°`, `walk_max = 142.61 deg/s` (`5.94°/frame`), `all_max = 271.61 deg/s`.
+  - `max_planted_wrist_drift_l = 0.000 mm`, `max_planted_wrist_drift_r = 0.000 mm`.
+  - `roar_peak_jaw_drop = 0.2409 m`, `challenge_max_wrist_span = 4.804 m`.
+- **Honest self-critique:**
+  - In `gorilla_walk_opus.mp4`, the Golem's stride uses a choreographed 3-step diagonal contact plan coupled to live `dcm_guided_step` centroidal weight shift rather than a free-joystick reactive foot-placement scheduler; this gives rock-solid `0.0 mm` planted contact registration for the 2.4 s shot while remaining 100% driven by `stdlib/motion/{dcm,solve,springs,act}`.
+  - The chest-beat left-arm whip reaches `414.7 deg/s` (`17.3°/frame`) on the explosive strike frame (`t = 5.625 s`) — intentional fast martial impact energy with `> 41°` flexion margin and zero discontinuity, though an even heavier stone feel could soften that strike window by ~40 ms.
+  - Because `loft-tools serve` executes a picture-only render graph without stepping `run_laws`, the live GPU preview integrates the exact compiled `stdlib/motion/` 120 Hz stateful loop inside `pose_golem` (`motion_pose.wgsl`), while `motion_preview.loft` also declares and validates `law step_rig` via `loft check`.
+  - `crates/` diff against `93ae391b`: **0 LOC**.
+
