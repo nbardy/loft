@@ -47,3 +47,11 @@ The two historical beauty columns reuse original lossless sources and their HDR 
 **Hypothesis.** Render one of the original 32 path samples per pixel per submission. Reuse its original camera stratum, Monte Carlo index, pixel seed and footprint. Accumulate f32 linear RGB on the GPU and apply the original film and bloom to the completed 32-sample mean. A repeated request for the same sample must be idempotent. An out-of-order sample must fail the HDR audit. Expect the recovered portrait to agree with the validated band interiors to within one display code value, allowing for f32 addition order. Keep this accumulator in a capture-only entry point so ordinary scenes allocate no additional film storage.
 
 **Alternatives considered.** Continuing to divide space would keep the per-fragment chain intact. Averaging display-mapped PNGs would bias bright returns and bloom. Lowering sample count or changing the lens would confound both controls.
+
+**Observed at 07:13 UTC.** The progressive native film completed all 32 paths. Five direct band interiors independently cover 1,225,000 pixels. Exactly 20 RGB channel codes differ between the two methods, each by one 8-bit level. The 1,400 px face has a narrow reflected line over the brow, a glass pool on the shoulder and a readable amber eye. The forehead is more matte than the historical broad polished cap. The selected block reads as a fork opening into a deep pool on the right with a sharply missing corner.
+
+## 2026-12-04 07:14 UTC · Keep the wide slab camera above the host plane
+
+**Hypothesis.** The supplementary 10 m view has a black triangular corner. At this size the old .85 m orthographic ray origin lies behind the oblique slab for part of the frame. Translate the camera origins outward along their own rays by enough to cover the z excursion of the film plane. Predict identical output for every compact specimen and window up to 1.8 m, continuous basalt in the 10 m corner, and zero invalid HDR pixels.
+
+**Alternatives considered.** Cropping the corner would change the stated 10 m field. Filling it in post would hide an incorrect ray intersection. Preserve the exact orthographic camera lines and correct their entry parameter.

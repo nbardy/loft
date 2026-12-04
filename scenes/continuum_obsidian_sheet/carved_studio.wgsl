@@ -65,7 +65,11 @@ fn carved_sample(px: vec2f,cam: vec4f,ctl: vec4f,channel: u32) -> vec3f {
         let start = vec3f(xy,.12);
         slab_center = start-vec3f(0,0,specimen_hit(start,vec3f(0,0,-1),.4,seed,true,true));
     }
-    let origin = select(vec3f(0,.104,0),slab_center,slab)+v*.85+span*(right*uv.x+up*uv.y);
+    let gate = span*(right*uv.x+up*uv.y);
+    // At metre-wide fields the oblique film plane can cross the slab.
+    // Slide each origin along its own optical ray to keep it in air.
+    let retreat = select(.85,max(.85,(.12-slab_center.z-gate.z)/v.z),slab);
+    let origin = select(vec3f(0,.104,0),slab_center,slab)+v*retreat+gate;
     var o = origin;
     var dir = -v;
     var throughput = 1.;
