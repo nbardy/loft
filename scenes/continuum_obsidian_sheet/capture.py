@@ -122,7 +122,7 @@ def batch(work, group):
             for channel in (1,2,3):
                 shot(f"aov-{channel}", "720x450", dict(specimen=1,rig=0,channel=channel,variant=0,seed=1))
             shot("specimen", "864x540", dict(specimen=2,rig=0,channel=0,variant=0,seed=1))
-            for v in (0,1):
+            for v in range(3):
                 render(post, "occupancy", "800x640",
                        dict(specimen=0,channel=4,variant=v,seed=1,window_mm=10000,audit_hdr=0))
                 with Image.open(work/"occupancy.png") as im:

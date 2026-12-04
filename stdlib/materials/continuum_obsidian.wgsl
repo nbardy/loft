@@ -6,8 +6,7 @@ fn continuum_load(i: u32) -> ContinuumRow { return ContinuumBank[i]; }
 const OBSIDIAN_F0 = .04;
 struct ObsidianSurface { albedo: vec3f, normal: vec3f, roughness: f32 }
 struct GlassImpact { center: vec2f, along: vec2f, span: f32, scale: f32, key: u32 }
-const GLASS_X = vec3f(1.,0.,.37);
-const GLASS_Y = vec3f(0.,1.,-.43);
+const GLASS_BED_M = .235;
 fn glass_random(key: u32) -> f32 { return f32(continuum_hash(key)>>8u)/16777216.; }
 fn glass_key(cell: vec2i, seed: u32) -> u32 {
     let u = bitcast<vec2u>(cell);
@@ -35,6 +34,11 @@ fn glass_noise(p: vec2f,k: u32) -> f32 {
     return mix(mix(glass_random(glass_key(i,k)),glass_random(glass_key(i+vec2i(1,0),k)),w.x),
                mix(glass_random(glass_key(i+vec2i(0,1),k)),glass_random(glass_key(i+vec2i(1),k)),w.x),w.y);
 }
+fn glass_grit(p: vec3f,seed: u32) -> f32 {
+    let z = bitcast<u32>(i32(floor(p.z)));
+    return mix(glass_noise(p.xy,seed^continuum_hash(z)),glass_noise(p.xy,seed^continuum_hash(z+1u)),
+               smoothstep(0.,1.,fract(p.z)));
+}
 // Integrated stress direction (1,dy/dx). The broad bend, kink and fine
 // deflection share a root. A daughter inherits the tangent at takeoff.
 fn glass_path(x: f32, k: u32) -> vec2f {
@@ -60,22 +64,24 @@ fn glass_segment(x: f32,y: f32,span: vec2f,k: u32,turn: f32) -> vec2f {
     let delta = y-path.x-turn*bend*(.38+1.7*bend);
     return vec2f(sign(delta+1e-12)*length(vec2f(x-t,delta*inverseSqrt(1.+slope*slope))),slope);
 }
-// u(P) and its world gradient. The warp bound is .067*|k0|+.019*|k1|
-// = .334. Shallow bedding permits folds in a polished XY section.
+// Oblique bedding exposes flow on a frontal cut as well as a flank. Keep the
+// Z derivative negative even after warping, so the slab can locate a bed by depth.
 fn glass_flow(p: vec3f,seed: u32) -> vec4f {
     let k0 = vec3f(2.3,-1.7,1.1);
     let k1 = vec3f(5.,3.8,-2.5);
     let phi = 6.28*glass_random(seed);
-    let axis = normalize(vec3f(-.105,.203,.973));
+    let axis = normalize(vec3f(.58+.14*sin(phi),.64+.16*cos(phi),-.50));
     return vec4f(dot(p,axis)+.067*sin(dot(p,k0)+phi)+.019*sin(dot(p,k1)-phi),
                  axis+.067*cos(dot(p,k0)+phi)*k0+.019*cos(dot(p,k1)-phi)*k1);
 }
 fn glass_level(layer: i32,seed: u32) -> f32 {
     let k = continuum_hash(bitcast<u32>(layer)^seed);
-    return (f32(layer)+.14+.72*glass_random(k))*.37;
+    return (f32(layer)+.14+.72*glass_random(k))*GLASS_BED_M;
 }
-fn glass_macro(p: vec3f,n: vec3f,fp: f32,ctl: vec4f) -> ContinuumMacroState {
-    let seed = u32(ctl.x);
+struct GlassHistory {
+    sd: f32, tangent: vec3f, key: u32, wear: f32, grad: vec3f, height: f32, healed: f32, ash: f32,
+}
+fn glass_history(p: vec3f,fp: f32,ctl: vec4f,seed: u32) -> GlassHistory {
     let anchor = glass_anchor(seed);
     let d = p-anchor;
     // Pull the rock history through a continuous 3D deformation. Include
@@ -85,10 +91,10 @@ fn glass_macro(p: vec3f,n: vec3f,fp: f32,ctl: vec4f) -> ContinuumMacroState {
     let phi0 = 6.28*glass_random(seed+6u);
     let u0 = dot(d,ku)+phi0;
     let v0 = dot(d,kv)-phi0;
-    let chart = vec2f(dot(p,GLASS_X),dot(p,GLASS_Y))+
+    let chart = vec2f(p.x+.37*p.z,p.y-.43*p.z)+
                 vec2f(.33*(sin(u0)-sin(phi0)),.28*(sin(v0)+sin(phi0)));
-    let jx = GLASS_X+.33*cos(u0)*ku;
-    let jy = GLASS_Y+.28*cos(v0)*kv;
+    let jx = vec3f(1,0,.37)+.33*cos(u0)*ku;
+    let jy = vec3f(0,1,-.43)+.28*cos(v0)*kv;
     let e = glass_impact(chart,seed);
     let k = e.key;
     let side = vec2f(-e.along.y,e.along.x);
@@ -103,7 +109,9 @@ fn glass_macro(p: vec3f,n: vec3f,fp: f32,ctl: vec4f) -> ContinuumMacroState {
     let fork = glass_segment(x,y,vec2f(-span*.51,span*.48),k,1.);
     let twig = glass_segment(x,y,vec2f(span*.07,span*.81),k,-.63);
     var seg = stem;
-    var width = .0012+.0018*glass_random(k+5u);
+    // Half widths are in metres. A 3–8 mm stem survives a hero pixel;
+    // daughters arrest in submillimetre tips at the same rest position.
+    var width = .0015+.0025*glass_random(k+5u);
     if abs(fork.x)<abs(seg.x) { seg=fork; width*=.64; }
     if abs(twig.x)<abs(seg.x) { seg=twig; width*=.48; }
     width *= (.25+.75*(1.-smoothstep(.52,1.,abs(x)/span)))*
@@ -152,7 +160,7 @@ fn glass_macro(p: vec3f,n: vec3f,fp: f32,ctl: vec4f) -> ContinuumMacroState {
     }
     // One chipped flank on the inside of a tensile split. Different radii and
     // a one-sided gate break the ellipse at its lip.
-    let axes = vec2f(e.span*1.13,.12+.052*glass_random(k+6u))*mix(.64,1.16,ctl.w);
+    let axes = vec2f(e.span*1.13,.12+.052*glass_random(k+6u))*mix(.72,1.32,ctl.w);
     let q = (vec2f(x,y)-vec2f(.009,-.032))/axes;
     let shell = max(0.,1.-dot(q,q));
     let sector = smoothstep(-.84,.12,q.y+.46*q.x);
@@ -171,61 +179,12 @@ fn glass_macro(p: vec3f,n: vec3f,fp: f32,ctl: vec4f) -> ContinuumMacroState {
     grad *= .63;
     height *= .63*e.scale;
     let ash = .10+.70*breccia+.20*grit;
-    let glass = vec3f(.006,.008,.010);
-    var base = mix(glass,vec3f(.027,.027,.026),wear*(.34+.5*ash));
-    var r = mix(mix(.085,.042,ctl.z),.27+.23*ash,wear);
     // Broad shell tilt survives minification. Step widths and scar heights
     // are in metres; the far reflector still changes direction at an old slip.
     let joint_width = .037;
     let lift = .0025*exposure*exp(-.5*joint*joint/(joint_width*joint_width));
     grad -= lift*joint/(joint_width*joint_width)*(-.37*jx+.93*jy);
     height += lift;
-    var phase = 0.;
-    let flow = glass_flow(p,seed);
-    let u = flow.x;
-    let du = flow.yzw;
-    let transport = normalize(vec3f(.90,.32,-.22));
-    let flow_dir = normalize(transport-du*dot(transport,du)/dot(du,du));
-    if ctl.y == 1. {
-        let layer = i32(floor(u/.37));
-        let lk = continuum_hash(bitcast<u32>(layer)^seed);
-        let level = glass_level(layer,seed);
-        let d = abs(u-level);
-        let flowing = dot(p,transport);
-        let smoke = glass_noise(vec2f(flowing*2.1+p.z*.58,u*1.4),lk+12u);
-        let w = (.007+.026*glass_random(lk+1u))*(.35+1.36*smoke)/length(du);
-        phase = exp(-1.35*d*d/(w*w))*(.16+.84*smoothstep(.17,.65,smoke));
-        let thread = smoke*smoke*exp(-abs(d-w*.72)/(.0014+.23*fp));
-        base = mix(glass,vec3f(.112,.129,.149),phase*(.23+.65*glass_noise(p.xy*4.8+vec2f(p.z),seed))+.080*thread);
-        r = mix(r,.118,phase*.85);
-    }
-    if ctl.y == 2. {
-        // Angular glass spalls, 10–70 mm across, in an abraded matrix.
-        let chip_chart = chart+vec2f(.016*sin(21.*p.y+7.*p.z),.023*sin(13.*p.x-17.*p.z));
-        let tile = chip_chart/.089;
-        let sk = glass_key(vec2i(floor(tile)),seed+723u);
-        let a = (fract(tile)-.5)*.089;
-        let ang = 6.28*glass_random(sk);
-        let dir = vec2f(cos(ang),sin(ang));
-        let b = vec2f(dot(a,dir),dot(a,vec2f(-dir.y,dir.x)));
-        let bevel = max(max(abs(b.x)*.91,abs(b.y+.29*b.x)*(1.18+.65*glass_random(sk+2u))),.87*b.x-b.y);
-        let radius = .005+.029*glass_random(sk+1u);
-        let pocket = smoothstep(.22,.63,glass_noise(chart*7.,seed+11u)+.26*wear);
-        phase = (1.-smoothstep(radius-.001,radius+.001+.35*fp,bevel))*
-                pocket*radius/(radius+.3*fp);
-        base = mix(vec3f(.034,.033,.031)*(.48+.74*breccia+.31*grit),glass,phase);
-        r = mix(.52+.13*breccia,.069,phase);
-        let along_chip = dir.x*jx+dir.y*jy;
-        let cross_chip = -dir.y*jx+dir.x*jy;
-        // The chipped glass changes inclination across a spoon-shaped face.
-        // A rough lip on the advancing side catches a narrow rim of light.
-        let rib = b.y/radius+.42*b.x*b.x/(radius*radius);
-        let lip = exp(-40.*(rib+.23)*(rib+.23));
-        r = mix(r,.29,phase*lip*.8);
-        grad += phase*((.13+.21*b.x/radius)*along_chip+
-                       (.24*b.y/radius+.18*lip)*cross_chip);
-
-    }
     // Short cooling cracks in the brecciated flank outnumber the long
     // tensile splits. Irregular pockets retain exposed glass between them.
     let fine = chart/.094+vec2f(.18*sin(chart.y*28.),.16*sin(chart.x*34.));
@@ -249,14 +208,157 @@ fn glass_macro(p: vec3f,n: vec3f,fp: f32,ctl: vec4f) -> ContinuumMacroState {
         healed = max(healed,local_width/(local_width+.34*fp)*
                      (1.-smoothstep(.12*local_width,local_width+feather,abs(dd)))*(.28+.72*grit));
     }
-    let fill = healed*select(.89,.27,ctl.y==1.);
-    let mineral = .33+.65*grit+.27*ash;
-    base = mix(base,vec3f(.32,.30,.268)*mineral,fill);
-    r = mix(r,.35,fill);
-    // Only the displaced side of the finite slip receives the alternate grain.
-    let moved = sd>0. && wear>.02;
-    return ContinuumMacroState(sd,tangent,select(0u,k,moved),flow_dir,wear,
-        base,r,phase,normalize(n-(grad-n*dot(n,grad))),height);
+    return GlassHistory(sd,tangent,select(0u,k,sd>0. && wear>.02),wear,grad,height,healed,ash);
+}
+
+// The two nearest nuclei define an actual 3D bisector. Its intersection with
+// the surface turns around corners; a thin section and a boulder see the same joint.
+struct GlassCell { q: vec3f, key: u32, other: u32, edge: f32, across: vec3f }
+fn glass_cell(p: vec3f,seed: u32) -> GlassCell {
+    let pitch = .218;
+    let cell = vec3i(floor(p/pitch));
+    let local = fract(p/pitch)-.5;
+    var best = 1e6;
+    var second = 1e6;
+    var q = vec3f(0);
+    var q2 = vec3f(0);
+    var key = 0u;
+    var other = 0u;
+    for (var z=-1;z<=1;z++) {
+        for (var y=-1;y<=1;y++) {
+            for (var x=-1;x<=1;x++) {
+                let off = vec3i(x,y,z);
+                let i = bitcast<vec3u>(cell+off);
+                let k = continuum_hash(seed^(i.x*73856093u)^(i.y*19349663u)^(i.z*83492791u));
+                let jitter = vec3f(vec3u(k&1023u,(k>>10u)&1023u,(k>>20u)&1023u))/1023.-.5;
+                let delta = local-vec3f(off)-.73*jitter;
+                let d = dot(delta,delta);
+                if d < best {
+                    second=best; q2=q; other=key;
+                    best=d; q=delta; key=k;
+                } else if d < second {
+                    second=d; q2=delta; other=k;
+                }
+            }
+        }
+    }
+    let ab = q-q2;
+    let inv = inverseSqrt(dot(ab,ab));
+    return GlassCell(q*pitch,key,other,.5*pitch*(second-best)*inv,ab*inv);
+}
+
+fn glass_macro(p: vec3f,n: vec3f,fp: MaterialFootprint,ctl: vec4f,seed: u32) -> ContinuumMacroState {
+    // Use fixed rest charts, blending only their *results*. Projecting into
+    // a frame that rotates with n would slide veins under a moving highlight.
+    let axes = array(vec3f(1,0,0),vec3f(0,1,0),vec3f(0,0,1));
+    var weights = continuum_tri_weights(n,8.);
+    weights *= smoothstep(vec3f(.015),vec3f(.055),weights);
+    weights /= dot(weights,vec3f(1));
+    var grad = vec3f(0);
+    var height = 0.;
+    var healed = 0.;
+    var wear = 0.;
+    var ash = 0.;
+    var sd = 1e5;
+    var nearest = 1e5;
+    var tangent = vec3f(1,0,0);
+    var plate = 0u;
+    for (var i=0u;i<3u;i++) {
+        if weights[i]==0. { continue; }
+        let basis = mat3x3f(axes[(i+1u)%3u],axes[(i+2u)%3u],axes[i]);
+        let h = glass_history(transpose(basis)*p,fp.width_m,ctl,seed^((2u-i)*7919u));
+        grad += weights[i]*(basis*h.grad);
+        height += weights[i]*h.height;
+        healed += weights[i]*h.healed;
+        wear += weights[i]*h.wear;
+        ash += weights[i]*h.ash;
+        if abs(h.sd)/weights[i] < nearest {
+            nearest = abs(h.sd)/weights[i];
+            sd = h.sd; tangent = basis*h.tangent; plate = h.key;
+        }
+    }
+    let cell = glass_cell(p,seed);
+    let k = cell.key;
+    let phi = 6.283185*glass_random(seed+325u);
+    let wave = dot(p,vec3f(13.,-8.,17.))+phi;
+    // Impact flanks own about one sixth of the outcrop. Of the rest, two
+    // cells in five retain smoky inclusions and hackle; the rest polish clear.
+    let medium = f32(glass_random(k+53u)<.40);
+    let fracture = max(medium,smoothstep(.04,.22,wear));
+    let dish = mix(.18,.64,fracture);
+    grad += dish*cell.q + (.012+.025*fracture)*sin(wave)*normalize(vec3f(13,-8,17));
+    let glass = vec3f(.006,.008,.010);
+    let haze = .5+.5*sin(wave+.9*sin(dot(p,vec3f(18.,9.,-11.))));
+    var base = glass + medium*haze*haze*vec3f(.008,.009,.011);
+    base = mix(base,vec3f(.028,.029,.030),wear*(.34+.5*ash));
+    var r = mix(mix(.077,.042,ctl.z)+.058*medium,.24+.19*ash,wear);
+
+    // Only permeable joints fill with silica. Use an unordered pair key:
+    // two sides of a facet must agree on the path, its fork and its aperture.
+    let joint = continuum_hash(min(k,cell.other)^continuum_hash(max(k,cell.other)));
+    let across = select(-cell.across,cell.across,k<cell.other);
+    let signed_edge = select(cell.edge,-cell.edge,k<cell.other);
+    let frame_j = continuum_surface_frame(across);
+    let t = dot(p,frame_j[0]);
+    let v = dot(p,frame_j[1]);
+    let bend = sin(53.*t+29.*v+phi)+.45*sin(121.*t-48.*v);
+    let opening = signed_edge-.0035*bend;
+    let run = fract(3.7*t+glass_random(joint+71u))-.5;
+    let fork = opening-.029*run;
+    let daughter = run>0. && run<.41 && abs(fork)<abs(opening);
+    let dist = select(opening,fork,daughter);
+    let width = select(.00075+.00125*glass_random(joint+8u),.00015+.0007*(1.-run/.41),daughter);
+    let sigma = max(.00007,length(vec2f(dot(fp.dx_m,across),dot(fp.dy_m,across))));
+    let aa = .5*sigma;
+    // Box integration preserves subpixel mineral coverage down to the 0.3 mm fork.
+    let coverage = clamp((min(dist+aa,width)-max(dist-aa,-width))/sigma,0.,1.);
+    let mineralized = f32(glass_random(joint+4u)<.57)*smoothstep(-.35,.32,sin(27.*t+16.*v+phi));
+    let infill = coverage*mineralized*(.40+.60*haze);
+    if infill>.01 && abs(dist)<abs(sd) { sd=dist; tangent=frame_j[0]; }
+    healed = max(healed,infill);
+    let rim = exp(-cell.edge/.003)*mineralized;
+    grad += .085*rim*across*continuum_band_gain(sigma,95.,390.);
+    var phase = 0.;
+    let flow = glass_flow(p,seed);
+    let du = flow.yzw;
+    let transport = normalize(vec3f(.90,.32,-.22));
+    let flow_dir = normalize(transport-du*dot(transport,du)/dot(du,du));
+    if ctl.y==1. {
+        let layer = i32(floor(flow.x/GLASS_BED_M));
+        let lk = continuum_hash(bitcast<u32>(layer)^seed);
+        let d = flow.x-glass_level(layer,seed);
+        let along = dot(p,transport);
+        let smoke = glass_noise(vec2f(along*5.,p.z*3.),lk+12u);
+        // A ~52 mm bed in a 235 mm interval exposes a silver interior beside
+        // clear glass. Fine laminae follow the same warped isosurface.
+        let w = .021+.013*smoke;
+        let feather = .005+.5*length(vec2f(dot(fp.dx_m,du),dot(fp.dy_m,du)));
+        phase = 1.-smoothstep(w-feather,w+feather,abs(d));
+        let lamina = .5+.5*cos(d*453.+1.4*sin(along*16.));
+        let silver = (.47+.62*smoke)*(.62+.38*mix(.5,lamina,continuum_band_gain(feather*2.,65.,82.)));
+        base = mix(base,vec3f(.100,.123,.145)*silver,phase);
+        r = mix(r,.125+.065*smoke,phase);
+    }
+    if ctl.y==2. {
+        // Whole 12–35 cm cleavage faces expose basalt or fresh glass. Only
+        // a step between unlike materials catches a rim; never outline cells.
+        let mirror = f32(glass_random(k+73u)<.45);
+        let neighbor = f32(glass_random(cell.other+73u)<.45);
+        let blend = .5*(1.-smoothstep(0.,max(.0004,aa),cell.edge));
+        phase = mix(mirror,neighbor,blend);
+        let step_rim = abs(mirror-neighbor)*exp(-abs(cell.edge-.0018)/(.0014+aa))*.0014/(.0014+aa);
+        let basalt = vec3f(.044,.043,.042)*(.80+.34*ash);
+        base = mix(basalt,glass,phase);
+        r = mix(.56+.12*ash,.051+.015*glass_random(k+25u),phase);
+        grad = .19*(vec3f(glass_random(k+1u),glass_random(k+2u),glass_random(k+3u))-.5)
+              +cell.across*step_rim*.42+.14*grad;
+        healed *= .12+.20*phase;
+    }
+    let fill = healed*select(.92,.30,ctl.y==1.);
+    base = mix(base,vec3f(.36,.355,.34)*(.51+.65*ash),fill);
+    r = mix(r,.32,fill);
+    return ContinuumMacroState(sd,tangent,plate,flow_dir,wear,base,r,phase,
+        normalize(n-(grad-n*dot(n,grad))),height);
 }
 
 // Evaluate finite grooves in a fixed oblique rest chart. Each groove and its
@@ -287,7 +389,7 @@ fn glass_polish_gradient(p: vec3f, fp: MaterialFootprint, m: ContinuumMacroState
     let h = -depth*exp(-.5*dy*dy/(width*width));
     let slope = -h*env*env*dy/(width*width);
     var grad = g*(a*(-4.*h*env*t/radius-slope*(tilt+.00007*t/radius))+b*slope);
-    let across = normalize(cross(normalize(cross(GLASS_X,GLASS_Y)),m.seam_tangent));
+    let across = cross(m.macro_normal_ws,m.seam_tangent);
     // A varying tangent is a direction, not a coordinate. Dotting it with
     // absolute position amplified curvature into a false high-frequency comb.
     let along = dot(p,normalize(vec3f(.81,.57,-.19)));
@@ -299,10 +401,11 @@ fn glass_polish_gradient(p: vec3f, fp: MaterialFootprint, m: ContinuumMacroState
     let trace = (1.-g*g)*depth*depth*.88623/width*(radius*.8127)/(.005*.0014);
     return vec4f(grad,trace);
 }
-fn continuum_obsidian(p: vec3f,n: vec3f,fp: MaterialFootprint,ctl: vec4f) -> ObsidianSurface {
-    let m = glass_macro(p,n,fp.width_m,ctl);
+fn continuum_obsidian_seeded(p: vec3f,n: vec3f,fp: MaterialFootprint,ctl: vec4f,seed: u32) -> ObsidianSurface {
+    let m = glass_macro(p,n,fp,ctl,seed);
     let seam = exp(-abs(m.d_seam_m)/.013);
-    let weight0 = .014+.90*m.wear_mask;
+    // Quiet glass bends the card slightly; freshly broken faces keep Wallner relief.
+    let weight0 = .045+.145*smoothstep(.072,.12,m.r_base)+.72*m.wear_mask;
     let weight1 = max(seam*.82,m.wear_mask*.74)+select(0.,.76*(1.-m.facies_mix),ctl.y==2.);
     // Beyond the donor pitch the only remaining BSDF is the smooth isotropic
     // one. Transport needs no triplanar taps, PSD decomposition or micro hits.
@@ -328,7 +431,7 @@ fn continuum_obsidian(p: vec3f,n: vec3f,fp: MaterialFootprint,ctl: vec4f) -> Obs
     for (var bank=0u; bank<2u; bank++) {
         let weight = select(weight0,weight1,bank==1u);
         if weight<.001 { continue; }
-        let t = continuum_tri_sample_meso(bank,p,n,fp,.001,.5,u32(ctl.x),m.plate_id,bank==1u,true);
+        let t = continuum_tri_sample_meso(bank,p,n,fp,.001,.5,seed,m.plate_id,bank==1u,true);
         let moments = continuum_reconstruct_moments(t);
         grad += weight*(ts[0]*moments.mu.x+ts[1]*moments.mu.y);
         trace += weight*weight*(moments.covariance.x+moments.covariance.z);
@@ -338,7 +441,7 @@ fn continuum_obsidian(p: vec3f,n: vec3f,fp: MaterialFootprint,ctl: vec4f) -> Obs
     // average over the same bounded segment population as the close evaluator.
     var scratch_loss = .00005183;
     if continuum_band_active(fp.min_axis_m,250.) {
-        let scratch = glass_polish_gradient(p,fp,m,u32(ctl.x));
+        let scratch = glass_polish_gradient(p,fp,m,seed);
         grad += scratch.xyz;
         let crossover = continuum_band_gain(fp.min_axis_m,250.,500.);
         scratch_loss = mix(scratch_loss,scratch.w,crossover);
@@ -347,14 +450,14 @@ fn continuum_obsidian(p: vec3f,n: vec3f,fp: MaterialFootprint,ctl: vec4f) -> Obs
     // pigment at the same crossover keeps the line from sparkling at distance.
     var mineral = 1.;
     if continuum_band_active(fp.min_axis_m,850.) && abs(m.d_seam_m)<.006 {
-        let u = vec2f(dot(p,GLASS_X),dot(p,GLASS_Y))*2600.;
-        let salt = glass_noise(u,u32(ctl.x)+199u);
+        let u = p*2600.;
+        let salt = glass_grit(u,seed+199u);
         let lip = exp(-abs(m.d_seam_m)/.0022);
         mineral += (.9*salt-.45)*lip*continuum_band_gain(fp.width_m,850.,3200.);
         // Fine angular fragments sharpen the infill only within a few grain
         // diameters of the slip. Each band fades at its own projected pitch.
         if continuum_band_active(fp.min_axis_m,3200.) {
-            let crystal = glass_noise(u*3.74+vec2f(salt*.7),u32(ctl.x)+213u);
+            let crystal = glass_grit(u*3.74+vec3f(salt*.7),seed+213u);
             let grit = smoothstep(.32,.62,crystal)-.5;
             mineral += .56*grit*lip*continuum_band_gain(fp.width_m,3200.,12500.);
         }
@@ -362,4 +465,8 @@ fn continuum_obsidian(p: vec3f,n: vec3f,fp: MaterialFootprint,ctl: vec4f) -> Obs
     let normal = normalize(m.macro_normal_ws-(grad-n*dot(n,grad)));
     return ObsidianSurface(m.albedo_mean*(1.+pigment)*mineral,normal,
         continuum_fold_residual_variance(m.r_base,trace+scratch_loss));
+}
+
+fn continuum_obsidian(p: vec3f,n: vec3f,fp: MaterialFootprint,ctl: vec4f) -> ObsidianSurface {
+    return continuum_obsidian_seeded(p,n,fp,ctl,u32(ctl.x));
 }

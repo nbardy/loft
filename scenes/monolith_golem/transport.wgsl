@@ -232,8 +232,35 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
     return StoneSurface(base,norm,.83,0.,.38,0.,0.,vec3f(0),1.);
   }
   if round({{PRESET}}()) == 6. {
-    let g = continuum_obsidian(p,n,footprint,{{CONTROLS}}());
-    return StoneSurface(g.albedo,g.normal,g.roughness,0.,OBSIDIAN_F0/.08,0.,0.,vec3f(0),1.);
+    let ctl = {{CONTROLS}}();
+    // Keep all 32 seed bits: a float control would alias distinct histories.
+    // Only the rest-space lookup changes; every stone reads the same two donors.
+    let rock_seed = u32(ctl.x)^continuum_hash(hit.id*2654435761u+17u);
+    var center = vec3f(-.06,2.08,.73);
+    let head_x = normalize(vec3f(1,.067,.085));
+    let head_z = normalize(cross(head_x,vec3f(0,1,0)));
+    var frame_ws = mat3x3f(head_x,cross(head_z,head_x),head_z);
+    if hit.id < LEFT_EYE {
+      center = RayBlocks[hit.id].center_radius.xyz;
+      // The fitted support planes follow each block's long axis. Strip scale
+      // and keep the third plane's handedness so a millimetre stays a millimetre.
+      let x = normalize(RayBlocks[hit.id].planes[0].xyz);
+      let b = RayBlocks[hit.id].planes[1].xyz;
+      let y = normalize(b-x*dot(b,x));
+      let z = cross(x,y);
+      frame_ws = mat3x3f(x,y,z*sign(dot(z,RayBlocks[hit.id].planes[2].xyz)));
+    }
+    let local = transpose(frame_ws);
+    let offset = 2.7*(vec3f(glass_random(rock_seed+1u),glass_random(rock_seed+2u),
+                            glass_random(rock_seed+3u))-.5);
+    let local_fp = MaterialFootprint(local*footprint.dx_m,local*footprint.dy_m,
+                                     footprint.width_m,footprint.min_axis_m);
+    let g = continuum_obsidian_seeded(local*(p-center)+offset,local*n,local_fp,ctl,rock_seed);
+    let tint = mix(vec3f(.83,.88,.94),vec3f(1.12,1.03,.92),glass_random(rock_seed+4u));
+    // The polish varies most on exposed glass. Leave the matte rind's width intact.
+    let dr = .030*(glass_random(rock_seed+5u)-.5)*(1.-smoothstep(.09,.25,g.roughness));
+    return StoneSurface(g.albedo*tint,frame_ws*g.normal,max(.04,g.roughness+dr),
+                        0.,OBSIDIAN_F0/.08,0.,0.,vec3f(0),1.);
   }
   let fire = select(0.,fire_seams(p,n,hit.id),variant==4u);
   let site = StoneSite(p,n,fp,.6,hit.cavity,hit.wear,0.,0.,fire);

@@ -18,8 +18,15 @@ fn bodies(p: vec3f, specimen: f32) -> f32 {
         let cuts = max(max(dot(q,normalize(vec3f(-.38,.52,.73)))-.080,
                            dot(q,normalize(vec3f(.58,.65,.44)))-.093),
                            dot(q,normalize(vec3f(.70,-.47,.51)))-.104);
-        let w = max(.021-abs(outer-cuts),0.);
-        return max(outer,cuts)+w*w/.084;
+        // Several intersecting fresh breaks truncate the rolled shoulder. A
+        // submillimetre arris splits the softbox into hard, differently tilted shards.
+        let lip = max(dot(q,normalize(vec3f(-.73,.39,.64)))-.102,
+                      dot(q,normalize(vec3f(-.50,.79,.26)))-.091);
+        let tip = max(dot(q,normalize(vec3f(.35,-.25,1)))-.101,
+                      dot(q,normalize(vec3f(-.67,-.29,.71)))-.110);
+        let cut = max(cuts,max(lip,tip));
+        let w = max(.0008-abs(outer-cut),0.);
+        return max(outer,cut)+w*w/.0032;
     }
     let a = length(p-vec3f(-.115,.105,-.022))-.105;
     let q = p-vec3f(.127,.082,.025);
@@ -89,9 +96,9 @@ fn studio_px(px: vec2f) -> vec4f {
         p.z = -.19*(dome-.17);
         if ctl.y==1. && {{LOCKED}}()<.5 {
             // Slice through one veil on the same physical plane at every
-            // magnification. Its z derivative stays positive by construction.
+            // magnification. Its z derivative stays negative by construction.
             let center = anchor+vec3f(shift,0);
-            let target_u = glass_level(i32(floor(glass_flow(center,u32(ctl.x)).x/.37)),u32(ctl.x))+.005;
+            let target_u = glass_level(i32(floor(glass_flow(center,u32(ctl.x)).x/GLASS_BED_M)),u32(ctl.x))+.005;
             var z = 0.;
             for (var i=0u;i<4u;i++) {
                 let f = glass_flow(center+vec3f(0,0,z),u32(ctl.x));
@@ -126,7 +133,7 @@ fn studio_px(px: vec2f) -> vec4f {
             object_p = p;
             n = body_normal(p,cam.y);
             p += anchor+vec3f(-.014,-.072,-.065);
-            if cam.y==2. { p += vec3f(-.010,.034,-.007); }
+            if cam.y==2. { p += vec3f(.091,.050,-.036); }
         } else {
             var shadow = 1.;
             for (var j=1u;j<=10u;j++) {
@@ -160,7 +167,7 @@ fn studio_px(px: vec2f) -> vec4f {
             case 2u: { light = s.normal*.5+.5; }
             case 3u: { light = vec3f(s.roughness); }
             case 4u: {
-                let m = glass_macro(p,n,fp.width_m,ctl);
+                let m = glass_macro(p,n,fp,ctl,u32(ctl.x));
                 return vec4f(f32(m.wear_mask>.12),f32(s.roughness<=.085),f32(m.facies_mix>.35),1);
             }
             case 5u: {
