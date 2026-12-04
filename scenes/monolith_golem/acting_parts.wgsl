@@ -1,7 +1,8 @@
 {{STORAGE}}
 {{RIG}}
 @group(1) @binding(0) var<storage,read> MotionKeys: array<vec4f>;
-@group(1) @binding(1) var<storage,read_write> ActingParts: array<ActingPart>;
+@group(1) @binding(1) var<storage,read> AudioSignals: array<vec4f>;
+@group(1) @binding(2) var<storage,read_write> ActingParts: array<ActingPart>;
 
 @compute @workgroup_size(64)
 fn pose_parts(@builtin(global_invocation_id) thread: vec3u) {
@@ -69,7 +70,8 @@ fn pose_parts(@builtin(global_invocation_id) thread: vec3u) {
     let center=MotionKeys[k+4u].xyz+{{ROTATE}}(part.rotation,bind-NECK);
     part.center_radius=vec4f(center,select(0.135,1.04,id==HEAD));
     part.controls=vec4f(select(0.29,0.76,id==HEAD),face.y,face.x,face.z);
-    part.planes[0].w=MotionKeys[k+31u].x;
+    let audio_row=AudioSignals[min(191u,k/(4u*WORDS))];
+    part.planes[0]=vec4f(audio_row.xyz,MotionKeys[k+31u].x);
   }
   ActingParts[id] = part;
 }

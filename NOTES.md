@@ -11,3 +11,9 @@ Both Wave 1.5 reviews identify the same gait problem. The previous fast rig asks
 **Camera and face.** Track from the lit three-quarter flank, crane down into the pivot and bring the lens close enough for the jaw, orbital fractures and cocked brow to read. Pull wide for the last hand spread. Use distinct waveform bands for fissure extent and emission, and mux the waveform used for the extraction. Prefer this run’s sister audio master when available. Encode both clips as H.264 with front-loaded metadata.
 
 **Instrument.** Inspect full-size lossless frames and a 12-exposure plate. Read the same pose words that draw the stones. Track planted shoulder advance, rear-toe clearance, transverse root displacement, jaw aperture, camera position, chest contacts and decoded stream properties. Render results pending.
+
+## 2026-12-04 08:56 UTC · Camera and waveform integration
+
+**Direction.** Use the actual Loft camera for every exposure. Center tracking on the measured hip position, with a 32° vertical field of view. Move from approximately 6.6 m at the run to 2.65 m at the roar, and return to 7.1 m for the hands. The camera, visibility and shadow receivers then use the same projection. Feed the sister study’s 24 Hz acoustic rows into the head/eye pose compute pass and use its impact channel during the chest beats. Expect a wider cut in the same facial coordinate system and a higher red-to-green emission ratio as the voice peaks.
+
+**Alternatives.** A screen crop cannot reveal the underside of the chin. Per-frame duplicated image processing would decouple shadow geometry from the growing fissures. Reuse the existing 16-byte table upload and native camera controls. Results pending the first plate.

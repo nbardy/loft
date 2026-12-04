@@ -66,7 +66,7 @@ fn field(p: vec3f, id: u32) -> f32 {
     let cock=0.092*ActingParts[id].planes[0].w*smoothstep(0.01,0.23,q.x)
       *smoothstep(0.07,0.19,q.y)*(1.-smoothstep(0.31,0.51,q.y));
     let skull={{HEAD}}(q+{{HEAD_CENTER}}()-vec3f(0.,cock,0.),ctl.y,ctl.z,ctl.z);
-    let cut=orbital_fault(q,{{BANDS}}().x);
+    let cut=orbital_fault(q,ActingParts[id].planes[0].x);
     return max(skull,min(skull+0.009,-cut));
   }
   let q = p - b.xyz;
@@ -178,7 +178,7 @@ fn normal(p: vec3f, id: u32) -> vec3f {
   tone=clamp(tone*(0.62+0.55*mineral)-0.27*glass,0.,1.);
   rough=mix(rough,0.17,glass);
   var lit = {{LIGHT}}(tone,rough,n,-rd,sun,shadow,0.82);
-  let bands={{BANDS}}();
+  let bands=ActingParts[id].planes[0].xy;
   let heat=mix(vec3f(1.,0.24,0.018),vec3f(1.,0.014,0.003),bands.y);
   let gain=0.85+7.8*bands.y;
   lit+=vec3f(0.18,0.26,0.34)*pow(1.-max(0.,dot(n,-rd)),3.)*smoothstep(-0.4,0.85,n.y-n.z);

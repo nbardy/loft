@@ -14,9 +14,6 @@ param track_z: f = 0.0 in -12.0..12.0
 param track_y: f = 1.49 in 0.0..5.0
 param dolly: f = 8.4 in 2.0..12.0
 param crane: f = 1.38 in 0.15..5.0
-param rumble_signal: f = 0.0 in 0.0..1.0
-param roar_peak_signal: f = 0.0 in 0.0..1.0
-fn lava_bands() -> v2 = [rumble_signal,roar_peak_signal]
 param clay: f = 0.0 in 0.0..1.0
 
 param joint_readback: f = 0.0 in 0.0..1.0
@@ -81,8 +78,10 @@ schedule Main {
       bind: limb_bind,ik: soft_2bone_step,home: goal,
       spring: impact_spring,arc: swing_arc,slerp: q_slerp)
   }
+  # Rows use the 24 Hz waveform packet from tools/audio/extract_signals.py.
+  table(AudioSignals,row: MotionWord,capacity: 192)
   table(ActingParts, row: ActingPart, capacity: 68)
-  pass pose_parts reads [FrameUniform,MotionKeys] writes [ActingParts] {
+  pass pose_parts reads [FrameUniform,MotionKeys,AudioSignals] writes [ActingParts] {
     dispatch("acting_parts.wgsl","pose_parts",v3(2,1,1),storage: "acting_storage.wgsl",
       rig: "motion_rig.wgsl",rotate: q_rot,mul: q_mul,layout: slab_layout,
       support: block_support,ember_center: ember_center)
@@ -94,7 +93,7 @@ schedule Main {
     draw("acting_proxy.wgsl","vs_proxy","fs_shadow",vertices: 396,cull: none,blend: opaque,
       storage: "acting_storage.wgsl", shadow_pcf: "",
       combine: block_combine, head: head_sculpt, eye: eye_field, head_center: head_center,
-      rotate: q_rot, conjugate: q_conj, light: preview_light, ember: preview_ember, bands: lava_bands,
+      rotate: q_rot, conjugate: q_conj, light: preview_light, ember: preview_ember,
       aov_mode: 0, shadow_fn: "1.0")
   }
   tile_classify(Vis64, tile: 8)
@@ -103,7 +102,7 @@ schedule Main {
     draw("acting_proxy.wgsl","vs_proxy","fs_surface",vertices: 408,cull: none,blend: opaque,
       storage: "acting_storage.wgsl", shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",
       combine: block_combine, head: head_sculpt, eye: eye_field, head_center: head_center,
-      rotate: q_rot, conjugate: q_conj, light: preview_light, ember: preview_ember, bands: lava_bands,
+      rotate: q_rot, conjugate: q_conj, light: preview_light, ember: preview_ember,
       aov_mode: if aov == normal { 1 } else { 0 },
       shadow_fn: "vol_shadow_map_pcf(p,n,sun,0.012,in.clip.xy,1.9)")
   }
