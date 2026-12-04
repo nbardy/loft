@@ -77,4 +77,14 @@ The reduced crop keeps both hands in view on the roar and final front pose. The 
 
 ### Observed result
 
-Pending the scored beauty and clay sheets.
+Both eyes stay visible at the three contact frames, including the third strike where the first fist returns. The three-quarter clay view makes the wrist-to-rib path easier to read because the front camera foreshortens the impact depth. The torso springs back after each arrival. The chin settles forward as the hands open, and the full silhouette stays inside the delivery camera. The roaring brow and lip show a little shadow aliasing at native size. The score reads as a 6/10 motion preview on the absolute character craft scale. The approach is a held breathing handoff and the sound and fracture emission sit with their respective studies.
+
+## Delivery verification
+
+- Source revision rendered: `735955cc`. The archive includes the bind-pose failure, native snapshot probe and intermediate contact and clay renders under `attempts/`.
+- The delivered AV1 preview decodes to 192 frames at 24 fps, 8.000 s, and 768×512. Inspected all decoded frames in six contact sheets, both final clay sheets, the 8-frame filmstrip and the 12-frame storyboard. Also reviewed the storyboard in grayscale.
+- The linear HDR audit covered all 192 frames and found zero non-finite pixels. Frame 136 (5.667 s), 145 (6.042 s) and 153 (6.375 s) are the three authored impact endpoints. The beauty sequence has 188 distinct lossless reframed images before encoding.
+- Apple M4 Metal at a shared 10% allocation measured 32.65 ms GPU p95 and 208.8 ms render-request p95. The GPU measurement met the 50 ms target. Request p95 exceeded the 200 ms target by 8.8 ms. These are shared-run measurements.
+- The prebuilt `loft check` passed for all three changed Loft files. Both independent grammars accepted them. The grammar wrapper separately reports the original `AGENT_CARD.md` at 1,400 tokens against its strict under-1,400 limit. The workspace-wide static suite was incomplete. The branch diff under `crates/` is empty.
+
+Reproduce with `uv run --script scenes/monolith_golem/render_acting.py ARCHIVE --gpu-util 10`. Add `--review` for the clay sheets.
