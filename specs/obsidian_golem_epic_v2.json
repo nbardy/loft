@@ -1,0 +1,135 @@
+{
+  "spec_id": "obsidian_golem_epic_v2",
+  "title": "Obsidian-Granite Monolith Golem Epic v2: Composite Geology, Dual-Signal Audio Compute Graph, Gorilla Arm-Vault Cinematography & Volume-Carved Cedar Trees",
+  "spec_doc": "specs/obsidian_golem_epic_v2.md",
+  "rollout_root": "/Users/nicholasbardy/git/loft/out/rollouts",
+  "default_model": "gpt-6.2-astra",
+  "default_reasoning_effort": "high",
+  "read_first": [
+    "AGENTS.md",
+    "AGENT_CARD.md",
+    "docs/LOFT_QUICKSTART.md",
+    "design_docs/meta_engine.md",
+    "design_docs/continuum_materials.md",
+    "design_docs/audio_meta_engine.md",
+    "design_docs/model_orchestration_notes.md",
+    "docs/STUDIES.md",
+    ".agents/skills/continuum-pbr-craft/SKILL.md",
+    ".agents/skills/motion-craft/SKILL.md",
+    ".agents/skills/audio-sound-direction/SKILL.md",
+    "specs/obsidian_golem_epic_v2.md"
+  ],
+  "studies": [
+    {
+      "id": "study_01_composite_granite_obsidian_lava",
+      "wave": 1,
+      "title": "Composite Dark Granite + Large Volume-Carved Obsidian Slabs/Leaking Seams + Dual-Signal Audio-Driven Lava Eyes",
+      "engine": "multi_bounce_hdr",
+      "base_files": [
+        "stdlib/materials/volume_fissures.wgsl",
+        "stdlib/materials/continuum_carved_obsidian.wgsl",
+        "stdlib/materials/continuum_granite.wgsl",
+        "stdlib/textures/granite_study.wgsl",
+        "scenes/monolith_golem/obsidian_part.wgsl",
+        "scenes/monolith_golem/granite_part.wgsl",
+        "scenes/monolith_golem/transport.wgsl",
+        "scenes/monolith_golem/capture_carved.loft",
+        "scenes/continuum_obsidian_sheet/carved_studio.wgsl"
+      ],
+      "objective": "Combine our merged B+H Volume-Carved Obsidian (978d257d) with our gold Weathered Quarry Granite (9828fa04) and gold study_04 Lava Eye Seams (0 LOC in crates/): (1) Create a unified composite geological hero material featuring bold larger fractured obsidian slabs and glossy obsidian veins visibly leaking/oozing out of carved cracks interlaced with large structural sections of Dark Weathered Quarry Granite (crystal speckle + dark granite-through-obsidian geological seams) — keeping real B+H silhouette-breaking volume carving and 0 non-finite HDR pixels. (2) Wire the gold orbital lava eye seams to TWO explicit dual-signal inputs (rumble_signal 0..1 -> grows spatial lava seam scope/spread outward across brow/cheek during pre-roar look-up; roar_peak_signal 0..1 -> surges HDR light magnitude and shifts blackbody color continuously from warm molten orange -> fierce incandescent volcanic crimson-red during the roar). (3) Render and visually inspect renders/composite_geology_sheet.webp (full 66-rock Golem + 2.5x face crop + Film Studio beveled block & sphere showing granite-through-obsidian seams and leaking obsidian), renders/audio_reactive_lava_5step.webp (5-step sequence across (rumble, roar_peak) = (0.0,0.0), (0.55,0.05) look-up growth, (0.85,0.45) roar onset, (0.95,1.00) blazing red roar peak, (0.35,0.15) post-roar ember settle), renders/metrics.json, and NOTES.md.",
+      "deliverables": [
+        "renders/composite_geology_sheet.webp",
+        "renders/audio_reactive_lava_5step.webp",
+        "renders/metrics.json",
+        "NOTES.md"
+      ]
+    },
+    {
+      "id": "study_02_audio_v3_dual_signal_graph",
+      "wave": 1,
+      "title": "3D Physics Audio v3 (Dense Obsidian Stone + True Open-Mouth Roar) + Reusable Sound->Dual-Signal Compute-Graph Bridge",
+      "engine": "python_physics_audio",
+      "base_files": [
+        "design_docs/audio_meta_engine.md",
+        ".agents/skills/audio-sound-direction/SKILL.md",
+        "tools/audio/loft_obsidian_audio_v2.py",
+        "scenes/monolith_golem/fast_motion_preview.loft"
+      ],
+      "objective": "Read Wave 1.5 feedback in /Users/nicholasbardy/git/loft/out/rollouts/wave15_pillars_astra/20261204T062704Z/pillar_audio_astra/FEEDBACK.md. Upgrade our 3D Physics Audio engine and build Loft's reusable Sound->Signal compute-graph bridge (0 LOC in crates/): (1) Fix BOTH owner-flagged timbre misses in tools/audio/loft_obsidian_audio_v3.py: (a) eliminate the hollow 142 Hz bongo chest-thump resonance — voice knuckle plants and chest strikes as DENSE MULTI-TON SOLID OBSIDIAN/BASALT STONE impacts (sharp high-density rock-on-rock crack transient + brittle glass/mineral clack partials + deep unpitched seismic sub-thump, zero hollow drum cavity ring); (b) replace the low closed-throat growl with a FEROCIOUS OPEN-MOUTHED ROAR (explosive wide-tract 400-2800 Hz tearing formant blast + brutal subharmonic vocal chaos + sweeping aggressive pitch climax into a tearing cavern tail). Pass ALL Anti-Blowout QA gates AND audition roar_master_v3.wav directly! (2) Build reusable stdlib/audio/signal.loft + stdlib/audio/signal.wgsl + tools/audio/extract_signals.py that reads any rendered .wav and exports TWO clean, normalized, deterministic GPU-ready signals at 96 Hz / 24 Hz (rumble_signal from 30-180 Hz seismic/breath rumble -> drives lava seam scope/growth; roar_peak_signal from 400-2800 Hz open-mouth roar formant peak + grit -> drives lava HDR light magnitude & orange->red shift; plus impact_shock transient for chest-beat camera shake). Verify loft check passes on a minimal AudioSignal consumer! (3) Update .agents/skills/audio-sound-direction/SKILL.md to ban AV1 in .mp4 (MANDATORY: libx264 -pix_fmt yuv420p -movflags +faststart + aac) and warn against hollow bongo cavity resonances on solid stone. Deliver renders/roar_master_v3.wav, renders/audio_signals_dual_plot.webp, renders/audio_signals.json, renders/audio_qa_v3.json, renders/obsidian_roar_v3_muxed_h264.mp4 (QuickTime-safe H.264 + AAC!), and NOTES.md.",
+      "deliverables": [
+        "renders/roar_master_v3.wav",
+        "renders/audio_signals_dual_plot.webp",
+        "renders/audio_signals.json",
+        "renders/audio_qa_v3.json",
+        "renders/obsidian_roar_v3_muxed_h264.mp4",
+        "NOTES.md"
+      ]
+    },
+    {
+      "id": "study_03_gorilla_arm_vault_camera_fast",
+      "wave": 1,
+      "title": "Gorilla Knuckle-Vault Arm-Hoist Run + Expressive Acting + Cinematic Camera Choreography & Live Dual-Signal Lava Preview (H.264)",
+      "engine": "fast_motion_preview",
+      "base_files": [
+        ".agents/skills/motion-craft/SKILL.md",
+        "stdlib/motion/solve.loft",
+        "stdlib/motion/springs.loft",
+        "stdlib/motion/dcm.loft",
+        "stdlib/motion/act.loft",
+        "scenes/monolith_golem/fast_motion_preview.loft",
+        "scenes/monolith_golem/motion_preview.loft",
+        "scenes/monolith_golem/motion_pose.wgsl",
+        "scenes/monolith_golem/performance.wgsl"
+      ],
+      "objective": "Read Wave 1.5 motion feedback in /Users/nicholasbardy/git/loft/out/rollouts/wave15_pillars_astra/20261204T062704Z/pillar_motion_astra/FEEDBACK.md and /Users/nicholasbardy/git/loft/out/rollouts/wave15_pillars_astra/opus_motion_challenger/FEEDBACK.md. Build the fast-preview Director's Cut (0 LOC in crates/, MANDATORY QuickTime-safe libx264 -pix_fmt yuv420p -movflags +faststart — NEVER AV1!): (1) Fix the waddle completely: build a TRUE GORILLA KNUCKLE-VAULT ARM-HOIST RUN (0.0-2.4s) where the long front arms reach forward, plant firmly on knuckles (<1mm drift, 0 IK snaps via rate-clamped Soft-IK), and dynamically HOIST/PULL/VAULT the heavy ribcage and hips upward and forward through the shoulders like a real charging silverback gorilla (pendulum arm-vault forward surge + rear leg gather, NOT a side-to-side waddle!). (2) Combine the best expressive acting beats: planted-fist pivot & gaze lock (2.4-3.4s) -> deep inhale anticipation & dramatic head look-up as orbital lava seams physically widen (3.4-3.9s, driven by rumble_signal) -> massive open-jaw roar with surging orange->volcanic red HDR lava glow (3.9-5.3s, driven by roar_peak_signal) -> curved Bezier overswing two-fisted chest beats with opposite counterbalance arm & torso recoil (5.3-6.6s) -> charismatic arms-wide splayed-finger 'what, fight me!' stance with cocked stone brow (6.6-8.0s). (3) Add cinematic camera choreography: low 3/4 tracking pan during the arm-vault knuckle-run -> crane-down & slow push-in on pivot/look-up -> dramatic tight low-angle push-in on roar with subtle chest-beat shockwave camera tremor -> heroic pull-back framing the full challenge silhouette. (4) Update .agents/skills/motion-craft/SKILL.md with the gorilla arm-vault mechanics AND mandatory H.264 yuv420p faststart rule. Deliver renders/gorilla_arm_vault_run_h264.mp4, renders/cinematic_director_cut_fast_h264.mp4, renders/director_contact_12f.webp, renders/ik_camera_audit.json, and NOTES.md.",
+      "deliverables": [
+        "renders/gorilla_arm_vault_run_h264.mp4",
+        "renders/cinematic_director_cut_fast_h264.mp4",
+        "renders/director_contact_12f.webp",
+        "renders/ik_camera_audit.json",
+        "NOTES.md"
+      ]
+    },
+    {
+      "id": "study_04_volume_carved_cedar_trees",
+      "wave": 1,
+      "title": "Volume-Carved Old-Growth Cedar Bark on Real Sculpted Trees & Cut Stumps (Off the Golem!)",
+      "engine": "multi_bounce_hdr",
+      "base_files": [
+        "stdlib/materials/volume_fissures.wgsl",
+        "stdlib/materials/continuum_bark.wgsl",
+        "stdlib/textures/bark_wood_study.wgsl",
+        "scenes/continuum_granite_bark_sheet/bark_view.wgsl",
+        "scenes/continuum_granite_bark_sheet/view.loft"
+      ],
+      "objective": "Read Wave 1.5 bark feedback in /Users/nicholasbardy/git/loft/out/rollouts/aaa_timber_granite_polish/20261204T062726Z/study_bark_aaa_push/FEEDBACK.md. Bark belongs on REAL TREES, not stone golems! Build a dedicated sculpted old-growth Western Red Cedar tree showcase scene (scenes/continuum_cedar_tree/, 0 LOC in crates/) applying our newly merged B+H Volume-Carved SDF -> Recession-Coupled Continuum architecture: (1) Sculpt a realistic old-growth cedar trunk with flared buttress roots, subtle organic trunk taper/twist, a snapped/sawn side branch stub revealing true concentric end-grain growth rings, and forest mossy soil plinth. (2) Carve REAL volumetric vertical shredding/interlacing fibrous cedar bark plates directly into the trunk SDF (F = B + H_bark, Lipschitz-bounded, 12-38 mm deep furrows!) so bark ridges physically break the tree silhouette, cast real self-shadows inside deep fissures, and couple recession depth to dark wet furrow fiber vs. sun-bleached reddish-brown outer shredded bast + lichen/moss patches! (3) Render multi-bounce HDR Film Studio + Grazing Rake + side-by-side comparison against the real Western Red Cedar photo reference in out/pairwise_continuum_2026_12_04/. Verify 0 non-finite HDR pixels and deliver renders/cedar_tree_hero_sheet.webp, renders/cedar_volume_carved_aov.webp, renders/metrics.json, and NOTES.md.",
+      "deliverables": [
+        "renders/cedar_tree_hero_sheet.webp",
+        "renders/cedar_volume_carved_aov.webp",
+        "renders/metrics.json",
+        "NOTES.md"
+      ]
+    },
+    {
+      "id": "study_05_epic_aaa_multibounce_movie",
+      "wave": 2,
+      "title": "Epic AAA Multi-Bounce HDR Atmospheric Hero Movie (Composite Granite-Obsidian + Dual-Signal Lava Eyes + Arm-Vault Cinema + Audio v3)",
+      "engine": "multi_bounce_hdr",
+      "base_files": [
+        "scenes/monolith_golem/main.loft",
+        "scenes/monolith_golem/capture_carved.loft",
+        "scenes/monolith_golem/transport.wgsl",
+        "stdlib/audio/signal.loft",
+        "stdlib/materials/volume_fissures.wgsl"
+      ],
+      "objective": "Wave 2 final hero integration after merging Wave 1.6 winners: fuse Composite Dark Granite + Volume-Carved Obsidian + Dual-Signal Sound-Driven Lava Eyes (rumble_signal widening scope on look-up, roar_peak_signal surging orange->crimson-red HDR light magnitude) + Gorilla Arm-Vault Run & Cinematic Camera Choreography + Moody Volcanic Cavern Key/Rim Lighting & Atmospheric Haze/Ash + Dense Obsidian Roar Audio v3 into the final 8.0s multi-bounce HDR movie (libx264 yuv420p + AAC 48kHz). Deliver renders/obsidian_golem_epic_aaa_h264.mp4, renders/epic_hero_contact_12f.webp, renders/epic_hero_stills_4k.webp, renders/metrics.json, and NOTES.md.",
+      "deliverables": [
+        "renders/obsidian_golem_epic_aaa_h264.mp4",
+        "renders/epic_hero_contact_12f.webp",
+        "renders/epic_hero_stills_4k.webp",
+        "renders/metrics.json",
+        "NOTES.md"
+      ]
+    }
+  ]
+}
