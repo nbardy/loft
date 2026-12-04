@@ -52,12 +52,22 @@ def server(scene_file, work):
 
 def render(post, name, size, live):
     started = time.monotonic()
-    reply = post("render", {"out": name+".png", "size": size, "t": 7.31, "live": live})
+    request = {"out": name+".png", "size": size, "t": 7.31, "live": live}
+    # Metal occasionally returns a stale end tick on a shared adapter.
+    # Repeat the identical frame and require a valid native timing record.
+    for attempt in range(3):
+        try:
+            reply = post("render", request)
+            break
+        except RuntimeError as exc:
+            if "unusable required timestamps" not in str(exc) or attempt == 2:
+                raise
+            print(f"{name}: repeating capture after rejected GPU timestamps", flush=True)
     m = reply["metrics"]
     if any("live param" in w for w in m.get("warnings", [])):
         raise RuntimeError(m["warnings"])
     return dict(size=size, live=live, gpu_ms=m["gpu_ms"], wall_s=time.monotonic()-started,
-                pass_ms=m["pass_ms"], warnings=m.get("warnings", {}))
+                pass_ms=m["pass_ms"], warnings=m.get("warnings", {}), timestamp_retries=attempt)
 
 
 PAPER, INK, SUB, RULE = "#eeede7", "#19201e", "#4d5b57", "#c6c9c0"
