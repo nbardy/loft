@@ -1,0 +1,15 @@
+# Obsidian audio v3 · isolated study
+
+## 2026-12-04 08:51 UTC · source, room and picture
+
+The owner heard a hollow 142 Hz chest strike and a closed-throat growl in Wave 1.5. Use the archived Study 03 acting picture (192 frames at 24 fps) as the timing reference. Keep its contacts, sculpt rows, stereo receiver, image sources and common gain. The simultaneous camera study has its own motion score.
+
+**Prediction.** A short aperiodic ground impulse underneath a hard asperity fracture and several independently damped mineral modes above 700 Hz should remove the chest pitch while keeping individual chest hits on frames 136, 145 and 153. Compare 120–165 Hz energy in the first 140 ms of each received chest hit against v2. A jaw-driven bank of broad resonators excited by irregular glottal closures, ventricular modulation and a pressure-driven turbulent jet should concentrate roar energy in 400–2800 Hz. Predict at least +6 dB versus 30–180 Hz in the sustained master roar, with a rising pitch crest and descending release. Bring up low airflow during the pre-roar pivot. Preserve the 0-sample mux offset and the anti-blowout limits on the reopened master and decoded AAC.
+
+A notch at 142 Hz would leave the synthesized vault intact. Boosting mids on the v2 master would brighten the feet and room along with the mouth. Change the two emitters upstream. Use CPU H.264 transcode of the existing picture and keep its original cadence.
+
+## 2026-12-04 08:51 UTC · waveform to Loft
+
+Measure per-channel band energy on the WAV sample clock. Compute 96 envelope rows per second and pool each consecutive group of four onto its picture frame. Follow bass energy for seam reach, formant level for emission, and coincidence of low and high onsets for impact shake. Normalize once on the 96 Hz timeline. Predict 768 simulation rows, 192 picture rows, three separable chest attacks, and distinct inhale/roar responses. Export 16-byte rows through the existing table-upload ABI and run a minimal scene that reads a clock-selected row. Authored animation envelopes would hide broken sound-to-picture coupling. No Rust changes.
+
+Score after render, playback, graph sampling and mux decode.
