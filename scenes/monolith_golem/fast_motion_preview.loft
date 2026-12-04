@@ -1,0 +1,111 @@
+use self::main::{block_combine, block_support, dais_field, ember_center, eye_emission, eye_field, head_sculpt, hdr_audit, slab_layout}
+use stdlib::motion::solve::{limb_bind,soft_2bone_step}
+use stdlib::motion::dcm::{dcm_state_step}
+use stdlib::motion::dcm_walker::{capture_landing,tracking_cmp}
+use stdlib::motion::gait::{support_hull,hold}
+use stdlib::motion::legs::{goal}
+use stdlib::motion::springs::{impact_spring,swing_arc}
+use stdlib::motion::lie::{q_rot, q_conj, q_mul, q_slerp}
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::materials::bsdf::{ggx_dv}
+use stdlib::sky::environment::{sky_dome}
+
+param view_yaw: f = 0.0 in -1.58..1.58
+param clay: f = 0.0 in 0.0..1.0
+
+param joint_readback: f = 0.0 in 0.0..1.0
+fn audit_joints() -> f = joint_readback
+fn head_center() -> v3 = [-0.06,2.08,0.73]
+struct MotionWord { value: v4 }
+
+struct ActingPart {
+  center_radius: v4, rotation: v4, controls: v4,
+  x: v4, y: v4, z: v4, ab: v4, ab_flip: v4, bc: v4, bc_flip: v4,
+  ac: v4, ac_flip: v4, abc: v4, abc_flip: v4
+}
+
+fn stone(tone: f, sheen: f) -> Bsdf {
+  let color = mix([0.033,0.041,0.049], [0.115,0.129,0.142], tone)
+  ggx(mix(color,[0.30,0.30,0.30],clay), mix(sheen,0.78,clay), 0.0)
+}
+
+fn preview_light(tone: f, rough: f, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  let base = mix(mix([0.033,0.041,0.049], [0.115,0.129,0.142], tone),[0.30,0.30,0.30],clay)
+  let nv = clamp(dot(n,v),0.03,1.0)
+  let nl = max(0.0,dot(n,sun))
+  let h = normalize(v+sun+[0,0.00001,0])
+  let nh = clamp(dot(n,h),0.0,1.0)
+  let f = 0.04 + 0.96 * pow(1.0-clamp(dot(v,h),0.0,1.0),5.0)
+  let direct = (0.306 * base + f * ggx_dv(nh,nv,nl,mix(rough,0.78,clay))) * (shadow * nl)
+  let reflected = sky_dome(2.0*nv*n-v) * ((0.04+0.13*pow(1.0-nv,3.0)) * (1.0-0.6*clay))
+  let ambient = sky_dome(n) * base * (0.77 + 0.29 * max(n.y,0.0))
+  direct * [2.60,2.27,1.91] + ao * (ambient + reflected)
+}
+
+fn preview_ember(p: v3@World, gain: f) -> rgb = eye_emission(p) * gain * (1.0-clay)
+
+kind PreviewDais @World () {
+  # Keep the shadow frustum fixed across the widest reach, including raised palms.
+  bound(high) = if high { [5.60,4.45,4.50]@World } else { [-5.60,-0.45,-4.50]@World }
+  trace(q) = dais_field([q.x/2.45,q.y,q.z/2.75]@World,v3(q.x/2.45,q.y,q.z/2.75)@World)
+  material(q,n) = stone(0.18,0.80)
+}
+
+fn preview_sky(rd: rgb, sun: rgb) -> rgb {
+  let air = mix([0.120,0.147,0.161], [0.044,0.066,0.087], smoothstep(-0.19,0.20,rd.y))
+  air * (0.86 + 0.14 * smoothstep(-0.63,0.18,rd.x))
+}
+
+camera Main {
+  eye: [8.4 * sin(view_yaw), 1.38, 8.4 * cos(view_yaw)]@World,
+  at: [0.12,1.49,-0.14]@World,
+  fov: 32deg
+}
+
+build {
+  emit PreviewDais()
+  emit Sun(dir: dir([-0.56,0.71,0.43]@World), color: [2.6,2.27,1.91])
+}
+
+schedule Main {
+  use_camera(Main)
+  table(MotionKeys,row: MotionWord,capacity: 24608)
+  pass bake_motion reads [FrameUniform] writes [MotionKeys] {
+    dispatch("performance.wgsl","bake",1,rig: "motion_rig.wgsl",mul: q_mul,rotate: q_rot,
+      bind: limb_bind,ik: soft_2bone_step,advance: dcm_state_step,
+      track: tracking_cmp,home: goal,landing: capture_landing,hull: support_hull,hold: hold,
+      spring: impact_spring,arc: swing_arc,slerp: q_slerp)
+  }
+  table(ActingParts, row: ActingPart, capacity: 68)
+  pass pose_parts reads [FrameUniform,MotionKeys] writes [ActingParts] {
+    dispatch("acting_parts.wgsl","pose_parts",v3(2,1,1),storage: "acting_storage.wgsl",
+      rig: "motion_rig.wgsl",rotate: q_rot,mul: q_mul,layout: slab_layout,
+      support: block_support,ember_center: ember_center)
+  }
+  cull_indirect(PreviewDais)
+  render_bundle(Vis64) { draw_indirect(PreviewDais) }
+  find_shadow_map(PreviewDais, size: 512)
+  pass acting_shadow reads [FrameUniform,ActingParts] writes [ShadowMap] {
+    draw("acting_proxy.wgsl","vs_proxy","fs_shadow",vertices: 396,cull: none,blend: opaque,
+      storage: "acting_storage.wgsl", shadow_pcf: "",
+      combine: block_combine, head: head_sculpt, eye: eye_field, head_center: head_center,
+      rotate: q_rot, conjugate: q_conj, light: preview_light, ember: preview_ember,
+      aov_mode: 0, shadow_fn: "1.0")
+  }
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [-0.56,0.71,0.43], contact: true)
+  pass acting_surface reads [FrameUniform,ActingParts,ShadowMap] writes [ColorHdr,Vis64,DepthBuf] {
+    draw("acting_proxy.wgsl","vs_proxy","fs_surface",vertices: 408,cull: none,blend: opaque,
+      storage: "acting_storage.wgsl", shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",
+      combine: block_combine, head: head_sculpt, eye: eye_field, head_center: head_center,
+      rotate: q_rot, conjugate: q_conj, light: preview_light, ember: preview_ember,
+      aov_mode: if aov == normal { 1 } else { 0 },
+      shadow_fn: "vol_shadow_map_pcf(p,n,sun,0.012,in.clip.xy,1.9)")
+  }
+  pass acting_film reads [FrameUniform,ColorHdr,Vis64,MotionKeys] writes [Swapchain] {
+    draw("acting_film.wgsl","vs_bloom","fs_acting",vertices: 3,cull: none,
+      stock_film: "../../stdlib/post/bloom.wgsl",sky: preview_sky,audit: hdr_audit,joints: audit_joints,
+      aov_mode: if aov != beauty { 1 } else { 0 },bloom_strength: 0.055,bloom_thresh: 1.10,
+      warmth: 0.0,vignette: 0.072)
+  }
+}

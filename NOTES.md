@@ -11,3 +11,7 @@ Walk on four latched pins with asymmetric diagonal timing. Integrate horizontal 
 **Alternatives.** A smooth radial clamp alone leaves the pole singularity. A filtered time curve alone cannot identify a landing or carry its momentum into a later pose. Reuse the Wave 1 Vis64 projected-part engine, 65 bind slabs and sculpted head. Bake the fixed score into a GPU table for repeatable seeks. Read the actual joint columns back through a lossless audit pass. Expect submillimetre pin drift on ordinary walk holds, and report excursions explicitly. Inspect the 24 fps film, chart joint angles at both rates, and inspect the 12-panel plate. Budget one serial bake for 769 samples, followed by 68 parallel part transforms per sampled frame.
 
 **Observed before implementation.** The existing static checkout contains the approved lava material changes. The previous acting branch contains the desired renderer and articulable face. Port only its relevant changes so the static hero keeps its current material.
+
+## 2026-12-04 06:33 UTC · Bind the planner to the original preview
+
+The 65 rows have different left and right forearm lengths. Measure each chain from its own bind joints. Keep wrist and ankle attachments upright on contact, with a rest-height adjustment for their lowest stone. Use the prior acting renderer's traced proxies, face cut and shadow path. The motion pass will publish one shared pose history for those passes and the instrument. A host-side duplicate solver could drift from the image, so decode the GPU words directly.
