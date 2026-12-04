@@ -84,3 +84,40 @@ pub fn impact_spring(state: v2, goal: f, kick_velocity: f, hz: f, damping: f, dt
 # landing tangent during spring overshoot instead of pausing at the endpoint.
 pub fn swing_arc(start: v3, end: v3, bow: v3, progress: f) -> v3 =
   mix(start,end,progress) + (4.0 * progress * (1.0-progress)) * bow
+
+# Exact damped spring with an instantaneous velocity impulse applied at tick start.
+# Ideal for stone footfall thuds, sternum chest-beat impacts, and roar recoil.
+pub fn spring_impulse(pos: f, vel: f, target: f, impulse: f, hz: f, zeta: f, dt: s) -> v2 {
+  spring_follow(pos, vel + impulse, target, hz, zeta, dt)
+}
+
+# Velocity-assisted spring tracking: reduces sluggish phase lag on fast authored
+# beats while preserving genuine underdamped Disney overshoot and settle.
+pub fn spring_follow_vel(pos: f, vel: f, target: f, target_vel: f, hz: f, zeta: f, dt: s) -> v2 {
+  if dt <= 0s { return [pos, vel] }
+  let w = 6.283185307 * max(0.0, hz)
+  let eq_shift = if w > 1e-4 { (2.0 * max(0.0, zeta) * target_vel) / w } else { 0.0 }
+  spring_follow(pos, vel, target + eq_shift, hz, zeta, dt)
+}
+
+# Cubic Bezier curved arc in 3D for Disney overswing paths (chest-beat wind-up,
+# wide challenge sweeps, curved knuckle swing-through).
+pub fn cubic_bezier_v3(p0: v3, p1: v3, p2: v3, p3: v3, u: f) -> v3 {
+  let t = clamp(u, 0.0, 1.0)
+  let s = 1.0 - t
+  let s2 = s * s
+  let t2 = t * t
+  p0 * (s2 * s) + p1 * (3.0 * s2 * t) + p2 * (3.0 * s * t2) + p3 * (t2 * t)
+}
+
+# Asymmetric Disney limb swing arc: slow-out anticipation lift, curved mid-swing
+# lateral whip, and crisp weighted touchdown with zero below-plane overshoot.
+pub fn curved_swing_arc(start: v3, end: v3, lift_vec: v3, lateral_vec: v3, u: f) -> v3 {
+  let t = clamp(u, 0.0, 1.0)
+  let prog = smootherstep(0.0, 1.0, t)
+  # Asymmetric arch peaking slightly early (~0.44) for heavier gravity-driven plant.
+  let s = 1.0 - t
+  let lift_bell = 18.5 * t * t * s * s * (1.25 - 0.5 * t)
+  let lat_bell = 16.0 * t * t * s * s
+  mix(start, end, prog) + lift_vec * lift_bell + lateral_vec * lat_bell
+}

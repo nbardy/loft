@@ -167,7 +167,7 @@ fn fork_mark(p: p3@World, x: f, z: f, y: f) -> f {
   min(stem,min(left,right))
 }
 
-fn dais_cuts(q: p3@World, local: rgb) -> f {
+pub fn dais_cuts(q: p3@World, local: rgb) -> f {
   let rune = min(fork_mark(q,-0.77,1.461,-0.149),min(fork_mark(q,0.01,1.461,-0.149),fork_mark(q,0.72,1.461,-0.149)))
   min(dais_cracks(local),rune)
 }

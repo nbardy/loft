@@ -53,3 +53,31 @@ pub fn dcm_recovery_cmp(cop: v2, momentum: v2, normal_force: f, recovery_time: s
   let offset = [-torque.y, torque.x] / max(0.001, normal_force)
   cop + offset * min(1.0, max(0m, max_offset) / max(1e-8, length(offset)))
 }
+
+# Contact-weighted center of pressure across four support sites (front-left,
+# front-right, rear-left, rear-right) for quadruped / gorilla knuckle-walking.
+pub fn dcm_quadruped_cop(fl: v2, fr: v2, rl: v2, rr: v2,
+                         w_fl: f, w_fr: f, w_rl: f, w_rr: f) -> v2 {
+  let a = max(0.0, w_fl)
+  let b = max(0.0, w_fr)
+  let c = max(0.0, w_rl)
+  let d = max(0.0, w_rr)
+  let total = a + b + c + d
+  if total <= 1e-6 { return 0.25 * (fl + fr + rl + rr) }
+  (fl * a + fr * b + rl * c + rr * d) / total
+}
+
+# Bounded-CMP DCM centroidal step: tracks a commanded horizontal velocity while
+# transferring COM weight naturally onto the active support CoP.
+pub fn dcm_guided_step(com: v2, velocity: v2, cop: v2, goal_vel: v2,
+                       tau: s, dt: s, k_vel: f, cmp_limit: m) -> v4 {
+  if dt <= 0s { return v4(com, velocity) }
+  let t_c = max(0.05s, tau)
+  let xi = com + t_c * velocity
+  let desired_xi = cop + t_c * goal_vel
+  let raw_cmp = cop + (xi - desired_xi) * clamp(k_vel, 0.2, 4.0)
+  let off = raw_cmp - cop
+  let cap = max(0.01m, cmp_limit)
+  let cmp = cop + off * min(1.0, cap / max(1e-6, length(off)))
+  dcm_state_step(com, velocity, cmp, t_c, dt)
+}

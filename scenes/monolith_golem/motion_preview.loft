@@ -1,0 +1,160 @@
+# 66-rock Obsidian Monolith Golem — Stateful Spore-DCM + Soft-IK + Disney Spring Motion Preview.
+# 0 LOC in crates/: pure stdlib/motion + scenes/monolith_golem.
+use self::main::{slab_layout, block_support, block_combine, dais_field, dais_cuts, eye_field, eye_emission, ember_center, hdr_audit}
+use stdlib::sdf::solid::{ellipsoid, round_box, smin, smax, ssub}
+use stdlib::motion::solve::{soft_clamp_reach, ik_soft_end, solve_2bone_ik_soft, ik_hinge_angle}
+use stdlib::motion::dcm::{dcm_time_constant, dcm_quadruped_cop, dcm_guided_step}
+use stdlib::motion::springs::{spring_follow, spring_impulse, cubic_bezier_v3, curved_swing_arc}
+use stdlib::motion::act::{act_beat_envelope, act_impact_impulse}
+use stdlib::motion::lie::{q_from_axis_angle, q_mul, q_rot, q_conj, q_norm}
+
+# 0: Full 8.0s hero cinematic camera, 1: Fixed low 3/4 gorilla walk camera,
+# 2: Level side-profile contact audit camera, 3: Chest-up acting close-up.
+param camera_mode: f = 0.0 in 0.0..3.0
+fn cam_mode() -> f = camera_mode
+
+# Optional explicit time override; negative uses Loft's built-in `time`.
+param sim_time: f = -1.0 in -1.0..10.0
+fn current_time() -> f = if sim_time >= 0.0 { sim_time } else { time }
+
+# Concrete @World wrappers so generic stdlib::motion::solve kernels compile into WGSL passes.
+fn ik_soft_world(root: p3@World, tgt: p3@World, l1: m, l2: m, pole: d3@World, rest_dir: d3@World, soft: f) -> p3@World =
+  solve_2bone_ik_soft(root, tgt, l1, l2, pole, rest_dir, soft)
+
+fn ik_end_world(root: p3@World, tgt: p3@World, l1: m, l2: m, pole: d3@World, soft: f) -> p3@World =
+  ik_soft_end(root, tgt, l1, l2, pole, soft)
+
+fn ik_angle_world(root: p3@World, mid: p3@World, end: p3@World) -> rad =
+  ik_hinge_angle(root, mid, end)
+
+fn ray_dais(p: p3@World) -> f = dais_field(p, p - [0, 0, 0]@World)
+
+# Expressive head sculpt preserving main.loft's exact cranium/lintel/nasal keel,
+# upgraded with Lipschitz-safe radial length, real roaring mouth cavern, and brow furrow/asymmetry.
+fn head_field_expr(v: rgb, jaw_drop: f, brow_proj: f, brow_furrow: f, brow_asym: f) -> f {
+  let x = v.x + 0.067 * v.y
+  let y = v.y - 0.067 * v.x
+  let z = v.z - 0.085 * v.x
+  let a = length([x, 0.01732])
+  let cr = ellipsoid(v3(x, y - 0.10, z + 0.02)@World, [0.55, 0.55, 0.44])
+  let forehead = smax(cr, y * 0.66 + z * 0.75 - 0.49, 0.04)
+  let skull = smax(forehead, a * 0.88 + z * 0.47 - 0.506, 0.045)
+  let jd = max(0.0, jaw_drop)
+  let jaw = ellipsoid(v3(x, y + 0.24 + jaw_drop, z - 0.105 + 0.14 * jd)@World, [0.425, 0.30, 0.35])
+  let chin = smax(jaw, 0.86 * z - 0.49 * y - 0.52 - 0.32 * jd, 0.036)
+  # Brow furrow pitches inner corners sharply down toward the nasal bridge; brow_asym cocks right brow.
+  let side_bias = x / max(0.04, a)
+  let brow_y_shift = 0.085 * brow_furrow * clamp(0.32 - a, -0.18, 0.32) - 0.048 * brow_asym * side_bias
+  let brow_p = v3(a - 0.235, y - 0.255 + 0.26 * a + brow_y_shift, z - 0.333 + 0.32 * a - brow_proj)@World
+  let brow0 = round_box(brow_p, [0.253, 0.116, 0.178], 0.074)
+  let brow = smax(brow0, 0.54 * y + 0.82 * z + 0.23 * a - 0.516 - brow_proj, 0.025)
+  let cheek_p = v3(a - 0.336 - 0.25 * y, y + 0.062 - 0.29 * (a - 0.32), z - 0.290 + 0.55 * (a - 0.32))@World
+  let cheek0 = round_box(cheek_p, [0.135, 0.158, 0.132], 0.085)
+  let cheek = smax(cheek0, 0.52 * a + 0.79 * z - 0.28 * y - 0.496, 0.025)
+  let bridge_p = v3(x, y + 0.007, z - 0.387 + 0.18 * y)@World
+  let bridge = smax(round_box(bridge_p, [0.107, 0.220, 0.149], 0.071), 0.65 * a + 0.75 * z - 0.417, 0.017)
+  let temple = smin(smin(skull, chin, 0.075), cheek, 0.038)
+  let pocket = ellipsoid(v3(a - 0.237, y - 0.065 + 0.15 * (a - 0.237), z - 0.401)@World, [0.174, 0.101, 0.180])
+  let face = smin(smin(ssub(temple, pocket, 0.035), brow, 0.036), bridge, 0.045)
+  # Roaring mouth cavity opens vertically and deepens smoothly as jaw_drop rises!
+  let mouth_ry = 0.023 + 0.62 * jd
+  let mouth_rz = 0.085 + 0.78 * jd
+  let mouth = ellipsoid(v3(x, y + 0.279 + 0.46 * jd + 0.28 * x * x, z - 0.432 + 0.10 * jd)@World, [0.307, mouth_ry, mouth_rz])
+  let lip = smax(face, -mouth, 0.014)
+  let crown_split = max(abs(x + 0.19 * y - 0.076) - 0.012, max(0.33 - y, 0.17 - z))
+  smax(lip, -crown_split, 0.009)
+}
+
+# Native Loft stateful rig kind + law exercising our upgraded stdlib/motion primitives.
+pub kind GolemRig @World (
+  com_x: m = -0.98m, com_z: m = -1.56m, vx: f = 0.38, vz: f = 0.60,
+  bob_y: m = -0.22m, bob_vy: f = 0.0, jaw: f = 0.0, jaw_v: f = 0.0,
+  elbow_l: rad = 0.85rad, elbow_r: rad = 0.85rad
+) {}
+
+pub law step_rig(g: GolemRig, dt: s) writes g.{com_x, com_z, vx, vz, bob_y, bob_vy, jaw, jaw_v, elbow_l, elbow_r} {
+  let tau = dcm_time_constant(1.45m, 0.0m, 9.81)
+  let cop = dcm_quadruped_cop([-1.2, -1.0], [1.2, -1.0], [-0.8, -1.8], [0.8, -1.8], 1.0, 1.0, 1.0, 1.0)
+  let dcm = dcm_guided_step([g.com_x, g.com_z], [g.vx, g.vz], cop, [0.0, 0.0], tau, dt, 1.35, 0.50m)
+  let bob = spring_impulse(g.bob_y, g.bob_vy, -0.20, act_impact_impulse(time, 0.64s, dt, -0.85), 3.0, 0.45, dt)
+  let jaw_s = spring_follow(g.jaw, g.jaw_v, 0.21 * smootherstep(3.96s, 4.24s, time), 5.5, 0.42, dt)
+  let sh = [-1.15, 2.16, 0.0]@World
+  let wr = [-1.34, 0.48, 0.50]@World
+  let pole = dir([-0.45, -0.10, -0.88]@World)
+  let rest = dir([-0.22, -0.82, 0.52]@World)
+  let el = solve_2bone_ik_soft(sh, wr, 0.9407m, 1.2174m, pole, rest, 0.08)
+  let end = ik_soft_end(sh, wr, 0.9407m, 1.2174m, pole, 0.08)
+  let ang = ik_hinge_angle(sh, el, end)
+  g.com_x = dcm.x
+  g.com_z = dcm.y
+  g.vx = dcm.z
+  g.vz = dcm.w
+  g.bob_y = bob.x
+  g.bob_vy = bob.y
+  g.jaw = jaw_s.x
+  g.jaw_v = jaw_s.y
+  g.elbow_l = ang
+  g.elbow_r = ang
+}
+
+# Posed GPU tables written once per frame by pose_golem and traced by clay_golem.
+struct PosedBlock {
+  center_radius: v4, info: v4,
+  p0: v4, p1: v4, p2: v4, p3: v4, p4: v4, p5: v4, p6: v4, p7: v4, p8: v4, p9: v4, p10: v4
+}
+
+struct PosedMeta {
+  head_pos_jaw: v4, head_q_inv: v4, brow_ember: v4,
+  eye_l: v4, eye_r: v4, com_yaw: v4,
+  g0: v4, g1: v4, g2: v4, g3: v4, g4: v4, g5: v4, g6: v4, g7: v4,
+  audit0: v4, audit1: v4
+}
+
+camera Main { eye: [0.0, 1.48, 7.60]@World, at: [0.0, 1.42, 0.0]@World, fov: 0.60 }
+
+build {
+  emit GolemRig()
+}
+
+schedule Main {
+  run_laws(step_rig)
+  use_camera(Main)
+  table(GolemBlocks, row: PosedBlock, capacity: 65)
+  table(GolemMeta, row: PosedMeta, capacity: 1)
+  pass pose_golem reads [FrameUniform] writes [GolemBlocks, GolemMeta] {
+    dispatch("motion_pose.wgsl", "solve_golem_pose", v3(1, 1, 1),
+      soft_ik: ik_soft_world,
+      soft_end: ik_end_world,
+      hinge_angle: ik_angle_world,
+      dcm_tau: dcm_time_constant,
+      dcm_cop: dcm_quadruped_cop,
+      dcm_step: dcm_guided_step,
+      spring_f: spring_follow,
+      spring_imp: spring_impulse,
+      bezier3: cubic_bezier_v3,
+      swing_arc: curved_swing_arc,
+      beat_env: act_beat_envelope,
+      impact_imp: act_impact_impulse,
+      q_axis: q_from_axis_angle,
+      q_mul: q_mul,
+      q_rot: q_rot,
+      q_conj: q_conj,
+      slab_layout: slab_layout,
+      block_support: block_support,
+      ember_center: ember_center,
+      now_time: current_time)
+  }
+  pass clay_golem reads [FrameUniform, GolemBlocks, GolemMeta] writes [Swapchain] {
+    draw("motion_clay.wgsl", "vs_clay", "fs_clay", vertices: 3, cull: none,
+      combine: block_combine,
+      head_sdf: head_field_expr,
+      dais: ray_dais,
+      cuts: dais_cuts,
+      eye_sdf: eye_field,
+      eye_emit: eye_emission,
+      q_rot: q_rot,
+      audit: hdr_audit,
+      cam_mode: cam_mode,
+      now_time: current_time)
+  }
+}
