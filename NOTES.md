@@ -37,3 +37,11 @@
 **Observed in the second geometry probe.** The wider view held both soil edges and gave the sawed branch a thicker arris. Both 180 × 200 runs reached their bounds or a surface, with zero exhausted rays. The carved mask removed 20 sampled wood pixels and added none. That establishes that the resurfacing can alter the projected outline while preserving the nested solid in this sampled camera. It remains a geometry-only result. The first Metal booking exited 69 after its 10-minute admission window because macOS memory pressure stayed at warning. A 35-minute burst booking is queued with the normal pressure and hardware-utilization gates.
 
 **Close geometry control.** A 140 × 140 reference calculation in the 780 mm detail camera reached 35.34 mm at a visible hit. It sampled 5,831 hits at or beyond 12 mm and 3,090 local wood shadow hits within 115 mm, versus zero on base geometry. This ray test does not sample radiance. The registered donor now shares the prior cedar wrap's positive-turn alignment, which keeps float32 drift from being amplified in narrow fibre stencils. The GPU seam probe explicitly treats non-finite channels as failures.
+
+## $(date -Iseconds) · Use one admitted batch to score a complete candidate
+
+**Hypothesis / direction.** Admission remains intermittent. Keep the clay check first and collect the full comparison and audit at preview resolution before deciding whether the full-resolution pass is warranted. At 560 px across the 780 mm detail camera the projected pitch is 1.39 mm/px. A front-facing 20–46 mm opening should still span 14–33 px. Keep the same cameras, seed, curves, rigs and physical thresholds. Capture each audit beside its matching image so that completed evidence survives a burst limit.
+
+**Alternatives considered.** A beauty-only preview would leave the physical comparisons and finite HDR result unavailable until a second GPU admission. A sustained or exclusive booking cannot start while the current jobs hold all the slots. The checkpointed preview uses the approved short batch and preserves a complete measurement candidate if it fits.
+
+**Observed result after rendering.** Waiting for GPU admission.

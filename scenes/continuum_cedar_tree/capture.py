@@ -44,14 +44,21 @@ DIAGNOSTICS = {
     "geometric-normal": (DETAIL_SIZE, {"view": 1, "channel": 8}),
     "seam": ("640x400", {"channel": 9}),
 }
-PROBE = {
-    "preview-clay": ("380x424", {"channel": 4, "samples": 4, "carve": 0}),
-    "preview-cut": ("380x424", {"channel": 4, "samples": 4}),
-    "preview-bark": ("480x480", {"view": 1, "rig": 1, "samples": 8}),
-    "preview-hero": ("460x512", {"samples": 8}),
-    "preview-end": ("400x400", {"view": 2, "samples": 8}),
-    "preview-seam": ("256x160", {"channel": 9}),
-}
+def capture_plan(preview):
+    # Clay is the first gate in either batch. Pair each plate with its
+    # audit so the checkpoint preserves matching evidence after an exit.
+    shots = {key: DIAGNOSTICS[key] for key in ("clay-base", "clay-cut")} | FINAL | DIAGNOSTICS
+    if preview:
+        sizes = {HERO_SIZE: "510x568", DETAIL_SIZE: "560x560"}
+        shots = {name: (sizes.get(size, size), overrides | {
+            "samples": min(12, overrides.get("samples", 1)),
+        }) for name, (size, overrides) in shots.items()}
+    plan = {}
+    for name, (size, overridden) in shots.items():
+        plan[name] = (size, overridden)
+        if name != "seam":
+            plan["audit-" + name] = (size, overridden | {"audit_hdr": 1})
+    return plan
 
 
 def capture(work, shots):
@@ -181,13 +188,8 @@ def main():
     parser.add_argument("work", type=Path)
     parser.add_argument("--reference", type=Path)
     args = parser.parse_args()
-    if args.mode == "preview":
-        capture(args.work, PROBE)
-    elif args.mode == "capture":
-        shots = FINAL | DIAGNOSTICS
-        shots |= {"audit-" + name: (size, overrides | {"audit_hdr": 1})
-                  for name, (size, overrides) in shots.items() if name != "seam"}
-        capture(args.work, shots)
+    if args.mode in ("preview", "capture"):
+        capture(args.work, capture_plan(preview=args.mode == "preview"))
     else:
         if args.reference is None:
             parser.error("compose requires --reference")
