@@ -79,7 +79,7 @@ Base files for this study:
 3. **Add concise inline comments** in `.loft` / `.wgsl` / `.py` files explaining tuned design decisions.
 
 ## 4. Study Objective
-{study['goal']}
+{study.get('goal') or study.get('objective', '')}
 
 ## 5. Required Deliverables
 Save verified deliverables into `{archive_dir}`:
