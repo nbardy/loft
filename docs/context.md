@@ -4,15 +4,19 @@ Loft is a sound GPU meta-engine: one compiler + one generic `wgpu` runner; all r
 
 ## 1. Scene & Geometry Authoring
 - **Kinds & rows:** Declare `kind Name @Space (col: ty, ...)`; populate in `build { build for i in 0..n { emit Name(...) } }` or `import_table`. Column defaults (`r: m > 0m = 0.35m`) cut repetition.
-- **Unified `shape(q, n)` (preferred for multi-material heroes):** Write ONE CSG+material tree:
-  ```loft
+- **Unified `shape(q, n)` (preferred for multi-material heroes):** Write ONE CSG+material tree inside a `kind`:
+
+```loft
+kind Badge @World (at: p3@World, r: f > 0, a: p3@World, b: p3@World) {
   shape(q, n) {
     union(0.04) {
-      sphere(q - at, r) with body_bsdf
-      capsule(q, a, b, 0.08) with trim_bsdf
+      sphere(q - at, r) with lambert([0.35, 0.34, 0.32])
+      capsule(q, a, b, 0.08) with ggx([0.12, 0.12, 0.13], 0.25, 0.0)
     }
   }
-  ```
+}
+```
+
   Supports `union`, `union(k)`, `subtract`, `subtract(k)`, `intersect`, `intersect(k)` with sound Lipschitz bounds and exact material selection. Separate `trace(p)` + `material(p, n)` also works.
 - **Spaces & units:** `p3@S` points, `v3@S` offsets, `d3@S` directions, `n3@S` normals, `xf@A>B` transforms; units `m`, `s`, `rad`, `deg`. Only point literals take `@S` (`[x, y, z]@S`); offsets inherit the adjacent space. Midpoint: `mix(a, b, 0.5)`. Centered shapes take `p - c` (`sphere`, `box_sdf`, `round_box`, `ellipsoid`); segment/curve shapes take `(p, a, b, ...)` (`capsule`, `round_cone`, `taper`, `bezier_taper`). Use `shell(d, half_thickness)` for thin walls (`2 * half_thickness`) and `plane_cut(p, origin, normal)` only inside `intersect`/`max`/`smax` (never bare). Divisors need `> 0`; keep surfaces finite (`round_box`, never endless planes).
 - **Syntax:** `#` comments; `for i in 0..n` (`i: u`, cast via `f32(i)`/`i32(i)`); `if`/`else`, `match`, `select(f, t, cond)`; `let` (immutable), `var` (mutable); `;` separates inline statements; `array[T, N]`; GPU tables `Table<Row>` (or `[Row]`).

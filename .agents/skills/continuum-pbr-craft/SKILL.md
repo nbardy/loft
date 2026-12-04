@@ -10,7 +10,7 @@ description: >-
 
 Use this skill whenever you author a new material, upgrade an existing shader to **Loft Continuum Materials**, wire PBR into a 3D scene/hero sculpt, or run a material/lighting critique.
 
-Before touching any Rust code, read [design_docs/meta_engine.md](../../design_docs/meta_engine.md) and [design_docs/continuum_materials.md](../../design_docs/continuum_materials.md). **Every material system and renderer in Loft belongs in `stdlib/` (`0 LOC` in `crates/`).**
+Before touching any Rust code, read [design_docs/meta_engine.md](../../../design_docs/meta_engine.md) and [design_docs/continuum_materials.md](../../../design_docs/continuum_materials.md). **Every material system and renderer in Loft belongs in `stdlib/` (`0 LOC` in `crates/`).** Also read [docs/STUDIES.md](../../../docs/STUDIES.md) for the exact multi-bounce study layout, category catalog of forkable examples, WGSL include/binding contract, and `loft-tools serve /render` rules.
 
 ---
 
