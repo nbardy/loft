@@ -223,6 +223,9 @@ fn sheet_path(first: SheetHit,first_surface: StudioSurface,view: vec3f,pitch: f3
     }
     if audit { return vec4f(select(vec3f(0),vec3f(1,0,1),total_invalid(color)),1); }
     if channel==7u { return vec4f(data_channel(vec3f(f32(secondary)/f32(max(1u,mode.w)))),1); }
-    if channel==0u || channel==4u { color=display(color); }
+    // Meter the transported 18% floor against the same patch on the Obsidian
+    // master. At unity its display code is 196; 0.405 returns it to 136.
+    // One film exposure applies to every recipe, original control and light rig.
+    if channel==0u || channel==4u { color=display(.405*color); }
     return vec4f(color,1);
 }

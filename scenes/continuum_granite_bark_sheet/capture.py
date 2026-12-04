@@ -50,9 +50,10 @@ def study_frames(material):
     def shot(name, **live):
         return name, STUDY_SIZE, base | live
 
-    for variant in range(3):
+    for variant in range(2):
         for width in WINDOWS[material]:
             yield shot(f"slab-{variant}-{width}", variant=variant, width_m=width/1000)
+    for variant in range(3):
         for rig in (0, 1):
             yield shot(f"studio-{variant}-{rig}", variant=variant, shape=1, rig=rig)
             if material == "bark":
@@ -113,6 +114,18 @@ def capture(work, material, group):
                     raise ValueError(f"{material}/{name} has {bad} nonfinite HDR pixels")
                 frame.update(nonfinite_hdr_pixels=bad, audited_pixels=mask.width * mask.height)
             manifest["frames"][name] = frame
+        if material == "bark" and group == "studio":
+            # Opposite parameterizations of exactly the same cylindrical point.
+            # The shader multiplies the maximum color/normal/roughness error by 16.
+            for v in range(3):
+                render(post, "closure", "512x320", dict(shape=0, width_m=.18,
+                       circumference_m=.65973446, variant=v, seed=1, channel=6, original=0, audit_hdr=0))
+                with Image.open(folder / "closure.png") as im:
+                    code = max(hi for _, hi in im.convert("RGB").getextrema())
+                bound = (code + .5) / (255 * 16)
+                manifest.setdefault("closure_error_bound", {})[v] = bound
+                if bound >= .001:
+                    raise ValueError(f"Finish {v} has a cylindrical chart mismatch of up to {bound:.6f}")
     (folder / "metrics.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
@@ -155,11 +168,10 @@ def compose_material(work, out, material, scratch):
 
     master = Sheet(2224, 7000, f"{title} across scales",
                    "Loft Continuum  /  Physical windows in rest-space metres")
-    for v, label in enumerate(labels):
+    for v, label in enumerate(labels[:2]):
         master.heading(f"Multi-scale  ·  {label}")
         widths = WINDOWS[material]
-        row(master, [f"slab-{v}-{w}" for w in widths], list(map(units, widths)),
-            260 if len(widths) == 5 else 326)
+        row(master, [f"slab-{v}-{w}" for w in widths], list(map(units, widths)), 260)
     master.heading("Seed variation  ·  480 mm")
     row(master, ["slab-0-480", "history-2", "history-3"], ["Seed 1", "Seed 2", "Seed 3"], 435)
     master.heading(f"Anchored zoom  ·  {labels[0]}")
@@ -167,12 +179,13 @@ def compose_material(work, out, material, scratch):
     for rig, name in enumerate(("Film Studio", "Grazing Rake")):
         master.heading(f"Sphere and beveled block  ·  {name}")
         row(master, [f"studio-{v}-{rig}" for v in range(3)], labels, 435)
-        if material == "bark":
-            master.heading(f"Trunk cylinder  ·  {name}")
-            row(master, [f"trunk-{v}-{rig}" for v in range(3)], labels, 435)
     master.heading(f"PBR breakdown  ·  {labels[0]}")
     row(master, ["aov-1", "aov-2", "aov-3", "studio-0-0"],
         ["Albedo", "World normal", "Roughness", "Beauty"], 326)
+    if material == "bark":
+        for rig, name in enumerate(("Film Studio", "Grazing Rake")):
+            master.heading(f"Trunk cylinder  ·  {name}")
+            row(master, [f"trunk-{v}-{rig}" for v in range(3)], labels, 435)
     master.save(out / f"{material}_continuum_master_v12.webp")
 
     pair = Sheet(2224, 1500, f"{labels[0]}  ·  Pairwise study",
