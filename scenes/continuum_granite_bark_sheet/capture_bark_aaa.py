@@ -237,8 +237,9 @@ def compose(work, baseline, reference, out):
     out.mkdir(parents=True, exist_ok=True)
     manifests = {group: json.loads((work / group / "metrics.json").read_text())
                  for group in ("monolith", "forms", "scales")}
-    if any(group["source_hashes"] != manifests["forms"]["source_hashes"] for group in manifests.values()):
-        raise ValueError("Capture groups used different revisions of the bark source")
+    material_sources = [name for name in SOURCES if name.startswith("stdlib/")]
+    if any(len({m["source_hashes"][name] for m in manifests.values()}) != 1 for name in material_sources):
+        raise ValueError("Capture groups used different revisions of the bark material")
     old = json.loads((baseline / "metrics.json").read_text())
     if old["source_commit"] != BASELINE_COMMIT:
         raise ValueError("Expected the original v1.2 wrapped bark capture")

@@ -45,3 +45,13 @@ The baked native graph reached the first 1,400 px beauty in under 30 seconds of 
 **Alternatives considered.** Simply darkening the cut faces would leave isolated scratch silhouettes. Restoring the unattenuated long donor would bring back the curved-head stripe cadence. Keep the old growth evaluator and shared 66-part geometry, and change where the live split curves interrupt their fibres.
 
 **Observed result.** Pending the weathered-plate renders.
+
+**Plate revision observed.** The native trunk has cooler silver-grey plates, narrow olive growth in its valleys, and visibly broken fibre gleam under rake. Quiet areas are still smoother than the photograph's flaked and torn outer bark. The current trunk cap runs long diagonal streaks across the cut, and the sphere's longitudinal chart converges visibly at its pole. The first forms capture and its sources are preserved in `attempt_03/`.
+
+## 2026-12-04 06:48 UTC — Give the trunk a transverse cut
+
+**Hypothesis.** The cut end exposes annual growth across the fibres. A modestly eccentric ring section with bandlimited latewood will explain the top surface that reads like brushed stripes in both v1.2 and the first weathered capture. Ease the bark normal onto the rounded lip and let the side chart retain its exact cylinder wrap. Expect no change at the side-facing material seam or on the Monolith.
+
+**Alternatives considered.** A tighter crop would hide the mismatched end grain and would break comparison framing. Applying the transverse recipe to the sphere pole would add a cut surface to a round specimen and would obscure the actual chart limitation.
+
+**Observed result.** Pending the final trunk capture.
