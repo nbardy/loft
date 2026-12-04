@@ -14,7 +14,7 @@
 
 **Alternatives considered.** Global contrast would deepen the sky, silhouette and carved creases without restoring minerals. Full-resolution procedural re-evaluation at every bounce costs much more and cannot preserve the same finite-support filtering. A separate noise layer would uncouple flecks from relief.
 
-**Observed.** Pending the first multi-bounce HDR captures.
+**Observed.** The first 32-sample native portraits at `e2898e27` recovered grain on the forehead and shoulders and passed all 5,880,000 HDR audit pixels. The new joint crosses the original measurement rectangle, so the apparent 6.1× Coastal contrast gain there is contaminated by the seam. The narrower 0.6–1.8 px Gaussian band on an intact forehead area (x 704–774, y 418–445) measures 1.07× Coastal, 2.76× Aji, and 1.10× Quarry. The continuous arc at the top of the face still reads as a drawn line, and the dense blue Aji texture reads like a woven twill at 1:1.
 
 ## 2026-12-04 06:32 UTC · Treat mica as a dielectric surface mixture
 
@@ -22,4 +22,14 @@
 
 **Alternatives considered.** The v1.2 Monolith routes the wrapped mica mask to an additive glint lobe with a world-space chart. A brightness boost there would highlight unrelated directions, introduce path-energy drift and spend more work on mineral-free pixels.
 
-**Observed.** Pending the first multi-bounce HDR captures.
+**Observed.** The first portraits keep matte broad faces. The flake response is a small contribution at this footprint. The rake, close specimen, and scale checks remain the right places to judge it.
+
+## 2026-12-04 06:44 UTC · Open fractures intermittently and separate grain from tooling
+
+**Hypothesis.** Leave intact bridges between chipped openings of the same quarry plane, use the same aperture for depth and pigment, and let the oxide apron continue over partly healed sections. This should break the drawn forehead crescent without moving the quarry fault between zooms. Increase the Coastal and Quarry parent grains to 6.6 mm and widen their donor inset modestly to 46.08 mm so individual mafic crystals are more legible. Use 3.8 mm Aji grains and 64% of the existing tool-mark depth and color amplitude. Expect fewer evenly spaced marks in the portrait, Coastal forehead detail stronger than iteration 1, and quiet 1,800 mm interiors with no new low-frequency pigment field.
+
+**Alternatives considered.** Rotating or hiding the forehead fault would relocate the problem. A contrast boost after mip filtering would amplify every chart and chisel mark equally. Keep the close-up steps in the registered donor and change geological size and mark strength before filtering.
+
+**Observed.** Pending iteration 2.
+
+The first 96 mm slab also revealed sharp square joins in the donor and overlong cleavage grooves. Reuse the inset sampler's overlapping interior charts so the physical tile edge stays out of the resolved footprint. Reduce the terrace amplitude from 74 µm to 36 µm and localize it within grain interiors. A partly polished feldspar face should show discrete cleavage terraces rather than full-field hatch marks. The first 1,800 mm Coastal slab was quiet between faults, with fine grain still visible on the native image.
