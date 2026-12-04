@@ -1,0 +1,89 @@
+{
+  "spec_id": "wave15_pillars_astra",
+  "title": "Wave 1.5 Core Meta-Engine Pillars (3D Motion, 3D Physics Audio, Volume-Carved Continuum Fissures)",
+  "spec_doc": "design_docs/model_orchestration_notes.md",
+  "base_branch": "hero/continuum-v1",
+  "default_model": "gpt-6.2-astra",
+  "default_reasoning_effort": "high",
+  "rollout_root": "/Users/nicholasbardy/git/loft/out/rollouts",
+  "onboarding_docs": [
+    "AGENTS.md",
+    "AGENT_CARD.md",
+    "docs/LOFT_QUICKSTART.md",
+    "design_docs/meta_engine.md",
+    "design_docs/continuum_materials.md",
+    "design_docs/model_orchestration_notes.md",
+    "docs/design/motion.md",
+    "docs/STUDIES.md",
+    ".agents/skills/continuum-pbr-craft/SKILL.md"
+  ],
+  "studies": [
+    {
+      "id": "pillar_motion_astra",
+      "wave": 1,
+      "title": "3D Motion Meta-Engine: Soft-IK + Spore-DCM + Disney-Spring Expressive Gorilla Walk & Acting + motion-craft SKILL.md",
+      "engine": "fast_motion_preview",
+      "base_files": [
+        "stdlib/motion/solve.loft",
+        "stdlib/motion/dcm.loft",
+        "stdlib/motion/dcm_walker.loft",
+        "stdlib/motion/gait.loft",
+        "stdlib/motion/legs.loft",
+        "stdlib/motion/springs.loft",
+        "stdlib/motion/body.loft",
+        "stdlib/motion/act.loft",
+        "scenes/monolith_golem/main.loft"
+      ],
+      "goal": "Read Wave 1 failure feedback in /Users/nicholasbardy/git/loft/out/rollouts/obsidian_golem_roar/20261204T045700Z/study_02_gorilla_knuckle_gait/FEEDBACK.md and study_03_turn_roar_chestbeat_stance/FEEDBACK.md. Fix BOTH root causes cleanly in stdlib/motion/ (0 LOC in crates/): (1) Add soft-clamped 2-bone IK (smooth reach clamping + continuous pole regularization that makes violent elbow/knee snapping mathematically impossible!) and reusable stateful Spore-DCM + Disney expressive spring primitives (anticipation wind-up, curved overswing arcs, heavy impact bounce & follow-through settle, brow/jaw/shoulder secondary motion). (2) Author .agents/skills/motion-craft/SKILL.md so future agents never fall back to raw solve_2bone_ik or robotic stateless keyframes. (3) Animate the 66-rock Monolith Golem through the full expressive 8.0s arc (heavy bouncy gorilla knuckle-walk -> dramatic weight-shifted pivot turn -> jaw-drop roar recoil -> energetic overswing two-fisted chest beats -> charismatic arms-wide 'what, fight me' challenge stance) in the fast preview engine. Deliver renders/gorilla_walk_v2.mp4, renders/acting_v2.mp4, renders/motion_contact_12f.webp, renders/ik_snap_audit.json, and NOTES.md.",
+      "deliverables": [
+        "renders/gorilla_walk_v2.mp4",
+        "renders/acting_v2.mp4",
+        "renders/motion_contact_12f.webp",
+        "renders/ik_snap_audit.json",
+        "NOTES.md"
+      ]
+    },
+    {
+      "id": "pillar_audio_astra",
+      "wave": 1,
+      "title": "3D Physics Audio Meta-Engine: Harvest loft_audio_core into Loft design_docs, skill, physical roar & muxed mp4",
+      "engine": "python_physics_audio",
+      "base_files": [
+        "specs/obsidian_golem_roar.md",
+        "design_docs/meta_engine.md"
+      ],
+      "goal": "Study /Users/nicholasbardy/git/car_self_driving/projects/loft_audio_core/ (src/, ENGINE_SOUND_SPECS.md, examples/), /Users/nicholasbardy/git/car_self_driving/.agents/skills/audio-sound-direction/SKILL.md, /Users/nicholasbardy/git/car_self_driving/key_learnings/audio_vr_rig.md, and /Users/nicholasbardy/git/car_self_driving/agent_notes/astra_audio_vr_audit_2026-11-29/. Also inspect Wave 1's flat audio feedback in /Users/nicholasbardy/git/loft/out/rollouts/obsidian_golem_roar/20261204T045700Z/study_05_physical_gorilla_obsidian_audio/FEEDBACK.md. Deliver: (1) design_docs/audio_meta_engine.md designing Loft's 3D Physics Audio Meta-Engine coupled directly to 3D bodies, material acoustic impedance, contact impulses, and cavity geometry (0 LOC in crates/). (2) Generalize and port .agents/skills/audio-sound-direction/SKILL.md into Loft covering Objective Integrity & Anti-Blowout QA (0 NaN/Inf, True Peak <= 0.92, 0 flat-tops, DC < 0.002, crest 7-16 dB, mono corr >= 0.2) + Direct Listening Audition. (3) Build tools/audio/loft_obsidian_audio_v2.py using real modal stone/chest resonator banks, nonlinear coupled vocal-fold + multi-formant chest-cavity waveguide roar (not flat synth tones!), and 3D obsidian-chamber acoustic IR to synthesize renders/roar_master_v2.wav (48 kHz stereo), renders/roar_dry_v2.wav, renders/obsidian_ir_v2.wav, renders/audio_qa_v2.json, and renders/audio_spectrogram_v2.webp. (4) Mux renders/roar_master_v2.wav onto /Users/nicholasbardy/git/loft/out/rollouts/obsidian_golem_roar/20261204T045700Z/study_03_turn_roar_chestbeat_stance/renders/acting_preview.mp4 via ffmpeg -> renders/obsidian_roar_preview_muxed.mp4 so the owner can watch and hear them synced! Listen/audit every WAV rigorously.",
+      "deliverables": [
+        "renders/roar_master_v2.wav",
+        "renders/roar_dry_v2.wav",
+        "renders/obsidian_ir_v2.wav",
+        "renders/obsidian_roar_preview_muxed.mp4",
+        "renders/audio_spectrogram_v2.webp",
+        "renders/audio_qa_v2.json",
+        "NOTES.md"
+      ]
+    },
+    {
+      "id": "pillar_volume_fissures_astra",
+      "wave": 1,
+      "title": "Depth-Aware Volume-Carved Continuum Materials: Overall Form -> Carved SDF/VolField Fissures -> Aligned Obsidian",
+      "engine": "multi_bounce_hdr",
+      "base_files": [
+        "stdlib/materials/continuum.wgsl",
+        "stdlib/materials/continuum_obsidian.wgsl",
+        "scenes/monolith_golem/main.loft",
+        "scenes/monolith_golem/transport.wgsl",
+        "scenes/monolith_golem/obsidian_part.wgsl",
+        "scenes/continuum_obsidian_sheet/main.loft",
+        "scenes/continuum_obsidian_sheet/studio.wgsl"
+      ],
+      "goal": "Read Wave 1 fail feedback in /Users/nicholasbardy/git/loft/out/rollouts/obsidian_golem_roar/20261204T045700Z/study_01_basalt_obsidian_fissures/FEEDBACK.md. Implement the true 3-layer geometry-coupled architecture (0 LOC in crates/): Overall Form -> Real Carved 3D Surface Volume (carving actual centimetre-scale fracture troughs, chipped ledges, and concave spall basins into the SDF/VolField geometry with sound Lipschitz bounds!) -> Depth-Aware Continuum Obsidian reading the real carved volume depth & wall normal so mirror-black obsidian glass emerges physically inside the carved cavity with true self-shadows, crisp silhouette notches, zero bump-cliff AA aliasing, and diverse boundary types (quenched vein, hackly rind, brecciated collar). Preserve the cool liquid-swirl pinched fissure look from v1.2's beveled cube AND bring it cleanly onto the 66-rock Monolith Golem! Render a matched v1.2 vs study_01 vs Volume-Carved comparison sheet (Hero + 2.5x Face + Beveled Block + Carved Depth AOV) with 0 non-finite HDR pixels.",
+      "deliverables": [
+        "renders/volume_carved_obsidian_sheet.webp",
+        "renders/volume_carved_detail_aov.webp",
+        "renders/metrics.json",
+        "NOTES.md"
+      ]
+    }
+  ]
+}
