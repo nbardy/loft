@@ -4,7 +4,10 @@ fn part_surface(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,
   state.seed = seed;
   let offset = part_offset(seed).xy;
   let growth = vec3f(1.,.48,.23);
-  let cap = smoothstep(.69,.94,abs(n.y));
+  // Blend into the planar chart before a rounded cedar crown compresses the
+  // cylindrical roots into a bundle of parallel stripes.
+  let cedar_head = head && ctl.y < .5;
+  let cap = smoothstep(select(.69,.54,cedar_head),select(.94,.85,cedar_head),abs(n.y));
   var side: BarkSurface;
   if cap < 1. {
     // Each billet wraps about its own fitted Y axis. On a bevel, pull back the

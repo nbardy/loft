@@ -37,9 +37,12 @@ fn bark_taper(x: f32, inner: f32, outer: f32) -> vec2f {
     let f = saturate((abs(x)-inner)/(outer-inner));
     return vec2f(1.-f*f*(3.-2.*f),-6.*f*(1.-f)*sign(x)/(outer-inner));
 }
-fn bark_furrows(uv: vec2f, period: f32, fp: f32, seed: u32, depth: f32) -> BarkCut {
-    let count = bark_columns(period,.29);
-    let pitch = bark_pitch(period,count,.29);
+fn bark_furrows(uv: vec2f, period: f32, fp: f32, seed: u32, depth: f32, cedar: bool) -> BarkCut {
+    // An old cedar sheds several short, overlapping scales per growth lane.
+    let spacing = select(.29,.151,cedar);
+    let rise = select(.73,.241,cedar);
+    let count = bark_columns(period,spacing);
+    let pitch = bark_pitch(period,count,spacing);
     let col = i32(floor(uv.x/pitch+.5));
     var cut = BarkCut(0.,vec2f(0),0.,0.,0.);
     for (var x = -1; x <= 1; x++) {
@@ -49,22 +52,22 @@ fn bark_furrows(uv: vec2f, period: f32, fp: f32, seed: u32, depth: f32) -> BarkC
         let fray = 14.1*uv.y-3.1*bias;
         let drift = .016*sin(sway)+.009*sin(fray);
         let drift_v = .0928*cos(sway)+.1269*cos(fray);
-        let z = uv.y/.73+bias;
+        let z = uv.y/rise+bias;
         let row = i32(floor(z));
         for (var y = -1; y <= 1; y++) {
             let key = vec2i(lane,row+y);
             let h = bark_event(key,count,seed ^ 0x9d087edeu);
             let r = unpack4x8unorm(h);
             let s = unpack4x8unorm(continuum_hash(h ^ 0x2afa70efu));
-            let center = .73*(f32(key.y)-bias+.5+.46*(r.x-.5));
-            let half_len = mix(.10,.60,r.y);
+            let center = rise*(f32(key.y)-bias+.5+.46*(r.x-.5));
+            let half_len = select(mix(.10,.60,r.y),mix(.069,.190,r.y),cedar);
             let t = (uv.y-center)/half_len;
             if abs(t) >= 1. { continue; }
             let tip = bark_taper(t,.55,1.);
             let c = (f32(lane)+.79*(r.z-.5))*pitch + drift + .015*(r.w-.5)*t
                 + .026*(s.x-.5)*(t*t-.2) + .026*(s.y-.5)*t*t*t;
             let dc = drift_v + (.015*(r.w-.5)+.052*(s.x-.5)*t+.078*(s.y-.5)*t*t)/half_len;
-            let w = .5*mix(.004,.018,s.z)*mix(.63,1.,tip.x);
+            let w = select(.5*mix(.004,.018,s.z)*mix(.63,1.,tip.x),mix(.0025,.012,s.z),cedar);
             let width = max(w,.64*fp);
             let amp = tip.x*w/width;
             let derivative = tip.y/half_len*w/width;
@@ -72,22 +75,30 @@ fn bark_furrows(uv: vec2f, period: f32, fp: f32, seed: u32, depth: f32) -> BarkC
             let f = bark_jet(dx,width,dc,amp,derivative);
             let lip = bark_jet(dx-2.06*w,1.65*width,dc,amp,derivative);
             let flank = bark_jet(dx-2.5*w,max(mix(.020,.041,r.y),4.8*width),dc,amp,derivative);
-            let d = mix(.005,.024,s.w)*depth;
-            let rel = d*(-f+.42*lip+.29*flank);
+            let d = select(mix(.005,.024,s.w),mix(.006,.020,s.w),cedar)*depth;
+            // One bank curls clear of the split. Its outer lamina is raised
+            // and exposed while the opposite bank falls straight to bast.
+            let rel = d*(-f+select(.42,.69,cedar)*lip+.29*flank);
             cut.height += rel.x;
             cut.slope += rel.yz;
             cut.opening = max(cut.opening,f.x);
-            cut.shoulder = max(cut.shoulder,max(.68*lip.x,.92*flank.x));
+            let shoulder = select(max(.68*lip.x,.92*flank.x),max(lip.x,.45*flank.x)*(1.-f.x),cedar);
+            cut.shoulder = max(cut.shoulder,shoulder);
             cut.damp = max(cut.damp,f.x*mix(.26,.96,r.w));
 
             // A secondary cubic starts tangent to the primary. It leaves
             // at variable axial stations and dies before the parent tip.
             let fork = t - mix(-.56,.02,s.x);
             if s.y > .36 && fork > 0. && fork < .80 {
-                let end = smoothstep(0.,.24,fork)*(1.-smoothstep(.44,.80,fork));
+                let start = saturate(fork/.24);
+                let stop = saturate((fork-.44)/.36);
+                let rise_in = smoothstep(0.,.24,fork);
+                let die_out = 1.-smoothstep(.44,.80,fork);
+                let end = rise_in*die_out;
+                let de = (6.*start*(1.-start)*die_out/.24 - 6.*stop*(1.-stop)*rise_in/.36)/half_len;
                 let div = (s.w-.45)*.13*fork*fork*(1.+.45*fork);
                 let div_v = (s.w-.45)*.13*(2.*fork+1.35*fork*fork)/half_len;
-                let child = bark_jet(dx-div,width*.68,dc+div_v,end*amp,0.);
+                let child = bark_jet(dx-div,width*.68,dc+div_v,end*amp,select(0.,de*amp+end*derivative,cedar));
                 cut.height -= .55*d*child.x;
                 cut.slope -= .55*d*child.yz;
                 cut.opening = max(cut.opening,.75*child.x);
@@ -160,7 +171,9 @@ fn bark_cut_surface(chart: BarkChart, fp: MaterialFootprint,
     // With the old subtract-only reduction, (u+C)-C and u differed by an
     // ULP, which the original narrow fibre-gradient stencil could amplify.
     uv.x = fma(1.-floor(uv.x/wrap_m+.5),period,uv.x)-period;
-    let f = bark_furrows(uv,period,fp.width_m,seed,growth.x);
+    let timber = bitcast<f32>(state.p1);
+    let cedar = timber < .5;
+    let f = bark_furrows(uv,period,fp.width_m,seed,growth.x,cedar);
     let wound = bark_wound(uv,period,fp.width_m,seed,growth.z);
     let phase = 6.2831853*f32((seed-1u) & 255u)/256.;
     let a = 9.666439*uv.y+phase;
@@ -175,8 +188,16 @@ fn bark_cut_surface(chart: BarkChart, fp: MaterialFootprint,
     // Only du/dv changes. Its derivative includes the axial envelope.
     let k = axial_gain*(.11599727*cos(a)+.08151159*cos(b))+dg*drift;
     let metric = mat2x2f(vec2f(chart.u_per_m,0),vec2f(0,1));
-    let j = mat2x2f(vec2f(1,0),vec2f(k,1)) * metric;
-    let warped = uv+vec2f(shear,0);
+    var cambium = vec3f(shear,0,k);
+    if cedar {
+        // Bend groups of fibre bundles over several scales. Pull both slope
+        // moments and the footprint through this exact chart derivative.
+        let plate = bark_field(uv,period,vec2f(.210,.285),seed ^ 0xb2db499bu);
+        let stem = bark_field(uv,period,vec2f(.410,.590),seed ^ 0x79bf73cdu);
+        cambium = .046*(plate-vec3f(.5,0,0))+.024*(stem-vec3f(.5,0,0));
+    }
+    let j = mat2x2f(vec2f(1.+cambium.y,0),vec2f(cambium.z,1))*metric;
+    let warped = uv+vec2f(cambium.x,0);
     let to_chart = transpose(chart.frame_ws);
     let dx = j*(to_chart*fp.dx_m).xy;
     let dy = j*(to_chart*fp.dy_m).xy;
@@ -193,12 +214,36 @@ fn bark_cut_surface(chart: BarkChart, fp: MaterialFootprint,
     let merged = smoothstep(.00070,.0022,major);
     // A short billet fits one source section: its cinnamon/silver wood
     // layers survive even when individual bast fibres fold into a mip.
-    let rind_gain = select(mix(contrast,.10+.13*retained,merged),1.,billet);
+    let old_gain = select(mix(contrast,.10+.13*retained,merged),1.,billet);
+    let cedar_gain = mix(.42+.22*retained,.23+.15*retained,merged);
+    let rind_gain = select(old_gain,cedar_gain,cedar);
     let t = study_chart(warped,period,major,state,false,rind_gain);
+    if cedar {
+        // Oxidized bark carries the donor's fibre pigment even between
+        // events. Grey fibres survive only along the raised, broken lips.
+        let opening = max(f.opening,wound.opening);
+        let weather = bark_field(uv,period,vec2f(.081,.125),seed ^ 0x63d83595u).x;
+        let shoulder = saturate(max(f.shoulder,wound.shoulder)*(1.-.72*opening));
+        let fiber = vec3f(.25)+t.pigment_phase.rgb;
+        let bast = fiber*vec3f(.57,.37,.32);
+        let rind = fiber*vec3f(.73,.71,.72)+vec3f(.034,.029,.025);
+        let exposed = smoothstep(.13,.57,shoulder*(.67+.60*weather));
+        let recess = smoothstep(.08,.77,opening);
+        let split = mix(vec3f(.029,.012,.010),vec3f(.065,.021,.015),weather);
+        let pocket = bark_field(uv,period,vec2f(.057,.104),seed ^ 0x17ab8f1u).x;
+        let moss = growth.y*smoothstep(.43,.78,pocket)*smoothstep(.16,.56,opening+.37*f.damp);
+        let color = mix(mix(mix(bast,rind,exposed),split,recess),vec3f(.058,.069,.032),moss);
+        let slope_j = .84*j;
+        let m = continuum_reconstruct_moments(continuum_pullback(t,slope_j));
+        let slope = m.mu+transpose(metric)*(f.slope+wound.slope);
+        let normal = chart.frame_ws*normalize(vec3f(-slope,1));
+        let roughness = clamp(m.r_eff+.04+.05*exposed-.07*recess,.57,1.);
+        return BarkSurface(saturate(color),normal,roughness,
+            .84*t.slope_height_r4.z+f.height+wound.height);
+    }
     let m = continuum_reconstruct_moments(continuum_pullback(t,j));
     // The study already owns the cinnamon/silver layer transition. Long
     // furrows and branch callus add shelter and moisture at trunk scale.
-    let timber = bitcast<f32>(state.p1);
     let bark = select(.36,1.,timber<.5);
     let macro_weight = bark;
     let wet = max(f.damp,wound.damp);
