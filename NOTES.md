@@ -19,3 +19,9 @@
 **Alternatives considered.** Disabling indirect transport would remove the cavity-fill evidence. Bumping the hit tolerance would swallow the fine carving. Both reductions would affect the study's subject.
 
 **Observed result after rendering.** Pending GPU admission. Prebuilt Loft validated the authored schedule. The shared GPU gate is currently waiting on macOS memory pressure from overlapping jobs.
+
+**CPU preflight.** Sampled 30,000 float32 chart points per stem across axial position, turn and recession. Raw height ceiling was 37.69 mm on the bole and 37.80 mm on either limb chart before applying the limb scale. Worst full-turn height difference was 2.20 µm (bole), 0.57 µm (branch) and 1.09 µm (stump). This scores the cut formula only. The GPU threshold mask also measures donor albedo, shading normal and roughness across one full turn.
+
+**Continuity check.** An event reaches at most 63.4 mm about its 128 mm normalized lane centre. A dropped axial neighbour is at least 639 mm from its shifted centre while the longest event has 550 mm support. The slip and staggered lanes therefore close through max/min without exposing a bin edge. The 2.60 m/m wall limit times the normalized lane scale bounds the horizontal profile. Axial wall position drifts at most .77 m/m including chip terms and shared lean. Radial slip contributes at most .78 times the slope of the base. The padded bounds in the shader include those contributions and the chart radius over the smallest active shell radius.
+
+**Static checks.** The prebuilt CLI accepted `scenes/continuum_cedar_tree/main.loft`. Earley and llguidance each accepted the scene directly. The wrapper's author-card check stopped at exactly 1,400 tokens against its strict `<1400` threshold. The card matches the base commit byte for byte.
