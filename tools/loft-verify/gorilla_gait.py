@@ -50,8 +50,8 @@ def block_basis(row):
     return np.column_stack((np.cross(y, z), y, z))
 
 
-def support_bracket(row, tolerance=2e-6):
-    """Bracket min y using the convex rounded field and its supporting planes."""
+def support_bracket(row, direction=UP, tolerance=2e-6):
+    """Bracket the minimum projection along a unit direction."""
     center, _, radii = row
     planes = PLANES @ (block_basis(row) / radii).T
     scale = np.linalg.norm(planes, axis=1)
@@ -81,7 +81,7 @@ def support_bracket(row, tolerance=2e-6):
     cuts = list(normals) + list(-normals)
     bounds = list(heights) * 2
     for _ in range(90):
-        lp = linprog(UP, A_ub=cuts, b_ub=bounds,
+        lp = linprog(direction, A_ub=cuts, b_ub=bounds,
                      bounds=[(-radius, radius)] * 3, method="highs")
         if not lp.success:
             raise RuntimeError(lp.message)
@@ -95,8 +95,8 @@ def support_bracket(row, tolerance=2e-6):
             else:
                 far = middle
         witness = p * near + center
-        lower = p[1] + center[1]
-        if witness[1] - lower <= tolerance:
+        lower = direction @ (p + center)
+        if direction @ witness - lower <= tolerance:
             return lower, witness
         cuts.append(gradient)
         bounds.append(gradient @ p - d)
@@ -134,6 +134,9 @@ def audit(times):
     phases = numbers(re.search(r"let lift_phase = (\[.+?\])", rig)[1])
     soles = numbers(re.search(r"let sole_y = (\[.+?\])", rig)[1])
     sites = {}
+    profile_times = np.arange(8) * (8 / 24)
+    profile_indices = [int(np.argmin(abs(times - t))) for t in profile_times]
+    profile = [{"time_s": float(times[i]), "soles": {}} for i in profile_indices]
     support_count = np.zeros(times.shape, dtype=int)
 
     # Independent double-precision reference for the authored pelvis and ribcage.
@@ -193,6 +196,23 @@ def audit(times):
         if not (0 <= lower_bound <= upper_bound < .0002 and swing_clearance > 0
                 and drift < 1e-10 and reach > .02):
             raise RuntimeError(f"Failed clearance, drift or reach for {SITES[limb]}")
+        # Project the actual lowest witness of each posed end group along
+        # world X. This is independent of the long-lens profile camera.
+        for tile, i in zip(profile, profile_indices):
+            pitch = .16 * arch[i] * np.sin(2 * np.pi * u[i])
+            roll = Rotation.from_rotvec([pitch, 0., 0.])
+            up = roll.inv().apply(UP)
+            if stance[i]:
+                contact = [pair[1] for pair in brackets]
+            else:
+                contact = [support_bracket(row, up)[1] for row in end_rows]
+            nearest = min(contact, key=lambda point: point @ up)
+            point = roll.apply(nearest - end) + target[i]
+            tile["soles"][SITES[limb]] = {
+                "forward_m": float(point[2]), "height_m": float(point[1]),
+                "planted": bool(stance[i]),
+            }
+
         sites[SITES[limb]] = {
             "stance_gap_bound_mm": [1000 * float(lower_bound), 1000 * float(upper_bound)],
             "stance_drift_mm": 1000 * drift,
@@ -214,6 +234,7 @@ def audit(times):
         "minimum_non_contact_box_clearance_mm": 1000 * minimum_box,
         "lowest_non_contact_box_id": block_id,
         "sites": sites,
+        "orthographic_sole_samples": profile,
     }
 
 
