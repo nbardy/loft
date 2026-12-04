@@ -165,11 +165,11 @@ def camera(frame, hips, shock):
             "track_y":float(1.30+0.23*pivot+0.48*inhale+0.07*roar-0.29*guard-0.12*wide)}
 
 
-def encode(work, frames, path, wav):
+def encode(work, frames, path, waveform):
     subprocess.run(["ffmpeg","-loglevel","error","-y","-framerate",str(FPS),"-i",str(work/"f%03d.png"),
-        "-i",str(wav),"-map","0:v","-map","1:a","-t",f"{frames/FPS:.9f}",
+        "-i","pipe:0","-map","0:v","-map","1:a","-t",f"{frames/FPS:.9f}",
         "-c:v","libx264","-preset","medium","-crf","17","-threads","2","-pix_fmt","yuv420p",
-        "-c:a","aac","-ar","48000","-ac","2","-b:a","192k","-movflags","+faststart",str(path)],check=True)
+        "-c:a","aac","-ar","48000","-ac","2","-b:a","192k","-movflags","+faststart",str(path)],input=waveform,check=True)
     streams=json.loads(subprocess.check_output(["ffprobe","-v","error","-count_frames","-show_streams",
         "-of","json",str(path)]))["streams"]
     v,a=streams
@@ -201,7 +201,9 @@ def main():
     work=ROOT/".scratch"/"director"
     out.mkdir(parents=True,exist_ok=True)
     signals=json.loads(args.signals.read_text())
-    assert signals["source_sha256"]==sha256(args.wav.read_bytes()).hexdigest()
+    # The audio lane can replace its master during a long GPU queue. Mux the verified bytes.
+    waveform=args.wav.read_bytes()
+    assert signals["source_sha256"]==sha256(waveform).hexdigest()
     revision=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
     if not args.review:
         # Include working sources so a local edit invalidates the cache before it is committed.
@@ -297,7 +299,7 @@ def main():
         plate(work,work/"review.png")
         return
     plate(work,out/"director_contact_12f.webp")
-    clips={name:encode(work,count,out/f"{name}.mp4",args.wav) for name,count in
+    clips={name:encode(work,count,out/f"{name}.mp4",waveform) for name,count in
            (("cinematic_director_cut_fast_h264",COUNT),("gorilla_arm_vault_run_h264",58))}
     dump(out/"ik_camera_audit.json",audit)
     dump(out.parent/"metrics.json",{"scene":str(SHOT.relative_to(ROOT)),"size":SIZE,"clips":clips,
