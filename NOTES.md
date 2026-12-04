@@ -1,0 +1,15 @@
+# Basalt and obsidian fissures
+
+## 2026-12-04 04:59 UTC · A volumetric crust around the existing quarry fractures
+
+**Hypothesis.** Keep the fitted Monolith, head sculpt, quarter camera and studio exposure. The eye pair is the focal point, with the forehead and shoulders carrying the new texture. The value groups are near-black gaps and quiet glass, blue-gray basalt and floor, and small cold softbox returns with amber eyes. Leave broad shadow-facing lands and the studio background quiet. Light should rake cavity slopes and break into narrow reflections where the crust has opened. The existing block gives the pitting and pinched apertures a known visual target. Vesicles in the [USGS basalt specimen](https://www.usgs.gov/media/images/vesicular-basalt-top-view) overlap in irregular sizes and leave quiet interstitial groundmass. The [Panum Crater photograph](https://www.usgs.gov/media/images/panum-crater-tuffisite) gives a model for angular fragments packed inside a fault.
+
+Use a second, metre-calibrated population of vesicles next to the existing 0.6–2.36 mm pores. Two staggered 3D fields cover 15–27 mm and 29–45 mm in diameter and cut to 1.7–5.0 mm at their centers. Their compact, differentiable bowls give continuous height and slope at cell exits. The slope trace lost through minification can be integrated from the same quartic profile. At the 1,400-pixel portrait center, the nominal pitch is about 3.6 mm/px, so 15–45 mm should span roughly 4–12 pixels before foreshortening. The 2.5× face is a native 560 px crop. Predict visible little bowls on the shoulder and forearm, with greater slope separation on the face, and no new deformation of the silhouette.
+
+Keep the current 3D fracture centers and per-rock frames. Younger daughters contract into 1–4 mm quenched veins. Tensile stems and older shear banks expose stepped rinds with two slope breaks. The quarry root carries a wider collar of angular fragments and glass between them. A low-amplitude folded front in the open glass should give pinched, discontinuous softbox returns. Predict all three types in an anchored cause plate and zero non-finite HDR pixels. The existing donors remain shared across the 66 stones. Each crust lookup uses at most two bounded cell evaluations, with a filtered early exit when unresolved.
+
+**Alternatives considered.** Enlarging only the v1.2 micro texture would erase small pores at block distance. A normal-dependent projection could split seams across bevels. Generic Voronoi borders would outline quiet land, and moving fracture centers would confound the matched comparison and downstream eye-seam study. Relief is authored in the BSDF height and its analytic slope so the analytic geometry, contacts and exact silhouettes can still be compared.
+
+**Baseline.** Use the v1.2 material implementation at `7d5cc9f4`, the commit integrated as v1.2 in `82f673f7`. The older `pair/continuum-obsidian-v12` tag predates that material implementation. Re-render the frozen source with the same camera, seed, exposure, sample count and specimen layout as the study.
+
+**Observed result.** Pending the first render.
