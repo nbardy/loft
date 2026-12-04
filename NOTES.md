@@ -10,4 +10,13 @@ The inherited three-vertex integrator should sample the eyes and cracks at every
 
 **Alternatives considered.** Reject a Euclidean eye-distance sweep over the full seeded fracture field. It can switch on an unrelated crack across intact rock. A baked shortest-path graph could flood arbitrary unrooted histories but adds a surface discretization and would need to rebake when the head or seed changes. A socket-rooted material history gives an explicit graph and preserves the independent mineral field on the rest of the golem. Keep the canonical sculpt, 2.5× camera crop and HDR rig for direct review.
 
-**Observed result after rendering.** Pending first capture.
+**Observed result after rendering.** The 12-spp plate showed gold pools in both sockets at zero, fine attached lines from both at 0.25, and finer forks stretching into the left brow and cheek by 0.75. The right orbital rim partly hides its cheek branch from the reference camera. The seam channel counted 0 / 82 / 185 / 337 / 363 pixels in the 200 px crops, and the isolated specular channel showed a tight return along both socket lips. The inherited cool studio-card reflections carry the 3D form, but compete with the eyes in grayscale. The orange crests read smaller than intended. The preview did not test native HDR finiteness. Archived under `attempt_01/`.
+
+
+## 2026-12-04 05:22 UTC — Hotter pool crests and source-isolated verification
+
+**Hypothesis / direction.** Keep the 2.5× camera, lighting and successful fracture silhouette. Make hot areas in the eyes slightly wider and raise their maximum by roughly 95 K. The peak red Planck sample should rise about 1.9× for 1800 → 1895 K while the dark floating crust holds its value. Give the two pools independent convection phases and lower the age term at the seam tips so the sockets retain the brightest accents. At the same camera position one orbit later, a majority of the resolved emitting eye pixels should change in the raw eye channel. At peak growth, measure a specular return from the fracture material itself on head pixels without primary emission.
+
+**Alternatives considered.** Keep the inherited studio-card positions, apertures and intensity as visual references. Abandon the idea of grading down the cool highlights after transport or moving the camera to expose more of the far cheek. Both would change the comparison with the standard Monolith close-up.
+
+**Observed result after rendering.** Pending capture.
