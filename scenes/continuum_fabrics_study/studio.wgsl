@@ -136,8 +136,8 @@ fn rig_box(i: u32,rake: bool) -> Softbox {
     var aperture: vec2f;
     var intensity: vec3f;
     switch i {
-        case 0u: { axis = vec3f(-.93,.19,.27); aperture = vec2f(.135,.48); intensity = vec3f(17.,15.9,14.1); }
-        case 1u: { axis = vec3f(.90,.25,.32); aperture = vec2f(.12,.53); intensity = vec3f(9.,11.,16.); }
+        case 0u: { axis = vec3f(-.93,.19,.27); aperture = vec2f(.135,.48); intensity = vec3f(26.,24.3,21.6); }
+        case 1u: { axis = vec3f(.90,.25,.32); aperture = vec2f(.12,.53); intensity = vec3f(13.,16.,22.); }
         case 2u: { axis = vec3f(-.32,.94,.15); aperture = vec2f(.33,.42); intensity = vec3f(3.2,3.3,3.45); }
         default: { axis = vec3f(.18,.43,.88); aperture = vec2f(.23,.34); intensity = vec3f(2.6,2.45,2.35); }
     }

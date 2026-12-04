@@ -268,7 +268,7 @@ def compose(out, preview, base):
         compare.heading(name)
         rig = "Grazing Rake" if key=="velvet" else "Film Studio"
         compare.row([frame(work,f"{key}-solo"),photos[i],frame(work,f"{key}-scale-24")],
-                    [rig, "Unsplash  ·  "+refs[key]["photographer"], "24 mm  ·  "+cue],485,
+                    [rig, "Unsplash  ·  "+refs[key]["photographer"].replace(" 📷",""), "24 mm  ·  "+cue],485,
                     centers=[(.5,.5),CROPS[i],(.5,.5)])
     compare.save(out/"fabrics_5way_vs_unsplash.webp")
 
@@ -281,7 +281,7 @@ def compose(out, preview, base):
     master.heading("Loom and fold history  ·  480 mm")
     for key,name,_ in FABRICS:
         master.row([frame(work,f"{key}-{view}") for view in ("scale-480","seed-2","seed-3")],
-                   [f"{name}  ·  Seed {i}" for i in (1,2,3)],231,contain=True)
+                   [f"{name}  ·  Seed {i}" for i in (1,2,3)],248)
     master.heading("Anchored zoom  ·  Fixed centre, seed and lamps")
     for key,name,_ in FABRICS[:2]:
         master.row([frame(work,f"{key}-scale-{w}") for w in reversed(WINDOWS)],
