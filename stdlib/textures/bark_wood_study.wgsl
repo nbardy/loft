@@ -3,8 +3,9 @@
 fn wood_mm(p: vec3f) -> vec2f { return 1000.*vec2f(p.x+.58*p.z,p.y-.16*p.z); }
 fn wood_noise(q: vec2f) -> f32 { return 2.*noised2(q).x-1.; }
 fn wood_wave(t: f32) -> f32 { return sin(6.2831853*t); }
-fn wood_scale(p: vec3f,fp: f32) -> f32 {
-    return fp/max(1e-9,max(length(dpdx(p)),length(dpdy(p))));
+// Supply the actual footprint in the transformed band, in cycles per tap.
+fn wood_band(q: vec2f, pitch: f32) -> f32 {
+    return wood_noise(q)*bandlimit_weight(1.,pitch);
 }
 
 // A finite opening in one drying plane. The segment closes before its cell
@@ -25,16 +26,18 @@ fn wood_check(q: vec2f, pitch: vec2f, width: f32, seed: f32) -> WoodCheck {
     return WoodCheck(crack,lip,end*smoothstep(-2.,1.3,line)*exp(-abs(line)/(.14*pitch.x)));
 }
 
+alias WoodPitches = array<f32,7>;
 struct WoodFace {
-    color: vec3f, height: f32, rough: f32, fibre: vec2f, micro_mm: f32, oil: f32
+    color: vec3f, height: f32, rough: f32, fibre: vec2f, micro_mm: f32, oil: f32,
+    fabric_chart: vec2f, detail_charts: array<vec2f,4>,
 }
 
 // In the grain chart, spring growth and exposed fibres have different
 // lengths. Both carry a longitudinal taper and filtered pigment breakup.
-fn wood_fabric(q: vec2f,scale: f32) -> f32 {
-    return .46*mc_noise(q/vec2f(1.68,13.)+2.6,scale)
-        +.32*mc_noise(q/vec2f(.67,3.8)-5.4,scale)
-        +.22*mc_noise(q/vec2f(.27,1.7)+4.1,scale);
+fn wood_fabric(q: vec2f,sc: WoodPitches) -> f32 {
+    return .46*wood_band(q/vec2f(1.68,13.)+2.6,sc[0])
+        +.32*wood_band(q/vec2f(.67,3.8)-5.4,sc[1])
+        +.22*wood_band(q/vec2f(.27,1.7)+4.1,sc[2]);
 }
 
 // One ragged lamination ends in several teeth. Keep its crown inside
@@ -55,7 +58,7 @@ fn wood_slip(q: vec2f, pitch: vec2f, seed: i32) -> vec2f {
     return vec2f(whole,whole*(.55+1.3*edge+.46*tip));
 }
 
-fn old_growth_cedar_bark_face(mm: vec2f,sc: f32,fp: f32) -> WoodFace {
+fn old_growth_cedar_bark_face(mm: vec2f,sc: WoodPitches,fp: f32) -> WoodFace {
     let lean=mm.x+.055*mm.y+25.*wood_noise(mm/vec2f(135,271)+2.2)
         +10.*wood_noise(mm/vec2f(56,119)-4.)+2.1*wood_noise(mm/vec2f(13,38)+1.7);
     let q=vec2f(lean,mm.y);
@@ -72,16 +75,18 @@ fn old_growth_cedar_bark_face(mm: vec2f,sc: f32,fp: f32) -> WoodFace {
 
     let slip=wood_slip(vec2f(ribbon,mm.y),vec2f(13.,83.),34);
     let torn=wood_slip(vec2f(ribbon+.10*mm.y,mm.y),vec2f(5.3,34.),23);
-    let tissue=wood_fabric(vec2f(ribbon+.56*wood_noise(mm/vec2f(4.,9.)),mm.y),sc);
+    let fabric_q=vec2f(ribbon+.56*wood_noise(mm/vec2f(4.,9.)),mm.y);
+    let tissue=wood_fabric(fabric_q,sc);
     let strand=wood_noise(vec2f(ribbon/2.9,mm.y/26.)+7.3);
-    let packet=mc_packet(vec2f(mm.y/13.,ribbon/1.28),sc).x;
+    let packet_q=vec2f(mm.y/13.,ribbon/1.28);
+    let packet=mc_packet_at_pitch(packet_q,sc[3]).x;
     let split_tip=smoothstep(-.55,.32,strand+.46*flank);
     // Abrasion crosses the longitudinal ribbons. Successive shallow chips
     // truncate the silver skin and leave a fibre wall at one broken edge.
     let chip_q=vec2f(ribbon+.31*mm.y,mm.y-.17*ribbon)
         +1.9*vec2f(wood_noise(mm/5.4+8.),wood_noise(mm/4.8-3.));
-    let shell=.54*mc_noise(chip_q/vec2f(2.5,4.1)+1.7,sc)
-        +.30*mc_noise(NOISE_ROT*chip_q/1.24-4.2,sc)+.16*mc_noise(chip_q/.51+5.,sc);
+    let shell=.54*wood_band(chip_q/vec2f(2.5,4.1)+1.7,sc[4])
+        +.30*wood_band(NOISE_ROT*chip_q/1.24-4.2,sc[5])+.16*wood_band(chip_q/.51+5.,sc[6]);
     let local=wood_noise(vec2f(ribbon/7.,mm.y/16.)+1.3);
     let worn=smoothstep(-.57,.39,local+.40*flank);
     let chip=worn*smoothstep(-.12,.19,shell+.11*strand);
@@ -103,10 +108,11 @@ fn old_growth_cedar_bark_face(mm: vec2f,sc: f32,fp: f32) -> WoodFace {
     col*=.90+.18*crown;
     col=mix(col,vec3f(.077,.092,.040)+.013*strand,.46*moss*(.5+.5*smoothstep(-.45,.34,tissue)));
     return WoodFace(col,h+.46*moss,.76-.12*trough,
-        vec2f(ribbon/.68,mm.y/2.4),.021,0.);
+        vec2f(ribbon/.68,mm.y/2.4),.021,0.,fabric_q,
+        array(packet_q,chip_q/vec2f(2.5,4.1)+1.7,NOISE_ROT*chip_q/1.24-4.2,chip_q/.51+5.));
 }
 
-fn knotted_burl_heartwood_face(mm: vec2f,sc: f32,fp: f32) -> WoodFace {
+fn knotted_burl_heartwood_face(mm: vec2f,sc: WoodPitches,fp: f32) -> WoodFace {
     let bend=mm.x+.18*mm.y+38.*wood_noise(mm/vec2f(103,138)+7.)
         +6.*wood_noise(mm/vec2f(38,70)-2.);
     let q=vec2f(bend,mm.y);
@@ -129,7 +135,7 @@ fn knotted_burl_heartwood_face(mm: vec2f,sc: f32,fp: f32) -> WoodFace {
     let twist=wood_noise(q/vec2f(49,75)-3.3);
     let field=.50*wood_wave(grain/79.+.23*twist)+.59*wood_noise(gc/vec2f(39,105)+3.5)+.35*twist;
     let ringphase=grain/3.9+.55*radial+.18*wood_noise(gc/vec2f(4.6,23.)-6.);
-    let keep=bandlimit_weight(1.,mc_pitch(vec2f(ringphase,0))*sc);
+    let keep=bandlimit_weight(1.,sc[3]);
     let late=(.5+.5*wood_wave(ringphase));
     let annual=(late*late*late-.3125)*keep;
     let core=length(skew+vec2f(-5.4,1.8))+.65*radial+.26*tissue;
@@ -142,40 +148,44 @@ fn knotted_burl_heartwood_face(mm: vec2f,sc: f32,fp: f32) -> WoodFace {
     col=mix(col,vec3f(.051,.023,.012),.23*weather+.74*socket);
     col=mix(col,vec3f(.045,.017,.006),.91*eye);
     let swirl=wood_noise(gc/vec2f(7.3,16.)+6.);
-    let parenchyma=mc_noise(vec2f(grain+.82*swirl,mm.y)/vec2f(.59,2.1)+8.1,sc);
+    let pore_q=vec2f(grain+.82*swirl,mm.y)/vec2f(.59,2.1)+8.1;
+    let parenchyma=wood_band(pore_q,sc[4]);
     let pore=smoothstep(.20,.68,parenchyma)*(.21+.79*late*late)*keep;
     col*=1.-.13*pore-.09*socket*tissue-(.18+.13*radial)*annual-.58*eye-.57*check.opening+.13*tissue+.085*radial;
     let h=6.2*field+4.3*bud-1.7*weather-2.1*eye-3.9*check.opening
         +1.2*check.bank+.17*annual+.045*tissue-1.8*socket;
     return WoodFace(col,h,.51+.18*weather,
-        vec2f(grain/.68,mm.y/3.1),.010,0.);
+        vec2f(grain/.68,mm.y/3.1),.010,0.,gc,
+        array(vec2f(ringphase,0),pore_q,vec2f(0),vec2f(0)));
 }
 
-fn burnished_ash_staff_face(mm: vec2f,sc: f32,fp: f32) -> WoodFace {
+fn burnished_ash_staff_face(mm: vec2f,sc: WoodPitches,fp: f32) -> WoodFace {
     let drift=wood_noise(mm/vec2f(103,277)+3.5);
     let u=mm.x+.055*mm.y+12.*drift+3.2*wood_noise(mm/vec2f(48,168)-3.1);
     // A tangential cut exposes a crown of successive rings on either side of
     // the pith. Axial vessel streaks break where the tool leaves earlywood.
     let arch=sqrt(u*u+640.+(.11*mm.y+16.)*(.11*mm.y+16.));
     let ring=arch/3.6+.31*wood_noise(vec2f(u/19.,mm.y/69.)+1.7);
-    let keep=bandlimit_weight(1.,mc_pitch(vec2f(ring,0))*sc);
+    let keep=bandlimit_weight(1.,sc[3]);
     let early=.5+.5*wood_wave(ring);
     let pores=wood_noise(vec2f((u+.31*wood_noise(mm/vec2f(3.5,8.7)))/.51,mm.y/3.1)+vec2f(.23*drift,5.));
     let vessel=smoothstep(.23,.75,pores)*early*early*keep
         *bandlimit_weight(1.,1000.*fp/.59);
     let seasonal=.66*wood_wave((u+10.*drift)/79.+.32*wood_noise(mm/vec2f(117,211)))
         +.52*wood_noise(vec2f(u/33.,mm.y/106.)-1.4);
-    let tissue=wood_fabric(vec2f(u+.30*wood_noise(mm/9.),mm.y),sc);
+    let fabric_q=vec2f(u+.30*wood_noise(mm/9.),mm.y);
+    let tissue=wood_fabric(fabric_q,sc);
     let grip=exp(-dot(mm/vec2f(37,95),mm/vec2f(37,95)));
     let oil=smoothstep(-.42,.86,.62*wood_noise(mm/vec2f(56,78)-4.)-.68*seasonal+.26*grip);
     let ding=wood_check(vec2f(mm.y+.42*mm.x,mm.x),vec2f(82,34),.26,71.).opening;
     let col=mix(vec3f(.358,.215,.100),vec3f(.209,.115,.049),.68*oil)
         *(.98+.15*seasonal-.13*(early-.5)*keep-.30*vessel-.13*ding+.076*tissue);
     let h=.68*seasonal-.018*vessel-.10*ding+.024*(early-.5)*keep+.009*tissue;
-    return WoodFace(col,h,.342-.074*oil,vec2f(u/.68,mm.y/4.6),.0028,oil);
+    return WoodFace(col,h,.342-.074*oil,vec2f(u/.68,mm.y/4.6),.0028,oil,fabric_q,
+        array(vec2f(ring,0),vec2f(0),vec2f(0),vec2f(0)));
 }
 
-fn weathered_split_timber_face(mm: vec2f,sc: f32,fp: f32) -> WoodFace {
+fn weathered_split_timber_face(mm: vec2f,sc: WoodPitches,fp: f32) -> WoodFace {
     let grain=mm.x-.038*mm.y+9.*wood_noise(mm/vec2f(83,196)-7.3)
         +2.7*wood_noise(mm/vec2f(28,84)+3.1);
     let q=vec2f(grain,mm.y);
@@ -183,10 +193,11 @@ fn weathered_split_timber_face(mm: vec2f,sc: f32,fp: f32) -> WoodFace {
     let shifted=grain+16.*wood_noise(q/vec2f(70,190)-4.);
     let bank=.66*wood_wave(shifted/82.+.21*wood_noise(q/vec2f(84,143)+5.))+.59*plane;
     let fibre=grain+.78*wood_noise(q/vec2f(8,30)+1.2);
-    let tissue=wood_fabric(vec2f(fibre,mm.y),sc);
+    let fabric_q=vec2f(fibre,mm.y);
+    let tissue=wood_fabric(fabric_q,sc);
     let ribbon=wood_slip(vec2f(fibre,mm.y),vec2f(9.,63.),77);
     let ring=fibre/4.5+.67*wood_noise(q/vec2f(21,69)-3.);
-    let keep=bandlimit_weight(1.,mc_pitch(vec2f(ring,0))*sc);
+    let keep=bandlimit_weight(1.,sc[3]);
     let late=.5+.5*wood_wave(ring);
     let rib=(late*late-.375)*keep;
     let check=wood_check(vec2f(grain+5.,mm.y+43.),vec2f(82,231),2.05,59.);
@@ -202,18 +213,19 @@ fn weathered_split_timber_face(mm: vec2f,sc: f32,fp: f32) -> WoodFace {
     let bleached=clamp(.18+.67*split_face+.18*plane,0.,1.);
     let h=3.9*bank+2.8*split_face+.52*ribbon.y+.055*tissue+2.2*check.step-5.5*check.opening+.42*check.bank
         +.23*rib+1.8*tear;
-    let weather=mc_noise(vec2f(fibre/6.3,mm.y/13.)+5.4,sc)
-        +.40*mc_noise(NOISE_ROT*mm/2.1-4.,sc);
+    let weather=wood_band(vec2f(fibre/6.3,mm.y/13.)+5.4,sc[4])
+        +.40*wood_band(NOISE_ROT*mm/2.1-4.,sc[5]);
     let cut=tear*smoothstep(-.22,.34,weather+.46*rib);
     let patina=bleached+.07*wood_noise(q/vec2f(27,76)+3.1);
     var col=mix(vec3f(.122,.108,.083),vec3f(.354,.355,.335),patina);
     col=mix(col,vec3f(.237,.161,.089),.42*tear+.46*cut);
     col*=1.+.11*rib-.67*check.opening-.08*check.bank+.10*tissue+.058*ribbon.x+.052*weather;
     return WoodFace(col,h,.69-.052*bank,
-        vec2f(fibre/.76,mm.y/3.3),.012,0.);
+        vec2f(fibre/.76,mm.y/3.3),.012,0.,fabric_q,
+        array(vec2f(ring,0),vec2f(fibre/6.3,mm.y/13.)+5.4,NOISE_ROT*mm/2.1-4.,vec2f(0)));
 }
 
-fn wood_face(id: u32,mm: vec2f,sc: f32,fp: f32) -> WoodFace {
+fn wood_face(id: u32,mm: vec2f,sc: WoodPitches,fp: f32) -> WoodFace {
     switch id {
         case 0u: { return old_growth_cedar_bark_face(mm,sc,fp); }
         case 1u: { return knotted_burl_heartwood_face(mm,sc,fp); }
@@ -222,16 +234,32 @@ fn wood_face(id: u32,mm: vec2f,sc: f32,fp: f32) -> WoodFace {
     }
 }
 
+// Probe only the coordinate fields; none depends on filtered pigment.
+// Raster can use the original screen footprint exactly. Compute and ray
+// adapters difference these same coordinates along physical chart axes.
+fn wood_charts(id: u32,mm: vec2f,fp: f32) -> array<vec2f,7> {
+    let f=wood_face(id,mm,WoodPitches(),fp);
+    let q=f.fabric_chart;
+    return array(q/vec2f(1.68,13.)+2.6,q/vec2f(.67,3.8)-5.4,q/vec2f(.27,1.7)+4.1,
+        f.detail_charts[0],f.detail_charts[1],f.detail_charts[2],f.detail_charts[3]);
+}
+fn wood_raster_face(id: u32,mm: vec2f,scale: f32,fp: f32) -> WoodFace {
+    let charts=wood_charts(id,mm,fp);
+    var pitches: WoodPitches;
+    for (var i=0u;i<7u;i++) { pitches[i]=mc_pitch(charts[i])*scale; }
+    return wood_face(id,mm,pitches,fp);
+}
+
 fn wood_finish(id: u32,p: vec3f,n: vec3f,fp: f32) -> MicroSurface {
     let mm=wood_mm(p);
-    let sc=wood_scale(p,fp);
-    let f=wood_face(id,mm,sc,fp);
+    let sc=fp/max(1e-9,max(length(dpdx(p)),length(dpdy(p))));
+    let f=wood_raster_face(id,mm,sc,fp);
     // A screen quad can straddle both lips of a check at distance. Sample
     // the physical relief gradient inside the footprint; the residual jet
     // accounts for the slopes too fine to retain in the normal.
     let e=max(.065,180.*fp);
-    let hx=wood_face(id,mm+vec2f(e,0),sc,fp).height;
-    let hy=wood_face(id,mm+vec2f(0,e),sc,fp).height;
+    let hx=wood_raster_face(id,mm+vec2f(e,0),sc,fp).height;
+    let hy=wood_raster_face(id,mm+vec2f(0,e),sc,fp).height;
     let slope=(vec2f(hx,hy)-f.height)/e;
     let dh=vec2f(dot(slope,dpdx(mm)),dot(slope,dpdy(mm)));
     let point=1000.*p;
