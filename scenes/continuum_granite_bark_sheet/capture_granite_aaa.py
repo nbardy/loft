@@ -12,7 +12,7 @@ from pathlib import Path
 import subprocess
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageOps
 
 from capture import FINISHES, HERE, MONOLITH, PHOTOS, ROOT, SCRATCH, Sheet, face_crop, render, server
 
@@ -20,7 +20,8 @@ LABELS = FINISHES["granite"]
 V12 = Path.home() / "git/loft/out/pairwise_continuum_2026_12_04/v12_wrapped_granite_bark"
 WINDOWS_MM = (12, 96, 480, 1800, 10000)
 ZOOM_MM = (1800, 480, 96, 24, 6)
-FOREHEAD = (700, 353, 858, 410)
+FOREHEAD = (684, 369, 776, 419)
+ROLLOUT_BASE = "93ae391b"
 
 
 def shots(group):
@@ -115,29 +116,41 @@ def linear_luma(im):
     return rgb @ np.array([.2126, .7152, .0722], dtype=np.float32)
 
 
+def blur(luma, sigma):
+    radius = int(3*sigma)
+    offsets = np.arange(-radius, radius+1)
+    kernel = np.exp(-.5*(offsets/sigma)**2)
+    kernel /= kernel.sum()
+    padded = np.pad(luma, radius, mode="reflect")
+    return np.apply_along_axis(np.convolve, 0,
+        np.apply_along_axis(np.convolve, 1, padded, kernel, "valid"), kernel, "valid")
+
+
 def forehead(im):
     luma = linear_luma(im.crop(FOREHEAD))
     # Remove slow light variation and coverage-level noise with a two-scale
     # bandpass. Report native display-linear values, after the matched film.
-    encoded = Image.fromarray(np.uint8(np.round(255*np.sqrt(luma))))
-    fine, coarse = [np.asarray(encoded.filter(ImageFilter.GaussianBlur(r)), dtype=float)**2/255**2
-                    for r in (1, 6)]
-    return dict(mean=float(luma.mean()), band_rms=float(np.std((fine-coarse)[8:-8,8:-8])),
+    band = blur(luma, 1)-blur(luma, 6)
+    return dict(mean=float(luma.mean()), band_rms=float(np.std(band[8:-8,8:-8])),
                 p10=float(np.quantile(luma,.1)), p90=float(np.quantile(luma,.9)))
 
 
 def quiet_face(im):
     luma = linear_luma(im.crop((210,155,990,595)))
     # The low band corresponds to ~22 mm blur sigma at 1.5 mm/px.
-    encoded = Image.fromarray(np.uint8(np.round(255*np.sqrt(luma))))
-    low = (np.asarray(encoded.filter(ImageFilter.GaussianBlur(15)), dtype=float)/255)**2
+    low = blur(luma, 15)
     return dict(crop=[210,155,990,595], mm_per_px=1.5, mean=float(luma.mean()),
                 low_band_p90_minus_p10=float(np.quantile(low,.9)-np.quantile(low,.1)))
 
 
-def compose(work, out):
-    from PIL import ImageOps
+def fit_specimen(im, sheet, height):
+    # The standard row crops to fill. Fit the entire sphere/block frame so
+    # the material comparison includes both specimens and their floor contact.
+    width = (sheet.im.width-2*42-2*14)//3
+    return ImageOps.pad(im,(width,height),Image.Resampling.LANCZOS,color="#21262c")
 
+
+def compose(work, out):
     out.mkdir(parents=True, exist_ok=True)
     groups = {group: json.loads((work/group/"frames.json").read_text())
               for group in ("hero", "specimen", "scales")}
@@ -146,6 +159,9 @@ def compose(work, out):
             raise ValueError(f"Incomplete {group} captures")
     if len({group["commit"] for group in groups.values()}) != 1:
         raise ValueError("Final images came from different revisions")
+    revision = groups["hero"]["commit"]
+    if subprocess.check_output(["git","diff","--stat",ROLLOUT_BASE,revision,"--","crates/"], cwd=ROOT):
+        raise ValueError("The captured revision changed Rust core files")
 
     heroes = [read(work/"hero", f"hero-{v}") for v in range(3)]
     faces = [face_crop(im) for im in heroes]
@@ -154,9 +170,9 @@ def compose(work, out):
                  "Multi-bounce HDR   /   Matched 32-sample hero, 2.5× face and Film Studio specimens")
     for v, label in enumerate(LABELS):
         pair.heading(label)
-        pair.row([legacy(v, frame) for frame in ("hero", "face", "specimen")],
+        pair.row([legacy(v,"hero"), legacy(v,"face"), fit_specimen(legacy(v,"specimen"),pair,520)],
                  ["v1.2  ·  Hero", "v1.2  ·  2.5× face", "v1.2  ·  Specimen"], 520)
-        pair.row([heroes[v], faces[v], specimens[v]],
+        pair.row([heroes[v], faces[v], fit_specimen(specimens[v],pair,520)],
                  ["AAA  ·  Hero", "AAA  ·  2.5× face", "AAA  ·  Specimen"], 520)
     pair.save(out / "granite_aaa_vs_v12_pairwise.webp")
 
@@ -166,7 +182,7 @@ def compose(work, out):
     monolith.heading("Face and shoulder  ·  2.5×")
     monolith.row(faces, LABELS, 536)
     monolith.heading("Sphere and beveled block  ·  Film Studio")
-    monolith.row(specimens, LABELS, 470)
+    monolith.row([fit_specimen(im,monolith,470) for im in specimens], LABELS, 470)
     monolith.save(out / "granite_monolith_3way_aaa.webp")
 
     def scale(name):
@@ -222,7 +238,7 @@ def compose(work, out):
         forehead_portrait_rect_px=FOREHEAD, forehead_linear_luma=measurement,
         wide_albedo={label: quiet_face(scale(f"wide-albedo-{v}")) for v,label in enumerate(LABELS)},
         secondary_hit_pixels=sum(normals.histogram()[1:]),
-        parts=66, bank_bytes=v12_groups["studio"]["bank_bytes"], webp=webp,
+        parts=66, crates_loc_changed=0, bank_bytes=v12_groups["studio"]["bank_bytes"], webp=webp,
     )
     (out/"metrics.json").write_text(json.dumps(report, indent=2)+"\n")
 
