@@ -20,7 +20,7 @@ STROKES = Path("scenes/monolith_golem/strokes.json")
 HERO = Path("scenes/monolith_golem/main.loft")
 STUDIO = Path("scenes/continuum_obsidian_sheet/main.loft")
 # The v1.2 voting plate cuts the right-hand specimen just past the chart midpoint.
-BLOCK_CROP = (360, 0, 720, 360)
+BLOCK_CROP = (360, 68, 720, 428)
 
 
 def read(path):

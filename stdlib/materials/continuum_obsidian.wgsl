@@ -379,12 +379,16 @@ fn basalt_pore(p: vec3f,fp: f32,seed: u32) -> vec4f {
 }
 
 struct BasaltVesicle { slope: vec3f, height: f32, variance: f32 }
-fn basalt_vesicle(p: vec3f, fp: f32, seed: u32, pitch: f32, radii: vec2f) -> BasaltVesicle {
+fn basalt_vesicle(p: vec3f, n: vec3f, fp: f32, seed: u32, pitch: f32,
+                  radii: vec2f, axis: vec3f, depth_ratio: f32) -> BasaltVesicle {
     let gain = continuum_band_gain(fp,.32/radii.y,.70/radii.y);
-    // Volume-average the squared derivative of -0.22*r*(1-|q/r|²)²
-    // over a cell. Two thirds of its isotropic slope trace are tangential.
+    // Push the spherical slope covariance through the ellipsoid transform.
+    // The inverse determinant accounts for the compressed occupied volume.
+    let squeeze = 1.43;
+    let axis_n = dot(n,axis);
+    let projected = (2.+(squeeze*squeeze-1.)*(1.-axis_n*axis_n))/(2.*squeeze);
     let mean_r3 = .25*(radii.y+radii.x)*(dot(radii,radii));
-    let trace = (1024.*3.14159265/945.)*.22*.22*mean_r3/(pitch*pitch*pitch);
+    let trace = (1024.*3.14159265/945.)*depth_ratio*depth_ratio*mean_r3*projected/(pitch*pitch*pitch);
     let variance = trace*(1.-gain*gain);
     if gain==0. { return BasaltVesicle(vec3f(0),0.,variance); }
     let grid = p/pitch;
@@ -393,8 +397,10 @@ fn basalt_vesicle(p: vec3f, fp: f32, seed: u32, pitch: f32, radii: vec2f) -> Bas
     let r = mix(radii.x,radii.y,glass_random(key+7u));
     let jitter = vec3f(vec3u(key&1023u,(key>>10u)&1023u,(key>>20u)&1023u))/1023.-.5;
     let q = ((fract(grid)-.5)*pitch-(pitch-2.*r)*jitter)/r;
-    let bowl = max(0.,1.-dot(q,q));
-    return BasaltVesicle(gain*.88*bowl*q,-gain*.22*r*bowl*bowl,variance);
+    let elliptical = q+(squeeze-1.)*dot(q,axis)*axis;
+    let derivative = elliptical+(squeeze-1.)*dot(elliptical,axis)*axis;
+    let bowl = max(0.,1.-dot(elliptical,elliptical));
+    return BasaltVesicle(4.*gain*depth_ratio*bowl*derivative,-gain*depth_ratio*r*bowl*bowl,variance);
 }
 
 fn basalt_step_integral(x: f32) -> f32 {
@@ -414,6 +420,17 @@ fn basalt_step(edge: f32, center: f32, width: f32, depth: f32, aa: f32) -> vec2f
 }
 
 struct BasaltLip { profile: vec2f, fragments: f32, glaze: f32, width: f32 }
+fn basalt_clast(p: vec3f, seed: u32) -> f32 {
+    // An angular chip occupies a bounded oblique cell. Its silhouette
+    // comes from cleavage planes and falls away before a cell boundary.
+    let grid = vec3f(.8*p.x+.6*p.z,p.y,.8*p.z-.6*p.x)/.019;
+    let i = bitcast<vec3u>(vec3i(floor(grid)));
+    let key = continuum_hash(seed^(i.x*73856093u)^(i.y*19349663u)^(i.z*83492791u));
+    let jitter = vec3f(vec3u(key&1023u,(key>>10u)&1023u,(key>>20u)&1023u))/1023.-.5;
+    let q = abs(fract(grid)-.5-.23*jitter);
+    let wedge = q.x+q.y*.85+q.z*1.28;
+    return 1.-smoothstep(.22,.33,wedge);
+}
 fn basalt_lip(h: GlassHistory, p: vec3f, aa: f32, seed: u32) -> BasaltLip {
     let edge = h.wall.w;
     let dist = abs(edge);
@@ -431,20 +448,15 @@ fn basalt_lip(h: GlassHistory, p: vec3f, aa: f32, seed: u32) -> BasaltLip {
             return BasaltLip(lip+riser,fragments,0.,tread+.005);
         }
         default: {
-            // Two crossing cleavage directions break the collar into angular
-            // clasts. The old root owns their envelope on either side of the lip.
-            let t = dot(p,vec3f(.78,.34,-.52));
-            let u = dot(p,vec3f(-.18,.89,.42));
-            let phase = 6.283185*glass_random(seed+372u);
-            let a = 1.-abs(sin(143.*t+33.*u+phase));
-            let b = 1.-abs(sin(97.*u-23.*t+1.4*sin(57.*t)+phase));
-            let ash = .42+.58*min(a,b);
+            // Only the old root can mobilize angular clasts around its lip.
             let collar = .012+.022*h.ash;
             let occupancy = exp(-dist/(collar*.39+aa))*(collar*.39)/(collar*.39+aa);
-            let chips = smoothstep(.48,.88,ash)*continuum_band_gain(aa*2.,36.,86.);
+            let gain = continuum_band_gain(aa*2.,36.,86.);
+            var chips = 0.;
+            if gain>0. && occupancy>.025 { chips = basalt_clast(p,seed+372u)*gain; }
             let lip = basalt_step(edge,-.001,.006,.004+.002*chips,aa);
-            let collar_step = basalt_step(edge,collar*(.30+.57*chips),.0055,.004,aa);
-            return BasaltLip(lip+collar_step,occupancy*(.15+.85*chips),0.,collar);
+            let collar_step = basalt_step(edge,collar*(.30+.47*chips),.0055,.004,aa);
+            return BasaltLip(lip+collar_step,occupancy*(.12+.88*chips),0.,collar);
         }
     }
 }
@@ -479,32 +491,38 @@ fn glass_macro(p: vec3f,n: vec3f,fp: MaterialFootprint,ctl: vec4f,seed: u32) -> 
         if ctl.y==3. {
             // Stagger the two sizes in volume so a bevel cuts different
             // profiles of the same vesicles, with no normal-driven handoff.
-            let cavity = basalt_vesicle(p,fp.width_m,seed+411u,.052,vec2f(.0145,.0225));
-            let small = basalt_vesicle(p+vec3f(.016,.021,-.014),fp.width_m,seed+511u,.032,vec2f(.0075,.0135));
+            let cavity = basalt_vesicle(p,n,fp.width_m,seed+411u,.052,vec2f(.0145,.0225),
+                                       normalize(vec3f(.65,-.18,.65)),.195);
+            let small = basalt_vesicle(p+vec3f(.016,.021,-.014),n,fp.width_m,seed+511u,.032,
+                                      vec2f(.0075,.0135),normalize(vec3f(-.23,.81,.49)),.16);
             let lip = basalt_lip(h,p,aa,seed);
-            let relief = cavity.height+small.height;
             let crust = 1.-exposed;
-            let crust_color = basalt*(1.-.25*saturate(-relief/.005));
+            // Trapped gas varies with the slow cooling fabric. The dense
+            // crust between pockets still carries the original tiny pores.
+            let gas = glass_grit(p*9.3,seed+716u);
+            let porosity = .27+.73*smoothstep(.27,.68,gas);
+            let relief = porosity*(cavity.height+small.height);
             // Curl the vitreous skin near the opening. The oblique fold
             // rotates the softbox return while the glass stays nearly black.
             let flow = glass_flow(p,seed);
             let fold = 86.*flow.x;
             let band = continuum_band_gain(fp.width_m,12.,27.);
-            let curl = band*.00070;
+            let curl = band*.00029;
             let glass_grad = curl*86.*sin(fold)*flow.yzw;
             let glass = vec3f(.0055,.008,.011)+band*(.5+.5*cos(fold))*vec3f(.001,.0018,.0027);
-            let color = mix(crust_color,glass,exposed)+lip.fragments*vec3f(.033,.027,.019)
-                        +lip.glaze*vec3f(.010,.017,.022);
+            let color = mix(basalt,glass,exposed)+lip.fragments*vec3f(.028,.023,.017)
+                        +lip.glaze*vec3f(.007,.012,.017);
             let rough_host = .66+.10*fabric+.035*grains-.023*crystal;
             let rough_glass = .049+.023*h.ash+.028*lip.glaze;
             let rough = mix(rough_host,rough_glass,exposed)+lip.fragments*.16;
-            let variance = crust*crust*(cavity.variance+small.variance);
+            let gas_weight = crust*porosity;
+            let variance = gas_weight*gas_weight*(cavity.variance+small.variance);
             let grad = h.grad*mix(.5,1.35,exposed)+across*lip.profile.y
-                     +crust*(cavity.slope+small.slope+pore.xyz)
+                     +gas_weight*(cavity.slope+small.slope)+crust*pore.xyz
                      +exposed*glass_grad;
             let height = h.height+lip.profile.x+crust*relief-exposed*curl*cos(fold);
             let flow_axis = normalize(cross(flow.yzw,vec3f(.2,.1,1.)));
-            return ContinuumMacroState(h.sd,h.tangent,h.key,flow_axis,h.wear,color,
+            return ContinuumMacroState(h.sd,h.tangent,0u,flow_axis,h.wear,color,
                 continuum_fold_residual_variance(rough,variance),exposed,normalize(n-(grad-n*dot(n,grad))),height);
         }
         // Lower glass lies behind a 3–12 mm bevel. Its slope, chipped
@@ -714,6 +732,11 @@ fn continuum_obsidian_seeded(p: vec3f,n: vec3f,fp: MaterialFootprint,ctl: vec4f,
         // Keep the donor's coarse angular splinters near a slip. Spreading
         // that height over the whole host stamps the flat/raking cards with grit.
         weight1 = .10*(1.-m.facies_mix)+.73*seam+.45*m.wear_mask;
+    }
+    if ctl.y==3. {
+        // Keep the low-angle glass return continuous when two candidate
+        // cracks exchange which one owns the nearest lip.
+        weight1 *= mix(1.,.13,m.facies_mix);
     }
     // Beyond the donor pitch the only remaining BSDF is the smooth isotropic
     // one. Transport needs no triplanar taps, PSD decomposition or micro hits.
