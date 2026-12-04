@@ -29,3 +29,7 @@ The native capture is waiting for normal macOS memory pressure. The first review
 **Observed before the adjustment.** A CPU blocking plate made from the actual 65 posed slab polytopes shows the weight exchange clearly. It also shows why wrist centers alone are insufficient for framing. Projecting every slab corner puts a front knuckle 2.3 px beyond the 135 px blocking frame at the brake. The highest splayed fingertip has only 0.4 px of headroom in the final pose.
 
 **Direction.** Lower the run aim by 0.10 m and widen the lens placement slightly until the inhale. Raise the final aim by 0.14 m, give the spread hands another 0.30 m of camera distance and ease slightly wider through counterbalance. Expect at least 4% margin on the final full-body outline and visible ground beneath the passing fists. A post-render scale would also shrink the close facial performance and change apparent floor registration. Verify in the native plate.
+
+## 2026-12-04 09:16 UTC · Use the published sound sampler
+
+Study 02 has now committed its public audio clock at `11fdcca3`. The direct table read already uses the same four words. Import the sibling’s exact module and consume its clock-selected `CurrentAudio` row, so 24 fps row selection and out-of-range handling have one owner. Expect identical band values on all 192 delivered exposures. Preserve the native two-intervention face test to catch binding or scheduling mistakes.

@@ -1,3 +1,4 @@
+use stdlib::audio::signal::{sample_audio}
 use self::main::{block_combine, block_support, dais_field, ember_center, eye_emission, eye_field, head_sculpt, hdr_audit, slab_layout}
 use stdlib::motion::solve::{limb_bind,soft_2bone_step}
 use stdlib::motion::legs::{goal}
@@ -79,9 +80,9 @@ schedule Main {
       spring: impact_spring,arc: swing_arc,slerp: q_slerp)
   }
   # Rows use the 24 Hz waveform packet from tools/audio/extract_signals.py.
-  table(AudioSignals,row: MotionWord,capacity: 192)
+  sample_audio(192,24)
   table(ActingParts, row: ActingPart, capacity: 68)
-  pass pose_parts reads [FrameUniform,MotionKeys,AudioSignals] writes [ActingParts] {
+  pass pose_parts reads [FrameUniform,MotionKeys,CurrentAudio] writes [ActingParts] {
     dispatch("acting_parts.wgsl","pose_parts",v3(2,1,1),storage: "acting_storage.wgsl",
       rig: "motion_rig.wgsl",rotate: q_rot,mul: q_mul,layout: slab_layout,
       support: block_support,ember_center: ember_center)
