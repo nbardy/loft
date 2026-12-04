@@ -1,399 +1,230 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy", "pillow"]
+# dependencies = ["pillow"]
 # ///
-"""Capture the Continuum material proofs with one warm Metal session per material."""
+"""Render and verify the wrapped studies, pairwise plates and Monolith sets."""
 import argparse
-from contextlib import contextmanager
-from dataclasses import dataclass
-from functools import lru_cache
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
-import socket
+import shutil
 import subprocess
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+import sys
+from tempfile import TemporaryDirectory
 
-import numpy as np
-from PIL import Image, ImageCms, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageOps
 
-SCENES = Path(__file__).resolve().parent
-ROOT = SCENES.parents[1]
-LOFT = ROOT / "target/lab/loft"
-TOOLS = ROOT / "target/lab/loft-tools"
-AGENT_BUILD = Path.home() / ".local/bin/agent-build"
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+MONOLITH = HERE.parent / "monolith_golem"
+sys.path.insert(0, str(HERE.parent / "continuum_obsidian_sheet"))
+from study_capture import Sheet, face_crop, render, server
+
+FINISHES = {
+    "granite": ("Coastal Granodiorite", "Chiselled Aji Granite", "Weathered Quarry Granite"),
+    "bark": ("Old-Growth Cedar Bark", "Knotted Burl Heartwood", "Weathered Split Timber"),
+}
+WINDOWS = {"granite": (12, 96, 480, 1800, 10000), "bark": (96, 480, 1800, 6000)}
+ANCHORS = {"granite": (-.220, -.0812), "bark": (.023, -.041)}
+ZOOM = (1800, 480, 96, 24, 6)
+PHOTOS = {
+    "granite": "granite_study/inspection/half_dome_reference.jpg",
+    "bark": "study_bark_wood/cedar-reference.jpg",
+}
 SCRATCH = (Path.home() / ".gemini/antigravity-cli/brain"
            / "64a56354-581d-4618-8b99-bf515f6b920d/scratch")
-FOCUS = dict(center_x=-0.220, center_y=-0.0812)  # Seed 1, downstream bank of joint set A.
-GRANITE_REFERENCE = ("granite_study/granite_study_matrix_4x3.webp", (2498, 428, 3698, 1628))
-BARK_REFERENCE = ("cc0_aaa_showcase/native/studio.webp", (1420, 360, 1780, 720))
-DEFAULTS = {
-    "granite": dict(mafic_ratio=0.13, joint_density=0.50, weathering=0.55),
-    "bark": dict(furrow_depth=1, moss_amount=0.48, wound_density=0.23),
-}
+OUTPUT = Path.home() / "git/loft/out/pairwise_continuum_2026_12_04/v12_wrapped_granite_bark"
+GATE = ["agent-build", "--gpu", "--gpu-util", "50", "--max-wait", "10",
+        "--max-minutes", "15", "Wrapped Continuum multi-bounce visual capture", "--"]
+STUDY_SIZE = "1200x750"
+HERO_SIZE = "1400x1400"
 
 
-@dataclass(frozen=True)
-class Panel:
-    name: str
-    title: str
-    detail: str
-    live: dict
+def study_frames(material):
+    # Use one metre chart, camera and exposure on both sides of every vote.
+    # The centered slab is also the old micro_studio study's coordinate origin.
+    base = dict(width_m=.48, center_x=0, center_y=0, shape=0, rig=0, channel=0,
+                original=0, variant=0, seed=1, samples=32)
+    def shot(name, **live):
+        return name, STUDY_SIZE, base | live
+
+    for variant in range(3):
+        for width in WINDOWS[material]:
+            yield shot(f"slab-{variant}-{width}", variant=variant, width_m=width/1000)
+        for rig in (0, 1):
+            yield shot(f"studio-{variant}-{rig}", variant=variant, shape=1, rig=rig)
+            if material == "bark":
+                yield shot(f"trunk-{variant}-{rig}", variant=variant, shape=3, rig=rig)
+    for seed in (2, 3):
+        yield shot(f"history-{seed}", seed=seed)
+    x, y = ANCHORS[material]
+    for width in ZOOM:
+        yield shot(f"zoom-{width}", width_m=width/1000, center_x=x, center_y=y)
+    for channel in (1, 2, 3):
+        yield shot(f"aov-{channel}", shape=1, channel=channel)
+    for width in (96, 480, 1800):
+        yield shot(f"old-{width}", original=1, width_m=width/1000)
+    shape = 4 if material == "granite" else 3
+    yield shot("old-form", original=1, shape=shape)
+    if material == "granite":
+        yield shot("new-form", shape=shape)
+        yield shot("specimen", shape=2)
+    yield "secondary", "384x240", base | dict(shape=1, channel=7)
 
 
-def panel(name, title, detail="", **live):
-    return Panel(name, title, detail, live)
-
-
-def scale(name, width, title, detail, **controls):
-    return panel(name, title, detail, width_m=width, **controls)
-
-
-def aovs(shape):
-    return [panel(f"aov_{key.lower()}", key, "", shape=shape, channel=channel) for key, channel in
-            (("Albedo", 1), ("Normal", 2), ("Roughness", 3), ("Beauty", 0))]
-
-
-GRANITE = [
-    ("From crystal to quarry", [
-        scale("scale_12", .012, "12 mm", "Cleavage and mica", center_x=.123, center_y=-.14),
-        scale("scale_96", .096, "96 mm", "Interlocking minerals", center_x=.13, center_y=-.16),
-        scale("scale_480", .48, "480 mm", "Fractured face", **FOCUS),
-        scale("scale_1800", 1.8, "1,800 mm", "Exposed quarry face", **FOCUS),
-        scale("scale_10000", 10, "10 m", "Jointed quarry", **FOCUS),
-    ]),
-    ("Seeds and live mineral edits", [
-        scale(f"seed_{seed}", 1.8, f"Seed {seed}", "Default finish", seed=seed, **FOCUS)
-        for seed in (1, 2, 3)
-    ] + [
-        scale("edit_light", 1.8, "Low mafic · fresh", "Mafic 0.05  /  Weathering 0.12",
-              mafic_ratio=.05, weathering=.12, **FOCUS),
-        scale("edit_dark", 1.8, "High mafic · weathered", "Mafic 0.30  /  Weathering 0.95",
-              mafic_ratio=.30, weathering=.95, **FOCUS),
-    ]),
-    ("One joint, one point", [
-        scale(f"zoom_{name}", width, title, detail, **FOCUS)
-        for name, width, title, detail in (
-            ("10000", 10, "10 m", "Quarry face"), ("1800", 1.8, "1,800 mm", "Joint and runoff"),
-            ("480", .48, "480 mm", "Downslope streak"), ("96", .096, "96 mm", "Weathered bank"),
-            ("12", .012, "12 mm", "Feldspar and mica"),
-        )
-    ]),
-    ("Studio specimens and PBR channels", [
-        panel("ball_film", "Sphere", "Film Studio", shape=1),
-        panel("ball_rake", "Sphere", "Grazing Rake", shape=1, rig=1),
-        panel("block_film", "Beveled outcrop", "Film Studio", shape=2),
-        panel("block_rake", "Beveled outcrop", "Grazing Rake", shape=2, rig=1),
-    ] + aovs(2)),
-]
-
-BARK = [
-    ("From bast fibers to the trunk", [
-        scale("scale_96", .096, "96 mm", "Split bast", center_x=.21, center_y=.31),
-        scale("scale_480", .48, "480 mm", "Tapered axial furrows", center_x=.02, center_y=.06),
-        scale("scale_1800", 1.8, "1,800 mm", "Directional bark"),
-        scale("scale_6000", 6, "6 m", "Growth field"),
-        panel("before", "1,800 mm · Before", "Bark Brown 02 · Poly Haven CC0"),
-        scale("after", 1.8, "1,800 mm · After", "Continuum Directional Bark"),
-    ]),
-    ("Seed variation, closure and studio lighting", [
-        scale(f"seed_{seed}", 1.8, f"Seed {seed}", "1,800 mm", seed=seed) for seed in (1, 2, 3)
-    ] + [
-        panel("trunk", "Trunk cylinder", "0/2π closure on the front face", shape=3),
-        panel("ball_film", "Sphere", "Film Studio", shape=1),
-        panel("ball_rake", "Sphere", "Grazing Rake", shape=1, rig=1),
-    ] + aovs(1)),
-]
-
-ROWS = {"granite": GRANITE, "bark": BARK}
-EXTRAS = {
-    "granite": [
-        panel("clay_block", "Clay", shape=2, channel=4),
-        panel("phase", "Donor area fractions", channel=5),
-        scale("compare", 1.8, "Continuum Granite", "Grazing Rake", rig=1, **FOCUS),
-    ],
-    "bark": [
-        panel("clay_trunk", "Clay", shape=3, channel=4),
-        panel("periodic", "Chart closure", channel=6, width_m=.18, circumference_m=1.43884944),
-    ],
-}
-PREVIEW = {
-    "granite": {"scale_12", "scale_96", "scale_1800", "scale_10000", "zoom_12", "ball_film", "block_rake", "compare"},
-    "bark": {"scale_96", "scale_1800", "scale_6000", "trunk", "ball_film"},
-}
-
-
-@contextmanager
-def warm(scene, native, size):
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-
-    def post(route, payload):
-        request = Request(f"http://127.0.0.1:{port}/{route}", json.dumps(payload).encode(),
-                          {"Content-Type": "application/json"})
-        try:
-            with urlopen(request, timeout=150) as response:
-                return json.load(response)
-        except HTTPError as error:
-            raise RuntimeError(error.read().decode()) from error
-
-    with subprocess.Popen([TOOLS, "serve", scene, "--size", size, "--port", str(port),
-                           "--out-dir", native], stdout=subprocess.PIPE, text=True) as server:
-        try:
-            record = server.stdout.readline()
-            if not record or not json.loads(record)["ready"]:
-                raise RuntimeError(f"Metal render server failed to start for {scene}")
-            yield post, json.loads(record)
-            post("quit", {})
-            server.wait(timeout=15)
-        finally:
-            if server.poll() is None:
-                server.terminate()
-
-
-def cases(material, preview):
-    items = [p for _, row in ROWS[material] for p in row if p.name != "before"]
-    items.extend(EXTRAS[material])
-    if preview:
-        names = PREVIEW[material] | {p.name for p in EXTRAS[material]}
-        items = [p for p in items if p.name in names]
-    # Warm clay establishes the silhouettes and lighting before material review.
-    return sorted(items, key=lambda p: not p.name.startswith("clay_"))
-
-
-def capture(out, size, preview, gpu_mode):
+def capture(work, material, group):
     if not os.environ.get("LOFT_GPU_HOLDER"):
-        raise RuntimeError("Run GPU capture inside agent-build")
-    os.environ["WGPU_BACKEND"] = "metal"
-    status = subprocess.check_output([AGENT_BUILD, "--status"], text=True)
-    native = out / ("preview" if preview else "native")
-    native.mkdir(parents=True, exist_ok=True)
-    checks = {}
-    for path in [*(SCENES / f"{m}.loft" for m in ROWS), SCENES / "view.loft",
-                 ROOT / "stdlib/materials/continuum.loft",
-                 *(ROOT / f"stdlib/materials/continuum_{m}.loft" for m in ROWS)]:
-        checks[str(path.relative_to(ROOT))] = subprocess.check_output([LOFT, "check", path], text=True).strip()
-    metrics = dict(gpu_mode=gpu_mode, gpu_status=status, loft_check="passed", checks=checks,
-                   resolution=size, materials={}, non_finite_hdr_pixels=0, hdr_pixels_audited=0)
-    for material in ROWS:
-        scene = SCENES / f"{material}.loft"
-        base = dict(seed=1, width_m=1.8, center_x=0, center_y=0, shape=0, rig=0, channel=0,
-                    circumference_m=0) | DEFAULTS[material]
-        report = dict(captures={})
-        metrics["materials"][material] = report
-        with warm(scene, native, size) as (render, server):
-            report["warm_server_ms"] = server["compile_ms"]
-            for case in cases(material, preview):
-                live = base | case.live
-                path = native / f"{material}_{case.name}.png"
-                # One display pixel per level-zero texel in the phase count.
-                frame_size = "256x256" if case.name == "phase" else size
-                response = render("render", dict(out=str(path), size=frame_size, live=live, t=0))
-                if response["status"] != "ok":
-                    raise RuntimeError(response)
-                data = response["metrics"]
-                pixels = np.asarray(Image.open(path).convert("RGB"))
-                if case.name == "phase":
-                    ratios = (pixels == 255).mean(axis=(0, 1))
-                    if abs(float(sum(ratios))-1) > 1e-6:
-                        raise RuntimeError("Unexpected phase readback values")
-                    report["fresh_donor_area"] = dict(zip(("feldspar", "quartz", "biotite"), ratios))
-                    if np.max(np.abs(ratios - [.55,.32,.13])) > .035:
-                        raise RuntimeError(f"Fresh donor areas drifted beyond 3.5 percentage points: {ratios}")
-                elif case.name == "periodic":
-                    code = int(pixels.max())
-                    report["periodic_color_normal_roughness_error_max_display_code"] = code
-                    report["periodic_error_quantization_bound"] = (code + .5)/(255.*16.)
-                    # The equivalent 32-bit metre coordinates differ by up to
-                    # one ULP before wrapping, magnified by the millimetre bands.
-                    if report["periodic_error_quantization_bound"] >= .001:
-                        raise RuntimeError("Circumferential chart did not close within 0.001")
-                else:
-                    non_finite = int(np.all(pixels == [255, 0, 255], axis=-1).sum())
-                    metrics["non_finite_hdr_pixels"] += non_finite
-                    metrics["hdr_pixels_audited"] += int(np.prod(pixels.shape[:2]))
-                    if non_finite:
-                        raise RuntimeError(f"{case.name} contains {non_finite} non-finite HDR pixels")
-                report["captures"][case.name] = dict(live=live, gpu_ms=data.get("gpu_ms"),
-                     pass_gpu_ms=data.get("pass_ms"), elapsed_ms=response["elapsed_ms"],
-                     physical_flat_pixel_pitch_mm=1000.*live["width_m"]/pixels.shape[1]
-                     if live["shape"] == 0 and live["channel"] in (0,1,2,3) else None)
-                if data.get("warnings"):
-                    raise RuntimeError(f"{material}/{case.name}: {data['warnings']}")
-                print(f"{material:7s} {case.name:14s} {data.get('gpu_ms')} ms", flush=True)
-        if not preview:
-            profile_path = native / f"{material}_profile.json"
-            subprocess.run([LOFT, "profile", scene, "--size", size, "--warmup", "0", "--frames", "9",
-                            "--json", profile_path], check=True)
-            raw = json.loads(profile_path.read_text())
-            samples = raw["gpu_frame_ms"]
-            passes = raw["passes"]
-            dirty_work = [i for i, name in enumerate(passes) if name != "photograph"]
-            report["profile"] = dict(adapter=raw["adapter"], contended=raw["contended"],
-                frame_gpu_ms=samples, initial_frame_gpu_ms=samples[0],
-                steady_frame_gpu_p95_ms=float(np.percentile(samples[1:],95)),
-                initial_bake_gpu_ms=sum(raw["gpu_pass_ms"][0][i] for i in dirty_work),
-                steady_bake_schedule_gpu_p95_ms=float(np.percentile(
-                    [sum(row[i] for i in dirty_work) for row in raw["gpu_pass_ms"][1:]], 95)))
-            print(f"{material} profile {report['profile']}", flush=True)
-    if not preview:
-        metrics["adapter"] = metrics["materials"]["granite"]["profile"]["adapter"]
-        for material, names in (("granite",("scale_1800","seed_1","zoom_1800")),
-                                ("bark",("scale_1800","seed_1","after"))):
-            hashes = {sha256((native / f"{material}_{name}.png").read_bytes()).hexdigest() for name in names}
-            if len(hashes) != 1:
-                raise RuntimeError(f"Equivalent live controls produced different {material} frames")
-            metrics["materials"][material]["repeated_frame_sha256"] = hashes.pop()
-        metrics["persistent_bank_bytes_per_material"] = 174762*20+48
-        metrics["granite_stationary_isotropic_macro_pigment_variance_fraction"] = 0.0
-        metrics["granite_zoom_anchor_metres"] = FOCUS
-        metrics["reference_crops_xyxy"] = dict(granite=GRANITE_REFERENCE, bark=BARK_REFERENCE)
-    (out / ("preview_metrics.json" if preview else "metrics.json")).write_text(json.dumps(metrics, indent=2)+"\n")
+        raise RuntimeError("GPU capture requires agent-build")
+    folder = work / material / group
+    folder.mkdir(parents=True, exist_ok=True)
+    manifest = dict(frames={}, allocation=int(os.environ["AGENT_BUILD_GPU_PCT"]),
+                    gate=subprocess.check_output(["agent-build", "--status"], text=True))
+    scene = (MONOLITH if group == "monolith" else HERE) / f"{material}.loft"
+    if group == "monolith":
+        frames = [(f"hero-{v}", HERO_SIZE, dict(variant=v, seed=1, samples_per_pixel=32))
+                  for v in range(3)]
+    else:
+        frames = study_frames(material)
+    with server(scene, folder) as post:
+        if group == "monolith":
+            post("table", json.loads((MONOLITH / "strokes.json").read_text()))
+        for name, size, live in frames:
+            print(f"{material} {group} {name}", flush=True)
+            frame = render(post, name, size, dict(live, audit_hdr=0))
+            if name == "secondary":
+                with Image.open(folder / "secondary.png") as im:
+                    hist = im.convert("L").histogram()
+                    covered = sum(hist[1:])
+                    if not covered:
+                        raise ValueError(f"No secondary geometry hits in {material} studio")
+                    manifest["pixels_with_secondary_hits"] = covered
+                    manifest["secondary_probe_pixels"] = im.width * im.height
+            render(post, "audit", size, dict(live, audit_hdr=1))
+            with Image.open(folder / "audit.png") as mask:
+                if mask.size != tuple(map(int, size.split("x"))):
+                    raise ValueError(f"Wrong audit dimensions for {name}")
+                colors = mask.convert("RGB").getcolors(2)
+                if not colors or any(c not in ((0, 0, 0), (255, 0, 255)) for _, c in colors):
+                    raise ValueError(f"{name} did not produce a binary HDR audit")
+                bad = sum(n for n, c in colors if c == (255, 0, 255))
+                if bad:
+                    raise ValueError(f"{material}/{name} has {bad} nonfinite HDR pixels")
+                frame.update(nonfinite_hdr_pixels=bad, audited_pixels=mask.width * mask.height)
+            manifest["frames"][name] = frame
+    (folder / "metrics.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
-PAPER, INK, MUTED, RULE = "#f2efe6", "#242521", "#5c6057", "#b7b9ae"
-FONTS = Path("/System/Library/Fonts/Supplemental")
-ICC = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+def units(mm):
+    return f"{mm//1000} m" if mm >= 6000 else f"{mm:,} mm"
 
 
-@lru_cache
-def font(size, name="Arial"):
-    return ImageFont.truetype(str(FONTS / f"{name}.ttf"), size)
+def compose_material(work, out, material, scratch):
+    def read(name, group="studio"):
+        with Image.open(work / material / group / f"{name}.png") as im:
+            return im.convert("RGB")
+    def row(sheet, names, labels, height):
+        sheet.row([read(name) for name in names], labels, height)
 
+    title = "Granite" if material == "granite" else "Timber and bark"
+    labels = FINISHES[material]
+    hero = Sheet(1728, 3000, f"{title} on the Monolith",
+                 "Loft Continuum  /  Three finishes in the multi-bounce HDR studio")
+    portraits = [read(f"hero-{v}", "monolith") for v in range(3)]
+    faces = [face_crop(im) for im in portraits]
+    hero.row(portraits, labels, 536)
+    hero.heading("Face and shoulder  ·  2.5×")
+    hero.row(faces, labels, 536)
+    hero.heading("Half Dome granodiorite" if material == "granite" else "Western red cedar")
+    specimen = read("specimen" if material == "granite" else "trunk-0-0")
+    with Image.open(scratch / PHOTOS[material]) as photo:
+        # Half Dome's mineral labels reach the edge. Preserve the whole photograph.
+        reference = ImageOps.pad(ImageOps.exif_transpose(photo).convert("RGB"), (815, 475),
+                                 method=Image.Resampling.LANCZOS, color="#1c1c1a")
+    hero.row([reference, specimen], ["Reference photograph", "Continuum specimen  /  Film Studio"], 475)
+    hero.save(out / f"{material}_monolith_3way_v12.webp")
 
-def open_rgb(path):
-    with Image.open(path) as image:
-        if profile := image.info.get("icc_profile"):
-            from io import BytesIO
-            return ImageCms.profileToProfile(image, BytesIO(profile), ImageCms.createProfile("sRGB"), outputMode="RGB")
-        return image.convert("RGB")
+    individual = out / "individual"
+    individual.mkdir(exist_ok=True)
+    for v, label in enumerate(labels):
+        prefix = f"{material}_{v}_{label.lower().replace(' ', '_')}"
+        form = read(f"studio-{v}-0" if material == "granite" else f"trunk-{v}-0")
+        for suffix, im in (("hero", portraits[v]), ("face", faces[v]), ("specimen", form)):
+            im.save(individual / f"{prefix}_{suffix}.webp", "WEBP", quality=95, method=6)
 
+    master = Sheet(2224, 7000, f"{title} across scales",
+                   "Loft Continuum  /  Physical windows in rest-space metres")
+    for v, label in enumerate(labels):
+        master.heading(f"Multi-scale  ·  {label}")
+        widths = WINDOWS[material]
+        row(master, [f"slab-{v}-{w}" for w in widths], list(map(units, widths)),
+            260 if len(widths) == 5 else 326)
+    master.heading("Seed variation  ·  480 mm")
+    row(master, ["slab-0-480", "history-2", "history-3"], ["Seed 1", "Seed 2", "Seed 3"], 435)
+    master.heading(f"Anchored zoom  ·  {labels[0]}")
+    row(master, [f"zoom-{w}" for w in ZOOM], list(map(units, ZOOM)), 260)
+    for rig, name in enumerate(("Film Studio", "Grazing Rake")):
+        master.heading(f"Sphere and beveled block  ·  {name}")
+        row(master, [f"studio-{v}-{rig}" for v in range(3)], labels, 435)
+        if material == "bark":
+            master.heading(f"Trunk cylinder  ·  {name}")
+            row(master, [f"trunk-{v}-{rig}" for v in range(3)], labels, 435)
+    master.heading(f"PBR breakdown  ·  {labels[0]}")
+    row(master, ["aov-1", "aov-2", "aov-3", "studio-0-0"],
+        ["Albedo", "World normal", "Roughness", "Beauty"], 326)
+    master.save(out / f"{material}_continuum_master_v12.webp")
 
-def reference(scratch, locator):
-    name, box = locator
-    return open_rgb(scratch / name).crop(box)
-
-
-def read_panel(native, material, p, scratch):
-    if p.name == "before":
-        return reference(scratch, BARK_REFERENCE)
-    return open_rgb(native / f"{material}_{p.name}.png")
-
-
-def place(canvas, draw, x, y, width, height, p, image):
-    if image.size != (width, height):
-        image = ImageOps.pad(image, (width, height), Image.Resampling.LANCZOS, color="#d3d3cd")
-    canvas.paste(image, (x,y))
-    draw.text((x,y+height+13),p.title,font=font(28,"Arial Bold"),fill=INK)
-    if p.detail:
-        draw.text((x,y+height+49),p.detail,font=font(23),fill=MUTED)
-
-
-def sheet(out, scratch, material, title, subtitle, groups, widths, filename):
-    margin, pad, top, label = 65, 20, 197, 101
-    available = max(sum(w)+pad*(len(w)-1) for w in widths)
-    heights = [min(w) for w in widths]
-    width = 2*margin+available
-    height = top+sum(h+label+94 for h in heights)+margin-70
-    canvas = Image.new("RGB",(width,height),PAPER)
-    draw = ImageDraw.Draw(canvas)
-    draw.text((margin,33),title,font=font(78,"Georgia"),fill=INK)
-    draw.text((margin+3,132),subtitle,font=font(26),fill=MUTED)
-    draw.line((margin,181,width-margin,181),fill=RULE,width=2)
-    y = top
-    for (heading, panels), row_w, h in zip(groups,widths,heights,strict=True):
-        draw.text((margin,y+9),heading,font=font(35,"Georgia"),fill=INK)
-        line = draw.textlength(heading,font=font(35,"Georgia"))
-        draw.line((margin+line+30,y+33,width-margin,y+33),fill=RULE,width=2)
-        y += 65
-        x = margin
-        for p,w in zip(panels,row_w,strict=True):
-            image = p.live.get("archive")
-            if image is None:
-                image = read_panel(out / "native", material, p, scratch)
-            place(canvas,draw,x,y,w,h,p,image)
-            x += w+pad
-        y += h+label+29
-    canvas.save(out / filename,quality=95,method=6,icc_profile=ICC)
-
-
-def linear_rgb(image):
-    pixels = np.asarray(image, dtype=np.float32) / 255.
-    return np.where(pixels<=.04045,pixels/12.92,((pixels+.055)/1.055)**2.4)
-
-
-LUMA = np.array([.2126,.7152,.0722],dtype=np.float32)
-
-
-def match_comparison_exposure(archive, candidate):
-    original = linear_rgb(archive)
-    revised = linear_rgb(candidate)
-    gain = float(np.median(original@LUMA)/np.median(revised@LUMA))
-    scaled = np.minimum(revised*gain,1.)
-    encoded = np.where(scaled<=.0031308,12.92*scaled,1.055*scaled**(1./2.4)-.055)
-    return Image.fromarray(np.uint8(np.rint(encoded*255.))), gain
-
-
-def bark_repeat_at_half_metre(image):
-    field = linear_rgb(image)@LUMA
-    lag = round(field.shape[1]*.5/1.8)
-    pad = round(.07*field.shape[1])
-    interior = field[pad:-pad,pad:-pad]
-    return [float(np.corrcoef(a.ravel(),b.ravel())[0,1]) for a,b in (
-        (interior[:,:-lag],interior[:,lag:]), (interior[:-lag,:],interior[lag:,:]))]
-
-
-def compose(out, scratch):
-    sheet(out, scratch, "granite", "Loft Continuum Granite",
-          "Quarry joints, runoff and mineral cleavage · physical widths in metres and millimetres",
-          GRANITE, [[640]*5]*3+[[393]*8], "granite_continuum_master_sheet.webp")
-    before = panel("archive", "Before · Weathered coastal granodiorite", "Loft granite study · original 1,200 px crop",
-                   archive=reference(scratch,GRANITE_REFERENCE))
-    comparison = next(p for p in EXTRAS["granite"] if p.name == "compare")
-    exposed, gain = match_comparison_exposure(before.live["archive"],
-        read_panel(out / "native","granite",comparison,scratch))
-    after = panel("compare",comparison.title,"Grazing Rake · display exposure matched",archive=exposed)
-    sheet(out, scratch, "granite", "Granite at 1,800 mm",
-          "Raking light · common physical width and median luminance",
-          [("Quarry face comparison", [before,after])], [[800,800]], "granite_before_after_1800mm.webp")
-    sheet(out, scratch, "bark", "Loft Continuum Directional Bark",
-          "Longitudinal growth, raised bark plates and a closed trunk chart",
-          BARK, [[570]*6,[334]*10], "bark_continuum_master_sheet.webp")
-    metrics_path = out / "metrics.json"
-    metrics = json.loads(metrics_path.read_text())
-    metrics["granite_comparison_display_exposure_gain"] = gain
-    metrics["bark_half_metre_repeat_correlation_xy"] = {
-        "archived_tiled": bark_repeat_at_half_metre(reference(scratch,BARK_REFERENCE)),
-        "continuum": bark_repeat_at_half_metre(open_rgb(out/"native/bark_after.png")),
-    }
-    sheets = ("granite_continuum_master_sheet.webp","granite_before_after_1800mm.webp",
-              "bark_continuum_master_sheet.webp")
-    metrics["sheets"] = {name: {"size": list(open_rgb(out/name).size),
-        "sha256": sha256((out/name).read_bytes()).hexdigest()} for name in sheets}
-    metrics_path.write_text(json.dumps(metrics,indent=2)+"\n")
+    pair = Sheet(2224, 1500, f"{labels[0]}  ·  Pairwise study",
+                 "Film Studio  /  Identical geometry, camera, exposure and light samples")
+    form = "Sphere" if material == "granite" else "Trunk cylinder"
+    captions = ["96 mm", "480 mm", "1,800 mm", form]
+    pair.heading("Original study")
+    row(pair, ["old-96", "old-480", "old-1800", "old-form"], captions, 326)
+    pair.heading("Wrapped Continuum")
+    row(pair, ["slab-0-96", "slab-0-480", "slab-0-1800",
+               "new-form" if material == "granite" else "trunk-0-0"], captions, 326)
+    pair.save(out / f"{material}_old_vs_wrapped_pairwise.webp")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scratch", type=Path, default=SCRATCH, help="reference archive directory")
-    parser.add_argument("--out", type=Path, default=SCRATCH / "continuum_granite_bark_sheet")
-    parser.add_argument("--size", type=int, default=640)
-    parser.add_argument("--gpu-mode", choices=("exclusive", "shared"), default="exclusive")
-    parser.add_argument("--preview", action="store_true")
+    parser.add_argument("--work", type=Path, help="Retain native PNGs and frame manifests")
+    parser.add_argument("--scratch", type=Path, default=SCRATCH)
+    parser.add_argument("--out", type=Path, default=OUTPUT)
     parser.add_argument("--compose-only", action="store_true")
-    parser.add_argument("--capture-only", action="store_true")
+    parser.add_argument("--batch", nargs=2, metavar=("MATERIAL", "GROUP"), help=argparse.SUPPRESS)
     args = parser.parse_args()
-    args.out = args.out.resolve()
-    if not args.compose_only:
-        capture(args.out, f"{args.size}x{args.size}", args.preview, args.gpu_mode)
-    if not args.preview and not args.capture_only:
-        compose(args.out, args.scratch)
+    with TemporaryDirectory(prefix="continuum-v12-") as tmp:
+        work = (args.work or Path(tmp)).resolve()
+        if args.batch:
+            capture(work, *args.batch)
+            return
+        out = args.out.resolve()
+        out.mkdir(parents=True, exist_ok=True)
+        all_groups = {}
+        for material in FINISHES:
+            for group in ("studio", "monolith"):
+                if not args.compose_only:
+                    subprocess.run([*GATE, sys.executable, __file__, "--work", work, "--batch", material, group],
+                                   check=True, env=dict(os.environ, WGPU_BACKEND="metal"))
+                all_groups[f"{material}/{group}"] = json.loads(
+                    (work / material / group / "metrics.json").read_text())
+            compose_material(work, out, material, args.scratch)
+        mirror = args.scratch / "continuum_granite_bark_sheet"
+        mirror.mkdir(exist_ok=True, parents=True)
+        for src in out.glob("*_continuum_master_v12.webp"):
+            shutil.copyfile(src, mirror / src.name)
+        frames = [f for g in all_groups.values() for f in g["frames"].values()]
+        provenance = {}
+        for path in sorted(out.rglob("*.webp")):
+            with Image.open(path) as im:
+                provenance[str(path.relative_to(out))] = dict(size=im.size, sha256=sha256(path.read_bytes()).hexdigest())
+        report = dict(source_commit=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+                      groups=all_groups, audited_hdr_pixels=sum(f["audited_pixels"] for f in frames),
+                      nonfinite_hdr_pixels=sum(f["nonfinite_hdr_pixels"] for f in frames), webp=provenance)
+        (out / "metrics.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
 if __name__ == "__main__":
-    os.chdir(ROOT)
     main()
