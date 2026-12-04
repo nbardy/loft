@@ -119,3 +119,46 @@ and 30.64 mm minimum non-contact block envelope clearance. The continuous
 swing bound leaves at least 27.1 mm of vertical clearance per unit of lift
 envelope. The 832×512 four-frame capture measured 32.66 ms GPU p95 on shared
 Metal. This is not an exclusive throughput benchmark.
+
+## 2026-12-04 05:18 UTC · Final review
+
+The fixed three-quarter camera leaves room for 2.64 m of forward travel. Both
+the 8-frame strip and every decoded frame retain the silhouette. The planted
+hands and feet hold while the opposite diagonal moves through, and the wrists
+settle flat before the next load. The separate level side sheet uses a
+150 m perspective view for the anatomy. Each inset projects the actual lowest
+sole witnesses along world X, with equal Y/Z scale. A filled dot marks stance
+and a hollow one marks swing. The side camera hides some far-side digits
+behind the near ones and shows slight shadow stair-stepping at the contact
+plane. The orthographic insets show all four sites. The fixed preview camera
+makes the world-space pins readable over the stationary floor scale marks.
+
+The AV1 MP4 contains 58 distinct frames at 24 fps, from 0.000 to 2.375 s.
+The 2.400 s endpoint is included in the dense audit and was rendered in the
+wide four-frame check. The independent model brackets each planted sole
+between 0.099 and 0.109 mm above the plane. It reports no meaningful stance
+drift and no floor penetration across the 577 sampled poses. Per-limb reach
+reserve is at least 38 mm. The 96³ volume is softer than the native block
+surfaces, especially around the jaw in profile.
+
+Apple M4 Metal, under cooperative GPU load. The 832×512 capture measured
+21.61 ms GPU p50 and 42.24 ms p95 including motion. The prebuilt CLI clip
+path reconstructs snapshots offline, which also took 274.4 s summed CPU
+build time. The live headless path used the full motion/render schedule
+in one runner. It measured 11.69 ms GPU p50 and 15.51 ms p95 over 120 frames
+at 512×512. These numbers describe the recorded shared runs.
+
+Run the preview directly with the warmed binary:
+
+```sh
+agent-build --gpu-util 25 ./target/lab/loft play scenes/monolith_golem/gorilla_walk.loft --headless --size 512x512 --frames 120 --set audit_hdr=0
+uv run --script tools/loft-verify/gorilla_gait.py out/gorilla_audit.json
+```
+
+The static Monolith scene, gait rig, and preview entry each passed
+`loft check`. The study diff in `crates/` is empty.
+
+The repository grammar wrapper reports an existing author-card size failure
+at 1,400 tokens with a strict limit below 1,400. The author card matches this
+study's base commit byte for byte. Neither recognizer reported a rejection for
+the three changed Loft paths.
