@@ -12,4 +12,12 @@ Keep the current 3D fracture centers and per-rock frames. Younger daughters cont
 
 **Baseline.** Use the v1.2 material implementation at `7d5cc9f4`, the commit integrated as v1.2 in `82f673f7`. The older `pair/continuum-obsidian-v12` tag predates that material implementation. Re-render the frozen source with the same camera, seed, exposure, sample count and specimen layout as the study.
 
-**Observed result.** Pending the first render.
+**Observed result.** The first Metal portrait makes the basalt read porous across the forearms, temples and brow at 720 px. The face still reads at 25%. Under the specimen key the pores look too circular and evenly distributed, especially on the block face. The 96 mm slab exposes a hard internal highlight boundary, and the shoulder reflection breaks into broad white marks. The cause plate identifies 3,754 quenched, 12,692 hackly and 42,581 breccia pixels in the 480 mm field. The frozen v1.2 control shows much smoother arms and smaller block pores. The initial masks and beauty frames are retained as the first attempt.
+
+## 2026-12-04 05:04 UTC · Give the crust quiet land and keep the glass optical
+
+**Hypothesis.** Flatten the vesicle sections along two oblique directions, soften their slopes, and grade porosity slowly across the crust. The 15–45 mm long diameters stay in place. Use the ellipsoid Jacobian in the slope and its projected covariance to retain the same depth-to-roughness handoff. The pore count should still read clearly at 720 px, with less round-dot regularity at 2.5× and open lands between groups. Hold the fine cube pore layer. Keep the fracture donor's variable plate in the crust and make its glass contribution stable across intersecting seam candidates. Lower the broad specular fold, preserving a smaller smooth curl near the opening.
+
+**Alternatives considered.** Adding pigment spots would deepen the dots from the first pass. Darkening the whole lamp or changing the camera would compromise the comparison. Removing the large pores entirely would return the forearm to v1.2's soft wax surface.
+
+**Observed result.** Pending the second render.
