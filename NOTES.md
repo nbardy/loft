@@ -13,3 +13,7 @@ Observation pending first exposure.
 ## 2026-12-04 17:57 KST · Matched photometric control
 
 The inherited reference has a deep silver-edged chip across the left shoulder and both specimens, but the carved portrait has compact yellow eyes with no glowing orbital branches. The studio and hero now share the same intrusion evaluator and granite deposit. In addition to the five staged poses, freeze head lift and jaw aperture to isolate each signal. Use an unweighted primary emitter-coverage AOV for reach, and encode primary linear radiance divided by 128 in a separate AOV for gain and chromaticity. An intensity threshold alone would inflate the measured area at high gain. The nominal red-channel gain under this fixed-pose peak-only change is 6×. Expect the coverage images to agree bit-for-bit.
+
+## 2026-12-04 18:05 KST · Charcoal host and chilled glass margin
+
+First Film Studio exposure, 640 × 400. The sphere and bevel clearly interrupt the silhouette; softbox reflections sit inside both cuts. Interlocking grains are legible, but the host reads pale beige and the glass above the block's fissure ends in a hard, flat patch. Keep the first PNG in preview/specimens.png. Lowering exposure would also dim the reflection and grey ground. Instead lower the quarry matrix reflectance to about half its first value, keep a cooler quartz population, and curl the last few millimetres of the glass margin into the incident light. The white card in the bed should survive and the host should move toward charcoal. The geometry itself stays on the B+H field.

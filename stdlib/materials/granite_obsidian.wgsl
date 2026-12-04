@@ -19,7 +19,13 @@ fn granite_obsidian(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,
   let glass = max(bed,(1.-smoothstep(-aa,aa,outside))*(1.-septum));
   let wave = 4.5*t+2.7*q.z+phase;
   let ripple = (.040*cos(wave)+.018*sin(2.4*wave))*cut.tangent;
-  let gn = normalize(n+ripple-n*dot(n,ripple));
+  // The chilled margin rolls into its bank. Its highlight bends around
+  // the hanging lobes and dies out within 3% of the original block scale.
+  let across = vec3f(-cut.tangent.y,cut.tangent.x,-.19);
+  let side = select(-1.,1.,c>0.);
+  let meniscus = .36*exp(-abs(outside+.014)/.026)*(1.-bed)*side*across;
+  let tilt = ripple+meniscus;
+  let gn = normalize(n+tilt-n*dot(n,tilt));
   let glass_color = vec3f(.006,.008,.010)*(.9+.14*sin(wave));
   let glass_r = mix(.113,.053,bed)+.018*(.5+.5*sin(wave));
   if glass>=1. { return GraniteSurface(glass_color,gn,glass_r,gn,0.,-depth); }
@@ -28,7 +34,9 @@ fn granite_obsidian(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,
   var host = granite_cut_surface(p,n,gravity,fp,state,vec2f(.50,.55),clamp(2.33*scale,.30,.82));
   // Grade mineral reflectance in linear space while retaining signed crystal
   // contrast, roughness moments and the energy-conserving mica coverage.
-  host.albedo = mix(max(vec3f(.008),host.albedo*vec3f(.44,.48,.50)),glass_color,glass);
+  let mineral_luma = dot(host.albedo,vec3f(.2126,.7152,.0722));
+  let quarry = mix(vec3f(mineral_luma),host.albedo,.64)*vec3f(.185,.205,.225);
+  host.albedo = mix(max(vec3f(.004),quarry),glass_color,glass);
   host.normal = normalize(mix(host.normal,gn,glass));
   host.roughness = mix(host.roughness,glass_r,glass);
   host.coverage *= 1.-glass;
