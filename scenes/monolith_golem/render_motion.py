@@ -149,10 +149,12 @@ def camera(frame, hip, shock):
     shake = float(shock)*ease(5.3,5.5)*(1-ease(6.51,6.66))
     yaw = 0.37 - 0.17*ease(0,2.40) - 0.14*pivot - 0.19*wide
     radius = 6.72 - 0.25*ease(0,2.40) - 1.05*pivot - 1.29*inhale - 1.46*roar + 1.77*guard + 2.70*wide
+    # Reserve the actual stone fingertips and a strip of ground at both silhouette holds.
+    radius += 0.40*(1-inhale) + 0.36*guard*(1-wide) + 0.30*wide
     height = 1.12 + 0.15*ease(0,2.35) - 0.51*pivot + 0.41*roar - 0.15*wide
     return {"view_yaw":float(yaw), "dolly":float(radius), "crane":float(height+0.017*shake*cos(41*t)),
             "track_x":float(x+0.014*shake*sin(37*t)), "track_z":float(z),
-            "track_y":float(1.40+0.23*pivot+0.38*inhale+0.07*roar-0.29*guard-0.26*wide)}
+            "track_y":float(1.30+0.23*pivot+0.48*inhale+0.07*roar-0.29*guard-0.12*wide)}
 
 
 def encode(work, frames, path, wav):

@@ -23,3 +23,9 @@ Both Wave 1.5 reviews identify the same gait problem. The previous fast rig asks
 The warmed checker accepts all ten passes. Executing the bundled pose shader in a CPU WGSL interpreter predicts shoulder rises of 0.440, 0.444 and 0.447 m. On the first stance the shoulder goes from 0.133 m behind the pinned fist to 0.338 m ahead, and the rear toe lifts 0.266 m. The projected head center remains inside the opening three-quarter shot and both wrists return inside the final frame. The interpreter emitted array-initializer diagnostics, so these figures are predictions only. The scored evidence will use the lossless GPU readback.
 
 The native capture is waiting for normal macOS memory pressure. The first review uses the previous waveform to check framing while Study 02 renders the v3 master. Native review and final-frame results are still pending.
+
+## 2026-12-04 09:12 UTC · Give the hands and ground breathing room
+
+**Observed before the adjustment.** A CPU blocking plate made from the actual 65 posed slab polytopes shows the weight exchange clearly. It also shows why wrist centers alone are insufficient for framing. Projecting every slab corner puts a front knuckle 2.3 px beyond the 135 px blocking frame at the brake. The highest splayed fingertip has only 0.4 px of headroom in the final pose.
+
+**Direction.** Lower the run aim by 0.10 m and widen the lens placement slightly until the inhale. Raise the final aim by 0.14 m, give the spread hands another 0.30 m of camera distance and ease slightly wider through counterbalance. Expect at least 4% margin on the final full-body outline and visible ground beneath the passing fists. A post-render scale would also shrink the close facial performance and change apparent floor registration. Verify in the native plate.
