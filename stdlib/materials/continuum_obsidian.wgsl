@@ -588,7 +588,13 @@ fn glass_polish_gradient(p: vec3f, fp: MaterialFootprint, m: ContinuumMacroState
     return vec4f(grad,trace);
 }
 fn continuum_obsidian_seeded(p: vec3f,n: vec3f,fp: MaterialFootprint,ctl: vec4f,seed: u32) -> ObsidianSurface {
-    let m = glass_macro(p,n,fp,ctl,seed);
+    return continuum_obsidian_from_macro(p,n,fp,ctl,seed,glass_macro(p,n,fp,ctl,seed));
+}
+
+// An authored fracture can join the macro history before the same donor and
+// polish evaluation used by the stock obsidian recipes.
+fn continuum_obsidian_from_macro(p: vec3f,n: vec3f,fp: MaterialFootprint,ctl: vec4f,seed: u32,
+                                 m: ContinuumMacroState) -> ObsidianSurface {
     let seam = exp(-abs(m.d_seam_m)/.013);
     // Quiet glass bends the card slightly; freshly broken faces keep Wallner relief.
     let weight0 = .045+.145*smoothstep(.072,.12,m.r_base)+.72*m.wear_mask*select(1.,1.-m.facies_mix,ctl.y==2.);

@@ -1,5 +1,5 @@
 fn part_surface(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,
-                ctl: vec4f,seed: u32,radius: f32) -> StoneSurface {
+                ctl: vec4f,seed: u32,radius: f32,head: bool) -> StoneSurface {
   var state = {{INPUTS}}();
   state.seed = seed;
   let offset = part_offset(seed).xy;

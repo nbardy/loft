@@ -1,0 +1,22 @@
+// Three samples of Planck radiance, with the red channel calibrated at 1550 K.
+// Keep the temperature-dependent intensity so the same radiance lights secondary hits.
+fn molten_radiance(kelvin: f32) -> vec3f {
+  let lambda_nm = vec3f(610.,550.,460.);
+  let c2_nm_k = 1.438777e7;
+  return vec3f(1.,1.679,4.10)*(exp(c2_nm_k/(610.*1550.))-1.)/
+         (exp(c2_nm_k/(lambda_nm*kelvin))-1.);
+}
+
+fn molten_eye(p: vec3f, width: f32, progress: f32) -> vec3f {
+  let time = frame.eye.w;
+  let q = p*vec3f(22.,31.,17.);
+  // Advect a slow curl and the smaller crust rafts at different rates.
+  let drift = vec3f(.49,-.74,.32)*time;
+  let roll = grain3(q+drift);
+  let folded = q+vec3f(1.7*roll,.58*roll,-1.30*roll);
+  let rafts = mix(.5,grain3(2.51*folded+.34*drift),1.-smoothstep(.007,.022,width));
+  let open = smoothstep(.27,.74,.62*roll+.38*rafts);
+  let rim = 1.-smoothstep(.46,1.04,length(p.xy/vec2f(.107,.054)));
+  let hot = (1210.+(480.+105.*progress)*open)*(.91+.09*rim)+85.*rim;
+  return 1.16*molten_radiance(hot);
+}
