@@ -39,7 +39,7 @@ The donor is `car_self_driving/projects/loft_audio_core` at workspace revision `
 
 ## Score the implementation
 
-Double a plate's long dimension while keeping thickness fixed and the long-axis term in its modal frequency falls by four. Increase cavity volume fourfold and its Helmholtz frequency halves. Move the receiver one metre along a direct ray and its arrival shifts about 140 samples at 48 kHz. With a fixed seed, changing one contact should leave preceding samples identical. These interventions isolate what the listener is hearing.
+Double a plate's long dimension while keeping thickness fixed and the long-axis term in its modal frequency falls by four. Increase cavity volume fourfold and its Helmholtz frequency halves. Move the receiver one metre along a direct ray and its arrival shifts about 140 samples at 48 kHz. With a fixed seed, changing one impulse should leave its source stem identical before impact. Shot-wide gain calibration can change preceding samples in the mastered export. These interventions isolate what the listener is hearing.
 
 For the study, render dry, chamber return and master, reopen every export, check objective integrity, audition each at a known level, and decode the mux. The [sound-direction skill](../.agents/skills/audio-sound-direction/SKILL.md) defines the listening and headroom gates. The rollout notes record observed results and limitations.
 
