@@ -1,0 +1,64 @@
+# Wave 1.5 Motion & Expressive Acting Challenger — `opus-motion-v2`
+
+**Branch:** `rollout/wave15/opus-motion-challenger` (off `93ae391b`)
+**Constraint:** `0 LOC` in `crates/` — pure `stdlib/motion/` and `scenes/monolith_golem/` only.
+
+---
+
+## 2026-12-04 · Attempt 1 · Diagnosis of Wave 1 Failures & Architecture Plan
+
+### Diagnosis of Wave 1 Feedback
+Reading the owner's Wave 1 feedback logs (`study_02_gorilla_knuckle_gait` 5.5/10 and `study_03_turn_roar_chestbeat_stance` 6.0/10) and inspecting the 65-stone Monolith Golem bind pose in `scenes/monolith_golem/main.loft` reveals the exact mechanical and artistic root causes:
+
+1. **Why raw 2-bone IK violently snapped elbows (`study_02`):**
+   - Measuring the bind joints of `scenes/monolith_golem/main.loft`:
+     - Left arm (`-X`, slabs `15..32`): `l1 = 0.9407 m`, `l2 = 1.2174 m`, `l1 + l2 = 2.1581 m`, `bind_span = 2.0983 m` (**97.2% of full extension**).
+     - Right arm (`+X`, slabs `40..57`): `l1 = 0.8735 m`, `l2 = 1.2174 m`, `l1 + l2 = 2.0909 m`, `bind_span = 2.0703 m` (**99.0% of full extension**).
+     - Hind legs (`33..39`, `58..64`): `l1 = 0.6139 m`, `l2 = 0.7345 m`, `bind_span = 0.8400 m` (62.3% extension, deep crouch).
+   - In `stdlib/motion/solve.loft`, `solve_2bone_ik` uses raw `sqrt(max(0.0, l1^2 - span^2))` with hard `clamp(n, |l1-l2|, l1+l2)`. As target distance $d \to l_1 + l_2$, the elbow angle derivative $\frac{d\theta}{dd} \propto \frac{1}{\sqrt{(l_1 + l_2) - d}} \to \infty$. Starting at 99% extension guarantees violent single-frame elbow pops on every stride!
+   - Second singularity: `solve_2bone_ik` switches discontinuously to an arbitrary axis seed when `length(projected_pole) <= 1e-6`, causing 180° elbow flips whenever the limb chord approaches the pole direction (common during chest beats and wide challenge arms).
+2. **Why `study_02` lacked weight & bounce:**
+   - It bypassed `stdlib/motion/{dcm,gait,legs,springs}` for open-loop `quintic_plan` keyframes with no DCM lateral weight shift over the supporting diagonal, no vertical spring compression on heavy basalt knuckle impacts, and no shoulder protraction/retraction.
+3. **Why `study_03` felt stiff and robotic:**
+   - Pure stateless keyframes with zero stateful spring momentum: no anticipation wind-up before the turn/roar/strikes, straight-line wrist paths instead of curved Disney overswing arcs, no ribcage/shoulder/withers secondary spring recoil on chest-beat impacts, and static stone brow/mouth cavity (`mouth` ellipsoid in `main.loft` had fixed `0.023 m` height even when `jaw_drop > 0`, and no brow furrow/asymmetry).
+
+### Hypothesis & Mathematical Architecture
+1. **Upgrade `stdlib/motion/` (strictly additive, 100% backward compatible):**
+   - `stdlib/motion/solve.loft`:
+     - `soft_clamp_reach(d, l1, l2, soft)`: C¹ smooth hyperbolic reach compression (`d_start = (1 - soft - eps)*(l1+l2)`, `d_eff = d_start + s_cap * u / (u + s_cap)`) plus smooth lower bound so $d_{\text{eff}}$ is exact inside the comfortable reach interior (zero planted foot drift!) and asymptotically capped strictly below $l_1 + l_2$ with globally bounded $\left|\frac{d\theta}{dd}\right|$.
+     - `ik_soft_end[S]` & `solve_2bone_ik_soft[S]`: soft-clamped reach + **continuous dual-pole regularization** (smoothly blends an orthogonal anatomical fallback pole before `along ∥ pole` can collapse), making both extension snaps and 180° pole flips mathematically impossible.
+     - `ik_hinge_angle[S]`: clean elbow/knee flexion angle readout for secondary motion and snap auditing.
+   - `stdlib/motion/springs.loft`:
+     - `spring_impulse(pos, vel, target, impulse, hz, zeta, dt)`: exact damped harmonic oscillator with discrete velocity impulse injection (heavy basalt footfall thud, sternum chest-beat impact, roar recoil).
+     - `spring_follow_vel(pos, vel, target, target_vel, hz, zeta, dt)`: velocity-assisted underdamped spring follow for juicy Disney overshoot without sluggish lag.
+     - `cubic_bezier_v3(p0, p1, p2, p3, u)` & `curved_swing_arc(start, end, lift_vec, lateral_vec, u)`: 3D curved overswing arcs (wide high wind-up before sternum strikes, sweeping outward arcs into "what — fight me!", weighted knuckle swing-through).
+   - `stdlib/motion/dcm.loft`:
+     - `dcm_quadruped_cop(fl, fr, rl, rr, w_fl, w_fr, w_rl, w_rr)`: contact-weighted 4-limb support CoP.
+     - `dcm_guided_step(com, vel, cop, goal_vel, tau, dt, k_vel, cmp_limit)`: Spore-style DCM centroidal step integrating `dcm_state_step` with bounded CMP stabilization and lateral weight transfer onto the supporting limbs.
+   - `stdlib/motion/act.loft`:
+     - `act_beat_envelope(t, start, wind, strike, settle, wind_amp, overshoot)`: anticipation dip → crisp strike → elastic overshoot drive curve.
+     - `act_impact_impulse(t, beat, dt, strength)`: tick-accurate impulse trigger aligned to impact timestamps.
+2. **Stateful 120 Hz Golem Motion Rig (`scenes/monolith_golem/motion_rig.loft` & `motion_preview.loft`):**
+   - Integrate the full 8.0 s arc statefully at `dt = 1/120 s` (960 ticks total):
+     - **Beat 1 (`0.0–2.4 s`) — Heavy Gorilla Knuckle-Walk:** DCM centroidal weight shift over planted diagonal support (left fist + right hind foot, alternating with right fist + left hind foot), crouched gorilla posture (`pelvis_y` drop ~0.16 m + heavy shoulder roll `±14°` + scapula protraction so elbows stay in 25°–65° flexion, never near straight lock!), vertical spring compression impulse (`-0.65 m/s` into 2.6 Hz, ζ=0.45 torso spring) on every knuckle plant, curled fingers, zero floor penetration (`+0.025 m` calibrated sole clearance).
+     - **Beat 2 (`2.4–3.6 s`) — Weight-Shifted Aggressive Pivot Turn:** Anticipatory counter-turn dip (`2.40–2.65 s`), shifts DCM weight onto planted left fist (`-X`) and rear feet, snaps head gaze onto camera first (head leads shoulders by ~0.18 s!), pivots torso & shoulders decisively to face camera (`+Z`), lifts right fist off floor into a coiled readiness guard, brow furrows fiercely, eyes blaze `1.0× → 3.0×`.
+     - **Beat 3 (`3.6–5.4 s`) — Anticipation Breath → Jaw-Drop & Head-Tilt Roar Recoil:** Deep chest-down / elbows-tucked inhale crouch (`3.60–3.95 s`), then explosive upward chest heave, shoulders & back withers flare wide, head snaps back (`-24°` pitch + `14°` defiant tilt) with underdamped neck spring overshoot, jaw drops wide (`0.20 m`) carving an unmistakable dark roaring mouth cavern, brow snarls, fists clench and shake subtly from vocal strain (`4.05–5.15 s`), then recoils forward into chest-beat wind-up (`5.15–5.40 s`).
+     - **Beat 4 (`5.4–6.6 s`) — Curved Overswing Two-Fisted Chest Beats:** Three heavy alternating impacts onto the middle rib course (`5.65 s` L, `6.02 s` R, `6.38 s` L — kept below the eye line so both glowing eyes stay clearly visible!), each preceded by a wide, high curved 3D Bézier overswing wind-up arc and followed by a real stateful velocity impulse into the ribcage recoil spring (`z_recoil`, `pitch_recoil`), shoulder shrug spring, and withers crest shudder!
+     - **Beat 5 (`6.6–8.0 s`) — Charismatic "What — Fight Me!" Challenge Stance:** Low gathering dip (`6.58–6.80 s`), then both arms sweep out along wide curved upward/outward arcs (`wrist span > 4.6 m`), elbows smoothly bent (`~38°`, soft-IK zero snap), fingers uncurl/splay open into palms-up/forward challenge hands, chin tucks slightly forward with a cocked asymmetric brow (`brow_asym`) staring dead into the lens, settling with juicy underdamped spring overshoot and heavy breathing chest heave (`6.8–8.0 s`).
+3. **Fast Clay/1-Bounce Preview Engine (`motion_preview.loft`):**
+   - Uses Loft's native `table` + `dispatch` (`motion_pose.wgsl` calling compiled Loft `stdlib/motion` + `motion_rig` functions at 120 Hz) + fast hierarchical-sphere-culled analytic SDF raymarch + 1-bounce soft shadows (`motion_clay.wgsl`).
+   - Preserves `scenes/monolith_golem/main.loft` untouched and backward compatible.
+   - Runs both through `loft check` (verifying `GolemState` `law` + preview schedule) and `loft-tools serve` (blazing-fast GPU bursts for 192 frames at `24 fps`).
+
+### Alternatives Considered
+- **Stateless keyframe timeline:** Rejected — directly caused Wave 1's robotic feel; cannot generate genuine impact recoil, follow-through, or momentum transfer across beat boundaries.
+- **CPU snapshot `loft clip` for 192 frames:** Rejected for iteration/render — Study 02 measured 274 s CPU overhead for 58 frames due to snapshot rebuilds. Running the exact same compiled Loft `fn`s inside a 1-thread GPU compute pass (`120 Hz` loop, 960 ticks < 0.2 ms) gives identical stateful dynamics in `loft-tools serve` at ~25–50 fps!
+- **Per-frame 128³ `VolField` rebake for head:** Rejected for motion preview — static world AABB clips when walking and rebaking 128³ every frame wastes preview budget; transforming the analytic `head_field` (with Lipschitz-safe `length(v2(x, 0.01732))`, real roaring mouth cavern, and brow furrow) gives crisp silhouettes and exact dynamic shadows at 60+ fps.
+
+### Predicted Measurable Targets
+- **IK Snap Audit (`ik_snap_audit.json`):** Max frame-to-frame (`dt = 1/24 s`) elbow & knee angular velocity `< 180 deg/s` (ideally `< 140 deg/s` during walk, `< 240 deg/s` during explosive chest-beat whip, ZERO single-frame spikes/flips, minimum flexion margin `>= 12°` away from straight lock on every frame!).
+- **Floor Contact Audit:** `0.00 mm` floor penetration across all 65 stones on all 192 frames; planted knuckle/foot horizontal drift `< 2 mm` during stance phases.
+- **Visual Quality:** Unmistakable gorilla weight, bouncy shoulder roll, dramatic jaw-drop roar silhouette, readable curved chest-beat arcs with eyes unobscured, and charismatic wide "fight me!" stance in `gorilla_walk_opus.mp4`, `acting_opus.mp4`, and `motion_contact_12f_opus.webp`.
+
+### Observed Result
+Pending implementation of `stdlib/motion/` upgrades and `motion_rig.loft`.
