@@ -2,7 +2,8 @@ use stdlib::materials::continuum::{ContinuumState,continuum_inputs,continuum_ban
 
 # context Build the granite donor snapshot. seed is a nonnegative integer and mafic_ratio is host biotite fraction (0.05–0.30; default 0.13).
 pub fn continuum_granite_inputs(seed: u, mafic_ratio: f) -> ContinuumState {
-  continuum_inputs([mafic_ratio,0,0,0],seed,2,0.91,[0.0003125,0.0003125])
+  # Rebuild warm banks for the fractured contacts and internal mineral relief.
+  continuum_inputs([mafic_ratio,0,0,0],seed,3,0.91,[0.0003125,0.0003125])
 }
 
 # context joint_density ranges from sparse 0 to dense 1 (default 0.50). weathering goes from fresh 0 to exposed 1 (default 0.55). These live exposed-face edits leave the donor snapshot intact.

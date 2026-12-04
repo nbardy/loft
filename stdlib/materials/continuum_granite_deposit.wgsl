@@ -15,7 +15,7 @@ fn continuum_load(index: u32) -> ContinuumRow { return ContinuumBank[index]; }
         let bank = i >> 16u;
         let cell = i & 65535u;
         let p = (vec2f(vec2u(cell & 255u, cell >> 8u)) + .5)*pitch;
-        let t = granite_donor(p,256.*pitch,inputs.seed,mafic,bank == 1u);
+        let t = granite_donor(p,256.*pitch,inputs.seed,mafic,bank == 1u,pitch);
         ContinuumBank[continuum_level_offset(bank,0u) + cell] = continuum_pack_texel(t,gain);
     }
 }
