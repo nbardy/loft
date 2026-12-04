@@ -1,0 +1,31 @@
+---
+name: audio-sound-direction
+description: Design or audit physics-driven Loft scene audio, including body contacts, creature voices, moving emitters, room responses and synchronized preview mixes.
+---
+
+# Audio sound direction
+
+Start from the actual picture and the sound-producing object. Locate the loaded contact, moving aperture, occluding surface and listener in metres. Mark emission and expected arrival on the picture clock. Predict which partials, transients and room cues will change as the body moves. Keep enough isolated output to diagnose the result. The [audio meta-engine design](../../../design_docs/audio_meta_engine.md) explains the producer and listener contracts.
+
+## Objective integrity and anti-blowout QA
+
+Render 48 kHz stereo across quiet motion, onset, sustained load, release and the strongest overlap. Reopen the delivered files. Inspect each channel separately for corruption and DC. Inspect source state before any filtering that could hide instability. Meter the decoded mux as well.
+
+| Measure | Gate |
+|---|---|
+| Floating samples and physical states | Zero NaNs, infinities and subnormal blowups. Inspect before conversion to integer PCM. |
+| True peak | ≤ 0.92 linear full scale. Use ≥4× band-limited oversampling or an independent true-peak meter. |
+| Flat tops | Zero runs of three or more consecutive same-polarity samples with magnitude ≥0.975. |
+| DC | Absolute mean of each channel <0.002. |
+| Steps | Check changes >0.35 full scale on smooth motion. Trace any exception to a deliberate contact or the excitation impulse. |
+| Crest | 7–16 dB on the active performance, using peak/RMS on a named window. Report whole-file crest too. A long silent lead or an isolated IR impulse has a different crest by construction. Score the room under driven excitation as well as reporting its raw transfer. |
+| Mono compatibility | Pearson L/R correlation ≥+0.2 on the core sound. Listen to the fold-down for lost fundamentals or hollow hits. |
+| Delivery | Measure integrated LUFS, frame/sample counts and offsets. Compare audible impact attacks with the visible contacts. |
+
+## Direct listening audition
+
+Play the actual dry WAV through the entire gesture. Describe what changes in timbre at onset, full load and release. A jaw opening should change the vowel and a loaded joint should sound different from a loose stone. Check for a repeating electronic pitch, gritty high-frequency tearing, static, pumping or a click between control frames.
+
+Audition the isolated IR at a comfortable level, then listen to it driven by the same source. Identify the first discrete reflection and the length, color and placement of the tail. Match the level for dry/wet timbre comparisons, then listen again at delivery gain. Play the whole stereo master, its mono fold-down and the decoded picture mix. Check whether successive impacts stay countable under the returning roar.
+
+Record the playback path, file, time and concrete observation. If the available interface supplies only plots or meters, record the outstanding listening gate. Numerical clearance alone cannot establish that a creature sounds alive. Revise the physical cause of a defect, re-render, and repeat the audition on the exported result.
