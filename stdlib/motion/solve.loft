@@ -113,3 +113,50 @@ pub fn volume_squash[S](q: f, axis: d3@S, offset: v3@S) -> v3@S {
   let axial = axis * dot(axis, offset)
   axial * q + (offset - axial) / sqrt(q)
 }
+
+# Unit chord, perpendicular bend plane direction, and the two solved unit links.
+# Seed from a bent bind pose. Persist all four vectors across fixed simulation ticks.
+pub struct SoftLimb { axis: v3, side: v3, upper: v3, lower: v3 }
+fn limb_frame(a: v3, b: v3, u: v3, l: v3) -> SoftLimb =
+  wgsl(a: v3, b: v3, u: v3, l: v3) -> SoftLimb { return SoftLimb(a,b,u,l); }
+
+pub fn limb_bind(upper: v3, lower: v3) -> SoftLimb {
+  let axis = normalize(upper + lower)
+  limb_frame(axis, normalize(upper - axis * dot(axis,upper)), normalize(upper), normalize(lower))
+}
+
+# Every point in this ball around the old unit vector subtends at most angle.
+# Normalization therefore cannot exceed the angular budget, even for a target jump.
+fn slew_unit(old: v3, goal: v3, radius: f) -> v3 {
+  let delta = goal - old
+  normalize(old + delta * min(1.0, radius / max(1e-8, length(delta))))
+}
+
+# C1 shoulder, identity beyond width, saturating strictly inside the workspace.
+fn round_floor(x: m, lo: m, width: m) -> m {
+  let u = clamp((x-lo+width)/(2.0*width),0.0,1.0)
+  lo + width*u*u + max(0m,x-lo-width)
+}
+
+pub fn soft_2bone_step(last: SoftLimb, target_offset: v3, pole: v3, l1: m, l2: m,
+                       rate: f, dt: s) -> SoftLimb {
+  let radius = sin(clamp(rate * dt, 0.0, 0.60))
+  let n = length(target_offset)
+  let direction = target_offset / max(n, 0.0001 * min(l1,l2))
+  # A reversal gets a continuous nudge in the remembered bend plane.
+  let guide = direction + last.side * smootherstep(0.92,1.0,-dot(direction,last.axis))
+  let axis = slew_unit(last.axis, guide, radius)
+  let v = cross(last.axis,axis)
+  let transported = last.side + cross(v,last.side) + cross(v,cross(v,last.side))/(1.0+dot(last.axis,axis))
+  let side0 = normalize(transported - axis * dot(axis,transported))
+  let lateral = cross(axis,side0)
+  # Use the signed transverse component itself. A pole along the chord exerts zero torque.
+  let side = normalize(side0 + lateral * (radius * dot(lateral,pole) / max(1.0,length(pole))))
+  let w = 0.06 * min(l1,l2)
+  let d = -round_floor(-round_floor(n,abs(l1-l2)+w,w), -(l1+l2-w),w)
+  let along = (d*d + (l1-l2)*(l1+l2)) / (2.0*d)
+  let perp = sqrt(max(0.0,(l1-along)*(l1+along)))
+  let upper = slew_unit(last.upper, (axis*along + side*perp)/l1, radius)
+  let lower = slew_unit(last.lower, (axis*(d-along) - side*perp)/l2, radius)
+  limb_frame(axis, side, upper, lower)
+}

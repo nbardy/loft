@@ -72,3 +72,15 @@ pub fn strike_envelope(t: s, start: s, dur: s, hold: s) -> f {
   let release = 0.30 * span + max(0s, hold)
   smootherstep(0.0, 0.30 * span, age) * (1.0 - smootherstep(release, release + 0.70 * span, age))
 }
+
+# A wind-up changes the equilibrium. An impact changes momentum once at contact.
+# Keep both returned components for the next tick, including across score boundaries.
+pub fn impact_spring(state: v2, goal: f, kick_velocity: f, hz: f, damping: f, dt: s) -> v2 {
+  if dt <= 0s { return state }
+  spring_follow(state.x, state.y + kick_velocity, goal, hz, damping, dt)
+}
+
+# The midpoint is displaced by bow. Unclamped progress continues past the
+# landing tangent during spring overshoot instead of pausing at the endpoint.
+pub fn swing_arc(start: v3, end: v3, bow: v3, progress: f) -> v3 =
+  mix(start,end,progress) + (4.0 * progress * (1.0-progress)) * bow
