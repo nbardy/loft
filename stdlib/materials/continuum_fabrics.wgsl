@@ -56,15 +56,7 @@ fn fabric_yarn(q: vec2f, id: u32, seed: u32, r: FabricRecipe, crushed: bool) -> 
             top_warp = (thread.y+shift)%4u<2u;
         }
     }
-    var lift = select(vec2f(.28,1.),vec2f(1.,.28),top_warp);
-    if id==1u || id==4u {
-        // The yarn dives under the crest that is actually in contact with it.
-        // Its depression goes to zero at the next cell edge, joining the
-        // strand through the float without a rectangular height step.
-        let opposite = crown.yx*crown.yx;
-        lift = 1.-.82*opposite*select(vec2f(1,0),vec2f(0,1),top_warp);
-    }
-    let h = crown*lift*(1.+.73*girth);
+    let h = crown*select(vec2f(.28,1.),vec2f(1.,.28),top_warp)*(1.+.73*girth);
     let overlap = smoothstep(-.13,.13,h.x-h.y);
     // The short denim underpass exposes white weft only at the interlacing.
     // Gaps along a long indigo float retain the neighboring dyed filaments.
@@ -124,9 +116,7 @@ fn fabric_drape(q: vec2f, id: u32, seed: u32) -> vec3f {
     let dcollar = -2.8*(1.-th*th);
     var result = vec3f(0.);
     for (var i=0u;i<3u;i++) {
-        let drift_key = 721u+69u*i;
-        let history = 2.6*(fabric_rand(seed*113u+drift_key)-fabric_rand(113u+drift_key));
-        let b = (dot(q,k[i])+k[i].x*bow)+phase*(1.+.39*f32(i))+history;
+        let b = (dot(q,k[i])+k[i].x*bow)+phase*(1.+.39*f32(i));
         let c = cos(b);
         result += a[i]*vec3f(collar*c, -collar*sin(b)*(k[i]+k[i].x*dk)+vec2f(0.,dcollar*c));
     }
@@ -134,20 +124,7 @@ fn fabric_drape(q: vec2f, id: u32, seed: u32) -> vec3f {
     let edge = q.y+.13*q.x;
     let hem = edge+.091;
     let curl = .026*exp(-90.*hem*hem);
-    result += vec3f(curl,-180.*hem*curl*vec2f(.13,1.));
-    // Pinched centimetre folds fan out into two loose metre-scale gathers.
-    // The envelope and its derivative live in cloth space at every zoom.
-    let pull = vec2f(1.,1.22);
-    let radius = dot(q*pull,q*pull);
-    let t = saturate((radius-.043)/.35);
-    let fine = 1.-t*t*(3.-2.*t);
-    let d_fine = -12.*t*(1.-t)*q*pull*pull/.35;
-    let g0 = vec2f(7.1,1.9);
-    let g1 = vec2f(2.9,-5.1);
-    let a0 = dot(q,g0)+phase*.63;
-    let a1 = dot(q,g1)+FABRIC_TAU*fabric_rand(seed+311u);
-    let broad = vec3f(.066*cos(a0)+.041*cos(a1),-.066*sin(a0)*g0-.041*sin(a1)*g1);
-    return mix(broad,result,fine)+vec3f(0.,(result.x-broad.x)*d_fine);
+    return result + vec3f(curl,-180.*(edge+.091)*curl*vec2f(.13,1.));
 }
 
 struct FabricChart {
@@ -232,9 +209,7 @@ fn continuum_fabric(chart: FabricChart, rest: vec3f, footprint: MaterialFootprin
     let roughness = clamp(continuum_fold_residual_variance(m.r_eff,loss),.12,1.);
     let n = normalize(basis*vec3f(-m.mu*chart.strength-slope,1.));
     let warp = normalize(basis*vec3f(local_warp,0.));
-    // Coarse wool exposes more of each twisted ply above the spun core.
-    let filament_contrast = select(.085,.18,id==4u);
-    let albedo = saturate(color*(1.+.52*tex.pigment_phase.rgb+filament_contrast*fiber_tint)*mix(1.,1.19,w));
+    let albedo = saturate(color*(1.+.52*tex.pigment_phase.rgb+.085*fiber_tint)*mix(1.,1.19,w));
     let stretch = mix(1.,r.stretch,chart.strength*(1.-.28*w)*(1.-smoothstep(6.,8.,lod)));
     let sheen = r.sheen*mix(1.,.69,w)*mix(.84,1.12,tex.second_mask.w);
     return FabricSurface(albedo,n,warp,roughness,stretch,sheen,r.sheen_width);

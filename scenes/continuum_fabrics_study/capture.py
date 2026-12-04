@@ -79,13 +79,13 @@ def shot_specs(index, preview):
         yield "scale-6", "360x240", dict(specimen=0, window_mm=6, samples=12)
         yield "scale-24", "360x240", dict(specimen=0, window_mm=24, samples=12)
         return
-    yield "film", "900x630", dict(specimen=1, rig=0, samples=96)
-    yield "rake", "720x504", dict(specimen=1, rig=1, samples=96)
-    yield "solo", "640x480", dict(specimen=2, rig=int(index==3), samples=96)
+    yield "film", "900x630", dict(specimen=1, rig=0, samples=64)
+    yield "rake", "720x504", dict(specimen=1, rig=1, samples=64)
+    yield "solo", "640x480", dict(specimen=2, rig=int(index==3), samples=72)
     for width in WINDOWS:
-        yield f"scale-{width}", "360x240", dict(specimen=0, window_mm=width, samples=48)
+        yield f"scale-{width}", "360x240", dict(specimen=0, window_mm=width, samples=32)
     for seed in (2, 3):
-        yield f"seed-{seed}", "360x240", dict(specimen=0, window_mm=480, seed=seed, samples=48)
+        yield f"seed-{seed}", "360x240", dict(specimen=0, window_mm=480, seed=seed, samples=32)
     for channel in (1,2,3):
         yield f"aov-{channel}", "384x268", dict(specimen=1, channel=channel)
     yield "seam", "96x64", dict(channel=4)
