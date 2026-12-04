@@ -5,10 +5,10 @@ pub fn continuum_granite_inputs(seed: u, mafic_ratio: f) -> ContinuumState {
   continuum_granite_finish_inputs(seed,mafic_ratio,0)
 }
 
-# The fine inset spans 26.1 mm, the surrounding face 576 mm. Both store the
+# The fine inset spans 26.1 mm, the single ledge exposure 768 mm. Both store the
 # original study in metric chart coordinates and invalidate on finish changes.
 pub fn continuum_granite_finish_inputs(seed: u, mafic_ratio: f, finish: f) -> ContinuumState {
-  continuum_inputs([mafic_ratio,finish,0,0],seed,4,0.5,[0.000102,0.00225])
+  continuum_inputs([mafic_ratio,finish,0,0],seed,5,0.5,[0.000102,0.003])
 }
 
 # context joint_density ranges from sparse 0 to dense 1 (default 0.50). weathering goes from fresh 0 to exposed 1 (default 0.55). These live exposed-face edits leave the donor snapshot intact.
@@ -17,6 +17,6 @@ pub fn continuum_granite_exposure(joint_density: f, weathering: f) -> v2 { [join
 # context Populate fresh and chipped granite donors. Consumers bind ContinuumBank and ContinuumStatus and supply continuum_load in their shader.
 pub schedule continuum_granite(inputs) {
   continuum_bank_tables(ContinuumBank,ContinuumStatus,inputs)
-  continuum_study_donors(inputs,"../textures/granite_study.wgsl","granite_observation.wgsl","study_granite_texel")
+  continuum_study_donors(inputs,"../textures/granite_study.wgsl","granite_observation.wgsl","study_granite_texel","granite_intact_texel",0)
   continuum_reduce_and_publish(ContinuumBank,ContinuumStatus,inputs)
 }

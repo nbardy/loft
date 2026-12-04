@@ -198,7 +198,7 @@ fn weathered_coastal_granite(p: vec3f,n: vec3f,fp: f32) -> MicroSurface {
     return granite_study_surface(p,n,fp,face.fabric,face.finish);
 }
 
-fn chiselled_aji_granite_face(p: vec3f,fp: f32) -> GraniteStudyFace {
+fn aji_granite_face(p: vec3f,fp: f32,landmark: bool) -> GraniteStudyFace {
     let mm=1000.*p.xy; let g=stone_fabric(mm,2.0,1000.*fp);
     let bed=stone_weather(mm/125.+3.4); let wear=stone_weather(mm/47.+6.5);
     let grit=stone_weather(mm/2.5-9.);
@@ -235,6 +235,14 @@ fn chiselled_aji_granite_face(p: vec3f,fp: f32) -> GraniteStudyFace {
     let peen=mc_hammer_peen(mm,1.42,.32);
     let peen_keep=bandlimit_weight(1.,1000.*fp/1.42);
     let bruised=impact*peen.cavity*peen_keep;
+    // The recurring point strikes and peening belong to the dressed bed.
+    // The single battered shoulder below belongs only to the study outcrop.
+    if !landmark {
+        let dressed=vec3f(.167,.183,.190)+.41*(g.pigment-vec3f(.29,.281,.266))
+            +shoulder*(.033+.019*g.quartz)-.047*hollow+.064*bruised;
+        let relief=-1.28*hollow+.26*shoulder+.20*grit*envelope+impact*peen.height_mm*peen_keep;
+        return GraniteStudyFace(g,StoneState(dressed,relief,.64-.18*g.mica,.029,.29,0.));
+    }
     let runnel=mm.x+.14*mm.y+49.+17.*stone_weather(mm/131.+1.6)+3.8*wear;
     let trickle=exp(-abs(runnel)/(13.+4.*wear))*(.58+.32*wear+.10*hollow);
     let age=mix(base+bruised*.064,vec3f(.105,.129,.109)+.024*bed,(.25+.35*margin)*patina)*(1.-.29*trickle);
@@ -247,6 +255,9 @@ fn chiselled_aji_granite_face(p: vec3f,fp: f32) -> GraniteStudyFace {
     let shoulder_plane=.23*min(0.,shoulder_y)-.16*min(0.,shoulder_y+78.)+15.*dressed+9.*lower;
     let h=shoulder_plane+4.3*bedding+2.9*toolfield+2.4*bed+1.2*wear+.8*zone-1.28*hollow+.26*shoulder+.20*grit*envelope;
     return GraniteStudyFace(g,StoneState(age+.020*toolfield+.018*dressed-.013*lower,h+impact*peen.height_mm*peen_keep,.64-.18*g.mica,.029,.29,.055*patina));
+}
+fn chiselled_aji_granite_face(p: vec3f,fp: f32) -> GraniteStudyFace {
+    return aji_granite_face(p,fp,true);
 }
 fn chiselled_aji_granite(p: vec3f,n: vec3f,fp: f32) -> MicroSurface {
     let face=chiselled_aji_granite_face(p,fp);

@@ -178,12 +178,54 @@ fn granite_chart_weights(ng: vec3f) -> vec3f {
     return w/dot(w,vec3f(1));
 }
 
+// One overscanned exposure carries the photographed coastal ledge (or Aji
+// shoulder). Its event support closes strictly inside the 768 mm bake. The
+// rest of the rock can contain grains and point strikes, never another ledge.
+fn granite_exposure_chart(q: vec2f,host_q: vec2f,width: f32,state: ContinuumState,
+                          exposure: f32) -> ContinuumTexel {
+    let gain = bitcast<f32>(state.gain_bits);
+    let finish = u32(bitcast<f32>(state.p1));
+    let pitch = bitcast<f32>(state.pitch1_bits);
+    var landmark: ContinuumTexel;
+    if exposure>0. {
+        let lod = log2(max(1.,width/pitch));
+        let uv = .5+q/(256.*pitch);
+        landmark = continuum_sample_trilinear(1u,uv,lod,gain);
+        let recover = 1.-smoothstep(.00082,.00122,width);
+        if recover>0. {
+            let fine = study_linear(study_granite_texel(q,width,finish));
+            landmark = continuum_mix(landmark,fine,recover);
+        }
+        if exposure==1. { return landmark; }
+    }
+    let micro = bitcast<f32>(state.pitch0_bits);
+    let lod = log2(max(1.,width/micro));
+    // The surviving 26.1 mm bank has absolute colours, r^4 and RAW slope
+    // moments of the original crystal fabric. It carries no broad weathering
+    // mask. The seed changes its mineral phase on each fitted boulder.
+    var intact = continuum_sample_meso_tri(0u,host_q/(256.*micro),lod,gain,state.seed,0u,finish!=1u);
+    // Aji's 12.8 mm point courses resolve after mineral contacts disappear.
+    let end = select(.00122,.0038,finish==1u);
+    let recover = 1.-smoothstep(.65*end,end,width);
+    if recover>0. {
+        intact = continuum_mix(intact,study_linear(granite_intact_texel(host_q,width,finish)),recover);
+    }
+    return continuum_mix(intact,landmark,exposure);
+}
+
 fn continuum_granite_surface(p: vec3f, ng: vec3f, gravity: vec3f, fp: MaterialFootprint,
                                state: ContinuumState, exposure: vec2f) -> GraniteSurface {
     let seed = state.seed;
     let mafic = bitcast<f32>(state.p0);
     let aged = f32(bitcast<f32>(state.p1)>1.5);
-    let face = continuum_granite_macro(p,ng,gravity,fp.width_m,seed,mafic,
+    let mark = unpack4x8unorm(continuum_hash(seed ^ 0x465a07u));
+    let offset = select(.32*(mark.xyz-.5),vec3f(0),seed==1u);
+    let local_p = p-offset;
+    let host_p = p+2.9*(mark.zxy-.5);
+    // The shallow specimen intersects the weathered joint through its flank.
+    // Its runoff starts on that joint and follows projected world gravity.
+    let quarry_p = p-vec3f(0,.095*aged,0);
+    let face = continuum_granite_macro(quarry_p,ng,gravity,fp.width_m,seed,mafic,
         mix(exposure.x,.96,aged),mix(exposure.y,1.,aged));
     let basis = continuum_surface_frame(ng);
     let weights = granite_chart_weights(ng);
@@ -194,12 +236,12 @@ fn continuum_granite_surface(p: vec3f, ng: vec3f, gravity: vec3f, fp: MaterialFo
         let dx = (b*fp.dx_m).xy;
         let dy = (b*fp.dy_m).xy;
         let width = continuum_major_axis(dot(dx,dx),dot(dx,dy),dot(dy,dy));
-        // The original weathered face survives on exposed margins. Between
-        // joints a dressed bench has much less zoning. This support is in
-        // rock metres: walking up to a quiet slab still finds a quiet slab.
-        let exposed = 1.-smoothstep(.13,.48,abs(face.d_seam_m));
-        let contrast = mix(.09,1.,exposed);
-        let observation = study_chart((b*p).xy,0.,width,state,true,contrast);
+        let local = b*local_p;
+        // A smooth irregular boundary follows one oblique exposed bench.
+        // Its maximum radius is 376 mm; even its fringe fits the bake.
+        let edge = .014*sin(19.*local.x+9.*local.y)+.007*sin(31.*local.y-13.*local.x);
+        let presence = 1.-smoothstep(.272,.355,length(local_p)+edge);
+        let observation = granite_exposure_chart(local.xy,(b*host_p).xy,width,state,presence);
         let j = mat2x2f((b*basis[0]).xy,(b*basis[1]).xy);
         let chart = continuum_pullback(observation,j);
         t.pigment_phase += weights[axis]*chart.pigment_phase;
@@ -214,7 +256,11 @@ fn continuum_granite_surface(p: vec3f, ng: vec3f, gravity: vec3f, fp: MaterialFo
     // A bare close-up keeps the signed crystal tilt and the source r^4.
     let reference = vec3f(.55)*vec3f(.53,.465,.389)+(.45-.13)*vec3f(.250,.268,.276)+.13*vec3f(.073,.064,.055);
     let tint = mix(vec3f(1),face.albedo_mean/reference,macro_weight);
-    let color = saturate((vec3f(.25)+t.pigment_phase.rgb)*tint);
+    // Older quartz/feldspar faces carry a bulk iron patina. Oxides deepen
+    // on the chipped bank, with a broad shadow of mineral runoff downslope.
+    let drainage = saturate(.20+.84*face.wear_mask+3.8*max(0.,.69-face.r_base));
+    let damp_iron = mix(vec3f(1),vec3f(.83,.59,.41),aged*drainage);
+    let color = saturate((vec3f(.25)+t.pigment_phase.rgb)*tint*damp_iron);
     let base = normalize(mix(ng,face.macro_normal_ws,macro_weight));
     let normal = basis*continuum_rnm(transpose(basis)*base,moments.normal_ts);
     let rough = clamp(moments.r_eff+macro_weight*(face.r_base-.69),.14,1.);

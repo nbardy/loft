@@ -19,6 +19,6 @@ pub fn continuum_bark_growth(furrow_depth: f, moss_amount: f, wound_density: f) 
 # context Populate bark rind and exposed bast donors. Consumers bind ContinuumBank and ContinuumStatus and supply continuum_load in their shader.
 pub schedule continuum_bark(inputs) {
   continuum_bank_tables(ContinuumBank,ContinuumStatus,inputs)
-  continuum_study_donors(inputs,"../textures/bark_wood_study.wgsl","bark_observation.wgsl","study_bark_texel")
+  continuum_study_donors(inputs,"../textures/bark_wood_study.wgsl","bark_observation.wgsl","study_bark_texel","study_bark_texel",1)
   continuum_reduce_and_publish(ContinuumBank,ContinuumStatus,inputs)
 }

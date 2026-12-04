@@ -26,12 +26,12 @@ fn continuum_load(i: u32) -> ContinuumRow { return ContinuumBank[i]; }
     // across the original central granite ledge would replicate its lip
     // as short diagonal scars on every intact slab.
     let pos = (uv-.5)*(256.*pitch)+select(vec2f(0),study_fine_origin(),bank==0u);
-    // Deposit the measured colour, signed chart slopes, r⁴ and raw slope
-    // products. The fine bank holds only what interpolation of the larger
-    // study chart misses, so the low-frequency slope is counted once.
+    // A bark inset stores the signed error of the broad reconstruction.
+    // Unbroken granite stores absolute mineral observations instead: its
+    // only broad landmark has finite support and is never tiled.
     let s = {{SAMPLE}}(pos,pitch,u32(bitcast<f32>(state.p1)));
     var t = study_linear(s);
-    if bank == 0u {
+    if bank == 0u && u32({{SUBTRACT_BROAD}})!=0u {
         let broad_uv = .5+pos/(256.*bitcast<f32>(state.pitch1_bits));
         let broad = continuum_sample_mip(1u,broad_uv,0u,gain);
         t.pigment_phase -= vec4f(broad.pigment_phase.rgb,0);
