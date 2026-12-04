@@ -114,7 +114,7 @@ def contact_sound(event, radii, rng):
     # A tiny leading asperity and later splinters load the same modes at distinct times.
     taps = np.zeros(round(.10*FS))
     taps[:k] = force/force.sum()
-    taps[2:12] += .14*signal.windows.hann(10)/4.5
+    taps[2:16] += .32*signal.windows.hann(14)/6.5
     for dt, amp in zip(rng.uniform(.008,.074,9), rng.uniform(.012,.063,9)):
         taps[int(dt*FS)] += amp*np.exp(-dt/.035)
     taps *= event.impulse/taps.sum()
@@ -135,7 +135,7 @@ def voice(rng):
     wander = band(rng.normal(size=len(t)), 6, 31, rate)
     f0 = interpolate.PchipInterpolator(knots, [78,78,80,86,110,124,105,83,116,111,91,85,76,76,76])(t)
     f0 += 4.6*np.tanh(wander/rms(wander))*pressure
-    noise = band(rng.normal(size=len(t)), 360, 6700, rate)
+    noise = band(rng.normal(size=len(t)), 260, 3100, rate)
     # Four bidirectional sections and a thoracic side branch. Each buffer stores one travel time.
     lengths = [.083,.105,.086,.074,.52]
     delays = np.rint(np.array(lengths)*rate/AIR).astype(int).tolist()
@@ -159,8 +159,8 @@ def voice(rng):
         s += h*w
         if prev <= 0 < x and p > .3:
             closures.append(i)
-        aperture = max(0., .22 + x) * max(.09, .72 + .53*s)
-        flow = np.sqrt(p)*(aperture + (.055+.24*aperture)*hiss)
+        aperture = max(0., x+.08) * max(.05, .65+.78*s)
+        flow = math.sqrt(p)*(aperture + (.08+.46*aperture)*hiss)
         a,b,c,d,e = (line[k] for line,k in zip(fwd,pos))
         u,vb,wc,zd,es = (line[k] for line,k in zip(back,pos))
         # Pressure continuity and conserved volume flow at the three-way pharynx junction.
@@ -183,7 +183,10 @@ def voice(rng):
     finite(rad, "airway pressure")
     pulse_hz = rate/np.diff(closures)
     # Differentiated mouth pressure gives bite. Retain chest radiation underneath the lip edge.
-    mouth_sound = band(rad, 45, 6100, rate) + 16*band(np.diff(rad, prepend=0), 140, 4400, rate)
+    lip_velocity = np.diff(rad, prepend=0)*rate/1000
+    mouth_sound = band(rad, 45, 3200, rate) + 1.35*band(lip_velocity, 240, 1550, rate)
+    # Wall losses steepen above the main mouth modes; suppress ultrasonic jet differentiation.
+    mouth_sound = signal.sosfilt(signal.butter(3, 2850, fs=rate, output="sos"), mouth_sound)
     mouth_sound = signal.resample_poly(mouth_sound,1,2)
     gate = smooth((t[::2]-3.40)/.18)*smooth((5.56-t[::2])/.12)
     y = mouth_sound * gate
