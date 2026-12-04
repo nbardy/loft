@@ -56,21 +56,37 @@ PROBE = {
 
 def capture(work, shots):
     work.mkdir(parents=True, exist_ok=True)
-    metadata = {
-        "adapter": "Apple M4 / Metal" if sys.platform == "darwin" else sys.platform,
+    manifest = work / "capture.json"
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=HERE, text=True).strip()
+    metadata = json.loads(manifest.read_text()) if manifest.is_file() else {
+        "adapter": subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip()
+                   + " / Metal" if sys.platform == "darwin" else sys.platform,
+        "source_commit": revision,
+        "frames": {},
+        "batches": [],
+    }
+    if metadata["source_commit"] != revision:
+        raise ValueError("Capture directory belongs to a different revision; use a new one")
+    frames = metadata["frames"]
+    todo = {name: shot for name, shot in shots.items() if name not in frames or not (work / (name + ".png")).is_file()}
+    if not todo:
+        return
+    batch = len(metadata["batches"])
+    metadata["batches"].append({
         "allocation_pct": int(os.environ["AGENT_BUILD_GPU_PCT"]),
         "contention": subprocess.check_output(["agent-build", "--status"], text=True),
-        "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=HERE, text=True).strip(),
-        "frames": {},
-    }
+    })
     with server(SCENE, work) as post:
-        for name, (size, overrides) in shots.items():
+        for name, (size, overrides) in todo.items():
             print(name, flush=True)
             # Graphics and audit requests assign every live parameter; Loft
             # carries these values over when a later request omits a key.
             live = dict(view=0, rig=0, channel=0, carve=1, audit_hdr=0, samples=1, seed=SEED) | overrides
-            metadata["frames"][name] = render(post, name, size, live)
-    (work / "capture.json").write_text(json.dumps(metadata, indent=2) + "\n")
+            frames[name] = render(post, name, size, live) | {"batch": batch}
+            # Keep completed captures if the scheduler ends a shared batch.
+            checkpoint = manifest.with_suffix(".tmp")
+            checkpoint.write_text(json.dumps(metadata, indent=2) + "\n")
+            checkpoint.replace(manifest)
 
 
 def compose(work, photo):
