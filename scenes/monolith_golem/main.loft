@@ -16,9 +16,9 @@ param obsidian_variant: f = 0.0 in 0.0..4.0
 param samples_per_pixel: f = 16.0 in 4.0..32.0
 fn glass_variant() -> f = obsidian_variant
 fn glass_samples() -> f = samples_per_pixel
-# Offline full-coordinate stripes keep long HDR draws within a shared Metal time slice.
-param transport_band: f = 0 in 0..8
-fn capture_band() -> f = transport_band
+# Offline full-coordinate tiles keep long HDR draws within a shared Metal time slice.
+param transport_tile: f = 0 in 0..32
+fn capture_tile() -> f = transport_tile
 
 # Distance travelled by magma from the two sockets through the cooling cracks.
 pub param lava_progress: f = 0.0 in 0.0..1.0
@@ -378,7 +378,7 @@ pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observa
       filter: "../../stdlib/textures/micro_filter.wgsl",atoms: "../../stdlib/textures/micro_atoms.wgsl",
       study: study_src,observation_type: "../../stdlib/textures/study_observation.wgsl",observation: observation_src,
       wrapped: wrapped_src,inputs: recipe_inputs,controls: obsidian_controls,bsdf: "bsdf.wgsl",
-      preset: preset,variant: glass_variant,samples: glass_samples,band: capture_band,
+      preset: preset,variant: glass_variant,samples: glass_samples,tile_index: capture_tile,
       aov_mode: if aov != beauty { 1 } else { 0 })
   }
   pass stone_film reads [FrameUniform,TransportHdr,Vis64] writes [Swapchain] {

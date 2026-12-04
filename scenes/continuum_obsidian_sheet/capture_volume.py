@@ -15,25 +15,33 @@ HERO = ROOT / "scenes/monolith_golem"
 STUDIO = Path(__file__).resolve().parent
 
 
-def capture_bands(post, out, name, size, live):
+def capture_tiles(post, out, name, size, live):
     width,height = map(int,size.split("x"))
     whole = Image.new("RGB",(width,height))
     pieces = []
-    previous = None
-    for i in range(8):
-        lo,hi = i*height//8,(i+1)*height//8
-        key = f"{name}_band_{i+1}"
-        pieces.append(render(post,key,size,dict(live,transport_band=i+1)))
-        with Image.open(out / (key+".png")) as im:
-            tile = im.convert("RGB")
-        if previous is not None:
-            box = (0,lo-6,width,lo+6)
-            if ImageChops.difference(previous.crop(box),tile.crop(box)).getbbox():
-                raise ValueError(f"Full-coordinate band overlap differs at row {lo}")
-        whole.paste(tile.crop((0,lo,width,hi)),(0,lo))
-        previous = tile
+    overlaps = 0
+    for row in range(8):
+        y0,y1 = row*height//8,(row+1)*height//8
+        for col in range(4):
+            x0,x1 = col*width//4,(col+1)*width//4
+            idx = 4*row+col+1
+            key = f"{name}_tile_{idx:02}"
+            record = render(post,key,size,dict(live,transport_tile=idx))
+            pieces.append(record)
+            with Image.open(out / (key+".png")) as im:
+                tile = im.convert("RGB")
+            shared = []
+            if row:
+                shared.append((x0,y0-6,x1,y0))
+            if col:
+                shared.append((x0-6,y0,x0,y1))
+            for box in shared:
+                if ImageChops.difference(whole.crop(box),tile.crop(box)).getbbox():
+                    raise ValueError(f"Full-coordinate overlap differs in {box}")
+                overlaps += (box[2]-box[0])*(box[3]-box[1])
+            whole.paste(tile.crop((x0,y0,x1,y1)),(x0,y0))
     whole.save(out / (name+".png"))
-    return {"size":size,"live":live,"bands":pieces,"identical_overlap_rows":84}
+    return {"size":size,"live":live,"tiles":pieces,"identical_overlap_pixels":overlaps}
 
 
 def capture(out, group):
@@ -73,12 +81,12 @@ def capture(out, group):
             # cover the same area as four samples on the delivery camera.
             shot_size = "1440x900" if name=="depth_2x" else size
             print(f"Rendering {name} at {shot_size}", flush=True)
-            banded = name=="hero" and not preview
+            tiled = name=="hero" and not preview
             def exposure(label, controls):
-                if banded:
-                    return capture_bands(post,out,label,shot_size,controls)
+                if tiled:
+                    return capture_tiles(post,out,label,shot_size,controls)
                 if hero:
-                    controls = dict(controls,transport_band=0)
+                    controls = dict(controls,transport_tile=0)
                 return render(post,label,shot_size,controls)
             record = exposure(name, knobs)
             if not preview:

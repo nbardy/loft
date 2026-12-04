@@ -35,3 +35,7 @@ The two historical beauty columns reuse original lossless sources and their HDR 
 **Hypothesis.** Split only the costly transport draw into eight full-coordinate horizontal bands. Compute 20 extra rows on both sides, exceeding the film's ten-pixel bloom radius. Preserve pixel coordinates, sample hashes, eye, time, exposure and cone widths. Predict byte-identical central overlap rows for all seven seams and a native 1,400² frame at 32 SPP. Run the same stripe sequence for its linear HDR audit. The geometry-only hero depth pass remains a full-frame draw.
 
 **Alternatives considered.** Dropping resolution would change the native 2.5× comparison and the projected material footprint. Dropping samples would change noise and optical contrast. Ignoring the timing errors would discard the renderer's validation signal.
+
+**Observed at 06:54 UTC.** The upper five bands rendered and passed their overlap comparisons. Bands three and five needed timestamp retries, and band six exhausted all three attempts. The density of paths through the hands and dais makes a horizontal strip too expensive on this adapter under load.
+
+**Refinement.** Divide each band into four columns, preserving the same 20-pixel film halo on each edge. This reduces the interior pixel work per submitted draw fourfold. Check horizontal and vertical seam overlaps on both beauty and audit images. Retain the successful band PNGs as independent full-width witnesses.
