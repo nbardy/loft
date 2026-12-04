@@ -142,7 +142,13 @@ fn sheet_path(first: SheetHit,first_surface: StudioSurface,view: vec3f,pitch: f3
     var radiance = vec3f(0);
     var secondary = false;
     for (var vertex=0u;vertex<3u;vertex++) {
-        let light_xi = strata(i,count,hash_u(0x537e9a17u*(vertex+1u)));
+        var light_xi = strata(i,count,hash_u(0x537e9a17u*(vertex+1u)));
+        // Keep card counts fixed across the image. Scramble aperture points
+        // within the card so its penumbra integrates instead of stamping
+        // one translated silhouette for every direction in the sequence.
+        let shift = key+0x6a09e667u*vertex;
+        light_xi.y = fract(light_xi.y+.31*rnd(shift+51u));
+        light_xi.z = fract(light_xi.z+.31*rnd(shift+73u));
         radiance += throughput*sheet_direct(h,s,wo,light_xi,shape,rake);
         let xi = strata(i,count,hash_u(key+0x97532acbu*vertex));
         let b = studio_sample_bsdf(h.ng,s.normal,s.color,s.roughness,vec3f(s.f0),wo,xi);
@@ -205,9 +211,9 @@ fn sheet_path(first: SheetHit,first_surface: StudioSurface,view: vec3f,pitch: f3
     else if channel==3u { color=data_channel(vec3f(s.roughness)); }
     else {
         let count=max(1u,mode.w);
-        // Cranley shifts are shared across neighbouring pixels. Relative
-        // differences between minerals stay legible at modest sample counts.
-        let key=hash_u(179u);
+        // Both halves of an old/wrapped pair reuse this pixel's exact paths.
+        // Independent shifts remove coherent copies of the reflected block.
+        let key=hash_u(u32(px.x)+u32(size.x)*u32(px.y));
         for (var i=0u;i<count;i++) {
             let path=sheet_path(h,s,v,pitch,shape,mode.y>0u,window.w,channel==4u,i,count,key);
             color+=path.radiance;
