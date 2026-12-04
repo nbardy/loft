@@ -30,4 +30,27 @@ The warmed server compiled the scene, but the first clay request stopped on an a
 
 ### Observed result
 
-Pending rendered clay.
+All 16 clay views rendered. The head trace bound fell from 85.75 to 4.34 and the sculpt is readable from all angles, but every view kept the bind pose. The only screen motion in the sheet came from the editorial crop. The warmed server loads a picture-only runner, which omits the scheduled laws.
+
+## 2026-12-04 05:06 UTC · Route capture through the motion sampler
+
+### Direction and prediction
+
+- Test the warmed `loft clip` path on frames 136–138. It samples the scheduled laws before drawing. Expect bent elbows and a visible left fist at the sternum, with the three frames visibly different.
+- Keep the score authored in Loft. Duplicating the score in Python to stage poses or hiding motion behind camera zoom would invalidate the study. If the snapshot path repeats expensive host setup, evaluate a scene-authored capture path once per loaded bundle.
+
+### Observed result
+
+Native clip moved the character across all three frames. The first wrist reached inward, but the fist and cocked opposite hand crowded the eye line. The probe spent 19.93 s in CPU snapshot builds for three frames. Its 49.20 ms sampled GPU p95 included shared contention and does not describe the 6.6 s/frame export path.
+
+## 2026-12-04 05:08 UTC · Pose once per frame, then trace tight projected proxies
+
+### Direction and prediction
+
+- Dispatch the same Loft score once per stone into an authored table. Use the original support planes and analytic skull, with a projected bounding quad per part in the camera and shadow passes. Camera depth resolves overlaps, and the shadow pass sees the same poses. This should keep the server hot across all 192 frames.
+- Lower the strike targets and the cocked wrists. The landed fist should read below the chin, while the other fist sits outside the face silhouette.
+- Retain the stock Vis64, HDR, depth and shadow targets. The fixed bounds isolate playback from the snapshot compiler, and analytic tracing retains small geometric details that a low-resolution baked mesh would lose. Aim for request p95 below 0.20 s and GPU p95 below 50 ms at 768×512 under shared load.
+
+### Observed result
+
+Pending the first posed proxy sheet.
