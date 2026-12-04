@@ -152,13 +152,14 @@ def voice(rng):
     )
     knots = [3.36, 3.60, 3.72, 3.87, 4.03, 4.16, 4.36, 4.51, 4.65, 4.82, 5.02, 5.17, 5.32, 5.48, 5.56]
     pressure = interpolate.PchipInterpolator(
-        knots, [0, 0.02, 0.19, 0.53, 0.93, 0.81, 0.98, 0.38, 0.94, 0.85, 0.63, 0.34, 0.23, 0.01, 0]
+        knots, [0, 0.01, 0.15, 0.95, 0.62, 0.88, 0.98, 0.38, 0.94, 0.85, 0.63, 0.34, 0.23, 0.01, 0]
     )(t)
     wander = band(rng.normal(size=len(t)), 6, 31, rate)
     f0 = interpolate.PchipInterpolator(
-        knots, [78, 78, 80, 86, 110, 124, 105, 83, 116, 111, 91, 85, 76, 76, 76]
+        knots, [78, 78, 112, 127, 90, 83, 105, 83, 116, 111, 91, 85, 76, 76, 76]
     )(t)
-    f0 += 4.6 * np.tanh(wander / rms(wander)) * pressure
+    attack = smooth((t - 3.67) / 0.13) * (1 - smooth((t - 4.16) / 0.17))
+    f0 += (4.6 + 9 * attack) * np.tanh(wander / rms(wander)) * pressure
     noise = band(rng.normal(size=len(t)), 260, 3100, rate)
     # Four bidirectional sections and a thoracic side branch. Each buffer stores one travel time.
     lengths = [0.083, 0.105, 0.086, 0.074, 0.52]
@@ -172,7 +173,7 @@ def voice(rng):
     fold = np.zeros(len(t))
     peak_state = 0.0
     closures = []
-    for i, (p, j, hz, hiss) in enumerate(zip(pressure, jaw, f0, noise)):
+    for i, (p, j, hz, hiss, catch) in enumerate(zip(pressure, jaw, f0, noise, attack)):
         p, j, hiss = float(p), float(j), float(hiss)
         h = float(2 * np.pi * hz / rate)
         # Lung work offsets tissue losses; stiff closure and the second fold interrupt the flow.
@@ -189,8 +190,10 @@ def voice(rng):
         s += h * w
         if prev <= 0 < x and p > 0.3:
             closures.append(i)
-        aperture = max(0.0, x + 0.08) * max(0.05, 0.65 + 0.78 * s)
-        flow = math.sqrt(p) * (aperture + (0.08 + 0.46 * aperture) * hiss)
+        # Partial closure excites a turbulent jet at onset; an open passage carries more voiced flow.
+        aperture = max(0.0, x + 0.08) * max(0.05, 0.65 + (0.78 + 0.66 * catch) * s)
+        jet = 0.08 + 0.46 * aperture + 0.65 * catch / (1 + 4 * (x + 0.06) ** 2)
+        flow = math.sqrt(p) * (aperture + jet * hiss)
         a, b, c, d, e = (line[k] for line, k in zip(fwd, pos))
         u, vb, wc, zd, es = (line[k] for line, k in zip(back, pos))
         # Pressure continuity and conserved volume flow at the three-way pharynx junction.
@@ -359,12 +362,18 @@ def render():
         ]
     )
     emit(MOUTH, 0, breath * env)
-    friction = band(rng.normal(size=N), 170, 2800)
-    emit(
-        tuple(events[0]["emitter_world_m"]),
-        0,
-        friction * 0.17 * smooth((t - 2.40) / 0.19) * smooth((3.21 - t) / 0.28),
-    )
+    # A pivot releases load at individual ridges along a 12 cm sliding patch. Every
+    # encounter excites the same hooked stone with a different contact projection.
+    travel_t = np.arange(round(0.78 * FS)) / FS
+    travel_m = 0.12 * smooth(travel_t / 0.78)
+    ridge_m = np.cumsum(rng.uniform(0.004, 0.018, 18))
+    for distance in ridge_m[ridge_m < 0.12]:
+        strike = int(np.searchsorted(travel_m, distance))
+        event = Contact(
+            0, 24, 8.0 + 5.0 * np.sin(np.pi * distance / 0.12), 2.4, (0.25 + distance / 0.3, 0.46)
+        )
+        slip, _ = contact_sound(event, rows[24][1], rng)
+        emit(tuple(events[0]["emitter_world_m"]), round(2.40 * FS) + strike, slip)
     dry, wet = np.zeros((N, 2)), np.zeros((N, 2))
     paths = []
     for at, stem in stems.items():
