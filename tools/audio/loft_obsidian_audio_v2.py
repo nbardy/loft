@@ -308,7 +308,7 @@ def add_at(track, start, x):
         track[start : start + count] += x[:count]
 
 
-def render():
+def render(contact_source=contact_sound, mouth_source=voice, inhale_source=None):
     rng = np.random.default_rng(SEED)
     rows = radiators()
     stems = {}
@@ -333,7 +333,7 @@ def render():
                 0.045,
                 -center[0] * np.sin(-0.74) + center[2] * np.cos(-0.74) - 0.10,
             )
-        y, modes = contact_sound(ev, radii, rng)
+        y, modes = contact_source(ev, radii, rng)
         start = ev.frame * FS // FPS
         emit(at, start, y)
         events.append(
@@ -348,7 +348,7 @@ def render():
             }
         )
 
-    y, fold_qa = voice(rng)
+    y, fold_qa = mouth_source(rng)
     emit(MOUTH, round(3.36 * FS), y)
     # Inhale through the narrow jaw, pivot grit under load, and residual breathing at the open stance.
     t = np.arange(N) / FS
@@ -362,6 +362,8 @@ def render():
         ]
     )
     emit(MOUTH, 0, breath * env)
+    if inhale_source is not None:
+        emit(MOUTH, 0, inhale_source(t, rng))
     # A pivot releases load at individual ridges along a 12 cm sliding patch. Every
     # encounter excites the same hooked stone with a different contact projection.
     travel_t = np.arange(round(0.78 * FS)) / FS
@@ -372,7 +374,7 @@ def render():
         event = Contact(
             0, 24, 8.0 + 5.0 * np.sin(np.pi * distance / 0.12), 2.4, (0.25 + distance / 0.3, 0.46)
         )
-        slip, _ = contact_sound(event, rows[24][1], rng)
+        slip, _ = contact_source(event, rows[24][1], rng)
         emit(tuple(events[0]["emitter_world_m"]), round(2.40 * FS) + strike, slip)
     dry, wet = np.zeros((N, 2)), np.zeros((N, 2))
     paths = []
@@ -666,8 +668,13 @@ def main():
     args = p.parse_args()
     args.out.mkdir(exist_ok=True, parents=True)
     master, dry, ir, qa = render()
+    plot(args.out / "audio_spectrogram_v2.webp", master, ir)
+    score(args.out, args.picture, master, dry, ir, qa, "v2", "obsidian_roar_preview_muxed.mp4", mux)
+
+
+def score(out, picture, master, dry, ir, qa, revision, movie_name, encode):
     active = slice(round(3.77 * FS), round(5.4 * FS))
-    paths = [args.out / name for name in ("roar_master_v2.wav", "roar_dry_v2.wav", "obsidian_ir_v2.wav")]
+    paths = [out / f"{name}_{revision}.wav" for name in ("roar_master", "roar_dry", "obsidian_ir")]
     qa["files"] = {}
     for path, x in zip(paths, (master, dry, ir)):
         finite(x, path.name)
@@ -709,9 +716,8 @@ def main():
         start = ev["sample"]
         envelope = np.max(abs(master[start : start + round(0.10 * FS)]), axis=1)
         ev["master_first_100ms_peak_delay_ms"] = float(np.argmax(envelope) * 1000 / FS)
-    plot(args.out / "audio_spectrogram_v2.webp", master, ir)
-    preview = args.out / "obsidian_roar_preview_muxed.mp4"
-    qa["mux"] = mux(args.picture, paths[0], preview)
+    preview = out / movie_name
+    qa["mux"] = encode(picture, paths[0], preview)
     # AAC may expose a final padded packet beyond the presentation duration. Compare on movie time.
     decoded = audio_bytes(preview)
     qa["mux"]["decoder_frames_including_padding"] = len(decoded)
@@ -740,7 +746,7 @@ def main():
     qa["objective_pass"] = all(all(v["pass"].values()) for v in qa["files"].values()) and all(
         qa["sync_and_space_pass"].values()
     )
-    (args.out / "audio_qa_v2.json").write_text(json.dumps(qa, indent=2, allow_nan=False) + "\n")
+    (out / f"audio_qa_{revision}.json").write_text(json.dumps(qa, indent=2, allow_nan=False) + "\n")
     print(
         json.dumps(
             {
@@ -761,7 +767,7 @@ def main():
         )
     )
     if not qa["objective_pass"]:
-        raise SystemExit("objective gate failed; see audio_qa_v2.json")
+        raise SystemExit(f"objective gate failed; see audio_qa_{revision}.json")
 
 
 if __name__ == "__main__":
