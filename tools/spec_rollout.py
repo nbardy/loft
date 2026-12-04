@@ -21,7 +21,6 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -119,80 +118,32 @@ def setup_worktree(
             subprocess.run(["cp", "-c", str(src_bin), str(dst_bin)], check=True)
 
 
-DOC_REF_RE = re.compile(
-    r"(?:(?:docs|design_docs|specs|stdlib|\.agents/skills)/[A-Za-z0-9_./-]+\.(?:md|loft|wgsl)|AGENT_CARD\.md|AGENTS\.md)"
-)
-
-
-def parse_transcript_telemetry(transcript_jsonl: Path) -> dict:
-    """Extract normalized tool, token, command, and doc-usage telemetry from Codex JSONL."""
-    turns = 0
-    tool_calls = 0
-    shell_cmds = 0
-    loft_checks = 0
-    render_calls = 0
-    token_usage: dict[str, int] = {}
-    docs_referenced: set[str] = set()
-    stdlib_referenced: set[str] = set()
-    parse_errors = 0
-
+def find_codex_session(transcript_jsonl: Path) -> tuple[str | None, str | None]:
+    """Read Codex's session/thread ID from the first JSONL header and locate its native session file."""
     if not transcript_jsonl.is_file():
-        return {"parse_errors": 1}
-
-    for line in transcript_jsonl.read_text(errors="replace").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            ev = json.loads(line)
-        except json.JSONDecodeError:
-            parse_errors += 1
-            continue
-        ev_type = str(ev.get("type", ""))
-        if ev_type == "turn.completed":
-            turns += 1
-            usage = ev.get("usage")
-            if isinstance(usage, dict):
-                for k, v in usage.items():
-                    if isinstance(v, int):
-                        token_usage[k] = token_usage.get(k, 0) + v
-        item = ev.get("item")
-        if isinstance(item, dict) and ev_type in ("item.started", "item.completed"):
-            itype = str(item.get("type", ""))
-            if ev_type == "item.started" and itype in ("command_execution", "mcp_tool_call", "web_search", "file_change"):
-                tool_calls += 1
-            if ev_type == "item.started" and itype == "command_execution":
-                shell_cmds += 1
-                cmd_str = str(item.get("command", ""))
-                if "loft check" in cmd_str:
-                    loft_checks += 1
-                if "loft-tools" in cmd_str or "/render" in cmd_str or "capture.py" in cmd_str:
-                    render_calls += 1
-                for m in DOC_REF_RE.findall(cmd_str):
-                    if m.startswith("stdlib/"):
-                        stdlib_referenced.add(m)
-                    else:
-                        docs_referenced.add(m)
-            for field in ("text", "path"):
-                val = item.get(field)
-                if isinstance(val, str):
-                    for m in DOC_REF_RE.findall(val):
-                        if m.startswith("stdlib/"):
-                            stdlib_referenced.add(m)
-                        else:
-                            docs_referenced.add(m)
-
-    return {
-        "turns": turns,
-        "tool_calls": tool_calls,
-        "shell_commands": shell_cmds,
-        "loft_check_commands": loft_checks,
-        "render_commands": render_calls,
-        "token_usage": token_usage,
-        "docs_and_skills_accessed": sorted(docs_referenced),
-        "stdlib_files_accessed": sorted(stdlib_referenced),
-        "jsonl_parse_errors": parse_errors,
-    }
+        return None, None
+    session_id = None
+    with transcript_jsonl.open("r", errors="replace") as f:
+        for _ in range(10):
+            line = f.readline()
+            if not line:
+                break
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            sid = ev.get("thread_id") or ev.get("session_id")
+            if isinstance(sid, str) and sid:
+                session_id = sid
+                break
+    if not session_id:
+        return None, None
+    sessions_dir = Path.home() / ".codex" / "sessions"
+    if sessions_dir.is_dir():
+        matches = list(sessions_dir.rglob(f"*{session_id}*.jsonl"))
+        if matches:
+            return session_id, str(matches[0])
+    return session_id, None
 
 
 def sha256_file(path: Path) -> str:
@@ -298,7 +249,7 @@ def run_one_study(
                 "suffix": art.suffix.lower(),
             })
 
-    telemetry = parse_transcript_telemetry(transcript_jsonl)
+    codex_session_id, codex_session_file = find_codex_session(transcript_jsonl)
     trace_metadata = {
         "schema_version": "loft.rollout.trace.v1",
         "spec_id": spec["spec_id"],
@@ -313,8 +264,14 @@ def run_one_study(
         "started_utc": started_dt.isoformat(),
         "finished_utc": finished_dt.isoformat(),
         "duration_s": duration_s,
-        "onboarding_docs_assigned": spec.get("onboarding_docs", []),
-        "base_files_assigned": study.get("base_files", []),
+        "codex": {
+            "session_id": codex_session_id,
+            "native_session_file": codex_session_file,
+            "transcript_jsonl": "transcript.jsonl",
+            "prompt": "prompt.md",
+            "last_message": "last_message.md",
+            "stderr_log": "stderr.log",
+        },
         "git": {
             "worktree": str(wt_path),
             "branch": branch_name,
@@ -323,23 +280,10 @@ def run_one_study(
             "commit_count": len(commits),
             "files_changed": files_changed,
             "crates_loc_clean": crates_diff == "",
-            "diff_stat": diff_stat,
             "commits_file": "git_commits.json",
         },
-        "notes": {
-            "present": notes_present,
-            "word_count": notes_words,
-            "path": "NOTES.md" if notes_present else None,
-        },
-        "telemetry": telemetry,
-        "artifacts": artifacts,
-        "files": {
-            "prompt": "prompt.md",
-            "transcript_jsonl": "transcript.jsonl",
-            "stderr_log": "stderr.log",
-            "last_message": "last_message.md",
-            "commits": "git_commits.json",
-        },
+        "notes_md": "NOTES.md" if notes_present else None,
+        "renders": artifacts,
         "human_eval": {
             "score": None,
             "pairwise_rank": None,
