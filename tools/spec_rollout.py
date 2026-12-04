@@ -118,13 +118,13 @@ def setup_worktree(
             subprocess.run(["cp", "-c", str(src_bin), str(dst_bin)], check=True)
 
 
-def find_codex_session(transcript_jsonl: Path) -> tuple[str | None, str | None]:
-    """Read Codex's session/thread ID from the first JSONL header and locate its native session file."""
+def find_session_info(backend: str, transcript_jsonl: Path) -> tuple[str | None, str | None]:
+    """Read session/thread ID from the JSONL stream and locate its native CLI session file if present."""
     if not transcript_jsonl.is_file():
         return None, None
     session_id = None
     with transcript_jsonl.open("r", errors="replace") as f:
-        for _ in range(10):
+        for _ in range(25):
             line = f.readline()
             if not line:
                 break
@@ -138,7 +138,7 @@ def find_codex_session(transcript_jsonl: Path) -> tuple[str | None, str | None]:
                 break
     if not session_id:
         return None, None
-    sessions_dir = Path.home() / ".codex" / "sessions"
+    sessions_dir = Path.home() / (".codex/sessions" if backend == "codex" else ".claude/projects")
     if sessions_dir.is_dir():
         matches = list(sessions_dir.rglob(f"*{session_id}*.jsonl"))
         if matches:
@@ -160,17 +160,21 @@ def run_one_study(
     owning_repo: Path,
     source_checkout: Path,
     base_rev: str,
+    backend: str,
     model: str,
     reasoning_effort: str,
     run_id: str,
     enable_search: bool,
+    tag_suffix: str = "",
 ) -> dict:
     study_id = study["id"]
-    wt_name = f"rollout-{spec['spec_id']}-{study_id}".replace("_", "-")[:48]
-    branch_name = f"rollout/{spec['spec_id']}/{study_id}"
+    suffix_slug = f"-{tag_suffix}" if tag_suffix else ""
+    base_wt = f"rollout-{spec['spec_id'][:12]}-{study_id[:16]}".replace("_", "-")
+    wt_name = f"{base_wt[: max(12, 48 - len(suffix_slug))]}{suffix_slug}".replace("_", "-")
+    branch_name = f"rollout/{spec['spec_id']}/{study_id}{suffix_slug}"
     wt_path = Path.home() / "git" / "_wt" / wt_name
 
-    archive_dir = Path(spec["rollout_root"]) / spec["spec_id"] / run_id / study_id
+    archive_dir = Path(spec["rollout_root"]) / spec["spec_id"] / run_id / f"{study_id}{suffix_slug}"
     (archive_dir / "renders").mkdir(parents=True, exist_ok=True)
 
     setup_worktree(owning_repo, source_checkout, base_rev, wt_name, branch_name, wt_path)
@@ -183,26 +187,54 @@ def run_one_study(
     stderr_log = archive_dir / "stderr.log"
     last_msg = archive_dir / "last_message.md"
 
-    cmd = ["codex"]
-    if enable_search:
-        cmd.append("--search")
-    cmd += [
-        "exec",
-        "--json",
-        "-m", model,
-        "-c", f'model_reasoning_effort="{reasoning_effort}"',
-        "-C", str(wt_path),
-        "-s", "danger-full-access",
-        "--add-dir", str(archive_dir),
-        "-o", str(last_msg),
-        "-",
-    ]
+    if backend == "claude":
+        cmd = [
+            "claude",
+            "-p",
+            "--model", model,
+            "--effort", reasoning_effort,
+            "--output-format", "stream-json",
+            "--verbose",
+            "--dangerously-skip-permissions",
+            "--add-dir", str(archive_dir),
+            "--add-dir", "/Users/nicholasbardy/git/loft/out",
+        ]
+        run_cwd = wt_path
+    else:
+        cmd = ["codex"]
+        if enable_search:
+            cmd.append("--search")
+        cmd += [
+            "exec",
+            "--json",
+            "-m", model,
+            "-c", f'model_reasoning_effort="{reasoning_effort}"',
+            "-C", str(wt_path),
+            "-s", "danger-full-access",
+            "--add-dir", str(archive_dir),
+            "-o", str(last_msg),
+            "-",
+        ]
+        run_cwd = None
 
     started_dt = datetime.now(timezone.utc)
     with prompt_file.open("r") as stdin_f, transcript_jsonl.open("w") as out_f, stderr_log.open("w") as err_f:
-        proc = subprocess.run(cmd, stdin=stdin_f, stdout=out_f, stderr=err_f, text=True)
+        proc = subprocess.run(cmd, cwd=run_cwd, stdin=stdin_f, stdout=out_f, stderr=err_f, text=True)
     finished_dt = datetime.now(timezone.utc)
     duration_s = round((finished_dt - started_dt).total_seconds(), 2)
+
+    # Extract final result text for claude stream-json into last_message.md
+    if backend == "claude" and transcript_jsonl.is_file() and not last_msg.is_file():
+        final_text = ""
+        for line in transcript_jsonl.read_text(errors="replace").splitlines():
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if ev.get("type") == "result" and isinstance(ev.get("result"), str):
+                final_text = ev["result"]
+        if final_text:
+            last_msg.write_text(final_text + "\n")
 
     # Archive NOTES.md and full commit log from the worktree
     wt_notes = wt_path / "NOTES.md"
@@ -249,24 +281,26 @@ def run_one_study(
                 "suffix": art.suffix.lower(),
             })
 
-    codex_session_id, codex_session_file = find_codex_session(transcript_jsonl)
+    session_id, native_session_file = find_session_info(backend, transcript_jsonl)
     trace_metadata = {
         "schema_version": "loft.rollout.trace.v1",
         "spec_id": spec["spec_id"],
         "run_id": run_id,
-        "study_id": study_id,
+        "study_id": f"{study_id}{suffix_slug}",
         "study_title": study["title"],
         "wave": study["wave"],
         "engine": study["engine"],
+        "backend": backend,
         "model": model,
         "reasoning_effort": reasoning_effort,
         "exit_code": proc.returncode,
         "started_utc": started_dt.isoformat(),
         "finished_utc": finished_dt.isoformat(),
         "duration_s": duration_s,
-        "codex": {
-            "session_id": codex_session_id,
-            "native_session_file": codex_session_file,
+        "agent_trace": {
+            "backend": backend,
+            "session_id": session_id,
+            "native_session_file": native_session_file,
             "transcript_jsonl": "transcript.jsonl",
             "prompt": "prompt.md",
             "last_message": "last_message.md",
@@ -295,10 +329,11 @@ def run_one_study(
     (archive_dir / "trace_metadata.json").write_text(json.dumps(trace_metadata, indent=2) + "\n")
 
     summary = {
-        "study_id": study_id,
+        "study_id": f"{study_id}{suffix_slug}",
         "wave": study["wave"],
         "worktree": str(wt_path),
         "branch": branch_name,
+        "backend": backend,
         "model": model,
         "reasoning_effort": reasoning_effort,
         "exit_code": proc.returncode,
@@ -318,11 +353,13 @@ def main() -> int:
     ap.add_argument("spec_json", type=Path, help="Path to spec manifest JSON (e.g. specs/obsidian_golem_roar.json)")
     ap.add_argument("--wave", type=int, default=1, help="Wave number to launch (default: 1)")
     ap.add_argument("--studies", nargs="*", help="Optional subset of study IDs to run")
-    ap.add_argument("--model", help="Override Codex model (default from spec JSON, e.g. gpt-6.2-sol)")
-    ap.add_argument("--effort", help="Override model_reasoning_effort (default from spec JSON)")
+    ap.add_argument("--backend", choices=("codex", "claude"), default="codex", help="Worker CLI backend (codex or claude)")
+    ap.add_argument("--model", help="Override model (e.g. gpt-6.2-sol, gpt-6.2-astra, opus, fable)")
+    ap.add_argument("--effort", help="Override reasoning effort (default from spec JSON)")
+    ap.add_argument("--tag", default="", help="Optional suffix tag for parallel multi-model comparisons (e.g. opus, fable)")
     ap.add_argument("--max-parallel", type=int, default=3, help="Max concurrent study workers (default: 3)")
     ap.add_argument("--run-id", help="Optional run identifier (default UTC timestamp)")
-    ap.add_argument("--search", action="store_true", help="Enable live web search for workers")
+    ap.add_argument("--search", action="store_true", help="Enable live web search for Codex workers")
     ap.add_argument("--plan", action="store_true", help="Print resolved rollout plan and exit without spawning workers")
     args = ap.parse_args()
 
@@ -330,7 +367,9 @@ def main() -> int:
     source_checkout = repo_root_from(args.spec_json.resolve().parent)
     owning_repo = main_repo_root(source_checkout)
     base_rev = run(["git", "rev-parse", spec.get("base_branch", "HEAD")], cwd=source_checkout).stdout.strip()
-    model = args.model or spec.get("default_model", "gpt-6.2-sol")
+    backend = args.backend
+    default_model = "opus" if backend == "claude" else spec.get("default_model", "gpt-6.2-sol")
+    model = args.model or default_model
     effort = args.effort or spec.get("default_reasoning_effort", "high")
     run_id = args.run_id or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
@@ -346,8 +385,10 @@ def main() -> int:
         "spec_id": spec["spec_id"],
         "run_id": run_id,
         "base_rev": base_rev,
+        "backend": backend,
         "model": model,
         "reasoning_effort": effort,
+        "tag": args.tag,
         "max_parallel": args.max_parallel,
         "archive_root": str(Path(spec["rollout_root"]) / spec["spec_id"] / run_id),
         "studies": [{"id": s["id"], "wave": s["wave"], "engine": s["engine"], "title": s["title"]} for s in selected],
@@ -364,7 +405,7 @@ def main() -> int:
     with ThreadPoolExecutor(max_workers=args.max_parallel) as pool:
         futs = {
             pool.submit(
-                run_one_study, spec, s, owning_repo, source_checkout, base_rev, model, effort, run_id, args.search
+                run_one_study, spec, s, owning_repo, source_checkout, base_rev, backend, model, effort, run_id, args.search, args.tag
             ): s["id"]
             for s in selected
         }
