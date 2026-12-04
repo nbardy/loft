@@ -264,7 +264,10 @@ fn part_offset(seed: u32) -> vec3f {
 fn head_frame() -> mat3x3f {
   let x = normalize(vec3f(1,.067,.085));
   let z = normalize(cross(x,vec3f(0,1,0)));
-  return mat3x3f(x,cross(z,x),z);
+  let pitch = {{SIGNALS}}().z;
+  let up = vec3f(0,cos(pitch),-sin(pitch));
+  let front = vec3f(0,sin(pitch),cos(pitch));
+  return mat3x3f(vec3f(1,0,0),up,front)*mat3x3f(x,cross(z,x),z);
 }
 
 struct RockFrame { center: vec3f, radius: f32, axes: mat3x3f }
@@ -279,7 +282,7 @@ fn rock_frame(id: u32) -> RockFrame {
                    mat3x3f(x,y,z*sign(dot(z,row.planes[2].xyz))));
 }
 fn carving() -> bool {
-  return {{VOLUME_CONTROLS}}().x>.5 && round({{PRESET}}())==6. && {{CONTROLS}}().y==2.;
+  return round({{PRESET}}())==9. || {{VOLUME_CONTROLS}}().x>.5 && round({{PRESET}}())==6. && {{CONTROLS}}().y==2.;
 }
 fn cut_scale(radius: f32) -> f32 { return clamp(.90*radius,.090,.52); }
 fn rock_cut(p: vec3f,id: u32) -> FractureCut {
@@ -298,6 +301,12 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
     let q = p-{{EMBER_CENTER}}(side);
     var emit = 1.9*{{EYE_EMISSION}}(q);
     if round({{PRESET}}())==6. && !carving() { emit = molten_eye(q,fp,{{LAVA_FILL}}(),side); }
+    if round({{PRESET}}())==9. {
+      let signal = {{SIGNALS}}();
+      let pitch = signal.z;
+      let rest = vec3f(q.x,cos(pitch)*q.y-sin(pitch)*q.z,sin(pitch)*q.y+cos(pitch)*q.z);
+      emit = roar_radiance(molten_eye(rest,fp,0.,side),signal.y);
+    }
     return StoneSurface(vec3f(0),n,1.,0.,0.,0.,0.,emit,1.,vec3f(0));
   }
   if hit.id == FLOOR || hit.id == DAIS {
@@ -563,6 +572,16 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
     let tap_width = fp*select(1.,.5,round({{PRESET}}())>=7.);
     let surface = material(first,tap_width,-d,variant,true);
     for (var i=select(tap,batch-1u,batch>0u); i<select(count,batch,batch>0u); i+=4u) {
+      if {{LAVA_AUDIT}}()>3.5 {
+        let lit = any(surface.emission>vec3f(0));
+        color += vec3f(f32(lit && first.id==HEAD),f32(lit && (first.id==LEFT_EYE || first.id==RIGHT_EYE)),0);
+        continue;
+      }
+      if {{LAVA_AUDIT}}()>2.5 {
+        // Linear emitter RGB / 128 preserves the roar headroom in an sRGB PNG.
+        color += surface.emission/128.;
+        continue;
+      }
       let path = integrate(first,surface,-d,tap_width,i,count,key,variant);
       color += select(mix(path.light,studio_backdrop(d),backdrop),path.light,audit);
       hits += path.hits;

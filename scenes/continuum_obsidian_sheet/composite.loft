@@ -1,0 +1,23 @@
+use stdlib::materials::granite_obsidian::{quarry_inputs}
+use stdlib::materials::continuum_granite::{continuum_granite}
+use stdlib::materials::continuum_obsidian::{volume_controls,obsidian_controls}
+param audit_hdr: f = 0 in 0..1
+fn audit() -> f = audit_hdr
+fn unlocked() -> f = 0
+schedule Main {
+  continuum_granite(quarry_inputs)
+  pass specimen_studio reads [FrameUniform,ContinuumBank,ContinuumStatus] writes [Swapchain] {
+    draw("composite_studio.wgsl","screen","photograph",vertices: 3,cull: none,
+      bank: "../continuum_granite_bark_sheet/bank.wgsl",core: "../../stdlib/materials/continuum.wgsl",
+      cut: "../../stdlib/materials/volume_fissures.wgsl",composite: "../../stdlib/materials/granite_obsidian.wgsl",
+      carved_studio: "carved_studio.wgsl",specimen_surface: "quarry_specimen",locked: unlocked,
+      audit: audit,controls: obsidian_controls,inputs: quarry_inputs,volume_controls: volume_controls,
+      study: "../../stdlib/textures/granite_study.wgsl",observation: "../../stdlib/materials/granite_observation.wgsl",
+      material: "../../stdlib/materials/continuum_granite.wgsl",observation_type: "../../stdlib/textures/study_observation.wgsl",
+      lattice_src: "../../stdlib/noise/value3.wgsl",grad: "../../stdlib/noise/grad_deriv.wgsl",
+      spectra: "../../stdlib/noise/ridged_spectra.wgsl",filter: "../../stdlib/textures/micro_filter.wgsl",
+      atoms: "../../stdlib/textures/micro_atoms.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",
+      pbr: "../../stdlib/materials/openpbr.wgsl",surface: "../../stdlib/materials/micro_surface.wgsl",
+      specimens: "specimens.wgsl",softboxes: "softboxes.wgsl")
+  }
+}

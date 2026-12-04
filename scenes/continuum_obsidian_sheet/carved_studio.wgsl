@@ -107,7 +107,7 @@ fn carved_sample(px: vec2f,cam: vec4f,ctl: vec4f,channel: u32) -> vec3f {
         var basis = mat3x3f(vec3f(1,0,0),vec3f(0,1,0),vec3f(0,0,1));
         if !slab && site.seed==seed { basis = block_rotation(); }
         let fp = continuum_fp_from_cone(cone,basis*n,-(basis*dir));
-        let s = carved_obsidian(site.rest,basis*n,fp,ctl,site.seed,site.scale,depth);
+        let s = {{SPECIMEN_SURFACE}}(site.rest,basis*n,basis*vec3f(0,-1,0),fp,ctl,site.seed,site.scale,depth);
         let ns = normalize(transpose(basis)*s.normal);
         let key = normalize(select(vec3f(-.55,.76,.67),vec3f(-.92,.29,.17),cam.z>.5));
         let visible = specimen_visible(p,n,key,seed,slab);

@@ -22,3 +22,12 @@ fn molten_eye(p: vec3f, width: f32, progress: f32, side: u32) -> vec3f {
   let hot = (1210.+(575.+70.*progress)*open)*(.91+.09*rim)+85.*rim;
   return 1.16*molten_radiance(hot);
 }
+
+fn roar_radiance(rest: vec3f, peak: f32) -> vec3f {
+  // The source area brightens at the vocal peak. The red window through
+  // cooling crust changes chromaticity independently of that radiance gain.
+  let spectral = molten_radiance(mix(1550.,900.,peak));
+  let base = molten_radiance(1550.);
+  let transmission = exp(-peak*vec3f(0.,3.9,2.));
+  return rest*(1.+5.*peak)*transmission*(spectral/spectral.r)/(base/base.r);
+}

@@ -16,6 +16,7 @@ param obsidian_variant: f = 0.0 in 0.0..4.0
 param samples_per_pixel: f = 16.0 in 4.0..32.0
 fn glass_variant() -> f = obsidian_variant
 fn glass_samples() -> f = samples_per_pixel
+fn legacy_signals() -> v4 = [lava_progress,0,0,0]
 fn all_paths() -> f = 0
 pub schedule direct_transport(field) {}
 
@@ -25,8 +26,8 @@ pub param lava_progress: f = 0.0 in 0.0..1.0
 fn lava_fill() -> f = lava_progress
 param audit_hdr: f = 0.0 in 0.0..1.0
 pub fn hdr_audit() -> f = audit_hdr
-# Raw transport channels: primary seam, primary eye, reflected lava (2: seams only).
-param audit_lava: f = 0.0 in 0.0..2.0
+# Raw transport channels: primary seam, primary eye, reflected lava (2: seams only, 3: primary emitter RGB / 128, 4: emitting seam and eye coverage).
+param audit_lava: f = 0.0 in 0.0..4.0
 fn lava_audit() -> f = audit_lava
 
 target StoneHdr: rgba16f view
@@ -325,11 +326,12 @@ pub build fn assemble_monolith() {
 
 build { assemble_monolith() }
 
-pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observation_src,recipe_inputs,preset,path_sample = all_paths,resolve_batch = direct_transport) {
+pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observation_src,recipe_inputs,preset,path_sample = all_paths,resolve_batch = direct_transport,
+    head_shape = head_field,eye_shape = ray_eye,eye_center = ember_center,signals = legacy_signals) {
   orbit(at: [0,1.35,0.10]@World, radius: 8.75m, height: 1.16m, period: 8s, fov: 32deg)
   # 256² through 1² mip chain plus nine 256-entry inverse-histogram LUTs.
   pbr_pack_tables(89685)
-  vol_build_live(head_field,-0.76,1.39,0.12,0.66,2.84,1.43,0.14,2.1,1,128)
+  vol_build_live(head_shape,-0.76,1.39,0.12,0.66,2.84,1.43,0.14,2.1,1,128)
   cull_indirect(Basalt,Ember,Dais)
   render_bundle(Vis64) {
     draw_indirect(Basalt)
@@ -369,13 +371,14 @@ pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observa
   }
   pass ray_grid reads [FrameUniform,RayBlocks] writes [RayGrid] {
     dispatch("ray_grid.wgsl","bake_ray_grid",v3(10,8,8),preset: preset,
-      ray_bounds: "ray_bounds.wgsl",ray_storage: "ray_storage.wgsl",combine: block_combine,dais: ray_dais,eye: ray_eye)
+      ray_bounds: "ray_bounds.wgsl",ray_storage: "ray_storage.wgsl",combine: block_combine,dais: ray_dais,eye: eye_shape)
   }
   pass obsidian_transport reads [FrameUniform,StoneHdr,Vis64,VolField,RayGrid,RayBlocks,PbrPackHeaderTable,PbrPackTexels,ContinuumBank] writes [TransportHdr] {
     draw("transport.wgsl","vs_transport","fs_transport",vertices: 3,cull: none,
-      ray_bounds: "ray_bounds.wgsl",ray_storage: "ray_storage.wgsl",combine: block_combine,dais: ray_dais,eye: ray_eye,
-      ember_center: ember_center,eye_emission: eye_emission,cuts: dais_cuts,
+      ray_bounds: "ray_bounds.wgsl",ray_storage: "ray_storage.wgsl",combine: block_combine,dais: ray_dais,eye: eye_shape,
+      ember_center: eye_center,eye_emission: eye_emission,cuts: dais_cuts,
       cut: "../../stdlib/materials/volume_fissures.wgsl",carved_material: "../../stdlib/materials/continuum_carved_obsidian.wgsl",
+      orbital: "orbital_fissures.wgsl",signals: signals,composite: "../../stdlib/materials/granite_obsidian.wgsl",
       volume_controls: volume_controls,molten: "molten.wgsl",lava_fill: lava_fill,lava_audit: lava_audit,
       stone_pbr: "stone_pbr.wgsl",glass: "obsidian.wgsl",glints: "../../stdlib/materials/glint_ggx.wgsl",
       pack: "../../stdlib/materials/pbr_pack.wgsl",untile_src: "../../stdlib/noise/tile_untile.wgsl",
