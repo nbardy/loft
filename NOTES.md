@@ -79,3 +79,13 @@
 **Hypothesis / direction.** Use four transported paths per preview pixel, one at each rotated grid offset, and keep the full three-vertex transport and all single-ray data channels. Save the completed tiles before moving to the next native submission. Per-draw transport work decreases by another factor of three. If Metal still rejects a tile, relaunch with the next pending tile from the exact matching film, seed and revision.
 
 **Alternatives considered.** Filling a failed tile from its neighbours or zeroing an audit tile would invalidate the study. The preview can trade noise for a shorter native command while the 32-spp capture remains available through the normal entry point.
+
+## $(date -Iseconds) · Make the sawn rings readable at the branch
+
+**Observed result after rendering.** Tile continuation completed after two restart points in the branch audit. Inspection of both WebP sheets confirmed the matched Film Studio and Grazing Rake poses, dark cut pockets with raised shoulders, bark breaking the branch outline, and moss collecting between the feet. The field reached 35.32 mm visible recession with 93,241 hits at or beyond 12 mm. Carving removed 230 wood pixels and added none in the matched silhouette masks. The detail showed 44,926 near-field self-shadow pixels versus zero on the base. All 4,874,080 HDR audit pixels were finite. All 256,000 full-turn probes passed cut, finish and normal thresholds.
+
+**Visual critique.** The photograph contains torn laminae and stronger directional turns around the knot, while the rendered bark still organizes into longer, cleaner strips. The 4-spp capture shows visible grain on the studio sweep. The branch reads as sawn, with a scalloped bark edge, drying rays and sapwood, but the annual rings largely disappear in the native beauty.
+
+**Hypothesis / direction.** Open the mean annual growth spacing from 4.5 mm to 6.2 mm, increase latewood contrast, and tighten only the cut-face camera from 910 mm to 750 mm. The projected centre spacing should be about 4–5 px at 560 px across. Keep narrower growth runs inside the chronologically nested bands. Give this camera eight transported samples. The closure, bark recession and geometric silhouettes should stay at their previous counts. Preserve the complete prior plate and its metrics as a matched trial.
+
+**Alternatives considered.** Painting thick circles over the end grain would obscure the saw face and imply uniform growth. Enlarging the whole branch again would change the sculpt and compromise the established geometry comparisons. A tighter detail camera and footprint-filtered latewood pigment can reveal the existing transverse anatomy.

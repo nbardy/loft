@@ -55,20 +55,23 @@ fn end_grain(site: StemSite,ng: vec3f,fp: MaterialFootprint,id: u32) -> CedarSur
     let bend = wood_noise(q/vec2f(.12,.096)+3.);
     // Age is measured from the pith in the cut plane. The growth clocks
     // modulate widths monotonically; annual bands stay nested around one pith.
-    let phase = age/.0045+.64*sin(53.*age)+.55*sin(117.*age)+8.*age*bend;
-    let latewood = smoothstep(.47,.93,.5+.5*cos(TURN*phase));
-    let keep = 1.-smoothstep(.0008,.0027,fp.width_m);
+    let phase = age/.0062+.36*sin(50.*age)+.28*sin(93.*age)+3.*age*bend;
+    let latewood = smoothstep(.24,.86,.5+.5*cos(TURN*phase));
+    let keep = 1.-smoothstep(.0015,.0042,fp.width_m);
+    // Several wetter or drier years group into a wider growth band. The
+    // weaker checks remain visible without competing with this chronology.
+    let growth = cos(TURN*(age/.034+.18*sin(46.*age)));
     let sap = smoothstep(site.chart_radius*.61,site.chart_radius*.87,age+.009*bend);
-    let red = mix(vec3f(.139,.063,.033),vec3f(.33,.182,.094),sap);
+    let red = mix(vec3f(.166,.082,.041),vec3f(.33,.182,.094),sap);
     let saw = wood_band((site.xy*vec2f(.46,1.)+vec2f(.42*site.xy.y,0))/.0021,fp.width_m/.0021);
     let rim = smoothstep(site.chart_radius*.92,site.chart_radius*1.26,length(site.xy));
-    var color = red*(1.+.16*bend-.35*keep*(latewood-.36)+.065*saw);
+    var color = red*(1.+.13*bend+.10*growth-.54*keep*(latewood-.36)+.065*saw);
     // A few drying rays split from the pith and die before the bark.
     let theta = atan2(q.x,q.y+1e-8);
     let rays = abs(sin(theta*4.+f32(id)*.71+.25*sin(age*34.)));
     let check = (1.-smoothstep(.008,.052,rays))*smoothstep(.025,.069,age)
         *(1.-smoothstep(.15,.258,age+.036*bend));
-    color *= (1.-.55*check)*(1.-.29*rim);
+    color *= (1.-.36*check)*(1.-.29*rim);
     return CedarSurface(color,ng,.81);
 }
 

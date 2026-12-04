@@ -135,7 +135,7 @@ struct Camera { center: vec3f, v: vec3f, width: f32 }
 fn camera(view: u32) -> Camera {
     switch view {
         case 1u: { return Camera(vec3f(-.245,1.22,.55),normalize(vec3f(-.33,.055,1.)),.78); }
-        case 2u: { return Camera(vec3f(.982,2.15,.55),normalize(vec3f(.55,.43,1.)),.91); }
+        case 2u: { return Camera(vec3f(.982,2.15,.55),normalize(vec3f(.55,.43,1.)),.75); }
         default: { return Camera(vec3f(-.105,1.49,0.),normalize(vec3f(.219,.24,1.)),4.48); }
     }
 }

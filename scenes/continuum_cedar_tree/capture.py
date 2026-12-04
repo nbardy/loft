@@ -53,7 +53,7 @@ def capture_plan(preview):
     if preview:
         sizes = {HERO_SIZE: "510x568", DETAIL_SIZE: "560x560"}
         shots = {name: (sizes.get(size, size), overrides | {
-            "samples": min(4, overrides.get("samples", 1)),
+            "samples": min(8 if name == "end-grain" else 4, overrides.get("samples", 1)),
         }) for name, (size, overrides) in shots.items()}
     plan = {}
     for name, (size, overridden) in shots.items():
