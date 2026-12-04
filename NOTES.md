@@ -17,3 +17,9 @@ Both Wave 1.5 reviews identify the same gait problem. The previous fast rig asks
 **Direction.** Use the actual Loft camera for every exposure. Center tracking on the measured hip position, with a 32° vertical field of view. Move from approximately 6.6 m at the run to 2.65 m at the roar, and return to 7.1 m for the hands. The camera, visibility and shadow receivers then use the same projection. Feed the sister study’s 24 Hz acoustic rows into the head/eye pose compute pass and use its impact channel during the chest beats. Expect a wider cut in the same facial coordinate system and a higher red-to-green emission ratio as the voice peaks.
 
 **Alternatives.** A screen crop cannot reveal the underside of the chin. Per-frame duplicated image processing would decouple shadow geometry from the growing fissures. Reuse the existing 16-byte table upload and native camera controls. Results pending the first plate.
+
+## 2026-12-04 09:03 UTC · Preflight during GPU contention
+
+The warmed checker accepts all ten passes. Executing the bundled pose shader in a CPU WGSL interpreter predicts shoulder rises of 0.440, 0.444 and 0.447 m. On the first stance the shoulder goes from 0.133 m behind the pinned fist to 0.338 m ahead, and the rear toe lifts 0.266 m. The projected head center remains inside the opening three-quarter shot and both wrists return inside the final frame. The interpreter emitted array-initializer diagnostics, so these figures are predictions only. The scored evidence will use the lossless GPU readback.
+
+The native capture is waiting for normal macOS memory pressure. The first review uses the previous waveform to check framing while Study 02 renders the v3 master. Native review and final-frame results are still pending.
