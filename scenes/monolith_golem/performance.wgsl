@@ -90,7 +90,7 @@ fn bake() {
           pins[i]=aims[i]; swing[i]=-1.; landing+=select(0.46,1.,i<2u);
         } else { mask |= 1u<<(4u*i); }
       }
-      let foot_height = b.tip.y-array(0.0070,0.0030,0.0020,0.0034)[i];
+      let foot_height = b.tip.y-0.002-array(0.0070,0.0030,0.0020,0.0034)[i];
       goals[i]=vec3f(planar.x,foot_height+lift,planar.y);
       holds[i]=select(1.,0.,swing[i]>=0.);
       x[i]=pins[i].x; z[i]=pins[i].y;
@@ -113,16 +113,16 @@ fn bake() {
     open={{SPRING}}(open,fan-0.22*ease(6.40,6.60,t)*(1.-ease(6.60,6.89,t)),0.,1.85,0.36,DT);
     recoil={{SPRING}}(recoil,0.20*roar-0.13*breath,2.35*impact,2.85,0.38,DT);
     shoulder={{SPRING}}(shoulder,0.13*roar+0.10*breath+0.09*open.x,-1.15*landing+1.27*impact,2.8,0.43,DT);
-    jaw={{SPRING}}(jaw,0.27*roar+0.012*roar*sin(21.*t)+0.014*open.x,0.42*impact,3.5,0.45,DT);
+    jaw={{SPRING}}(jaw,0.24*roar+0.012*roar*sin(21.*t)+0.014*open.x,0.42*impact,3.5,0.45,DT);
     brow={{SPRING}}(brow,0.015+0.067*breath-0.048*roar+0.035*guard-0.035*fan,-0.33*impact,3.3,0.46,DT);
-    neck={{SPRING}}(neck,-0.44*roar+0.14*breath+0.095*fan-0.32*recoil.x+0.038*gait*sin(2.*phase),0.,3.05,0.50,DT);
+    neck={{SPRING}}(neck,-0.34*roar+0.14*breath+0.095*fan-0.32*recoil.x+0.038*gait*sin(2.*phase),0.,3.05,0.50,DT);
 
     let centre=com + crosswalk()*weight.x + (-com+vec2f(0.,-0.12))*ease(2.40,3.60,t);
     let hip=HIPS+vec3f(centre.x,-0.11+0.12*rise+0.65*load.x,centre.y);
     let hip_q=orient(turn.x-0.052*gait*sin(phase),0.035*gait,0.025*gait*cos(phase));
     let chest_q=orient(turn.x+0.12*gait*sin(phase)-0.12*(hand[0].x-hand[1].x),
       0.115*gait-0.17*rise-recoil.x+0.12*breath,0.105*gait*cos(phase)+0.32*weight.x+0.065*(hand[0].x-hand[1].x));
-    let chest=hip+vec3f(0.,-0.11*gait+0.40*load.x,-0.31*recoil.x);
+    let chest=hip+vec3f(0.,-0.11*gait-0.035*(1.-ease(2.87,3.38,t))+0.40*load.x,-0.31*recoil.x);
     let head=chest+{{ROTATE}}(chest_q,NECK-HIPS);
     let head_q=orient(TURN*(1.-ease(2.44,3.15,t))+0.043*gait*sin(phase),neck.x,-0.035*gait*cos(phase)+0.075*open.x);
     MotionKeys[base]=vec4f(hip,1.); MotionKeys[base+1u]=hip_q;

@@ -29,6 +29,8 @@ fn pose_parts(@builtin(global_invocation_id) thread: vec3u) {
       else {
         let upper=i<19u || (i>=33u && i<35u);
         anchor=select(b.hinge,b.socket,upper); at=select(mid,socket,upper);
+        // The projecting patella rides up the thigh, clearing the dais at deepest compression.
+        if i==34u { at+=0.15*normalize(socket-mid); }
         let a={{ROTATE}}(parent,normalize(select(b.tip-b.hinge,b.hinge-b.socket,upper)));
         let d=normalize(select(tip-mid,mid-socket,upper));
         rot={{MUL}}(normalize(vec4f(cross(a,d),1.+dot(a,d))),parent);

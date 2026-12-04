@@ -14,6 +14,7 @@ from time import sleep
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from stone_clearance import floor_audit
 from render_monolith import ROOT, SCENE, image, save_webp, studio
 
 SHOT = SCENE / "fast_motion_preview.loft"
@@ -81,6 +82,7 @@ def inspect_keys(path):
     largest = max(a["tick_degrees"]["max"] for limb in answer["limbs"].values() for a in limb["links"].values())
     answer["angular_bound_pass"] = max(largest, answer["stress"]["upper"]["max"],
                                       answer["stress"]["lower"]["max"]) <= answer["bound_deg_tick"]+0.001
+    answer["stone_clearance"] = floor_audit(keys, SCENE)
     return answer
 
 
