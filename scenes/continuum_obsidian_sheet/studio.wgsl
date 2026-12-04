@@ -9,6 +9,10 @@
 {{SOFTBOXES}}
 {{CUT}}
 {{CARVED_MATERIAL}}
+fn obsidian_specimen(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,ctl: vec4f,seed: u32,
+                     scale: f32,depth: f32) -> ObsidianSurface {
+    return carved_obsidian(p,n,fp,ctl,seed,scale,depth);
+}
 {{CARVED_STUDIO}}
 fn studio_px(px: vec2f) -> vec4f {
     let cam = {{CAMERA}}();

@@ -1,0 +1,29 @@
+use self::main::{assemble_monolith,render_monolith,head_sculpt,eye_field,ember_center}
+use stdlib::materials::granite_obsidian::{quarry_inputs}
+use stdlib::materials::continuum_granite::{continuum_granite}
+
+param rumble_signal: f = 0 in 0..1
+param roar_peak_signal: f = 0 in 0..1
+# Pose stays independently settable for the matched photometric controls.
+param look_up: f = 0 in 0..1
+param mouth_open: f = 0 in 0..1
+fn signals() -> v4 = [rumble_signal,roar_peak_signal,0.24*look_up,0]
+fn pitch(p: rgb,a: f) -> rgb = [p.x,cos(a)*p.y+sin(a)*p.z,cos(a)*p.z-sin(a)*p.y]
+fn neck() -> rgb = [-0.06,2.08,0.73]
+fn skull(p: p3@World) -> f {
+  let rest = neck()+pitch(p.xyz-neck(),-signals().z)
+  head_sculpt([rest]@World,0.015,0.040*mouth_open,0.085*mouth_open)
+}
+fn socket(side: u) -> rgb = neck()+pitch(ember_center(side)-neck(),signals().z)
+fn eye(p: p3@World,side: u) -> f {
+  let q = pitch(p.xyz-socket(side),-signals().z)
+  eye_field([q]@World-[0,0,0]@World,if side == 0u { -0.15 } else { 0.15 })
+}
+fn composite_preset() -> f = 9
+build { assemble_monolith() }
+schedule Main {
+  continuum_granite(quarry_inputs)
+  render_monolith("wrapped_bank.wgsl","composite_part.wgsl","../../stdlib/materials/continuum_granite.wgsl",
+    "../../stdlib/textures/granite_study.wgsl","../../stdlib/materials/granite_observation.wgsl",
+    quarry_inputs,composite_preset,head_shape: skull,eye_shape: eye,eye_center: socket,signals: signals)
+}

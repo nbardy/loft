@@ -1,0 +1,5 @@
+use stdlib::materials::continuum::{ContinuumState}
+use stdlib::materials::continuum_obsidian::{obsidian_controls}
+use stdlib::materials::continuum_granite::{continuum_granite_finish_inputs}
+
+pub fn quarry_inputs() -> ContinuumState = continuum_granite_finish_inputs(u32(obsidian_controls().x),0.13,2)
