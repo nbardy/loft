@@ -25,7 +25,7 @@ kind WalkingBasalt @World (
     let local = v3(dot(d,[xx,xy,xz]),dot(d,[yx,yy,yz]),dot(d,[zx,zy,zz]))@World
     block_field(local,axis,rx,ry,rz)
   }
-  material(q,n) = emit_lobe(mix([0.26,0.238,0.206],[0.40,0.376,0.331],tone))
+  material(q,n) = emit_lobe(mix([0.192,0.163,0.135],[0.345,0.295,0.238],tone))
 }
 
 law move_basalt(b: WalkingBasalt, dt: s) writes b.{cx,cy,cz,xx,xy,xz,yx,yy,yz,zx,zy,zz} {
@@ -84,7 +84,7 @@ kind GaitFloor @World () {
     let tick = abs(fract(q.z+0.5)-0.5)
     let rail = abs(abs(q.x)-2.03)
     let mark = (1.0-smoothstep(0.010,0.026,tick))*(1.0-smoothstep(0.14,0.19,rail))
-    emit_lobe(mix([0.170,0.196,0.194],[0.38,0.39,0.33],0.6*mark))
+    emit_lobe(mix([0.126,0.153,0.156],[0.25,0.28,0.25],0.6*mark))
   }
 }
 
@@ -107,15 +107,15 @@ fn clay_surface(b: Bsdf,n: rgb,v: rgb,sun: rgb,shadow: f,ao: f) -> rgb {
 }
 
 fn clay_head(p: rgb,n: rgb,v: rgb,sun: rgb,geom: v4,d1: rgb,occ: v4) -> rgb =
-  clay_light([0.34,0.315,0.277],n,v,sun,occ.z,min(1.0,0.40+0.60*occ.x))
+  clay_light([0.29,0.248,0.207],n,v,sun,occ.z,min(1.0,0.40+0.60*occ.x))
 
 fn preview_sky(d: rgb,sun: rgb) -> rgb =
   mix([0.21,0.255,0.256],[0.071,0.105,0.126],smoothstep(-0.08,0.54,d.y))
 
 camera Main {
-  eye: [if profile_view > 0.5 { -150.0 } else { -6.9 },1.49,if profile_view > 0.5 { 1.34 } else { 8.1 }]@World,
+  eye: [if profile_view > 0.5 { -150.0 } else { -8.7 },if profile_view > 0.5 { 1.49 } else { 1.72 },if profile_view > 0.5 { 1.34 } else { 7.42 }]@World,
   at: [0,1.49,1.34]@World,
-  fov: if profile_view > 0.5 { 1.66deg } else { 27deg }
+  fov: if profile_view > 0.5 { 1.66deg } else { 26deg }
 }
 
 build {
@@ -157,7 +157,7 @@ pub schedule fast_motion_preview(vol_n = 96) {
   }
   cull_indirect(WalkingBasalt,WalkingEmber,GaitFloor)
   render_bundle(Vis64) { draw_indirect(WalkingBasalt,WalkingEmber,GaitFloor) }
-  find_shadow_map(WalkingBasalt,WalkingEmber,size: 768)
+  find_shadow_map(WalkingBasalt,WalkingEmber,size: 1024)
   vol_cast_shadow(-1.03,1.09,0.15,0.96,2.76,4.24,vol_n)
   tile_classify(Vis64,tile: 8)
   shade_tiles(Vis64,light: clay_surface,sun: [-0.58,0.69,0.43],contact: true)

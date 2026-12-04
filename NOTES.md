@@ -108,3 +108,14 @@ floor registration check. Adding noisy surface or lava would compete with
 the contacts and belongs to the material/FX studies.
 
 **Observed result.** Pending render.
+
+The four wide samples at 0.0, 0.8, 1.6 and 2.4 s held the complete silhouette.
+The far fist separates from its contact shadow at 0.8 s, and the profileward
+view gives the rear stride a clearer outline. The face stays readable while
+moving across frame, though its 96³ swept field is softer than the slabs.
+Grade 7/10 as a clay playblast. The independent 240 Hz audit measured
+0.099–0.109 mm stance gaps, numerical-zero pin drift, two or more planted sites,
+and 30.64 mm minimum non-contact block envelope clearance. The continuous
+swing bound leaves at least 27.1 mm of vertical clearance per unit of lift
+envelope. The 832×512 four-frame capture measured 32.66 ms GPU p95 on shared
+Metal. This is not an exclusive throughput benchmark.

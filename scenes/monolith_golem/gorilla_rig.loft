@@ -1,4 +1,4 @@
-use stdlib::motion::lie::{q_id,q_mul,q_norm,q_rot,q_from_axis_angle}
+use stdlib::motion::lie::{q_mul,q_norm,q_rot,q_from_axis_angle}
 use stdlib::motion::solve::{quintic_plan,solve_2bone_ik}
 
 # The shot advances along world +Z. Integer cycles select immutable world pins.
@@ -76,7 +76,7 @@ fn limb_bind(limb: u) -> frame@World {
   }
 }
 
-fn limb_target(bind_end: v3, limb: u, t: s) -> v3 {
+fn limb_target(bind_end: v3, limb: u, t: s) -> v4 {
   let lift_phase = [0.00,0.50,0.38,-0.12][limb]
   let clock = t/stride_time-lift_phase
   let phase = fract(clock)
@@ -88,10 +88,14 @@ fn limb_target(bind_end: v3, limb: u, t: s) -> v3 {
   # The soles are the support minima of the complete end groups, with a
   # 0.10 mm clearance to absorb f32 rounding at the sphere-traced floor.
   let sole_y = [0.00704,0.00304,0.00199,0.00348][limb]
-  let lift = select(0.16,0.20,limb<2u)*rise*rise
+  let envelope = rise*rise
+  let lift = select(0.16,0.20,limb<2u)*envelope
+  # Toe-off rolls forward and recovery rolls back. The group radius times
+  # this pitch is smaller than the arch, even on the lowest toe.
+  let pitch = 0.16*envelope*sin(6.283185307*u)
   # Quintic horizontal travel and a quartic arch both meet the pin at zero speed.
   let forward = pin_z - stride_length + quintic_plan(stride_length,0.0,1s,u*1s).x
-  [bind_end.x,bind_end.y-sole_y+lift,forward]
+  [bind_end.x,bind_end.y-sole_y+lift,forward,pitch]
 }
 
 fn bone_rotation(bind: v3, posed: v3) -> v4 {
@@ -114,8 +118,9 @@ pub fn rock_pose(i: u, t: s) -> frame@World {
   let lower = bind.normal.xyz
   let bind_hinge = bind_socket+upper
   let bind_end = bind_hinge+lower
-  let end = limb_target(bind_end,limb,t)
-  if end_group { return pivot_pose(q_id(),bind_end,end) }
+  let target = limb_target(bind_end,limb,t)
+  let end = target.xyz
+  if end_group { return pivot_pose(turn([1,0,0],target.w),bind_end,end) }
 
   let parent = if limb < 2u { ribcage(t) } else { pelvis(t) }
   let socket = pose_point(parent,bind_socket)
