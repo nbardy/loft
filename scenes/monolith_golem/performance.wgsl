@@ -18,11 +18,11 @@ fn reference(t:f32) -> vec2f {
   let surge=0.072*sin(6.2831853*(t/PERIOD-0.12))*(1.-ease(1.98,2.40,t));
   return forward()*(distance_run(t)+surge)+vec2f(-0.12,-0.16);
 }
-fn support_pin(i:u32,catch:f32) -> vec2f {
+fn support_pin(i:u32,touchdown:f32) -> vec2f {
   let b=bind_chain(i);
   // Place the fist beneath the *passing shoulder*, not beneath the wrist in bind pose.
   let local_z=select(-0.27,0.63,i<2u);
-  let rest=reference(catch+0.20)+HIPS.xz;
+  let rest=reference(touchdown+0.20)+HIPS.xz;
   return {{HOME}}(b.tip.x,local_z,rest,vec2f(cos(TURN),sin(TURN)),vec2f(0.));
 }
 fn hit_goal(t:f32,impact:f32) -> f32 {
@@ -67,12 +67,12 @@ fn bake() {
       let b=bind_chain(i);
       let lag=array(0.,-0.032,0.42,0.39)[i];
       let cycle=floor((walk_time-lag)/PERIOD+0.00001);
-      let catch=lag+cycle*PERIOD;
-      let age=walk_time-catch;
+      let touchdown=lag+cycle*PERIOD;
+      let age=walk_time-touchdown;
       let stance=select(0.422,0.425,i<2u);
       let u=clamp((age-stance)/(PERIOD-stance),0.,1.);
       let bump=16.*u*u*(1.-u)*(1.-u);
-      var planar=mix(support_pin(i,catch),support_pin(i,catch+PERIOD),ease(0.,1.,u));
+      var planar=mix(support_pin(i,touchdown),support_pin(i,touchdown+PERIOD),ease(0.,1.,u));
       var lift=select(0.27,0.36,i<2u)*bump;
       let pivot_start=select(3.05,2.62,i==3u);
       var plant=age<=stance;

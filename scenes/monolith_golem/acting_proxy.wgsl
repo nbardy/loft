@@ -49,7 +49,7 @@ fn grain(p:vec3f)->f32 {
   let i=floor(p); let f=fract(p); let u=f*f*(3.-2.*f);
   var s=0.;
   for(var j=0u;j<8u;j++){
-    let v=vec3f(vec3u(j,j>>1u,j>>2u)&1u);
+    let v=vec3f(vec3u(j,j>>1u,j>>2u)&vec3u(1u));
     let w=mix(1.-u,u,v);
     let h=fract(sin(dot(i+v,vec3f(27.61,57.19,91.17)))*13923.63);
     s+=w.x*w.y*w.z*h;
