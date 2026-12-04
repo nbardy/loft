@@ -4,6 +4,7 @@
 # ///
 """Capture the fixed-tick Monolith performance and audit the exact GPU pose words."""
 import argparse
+from hashlib import sha256
 import json
 from math import degrees
 from pathlib import Path
@@ -106,7 +107,9 @@ def encode(work, stem, frames, path):
         "-svtav1-params","lp=2","-movflags","+faststart",str(path)],check=True)
     stream=json.loads(subprocess.check_output(["ffprobe","-v","error","-count_frames","-show_streams","-of","json",str(path)]))["streams"][0]
     assert (stream["codec_name"],stream["r_frame_rate"],int(stream["nb_read_frames"])) == ("av1","24/1",frames)
-    return {k:stream[k] for k in ("codec_name","r_frame_rate","nb_read_frames","duration","width","height")}
+    summary = {k:stream[k] for k in ("codec_name","r_frame_rate","nb_read_frames","duration","width","height")}
+    summary["unique_source_frames"] = len({sha256((work/f"{stem}{i:03}.png").read_bytes()).digest() for i in range(frames)})
+    return summary
 
 
 def main():
@@ -124,7 +127,7 @@ def main():
     with studio(ROOT/"target/lab/loft-tools",work,10,scene=SHOT,gpu=gpu) as post:
         def capture(n, filename, *, size=SIZE, yaw=0., joints=0.):
             result=post("render",{"t":n/FPS,"size":size,"out":filename,
-                "live":{"audit_hdr":0,"joint_readback":joints,"view_yaw":yaw}})
+                "set":{"view_yaw":yaw}, "live":{"audit_hdr":0,"joint_readback":joints}})
             elapsed=result["elapsed_ms"]
             gpu_ms=result["metrics"].get("gpu_ms")
             sleep(max(0.,((gpu_ms or elapsed)*100/args.gpu_util-elapsed)/1000))
@@ -148,6 +151,7 @@ def main():
              (("acting_v2","f",COUNT),("gorilla_walk_v2","w",58))}
     dump(out.parent/"metrics.json",{"scene":str(SHOT.relative_to(ROOT)),"schedule":"fast_motion_preview",
         "adapter":json.loads(subprocess.check_output(["system_profiler","SPDisplaysDataType","-json"]))["SPDisplaysDataType"][0]["_name"],
+        "source_revision":subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
         "backend":"Metal","gpu_shared_percent":args.gpu_util,"exclusive_benchmark":False,
         "render_size":SIZE,"clips":clips,"angular_bound_pass":audit["angular_bound_pass"],
         "gpu_ms_p95_shared":float(np.percentile(timings,95)) if timings else None,
