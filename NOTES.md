@@ -33,3 +33,9 @@ With the 0.15 m patella correction applied to the first history, the conservativ
 ## 2026-12-04 06:47 UTC · Strike depth at the scored ticks
 
 The front view conceals strike depth. Transforming inner hand-surface witnesses into the middle rib and sternum fields found intersections of 0.22–0.24 m on the original score. A depth sweep puts near contact 0.25–0.26 m farther toward camera. Move the strike destination outward on the chest-local Z axis. Keep the spring, wind-up, lateral sweep, impact ticks and recoil. Predict fingertip/rib overlap of centimetres or less at the apex. A frontal wrist-to-sternum distance alone would miss this.
+
+**Delivery readback.** Worst planted drift is now 0.00058 mm and the conservative rounded-block floor margin is +0.090 mm. All 192 acting frames and 58 lateral walk frames decoded. The vertex witnesses reach the two left strikes. The right-hand closest vertex witness has +5 mm field value, leaving its contact unresolved by that sparse sample. Test edge and face witnesses on the same rendered poses, since the curled hand can meet a rib between two rounded corners.
+
+## 2026-12-04 06:52 UTC · Confirm both fists at their scheduled impacts
+
+The expanded surface samples put the nearest right-hand witness at +3.02 mm one tick after its cue. Both left contacts also arrive one tick after their cues. Advance the surface contact through target depth: move the left destination back 6 mm and the right back 11 mm. The measured field sensitivity is about 0.9 m/m, predicting a negative witness at each impulse tick and less than 1 cm at the deepest sampled witness. Preserve the existing clips until the revised checks complete.

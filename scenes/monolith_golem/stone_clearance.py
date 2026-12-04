@@ -106,6 +106,12 @@ def floor_audit(keys, scene):
                      [[.62,1.06,-.52],[.84,.70,-.14],[.77,.225,-.63]]])
     hips = np.array([float(a) for a in re.search(r'const HIPS = vec3f\(([^)]+)',src)[1].split(",")])
     verts = convex_vertices()
+    signed = np.concatenate([PLANES,-PLANES])
+    faces = np.isclose(verts@signed.T,np.tile(LIMITS,2))
+    # A rounded contact commonly falls along an edge, between its two corner witnesses.
+    edges = [(a,b) for a,b in combinations(range(len(verts)),2) if (faces[a]&faces[b]).sum()>=2]
+    samples = np.concatenate([verts, [verts[faces[:,j]].mean(axis=0) for j in range(22) if faces[:,j].any()],
+                              [verts[a]+f*(verts[b]-verts[a]) for a,b in edges for f in (0.25,0.5,0.75)]])
     lower,upper = [],[]
     impacts = np.flatnonzero(keys[:,28,2])
     strike_ticks = [np.arange(n-8,n+9) for n in impacts]
@@ -153,7 +159,7 @@ def floor_audit(keys, scene):
         if idx==3 or 9<=idx<15:
             ribs.append((center,basis,radii))
         if 21<=idx<33 or 46<=idx<58:
-            local = center-pivot+(witnesses*radii)@basis.T
+            local = center-pivot+(rounded_vertices(samples,radii)*radii)@basis.T
             for beat,ticks in enumerate(strike_ticks):
                 if (idx>=46) != (beat==1):
                     continue
