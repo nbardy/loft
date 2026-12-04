@@ -1,7 +1,9 @@
 {{STONE_PBR}}
 {{GLASS}}
 {{CORE}}
-{{OBSIDIAN}}
+{{MATERIAL}}
+{{PART}}
+{{BSDF}}
 {{RIG}}
 {{RAY_BOUNDS}}
 
@@ -211,6 +213,12 @@ fn fire_seams(p: vec3f, n: vec3f, id: u32) -> f32 {
          *(1.-smoothstep(.005,.029,seam))*smoothstep(-.12,.28,n.y);
 }
 
+fn part_random(key: u32) -> f32 { return f32(continuum_hash(key)>>8u)/16777216.; }
+
+fn part_offset(seed: u32) -> vec3f {
+  return 2.7*(vec3f(part_random(seed+1u),part_random(seed+2u),part_random(seed+3u))-.5);
+}
+
 fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bool) -> StoneSurface {
   let p = hit.p;
   let n = hit.n;
@@ -231,17 +239,19 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
     let norm = normalize(n+.022*vec3f(sin(53.*p.x+sin(12.*p.z)),0,sin(42.*p.z+sin(14.*p.x))));
     return StoneSurface(base,norm,.83,0.,.38,0.,0.,vec3f(0),1.);
   }
-  if round({{PRESET}}()) == 6. {
+  if round({{PRESET}}()) >= 6. {
     let ctl = {{CONTROLS}}();
     // Keep all 32 seed bits: a float control would alias distinct histories.
     // Only the rest-space lookup changes; every stone reads the same two donors.
     let rock_seed = u32(ctl.x)^continuum_hash(hit.id*2654435761u+17u);
     var center = vec3f(-.06,2.08,.73);
+    var radius = .46;
     let head_x = normalize(vec3f(1,.067,.085));
     let head_z = normalize(cross(head_x,vec3f(0,1,0)));
     var frame_ws = mat3x3f(head_x,cross(head_z,head_x),head_z);
     if hit.id < LEFT_EYE {
       center = RayBlocks[hit.id].center_radius.xyz;
+      radius = .5*(RayBlocks[hit.id].planes[0].w+RayBlocks[hit.id].planes[2].w);
       // The fitted support planes follow each block's long axis. Strip scale
       // and keep the third plane's handedness so a millimetre stays a millimetre.
       let x = normalize(RayBlocks[hit.id].planes[0].xyz);
@@ -251,33 +261,16 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
       frame_ws = mat3x3f(x,y,z*sign(dot(z,RayBlocks[hit.id].planes[2].xyz)));
     }
     let local = transpose(frame_ws);
-    var offset = 2.7*(vec3f(glass_random(rock_seed+1u),glass_random(rock_seed+2u),
-                            glass_random(rock_seed+3u))-.5);
-    if ctl.y==2. {
-      // Quarry blocks are extracted at an existing joint. Put its tensile
-      // root near the block centre, with a seeded offset through the rind.
-      offset = glass_anchor(rock_seed)+offset*.11;
-    }
     let local_fp = MaterialFootprint(local*footprint.dx_m,local*footprint.dy_m,
                                      footprint.width_m,footprint.min_axis_m);
-    let g = continuum_obsidian_seeded(local*(p-center)+offset,local*n,local_fp,ctl,rock_seed);
-    let tint = mix(vec3f(.83,.88,.94),vec3f(1.12,1.03,.92),glass_random(rock_seed+4u));
-    // The polish varies most on exposed glass. Leave the matte rind's width intact.
-    let dr = .030*(glass_random(rock_seed+5u)-.5)*(1.-smoothstep(.09,.25,g.roughness));
-    return StoneSurface(g.albedo*tint,frame_ws*g.normal,max(.04,g.roughness+dr),
-                        0.,g.f0/.08,0.,0.,vec3f(0),1.);
+    var surface = part_surface(local*(p-center),local*n,local*vec3f(0,-1,0),
+                               local_fp,ctl,rock_seed,radius);
+    surface.normal = frame_ws*surface.normal;
+    return surface;
   }
   let fire = select(0.,fire_seams(p,n,hit.id),variant==4u);
   let site = StoneSite(p,n,fp,.6,hit.cavity,hit.wear,0.,0.,fire);
   return volcanic_surface(site,variant,primary);
-}
-
-// Randomly shifted low-discrepancy strata: one dimension assigned each to
-// lobe choice, direction, light choice and light aperture for every vertex.
-fn strata(i: u32, count: u32, shift: u32) -> vec4f {
-  let index = f32(i)+.5;
-  return fract(vec4f(index/f32(count),index*.754877666,index*.569840296,index*.438579021)
-             +vec4f(rnd(shift),rnd(shift+11u),rnd(shift+23u),rnd(shift+37u)));
 }
 
 fn ray_origin(hit: SurfaceHit, d: vec3f) -> vec3f {
@@ -322,6 +315,11 @@ fn direct_studio(hit: SurfaceHit, s: StoneSurface, wo: vec3f, xi: vec4f, fp: f32
     let local = transpose(openpbr_frame(s.normal,vec3f(.8,.22,-.17)));
     let v = local*normalize(wo+s.normal*max(.035-dot(wo,s.normal),0.));
     brdf += eval_multiscatter_ggx(v,local*l,vec2f(s.roughness*s.roughness),reflectance(s),vec3f(1));
+  } else if round({{PRESET}}()) >= 7. {
+    // A wide wood or stone highlight subtends several softboxes. Use
+    // their sampled apertures for this portion of the same GGX integral.
+    let basis = transpose(openpbr_frame(s.normal,vec3f(.8,.22,-.17)));
+    brdf += smoothstep(.10,.35,s.roughness)*continuum_smooth_ggx_lobe(basis*wo,basis*l,s.roughness,reflectance(s));
   }
   if primary && s.scatter > 0. {
     // A sparse mica lobe uses the same window visibility as the base.
@@ -333,30 +331,6 @@ fn direct_studio(hit: SurfaceHit, s: StoneSurface, wo: vec3f, xi: vec4f, fp: f32
     }
   }
   return light * brdf * (nl*inv_pdf);
-}
-
-struct Scatter { d: vec3f, weight: vec3f, specular: bool }
-
-fn sample_bsdf(hit: SurfaceHit, s: StoneSurface, wo: vec3f, xi: vec4f) -> Scatter {
-  let basis = openpbr_frame(s.normal,vec3f(.8,.22,-.17));
-  let v = transpose(basis)*normalize(wo+s.normal*max(.035-dot(wo,s.normal),0.));
-  let f0 = reflectance(s);
-  let f = op_schlick(f0,v.z);
-  let ratio = clamp(op_luma(f)/max(op_luma(f+s.albedo),1e-5),.14,.87);
-  if xi.x < ratio {
-    let alpha = vec2f(max(.001,s.roughness*s.roughness));
-    let h = op_vndf(v,alpha,xi.yz);
-    let l = reflect(-v,h);
-    let d = basis*l;
-    if l.z <= 0. || dot(hit.n,d) <= 0. { return Scatter(d,vec3f(0),true); }
-    // VNDF cancels D, NdotV, and the half-vector Jacobian against the PDF.
-    let f_h = op_schlick(f0,max(dot(v,h),0.));
-    return Scatter(d,f_h*op_ratio(v,l,alpha)/ratio,true);
-  }
-  let l = op_cosine(xi.yz);
-  let d = basis*l;
-  let weight = select(vec3f(0),s.albedo*(1.-f)/(1.-ratio),dot(hit.n,d)>0.);
-  return Scatter(d,weight,false);
 }
 
 struct PathResult { light: vec3f, hits: u32 }
@@ -385,7 +359,7 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
     if rough_host || op_luma(energy*stone.albedo) > .00018 {
       result += energy*direct_studio(hit,stone,wo,light_xi,cone_w,vertex==0u,rough_host);
     }
-    let sample = sample_bsdf(hit,stone,wo,xi);
+    let sample = studio_sample_bsdf(hit.n,stone.normal,stone.albedo,stone.roughness,reflectance(stone),wo,xi);
     energy *= sample.weight;
     if max(energy.r,max(energy.g,energy.b)) < .000075 { break; }
     let o = ray_origin(hit,sample.d);
@@ -393,9 +367,16 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
     if next.id == MISS {
       // The panel portion of the diffuse integral uses next-event sampling.
       // The complementary bounce estimator owns the dim continuous fill.
-      // The rough host already integrated the panel lobe above. Its BSDF
-      // ray still owns continuous fill and every subsequent surface bounce.
-      if sample.specular && !rough_host { result += energy*env_radiance(sample.d); }
+      // The rough host or wide stone/wood lobe already integrated the panel lobe above.
+      // Its BSDF ray still owns continuous fill and every subsequent surface bounce.
+      if sample.specular {
+        if rough_host {
+          result += energy*env_fill(sample.d);
+        } else {
+          let area_weight = select(0.,smoothstep(.10,.35,stone.roughness),round({{PRESET}}())>=7.);
+          result += energy*mix(env_radiance(sample.d),env_fill(sample.d),area_weight);
+        }
+      }
       else { result += energy*env_fill(sample.d); }
       break;
     }
@@ -469,9 +450,12 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
       continue;
     }
     let fp = 2.*distance(frame.eye.xyz,first.p)/(f32(frame.size.y)*abs(frame.view_proj[1][1]));
-    let surface = material(first,fp,-d,variant,true);
+    // Four primary strata cover a quarter pixel area each. Carry their
+    // half-width cone into both the donor lookup and subsequent bounces.
+    let tap_width = fp*select(1.,.5,round({{PRESET}}())>=7.);
+    let surface = material(first,tap_width,-d,variant,true);
     for (var i=tap; i<count; i+=4u) {
-      let path = integrate(first,surface,-d,fp,i,count,key,variant);
+      let path = integrate(first,surface,-d,tap_width,i,count,key,variant);
       color += mix(path.light,studio_backdrop(d),backdrop);
       hits += path.hits;
     }

@@ -106,7 +106,7 @@ fn stone_ledge(d: f32, rise: f32, top: f32, fall: f32) -> f32 {
 struct StoneState {
     color: vec3f, height: f32, rough: f32, micro_mm: f32, grain_gain: f32, coat: f32
 }
-fn stone_surface(p: vec3f,n: vec3f,fp_m: f32,g: StoneFabric,f: StoneState) -> MicroSurface {
+fn granite_study_surface(p: vec3f,n: vec3f,fp_m: f32,g: StoneFabric,f: StoneState) -> MicroSurface {
     let point=p*1000.;
     let scale=fp_m/max(1e-9,max(length(dpdx(p)),length(dpdy(p))));
     let residual=mc_microrelief(point.xy/.69,point,1.,scale);
@@ -122,15 +122,22 @@ fn stone_surface(p: vec3f,n: vec3f,fp_m: f32,g: StoneFabric,f: StoneState) -> Mi
     return s;
 }
 
+// Both the original studio and the Continuum donor read this same evaluated
+// face. Only the adapter from physical elevation to a normal differs.
+struct GraniteStudyFace { fabric: StoneFabric, finish: StoneState }
+
 // Catchment and exposed beds share a broken joint trace. The second, oblique
 // joint peters out before reaching the main seam.
-fn weathered_coastal_granite(p: vec3f,n: vec3f,fp: f32) -> MicroSurface {
+fn coastal_joint_mm(mm: vec2f,crag: f32,fleck: f32) -> f32 {
+    return mm.y+.34*mm.x+13.+29.*stone_planes(mm,198.,1.7)
+        +6.4*stone_weather(mm/42.+6.)+2.1*crag+1.2*fleck+.43*stone_noise(mm/2.8);
+}
+fn weathered_coastal_granite_face(p: vec3f,fp: f32) -> GraniteStudyFace {
     let mm=p.xy*1000.; let g=stone_fabric(mm,3.2,1000.*fp);
     let bed=stone_weather(mm/135.+3.7);
     let crag=stone_weather(mm/34.-2.1);
     let fleck=stone_weather(mm/5.1+1.4);
-    let seam=mm.y+.34*mm.x+13.+29.*stone_planes(mm,198.,1.7)
-        +6.4*stone_weather(mm/42.+6.)+2.1*crag+1.2*fleck+.43*stone_noise(mm/2.8);
+    let seam=coastal_joint_mm(mm,crag,fleck);
     let branch=mm.x-.48*mm.y-241.+25.*stone_noise(mm/180.-8.);
     let distance=min(abs(seam),abs(branch)+max(0.,20.+mm.y)*.23);
     let open=.24+.89*smoothstep(-.27,.46,crag+.43*fleck);
@@ -186,11 +193,15 @@ fn weathered_coastal_granite(p: vec3f,n: vec3f,fp: f32) -> MicroSurface {
     // Etching follows a connected weathering pocket. A step in susceptibility
     // at every mineral ID would put a dark contour around each mica grain.
     let pit=.54*friable*(1.-.65*colony)*(.39+.41*damp+.12*g.inset*g.mica);
-    return stone_surface(p,n,fp,g,StoneState(base,h+1.7*zone+.32*lichen-pit,.65-.15*damp-.20*bare*g.mica,
+    return GraniteStudyFace(g,StoneState(base,h+1.7*zone+.32*lichen-pit,.65-.15*damp-.20*bare*g.mica,
         .030-.013*g.mica,.33*bare,.16*damp));
 }
+fn weathered_coastal_granite(p: vec3f,n: vec3f,fp: f32) -> MicroSurface {
+    let face=weathered_coastal_granite_face(p,fp);
+    return granite_study_surface(p,n,fp,face.fabric,face.finish);
+}
 
-fn chiselled_aji_granite(p: vec3f,n: vec3f,fp: f32) -> MicroSurface {
+fn aji_granite_face(p: vec3f,fp: f32,landmark: bool) -> GraniteStudyFace {
     let mm=1000.*p.xy; let g=stone_fabric(mm,2.0,1000.*fp);
     let bed=stone_weather(mm/125.+3.4); let wear=stone_weather(mm/47.+6.5);
     let grit=stone_weather(mm/2.5-9.);
@@ -227,6 +238,14 @@ fn chiselled_aji_granite(p: vec3f,n: vec3f,fp: f32) -> MicroSurface {
     let peen=mc_hammer_peen(mm,1.42,.32);
     let peen_keep=bandlimit_weight(1.,1000.*fp/1.42);
     let bruised=impact*peen.cavity*peen_keep;
+    // The recurring point strikes and peening belong to the dressed bed.
+    // The single battered shoulder below belongs only to the study outcrop.
+    if !landmark {
+        let dressed=vec3f(.167,.183,.190)+.41*(g.pigment-vec3f(.29,.281,.266))
+            +shoulder*(.033+.019*g.quartz)-.047*hollow+.064*bruised;
+        let relief=-1.28*hollow+.26*shoulder+.20*grit*envelope+impact*peen.height_mm*peen_keep;
+        return GraniteStudyFace(g,StoneState(dressed,relief,.64-.18*g.mica,.029,.29,0.));
+    }
     let runnel=mm.x+.14*mm.y+49.+17.*stone_weather(mm/131.+1.6)+3.8*wear;
     let trickle=exp(-abs(runnel)/(13.+4.*wear))*(.58+.32*wear+.10*hollow);
     let age=mix(base+bruised*.064,vec3f(.105,.129,.109)+.024*bed,(.25+.35*margin)*patina)*(1.-.29*trickle);
@@ -238,7 +257,14 @@ fn chiselled_aji_granite(p: vec3f,n: vec3f,fp: f32) -> MicroSurface {
     let lower=stone_ledge(shoulder_y+132.+2.*wear,18.,8.,57.);
     let shoulder_plane=.23*min(0.,shoulder_y)-.16*min(0.,shoulder_y+78.)+15.*dressed+9.*lower;
     let h=shoulder_plane+4.3*bedding+2.9*toolfield+2.4*bed+1.2*wear+.8*zone-1.28*hollow+.26*shoulder+.20*grit*envelope;
-    return stone_surface(p,n,fp,g,StoneState(age+.020*toolfield+.018*dressed-.013*lower,h+impact*peen.height_mm*peen_keep,.64-.18*g.mica,.029,.29,.055*patina));
+    return GraniteStudyFace(g,StoneState(age+.020*toolfield+.018*dressed-.013*lower,h+impact*peen.height_mm*peen_keep,.64-.18*g.mica,.029,.29,.055*patina));
+}
+fn chiselled_aji_granite_face(p: vec3f,fp: f32) -> GraniteStudyFace {
+    return aji_granite_face(p,fp,true);
+}
+fn chiselled_aji_granite(p: vec3f,n: vec3f,fp: f32) -> MicroSurface {
+    let face=chiselled_aji_granite_face(p,fp);
+    return granite_study_surface(p,n,fp,face.fabric,face.finish);
 }
 
 fn split_sierra_granite(p: vec3f,n: vec3f,fp: f32) -> MicroSurface {
@@ -268,7 +294,7 @@ fn split_sierra_granite(p: vec3f,n: vec3f,fp: f32) -> MicroSurface {
     let dark_lens=smoothstep(.19,.53,schlieren+.17*hackle)*smoothstep(-.25,.53,bed+.36);
     let base=mix(dry,aplite,.74*vein)+.054*bed+.031*hackle+.045*plane
         +.074*schlieren-.065*dark_lens*(1.-vein);
-    var s=stone_surface(p,n,fp,g,StoneState(max(base,vec3f(.034)),h,.56-.29*g.mica-.13*g.quartz+.035*vein,
+    var s=granite_study_surface(p,n,fp,g,StoneState(max(base,vec3f(.034)),h,.56-.29*g.mica-.13*g.quartz+.035*vein,
         .044-.027*g.mica,mix(.73,.37,vein),0.));
     s.sss_weight=.085*g.quartz;
     s.sss_color=clamp(g.pigment*1.09,vec3f(.07),vec3f(.55));
@@ -287,7 +313,7 @@ fn flamed_honed_granite(p: vec3f,n: vec3f,fp: f32) -> MicroSurface {
     let mineral=vec3f(.203,.209,.214)+.53*(g.pigment-vec3f(.29,.281,.266));
     let zone=stone_zoning(vec2f(mm.x*.67,mm.y-.24*mm.x)+65.);
     let base=mineral*(.75+.19*bed+.31*zone)+hot*(.102+.023*spall);
-    return stone_surface(p,n,fp,g,StoneState(base,relief,
+    return granite_study_surface(p,n,fp,g,StoneState(base,relief,
         mix(.29-.033*g.mica,.73-.095*g.mica,hot),mix(.002,.042,hot),
         mix(.018,.91,hot),.0));
 }

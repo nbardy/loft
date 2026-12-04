@@ -1,23 +1,33 @@
-param width_m: f = 1.8 in 0.012..10
+param width_m: f = 0.48 in 0.006..10
 param center_x: f = 0 in -20..20
 param center_y: f = 0 in -20..20
 param circumference_m: f = 0 in 0..10
-# shape: flat material crop, studio sphere, rounded granite outcrop, bark trunk
-param shape: f = 0 in 0..3
-# rig: film studio or grazing rake
+# Slab, sphere and beveled block, chipped specimen, trunk, single sphere.
+param shape: f = 0 in 0..4
+# Obsidian master sheet's Film Studio and Grazing Rake.
 param rig: f = 0 in 0..1
-# channel: beauty, albedo, normal, roughness, clay, phase audit, periodic-closure audit
-param channel: f = 0 in 0..6
+# Beauty, albedo, normal, roughness, clay, donor phase, chart closure, secondary-hit fraction.
+param channel: f = 0 in 0..7
+param audit_hdr: f = 0 in 0..1
+param original: f = 0 in 0..1
+param samples: f = 16 in 1..128
 
 fn view_frame() -> v4 { [width_m,center_x,center_y,circumference_m] }
-fn view_mode() -> v3 { [shape,rig,channel] }
+fn view_mode() -> v4 { [shape,rig,channel,samples] }
+fn provenance() -> v2 { [original,audit_hdr] }
 
-pub schedule showcase(adapter,material,controls) {
+pub schedule showcase(adapter,material,controls,bank,study = "",observation = "") {
   pass photograph reads [FrameUniform,ContinuumBank,ContinuumStatus] writes [Swapchain] {
     draw("view.wgsl","screen","photograph",vertices: 3,cull: none,
       core: "../../stdlib/materials/continuum.wgsl",adapter: adapter,material: material,
-      frame_window: view_frame,mode: view_mode,controls: controls)
+      frame_window: view_frame,mode: view_mode,controls: controls,provenance: provenance,
+      bank: bank,study: study,observation: observation,observation_type: "../../stdlib/textures/study_observation.wgsl",
+      lattice_src: "../../stdlib/noise/value3.wgsl",grad: "../../stdlib/noise/grad_deriv.wgsl",
+      spectra: "../../stdlib/noise/ridged_spectra.wgsl",filter: "../../stdlib/textures/micro_filter.wgsl",
+      atoms: "../../stdlib/textures/micro_atoms.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",
+      pbr: "../../stdlib/materials/openpbr.wgsl",surface: "../../stdlib/materials/micro_surface.wgsl",
+      specimens: "../continuum_obsidian_sheet/specimens.wgsl",softboxes: "../continuum_obsidian_sheet/softboxes.wgsl",
+      bsdf: "../monolith_golem/bsdf.wgsl")
   }
 }
-
 pub fn integer_seed(x: f) -> u = wgsl(x: f) -> u { return u32(round(x)); }

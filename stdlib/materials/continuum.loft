@@ -74,3 +74,22 @@ pub schedule continuum_reduce_and_publish(bank,state,inputs = continuum_default_
       bank: bank_name,state: state_name,inputs: inputs,mip: 1)
   }
 }
+
+# The large chart must finish before the registered fine inset reads its
+# bilinear reconstruction. Both passes publish through the usual two-bank ABI.
+pub schedule continuum_study_donors(inputs,study,observer,face,fine,subtract_broad) {
+  pass study_broad_face reads [FrameUniform,ContinuumStatus] writes [ContinuumBank] {
+    dispatch("continuum_study_deposit.wgsl","deposit",1024,bank: 1,inputs: inputs,
+      core: "continuum.wgsl",study: study,observer: observer,sample: face,subtract_broad: 0,observation_type: "../textures/study_observation.wgsl",
+      lattice_src: "../noise/value3.wgsl",grad: "../noise/grad_deriv.wgsl",spectra: "../noise/ridged_spectra.wgsl",
+      filter: "../textures/micro_filter.wgsl",atoms: "../textures/micro_atoms.wgsl",
+      dfg: "dfg_lut.wgsl",pbr: "openpbr.wgsl",surface: "micro_surface.wgsl")
+  }
+  pass study_fine_residual reads [FrameUniform,ContinuumStatus] writes [ContinuumBank] {
+    dispatch("continuum_study_deposit.wgsl","deposit",1024,bank: 0,inputs: inputs,
+      core: "continuum.wgsl",study: study,observer: observer,sample: fine,subtract_broad: subtract_broad,observation_type: "../textures/study_observation.wgsl",
+      lattice_src: "../noise/value3.wgsl",grad: "../noise/grad_deriv.wgsl",spectra: "../noise/ridged_spectra.wgsl",
+      filter: "../textures/micro_filter.wgsl",atoms: "../textures/micro_atoms.wgsl",
+      dfg: "dfg_lut.wgsl",pbr: "openpbr.wgsl",surface: "micro_surface.wgsl")
+  }
+}

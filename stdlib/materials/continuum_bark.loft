@@ -1,9 +1,14 @@
-use stdlib::materials::continuum::{ContinuumState,continuum_inputs,continuum_bank_tables,continuum_reduce_and_publish}
+use stdlib::materials::continuum::{ContinuumState,continuum_inputs,continuum_bank_tables,continuum_study_donors,continuum_reduce_and_publish}
 
 # context Seed (nonnegative integer) changes the bast/rind donors and the branch and furrow arrangement.
 pub fn continuum_bark_inputs(seed: u) -> ContinuumState {
-  # 0.15625 mm texels give the 0.5 mm bast fibres over three samples before moment reduction.
-  continuum_inputs([0,0,0,0],seed,2,0.46,[0.00015625,0.00015625])
+  continuum_bark_finish_inputs(seed,0)
+}
+
+# The fine inset spans 26.1 mm, the surrounding face 1.024 m. Both store the
+# original study in metric chart coordinates and invalidate on finish changes.
+pub fn continuum_bark_finish_inputs(seed: u, finish: f) -> ContinuumState {
+  continuum_inputs([0,finish,0,0],seed,4,0.5,[0.000102,0.004])
 }
 
 # context furrow_depth scales relief (0.25–2; default 1), moss_amount controls crevice colonization (0–1; default 0.48), and wound_density is occupancy of eligible branch sites (0–1; default 0.23). These edits leave the donors intact.
@@ -14,8 +19,6 @@ pub fn continuum_bark_growth(furrow_depth: f, moss_amount: f, wound_density: f) 
 # context Populate bark rind and exposed bast donors. Consumers bind ContinuumBank and ContinuumStatus and supply continuum_load in their shader.
 pub schedule continuum_bark(inputs) {
   continuum_bank_tables(ContinuumBank,ContinuumStatus,inputs)
-  pass bark_deposit reads [FrameUniform,ContinuumStatus] writes [ContinuumBank] {
-    dispatch("continuum_bark_deposit.wgsl","deposit",64,core: "continuum.wgsl",inputs: inputs)
-  }
+  continuum_study_donors(inputs,"../textures/bark_wood_study.wgsl","bark_observation.wgsl","study_bark_texel","study_bark_texel",1)
   continuum_reduce_and_publish(ContinuumBank,ContinuumStatus,inputs)
 }

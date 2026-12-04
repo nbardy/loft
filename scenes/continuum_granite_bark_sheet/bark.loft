@@ -1,17 +1,22 @@
 use stdlib::materials::continuum::{ContinuumState}
-use stdlib::materials::continuum_bark::{continuum_bark,continuum_bark_inputs,continuum_bark_growth}
+use stdlib::materials::continuum_bark::{continuum_bark,continuum_bark_finish_inputs,continuum_bark_growth}
 use self::view::{showcase,integer_seed}
 
+param variant: f = 0 in 0..2
 param seed: f = 1 in 0..65535
 param furrow_depth: f = 1 in 0.25..2
 param moss_amount: f = 0.48 in 0..1
 param wound_density: f = 0.23 in 0..1
 
 fn inputs() -> ContinuumState {
-  continuum_bark_inputs(integer_seed(seed))
+  continuum_bark_finish_inputs(integer_seed(seed),variant)
 }
-fn surface_controls() -> v3 { continuum_bark_growth(furrow_depth,moss_amount,wound_density) }
+fn surface_controls() -> v4 {
+  let g = continuum_bark_growth(furrow_depth,moss_amount,wound_density)
+  [g.x,g.y,g.z,variant]
+}
 schedule Main {
   continuum_bark(inputs)
-  showcase("bark_view.wgsl","../../stdlib/materials/continuum_bark.wgsl",surface_controls)
+  showcase("bark_view.wgsl","../../stdlib/materials/continuum_bark.wgsl",surface_controls,
+    "bank.wgsl","../../stdlib/textures/bark_wood_study.wgsl","../../stdlib/materials/bark_observation.wgsl")
 }

@@ -1,9 +1,14 @@
-use stdlib::materials::continuum::{ContinuumState,continuum_inputs,continuum_bank_tables,continuum_reduce_and_publish}
+use stdlib::materials::continuum::{ContinuumState,continuum_inputs,continuum_bank_tables,continuum_study_donors,continuum_reduce_and_publish}
 
 # context Build the granite donor snapshot. seed is a nonnegative integer and mafic_ratio is host biotite fraction (0.05–0.30; default 0.13).
 pub fn continuum_granite_inputs(seed: u, mafic_ratio: f) -> ContinuumState {
-  # Rebuild warm banks for the fractured contacts and internal mineral relief.
-  continuum_inputs([mafic_ratio,0,0,0],seed,3,0.91,[0.0003125,0.0003125])
+  continuum_granite_finish_inputs(seed,mafic_ratio,0)
+}
+
+# The fine inset spans 26.1 mm, the single ledge exposure 768 mm. Both store the
+# original study in metric chart coordinates and invalidate on finish changes.
+pub fn continuum_granite_finish_inputs(seed: u, mafic_ratio: f, finish: f) -> ContinuumState {
+  continuum_inputs([mafic_ratio,finish,0,0],seed,5,0.5,[0.000102,0.003])
 }
 
 # context joint_density ranges from sparse 0 to dense 1 (default 0.50). weathering goes from fresh 0 to exposed 1 (default 0.55). These live exposed-face edits leave the donor snapshot intact.
@@ -12,9 +17,6 @@ pub fn continuum_granite_exposure(joint_density: f, weathering: f) -> v2 { [join
 # context Populate fresh and chipped granite donors. Consumers bind ContinuumBank and ContinuumStatus and supply continuum_load in their shader.
 pub schedule continuum_granite(inputs) {
   continuum_bank_tables(ContinuumBank,ContinuumStatus,inputs)
-  pass granite_deposit reads [FrameUniform,ContinuumStatus] writes [ContinuumBank] {
-    dispatch("continuum_granite_deposit.wgsl","deposit",128,core: "continuum.wgsl",
-      granite: "continuum_granite.wgsl",inputs: inputs)
-  }
+  continuum_study_donors(inputs,"../textures/granite_study.wgsl","granite_observation.wgsl","study_granite_texel","granite_intact_texel",0)
   continuum_reduce_and_publish(ContinuumBank,ContinuumStatus,inputs)
 }

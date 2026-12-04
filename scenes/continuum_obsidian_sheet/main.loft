@@ -19,6 +19,7 @@ schedule Main {
   pass specimen_studio reads [FrameUniform,ContinuumBank] writes [Swapchain] {
     draw("studio.wgsl","screen","photograph",vertices: 3,cull: none,
       core: "../../stdlib/materials/continuum.wgsl",obsidian: "../../stdlib/materials/continuum_obsidian.wgsl",
+      specimens: "specimens.wgsl",softboxes: "softboxes.wgsl",
       camera: sheet_camera,locked: lock_seam,controls: obsidian_controls,audit: sheet_audit)
   }
 }
