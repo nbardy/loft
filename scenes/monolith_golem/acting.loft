@@ -110,7 +110,7 @@ fn arm(t: s, chest: frame@World, side: f, piece: u) -> frame@World {
   let ready = [side * 1.73, if right { 0.83 } else { 0.65 }, 0.43]
   let flare = ready + [side * 0.42, 0.52, -0.12]
   let wind = [side * 1.49, if right { 1.67 } else { 1.76 }, 1.39]
-  let hit = [side * 0.43, if right { 1.76 } else { 1.80 }, if right { 1.19 } else { 1.16 }]
+  let hit = [side * 0.43, if right { 1.45 } else { 1.50 }, if right { 1.16 } else { 1.12 }]
   let hit_weight = if right { strike(t, 6.0416667s) } else { strike(t, 5.6666667s) + strike(t, 6.375s) }
   let challenge = [side * 2.51, if right { 2.39 } else { 2.58 }, 0.58]
   let swing = [side * 0.37, -0.28, -0.23] * sin(3.1415927 * open)

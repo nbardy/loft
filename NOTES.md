@@ -65,4 +65,16 @@ The two proxy clay sheets show movement on the server. The planted opening, read
 
 ### Observed result
 
-Pending the final clay and beauty review.
+The reduced crop keeps both hands in view on the roar and final front pose. The opening beauty frame has readable amber eyes and broad obsidian planes. The stronger wrist flex recovered much of the screen height gained by the lower target, and the active fist still overlaps an eye in the chest-beat clay frames.
+
+## 2026-12-04 05:15 UTC · Land each strike on the middle rib course
+
+### Direction and prediction
+
+- Drop the wrist target below the head another 0.30 m, to 1.45–1.50 m in bind space. Maintain the knuckle orientation and use the middle rib course as the landing point. Expect each impact to read distinctly below the eyes and the opposite fist to remain outside the face.
+- Pull the wrist backward by 3–4 cm to follow the middle rib course, whose front face sits behind the upper plate. Keep the same strike and recoil timings so the change can be judged frame-for-frame.
+- Keep the framing reviewed in the previous sheet. Replace the duplicate pivot diagnostic with a three-quarter view of the first chest impact and use a shallower angle to inspect the raised stance palm.
+
+### Observed result
+
+Pending the scored beauty and clay sheets.

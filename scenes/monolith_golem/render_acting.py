@@ -34,10 +34,10 @@ STORY = (
     (189, "Open challenge"),
 )
 DETAILS = (
-    (78, 0.0, "Pivot · front"),
+    (136, 0.52, "First contact · three-quarter"),
     (99, 0.65, "Roar · three-quarter"),
     (99, 1.57, "Roar · profile"),
-    (189, -0.65, "Stance · three-quarter"),
+    (189, -0.50, "Stance · three-quarter"),
 )
 SCENE_PATH = SCENE / "fast_motion_preview.loft"
 
