@@ -38,3 +38,5 @@ agent-build --gpu-burst --gpu-util 45 --cpu 15 --max-minutes 5 "capture lava stu
 ```
 
 The prebuilt `loft check` passed for the edited main scene, the Granite and Bark callers, and the Obsidian specimen. The branch diff for `crates/` is empty. The capture was made from `8e400a3e`. The later capture-script cleanup was checked against the archived lossless images and reproduced every saved count.
+
+Both grammar recognizers accepted the four checked scenes. The grammar command then failed the existing author-card check because the base and study both have an identical 1,400-token `AGENT_CARD.md`, and the check requires fewer than 1,400. The repository-wide static run passed dependency, pin and corpus checks, then exceeded the shared light-slot limit during the all-file grammar sweep.
