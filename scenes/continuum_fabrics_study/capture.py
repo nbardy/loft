@@ -185,7 +185,7 @@ def verify(out):
         for wear in (.20,.80):
             name = f"live-wear-{wear}.png"
             post("render",dict(out=name,size="360x240",t=1.25,
-                 live=dict(fabric=0,seed=1,wear=wear,channel=3,specimen=0,window_mm=24,audit_hdr=0)))
+                 live=dict(fabric=0,seed=1,wear=wear,channel=3,specimen=0,window_mm=480,audit_hdr=0)))
             with Image.open(work/name) as image:
                 response.append(hashlib.sha256(image.convert("RGB").tobytes()).hexdigest())
         if response[0]==response[1]:
