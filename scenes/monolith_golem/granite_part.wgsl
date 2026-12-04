@@ -2,8 +2,9 @@ fn part_surface(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,
                 ctl: vec4f,seed: u32,radius: f32,head: bool) -> StoneSurface {
   var state = {{INPUTS}}();
   state.seed = seed;
-  // The deposit is placed once inside this fitted boulder; its seed shifts
-  // the mineral chart independently. Gravity still fixes the runoff direction.
-  let s = granite_cut_surface(p,n,gravity,fp,state,vec2f(.50,.55),true);
-  return StoneSurface(s.albedo,s.normal,s.roughness,0.,.50,0.,s.coverage,vec3f(0),1.);
+  // Confine the joint system to the extracted block's size. Relocated grains
+  // keep the same metric pitch and runoff still follows world gravity.
+  let s = granite_cut_surface(p,n,gravity,fp,state,vec2f(.50,.55),clamp(2.1*radius,.30,.82));
+  return StoneSurface(s.albedo,s.normal,s.roughness,0.,.5375,0.,0.,vec3f(0),1.,
+    s.flake_normal*s.coverage);
 }

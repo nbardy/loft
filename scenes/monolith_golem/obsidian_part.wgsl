@@ -99,5 +99,5 @@ fn part_surface(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,
   // The polish varies most on exposed glass. Leave the matte rind's width intact.
   let dr = .030*(part_random(seed+5u)-.5)*(1.-smoothstep(.09,.25,g.roughness));
   return StoneSurface(g.albedo*tint,g.normal,max(.04,g.roughness+dr),
-                      0.,g.f0/.08,0.,0.,emission,1.);
+                      0.,g.f0/.08,0.,0.,emission,1.,vec3f(0));
 }

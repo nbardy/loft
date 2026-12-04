@@ -109,8 +109,9 @@ fn sheet_direct(h: SheetHit,s: StudioSurface,wo: vec3f,xi: vec4f,shape: u32,rake
     let extent = c.extent+vec2f(.013);
     let xy = extent*(2.*xi.yz-1.);
     let l = normalize(axis+tx*xy.x+cross(axis,tx)*xy.y);
-    let nl = dot(s.normal,l);
-    if nl<=0. || dot(h.ng,l)<=0. { return vec3f(0); }
+    let nl = max(0.,dot(s.normal,l));
+    let flake = s.flake_normal*s.flake_coverage;
+    if (nl==0. && dot(flake,l)<=0.) || dot(h.ng,l)<=0. { return vec3f(0); }
     if sheet_trace(h.p+h.ng*.00017+l*.000055,l,shape,false).id!=SHEET_MISS { return vec3f(0); }
     let cos_t = dot(axis,l);
     let light = c.radiance*card(l,c.axis,c.extent,0.)*(4.*extent.x*extent.y*cos_t*cos_t*cos_t/prob);
@@ -121,14 +122,8 @@ fn sheet_direct(h: SheetHit,s: StudioSurface,wo: vec3f,xi: vec4f,shape: u32,rake
     // sampling. Rough lobes resolve it by light sampling. The complementary
     // miss term below uses the same smooth partition so it counts each once.
     let spec = continuum_smooth_ggx_lobe(ts*wo,ts*l,s.roughness,f0)*nl;
-    var response = diffuse+smoothstep(.10,.35,s.roughness)*spec;
-    if s.flake_coverage>0. {
-        let fs = transpose(continuum_surface_frame(s.flake_normal));
-        let fl = fs*l;
-        let flake = continuum_smooth_ggx_lobe(fs*wo,fl,.25,f0)*max(0.,fl.z);
-        response=mix(response,flake,s.flake_coverage);
-    }
-    return response*light;
+    let host = diffuse+smoothstep(.10,.35,s.roughness)*spec;
+    return studio_flake_direct(host,flake,f0,wo,l)*light;
 }
 
 struct SheetPath { radiance: vec3f, secondary: bool }
@@ -151,21 +146,21 @@ fn sheet_path(first: SheetHit,first_surface: StudioSurface,view: vec3f,pitch: f3
         light_xi.z = fract(light_xi.z+.31*rnd(shift+73u));
         radiance += throughput*sheet_direct(h,s,wo,light_xi,shape,rake);
         let xi = strata(i,count,hash_u(key+0x97532acbu*vertex));
-        let b = studio_sample_bsdf(h.ng,s.normal,s.color,s.roughness,vec3f(s.f0),wo,xi);
-        throughput *= b.weight*(1.-s.flake_coverage);
+        let b = studio_sample_layered(h.ng,s.normal,s.color,s.roughness,s.flake_normal*s.flake_coverage,vec3f(s.f0),wo,xi);
+        throughput *= b.weight;
         if max(throughput.x,max(throughput.y,throughput.z))<.000075 { break; }
         let next = sheet_trace(h.p+h.ng*.00017+b.d*.000055,b.d,shape,true);
         if next.id==SHEET_MISS {
             var sky = sheet_fill(b.d,rake);
-            if b.specular && s.roughness<.35 {
-                sky=mix(studio_light(b.d,0.,rake,shape==2u),sky,smoothstep(.10,.35,s.roughness));
+            if b.specular && b.roughness<.35 {
+                sky=mix(studio_light(b.d,0.,rake,shape==2u),sky,smoothstep(.10,.35,b.roughness));
             }
             radiance += throughput*sky;
             break;
         }
         secondary = true;
         if vertex==2u { break; }
-        cone=continuum_advance_cone(cone,next.t,0.,select(1.,s.roughness,b.specular));
+        cone=continuum_advance_cone(cone,next.t,0.,select(1.,b.roughness,b.specular));
         wo = -b.d;
         h = next;
         s = sheet_surface(h,continuum_fp_from_cone(cone,h.ng,wo),shape,period,clay);

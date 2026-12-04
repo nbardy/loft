@@ -15,3 +15,11 @@
 **Alternatives considered.** Global contrast would deepen the sky, silhouette and carved creases without restoring minerals. Full-resolution procedural re-evaluation at every bounce costs much more and cannot preserve the same finite-support filtering. A separate noise layer would uncouple flecks from relief.
 
 **Observed.** Pending the first multi-bounce HDR captures.
+
+## 2026-12-04 06:37 UTC · Treat mica as a dielectric surface mixture
+
+**Hypothesis.** A mica book owns at most 14% local flake coverage before material minification. Sample and evaluate its GGX lobe in both direct and bounced transport with a 0.29 roughness. Share the host's visibility and the existing partition between light sampling and BSDF escape, so the glint disappears smoothly out of resolution. Raking light should show restrained pinpoint reflections amid a matte majority.
+
+**Alternatives considered.** The v1.2 Monolith routes the wrapped mica mask to an additive glint lobe with a world-space chart. A brightness boost there would highlight unrelated directions, introduce path-energy drift and spend more work on mineral-free pixels.
+
+**Observed.** Pending the first multi-bounce HDR captures.

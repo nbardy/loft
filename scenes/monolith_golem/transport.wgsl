@@ -237,7 +237,7 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
     let q = p-{{EMBER_CENTER}}(side);
     var emit = 1.9*{{EYE_EMISSION}}(q);
     if round({{PRESET}}())==6. { emit = molten_eye(q,fp,{{LAVA_FILL}}(),side); }
-    return StoneSurface(vec3f(0),n,1.,0.,0.,0.,0.,emit,1.);
+    return StoneSurface(vec3f(0),n,1.,0.,0.,0.,0.,emit,1.,vec3f(0));
   }
   if hit.id == FLOOR || hit.id == DAIS {
     var cuts = 1.;
@@ -248,7 +248,7 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
     let mortar = mix(vec3f(.042,.049,.057),vec3f(.066,.070,.075),grain);
     let base = mix(mortar,select(ground,slab,hit.id==DAIS),smoothstep(.001,.031,cuts));
     let norm = normalize(n+.022*vec3f(sin(53.*p.x+sin(12.*p.z)),0,sin(42.*p.z+sin(14.*p.x))));
-    return StoneSurface(base,norm,.83,0.,.38,0.,0.,vec3f(0),1.);
+    return StoneSurface(base,norm,.83,0.,.38,0.,0.,vec3f(0),1.,vec3f(0));
   }
   if round({{PRESET}}()) >= 6. {
     let ctl = {{CONTROLS}}();
@@ -275,6 +275,7 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
     var surface = part_surface(local*(p-center),local*n,local*vec3f(0,-1,0),
                                local_fp,ctl,rock_seed,radius,hit.id==HEAD);
     surface.normal = frame_ws*surface.normal;
+    surface.flake = frame_ws*surface.flake;
     return surface;
   }
   let fire = select(0.,fire_seams(p,n,hit.id),variant==4u);
@@ -310,8 +311,8 @@ fn direct_studio(hit: SurfaceHit, s: StoneSurface, wo: vec3f, xi: vec4f, fp: f32
   let uv = (2.*xi.yz-1.)*box.aperture;
   let unnormalized = box.axis+uv.x*box.across+uv.y*box.up;
   let l = normalize(unnormalized);
-  let nl = dot(s.normal,l);
-  if nl <= 0. || dot(hit.n,l) <= 0. { return vec3f(0); }
+  let nl = max(0.,dot(s.normal,l));
+  if (nl == 0. && dot(s.flake,l) <= 0.) || dot(hit.n,l) <= 0. { return vec3f(0); }
   let light = box_radiance(box,l);
   let cos_theta = dot(box.axis,l);
   let inv_pdf = (4.*box.aperture.x*box.aperture.y/probability)*cos_theta*cos_theta*cos_theta;
@@ -339,7 +340,9 @@ fn direct_studio(hit: SurfaceHit, s: StoneSurface, wo: vec3f, xi: vec4f, fp: f32
       brdf += s.scatter*.010*min(flakes,vec3f(.45));
     }
   }
-  return light * brdf * (nl*inv_pdf);
+  let host = brdf*nl;
+  let response = studio_flake_direct(host,s.flake,reflectance(s),wo,l);
+  return light*response*inv_pdf;
 }
 
 struct PathResult { light: vec3f, hits: u32 }
@@ -382,7 +385,7 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
     if rough_host || op_luma(energy*stone.albedo) > .00018 {
       result += energy*direct_studio(hit,stone,wo,light_xi,cone_w,vertex==0u,rough_host);
     }
-    let sample = studio_sample_bsdf(hit.n,stone.normal,stone.albedo,stone.roughness,reflectance(stone),wo,xi);
+    let sample = studio_sample_layered(hit.n,stone.normal,stone.albedo,stone.roughness,stone.flake,reflectance(stone),wo,xi);
     if vertex==0u { specular_head_path = hit.id==HEAD && sample.specular; }
     energy *= sample.weight;
     if max(energy.r,max(energy.g,energy.b)) < .000075 { break; }
@@ -397,7 +400,7 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
         if rough_host {
           result += energy*env_fill(sample.d);
         } else {
-          let area_weight = select(0.,smoothstep(.10,.35,stone.roughness),round({{PRESET}}())>=7.);
+          let area_weight = select(0.,smoothstep(.10,.35,sample.roughness),round({{PRESET}}())>=7.);
           result += energy*mix(env_radiance(sample.d),env_fill(sample.d),area_weight);
         }
       }
@@ -408,7 +411,7 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
     hit = world_surface(o,sample.d,next);
     wo = -sample.d;
     // Propagate the perpendicular cone before projecting it onto the next face.
-    let width = select(1.,stone.roughness,sample.specular);
+    let width = select(1.,sample.roughness,sample.specular);
     cone_w = continuum_advance_cone(cone_w,next.t,spread,width);
     spread += 2.*width*width;
     stone = material(hit,cone_w,wo,variant,false);
