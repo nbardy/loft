@@ -44,6 +44,8 @@ DIAGNOSTICS = {
     "geometric-normal": (DETAIL_SIZE, {"view": 1, "channel": 8}),
     "seam": ("640x400", {"channel": 9}),
 }
+
+
 def capture_plan(preview):
     # Clay is the first gate in either batch. Pair each plate with its
     # audit so the checkpoint preserves matching evidence after an exit.
@@ -66,22 +68,21 @@ def render_frame(post, work, name, size, live):
     # The Metal watchdog limits a single command buffer. Keep CPU assembly
     # lossless and preserve the full-size film, including pixel RNG indices.
     tile_edge = 112 if live["samples"] <= 12 else 88
-    cols = (width + tile_edge - 1) // tile_edge
-    rows = (height + tile_edge - 1) // tile_edge
+    tile_size = f"{tile_edge}x{tile_edge}"
     image = Image.new("RGB", (width, height))
     tiles = []
-    for row in range(rows):
-        y, y1 = row * height // rows, (row + 1) * height // rows
-        for col in range(cols):
-            x, x1 = col * width // cols, (col + 1) * width // cols
+    for y in range(0, height, tile_edge):
+        for x in range(0, width, tile_edge):
             tile = dict(tile_x=x, tile_y=y, image_w=width, image_h=height)
-            frame = render(post, "_tile", f"{x1-x}x{y1-y}", live | tile)
+            frame = render(post, "_tile", tile_size, live | tile)
             tiles.append(frame)
+            # Keep the same GPU pipeline for edge tiles. Drop padding on
+            # the CPU; the shader returns before tracing beyond the film.
+            box = (0, 0, min(tile_edge, width - x), min(tile_edge, height - y))
             with Image.open(work / "_tile.png") as pixels:
-                image.paste(pixels.convert("RGB"), (x, y))
+                image.paste(pixels.crop(box).convert("RGB"), (x, y))
     image.save(work / f"{name}.png")
     return {"size": size, "live": live, "tiles": tiles}
-
 
 
 def capture(work, shots):

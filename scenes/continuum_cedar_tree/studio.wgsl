@@ -210,6 +210,7 @@ fn photograph_sample(px: vec2f,offset: vec2f,size: vec2f,mode: vec4u,ctl: vec3f,
     let size = select(vec2f(frame.size.xy),film.zw,all(film.zw>vec2f(0)));
     // Use parent pixel coordinates for every tap and every scramble.
     let px_full = film.xy+px.xy;
+    if any(px_full>=size) { return vec4f(0.,0.,0.,1.); }
     let mode = vec4u(round({{VIEW}}()));
     let ctl = {{CONTROLS}}();
     if mode.z==9u { return vec4f(seam_probe(px_full/size,u32(round(ctl.z))),1); }
