@@ -49,3 +49,27 @@ The revised hull projection predicts 5.8% top margin and 10.4% ground margin at 
 **Observed.** The final run frames show the shoulder mass sweeping forward against the slower dolly. The native inhale frame shows the outer cheek branches exposed, and the red roar frame keeps the mouth silhouette clear. The first complete run clip decodes as 58 unique H.264 frames. Study 02 replaced its v3 master during our 192-frame shoot while refining the limiter. The new normalized table differs in 189 of 192 rows.
 
 **Direction.** Keep picture and soundtrack sample-locked to the exact v3 take that drove the native surfaces and shock camera. The original WAV and packet were preserved in this archive’s `inputs/` before the replacement. Mux from those immutable bytes and verify the delivered AAC against an independent encode of them. Swapping to the sibling’s new WAV alone would produce a measurable audio-to-picture mismatch. The pinned take’s SHA-256 is `a84c4a7e3b2b6f00a2eefffa67e22b2e91a0a7a8fcf8e2ac53c987ed03f7f9b1`.
+
+## 2026-12-04 10:07 UTC · Delivery score
+
+I inspected the archived 12-exposure WebP and the full-size inhale and roar. The three-quarter view shows the low catch, rising shoulder and rear feet gathering beneath the trunk. The pivot exposes the face before the jaw opens. The brightest eye pools flatten to saturated red at the vocal crest; the branching outline remains visible. At frame 185 the rendered actor occupies pixels x=110–841 and y=32–482 in a 960×540 frame. Both hands and the feet clear the frame edges.
+
+| Native measure | Result |
+| --- | --- |
+| Forward travel / transverse hip excursion | 3.5253 m / 0.00032 mm |
+| Shoulder rise, three successive stances | 0.4405, 0.4438, 0.4471 m |
+| Worst terminal knuckle drift | 0.000579 mm |
+| Angular-limit violations in 769 ticks | 0 at 8 rad/s (0.001° measurement tolerance) |
+| Maximum jaw drop / final wrist span | 0.3725 m / 5.2432 m |
+| Ribs intersected at frames 136, 145, 153 | 2.94, 3.81, 2.75 mm interior hand witnesses |
+| Held-frame acoustic interventions at frame 104 | 2,383 pixels changed by rumble alone, 11,556 by vocal peak alone, each over four display code values |
+
+The 8 s cut contains 192 distinct exposures. The run contains 58 exposures, covering 0.000–2.375 s and playing for 2.4167 s at 24 fps. Both MP4s use H.264/yuv420p and stereo 48 kHz AAC, with moov before mdat. Full-stream FFmpeg decode passed and macOS AVFoundation reports both movies playable with one video and one audio track. The encoded AAC packets match independent encodes of the archived input byte-for-byte.
+
+Both changed Loft modules passed the warmed checker. The entire branch diff under crates/ is empty. Capture used a shared Apple M4; the reported p95 is diagnostic only. Reproduce with the prebuilt Loft binaries and the archived inputs:
+
+```sh
+uv run --script scenes/monolith_golem/render_motion.py "$ARCHIVE" \
+  --wav "$ARCHIVE/inputs/roar_master_v3.wav" \
+  --signals "$ARCHIVE/inputs/audio_signals.json" --gpu-util 45
+```
