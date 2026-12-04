@@ -113,16 +113,27 @@
     {
       "id": "study_05_epic_aaa_multibounce_movie",
       "wave": 2,
-      "title": "Epic AAA Multi-Bounce HDR Atmospheric Hero Movie (Composite Granite-Obsidian + Dual-Signal Lava Eyes + Arm-Vault Cinema + Audio v3)",
+      "title": "Epic AAA Multi-Bounce HDR Atmospheric Hero Movie (Composite Granite-Obsidian + Dual-Signal Sound-Driven Lava + Gorilla Arm-Vault Cinema + Audio v3)",
       "engine": "multi_bounce_hdr",
       "base_files": [
         "scenes/monolith_golem/main.loft",
-        "scenes/monolith_golem/capture_carved.loft",
+        "scenes/monolith_golem/composite.loft",
+        "scenes/monolith_golem/composite_part.wgsl",
+        "scenes/monolith_golem/orbital_fissures.wgsl",
+        "scenes/monolith_golem/molten.wgsl",
         "scenes/monolith_golem/transport.wgsl",
+        "scenes/monolith_golem/fast_motion_preview.loft",
+        "scenes/monolith_golem/motion_preview.loft",
+        "scenes/monolith_golem/performance.wgsl",
+        "scenes/monolith_golem/motion_pose.wgsl",
         "stdlib/audio/signal.loft",
-        "stdlib/materials/volume_fissures.wgsl"
+        "stdlib/audio/signal.wgsl",
+        "stdlib/materials/volume_fissures.wgsl",
+        "stdlib/materials/granite_obsidian.wgsl",
+        "tools/audio/loft_obsidian_audio_v3.py",
+        "tools/audio/extract_signals.py"
       ],
-      "goal": "Wave 2 final hero integration after merging Wave 1.6 winners: fuse Composite Dark Granite + Volume-Carved Obsidian + Dual-Signal Sound-Driven Lava Eyes (rumble_signal widening scope on look-up, roar_peak_signal surging orange->crimson-red HDR light magnitude) + Gorilla Arm-Vault Run & Cinematic Camera Choreography + Moody Volcanic Cavern Key/Rim Lighting & Atmospheric Haze/Ash + Dense Obsidian Roar Audio v3 into the final 8.0s multi-bounce HDR movie (libx264 yuv420p + AAC 48kHz). Deliver renders/obsidian_golem_epic_aaa_h264.mp4, renders/epic_hero_contact_12f.webp, renders/epic_hero_stills_4k.webp, renders/metrics.json, and NOTES.md.",
+      "goal": "OVERNIGHT HERO BAKE — Wave 2 final multi-bounce HDR atmospheric movie (0 LOC in crates/, MANDATORY QuickTime-safe libx264 -pix_fmt yuv420p -crf 17 -movflags +faststart + AAC 48kHz stereo — NEVER AV1!): All 5 Wave 1.6 winners are now merged on HEAD! Fuse them into ONE cohesive, breathtaking 8.0s (192 frames @ 24 fps, 960x540 widescreen) Multi-Bounce HDR Atmospheric Hero Movie: (1) COMPOSITE GEOLOGY: Dark Weathered Quarry Granite + B+H Volume-Carved fissures + larger fractured obsidian slabs & leaking black glass veins (from composite.loft / granite_obsidian.wgsl) on the animated 66-rock Monolith Golem! (2) SOUND-DRIVEN COMPUTE GRAPH (stdlib/audio/signal): Load the real Audio v3 signals extracted directly from /Users/nicholasbardy/git/loft/out/rollouts/obsidian_golem_epic_v2/20261204_epic_v2_astra/study_02_audio_v3_dual_signal_graph/renders/audio_signals.json (and roar_master_v3.wav) so: (a) rumble_signal (30-180 Hz) widens the orbital lava eye seams outward across the granite brow/cheek during the pre-roar look-up inhale; (b) roar_peak_signal (400-2800 Hz) surges HDR emission magnitude and shifts blackbody color continuously from warm golden-orange -> blazing volcanic crimson-red across eyes, branching seams, AND an incandescent glowing crimson interior throat/maw during the jaw-drop roar; (c) impact_shock drives brief molten crack surges & subtle camera shockwave micro-tremor on knuckle plants and all 3 chest beats! (3) MOTION & CINEMATOGRAPHY: True gorilla knuckle-vault arm-hoist run (0.0-2.4s, 0 IK snaps, <1mm drift) -> crane-down & push-in pivot/look-up (2.4-3.8s) -> visceral low-angle roar close-in WITH FULL SKULL CROWN HEADROOM (3.8-5.4s) -> curved Bezier overswing two-fisted chest beats with sternum recoil & tremor (5.4-6.6s) -> heroic low-angle pull-back framing the arms-wide cocked-brow 'what, fight me!' challenge stance (6.6-8.0s). (4) ATMOSPHERE & MOODY VOLCANIC LIGHTING: Dramatic dark volcanic caldera/obsidian cavern environment — cool slate-blue rim light carving the silhouette, moody overhead directional key light, grounded dark volcanic basalt arena floor with real cast shadows, and subtle depth-layered volumetric volcanic haze/floating ember-ash that visibly catches the surging crimson-red HDR roar glow! (5) BUDGETING & VERIFICATION: Choose a clean multi-bounce sample count (e.g. 4-8 SPP + temporal/spatial polish or adaptive 8-12 SPP on hero close-up frames) so all 192 frames render reliably overnight via agent-build --gpu-burst with 0 non-finite HDR pixels, PLUS render 4 ultra-crisp 16-32 SPP 1400px+ hero keyframe stills (Arm-Vault Run, Pre-Roar Look-Up Seams, Blazing Crimson Roar Peak, Challenge Stance) into renders/epic_hero_stills_4k.webp! Mux roar_master_v3.wav cleanly at 0-sample lag into renders/obsidian_golem_epic_aaa_h264.mp4, visually inspect renders/epic_hero_contact_12f.webp and renders/epic_hero_stills_4k.webp, verify ffprobe codec=h264 pix_fmt=yuv420p + aac, and save renders/metrics.json and NOTES.md.",
       "deliverables": [
         "renders/obsidian_golem_epic_aaa_h264.mp4",
         "renders/epic_hero_contact_12f.webp",
