@@ -148,5 +148,5 @@ fn volcanic_surface(site: StoneSite, variant: u32, primary: bool) -> StoneSurfac
   }
   // Perturbations change shading only. Offset rays with the geometric normal.
   let faced = normalize(n+bump-n*dot(bump,n));
-  return StoneSurface(base,faced,rough,0.,.525,0.,flakes,emission,1.);
+  return StoneSurface(base,faced,rough,0.,.5,0.,flakes,emission,1.);
 }

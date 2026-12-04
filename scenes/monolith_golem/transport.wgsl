@@ -1,5 +1,7 @@
 {{STONE_PBR}}
 {{GLASS}}
+{{CORE}}
+{{OBSIDIAN}}
 {{RIG}}
 {{RAY_BOUNDS}}
 
@@ -209,9 +211,11 @@ fn fire_seams(p: vec3f, n: vec3f, id: u32) -> f32 {
          *(1.-smoothstep(.005,.029,seam))*smoothstep(-.12,.28,n.y);
 }
 
-fn material(hit: SurfaceHit, fp: f32, variant: u32, primary: bool) -> StoneSurface {
+fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bool) -> StoneSurface {
   let p = hit.p;
   let n = hit.n;
+  let footprint = continuum_fp_from_cone(cone_w,n,view);
+  let fp = sqrt(footprint.width_m*footprint.min_axis_m);
   if hit.id == LEFT_EYE || hit.id == RIGHT_EYE {
     let emit = 1.9*{{EYE_EMISSION}}(p-{{EMBER_CENTER}}(hit.id-LEFT_EYE));
     return StoneSurface(vec3f(0),n,1.,0.,0.,0.,0.,emit,1.);
@@ -226,6 +230,37 @@ fn material(hit: SurfaceHit, fp: f32, variant: u32, primary: bool) -> StoneSurfa
     let base = mix(mortar,select(ground,slab,hit.id==DAIS),smoothstep(.001,.031,cuts));
     let norm = normalize(n+.022*vec3f(sin(53.*p.x+sin(12.*p.z)),0,sin(42.*p.z+sin(14.*p.x))));
     return StoneSurface(base,norm,.83,0.,.38,0.,0.,vec3f(0),1.);
+  }
+  if round({{PRESET}}()) == 6. {
+    let ctl = {{CONTROLS}}();
+    // Keep all 32 seed bits: a float control would alias distinct histories.
+    // Only the rest-space lookup changes; every stone reads the same two donors.
+    let rock_seed = u32(ctl.x)^continuum_hash(hit.id*2654435761u+17u);
+    var center = vec3f(-.06,2.08,.73);
+    let head_x = normalize(vec3f(1,.067,.085));
+    let head_z = normalize(cross(head_x,vec3f(0,1,0)));
+    var frame_ws = mat3x3f(head_x,cross(head_z,head_x),head_z);
+    if hit.id < LEFT_EYE {
+      center = RayBlocks[hit.id].center_radius.xyz;
+      // The fitted support planes follow each block's long axis. Strip scale
+      // and keep the third plane's handedness so a millimetre stays a millimetre.
+      let x = normalize(RayBlocks[hit.id].planes[0].xyz);
+      let b = RayBlocks[hit.id].planes[1].xyz;
+      let y = normalize(b-x*dot(b,x));
+      let z = cross(x,y);
+      frame_ws = mat3x3f(x,y,z*sign(dot(z,RayBlocks[hit.id].planes[2].xyz)));
+    }
+    let local = transpose(frame_ws);
+    let offset = 2.7*(vec3f(glass_random(rock_seed+1u),glass_random(rock_seed+2u),
+                            glass_random(rock_seed+3u))-.5);
+    let local_fp = MaterialFootprint(local*footprint.dx_m,local*footprint.dy_m,
+                                     footprint.width_m,footprint.min_axis_m);
+    let g = continuum_obsidian_seeded(local*(p-center)+offset,local*n,local_fp,ctl,rock_seed);
+    let tint = mix(vec3f(.83,.88,.94),vec3f(1.12,1.03,.92),glass_random(rock_seed+4u));
+    // The polish varies most on exposed glass. Leave the matte rind's width intact.
+    let dr = .030*(glass_random(rock_seed+5u)-.5)*(1.-smoothstep(.09,.25,g.roughness));
+    return StoneSurface(g.albedo*tint,frame_ws*g.normal,max(.04,g.roughness+dr),
+                        0.,OBSIDIAN_F0/.08,0.,0.,vec3f(0),1.);
   }
   let fire = select(0.,fire_seams(p,n,hit.id),variant==4u);
   let site = StoneSite(p,n,fp,.6,hit.cavity,hit.wear,0.,0.,fire);
@@ -319,6 +354,8 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
   var hit = first;
   var stone = surface;
   var wo = v;
+  var cone_w = fp;
+  var spread = fp/max(distance(first.p,frame.eye.xyz),1e-5);
   var energy = vec3f(1);
   var result = vec3f(0);
   var hits = 0u;
@@ -332,7 +369,7 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
     result += energy*stone.emission;
     if vertex+1u == PATH_VERTICES || hit.id == LEFT_EYE || hit.id == RIGHT_EYE { break; }
     if op_luma(energy*stone.albedo) > .00018 {
-      result += energy*direct_studio(hit,stone,wo,light_xi,fp,vertex==0u);
+      result += energy*direct_studio(hit,stone,wo,light_xi,cone_w,vertex==0u);
     }
     let sample = sample_bsdf(hit,stone,wo,xi);
     energy *= sample.weight;
@@ -349,7 +386,11 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
     hits += 1u << (6u*vertex);
     hit = world_surface(o,sample.d,next);
     wo = -sample.d;
-    stone = material(hit,bl_footprint_width(fp,next.t,.021),variant,false);
+    // Propagate the perpendicular cone before projecting it onto the next face.
+    let width = select(1.,stone.roughness,sample.specular);
+    cone_w = continuum_advance_cone(cone_w,next.t,spread,width);
+    spread += 2.*width*width;
+    stone = material(hit,cone_w,wo,variant,false);
     found_emit = found_emit || any(stone.emission > vec3f(1e-4));
     found_reflection = found_reflection || (sample.specular && hit.id != DAIS && hit.id != FLOOR);
   }
@@ -411,8 +452,8 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
       color += studio_backdrop(d)*f32(count/4u);
       continue;
     }
-    let fp = stone_footprint(first.p,first.n,-d);
-    let surface = material(first,fp,variant,true);
+    let fp = 2.*distance(frame.eye.xyz,first.p)/(f32(frame.size.y)*abs(frame.view_proj[1][1]));
+    let surface = material(first,fp,-d,variant,true);
     for (var i=tap; i<count; i+=4u) {
       let path = integrate(first,surface,-d,fp,i,count,key,variant);
       color += mix(path.light,studio_backdrop(d),backdrop);
