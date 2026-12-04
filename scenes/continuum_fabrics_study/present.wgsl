@@ -18,9 +18,10 @@
         rgb *= .64;
         rgb = saturate(rgb*(2.51*rgb+.03)/(rgb*(2.43*rgb+.59)+.14));
     }
-    // The material targets linear RGB. PNG is a display-space artifact.
-    if channel<=1u {
-        rgb = select(12.92*rgb,1.055*pow(max(rgb,vec3f(0)),vec3f(1./2.4))-.055,rgb>vec3f(.0031308));
+    // Loft renders the Swapchain as sRGB. Invert that transfer for the
+    // numeric AOVs and probes so their PNG bytes retain the authored values.
+    if channel>=2u {
+        rgb = select(rgb/12.92,pow(max((rgb+.055)/1.055,vec3f(0)),vec3f(2.4)),rgb>vec3f(.04045));
     }
     return vec4f(rgb,1.);
 }
