@@ -36,6 +36,8 @@ struct StoneSurface {
   scatter: f32,
   emission: vec3f,
   micro_ao: f32,
+  // Length is the resolved areal fraction; direction is the mineral face.
+  flake: vec3f,
 }
 
 fn stone_footprint(p: vec3f, n: vec3f, v: vec3f) -> f32 {
@@ -89,7 +91,7 @@ fn finish_stone(site: StoneSite, relief: StoneRelief, base: vec3f, rough: f32, s
   let roughness = clamp(rough+strength*(relief.roughness-.74),.32,.95);
   let filtered = bl_fold_roughness(roughness,relief.slope_variance*strength*strength,1.);
   let normal = normalize(site.n+strength*relief.slope);
-  return StoneSurface(base,normal,min(filtered,.96),0.,.44,0.,0.,vec3f(0),mix(1.,relief.ao,strength*.26));
+  return StoneSurface(base,normal,min(filtered,.96),0.,.44,0.,0.,vec3f(0),mix(1.,relief.ao,strength*.26),vec3f(0));
 }
 
 fn stone_grain(site: StoneSite, frequency: f32) -> f32 {

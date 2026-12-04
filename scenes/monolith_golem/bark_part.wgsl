@@ -32,5 +32,5 @@ fn part_surface(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,
     side.normal = normalize(mix(side.normal,cut_normal,cap));
     side.roughness = mix(side.roughness,cut.roughness,cap);
   }
-  return StoneSurface(side.albedo,side.normal,side.roughness,0.,.50,0.,0.,vec3f(0),1.);
+  return StoneSurface(side.albedo,side.normal,side.roughness,0.,.50,0.,0.,vec3f(0),1.,vec3f(0));
 }
