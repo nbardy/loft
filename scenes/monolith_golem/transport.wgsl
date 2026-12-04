@@ -251,8 +251,13 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
       frame_ws = mat3x3f(x,y,z*sign(dot(z,RayBlocks[hit.id].planes[2].xyz)));
     }
     let local = transpose(frame_ws);
-    let offset = 2.7*(vec3f(glass_random(rock_seed+1u),glass_random(rock_seed+2u),
+    var offset = 2.7*(vec3f(glass_random(rock_seed+1u),glass_random(rock_seed+2u),
                             glass_random(rock_seed+3u))-.5);
+    if ctl.y==2. {
+      // Quarry blocks are extracted at an existing joint. Put its tensile
+      // root near the block centre, with a seeded offset through the rind.
+      offset = glass_anchor(rock_seed)+offset*.11;
+    }
     let local_fp = MaterialFootprint(local*footprint.dx_m,local*footprint.dy_m,
                                      footprint.width_m,footprint.min_axis_m);
     let g = continuum_obsidian_seeded(local*(p-center)+offset,local*n,local_fp,ctl,rock_seed);
@@ -260,7 +265,7 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
     // The polish varies most on exposed glass. Leave the matte rind's width intact.
     let dr = .030*(glass_random(rock_seed+5u)-.5)*(1.-smoothstep(.09,.25,g.roughness));
     return StoneSurface(g.albedo*tint,frame_ws*g.normal,max(.04,g.roughness+dr),
-                        0.,OBSIDIAN_F0/.08,0.,0.,vec3f(0),1.);
+                        0.,g.f0/.08,0.,0.,vec3f(0),1.);
   }
   let fire = select(0.,fire_seams(p,n,hit.id),variant==4u);
   let site = StoneSite(p,n,fp,.6,hit.cavity,hit.wear,0.,0.,fire);
@@ -291,7 +296,7 @@ fn reflectance(s: StoneSurface) -> vec3f {
   return vec3f(.08*s.specular);
 }
 
-fn direct_studio(hit: SurfaceHit, s: StoneSurface, wo: vec3f, xi: vec4f, fp: f32, primary: bool) -> vec3f {
+fn direct_studio(hit: SurfaceHit, s: StoneSurface, wo: vec3f, xi: vec4f, fp: f32, primary: bool, rough_host: bool) -> vec3f {
   // These probabilities are proportional to box radiance times chart area
   // with a floor for the narrow rim and fill strip.
   var i = 0u;
@@ -311,6 +316,13 @@ fn direct_studio(hit: SurfaceHit, s: StoneSurface, wo: vec3f, xi: vec4f, fp: f32
   if ray_hit(ray_origin(hit,l),l,0.,FAR,false,departed_block(hit,l)).id != MISS { return vec3f(0); }
   let f = op_schlick(reflectance(s),nl);
   var brdf = s.albedo*(1.-f)*.318309886;
+  if rough_host {
+    // A broad basalt lobe sees the entire softbox. Sampling its solid angle
+    // resolves pitted grain without rare bright panel hits in the matte rind.
+    let local = transpose(openpbr_frame(s.normal,vec3f(.8,.22,-.17)));
+    let v = local*normalize(wo+s.normal*max(.035-dot(wo,s.normal),0.));
+    brdf += eval_multiscatter_ggx(v,local*l,vec2f(s.roughness*s.roughness),reflectance(s),vec3f(1));
+  }
   if primary && s.scatter > 0. {
     // A sparse mica lobe uses the same window visibility as the base.
     let basis = transpose(openpbr_frame(s.normal,vec3f(.8,.19,-.3)));
@@ -368,8 +380,10 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
     let light_xi = strata(sample_id,count,hash_u(0x537e9a17u*(vertex+1u))).wyzx;
     result += energy*stone.emission;
     if vertex+1u == PATH_VERTICES || hit.id == LEFT_EYE || hit.id == RIGHT_EYE { break; }
-    if op_luma(energy*stone.albedo) > .00018 {
-      result += energy*direct_studio(hit,stone,wo,light_xi,cone_w,vertex==0u);
+    let rough_host = round({{PRESET}}())==6. && {{CONTROLS}}().y==2. &&
+                     (hit.id<LEFT_EYE || hit.id==HEAD) && stone.roughness>=.49;
+    if rough_host || op_luma(energy*stone.albedo) > .00018 {
+      result += energy*direct_studio(hit,stone,wo,light_xi,cone_w,vertex==0u,rough_host);
     }
     let sample = sample_bsdf(hit,stone,wo,xi);
     energy *= sample.weight;
@@ -379,7 +393,9 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
     if next.id == MISS {
       // The panel portion of the diffuse integral uses next-event sampling.
       // The complementary bounce estimator owns the dim continuous fill.
-      if sample.specular { result += energy*env_radiance(sample.d); }
+      // The rough host already integrated the panel lobe above. Its BSDF
+      // ray still owns continuous fill and every subsequent surface bounce.
+      if sample.specular && !rough_host { result += energy*env_radiance(sample.d); }
       else { result += energy*env_fill(sample.d); }
       break;
     }

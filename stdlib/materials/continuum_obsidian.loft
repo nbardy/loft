@@ -2,7 +2,7 @@ use stdlib::materials::continuum::{ContinuumState,continuum_inputs,continuum_ban
 
 # context Integer fracture history, shared by rest-space impacts and donor deposition
 pub param seed: f = 1 in 0..65535
-# context 0 tumbled fractured glass, 1 smoky flow veil, 2 chiseled basalt and glass
+# context 0 tumbled fractured glass, 1 folded mineral smoke in glass, 2 glass exposed inside basalt fissures
 pub param variant: f = 0 in 0..2
 # context Surface polish, from abraded glass to a crisp tumbled reflector
 pub param polish: f = 0.85 in 0..1
