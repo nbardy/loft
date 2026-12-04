@@ -20,7 +20,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 MONOLITH = HERE.parent / "monolith_golem"
 sys.path.insert(0, str(HERE.parent / "continuum_obsidian_sheet"))
-from study_capture import Sheet, face_crop, render, server
+from study_capture import Sheet, TOOLS, face_crop, render, server
 
 FINISHES = {
     "granite": ("Coastal Granodiorite", "Chiselled Aji Granite", "Weathered Quarry Granite"),
@@ -37,7 +37,7 @@ SCRATCH = (Path.home() / ".gemini/antigravity-cli/brain"
            / "64a56354-581d-4618-8b99-bf515f6b920d/scratch")
 OUTPUT = Path.home() / "git/loft/out/pairwise_continuum_2026_12_04/v12_wrapped_granite_bark"
 GATE = ["agent-build", "--gpu", "--gpu-util", "50", "--max-wait", "10",
-        "--max-minutes", "15", "Wrapped Continuum multi-bounce visual capture", "--"]
+        "--max-minutes", "25", "Wrapped Continuum multi-bounce visual capture", "--"]
 STUDY_SIZE = "1200x750"
 HERO_SIZE = "1400x1400"
 
@@ -83,6 +83,10 @@ def capture(work, material, group):
     manifest = dict(frames={}, allocation=int(os.environ["AGENT_BUILD_GPU_PCT"]),
                     gate=subprocess.check_output(["agent-build", "--status"], text=True))
     scene = (MONOLITH if group == "monolith" else HERE) / f"{material}.loft"
+    layout = json.loads(subprocess.check_output([TOOLS, "inspect", scene, "--json"]))
+    bank = next(row for row in layout["gpu_tables"] if row["name"] == "ContinuumBank")
+    manifest["bank_bytes"] = bank["capacity"] * bank["stride_bytes"]
+    manifest["source_commit"] = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if group == "monolith":
         frames = [(f"hero-{v}", HERO_SIZE, dict(variant=v, seed=1, samples_per_pixel=32))
                   for v in range(3)]
@@ -206,21 +210,25 @@ def main():
     parser.add_argument("--scratch", type=Path, default=SCRATCH)
     parser.add_argument("--out", type=Path, default=OUTPUT)
     parser.add_argument("--compose-only", action="store_true")
-    parser.add_argument("--batch", nargs=2, metavar=("MATERIAL", "GROUP"), help=argparse.SUPPRESS)
+    parser.add_argument("--batch", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     with TemporaryDirectory(prefix="continuum-v12-") as tmp:
         work = (args.work or Path(tmp)).resolve()
         if args.batch:
-            capture(work, *args.batch)
+            for material in FINISHES:
+                for group in ("studio", "monolith"):
+                    capture(work, material, group)
             return
         out = args.out.resolve()
         out.mkdir(parents=True, exist_ok=True)
+        # Hold one allocation through the contiguous render batch. Each warm
+        # server exits before its successor loads. Typesetting runs after release.
+        if not args.compose_only:
+            subprocess.run([*GATE, sys.executable, __file__, "--work", work, "--batch"],
+                           check=True, env=dict(os.environ, WGPU_BACKEND="metal"))
         all_groups = {}
         for material in FINISHES:
             for group in ("studio", "monolith"):
-                if not args.compose_only:
-                    subprocess.run([*GATE, sys.executable, __file__, "--work", work, "--batch", material, group],
-                                   check=True, env=dict(os.environ, WGPU_BACKEND="metal"))
                 all_groups[f"{material}/{group}"] = json.loads(
                     (work / material / group / "metrics.json").read_text())
             compose_material(work, out, material, args.scratch)
