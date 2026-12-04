@@ -35,3 +35,13 @@
 **Alternatives considered.** Leave the live direct reconstruction inside the wrapped shading loop and extend the gate. Both GPU shares are currently reserved by running jobs, so a regular shared allocation with a longer limit cannot start. The original comparison channel already provides an analytic hand-lens control and the bake samples that same function.
 
 **Observed result.** Pending native preview. The first studio server has not emitted an image during its initial shared burst.
+
+The baked native graph reached the first 1,400 px beauty in under 30 seconds of its shared allocation. Its opening count and colors are visually plausible, and the crown's alternating cream stripes are greatly reduced. The render still looks like smooth peach-colored timber with cuts applied to it. A common pale shoulder on individual scratches makes the marks read as freshly incised. This iteration is preserved as lossless PNG in `attempt_02/`.
+
+## 2026-12-04 06:43 UTC — Lift the scales and weather their full faces
+
+**Hypothesis.** Delamination peels a broad lamina off its neighbor. Reuse the fissure's wide flank with much more height and a wider wear mask, and keep its narrow lip lower. Increase overlap across growth lanes and pass the fissures through the same bounded donor warp. Preserve medium fibre relief in the quiet plate interiors through a low-amplitude, axially biased band. Use less orange reflectance on exposed ridges and vary the shoulder's weathering in short patches. Expect a less smooth host, weathered silver across contiguous lips, more varied line angles and larger sheets under rake. A wrapped count of one has zero circumferential derivative. For two or more sites the smallest step is 75% of nominal, giving a conservative 0.444 lower bound on the circular warp determinant and 0.584 in an open chart.
+
+**Alternatives considered.** Simply darkening the cut faces would leave isolated scratch silhouettes. Restoring the unattenuated long donor would bring back the curved-head stripe cadence. Keep the old growth evaluator and shared 66-part geometry, and change where the live split curves interrupt their fibres.
+
+**Observed result.** Pending the weathered-plate renders.
