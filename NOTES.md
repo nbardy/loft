@@ -39,3 +39,26 @@ The front view conceals strike depth. Transforming inner hand-surface witnesses 
 ## 2026-12-04 06:52 UTC · Confirm both fists at their scheduled impacts
 
 The expanded surface samples put the nearest right-hand witness at +3.02 mm one tick after its cue. Both left contacts also arrive one tick after their cues. Advance the surface contact through target depth: move the left destination back 6 mm and the right back 11 mm. The measured field sensitivity is about 0.9 m/m, predicting a negative witness at each impulse tick and less than 1 cm at the deepest sampled witness. Preserve the existing clips until the revised checks complete.
+
+## 2026-12-04 06:58 UTC · Final scored take
+
+Rendered source `502c8cb5`. Both AV1 movies decode at 768×512 and 24 fps. The main take has 192 distinct source frames over 8.000 s. The lateral walk has 58 distinct frames, through the last sample before the 2.4 s handoff. Inspected the final q95 WebP directly and every decoded movie frame in six consecutive frame sheets.
+
+| Measurement | Final |
+| --- | ---: |
+| Simulation samples, inclusive of the 8 s endpoint | 769 at 96 Hz |
+| Largest delivered link turn | 19.0973° per frame (19.0986° bound) |
+| Pole-crossing and target-teleport stress peak | 4.774643° per tick (4.774648° bound) |
+| Largest planted wrist or ankle drift | 0.000580 mm |
+| Largest rigid link length error | 0.000175 mm |
+| Conservative margin above the flat dais, all 65 slabs | +0.090 mm |
+| Approach travel / vertical load spring range | 2.039 m / 0.166 m |
+| Peak jaw drop / final wrist span | 0.263 m / 5.243 m |
+| Rib field at the three impact ticks | −2.58, −2.77, −2.75 mm |
+| GPU p95, Apple M4 Metal at 20% shared allocation | 25.65 ms |
+
+The angular guarantee follows from the radius of the update ball around each old unit link. Its radius is sin(min(0.60, rate × dt)), so the normalized new direction lies inside the corresponding tangent cone even during a target teleport. The rate limit can leave an unreachable command unmet. The JSON reports that residual independently for each limb.
+
+The head leads the planted pivot, resolves into an open-mouth recoil and then tucks into the shrug. The hands cross the chest on three alternating beats, return outside the face and open to different heights. The rear foot is partly occluded by the large thigh in the lateral walk. The brow is easier to read in the native clip than on the reduced plate. The close strike instrument reports signed chest-field values at interior finger witnesses. Every scored impact contains an actual overlap and the deepest sampled value stays within 7.0 mm.
+
+Reproduce with `uv run --script scenes/monolith_golem/render_motion.py ARCHIVE`. Add `--review` for the 12-pose draft and its audit. The capture uses the prebuilt binaries and a cooperative GPU reservation. The five changed Loft files passed `./target/lab/loft check`, the skill validator passed, and the rollout diff under `crates/` is empty.
