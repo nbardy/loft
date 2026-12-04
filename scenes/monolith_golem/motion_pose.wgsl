@@ -49,8 +49,8 @@ const BIND_ANK_R:  vec3f = vec3f( 0.77, 0.225, -0.63);
 const L1_LEG:      f32   = 0.6139218;
 const L2_LEG:      f32   = 0.7345237;
 
-const WRIST_Y_PLANT: f32 = 0.482;
-const ANKLE_Y_PLANT: f32 = 0.248;
+const WRIST_Y_PLANT: f32 = 0.444;
+const ANKLE_Y_PLANT: f32 = 0.222;
 
 const WALK_YAW:  f32 = 0.56;
 const WALK_DIST: f32 = 1.85;

@@ -1,15 +1,12 @@
 # 66-rock Obsidian Monolith Golem — Stateful Spore-DCM + Soft-IK + Disney Spring Motion Preview.
 # 0 LOC in crates/: pure stdlib/motion + scenes/monolith_golem.
-use self::main::{slab_layout, block_support, block_combine, dais_field, dais_cuts, eye_field, eye_emission, ember_center}
+use self::main::{slab_layout, block_support, block_combine, dais_field, dais_cuts, eye_field, eye_emission, ember_center, hdr_audit}
 use stdlib::sdf::solid::{ellipsoid, round_box, smin, smax, ssub}
 use stdlib::motion::solve::{soft_clamp_reach, ik_soft_end, solve_2bone_ik_soft, ik_hinge_angle}
 use stdlib::motion::dcm::{dcm_time_constant, dcm_quadruped_cop, dcm_guided_step}
 use stdlib::motion::springs::{spring_follow, spring_impulse, cubic_bezier_v3, curved_swing_arc}
 use stdlib::motion::act::{act_beat_envelope, act_impact_impulse}
 use stdlib::motion::lie::{q_from_axis_angle, q_mul, q_rot, q_conj, q_norm}
-
-param audit_hdr: f = 0.0 in 0.0..1.0
-fn hdr_audit() -> f = audit_hdr
 
 # 0: Full 8.0s hero cinematic camera, 1: Fixed low 3/4 gorilla walk camera,
 # 2: Level side-profile contact audit camera, 3: Chest-up acting close-up.

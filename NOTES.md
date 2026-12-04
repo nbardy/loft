@@ -61,4 +61,22 @@ Reading the owner's Wave 1 feedback logs (`study_02_gorilla_knuckle_gait` 5.5/10
 - **Visual Quality:** Unmistakable gorilla weight, bouncy shoulder roll, dramatic jaw-drop roar silhouette, readable curved chest-beat arcs with eyes unobscured, and charismatic wide "fight me!" stance in `gorilla_walk_opus.mp4`, `acting_opus.mp4`, and `motion_contact_12f_opus.webp`.
 
 ### Observed Result
-Pending implementation of `stdlib/motion/` upgrades and `motion_rig.loft`.
+- `stdlib/motion/` upgrades (`solve.loft`, `springs.loft`, `dcm.loft`, `act.loft`) and `scenes/monolith_golem/motion_preview.loft` + `main.loft` passed `./target/lab/loft check` cleanly (`0 LOC` in `crates/`).
+- Exact 120 Hz + 24 fps IK snap audit passed all gates immediately:
+  - `zero_ik_snaps = true`, `0` snaps across all 193 frames (`elbow_l min = 43.95°`, `elbow_r min = 61.26°`, `knee_l min = 87.19°`, `knee_r min = 75.59°`).
+  - `max_planted_wrist_drift_l = 0.000 mm`, `max_planted_wrist_drift_r = 0.000 mm`.
+  - `roar_peak_jaw_drop = 0.2309 m`, `challenge_max_wrist_span = 4.851 m`.
+- First `loft-tools serve` render hit `live param audit_hdr: audit_hdr names 2 different parameters` because `motion_preview.loft` redeclared `param audit_hdr` while importing `self::main`.
+- Exact 11-plane SDF floor audit also caught that `WRIST_Y_PLANT = 0.482` and `ANKLE_Y_PLANT = 0.248` hovered `27–39 mm` above `y = 0` (the chamfered finger/toe SDF sits `+7.68 mm` / `+3.92 mm` above `y = 0` in bind pose).
+
+---
+
+## 2026-12-04 · Attempt 2 · Shared `hdr_audit` Parameter & Flush 1 mm Floor Grounding
+
+### Hypothesis / Direction
+- Export `pub fn hdr_audit()` from `scenes/monolith_golem/main.loft` and reuse it directly in `motion_preview.loft` so `"audit_hdr": 0` resolves unambiguously.
+- Calibrate `WRIST_Y_PLANT = 0.444` (`+1.68 mm` exact 11-plane SDF clearance) and `ANKLE_Y_PLANT = 0.222` (`+0.92 mm` clearance) so planted knuckles and toes sit flush on the stone floor with zero hover and zero penetration.
+- Render the 12-frame storyboard, 4-frame level side-profile contact audit, and 4-frame chest-up face/brow/roar close-up sheet for ruthless visual critique before the full 24 fps MP4 bake.
+
+### Observed Result
+Pending preview render.
