@@ -1,3 +1,4 @@
+{{SOLVE}}
 {{RIG}}
 @group(1) @binding(0) var<storage,read_write> MotionKeys: array<vec4f>;
 const DT = 1./HZ;
@@ -133,7 +134,7 @@ fn bake() {
     for (var i=0u;i<4u;i++) {
       let b=bind_chain(i); let s=select(-1.,1.,(i&1u)==1u);
       var parent=hip_q; var socket=hip+{{ROTATE}}(parent,b.socket-HIPS);
-      var target=goals[i]; var end_rot=yaw(mix(TURN,s*0.12,ease(select(3.05,2.62,i==3u),select(3.38,2.95,i==3u),t)));
+      var desired=goals[i]; var end_rot=yaw(mix(TURN,s*0.12,ease(select(3.05,2.62,i==3u),select(3.38,2.95,i==3u),t)));
       var pole=vec3f(s*0.38,0.,0.94);
       if i<2u {
         parent=chest_q;
@@ -150,22 +151,22 @@ fn bake() {
         let rest=mix(mix(ready,flare,roar),punch,guard);
         let wide=vec3f(s*2.62,select(2.57,2.36,i==1u),0.69);
         let action={{ARC}}(rest,wide,vec3f(s*0.31,-0.43,0.32),open.x);
-        target=mix(target,chest+{{ROTATE}}(parent,action-HIPS),release);
+        desired=mix(desired,chest+{{ROTATE}}(parent,action-HIPS),release);
         let hand_q=orient(s*mix(-1.80,-2.88,hand[i].x)*guard,-0.58-1.65*open.x,-s*0.49*open.x);
         end_rot={{SLERP}}(yaw(TURN),{{MUL}}(parent,hand_q),release);
         pole=mix(vec3f(s*0.60,-0.02,-0.84),vec3f(s*0.90,-0.70,-0.35),release);
       }
       let l1=distance(b.hinge,b.socket); let l2=distance(b.tip,b.hinge);
-      frames[i]={{IK}}(frames[i],target-socket,{{ROTATE}}(parent,normalize(pole)),l1,l2,8.,DT);
+      frames[i]={{IK}}(frames[i],desired-socket,{{ROTATE}}(parent,normalize(pole)),l1,l2,8.,DT);
       let hinge=socket+l1*frames[i].upper;
       let tip=hinge+l2*frames[i].lower;
       let j=base+8u+5u*i;
       MotionKeys[j]=vec4f(socket,holds[i]); MotionKeys[j+1u]=vec4f(hinge,l1);
-      MotionKeys[j+2u]=vec4f(tip,l2); MotionKeys[j+3u]=vec4f(target,0.);
+      MotionKeys[j+2u]=vec4f(tip,l2); MotionKeys[j+3u]=vec4f(desired,0.);
       MotionKeys[j+4u]=end_rot;
     }
     MotionKeys[base+28u]=vec4f(load.x,recoil.x,impact,1.);
-    // Equal links encounter zero chord, full extension, a reversed pole and a target teleport.
+    // Equal links encounter zero chord, full extension, a reversed pole and a desired teleport.
     let stress_goal=vec3f(1.8*sin(2.4*t)+select(0.,1.6,t>=4.),0.03*sin(t),0.);
     stress={{IK}}(stress,stress_goal,vec3f(1.,sin(3.*t),0.),0.7,0.7,8.,DT);
     MotionKeys[base+29u]=vec4f(stress.upper,0.); MotionKeys[base+30u]=vec4f(stress.lower,0.);

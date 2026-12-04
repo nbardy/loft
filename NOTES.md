@@ -15,3 +15,5 @@ Walk on four latched pins with asymmetric diagonal timing. Integrate horizontal 
 ## 2026-12-04 06:33 UTC · Bind the planner to the original preview
 
 The 65 rows have different left and right forearm lengths. Measure each chain from its own bind joints. Keep wrist and ankle attachments upright on contact, with a rest-height adjustment for their lowest stone. Use the prior acting renderer's traced proxies, face cut and shadow path. The motion pass will publish one shared pose history for those passes and the instrument. A host-side duplicate solver could drift from the image, so decode the GPU words directly.
+
+**First check.** The warmed checker rejected a reserved WGSL variable name and the missing native declaration for Loft's record return. Added the two-line SoftLimb ABI include used by the scene and documented it beside the solver recipe. The full preview now lowers through nine modules. The main hero and all three library sources also pass the warmed checker.

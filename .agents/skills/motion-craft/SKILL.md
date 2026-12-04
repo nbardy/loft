@@ -24,3 +24,5 @@ Give each action a wind-up, a destination and time to recover. Feed those change
 A fixed-tick bake gives a seekable study. An interactive controller retains the same states between ticks. Audit the pose consumed by the drawing pass, including angle between consecutive normalized links, bone-length error, world-space drift during contiguous pins, and the moment a pin releases. Sample both simulation and delivery rates. Check the near-extension and pole-crossing cases, including a target reversal. A low numerical bound on rotation cannot certify a lively performance.
 
 The worked 96 Hz, 24 fps example and its readback instrument are in `scenes/monolith_golem/fast_motion_preview.loft` and `scenes/monolith_golem/render_motion.py`. The source takes the initial bind, support changes and acting score all the way to the traced stone attachments.
+
+In a custom WGSL pass, include `stdlib/motion/solve.wgsl` alongside the Loft callbacks. It declares the `SoftLimb` record used by the compiled function signatures.

@@ -71,7 +71,7 @@ schedule Main {
   use_camera(Main)
   table(MotionKeys,row: MotionWord,capacity: 24608)
   pass bake_motion reads [FrameUniform] writes [MotionKeys] {
-    dispatch("performance.wgsl","bake",1,rig: "motion_rig.wgsl",mul: q_mul,rotate: q_rot,
+    dispatch("performance.wgsl","bake",1,solve: "../../stdlib/motion/solve.wgsl",rig: "motion_rig.wgsl",mul: q_mul,rotate: q_rot,
       bind: limb_bind,ik: soft_2bone_step,advance: dcm_state_step,
       track: tracking_cmp,home: goal,landing: capture_landing,hull: support_hull,hold: hold,
       spring: impact_spring,arc: swing_arc,slerp: q_slerp)
