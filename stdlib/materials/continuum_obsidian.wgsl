@@ -71,12 +71,15 @@ fn glass_flow(p: vec3f,seed: u32) -> vec4f {
     let k1 = vec3f(5.,3.8,-2.5);
     let phi = 6.28*glass_random(seed);
     let axis = normalize(vec3f(.58+.14*sin(phi),.64+.16*cos(phi),-.50));
-    return vec4f(dot(p,axis)+.067*sin(dot(p,k0)+phi)+.019*sin(dot(p,k1)-phi),
-                 axis+.067*cos(dot(p,k0)+phi)*k0+.019*cos(dot(p,k1)-phi)*k1);
+    let fold = vec3f(10.8,-7.3,1.4);
+    let a = dot(p,fold)+1.2*sin(dot(p,k0)-phi);
+    return vec4f(dot(p,axis)+.092*sin(dot(p,k0)+phi)+.031*sin(dot(p,k1)-phi)+.022*sin(a),
+                 axis+.092*cos(dot(p,k0)+phi)*k0+.031*cos(dot(p,k1)-phi)*k1+
+                 .022*cos(a)*(fold+1.2*cos(dot(p,k0)-phi)*k0));
 }
 fn glass_level(layer: i32,seed: u32) -> f32 {
     let k = continuum_hash(bitcast<u32>(layer)^seed);
-    return (f32(layer)+.14+.72*glass_random(k))*GLASS_BED_M;
+    return (f32(layer)+.20+.60*glass_random(k))*GLASS_BED_M;
 }
 struct GlassHistory {
     sd: f32, tangent: vec3f, key: u32, wear: f32, grad: vec3f, height: f32, healed: f32, ash: f32,
@@ -277,19 +280,40 @@ fn glass_macro(p: vec3f,n: vec3f,fp: MaterialFootprint,ctl: vec4f,seed: u32) -> 
             sd = h.sd; tangent = basis*h.tangent; plate = h.key;
         }
     }
-    let cell = glass_cell(p,seed);
+    // Basalt breaks more readily along its cooling fabric. Compress the
+    // metric across bedding, then pull the bisector and its width back to metres.
+    var cleavage = mat3x3f(vec3f(1,0,0),vec3f(0,1,0),vec3f(0,0,1));
+    if ctl.y==2. {
+        let a = normalize(vec3f(-.48,.79,.38));
+        let b = normalize(cross(a,vec3f(0,0,1)));
+        let basis = mat3x3f(a,b,cross(a,b));
+        cleavage = mat3x3f(1.45*a,.72*b,basis[2])*transpose(basis);
+    }
+    var cell = glass_cell(cleavage*p,seed);
+    let edge_normal = transpose(cleavage)*cell.across;
+    cell.edge /= length(edge_normal);
+    cell.across = normalize(edge_normal);
     let k = cell.key;
     let phi = 6.283185*glass_random(seed+325u);
     let wave = dot(p,vec3f(13.,-8.,17.))+phi;
-    // Impact flanks own about one sixth of the outcrop. Of the rest, two
-    // cells in five retain smoky inclusions and hackle; the rest polish clear.
-    let medium = f32(glass_random(k+53u)<.40);
+    // Impact flanks own about one sixth of the outcrop. Thresholding the
+    // continuous inclusion field leaves about 36% smoky fabric and 49% quiet glass.
+    let cloud = glass_grit(p*5.8,seed+53u);
+    let medium = smoothstep(.535,.607,cloud);
     let fracture = max(medium,smoothstep(.04,.22,wear));
-    let dish = mix(.18,.64,fracture);
-    grad += dish*cell.q + (.012+.025*fracture)*sin(wave)*normalize(vec3f(13,-8,17));
+    // Two nonparallel shell fronts meet at a shallow angle. Modulating the
+    // first front by a slower crossing wave keeps metre-wide highlights from
+    // breaking into parallel stripes on an otherwise quiet polished section.
+    let bend_axis = vec3f(-6.,9.,-2.);
+    let cross_phase = dot(p,bend_axis)+phi;
+    let front = wave+2.7*sin(cross_phase);
+    let front_grad = vec3f(13,-8,17)+2.7*cos(cross_phase)*bend_axis;
+    let depth = .00036+.00066*fracture;
+    height -= depth*cos(front);
+    grad += depth*sin(front)*front_grad + (.018+.09*wear)*cell.q;
     let glass = vec3f(.006,.008,.010);
     let haze = .5+.5*sin(wave+.9*sin(dot(p,vec3f(18.,9.,-11.))));
-    var base = glass + medium*haze*haze*vec3f(.008,.009,.011);
+    var base = glass + medium*haze*haze*vec3f(.005,.006,.008);
     base = mix(base,vec3f(.028,.029,.030),wear*(.34+.5*ash));
     var r = mix(mix(.077,.042,ctl.z)+.058*medium,.24+.19*ash,wear);
 
@@ -301,21 +325,44 @@ fn glass_macro(p: vec3f,n: vec3f,fp: MaterialFootprint,ctl: vec4f,seed: u32) -> 
     let frame_j = continuum_surface_frame(across);
     let t = dot(p,frame_j[0]);
     let v = dot(p,frame_j[1]);
-    let bend = sin(53.*t+29.*v+phi)+.45*sin(121.*t-48.*v);
-    let opening = signed_edge-.0035*bend;
+    let fabric = glass_noise(vec2f(t*37.,v*29.),joint+8u);
+    let bend = sin(53.*t+29.*v+phi)+.55*abs(sin(121.*t-48.*v))+1.4*(fabric-.5);
+    let opening = signed_edge-.0045*bend;
     let run = fract(3.7*t+glass_random(joint+71u))-.5;
     let fork = opening-.029*run;
     let daughter = run>0. && run<.41 && abs(fork)<abs(opening);
     let dist = select(opening,fork,daughter);
-    let width = select(.00075+.00125*glass_random(joint+8u),.00015+.0007*(1.-run/.41),daughter);
+    let width = select(.0008+.0012*glass_random(joint+8u),.00015+.0007*(1.-run/.41),daughter)
+                *(.30+1.10*fabric)*clamp(length(cross(n,across)),.16,1.);
     let sigma = max(.00007,length(vec2f(dot(fp.dx_m,across),dot(fp.dy_m,across))));
     let aa = .5*sigma;
     // Box integration preserves subpixel mineral coverage down to the 0.3 mm fork.
     let coverage = clamp((min(dist+aa,width)-max(dist-aa,-width))/sigma,0.,1.);
-    let mineralized = f32(glass_random(joint+4u)<.57)*smoothstep(-.35,.32,sin(27.*t+16.*v+phi));
-    let infill = coverage*mineralized*(.40+.60*haze);
+    let mineralized = f32(glass_random(joint+4u)<.79)*smoothstep(-.48,.28,sin(27.*t+16.*v+phi));
+    let infill = coverage*mineralized*(.13+.64*fabric*fabric)*(.64+.36*haze);
     if infill>.01 && abs(dist)<abs(sd) { sd=dist; tangent=frame_j[0]; }
-    healed = max(healed,infill);
+    healed = max(healed,infill*(1.-.72*wear));
+    // Centimetre spalls admit only a hair of silica. Their broken,
+    // staggered lips join the main veins on a hand specimen. Integrate
+    // their physical aperture so distant chips dissolve into the glass.
+    if fp.min_axis_m<.017 && ctl.y!=2. {
+        let chip = glass_cell(p*3.6,seed+439u);
+        let pair = continuum_hash(chip.key^chip.other);
+        let axis = select(-chip.across,chip.across,chip.key<chip.other);
+        let signed_m = select(chip.edge,-chip.edge,chip.key<chip.other)/3.6;
+        let uv = (transpose(continuum_surface_frame(axis))*p).xy;
+        let quartz = glass_noise(uv*63.,pair);
+        let d = signed_m+.0012*sin(dot(uv,vec2f(171.,115.)))+.0018*(quartz-.5);
+        // A closed, grazing joint exposes a narrow lip. Scale the aperture by
+        // its intersection angle so it cannot smear over a curved polished face.
+        let w = (.00012+.00047*quartz)*smoothstep(.14,.43,quartz)*clamp(length(cross(n,axis)),.16,1.);
+        let fw = max(.00004,length(vec2f(dot(fp.dx_m,axis),dot(fp.dy_m,axis))));
+        let cover = saturate((min(d+.5*fw,w)-max(d-.5*fw,-w))/fw);
+        let access = (.09+.58*medium+.18*exp(-abs(sd)/.027))*(1.-.76*wear)*
+                     smoothstep(.18,.49,quartz)*f32(glass_random(pair+2u)<.64);
+        healed = max(healed,cover*access*(.12+.58*quartz*quartz)*
+                     continuum_band_gain(fp.min_axis_m,58.,105.));
+    }
     let rim = exp(-cell.edge/.003)*mineralized;
     grad += .085*rim*across*continuum_band_gain(sigma,95.,390.);
     var phase = 0.;
@@ -328,15 +375,21 @@ fn glass_macro(p: vec3f,n: vec3f,fp: MaterialFootprint,ctl: vec4f,seed: u32) -> 
         let lk = continuum_hash(bitcast<u32>(layer)^seed);
         let d = flow.x-glass_level(layer,seed);
         let along = dot(p,transport);
-        let smoke = glass_noise(vec2f(along*5.,p.z*3.),lk+12u);
+        let smoke = glass_noise(vec2f(along*8.,p.z*4.),lk+12u);
         // A ~52 mm bed in a 235 mm interval exposes a silver interior beside
         // clear glass. Fine laminae follow the same warped isosurface.
-        let w = .021+.013*smoke;
-        let feather = .005+.5*length(vec2f(dot(fp.dx_m,du),dot(fp.dy_m,du)));
-        phase = 1.-smoothstep(w-feather,w+feather,abs(d));
-        let lamina = .5+.5*cos(d*453.+1.4*sin(along*16.));
-        let silver = (.47+.62*smoke)*(.62+.38*mix(.5,lamina,continuum_band_gain(feather*2.,65.,82.)));
-        base = mix(base,vec3f(.100,.123,.145)*silver,phase);
+        let w = .012+.029*smoke;
+        let sigma_u = length(vec2f(dot(fp.dx_m,du),dot(fp.dy_m,du)));
+        // A sharp leading margin trails into entrained smoke. Laminae
+        // converge and disappear along strike as the local bed thins.
+        let u = d/w;
+        let feather = .5*sigma_u/w;
+        phase = smoothstep(-1.18-feather,-.69+feather,u)*(1.-smoothstep(.30-feather,1.65+feather,u));
+        let thread = .5+.5*cos(8.*u+3.*smoke+1.4*sin(along*18.));
+        let lamina = mix(.5,thread,continuum_band_gain(sigma_u,1./w,1.5/w));
+        let cloudiness = glass_noise(vec2f(along*22.,u*.9),lk+27u);
+        let silver = (.32+.68*smoke)*(.40+.40*cloudiness+.25*lamina);
+        base = mix(base,vec3f(.105,.125,.149)*silver,phase);
         r = mix(r,.125+.065*smoke,phase);
     }
     if ctl.y==2. {
@@ -347,15 +400,25 @@ fn glass_macro(p: vec3f,n: vec3f,fp: MaterialFootprint,ctl: vec4f,seed: u32) -> 
         let blend = .5*(1.-smoothstep(0.,max(.0004,aa),cell.edge));
         phase = mix(mirror,neighbor,blend);
         let step_rim = abs(mirror-neighbor)*exp(-abs(cell.edge-.0018)/(.0014+aa))*.0014/(.0014+aa);
-        let basalt = vec3f(.044,.043,.042)*(.80+.34*ash);
+        let basalt = vec3f(.039,.040,.042)*(.90+.35*ash);
         base = mix(basalt,glass,phase);
         r = mix(.56+.12*ash,.051+.015*glass_random(k+25u),phase);
-        grad = .19*(vec3f(glass_random(k+1u),glass_random(k+2u),glass_random(k+3u))-.5)
-              +cell.across*step_rim*.42+.14*grad;
+        grad = .34*(vec3f(glass_random(k+1u),glass_random(k+2u),glass_random(k+3u))-.5)
+              +cell.across*step_rim*.78+mix(.50,.16,phase)*grad;
+        r = mix(r,.20,step_rim*.65);
         healed *= .12+.20*phase;
     }
     let fill = healed*select(.92,.30,ctl.y==1.);
-    base = mix(base,vec3f(.36,.355,.34)*(.51+.65*ash),fill);
+    // Silica carries dark host splinters. At 480 mm they break a chalky
+    // stripe into mineral grains; each band returns to its mean as it shrinks.
+    var mineral = .45+.42*ash;
+    if fill>.001 && continuum_band_active(fp.min_axis_m,180.) {
+        let fragments = glass_grit(p*485.,seed+935u);
+        let grains = glass_grit(p*1560.,seed+238u);
+        mineral += .90*(fragments-.5)*continuum_band_gain(fp.width_m,180.,490.)+
+                    1.05*(grains-.5)*continuum_band_gain(fp.width_m,650.,1560.);
+    }
+    base = mix(base,vec3f(.38,.376,.360)*clamp(mineral,.08,1.4),fill);
     r = mix(r,.32,fill);
     return ContinuumMacroState(sd,tangent,plate,flow_dir,wear,base,r,phase,
         normalize(n-(grad-n*dot(n,grad))),height);
@@ -405,7 +468,7 @@ fn continuum_obsidian_seeded(p: vec3f,n: vec3f,fp: MaterialFootprint,ctl: vec4f,
     let m = glass_macro(p,n,fp,ctl,seed);
     let seam = exp(-abs(m.d_seam_m)/.013);
     // Quiet glass bends the card slightly; freshly broken faces keep Wallner relief.
-    let weight0 = .045+.145*smoothstep(.072,.12,m.r_base)+.72*m.wear_mask;
+    let weight0 = .045+.145*smoothstep(.072,.12,m.r_base)+.72*m.wear_mask*select(1.,1.-m.facies_mix,ctl.y==2.);
     let weight1 = max(seam*.82,m.wear_mask*.74)+select(0.,.76*(1.-m.facies_mix),ctl.y==2.);
     // Beyond the donor pitch the only remaining BSDF is the smooth isotropic
     // one. Transport needs no triplanar taps, PSD decomposition or micro hits.

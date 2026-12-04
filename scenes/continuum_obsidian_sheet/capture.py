@@ -5,6 +5,7 @@
 """Render the studio and HDR Monolith under agent-build, then typeset the proof sheets."""
 import argparse
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,7 +17,7 @@ import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -121,14 +122,26 @@ def batch(work, group):
                     shot(f"studio-{v}-{rig}", "720x450", dict(specimen=1,rig=rig,channel=0,variant=v,seed=1))
             for channel in (1,2,3):
                 shot(f"aov-{channel}", "720x450", dict(specimen=1,rig=0,channel=channel,variant=0,seed=1))
-            shot("specimen", "864x540", dict(specimen=2,rig=0,channel=0,variant=0,seed=1))
+            # In the second history a healed vein meets the open shoulder chip,
+            # leaving a polished land beside it for comparison with the photograph.
+            shot("specimen", "864x540", dict(specimen=2,rig=0,channel=0,variant=0,seed=2))
             for v in range(3):
                 render(post, "occupancy", "800x640",
                        dict(specimen=0,channel=4,variant=v,seed=1,window_mm=10000,audit_hdr=0))
                 with Image.open(work/"occupancy.png") as im:
-                    result.setdefault("area_fraction_10m_slab", {})[FINISH[v]] = dict(zip(
-                        ["scar_wear_above_0.12","quiet_roughness_at_most_0.085","facies_above_0.35"],
-                        [band.histogram()[255]/(im.width*im.height) for band in im.convert("RGB").split()]))
+                    wear, quiet, phase = im.convert("RGB").split()
+                    pixels = im.width*im.height
+                    def fraction(mask):
+                        return mask.histogram()[255]/pixels
+                    result.setdefault("area_fraction_10m_slab", {})[FINISH[v]] = {
+                        "scar_wear_above_0.12": fraction(wear), "quiet_roughness_at_most_0.085": fraction(quiet),
+                        "facies_above_0.35": fraction(phase)}
+                    if v == 0:
+                        # Classify large impact flanks first so their polished remnants
+                        # cannot be counted twice. The middle tier is the remaining land.
+                        quiet_glass = ImageChops.subtract(quiet, wear)
+                        result["interest_fraction_10m_slab"] = dict(impact=fraction(wear),
+                            quiet=fraction(quiet_glass), medium=1.-fraction(wear)-fraction(quiet_glass))
             render(post,"facet","720x450",dict(specimen=1,channel=5,variant=0,seed=1))
             with Image.open(work/"facet.png") as im:
                 red, green, _ = im.convert("RGB").split()
@@ -137,7 +150,7 @@ def batch(work, group):
                 result["camera_facing_block_facet"] = dict(pixels=area, quiet_pixels=quiet,
                                                             quiet_fraction=quiet/area)
                 if quiet < .5*area:
-                    raise ValueError("Insufficient uninterrupted glass on the block face")
+                    raise ValueError(f"Quiet glass covers {quiet/area:.1%} of the block face: {result['interest_fraction_10m_slab']}")
         else:
             post("table", json.loads((MONOLITH/"strokes.json").read_text()))
             for preset in (0,5):
@@ -258,6 +271,16 @@ def main():
         compose(work,out,args.reference)
         metrics["nonfinite_hdr_pixels"] = sum(sum(metrics[g]["nonfinite_hdr_pixels"].values())
                                                for g in ("studio","monolith"))
+        metrics["audited_hdr_pixels"] = 0
+        for group in ("studio","monolith"):
+            for name in metrics[group]["nonfinite_hdr_pixels"]:
+                width, height = map(int,metrics[group]["frames"][name]["size"].split("x"))
+                metrics["audited_hdr_pixels"] += width*height
+        metrics["sheets"] = {}
+        for name in ("obsidian_monolith_3way_sheet.webp","obsidian_continuum_master_sheet.webp"):
+            path = out/name
+            with Image.open(path) as sheet:
+                metrics["sheets"][name] = dict(size=sheet.size,sha256=hashlib.sha256(path.read_bytes()).hexdigest())
         (out/"metrics.json").write_text(json.dumps(metrics,indent=2)+"\n")
 
 

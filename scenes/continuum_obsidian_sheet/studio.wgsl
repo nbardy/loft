@@ -9,24 +9,54 @@ fn rounded_block(p: vec3f,b: vec3f,r: f32) -> f32 {
     let q = abs(p)-b;
     return length(max(q,vec3f(0)))+min(max(q.x,max(q.y,q.z)),0.)-r;
 }
-fn bodies(p: vec3f, specimen: f32) -> f32 {
+// Shallow parabolic sections of struck glass: each concavity opens out
+// through the edge. Neighboring flake beds meet at sharp angular arrises.
+fn pebble_flake(q: vec3f,axis: vec3f,level: f32,curvature: f32) -> f32 {
+    let n = normalize(axis);
+    let along = normalize(cross(vec3f(0,1,0),n));
+    let t = dot(q,along);
+    let v = dot(q,cross(n,along));
+    // Arrest fronts leave inclined splinters where a flake runs out.
+    // Piecewise planar relief gives a sharp double glint at the broken edge.
+    let wedge = min(abs(t+.61*v+.019),1.4*abs(t-.45*v+.032));
+    let step_h = .088*min(.013,wedge)+.046*min(.009,abs(v+.37*t-.024));
+    return dot(q,n)-level-curvature*t*t+step_h*smoothstep(-.018,.045,t+.3*v);
+}
+// A later blow clips an earlier flake along three inclined planes. All
+// three open toward the exterior so the chip arrests without a vertical wall.
+fn pebble_spall(p: vec3f,axis: vec3f,span: f32) -> f32 {
+    let n = normalize(axis);
+    let a = normalize(cross(vec3f(0,1,0),n));
+    let uv = vec2f(dot(p,a),dot(p,cross(n,a)));
+    let edge = max(abs(uv.x+.39*uv.y),max(.26*uv.x+1.3*uv.y,-1.4*uv.y-.35*uv.x));
+    return dot(p,n)+min(.004,.37*(span-edge));
+}
+fn pebble_sections(p: vec3f) -> vec2f {
+    let d = p-vec3f(0,.094,0);
+    let q = d+vec3f(.13*d.y+.004*sin(27.*d.z+10.*d.y),
+                     -.12*d.x+.003*cos(35.*d.x+12.*d.z),.18*d.x);
+    // Tumbling rounds the corners of a squat, uneven fragment; its broad
+    // polished faces still have less curvature than an ellipsoid.
+    let u = pow(abs(q)/vec3f(.151,.097,.117),vec3f(2.55));
+    let outer = (pow(u.x+u.y+u.z,1./2.55)-1.)*.095;
+    let back = pebble_flake(q,vec3f(.62,.78,-.26),.113,2.3);
+    let toe = pebble_flake(q,vec3f(.63,-.53,.52),.119,3.1);
+    let shoulder = pebble_flake(q,vec3f(-.28,.73,.64),.103,3.2);
+    let heel = pebble_flake(q,vec3f(-.68,.36,.64),.121,4.8);
+    let bevel = pebble_flake(q,vec3f(-.48,.57,.69),.112,2.7);
+    let notch = pebble_spall(q-vec3f(-.014,.070,.077),vec3f(-.07,.64,.77),.015);
+    let tip = pebble_spall(q-vec3f(-.042,.040,.096),vec3f(-.35,.31,.88),.012);
+    let cut = max(max(back,toe),max(max(shoulder,max(heel,bevel)),max(notch,tip)));
+    return vec2f(outer,cut);
+}
+fn bodies(p: vec3f,specimen: f32) -> f32 {
     if specimen == 2. {
-        let d = p-vec3f(0,.094,0);
-        let q = d+vec3f(.13*d.y+.004*sin(27.*d.z+10.*d.y),
-                         -.12*d.x+.003*cos(35.*d.x+12.*d.z),.18*d.x);
-        let outer = (length(q/vec3f(.157,.104,.123))-1.)*.104;
-        let cuts = max(max(dot(q,normalize(vec3f(-.38,.52,.73)))-.080,
-                           dot(q,normalize(vec3f(.58,.65,.44)))-.093),
-                           dot(q,normalize(vec3f(.70,-.47,.51)))-.104);
-        // Several intersecting fresh breaks truncate the rolled shoulder. A
-        // submillimetre arris splits the softbox into hard, differently tilted shards.
-        let lip = max(dot(q,normalize(vec3f(-.73,.39,.64)))-.102,
-                      dot(q,normalize(vec3f(-.50,.79,.26)))-.091);
-        let tip = max(dot(q,normalize(vec3f(.35,-.25,1)))-.101,
-                      dot(q,normalize(vec3f(-.67,-.29,.71)))-.110);
-        let cut = max(cuts,max(lip,tip));
-        let w = max(.0008-abs(outer-cut),0.);
-        return max(outer,cut)+w*w/.0032;
+        let section = pebble_sections(p);
+        let outer = section.x;
+        let cut = section.y;
+        // A 0.7 mm tumbled arris splits the reflected card at the chipped lip.
+        let w = max(.0007-abs(outer-cut),0.);
+        return max(outer,cut)+w*w/.0028;
     }
     let a = length(p-vec3f(-.115,.105,-.022))-.105;
     let q = p-vec3f(.127,.082,.025);
@@ -52,7 +82,7 @@ fn card(d: vec3f,aim: vec3f,extent: vec2f,blur: f32) -> f32 {
     let mask = (1.-smoothstep(extent-soft,extent+soft,abs(uv)));
     return mask.x*mask.y/(1.+3.*blur)*(1.-.22*saturate(length(uv/extent)*.7));
 }
-fn studio_light(d: vec3f,r: f32,rake: bool) -> vec3f {
+fn studio_light(d: vec3f,r: f32,rake: bool,hand: bool) -> vec3f {
     let blur = r*r*1.75;
     let upper = smoothstep(-.45,.95,d.y);
     var light = mix(vec3f(.033,.037,.040),vec3f(.61,.64,.67),upper);
@@ -62,7 +92,9 @@ fn studio_light(d: vec3f,r: f32,rake: bool) -> vec3f {
         light += vec3f(3.8,5.1,6.7)*card(d,vec3f(.80,.57,-.48),vec2f(.17,.55),blur);
     } else {
         light += vec3f(14.,14.4,14.5)*card(d,vec3f(-.55,.76,.67),vec2f(.51,.34),blur);
-        light += vec3f(2.8,3.1,3.4)*card(d,vec3f(.69,.26,.79),vec2f(.26,.69),blur);
+        // Flag the front fill for the small hand specimen. The edge flaws
+        // catch the high key while the polished face reflects the dark flag.
+        light += select(1.,.22,hand)*vec3f(2.8,3.1,3.4)*card(d,vec3f(.69,.26,.79),vec2f(.26,.69),blur);
         light += vec3f(6.8,6.5,6.0)*card(d,vec3f(.35,.84,-.73),vec2f(.17,.54),blur);
     }
     return light;
@@ -114,7 +146,7 @@ fn studio_px(px: vec2f) -> vec4f {
         n = normalize(vec3f(.19*xy/dome+.037*k0*sin(dot(xy,k0))+.018*k1*sin(dot(xy,k1)),1));
         v = normalize(vec3f(.24,-.24,1));
     } else {
-        v = normalize(vec3f(.16,.44,1));
+        v = normalize(select(vec3f(.16,.44,1),vec3f(.24,.61,1),cam.y==2.));
         let right = normalize(cross(vec3f(0,1,0),v));
         let up = cross(v,right);
         let span = select(.56,.48,cam.y==2.);
@@ -132,8 +164,10 @@ fn studio_px(px: vec2f) -> vec4f {
         if hit {
             object_p = p;
             n = body_normal(p,cam.y);
-            p += anchor+vec3f(-.014,-.072,-.065);
-            if cam.y==2. { p += vec3f(.091,.050,-.036); }
+            // The block straddles the edge of an impact so one broad polished
+            // land can carry the finite strip. The pebble samples the younger
+            // hairline joints outside the powdery centre of that same impact.
+            p += anchor+select(vec3f(.020,-.072,-.065),vec3f(.274,-.116,.042),cam.y==2.);
         } else {
             var shadow = 1.;
             for (var j=1u;j<=10u;j++) {
@@ -146,12 +180,23 @@ fn studio_px(px: vec2f) -> vec4f {
     }
     if hit {
         let fp = continuum_fp_from_cone(pitch,n,v);
-        let s = continuum_obsidian(p,n,fp,ctl);
+        var s = continuum_obsidian(p,n,fp,ctl);
+        if cam.y==2. {
+            // The chip bed and the rolled exterior meet on this physical lip.
+            // A discontinuous thread of trapped pale grit reveals its edge in shadow.
+            let section = pebble_sections(object_p);
+            let lip = section.y-section.x;
+            let grain = glass_grit(p*490.,u32(ctl.x)+892u);
+            let breach = glass_grit(p*84.,u32(ctl.x)+65u);
+            let dust = exp(-abs(lip)/.00055)*smoothstep(.46,.67,grain)*smoothstep(.42,.67,breach);
+            s.albedo = mix(s.albedo,vec3f(.19,.19,.18),.46*dust);
+            s.roughness = mix(s.roughness,.27,dust);
+        }
         let refl = reflect(-v,s.normal);
         let f = OBSIDIAN_F0+(1.-OBSIDIAN_F0)*pow(1.-saturate(dot(s.normal,v)),5.);
         let key = normalize(select(vec3f(-.55,.76,.67),vec3f(-.92,.29,.17),cam.z>.5));
         light = (1.-f)*s.albedo*(.62+1.9*max(dot(s.normal,key),0.))+
-                studio_light(refl,s.roughness,cam.z>.5)*f;
+                studio_light(refl,s.roughness,cam.z>.5,cam.y==2.)*f;
         if cam.y==1. && cam.z==0. && refl.z>.04 {
             // A finite vertical strip at the front of the table produces
             // parallax across the block's broad flat face.
