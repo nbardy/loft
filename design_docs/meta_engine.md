@@ -92,6 +92,22 @@ Real institutional memory requires documenting our mistakes honestly with exact 
 - **What happened:** Every new stdlib module appended `# context` lines until bare `loft context` ballooned to 81.8 KB (~20k tokens), breaking its own word-count test and drowning agents in irrelevant docs.
 - **Lesson:** Keep default context lean (~2k tokens) with progressive section pointers (`--section pbr`, `--section textures`, etc.).
 
+### Mistake 8 — Rewriting proven high-res craft from scratch instead of wrapping it (`ccdb013a`, `eb32572b`)
+- **What happened:** When porting Granite and Bark onto the new Continuum Materials linear-moment pyramid (`ec55fc23`), we rewrote `continuum_bark.wgsl` and `continuum_granite.wgsl` completely from scratch instead of **wrapping our already-proven high-res `bark_wood_study.wgsl` (`old_growth_cedar_bark_face`) and `granite_study.wgsl` (`96 mm` mineral craft)** into the Continuum meso/micro layers.
+- **Result:** The Continuum *plumbing* worked great (3.91 ms Bark bake, 8.08 ms Granite bake, zero `1,800 mm` mottling, zero repeating bark arch, invisible `0/2π` cylinder seam), *but* close-up visual craft regressed sharply behind our older forest bark and granite studies (smooth airbrushed bark / wavy cross-cracks; low-craft flat granite).
+- **Lesson:** **Never rewrite a proven winning material craft from scratch when adopting new plumbing.** Wrap the proven high-res evaluator as the Continuum meso/micro layer, and ONLY replace the specific broken band (e.g., `1,800 mm` macro).
+
+### Mistake 9 — Judging materials in flat single-bounce lighting vs. multi-bounce HDR (`ccdb013a` vs. `37964843`)
+- **What happened:** Continuum Obsidian was iterated 5× inside the multi-bounce HDR studio raytracer (`transport.wgsl`) against a real reference photo, whereas Granite & Bark were evaluated in a flat single-bounce diffuse shader.
+- **Result:** Obsidian jumped dramatically ahead in tactile realism while Granite & Bark looked slack and muted.
+- **Lesson:** Judge hero material quality under real multi-bounce / raking HDR studio lighting with reference photographs, never flat diffuse preview rigs.
+
+### Mistake 10 — Uncoupled material boundaries & over-styled bands (`37964843` Veil & Basalt–Obsidian)
+- **What happened:** In `37964843`, per-rock seeds + 3D projection made *Tumbled / Fractured* Obsidian leap forward on the 66-stone Monolith Golem, *but* *Obsidian Veil*'s bright silver ribbons read as weird/zebra-like, and *Chiseled Basalt–Obsidian* used random floating angular splotches rather than obsidian emerging organically along basalt seams and cooling fissures.
+- **Lesson:** Multi-phase rocks (basalt + obsidian, granite + quartz veins) must share **causal fissure/seam geometry** so the secondary phase emerges naturally out of fractures and joints rather than floating as disconnected camo patches.
+
+> **Pairwise Aesthetic Training Archive:** We deliberately preserve both winning and regressed commits, `.loft`/`.wgsl` sources, and renders under `out/pairwise_continuum_*` + annotated `pair/*` git tags so every real mistake and win feeds directly into 3D pairwise aesthetic voting and reward-model training.
+
 ---
 
 ## 5. The 6-Question Meta-Engine Litmus Test
