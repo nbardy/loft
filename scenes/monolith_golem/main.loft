@@ -11,14 +11,14 @@ param brow_proj: f = 0.015 in -0.05..0.10
 param jaw_drop: f = 0.0 in -0.06..0.12
 # 0 basalt, 1 granite, 2 sandstone, 3 bronze, 4 jade, 5 legacy obsidian, 6 Continuum Obsidian.
 param material_preset: f = 6.0 in 0.0..6.0
-fn selected_material() -> f = material_preset
+pub fn selected_material() -> f = material_preset
 param obsidian_variant: f = 0.0 in 0.0..4.0
 param samples_per_pixel: f = 16.0 in 4.0..32.0
 fn glass_variant() -> f = obsidian_variant
 fn glass_samples() -> f = samples_per_pixel
-# Offline full-coordinate tiles keep long HDR draws within a shared Metal time slice.
-param transport_tile: f = 0 in 0..32
-fn capture_tile() -> f = transport_tile
+fn all_paths() -> f = 0
+schedule direct_transport() {}
+
 
 # Distance travelled by magma from the two sockets through the cooling cracks.
 pub param lava_progress: f = 0.0 in 0.0..1.0
@@ -30,7 +30,7 @@ param audit_lava: f = 0.0 in 0.0..2.0
 fn lava_audit() -> f = audit_lava
 
 target StoneHdr: rgba16f view
-target TransportHdr: rgba32f view
+pub target TransportHdr: rgba32f view
 struct RayCell { distance: f, runner_up: f, nearest: u, mask0: u, mask1: u, mask2: u }
 struct RayBlock {
   center_radius: v4, width: v4,
@@ -316,7 +316,7 @@ pub build fn assemble_monolith() {
 
 build { assemble_monolith() }
 
-pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observation_src,recipe_inputs,preset) {
+pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observation_src,recipe_inputs,preset,path_sample = all_paths,resolve_batch = direct_transport) {
   orbit(at: [0,1.35,0.10]@World, radius: 8.75m, height: 1.16m, period: 8s, fov: 32deg)
   # 256² through 1² mip chain plus nine 256-entry inverse-histogram LUTs.
   pbr_pack_tables(89685)
@@ -378,9 +378,10 @@ pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observa
       filter: "../../stdlib/textures/micro_filter.wgsl",atoms: "../../stdlib/textures/micro_atoms.wgsl",
       study: study_src,observation_type: "../../stdlib/textures/study_observation.wgsl",observation: observation_src,
       wrapped: wrapped_src,inputs: recipe_inputs,controls: obsidian_controls,bsdf: "bsdf.wgsl",
-      preset: preset,variant: glass_variant,samples: glass_samples,tile_index: capture_tile,
+      preset: preset,variant: glass_variant,samples: glass_samples,path_sample: path_sample,
       aov_mode: if aov != beauty { 1 } else { 0 })
   }
+  resolve_batch()
   pass stone_film reads [FrameUniform,TransportHdr,Vis64] writes [Swapchain] {
     draw("film.wgsl","vs_bloom","fs_twilight",stock_film: "../../stdlib/post/bloom.wgsl",
       volume_controls: volume_controls,sky: highlands,preset: preset,audit: hdr_audit,lava_audit: lava_audit,

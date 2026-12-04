@@ -472,16 +472,6 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
 
 @fragment fn fs_transport(@builtin(position) px: vec4f) -> @location(0) vec4f {
   let pixel = vec2i(px.xy);
-  let tile = i32(round({{TILE_INDEX}}()))-1;
-  if tile>=0 {
-    let size = vec2i(frame.size.xy);
-    let cell = vec2i(tile%4,tile/4);
-    // The film uses a ten-pixel bloom radius. A further ten rows/columns
-    // overlap the adjacent tile after film for an exact RGB seam test.
-    let lo = cell*size/vec2i(4,8)-20;
-    let hi = (cell+1)*size/vec2i(4,8)+20;
-    if any(pixel<lo) || any(pixel>=hi) { return vec4f(0); }
-  }
   let packed = textureLoad(StoneHdr,pixel,0);
   if {{AOV_MODE}}u == 1u || round({{PRESET}}()) < 5. { return packed; }
   let h = textureLoad(vis_tex,pixel,0).xy;
@@ -504,7 +494,13 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
   let aa = array(vec2f(-.375,-.125),vec2f(.125,-.375),vec2f(-.125,.375),vec2f(.375,.125));
   var color = vec3f(0);
   var hits = 0u;
-  for (var tap=0u; tap<4u; tap++) {
+  // The capture schedule may take just one original path per submission.
+  // Its camera stratum and low-discrepancy sequence still use the full count.
+  let batch = u32(round({{PATH_SAMPLE}}()));
+  let tap_begin = select(0u,(batch-1u)%4u,batch>0u);
+  let tap_end = select(4u,tap_begin+1u,batch>0u);
+  let tap_weight = f32(select(count/4u,1u,batch>0u));
+  for (var tap=tap_begin; tap<tap_end; tap++) {
     let d = loft_ray(px.xy+aa[tap]);
     var first: SurfaceHit;
     if edge || carving() {
@@ -543,18 +539,18 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
           }
           default: { aov = vec3f(1); }
         }
-        color += aov*f32(count/4u);
+        color += aov*tap_weight;
       }
       continue;
     }
     if first.id == MISS {
-      if !audit { color += studio_backdrop(d)*f32(count/4u); }
+      if !audit { color += studio_backdrop(d)*tap_weight; }
       continue;
     }
     var backdrop = 0.;
     if first.id == FLOOR { backdrop = smoothstep(10.,33.,distance(frame.eye.xyz,first.p)); }
     if backdrop >= 1. {
-      if !audit { color += studio_backdrop(d)*f32(count/4u); }
+      if !audit { color += studio_backdrop(d)*tap_weight; }
       continue;
     }
     let fp = 2.*distance(frame.eye.xyz,first.p)/(f32(frame.size.y)*abs(frame.view_proj[1][1]));
@@ -562,12 +558,12 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
     // half-width cone into both the donor lookup and subsequent bounces.
     let tap_width = fp*select(1.,.5,round({{PRESET}}())>=7.);
     let surface = material(first,tap_width,-d,variant,true);
-    for (var i=tap; i<count; i+=4u) {
+    for (var i=select(tap,batch-1u,batch>0u); i<select(count,batch,batch>0u); i+=4u) {
       let path = integrate(first,surface,-d,tap_width,i,count,key,variant);
       color += select(mix(path.light,studio_backdrop(d),backdrop),path.light,audit);
       hits += path.hits;
     }
   }
   // Alpha packs four six-bit sample counters for direct HDR readback.
-  return vec4f(color/f32(count),f32(hits));
+  return vec4f(color/f32(select(count,1u,batch>0u)),f32(hits));
 }

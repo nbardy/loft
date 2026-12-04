@@ -164,7 +164,10 @@ def compose(controls, archive, photo):
                *evidence["block_boundary_pixels"].values())>0
     nonfinite=sum(m["nonfinite"] for m in masks)
     assert nonfinite==0
-    report=dict(mode="multi_bounce_hdr",hero_spp=32,hero_camera_time_s=7.31,hero_size=heroes[0].size,
+    native = {kind: json.loads((final/(kind+".json")).read_text()) for kind in ("hero","studio")}
+    report=dict(mode="multi_bounce_hdr",render_commits={kind:r["commit"] for kind,r in native.items()},
+                shared_gpu=True,path_batches=len(native["hero"]["frames"]["hero"]["path_samples"]),
+                analytic_bounds=json.loads((archive/"evidence/lipschitz.json").read_text()),hero_spp=32,hero_camera_time_s=7.31,hero_size=heroes[0].size,
                 face_crop=[409,246,969,806],block_crop=BLOCK,base_parts=66,seed=1,
                 controls={"v1.2":"7d5cc9f4","study_01":"454a136b","source":str(controls)},
                 depth_unit="96 mm × inverse_sRGB(byte / 255); depth is minus the parent field at the carved hit",

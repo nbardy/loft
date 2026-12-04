@@ -1,0 +1,22 @@
+use self::main::{assemble_monolith,render_monolith,selected_material,TransportHdr}
+use stdlib::materials::continuum_obsidian::{bake_continuum_obsidian,obsidian_controls}
+
+# Native rollout gate, 1400². path_sample=0 selects the normal full-frame path.
+param path_sample: f = 0 in 0..32
+fn sample_index() -> f = path_sample
+struct PathSum { radiance_count: v4 }
+schedule resolve_paths() {
+  table(PathSums,row: PathSum,capacity: 1960000)
+  pass accumulate_paths reads [FrameUniform,TransportHdr] writes [PathSums] {
+    dispatch("path_sum.wgsl","accumulate",TransportHdr,sample_index: sample_index)
+  }
+  pass resolve_paths_hdr reads [FrameUniform,PathSums] writes [TransportHdr] {
+    draw("path_resolve.wgsl","screen","resolve",vertices: 3,cull: none)
+  }
+}
+build { assemble_monolith() }
+schedule Main {
+  bake_continuum_obsidian()
+  render_monolith("../../stdlib/materials/continuum_obsidian.wgsl","obsidian_part.wgsl","","","",
+    obsidian_controls,selected_material,sample_index,resolve_paths)
+}

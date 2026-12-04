@@ -39,3 +39,11 @@ The two historical beauty columns reuse original lossless sources and their HDR 
 **Observed at 06:54 UTC.** The upper five bands rendered and passed their overlap comparisons. Bands three and five needed timestamp retries, and band six exhausted all three attempts. The density of paths through the hands and dais makes a horizontal strip too expensive on this adapter under load.
 
 **Refinement.** Divide each band into four columns, preserving the same 20-pixel film halo on each edge. This reduces the interior pixel work per submitted draw fourfold. Check horizontal and vertical seam overlaps on both beauty and audit images. Retain the successful band PNGs as independent full-width witnesses.
+
+## 2026-12-04 07:02 UTC · Partition the path samples, then resolve linear HDR
+
+**Observed.** Thirteen two-dimensional tiles passed before tile 14 returned the same stale end timestamp three times. Smaller screen rectangles reduce total work, but they still ask one fragment to integrate all 32 paths. Keep the accepted spatial images as independent witnesses.
+
+**Hypothesis.** Render one of the original 32 path samples per pixel per submission. Reuse its original camera stratum, Monte Carlo index, pixel seed and footprint. Accumulate f32 linear RGB on the GPU and apply the original film and bloom to the completed 32-sample mean. A repeated request for the same sample must be idempotent. An out-of-order sample must fail the HDR audit. Expect the recovered portrait to agree with the validated band interiors to within one display code value, allowing for f32 addition order. Keep this accumulator in a capture-only entry point so ordinary scenes allocate no additional film storage.
+
+**Alternatives considered.** Continuing to divide space would keep the per-fragment chain intact. Averaging display-mapped PNGs would bias bright returns and bloom. Lowering sample count or changing the lens would confound both controls.

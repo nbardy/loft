@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import subprocess
 
-from PIL import Image, ImageChops
+from PIL import Image
 from study_capture import render, server
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -15,33 +15,14 @@ HERO = ROOT / "scenes/monolith_golem"
 STUDIO = Path(__file__).resolve().parent
 
 
-def capture_tiles(post, out, name, size, live):
-    width,height = map(int,size.split("x"))
-    whole = Image.new("RGB",(width,height))
-    pieces = []
-    overlaps = 0
-    for row in range(8):
-        y0,y1 = row*height//8,(row+1)*height//8
-        for col in range(4):
-            x0,x1 = col*width//4,(col+1)*width//4
-            idx = 4*row+col+1
-            key = f"{name}_tile_{idx:02}"
-            record = render(post,key,size,dict(live,transport_tile=idx))
-            pieces.append(record)
-            with Image.open(out / (key+".png")) as im:
-                tile = im.convert("RGB")
-            shared = []
-            if row:
-                shared.append((x0,y0-6,x1,y0))
-            if col:
-                shared.append((x0-6,y0,x0,y1))
-            for box in shared:
-                if ImageChops.difference(whole.crop(box),tile.crop(box)).getbbox():
-                    raise ValueError(f"Full-coordinate overlap differs in {box}")
-                overlaps += (box[2]-box[0])*(box[3]-box[1])
-            whole.paste(tile.crop((x0,y0,x1,y1)),(x0,y0))
-    whole.save(out / (name+".png"))
-    return {"size":size,"live":live,"tiles":pieces,"identical_overlap_pixels":overlaps}
+def capture_paths(post, out, size, live):
+    samples = []
+    for index in range(1,33):
+        # One native buffer retains the f32 sum. The final two requests
+        # inspect its beauty and non-finite mask before the server exits.
+        key = "hero" if index==32 else "partial"
+        samples.append(render(post,key,size,dict(live,path_sample=index)))
+    return {"size":size,"live":live,"path_samples":samples}
 
 
 def capture(out, group):
@@ -50,7 +31,8 @@ def capture(out, group):
     preview = group.endswith("preview")
     report = {"commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
               "allocation": subprocess.check_output(["agent-build", "--status"], text=True), "frames": {}}
-    with server((HERO if hero else STUDIO) / "main.loft", out) as post:
+    scene = HERO / "capture_carved.loft" if hero and not preview else (HERO if hero else STUDIO) / "main.loft"
+    with server(scene,out) as post:
         if hero:
             post("table", json.loads((HERO / "strokes.json").read_text()))
         live = dict(seed=1, variant=2, polish=.85, scar_density=.60, carve_volume=1)
@@ -81,16 +63,15 @@ def capture(out, group):
             # cover the same area as four samples on the delivery camera.
             shot_size = "1440x900" if name=="depth_2x" else size
             print(f"Rendering {name} at {shot_size}", flush=True)
-            tiled = name=="hero" and not preview
-            def exposure(label, controls):
-                if tiled:
-                    return capture_tiles(post,out,label,shot_size,controls)
-                if hero:
-                    controls = dict(controls,transport_tile=0)
-                return render(post,label,shot_size,controls)
-            record = exposure(name, knobs)
+            progressive = name=="hero" and not preview
+            if hero and not preview:
+                knobs["path_sample"] = 0
+            record = capture_paths(post,out,shot_size,knobs) if progressive else render(post,name,shot_size,knobs)
             if not preview:
-                record["audit"] = exposure(name+"_hdr", dict(knobs, audit_hdr=1))
+                audit = dict(knobs,audit_hdr=1)
+                if progressive:
+                    audit["path_sample"] = 32
+                record["audit"] = render(post,name+"_hdr",shot_size,audit)
                 with Image.open(out / (name+"_hdr.png")) as im:
                     counts = im.convert("RGB").getcolors(2)
                     if not counts or any(c not in ((0,0,0),(255,0,255)) for _,c in counts):
