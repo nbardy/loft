@@ -9,7 +9,7 @@ fn stone_weather(q: vec2f) -> f32 {
 struct StoneFabric {
     pigment: vec3f, relief: f32, mica: f32, quartz: f32, grain_var: f32, inset: f32
 }
-fn stone_fabric(mm: vec2f, size: f32, fp: f32) -> StoneFabric {
+fn stone_fabric_with_mafics(mm: vec2f, size: f32, fp: f32, exposed: bool) -> StoneFabric {
     let twist=vec2f(stone_weather(mm/(1.3*size)+3.1),stone_weather(mm/(1.7*size)-8.3));
     let bed=NOISE_ROT*mm+size*.32*twist;
     let fine_keep=bandlimit_weight(1.,fp/(.32*size));
@@ -37,7 +37,7 @@ fn stone_fabric(mm: vec2f, size: f32, fp: f32) -> StoneFabric {
     let contact=margin*smoothstep(-.18,.42,fines+.48*clouds);
     let feld=mix(vec3f(.285,.268,.244),vec3f(.437,.405,.360),.53*shell+.47*c.grain_phase);
     let smoky=mix(vec3f(.154,.180,.209),vec3f(.360,.354,.336),.65*shell+.35*c.grain_phase);
-    let biotite=vec3f(.106,.103,.100)+.042*(c.grain_phase-.5);
+    var mafic_color=vec3f(.106,.103,.100)+.042*(c.grain_phase-.5);
     let lamella=.32+.39*c.grain_phase;
     let cleavage=smoothstep(.53,.88,sin(6.28318*dot(mm,normalize(tilt+vec2f(.012,.019)))/lamella))
         *bandlimit_weight(1.,fp/lamella)*smoothstep(-.10,.45,fines+.26*clouds);
@@ -45,14 +45,39 @@ fn stone_fabric(mm: vec2f, size: f32, fp: f32) -> StoneFabric {
     let dust=stone_noise(dust_q)*bandlimit_weight(1.,fp/.56);
     let grit=stone_noise(2.17*NOISE_ROT*dust_q+6.8)*bandlimit_weight(1.,2.17*fp/.56);
     let inclusion=smoothstep(.23,.76,.63*dust+.37*grit+.26*clouds);
-    let col=mix(mix(feld,smoky,quartz),biotite,mica)
+    var dark=mica;
+    var flake=mica;
+    var ledge=0.;
+    if exposed {
+        let axis=normalize(tilt+vec2f(.012,.019));
+        let across=dot(c.offset_mm,vec2f(-axis.y,axis.x));
+        let along=dot(c.offset_mm,axis);
+        // Amphibole grows as a narrow blade within the older crystal pocket.
+        // The remaining dark books are biotite and own the dielectric flake.
+        let amphibole=f32(c.grain_phase<.42);
+        let blade=1.-smoothstep(.12,.25,abs(across)/max(.001,pitch));
+        dark=mica*mix(1.,blade,amphibole);
+        flake=mica*(1.-amphibole)*interior;
+        mafic_color=mix(vec3f(.045,.035,.028),vec3f(.036,.048,.053),amphibole)
+            +.018*(c.grain_phase-.5);
+        // Feldspar cleaves in short steps. Quartz keeps the irregular chip
+        // from the original grain instead of acquiring the parallel planes.
+        let layer=fract(along/lamella+.37);
+        let terrace=smoothstep(.25,.40,layer)-smoothstep(.64,.97,layer);
+        ledge=interior*bandlimit_weight(1.,fp/lamella)
+            *(.074*terrace*(1.-quartz)*(1.-dark)+.062*shell*quartz);
+    }
+    let col=mix(mix(feld,smoky,quartz),mafic_color,dark)
         +.038*fines+.031*clouds+.029*dust+.014*grit-.062*inclusion*(1.-mica)-.031*contact+.012*cleavage*mica;
     let lift=pitch*(.034*(c.grain_phase-.5)*interior-.024*contact-.016*quartz*interior);
     let cut=-mix(.18,.49,mica)*dot(c.offset_mm,tilt)*interior+.071*shell+.006*cleavage*mica;
     // Identities are compact patches; their edge harmonics disappear first.
     let keep=1.-smoothstep(.06,.42,fp/pitch);
-    return StoneFabric(mix(vec3f(.29,.281,.266),col,keep), keep*(cut+lift),
-        mix(.16,mica,keep),mix(.39,quartz,keep),.017*(1.-keep*keep),keep*interior);
+    return StoneFabric(mix(vec3f(.29,.281,.266),col,keep),keep*(cut+lift+ledge),
+        mix(select(.16,.07,exposed),flake,keep),mix(.39,quartz,keep),.017*(1.-keep*keep),keep*interior);
+}
+fn stone_fabric(mm: vec2f, size: f32, fp: f32) -> StoneFabric {
+    return stone_fabric_with_mafics(mm,size,fp,false);
 }
 
 // Three rock elevations define each face. Distort the sample lattice at
@@ -202,7 +227,10 @@ fn weathered_coastal_granite(p: vec3f,n: vec3f,fp: f32) -> MicroSurface {
 }
 
 fn aji_granite_face(p: vec3f,fp: f32,landmark: bool) -> GraniteStudyFace {
-    let mm=1000.*p.xy; let g=stone_fabric(mm,2.0,1000.*fp);
+    return aji_granite_cut(p,fp,landmark,stone_fabric(1000.*p.xy,2.,1000.*fp));
+}
+fn aji_granite_cut(p: vec3f,fp: f32,landmark: bool,g: StoneFabric) -> GraniteStudyFace {
+    let mm=1000.*p.xy;
     let bed=stone_weather(mm/125.+3.4); let wear=stone_weather(mm/47.+6.5);
     let grit=stone_weather(mm/2.5-9.);
     let course=vec2f(.926*mm.x+.378*mm.y,-.378*mm.x+.926*mm.y);

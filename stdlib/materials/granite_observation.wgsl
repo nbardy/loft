@@ -1,13 +1,22 @@
 fn study_granite_face(p: vec2f, fp_m: f32, finish: u32, landmark: bool) -> GraniteStudyFace {
-    if finish == 1u { return aji_granite_face(vec3f(p,0),fp_m,landmark); }
-    if !landmark {
-        // Undressed land exposes the original interlocking coastal crystals.
-        // No fragment of the photographed ledge may enter the repeating bank.
-        let g = stone_fabric(1000.*p,3.2,1000.*fp_m);
-        return GraniteStudyFace(g,StoneState(.84*g.pigment,0.,.62-.22*g.mica,
-            .030-.013*g.mica,.66,0.));
+    if landmark {
+        if finish == 1u { return aji_granite_face(vec3f(p,0),fp_m,true); }
+        return weathered_coastal_granite_face(vec3f(p,0),fp_m);
     }
-    return weathered_coastal_granite_face(vec3f(p,0),fp_m);
+    let aji = finish == 1u;
+    let g = stone_fabric_with_mafics(1000.*p,select(5.2,3.4,aji),1000.*fp_m,true);
+    let minerals = g.pigment-vec3f(.29,.281,.266);
+    if aji {
+        var dressed = aji_granite_cut(vec3f(p,0),fp_m,false,g);
+        // The steel point leaves a matte bed; keep the original indentations
+        // while allowing dark agglomerates to survive the portrait footprint.
+        dressed.finish.color = max(vec3f(.025),dressed.finish.color+.56*minerals);
+        dressed.finish.grain_gain = .58;
+        return dressed;
+    }
+    let mean = select(vec3f(.252,.244,.227),vec3f(.241,.231,.214),finish==2u);
+    return GraniteStudyFace(g,StoneState(max(vec3f(.025),mean+.95*minerals),0.,.68-.15*g.mica,
+        .031-.011*g.mica,.85,0.));
 }
 fn study_rock_height(f: GraniteStudyFace) -> f32 {
     return f.finish.height+f.finish.grain_gain*f.fabric.relief;

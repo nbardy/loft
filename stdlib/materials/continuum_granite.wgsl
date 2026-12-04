@@ -178,88 +178,48 @@ fn granite_chart_weights(ng: vec3f) -> vec3f {
     return w/dot(w,vec3f(1));
 }
 
-// A weathered ledge is a local deviation from the dressed bed. Align the
-// study's low-frequency pigment, tilt and height to the intact host BEFORE
-// applying its apron. Blending two absolute baselines paints an outcrop-
-// shaped spot even when their crystal populations are individually correct.
-fn granite_exposure_chart(local: vec3f,host_q: vec2f,width: f32,state: ContinuumState,boulder: bool) -> ContinuumTexel {
+// The original ledge supplies relief on a finite fault apron. The pad
+// outside the apron sees the intact mineral bank at every viewing distance.
+fn granite_exposure_chart(local: vec3f,host_q: vec2f,width: f32,state: ContinuumState) -> ContinuumTexel {
     let gain = bitcast<f32>(state.gain_bits);
     let finish = u32(bitcast<f32>(state.p1));
-    let micro = bitcast<f32>(state.pitch0_bits);
-    let lod = log2(max(1.,width/micro));
-    var intact = continuum_sample_meso_tri(0u,host_q/(256.*micro),lod,gain,state.seed,0u,finish!=1u);
-    // Aji's 12.8 mm point courses resolve after mineral contacts disappear.
-    let end = select(.00122,.0038,finish==1u);
-    let recover_host = 1.-smoothstep(.65*end,end,width);
-    if recover_host>0. {
-        intact = continuum_mix(intact,study_linear(granite_intact_texel(host_q,width,finish)),recover_host);
-    }
+    let fine_pitch = bitcast<f32>(state.pitch0_bits);
+    let lod = log2(max(1.,width/fine_pitch));
+    if lod>=8. { return continuum_sample_mip(0u,vec2f(.5),8u,gain); }
+    var intact = continuum_sample_meso_tri(0u,host_q/(256.*fine_pitch),lod,gain,state.seed,0u,finish!=1u);
 
     let pitch = bitcast<f32>(state.pitch1_bits);
     let level = log2(max(1.,width/pitch));
-    if boulder {
-        // Each dressed block can expose one complete original section.
-        // The wall's low-band subtraction would remove its weathered skin:
-        // retain the measured finish on this finite cut, fade into intact
-        // crystals before a second copy could appear at the donor boundary.
-        let xy = max(abs(local.x),abs(local.y));
-        let skin = 1.-smoothstep(.275,.375,xy);
-        if skin==0. { return intact; }
-        let uv = .5+local.xy/(256.*pitch);
-        var dressed = continuum_sample_trilinear(1u,uv,level,gain);
-        let resolved = 1.-smoothstep(.00082,.00122,width);
-        if resolved>0. {
-            dressed = continuum_mix(dressed,study_linear(study_granite_texel(local.xy,width,finish)),resolved);
-        }
-        return continuum_mix(intact,dressed,skin*.87);
+    if level>=2. || abs(local.x)>.35 || abs(local.z)>.28 || abs(local.y)>.34 {
+        return intact;
     }
-    // Keep the broad coastal cloud out of the quarry. In its near field the
-    // measured source contributes features relative to a 96 mm surround;
-    // after the fine contacts disappear only the residual of the 6 mm lip
-    // survives. At >=6 mm/pixel both sides use exactly the same host moments.
-    let surround = mix(5.,1.,smoothstep(.00082,.0015,width));
-    if level>=surround || abs(local.x)>.36 || abs(local.z)>.34 { return intact; }
-    let mm=local.xy*1000.;
+    let mm = local.xy*1000.;
     var d = .001*coastal_joint_mm(mm,stone_weather(mm/34.-2.1),stone_weather(mm/5.1+1.4));
     if finish==1u { d = .001*(-.378*mm.x+.926*mm.y+91.+3.2*stone_weather(mm/47.+6.5)); }
-    // A single fault tapers along strike. Its lower lip shelters a wider
-    // apron than the worn upper bank. No circular source mask is involved.
     let ends = 1.-smoothstep(.205,.35,abs(local.x)+.009*sin(31.*d));
-    let apron = 1.-smoothstep(.070,.168,abs(d)*select(.91,1.13,d>0.));
-    let depth = 1.-smoothstep(.19,.34,abs(local.z));
-    let support = ends*apron*depth*(1.-smoothstep(.338,.377,abs(local.y)));
+    let bank = 1.-smoothstep(.040,.134,abs(d)*select(.88,1.21,d>0.));
+    let depth = 1.-smoothstep(.11,.28,abs(local.z));
+    let support = ends*bank*depth*(1.-smoothstep(.27,.34,abs(local.y)));
     if support==0. { return intact; }
     let uv = .5+local.xy/(256.*pitch);
-    let low = continuum_sample_trilinear(1u,uv,surround,gain);
-    var source = continuum_sample_trilinear(1u,uv,level,gain);
-    let recover = 1.-smoothstep(.00082,.00122,width);
-    if recover>0. {
-        source = continuum_mix(source,study_linear(study_granite_texel(local.xy,width,finish)),recover);
-    }
-    // The surrounding intact distribution supplies the DC level, including
-    // its roughness. Recenter E[ss^T] along with E[s] so the source band's
-    // unresolved relief cannot leave a specular halo at its boundary.
-    let host_mean = continuum_sample_mip(0u,vec2f(.5),8u,gain);
-    let bed = continuum_mix(intact,host_mean,recover);
-    let old_mu = source.slope_height_r4.xy;
-    let source_cov = source.second_mask.xyz-old_mu.xxy*old_mu.xyy;
-    let host_mu = intact.slope_height_r4.xy;
-    let host_cov = intact.second_mask.xyz-host_mu.xxy*host_mu.xyy;
-    source.slope_height_r4 += bed.slope_height_r4-low.slope_height_r4;
-    source.slope_height_r4.w = max(.0001,source.slope_height_r4.w);
-    let mu = source.slope_height_r4.xy;
-    // At distance the intact mineral mip supplies the high-frequency moments
-    // under the residual as well as beside it. Do not erase its grain inside
-    // the apron or inject the coarse ledge's integrated slope variance.
-    source.second_mask = vec4f(mix(host_cov,source_cov,recover)+mu.xxy*mu.xyy,
-        mix(intact.second_mask.w,source.second_mask.w,recover));
-    source.pigment_phase = vec4f(source.pigment_phase.rgb+bed.pigment_phase.rgb-low.pigment_phase.rgb,
-        mix(intact.pigment_phase.a,source.pigment_phase.a,recover));
-    return continuum_mix(intact,source,support*smoothstep(0.,1.,surround-level));
+    let fine = continuum_sample_trilinear(1u,uv,level,gain);
+    let surround = continuum_sample_mip(1u,uv,5u,gain);
+    let weight = support*(1.-smoothstep(.35,2.,level));
+    let relief = weight*select(.49,.68,finish==2u);
+    let delta_mu = relief*(fine.slope_height_r4.xy-surround.slope_height_r4.xy);
+    let mu = intact.slope_height_r4.xy;
+    // Translate the mineral slope distribution by the resolved ledge tilt.
+    // Q shifts with its mean so the ledge does not double the slope variance.
+    intact.second_mask += vec4f(mu.xxy*delta_mu.xyy+delta_mu.xxy*mu.xyy+
+        delta_mu.xxy*delta_mu.xyy,0.);
+    intact.slope_height_r4 += vec4f(delta_mu,relief*(fine.slope_height_r4.z-surround.slope_height_r4.z),0.);
+    let color = clamp(fine.pigment_phase.rgb-surround.pigment_phase.rgb,vec3f(-.077),vec3f(.077));
+    intact.pigment_phase += vec4f(.45*weight*color,0.);
+    return intact;
 }
 
 fn granite_cut_surface(p: vec3f, ng: vec3f, gravity: vec3f, fp: MaterialFootprint,
-                       state: ContinuumState, exposure: vec2f, boulder: bool) -> GraniteSurface {
+                       state: ContinuumState, exposure: vec2f, joint_scale: f32) -> GraniteSurface {
     let seed = state.seed;
     let mafic = bitcast<f32>(state.p0);
     let aged = f32(bitcast<f32>(state.p1)>1.5);
@@ -269,8 +229,10 @@ fn granite_cut_surface(p: vec3f, ng: vec3f, gravity: vec3f, fp: MaterialFootprin
     let host_p = p+2.9*(mark.zxy-.5);
     // The shallow specimen intersects the weathered joint through its flank.
     // Its runoff starts on that joint and follows projected world gravity.
-    let quarry_p = p-vec3f(0,.095*aged,0);
-    let face = continuum_granite_macro(quarry_p,ng,gravity,fp.width_m,seed,mafic,
+    // Quarry geometry scales with the extraction block; mineral pitch and
+    // the direction of gravity stay in the fitted block's metric frame.
+    let quarry_p = p/joint_scale-vec3f(0,.095*aged,0);
+    let face = continuum_granite_macro(quarry_p,ng,gravity,fp.width_m/joint_scale,seed,mafic,
         mix(exposure.x,.96,aged),mix(exposure.y,1.,aged));
     let basis = continuum_surface_frame(ng);
     let weights = granite_chart_weights(ng);
@@ -281,7 +243,7 @@ fn granite_cut_surface(p: vec3f, ng: vec3f, gravity: vec3f, fp: MaterialFootprin
         let dx = (b*fp.dx_m).xy;
         let dy = (b*fp.dy_m).xy;
         let width = continuum_major_axis(dot(dx,dx),dot(dx,dy),dot(dy,dy));
-        let observation = granite_exposure_chart(b*local_p,(b*host_p).xy,width,state,boulder);
+        let observation = granite_exposure_chart(b*local_p,(b*host_p).xy,width,state);
         let j = mat2x2f((b*basis[0]).xy,(b*basis[1]).xy);
         let chart = continuum_pullback(observation,j);
         t.pigment_phase += weights[axis]*chart.pigment_phase;
@@ -299,19 +261,20 @@ fn granite_cut_surface(p: vec3f, ng: vec3f, gravity: vec3f, fp: MaterialFootprin
     // Older quartz/feldspar faces carry a bulk iron patina. Oxides deepen
     // on the chipped bank, with a broad shadow of mineral runoff downslope.
     let drainage = saturate(.20+.84*face.wear_mask+3.8*max(0.,.69-face.r_base));
-    let damp_iron = mix(vec3f(1),vec3f(.83,.59,.41),aged*drainage);
+    let damp_iron = mix(vec3f(1),vec3f(.83,.66,.52),aged*drainage);
     let color = saturate((vec3f(.25)+t.pigment_phase.rgb)*tint*damp_iron);
     let base = normalize(mix(ng,face.macro_normal_ws,macro_weight));
     let normal = basis*continuum_rnm(transpose(basis)*base,moments.normal_ts);
     let rough = clamp(moments.r_eff+macro_weight*(face.r_base-.69),.14,1.);
-    let coverage = t.pigment_phase.a*.22*continuum_band_gain(fp.width_m,310.,1300.);
-    return GraniteSurface(color,normal,rough,normal,coverage,
-        macro_weight*face.macro_height_m+t.slope_height_r4.z);
+    let coverage = t.pigment_phase.a*.14*continuum_band_gain(fp.width_m,190.,850.);
+    let flake = normalize(mix(base,normal,.72));
+    return GraniteSurface(color,normal,rough,flake,coverage,
+        joint_scale*macro_weight*face.macro_height_m+t.slope_height_r4.z);
 }
 
 fn continuum_granite_surface(p: vec3f, ng: vec3f, gravity: vec3f, fp: MaterialFootprint,
                              state: ContinuumState, exposure: vec2f) -> GraniteSurface {
-    return granite_cut_surface(p,ng,gravity,fp,state,exposure,false);
+    return granite_cut_surface(p,ng,gravity,fp,state,exposure,1.);
 }
 
 // Cosine-weighted response. Mixing projected responses accounts for the
