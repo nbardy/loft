@@ -173,9 +173,12 @@ fn bark_cut_surface(chart: BarkChart, fp: MaterialFootprint,
     // divisor in the cylindrical wrap calculation.
     let wrap_m = period + f32(period == 0.);
     // Round equivalent charts in the same positive turn before centering.
-    // With the old subtract-only reduction, (u+C)-C and u differed by an
-    // ULP, which the original narrow fibre-gradient stencil could amplify.
-    uv.x = fma(1.-floor(uv.x/wrap_m+.5),period,uv.x)-period;
+    // Near the back branch an extra turn aligns u and u+C before subtracting,
+    // so rounding the input turn cannot perturb the narrow fibre gradients.
+    let turns = floor(uv.x/wrap_m+.5);
+    let centered = fma(-turns,period,uv.x);
+    let anchor = select(1.,2.,centered < -.4375*period);
+    uv.x = fma(anchor-turns,period,uv.x)-anchor*period;
     let timber = bitcast<f32>(state.p1);
     let cedar = timber < .5;
     let wound = bark_wound(uv,period,fp.width_m,seed,growth.z);

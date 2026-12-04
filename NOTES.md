@@ -75,3 +75,13 @@ The baked native graph reached the first 1,400 px beauty in under 30 seconds of 
 **Alternatives considered.** The old per-patch live implementation timed out during Metal startup. More brightness contrast at the same sample locations would only exaggerate the blurred pattern. Keep the centre anchor and original fibre evaluator so the residual stays in the same place through zoom.
 
 **Observed result.** Pending restored-fibre capture.
+
+## 2026-12-04 06:56 UTC — Make the back-side chart reduction use the same floating-point turn
+
+**Observed.** The 512× readback puts the narrow seam below 0.00000383 for all three seeds, but the worst full-turn bound is 0.00021063. The earlier one-code pixels were all in the rightmost 44 columns, where an extra positive input turn is rounded before conversion back to the centered negative half of the chart.
+
+**Hypothesis.** Choose the equivalent chart coordinate one turn higher while reducing points near the back-side branch. For the failing positive input, both forms first round the identical positive turn before subtracting. Over the narrow front seam the current arithmetic stays in use. This changes representational rounding at a sub-micrometre scale while preserving the same periodic material coordinates. Expect all six bounds below 0.0002 with no visible material change.
+
+**Alternatives considered.** Blurring or diminishing the crevices could reduce the readback difference at the cost of grazing relief. Keep all six samples and the 512× gain, and correct the coordinate calculation.
+
+**Observed result.** Pending the final closure probes.
