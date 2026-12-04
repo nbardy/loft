@@ -4,20 +4,16 @@
 # ///
 """Render the studio and HDR Monolith under agent-build, then typeset the proof sheets."""
 import argparse
-from contextlib import contextmanager
 import hashlib
 import json
 import os
 from pathlib import Path
-import socket
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-import time
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
 
-from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageChops
+from study_capture import Sheet, face_crop, render, server
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -25,52 +21,6 @@ MONOLITH = HERE.parent / "monolith_golem"
 LOFT = ROOT / "target/lab/loft"
 TOOLS = ROOT / "target/lab/loft-tools"
 FINISH = ["Tumbled / Fractured", "Obsidian Veil", "Chiseled Basalt–Obsidian"]
-
-
-@contextmanager
-def server(scene, work):
-    if not os.environ.get("LOFT_GPU_HOLDER"):
-        raise RuntimeError("The capture server needs an agent-build GPU allocation")
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-
-    def post(route, payload):
-        req = Request(f"http://127.0.0.1:{port}/{route}", json.dumps(payload).encode(),
-                      {"Content-Type": "application/json"})
-        try:
-            with urlopen(req, timeout=420) as response:
-                reply = json.load(response)
-        except HTTPError as exc:
-            raise RuntimeError(exc.read().decode()) from exc
-        if reply.get("error") or reply.get("status") == "fail":
-            raise RuntimeError(reply)
-        return reply
-
-    with subprocess.Popen([TOOLS, "serve", scene/"main.loft", "--size", "512x512",
-                           "--port", str(port), "--out-dir", work, "--idle-timeout", "150"],
-                          stdout=subprocess.PIPE, text=True) as proc:
-        try:
-            ready = proc.stdout.readline()
-            if not ready or not json.loads(ready)["ready"]:
-                raise RuntimeError(f"Studio failed to start: {ready}")
-            yield post
-        finally:
-            if proc.poll() is None:
-                try:
-                    post("quit", {})
-                finally:
-                    proc.wait(timeout=20)
-
-
-def render(post, name, size, live):
-    started = time.monotonic()
-    reply = post("render", {"out": name+".png", "size": size, "t": 7.31, "live": live})
-    m = reply["metrics"]
-    if any("live param" in w for w in m.get("warnings", [])):
-        raise RuntimeError(m["warnings"])
-    return dict(size=size, live=live, gpu_ms=m["gpu_ms"], wall_s=time.monotonic()-started,
-                pass_ms=m["pass_ms"], warnings=m.get("warnings", {}))
 
 
 def batch(work, group):
@@ -94,7 +44,7 @@ def batch(work, group):
             "load_control_after_p50_ms", "passes", "gpu_frame_ms", "gpu_pass_ms")}
         result["profile"]["bake_dirty_ms"], *result["profile"]["bake_clean_ms"] = [
             sum(row[:bake_end]) for row in raw["gpu_pass_ms"]]
-    with server(scene, work) as post:
+    with server(scene/"main.loft", work) as post:
         def shot(name, size, live):
             print(name, flush=True)
             result["frames"][name] = render(post, name, size, dict(live, audit_hdr=0))
@@ -160,44 +110,6 @@ def batch(work, group):
     (work/f"{group}.json").write_text(json.dumps(result, indent=2)+"\n")
 
 
-PAPER, INK, SUB, RULE = "#eeede7", "#19201e", "#4d5b57", "#c6c9c0"
-FONTS = Path("/System/Library/Fonts/Supplemental")
-
-
-def font(size, serif=False):
-    face = "Georgia.ttf" if serif else "Arial.ttf"
-    return ImageFont.truetype(str(FONTS/face) if (FONTS/face).exists() else
-                              ("DejaVuSerif.ttf" if serif else "DejaVuSans.ttf"), size)
-
-
-class Sheet:
-    def __init__(self, width, height, title, caption):
-        self.im = Image.new("RGB", (width,height), PAPER)
-        self.d = ImageDraw.Draw(self.im)
-        self.y = 38
-        self.d.text((42,self.y), title, font=font(62,True), fill=INK)
-        self.d.text((44,122), caption, font=font(25), fill=SUB)
-        self.y = 180
-
-    def heading(self, title):
-        self.d.line((42,self.y,self.im.width-42,self.y),fill=RULE,width=2)
-        self.d.text((42,self.y+17), title,font=font(34,True),fill=INK)
-        self.y += 76
-
-    def row(self, images, labels, height):
-        margin, gap = 42, 14
-        w = (self.im.width-2*margin-gap*(len(images)-1))//len(images)
-        for i, (im,label) in enumerate(zip(images,labels,strict=True)):
-            x = margin+i*(w+gap)
-            cell = ImageOps.fit(im,(w,height),method=Image.Resampling.LANCZOS)
-            self.im.paste(cell,(x,self.y))
-            self.d.text((x+1,self.y+height+9),label,font=font(25),fill=SUB)
-        self.y += height+60
-
-    def save(self, path):
-        self.im.crop((0,0,self.im.width,self.y+10)).save(path,"WEBP",quality=95,method=6)
-
-
 def compose(work, out, photo):
     def read(name):
         with Image.open(work/f"{name}.png") as im:
@@ -207,9 +119,7 @@ def compose(work, out, photo):
     portraits = [read(f"hero-{i}") for i in range(3)]
     hero.row(portraits,FINISH,536)
     hero.heading("Face and shoulder  ·  2.5×")
-    def crop_port(p):
-        return p.crop(tuple(round(v*p.width) for v in (.292,.176,.692,.576)))
-    hero.row([crop_port(p) for p in portraits],FINISH,536)
+    hero.row([face_crop(p) for p in portraits],FINISH,536)
     hero.heading("Tumbled volcanic glass")
     with Image.open(photo) as ref:
         hero.row([ref.convert("RGB"),read("specimen")],
@@ -242,7 +152,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference",required=True,type=Path)
     parser.add_argument("--out",required=True,type=Path)
-    parser.add_argument("--shared",action="store_true",help="request a bounded 50% visual capture")
+    parser.add_argument("--shared",action="store_true",help="request a bounded 50%% visual capture")
     parser.add_argument("--work",type=Path,help="retain lossless frames and native timestamps")
     parser.add_argument("--batch",choices=("studio","monolith"),help=argparse.SUPPRESS)
     args = parser.parse_args()
