@@ -100,7 +100,7 @@ def attach_feedback(
         "conditioning_prefix": conditioning,
         "strength_tags": strength_tags,
         "failure_tags": failure_tags,
-        "codex": meta.get("codex", {}),
+        "agent_trace": meta.get("agent_trace") or meta.get("codex", {}),
         "git": meta.get("git", {}),
         "notes_md": meta.get("notes_md"),
         "renders": meta.get("renders", []),
