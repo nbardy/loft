@@ -6,7 +6,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter, ImageChops
 from study_capture import face_crop, font
 
 BLOCK = (360, 68, 720, 428)
@@ -32,6 +32,20 @@ def depth_stats(im):
     return {"max_mm": 96*linear(max(i for i,n in enumerate(hist) if n)),
             "pixels_over_10mm": sum(n for i,n in enumerate(hist) if 96*linear(i)>10),
             "clipped_pixels": hist[255]}
+
+
+def depth_convergence(native, high):
+    # Decode sRGB before box integration. Restrict the score to pixels in
+    # the block with a local depth change above the quantized AOV floor.
+    gray = native.getchannel(0)
+    spread = ImageChops.subtract(gray.filter(ImageFilter.MaxFilter(3)),gray.filter(ImageFilter.MinFilter(3)))
+    table = [96*linear(i) for i in range(256)]
+    finer = high.getchannel(0).point(table,mode="F").resize(gray.size,Image.Resampling.BOX)
+    errors = sorted(abs(table[b]-h) for b,h,e in zip(gray.tobytes(),finer.getdata(),spread.tobytes())
+                    if e>=8)
+    return {"edge_pixels":len(errors),"mean_absolute_mm":sum(errors)/len(errors),
+            "p95_absolute_mm":errors[int(.95*len(errors))],
+            "max_absolute_mm":max(errors),"reference_samples_per_delivery_pixel":16}
 
 
 def digest(path):
@@ -70,6 +84,10 @@ def compose(controls, archive, photo):
         d.line((32,y,plate.width-32,y),fill="#afb3ad",width=1)
         label(d,(32,y+18),title,28,serif=True)
         label(d,(32,y+63),caption,21,SUB)
+        if title=="Recession":
+            label(d,(32,y+113),"Both controls",19,SUB)
+            label(d,(32,y+139),"are 0 mm by",19,SUB)
+            label(d,(32,y+165),"construction.",19,SUB)
         for x,im in zip(xs,row,strict=True):
             plate.paste(fit(im,w,w),(x,y+4))
         y+=w+14
@@ -134,7 +152,8 @@ def compose(controls, archive, photo):
             masks.append({"variant":name,"frame":frame,"pixels":im.width*im.height,
                           "nonfinite":sum(n for n,c in counts if c==(255,0,255))})
         source[name] = {key: digest(run/(key+".png")) for key in ("hero","specimens")}
-    evidence = {"block_depth":depth_stats(depth), "portrait_depth":depth_stats(raw("hero_depth")),
+    finer = raw("depth_2x").crop(tuple(2*i for i in BLOCK))
+    evidence = {"block_depth_aa":depth_convergence(depth,finer),"block_depth":depth_stats(depth), "portrait_depth":depth_stats(raw("hero_depth")),
                 "face_crop_depth":depth_stats(face_crop(raw("hero_depth"))),
                 "block_outline_pixels_removed":equivalent_pixels(specimen("outline_loss")),
                 "block_self_shadow_pixels":equivalent_pixels(specimen("self_shadow")),

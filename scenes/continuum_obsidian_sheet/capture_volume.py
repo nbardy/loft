@@ -36,7 +36,7 @@ def capture(out, group):
             shots = [("specimens", 0), ("depth", 1), ("boundary", 3)]
             if not preview:
                 shots += [("normal", 2), ("visibility", 4), ("coverage", 5), ("albedo", 6),
-                          ("roughness", 7), ("outline_loss", 8), ("self_shadow", 9), ("rake", 0)]
+                          ("roughness", 7), ("outline_loss", 8), ("self_shadow", 9), ("rake", 0), ("depth_2x", 1)]
                 shots += [(f"scale_{w}", 0) for w in (12, 96, 480, 1800, 10000)]
                 shots += [(f"zoom_{w}", 0) for w in (1800, 480, 96, 24, 6)]
                 shots += [(f"seed_{seed}", 0) for seed in (2, 3)]
@@ -48,10 +48,13 @@ def capture(out, group):
                 kind, value = name.split("_")
                 knobs.update(specimen=0, anchored=int(kind=="zoom"))
                 knobs["seed" if kind=="seed" else "window_mm"] = int(value)
-            print(f"Rendering {name} at {size}", flush=True)
-            record = render(post, name, size, knobs)
+            # Sixteen visibility samples on the two-times depth control
+            # cover the same area as four samples on the delivery camera.
+            shot_size = "1440x900" if name=="depth_2x" else size
+            print(f"Rendering {name} at {shot_size}", flush=True)
+            record = render(post, name, shot_size, knobs)
             if not preview:
-                record["audit"] = render(post, name+"_hdr", size, dict(knobs, audit_hdr=1))
+                record["audit"] = render(post, name+"_hdr", shot_size, dict(knobs, audit_hdr=1))
                 with Image.open(out / (name+"_hdr.png")) as im:
                     counts = im.convert("RGB").getcolors(2)
                     if not counts or any(c not in ((0,0,0),(255,0,255)) for _,c in counts):
