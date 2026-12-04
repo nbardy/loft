@@ -13,3 +13,11 @@ Adding layers to the old phase-driven pulse train would retain its repetitive cl
 ### Source observations
 
 The 2026-11-29 car audit caught a Nyquist oscillation hidden by downsampling, repeated impacts on stale snapshots, dry/wet latency combing, and ear-wise saturation that collapsed lateral cues. Preserve source state across the shot, bound feedback, consume contacts once, and use one stereo gain. Keep direct listening and numerical evidence separately identifiable.
+
+## 2026-12-04 06:38 UTC · Move the vocal edge down into the throat
+
+First render (b4e86677). The spectrum shows two distinct surges, three separated chest transients, and the high-frequency room decay falling away before the bass. The first mouth reflection arrives at 25.88 ms, 4.13 ms behind direct sound. The three wet chest peaks are 24.31, 24.67 and 24.65 ms after their contact frames. Stream-copy verification and the decoded audio correlation both place the movie on the correct clock.
+
+The master missed active crest at 16.15 dB and had a 0.48 FS sample step at 3.990 s, in the voice. On the dry crest, only 2% of the energy at 3.95–4.20 s lies in 500–1800 Hz, while 24% is above 1800 Hz. The mouth radiation differentiator puts a sandpapery upper band above a dark fundamental. The spectrogram confirms the hole. A lower master fader would leave the spectral problem intact.
+
+Before the second render, reduce the high-frequency jet bandwidth and place more of the radiation derivative in the moving middle formants. Change the constriction to make abrupt, incomplete closures with a wetter, rougher source. Give a larger fraction of impact momentum to the leading hard patch to distinguish the rind from the compliant joint. Predict active crest below 14 dB, no steps above 0.35, and more middle-band energy through the open jaw. Retain the timing and room geometry for a fair comparison.
