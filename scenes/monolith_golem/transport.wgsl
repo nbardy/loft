@@ -389,7 +389,7 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
   let ray = loft_ray(px.xy);
   let t = bitcast<f32>(h.y);
   let variant = u32(clamp(round({{VARIANT}}()),0.,4.));
-  let count = 4u*u32(clamp(round({{SAMPLES}}()*.25),1.,24.));
+  let count = 4u*u32(clamp(round({{SAMPLES}}()*.25),1.,8.));
   let center = frame.eye.xyz+ray*t;
   let n = unpack_normal(packed.xy);
   let view_size = vec2i(textureDimensions(vis_tex));
@@ -443,10 +443,7 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
     for (var i=tap; i<count; i+=4u) {
       let path = integrate(first,surface,-d,tap_width,i,count,key,variant);
       color += mix(path.light,studio_backdrop(d),backdrop);
-      // Alpha stores four six-bit counters exactly. Probe a uniform subset
-      // when photographic sampling exceeds the original 32-path audit.
-      let probes = min(count,32u);
-      if (i+1u)*probes/count != i*probes/count { hits += path.hits; }
+      hits += path.hits;
     }
   }
   // Alpha packs four six-bit sample counters for direct HDR readback.
