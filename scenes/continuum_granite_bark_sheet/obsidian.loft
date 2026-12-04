@@ -1,0 +1,7 @@
+use stdlib::materials::continuum_obsidian::{bake_continuum_obsidian,obsidian_controls}
+use self::view::{showcase}
+
+schedule Main {
+  bake_continuum_obsidian()
+  showcase("obsidian_view.wgsl","../../stdlib/materials/continuum_obsidian.wgsl",obsidian_controls,"")
+}

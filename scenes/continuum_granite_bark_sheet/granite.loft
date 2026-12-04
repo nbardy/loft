@@ -1,20 +1,22 @@
 use stdlib::materials::continuum::{ContinuumState}
-use stdlib::materials::continuum_granite::{continuum_granite,continuum_granite_inputs,continuum_granite_exposure}
+use stdlib::materials::continuum_granite::{continuum_granite,continuum_granite_finish_inputs,continuum_granite_exposure}
 use self::view::{showcase,integer_seed}
 
+param variant: f = 0 in 0..2
 param seed: f = 1 in 0..65535
 param mafic_ratio: f = 0.13 in 0.05..0.30
 param joint_density: f = 0.50 in 0..1
 param weathering: f = 0.55 in 0..1
 
 fn inputs() -> ContinuumState {
-  continuum_granite_inputs(integer_seed(seed),mafic_ratio)
+  continuum_granite_finish_inputs(integer_seed(seed),mafic_ratio,variant)
 }
-fn surface_controls() -> v3 {
+fn surface_controls() -> v4 {
   let e = continuum_granite_exposure(joint_density,weathering)
-  [e.x,e.y,0]
+  [e.x,e.y,0,variant]
 }
 schedule Main {
   continuum_granite(inputs)
-  showcase("granite_view.wgsl","../../stdlib/materials/continuum_granite.wgsl",surface_controls)
+  showcase("granite_view.wgsl","../../stdlib/materials/continuum_granite.wgsl",surface_controls,
+    "bank.wgsl","../../stdlib/textures/granite_study.wgsl","../../stdlib/materials/granite_observation.wgsl")
 }
