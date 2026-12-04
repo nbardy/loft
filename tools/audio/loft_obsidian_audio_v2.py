@@ -390,6 +390,16 @@ def render():
     adjacent = np.maximum.reduce([peak, np.r_[peak[0], peak[:-1]], np.r_[peak[1:], peak[-1]]])
     fader = np.minimum(1, (4.75 / np.maximum(adjacent, 1e-12)) ** 0.97)
     ride = np.interp(np.arange(N), (np.arange(len(fader)) + 0.5) * block, fader)[:, None]
+    for event in events:
+        # Hold the fader across the direct contact and the first wall returns. Releasing
+        # between those arrivals can make the reflection louder than the fist.
+        path = next(p for p in paths if tuple(p["emitter_world_m"]) == tuple(event["emitter_world_m"]))
+        start = event["sample"]
+        stop = start + round(FS * (path["direct_ms"] * 0.001 + 3 * path["mean_free_path_m"] / AIR))
+        held = np.min(ride[start:stop])
+        span = np.arange(start - block, stop + block)
+        blend = smooth((span - start + block) / block) * smooth((stop + block - span) / block)
+        ride[span, 0] += blend * (held - ride[span, 0])
     dry *= ride
     master *= ride
     # Reserve margin for AAC reconstruction and unusually steep legitimate contact fronts.
