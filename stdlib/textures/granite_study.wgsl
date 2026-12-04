@@ -128,13 +128,16 @@ struct GraniteStudyFace { fabric: StoneFabric, finish: StoneState }
 
 // Catchment and exposed beds share a broken joint trace. The second, oblique
 // joint peters out before reaching the main seam.
+fn coastal_joint_mm(mm: vec2f,crag: f32,fleck: f32) -> f32 {
+    return mm.y+.34*mm.x+13.+29.*stone_planes(mm,198.,1.7)
+        +6.4*stone_weather(mm/42.+6.)+2.1*crag+1.2*fleck+.43*stone_noise(mm/2.8);
+}
 fn weathered_coastal_granite_face(p: vec3f,fp: f32) -> GraniteStudyFace {
     let mm=p.xy*1000.; let g=stone_fabric(mm,3.2,1000.*fp);
     let bed=stone_weather(mm/135.+3.7);
     let crag=stone_weather(mm/34.-2.1);
     let fleck=stone_weather(mm/5.1+1.4);
-    let seam=mm.y+.34*mm.x+13.+29.*stone_planes(mm,198.,1.7)
-        +6.4*stone_weather(mm/42.+6.)+2.1*crag+1.2*fleck+.43*stone_noise(mm/2.8);
+    let seam=coastal_joint_mm(mm,crag,fleck);
     let branch=mm.x-.48*mm.y-241.+25.*stone_noise(mm/180.-8.);
     let distance=min(abs(seam),abs(branch)+max(0.,20.+mm.y)*.23);
     let open=.24+.89*smoothstep(-.27,.46,crag+.43*fleck);

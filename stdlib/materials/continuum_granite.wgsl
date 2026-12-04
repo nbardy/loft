@@ -178,39 +178,68 @@ fn granite_chart_weights(ng: vec3f) -> vec3f {
     return w/dot(w,vec3f(1));
 }
 
-// One overscanned exposure carries the photographed coastal ledge (or Aji
-// shoulder). Its event support closes strictly inside the 768 mm bake. The
-// rest of the rock can contain grains and point strikes, never another ledge.
-fn granite_exposure_chart(q: vec2f,host_q: vec2f,width: f32,state: ContinuumState,
-                          exposure: f32) -> ContinuumTexel {
+// A weathered ledge is a local deviation from the dressed bed. Align the
+// study's low-frequency pigment, tilt and height to the intact host BEFORE
+// applying its apron. Blending two absolute baselines paints an outcrop-
+// shaped spot even when their crystal populations are individually correct.
+fn granite_exposure_chart(local: vec3f,host_q: vec2f,width: f32,state: ContinuumState) -> ContinuumTexel {
     let gain = bitcast<f32>(state.gain_bits);
     let finish = u32(bitcast<f32>(state.p1));
-    let pitch = bitcast<f32>(state.pitch1_bits);
-    var landmark: ContinuumTexel;
-    if exposure>0. {
-        let lod = log2(max(1.,width/pitch));
-        let uv = .5+q/(256.*pitch);
-        landmark = continuum_sample_trilinear(1u,uv,lod,gain);
-        let recover = 1.-smoothstep(.00082,.00122,width);
-        if recover>0. {
-            let fine = study_linear(study_granite_texel(q,width,finish));
-            landmark = continuum_mix(landmark,fine,recover);
-        }
-        if exposure==1. { return landmark; }
-    }
     let micro = bitcast<f32>(state.pitch0_bits);
     let lod = log2(max(1.,width/micro));
-    // The surviving 26.1 mm bank has absolute colours, r^4 and RAW slope
-    // moments of the original crystal fabric. It carries no broad weathering
-    // mask. The seed changes its mineral phase on each fitted boulder.
     var intact = continuum_sample_meso_tri(0u,host_q/(256.*micro),lod,gain,state.seed,0u,finish!=1u);
     // Aji's 12.8 mm point courses resolve after mineral contacts disappear.
     let end = select(.00122,.0038,finish==1u);
-    let recover = 1.-smoothstep(.65*end,end,width);
-    if recover>0. {
-        intact = continuum_mix(intact,study_linear(granite_intact_texel(host_q,width,finish)),recover);
+    let recover_host = 1.-smoothstep(.65*end,end,width);
+    if recover_host>0. {
+        intact = continuum_mix(intact,study_linear(granite_intact_texel(host_q,width,finish)),recover_host);
     }
-    return continuum_mix(intact,landmark,exposure);
+
+    let pitch = bitcast<f32>(state.pitch1_bits);
+    let level = log2(max(1.,width/pitch));
+    // Keep the broad coastal cloud out of the quarry. In its near field the
+    // measured source contributes features relative to a 96 mm surround;
+    // after the fine contacts disappear only the residual of the 6 mm lip
+    // survives. At >=6 mm/pixel both sides use exactly the same host moments.
+    let surround = mix(5.,1.,smoothstep(.00082,.0015,width));
+    if level>=surround || abs(local.x)>.36 || abs(local.z)>.34 { return intact; }
+    let mm=local.xy*1000.;
+    var d = .001*coastal_joint_mm(mm,stone_weather(mm/34.-2.1),stone_weather(mm/5.1+1.4));
+    if finish==1u { d = .001*(-.378*mm.x+.926*mm.y+91.+3.2*stone_weather(mm/47.+6.5)); }
+    // A single fault tapers along strike. Its lower lip shelters a wider
+    // apron than the worn upper bank. No circular source mask is involved.
+    let ends = 1.-smoothstep(.205,.35,abs(local.x)+.009*sin(31.*d));
+    let apron = 1.-smoothstep(.070,.168,abs(d)*select(.91,1.13,d>0.));
+    let depth = 1.-smoothstep(.19,.34,abs(local.z));
+    let support = ends*apron*depth*(1.-smoothstep(.338,.377,abs(local.y)));
+    if support==0. { return intact; }
+    let uv = .5+local.xy/(256.*pitch);
+    let low = continuum_sample_trilinear(1u,uv,surround,gain);
+    var source = continuum_sample_trilinear(1u,uv,level,gain);
+    let recover = 1.-smoothstep(.00082,.00122,width);
+    if recover>0. {
+        source = continuum_mix(source,study_linear(study_granite_texel(local.xy,width,finish)),recover);
+    }
+    // The surrounding intact distribution supplies the DC level, including
+    // its roughness. Recenter E[ss^T] along with E[s] so the source band's
+    // unresolved relief cannot leave a specular halo at its boundary.
+    let host_mean = continuum_sample_mip(0u,vec2f(.5),8u,gain);
+    let bed = continuum_mix(intact,host_mean,recover);
+    let old_mu = source.slope_height_r4.xy;
+    let source_cov = source.second_mask.xyz-old_mu.xxy*old_mu.xyy;
+    let host_mu = intact.slope_height_r4.xy;
+    let host_cov = intact.second_mask.xyz-host_mu.xxy*host_mu.xyy;
+    source.slope_height_r4 += bed.slope_height_r4-low.slope_height_r4;
+    source.slope_height_r4.w = max(.0001,source.slope_height_r4.w);
+    let mu = source.slope_height_r4.xy;
+    // At distance the intact mineral mip supplies the high-frequency moments
+    // under the residual as well as beside it. Do not erase its grain inside
+    // the apron or inject the coarse ledge's integrated slope variance.
+    source.second_mask = vec4f(mix(host_cov,source_cov,recover)+mu.xxy*mu.xyy,
+        mix(intact.second_mask.w,source.second_mask.w,recover));
+    source.pigment_phase = vec4f(source.pigment_phase.rgb+bed.pigment_phase.rgb-low.pigment_phase.rgb,
+        mix(intact.pigment_phase.a,source.pigment_phase.a,recover));
+    return continuum_mix(intact,source,support*smoothstep(0.,1.,surround-level));
 }
 
 fn continuum_granite_surface(p: vec3f, ng: vec3f, gravity: vec3f, fp: MaterialFootprint,
@@ -236,12 +265,7 @@ fn continuum_granite_surface(p: vec3f, ng: vec3f, gravity: vec3f, fp: MaterialFo
         let dx = (b*fp.dx_m).xy;
         let dy = (b*fp.dy_m).xy;
         let width = continuum_major_axis(dot(dx,dx),dot(dx,dy),dot(dy,dy));
-        let local = b*local_p;
-        // A smooth irregular boundary follows one oblique exposed bench.
-        // Its maximum radius is 376 mm; even its fringe fits the bake.
-        let edge = .014*sin(19.*local.x+9.*local.y)+.007*sin(31.*local.y-13.*local.x);
-        let presence = 1.-smoothstep(.272,.355,length(local_p)+edge);
-        let observation = granite_exposure_chart(local.xy,(b*host_p).xy,width,state,presence);
+        let observation = granite_exposure_chart(b*local_p,(b*host_p).xy,width,state);
         let j = mat2x2f((b*basis[0]).xy,(b*basis[1]).xy);
         let chart = continuum_pullback(observation,j);
         t.pigment_phase += weights[axis]*chart.pigment_phase;
