@@ -15,7 +15,6 @@ from pathlib import Path
 import numpy as np
 from scipy import signal
 
-
 HZ = 48_000
 TICK = HZ // 96
 COLUMNS = ["rumble_signal", "roar_peak_signal", "impact_shock", "padding"]
