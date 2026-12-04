@@ -156,7 +156,10 @@ fn continuum_bark_surface(chart: BarkChart, fp: MaterialFootprint,
     // Keep the open chart exactly in place without forming a zero
     // divisor in the cylindrical wrap calculation.
     let wrap_m = period + f32(period == 0.);
-    uv.x -= period*floor(uv.x/wrap_m+.5);
+    // Round equivalent charts in the same positive turn before centering.
+    // With the old subtract-only reduction, (u+C)-C and u differed by an
+    // ULP, which the original narrow fibre-gradient stencil could amplify.
+    uv.x = fma(1.-floor(uv.x/wrap_m+.5),period,uv.x)-period;
     let f = bark_furrows(uv,period,fp.width_m,seed,growth.x);
     let wound = bark_wound(uv,period,fp.width_m,seed,growth.z);
     let phase = 6.2831853*f32((seed-1u) & 255u)/256.;
@@ -184,7 +187,12 @@ fn continuum_bark_surface(chart: BarkChart, fp: MaterialFootprint,
     let retained = bark_field(uv,period,vec2f(.39,.93),seed ^ 0xad90177du).x;
     let closure = max(wound.opening,f.opening);
     let contrast = mix(.24,1.,smoothstep(.25,.61,retained+.22*closure));
-    let t = study_chart(warped,period,major,state,false,contrast);
+    // Once a pixel integrates several bast fibres, the broad donor should
+    // describe the rind's local average. The real, seeded trunk furrows
+    // continue to supply their own relief, moisture and terminations.
+    let merged = smoothstep(.00070,.0022,major);
+    let rind_gain = mix(contrast,.10+.13*retained,merged);
+    let t = study_chart(warped,period,major,state,false,rind_gain);
     let m = continuum_reconstruct_moments(continuum_pullback(t,j));
     // The study already owns the cinnamon/silver layer transition. Long
     // furrows and branch callus add shelter and moisture at trunk scale.
@@ -196,7 +204,8 @@ fn continuum_bark_surface(chart: BarkChart, fp: MaterialFootprint,
     let catchment = bark_field(uv,period,vec2f(.098,.20),seed ^ 0x17ab8f1u).x;
     let moss = macro_weight*growth.y*opening*smoothstep(.38,.70,catchment);
     let c = (vec3f(.25)+t.pigment_phase.rgb)*(1.-macro_weight*(.48*opening+.12*wet));
-    let color = mix(c,vec3f(.062,.079,.034),moss);
+    let bast_tint = mix(vec3f(.82,.68,.55),vec3f(1),smoothstep(.14,.70,retained));
+    let color = mix(c*mix(vec3f(1),bast_tint,bark),vec3f(.062,.079,.034),moss);
     let slope = m.mu+macro_weight*transpose(metric)*(f.slope+wound.slope);
     let normal = chart.frame_ws*normalize(vec3f(-slope,1));
     return BarkSurface(saturate(color),normal,clamp(m.r_eff-.04*macro_weight*wet,.18,1.),

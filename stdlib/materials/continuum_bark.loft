@@ -5,10 +5,10 @@ pub fn continuum_bark_inputs(seed: u) -> ContinuumState {
   continuum_bark_finish_inputs(seed,0)
 }
 
-# The fine inset spans 26.1 mm, the surrounding face 576 mm. Both store the
+# The fine inset spans 26.1 mm, the surrounding face 1.024 m. Both store the
 # original study in metric chart coordinates and invalidate on finish changes.
 pub fn continuum_bark_finish_inputs(seed: u, finish: f) -> ContinuumState {
-  continuum_inputs([0,finish,0,0],seed,3,0.5,[0.000102,0.00225])
+  continuum_inputs([0,finish,0,0],seed,4,0.5,[0.000102,0.004])
 }
 
 # context furrow_depth scales relief (0.25–2; default 1), moss_amount controls crevice colonization (0–1; default 0.48), and wound_density is occupancy of eligible branch sites (0–1; default 0.23). These edits leave the donors intact.

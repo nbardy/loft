@@ -17,8 +17,11 @@ fn study_patch(bank: u32, q: vec2f, period: f32, footprint: f32, state: Continuu
     let gain = bitcast<f32>(state.gain_bits);
     let pitch = bitcast<f32>(select(state.pitch0_bits,state.pitch1_bits,bank==1u));
     let span = 256.*pitch;
-    let count = max(1,i32(ceil(period/(.76*span))));
-    let stride = vec2f(select(.76*span,period/f32(count),period>0.),.76*span);
+    // The broad timber donor overscans each 440 mm patch so neighboring
+    // patches can choose different 0.5 m sections at the original scale.
+    let interval = select(.76*span,.44,bank==1u);
+    let count = max(1,i32(ceil(period/interval)));
+    let stride = vec2f(select(interval,period/f32(count),period>0.),interval);
     let nearest = vec2i(floor(q/stride+.5));
     let frac = q/stride-vec2f(nearest);
     let neighbor = vec2i(sign(frac));
@@ -39,7 +42,8 @@ fn study_patch(bank: u32, q: vec2f, period: f32, footprint: f32, state: Continuu
         let x = turns[select(0u,h&3u,rotate && !centered)];
         let mirror = select(1.,-1.,!centered && (h&16u)!=0u);
         let rot = mat2x2f(mirror*x,vec2f(-x.y,x.x));
-        let shift = select(.062*(unpack4x8unorm(h).zw-.5),vec2f(0),centered);
+        let slack = max(vec2f(0),1.-1.24*stride/span);
+        let shift = select(slack*(unpack4x8unorm(h).zw-.5),vec2f(0),centered);
         let uv = .5+rot*(q-vec2f(site)*stride)/span+shift;
         let baked = continuum_sample_trilinear(bank,uv,lod,gain);
         var tile = baked;
