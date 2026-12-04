@@ -472,6 +472,13 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
 
 @fragment fn fs_transport(@builtin(position) px: vec4f) -> @location(0) vec4f {
   let pixel = vec2i(px.xy);
+  let band = i32(round({{BAND}}()));
+  if band>0 {
+    let height = i32(frame.size.y);
+    // Twenty rows also leave an interior overlap for a bytewise seam test
+    // after the ten-pixel film bloom has sampled its neighbours.
+    if pixel.y<(band-1)*height/8-20 || pixel.y>=band*height/8+20 { return vec4f(0); }
+  }
   let packed = textureLoad(StoneHdr,pixel,0);
   if {{AOV_MODE}}u == 1u || round({{PRESET}}()) < 5. { return packed; }
   let h = textureLoad(vis_tex,pixel,0).xy;

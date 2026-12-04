@@ -7,12 +7,33 @@ import json
 from pathlib import Path
 import subprocess
 
-from PIL import Image
+from PIL import Image, ImageChops
 from study_capture import render, server
 
 ROOT = Path(__file__).resolve().parents[2]
 HERO = ROOT / "scenes/monolith_golem"
 STUDIO = Path(__file__).resolve().parent
+
+
+def capture_bands(post, out, name, size, live):
+    width,height = map(int,size.split("x"))
+    whole = Image.new("RGB",(width,height))
+    pieces = []
+    previous = None
+    for i in range(8):
+        lo,hi = i*height//8,(i+1)*height//8
+        key = f"{name}_band_{i+1}"
+        pieces.append(render(post,key,size,dict(live,transport_band=i+1)))
+        with Image.open(out / (key+".png")) as im:
+            tile = im.convert("RGB")
+        if previous is not None:
+            box = (0,lo-6,width,lo+6)
+            if ImageChops.difference(previous.crop(box),tile.crop(box)).getbbox():
+                raise ValueError(f"Full-coordinate band overlap differs at row {lo}")
+        whole.paste(tile.crop((0,lo,width,hi)),(0,lo))
+        previous = tile
+    whole.save(out / (name+".png"))
+    return {"size":size,"live":live,"bands":pieces,"identical_overlap_rows":84}
 
 
 def capture(out, group):
@@ -52,9 +73,16 @@ def capture(out, group):
             # cover the same area as four samples on the delivery camera.
             shot_size = "1440x900" if name=="depth_2x" else size
             print(f"Rendering {name} at {shot_size}", flush=True)
-            record = render(post, name, shot_size, knobs)
+            banded = name=="hero" and not preview
+            def exposure(label, controls):
+                if banded:
+                    return capture_bands(post,out,label,shot_size,controls)
+                if hero:
+                    controls = dict(controls,transport_band=0)
+                return render(post,label,shot_size,controls)
+            record = exposure(name, knobs)
             if not preview:
-                record["audit"] = render(post, name+"_hdr", shot_size, dict(knobs, audit_hdr=1))
+                record["audit"] = exposure(name+"_hdr", dict(knobs, audit_hdr=1))
                 with Image.open(out / (name+"_hdr.png")) as im:
                     counts = im.convert("RGB").getcolors(2)
                     if not counts or any(c not in ((0,0,0),(255,0,255)) for _,c in counts):
