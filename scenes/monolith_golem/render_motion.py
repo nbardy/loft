@@ -86,6 +86,19 @@ def inspect_keys(path):
     return answer
 
 
+def motion_metrics(audit):
+    limbs = audit["limbs"].values()
+    links = [link for limb in limbs for link in limb["links"].values()]
+    contacts = [run for limb in limbs for run in limb["plant_runs"]]
+    stone = audit["stone_clearance"]
+    return {"max_tick_turn_deg":max(link["tick_degrees"]["max"] for link in links),
+            "max_frame_turn_deg":max(link["frame_degrees"] for link in links),
+            "max_plant_drift_mm":1000*max(run["drift_m"] for run in contacts),
+            "min_slab_floor_margin_mm":1000*(stone["lower_bound"]["y_m"]+0.002),
+            "impact_frames":[tick*FPS//HZ for tick in audit["strike_ticks"]],
+            "strike_field_mm":[1000*s["at_impact_field_m"] for s in stone["strike_witnesses"]]}
+
+
 def push_in(path, frame):
     # Ease into the face after the plant, then give back the room used by the open hands.
     def ease(a,b):
@@ -151,6 +164,10 @@ def main():
         capture(0,"keys.png",size="512x769",joints=1.)
         audit=inspect_keys(work/"keys.png")
         dump((work if args.review else out)/"ik_snap_audit.json",audit)
+        measured = motion_metrics(audit)
+        if not args.review and (measured["max_plant_drift_mm"]>1.0 or measured["min_slab_floor_margin_mm"]<0.
+                or measured["impact_frames"]!=[136,145,153] or max(measured["strike_field_mm"])>=0.):
+            raise RuntimeError(f"Scored contact regression: {measured}")
         if not audit["angular_bound_pass"]:
             raise RuntimeError("Measured link angle exceeded the declared bound")
         for n in (STORY if args.review else range(COUNT)):
@@ -169,7 +186,7 @@ def main():
         "adapter":json.loads(subprocess.check_output(["system_profiler","SPDisplaysDataType","-json"]))["SPDisplaysDataType"][0]["_name"],
         "source_revision":subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
         "backend":"Metal","gpu_shared_percent":args.gpu_util,"exclusive_benchmark":False,
-        "render_size":SIZE,"clips":clips,"angular_bound_pass":audit["angular_bound_pass"],
+        "render_size":SIZE,"clips":clips,"angular_bound_pass":audit["angular_bound_pass"],"kinematics":measured,
         "gpu_ms_p95_shared":float(np.percentile(timings,95)) if timings else None,
         "storyboard_frames":list(STORY),"pose_samples":769,"rocks":{"slabs":65,"sculpted_head":1}})
 
