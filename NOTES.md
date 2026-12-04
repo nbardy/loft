@@ -10,4 +10,12 @@ Use two physical clocks. Obsidian at 2,400 kg/m³ and 5,800 m/s gives a longitud
 
 **Predicted run.** 384,000 stereo program frames at 48 kHz. Knuckle contacts land on frames 3, 15, 28, 40 and 52 at 24 fps. Chest contacts land on frames 132, 141 and 150. Dry turn and stance are digitally silent, while the wet master retains decay. The roar controls the longest sustained energy and the chest hits remain separated by about 0.375 s. A common fixed gain should bring the highest program true peak to about −1.5 dBTP with zero clipped samples and no limiter. Budget: three linear source banks, 48 image paths per channel across both propagation media, and roughly 10³ damped modes over 2.4 s, all on CPU.
 
+**Observed result after rendering.** The PCM has 384,000 program frames, −17.21 LUFS integrated, −1.50 dBTP, and zero clips. The modeled fold rate was 76.38–137.15 Hz and the dry tracked half-fundamental was −13.19 dB relative to f₀. The first rock returns were 1.16–1.19 ms and the first air returns 6.62–6.83 ms. The plot shows five distinct contact attacks and three chest attacks, a descending rough roar, and much longer low-band decay (1.20 s extrapolated T20 versus 0.23 s in the upper band). The wet waveform also exposes a mix flaw: seven of eight strikes reached maximum amplitude 117–203 ms after contact. The 45–90 Hz room wash gave the feet and sternum the same delayed swell and filled the turn at −21.55 dBFS RMS.
+
+## 2026-12-04 05:26 UTC · Let the strike lead the cavity
+
+**Hypothesis / direction.** Keep the same fold, impact, and image geometry. Reduce the late branch from 0.24 to 0.10 impulse L² norm (−7.60 dB) so the underlying contact remains dominant. Add first-order modal pressure release with a 44 Hz knee to represent leakage at the open chamber mouth. Reduce air-image coupling from 0.55 to 0.46 (−1.55 dB) while retaining the short brittle rock path. The 45–180 Hz decay should remain above 0.9 s because its damping law is unchanged. Expect every strike's first 45 ms peak to exceed its remaining 45–300 ms peak, a quieter turn below −27 dBFS RMS, and audible reverb into the stance.
+
+**Alternatives considered.** Shortening the room would remove the long low decay needed in the stance. Compressing the return would give contacts more control at the cost of a level-dependent impulse response. Boosting the dry mix for impulses alone would stop the exported dry stem and IR from reconstructing the master with a shared linear operation.
+
 **Observed result after rendering.** Pending.
