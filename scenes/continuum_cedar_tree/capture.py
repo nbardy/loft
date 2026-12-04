@@ -67,14 +67,17 @@ def render_frame(post, work, name, size, live):
     width, height = map(int, size.split("x"))
     # The Metal watchdog limits a single command buffer. Keep CPU assembly
     # lossless and preserve the full-size film, including pixel RNG indices.
-    tile_edge = 112 if live["samples"] <= 12 else 88
+    tile_edge = 64 if live["samples"] > 1 else 112
     tile_size = f"{tile_edge}x{tile_edge}"
     image = Image.new("RGB", (width, height))
     tiles = []
     for y in range(0, height, tile_edge):
         for x in range(0, width, tile_edge):
             tile = dict(tile_x=x, tile_y=y, image_w=width, image_h=height)
-            frame = render(post, "_tile", tile_size, live | tile)
+            try:
+                frame = render(post, "_tile", tile_size, live | tile)
+            except RuntimeError as error:
+                raise RuntimeError(f"{name}: tile at ({x}, {y}) of {size}: {error}") from error
             tiles.append(frame)
             # Keep the same GPU pipeline for edge tiles. Drop padding on
             # the CPU; the shader returns before tracing beyond the film.

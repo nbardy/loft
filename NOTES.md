@@ -61,3 +61,13 @@
 **Hypothesis / direction.** A 1024 × 1024 periodic metric atlas stores three cut charts in one 16 MiB table. The axial step is 5.13 mm and the bole's transverse step is 3.90 mm. Thus a 20–46 mm opening spans 5–12 samples before interpolation. The expensive stagger and lip functions are baked a quarter atlas at a time when the seed changes. Four bilinear reads at the radially slipped chart coordinate replace the lane loops at each ray step. An interpolated scalar remains in its sample range, and each partial derivative is a convex average of the corresponding analytic secants. This preserves the established bounds and maximum depth. All ray types still trace B + H and material shading still reads the actual geometric recession.
 
 **Alternatives considered.** Reducing the SDF iteration budget would alter the silhouette. Replacing recesses with bump or parallax would remove the shadow control. Suppressing GPU timing errors would leave unverified pixels. A cut atlas reduces work while preserving the same physical representation and native checks.
+
+**Observed atlas preflight.** On 50,000 sampled points per chart, interpolation changed the analytic bole by 0.36 mm RMS and 0.94 mm at p95. The reconstructed bole peak was 37.69 mm, with 1.61 µm maximum full-turn height difference in the sample. The limb chart errors were smaller.
+
+## $(date -Iseconds) · Reduce the carved tile workload at the roots
+
+**Observed result after rendering.** The atlas-backed native capture completed the base and its audit and rendered carved tiles into the lower root region. The last accepted tile shows the recessed charcoal lines continuing into the buttress. A later carved tile still failed the native timestamp gate before the full frame could be written. The base pass confirms that the widened plinth surrounds the root's visible foot, although its contour still pinches at the front.
+
+**Hypothesis / direction.** Limit transported draws to 64 × 64. Relative to 112 × 112 this is at most 32.7% of the work per submission at unchanged 12 spp and preserves the parent ray grid. Keep the larger tile for single-ray data and seam probes. Add the parent origin to any failed tile report so a residual issue can be tied to the exact part of the sculpt.
+
+**Alternatives considered.** The 112 px tile is sufficient for base clay but the root entails slow grazing and repeated bounce/shadow tests. A smaller native draw retains the same depth, shadow and Monte Carlo estimator and can use the existing five-minute booking.
