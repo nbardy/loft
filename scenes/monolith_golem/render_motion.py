@@ -111,6 +111,7 @@ def motion_metrics(audit):
     return {"max_tick_turn_deg":max(link["tick_degrees"]["max"] for link in links),
             "max_frame_turn_deg":max(link["frame_degrees"] for link in links),
             "max_plant_drift_mm":1000*max(run["drift_m"] for run in contacts),
+            "max_knuckle_surface_drift_mm":1000*max(r["max_world_drift_m"] for r in stone["terminal_knuckle_witnesses"]),
             "min_slab_floor_margin_mm":1000*(stone["lower_bound"]["y_m"]+0.002),
             "impact_frames":[tick*FPS//HZ for tick in audit["strike_ticks"]],
             "strike_field_mm":[1000*s["at_impact_field_m"] for s in stone["strike_witnesses"]]}
@@ -216,7 +217,8 @@ def main():
                         "frame_rows":rows[:,:3].tolist()}
         dump(work/"audit.json",audit)
         print(json.dumps({**measured,"vaults":audit["forelimb_vaults"]}),flush=True)
-        if not args.review and (measured["max_plant_drift_mm"]>=1 or not audit["angular_bound_pass"]
+        if not args.review and (max(measured["max_plant_drift_mm"],measured["max_knuckle_surface_drift_mm"])>=1
+                or measured["min_slab_floor_margin_mm"]<0 or not audit["angular_bound_pass"]
                 or max(measured["strike_field_mm"])>=0 or min(v["shoulder_rise_m"] for v in audit["forelimb_vaults"])<0.20):
             raise RuntimeError("GPU pose missed a scored contact or hoist; inspect .scratch/director/audit.json")
         for i,n in enumerate(STORY if args.review else range(COUNT)):
@@ -227,6 +229,26 @@ def main():
             capture(n,f"f{n:03}.png",settings=camera_frames[n])
             if i%24==0:
                 print(f"Captured frame {n}",flush=True)
+        if not args.review:
+            # Hold pose, lens and exposure fixed; intervene on one uploaded band at a time.
+            frame=104
+            post("reload")
+            probe_images=[]
+            for tag,low,high in (("rest",0.,0.),("reach",1.,0.),("voice",1.,1.)):
+                trial=rows.copy()
+                trial[frame,:2]=[low,high]
+                post("table",{**packet,"rows":trial.tolist()})
+                path=f"probe_{tag}.png"
+                capture(frame,path,settings=camera_frames[frame])
+                probe_images.append(np.asarray(image(work/path),dtype=float))
+            bench={}
+            rest,reach,voice=probe_images
+            for tag,base,change in (("rumble_only",rest,reach),("roar_only",reach,voice)):
+                delta=np.abs(change-base).max(axis=2)
+                bench[tag]={"changed_pixels_over_4_dn":int((delta>4).sum()),"peak_difference_dn":int(delta.max())}
+                if not (delta>4).any():
+                    raise RuntimeError(f"Uploaded {tag} band did not change the held native frame")
+            audit["held_pose_lava_probe"]={"frame":frame,"interventions":bench,"units":"decoded 8-bit sRGB"}
     if args.review:
         plate(work,work/"review.png")
         return
