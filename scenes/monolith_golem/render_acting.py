@@ -42,14 +42,9 @@ SHARED_GPU = ("--gpu-util", "50", "--cpu-cores", "3")
 SCENE_PATH = SCENE / "fast_motion_preview.loft"
 
 
-def frame_time(n):
-    # Native laws begin on the first 120 Hz tick, while the edit still starts at 0.
-    return max(1 / 120, n / FPS)
-
-
 def capture(post, n, name, *, audit=0, clay=0, yaw=0.0):
     return post("render", {
-        "t": frame_time(n), "size": f"{SIZE[0]}x{SIZE[1]}", "out": name,
+        "t": n / FPS, "size": f"{SIZE[0]}x{SIZE[1]}", "out": name,
         "live": {"audit_hdr": audit, "clay": clay}, "set": {"view_yaw": yaw},
     })
 

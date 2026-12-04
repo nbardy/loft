@@ -4,7 +4,8 @@ use stdlib::motion::solve::{ik_reachable_end, solve_2bone_ik}
 use stdlib::motion::springs::{anticipation_overshoot, spring_follow, strike_envelope}
 
 const HIP_HINGE = [0.0, 0.95, -0.45]
-pub const HEAD_CENTER = [-0.06, 2.08, 0.73]
+const HEAD_CENTER = [-0.06, 2.08, 0.73]
+pub fn head_center() -> v3 = HEAD_CENTER
 const HEAD_HINGE = [-0.06, 2.02, 0.44]
 const OPEN_YAW = -0.74rad
 
@@ -106,8 +107,8 @@ fn arm(t: s, chest: frame@World, side: f, piece: u) -> frame@World {
   let lift = if right { smootherstep(2.66s, 3.45s, t) } else { smootherstep(3.03s, 3.69s, t) }
   let ready = [side * 1.73, if right { 0.83 } else { 0.65 }, 0.43]
   let flare = ready + [side * 0.55, 0.52, -0.12]
-  let wind = [side * 1.49, if right { 2.21 } else { 2.26 }, 1.51]
-  let hit = [side * 0.43, if right { 2.22 } else { 2.24 }, if right { 1.11 } else { 1.07 }]
+  let wind = [side * 1.49, if right { 1.79 } else { 1.88 }, 1.46]
+  let hit = [side * 0.43, if right { 2.01 } else { 2.05 }, if right { 1.11 } else { 1.07 }]
   let hit_weight = if right { strike(t, 6.0416667s) } else { strike(t, 5.6666667s) + strike(t, 6.375s) }
   let challenge = [side * 2.51, if right { 2.39 } else { 2.58 }, 0.58]
   let swing = [side * 0.37, -0.28, -0.23] * sin(3.1415927 * open)

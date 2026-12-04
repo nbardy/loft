@@ -88,7 +88,7 @@ fn block_limit(i: u) -> f {
   }
 }
 
-fn block_support(a: rgb,b: rgb,c: rgb,i: u) -> v4 {
+pub fn block_support(a: rgb,b: rgb,c: rgb,i: u) -> v4 {
   let n = block_axis(a,b,c,i)
   let l = max(length(n),0.00001)
   v4(n.x/l,n.y/l,n.z/l,block_limit(i)/l)
@@ -96,10 +96,10 @@ fn block_support(a: rgb,b: rgb,c: rgb,i: u) -> v4 {
 
 fn support_distance(p: rgb, plane: v4) -> f = abs(dot(p,plane.xyz))-plane.w
 
-fn block_combine(flat: f,chamfer: f,flanks: f,corners: f,radial: f,k: f) -> f =
+pub fn block_combine(flat: f,chamfer: f,flanks: f,corners: f,radial: f,k: f) -> f =
   max(radial,smax(smax(flat,chamfer,k),smax(flanks,corners,k),k))
 
-pub fn block_field(p: v3@World, axis: rgb, rx: f, ry: f, rz: f) -> f {
+fn block_field(p: v3@World, axis: rgb, rx: f, ry: f, rz: f) -> f {
   let uy = normalize(axis)
   let uz = normalize(cross([1,0,0],uy))
   let ux = cross(uy,uz)

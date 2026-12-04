@@ -1,17 +1,17 @@
-use self::main::{block_field, dais_field, ember_center, eye_emission, eye_field, head_sculpt, hdr_audit, slab_layout}
-use self::acting::{HEAD_CENTER, ember_gain, open_jaw, pose_point, pose_rotation, skull_pose, stone_pose}
-use stdlib::motion::lie::{q_rot}
+use self::main::{block_combine, block_support, dais_field, ember_center, eye_emission, eye_field, head_sculpt, hdr_audit, slab_layout}
+use self::acting::{head_center, ember_gain, open_jaw, pose_point, pose_rotation, skull_pose, stone_pose}
+use stdlib::motion::lie::{q_rot, q_conj}
 use stdlib::integrators::direct::{sun_sky}
+use stdlib::materials::bsdf::{ggx_dv}
+use stdlib::sky::environment::{sky_dome}
 
 param view_yaw: f = 0.0 in -1.58..1.58
 param clay: f = 0.0 in 0.0..1.0
 
-# Bounds use the same radius as the outer support of each original stone.
-fn rest_offset(p: v3@World, x: rgb, y: rgb, z: rgb) -> v3@World {
-  let a = clamp(x, rgb(-1.0), rgb(1.0))
-  let b = clamp(y, rgb(-1.0), rgb(1.0))
-  let c = clamp(z, rgb(-1.0), rgb(1.0))
-  v3(dot(p.xyz,a),dot(p.xyz,b),dot(p.xyz,c))@World
+struct ActingPart {
+  center_radius: v4, rotation: v4, controls: v4,
+  x: v4, y: v4, z: v4, ab: v4, ab_flip: v4, bc: v4, bc_flip: v4,
+  ac: v4, ac_flip: v4, abc: v4, abc_flip: v4
 }
 
 fn stone(tone: f, sheen: f) -> Bsdf {
@@ -19,66 +19,24 @@ fn stone(tone: f, sheen: f) -> Bsdf {
   ggx(mix(color,[0.30,0.30,0.30],clay), mix(sheen,0.78,clay), 0.0)
 }
 
-kind ActingSlab @World (
-  at: p3@World, id: u, rest: rgb, axis: rgb, rx: f > 0, ry: f > 0, rz: f > 0, tone: f,
-  x: rgb = [1,0,0], y: rgb = [0,1,0], z: rgb = [0,0,1]
-) {
-  bound(high) = at + v3(select(-1.0,1.0,high) * 1.20 * max(rx,max(ry,rz)))@World
-  trace(q) = block_field(rest_offset(q-at,x,y,z),axis,rx,ry,rz)
-  material(q,n) = stone(tone, 0.49 + 0.16 * tone)
+fn preview_light(tone: f, rough: f, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  let base = mix(mix([0.033,0.041,0.049], [0.115,0.129,0.142], tone),[0.30,0.30,0.30],clay)
+  let nv = clamp(dot(n,v),0.03,1.0)
+  let nl = max(0.0,dot(n,sun))
+  let h = normalize(v+sun+[0,0.00001,0])
+  let nh = clamp(dot(n,h),0.0,1.0)
+  let f = 0.04 + 0.96 * pow(1.0-clamp(dot(v,h),0.0,1.0),5.0)
+  let direct = (0.306 * base + f * ggx_dv(nh,nv,nl,mix(rough,0.78,clay))) * (shadow * nl)
+  let reflected = sky_dome(2.0*nv*n-v) * ((0.04+0.13*pow(1.0-nv,3.0)) * (1.0-0.6*clay))
+  let ambient = sky_dome(n) * base * (0.77 + 0.29 * max(n.y,0.0))
+  direct * [2.60,2.27,1.91] + ao * (ambient + reflected)
 }
 
-law pose_slab(part: ActingSlab, dt: s) writes part.{at, x, y, z} {
-  let pose = stone_pose(time, part.id)
-  part.at = [pose_point(pose, part.rest)]@World
-  part.x = q_rot(pose_rotation(pose), [1,0,0])
-  part.y = q_rot(pose_rotation(pose), [0,1,0])
-  part.z = q_rot(pose_rotation(pose), [0,0,1])
-}
-
-kind ActingHead @World (
-  at: p3@World, jaw_drop: f in 0..0.24 = 0.0,
-  x: rgb = [1,0,0], y: rgb = [0,1,0], z: rgb = [0,0,1]
-) {
-  bound(high) = at + v3(select(-0.91,0.91,high))@World
-  trace(q) = head_sculpt([HEAD_CENTER + rest_offset(q-at,x,y,z).xyz]@World,0.015,jaw_drop,jaw_drop)
-  material(q,n) {
-    let p = rest_offset(q-at,x,y,z)
-    # Dark recess between the lower lip and nasal keel; preserve the key on the rim.
-    let mouth = (1.0 - smoothstep(0.045,0.11,abs(p.y + 0.279 + jaw_drop * 0.40)))
-      * (1.0 - smoothstep(0.24,0.39,p.z)) * smoothstep(0.015,0.09,jaw_drop)
-    stone(0.74 * (1.0 - mouth), 0.52 + 0.28 * mouth)
-  }
-}
-
-law pose_head(part: ActingHead, dt: s) writes part.{at, jaw_drop, x, y, z} {
-  let pose = skull_pose(time)
-  part.at = [pose_point(pose, HEAD_CENTER)]@World
-  part.jaw_drop = open_jaw(time)
-  part.x = q_rot(pose_rotation(pose), [1,0,0])
-  part.y = q_rot(pose_rotation(pose), [0,1,0])
-  part.z = q_rot(pose_rotation(pose), [0,0,1])
-}
-
-kind ActingEye @World (
-  at: p3@World, eye: u, tilt: f, gain: f = 1.90,
-  x: rgb = [1,0,0], y: rgb = [0,1,0], z: rgb = [0,0,1]
-) {
-  bound(high) = at + v3(select(-0.14,0.14,high))@World
-  trace(q) = eye_field(rest_offset(q-at,x,y,z),tilt)
-  material(q,n) = emit_lobe(eye_emission(rest_offset(q-at,x,y,z)) * gain * (1.0-clay)) + stone(0.29,0.52)
-}
-
-law pose_eye(part: ActingEye, dt: s) writes part.{at, gain, x, y, z} {
-  let pose = skull_pose(time)
-  part.at = [pose_point(pose, ember_center(part.eye))]@World
-  part.gain = ember_gain(time)
-  part.x = q_rot(pose_rotation(pose), [1,0,0])
-  part.y = q_rot(pose_rotation(pose), [0,1,0])
-  part.z = q_rot(pose_rotation(pose), [0,0,1])
-}
+fn preview_ember(p: v3@World, gain: f) -> rgb = eye_emission(p) * gain * (1.0-clay)
 
 kind PreviewDais @World () {
+  # Keep the shadow frustum fixed across the widest reach, including raised palms.
+  bound(high) = if high { [3.45,3.75,2.20]@World } else { [-3.45,-0.45,-2.20]@World }
   trace(q) = dais_field(q,q-[0,0,0]@World)
   material(q,n) = stone(0.18,0.80)
 }
@@ -95,28 +53,40 @@ camera Main {
 }
 
 build {
-  build for i in 0..65 {
-    let id = u32(i)
-    let p = slab_layout(id,0u)
-    let axis = slab_layout(id,1u)
-    let size = slab_layout(id,2u)
-    emit ActingSlab(at: [p.xyz]@World, rest: p.xyz, id: id, axis: axis.xyz, rx: size.x, ry: size.y, rz: size.z, tone: size.w)
-  }
-  emit ActingHead(at: [HEAD_CENTER]@World)
-  emit ActingEye(at: [ember_center(0u)]@World, eye: 0u, tilt: -0.15)
-  emit ActingEye(at: [ember_center(1u)]@World, eye: 1u, tilt: 0.15)
   emit PreviewDais()
   emit Sun(dir: dir([-0.56,0.71,0.43]@World), color: [2.6,2.27,1.91])
 }
 
 schedule Main {
-  run_laws(pose_slab,pose_head,pose_eye)
   use_camera(Main)
-  cull_indirect(ActingSlab,ActingHead,ActingEye,PreviewDais)
-  render_bundle(Vis64) { draw_indirect(ActingSlab,ActingHead,ActingEye,PreviewDais) }
-  find_shadow_map(ActingSlab,ActingHead,ActingEye, size: 768)
+  # Prepare the same pose for the light and camera; control curves are evaluated once per part.
+  table(ActingParts, row: ActingPart, capacity: 68)
+  pass pose_parts reads [FrameUniform] writes [ActingParts] {
+    dispatch("acting_parts.wgsl","pose_parts",v3(2,1,1),storage: "acting_storage.wgsl",
+      stone_pose: stone_pose, skull_pose: skull_pose, pose_point: pose_point, pose_rotation: pose_rotation,
+      rotate: q_rot, layout: slab_layout, support: block_support, ember_center: ember_center,
+      jaw: open_jaw, ember_gain: ember_gain, head_center: head_center)
+  }
+  cull_indirect(PreviewDais)
+  render_bundle(Vis64) { draw_indirect(PreviewDais) }
+  find_shadow_map(PreviewDais, size: 512)
+  pass acting_shadow reads [FrameUniform,ActingParts] writes [ShadowMap] {
+    draw("acting_proxy.wgsl","vs_proxy","fs_shadow",vertices: 396,cull: none,blend: opaque,
+      storage: "acting_storage.wgsl", shadow_pcf: "",
+      combine: block_combine, head: head_sculpt, eye: eye_field, head_center: head_center,
+      rotate: q_rot, conjugate: q_conj, light: preview_light, ember: preview_ember,
+      aov_mode: 0, shadow_fn: "1.0")
+  }
   tile_classify(Vis64, tile: 8)
   shade_tiles(Vis64, light: sun_sky, sun: [-0.56,0.71,0.43], contact: true)
+  pass acting_surface reads [FrameUniform,ActingParts,ShadowMap] writes [ColorHdr,Vis64,DepthBuf] {
+    draw("acting_proxy.wgsl","vs_proxy","fs_surface",vertices: 408,cull: none,blend: opaque,
+      storage: "acting_storage.wgsl", shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",
+      combine: block_combine, head: head_sculpt, eye: eye_field, head_center: head_center,
+      rotate: q_rot, conjugate: q_conj, light: preview_light, ember: preview_ember,
+      aov_mode: if aov == normal { 1 } else { 0 },
+      shadow_fn: "vol_shadow_map_pcf(p,n,sun,0.012,in.clip.xy,1.9)")
+  }
   pass acting_film reads [FrameUniform,ColorHdr,Vis64] writes [Swapchain] {
     draw("acting_film.wgsl","vs_bloom","fs_acting",vertices: 3,cull: none,
       stock_film: "../../stdlib/post/bloom.wgsl",sky: preview_sky,audit: hdr_audit,
