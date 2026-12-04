@@ -1,0 +1,8 @@
+use stdlib::audio::signal::{sample_audio}
+
+schedule Main {
+  sample_audio(192,24)
+  pass show_seam reads [FrameUniform,CurrentAudio] writes [Swapchain] {
+    draw("seam.wgsl","vs_seam","fs_seam",vertices: 3,cull: none,blend: opaque)
+  }
+}
