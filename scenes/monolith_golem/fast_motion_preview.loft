@@ -17,7 +17,8 @@ param dolly: f = 8.4 in 2.0..12.0
 param crane: f = 1.38 in 0.15..5.0
 param clay: f = 0.0 in 0.0..1.0
 
-param joint_readback: f = 0.0 in 0.0..1.0
+# Mode 1 returns lossless pose bytes; mode 2 returns the actor visibility mask.
+param joint_readback: f = 0.0 in 0.0..2.0
 fn audit_joints() -> f = joint_readback
 fn head_center() -> v3 = [-0.06,2.08,0.73]
 struct MotionWord { value: v4 }

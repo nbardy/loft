@@ -223,15 +223,24 @@ def main():
                 or measured["min_slab_floor_margin_mm"]<0 or not audit["angular_bound_pass"]
                 or max(measured["strike_field_mm"])>=0 or min(v["shoulder_rise_m"] for v in audit["forelimb_vaults"])<0.20):
             raise RuntimeError("GPU pose missed a scored contact or hoist; inspect .scratch/director/audit.json")
+        camera_bounds={}
         for i,n in enumerate(STORY if args.review else range(COUNT)):
             # set overrides compile native camera matrices. Evict old views before filling GPU memory.
             if i%6==0:
                 post("reload")
                 post("table",packet)
             capture(n,f"f{n:03}.png",settings=camera_frames[n])
+            if not args.review and n in STORY:
+                mask_path=f"mask{n:03}.png"
+                capture(n,mask_path,settings=camera_frames[n],readback=2)
+                mask=np.asarray(image(work/mask_path))[:,:,0]>127
+                y,x=np.nonzero(mask)
+                camera_bounds[str(n)]={"bounds_px_inclusive":[int(x.min()),int(y.min()),int(x.max()),int(y.max())],
+                                       "coverage_percent":float(100*mask.mean())}
             if i%24==0:
                 print(f"Captured frame {n}",flush=True)
         if not args.review:
+            audit["camera"]["actor_visibility_at_story_frames"]=camera_bounds
             # Hold pose, lens and exposure fixed; intervene on one uploaded band at a time.
             frame=104
             post("reload")

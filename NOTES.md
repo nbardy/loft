@@ -33,3 +33,7 @@ The native capture is waiting for normal macOS memory pressure. The first review
 ## 2026-12-04 09:16 UTC · Use the published sound sampler
 
 Study 02 has now committed its public audio clock at `11fdcca3`. The direct table read already uses the same four words. Import the sibling’s exact module and consume its clock-selected `CurrentAudio` row, so 24 fps row selection and out-of-range handling have one owner. Expect identical band values on all 192 delivered exposures. Preserve the native two-intervention face test to catch binding or scheduling mistakes.
+
+## 2026-12-04 09:19 UTC · Measure photographed headroom
+
+The revised hull projection predicts 5.8% top margin and 10.4% ground margin at frame 185. Verify the native framing with the existing visibility IDs. At the same camera and tick as the beauty, read a binary mask of the 68 actor parts and record its pixel bounding box. This catches errors in the host projection, fingertip silhouette or visibility pass that a camera-position log would miss.
