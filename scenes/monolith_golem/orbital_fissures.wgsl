@@ -81,4 +81,3 @@ fn heat_fracture(p: vec3f,n: vec3f,fp: MaterialFootprint,crack: OrbitalFracture,
   if round({{PRESET}}())==9. { return roar_radiance(rest,{{SIGNALS}}().y); }
   return rest;
 }
-
