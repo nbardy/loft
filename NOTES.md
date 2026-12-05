@@ -19,3 +19,7 @@ Trace a continuous heightfield rising from the floor outside a 10 m arena. Use r
 ## 2026-12-05 14:59 KST · Meter the basalt independently and integrate pixel coverage
 
 The second proof gives the chest visible mineral variation, the roar a textured throat with a dark upper cavity, and the wall a receding silhouette under smoke. The tighter native peak has 76 px of overhead clearance. The floor still catches a broad pale reflection and has a sharp material boundary at the first rampart. Replace its wet-looking grazing lobe with a rough ash-covered dielectric, transition the wall foot into the same basalt bed, and integrate four subpixel positions at the silhouettes. Preserve the open-mouth framing and ruby emission. Predict a darker near-ground value than the lit granite and a visible shadow on the key-light side of the arena.
+
+## 2026-12-05 15:00 KST · Delivery bake
+
+The four-stratum proof resolves the dark basalt against the cooler cast shadow. Its rim remains bright on polished fracture lips, and the dark upper palate separates the throat from the eyes. The crown still has 76 px at frame 113. Bake 192 distinct times at 8 paths/pixel (four camera strata, one diffuse and one rough reflection each), followed by four 1920×1080 frames at 16 paths/pixel. Recheck the crown through frames 91–130 and measure each acoustic intervention on one fixed pose. Avoid temporal reuse across impacts so the 24 Hz signal stays on its own frame.
