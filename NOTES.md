@@ -19,3 +19,13 @@ Use five unequal, finite-width ridges hanging from offset supports, with asymmet
 **Alternatives considered.** The unrendered Round 1 envelope blends narrow and broad cosine trains but retains recognizable repeated courses. A physical solver would add a separate offline cloth state and new integration work for stationary plates. The ridge field gives the study irregular spacing and a controlled geometric derivative with a stable chart.
 
 **Observed result after rendering.** Pending the native Metal captures below.
+
+**Observed on the first Metal proof.** All 20 captures passed the finite HDR audit. At 1,800 mm the sine-wave train has given way to unequal diagonal falls and large quiet bays. The cross-section has 3–5 ridge peaks depending on fabric. At 6 mm the flax trajectories follow continuous overs and unders, with obvious asymmetric slubs. The yarns are still too inflated and have little visible split-fiber relief. Denim reads as diagonal twill at 24 mm and has bright little white tie-downs at 6 mm, but their intensity is too uniform. Wool shows a step change at the reversal, and the glossy thick crowns still resemble molded plies. Velvet has a microscopic pile and is too dark to read as plush in the studio view. The single-swatches fill the view vertically and hide the suspension and free edge. Silk reads as ivory at 1,800 mm, with an understated highlight on the close plate.
+
+## $(date '+%Y-%m-%d %H:%M %Z') · Supple profiles, visible edge and filament detail
+
+**Hypothesis / direction.** Bring three of the support ridges into the small 3D specimen, retain the two broader outer gathers, and let the small specimen's free hem flare and hang asymmetrically. Increase the solo framing from 292 mm to 360 mm with a slight camera roll. Predict visible upper edge and hem, at least two distinct highlight breaks, and 3–5 unequal ridges on the wide panel. Lower the flax yarn relief from 61 µm to 35 µm and add a second, more longitudinal filament band so the surface reads as spun flax. Reduce and vary pale denim ties; add more ply definition and fine fibers above the wool crowns. Bring velvet normals into the grazing lobe using the tighter local ridges, and raise red pile response on their flanks.
+
+**Alternatives considered.** A silhouette-only crop would hide polyester-like gloss without correcting the material. Painting specular light into pigment would defeat the AOV comparison. Retain the four-card rig per light mode, lower its cool fill only in Grazing Rake, and keep all photo pixels outside the renderer.
+
+**Observed result after rendering.** Pending.

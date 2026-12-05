@@ -36,14 +36,15 @@ fn sheet_offset(specimen: f32) -> vec3f {
 fn sheet_field(p: vec3f, setup: vec4f) -> f32 {
     let q = p-sheet_offset(setup.z);
     let fold = fabric_drape(q.xy,u32(setup.x),u32(setup.y));
-    let width = .116+.011*sin(18.*q.y+.5);
+    // The suspended edge gathers while the free hem spreads.
+    let width = .111-.016*tanh(10.*q.y)+.006*sin(18.*q.y+.5);
     // The free edge sags between the sides and curls up toward one corner.
     let sag = (q.x+.030)/.061;
-    let hem = q.y+.027*q.x-.012*exp(-sag*sag);
-    let top = q.y+.024*q.x+.006*sin(21.*q.x);
+    let hem = q.y+.13*q.x-.013*exp(-sag*sag);
+    let top = q.y+.12*q.x+.009*cos(24.*q.x);
     // Central sheet is a 0.9 mm shell. The distance to the heightfield is
     // conservatively scaled by its analytic gradient bound over the ray box.
-    return max((abs(q.z-fold.x)-.00045)*.196,
+    return max((abs(q.z-fold.x)-.00045)*.13,
                max((abs(q.x)-width)*.96,max((-.106-hem)*.82,(top-.114)*.96)));
 }
 
@@ -75,10 +76,10 @@ fn trace(o: vec3f,d: vec3f,setup: vec4f) -> Hit {
             if t>.00003 && t<h.t { h = Hit(t,BALL); }
         }
     }
-    let limits = ray_box(o-sheet_offset(setup.z),d,vec3f(.132,.129,.152));
+    let limits = ray_box(o-sheet_offset(setup.z),d,vec3f(.140,.133,.182));
     let end = min(h.t,limits.y);
     var t = max(.00002,limits.x);
-    for (var i=0u;i<100u && t<end;i++) {
+    for (var i=0u;i<150u && t<end;i++) {
         let distance = sheet_field(o+t*d,setup);
         if distance < .000025 { return Hit(t,SHEET); }
         t += max(.000025,distance);
@@ -138,8 +139,8 @@ fn rig_box(i: u32,rake: bool) -> Softbox {
     var aperture: vec2f;
     var intensity: vec3f;
     switch i {
-        case 0u: { axis = vec3f(-.93,.19,.27); aperture = vec2f(.135,.48); intensity = vec3f(17.,15.9,14.1); }
-        case 1u: { axis = vec3f(.90,.25,.32); aperture = vec2f(.12,.53); intensity = vec3f(9.,11.,16.); }
+        case 0u: { axis = vec3f(-.93,.19,.27); aperture = vec2f(.135,.48); intensity = vec3f(21.,18.3,17.8); }
+        case 1u: { axis = vec3f(.90,.25,.32); aperture = vec2f(.12,.53); intensity = vec3f(6.7,8.,11.); }
         case 2u: { axis = vec3f(-.32,.94,.15); aperture = vec2f(.33,.42); intensity = vec3f(3.2,3.3,3.45); }
         default: { axis = vec3f(.18,.43,.88); aperture = vec2f(.23,.34); intensity = vec3f(2.6,2.45,2.35); }
     }
@@ -273,11 +274,13 @@ fn seam_probe(uv: vec2f,ctl: vec3f) -> vec4f {
         let status = ContinuumStatus[0];
         return vec4f(vec3f(vec3u(status.generation,status.seed&255u,status.ready))/255.,0.);
     }
-    let span = select(select(.444,.292,cam.y==2.),cam.x*.001,cam.y==0.);
+    let span = select(select(.452,.360,cam.y==2.),cam.x*.001,cam.y==0.);
     let pitch = span/size.x;
-    let wo = normalize(vec3f(select(.06,.17,cam.y==1.),select(.07,.19,cam.y>0.),1.));
+    let wo = normalize(vec3f(select(-.21,.17,cam.y==1.),select(.27,.19,cam.y==1.),1.));
     let d = select(-wo,vec3f(0,0,-1),cam.y==0.);
-    let right = normalize(cross(vec3f(0,1,0),wo));
+    let level = normalize(cross(vec3f(0,1,0),wo));
+    let angle = select(0.,-.16,cam.y==2.);
+    let right = level*cos(angle)+cross(wo,level)*sin(angle);
     let up = cross(wo,right);
     let count = max(4u,4u*u32({{SAMPLES}}()*.25));
     // Shift both low-discrepancy sequences per pixel to suppress polygonal
@@ -289,7 +292,7 @@ fn seam_probe(uv: vec2f,ctl: vec3f) -> vec4f {
     var stats = vec2u(0);
     for (var tap=0u;tap<4u;tap++) {
         let uv = (px.xy+aa[tap]-.5*size)*vec2f(1,-1)/size.x;
-        let o = vec3f(0.,.005,0.) + wo*.52+span*(right*uv.x+up*uv.y);
+        let o = vec3f(0.,select(.005,.022,cam.y==2.),0.) + wo*.52+span*(right*uv.x+up*uv.y);
         var h: Hit;
         var p: vec3f;
         if cam.y==0. {

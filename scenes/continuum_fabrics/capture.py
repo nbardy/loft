@@ -57,7 +57,8 @@ def server(work):
 
     with subprocess.Popen([TOOLS, "serve", SCENE, "--size", "360x240", "--port", str(port),
                            "--out-dir", work, "--idle-timeout", "160"],
-                          cwd=ROOT, stdout=subprocess.PIPE, text=True) as proc:
+                          cwd=ROOT, stdout=subprocess.PIPE, text=True,
+                           env=dict(os.environ, WGPU_BACKEND="metal")) as proc:
         try:
             ready = proc.stdout.readline()
             if not ready or not json.loads(ready).get("ready"):
@@ -104,9 +105,10 @@ def shot(post, work, name, size, live):
     image = name + ".png"
     # Serve retains live values at a fixed resolution across render requests.
     m = render(image, dict(live, audit_hdr=0))
-    render("audit.png", dict(live, audit_hdr=1))
+    audit_name = name + "-audit.png"
+    render(audit_name, dict(live, audit_hdr=1))
     width, height = map(int,size.split("x"))
-    with Image.open(work/"audit.png") as check:
+    with Image.open(work/audit_name) as check:
         if check.size != (width,height):
             raise ValueError(f"Bad audit dimensions on {name}")
         rgb = check.convert("RGB")
@@ -116,7 +118,9 @@ def shot(post, work, name, size, live):
         bad, once, twice = (sum(count for count,c in colors if c[i]==255) for i in range(3))
     if bad:
         raise ValueError(f"{name} contains {bad} nonfinite HDR pixels")
-    result = dict(size=size, live=live, gpu_ms=m["gpu_ms"], pass_ms=m["pass_ms"],
+    result = dict(size=size, live=dict(live, audit_hdr=0), audit=audit_name,
+                  horizontal_mm_per_pixel=live["window_mm"]/width if live["specimen"]==0 else None,
+                  gpu_ms=m["gpu_ms"], pass_ms=m["pass_ms"],
                   wall_s=time.monotonic()-started, nonfinite_hdr_pixels=bad,
                   pixels_with_one_or_more_continuations=once, pixels_with_two_continuations=twice)
     if live["channel"]==4:
@@ -133,25 +137,43 @@ def shot(post, work, name, size, live):
     return result
 
 
+def render_sources():
+    material = ROOT/"stdlib/materials"
+    files = [*HERE.glob("*.loft"), *HERE.glob("*.wgsl"),
+             *material.glob("continuum_fabrics*"), *material.glob("continuum.*"),
+             material/"continuum_reduce.wgsl", material/"openpbr.wgsl", material/"dfg_lut.wgsl",
+             material/"woven_cloth.wgsl", ROOT/"scenes/monolith_golem/studio_lights.wgsl"]
+    return {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in sorted(files)}
+
+
 def capture(out, indices, preview):
     work = out/("before" if preview else "frames")
     work.mkdir(parents=True, exist_ok=True)
     allocation = dict(gpu_percent=int(os.environ["AGENT_BUILD_GPU_PCT"]),
                       gate_status=subprocess.check_output(["agent-build","--status"], text=True))
+    sources = render_sources()
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     with server(work) as post:
         for index in indices:
             key = FABRICS[index][0]
             metadata = work/(key+".json")
-            frames = json.loads(metadata.read_text())["frames"] if metadata.exists() else {}
+            batch = json.loads(metadata.read_text()) if metadata.exists() else {}
+            if batch and batch.get("render_source_sha256") != sources:
+                raise ValueError(f"{metadata} contains frames from a different shader revision")
+            frames = batch.get("frames", {})
             for section,size,overrides in shot_specs(index,preview):
-                live = dict(fabric=index,seed=1,specimen=1,rig=0,channel=0,samples=32,wear=.45)
+                live = dict(fabric=index,seed=1,specimen=1,rig=0,channel=0,samples=32,wear=.45,window_mm=480)
                 live.update(overrides)
                 name = f"{key}-{section}"
-                if name in frames and (work/(name+".png")).exists():
+                if name in frames and (work/(name+".png")).exists() and (work/frames[name]["audit"]).exists():
                     continue
                 print(name, flush=True)
-                frames[name] = shot(post,work,name,size,live)
-                metadata.write_text(json.dumps(dict(frames=frames,**allocation),indent=2)+"\n")
+                frames[name] = dict(shot(post,work,name,size,live),allocation=allocation)
+                batch = dict(frames=frames, render_source_sha256=sources, render_source_commit=commit)
+                next_metadata = metadata.with_suffix(".tmp")
+                next_metadata.write_text(json.dumps(batch,indent=2)+"\n")
+                next_metadata.replace(metadata)
 
 
 def verify(out):
@@ -159,10 +181,11 @@ def verify(out):
     work.mkdir(parents=True,exist_ok=True)
     profile_path = work/"profile.json"
     subprocess.run([LOFT,"profile",SCENE,"--size","80x60","--warmup","0","--frames","3","--json",
-                    profile_path],cwd=ROOT,check=True)
+                    profile_path],cwd=ROOT,check=True,env=dict(os.environ,WGPU_BACKEND="metal"))
     profile = json.loads(profile_path.read_text())
     count = profile["passes"].index("continuum_publish")+1
-    result = dict(adapter=profile["adapter"],contended=profile["contended"],
+    result = dict(adapter=profile["adapter"], contention_free_timing=False,
+                  profiler_contended=profile["contended"],
                   allocation_percent=int(os.environ["AGENT_BUILD_GPU_PCT"]),
                   frame_count=3, resolution="80x60",
                   bake_ms=[sum(times[:count]) for times in profile["gpu_pass_ms"]],
@@ -261,7 +284,7 @@ def compose(out, preview, base, refs):
         return [frame(work, f"{key}-{view}") for key in keys]
 
     if preview:
-        sheet = Sheet(1810, 1420, "Fabric proof", "Round 2  /  Native Metal  /  12–16 samples")
+        sheet = Sheet(1810, 1500, "Fabric proof", "Round 2  /  Native Metal  /  12–16 samples")
         for view, heading in (("solo", "Draped swatch"), ("scale-1800", "1,800 mm"),
                               ("scale-24", "24 mm"), ("scale-6", "6 mm")):
             sheet.heading(heading)
@@ -285,6 +308,16 @@ def compose(out, preview, base, refs):
     hero.row(row("film"), names, 390, contain=True)
     hero.heading("Grazing Rake  ·  Draped swatch and shader ball")
     hero.row(row("rake"), names, 390, contain=True)
+    # ImageOps.fit trims only the surplus along the long edge. Record the
+    # corresponding float rectangle in native, orientation-corrected pixels.
+    cell_width = (hero.im.width-84-14*4)//5
+    reference_crops = {}
+    for key, (cx, cy) in zip(keys, CROPS, strict=True):
+        w, h = photos[key].size
+        scale = min(w/cell_width,h/418)
+        crop_w, crop_h = cell_width*scale,418*scale
+        left, top = (w-crop_w)*cx,(h-crop_h)*cy
+        reference_crops[key] = [left,top,left+crop_w,top+crop_h]
     hero_path = renders/"fabrics_round2_hero_sheet.webp"
     hero.save(hero_path)
 
@@ -302,7 +335,14 @@ def compose(out, preview, base, refs):
     aov.save(aov_path)
 
     batches = {k: json.loads((work/(k+".json")).read_text()) for k in keys}
+    sources_now = render_sources()
+    for index,key in enumerate(keys):
+        expected = {f"{key}-{name}" for name,_,_ in shot_specs(index, False)}
+        if set(batches[key]["frames"]) != expected or batches[key]["render_source_sha256"] != sources_now:
+            raise ValueError(f"Final capture for {key} is incomplete or from a different shader revision")
     all_frames = [item for batch in batches.values() for item in batch["frames"].values()]
+    if any(item["nonfinite_hdr_pixels"] for item in all_frames):
+        raise ValueError("Final capture contains non-finite HDR pixels")
     changes = subprocess.check_output(["git", "diff", "--numstat", base, "--", "crates/"], cwd=ROOT, text=True)
     if changes:
         raise ValueError(f"Rust core changed:\n{changes}")
@@ -314,7 +354,7 @@ def compose(out, preview, base, refs):
         engine="multi_bounce_hdr", nonfinite_hdr_pixels=sum(f["nonfinite_hdr_pixels"] for f in all_frames),
         audited_hdr_pixels=sum(int(f["size"].split("x")[0])*int(f["size"].split("x")[1]) for f in all_frames),
         lossless_frames=len(all_frames), references=sources,
-        reference_crop_center=dict(zip(keys, CROPS, strict=True)),
+        reference_crop_xyxy_px=reference_crops,
         source_commit=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         verification=json.loads((out/"verification/result.json").read_text()),
         moment_verify=dict(status="pass", log=str(moment_log.relative_to(out)),
