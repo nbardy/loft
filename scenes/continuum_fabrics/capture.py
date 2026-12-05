@@ -37,7 +37,7 @@ PAPER, INK, SUB, RULE = "#eeebe4", "#202b2a", "#495655", "#bfc4b9"
 
 
 @contextmanager
-def server(work):
+def server(work, size="360x240"):
     if not os.environ.get("LOFT_GPU_HOLDER"):
         raise RuntimeError("Run render batches with agent-build")
     with socket.socket() as sock:
@@ -56,7 +56,7 @@ def server(work):
             raise RuntimeError(reply)
         return reply
 
-    with subprocess.Popen([TOOLS, "serve", SCENE, "--size", "360x240", "--port", str(port),
+    with subprocess.Popen([TOOLS, "serve", SCENE, "--size", size, "--port", str(port),
                            "--out-dir", work, "--idle-timeout", "160"],
                           cwd=ROOT, stdout=subprocess.PIPE, text=True,
                            env=dict(os.environ, WGPU_BACKEND="metal")) as proc:
@@ -166,23 +166,33 @@ def capture(out, indices, preview):
                       gate_status=subprocess.check_output(["agent-build","--status"], text=True))
     sources = render_sources()
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    with server(work) as post:
-        for index in indices:
-            key = FABRICS[index][0]
-            metadata = work/(key+".json")
-            batch = json.loads(metadata.read_text()) if metadata.exists() else {}
-            if batch and batch.get("render_source_sha256") != sources:
-                raise ValueError(f"{metadata} contains frames from a different shader revision")
-            frames = batch.get("frames", {})
-            for section,size,overrides in shot_specs(index,preview):
-                live = dict(fabric=index,seed=1,specimen=1,rig=0,channel=0,samples=32,wear=.45,window_mm=480)
-                live.update(overrides)
-                name = f"{key}-{section}"
-                if name in frames and (work/(name+".png")).exists() and (work/frames[name]["audit"]).exists():
-                    continue
+    pending = {}
+    batches = {}
+    for index in indices:
+        key = FABRICS[index][0]
+        metadata = work/(key+".json")
+        batch = json.loads(metadata.read_text()) if metadata.exists() else {}
+        if batch and batch.get("render_source_sha256") != sources:
+            raise ValueError(f"{metadata} contains frames from a different shader revision")
+        frames = batch.get("frames", {})
+        batches[key] = dict(frames=frames, render_source_sha256=sources, render_source_commit=commit)
+        for section,size,overrides in shot_specs(index,preview):
+            name = f"{key}-{section}"
+            if name in frames and (work/(name+".png")).exists() and (work/frames[name]["audit"]).exists():
+                continue
+            live = dict(fabric=index,seed=1,specimen=1,rig=0,channel=0,samples=32,wear=.45,window_mm=480)
+            live.update(overrides)
+            pending.setdefault(size, []).append((key,name,live))
+
+    # Keep one warm server at each target size. Reallocating the render targets
+    # mid-session produced repeated all-zero Metal timestamp readbacks.
+    for size, requests in pending.items():
+        with server(work,size) as post:
+            for key,name,live in requests:
                 print(name, flush=True)
-                frames[name] = dict(shot(post,work,name,size,live),allocation=allocation)
-                batch = dict(frames=frames, render_source_sha256=sources, render_source_commit=commit)
+                batch = batches[key]
+                batch["frames"][name] = dict(shot(post,work,name,size,live),allocation=allocation)
+                metadata = work/(key+".json")
                 next_metadata = metadata.with_suffix(".tmp")
                 next_metadata.write_text(json.dumps(batch,indent=2)+"\n")
                 next_metadata.replace(metadata)

@@ -30,6 +30,7 @@ uv run --script scenes/continuum_fabrics/capture.py "$OUT" --compose --refs "$RE
 `--preview` captures the solo profile and the 6, 24, and 1,800 mm views.
 Use `--preview --compose` to assemble the contact sheet. `--fabric` restricts
 a capture to one or more IDs 0–4 in the order above. A rerun reuses the
-completed PNGs and audits for the same shader revision. Use a new output
+completed PNGs and audits for the same shader revision. Each target size uses
+a fixed-resolution warm session. Use a new output
 directory for a different revision. Composition checks the reference photo
 hashes and preserves the native crop rectangles in `renders/metrics.json`.

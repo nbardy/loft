@@ -53,3 +53,5 @@ Use five unequal, finite-width ridges hanging from offset supports, with asymmet
 ### $(date '+%Y-%m-%d %H:%M %Z') · Retain validated Metal frames
 
 The final server returned a stale end tick on the third shot and rejected it. The completed film and rake frames passed their audit and are preserved. Reuse the existing Obsidian study's bounded identical-request retry for this specific error. Each newly accepted shot still requires valid native timing and a successful HDR audit. Changing sample count or accepting a partial timing record would make the result harder to reproduce.
+
+The retry recovered the silk solo still at its original 96 SPP. The subsequent transition from 640×440 to 420×280 repeatedly returned all-zero required timestamps. Group the pending shots by resolution and start each warm server with that exact target size. The batch can retain previously validated frames and does not need to change sample counts for this test.
