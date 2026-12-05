@@ -27,29 +27,29 @@ fn cedar_controls() -> v4 { [carve,audit_hdr,seed,linear_hdr] }
 fn cedar_group() -> f { path_group }
 fn cedar_film() -> v4 { [tile_x,tile_y,image_w,image_h] }
 
-struct CedarCutRow { heights: v4 }
+struct CedarCutRow { lo: u, hi: u }
 struct CedarCutState { seed: u, dirty: u }
 
 schedule Main {
-  table(CedarCuts,row: CedarCutRow,capacity: 1048576)
+  table(CedarCuts,row: CedarCutRow,capacity: 2073600)
   table(CedarCutStamp,row: CedarCutState,capacity: 1)
   pass cut_classify reads [FrameUniform] writes [CedarCutStamp] {
     dispatch("cut_seed.wgsl","classify",1,controls: cedar_controls,chart: "cut_chart.wgsl")
   }
   pass cut_atlas_0 reads [FrameUniform,CedarCutStamp] writes [CedarCuts] {
-    dispatch("cut_bake.wgsl","deposit",v3(128,32,1),band: 0,chart: "cut_chart.wgsl",
+    dispatch("cut_bake.wgsl","deposit",v3(180,45,1),band: 0,chart: "cut_chart.wgsl",
       pattern: "cut_pattern.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
   pass cut_atlas_1 reads [FrameUniform,CedarCutStamp] writes [CedarCuts] {
-    dispatch("cut_bake.wgsl","deposit",v3(128,32,1),band: 1,chart: "cut_chart.wgsl",
+    dispatch("cut_bake.wgsl","deposit",v3(180,45,1),band: 1,chart: "cut_chart.wgsl",
       pattern: "cut_pattern.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
   pass cut_atlas_2 reads [FrameUniform,CedarCutStamp] writes [CedarCuts] {
-    dispatch("cut_bake.wgsl","deposit",v3(128,32,1),band: 2,chart: "cut_chart.wgsl",
+    dispatch("cut_bake.wgsl","deposit",v3(180,45,1),band: 2,chart: "cut_chart.wgsl",
       pattern: "cut_pattern.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
   pass cut_atlas_3 reads [FrameUniform,CedarCutStamp] writes [CedarCuts] {
-    dispatch("cut_bake.wgsl","deposit",v3(128,32,1),band: 3,chart: "cut_chart.wgsl",
+    dispatch("cut_bake.wgsl","deposit",v3(180,45,1),band: 3,chart: "cut_chart.wgsl",
       pattern: "cut_pattern.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
   continuum_bark(cedar_inputs)

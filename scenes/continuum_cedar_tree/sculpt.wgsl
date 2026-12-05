@@ -158,7 +158,9 @@ fn scene_value(p: vec3f,carve: bool,id: u32) -> f32 {
 }
 
 fn scene_normal(p: vec3f,carve: bool,id: u32) -> vec3f {
-    let e = vec2f(.00028,0);
+    // A texel-wide stencil softens the normal kink between bilinear
+    // cells. Intersections and visibility still use the carved volume.
+    let e = vec2f(select(.00028,.0018,carve && id<=STUMP),0);
     let g = vec3f(
         scene_value(p+e.xyy,carve,id)-scene_value(p-e.xyy,carve,id),
         scene_value(p+e.yxy,carve,id)-scene_value(p-e.yxy,carve,id),

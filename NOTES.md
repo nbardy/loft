@@ -61,3 +61,13 @@
 **Observed result after rendering.** Candidate pending.
 
 **Additional observation before the change.** The four-group denoised intermediate revealed an artifact absent from the raw forest pass. Reapplying a sharply varying duff albedo after filtering brightened the far-floor pigment through the fog and produced false green patches near the horizon. Use the guides for edge weights in the forest while filtering its already composited radiance directly. Keep albedo demodulation on the studio plates where it protects the un-veiled pith and fibre pigment.
+
+## 2026-12-05T15:11:42+09:00 · Resolve the bark facets below the old atlas grid
+
+**Observed result after rendering.** The complete 688 px bark view has visibly more overlapping splits and torn lips. On a matched 400 px resampling of the depth plates, 26.7% of active slopes turn at least 25° away from the axial run, compared with 8.8% in the 4-path prototype. At larger display sizes, several diagonal tips are still visibly stepped by the cut atlas. The close camera shows a 32.78 mm maximum and 80,667 pixels at or beyond 12 mm. The seed-17 CPU atlas mirror reaches 39.45 mm somewhere on the full bole chart.
+
+**Hypothesis / direction.** Pack three unorm16 depth channels in two u32 words and raise both grid axes from 1024 to 1440. The atlas remains about 16 MiB. The bole's lattice pitches shrink from 3.90 × 5.13 mm to 2.77 × 3.65 mm. Use a 3.6 mm central-difference span for carved wood normals, so normal reconstruction covers roughly one texel without changing intersections or actual shadow surfaces. Quantization is under 0.61 µm and should stay negligible against the .12 mm hit tolerance.
+
+**Alternatives considered.** A foggier grade or dense bump would hide the step without addressing the spatial cause. Sixteen hot-path bicubic reads per field evaluation would increase transport cost and require a new overshoot bound. Packed bilinear reads keep the number of neighbors and scalar relief range unchanged.
+
+**Observed result after rendering.** Candidate pending.

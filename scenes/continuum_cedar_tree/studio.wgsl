@@ -17,6 +17,12 @@
 
 @group(1) @binding(2) var<storage,read> CedarCuts: array<CedarCutRow>;
 
+fn cut_sample(i: u32,j: u32) -> f32 {
+    let row = CedarCuts[i];
+    let word = select(row.lo,row.hi,j==2u);
+    return f32((word>>(16u*(j&1u)))&65535u)*(DEPTH_M/65535.);
+}
+
 fn cedar_cut(uv: vec2f,period: f32,side: f32,id: u32) -> f32 {
     // Depth slip inclines the wall through the shell. The atlas is periodic
     // in azimuth and interpolated in metres, independent of pixel footprint.
@@ -25,10 +31,10 @@ fn cedar_cut(uv: vec2f,period: f32,side: f32,id: u32) -> f32 {
     let lo = vec2u(floor(q));
     let hi = vec2u((lo.x+1u)%CUT_RES,min(lo.y+1u,CUT_RES-1u));
     let j = id-1u;
-    let a = CedarCuts[lo.y*CUT_RES+(lo.x%CUT_RES)].heights[j];
-    let b = CedarCuts[lo.y*CUT_RES+hi.x].heights[j];
-    let c = CedarCuts[hi.y*CUT_RES+(lo.x%CUT_RES)].heights[j];
-    let d = CedarCuts[hi.y*CUT_RES+hi.x].heights[j];
+    let a = cut_sample(lo.y*CUT_RES+(lo.x%CUT_RES),j);
+    let b = cut_sample(lo.y*CUT_RES+hi.x,j);
+    let c = cut_sample(hi.y*CUT_RES+(lo.x%CUT_RES),j);
+    let d = cut_sample(hi.y*CUT_RES+hi.x,j);
     let f = fract(q);
     return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
 }
