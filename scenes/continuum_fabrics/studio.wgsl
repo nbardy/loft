@@ -44,6 +44,8 @@ fn sheet_field(p: vec3f, setup: vec4f) -> f32 {
     let top = q.y+.12*q.x+.009*cos(24.*q.x);
     // Central sheet is a 0.9 mm shell. The distance to the heightfield is
     // conservatively scaled by its analytic gradient bound over the ray box.
+    // Bounding the Gaussian derivative by sqrt(2/e) gives a field Lipschitz
+    // bound below 6.8 there, including seed jitter and the fabric stiffnesses.
     return max((abs(q.z-fold.x)-.00045)*.13,
                max((abs(q.x)-width)*.96,max((-.106-hem)*.82,(top-.114)*.96)));
 }
@@ -139,7 +141,7 @@ fn rig_box(i: u32,rake: bool) -> Softbox {
     var aperture: vec2f;
     var intensity: vec3f;
     switch i {
-        case 0u: { axis = vec3f(-.93,.19,.27); aperture = vec2f(.135,.48); intensity = vec3f(21.,18.3,17.8); }
+        case 0u: { axis = vec3f(-.86,.18,.47); aperture = vec2f(.115,.49); intensity = vec3f(35.,29.,28.); }
         case 1u: { axis = vec3f(.90,.25,.32); aperture = vec2f(.12,.53); intensity = vec3f(6.7,8.,11.); }
         case 2u: { axis = vec3f(-.32,.94,.15); aperture = vec2f(.33,.42); intensity = vec3f(3.2,3.3,3.45); }
         default: { axis = vec3f(.18,.43,.88); aperture = vec2f(.23,.34); intensity = vec3f(2.6,2.45,2.35); }
@@ -274,9 +276,9 @@ fn seam_probe(uv: vec2f,ctl: vec3f) -> vec4f {
         let status = ContinuumStatus[0];
         return vec4f(vec3f(vec3u(status.generation,status.seed&255u,status.ready))/255.,0.);
     }
-    let span = select(select(.452,.360,cam.y==2.),cam.x*.001,cam.y==0.);
+    let span = select(select(.452,.382,cam.y==2.),cam.x*.001,cam.y==0.);
     let pitch = span/size.x;
-    let wo = normalize(vec3f(select(-.21,.17,cam.y==1.),select(.27,.19,cam.y==1.),1.));
+    let wo = normalize(vec3f(select(-.30,.17,cam.y==1.),select(.27,.19,cam.y==1.),1.));
     let d = select(-wo,vec3f(0,0,-1),cam.y==0.);
     let level = normalize(cross(vec3f(0,1,0),wo));
     let angle = select(0.,-.16,cam.y==2.);
@@ -292,7 +294,7 @@ fn seam_probe(uv: vec2f,ctl: vec3f) -> vec4f {
     var stats = vec2u(0);
     for (var tap=0u;tap<4u;tap++) {
         let uv = (px.xy+aa[tap]-.5*size)*vec2f(1,-1)/size.x;
-        let o = vec3f(0.,select(.005,.022,cam.y==2.),0.) + wo*.52+span*(right*uv.x+up*uv.y);
+        let o = vec3f(0.,select(.005,.004,cam.y==2.),0.) + wo*.52+span*(right*uv.x+up*uv.y);
         var h: Hit;
         var p: vec3f;
         if cam.y==0. {

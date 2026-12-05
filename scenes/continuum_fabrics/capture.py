@@ -81,11 +81,11 @@ def shot_specs(index, preview):
             yield f"scale-{width}", "330x220", dict(specimen=0, window_mm=width, samples=12)
         yield "solo", "360x250", dict(specimen=2, rig=int(index==3), samples=16)
         return
-    yield "film", "580x400", dict(specimen=1, rig=0, samples=48)
-    yield "rake", "520x360", dict(specimen=1, rig=1, samples=48)
-    yield "solo", "640x440", dict(specimen=2, rig=int(index==3), samples=64)
+    yield "film", "580x400", dict(specimen=1, rig=0, samples=64)
+    yield "rake", "520x360", dict(specimen=1, rig=1, samples=64)
+    yield "solo", "640x440", dict(specimen=2, rig=int(index==3), samples=96)
     for width in (*WINDOWS, *STANDARD_WINDOWS):
-        yield f"scale-{width}", "420x280", dict(specimen=0, window_mm=width, samples=32)
+        yield f"scale-{width}", "420x280", dict(specimen=0, window_mm=width, samples=64)
     for seed in (2, 3):
         yield f"seed-{seed}", "360x240", dict(specimen=0, window_mm=480, seed=seed, samples=24)
     for channel in (1,2,3):
@@ -292,7 +292,7 @@ def fold_spectrum(image, window_mm):
         peak &= power>=np.roll(power,(dy,dx),axis=(0,1))
     crest = 0.
     strongest = None
-    for y,x in np.argwhere(peak & (u>0)):
+    for y,x in np.argwhere(peak & ((u>0) | ((u==0) & (v>0)))):
         # Exclude the Hann skirt of both conjugate bins. Compare with neighboring
         # bins at a similar wavelength, independent of fold orientation.
         band = np.abs(radial-radial[y,x])<=2./(min(h,w)*pitch_mm)

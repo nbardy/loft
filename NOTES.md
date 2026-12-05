@@ -29,3 +29,13 @@ Use five unequal, finite-width ridges hanging from offset supports, with asymmet
 **Alternatives considered.** A silhouette-only crop would hide polyester-like gloss without correcting the material. Painting specular light into pigment would defeat the AOV comparison. Retain the four-card rig per light mode, lower its cool fill only in Grazing Rake, and keep all photo pixels outside the renderer.
 
 **Observed result after rendering.** Pending.
+
+**Observed on the second Metal proof.** All 20 HDR masks passed. The free upper edge is visible and the perspective reads as a hanging sample. The lower edge comes too close to the crop, and velvet's low mids still hide its wider lobe. The five broad folds are more structured, with narrow silk/velvet ridges and broad quiet wool/denim faces. At seed 1 the old zoom anchor is on the unlit flank: calculated chart slope across the warp ranges from −0.66 to −1.37. The resulting 6 and 24 mm views understate the cleaner flax relief and the adjusted pale picks. The two-scale texture cue should be judged with the fold and light left in place, using a better anchored chart position.
+
+## $(date '+%Y-%m-%d %H:%M %Z') · Light the anchored shoulder and resolve the twill
+
+**Hypothesis / direction.** Move the fixed seed-1 anchor by about 60 mm in the weft direction, to the shoulder of the same central fold. The predicted across-warp slope there is positive for all five fabrics and the left card should illuminate the micro relief. Use a lower and slightly wider solo camera framing so the hem fits, move the grazing key toward the camera to reveal the velvet response, and keep the overhead and fill cards shared. At 6 mm expect to see individual high flax filaments and the narrowed pale denim crescent; at 24 mm expect wool's short reversed runs to be readable in both normal and albedo. Give plied wool two unequally raised strands so it reads less like glossy molded bumps.
+
+**Alternatives considered.** A separate exposure or a light selected by fabric would make the comparisons weaker. Compositing close-ups from unrelated chart positions at different scales would hide the transitions. Keep one film, one rake, and the same anchored position across the full ladder.
+
+**Observed result after rendering.** Pending.

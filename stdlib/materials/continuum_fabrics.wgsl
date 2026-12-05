@@ -22,7 +22,7 @@ fn fabric_recipe(id: u32) -> FabricRecipe {
             vec3f(.050,.00043,.0072),vec3f(.032,.00031,.0040),vec3f(.995,.012,.16),.38,1.08); }
         // Opposing runs expose warm and dark plied yarn along each chevron.
         default: { return FabricRecipe(32.,.03456,.000093,.81,.37,
-            vec3f(.31,.139,.025),vec3f(.008,.028,.043),vec3f(.29,.22,.14),.61,1.31); }
+            vec3f(.275,.121,.022),vec3f(.008,.030,.053),vec3f(.29,.22,.14),.61,1.31); }
     }
 }
 
@@ -86,7 +86,8 @@ fn fabric_yarn(q: vec2f, id: u32, seed: u32, r: FabricRecipe) -> FabricYarn {
         case 2u: {
             // The white weft is a cap on the single underpick, not a
             // rectangular color cell. Abrasion lightens the high indigo crown.
-            let white_cap = smoothstep(.30,.74,h.y)*smoothstep(.06,.53,h.y-h.x);
+            let white_cap = smoothstep(.32,.74,h.y)*smoothstep(.05,.47,h.y-h.x)
+                *(1.-smoothstep(.24,.49,abs(local.x)));
             let pick = unpack4x8unorm(continuum_hash(seed+131u*thread.x+thread.y));
             let faded_peak = .53+.39*pick.x;
             warp = 1.-select(faded_peak*white_cap,.045*(1.-overlap),top_warp);
@@ -104,9 +105,10 @@ fn fabric_yarn(q: vec2f, id: u32, seed: u32, r: FabricRecipe) -> FabricYarn {
         default: {
             let axis = vec2f(1.25*q.x+1.625*q.y,1.625*q.x-1.25*q.y);
             // Two raised plies remain visible inside each diagonal float.
-            let ply = cos(FABRIC_TAU*(axis+vec2f(x.y,y.y)));
+            let ply_phase = FABRIC_TAU*(axis+vec2f(x.y,y.y));
+            let ply = .76*cos(ply_phase)+.24*cos(2.*ply_phase+.47);
             let visible_ply = mix(ply.y,ply.x,overlap);
-            pile *= 1.+.31*visible_ply;
+            pile *= 1.+.37*visible_ply;
             tint += .30*visible_ply*min(1.,pile);
         }
     }
@@ -137,7 +139,9 @@ fn fabric_compress(relaxed: ContinuumTexel) -> ContinuumTexel {
 }
 
 fn fabric_anchor(seed: u32) -> vec2f {
-    return .041*(vec2f(fabric_rand(seed+89u),fabric_rand(seed+971u))-.5);
+    // The same illuminated shoulder stays registered through the full zoom.
+    let loom_offset = vec2f(fabric_rand(seed+89u),fabric_rand(seed+971u))-.5;
+    return vec2f(-.057,-.006)+.019*loom_offset;
 }
 
 // Five folds descend from offset support points. Spread and free span grow
@@ -250,7 +254,9 @@ fn continuum_fabric(chart: FabricChart, rest: vec3f, footprint: MaterialFootprin
         let warp_ws = transpose(jac)*(amplitude*normalize(f_warp));
         let weft_ws = transpose(jac)*(amplitude*normalize(f_weft));
         if any(gain>vec2f(0.)) {
-            let turn = FABRIC_TAU*vec2f(dot(material_m,f_warp),dot(material_m,f_weft))
+            // Reduce the periodic coordinates before taking high harmonic phases.
+            let tile = fract(uv)*r.span;
+            let turn = FABRIC_TAU*vec2f(dot(tile,f_warp),dot(tile,f_weft))
                 +phase+f32(band)*vec2f(1.7,2.85);
             let shift = mask*gain*cos(turn);
             slope += shift.x*warp_ws+shift.y*weft_ws;
