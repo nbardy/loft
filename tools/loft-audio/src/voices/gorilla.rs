@@ -1,7 +1,7 @@
 use std::f64::consts::TAU;
 
 use crate::{
-    AudioSignal,
+    AudioSignal, noise,
     primitives::{
         body::{Body, Fracture, Mode, rayleigh},
         chamber::{AIR_DENSITY, AMBIENT, Chamber, Helmholtz},
@@ -52,9 +52,13 @@ pub struct Stone {
     ground: Delay,
     ground_samples: f64,
     ground_gain: f64,
+    ground_motion: [f64; 4],
+    ground_relaxation: [f64; 2],
     equilibrium: f64,
     relaxation: f64,
     crack: Body<4>,
+    grit: Body<2>,
+    grit_seed: u32,
     crack_equilibrium: f64,
     crack_relaxation: f64,
 }
@@ -69,6 +73,8 @@ impl Stone {
             ground: Delay::new(ground_samples.ceil() as usize),
             ground_samples,
             ground_gain,
+            ground_motion: [0.0; 4],
+            ground_relaxation: [98.0, 45.0].map(|hz| 1.0 - (-TAU * hz / rate).exp()),
             equilibrium: 0.0,
             relaxation: 1.0 - (-TAU * 32.0 / rate).exp(),
             crack_equilibrium: 0.0,
@@ -98,6 +104,22 @@ impl Stone {
                     },
                 ],
             ),
+            grit: Body::new(
+                rate,
+                [
+                    Mode {
+                        hz: 2230.0,
+                        q: 1.0,
+                        coupling: 0.061,
+                    },
+                    Mode {
+                        hz: 3470.0,
+                        q: 1.2,
+                        coupling: 0.050,
+                    },
+                ],
+            ),
+            grit_seed: 0x26f4eabd,
         }
     }
 
@@ -110,12 +132,31 @@ impl Stone {
         // surface wave. Secondary Hertz contacts also excite the broken faces.
         self.equilibrium += self.relaxation * (load - self.equilibrium);
         let moving = load - self.equilibrium;
-        self.ground.push(moving);
+        // The footprint and the shallow compliant layer each spread the
+        // contact in time before it propagates as a delayed Rayleigh wave.
+        let mut surface = moving;
+        for state in &mut self.ground_motion[..2] {
+            *state += self.ground_relaxation[0] * (surface - *state);
+            surface = *state;
+        }
+        // The shallow layer shears against the bedrock. Its two successive
+        // slips release static strain and radiate the moving surface pulse.
+        for state in &mut self.ground_motion[2..] {
+            *state += self.ground_relaxation[1] * (surface - *state);
+            surface -= *state;
+        }
+        self.ground.push(surface);
         let fracture_load = 410.0 * crack + 26.0 * debris;
         self.crack_equilibrium += self.crack_relaxation * (fracture_load - self.crack_equilibrium);
+        // Many small fracture faces unload at different phases during the
+        // same Hertz contact. The fine grains radiate a short incoherent scrape.
+        let grains = self
+            .grit
+            .step(96.0 * (2.0 * crack + debris) * noise(&mut self.grit_seed));
         self.body.step(moving)
             + self.crack.step(fracture_load - self.crack_equilibrium)
-            + self.ground_gain * seismic
+            + grains
+            + 478.0 * self.ground_gain * seismic
     }
 }
 
@@ -127,8 +168,8 @@ fn tract_areas(jaw: f64) -> [f64; 6] {
         0.00165,
         0.00318,
         0.00312 + 0.00403 * jaw,
-        0.00145 + 0.00064 * jaw,
-        0.00072 + 0.00099 * jaw,
+        0.00145 + 0.00078 * jaw,
+        0.00072 + 0.00125 * jaw,
     ]
 }
 
@@ -160,7 +201,7 @@ pub struct Gorilla {
     chest_slab: Body<2>,
     chest_sacs: Helmholtz,
     knuckle_cup: Helmholtz,
-    control: [f64; 4],
+    control: [f64; 5],
     pressure: f64,
     penetration: f64,
 }
@@ -218,7 +259,7 @@ impl Gorilla {
             ),
             chest_sacs: Helmholtz::new(0.00202, chest_neck, effective_length, chest_resistance),
             knuckle_cup: Helmholtz::new(0.000170, 0.00033, 0.022, 46_000.0),
-            control: [0.0; 4],
+            control: [0.0, 0.0, 0.0, 0.0, 1.0],
             pressure,
             penetration: force,
         }
@@ -232,11 +273,11 @@ impl Gorilla {
                 let f = strike(t - 0.036, 0.022, self.penetration)
                     + strike(t - 0.048, 0.0031, self.penetration * 0.36);
                 let s = self.stone.step(f);
-                (s, AudioSignal::new(s.abs() * 0.45, 0.0, f / 2800.0), 1.16)
+                (s, AudioSignal::new(s.abs() * 0.45, 0.0, f / 2800.0), 1.52)
             }
             Performance::Full => {
                 let arc = progress * 8.0;
-                let azimuth = 1.22 - 0.30 * smooth((arc - 1.25) * 0.65);
+                let azimuth = 1.46 - 0.23 * smooth((arc - 1.25) * 0.65);
                 let mut force = 0.0;
                 for (at, weight) in [
                     (0.33, 0.90),
@@ -279,39 +320,43 @@ impl Gorilla {
             return (0.0, AudioSignal::default(), azimuth);
         }
         if self.tick & 15 == 1 {
-            // Respiratory pressure rises quickly for the bark, catches, then
-            // swells against increasing muscular tension before release.
-            let attack = smooth(age / 0.16);
-            let bark = attack * (1.0 - smooth((age - 0.16) / 0.18));
-            let swell = smooth((age - 0.13) / 0.49);
-            let release = 1.0 - smooth((age - 0.94) / 0.45);
+            // A short bark catches in the throat before lung pressure rises
+            // again. The jaw opens as the true folds unload longitudinally.
+            let attack = smooth(age / 0.085);
+            let bark = attack * (1.0 - smooth((age - 0.115) / 0.18));
+            let swell = smooth((age - 0.18) / 0.65);
+            let unload = smooth((age - 1.08) / 0.70);
+            let release = 1.0 - smooth((age - 1.66) / 0.69);
             let effort = attack * release;
-            let jaw = 0.23 + 0.73 * effort * (0.68 + 0.32 * swell);
-            self.tract.pose(tract_areas(jaw), jaw, 0.72 + 0.24 * effort);
+            let jaw = 0.20 + 0.77 * effort * (0.29 + 0.71 * swell) * (1.0 - 0.53 * unload);
+            self.tract.pose(tract_areas(jaw), jaw, 0.80 + 0.18 * effort);
+            let pitch_ratio = 1.0 - 0.26 * smooth((age - 0.20) / 1.10) - 0.22 * unload;
             self.control = [
-                -0.00035 * effort,
-                -0.00022 * effort,
-                -0.00062 * effort + 0.00042 * smooth((age - 0.89) / 0.34) * release,
-                effort * (0.57 + 0.40 * swell) + 0.25 * bark,
+                -0.00036 * effort,
+                -0.00023 * effort,
+                -0.00062 * effort + 0.00027 * unload * effort,
+                effort * (0.46 + 0.53 * swell) * (1.0 - 0.30 * unload) + 0.48 * bark,
+                pitch_ratio * pitch_ratio,
             ];
         }
         let supply = AMBIENT + self.pressure * self.control[3];
         self.lungs.step(self.dt, supply, 3e-5, 0.0);
         let (load, tier2) = self.tract.load();
-        let tension = 0.40 + 0.57 * smooth(age / 0.62) - 0.55 * smooth((age - 0.78) / 0.59);
         let Some(f) = self.larynx.step_with_tension(
             self.dt,
             self.lungs.pressure - AMBIENT,
             load,
             [self.control[0], self.control[1], self.control[2]],
-            tension,
+            self.control[4],
         ) else {
             return (f64::NAN, AudioSignal::default(), azimuth);
         };
         let p = self.lungs.pressure - self.dt * f.lung_flow / self.lungs.compliance();
         self.lungs.commit_flow(self.dt, p, f.lung_flow);
         let mouth = self.tract.advance(tier2, f.flow);
-        let output = self.burgers.step(mouth, 0.012) / 85.0;
+        // A fluctuating jet deflects against the ventricular rim. Its
+        // compact dipole radiates alongside the flow through the tract.
+        let output = self.burgers.step(mouth, 0.012) / 85.0 + f.jet_pressure_pa / 85.0;
         (
             output,
             AudioSignal::new(

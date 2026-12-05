@@ -86,7 +86,7 @@ enum Termination {
     },
     Sac {
         cavity: Helmholtz,
-        equilibrium: f64,
+        equilibrium: [f64; 2],
     },
 }
 
@@ -104,8 +104,8 @@ impl SideBranch {
         Self {
             tube: Tube::new(rate, 0.015, 0.8),
             end: Termination::Sac {
-                cavity: Helmholtz::new(volume, neck, 0.0319, 21_500.0),
-                equilibrium: 0.0,
+                cavity: Helmholtz::new(volume, neck, 0.0319, 18_500.0),
+                equilibrium: [0.0; 2],
             },
             tap,
             h: (neck / RHO_C).sqrt(),
@@ -138,13 +138,14 @@ impl SideBranch {
                 let q = (2.0 * incident * self.h - load.free_pressure * self.h * self.h)
                     / (1.0 + load.impedance * self.h * self.h);
                 cavity.advance(self.dt, q);
-                // The chest wall is driven by cavity pressure. Slow inflation
-                // changes the rest displacement and radiates no sustained sound.
-                *equilibrium += self.dt / (self.dt + 0.008) * (cavity.pressure - *equilibrium);
-                (
-                    incident - q / self.h,
-                    0.45 * (cavity.pressure - *equilibrium),
-                )
+                // Compact chest-wall radiation follows acceleration. The two
+                // relaxation states remove quasi-static wall displacement and
+                // velocity from the radiated term while leaving the port intact.
+                let h = self.dt / (self.dt + 0.0011);
+                equilibrium[0] += h * (cavity.pressure - equilibrium[0]);
+                let velocity = cavity.pressure - equilibrium[0];
+                equilibrium[1] += h * (velocity - equilibrium[1]);
+                (incident - q / self.h, 0.66 * (velocity - equilibrium[1]))
             }
             Termination::Nasal {
                 radiation,

@@ -248,7 +248,7 @@ fn percentile(s: &[f64], p: f64) -> f64 {
 fn default_duration(voice: Voice) -> f64 {
     match voice {
         Voice::GorillaRoar => 3.0,
-        Voice::ObsidianImpact => 2.35,
+        Voice::ObsidianImpact => 2.5,
         Voice::GorillaFull => 8.0,
         Voice::VolcanoBlast => 5.0,
         Voice::HumanSinging | Voice::CarEngine => 5.0,
@@ -394,7 +394,13 @@ fn render(mut args: Args) -> Result<()> {
         }
     }
     let peak = wav::peak(&raw);
-    let trim = 0.74 / peak.max(0.05);
+    // One constant master gain leaves the modeled front and its spectral
+    // balance intact and reserves adjacent-sample headroom for AAC overshoot.
+    let max_step = raw
+        .windows(2)
+        .flat_map(|pair| (0..2).map(move |ear| (pair[1][ear] - pair[0][ear]).abs()))
+        .fold(0.0_f64, f64::max);
+    let trim = (0.74 / peak.max(0.05)).min(0.29 / max_step.max(0.05));
     raw.iter_mut().flatten().for_each(|x| *x *= trim);
     wav::write(Path::new(&out), rate, &raw)?;
     for (path, data) in dry

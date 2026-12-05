@@ -46,8 +46,12 @@ impl Voice {
     }
 
     pub fn parameters(self) -> &'static [Parameter] {
-        const LUNG: Parameter = Parameter::new("lung_pressure_pa", 3600.0, 1200.0, 9200.0);
-        const SAC: Parameter = Parameter::new("air_sac_volume_m3", 0.0028, 0.002, 0.006);
+        // Lowest five-generation reference loss among candidates whose bark
+        // reaches within 20 dB of the strongest block by 240 ms.
+        const LUNG: Parameter =
+            Parameter::new("lung_pressure_pa", 1606.359002693211, 1200.0, 9200.0);
+        const SAC: Parameter =
+            Parameter::new("air_sac_volume_m3", 0.002418167609586366, 0.002, 0.006);
         const STRIKE: Parameter = Parameter::new("strike_penetration_m", 0.0019, 0.00035, 0.0034);
         const VOLCANO: &[Parameter] = &[
             Parameter::new("reservoir_pressure_pa", 340_000.0, 210_000.0, 680_000.0),
@@ -283,7 +287,7 @@ impl Renderer {
 
 pub fn room(voice: Voice, rate: f64) -> Space {
     let (images, reflection, rt60) = match voice {
-        Voice::GorillaRoar | Voice::ObsidianImpact | Voice::GorillaFull => (
+        Voice::GorillaRoar | Voice::GorillaFull => (
             [
                 [15.0, 3.0, 22.0],
                 [-20.0, 7.0, 18.0],
@@ -292,6 +296,16 @@ pub fn room(voice: Voice, rate: f64) -> Space {
             ],
             0.73,
             1.75,
+        ),
+        Voice::ObsidianImpact => (
+            [
+                [22.0, 3.0, 22.0],
+                [-20.0, 7.0, 18.0],
+                [45.0, 12.0, 18.0],
+                [-43.0, 17.0, 40.0],
+            ],
+            0.51,
+            0.90,
         ),
         Voice::VolcanoBlast => (
             [

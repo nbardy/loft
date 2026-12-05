@@ -128,6 +128,7 @@ pub struct LarynxStep {
     pub flow: f64,
     pub lung_flow: f64,
     pub pocket_pressure: f64,
+    pub(crate) jet_pressure_pa: f64,
     pub work_slack_j: f64,
 }
 
@@ -167,7 +168,7 @@ impl Larynx {
             folds: [
                 Fold::new(0.00160, 0.095, 657.2, 1_850_000.0),
                 Fold::new(0.00045, 0.042, 291.1, 900_000.0),
-                Fold::new(0.00320, 0.124, 530.0, 1_050_000.0),
+                Fold::new(0.00362, 0.124, 508.0, 1_120_000.0),
             ],
             coupling: 110.0,
             compliance: pocket_volume / (GAMMA * super::chamber::AMBIENT),
@@ -204,7 +205,7 @@ impl Larynx {
         // One frozen transducer serves both force and swept volume, so
         // transducer work cancels for any shape, including contact.
         let exposed = [
-            slit * (0.0005 + 0.0045 * convergent),
+            slit * (0.0005 + 0.0046 * convergent),
             slit * (0.0002 + 0.0014 * convergent),
             slit * (0.0006 + 0.0038 * ventricular),
         ];
@@ -220,11 +221,11 @@ impl Larynx {
         let areas = [slit * lower.min(upper), slit * false_fold];
         let jets = std::array::from_fn::<_, 2, _>(|i| {
             let eddy = crate::noise(&mut self.seed);
-            self.shear[i] += dt / (dt + 0.00155) * (eddy - self.shear[i]);
+            self.shear[i] += dt / (dt + 0.00210) * (eddy - self.shear[i]);
             // A convected eddy has a turnover time, and the slower shear
             // state supplies its local mean. Bound the normalized fluctuation.
-            self.vortex[i] += dt / (dt + 0.00039) * (eddy - self.vortex[i]);
-            let fluctuation = 17.0 * (self.vortex[i] - self.shear[i]);
+            self.vortex[i] += dt / (dt + 0.00046) * (eddy - self.vortex[i]);
+            let fluctuation = 22.0 * (self.vortex[i] - self.shear[i]);
             let vortex = fluctuation / (1.0 + fluctuation * fluctuation).sqrt();
             Jet::new(areas[i], self.jet_flow[i], self.shear[i], vortex)
         });
@@ -319,13 +320,15 @@ impl Larynx {
             delta_energy += self.folds[i].energy(dt, y[i], rest[i], tension)
                 - self.folds[i].energy(0.0, self.folds[i].v, rest[i], tension);
         }
-        let jet_loss = jets
-            .iter()
-            .zip(r.jet)
-            .map(|(j, q)| {
-                // Keep the exported vortex work in the port balance: only
-                // unrecovered kinetic power and viscous drag are dissipated.
-                q * q * (j.r + (j.loss - j.dipole) * q.abs())
+        let vortex_pressure = [
+            jets[0].dipole * r.jet[0] * r.jet[0].abs(),
+            jets[1].dipole * r.jet[1] * r.jet[1].abs(),
+        ];
+        let jet_loss = (0..2)
+            .map(|i| {
+                let q = r.jet[i];
+                // Only unrecovered kinetic power and viscous drag dissipate.
+                q * (q * (jets[i].r + jets[i].loss * q.abs()) - vortex_pressure[i])
             })
             .sum::<f64>();
         let work = dt * (lung * r.q_true - load.pressure(q) * q - damping - jet_loss);
@@ -343,6 +346,8 @@ impl Larynx {
             flow: q,
             lung_flow: r.q_true,
             pocket_pressure: p,
+            // Effective projected rim area, larger at the exposed vestibule.
+            jet_pressure_pa: 0.025 * vortex_pressure[0] + 0.092 * vortex_pressure[1],
             work_slack_j: slack,
         })
     }

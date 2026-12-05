@@ -1,3 +1,5 @@
+use std::f64::consts::{PI, TAU};
+
 use crate::{
     AudioSignal, noise,
     primitives::{
@@ -9,155 +11,258 @@ use crate::{
     smooth,
 };
 
+const SLUGS: [(f64, f64); 3] = [(0.15, 1.0), (1.35, 0.73), (2.65, 0.89)];
+const SOURCE_SECONDS: f64 = 5.0;
+
+#[derive(Clone, Copy, Default)]
+struct EruptionFrame {
+    pressure: f64,
+    ground: f64,
+    impact: f64,
+}
+
 pub struct Volcano {
-    blast: Vec<f64>,
-    ground: Body<4>,
-    stone: super::gorilla::Stone,
+    eruption: Vec<EruptionFrame>,
     cursor: usize,
-    tephra: crate::primitives::body::Fracture,
     pub handoff_error: f64,
 }
 
 impl Volcano {
     pub fn new(rate: f64, pressure: f64, vent: f64) -> Result<Self, String> {
-        let (blast, handoff_error) = bake(rate, pressure, vent);
-        if !handoff_error.is_finite() || handoff_error > 0.02 {
-            return Err(format!(
-                "volcanic handoff departs from linear scaling by {handoff_error:.4}"
-            ));
-        }
-        Ok(Self {
-            blast,
-            handoff_error,
-            cursor: 0,
-            tephra: crate::primitives::body::Fracture::new(rate),
-            ground: Body::new(
+        // The conduit solve, stochastic source schedule and ballistic flight
+        // depend only on the initial reservoir. Bake them at the microstep clock.
+        let mut eruption = vec![EruptionFrame::default(); (SOURCE_SECONDS * rate).ceil() as usize];
+        let mut handoff_error = 0.0_f64;
+        let mut gas = 0x2cecda91;
+        let mut fragments = 0x7fafb48d;
+        for (at, strength) in SLUGS {
+            let upstream = AMBIENT + strength * (pressure - AMBIENT);
+            let shock = conduit(rate, upstream, vent);
+            if !shock.error.is_finite() || shock.error > 0.02 {
+                return Err(format!(
+                    "volcanic handoff departs from linear scaling by {:.4}",
+                    shock.error
+                ));
+            }
+            handoff_error = handoff_error.max(shock.error);
+            // The scene clock is the exterior arrival clock. The slug
+            // opens one atmospheric flight time before this cue.
+            let arrival = at;
+            let frames = &mut eruption[(arrival * rate).round() as usize..];
+            let mut crater = Body::new(
                 rate,
                 [
                     Mode {
-                        hz: 22.4,
-                        q: 16.0,
-                        coupling: 0.030,
-                    },
-                    Mode {
-                        hz: 37.8,
-                        q: 18.0,
-                        coupling: 0.030,
-                    },
-                    Mode {
-                        hz: 58.1,
+                        hz: 29.0,
                         q: 9.0,
-                        coupling: 0.021,
+                        coupling: 0.43,
                     },
                     Mode {
-                        hz: 87.9,
-                        q: 6.0,
-                        coupling: 0.016,
+                        hz: 43.0,
+                        q: 11.0,
+                        coupling: 0.33,
+                    },
+                    Mode {
+                        hz: 61.0,
+                        q: 9.0,
+                        coupling: 0.23,
+                    },
+                    Mode {
+                        hz: 89.0,
+                        q: 7.0,
+                        coupling: 0.10,
                     },
                 ],
-            ),
-            stone: super::gorilla::Stone::new(rate),
+            );
+            for (i, frame) in frames.iter_mut().take((0.72 * rate) as usize).enumerate() {
+                let incident = shock.pressure.get(i).copied().unwrap_or(0.0);
+                // The outward compression pushes the crater floor. The
+                // atmospheric rarefaction frees the load and the floor rings.
+                let seismic = crater.step(0.0047 * incident.max(0.0));
+                frame.ground += seismic;
+                frame.pressure += incident + seismic;
+            }
+            plume(frames, rate, upstream, vent, shock.surface, &mut gas);
+
+            for _ in 0..7 {
+                // Fragments land on the crater floor after a launch and fall.
+                let velocity = 1.25 + 3.1 * uniform(&mut fragments);
+                let flight = 2.0 * velocity / 9.81;
+                let mass = strength * (0.35 + uniform(&mut fragments)).powi(2);
+                let start = ((arrival + flight) * rate).round() as usize;
+                tephra(
+                    &mut eruption[start..],
+                    rate,
+                    mass * velocity,
+                    &mut fragments,
+                );
+            }
+        }
+
+        // Thinning of a Poisson process by the local gas flux. Each event has
+        // its own cavity or fracture, so overlapping ruptures add in pressure.
+        let mut schedule = 0x88c391ab;
+        let mut at = 0.055;
+        loop {
+            at -= uniform(&mut schedule).ln() / 105.0;
+            if at >= 4.55 {
+                break;
+            }
+            let surge = SLUGS
+                .iter()
+                .map(|(onset, strength)| {
+                    let age = at - onset;
+                    strength * smooth(age / 0.04) * (-age.max(0.0) / 0.28).exp()
+                })
+                .sum::<f64>();
+            let activity = 1.0 - smooth((at - 3.85) / 0.70);
+            let frames = &mut eruption[(at * rate).round() as usize..];
+            let draw = 105.0 * uniform(&mut schedule);
+            let bubble_rate = activity * (11.0 + 34.0 * surge);
+            if draw < bubble_rate {
+                let load = (pressure - AMBIENT) / (340_000.0 - AMBIENT);
+                bubble(frames, rate, load.sqrt() * (0.53 + 0.65 * surge), &mut gas);
+            } else if draw < bubble_rate + activity * 52.0 * surge {
+                let strength = 0.04 + 0.45 * uniform(&mut fragments).powi(2);
+                snap(frames, rate, strength, &mut fragments);
+            }
+        }
+
+        Ok(Self {
+            eruption,
+            cursor: 0,
+            handoff_error,
         })
     }
 
-    pub fn step(&mut self, t: f64, progress: f64) -> (f64, AudioSignal, f64) {
-        let p = self.blast.get(self.cursor).copied().unwrap_or(0.0);
+    pub fn step(&mut self, _t: f64, progress: f64) -> (f64, AudioSignal, f64) {
+        let frame = self.eruption.get(self.cursor).copied().unwrap_or_default();
         self.cursor += 1;
-        let ground = self.ground.step(0.15 * p);
-        // Material lands over a range of ballistic flight times. A continuous
-        // deposition front loads the rubble bed and seeds its collision cascade.
-        let fallout = smooth((t - 0.36) / 0.34) * (1.0 - smooth((t - 0.70) / 2.55));
-        let (_, fragments) = self.tephra.step(fallout, 0.05);
-        let force = 2450.0 * fragments;
-        let y = p + ground + 1.6 * self.stone.step(force);
         (
-            y * smooth((1.0 - progress) * 15.0),
-            AudioSignal::new(ground.abs(), 0.0, force / 800.0),
-            1.18,
+            frame.pressure * smooth((1.0 - progress) * 15.0),
+            AudioSignal::new(frame.ground.abs(), 0.0, frame.impact),
+            1.38,
         )
     }
 }
 
-fn bake(rate: f64, pressure: f64, vent: f64) -> (Vec<f64>, f64) {
+struct ShockTrace {
+    pressure: Vec<f64>,
+    surface: f64,
+    error: f64,
+}
+
+fn conduit(rate: f64, pressure: f64, vent: f64) -> ShockTrace {
     let ambient = Gas::new(AIR_DENSITY, 0.0, AMBIENT);
-    let dx = 0.038;
-    let mut tube = Euler::new(vec![ambient; 96], dx);
-    let mut chamber = Chamber::new(0.052, pressure, 780.0);
-    let mut p_trace = Vec::with_capacity((0.17 * rate) as usize);
-    let mut phase = 0.0_f64;
+    let dx = 0.019;
+    let mut tube = Euler::new(vec![ambient; 72], dx);
+    let mut chamber = Chamber::new(0.014, pressure, 780.0);
+    let mut trace = Vec::with_capacity((0.035 * rate).ceil() as usize);
     let h = 1.0 / rate;
+    let mut phase = 0.0;
     let mut duration = h;
-    let stop = 0.17;
+    let stop = 0.035;
     while phase < stop {
-        let area = vent * smooth(phase * 1800.0);
-        let mdot = nozzle(
-            area,
-            chamber.pressure.max(AMBIENT),
-            AMBIENT,
-            chamber.temperature,
-        );
+        // A gas slug exposes the mouth as its cap ruptures. Liquid reoccupies
+        // the throat behind it, cutting off the compact compression pulse.
+        let open = smooth(phase / 0.00064) * (1.0 - smooth((phase - 0.0028) / 0.0039));
+        let mdot = nozzle(vent * open, chamber.pressure, AMBIENT, chamber.temperature);
         let rho = chamber.mass / chamber.volume;
-        let pressure = AMBIENT + (chamber.pressure - AMBIENT).max(0.0) * (area / vent).sqrt();
+        let inlet_pressure = AMBIENT + (chamber.pressure - AMBIENT) * open.sqrt();
+        // The expanding inlet joins at ambient density when the cap is closed.
         let inlet = Gas::new(
-            (pressure / (GAS_R * chamber.temperature)).max(AIR_DENSITY),
+            AIR_DENSITY + (inlet_pressure - AMBIENT) / (GAS_R * chamber.temperature),
             mdot / (rho * vent * 2.4),
-            pressure,
+            inlet_pressure,
         );
         let dt = tube.step(duration, inlet, ambient);
-        let fraction = dt * mdot / chamber.mass;
-        let next = AMBIENT.max(chamber.pressure / (1.0 + GAMMA * fraction));
-        chamber.commit_flow(dt, next, mdot / rho);
+        let excess = (chamber.pressure - AMBIENT) / (1.0 + GAMMA * dt * mdot / chamber.mass);
+        chamber.commit_flow(dt, AMBIENT + excess, mdot / rho);
         duration -= dt;
         phase += dt;
         if duration <= 1e-12 {
-            let sample = tube.cells[74].pressure() - AMBIENT;
-            p_trace.push(sample * smooth((stop - phase) * 160.0));
+            let sample = tube.cells[18].pressure() - AMBIENT;
+            trace.push(sample * smooth((stop - phase) / 0.006));
             duration = h;
         }
     }
 
-    // Carry the outgoing spherical wave from the tube interface to a larger
-    // radius before using a linear, 3D ray field. Verify the trace at two
-    // amplitudes by driving an exterior Euler strip at the handoff pressure.
-    // Once the pressure exits the flaring duct, geometric spreading starts
-    // at the radius of an equal-area hemispherical mouth around the outlet.
-    let source_distance = (2.4 * vent / std::f64::consts::TAU).sqrt();
-    let peak = p_trace.iter().map(|x| x.abs()).fold(0.0_f64, f64::max);
-    let surface = source_distance * (peak / 65.0).max(1.0);
-    let spreading = source_distance / surface;
-    let error = verify_handoff(&p_trace, spreading, h);
-    let delay = ((surface - source_distance) * rate / SOUND_SPEED).round() as usize;
-    let mut result = vec![0.0; delay.max((0.036 * rate) as usize)];
-    // Compact-outlet radiation responds to compression followed by a
-    // rarefaction as the displaced atmosphere relaxes to ambient. Preserve
-    // the shock front, and carry the signed return through the room.
-    let release = 1.0 - (-std::f64::consts::TAU * 18.0 / rate).exp();
-    let count = (rate * 0.15).ceil() as usize;
+    // The exterior sees a weak wave at an equal-area hemispherical handoff.
+    // Verify two amplitudes against the same conservative exterior solver.
+    let mouth = (2.4 * vent / TAU).sqrt();
+    let peak = trace.iter().map(|x| x.abs()).fold(0.0_f64, f64::max);
+    let surface = mouth * (peak / 65.0).max(1.0);
+    let spreading = mouth / surface;
+    let error = verify_handoff(&trace, spreading, h);
+    // Ambient backfill supplies the signed rarefaction behind the front.
+    let relaxation = 1.0 - (-TAU * 82.0 / rate).exp();
     let mut equilibrium = 0.0;
-    result.extend(
-        p_trace
-            .into_iter()
-            .chain(std::iter::repeat_n(0.0, count))
-            .map(|p| {
-                equilibrium += release * (p - equilibrium);
-                (p - equilibrium) * spreading / 115.0
-            }),
-    );
-    // After rupture a much larger connected reservoir feeds the throat.
-    // Use the pressure-matched exit speed of the underexpanded plume to
-    // set eddy turnover and turn a bounded fraction of jet power into sound.
-    let mut reservoir = Chamber::new(1.65, pressure, 780.0);
-    let arrival = delay.max((0.036 * rate) as usize);
-    let mut seed = 0x2cecda91;
-    let mut eddy = 0.0;
-    let mut mean = 0.0;
-    let control_dt = 32.0 * h;
+    let pressure = trace
+        .into_iter()
+        .chain(std::iter::repeat_n(0.0, (0.035 * rate) as usize))
+        .map(|p| {
+            equilibrium += relaxation * (p - equilibrium);
+            (p - equilibrium) * spreading / 115.0
+        })
+        .collect();
+    ShockTrace {
+        pressure,
+        surface,
+        error,
+    }
+}
+
+fn uniform(seed: &mut u32) -> f64 {
+    (0.5 * (1.0 + noise(seed))).max(f64::EPSILON)
+}
+
+struct Eddies {
+    small: f64,
+    large: f64,
+}
+
+impl Eddies {
+    fn new() -> Self {
+        Self {
+            small: 0.0,
+            large: 0.0,
+        }
+    }
+
+    fn step(&mut self, fast: f64, slow: f64, seed: &mut u32) -> f64 {
+        // Superpose independent eddies. Finite convection and local return
+        // flow supply the two time constants of the radiating pressure.
+        let eddy = (noise(seed) + noise(seed) + noise(seed) + noise(seed)) * 0.5;
+        self.small += fast * (eddy - self.small);
+        self.large += slow * (self.small - self.large);
+        self.small - self.large
+    }
+}
+
+fn turnover(hz: f64, rate: f64) -> f64 {
+    1.0 - (-TAU * hz / rate).exp()
+}
+
+fn plume(
+    frames: &mut [EruptionFrame],
+    rate: f64,
+    pressure: f64,
+    vent: f64,
+    surface: f64,
+    seed: &mut u32,
+) {
+    let mut reservoir = Chamber::new(0.41, pressure, 780.0);
+    let mut core = Eddies::new();
+    let mut shear = Eddies::new();
+    let control_dt = 32.0 / rate;
     let sonic_ratio = (2.0 / (GAMMA + 1.0)).powf(GAMMA / (GAMMA - 1.0));
-    let radiation = AIR_DENSITY * SOUND_SPEED / (std::f64::consts::TAU * surface * surface);
-    for block in 0..(3.2 * rate / 32.0).ceil() as usize {
+    let radiation = AIR_DENSITY * SOUND_SPEED / (TAU * surface * surface);
+    let diameter = 2.0 * (vent / PI).sqrt();
+    let count = frames.len().min((1.18 * rate) as usize);
+    for (block, slice) in frames[..count].chunks_mut(32).enumerate() {
         let t = block as f64 * control_dt;
-        let area = vent * smooth((t - 0.017) / 0.052);
-        let ratio = (AMBIENT / reservoir.pressure).clamp(0.0, 1.0);
+        let area = vent * smooth((t - 0.008) / 0.047) * (1.0 - smooth((t - 0.29) / 0.87));
+        let ratio = AMBIENT / reservoir.pressure;
         let speed = (2.0 * GAMMA / (GAMMA - 1.0)
             * GAS_R
             * reservoir.temperature
@@ -165,27 +270,130 @@ fn bake(rate: f64, pressure: f64, vent: f64) -> (Vec<f64>, f64) {
         .sqrt();
         let mass = nozzle(area, reservoir.pressure, AMBIENT, reservoir.temperature);
         let kinetic_power = 0.5 * mass * speed * speed;
-        let choke = smooth((sonic_ratio - ratio) / 0.065);
         let density = reservoir.mass / reservoir.volume;
         let next = AMBIENT
             + (reservoir.pressure - AMBIENT) / (1.0 + control_dt * GAMMA * mass / reservoir.mass);
         reservoir.commit_flow(control_dt, next, mass / density);
-
-        let turnover = h * 0.18 * speed / (6.0 * (vent / std::f64::consts::PI).sqrt());
-        let gain =
-            (0.014 * radiation * kinetic_power).sqrt() * choke * (1.0 - smooth((t - 2.35) / 0.80))
-                / 115.0;
-        let start = arrival + block * 32;
-        result.resize(result.len().max(start + 32), 0.0);
-        for sample in &mut result[start..start + 32] {
-            eddy += turnover / (1.0 + turnover) * (noise(&mut seed) - eddy);
-            mean += 0.08 * turnover / (1.0 + 0.08 * turnover) * (eddy - mean);
-            *sample += gain * (2.5 * (eddy - mean)).clamp(-1.0, 1.0);
+        let choke = smooth((sonic_ratio - ratio) / 0.16);
+        let gain = (0.0042 * radiation * kinetic_power).sqrt() * (0.22 + 0.78 * choke) / 115.0;
+        // Strouhal turnover at the vent and in the larger mixing plume.
+        let frequency = 0.20 * speed / diameter;
+        let core_fast = turnover(0.23 * frequency, rate);
+        let core_slow = turnover(0.031 * frequency, rate);
+        let shear_fast = turnover(frequency, rate);
+        let shear_slow = turnover(0.20 * frequency, rate);
+        for frame in slice {
+            frame.pressure += gain
+                * (core.step(core_fast, core_slow, seed)
+                    + 0.76 * shear.step(shear_fast, shear_slow, seed));
         }
     }
-    (result, error)
 }
 
+fn bubble(frames: &mut [EruptionFrame], rate: f64, load: f64, seed: &mut u32) {
+    // Minnaert resonance in basaltic melt. As the dome opens its effective
+    // radius increases, so the phase integrates 1 / R(t).
+    let radius = 0.0067 + 0.0084 * uniform(seed);
+    let pressure = 240_000.0;
+    let frequency = (3.0 * GAMMA * pressure / 2500.0_f64).sqrt() / (TAU * radius);
+    let lifetime = 0.015 + 0.025 * uniform(seed);
+    let expansion = 0.50 / lifetime;
+    let wet_gain = load * (0.040 + 3.0 * radius);
+    let tear_lifetime = 0.003 + 0.007 * uniform(seed);
+    let mut gas = Eddies::new();
+    let fast = turnover(5500.0, rate);
+    let slow = turnover(1200.0, rate);
+    for (i, frame) in frames
+        .iter_mut()
+        .take((lifetime * rate).ceil() as usize)
+        .enumerate()
+    {
+        let t = i as f64 / rate;
+        let phase = TAU * frequency / expansion * (expansion * t).ln_1p();
+        let envelope =
+            smooth(t / 0.00065) * (-3.6 * t / lifetime).exp() * smooth((lifetime - t) / 0.003);
+        let tear = (t / tear_lifetime).min(1.0);
+        let gas_pressure =
+            0.095 * load * smooth(t / 0.00028) * (1.0 - tear).powi(3) * gas.step(fast, slow, seed);
+        frame.pressure += wet_gain * envelope * phase.sin() + gas_pressure;
+    }
+}
+
+fn snap(frames: &mut [EruptionFrame], rate: f64, strength: f64, seed: &mut u32) {
+    let lifetime = 0.001 + 0.003 * uniform(seed);
+    let frequency = 1500.0 + 5500.0 * uniform(seed);
+    let mut crack = Body::new(
+        rate,
+        [
+            Mode {
+                hz: frequency,
+                q: 0.95 + 0.47 * frequency * lifetime,
+                coupling: 0.76,
+            },
+            Mode {
+                hz: 0.73 * frequency,
+                q: 0.74 + 0.32 * frequency * lifetime,
+                coupling: 0.30,
+            },
+        ],
+    );
+    let width = rate / (3.5 * frequency);
+    for (i, frame) in frames
+        .iter_mut()
+        .take((1.8 * lifetime * rate).ceil() as usize)
+        .enumerate()
+    {
+        let u = (i as f64 / width).min(1.0);
+        let contact = (PI * u).sin();
+        let pressure = strength
+            * crack.step(contact * contact)
+            * smooth((1.8 * lifetime - i as f64 / rate) / 0.00075);
+        frame.pressure += pressure;
+        frame.impact += pressure.abs();
+    }
+}
+
+fn tephra(frames: &mut [EruptionFrame], rate: f64, momentum: f64, seed: &mut u32) {
+    let mut bed = Body::new(
+        rate,
+        [
+            Mode {
+                hz: 48.0,
+                q: 2.5,
+                coupling: 0.32,
+            },
+            Mode {
+                hz: 73.0,
+                q: 1.9,
+                coupling: 0.22,
+            },
+            Mode {
+                hz: 98.0,
+                q: 1.4,
+                coupling: 0.14,
+            },
+        ],
+    );
+    let mut scoria = Eddies::new();
+    let fast = turnover(4500.0, rate);
+    let slow = turnover(600.0, rate);
+    let width = 0.003 + 0.0016 * momentum.sqrt();
+    let strength = momentum.sqrt();
+    for (i, frame) in frames.iter_mut().take((0.09 * rate) as usize).enumerate() {
+        let t = i as f64 / rate;
+        let contact = (PI * (t / width).min(1.0)).sin();
+        let surface =
+            bed.step(0.0000055 * strength / width * contact * contact) * smooth((0.09 - t) / 0.015);
+        let broken = 0.041
+            * strength
+            * smooth(t / 0.0005)
+            * (-t / 0.0052).exp()
+            * scoria.step(fast, slow, seed);
+        frame.pressure += surface + broken;
+        frame.ground += surface;
+        frame.impact += contact * contact * strength;
+    }
+}
 fn verify_handoff(trace: &[f64], scale: f64, h: f64) -> f64 {
     let ambient = Gas::new(AIR_DENSITY, 0.0, AMBIENT);
     let mut weak = Euler::new(vec![ambient; 11], 2.5 * SOUND_SPEED * h);
