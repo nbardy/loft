@@ -11,11 +11,10 @@ fn continuum_load(i: u32) -> ContinuumRow { return ContinuumBank[i]; }
     let inputs = {{INPUTS}}();
     let kind = u32(bitcast<f32>(inputs.p0));
     let r = fabric_recipe(kind);
-    for (var i=id.x;i<131072u;i+=groups.x*64u) {
-        let bank = i>>16u;
-        let cell = i&65535u;
-        let q = (vec2f(vec2u(cell&255u,cell>>8u))+.5)*r.threads/256.;
-        let t = fabric_donor(q,kind,inputs.seed,r,bank==1u);
-        ContinuumBank[continuum_level_offset(bank,0u)+cell] = continuum_pack_texel(t,1.);
+    for (var i=id.x;i<65536u;i+=groups.x*64u) {
+        let q = (vec2f(vec2u(i&255u,i>>8u))+.5)*r.threads/256.;
+        let relaxed = fabric_donor(q,kind,inputs.seed,r);
+        ContinuumBank[i] = continuum_pack_texel(relaxed,1.);
+        ContinuumBank[continuum_level_offset(1u,0u)+i] = continuum_pack_texel(fabric_compress(relaxed),1.);
     }
 }

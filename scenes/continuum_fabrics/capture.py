@@ -30,6 +30,7 @@ FABRICS = (
     ("wool", "Wool herringbone", "Reversed twill and plied yarn"),
 )
 WINDOWS = (6, 24, 96, 480, 1800)
+STANDARD_WINDOWS = (12, 6000)
 CROPS = ((.51,.47), (.46,.60), (.65,.46), (.47,.31), (.47,.55))
 PAPER, INK, SUB, RULE = "#eeebe4", "#202b2a", "#495655", "#bfc4b9"
 
@@ -74,20 +75,20 @@ def server(work):
 
 def shot_specs(index, preview):
     if preview:
-        yield "film", "420x300", dict(specimen=1, rig=0, samples=12)
-        yield "rake", "420x300", dict(specimen=1, rig=1, samples=12)
-        yield "scale-6", "360x240", dict(specimen=0, window_mm=6, samples=12)
-        yield "scale-24", "360x240", dict(specimen=0, window_mm=24, samples=12)
+        for width in (6, 24, 1800):
+            yield f"scale-{width}", "330x220", dict(specimen=0, window_mm=width, samples=12)
+        yield "solo", "360x250", dict(specimen=2, rig=int(index==3), samples=16)
         return
-    yield "film", "900x630", dict(specimen=1, rig=0, samples=64)
-    yield "rake", "720x504", dict(specimen=1, rig=1, samples=64)
-    yield "solo", "640x480", dict(specimen=2, rig=int(index==3), samples=72)
-    for width in WINDOWS:
-        yield f"scale-{width}", "360x240", dict(specimen=0, window_mm=width, samples=32)
+    yield "film", "580x400", dict(specimen=1, rig=0, samples=48)
+    yield "rake", "520x360", dict(specimen=1, rig=1, samples=48)
+    yield "solo", "640x440", dict(specimen=2, rig=int(index==3), samples=64)
+    for width in (*WINDOWS, *STANDARD_WINDOWS):
+        yield f"scale-{width}", "420x280", dict(specimen=0, window_mm=width, samples=32)
     for seed in (2, 3):
-        yield f"seed-{seed}", "360x240", dict(specimen=0, window_mm=480, seed=seed, samples=32)
+        yield f"seed-{seed}", "360x240", dict(specimen=0, window_mm=480, seed=seed, samples=24)
     for channel in (1,2,3):
-        yield f"aov-{channel}", "384x268", dict(specimen=1, channel=channel)
+        yield f"aov-{channel}", "580x400", dict(specimen=1, channel=channel)
+        yield f"micro-{channel}", "420x280", dict(specimen=0, window_mm=6, channel=channel)
     yield "seam", "96x64", dict(channel=4)
 
 
@@ -239,103 +240,110 @@ class Sheet:
         self.im.crop((0,0,self.im.width,self.y+8)).save(path,"WEBP",quality=95,method=6)
 
 
-def compose(out, preview, base):
-    work = out/("before" if preview else "frames")
-    def row(keys, view):
-        return [frame(work,f"{key}-{view}") for key in keys]
+def reference_images(refs):
+    sources = json.loads((refs/"sources.json").read_text())
+    photos = {}
+    for key, source in sources.items():
+        path = refs/source["filename"]
+        if hashlib.sha256(path.read_bytes()).hexdigest() != source["sha256"]:
+            raise ValueError(f"Reference checksum mismatch: {path}")
+        with Image.open(path) as image:
+            photos[key] = ImageOps.exif_transpose(image).convert("RGB")
+    return sources, photos
 
-    keys = [key for key,_,_ in FABRICS]
-    names = [name for _,name,_ in FABRICS]
+
+def compose(out, preview, base, refs):
+    work = out/("before" if preview else "frames")
+    keys = [key for key, _, _ in FABRICS]
+    names = [name for _, name, _ in FABRICS]
+
+    def row(view):
+        return [frame(work, f"{key}-{view}") for key in keys]
+
     if preview:
-        sheet = Sheet(2048,1800,"Continuum fabric proofs","First studio pass  /  12-sample diagnostic")
-        for view in ("film","rake","scale-6","scale-24"):
-            sheet.row(row(keys,view),[f"{n} · {view}" for n in names],248)
+        sheet = Sheet(1810, 1420, "Fabric proof", "Round 2  /  Native Metal  /  12–16 samples")
+        for view, heading in (("solo", "Draped swatch"), ("scale-1800", "1,800 mm"),
+                              ("scale-24", "24 mm"), ("scale-6", "6 mm")):
+            sheet.heading(heading)
+            sheet.row(row(view), names, 216, contain=True)
         sheet.save(work/"proof.webp")
         return
-    refs = json.loads((out/"refs/sources.json").read_text())
-    photos = []
-    for key in keys:
-        source = refs[key]
-        ref_path = out/"refs"/source["filename"]
-        if hashlib.sha256(ref_path.read_bytes()).hexdigest()!=source["sha256"]:
-            raise ValueError(f"Reference checksum mismatch: {ref_path}")
-        with Image.open(ref_path) as im:
-            photos.append(ImageOps.exif_transpose(im).convert("RGB"))
 
-    compare = Sheet(2160,3860,"Five fabrics, five photographs",
-                    "Loft Continuum  /  Procedural swatches paired with Unsplash reference crops")
-    for i,(key,name,cue) in enumerate(FABRICS):
-        compare.heading(name)
-        rig = "Grazing Rake" if key=="velvet" else "Film Studio"
-        compare.row([frame(work,f"{key}-solo"),photos[i],frame(work,f"{key}-scale-24")],
-                    [rig, "Unsplash  ·  "+refs[key]["photographer"].replace(" 📷",""), "24 mm  ·  "+cue],485,
-                    centers=[(.5,.5),CROPS[i],(.5,.5)])
-    compare.save(out/"fabrics_5way_vs_unsplash.webp")
+    sources, photos = reference_images(refs)
+    renders = out/"renders"
+    renders.mkdir(exist_ok=True)
+    hero = Sheet(3180, 5500, "Continuum fabrics", "Round 2  /  Loft multi-bounce HDR  /  Apple M4 Metal")
+    hero.heading("Five fabrics and their frozen Unsplash references")
+    hero.row(row("solo"), names, 418, contain=True)
+    hero.row([photos[k] for k in keys],
+             ["Unsplash  ·  "+sources[k]["photographer"].replace(" 📷","") for k in keys],
+             418, centers=CROPS)
+    hero.heading("Anchored zoom  ·  Same rest-space centre, seed and Film Studio rig")
+    for width in reversed(WINDOWS):
+        hero.row(row(f"scale-{width}"), [f"{width:,} mm"]*5, 278, contain=True)
+    hero.heading("Film Studio  ·  Draped swatch and shader ball")
+    hero.row(row("film"), names, 390, contain=True)
+    hero.heading("Grazing Rake  ·  Draped swatch and shader ball")
+    hero.row(row("rake"), names, 390, contain=True)
+    hero_path = renders/"fabrics_round2_hero_sheet.webp"
+    hero.save(hero_path)
 
-    master = Sheet(2180,9800,"Silk and the fabric continuum",
-                   "Physical windows in rest-space metres  /  Identical camera and lighting within each specimen row")
-    master.heading("Physical scale  ·  6 mm to 1,800 mm")
-    for key,name,_ in FABRICS:
-        master.row([frame(work,f"{key}-scale-{w}") for w in WINDOWS],
-                   [f"{name}  ·  {w:,} mm" for w in WINDOWS],237,contain=True)
-    master.heading("Loom and fold history  ·  480 mm")
-    for key,name,_ in FABRICS:
-        master.row([frame(work,f"{key}-{view}") for view in ("scale-480","seed-2","seed-3")],
-                   [f"{name}  ·  Seed {i}" for i in (1,2,3)],248)
-    master.heading("Anchored zoom  ·  Fixed centre, seed and lamps")
-    for key,name,_ in FABRICS[:2]:
-        master.row([frame(work,f"{key}-scale-{w}") for w in reversed(WINDOWS)],
-                   [f"{name}  ·  {w:,} mm" for w in reversed(WINDOWS)],237,contain=True)
-    for view,heading in (("film","Film Studio"),("rake","Grazing Rake")):
-        master.heading(heading+"  ·  Draped swatch and shader ball")
-        master.row(row(keys,view),names,272,contain=True)
-    master.heading("PBR channels  ·  Film Studio")
-    for key,name,_ in FABRICS:
-        views = ("aov-1","aov-2","aov-3","film")
-        master.row([frame(work,f"{key}-{view}") for view in views],
-                   [f"{name}  ·  {x}" for x in ("Albedo","World normal","Roughness","Beauty")],247,contain=True)
-    master.save(out/"silk_and_fabrics_continuum_master.webp")
+    aov = Sheet(3020, 5350, "Fabric material channels",
+                "Matched Film Studio geometry and anchored 6 mm crops")
+    for key, name, cue in FABRICS:
+        views = ("aov-1", "aov-2", "aov-3", "film")
+        labels = ("Albedo", "World normal", "Perceptual roughness", "Beauty")
+        aov.heading(name+"  ·  "+cue)
+        aov.row([frame(work, f"{key}-{view}") for view in views], labels, 345, contain=True)
+        views = ("micro-1", "micro-2", "micro-3", "scale-6")
+        aov.row([frame(work, f"{key}-{view}") for view in views],
+                ["6 mm  ·  "+label for label in labels], 280, contain=True)
+    aov_path = renders/"fabrics_round2_aov_sheet.webp"
+    aov.save(aov_path)
 
-    individual = out/"individual"
-    individual.mkdir(exist_ok=True)
-    for key in keys:
-        frame(work,f"{key}-film").save(individual/f"{key}.webp","WEBP",quality=95,method=6)
-    batches = {k:json.loads((work/(k+".json")).read_text()) for k in keys}
-    all_frames = [frame_data for batch in batches.values() for frame_data in batch["frames"].values()]
-    changes = subprocess.check_output(["git","diff","--numstat",base,"--","crates/"],cwd=ROOT,text=True)
+    batches = {k: json.loads((work/(k+".json")).read_text()) for k in keys}
+    all_frames = [item for batch in batches.values() for item in batch["frames"].values()]
+    changes = subprocess.check_output(["git", "diff", "--numstat", base, "--", "crates/"], cwd=ROOT, text=True)
     if changes:
         raise ValueError(f"Rust core changed:\n{changes}")
-    outputs = sorted(out.glob("*.webp"))+sorted(individual.glob("*.webp"))
+    moment_log = out/"verification/moment-metal.log"
+    moment_text = moment_log.read_text()
+    if moment_text.splitlines()[-1] != "PASS":
+        raise ValueError("Metal moment gate did not pass")
     metrics = dict(
-        nonfinite_hdr_pixels=sum(f["nonfinite_hdr_pixels"] for f in all_frames),
+        engine="multi_bounce_hdr", nonfinite_hdr_pixels=sum(f["nonfinite_hdr_pixels"] for f in all_frames),
         audited_hdr_pixels=sum(int(f["size"].split("x")[0])*int(f["size"].split("x")[1]) for f in all_frames),
-        lossless_frames=len(all_frames),
-        source_commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
+        lossless_frames=len(all_frames), references=sources,
+        reference_crop_center=dict(zip(keys, CROPS, strict=True)),
+        source_commit=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         verification=json.loads((out/"verification/result.json").read_text()),
-        crates_changed_loc=0,
-        baseline_commit=subprocess.check_output(["git","rev-parse",base],cwd=ROOT,text=True).strip(),
-        persistent_bank_bytes=174762*20+48,
+        moment_verify=dict(status="pass", log=str(moment_log.relative_to(out)),
+                           frames=[json.loads(line) for line in moment_text.splitlines() if line.startswith("{")]),
+        crates_changed_loc=0, baseline_commit=base, persistent_bank_bytes=174762*20+48,
+        anchored_windows_mm=WINDOWS, standard_additional_windows_mm=STANDARD_WINDOWS,
         batches=batches,
-        outputs={str(p.relative_to(out)): hashlib.sha256(p.read_bytes()).hexdigest() for p in outputs},
+        outputs={p.name: dict(sha256=hashlib.sha256(p.read_bytes()).hexdigest(), bytes=p.stat().st_size)
+                 for p in (hero_path,aov_path)},
     )
-    (out/"metrics.json").write_text(json.dumps(metrics,indent=2)+"\n")
+    (renders/"metrics.json").write_text(json.dumps(metrics, indent=2)+"\n")
 
 
 if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output",type=Path)
-    parser.add_argument("--fabric",type=int,choices=range(len(FABRICS)),action="append")
-    parser.add_argument("--preview",action="store_true")
-    parser.add_argument("--compose",action="store_true")
-    parser.add_argument("--verify",action="store_true")
-    parser.add_argument("--base",help="Branch starting commit for the zero-core-diff assertion")
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--fabric", type=int, choices=range(len(FABRICS)), action="append")
+    parser.add_argument("--preview", action="store_true")
+    parser.add_argument("--compose", action="store_true")
+    parser.add_argument("--verify", action="store_true")
+    parser.add_argument("--refs", type=Path, help="Directory containing the frozen JPEGs and sources.json")
+    parser.add_argument("--base", help="Starting revision for the zero-core-diff check")
     args = parser.parse_args()
     destination = args.output.resolve()
     if args.compose:
-        if not args.preview and not args.base:
-            parser.error("--compose needs --base to verify the core diff")
-        compose(destination,args.preview,args.base)
+        if not args.preview and not (args.base and args.refs):
+            parser.error("Final composition needs --base and --refs")
+        compose(destination, args.preview, args.base, args.refs)
     elif args.verify:
         verify(destination)
     else:
-        capture(destination,args.fabric if args.fabric is not None else range(len(FABRICS)),args.preview)
+        capture(destination, args.fabric if args.fabric is not None else range(len(FABRICS)), args.preview)

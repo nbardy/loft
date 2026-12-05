@@ -37,7 +37,8 @@ fn sheet_field(p: vec3f, setup: vec4f) -> f32 {
     let q = p-sheet_offset(setup.z);
     let fold = fabric_drape(q.xy,u32(setup.x),u32(setup.y));
     let width = .116+.011*sin(18.*q.y+.5);
-    let hem = q.y+.008*sin(32.*q.x)-.007*cos(55.*q.x+1.);
+    // The free edge sags between the sides and curls up toward one corner.
+    let hem = q.y+.027*q.x-.012*exp(-pow((q.x+.030)/.061,2.));
     let top = q.y+.024*q.x+.006*sin(21.*q.x);
     // Central sheet is a 0.9 mm shell. The distance to the heightfield is
     // conservatively scaled by its analytic gradient bound over the ray box.
@@ -73,7 +74,7 @@ fn trace(o: vec3f,d: vec3f,setup: vec4f) -> Hit {
             if t>.00003 && t<h.t { h = Hit(t,BALL); }
         }
     }
-    let limits = ray_box(o-sheet_offset(setup.z),d,vec3f(.132,.129,.093));
+    let limits = ray_box(o-sheet_offset(setup.z),d,vec3f(.132,.129,.152));
     let end = min(h.t,limits.y);
     var t = max(.00002,limits.x);
     for (var i=0u;i<100u && t<end;i++) {
@@ -163,7 +164,7 @@ fn lamps(d: vec3f,rake: bool) -> vec4f {
 }
 
 fn studio_bsdf(c: FabricSurface,v: vec3f,l: vec3f,a: vec2f) -> vec3f {
-    let h = normalize(v+l);
+    let h = normalize(v+l+vec3f(0.,0.,1e-6));
     let fresnel = op_schlick(vec3f(op_f0(1.46)),dot(v,h));
     let smooth_lobe = fresnel*op_dv(v,l,h,a);
     let fuzz = woven_ltc(v,l,c.sheen_width);

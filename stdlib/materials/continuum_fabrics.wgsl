@@ -9,20 +9,20 @@ const FABRIC_TAU = 6.28318530718;
 fn fabric_recipe(id: u32) -> FabricRecipe {
     switch id {
         // Long five-end floats line up smooth silk filaments. Little exposed weft.
-        case 0u: { return FabricRecipe(40.,.0144,.000006,.205,.02,
-            vec3f(.37,.285,.198),vec3f(.32,.244,.168),vec3f(.085,.069,.049),.36,3.4); }
+        case 0u: { return FabricRecipe(40.,.0144,.000004,.222,.02,
+            vec3f(.42,.376,.298),vec3f(.37,.325,.255),vec3f(.060,.052,.040),.36,2.85); }
         // Flax bast bundles vary in girth and stay much rougher than silk.
-        case 1u: { return FabricRecipe(32.,.03072,.000112,.79,.91,
-            vec3f(.35,.287,.21),vec3f(.25,.205,.143),vec3f(.34,.29,.222),.63,1.10); }
+        case 1u: { return FabricRecipe(32.,.02048,.000061,.72,.91,
+            vec3f(.37,.319,.247),vec3f(.30,.252,.195),vec3f(.23,.196,.149),.62,1.12); }
         // Warp-faced 3/1 twill. White weft is most visible at the discrete tie-downs.
-        case 2u: { return FabricRecipe(32.,.02432,.000062,.59,.15,
-            vec3f(.005,.019,.071),vec3f(.25,.307,.335),vec3f(.145,.22,.37),.61,1.4); }
+        case 2u: { return FabricRecipe(32.,.01792,.000031,.62,.24,
+            vec3f(.009,.030,.102),vec3f(.28,.32,.35),vec3f(.11,.16,.25),.60,1.38); }
         // Dye is in the cut pile. A separate fiber scattering lobe supplies the rim.
-        case 3u: { return FabricRecipe(40.,.0128,.000017,.77,.14,
-            vec3f(.033,.00051,.0039),vec3f(.022,.00032,.0013),vec3f(.97,.005,.045),.32,1.05); }
+        case 3u: { return FabricRecipe(48.,.0096,.000010,.79,.14,
+            vec3f(.049,.00043,.0048),vec3f(.034,.00031,.0030),vec3f(.97,.012,.13),.43,1.08); }
         // Opposing runs expose warm and dark plied yarn along each chevron.
-        default: { return FabricRecipe(32.,.0768,.00028,.79,.31,
-            vec3f(.33,.128,.017),vec3f(.006,.025,.040),vec3f(.36,.26,.146),.55,1.30); }
+        default: { return FabricRecipe(32.,.03456,.000131,.76,.37,
+            vec3f(.31,.139,.025),vec3f(.008,.028,.043),vec3f(.29,.22,.14),.61,1.31); }
     }
 }
 
@@ -30,20 +30,28 @@ fn fabric_rand(k: u32) -> f32 { return f32(continuum_hash(k)>>8u)/16777216.; }
 
 struct FabricYarn { height: f32, warp: f32, tint: f32, crown: f32 }
 
-fn fabric_yarn(q: vec2f, id: u32, seed: u32, r: FabricRecipe, crushed: bool) -> FabricYarn {
+fn fabric_yarn(q: vec2f, id: u32, seed: u32, r: FabricRecipe) -> FabricYarn {
     let tc = i32(r.threads);
-    let cell = vec2i(floor(q+.5));
+    // Vary the spacing without reordering picks. This periodic map has a
+    // positive derivative on both axes, including at the bank wrap.
+    let angle = FABRIC_TAU*q/r.threads;
+    let loom = q + select(.14,.56,id==1u)*sin(angle*vec2f(4.,3.)+
+        FABRIC_TAU*vec2f(fabric_rand(seed+11u),fabric_rand(seed+19u)));
+    let cell = vec2i(floor(loom+.5));
     let thread = vec2u((cell%tc+tc)%tc);
     let x = unpack4x8unorm(continuum_hash(thread.x+continuum_hash(seed)));
     let y = unpack4x8unorm(continuum_hash(thread.y+continuum_hash(seed ^ 0x65cf3acdu)));
-    // Slubs grow and taper along the thread. The stronger flax bulges occupy only
-    // short stretches of a yarn. All phases close at the donor torus boundary.
+    let local = loom-vec2f(cell);
     let along = q.yx/r.threads;
-    let envelopes = pow(.5+.5*cos(FABRIC_TAU*(along*vec2f(3.,2.)+vec2f(x.y,y.y))),vec2f(5.));
-    let girth = r.slub*(vec2f(x.x,y.x)-.43+1.05*envelopes*vec2f(x.z,y.z));
-    let center = .10*r.slub*sin(FABRIC_TAU*(along*vec2f(2.,3.)+vec2f(x.w,y.w)));
-    let across = (q-vec2f(cell)-center)/min(vec2f(.488),vec2f(.419)+.16*girth);
-    let crown = pow(max(vec2f(0),1.-across*across),vec2f(1.4));
+    // Two lengths of flax bulge share each yarn's seed. A slight centerline
+    // drift follows those changes in girth and stays inside the yarn cell.
+    let short_slub = pow(.5+.5*cos(FABRIC_TAU*(along*vec2f(5.,4.)+vec2f(x.y,y.y))),vec2f(5.));
+    let long_slub = pow(.5+.5*cos(FABRIC_TAU*(along*vec2f(2.,3.)+vec2f(x.z,y.z))),vec2f(3.));
+    let girth = r.slub*(.68*(vec2f(x.x,y.x)-.55)+.63*long_slub+.61*short_slub);
+    let center = .077*r.slub*sin(FABRIC_TAU*(along*vec2f(3.,2.)+vec2f(x.w,y.w)));
+    let radius = min(.498-abs(center),vec2f(.415)+.151*girth);
+    let across = (local-center)/radius;
+    let crown = pow(max(vec2f(0),1.-across*across),vec2f(1.65));
     var top_warp: bool;
     switch id {
         case 0u: { top_warp = (thread.y+2u*thread.x)%5u != 0u; }
@@ -52,79 +60,115 @@ fn fabric_yarn(q: vec2f, id: u32, seed: u32, r: FabricRecipe, crushed: bool) -> 
         case 3u: { top_warp = (thread.x+thread.y)%2u==0u; }
         default: {
             let run = thread.x%16u;
-            let shift = min(run,15u-run);
+            // Break the run at each reversal, leaving a distinct chevron joint.
+            let shift = select(run,17u-run,run>=8u);
             top_warp = (thread.y+shift)%4u<2u;
         }
     }
-    let h = crown*select(vec2f(.28,1.),vec2f(1.,.28),top_warp)*(1.+.73*girth);
-    let overlap = smoothstep(-.13,.13,h.x-h.y);
-    // The short denim underpass exposes white weft only at the interlacing.
-    // Gaps along a long indigo float retain the neighboring dyed filaments.
-    let warp = select(overlap,mix(.08+.53*overlap,.82+.18*overlap,f32(top_warp)),id==2u);
+    // Contact-driven crimp vanishes smoothly at the opposite crown's edge.
+    // This lets the same strand continue through adjacent overs and unders.
+    let under = select(vec2f(1,0),vec2f(0,1),top_warp);
+    let lift = 1.-.93*under*crown.yx*crown.yx;
+    let h = crown*lift*(1.+.67*girth);
+    let overlap = smoothstep(-.14,.14,h.x-h.y);
+    var warp = overlap;
     var pile = mix(h.y,h.x,overlap);
-    if id==3u {
-        // The visible cut ends dominate the plain backing. Vary their tilt and
-        // dimensions per tuft, preserving the periodic donor edge.
-        let tuft = unpack4x8unorm(continuum_hash(seed+thread.x+continuum_hash(thread.y+73u)));
-        let bend = q-vec2f(cell)-.26*(tuft.xy-.5);
-        let cut_end = exp(-dot(bend*bend,vec2f(12.,21.)));
-        pile = .13*pile+.78*cut_end*(.60+.61*tuft.z);
+    var tint = .28*(mix(y.x,x.x,warp)-.5)+.10*(pile-.5);
+    switch id {
+        case 0u: {
+            warp = .90+.10*overlap;
+            tint *= .24;
+        }
+        case 1u: {
+            tint += .29*mix(girth.y,girth.x,overlap);
+        }
+        case 2u: {
+            // The white weft is a cap on the single underpick, not a
+            // rectangular color cell. Abrasion lightens the high indigo crown.
+            let white_cap = smoothstep(.30,.74,h.y)*smoothstep(.06,.53,h.y-h.x);
+            warp = 1.-select(.91*white_cap,.06*(1.-overlap),top_warp);
+            tint += .28*smoothstep(.42,1.0,h.x)*(.36+.64*long_slub.x);
+        }
+        case 3u: {
+            let tuft = unpack4x8unorm(continuum_hash(seed+thread.x+continuum_hash(thread.y+73u)));
+            let tip = (local-.24*(tuft.xy-.5))*vec2f(1.0,1.24);
+            let core = pow(max(0.,1.-8.5*dot(tip,tip)),2.);
+            // Cut ends sit at varied heights above a nearly hidden backing.
+            pile = core*(.55+.69*tuft.z);
+            warp = .52+.10*core*(tuft.w-.5);
+            tint = .15*core*(tuft.z-.35);
+        }
+        default: {
+            let axis = vec2f(1.25*q.x+1.625*q.y,1.625*q.x-1.25*q.y);
+            // Two raised plies remain visible inside each diagonal float.
+            let ply = cos(FABRIC_TAU*(axis+vec2f(x.y,y.y)));
+            let visible_ply = mix(ply.y,ply.x,overlap);
+            pile *= 1.+.31*visible_ply;
+            tint += .30*visible_ply*min(1.,pile);
+        }
     }
-    if id==4u {
-        let yarn_axes = vec2f(1.5*q.x+2.*q.y,2.*q.x-1.5*q.y);
-        let ply = .55*cos(FABRIC_TAU*yarn_axes+FABRIC_TAU*vec2f(x.y,y.y));
-        pile *= 1.+.21*mix(ply.y,ply.x,overlap);
-    }
-    // Relief and sheen change as pile is laid over. Warp/weft stay registered.
-    let tint = (mix(y.x,x.x,warp)-.5)*select(.64,1.,id==1u)+.29*(pile-.51);
-    return FabricYarn(pile*r.relief*select(1.,.57,crushed),warp,tint,pile);
+    return FabricYarn(pile*r.relief,warp,tint,pile);
 }
 
-fn fabric_donor(q: vec2f,id: u32,seed: u32,r: FabricRecipe,crushed: bool) -> ContinuumTexel {
+fn fabric_donor(q: vec2f,id: u32,seed: u32,r: FabricRecipe) -> ContinuumTexel {
     let e = r.threads/1024.;
     let metres = e*r.span/r.threads;
-    let y = fabric_yarn(q,id,seed,r,crushed);
-    let u0 = fabric_yarn(q-vec2f(e,0),id,seed,r,crushed).height;
-    let u1 = fabric_yarn(q+vec2f(e,0),id,seed,r,crushed).height;
-    let v0 = fabric_yarn(q-vec2f(0,e),id,seed,r,crushed).height;
-    let v1 = fabric_yarn(q+vec2f(0,e),id,seed,r,crushed).height;
+    let y = fabric_yarn(q,id,seed,r);
+    let u0 = fabric_yarn(q-vec2f(e,0),id,seed,r).height;
+    let u1 = fabric_yarn(q+vec2f(e,0),id,seed,r).height;
+    let v0 = fabric_yarn(q-vec2f(0,e),id,seed,r).height;
+    let v1 = fabric_yarn(q+vec2f(0,e),id,seed,r).height;
     let slope = vec2f(u1-u0,v1-v0)/(2.*metres);
-    let rough = r.roughness*select(1.,.84,crushed);
     return ContinuumTexel(vec4f(y.tint*vec3f(1.,.94,.86),y.warp),
-        vec4f(slope,y.height,pow(rough,4.)),
+        vec4f(slope,1000.*y.height,pow(r.roughness,4.)),
         vec4f(slope.x*slope.x,slope.x*slope.y,slope.y*slope.y,saturate(y.crown)));
+}
+
+fn fabric_compress(relaxed: ContinuumTexel) -> ContinuumTexel {
+    // A scalar height change multiplies slope means by k and raw Q by k².
+    // Keeping phase and coverage fixed preserves the yarn at every wear level.
+    let k = .57;
+    return ContinuumTexel(relaxed.pigment_phase,
+        relaxed.slope_height_r4*vec4f(k,k,k,pow(.84,4.)),
+        relaxed.second_mask*vec4f(k*k,k*k,k*k,1.));
 }
 
 fn fabric_anchor(seed: u32) -> vec2f {
     return .041*(vec2f(fabric_rand(seed+89u),fabric_rand(seed+971u))-.5);
 }
 
-// This makes the shaded folds and the studio's actual curved sheet share one
-// history. x/y are metres, result is (height, dheight/dx, dheight/dy).
+// Five folds descend from offset support points. Spread and free span grow
+// below the supports, so the narrow upper creases open into broad weighted bays.
+// x/y are metres. Return the same height and gradient to rays and the rest chart.
 fn fabric_drape(q: vec2f, id: u32, seed: u32) -> vec3f {
-    let phase = 6.2831853*fabric_rand(seed+41u);
-    let bias = .18*(fabric_rand(seed+117u)-.5);
-    let k = array(vec2f(33.,9.),vec2f(77.,-15.),vec2f(133.,-29.));
-    let amplitudes = array(vec3f(.023,.010,.0044),vec3f(.015,.0045,.0019),
-                           vec3f(.018,.006,.0017),vec3f(.021,.0075,.0047),
-                           vec3f(.012,.0028,.0011));
-    let a = amplitudes[id];
-    let bow = 3.6*q.y*q.y+bias*q.y;
-    let dk = vec2f(0.,7.2*q.y+bias);
-    let collar = 1.-.28*tanh(10.*q.y);
-    let th = tanh(10.*q.y);
-    let dcollar = -2.8*(1.-th*th);
-    var result = vec3f(0.);
-    for (var i=0u;i<3u;i++) {
-        let b = (dot(q,k[i])+k[i].x*bow)+phase*(1.+.39*f32(i));
-        let c = cos(b);
-        result += a[i]*vec3f(collar*c, -collar*sin(b)*(k[i]+k[i].x*dk)+vec2f(0.,dcollar*c));
+    let centers = array(-.56,-.155,-.021,.122,.55);
+    let widths = array(.168,.081,.068,.087,.203);
+    let heights = array(.058,.038,.058,.051,.081);
+    let fall = array(-.23,.22,.36,.25,-.36);
+    let bends = array(.29,.44,-.35,.34,.44);
+    let stiffness = array(.91,1.10,1.25,1.03,1.28);
+    let give = array(1.08,.72,.79,1.13,.81);
+    let y = tanh(3.2*q.y);
+    let dy = 3.2*(1.-y*y);
+    var result = vec3f(.023*q.x-.031*q.y,.023,-.031);
+    for (var i=0u;i<5u;i++) {
+        let jitter = unpack4x8unorm(continuum_hash(seed+467u*i));
+        let center = centers[i]+select(.075,.034,i>0u && i<4u)*(jitter.x-.5)
+            +fall[i]*q.y+bends[i]*q.y*y*.49;
+        let d_center = fall[i]+bends[i]*(y+q.y*dy)*.49;
+        let width_base = widths[i]*stiffness[id]*(.88+.28*jitter.y);
+        let width = width_base*(1.-.30*y);
+        let d_width = -.30*width_base*dy;
+        let height_base = heights[i]*give[id]*(.79+.38*jitter.z);
+        let height = height_base*(1.-.19*y);
+        let d_height = -.19*height_base*dy;
+        let u = (q.x-center)/width;
+        let bell = exp(-u*u);
+        let ridge = height*bell;
+        let d_u = vec2f(1.,-d_center-u*d_width)/width;
+        result += vec3f(ridge,-2.*u*ridge*d_u+vec2f(0.,d_height*bell));
     }
-    // The outer cloth curls forward as it leaves the support.
-    let edge = q.y+.13*q.x;
-    let hem = edge+.091;
-    let curl = .026*exp(-90.*hem*hem);
-    return result + vec3f(curl,-180.*(edge+.091)*curl*vec2f(.13,1.));
+    return result;
 }
 
 struct FabricChart {
@@ -170,7 +214,8 @@ fn continuum_fabric(chart: FabricChart, rest: vec3f, footprint: MaterialFootprin
     let texel_footprint = width*256./r.span;
     if texel_footprint<.85 {
         let q = fract(uv)*r.threads;
-        let exact = continuum_mix(fabric_donor(q,id,seed,r,false),fabric_donor(q,id,seed,r,true),w);
+        let relaxed = fabric_donor(q,id,seed,r);
+        let exact = continuum_mix(relaxed,fabric_compress(relaxed),w);
         tex = continuum_mix(exact,tex,smoothstep(.33,.85,texel_footprint));
     }
     let average_warp = continuum_mix(continuum_unpack_texel(continuum_load(continuum_level_offset(0u,8u)),1.),
@@ -190,7 +235,8 @@ fn continuum_fabric(chart: FabricChart, rest: vec3f, footprint: MaterialFootprin
     let bv = length(vec2f(dot(dx,f_weft),dot(dy,f_weft)));
     let gain = vec2f(1.-smoothstep(.42,.88,bw),1.-smoothstep(.42,.88,bv))*chart.strength;
     let mask = tex.pigment_phase.a;
-    let amplitude = select(.032,.084,id==4u)*mix(1.,.56,w);
+    let filament_slope = array(.021,.058,.040,.047,.092);
+    let amplitude = filament_slope[id]*mix(1.,.56,w);
     let warp_slope = amplitude*normalize(f_warp);
     let weft_slope = amplitude*normalize(f_weft);
     let warp_ws = transpose(jac)*warp_slope;
@@ -210,7 +256,10 @@ fn continuum_fabric(chart: FabricChart, rest: vec3f, footprint: MaterialFootprin
     let n = normalize(basis*vec3f(-m.mu*chart.strength-slope,1.));
     let warp = normalize(basis*vec3f(local_warp,0.));
     let albedo = saturate(color*(1.+.52*tex.pigment_phase.rgb+.085*fiber_tint)*mix(1.,1.19,w));
-    let stretch = mix(1.,r.stretch,chart.strength*(1.-.28*w)*(1.-smoothstep(6.,8.,lod)));
-    let sheen = r.sheen*mix(1.,.69,w)*mix(.84,1.12,tex.second_mask.w);
+    // The aligned satin floats leave a directional mean response even after
+    // the individual crests disappear into the moment pyramid.
+    let orientation = mix(1.-smoothstep(6.,8.,lod),1.,select(0.,.78,id==0u));
+    let stretch = mix(1.,r.stretch,chart.strength*(1.-.28*w)*orientation);
+    let sheen = saturate(r.sheen*mix(1.,.69,w)*mix(.87,1.15,tex.second_mask.w));
     return FabricSurface(albedo,n,warp,roughness,stretch,sheen,r.sheen_width);
 }

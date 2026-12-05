@@ -10,8 +10,8 @@ pub param wear: f = 0.45 in 0..1
 pub fn fabric_controls() -> v3 = v3(floor(fabric+0.5),floor(seed+0.5),wear)
 fn fabric_inputs() -> ContinuumState {
   let id = floor(fabric+0.5)
-  let span = if id==0 { 0.0144 } else if id==1 { 0.03072 } else if id==2 { 0.02432 } else if id==3 { 0.0128 } else { 0.0768 }
-  continuum_inputs([id,0,0,0],u32(floor(seed+0.5)),3,1.0,[span/256.0,span/256.0])
+  let span = if id==0 { 0.0144 } else if id==1 { 0.02048 } else if id==2 { 0.01792 } else if id==3 { 0.0096 } else { 0.03456 }
+  continuum_inputs([id,0,0,0],u32(floor(seed+0.5)),5,1.0,[span/256.0,span/256.0])
 }
 
 # context Bind the ContinuumBank for sampling after baking the two registered cloth donors
