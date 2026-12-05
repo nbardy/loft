@@ -33,7 +33,7 @@ impl Radiation {
     }
 }
 
-struct Tube {
+pub(crate) struct Tube {
     waves: Vec<[f64; 2]>,
     head: usize,
     attenuation: f64,
@@ -43,7 +43,7 @@ struct Tube {
 }
 
 impl Tube {
-    fn new(rate: f64, length: f64, loss_per_m: f64) -> Self {
+    pub(crate) fn new(rate: f64, length: f64, loss_per_m: f64) -> Self {
         let steps = (rate * length / SOUND_SPEED).round().max(1.0) as usize;
         Self {
             waves: vec![[0.0; 2]; steps],
@@ -56,12 +56,12 @@ impl Tube {
     }
 
     #[inline]
-    fn incoming(&self) -> [f64; 2] {
+    pub(crate) fn incoming(&self) -> [f64; 2] {
         self.waves[self.head]
     }
 
     #[inline]
-    fn push(&mut self, forward: f64, backward: f64) {
+    pub(crate) fn push(&mut self, forward: f64, backward: f64) {
         let waves = [forward, backward];
         self.waves[self.head] = if self.wall_fraction == 0.0 {
             waves.map(|wave| wave * self.attenuation)

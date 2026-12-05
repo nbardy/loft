@@ -46,12 +46,10 @@ impl Voice {
     }
 
     pub fn parameters(self) -> &'static [Parameter] {
-        // Lowest five-generation reference loss among candidates whose bark
-        // reaches within 20 dB of the strongest block by 240 ms.
-        const LUNG: Parameter =
-            Parameter::new("lung_pressure_pa", 1606.359002693211, 1200.0, 9200.0);
-        const SAC: Parameter =
-            Parameter::new("air_sac_volume_m3", 0.002418167609586366, 0.002, 0.006);
+        // A roaring silverback drives its larynx at about 3 kPa, and its
+        // inflated sacs hold a little over two litres.
+        const LUNG: Parameter = Parameter::new("lung_pressure_pa", 3200.0, 1200.0, 9200.0);
+        const SAC: Parameter = Parameter::new("air_sac_volume_m3", 0.0022, 0.002, 0.006);
         const STRIKE: Parameter = Parameter::new("strike_penetration_m", 0.0019, 0.00035, 0.0034);
         const VOLCANO: &[Parameter] = &[
             Parameter::new("reservoir_pressure_pa", 340_000.0, 210_000.0, 680_000.0),

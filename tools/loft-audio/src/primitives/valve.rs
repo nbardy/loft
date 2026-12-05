@@ -128,7 +128,6 @@ pub struct LarynxStep {
     pub flow: f64,
     pub lung_flow: f64,
     pub pocket_pressure: f64,
-    pub(crate) jet_pressure_pa: f64,
     pub work_slack_j: f64,
 }
 
@@ -346,8 +345,6 @@ impl Larynx {
             flow: q,
             lung_flow: r.q_true,
             pocket_pressure: p,
-            // Effective projected rim area, larger at the exposed vestibule.
-            jet_pressure_pa: 0.025 * vortex_pressure[0] + 0.092 * vortex_pressure[1],
             work_slack_j: slack,
         })
     }
