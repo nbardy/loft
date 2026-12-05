@@ -1,5 +1,5 @@
 const TURN = 6.28318530718;
-const DEPTH_M = .038;
+const DEPTH_M = .040;
 const CHART_RADII = array(.635,.201,.301);
 const CUT_RES = 1024u;
 const CUT_Y0 = -.40;
