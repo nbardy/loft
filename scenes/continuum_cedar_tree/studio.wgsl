@@ -206,12 +206,12 @@ fn photograph_sample(px: vec2f,offset: vec2f,size: vec2f,mode: vec4u,ctl: vec3f,
     if forest && channel<=4u {
         let terrain = forest_stems(o,ray,h.t);
         let fern = forest_ferns(o,ray,terrain.t);
-        let set = select(terrain.rgb,fern.rgb,fern.t<terrain.t);
+        let set_color = select(terrain.rgb,fern.rgb,fern.t<terrain.t);
         let t = min(terrain.t,fern.t);
         if t<h.t || h.id==0u {
             if channel==2u { return vec3f(.5,.5,1.); }
             if channel==3u { return vec3f(.93); }
-            let color = select(vec3f(.20,.29,.32),set,t<h.t);
+            let color = select(vec3f(.20,.29,.32),set_color,t<h.t);
             return forest_air(color,o,ray,t);
         }
     }
