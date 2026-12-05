@@ -14,13 +14,15 @@ from wave import open as open_wave
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-from scipy.signal import correlate, correlation_lags
+from scipy.signal import correlate, correlation_lags, resample_poly
 
 from render_motion import inspect_keys, motion_metrics, encode, dump
 from render_monolith import ROOT, SCENE, image, studio, save_webp
 
 BEATS = {8: "Arm vault", 86: "Inhale", 113: "Open-mouth roar", 183: "Challenge"}
-CONTACT = [1, 8, 28, 52, 67, 86, 98, 113, 136, 145, 153, 183]
+CONTACT = {1:"Knuckle catch",8:"Shoulder vault",28:"Second plant",52:"Braking",
+           67:"Pivot",86:"Look-up inhale",98:"Jaw opens",113:"Crimson roar",
+           136:"Left chest beat",145:"Right chest beat",153:"Final chest beat",183:"Challenge"}
 MOVIE = "obsidian_golem_epic_aaa_h264.mp4"
 CONTROLS = {"cold": (0,0,0), "inhale": (1,0,0), "roar": (1,1,0), "impact": (1,1,1)}
 
@@ -32,7 +34,7 @@ def checksum(path):
 def plate(work, output, frames, stills):
     w, h = (1920, 1080) if stills else (480, 270)
     cols = 2 if stills else 4
-    bar = 48 if stills else 26
+    bar = 0 if stills else 26
     board = Image.new("RGB", (cols*w, (len(frames)//cols)*(h+bar)), "#171c22")
     draw = ImageDraw.Draw(board)
     font = ImageFont.load_default(size=24 if stills else 14)
@@ -40,7 +42,8 @@ def plate(work, output, frames, stills):
         x, y = i%cols*w, i//cols*(h+bar)
         source = work/(f"hero{n:03}.png" if stills else f"f{n:03}.png")
         board.paste(image(source).resize((w,h),Image.Resampling.LANCZOS),(x,y))
-        draw.text((x+12,y+h+bar//2),BEATS.get(n,"")+f"    {n/24:.3f} s",anchor="lm",font=font,fill="#dad7d0")
+        if not stills:
+            draw.text((x+12,y+h+bar//2),CONTACT[n]+f"    {n/24:.3f} s",anchor="lm",font=font,fill="#dad7d0")
     save_webp(board,output)
 
 
@@ -60,7 +63,9 @@ def audio_alignment(path, wav):
     if offsets != [0,0]: raise ValueError(f"Decoded audio offset in samples: {offsets}")
     return {"presentation_samples_per_channel":length,"decoded_samples_including_aac_padding":len(decoded),
             "measured_lag_samples_lr":offsets,"decoded_sample_peak":float(np.abs(data).max()),
-            "decoded_dc_lr":data.mean(axis=0,dtype=float).tolist()}
+            "decoded_dc_lr":data.mean(axis=0,dtype=float).tolist(),
+            "decoded_true_peak_4x_lr":np.abs(resample_poly(data,4,1,axis=0)).max(axis=0).tolist(),
+            "decoded_mono_correlation":float(np.corrcoef(data.T)[0,1])}
 
 
 def main():
@@ -98,6 +103,12 @@ def main():
         for n,label in BEATS.items():
             save_webp(image(work/f"hero{n:03}.png"),detail/(label.lower().replace(" ","_")+".webp"))
         clip=encode(work,192,out/MOVIE,wav.read_bytes())
+        streams=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_entries",
+            "stream=codec_name,pix_fmt,start_time,duration,width,height,sample_rate,channels,nb_frames",
+            "-of","json",out/MOVIE]))["streams"]
+        assert all(float(st["start_time"])==0 and float(st["duration"])==8 for st in streams)
+        assert int(streams[0]["nb_frames"])==192 and (clip["width"],clip["height"])==(960,540)
+        adapter=json.loads(subprocess.check_output(["system_profiler","SPDisplaysDataType","-json"]))["SPDisplaysDataType"][0]["_name"]
         alignment=audio_alignment(out/MOVIE,wav)
         audit=inspect_keys(work/"keys.png")
         metrics=motion_metrics(audit)
@@ -115,7 +126,8 @@ def main():
             previous=pixels
         report={"source_revision":subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
                 "source_digest":work.name,"engine":"multi_bounce_hdr","gpu":"Apple Metal, shared burst (50%)",
-                "clip":clip,"source_wav_sha256":checksum(wav),"source_signals_sha256":checksum(signal),"audio":alignment,
+                "adapter":adapter,"ffprobe_streams":streams,"clip":clip,
+                "shared_movie_gpu_ms_p95":float(np.percentile([stats[f"f{n:03}.png"]["gpu_ms_shared"] for n in range(192)],95)),"source_wav_sha256":checksum(wav),"source_signals_sha256":checksum(signal),"audio":alignment,
                 "crown_headroom_px":{"by_frame":clearances,"minimum":min(clearances.values())},
                 "controlled_signal_interventions":{"frame":113,"input_rows":CONTROLS,"successive_differences":treatment},
                 "kinematics":metrics,"ik_snaps":audit["ik_snap_count"],"keyframe_numbers":list(BEATS),

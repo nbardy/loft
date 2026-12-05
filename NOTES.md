@@ -23,3 +23,7 @@ The second proof gives the chest visible mineral variation, the roar a textured 
 ## 2026-12-05 15:00 KST · Delivery bake
 
 The four-stratum proof resolves the dark basalt against the cooler cast shadow. Its rim remains bright on polished fracture lips, and the dark upper palate separates the throat from the eyes. The crown still has 76 px at frame 113. Bake 192 distinct times at 8 paths/pixel (four camera strata, one diffuse and one rough reflection each), followed by four 1920×1080 frames at 16 paths/pixel. Recheck the crown through frames 91–130 and measure each acoustic intervention on one fixed pose. Avoid temporal reuse across impacts so the 24 Hz signal stays on its own frame.
+
+### Plate layout and delivery measurements
+
+The four clean 1920×1080 frames tile exactly into a 3840×2160 UHD plate; keep captions on the 12-beat contact sheet, and preserve the four individual WebPs for full-size inspection. Probe the decoded AAC stream for correlation lag and true peak per channel, and check both stream origins after MP4 edit-list priming.
