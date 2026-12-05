@@ -1,10 +1,10 @@
 @group(1) @binding(0) var<storage,read> MotionKeys:array<vec4f>;
-@group(2) @binding(0) var ColorHdr:texture_2d<f32>;
+@group(2) @binding(0) var TransportHdr:texture_2d<f32>;
 @vertex fn vs_film(@builtin(vertex_index)i:u32)->@builtin(position)vec4f {
   return vec4f(array(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[i],0,1);
 }
 fn sample_at(p:vec2i)->vec4f {
-  return textureLoad(ColorHdr,clamp(p,vec2i(0),vec2i(textureDimensions(ColorHdr))-1),0);
+  return textureLoad(TransportHdr,clamp(p,vec2i(0),vec2i(textureDimensions(TransportHdr))-1),0);
 }
 @fragment fn fs_film(@builtin(position)px:vec4f)->@location(0) vec4f {
   let p=vec2i(px.xy);
