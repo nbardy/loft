@@ -59,3 +59,7 @@ The retry recovered the silk solo still at its original 96 SPP. The subsequent t
 ### $(date '+%Y-%m-%d %H:%M %Z') · Finish the solo row at a common sample count
 
 Fixed-size sessions recovered the full scale ladder, both 3D studio rigs, all channels, and the five seam probes. The 91 accepted captures so far have zero non-finite pixels over 12,632,320 audited pixels. The 640×440, 96-SPP linen solo repeated stale GPU timing on its separate audit even after a server restart. Use 580×400 at a uniform 64 SPP for all five solo shots, the same operating point as the accepted film frames. Preserve the already valid 96-SPP silk shot as an alternate.
+
+### $(date '+%Y-%m-%d %H:%M %Z') · Validate that each captured attachment was written
+
+The 64-SPP solo row finished. Visual review of the composed hero found an empty wool rake panel. Auditing RGBA bytes across the 95 beauty and audit pairs located three transparent readbacks: the wool rake beauty and audit, and the velvet rake audit. The other 187 outputs have fully opaque alpha, as written by the presentation pass even for a flat zero-error audit. Require that same coverage for every accepted pair. Preserve the rejected files and recapture both rake pairs with identical controls.

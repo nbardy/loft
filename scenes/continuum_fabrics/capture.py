@@ -94,30 +94,47 @@ def shot_specs(index, preview):
     yield "seam", "96x64", dict(channel=4)
 
 
+def complete_readback(path, size):
+    if not path.is_file():
+        return False
+    width, height = map(int,size.split("x"))
+    with Image.open(path) as image:
+        # Both paint modes write opaque alpha, including valid black audit masks.
+        return (image.size == (width,height) and image.mode == "RGBA"
+                and image.getchannel("A").getextrema() == (255,255))
+
+
 def shot(post, work, name, size, live):
     def render(out, controls):
         request = dict(out=out, size=size, t=1.25, live=controls)
-        # Metal can return a stale end tick. As in the obsidian study, retry
-        # the identical request and require valid timing on the accepted frame.
+        timestamp_retries = 0
+        readback_retries = 0
         for attempt in range(3):
             try:
                 reply = post("render", request)
-                break
             except RuntimeError as error:
                 if "unusable required timestamps" not in str(error) or attempt==2:
                     raise
+                timestamp_retries += 1
                 print(f"{out}: repeating capture after rejected GPU timestamps", flush=True)
+                continue
+            if complete_readback(work/out,size):
+                break
+            if attempt==2:
+                raise ValueError(f"Incomplete render attachment in {out}")
+            readback_retries += 1
+            print(f"{out}: repeating capture after incomplete RGBA readback", flush=True)
         metrics = reply["metrics"]
         if any("live param" in warning for warning in metrics.get("warnings", [])):
             raise RuntimeError(metrics["warnings"])
-        return metrics, attempt
+        return metrics, timestamp_retries, readback_retries
 
     started = time.monotonic()
     image = name + ".png"
     # Serve retains live values at a fixed resolution across render requests.
-    m, beauty_retries = render(image, dict(live, audit_hdr=0))
+    m, beauty_ticks, beauty_readback = render(image, dict(live, audit_hdr=0))
     audit_name = name + "-audit.png"
-    _, audit_retries = render(audit_name, dict(live, audit_hdr=1))
+    _, audit_ticks, audit_readback = render(audit_name, dict(live, audit_hdr=1))
     width, height = map(int,size.split("x"))
     with Image.open(work/audit_name) as check:
         if check.size != (width,height):
@@ -130,7 +147,8 @@ def shot(post, work, name, size, live):
     if bad:
         raise ValueError(f"{name} contains {bad} nonfinite HDR pixels")
     result = dict(size=size, live=dict(live, audit_hdr=0), audit=audit_name,
-                  timestamp_retries=beauty_retries+audit_retries,
+                  timestamp_retries=beauty_ticks+audit_ticks,
+                  readback_retries=beauty_readback+audit_readback,
                   horizontal_mm_per_pixel=live["window_mm"]/width if live["specimen"]==0 else None,
                   gpu_ms=m["gpu_ms"], pass_ms=m["pass_ms"],
                   wall_s=time.monotonic()-started, nonfinite_hdr_pixels=bad,
@@ -182,7 +200,8 @@ def capture(out, indices, preview):
             live.update(overrides)
             previous = frames.get(name)
             if (previous and previous["size"] == size and previous["live"] == dict(live, audit_hdr=0)
-                    and (work/(name+".png")).exists() and (work/previous["audit"]).exists()):
+                    and complete_readback(work/(name+".png"),size)
+                    and complete_readback(work/previous["audit"],size)):
                 continue
             pending.setdefault(size, []).append((key,name,live))
 
@@ -414,6 +433,11 @@ def compose(out, preview, base, refs):
     all_frames = [item for batch in batches.values() for item in batch["frames"].values()]
     if any(item["nonfinite_hdr_pixels"] for item in all_frames):
         raise ValueError("Final capture contains non-finite HDR pixels")
+    for batch in batches.values():
+        for name,item in batch["frames"].items():
+            for path in (work/(name+".png"),work/item["audit"]):
+                if not complete_readback(path,item["size"]):
+                    raise ValueError(f"Incomplete render attachment in {path}")
     changes = subprocess.check_output(["git", "diff", "--numstat", base, "--", "crates/"], cwd=ROOT, text=True)
     if changes:
         raise ValueError(f"Rust core changed:\n{changes}")
@@ -433,7 +457,7 @@ def compose(out, preview, base, refs):
                            physical_windows_mm=fold_diagnostics),
         engine="multi_bounce_hdr", nonfinite_hdr_pixels=sum(f["nonfinite_hdr_pixels"] for f in all_frames),
         audited_hdr_pixels=sum(int(f["size"].split("x")[0])*int(f["size"].split("x")[1]) for f in all_frames),
-        lossless_frames=len(all_frames), references=sources,
+        lossless_frames=len(all_frames), opaque_validated_readbacks=2*len(all_frames), references=sources,
         reference_crop_xyxy_px=reference_crops,
         source_commit=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         verification=verification,
