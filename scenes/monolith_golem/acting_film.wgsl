@@ -6,7 +6,8 @@
   let px = clamp(vec2i(in.clip.xy), vec2i(0), dims - 1);
   if {{JOINTS}}() > 1.5 {
     let id=textureLoad(vis_tex,px,0).x;
-    let covered=select(id>=0x77770100u && id<0x77770144u,id==0x77770141u,{{JOINTS}}()>2.5);
+    var covered=id>=0x77770100u && id<0x77770144u;
+    if {{JOINTS}}() > 2.5 { covered=id==0x77770141u; }
     return vec4f(vec3f(select(0.,1.,covered)),1.);
   }
   if {{JOINTS}}() > 0.5 {
