@@ -10,7 +10,10 @@ fn canopy_gap(p: vec3f) -> f32 {
     // the branch and its collar. The transition is the sun's penumbra.
     let q = p.xz+(6.8-p.y)*(FOREST_SUN.xz/FOREST_SUN.y);
     let gaps = wood_noise(q*.72+vec2f(8.1,3.5))+.40*wood_noise(q*1.8+4.);
-    return mix(.09,1.,smoothstep(-.38,.33,gaps));
+    // The broad opening tapers across the left-hand bark. Fine
+    // penumbrae inside the opening give the dapple its local variation.
+    let clearing = smoothstep(-.54,.76,p.x+.18*p.y+.27*p.z);
+    return mix(.07,1.,clearing*(.46+.54*smoothstep(-.46,.29,gaps)));
 }
 
 fn forest_air(c: vec3f,o: vec3f,d: vec3f,t: f32) -> vec3f {
@@ -20,9 +23,9 @@ fn forest_air(c: vec3f,o: vec3f,d: vec3f,t: f32) -> vec3f {
     let dy = y1-y0;
     let avg = select(exp(-.47*(y0+y1)*.5),
         (exp(-.47*y0)-exp(-.47*y1))/(.47*select(dy,1.,abs(dy)<.01)),abs(dy)>=.01);
-    let tr = exp(-t*(.038+.087*avg));
+    let tr = exp(-t*(.015+.068*avg+.037*smoothstep(4.4,19.,t)));
     let forward = pow(max(0.,dot(d,normalize(vec3f(.51,.04,-1.)))),6.);
-    let haze = vec3f(.200,.293,.316)+forward*vec3f(.074,.070,.043);
+    let haze = vec3f(.111,.204,.229)+forward*vec3f(.085,.064,.031);
     return mix(haze,c,tr);
 }
 
@@ -44,7 +47,7 @@ fn forest_stems(o: vec3f,d: vec3f,limit: f32) -> ForestSet {
     // Slightly leaning finite cylinders form a dark near stand and two
     // receding stands. A ray only checks the stems near its row crossing.
     for (var row=0;row<4;row++) {
-        let z = -3.7-f32(row)*4.6;
+        let z = -4.3-f32(row)*4.45;
         let spacing = 2.57+f32(row)*.74;
         let drift = f32(row)*1.12-.91;
         let plane_x = (o.x+d.x*(z-o.z)/d.z-drift)/spacing;
@@ -58,18 +61,29 @@ fn forest_stems(o: vec3f,d: vec3f,limit: f32) -> ForestSet {
             let ray = d.xz-lean*d.y;
             let a = dot(ray,ray);
             let b = dot(q,ray);
-            let radius = .19+.46*r.w;
+            let trunk = .13+.47*r.w;
+            // Let the foot ease out below the lowest live branches. A
+            // second intersection uses the radius at the first crossing.
+            let radius = trunk+.19;
             let det = b*b-a*(dot(q,q)-radius*radius);
             if det<=0. { continue; }
-            let t = (-b-sqrt(det))/a;
+            let y = o.y+d.y*(-b-sqrt(det))/a;
+            let flare = .19*(1.-smoothstep(-.02,.88,y));
+            let taper = .041*smoothstep(.9,14.,y);
+            let live_radius = trunk+flare-taper;
+            let front = b*b-a*(dot(q,q)-live_radius*live_radius);
+            if front<=0. { continue; }
+            let t = (-b-sqrt(front))/a;
             let p = o+t*d;
             if t<=0. || t>=hit.t || p.y<-.02 || p.y>15.+18.*r.z { continue; }
             let n = normalize(p.xz-center-lean*p.y);
             let u = atan2(n.y,n.x);
             let grain = sin(u*17.+1.8*sin(2.5*p.y)+.65*sin(7.*p.y));
-            let side = .32+.56*saturate(dot(n,FOREST_SUN.xz));
-            let tint = mix(vec3f(.046,.055,.048),vec3f(.092,.076,.062),r.x);
-            hit = ForestSet(t,tint*side*(.89+.11*grain));
+            let ridges = wood_noise(vec2f(u*8.+.94*sin(2.*p.y),1.8*p.y));
+            let flank = .19+.50*saturate(dot(n,FOREST_SUN.xz));
+            let splash = wood_noise(p.xz*1.34+p.y*vec2f(.49,.94));
+            let tint = mix(vec3f(.036,.052,.043),vec3f(.102,.072,.050),r.x);
+            hit = ForestSet(t,tint*flank*(.92+.14*grain+.28*ridges+.43*splash));
         }
     }
     return hit;
@@ -111,7 +125,7 @@ fn forest_ferns(o: vec3f,d: vec3f,limit: f32) -> ForestSet {
             let rachis = abs(x)<mix(.005,.001,s);
             if (abs(x)>envelope || !leaflet) && !rachis { continue; }
             let sun = canopy_gap(p);
-            let trans = .72+.53*abs(dot(n,FOREST_SUN))*sun;
+            let trans = .78+1.02*abs(dot(n,FOREST_SUN))*sun;
             let green = mix(vec3f(.044,.085,.020),vec3f(.101,.172,.039),.38*r.w+.59*s);
             let tint = select(green*(1.-.23*vein),vec3f(.131,.146,.052),rachis);
             hit = ForestSet(t,tint*trans);

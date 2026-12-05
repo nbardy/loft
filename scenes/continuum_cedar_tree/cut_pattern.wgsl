@@ -6,19 +6,20 @@ fn cut_event(key: vec2i,count: i32,seed: u32) -> u32 {
 }
 
 fn tear_lane(u: f32,v: f32,period: f32,seed: u32,splinter: bool) -> f32 {
-    let count = i32(floor(period/select(.154,.132,splinter)));
+    let count = i32(floor(period/select(.154,.114,splinter)));
     let pitch = period/f32(count);
     let lane = i32(floor(u/pitch+.5));
     let stagger = unpack4x8unorm(cut_event(vec2i(lane,0),count,seed)).x;
-    let row = v/.62+stagger;
+    let spacing = select(.62,.41,splinter);
+    let row = v/spacing+stagger;
     let near = floor(row+.5);
     let second = near+select(-1.,1.,row>=near);
     var cut = 0.;
     for (var i=0u;i<2u;i++) {
         let key = select(near,second,i==1u);
         let r = unpack4x8unorm(cut_event(vec2i(lane,i32(key)),count,seed^0x9d087edeu));
-        let y = .62*(row-key)-.17*(r.x-.5);
-        let half_len = mix(.135,.46,r.y)*select(1.,.76,splinter);
+        let y = spacing*(row-key)-select(.17,.092,splinter)*(r.x-.5);
+        let half_len = select(mix(.135,.46,r.y),mix(.082,.285,r.y),splinter);
         let tip = select(.28,.17,splinter)*(half_len-abs(y));
         if tip<=0. { continue; }
         let phase = TURN*r.z;
@@ -27,16 +28,23 @@ fn tear_lane(u: f32,v: f32,period: f32,seed: u32,splinter: bool) -> f32 {
         let center = .032*(r.z-.5)+.032*(r.w-.5)*y
             +.008*sin(24.*y+phase)+.0025*sin(71.*y-phase);
         let x = u-f32(lane)*pitch-center;
-        let left = select(.013+.011*r.x,.005+.009*r.x,splinter);
-        let right = select(.021+.010*r.y,.009+.008*r.y,splinter);
+        let left = select(.013+.011*r.x,.005+.007*r.x,splinter);
+        let right = select(.021+.010*r.y,.006+.008*r.y,splinter);
         let lip = min(1.94*(x+left),1.52*(right-x));
         let peak = select(.012+.028*r.w,.005+.019*r.w,splinter);
-        let flake = min(.010,.38*tip+.0015*sin(39.*y+phase))
+        let flake = min(select(.010,.006,splinter),.38*tip+.0015*sin(39.*y+phase))
             -1.2*abs(x+left+.006-.003*sin(31.*y+phase));
-        cut = max(cut,max(min(tip,min(lip,peak)),flake));
+        // The flanking lamina shears off across the grain, leaving a
+        // shallow hook. Its transverse support closes inside the cell.
+        let u_edge = u-f32(lane)*pitch;
+        let q = u_edge-select(-.028,.028,r.z>.5);
+        let across = .010-.66*abs(q);
+        let hook_y = .47*(r.w-.5)*half_len+select(-.71,.71,r.x>.5)*q;
+        let hook = min(across,.010-1.18*abs(y-hook_y));
+        cut = max(cut,max(max(min(tip,min(lip,peak)),flake),hook));
     }
     // Supports stay within a transverse cell. An unvisited row has
-    // |y| >= .535 m and cannot contribute at a row-selection boundary.
+    // |y| >= .535 m (major) or .364 m (splinter) and contributes nothing.
     return cut;
 }
 

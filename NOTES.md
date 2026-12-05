@@ -8,7 +8,7 @@
 
 **Reference and baseline.** Inspected the Wave 1.6 sheet and its Wright Park photograph crop (JPEG coordinates 1810, 550, 2510, 1250, EXIF orientation 6). The prototype has good roots, cut-face rings and deep relief, but the dark grooves run almost uninterrupted in a vertical comb. The photograph shows darker wedge-shaped openings with irregular starts, shoulders of grey rind, tawny paper edges and fissures turning around the branch history. The archived four-path frame has visible grain over the smooth sweep.
 
-**Observed result after rendering.** Candidate pending.
+**Observed result after rendering.** The 400 px grazing and depth plates show actual forks, recessed crescents and long open flats. The broad rind still looks smooth and the longest cuts bend in a similar direction. The full-turn threshold mask was black across 64,000 pixels.
 
 ## 2026-12-05T14:55:26+09:00 · Test bark and a depth-layered forest in the same renderer
 
@@ -17,5 +17,23 @@
 **Alternatives considered.** Recoloring the studio sweep would preserve its visible plinth and level light. A flat forest backplate would detach shadows and haze from the cedar. Keep the same hero geometry and material, give the setting an independent perspective camera, and integrate air by distance before the display transform.
 
 **Prediction and instrument.** At 1080 px over the 4.28 m focal-plane gate, the bore sees about 4 mm/px before perspective projection. The 6.2 mm annual rings should group into visible bands from this distance and resolve individually on the end-grain plate. At a 0.075 m⁻¹ extinction rate, the base fog transmits about 69% at 5 m and 22% at 20 m. Native previews score those relationships and the reference crop before the full-sized pass.
+
+**Observed result after rendering.** The 480 × 336 forest preview shows the cut branch and the immediately recognisable lower bole. The roots crop into the frame, distant stems read as smooth columns, and cool veiling light mutes the sun. The foreground has little visual separation from the middle distance. The 360 × 400 studio preview retains the matched sweep and existing root form.
+
+## 2026-12-05T14:57:34+09:00 · Break up open faces and pull the light through the mist
+
+**Hypothesis / direction.** Add short offset peel edges and pointed slivers to the shallow-cut family, and separate quiet weathered rind from freshly exposed ochre along those edges. Lower and widen the forest gate to include the root tips. Keep air clearer between camera and hero, but build extinction over the receding stands. Open a wider warm canopy corridor through the sawn wood and right buttress. Give the nearest background stems root flare, side-lit relief and thinner young trees to break their column silhouettes.
+
+**Alternatives considered.** More contrast in the existing grooves would make the same arcs louder. Global highlight gain would brighten the distant fog and wash out the warm/cool difference. The targeted changes should put the branch and right root lights above the haze while retaining dark low foliage and exposing more torn edges in the material detail.
+
+**Prediction and instrument.** The new shallow supports should appear inside the previous broad dark openings and at some ends, with no change to the 40 mm depth cap. Forest transmittance to the cedar should rise to about 81% at 5 m for a mean ground-density factor of 0.43, and far contrast should still fall off with ray distance. Compare both candidates with the same display response.
+
+**Observed result after rendering.** Candidate pending.
+
+## 2026-12-05T14:57:34+09:00 · Capture sixteen paths and filter the remaining variance
+
+**Hypothesis / direction.** Submit the unchanged rotated film as 32 px tiles at sixteen paths per beauty pixel, four paths per AA location. Retry rejected timestamp draws by subdivision on the same pixel grid. Audit the exact path set in a separate pass. Capture bounded linear radiance before filmic display and use albedo and shading-normal guides to filter Monte Carlo noise, retaining the lossless raw and guide frames. A stable 16-path mean should have approximately half the RMS sampling noise of four independent paths, even before the filter. Publish the measured residual and actual tile count with the HDR masks.
+
+**Alternatives considered.** Tone-mapped averaging would bias the bright paths. A broad image blur would remove the shallow flakes and annual rings. The radiance filter should reduce grain more on the smooth sweep than on the high-contrast bark shoulders.
 
 **Observed result after rendering.** Candidate pending.

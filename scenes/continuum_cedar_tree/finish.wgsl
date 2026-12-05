@@ -23,10 +23,10 @@ fn intact_fibre(site: StemSite,ng: vec3f,fp: MaterialFootprint,chart_uv: vec2f,
     let history = bark_field(uv,period,vec2f(.21,.48),seed^0xad90177du).x;
     let weather = bark_field(uv,period,vec2f(.046,.15),seed^0x63d83595u).x;
     let exposure = 1.-smoothstep(.002,.021,depth);
-    let shell = exposure*smoothstep(.29,.81,.67*history+.43*weather);
+    let shell = exposure*smoothstep(.25,.73,.76*history+.39*weather);
     // Keep the original fine cedar donor; the cut owns the macro slopes.
     // Pull back raw moments before folding only the unresolved donor variance.
-    let grain = study_chart(uv,period,major,ContinuumStatus[0],false,.46*exposure);
+    let grain = study_chart(uv,period,major,ContinuumStatus[0],false,.58*exposure);
     let m = continuum_reconstruct_moments(continuum_pullback(grain,.67*metric));
     let fibre = vec3f(.25)+grain.pigment_phase.rgb;
     let bast = fibre*vec3f(.74,.49,.38);
@@ -36,7 +36,7 @@ fn intact_fibre(site: StemSite,ng: vec3f,fp: MaterialFootprint,chart_uv: vec2f,
     // Slightly exposed lips catch the ochre of fresh bast. Recessed
     // walls keep more of the wetted brown that survives under the rind.
     let fray = smoothstep(.0015,.006,depth)*(1.-smoothstep(.009,.021,depth));
-    let tint = mix(mix(mix(bast,weathered,shell),bast*1.19,.65*fray),wet,.74*recession);
+    let tint = mix(mix(mix(bast,weathered,shell),bast*1.31,.76*fray),wet,.74*recession);
 
     // Epiphytes follow two habitats: wet root pockets and dry exposed rind.
     let patches = bark_field(uv,period,vec2f(.074,.129),seed^0x17ab8f1u).x;

@@ -85,7 +85,7 @@ fn cedar_direct(h: CedarHit,s: CedarSurface,wo: vec3f,xi: vec4f,rig: u32,carve: 
     }
     var c = sheet_card(index,rake,false);
     if forest {
-        c = SheetCard(FOREST_SUN,vec2f(.071,.038),vec3f(182.,128.,69.));
+        c = SheetCard(FOREST_SUN,vec2f(.071,.038),vec3f(408.,288.,144.));
         probability = 1.;
     }
     let axis = normalize(c.axis);
@@ -154,7 +154,7 @@ fn camera(view: u32) -> Camera {
     switch view {
         case 1u: { return Camera(vec3f(-.245,1.22,.55),normalize(vec3f(-.33,.055,1.)),.78); }
         case 2u: { return Camera(vec3f(.982,2.15,.55),normalize(vec3f(.55,.43,1.)),.75); }
-        case 3u: { return Camera(vec3f(.38,1.33,.10),normalize(vec3f(.28,.15,1.)),4.28); }
+        case 3u: { return Camera(vec3f(.35,1.13,.10),normalize(vec3f(.27,.185,1.)),4.62); }
         default: { return Camera(vec3f(-.105,1.49,0.),normalize(vec3f(.219,.24,1.)),4.48); }
     }
 }
