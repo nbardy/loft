@@ -27,3 +27,7 @@ The four-stratum proof resolves the dark basalt against the cooler cast shadow. 
 ### Plate layout and delivery measurements
 
 The four clean 1920×1080 frames tile exactly into a 3840×2160 UHD plate; keep captions on the 12-beat contact sheet, and preserve the four individual WebPs for full-size inspection. Probe the decoded AAC stream for correlation lag and true peak per channel, and check both stream origins after MP4 edit-list priming.
+
+### Native render result
+
+All 192 film frames and four 16-SPP stills rendered. The 192 lossless movie frame hashes are distinct. The 40 skull masks from frame 91 through 130 show at least 73 px of crown clearance, with the minimum at frame 124. Each primary ray traces the B+H recession; secondary rays use the slabs' eleven convex support planes, with the concave skull and eye sockets still traced. That approximation bounds the cost of interreflection and can sharpen a shadow on very narrow fissures. This is a shared Apple Metal capture. GPU times in metrics describe that load only.
