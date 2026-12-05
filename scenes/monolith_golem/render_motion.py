@@ -4,16 +4,15 @@
 # ///
 """Capture the fixed-tick Monolith performance and audit the exact GPU pose words."""
 import argparse
-from itertools import groupby
 from hashlib import sha256
 import json
 from math import cos, degrees, sin
 from pathlib import Path
 import subprocess
-from time import sleep, monotonic
+from time import monotonic
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
 
 from stone_clearance import floor_audit, rotate, unit
 from render_monolith import ROOT, SCENE, image, save_webp, studio
@@ -175,8 +174,10 @@ def capture(work, archive, review, gpu_util, signals):
     while pending:
         with studio(ROOT/"target/lab/loft-tools",work,10,scene=SHOT,gpu=gpu) as post:
             start=monotonic()
-            if signals:
-                post("table",signals["rates"]["24"])
+            # A motion-only preview uses full drive inside the authored vocal window.
+            packet=signals["rates"]["24"] if signals else {
+                "table":"AudioSignals","replace":True,"rows":[[1.,1.,0.,0.] for _ in range(COUNT)]}
+            post("table",packet)
             while pending and monotonic()-start<200:
                 v,n=pending.pop(0)
                 key=v=="keys"

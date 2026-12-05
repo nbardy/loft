@@ -17,3 +17,11 @@ Read the v3 specification at rollout base 25f1aa22 and started the study branch 
 **Direction.** Blend the pendulum's old liftoff and new touchdown offsets during recovery, and retain the walk's trunk line until that hand starts releasing. The head was stacked over the near shoulder in the profile block-in. Move it forward by 18 cm, retaining approximately 40 cm of fingertip lead at catch.
 
 **Alternatives.** Raising the angular speed cap would hide the scapula discontinuity. Shortening the declared contact interval would leave the visible stone sliding. Correct the path and keep both measurements.
+
+## 2026-12-05 16:47 KST · Register lava to the shared socket cut
+
+**Observed.** The corrected compiled stride predicts 0.012 mm maximum terminal drift. The inherited preview's cheek line still uses its own segmented cut. The sibling material study has now committed a socket-anchored version of the spec's tensile split, flake bed and hackly shelf. Its two small WGSL sources are available at 89d0c2fe.
+
+**Direction.** Use those exact source blobs for our moving skull. Evaluate the uncut skull at the traced hit for lava coverage. A surface with less than 1 mm recession cannot emit, regardless of its proximity to a drawn line. Use the measured audio bands inside the acting window, including a genuinely cold zero-band state. Predict zero non-eye warm sources at rest and a narrow irregular cheek/brow fissure on the close-up.
+
+**Alternative.** The initial orbital segment mask and its growth gate can stop an orange flash on a limb, but do not reproduce the shared cavity cross-section.

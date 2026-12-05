@@ -1,5 +1,8 @@
 {{STORAGE}}
 {{SHADOW_PCF}}
+{{CUT}}
+{{MOLTEN}}
+{{SOCKET_CUT}}
 @group(1) @binding(0) var<storage,read> ActingParts: array<ActingPart>;
 
 struct Proxy {
@@ -30,22 +33,16 @@ fn local_point(p: vec3f, id: u32) -> vec3f {
   return {{ROTATE}}({{CONJUGATE}}(ActingParts[id].rotation), p - ActingParts[id].center_radius.xyz);
 }
 
-fn segment(p:vec2f,a:vec2f,b:vec2f)->f32 {
-  let d=b-a;
-  return length(p-a-d*clamp(dot(p-a,d)/dot(d,d),0.,1.));
+// volume_fissures also exports its seeded whole-rock cut.
+fn continuum_hash(value:u32)->u32 {
+  var h=(value^(value>>16u))*0x7feb352du;
+  h=(h^(h>>15u))*0x846ca68bu;
+  return h^(h>>16u);
 }
-// Two branching fault lines follow each orbit onto the cheek and brow. Extending the
-// cut in head-local metres gives the rumble a spatial read even on a paused frame.
-fn orbital_fault(p:vec3f, rumble:f32)->f32 {
-  let q=vec2f(abs(p.x),p.y+0.045*p.x);
-  let a=vec2f(0.25,0.080); let b=vec2f(0.334,0.063);
-  let c=vec2f(0.366,-0.013); let d=vec2f(0.455,-0.060);
-  let cheek=min(segment(q,a,b),min(segment(q,b,c),segment(q,c,d)));
-  let brow=min(segment(q,b,vec2f(0.388,0.17)),segment(q,vec2f(0.388,0.17),vec2f(0.485,0.187)));
-  let reach=0.080+0.212*rumble;
-  return max(max(min(cheek,brow)-(0.006+0.013*rumble),length(q-a)-reach),0.185-p.z);
+fn socket_origin(q:vec3f)->vec3f {
+  return {{EMBER_CENTER}}(u32(q.x>0.))-{{HEAD_CENTER}}();
 }
-fn grain(p:vec3f)->f32 {
+fn grain3(p:vec3f)->f32 {
   let i=floor(p); let f=fract(p); let u=f*f*(3.-2.*f);
   var s=0.;
   for(var j=0u;j<8u;j++){
@@ -56,18 +53,21 @@ fn grain(p:vec3f)->f32 {
   }
   return s;
 }
+fn skull_host(q:vec3f,ctl:vec4f)->f32 {
+  let cock=0.092*ActingParts[HEAD].planes[0].w*smoothstep(0.01,0.23,q.x)
+    *smoothstep(0.07,0.19,q.y)*(1.-smoothstep(0.31,0.51,q.y));
+  return {{HEAD}}(q+{{HEAD_CENTER}}()-vec3f(0.,cock,0.),ctl.y,ctl.z,ctl.z);
+}
+
 fn field(p: vec3f, id: u32) -> f32 {
   let b = ActingParts[id].center_radius;
   let ctl = ActingParts[id].controls;
   if id >= EYES { return {{EYE}}(local_point(p,id),select(-0.15,0.15,id == EYES+1u)); }
   if id == HEAD {
     let q=local_point(p,id);
-    // Cock just one brow; blend the displacement out before the cheek and crown.
-    let cock=0.092*ActingParts[id].planes[0].w*smoothstep(0.01,0.23,q.x)
-      *smoothstep(0.07,0.19,q.y)*(1.-smoothstep(0.31,0.51,q.y));
-    let skull={{HEAD}}(q+{{HEAD_CENTER}}()-vec3f(0.,cock,0.),ctl.y,ctl.z,ctl.z);
-    let cut=orbital_fault(q,1.);
-    return max(skull,min(skull+0.009,-cut));
+    let skull=skull_host(q,ctl);
+    let cut=socket_cut(q,socket_origin(q));
+    return 4.35*fracture_step(skull,4.35,cut.height);
   }
   let q = p - b.xyz;
   var d: array<f32, 11>;
@@ -172,9 +172,9 @@ fn normal(p: vec3f, id: u32) -> vec3f {
     rough = 0.52 + 0.28*mouth;
   }
   let local=local_point(p,id);
-  let strata=local.y+0.43*local.x+0.24*local.z+0.13*grain(local*5.);
+  let strata=local.y+0.43*local.x+0.24*local.z+0.13*grain3(local*5.);
   let glass=(1.-smoothstep(0.035,0.10,abs(fract(strata*2.7+0.31*f32(id))-0.5)));
-  let mineral=grain(local*45.);
+  let mineral=grain3(local*45.);
   tone=clamp(tone*(0.62+0.55*mineral)-0.27*glass,0.,1.);
   rough=mix(rough,0.17,glass);
   var lit = {{LIGHT}}(tone,rough,n,-rd,sun,shadow,0.82);
@@ -185,10 +185,8 @@ fn normal(p: vec3f, id: u32) -> vec3f {
   let gain=0.85+7.8*bands.y;
   lit+=vec3f(0.18,0.26,0.34)*pow(1.-max(0.,dot(n,-rd)),3.)*smoothstep(-0.4,0.85,n.y-n.z);
   if id==HEAD {
-    let cut=orbital_fault(local,bands.x);
-    // Only the excavated orbital cavity receives emission during the look-up and roar.
-    let molten=(1.-smoothstep(-0.003,0.,cut))*ActingParts[id].planes[0].z;
-    lit=mix(lit,0.09*lit+heat*gain*(0.65+0.35*mineral),molten);
+    // A negative host field measures actual recession at the traced rock surface.
+    lit+=socket_lava(local,socket_origin(local),-skull_host(local,ctl),bands);
     let mouth=smoothstep(0.006,0.17,ctl.z)*(1.-smoothstep(0.14,0.27,abs(local.y+0.27+0.4*ctl.z)))
       *(1.-smoothstep(0.20,0.41,local.z))*(1.-smoothstep(0.25,0.38,abs(local.x)));
     lit*=1.-0.92*mouth;

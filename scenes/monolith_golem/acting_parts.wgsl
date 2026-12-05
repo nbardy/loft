@@ -74,8 +74,8 @@ fn pose_parts(@builtin(global_invocation_id) thread: vec3u) {
     part.controls=vec4f(select(0.29,0.76,id==HEAD),face.y,face.x,face.z);
     let audio_row=CurrentAudio[0];
     let score=MotionKeys[k+31u];
-    part.planes[0]=vec4f(score.z*(0.62+0.38*audio_row.x),
-                         score.z*score.w*(0.60+0.40*audio_row.y),score.z,score.x);
+    part.planes[0]=vec4f(score.z*audio_row.x,
+                         score.z*score.w*audio_row.y,score.z,score.x);
   }
   ActingParts[id] = part;
 }
