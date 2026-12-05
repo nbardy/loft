@@ -1,0 +1,92 @@
+{
+  "spec_id": "obsidian_golem_grounded_v3",
+  "title": "Grounded v3 Reset: Mainly-Obsidian Aligned Roar-Only Lava, Reference-Matched Audio v4, and Real Gorilla Knuckle-Stride",
+  "spec_doc": "specs/obsidian_golem_grounded_v3.md",
+  "rollout_root": "/Users/nicholasbardy/git/loft/out/rollouts",
+  "default_model": "gpt-6.2-astra",
+  "default_reasoning_effort": "high",
+  "read_first": [
+    "AGENTS.md",
+    "AGENT_CARD.md",
+    "docs/STUDIES.md",
+    ".agents/skills/continuum-pbr-craft/SKILL.md",
+    ".agents/skills/motion-craft/SKILL.md",
+    ".agents/skills/audio-sound-direction/SKILL.md",
+    "specs/obsidian_golem_grounded_v3.md",
+    "/Users/nicholasbardy/git/loft/out/references/gorilla_study/REFERENCE_ANALYSIS.md"
+  ],
+  "studies": [
+    {
+      "id": "study_01_obsidian_dominant_aligned_lava",
+      "wave": 1,
+      "title": "Mainly Dark Obsidian Body + Secondary Dark Granite Seams + Carved-Crack-Aligned Roar-Only Lava",
+      "engine": "multi_bounce_hdr",
+      "base_files": [
+        "stdlib/materials/volume_fissures.wgsl",
+        "stdlib/materials/continuum_carved_obsidian.wgsl",
+        "stdlib/materials/granite_obsidian.wgsl",
+        "scenes/monolith_golem/composite.loft",
+        "scenes/monolith_golem/composite_part.wgsl",
+        "scenes/monolith_golem/orbital_fissures.wgsl",
+        "scenes/monolith_golem/molten.wgsl",
+        "scenes/monolith_golem/transport.wgsl",
+        "scenes/continuum_obsidian_sheet/composite.loft"
+      ],
+      "goal": "Read Wave 2 fail_regression feedback in /Users/nicholasbardy/git/loft/out/rollouts/obsidian_golem_epic_v2/20261204_overnight_wave2_epic_movie/study_05_epic_aaa_multibounce_movie/FEEDBACK.md and specs/obsidian_golem_grounded_v3.md. Fix ALL material and lava alignment regressions (0 LOC in crates/): (1) RESTORE MAINLY OBSIDIAN BODY: Flip composite_part.wgsl / granite_obsidian.wgsl back so the 66-rock Monolith Golem is ~75-85% deep dark volcanic obsidian (dark matte volcanic basalt-obsidian rind + broad bold glossy black conchoidal obsidian faces and carved B+H glass rifts) with DARK weathered granite strictly as secondary structural seams/veins/inclusions (NOT 80% pale grey granite!). (2) STRICTLY ALIGN LAVA TO REAL CARVED CRACKS & KILL ALWAYS-ON LEAKS: At rest / walk / challenge (rumble=0, roar_peak=0), facial & body cracks MUST have ZERO glowing lava (100% cold dark stone, only quiet smoldering eyes in dark obsidian sockets; delete ALL glowing orange limb/elbow/torso Tron seam flashes!). When rumble_signal (pre-roar look-up) and roar_peak_signal (roar) rise, the molten lava emission MUST be masked strictly INSIDE the EXACT SAME carved B+H fracture cavity geometry radiating from the eye sockets (zero floating/misaligned procedural lines cutting across uncarved smooth rock!). Visually prove exact alignment with a zoomed carved-depth vs. lava-emission overlay AOV! (3) Render and visually inspect renders/obsidian_dominant_sheet.webp (full 66-rock Golem + 2.5x face + Film Studio sphere & beveled block), renders/aligned_lava_5step.webp (5 steps: 0=Rest completely cold dark cracks, 1=Look-up rumble growing strictly inside carved orbital cracks, 2=Roar onset, 3=Roar peak blazing crimson-red strictly inside carved cracks, 4=Challenge/Settle back to dark cold cracks + quiet eyes), renders/crack_alignment_aov.webp (zoomed 2.5x face proving carved recession depth and lava emission overlap 1:1!), renders/metrics.json, and NOTES.md.",
+      "deliverables": [
+        "renders/obsidian_dominant_sheet.webp",
+        "renders/aligned_lava_5step.webp",
+        "renders/crack_alignment_aov.webp",
+        "renders/metrics.json",
+        "NOTES.md"
+      ]
+    },
+    {
+      "id": "study_02_audio_v4_reference_matched",
+      "wave": 1,
+      "title": "Reference-Matched 3D Physics Audio v4 (Real Rock Slam + Real Sweeping Gorilla Roar, Zero Tin/Buzz)",
+      "engine": "python_physics_audio",
+      "base_files": [
+        "design_docs/audio_meta_engine.md",
+        ".agents/skills/audio-sound-direction/SKILL.md",
+        "tools/audio/loft_obsidian_audio_v3.py",
+        "tools/audio/extract_signals.py",
+        "stdlib/audio/signal.loft"
+      ],
+      "goal": "Read Wave 2 fail_regression feedback in /Users/nicholasbardy/git/loft/out/rollouts/obsidian_golem_epic_v2/20261204_epic_v2_astra/study_02_audio_v3_dual_signal_graph/FEEDBACK.md AND study EVERY file in /Users/nicholasbardy/git/loft/out/references/gorilla_study/ (REFERENCE_ANALYSIS.md, analysis/spectral_comparison.json, analysis/real_vs_failed_v3_spectrograms.webp, and the actual reference wavs: audio/gorilla_roar_FvpCY5DyLR0.wav, audio/rock_crumble_BhA_pHIUbPI.wav, audio/ground_crash_XsiCZCtYu_c.wav, audio/real_gorilla_chest_beat_MMe.wav). Rebuild tools/audio/loft_obsidian_audio_v4.py from first principles grounded in these real recordings (0 LOC in crates/): (1) ELIMINATE METALLIC TIN-CAN CLANKS COMPLETELY: Remove ALL high-Q modal plate sinusoids above 300 Hz! Synthesize knuckle plants and chest-beat stone impacts to match rock_crumble_BhA_pHIUbPI.wav and ground_crash_XsiCZCtYu_c.wav: 65-85% of impact energy in ultra-damped 20-120 Hz sub-bass seismic slam + dry broadband low-passed crushed-rock crunch transient + cascading granular rock/gravel debris scatter, strictly <3% energy above 1.8 kHz, ZERO pitched bell/tin/ceramic ringing! (2) ELIMINATE KAZOO/BUZZ ROAR COMPLETELY: Match gorilla_roar_FvpCY5DyLR0.wav's real spectral contour (25-38% chest energy in 120-400 Hz, 35-50% warm mid bark in 400-1800 Hz, <6% above 1.8 kHz): synthesize an organic, ragged, terrifying gorilla roar using irregular jittered wet subharmonic vocal-fry glottal pulses (40-95 Hz chaotic pulse train, NOT a clean periodic oscillator!) + dynamic UP-then-DOWN pitch & formant sweep + massive breathy turbulent air rush + deep natural dark cavern reflection — ZERO static flat horizontal formant buzz lines! (3) Verify EVERY quantitative spectral gate on the isolated impact stem, isolated roar stem, and full 8.0s master (roar_master_v4.wav), extract clean dual signals via tools/audio/extract_signals.py (rumble_signal, roar_peak_signal, impact_shock), update .agents/skills/audio-sound-direction/SKILL.md with the hard anti-tin-can & real-reference spectral gates, and deliver renders/roar_master_v4.wav, renders/impacts_only_v4.wav, renders/roar_only_v4.wav, renders/audio_v4_vs_real_refs_spectrogram.webp (stacked spectrogram directly comparing real refs vs. our v4!), renders/audio_qa_v4.json, renders/audio_signals_v4.json, and NOTES.md.",
+      "deliverables": [
+        "renders/roar_master_v4.wav",
+        "renders/impacts_only_v4.wav",
+        "renders/roar_only_v4.wav",
+        "renders/audio_v4_vs_real_refs_spectrogram.webp",
+        "renders/audio_qa_v4.json",
+        "renders/audio_signals_v4.json",
+        "NOTES.md"
+      ]
+    },
+    {
+      "id": "study_03_gorilla_stride_reference_matched",
+      "wave": 1,
+      "title": "Real Reference-Matched Gorilla Diagonal Knuckle-Stride & Expressive Performance (Fast Preview H.264)",
+      "engine": "fast_motion_preview",
+      "base_files": [
+        ".agents/skills/motion-craft/SKILL.md",
+        "stdlib/motion/solve.loft",
+        "stdlib/motion/springs.loft",
+        "stdlib/motion/dcm.loft",
+        "stdlib/motion/act.loft",
+        "scenes/monolith_golem/fast_motion_preview.loft",
+        "scenes/monolith_golem/performance.wgsl",
+        "scenes/monolith_golem/render_motion.py"
+      ],
+      "goal": "Read /Users/nicholasbardy/git/loft/out/references/gorilla_study/REFERENCE_ANALYSIS.md and visually inspect analysis/real_gorilla_slowmo_12f.webp and analysis/real_gorilla_walk_12f.webp (and video/gorilla_walk_slowmo_Z59BtfSA3Eo.mp4). Fix the awkward in-place frog-hop shuffle completely (0 LOC in crates/, MANDATORY libx264 -pix_fmt yuv420p -crf 18 -movflags +faststart): (1) Implement the TRUE DIAGONAL-SEQUENCE STRAIGHT-ARM GORILLA KNUCKLE-WALK/CHARGE (Right Hind -> Right Front -> Left Hind -> Left Front) observed in gorilla_walk_slowmo_Z59BtfSA3Eo.mp4: long, nearly straight vertical supporting front arms, 25-35 deg forward-pitched spine (shoulders higher than hips), CONTINUOUS CONFIDENT FORWARD TRANSLATION covering 3.5-4.5 m over 2.4 s (~1.5-1.8 m/s — NEVER hopping or shuffling in place!), smooth inverted-pendulum torso glide forward OVER the planted straight arm while the trailing arm lifts with a relaxed slightly-curved wrist and swings far ahead of the nose before planting (<1 mm planted knuckle drift, 0 IK snaps!). (2) Keep the full 8.0s expressive performance clean with ZERO glowing body/limb cracks during the walk or challenge (only cold obsidian at rest, facial seams lighting ONLY during pre-roar look-up -> roar!) and full skull crown headroom on the roar close-up. (3) Render and visually inspect renders/gorilla_real_stride_h264.mp4 (pure side-profile + 3/4 walk over clear floor grid proving 3.5-4.5m forward travel!), renders/gorilla_full_arc_fast_h264.mp4 (full 8.0s H.264), renders/stride_vs_real_ref_sheet.webp (12 frames of our Golem side stride stacked directly below real_gorilla_slowmo_12f.webp!), renders/ik_stride_audit.json, and NOTES.md.",
+      "deliverables": [
+        "renders/gorilla_real_stride_h264.mp4",
+        "renders/gorilla_full_arc_fast_h264.mp4",
+        "renders/stride_vs_real_ref_sheet.webp",
+        "renders/ik_stride_audit.json",
+        "NOTES.md"
+      ]
+    }
+  ]
+}
