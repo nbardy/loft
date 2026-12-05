@@ -22,8 +22,12 @@ fn relief(x:vec2f)->f32 {
      smoothstep(19.,42.,r)*(1.4+6.4*hills+3.5*f)+3.8*smoothstep(37.,67.,r)*ridge;
 }
 fn landscape(o:vec3f,d:vec3f,limit:f32,sky:vec3f)->vec4f {
-  var t=3.;var last=t;
-  for(var i=0u;i<72u && t<limit && t<83.;i++){
+  // Fixed horizontal samples preserve vertical visibility ordering at the rim.
+  // A slope-dependent iteration budget punched sky holes below distant peaks.
+  let step=.82/max(.08,length(d.xz));
+  var t=step;var last=0.;
+  for(var i=0u;i<99u && last<limit;i++){
+    t=min(t,limit);
     let p=o+t*d;let err=p.y-relief(p.xz);
     if err<0. {
       var lo=last;var hi=t;
@@ -44,7 +48,7 @@ fn landscape(o:vec3f,d:vec3f,limit:f32,sky:vec3f)->vec4f {
       let bed=ground_color(x,.024)*(.60+1.35*max(0.,dot(n,KEY)))+vec3f(.004,.005,.008);
       return vec4f(mix(bed,atmospheric,smoothstep(8.3,16.5,length(x.xz))),hi);
     }
-    last=t;t+=clamp(.70*err,.24,2.45);
+    last=t;t+=step;
   }
   return vec4f(sky,100.);
 }

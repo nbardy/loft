@@ -31,3 +31,7 @@ The four clean 1920×1080 frames tile exactly into a 3840×2160 UHD plate; keep 
 ### Native render result
 
 All 192 film frames and four 16-SPP stills rendered. The 192 lossless movie frame hashes are distinct. The 40 skull masks from frame 91 through 130 show at least 73 px of crown clearance, with the minimum at frame 124. Each primary ray traces the B+H recession; secondary rays use the slabs' eleven convex support planes, with the concave skull and eye sockets still traced. That approximation bounds the cost of interreflection and can sharpen a shadow on very narrow fissures. This is a shared Apple Metal capture. GPU times in metrics describe that load only.
+
+## 2026-12-05 15:07 KST · Remove a terrain intersection defect exposed by the UHD print
+
+I opened the delivered 12-frame contact, UHD plate and all four individual WebPs. The run still exposes a thin island of distant ridge, with sky visible below it at the left. The distance-adaptive march can exhaust its 72 iterations over a near-grazing slope before reaching the background wall. Rays just above it step farther and find the wall. Locate terrain crossings at fixed horizontal distances instead. At each azimuth, lower elevation rays then test the same horizontal positions as higher rays, so the skyline is filled beneath every visible silhouette. Refine each crossing by bisection. Keep the movie and all four stills on the same revision.

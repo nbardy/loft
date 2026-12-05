@@ -145,10 +145,9 @@ def main():
     stats_path=work/"capture.json"
     stats=json.loads(stats_path.read_text()) if stats_path.exists() else {}
     jobs=[("keys.png",0,"512x769",8,1,0)]
-    if args.phase=="proof":
-        jobs += [(f"proof{n:03}.png",n,"640x360",8,0,0) for n in BEATS]
-        jobs += [("crown.png",113,"960x540",8,2,0),("audit.png",113,"640x360",8,0,1)]
-    else:
+    jobs += [(f"proof{n:03}.png",n,"640x360",8,0,0) for n in BEATS]
+    jobs += [("crown.png",113,"960x540",8,2,0),("audit.png",113,"640x360",8,0,1)]
+    if args.phase=="bake":
         jobs += [(f"f{n:03}.png",n,"960x540",8,0,0) for n in range(192)]
         jobs += [(f"hero{n:03}.png",n,"1920x1080",16,0,0) for n in BEATS]
         jobs += [(f"skull{n:03}.png",n,"960x540",8,2,0) for n in range(91,131)]
@@ -186,12 +185,11 @@ def main():
                 jobs.pop(0)
                 if diag or n%12==0 or not name.startswith("f"): print(name,row,flush=True)
                 if row["gpu_ms_shared"]: sleep(max(0,2*row["gpu_ms_shared"]/1000-(monotonic()-when)))
-    if args.phase=="proof":
-        board=Image.new("RGB",(1280,720))
-        for i,n in enumerate(BEATS):
-            board.paste(image(work/f"proof{n:03}.png"),(640*(i%2),360*(i//2)))
-        board.save(work/"proof.png")
-        print("Pose",motion_metrics(inspect_keys(work/"keys.png")),flush=True)
+    board=Image.new("RGB",(1280,720))
+    for i,n in enumerate(BEATS):
+        board.paste(image(work/f"proof{n:03}.png"),(640*(i%2),360*(i//2)))
+    board.save(work/"proof.png")
+    print("Pose",motion_metrics(inspect_keys(work/"keys.png")),flush=True)
     print("Complete",args.phase,work,flush=True)
 
 

@@ -66,7 +66,7 @@ fn trace_scene(o:vec3f,d:vec3f,limit:f32,primary:bool,ignore:u32)->Hit {
     // Far diffuse rays see angular support planes. The concave skull and sockets
     // retain their actual holes for shadow and return paths.
     if !primary && id<SLABS {best=Hit(lo,id,n);continue;}
-    for(var k=0u;k<156u && lo<=hi;k++){
+    for(var k=0u;k<260u && lo<=hi;k++){
       let step=field(o+lo*d,id);
       if step<.00012 {best=Hit(lo,id,n);break;}lo+=step;
     }
