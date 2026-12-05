@@ -28,7 +28,7 @@
 
 **Prediction and instrument.** The new shallow supports should appear inside the previous broad dark openings and at some ends, with no change to the 40 mm depth cap. Forest transmittance to the cedar should rise to about 81% at 5 m for a mean ground-density factor of 0.43, and far contrast should still fall off with ray distance. Compare both candidates with the same display response.
 
-**Observed result after rendering.** Candidate pending.
+**Observed result after rendering.** The wider composition contains the root tips, and the cut face sits above the haze. Both widened peel hooks and long diagonal splinters show in the complete progressive grazing plate. Some midground trunks still have smooth, similar silhouettes.
 
 ## 2026-12-05T14:57:34+09:00 · Capture sixteen paths and filter the remaining variance
 
@@ -36,7 +36,7 @@
 
 **Alternatives considered.** Tone-mapped averaging would bias the bright paths. A broad image blur would remove the shallow flakes and annual rings. The radiance filter should reduce grain more on the smooth sweep than on the high-contrast bark shoulders.
 
-**Observed result after rendering.** Candidate pending.
+**Observed result after rendering.** The single 16-path draw exposed a readback failure. The upper film was lit as expected, but the bottom cleared during transport. The failed capture is preserved and the tile coverage gate below replaces this attempt.
 
 ## 2026-12-05T15:03:05+09:00 · Recover from silently incomplete native readback
 
@@ -48,7 +48,7 @@
 
 **Prediction and instrument.** An uninterrupted 16-path render and the four progressive groups have the same pre-encoding estimator; the bounded 8-bit transport gives a small quantization difference. A failed readback must trip the alpha gate before it can enter the tile cache, and the native non-finite mask must come from the same four groups that feed the beauty.
 
-**Observed result after rendering.** Candidate pending.
+**Observed result after rendering.** Four groups delivered complete forest and bark intermediates. A later 64 px bark draw rejected its timestamps at (640, 384). Its 32 px children completed in a fresh server and the warm sequence continued.
 
 ## 2026-12-05T15:08:56+09:00 · Give the forest air and distant stand their own structure
 
@@ -58,7 +58,7 @@
 
 **Alternatives considered.** A uniformly brighter ambient grade would lighten the columns without separating their silhouettes. A composited fog streak would be independent of the scene's depth and light direction. The new openings use the same sunlight direction as the tree, and the air integrates only up to the nearest surface.
 
-**Observed result after rendering.** Candidate pending.
+**Observed result after rendering.** The final 1120 × 800 capture shows more layers of thinner, separately shaped trunks. The left recess sits in a cooler value group and the warm opening falls on the branch and right buttress. Midground ferns add overlap without obscuring the cedar. The distant trunks still read as a simplified stand at native magnification.
 
 **Additional observation before the change.** The four-group denoised intermediate revealed an artifact absent from the raw forest pass. Reapplying a sharply varying duff albedo after filtering brightened the far-floor pigment through the fog and produced false green patches near the horizon. Use the guides for edge weights in the forest while filtering its already composited radiance directly. Keep albedo demodulation on the studio plates where it protects the un-veiled pith and fibre pigment.
 
@@ -70,4 +70,14 @@
 
 **Alternatives considered.** A foggier grade or dense bump would hide the step without addressing the spatial cause. Sixteen hot-path bicubic reads per field evaluation would increase transport cost and require a new overshoot bound. Packed bilinear reads keep the number of neighbors and scalar relief range unchanged.
 
-**Observed result after rendering.** Candidate pending.
+**Observed result after rendering.** The final native crop largely removes the rectangular stair steps along diagonal tears. Its matched oblique-slope fraction rises to 27.4%, with 81,282 close-up hits at or beyond 12 mm and a 32.78 mm visible maximum. The packed CPU atlas mirror reaches 39.45 mm on the full bole, with measured transverse and axial secants below 1.942 and 2.481 m/m across all charts. One rejected Metal timestamp in the bark view recovered after subdivision and a server restart.
+
+## 2026-12-05T15:15:49+09:00 · Retain annual rings through the forest finish
+
+**Observed result after rendering.** The packed-atlas forest film has four complete finite groups. The far green lattice disappears when filtering radiance directly. The raw branch image keeps several readable growth bands, while the cleaned forest crop loses them under the wider passes. The comparison uses the same 230 × 260 pixel crop with its upper-left at (570, 80).
+
+**Hypothesis / direction.** Use partial demodulation only where the albedo guide carries warm wood. The red–green separation of fresh cedar heartwood should retain the narrow rings, while green duff and blue air should receive direct radiance filtering.
+
+**Alternatives considered.** Restoring all albedo guidance as a multiplier would bring back the distant floor lattice. Keeping raw radiance on the branch would also restore its sampling grain. The guided blend adjusts only the finish and reuses the same audited path samples.
+
+**Observed result after rendering.** A partial albedo multiplier revealed a few bright specks because the guide is a single-hit sample. The chosen finish retains the first filtered radiance pass selectively in warm wood. The same crop shows concentric growth groups without those specks, and the distant floor keeps continuous veiling light. The surface and path audit are unchanged by this post-render choice.

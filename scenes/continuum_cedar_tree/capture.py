@@ -284,7 +284,10 @@ def compose(work, photo):
                 "audit_masks": checks, "pixels": sum(a["pixels"] for a in checks.values()),
                 "nonfinite_hdr_pixels": sum(a["nonfinite_hdr_pixels"] for a in checks.values())},
         "filtration": {"method": "albedo and normal guided linear HDR à trous",
-                       "forest_demodulation": False, "frames": filtration},
+                       "processing_commit": subprocess.check_output(
+                           ["git", "rev-parse", "HEAD"], cwd=HERE, text=True).strip(),
+                       "forest": "direct radiance, with first-pass detail retained in warm wood",
+                       "frames": filtration},
         "full_turn_closure": {"pixels": seam.width * seam.height, "cut_threshold_m": .001,
                               "finish_threshold": .001, "normal_min_dot": .99999,
                               "cut_failures": failures[0], "finish_failures": failures[1],
@@ -344,6 +347,8 @@ def filter_radiance(hdr, albedo, normal, *, demodulate):
             total += other * affinity
             weight += affinity
         candidate = total / weight
+        if step == 1:
+            fine = candidate
         if step >= 4:
             # Large passes are for the sweep and smooth air. Keep isolated
             # edge relief from being imported across a chain of small steps.
@@ -351,6 +356,11 @@ def filter_radiance(hdr, albedo, normal, *, demodulate):
             light = light + blend * (candidate - light)
         else:
             light = candidate
+    if not demodulate:
+        # The finest filtered radiance retains the sawn rings. Selecting by
+        # warm wood pigment keeps this pass from returning noise to the mist.
+        warm_wood = np.clip((albedo[..., :1] - albedo[..., 1:2] - .032) / .055, 0., 1.)
+        light = light + .86 * warm_wood * (fine - light)
     return light * chroma
 
 
