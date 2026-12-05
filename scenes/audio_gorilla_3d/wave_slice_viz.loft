@@ -1,0 +1,11 @@
+struct AcousticSlicePixel { pressure_pa: f, solid: f, edge: f, unused: f }
+
+schedule Main {
+  # Row 0 holds width, height and display scale in Pa. Following rows hold
+  # +z left to right and -y top to bottom, with pressure and the voxel mask.
+  table(WaveSlice, row: AcousticSlicePixel, capacity: 12289)
+  pass show_pressure reads [WaveSlice] writes [Swapchain] {
+    draw("../../stdlib/audio/core/fdtd3d.wgsl", "wave_slice_vertex", "wave_slice_fragment",
+         vertices: 3, cull: none, blend: opaque)
+  }
+}
