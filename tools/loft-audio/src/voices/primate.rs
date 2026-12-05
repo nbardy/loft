@@ -14,42 +14,36 @@ use crate::{
 
 // Six-section primate vocal-tract area profiles [m^2] from epilarynx to lips:
 // [epilarynx, lower pharynx, upper pharynx, back oral, front oral, lips].
-// Tuned for warm, fleshy mammalian formants:
-// - HOOT: rounded lips + large pharyngeal/oral cavity -> hollow 250-330 Hz + 600 Hz
-// - BARK: half-open jaw -> punchy 280 Hz + 560 Hz chesty huff
-// - ROAR: flared oral horn with rounded ape lips -> massive 258 Hz sac + 598 Hz F1 + 1550 Hz F2
-// - SCREECH: tight epilarynx/pharynx + bared-teeth spread -> 469 Hz + 855 Hz + 1400 Hz
-// - GROWL: nearly closed rounded lips + huge pharyngeal cavity -> warm 70-165 Hz chest rumble
 const POSE_HOOT: [f64; 6] = [0.00072, 0.00175, 0.00380, 0.00520, 0.00190, 0.00038];
 const POSE_BARK: [f64; 6] = [0.00068, 0.00110, 0.00245, 0.00410, 0.00360, 0.00185];
 const POSE_ROAR: [f64; 6] = [0.00064, 0.00072, 0.00155, 0.00360, 0.00460, 0.00340];
-const POSE_SCREECH: [f64; 6] = [0.00048, 0.00046, 0.00115, 0.00290, 0.00370, 0.00320];
-const POSE_GROWL: [f64; 6] = [0.00090, 0.00230, 0.00480, 0.00600, 0.00110, 0.00014];
+const POSE_SCREECH: [f64; 6] = [0.00046, 0.00044, 0.00110, 0.00285, 0.00375, 0.00340];
+const POSE_GROWL: [f64; 6] = [0.00090, 0.00230, 0.00480, 0.00600, 0.00110, 0.00018];
 
 /// Biomechanical extension of `BodyCover` (human singing folds) for great-ape
-/// vocalizations. Preserves the exact two-mass midpoint mucosal mechanics and
-/// Bernoulli orifice port feeding `Tract<6>` + `SideBranch::sac`, while adding:
-/// 1. Warm rounded mammalian glottal pulse (soft hollow hoots at low effort,
-///    fuller closure at high effort — never a brassy sawtooth synth).
-/// 2. Chaotic cycle-to-cycle mucosal & ventricular aperiodicity (Herzel 1998
-///    subharmonic bifurcation + organic wet-mucosa throat-rattle at high effort)
-///    bringing HNR naturally into the real mammal range (+0.5..+2.5 dB for
-///    gorilla hoot-roars, -1.5..+0.5 dB for tense primate screeches).
-/// 3. Reynolds-gated intra-glottal vortex turbulence (`q_turb`) that enters
-///    `Tract<6>` directly (100% tract-filtered, zero high-frequency steam hiss!).
+/// vocalizations. Preserves the two-mass midpoint mucosal mechanics and
+/// Bernoulli orifice port feeding `Tract<6>` + `SideBranch::sac`.
+///
+/// Key physical invariants (learned from direct ear-in-the-loop iteration):
+/// 1. Titze Phonation Threshold Pressure (PTP): fold oscillation stops cleanly
+///    below ~170 Pa so there is ZERO phantom hum drone between syllables.
+/// 2. ZERO periodic 20-45 Hz rattle/chug LFOs (which always sound like a
+///    piston car engine / motor-brake). Roughness is purely aperiodic cycle-to-
+///    cycle mucosal chaos + irregular ventricular subharmonic bifurcation +
+///    Reynolds-gated intra-glottal vortex turbulence entering `Tract<6>`.
+/// 3. Closed-mouth transcutaneous wall radiation (in `Primate::step`): when
+///    the jaw closes (`jaw -> 0`), acoustic energy radiates predominantly
+///    through fleshy neck/chest tissue rather than a high-passed lip slit.
 struct PrimateFolds {
     position: [f64; 2],
     velocity: [f64; 2],
     sub2_phase: f64,
     sub3_phase: f64,
-    rattle_phase: f64,
-    // Colored noise states for biological jitter, shimmer, chaos, and in-tract jet turbulence.
     jitter_lp: f64,
     jitter_fast: f64,
     shimmer_lp: f64,
-    rattle_drift: f64,
     // 3-pole lowpass + 1-pole highpass shaping intra-glottal vortex turbulence
-    // strictly inside the 180..1500 Hz glottal Strouhal band before Tract<6>.
+    // strictly inside the glottal Strouhal band before Tract<6> (zero >2 kHz hiss).
     turb_lp1: f64,
     turb_lp2: f64,
     turb_lp3: f64,
@@ -64,11 +58,9 @@ impl PrimateFolds {
             velocity: [0.0; 2],
             sub2_phase: 0.0,
             sub3_phase: 0.0,
-            rattle_phase: 0.0,
             jitter_lp: 0.0,
             jitter_fast: 0.0,
             shimmer_lp: 0.0,
-            rattle_drift: 0.0,
             turb_lp1: 0.0,
             turb_lp2: 0.0,
             turb_lp3: 0.0,
@@ -86,58 +78,44 @@ impl PrimateFolds {
         lung: f64,
         load: Load,
         grit: f64,
-        rattle_amt: f64,
+        sub2_amt: f64,
         sub3_mix: f64,
         slit_length: f64,
         effort: f64,
         breathiness: f64,
+        turb_corner_tau: f64,
     ) -> f64 {
         let r1 = noise(&mut self.seed);
         let r2 = noise(&mut self.seed);
         let r3 = noise(&mut self.seed);
         let r4 = noise(&mut self.seed);
-        let r5 = noise(&mut self.seed);
 
-        // Slow organic vocal-fold drift (~16 Hz) + fast cycle-to-cycle chaotic
-        // mucosal jitter (~140 Hz) + wet ventricular shimmer (~45 Hz).
-        self.jitter_lp += (dt / (dt + 0.010)) * (r1 - self.jitter_lp);
-        self.jitter_fast += (dt / (dt + 0.0011)) * (r2 - self.jitter_fast);
-        self.shimmer_lp += (dt / (dt + 0.0035)) * (r3 - self.shimmer_lp);
-        self.rattle_drift += (dt / (dt + 0.045)) * (r4 - self.rattle_drift);
+        // Slow organic vocal-fold drift (~14 Hz) + fast aperiodic cycle-to-cycle
+        // mucosal jitter (~135 Hz) + irregular mucosal shimmer (~38 Hz).
+        self.jitter_lp += (dt / (dt + 0.011)) * (r1 - self.jitter_lp);
+        self.jitter_fast += (dt / (dt + 0.0012)) * (r2 - self.jitter_fast);
+        self.shimmer_lp += (dt / (dt + 0.0042)) * (r3 - self.shimmer_lp);
 
-        // Band-limited glottal vortex turbulence (~180..950 Hz) strictly inside
-        // the glottis — zero >2 kHz steam hiss, 100% shaped by Tract<6> + sac!
-        // Normalized for 96 kHz oversampling (3-pole 660 Hz LP reduces white RMS ~14x).
-        let a_lp = dt / (dt + 0.00024);
-        self.turb_lp1 += a_lp * (r5 - self.turb_lp1);
+        // Band-limited intra-glottal vortex turbulence strictly inside Tract<6>.
+        let a_lp = dt / (dt + turb_corner_tau);
+        self.turb_lp1 += a_lp * (r4 - self.turb_lp1);
         self.turb_lp2 += a_lp * (self.turb_lp1 - self.turb_lp2);
         self.turb_lp3 += a_lp * (self.turb_lp2 - self.turb_lp3);
-        self.turb_dc += (dt / (dt + 0.0014)) * (self.turb_lp3 - self.turb_dc);
-        let turb = (self.turb_lp3 - self.turb_dc) * 14.0;
+        self.turb_dc += (dt / (dt + 0.0018)) * (self.turb_lp3 - self.turb_dc);
+        // Scale to compensate for 3-pole attenuation at 96 kHz oversampling.
+        let turb_norm = (turb_corner_tau / 0.00024).sqrt() * 14.0;
+        let turb = (self.turb_lp3 - self.turb_dc) * turb_norm;
 
-        // Titze phonation threshold pressure (PTP): vocal folds are airflow-excited
-        // and MUST stop oscillating when subglottal lung pressure drops between calls
-        // (eliminates continuous phantom hum drone between syllables!).
-        let phonation = smooth((lung - 170.0) / 360.0);
-        // Excess subglottal effort triggers chaotic vocal-fold bifurcation.
+        // Titze phonation threshold pressure (PTP): folds stop oscillating below ~170 Pa.
+        let phonation = smooth((lung - 170.0) / 340.0);
         let pressure_norm = (lung / 2200.0).clamp(0.0, 2.8);
-        let bifurcate = (grit * smooth((pressure_norm - 0.30) * 1.65) * (0.25 + 0.75 * effort))
+        let bifurcate = (grit * smooth((pressure_norm - 0.24) * 1.75) * (0.25 + 0.75 * effort))
             .clamp(0.0, 1.0);
 
-        // Irregular wet ventricular/uvular throat-rattle (~24-36 Hz with wild
-        // organic drift so it NEVER locks into a mechanical motor-brake beat).
-        let rattle_hz = (28.0 + 11.0 * self.rattle_drift + 5.0 * self.jitter_lp).clamp(17.0, 44.0);
-        self.rattle_phase += TAU * rattle_hz * dt;
-        if self.rattle_phase >= TAU {
-            self.rattle_phase -= TAU;
-        }
-        // Soft, rounded throat-rattle envelope (never hard square chopping!).
-        let rattle_wave = 0.5 + 0.5 * (self.rattle_phase.sin() + 0.35 * (2.0 * self.rattle_phase + 0.7 * self.jitter_lp).sin()).tanh();
-        let rattle_mod = 1.0 - (rattle_amt * bifurcate).clamp(0.0, 0.55) * (1.0 - rattle_wave);
-
         // Detuned ventricular/asymmetric-fold subharmonics (period-2 & period-3).
-        let detune2 = 0.5 * (1.0 + 0.065 * self.jitter_lp + 0.09 * self.jitter_fast * bifurcate);
-        let detune3 = (1.0 / 3.0) * (1.0 - 0.075 * self.jitter_lp + 0.11 * self.jitter_fast * bifurcate);
+        let detune2 = 0.5 * (1.0 + 0.045 * self.jitter_lp + 0.075 * self.jitter_fast * bifurcate);
+        let detune3 =
+            (1.0 / 3.0) * (1.0 - 0.055 * self.jitter_lp + 0.095 * self.jitter_fast * bifurcate);
         self.sub2_phase += TAU * pitch * detune2 * dt;
         if self.sub2_phase >= TAU {
             self.sub2_phase -= TAU;
@@ -147,30 +125,28 @@ impl PrimateFolds {
             self.sub3_phase -= TAU;
         }
 
-        // Chaotic cycle-to-cycle frequency & phase perturbation breaks sterile synth periodicity!
+        // Aperiodic cycle-to-cycle frequency & phase wander (no periodic engine chug!).
         let inst_pitch = (pitch
             * (1.0
-                + (0.014 + 0.045 * bifurcate) * self.jitter_lp
-                + (0.025 + 0.14 * bifurcate) * self.jitter_fast))
-            .clamp(55.0, 720.0);
+                + (0.014 + 0.048 * bifurcate) * self.jitter_lp
+                + (0.022 + 0.145 * bifurcate) * self.jitter_fast))
+            .clamp(55.0, 740.0);
         let omega = TAU * inst_pitch;
         let stress = omega * omega;
 
-        // Soft sinusoidal vocal-fold drive during gentle hoots; richer chaotic
-        // asymmetric fold collision + subharmonics only when effort & grit rise.
-        let phase_jit = phase + (0.12 + 0.75 * bifurcate) * self.jitter_fast;
+        let phase_jit = phase + (0.10 + 0.85 * bifurcate) * self.jitter_fast;
         let base_wave =
-            phase_jit.sin() + (0.04 + 0.14 * effort * bifurcate) * (2.0 * phase_jit - 0.3).sin();
+            phase_jit.sin() + (0.03 + 0.12 * effort * bifurcate) * (2.0 * phase_jit - 0.3).sin();
         let sub_wave = (1.0 - sub3_mix) * self.sub2_phase.sin()
             + sub3_mix * (0.60 * self.sub3_phase.sin() + 0.40 * self.sub2_phase.sin());
-        let shimmer = (1.0 + (0.08 + 0.42 * bifurcate) * self.shimmer_lp).clamp(0.28, 1.75);
-        let amp = (0.00058 + 0.00030 * effort) * phonation * shimmer * rattle_mod;
-        let drive = amp * ((1.0 - 0.48 * bifurcate) * base_wave + 0.56 * bifurcate * sub_wave);
+        let sub_gain = (sub2_amt * bifurcate).clamp(0.0, 0.65);
+        let shimmer = (1.0 + (0.08 + 0.38 * bifurcate) * self.shimmer_lp).clamp(0.32, 1.72);
+        let amp = (0.00058 + 0.00030 * effort) * phonation * shimmer;
+        let drive = amp * ((1.0 - 0.50 * sub_gain) * base_wave + sub_gain * sub_wave);
 
         let coupling = 0.24 * stress;
-        // Gentle mucosal collision (1.16) keeps harmonic rolloff warm & mammalian.
         let adduct = if self.position[0] < 0.0 {
-            1.08 + 0.12 * effort
+            1.06 + 0.12 * effort
         } else {
             1.0
         };
@@ -198,13 +174,10 @@ impl PrimateFolds {
             self.velocity[i] = 2.0 * v - self.velocity[i];
         }
 
-        // Softer resting adduction on hoots (higher open quotient -> pure hollow hoot),
-        // slightly tighter on roar climax; closes cleanly below phonation threshold.
         let rest_close = 0.00004 + 0.00006 * effort;
         let x = self.position[0] + 0.22 * self.position[1] - rest_close;
         let gap = 0.5 * (x + (x * x + 2.6e-10).sqrt());
-        // Posterior glottal chink only opens under active phonation pressure.
-        let chink = (0.00004 + 0.00010 * breathiness + 0.00008 * bifurcate) * phonation;
+        let chink = (0.00004 + 0.00012 * breathiness + 0.00009 * bifurcate) * phonation;
         let area = slit_length * (gap + chink);
 
         let q_mucosal = orifice(
@@ -213,11 +186,8 @@ impl PrimateFolds {
             0.9 / (area.max(1e-9) * area.max(1e-9)),
         );
 
-        // Reynolds-gated intra-glottal turbulent flow fluctuation (strictly entering
-        // Tract<6>!). Scaled by instantaneous flow so turbulence is organically
-        // locked to glottal pulses + lung effort, giving living beast HNR (~0..+2 dB)
-        // with ZERO unshaped broadband hiss.
-        let jet_scale = (0.34 * breathiness + 1.18 * bifurcate) * rattle_mod;
+        // Reynolds-gated intra-glottal turbulent flow (strictly entering Tract<6>!).
+        let jet_scale = 0.36 * breathiness + 1.32 * bifurcate;
         let q_turb = q_mucosal.abs() * jet_scale * turb;
 
         q_mucosal + q_turb
@@ -230,12 +200,13 @@ struct Gesture {
     pitch_mul: f64,
     effort: f64,
     grit_mul: f64,
-    rattle_amt: f64,
+    sub2_amt: f64,
     sub3_mix: f64,
     breathiness: f64,
     pose: [f64; 6],
     sac_aperture: f64,
     jaw: f64,
+    wall_rad_mix: f64, // 0 = open-mouth lip radiation, 1 = closed-mouth fleshy tissue radiation
 }
 
 #[inline]
@@ -275,9 +246,13 @@ pub struct Primate {
     drive: f64,
     grit: f64,
     slit_length: f64,
+    turb_corner_tau: f64,
     tick: usize,
     pitch: f64,
     env_smooth: f64,
+    // 2-pole mass-controlled tissue wall radiation states for closed-mouth growling.
+    wall_lp1: f64,
+    wall_lp2: f64,
 }
 
 impl Primate {
@@ -291,12 +266,16 @@ impl Primate {
 
         let hz = rate as f64;
         let slit_length = 0.025 * (tract_len / 0.175);
-        // Realistic fleshy wet mucosal wall absorption keeps >1.8 kHz cleanly <2%.
         let wall_fraction = match variant {
-            5 => 0.34, // Outdoor primate screech (raw, zero digital harshness)
-            6 => 0.62, // Closed-mouth deep silverback purr-growl (FMR9fXSI4sM 0:39s)
+            5 => 0.32, // Raw outdoor primate screech
+            6 => 0.58, // Closed-mouth deep silverback purr-growl
             4 => 0.46, // Massive obsidian caldera titan
             _ => 0.42, // Warm wet gorilla vocal tract
+        };
+        let turb_corner_tau = match variant {
+            5 => 0.00017, // Higher Strouhal glottal turbulence (~930 Hz) for hoarse shriek
+            6 => 0.00052, // Soft low-frequency breathy chest rumble (~300 Hz) for dark growl
+            _ => 0.00024, // Natural ~660 Hz gorilla roar turbulence
         };
         let sac = SideBranch::sac(hz, 1, sac_vol);
         let duct = Tract::with_lengths(
@@ -319,25 +298,26 @@ impl Primate {
             drive,
             grit,
             slit_length,
+            turb_corner_tau,
             tick: 0,
             pitch: base_pitch,
             env_smooth: 0.0,
+            wall_lp1: 0.0,
+            wall_lp2: 0.0,
         }
     }
 
     fn gesture(&self, p: f64) -> Gesture {
         match self.variant {
             // v1: Faithful VLUheDzteo0 — clean discrete soft pant-hoots (zero hum drone!)
-            // escalating into a fierce, wet, rattling guttural ape roar climax!
-            // v2: Deep Giant Silverback — same phrasing, scaled down to a massive 240 kg male.
+            // escalating into a fierce, wet, guttural ape roar climax!
+            // v2: Deep Giant Silverback — same phrasing, scaled to a massive 240 kg male.
             0 | 1 => {
-                // Clean discrete breathy pant-hoots with true silent lung-refill gaps
                 let h1 = 0.24 * pulse(p, 0.05, 0.085, 0.13);
                 let h2 = 0.30 * pulse(p, 0.16, 0.195, 0.24);
                 let h3 = 0.38 * pulse(p, 0.27, 0.305, 0.35);
                 let h4 = 0.48 * pulse(p, 0.37, 0.405, 0.45);
                 let h5 = 0.64 * pulse(p, 0.46, 0.500, 0.55);
-                // Massive explosive climax roar (~0.95s) with organic swelling sub-peaks
                 let c_main = 1.00 * pulse(p, 0.55, 0.67, 0.89);
                 let c_swell = 0.18 * pulse(p, 0.62, 0.73, 0.84);
                 let lung_gate = (h1 + h2 + h3 + h4 + h5 + c_main + c_swell).min(1.0);
@@ -346,33 +326,28 @@ impl Primate {
                 let climax = smooth((p - 0.54) * 12.0) * smooth((0.91 - p) * 9.0);
                 let tail_drop = smooth((p - 0.73) * 7.0);
 
-                // Pitch gently scoops up on each soft hoot, kicks up briefly at roar burst,
-                // then drops naturally into deep guttural roar climax.
                 let hoot_scoop = 0.06 * (h1 + h2 + h3 + h4) * 2.2;
                 let burst_kick = 0.07 * pulse(p, 0.53, 0.58, 0.64);
-                let pitch_mul = 1.03 + hoot_scoop + burst_kick - 0.06 * trans - 0.11 * climax - 0.29 * tail_drop;
+                let pitch_mul =
+                    1.03 + hoot_scoop + burst_kick - 0.06 * trans - 0.11 * climax - 0.29 * tail_drop;
                 let effort = (0.14 + 0.38 * trans + 0.86 * climax).clamp(0.0, 1.0);
                 let grit_mul = 0.12 + 0.62 * trans + 1.00 * climax;
-                let rattle_amt = 0.06 + 0.34 * trans + 0.48 * climax;
-                let sub3_mix = 0.24 * climax;
-                let breathiness = 0.62 * (1.0 - 0.35 * climax) + 0.35 * trans;
                 let pose = mix3_pose(POSE_HOOT, POSE_BARK, POSE_ROAR, 0.55 * trans, climax);
-                let sac_aperture = (1.00 - 0.08 * climax).clamp(0.85, 1.0);
                 Gesture {
                     lung_gate,
                     pitch_mul,
                     effort,
                     grit_mul,
-                    rattle_amt,
-                    sub3_mix,
-                    breathiness,
+                    sub2_amt: 0.48,
+                    sub3_mix: 0.24 * climax,
+                    breathiness: 0.62 * (1.0 - 0.35 * climax) + 0.35 * trans,
                     pose,
-                    sac_aperture,
+                    sac_aperture: (1.00 - 0.08 * climax).clamp(0.85, 1.0),
                     jaw: 0.15 + 0.30 * trans + 0.78 * climax,
+                    wall_rad_mix: 0.22 * (1.0 - climax),
                 }
             }
-            // v3: Aggressive Gritty Bark-Roar — short snarling huffs snapping straight
-            // into a ferocious, ragged, high-drive silverback threat bark-roar.
+            // v3: Aggressive Gritty Bark-Roar
             2 => {
                 let b1 = 0.48 * pulse(p, 0.05, 0.09, 0.16);
                 let b2 = 0.72 * pulse(p, 0.19, 0.24, 0.31);
@@ -386,26 +361,22 @@ impl Primate {
                     - 0.22 * smooth((p - 0.52) * 5.5)
                     - 0.14 * smooth((p - 0.76) * 8.0);
                 let effort = (0.35 + 0.65 * roar).clamp(0.0, 1.0);
-                let grit_mul = 0.55 + 0.55 * roar;
-                let rattle_amt = 0.24 + 0.32 * roar;
-                let sub3_mix = 0.36 * roar;
-                let breathiness = 0.35 + 0.25 * roar;
                 let pose = mix3_pose(POSE_HOOT, POSE_BARK, POSE_ROAR, 0.55 * (1.0 - roar), roar);
                 Gesture {
                     lung_gate,
                     pitch_mul,
                     effort,
-                    grit_mul,
-                    rattle_amt,
-                    sub3_mix,
-                    breathiness,
+                    grit_mul: 0.55 + 0.55 * roar,
+                    sub2_amt: 0.52,
+                    sub3_mix: 0.32 * roar,
+                    breathiness: 0.35 + 0.25 * roar,
                     pose,
                     sac_aperture: 0.92,
                     jaw: 0.35 + 0.60 * roar,
+                    wall_rad_mix: 0.10,
                 }
             }
-            // v4: Rhythmic Accelerating Pant-Hoots -> Roar — classic wild mountain gorilla
-            // hollow accelerating "hoo-hoo-hoo-hup-RROOOAAH!"
+            // v4: Rhythmic Accelerating Pant-Hoots -> Open Roar
             3 => {
                 let h1 = 0.26 * pulse(p, 0.03, 0.07, 0.12);
                 let h2 = 0.32 * pulse(p, 0.14, 0.18, 0.23);
@@ -418,31 +389,30 @@ impl Primate {
 
                 let open = smooth((p - 0.53) * 12.0);
                 let build = smooth((p - 0.25) * 4.5);
-                let pitch_mul = 0.92
-                    + 0.14 * build
-                    - 0.06 * open
-                    - 0.28 * smooth((p - 0.73) * 6.5);
+                let pitch_mul = 0.92 + 0.14 * build - 0.06 * open - 0.28 * smooth((p - 0.73) * 6.5);
                 let effort = (0.14 + 0.26 * build + 0.65 * open).clamp(0.0, 1.0);
-                let grit_mul = 0.10 + 0.28 * build + 0.72 * open;
-                let rattle_amt = 0.05 + 0.44 * open;
-                let sub3_mix = 0.22 * open;
-                let breathiness = 0.45 * (1.0 - 0.35 * open);
-                let pose = mix3_pose(POSE_HOOT, POSE_BARK, POSE_ROAR, 0.35 * build * (1.0 - open), open);
+                let pose = mix3_pose(
+                    POSE_HOOT,
+                    POSE_BARK,
+                    POSE_ROAR,
+                    0.35 * build * (1.0 - open),
+                    open,
+                );
                 Gesture {
                     lung_gate,
                     pitch_mul,
                     effort,
-                    grit_mul,
-                    rattle_amt,
-                    sub3_mix,
-                    breathiness,
+                    grit_mul: 0.10 + 0.28 * build + 0.72 * open,
+                    sub2_amt: 0.46,
+                    sub3_mix: 0.20 * open,
+                    breathiness: 0.45 * (1.0 - 0.35 * open),
                     pose,
                     sac_aperture: 1.0 - 0.12 * open,
                     jaw: 0.14 + 0.80 * open,
+                    wall_rad_mix: 0.25 * (1.0 - open),
                 }
             }
-            // v5: Obsidian Caldera Titan — slow, gargantuan deep-chest primate bellow
-            // with heavy rattling sub-200 Hz throat core for the volcanic obsidian hero.
+            // v5: Obsidian Caldera Titan
             4 => {
                 let h1 = 0.36 * pulse(p, 0.04, 0.12, 0.22);
                 let h2 = 0.60 * pulse(p, 0.24, 0.32, 0.42);
@@ -450,97 +420,99 @@ impl Primate {
                 let lung_gate = (h1 + h2 + climax).min(1.0);
 
                 let open = smooth((p - 0.40) * 8.0);
-                let pitch_mul = 1.06
-                    - 0.10 * smooth((p - 0.34) * 5.0)
-                    - 0.27 * smooth((p - 0.66) * 5.0);
+                let pitch_mul =
+                    1.06 - 0.10 * smooth((p - 0.34) * 5.0) - 0.27 * smooth((p - 0.66) * 5.0);
                 let effort = (0.28 + 0.72 * open).clamp(0.0, 1.0);
-                let grit_mul = 0.32 + 0.75 * open;
-                let rattle_amt = 0.18 + 0.36 * open;
-                let sub3_mix = 0.20 * open;
-                let breathiness = 0.38;
                 let pose = mix3_pose(POSE_HOOT, POSE_BARK, POSE_ROAR, 0.40 * (1.0 - open), open);
                 Gesture {
                     lung_gate,
                     pitch_mul,
                     effort,
-                    grit_mul,
-                    rattle_amt,
-                    sub3_mix,
-                    breathiness,
+                    grit_mul: 0.32 + 0.75 * open,
+                    sub2_amt: 0.45,
+                    sub3_mix: 0.18 * open,
+                    breathiness: 0.38,
                     pose,
                     sac_aperture: 0.98,
                     jaw: 0.24 + 0.72 * open,
+                    wall_rad_mix: 0.28 * (1.0 - 0.7 * open),
                 }
             }
-            // v6: Screech-Roar targeting LEYTXYRxYZc — two raw, chaotic high-effort
-            // outdoor primate screams (HNR ~ -1 dB, piercing 460 Hz onset tearing into
-            // ferocious chaotic 370 Hz / period-3 155 Hz roar-screech!).
+            // v6: Explosive Staccato Primate Screech-Bark targeting LEYTXYRxYZc (31.5-33.7s) —
+            // ZERO engine LFO, ZERO slow throttle rev! Sharp 20ms attack into piercing 470 Hz
+            // yelp ("EEEH!"), brief breath catch, then hoarse exploding bark-shriek ("AAARGH!!")!
             5 => {
-                let s1 = 0.92 * pulse(p, 0.05, 0.12, 0.43);
-                let s2 = 1.00 * pulse(p, 0.49, 0.62, 0.91);
-                let lung_gate = (s1 + s2).min(1.0);
+                // Burst 1: short piercing yelp-shriek (0.24s) with crisp attack & cutoff
+                let yelp = 0.90 * pulse(p, 0.08, 0.11, 0.24);
+                // Burst 2: explosive hoarse primate shriek-bark (0.52s) — fast 25ms slam!
+                let bark = 1.00 * pulse(p, 0.29, 0.33, 0.61);
+                // Burst 3: quick strained follow-up bark (0.24s)
+                let tail_bark = 0.56 * pulse(p, 0.68, 0.72, 0.84);
+                let lung_gate = (yelp + bark + tail_bark).min(1.0);
 
-                let b1_rip = smooth((p - 0.11) * 18.0) * smooth((0.43 - p) * 12.0);
-                let b2_shriek = smooth((p - 0.49) * 20.0) * smooth((0.58 - p) * 16.0);
-                let b2_rip = smooth((p - 0.56) * 16.0) * smooth((0.91 - p) * 10.0);
+                let in_yelp = smooth((p - 0.07) * 35.0) * smooth((0.25 - p) * 28.0);
+                let in_bark = smooth((p - 0.28) * 32.0) * smooth((0.63 - p) * 22.0);
+                let bark_crack = smooth((p - 0.33) * 24.0) * smooth((0.62 - p) * 20.0);
+                let in_tail = smooth((p - 0.67) * 30.0) * smooth((0.86 - p) * 22.0);
 
-                let pitch_mul = if p < 0.46 {
-                    1.05 - 0.16 * smooth((p - 0.09) * 14.0) + 0.13 * smooth((p - 0.27) * 11.0)
-                        - 0.28 * smooth((p - 0.35) * 12.0)
+                // Pitch jumps sharply to 470 Hz on yelp, slams down into strained 390 -> 445 -> 320 Hz
+                // hoarse roar-shriek on main bark (zero smooth motorcycle sweep!).
+                let pitch_mul = if p < 0.27 {
+                    1.13 - 0.14 * smooth((p - 0.16) * 22.0)
+                } else if p < 0.65 {
+                    0.96 + 0.10 * pulse(p, 0.36, 0.44, 0.54) - 0.22 * smooth((p - 0.49) * 14.0)
                 } else {
-                    1.14 - 0.22 * smooth((p - 0.55) * 16.0) + 0.14 * smooth((p - 0.70) * 10.0)
-                        - 0.30 * smooth((p - 0.81) * 10.0)
+                    1.08 - 0.24 * smooth((p - 0.73) * 16.0)
                 };
-                let effort = (0.76 + 0.24 * (b1_rip + b2_rip).min(1.0)).clamp(0.0, 1.0);
-                // Brief piercing tonal attack on burst 2 (like LEYTXYRxYZc 31.8s), then FULL chaotic rip!
-                let grit_mul = (0.68 + 0.42 * b1_rip + 0.50 * b2_rip - 0.48 * b2_shriek).clamp(0.20, 1.0);
-                let rattle_amt = 0.18 + 0.28 * (b1_rip + b2_rip).min(1.0);
-                let sub3_mix = (0.55 * b1_rip + 0.85 * b2_rip).clamp(0.0, 0.92);
-                let breathiness = 0.52 + 0.30 * (b1_rip + b2_rip).min(1.0);
-                let pose = mix_pose(POSE_SCREECH, POSE_ROAR, 0.32 * b2_rip);
+                // Piercing tonal onset on yelp (low grit) -> FULL hoarse turbulent voice-crack on bark!
+                let grit_mul =
+                    (0.18 * in_yelp + 0.95 * bark_crack + 0.65 * in_tail + 0.45 * in_bark)
+                        .clamp(0.15, 1.0);
+                let pose = mix_pose(POSE_SCREECH, POSE_ROAR, 0.42 * in_bark);
                 Gesture {
                     lung_gate,
                     pitch_mul,
-                    effort,
+                    effort: (0.78 + 0.22 * in_bark).clamp(0.0, 1.0),
                     grit_mul,
-                    rattle_amt,
-                    sub3_mix,
-                    breathiness,
+                    // Light subharmonic break (avoid heavy periodic engine buzz!) — hoarse
+                    // scream character comes primarily from chaotic jitter + in-tract turbulence.
+                    sub2_amt: 0.24 * bark_crack,
+                    sub3_mix: 0.45 * bark_crack,
+                    breathiness: 0.30 * in_yelp + 0.92 * in_bark + 0.65 * in_tail,
                     pose,
-                    sac_aperture: 0.62 + 0.22 * b2_rip,
-                    jaw: 0.74 + 0.22 * b2_rip,
+                    sac_aperture: 0.55 + 0.20 * in_bark,
+                    jaw: 0.80,
+                    wall_rad_mix: 0.0,
                 }
             }
-            // v7: Low Silverback Chest Growl / Rumble targeting FMR9fXSI4sM (0:39s) —
-            // deep relaxed 140-165 Hz closed-mouth vocal rumble with 70 Hz (f0/2) chest purr!
+            // v7: Deep Velvety Closed-Mouth Silverback Chest Growl targeting FMR9fXSI4sM (0:39s) —
+            // ZERO 30 Hz engine LFO, ZERO bright muffler harmonics! Steady organic 148-158 Hz
+            // closed-mouth throat purr radiating predominantly through fleshy neck/chest walls!
             _ => {
-                // Soft initial breath/huff, then long warm swelling 1.45s low growl + soft tail
-                let intro = 0.38 * pulse(p, 0.06, 0.13, 0.21);
-                let main_growl = 1.00 * pulse(p, 0.24, 0.54, 0.88);
-                let swell2 = 0.14 * pulse(p, 0.42, 0.58, 0.76);
-                let lung_gate = (intro + main_growl + swell2).min(1.0);
+                // Soft breathy onset into steady, warm, living chest growl (NO throttle rev!)
+                let main = 1.00 * pulse(p, 0.12, 0.24, 0.86);
+                let gentle_breath = 0.08 * pulse(p, 0.34, 0.48, 0.64);
+                let lung_gate = (main + gentle_breath).min(1.0);
 
-                // Mirrors FMR9fXSI4sM 39.4-40.7s: gentle arch 141 -> 165 -> 136 Hz
-                let arch = pulse(p, 0.24, 0.55, 0.86);
-                let pitch_mul = 0.93 + 0.18 * arch - 0.08 * smooth((p - 0.74) * 7.0);
-                let effort = (0.18 + 0.34 * arch).clamp(0.0, 1.0);
-                // Warm period-2 (70 Hz) chest purr + gentle mucosal rumble, zero harsh screaming
-                let grit_mul = 0.48 + 0.42 * arch;
-                let rattle_amt = 0.22 + 0.24 * arch;
-                let sub3_mix = 0.05;
-                let breathiness = 0.32 + 0.16 * (1.0 - arch);
-                let pose = mix_pose(POSE_GROWL, POSE_HOOT, 0.22 * arch);
+                // Subtle organic pitch drift (~144 -> 158 -> 141 Hz — living animal, not an engine rev)
+                let plateau = smooth((p - 0.16) * 9.0) * smooth((0.84 - p) * 8.0);
+                let pitch_mul = 0.96 + 0.09 * pulse(p, 0.26, 0.48, 0.72)
+                    - 0.07 * smooth((p - 0.68) * 6.5);
                 Gesture {
                     lung_gate,
                     pitch_mul,
-                    effort,
-                    grit_mul,
-                    rattle_amt,
-                    sub3_mix,
-                    breathiness,
-                    pose,
+                    effort: 0.22 * plateau,
+                    grit_mul: 0.45 * plateau,
+                    // Gentle warm 75 Hz (f0/2) chest purr without mechanical rattle
+                    sub2_amt: 0.32,
+                    sub3_mix: 0.0,
+                    breathiness: 0.48,
+                    pose: POSE_GROWL,
                     sac_aperture: 1.0,
-                    jaw: 0.08 + 0.12 * arch,
+                    jaw: 0.06,
+                    // Closed-mouth transcutaneous flesh/chest radiation (~230 Hz 2-pole rolloff)
+                    // naturally eliminates all bright car-exhaust harmonics above 400 Hz!
+                    wall_rad_mix: 0.88,
                 }
             }
         }
@@ -549,7 +521,7 @@ impl Primate {
     pub fn step(&mut self, progress: f64) -> (f64, AudioSignal, f64) {
         let g = self.gesture(progress);
         self.tick += 1;
-        let tremor_hz = if self.variant == 5 { 9.6 } else { 7.2 };
+        let tremor_hz = if self.variant == 5 { 8.4 } else { 6.2 };
         self.vibrato += TAU * tremor_hz * self.dt;
         if self.vibrato >= TAU {
             self.vibrato -= TAU;
@@ -558,15 +530,21 @@ impl Primate {
             self.tract.pose(g.pose, g.jaw, g.sac_aperture);
             self.pitch = (self.base_pitch * g.pitch_mul).clamp(65.0, 620.0);
         }
-        let pitch = self.pitch * (1.0 + 0.015 * self.vibrato.sin() * g.lung_gate);
+        let pitch = self.pitch * (1.0 + 0.012 * self.vibrato.sin() * g.lung_gate);
         self.phase += TAU * pitch * self.dt;
         if self.phase >= TAU {
             self.phase -= TAU;
         }
 
-        // Responsive abdominal/diaphragmatic pressure reservoir (drains rapidly
-        // between syllables so lung pressure cleanly crosses below PTP).
-        let drain = if g.lung_gate < 0.08 { 9.5e-5 } else { 2.6e-5 };
+        // Responsive abdominal/diaphragmatic pressure reservoir; rapid open-airway drain
+        // between syllables ensures crisp PTP shutoff and staccato primate attacks.
+        let drain = if g.lung_gate < 0.08 {
+            1.2e-4
+        } else if self.variant == 5 {
+            4.5e-5
+        } else {
+            2.6e-5
+        };
         self.lungs
             .step(self.dt, AMBIENT + self.drive * g.lung_gate, drain, 0.0);
         let (load, tier2) = self.tract.load();
@@ -578,15 +556,23 @@ impl Primate {
             lung_gauge,
             load,
             (self.grit * g.grit_mul).clamp(0.0, 1.0),
-            g.rattle_amt,
+            g.sub2_amt,
             g.sub3_mix,
             self.slit_length,
             g.effort,
             g.breathiness,
+            self.turb_corner_tau,
         );
         let pressure = self.lungs.pressure - self.dt * q / self.lungs.compliance();
         self.lungs.commit_flow(self.dt, pressure, q);
-        let y = self.tract.advance(tier2, q);
+        let y_lip = self.tract.advance(tier2, q);
+
+        // Physical transcutaneous neck/chest-wall radiation for closed-mouth vocalizations
+        // (mass-controlled tissue ~235 Hz 2-pole LP): keeps closed-mouth growls warm & dark!
+        let a_wall = self.dt / (self.dt + 0.00068);
+        self.wall_lp1 += a_wall * (y_lip - self.wall_lp1);
+        self.wall_lp2 += a_wall * (self.wall_lp1 - self.wall_lp2);
+        let y = (1.0 - g.wall_rad_mix) * y_lip + g.wall_rad_mix * (2.6 * self.wall_lp2);
 
         self.env_smooth += 0.0006 * (y.abs() - self.env_smooth);
         let sig = AudioSignal::new(
