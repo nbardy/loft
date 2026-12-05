@@ -34,3 +34,20 @@ Inspected `/Users/nicholasbardy/git/loft/out/references/gorilla_study/REFERENCE_
 
 ### Observed Result
 Pending kinematics prototype & visual comparison against `real_gorilla_slowmo_12f.webp`.
+
+
+### Attempt 1 — Grounded v3 Implementation & 120 Hz Pre-Render Audit (Verified Before GPU)
+- **What changed:**
+  - `scenes/monolith_golem/motion_pose.wgsl`: Replaced Wave 1.6 symmetric 3-vault gallop with a real primate diagonal-sequence straight-arm gorilla knuckle-stride (`RH -> RF -> LH -> LF`, cycle `T = 0.96 s`, swing `0.34 s`, duty factor `0.646`, `2.5` full stride cycles covering `3.92 m` in `2.40 s`). Mid-stance centered footfalls (`RF`/`LF` homes `±1.26, +0.04`, `RH`/`LH` homes `±0.78, -0.54`) + `soft_arm = 0.03` during walk (`95.8%` exact pass-through) + relaxed swinging wrist palmar flexion (`+0.44 * swing_env * (1 - 0.35*u)`).
+  - Enforced **strict zero-leak lava gating**: `rumble_sig = 0.0000` and `roar_pk_sig = 0.0000` strictly across walk (`0.00–2.65 s`) AND challenge (`6.55–8.00 s`), activating exclusively during pre-roar look-up (`2.65–3.95 s`, molten orange widening seams) -> jaw-drop roar (`3.95–5.35 s`, incandescent crimson-red surge) -> rapid cool-down across chest beats (`5.35–6.45 s`).
+  - `scenes/monolith_golem/motion_clay.wgsl`: Added explicit `if rumble > 0.001` hard zero-leak guard on `seam_emit`, pulled roar hero close-up `e3` back to `z = 4.88 -> 4.68`, `at.y = 2.04`, `fov = 36 deg` (+20% full skull crown headroom), and aligned `camera_mode = 0, 1, 2` onto the character-Right (`-walk_rgt3`) side so the Golem strides **LEFT-TO-RIGHT** matching `real_gorilla_slowmo_12f.webp`.
+  - `scenes/monolith_golem/render_grounded_v3.py`: Consolidated audit + H.264 (`libx264 -pix_fmt yuv420p -crf 18 -movflags +faststart`) + stacked reference comparison renderer.
+- **120 Hz -> 24 fps Quantitative Pre-Render Verification:**
+  - `./target/lab/loft check scenes/monolith_golem/motion_preview.loft`: PASS (`modules 4 passes [pose_golem, clay_golem]`).
+  - Travel distance: **`3.904 m`** in `2.40 s` (`1.626 m/s`).
+  - Minimum simultaneously planted limbs: **`2`** (ALWAYS 2–3 limbs on floor; zero hopping!).
+  - Planted knuckle/foot drift across all 4 limbs: **`0.0000 mm`** (`RF=0.0, LF=0.0, RH=0.0, LH=0.0`).
+  - Inverted-pendulum `bob_y` excursion: `6.28 cm`; max lateral roll: `3.54 deg`.
+  - Joint hinge velocities: `elbow_l 33.0..121.3 deg (max 424.8 deg/s)`, `elbow_r 33.0..126.4 deg (max 372.0 deg/s)`, `knee_l 58.4..125.5 deg (max 491.8 deg/s)`, `knee_r 57.8..126.1 deg (max 569.3 deg/s)` — **0 IK snaps**.
+  - Strict zero-leak lava gating: **`walk_max = 0.0000`**, **`challenge_max = 0.0000`**, **`lookup@3.62s = 0.9512`**, **`roar@4.32s = 1.0000`**.
+- **Next:** Render all Grounded v3 deliverables through `agent-build --gpu-burst --gpu-util 50` and visually inspect every `.webp` and decoded H.264 filmstrip!
