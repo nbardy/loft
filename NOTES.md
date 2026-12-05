@@ -55,3 +55,7 @@ Use five unequal, finite-width ridges hanging from offset supports, with asymmet
 The final server returned a stale end tick on the third shot and rejected it. The completed film and rake frames passed their audit and are preserved. Reuse the existing Obsidian study's bounded identical-request retry for this specific error. Each newly accepted shot still requires valid native timing and a successful HDR audit. Changing sample count or accepting a partial timing record would make the result harder to reproduce.
 
 The retry recovered the silk solo still at its original 96 SPP. The subsequent transition from 640×440 to 420×280 repeatedly returned all-zero required timestamps. Group the pending shots by resolution and start each warm server with that exact target size. The batch can retain previously validated frames and does not need to change sample counts for this test.
+
+### $(date '+%Y-%m-%d %H:%M %Z') · Finish the solo row at a common sample count
+
+Fixed-size sessions recovered the full scale ladder, both 3D studio rigs, all channels, and the five seam probes. The 91 accepted captures so far have zero non-finite pixels over 12,632,320 audited pixels. The 640×440, 96-SPP linen solo repeated stale GPU timing on its separate audit even after a server restart. Use 580×400 at a uniform 64 SPP for all five solo shots, the same operating point as the accepted film frames. Preserve the already valid 96-SPP silk shot as an alternate.

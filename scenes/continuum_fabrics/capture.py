@@ -83,7 +83,7 @@ def shot_specs(index, preview):
         return
     yield "film", "580x400", dict(specimen=1, rig=0, samples=64)
     yield "rake", "520x360", dict(specimen=1, rig=1, samples=64)
-    yield "solo", "640x440", dict(specimen=2, rig=int(index==3), samples=96)
+    yield "solo", "580x400", dict(specimen=2, rig=int(index==3), samples=64)
     for width in (*WINDOWS, *STANDARD_WINDOWS):
         yield f"scale-{width}", "420x280", dict(specimen=0, window_mm=width, samples=64)
     for seed in (2, 3):
@@ -178,10 +178,12 @@ def capture(out, indices, preview):
         batches[key] = dict(frames=frames, render_source_sha256=sources, render_source_commit=commit)
         for section,size,overrides in shot_specs(index,preview):
             name = f"{key}-{section}"
-            if name in frames and (work/(name+".png")).exists() and (work/frames[name]["audit"]).exists():
-                continue
             live = dict(fabric=index,seed=1,specimen=1,rig=0,channel=0,samples=32,wear=.45,window_mm=480)
             live.update(overrides)
+            previous = frames.get(name)
+            if (previous and previous["size"] == size and previous["live"] == dict(live, audit_hdr=0)
+                    and (work/(name+".png")).exists() and (work/previous["audit"]).exists()):
+                continue
             pending.setdefault(size, []).append((key,name,live))
 
     # Keep one warm server at each target size. Reallocating the render targets
