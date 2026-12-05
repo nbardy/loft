@@ -1,0 +1,341 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# dependencies = ["pillow"]
+# ///
+"""Capture the authored Loft study. The reference photographs are used only in composition."""
+import argparse
+from contextlib import contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import time
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+LOFT = ROOT / "target/lab/loft"
+TOOLS = ROOT / "target/lab/loft-tools"
+SCENE = HERE / "main.loft"
+FABRICS = (
+    ("silk", "Silk satin", "Long filament floats"),
+    ("linen", "Slubbed linen", "Irregular flax bundles"),
+    ("denim", "Indigo denim", "3/1 diagonal twill"),
+    ("velvet", "Plush velvet", "Cut pile and grazing sheen"),
+    ("wool", "Wool herringbone", "Reversed twill and plied yarn"),
+)
+WINDOWS = (6, 24, 96, 480, 1800)
+CROPS = ((.51,.47), (.46,.60), (.65,.46), (.47,.31), (.47,.55))
+PAPER, INK, SUB, RULE = "#eeebe4", "#202b2a", "#495655", "#bfc4b9"
+
+
+@contextmanager
+def server(work):
+    if not os.environ.get("LOFT_GPU_HOLDER"):
+        raise RuntimeError("Run render batches with agent-build")
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+
+    def post(route, payload):
+        url = f"http://127.0.0.1:{port}/{route}"
+        request = Request(url, json.dumps(payload).encode(), {"Content-Type": "application/json"})
+        try:
+            with urlopen(request, timeout=420) as response:
+                reply = json.load(response)
+        except HTTPError as exc:
+            raise RuntimeError(exc.read().decode()) from exc
+        if reply.get("error") or reply.get("status") == "fail":
+            raise RuntimeError(reply)
+        return reply
+
+    with subprocess.Popen([TOOLS, "serve", SCENE, "--size", "360x240", "--port", str(port),
+                           "--out-dir", work, "--idle-timeout", "160"],
+                          cwd=ROOT, stdout=subprocess.PIPE, text=True) as proc:
+        try:
+            ready = proc.stdout.readline()
+            if not ready or not json.loads(ready).get("ready"):
+                raise RuntimeError(f"Loft server failed to start: {ready}")
+            yield post
+        finally:
+            if proc.poll() is None:
+                try:
+                    post("quit", {})
+                    proc.wait(timeout=20)
+                finally:
+                    if proc.poll() is None:
+                        proc.terminate()
+
+
+def shot_specs(index, preview):
+    if preview:
+        yield "film", "420x300", dict(specimen=1, rig=0, samples=12)
+        yield "rake", "420x300", dict(specimen=1, rig=1, samples=12)
+        yield "scale-6", "360x240", dict(specimen=0, window_mm=6, samples=12)
+        yield "scale-24", "360x240", dict(specimen=0, window_mm=24, samples=12)
+        return
+    yield "film", "900x630", dict(specimen=1, rig=0, samples=64)
+    yield "rake", "720x504", dict(specimen=1, rig=1, samples=64)
+    yield "solo", "640x480", dict(specimen=2, rig=int(index==3), samples=72)
+    for width in WINDOWS:
+        yield f"scale-{width}", "360x240", dict(specimen=0, window_mm=width, samples=32)
+    for seed in (2, 3):
+        yield f"seed-{seed}", "360x240", dict(specimen=0, window_mm=480, seed=seed, samples=32)
+    for channel in (1,2,3):
+        yield f"aov-{channel}", "384x268", dict(specimen=1, channel=channel)
+    yield "seam", "96x64", dict(channel=4)
+
+
+def shot(post, work, name, size, live):
+    def render(out, controls):
+        reply = post("render", dict(out=out, size=size, t=1.25, live=controls))
+        metrics = reply["metrics"]
+        if any("live param" in warning for warning in metrics.get("warnings", [])):
+            raise RuntimeError(metrics["warnings"])
+        return metrics
+
+    started = time.monotonic()
+    image = name + ".png"
+    # Serve retains live values at a fixed resolution across render requests.
+    m = render(image, dict(live, audit_hdr=0))
+    render("audit.png", dict(live, audit_hdr=1))
+    width, height = map(int,size.split("x"))
+    with Image.open(work/"audit.png") as check:
+        if check.size != (width,height):
+            raise ValueError(f"Bad audit dimensions on {name}")
+        rgb = check.convert("RGB")
+        colors = rgb.getcolors(8)
+        if colors is None or any(set(color)-{0,255} for _,color in colors):
+            raise ValueError(f"Bad HDR audit mask on {name}")
+        bad, once, twice = (sum(count for count,c in colors if c[i]==255) for i in range(3))
+    if bad:
+        raise ValueError(f"{name} contains {bad} nonfinite HDR pixels")
+    result = dict(size=size, live=live, gpu_ms=m["gpu_ms"], pass_ms=m["pass_ms"],
+                  wall_s=time.monotonic()-started, nonfinite_hdr_pixels=bad,
+                  pixels_with_one_or_more_continuations=once, pixels_with_two_continuations=twice)
+    if live["channel"]==4:
+        with Image.open(work/image) as im:
+            peaks = [high for _,high in im.convert("RGB").getextrema()]
+        if max(peaks)==255:
+            raise ValueError(f"{name} exceeded a seam threshold: {peaks}")
+        # Quantized SDR readback is used only for the normalized seam diagnostic.
+        result["seam_upper_bounds"] = dict(
+            linear_rgb_norm=(peaks[0]+.5)/255000,
+            one_minus_normal_dot=(peaks[1]+.5)/25500000,
+            roughness_abs=(peaks[2]+.5)/255000,
+        )
+    return result
+
+
+def capture(out, indices, preview):
+    work = out/("before" if preview else "frames")
+    work.mkdir(parents=True, exist_ok=True)
+    allocation = dict(gpu_percent=int(os.environ["AGENT_BUILD_GPU_PCT"]),
+                      gate_status=subprocess.check_output(["agent-build","--status"], text=True))
+    with server(work) as post:
+        for index in indices:
+            key = FABRICS[index][0]
+            metadata = work/(key+".json")
+            frames = json.loads(metadata.read_text())["frames"] if metadata.exists() else {}
+            for section,size,overrides in shot_specs(index,preview):
+                live = dict(fabric=index,seed=1,specimen=1,rig=0,channel=0,samples=32,wear=.45)
+                live.update(overrides)
+                name = f"{key}-{section}"
+                if name in frames and (work/(name+".png")).exists():
+                    continue
+                print(name, flush=True)
+                frames[name] = shot(post,work,name,size,live)
+                metadata.write_text(json.dumps(dict(frames=frames,**allocation),indent=2)+"\n")
+
+
+def verify(out):
+    work = out/"verification"
+    work.mkdir(parents=True,exist_ok=True)
+    profile_path = work/"profile.json"
+    subprocess.run([LOFT,"profile",SCENE,"--size","80x60","--warmup","0","--frames","3","--json",
+                    profile_path],cwd=ROOT,check=True)
+    profile = json.loads(profile_path.read_text())
+    count = profile["passes"].index("continuum_publish")+1
+    result = dict(adapter=profile["adapter"],contended=profile["contended"],
+                  allocation_percent=int(os.environ["AGENT_BUILD_GPU_PCT"]),
+                  frame_count=3, resolution="80x60",
+                  bake_ms=[sum(times[:count]) for times in profile["gpu_pass_ms"]],
+                  frame_p95_ms=sorted(profile["gpu_frame_ms"])[-1])
+    with server(work) as post:
+        states = []
+        for index,(seed,wear,recipe,expected) in enumerate((
+            (1,.20,0,(1,1,1)), (1,.80,0,(1,1,1)),
+            (2,.80,0,(2,2,1)), (2,.80,1,(3,2,1)),
+        )):
+            name = f"state-{index}.png"
+            post("render",dict(out=name,size="64x32",t=1.25,
+                 live=dict(fabric=recipe,seed=seed,wear=wear,channel=5,audit_hdr=0)))
+            with Image.open(work/name) as image:
+                actual = image.convert("RGB").getpixel((32,16))
+            if actual!=expected:
+                raise ValueError(f"Expected generation/seed/ready {expected}, observed {actual}")
+            states.append(dict(seed=seed,wear=wear,fabric=recipe,generation_seed_ready=actual))
+
+        response = []
+        for wear in (.20,.80):
+            name = f"live-wear-{wear}.png"
+            post("render",dict(out=name,size="360x240",t=1.25,
+                 live=dict(fabric=0,seed=1,wear=wear,channel=3,specimen=0,window_mm=480,audit_hdr=0)))
+            with Image.open(work/name) as image:
+                response.append(hashlib.sha256(image.convert("RGB").tobytes()).hexdigest())
+        if response[0]==response[1]:
+            raise ValueError("Live wear failed to affect roughness")
+    result["live_edit"] = dict(states=states,roughness_sha256=response)
+    (work/"result.json").write_text(json.dumps(result,indent=2)+"\n")
+
+
+def frame(work, name):
+    with Image.open(work/(name+".png")) as im:
+        return im.convert("RGB")
+
+
+def font(size, serif=False):
+    path = Path("/System/Library/Fonts/Supplemental")/("Georgia.ttf" if serif else "Arial.ttf")
+    if path.exists():
+        return ImageFont.truetype(path,size)
+    return ImageFont.truetype("DejaVuSerif.ttf" if serif else "DejaVuSans.ttf",size)
+
+
+class Sheet:
+    def __init__(self, width, height, title, intro):
+        self.im = Image.new("RGB",(width,height),PAPER)
+        self.d = ImageDraw.Draw(self.im)
+        self.y = 156
+        self.d.text((42,30),title,font=font(63,True),fill=INK)
+        self.d.text((45,112),intro,font=font(24),fill=SUB)
+
+    def heading(self, title):
+        y = self.y
+        self.d.line((42,y,self.im.width-42,y),fill=RULE,width=2)
+        self.d.text((42,y+14),title,font=font(32,True),fill=INK)
+        self.y += 66
+
+    def row(self, images, labels, height, centers=None, contain=False, label_size=22):
+        gap = 14
+        w = (self.im.width-84-gap*(len(images)-1))//len(images)
+        for i,(image,label) in enumerate(zip(images,labels,strict=True)):
+            x = 42+i*(w+gap)
+            if contain:
+                cell = Image.new("RGB",(w,height),"#202527")
+                tile = ImageOps.contain(image,(w,height))
+                cell.paste(tile,((w-tile.width)//2,(height-tile.height)//2))
+            else:
+                cell = ImageOps.fit(image,(w,height),centering=centers[i] if centers else (.5,.5))
+            self.im.paste(cell,(x,self.y))
+            self.d.text((x,self.y+height+8),label,font=font(label_size),fill=SUB)
+        self.y += height+43
+
+    def save(self,path):
+        self.im.crop((0,0,self.im.width,self.y+8)).save(path,"WEBP",quality=95,method=6)
+
+
+def compose(out, preview, base):
+    work = out/("before" if preview else "frames")
+    def row(keys, view):
+        return [frame(work,f"{key}-{view}") for key in keys]
+
+    keys = [key for key,_,_ in FABRICS]
+    names = [name for _,name,_ in FABRICS]
+    if preview:
+        sheet = Sheet(2048,1800,"Continuum fabric proofs","First studio pass  /  12-sample diagnostic")
+        for view in ("film","rake","scale-6","scale-24"):
+            sheet.row(row(keys,view),[f"{n} · {view}" for n in names],248)
+        sheet.save(work/"proof.webp")
+        return
+    refs = json.loads((out/"refs/sources.json").read_text())
+    photos = []
+    for key in keys:
+        source = refs[key]
+        ref_path = out/"refs"/source["filename"]
+        if hashlib.sha256(ref_path.read_bytes()).hexdigest()!=source["sha256"]:
+            raise ValueError(f"Reference checksum mismatch: {ref_path}")
+        with Image.open(ref_path) as im:
+            photos.append(ImageOps.exif_transpose(im).convert("RGB"))
+
+    compare = Sheet(2160,3860,"Five fabrics, five photographs",
+                    "Loft Continuum  /  Procedural swatches paired with Unsplash reference crops")
+    for i,(key,name,cue) in enumerate(FABRICS):
+        compare.heading(name)
+        rig = "Grazing Rake" if key=="velvet" else "Film Studio"
+        compare.row([frame(work,f"{key}-solo"),photos[i],frame(work,f"{key}-scale-24")],
+                    [rig, "Unsplash  ·  "+refs[key]["photographer"].replace(" 📷",""), "24 mm  ·  "+cue],485,
+                    centers=[(.5,.5),CROPS[i],(.5,.5)])
+    compare.save(out/"fabrics_5way_vs_unsplash.webp")
+
+    master = Sheet(2180,9800,"Silk and the fabric continuum",
+                   "Physical windows in rest-space metres  /  Identical camera and lighting within each specimen row")
+    master.heading("Physical scale  ·  6 mm to 1,800 mm")
+    for key,name,_ in FABRICS:
+        master.row([frame(work,f"{key}-scale-{w}") for w in WINDOWS],
+                   [f"{name}  ·  {w:,} mm" for w in WINDOWS],237,contain=True)
+    master.heading("Loom and fold history  ·  480 mm")
+    for key,name,_ in FABRICS:
+        master.row([frame(work,f"{key}-{view}") for view in ("scale-480","seed-2","seed-3")],
+                   [f"{name}  ·  Seed {i}" for i in (1,2,3)],248)
+    master.heading("Anchored zoom  ·  Fixed centre, seed and lamps")
+    for key,name,_ in FABRICS[:2]:
+        master.row([frame(work,f"{key}-scale-{w}") for w in reversed(WINDOWS)],
+                   [f"{name}  ·  {w:,} mm" for w in reversed(WINDOWS)],237,contain=True)
+    for view,heading in (("film","Film Studio"),("rake","Grazing Rake")):
+        master.heading(heading+"  ·  Draped swatch and shader ball")
+        master.row(row(keys,view),names,272,contain=True)
+    master.heading("PBR channels  ·  Film Studio")
+    for key,name,_ in FABRICS:
+        views = ("aov-1","aov-2","aov-3","film")
+        master.row([frame(work,f"{key}-{view}") for view in views],
+                   [f"{name}  ·  {x}" for x in ("Albedo","World normal","Roughness","Beauty")],247,contain=True)
+    master.save(out/"silk_and_fabrics_continuum_master.webp")
+
+    individual = out/"individual"
+    individual.mkdir(exist_ok=True)
+    for key in keys:
+        frame(work,f"{key}-film").save(individual/f"{key}.webp","WEBP",quality=95,method=6)
+    batches = {k:json.loads((work/(k+".json")).read_text()) for k in keys}
+    all_frames = [frame_data for batch in batches.values() for frame_data in batch["frames"].values()]
+    changes = subprocess.check_output(["git","diff","--numstat",base,"--","crates/"],cwd=ROOT,text=True)
+    if changes:
+        raise ValueError(f"Rust core changed:\n{changes}")
+    outputs = sorted(out.glob("*.webp"))+sorted(individual.glob("*.webp"))
+    metrics = dict(
+        nonfinite_hdr_pixels=sum(f["nonfinite_hdr_pixels"] for f in all_frames),
+        audited_hdr_pixels=sum(int(f["size"].split("x")[0])*int(f["size"].split("x")[1]) for f in all_frames),
+        lossless_frames=len(all_frames),
+        source_commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
+        verification=json.loads((out/"verification/result.json").read_text()),
+        crates_changed_loc=0,
+        baseline_commit=subprocess.check_output(["git","rev-parse",base],cwd=ROOT,text=True).strip(),
+        persistent_bank_bytes=174762*20+48,
+        batches=batches,
+        outputs={str(p.relative_to(out)): hashlib.sha256(p.read_bytes()).hexdigest() for p in outputs},
+    )
+    (out/"metrics.json").write_text(json.dumps(metrics,indent=2)+"\n")
+
+
+if __name__=="__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output",type=Path)
+    parser.add_argument("--fabric",type=int,choices=range(len(FABRICS)),action="append")
+    parser.add_argument("--preview",action="store_true")
+    parser.add_argument("--compose",action="store_true")
+    parser.add_argument("--verify",action="store_true")
+    parser.add_argument("--base",help="Branch starting commit for the zero-core-diff assertion")
+    args = parser.parse_args()
+    destination = args.output.resolve()
+    if args.compose:
+        if not args.preview and not args.base:
+            parser.error("--compose needs --base to verify the core diff")
+        compose(destination,args.preview,args.base)
+    elif args.verify:
+        verify(destination)
+    else:
+        capture(destination,args.fabric if args.fabric is not None else range(len(FABRICS)),args.preview)
