@@ -441,7 +441,7 @@ def score(out, refs, events, pulses, path, gain):
         "controls_in_range": np.all((ticks >= 0) & (ticks <= 1))
         and np.all((frames >= 0) & (frames <= 1)),
         "all_contact_shocks": min(shock) >= 0.10,
-        "walk_light_zero_and_stance_light_below_1pct": idle[0] == 0 and idle[1] < 0.01,
+        "walk_and_stance_light_zero": idle[0] == 0 and idle[1] == 0,
         "inhale_reach_precedes_roar": np.max(frames[66:90, 0]) > 0.12
         and np.max(frames[66:90, 1]) < 0.05,
     }
