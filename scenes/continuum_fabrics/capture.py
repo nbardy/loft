@@ -382,6 +382,35 @@ def compose(out, preview, base, refs):
         sheet.save(work/"proof.webp")
         return
 
+    batches = {k: json.loads((work/(k+".json")).read_text()) for k in keys}
+    sources_now = render_sources()
+    for index,key in enumerate(keys):
+        expected = {f"{key}-{name}" for name,_,_ in shot_specs(index, False)}
+        if set(batches[key]["frames"]) != expected or batches[key]["render_source_sha256"] != sources_now:
+            raise ValueError(f"Final capture for {key} is incomplete or from a different shader revision")
+    all_frames = [item for batch in batches.values() for item in batch["frames"].values()]
+    if any(item["nonfinite_hdr_pixels"] for item in all_frames):
+        raise ValueError("Final capture contains non-finite HDR pixels")
+    for batch in batches.values():
+        for name,item in batch["frames"].items():
+            for path in (work/(name+".png"),work/item["audit"]):
+                if not complete_readback(path,item["size"]):
+                    raise ValueError(f"Incomplete render attachment in {path}")
+    changes = subprocess.check_output(["git", "diff", "--numstat", base, "--", "crates/"], cwd=ROOT, text=True)
+    if changes:
+        raise ValueError(f"Rust core changed:\n{changes}")
+    moment_log = out/"verification/moment-metal.log"
+    moment_text = moment_log.read_text()
+    if moment_text.splitlines()[-1] != "PASS":
+        raise ValueError("Metal moment gate did not pass")
+    verification = json.loads((out/"verification/result.json").read_text())
+    if verification["render_source_sha256"] != sources_now:
+        raise ValueError("Fabric live-edit verification came from a different shader revision")
+    fold_diagnostics = {
+        key:{str(width):fold_spectrum(frame(work,f"{key}-scale-{width}"),width) for width in (480,1800)}
+        for key in keys
+    }
+
     sources, photos = reference_images(refs)
     renders = out/"renders"
     renders.mkdir(exist_ok=True)
@@ -424,36 +453,9 @@ def compose(out, preview, base, refs):
     aov_path = renders/"fabrics_round2_aov_sheet.webp"
     aov.save(aov_path)
 
-    batches = {k: json.loads((work/(k+".json")).read_text()) for k in keys}
-    sources_now = render_sources()
-    for index,key in enumerate(keys):
-        expected = {f"{key}-{name}" for name,_,_ in shot_specs(index, False)}
-        if set(batches[key]["frames"]) != expected or batches[key]["render_source_sha256"] != sources_now:
-            raise ValueError(f"Final capture for {key} is incomplete or from a different shader revision")
-    all_frames = [item for batch in batches.values() for item in batch["frames"].values()]
-    if any(item["nonfinite_hdr_pixels"] for item in all_frames):
-        raise ValueError("Final capture contains non-finite HDR pixels")
-    for batch in batches.values():
-        for name,item in batch["frames"].items():
-            for path in (work/(name+".png"),work/item["audit"]):
-                if not complete_readback(path,item["size"]):
-                    raise ValueError(f"Incomplete render attachment in {path}")
-    changes = subprocess.check_output(["git", "diff", "--numstat", base, "--", "crates/"], cwd=ROOT, text=True)
-    if changes:
-        raise ValueError(f"Rust core changed:\n{changes}")
-    moment_log = out/"verification/moment-metal.log"
-    moment_text = moment_log.read_text()
-    if moment_text.splitlines()[-1] != "PASS":
-        raise ValueError("Metal moment gate did not pass")
-    verification = json.loads((out/"verification/result.json").read_text())
-    if verification["render_source_sha256"] != sources_now:
-        raise ValueError("Fabric live-edit verification came from a different shader revision")
-    fold_diagnostics = {
-        key:{str(width):fold_spectrum(frame(work,f"{key}-scale-{width}"),width) for width in (480,1800)}
-        for key in keys
-    }
     metrics = dict(
         fold_spectrum=dict(method="Inverse sRGB and studio curve, central 90%, Hann window",
+                           minimum_meso_energy_fraction=.65, maximum_peak_ratio=12.,
                            physical_windows_mm=fold_diagnostics),
         engine="multi_bounce_hdr", nonfinite_hdr_pixels=sum(f["nonfinite_hdr_pixels"] for f in all_frames),
         audited_hdr_pixels=sum(int(f["size"].split("x")[0])*int(f["size"].split("x")[1]) for f in all_frames),
