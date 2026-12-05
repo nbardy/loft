@@ -332,13 +332,15 @@ def compare_plot(path, rows):
         fontsize=11,
     )
     for ax, (name, x) in zip(axs, rows):
-        f, t, z = signal.stft(x[:N].T, FS, nperseg=2048, noverlap=1808)
-        e = (abs(z) ** 2).sum(axis=0)
+        f, t, z = signal.stft(x[:N].T.astype(np.float32), FS, nperseg=2048, noverlap=1568)
+        # Store only visible cells. The common 10 ms hop resolves the shortest gravel contacts.
+        visible = (f > 0) & (f <= 8100)
+        e = (abs(z[:, visible]) ** 2).sum(axis=0)
         ax.set_facecolor("#0b0c12")
         mesh = ax.pcolormesh(
             t,
-            f[1:],
-            10 * np.log10(np.maximum(e[1:] / e.max(), 1e-9)),
+            f[visible],
+            10 * np.log10(np.maximum(e / e.max(), 1e-9)),
             cmap="magma",
             vmin=-63,
             vmax=0,
