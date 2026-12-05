@@ -10,6 +10,7 @@ use tier2::{PoseIr, Realization};
 use voices::{
     engine::Engine,
     gorilla::{Gorilla, Performance},
+    primate::Primate,
     singing::Singing,
     volcano::Volcano,
 };
@@ -22,16 +23,18 @@ pub enum Voice {
     VolcanoBlast,
     HumanSinging,
     CarEngine,
+    PrimateCall,
 }
 
 impl Voice {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::GorillaRoar,
         Self::ObsidianImpact,
         Self::GorillaFull,
         Self::VolcanoBlast,
         Self::HumanSinging,
         Self::CarEngine,
+        Self::PrimateCall,
     ];
 
     pub fn name(self) -> &'static str {
@@ -42,6 +45,7 @@ impl Voice {
             Self::VolcanoBlast => "volcano_blast",
             Self::HumanSinging => "human_singing",
             Self::CarEngine => "car_engine",
+            Self::PrimateCall => "primate_call",
         }
     }
 
@@ -66,6 +70,14 @@ impl Voice {
             Parameter::new("fuel_heat_j", 360.0, 70.0, 720.0),
             Parameter::new("cylinders", 4.0, 4.0, 6.0),
         ];
+        const PRIMATE: &[Parameter] = &[
+            Parameter::new("variant", 0.0, 0.0, 6.0),
+            Parameter::new("base_pitch_hz", 295.0, 90.0, 520.0),
+            Parameter::new("lung_pressure_pa", 2400.0, 600.0, 6000.0),
+            Parameter::new("tract_length_m", 0.200, 0.155, 0.280),
+            Parameter::new("air_sac_volume_m3", 0.0031, 0.0012, 0.0065),
+            Parameter::new("grit", 0.45, 0.0, 1.0),
+        ];
         match self {
             Self::GorillaRoar => &[LUNG, SAC],
             Self::ObsidianImpact => &[STRIKE],
@@ -73,13 +85,14 @@ impl Voice {
             Self::VolcanoBlast => VOLCANO,
             Self::HumanSinging => SINGING,
             Self::CarEngine => ENGINE,
+            Self::PrimateCall => PRIMATE,
         }
     }
 
     pub fn accepts_pose(self) -> bool {
         matches!(
             self,
-            Self::GorillaRoar | Self::GorillaFull | Self::HumanSinging
+            Self::GorillaRoar | Self::GorillaFull | Self::HumanSinging | Self::PrimateCall
         )
     }
 }
@@ -162,6 +175,7 @@ enum Source {
     Volcano(Box<Volcano>),
     Singing(Box<Singing>),
     Engine(Box<Engine>),
+    Primate(Box<Primate>),
 }
 
 pub struct Renderer {
@@ -239,6 +253,7 @@ impl Renderer {
                 };
                 Source::Engine(Box::new(Engine::new(hz, a, b, count)))
             }
+            Voice::PrimateCall => Source::Primate(Box::new(Primate::new(micro, parameters, bake))),
         };
         Ok(Self {
             source,
@@ -253,7 +268,9 @@ impl Renderer {
     pub fn handoff_error(&self) -> Option<f64> {
         match &self.source {
             Source::Volcano(v) => Some(v.handoff_error),
-            Source::Gorilla(_) | Source::Singing(_) | Source::Engine(_) => None,
+            Source::Gorilla(_) | Source::Singing(_) | Source::Engine(_) | Source::Primate(_) => {
+                None
+            }
         }
     }
 
@@ -271,6 +288,7 @@ impl Renderer {
                     Source::Volcano(v) => v.step(time, progress),
                     Source::Singing(s) => s.step(progress),
                     Source::Engine(e) => e.step(progress),
+                    Source::Primate(p) => p.step(progress),
                 };
                 signal = signal.max(row);
                 azimuth = angle;
@@ -336,6 +354,16 @@ pub fn room(voice: Voice, rate: f64) -> Space {
             ],
             0.43,
             0.65,
+        ),
+        Voice::PrimateCall => (
+            [
+                [11.0, 3.0, 14.0],
+                [-14.0, 5.0, 16.0],
+                [26.0, 9.0, 22.0],
+                [-31.0, 12.0, 28.0],
+            ],
+            0.48,
+            1.15,
         ),
     };
     Space::new(

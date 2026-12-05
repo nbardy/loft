@@ -252,6 +252,7 @@ fn default_duration(voice: Voice) -> f64 {
         Voice::GorillaFull => 8.0,
         Voice::VolcanoBlast => 5.0,
         Voice::HumanSinging | Voice::CarEngine => 5.0,
+        Voice::PrimateCall => 4.2,
     }
 }
 
