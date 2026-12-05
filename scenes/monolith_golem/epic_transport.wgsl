@@ -55,7 +55,7 @@ struct Finish { a:vec3f, n:vec3f, r:f32, e:vec3f }
 fn finish(p:vec3f,n:vec3f,v:vec3f,id:u32,w:f32)->Finish {
   if id==LAND {
     let grain=grain3(13.*p);let slope=vec3f(grain3(13.*p+.09)-grain,0.,grain3(13.*p-.13)-grain);
-    return Finish(ground_color(p,w),normalize(n+.47*slope),.79,vec3f(0));
+    return Finish(ground_color(p,w),normalize(n+.24*slope*(1.-smoothstep(.01,.05,w))),.94,vec3f(0));
   }
   let q=local(p,id);let a=bands();let heat=a.y;
   if id>=EYES {
@@ -106,6 +106,12 @@ fn shadow(p:vec3f,n:vec3f,l:vec3f,id:u32)->f32 {
 fn direct(p:vec3f,s:Finish,v:vec3f,part_id:u32,ng:vec3f)->vec3f {
   let f=transpose(continuum_surface_frame(s.n));let view=f*v;
   let key=shadow(p,ng,KEY,part_id);let rim=shadow(p,ng,RIM,part_id);
+  if part_id==LAND {
+    // The porous ash covers the glassy substrate. Its broad sky reflection is
+    // integrated by the return paths, leaving the diffuse key and rim here.
+    return s.a*(vec3f(.18,.20,.25)+key*max(0.,dot(s.n,KEY))*vec3f(1.78,1.47,1.14)
+              +rim*max(0.,dot(s.n,RIM))*vec3f(.41,.60,.91));
+  }
   // Finite angular lights broaden the analytic GGX highlights on chilled glass.
   let k=continuum_fast_far_brdf(view,f*KEY,s.a,max(.27,s.r),vec3f(.042));
   let r=continuum_fast_far_brdf(view,f*RIM,s.a,max(.24,s.r),vec3f(.042));
@@ -125,9 +131,9 @@ fn returned_light(o:vec3f,d:vec3f,skip:u32)->vec3f {
   return a*(direct_return+environment(n)*.42+near_light(p,n));
 }
 fn bad(x:vec3f)->bool{return any((bitcast<vec3u>(x)&vec3u(0x7f800000u))==vec3u(0x7f800000u));}
-@fragment fn fs_epic(@builtin(position)pixel:vec4f)->@location(0) vec4f {
+fn expose(pixel:vec2f,count:u32,stratum:u32)->vec4f {
   if {{DIAGNOSTIC}}()>.5 && {{DIAGNOSTIC}}()<1.5 {return vec4f(0);}
-  let lens=camera_ray(pixel.xy);let o=lens.o;let d=lens.d;
+  let lens=camera_ray(pixel);let o=lens.o;let d=lens.d;
   let h=trace_scene(o,d,72.,true,AIR);let p=o+h.t*d;
   if {{DIAGNOSTIC}}()>1.5 {return vec4f(vec3f(f32(h.id==HEAD)),1.);}
   let sky=ash_sky(o,d);
@@ -138,15 +144,16 @@ fn bad(x:vec3f)->bool{return any((bitcast<vec3u>(x)&vec3u(0x7f800000u))==vec3u(0
     var n=h.n;if h.id<LAND {n=geom_normal(p,h.id);}
     let s=finish(p,n,-d,h.id,max(.00016,h.t*lens.pitch));
     light=direct(p,s,-d,h.id,n);
-    let count=u32(round({{SAMPLES}}()));let frame_n=continuum_surface_frame(s.n);
+    let frame_n=continuum_surface_frame(s.n);
     let reflected=reflect(d,s.n);let gloss=continuum_surface_frame(reflected);
-    let fres=.042+(max(.042,1.-s.r)-.042)*pow(1.-clamp(dot(-d,s.n),0.,1.),5.);
+    let f0=select(.042,.012,h.id==LAND);
+    let fres=f0+(max(f0,1.-s.r)-f0)*pow(1.-clamp(dot(-d,s.n),0.,1.),5.);
     var indirect=vec3f(0.);
     // Stratify diffuse and rough reflection separately. Shared azimuth keeps
     // adjacent pixels coherent as the polished panels move through the rim.
     for(var i=0u;i<count;i++){
       let j=i/2u;let v=(f32(j)+.5)/f32(count/2u);
-      let phi=2.399963*f32(j)+.79;
+      let phi=2.399963*f32(j)+1.5707963*f32(stratum)+.79;
       let hemi=vec3f(sqrt(v)*cos(phi),sqrt(v)*sin(phi),sqrt(1.-v));
       let spec=(i&1u)==1u;
       var l=frame_n*hemi;var weight=s.a*(1.-fres);
@@ -161,4 +168,18 @@ fn bad(x:vec3f)->bool{return any((bitcast<vec3u>(x)&vec3u(0x7f800000u))==vec3u(0
   // Catch invalid f32 before half-float storage, then propagate one reserved sentinel to film.
   if bad(light) || any(abs(light)>vec3f(65504.)) {return vec4f(65504.,0.,65504.,1.);}
   return vec4f(light,h.t);
+}
+
+
+@fragment fn fs_epic(@builtin(position)pixel:vec4f)->@location(0) vec4f {
+  if {{DIAGNOSTIC}}()>.5 {return expose(pixel.xy,2u,0u);}
+  let pattern=array(vec2f(-.375,-.125),vec2f(.125,-.375),vec2f(-.125,.375),vec2f(.375,.125));
+  let count=max(2u,u32(round({{SAMPLES}}()))/4u);
+  var hdr=vec4f(0.);
+  for(var s=0u;s<4u;s++){
+    let tap=expose(pixel.xy+pattern[s],count,s);
+    if all(tap.rgb==vec3f(65504.,0.,65504.)) {return tap;}
+    hdr+=.25*tap;
+  }
+  return hdr;
 }

@@ -40,7 +40,9 @@ fn landscape(o:vec3f,d:vec3f,limit:f32,sky:vec3f)->vec4f {
       let heat=exp(-abs(beds-.46)*46.)*smoothstep(.56,.77,chips);
       rock+=vec3f(.25,.048,.009)*heat;
       let haze=1.-exp(-hi*.024);
-      return vec4f(mix(rock,mix(vec3f(.063,.074,.095),sky,.37),haze),hi);
+      let atmospheric=mix(rock,mix(vec3f(.063,.074,.095),sky,.37),haze);
+      let bed=ground_color(x,.024)*(.60+1.35*max(0.,dot(n,KEY)))+vec3f(.004,.005,.008);
+      return vec4f(mix(bed,atmospheric,smoothstep(8.3,16.5,length(x.xz))),hi);
     }
     last=t;t+=clamp(.70*err,.24,2.45);
   }
@@ -61,7 +63,7 @@ fn ground_color(p:vec3f,fp:f32)->vec3f {
   }}
   let crust=smoothstep(.006,.045+min(fp,.15),next-first);
   let grain=noise_at(p*5.)+.12*(grain3(p*64.)-.5)*(1.-smoothstep(.004,.021,fp));
-  return vec3f(.068,.074,.080)*(.45+.80*grain)*mix(.47,1.,crust);
+  return vec3f(.026,.023,.024)*(.34+1.02*grain)*mix(.47,1.,crust);
 }
 fn scatter(o:vec3f,d:vec3f,t:f32,h:vec3f,voice:f32)->vec3f {
   // Integrate a Gaussian plume analytically along the finite camera segment.

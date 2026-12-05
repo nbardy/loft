@@ -3,7 +3,7 @@ use self::main::{head_sculpt,block_combine,eye_field,ember_center,hdr_audit}
 use stdlib::motion::lie::{q_rot,q_conj}
 use stdlib::materials::granite_obsidian::{quarry_inputs}
 use stdlib::materials::continuum_granite::{continuum_granite}
-param path_count: f = 4 in 4..32
+param path_count: f = 8 in 8..32
 param hero_readback: f = 0 in 0..2
 fn samples() -> f = path_count
 fn diagnostic() -> f = hero_readback

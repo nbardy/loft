@@ -6,7 +6,6 @@
 import argparse
 from hashlib import sha256
 import json
-import os
 from pathlib import Path
 import subprocess
 from time import monotonic, sleep
@@ -76,10 +75,10 @@ def main():
     assert signals["source_sha256"]==checksum(wav)
     packet=signals["rates"]["24"]
     assert np.shape(packet["rows"])==(192,4)
-    digest=sha256(signal.read_bytes())
+    digest=sha256(signal.read_bytes()+b"native-24hz-8spp-16spp-v1")
     for folder in (SCENE,ROOT/"stdlib"):
         for src in sorted(folder.rglob("*")):
-            if src.suffix in (".loft",".wgsl",".py"):
+            if src.suffix in (".loft",".wgsl"):
                 digest.update(src.read_bytes())
     digest.update((ROOT/"target/lab/loft-tools").read_bytes())
     work=ROOT/".scratch"/"epic"/digest.hexdigest()[:16]
@@ -104,18 +103,18 @@ def main():
                 "kinematics":metrics,"ik_snaps":audit["ik_snap_count"],"keyframe_numbers":list(BEATS),
                 "linear_hdr_nonfinite_pixels":sum(stats[name]["invalid"] for name in files),
                 "linear_hdr_pixels_checked":sum(stats[name]["pixels"] for name in files),
-                "spp":{"movie":4,"hero":16},"contact_frames":CONTACT,"captures":stats}
+                "spp":{"movie":8,"hero":16},"contact_frames":CONTACT,"captures":stats}
         dump(out/"metrics.json",report)
         print(json.dumps({k:v for k,v in report.items() if k!="captures"},indent=2))
         return
     stats_path=work/"capture.json"
     stats=json.loads(stats_path.read_text()) if stats_path.exists() else {}
-    jobs=[("keys.png",0,"512x769",4,1,0)]
+    jobs=[("keys.png",0,"512x769",8,1,0)]
     if args.phase=="proof":
-        jobs += [(f"proof{n:03}.png",n,"640x360",4,0,0) for n in BEATS]
-        jobs += [("crown.png",113,"960x540",4,2,0),("audit.png",113,"640x360",4,0,1)]
+        jobs += [(f"proof{n:03}.png",n,"640x360",8,0,0) for n in BEATS]
+        jobs += [("crown.png",113,"960x540",8,2,0),("audit.png",113,"640x360",8,0,1)]
     else:
-        jobs += [(f"f{n:03}.png",n,"960x540",4,0,0) for n in range(192)]
+        jobs += [(f"f{n:03}.png",n,"960x540",8,0,0) for n in range(192)]
         jobs += [(f"hero{n:03}.png",n,"1920x1080",16,0,0) for n in BEATS]
     jobs=[job for job in jobs if not (job[0] in stats and (work/job[0]).exists() and
                                        checksum(work/job[0])==stats[job[0]]["sha256"])]
