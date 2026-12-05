@@ -184,6 +184,8 @@ def verify(out):
     subprocess.run([LOFT,"profile",SCENE,"--size","80x60","--warmup","0","--frames","3","--json",
                     profile_path],cwd=ROOT,check=True,env=dict(os.environ,WGPU_BACKEND="metal"))
     profile = json.loads(profile_path.read_text())
+    if "Metal" not in profile["adapter"]:
+        raise ValueError(f"Fabric verification requires Metal, got {profile['adapter']}")
     count = profile["passes"].index("continuum_publish")+1
     result = dict(adapter=profile["adapter"], contention_free_timing=False,
                   profiler_contended=profile["contended"],
@@ -216,6 +218,7 @@ def verify(out):
         if response[0]==response[1]:
             raise ValueError("Live wear failed to affect roughness")
     result["live_edit"] = dict(states=states,roughness_sha256=response)
+    result["render_source_sha256"] = render_sources()
     (work/"result.json").write_text(json.dumps(result,indent=2)+"\n")
 
 
@@ -395,6 +398,9 @@ def compose(out, preview, base, refs):
     moment_text = moment_log.read_text()
     if moment_text.splitlines()[-1] != "PASS":
         raise ValueError("Metal moment gate did not pass")
+    verification = json.loads((out/"verification/result.json").read_text())
+    if verification["render_source_sha256"] != sources_now:
+        raise ValueError("Fabric live-edit verification came from a different shader revision")
     fold_diagnostics = {
         key:{str(width):fold_spectrum(frame(work,f"{key}-scale-{width}"),width) for width in (480,1800)}
         for key in keys
@@ -407,7 +413,7 @@ def compose(out, preview, base, refs):
         lossless_frames=len(all_frames), references=sources,
         reference_crop_xyxy_px=reference_crops,
         source_commit=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
-        verification=json.loads((out/"verification/result.json").read_text()),
+        verification=verification,
         moment_verify=dict(status="pass", log=str(moment_log.relative_to(out)),
                            frames=[json.loads(line) for line in moment_text.splitlines() if line.startswith("{")]),
         crates_changed_loc=0, baseline_commit=base, persistent_bank_bytes=174762*20+48,
