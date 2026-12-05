@@ -561,7 +561,11 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
             if first.id==HEAD {
               // Independent uncut host field, sampled at the visible carved hit.
               let recess = -head_distance(first.p);
-              aov = vec3f(max(0.,recess)/.040,f32(recess>.001),1.);
+              let fp = distance(frame.eye.xyz,first.p)/(f32(frame.size.y)*abs(frame.view_proj[1][1]));
+              let emitter = material(first,fp,-d,variant,true);
+              // XOR before AA prevents equal coverage from hiding exchanged taps.
+              let lit = any(emitter.emission>vec3f(0));
+              aov = vec3f(max(0.,recess)/.040,f32(recess>.001),f32(lit!=(recess>.001)));
             }
           }
           default: { aov = vec3f(1); }

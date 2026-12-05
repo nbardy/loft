@@ -21,6 +21,28 @@ NAMES = ["Rest", "Look-up rumble", "Roar onset", "Roar peak", "Challenge / settl
 POSE_KEYS = ["rumble_signal", "roar_peak_signal", "look_up", "mouth_open"]
 
 
+def movie_controls(folder):
+    # Force impact to full scale on all four frames. The third row also
+    # supplies a full vocal drive, while the two frozen endpoints stay cold.
+    folder.mkdir(exist_ok=True, parents=True)
+    packet = [[0, 0, 1, 0] for _ in range(192)]
+    packet[113] = [1, 1, 1, 0]
+    rows = []
+    with server(HERE/"epic_movie.loft", folder) as post:
+        post("table",dict(table="AudioSignals",replace=True,rows=packet))
+        for idx in [0, 28, 113, 183]:
+            name = f"movie_source_{idx}.png"
+            reply = post("render",dict(t=idx/24,size="448x252",out=name,
+                                       live=dict(audit_hdr=0,path_count=8,hero_readback=3)))
+            support = np.asarray(load(folder/name))>0
+            head, eyes, body = (int(n) for n in support.sum(axis=(0,1)))
+            if body or not eyes or (head>0)!=(idx==113):
+                raise ValueError((idx,head,eyes,body))
+            rows.append(dict(frame=idx,signals=packet[idx][:3],head_source_px=head,
+                             eye_source_px=eyes,body_source_px=body,gpu_ms=reply["metrics"]["gpu_ms"]))
+    (folder/"movie_controls.json").write_text(json.dumps(rows,indent=2)+"\n")
+
+
 def capture(folder, group, size, spp):
     studio = group == "studio"
     common = dict(seed=1, variant=2, carve_volume=1, volume_channel=0, audit_hdr=0)
@@ -87,13 +109,15 @@ def compose(e, dest):
                    glass_fraction=float(phases[1]), granite_fraction=float(phases[2]),
                    alignment=dict(recession_threshold_mm=1, peak_carved_pixels=int((depths[:,:,1]>0).sum()),
                                   mismatched_four_tap_coverage_pixels=int(mismatch.sum()),
+                                  mismatched_primary_samples=int(np.rint(4*lin(e/"depth.png")[:,:,2]).sum()),
                                   intersection_over_union=float(((depths[:,:,1]>0)&(peak>0)).sum()/max(1,union.sum())),
                                   emitter_outside_recession_pixels=int(((peak>0)&(depths[:,:,1]==0)).sum())),
                    peak_head_mean_linear_rgb=radiance[peak==255].mean(axis=0).tolist(),
+                   movie_impact_controls=json.loads((e/"movie_controls.json").read_text()),
                    nonfinite_hdr_pixels=sum(int((v!=0).any(2).sum()) for v in validations),
                    hdr_pixels_audited=sum(int(v.shape[0]*v.shape[1]) for v in validations))
     (dest/"metrics.json").write_text(json.dumps(results,indent=2)+"\n")
-    if not (.75<=results["volcanic_fraction"]<=.85 and not mismatch.any() and
+    if not (.75<=results["volcanic_fraction"]<=.85 and not mismatch.any() and not depths[:,:,2].any() and
             results["nonfinite_hdr_pixels"]==0 and all(f["body_source_px"]==0 and f["eye_source_px"]>0 for f in frames) and
             0==frames[0]["head_source_px"]<frames[1]["head_source_px"]<frames[2]["head_source_px"]<frames[3]["head_source_px"]
             and frames[4]["head_source_px"]==0):
@@ -144,12 +168,14 @@ def compose(e, dest):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive",type=Path)
-    parser.add_argument("group",choices=["preview","studio","compose",*map(str,range(5))])
+    parser.add_argument("group",choices=["preview","movie","studio","compose",*map(str,range(5))])
     parser.add_argument("--size",type=int,default=820)
     parser.add_argument("--spp",type=int,default=16)
     args=parser.parse_args()
     e=args.archive.resolve()/("preview" if args.group=="preview" else "evidence")
     if args.group=="compose":
         compose(e,args.archive/"renders")
+    elif args.group=="movie":
+        movie_controls(e)
     else:
         capture(e,args.group,args.size,args.spp)
