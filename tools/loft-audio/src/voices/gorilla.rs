@@ -1,13 +1,15 @@
+mod roar;
+
+use roar::Roar;
 use std::f64::consts::TAU;
 
 use crate::{
     AudioSignal, noise,
     primitives::{
         body::{Body, Fracture, Mode, rayleigh},
-        chamber::{AIR_DENSITY, AMBIENT, Chamber, Helmholtz},
+        chamber::{AIR_DENSITY, Helmholtz},
         space::Delay,
-        valve::{Larynx, hertz},
-        waveguide::{Burgers, SideBranch, Tract},
+        valve::hertz,
     },
     smooth,
     tier2::PoseIr,
@@ -160,19 +162,6 @@ impl Stone {
     }
 }
 
-fn tract_areas(jaw: f64) -> [f64; 6] {
-    // Expanded vestibule, pharyngeal constriction, tongue root, oral vault,
-    // tongue tip and lips. Gape primarily changes oral cross-section.
-    [
-        0.00237,
-        0.00165,
-        0.00318,
-        0.00312 + 0.00403 * jaw,
-        0.00145 + 0.00078 * jaw,
-        0.00072 + 0.00125 * jaw,
-    ]
-}
-
 fn cavity(dt: f64, chamber: &mut Helmholtz, wall_pressure: f64) -> f64 {
     let load = chamber.load(dt);
     let q = (wall_pressure - load.free_pressure) / load.impedance;
@@ -190,19 +179,13 @@ fn strike(age: f64, width: f64, depth: f64) -> f64 {
 }
 
 pub struct Gorilla {
-    larynx: Larynx,
-    tract: super::VocalLoad<6>,
-    lungs: Chamber,
-    burgers: Burgers,
+    voice: Roar,
     stone: Stone,
     mode: Performance,
     dt: f64,
-    tick: usize,
     chest_slab: Body<2>,
     chest_sacs: Helmholtz,
     knuckle_cup: Helmholtz,
-    control: [f64; 5],
-    pressure: f64,
     penetration: f64,
 }
 
@@ -223,25 +206,14 @@ impl Gorilla {
         baked: Option<PoseIr>,
     ) -> Self {
         let hz = rate as f64;
-        let duct = Tract::with_lengths(
-            hz,
-            [0.0336, 0.0312, 0.0380, 0.0398, 0.0357, 0.0219],
-            tract_areas(0.85),
-            Some(SideBranch::sac(hz, 0, sac)),
-            0.62,
-        );
         let chest_neck = 2.0 * 0.0011045;
         let effective_length = 0.046875;
         let chest_resistance = TAU * 265.0 * AIR_DENSITY * effective_length / (chest_neck * 7.2);
         Self {
-            larynx: Larynx::new(0.000010),
-            tract: super::VocalLoad::new(duct, baked, rate),
-            lungs: Chamber::new(0.019, AMBIENT, 307.0),
-            burgers: Burgers::default(),
+            voice: Roar::new(rate, pressure, sac, baked),
             stone: Stone::new(hz),
             mode,
             dt: 1.0 / hz,
-            tick: 0,
             chest_slab: Body::new(
                 hz,
                 [
@@ -259,14 +231,11 @@ impl Gorilla {
             ),
             chest_sacs: Helmholtz::new(0.00202, chest_neck, effective_length, chest_resistance),
             knuckle_cup: Helmholtz::new(0.000170, 0.00033, 0.022, 46_000.0),
-            control: [0.0, 0.0, 0.0, 0.0, 1.0],
-            pressure,
             penetration: force,
         }
     }
 
     pub fn step(&mut self, t: f64, progress: f64) -> (f64, AudioSignal, f64) {
-        self.tick += 1;
         match self.mode {
             Performance::Roar => self.roar(t - 0.075, 1.08),
             Performance::Impact => {
@@ -316,55 +285,7 @@ impl Gorilla {
     }
 
     fn roar(&mut self, age: f64, azimuth: f64) -> (f64, AudioSignal, f64) {
-        if age < 0.0 {
-            return (0.0, AudioSignal::default(), azimuth);
-        }
-        if self.tick & 15 == 1 {
-            // A short bark catches in the throat before lung pressure rises
-            // again. The jaw opens as the true folds unload longitudinally.
-            let attack = smooth(age / 0.085);
-            let bark = attack * (1.0 - smooth((age - 0.115) / 0.18));
-            let swell = smooth((age - 0.18) / 0.65);
-            let unload = smooth((age - 1.08) / 0.70);
-            let release = 1.0 - smooth((age - 1.66) / 0.69);
-            let effort = attack * release;
-            let jaw = 0.20 + 0.77 * effort * (0.29 + 0.71 * swell) * (1.0 - 0.53 * unload);
-            self.tract.pose(tract_areas(jaw), jaw, 0.80 + 0.18 * effort);
-            let pitch_ratio = 1.0 - 0.26 * smooth((age - 0.20) / 1.10) - 0.22 * unload;
-            self.control = [
-                -0.00036 * effort,
-                -0.00023 * effort,
-                -0.00062 * effort + 0.00027 * unload * effort,
-                effort * (0.46 + 0.53 * swell) * (1.0 - 0.30 * unload) + 0.48 * bark,
-                pitch_ratio * pitch_ratio,
-            ];
-        }
-        let supply = AMBIENT + self.pressure * self.control[3];
-        self.lungs.step(self.dt, supply, 3e-5, 0.0);
-        let (load, tier2) = self.tract.load();
-        let Some(f) = self.larynx.step_with_tension(
-            self.dt,
-            self.lungs.pressure - AMBIENT,
-            load,
-            [self.control[0], self.control[1], self.control[2]],
-            self.control[4],
-        ) else {
-            return (f64::NAN, AudioSignal::default(), azimuth);
-        };
-        let p = self.lungs.pressure - self.dt * f.lung_flow / self.lungs.compliance();
-        self.lungs.commit_flow(self.dt, p, f.lung_flow);
-        let mouth = self.tract.advance(tier2, f.flow);
-        // A fluctuating jet deflects against the ventricular rim. Its
-        // compact dipole radiates alongside the flow through the tract.
-        let output = self.burgers.step(mouth, 0.012) / 85.0 + f.jet_pressure_pa / 85.0;
-        (
-            output,
-            AudioSignal::new(
-                f.pocket_pressure.abs() / self.pressure,
-                mouth.abs() / 120.0,
-                0.0,
-            ),
-            azimuth,
-        )
+        let (sample, signal) = self.voice.step(age);
+        (sample, signal, azimuth)
     }
 }

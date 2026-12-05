@@ -236,6 +236,25 @@ fn stereo_linked_dynamics_retains_ild() {
 }
 
 #[test]
+fn gorilla_exhalation_stays_connected_before_the_room_return() {
+    let voice = Voice::GorillaRoar;
+    let parameters: Vec<_> = voice.parameters().iter().map(|p| p.default).collect();
+    let mut renderer = Renderer::new(voice, 48_000, 3.0, &parameters, None).unwrap();
+    let mut block = [Frame::default(); 960];
+    let mut energy = [0.0_f64; 150];
+    for window in &mut energy {
+        renderer.process(&mut block);
+        *window = block.iter().map(|f| f.dry[1].powi(2)).sum();
+    }
+    let peak = energy.iter().copied().fold(0.0, f64::max);
+    // A missing breath in the old source lasted 300 ms and its room tail
+    // masked the break. Check each dry 20 ms window across the loaded arc.
+    for (i, &power) in energy.iter().enumerate().take(103).skip(14) {
+        assert!(power > peak * 0.001, "glottal dropout at {} ms", i * 20);
+    }
+}
+
+#[test]
 fn flagship_callbacks_are_finite_and_zero_alloc_and_fit_the_median_budget() {
     for voice in Voice::ALL {
         let params: Vec<_> = voice.parameters().iter().map(|p| p.default).collect();
