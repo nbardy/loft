@@ -311,7 +311,7 @@ impl PrimateFolds {
         // compliance so fold inertia rounds unphysical sharp corners naturally
         // while preserving a crisp closing snap for rich 152/515/832/1800 Hz timbre!
         let target_gap = (0.00095 + 0.00045 * effort) * phonation * self.fry_amp_mul * pulse_shape;
-        let tau_fold = 0.00024; // ~660 Hz mucosal compliance -> richer vocal-tract timbre
+        let tau_fold = 0.00034; // Smooth fleshy vocal-fold compliance (zero scratchy clicks!)
         self.position[0] += (dt / (dt + tau_fold)) * (target_gap - self.position[0]);
         let chink = (0.00010 + 0.00018 * breathiness) * phonation;
         let area = slit_length * (self.position[0].max(0.0) + chink);
@@ -322,9 +322,7 @@ impl PrimateFolds {
             0.9 / (area.max(1e-9) * area.max(1e-9)),
         );
 
-        // Pulsed wet breath turbulence locked to each vocal-fry opening (gives
-        // menacing close-mic throat texture right alongside the 29 Hz chest rumble).
-        let jet_scale = 0.72 * breathiness + 1.25 * effort * (0.30 + 0.70 * pulse_shape);
+        let jet_scale = 0.65 * breathiness + 1.05 * effort * (0.30 + 0.70 * pulse_shape);
         let q_turb = q_mucosal.abs() * jet_scale * turb;
 
         (q_mucosal + q_turb, q_mucosal)
@@ -472,37 +470,35 @@ impl Primate {
 
     fn gesture(&self, p: f64) -> Gesture {
         match self.variant {
-            // v1: Faithful VLUheDzteo0 with full cinematic barrel-chest + air-sac weight
-            // v2: Deep Giant Silverback
-            0 | 1 => {
-                let h1 = 0.34 * pulse(p, 0.05, 0.085, 0.13);
-                let h2 = 0.42 * pulse(p, 0.16, 0.195, 0.24);
-                let h3 = 0.50 * pulse(p, 0.27, 0.305, 0.35);
-                let h4 = 0.62 * pulse(p, 0.37, 0.405, 0.45);
-                let h5 = 0.76 * pulse(p, 0.46, 0.500, 0.55);
-                let c_main = 1.00 * pulse(p, 0.55, 0.66, 0.90);
-                let c_swell = 0.22 * pulse(p, 0.61, 0.73, 0.85);
-                let lung_gate = (h1 + h2 + h3 + h4 + h5 + c_main + c_swell).min(1.0);
+            // v1: Faithful VLUheDzteo0 — gentle, soft, organic hollow hoots (-14 dB below
+            // climax — ZERO loud metronomic pre-pulses!) swelling into clean resonant roar!
+            // v2: Deep Giant Silverback — immediate massive roar after one soft breathy hoot.
+            0 => {
+                // Soft, gentle, irregular hollow hoots -> massive open-jaw roar climax
+                let h1 = 0.16 * pulse(p, 0.04, 0.10, 0.19);
+                let h2 = 0.24 * pulse(p, 0.21, 0.27, 0.36);
+                let h3 = 0.42 * pulse(p, 0.37, 0.43, 0.51);
+                let c_main = 1.00 * pulse(p, 0.49, 0.62, 0.90);
+                let c_swell = 0.20 * pulse(p, 0.58, 0.71, 0.84);
+                let lung_gate = (h1 + h2 + h3 + c_main + c_swell).min(1.0);
 
-                let trans = smooth((p - 0.44) * 11.0) * smooth((0.60 - p) * 10.0);
-                let climax = smooth((p - 0.54) * 12.0) * smooth((0.91 - p) * 9.0);
-                let tail_drop = smooth((p - 0.74) * 7.0);
+                let trans = smooth((p - 0.36) * 10.0) * smooth((0.55 - p) * 10.0);
+                let climax = smooth((p - 0.48) * 10.0) * smooth((0.91 - p) * 9.0);
+                let tail_drop = smooth((p - 0.72) * 6.5);
 
-                let hoot_scoop = 0.06 * (h1 + h2 + h3 + h4) * 1.8;
-                let burst_kick = 0.07 * pulse(p, 0.53, 0.58, 0.64);
                 let pitch_mul =
-                    1.03 + hoot_scoop + burst_kick - 0.06 * trans - 0.11 * climax - 0.29 * tail_drop;
-                let effort = (0.18 + 0.38 * trans + 0.82 * climax).clamp(0.0, 1.0);
-                let grit_mul = 0.14 + 0.64 * trans + 1.00 * climax;
-                let pose = mix3_pose(POSE_HOOT, POSE_BARK, POSE_ROAR, 0.55 * trans, climax);
+                    1.04 + 0.05 * pulse(p, 0.49, 0.56, 0.64) - 0.08 * climax - 0.28 * tail_drop;
+                let effort = (0.14 + 0.36 * trans + 0.86 * climax).clamp(0.0, 1.0);
+                let grit_mul = 0.12 + 0.58 * trans + 1.00 * climax;
+                let pose = mix3_pose(POSE_HOOT, POSE_BARK, POSE_ROAR, 0.50 * trans, climax);
                 Gesture {
                     lung_gate,
                     pitch_mul,
                     effort,
                     grit_mul,
-                    sub2_amt: 0.48,
-                    sub3_mix: 0.24 * climax,
-                    breathiness: 0.58 * (1.0 - 0.30 * climax) + 0.35 * trans,
+                    sub2_amt: 0.46,
+                    sub3_mix: 0.22 * climax,
+                    breathiness: 0.56 * (1.0 - 0.30 * climax) + 0.32 * trans,
                     pose,
                     sac_aperture: (1.00 - 0.08 * climax).clamp(0.88, 1.0),
                     jaw: 0.16 + 0.30 * trans + 0.78 * climax,
@@ -510,51 +506,75 @@ impl Primate {
                     wall_rad_mix: 0.12 * (1.0 - climax),
                 }
             }
-            // v3: Aggressive Gritty Bark-Roar
-            2 => {
-                let b1 = 0.60 * pulse(p, 0.05, 0.09, 0.16);
-                let b2 = 0.80 * pulse(p, 0.19, 0.24, 0.31);
-                let r1 = 1.00 * pulse(p, 0.32, 0.45, 0.74);
-                let b3 = 0.72 * pulse(p, 0.75, 0.80, 0.90);
-                let lung_gate = (b1 + b2 + r1 + b3).min(1.0);
+            // v2: Deep Giant Silverback — NO metronomic pre-pulses! One deep hollow breath
+            // swelling directly into a towering 240 kg silverback roar!
+            1 => {
+                let lead = 0.32 * pulse(p, 0.04, 0.13, 0.26);
+                let roar = 1.00 * pulse(p, 0.20, 0.38, 0.89);
+                let swell = 0.18 * pulse(p, 0.44, 0.60, 0.78);
+                let lung_gate = (lead + roar + swell).min(1.0);
 
-                let roar = smooth((p - 0.29) * 13.0) * smooth((0.88 - p) * 8.0);
-                let pitch_mul = 1.02
-                    + 0.07 * pulse(p, 0.32, 0.40, 0.52)
-                    - 0.22 * smooth((p - 0.52) * 5.5)
-                    - 0.14 * smooth((p - 0.76) * 8.0);
-                let effort = (0.40 + 0.60 * roar).clamp(0.0, 1.0);
-                let pose = mix3_pose(POSE_HOOT, POSE_BARK, POSE_ROAR, 0.55 * (1.0 - roar), roar);
+                let open = smooth((p - 0.20) * 9.0) * smooth((0.90 - p) * 8.0);
+                let tail_drop = smooth((p - 0.66) * 5.5);
+                let pitch_mul = 1.06 + 0.05 * pulse(p, 0.24, 0.34, 0.48) - 0.30 * tail_drop;
+                let pose = mix3_pose(POSE_HOOT, POSE_BARK, POSE_ROAR, 0.35 * (1.0 - open), open);
+                Gesture {
+                    lung_gate,
+                    pitch_mul,
+                    effort: (0.22 + 0.78 * open).clamp(0.0, 1.0),
+                    grit_mul: 0.25 + 0.80 * open,
+                    sub2_amt: 0.48,
+                    sub3_mix: 0.20 * open,
+                    breathiness: 0.44,
+                    pose,
+                    sac_aperture: 0.96,
+                    jaw: 0.22 + 0.76 * open,
+                    chest_rad: 1.18,
+                    wall_rad_mix: 0.10 * (1.0 - open),
+                }
+            }
+            // v3: Aggressive Gritty Bark-Roar — ZERO weird pre-pulses! Immediate explosive
+            // open-jaw threat roar with a ferocious follow-up bark!
+            2 => {
+                let r1 = 1.00 * pulse(p, 0.04, 0.14, 0.64);
+                let b2 = 0.78 * pulse(p, 0.68, 0.74, 0.90);
+                let lung_gate = (r1 + b2).min(1.0);
+
+                let roar = smooth((p - 0.03) * 16.0) * smooth((0.91 - p) * 8.0);
+                let pitch_mul = 1.06
+                    + 0.06 * pulse(p, 0.06, 0.14, 0.26)
+                    - 0.26 * smooth((p - 0.34) * 5.0)
+                    - 0.14 * smooth((p - 0.74) * 8.0);
+                let effort = (0.45 + 0.55 * roar).clamp(0.0, 1.0);
+                let pose = mix_pose(POSE_BARK, POSE_ROAR, roar);
                 Gesture {
                     lung_gate,
                     pitch_mul,
                     effort,
-                    grit_mul: 0.58 + 0.48 * roar,
-                    sub2_amt: 0.50,
-                    sub3_mix: 0.30 * roar,
-                    breathiness: 0.38 + 0.28 * roar,
+                    grit_mul: 0.62 + 0.38 * roar,
+                    sub2_amt: 0.48,
+                    sub3_mix: 0.28 * roar,
+                    breathiness: 0.50,
                     pose,
                     sac_aperture: 0.95,
-                    jaw: 0.38 + 0.58 * roar,
+                    jaw: 0.50 + 0.46 * roar,
                     chest_rad: 1.15,
-                    wall_rad_mix: 0.06,
+                    wall_rad_mix: 0.04,
                 }
             }
-            // v4: Rhythmic Accelerating Pant-Hoots -> Open Roar
+            // v4: Rhythmic Accelerating Pant-Hoots -> Open Roar (soft natural hoots!)
             3 => {
-                let h1 = 0.34 * pulse(p, 0.03, 0.07, 0.12);
-                let h2 = 0.42 * pulse(p, 0.14, 0.18, 0.23);
-                let h3 = 0.50 * pulse(p, 0.25, 0.28, 0.33);
-                let h4 = 0.60 * pulse(p, 0.34, 0.37, 0.41);
-                let h5 = 0.72 * pulse(p, 0.42, 0.45, 0.49);
-                let h6 = 0.84 * pulse(p, 0.49, 0.52, 0.56);
-                let climax = 1.00 * pulse(p, 0.56, 0.68, 0.92);
-                let lung_gate = (h1 + h2 + h3 + h4 + h5 + h6 + climax).min(1.0);
+                let h1 = 0.16 * pulse(p, 0.03, 0.07, 0.13);
+                let h2 = 0.22 * pulse(p, 0.15, 0.19, 0.25);
+                let h3 = 0.30 * pulse(p, 0.27, 0.31, 0.37);
+                let h4 = 0.44 * pulse(p, 0.38, 0.42, 0.48);
+                let climax = 1.00 * pulse(p, 0.49, 0.63, 0.92);
+                let lung_gate = (h1 + h2 + h3 + h4 + climax).min(1.0);
 
-                let open = smooth((p - 0.53) * 12.0);
-                let build = smooth((p - 0.25) * 4.5);
-                let pitch_mul = 0.92 + 0.14 * build - 0.06 * open - 0.28 * smooth((p - 0.73) * 6.5);
-                let effort = (0.18 + 0.26 * build + 0.60 * open).clamp(0.0, 1.0);
+                let open = smooth((p - 0.48) * 11.0);
+                let build = smooth((p - 0.22) * 4.5);
+                let pitch_mul = 0.92 + 0.14 * build - 0.06 * open - 0.28 * smooth((p - 0.72) * 6.5);
+                let effort = (0.14 + 0.26 * build + 0.64 * open).clamp(0.0, 1.0);
                 let pose = mix3_pose(
                     POSE_HOOT,
                     POSE_BARK,
@@ -567,7 +587,7 @@ impl Primate {
                     pitch_mul,
                     effort,
                     grit_mul: 0.12 + 0.30 * build + 0.70 * open,
-                    sub2_amt: 0.46,
+                    sub2_amt: 0.44,
                     sub3_mix: 0.20 * open,
                     breathiness: 0.45 * (1.0 - 0.30 * open),
                     pose,
@@ -577,31 +597,31 @@ impl Primate {
                     wall_rad_mix: 0.14 * (1.0 - open),
                 }
             }
-            // v5: Obsidian Caldera Titan — towering IMAX sub-chest + caldera bellow
+            // v5: Obsidian Caldera Titan — ZERO pre-pulses! Immediate towering, continuous
+            // deep sub-chest bellow built for the volcanic obsidian hero!
             4 => {
-                let h1 = 0.46 * pulse(p, 0.04, 0.12, 0.22);
-                let h2 = 0.70 * pulse(p, 0.24, 0.32, 0.42);
-                let climax = 1.00 * pulse(p, 0.43, 0.60, 0.93);
-                let lung_gate = (h1 + h2 + climax).min(1.0);
+                let climax = 1.00 * pulse(p, 0.04, 0.22, 0.92);
+                let heave = 0.22 * pulse(p, 0.34, 0.52, 0.76);
+                let lung_gate = (climax + heave).min(1.0);
 
-                let open = smooth((p - 0.40) * 8.0);
+                let open = smooth((p - 0.06) * 9.0) * smooth((0.92 - p) * 7.0);
                 let pitch_mul =
-                    1.06 - 0.10 * smooth((p - 0.34) * 5.0) - 0.27 * smooth((p - 0.66) * 5.0);
-                let effort = (0.32 + 0.68 * open).clamp(0.0, 1.0);
-                let pose = mix3_pose(POSE_HOOT, POSE_BARK, POSE_ROAR, 0.40 * (1.0 - open), open);
+                    1.08 + 0.04 * pulse(p, 0.12, 0.24, 0.38) - 0.34 * smooth((p - 0.46) * 4.2);
+                let effort = (0.35 + 0.65 * open).clamp(0.0, 1.0);
+                let pose = mix_pose(POSE_BARK, POSE_ROAR, open);
                 Gesture {
                     lung_gate,
                     pitch_mul,
                     effort,
-                    grit_mul: 0.38 + 0.72 * open,
+                    grit_mul: 0.45 + 0.62 * open,
                     sub2_amt: 0.44,
                     sub3_mix: 0.18 * open,
                     breathiness: 0.42,
                     pose,
                     sac_aperture: 1.0,
-                    jaw: 0.26 + 0.72 * open,
+                    jaw: 0.34 + 0.64 * open,
                     chest_rad: 1.45,
-                    wall_rad_mix: 0.16 * (1.0 - 0.75 * open),
+                    wall_rad_mix: 0.08,
                 }
             }
             // v6: Explosive Cinematic Primate Screech-Bark (LEYTXYRxYZc 0:32 character
@@ -763,14 +783,12 @@ impl Primate {
         self.wall_lp2 += a_wall * (self.wall_lp1 - self.wall_lp2);
         let y_oral = (1.0 - g.wall_rad_mix) * y_lip + g.wall_rad_mix * (2.0 * self.wall_lp2);
 
-        // Gentle epilaryngeal soft-knee saturation: preserves crisp natural dynamics
-        // while delivering dense 8-10 dB cinematic crest & -10..-13 dBFS RMS!
-        let y_raw = (y_oral + y_chest) / 13.5;
-        let y_sat = 2.6 * (y_raw / 2.6).tanh();
-        // Physical ~5.5 kHz humid-air / close-mic lip-radiation high-frequency rolloff:
-        // keeps crisp 1.8-4.5 kHz wet cinema presence intact while smoothing >6 kHz
-        // sample-to-sample jumps so full -2.6 dBTP loudness headroom is preserved.
-        self.air_lp += (self.dt / (self.dt + 0.000032)) * (y_sat - self.air_lp);
+        // ZERO hard/overdriven square-wave clipping! Scale cleanly into linear
+        // acoustic headroom (peak ~1.0-2.5) and let main.rs's linked master knee
+        // handle delivery loudness smoothly without speaker-scratching flat-tops!
+        let y_linear = (y_oral + y_chest) / 55.0;
+        // Gentle 5.2 kHz humid-air / close-mic lip-radiation high-frequency rolloff.
+        self.air_lp += (self.dt / (self.dt + 0.000031)) * (y_linear - self.air_lp);
         let y = self.air_lp;
 
         self.env_smooth += 0.0006 * (y.abs() - self.env_smooth);

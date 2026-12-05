@@ -135,6 +135,19 @@ def analyze(path, t0=None, t1=None):
     # Spectral centroid (Hz)
     centroid = float(np.sum(f * P) / tot)
 
+    # Analytic speaker-scratchiness / crackle / clipping detectors:
+    # Real vocal recordings have d2_kurtosis ~ 0.1..12, d2_pr ~ 5..18, max|dx| < 0.20.
+    # Overdriven clippers / zipper clicks produce d2_kurtosis 40..150+ & hundreds of 10-sigma spikes.
+    dx = np.diff(xa)
+    d2 = np.diff(dx)
+    max_dx = float(np.max(np.abs(dx))) if len(dx) else 0.0
+    d2_rms = float(np.sqrt(np.mean(d2 ** 2))) + 1e-12
+    d2_pr = float(np.max(np.abs(d2)) / d2_rms) if len(d2) else 0.0
+    d2_mean = float(np.mean(d2)) if len(d2) else 0.0
+    d2_var = float(np.mean((d2 - d2_mean) ** 2)) + 1e-24
+    d2_kurt = float(np.mean((d2 - d2_mean) ** 4) / (d2_var ** 2) - 3.0) if len(d2) else 0.0
+    clicks_10s = int(np.sum(np.abs(d2) > 10.0 * d2_rms)) if len(d2) else 0
+
     return {
         "peak_dbtp": round(peak_db, 2),
         "active_rms_dbfs": round(rms_act_db, 2),
@@ -147,6 +160,10 @@ def analyze(path, t0=None, t1=None):
         "mod_engine_tonality": mod_ton,
         "mod_rough_share": mod_share,
         "stereo_width": round(1.0 - corr, 3),
+        "max_dx": round(max_dx, 3),
+        "d2_pr": round(d2_pr, 1),
+        "d2_kurtosis": round(d2_kurt, 1),
+        "clicks_10s": clicks_10s,
         "bands": {k: round(v, 2) for k, v in bands.items()},
         "third_oct_db": [round(float(v), 2) for v in oct3],
     }
@@ -173,6 +190,10 @@ def diagnose_pair(name, cand, ref):
         issues.append(f"WEAK GROWL RUMBLE (mod_rough={cand['mod_rough_share']:.2f} vs ref {ref['mod_rough_share']:.2f})")
     if cand["bands"]["hiss_8000_plus"] > 0.5:
         issues.append(f"HIGH HISS (>8k={cand['bands']['hiss_8000_plus']}%)")
+    if cand["d2_kurtosis"] > 22.0 or cand["clicks_10s"] > 35:
+        issues.append(f"SCRATCHY/CLIPPED (d2_kurt={cand['d2_kurtosis']}, clicks={cand['clicks_10s']}, max|dx|={cand['max_dx']})")
+    if cand["max_dx"] > 0.24:
+        issues.append(f"HARSH SLEW (max|dx|={cand['max_dx']} > 0.24)")
     # 1/3-octave L1 spectral envelope error (63..4000 Hz)
     c_oct = np.array(cand["third_oct_db"])
     r_oct = np.array(ref["third_oct_db"])
@@ -251,15 +272,16 @@ if __name__ == "__main__":
     ]
     pairs = []
     report = {"refs": refs, "variants": {}}
-    print(f"{'VARIANT':32s} | {'RMS':>6s} | {'CREST':>5s} | {'OCT_MAE':>7s} | {'HNR':>6s} | {'SUB/CHEST/CORE/PRES':>22s} | {'DIAGNOSIS'}")
-    print("-" * 128)
+    print(f"{'VARIANT':32s} | {'RMS':>6s} | {'CREST':>5s} | {'MAE':>6s} | {'HNR':>5s} | {'d2K/CLK/dX':>15s} | {'SUB/CHEST/CORE/PRES':>20s} | {'DIAGNOSIS'}")
+    print("-" * 144)
     for label, path, rkey in specs:
         c = analyze(path)
         r = refs[rkey]
         oct_mae, issues = diagnose_pair(label, c, r)
         b = c["bands"]
         bstr = f"{b['sub_20_120']:4.1f}/{b['chest_120_400']:4.1f}/{b['core_400_1800']:4.1f}/{b['pres_1800_4500']:4.1f}"
-        print(f"{label:32s} | {c['active_rms_dbfs']:6.1f} | {c['active_crest_db']:5.1f} | {oct_mae:5.2f}dB | {c['hnr_db']:+6.2f} | {bstr:>22s} | {'; '.join(issues) if issues else 'ALIGNED'}")
+        sstr = f"{c['d2_kurtosis']:4.1f}/{c['clicks_10s']:3d}/{c['max_dx']:.2f}"
+        print(f"{label:32s} | {c['active_rms_dbfs']:6.1f} | {c['active_crest_db']:5.1f} | {oct_mae:4.1f}dB | {c['hnr_db']:+5.1f} | {sstr:>15s} | {bstr:>20s} | {'; '.join(issues) if issues else 'ALIGNED'}")
         report["variants"][label] = {"metrics": c, "oct_mae_db": oct_mae, "issues": issues}
         pairs.append((label, c, r, oct_mae, issues))
 
