@@ -175,6 +175,34 @@ fn fabric_drape(q: vec2f, id: u32, seed: u32) -> vec3f {
         let d_u = vec2f(1.,-d_center-u*d_width)/width;
         result += vec3f(ridge,-2.*u*ridge*d_u+vec2f(0.,d_height*bell));
     }
+    // Outside the held centre, secondary folds relax into unequal, finite
+    // gathers. Their taper is exactly zero inside the traced studio shell.
+    if abs(q.x)>.152 {
+        let centers = array(-.67,-.32,.34,.72);
+        let widths = array(.059,.051,.067,.075);
+        let heights = array(.045,.037,.066,.048);
+        let fall = array(-.26,.32,.36,-.36);
+        let bends = array(.31,.52,-.53,.38);
+        let endpoints = array(-.05,.16,-.16,.23);
+        let lengths = array(.41,.35,.34,.41);
+        let opening = saturate((abs(q.x)-.152)/.086);
+        let mask = opening*opening*(3.-2.*opening);
+        let d_mask = vec2f(6.*opening*(1.-opening)*sign(q.x)/.086,0.);
+        for (var i=0u;i<4u;i++) {
+            let shift = .069*(fabric_rand(seed+827u+137u*i)-.5);
+            let center = centers[i]+shift+fall[i]*q.y+bends[i]*.39*q.y*y;
+            let dc = fall[i]+bends[i]*.39*(y+q.y*dy);
+            let width_base = widths[i]*stiffness[id];
+            let width = width_base*(.96-.23*y);
+            let dw = -.23*width_base*dy;
+            let u = (q.x-center)/width;
+            let v = (q.y-endpoints[i])/lengths[i];
+            let d_u = vec2f(1.,-dc-u*dw)/width;
+            let d_v = vec2f(0.,1./lengths[i]);
+            let height = heights[i]*give[id]*exp(-u*u-v*v);
+            result += vec3f(mask*height,height*(d_mask-2.*mask*(u*d_u+v*d_v)));
+        }
+    }
     return result;
 }
 

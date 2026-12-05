@@ -39,3 +39,13 @@ Use five unequal, finite-width ridges hanging from offset supports, with asymmet
 **Alternatives considered.** A separate exposure or a light selected by fabric would make the comparisons weaker. Compositing close-ups from unrelated chart positions at different scales would hide the transitions. Keep one film, one rake, and the same anchored position across the full ladder.
 
 **Observed result after rendering.** Pending.
+
+**Observed on the third Metal proof.** The new anchor exposes the cream satin filaments, linen's finer slubs, the blue 3/1 denim wale, and the broken dark/gold wool course. Velvet has richer red on the lit flanks and a convincing dark fold under the rake. Its rolloff still stays softer than the theater curtain. The solo crop now shows the whole swatch including the curled lower edge and contact shadow. At 1,800 mm the center reads as cloth tension, but the outer fields remain too empty around the central fold, especially for denim and wool. All 20 HDR masks passed.
+
+## $(date '+%Y-%m-%d %H:%M %Z') · Finite secondary drape gathers
+
+**Hypothesis / direction.** Keep the tight group under the supports and let four weaker gathers open into the outer bays at unequal heights and angles. Each ridge has a finite vertical envelope and a tapered onset below the local clamp. The 6 mm anchor and studio shell are inside the support, so their geometry should stay register-identical. A directional diffuse forecast predicted roughly +0.05 to +0.08 absolute 30–250 mm energy at 1,800 mm and a stronger sense of weight in the outer bays. Peak-over-neighbor ratios can stay elevated for a narrow directional fold even when the plate no longer shows a repeated wave train.
+
+**Alternatives considered.** More repeating cosines would bring back the Round 1 wave train. Randomly rotating the yarn field across the large swatch would break the cloth chart. Put the loose folds into the continuous height field instead and bound them outside the small studio specimen.
+
+**Observed result after rendering.** Pending final capture.
