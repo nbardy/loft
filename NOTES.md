@@ -18,8 +18,6 @@ Use five unequal, finite-width ridges hanging from offset supports, with asymmet
 
 **Alternatives considered.** The unrendered Round 1 envelope blends narrow and broad cosine trains but retains recognizable repeated courses. A physical solver would add a separate offline cloth state and new integration work for stationary plates. The ridge field gives the study irregular spacing and a controlled geometric derivative with a stable chart.
 
-**Observed result after rendering.** Pending the native Metal captures below.
-
 **Observed on the first Metal proof.** All 20 captures passed the finite HDR audit. At 1,800 mm the sine-wave train has given way to unequal diagonal falls and large quiet bays. The cross-section has 3–5 ridge peaks depending on fabric. At 6 mm the flax trajectories follow continuous overs and unders, with obvious asymmetric slubs. The yarns are still too inflated and have little visible split-fiber relief. Denim reads as diagonal twill at 24 mm and has bright little white tie-downs at 6 mm, but their intensity is too uniform. Wool shows a step change at the reversal, and the glossy thick crowns still resemble molded plies. Velvet has a microscopic pile and is too dark to read as plush in the studio view. The single-swatches fill the view vertically and hide the suspension and free edge. Silk reads as ivory at 1,800 mm, with an understated highlight on the close plate.
 
 ## $(date '+%Y-%m-%d %H:%M %Z') · Supple profiles, visible edge and filament detail
@@ -27,8 +25,6 @@ Use five unequal, finite-width ridges hanging from offset supports, with asymmet
 **Hypothesis / direction.** Bring three of the support ridges into the small 3D specimen, retain the two broader outer gathers, and let the small specimen's free hem flare and hang asymmetrically. Increase the solo framing from 292 mm to 360 mm with a slight camera roll. Predict visible upper edge and hem, at least two distinct highlight breaks, and 3–5 unequal ridges on the wide panel. Lower the flax yarn relief from 61 µm to 35 µm and add a second, more longitudinal filament band so the surface reads as spun flax. Reduce and vary pale denim ties; add more ply definition and fine fibers above the wool crowns. Bring velvet normals into the grazing lobe using the tighter local ridges, and raise red pile response on their flanks.
 
 **Alternatives considered.** A silhouette-only crop would hide polyester-like gloss without correcting the material. Painting specular light into pigment would defeat the AOV comparison. Retain the four-card rig per light mode, lower its cool fill only in Grazing Rake, and keep all photo pixels outside the renderer.
-
-**Observed result after rendering.** Pending.
 
 **Observed on the second Metal proof.** All 20 HDR masks passed. The free upper edge is visible and the perspective reads as a hanging sample. The lower edge comes too close to the crop, and velvet's low mids still hide its wider lobe. The five broad folds are more structured, with narrow silk/velvet ridges and broad quiet wool/denim faces. At seed 1 the old zoom anchor is on the unlit flank: calculated chart slope across the warp ranges from −0.66 to −1.37. The resulting 6 and 24 mm views understate the cleaner flax relief and the adjusted pale picks. The two-scale texture cue should be judged with the fold and light left in place, using a better anchored chart position.
 
@@ -38,8 +34,6 @@ Use five unequal, finite-width ridges hanging from offset supports, with asymmet
 
 **Alternatives considered.** A separate exposure or a light selected by fabric would make the comparisons weaker. Compositing close-ups from unrelated chart positions at different scales would hide the transitions. Keep one film, one rake, and the same anchored position across the full ladder.
 
-**Observed result after rendering.** Pending.
-
 **Observed on the third Metal proof.** The new anchor exposes the cream satin filaments, linen's finer slubs, the blue 3/1 denim wale, and the broken dark/gold wool course. Velvet has richer red on the lit flanks and a convincing dark fold under the rake. Its rolloff still stays softer than the theater curtain. The solo crop now shows the whole swatch including the curled lower edge and contact shadow. At 1,800 mm the center reads as cloth tension, but the outer fields remain too empty around the central fold, especially for denim and wool. All 20 HDR masks passed.
 
 ## $(date '+%Y-%m-%d %H:%M %Z') · Finite secondary drape gathers
@@ -47,8 +41,6 @@ Use five unequal, finite-width ridges hanging from offset supports, with asymmet
 **Hypothesis / direction.** Keep the tight group under the supports and let four weaker gathers open into the outer bays at unequal heights and angles. Each ridge has a finite vertical envelope and a tapered onset below the local clamp. The 6 mm anchor and studio shell are inside the support, so their geometry should stay register-identical. A directional diffuse forecast predicted roughly +0.05 to +0.08 absolute 30–250 mm energy at 1,800 mm and a stronger sense of weight in the outer bays. Peak-over-neighbor ratios can stay elevated for a narrow directional fold even when the plate no longer shows a repeated wave train.
 
 **Alternatives considered.** More repeating cosines would bring back the Round 1 wave train. Randomly rotating the yarn field across the large swatch would break the cloth chart. Put the loose folds into the continuous height field instead and bound them outside the small studio specimen.
-
-**Observed result after rendering.** Pending final capture.
 
 ### $(date '+%Y-%m-%d %H:%M %Z') · Retain validated Metal frames
 
@@ -63,3 +55,19 @@ Fixed-size sessions recovered the full scale ladder, both 3D studio rigs, all ch
 ### $(date '+%Y-%m-%d %H:%M %Z') · Validate that each captured attachment was written
 
 The 64-SPP solo row finished. Visual review of the composed hero found an empty wool rake panel. Auditing RGBA bytes across the 95 beauty and audit pairs located three transparent readbacks: the wool rake beauty and audit, and the velvet rake audit. The other 187 outputs have fully opaque alpha, as written by the presentation pass even for a flat zero-error audit. Require that same coverage for every accepted pair. Preserve the rejected files and recapture both rake pairs with identical controls.
+
+## Final visual review
+
+The four outer gathers resolve as unequal, finite branches at 1,800 mm, with quiet faces between them. The new field has a visible central pull, and the regular wave train from Round 1 is gone. The finest satin has a directional highlight on the draped specimen and ball. The linen crown and albedo show uneven continuous slubs and longitudinal fibrils. Denim's 3/1 diagonal is clearest at 24–96 mm and its pale tie-downs have visible pick-to-pick variation. The velvet sphere's red grazing rim separates clearly from the subdued red albedo. Wool's opposing diagonals read at 96 mm and on the solo specimen. At 6 mm the broad wool crowns remain smoother than the loose fibers in the knit photograph. Velvet's swatch sheen is softer than the theatrical curtain.
+
+The saved-beauty fold spectrum reaches the 65% meso energy target at 480 mm for all five fabrics (71–90%). At 1,800 mm silk reaches 74%, and linen, denim, velvet, and wool land at 54%, 40%, 60%, and 41%. Peak ratios exceed the 12× target in nine of ten windows. At 25% in grayscale, the strongest bands follow individual creases and the broad shoulders. These spectral misses constrain the visual verdict. The zoom strips use the studio lights with unoccluded transport, while the two 3D rigs and the solo row trace the sheet, floor, and sphere. The separate specular minification energy threshold was outside this capture.
+
+## Verification and provenance
+
+- Apple M4 Metal captured 95 final frames and audited 13,510,720 linear HDR pixels. All 190 paired PNGs were opaque, with **0 non-finite HDR pixels**. All 15 studio and solo beauty frames recorded two continuation hits. The accepted 64-SPP solo row uses uniform 580×400 framing.
+- The standalone packed moment gate passed all three frames. Clean-frame sentinels held across all eight mip levels. Opposite-slope covariance was 0.18005371 on both axes, with zero wrap error. Minimum flat projection normal dot was 0.99999994.
+- All five ball seam probes cleared their thresholds. The largest linear RGB error bound was 0.0000451 and the minimum normal-dot bound was 0.99999978.
+- Wear changed the roughness bytes while the published generation held at 1. A seed edit advanced it to 2 and a new fabric advanced it to 3. Profile data came from a shared slot and is recorded without a contention-free performance claim.
+- Visually checked all three intermediate WebPs plus both final sheets. Inspected the anchored 6, 24, and 1,800 mm panels in native crops, including grayscale 25% views at 1,800 mm. The native reference crop rectangles, original source hashes, and shader file hashes are in `renders/metrics.json`.
+- Warmed `loft check` and both grammar recognizers passed both authored Loft files. The branch diff against `253d6ac9` under `crates/` is empty. The study used the warmed executables throughout.
+- The static suite passed, including dependency pins, corpus provenance, and 750/750 inputs with the expected results in Earley and llguidance. The first static attempt found the baseline author card exactly at its strict token limit. Shorter capture wording resolved it on the rerun.
