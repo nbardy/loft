@@ -1,5 +1,6 @@
-# M1 authored pass schedule. The host uploads Grid, voxelized Material and
-# PortWeights before execution. Repeat the four-pass body as a unit in the host.
+# Native Loft multi-pass 3D volumetric acoustic FDTD schedule for great-ape
+# vocalizations. The host uploads Grid, voxelized Material (gorilla_anatomy_3d.wgsl),
+# and PortWeights; the four coupled wave + port sub-passes loop natively on GPU.
 pub struct GorillaScalar { value: f }
 pub struct GorillaQuad { x: f, y: f, z: f, w: f }
 
@@ -9,19 +10,15 @@ pub schedule gorilla_roar_3d(steps = 4000, port_cells = 26) {
   table(Pressure, row: GorillaScalar, capacity: 393216)
   table(Flow, row: GorillaQuad, capacity: 393216)
   table(Material, row: GorillaQuad, capacity: 393216)
-  table(PortState, row: GorillaQuad, capacity: 5)
+  table(PortState, row: GorillaQuad, capacity: 8)
   table(Probes, row: GorillaQuad, capacity: steps)
   table(PortMidpoints, row: GorillaQuad, capacity: 4096)
-  pass advance_flow reads [Grid] writes [Pressure, Flow, Material] {
-    dispatch("../core/fdtd3d.wgsl", "advance_flow", v3(8,16,24), repeat: 1)
-  }
-  pass predict_pressure reads [Grid] writes [Pressure, Flow, Material, PortMidpoints] {
-    dispatch("../core/fdtd3d.wgsl", "predict_pressure", v3(8,16,24), repeat: 1)
-  }
-  pass larynx reads [Grid, PortWeights] writes [Material, PortState, PortMidpoints] {
-    dispatch("../core/larynx_2mass.wgsl", "solve_port", 1, repeat: 1)
-  }
-  pass commit_pressure reads [Grid, PortWeights] writes [Pressure, Material, PortState, Probes] {
-    dispatch("../core/fdtd3d.wgsl", "correct_pressure", 1, repeat: 1)
+  pass step_fdtd reads [Grid, PortWeights] writes [Pressure, Flow, Material, PortState, Probes, PortMidpoints] {
+    for _ in 0..steps {
+      dispatch("../core/fdtd3d.wgsl", "advance_flow", v3(8, 16, 24))
+      dispatch("../core/fdtd3d.wgsl", "predict_pressure", v3(8, 16, 24))
+      dispatch("../core/primate_source_3d.wgsl", "solve_primate_port", 1)
+      dispatch("../core/fdtd3d.wgsl", "correct_pressure", 1)
+    }
   }
 }

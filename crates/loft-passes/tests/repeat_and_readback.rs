@@ -153,3 +153,18 @@ fn invalid_repeat_is_rejected() {
         }
     }
 }
+
+#[test]
+fn multi_pass_for_loop_lowers_to_single_pass_loop() {
+    let body = r#"
+pass coupled writes [Output] {
+  for _ in 0..4000 {
+    dispatch("step.wgsl", "step", 1)
+    dispatch("step.wgsl", "step", 1)
+    dispatch("step.wgsl", "step", 1)
+    dispatch("step.wgsl", "step", 1)
+  }
+}
+"#;
+    verify(&lower(body).unwrap(), 4000, &[4]);
+}

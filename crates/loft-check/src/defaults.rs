@@ -225,7 +225,13 @@ fn statement(stmt: &mut Stmt, env: &Env) -> Res<()> {
         Stmt::Expr(e) | Stmt::Let { value: e, .. } | Stmt::Return(Some(e), _) => expression(e, env),
         Stmt::Assign { target, value, .. } => { expression(target, env)?; expression(value, env) }
         Stmt::Return(None, _) => Ok(()),
-        Stmt::Map { name, .. } | Stmt::Each { var: name, .. } | Stmt::For { var: name, .. }
+        Stmt::For { lo, hi, body, .. } => {
+            expression(lo, env)?;
+            expression(hi, env)?;
+            for s in &mut body.stmts { statement(s, env)?; }
+            Ok(())
+        }
+        Stmt::Map { name, .. } | Stmt::Each { var: name, .. }
         | Stmt::Emit { kind: name, .. } | Stmt::ImportTable { kind: name, .. } =>
             Err(e520(name.span, "a schedule function's pass body is one dispatch or draw call", "move the logic into the template or a kernel")),
         Stmt::If { cond, .. } =>
