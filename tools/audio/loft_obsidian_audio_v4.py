@@ -78,7 +78,7 @@ def colour(x, target):
                 for lo, hi in [(20, 120), (120, 400), (400, 1800), (1800, FS / 2 + 1)]
             ]
         )
-        correction = 0.5 * np.log(target * totals.sum() / totals)
+        correction = np.clip(0.5 * np.log(target * totals.sum() / np.maximum(totals, 1e-18)), -4.0, 4.0)
         spectrum *= np.exp(correction @ weights)
     return np.fft.irfft(spectrum, n=len(y))[pad:-pad]
 
@@ -192,7 +192,9 @@ def propagate(source, position, send):
     add_at(track, whole, source[:, None] * gains * (1 - skew))
     add_at(track, whole + 1, source[:, None] * gains * skew)
     for ch in range(2):
-        track[:, ch] += send * signal.fftconvolve(source, ir[:, ch])[:N]
+        conv = signal.fftconvolve(source, ir[:, ch])
+        m = min(N, len(conv))
+        track[:m, ch] += send * conv[:m]
     return track, path
 
 
