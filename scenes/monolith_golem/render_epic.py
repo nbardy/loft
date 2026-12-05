@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import subprocess
 from time import monotonic, sleep
+from shutil import copy2
 from wave import open as open_wave
 
 import numpy as np
@@ -21,6 +22,7 @@ from render_monolith import ROOT, SCENE, image, studio, save_webp
 BEATS = {8: "Arm vault", 86: "Inhale", 113: "Open-mouth roar", 183: "Challenge"}
 CONTACT = [1, 8, 28, 52, 67, 86, 98, 113, 136, 145, 153, 183]
 MOVIE = "obsidian_golem_epic_aaa_h264.mp4"
+CONTROLS = {"cold": (0,0,0), "inhale": (1,0,0), "roar": (1,1,0), "impact": (1,1,1)}
 
 
 def checksum(path):
@@ -91,20 +93,41 @@ def main():
             raise ValueError("Incomplete capture")
         plate(work,out/"epic_hero_contact_12f.webp",CONTACT,False)
         plate(work,out/"epic_hero_stills_4k.webp",list(BEATS),True)
+        detail=out/"hero_frames"
+        detail.mkdir(exist_ok=True)
+        for n,label in BEATS.items():
+            save_webp(image(work/f"hero{n:03}.png"),detail/(label.lower().replace(" ","_")+".webp"))
         clip=encode(work,192,out/MOVIE,wav.read_bytes())
         alignment=audio_alignment(out/MOVIE,wav)
         audit=inspect_keys(work/"keys.png")
         metrics=motion_metrics(audit)
         assert audit["ik_snap_count"]==0 and metrics["max_plant_drift_mm"]<1
         assert metrics["max_knuckle_surface_drift_mm"]<1 and metrics["impact_frames"]==[136,145,153]
+        clearances={n:stats[f"skull{n:03}.png"]["skull_headroom_px"] for n in range(91,131)}
+        treatment={}
+        previous=None
+        for tag in CONTROLS:
+            pixels=np.asarray(image(work/f"control_{tag}.png"),dtype=np.int16)
+            if previous is not None:
+                delta=np.abs(pixels-previous).max(axis=2)
+                treatment[tag]={"pixels_over_4_dn":int((delta>4).sum()),"largest_difference_dn":int(delta.max())}
+                if treatment[tag]["pixels_over_4_dn"]==0: raise ValueError(f"No effect for {tag}")
+            previous=pixels
         report={"source_revision":subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
                 "source_digest":work.name,"engine":"multi_bounce_hdr","gpu":"Apple Metal, shared burst (50%)",
                 "clip":clip,"source_wav_sha256":checksum(wav),"source_signals_sha256":checksum(signal),"audio":alignment,
+                "crown_headroom_px":{"by_frame":clearances,"minimum":min(clearances.values())},
+                "controlled_signal_interventions":{"frame":113,"input_rows":CONTROLS,"successive_differences":treatment},
                 "kinematics":metrics,"ik_snaps":audit["ik_snap_count"],"keyframe_numbers":list(BEATS),
                 "linear_hdr_nonfinite_pixels":sum(stats[name]["invalid"] for name in files),
                 "linear_hdr_pixels_checked":sum(stats[name]["pixels"] for name in files),
                 "spp":{"movie":8,"hero":16},"contact_frames":CONTACT,"captures":stats}
         dump(out/"metrics.json",report)
+        evidence=out.parent/"evidence"
+        evidence.mkdir(exist_ok=True)
+        for name in ("keys.png","audit.png","crown.png","proof.png",*(f"control_{k}.png" for k in CONTROLS)):
+            copy2(work/name,evidence/name)
+        dump(evidence/"pose_audit.json",audit)
         print(json.dumps({k:v for k,v in report.items() if k!="captures"},indent=2))
         return
     stats_path=work/"capture.json"
@@ -116,6 +139,8 @@ def main():
     else:
         jobs += [(f"f{n:03}.png",n,"960x540",8,0,0) for n in range(192)]
         jobs += [(f"hero{n:03}.png",n,"1920x1080",16,0,0) for n in BEATS]
+        jobs += [(f"skull{n:03}.png",n,"960x540",8,2,0) for n in range(91,131)]
+        jobs += [(f"control_{tag}.png",113,"640x360",8,0,0) for tag in CONTROLS]
     jobs=[job for job in jobs if not (job[0] in stats and (work/job[0]).exists() and
                                        checksum(work/job[0])==stats[job[0]]["sha256"])]
     gpu=("--gpu-burst","--gpu-util","50","--cpu","10","--max-minutes","5","Caldera frame batch")
@@ -125,6 +150,11 @@ def main():
             post("table",packet)
             while jobs and monotonic()-started<200:
                 name,n,size,spp,diag,audit=jobs[0]
+                if name.startswith("control_"):
+                    tag=Path(name).stem.removeprefix("control_")
+                    trial=list(packet["rows"])
+                    trial[n]=[*CONTROLS[tag],0]
+                    post("table",{**packet,"rows":trial})
                 when=monotonic()
                 reply=post("render",{"t":n/24,"size":size,"out":"next.png",
                     "live":{"audit_hdr":audit,"path_count":spp,"hero_readback":diag}})
