@@ -66,7 +66,7 @@ fn field(p: vec3f, id: u32) -> f32 {
     let cock=0.092*ActingParts[id].planes[0].w*smoothstep(0.01,0.23,q.x)
       *smoothstep(0.07,0.19,q.y)*(1.-smoothstep(0.31,0.51,q.y));
     let skull={{HEAD}}(q+{{HEAD_CENTER}}()-vec3f(0.,cock,0.),ctl.y,ctl.z,ctl.z);
-    let cut=orbital_fault(q,ActingParts[id].planes[0].x);
+    let cut=orbital_fault(q,1.);
     return max(skull,min(skull+0.009,-cut));
   }
   let q = p - b.xyz;
@@ -186,13 +186,14 @@ fn normal(p: vec3f, id: u32) -> vec3f {
   lit+=vec3f(0.18,0.26,0.34)*pow(1.-max(0.,dot(n,-rd)),3.)*smoothstep(-0.4,0.85,n.y-n.z);
   if id==HEAD {
     let cut=orbital_fault(local,bands.x);
-    let molten=1.-smoothstep(-0.002,0.0025,cut);
+    // Only the excavated orbital cavity receives emission during the look-up and roar.
+    let molten=(1.-smoothstep(-0.003,0.,cut))*ActingParts[id].planes[0].z;
     lit=mix(lit,0.09*lit+heat*gain*(0.65+0.35*mineral),molten);
     let mouth=smoothstep(0.006,0.17,ctl.z)*(1.-smoothstep(0.14,0.27,abs(local.y+0.27+0.4*ctl.z)))
       *(1.-smoothstep(0.20,0.41,local.z))*(1.-smoothstep(0.25,0.38,abs(local.x)));
     lit*=1.-0.92*mouth;
   }
-  if id>=EYES {lit=lit*0.12+heat*gain*(0.58+{{EMBER}}(local,1.).x);}
+  if id>=EYES {lit=lit*0.18+heat*gain*(0.055+0.72*bands.x)*(0.58+{{EMBER}}(local,1.).x);}
   if {{AOV_MODE}}u == 1u { lit = 0.5 + 0.5*n; }
   return Surface(vec4f(lit,1.),vec2u(0x77770100u + id,bitcast<u32>(t)),depth_at(p));
 }

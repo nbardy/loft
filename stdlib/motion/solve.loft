@@ -215,6 +215,13 @@ fn round_floor(x: m, lo: m, width: m) -> m {
 
 pub fn soft_2bone_step(last: SoftLimb, target_offset: v3, pole: v3, l1: m, l2: m,
                        rate: f, dt: s) -> SoftLimb {
+  soft_2bone_step_margin(last,target_offset,pole,l1,l2,rate,dt,0.06)
+}
+
+# Margin is a fraction of the shorter link. A weight-bearing column can
+# approach extension while keeping the same transported plane and slew bound.
+pub fn soft_2bone_step_margin(last: SoftLimb, target_offset: v3, pole: v3, l1: m, l2: m,
+                              rate: f, dt: s, margin: f) -> SoftLimb {
   let radius = sin(clamp(rate * dt, 0.0, 0.60))
   let n = length(target_offset)
   let direction = target_offset / max(n, 0.0001 * min(l1,l2))
@@ -227,7 +234,7 @@ pub fn soft_2bone_step(last: SoftLimb, target_offset: v3, pole: v3, l1: m, l2: m
   let lateral = cross(axis,side0)
   # Use the signed transverse component itself. A pole along the chord exerts zero torque.
   let side = normalize(side0 + lateral * (radius * dot(lateral,pole) / max(1.0,length(pole))))
-  let w = 0.06 * min(l1,l2)
+  let w = clamp(margin,0.002,0.20) * min(l1,l2)
   let d = -round_floor(-round_floor(n,abs(l1-l2)+w,w), -(l1+l2-w),w)
   let along = (d*d + (l1-l2)*(l1+l2)) / (2.0*d)
   let perp = sqrt(max(0.0,(l1-along)*(l1+along)))

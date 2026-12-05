@@ -1,6 +1,6 @@
 use stdlib::audio::signal::{sample_audio}
 use self::main::{block_combine, block_support, dais_field, ember_center, eye_emission, eye_field, head_sculpt, hdr_audit, slab_layout}
-use stdlib::motion::solve::{limb_bind,soft_2bone_step}
+use stdlib::motion::solve::{limb_bind,soft_2bone_step_margin}
 use stdlib::motion::legs::{goal}
 use stdlib::motion::springs::{impact_spring,swing_arc}
 use stdlib::motion::lie::{q_rot, q_conj, q_mul, q_slerp}
@@ -8,7 +8,7 @@ use stdlib::integrators::direct::{sun_sky}
 use stdlib::materials::bsdf::{ggx_dv}
 use stdlib::sky::environment::{sky_dome}
 
-param view_yaw: f = 0.0 in -1.58..1.58
+param view_yaw: f = 0.0 in -3.15..3.15
 # Camera placements are supplied by the director score at delivery time, in world metres.
 param track_x: f = 0.0 in -12.0..12.0
 param track_z: f = 0.0 in -12.0..12.0
@@ -17,8 +17,8 @@ param dolly: f = 8.4 in 2.0..12.0
 param crane: f = 1.38 in 0.15..5.0
 param clay: f = 0.0 in 0.0..1.0
 
-# Mode 1 returns lossless pose bytes; mode 2 returns the actor visibility mask.
-param joint_readback: f = 0.0 in 0.0..2.0
+# Mode 1 returns lossless pose bytes; modes 2 and 3 show the actor and skull masks.
+param joint_readback: f = 0.0 in 0.0..3.0
 fn audit_joints() -> f = joint_readback
 fn head_center() -> v3 = [-0.06,2.08,0.73]
 struct MotionWord { value: v4 }
@@ -29,13 +29,17 @@ struct ActingPart {
   ac: v4, ac_flip: v4, abc: v4, abc_flip: v4
 }
 
-fn stone(tone: f, sheen: f) -> Bsdf {
-  let color = mix([0.033,0.041,0.049], [0.115,0.129,0.142], tone)
-  ggx(mix(color,[0.30,0.30,0.30],clay), mix(sheen,0.78,clay), 0.0)
+# Survey lines are one metre apart along and across the walking direction.
+fn deck(p: p3@World) -> Bsdf {
+  let along = p.x*sin(-0.92)+p.z*cos(-0.92)
+  let crosswise = p.x*cos(-0.92)-p.z*sin(-0.92)
+  let d = min(abs(fract(along+0.5)-0.5),abs(fract(crosswise+0.5)-0.5))
+  let ink = 1.0-smoothstep(0.008,0.023,d)
+  ggx(mix([0.18,0.225,0.23],[0.067,0.085,0.088],ink),0.84,0.0)
 }
 
 fn preview_light(tone: f, rough: f, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
-  let base = mix(mix([0.033,0.041,0.049], [0.115,0.129,0.142], tone),[0.30,0.30,0.30],clay)
+  let base = mix(mix([0.010,0.015,0.020], [0.069,0.082,0.093], tone),[0.30,0.30,0.30],clay)
   let nv = clamp(dot(n,v),0.03,1.0)
   let nl = max(0.0,dot(n,sun))
   let h = normalize(v+sun+[0,0.00001,0])
@@ -53,7 +57,7 @@ kind PreviewDais @World () {
   # Keep the shadow frustum fixed across the widest reach, including raised palms.
   bound(high) = if high { [6.25,4.45,6.25]@World } else { [-6.25,-0.45,-6.25]@World }
   trace(q) = dais_field([q.x/2.75,q.y,q.z/4.20]@World,v3(q.x/2.75,q.y,q.z/4.20)@World)
-  material(q,n) = stone(0.18,0.80)
+  material(q,n) = deck(q)
 }
 
 fn preview_sky(rd: rgb, sun: rgb) -> rgb {
@@ -77,7 +81,7 @@ schedule Main {
   table(MotionKeys,row: MotionWord,capacity: 24608)
   pass bake_motion reads [FrameUniform] writes [MotionKeys] {
     dispatch("performance.wgsl","bake",1,solve: "../../stdlib/motion/solve.wgsl",rig: "motion_rig.wgsl",mul: q_mul,rotate: q_rot,
-      bind: limb_bind,ik: soft_2bone_step,home: goal,
+      bind: limb_bind,ik: soft_2bone_step_margin,home: goal,
       spring: impact_spring,arc: swing_arc,slerp: q_slerp)
   }
   # Rows use the 24 Hz waveform packet from tools/audio/extract_signals.py.

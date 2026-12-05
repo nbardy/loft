@@ -2,28 +2,25 @@
 {{RIG}}
 @group(1) @binding(0) var<storage,read_write> MotionKeys: array<vec4f>;
 const DT = 1./HZ;
-const PERIOD = 0.80;
-const SPEED = 1.58;
+const PERIOD = 1.;
+const SPEED = 1.70;
 fn ease(a:f32,b:f32,t:f32) -> f32 {
   let x = clamp((t-a)/(b-a),0.,1.);
   return x*x*x*(10.+x*(-15.+6.*x));
 }
 fn forward() -> vec2f { return vec2f(sin(TURN),cos(TURN)); }
-// Integrate the last 0.4 s of braking; velocity is continuous at both joins.
+// Preserve full walking speed to 2.4 s, then integrate a cosine brake.
 fn distance_run(t:f32) -> f32 {
-  let u=clamp((t-2.)/0.4,0.,1.);
-  return SPEED*(min(t,2.)+0.2*(u+sin(3.14159265*u)/3.14159265)-2.2);
+  let u=clamp((t-2.4)/0.30,0.,1.);
+  return SPEED*(min(t,2.4)+0.15*(u+sin(3.14159265*u)/3.14159265)-2.55);
 }
-fn reference(t:f32) -> vec2f {
-  let surge=0.072*sin(6.2831853*(t/PERIOD-0.12))*(1.-ease(1.98,2.40,t));
-  return forward()*(distance_run(t)+surge)+vec2f(-0.12,-0.16);
-}
+fn reference(t:f32) -> vec2f { return forward()*distance_run(t)+vec2f(-0.12,-0.16); }
 fn support_pin(i:u32,touchdown:f32) -> vec2f {
   let b=bind_chain(i);
-  // Place the fist beneath the *passing shoulder*, not beneath the wrist in bind pose.
-  let local_z=select(-0.27,0.63,i<2u);
-  let rest=reference(touchdown+0.20)+HIPS.xz;
-  return {{HOME}}(b.tip.x,local_z,rest,vec2f(cos(TURN),sin(TURN)),vec2f(0.));
+  let stance=select(0.61,0.62,i<2u);
+  let local_z=select(-0.07,2.31,i<2u);
+  return {{HOME}}(b.tip.x,local_z,reference(touchdown+0.5*stance)+HIPS.xz,
+                  vec2f(cos(TURN),sin(TURN)),vec2f(0.));
 }
 fn hit_goal(t:f32,impact:f32) -> f32 {
   return ease(impact-0.265,impact-0.020,t)*(1.-ease(impact+0.035,impact+0.265,t))
@@ -55,27 +52,34 @@ fn bake() {
     let guard = ease(4.90,5.45,t);
     let fan = ease(6.52,7.29,t);
     let impact = select(0.,1.,tick==544 || tick==580 || tick==612);
-    let walk_time=min(t,2.4);
-    let gait=1.-ease(2.03,2.55,t);
+    let walk_time=t;
+    let gait=1.-ease(2.65,3.62,t);
     let phase=6.2831853*walk_time/PERIOD;
-    // Positive shoulder extension peaks during forelimb support. Hips follow later.
-    let hoist=0.5-0.5*cos(phase-0.14);
-    let gather=0.5-0.5*cos(phase-0.70);
     var goals: array<vec3f,4>;
     var holds: array<f32,4>;
+    var scapula: array<f32,2>;
+    var wrist_flex: array<f32,2>;
     for (var i=0u;i<4u;i++) {
       let b=bind_chain(i);
-      let lag=array(0.,-0.032,0.42,0.39)[i];
-      let cycle=floor((walk_time-lag)/PERIOD+0.00001);
-      let touchdown=lag+cycle*PERIOD;
-      let age=walk_time-touchdown;
-      let stance=select(0.422,0.425,i<2u);
-      let u=clamp((age-stance)/(PERIOD-stance),0.,1.);
+      // Close each independent track on its last real touchdown before the pivot.
+      let lag=array(0.75,0.25,0.50,0.)[i];
+      let stance=select(0.61,0.62,i<2u);
+      let last=lag+ceil((2.4-stance-lag)/PERIOD)*PERIOD;
+      let touchdown=min(last,lag+floor((t-lag)/PERIOD)*PERIOD);
+      let age=t-touchdown;
+      let u=select(clamp((age-stance)/(PERIOD-stance),0.,1.),0.,touchdown>=last);
       let bump=16.*u*u*(1.-u)*(1.-u);
       var planar=mix(support_pin(i,touchdown),support_pin(i,touchdown+PERIOD),ease(0.,1.,u));
-      var lift=select(0.27,0.36,i<2u)*bump;
+      var lift=select(0.18,0.29,i<2u)*bump;
+      if i<2u {
+        let l=0.991*(distance(b.socket,b.hinge)+distance(b.hinge,b.tip));
+        let offset=clamp(distance_run(t)-distance_run(touchdown+stance*0.5),-0.527,0.527);
+        // A loaded shoulder describes the top of a long circle over a fixed fist.
+        scapula[i]=b.tip.y-0.008+sqrt(l*l-offset*offset-0.30*0.30);
+        wrist_flex[i]=0.30*bump;
+      }
       let pivot_start=select(3.05,2.62,i==3u);
-      var plant=age<=stance;
+      var plant=age<=stance || touchdown>=last;
       if i>=2u && t>=pivot_start {
         let v=clamp((t-pivot_start)/0.34,0.,1.);
         let mark=vec2f(select(-0.85,0.85,i==3u),select(-0.50,-0.58,i==3u));
@@ -90,7 +94,7 @@ fn bake() {
     velocity=(next-com)/DT;
     com=next;
     load={{SPRING}}(load,-0.12*breath,-0.55*impact,2.45,0.42,DT);
-    let turn_goal=TURN-0.21*ease(2.28,2.67,t)+(0.21-TURN)*ease(2.63,3.40,t);
+    let turn_goal=TURN*(1.-ease(2.72,3.45,t));
     turn={{SPRING}}(turn,turn_goal,0.,2.35,0.50,DT);
     open={{SPRING}}(open,fan-0.22*ease(6.40,6.60,t)*(1.-ease(6.60,6.89,t)),0.,1.85,0.36,DT);
     recoil={{SPRING}}(recoil,0.20*roar-0.13*breath,2.35*impact,2.85,0.38,DT);
@@ -100,12 +104,16 @@ fn bake() {
     neck={{SPRING}}(neck,-0.16*roar+0.15*ease(3.35,3.54,t)*(1.-ease(3.54,3.74,t))-0.42*breath+0.095*fan-0.32*recoil.x+0.038*gait*sin(2.*phase),0.,3.05,0.50,DT);
 
     let centre=mix(com,vec2f(0.,-0.12),ease(2.40,3.60,t));
-    let hip=HIPS+vec3f(centre.x,-0.11+0.12*rise+gait*(-0.14+0.225*gather)+0.65*load.x,centre.y);
+    let hip=HIPS+vec3f(centre.x,mix(-0.11+0.12*rise,0.13+0.014*cos(2.*phase),gait)+0.65*load.x,centre.y);
     let hip_q=orient(turn.x,0.075*gait,0.);
     let chest_q=orient(turn.x-0.12*(hand[0].x-hand[1].x),
-      gait*(0.34-0.18*hoist)-0.17*rise-recoil.x+0.20*breath,0.065*(hand[0].x-hand[1].x));
-    let chest=hip+vec3f(0.,gait*(-0.115+0.14*hoist)-0.035*(1.-ease(2.87,3.38,t))+0.40*load.x,-0.31*recoil.x);
-    let head=chest+{{ROTATE}}(chest_q,NECK-HIPS);
+      gait*0.80-0.17*rise-recoil.x+0.20*breath,0.065*(hand[0].x-hand[1].x));
+    let mid_socket=(bind_chain(0u).socket+bind_chain(1u).socket)*0.5;
+    let chest_y=0.5*(scapula[0]+scapula[1])-{{ROTATE}}(chest_q,mid_socket-HIPS).y;
+    let reach=0.96*gait*vec2f(sin(turn.x),cos(turn.x));
+    let chest=vec3f(hip.x+reach.x,mix(hip.y-0.035*(1.-ease(2.87,3.38,t)),chest_y,gait)+0.40*load.x,
+                    hip.z+reach.y-0.31*recoil.x);
+    let head=chest+{{ROTATE}}(chest_q,NECK-HIPS)+gait*vec3f(-0.37*forward().x,0.75,-0.37*forward().y);
     let head_q=orient(TURN*(1.-ease(2.44,3.15,t))+0.043*gait*sin(phase),neck.x,0.075*open.x);
     MotionKeys[base]=vec4f(hip,1.); MotionKeys[base+1u]=hip_q;
     MotionKeys[base+2u]=vec4f(chest,1.); MotionKeys[base+3u]=chest_q;
@@ -121,6 +129,7 @@ fn bake() {
       if i<2u {
         parent=chest_q;
         socket=chest+{{ROTATE}}(parent,b.socket-HIPS+vec3f(s*(0.07*roar+0.03*fan),shoulder.x,0.));
+        socket.y=mix(socket.y,scapula[i],gait);
         let release=ease(select(2.93,2.59,i==1u),select(3.68,3.48,i==1u),t);
         if release>0. { holds[i]=0.; }
         let strike=select(hit_goal(t,544./96.)+hit_goal(t,612./96.),hit_goal(t,580./96.),i==1u);
@@ -137,11 +146,11 @@ fn bake() {
         let action={{ARC}}(rest,wide,vec3f(s*0.31,-0.43,0.32),open.x);
         desired=mix(desired,chest+{{ROTATE}}(parent,action-HIPS),release);
         let hand_q=orient(s*mix(-1.80,-2.88,hand[i].x)*guard,-0.58-1.65*open.x,-s*0.49*open.x);
-        end_rot={{SLERP}}(yaw(TURN),{{MUL}}(parent,hand_q),release);
+        end_rot={{SLERP}}({{MUL}}(yaw(TURN),pitch(wrist_flex[i])),{{MUL}}(parent,hand_q),release);
         pole=mix(vec3f(s*0.60,-0.02,-0.84),vec3f(s*0.90,-0.70,-0.35),release);
       }
       let l1=distance(b.hinge,b.socket); let l2=distance(b.tip,b.hinge);
-      frames[i]={{IK}}(frames[i],desired-socket,{{ROTATE}}(parent,normalize(pole)),l1,l2,8.,DT);
+      frames[i]={{IK}}(frames[i],desired-socket,{{ROTATE}}(parent,normalize(pole)),l1,l2,8.,DT,select(0.06,mix(0.06,0.004,gait),i<2u));
       let hinge=socket+l1*frames[i].upper;
       let tip=hinge+l2*frames[i].lower;
       let j=base+8u+5u*i;
@@ -152,8 +161,8 @@ fn bake() {
     MotionKeys[base+28u]=vec4f(load.x,recoil.x,impact,1.);
     // Equal links encounter zero chord, full extension, a reversed pole and a desired teleport.
     let stress_goal=vec3f(1.8*sin(2.4*t)+select(0.,1.6,t>=4.),0.03*sin(t),0.);
-    stress={{IK}}(stress,stress_goal,vec3f(1.,sin(3.*t),0.),0.7,0.7,8.,DT);
+    stress={{IK}}(stress,stress_goal,vec3f(1.,sin(3.*t),0.),0.7,0.7,8.,DT,0.06);
     MotionKeys[base+29u]=vec4f(stress.upper,0.); MotionKeys[base+30u]=vec4f(stress.lower,0.);
-    MotionKeys[base+31u]=vec4f(open.x,hoist,gather,breath);
+    MotionKeys[base+31u]=vec4f(open.x,gait,ease(3.35,3.83,t)*(1.-ease(4.98,5.28,t)),roar);
   }
 }

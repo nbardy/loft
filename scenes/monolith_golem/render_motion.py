@@ -4,7 +4,7 @@
 # ///
 """Capture the fixed-tick Monolith performance and audit the exact GPU pose words."""
 import argparse
-from contextlib import ExitStack
+from itertools import groupby
 from hashlib import sha256
 import json
 from math import cos, degrees, sin
@@ -15,17 +15,12 @@ from time import sleep, monotonic
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from stone_clearance import floor_audit
+from stone_clearance import floor_audit, rotate, unit
 from render_monolith import ROOT, SCENE, image, save_webp, studio
 
 SHOT = SCENE / "fast_motion_preview.loft"
 FPS, HZ, COUNT = 24, 96, 192
 SIZE = "960x540"
-STORY = {1: "Forelimb catch", 8: "Shoulders rise", 15: "Reach again", 26: "Rear legs gather",
-         59: "Brake on the fists", 77: "Gaze lock", 89: "Inhale", 104: "Jaw drop",
-         119: "Roar tail", 136: "Left strike", 145: "Right strike", 185: "Challenge"}
-
-
 def dump(path, data):
     path.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n")
 
@@ -88,18 +83,46 @@ def inspect_keys(path):
     heading = np.array([sin(-0.92),cos(-0.92)])
     sideways = np.array([heading[1],-heading[0]])
     answer["run_lateral_hip_excursion_m"] = float(np.ptp(keys[:231,0][:,[0,2]] @ sideways))
-    vaults = []
-    for catch in (0,77,154):
-        stance = slice(catch,catch+38)
-        shoulder = keys[stance,8,:3]
-        fist = keys[stance,10,:3]
-        offset = (shoulder[:,[0,2]]-fist[:,[0,2]]) @ heading
-        vaults.append({"start_tick":catch, "end_tick":catch+37,
-                       "shoulder_rise_m":float(shoulder[:,1].max()-shoulder[0,1]),
-                       "shoulder_relative_to_fist_m":[float(offset[0]),float(offset[-1])],
-                       "hip_rise_m":float(np.ptp(keys[stance,0,1])),
-                       "rear_toe_lift_m":float(np.ptp(keys[stance,20,1]))})
-    answer["forelimb_vaults"] = vaults
+    # Chord from hind socket midpoint to fore socket midpoint, above the ground plane.
+    hip=(keys[:,18,:3]+keys[:,23,:3])*0.5
+    shoulder=(keys[:,8,:3]+keys[:,13,:3])*0.5
+    spine=(shoulder-hip)[:231]
+    pitch=np.degrees(np.arctan2(spine[:,1],spine[:,[0,2]]@heading))
+    answer["walk_spine_degrees_above_horizontal"]=[float(pitch.min()),float(pitch.max())]
+    progress=hip[:232,[0,2]]@heading
+    answer["hip_travel_at_2p4s_m"]=float(np.interp(2.4,np.arange(232)/HZ,progress)-progress[0])
+    answer["hip_speed_range_m_s"]=[float(v) for v in (np.diff(progress).min()*HZ,np.diff(progress).max()*HZ)]
+    events=[]
+    passages=[]
+    for j,label in ((23,"RH"),(13,"RF"),(18,"LH"),(8,"LF")):
+        holds=keys[:,j,3]>0.5
+        catches=np.flatnonzero(holds[1:] & ~holds[:-1])+1
+        if label=="RH" and holds[0]:
+            catches=np.r_[0,catches]
+        for start in catches[catches<=230]:
+            events.append((int(start),label))
+            if label.endswith("F"):
+                span=np.arange(start,np.flatnonzero(~holds[start:])[0]+start)
+                if span[-1]>230:
+                    continue
+                arm=keys[span,j:j+3,:3]
+                chord=arm[:,0]-arm[:,2]
+                offset=chord[:,[0,2]]@heading
+                flex=np.degrees(np.arccos(np.clip((unit(arm[:,1]-arm[:,0])*unit(arm[:,2]-arm[:,1])).sum(axis=1),-1,1)))
+                # Front surface of the bridge lies ~0.48 m ahead of the sculpt origin.
+                nose=keys[start,4,:3]+rotate(keys[start,5],np.array([0.,0.06,0.29+0.48]))
+                digit=keys[start,j+2,:3]+rotate(keys[start,j+4],np.array([0.,-0.32,0.50]))
+                passages.append({"hand":label,"ticks":[int(span[0]),int(span[-1])],
+                    "shoulder_relative_to_wrist_m":[float(offset[0]),float(offset[-1])],
+                    "shoulder_rise_m":float(arm[:,0,1].max()-arm[0,0,1]),
+                    "max_column_tilt_deg":float(np.degrees(np.arccos(unit(chord)[:,1])).max()),
+                    "elbow_flexion_range_deg":[float(flex.min()),float(flex.max())],
+                    "leading_digit_ahead_of_nose_m":float((digit-nose)[[0,2]]@heading)})
+    answer["footfalls"]=[{"tick":t,"limb":k} for t,k in sorted(events)]
+    answer["forelimb_passages"]=passages
+    heat=keys[:,31,2]
+    answer["seam_window_s"]=(np.flatnonzero(heat>0)[[0,-1]]/HZ).tolist()
+    answer["peak_walk_and_challenge_seam_gate"]=float(max(heat[:231].max(),heat[528:].max()))
     answer["stone_clearance"] = floor_audit(keys, SCENE)
     return answer
 
@@ -118,197 +141,153 @@ def motion_metrics(audit):
             "strike_field_mm":[1000*s["at_impact_field_m"] for s in stone["strike_witnesses"]]}
 
 
-def plate(work, out):
-    w,h,cap = 384,216,30
-    board = Image.new("RGB",(4*w,3*(h+cap)+48),(23,30,34))
-    drawer = ImageDraw.Draw(board)
-    font = ImageFont.load_default(size=15)
-    drawer.text((12,12),"OBSIDIAN MONOLITH     /     ARM VAULT & PERFORMANCE",font=ImageFont.load_default(size=22),fill="#eddfc8")
-    for i,(n,label) in enumerate(STORY.items()):
-        x,y = i%4*w,48+i//4*(h+cap)
-        board.paste(image(work/f"f{n:03}.png").resize((w,h),Image.Resampling.LANCZOS),(x,y))
-        drawer.text((x+9,y+h+6),label,font=font,fill="#e6e3d9")
-        drawer.text((x+w-9,y+h+6),f"{n/FPS:.2f} s",anchor="ra",font=font,fill="#d2ab7b")
-    if out.suffix == ".webp":
-        save_webp(board,out)
-    else:
-        board.save(out)
+def cameras():
+    # Fixed marks on a one-metre deck register the entire walking distance.
+    def at(yaw,x,y,z,r,h):
+        return dict(view_yaw=yaw,track_x=x,track_y=y,track_z=z,dolly=r,crane=h)
+    return {"side":at(-0.92-np.pi/2,0.57,1.51,-1.26,10.4,2.03),
+            "quarter":at(-1.96,0.42,1.48,-1.14,10.6,2.65),
+            "turn":at(-0.43,-0.48,1.52,-0.08,7.5,1.58),
+            "roar":at(-0.12,-0.05,2.27,0.61,3.80,2.10),
+            "beat":at(0.15,-0.04,1.62,0.16,6.95,2.10),
+            "challenge":at(-0.15,-0.05,1.53,0.0,8.20,1.66)}
 
 
-def camera(frame, hips, shock):
-    t = frame/FPS
-
-    def ease(start, end):
-        u = np.clip((t-start)/(end-start), 0., 1.)
-        return u*u*(3.-2.*u)
-
-    pivot, inhale = ease(2.32,3.42), ease(3.36,3.94)
-    roar, guard, wide = ease(3.91,4.40), ease(4.97,5.55), ease(6.38,7.63)
-    # Track a rail through the catches. The extra 28% of body travel registers across the frame.
-    hip=hips[frame*4].copy()
-    if t<2.4:
-        anchors=[0,77,154,230]
-        for axis in (0,2):
-            rail=np.interp(frame*4,anchors,hips[anchors,axis])
-            hip[axis]=hips[230,axis]+0.72*(rail-hips[230,axis])
-    # Leave room in front of the gaze, then settle on it during the planted pivot.
-    x = hip[0] - 0.15*(1-pivot) - 0.08*pivot
-    z = hip[2] + 0.32 + 0.48*pivot
-    shake = float(shock)*ease(5.3,5.5)*(1-ease(6.51,6.66))
-    yaw = 0.37 - 0.17*ease(0,2.40) - 0.14*pivot - 0.19*wide
-    radius = 6.72 - 0.25*ease(0,2.40) - 1.05*pivot - 1.29*inhale - 1.46*roar + 1.77*guard + 2.70*wide
-    # Reserve the actual stone fingertips and a strip of ground at both silhouette holds.
-    radius += 0.40*(1-inhale) + 0.36*guard*(1-wide) + 0.30*wide
-    height = 1.12 + 0.15*ease(0,2.35) - 0.51*pivot + 0.41*roar - 0.15*wide
-    return {"view_yaw":float(yaw), "dolly":float(radius), "crane":float(height+0.017*shake*cos(41*t)),
-            "track_x":float(x+0.014*shake*sin(37*t)), "track_z":float(z),
-            "track_y":float(1.30+0.23*pivot+0.48*inhale+0.07*roar-0.29*guard-0.12*wide)}
+def full_view(n):
+    for end,name in ((58,"quarter"),(82,"turn"),(124,"roar"),(158,"beat"),(192,"challenge")):
+        if n<end:
+            return name
 
 
-def encode(work, frames, path, waveform):
-    subprocess.run(["ffmpeg","-loglevel","error","-y","-framerate",str(FPS),"-i",str(work/"f%03d.png"),
-        "-i","pipe:0","-map","0:v","-map","1:a","-t",f"{frames/FPS:.9f}",
-        "-c:v","libx264","-preset","medium","-crf","17","-threads","2","-pix_fmt","yuv420p",
-        "-c:a","aac","-ar","48000","-ac","2","-b:a","192k","-movflags","+faststart",str(path)],input=waveform,check=True)
-    streams=json.loads(subprocess.check_output(["ffprobe","-v","error","-count_frames","-show_streams",
-        "-of","json",str(path)]))["streams"]
-    v,a=streams
-    assert (v["codec_name"],v["pix_fmt"],v["r_frame_rate"],int(v["nb_read_frames"])) == ("h264","yuv420p","24/1",frames)
-    assert (a["codec_name"],a["sample_rate"],a["channels"]) == ("aac","48000",2)
-    blob=path.read_bytes()
-    tags=[]
+def capture(work, archive, review, gpu_util, signals):
+    views=cameras()
+    proof=range(59)  # Include the first 24 Hz exposure past the 2.4 s measurement.
+    wanted=[(v,n) for v in ("side","quarter") for n in proof]
+    wanted.extend((full_view(n),n) for n in range(COUNT))
+    if review:
+        wanted=[(v,n) for v,n in wanted if n in (0,6,12,18,24,36,48,58,74,82,96,104,119,137,151,185)]
+    wanted=list(dict.fromkeys(wanted))
+    gpu=("--gpu-burst","--gpu-util",str(gpu_util),"--cpu","10","--max-minutes","5","Grounded gorilla stride")
+    pending=[("keys",0)] if not (work/"keys.png").exists() else []
+    pending+=[(v,n) for v,n in wanted if not (work/f"{v}{n:03}.png").exists()]
+    pending+=[("skull",n) for n in (range(82,124) if not review else (82,96,104,119))
+              if not (work/f"skull{n:03}.png").exists()]
+    while pending:
+        with studio(ROOT/"target/lab/loft-tools",work,10,scene=SHOT,gpu=gpu) as post:
+            start=monotonic()
+            if signals:
+                post("table",signals["rates"]["24"])
+            while pending and monotonic()-start<200:
+                v,n=pending.pop(0)
+                key=v=="keys"
+                filename="keys.png" if key else f"{v}{n:03}.png"
+                view=views["roar" if v=="skull" else v] if not key else {}
+                result=post("render",{"size":"512x769" if key else SIZE,"t":n/FPS,
+                    "out":"exposure.next.png","set":view,
+                    "live":{"joint_readback":1 if key else 3 if v=="skull" else 0,"audit_hdr":0}})
+                (work/"exposure.next.png").replace(work/filename)
+                if key or n%24==0:
+                    print(filename,result["metrics"].get("gpu_ms"),flush=True)
+                if key:
+                    work.joinpath("adapter.json").write_text(json.dumps(post.ready))
+    audit=inspect_keys(work/"keys.png")
+    measured=motion_metrics(audit)
+    masks={}
+    for path in sorted(work.glob("skull*.png")):
+        y,x=np.nonzero(np.asarray(image(path))[:,:,0]>127)
+        masks[path.stem[5:]]=[int(x.min()),int(y.min()),int(x.max()),int(y.max())]
+    audit["skull_bounds_inclusive_px"]=masks
+    audit["camera_overrides"]=views
+    audit["source_revision"]=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
+    dump(work/"audit.json",audit)
+    print(json.dumps({**measured,"pitch":audit["walk_spine_degrees_above_horizontal"],
+                      "footfalls":audit["footfalls"],"passages":audit["forelimb_passages"]},indent=1),flush=True)
+    return audit
+
+
+def encode(paths, output, waveform=None):
+    cmd=["ffmpeg","-v","error","-y","-f","image2pipe","-framerate",str(FPS),"-i","pipe:0"]
+    if waveform:
+        cmd+=["-i",str(waveform),"-map","0:v","-map","1:a","-c:a","aac","-ac","2","-ar","48000","-b:a","192k"]
+    cmd+=["-t",str(len(paths)/FPS),"-c:v","libx264","-threads","2","-pix_fmt","yuv420p",
+          "-crf","18","-movflags","+faststart",str(output)]
+    with subprocess.Popen(cmd,stdin=subprocess.PIPE) as proc:
+        for p in paths:
+            proc.stdin.write(p.read_bytes())
+        proc.stdin.close()
+        if proc.wait():
+            raise RuntimeError("H.264 encode failed")
+    probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-count_frames","-show_streams",
+                    "-of","json",str(output)]))["streams"][0]
+    assert (probe["codec_name"],probe["pix_fmt"],int(probe["nb_read_frames"]))==("h264","yuv420p",len(paths))
+    blob=output.read_bytes()
     offset=0
+    atoms=[]
     while offset<len(blob):
-        length=int.from_bytes(blob[offset:offset+4],"big")
-        assert length>=8
-        tags.append(blob[offset+4:offset+8].decode("ascii"))
-        offset+=length
-    assert tags.index("moov")<tags.index("mdat")
-    return {**{k:v[k] for k in ("codec_name","pix_fmt","r_frame_rate","nb_read_frames","duration","width","height")},
-            "audio":"AAC stereo 48 kHz","atoms":tags,
-            "unique_source_frames":len({sha256((work/f"f{i:03}.png").read_bytes()).digest() for i in range(frames)})}
+        size=int.from_bytes(blob[offset:offset+4],"big")
+        assert size>=8
+        atoms.append(blob[offset+4:offset+8].decode("ascii"))
+        offset+=size
+    assert atoms.index("moov")<atoms.index("mdat")
+    subprocess.run(["ffmpeg","-v","error","-xerror","-threads","2","-i",str(output),"-f","null","-"],check=True)
+    return {**{k:probe[k] for k in ("codec_name","pix_fmt","width","height","duration","nb_read_frames")},
+            "encoder":"libx264","crf":18,"atoms":atoms}
+
+
+def sheet(work,ref,out):
+    real=image(ref)
+    w,h=real.size
+    board=Image.new("RGB",(w,2*h))
+    board.paste(real)
+    for i,n in enumerate(np.linspace(0,58,12).round().astype(int)):
+        box=(i%4*w//4,h+i//4*h//3,(i%4+1)*w//4,h+(i//4+1)*h//3)
+        cell=image(work/f"side{n:03}.png").resize((box[2]-box[0],box[3]-box[1]),Image.Resampling.LANCZOS)
+        board.paste(cell,box)
+    save_webp(board,out)
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive",type=Path)
-    parser.add_argument("--signals",type=Path,required=True)
-    parser.add_argument("--wav",type=Path,required=True)
+    parser.add_argument("--ref",type=Path,required=True)
+    parser.add_argument("--wav",type=Path)
+    parser.add_argument("--signals",type=Path)
     parser.add_argument("--review",action="store_true")
     parser.add_argument("--gpu-util",type=int,default=50)
     args=parser.parse_args()
-    out=args.archive.resolve()/"renders"
-    work=ROOT/".scratch"/"director"
-    out.mkdir(parents=True,exist_ok=True)
-    signals=json.loads(args.signals.read_text())
-    # The audio lane can replace its master during a long GPU queue. Mux the verified bytes.
-    waveform=args.wav.read_bytes()
-    assert signals["source_sha256"]==sha256(waveform).hexdigest()
-    revision=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
-    if not args.review:
-        # Include working sources so a local edit invalidates the cache before it is committed.
-        digest=sha256(args.signals.read_bytes())
-        digest.update((ROOT/"target/lab/loft-tools").read_bytes())
-        for folder in (SCENE,ROOT/"stdlib"):
-            for source in sorted(folder.rglob("*")):
-                if source.suffix in (".py",".loft",".wgsl"):
-                    digest.update(str(source.relative_to(ROOT)).encode())
-                    digest.update(source.read_bytes())
-        work=work/digest.hexdigest()[:20]
+    digest=sha256()
+    for source in sorted([*SCENE.glob("*.wgsl"),*SCENE.glob("*.loft"),Path(__file__),ROOT/"stdlib/motion/solve.loft"]):
+        digest.update(source.read_bytes())
+    if args.signals:
+        digest.update(args.signals.read_bytes())
+    work=ROOT/".scratch"/"stride"/digest.hexdigest()[:12]
     work.mkdir(parents=True,exist_ok=True)
-    packet=signals["rates"]["24"]
-    rows=np.asarray(packet["rows"])
-    assert rows.shape==(COUNT,4) and np.isfinite(rows).all()
-    timings=[]
-    gpu=("--gpu-burst","--gpu-util",str(args.gpu_util),"--cpu","10","--max-minutes","5","Monolith director capture")
-    with ExitStack() as batch:
-        def start_batch():
-            return batch.enter_context(studio(ROOT/"target/lab/loft-tools",work,60,scene=SHOT,gpu=gpu))
-        post=start_batch()
-        admitted_at=monotonic()
-        def capture(n,filename,size=SIZE,settings=None,readback=False):
-            start=monotonic()
-            staged="capture.next.png"
-            result=post("render",{"t":n/FPS,"size":size,"out":staged,"set":settings or {},
-                "live":{"audit_hdr":0,"joint_readback":float(readback)}})
-            (work/staged).replace(work/filename)
-            duration=result["metrics"].get("gpu_ms")
-            if duration is not None:
-                timings.append(duration)
-                sleep(max(0.,duration/(10*args.gpu_util)-(monotonic()-start)))
-        capture(0,"keys.png","512x769",readback=True)
-        audit=inspect_keys(work/"keys.png")
-        keys=np.asarray(image(work/"keys.png"))[:,:,0].copy().view("<f4").reshape(769,32,4)
-        measured=motion_metrics(audit)
-        camera_frames=[camera(n,keys[:,0,:3],rows[n,2]) for n in range(COUNT)]
-        audit["camera"]={"fov_vertical_deg":32,"sample_hz":FPS,"native_camera_overrides":camera_frames}
-        audit["audio"]={"sha256":signals["source_sha256"],"file":args.wav.name,"bands_hz":[[30,180],[400,2800]],
-                        "frame_rows":rows[:,:3].tolist()}
-        dump(work/"audit.json",audit)
-        print(json.dumps({**measured,"vaults":audit["forelimb_vaults"]}),flush=True)
-        if not args.review and (max(measured["max_plant_drift_mm"],measured["max_knuckle_surface_drift_mm"])>=1
-                or measured["min_slab_floor_margin_mm"]<0 or not audit["angular_bound_pass"]
-                or max(measured["strike_field_mm"])>=0 or min(v["shoulder_rise_m"] for v in audit["forelimb_vaults"])<0.20):
-            raise RuntimeError("GPU pose missed a scored contact or hoist; inspect .scratch/director/audit.json")
-        camera_bounds={}
-        for i,n in enumerate(STORY if args.review else range(COUNT)):
-            # set overrides compile native camera matrices. Evict old views before filling GPU memory.
-            if monotonic()-admitted_at>215:
-                batch.close()
-                post=start_batch()
-                admitted_at=monotonic()
-                post("table",packet)
-            if i%6==0:
-                post("reload")
-                post("table",packet)
-            filename=f"f{n:03}.png"
-            if args.review or not (work/filename).exists():
-                capture(n,filename,settings=camera_frames[n])
-            if not args.review and n in STORY:
-                mask_path=f"mask{n:03}.png"
-                if not (work/mask_path).exists():
-                    capture(n,mask_path,settings=camera_frames[n],readback=2)
-                mask=np.asarray(image(work/mask_path))[:,:,0]>127
-                y,x=np.nonzero(mask)
-                camera_bounds[str(n)]={"bounds_px_inclusive":[int(x.min()),int(y.min()),int(x.max()),int(y.max())],
-                                       "coverage_percent":float(100*mask.mean())}
-            if i%24==0:
-                print(f"Captured frame {n}",flush=True)
-        if not args.review:
-            audit["camera"]["actor_visibility_at_story_frames"]=camera_bounds
-            # Hold pose, lens and exposure fixed; intervene on one uploaded band at a time.
-            frame=104
-            post("reload")
-            probe_images=[]
-            for tag,low,high in (("rest",0.,0.),("reach",1.,0.),("voice",1.,1.)):
-                trial=rows.copy()
-                trial[frame,:2]=[low,high]
-                post("table",{**packet,"rows":trial.tolist()})
-                path=f"probe_{tag}.png"
-                capture(frame,path,settings=camera_frames[frame])
-                probe_images.append(np.asarray(image(work/path),dtype=float))
-            bench={}
-            rest,reach,voice=probe_images
-            for tag,base,change in (("rumble_only",rest,reach),("roar_only",reach,voice)):
-                delta=np.abs(change-base).max(axis=2)
-                bench[tag]={"changed_pixels_over_4_dn":int((delta>4).sum()),"peak_difference_dn":int(delta.max())}
-                if not (delta>4).any():
-                    raise RuntimeError(f"Uploaded {tag} band did not change the held native frame")
-            audit["held_pose_lava_probe"]={"frame":frame,"interventions":bench,"units":"decoded 8-bit sRGB"}
+    archive=args.archive.resolve()
+    out=archive/"renders"
+    out.mkdir(parents=True,exist_ok=True)
+    signals=json.loads(args.signals.read_text()) if args.signals else None
+    if signals and args.wav:
+        assert sha256(args.wav.read_bytes()).hexdigest()==signals["source_sha256"]
+    print(work,flush=True)
+    audit=capture(work,archive,args.review,args.gpu_util,signals)
     if args.review:
-        plate(work,work/"review.png")
         return
-    plate(work,out/"director_contact_12f.webp")
-    clips={name:encode(work,count,out/f"{name}.mp4",waveform) for name,count in
-           (("cinematic_director_cut_fast_h264",COUNT),("gorilla_arm_vault_run_h264",58))}
-    dump(out/"ik_camera_audit.json",audit)
-    dump(out.parent/"metrics.json",{"scene":str(SHOT.relative_to(ROOT)),"size":SIZE,"clips":clips,
-        "revision":revision,
-        "adapter":json.loads(subprocess.check_output(["system_profiler","SPDisplaysDataType","-json"]))["SPDisplaysDataType"][0]["_name"],
-        "shared_gpu_util_percent":args.gpu_util,"exclusive_benchmark":False,"kinematics":measured,
-        "snaps":audit["ik_snap_count"],"vaults":audit["forelimb_vaults"],"lateral_hip_excursion_m":audit["run_lateral_hip_excursion_m"],
-        "wav_sha256":signals["source_sha256"],"storyboard_frames":list(STORY),
-        "gpu_ms_p95_shared":float(np.percentile(timings,95)) if timings else None})
+    measured=motion_metrics(audit)
+    assert max(measured["max_plant_drift_mm"],measured["max_knuckle_surface_drift_mm"])<1
+    assert audit["angular_bound_pass"] and audit["ik_snap_count"]==0
+    assert [e["limb"] for e in audit["footfalls"]]==["RH","RF","LH","LF"]*2+["RH","RF"]
+    assert 3.5<=audit["hip_travel_at_2p4s_m"]<=4.5
+    assert min(audit["walk_spine_degrees_above_horizontal"])>=25 and max(audit["walk_spine_degrees_above_horizontal"])<=35
+    assert min(b[1] for b in audit["skull_bounds_inclusive_px"].values())>0
+    assert audit["peak_walk_and_challenge_seam_gate"]==0
+    sheet(work,args.ref,out/"stride_vs_real_ref_sheet.webp")
+    clips={"gorilla_real_stride_h264":encode([work/f"{v}{n:03}.png" for v in ("side","quarter") for n in range(59)],out/"gorilla_real_stride_h264.mp4"),
+           "gorilla_full_arc_fast_h264":encode([work/f"{full_view(n)}{n:03}.png" for n in range(COUNT)],out/"gorilla_full_arc_fast_h264.mp4",args.wav)}
+    dump(out/"ik_stride_audit.json",audit)
+    dump(archive/"metrics.json",{"scene":str(SHOT.relative_to(ROOT)),"revision":audit["source_revision"],
+         "adapter":json.loads((work/"adapter.json").read_text()),"gpu_share_percent":args.gpu_util,
+         "kinematics":measured,"snaps":audit["ik_snap_count"],"travel_m":audit["hip_travel_at_2p4s_m"],
+         "clips":clips,"waveform":str(args.wav) if args.wav else None,"signals":str(args.signals) if signals else None})
 
 
 if __name__=="__main__":

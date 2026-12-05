@@ -16,6 +16,8 @@ fn pose_parts(@builtin(global_invocation_id) thread: vec3u) {
     var at = MotionKeys[k+2u].xyz;
     var rot = MotionKeys[k+3u];
     if id==0u { at=MotionKeys[k].xyz; rot=MotionKeys[k+1u]; }
+    // The long lumbar plate bridges the advancing rib cage and low pelvis.
+    if id==1u { at=mix(at,MotionKeys[k].xyz,0.44*MotionKeys[k+31u].y); }
     if id>=15u {
       let right = id>=40u;
       let i = select(id,id-25u,right);
@@ -71,7 +73,9 @@ fn pose_parts(@builtin(global_invocation_id) thread: vec3u) {
     part.center_radius=vec4f(center,select(0.135,1.04,id==HEAD));
     part.controls=vec4f(select(0.29,0.76,id==HEAD),face.y,face.x,face.z);
     let audio_row=CurrentAudio[0];
-    part.planes[0]=vec4f(audio_row.xyz,MotionKeys[k+31u].x);
+    let score=MotionKeys[k+31u];
+    part.planes[0]=vec4f(score.z*(0.62+0.38*audio_row.x),
+                         score.z*score.w*(0.60+0.40*audio_row.y),score.z,score.x);
   }
   ActingParts[id] = part;
 }

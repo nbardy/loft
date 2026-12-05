@@ -123,6 +123,8 @@ def floor_audit(keys, scene):
         z = unit(np.cross([1.,0.,0.],y))
         basis = np.column_stack((np.cross(y,z),y,z))
         pivot,at,q = hips,keys[:,2,:3],keys[:,3]
+        if idx == 1:
+            at=at+(keys[:,0,:3]-at)*(0.44*keys[:,31,1:2])
         if idx == 0:
             at,q = keys[:,0,:3],keys[:,1]
         if idx >= 15:
