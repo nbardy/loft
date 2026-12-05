@@ -53,7 +53,7 @@ fn bake() {
     let fan = ease(6.52,7.29,t);
     let impact = select(0.,1.,tick==544 || tick==580 || tick==612);
     let walk_time=t;
-    let gait=1.-ease(2.65,3.62,t);
+    let gait=1.-ease(2.94,3.70,t);
     let phase=6.2831853*walk_time/PERIOD;
     var goals: array<vec3f,4>;
     var holds: array<f32,4>;
@@ -73,7 +73,13 @@ fn bake() {
       var lift=select(0.18,0.29,i<2u)*bump;
       if i<2u {
         let l=0.991*(distance(b.socket,b.hinge)+distance(b.hinge,b.tip));
-        let offset=clamp(distance_run(t)-distance_run(touchdown+stance*0.5),-0.527,0.527);
+        let mid=distance_run(touchdown+stance*0.5);
+        let next_touch=touchdown+PERIOD;
+        // The braking step lands closer to its shoulder. Carry its new arc
+        // height through recovery so the socket has no jump on touchdown.
+        let recovery=mix(distance_run(touchdown+stance)-mid,
+                         distance_run(next_touch)-distance_run(next_touch+stance*0.5),ease(0.,1.,u));
+        let offset=select(distance_run(t)-mid,recovery,u>0.);
         // A loaded shoulder describes the top of a long circle over a fixed fist.
         scapula[i]=b.tip.y-0.008+sqrt(l*l-offset*offset-0.30*0.30);
         wrist_flex[i]=0.30*bump;
@@ -94,7 +100,7 @@ fn bake() {
     velocity=(next-com)/DT;
     com=next;
     load={{SPRING}}(load,-0.12*breath,-0.55*impact,2.45,0.42,DT);
-    let turn_goal=TURN*(1.-ease(2.72,3.45,t));
+    let turn_goal=TURN*(1.-ease(2.93,3.51,t));
     turn={{SPRING}}(turn,turn_goal,0.,2.35,0.50,DT);
     open={{SPRING}}(open,fan-0.22*ease(6.40,6.60,t)*(1.-ease(6.60,6.89,t)),0.,1.85,0.36,DT);
     recoil={{SPRING}}(recoil,0.20*roar-0.13*breath,2.35*impact,2.85,0.38,DT);
@@ -113,7 +119,7 @@ fn bake() {
     let reach=0.96*gait*vec2f(sin(turn.x),cos(turn.x));
     let chest=vec3f(hip.x+reach.x,mix(hip.y-0.035*(1.-ease(2.87,3.38,t)),chest_y,gait)+0.40*load.x,
                     hip.z+reach.y-0.31*recoil.x);
-    let head=chest+{{ROTATE}}(chest_q,NECK-HIPS)+gait*vec3f(-0.37*forward().x,0.75,-0.37*forward().y);
+    let head=chest+{{ROTATE}}(chest_q,NECK-HIPS)+gait*vec3f(-0.19*forward().x,0.75,-0.19*forward().y);
     let head_q=orient(TURN*(1.-ease(2.44,3.15,t))+0.043*gait*sin(phase),neck.x,0.075*open.x);
     MotionKeys[base]=vec4f(hip,1.); MotionKeys[base+1u]=hip_q;
     MotionKeys[base+2u]=vec4f(chest,1.); MotionKeys[base+3u]=chest_q;

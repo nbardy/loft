@@ -9,3 +9,11 @@ Read the v3 specification at rollout base 25f1aa22 and started the study branch 
 **Alternatives.** Slowing the old bounding cycle preserves paired catches. A tracking camera would also conceal how far the animal moves. Use two complete passes of the same walk, a fixed profile and a fixed three-quarter, over a world-space metre grid. Keep the skull entirely in frame during the close-up. Gate head heat through the acting score and use the carved orbital field for its spatial mask. Keep cold mineral highlights legible.
 
 **Observation.** Pending the first native pose readback and exposure strip.
+
+## 2026-12-05 16:45 KST · Resolve the last left catch
+
+**Observed.** The first compiled bake, evaluated on the CPU while Metal waited for normal memory pressure, produced all ten scheduled touchdowns and a 29.98–30.43° back. The profile blocking strip shows forward passage across the shot and a nearly level withers line. Across the four complete hand supports the shoulder advanced 1.04 m over its hand and rose 6.4–6.6 cm. At tick 264, after braking, the last left catch missed by 35.86 mm. Its scapula jumped from the cruising liftoff height to the stopped landing height in one tick. The early yaw then continued to lengthen that arm. These are provisional figures from the compiled-shader interpreter; the archive uses native GPU readback.
+
+**Direction.** Blend the pendulum's old liftoff and new touchdown offsets during recovery, and retain the walk's trunk line until that hand starts releasing. The head was stacked over the near shoulder in the profile block-in. Move it forward by 18 cm, retaining approximately 40 cm of fingertip lead at catch.
+
+**Alternatives.** Raising the angular speed cap would hide the scapula discontinuity. Shortening the declared contact interval would leave the visible stone sliding. Correct the path and keep both measurements.
