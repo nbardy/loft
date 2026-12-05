@@ -38,7 +38,8 @@ fn sheet_field(p: vec3f, setup: vec4f) -> f32 {
     let fold = fabric_drape(q.xy,u32(setup.x),u32(setup.y));
     let width = .116+.011*sin(18.*q.y+.5);
     // The free edge sags between the sides and curls up toward one corner.
-    let hem = q.y+.027*q.x-.012*exp(-pow((q.x+.030)/.061,2.));
+    let sag = (q.x+.030)/.061;
+    let hem = q.y+.027*q.x-.012*exp(-sag*sag);
     let top = q.y+.024*q.x+.006*sin(21.*q.x);
     // Central sheet is a 0.9 mm shell. The distance to the heightfield is
     // conservatively scaled by its analytic gradient bound over the ray box.
