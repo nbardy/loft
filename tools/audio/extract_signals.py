@@ -71,13 +71,18 @@ def envelopes(samples, stems=None):
         ]
     )
     # A band with only filter leakage must stay dark even when normalized on its own clip.
-    reference = np.sqrt(np.max(np.add.reduceat(np.mean(samples**2, axis=1), starts) / counts))
+    reference = np.sqrt(
+        np.max(np.add.reduceat(np.mean(samples**2, axis=1), starts) / counts)
+    )
     scale = np.maximum(raw.max(axis=0), max(reference * 0.12, 1e-10))
     ticks = np.round(raw / scale, 6)
     starts = np.arange(0, len(ticks), 4)
     counts = np.diff(np.r_[starts, len(ticks)])
     frames = np.column_stack(
-        [np.add.reduceat(ticks[:, 0], starts) / counts, np.maximum.reduceat(ticks[:, 1:], starts, axis=0)]
+        [
+            np.add.reduceat(ticks[:, 0], starts) / counts,
+            np.maximum.reduceat(ticks[:, 1:], starts, axis=0),
+        ]
     )
     return ticks, np.round(frames, 6), scale
 
@@ -92,8 +97,21 @@ def plot(path, name, ticks, frames):
     fig, axes = plt.subplots(3, 1, figsize=(12, 6.4), dpi=120, sharex=True)
     fig.subplots_adjust(left=0.19, right=0.974, top=0.84, bottom=0.12, hspace=0.30)
     fig.patch.set_facecolor("#12171c")
-    fig.text(0.055, 0.926, "Sound to motion and light", color="white", fontsize=21, weight="bold")
-    fig.text(0.055, 0.875, name + "   /   normalized pressure envelopes", color="#bdcbd2", fontsize=10)
+    fig.text(
+        0.055,
+        0.926,
+        "Sound to motion and light",
+        color="white",
+        fontsize=21,
+        weight="bold",
+    )
+    fig.text(
+        0.055,
+        0.875,
+        name + "   /   normalized pressure envelopes",
+        color="#bdcbd2",
+        fontsize=10,
+    )
     labels = [
         ("Seam reach", "30–180 Hz", "#6ac9ce"),
         ("Roar emission", "400–2,800 Hz", "#ffa16f"),
@@ -104,20 +122,38 @@ def plot(path, name, ticks, frames):
         times = np.arange(len(ticks)) / 96
         ax.fill_between(times, ticks[:, i], step="post", color=color, alpha=0.23)
         ax.step(times, ticks[:, i], where="post", lw=1.1, color=color, label="96 Hz")
-        ax.scatter((np.arange(len(frames)) + 0.5) / 24, frames[:, i], s=5, color="#e2e8e9", label="24 Hz")
+        ax.scatter(
+            (np.arange(len(frames)) + 0.5) / 24,
+            frames[:, i],
+            s=5,
+            color="#e2e8e9",
+            label="24 Hz",
+        )
         ax.set_ylim(-0.025, 1.06)
         ax.set_yticks([0, 0.5, 1])
         ax.tick_params(colors="#c2cfd6", length=0, pad=6)
         ax.grid(axis="y", color="#354149", lw=0.6)
         for spine in ax.spines.values():
             spine.set_visible(False)
-        ax.text(-0.174, 0.62, label, transform=ax.transAxes, color=color, fontsize=12, weight="bold")
-        ax.text(-0.174, 0.39, subtitle, transform=ax.transAxes, color="#c2cfd6", fontsize=9)
+        ax.text(
+            -0.174,
+            0.62,
+            label,
+            transform=ax.transAxes,
+            color=color,
+            fontsize=12,
+            weight="bold",
+        )
+        ax.text(
+            -0.174, 0.39, subtitle, transform=ax.transAxes, color="#c2cfd6", fontsize=9
+        )
     axes[0].legend(loc="upper right", frameon=False, labelcolor="white", ncol=2)
     axes[-1].set(xlim=(0, len(ticks) / 96), xlabel="Time from WAV sample zero (s)")
     axes[-1].xaxis.label.set_color("#d1dbe0")
     fig.canvas.draw()
-    Image.fromarray(np.asarray(fig.canvas.buffer_rgba())[:, :, :3]).save(path, quality=95, method=6)
+    Image.fromarray(np.asarray(fig.canvas.buffer_rgba())[:, :, :3]).save(
+        path, quality=95, method=6
+    )
     plt.close(fig)
 
 
@@ -165,7 +201,9 @@ def read_wav(path):
     if source_hz != HZ:
         # A streaming resampler can swallow a very short WAV in its filter delay.
         divisor = math.gcd(HZ, source_hz)
-        samples = signal.resample_poly(samples, HZ // divisor, source_hz // divisor, axis=0)
+        samples = signal.resample_poly(
+            samples, HZ // divisor, source_hz // divisor, axis=0
+        )
     return samples, source_hz, duration
 
 
@@ -174,8 +212,13 @@ def main():
     parser.add_argument("wav", type=Path)
     parser.add_argument("--out", type=Path, default=Path("."))
     parser.add_argument("--plot", action="store_true")
-    parser.add_argument("--stems", nargs=2, type=Path, metavar=("MOUTH", "IMPACTS"),
-                        help="Aligned WAV stems whose sum reconstructs the master")
+    parser.add_argument(
+        "--stems",
+        nargs=2,
+        type=Path,
+        metavar=("MOUTH", "IMPACTS"),
+        help="Aligned WAV stems whose sum reconstructs the master",
+    )
     parser.add_argument("--output-name", default="audio_signals.json")
     args = parser.parse_args()
     samples, source_hz, duration = read_wav(args.wav)
@@ -185,7 +228,9 @@ def main():
         for path in args.stems:
             stem, hz, seconds = read_wav(path)
             if (hz, seconds, stem.shape) != (source_hz, duration, samples.shape):
-                parser.error(f"stem clock or channel count differs from the master: {path}")
+                parser.error(
+                    f"stem clock or channel count differs from the master: {path}"
+                )
             stems.append(stem)
         if np.max(np.abs(samples - stems[0] - stems[1])) > 3 / 32768:
             parser.error("stems do not sum to the delivered master")
@@ -193,7 +238,11 @@ def main():
     rates = {}
     for hz, values in [(96, ticks), (24, frames)]:
         rows = np.column_stack([values, np.zeros(len(values))])
-        rates[str(hz)] = {"table": "AudioSignals", "replace": True, "rows": rows.tolist()}
+        rates[str(hz)] = {
+            "table": "AudioSignals",
+            "replace": True,
+            "rows": rows.tolist(),
+        }
     document = {
         "source_sha256": hashlib.sha256(args.wav.read_bytes()).hexdigest(),
         "source_rate_hz": source_hz,
@@ -205,8 +254,10 @@ def main():
         "rates": rates,
     }
     if args.stems:
-        document["stem_sha256"] = {role: hashlib.sha256(path.read_bytes()).hexdigest()
-                                   for role, path in zip(("mouth", "impacts"), args.stems)}
+        document["stem_sha256"] = {
+            role: hashlib.sha256(path.read_bytes()).hexdigest()
+            for role, path in zip(("mouth", "impacts"), args.stems)
+        }
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / args.output_name).write_text(
         json.dumps(document, separators=(",", ":"), allow_nan=False) + "\n"
