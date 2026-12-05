@@ -19,7 +19,7 @@
 struct SpecimenSurface { albedo: vec3f, normal: vec3f, roughness: f32, f0: f32 }
 fn quarry_specimen(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,ctl: vec4f,
                    seed: u32,scale: f32,depth: f32) -> SpecimenSurface {
-  let s = granite_obsidian(p,n,gravity,fp,seed,scale,depth);
+  let s = granite_obsidian(p,n,gravity,fp,seed,scale,depth,obsidian_phases(p,fp,seed,scale,depth));
   return SpecimenSurface(s.albedo,s.normal,s.roughness,.04);
 }
 {{CARVED_STUDIO}}

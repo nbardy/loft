@@ -11,6 +11,11 @@ fn fracture_cut(p: vec3f, scale: f32, seed: u32) -> FractureCut {
     let t = dot(q.xy,axis)+.32*sin(phase);
     let y = dot(q.xy,vec2f(-axis.y,axis.x));
     let z = q.z;
+    return fracture_profile(t,y,z,scale,phase,axis);
+}
+
+// A rigid chart may pin the same B+H profile to a known flaw in the host.
+fn fracture_profile(t: f32,y: f32,z: f32,scale: f32,phase: f32,axis: vec2f) -> FractureCut {
     let bend = .12*sin(4.1*t+1.8*z+phase)+.043*sin(9.*t-2.1*z+phase);
     let c = y-.19*z-bend-.15*sin(phase);
     let width = .069+.035*cos(4.7*t-2.2*z+phase)+.021*sin(10.*t+.9*z);

@@ -288,7 +288,24 @@ fn cut_scale(radius: f32) -> f32 { return clamp(.90*radius,.090,.52); }
 fn rock_cut(p: vec3f,id: u32) -> FractureCut {
   let rock = rock_frame(id);
   let seed = u32({{CONTROLS}}().x)^continuum_hash(id*2654435761u+17u);
-  return fracture_cut(transpose(rock.axes)*(p-rock.center),cut_scale(rock.radius),seed);
+  let local = transpose(rock.axes)*(p-rock.center);
+  if id==HEAD && round({{PRESET}}())==9. {
+    let side = u32(local.x>0.);
+    let origin = transpose(rock.axes)*({{EMBER_CENTER}}(side)-rock.center);
+    let q = local-origin;
+    let axis = normalize(vec2f(select(-.42,.48,side==1u),.89));
+    let perp = vec2f(-axis.y,axis.x);
+    let phase = select(.82,2.48,side==1u);
+    let scale = .255;
+    // At the socket t=z=0, so .313*sin(phase) cancels B+H's lateral offset.
+    var cut = fracture_profile(dot(q.xy,axis)/scale,dot(q.xy,perp)/scale+.313*sin(phase),
+                               q.z/scale,scale,phase,axis);
+    // The cut vanishes before changing side or crossing the back of the skull.
+    // Min with these unit-slope planes preserves the inherited 2.90 bound.
+    cut.height = max(0.,min(cut.height,min(local.z-.13,abs(local.x)-.024)));
+    return cut;
+  }
+  return fracture_cut(local,cut_scale(rock.radius),seed);
 }
 
 fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bool) -> StoneSurface {
@@ -305,7 +322,9 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
       let signal = {{SIGNALS}}();
       let pitch = signal.z;
       let rest = vec3f(q.x,cos(pitch)*q.y-sin(pitch)*q.z,sin(pitch)*q.y+cos(pitch)*q.z);
-      emit = roar_radiance(molten_eye(rest,fp,0.,side),signal.y);
+      // Quiet coals stay below the film knee. The roar opens the hot pool.
+      let opening = max(.25*signal.x,signal.y);
+      emit = (.025+.63*opening)*roar_radiance(molten_eye(rest,fp,0.,side),signal.y);
     }
     return StoneSurface(vec3f(0),n,1.,0.,0.,0.,0.,emit,1.,vec3f(0));
   }
@@ -536,7 +555,7 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
       first = SurfaceHit(p,n,f32(masks>>5u)/31.,f32(masks&31u)/31.,id);
     }
     let channel = u32(round({{VOLUME_CONTROLS}}().y));
-    if carving() && channel>0u {
+    if carving() && channel>0u && !(channel==6u && round({{PRESET}}())==9.) {
       if first.id<LEFT_EYE || first.id==HEAD {
         var aov = vec3f(0.);
         switch channel {
@@ -550,6 +569,13 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
             let l = normalize(vec3f(-.91,.23,.35));
             aov = vec3f(f32(dot(first.n,l)>0. && ray_hit(ray_origin(first,l),l,0.,FAR,false,MISS).id==MISS));
           }
+          case 7u: {
+            if first.id==HEAD {
+              // Independent uncut host field, sampled at the visible carved hit.
+              let recess = -head_distance(first.p);
+              aov = vec3f(max(0.,recess)/.040,f32(recess>.001),1.);
+            }
+          }
           default: { aov = vec3f(1); }
         }
         color += aov*tap_weight;
@@ -557,13 +583,13 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
       continue;
     }
     if first.id == MISS {
-      if !audit { color += studio_backdrop(d)*tap_weight; }
+      if !audit && channel==0u { color += studio_backdrop(d)*tap_weight; }
       continue;
     }
     var backdrop = 0.;
     if first.id == FLOOR { backdrop = smoothstep(10.,33.,distance(frame.eye.xyz,first.p)); }
     if backdrop >= 1. {
-      if !audit { color += studio_backdrop(d)*tap_weight; }
+      if !audit && channel==0u { color += studio_backdrop(d)*tap_weight; }
       continue;
     }
     let fp = 2.*distance(frame.eye.xyz,first.p)/(f32(frame.size.y)*abs(frame.view_proj[1][1]));
@@ -571,10 +597,14 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
     // half-width cone into both the donor lookup and subsequent bounces.
     let tap_width = fp*select(1.,.5,round({{PRESET}}())>=7.);
     let surface = material(first,tap_width,-d,variant,true);
+    if channel==6u && round({{PRESET}}())==9. {
+      if first.id<LEFT_EYE { color += surface.albedo*tap_weight; }
+      continue;
+    }
     for (var i=select(tap,batch-1u,batch>0u); i<select(count,batch,batch>0u); i+=4u) {
       if {{LAVA_AUDIT}}()>3.5 {
         let lit = any(surface.emission>vec3f(0));
-        color += vec3f(f32(lit && first.id==HEAD),f32(lit && (first.id==LEFT_EYE || first.id==RIGHT_EYE)),0);
+        color += vec3f(f32(lit && first.id==HEAD),f32(lit && (first.id==LEFT_EYE || first.id==RIGHT_EYE)),f32(lit && first.id<LEFT_EYE));
         continue;
       }
       if {{LAVA_AUDIT}}()>2.5 {
