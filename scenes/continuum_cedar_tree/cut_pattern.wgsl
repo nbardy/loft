@@ -24,7 +24,7 @@ fn tear_lane(u: f32,v: f32,period: f32,seed: u32,splinter: bool) -> f32 {
         let phase = TURN*r.z;
         // The centre leans independently on each plate. The small edge
         // nick runs along the blade and dies with the parent tear.
-        let center = .032*(r.z-.5)+.15*(r.w-.5)*y
+        let center = .032*(r.z-.5)+.032*(r.w-.5)*y
             +.008*sin(24.*y+phase)+.0025*sin(71.*y-phase);
         let x = u-f32(lane)*pitch-center;
         let left = select(.013+.011*r.x,.005+.009*r.x,splinter);

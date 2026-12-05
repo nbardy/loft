@@ -104,7 +104,7 @@ fn soil_distance(p: vec3f) -> f32 {
 
 struct SceneField { value: f32, step_m: f32, id: u32 }
 
-fn scene_field(p: vec3f,carve: bool) -> SceneField {
+fn scene_field(p: vec3f,carve: bool,forest: bool) -> SceneField {
     let a = bole_site(p);
     let b = limb_site(p,BRANCH);
     let c = limb_site(p,STUMP);
@@ -112,7 +112,8 @@ fn scene_field(p: vec3f,carve: bool) -> SceneField {
     let branch = max(b.cap,carved_side(b,BRANCH,carve));
     let stump = max(c.cap,carved_side(c,STUMP,carve));
     let tree = join_wood(bole,branch);
-    let soil = soil_distance(p);
+    var soil = 1e4;
+    if !forest { soil = soil_distance(p); }
     let wood = min(tree,stump);
     let value = min(wood,soil);
     var id = select(BRANCH,BOLE,bole<=branch);

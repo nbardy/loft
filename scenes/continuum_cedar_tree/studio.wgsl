@@ -35,13 +35,14 @@ fn cedar_cut(uv: vec2f,period: f32,side: f32,id: u32) -> f32 {
 
 {{SCULPT}}
 {{FINISH}}
+{{FOREST}}
 
 struct CedarHit { p: vec3f, ng: vec3f, t: f32, id: u32 }
 
-fn trace(o: vec3f,d: vec3f,limit: f32,carve: bool,want_normal: bool) -> CedarHit {
+fn trace(o: vec3f,d: vec3f,limit: f32,carve: bool,want_normal: bool,forest: bool) -> CedarHit {
     var hit = CedarHit(vec3f(0),vec3f(0,1,0),limit,0u);
     if d.y<-.00001 {
-        let floor_t = (-.222-o.y)/d.y;
+        let floor_t = (select(-.222,-.018,forest)-o.y)/d.y;
         if floor_t>0. && floor_t<limit { hit=CedarHit(o+d*floor_t,hit.ng,floor_t,FLOOR); }
     }
     // Slab test keeps open studio rays out of the field. Clamp the
@@ -55,7 +56,7 @@ fn trace(o: vec3f,d: vec3f,limit: f32,carve: bool,want_normal: bool) -> CedarHit
     let end = min(hit.t,min(exit.x,min(exit.y,exit.z)));
     for (var j=0u;j<1100u && t<end;j++) {
         let p = o+d*t;
-        let s = scene_field(p,carve);
+        let s = scene_field(p,carve,forest);
         if s.value<HIT_M {
             hit = CedarHit(p,hit.ng,t,s.id);
             if want_normal { hit.ng=scene_normal(p,carve,s.id); }
@@ -66,7 +67,14 @@ fn trace(o: vec3f,d: vec3f,limit: f32,carve: bool,want_normal: bool) -> CedarHit
     return hit;
 }
 
-fn cedar_direct(h: CedarHit,s: CedarSurface,wo: vec3f,xi: vec4f,rake: bool,carve: bool) -> vec3f {
+fn hit_material(h: CedarHit,fp: MaterialFootprint,seed: u32,clay: bool,carve: bool,forest: bool) -> CedarSurface {
+    if h.id==FLOOR && forest { return forest_floor(h.p,h.ng,fp); }
+    return material(h.p,h.ng,h.id,fp,seed,clay,carve);
+}
+
+fn cedar_direct(h: CedarHit,s: CedarSurface,wo: vec3f,xi: vec4f,rig: u32,carve: bool) -> vec3f {
+    let rake = rig==1u;
+    let forest = rig==2u;
     let primary = select(.73,.86,rake);
     var index = 0u;
     var probability = primary;
@@ -75,7 +83,11 @@ fn cedar_direct(h: CedarHit,s: CedarSurface,wo: vec3f,xi: vec4f,rake: bool,carve
         probability=select(.13,.14,rake);
         if !rake && xi.x>=.86 { index=2u; probability=.14; }
     }
-    let c = sheet_card(index,rake,false);
+    var c = sheet_card(index,rake,false);
+    if forest {
+        c = SheetCard(FOREST_SUN,vec2f(.071,.038),vec3f(182.,128.,69.));
+        probability = 1.;
+    }
     let axis = normalize(c.axis);
     let right = normalize(cross(vec3f(0,1,0),axis));
     let extent = c.extent+vec2f(.013);
@@ -83,18 +95,21 @@ fn cedar_direct(h: CedarHit,s: CedarSurface,wo: vec3f,xi: vec4f,rake: bool,carve
     let l = normalize(axis+right*xy.x+cross(axis,right)*xy.y);
     let nl = dot(s.normal,l);
     if nl<=0. || dot(h.ng,l)<=0. { return vec3f(0); }
-    if trace(h.p+.00043*h.ng+.00012*l,l,14.,carve,false).id!=0u { return vec3f(0); }
+    if trace(h.p+.00043*h.ng+.00012*l,l,14.,carve,false,forest).id!=0u { return vec3f(0); }
     let cosine = dot(axis,l);
     let light = c.radiance*card(l,c.axis,c.extent,0.)*(4.*extent.x*extent.y*cosine*cosine*cosine/probability);
     let f0 = vec3f(.042);
     let tangent = transpose(continuum_surface_frame(s.normal));
     let diffuse = s.color*(1.-op_schlick(f0,nl))*(nl/OP_PI);
     let spec = continuum_smooth_ggx_lobe(tangent*wo,tangent*l,s.roughness,f0)*nl;
-    return (diffuse+spec)*light;
+    var transmission = 1.;
+    if forest { transmission = canopy_gap(h.p); }
+    return (diffuse+spec)*light*transmission;
 }
 
-fn wood_path(h0: CedarHit,s0: CedarSurface,v: vec3f,pitch: f32,rake: bool,seed: u32,
+fn wood_path(h0: CedarHit,s0: CedarSurface,v: vec3f,pitch: f32,rig: u32,seed: u32,
              carve: bool,clay: bool,i: u32,count: u32,key: u32) -> vec3f {
+    let forest = rig==2u;
     var h = h0;
     var s = s0;
     var wo = v;
@@ -106,20 +121,23 @@ fn wood_path(h0: CedarHit,s0: CedarSurface,v: vec3f,pitch: f32,rake: bool,seed: 
         var xi = strata(i,count,hash_u(0x537e9a17u*(bounce+1u)));
         xi.y = fract(xi.y+.31*rnd(salt+51u));
         xi.z = fract(xi.z+.31*rnd(salt+73u));
-        light += weight*cedar_direct(h,s,wo,xi,rake,carve);
+        light += weight*cedar_direct(h,s,wo,xi,rig,carve);
         let b = studio_sample_bsdf(h.ng,s.normal,s.color,s.roughness,vec3f(.042),wo,
             strata(i,count,hash_u(salt+0x97532acbu)));
         weight *= b.weight;
         if max(weight.x,max(weight.y,weight.z))<.00008 { break; }
-        let next = trace(h.p+.00043*h.ng+.00012*b.d,b.d,14.,carve,true);
+        let next = trace(h.p+.00043*h.ng+.00012*b.d,b.d,14.,carve,true,forest);
         // The cards are integrated by next-event estimation. A BSDF miss
         // supplies only the lower-frequency environment, exactly once.
-        if next.id==0u { return light+weight*sheet_fill(b.d,rake); }
+        if next.id==0u {
+            let fill = select(sheet_fill(b.d,rig==1u),forest_sky(b.d),forest);
+            return light+weight*fill;
+        }
         if bounce==2u { break; }
         cone=continuum_advance_cone(cone,next.t,0.,select(1.,b.roughness,b.specular));
         wo = -b.d;
         h = next;
-        s = material(h.p,h.ng,h.id,continuum_fp_from_cone(cone,h.ng,wo),seed,clay,carve);
+        s = hit_material(h,continuum_fp_from_cone(cone,h.ng,wo),seed,clay,carve,forest);
     }
     return light;
 }
@@ -136,6 +154,7 @@ fn camera(view: u32) -> Camera {
     switch view {
         case 1u: { return Camera(vec3f(-.245,1.22,.55),normalize(vec3f(-.33,.055,1.)),.78); }
         case 2u: { return Camera(vec3f(.982,2.15,.55),normalize(vec3f(.55,.43,1.)),.75); }
+        case 3u: { return Camera(vec3f(.38,1.33,.10),normalize(vec3f(.28,.15,1.)),4.28); }
         default: { return Camera(vec3f(-.105,1.49,0.),normalize(vec3f(.219,.24,1.)),4.48); }
     }
 }
@@ -174,11 +193,28 @@ fn photograph_sample(px: vec2f,offset: vec2f,size: vec2f,mode: vec4u,ctl: vec3f,
     let c = (px+offset-.5*size)*vec2f(1,-1)/size.x;
     let r = normalize(cross(vec3f(0,1,0),cam.v));
     let up = cross(cam.v,r);
-    let o = cam.center+6.*cam.v+cam.width*(r*c.x+up*c.y);
+    let forest = mode.y==2u;
+    let perspective = mode.x==3u;
+    let eye = cam.center+5.65*cam.v;
+    let gate = cam.width*(r*c.x+up*c.y);
+    let o = select(cam.center+6.*cam.v+gate,eye,perspective);
+    let ray = select(-cam.v,normalize(gate-5.65*cam.v),perspective);
     let channel = mode.z;
     let carve = ctl.x>.5;
     let seed = u32(round(ctl.z));
-    let h = trace(o,-cam.v,14.,carve,true);
+    let h = trace(o,ray,select(14.,85.,forest),carve,true,forest);
+    if forest && channel<=4u {
+        let terrain = forest_stems(o,ray,h.t);
+        let fern = forest_ferns(o,ray,terrain.t);
+        let set = select(terrain.rgb,fern.rgb,fern.t<terrain.t);
+        let t = min(terrain.t,fern.t);
+        if t<h.t || h.id==0u {
+            if channel==2u { return vec3f(.5,.5,1.); }
+            if channel==3u { return vec3f(.93); }
+            let color = select(vec3f(.20,.29,.32),set,t<h.t);
+            return forest_air(color,o,ray,t);
+        }
+    }
     if h.id==0u { return select(vec3f(0),backdrop(c),channel==0u || channel==4u); }
     let on_wood = h.id<=STUMP;
     switch channel {
@@ -191,14 +227,14 @@ fn photograph_sample(px: vec2f,offset: vec2f,size: vec2f,mode: vec4u,ctl: vec3f,
             if !on_wood { return vec3f(0); }
             let l = normalize(vec3f(-.92,.29,.24));
             if dot(l,h.ng)<=0. { return vec3f(0); }
-            let occluder = trace(h.p+.00043*h.ng+.00012*l,l,.115,carve,false);
+            let occluder = trace(h.p+.00043*h.ng+.00012*l,l,.115,carve,false,forest);
             return vec3f(f32(h.id==occluder.id));
         }
         case 8u: { return select(vec3f(0),.5+.5*h.ng,on_wood); }
         default: {}
     }
-    let pitch = cam.width/size.x;
-    let s = material(h.p,h.ng,h.id,continuum_fp_from_cone(pitch,h.ng,cam.v),seed,channel==4u,carve);
+    let pitch = cam.width/size.x*select(1.,h.t/5.65,perspective);
+    let s = hit_material(h,continuum_fp_from_cone(pitch,h.ng,-ray),seed,channel==4u,carve,forest);
     if channel==1u { return s.color; }
     if channel==2u { return .5+.5*s.normal; }
     if channel==3u { return vec3f(s.roughness); }
@@ -208,12 +244,13 @@ fn photograph_sample(px: vec2f,offset: vec2f,size: vec2f,mode: vec4u,ctl: vec3f,
     var c_hdr = vec3f(0);
     var count = 0u;
     for (var i=tap;i<mode.w;i+=tap_count) {
-        let path = wood_path(h,s,cam.v,pitch,mode.y==1u,seed,carve,channel==4u,i,mode.w,key);
+        let path = wood_path(h,s,-ray,pitch,mode.y,seed,carve,channel==4u,i,mode.w,key);
         if invalid(path) { return path; }
         c_hdr += path;
         count += 1u;
     }
     c_hdr /= f32(count);
+    if forest { return forest_air(c_hdr,o,ray,h.t); }
     // Let the sweep disappear into the studio surround at the edge of frame.
     if h.id==FLOOR {
         return mix(c_hdr,backdrop(c),smoothstep(2.3,5.7,length(h.p.xz)));

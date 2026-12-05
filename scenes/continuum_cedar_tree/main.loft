@@ -1,14 +1,14 @@
 use stdlib::materials::continuum::{ContinuumState}
 use stdlib::materials::continuum_bark::{continuum_bark,continuum_bark_inputs}
 
-# Lower bole, bark detail, and the sawn branch collar.
-param view: f = 0 in 0..2
-param rig: f = 0 in 0..1
+# Lower bole, bark detail, sawn branch and forest camera.
+param view: f = 0 in 0..3
+param rig: f = 0 in 0..2
 # Beauty, albedo, shading normal, roughness, clay, depth, wood ID, local shadow, geometric normal, seam.
 param channel: f = 0 in 0..9
 param carve: f = 1 in 0..1
 param audit_hdr: f = 0 in 0..1
-param samples: f = 24 in 1..128
+param samples: f = 16 in 1..128
 param seed: f = 17 in 1..65535
 # An optional film window keeps a tiled still in one camera and pixel grid.
 param tile_x: f = 0 in 0..4096
@@ -58,7 +58,7 @@ schedule Main {
       observation_type: "../../stdlib/textures/study_observation.wgsl",
       study: "../../stdlib/textures/bark_wood_study.wgsl",observation: "../../stdlib/materials/bark_observation.wgsl",
       bark: "../../stdlib/materials/continuum_bark.wgsl",chart: "cut_chart.wgsl",sculpt: "sculpt.wgsl",finish: "finish.wgsl",
-      softboxes: "../continuum_obsidian_sheet/softboxes.wgsl",bsdf: "../monolith_golem/bsdf.wgsl",
+      forest: "forest.wgsl",softboxes: "../continuum_obsidian_sheet/softboxes.wgsl",bsdf: "../monolith_golem/bsdf.wgsl",
       view: cedar_view,controls: cedar_controls,film: cedar_film)
   }
 }
