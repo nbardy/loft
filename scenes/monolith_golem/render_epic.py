@@ -128,7 +128,7 @@ def main():
                 name,n,size,spp,diag,audit=jobs[0]
                 when=monotonic()
                 reply=post("render",{"t":n/24,"size":size,"out":"next.png",
-                    "live":{"audit_hdr":audit,"path_count":spp,"joint_readback":diag}})
+                    "live":{"audit_hdr":audit,"path_count":spp,"hero_readback":diag}})
                 img=np.asarray(image(work/"next.png"))
                 invalid=int((img==[255,0,255]).all(axis=2).sum()) if diag==0 else 0
                 if invalid or (audit and img.any()): raise ValueError(f"{name} HDR audit failed: {invalid}")

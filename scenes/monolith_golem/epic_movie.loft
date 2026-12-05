@@ -4,9 +4,9 @@ use stdlib::motion::lie::{q_rot,q_conj}
 use stdlib::materials::granite_obsidian::{quarry_inputs}
 use stdlib::materials::continuum_granite::{continuum_granite}
 param path_count: f = 4 in 4..32
-param joint_readback: f = 0 in 0..2
+param hero_readback: f = 0 in 0..2
 fn samples() -> f = path_count
-fn diagnostic() -> f = joint_readback
+fn diagnostic() -> f = hero_readback
 fn composite() -> f = 9
 
 schedule Main {
