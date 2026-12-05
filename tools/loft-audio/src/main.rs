@@ -14,7 +14,10 @@ use std::{
 
 use loft_audio::{
     AudioSignal, Frame, Renderer, Voice,
-    primitives::{body::Body, space::linked_dynamics},
+    primitives::{
+        body::Body,
+        space::{ac_couple, linked_knee},
+    },
     stereo_ild,
     tier2::{PoseIr, Realization},
     tier2_passivity,
@@ -245,7 +248,7 @@ fn percentile(s: &[f64], p: f64) -> f64 {
 fn default_duration(voice: Voice) -> f64 {
     match voice {
         Voice::GorillaRoar => 3.0,
-        Voice::ObsidianImpact => 1.5,
+        Voice::ObsidianImpact => 2.35,
         Voice::GorillaFull => 8.0,
         Voice::VolcanoBlast => 5.0,
         Voice::HumanSinging | Voice::CarEngine => 5.0,
@@ -279,6 +282,52 @@ fn bench(mut args: Args) -> Result<()> {
     }
     println!("{}", timer.report(48_000));
     Ok(())
+}
+
+fn active_rms(samples: &[[f64; 2]], rate: u32) -> f64 {
+    let power = |block: &[[f64; 2]]| block.iter().flatten().map(|x| x * x).sum::<f64>();
+    let blocks = samples.chunks((f64::from(rate) * 0.020).round() as usize);
+    let loudest = blocks
+        .clone()
+        .map(|b| power(b) / b.len() as f64)
+        .fold(0.0_f64, f64::max);
+    // Match the delivery meter's contiguous active window.
+    let threshold = loudest * 0.000316227766;
+    let active = |b: &&[[f64; 2]]| power(b) / b.len() as f64 >= threshold;
+    let Some(first) = blocks.clone().position(|b| active(&b)) else {
+        return 0.0;
+    };
+    let last = blocks.clone().rposition(|b| active(&b)).unwrap_or(first);
+    let (energy, frames) = blocks
+        .skip(first)
+        .take(last - first + 1)
+        .fold((0.0, 0), |(energy, frames), b| {
+            (energy + power(b), frames + b.len())
+        });
+    (energy / (2 * frames) as f64).sqrt()
+}
+
+fn delivery_knee(samples: &[[f64; 2]], rate: u32, gain: f64) -> (f64, f64) {
+    let mut knee = 0.18;
+    let mut headroom = 0.50;
+    let mut trial = samples.to_vec();
+    for _ in 0..10 {
+        for (out, input) in trial.iter_mut().zip(samples) {
+            *out = linked_knee(input.map(|v| v * gain), knee, headroom);
+        }
+        ac_couple(&mut trial, f64::from(rate));
+        let rms = active_rms(&trial, rate);
+        let peak = wav::peak(&trial);
+        if rms == 0.0 || peak <= 5.72 * rms {
+            break;
+        }
+        // Compression can reveal quiet tails and extend the active window.
+        // Meter the shaped mix so those samples are part of the calculation.
+        let reduction = (5.72 * rms / peak).clamp(0.38, 0.90);
+        knee *= reduction;
+        headroom *= reduction;
+    }
+    (knee, headroom)
 }
 
 fn render(mut args: Args) -> Result<()> {
@@ -316,15 +365,12 @@ fn render(mut args: Args) -> Result<()> {
     let mut raw: Vec<_> = frames.iter().map(|f| f.stereo()).collect();
     let source_peak = wav::peak(&raw);
     let gain = 0.92 / source_peak.max(0.000001);
+    let (knee, headroom) = delivery_knee(&raw, rate, gain);
     let mut dry_samples = dry.as_ref().map(|_| Vec::with_capacity(count));
     let mut wet_samples = wet.as_ref().map(|_| Vec::with_capacity(count));
-    let mut energy = [0.0; 2];
     for (sample, frame) in raw.iter_mut().zip(&frames) {
         let scaled = sample.map(|v| v * gain);
-        let shaped = linked_dynamics(scaled);
-        for i in 0..2 {
-            energy[i] += shaped[i] * shaped[i];
-        }
+        let shaped = linked_knee(scaled, knee, headroom);
         // Stems carry the same speaker-linked gain as the master and sum to it.
         let index = usize::from(scaled[1].abs() > scaled[0].abs());
         let linked = if scaled[index] == 0.0 {
@@ -340,8 +386,15 @@ fn render(mut args: Args) -> Result<()> {
         }
         *sample = shaped;
     }
+    ac_couple(&mut raw, f64::from(rate));
+    let mut energy = [0.0; 2];
+    for sample in &raw {
+        for i in 0..2 {
+            energy[i] += sample[i] * sample[i];
+        }
+    }
     let peak = wav::peak(&raw);
-    let trim = (0.855 / peak.max(0.000001)).min(1.0);
+    let trim = 0.74 / peak.max(0.05);
     raw.iter_mut().flatten().for_each(|x| *x *= trim);
     wav::write(Path::new(&out), rate, &raw)?;
     for (path, data) in dry
@@ -350,6 +403,7 @@ fn render(mut args: Args) -> Result<()> {
         .chain(wet.into_iter().zip(wet_samples))
     {
         let mut data = data;
+        ac_couple(&mut data, f64::from(rate));
         data.iter_mut().flatten().for_each(|x| *x *= trim);
         wav::write(Path::new(&path), rate, &data)?;
     }

@@ -37,6 +37,9 @@ struct Tube {
     waves: Vec<[f64; 2]>,
     head: usize,
     attenuation: f64,
+    wall: [f64; 2],
+    wall_rate: f64,
+    wall_fraction: f64,
 }
 
 impl Tube {
@@ -46,6 +49,9 @@ impl Tube {
             waves: vec![[0.0; 2]; steps],
             head: 0,
             attenuation: (-loss_per_m * length).exp(),
+            wall: [0.0; 2],
+            wall_rate: 0.0,
+            wall_fraction: 0.0,
         }
     }
 
@@ -56,7 +62,15 @@ impl Tube {
 
     #[inline]
     fn push(&mut self, forward: f64, backward: f64) {
-        self.waves[self.head] = [forward * self.attenuation, backward * self.attenuation];
+        let waves = [forward, backward];
+        self.waves[self.head] = if self.wall_fraction == 0.0 {
+            waves.map(|wave| wave * self.attenuation)
+        } else {
+            std::array::from_fn(|i| {
+                self.wall[i] += self.wall_rate * (waves[i] - self.wall[i]);
+                self.attenuation * (waves[i] + self.wall_fraction * (self.wall[i] - waves[i]))
+            })
+        };
         self.head += 1;
         if self.head == self.waves.len() {
             self.head = 0;
@@ -70,7 +84,10 @@ enum Termination {
         sinus: Helmholtz,
         returning: f64,
     },
-    Sac(Helmholtz),
+    Sac {
+        cavity: Helmholtz,
+        equilibrium: f64,
+    },
 }
 
 pub struct SideBranch {
@@ -83,10 +100,13 @@ pub struct SideBranch {
 
 impl SideBranch {
     pub fn sac(rate: f64, tap: usize, volume: f64) -> Self {
-        let neck = 0.00048;
+        let neck = 2.0 * 0.0011045;
         Self {
-            tube: Tube::new(rate, 0.045, 0.3),
-            end: Termination::Sac(Helmholtz::new(volume, neck, 0.026, 18_000.0)),
+            tube: Tube::new(rate, 0.015, 0.8),
+            end: Termination::Sac {
+                cavity: Helmholtz::new(volume, neck, 0.0319, 21_500.0),
+                equilibrium: 0.0,
+            },
             tap,
             h: (neck / RHO_C).sqrt(),
             dt: 1.0 / rate,
@@ -110,12 +130,21 @@ impl SideBranch {
     fn advance(&mut self, forward: f64) -> f64 {
         let incident = self.tube.incoming()[0];
         let (reflected, output) = match &mut self.end {
-            Termination::Sac(cavity) => {
+            Termination::Sac {
+                cavity,
+                equilibrium,
+            } => {
                 let load = cavity.load(self.dt);
                 let q = (2.0 * incident * self.h - load.free_pressure * self.h * self.h)
                     / (1.0 + load.impedance * self.h * self.h);
                 cavity.advance(self.dt, q);
-                (incident - q / self.h, 0.0)
+                // The chest wall is driven by cavity pressure. Slow inflation
+                // changes the rest displacement and radiates no sustained sound.
+                *equilibrium += self.dt / (self.dt + 0.008) * (cavity.pressure - *equilibrium);
+                (
+                    incident - q / self.h,
+                    0.45 * (cavity.pressure - *equilibrium),
+                )
             }
             Termination::Nasal {
                 radiation,
@@ -151,9 +180,26 @@ pub struct Tract<const N: usize> {
 
 impl<const N: usize> Tract<N> {
     pub fn new(rate: f64, length: f64, areas: [f64; N], side: Option<SideBranch>) -> Self {
+        Self::with_lengths(rate, [length / N as f64; N], areas, side, 0.0)
+    }
+
+    pub(crate) fn with_lengths(
+        rate: f64,
+        lengths: [f64; N],
+        areas: [f64; N],
+        side: Option<SideBranch>,
+        wall_fraction: f64,
+    ) -> Self {
         assert!(N > 0 && side.as_ref().is_none_or(|s| s.tap < N - 1));
         let mut tract = Self {
-            tubes: std::array::from_fn(|_| Tube::new(rate, length / N as f64, 0.28)),
+            tubes: lengths.map(|length| {
+                let mut tube = Tube::new(rate, length, 0.28);
+                // Relaxation of the yielding wet wall dissipates short
+                // wavelengths on both propagation legs, including feedback.
+                tube.wall_rate = 1.0 - (-1.0 / (rate * 0.000070)).exp();
+                tube.wall_fraction = wall_fraction;
+                tube
+            }),
             h: [0.0; N],
             reflection: [0.0; N],
             transmission: [0.0; N],
@@ -188,7 +234,7 @@ impl<const N: usize> Tract<N> {
     #[inline]
     pub fn advance(&mut self, flow: f64) -> f64 {
         let mut forward = self.tubes[0].incoming()[1] + flow / self.h[0];
-        let mut nasal = 0.0;
+        let mut branch_radiation = 0.0;
         for i in 0..N - 1 {
             let a = self.tubes[i].incoming()[0];
             let b = self.tubes[i + 1].incoming()[1];
@@ -204,7 +250,7 @@ impl<const N: usize> Tract<N> {
                 } else {
                     scatter([a, b, c], [self.h[i], self.h[i + 1], h])
                 };
-                nasal = side.advance(branch);
+                branch_radiation = side.advance(branch);
                 reflected = left;
                 transmitted = right;
             }
@@ -214,7 +260,7 @@ impl<const N: usize> Tract<N> {
         let incident = self.tubes[N - 1].incoming()[0];
         let reflection = self.radiation.reflect(incident);
         self.tubes[N - 1].push(forward, reflection);
-        (incident + reflection) / self.h[N - 1] + 0.28 * nasal
+        (incident + reflection) / self.h[N - 1] + 0.28 * branch_radiation
     }
 }
 

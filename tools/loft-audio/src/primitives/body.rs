@@ -55,37 +55,48 @@ impl<const N: usize> Body<N> {
 
 pub struct Fracture {
     previous_force: f64,
-    grains: [f64; 4],
-    decay: [f64; 4],
+    stored: f64,
+    fragment: f64,
+    delay: f64,
+    phase: f64,
+    width: f64,
     seed: u32,
-    rate: f64,
+    dt: f64,
 }
 
 impl Fracture {
     pub fn new(rate: f64) -> Self {
         Self {
             previous_force: 0.0,
-            grains: [0.0; 4],
-            decay: [0.0008_f64, 0.002, 0.006, 0.016].map(|s| (-1.0 / (s * rate)).exp()),
+            stored: 0.0,
+            fragment: 0.0,
+            delay: 0.0,
+            phase: 1.0,
+            width: 0.0,
             seed: 0x6af2b125,
-            rate,
+            dt: 1.0 / rate,
         }
     }
 
-    pub fn step(&mut self, force: f64, threshold_per_second: f64) -> f64 {
-        let loading = ((force - self.previous_force) * self.rate - threshold_per_second).max(0.0);
+    /// Returns the primary crack impulse and the force from secondary contacts.
+    pub fn step(&mut self, force: f64, threshold_per_second: f64) -> (f64, f64) {
+        let excess = (force - self.previous_force - self.dt * threshold_per_second).max(0.0);
         self.previous_force = force;
-        let mut available = loading / self.rate;
-        let mut output = 0.0;
-        for (grain, decay) in self.grains.iter_mut().zip(self.decay) {
-            *grain += available * 0.7;
-            let released = *grain * (1.0 - decay);
-            *grain -= released;
-            let noise = crate::noise(&mut self.seed);
-            output += released.sqrt() * noise;
-            available = 0.3 * available + 0.5 * released;
+        self.stored += 0.90 * excess;
+        if self.delay <= 0.0 && self.stored > 1e-7 {
+            let size = 0.5 + 0.5 * crate::noise(&mut self.seed);
+            let released = self.stored * (0.045 + 0.155 * size);
+            self.stored -= released;
+            // Larger fragments carry more energy and remain in contact longer.
+            self.fragment = 0.56 * released.sqrt();
+            self.delay = 0.046 + 0.020 * crate::noise(&mut self.seed);
+            self.width = 0.0008 + 0.0035 * size;
+            self.phase = 0.0;
         }
-        output
+        self.delay = (self.delay - self.dt).max(0.0);
+        self.phase = (self.phase + self.dt / self.width.max(self.dt)).min(1.0);
+        let contact = 4.0 * self.phase * (1.0 - self.phase);
+        (excess, self.fragment * contact * contact.sqrt())
     }
 }
 

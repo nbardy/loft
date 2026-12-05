@@ -199,14 +199,31 @@ impl Space {
 
 /// Shared soft knee uses the louder channel, preserving each stereo vector.
 pub fn linked_dynamics(stereo: [f64; 2]) -> [f64; 2] {
+    linked_knee(stereo, 0.18, 0.50)
+}
+
+/// The output approaches knee + headroom with unit slope at the knee.
+pub fn linked_knee(stereo: [f64; 2], knee: f64, headroom: f64) -> [f64; 2] {
     let peak = stereo[0].abs().max(stereo[1].abs());
-    let gain = if peak <= 0.58 {
+    let gain = if peak <= knee {
         1.0
     } else {
-        let over = peak - 0.58;
-        (0.58 + over / (1.0 + over / 0.30)) / peak
+        let over = peak - knee;
+        (knee + over / (1.0 + over / headroom)) / peak
     };
     stereo.map(|v| v * gain)
+}
+
+/// AC-coupled playback removes the sub-audible bias of asymmetric peaks.
+pub fn ac_couple(samples: &mut [[f64; 2]], rate: f64) {
+    let alpha = 1.0 - (-TAU * 1.5 / rate).exp();
+    let mut equilibrium = [0.0; 2];
+    for sample in samples {
+        for (x, settled) in sample.iter_mut().zip(&mut equilibrium) {
+            *settled += alpha * (*x - *settled);
+            *x -= *settled;
+        }
+    }
 }
 
 pub struct HalfBand {

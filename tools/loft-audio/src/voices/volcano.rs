@@ -14,7 +14,7 @@ pub struct Volcano {
     ground: Body<4>,
     stone: super::gorilla::Stone,
     cursor: usize,
-    seed: u32,
+    tephra: crate::primitives::body::Fracture,
     pub handoff_error: f64,
 }
 
@@ -30,7 +30,7 @@ impl Volcano {
             blast,
             handoff_error,
             cursor: 0,
-            seed: 0x2cecda91,
+            tephra: crate::primitives::body::Fracture::new(rate),
             ground: Body::new(
                 rate,
                 [
@@ -63,20 +63,17 @@ impl Volcano {
     pub fn step(&mut self, t: f64, progress: f64) -> (f64, AudioSignal, f64) {
         let p = self.blast.get(self.cursor).copied().unwrap_or(0.0);
         self.cursor += 1;
-        let rumble = smooth(t * 24.0) * (-1.3 * t).exp() * noise(&mut self.seed);
-        let ground = self.ground.step(0.15 * p + 0.12 * rumble);
-        let mut force = 0.0;
-        for hit in [0.77, 0.93, 1.17, 1.47, 1.58, 1.82, 2.11, 2.29] {
-            let age = (t - hit) / 0.004;
-            if (0.0..1.0).contains(&age) {
-                force += 700.0 * (4.0 * age * (1.0 - age)).powi(2) / (1.0 + hit);
-            }
-        }
-        let y = p + ground + 0.81 * self.stone.step(force);
+        let ground = self.ground.step(0.15 * p);
+        // Material lands over a range of ballistic flight times. A continuous
+        // deposition front loads the rubble bed and seeds its collision cascade.
+        let fallout = smooth((t - 0.36) / 0.34) * (1.0 - smooth((t - 0.70) / 2.55));
+        let (_, fragments) = self.tephra.step(fallout, 0.05);
+        let force = 2450.0 * fragments;
+        let y = p + ground + 1.6 * self.stone.step(force);
         (
             y * smooth((1.0 - progress) * 15.0),
             AudioSignal::new(ground.abs(), 0.0, force / 800.0),
-            1.06,
+            1.18,
         )
     }
 }
@@ -146,6 +143,46 @@ fn bake(rate: f64, pressure: f64, vent: f64) -> (Vec<f64>, f64) {
                 (p - equilibrium) * spreading / 115.0
             }),
     );
+    // After rupture a much larger connected reservoir feeds the throat.
+    // Use the pressure-matched exit speed of the underexpanded plume to
+    // set eddy turnover and turn a bounded fraction of jet power into sound.
+    let mut reservoir = Chamber::new(1.65, pressure, 780.0);
+    let arrival = delay.max((0.036 * rate) as usize);
+    let mut seed = 0x2cecda91;
+    let mut eddy = 0.0;
+    let mut mean = 0.0;
+    let control_dt = 32.0 * h;
+    let sonic_ratio = (2.0 / (GAMMA + 1.0)).powf(GAMMA / (GAMMA - 1.0));
+    let radiation = AIR_DENSITY * SOUND_SPEED / (std::f64::consts::TAU * surface * surface);
+    for block in 0..(3.2 * rate / 32.0).ceil() as usize {
+        let t = block as f64 * control_dt;
+        let area = vent * smooth((t - 0.017) / 0.052);
+        let ratio = (AMBIENT / reservoir.pressure).clamp(0.0, 1.0);
+        let speed = (2.0 * GAMMA / (GAMMA - 1.0)
+            * GAS_R
+            * reservoir.temperature
+            * (1.0 - ratio.powf((GAMMA - 1.0) / GAMMA)))
+        .sqrt();
+        let mass = nozzle(area, reservoir.pressure, AMBIENT, reservoir.temperature);
+        let kinetic_power = 0.5 * mass * speed * speed;
+        let choke = smooth((sonic_ratio - ratio) / 0.065);
+        let density = reservoir.mass / reservoir.volume;
+        let next = AMBIENT
+            + (reservoir.pressure - AMBIENT) / (1.0 + control_dt * GAMMA * mass / reservoir.mass);
+        reservoir.commit_flow(control_dt, next, mass / density);
+
+        let turnover = h * 0.18 * speed / (6.0 * (vent / std::f64::consts::PI).sqrt());
+        let gain =
+            (0.014 * radiation * kinetic_power).sqrt() * choke * (1.0 - smooth((t - 2.35) / 0.80))
+                / 115.0;
+        let start = arrival + block * 32;
+        result.resize(result.len().max(start + 32), 0.0);
+        for sample in &mut result[start..start + 32] {
+            eddy += turnover / (1.0 + turnover) * (noise(&mut seed) - eddy);
+            mean += 0.08 * turnover / (1.0 + 0.08 * turnover) * (eddy - mean);
+            *sample += gain * (2.5 * (eddy - mean)).clamp(-1.0, 1.0);
+        }
+    }
     (result, error)
 }
 

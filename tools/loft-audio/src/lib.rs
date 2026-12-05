@@ -46,8 +46,8 @@ impl Voice {
     }
 
     pub fn parameters(self) -> &'static [Parameter] {
-        const LUNG: Parameter = Parameter::new("lung_pressure_pa", 6200.0, 1200.0, 9200.0);
-        const SAC: Parameter = Parameter::new("air_sac_volume_m3", 0.0037, 0.002, 0.006);
+        const LUNG: Parameter = Parameter::new("lung_pressure_pa", 3600.0, 1200.0, 9200.0);
+        const SAC: Parameter = Parameter::new("air_sac_volume_m3", 0.0028, 0.002, 0.006);
         const STRIKE: Parameter = Parameter::new("strike_penetration_m", 0.0019, 0.00035, 0.0034);
         const VOLCANO: &[Parameter] = &[
             Parameter::new("reservoir_pressure_pa", 340_000.0, 210_000.0, 680_000.0),

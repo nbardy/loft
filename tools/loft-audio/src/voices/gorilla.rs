@@ -4,7 +4,7 @@ use crate::{
     AudioSignal,
     primitives::{
         body::{Body, Fracture, Mode, rayleigh},
-        chamber::{AMBIENT, Chamber},
+        chamber::{AIR_DENSITY, AMBIENT, Chamber, Helmholtz},
         space::Delay,
         valve::{Larynx, hertz},
         waveguide::{Burgers, SideBranch, Tract},
@@ -15,34 +15,34 @@ use crate::{
 
 pub const STONE: [Mode; 6] = [
     Mode {
-        hz: 61.0,
-        q: 4.2,
-        coupling: 0.060,
+        hz: 34.0,
+        q: 1.2,
+        coupling: 0.033,
     },
     Mode {
-        hz: 223.0,
-        q: 6.0,
-        coupling: 0.032,
+        hz: 53.0,
+        q: 1.0,
+        coupling: 0.022,
     },
     Mode {
-        hz: 479.0,
-        q: 13.0,
-        coupling: 0.050,
+        hz: 86.0,
+        q: 0.9,
+        coupling: 0.016,
     },
     Mode {
-        hz: 917.0,
-        q: 19.0,
-        coupling: 0.060,
+        hz: 183.0,
+        q: 1.1,
+        coupling: 0.012,
     },
     Mode {
-        hz: 1653.0,
-        q: 21.0,
-        coupling: 0.043,
+        hz: 410.0,
+        q: 1.4,
+        coupling: 0.012,
     },
     Mode {
-        hz: 2879.0,
-        q: 22.0,
-        coupling: 0.032,
+        hz: 780.0,
+        q: 2.1,
+        coupling: 0.012,
     },
 ];
 
@@ -54,6 +54,9 @@ pub struct Stone {
     ground_gain: f64,
     equilibrium: f64,
     relaxation: f64,
+    crack: Body<4>,
+    crack_equilibrium: f64,
+    crack_relaxation: f64,
 }
 
 impl Stone {
@@ -67,21 +70,73 @@ impl Stone {
             ground_samples,
             ground_gain,
             equilibrium: 0.0,
-            relaxation: 1.0 - (-std::f64::consts::TAU * 32.0 / rate).exp(),
+            relaxation: 1.0 - (-TAU * 32.0 / rate).exp(),
+            crack_equilibrium: 0.0,
+            crack_relaxation: 1.0 - (-TAU * 230.0 / rate).exp(),
+            crack: Body::new(
+                rate,
+                [
+                    Mode {
+                        hz: 243.0,
+                        q: 0.8,
+                        coupling: 0.058,
+                    },
+                    Mode {
+                        hz: 486.0,
+                        q: 1.1,
+                        coupling: 0.080,
+                    },
+                    Mode {
+                        hz: 864.0,
+                        q: 1.1,
+                        coupling: 0.100,
+                    },
+                    Mode {
+                        hz: 1355.0,
+                        q: 1.0,
+                        coupling: 0.060,
+                    },
+                ],
+            ),
         }
     }
 
     pub fn step(&mut self, force: f64) -> f64 {
         let impulse = force / 1600.0;
-        let grain = self.fracture.step(impulse, 34.0);
+        let (crack, debris) = self.fracture.step(impulse, 24.0);
+        let load = impulse + 2.3 * debris;
         let seismic = self.ground.read(self.ground_samples);
-        // Ground velocity and radiated stone sound exclude the settled
-        // indentation. The grain branch still sees the raw loading rate.
-        self.equilibrium += self.relaxation * (impulse - self.equilibrium);
-        let moving = impulse - self.equilibrium;
+        // Ground radiation follows the transient displacement and its delayed
+        // surface wave. Secondary Hertz contacts also excite the broken faces.
+        self.equilibrium += self.relaxation * (load - self.equilibrium);
+        let moving = load - self.equilibrium;
         self.ground.push(moving);
-        self.body.step(moving) + 0.95 * grain + self.ground_gain * seismic
+        let fracture_load = 410.0 * crack + 26.0 * debris;
+        self.crack_equilibrium += self.crack_relaxation * (fracture_load - self.crack_equilibrium);
+        self.body.step(moving)
+            + self.crack.step(fracture_load - self.crack_equilibrium)
+            + self.ground_gain * seismic
     }
+}
+
+fn tract_areas(jaw: f64) -> [f64; 6] {
+    // Expanded vestibule, pharyngeal constriction, tongue root, oral vault,
+    // tongue tip and lips. Gape primarily changes oral cross-section.
+    [
+        0.00237,
+        0.00165,
+        0.00318,
+        0.00312 + 0.00403 * jaw,
+        0.00145 + 0.00064 * jaw,
+        0.00072 + 0.00099 * jaw,
+    ]
+}
+
+fn cavity(dt: f64, chamber: &mut Helmholtz, wall_pressure: f64) -> f64 {
+    let load = chamber.load(dt);
+    let q = (wall_pressure - load.free_pressure) / load.impedance;
+    chamber.advance(dt, q);
+    chamber.pressure
 }
 
 fn strike(age: f64, width: f64, depth: f64) -> f64 {
@@ -102,7 +157,9 @@ pub struct Gorilla {
     mode: Performance,
     dt: f64,
     tick: usize,
-    phase: [f64; 3],
+    chest_slab: Body<2>,
+    chest_sacs: Helmholtz,
+    knuckle_cup: Helmholtz,
     control: [f64; 4],
     pressure: f64,
     penetration: f64,
@@ -125,10 +182,18 @@ impl Gorilla {
         baked: Option<PoseIr>,
     ) -> Self {
         let hz = rate as f64;
-        let area = [0.0008, 0.0011, 0.0020, 0.0032, 0.0022, 0.0038];
-        let duct = Tract::new(hz, 0.31, area, Some(SideBranch::sac(hz, 2, sac)));
+        let duct = Tract::with_lengths(
+            hz,
+            [0.0336, 0.0312, 0.0380, 0.0398, 0.0357, 0.0219],
+            tract_areas(0.85),
+            Some(SideBranch::sac(hz, 0, sac)),
+            0.62,
+        );
+        let chest_neck = 2.0 * 0.0011045;
+        let effective_length = 0.046875;
+        let chest_resistance = TAU * 265.0 * AIR_DENSITY * effective_length / (chest_neck * 7.2);
         Self {
-            larynx: Larynx::new(0.000045),
+            larynx: Larynx::new(0.000010),
             tract: super::VocalLoad::new(duct, baked, rate),
             lungs: Chamber::new(0.019, AMBIENT, 307.0),
             burgers: Burgers::default(),
@@ -136,7 +201,23 @@ impl Gorilla {
             mode,
             dt: 1.0 / hz,
             tick: 0,
-            phase: [0.0; 3],
+            chest_slab: Body::new(
+                hz,
+                [
+                    Mode {
+                        hz: 410.0,
+                        q: 1.4,
+                        coupling: 0.035,
+                    },
+                    Mode {
+                        hz: 780.0,
+                        q: 2.1,
+                        coupling: 0.075,
+                    },
+                ],
+            ),
+            chest_sacs: Helmholtz::new(0.00202, chest_neck, effective_length, chest_resistance),
+            knuckle_cup: Helmholtz::new(0.000170, 0.00033, 0.022, 46_000.0),
             control: [0.0; 4],
             pressure,
             penetration: force,
@@ -146,12 +227,12 @@ impl Gorilla {
     pub fn step(&mut self, t: f64, progress: f64) -> (f64, AudioSignal, f64) {
         self.tick += 1;
         match self.mode {
-            Performance::Roar => self.roar(progress, 1.08),
+            Performance::Roar => self.roar(t - 0.075, 1.08),
             Performance::Impact => {
-                let f = strike(t - 0.036, 0.0055, self.penetration)
-                    + strike(t - 0.045, 0.0022, self.penetration * 0.35);
+                let f = strike(t - 0.036, 0.022, self.penetration)
+                    + strike(t - 0.048, 0.0031, self.penetration * 0.36);
                 let s = self.stone.step(f);
-                (s, AudioSignal::new(s.abs() * 0.45, 0.0, f / 2800.0), 0.85)
+                (s, AudioSignal::new(s.abs() * 0.45, 0.0, f / 2800.0), 1.16)
             }
             Performance::Full => {
                 let arc = progress * 8.0;
@@ -161,61 +242,69 @@ impl Gorilla {
                     (0.33, 0.90),
                     (0.91, 1.0),
                     (1.52, 0.77),
-                    (5.02, 0.83),
-                    (5.39, 0.95),
-                    (5.69, 0.77),
                     (6.02, 1.0),
                     (6.25, 0.65),
                 ] {
-                    force += strike(arc - at, 0.006, self.penetration * weight);
+                    force += strike(arc - at, 0.018, self.penetration * weight);
+                }
+                let mut chest = 0.0;
+                for (at, weight) in [
+                    (4.99, 0.8),
+                    (5.07, 1.0),
+                    (5.14, 0.72),
+                    (5.215, 0.92),
+                    (5.29, 0.86),
+                    (5.37, 0.66),
+                ] {
+                    chest += strike(arc - at, 0.0048, self.penetration * weight);
                 }
                 let stone = self.stone.step(force);
-                let (voice, mut signal, _) = self.roar((arc - 1.68) / 3.25, azimuth);
+                let slab = self.chest_slab.step(chest / 1600.0);
+                let sacs = cavity(self.dt, &mut self.chest_sacs, 0.056 * chest);
+                let cup = cavity(self.dt, &mut self.knuckle_cup, 0.036 * chest);
+                let (voice, mut signal, _) = self.roar(arc - 1.68, azimuth);
                 signal.rumble_signal = signal.rumble_signal.max(stone.abs() * 0.52);
-                signal.impact_shock = (force / 2700.0).min(1.0);
-                (2.25 * voice + 0.63 * stone, signal, azimuth)
+                signal.impact_shock = (force.max(chest) / 2700.0).min(1.0);
+                (
+                    2.1 * voice + 0.63 * stone + slab + (sacs + 0.46 * cup) / 170.0,
+                    signal,
+                    azimuth,
+                )
             }
         }
     }
 
-    fn roar(&mut self, progress: f64, azimuth: f64) -> (f64, AudioSignal, f64) {
-        let gate = smooth(progress * 11.0) * smooth((1.0 - progress) * 5.0);
-        let phase = self.phase;
-        let frequency =
-            52.0 + 17.0 * smooth(progress * 3.0) - 16.0 * smooth((progress - 0.60) * 3.0);
-        self.phase[0] =
-            (phase[0] + TAU * self.dt * (frequency + 3.9 * phase[1].sin())).rem_euclid(TAU);
-        self.phase[1] = (phase[1] + TAU * self.dt * 19.3).rem_euclid(TAU);
-        self.phase[2] = (phase[2] + TAU * self.dt * 37.7).rem_euclid(TAU);
+    fn roar(&mut self, age: f64, azimuth: f64) -> (f64, AudioSignal, f64) {
+        if age < 0.0 {
+            return (0.0, AudioSignal::default(), azimuth);
+        }
         if self.tick & 15 == 1 {
-            let jaw = gate * (0.75 + 0.18 * phase[1].sin());
-            self.tract.pose(
-                [
-                    0.00076,
-                    0.00100,
-                    0.00170,
-                    0.00265,
-                    0.00115 + 0.0015 * jaw,
-                    0.0014 + 0.0026 * jaw,
-                ],
-                jaw,
-                0.45 + 0.45 * jaw,
-            );
+            // Respiratory pressure rises quickly for the bark, catches, then
+            // swells against increasing muscular tension before release.
+            let attack = smooth(age / 0.16);
+            let bark = attack * (1.0 - smooth((age - 0.16) / 0.18));
+            let swell = smooth((age - 0.13) / 0.49);
+            let release = 1.0 - smooth((age - 0.94) / 0.45);
+            let effort = attack * release;
+            let jaw = 0.23 + 0.73 * effort * (0.68 + 0.32 * swell);
+            self.tract.pose(tract_areas(jaw), jaw, 0.72 + 0.24 * effort);
             self.control = [
-                gate * (0.0016 * phase[0].sin() - 0.0010),
-                gate * (0.0012 * (phase[0] - 0.63).sin() - 0.00073),
-                gate * (0.00245 * (phase[2] + 0.74 * phase[0].sin()).sin() - 0.00130),
-                gate * (0.82 + 0.11 * phase[1].sin() + 0.07 * phase[2].sin()),
+                -0.00035 * effort,
+                -0.00022 * effort,
+                -0.00062 * effort + 0.00042 * smooth((age - 0.89) / 0.34) * release,
+                effort * (0.57 + 0.40 * swell) + 0.25 * bark,
             ];
         }
         let supply = AMBIENT + self.pressure * self.control[3];
         self.lungs.step(self.dt, supply, 3e-5, 0.0);
         let (load, tier2) = self.tract.load();
-        let Some(f) = self.larynx.step(
+        let tension = 0.40 + 0.57 * smooth(age / 0.62) - 0.55 * smooth((age - 0.78) / 0.59);
+        let Some(f) = self.larynx.step_with_tension(
             self.dt,
             self.lungs.pressure - AMBIENT,
             load,
             [self.control[0], self.control[1], self.control[2]],
+            tension,
         ) else {
             return (f64::NAN, AudioSignal::default(), azimuth);
         };
