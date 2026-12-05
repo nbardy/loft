@@ -96,18 +96,28 @@ def shot_specs(index, preview):
 
 def shot(post, work, name, size, live):
     def render(out, controls):
-        reply = post("render", dict(out=out, size=size, t=1.25, live=controls))
+        request = dict(out=out, size=size, t=1.25, live=controls)
+        # Metal can return a stale end tick. As in the obsidian study, retry
+        # the identical request and require valid timing on the accepted frame.
+        for attempt in range(3):
+            try:
+                reply = post("render", request)
+                break
+            except RuntimeError as error:
+                if "unusable required timestamps" not in str(error) or attempt==2:
+                    raise
+                print(f"{out}: repeating capture after rejected GPU timestamps", flush=True)
         metrics = reply["metrics"]
         if any("live param" in warning for warning in metrics.get("warnings", [])):
             raise RuntimeError(metrics["warnings"])
-        return metrics
+        return metrics, attempt
 
     started = time.monotonic()
     image = name + ".png"
     # Serve retains live values at a fixed resolution across render requests.
-    m = render(image, dict(live, audit_hdr=0))
+    m, beauty_retries = render(image, dict(live, audit_hdr=0))
     audit_name = name + "-audit.png"
-    render(audit_name, dict(live, audit_hdr=1))
+    _, audit_retries = render(audit_name, dict(live, audit_hdr=1))
     width, height = map(int,size.split("x"))
     with Image.open(work/audit_name) as check:
         if check.size != (width,height):
@@ -120,6 +130,7 @@ def shot(post, work, name, size, live):
     if bad:
         raise ValueError(f"{name} contains {bad} nonfinite HDR pixels")
     result = dict(size=size, live=dict(live, audit_hdr=0), audit=audit_name,
+                  timestamp_retries=beauty_retries+audit_retries,
                   horizontal_mm_per_pixel=live["window_mm"]/width if live["specimen"]==0 else None,
                   gpu_ms=m["gpu_ms"], pass_ms=m["pass_ms"],
                   wall_s=time.monotonic()-started, nonfinite_hdr_pixels=bad,

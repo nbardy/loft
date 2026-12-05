@@ -49,3 +49,7 @@ Use five unequal, finite-width ridges hanging from offset supports, with asymmet
 **Alternatives considered.** More repeating cosines would bring back the Round 1 wave train. Randomly rotating the yarn field across the large swatch would break the cloth chart. Put the loose folds into the continuous height field instead and bound them outside the small studio specimen.
 
 **Observed result after rendering.** Pending final capture.
+
+### $(date '+%Y-%m-%d %H:%M %Z') · Retain validated Metal frames
+
+The final server returned a stale end tick on the third shot and rejected it. The completed film and rake frames passed their audit and are preserved. Reuse the existing Obsidian study's bounded identical-request retry for this specific error. Each newly accepted shot still requires valid native timing and a successful HDR audit. Changing sample count or accepting a partial timing record would make the result harder to reproduce.
