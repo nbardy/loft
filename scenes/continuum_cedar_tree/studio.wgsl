@@ -188,7 +188,7 @@ fn backdrop(uv: vec2f) -> vec3f {
     return vec3f(.092,.113,.101)*falloff;
 }
 
-fn photograph_sample(px: vec2f,offset: vec2f,size: vec2f,mode: vec4u,ctl: vec3f,tap: u32,tap_count: u32) -> vec3f {
+fn photograph_sample(px: vec2f,offset: vec2f,size: vec2f,mode: vec4u,ctl: vec4f,tap: u32,tap_count: u32) -> vec3f {
     let cam = camera(mode.x);
     let c = (px+offset-.5*size)*vec2f(1,-1)/size.x;
     let r = normalize(cross(vec3f(0,1,0),cam.v));
@@ -286,6 +286,9 @@ fn photograph_sample(px: vec2f,offset: vec2f,size: vec2f,mode: vec4u,ctl: vec3f,
     if ctl.y>.5 {
         return vec4f(select(vec3f(0),vec3f(1,0,1),bad || invalid(rgb)),1);
     }
-    if beauty { return vec4f(display(.47*rgb),1); }
+    if beauty {
+        if ctl.w>.5 { return vec4f(rgb/(rgb+vec3f(.5)),1); }
+        return vec4f(display(.47*rgb),1);
+    }
     return vec4f(select(encoded(rgb),rgb,mode.z==1u),1);
 }
