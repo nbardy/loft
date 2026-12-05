@@ -176,7 +176,7 @@ def capture(work, review, gpu_util, signals):
     if not (work/"muted104.png").exists():
         pending.append(("muted",104))
     while pending:
-        with studio(ROOT/"target/lab/loft-tools",work,10,scene=SHOT,gpu=gpu) as post:
+        with studio(ROOT/"target/lab/loft-tools",work,60,scene=SHOT,gpu=gpu) as post:
             start=monotonic()
             # A motion-only preview uses full drive inside the authored vocal window.
             packet=signals["rates"]["24"] if signals else {
@@ -244,7 +244,7 @@ def encode(paths, output, waveform=None):
     assert atoms.index("moov")<atoms.index("mdat")
     subprocess.run(["ffmpeg","-v","error","-xerror","-threads","2","-i",str(output),"-f","null","-"],check=True)
     return {**{k:probe[k] for k in ("codec_name","pix_fmt","width","height","duration","nb_read_frames")},
-            "encoder":"libx264","crf":18,"atoms":atoms}
+            "encoder":"libx264","crf":18,"atoms":atoms,"sha256":sha256(blob).hexdigest()}
 
 
 def sheet(work,ref,out):
@@ -288,6 +288,11 @@ def main():
     measured=motion_metrics(audit)
     assert max(measured["max_plant_drift_mm"],measured["max_knuckle_surface_drift_mm"])<1
     assert audit["angular_bound_pass"] and audit["ik_snap_count"]==0
+    for support in audit["forelimb_passages"]:
+        before,after=support["shoulder_relative_to_wrist_m"]
+        assert before<0<after and support["leading_digit_ahead_of_nose_m"]>0
+        assert support["max_column_tilt_deg"]<22 and max(support["elbow_flexion_range_deg"])<25
+    assert measured["min_slab_floor_margin_mm"]>=0 and max(measured["strike_field_mm"])<0
     assert [e["limb"] for e in audit["footfalls"]]==["RH","RF","LH","LF"]*2+["RH","RF"]
     assert 3.5<=audit["hip_travel_at_2p4s_m"]<=4.5
     assert min(audit["walk_spine_degrees_above_horizontal"])>=25 and max(audit["walk_spine_degrees_above_horizontal"])<=35
