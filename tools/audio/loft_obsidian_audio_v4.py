@@ -83,9 +83,9 @@ def colour(x, target):
     return np.fft.irfft(spectrum, n=len(y))[pad:-pad]
 
 
-def impact(event, recordings, rng):
+def impact(impulse, duration_ms, recordings, rng):
     t = np.arange(round(0.38 * FS)) / FS
-    width = (2.5 + 0.075 * event.duration_ms) / 1000
+    width = (2.5 + 0.075 * duration_ms) / 1000
     u = (t - 3.4 * width) / width
     ground = (1 - u**2) * np.exp(-0.5 * u**2)
     rubble = band(rng.normal(size=len(t)), 29, 98)
@@ -120,7 +120,7 @@ def impact(event, recordings, rng):
         np.array([0.765, 0.11, 0.112, 0.013]),
     )
     y *= smooth(t / 0.001) * smooth((t[-1] - t) / 0.018)
-    return y / rms(y[: round(0.09 * FS)]) * (event.impulse / 145) ** 0.70
+    return y / rms(y[: round(0.09 * FS)]) * (impulse / 145) ** 0.70
 
 
 def mouth(reference, rng):
@@ -203,29 +203,52 @@ def render(refs):
     }
     stone = np.zeros((N, 2))
     events = []
-    rows = room.radiators()
-    for ev in room.CONTACTS:
-        center = rows[ev.row][0]
-        chest = ev.row in (10, 13)
-        side = np.sign(center[0])
-        # Approach advances in world metres; the three chest contacts alternate across the torso.
-        z = -3.7 + min(ev.frame / 52, 1) * 3.7
-        position = [
-            side * (0.43 if chest else abs(center[0])),
-            1.74 if chest else 0.045,
-            1.14 if chest else z + center[2],
-        ]
-        hit = impact(ev, recordings, rng)
+    # 96 Hz Study 03 solve (56880a66). The horizontal support pins are sampled at
+    # touchdown. Surface height is the floor, and normal impulse is an authored estimate.
+    contacts = [
+        # tick, body row, world x/z in metres, impulse in N·s
+        (0, 61, 3.439, -2.352, 40),
+        (24, 49, 1.636, -0.075, 56),
+        (48, 36, 1.829, -3.062, 42),
+        (72, 24, -0.845, -1.931, 54),
+        (96, 61, 2.086, -1.322, 44),
+        (120, 49, 0.284, 0.955, 59),
+        (144, 36, 0.477, -2.032, 45),
+        (168, 24, -2.198, -0.901, 58),
+        (192, 61, 0.734, -0.292, 47),
+        (216, 49, -1.025, 1.952, 61),
+        (240, 36, -0.531, -1.265, 51),
+        (264, 24, -2.861, -0.396, 57),
+        (285, 61, 0.850, -0.580, 70),
+        (326, 36, -0.850, -0.500, 77),
+        (544, 10, -0.43, 1.12, 128),
+        (580, 13, 0.43, 1.16, 117),
+        (612, 10, -0.43, 1.12, 152),
+    ]
+    limbs = {
+        61: "right hind",
+        49: "right knuckle",
+        36: "left hind",
+        24: "left knuckle",
+        10: "left chest",
+        13: "right chest",
+    }
+    for tick, row, x, z, impulse in contacts:
+        chest = row in (10, 13)
+        position = [x, 1.74 if chest else 0.045, z]
+        hit = impact(impulse, 4.2 if chest else 8.7, recordings, rng)
         sound, path = propagate(hit, position, 0.17 if chest else 0.22)
-        add_at(stone, round(ev.frame * FS / room.FPS), sound)
+        add_at(stone, tick * FS // 96, sound)
         events.append(
-            dict(
-                frame=ev.frame,
-                kind="chest" if chest else "plant",
-                row=ev.row,
-                arrival_s=ev.frame / room.FPS + path["direct_ms"] / 1000,
+            {
+                "tick": tick,
+                "frame": tick / 4,
+                "row": row,
+                "kind": limbs[row],
+                "impulse_Ns": impulse,
+                "arrival_s": tick / 96 + path["direct_ms"] / 1000,
                 **path,
-            )
+            }
         )
     source, pulses = mouth(refs["roar"].mean(axis=1), rng)
     voice, path = propagate(source, room.MOUTH, 0.44)
@@ -412,8 +435,7 @@ def score(out, refs, events, pulses, path, gain):
         > max(center[0], center[2]) + 30,
         "stone_fixed_ridge_under_90ms": ridges["stone"]["duration_s"] < 0.09,
         "voice_fixed_ridge_under_180ms": ridges["voice"]["duration_s"] < 0.18,
-        "767_intervals_plus_last_tick": ticks.shape == (768, 4)
-        and frames.shape == (192, 4),
+        "control_row_counts": ticks.shape == (768, 4) and frames.shape == (192, 4),
         "controls_in_range": np.all((ticks >= 0) & (ticks <= 1))
         and np.all((frames >= 0) & (frames <= 1)),
         "all_contact_shocks": min(shock) >= 0.10,
