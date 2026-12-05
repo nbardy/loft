@@ -1,6 +1,6 @@
 #!/usr/bin/env -S uv run --script
 # /// script
-# dependencies = ["pillow"]
+# dependencies = ["numpy", "pillow"]
 # ///
 """Capture the authored Loft study. The reference photographs are used only in composition."""
 import argparse
@@ -15,6 +15,7 @@ import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 HERE = Path(__file__).resolve().parent
@@ -263,6 +264,50 @@ class Sheet:
         self.im.crop((0,0,self.im.width,self.y+8)).save(path,"WEBP",quality=95,method=6)
 
 
+def fold_spectrum(image, window_mm):
+    # Undo display encoding and the studio presentation curve. Quantization
+    # makes this a diagnostic of the saved beauty, not a raw HDR measurement.
+    x = np.asarray(image, dtype=np.float64)/255
+    linear = np.where(x <= .04045, x/12.92, ((x+.055)/1.055)**2.4)
+    a, b = 2.51-2.43*linear, .59*linear-.03
+    radiance = (b+np.sqrt(b*b+4*a*.14*linear))/(2*a*.64)
+    luminance = radiance @ np.array([.2126,.7152,.0722])
+    h, w = luminance.shape
+    margin_y, margin_x = h//20, w//20
+    luminance = luminance[margin_y:h-margin_y,margin_x:w-margin_x]
+    h, w = luminance.shape
+    taper = np.hanning(h)[:,None]*np.hanning(w)[None,:]
+    signal = taper*(luminance-np.average(luminance,weights=taper))
+    power = abs(np.fft.fftshift(np.fft.fft2(signal)))**2
+    pitch_mm = window_mm/image.width
+    u = np.fft.fftshift(np.fft.fftfreq(w,pitch_mm))[None,:]
+    v = np.fft.fftshift(np.fft.fftfreq(h,pitch_mm))[:,None]
+    radial = np.hypot(u,v)
+    meso = (radial>=1/250)&(radial<=1/30)
+    power[h//2,w//2] = 0
+    energy = power[meso].sum()/max(power.sum(), 1e-30)
+
+    peak = meso.copy()
+    for dy,dx in ((0,1),(0,-1),(1,0),(-1,0),(1,1),(1,-1),(-1,1),(-1,-1)):
+        peak &= power>=np.roll(power,(dy,dx),axis=(0,1))
+    crest = 0.
+    strongest = None
+    for y,x in np.argwhere(peak & (u>0)):
+        # Exclude the Hann skirt of both conjugate bins. Compare with neighboring
+        # bins at a similar wavelength, independent of fold orientation.
+        band = np.abs(radial-radial[y,x])<=2./(min(h,w)*pitch_mm)
+        for sign in (-1,1):
+            band &= (abs(u-sign*u[0,x])>2./(w*pitch_mm)) | (abs(v-sign*v[y,0])>2./(h*pitch_mm))
+        local = power[band & (radial>0)]
+        if local.size:
+            ratio = power[y,x]/max(np.median(local),1e-30)
+            if ratio>crest:
+                crest = ratio
+                strongest = 1./radial[y,x]
+    return dict(meso_30_to_250_mm_energy_fraction=float(energy), max_local_peak_ratio=float(crest),
+                strongest_peak_wavelength_mm=None if strongest is None else float(strongest))
+
+
 def reference_images(refs):
     sources = json.loads((refs/"sources.json").read_text())
     photos = {}
@@ -350,7 +395,13 @@ def compose(out, preview, base, refs):
     moment_text = moment_log.read_text()
     if moment_text.splitlines()[-1] != "PASS":
         raise ValueError("Metal moment gate did not pass")
+    fold_diagnostics = {
+        key:{str(width):fold_spectrum(frame(work,f"{key}-scale-{width}"),width) for width in (480,1800)}
+        for key in keys
+    }
     metrics = dict(
+        fold_spectrum=dict(method="Inverse sRGB and studio curve, central 90%, Hann window",
+                           physical_windows_mm=fold_diagnostics),
         engine="multi_bounce_hdr", nonfinite_hdr_pixels=sum(f["nonfinite_hdr_pixels"] for f in all_frames),
         audited_hdr_pixels=sum(int(f["size"].split("x")[0])*int(f["size"].split("x")[1]) for f in all_frames),
         lossless_frames=len(all_frames), references=sources,
