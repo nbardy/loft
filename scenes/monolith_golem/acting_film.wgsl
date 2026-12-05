@@ -4,6 +4,11 @@
 @fragment fn fs_acting(in: BloomVert) -> @location(0) vec4f {
   let dims = vec2i(textureDimensions(hdr_tex));
   let px = clamp(vec2i(in.clip.xy), vec2i(0), dims - 1);
+  if {{JOINTS}}() > 3.5 {
+    let id=textureLoad(vis_tex,px,0).x;
+    let actor=id>=0x77770100u && id<0x77770144u;
+    return vec4f(select(vec3f(0.),textureLoad(hdr_tex,px,0).rgb,actor),1.);
+  }
   if {{JOINTS}}() > 1.5 {
     let id=textureLoad(vis_tex,px,0).x;
     var covered=id>=0x77770100u && id<0x77770144u;

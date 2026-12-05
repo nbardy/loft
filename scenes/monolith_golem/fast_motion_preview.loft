@@ -17,8 +17,8 @@ param dolly: f = 8.4 in 2.0..12.0
 param crane: f = 1.38 in 0.15..5.0
 param clay: f = 0.0 in 0.0..1.0
 
-# Mode 1 returns lossless pose bytes; modes 2 and 3 show the actor and skull masks.
-param joint_readback: f = 0.0 in 0.0..3.0
+# Mode 1 returns lossless pose bytes; modes 2 and 3 show the actor and skull masks. Mode 4 isolates emitted sources.
+param joint_readback: f = 0.0 in 0.0..4.0
 fn audit_joints() -> f = joint_readback
 fn head_center() -> v3 = [-0.06,2.08,0.73]
 struct MotionWord { value: v4 }
@@ -99,7 +99,7 @@ schedule Main {
     draw("acting_proxy.wgsl","vs_proxy","fs_shadow",vertices: 396,cull: none,blend: opaque,
       storage: "acting_storage.wgsl", shadow_pcf: "",
       cut: "../../stdlib/materials/volume_fissures.wgsl", molten: "molten.wgsl", socket_cut: "socket_cut.wgsl",
-      ember_center: ember_center, combine: block_combine, head: head_sculpt, eye: eye_field, head_center: head_center,
+      joints: audit_joints, ember_center: ember_center, combine: block_combine, head: head_sculpt, eye: eye_field, head_center: head_center,
       rotate: q_rot, conjugate: q_conj, light: preview_light, ember: preview_ember,
       aov_mode: 0, shadow_fn: "1.0")
   }
@@ -109,7 +109,7 @@ schedule Main {
     draw("acting_proxy.wgsl","vs_proxy","fs_surface",vertices: 408,cull: none,blend: opaque,
       storage: "acting_storage.wgsl", shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",
       cut: "../../stdlib/materials/volume_fissures.wgsl", molten: "molten.wgsl", socket_cut: "socket_cut.wgsl",
-      ember_center: ember_center, combine: block_combine, head: head_sculpt, eye: eye_field, head_center: head_center,
+      joints: audit_joints, ember_center: ember_center, combine: block_combine, head: head_sculpt, eye: eye_field, head_center: head_center,
       rotate: q_rot, conjugate: q_conj, light: preview_light, ember: preview_ember,
       aov_mode: if aov == normal { 1 } else { 0 },
       shadow_fn: "vol_shadow_map_pcf(p,n,sun,0.012,in.clip.xy,1.9)")

@@ -25,3 +25,9 @@ Read the v3 specification at rollout base 25f1aa22 and started the study branch 
 **Direction.** Use those exact source blobs for our moving skull. Evaluate the uncut skull at the traced hit for lava coverage. A surface with less than 1 mm recession cannot emit, regardless of its proximity to a drawn line. Use the measured audio bands inside the acting window, including a genuinely cold zero-band state. Predict zero non-eye warm sources at rest and a narrow irregular cheek/brow fissure on the close-up.
 
 **Alternative.** The initial orbital segment mask and its growth gate can stop an orange flash on a limb, but do not reproduce the shared cavity cross-section.
+
+## 2026-12-05 16:48 KST · Measure actual emissive pixels
+
+**Direction.** Capture a lossless RGB mask from the surface pass at walk, intake, roar, chest strike and challenge exposures. Separate actual nonzero skull, body and eye emission after visibility. Also zero both audio bands at the held roar pose. Predict zero body pixels throughout, zero head-source pixels outside the vocal window and in the muted control, and a positive skull source during the audible roar. Test crown headroom on every close-up exposure with a second visibility mask.
+
+**Alternative.** Reading the pose's vocal envelope alone confirms the score but cannot catch a material that adds emission elsewhere.

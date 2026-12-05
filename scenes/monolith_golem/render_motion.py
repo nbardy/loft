@@ -158,7 +158,7 @@ def full_view(n):
             return name
 
 
-def capture(work, archive, review, gpu_util, signals):
+def capture(work, review, gpu_util, signals):
     views=cameras()
     proof=range(59)  # Include the first 24 Hz exposure past the 2.4 s measurement.
     wanted=[(v,n) for v in ("side","quarter") for n in proof]
@@ -171,6 +171,10 @@ def capture(work, archive, review, gpu_util, signals):
     pending+=[(v,n) for v,n in wanted if not (work/f"{v}{n:03}.png").exists()]
     pending+=[("skull",n) for n in (range(82,124) if not review else (82,96,104,119))
               if not (work/f"skull{n:03}.png").exists()]
+    pending+=[("heat",n) for n in (0,24,56,78,85,93,104,117,129,137,185)
+              if not (work/f"heat{n:03}.png").exists()]
+    if not (work/"muted104.png").exists():
+        pending.append(("muted",104))
     while pending:
         with studio(ROOT/"target/lab/loft-tools",work,10,scene=SHOT,gpu=gpu) as post:
             start=monotonic()
@@ -182,10 +186,14 @@ def capture(work, archive, review, gpu_util, signals):
                 v,n=pending.pop(0)
                 key=v=="keys"
                 filename="keys.png" if key else f"{v}{n:03}.png"
-                view=views["roar" if v=="skull" else v] if not key else {}
+                selected=full_view(n) if v in ("heat","muted") else "roar" if v=="skull" else v
+                view={} if key else views[selected]
+                if v=="muted":
+                    post("table",{**packet,"rows":[[0.,0.,0.,0.] for _ in range(COUNT)]})
+                mode=1 if key else 3 if v=="skull" else 4 if v in ("heat","muted") else 0
                 result=post("render",{"size":"512x769" if key else SIZE,"t":n/FPS,
                     "out":"exposure.next.png","set":view,
-                    "live":{"joint_readback":1 if key else 3 if v=="skull" else 0,"audit_hdr":0}})
+                    "live":{"joint_readback":mode,"audit_hdr":0}})
                 (work/"exposure.next.png").replace(work/filename)
                 if key or n%24==0:
                     print(filename,result["metrics"].get("gpu_ms"),flush=True)
@@ -198,6 +206,10 @@ def capture(work, archive, review, gpu_util, signals):
         y,x=np.nonzero(np.asarray(image(path))[:,:,0]>127)
         masks[path.stem[5:]]=[int(x.min()),int(y.min()),int(x.max()),int(y.max())]
     audit["skull_bounds_inclusive_px"]=masks
+    audit["emission_pixels"]={}
+    for path in sorted([*work.glob("heat*.png"),work/"muted104.png"]):
+        counts=(np.asarray(image(path))>127).sum(axis=(0,1))
+        audit["emission_pixels"][path.stem]=dict(zip(("skull","body","eyes"),map(int,counts)))
     audit["camera_overrides"]=views
     audit["source_revision"]=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
     dump(work/"audit.json",audit)
@@ -270,7 +282,7 @@ def main():
     if signals and args.wav:
         assert sha256(args.wav.read_bytes()).hexdigest()==signals["source_sha256"]
     print(work,flush=True)
-    audit=capture(work,archive,args.review,args.gpu_util,signals)
+    audit=capture(work,args.review,args.gpu_util,signals)
     if args.review:
         return
     measured=motion_metrics(audit)
@@ -281,6 +293,10 @@ def main():
     assert min(audit["walk_spine_degrees_above_horizontal"])>=25 and max(audit["walk_spine_degrees_above_horizontal"])<=35
     assert min(b[1] for b in audit["skull_bounds_inclusive_px"].values())>0
     assert audit["peak_walk_and_challenge_seam_gate"]==0
+    sources=audit["emission_pixels"]
+    assert all(v["body"]==0 for v in sources.values())
+    assert all(sources[v]["skull"]==0 for v in ("heat000","heat024","heat056","heat078","heat129","heat137","heat185","muted104"))
+    assert max(sources[v]["skull"] for v in ("heat093","heat104","heat117"))>0
     sheet(work,args.ref,out/"stride_vs_real_ref_sheet.webp")
     clips={"gorilla_real_stride_h264":encode([work/f"{v}{n:03}.png" for v in ("side","quarter") for n in range(59)],out/"gorilla_real_stride_h264.mp4"),
            "gorilla_full_arc_fast_h264":encode([work/f"{full_view(n)}{n:03}.png" for n in range(COUNT)],out/"gorilla_full_arc_fast_h264.mp4",args.wav)}

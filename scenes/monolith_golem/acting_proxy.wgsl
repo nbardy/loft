@@ -184,14 +184,23 @@ fn normal(p: vec3f, id: u32) -> vec3f {
   let heat=vec3f(1.,0.255*exp(-7.8*bands.y),0.017*exp(-4.5*bands.y));
   let gain=0.85+7.8*bands.y;
   lit+=vec3f(0.18,0.26,0.34)*pow(1.-max(0.,dot(n,-rd)),3.)*smoothstep(-0.4,0.85,n.y-n.z);
+  var emission=vec3f(0.);
   if id==HEAD {
     // A negative host field measures actual recession at the traced rock surface.
-    lit+=socket_lava(local,socket_origin(local),-skull_host(local,ctl),bands);
+    emission=socket_lava(local,socket_origin(local),-skull_host(local,ctl),bands);
     let mouth=smoothstep(0.006,0.17,ctl.z)*(1.-smoothstep(0.14,0.27,abs(local.y+0.27+0.4*ctl.z)))
       *(1.-smoothstep(0.20,0.41,local.z))*(1.-smoothstep(0.25,0.38,abs(local.x)));
     lit*=1.-0.92*mouth;
   }
-  if id>=EYES {lit=lit*0.18+heat*gain*(0.055+0.72*bands.x)*(0.58+{{EMBER}}(local,1.).x);}
+  if id>=EYES {
+    lit*=0.18;
+    emission=heat*gain*(0.055+0.72*bands.x)*(0.58+{{EMBER}}(local,1.).x);
+  }
+  lit+=emission;
+  if {{JOINTS}}() > 3.5 {
+    let source=select(0.,1.,any(emission>vec3f(0.)));
+    lit=source*vec3f(f32(id==HEAD),f32(id<HEAD),f32(id>=EYES));
+  }
   if {{AOV_MODE}}u == 1u { lit = 0.5 + 0.5*n; }
   return Surface(vec4f(lit,1.),vec2u(0x77770100u + id,bitcast<u32>(t)),depth_at(p));
 }
