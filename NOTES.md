@@ -9,3 +9,9 @@ Prediction for the first four-beat proof: the planted fist reads against a cast 
 ## 2026-12-05 14:54 KST · Diagnostic binding
 
 The first proof admission compiled the full Metal pipeline. Its first capture returned HTTP 500 before drawing because the imported preview and the new scene both named their live diagnostic parameter joint_readback. Give the hero diagnostic its own parameter. Keep the pre-film sentinel and the same native pose instrument. No beauty result was produced by this attempt. The two edited Loft files pass both recognizers independently. The repository grammar CLI subsequently stops on the pre-existing 1,400-token author card (its check requires fewer than 1,400).
+
+## 2026-12-05 14:57 KST · Replace the painted wall with a traced basin
+
+Four native proofs show a legible vault, an articulated crown and strongly distinct inhale and roar. The 960×540 crown mask at frame 113 has 95 clear pixels overhead. Native pose readback measures 0.000579 mm maximum pin drift. The mirror-bright distant floor ends in a horizontal line, the ridges resemble upright cards, and the mouth exposes a broad uniform red patch. On the torso, the shadows bury the mineral grain and the bright panels read too smooth. The HDR proof is black in audit mode.
+
+Trace a continuous heightfield rising from the floor outside a 10 m arena. Use roughness-limited grazing specular, a warmer ash sky and diffuse bounce from the front opening. Restore mineral break-up on the granite host. Leave the black glass banks polished. Shape emission into folds around a darker central throat. Tighten the peak lens slightly while retaining at least 30 px crown clearance. A global contrast grade would deepen the occluded chest and lift the already bright arena at the same time.

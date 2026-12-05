@@ -3,26 +3,48 @@ const KEY = vec3f(-.551,.737,.391);
 const RIM = vec3f(.68,.47,-.562);
 fn noise_at(p:vec3f)->f32 {return .55*grain3(p)+.28*grain3(2.07*p+3.2)+.12*grain3(4.31*p-9.7)+.05*grain3(9.4*p);}
 fn ash_sky(o:vec3f,d:vec3f)->vec3f {
-  let slope=d.y/max(.05,length(d.xz));
-  let clouds=noise_at(vec3f(d.xz*7.,d.y*15.)+vec3f(1.,4.,2.));
-  let horizon=exp(-2.5*abs(slope-.16));
-  var col=mix(vec3f(.032,.05,.079),vec3f(.23,.272,.31),horizon*(.55+.45*clouds));
-  let vent=exp(-4.*abs(d.x+.75));
-  col+=vec3f(.19,.074,.026)*vent*horizon*clouds;
-  for(var i=0u;i<3u;i++){
-    let radius=70.-24.*f32(i);
-    let x=o.xz+radius*d.xz/max(.05,length(d.xz));let seed=4.1*f32(i);
-    let ridge=.05+.40*noise_at(vec3f(.105*x.x,seed,.09*x.y))-.071*f32(i);
-    let y=(o.y+slope*radius)/radius;
-    let cliff=smoothstep(-.003,.003,ridge-y);
-    let rock=noise_at(vec3f(x.x*.56,3.*y*radius+seed,x.y*.46));
-    let flute=grain3(vec3f(x*1.7,y*radius*.21+seed));
-    let wall=mix(vec3f(.034,.048,.064),vec3f(.097,.132,.153),.64*rock+.36*flute);
-    let ledge=exp(-68.*abs(ridge-y))*(.38+.62*rock);
-    col=mix(col,wall*(1.-.16*f32(i))+vec3f(.018,.024,.033)*ledge+
-        vec3f(.042,.018,.009)*vent*(1.-rock),cliff);
+  let q=d/max(.16,d.y+.30);
+  let cloud=noise_at(vec3f(q.xz*1.8,1.9+.014*frame.eye.w));
+  let smoke=noise_at(vec3f(q.xz*3.4+.83*cloud,3.3));
+  let horizon=exp(-3.2*abs(d.y-.08));let plume=smoothstep(.25,.77,.64*cloud+.36*smoke);
+  let hot=exp(-3.*abs(d.x+.58))*horizon;
+  let zenith=mix(vec3f(.021,.028,.047),vec3f(.085,.098,.12),horizon);
+  return zenith*(.48+.76*plume)+hot*vec3f(.34,.122,.044)*(.25+1.1*plume);
+}
+// Eroded inner ramparts share a ground datum with the arena. Intersections
+// before the floor naturally cover the horizon, including camera parallax.
+fn relief(x:vec2f)->f32 {
+  let r=length(x);let q=vec3f(x.x,3.1,x.y);
+  let f=noise_at(q*.12);let hills=noise_at(q*.047+3.4);
+  let basin=smoothstep(8.4,19.,r);
+  let ridge=1.-abs(2.*grain3(q*.22)-1.);
+  return -.12+basin*(.20+4.1*f*f+2.1*ridge*hills)+
+     smoothstep(19.,42.,r)*(1.4+6.4*hills+3.5*f)+3.8*smoothstep(37.,67.,r)*ridge;
+}
+fn landscape(o:vec3f,d:vec3f,limit:f32,sky:vec3f)->vec4f {
+  var t=3.;var last=t;
+  for(var i=0u;i<72u && t<limit && t<83.;i++){
+    let p=o+t*d;let err=p.y-relief(p.xz);
+    if err<0. {
+      var lo=last;var hi=t;
+      for(var k=0u;k<6u;k++){let m=.5*(lo+hi);let a=o+m*d;
+        if a.y>relief(a.xz){lo=m;}else{hi=m;}}
+      let x=o+hi*d;let e=.055+.001*hi;
+      let n=normalize(vec3f(relief(x.xz-vec2f(e,0))-relief(x.xz+vec2f(e,0)),2.*e,
+           relief(x.xz-vec2f(0,e))-relief(x.xz+vec2f(0,e))));
+      let chips=noise_at(x*vec3f(.84,2.4,.92));
+      let beds=grain3(x*vec3f(.43,3.1,.49)+1.8*chips);
+      let shade=.24+.76*max(0.,dot(n,KEY));
+      var rock=vec3f(.069,.058,.060)*shade*(.42+.72*chips+.41*beds);
+      rock+=vec3f(.017,.032,.054)*max(0.,dot(n,RIM));
+      let heat=exp(-abs(beds-.46)*46.)*smoothstep(.56,.77,chips);
+      rock+=vec3f(.25,.048,.009)*heat;
+      let haze=1.-exp(-hi*.024);
+      return vec4f(mix(rock,mix(vec3f(.063,.074,.095),sky,.37),haze),hi);
+    }
+    last=t;t+=clamp(.70*err,.24,2.45);
   }
-  return col;
+  return vec4f(sky,100.);
 }
 fn environment(d:vec3f)->vec3f {
   let sky=mix(vec3f(.034,.051,.066),vec3f(.25,.34,.48),smoothstep(-.2,.85,d.y));
