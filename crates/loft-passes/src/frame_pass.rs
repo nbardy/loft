@@ -1,5 +1,5 @@
 //! Frame passes a schedule writes: a WGSL template whose holes the schedule fills, bound to the frame's stores by name.
-use crate::{AuthoredCompute, Prog, authored_compute::compute_extent, emit, fail, program::{AuthoredPass, AuthoredRun, DrawTargets, Extent, FrameView, ShaderModule, ViewStore, abi}, source::Graph};
+use crate::{AuthoredCompute, Prog, authored_compute::{compute_extent, compute_repeat}, emit, fail, program::{AuthoredPass, AuthoredRun, DrawTargets, Extent, FrameView, ShaderModule, ViewStore, abi}, source::Graph};
 use emit::{Aov, shade_tiles::Visibility};
 use loft_check::check::Target;
 use loft_ir::{Code, Diag, ImageFormat, Res, execution::{BlendMode, CullMode}};
@@ -21,7 +21,7 @@ pub(crate) struct FramePass<'a> {
 
 #[derive(Clone, Copy)]
 enum Resource { Target(Target), Table(u32), Bake }
-enum Form { Compute { entry: String, extent: ExtentSpec }, FullScreen { vertex: String, fragment: String, targets: Option<DrawTargets> } }
+enum Form { Compute { entry: String, extent: ExtentSpec, repeat: u32 }, FullScreen { vertex: String, fragment: String, targets: Option<DrawTargets> } }
 enum ExtentSpec { Groups([u32; 3]), Instances, Pixels, Target(String) }
 
 pub(crate) struct Facts<'p> { pub(crate) drawn: u32, pub(crate) edges: Visibility, pub(crate) aov: Aov, pub(crate) paper: Option<&'p str> }
@@ -71,8 +71,14 @@ impl<'a> FramePass<'a> {
             return Err(err("a frame pass body is one dispatch(...) or draw(...) call".into(), "write dispatch(\"t.wgsl\", \"entry\", Pixels, hole: value) or draw(\"t.wgsl\", \"vs\", \"fs\", hole: value)"));
         };
         let (positional, mut holes, mut cull, mut blend, mut vertices) = (args.iter().filter(|a| a.name.is_none()).map(|a| &a.value).collect::<Vec<_>>(), Vec::<(String, &'a Expr)>::new(), None, None, None);
+        let mut repeat = None;
         for arg in args {
             let Some(name) = &arg.name else { continue };
+            if callee.name == "dispatch" && name.name == "repeat" {
+                if repeat.is_some() { return Err(err("repeat is specified twice".into(), "specify repeat once")); }
+                repeat = Some(compute_repeat(p, types, overrides, &arg.value)?);
+                continue;
+            }
             if callee.name == "draw" {
                 let word = expr_name(&arg.value).unwrap_or("");
                 if name.name == "cull" {
@@ -112,7 +118,7 @@ impl<'a> FramePass<'a> {
                     }
                     _ => ExtentSpec::Groups(compute_extent(p, types, overrides, extent)?),
                 };
-                (*file, Form::Compute { entry: literal(entry)?, extent })
+                (*file, Form::Compute { entry: literal(entry)?, extent, repeat: repeat.unwrap_or(1) })
             }
             ("draw", [file, vertex, fragment]) => {
                 let (mut colors, mut depth) = (vec![], None);
@@ -225,16 +231,16 @@ impl<'a> FramePass<'a> {
         let (label, ir, mut entries) = (&self.decl.label.name, &module.naga, vec![]);
         let entry = |name: &str, stage: naga::ShaderStage| ir.entry_points.iter().enumerate().find(|(_, e)| e.name == name && e.stage == stage)
             .ok_or_else(|| self.error(format!("the template has no {stage:?} entry `{name}`"), "name an entry the template declares"));
-        let run = match &self.form {
-            Form::Compute { entry: name, extent } => {
+        let (run, repeat) = match &self.form {
+            Form::Compute { entry: name, extent, repeat } => {
                 let (i, ep) = entry(name, naga::ShaderStage::Compute)?;
                 entries.push(i);
                 let [x, y, _] = ep.workgroup_size;
-                AuthoredRun::Compute { entry: name.clone(), extent: match extent { ExtentSpec::Groups(g) => Extent::Groups(*g), ExtentSpec::Instances => Extent::Instances { width: x }, ExtentSpec::Pixels => Extent::Pixels { tile: [x, y] }, ExtentSpec::Target(n) => Extent::Target { name: n.clone(), tile: [x, y] } } }
+                (AuthoredRun::Compute { entry: name.clone(), extent: match extent { ExtentSpec::Groups(g) => Extent::Groups(*g), ExtentSpec::Instances => Extent::Instances { width: x }, ExtentSpec::Pixels => Extent::Pixels { tile: [x, y] }, ExtentSpec::Target(n) => Extent::Target { name: n.clone(), tile: [x, y] } } }, *repeat)
             }
             Form::FullScreen { vertex, fragment, targets } => {
                 entries.extend([entry(vertex, naga::ShaderStage::Vertex)?.0, entry(fragment, naga::ShaderStage::Fragment)?.0]);
-                AuthoredRun::FullScreen { vertex: vertex.clone(), fragment: fragment.clone(), targets: targets.clone() }
+                (AuthoredRun::FullScreen { vertex: vertex.clone(), fragment: fragment.clone(), targets: targets.clone() }, 1)
             }
         };
         let usage = if self.named.is_empty() && !matches!(&run, AuthoredRun::FullScreen { targets: Some(_), .. }) { None } else {
@@ -268,7 +274,7 @@ impl<'a> FramePass<'a> {
             return Err(self.error(format!("TileLists holds {0}x{0} tiles", abi::TILE), format!("dispatch `{label}` over Pixels with @workgroup_size({0}, {0})", abi::TILE)));
         }
         let targets = self.named.values().filter_map(|&(n, k)| if let Resource::Target(t) = k { Some((n.to_owned(), t)) } else { None }).collect();
-        Ok(AuthoredPass { label: label.clone(), module: index, run, bindings, named_bindings, targets })
+        Ok(AuthoredPass { label: label.clone(), module: index, run, repeat, bindings, named_bindings, targets })
     }
 }
 

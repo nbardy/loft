@@ -4,7 +4,7 @@ pub mod ray_query;
 mod reuse;
 pub use motion::{sample_motion, sample_motion_timed, sample_motion_with_params};
 
-use loft_ir::{DepthConvention, GpuFeatures, HostCaps, InstanceId, IrTy, KindId, ModuleId, ParamId, ParamMeta, TableId, precision::Precision};
+use loft_ir::{DepthConvention, GpuFeatures, HostCaps, InstanceId, IrTy, ModuleId, ParamId, ParamMeta, TableId, precision::Precision};
 use loft_passes::{emit::Aov, program::{Orbit, Program, abi}};
 use loft_runner::{Runner, frame::FrameOptions};
 use std::{collections::{BTreeMap, VecDeque}, path::Path, sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, Ordering}}, time::Instant};
@@ -32,11 +32,11 @@ pub struct LoadStats {
 
 pub struct Loaded {
     size: (u32, u32), camera: Orbit, sun: [f32; 3], light_view: Option<(M4, f32, [f32; 3])>,
-    frame_table: TableId, runner: Mutex<Runner>, id: InstanceId, kind_tables: Vec<TableId>,
+    frame_table: Option<TableId>, runner: Mutex<Runner>, id: InstanceId, kind_tables: Vec<TableId>,
     named_tables: BTreeMap<String, TableId>,
     twin_sources: Vec<naga::Module>, luts: Vec<f32>, kind_words: Vec<[u32; 4]>,
     params: Mutex<(Vec<f32>, bool)>, visibility: Mutex<reuse::Reuse>, shadow: Option<(u16, u32, Mutex<reuse::Reuse>)>,
-    color: wgpu::Texture, planes: [TableId; 2], color_view: wgpu::TextureView, clock: Option<Clock>,
+    color: Option<(wgpu::Texture, wgpu::TextureView)>, planes: Option<[TableId; 2]>, clock: Option<Clock>,
     pub stats: LoadStats, pub precision: loft_ir::precision::Resolved,
 }
 
@@ -193,22 +193,37 @@ impl Loaded {
     pub fn new(g: &Gpu, p: &Program, size: (u32, u32), nonce: Option<u32>) -> Result<Self, String> { Self::with_aov(g, p, size, nonce, Aov::Beauty) }
 
     pub fn with_aov(g: &Gpu, p: &Program, size: (u32, u32), nonce: Option<u32>, aov: Aov) -> Result<Self, String> {
+        Self::prepare(g, p, size, nonce, aov, true)
+    }
+
+    /// Load the full schedule, including fixed-step passes, for offscreen execution.
+    pub fn for_schedule(g: &Gpu, p: &Program, size: (u32, u32)) -> Result<Self, String> {
+        Self::prepare(g, p, size, None, Aov::Beauty, false)
+    }
+
+    fn prepare(g: &Gpu, p: &Program, size: (u32, u32), nonce: Option<u32>, aov: Aov, picture_only: bool) -> Result<Self, String> {
         let (started, d) = (Instant::now(), &g.device);
         if size.0 == 0 || size.1 == 0 || size.0.max(size.1) > d.limits().max_texture_dimension_2d { return Err("frame dimensions exceed device limits".into()); }
         let frame = |sun, alt: Option<([f32; 3], [f32; 3], u32)>| frame_bytes(p.camera, p.sun, size, 0., sun, alt.map(|(lo, hi, side)| sun_camera(p.sun, lo, hi, side)));
         let plan = loft_passes::bundle::lower_program(p, param_words(&p.params), size, loft_passes::bundle::Options {
-            nonce, overdraw: aov == Aov::Overdraw, picture_only: true, segment_tiles: false,
+            nonce, overdraw: aov == Aov::Overdraw, picture_only, segment_tiles: false,
             hardware_ray_query: loft_runner::ray_query::has_aabb_capacity(d, p.instances.len()), precision: precision(), features: g.features(),
         }, frame)?;
-        let color = g.tex("color", size, if aov == Aov::Beauty { COLOR } else { wgpu::TextureFormat::Rgba8Unorm }, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
-        let color_view = color.create_view(&Default::default());
+        let color = plan.bundle.passes.iter().any(|p| matches!(p.run, loft_ir::PassRun::RenderBundle { .. })).then(|| {
+            let texture = g.tex("color", size, if aov == Aov::Beauty { COLOR } else { wgpu::TextureFormat::Rgba8Unorm }, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
+            let view = texture.create_view(&Default::default());
+            (texture, view)
+        });
         let cache_path = g.cache_key.as_ref().map(|k| Path::new("out/meta/pipeline_cache").join(k).with_extension(format!("{}.bin", nonce.unwrap_or(0))));
         let cache_data = cache_path.as_ref().and_then(|path| std::fs::read(path).ok());
         #[allow(unsafe_code)]
         let cache = cache_path.as_ref().map(|_| unsafe { d.create_pipeline_cache(&wgpu::PipelineCacheDescriptor { label: Some("loft"), data: cache_data.as_deref(), fallback: true }) });
         let mut runner = g.attach_runner().with_adapter(g.raw_adapter.clone(), cache.clone());
         let (layouts_start, scope) = (Instant::now(), d.push_error_scope(wgpu::ErrorFilter::Validation));
-        let prepared = runner.load_bundle_for_frame(&plan.bundle, &color_view, None);
+        let prepared = match &color {
+            Some((_, view)) => runner.load_bundle_for_frame(&plan.bundle, view, None),
+            None => runner.load_bundle(&plan.bundle),
+        };
         if let Some(err) = pollster::block_on(scope.pop()) { return Err(err.to_string()); }
         let id = prepared.map_err(runner_error)?;
         g.wait(None)?;
@@ -238,17 +253,23 @@ impl Loaded {
         }
         let photons = p.path.as_ref().is_some_and(|p| matches!(p.integrator, loft_passes::emit::paths::Integrator::Spectral));
         let indexed = |k: &loft_passes::program::KindTable| aov != Aov::Overdraw && p.modules[k.module].naga.entry_points.iter().any(|e| e.name == "vs_grid");
-        let (visibility, shadow) = (Mutex::new(reuse::Reuse::visibility(p, indexed)), reuse::Reuse::shadow_pass(p, plan.shadow_wave, photons, indexed));
-        let frame_table = plan.bundle.resources.frame.as_ref().ok_or("missing frame declaration")?.main;
+        // Standalone authored passes add waves outside the picture schedule's stage indices.
+        let (visibility, shadow) = if picture_only && p.compute.bundle.passes.is_empty()
+            && !p.passes.iter().any(|pass| matches!(pass, loft_passes::program::Pass::Authored(a) if a.repeat > 1))
+        {
+            (reuse::Reuse::visibility(p, indexed), reuse::Reuse::shadow_pass(p, plan.shadow_wave, photons, indexed))
+        } else { (reuse::Reuse::EveryFrame, None) };
+        let queries = loft_runner::frame::stage_bound(&plan.bundle).saturating_mul(2).min(wgpu::QUERY_SET_MAX_QUERIES);
+        let frame_table = plan.bundle.resources.frame.as_ref().map(|frame| frame.main);
         stats.resources_ms = resource_started.elapsed().as_secs_f64() * 1e3;
         Ok(Self {
             size, camera: p.camera, sun: p.sun, light_view: plan.shadow.map(|(lo, hi, side)| sun_camera(p.sun, lo, hi, side)),
-            frame_table, runner: Mutex::new(runner), id, kind_tables: (0..p.kinds.len()).map(|i| plan.bundle.rows[&KindId(i as u32)]).collect(),
+            frame_table, runner: Mutex::new(runner), id, kind_tables: plan.bundle.rows.values().copied().collect(),
             named_tables: plan.named_tables,
             twin_sources: p.kinds.iter().map(|k| p.modules[k.module].naga.clone()).collect(), luts: p.luts.clone(),
-            kind_words: p.kind_words().collect(), params: Mutex::new((p.params.clone(), false)), visibility, shadow,
-            color, planes: [plan.visibility, plan.depth], color_view,
-            clock: g.timestamps.then(|| Clock::new(g, 2 * (p.passes.len() as u32 + u32::from(photons)))), stats, precision: plan.precision,
+            kind_words: p.kind_words().collect(), params: Mutex::new((p.params.clone(), false)), visibility: Mutex::new(visibility), shadow,
+            color, planes: plan.planes,
+            clock: (g.timestamps && queries > 0).then(|| Clock::new(g, queries)), stats, precision: plan.precision,
         })
     }
 
@@ -273,6 +294,21 @@ impl Loaded {
         Ok(())
     }
 
+    pub fn read_table_bytes(&self, g: &Gpu, name: &str) -> Result<Vec<u8>, String> {
+        let buffer = self.table_buffer(name)?;
+        loft_runner::read_buffer(&g.device, &g.queue, &buffer).map_err(runner_error)
+    }
+
+    pub fn read_table_f32(&self, g: &Gpu, name: &str) -> Result<Vec<f32>, String> {
+        let buffer = self.table_buffer(name)?;
+        loft_runner::read_buffer_f32(&g.device, &g.queue, &buffer).map_err(runner_error)
+    }
+
+    fn table_buffer(&self, name: &str) -> Result<Arc<wgpu::Buffer>, String> {
+        let &id = self.named_tables.get(name).ok_or_else(|| format!("unknown table `{name}`"))?;
+        self.runner.lock().unwrap().export_buffer(self.id, id).ok_or_else(|| format!("table `{name}` is not a buffer"))
+    }
+
     pub fn unproject(&self, t: f32, u: f32, v: f32, depth: f32) -> [f32; 3] {
         let eye = self.camera.eye(t);
         let vp = mul(perspective(self.camera.fov, self.size.0 as f32 / self.size.1 as f32, 0.05, 400.0), look_at(eye, self.camera.at));
@@ -292,9 +328,12 @@ impl Loaded {
         let (mut params, mut runner, mut visibility) = (self.params.lock().unwrap(), self.runner.lock().unwrap(), self.visibility.lock().unwrap());
         let reuse_vis = !matches!(*visibility, reuse::Reuse::EveryFrame) && !visibility.needs_draw(&self.uniform(t, samples, false), params.1);
         let skip = self.shadow.as_ref().filter(|(_, _, reuse)| !reuse.lock().unwrap().needs_draw(&self.uniform(t, samples, true), params.1));
-        let uniform = |table| self.uniform(t, samples, table != self.frame_table);
+        let uniform = |table| self.uniform(t, samples, Some(table) != self.frame_table);
         let options = FrameOptions { uniform: Some(&uniform), timestamps: clock.map(|c| &c.set), omit_wave: skip.map(|x| x.0), omit_waves: if reuse_vis { &[1] } else { &[] }, ..Default::default() };
-        let (report, submission) = g.try_submit(|enc| runner.encode_frame(self.id, enc, &self.color_view, t.into(), options).map_err(runner_error)).inspect_err(|_| {
+        let (report, submission) = g.try_submit(|enc| match &self.color {
+            Some((_, view)) => runner.encode_frame(self.id, enc, view, t.into(), options),
+            None => runner.encode_compute(self.id, enc, t.into(), options),
+        }.map_err(runner_error)).inspect_err(|_| {
             visibility.forget();
             if let Some((_, _, reuse)) = &self.shadow { reuse.lock().unwrap().forget(); }
         })?;
@@ -368,7 +407,10 @@ impl Loaded {
 
     pub fn gpu_ms(&self, g: &Gpu) -> Result<Option<(f64, Vec<f64>)>, String> { Ok(self.gpu_timing(g)?.map(|t| (t.gpu_ms, t.pass_ms))) }
     pub fn gpu_timing(&self, g: &Gpu) -> Result<Option<FrameTiming>, String> { self.clock.as_ref().map(|c| c.read(g, 0)).transpose() }
-    pub fn pixels(&self, g: &Gpu) -> Result<Vec<u8>, String> { loft_runner::read_texture(&g.device, &g.queue, &self.color, 0).map_err(runner_error) }
+    pub fn pixels(&self, g: &Gpu) -> Result<Vec<u8>, String> {
+        let (color, _) = self.color.as_ref().ok_or("schedule has no rendered output")?;
+        loft_runner::read_texture(&g.device, &g.queue, color, 0).map_err(runner_error)
+    }
 
     pub fn picture_planes(&self, g: &Gpu) -> Result<(Vec<u8>, Vec<u8>), String> {
         let runner = self.runner.lock().unwrap();
@@ -376,13 +418,14 @@ impl Loaded {
             let tex = runner.export_texture(self.id, id).ok_or("missing picture plane")?;
             loft_runner::read_texture(&g.device, &g.queue, &tex, 0).map_err(runner_error)
         };
-        let [visibility, depth] = self.planes;
+        let [visibility, depth] = self.planes.ok_or("schedule has no picture planes")?;
         Ok((read(visibility)?.as_chunks::<8>().0.iter().flat_map(|p| p[..4].iter().copied()).collect(), read(depth)?))
     }
 
     pub fn twin(&self, g: &Gpu, k: usize, samples: &[f32]) -> Result<Vec<f32>, String> {
         if samples.is_empty() { return Ok(vec![]); }
-        let src_rows = self.runner.lock().unwrap().export_buffer(self.id, self.kind_tables[k]).ok_or("missing rows table")?;
+        let &rows = self.kind_tables.get(k).ok_or("missing rows table")?;
+        let src_rows = self.runner.lock().unwrap().export_buffer(self.id, rows).ok_or("missing rows table")?;
         let (bundle, rows, output) = loft_passes::bundle::lower_twin(
             self.twin_sources[k].clone(), &self.luts, self.kind_words[k], src_rows.size(),
             param_words(&self.params.lock().unwrap().0), frame_bytes(self.camera, self.sun, self.size, 0., false, self.light_view), samples,
@@ -390,9 +433,9 @@ impl Loaded {
         let mut runner = g.attach_runner();
         let id = runner.load_bundle(&bundle).map_err(runner_error)?;
         runner.bind_external_buffer(id, rows, src_rows).map_err(runner_error)?;
-        g.try_submit(|enc| runner.encode_frame(id, enc, &self.color_view, 0., Default::default()).map_err(runner_error))?;
+        g.try_submit(|enc| runner.encode_compute(id, enc, 0., Default::default()).map_err(runner_error))?;
         let out_buf = runner.export_buffer(id, output).ok_or("missing twin output")?;
-        read_words(g, &out_buf, f32::from_le_bytes)
+        loft_runner::read_buffer_f32(&g.device, &g.queue, &out_buf).map_err(runner_error)
     }
 }
 

@@ -8,6 +8,7 @@
 
 mod dag;
 mod diff;
+mod dump;
 mod export;
 mod inspect;
 mod render;
@@ -51,9 +52,10 @@ fn run_cli() -> Result<bool, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str).unwrap_or("help") {
         "help" | "-h" | "--help" => {
-            println!("{USAGE}");
+            println!("{USAGE}\n\n{}", dump::USAGE);
             Ok(false)
         }
+        "dump" => dump::cli(&args[1..]),
         "export" => export::cli(&args[1..]),
         "run" => {
             let path = args.get(1).ok_or("usage: loft-tools run GRAPH.json")?;
@@ -111,7 +113,7 @@ fn run_cli() -> Result<bool, String> {
             serve::run(&scene, &out_dir, port, &size, idle)?;
             Ok(false)
         }
-        other => Err(format!("unknown subcommand `{other}` (expected: run, inspect, slice, diff, export, serve)")),
+        other => Err(format!("unknown subcommand `{other}` (expected: run, inspect, slice, diff, dump, export, serve)")),
     }
 }
 

@@ -1,4 +1,4 @@
-use crate::{AuthoredCompute, Prog, arg, emit, fail, shader::{naga_module, naga_module_from_ir, push_module, push_table}, source::Graph};
+use crate::{AuthoredCompute, Prog, arg, emit, fail, renderer_bundle::{after_pass, assign_pass, repeat_pass}, shader::{naga_module, naga_module_from_ir, push_module, push_table}, source::Graph};
 use loft_emit::{bake_tex::SAMPLE_TEXTURE_PREFIX, naga_ir};
 use loft_eval::{eval::RowVal, stage0};
 use loft_ir::{BindAccess, Code, Diag, DispatchExtent, ElemFormat, GpuFeatures, ModuleId, PassBinding, PassDecl as IrPassDecl, PassId, PassRun, QueueClass, Res, TableDecl, TableId, TableLifetime, Verdict, execution::DESCRIPTOR};
@@ -7,6 +7,34 @@ use std::collections::{BTreeMap, HashSet};
 
 fn schedule_name(expr: &Expr) -> Res<&str> {
     if let ExprKind::Name(name) = &expr.kind { Ok(name) } else { fail(Code::E003, expr.span, "expected a declared name", "supply the name without quotes") }
+}
+
+pub(crate) fn compute_repeat(p: &Prog<'_>, types: &mut Vec<Ty>, overrides: &[(String, f64)], value: &Expr) -> Res<u32> {
+    let n = match stage0(p, types, value, overrides)? {
+        RowVal::U(n) => f64::from(n), RowVal::I(n) => f64::from(n), RowVal::F(n) => f64::from(n),
+        RowVal::V(_) | RowVal::B(_) | RowVal::X(_) => 0.0,
+    };
+    if n.fract() == 0.0 && (1.0..=1_000_000.0).contains(&n) { Ok(n as u32) }
+    else { fail(Code::E602, value.span, "invalid compute repeat", "use an integer repeat count from 1 to 1_000_000") }
+}
+
+fn remap_pass(pass: &mut IrPassDecl, modules: u32, tables: &BTreeMap<TableId, TableId>) {
+    match &mut pass.run {
+        PassRun::Compute { module, dispatch, .. } => {
+            module.0 += modules;
+            match dispatch {
+                DispatchExtent::Fixed(_) => {}
+                DispatchExtent::FromRowCount { table, .. } | DispatchExtent::Indirect { buf: table, .. } => *table = tables[table],
+            }
+        }
+        PassRun::PassLoop { body, cond_buf, .. } => {
+            *cond_buf = cond_buf.map(|(id, offset)| (tables[&id], offset));
+            for child in body.iter_mut() { remap_pass(child, modules, tables); }
+        }
+        PassRun::ComputeFusedTicks { .. } | PassRun::ComputeNonDetTicks { .. } | PassRun::RenderBundle { .. }
+        | PassRun::GenerateMips { .. } => unreachable!("authored compute"),
+    }
+    for binding in &mut pass.bindings { binding.resource = tables[&binding.resource]; }
 }
 
 pub(crate) fn compute_extent(p: &Prog<'_>, types: &mut Vec<Ty>, overrides: &[(String, f64)], value: &Expr) -> Res<[u32; 3]> {
@@ -39,10 +67,7 @@ impl AuthoredCompute {
         let modules = bundle.modules.len() as u32;
         bundle.modules.extend(self.bundle.modules.iter().cloned().map(|mut m| { m.id.0 += modules; m }));
         self.positions.iter().copied().zip(self.bundle.passes.iter().cloned().map(move |mut pass| {
-            let PassRun::Compute { module, dispatch, .. } = &mut pass.run else { unreachable!("authored compute") };
-            *module = ModuleId(module.0 + modules);
-            match dispatch { DispatchExtent::Fixed(_) => {} DispatchExtent::FromRowCount { table, .. } | DispatchExtent::Indirect { buf: table, .. } => *table = tables[&*table] }
-            for b in &mut pass.bindings { b.resource = tables[&b.resource]; }
+            remap_pass(&mut pass, modules, &tables);
             pass
         }))
     }
@@ -77,8 +102,19 @@ impl AuthoredCompute {
         let err = |msg: String| Diag::new(Code::E520, decl.label.span, msg, "match the pass body, tables and declared resource effects");
         if self.truth.contains_key(&decl.label.name) { return Err(err(format!("duplicate compute pass {}", decl.label.name))); }
         let [Stmt::Expr(Expr { kind: ExprKind::Call { callee, args }, .. })] = resources.body.stmts.as_slice() else { return Err(err("a compute pass needs one compute(...) or dispatch(...) call".into())); };
+        let mut repeat = None;
+        let mut call_args = Vec::new();
+        for arg in args {
+            if arg.name.as_ref().is_some_and(|name| name.name == "repeat") {
+                if repeat.is_some() { return Err(err("repeat is specified twice".into())); }
+                repeat = Some(compute_repeat(p, types, overrides, &arg.value)?);
+            } else {
+                call_args.push(arg);
+            }
+        }
+        let repeat = repeat.unwrap_or(1);
         let allowed = self.allowed_resources(p, resources, err)?;
-        let (entry, extent, wgsl, mut bindings, converted, tier) = match (callee.name.as_str(), args.as_slice()) {
+        let (entry, extent, wgsl, mut bindings, converted, tier) = match (callee.name.as_str(), call_args.as_slice()) {
             ("dispatch", [Arg { value: Expr { kind: ExprKind::String(file), .. }, .. }, Arg { value: Expr { kind: ExprKind::String(entry), .. }, .. }, extent]) => {
                 let (extent, file, entry) = (compute_extent(p, types, overrides, &extent.value)?, serde_json::from_str::<String>(file).map_err(|e| err(format!("invalid WGSL file literal: {e}")))?, serde_json::from_str::<String>(entry).map_err(|e| err(format!("invalid WGSL entry literal: {e}")))?);
                 let path = src.source_path(decl.label.span.file).with_file_name(file);
@@ -173,14 +209,22 @@ impl AuthoredCompute {
         }
         let module = ModuleId(push_module(&mut self.bundle, wgsl.into_bytes().into_boxed_slice()) as u32);
         let conv = converted.iter().map(|b| self.bundle.tables[b.resource.0 as usize].capacity.div_ceil(64)).max().map(|g| [g.min(65535), 1, 1]);
-        let mut append = |entry, extent, bindings: Vec<_>| -> Res<()> {
+        let mut passes = Vec::new();
+        let mut append = |entry, extent, bindings: Vec<_>| passes.push(IrPassDecl {
+            id: PassId(0), wave: 0, queue: QueueClass::Graphics, bindings: bindings.into_boxed_slice(),
+            run: PassRun::Compute { module, entry, dispatch: DispatchExtent::Fixed(extent) },
+        });
+        if let Some(groups) = conv { append("loft_fixed_prepare".into(), groups, converted.clone()); }
+        append(entry, extent, bindings);
+        if let Some(groups) = conv { append("loft_fixed_finish".into(), groups, converted); }
+        // Portable fixed-point conversion is part of each logical dispatch.
+        if repeat > 1 { passes = vec![repeat_pass(repeat, passes)]; }
+        let mut next = self.bundle.passes.last().map_or(0, after_pass);
+        for mut pass in passes {
             let wave = self.bundle.passes.len().try_into().map_err(|_| err("too many compute passes".into()))?;
-            self.bundle.passes.push(IrPassDecl { id: PassId(u32::from(wave)), wave, queue: QueueClass::Graphics, bindings: bindings.into_boxed_slice(), run: PassRun::Compute { module, entry, dispatch: DispatchExtent::Fixed(extent) } });
-            Ok(())
-        };
-        if let Some(groups) = conv { append("loft_fixed_prepare".into(), groups, converted.clone())?; }
-        append(entry, extent, bindings)?;
-        if let Some(groups) = conv { append("loft_fixed_finish".into(), groups, converted)?; }
+            assign_pass(&mut pass, &mut next, wave);
+            self.bundle.passes.push(pass);
+        }
         self.tiers.insert(decl.label.name.clone(), tier);
         self.truth.insert(decl.label.name.clone(), Verdict::Unknown { reason: "NoCpuTwin".into() });
         Ok(())

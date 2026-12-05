@@ -1,9 +1,17 @@
 use crate::{Result, RunnerError};
 pub fn read_buffer(device: &wgpu::Device, queue: &wgpu::Queue, buffer: &wgpu::Buffer) -> Result<Vec<u8>> {
-    if !buffer.usage().contains(wgpu::BufferUsages::COPY_SRC) { return Err(RunnerError::AbiMismatch); }
+    if !buffer.usage().contains(wgpu::BufferUsages::COPY_SRC) || !buffer.size().is_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT) {
+        return Err(RunnerError::AbiMismatch);
+    }
+    if buffer.size() == 0 { return Ok(Vec::new()); }
     read_copy(device, queue, buffer.size(), |encoder, read| {
         encoder.copy_buffer_to_buffer(buffer, 0, read, 0, Some(read.size()));
     })
+}
+
+/// Read the buffer as little-endian f32 words, including any row padding.
+pub fn read_buffer_f32(device: &wgpu::Device, queue: &wgpu::Queue, buffer: &wgpu::Buffer) -> Result<Vec<f32>> {
+    Ok(read_buffer(device, queue, buffer)?.as_chunks::<4>().0.iter().copied().map(f32::from_le_bytes).collect())
 }
 
 pub fn read_texture(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture, level: u32) -> Result<Vec<u8>> {
