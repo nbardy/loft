@@ -21,7 +21,9 @@ const POSE_HOOT: [f64; 6] = [0.00080, 0.00200, 0.00420, 0.00540, 0.00170, 0.0003
 const POSE_BARK: [f64; 6] = [0.00072, 0.00125, 0.00285, 0.00440, 0.00340, 0.00165];
 const POSE_ROAR: [f64; 6] = [0.00068, 0.00095, 0.00225, 0.00430, 0.00460, 0.00285];
 const POSE_SCREECH: [f64; 6] = [0.00056, 0.00070, 0.00165, 0.00350, 0.00390, 0.00270];
-const POSE_GROWL: [f64; 6] = [0.00092, 0.00240, 0.00480, 0.00580, 0.00130, 0.00024];
+// Semi-closed deep throat growl: wide resonant pharynx + parted lips (enough lip opening
+// to radiate rich 450-1600 Hz wet throat timbre without becoming a bright open scream!).
+const POSE_GROWL: [f64; 6] = [0.00062, 0.00145, 0.00380, 0.00490, 0.00240, 0.00085];
 
 /// Passive damped 2nd-order acoustic resonator (exact ZOH/Euler-symplectic form
 /// for subglottal barrel-chest and laryngeal air-sac skin radiation).
@@ -70,6 +72,12 @@ struct PrimateFolds {
     velocity: [f64; 2],
     sub2_phase: f64,
     sub3_phase: f64,
+    // Pulse-register vocal-fry state for deep chest growling (~26-34 Hz fleshy
+    // mucosal puffs ringing the 152 Hz air-sac + 515/832/1800 Hz vocal tract!).
+    fry_phase: f64,
+    fry_period_mul: f64,
+    fry_amp_mul: f64,
+    fry_oq: f64,
     jitter_lp: f64,
     jitter_fast: f64,
     shimmer_lp: f64,
@@ -90,6 +98,10 @@ impl PrimateFolds {
             velocity: [0.0; 2],
             sub2_phase: 0.0,
             sub3_phase: 0.0,
+            fry_phase: 0.0,
+            fry_period_mul: 1.0,
+            fry_amp_mul: 1.0,
+            fry_oq: 0.24,
             jitter_lp: 0.0,
             jitter_fast: 0.0,
             shimmer_lp: 0.0,
@@ -225,6 +237,98 @@ impl PrimateFolds {
 
         (q_mucosal + q_turb, q_mucosal)
     }
+
+    /// True pulse-register / vocal-fry glottal excitation for deep silverback
+    /// chest growls (FMR9fXSI4sM 0:39s: ~29.2 Hz irregular mucosal puffs with
+    /// std=14% organic jitter, ~6-8 ms open / ~26 ms closed).
+    /// Each fleshy glottal puff excites the 152 Hz air-sac/pharynx cavity, the
+    /// 65-115 Hz barrel chest, AND the 500-1800 Hz vocal-tract formants cleanly!
+    #[allow(clippy::too_many_arguments)]
+    fn step_vocal_fry(
+        &mut self,
+        dt: f64,
+        fry_hz: f64,
+        lung: f64,
+        load: Load,
+        slit_length: f64,
+        effort: f64,
+        breathiness: f64,
+        turb_corner_tau: f64,
+    ) -> (f64, f64) {
+        let r1 = noise(&mut self.seed);
+        let r2 = noise(&mut self.seed);
+        let r4 = noise(&mut self.seed);
+        self.jitter_lp += (dt / (dt + 0.015)) * (r1 - self.jitter_lp);
+        self.shimmer_lp += (dt / (dt + 0.005)) * (r2 - self.shimmer_lp);
+
+        let a_lp = dt / (dt + turb_corner_tau);
+        self.turb_lp1 += a_lp * (r4 - self.turb_lp1);
+        self.turb_lp2 += a_lp * (self.turb_lp1 - self.turb_lp2);
+        self.turb_lp3 += a_lp * (self.turb_lp2 - self.turb_lp3);
+        self.turb_dc += (dt / (dt + 0.0022)) * (self.turb_lp3 - self.turb_dc);
+        let turb_norm = (turb_corner_tau / 0.00020).sqrt() * 14.5;
+        let turb = ((self.turb_lp3 - self.turb_dc) * turb_norm).tanh();
+
+        let phonation = smooth((lung - 150.0) / 300.0);
+
+        // Advance vocal-fry pulse clock with cycle-to-cycle biological jitter
+        // (mirrors real silverback growl: median 34.2 ms, std 4.9 ms -> ~24..36 Hz).
+        let inst_hz = (fry_hz / self.fry_period_mul).clamp(18.0, 46.0);
+        self.fry_phase += TAU * inst_hz * dt;
+        if self.fry_phase >= TAU {
+            self.fry_phase -= TAU;
+            let u1 = noise(&mut self.seed);
+            let u2 = noise(&mut self.seed);
+            let u3 = noise(&mut self.seed);
+            // Smooth AR(1) cycle jitter + rare organic creak stretch (never robotic!).
+            let target_p = (1.0 + 0.14 * u1 + 0.08 * self.jitter_lp).clamp(0.74, 1.38);
+            self.fry_period_mul = 0.45 * self.fry_period_mul + 0.55 * target_p;
+            self.fry_amp_mul = (1.0 + 0.22 * u2).clamp(0.68, 1.32);
+            self.fry_oq = (0.23 + 0.04 * u3 + 0.05 * effort).clamp(0.17, 0.34);
+        }
+
+        // Asymmetric Liljencrants-Fant mucosal pulse: gentle opening, crisp closing
+        // snap -> rich harmonic timbre (58, 117, 152, 515, 832, 1800 Hz)!
+        let phase_norm = self.fry_phase / TAU;
+        let pulse_shape = if phase_norm < self.fry_oq {
+            let u = phase_norm / self.fry_oq;
+            // Smooth rise, steeper mucosal closure around u = 0.72..1.0
+            let rise = 0.5 - 0.5 * (std::f64::consts::PI * u).cos();
+            let skew = (std::f64::consts::PI * u.powf(1.55)).sin().max(0.0);
+            rise * skew
+        } else {
+            // Subtle secondary ventricular rebound ripple on strong pulses (wet creak!)
+            let tail_u = (phase_norm - self.fry_oq) / (1.0 - self.fry_oq).max(0.05);
+            if tail_u < 0.24 {
+                let s = (std::f64::consts::PI * (tail_u / 0.24)).sin();
+                0.16 * effort * s * s
+            } else {
+                0.0
+            }
+        };
+
+        // Pass the glottal pulse smoothly through the 2-DOF cover/body aperture
+        // compliance so fold inertia rounds unphysical sharp corners naturally
+        // while preserving a crisp closing snap for rich 152/515/832/1800 Hz timbre!
+        let target_gap = (0.00095 + 0.00045 * effort) * phonation * self.fry_amp_mul * pulse_shape;
+        let tau_fold = 0.00024; // ~660 Hz mucosal compliance -> richer vocal-tract timbre
+        self.position[0] += (dt / (dt + tau_fold)) * (target_gap - self.position[0]);
+        let chink = (0.00010 + 0.00018 * breathiness) * phonation;
+        let area = slit_length * (self.position[0].max(0.0) + chink);
+
+        let q_mucosal = orifice(
+            lung - load.free_pressure,
+            load.impedance + 8.0 / area.max(1e-9),
+            0.9 / (area.max(1e-9) * area.max(1e-9)),
+        );
+
+        // Pulsed wet breath turbulence locked to each vocal-fry opening (gives
+        // menacing close-mic throat texture right alongside the 29 Hz chest rumble).
+        let jet_scale = 0.72 * breathiness + 1.25 * effort * (0.30 + 0.70 * pulse_shape);
+        let q_turb = q_mucosal.abs() * jet_scale * turb;
+
+        (q_mucosal + q_turb, q_mucosal)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -309,20 +413,25 @@ impl Primate {
         // cinematic close-mic vocal presence shine while >8 kHz remains ~0%.
         let wall_fraction = match variant {
             5 => 0.30, // Fiery close-mic cinema screech (zero harsh >8 kHz)
-            6 => 0.44, // Textured deep silverback chest growl
+            6 => 0.36, // Rich resonant wet throat for vocal-fry chest growl
             4 => 0.40, // Massive obsidian caldera titan
             _ => 0.36, // Studio-mic gorilla roar clarity
         };
         let turb_corner_tau = match variant {
             5 => 0.00015, // ~1.05 kHz 3-pole fiery hoarse shriek presence
-            6 => 0.00025, // ~640 Hz warm gravelly throat breath for menacing growl
+            6 => 0.00020, // ~800 Hz rich wet throat breath & gravel
             _ => 0.00019, // ~840 Hz rich close-mic roar presence
         };
-        // Helmholtz sac-skin resonance (~230-310 Hz) & barrel-chest sub resonance (~85-150 Hz)
-        // scale physically with anatomical air-sac volume and tract length.
-        let sac_hz = (258.0 * (0.0031 / sac_vol).sqrt()).clamp(175.0, 340.0);
+        // Helmholtz sac-skin resonance & barrel-chest sub resonance.
+        // For v7 (vocal-fry growl), the ~29 Hz mucosal puffs ring the 152 Hz
+        // pharyngeal/air-sac cavity (Q=3.2) and 72 Hz sub-chest cavity!
+        let sac_hz = match variant {
+            6 => 152.0, // Exact FMR9fXSI4sM 0:39s cavity ring excited by ~29 Hz fry!
+            _ => (258.0 * (0.0031 / sac_vol).sqrt()).clamp(175.0, 340.0),
+        };
+        let sac_q = if variant == 6 { 4.2 } else { 2.3 };
         let thorax_hz = match variant {
-            6 => 76.0,  // Deep theater sub-chest purr-rumble (60-120 Hz!)
+            6 => 68.0,  // Deep IMAX sub-chest rumble (55-115 Hz!)
             4 => 88.0,  // Giant obsidian caldera chest thump
             5 => 185.0, // Tense high-effort upper chest
             _ => (120.0 * (0.200 / tract_len)).clamp(82.0, 155.0),
@@ -340,8 +449,8 @@ impl Primate {
             folds: PrimateFolds::new(0x51a7_29c3 ^ (u32::from(variant) * 0x9e37_79b1)),
             tract: super::VocalLoad::new(duct, baked, rate),
             lungs: Chamber::new(lung_vol, AMBIENT, 310.0),
-            sac_skin: CavityMode::new(sac_hz, 2.3),
-            thorax_sub: CavityMode::new(thorax_hz, 1.9),
+            sac_skin: CavityMode::new(sac_hz, sac_q),
+            thorax_sub: CavityMode::new(thorax_hz, 1.8),
             q_dc: 0.0,
             dt: 1.0 / hz,
             phase: 0.0,
@@ -534,31 +643,35 @@ impl Primate {
                     wall_rad_mix: 0.0,
                 }
             }
-            // v7: Cinematic Menacing Closed-Mouth Silverback Chest Growl (FMR9fXSI4sM 0:39
-            // character upgraded with deep 60-120 Hz theater sub-chest + wet breathy throat bite!)
+            // v7: True Pulse-Register Vocal-Fry Silverback Chest Growl (FMR9fXSI4sM 0:39s) —
+            // ~29 Hz irregular fleshy glottal puffs ringing the 152 Hz air-sac + 68 Hz chest
+            // + rich 515/832/1800 Hz warm throat formants! Deep rolling rumble + menacing timbre!
             _ => {
-                let main = 1.00 * pulse(p, 0.09, 0.22, 0.88);
-                let swell = 0.14 * pulse(p, 0.32, 0.50, 0.72);
-                let lung_gate = (main + swell).min(1.0);
+                // Organic breath-in swell -> rolling rumbling chest growl -> soft tail exhale
+                let main = 1.00 * pulse(p, 0.08, 0.24, 0.88);
+                let chest_heave = 0.18 * pulse(p, 0.34, 0.54, 0.76);
+                let lung_gate = (main + chest_heave).min(1.0);
 
-                let plateau = smooth((p - 0.13) * 9.0) * smooth((0.86 - p) * 8.0);
-                let pitch_mul = 0.96 + 0.08 * pulse(p, 0.24, 0.48, 0.74)
-                    - 0.09 * smooth((p - 0.68) * 6.0);
+                let plateau = smooth((p - 0.12) * 9.0) * smooth((0.86 - p) * 8.0);
+                // Vocal-fry rate gently swells 26.5 -> 31.5 -> 25.0 Hz (organic living animal!)
+                let pitch_mul =
+                    0.92 + 0.16 * pulse(p, 0.22, 0.50, 0.78) - 0.12 * smooth((p - 0.70) * 6.5);
+                // Slight jaw/throat opening during peak heave exposes rich 500-1400 Hz timbre!
+                let pose = mix_pose(POSE_GROWL, POSE_BARK, 0.28 * pulse(p, 0.28, 0.52, 0.76));
                 Gesture {
                     lung_gate,
                     pitch_mul,
-                    effort: 0.42 * plateau,
-                    grit_mul: 0.88 * plateau,
-                    // Strong warm 75 Hz (f0/2) chest subharmonic + menacing wet throat grain!
-                    sub2_amt: 0.54,
-                    sub3_mix: 0.14,
-                    breathiness: 0.92,
-                    pose: POSE_GROWL,
+                    effort: 0.62 * plateau,
+                    grit_mul: 0.85 * plateau,
+                    sub2_amt: 0.0,
+                    sub3_mix: 0.0,
+                    breathiness: 0.98,
+                    pose,
                     sac_aperture: 1.0,
-                    jaw: 0.14,
-                    chest_rad: 2.35,
-                    // Keep 44% wet oral/throat texture alongside 56% fleshy chest wall radiation!
-                    wall_rad_mix: 0.56,
+                    jaw: 0.34 + 0.22 * plateau,
+                    chest_rad: 1.55,
+                    // Preserve full rich wet vocal-tract timbre (0.06 wall_rad_mix)!
+                    wall_rad_mix: 0.06,
                 }
             }
         }
@@ -593,20 +706,35 @@ impl Primate {
             .step(self.dt, AMBIENT + self.drive * g.lung_gate, drain, 0.0);
         let (load, tier2) = self.tract.load();
         let lung_gauge = (self.lungs.pressure - AMBIENT).max(0.0);
-        let (q_total, _q_mucosal) = self.folds.step(
-            self.dt,
-            pitch,
-            self.phase,
-            lung_gauge,
-            load,
-            (self.grit * g.grit_mul).clamp(0.0, 1.0),
-            g.sub2_amt,
-            g.sub3_mix,
-            self.slit_length,
-            g.effort,
-            g.breathiness,
-            self.turb_corner_tau,
-        );
+        let (q_total, _q_mucosal) = if self.variant == 6 {
+            // Pulse-register vocal fry: base_pitch / 5.0 maps ~150 Hz -> ~30 Hz fry rate!
+            let fry_hz = (pitch / 5.1).clamp(18.0, 44.0);
+            self.folds.step_vocal_fry(
+                self.dt,
+                fry_hz,
+                lung_gauge,
+                load,
+                self.slit_length,
+                g.effort,
+                g.breathiness,
+                self.turb_corner_tau,
+            )
+        } else {
+            self.folds.step(
+                self.dt,
+                pitch,
+                self.phase,
+                lung_gauge,
+                load,
+                (self.grit * g.grit_mul).clamp(0.0, 1.0),
+                g.sub2_amt,
+                g.sub3_mix,
+                self.slit_length,
+                g.effort,
+                g.breathiness,
+                self.turb_corner_tau,
+            )
+        };
         let pressure = self.lungs.pressure - self.dt * q_total / self.lungs.compliance();
         self.lungs.commit_flow(self.dt, pressure, q_total);
         let y_lip = self.tract.advance(tier2, q_total);
@@ -620,13 +748,14 @@ impl Primate {
         let chest_drive = q_ac * 5_800.0;
         let y_sac = self.sac_skin.step(self.dt, chest_drive);
         let y_sub = self.thorax_sub.step(self.dt, chest_drive * 0.95);
+        let sac_weight = if self.variant == 6 { 2.55 } else { 0.92 };
         let sub_weight = match self.variant {
-            6 => 2.25, // Deep theater sub-chest growl authority (12-18% in 20-120 Hz!)
+            6 => 0.48, // Balanced IMAX sub-chest (~22% sub, ~58% 152 Hz chest, ~16% throat timbre!)
             4 => 1.50, // Towering obsidian caldera titan weight
             5 => 0.35, // Crisp tense screech
             _ => 0.68, // Natural barrel-chest cinema weight
         };
-        let y_chest = g.chest_rad * (0.92 * y_sac + sub_weight * y_sub);
+        let y_chest = g.chest_rad * (sac_weight * y_sac + sub_weight * y_sub);
 
         // Tissue wall lowpass (~360 Hz) for closed-mouth vocalizations.
         let a_wall = self.dt / (self.dt + 0.00044);

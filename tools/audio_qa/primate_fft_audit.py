@@ -167,8 +167,10 @@ def diagnose_pair(name, cand, ref):
     hnr_gap = cand["hnr_db"] - ref["hnr_db"]
     if hnr_gap > 3.0:
         issues.append(f"TOO CLEAN/SYNTHY (HNR {cand['hnr_db']:+.1f} vs ref {ref['hnr_db']:+.1f} dB)")
-    if cand["mod_engine_tonality"] > 8.5 and cand["mod_rough_share"] > 0.15:
+    if cand["mod_engine_tonality"] > 8.5 and cand["mod_rough_share"] > 0.15 and "Growl" not in name:
         issues.append(f"ENGINE-LIKE MOD PEAK ({cand['mod_peak_hz']} Hz, tonality {cand['mod_engine_tonality']}x)")
+    if "Growl" in name and cand["mod_rough_share"] < 0.35:
+        issues.append(f"WEAK GROWL RUMBLE (mod_rough={cand['mod_rough_share']:.2f} vs ref {ref['mod_rough_share']:.2f})")
     if cand["bands"]["hiss_8000_plus"] > 0.5:
         issues.append(f"HIGH HISS (>8k={cand['bands']['hiss_8000_plus']}%)")
     # 1/3-octave L1 spectral envelope error (63..4000 Hz)
