@@ -39,7 +39,7 @@ fn field(p:vec3f,id:u32)->f32 {
   let d=base_field(p,id);
   if id>=EYES {return d;}
   let lip=select(1.,4.35,id==HEAD);
-  if d>.0004 {return d/lip;}
+  if d>.0012 {return d/lip;}
   return fracture_step(d,lip,movie_cut(local(p,id),id).height);
 }
 fn geom_normal(p:vec3f,id:u32)->vec3f {
