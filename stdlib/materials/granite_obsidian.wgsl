@@ -18,7 +18,8 @@ fn obsidian_phases(p: vec3f,fp: MaterialFootprint,seed: u32,scale: f32,depth: f3
 }
 
 fn granite_obsidian(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,
-                    seed: u32,scale: f32,depth: f32,phase: vec3f) -> GraniteSurface {
+                    seed: u32,scale: f32,depth: f32) -> GraniteSurface {
+  let phase = obsidian_phases(p,fp,seed,scale,depth);
   let cut = fracture_cut(p,scale,seed);
   let q = p/scale;
   let t = dot(q,cut.tangent);

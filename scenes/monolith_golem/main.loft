@@ -379,7 +379,7 @@ pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observa
       ember_center: eye_center,eye_emission: eye_emission,cuts: dais_cuts,
       cut: "../../stdlib/materials/volume_fissures.wgsl",carved_material: "../../stdlib/materials/continuum_carved_obsidian.wgsl",
       orbital: "orbital_fissures.wgsl",signals: signals,composite: "../../stdlib/materials/granite_obsidian.wgsl",
-      volume_controls: volume_controls,molten: "molten.wgsl",lava_fill: lava_fill,lava_audit: lava_audit,
+      volume_controls: volume_controls,molten: "molten.wgsl",socket_cut: "socket_cut.wgsl",lava_fill: lava_fill,lava_audit: lava_audit,
       stone_pbr: "stone_pbr.wgsl",glass: "obsidian.wgsl",glints: "../../stdlib/materials/glint_ggx.wgsl",
       pack: "../../stdlib/materials/pbr_pack.wgsl",untile_src: "../../stdlib/noise/tile_untile.wgsl",
       lattice_src: "../../stdlib/noise/value3.wgsl",micro_surface: "../../stdlib/materials/micro_surface.wgsl",

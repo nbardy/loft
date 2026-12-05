@@ -15,7 +15,7 @@ from PIL import ImageDraw
 from capture_composite import HERE, STUDIO, face_crop, render, server
 from compose_composite import INK, MUTED, font, lin, load, plate
 
-POSES = [(0, 0, 0, 0), (.34, 0, .72, .05), (.68, .38, .91, .53),
+POSES = [(0, 0, 0, 0), (.34, 0, .72, .05), (.52, .38, .91, .53),
          (1, 1, .71, 1), (0, 0, .18, .10)]
 NAMES = ["Rest", "Look-up rumble", "Roar onset", "Roar peak", "Challenge / settle"]
 POSE_KEYS = ["rumble_signal", "roar_peak_signal", "look_up", "mouth_open"]
@@ -82,7 +82,7 @@ def compose(e, dest):
     results = dict(engine="multi_bounce_hdr", adapter="Apple Metal", capture=records,
                    allocation_class="shared GPU burst", time_s=7.31, max_path_vertices=3,
                    crop_uv=[.292,.176,.692,.576], rock_count=66, frames=frames,
-                   material_measurement="Projected primary tap area, 66 body blocks, seed 1, inverse-sRGB RGB weights",
+                   material_measurement="Projected primary tap area, 65 body blocks plus skull, seed 1, inverse-sRGB RGB weights",
                    volcanic_fraction=float(phases[:2].sum()), rind_fraction=float(phases[0]),
                    glass_fraction=float(phases[1]), granite_fraction=float(phases[2]),
                    alignment=dict(recession_threshold_mm=1, peak_carved_pixels=int((depths[:,:,1]>0).sum()),

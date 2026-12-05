@@ -4,6 +4,7 @@
 {{CUT}}
 {{MATERIAL}}
 {{MOLTEN}}
+{{SOCKET_CUT}}
 {{PART}}
 {{BSDF}}
 {{RIG}}
@@ -292,18 +293,7 @@ fn rock_cut(p: vec3f,id: u32) -> FractureCut {
   if id==HEAD && round({{PRESET}}())==9. {
     let side = u32(local.x>0.);
     let origin = transpose(rock.axes)*({{EMBER_CENTER}}(side)-rock.center);
-    let q = local-origin;
-    let axis = normalize(vec2f(select(-.42,.48,side==1u),.89));
-    let perp = vec2f(-axis.y,axis.x);
-    let phase = select(.82,2.48,side==1u);
-    let scale = .255;
-    // At the socket t=z=0, so .313*sin(phase) cancels B+H's lateral offset.
-    var cut = fracture_profile(dot(q.xy,axis)/scale,dot(q.xy,perp)/scale+.313*sin(phase),
-                               q.z/scale,scale,phase,axis);
-    // The cut vanishes before changing side or crossing the back of the skull.
-    // Min with these unit-slope planes preserves the inherited 2.90 bound.
-    cut.height = max(0.,min(cut.height,min(local.z-.13,abs(local.x)-.024)));
-    return cut;
+    return socket_cut(local,origin);
   }
   return fracture_cut(local,cut_scale(rock.radius),seed);
 }
@@ -322,9 +312,7 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
       let signal = {{SIGNALS}}();
       let pitch = signal.z;
       let rest = vec3f(q.x,cos(pitch)*q.y-sin(pitch)*q.z,sin(pitch)*q.y+cos(pitch)*q.z);
-      // Quiet coals stay below the film knee. The roar opens the hot pool.
-      let opening = max(.25*signal.x,signal.y);
-      emit = (.025+.63*opening)*roar_radiance(molten_eye(rest,fp,0.,side),signal.y);
+      emit = socket_ember(rest,fp,side,signal.xy);
     }
     return StoneSurface(vec3f(0),n,1.,0.,0.,0.,0.,emit,1.,vec3f(0));
   }
@@ -598,7 +586,7 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
     let tap_width = fp*select(1.,.5,round({{PRESET}}())>=7.);
     let surface = material(first,tap_width,-d,variant,true);
     if channel==6u && round({{PRESET}}())==9. {
-      if first.id<LEFT_EYE { color += surface.albedo*tap_weight; }
+      if first.id<LEFT_EYE || first.id==HEAD { color += surface.albedo*tap_weight; }
       continue;
     }
     for (var i=select(tap,batch-1u,batch>0u); i<select(count,batch,batch>0u); i+=4u) {

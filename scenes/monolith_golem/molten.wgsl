@@ -31,3 +31,9 @@ fn roar_radiance(rest: vec3f, peak: f32) -> vec3f {
   let transmission = exp(-peak*vec3f(0.,3.9,2.));
   return rest*(1.+5.*peak)*transmission*(spectral/spectral.r)/(base/base.r);
 }
+
+fn socket_ember(p: vec3f,width: f32,side: u32,signals: vec2f) -> vec3f {
+  // Quiet coals stay below the film knee. The roar opens the hot pool.
+  let opening = max(.25*signals.x,signals.y);
+  return (.025+.63*opening)*roar_radiance(molten_eye(p,width,0.,side),signals.y);
+}

@@ -1,0 +1,32 @@
+use self::fast_motion_preview::{pose_performance}
+use self::main::{head_sculpt,block_combine,eye_field,ember_center,hdr_audit}
+use stdlib::motion::lie::{q_rot,q_conj}
+use stdlib::materials::granite_obsidian::{quarry_inputs}
+use stdlib::materials::continuum_granite::{continuum_granite}
+param path_count: f = 8 in 8..32
+param hero_readback: f = 0 in 0..3
+fn samples() -> f = path_count
+fn diagnostic() -> f = hero_readback
+
+
+schedule Main {
+  pose_performance(192)
+  continuum_granite(quarry_inputs)
+  pass caldera_transport reads [FrameUniform,ActingParts,MotionKeys,ContinuumBank] writes [TransportHdr] {
+    draw("epic_transport.wgsl","vs_epic","fs_epic",vertices: 3,cull: none,
+      geometry: "epic_geometry.wgsl",caldera: "caldera.wgsl",storage: "acting_storage.wgsl",
+      head: head_sculpt,combine: block_combine,eye: eye_field,rotate: q_rot,conjugate: q_conj,
+      core: "../../stdlib/materials/continuum.wgsl",cut: "../../stdlib/materials/volume_fissures.wgsl",
+      material: "../../stdlib/materials/granite_obsidian.wgsl",granite: "../../stdlib/materials/continuum_granite.wgsl",
+      inputs: quarry_inputs,lattice: "../../stdlib/noise/value3.wgsl",grad: "../../stdlib/noise/grad_deriv.wgsl",
+      spectra: "../../stdlib/noise/ridged_spectra.wgsl",micro_filter: "../../stdlib/textures/micro_filter.wgsl",
+      atoms: "../../stdlib/textures/micro_atoms.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",pbr: "../../stdlib/materials/openpbr.wgsl",
+      micro_surface: "../../stdlib/materials/micro_surface.wgsl",study: "../../stdlib/textures/granite_study.wgsl",
+      observation_type: "../../stdlib/textures/study_observation.wgsl",observer: "../../stdlib/materials/granite_observation.wgsl",
+      socket_cut: "socket_cut.wgsl",molten: "molten.wgsl",ember_center: ember_center,
+      samples: samples,diagnostic: diagnostic)
+  }
+  pass caldera_film reads [FrameUniform,TransportHdr,MotionKeys] writes [Swapchain] {
+    draw("epic_film.wgsl","vs_film","fs_film",vertices: 3,cull: none,audit: hdr_audit,diagnostic: diagnostic)
+  }
+}
