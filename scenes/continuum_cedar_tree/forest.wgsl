@@ -5,10 +5,14 @@ fn forest_sky(d: vec3f) -> vec3f {
     return mix(vec3f(.077,.104,.092),vec3f(.78,1.00,1.13),open);
 }
 
+fn sun_chart(p: vec3f) -> vec2f {
+    return p.xz+(6.8-p.y)*(FOREST_SUN.xz/FOREST_SUN.y);
+}
+
 fn canopy_gap(p: vec3f) -> f32 {
     // Project onto a canopy plane so the same openings light the duff,
     // the branch and its collar. The transition is the sun's penumbra.
-    let q = p.xz+(6.8-p.y)*(FOREST_SUN.xz/FOREST_SUN.y);
+    let q = sun_chart(p);
     let gaps = wood_noise(q*.72+vec2f(8.1,3.5))+.40*wood_noise(q*1.8+4.);
     // The broad opening tapers across the left-hand bark. Fine
     // penumbrae inside the opening give the dapple its local variation.
@@ -24,9 +28,26 @@ fn forest_air(c: vec3f,o: vec3f,d: vec3f,t: f32) -> vec3f {
     let avg = select(exp(-.47*(y0+y1)*.5),
         (exp(-.47*y0)-exp(-.47*y1))/(.47*select(dy,1.,abs(dy)<.01)),abs(dy)>=.01);
     let tr = exp(-t*(.015+.068*avg+.037*smoothstep(4.4,19.,t)));
-    let forward = pow(max(0.,dot(d,normalize(vec3f(.51,.04,-1.)))),6.);
-    let haze = vec3f(.111,.204,.229)+forward*vec3f(.085,.064,.031);
-    return mix(haze,c,tr);
+    let haze = mix(vec3f(.087,.169,.187),vec3f(.137,.211,.223),smoothstep(-.32,.21,d.y));
+    let interval = min(t,19.)/5.;
+    var beam = 0.;
+    let along = normalize(FOREST_SUN.xz);
+    let across = vec2f(-along.y,along.x);
+    // Two openings retain their projected width along the actual sun
+    // direction. Scatter only along the visible air segment.
+    for (var i=0u;i<5u;i++) {
+        let step = (f32(i)+.5)*interval;
+        let p = o+step*d;
+        let q = sun_chart(p)-vec2f(14.6,5.25);
+        let lateral = dot(q,across);
+        let lengthwise = dot(q,along);
+        let broad = 1.-smoothstep(.22,.91,abs(lateral));
+        let slit = .42*(1.-smoothstep(.10,.35,abs(lateral-1.23)));
+        let gap = (broad+slit)*(1.-smoothstep(1.1,4.4,abs(lengthwise)));
+        let scatter = .057*exp(-.31*max(0.,p.y));
+        beam += gap*scatter*interval*exp(-.063*step);
+    }
+    return mix(haze,c,tr)+beam*vec3f(.283,.184,.083);
 }
 
 fn forest_floor(p: vec3f,ng: vec3f,fp: MaterialFootprint) -> CedarSurface {
@@ -47,9 +68,9 @@ fn forest_stems(o: vec3f,d: vec3f,limit: f32) -> ForestSet {
     // Slightly leaning finite cylinders form a dark near stand and two
     // receding stands. A ray only checks the stems near its row crossing.
     for (var row=0;row<4;row++) {
-        let z = -4.3-f32(row)*4.45;
-        let spacing = 2.57+f32(row)*.74;
-        let drift = f32(row)*1.12-.91;
+        let z = -4.1-f32(row)*4.6;
+        let spacing = 2.08+f32(row)*.71;
+        let drift = f32(row)*1.37-.93;
         let plane_x = (o.x+d.x*(z-o.z)/d.z-drift)/spacing;
         let lane = i32(floor(plane_x+.5));
         for (var j=-2;j<=2;j++) {
@@ -61,16 +82,21 @@ fn forest_stems(o: vec3f,d: vec3f,limit: f32) -> ForestSet {
             let ray = d.xz-lean*d.y;
             let a = dot(ray,ray);
             let b = dot(q,ray);
-            let trunk = .13+.47*r.w;
+            let trunk = .075+.37*r.w*r.w;
             // Let the foot ease out below the lowest live branches. A
             // second intersection uses the radius at the first crossing.
-            let radius = trunk+.19;
+            let radius = trunk+.21;
             let det = b*b-a*(dot(q,q)-radius*radius);
             if det<=0. { continue; }
-            let y = o.y+d.y*(-b-sqrt(det))/a;
-            let flare = .19*(1.-smoothstep(-.02,.88,y));
-            let taper = .041*smoothstep(.9,14.,y);
-            let live_radius = trunk+flare-taper;
+            let t0 = (-b-sqrt(det))/a;
+            let p0 = o+d*t0;
+            let v0 = normalize(p0.xz-center-lean*p0.y);
+            let angle = atan2(v0.y,v0.x);
+            let shoulders = saturate(.49+.36*sin(3.*angle+TURN*r.x)+.21*sin(5.*angle+TURN*r.y));
+            let flare = (.055+.13*shoulders)*(1.-smoothstep(-.02,.47+.45*r.z,p0.y));
+            let taper = .039*smoothstep(.9,14.,p0.y);
+            let bark = .012*sin(9.*angle+1.2*p0.y)+.009*sin(17.*angle-.5*p0.y);
+            let live_radius = trunk+flare-taper+bark;
             let front = b*b-a*(dot(q,q)-live_radius*live_radius);
             if front<=0. { continue; }
             let t = (-b-sqrt(front))/a;
@@ -78,12 +104,14 @@ fn forest_stems(o: vec3f,d: vec3f,limit: f32) -> ForestSet {
             if t<=0. || t>=hit.t || p.y<-.02 || p.y>15.+18.*r.z { continue; }
             let n = normalize(p.xz-center-lean*p.y);
             let u = atan2(n.y,n.x);
-            let grain = sin(u*17.+1.8*sin(2.5*p.y)+.65*sin(7.*p.y));
-            let ridges = wood_noise(vec2f(u*8.+.94*sin(2.*p.y),1.8*p.y));
-            let flank = .19+.50*saturate(dot(n,FOREST_SUN.xz));
-            let splash = wood_noise(p.xz*1.34+p.y*vec2f(.49,.94));
-            let tint = mix(vec3f(.036,.052,.043),vec3f(.102,.072,.050),r.x);
-            hit = ForestSet(t,tint*flank*(.92+.14*grain+.28*ridges+.43*splash));
+            let drift_u = u+.10*sin(1.38*p.y+TURN*r.z)+.052*sin(4.82*p.y);
+            let grain = sin(drift_u*19.+TURN*r.x);
+            let ridges = wood_noise(vec2f(drift_u*9.,1.1*p.y));
+            let flank = .25+.84*saturate(dot(n,FOREST_SUN.xz));
+            let splash = wood_noise(p.xz*1.21+p.y*vec2f(.49,.94));
+            let root = smoothstep(0.,.58,p.y);
+            let tint = mix(vec3f(.027,.049,.039),vec3f(.118,.082,.056),r.x);
+            hit = ForestSet(t,tint*flank*max(.23,.70+.30*root+.24*grain+.55*ridges+.39*splash));
         }
     }
     return hit;
@@ -91,11 +119,13 @@ fn forest_stems(o: vec3f,d: vec3f,limit: f32) -> ForestSet {
 
 const FERN_ROOTS = array(vec4f(-1.74,.0,1.05,.75),vec4f(1.50,.0,.86,.85),
     vec4f(2.03,.0,-.41,.72),vec4f(-1.74,.0,-1.01,.71),vec4f(1.31,.0,-1.97,.59),
-    vec4f(-2.35,.0,-2.43,.88));
+    vec4f(-2.35,.0,-2.43,.88),vec4f(2.41,.0,1.20,.96),vec4f(-2.1,.0,1.64,.91),
+    vec4f(.06,.0,-2.70,.82),vec4f(2.26,.0,-3.60,.66),vec4f(-2.31,.0,-4.82,.89),
+    vec4f(3.62,.0,-1.65,.84));
 
 fn forest_ferns(o: vec3f,d: vec3f,limit: f32) -> ForestSet {
     var hit = ForestSet(limit,vec3f(0));
-    for (var i=0u;i<6u;i++) {
+    for (var i=0u;i<12u;i++) {
         let crown = FERN_ROOTS[i];
         let bound = crown.xyz+vec3f(0,.27,0)-o;
         let near = clamp(dot(d,bound),0.,hit.t);

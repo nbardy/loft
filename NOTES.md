@@ -49,3 +49,15 @@
 **Prediction and instrument.** An uninterrupted 16-path render and the four progressive groups have the same pre-encoding estimator; the bounded 8-bit transport gives a small quantization difference. A failed readback must trip the alpha gate before it can enter the tile cache, and the native non-finite mask must come from the same four groups that feed the beauty.
 
 **Observed result after rendering.** Candidate pending.
+
+## 2026-12-05T15:08:56+09:00 · Give the forest air and distant stand their own structure
+
+**Observed result after rendering.** The first progressive group returned a fully opaque 1120 × 800 forest film, including the formerly cleared roots. The branch and amber right flank read against the blue-green recess. The floor now carries visible ferns. At thumbnail scale several midground stems still read as smoothly flared columns, and the haze makes the background too even from left to right.
+
+**Hypothesis / direction.** Keep the cedar camera, material, and surface transport. Break the nearest background trunks with uneven root shoulders, slanted bark relief, younger stems and extra low vegetation. Integrate warm single scatter through two directional canopy openings in the existing distance mist. The broader opening should track from the upper-right half through the middle-distance duff without covering the sawn face with a glow. Muting the brightest background stems should leave the branch as the focal light surface.
+
+**Alternatives considered.** A uniformly brighter ambient grade would lighten the columns without separating their silhouettes. A composited fog streak would be independent of the scene's depth and light direction. The new openings use the same sunlight direction as the tree, and the air integrates only up to the nearest surface.
+
+**Observed result after rendering.** Candidate pending.
+
+**Additional observation before the change.** The four-group denoised intermediate revealed an artifact absent from the raw forest pass. Reapplying a sharply varying duff albedo after filtering brightened the far-floor pigment through the fog and produced false green patches near the horizon. Use the guides for edge weights in the forest while filtering its already composited radiance directly. Keep albedo demodulation on the studio plates where it protects the un-veiled pith and fibre pigment.

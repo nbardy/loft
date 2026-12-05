@@ -211,7 +211,7 @@ def compose(work, photo):
             hdr += .125 * companded / (1 - companded)
         albedo = sb(image_array(read(name + "-albedo")))
         normal = image_array(read(name + "-normal"))
-        filtered = filter_radiance(hdr, albedo, normal)
+        filtered = filter_radiance(hdr, albedo, normal, demodulate=name != "forest")
         result = grade(filtered)
         # Preserve an unfiltered plate for independent evaluation of the finish.
         grade(hdr).save(work / f"{name}-raw-display.png")
@@ -283,7 +283,8 @@ def compose(work, photo):
         "hdr": {"audit_source": "per-pixel alpha of the exact four progressive HDR draws",
                 "audit_masks": checks, "pixels": sum(a["pixels"] for a in checks.values()),
                 "nonfinite_hdr_pixels": sum(a["nonfinite_hdr_pixels"] for a in checks.values())},
-        "filtration": {"method": "albedo and normal guided linear HDR à trous", "frames": filtration},
+        "filtration": {"method": "albedo and normal guided linear HDR à trous",
+                       "forest_demodulation": False, "frames": filtration},
         "full_turn_closure": {"pixels": seam.width * seam.height, "cut_threshold_m": .001,
                               "finish_threshold": .001, "normal_min_dot": .99999,
                               "cut_failures": failures[0], "finish_failures": failures[1],
@@ -316,10 +317,12 @@ def compose(work, photo):
     beauties["forest"].save(renders / "cedar_pnw_forest_mood.webp", "WEBP", quality=95, method=6)
 
 
-def filter_radiance(hdr, albedo, normal):
+def filter_radiance(hdr, albedo, normal, *, demodulate):
     # Demodulate by diffuse colour so the filter can share incident light
     # across adjacent fibres without averaging away the pigment in the rings.
-    chroma = np.maximum(albedo, .040)
+    # Air contributes additive radiance in the forest. Reapplying a
+    # surface-only albedo there would bring distant pigment through fog.
+    chroma = np.maximum(albedo, .040) if demodulate else 1.
     source = hdr / chroma
     light = source
     h, w = hdr.shape[:2]
