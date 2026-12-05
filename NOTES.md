@@ -37,3 +37,15 @@
 **Alternatives considered.** Tone-mapped averaging would bias the bright paths. A broad image blur would remove the shallow flakes and annual rings. The radiance filter should reduce grain more on the smooth sweep than on the high-contrast bark shoulders.
 
 **Observed result after rendering.** Candidate pending.
+
+## 2026-12-05T15:03:05+09:00 · Recover from silently incomplete native readback
+
+**Observed result after rendering.** The first 16-path forest film is rejected. Its upper section brings up the warm cut face and shifts the bole from flat blue to copper against slate. Starting at tile (608, 384), Metal reused identical pass timestamps for later calls while returning partially transparent tiles and then fully transparent readbacks. The renderer had already returned a successful status on those calls. A separately rendered black audit would be ambiguous in the same device state. The archive retains this failed batch.
+
+**Hypothesis / direction.** Render one rotated-grid subpixel at a time, with its original four path indices in the 16-path sequence. Inspect the native alpha on every accepted pixel. Use opaque alpha for finite transported radiance, an explicit intermediate alpha for a non-finite path, and reject clear or partially cleared tile output. Subdivide the rejected tile and restart the warm server to clear any persistent device state. Average the four bounded-linear decoded group means before the display transform. This leaves all 16 path identities and their AA positions fixed.
+
+**Alternatives considered.** Accepting successful HTTP status or valid-looking GPU timings did not protect the pixels. Repeating the previous dispatch in the same GPU context risked reusing cleared images again. Smaller progressive draws and an in-band completion mark test the exact samples that contribute to the output.
+
+**Prediction and instrument.** An uninterrupted 16-path render and the four progressive groups have the same pre-encoding estimator; the bounded 8-bit transport gives a small quantization difference. A failed readback must trip the alpha gate before it can enter the tile cache, and the native non-finite mask must come from the same four groups that feed the beauty.
+
+**Observed result after rendering.** Candidate pending.

@@ -51,7 +51,6 @@ def capture_plan(preview):
             width, height = map(int, size.split("x"))
             size = f"{width//2}x{height//2}"
         plan[name] = (size, overrides | {"samples": 4 if preview else 16, "linear_hdr": 1})
-        plan["audit-" + name] = (size, plan[name][1] | {"audit_hdr": 1})
         plan[name + "-albedo"] = (size, overrides | {"channel": 1})
         plan[name + "-normal"] = (size, overrides | {"channel": 2})
     if not preview:
@@ -59,12 +58,16 @@ def capture_plan(preview):
     return plan
 
 
+class RetryReadback(RuntimeError):
+    """A cleared target requires a fresh server before rendering more tiles."""
+
+
 def render_frame(post, work, name, size, live):
     width, height = map(int, size.split("x"))
     # Tile watchdog recovery preserves the same film coordinates, primary
     # AA taps and path indices as the original invocation.
-    tile_edge = 32 if live["samples"] > 4 else 64 if live["samples"] > 1 else 112
-    image = Image.new("RGB", (width, height))
+    tile_edge = 48 if live["rig"] == 2 and live["samples"] > 1 else 64 if live["samples"] > 1 else 112
+    image = Image.new("RGBA", (width, height))
     folder = work / "tiles" / name
     folder.mkdir(parents=True, exist_ok=True)
     tiles = []
@@ -82,24 +85,35 @@ def render_frame(post, work, name, size, live):
                     if i < width and j < height:
                         draw(i, j, half)
             return
-        if pixels_path.is_file() and metadata_path.is_file():
+        box = (0, 0, min(edge, width - x), min(edge, height - y))
+        cached = pixels_path.is_file() and metadata_path.is_file()
+        readback = pixels_path if cached else work / "_tile.png"
+        if cached:
             frame = json.loads(metadata_path.read_text())
         else:
             try:
                 frame = render(post, "_tile", f"{edge}x{edge}", live | tile)
             except RuntimeError as error:
-                if edge % 2 == 0 and edge > 8 and "unusable required timestamps" in str(error):
-                    split_path.touch()
-                    print(f"{name}: subdividing {edge}px native draw at ({x}, {y})", flush=True)
-                    draw(x, y, edge)
-                    return
+                if "unusable required timestamps" in str(error):
+                    if edge % 2 == 0 and edge > 8:
+                        split_path.touch()
+                    raise RetryReadback(f"{name}: rejected timestamp at ({x}, {y}), {edge}px") from error
                 raise RuntimeError(f"{name}: tile at ({x}, {y}) of {size}: {error}") from error
-            (work / "_tile.png").replace(pixels_path)
+        with Image.open(readback) as pixels:
+            crop = pixels.crop(box).convert("RGBA")
+        # Transparent pixels can survive a native timestamp rejection or
+        # appear with reused timing data. Check coverage before checkpointing.
+        alpha = crop.getchannel("A").histogram()
+        allowed = (127, 128, 255) if live["linear_hdr"] else (255,)
+        if sum(alpha[i] for i in allowed) != crop.width * crop.height:
+            if edge % 2 == 0 and edge > 8:
+                split_path.touch()
+            raise RetryReadback(f"{name}: cleared native pixels at ({x}, {y}), {edge}px")
+        if not cached:
+            readback.replace(pixels_path)
             write_json(metadata_path, frame)
         tiles.append(frame)
-        box = (0, 0, min(edge, width - x), min(edge, height - y))
-        with Image.open(pixels_path) as pixels:
-            image.paste(pixels.crop(box).convert("RGB"), (x, y))
+        image.paste(crop, (x, y))
 
     for y in range(0, height, tile_edge):
         for x in range(0, width, tile_edge):
@@ -128,24 +142,44 @@ def capture(work, shots):
     if metadata["source_commit"] != revision:
         raise ValueError("Capture directory belongs to a different revision; use a new one")
     frames = metadata["frames"]
-    todo = {name: shot for name, shot in shots.items() if name not in frames or not (work / (name + ".png")).is_file()}
+    jobs = {}
+    for name, (size, overrides) in shots.items():
+        if overrides.get("linear_hdr") and overrides.get("samples") == 16:
+            for group in range(1, 5):
+                jobs[f"{name}-group{group}"] = (size, overrides | {"path_group": group})
+        else:
+            jobs[name] = (size, overrides)
+    todo = {name: shot for name, shot in jobs.items()
+            if name not in frames or not (work / (name + ".png")).is_file()}
     if not todo:
         return
     batch = len(metadata["batches"])
     metadata["batches"].append({
         "allocation_pct": int(os.environ["AGENT_BUILD_GPU_PCT"]),
         "contention": subprocess.check_output(["agent-build", "--status"], text=True),
+        "readback_restarts": [],
     })
     write_json(manifest, metadata)
-    with server(SCENE, work) as post:
-        for name, (size, overrides) in todo.items():
-            print(name, flush=True)
-            # Graphics and audit requests assign every live parameter; Loft
-            # carries these values over when a later request omits a key.
-            live = dict(view=0, rig=0, channel=0, carve=1, audit_hdr=0, linear_hdr=0, samples=1, seed=SEED) | overrides
-            frames[name] = render_frame(post, work, name, size, live) | {"batch": batch}
-            # Keep completed captures if the scheduler ends a shared batch.
+    for restart in range(5):
+        try:
+            with server(SCENE, work) as post:
+                while todo:
+                    name = next(iter(todo))
+                    size, overrides = todo[name]
+                    print(name, flush=True)
+                    # A warm server persists live parameters across all calls.
+                    live = dict(view=0, rig=0, channel=0, carve=1, audit_hdr=0, linear_hdr=0,
+                                path_group=0, samples=1, seed=SEED) | overrides
+                    frames[name] = render_frame(post, work, name, size, live) | {"batch": batch}
+                    write_json(manifest, metadata)
+                    del todo[name]
+            return
+        except RetryReadback as error:
+            print(f"{error}; restarting native server", flush=True)
+            metadata["batches"][batch]["readback_restarts"].append(str(error))
             write_json(manifest, metadata)
+            if restart == 4:
+                raise
 
 
 def compose(work, photo):
@@ -168,12 +202,13 @@ def compose(work, photo):
         rgb = np.where(film <= .0031308, 12.92 * film, 1.055 * film ** (1 / 2.4) - .055)
         return Image.fromarray(np.rint(255 * rgb).astype(np.uint8))
 
-    def clean(name):
-        raw = read(name)
-        companded = sb(image_array(raw))
-        if np.any(companded >= 1):
-            raise ValueError(f"{name}: radiance encoding saturated")
-        hdr = .5 * companded / (1 - companded)
+    def clean(name, images):
+        hdr = np.zeros((images[0].height, images[0].width, 3), dtype=np.float32)
+        for image in images:
+            companded = sb(image_array(image.convert("RGB")))
+            if np.any(companded >= 1):
+                raise ValueError(f"{name}: radiance encoding saturated")
+            hdr += .125 * companded / (1 - companded)
         albedo = sb(image_array(read(name + "-albedo")))
         normal = image_array(read(name + "-normal"))
         filtered = filter_radiance(hdr, albedo, normal)
@@ -191,20 +226,29 @@ def compose(work, photo):
     beauties = {}
     filtration = {}
     for name in FINAL:
-        frame = metadata["frames"][name]
-        audit = read("audit-" + name)
-        audit_frame = metadata["frames"]["audit-" + name]
-        if audit.size != read(name).size or frame["live"] | {"audit_hdr": 1} != audit_frame["live"]:
-            raise ValueError(f"Audit film or live parameters mismatch for {name}")
-        if frame["live"]["samples"] != 16:
-            raise ValueError(f"{name}: final film requires exactly 16 paths")
-        colors = audit.getcolors(3)
-        if not colors or any(c not in ((0, 0, 0), (255, 0, 255)) for _, c in colors):
-            raise ValueError(f"Invalid audit colors for {name}")
-        checks[name] = {"pixels": audit.width * audit.height,
-                        "nonfinite_hdr_pixels": sum(n for n, c in colors if c == (255, 0, 255))}
-        if not checks[name]["nonfinite_hdr_pixels"]:
-            beauties[name], filtration[name] = clean(name)
+        images = []
+        bad = None
+        expected_size, expected_live = FINAL[name]
+        for group in range(1, 5):
+            key = f"{name}-group{group}"
+            frame = metadata["frames"][key]
+            live = frame["live"]
+            controls = {"samples": 16, "linear_hdr": 1, "audit_hdr": 0, "path_group": group,
+                        "view": 0, "rig": 0, "carve": 1, "channel": 0, "seed": SEED} | expected_live
+            if frame["size"] != expected_size or live != controls:
+                raise ValueError(f"{key}: final film doesn't match the 16-path plan")
+            with Image.open(work / f"{key}.png") as image:
+                images.append(image.convert("RGBA"))
+                alpha = np.asarray(image.getchannel("A"))
+            if np.any(~np.isin(alpha, [127, 128, 255])):
+                raise ValueError(f"{key}: incomplete native readback")
+            group_bad = alpha != 255
+            bad = group_bad if bad is None else bad | group_bad
+        mask = bad.astype(np.uint8) * 255
+        Image.fromarray(np.stack((mask, np.zeros_like(mask), mask), axis=-1)).save(work / f"audit-{name}.png")
+        checks[name] = {"pixels": int(bad.size), "nonfinite_hdr_pixels": int(bad.sum())}
+        if not bad.any():
+            beauties[name], filtration[name] = clean(name, images)
 
     depth_hist = read("depth").convert("L").histogram()
     removed = ImageChops.subtract(read("wood-base"), read("wood-cut")).convert("L")
@@ -236,7 +280,8 @@ def compose(work, photo):
         "capture": {"adapter": metadata["adapter"], "source_commit": metadata["source_commit"],
                     "batches": metadata["batches"], "frames": timings,
                     "timing_scope": "Shared Metal allocation, individual submitted tiles"},
-        "hdr": {"audit_masks": checks, "pixels": sum(a["pixels"] for a in checks.values()),
+        "hdr": {"audit_source": "per-pixel alpha of the exact four progressive HDR draws",
+                "audit_masks": checks, "pixels": sum(a["pixels"] for a in checks.values()),
                 "nonfinite_hdr_pixels": sum(a["nonfinite_hdr_pixels"] for a in checks.values())},
         "filtration": {"method": "albedo and normal guided linear HDR à trous", "frames": filtration},
         "full_turn_closure": {"pixels": seam.width * seam.height, "cut_threshold_m": .001,

@@ -274,20 +274,31 @@ fn photograph_sample(px: vec2f,offset: vec2f,size: vec2f,mode: vec4u,ctl: vec4f,
     let taps = array(vec2f(-.375,-.125),vec2f(.125,-.375),vec2f(-.125,.375),vec2f(.375,.125));
     let beauty = mode.z==0u || mode.z==4u;
     let count = select(1u,4u,beauty && mode.w>=4u);
+    let group = u32(round({{GROUP}}()));
+    let partial = beauty && mode.w==16u && group>0u;
+    let loops = select(count,1u,partial);
     var sum = vec3f(0);
     var bad = false;
-    for (var i=0u;i<count;i++) {
-        let value = photograph_sample(px_full,select(vec2f(0),taps[i],count==4u),size,mode,ctl,i,count);
+    for (var i=0u;i<loops;i++) {
+        let tap = select(i,max(1u,group)-1u,partial);
+        let value = photograph_sample(px_full,select(vec2f(0),taps[tap],count==4u),size,mode,ctl,tap,count);
         bad = bad || invalid(value);
-        let weight = select(1u,1u+(mode.w-1u-i)/count,beauty);
+        let weight = select(1u,1u+(mode.w-1u-tap)/count,beauty);
         sum += value*f32(weight);
     }
-    let rgb = sum/f32(select(1u,mode.w,beauty));
+    let paths = select(select(1u,mode.w,beauty),mode.w/count,partial);
+    let rgb = sum/f32(paths);
+    let nonfinite = bad || invalid(rgb);
     if ctl.y>.5 {
-        return vec4f(select(vec3f(0),vec3f(1,0,1),bad || invalid(rgb)),1);
+        return vec4f(select(vec3f(0),vec3f(1,0,1),nonfinite),1);
     }
     if beauty {
-        if ctl.w>.5 { return vec4f(rgb/(rgb+vec3f(.5)),1); }
+        if ctl.w>.5 {
+            // Zero alpha belongs to a cleared target. Intermediate alpha
+            // audits the actual transported paths before any HDR encoding.
+            if nonfinite { return vec4f(1,0,1,.5); }
+            return vec4f(rgb/(rgb+vec3f(.5)),1);
+        }
         return vec4f(display(.47*rgb),1);
     }
     return vec4f(select(encoded(rgb),rgb,mode.z==1u),1);

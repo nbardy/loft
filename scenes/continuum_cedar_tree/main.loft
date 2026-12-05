@@ -10,6 +10,8 @@ param carve: f = 1 in 0..1
 param audit_hdr: f = 0 in 0..1
 # Transport capture uses a bounded linear-radiance encoding in the sRGB target.
 param linear_hdr: f = 0 in 0..1
+# At 16 spp, groups 1–4 select one of the four rotated AA positions.
+param path_group: f = 0 in 0..4
 param samples: f = 16 in 1..128
 param seed: f = 17 in 1..65535
 # An optional film window keeps a tiled still in one camera and pixel grid.
@@ -22,6 +24,7 @@ fn integer_seed(x: f) -> u = wgsl(x: f) -> u { return u32(round(x)); }
 fn cedar_inputs() -> ContinuumState { continuum_bark_inputs(integer_seed(seed)) }
 fn cedar_view() -> v4 { [view,rig,channel,samples] }
 fn cedar_controls() -> v4 { [carve,audit_hdr,seed,linear_hdr] }
+fn cedar_group() -> f { path_group }
 fn cedar_film() -> v4 { [tile_x,tile_y,image_w,image_h] }
 
 struct CedarCutRow { heights: v4 }
@@ -61,6 +64,6 @@ schedule Main {
       study: "../../stdlib/textures/bark_wood_study.wgsl",observation: "../../stdlib/materials/bark_observation.wgsl",
       bark: "../../stdlib/materials/continuum_bark.wgsl",chart: "cut_chart.wgsl",sculpt: "sculpt.wgsl",finish: "finish.wgsl",
       forest: "forest.wgsl",softboxes: "../continuum_obsidian_sheet/softboxes.wgsl",bsdf: "../monolith_golem/bsdf.wgsl",
-      view: cedar_view,controls: cedar_controls,film: cedar_film)
+      view: cedar_view,controls: cedar_controls,film: cedar_film,group: cedar_group)
   }
 }
