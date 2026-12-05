@@ -72,8 +72,7 @@ build {
   emit Sun(dir: dir([-0.56,0.71,0.43]@World), color: [2.6,2.27,1.91])
 }
 
-schedule Main {
-  use_camera(Main)
+pub schedule pose_performance() {
   table(MotionKeys,row: MotionWord,capacity: 24608)
   pass bake_motion reads [FrameUniform] writes [MotionKeys] {
     dispatch("performance.wgsl","bake",1,solve: "../../stdlib/motion/solve.wgsl",rig: "motion_rig.wgsl",mul: q_mul,rotate: q_rot,
@@ -88,6 +87,11 @@ schedule Main {
       rig: "motion_rig.wgsl",rotate: q_rot,mul: q_mul,layout: slab_layout,
       support: block_support,ember_center: ember_center)
   }
+}
+
+schedule Main {
+  use_camera(Main)
+  pose_performance()
   cull_indirect(PreviewDais)
   render_bundle(Vis64) { draw_indirect(PreviewDais) }
   find_shadow_map(PreviewDais, size: 512)
