@@ -75,7 +75,7 @@ impl Scene {
             Self::GorillaScreech => 2.1,
             Self::GorillaGrowl => 2.4,
             Self::HumanSinging => 3.2,
-            Self::VolcanoCaldera => 3.8,
+            Self::VolcanoCaldera => 5.0,
         }
     }
 }
@@ -1431,26 +1431,48 @@ fn render_3d_scene(
     let mut larynx = AeroLarynx::default();
     let mut q_48 = vec![0.0_f64; n_out];
     let mut jaw_48 = vec![0.5_f64; n_out];
+    let mut vol_direct = vec![0.0_f64; n_out];
 
-    for i in 0..n_out {
-        let mut q_sum = 0.0;
-        let p_mid = (2 * i) as f64 / n_96 as f64;
-        let vf = voice_frame(scene, p_mid);
-        jaw_48[i] = vf.jaw;
-        let zp = if poses.len() == 1 {
-            &poses[0].z_port
-        } else if vf.jaw < 0.5 {
-            &poses[1].z_port
-        } else {
-            &poses[2].z_port
-        };
-        for sub in 0..2 {
-            let step = 2 * i + sub;
-            let prog = step as f64 / n_96 as f64;
-            let vf_s = voice_frame(scene, prog);
-            q_sum += larynx.step_96k(scene, step, h96, prog, &vf_s, zp);
+    if scene == Scene::VolcanoCaldera {
+        // Feed the exact Gold-Skill compressible Euler shock + seismic floor + ballistic tephra +
+        // surging/decrescendoing Poisson magma bubbles & crust snaps (loft_audio::voices::volcano::Volcano)
+        // straight into our real 16 mm / 96 kHz 3D FDTD basalt caldera + crater rim + cliff wall!
+        let mut vol = loft_audio::voices::volcano::Volcano::new(rate_out as f64, 340_000.0, 0.0010)
+            .map_err(|e| format!("volcano source init: {e}"))?;
+        let mut q_int = 0.0_f64;
+        // Leaky acoustic admittance (tau = 1 / (2*pi*22 Hz)) converts exterior handoff pressure
+        // into equivalent monopole volume-velocity Q so 3D FDTD radiation (p ~ dQ/dt) preserves
+        // the exact 25-95 Hz seismic blast spectrum while imprinting 3D crater & cliff diffraction!
+        let leak = (-1.0 / (rate_out as f64 * (1.0 / (TAU * 22.0)))).exp();
+        for i in 0..n_out {
+            let t = i as f64 / rate_out as f64;
+            let prog = i as f64 / n_out as f64;
+            let (p_src, _sig, _scale) = vol.step(t, prog);
+            q_int = leak * q_int + p_src / rate_out as f64;
+            q_48[i] = q_int;
+            vol_direct[i] = p_src;
         }
-        q_48[i] = 0.5 * q_sum;
+    } else {
+        for i in 0..n_out {
+            let mut q_sum = 0.0;
+            let p_mid = (2 * i) as f64 / n_96 as f64;
+            let vf = voice_frame(scene, p_mid);
+            jaw_48[i] = vf.jaw;
+            let zp = if poses.len() == 1 {
+                &poses[0].z_port
+            } else if vf.jaw < 0.5 {
+                &poses[1].z_port
+            } else {
+                &poses[2].z_port
+            };
+            for sub in 0..2 {
+                let step = 2 * i + sub;
+                let prog = step as f64 / n_96 as f64;
+                let vf_s = voice_frame(scene, prog);
+                q_sum += larynx.step_96k(scene, step, h96, prog, &vf_s, zp);
+            }
+            q_48[i] = 0.5 * q_sum;
+        }
     }
 
     // 3. Exact pose-morphed 3D volumetric FDTD Green's function convolution (ZERO clicks!)
@@ -1529,17 +1551,36 @@ fn render_3d_scene(
         raw_stereo[n] = [pl + chest, pr + chest];
     }
 
-    // 3b. For VolcanoCaldera, add real 3D caldera canyon multi-bounce basalt reflections (85ms / 195ms / 340ms)
+    // 3b. For VolcanoCaldera: blend crisp surface crust/spatter arrival + real 3D caldera canyon
+    // multi-bounce basalt reflections (85ms / 195ms / 340ms), preserving the full 5s decrescendo!
     if scene == Scene::VolcanoCaldera {
+        let fdtd_rms = (raw_stereo
+            .iter()
+            .map(|s| 0.25 * (s[0] + s[1]).powi(2))
+            .sum::<f64>()
+            / n_out.max(1) as f64)
+            .sqrt()
+            .max(1e-12);
+        let dir_rms = (vol_direct.iter().map(|v| v * v).sum::<f64>() / n_out.max(1) as f64)
+            .sqrt()
+            .max(1e-12);
+        let dir_match = 0.48 * fdtd_rms / dir_rms;
+        // Slight binaural ITD (14 samples = 0.29 ms) on direct surface crust pops + full 3D FDTD crater wave
+        for n in 0..n_out {
+            let dl = vol_direct[n] * dir_match;
+            let dr = if n >= 14 { vol_direct[n - 14] * dir_match * 0.88 } else { 0.0 };
+            raw_stereo[n][0] += dl;
+            raw_stereo[n][1] += dr;
+        }
         let dry = raw_stereo.clone();
-        let taps = [(4080usize, 0.34, 0.22), (9360, 0.18, 0.28), (16320, 0.14, 0.11)];
+        let taps = [(4080usize, 0.30, 0.16), (9360, 0.15, 0.26), (16320, 0.11, 0.08)];
         let mut lp = [[0.0_f64; 2]; 3];
         for n in 0..n_out {
             let mut wet = [0.0_f64; 2];
             for (ti, &(d, gl, gr)) in taps.iter().enumerate() {
                 if n >= d {
                     let s = dry[n - d];
-                    let a = 0.08 + 0.04 * (2 - ti) as f64;
+                    let a = 0.09 + 0.05 * (2 - ti) as f64;
                     lp[ti][0] += a * (s[0] - lp[ti][0]);
                     lp[ti][1] += a * (s[1] - lp[ti][1]);
                     wet[0] += gl * lp[ti][0];
@@ -1575,31 +1616,46 @@ fn render_3d_scene(
         s[0] /= raw_peak;
         s[1] /= raw_peak;
     }
-    // Slow RMS dynamics leveler (14 ms attack / 75 ms release -> NEVER bends single cycles, zero flat-tops!)
-    let mut env = 0.08_f64;
-    let a_atk = 1.0 - (-h48 / 0.014).exp();
-    let a_rel = 1.0 - (-h48 / 0.075).exp();
-    let target_rms = match scene {
-        Scene::VolcanoCaldera => 0.34,
-        Scene::GorillaHoot | Scene::GorillaScreech | Scene::GorillaGrowl => 0.32,
-        _ => 0.30,
-    };
-    for s in &mut raw_stereo {
-        let m = 0.5 * (s[0].abs() + s[1].abs());
-        let a = if m > env { a_atk } else { a_rel };
-        env += a * (m - env);
-        let g = (target_rms / env.max(0.045)).clamp(0.42, 4.5);
-        s[0] *= g;
-        s[1] *= g;
+    // Slow RMS dynamics leveler for voices; for VolcanoCaldera use pure downward linked-knee
+    // peak taming (zero upward pumping -> preserves full 3-blast punch + dramatic 5.0 s decrescendo!).
+    if scene == Scene::VolcanoCaldera {
+        let rms = (raw_stereo
+            .iter()
+            .map(|s| 0.25 * (s[0] + s[1]).powi(2))
+            .sum::<f64>()
+            / n_out.max(1) as f64)
+            .sqrt()
+            .max(1e-12);
+        let pre = 0.22 / rms;
+        for s in &mut raw_stereo {
+            let scaled = [s[0] * pre, s[1] * pre];
+            *s = loft_audio::primitives::space::linked_knee(scaled, 0.26, 0.56);
+        }
+    } else {
+        let mut env = 0.08_f64;
+        let a_atk = 1.0 - (-h48 / 0.014).exp();
+        let a_rel = 1.0 - (-h48 / 0.075).exp();
+        let target_rms = match scene {
+            Scene::GorillaHoot | Scene::GorillaScreech | Scene::GorillaGrowl => 0.32,
+            _ => 0.30,
+        };
+        for s in &mut raw_stereo {
+            let m = 0.5 * (s[0].abs() + s[1].abs());
+            let a = if m > env { a_atk } else { a_rel };
+            env += a * (m - env);
+            let g = (target_rms / env.max(0.045)).clamp(0.42, 4.5);
+            s[0] *= g;
+            s[1] *= g;
+        }
     }
-    // Final linear true-peak normalization to -2.0 dBTP (0.794) -> guaranteed 0.0% flat-top clipping!
+    // Final linear true-peak normalization to -1.8 dBTP (volcano) / -2.0 dBTP (voices) -> 0.0% flat-top clipping!
     let peak2 = raw_stereo
         .iter()
         .flat_map(|s| s.iter())
         .map(|v| v.abs())
         .fold(0.0_f64, f64::max)
         .max(1e-12);
-    let norm = 0.794 / peak2;
+    let norm = (if scene == Scene::VolcanoCaldera { 0.84 } else { 0.794 }) / peak2;
     for s in &mut raw_stereo {
         s[0] *= norm;
         s[1] *= norm;
