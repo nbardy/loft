@@ -69,5 +69,5 @@ schedule Main {
     isolated_head: portrait,rig_src: "titan_lights.wgsl")
   # The same orbit targets the snout or the complete weight-bearing figure.
   orbit(at: [-0.06,2.10-0.75*full_figure,0.83-0.73*full_figure]@World,
-        radius: 3.65m+5.1m*full_figure,height: 0.24m+0.92m*full_figure,period: 8s,fov: 27deg)
+        radius: 3.65m+5.1m*full_figure,height: 0.24m+0.92m*full_figure,period: 8s,fov: 27deg+5deg*full_figure)
 }

@@ -57,3 +57,11 @@ The first 208 px mounted rest portrait has a bright, square reflection on the fo
 The isolated rest portrait separates the skull from the backdrop. Its forehead has a graduated cold catchlight, the nose retains two black nostril openings and the long chin stays in shadow. At peak the jaw opens and two hot paths run through the brow and cheek. The near-black lip and chip are easier to read in the neutral profile. Include the bare host's oblique/profile clay evidence alongside the larger finished face and the assembled figure. The cold-beauty and peak-beauty HDR masks are black, and the complete rest source readback is zero in all three channels.
 
 Use the clay proof as a separate labeled image. Raising only the face's shadow values in the finished plate would change its dark-glass exposure relative to the matched roar sequence.
+
+## 2026-12-06 18:50 UTC · Remove voxel steps from polished reflections
+
+The 560 px finished hero shows horizontal steps where the bright brow reflection crosses cells in the 128³ trilinear host. The 384 px peak has 3,256 emitting fissure pixels and 1,034 eye pixels. Every fissure tap agrees with independently measured host recession, and the mounted peak has zero body-source pixels. Retain these frames and their audits as the first full iteration. The projected glass share is 82.0824%.
+
+**Direction.** Sample the uncut scalar field one voxel to either side of each axis to reconstruct a continuous reflected normal on the intact host. Keep the traced geometric normal for visibility, offsets and fracture walls. Compress two to three pahoehoe folds into each matte bank and let the crests catch a slightly smoother reflection. Hold the existing optical axis, phase mask, albedos, jaw and source math. A slightly wider mounted lens should give the near knuckles clearance at the edge of the body inset.
+
+**Alternatives.** Blurring the finished picture would soften the physical cleavage edges and contain no surface-space correction. A finer volume would change both the memory cost and the audited intersection geometry. Predict identical portrait source masks and phase weights, a smoother continuous brow catchlight and clearer differences between the fresh glass and the cooled rope folds.
