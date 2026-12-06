@@ -59,12 +59,14 @@ fn skull(p: p3@World) -> f {
   let mouth = egg(x,y+0.264+0.079*mouth_open+0.22*x*x,z-0.424,[0.291,gap,0.144+0.076*mouth_open])
   ssub(mass,mouth,0.011)
 }
+fn portrait() -> bool = full_figure < 0.5
 fn carved() -> f = 9
 build { assemble_monolith() }
 schedule Main {
   bake_continuum_obsidian()
   render_monolith("../../stdlib/materials/continuum_obsidian.wgsl","titan_part.wgsl","","","",
-    obsidian_controls,carved,head_shape: skull,eye_shape: eye,eye_center: socket,signals: signals,eyes_src: "titan_eyes.wgsl")
+    obsidian_controls,carved,head_shape: skull,eye_shape: eye,eye_center: socket,signals: signals,eyes_src: "titan_eyes.wgsl",
+    isolated_head: portrait,rig_src: "titan_lights.wgsl")
   # The same orbit targets the snout or the complete weight-bearing figure.
   orbit(at: [-0.06,2.10-0.75*full_figure,0.83-0.73*full_figure]@World,
         radius: 3.65m+5.1m*full_figure,height: 0.24m+0.92m*full_figure,period: 8s,fov: 27deg)

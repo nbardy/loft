@@ -84,6 +84,12 @@ fn span(o: vec3f, inv: vec3f, lo: vec3f, hi: vec3f) -> vec2f {
 }
 
 fn body_distance(p: vec3f, ignore: u32) -> Hit {
+  // A dismounted portrait retains both inset eyes on every visibility ray.
+  if {{ISOLATED_HEAD}}() {
+    let left = {{EYE}}(p,0u);
+    let right = {{EYE}}(p,1u);
+    return Hit(min(left,right),select(RIGHT_EYE,LEFT_EYE,left<right));
+  }
   let cell = vec3u(clamp(floor((p-GRID_MIN)/CELL_SIZE),vec3f(0),vec3f(GRID_SIZE-1)));
   let data = RayGrid[grid_index(cell)];
   let lower = select(data.distance,data.runner_up,data.nearest==ignore)-distance(p,cell_center(cell));
@@ -110,7 +116,7 @@ fn body_distance(p: vec3f, ignore: u32) -> Hit {
 
 fn ray_hit(o: vec3f, d: vec3f, start: f32, limit: f32, floor_visible: bool, ignore: u32) -> Hit {
   var result = Hit(limit,MISS);
-  if floor_visible && d.y < -1e-5 {
+  if floor_visible && !{{ISOLATED_HEAD}}() && d.y < -1e-5 {
     let t = (FLOOR_Y-o.y)/d.y;
     if t >= start && t < limit { result = Hit(t,FLOOR); }
   }

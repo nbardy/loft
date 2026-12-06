@@ -20,7 +20,7 @@ def capture(folder, group):
     with server(HERE/"titan.loft", folder) as post:
         def shot(name, idx=0, t=7.66, size=480, full=0, **overrides):
             live = dict(zip(KEYS,POSES[idx],strict=True)) | dict(carve_volume=1, variant=2,
-                seed=1, samples_per_pixel=8, volume_channel=0, audit_lava=0, audit_hdr=0) | overrides
+                seed=1, full_figure=full, samples_per_pixel=8, volume_channel=0, audit_lava=0, audit_hdr=0) | overrides
             payload = dict(out=name+".png",size=f"{size}x{size}",t=t,live=live)
             if group == "clay":
                 payload.update(clay=True,aov="normal")
@@ -49,9 +49,9 @@ def capture(folder, group):
             shot("full",full=1,t=7.48,size=448,samples_per_pixel=20)
             shot("full_hdr",full=1,t=7.48,size=448,samples_per_pixel=20,audit_hdr=1)
             shot("full_peak_source",3,full=1,t=7.48,size=448,samples_per_pixel=4,audit_lava=4)
-            shot("hero",t=7.54,size=560,samples_per_pixel=24)
-            shot("hero_hdr",t=7.54,size=560,samples_per_pixel=24,audit_hdr=1)
-            shot("phase",t=7.54,size=400,volume_channel=6,samples_per_pixel=4)
+            shot("hero",t=7.66,size=560,samples_per_pixel=24)
+            shot("hero_hdr",t=7.66,size=560,samples_per_pixel=24,audit_hdr=1)
+            shot("phase",t=7.66,size=400,volume_channel=6,samples_per_pixel=4)
         else:
             idx=int(group)
             shot(f"pose_{idx}",idx,size=384,samples_per_pixel=20)

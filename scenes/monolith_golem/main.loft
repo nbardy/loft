@@ -17,6 +17,7 @@ param samples_per_pixel: f = 16.0 in 4.0..32.0
 fn glass_variant() -> f = obsidian_variant
 fn glass_samples() -> f = samples_per_pixel
 fn legacy_signals() -> v4 = [lava_progress,0,0,0]
+fn head_isolated() -> bool = false
 fn all_paths() -> f = 0
 pub schedule direct_transport(field) {}
 
@@ -327,7 +328,7 @@ pub build fn assemble_monolith() {
 build { assemble_monolith() }
 
 pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observation_src,recipe_inputs,preset,path_sample = all_paths,resolve_batch = direct_transport,
-    head_shape = head_field,eye_shape = ray_eye,eye_center = ember_center,signals = legacy_signals,eyes_src = "ray_eyes.wgsl") {
+    head_shape = head_field,eye_shape = ray_eye,eye_center = ember_center,signals = legacy_signals,eyes_src = "ray_eyes.wgsl",isolated_head = head_isolated,rig_src = "studio_lights.wgsl") {
   orbit(at: [0,1.35,0.10]@World, radius: 8.75m, height: 1.16m, period: 8s, fov: 32deg)
   # 256² through 1² mip chain plus nine 256-entry inverse-histogram LUTs.
   pbr_pack_tables(89685)
@@ -384,7 +385,7 @@ pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observa
       pack: "../../stdlib/materials/pbr_pack.wgsl",untile_src: "../../stdlib/noise/tile_untile.wgsl",
       lattice_src: "../../stdlib/noise/value3.wgsl",micro_surface: "../../stdlib/materials/micro_surface.wgsl",
       openpbr: "../../stdlib/materials/openpbr.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",
-      bands: "../../stdlib/textures/bandlimit_lod.wgsl",rig: "studio_lights.wgsl",
+      bands: "../../stdlib/textures/bandlimit_lod.wgsl",rig: rig_src,isolated_head: isolated_head,
       core: "../../stdlib/materials/continuum.wgsl",material: material_src,part: part_src,
       grad: "../../stdlib/noise/grad_deriv.wgsl",spectra: "../../stdlib/noise/ridged_spectra.wgsl",
       filter: "../../stdlib/textures/micro_filter.wgsl",atoms: "../../stdlib/textures/micro_atoms.wgsl",

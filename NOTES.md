@@ -14,7 +14,7 @@ Wave 2 was scored 3.5/10. Its feedback identifies a pale mineral host, lit body 
 
 Inspecting the rejected revision 8b0075d1 located the exact orange body flash: epic_transport adds impact shock times incision coverage on every stone. It also adds a minimum 0.16 orbital fill and an independent throat emitter. Those movie sources are absent in the study base. Bring forward the existing movie scene and its original reusable pose schedule so the fix reaches that consumer. Extract the socket cut and source evaluation into one shader include shared by the canonical composite and movie. Preserve the public material evaluator signature so other consumers keep working. A downstream-only patch would leave the failure executable when the original movie scene is used. The movie smoke check will exercise fixed-time rest, walking impact, roar and challenge inputs. Its body source should be zero even during a forced full-strength impact.
 
-## 2026-12-06 18:18 UTC · Face 04, ancient titan, clay
+## 2026-12-06 18:17 UTC · Face 04, ancient titan, clay
 
 The previous entries describe the inherited grounded study. This branch starts Face 04 here.
 
@@ -24,7 +24,7 @@ The previous entries describe the inherited grounded study. This branch starts F
 
 **Instrument.** Inspect front, oblique, profile and open-jaw clay views before developing the finish. Then measure projected phase weights on the actual hit points. Target 82% glass within one percentage point, both sources cold at rest and settle, zero emitting body samples at every pose and zero nonfinite HDR pixels.
 
-## 2026-12-06 18:23 UTC · Clay visibility and renderer availability
+## 2026-12-06 18:20 UTC · Clay visibility and renderer availability
 
 Native Metal capture is waiting in the managed GPU queue during host memory pressure. Use a small CPU orthographic sample of the compiled skull field for immediate silhouette review, and stage the adjacent Face 03 lane's SwiftShader replay for the actual path-traced frames if needed. The clay probe measures the bare host shape only. Final source masks must come from the traced head and eye intersections.
 
@@ -39,3 +39,15 @@ The four-view host probe shows a projecting split nose, overhanging brow, broad 
 ## 2026-12-06 18:23 UTC · Reflective eyes at rest
 
 Inspection of the integrator found an early exit on every eye hit. The new cornea already supplies a dielectric BSDF, but the inherited exit would discard its reflection. Terminate only the original emitter-only eyes. The elder's cold eyes should give a small reflected catchlight and exactly zero primary radiance in the source-only AOV.
+
+## 2026-12-06 18:32 UTC · Checks while the HDR pilot runs
+
+Both changed Loft files passed the warmed compiler and the Earley and llguidance file checks. The aggregate grammar wrapper then flagged the inherited author card at 1,400 tokens against its strict less-than-1,400 limit. A small projected bare-host estimate predicted 18.84% crust before accounting for the separate eyes, optical footprint and carved host. Use the traced phase pass for the reported composition.
+
+## 2026-12-06 18:34 UTC · Separate the face from the reflecting shoulders
+
+The first 208 px mounted rest portrait has a bright, square reflection on the forehead and a second on the shoulder. Black-on-black interreflection between the jaw and ribs obscures the outline of the chin. At this angle the skull-only phase AOV measures 82.0746% glass, 17.9254% crust. Keep the material threshold. The dark bands are visible in the reflection, while the highlights need more gradation to describe the planes of the face.
+
+**Direction.** Photograph the dismounted carved skull and its two inset eyes for the close views. Keep the complete assembly in the full-figure exposure and its peak leak check. Broaden the dim studio surround and graduate the two main cards while keeping a narrow cool rim. The sculpture should read from the projection of the brow through the chipped chin, with fewer pure white windows. Keep the resting hero and performance at the measured angle so the phase and beauty pictures refer to the same surface.
+
+**Alternatives.** Raising diffuse albedo would break the glass calibration. Cropping a larger body image would still leave the same reflected shoulder in the face. Use ray visibility for every bounce, so a removed shoulder cannot remain as a ghost reflection.
