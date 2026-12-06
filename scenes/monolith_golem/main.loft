@@ -38,8 +38,10 @@ struct RayBlock {
   x: v4, y: v4, z: v4, ab: v4, a_b: v4, bc: v4, b_c: v4, ac: v4, a_c: v4, abc: v4, a_bc: v4
 }
 
-# A split lintel, wide nasal keel and sorrowfully falling outer corners.
-# The right temple sits lower and further back than the left.
+# Iconic monolith obsidian golem head (gorilla-inspired, NOT literal ape):
+# preserves the original split lintel, cranium, wide nasal keel and crown split,
+# refined with a level stoic brow (no sad droop), subtle carved stone nose & flared
+# nostrils, and a fuller neutral-fierce monolithic mouth (no perma-sad frown).
 pub fn head_sculpt(q: p3@World, brow: f, drop: f, gape: f) -> f {
   let v = q - [-0.06, 2.08, 0.73]@World
   let x = v.x + 0.067 * v.y
@@ -52,25 +54,41 @@ pub fn head_sculpt(q: p3@World, brow: f, drop: f, gape: f) -> f {
   let skull = smax(forehead, a*0.88+z*0.47-0.506, 0.045)
   let jaw = ellipsoid(v3(x, y+0.24+drop, z-0.105)@World, [0.425,0.30,0.35])
   let chin = smax(jaw, 0.86*z-0.49*y-0.52,0.036)
-  let brow_p = v3(a-0.235, y-0.255+0.26*a, z-0.333+0.32*a-brow)@World
+  # Level out the sorrowful outer brow droop (+0.26*a -> +0.06*a) for stoic monolith weight.
+  let brow_p = v3(a-0.235, y-0.228+0.06*a, z-0.338+0.30*a-brow)@World
   let brow0 = round_box(brow_p,[0.253,0.116,0.178],0.074)
-  let brow_ridge = smax(brow0,0.54*y+0.82*z+0.23*a-0.516-brow,0.025)
+  let brow_ridge = smax(brow0,0.54*y+0.82*z+0.23*a-0.522-brow,0.025)
   let cheek_p = v3(a-0.336-0.25*y, y+0.062-0.29*(a-0.32), z-0.290+0.55*(a-0.32))@World
   let cheek0 = round_box(cheek_p,[0.135,0.158,0.132],0.085)
   let cheek = smax(cheek0,0.52*a+0.79*z-0.28*y-0.496,0.025)
-  let bridge_p = v3(x, y+0.007, z-0.387+0.18*y)@World
-  let bridge = smax(round_box(bridge_p,[0.107,0.220,0.149],0.071),0.65*a+0.75*z-0.417,0.017)
+  # Original wide nasal keel + subtle chiseled obsidian nose base & flared nostril wings.
+  let bridge_p = v3(x, y+0.005, z-0.388+0.16*y)@World
+  let bridge0 = smax(round_box(bridge_p,[0.107,0.215,0.149],0.071),0.65*a+0.75*z-0.422,0.017)
+  let flare_w = 0.095 + 0.018 * gape
+  let alar_p = v3(a-flare_w, y+0.125, z-0.432+0.24*a)@World
+  let alar = round_box(alar_p, [0.068, 0.056, 0.078], 0.036)
+  let nose_tip = round_box(v3(x, y+0.118, z-0.468)@World, [0.072, 0.044, 0.056], 0.032)
+  let bridge_flared = smin(smin(bridge0, alar, 0.034), nose_tip, 0.032)
+  # Subtle carved stone nostril cavities (widen slightly on roar flare).
+  let nostril_r = 0.032 + 0.012 * gape
+  let nostril = ellipsoid(v3(a-(0.080+0.012*gape), y+0.148, z-0.490)@World, [nostril_r, 0.026+0.008*gape, 0.056])
+  let bridge = ssub(bridge_flared, nostril, 0.012)
   let temple = smin(smin(skull,chin,0.075),cheek,0.038)
-  let pocket = ellipsoid(v3(a-0.237, y-0.065+0.15*(a-0.237), z-0.401)@World,[0.174,0.101,0.180])
-  let face = smin(smin(ssub(temple,pocket,0.035),brow_ridge,0.036),bridge,0.045)
-  # The aperture follows the descending jaw. Its deeper front cut reads in silhouette.
-  let aperture = 0.023 + 0.72*gape
-  let mouth_v = [x * (aperture / (0.307+0.23*gape)),
-    y+0.279+0.32*x*x+0.40*gape, (z-0.442) * (aperture / (0.085+0.95*gape))]
+  let pocket = ellipsoid(v3(a-0.237, y-0.062+0.10*(a-0.237), z-0.401)@World,[0.174,0.101,0.180])
+  # Sculpted monolithic stone upper/lower lip shelf so the mouth reads strong and intentional.
+  let upper_lip = round_box(v3(x, y+0.215, z-0.425+0.20*a)@World, [0.225, 0.042, 0.062], 0.030)
+  let lower_lip = round_box(v3(x, y+0.305+0.38*gape, z-0.408+0.22*a)@World, [0.205, 0.044, 0.058], 0.030)
+  let lips_base = smin(upper_lip, lower_lip, 0.035)
+  let face = smin(smin(smin(ssub(temple,pocket,0.035),brow_ridge,0.036),bridge,0.042),lips_base,0.034)
+  # Firm neutral-stoic carved mouth line (-0.06*x*x instead of sad +0.32*x*x frown) + fuller opening.
+  let aperture = 0.036 + 0.72*gape
+  let mouth_y = y + 0.260 - 0.06*x*x + 0.36*gape
+  let mouth_v = [x * (aperture / (0.285+0.22*gape)),
+    mouth_y, (z-0.452) * (aperture / (0.105+0.92*gape))]
   let mouth = if gape > 0.0 { length(mouth_v) - aperture } else {
-    ellipsoid(v3(x,y+0.279+0.32*x*x,z-0.442)@World,[0.307,0.023,0.085])
+    ellipsoid(v3(x, mouth_y, z-0.452)@World, [0.285, 0.034, 0.105])
   }
-  let lip = smax(face,-mouth,0.012)
+  let lip = smax(face,-mouth,0.013)
   let crown_split = max(abs(x+0.19*y-0.076)-0.012, max(0.33-y,0.17-z))
   smax(lip,-crown_split,0.009)
 }
