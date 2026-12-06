@@ -313,6 +313,9 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
       let pitch = signal.z;
       let rest = vec3f(q.x,cos(pitch)*q.y-sin(pitch)*q.z,sin(pitch)*q.y+cos(pitch)*q.z);
       emit = socket_ember(rest,fp,side,signal.xy);
+      if all(emit == vec3f(0)) {
+        return StoneSurface(vec3f(.0020,.0024,.0032),n,.065,0.,.56,0.,0.,vec3f(0),1.,vec3f(0));
+      }
     }
     return StoneSurface(vec3f(0),n,1.,0.,0.,0.,0.,emit,1.,vec3f(0));
   }

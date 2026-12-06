@@ -12,5 +12,5 @@ fn part_surface(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,
   }
   var color = s.albedo;
   if round({{VOLUME_CONTROLS}}().y)==6. { color = obsidian_phases(p,fp,seed,scale,depth); }
-  return StoneSurface(color,s.normal,s.roughness,0.,.50,0.,0.,emission,1.,s.flake_normal*s.coverage);
+  return StoneSurface(color,s.normal,s.roughness,0.,.56,0.,0.,emission,1.,s.flake_normal*s.coverage);
 }

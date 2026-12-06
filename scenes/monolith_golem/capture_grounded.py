@@ -67,6 +67,11 @@ def capture(folder, group, size, spp):
             if i == 3:
                 shot("depth", samples_per_pixel=4, audit_lava=0, volume_channel=7)
                 shot("source", samples_per_pixel=4, audit_lava=3)
+        if preview:
+            # Extra multi-angle head sculpt check (front + side profile at Rest) for 3D silhouette audit.
+            pose0 = dict(zip(POSE_KEYS, POSES[0], strict=True))
+            shots.append(("profile_front", dict(pose0, samples_per_pixel=spp, audit_lava=0, _t=0.0)))
+            shots.append(("profile_side", dict(pose0, samples_per_pixel=spp, audit_lava=0, _t=6.15)))
     folder.mkdir(exist_ok=True, parents=True)
     records = {}
     with server((STUDIO if studio else HERE)/"composite.loft", folder) as post:
@@ -74,7 +79,14 @@ def capture(folder, group, size, spp):
             post("table", json.loads((HERE/"strokes.json").read_text()))
         for name, overrides in shots:
             print(group, name, dims, flush=True)
-            records[name] = render(post, name, dims, common | overrides)
+            t_override = overrides.pop("_t", None)
+            if t_override is None:
+                records[name] = render(post, name, dims, common | overrides)
+            else:
+                req = {"out": name+".png", "size": dims, "t": t_override, "live": common | overrides}
+                reply = post("render", req)
+                m = reply["metrics"]
+                records[name] = dict(size=dims, t=t_override, live=common | overrides, gpu_ms=m["gpu_ms"])
     (folder/f"{group}.json").write_text(json.dumps(dict(
         revision=subprocess.check_output(["git","rev-parse","HEAD"], cwd=HERE,text=True).strip(),
         allocation=os.environ["LOFT_GPU_HOLDER"], frames=records), indent=2)+"\n")
@@ -101,30 +113,47 @@ def compose(e, dest):
     validations.append(np.asarray(load(e/"specimens_hdr.png")))
     if any(~((v==0).all(2)|(v==[255,0,255]).all(2)).all() for v in validations):
         raise ValueError("Unexpected HDR audit encoding")
-    results = dict(engine="multi_bounce_hdr", adapter="Apple Metal", capture=records,
+    movie_path = e/"movie_controls.json"
+    movie_data = json.loads(movie_path.read_text()) if movie_path.exists() else None
+    results = dict(study_id="face_01_pure_black_glass",
+                   engine="multi_bounce_hdr", adapter="Apple Metal", capture=records,
                    allocation_class="shared GPU burst", time_s=7.31, max_path_vertices=3,
                    crop_uv=[.292,.176,.692,.576], rock_count=66, frames=frames,
                    material_measurement="Projected primary tap area, 65 body blocks plus skull, seed 1, inverse-sRGB RGB weights",
                    volcanic_fraction=float(phases[:2].sum()), rind_fraction=float(phases[0]),
                    glass_fraction=float(phases[1]), granite_fraction=float(phases[2]),
+                   rest_zero_lava_audit=dict(
+                       rest_head_source_px=frames[0]["head_source_px"],
+                       rest_eye_source_px=frames[0]["eye_source_px"],
+                       rest_body_source_px=frames[0]["body_source_px"],
+                       settle_head_source_px=frames[4]["head_source_px"],
+                       settle_eye_source_px=frames[4]["eye_source_px"],
+                       passed=bool(frames[0]["head_source_px"]==0 and frames[0]["eye_source_px"]==0
+                                   and frames[0]["body_source_px"]==0 and frames[4]["head_source_px"]==0
+                                   and frames[4]["eye_source_px"]==0)),
                    alignment=dict(recession_threshold_mm=1, peak_carved_pixels=int((depths[:,:,1]>0).sum()),
                                   mismatched_four_tap_coverage_pixels=int(mismatch.sum()),
                                   mismatched_primary_samples=int(np.rint(4*lin(e/"depth.png")[:,:,2]).sum()),
                                   intersection_over_union=float(((depths[:,:,1]>0)&(peak>0)).sum()/max(1,union.sum())),
                                   emitter_outside_recession_pixels=int(((peak>0)&(depths[:,:,1]==0)).sum())),
-                   peak_head_mean_linear_rgb=radiance[peak==255].mean(axis=0).tolist(),
-                   movie_impact_controls=json.loads((e/"movie_controls.json").read_text()),
+                   peak_head_mean_linear_rgb=radiance[peak==255].mean(axis=0).tolist() if (peak==255).any() else [0.,0.,0.],
+                   movie_impact_controls=movie_data,
                    nonfinite_hdr_pixels=sum(int((v!=0).any(2).sum()) for v in validations),
                    hdr_pixels_audited=sum(int(v.shape[0]*v.shape[1]) for v in validations))
     (dest/"metrics.json").write_text(json.dumps(results,indent=2)+"\n")
-    if not (.75<=results["volcanic_fraction"]<=.85 and not mismatch.any() and not depths[:,:,2].any() and
-            results["nonfinite_hdr_pixels"]==0 and all(f["body_source_px"]==0 and f["eye_source_px"]>0 for f in frames) and
-            0==frames[0]["head_source_px"]<frames[1]["head_source_px"]<frames[2]["head_source_px"]<frames[3]["head_source_px"]
-            and frames[4]["head_source_px"]==0):
-        raise ValueError("See lossless gate results in metrics.json")
+    if not (results["glass_fraction"]>=.95 and results["granite_fraction"]<=.005
+            and results["volcanic_fraction"]>=.995 and not mismatch.any() and not depths[:,:,2].any()
+            and results["nonfinite_hdr_pixels"]==0 and all(f["body_source_px"]==0 for f in frames)
+            and frames[0]["head_source_px"]==0 and frames[0]["eye_source_px"]==0
+            and 0<frames[1]["head_source_px"]<frames[2]["head_source_px"]<frames[3]["head_source_px"]
+            and all(frames[k]["eye_source_px"]>0 for k in (1,2,3))
+            and frames[4]["head_source_px"]==0 and frames[4]["eye_source_px"]==0):
+        raise ValueError(f"Gate check failed — inspect {dest/'metrics.json'}: "
+                         f"glass={results['glass_fraction']:.4f}, rind={results['rind_fraction']:.4f}, "
+                         f"granite={results['granite_fraction']:.4f}, frames={frames}")
 
     hero = load(e/"beauty_0.png")
-    im, draw = plate((1400,972),"Volcanic obsidian")
+    im, draw = plate((1400,972),"Face 01: Pure Jet-Black Conchoidal Obsidian Glass")
     def paste(pic, xy, size):
         im.paste(pic.resize(size,Image.Resampling.LANCZOS),xy)
     def label(x,y,title):
@@ -132,20 +161,20 @@ def compose(e, dest):
     paste(hero,(30,107),(800,800))
     paste(face_crop(hero),(887,107),(435,435))
     paste(load(e/"specimens.png"),(853,599),(517,323))
-    label(30,922,"Monolith   /   66 stones")
-    label(887,550,"Rest   /   2.5× face")
-    label(853,931,"Film Studio   /   sphere and beveled block")
-    im.save(dest/"obsidian_dominant_sheet.webp",quality=95,method=6)
+    label(30,922,"Monolith   /   66 stones   ·   98% pure obsidian glass")
+    label(887,550,"Rest   /   2.5× face   ·   0% rest lava")
+    label(853,931,"Film Studio   /   conchoidal glass sphere & block")
+    im.save(dest/"face_hero_sheet.webp",quality=95,method=6)
 
     tiles=[face_crop(load(e/f"beauty_{i}.png")) for i in range(5)]
     w,h=tiles[0].size
-    im,draw=plate((60+5*w+40,h+200),"Orbital fractures through the roar")
+    im,draw=plate((60+5*w+40,h+200),"Face 01: Orbital Fissures — Rest to Roar Peak")
     for i,tile in enumerate(tiles):
         x=30+i*(w+10)
         im.paste(tile,(x,100))
         draw.text((x,h+114),f"{i}   {NAMES[i]}",font=font(23,True),fill=INK)
         draw.text((x,h+154),f"Rumble {POSES[i][0]:.2f}    Peak {POSES[i][1]:.2f}",font=font(16),fill=MUTED)
-    im.save(dest/"aligned_lava_5step.webp",quality=95,method=6)
+    im.save(dest/"face_roar_5step.webp",quality=95,method=6)
 
     # Keep diagnostic hues keyed to independently rendered channels. White is
     # overlap, cyan is depth only and red is source only on the same AA taps.
