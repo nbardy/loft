@@ -39,3 +39,7 @@ Use oblique, folded cooling layers in each part's rest frame. Their narrow margi
 ## 2026-12-06 18:13 UTC · Whole-figure negative control
 
 The portrait crops the hands and feet. Add the original Monolith full-figure camera to the capture so the peak body-emission audit covers the entire visible creature and the hero sheet can show where the crowned face sits between its shoulders. Keep the five acting frames matched at the portrait camera. The same 65 slab materials have no source term at any drive; the whole-figure blue source channel should therefore total exactly zero.
+
+## 2026-12-06 18:15 UTC · Revised clay review
+
+The revised front and three-quarter views show the nose bracketed by broad cheek shelves. The side view now has a cut ear bowl behind the cheek, and the fourth view shows the lip separation under the lifted muzzle at peak. The crown still reads as fractured planar rock; its left and right blades are legible above the head. This analytic proof isolates the head and excludes the eye inserts. The finished transport portrait will test the eye-to-crown hierarchy and the separation from the shoulder blocks.
