@@ -53,3 +53,9 @@ The first peak preview still reads orange at the hottest brows. Keep the warm op
 ## 2026-12-06 18:24 UTC · Isolated HDR portrait review
 
 The isolated crown has a clear four-point silhouette, silver across the sloping brow, an exposed ear bowl and a broad paired-nostril muzzle. Rest is intentionally dark beneath the brow; a narrow reflection describes the inset eye. At peak the two red, elbow-shaped grooves are visibly distinct from the moving liquid in the eyes. The smooth forehead dome still reads as space between the blades. The 416 px Rest portrait returned 90.338% glass, 9.662% basalt and zero granite on the projected rock, with entirely black emission-support and nonfinite-HDR masks. Retain this lighting and capture the remaining states.
+
+## 2026-12-06 18:29 UTC · Printed-sheet inspection
+
+Opened both final Q95 WebPs, the quarter-scale contact print, and its grayscale twin. The hero sheet pairs the cold cuts with the orange summon. The side panel shows the backward rake of the crown. The full-figure inset establishes the scale of the head and its position between the knuckles and shoulders. In the strip, the black eye stays closed through anticipation, ignition starts amber, the jaw opens furthest at the crimson peak, and the cheeks refill orange at summon. The rune elbows look deliberately chiseled. At full-figure thumbnail scale, the far crown tip overlaps a shoulder and the eyes carry the expression. Portrait is the stronger read.
+
+On the assembled figure, projected facies are 90.049% obsidian and 9.951% basalt. The full-figure peak has 382 orbital and 163 eye-source pixels, with zero body-source pixels. The isolated peak has 2,942 orbital-source pixels and 1,650 eye-source pixels. Every peak and summon source tap agrees with the >1 mm host recession test. Integrated primary-emitter green/red is 0.358 at onset, 0.0074 at peak, and 0.161 at summon.

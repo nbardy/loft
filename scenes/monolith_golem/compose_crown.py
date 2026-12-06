@@ -70,6 +70,9 @@ def compose(root, dest=None):
                    hdr_pixels_audited=sum(f["hdr_pixels"] for f in [*frames,*context.values()]),
                    context_hdr=context,
                    nonfinite_hdr_pixels=sum(f["nonfinite_hdr_pixels"] for f in [*frames,*context.values()]),frames=frames)
+    provenance = root/"capture_provenance.json"
+    if provenance.exists():
+        metrics["capture_provenance"] = json.loads(provenance.read_text())
     gates = dict(facies=.88<=glass<=.92 and granite==0 and .88<=full_ratio[0]<=.92 and full_ratio[2]==0, cold=all(f["orbital_source_px"]+f["eye_source_px"]==0 for f in frames[:2]),
                  active=all(f["orbital_source_px"] and f["eye_source_px"] for f in frames[2:]),
                  zero_body=all(f["body_source_px"]==0 for f in frames) and frames[3]["whole_figure_sources_px"]["body"]==0,
@@ -81,6 +84,9 @@ def compose(root, dest=None):
     if not all(gates.values()):
         raise ValueError(gates)
 
+    print_sheets(evidence,dest)
+
+def print_sheets(evidence,dest):
     stills = [load(evidence/str(i)/"beauty.png") for i in range(5)]
     w = stills[0].width
     def page(width,height,title,kicker):
