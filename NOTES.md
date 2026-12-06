@@ -1,20 +1,20 @@
-# Grounded obsidian · isolated material study
-
-## 2026-12-05 07:41 UTC · Baseline and predicted result
-
-Wave 2 was scored 3.5/10. Its feedback identifies a pale mineral host, lit body seams and facial emission crossing uncut stone. On this checkout the composite's primary and secondary rays already re-intersect B+H volumes, but the composite shader subsequently paints a different orbital distance function. Its eye source also runs hot with both signal inputs at zero. The Wave 2 movie is a separate downstream revision. This study targets the canonical HDR composite and Film Studio pair used for integration.
-
-**Direction.** Retain the inherited seeded B+H tensile split, conchoidal bed and hackly shelf. Orient that profile in a rigid chart through each socket and clip its depth before it can emerge through the back of the skull. Use the negative uncut head field at the actual intersection for emissive coverage. A finite travel front from the nearest socket and the two existing signals control fill and intensity. Granite will occupy narrow fault-parallel banks, weathered into the margins of matte black volcanic rind and broad, polished cleavage faces.
-
-**Alternatives.** Multiplying the old orbital drawing by a binary crack mask would give broken intersections. Darkening the old granite host would retain its large-area crystal response. Neither transfers the cause of the feature into the geometry/material mix.
-
-**Prediction and instrument.** At the fixed study camera, projected area on the 66 visible rock instances should average 75–85% volcanic material. On a four-tap lossless primary AOV the whole frame should record zero non-eye source samples at rest and settle, zero body emission at all five steps, and growing head support through roar peak. At peak the head source mask must match independently measured host recession above a 1 mm trace tolerance on every sample. Numeric comparisons precede bloom, film and WebP compression. HDR masks must be black. Capture one sphere/block studio pair and five hero poses, then inspect the three printed plates.
-
-## 2026-12-05 07:43 UTC · Apply the same contract to the rejected movie path
-
-Inspecting the rejected revision 8b0075d1 located the exact orange body flash: epic_transport adds impact shock times incision coverage on every stone. It also adds a minimum 0.16 orbital fill and an independent throat emitter. Those movie sources are absent in the study base. Bring forward the existing movie scene and its original reusable pose schedule so the fix reaches that consumer. Extract the socket cut and source evaluation into one shader include shared by the canonical composite and movie. Preserve the public material evaluator signature so other consumers keep working. A downstream-only patch would leave the failure executable when the original movie scene is used. The movie smoke check will exercise fixed-time rest, walking impact, roar and challenge inputs. Its body source should be zero even during a forced full-strength impact.
-
 # Face 02 · Flared-nostril silverback king
+
+The archived hero pairs the cold face and roar peak at matched scale, with three-quarter and profile companions. The five-stage sheet follows the archived 24 Hz FDTD nasal grunt. Both WebPs were opened and inspected at delivery size and as grayscale thumbnails.
+
+The 384 × 384 portraits used 16 samples per pixel, four camera strata and up to three path vertices. Chromium SwiftShader executed the prebuilt Loft compiler’s authored shaders on a positively identified CPU fallback adapter, under an agent-build simulation allocation. The exclusive Metal holder remained active, so the redundant Metal request was canceled after the software captures passed.
+
+| Stage | Emitting fissure pixels | Emitting eye pixels | Body source pixels | Fissure pixels outside orbit |
+|---|---:|---:|---:|---:|
+| Rest | 0 | 0 | 0 | 0 |
+| Intake | 387 | 1,025 | 0 | 0 |
+| Roar onset | 1,103 | 981 | 0 | 0 |
+| Roar peak | 1,473 | 972 | 0 | 0 |
+| Settle | 0 | 0 | 0 | 0 |
+
+The final projected material weights are **91.9888% glass and 8.0112% chipped basalt** on visible rock in the rest portrait. The peak fissure and independently measured host recession agree at all four subpixel taps. All 737,280 HDR pixels across the five poses are finite. The cheek and lower lip are heavily shadowed against the body; in profile the reflected window reveals the muzzle projection more clearly.
+
+The archive contains the quality-95 sheets and machine-readable measurements in `renders/`. Lossless beauty, facies, source, anatomical-boundary, recession and HDR captures are in `evidence/software_final/`. Its `replay/` folder contains the exact compiled bundle, shader plan, CPU replay harness and SHA-256 manifest. The preserved first print and first material attempt are under `evidence/print_v1/` and `evidence/software/`. The eye and lip sculpt, surface finish, camera and native capture entry point are committed under `scenes/monolith_golem/`.
 
 ## 2026-12-06 16:24 UTC · Sculpt and cold-source hypothesis
 
@@ -91,3 +91,29 @@ The smaller cut changes which material margins face the camera. The final survey
 ## 2026-12-06 18:02 UTC · Print matched rest and peak portraits
 
 Inspected both finished WebPs. The first hero layout enlarges a 384 px photograph to 640 px, which softens the nostril rims and gives the quiet stage more space than the ignition. The five-stage strip reads clearly from orange intake to the crimson peak and returns to black. Keep that strip. On the hero, pair rest and peak at their original pixel size, with the three-quarter and side views in the right column. This gives the same nasal saddle and carved orbital rim equal scale at both endpoints.
+
+
+## 2026-12-06 18:03 UTC · Final review
+
+The native-size diptych makes both nostril wells readable at rest and peak. The stepped mouth opening and the upper orbital fissures remain legible in the filmstrip. The three-quarter and profile photographs show a more projecting muzzle than the frontal view. The brightest shoulder reflections still compete with the crest in grayscale; the orbital heat dominates in the color peak. All seven numeric gates passed. The warmed Loft binary checked both changed Loft files, with an empty rollout diff under `crates/`.
+
+<details>
+<summary>Inherited notes from the prior grounded composite study</summary>
+
+# Grounded obsidian · isolated material study
+
+## 2026-12-05 07:41 UTC · Baseline and predicted result
+
+Wave 2 was scored 3.5/10. Its feedback identifies a pale mineral host, lit body seams and facial emission crossing uncut stone. On this checkout the composite's primary and secondary rays already re-intersect B+H volumes, but the composite shader subsequently paints a different orbital distance function. Its eye source also runs hot with both signal inputs at zero. The Wave 2 movie is a separate downstream revision. This study targets the canonical HDR composite and Film Studio pair used for integration.
+
+**Direction.** Retain the inherited seeded B+H tensile split, conchoidal bed and hackly shelf. Orient that profile in a rigid chart through each socket and clip its depth before it can emerge through the back of the skull. Use the negative uncut head field at the actual intersection for emissive coverage. A finite travel front from the nearest socket and the two existing signals control fill and intensity. Granite will occupy narrow fault-parallel banks, weathered into the margins of matte black volcanic rind and broad, polished cleavage faces.
+
+**Alternatives.** Multiplying the old orbital drawing by a binary crack mask would give broken intersections. Darkening the old granite host would retain its large-area crystal response. Neither transfers the cause of the feature into the geometry/material mix.
+
+**Prediction and instrument.** At the fixed study camera, projected area on the 66 visible rock instances should average 75–85% volcanic material. On a four-tap lossless primary AOV the whole frame should record zero non-eye source samples at rest and settle, zero body emission at all five steps, and growing head support through roar peak. At peak the head source mask must match independently measured host recession above a 1 mm trace tolerance on every sample. Numeric comparisons precede bloom, film and WebP compression. HDR masks must be black. Capture one sphere/block studio pair and five hero poses, then inspect the three printed plates.
+
+## 2026-12-05 07:43 UTC · Apply the same contract to the rejected movie path
+
+Inspecting the rejected revision 8b0075d1 located the exact orange body flash: epic_transport adds impact shock times incision coverage on every stone. It also adds a minimum 0.16 orbital fill and an independent throat emitter. Those movie sources are absent in the study base. Bring forward the existing movie scene and its original reusable pose schedule so the fix reaches that consumer. Extract the socket cut and source evaluation into one shader include shared by the canonical composite and movie. Preserve the public material evaluator signature so other consumers keep working. A downstream-only patch would leave the failure executable when the original movie scene is used. The movie smoke check will exercise fixed-time rest, walking impact, roar and challenge inputs. Its body source should be zero even during a forced full-strength impact.
+
+</details>
