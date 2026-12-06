@@ -74,4 +74,13 @@ Inspecting `stdlib/materials/granite_obsidian.wgsl` explains why Grounded v3 rea
 **Alternatives Rejected:**
 - *Waiting idly on the blocked GPU queue without auditing geometry:* Rejected; the 13-second CPU 4-view clay gate caught 5 huge anatomical flaws and raised clay sculpt quality from ~4.5/10 to ~9/10 before spending a single GPU burst.
 
-**Next:** Validate all 3 scenes with `./target/lab/loft check`, commit Attempt 2, and wait for `@coordinator` GPU scheduling guidance (#133/#134) before running the full GPU renders & final archive.
+**Visual Critique of Attempt 2 (`renders/cpu_clay_4view.webp` + 100k Monte Carlo Calibration):**
+- Inspected `renders/cpu_clay_4view.webp` (`Front (Rest) | Hero 3/4 (Rest) | 90° Side Profile | Roar Peak 3/4`):
+  - **Sculpt silhouette & anatomy (~9/10):** The towering silverback sagittal crest, heavy overhanging elder brow shelf with organic weathered furrows and central glabellar cleft, wide brutal chiseled zygomatic cheekbones, flared gorilla nostrils, and sweeping oblique double-cleaved battle-chipped chin read cohesively across all 4 angles. Zero circular holes, zero boxy cutouts, zero midline pinch.
+  - **Carved orbital fissures & Roar-only glow:** Both eyes remain deeply shadowed yet cleanly visible (`Front: 1405 px`, `Hero 3/4: 1231 px`, `Roar Peak 3/4: 1232 px`). At Rest, carved orbital cracks sit 100% cold dark (`0` lit head pixels, `0` lit body pixels; rest `socket_ember` scale lowered to `0.003`). At Roar Peak, carved fissures ignite amber→crimson strictly inside the carved recession (`1348 / 1348 px`, `IoU = 1.0`, `0 px` outside recession) while the jaw drops wide into a roaring maw.
+  - **100,000-sample Material Calibration (`stdlib/materials/granite_obsidian.wgsl`):**
+    - `obsidian_glass_fraction = 0.8181` (81.8% vs 82.0% target) — albedo luma `0.0023–0.0042` (mean `0.0032`), glossy conchoidal roughness `0.048–0.108` (mean `0.075`).
+    - `pahoehoe_crust_fraction = 0.1819` (18.2% vs 18.0% target) — albedo luma `0.0035–0.0153` (mean `0.0114`, strictly `< 0.025`, ZERO light grey!), satin-vitreous charred ropy slag roughness `0.25–0.47` (mean `0.313`).
+    - `granite_fraction = 0.0000`, `volcanic_fraction = 1.0000`.
+  - **Verification:** `./target/lab/loft check` PASS across `main.loft`, `composite.loft`, `continuum_obsidian_sheet/composite.loft`, and `epic_movie.loft`; `VolField` wall clearance `+0.0669 m` at full Roar Peak; `0 LOC` in `crates/`.
+  - **GPU Status:** Multi-bounce HDR GPU capture (`capture_grounded.py ... all --size 820 --spp 16`) is wired and ready to run in one single warm burst as soon as `pid 60363` releases the exclusive GPU lock.
