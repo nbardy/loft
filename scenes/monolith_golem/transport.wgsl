@@ -223,6 +223,8 @@ fn world_surface(o: vec3f, d: vec3f, hit: Hit) -> SurfaceHit {
   if hit.id == HEAD { cavity = saturate((.047-head_distance(p+.047*n))/.047); }
   return SurfaceHit(p,n,cavity,.24,hit.id);
 }
+// Channel eight defaults to the same rock coverage as the other reserved channels.
+fn coverage_probe(hit: SurfaceHit) -> vec3f { return vec3f(1); }
 fn unpack_normal(a: vec2f) -> vec3f {
   let v = a*2.-1.;
   let z = 1.-abs(v.x)-abs(v.y);
@@ -573,6 +575,7 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
               aov = vec3f(max(0.,recess)/.040,f32(recess>.001),f32(lit!=(recess>.001)));
             }
           }
+          case 8u: { aov = {{SURFACE_PROBE}}(first); }
           default: { aov = vec3f(1); }
         }
         color += aov*tap_weight;

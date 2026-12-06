@@ -75,3 +75,7 @@ In the full-geometry clay orbit, both nostril wells are visible frontally. The u
 At 384 px the rest portrait measures 91.971% glass, 8.029% chipped basalt, black HDR and exactly zero eye, head or body source pixels. The first active FDTD frame shows a visual defect that a whole-head emitter audit misses. The inherited crack travels down and forward from each socket, and the inner end shows red below the wing of each nostril. This competes with the broad cold muzzle.
 
 Arrest the actual cut at two unit-slope planes in the rigid socket chart: 120 mm forward of the eye and 118 mm below it. The high socket-to-temple branch remains long, and the nasal trumpet protrudes beyond the forward stop. Shape the filling distance quadratically with vocal amplitude so the first breath starts inside the socket and the full-length fissure fills at peak. Simply darkening the nose after tracing would disconnect source and carved recession. Predict zero emitting primary samples outside both stops at all five stages and retain the 1 mm recession/source agreement at peak.
+
+## 2026-12-06 17:25 UTC · Independent orbital boundary probe
+
+Count positive head emission on either side of the two stopping planes at the final traced hit. Classify the hit position relative to the nearest posed eye in the skull chart, independently of how the fracture height was computed. Red denotes positive head emission outside the allowed volume, green is inside, blue is any source on the slabs. Keep this lossless readback separate from the existing whole-face recession and body tests.

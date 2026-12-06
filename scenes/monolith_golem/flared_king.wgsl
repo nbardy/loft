@@ -60,3 +60,15 @@ fn part_surface(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,
   }
   return StoneSurface(pigment,normal,rough,0.,mix(.50,.32,basalt),0.,0.,emission,1.,vec3f(0));
 }
+
+// Independently classify the actual emitting hit relative to the posed eye.
+fn king_source_probe(hit: SurfaceHit) -> vec3f {
+  let lit = any(material(hit,.001,hit.n,0u,true).emission>vec3f(0));
+  if !lit { return vec3f(0); }
+  if hit.id!=HEAD { return vec3f(0,0,1); }
+  let chart = transpose(head_frame());
+  let side = u32((chart*(hit.p-HEAD_CENTER)).x>0.);
+  let relative = chart*(hit.p-{{EMBER_CENTER}}(side));
+  let outside = relative.z>=.120 || relative.y<=-.118;
+  return vec3f(f32(outside),f32(!outside),0.);
+}

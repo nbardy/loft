@@ -332,7 +332,7 @@ pub schedule monolith_camera(subject) {
 
 pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observation_src,recipe_inputs,preset,path_sample = all_paths,resolve_batch = direct_transport,
     head_shape = head_field,eye_shape = ray_eye,eye_center = ember_center,signals = legacy_signals,
-    camera = monolith_camera,eye_finish = "composite_eye",orbital_cut = "socket_cut") {
+    camera = monolith_camera,eye_finish = "composite_eye",orbital_cut = "socket_cut",surface_probe = "coverage_probe") {
   camera(Basalt)
   # 256² through 1² mip chain plus nine 256-entry inverse-histogram LUTs.
   pbr_pack_tables(89685)
@@ -381,7 +381,7 @@ pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observa
   pass obsidian_transport reads [FrameUniform,StoneHdr,Vis64,VolField,RayGrid,RayBlocks,PbrPackHeaderTable,PbrPackTexels,ContinuumBank] writes [TransportHdr] {
     draw("transport.wgsl","vs_transport","fs_transport",vertices: 3,cull: none,
       ray_bounds: "ray_bounds.wgsl",ray_storage: "ray_storage.wgsl",combine: block_combine,dais: ray_dais,eye: eye_shape,
-      ember_center: eye_center,eye_emission: eye_emission,eye_finish: eye_finish,orbital_cut: orbital_cut,cuts: dais_cuts,
+      ember_center: eye_center,eye_emission: eye_emission,eye_finish: eye_finish,orbital_cut: orbital_cut,surface_probe: surface_probe,cuts: dais_cuts,
       cut: "../../stdlib/materials/volume_fissures.wgsl",carved_material: "../../stdlib/materials/continuum_carved_obsidian.wgsl",
       orbital: "orbital_fissures.wgsl",signals: signals,composite: "../../stdlib/materials/granite_obsidian.wgsl",
       volume_controls: volume_controls,molten: "molten.wgsl",socket_cut: "socket_cut.wgsl",lava_fill: lava_fill,lava_audit: lava_audit,

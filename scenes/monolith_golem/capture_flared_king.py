@@ -49,6 +49,7 @@ def capture_group(folder, group, common, post):
         i = int(group)
         shots = [(f"beauty_{i}", .28, i, 640, dict(samples_per_pixel=24)),
                  (f"source_{i}", .28, i, 640, dict(audit_lava=4)),
+                 (f"orbit_{i}", .28, i, 640, dict(volume_channel=8)),
                  (f"hdr_{i}", .28, i, 640, dict(samples_per_pixel=24, audit_hdr=1))]
         if i == 0:
             shots.append(("facies", .28, i, 640, dict(volume_channel=6)))
@@ -121,7 +122,8 @@ def compose(archive, evidence=None):
         finite, invalid = (hdr == 0).all(2), (hdr == [255,0,255]).all(2)
         if not (finite | invalid).all():
             raise ValueError("Unexpected HDR audit encoding")
-        frames.append(dict(pose=label, fdtd_frame=AUDIO_FRAMES[i], **dict(zip(POSE_KEYS, POSES[i], strict=True)),
+        orbital = np.asarray(load(evidence/f"orbit_{i}.png")) > 0
+        frames.append(dict(orbital_source_outside_px=int(orbital[:,:,0].sum()), orbital_source_inside_px=int(orbital[:,:,1].sum()), pose=label, fdtd_frame=AUDIO_FRAMES[i], **dict(zip(POSE_KEYS, POSES[i], strict=True)),
                            fissure_px=counts[0], eye_px=counts[1], body_px=counts[2],
                            nonfinite_hdr_px=int(invalid.sum()), hdr_px=int(finite.size)))
     recess = lin(evidence/"recession.png")
@@ -144,6 +146,7 @@ def compose(archive, evidence=None):
     checks = dict(material=abs(glass-.92)<=.01, finite=all(f["nonfinite_hdr_px"]==0 for f in frames),
                   cold_endpoints=all(frames[i]["eye_px"]==frames[i]["fissure_px"]==0 for i in (0,4)),
                   cold_body=all(f["body_px"]==0 for f in frames),
+                  orbit_bounds=all(f["orbital_source_outside_px"]==0 and f["orbital_source_inside_px"]==f["fissure_px"] for f in frames),
                   peak_orbit=frames[3]["eye_px"]>0 and frames[3]["fissure_px"]>0,
                   carved_alignment=mismatch==0 and metrics["peak_recession_source_xor_primary_taps"]==0)
     metrics["checks"] = {k:bool(v) for k,v in checks.items()}
