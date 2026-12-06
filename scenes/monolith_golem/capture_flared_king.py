@@ -167,10 +167,17 @@ def compose(archive, evidence=None):
         im.paste(load(evidence/f"{name}.png").resize((side,side),Image.Resampling.LANCZOS),xy)
         d.text((x,y+side+6),label,font=font(18),fill=sub)
 
-    im,d=sheet(1002,790,"Flared-nostril silverback king")
-    panel(im,d,"beauty_0",(28,95),640,f"Rest    ·    {glass:.1%} obsidian   /   {basalt:.1%} chipped basalt")
-    panel(im,d,"quarter",(683,95),291,"Three-quarter view")
-    panel(im,d,"profile",(683,435),291,"Profile")
+    side = load(evidence/"beauty_0.png").width
+    small = side//2
+    middle, right = 44+side, 60+2*side
+    width, height = right+small+28, 95+2*small+82
+    im,d=sheet(width,height,"Flared-nostril silverback king")
+    d.text((width-28,39),f"{glass:.1%} obsidian   /   {basalt:.1%} chipped basalt",
+           font=font(17),fill=sub,anchor="ra")
+    panel(im,d,"beauty_0",(28,95),side,"Rest")
+    panel(im,d,"beauty_3",(middle,95),side,"Roar peak")
+    panel(im,d,"quarter",(right,95),small,"Three-quarter view")
+    panel(im,d,"profile",(right,95+small+38),small,"Profile")
     im.save(dest/"face_hero_sheet.webp",quality=95,method=6)
 
     im,d=sheet(1604,449,"Orbital ignition")

@@ -87,3 +87,7 @@ Inspected the 192 px intake and peak. At intake, amber is confined to the eye re
 ## 2026-12-06 17:57 UTC · Fixed production width after the anatomical change
 
 The smaller cut changes which material margins face the camera. The final survey settled at half-width 0.05140625; the independent 384 px rest frame measures 91.9888% glossy obsidian and 8.0112% chipped basalt. Use that width as the default. Rest has zero primary source pixels. The full-size peak has 1,473 glowing fracture pixels and 972 eye pixels. All 1,473 fracture pixels land behind the orbital stops, and the independently measured recessed surface agrees at every primary tap.
+
+## 2026-12-06 18:02 UTC · Print matched rest and peak portraits
+
+Inspected both finished WebPs. The first hero layout enlarges a 384 px photograph to 640 px, which softens the nostril rims and gives the quiet stage more space than the ignition. The five-stage strip reads clearly from orange intake to the crimson peak and returns to black. Keep that strip. On the hero, pair rest and peak at their original pixel size, with the three-quarter and side views in the right column. This gives the same nasal saddle and carved orbital rim equal scale at both endpoints.
