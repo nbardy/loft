@@ -1,8 +1,16 @@
 // Drive the actual pool from the same valve as the socket recess, including secondary rays.
 fn king_eye(n: vec3f,p: vec3f,width: f32,side: u32,signal: vec4f) -> StoneSurface {
   let valve = max(.29*signal.x,signal.y);
-  let heat = select(valve*roar_radiance(molten_eye(p,width,valve,side),.74*signal.y),vec3f(0),signal.w>.5);
+  let heat = select(valve*sqrt(valve)*roar_radiance(molten_eye(p,width,valve,side),.74*signal.y),vec3f(0),signal.w>.5);
   return StoneSurface(vec3f(.003),n,.11,0.,.50,0.,0.,heat,1.,vec3f(0));
+}
+
+fn king_orbital_cut(p: vec3f,socket: vec3f) -> FractureCut {
+  var cut = socket_cut(p,socket);
+  let q = p-socket;
+  // Arrest the geometric fissure before the projecting ala or the lower cheek.
+  cut.height = max(0.,min(cut.height,min(.120-q.z,.118+q.y)));
+  return cut;
 }
 
 fn part_surface(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,
@@ -17,8 +25,8 @@ fn part_surface(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,
   if head {
     let socket = transpose(head_frame())*({{EMBER_CENTER}}(u32(p.x>0.))-HEAD_CENTER);
     scale = .255;
-    cut = socket_cut(p,socket);
-    emission = socket_lava(p,socket,depth,signal.xy);
+    cut = king_orbital_cut(p,socket);
+    emission = socket_lava(p,socket,depth,signal.xy*signal.xy);
   }
   // Islands of rind survive on the rim of the arrested shell fracture.
   let along = dot(p,cut.tangent)/scale;

@@ -293,7 +293,7 @@ fn rock_cut(p: vec3f,id: u32) -> FractureCut {
   if id==HEAD && round({{PRESET}}())==9. {
     let side = u32(local.x>0.);
     let origin = transpose(rock.axes)*({{EMBER_CENTER}}(side)-rock.center);
-    return socket_cut(local,origin);
+    return {{ORBITAL_CUT}}(local,origin);
   }
   return fracture_cut(local,cut_scale(rock.radius),seed);
 }

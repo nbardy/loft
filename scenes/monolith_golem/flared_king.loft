@@ -79,5 +79,5 @@ schedule Main {
   bake_continuum_obsidian()
   render_monolith("../../stdlib/materials/continuum_obsidian.wgsl","flared_king.wgsl","","","",
     finish_controls,composite_preset,head_shape: skull,eye_shape: eye,eye_center: socket,signals: signals,
-    camera: portrait_camera,eye_finish: "king_eye")
+    camera: portrait_camera,eye_finish: "king_eye",orbital_cut: "king_orbital_cut")
 }

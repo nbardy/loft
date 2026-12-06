@@ -69,3 +69,9 @@ Capture 384 px portraits at 16 samples per pixel on that adapter, retaining the 
 ## 2026-12-06 17:19 UTC · Freeze the measured bevel
 
 In the full-geometry clay orbit, both nostril wells are visible frontally. The upper canines clear the lower lip on the open jaw, and the side view shows the ear pocket ahead of a shoulder slab. The withers are conspicuous behind the crest, especially from the oblique angle. On the 192 px four-tap material readback, half-widths 0.070, 0.035 and 0.0525 yielded 10.583%, 5.447% and 8.024% chipped charcoal. Set 0.0525 as the study default. The independent 384 px full-portrait coverage test is still pending. Keep the original survey starting width explicit so the calibration can be repeated.
+
+## 2026-12-06 17:23 UTC · Arrest the fissure behind the nasal wings
+
+At 384 px the rest portrait measures 91.971% glass, 8.029% chipped basalt, black HDR and exactly zero eye, head or body source pixels. The first active FDTD frame shows a visual defect that a whole-head emitter audit misses. The inherited crack travels down and forward from each socket, and the inner end shows red below the wing of each nostril. This competes with the broad cold muzzle.
+
+Arrest the actual cut at two unit-slope planes in the rigid socket chart: 120 mm forward of the eye and 118 mm below it. The high socket-to-temple branch remains long, and the nasal trumpet protrudes beyond the forward stop. Shape the filling distance quadratically with vocal amplitude so the first breath starts inside the socket and the full-length fissure fills at peak. Simply darkening the nose after tracing would disconnect source and carved recession. Predict zero emitting primary samples outside both stops at all five stages and retain the 1 mm recession/source agreement at peak.
