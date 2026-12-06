@@ -33,7 +33,8 @@ fn roar_radiance(rest: vec3f, peak: f32) -> vec3f {
 }
 
 fn socket_ember(p: vec3f,width: f32,side: u32,signals: vec2f) -> vec3f {
-  // Quiet coals stay below the film knee. The roar opens the hot pool.
+  // Closed orbital beds have zero source radiance, including secondary hits.
   let opening = max(.25*signals.x,signals.y);
-  return (.025+.63*opening)*roar_radiance(molten_eye(p,width,0.,side),signals.y);
+  if opening<=0. { return vec3f(0); }
+  return (.70*opening)*roar_radiance(molten_eye(p,width,0.,side),signals.y);
 }

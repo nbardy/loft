@@ -313,6 +313,7 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
       let pitch = signal.z;
       let rest = vec3f(q.x,cos(pitch)*q.y-sin(pitch)*q.z,sin(pitch)*q.y+cos(pitch)*q.z);
       emit = socket_ember(rest,fp,side,signal.xy);
+      return StoneSurface(vec3f(.0034,.0041,.0051),n,.12,0.,.50,0.,0.,emit,1.,vec3f(0));
     }
     return StoneSurface(vec3f(0),n,1.,0.,0.,0.,0.,emit,1.,vec3f(0));
   }
@@ -448,7 +449,9 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
         lava.b += contribution;
       }
     }
-    if vertex+1u == PATH_VERTICES || hit.id == LEFT_EYE || hit.id == RIGHT_EYE { break; }
+    // The composite sockets contain cooled glass that still reflects at rest.
+    let terminal_eye = (hit.id==LEFT_EYE || hit.id==RIGHT_EYE) && round({{PRESET}}())!=9.;
+    if vertex+1u == PATH_VERTICES || terminal_eye { break; }
     let rough_host = round({{PRESET}}())==6. && {{CONTROLS}}().y==2. &&
                      (hit.id<LEFT_EYE || hit.id==HEAD) && stone.roughness>=.49;
     if rough_host || op_luma(energy*stone.albedo) > .00018 {
