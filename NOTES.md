@@ -37,3 +37,7 @@ Bring the sides of the upper muzzle forward into two cheek pads, bow the oral co
 The second analytic clay strip shows the downturn at the mouth corners and small canines in the open jaw. The upper muzzle now meets the cheeks on both sides. The crown is a single broad peaked silhouette. Proceed to the material pass while the native clay batch waits.
 
 Take the local fracture chart used by the geometry, with its socket origin on the head. A broken charcoal margin follows the edge of the flake. Wide glass fields carry low-amplitude curved shell ripples, with most reflection bending close to the fracture. Use dark linear pigment, dielectric Fresnel and restricted roughness. A uniform 92:8 blend at every point would have the right mean but no identifiable chips. The lossless facies channel will integrate the actual shader weights. Measure at the same angle as the five poses.
+
+## 2026-12-06 16:30 UTC · Measure the chip width at the portrait lens
+
+The first width of 0.070 fracture scales is a prior. A center-weighted head portrait exposes a different mixture of banks and broad facets than the old full-body camera. Integrate the same red/green material weights used by the surface, then bisect the bank half-width on a 384 px rest capture if necessary. Freeze the measured value for the full-resolution plates. This adjusts physical chip extent and leaves the BSDFs, camera and anatomy fixed.

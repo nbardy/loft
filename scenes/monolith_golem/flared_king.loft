@@ -6,6 +6,7 @@ param rumble_signal: f = 0 in 0..1
 param roar_peak_signal: f = 0 in 0..1
 param look_up: f = 0 in 0..1
 param mouth_open: f = 0 in 0..1
+param chip_width: f = 0.070 in 0..0.60
 param clay: f = 0 in 0..1
 fn signals() -> v4 = [rumble_signal,roar_peak_signal,0.145*look_up,clay]
 fn pitch(p: rgb,a: f) -> rgb = [p.x,cos(a)*p.y+sin(a)*p.z,cos(a)*p.z-sin(a)*p.y]
@@ -64,6 +65,10 @@ fn eye(p: p3@World,side: u) -> f {
   let q = pitch(p.xyz-socket(side),-signals().z)
   eye_field([q]@World-[0,0,0]@World,if side == 0u { 0.18 } else { -0.18 })
 }
+fn finish_controls() -> v4 {
+  let base = obsidian_controls()
+  v4(base.x,base.y,base.z,chip_width)
+}
 fn composite_preset() -> f = 9
 pub schedule portrait_camera(subject) {
   orbit(at: [-0.06,2.16,0.70]@World,radius: 3.90m,height: 0.20m,period: 8s,fov: 26deg)
@@ -72,6 +77,6 @@ build { assemble_monolith() }
 schedule Main {
   bake_continuum_obsidian()
   render_monolith("../../stdlib/materials/continuum_obsidian.wgsl","flared_king.wgsl","","","",
-    obsidian_controls,composite_preset,head_shape: skull,eye_shape: eye,eye_center: socket,signals: signals,
+    finish_controls,composite_preset,head_shape: skull,eye_shape: eye,eye_center: socket,signals: signals,
     camera: portrait_camera,eye_finish: "king_eye")
 }

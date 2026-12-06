@@ -25,7 +25,8 @@ fn part_surface(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,
   let grit = glass_grit(p*37.,seed+183u);
   let bank = abs(abs(cut.across/scale)-(.145+.065*sin(4.1*along)+.13*(grit-.5)));
   let aa = clamp(fp.width_m/scale,.003,.055);
-  let basalt = (1.-smoothstep(.070-aa,.070+aa,bank)) *
+  let width = {{INPUTS}}().w;
+  let basalt = (1.-smoothstep(width-aa,width+aa,bank)) *
               (1.-smoothstep(.045,.13,depth/scale));
   var pigment = mix(vec3f(.0032,.0041,.0054),vec3f(.010,.0105,.011),basalt);
   if round({{VOLUME_CONTROLS}}().y)==6. {

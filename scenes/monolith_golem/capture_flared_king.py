@@ -60,6 +60,27 @@ def capture_group(folder, group, common, post):
         if any("live param" in w for w in m.get("warnings", [])):
             raise ValueError(m["warnings"])
         records[name] = dict(request=request, gpu_ms=m["gpu_ms"], warnings=m.get("warnings", []))
+    if group == "material":
+        low, high = 0., .35
+        width = .070
+        for probe in range(10):
+            weights = lin(folder/"facies.png").sum(axis=(0,1))
+            if weights.sum() == 0:
+                raise ValueError("Material probe contains no rock")
+            fraction = weights[0] / weights.sum()
+            print(f"Width {width:.6f} gives {fraction:.3%} chipped basalt", flush=True)
+            if abs(fraction-.08) < .0008:
+                break
+            if fraction < .08:
+                low = width
+            else:
+                high = width
+            width = .5*(low+high)
+            request["live"]["chip_width"] = width
+            post("render", request)
+        else:
+            raise ValueError("Failed to bracket 8% basalt")
+        (folder/"chip_width.json").write_text(json.dumps(dict(chip_width=width,basalt_fraction=fraction))+"\n")
     (folder/f"{group}.json").write_text(json.dumps(dict(
         revision=subprocess.check_output(["git","rev-parse","HEAD"], text=True, cwd=HERE).strip(),
         gpu_holder=os.environ["LOFT_GPU_HOLDER"], frames=records), indent=2)+"\n")
