@@ -5,6 +5,7 @@
 """Capture the titan with a warm server inside one cooperative GPU batch."""
 import argparse
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -18,6 +19,10 @@ def capture(folder, group):
     folder.mkdir(exist_ok=True, parents=True)
     revision = subprocess.check_output(["git","rev-parse","HEAD"],cwd=HERE,text=True).strip()
     with server(HERE/"titan.loft", folder) as post:
+        if os.environ.get("LOFT_GPU_HOLDER"):
+            (folder/"adapter.json").write_text(json.dumps({
+                "renderer":"loft-tools serve","allocation":"agent-build GPU burst",
+                "holder":os.environ["LOFT_GPU_HOLDER"]},indent=2)+"\n")
         def shot(name, idx=0, t=7.66, size=480, full=0, **overrides):
             live = dict(zip(KEYS,POSES[idx],strict=True)) | dict(carve_volume=1, variant=2,
                 seed=1, full_figure=full, samples_per_pixel=8, volume_channel=0, audit_lava=0, audit_hdr=0) | overrides
