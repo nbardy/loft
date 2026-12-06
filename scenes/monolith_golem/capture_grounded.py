@@ -177,17 +177,53 @@ def compose(e, dest):
     im.save(dest/"crack_alignment_aov.webp",quality=95,method=6)
 
 
+def capture_all(folder, size, spp):
+    """Capture studio + all 5 poses in two warm server sessions inside a single GPU burst."""
+    capture(folder, "studio", size, spp)
+    common = dict(seed=1, variant=2, carve_volume=1, volume_channel=0, audit_hdr=0)
+    dims = f"{size}x{size}"
+    folder.mkdir(exist_ok=True, parents=True)
+    rev = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=HERE, text=True).strip()
+    holder = os.environ["LOFT_GPU_HOLDER"]
+    with server(HERE / "composite.loft", folder) as post:
+        post("table", json.loads((HERE / "strokes.json").read_text()))
+        for i in range(5):
+            pose = dict(zip(POSE_KEYS, POSES[i], strict=True))
+            shots = [
+                (f"beauty_{i}", dict(pose, samples_per_pixel=spp, audit_lava=0)),
+                (f"support_{i}", dict(pose, samples_per_pixel=4, audit_lava=4)),
+                (f"hdr_{i}", dict(pose, samples_per_pixel=spp, audit_lava=0, audit_hdr=1)),
+            ]
+            if i == 0:
+                shots.append(("facies", dict(pose, samples_per_pixel=4, audit_lava=0, volume_channel=6)))
+            if i == 3:
+                shots.append(("depth", dict(pose, samples_per_pixel=4, audit_lava=0, volume_channel=7)))
+                shots.append(("source", dict(pose, samples_per_pixel=4, audit_lava=3)))
+            records = {}
+            for name, overrides in shots:
+                print(i, name, dims, flush=True)
+                records[name] = render(post, name, dims, common | overrides)
+            (folder / f"{i}.json").write_text(json.dumps(dict(
+                revision=rev, allocation=holder, frames=records), indent=2) + "\n")
+
+
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive",type=Path)
-    parser.add_argument("group",choices=["preview","movie","studio","compose",*map(str,range(5))])
+    parser.add_argument("group",choices=["preview","preview_all","all","movie","studio","compose",*map(str,range(5))])
     parser.add_argument("--size",type=int,default=820)
     parser.add_argument("--spp",type=int,default=16)
     args=parser.parse_args()
-    e=args.archive.resolve()/("preview" if args.group=="preview" else "evidence")
+    e=args.archive.resolve()/("preview" if args.group in ("preview","preview_all") else "evidence")
     if args.group=="compose":
         compose(e,args.archive/"renders")
     elif args.group=="movie":
         movie_controls(e)
+    elif args.group=="preview_all":
+        capture(e,"studio",args.size,args.spp)
+        capture(e,"preview",args.size,args.spp)
+    elif args.group=="all":
+        capture_all(e,args.size,args.spp)
+        compose(e,args.archive/"renders")
     else:
         capture(e,args.group,args.size,args.spp)
