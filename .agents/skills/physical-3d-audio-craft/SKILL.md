@@ -47,6 +47,23 @@ Once the 3D FDTD substrate is physically honest, spinning up brand-new creature 
    3. Run `tools/audio_qa/math_critic.py <wav> <domain>` — fix EVERY defect (`0.0%` flat-top clip, `<= 1` click, `slew <= 0.24`, mono notch `< 2 dB`) before presenting.
    4. **Directly listen to every `.wav` AND view every spectrogram/slice PNG via `read_file`** — never claim a render sounds good from JSON metrics alone!
 
+## Authoring New Sounds in Pure `.loft` (Zero `cargo build`!)
+
+Create a ~35-line `.loft` file in `stdlib/audio/scenes/<name>.loft` importing `stdlib::audio::core::gestures::{smooth01, pulse}`:
+- `pub fn audio_grid() -> v4` — `[dx_m, fdtd_rate_hz, wall_sigma, duration_s]`
+- `pub fn audio_mix() -> v4` — `[scene_gain, skin_gain, hp_hz, radiation_hz]`
+- `pub fn audio_mode() -> v4` — `[anatomy_id (0=gorilla,1=human,2=volcano), source_id (0=fry,1=two_mass,2=modal), room_id (0=room,1=obsidian_cavern,2=opera_hall), room_wet]`
+- `pub fn pose_knot(i: f) -> v2` — `(jaw_or_vowel, aux_or_sacs)` for `i = 0, 1, 2`
+- `pub fn voice_a(p: f) -> v4` — `[jaw, lung_pa, f0_hz, vf_engage]`
+- `pub fn voice_b(p: f) -> v4` — `[turb_gain, adduct, air_puff, magma_drive]`
+- Optional `pub fn thud_hit(i: f) -> v4` — `[t0_s, f_base_hz, amp, active]` for seismic basalt footsteps/chest slams (185 Hz LP, pure THUD, zero clack).
+
+Render & hot-iterate with **30 ms `.loft` compile + 5 s `--cpu` 3D FDTD bake (no Cargo rebuild!)**:
+```bash
+target/release/examples/audio_loft_3d --mode render-loft --file stdlib/audio/scenes/<name>.loft --cpu \
+  --out-wav out/audio_3d_loft/<name>_3d.wav --out-slice out/audio_3d_loft/<name>_3d_slice.png
+```
+
 ## Locked GOLD Reference Exemplars (`out/audio_ratings_ledger.json`)
 
 - `gorilla_nostril_grunt_3d.wav` (`tag: audio-gold-gorilla-nostril-grunt`, `11f9edac`) — `100.0 PASS`, sealed-mouth 3D flared-nostril grunts & warning snort.

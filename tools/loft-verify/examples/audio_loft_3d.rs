@@ -12,8 +12,12 @@
 //! port pressure. Receiver pressure is convolved at the 48 kHz delivery rate.
 
 use loft_audio::{Voice, primitives::space::linked_knee};
-use loft_ir::PassRun;
-use loft_passes::{bundle, source::Graph};
+use loft_ir::{PassRun, Span};
+use loft_passes::{
+    Prog, bundle,
+    eval::{Eval, Val},
+    source::Graph,
+};
 use serde_json::json;
 use std::{
     collections::VecDeque,
@@ -43,6 +47,11 @@ enum Scene {
     GorillaBelchGrunt,
     GorillaHuffBark,
     GorillaChestGrunt,
+    GorillaHeavyBreath,
+    ObsidianNostrilGrunt,
+    ObsidianLavaGrowl,
+    ObsidianCavernRoar,
+    ObsidianHeavyThud,
     HumanSinging,
     OperaAria,
     VolcanoCaldera,
@@ -59,6 +68,11 @@ impl Scene {
             "gorilla_belch_grunt" => Ok(Self::GorillaBelchGrunt),
             "gorilla_huff_bark" => Ok(Self::GorillaHuffBark),
             "gorilla_chest_grunt" => Ok(Self::GorillaChestGrunt),
+            "gorilla_heavy_breath" => Ok(Self::GorillaHeavyBreath),
+            "obsidian_nostril_grunt" => Ok(Self::ObsidianNostrilGrunt),
+            "obsidian_lava_growl" => Ok(Self::ObsidianLavaGrowl),
+            "obsidian_cavern_roar" => Ok(Self::ObsidianCavernRoar),
+            "obsidian_heavy_thud" => Ok(Self::ObsidianHeavyThud),
             "human_singing" => Ok(Self::HumanSinging),
             "opera_aria" => Ok(Self::OperaAria),
             "volcano_caldera" => Ok(Self::VolcanoCaldera),
@@ -76,6 +90,11 @@ impl Scene {
             Self::GorillaBelchGrunt => "gorilla_belch_grunt",
             Self::GorillaHuffBark => "gorilla_huff_bark",
             Self::GorillaChestGrunt => "gorilla_chest_grunt",
+            Self::GorillaHeavyBreath => "gorilla_heavy_breath",
+            Self::ObsidianNostrilGrunt => "obsidian_nostril_grunt",
+            Self::ObsidianLavaGrowl => "obsidian_lava_growl",
+            Self::ObsidianCavernRoar => "obsidian_cavern_roar",
+            Self::ObsidianHeavyThud => "obsidian_heavy_thud",
             Self::HumanSinging => "human_singing",
             Self::OperaAria => "opera_aria",
             Self::VolcanoCaldera => "volcano_caldera",
@@ -92,6 +111,11 @@ impl Scene {
             Self::GorillaBelchGrunt => 3.0,
             Self::GorillaHuffBark => 2.6,
             Self::GorillaChestGrunt => 3.2,
+            Self::GorillaHeavyBreath => 4.2,
+            Self::ObsidianNostrilGrunt => 3.8,
+            Self::ObsidianLavaGrowl => 4.0,
+            Self::ObsidianCavernRoar => 3.8,
+            Self::ObsidianHeavyThud => 3.8,
             Self::HumanSinging => 3.2,
             Self::OperaAria => 6.0,
             Self::VolcanoCaldera => 5.0,
@@ -1118,6 +1142,94 @@ fn voice_frame(scene: Scene, p: f64) -> VoiceFrame {
                 saliva_mod: 0.85 * puff,
             }
         }
+        Scene::GorillaHeavyBreath => {
+            // Deep, heavy silverback breathing: 2 slow rhythmic nostril inhales + parted-jaw warm exhales with subtle chest-sac heave!
+            let in1 = pulse(p, 0.04, 0.14, 0.25);
+            let ex1 = pulse(p, 0.27, 0.36, 0.49);
+            let in2 = pulse(p, 0.52, 0.62, 0.73);
+            let ex2 = pulse(p, 0.75, 0.84, 0.96);
+            let inh = (in1 + in2).min(1.0);
+            let exh = (ex1 + ex2).min(1.0);
+            let breath = (0.75 * inh + 1.0 * exh).min(1.0);
+            VoiceFrame {
+                // Nostrils flare on inhale (jaw=-1.0), relax/slightly part on heavy warm exhale (jaw=0.18)
+                jaw: (-0.95 + 1.15 * exh).clamp(-1.0, 0.22),
+                // Gentle low-level chest/vocal-cord whisper rumble on heavy exhale (zero roaring!)
+                lung: 420.0 * exh + 180.0 * inh,
+                f0: 118.0 - 14.0 * exh,
+                vf_engage: 0.20 * exh,
+                turb_gain: 1.8 * breath,
+                adduct: 0.18,
+                saliva_mod: 0.90 * inh + 1.15 * exh,
+            }
+        }
+        Scene::ObsidianHeavyThud => {
+            // Heavy seismic obsidian footsteps + two-fisted stone chest thuds (THUD, zero glass clack!) + heavy volcanic breathing!
+            let in1 = pulse(p, 0.04, 0.14, 0.24);
+            let ex1 = pulse(p, 0.28, 0.38, 0.52);
+            let ex2 = pulse(p, 0.62, 0.74, 0.90);
+            let exh = (ex1 + ex2).min(1.0);
+            VoiceFrame {
+                jaw: (-0.95 + 0.55 * exh).clamp(-1.0, -0.35),
+                lung: 680.0 * exh + 220.0 * in1,
+                f0: 102.0 - 12.0 * exh,
+                vf_engage: 0.35 * exh,
+                turb_gain: 1.4 * (in1 + exh).min(1.0),
+                adduct: 0.24,
+                saliva_mod: 0.85 * in1 + 1.05 * exh,
+            }
+        }
+        Scene::ObsidianNostrilGrunt => {
+            // 1.25x colossal obsidian-skulled beast: sealed basalt lips + superheated steam-vent nostril snort!
+            let g1a = 0.78 * pulse(p, 0.04, 0.10, 0.19);
+            let g1b = 0.90 * pulse(p, 0.20, 0.26, 0.35);
+            let steam = 1.00 * pulse(p, 0.38, 0.45, 0.56);
+            let g2 = 1.00 * pulse(p, 0.60, 0.69, 0.84);
+            let gate = (g1a + g1b + 0.32 * steam + g2).min(1.0);
+            let flare_pose = -0.35 - 0.65 * (steam + 0.85 * g2).min(1.0);
+            VoiceFrame {
+                jaw: flare_pose.clamp(-1.0, -0.2),
+                lung: 2050.0 * gate,
+                f0: 112.0 - 16.0 * smooth01((p - 0.58) / 0.25),
+                vf_engage: 0.82 * (g1a + g1b + g2).min(1.0),
+                turb_gain: 0.75 * (g1a + g1b + g2).min(1.0) + 2.6 * steam,
+                adduct: 0.45,
+                saliva_mod: steam,
+            }
+        }
+        Scene::ObsidianLavaGrowl => {
+            // Slow, seismic molten-throat obsidian growl with boiling viscous magma bubbles inside the 3D skull!
+            let g1 = 0.92 * pulse(p, 0.05, 0.18, 0.44);
+            let g2 = 1.00 * pulse(p, 0.46, 0.60, 0.85);
+            let gate = (g1 + g2).min(1.0);
+            let open = smooth01((p - 0.42) / 0.14) * smooth01((0.84 - p) / 0.12);
+            VoiceFrame {
+                jaw: (-0.50 + 0.85 * open).clamp(-0.5, 0.38),
+                lung: 2250.0 * gate,
+                f0: 108.0 - 18.0 * smooth01((p - 0.50) / 0.32),
+                vf_engage: 0.88 * gate,
+                turb_gain: 0.95 * gate,
+                adduct: 0.42,
+                saliva_mod: 0.80 * gate,
+            }
+        }
+        Scene::ObsidianCavernRoar => {
+            // Two pressurized obsidian nostril steam-huffs -> basalt jaw-crack -> colossal stone-ringing cavern roar!
+            let h1 = pulse(p, 0.04, 0.09, 0.16);
+            let h2 = pulse(p, 0.18, 0.23, 0.30);
+            let roar = pulse(p, 0.36, 0.48, 0.78);
+            let huff = (h1 + h2).min(1.0);
+            let jaw_snap = smooth01((p - 0.33) / 0.055);
+            VoiceFrame {
+                jaw: (-1.0 + 1.96 * jaw_snap).clamp(-1.0, 0.96),
+                lung: 1050.0 * huff + 3600.0 * roar,
+                f0: 118.0 + 36.0 * jaw_snap - 34.0 * smooth01((p - 0.56) / 0.22),
+                vf_engage: 0.30 * huff + 0.92 * roar,
+                turb_gain: 2.0 * huff + 1.05 * roar,
+                adduct: 0.44 + 0.40 * jaw_snap,
+                saliva_mod: 1.35 * huff + 0.55 * roar,
+            }
+        }
         Scene::HumanSinging => {
             // Clean, warm modal baritone/tenor singing /a/ -> /i/ -> /o/ through 6.4 mm 3D human skull!
             let gate = smooth01(p * 14.0) * smooth01((0.92 - p) * 9.0);
@@ -1350,7 +1462,11 @@ impl AeroLarynx {
             Scene::GorillaGrowl
             | Scene::GorillaNostrilGrunt
             | Scene::GorillaBelchGrunt
-            | Scene::GorillaChestGrunt => {
+            | Scene::GorillaChestGrunt
+            | Scene::GorillaHeavyBreath
+            | Scene::ObsidianNostrilGrunt
+            | Scene::ObsidianLavaGrowl
+            | Scene::ObsidianHeavyThud => {
                 // Biological pulse-register vocal fry + warm throat/nasal turbulence ringing 3D skull + flared nostrils + sacs!
                 let phon = smooth01((vf.lung - 140.0) / 320.0);
                 let fry_hz = ((vf.f0 / 5.1) / self.fry_period_mul).clamp(18.0, 42.0);
@@ -1459,7 +1575,8 @@ impl AeroLarynx {
             Scene::GorillaHoot
             | Scene::GorillaTitan
             | Scene::GorillaScreech
-            | Scene::GorillaHuffBark => {
+            | Scene::GorillaHuffBark
+            | Scene::ObsidianCavernRoar => {
                 let p_sub = vf.lung;
                 let phon = smooth01((p_sub - 95.0) / 360.0);
                 let jitter =
@@ -2131,6 +2248,140 @@ impl OperaHall {
     }
 }
 
+/// Hard-walled basalt/obsidian stone cavern FDN (~1.35 s resonant stone chamber + crisp basalt early slaps).
+struct ObsidianCavern {
+    bufs: [Vec<f64>; 4],
+    pos: [usize; 4],
+    lp: [f64; 4],
+    er_buf: Vec<f64>,
+    er_pos: usize,
+    damp_a: f64,
+    fb: f64,
+}
+
+impl ObsidianCavern {
+    fn new() -> Self {
+        let lens = [1093, 1627, 2281, 3011];
+        let damp_a = (-TAU * 3100.0 / OUT_RATE as f64).exp();
+        Self {
+            bufs: lens.map(|n| vec![0.0; n]),
+            pos: [0; 4],
+            lp: [0.0; 4],
+            er_buf: vec![0.0; 2400],
+            er_pos: 0,
+            damp_a,
+            fb: 0.77,
+        }
+    }
+
+    fn step(&mut self, mono: f64) -> [f64; 2] {
+        // Hard vitreous basalt wall slaps at 13 ms, 23 ms, 37 ms
+        let n_er = self.er_buf.len();
+        let er1 = self.er_buf[(self.er_pos + n_er - 624) % n_er];
+        let er2 = self.er_buf[(self.er_pos + n_er - 1104) % n_er];
+        let er3 = self.er_buf[(self.er_pos + n_er - 1776) % n_er];
+        self.er_buf[self.er_pos] = mono;
+        self.er_pos = (self.er_pos + 1) % n_er;
+
+        let mut r = [0.0; 4];
+        for i in 0..4 {
+            let raw = self.bufs[i][self.pos[i]];
+            self.lp[i] = (1.0 - self.damp_a) * raw + self.damp_a * self.lp[i];
+            r[i] = self.lp[i];
+        }
+        let h0 = 0.5 * (r[0] + r[1] + r[2] + r[3]);
+        let h1 = 0.5 * (r[0] - r[1] + r[2] - r[3]);
+        let h2 = 0.5 * (r[0] + r[1] - r[2] - r[3]);
+        let h3 = 0.5 * (r[0] - r[1] - r[2] + r[3]);
+        let mixed = [h0, h1, h2, h3];
+        let inject = [0.54, -0.48, 0.46, -0.44];
+        for i in 0..4 {
+            self.bufs[i][self.pos[i]] = inject[i] * mono + self.fb * mixed[i];
+            self.pos[i] = (self.pos[i] + 1) % self.bufs[i].len();
+        }
+        let tail_l = 0.40 * (r[0] + 0.75 * r[2]) + 0.30 * er1 + 0.16 * er3;
+        let tail_r = 0.40 * (r[1] + 0.75 * r[3]) + 0.30 * er2 - 0.14 * er3;
+        let common = 0.5 * (tail_l + tail_r);
+        [0.72 * tail_l + 0.28 * common, 0.72 * tail_r + 0.28 * common]
+    }
+}
+
+/// Physical molten magma bubble pops + vitreous obsidian plate thermal crackles (100% bounded slew!).
+struct MagmaThroat {
+    // 4 overlapping viscous magma bubble resonators (upward-chirping damped modes, 70-210 Hz!)
+    bub_y: [f64; 4],
+    bub_v: [f64; 4],
+    bub_w: [f64; 4],
+    bub_d: [f64; 4],
+    bub_slot: usize,
+    // 2 obsidian glass crackle resonators (1.2-3.4 kHz crystalline stone fracture ticks)
+    crk_y: [f64; 2],
+    crk_v: [f64; 2],
+    crk_w: [f64; 2],
+    crk_d: [f64; 2],
+    crk_slot: usize,
+}
+
+impl Default for MagmaThroat {
+    fn default() -> Self {
+        Self {
+            bub_y: [0.0; 4],
+            bub_v: [0.0; 4],
+            bub_w: [TAU * 110.0; 4],
+            bub_d: [18.0; 4],
+            bub_slot: 0,
+            crk_y: [0.0; 2],
+            crk_v: [0.0; 2],
+            crk_w: [TAU * 1850.0; 2],
+            crk_d: [220.0; 2],
+            crk_slot: 0,
+        }
+    }
+}
+
+impl MagmaThroat {
+    fn step(&mut self, n: usize, bub_rate: f64, crk_rate: f64) -> (f64, f64) {
+        let dt = 1.0 / OUT_RATE as f64;
+        let u1 = 0.5 + 0.5 * hash_f64((n as u32).wrapping_mul(19).wrapping_add(73));
+        let u2 = 0.5 + 0.5 * hash_f64((n as u32).wrapping_mul(29).wrapping_add(199));
+        let u3 = 0.5 + 0.5 * hash_f64((n as u32).wrapping_mul(37).wrapping_add(401));
+        if u1 < bub_rate * dt {
+            let s = self.bub_slot;
+            self.bub_slot = (self.bub_slot + 1) % 4;
+            let hz = 74.0 + 135.0 * u2 * u2;
+            self.bub_w[s] = TAU * hz;
+            self.bub_d[s] = 28.0 + 42.0 * u3;
+            self.bub_v[s] += (0.55 + 0.65 * u3) * self.bub_w[s];
+        }
+        if u2 < crk_rate * dt && u1 > 0.2 {
+            let s = self.crk_slot;
+            self.crk_slot = (self.crk_slot + 1) % 2;
+            // Heavy dull basalt stone shift/grind (260-640 Hz) — THUD & weight, ZERO brittle glass clack!
+            let hz = 260.0 + 380.0 * u3;
+            self.crk_w[s] = TAU * hz;
+            self.crk_d[s] = 95.0 + 140.0 * u1;
+            self.crk_v[s] += (0.22 + 0.28 * u1) * self.crk_w[s];
+        }
+        let mut bub = 0.0;
+        for i in 0..4 {
+            // Slight upward pitch chirp as viscous magma bubble rises and bursts (Minnaert physics!)
+            self.bub_w[i] *= 1.0 + 0.35 * dt;
+            let a = -self.bub_w[i] * self.bub_w[i] * self.bub_y[i] - self.bub_d[i] * self.bub_v[i];
+            self.bub_v[i] += a * dt;
+            self.bub_y[i] += self.bub_v[i] * dt;
+            bub += self.bub_y[i];
+        }
+        let mut crk = 0.0;
+        for i in 0..2 {
+            let a = -self.crk_w[i] * self.crk_w[i] * self.crk_y[i] - self.crk_d[i] * self.crk_v[i];
+            self.crk_v[i] += a * dt;
+            self.crk_y[i] += self.crk_v[i] * dt;
+            crk += self.crk_y[i];
+        }
+        (bub, crk)
+    }
+}
+
 fn render_3d_scene(
     scene: Scene,
     duration: f64,
@@ -2144,12 +2395,24 @@ fn render_3d_scene(
     let started = Instant::now();
     let volcano = scene == Scene::VolcanoCaldera;
     let opera = scene == Scene::OperaAria;
+    let obsidian = matches!(
+        scene,
+        Scene::ObsidianNostrilGrunt
+            | Scene::ObsidianLavaGrowl
+            | Scene::ObsidianCavernRoar
+            | Scene::ObsidianHeavyThud
+    );
     let human = matches!(scene, Scene::HumanSinging | Scene::OperaAria);
     let (grid, wall_sigma, ir_steps) = match scene {
         Scene::VolcanoCaldera => (Grid::checked([60, 56, 84], 0.12, 16_000)?, 65.0, 1920),
         Scene::HumanSinging | Scene::OperaAria => {
             (Grid::checked([64, 56, 84], 0.005, 120_000)?, 190.0, 3840)
         }
+        // Obsidian Gorilla: 1.25x physically larger colossal skull (dx=8 mm @ 76.8 kHz) + hard basalt walls (sigma=68)!
+        Scene::ObsidianNostrilGrunt
+        | Scene::ObsidianLavaGrowl
+        | Scene::ObsidianCavernRoar
+        | Scene::ObsidianHeavyThud => (Grid::checked([60, 56, 84], 0.0080, 76_800)?, 68.0, 3072),
         _ => (Grid::checked([60, 56, 84], 0.0064, 96_000)?, 320.0, 3072),
     };
 
@@ -2170,6 +2433,11 @@ fn render_3d_scene(
         Scene::GorillaBelchGrunt => &[(-0.5, 3.0), (0.14, 3.0), (0.34, 3.0)],
         Scene::GorillaHuffBark => &[(-1.0, 2.4), (0.28, 2.4), (0.96, 2.4)],
         Scene::GorillaChestGrunt => &[(-1.0, 3.6), (-0.6, 3.6), (-0.3, 3.6)],
+        Scene::GorillaHeavyBreath => &[(-1.0, 3.0), (-0.2, 3.0), (0.22, 3.0)],
+        Scene::ObsidianNostrilGrunt => &[(-1.0, 3.8), (-0.6, 3.8), (-0.2, 3.8)],
+        Scene::ObsidianLavaGrowl => &[(-0.5, 4.0), (0.12, 4.0), (0.38, 4.0)],
+        Scene::ObsidianCavernRoar => &[(-1.0, 3.4), (0.30, 3.4), (0.96, 3.4)],
+        Scene::ObsidianHeavyThud => &[(-1.0, 4.2), (-0.6, 4.2), (-0.3, 4.2)],
         Scene::GorillaScreech => &[(0.55, 0.9), (0.78, 0.9), (0.98, 0.9)],
         Scene::GorillaTitan => &[(0.40, 2.6), (0.72, 2.6), (0.98, 2.6)],
         Scene::GorillaHoot => &[(0.12, 2.6), (0.48, 2.6), (0.96, 2.6)],
@@ -2287,18 +2555,28 @@ fn render_3d_scene(
         Scene::GorillaBelchGrunt => 0.32,
         Scene::GorillaHuffBark => 0.26,
         Scene::GorillaChestGrunt => 0.62,
+        Scene::GorillaHeavyBreath => 0.40,
+        Scene::ObsidianNostrilGrunt => 0.36,
+        Scene::ObsidianLavaGrowl => 0.42,
+        Scene::ObsidianCavernRoar => 0.34,
+        Scene::ObsidianHeavyThud => 0.48,
         Scene::GorillaTitan => 0.40,
         Scene::GorillaScreech => 0.025,
         Scene::GorillaHoot => 0.16,
         _ => 0.0,
     };
-    let mut chest_hp = Butterworth::new(135.0, true);
+    let mut chest_hp = Butterworth::new(if obsidian { 45.0 } else { 135.0 }, true);
     let mut chest_lp = Butterworth::new(380.0, false);
     let hp_hz = match scene {
         Scene::GorillaGrowl => 95.0,
         Scene::GorillaNostrilGrunt
         | Scene::GorillaBelchGrunt
-        | Scene::GorillaChestGrunt => 75.0,
+        | Scene::GorillaChestGrunt
+        | Scene::GorillaHeavyBreath => 65.0,
+        Scene::ObsidianNostrilGrunt
+        | Scene::ObsidianLavaGrowl
+        | Scene::ObsidianCavernRoar
+        | Scene::ObsidianHeavyThud => 32.0,
         Scene::VolcanoCaldera => 43.0,
         _ => 18.0,
     };
@@ -2313,6 +2591,11 @@ fn render_3d_scene(
             Scene::GorillaBelchGrunt => 680.0,
             Scene::GorillaHuffBark => 1650.0,
             Scene::GorillaChestGrunt => 540.0,
+            Scene::GorillaHeavyBreath => 1150.0,
+            Scene::ObsidianNostrilGrunt => 1650.0,
+            Scene::ObsidianLavaGrowl => 1450.0,
+            Scene::ObsidianCavernRoar => 1850.0,
+            Scene::ObsidianHeavyThud => 950.0,
             Scene::HumanSinging => 4050.0,
             Scene::OperaAria => 5400.0,
             Scene::VolcanoCaldera => 2600.0,
@@ -2321,6 +2604,10 @@ fn render_3d_scene(
     ); 2];
     let mut human_air_loss = [Butterworth::new(4050.0, false); 2];
     let mut singers_ring = [PeakingBq::new(2800.0, 3.0, 2.5); 2];
+    // Warm dense basalt body ring (290 Hz & 620 Hz -> heavy stone mass, ZERO thin tinny clack!)
+    let mut stone_ring_a = [PeakingBq::new(290.0, 3.2, 3.4); 2];
+    let mut stone_ring_b = [PeakingBq::new(620.0, 4.0, 2.2); 2];
+    let mut magma = MagmaThroat::default();
     let mut sib_hp = Butterworth::new(4800.0, true);
     let mut sib_lp = Butterworth::new(7600.0, false);
     let mut tburst_hp = Butterworth::new(2800.0, true);
@@ -2329,6 +2616,11 @@ fn render_3d_scene(
     let mut bburst_lp = Butterworth::new(1650.0, false);
     let mut snort_hp = Butterworth::new(380.0, true);
     let mut snort_lp = Butterworth::new(1950.0, false);
+    let mut breath_air_hp = Butterworth::new(190.0, true);
+    let mut breath_air_lp = Butterworth::new(1050.0, false);
+    let mut steam_hp = Butterworth::new(420.0, true);
+    let mut steam_lp = Butterworth::new(1950.0, false);
+    let mut thud_lp = Butterworth::new(185.0, false);
     let mut rounded_lips = [Butterworth::new(1030.0, false); 2];
     let mut growl_wall = [Butterworth::new(119.0, true); 2];
     let mut chest_frames = Vec::with_capacity(n_out);
@@ -2401,6 +2693,59 @@ fn render_3d_scene(
                 0.0
             };
             (snort_puff, 0.0)
+        } else if scene == Scene::GorillaHeavyBreath {
+            let vf = voice_frame(scene, progress);
+            let n1 = hash_f64((n as u32).wrapping_mul(13).wrapping_add(311));
+            // Warm heavy pharyngeal + flared-nostril airflow (190-1050 Hz, zero thin high hiss!)
+            let air = 2.4 * vf.saliva_mod * breath_air_lp.step(breath_air_hp.step(n1));
+            (air, 0.0)
+        } else if obsidian {
+            let vf = voice_frame(scene, progress);
+            let n1 = hash_f64((n as u32).wrapping_mul(13).wrapping_add(311));
+            let n2 = hash_f64((n as u32).wrapping_mul(23).wrapping_add(577));
+            let active = (vf.lung / 2000.0).clamp(0.0, 1.0);
+            let (bub_rate, crk_rate, bub_gain, crk_gain) = match scene {
+                Scene::ObsidianLavaGrowl => (14.0 * active + 2.5 * smooth01((0.90 - progress) / 0.12), 8.0 * active + 1.5, 3.6, 1.0),
+                Scene::ObsidianNostrilGrunt => (5.5 * active, 5.0 * active + 10.0 * vf.saliva_mod, 1.9, 1.0),
+                Scene::ObsidianCavernRoar => {
+                    let jaw_shift = pulse(progress, 0.32, 0.35, 0.39);
+                    (6.5 * active, 4.0 * active + 35.0 * jaw_shift, 2.0, 1.3)
+                }
+                Scene::ObsidianHeavyThud => (4.5 * active, 5.0 * active, 1.5, 0.9),
+                _ => (0.0, 0.0, 0.0, 0.0),
+            };
+            let (bub, crk) = magma.step(n, bub_rate, crk_rate);
+            let steam_jet = if vf.jaw < -0.1 && vf.saliva_mod > 0.02 {
+                1.7 * vf.saliva_mod * steam_lp.step(steam_hp.step(n1))
+            } else {
+                0.0
+            };
+            // Colossal seismic basalt THUDs (42-88 Hz ground/chest-slam thump, <1.5% >1.5 kHz -> pure weight, ZERO clack!)
+            let thud = if scene == Scene::ObsidianHeavyThud {
+                let mut sum = 0.0;
+                // 3 heavy footsteps (0.35, 1.15, 1.95 s) + 2 chest slams (2.45, 2.85 s)
+                for &(t0, f_base, amp) in &[
+                    (0.35, 48.0, 18.0),
+                    (1.15, 45.0, 19.5),
+                    (1.95, 50.0, 21.0),
+                    (2.45, 64.0, 23.0),
+                    (2.85, 58.0, 24.5),
+                ] {
+                    let dt = t_s - t0;
+                    if dt > 0.0 && dt < 0.42 {
+                        let env = smooth01(dt / 0.008) * (-dt * 11.5).exp();
+                        // Pitch-dropping seismic basalt impact (downward sweep -> feels like 10 tons hitting earth!)
+                        let ph = TAU * (f_base * dt + 0.5 * f_base * 0.65 * (1.0 - (-dt * 14.0).exp()) / 14.0);
+                        let sub = ph.sin() + 0.42 * (1.62 * ph).sin() * (-dt * 18.0).exp();
+                        let dust = 0.25 * (-dt * 24.0).exp() * n2;
+                        sum += amp * env * (sub + dust);
+                    }
+                }
+                thud_lp.step(sum)
+            } else {
+                0.0
+            };
+            (bub_gain * bub + crk_gain * crk + steam_jet + thud, 0.0)
         } else {
             (0.0, 0.0)
         };
@@ -2415,6 +2760,9 @@ fn render_3d_scene(
             let landed = if opera {
                 let ringed = singers_ring[ch].step(landed);
                 landed + opera_ring * (ringed - landed) + opera_cons
+            } else if obsidian {
+                let stone = stone_ring_b[ch].step(stone_ring_a[ch].step(landed));
+                stone + opera_cons
             } else if human {
                 human_air_loss[ch].step(landed)
             } else {
@@ -2455,6 +2803,20 @@ fn render_3d_scene(
             let (direct, reflection) = space.step(conduit_mid + hi + cr, 0.22);
             for ch in 0..2 {
                 raw_stereo[n][ch] = 0.62 * raw_stereo[n][ch] + 0.55 * direct[ch] + 0.72 * reflection[ch];
+            }
+        }
+    } else if obsidian {
+        let mut cavern = ObsidianCavern::new();
+        let room = raw_stereo
+            .iter()
+            .map(|x| cavern.step(0.5 * (x[0] + x[1])))
+            .collect::<Vec<_>>();
+        let wet_rms = rms(room.iter().flat_map(|x| *x), 2 * n_out);
+        let wet_power: f64 = 0.28;
+        let wet_gain = (wet_power / (1.0 - wet_power)).sqrt() * mid_rms / wet_rms.max(1e-12);
+        for (frame, wet) in raw_stereo.iter_mut().zip(room) {
+            for ch in 0..2 {
+                frame[ch] += wet_gain * wet[ch];
             }
         }
     } else if opera {
@@ -2505,6 +2867,11 @@ fn render_3d_scene(
         Scene::GorillaBelchGrunt => 0.145,
         Scene::GorillaHuffBark => 0.042,
         Scene::GorillaChestGrunt => 0.036,
+        Scene::GorillaHeavyBreath => 0.075,
+        Scene::ObsidianNostrilGrunt => 0.036,
+        Scene::ObsidianLavaGrowl => 0.034,
+        Scene::ObsidianCavernRoar => 0.028,
+        Scene::ObsidianHeavyThud => 0.032,
         Scene::HumanSinging => 0.109,
         Scene::OperaAria => 0.056,
         Scene::VolcanoCaldera => 65.0,
@@ -2575,9 +2942,385 @@ fn render_3d_scene(
     Ok(())
 }
 
+// ---------- Mode 3: Render ANY .loft Audio Scene Directly (--mode render-loft --file <path.loft> --cpu) ----------
+
+struct LoftAudioScene {
+    name: String,
+    dx: f64,
+    rate: usize,
+    wall_sigma: f32,
+    duration: f64,
+    gain: f64,
+    skin_gain: f64,
+    hp_hz: f64,
+    rad_hz: f64,
+    anatomy_id: usize,
+    source_id: usize,
+    room_id: usize,
+    room_wet: f64,
+    pose_defs: [(f32, f32); 3],
+    // Pre-sampled 1001-point gesture curves evaluated directly from the .loft file via loft-eval!
+    frames: Vec<(VoiceFrame, f64, f64)>, // (VoiceFrame, air_puff, magma_drive)
+    thuds: Vec<(f64, f64, f64)>,         // (t0_s, f_base_hz, amp)
+    loft_parse_ms: f64,
+}
+
+fn eval_vec<'a, 'p>(
+    ev: &mut Eval<'a, 'p, f32>,
+    prog: &'p Prog<'a>,
+    name: &str,
+    args: Vec<Val<f32>>,
+) -> Result<Vec<f64>> {
+    let f = *prog
+        .fns
+        .get(name)
+        .ok_or_else(|| format!("missing required .loft function `{name}`"))?;
+    match ev.call_fn(f, args, Span::default()).map_err(|d| format!("{name}: {d:?}"))? {
+        Val::V(v, _) => Ok(v.into_iter().map(f64::from).collect()),
+        Val::S(x) => Ok(vec![f64::from(x)]),
+        other => Err(format!("`{name}` returned unexpected value {other:?}").into()),
+    }
+}
+
+fn load_loft_audio_scene(path: &Path) -> Result<LoftAudioScene> {
+    let t0 = Instant::now();
+    let src = Graph::file(path, "").map_err(|e| format!("read {}: {e}", path.display()))?;
+    let (modules, types) = loft_passes::front(&src).map_err(|d| d.render(&src))?;
+    let prog = Prog::index(&modules).map_err(|d| d.render(&src))?;
+    let mut ev = Eval::<f32>::new(&prog, &types, vec![], &[]);
+
+    let grid = eval_vec(&mut ev, &prog, "audio_grid", vec![])?;
+    let mix = eval_vec(&mut ev, &prog, "audio_mix", vec![])?;
+    let mode = eval_vec(&mut ev, &prog, "audio_mode", vec![])?;
+    if grid.len() < 4 || mix.len() < 4 || mode.len() < 4 {
+        return Err("audio_grid, audio_mix, and audio_mode must return v4".into());
+    }
+    let mut pose_defs = [(0.0_f32, 0.0_f32); 3];
+    for i in 0..3 {
+        let knot = eval_vec(&mut ev, &prog, "pose_knot", vec![Val::S(i as f32)])?;
+        if knot.len() < 2 {
+            return Err("pose_knot must return v2".into());
+        }
+        pose_defs[i] = (knot[0] as f32, knot[1] as f32);
+    }
+    let steps = 1000usize;
+    let mut frames = Vec::with_capacity(steps + 1);
+    for k in 0..=steps {
+        let p = k as f32 / steps as f32;
+        let a = eval_vec(&mut ev, &prog, "voice_a", vec![Val::S(p)])?;
+        let b = eval_vec(&mut ev, &prog, "voice_b", vec![Val::S(p)])?;
+        frames.push((
+            VoiceFrame {
+                jaw: a[0],
+                lung: a[1],
+                f0: a[2],
+                vf_engage: a[3],
+                turb_gain: b[0],
+                adduct: b[1],
+                saliva_mod: b[2],
+            },
+            b[2],
+            b[3],
+        ));
+    }
+    let mut thuds = Vec::new();
+    if prog.fns.contains_key("thud_hit") {
+        for i in 0..16 {
+            let hit = eval_vec(&mut ev, &prog, "thud_hit", vec![Val::S(i as f32)])?;
+            if hit.len() >= 4 && hit[3] > 0.5 {
+                thuds.push((hit[0], hit[1], hit[2]));
+            }
+        }
+    }
+    let name = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("loft_audio")
+        .to_string();
+    Ok(LoftAudioScene {
+        name,
+        dx: grid[0],
+        rate: grid[1].round() as usize,
+        wall_sigma: grid[2] as f32,
+        duration: grid[3],
+        gain: mix[0],
+        skin_gain: mix[1],
+        hp_hz: mix[2],
+        rad_hz: mix[3],
+        anatomy_id: mode[0].round().max(0.0) as usize,
+        source_id: mode[1].round().max(0.0) as usize,
+        room_id: mode[2].round().max(0.0) as usize,
+        room_wet: mode[3].clamp(0.0, 0.75),
+        pose_defs,
+        frames,
+        thuds,
+        loft_parse_ms: t0.elapsed().as_secs_f64() * 1000.0,
+    })
+}
+
+impl LoftAudioScene {
+    fn sample_frame(&self, progress: f64) -> (VoiceFrame, f64, f64) {
+        let last = self.frames.len() - 1;
+        let x = progress.clamp(0.0, 1.0) * last as f64;
+        let i0 = (x as usize).min(last);
+        let i1 = (i0 + 1).min(last);
+        let t = x - i0 as f64;
+        let (a, pa, ma) = &self.frames[i0];
+        let (b, pb, mb) = &self.frames[i1];
+        let lerp = |u: f64, v: f64| u + (v - u) * t;
+        (
+            VoiceFrame {
+                jaw: lerp(a.jaw, b.jaw),
+                lung: lerp(a.lung, b.lung),
+                f0: lerp(a.f0, b.f0),
+                vf_engage: lerp(a.vf_engage, b.vf_engage),
+                turb_gain: lerp(a.turb_gain, b.turb_gain),
+                adduct: lerp(a.adduct, b.adduct),
+                saliva_mod: lerp(a.saliva_mod, b.saliva_mod),
+            },
+            lerp(*pa, *pb),
+            lerp(*ma, *mb),
+        )
+    }
+}
+
+fn render_loft_scene_cpu(
+    loft_path: &Path,
+    duration_override: Option<f64>,
+    wav_path: &Path,
+    slice_path: &Path,
+    signals_path: Option<&Path>,
+) -> Result<()> {
+    let started = Instant::now();
+    let cfg = load_loft_audio_scene(loft_path)?;
+    let duration = duration_override.unwrap_or(cfg.duration);
+    let proxy_scene = match (cfg.anatomy_id, cfg.source_id) {
+        (1, _) => Scene::HumanSinging,
+        (2, _) => Scene::VolcanoCaldera,
+        (_, 1) => Scene::ObsidianCavernRoar,
+        _ => Scene::ObsidianNostrilGrunt,
+    };
+    let grid_n = if cfg.anatomy_id == 1 {
+        [64, 56, 84]
+    } else {
+        [60, 56, 84]
+    };
+    let grid = Grid::checked(grid_n, cfg.dx, cfg.rate)?;
+    let ir_steps = if cfg.anatomy_id == 1 { 3840 } else { 3072 };
+
+    let bake_pose = |i: usize| {
+        let (coordinate, aux) = cfg.pose_defs[i];
+        solve_pose_3d_fdtd(
+            proxy_scene,
+            grid,
+            coordinate,
+            aux,
+            cfg.wall_sigma,
+            ir_steps,
+            i == 0,
+        )
+        .map_err(|error| error.to_string())
+    };
+    let poses = std::thread::scope(|scope| -> Result<Vec<PoseGreens3D>> {
+        let p0 = scope.spawn(|| bake_pose(0));
+        let p1 = bake_pose(1)?;
+        let p2 = bake_pose(2)?;
+        let p0 = p0.join().map_err(|_| "FDTD pose worker panicked")??;
+        Ok(vec![p0, p1, p2])
+    })?;
+    let fdtd_wall_s = started.elapsed().as_secs_f64();
+
+    let n_out = (duration * OUT_RATE as f64).round() as usize;
+    let mut larynx = AeroLarynx::default();
+    let n_micro = (n_out * grid.rate).div_ceil(OUT_RATE);
+    let q_micro = (0..n_micro)
+        .map(|step| {
+            let (frame, _, _) = cfg.sample_frame(step as f64 / n_micro as f64);
+            let (lo, hi, w) = pose_pair(&poses, frame.jaw);
+            larynx.step(
+                proxy_scene,
+                step,
+                grid.h(),
+                &frame,
+                &poses[lo].z_port,
+                &poses[hi].z_port,
+                w,
+            )
+        })
+        .collect::<Vec<_>>();
+    let q_48 = RateConverter {
+        from: grid.rate,
+        to: OUT_RATE,
+    }
+    .apply(&q_micro);
+
+    let channels = if cfg.anatomy_id == 0 { 3 } else { 2 };
+    let convolved = convolve_poses(&q_48, &poses, channels);
+    let obsidian_mode = cfg.room_id == 1;
+    let mut chest_hp = Butterworth::new(if obsidian_mode { 45.0 } else { 110.0 }, true);
+    let mut chest_lp = Butterworth::new(380.0, false);
+    let mut ac = [Butterworth::new(cfg.hp_hz, true); 2];
+    let mut radiation = [Butterworth::new(cfg.rad_hz, false); 2];
+    let mut stone_a = [PeakingBq::new(290.0, 3.2, 3.4); 2];
+    let mut stone_b = [PeakingBq::new(620.0, 4.0, 2.2); 2];
+    let mut magma = MagmaThroat::default();
+    let mut air_hp = Butterworth::new(if obsidian_mode { 360.0 } else { 210.0 }, true);
+    let mut air_lp = Butterworth::new(if obsidian_mode { 1850.0 } else { 1150.0 }, false);
+    let mut thud_lp = Butterworth::new(185.0, false);
+    let mut raw_stereo = Vec::with_capacity(n_out);
+    let mut oral_frames = Vec::with_capacity(n_out);
+    let mut chest_frames = Vec::with_capacity(n_out);
+
+    for n in 0..n_out {
+        let progress = n as f64 / n_out as f64;
+        let t_s = n as f64 / OUT_RATE as f64;
+        let (vf, air_puff, magma_drive) = cfg.sample_frame(progress);
+        let (lo, hi, w) = pose_pair(&poses, vf.jaw);
+        let sample = |ch: usize| {
+            let a = &convolved[channels * lo + ch];
+            if lo == hi {
+                return a[n];
+            }
+            let b = &convolved[channels * hi + ch];
+            let delta = poses[hi].arrival[ch] as f64 - poses[lo].arrival[ch] as f64;
+            let low = fractional_sample(a, n, -delta * w);
+            let high = fractional_sample(b, n, delta * (1.0 - w));
+            low + (high - low) * w
+        };
+        let chest = if channels == 3 {
+            cfg.skin_gain * chest_lp.step(chest_hp.step(sample(2)))
+        } else {
+            0.0
+        };
+        let oral = [sample(0), sample(1)];
+        oral_frames.push(0.5 * (oral[0] + oral[1]));
+        chest_frames.push(chest);
+
+        let n1 = hash_f64((n as u32).wrapping_mul(13).wrapping_add(311));
+        let n2 = hash_f64((n as u32).wrapping_mul(23).wrapping_add(577));
+        let puff = if air_puff > 0.01 {
+            air_puff * air_lp.step(air_hp.step(n1))
+        } else {
+            0.0
+        };
+        let active = (vf.lung / 2000.0).clamp(0.0, 1.0);
+        let (bub, crk) = if magma_drive > 0.01 {
+            magma.step(
+                n,
+                magma_drive * (13.0 * active + 2.0),
+                magma_drive * (7.0 * active + 1.0),
+            )
+        } else {
+            (0.0, 0.0)
+        };
+        let mut thud_raw = 0.0;
+        for &(t0, f_base, amp) in &cfg.thuds {
+            let dt = t_s - t0;
+            if dt > 0.0 && dt < 0.42 {
+                let env = smooth01(dt / 0.008) * (-dt * 11.5).exp();
+                let ph = TAU
+                    * (f_base * dt + 0.5 * f_base * 0.65 * (1.0 - (-dt * 14.0).exp()) / 14.0);
+                let sub = ph.sin() + 0.42 * (1.62 * ph).sin() * (-dt * 18.0).exp();
+                let dust = 0.22 * (-dt * 24.0).exp() * n2;
+                thud_raw += amp * env * (sub + dust);
+            }
+        }
+        let extra = puff + magma_drive * (3.2 * bub + 1.0 * crk) + thud_lp.step(thud_raw);
+        let frame = std::array::from_fn(|ch| {
+            let landed = radiation[ch].step(oral[ch]);
+            let shaped = if obsidian_mode {
+                stone_b[ch].step(stone_a[ch].step(landed))
+            } else {
+                landed
+            };
+            ac[ch].step(shaped + extra + chest)
+        });
+        raw_stereo.push(frame);
+    }
+
+    let mid_rms = rms(raw_stereo.iter().map(|x| (x[0] + x[1]) * 0.5), n_out);
+    let room = match cfg.room_id {
+        1 => {
+            let mut cavern = ObsidianCavern::new();
+            raw_stereo
+                .iter()
+                .map(|x| cavern.step(0.5 * (x[0] + x[1])))
+                .collect::<Vec<_>>()
+        }
+        2 => {
+            let mut hall = OperaHall::new();
+            raw_stereo
+                .iter()
+                .map(|x| hall.step(0.5 * (x[0] + x[1])))
+                .collect::<Vec<_>>()
+        }
+        _ => {
+            let mut space = loft_audio::room(Voice::PrimateCall, OUT_RATE as f64);
+            raw_stereo
+                .iter()
+                .map(|x| space.step(0.5 * (x[0] + x[1]), 0.0).1)
+                .collect::<Vec<_>>()
+        }
+    };
+    let wet_rms = rms(room.iter().flat_map(|x| *x), 2 * n_out);
+    let wet_gain =
+        (cfg.room_wet / (1.0 - cfg.room_wet).max(0.05)).sqrt() * mid_rms / wet_rms.max(1e-12);
+    for (frame, wet) in raw_stereo.iter_mut().zip(room) {
+        for ch in 0..2 {
+            frame[ch] += wet_gain * wet[ch];
+        }
+    }
+    let raw_peak = raw_stereo
+        .iter()
+        .flatten()
+        .map(|x| x.abs())
+        .fold(0.0_f64, f64::max);
+    let raw_rms = rms(raw_stereo.iter().map(|x| (x[0] + x[1]) * 0.5), n_out);
+    for frame in &mut raw_stereo {
+        *frame = linked_knee(frame.map(|s| cfg.gain * s), 0.48, 0.35);
+    }
+    write_wav_stereo(wav_path, OUT_RATE as u32, &raw_stereo)?;
+    write_slice_png(slice_path, grid, &poses[0].slice_p, &poses[0].slice_mat)?;
+
+    let summary = json!({
+        "scene": cfg.name,
+        "loft_file": loft_path,
+        "backend": "loft_native_cpu_3d_fdtd",
+        "loft_parse_ms": cfg.loft_parse_ms,
+        "grid": grid.n, "dx_m": grid.dx, "fdtd_rate_hz": grid.rate, "cfl": grid.cfl(),
+        "wall_sigma": cfg.wall_sigma, "pose_controls": cfg.pose_defs,
+        "port_cells": poses.iter().map(|p| p.port_cells).collect::<Vec<_>>(),
+        "receiver_arrival_samples_48k": poses.iter().map(|p| p.arrival).collect::<Vec<_>>(),
+        "raw_peak_pa": raw_peak, "raw_rms_pa": raw_rms, "scene_gain": cfg.gain,
+        "oral_rms_pa": rms(oral_frames.iter().copied(), n_out),
+        "skin_rms_pa": rms(chest_frames.iter().copied(), n_out),
+        "thud_hits": cfg.thuds.len(),
+        "fdtd_wall_s": fdtd_wall_s,
+        "total_wall_s": started.elapsed().as_secs_f64(),
+        "wav": wav_path, "slice": slice_path,
+    });
+    if let Some(sp) = signals_path {
+        let mut rows = Vec::new();
+        for audio in raw_stereo.chunks(OUT_RATE / 24) {
+            let fr = rms(audio.iter().map(|s| (s[0] + s[1]) * 0.5), audio.len());
+            let roar = (fr * 3.5).clamp(0.0, 1.0);
+            rows.push([roar * 0.85, roar, 0.0, 0.0]);
+        }
+        let mut sidecar = summary.clone();
+        sidecar["rates"] = json!({ "24": { "table": "AudioSignals", "rows": rows } });
+        if let Some(parent) = sp.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(sp, serde_json::to_string_pretty(&sidecar)?)?;
+    }
+    println!("{}", serde_json::to_string_pretty(&summary)?);
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let mut mode = "verify-loft".to_string();
     let mut scene = Scene::GorillaHoot;
+    let mut loft_file: Option<PathBuf> = None;
     let mut duration: Option<f64> = None;
     let mut out_wav = PathBuf::from("/Users/nicholasbardy/git/loft/out/audio_3d_loft/out.wav");
     let mut out_slice = PathBuf::from("/Users/nicholasbardy/git/loft/out/audio_3d_loft/slice.png");
@@ -2588,6 +3331,8 @@ fn main() -> Result<()> {
         match a.as_str() {
             "--mode" => mode = val()?,
             "--scene" => scene = Scene::parse(&val()?)?,
+            "--file" => loft_file = Some(PathBuf::from(val()?)),
+            "--cpu" => {}
             "--duration" => duration = Some(val()?.parse()?),
             "--out-wav" => out_wav = PathBuf::from(val()?),
             "--out-slice" => out_slice = PathBuf::from(val()?),
@@ -2604,6 +3349,10 @@ fn main() -> Result<()> {
             &out_slice,
             out_signals.as_deref(),
         ),
+        "render-loft" => {
+            let path = loft_file.ok_or("--mode render-loft requires --file <scene.loft>")?;
+            render_loft_scene_cpu(&path, duration, &out_wav, &out_slice, out_signals.as_deref())
+        }
         other => Err(format!("unknown mode {other}").into()),
     }
 }

@@ -1,0 +1,35 @@
+# 3D FDTD Heavy Silverback Breathing: slow flared-nostril inhales + warm parted-jaw exhales.
+use stdlib::audio::core::gestures::{smooth01, pulse}
+
+pub fn audio_grid() -> v4 { [0.0064, 96000.0, 320.0, 4.2] }
+pub fn audio_mix() -> v4 { [0.048, 0.18, 65.0, 980.0] }
+pub fn audio_mode() -> v4 { [0.0, 0.0, 0.0, 0.20] }
+
+pub fn pose_knot(i: f) -> v2 {
+  if i < 0.5 { return [-1.0, 3.0] }
+  if i < 1.5 { return [-0.2, 3.0] }
+  [0.22, 3.0]
+}
+
+pub fn voice_a(p: f) -> v4 {
+  let in1 = pulse(p, 0.04, 0.14, 0.24)
+  let ex1 = pulse(p, 0.27, 0.36, 0.48)
+  let in2 = pulse(p, 0.52, 0.62, 0.72)
+  let ex2 = pulse(p, 0.75, 0.84, 0.96)
+  let inh = min(1.0, in1 + in2)
+  let exh = min(1.0, ex1 + ex2)
+  let jaw = clamp(-0.95 + 1.15 * exh, -1.0, 0.22)
+  # Soft low vocal-tract breath pressure (no screaming roar — pure heavy primal breathing!)
+  [jaw, 165.0 * exh + 60.0 * inh, 114.0 - 12.0 * exh, 0.12 * exh]
+}
+
+pub fn voice_b(p: f) -> v4 {
+  let in1 = pulse(p, 0.04, 0.14, 0.24)
+  let ex1 = pulse(p, 0.27, 0.36, 0.48)
+  let in2 = pulse(p, 0.52, 0.62, 0.72)
+  let ex2 = pulse(p, 0.75, 0.84, 0.96)
+  let inh = min(1.0, in1 + in2)
+  let exh = min(1.0, ex1 + ex2)
+  let breath = min(1.0, 0.75 * inh + 1.0 * exh)
+  [0.85 * breath, 0.15, 0.42 * (0.72 * inh + 1.12 * exh), 0.0]
+}

@@ -1,0 +1,33 @@
+# 3D FDTD Colossal Obsidian Gorilla: Flared-Nostril Steam Huffs -> Stone-Echoing Cavern Roar.
+use stdlib::audio::core::gestures::{smooth01, pulse}
+
+pub fn audio_grid() -> v4 { [0.0080, 76800.0, 115.0, 3.8] }
+pub fn audio_mix() -> v4 { [0.0110, 0.32, 48.0, 1250.0] }
+# source_id = 1 (2-mass + chaotic false folds!), room_id = 1 (obsidian_cavern)
+pub fn audio_mode() -> v4 { [0.0, 1.0, 1.0, 0.25] }
+
+pub fn pose_knot(i: f) -> v2 {
+  if i < 0.5 { return [-1.0, 3.4] }
+  if i < 1.5 { return [0.30, 3.4] }
+  [0.96, 3.4]
+}
+
+pub fn voice_a(p: f) -> v4 {
+  let h1 = pulse(p, 0.04, 0.09, 0.16)
+  let h2 = pulse(p, 0.18, 0.23, 0.30)
+  let roar = pulse(p, 0.36, 0.48, 0.78)
+  let huff = min(1.0, h1 + h2)
+  let jaw_snap = smooth01((p - 0.33) / 0.075)
+  let jaw = clamp(-1.0 + 1.96 * jaw_snap, -1.0, 0.96)
+  let f0 = 118.0 + 36.0 * jaw_snap - 34.0 * smooth01((p - 0.56) / 0.22)
+  [jaw, 950.0 * huff + 3450.0 * roar, f0, 0.30 * huff + 0.92 * roar]
+}
+
+pub fn voice_b(p: f) -> v4 {
+  let h1 = pulse(p, 0.04, 0.09, 0.16)
+  let h2 = pulse(p, 0.18, 0.23, 0.30)
+  let roar = pulse(p, 0.36, 0.48, 0.78)
+  let huff = min(1.0, h1 + h2)
+  let jaw_snap = smooth01((p - 0.33) / 0.075)
+  [1.35 * huff + 0.82 * roar, 0.44 + 0.38 * jaw_snap, 0.45 * huff, 0.45]
+}
