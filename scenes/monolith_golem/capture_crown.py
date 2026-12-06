@@ -51,6 +51,8 @@ def capture(archive, group, size, spp):
             pose_shot("beauty")
             pose_shot("hdr",audit_hdr=1)
             pose_shot("sources",audit_lava=4,samples_per_pixel=4)
+            if i>=2:
+                pose_shot("emission",audit_lava=3,samples_per_pixel=4)
             if i==0:
                 pose_shot("facies",volume_channel=6,samples_per_pixel=4)
                 shot("profile",angle=-.18)

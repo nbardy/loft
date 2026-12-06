@@ -34,6 +34,10 @@ def compose(root):
                    orbital_source_px=int(support[:,:,0].sum()), eye_source_px=int(support[:,:,1].sum()),
                    body_source_px=int(support[:,:,2].sum()), hdr_pixels=bad.shape[0]*bad.shape[1],
                    nonfinite_hdr_pixels=int(bad.any(2).sum()), capture=records)
+        if i>=2:
+            # AOV 3 stores linear emitter radiance / 128 before film and bloom.
+            energy=128*lin(d/"emission.png").sum(axis=(0,1))
+            row["emission_green_over_red"]=float(energy[1]/energy[0])
         if i in (3,4):
             depth = np.asarray(load(d/"depth.png"))
             recess = depth[:,:,1]>0
@@ -63,6 +67,7 @@ def compose(root):
                  active=all(f["orbital_source_px"] and f["eye_source_px"] for f in frames[2:]),
                  zero_body=all(f["body_source_px"]==0 for f in frames) and frames[3]["whole_figure_sources_px"]["body"]==0,
                  alignment=all(f["emitter_outside_recession_px"]==0 and f["recession_source_xor_taps"]==0 for f in frames[3:]),
+                 peak_redder=frames[3]["emission_green_over_red"] < frames[4]["emission_green_over_red"] < frames[2]["emission_green_over_red"],
                  finite=metrics["nonfinite_hdr_pixels"]==0)
     metrics["gates"]=gates
     (dest/"metrics.json").write_text(json.dumps(metrics,indent=2)+"\n")
