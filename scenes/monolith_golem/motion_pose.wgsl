@@ -1,6 +1,15 @@
-// Grounded v3: Real Reference-Matched Gorilla Diagonal-Sequence Knuckle-Stride +
-// Zero-Leak Dual-Signal Lava Acting + Soft-IK + Disney Springs for the 66-rock Obsidian Monolith Golem.
-// Every motion primitive is compiled from stdlib/motion/{solve,dcm,springs,act,lie}.loft (0 LOC in crates/).
+// Obsidian Gorilla Volcano v4 — Study 04: emerge_04_shaman_obsidian_wizard
+// 5-Beat Volcano Emergence Kinematics (8.5 s, 120 Hz internal -> 24 fps delivery):
+//   Beat 1 (0.00-1.30s): Submerged beneath bubbling molten volcanic caldera
+//   Beat 2 (1.30-2.50s): Right arm bursts vertically through magma crust -> slams & grabs crater rim ->
+//                        left arm grips rim -> deliberate climb & fierce gaze lock at rim
+//   Beat 3 (2.50-4.00s): Coiled rim dip -> parabolic vault launch (>1.5m above rim) ->
+//                        authoritative stomp + double-fist ground slam onto foreground basalt
+//   Beat 4 (4.00-5.80s): Upright defiant roar (strict Beat 4-5 eye & orbital fissure ignition!) +
+//                        3 heavy obsidian chest beats with sternum recoil
+//   Beat 5 (5.80-8.50s): Grand theatrical shaman outward-to-overhead arm sweep (apex 7.05s) ->
+//                        synchronized caldera detonation (peak 7.12s, <=0.15s sync!)
+// 0 LOC in crates/: pure stdlib/motion/{solve,springs,act,lie}.loft + scenes/monolith_golem.
 
 struct PosedBlock {
   center_radius: vec4f,
@@ -17,7 +26,8 @@ struct PosedMeta {
   com_yaw: vec4f,
   groups: array<vec4f, 8>,
   audit0: vec4f,
-  lava_sig: vec4f, // x: rumble_signal (strict 0 in walk & challenge!), y: roar_peak_signal, z: impact_flash, w: sim_time
+  lava_sig: vec4f,    // x: rumble_signal (strict 0 in Beats 1-3!), y: roar_peak_signal, z: chest_flash, w: sim_time
+  volcano_sig: vec4f, // x: eruption_intensity (peak 7.12s), y: eruption_age, z: wizard_apex_env, w: slam_shock
 }
 
 @group(1) @binding(0) var<storage, read_write> GolemBlocks: array<PosedBlock>;
@@ -50,12 +60,19 @@ const BIND_ANK_R:  vec3f = vec3f( 0.77, 0.225, -0.63);
 const L1_LEG:      f32   = 0.6139218;
 const L2_LEG:      f32   = 0.7345237;
 
-// Exact 11-plane SDF flush grounding (~1 mm above y = 0, zero penetration, zero hover)
-const WRIST_Y_PLANT: f32 = 0.444;
-const ANKLE_Y_PLANT: f32 = 0.222;
+// World crater & foreground contact geometry constants
+const CRATER_RIM_Y:     f32   = 1.32;
+const WRIST_RIM_OFFSET: f32   = 0.36;
+const WRIST_Y_RIM:      f32   = 1.68; // CRATER_RIM_Y + WRIST_RIM_OFFSET
+const WRIST_Y_PLANT:    f32   = 0.444;
+const ANKLE_Y_PLANT:    f32   = 0.222;
 
-const WALK_YAW: f32 = 0.56;
-const STRIDE_DIST: f32 = 3.92; // 3.92 m continuous real gorilla stride in 2.40 s (~1.63 m/s, 2.5 diagonal cycles)
+const RIM_GRAB_L: vec3f = vec3f(-1.18, WRIST_Y_RIM, -2.18);
+const RIM_GRAB_R: vec3f = vec3f( 1.18, WRIST_Y_RIM, -2.18);
+const FL_LAND:    vec3f = vec3f(-0.84, ANKLE_Y_PLANT, 0.02);
+const FR_LAND:    vec3f = vec3f( 0.84, ANKLE_Y_PLANT, 0.02);
+const WR_L_LAND:  vec3f = vec3f(-1.30, WRIST_Y_PLANT, 1.08);
+const WR_R_LAND:  vec3f = vec3f( 1.30, WRIST_Y_PLANT, 1.08);
 
 fn smstep(e0: f32, e1: f32, x: f32) -> f32 {
   let t = clamp((x - e0) / max(1e-6, e1 - e0), 0.0, 1.0);
@@ -72,76 +89,6 @@ fn rot_yxz(yaw: f32, pitch: f32, roll: f32) -> vec4f {
   let qx = {{Q_AXIS}}(vec3f(1.0, 0.0, 0.0), pitch);
   let qz = {{Q_AXIS}}(vec3f(0.0, 0.0, 1.0), roll);
   return {{Q_MUL}}({{Q_MUL}}(qy, qx), qz);
-}
-
-fn walk_dir() -> vec2f { return vec2f(sin(WALK_YAW), cos(WALK_YAW)); }
-fn walk_right() -> vec2f { return vec2f(cos(WALK_YAW), -sin(WALK_YAW)); }
-fn start_xz() -> vec2f { return -walk_dir() * STRIDE_DIST; }
-
-// Continuous forward glide (constant 1.78 m/s cruise -> smooth quadratic brake into 2.40 s)
-fn com_s_at(t: f32) -> f32 {
-  let u = clamp(t / 2.40, 0.0, 1.0);
-  if u <= 0.84 {
-    return u / 0.92;
-  }
-  let r = (u - 0.84) / 0.16;
-  return (0.84 + 0.16 * (r - 0.5 * r * r)) / 0.92;
-}
-
-fn local_to_world_xz(root_xz: vec2f, yaw: f32, lx: f32, lz: f32) -> vec2f {
-  let c = cos(yaw);
-  let s = sin(yaw);
-  return vec2f(root_xz.x + c * lx + s * lz, root_xz.y - s * lx + c * lz);
-}
-
-fn stride_pt(t_ref: f32, home: vec2f) -> vec2f {
-  let sf = com_s_at(t_ref);
-  let r = start_xz() + walk_dir() * (STRIDE_DIST * sf);
-  return local_to_world_xz(r, WALK_YAW, home.x, home.y);
-}
-
-struct StepSample { pos: vec3f, swing_env: f32, swing_u: f32 }
-
-fn eval_step3(t: f32, t0: f32, d0: f32, t1: f32, d1: f32, t2: f32, d2: f32,
-              p0: vec2f, p1: vec2f, p2: vec2f, p3: vec2f,
-              lift_h: f32, lat_vec: vec3f) -> StepSample {
-  if t < t0 { return StepSample(vec3f(p0.x, 0.0, p0.y), 0.0, 0.0); }
-  if t < t0 + d0 {
-    let u = (t - t0) / d0;
-    let pos = {{SWING_ARC}}(vec3f(p0.x, 0.0, p0.y), vec3f(p1.x, 0.0, p1.y), vec3f(0.0, lift_h, 0.0), lat_vec, u);
-    return StepSample(pos, sin(PI * u), u);
-  }
-  if t < t1 { return StepSample(vec3f(p1.x, 0.0, p1.y), 0.0, 0.0); }
-  if t < t1 + d1 {
-    let u = (t - t1) / d1;
-    let pos = {{SWING_ARC}}(vec3f(p1.x, 0.0, p1.y), vec3f(p2.x, 0.0, p2.y), vec3f(0.0, lift_h, 0.0), lat_vec, u);
-    return StepSample(pos, sin(PI * u), u);
-  }
-  if t < t2 { return StepSample(vec3f(p2.x, 0.0, p2.y), 0.0, 0.0); }
-  if t < t2 + d2 {
-    let u = (t - t2) / d2;
-    let pos = {{SWING_ARC}}(vec3f(p2.x, 0.0, p2.y), vec3f(p3.x, 0.0, p3.y), vec3f(0.0, lift_h, 0.0), lat_vec, u);
-    return StepSample(pos, sin(PI * u), u);
-  }
-  return StepSample(vec3f(p3.x, 0.0, p3.y), 0.0, 0.0);
-}
-
-fn eval_step2(t: f32, t0: f32, d0: f32, t1: f32, d1: f32,
-              p0: vec2f, p1: vec2f, p2: vec2f,
-              lift_h: f32, lat_vec: vec3f) -> StepSample {
-  if t < t0 { return StepSample(vec3f(p0.x, 0.0, p0.y), 0.0, 0.0); }
-  if t < t0 + d0 {
-    let u = (t - t0) / d0;
-    let pos = {{SWING_ARC}}(vec3f(p0.x, 0.0, p0.y), vec3f(p1.x, 0.0, p1.y), vec3f(0.0, lift_h, 0.0), lat_vec, u);
-    return StepSample(pos, sin(PI * u), u);
-  }
-  if t < t1 { return StepSample(vec3f(p1.x, 0.0, p1.y), 0.0, 0.0); }
-  if t < t1 + d1 {
-    let u = (t - t1) / d1;
-    let pos = {{SWING_ARC}}(vec3f(p1.x, 0.0, p1.y), vec3f(p2.x, 0.0, p2.y), vec3f(0.0, lift_h, 0.0), lat_vec, u);
-    return StepSample(pos, sin(PI * u), u);
-  }
-  return StepSample(vec3f(p2.x, 0.0, p2.y), 0.0, 0.0);
 }
 
 struct BoneFrame {
@@ -206,66 +153,30 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
   let dt = 1.0 / 120.0;
   let total_ticks = u32(round(target_t * 120.0));
 
-  let wdir = walk_dir();
-  let wrgt = walk_right();
-  let s_xz = start_xz();
-
-  // Real Gorilla Diagonal-Sequence Gait:
-  // RH (-X hind, rig fl) -> RF (-X front, rig hl) -> LH (+X hind, rig fr) -> LF (+X front, rig hr)
-  // Cycle T = 0.96 s, swing = 0.34 s (duty = 0.646 -> ALWAYS 2 or 3 limbs planted, 0.000 mm drift!)
-  let hl_home = vec2f(-1.26,  0.04); // character Right Front (RF, -X)
-  let hr_home = vec2f( 1.26,  0.04); // character Left Front  (LF, +X)
-  let fl_home = vec2f(-0.78, -0.54); // character Right Hind  (RH, -X)
-  let fr_home = vec2f( 0.78, -0.54); // character Left Hind   (LH, +X)
-
-  // Mid-stance centered footfalls across 3.92 m (0.0 -> 2.40 s)
-  let fl_p0 = stride_pt(0.00, vec2f(-0.78, -0.82));
-  let fl_p1 = stride_pt(0.65, fl_home);
-  let fl_p2 = stride_pt(1.61, fl_home);
-  let fl_p3 = stride_pt(2.38, vec2f(-0.78, -0.46));
-
-  let hl_p0 = stride_pt(0.06, vec2f(-1.26,  0.02));
-  let hl_p1 = stride_pt(0.86, hl_home);
-  let hl_p2 = stride_pt(1.80, hl_home);
-  let hl_p3 = stride_pt(2.40, vec2f(-1.30,  0.24));
-
-  let fr_p0 = stride_pt(0.22, fr_home);
-  let fr_p1 = stride_pt(1.13, fr_home);
-  let fr_p2 = stride_pt(2.14, vec2f( 0.78, -0.46));
-
-  let hr_p0 = stride_pt(0.36, hr_home);
-  let hr_p1 = stride_pt(1.37, hr_home);
-  let hr_p2 = stride_pt(2.24, vec2f( 1.30,  0.22));
-
-  let fl_final = vec2f(-0.86, -0.42);
-  let fr_final = vec2f( 0.86, -0.42);
-
   // Stateful 120 Hz simulation variables
-  var com = s_xz;
-  var vel = wdir * 1.78;
+  var bob_y = 0.0;      var bob_vy = 0.0;
+  var pitch = 0.06;     var pitch_v = 0.0;
+  var roll = 0.0;       var roll_v = 0.0;
+  var yaw = 0.0;        var yaw_v = 0.0;
+  var twist = 0.0;      var twist_v = 0.0;
+  var recoil_z = 0.0;   var recoil_vz = 0.0;
+  var shrug_l = 0.0;    var shrug_lv = 0.0;
+  var shrug_r = 0.0;    var shrug_rv = 0.0;
+  var withers = 0.0;    var withers_v = 0.0;
+  var head_yaw = 0.0;   var head_yaw_v = 0.0;
+  var head_pitch = 0.0; var head_pitch_v = 0.0;
+  var head_roll = 0.0;  var head_roll_v = 0.0;
+  var jaw = 0.0;        var jaw_v = 0.0;
+  var brow_f = 0.35;    var brow_fv = 0.0;
+  var brow_a = 0.0;     var brow_av = 0.0;
 
-  var bob_y = -0.065;  var bob_vy = 0.0;
-  var pitch = -0.02;   var pitch_v = 0.0;
-  var roll = 0.0;      var roll_v = 0.0;
-  var yaw = WALK_YAW;  var yaw_v = 0.0;
-  var twist = 0.0;     var twist_v = 0.0;
-  var recoil_z = 0.0;  var recoil_vz = 0.0;
-  var shrug_l = 0.0;   var shrug_lv = 0.0;
-  var shrug_r = 0.0;   var shrug_rv = 0.0;
-  var withers = 0.0;   var withers_v = 0.0;
-  var head_yaw = 0.0;  var head_yaw_v = 0.0;
-  var head_pitch = 0.02; var head_pitch_v = 0.0;
-  var head_roll = 0.0; var head_roll_v = 0.0;
-  var jaw = 0.0;       var jaw_v = 0.0;
-  var brow_f = 0.16;   var brow_fv = 0.0;
-  var brow_a = 0.0;    var brow_av = 0.0;
-
-  var wr_l_s = vec3f(hl_p0.x, WRIST_Y_PLANT, hl_p0.y);
+  var wr_l_s  = vec3f(-1.18, -1.55, -3.15);
   var wr_l_sv = vec3f(0.0);
-  var wr_r_s = vec3f(hr_p0.x, WRIST_Y_PLANT, hr_p0.y);
+  var wr_r_s  = vec3f( 1.18, -1.55, -3.15);
   var wr_r_sv = vec3f(0.0);
 
   // Final-tick outputs
+  var out_com = vec3f(0.0, -2.35, -3.70);
   var out_pelvis_pos = BIND_PELVIS;
   var out_pelvis_q = vec4f(0.0, 0.0, 0.0, 1.0);
   var out_chest_pos = BIND_SPINE;
@@ -283,386 +194,409 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
   var out_ank_l = BIND_ANK_L;
   var out_ank_r = BIND_ANK_R;
   var out_hand_open = 0.0;
-  var out_hl_sw = 0.0;
-  var out_hr_sw = 0.0;
-  var out_hl_u = 0.0;
-  var out_hr_u = 0.0;
-  var out_fl_sw = 0.0;
-  var out_fr_sw = 0.0;
   var out_rumble = 0.0;
   var out_roar_pk = 0.0;
   var out_flash = 0.0;
+  var out_eruption = 0.0;
+  var out_erupt_age = 0.0;
+  var out_wiz_env = 0.0;
+  var out_slam_shock = 0.0;
 
   for (var tick: u32 = 0u; tick <= total_ticks; tick = tick + 1u) {
     let t = f32(tick) * dt;
     let step_dt = select(dt, 0.0, tick == 0u);
 
-    // 1. Diagonal-Sequence Gorilla Knuckle-Stride (0.0-2.4s) -> Pivot Turn -> Combat Stance
-    var fl_st = eval_step3(t, 0.00, 0.34, 0.96, 0.34, 1.92, 0.34, fl_p0, fl_p1, fl_p2, fl_p3, 0.14, vec3f(-wrgt.x, 0.0, -wrgt.y) * 0.04);
-    let hl_st = eval_step3(t, 0.24, 0.34, 1.20, 0.34, 2.16, 0.24, hl_p0, hl_p1, hl_p2, hl_p3, 0.21, vec3f(-wrgt.x, 0.0, -wrgt.y) * 0.08);
-    var fr_st = eval_step2(t, 0.48, 0.34, 1.44, 0.34,             fr_p0, fr_p1, fr_p2,        0.14, vec3f( wrgt.x, 0.0,  wrgt.y) * 0.04);
-    let hr_st = eval_step2(t, 0.72, 0.34, 1.68, 0.34,             hr_p0, hr_p1, hr_p2,        0.21, vec3f( wrgt.x, 0.0,  wrgt.y) * 0.08);
+    // ---- 1. Beat Envelopes (8.5 s Shaman Obsidian Wizard Arc) ----
+    let rise_2a    = sm5(1.22, 1.76, t);
+    let climb_2b   = sm5(1.82, 2.46, t);
+    let dip_launch = sm5(2.46, 2.66, t) * (1.0 - sm5(2.66, 2.80, t));
+    let u_air      = clamp((t - 2.70) / 0.85, 0.0, 1.0);
+    let in_air     = select(0.0, sin(PI * u_air), t > 2.70 && t < 3.55);
+    let slam_done  = sm5(3.52, 3.60, t);
+    let rise_4     = sm5(3.92, 4.35, t);
+    let roar_hold  = sm5(4.04, 4.32, t) * (1.0 - sm5(5.68, 5.95, t));
+    let chest_win  = sm5(4.48, 4.66, t) * (1.0 - sm5(5.60, 5.82, t));
+    let wiz_dip    = sm5(5.78, 6.06, t) * (1.0 - sm5(6.06, 6.32, t));
+    let wiz_sweep  = sm5(6.08, 6.56, t);
+    let wiz_raise  = sm5(6.52, 7.05, t);
+    let wiz_surge  = exp(-pow((t - 7.05) / 0.16, 2.0)) * sm5(6.65, 7.00, t);
+    let wiz_breath = sin((t - 7.05) * 5.2) * smstep(7.05, 7.35, t);
+    let roar_vib   = sin(t * 41.0) * sm5(4.08, 4.28, t) * (1.0 - sm5(5.65, 5.85, t));
 
-    // Pivot-turn foot placement to face camera squarely at Dais
-    if t >= 2.64 {
-      let u_fr = clamp((t - 2.64) / 0.44, 0.0, 1.0);
-      fr_st.pos = {{SWING_ARC}}(vec3f(fr_p2.x, 0.0, fr_p2.y), vec3f(fr_final.x, 0.0, fr_final.y), vec3f(0.0, 0.11, 0.0), vec3f(0.10, 0.0, 0.05), u_fr);
-      fr_st.swing_env = select(0.0, sin(PI * u_fr), u_fr < 1.0);
-    }
-    if t >= 3.00 {
-      let u_fl = clamp((t - 3.00) / 0.44, 0.0, 1.0);
-      fl_st.pos = {{SWING_ARC}}(vec3f(fl_p3.x, 0.0, fl_p3.y), vec3f(fl_final.x, 0.0, fl_final.y), vec3f(0.0, 0.11, 0.0), vec3f(-0.10, 0.0, 0.05), u_fl);
-      fl_st.swing_env = select(0.0, sin(PI * u_fl), u_fl < 1.0);
-    }
+    // ---- 2. Center-of-Mass World Trajectory (Submerged -> Rim Haul -> Ballistic Launch -> Foreground Arena) ----
+    var com_y_base = mix(-2.35, -0.42, rise_2a);
+    com_y_base = mix(com_y_base, 0.36, climb_2b);
+    com_y_base -= 0.24 * dip_launch;
+    var com_z = mix(-3.70, -3.22, sm5(1.25, 1.80, t));
+    com_z = mix(com_z, -2.76, sm5(1.85, 2.50, t));
 
-    let hl_sw = hl_st.swing_env;
-    let hr_sw = hr_st.swing_env;
-    let fl_sw = fl_st.swing_env;
-    let fr_sw = fr_st.swing_env;
-
-    // 2. Continuous Forward Glide & Spore-DCM Centroidal Guidance
-    let w_run = 1.0 - smstep(2.38, 3.20, t);
-    let w_fl_h = (1.0 - 0.85 * hl_sw) * (1.0 - smstep(2.86, 3.12, t));
-    let w_fr_h = (1.0 - 0.85 * hr_sw) * (1.0 - smstep(2.55, 2.78, t));
-    let w_rl   = (1.0 - 0.85 * fl_sw) * (1.0 + 1.6 * (1.0 - w_run));
-    let w_rr   = (1.0 - 0.85 * fr_sw) * (1.0 + 1.6 * (1.0 - w_run));
-
-    let sf = com_s_at(t);
-    let ref_xz = s_xz + wdir * (STRIDE_DIST * sf);
-    let cop_raw = {{DCM_COP}}(hl_st.pos.xz, hr_st.pos.xz, fl_st.pos.xz, fr_st.pos.xz, w_fl_h, w_fr_h, w_rl, w_rr);
-    let cop_blend = mix(cop_raw, vec2f(0.0, -0.10), smstep(3.08, 3.60, t));
-    let cop_target = mix(ref_xz, cop_blend, 0.06 * w_run + (1.0 - w_run));
-
-    let u_t = clamp(t / 2.40, 0.0, 1.0);
-    let spd = (STRIDE_DIST / (2.40 * 0.92)) * select(max(0.0, 1.0 - (u_t - 0.84) / 0.16), 1.0, u_t <= 0.84);
-    let goal_vel = wdir * spd + (cop_target - com) * 4.5;
-    let tau = {{DCM_TAU}}(1.50, 0.0, 9.81);
-    if step_dt > 0.0 {
-      let dcm = {{DCM_STEP}}(com, vel, cop_target, goal_vel, tau, step_dt, 1.45, 0.50);
-      com = mix(dcm.xy, cop_target, 0.08);
-      vel = dcm.zw * 0.97;
+    if t >= 2.70 && t < 3.55 {
+      let u_z = 0.35 * u_air + 0.65 * smstep(0.0, 1.0, u_air);
+      com_z = mix(-2.76, 0.55, u_z);
+      // True gravity parabola: apex com_y = 0.10 + 1.92 = 2.02m -> pelvis_y = 2.94m (1.62m above 1.32m rim!)
+      com_y_base = mix(0.36, -0.16, u_air) + 4.0 * 1.92 * u_air * (1.0 - u_air);
+    } else if t >= 3.55 {
+      com_z = 0.55;
+      com_y_base = mix(-0.16, 0.14, rise_4) - 0.12 * wiz_dip + 0.05 * wiz_raise + 0.025 * wiz_breath;
     }
 
-    // 3. Expressive Beat Envelopes & STRICT ZERO-LEAK Dual-Signal Lava Gating
-    let turn_env   = {{BEAT_ENV}}(t, 2.40, 0.22, 0.70, 0.36, 0.14, 0.12);
-    let lookup_ant = sm5(3.05, 3.55, t) * (1.0 - sm5(3.74, 3.96, t));
-    let roar_dip   = sm5(3.70, 3.95, t) * (1.0 - sm5(3.95, 4.14, t));
-    let roar_hold  = sm5(3.96, 4.22, t) * (1.0 - sm5(5.08, 5.38, t));
-    let chest_win  = sm5(5.26, 5.46, t) * (1.0 - sm5(6.48, 6.68, t));
-    let dip_ch     = sm5(6.52, 6.76, t) * (1.0 - sm5(6.76, 7.00, t));
-    let chall_on   = sm5(6.68, 7.18, t);
+    // ---- 3. STRICT BEAT 4-5 LAVA GATING & SYNCHRONIZED CALDERA DETONATION ----
+    // Beats 1-3 (t <= 4.00 s): strictly 0.0000 (cold jet-black obsidian eyes & zero glowing fissures!)
+    let chest_flash_raw = pulse_decay(t, 4.74, 10.0) + pulse_decay(t, 5.10, 10.0) + pulse_decay(t, 5.46, 11.0);
+    let chest_flash = select(0.0, clamp(chest_flash_raw, 0.0, 1.0), t > 4.00);
+    let beat45_gate = select(0.0, 1.0, t > 4.00);
+    let rumble_sig = beat45_gate * clamp(sm5(4.01, 4.34, t) * 0.96 + 0.12 * chest_flash, 0.0, 1.0);
+    let vocal_grit = (0.5 + 0.5 * sin(t * 41.0) * 0.65 + 0.35 * sin(t * 67.0)) * 0.12;
+    let roar_pk_b4 = (0.88 + vocal_grit) * sm5(4.04, 4.32, t) * (1.0 - 0.32 * sm5(5.55, 6.05, t));
+    let wiz_pk_b5  = sm5(6.35, 7.05, t);
+    let roar_pk_sig = beat45_gate * clamp(max(roar_pk_b4, wiz_pk_b5) + 0.18 * chest_flash, 0.0, 1.0);
 
-    let breath   = sin((t - 7.10) * 4.0) * smstep(7.00, 7.35, t);
-    let roar_vib = sin(t * 41.0) * sm5(4.08, 4.30, t) * (1.0 - sm5(5.04, 5.24, t));
+    // Synchronized Caldera Detonation: onset 6.65s, exact peak = 1.000 at t = 7.12s (0.07s after wizard apex 7.05s!)
+    var eruption_int = 0.0;
+    if t > 6.65 {
+      if t <= 7.12 {
+        eruption_int = sm5(6.65, 7.12, t);
+      } else {
+        eruption_int = 0.86 + 0.14 * exp(-1.6 * (t - 7.12));
+      }
+    }
+    let erupt_age = max(0.0, t - 6.65);
+    let slam_shock = pulse_decay(t, 3.55, 3.8);
 
-    // STRICT ZERO-LEAK LAVA SIGNALS:
-    // - Walk (0.00..2.65 s): strictly 0.000 (ZERO glowing cracks!)
-    // - Pre-roar look-up (2.65..3.95 s): rumble_sig widens orbital seams in molten orange
-    // - Roar apex (3.95..5.35 s): roar_pk_sig surges HDR & shifts orange -> crimson-red!
-    // - Chest beats (5.35..6.45 s): cools rapidly back to obsidian with brief chest-impact pulse
-    // - Challenge stance (6.60..8.00 s): strictly 0.000 (ZERO glowing cracks, calm ember eyes!)
-    let chest_flash_raw = pulse_decay(t, 5.66, 10.0) + pulse_decay(t, 6.02, 10.0) + pulse_decay(t, 6.38, 12.0);
-    let chest_flash = chest_flash_raw * (1.0 - sm5(6.40, 6.55, t));
-    let rumble_win = sm5(2.65, 3.85, t) * (1.0 - sm5(5.35, 6.45, t));
-    let rumble_sig = clamp(rumble_win + 0.14 * chest_flash, 0.0, 1.0);
-    let vocal_grit = (0.5 + 0.5 * sin(t * 41.0) * 0.65 + 0.35 * sin(t * 67.0)) * 0.14;
-    let roar_pk_sig = clamp((0.88 + vocal_grit) * sm5(3.92, 4.18, t) * (1.0 - sm5(5.05, 5.42, t)) + 0.20 * chest_flash, 0.0, 1.0);
-
-    // 4. Stateful Second-Order Disney Springs
-    let yaw_tgt = WALK_YAW * (1.0 - clamp(turn_env, -0.25, 1.25));
-    let s_yaw = {{SPRING_F}}(yaw, yaw_v, yaw_tgt, 3.0, 0.62, step_dt);
-    yaw = s_yaw.x; yaw_v = s_yaw.y;
-
-    // Inverted-pendulum tall straight-column glide during walk (+5.5 cm rise over each supporting arm!)
-    let pend_rise = 0.052 * (hl_sw + hr_sw) * (1.0 - smstep(2.10, 2.40, t));
-    let walk_bob = -0.075 + pend_rise;
-    let bob_tgt = walk_bob * w_run
-      + (-0.09) * smstep(2.38, 2.75, t) * (1.0 - smstep(3.15, 3.55, t))
-      - 0.08 * lookup_ant - 0.19 * roar_dip + 0.10 * roar_hold
-      - 0.03 * chest_win - 0.15 * dip_ch + (0.04 + 0.025 * breath) * chall_on;
-
+    // ---- 4. Second-Order Disney Springs for Weight, Recoil & Follow-Through ----
     var imp_y = 0.0;
     if step_dt > 0.0 {
-      // Subtle grounded weight settlement on each alternating knuckle touchdown
-      imp_y += {{IMPACT_IMP}}(t, 0.58, step_dt, -0.34);
-      imp_y += {{IMPACT_IMP}}(t, 1.06, step_dt, -0.34);
-      imp_y += {{IMPACT_IMP}}(t, 1.54, step_dt, -0.34);
-      imp_y += {{IMPACT_IMP}}(t, 2.02, step_dt, -0.34);
-      imp_y += {{IMPACT_IMP}}(t, 2.40, step_dt, -0.48); // heavy braking plant at Dais
-      imp_y += {{IMPACT_IMP}}(t, 3.98, step_dt,  1.55); // explosive roar chest heave
-      imp_y += {{IMPACT_IMP}}(t, 6.76, step_dt,  1.05);
+      imp_y += {{IMPACT_IMP}}(t, 1.78, step_dt, -0.35); // right hand grabs crater rim
+      imp_y += {{IMPACT_IMP}}(t, 2.02, step_dt, -0.35); // left hand grabs crater rim
+      imp_y += {{IMPACT_IMP}}(t, 3.55, step_dt, -1.45); // SEISMIC STOMP GROUND SLAM!
+      imp_y += {{IMPACT_IMP}}(t, 4.08, step_dt,  1.20); // defiant roar heave
+      imp_y += {{IMPACT_IMP}}(t, 6.98, step_dt,  0.65); // shaman wizard zenith surge
     }
-    let s_bob = {{SPRING_IMP}}(bob_y, bob_vy, bob_tgt, imp_y, 3.6, 0.56, step_dt);
-    bob_y = s_bob.x; bob_vy = s_bob.y;
+    let s_bob = {{SPRING_IMP}}(bob_y, bob_vy, 0.0, imp_y, 3.6, 0.56, step_dt);
+    bob_y = s_bob.x * select(1.0, 0.0, t < 1.30);
+    bob_vy = s_bob.y * select(1.0, 0.0, t < 1.30);
 
-    // Subtle natural shoulder roll during walk (<= 3.6 deg — ZERO robotic waddle!)
-    let walk_roll = 0.060 * (hr_sw - hl_sw) * w_run;
-    let pivot_roll = -0.11 * smstep(2.45, 2.85, t) * (1.0 - smstep(3.15, 3.55, t));
-    let chall_roll = 0.035 * sin((t - 7.10) * 2.0) * chall_on;
-    let s_roll = {{SPRING_F}}(roll, roll_v, walk_roll + pivot_roll + chall_roll, 3.6, 0.58, step_dt);
-    roll = s_roll.x; roll_v = s_roll.y;
+    let yaw_tgt = -0.18 * sm5(1.32, 1.75, t) * (1.0 - sm5(1.92, 2.34, t))
+                + 0.04 * sin((t - 7.05) * 1.8) * wiz_raise;
+    let s_yaw = {{SPRING_F}}(yaw, yaw_v, yaw_tgt, 3.2, 0.62, step_dt);
+    yaw = s_yaw.x; yaw_v = s_yaw.y;
 
-    // Tall sloping gorilla backline during walk: proud high shoulders (-0.02..-0.05 rad), hips lower!
-    let walk_pitch = (-0.020 - 0.032 * (hl_sw + hr_sw)) * w_run;
-    let pitch_tgt = walk_pitch + 0.14 * lookup_ant + 0.24 * roar_dip - 0.22 * roar_hold
-      + 0.06 * chest_win + 0.16 * dip_ch - (0.08 + 0.03 * breath) * chall_on;
+    let pitch_tgt = 0.06 * (1.0 - rise_2a)
+      + 0.14 * sm5(1.80, 2.45, t) * (1.0 - sm5(2.70, 3.05, t))
+      + 0.22 * dip_launch
+      + 0.24 * in_air
+      + 0.28 * slam_done * (1.0 - rise_4)
+      - 0.22 * roar_hold
+      + 0.10 * chest_win
+      + 0.20 * wiz_dip
+      - (0.16 + 0.04 * wiz_surge + 0.02 * wiz_breath) * wiz_raise;
     var imp_p = 0.0;
     if step_dt > 0.0 {
-      imp_p += {{IMPACT_IMP}}(t, 2.40, step_dt,  0.55);
-      imp_p += {{IMPACT_IMP}}(t, 3.98, step_dt, -2.20);
-      imp_p += {{IMPACT_IMP}}(t, 5.66, step_dt, -1.65);
-      imp_p += {{IMPACT_IMP}}(t, 6.02, step_dt, -1.65);
-      imp_p += {{IMPACT_IMP}}(t, 6.38, step_dt, -1.80);
+      imp_p += {{IMPACT_IMP}}(t, 3.55, step_dt,  1.45);
+      imp_p += {{IMPACT_IMP}}(t, 4.08, step_dt, -1.80);
+      imp_p += {{IMPACT_IMP}}(t, 4.74, step_dt, -1.35);
+      imp_p += {{IMPACT_IMP}}(t, 5.10, step_dt, -1.35);
+      imp_p += {{IMPACT_IMP}}(t, 5.46, step_dt, -1.55);
+      imp_p += {{IMPACT_IMP}}(t, 7.02, step_dt, -1.10);
     }
-    let s_pitch = {{SPRING_IMP}}(pitch, pitch_v, pitch_tgt, imp_p, 3.5, 0.50, step_dt);
+    let s_pitch = {{SPRING_IMP}}(pitch, pitch_v, pitch_tgt, imp_p, 3.6, 0.52, step_dt);
     pitch = s_pitch.x; pitch_v = s_pitch.y;
 
-    let beat_l1 = smstep(5.35, 5.62, t) * (1.0 - smstep(5.66, 5.90, t));
-    let beat_r  = smstep(5.72, 5.98, t) * (1.0 - smstep(6.02, 6.26, t));
-    let beat_l2 = smstep(6.08, 6.34, t) * (1.0 - smstep(6.38, 6.62, t));
-    // Natural thoracic counter-twist as each front arm swings forward!
-    let twist_tgt = 0.10 * (hl_sw - hr_sw) * w_run + 0.18 * (beat_l1 + beat_l2 - beat_r);
+    let roll_tgt = 0.12 * sm5(1.30, 1.75, t) * (1.0 - sm5(1.90, 2.28, t))
+                 + 0.03 * sin((t - 7.05) * 2.2) * wiz_raise;
+    let s_roll = {{SPRING_F}}(roll, roll_v, roll_tgt, 3.4, 0.58, step_dt);
+    roll = s_roll.x; roll_v = s_roll.y;
+
+    let b1 = smstep(4.50, 4.72, t) * (1.0 - smstep(4.74, 4.96, t));
+    let b2 = smstep(4.84, 5.08, t) * (1.0 - smstep(5.10, 5.32, t));
+    let b3 = smstep(5.20, 5.44, t) * (1.0 - smstep(5.46, 5.68, t));
+    let twist_tgt = -0.20 * sm5(1.30, 1.72, t) * (1.0 - sm5(1.88, 2.25, t))
+                  + 0.18 * (b1 + b3 - b2);
     var imp_tw = 0.0;
     if step_dt > 0.0 {
-      imp_tw += {{IMPACT_IMP}}(t, 5.66, step_dt, -1.75);
-      imp_tw += {{IMPACT_IMP}}(t, 6.02, step_dt,  1.75);
-      imp_tw += {{IMPACT_IMP}}(t, 6.38, step_dt, -2.05);
+      imp_tw += {{IMPACT_IMP}}(t, 4.74, step_dt, -1.65);
+      imp_tw += {{IMPACT_IMP}}(t, 5.10, step_dt,  1.65);
+      imp_tw += {{IMPACT_IMP}}(t, 5.46, step_dt, -1.90);
     }
-    let s_tw = {{SPRING_IMP}}(twist, twist_v, twist_tgt, imp_tw, 4.2, 0.44, step_dt);
+    let s_tw = {{SPRING_IMP}}(twist, twist_v, twist_tgt, imp_tw, 4.2, 0.46, step_dt);
     twist = s_tw.x; twist_v = s_tw.y;
 
-    let recoil_tgt = -0.04 * roar_dip + 0.06 * roar_hold + 0.03 * chall_on;
+    let recoil_tgt = 0.06 * roar_hold + 0.04 * wiz_raise;
     var imp_rz = 0.0;
     if step_dt > 0.0 {
-      imp_rz += {{IMPACT_IMP}}(t, 5.66, step_dt, -1.50);
-      imp_rz += {{IMPACT_IMP}}(t, 6.02, step_dt, -1.50);
-      imp_rz += {{IMPACT_IMP}}(t, 6.38, step_dt, -1.70);
+      imp_rz += {{IMPACT_IMP}}(t, 4.74, step_dt, -1.45);
+      imp_rz += {{IMPACT_IMP}}(t, 5.10, step_dt, -1.45);
+      imp_rz += {{IMPACT_IMP}}(t, 5.46, step_dt, -1.65);
     }
-    let s_rz = {{SPRING_IMP}}(recoil_z, recoil_vz, recoil_tgt, imp_rz, 4.6, 0.36, step_dt);
+    let s_rz = {{SPRING_IMP}}(recoil_z, recoil_vz, recoil_tgt, imp_rz, 4.6, 0.38, step_dt);
     recoil_z = s_rz.x; recoil_vz = s_rz.y;
 
-    // Subtle scapular rise on forward reach + symmetric R-shoulder leveling during walk
-    let sh_l_tgt = 0.02 * hl_sw * w_run - 0.08 * roar_dip + 0.18 * roar_hold + 0.11 * (beat_l1 + beat_l2) + (0.10 + 0.025 * breath) * chall_on;
-    let sh_r_tgt = (0.06 + 0.02 * hr_sw) * w_run - 0.08 * roar_dip + 0.18 * roar_hold + 0.13 * beat_r + (0.10 + 0.025 * breath) * chall_on;
+    let sh_l_tgt = 0.14 * climb_2b * (1.0 - slam_done) + 0.16 * roar_hold + 0.10 * (b1 + b3) + (0.24 + 0.06 * wiz_surge) * wiz_raise;
+    let sh_r_tgt = 0.16 * rise_2a * (1.0 - slam_done) + 0.16 * roar_hold + 0.12 * b2 + (0.24 + 0.06 * wiz_surge) * wiz_raise;
     var imp_sl = 0.0; var imp_sr = 0.0;
     if step_dt > 0.0 {
-      imp_sl = {{IMPACT_IMP}}(t, 5.66, step_dt, 1.1) + {{IMPACT_IMP}}(t, 6.38, step_dt, 1.2);
-      imp_sr = {{IMPACT_IMP}}(t, 6.02, step_dt, 1.1);
+      imp_sl = {{IMPACT_IMP}}(t, 4.74, step_dt, 1.0) + {{IMPACT_IMP}}(t, 5.46, step_dt, 1.1);
+      imp_sr = {{IMPACT_IMP}}(t, 5.10, step_dt, 1.0);
     }
-    let s_sl = {{SPRING_IMP}}(shrug_l, shrug_lv, sh_l_tgt, imp_sl, 4.0, 0.48, step_dt);
+    let s_sl = {{SPRING_IMP}}(shrug_l, shrug_lv, sh_l_tgt, imp_sl, 4.0, 0.50, step_dt);
     shrug_l = s_sl.x; shrug_lv = s_sl.y;
-    let s_sr = {{SPRING_IMP}}(shrug_r, shrug_rv, sh_r_tgt, imp_sr, 4.0, 0.48, step_dt);
+    let s_sr = {{SPRING_IMP}}(shrug_r, shrug_rv, sh_r_tgt, imp_sr, 4.0, 0.50, step_dt);
     shrug_r = s_sr.x; shrug_rv = s_sr.y;
 
-    let withers_tgt = 0.12 * lookup_ant + 0.30 * roar_hold + 0.10 * chest_win + 0.12 * chall_on;
+    let withers_tgt = 0.15 * climb_2b + 0.28 * roar_hold + 0.24 * wiz_raise;
     var imp_w = 0.0;
     if step_dt > 0.0 {
-      imp_w += {{IMPACT_IMP}}(t, 3.98, step_dt, 3.6);
-      imp_w += {{IMPACT_IMP}}(t, 5.66, step_dt, 2.8);
-      imp_w += {{IMPACT_IMP}}(t, 6.02, step_dt, 2.8);
-      imp_w += {{IMPACT_IMP}}(t, 6.38, step_dt, 3.1);
+      imp_w += {{IMPACT_IMP}}(t, 3.55, step_dt, 2.2);
+      imp_w += {{IMPACT_IMP}}(t, 4.08, step_dt, 3.2);
+      imp_w += {{IMPACT_IMP}}(t, 4.74, step_dt, 2.5);
+      imp_w += {{IMPACT_IMP}}(t, 5.10, step_dt, 2.5);
+      imp_w += {{IMPACT_IMP}}(t, 5.46, step_dt, 2.8);
     }
-    let s_wi = {{SPRING_IMP}}(withers, withers_v, withers_tgt, imp_w, 5.2, 0.30, step_dt);
+    let s_wi = {{SPRING_IMP}}(withers, withers_v, withers_tgt, imp_w, 5.0, 0.34, step_dt);
     withers = s_wi.x; withers_v = s_wi.y;
 
-    // Head acting: steady proud forward gaze during gorilla stride -> gaze lock -> look-up -> roar -> challenge!
-    let gaze_lock = sm5(2.35, 2.82, t);
-    let hy_tgt = -yaw * gaze_lock - 0.14 * (1.0 - gaze_lock) * smstep(1.4, 2.35, t);
-    let hp_tgt = 0.02 * w_run - 0.24 * lookup_ant + 0.18 * roar_dip - 0.31 * roar_hold + 0.028 * roar_vib + 0.08 * chest_win + 0.15 * chall_on;
-    let hr_tgt = -0.04 * walk_roll - 0.08 * lookup_ant + 0.18 * roar_hold - 0.14 * chall_on;
+    // Head acting: gaze lock straight at camera on rim climb -> fierce downward aim in leap ->
+    // thrown-back roaring scream -> proud shaman skyward-forward gaze at detonation!
+    let hy_tgt = -yaw * sm5(1.85, 2.30, t);
+    let hp_tgt = -0.10 * climb_2b * (1.0 - sm5(2.65, 3.00, t))
+      + 0.16 * in_air
+      - 0.28 * roar_hold + 0.028 * roar_vib
+      + 0.08 * chest_win
+      - (0.24 + 0.08 * wiz_surge) * wiz_raise;
+    let hr_tgt = 0.08 * roar_hold - 0.06 * wiz_raise;
     var imp_hp = 0.0;
     if step_dt > 0.0 {
-      imp_hp += {{IMPACT_IMP}}(t, 3.98, step_dt, -2.6);
-      imp_hp += {{IMPACT_IMP}}(t, 5.66, step_dt,  1.0);
-      imp_hp += {{IMPACT_IMP}}(t, 6.02, step_dt,  1.0);
-      imp_hp += {{IMPACT_IMP}}(t, 6.38, step_dt,  1.1);
+      imp_hp += {{IMPACT_IMP}}(t, 3.55, step_dt,  1.6);
+      imp_hp += {{IMPACT_IMP}}(t, 4.08, step_dt, -2.4);
+      imp_hp += {{IMPACT_IMP}}(t, 4.74, step_dt,  0.9);
+      imp_hp += {{IMPACT_IMP}}(t, 5.10, step_dt,  0.9);
+      imp_hp += {{IMPACT_IMP}}(t, 5.46, step_dt,  1.0);
     }
-    let s_hy = {{SPRING_F}}(head_yaw, head_yaw_v, hy_tgt, 4.4, 0.52, step_dt);
+    let s_hy = {{SPRING_F}}(head_yaw, head_yaw_v, hy_tgt, 4.4, 0.54, step_dt);
     head_yaw = s_hy.x; head_yaw_v = s_hy.y;
-    let s_hp = {{SPRING_IMP}}(head_pitch, head_pitch_v, hp_tgt, imp_hp, 4.2, 0.42, step_dt);
+    let s_hp = {{SPRING_IMP}}(head_pitch, head_pitch_v, hp_tgt, imp_hp, 4.2, 0.44, step_dt);
     head_pitch = s_hp.x; head_pitch_v = s_hp.y;
-    let s_hr = {{SPRING_F}}(head_roll, head_roll_v, hr_tgt, 3.6, 0.46, step_dt);
+    let s_hr = {{SPRING_F}}(head_roll, head_roll_v, hr_tgt, 3.6, 0.48, step_dt);
     head_roll = s_hr.x; head_roll_v = s_hr.y;
 
-    let jaw_tgt = 0.005 * w_run + 0.025 * lookup_ant - 0.015 * roar_dip + (0.235 + 0.022 * roar_vib) * roar_hold + 0.035 * chest_win + (0.02 + 0.01 * breath) * chall_on;
-    let imp_j = select(0.0, {{IMPACT_IMP}}(t, 3.98, step_dt, 2.6), step_dt > 0.0);
+    let jaw_tgt = (0.245 + 0.022 * roar_vib) * roar_hold + (0.14 + 0.06 * wiz_surge) * wiz_raise;
+    let imp_j = select(0.0, {{IMPACT_IMP}}(t, 4.06, step_dt, 2.4) + {{IMPACT_IMP}}(t, 7.02, step_dt, 1.4), step_dt > 0.0);
     let s_jaw = {{SPRING_IMP}}(jaw, jaw_v, jaw_tgt, imp_j, 5.5, 0.42, step_dt);
     jaw = s_jaw.x; jaw_v = s_jaw.y;
 
-    let bf_tgt = 0.16 * w_run + 0.78 * sm5(2.45, 3.10, t) + 0.25 * roar_hold - 0.25 * chall_on;
-    let ba_tgt = 0.58 * chall_on - 0.18 * roar_hold;
+    let bf_tgt = 0.45 + 0.45 * climb_2b + 0.30 * roar_hold + 0.15 * wiz_raise;
+    let ba_tgt = -0.15 * roar_hold + 0.25 * wiz_raise;
     let s_bf = {{SPRING_F}}(brow_f, brow_fv, bf_tgt, 4.5, 0.55, step_dt);
     brow_f = s_bf.x; brow_fv = s_bf.y;
     let s_ba = {{SPRING_F}}(brow_a, brow_av, ba_tgt, 3.8, 0.50, step_dt);
     brow_a = s_ba.x; brow_av = s_ba.y;
 
-    // 5. Pelvis & Torso FK
+    // ---- 5. Pelvis & Torso Forward Kinematics ----
+    let com_y = com_y_base + bob_y;
     let yaw_q = {{Q_AXIS}}(vec3f(0.0, 1.0, 0.0), yaw);
-    let pelvis_pos = vec3f(com.x, bob_y, com.y) + {{Q_ROT}}(yaw_q, BIND_PELVIS);
+    let pelvis_pos = vec3f(0.0, com_y, com_z) + {{Q_ROT}}(yaw_q, BIND_PELVIS);
     let pelvis_q = rot_yxz(yaw, pitch * 0.35, roll * 0.40);
     let spine_pos = pelvis_pos + {{Q_ROT}}(pelvis_q, BIND_SPINE - BIND_PELVIS);
     let spine_q = {{Q_MUL}}(pelvis_q, rot_yxz(twist, pitch * 0.65, roll * 0.60));
     let chest_pos = spine_pos + {{Q_ROT}}(spine_q, vec3f(0.0, 0.0, recoil_z));
 
-    let protract_l = (0.14 * hl_sw - 0.06 * hr_sw) * w_run;
-    let protract_r = (0.14 * hr_sw - 0.06 * hl_sw) * w_run;
-    let flare_x = 0.14 * roar_hold + 0.14 * chall_on - 0.08 * roar_dip;
-    let sh_l = chest_pos + {{Q_ROT}}(spine_q, (BIND_SH_L - BIND_SPINE) + vec3f(-flare_x, shrug_l, protract_l));
-    let sh_r = chest_pos + {{Q_ROT}}(spine_q, (BIND_SH_R - BIND_SPINE) + vec3f( flare_x, shrug_r, protract_r));
+    let flare_x = 0.12 * roar_hold + 0.16 * wiz_raise;
+    let sh_l = chest_pos + {{Q_ROT}}(spine_q, (BIND_SH_L - BIND_SPINE) + vec3f(-flare_x, shrug_l, 0.0));
+    let sh_r = chest_pos + {{Q_ROT}}(spine_q, (BIND_SH_R - BIND_SPINE) + vec3f( flare_x, shrug_r, 0.0));
     let hip_l = pelvis_pos + {{Q_ROT}}(pelvis_q, BIND_HIP_L - BIND_PELVIS);
     let hip_r = pelvis_pos + {{Q_ROT}}(pelvis_q, BIND_HIP_R - BIND_PELVIS);
 
-    // 6. Wrist trajectories across all 5 beats
-    var wr_l_raw = vec3f(hl_st.pos.x, WRIST_Y_PLANT + hl_st.pos.y, hl_st.pos.z);
-    var wr_r_raw = vec3f(hr_st.pos.x, WRIST_Y_PLANT + hr_st.pos.y, hr_st.pos.z);
+    // ---- 6. Wrist Trajectories Across All 5 Beats ----
+    // Chest-local helper positions for Beats 4-5
+    let l_roar   = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.82, 1.54 + 0.04 * roar_vib - BIND_SPINE.y, 0.54 - BIND_SPINE.z));
+    let r_roar   = chest_pos + {{Q_ROT}}(spine_q, vec3f( 1.82, 1.54 - 0.04 * roar_vib - BIND_SPINE.y, 0.54 - BIND_SPINE.z));
+    let l_wind   = chest_pos + {{Q_ROT}}(spine_q, vec3f(-2.06, 1.98 - BIND_SPINE.y, 0.40 - BIND_SPINE.z));
+    let l_strike = chest_pos + {{Q_ROT}}(spine_q, vec3f(-0.36, 1.52 - BIND_SPINE.y, 0.72 - BIND_SPINE.z));
+    let r_wind   = chest_pos + {{Q_ROT}}(spine_q, vec3f( 2.06, 1.98 - BIND_SPINE.y, 0.40 - BIND_SPINE.z));
+    let r_strike = chest_pos + {{Q_ROT}}(spine_q, vec3f( 0.36, 1.52 - BIND_SPINE.y, 0.72 - BIND_SPINE.z));
+    let l_gather = chest_pos + {{Q_ROT}}(spine_q, vec3f(-0.96, 1.12 - BIND_SPINE.y, 0.78 - BIND_SPINE.z));
+    let r_gather = chest_pos + {{Q_ROT}}(spine_q, vec3f( 0.96, 1.12 - BIND_SPINE.y, 0.78 - BIND_SPINE.z));
+    let l_wide   = chest_pos + {{Q_ROT}}(spine_q, vec3f(-2.34, 1.96 - BIND_SPINE.y, 0.44 - BIND_SPINE.z));
+    let r_wide   = chest_pos + {{Q_ROT}}(spine_q, vec3f( 2.34, 1.96 - BIND_SPINE.y, 0.44 - BIND_SPINE.z));
+    let wiz_h    = 4.10 + 0.16 * wiz_surge + 0.04 * wiz_breath;
+    let l_wizard = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.66, wiz_h - BIND_SPINE.y, 0.24 - BIND_SPINE.z));
+    let r_wizard = chest_pos + {{Q_ROT}}(spine_q, vec3f( 1.66, wiz_h - 0.08 - BIND_SPINE.y, 0.24 - BIND_SPINE.z));
 
-    let r_guard  = chest_pos + {{Q_ROT}}(spine_q, vec3f( 1.56, 1.02 - BIND_SPINE.y, 0.64 - BIND_SPINE.z));
-    let l_guard  = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.56, 1.02 - BIND_SPINE.y, 0.64 - BIND_SPINE.z));
-    let l_inhale = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.14, 1.00 - BIND_SPINE.y, 0.84 - BIND_SPINE.z));
-    let r_inhale = chest_pos + {{Q_ROT}}(spine_q, vec3f( 1.14, 1.00 - BIND_SPINE.y, 0.84 - BIND_SPINE.z));
-    let l_roar   = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.86, 1.48 + 0.04 * roar_vib - BIND_SPINE.y, 0.56 - BIND_SPINE.z));
-    let r_roar   = chest_pos + {{Q_ROT}}(spine_q, vec3f( 1.86, 1.48 - 0.04 * roar_vib - BIND_SPINE.y, 0.56 - BIND_SPINE.z));
-    let l_wind   = chest_pos + {{Q_ROT}}(spine_q, vec3f(-2.14, 2.02 - BIND_SPINE.y, 0.36 - BIND_SPINE.z));
-    let l_strike = chest_pos + {{Q_ROT}}(spine_q, vec3f(-0.34, 1.42 - BIND_SPINE.y, 0.68 - BIND_SPINE.z));
-    let l_recoil = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.62, 1.38 - BIND_SPINE.y, 0.72 - BIND_SPINE.z));
-    let r_wind   = chest_pos + {{Q_ROT}}(spine_q, vec3f( 2.14, 2.02 - BIND_SPINE.y, 0.36 - BIND_SPINE.z));
-    let r_strike = chest_pos + {{Q_ROT}}(spine_q, vec3f( 0.34, 1.42 - BIND_SPINE.y, 0.68 - BIND_SPINE.z));
-    let r_recoil = chest_pos + {{Q_ROT}}(spine_q, vec3f( 1.62, 1.38 - BIND_SPINE.y, 0.72 - BIND_SPINE.z));
-    let l_dip    = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.28, 0.96 - BIND_SPINE.y, 0.70 - BIND_SPINE.z));
-    let r_dip    = chest_pos + {{Q_ROT}}(spine_q, vec3f( 1.28, 0.96 - BIND_SPINE.y, 0.70 - BIND_SPINE.z));
-    let l_chall  = chest_pos + {{Q_ROT}}(spine_q, vec3f(-2.30, 2.12 + 0.05 * breath - BIND_SPINE.y, 0.62 - BIND_SPINE.z));
-    let r_chall  = chest_pos + {{Q_ROT}}(spine_q, vec3f( 2.30, 2.12 + 0.05 * breath - BIND_SPINE.y, 0.62 - BIND_SPINE.z));
-
-    if t >= 2.55 && t < 3.60 {
-      let u = sm5(2.55, 3.30, t);
-      let p0 = vec3f(hr_p2.x, WRIST_Y_PLANT, hr_p2.y);
-      wr_r_raw = {{BEZIER3}}(p0, p0 + vec3f(0.32, 0.42, 0.14), r_guard + vec3f(0.22, -0.08, 0.12), r_guard, u);
-    } else if t >= 3.60 && t < 5.30 {
-      if t < 3.98 {
-        wr_r_raw = mix(r_guard, r_inhale, sm5(3.60, 3.98, t));
-      } else if t < 4.32 {
-        let c1 = chest_pos + {{Q_ROT}}(spine_q, vec3f(1.52, 1.46 - BIND_SPINE.y, 0.82 - BIND_SPINE.z));
-        let c2 = chest_pos + {{Q_ROT}}(spine_q, vec3f(1.94, 1.38 - BIND_SPINE.y, 0.62 - BIND_SPINE.z));
-        wr_r_raw = {{BEZIER3}}(r_inhale, c1, c2, r_roar, sm5(3.98, 4.32, t));
+    // RIGHT ARM (+X, viewer right): Bursts vertically through magma crust at 1.30s -> grabs crater rim at 1.78s!
+    var wr_r_raw = vec3f(1.18, -1.55, -3.15);
+    if t >= 1.25 && t < 1.78 {
+      let u = sm5(1.25, 1.78, t);
+      wr_r_raw = {{BEZIER3}}(
+        vec3f(1.18, -1.55, -3.15),
+        vec3f(1.18,  2.15, -2.95), // shoots straight UP through magma crust!
+        vec3f(1.22,  2.65, -2.30), // arches cleanly over rim lip
+        RIM_GRAB_R, u
+      );
+    } else if t >= 1.78 && t < 2.70 {
+      wr_r_raw = RIM_GRAB_R; // LOCKED world-space contact onto basalt crater rim!
+    } else if t >= 2.70 && t < 3.55 {
+      let u = clamp((t - 2.70) / 0.85, 0.0, 1.0);
+      wr_r_raw = {{BEZIER3}}(
+        RIM_GRAB_R,
+        vec3f(1.52, 3.30, -1.45),
+        vec3f(1.58, 3.20,  0.22),
+        WR_R_LAND, smstep(0.0, 1.0, u)
+      );
+    } else if t >= 3.55 && t < 3.92 {
+      wr_r_raw = WR_R_LAND; // LOCKED foreground ground-slam fist contact!
+    } else if t >= 3.92 && t < 4.52 {
+      let u = sm5(3.92, 4.35, t);
+      wr_r_raw = {{BEZIER3}}(WR_R_LAND, WR_R_LAND + vec3f(0.45, 0.85, -0.10), r_roar + vec3f(0.25, -0.20, 0.15), r_roar, u);
+    } else if t >= 4.52 && t < 5.78 {
+      if t < 4.86 {
+        wr_r_raw = mix(r_roar, r_wind, sm5(4.52, 4.86, t));
+      } else if t < 5.10 {
+        let c1 = chest_pos + {{Q_ROT}}(spine_q, vec3f(1.98, 1.88 - BIND_SPINE.y, 0.72 - BIND_SPINE.z));
+        let c2 = chest_pos + {{Q_ROT}}(spine_q, vec3f(1.10, 1.62 - BIND_SPINE.y, 0.98 - BIND_SPINE.z));
+        wr_r_raw = {{BEZIER3}}(r_wind, c1, c2, r_strike, sm5(4.86, 5.10, t));
+      } else if t < 5.48 {
+        let c1 = chest_pos + {{Q_ROT}}(spine_q, vec3f(1.05, 1.54 - BIND_SPINE.y, 0.96 - BIND_SPINE.z));
+        let c2 = chest_pos + {{Q_ROT}}(spine_q, vec3f(1.85, 1.72 - BIND_SPINE.y, 0.65 - BIND_SPINE.z));
+        wr_r_raw = {{BEZIER3}}(r_strike, c1, c2, r_roar, sm5(5.10, 5.48, t));
       } else {
-        wr_r_raw = r_roar;
+        wr_r_raw = mix(r_roar, r_gather, sm5(5.48, 5.78, t));
       }
-    } else if t >= 5.30 && t < 6.56 {
-      if t < 5.68 {
-        let c1 = chest_pos + {{Q_ROT}}(spine_q, vec3f(2.00, 1.52 - BIND_SPINE.y, 0.50 - BIND_SPINE.z));
-        let c2 = chest_pos + {{Q_ROT}}(spine_q, vec3f(2.12, 1.74 - BIND_SPINE.y, 0.44 - BIND_SPINE.z));
-        wr_r_raw = {{BEZIER3}}(r_roar, c1, c2, r_wind, sm5(5.30, 5.68, t));
-      } else if t < 6.02 {
-        let c1 = chest_pos + {{Q_ROT}}(spine_q, vec3f(2.08, 1.88 - BIND_SPINE.y, 0.72 - BIND_SPINE.z));
-        let c2 = chest_pos + {{Q_ROT}}(spine_q, vec3f(1.15, 1.56 - BIND_SPINE.y, 1.02 - BIND_SPINE.z));
-        wr_r_raw = {{BEZIER3}}(r_wind, c1, c2, r_strike, sm5(5.68, 6.02, t));
-      } else if t < 6.34 {
-        let c1 = chest_pos + {{Q_ROT}}(spine_q, vec3f(0.95, 1.42 - BIND_SPINE.y, 0.96 - BIND_SPINE.z));
-        let c2 = chest_pos + {{Q_ROT}}(spine_q, vec3f(1.46, 1.34 - BIND_SPINE.y, 0.84 - BIND_SPINE.z));
-        wr_r_raw = {{BEZIER3}}(r_strike, c1, c2, r_recoil, sm5(6.02, 6.34, t));
+    } else if t >= 5.78 {
+      if t < 6.08 {
+        wr_r_raw = r_gather;
+      } else if t < 6.56 {
+        let c1 = chest_pos + {{Q_ROT}}(spine_q, vec3f(1.75, 1.10 - BIND_SPINE.y, 0.86 - BIND_SPINE.z));
+        let c2 = chest_pos + {{Q_ROT}}(spine_q, vec3f(2.42, 1.58 - BIND_SPINE.y, 0.64 - BIND_SPINE.z));
+        wr_r_raw = {{BEZIER3}}(r_gather, c1, c2, r_wide, sm5(6.08, 6.56, t));
       } else {
-        wr_r_raw = mix(r_recoil, r_dip, sm5(6.34, 6.56, t));
-      }
-    } else if t >= 6.56 {
-      if t < 6.76 {
-        wr_r_raw = r_dip;
-      } else {
-        let c1 = chest_pos + {{Q_ROT}}(spine_q, vec3f(1.88, 1.10 - BIND_SPINE.y, 0.86 - BIND_SPINE.z));
-        let c2 = chest_pos + {{Q_ROT}}(spine_q, vec3f(2.44, 1.82 - BIND_SPINE.y, 0.74 - BIND_SPINE.z));
-        wr_r_raw = {{BEZIER3}}(r_dip, c1, c2, r_chall, sm5(6.76, 7.26, t));
+        let c1 = chest_pos + {{Q_ROT}}(spine_q, vec3f(2.50, 2.75 - BIND_SPINE.y, 0.34 - BIND_SPINE.z));
+        let c2 = chest_pos + {{Q_ROT}}(spine_q, vec3f(2.15, 3.68 - BIND_SPINE.y, 0.26 - BIND_SPINE.z));
+        wr_r_raw = {{BEZIER3}}(r_wide, c1, c2, r_wizard, sm5(6.56, 7.05, t));
       }
     }
 
-    if t >= 2.40 && t < 2.88 {
-      wr_l_raw = vec3f(hl_p3.x, WRIST_Y_PLANT, hl_p3.y);
-    } else if t >= 2.88 && t < 3.60 {
-      let u = sm5(2.88, 3.55, t);
-      let p0 = vec3f(hl_p3.x, WRIST_Y_PLANT, hl_p3.y);
-      wr_l_raw = {{BEZIER3}}(p0, p0 + vec3f(-0.26, 0.42, 0.14), l_guard + vec3f(-0.22, -0.08, 0.12), l_guard, u);
-    } else if t >= 3.60 && t < 5.20 {
-      if t < 3.98 {
-        wr_l_raw = mix(l_guard, l_inhale, sm5(3.60, 3.98, t));
-      } else if t < 4.32 {
-        let c1 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.52, 1.46 - BIND_SPINE.y, 0.82 - BIND_SPINE.z));
-        let c2 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.94, 1.38 - BIND_SPINE.y, 0.62 - BIND_SPINE.z));
-        wr_l_raw = {{BEZIER3}}(l_inhale, c1, c2, l_roar, sm5(3.98, 4.32, t));
+    // LEFT ARM (-X, viewer left): Erupts second & grabs crater rim at 2.02s -> mirrors leap -> leads chest beats -> shaman sweep!
+    var wr_l_raw = vec3f(-1.18, -1.55, -3.15);
+    if t >= 1.55 && t < 2.02 {
+      let u = sm5(1.55, 2.02, t);
+      wr_l_raw = {{BEZIER3}}(
+        vec3f(-1.18, -1.55, -3.15),
+        vec3f(-1.22,  1.85, -2.95),
+        vec3f(-1.22,  2.42, -2.35),
+        RIM_GRAB_L, u
+      );
+    } else if t >= 2.02 && t < 2.70 {
+      wr_l_raw = RIM_GRAB_L; // LOCKED world-space contact onto basalt crater rim!
+    } else if t >= 2.70 && t < 3.55 {
+      let u = clamp((t - 2.70) / 0.85, 0.0, 1.0);
+      wr_l_raw = {{BEZIER3}}(
+        RIM_GRAB_L,
+        vec3f(-1.52, 3.30, -1.45),
+        vec3f(-1.58, 3.20,  0.22),
+        WR_L_LAND, smstep(0.0, 1.0, u)
+      );
+    } else if t >= 3.55 && t < 3.92 {
+      wr_l_raw = WR_L_LAND; // LOCKED foreground ground-slam fist contact!
+    } else if t >= 3.92 && t < 4.46 {
+      let u = sm5(3.92, 4.35, t);
+      wr_l_raw = {{BEZIER3}}(WR_L_LAND, WR_L_LAND + vec3f(-0.45, 0.85, -0.10), l_roar + vec3f(-0.25, -0.20, 0.15), l_roar, u);
+    } else if t >= 4.46 && t < 5.78 {
+      if t < 4.56 {
+        wr_l_raw = mix(l_roar, l_wind, sm5(4.46, 4.56, t));
+      } else if t < 4.74 {
+        let c1 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.98, 1.88 - BIND_SPINE.y, 0.72 - BIND_SPINE.z));
+        let c2 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.10, 1.62 - BIND_SPINE.y, 0.98 - BIND_SPINE.z));
+        wr_l_raw = {{BEZIER3}}(l_wind, c1, c2, l_strike, sm5(4.56, 4.74, t));
+      } else if t < 5.20 {
+        let c1 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.18, 1.54 - BIND_SPINE.y, 0.96 - BIND_SPINE.z));
+        let c2 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-2.02, 1.80 - BIND_SPINE.y, 0.55 - BIND_SPINE.z));
+        wr_l_raw = {{BEZIER3}}(l_strike, c1, c2, l_wind, sm5(4.74, 5.20, t));
+      } else if t < 5.46 {
+        let c1 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-2.00, 1.90 - BIND_SPINE.y, 0.72 - BIND_SPINE.z));
+        let c2 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.08, 1.60 - BIND_SPINE.y, 0.98 - BIND_SPINE.z));
+        wr_l_raw = {{BEZIER3}}(l_wind, c1, c2, l_strike, sm5(5.20, 5.46, t));
       } else {
-        wr_l_raw = l_roar;
+        let c1 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-0.84, 1.38 - BIND_SPINE.y, 0.90 - BIND_SPINE.z));
+        let c2 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-0.98, 1.20 - BIND_SPINE.y, 0.84 - BIND_SPINE.z));
+        wr_l_raw = {{BEZIER3}}(l_strike, c1, c2, l_gather, sm5(5.46, 5.78, t));
       }
-    } else if t >= 5.20 && t < 6.58 {
-      if t < 5.42 {
-        let c1 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.98, 1.56 - BIND_SPINE.y, 0.50 - BIND_SPINE.z));
-        let c2 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-2.08, 1.74 - BIND_SPINE.y, 0.44 - BIND_SPINE.z));
-        wr_l_raw = {{BEZIER3}}(l_roar, c1, c2, l_wind, sm5(5.20, 5.42, t));
-      } else if t < 5.66 {
-        let c1 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-2.08, 1.88 - BIND_SPINE.y, 0.72 - BIND_SPINE.z));
-        let c2 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.15, 1.56 - BIND_SPINE.y, 1.02 - BIND_SPINE.z));
-        wr_l_raw = {{BEZIER3}}(l_wind, c1, c2, l_strike, sm5(5.42, 5.66, t));
-      } else if t < 6.06 {
-        let c1 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.22, 1.44 - BIND_SPINE.y, 0.98 - BIND_SPINE.z));
-        let c2 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-2.10, 1.72 - BIND_SPINE.y, 0.55 - BIND_SPINE.z));
-        wr_l_raw = {{BEZIER3}}(l_strike, c1, c2, l_wind, sm5(5.66, 6.06, t));
-      } else if t < 6.38 {
-        let c1 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-2.10, 1.90 - BIND_SPINE.y, 0.74 - BIND_SPINE.z));
-        let c2 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.12, 1.54 - BIND_SPINE.y, 1.04 - BIND_SPINE.z));
-        wr_l_raw = {{BEZIER3}}(l_wind, c1, c2, l_strike, sm5(6.06, 6.38, t));
+    } else if t >= 5.78 {
+      if t < 6.08 {
+        wr_l_raw = l_gather;
+      } else if t < 6.56 {
+        let c1 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.75, 1.10 - BIND_SPINE.y, 0.86 - BIND_SPINE.z));
+        let c2 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-2.42, 1.58 - BIND_SPINE.y, 0.64 - BIND_SPINE.z));
+        wr_l_raw = {{BEZIER3}}(l_gather, c1, c2, l_wide, sm5(6.08, 6.56, t));
       } else {
-        let c1 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-0.88, 1.30 - BIND_SPINE.y, 0.90 - BIND_SPINE.z));
-        let c2 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.24, 1.10 - BIND_SPINE.y, 0.80 - BIND_SPINE.z));
-        wr_l_raw = {{BEZIER3}}(l_strike, c1, c2, l_dip, sm5(6.38, 6.58, t));
-      }
-    } else if t >= 6.58 {
-      if t < 6.76 {
-        wr_l_raw = l_dip;
-      } else {
-        let c1 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.88, 1.10 - BIND_SPINE.y, 0.86 - BIND_SPINE.z));
-        let c2 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-2.44, 1.82 - BIND_SPINE.y, 0.74 - BIND_SPINE.z));
-        wr_l_raw = {{BEZIER3}}(l_dip, c1, c2, l_chall, sm5(6.76, 7.26, t));
+        let c1 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-2.50, 2.75 - BIND_SPINE.y, 0.34 - BIND_SPINE.z));
+        let c2 = chest_pos + {{Q_ROT}}(spine_q, vec3f(-2.15, 3.68 - BIND_SPINE.y, 0.26 - BIND_SPINE.z));
+        wr_l_raw = {{BEZIER3}}(l_wide, c1, c2, l_wizard, sm5(6.56, 7.05, t));
       }
     }
 
-    let air_l = smstep(2.88, 3.08, t);
-    let air_r = smstep(2.55, 2.75, t);
-    let hz_w = select(3.2, 5.0, t < 6.65);
-    let zeta_w = select(0.44, 0.65, t < 6.65);
+    // Spring follow active only during free-air Beats 4-5 (strict 0.000mm contact lock on rim grab & ground slam!)
+    let free_arm = smstep(3.92, 4.18, t);
+    let hz_w = select(4.2, 5.2, t < 6.00);
+    let zeta_w = select(0.56, 0.64, t < 6.00);
     let lx = {{SPRING_F}}(wr_l_s.x, wr_l_sv.x, wr_l_raw.x, hz_w, zeta_w, step_dt);
     let ly = {{SPRING_F}}(wr_l_s.y, wr_l_sv.y, wr_l_raw.y, hz_w, zeta_w, step_dt);
     let lz = {{SPRING_F}}(wr_l_s.z, wr_l_sv.z, wr_l_raw.z, hz_w, zeta_w, step_dt);
     let rx = {{SPRING_F}}(wr_r_s.x, wr_r_sv.x, wr_r_raw.x, hz_w, zeta_w, step_dt);
     let ry = {{SPRING_F}}(wr_r_s.y, wr_r_sv.y, wr_r_raw.y, hz_w, zeta_w, step_dt);
     let rz = {{SPRING_F}}(wr_r_s.z, wr_r_sv.z, wr_r_raw.z, hz_w, zeta_w, step_dt);
-    wr_l_s = mix(wr_l_raw, vec3f(lx.x, ly.x, lz.x), air_l);
-    wr_l_sv = vec3f(lx.y, ly.y, lz.y) * air_l;
-    wr_r_s = mix(wr_r_raw, vec3f(rx.x, ry.x, rz.x), air_r);
-    wr_r_sv = vec3f(rx.y, ry.y, rz.y) * air_r;
+    wr_l_s = mix(wr_l_raw, vec3f(lx.x, ly.x, lz.x), free_arm);
+    wr_l_sv = vec3f(lx.y, ly.y, lz.y) * free_arm;
+    wr_r_s = mix(wr_r_raw, vec3f(rx.x, ry.x, rz.x), free_arm);
+    wr_r_sv = vec3f(rx.y, ry.y, rz.y) * free_arm;
 
     if tick == total_ticks {
-      let ank_l_tgt = vec3f(fl_st.pos.x, ANKLE_Y_PLANT + fl_st.pos.y, fl_st.pos.z);
-      let ank_r_tgt = vec3f(fr_st.pos.x, ANKLE_Y_PLANT + fr_st.pos.y, fr_st.pos.z);
+      // ---- 7. Hind Legs Trajectory (Inner Caldera Climb -> Tucked Airborne Leap -> Ground-Slam Plant) ----
+      var ank_l_tgt = vec3f(-0.84, pelvis_pos.y - 0.80, pelvis_pos.z - 0.14);
+      var ank_r_tgt = vec3f( 0.84, pelvis_pos.y - 0.80, pelvis_pos.z - 0.14);
+      if t >= 2.70 && t < 3.55 {
+        let u = clamp((t - 2.70) / 0.85, 0.0, 1.0);
+        let p0_l = vec3f(-0.84, 0.36, -3.35);
+        let p0_r = vec3f( 0.84, 0.36, -3.35);
+        ank_l_tgt = {{BEZIER3}}(p0_l, vec3f(-0.86, 2.35, -2.15), vec3f(-0.86, 2.25, -0.70), FL_LAND, smstep(0.0, 1.0, u));
+        ank_r_tgt = {{BEZIER3}}(p0_r, vec3f( 0.86, 2.35, -2.15), vec3f( 0.86, 2.25, -0.70), FR_LAND, smstep(0.0, 1.0, u));
+      } else if t >= 3.55 {
+        ank_l_tgt = FL_LAND;
+        ank_r_tgt = FR_LAND;
+      }
 
-      let arm_rest_l = {{Q_ROT}}(spine_q, normalize(vec3f(-0.22, -0.82, 0.52)));
-      let arm_pole_l = {{Q_ROT}}(spine_q, normalize(vec3f(-0.45, -0.10, -0.88)));
-      let arm_rest_r = {{Q_ROT}}(spine_q, normalize(vec3f( 0.22, -0.82, 0.52)));
-      let arm_pole_r = {{Q_ROT}}(spine_q, normalize(vec3f( 0.45, -0.10, -0.88)));
+      // Smoothly elevate arm rest_dir & pole during Beat 2 upward crust burst & Beat 5 overhead wizard summon
+      // so dot(along, rest_dir) stays > 0.55 everywhere (mathematically eliminates overhead IK pole flip!).
+      let burst_elev_r = sm5(1.26, 1.54, t) * (1.0 - sm5(1.62, 1.92, t));
+      let burst_elev_l = sm5(1.56, 1.82, t) * (1.0 - sm5(1.90, 2.15, t));
+      let wiz_elev     = sm5(6.18, 6.96, t);
+      let elev_l = clamp(max(burst_elev_l * 0.65, wiz_elev), 0.0, 1.0);
+      let elev_r = clamp(max(burst_elev_r * 0.72, wiz_elev), 0.0, 1.0);
+
+      let arm_rest_l = {{Q_ROT}}(spine_q, normalize(mix(vec3f(-0.22, -0.82, 0.52), vec3f(-0.55, 0.78, 0.28), elev_l)));
+      let arm_pole_l = {{Q_ROT}}(spine_q, normalize(mix(vec3f(-0.50, -0.12, -0.86), vec3f(-0.82, -0.26, -0.50), elev_l)));
+      let arm_rest_r = {{Q_ROT}}(spine_q, normalize(mix(vec3f( 0.22, -0.82, 0.52), vec3f( 0.55, 0.78, 0.28), elev_r)));
+      let arm_pole_r = {{Q_ROT}}(spine_q, normalize(mix(vec3f( 0.50, -0.12, -0.86), vec3f( 0.82, -0.26, -0.50), elev_r)));
+
       let leg_rest_l = {{Q_ROT}}(pelvis_q, normalize(vec3f(-0.18, -0.96, -0.18)));
       let leg_pole_l = {{Q_ROT}}(pelvis_q, normalize(vec3f(-0.35,  0.25,  0.90)));
       let leg_rest_r = {{Q_ROT}}(pelvis_q, normalize(vec3f( 0.18, -0.96, -0.18)));
       let leg_pole_r = {{Q_ROT}}(pelvis_q, normalize(vec3f( 0.35,  0.25,  0.90)));
 
-      // soft=0.03 during walk -> tall straight supporting arms with 0.000 mm planted drift!
-      let soft_arm = mix(0.03, 0.08, smstep(2.40, 2.90, t));
-      let soft_leg = mix(0.04, 0.07, smstep(2.40, 2.90, t));
+      // Tight soft=0.03 during rim grab & ground slam -> 0.000mm contact error!
+      let soft_arm = mix(0.03, 0.07, smstep(4.00, 4.50, t));
+      let soft_leg = 0.04;
 
-      out_wr_l = {{SOFT_END}}(sh_l, wr_l_s, L1_ARM_L, L2_ARM_L, arm_pole_l, soft_arm);
-      out_el_l = {{SOFT_IK}}(sh_l, wr_l_s, L1_ARM_L, L2_ARM_L, arm_pole_l, arm_rest_l, soft_arm);
-      out_wr_r = {{SOFT_END}}(sh_r, wr_r_s, L1_ARM_R, L2_ARM_R, arm_pole_r, soft_arm);
-      out_el_r = {{SOFT_IK}}(sh_r, wr_r_s, L1_ARM_R, L2_ARM_R, arm_pole_r, arm_rest_r, soft_arm);
+      out_wr_l  = {{SOFT_END}}(sh_l, wr_l_s, L1_ARM_L, L2_ARM_L, arm_pole_l, soft_arm);
+      out_el_l  = {{SOFT_IK}}(sh_l, wr_l_s, L1_ARM_L, L2_ARM_L, arm_pole_l, arm_rest_l, soft_arm);
+      out_wr_r  = {{SOFT_END}}(sh_r, wr_r_s, L1_ARM_R, L2_ARM_R, arm_pole_r, soft_arm);
+      out_el_r  = {{SOFT_IK}}(sh_r, wr_r_s, L1_ARM_R, L2_ARM_R, arm_pole_r, arm_rest_r, soft_arm);
 
       out_ank_l = {{SOFT_END}}(hip_l, ank_l_tgt, L1_LEG, L2_LEG, leg_pole_l, soft_leg);
       out_kn_l  = {{SOFT_IK}}(hip_l, ank_l_tgt, L1_LEG, L2_LEG, leg_pole_l, leg_rest_l, soft_leg);
       out_ank_r = {{SOFT_END}}(hip_r, ank_r_tgt, L1_LEG, L2_LEG, leg_pole_r, soft_leg);
       out_kn_r  = {{SOFT_IK}}(hip_r, ank_r_tgt, L1_LEG, L2_LEG, leg_pole_r, leg_rest_r, soft_leg);
 
+      out_com = vec3f(0.0, com_y, com_z);
       out_pelvis_pos = pelvis_pos;
       out_pelvis_q = pelvis_q;
       out_chest_pos = chest_pos;
@@ -671,20 +605,18 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
       out_sh_r = sh_r;
       out_hip_l = hip_l;
       out_hip_r = hip_r;
-      out_hand_open = sm5(6.74, 7.22, t);
-      out_hl_sw = hl_sw;
-      out_hr_sw = hr_sw;
-      out_hl_u = hl_st.swing_u;
-      out_hr_u = hr_st.swing_u;
-      out_fl_sw = fl_sw;
-      out_fr_sw = fr_sw;
+      out_hand_open = sm5(6.15, 6.95, t);
       out_rumble = rumble_sig;
       out_roar_pk = roar_pk_sig;
-      out_flash = clamp(chest_flash, 0.0, 1.0);
+      out_flash = chest_flash;
+      out_eruption = eruption_int;
+      out_erupt_age = erupt_age;
+      out_wiz_env = wiz_raise;
+      out_slam_shock = slam_shock;
     }
   }
 
-  // 7. Build exact rigid bone frames for all 65 Basalt slabs + Head
+  // ---- 8. Build Exact Rigid Bone Frames for All 65 Obsidian Slabs + Head ----
   let f_pelvis = frame_from_q(BIND_PELVIS, out_pelvis_pos, out_pelvis_q);
   let f_chest  = frame_from_q(BIND_SPINE, out_chest_pos, out_spine_q);
 
@@ -715,29 +647,24 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
   let f_thigh_r = frame_from_seg(BIND_HIP_R, BIND_KN_R, bind_kn_pole_r, out_hip_r, out_kn_r, live_kn_pole_r);
   let f_shin_r  = frame_from_seg(BIND_KN_R, BIND_ANK_R, bind_kn_pole_r, out_kn_r, out_ank_r, live_kn_pole_r);
 
-  let act_l = sm5(2.88, 3.35, target_t);
-  let act_r = sm5(2.55, 3.05, target_t);
-  let roar_phase  = sm5(3.92, 4.24, target_t) * (1.0 - sm5(5.12, 5.40, target_t));
-  let chest_phase = sm5(5.25, 5.48, target_t) * (1.0 - sm5(6.48, 6.68, target_t));
+  let act_phase   = sm5(3.95, 4.35, target_t);
+  let roar_phase  = sm5(4.02, 4.35, target_t) * (1.0 - sm5(5.65, 5.95, target_t));
+  let chest_phase = sm5(4.48, 4.68, target_t) * (1.0 - sm5(5.62, 5.82, target_t));
+  let wiz_phase   = sm5(6.20, 7.00, target_t);
 
-  // Relaxed gorilla flexed/curled wrist during arm swing, flattening gently into knuckle plant!
-  let wrist_curl_l = 0.44 * out_hl_sw * (1.0 - 0.35 * out_hl_u);
-  let wrist_curl_r = 0.44 * out_hr_sw * (1.0 - 0.35 * out_hr_u);
-
-  let hand_yaw_l   = mix(WALK_YAW, yaw + 0.42 * roar_phase + 0.85 * chest_phase - 0.32 * out_hand_open, act_l);
-  let hand_pitch_l = wrist_curl_l * (1.0 - act_l) + (-0.32 - 0.48 * roar_phase + 0.18 * chest_phase - 0.55 * out_hand_open) * act_l;
-  let hand_roll_l  = (0.65 * roar_phase + 0.72 * chest_phase + 2.35 * out_hand_open) * act_l;
+  let hand_yaw_l   = (yaw + 0.42 * roar_phase + 0.85 * chest_phase - 0.35 * wiz_phase) * act_phase;
+  let hand_pitch_l = (-0.28 - 0.42 * roar_phase + 0.16 * chest_phase - 1.45 * wiz_phase) * act_phase;
+  let hand_roll_l  = (0.60 * roar_phase + 0.72 * chest_phase + 2.40 * wiz_phase) * act_phase;
   let f_hand_l = frame_from_q(BIND_WR_L, out_wr_l, rot_yxz(hand_yaw_l, hand_pitch_l, hand_roll_l));
 
-  let hand_yaw_r   = mix(WALK_YAW, yaw - 0.42 * roar_phase - 0.85 * chest_phase + 0.32 * out_hand_open, act_r);
-  let hand_pitch_r = wrist_curl_r * (1.0 - act_r) + (-0.32 - 0.48 * roar_phase + 0.18 * chest_phase - 0.55 * out_hand_open) * act_r;
-  let hand_roll_r  = (-0.65 * roar_phase - 0.72 * chest_phase - 2.35 * out_hand_open) * act_r;
+  let hand_yaw_r   = (yaw - 0.42 * roar_phase - 0.85 * chest_phase + 0.35 * wiz_phase) * act_phase;
+  let hand_pitch_r = (-0.28 - 0.42 * roar_phase + 0.16 * chest_phase - 1.45 * wiz_phase) * act_phase;
+  let hand_roll_r  = (-0.60 * roar_phase - 0.72 * chest_phase - 2.40 * wiz_phase) * act_phase;
   let f_hand_r = frame_from_q(BIND_WR_R, out_wr_r, rot_yxz(hand_yaw_r, hand_pitch_r, hand_roll_r));
 
-  let foot_yaw_l = mix(WALK_YAW, 0.0, sm5(3.00, 3.44, target_t));
-  let foot_yaw_r = mix(WALK_YAW, 0.0, sm5(2.64, 3.08, target_t));
-  let f_foot_l = frame_from_q(BIND_ANK_L, out_ank_l, rot_yxz(foot_yaw_l, -0.24 * out_fl_sw, 0.0));
-  let f_foot_r = frame_from_q(BIND_ANK_R, out_ank_r, rot_yxz(foot_yaw_r, -0.24 * out_fr_sw, 0.0));
+  let air_foot_pitch = -0.35 * select(0.0, sin(PI * clamp((target_t - 2.70) / 0.85, 0.0, 1.0)), target_t > 2.70 && target_t < 3.55);
+  let f_foot_l = frame_from_q(BIND_ANK_L, out_ank_l, rot_yxz(0.0, air_foot_pitch, 0.0));
+  let f_foot_r = frame_from_q(BIND_ANK_R, out_ank_r, rot_yxz(0.0, air_foot_pitch, 0.0));
 
   var g_min: array<vec3f, 8>;
   var g_max: array<vec3f, 8>;
@@ -776,7 +703,7 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
       let is_l = i <= 32u;
       let kn_bar = select(vec3f(1.46, 0.25, 1.24), vec3f(-1.46, 0.25, 0.98), is_l);
       let spread_x = clamp((center_b.x - kn_bar.x) * 2.2, -1.0, 1.0);
-      let q_uncurl = rot_yxz(spread_x * 0.22 * out_hand_open, -0.58 * out_hand_open, 0.0);
+      let q_uncurl = rot_yxz(spread_x * 0.26 * out_hand_open, -0.62 * out_hand_open, 0.0);
       center_b = kn_bar + {{Q_ROT}}(q_uncurl, center_b - kn_bar);
       q_finger = q_uncurl;
     }
@@ -829,16 +756,18 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
   let kn_r_deg = degrees({{HINGE_ANGLE}}(out_hip_r, out_kn_r, out_ank_r));
 
   let brow_proj = 0.015 + 0.028 * brow_f;
-  let ember_mag = 1.0 + 1.2 * out_rumble + 2.8 * out_roar_pk + 0.65 * out_flash;
+  // Strictly zero ember boost during Beats 1-3 (t <= 4.00s); blazing in Beats 4-5!
+  let ember_mag = select(0.0, 1.2 + 1.4 * out_rumble + 2.8 * out_roar_pk + 0.65 * out_flash, target_t > 4.00);
   GolemMeta[0] = PosedMeta(
     vec4f(head_w, jaw),
     head_q_inv,
     vec4f(brow_proj, brow_f, brow_a, ember_mag),
     vec4f(eye_l_w, 0.14),
     vec4f(eye_r_w, 0.14),
-    vec4f(com.x, bob_y, com.y, yaw),
+    vec4f(out_com.x, out_com.y, out_com.z, yaw),
     groups_out,
     vec4f(el_l_deg, el_r_deg, kn_l_deg, kn_r_deg),
-    vec4f(out_rumble, out_roar_pk, out_flash, target_t)
+    vec4f(out_rumble, out_roar_pk, out_flash, target_t),
+    vec4f(out_eruption, out_erupt_age, out_wiz_env, out_slam_shock)
   );
 }
