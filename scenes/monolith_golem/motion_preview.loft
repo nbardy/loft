@@ -103,12 +103,13 @@ struct PosedBlock {
 }
 
 # PosedMeta carries head pose, dual-signal lava parameters (rumble_signal, roar_peak_signal,
-# impact_flash), 8 hierarchical group bounding spheres, and live IK audit telemetry.
+# impact_flash), 8 hierarchical group bounding spheres, live IK audit telemetry, and
+# volcano caldera / twin-plume wizard eruption state.
 struct PosedMeta {
   head_pos_jaw: v4, head_q_inv: v4, brow_ember: v4,
   eye_l: v4, eye_r: v4, com_yaw: v4,
   g0: v4, g1: v4, g2: v4, g3: v4, g4: v4, g5: v4, g6: v4, g7: v4,
-  audit0: v4, lava_sig: v4
+  audit0: v4, lava_sig: v4, volcano_sig: v4
 }
 
 camera Main { eye: [0.0, 1.48, 7.60]@World, at: [0.0, 1.42, 0.0]@World, fov: 0.60 }
