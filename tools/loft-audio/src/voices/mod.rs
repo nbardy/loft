@@ -1,5 +1,6 @@
 pub mod engine;
 pub mod gorilla;
+pub mod silverback;
 pub mod singing;
 pub mod volcano;
 

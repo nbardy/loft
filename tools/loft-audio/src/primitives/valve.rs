@@ -128,7 +128,7 @@ pub struct LarynxStep {
     pub flow: f64,
     pub lung_flow: f64,
     pub pocket_pressure: f64,
-    pub(crate) jet_pressure_pa: f64,
+    pub jet_pressure_pa: f64,
     pub work_slack_j: f64,
 }
 
