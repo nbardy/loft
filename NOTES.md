@@ -41,3 +41,7 @@ Take the local fracture chart used by the geometry, with its socket origin on th
 ## 2026-12-06 16:30 UTC · Measure the chip width at the portrait lens
 
 The first width of 0.070 fracture scales is a prior. A center-weighted head portrait exposes a different mixture of banks and broad facets than the old full-body camera. Integrate the same red/green material weights used by the surface, then bisect the bank half-width on a 384 px rest capture if necessary. Freeze the measured value for the full-resolution plates. This adjusts physical chip extent and leaves the BSDFs, camera and anatomy fixed.
+
+## 2026-12-06 16:31 UTC · Tie the vocal drive to the archived nasal grunt
+
+The primary checkout contains the 24 Hz controls accompanying the 3D FDTD gorilla nasal grunt. Select frames 0, 10, 33 and 38 for silence, first breath crest, main onset and sustained peak. The fifth pose is after the recording has ended and the source has shut. Keep look-up and gape independently staged so the loaded jaw opens after intake. This replaces the initial unmeasured material-study vocal envelope. Store the source filename and checksum with the measurements; the image capture time holds the lens fixed.

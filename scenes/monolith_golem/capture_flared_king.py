@@ -12,7 +12,13 @@ import subprocess
 import numpy as np
 from PIL import Image, ImageDraw
 from compose_composite import font, lin, load
-from capture_grounded import HERE, NAMES, POSES, POSE_KEYS, server
+from capture_grounded import HERE, NAMES, POSE_KEYS, server
+
+# The two source channels are samples of the archived 24 Hz FDTD AudioSignals table.
+# The final pose follows the recording. Neck and jaw are separately art-directed.
+AUDIO_FRAMES = [0, 10, 33, 38, None]
+POSES = [(0., 0., 0., 0.), (.3285604367, .3865416902, .72, .05),
+         (.4781451852, .5625237473, .91, .53), (.85, 1., .71, 1.), (0., 0., .18, .10)]
 
 
 def capture(folder, groups):
@@ -76,7 +82,7 @@ def capture_group(folder, group, common, post):
             else:
                 high = width
             width = .5*(low+high)
-            request["live"]["chip_width"] = width
+            request = request | {"live": request["live"] | {"chip_width": width}}
             post("render", request)
         else:
             raise ValueError("Failed to bracket 8% basalt")
@@ -106,7 +112,7 @@ def compose(archive):
         finite, invalid = (hdr == 0).all(2), (hdr == [255,0,255]).all(2)
         if not (finite | invalid).all():
             raise ValueError("Unexpected HDR audit encoding")
-        frames.append(dict(pose=label, **dict(zip(POSE_KEYS, POSES[i], strict=True)),
+        frames.append(dict(pose=label, fdtd_frame=AUDIO_FRAMES[i], **dict(zip(POSE_KEYS, POSES[i], strict=True)),
                            fissure_px=counts[0], eye_px=counts[1], body_px=counts[2],
                            nonfinite_hdr_px=int(invalid.sum()), hdr_px=int(finite.size)))
     recess = lin(evidence/"recession.png")
@@ -114,6 +120,9 @@ def compose(archive):
     mismatch = np.count_nonzero((support>0) != (recess[:,:,1]>0))
     metrics = dict(study="face_02_flared_nostril_king", engine="multi_bounce_hdr",
                    source_revision=revisions.pop(), samples_per_pixel=24, max_path_vertices=3,
+                   audio_reference=dict(path="out/audio_3d_loft/gorilla_nostril_grunt_3d_signals.json",
+                       sha256="4b20ec55e2d6215b7380d7f4304f68bb5f566648d8ad205e0a16ff4eef3ee2b1",
+                       rate_hz=24, settle="after end of recording"),
                    allocation="agent-build shared 50% GPU burst", frames=frames,
                    material_measurement="Inverse-sRGB area weights on visible skull and slabs in the rest portrait. Eyes and background excluded.",
                    glass_fraction=float(glass), basalt_fraction=float(basalt),
