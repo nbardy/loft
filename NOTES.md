@@ -45,3 +45,9 @@ The canonical 2.5× face crop takes only 205 native pixels from this body frame.
 ## 2026-12-06 17:38 UTC · Recenter the portrait window before tracing the enlarged views
 
 The first three full-frame readbacks show the intended cold → amber → orange progression. In the inherited face/shoulder crop the far orbital fissure reaches the right border, with almost half the tile occupied by the opposite shoulder. Keep the same orbit, perspective, exposure and 0.4 × 0.4 film-window size. Move the window to UV (0.38, 0.15)–(0.78, 0.55) so both sockets and the chin have room. A tighter crop would lose the crown. The observed onset thumbnail in this revised window includes both orbital cuts and the cheek silhouette.
+
+## 2026-12-06 17:41 UTC · First complete matched sheets
+
+Inspected both assembled WebPs. Rest reads as polished black glass at thumbnail scale; the chin and fists remain distinct against the brighter floor. The amber eye beds at Rumble turn orange at Onset and saturated red at Peak. The fixed camera exposes the lifted muzzle and return to a quiet, slightly raised Settle. The brightest card reflection on the brow competes with the sockets at rest. The close inset is softer than the specimen in this initial print. The optically sampled portraits are queued.
+
+All five full-body support readbacks contain zero body-emitter pixels. The fissures cover 0, 423, 684, 797 and 0 pixels in order. At peak the 797 pixels agree with the independent 1 mm skull recession check on every ray tap. The 410 emitting eye pixels lie on the separately modeled socket insets. All five full-body frames and the specimen pass the HDR check. The initial print and its metrics are preserved in evidence/swiftshader/body_crop_sheets.
