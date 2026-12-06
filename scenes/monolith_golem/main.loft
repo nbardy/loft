@@ -71,8 +71,27 @@ pub fn head_sculpt(q: p3@World, brow: f, drop: f, gape: f) -> f {
     ellipsoid(v3(x,y+0.279+0.32*x*x,z-0.442)@World,[0.307,0.023,0.085])
   }
   let lip = smax(face,-mouth,0.012)
+  # Face 03 crown: swept-up obsidian brow plates rising up and back off the ridge.
+  # The rotation (0.80, 0.60) is orthonormal, so the plate keeps a unit slope bound.
+  let bu = 0.80*(y-0.400)+0.60*(z-0.215)
+  let bv = 0.80*(z-0.215)-0.60*(y-0.400)
+  let brow_plate = smax(round_box(v3(a-0.235-0.30*bu, bu, bv)@World,[0.125,0.205,0.040],0.012),
+    0.62*bu+0.78*(a-0.33)-0.11,0.012)
+  # Jagged tectonic crest: a tall midline blade plus two temple plates leaning outward.
+  let crest_mid = smax(round_box(v3(x, y-0.660, z-0.02+0.35*(y-0.660))@World,[0.032,0.170,0.190],0.010),
+    0.71*y+0.70*z-0.60,0.010)
+  let crest_mid2 = smax(crest_mid,0.71*y-0.70*z-0.58,0.010)
+  let tp = v3(a-0.300-0.30*(y-0.580), y-0.580, z+0.030)@World
+  let crest_side = smax(round_box(tp,[0.030,0.150,0.130],0.010),0.80*(y-0.580)+0.60*(a-0.300)-0.120,0.010)
+  let crowned = smin(smin(smin(lip,brow_plate,0.030),crest_mid2,0.024),crest_side,0.024)
+  # Carved geometric orbital channels: straight grooves fanning up and out from each socket.
+  let ch_up = capsule([a,y,z]@World,[0.245,0.115,0.445]@World,[0.300,0.330,0.380]@World,0.016)
+  let ch_out = capsule([a,y,z]@World,[0.300,0.055,0.415]@World,[0.440,0.020,0.300]@World,0.015)
+  let ch_low = capsule([a,y,z]@World,[0.230,0.005,0.440]@World,[0.290,-0.120,0.405]@World,0.013)
+  let channels = min(ch_up,min(ch_out,ch_low))
+  let carved = smax(crowned,-channels,0.006)
   let crown_split = max(abs(x+0.19*y-0.076)-0.012, max(0.33-y,0.17-z))
-  smax(lip,-crown_split,0.009)
+  smax(carved,-crown_split,0.009)
 }
 
 fn head_field(q: p3@World) -> f = head_sculpt(q,brow_proj,jaw_drop,0.0)

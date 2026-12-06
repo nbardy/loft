@@ -33,7 +33,9 @@ fn roar_radiance(rest: vec3f, peak: f32) -> vec3f {
 }
 
 fn socket_ember(p: vec3f,width: f32,side: u32,signals: vec2f) -> vec3f {
-  // Quiet coals stay below the film knee. The roar opens the hot pool.
+  // Face 03: the sockets are cold black glass at rest (rumble=0, peak=0). Quiet coals
+  // appear only once the rumble starts; the roar opens the hot pool.
   let opening = max(.25*signals.x,signals.y);
-  return (.025+.63*opening)*roar_radiance(molten_eye(p,width,0.,side),signals.y);
+  let quiet = select(0.,.025,max(signals.x,signals.y)>0.);
+  return (quiet+.63*opening)*roar_radiance(molten_eye(p,width,0.,side),signals.y);
 }
