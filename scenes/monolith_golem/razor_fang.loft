@@ -58,7 +58,8 @@ fn skull(p:p3@World) -> f {
   let oral = egg(x,y+0.317-0.12*a-0.12*g*a,z-0.567,[0.302,0.097+0.046*g,0.260])
   let lip = ssub(face,oral,0.016)
   let rear = egg(x,y+0.26,z-0.210,[0.282,0.180,0.149])
-  let head = smin(lip,rear,0.039)
+  let throat = egg(x,y+0.269,z-0.370,[0.138,0.080,0.087])
+  let head = smin(lip,ssub(rear,throat,0.013),0.039)
   # Inverse rotation about the condyle carries the lower lip and chin together.
   let j = pitch(v3(x,y+0.170,z-0.066),0.65*g)
   let jaw = block(j.x,j.y+0.155,j.z-0.244,[0.284,0.134,0.218],0.113)

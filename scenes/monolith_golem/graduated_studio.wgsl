@@ -15,7 +15,7 @@ fn softbox(i: u32) -> Softbox {
   switch i {
     case 0u: { axis = vec3f(-.28,.94,.19); aperture = vec2f(.70,.32); intensity = vec3f(3.2,3.7,4.6); }
     case 1u: { axis = vec3f(-.79,.42,.47); aperture = vec2f(.40,.65); intensity = vec3f(5.2,4.3,3.6); }
-    case 2u: { axis = vec3f(.86,.33,-.37); aperture = vec2f(.15,.61); intensity = vec3f(3.,4.4,5.9); }
+    case 2u: { axis = vec3f(.89,-.19,-.40); aperture = vec2f(.19,.56); intensity = vec3f(3.,4.4,5.9); }
     default: { axis = vec3f(.53,.24,.81); aperture = vec2f(.19,.34); intensity = vec3f(2.8,3.0,3.3); }
   }
   axis = normalize(axis);

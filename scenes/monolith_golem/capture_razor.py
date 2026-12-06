@@ -20,7 +20,7 @@ def capture(archive, group, size, spp):
     folder.mkdir(parents=True, exist_ok=True)
     records = {}
     with server(HERE/"razor_fang.loft", folder) as post:
-        def shot(name, i=0, angle=-.055, wide=False, **controls):
+        def shot(name, i=0, angle=-.030, wide=False, **controls):
             live = dict(seed=1, variant=0, audit_hdr=0, audit_lava=0, carve_volume=1,
                         volume_channel=0, source_regions=0, samples_per_pixel=spp, clay_view=0, wide_view=int(wide))
             live.update(zip(KEYS, POSES[i]))

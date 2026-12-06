@@ -31,3 +31,9 @@ Use curved flake fronts to turn the shading normal across each glass facet. A na
 ## 2026-12-06 18:51 UTC · Source controls before the optical score
 
 The peak bare-host probe gives 740 visible palate-mask pixels in a 190² view. Two glass canines interrupt the upper edge of the mouth. This is a geometry probe excluding eyes and orbital excavation. Both changed entry points pass the warmed Loft checker and both grammar recognizers. Positive eye area is expected at onset and peak; neck tilt changes the projected size of the same insert. Measure that area without using an increase in its pixel count as a proxy for brightness.
+
+## 2026-12-06 18:52 UTC · First optical pilot and revision
+
+The 160 px software portrait measures 95.30% glass, 4.70% rind, zero granite on the rest skull. Dark mirror facets catch the pale rectangular rig on the brow and muzzle. At peak the inherited socket cut runs an uninterrupted bright stripe down toward the mouth. The palate looks like a bright red patch, and the near canine is hard to distinguish from the surrounding black cheek. Preserve these four lossless pilot images.
+
+Shorten the lower orbital branch and compress its width. Carve a central hollow in the palate and let hotter side folds frame a darker gullet. Turn the matched portrait slightly toward front and lower the cool strip card so a chipped tooth can catch the light. Retain the measured phase threshold. Increasing pigment or painting white teeth would violate the black-glass study. Predict a cold gap between eyes and mouth, a darker oral centre and two separate, tapered upper teeth at peak.

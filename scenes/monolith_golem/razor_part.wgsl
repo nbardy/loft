@@ -27,11 +27,12 @@ fn part_surface(p:vec3f,n:vec3f,gravity:vec3f,fp:MaterialFootprint,
     }
     // The throat is the deep, front-facing back wall behind the dental arcade.
     // Its front depth limit keeps the lips and both rows of teeth cold.
-    let throat = length((p.xy-vec2f(.0,-.278))/vec2f(.209,.108));
+    let throat = length((p.xy-vec2f(.0,-.278))/vec2f(.239,.117));
     let backwall = smoothstep(.18,.26,p.z)*(1.-smoothstep(.367,.408,p.z))*smoothstep(.13,.55,n.z);
-    let cords = .45+.55*pow(.5+.5*cos(74.*p.y+18.*abs(p.x)+3.*sin(15.*p.x)),2.);
-    maw = pow(signal.y,1.4)*(1.-smoothstep(.64,1.,throat))*backwall*cords*
-          mix(vec3f(1.9,.26,.027),vec3f(3.9,.025,.045),signal.y);
+    let cords = .22+.78*pow(.5+.5*cos(70.*p.y+23.*abs(p.x)+2.*sin(14.*p.x)),2.);
+    let gullet = smoothstep(.030,.146,length((p.xy-vec2f(.0,-.271))*vec2f(.84,1.48)));
+    maw = pow(signal.y,1.4)*(1.-smoothstep(.48,1.,throat))*backwall*cords*(.055+.945*gullet)*
+          mix(vec3f(1.9,.26,.027),vec3f(3.25,.021,.033),signal.y);
   }
   if round({{VOLUME_CONTROLS}}().y)==6. {
     var weights = vec3f(1.-rind,rind,0.);
