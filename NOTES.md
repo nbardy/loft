@@ -43,3 +43,34 @@ Before modifying any shader or SDF geometry, capture a fast v3 baseline preview 
 
 ### Visual Critique
 *(Pending Attempt 1 preview render & inspection)*
+
+### Visual Critique (Attempt 1 — Inspected `out/cpu_attempt1/renders/cpu_clay_4view.webp`)
+**Honest Score: 5.5/10 — Material darkness & zero-granite calibration hit target (`98.99%` glass / `1.01%` charcoal seam / `0.00%` granite, `0` rest lava, `0` outside-recession), BUT the 4-view clay gate exposed six major sculptural & crack-scale defects:**
+1. **Boxy "Lego-brick" brow & cheek silhouette (Panels 1 & 3):** The overhanging brow shelf read as a flat rectangular block bolted onto a round balloon cranium, with a stepped vertical box jaw in 90° side profile instead of a sweeping, predatory silverback skull.
+2. **Forehead "buttonhole" glabella cut (Panel 1):** The ellipsoid glabella cutout carved an unnatural oval pit right between the brows.
+3. **Eyes bulging out like oval black pills (Panels 1 & 3):** Eyeballs protruded past the socket rim instead of sitting deeply hooded under an overhanging razor brow shelf + sculpted upper/lower orbital rims.
+4. **Weak nose & nostrils:** Nose bridge lacked a commanding vertical obsidian nasal keel and wide, flared muscular gorilla nostril wings/cavities.
+5. **Oversized ragged orbital craters slashing across the mouth (Panels 1 & 4):** The lower cheek `fracture_profile` branch was too wide (`scale_dn = 0.215`) and unbounded below `y`, ripping craters right through the lips; and the dead-center `crown_split` looked like a forehead zipper.
+6. **Glossy patent-leather feel on smooth planes (Panel 2):** Smooth rounded primitives reflected softboxes like black lacquer instead of chiseled, faceted volcanic obsidian glass with crisp conchoidal cleavage ridges.
+
+---
+
+## Attempt 2 — True Silverback Monolith Anatomy + Chiseled Conchoidal Obsidian Facets + Sleek Orbital Fissures
+### Hypothesis
+1. **Organic-Yet-Chiseled Silverback Cranium & Brow (`head_sculpt()` in `scenes/monolith_golem/main.loft`):**
+   - Replace the balloon skull + boxy brow with a **swept-back silverback cranium & tall muscular sagittal crest** (`z` swept back along `-0.28*y`), carved with **deep concave temporal fossae** behind the brow ridge so the 90° side profile has an unmistakable apex gorilla skull silhouette!
+   - Sculpt a **continuous, swept, razor-faceted supraorbital brow shelf** that curves naturally back around the temples (`z` follows `-0.52*a*a`), dips aggressively at the glabella in a sharp V-scowl (using a subtle narrow vertical frown crease, NEVER an oval hole!), and overhangs forward to `z ≈ 0.56` with a razor-sharp downward hood (`y ≈ 0.115`) deeply shadowing the eye sockets.
+   - Add **sculpted lower orbital rims + swept angular zygomatic arches** wrapping back into the skull, framing the eyes (`eye_field` narrowed to fierce predator slits `0.034`) so the eyes sit **deeply recessed inside dark obsidian caverns** (never bulging out!).
+   - Sculpt an unmistakable **bold vertical obsidian nasal keel** flaring into a **wide muscular gorilla nose shield (`width ~ 0.185`) with sculpted curved alar wings and two deep arched nostril cavities**.
+   - Sculpt a **sweeping prognathic gorilla muzzle & tapered, angular-faceted heavy mandible** with clean mandibular rami sweeping back into the cheeks (eliminating the boxy step in 90° side profile!).
+   - Replace the dead-center zipper `crown_split` with subtle clean monolithic crest bevels.
+2. **Surgical Tectonic Orbital Fissures (`socket_cut.wgsl`):**
+   - Tighten orbital crack scales (`scale_up = 0.19`, `scale_dn = 0.145`) and cap `cut.height` strictly above the upper muzzle (`p.y + 0.105`) and away from the nasal keel (`abs(p.x) - 0.055`), so carved fissures radiate like razor-sharp volcanic lightning across the brow shelf and upper obsidian cheekbones WITHOUT ever scarring the nose or lips!
+3. **Richer Multi-Facet Conchoidal Obsidian Glass (`stdlib/materials/granite_obsidian.wgsl`):**
+   - Add a third oblique cleavage plane (`cleave3`), boost conchoidal Wallner ripple definition (`0.092`) and facet ridge slope (`0.088/0.064/0.044`), and calibrate charcoal micro-seam width (`half_w = 0.017`) so Monte Carlo lands squarely at **`~98.2%` pure obsidian glass / `~1.8%` charcoal seam / `0.0%` granite**, reading unmistakably as chiseled fractured black obsidian rather than smooth black plastic!
+
+### Alternatives Rejected
+- Adding heavy high-frequency procedural noise bump to break the plastic look was rejected: high-frequency noise turns glossy obsidian into matte grey sandpaper (`visual-art-direction` §3). Crisp low-to-mid-frequency **planar cleavage facets + smooth curved Wallner ripples** preserve pure mirror-black volcanic glass while shattering reflections into unmistakably geological obsidian shards.
+
+### Visual Critique
+*(Pending Attempt 2 4-view render & inspection)*

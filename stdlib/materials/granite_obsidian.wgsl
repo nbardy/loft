@@ -10,7 +10,7 @@ fn obsidian_phases(p: vec3f,fp: MaterialFootprint,seed: u32,scale: f32,depth: f3
   let chip = .018*sin(19.*t+6.*q.z)*sin(11.*q.z-5.*t);
   let seam_line = c-.34-.085*fold-.04*sin(7.*q.z+phase)-chip;
   let aa = clamp(.45*fp.width_m/scale,.003,.020);
-  let half_w = .012+.004*sin(5.2*t+2.4*q.z+phase);
+  let half_w = .0175+.0045*sin(5.2*t+2.4*q.z+phase);
   let bed = smoothstep(.001,.018,depth/scale);
   let charcoal_seam = (1.-smoothstep(half_w-aa,half_w+aa,abs(seam_line)))*(1.-bed);
   let glass = 1.-charcoal_seam;
@@ -31,6 +31,7 @@ fn granite_obsidian(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,
   let scar = cut.across/scale;
   let h0 = f32(continuum_hash(seed+19u)&1023u)/1023.;
   let h1 = f32(continuum_hash(seed+131u)&1023u)/1023.;
+  let h2 = f32(continuum_hash(seed+277u)&1023u)/1023.;
   let phi = 6.28318*h0;
   let perp = vec3f(-cut.tangent.y,cut.tangent.x,0.);
   let axis_z = vec3f(0.,0.,1.);
@@ -38,45 +39,48 @@ fn granite_obsidian(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,
   // Curved conchoidal Wallner ripple fronts radiating across the fractured glass face.
   let tc = t-.22*sin(phi);
   let sc = scar+.18*cos(phi);
-  let r_shell = sqrt(tc*tc+1.55*sc*sc+.04);
-  let shell_w1 = 8.4*r_shell+1.35*q.z+phi;
-  let shell_w2 = 19.5*r_shell-2.2*q.z+2.1*phi;
-  let fine_aa = 1.-smoothstep(.018,.095,fp.width_m/scale);
-  let rad_dir = (tc*cut.tangent+1.55*sc*perp)/max(r_shell,.12);
-  let wallner = (.072*sin(shell_w1)+.022*fine_aa*sin(shell_w2))*rad_dir;
+  let r_shell = sqrt(tc*tc+1.55*sc*sc+.035);
+  let shell_w1 = 9.6*r_shell+1.45*q.z+phi;
+  let shell_w2 = 22.0*r_shell-2.4*q.z+2.1*phi;
+  let fine_aa = 1.-smoothstep(.016,.090,fp.width_m/scale);
+  let rad_dir = (tc*cut.tangent+1.55*sc*perp)/max(r_shell,.11);
+  let wallner = (.092*sin(shell_w1)+.028*fine_aa*sin(shell_w2))*rad_dir;
 
-  // Angular volcanic cleavage facets meeting at sharp obsidian ridges.
-  let a1 = .62*t+.48*scar+.37*q.z+h0;
-  let a2 = -.44*t+.71*scar-.52*q.z+h1;
-  let f1_dir = normalize(.62*cut.tangent+.48*perp+.37*axis_z);
-  let f2_dir = normalize(-.44*cut.tangent+.71*perp-.52*axis_z);
-  let facet_k = mix(.0035,.022,smoothstep(.01,.08,fp.width_m/scale));
+  // Three intersecting angular volcanic cleavage facet planes (chiseled obsidian shards).
+  let a1 = .72*t+.54*scar+.42*q.z+h0;
+  let a2 = -.52*t+.80*scar-.58*q.z+h1;
+  let a3 = .38*t-.46*scar+.84*q.z+h2;
+  let f1_dir = normalize(.72*cut.tangent+.54*perp+.42*axis_z);
+  let f2_dir = normalize(-.52*cut.tangent+.80*perp-.58*axis_z);
+  let f3_dir = normalize(.38*cut.tangent-.46*perp+.84*axis_z);
+  let facet_k = mix(.0022,.018,smoothstep(.008,.075,fp.width_m/scale));
   let cleave1 = obsidian_cleave_grad(a1,facet_k);
   let cleave2 = obsidian_cleave_grad(a2,facet_k);
-  let facet_slope = .065*cleave1*f1_dir+.048*cleave2*f2_dir;
+  let cleave3 = obsidian_cleave_grad(a3,facet_k);
+  let facet_slope = .088*cleave1*f1_dir+.064*cleave2*f2_dir+.044*cleave3*f3_dir;
 
   // Fresh sheared fracture beds carry sharper hackle ripples and deeper gloss.
   let bed = smoothstep(.001,.022,depth/scale);
-  let hackle = bed*(.048*sin(15.*t+6.*scar+phi)*cut.tangent);
+  let hackle = bed*(.055*sin(17.*t+7.*scar+phi)*cut.tangent);
 
   let raw_slope = wallner+facet_slope+hackle;
   let tang_slope = raw_slope-n*dot(n,raw_slope);
   let slope_len = length(tang_slope);
-  let clamped_slope = tang_slope*min(1.,.19/max(slope_len,1e-5));
+  let clamped_slope = tang_slope*min(1.,.24/max(slope_len,1e-5));
   let glass_n = normalize(n+clamped_slope);
 
-  let ridge_sharp = 1.-min(abs(cleave1),abs(cleave2));
+  let ridge_sharp = 1.-min(abs(cleave1),min(abs(cleave2),abs(cleave3)));
   let grain = sin(dot(p,vec3f(43.,67.,-29.))+.8*sin(37.*p.y));
 
   // Deep jet-black volcanic glass albedo (0.0020-0.0065) with cool smoky obsidian depth.
-  let glass_albedo = vec3f(.0021,.0025,.0033)*(.88+.18*cos(shell_w1)+.12*ridge_sharp);
+  let glass_albedo = vec3f(.0022,.0026,.0034)*(.86+.20*cos(shell_w1)+.14*ridge_sharp);
   let bed_albedo = vec3f(.0016,.0020,.0027);
   let final_glass_albedo = mix(glass_albedo,bed_albedo,.65*bed);
 
-  // Glossy conchoidal glass roughness (0.048-0.145): mirror cleavage planes + satin Wallner troughs.
+  // Glossy conchoidal glass roughness (0.048-0.148): razor cleavage sheen + subtle Wallner wave bands.
   let wave_satin = .5+.5*sin(shell_w1);
-  let glass_rough = mix(.062+.052*wave_satin+.024*fine_aa*(1.-ridge_sharp),
-                        .048+.026*wave_satin,
+  let glass_rough = mix(.058+.054*wave_satin+.028*fine_aa*(1.-ridge_sharp),
+                        .046+.024*wave_satin,
                         bed);
 
   // <2% deep matte charcoal micro-seam lines (ZERO pale grey granite).
