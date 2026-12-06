@@ -3,14 +3,14 @@ pub struct HumanScalar { value: f }
 pub struct HumanQuad { x: f, y: f, z: f, w: f }
 
 pub schedule human_singing_3d(steps = 4000, port_cells = 16) {
-  table(Grid, row: HumanQuad, capacity: 6)
+  table(Grid, row: HumanQuad, capacity: 8)
   table(PortWeights, row: HumanQuad, capacity: port_cells)
   table(Pressure, row: HumanScalar, capacity: 393216)
   table(Flow, row: HumanQuad, capacity: 393216)
   table(Material, row: HumanQuad, capacity: 393216)
   table(PortState, row: HumanQuad, capacity: 8)
   table(Probes, row: HumanQuad, capacity: steps)
-  table(PortMidpoints, row: HumanQuad, capacity: 4096)
+  table(PortMidpoints, row: HumanQuad, capacity: port_cells)
   pass step_fdtd reads [Grid, PortWeights] writes [Pressure, Flow, Material, PortState, Probes, PortMidpoints] {
     for _ in 0..steps {
       dispatch("../core/fdtd3d.wgsl", "advance_flow", v3(8, 16, 24))

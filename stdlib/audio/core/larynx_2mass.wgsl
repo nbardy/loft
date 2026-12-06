@@ -88,7 +88,6 @@ fn residual(d: vec2f, valve: Valve, lung: f32, pv: f32, e: f32, z: f32, h: f32) 
 fn solve_port() {
     let mode = u32(Grid[0].w);
     let step = PortState[0].x;
-    let nxy = u32(Grid[0].x) * u32(Grid[0].y);
     let dx = Grid[1].x;
     let h = Grid[1].y;
     let c = Grid[1].z;
@@ -104,7 +103,7 @@ fn solve_port() {
             invalid_port = true;
             continue;
         }
-        e += port.y * PortMidpoints[i % nxy].x;
+        e += port.y * PortMidpoints[k].x;
         z += 0.5 * port.y * port.y * inv_h / (1.0 + Material[i].x);
     }
     PortState[0] = vec4f(step, 0, e, z);

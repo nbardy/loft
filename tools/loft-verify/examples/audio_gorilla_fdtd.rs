@@ -313,8 +313,8 @@ impl<'a> Simulation<'a> {
                             mic[2] as f32,
                             PORT_AREA as f32,
                         ],
-                        [(SPONGE * 0.0075 / grid.dx) as f32, 105.0, 0.0, 0.0],
-                        [grid.coord(port[0][0] as usize)[2] as f32, 0.0, 0.0, 0.0],
+                        [(SPONGE * 0.0075 / grid.dx) as f32, 105.0, 0.35, 0.0],
+                        [0.0; 4],
                     ]
                     .into_iter()
                     .flatten(),
@@ -332,7 +332,7 @@ impl<'a> Simulation<'a> {
         let material = buffer("Material", grid.cells() as u64 * 16);
         let state = buffer("PortState", 80);
         let probes = buffer("Probes", steps as u64 * 16);
-        let midpoints = buffer("PortMidpoints", (grid.n[0] * grid.n[1]) as u64 * 16);
+        let midpoints = buffer("PortMidpoints", port.len() as u64 * 16);
         let group = |index: usize, buffers: &[&wgpu::Buffer]| {
             let entries: Vec<_> = buffers
                 .iter()
@@ -821,7 +821,7 @@ fn sponge_gate(gpu: &Gpu) -> Result<Value> {
         );
         if sponge {
             gpu.queue
-                .write_buffer(&sim.control, 64, &bytes([SPONGE as f32, 0.0, 1.0, 0.0]));
+                .write_buffer(&sim.control, 64, &bytes([SPONGE as f32, 0.0, 0.35, 1.0]));
             sim.batch(0, true)?;
         }
         Ok(sim

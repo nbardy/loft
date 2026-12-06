@@ -16,7 +16,8 @@ const SOURCE_SECONDS: f64 = 5.0;
 
 #[derive(Clone, Copy, Default)]
 struct EruptionFrame {
-    pressure: f64,
+    conduit: f64,
+    surface: f64,
     ground: f64,
     impact: f64,
 }
@@ -80,7 +81,7 @@ impl Volcano {
                 // atmospheric rarefaction frees the load and the floor rings.
                 let seismic = crater.step(0.0047 * incident.max(0.0));
                 frame.ground += seismic;
-                frame.pressure += incident + seismic;
+                frame.conduit += incident + seismic;
             }
             plume(frames, rate, upstream, vent, shock.surface, &mut gas);
 
@@ -135,11 +136,19 @@ impl Volcano {
         })
     }
 
-    pub fn step(&mut self, _t: f64, progress: f64) -> (f64, AudioSignal, f64) {
+    pub fn step(&mut self, t: f64, progress: f64) -> (f64, AudioSignal, f64) {
+        let (conduit, surface, signal, scale) = self.step_split(t, progress);
+        (conduit + surface, signal, scale)
+    }
+
+    /// Advances the source once and returns interior and exterior pressure at the same clock.
+    pub fn step_split(&mut self, _t: f64, progress: f64) -> (f64, f64, AudioSignal, f64) {
         let frame = self.eruption.get(self.cursor).copied().unwrap_or_default();
         self.cursor += 1;
+        let fade = smooth((1.0 - progress) * 15.0);
         (
-            frame.pressure * smooth((1.0 - progress) * 15.0),
+            frame.conduit * fade,
+            frame.surface * fade,
             AudioSignal::new(frame.ground.abs(), 0.0, frame.impact),
             1.38,
         )
@@ -283,7 +292,7 @@ fn plume(
         let shear_fast = turnover(frequency, rate);
         let shear_slow = turnover(0.20 * frequency, rate);
         for frame in slice {
-            frame.pressure += gain
+            frame.conduit += gain
                 * (core.step(core_fast, core_slow, seed)
                     + 0.76 * shear.step(shear_fast, shear_slow, seed));
         }
@@ -315,7 +324,7 @@ fn bubble(frames: &mut [EruptionFrame], rate: f64, load: f64, seed: &mut u32) {
         let tear = (t / tear_lifetime).min(1.0);
         let gas_pressure =
             0.095 * load * smooth(t / 0.00028) * (1.0 - tear).powi(3) * gas.step(fast, slow, seed);
-        frame.pressure += wet_gain * envelope * phase.sin() + gas_pressure;
+        frame.conduit += wet_gain * envelope * phase.sin() + gas_pressure;
     }
 }
 
@@ -348,7 +357,7 @@ fn snap(frames: &mut [EruptionFrame], rate: f64, strength: f64, seed: &mut u32) 
         let pressure = strength
             * crack.step(contact * contact)
             * smooth((1.8 * lifetime - i as f64 / rate) / 0.00075);
-        frame.pressure += pressure;
+        frame.surface += pressure;
         frame.impact += pressure.abs();
     }
 }
@@ -389,7 +398,7 @@ fn tephra(frames: &mut [EruptionFrame], rate: f64, momentum: f64, seed: &mut u32
             * smooth(t / 0.0005)
             * (-t / 0.0052).exp()
             * scoria.step(fast, slow, seed);
-        frame.pressure += surface + broken;
+        frame.surface += surface + broken;
         frame.ground += surface;
         frame.impact += contact * contact * strength;
     }

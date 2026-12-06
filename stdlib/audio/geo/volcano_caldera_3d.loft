@@ -4,14 +4,14 @@ pub struct VolcanoScalar { value: f }
 pub struct VolcanoQuad { x: f, y: f, z: f, w: f }
 
 pub schedule volcano_caldera_3d(steps = 4000, port_cells = 26) {
-  table(Grid, row: VolcanoQuad, capacity: 6)
+  table(Grid, row: VolcanoQuad, capacity: 8)
   table(PortWeights, row: VolcanoQuad, capacity: port_cells)
   table(Pressure, row: VolcanoScalar, capacity: 393216)
   table(Flow, row: VolcanoQuad, capacity: 393216)
   table(Material, row: VolcanoQuad, capacity: 393216)
   table(PortState, row: VolcanoQuad, capacity: 8)
   table(Probes, row: VolcanoQuad, capacity: steps)
-  table(PortMidpoints, row: VolcanoQuad, capacity: 4096)
+  table(PortMidpoints, row: VolcanoQuad, capacity: port_cells)
   pass step_fdtd reads [Grid, PortWeights] writes [Pressure, Flow, Material, PortState, Probes, PortMidpoints] {
     for _ in 0..steps {
       dispatch("../core/fdtd3d.wgsl", "advance_flow", v3(8, 16, 24))

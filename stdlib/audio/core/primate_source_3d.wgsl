@@ -5,9 +5,10 @@
 // Grid[1] = (dx, h, c, rho)
 // Grid[2] = (jaw, sac_l, lung_pa, progress)
 // Grid[3] = (mic0, mic1, mic2, port_area)
-// Grid[4] = (sponge_sigma, source_preset, base_pitch_hz, grit)
-// Grid[5] = (port_z, duration_s, effort, breathiness)
-//
+// Grid[4] = (sponge_sigma, wall_sigma, hard_wall_factor, free_space_flag)
+// Grid[5].w = breathiness
+// Grid[6] = (source_preset, base_pitch_hz, grit, effort)
+
 // PortState layout (8 x vec4f):
 // [0] = (step, committed_flow_q, load_e, load_z)
 // [1] = (pos0, pos1, vel0, vel1)           -- 2-mass BodyCover vocal folds
@@ -45,7 +46,6 @@ fn orifice_flow(dp: f32, r: f32, k: f32) -> f32 {
 @compute @workgroup_size(1)
 fn solve_primate_port() {
     let step = PortState[0].x;
-    let nxy = u32(Grid[0].x) * u32(Grid[0].y);
     let dx = Grid[1].x;
     let h = Grid[1].y;
     let c = Grid[1].z;
@@ -63,7 +63,7 @@ fn solve_primate_port() {
             invalid_port = true;
             continue;
         }
-        e += port.y * PortMidpoints[i % nxy].x;
+        e += port.y * PortMidpoints[k].x;
         z += 0.5 * port.y * port.y * inv_h / (1.0 + Material[i].x);
     }
     PortState[0] = vec4f(step, 0.0, e, z);
@@ -72,12 +72,12 @@ fn solve_primate_port() {
         return;
     }
 
-    let preset = u32(Grid[4].y);
-    let base_pitch = Grid[4].z;
-    let grit = Grid[4].w;
+    let preset = u32(Grid[6].x);
+    let base_pitch = Grid[6].y;
+    let grit = Grid[6].z;
     let lung = max(Grid[2].z, 0.0);
     let progress = Grid[2].w;
-    let effort = Grid[5].z;
+    let effort = Grid[6].w;
     let breathiness = Grid[5].w;
     let s = u32(step);
 

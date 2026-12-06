@@ -19,6 +19,10 @@ fn advance_flow(@builtin(global_invocation_id) g: vec3u) {
     let n = vec3u(Grid[0].xyz);
     if any(g >= n) { return; }
     let i = cell_index(g, n);
+    // These lanes gather the old pressure before any prediction overwrites it.
+    if Grid[0].w != 0 && i < arrayLength(&PortWeights) {
+        PortMidpoints[i] = vec4f(Pressure[u32(PortWeights[i].x)], 0, 0, 0);
+    }
     let loss = Material[i].yzw;
     if all(loss < vec3f(0)) {
         Flow[i] = vec4f(0);
@@ -35,27 +39,32 @@ fn advance_flow(@builtin(global_invocation_id) g: vec3u) {
     Flow[i] = vec4f(select(vec3f(0), u, loss >= vec3f(0)), 0);
 }
 
-@compute @workgroup_size(8, 4, 4)
-fn predict_pressure(@builtin(global_invocation_id) g: vec3u) {
-    let n = vec3u(Grid[0].xyz);
-    if any(g >= n) { return; }
-    let i = cell_index(g, n);
+fn predicted_pressure(g: vec3u, n: vec3u, i: u32, old: f32) -> f32 {
     let a = Material[i].x;
-    if a < 0 {
-        Pressure[i] = 0;
-        return;
-    }
+    if a < 0 { return 0; }
     let offset = vec3u(1, n.x, n.x * n.y);
     let j = i - min(g, vec3u(1)) * offset;
     let incoming = select(vec3f(0), vec3f(Flow[j.x].x, Flow[j.y].y, Flow[j.z].z), g > vec3u(0));
     let divergence = dot(incoming - Flow[i].xyz, vec3f(1));
     let d = Grid[1].x;
     let h_over_c = Grid[1].y * Grid[1].w * Grid[1].z * Grid[1].z / (d * d * d);
-    let p = Pressure[i];
-    let predicted = ((1.0 - a) * p + h_over_c * divergence) / (1.0 + a);
-    Pressure[i] = predicted;
-    if g.z == u32(Grid[5].x) && Grid[0].w != 0 {
-        PortMidpoints[g.x + n.x * g.y] = vec4f(0.5 * (p + predicted), 0, 0, 0);
+    return ((1.0 - a) * old + h_over_c * divergence) / (1.0 + a);
+}
+
+@compute @workgroup_size(8, 4, 4)
+fn predict_pressure(@builtin(global_invocation_id) g: vec3u) {
+    let n = vec3u(Grid[0].xyz);
+    if any(g >= n) { return; }
+    let i = cell_index(g, n);
+    Pressure[i] = predicted_pressure(g, n, i, Pressure[i]);
+    // The gather uses the saved pressure and immutable face flows. Reading
+    // Pressure here would race with the other lanes' pressure updates.
+    let k = i;
+    if Grid[0].w != 0 && k < arrayLength(&PortWeights) {
+        let j = u32(PortWeights[k].x);
+        let port_g = vec3u(j % n.x, (j / n.x) % n.y, j / (n.x * n.y));
+        let old = PortMidpoints[k].x;
+        PortMidpoints[k] = vec4f(0.5 * (old + predicted_pressure(port_g, n, j, old)), 0, 0, 0);
     }
 }
 

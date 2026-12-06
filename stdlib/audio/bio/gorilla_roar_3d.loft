@@ -5,14 +5,14 @@ pub struct GorillaScalar { value: f }
 pub struct GorillaQuad { x: f, y: f, z: f, w: f }
 
 pub schedule gorilla_roar_3d(steps = 4000, port_cells = 26) {
-  table(Grid, row: GorillaQuad, capacity: 6)
+  table(Grid, row: GorillaQuad, capacity: 8)
   table(PortWeights, row: GorillaQuad, capacity: port_cells)
   table(Pressure, row: GorillaScalar, capacity: 393216)
   table(Flow, row: GorillaQuad, capacity: 393216)
   table(Material, row: GorillaQuad, capacity: 393216)
   table(PortState, row: GorillaQuad, capacity: 8)
   table(Probes, row: GorillaQuad, capacity: steps)
-  table(PortMidpoints, row: GorillaQuad, capacity: 4096)
+  table(PortMidpoints, row: GorillaQuad, capacity: port_cells)
   pass step_fdtd reads [Grid, PortWeights] writes [Pressure, Flow, Material, PortState, Probes, PortMidpoints] {
     for _ in 0..steps {
       dispatch("../core/fdtd3d.wgsl", "advance_flow", v3(8, 16, 24))
