@@ -75,8 +75,8 @@ pub law step_rig(g: GolemRig, dt: s) writes g.{com_x, com_z, vx, vz, bob_y, bob_
   let tau = dcm_time_constant(1.45m, 0.0m, 9.81)
   let cop = dcm_quadruped_cop([-1.18, -2.18], [1.18, -2.18], [-0.84, 0.02], [0.84, 0.02], 1.0, 1.0, 1.0, 1.0)
   let dcm = dcm_guided_step([g.com_x, g.com_z], [g.vx, g.vz], cop, [0.0, 0.0], tau, dt, 1.45, 0.55m)
-  let vault = arm_vault_hoist(clamp((time - 2.70s) / 0.85s, 0.0, 1.0), 1.92m, 0.20m)
-  let bob = spring_impulse(g.bob_y, g.bob_vy, -0.16 + vault.x, act_impact_impulse(time, 3.55s, dt, -1.45), 3.8, 0.52, dt)
+  let vault = arm_vault_hoist(clamp((time - 2.70s) / 0.90s, 0.0, 1.0), 1.85m, 0.20m)
+  let bob = spring_impulse(g.bob_y, g.bob_vy, -0.16 + vault.x, act_impact_impulse(time, 3.60s, dt, -1.45), 3.8, 0.52, dt)
   let jaw_s = spring_follow(g.jaw, g.jaw_v, 0.25 * smootherstep(4.02s, 4.30s, time), 5.5, 0.42, dt)
   let sh = [1.15, 2.225, -2.79]@World
   let wr = [1.18, 1.68, -2.18]@World

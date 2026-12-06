@@ -464,37 +464,37 @@ fn make_camera(uv_ndc: vec2f, aspect: f32) -> array<vec3f, 2> {
   if mode == 0u {
     // 5-Beat Shaman Obsidian Wizard Hero Camera Choreography:
     let b2 = sm5(1.22, 1.85, t);
-    let b3 = sm5(2.55, 3.35, t);
+    let b3 = sm5(2.55, 3.20, t);
     let b4 = sm5(3.92, 4.38, t);
-    let b5 = sm5(5.80, 6.85, t);
+    let b5 = sm5(6.15, 7.00, t);
 
     // Beat 1: Bubbling volcanic crater establishing shot
     let e1 = vec3f(-1.20, 2.65, 3.85);
     let a1 = vec3f( 0.00, 0.90, -4.60);
 
-    // Beat 2: Arm bursts through magma -> rim grab -> deliberate climb & gaze lock
-    let e2 = vec3f( 0.72, 2.25, 3.60);
-    let a2 = vec3f( 0.05, 1.80, -2.55);
+    // Beat 2: Solo obsidian arm bursts through magma -> rim grab -> deliberate climb & gaze lock
+    let e2 = vec3f( 0.72, 2.25, 3.85);
+    let a2 = vec3f( 0.05, 1.75, -2.55);
 
-    // Beat 3: Wide dynamic sweep catching parabolic launch (>1.5m above rim) & foreground ground slam
-    let e3 = vec3f( 2.40, 2.05, 6.20);
-    let a3 = vec3f( 0.00, 1.65, -0.45);
+    // Beat 3: Wide dynamic sweep with clean vault-apex headroom (+1.6m above rim) & foreground ground slam
+    let e3 = vec3f( 4.10, 2.35, 7.20);
+    let a3 = vec3f( 0.00, 2.25, -1.05);
 
     // Beat 4: Low-angle fierce hero roar & chest beats (full crown headroom)
     let e4 = vec3f( 0.65, 1.55, 6.15);
     let a4 = vec3f( 0.00, 1.88,  0.45);
 
     // Beat 5: Epic wide low-angle shaman wizard summon + towering caldera detonation behind him!
-    let e5 = vec3f( 0.00, 1.40, 9.10);
-    let a5 = vec3f( 0.00, 2.85, -1.65);
+    let e5 = vec3f( 0.00, 1.45, 9.55);
+    let a5 = vec3f( 0.00, 3.15, -1.65);
 
     eye = mix(mix(mix(mix(e1, e2, b2), e3, b3), e4, b4), e5, b5);
     at  = mix(mix(mix(mix(a1, a2, b2), a3, b3), a4, b4), a5, b5);
-    fov_deg = mix(mix(mix(36.0, 40.0, b3), 36.0, b4), 45.0, b5);
+    fov_deg = mix(mix(mix(36.0, 46.0, b3), 37.0, b4), 48.0, b5);
 
     // Seismic damped camera tremor on rim slam, ground stomp, chest beats & volcano detonation!
-    let tr = {{CAM_TREMOR}}(t, 1.78, 0.040, 18.0, 10.0)
-           + {{CAM_TREMOR}}(t, 3.55, 0.165, 20.0,  8.5)
+    let tr = {{CAM_TREMOR}}(t, 1.82, 0.040, 18.0, 10.0)
+           + {{CAM_TREMOR}}(t, 3.60, 0.165, 20.0,  8.5)
            + {{CAM_TREMOR}}(t, 4.74, 0.085, 22.0, 11.0)
            + {{CAM_TREMOR}}(t, 5.10, 0.085, 22.0, 11.0)
            + {{CAM_TREMOR}}(t, 5.46, 0.105, 21.0, 10.0)
