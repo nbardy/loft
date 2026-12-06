@@ -400,35 +400,35 @@ fn make_camera(uv_ndc: vec2f, aspect: f32) -> array<vec3f, 2> {
     let a1 = vec3f( 0.00, 0.45, -3.60);
 
     // Beat 2: Low dramatic 3/4 framing right arm shooting vertically out of magma & grabbing rim!
-    let e2 = vec3f(-2.35, 1.85, 3.65);
-    let a2 = vec3f(-0.45, 1.35, -2.45);
+    let e2 = vec3f(-2.65, 2.05, 4.25);
+    let a2 = vec3f(-0.45, 1.45, -2.45);
 
-    // Beat 3: Sweeping low 3/4 tracking high airborne vault parabola -> foreground ground slam!
-    let u3 = sm5(2.56, 3.50, t);
-    let e3 = mix(vec3f(3.35, 1.75, 4.90), vec3f(2.95, 1.48, 5.55), u3);
-    let a3 = mix(vec3f(0.00, 2.20, -1.10), vec3f(0.00, 1.05, 0.35), u3);
+    // Beat 3: Sweeping wide-3/4 tracking high airborne vault parabola with full headroom -> foreground ground slam!
+    let u3 = sm5(2.48, 3.62, t);
+    let e3 = mix(vec3f(4.45, 2.15, 6.35), vec3f(3.35, 1.55, 5.85), u3);
+    let a3 = mix(vec3f(0.00, 2.35, -1.25), vec3f(0.00, 1.10, 0.35), u3);
 
     // Beat 4: Low-angle hero push-in for glowing amber->crimson roar & rapid chest pound!
     let e4 = vec3f(0.55, 1.55, 5.65);
     let a4 = vec3f(0.00, 1.88, 0.35);
 
-    // Beat 5: Heroic low-angle wide pull-back framing wide skyward wizard arms + towering volcano blast behind!
+    // Beat 5: Heroic low-angle pull-back framing wide skyward wizard arms + towering volcano blast behind!
     let drift = mix(-0.35, 0.45, sm5(6.75, 8.50, t));
-    let e5 = vec3f(drift, 1.30, 9.20);
-    let a5 = vec3f(0.00, 3.20, -1.60);
+    let e5 = vec3f(drift, 1.35, 8.20);
+    let a5 = vec3f(0.00, 2.85, -1.40);
 
     eye = mix(mix(mix(mix(e1, e2, b2), e3, b3), e4, b4), e5, b5);
     at  = mix(mix(mix(mix(a1, a2, b2), a3, b3), a4, b4), a5, b5);
-    fov_deg = mix(mix(mix(mix(38.0, 36.0, b2), 40.0, b3), 36.0, b4), 48.0, b5);
+    fov_deg = mix(mix(mix(mix(38.0, 38.0, b2), 45.0, b3), 36.0, b4), 48.0, b5);
 
-    // Seismic damped camera tremor on rim slam (1.98s), ground slam (3.45s), chest strikes, & volcano blast (6.72s)!
+    // Seismic damped camera tremor on rim slam (1.98s), ground slam (3.60s), chest strikes, & volcano blast (6.76s)!
     let tr = {{CAM_TREMOR}}(t, 1.98, 0.055, 20.0, 11.0)
-           + {{CAM_TREMOR}}(t, 3.45, 0.190, 19.0,  7.5)
+           + {{CAM_TREMOR}}(t, 3.60, 0.190, 19.0,  7.5)
            + {{CAM_TREMOR}}(t, 4.50, 0.075, 23.0, 12.0)
            + {{CAM_TREMOR}}(t, 4.82, 0.075, 23.0, 12.0)
            + {{CAM_TREMOR}}(t, 5.14, 0.075, 23.0, 12.0)
            + {{CAM_TREMOR}}(t, 5.46, 0.090, 22.0, 11.0)
-           + {{CAM_TREMOR}}(t, 6.72, 0.165, 16.0,  3.2);
+           + {{CAM_TREMOR}}(t, 6.76, 0.165, 16.0,  3.2);
     eye += vec3f(tr.x, tr.y, 0.0);
     at  += vec3f(tr.x * 0.45, tr.y * 0.45, 0.0);
   } else if mode == 1u {
