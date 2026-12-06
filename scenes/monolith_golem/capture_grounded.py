@@ -10,14 +10,14 @@ from pathlib import Path
 import subprocess
 
 import numpy as np
-from PIL import ImageDraw
+from PIL import Image
 
 from capture_composite import HERE, STUDIO, face_crop, render, server
 from compose_composite import INK, MUTED, font, lin, load, plate
 
 POSES = [(0, 0, 0, 0), (.34, 0, .72, .05), (.52, .38, .91, .53),
          (1, 1, .71, 1), (0, 0, .18, .10)]
-NAMES = ["Rest", "Look-up rumble", "Roar onset", "Roar peak", "Challenge / settle"]
+NAMES = ["Rest", "Rumble", "Onset", "Roar peak", "Settle"]
 POSE_KEYS = ["rumble_signal", "roar_peak_signal", "look_up", "mouth_open"]
 
 
@@ -36,7 +36,7 @@ def movie_controls(folder):
                                        live=dict(audit_hdr=0,path_count=8,hero_readback=3)))
             support = np.asarray(load(folder/name))>0
             head, eyes, body = (int(n) for n in support.sum(axis=(0,1)))
-            if body or not eyes or (head>0)!=(idx==113):
+            if body or (eyes>0)!=(idx==113) or (head>0)!=(idx==113):
                 raise ValueError((idx,head,eyes,body))
             rows.append(dict(frame=idx,signals=packet[idx][:3],head_source_px=head,
                              eye_source_px=eyes,body_source_px=body,gpu_ms=reply["metrics"]["gpu_ms"]))
@@ -46,13 +46,13 @@ def movie_controls(folder):
 def capture(folder, group, size, spp):
     studio = group == "studio"
     common = dict(seed=1, variant=2, carve_volume=1, volume_channel=0, audit_hdr=0)
+    shots = []
     if studio:
         shots = [("specimens", {}), ("specimens_hdr", dict(audit_hdr=1))]
         dims = "960x600"
     else:
         preview = group == "preview"
-        indices = [0, 3] if preview else [int(group)]
-        shots = []
+        indices = range(5) if group == "face" else ([0, 3] if preview else [int(group)])
         dims = f"{size}x{size}"
         for i in indices:
             pose = dict(zip(POSE_KEYS, POSES[i], strict=True))
@@ -63,6 +63,7 @@ def capture(folder, group, size, spp):
             if not preview:
                 shot(f"hdr_{i}", samples_per_pixel=spp, audit_lava=0, audit_hdr=1)
             if i == 0:
+                shot("rest_radiance", samples_per_pixel=4, audit_lava=3)
                 shot("facies", samples_per_pixel=4, audit_lava=0, volume_channel=6)
             if i == 3:
                 shot("depth", samples_per_pixel=4, audit_lava=0, volume_channel=7)
@@ -81,10 +82,11 @@ def capture(folder, group, size, spp):
 
 
 def compose(e, dest):
-    from PIL import Image
     dest.mkdir(exist_ok=True, parents=True)
-    records = {k: json.loads((e/f"{k}.json").read_text()) for k in ["studio",*map(str,range(5))]}
-    phases = lin(e/"facies.png").sum(axis=(0,1))
+    groups = ["face"] if (e/"face.json").exists() else list(map(str,range(5)))
+    records = {k: json.loads((e/f"{k}.json").read_text()) for k in ["studio", *groups]}
+    weights = lin(e/"facies.png")
+    phases = weights.sum(axis=(0,1))
     phases /= phases.sum()
     frames = []
     for i in range(5):
@@ -105,26 +107,29 @@ def compose(e, dest):
                    allocation_class="shared GPU burst", time_s=7.31, max_path_vertices=3,
                    crop_uv=[.292,.176,.692,.576], rock_count=66, frames=frames,
                    material_measurement="Projected primary tap area, 65 body blocks plus skull, seed 1, inverse-sRGB RGB weights",
-                   volcanic_fraction=float(phases[:2].sum()), rind_fraction=float(phases[0]),
-                   glass_fraction=float(phases[1]), granite_fraction=float(phases[2]),
+                   obsidian_phase_fraction=float(phases[1]), charcoal_seam_fraction=float(phases[2]),
+                   rind_fraction=float(phases[0]), rock_pixels=int((weights.sum(2)>0).sum()),
+                   obsidian_dominant_pixel_fraction=float((weights[:,:,1]>weights[:,:,2]).sum()/(weights.sum(2)>0).sum()),
+                   rest_nonzero_source_rgb_pixels=int((lin(e/"rest_radiance.png")>0).any(2).sum()),
                    alignment=dict(recession_threshold_mm=1, peak_carved_pixels=int((depths[:,:,1]>0).sum()),
                                   mismatched_four_tap_coverage_pixels=int(mismatch.sum()),
                                   mismatched_primary_samples=int(np.rint(4*lin(e/"depth.png")[:,:,2]).sum()),
                                   intersection_over_union=float(((depths[:,:,1]>0)&(peak>0)).sum()/max(1,union.sum())),
                                   emitter_outside_recession_pixels=int(((peak>0)&(depths[:,:,1]==0)).sum())),
                    peak_head_mean_linear_rgb=radiance[peak==255].mean(axis=0).tolist(),
-                   movie_impact_controls=json.loads((e/"movie_controls.json").read_text()),
                    nonfinite_hdr_pixels=sum(int((v!=0).any(2).sum()) for v in validations),
                    hdr_pixels_audited=sum(int(v.shape[0]*v.shape[1]) for v in validations))
     (dest/"metrics.json").write_text(json.dumps(results,indent=2)+"\n")
-    if not (.75<=results["volcanic_fraction"]<=.85 and not mismatch.any() and not depths[:,:,2].any() and
-            results["nonfinite_hdr_pixels"]==0 and all(f["body_source_px"]==0 and f["eye_source_px"]>0 for f in frames) and
-            0==frames[0]["head_source_px"]<frames[1]["head_source_px"]<frames[2]["head_source_px"]<frames[3]["head_source_px"]
+    if not (phases[1]>=.98 and 0<phases[2]<.02 and phases[0]==0 and not mismatch.any()
+            and not depths[:,:,2].any() and not results["rest_nonzero_source_rgb_pixels"]
+            and not results["nonfinite_hdr_pixels"] and all(f["body_source_px"]==0 for f in frames)
+            and all((f["eye_source_px"]>0)==(0<i<4) for i,f in enumerate(frames))
+            and 0==frames[0]["head_source_px"]<frames[1]["head_source_px"]<frames[2]["head_source_px"]<frames[3]["head_source_px"]
             and frames[4]["head_source_px"]==0):
         raise ValueError("See lossless gate results in metrics.json")
 
     hero = load(e/"beauty_0.png")
-    im, draw = plate((1400,972),"Volcanic obsidian")
+    im, draw = plate((1400,972),"Conchoidal obsidian")
     def paste(pic, xy, size):
         im.paste(pic.resize(size,Image.Resampling.LANCZOS),xy)
     def label(x,y,title):
@@ -132,43 +137,26 @@ def compose(e, dest):
     paste(hero,(30,107),(800,800))
     paste(face_crop(hero),(887,107),(435,435))
     paste(load(e/"specimens.png"),(853,599),(517,323))
-    label(30,922,"Monolith   /   66 stones")
+    label(30,922,"Face 01   /   Silverback at rest")
     label(887,550,"Rest   /   2.5× face")
     label(853,931,"Film Studio   /   sphere and beveled block")
-    im.save(dest/"obsidian_dominant_sheet.webp",quality=95,method=6)
+    im.save(dest/"face_hero_sheet.webp",quality=95,method=6)
 
     tiles=[face_crop(load(e/f"beauty_{i}.png")) for i in range(5)]
     w,h=tiles[0].size
-    im,draw=plate((60+5*w+40,h+200),"Orbital fractures through the roar")
+    im,draw=plate((60+5*w+40,h+200),"Orbital ignition")
     for i,tile in enumerate(tiles):
         x=30+i*(w+10)
         im.paste(tile,(x,100))
         draw.text((x,h+114),f"{i}   {NAMES[i]}",font=font(23,True),fill=INK)
         draw.text((x,h+154),f"Rumble {POSES[i][0]:.2f}    Peak {POSES[i][1]:.2f}",font=font(16),fill=MUTED)
-    im.save(dest/"aligned_lava_5step.webp",quality=95,method=6)
-
-    # Keep diagnostic hues keyed to independently rendered channels. White is
-    # overlap, cyan is depth only and red is source only on the same AA taps.
-    face = np.asarray(tiles[3]).mean(2)*.22
-    def diagnostic(rgb):
-        crop=np.asarray(face_crop(Image.fromarray(rgb))).astype(float)
-        return Image.fromarray(np.maximum(crop,face[:,:,None]).astype("uint8"))
-    dep=diagnostic(np.repeat(depths[:,:,:1],3,axis=2))
-    src=diagnostic(np.repeat(peak[:,:,None],3,axis=2))
-    overlay=diagnostic(np.stack([peak,depths[:,:,1],depths[:,:,1]],axis=2))
-    im,draw=plate((60+3*w+20,h+205),"Carved depth and lava at roar peak")
-    for i,(pic,title) in enumerate(zip([dep,src,overlay],["Host recession  /  40 mm white","Head emission  /  positive support","Overlap  /  white"],strict=True)):
-        x=30+i*(w+10)
-        im.paste(pic,(x,100))
-        draw.text((x,h+110),title,font=font(18),fill=INK)
-    draw.text((30,h+157),"2.5× face    ·    1 mm recession threshold    ·    Cyan = depth only    /    Red = emission only",font=font(18),fill=MUTED)
-    im.save(dest/"crack_alignment_aov.webp",quality=95,method=6)
+    im.save(dest/"face_roar_5step.webp",quality=95,method=6)
 
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive",type=Path)
-    parser.add_argument("group",choices=["preview","movie","studio","compose",*map(str,range(5))])
+    parser.add_argument("group",choices=["preview","movie","studio","face","compose",*map(str,range(5))])
     parser.add_argument("--size",type=int,default=820)
     parser.add_argument("--spp",type=int,default=16)
     args=parser.parse_args()
