@@ -1,0 +1,70 @@
+# Zero-boilerplate Loft Wireframe Storyboard scene for the 66-rock Obsidian Golem.
+# Uses stdlib/debug/wireframe.{loft,wgsl} directly off GolemBlocks & GolemMeta —
+# ~55 lines instead of 1,306 lines of bespoke Python! 0 LOC in crates/.
+use self::main::{slab_layout, block_support, ember_center}
+use stdlib::motion::solve::{ik_soft_end, solve_2bone_ik_soft, ik_hinge_angle}
+use stdlib::motion::dcm::{dcm_time_constant, dcm_quadruped_cop, dcm_guided_step}
+use stdlib::motion::springs::{spring_follow, spring_impulse, cubic_bezier_v3, curved_swing_arc, arm_vault_hoist}
+use stdlib::motion::act::{act_beat_envelope, act_impact_impulse}
+use stdlib::motion::lie::{q_from_axis_angle, q_mul, q_rot, q_conj}
+use stdlib::debug::wireframe::{wire_panel, wire_ray, wire_sphere_hit, wire_segment_hit, wire_ring_hit, wire_grid_hit, wire_sphere_shade}
+
+param sim_time: f = 0.0 in 0.0..10.0
+param cam_yaw: f = 0.35 in -3.14..3.14
+param cam_dist: f = 7.4 in 2.5..18.0
+
+fn current_time() -> f = sim_time
+fn orbit_yaw() -> f = cam_yaw
+fn orbit_dist() -> f = cam_dist
+
+fn ik_soft_world(root: p3@World, tgt: p3@World, l1: m, l2: m, pole: d3@World, rest_dir: d3@World, soft: f) -> p3@World =
+  solve_2bone_ik_soft(root, tgt, l1, l2, pole, rest_dir, soft)
+fn ik_end_world(root: p3@World, tgt: p3@World, l1: m, l2: m, pole: d3@World, soft: f) -> p3@World =
+  ik_soft_end(root, tgt, l1, l2, pole, soft)
+fn ik_angle_world(root: p3@World, mid: p3@World, end: p3@World) -> rad =
+  ik_hinge_angle(root, mid, end)
+
+struct PosedBlock {
+  center_radius: v4, info: v4,
+  p0: v4, p1: v4, p2: v4, p3: v4, p4: v4, p5: v4, p6: v4, p7: v4, p8: v4, p9: v4, p10: v4
+}
+struct PosedMeta {
+  head_pos_jaw: v4, head_q_inv: v4, brow_ember: v4,
+  eye_l: v4, eye_r: v4, com_yaw: v4,
+  g0: v4, g1: v4, g2: v4, g3: v4, g4: v4, g5: v4, g6: v4, g7: v4,
+  audit0: v4, lava_sig: v4
+}
+struct WirePrim { kind_r: v4, a: v4, b: v4, color: v4 }
+struct WireCamera { eye_fov: v4, target_grid: v4, grid_meta: v4 }
+
+camera Main { eye: [0.0, 2.15, 7.4]@World, at: [0.0, 1.35, 0.0]@World, fov: 0.58 }
+build {}
+
+schedule Main {
+  use_camera(Main)
+  table(GolemBlocks, row: PosedBlock, capacity: 65)
+  table(GolemMeta, row: PosedMeta, capacity: 1)
+  table(WirePrims, row: WirePrim, capacity: 128)
+  table(WireCams, row: WireCamera, capacity: 12)
+  pass pose_golem reads [FrameUniform] writes [GolemBlocks, GolemMeta] {
+    dispatch("motion_pose.wgsl", "solve_golem_pose", v3(1, 1, 1),
+      soft_ik: ik_soft_world, soft_end: ik_end_world, hinge_angle: ik_angle_world,
+      dcm_tau: dcm_time_constant, dcm_cop: dcm_quadruped_cop, dcm_step: dcm_guided_step,
+      spring_f: spring_follow, spring_imp: spring_impulse, bezier3: cubic_bezier_v3,
+      swing_arc: curved_swing_arc, vault_hoist: arm_vault_hoist,
+      beat_env: act_beat_envelope, impact_imp: act_impact_impulse,
+      q_axis: q_from_axis_angle, q_mul: q_mul, q_rot: q_rot, q_conj: q_conj,
+      slab_layout: slab_layout, block_support: block_support, ember_center: ember_center,
+      now_time: current_time)
+  }
+  pass pack_wireframe reads [FrameUniform, GolemBlocks, GolemMeta] writes [WirePrims, WireCams] {
+    dispatch("wireframe_emit.wgsl", "emit_wireframe", v3(1, 1, 1),
+      cam_yaw: orbit_yaw, cam_dist: orbit_dist)
+  }
+  pass draw_wireframe reads [FrameUniform, WirePrims, WireCams] writes [Swapchain] {
+    draw("../../stdlib/debug/wireframe_pass.wgsl", "vs_wire", "fs_wire", vertices: 3, cull: none,
+      panel: wire_panel, ray: wire_ray, sphere_hit: wire_sphere_hit,
+      seg_hit: wire_segment_hit, ring_hit: wire_ring_hit,
+      grid_hit: wire_grid_hit, sphere_shade: wire_sphere_shade)
+  }
+}

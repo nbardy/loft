@@ -34,3 +34,7 @@ For a gorilla arm-vault, stage the gait in the direction of travel. Reach with b
 Measure each complete forelimb stance in the same world frame as the drawing pass. Record shoulder height gain and signed shoulder travel relative to the planted fist, rear-toe clearance and transverse hip excursion. A sub-millimetre pin alone says nothing about how the body crosses it.
 
 Deliver motion previews with FFmpeg using `-c:v libx264 -pix_fmt yuv420p -movflags +faststart`. Use stereo 48 kHz AAC for a muxed score. Verify H.264, yuv420p, frame count and duration with ffprobe and confirm the MP4 moov atom precedes mdat.
+
+## Fast wireframe storyboards (zero bespoke Python)
+
+Never write a 1,000-line custom Python camera/projection/PIL script to preview a rig or storyboard. Use the shared analytical wireframe stdlib (`stdlib/debug/wireframe.loft` + `stdlib/debug/wireframe_pass.wgsl`), which compiles directly off your scene's live pose tables (`wire_panel`, `wire_ray`, `wire_sphere_hit`, `wire_segment_hit`, `wire_ring_hit`, `wire_grid_hit`, `wire_sphere_shade`). See the ~60-line working reference in `scenes/monolith_golem/wireframe_storyboard.loft` + `wireframe_emit.wgsl`. When an external job holds the exclusive GPU lock, emit a tiny JSON list of the same `WirePrim` shapes (`spheres`, `segments`, `rings`, `cones`, `orbs`) into `tools/wireframe_board.py` (~300 ms CPU storyboard) instead of duplicating projection code.
