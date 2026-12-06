@@ -38,41 +38,94 @@ struct RayBlock {
   x: v4, y: v4, z: v4, ab: v4, a_b: v4, bc: v4, b_c: v4, ac: v4, a_c: v4, abc: v4, a_bc: v4
 }
 
-# A split lintel, wide nasal keel and sorrowfully falling outer corners.
-# The right temple sits lower and further back than the left.
+# Face 03: Obsidian Gorilla-Wizard — jagged tectonic crown plates, swept-up brow horns,
+# intense sunken sockets, sculpted angular cheekbones, bold gorilla nasal keel & flared nostrils.
 pub fn head_sculpt(q: p3@World, brow: f, drop: f, gape: f) -> f {
   let v = q - [-0.06, 2.08, 0.73]@World
   let x = v.x + 0.067 * v.y
   let y = v.y - 0.067 * v.x
   let z = v.z - 0.085 * v.x
-  # A Euclidean norm supplies a tight slope bound through the rounded symmetry plane.
+  # Smooth C2 symmetry plane + gentle tectonic asymmetry for authentic volcanic geology.
   let a = length([x,0.017320508])
-  let cr = ellipsoid(v3(x, y-0.10, z+0.02)@World, [0.55,0.55,0.44])
-  let forehead = smax(cr, y*0.66+z*0.75-0.49, 0.04)
-  let skull = smax(forehead, a*0.88+z*0.47-0.506, 0.045)
-  let jaw = ellipsoid(v3(x, y+0.24+drop, z-0.105)@World, [0.425,0.30,0.35])
-  let chin = smax(jaw, 0.86*z-0.49*y-0.52,0.036)
-  let brow_p = v3(a-0.235, y-0.255+0.26*a, z-0.333+0.32*a-brow)@World
-  let brow0 = round_box(brow_p,[0.253,0.116,0.178],0.074)
-  let brow_ridge = smax(brow0,0.54*y+0.82*z+0.23*a-0.516-brow,0.025)
-  let cheek_p = v3(a-0.336-0.25*y, y+0.062-0.29*(a-0.32), z-0.290+0.55*(a-0.32))@World
-  let cheek0 = round_box(cheek_p,[0.135,0.158,0.132],0.085)
-  let cheek = smax(cheek0,0.52*a+0.79*z-0.28*y-0.496,0.025)
-  let bridge_p = v3(x, y+0.007, z-0.387+0.18*y)@World
-  let bridge = smax(round_box(bridge_p,[0.107,0.220,0.149],0.071),0.65*a+0.75*z-0.417,0.017)
-  let temple = smin(smin(skull,chin,0.075),cheek,0.038)
-  let pocket = ellipsoid(v3(a-0.237, y-0.065+0.15*(a-0.237), z-0.401)@World,[0.174,0.101,0.180])
-  let face = smin(smin(ssub(temple,pocket,0.035),brow_ridge,0.036),bridge,0.045)
-  # The aperture follows the descending jaw. Its deeper front cut reads in silhouette.
-  let aperture = 0.023 + 0.72*gape
-  let mouth_v = [x * (aperture / (0.307+0.23*gape)),
-    y+0.279+0.32*x*x+0.40*gape, (z-0.442) * (aperture / (0.085+0.95*gape))]
+  let side_bias = x / max(a, 0.04)
+
+  # Faceted obsidian cranium (tight planar bevels on forehead and temples).
+  let cr = ellipsoid(v3(x, y-0.09, z+0.03)@World, [0.52,0.52,0.44])
+  let forehead = smax(cr, y*0.64+z*0.77-0.465, 0.028)
+  let skull = smax(forehead, a*0.87+z*0.49-0.492, 0.030)
+
+  # Central sagittal obsidian crown spire (gorilla crest fused with jagged wizard monolith).
+  let spire_y = max(y - 0.30, 0.0)
+  let spire_p = v3(x - 0.014*spire_y, y - 0.51, z + 0.01 + 0.22*spire_y)@World
+  let spire_box = round_box(spire_p, [max(0.036, 0.115 - 0.17*spire_y), 0.26, max(0.065, 0.24 - 0.24*spire_y)], 0.018)
+  let spire = smax(smax(spire_box, 0.58*a + 0.81*z - 0.255, 0.014), 0.78*y - 0.62*z - 0.615, 0.014)
+
+  # Jagged lateral tectonic crown plates framing the cranium (stepped wizard diadem blades).
+  let plate1_h = 0.024 * side_bias
+  let p1_u = (a - 0.27) * 0.86 + (y - 0.44 - plate1_h) * 0.51
+  let p1_v = -(a - 0.27) * 0.51 + (y - 0.44 - plate1_h) * 0.86
+  let p1_raw = round_box(v3(p1_u, p1_v, z - 0.06 + 0.20*max(p1_v, 0.0))@World,
+    [max(0.032, 0.088 - 0.14*max(p1_v, 0.0)), 0.24, max(0.045, 0.125 - 0.16*max(p1_v, 0.0))], 0.016)
+  let crown_plate1 = smax(p1_raw, 0.45*a + 0.89*z - 0.31, 0.014)
+
+  # Secondary rear-lateral crown shard for jagged layered tectonic crown silhouette.
+  let p2_u = (a - 0.41) * 0.74 + (y - 0.35 + plate1_h) * 0.67
+  let p2_v = -(a - 0.41) * 0.67 + (y - 0.35 + plate1_h) * 0.74
+  let p2_raw = round_box(v3(p2_u, p2_v, z + 0.06 + 0.16*max(p2_v, 0.0))@World,
+    [max(0.028, 0.072 - 0.12*max(p2_v, 0.0)), 0.21, max(0.040, 0.11 - 0.14*max(p2_v, 0.0))], 0.015)
+  let crown_plate2 = smax(p2_raw, 0.62*a + 0.78*z - 0.33, 0.014)
+
+  # Fierce swept-up obsidian brow visor & horns: dips sharply at glabella frown, sweeps UP and OUT.
+  let brow_p = v3(a - 0.235, y - 0.215 - 0.26*a, z - 0.365 + 0.28*a - brow)@World
+  let brow0 = round_box(brow_p, [0.255, 0.095, 0.168], 0.036)
+  let brow_ridge = smax(smax(brow0, 0.48*y + 0.88*z + 0.18*a - 0.510 - brow, 0.016),
+                        -0.84*y + 0.54*z - 0.065, 0.018)
+
+  # Swept-up obsidian brow horn fins flaring upward from the outer brow ridge.
+  let bh_u = (a - 0.435) * 0.78 + (y - 0.355 - 0.016*side_bias) * 0.62
+  let bh_v = -(a - 0.435) * 0.62 + (y - 0.355 - 0.016*side_bias) * 0.78
+  let brow_horn_raw = round_box(v3(bh_u, bh_v, z - 0.22 + 0.34*max(bh_v, 0.0) - brow)@World,
+    [max(0.024, 0.068 - 0.13*max(bh_v, 0.0)), 0.195, max(0.032, 0.092 - 0.14*max(bh_v, 0.0))], 0.014)
+  let brow_horn = smax(brow_horn_raw, 0.42*a + 0.91*z - 0.44 - brow, 0.012)
+
+  # Sculpted high angular obsidian cheekbones + temporal side-guard plates.
+  let cheek_p = v3(a - 0.355 - 0.18*y, y + 0.055 - 0.24*(a - 0.32), z - 0.285 + 0.52*(a - 0.32))@World
+  let cheek0 = round_box(cheek_p, [0.138, 0.145, 0.132], 0.042)
+  let cheek = smax(smax(cheek0, 0.54*a + 0.80*z - 0.26*y - 0.485, 0.018),
+                   -0.70*y + 0.45*a - 0.26, 0.022)
+
+  # Broad, faceted prognathic gorilla jaw and squared obsidian chin.
+  let jaw = ellipsoid(v3(x, y+0.245+drop, z-0.125)@World, [0.415,0.295,0.365])
+  let chin = smax(smax(jaw, 0.86*z-0.51*y-0.535, 0.024), a*0.82+z*0.57-0.505, 0.024)
+
+  # Bold obsidian gorilla nasal keel + flared nostril wings + carved nostril cavities.
+  let bridge_p = v3(x, y + 0.012, z - 0.392 + 0.16*y)@World
+  let bridge = smax(round_box(bridge_p, [0.092, 0.195, 0.145], 0.042), 0.68*a + 0.73*z - 0.412, 0.015)
+  let nostril_wing = ellipsoid(v3(a - 0.105, y + 0.088, z - 0.418)@World, [0.082, 0.056, 0.072])
+  let nose = smin(bridge, nostril_wing, 0.024)
+  let nostril_cut = ellipsoid(v3(a - 0.084, y + 0.108, z - 0.448)@World, [0.036, 0.026, 0.048])
+
+  # Combine skull, jagged crown plates, cheekbones, and chin.
+  let crowned_skull = smin(smin(smin(skull, spire, 0.026), crown_plate1, 0.022), crown_plate2, 0.022)
+  let temple = smin(smin(crowned_skull, chin, 0.062), cheek, 0.030)
+
+  # Deep, intense sunken eye pockets aligned with ember_center.
+  let pocket = ellipsoid(v3(a - 0.237, y - 0.068 + 0.12*(a - 0.237), z - 0.402)@World, [0.168, 0.096, 0.188])
+  let brow_all = smin(brow_ridge, brow_horn, 0.020)
+  let face0 = smin(smin(ssub(temple, pocket, 0.026), brow_all, 0.024), nose, 0.032)
+  let face = smax(face0, -nostril_cut, 0.010)
+
+  # Fierce grim obsidian mouth at rest; wide roaring maw on roar peak.
+  let aperture = 0.020 + 0.78*gape
+  let mouth_v = [x * (aperture / (0.312+0.24*gape)),
+    y+0.278+0.30*x*x+0.42*gape, (z-0.452) * (aperture / (0.088+0.98*gape))]
   let mouth = if gape > 0.0 { length(mouth_v) - aperture } else {
-    ellipsoid(v3(x,y+0.279+0.32*x*x,z-0.442)@World,[0.307,0.023,0.085])
+    ellipsoid(v3(x,y+0.278+0.30*x*x,z-0.452)@World,[0.312,0.020,0.088])
   }
-  let lip = smax(face,-mouth,0.012)
-  let crown_split = max(abs(x+0.19*y-0.076)-0.012, max(0.33-y,0.17-z))
-  smax(lip,-crown_split,0.009)
+  let lip = smax(face,-mouth,0.010)
+  # Crisp jagged volcanic tectonic notch splitting the glabella-to-crown edge.
+  let crown_split = max(abs(x + 0.14*y - 0.062) - 0.011, max(0.32 - y, 0.14 - z))
+  smax(lip, -crown_split, 0.008)
 }
 
 fn head_field(q: p3@World) -> f = head_sculpt(q,brow_proj,jaw_drop,0.0)
@@ -331,7 +384,7 @@ pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observa
   orbit(at: [0,1.35,0.10]@World, radius: 8.75m, height: 1.16m, period: 8s, fov: 32deg)
   # 256² through 1² mip chain plus nine 256-entry inverse-histogram LUTs.
   pbr_pack_tables(89685)
-  vol_build_live(head_shape,-0.76,1.39,0.12,0.66,2.84,1.43,0.14,2.1,1,128)
+  vol_build_live(head_shape,-0.88,1.38,0.04,0.78,3.04,1.46,0.14,2.1,1,128)
   cull_indirect(Basalt,Ember,Dais)
   render_bundle(Vis64) {
     draw_indirect(Basalt)
@@ -339,7 +392,7 @@ pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observa
     draw_indirect(Dais)
   }
   find_shadow_map(Basalt,Ember,Dais,size: 1024)
-  vol_cast_shadow(-0.76,1.39,0.12,0.66,2.84,1.43,128)
+  vol_cast_shadow(-0.88,1.38,0.04,0.78,3.04,1.46,128)
   tile_classify(Vis64,tile: 8)
   shade_tiles(Vis64,light: trace_surface,sun: [-0.64,0.65,0.43],contact: true)
   pass stone_traced reads [FrameUniform,Vis64,ColorHdr,PbrPackHeaderTable,PbrPackTexels] writes [StoneHdr] {
@@ -361,7 +414,7 @@ pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observa
       preset: preset,cuts: dais_cuts,ember_center: ember_center,aov_mode: if aov == normal { 1 } else { 0 },viz_mode: 0,
       shade_fn: "shade_head_stone",shade_input: "vec4f(ao,ao_sh_vol.y,sh_map,0.)",
       shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",shadow_soft: 3.2,vol_n: 128,
-      bmin_x: -0.76,bmin_y: 1.39,bmin_z: 0.12,bmax_x: 0.66,bmax_y: 2.84,bmax_z: 1.43)
+      bmin_x: -0.88,bmin_y: 1.38,bmin_z: 0.04,bmax_x: 0.78,bmax_y: 3.04,bmax_z: 1.46)
   }
   table(RayBlocks, row: RayBlock, capacity: 65)
   table(RayGrid, row: RayCell, capacity: 40960)

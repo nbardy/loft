@@ -13,8 +13,8 @@ const DAIS = 67u;
 const HEAD = 68u;
 const FLOOR = 69u;
 const MISS = 0xffffffffu;
-const HEAD_MIN = vec3f(-.76,1.39,.12);
-const HEAD_MAX = vec3f(.66,2.84,1.43);
+const HEAD_MIN = vec3f(-.88,1.38,.04);
+const HEAD_MAX = vec3f(.78,3.04,1.46);
 const HEAD_PAD = (HEAD_MAX-HEAD_MIN)*.008;
 
 {{RAY_STORAGE}}
