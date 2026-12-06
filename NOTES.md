@@ -27,3 +27,11 @@ The previous entries describe the inherited grounded study. This branch starts F
 ## 2026-12-06 18:23 UTC · Clay visibility and renderer availability
 
 Native Metal capture is waiting in the managed GPU queue during host memory pressure. Use a small CPU orthographic sample of the compiled skull field for immediate silhouette review, and stage the adjacent Face 03 lane's SwiftShader replay for the actual path-traced frames if needed. The clay probe measures the bare host shape only. Final source masks must come from the traced head and eye intersections.
+
+## 2026-12-06 18:21 UTC · Clay result and quenched finish
+
+The four-view host probe shows a projecting split nose, overhanging brow, broad cheek arches and a continuous moving chin. The profile separates the nostril rim from the cheek. The closed jaw is strongly squared and the two high furrows look unusually fresh. Keep the asymmetry and quiet the surrounding reflection. The host probe excludes the separate eye stones.
+
+**Direction.** A folded cooling front will collect black ropy crust, with conchoidal flake arcs crossing quieter glass between fronts. Resolve the pahoehoe ridges in the shading normal. Use the existing obsidian donor's filtered slope moments to break the glass reflection at close range. Measure the rest portrait's head separately from the body. Use a fixed-angle five-frame strip and a second, wider view to establish scale. Target 18% of the visible skull covered by crust, glass roughness 0.06–0.17, maximum crust albedo below 0.025. Keep all head emission at zero through the preparatory rumble, letting the first vocal drive start both pools and the traveling front.
+
+**Alternatives.** The old granite donor could retain feldspar highlights even after darkening it. A uniform noise mask would break the cooling front into unrelated spots. The secondary rays should see the same two phases and emitter support as the primary.
