@@ -7,7 +7,7 @@ fn socket_cut(p: vec3f, socket: vec3f) -> FractureCut {
   let axis1 = normalize(vec2f(sgn * 0.48, 0.88));
   let perp1 = vec2f(-axis1.y, axis1.x);
   let phase1 = select(0.82, 2.48, p.x > 0.0);
-  let scale1 = 0.245;
+  let scale1 = 0.195;
   var cut1 = fracture_profile(dot(q.xy, axis1) / scale1, dot(q.xy, perp1) / scale1 + 0.313 * sin(phase1),
                               q.z / scale1, scale1, phase1, axis1);
 
@@ -15,7 +15,7 @@ fn socket_cut(p: vec3f, socket: vec3f) -> FractureCut {
   let axis2 = normalize(vec2f(sgn * 0.58, -0.81));
   let perp2 = vec2f(-axis2.y, axis2.x);
   let phase2 = select(1.94, 0.61, p.x > 0.0);
-  let scale2 = 0.215;
+  let scale2 = 0.175;
   let cut2 = fracture_profile(dot(q.xy, axis2) / scale2, dot(q.xy, perp2) / scale2 + 0.313 * sin(phase2),
                               q.z / scale2, scale2, phase2, axis2);
   if cut2.height > cut1.height {

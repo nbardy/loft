@@ -44,3 +44,36 @@
 - *Carving fangs smaller than 1.5 cm radius:* Rejected — at `128³` `VolField` resolution (~11.3 mm voxels), sub-1.5 cm teeth blur into rounded nubs; scaling hero canines to 3.4–3.8 cm base × 10–11.5 cm height matches a 20-ton colossal titan gorilla AND guarantees razor-sharp silhouette readability.
 - *Flat sinusoidal bump without Voronoi cleavage planes:* Rejected — smooth wavy black surfaces read like wet black rubber/oil rather than fractured volcanic obsidian shards.
 
+### Attempt 1 Visual Critique (CPU 4-View Clay + Obsidian Look-Dev + 105.6k Monte Carlo)
+- **Monte Carlo Calibration:** 94.42% mirror obsidian glass / 5.58% matte black volcanic rind / 0.00% grey granite (`glass_albedo_mean = 0.0024`, `glass_roughness_mean = 0.068`). Zero rest emission (`rest_head_px = 0, rest_eye_px = 0`).
+- **What Worked:** Panels 5 & 8 read unmistakably as true jet-black mirror volcanic obsidian with crisp specular slices and zero grey granite; Panels 6 & 7 show strong silhouette contrast of obsidian fangs against the glowing maw.
+- **Honest Failure Modes Found by 4-View Clay Gate (5.5/10 — must fix before final!):**
+  1. *Pasted-on boxy brow visor:* `brow0` (`round_box` width 0.268) sticks out past the temples like rectangular goggles with a harsh straight seam across the forehead.
+  2. *Bowling-ball cranium & skinny shark-fin crest:* The skull dome is too spherical and smooth, and the sagittal crest (`0.072`) reads as a thin dorsal fin rather than a massive faceted silverback obsidian keel.
+  3. *Bulbous round chin & boxy cheekbones:* In Front, 3/4, and especially 90° Side Profile (Panel 3), the lower jaw reads as a rounded bubble protruding as far as the snout, while the cheeks look like flat vertical blocks.
+  4. *Piggy round nostrils & undersized lower canines:* Two circular nostril cutouts sit high on a flat snout front; lower canines look tiny compared to upper canines in Panel 4.
+  5. *Yellow clipping in CPU roar preview & slight rind excess (5.58% vs 5.0% target):* CPU preview used an approximate red/green color that ACES desaturated to pale yellow instead of exact Planck `roar_radiance` deep crimson.
+
+---
+
+## Attempt 2 — Sculpt & Shard Overhaul Hypothesis
+
+### Hypothesis
+1. **Anatomical Silverback Gorilla Silhouette (Kill Visor Brow, Bowling-Ball Skull & Bulbous Chin):**
+   - Replace the boxy brow visor with a **swept-back curved supraorbital torus** (`z` curving cleanly back with `0.85 * a * a`, blending seamlessly into the temples and glabella!) with fierce V-angled razor top planes plunging over deep squinting sockets + sculpted angular **infraorbital ridges** (lower lids) for a predatory glare.
+   - Chisel the **cranium** with faceted monolithic obsidian planes (matching the 65 body blocks!) sweeping organically into a **broad, heavy, swept-back silverback sagittal crest** (`base half-width 0.14` tapering to a razor obsidian crown keel).
+   - Sculpt **sleek swept-back angular zygomatic cheekbones** flowing continuously from outer brow to jaw hinge (no pasted-on blocks).
+   - Thrust the **upper prognathic snout/muzzle** boldly forward (`z` to `~0.58`) with a strong central **obsidian nasal keel**, sculpted **hooded alar wings**, and **slanted teardrop nostril cavities** tucked underneath the wings (never round piggy holes!).
+   - Reshape the **lower jaw** into a fierce, compact, angular U-shaped **prognathic gorilla mandible** with chiseled obsidian chin facets (eliminating the bulbous bubble chin) that hinges cleanly open on Roar Peak.
+   - Enlarge and sharpen the **interlocking lower obsidian canines** (`r0 = 0.036, len = 12.5 cm`) and **hero upper saber canines** (`r0 = 0.040, len = 14.5 cm`) with fiercer snarling upper-lip curl so all 10 jagged fangs dominate the Roar Peak silhouette in both 3/4 and 90° Side Profile.
+2. **Exact 95.0% Razor Mirror Obsidian / 5.0% Matte Black Volcanic Rind Calibration & Crisper Conchoidal Shards:**
+   - Tune `rind_half_w` from `0.054` to `0.048` in `stdlib/materials/granite_obsidian.wgsl` to land right at **95.0% glass / 5.0% matte black volcanic rind / 0.0% granite**.
+   - Boost Voronoi shard facet contrast (`facet_tilt` `0.165 -> 0.215`, slightly sharper ridge glint, crisp Wallner ripples) so every plane on the gorilla's skull and the studio sphere visibly breaks into razor-sharp intersecting obsidian shards.
+3. **True Planck Deep Crimson Roar Radiance:**
+   - Port exact `molten_radiance` + `roar_radiance` Planck curves into `cpu_verify_face05.py` so the CPU look-dev panels accurately preview the rich fiery orange→crimson socket, orbital fissure, and backlit maw glow without artificial yellow clipping.
+   - Narrow `socket_cut.wgsl` fissure scale slightly (`0.245 -> 0.195`) so the twin razor tectonic cracks look like lethal volcanic fractures rather than wide yellow blotches.
+
+### Alternatives Rejected
+- *Smoothing out the skull into soft organic clay:* Rejected — Face 05 sits on a 65-slab faceted monolith body and specifically demands *"95% razor-sharp mirror-black obsidian shards"* and *"razor-sharp angular brow ridge"*; sharp chiseled macro-planes with clean anatomical flow beat soft blobby forms.
+
+

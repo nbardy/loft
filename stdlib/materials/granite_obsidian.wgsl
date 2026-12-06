@@ -48,7 +48,7 @@ fn obsidian_shard_field(q: vec3f, seed: u32) -> ShardSample {
   let delta_len = max(length(delta), 1e-4);
   let edge_dist = max(0.0, dot(0.5 * (best_v + second_v), delta / delta_len));
   let h = obsidian_cell_hash3(best_cell, seed + 997u);
-  let tilt = (h * 2.0 - 1.0) * 0.165;
+  let tilt = (h * 2.0 - 1.0) * 0.215;
   return ShardSample(edge_dist, best_v, tilt, h.x);
 }
 
@@ -63,8 +63,8 @@ fn obsidian_phases(p: vec3f, fp: MaterialFootprint, seed: u32, scale: f32, depth
   let chip = 0.018 * sin(19.0 * t + 7.0 * q.z) * sin(11.0 * q.z - 5.0 * t);
   let aa = clamp(0.55 * fp.width_m / scale, 0.005, 0.040);
   let bed = smoothstep(0.0008, 0.015, depth / scale);
-  // Narrow oxidized volcanic rind selvage hugging fracture borders (~5% area); freshly cleaved beds are 100% pure glass.
-  let rind_half_w = 0.054 + 0.014 * sin(5.1 * t + 2.3 * q.z + phase);
+  // Narrow oxidized volcanic rind selvage hugging fracture borders (~5.0% area); freshly cleaved beds are 100% pure glass.
+  let rind_half_w = 0.048 + 0.012 * sin(5.1 * t + 2.3 * q.z + phase);
   let rind_band = (1.0 - smoothstep(rind_half_w - aa, rind_half_w + aa, abs(c - 0.54 - 0.13 * fold - chip))) * (1.0 - bed);
   let glass = 1.0 - rind_band;
   return vec3f(rind_band, glass, 0.0);
@@ -85,7 +85,7 @@ fn granite_obsidian(p: vec3f, n: vec3f, gravity: vec3f, fp: MaterialFootprint,
   let perc_r = length(shard.perc_vec);
   let perc_dir = shard.perc_vec / max(perc_r, 0.001);
   let wallner_phase = 15.5 * perc_r + 2.1 * sin(4.8 * t + 3.2 * q.z + f32(seed & 15u));
-  let wallner_amp = 0.064 * exp(-0.85 * perc_r) * detail_vis;
+  let wallner_amp = 0.075 * exp(-0.85 * perc_r) * detail_vis;
   let wallner_slope = wallner_amp * cos(wallner_phase) * perc_dir;
 
   // Macro conchoidal shell waves sweeping across each volcanic glass fracture face.
