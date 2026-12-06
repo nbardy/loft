@@ -12,9 +12,11 @@ import subprocess
 import numpy as np
 from PIL import Image
 
-from capture_composite import HERE, STUDIO, face_crop, render, server
+from capture_composite import HERE, STUDIO, render, server
 from compose_composite import INK, MUTED, font, lin, load, plate
 
+# Preserve the 2.5× field while centering both orbital beds on the protruding muzzle.
+FACE_WINDOW = (.38, .15, .78, .55)
 POSES = [(0, 0, 0, 0), (.34, 0, .72, .05), (.52, .38, .91, .53),
          (1, 1, .71, 1), (0, 0, .18, .10)]
 NAMES = ["Rest", "Rumble", "Onset", "Roar peak", "Settle"]
@@ -121,7 +123,7 @@ def compose(e, dest):
                    engine="multi_bounce_hdr", adapter=records["studio"].get("adapter","Apple Metal"), capture=records,
                    allocation_class=("CPU software adapter" if "adapter" in records["studio"] else "shared GPU burst"), time_s=7.31, max_path_vertices=3,
                    closeup_sampling=("off-axis film window" if portraits.is_dir() else "full-body crop"),
-                   crop_uv=[.292,.176,.692,.576], rock_count=66, frames=frames,
+                   crop_uv=FACE_WINDOW, rock_count=66, frames=frames,
                    material_measurement="Projected primary tap area, 65 body blocks plus skull, seed 1, inverse-sRGB RGB weights",
                    obsidian_phase_fraction=float(phases[1]), charcoal_seam_fraction=float(phases[2]),
                    rind_fraction=float(phases[0]), rock_pixels=int((weights.sum(2)>0).sum()),
@@ -148,7 +150,7 @@ def compose(e, dest):
     hero = load(e/"beauty_0.png")
     # Both routes frame the same film window. Re-tracing it resolves narrower highlights.
     tiles = ([load(portraits/f"close_{i}.png") for i in range(5)] if portraits.is_dir() else
-             [face_crop(load(e/f"beauty_{i}.png")) for i in range(5)])
+             [load(e/f"beauty_{i}.png").crop(tuple(round(v*hero.width) for v in FACE_WINDOW)) for i in range(5)])
     im, draw = plate((1400,972),"Conchoidal obsidian")
     def paste(pic, xy, size):
         im.paste(pic.resize(size,Image.Resampling.LANCZOS),xy)
