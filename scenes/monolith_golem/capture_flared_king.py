@@ -2,7 +2,7 @@
 # /// script
 # dependencies = ["pillow", "numpy"]
 # ///
-"""Capture the silverback in one managed GPU batch per group."""
+"""Capture the silverback in one managed GPU burst. Use ARCHIVE study for both plates."""
 import argparse
 import json
 import os
@@ -27,21 +27,23 @@ def capture(folder, groups):
                   audit_hdr=0, audit_lava=0, samples_per_pixel=4)
     with server(HERE/"flared_king.loft", folder) as post:
         for group in groups:
-            capture_group(folder, group, common, post)
+            width = capture_group(folder, group, common, post)
+            if width is not None:
+                common["chip_width"] = width
 
 
 def capture_group(folder, group, common, post):
     shots = []
     if group == "clay":
         for name, t, pose in [("front", 0, 0), ("quarter", .75, 0), ("profile", 2, 0), ("gape", .75, 3)]:
-            shots.append((name, t, pose, 384, dict(clay=1, samples_per_pixel=8)))
+            shots.append(("clay_"+name, t, pose, 384, dict(clay=1, samples_per_pixel=8)))
     elif group == "material":
         shots = [("rest", .28, 0, 384, dict(samples_per_pixel=12)),
                  ("peak", .28, 3, 384, dict(samples_per_pixel=12)),
                  ("facies", .28, 0, 384, dict(volume_channel=6))]
     elif group == "angles":
         shots = [("quarter", .79, 0, 640, dict(samples_per_pixel=24)),
-                 ("profile", 1.80, 0, 480, dict(samples_per_pixel=24))]
+                 ("profile", 2., 0, 480, dict(samples_per_pixel=24))]
     else:
         i = int(group)
         shots = [(f"beauty_{i}", .28, i, 640, dict(samples_per_pixel=24)),
@@ -66,14 +68,17 @@ def capture_group(folder, group, common, post):
         if any("live param" in w for w in m.get("warnings", [])):
             raise ValueError(m["warnings"])
         records[name] = dict(request=request, gpu_ms=m["gpu_ms"], warnings=m.get("warnings", []))
+    measured_width = None
     if group == "material":
         low, high = 0., .35
         width = .070
+        trials = []
         for probe in range(10):
             weights = lin(folder/"facies.png").sum(axis=(0,1))
             if weights.sum() == 0:
                 raise ValueError("Material probe contains no rock")
             fraction = weights[0] / weights.sum()
+            trials.append(dict(chip_width=width, basalt_fraction=float(fraction)))
             print(f"Width {width:.6f} gives {fraction:.3%} chipped basalt", flush=True)
             if abs(fraction-.08) < .0008:
                 break
@@ -86,10 +91,12 @@ def capture_group(folder, group, common, post):
             post("render", request)
         else:
             raise ValueError("Failed to bracket 8% basalt")
-        (folder/"chip_width.json").write_text(json.dumps(dict(chip_width=width,basalt_fraction=fraction))+"\n")
+        (folder/"chip_width.json").write_text(json.dumps(dict(chip_width=width,basalt_fraction=fraction,trials=trials))+"\n")
+        measured_width = width
     (folder/f"{group}.json").write_text(json.dumps(dict(
         revision=subprocess.check_output(["git","rev-parse","HEAD"], text=True, cwd=HERE).strip(),
         gpu_holder=os.environ["LOFT_GPU_HOLDER"], frames=records), indent=2)+"\n")
+    return measured_width
 
 
 def compose(archive):
@@ -167,9 +174,12 @@ def compose(archive):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("folder", type=Path)
-    ap.add_argument("groups", nargs="+", choices=["clay","material","angles","compose",*map(str,range(5))])
+    ap.add_argument("groups", nargs="+", choices=["study","clay","material","angles","compose",*map(str,range(5))])
     args = ap.parse_args()
-    if args.groups == ["compose"]:
+    if args.groups == ["study"]:
+        capture(args.folder.resolve()/"evidence", ["clay","material",*map(str,range(5)),"angles"])
+        compose(args.folder.resolve())
+    elif args.groups == ["compose"]:
         compose(args.folder.resolve())
     else:
         capture(args.folder.resolve(), args.groups)

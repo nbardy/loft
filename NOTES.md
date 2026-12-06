@@ -51,3 +51,7 @@ The primary checkout contains the 24 Hz controls accompanying the 3D FDTD gorill
 The first Metal allocation timed out without running. For a small lighting sketch, reflect the four studio softboxes from the analytically raymarched bare head at several orbit angles. This predicts where the glass reflects the windows across the nasal bridge and lips. It omits secondary transport, material relief and the body, so the final plates and measures still require the native renderer. Prefer a near-frontal rest view if the two nostrils separate; reserve the oblique face for a companion view.
 
 The four-angle sketch shows the left window sweeping into a broad forehead patch, with a much narrower return crossing the saddle of the nose. At 12.6° both nares keep distinct rims and the brow still overlaps the far eye; at 35.6° the near wing partly hides the far cut. Retain 12.6° for the matched strip and 35.6° for the companion portrait.
+
+## 2026-12-06 16:57 UTC · Single-allocation native capture
+
+The standalone clay queue expired. The material survey has waited over 25 minutes for the same host gate. Prepare a single warm-session batch for the next available slot. Capture clay first, measure the chip width on the 384 px survey, pass it explicitly to every 640 px production shot, then score those independent frames. Keeping the survey and production apertures identical makes the area prediction testable without a second admission between them.
