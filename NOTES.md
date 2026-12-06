@@ -83,3 +83,7 @@ Count positive head emission on either side of the two stopping planes at the fi
 ## 2026-12-06 17:47 UTC · Orbital correction proof
 
 Inspected the 192 px intake and peak. At intake, amber is confined to the eye recesses and leaves both nostril rims visible. Peak lights the upper orbital fracture in crimson, with a narrow orange reflection underneath the brow. The lower jaw has dropped visibly. The independent peak source readback has 410 pixels inside the orbital stops, zero outside and zero body pixels. Proceed with the same framing and material at production resolution.
+
+## 2026-12-06 17:57 UTC · Fixed production width after the anatomical change
+
+The smaller cut changes which material margins face the camera. The final survey settled at half-width 0.05140625; the independent 384 px rest frame measures 91.9888% glossy obsidian and 8.0112% chipped basalt. Use that width as the default. Rest has zero primary source pixels. The full-size peak has 1,473 glowing fracture pixels and 972 eye pixels. All 1,473 fracture pixels land behind the orbital stops, and the independently measured recessed surface agrees at every primary tap.
