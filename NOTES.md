@@ -45,3 +45,9 @@ The first width of 0.070 fracture scales is a prior. A center-weighted head port
 ## 2026-12-06 16:31 UTC · Tie the vocal drive to the archived nasal grunt
 
 The primary checkout contains the 24 Hz controls accompanying the 3D FDTD gorilla nasal grunt. Select frames 0, 10, 33 and 38 for silence, first breath crest, main onset and sustained peak. The fifth pose is after the recording has ended and the source has shut. Keep look-up and gape independently staged so the loaded jaw opens after intake. This replaces the initial unmeasured material-study vocal envelope. Store the source filename and checksum with the measurements; the image capture time holds the lens fixed.
+
+## 2026-12-06 16:37 UTC · Check the placement of window reflections
+
+The first Metal allocation timed out without running. For a small lighting sketch, reflect the four studio softboxes from the analytically raymarched bare head at several orbit angles. This predicts where the glass reflects the windows across the nasal bridge and lips. It omits secondary transport, material relief and the body, so the final plates and measures still require the native renderer. Prefer a near-frontal rest view if the two nostrils separate; reserve the oblique face for a companion view.
+
+The four-angle sketch shows the left window sweeping into a broad forehead patch, with a much narrower return crossing the saddle of the nose. At 12.6° both nares keep distinct rims and the brow still overlaps the far eye; at 35.6° the near wing partly hides the far cut. Retain 12.6° for the matched strip and 35.6° for the companion portrait.
