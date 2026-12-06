@@ -55,3 +55,7 @@ The four-angle sketch shows the left window sweeping into a broad forehead patch
 ## 2026-12-06 16:57 UTC · Single-allocation native capture
 
 The standalone clay queue expired. The material survey has waited over 25 minutes for the same host gate. Prepare a single warm-session batch for the next available slot. Capture clay first, measure the chip width on the 384 px survey, pass it explicitly to every 640 px production shot, then score those independent frames. Keeping the survey and production apertures identical makes the area prediction testable without a second admission between them.
+
+## 2026-12-06 17:02 UTC · Execute the authored transport on a software adapter
+
+The scheduler confirmed the long-lived holder has an exclusive lock. The repository's earlier monolith study used Chromium SwiftShader, and a local CPU adapter is installed. Test whether the prebuilt Loft compiler can export the identical volume, block/grid, material and film shaders for software execution. Require adapter identity to say SwiftShader before any render, run CPU work through agent-build, and keep Metal queued independently. This is preferable to inventing an offline pigment approximation because the actual geometry, transport and diagnostic shader entries remain the measurement instrument.
