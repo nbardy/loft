@@ -40,3 +40,36 @@ Inspecting `stdlib/materials/granite_obsidian.wgsl` and `scenes/monolith_golem/c
 
 ### Visual Critique
 *(Pending baseline comparison and Attempt 1 preview render inspection.)*
+
+---
+
+## Attempt 1 Visual Critique & Monte Carlo Audit (`073a952e`)
+
+### Monte Carlo & Geometric Audit Results (`out/face_03_cpu_a1/cpu_audit.json`)
+- **Material phases (60,000 samples):** `obsidian_fraction = 92.67%` (`glass = 91.20%`, `quenched_edge = 1.46%`), `basalt_crevice = 7.33%`, `pale_grey_granite = 0.0%`.
+- **Albedo & Roughness:** `albedo_luma_mean = 0.00356`, `albedo_luma_max = 0.00787` (true jet-black volcanic obsidian!), `glass_roughness_mean = 0.0856`.
+- **Rune Lipschitz & Containment:** `socket_cut_max_grad = 2.495 < 2.90`, `max_carved_travel = 0.395 m < 0.624 m` (100% Roar Peak fill guaranteed), `bbox_zero_clipping = true` (`0.133 m` rest margin, `0.096 m` look-up margin).
+
+### Honest Visual Critique of `out/face_03_cpu_a1/cpu_clay_4view.webp` (Score: 5.0 / 10)
+1. **Blunt flat-topped crown blocks:** The crown spire, lateral plates, and brow horns terminate in flat horizontal box tops — reading like Lego bricks / castle battlements instead of razor-chiseled volcanic obsidian shards.
+2. **Flat vertical face & bowling-ball skull/chin in 90° Side Profile:** The rear cranium and lower chin read as smooth balls, and the muzzle lacks classic forward-projecting prognathic silverback gorilla depth.
+3. **Disconnected Lego brow + awkward forehead coin-slot:** The brow shelf shows a boxy horizontal step on the outer temple and the central `crown_split` reads like a vertical coin-slot rather than a volcanic glabella V-cleft.
+4. **Weak Roar Peak gape:** The mouth aperture at Roar Peak reads as a narrow downturned slit rather than a ferocious wide roaring gorilla maw.
+5. **Phase ratio tuning:** Basalt crevices measured `7.33%` vs target `~10%` (90% stratified obsidian / 10% dark columnar basalt crevices).
+
+---
+
+## Attempt 2 Plan (Written Before Code Edits)
+
+### Hypothesis
+1. **Razor-Pointed Obsidian Crystal Crown (`obsidian_blade` helper in `main.loft`):** Replace all blunt flat-topped crown boxes with diamond-faceted, steeply roof-beveled volcanic obsidian crystal blades that taper to razor-sharp arrowhead peaks and sweep aggressively BACKWARD in 90° Side Profile, plus facet the rear cranium into stratified tectonic plates.
+2. **Authentic Prognathic Silverback Gorilla Anatomy:** Push the gorilla muzzle and flared obsidian nostrils boldly forward in `+Z` (`z ~ 0.46–0.50`) with a strong recessed nasal bridge, carve dramatic angular masseter/jawline cleavage planes to eliminate the bowling-ball chin, weld the furrowed V-brow smoothly into razor swept-up brow horns, and expand the Roar Peak maw aperture with subtle upper canine fang ridges.
+3. **Tapered Sacred Geometric Orbital Magma Rune-Channels (`socket_cut.wgsl`):** Taper rune channel widths smoothly from bold socket roots (`14 mm`) to razor tips (`5.5 mm`) aligned directly along the swept brow horns, forehead wizard chevron, and angular cheekbones, while staying `< 2.90` Lipschitz safe and `< 0.44 m` travel.
+4. **Exact 90% / 10% Material Calibration (`granite_obsidian.wgsl`):** Widen the dark columnar basalt crevices slightly (`bank_hw 0.044 -> 0.056`, `joint_d 0.024 -> 0.034`) to land squarely on **~90% stratified jet-black volcanic obsidian + ~10% dark columnar basalt crevices** (0% pale grey granite).
+
+### Alternatives Rejected
+- **Using curved organic devil horns:** Rejected because Face 03 is *stratified obsidian plates / jagged tectonic crown* — faceted angular crystal blades read unmistakably as fractured volcanic glass rather than organic keratin horns.
+- **Over-exaggerating crown height beyond `y_local > 0.85`:** Rejected so the full crown stays framed inside both `VolField` bounds (`HEAD_MAX.y = 3.04`) and `face_crop` (`crop_uv`) without clipping during `look_up = 1.0`.
+
+### Visual Critique
+*(Pending Attempt 2 CPU 4-view clay + Monte Carlo audit inspection.)*

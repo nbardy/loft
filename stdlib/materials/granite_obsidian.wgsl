@@ -26,14 +26,14 @@ fn obsidian_phases(p: vec3f,fp: MaterialFootprint,seed: u32,scale: f32,depth: f3
   let aa = clamp(.55*fp.width_m/scale,.006,.042);
   let bed = smoothstep(.001,.018,depth/scale);
   // Narrow dark columnar basalt fault crevice + localized columnar joint seams (~10% total area).
-  let bank_hw = .044+.018*sin(4.6*t+2.1*q.z+phase);
+  let bank_hw = .056+.022*sin(4.6*t+2.1*q.z+phase);
   let fault_basalt = 1.-smoothstep(bank_hw-aa,bank_hw+aa,abs(bank));
   let joint_d = columnar_joint_field(q,seed);
-  let joint_gate = smoothstep(.15,.72,sin(1.9*q.x-1.6*q.y+2.3*q.z+phase));
-  let joint_basalt = (1.-smoothstep(.024-aa*.5,.024+aa*.5,joint_d))*joint_gate;
+  let joint_gate = smoothstep(.10,.68,sin(1.9*q.x-1.6*q.y+2.3*q.z+phase));
+  let joint_basalt = (1.-smoothstep(.034-aa*.5,.034+aa*.5,joint_d))*joint_gate;
   let basalt = saturate(max(fault_basalt,joint_basalt))*(1.-bed);
-  // Thin dark quenched volcanic obsidian bevel edge bordering basalt crevices (~2-3% area).
-  let edge_hw = bank_hw+.022;
+  // Thin dark quenched volcanic obsidian bevel edge bordering basalt crevices (~2% area).
+  let edge_hw = bank_hw+.020;
   let quenched_rim = (1.-smoothstep(edge_hw-aa,edge_hw+aa,abs(bank)))*(1.-basalt)*(1.-bed);
   let exposed = max(bed,1.-quenched_rim);
   return vec3f((1.-basalt)*(1.-exposed),(1.-basalt)*exposed,basalt);
