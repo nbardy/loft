@@ -1,10 +1,10 @@
 // Both tracers supply points and sockets in the same rigid skull coordinates.
 fn socket_cut(p: vec3f,socket: vec3f) -> FractureCut {
   let q = p-socket;
-  let axis = normalize(vec2f(select(-.42,.48,p.x>0.),.89));
+  let axis = normalize(vec2f(select(-.44,.50,p.x>0.),.88));
   let perp = vec2f(-axis.y,axis.x);
   let phase = select(.82,2.48,p.x>0.);
-  let scale = .255;
+  let scale = .275;
   // At the socket t=z=0, so .313*sin(phase) cancels B+H's lateral offset.
   var cut = fracture_profile(dot(q.xy,axis)/scale,dot(q.xy,perp)/scale+.313*sin(phase),
                  q.z/scale,scale,phase,axis);
@@ -20,8 +20,8 @@ fn socket_lava(p: vec3f,socket: vec3f,depth: f32,signals: vec2f) -> vec3f {
   // Depth is the measured uncut host field at the traced hit. No lateral
   // paint mask or footprint expansion can deposit heat on uncut stone.
   let travel = length(p.xy-socket.xy);
-  let filled = smoothstep(0.,.027,.65*drive-travel);
-  let pool = smoothstep(.001,.024,depth);
-  let hot = mix(1410.,1610.,pool)+35.*sin(37.*travel-frame.eye.w);
+  let filled = smoothstep(0.,.027,.68*drive-travel);
+  let pool = smoothstep(.001,.022,depth);
+  let hot = mix(1430.,1640.,pool)+35.*sin(37.*travel-frame.eye.w);
   return filled*drive*roar_radiance(molten_radiance(hot),signals.y);
 }
