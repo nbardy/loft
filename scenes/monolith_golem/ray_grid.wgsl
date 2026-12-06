@@ -11,6 +11,8 @@ fn bake_ray_grid(@builtin(global_invocation_id) id: vec3u) {
   var nearest = MISS;
   var mask = vec3u(0);
   for (var i = 0u; i <= DAIS; i++) {
+    // Isolating the skull preserves the two independent eye instances.
+    if {{MOUNTED}}()<.5 && (i<LEFT_EYE || i==DAIS) { continue; }
     let d = geometry_distance(p,i);
     if d < distance {
       runner_up = distance;

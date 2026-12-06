@@ -1,0 +1,79 @@
+use self::main::{assemble_monolith,render_monolith,ember_center,eye_field}
+use stdlib::sdf::solid::{ellipsoid,round_box,smin,smax,ssub}
+use stdlib::materials::continuum_obsidian::{bake_continuum_obsidian,obsidian_controls}
+
+param rumble_signal: f = 0 in 0..1
+param roar_peak_signal: f = 0 in 0..1
+param look_up: f = 0 in 0..1
+param mouth_open: f = 0 in 0..1
+param wide_view: f = 0 in 0..1
+param clay_view: f = 0 in 0..1
+fn assembled() -> f = wide_view
+fn signals() -> v4 = [rumble_signal,roar_peak_signal,0.14*look_up,clay_view]
+fn neck() -> rgb = [-0.06,2.08,0.73]
+fn pitch(p: rgb,a: f) -> rgb = [p.x,cos(a)*p.y+sin(a)*p.z,cos(a)*p.z-sin(a)*p.y]
+fn socket(side: u) -> rgb = neck()+pitch(ember_center(side)-neck(),signals().z)
+fn eye(p: p3@World,side: u) -> f {
+  let q = pitch(p.xyz-socket(side),-signals().z)
+  eye_field([q]@World-[0,0,0]@World,if side == 0u { 0.24 } else { -0.24 })
+}
+fn egg(x:f,y:f,z:f,r:rgb) -> f = ellipsoid(v3(x,y,z)@World,r)
+fn block(x:f,y:f,z:f,r:rgb,k:f) -> f = round_box(v3(x,y,z)@World,r,k)
+
+# A diamond section tapers along the tooth and hooks in toward the tongue.
+fn fang(x:f,y:f,z:f,h:f,w:f) -> f {
+  let t = clamp(-y/h,0,1)
+  let dx = x+0.037*t*t
+  let dz = z+0.044*t*t
+  let cross_section = 0.80*abs(dx)+0.60*abs(dz)-w*(1.0-0.95*t)
+  0.78*max(max(y,-h-y),cross_section)
+}
+fn skull(p:p3@World) -> f {
+  let v = pitch(p.xyz-neck(),-signals().z)
+  let x = v.x+0.067*v.y
+  let a = length([x,0.012])
+  let y = v.y-0.067*v.x
+  let z = v.z-0.085*v.x
+  let g = mouth_open
+  let cr = egg(x,y-0.09,z+0.04,[0.49,0.52,0.41])
+  let vault = smax(cr,0.59*y+0.80*z-0.433,0.031)
+  let crest = egg(x,y-0.32,z+0.10,[0.17,0.34,0.30])
+  let cheek = block(a-0.365-0.26*y,y+0.055-0.24*(a-0.35),z-0.206+0.6*(a-0.34),[0.136,0.215,0.148],0.078)
+  let ear = egg(a-0.487,y-0.06,z+0.077,[0.105,0.151,0.085])
+  let bowl = egg(a-0.57,y-0.067,z+0.048,[0.075,0.096,0.069])
+  let temples = smin(smin(smin(vault,crest,0.065),cheek,0.073),ssub(ear,bowl,0.018),0.035)
+  let orbit = egg(a-0.237,y-0.065-0.22*(a-0.237),z-0.377,[0.174,0.115,0.185])
+  let lintel = block(a-0.242,y-0.201-0.31*(a-0.24),z-0.315+0.42*(a-0.24),[0.236,0.100,0.155],0.042)
+  let brow = smax(lintel,0.67*y+0.73*z+0.18*a-0.487,0.013)
+  let bridge = egg(x,y-0.025,z-0.358,[0.127,0.235,0.139])
+  let upper = smin(smin(ssub(temples,orbit,0.025),brow,0.034),bridge,0.049)
+  let muzzle = egg(a-0.113,y+0.170-0.20*g*a,z-0.425+0.22*a,[0.212,0.138,0.193])
+  let nose = egg(x,y+0.050,z-0.495,[0.209,0.105,0.116])
+  let wing = egg(a-0.148,y+0.070,z-0.483,[0.085,0.081,0.109])
+  let naris = egg(a-0.118,y+0.073-0.34*(a-0.118),z-0.588,[0.067,0.039,0.067])
+  let pad = ssub(smin(nose,wing,0.020),naris,0.009)
+  let face = smin(smin(upper,muzzle,0.07),pad,0.027)
+  # The curled lip rises at the canine root. The palate is the rear wall of this cut.
+  let oral = egg(x,y+0.317-0.12*a-0.12*g*a,z-0.567,[0.302,0.097+0.046*g,0.260])
+  let lip = ssub(face,oral,0.016)
+  let rear = egg(x,y+0.26,z-0.210,[0.282,0.180,0.149])
+  let head = smin(lip,rear,0.039)
+  # Inverse rotation about the condyle carries the lower lip and chin together.
+  let j = pitch(v3(x,y+0.170,z-0.066),0.65*g)
+  let jaw = block(j.x,j.y+0.155,j.z-0.244,[0.284,0.134,0.218],0.113)
+  let chin = egg(j.x,j.y+0.176,j.z-0.354,[0.248,0.108,0.131])
+  let lower = smin(jaw,chin,0.031)
+  let canine = fang(a-0.230,y+0.152-0.028*g,z-0.494,0.265+0.035*x,0.053)
+  let incisor = fang(a-0.081,y+0.213-0.015*g,z-0.524,0.093,0.042)
+  smin(smin(head,lower,0.053),min(canine,incisor),0.013)
+}
+fn preset() -> f = 9
+build { assemble_monolith() }
+schedule Main {
+  bake_continuum_obsidian()
+  render_monolith("../../stdlib/materials/continuum_obsidian.wgsl","razor_part.wgsl","","","",
+    obsidian_controls,preset,head_shape: skull,eye_shape: eye,eye_center: socket,signals: signals,
+    orbit_at: [mix([-0.06,2.08,0.77],[0,1.35,0.10],wide_view)]@World,
+    orbit_radius: 2.85m+5.90m*wide_view,orbit_height: 0.11m+1.05m*wide_view,
+    socket_src: "razor_socket.wgsl", mounted: assembled,rig_src: "graduated_studio.wgsl")
+}

@@ -109,7 +109,7 @@ fn body_distance(p: vec3f, ignore: u32) -> Hit {
 
 fn ray_hit(o: vec3f, d: vec3f, start: f32, limit: f32, floor_visible: bool, ignore: u32) -> Hit {
   var result = Hit(limit,MISS);
-  if floor_visible && d.y < -1e-5 {
+  if floor_visible && {{MOUNTED}}()>.5 && d.y < -1e-5 {
     let t = (FLOOR_Y-o.y)/d.y;
     if t >= start && t < limit { result = Hit(t,FLOOR); }
   }
@@ -313,6 +313,10 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
       let pitch = signal.z;
       let rest = vec3f(q.x,cos(pitch)*q.y-sin(pitch)*q.z,sin(pitch)*q.y+cos(pitch)*q.z);
       emit = socket_ember(rest,fp,side,signal.xy);
+      let finish = socket_reflection();
+      if finish.y>0. {
+        return StoneSurface(vec3f(.003),n,finish.x,0.,finish.y,0.,0.,emit,1.,vec3f(0));
+      }
     }
     return StoneSurface(vec3f(0),n,1.,0.,0.,0.,0.,emit,1.,vec3f(0));
   }
@@ -448,7 +452,7 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
         lava.b += contribution;
       }
     }
-    if vertex+1u == PATH_VERTICES || hit.id == LEFT_EYE || hit.id == RIGHT_EYE { break; }
+    if vertex+1u == PATH_VERTICES || ((hit.id == LEFT_EYE || hit.id == RIGHT_EYE) && stone.specular==0.) { break; }
     let rough_host = round({{PRESET}}())==6. && {{CONTROLS}}().y==2. &&
                      (hit.id<LEFT_EYE || hit.id==HEAD) && stone.roughness>=.49;
     if rough_host || op_luma(energy*stone.albedo) > .00018 {
