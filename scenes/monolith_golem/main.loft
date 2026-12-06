@@ -62,92 +62,91 @@ pub fn head_sculpt(q: p3@World, brow: f, drop: f, gape: f) -> f {
   let open = clamp(gape / 0.115, 0.0, 1.0)
   let snout_lift = 0.030 * open
 
-  # Faceted monolithic silverback cranium tapering pyramidally into a heavy swept-back sagittal crest.
+  # Faceted monolithic silverback cranium tapering pyramidally into a bold chiseled sagittal crest.
   let cr = ellipsoid(v3(x, y - 0.14, z + 0.08)@World, [0.49, 0.54, 0.48])
-  let forehead = smax(cr, y * 0.58 + z * 0.81 - 0.445, 0.025)
-  let temples = smax(forehead, a * 0.88 + y * 0.36 + z * 0.30 - 0.495, 0.026)
-  let skull0 = smax(temples, a * 0.78 + y * 0.62 - 0.565, 0.024)
-  let crest_p = v3(x, y - 0.42 + 0.28 * z, z + 0.08)@World
-  let crest0 = ellipsoid(crest_p, [0.155, 0.25, 0.38])
-  let crest = smax(crest0, a * 0.90 + y * 0.43 - 0.345, 0.018)
-  let skull = smin(skull0, crest, 0.058)
+  let forehead = smax(cr, y * 0.56 + z * 0.83 - 0.435, 0.020)
+  let temples = smax(forehead, a * 0.87 + y * 0.39 + z * 0.30 - 0.488, 0.022)
+  let skull0 = smax(temples, a * 0.74 + y * 0.67 - 0.548, 0.020)
+  let crest_p = v3(x, y - 0.44 + 0.26 * z, z + 0.09)@World
+  let crest0 = ellipsoid(crest_p, [0.165, 0.275, 0.39])
+  let crest = smax(crest0, a * 0.88 + y * 0.47 - 0.365, 0.014)
+  let skull = smin(skull0, crest, 0.056)
 
-  # Swept-back curved supraorbital torus plunging low at glabella and sweeping cleanly around temples.
-  let y_b = y - (0.162 + 0.26 * a - 0.22 * a * a)
-  let z_b = z - (0.395 - 0.92 * a * a) - brow
-  let brow0 = ellipsoid(v3(a - 0.195, y_b, z_b)@World, [0.245, 0.088, 0.135])
-  let brow1 = smax(brow0, 0.52 * y_b + 0.85 * z_b - 0.092, 0.016)
-  let brow2 = smax(brow1, -0.88 * y_b + 0.47 * z_b - 0.072, 0.014)
-  let glabella_cut = ellipsoid(v3(x, y - 0.155, z - 0.465)@World, [0.036, 0.095, 0.082])
-  let brow_ridge = ssub(brow2, glabella_cut, 0.014)
+  # Deeply overhanging, razor-chiseled swept-back supraorbital brow blades hooding the eyes in shadow.
+  let y_b = y - (0.156 + 0.24 * a - 0.26 * a * a)
+  let z_b = z - (0.422 - 0.96 * a * a) - brow
+  let brow0 = ellipsoid(v3(a - 0.192, y_b, z_b)@World, [0.242, 0.082, 0.148])
+  let brow1 = smax(brow0, 0.56 * y_b + 0.83 * z_b - 0.080, 0.012)
+  let brow2 = smax(brow1, -0.92 * y_b + 0.39 * z_b - 0.062, 0.011)
+  let brow3 = smax(brow2, 0.72 * (a - 0.192) + 0.69 * z_b - 0.195, 0.014)
+  let glabella_cut = ellipsoid(v3(x, y - 0.148, z - 0.495)@World, [0.036, 0.098, 0.088])
+  let brow_ridge = ssub(brow3, glabella_cut, 0.013)
 
-  # Swept-back angular zygomatic arches + infraorbital lower-lid ridge for a predatory glare.
-  let chk_z = z - (0.315 - 1.05 * (a - 0.22) * (a - 0.22))
-  let cheek0 = ellipsoid(v3(a - 0.315, y + 0.055 + 0.12 * (a - 0.30), chk_z)@World, [0.145, 0.125, 0.155])
-  let cheek1 = smax(cheek0, 0.60 * a + 0.78 * z - 0.16 * y - 0.485, 0.018)
-  let lower_lid = ellipsoid(v3(a - 0.215, y + 0.018, z - 0.392 + 0.20 * a)@World, [0.115, 0.036, 0.068])
-  let cheek = smin(cheek1, lower_lid, 0.025)
+  # Sleek swept-back angular zygomatic arches + raised obsidian lower-lid rim wrapping under the eyes.
+  let chk_z = z - (0.332 - 1.02 * (a - 0.22) * (a - 0.22))
+  let cheek0 = ellipsoid(v3(a - 0.312, y + 0.052 + 0.11 * (a - 0.30), chk_z)@World, [0.148, 0.125, 0.162])
+  let cheek1 = smax(cheek0, 0.60 * a + 0.78 * z - 0.16 * y - 0.495, 0.016)
+  let lower_lid = ellipsoid(v3(a - 0.222, y + 0.004, z - 0.415 + 0.22 * a)@World, [0.122, 0.038, 0.074])
+  let outer_rim = ellipsoid(v3(a - 0.338, y - 0.068, z - 0.358)@World, [0.055, 0.095, 0.072])
+  let cheek = smin(smin(cheek1, lower_lid, 0.024), outer_rim, 0.028)
 
-  # Aggressive forward-thrust prognathic gorilla snout, hooded aliform nose, slanted teardrop nostrils,
+  # Aggressive forward-thrust prognathic gorilla snout, bold aliform nose, slanted teardrop nostrils,
   # canine root ridges, and snarling upper lip arch.
-  let muzzle_p = v3(x, y + 0.135 - snout_lift, z - 0.385)@World
-  let muzzle0 = ellipsoid(muzzle_p, [0.275, 0.155, 0.245])
-  let muzzle1 = smax(muzzle0, 0.72 * a + 0.69 * z - 0.525, 0.020)
-  let muzzle = smax(muzzle1, 0.88 * z + 0.47 * y - 0.495, 0.020)
-  let bridge = smax(ellipsoid(v3(x, y + 0.015, z - 0.405 + 0.36 * y)@World, [0.068, 0.155, 0.145]), 0.76 * a + 0.65 * z - 0.395, 0.014)
-  let nose_wings = ellipsoid(v3(a - 0.082, y + 0.072 + 0.22 * a - 0.5 * snout_lift, z - 0.515 + 0.35 * a)@World, [0.068, 0.048, 0.082])
-  let septum = ellipsoid(v3(x, y + 0.105 - 0.5 * snout_lift, z - 0.528)@World, [0.022, 0.045, 0.062])
+  let muzzle_p = v3(x, y + 0.135 - snout_lift, z - 0.388)@World
+  let muzzle0 = ellipsoid(muzzle_p, [0.278, 0.155, 0.248])
+  let muzzle1 = smax(muzzle0, 0.72 * a + 0.69 * z - 0.528, 0.019)
+  let muzzle = smax(muzzle1, 0.88 * z + 0.47 * y - 0.498, 0.019)
+  let bridge = smax(ellipsoid(v3(x, y + 0.015, z - 0.412 + 0.36 * y)@World, [0.072, 0.158, 0.148]), 0.76 * a + 0.65 * z - 0.402, 0.013)
+  let nose_wings = ellipsoid(v3(a - 0.088, y + 0.072 + 0.22 * a - 0.5 * snout_lift, z - 0.520 + 0.35 * a)@World, [0.074, 0.050, 0.084])
+  let septum = ellipsoid(v3(x, y + 0.105 - 0.5 * snout_lift, z - 0.534)@World, [0.024, 0.046, 0.064])
   let du_snarl = (a - 0.144) / 0.078
-  let snarl_curl = (0.022 + 0.072 * open) * exp(-du_snarl * du_snarl)
-  let upper_lip = ellipsoid(v3(x, y + 0.168 - snarl_curl - snout_lift, z - 0.495)@World, [0.258, 0.052, 0.115])
-  let canine_root = ellipsoid(v3(a - 0.148, y + 0.105 - 0.6 * snarl_curl - snout_lift, z - 0.488)@World, [0.052, 0.078, 0.068])
+  let snarl_curl = (0.024 + 0.076 * open) * exp(-du_snarl * du_snarl)
+  let upper_lip = ellipsoid(v3(x, y + 0.168 - snarl_curl - snout_lift, z - 0.498)@World, [0.260, 0.052, 0.116])
+  let canine_root = ellipsoid(v3(a - 0.148, y + 0.105 - 0.6 * snarl_curl - snout_lift, z - 0.492)@World, [0.054, 0.080, 0.070])
   let snout_raw = smin(smin(smin(smin(muzzle, bridge, 0.032), nose_wings, 0.024), upper_lip, 0.026), canine_root, 0.024)
-  let nx_cut = (a - 0.080 - 0.010 * open) * 0.85 + (y + 0.106 - 0.5 * snout_lift) * 0.52
-  let ny_cut = -(a - 0.080 - 0.010 * open) * 0.52 + (y + 0.106 - 0.5 * snout_lift) * 0.85
-  let nostril_cut = ellipsoid(v3(nx_cut, ny_cut, z - 0.548)@World, [0.048 + 0.008 * open, 0.024 + 0.006 * open, 0.095])
-  let snarl_crease = ellipsoid(v3(a - 0.198, y + 0.060 - 0.5 * snout_lift, z - 0.462)@World, [0.028, 0.088, 0.055])
+  let nx_cut = (a - 0.084 - 0.010 * open) * 0.85 + (y + 0.106 - 0.5 * snout_lift) * 0.52
+  let ny_cut = -(a - 0.084 - 0.010 * open) * 0.52 + (y + 0.106 - 0.5 * snout_lift) * 0.85
+  let nostril_cut = ellipsoid(v3(nx_cut, ny_cut, z - 0.554)@World, [0.050 + 0.008 * open, 0.024 + 0.006 * open, 0.095])
+  let snarl_crease = ellipsoid(v3(a - 0.200, y + 0.060 - 0.5 * snout_lift, z - 0.466)@World, [0.026, 0.086, 0.052])
   let snout = smin(ssub(ssub(snout_raw, nostril_cut, 0.012), snarl_crease, 0.014), septum, 0.014)
 
   # Compact, angular U-shaped obsidian mandible with chiseled jawline & ramus (zero bulbous bubble chin).
   let jaw_shift_y = 1.55 * drop
   let jaw_shift_z = 0.35 * drop
   let jaw_y = y + 0.290 + jaw_shift_y
-  let jaw_z = z - 0.225 + jaw_shift_z
+  let jaw_z = z - 0.228 + jaw_shift_z
   let jaw0 = ellipsoid(v3(x, jaw_y, jaw_z)@World, [0.285, 0.155, 0.295])
-  let jaw1 = smax(jaw0, 0.84 * jaw_z - 0.54 * jaw_y - 0.285, 0.020)
-  let jaw2 = smax(jaw1, -0.96 * jaw_y + 0.28 * jaw_z - 0.148, 0.020)
-  let chin = smax(jaw2, 0.82 * a + 0.57 * jaw_z - 0.325, 0.020)
+  let jaw1 = smax(jaw0, 0.84 * jaw_z - 0.54 * jaw_y - 0.285, 0.019)
+  let jaw2 = smax(jaw1, -0.96 * jaw_y + 0.28 * jaw_z - 0.148, 0.019)
+  let chin = smax(jaw2, 0.82 * a + 0.57 * jaw_z - 0.325, 0.019)
   let ramus = ellipsoid(v3(a - 0.275, y + 0.165 + 0.65 * drop, z - 0.115)@World, [0.105, 0.175, 0.145])
   let mandible = smin(chin, ramus, 0.045)
 
   # Assemble skull, mandible, cheekbones, deep squinting orbital pockets, swept brow, and forward snout.
-  let temple = smin(smin(skull, mandible, 0.055), cheek, 0.045)
-  let pocket = ellipsoid(v3(a - 0.232, y - 0.065 + 0.05 * (a - 0.232), z - 0.388)@World, [0.155, 0.082, 0.185])
-  let face = smin(smin(ssub(temple, pocket, 0.024), brow_ridge, 0.044), snout, 0.036)
+  let temple = smin(smin(skull, mandible, 0.055), cheek, 0.052)
+  let pocket = ellipsoid(v3(a - 0.232, y - 0.066 + 0.05 * (a - 0.232), z - 0.405)@World, [0.148, 0.076, 0.195])
+  let face = smin(smin(ssub(temple, pocket, 0.022), brow_ridge, 0.042), snout, 0.044)
 
   # Deep cavernous roaring mouth cavity carved BEFORE unioning the razor obsidian fangs.
   let m_y = y + 0.232 + 0.044 * open - snarl_curl * 0.72 + 0.18 * x * x
   let m_rx = 0.242 + 0.048 * open
   let m_ry = 0.018 + 0.140 * open
   let m_rz = 0.140 + 0.195 * open
-  let m_zc = 0.468 - 0.095 * open
+  let m_zc = 0.470 - 0.095 * open
   let r_min = min(m_rx, min(m_ry, m_rz))
   let mouth = (length([x / m_rx, m_y / m_ry, (z - m_zc) / m_rz]) - 1.0) * r_min
   let maw = smax(face, -mouth, 0.011)
 
   # 12 interlocking razor-sharp jagged obsidian fangs & towering saber canines standing free across the maw.
   let pa = [a, y, z]@World
-  let u_canine = fang_blade(pa, [0.142, -0.118 + 0.032 * open, 0.478], [0.152, -0.268 + 0.022 * open, 0.506], 0.038, 0.008)
-  let l_canine = fang_blade(pa, [0.112, -0.290 - jaw_shift_y, 0.432 - jaw_shift_z], [0.124, -0.158 - jaw_shift_y, 0.462 - jaw_shift_z], 0.036, 0.008)
-  let u_incisor = fang_blade(pa, [0.052, -0.132 + 0.026 * open, 0.505], [0.056, -0.205 + 0.022 * open, 0.520], 0.026, 0.009)
-  let l_incisor = fang_blade(pa, [0.048, -0.295 - jaw_shift_y, 0.448 - jaw_shift_z], [0.052, -0.228 - jaw_shift_y, 0.464 - jaw_shift_z], 0.024, 0.009)
-  let u_side = fang_blade(pa, [0.208, -0.145 + 0.022 * open, 0.405], [0.218, -0.238 + 0.016 * open, 0.422], 0.028, 0.008)
-  let l_side = fang_blade(pa, [0.188, -0.298 - jaw_shift_y, 0.378 - jaw_shift_z], [0.198, -0.212 - jaw_shift_y, 0.395 - jaw_shift_z], 0.026, 0.008)
+  let u_canine = fang_blade(pa, [0.142, -0.116 + 0.032 * open, 0.480], [0.152, -0.268 + 0.022 * open, 0.508], 0.038, 0.008)
+  let l_canine = fang_blade(pa, [0.112, -0.292 - jaw_shift_y, 0.434 - jaw_shift_z], [0.124, -0.156 - jaw_shift_y, 0.464 - jaw_shift_z], 0.036, 0.008)
+  let u_incisor = fang_blade(pa, [0.052, -0.130 + 0.026 * open, 0.508], [0.056, -0.205 + 0.022 * open, 0.522], 0.026, 0.009)
+  let l_incisor = fang_blade(pa, [0.048, -0.296 - jaw_shift_y, 0.450 - jaw_shift_z], [0.052, -0.226 - jaw_shift_y, 0.466 - jaw_shift_z], 0.024, 0.009)
+  let u_side = fang_blade(pa, [0.208, -0.144 + 0.022 * open, 0.408], [0.218, -0.238 + 0.016 * open, 0.424], 0.028, 0.008)
+  let l_side = fang_blade(pa, [0.188, -0.300 - jaw_shift_y, 0.380 - jaw_shift_z], [0.198, -0.212 - jaw_shift_y, 0.396 - jaw_shift_z], 0.026, 0.008)
   let fangs = min(min(min(u_canine, l_canine), min(u_incisor, l_incisor)), min(u_side, l_side))
-  let berserker = smin(maw, fangs, 0.007)
-
-  let crown_split = max(abs(x + 0.19 * y - 0.076) - 0.009, max(0.38 - y, 0.18 - z))
-  smax(berserker, -crown_split, 0.008)
+  smin(maw, fangs, 0.008)
 }
 
 fn head_field(q: p3@World) -> f = head_sculpt(q,brow_proj,jaw_drop,0.0)

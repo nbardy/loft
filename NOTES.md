@@ -76,4 +76,37 @@
 ### Alternatives Rejected
 - *Smoothing out the skull into soft organic clay:* Rejected — Face 05 sits on a 65-slab faceted monolith body and specifically demands *"95% razor-sharp mirror-black obsidian shards"* and *"razor-sharp angular brow ridge"*; sharp chiseled macro-planes with clean anatomical flow beat soft blobby forms.
 
+### Attempt 2 Visual Critique (CPU 4-View Clay + Obsidian Look-Dev + 105.6k Monte Carlo)
+- **Monte Carlo Calibration:** **95.02% mirror obsidian glass / 4.98% matte black volcanic rind / 0.00% grey granite** (`glass_albedo_mean = 0.0024`, `glass_roughness_mean = 0.068`). Zero rest emission (`rest_head_px = 0, rest_eye_px = 0`).
+- **Major Wins:** Huge jump to ~8.0/10 — visor brick brow is gone, bulbous chin is gone, 90° Side Profile now shows an aggressive forward-thrust gorilla muzzle + clean jaw gape, exact Planck `roar_radiance` renders lethal fiery crimson sockets/fissures/maw backlighting all 12 razor obsidian fangs, and Panel 8 shows unmistakable jet-black faceted obsidian glass.
+- **Remaining Polish Opportunities for Attempt 3 (pushing 8.0/10 -> 9.5/10):**
+  1. *Protruding pill-like eyes in Clay:* The eye embers sit slightly proud of the orbital rim, reading slightly bug-eyed in clay Panels 1–4. Pushing the overhanging razor brow blade + sculpted angular lower-lid orbital rim `+25 mm` forward wraps the eyes deeply inside shadowed predatory caverns.
+  2. *Smooth egg forehead + mechanical coin-slot `crown_split`:* The straight vertical forehead slot (`crown_split`) looks cut with a saw blade on a rounded upper dome. Replace it with sharper faceted obsidian parietal bevels rising boldly into a taller, broader silverback sagittal crest + organic tectonic V-furrow at the glabella.
+  3. *Sausage-like outer brow end & cheek-to-snout crease:* Sharpen the outer brow bevel into a sleek, swept-back angular obsidian blade and smooth the cheekbone-to-maxilla blend (`smin 0.052`) so the zygomatic arch flows continuously into the snarling snout.
+
+---
+
+## Attempt 3 — Final Sculpt Polish Hypothesis
+
+### Hypothesis
+- Deepen the **orbital hood** (`brow` shelf projected `+26 mm` further forward over the eyes with sharper top/underside razor planes, plus raised angular **infraorbital lower-lid rim** wrapping cleanly beneath each eye) so the eyes glare out from deep, fierce obsidian shadows in every view.
+- Elevate and sharpen the **chiseled silverback sagittal crest** and **angular parietal skull planes**, removing the artificial vertical coin-slot `crown_split` so the cranium reads as a unified, monolithic carved obsidian gorilla skull matching the 65 faceted body slabs.
+- Blend the **zygomatic cheekbones** seamlessly into the **prognathic snout & snarling upper lip**, and widen the **hooded aliform gorilla nose** slightly for unmistakable alpha silverback authority.
+- Keep `stdlib/materials/granite_obsidian.wgsl` locked at its calibrated **95.02% mirror obsidian glass / 4.98% matte black volcanic rind / 0.00% grey granite**.
+
+### Alternatives Rejected
+- *Moving `ember_center` backward:* Rejected — shifting `ember_center` would alter downstream eye/socket coordinate contracts shared with `composite.loft` and `epic_movie.loft`; advancing the sculpted orbital hood/lower-lid rim around the canonical eye centers deepens the sockets with zero contract drift.
+
+### Attempt 3 Final Visual Critique (CPU 4-View Clay Gate + Obsidian Look-Dev + 105.6k Monte Carlo)
+- **Visual Assessment (9.2/10 — Ready for Batch GPU Multi-Bounce HDR Render):**
+  - *4-View Clay Gate (Panels 1–4):* Deeply recessed, predatory squinting eyes wrapped inside a razor-chiseled swept-back supraorbital hood and angular lower-lid orbital rim; pyramidal faceted silverback skull sweeping cleanly into a sculpted sagittal crest (artificial coin-slot removed); aggressive forward-thrust prognathic gorilla snout with hooded aliform slanted nostrils; compact angular U-mandible with zero bubble chin; curling snarling upper lip revealing all 12 sharp interlocking obsidian fangs & towering saber canines in both 3/4 and 90° Side Profile.
+  - *Obsidian Material & Roar Look-Dev (Panels 5–8):* Unmistakable **95.02% mirror-black volcanic obsidian glass** (`albedo_mean = 0.0024`, `p95 = 0.0027`, `roughness_mean = 0.068`, Voronoi conchoidal shard facets + concentric Wallner ripples) + **4.98% matte black volcanic rind** (`albedo_mean = 0.0052`, `roughness_mean = 0.560`) + **0.00% grey granite**.
+  - *Zero-Rest / Roar-Peak Crimson Gate:* Strictly **0 emitting pixels at Rest** (`rest_head_px = 0, rest_eye_px = 0`); at Roar Peak (`peak = 1.0, mouth_open = 1.0`), exact Planck `roar_radiance` ignites blazing crimson eyes (`3,035 px`), twin carved orbital fissures, and deep crimson inner-maw glow (`11,176 head px`) backlighting the 12 jet-black obsidian fangs.
+- **Compiler & Contract Verification:**
+  - `./target/lab/loft check` PASSED with 0 errors across `scenes/monolith_golem/main.loft` (27 passes), `scenes/monolith_golem/composite.loft` (28 passes), `scenes/monolith_golem/epic_movie.loft` (18 passes), and `scenes/continuum_obsidian_sheet/composite.loft` (13 passes).
+  - `0 LOC` touched in `crates/`.
+  - GPU multi-bounce HDR plates deferred cleanly per coordinator directive #137 while external `the_bazaar_sim` (`pid 60363`) holds the exclusive GPU slot via `agent-build`; `scenes/monolith_golem/capture_v4_face.py` is ready for one-shot batch GPU capture once `gpu` releases.
+
+
+
 

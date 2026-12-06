@@ -81,80 +81,79 @@ def head_sculpt_eval(qx, qy, qz, brow=0.022, drop=0.0, gape=0.0):
     snout_lift = 0.030 * open_f
 
     cr = ellipsoid(x, y - 0.14, z + 0.08, (0.49, 0.54, 0.48))
-    forehead = smax(cr, y * 0.58 + z * 0.81 - 0.445, 0.025)
-    temples = smax(forehead, a * 0.88 + y * 0.36 + z * 0.30 - 0.495, 0.026)
-    skull0 = smax(temples, a * 0.78 + y * 0.62 - 0.565, 0.024)
-    crest0 = ellipsoid(x, y - 0.42 + 0.28 * z, z + 0.08, (0.155, 0.25, 0.38))
-    crest = smax(crest0, a * 0.90 + y * 0.43 - 0.345, 0.018)
-    skull = smin(skull0, crest, 0.058)
+    forehead = smax(cr, y * 0.56 + z * 0.83 - 0.435, 0.020)
+    temples = smax(forehead, a * 0.87 + y * 0.39 + z * 0.30 - 0.488, 0.022)
+    skull0 = smax(temples, a * 0.74 + y * 0.67 - 0.548, 0.020)
+    crest0 = ellipsoid(x, y - 0.44 + 0.26 * z, z + 0.09, (0.165, 0.275, 0.39))
+    crest = smax(crest0, a * 0.88 + y * 0.47 - 0.365, 0.014)
+    skull = smin(skull0, crest, 0.056)
 
-    y_b = y - (0.162 + 0.26 * a - 0.22 * a * a)
-    z_b = z - (0.395 - 0.92 * a * a) - brow
-    brow0 = ellipsoid(a - 0.195, y_b, z_b, (0.245, 0.088, 0.135))
-    brow1 = smax(brow0, 0.52 * y_b + 0.85 * z_b - 0.092, 0.016)
-    brow2 = smax(brow1, -0.88 * y_b + 0.47 * z_b - 0.072, 0.014)
-    glabella_cut = ellipsoid(x, y - 0.155, z - 0.465, (0.036, 0.095, 0.082))
-    brow_ridge = ssub(brow2, glabella_cut, 0.014)
+    y_b = y - (0.156 + 0.24 * a - 0.26 * a * a)
+    z_b = z - (0.422 - 0.96 * a * a) - brow
+    brow0 = ellipsoid(a - 0.192, y_b, z_b, (0.242, 0.082, 0.148))
+    brow1 = smax(brow0, 0.56 * y_b + 0.83 * z_b - 0.080, 0.012)
+    brow2 = smax(brow1, -0.92 * y_b + 0.39 * z_b - 0.062, 0.011)
+    brow3 = smax(brow2, 0.72 * (a - 0.192) + 0.69 * z_b - 0.195, 0.014)
+    glabella_cut = ellipsoid(x, y - 0.148, z - 0.495, (0.036, 0.098, 0.088))
+    brow_ridge = ssub(brow3, glabella_cut, 0.013)
 
-    chk_z = z - (0.315 - 1.05 * (a - 0.22) * (a - 0.22))
-    cheek0 = ellipsoid(a - 0.315, y + 0.055 + 0.12 * (a - 0.30), chk_z, (0.145, 0.125, 0.155))
-    cheek1 = smax(cheek0, 0.60 * a + 0.78 * z - 0.16 * y - 0.485, 0.018)
-    lower_lid = ellipsoid(a - 0.215, y + 0.018, z - 0.392 + 0.20 * a, (0.115, 0.036, 0.068))
-    cheek = smin(cheek1, lower_lid, 0.025)
+    chk_z = z - (0.332 - 1.02 * (a - 0.22) * (a - 0.22))
+    cheek0 = ellipsoid(a - 0.312, y + 0.052 + 0.11 * (a - 0.30), chk_z, (0.148, 0.125, 0.162))
+    cheek1 = smax(cheek0, 0.60 * a + 0.78 * z - 0.16 * y - 0.495, 0.016)
+    lower_lid = ellipsoid(a - 0.222, y + 0.004, z - 0.415 + 0.22 * a, (0.122, 0.038, 0.074))
+    outer_rim = ellipsoid(a - 0.338, y - 0.068, z - 0.358, (0.055, 0.095, 0.072))
+    cheek = smin(smin(cheek1, lower_lid, 0.024), outer_rim, 0.028)
 
-    muzzle0 = ellipsoid(x, y + 0.135 - snout_lift, z - 0.385, (0.275, 0.155, 0.245))
-    muzzle1 = smax(muzzle0, 0.72 * a + 0.69 * z - 0.525, 0.020)
-    muzzle = smax(muzzle1, 0.88 * z + 0.47 * y - 0.495, 0.020)
-    bridge = smax(ellipsoid(x, y + 0.015, z - 0.405 + 0.36 * y, (0.068, 0.155, 0.145)),
-                  0.76 * a + 0.65 * z - 0.395, 0.014)
-    nose_wings = ellipsoid(a - 0.082, y + 0.072 + 0.22 * a - 0.5 * snout_lift, z - 0.515 + 0.35 * a, (0.068, 0.048, 0.082))
-    septum = ellipsoid(x, y + 0.105 - 0.5 * snout_lift, z - 0.528, (0.022, 0.045, 0.062))
+    muzzle0 = ellipsoid(x, y + 0.135 - snout_lift, z - 0.388, (0.278, 0.155, 0.248))
+    muzzle1 = smax(muzzle0, 0.72 * a + 0.69 * z - 0.528, 0.019)
+    muzzle = smax(muzzle1, 0.88 * z + 0.47 * y - 0.498, 0.019)
+    bridge = smax(ellipsoid(x, y + 0.015, z - 0.412 + 0.36 * y, (0.072, 0.158, 0.148)),
+                  0.76 * a + 0.65 * z - 0.402, 0.013)
+    nose_wings = ellipsoid(a - 0.088, y + 0.072 + 0.22 * a - 0.5 * snout_lift, z - 0.520 + 0.35 * a, (0.074, 0.050, 0.084))
+    septum = ellipsoid(x, y + 0.105 - 0.5 * snout_lift, z - 0.534, (0.024, 0.046, 0.064))
     du_snarl = (a - 0.144) / 0.078
-    snarl_curl = (0.022 + 0.072 * open_f) * np.exp(-du_snarl * du_snarl)
-    upper_lip = ellipsoid(x, y + 0.168 - snarl_curl - snout_lift, z - 0.495, (0.258, 0.052, 0.115))
-    canine_root = ellipsoid(a - 0.148, y + 0.105 - 0.6 * snarl_curl - snout_lift, z - 0.488, (0.052, 0.078, 0.068))
+    snarl_curl = (0.024 + 0.076 * open_f) * np.exp(-du_snarl * du_snarl)
+    upper_lip = ellipsoid(x, y + 0.168 - snarl_curl - snout_lift, z - 0.498, (0.260, 0.052, 0.116))
+    canine_root = ellipsoid(a - 0.148, y + 0.105 - 0.6 * snarl_curl - snout_lift, z - 0.492, (0.054, 0.080, 0.070))
     snout_raw = smin(smin(smin(smin(muzzle, bridge, 0.032), nose_wings, 0.024), upper_lip, 0.026), canine_root, 0.024)
-    nx_cut = (a - 0.080 - 0.010 * open_f) * 0.85 + (y + 0.106 - 0.5 * snout_lift) * 0.52
-    ny_cut = -(a - 0.080 - 0.010 * open_f) * 0.52 + (y + 0.106 - 0.5 * snout_lift) * 0.85
-    nostril_cut = ellipsoid(nx_cut, ny_cut, z - 0.548, (0.048 + 0.008 * open_f, 0.024 + 0.006 * open_f, 0.095))
-    snarl_crease = ellipsoid(a - 0.198, y + 0.060 - 0.5 * snout_lift, z - 0.462, (0.028, 0.088, 0.055))
+    nx_cut = (a - 0.084 - 0.010 * open_f) * 0.85 + (y + 0.106 - 0.5 * snout_lift) * 0.52
+    ny_cut = -(a - 0.084 - 0.010 * open_f) * 0.52 + (y + 0.106 - 0.5 * snout_lift) * 0.85
+    nostril_cut = ellipsoid(nx_cut, ny_cut, z - 0.554, (0.050 + 0.008 * open_f, 0.024 + 0.006 * open_f, 0.095))
+    snarl_crease = ellipsoid(a - 0.200, y + 0.060 - 0.5 * snout_lift, z - 0.466, (0.026, 0.086, 0.052))
     snout = smin(ssub(ssub(snout_raw, nostril_cut, 0.012), snarl_crease, 0.014), septum, 0.014)
 
     jaw_shift_y = 1.55 * drop
     jaw_shift_z = 0.35 * drop
     jaw_y = y + 0.290 + jaw_shift_y
-    jaw_z = z - 0.225 + jaw_shift_z
+    jaw_z = z - 0.228 + jaw_shift_z
     jaw0 = ellipsoid(x, jaw_y, jaw_z, (0.285, 0.155, 0.295))
-    jaw1 = smax(jaw0, 0.84 * jaw_z - 0.54 * jaw_y - 0.285, 0.020)
-    jaw2 = smax(jaw1, -0.96 * jaw_y + 0.28 * jaw_z - 0.148, 0.020)
-    chin = smax(jaw2, 0.82 * a + 0.57 * jaw_z - 0.325, 0.020)
+    jaw1 = smax(jaw0, 0.84 * jaw_z - 0.54 * jaw_y - 0.285, 0.019)
+    jaw2 = smax(jaw1, -0.96 * jaw_y + 0.28 * jaw_z - 0.148, 0.019)
+    chin = smax(jaw2, 0.82 * a + 0.57 * jaw_z - 0.325, 0.019)
     ramus = ellipsoid(a - 0.275, y + 0.165 + 0.65 * drop, z - 0.115, (0.105, 0.175, 0.145))
     mandible = smin(chin, ramus, 0.045)
 
-    temple = smin(smin(skull, mandible, 0.055), cheek, 0.045)
-    pocket = ellipsoid(a - 0.232, y - 0.065 + 0.05 * (a - 0.232), z - 0.388, (0.155, 0.082, 0.185))
-    face = smin(smin(ssub(temple, pocket, 0.024), brow_ridge, 0.044), snout, 0.036)
+    temple = smin(smin(skull, mandible, 0.055), cheek, 0.052)
+    pocket = ellipsoid(a - 0.232, y - 0.066 + 0.05 * (a - 0.232), z - 0.405, (0.148, 0.076, 0.195))
+    face = smin(smin(ssub(temple, pocket, 0.022), brow_ridge, 0.042), snout, 0.044)
 
     m_y = y + 0.232 + 0.044 * open_f - snarl_curl * 0.72 + 0.18 * x * x
     m_rx = 0.242 + 0.048 * open_f
     m_ry = 0.018 + 0.140 * open_f
     m_rz = 0.140 + 0.195 * open_f
-    m_zc = 0.468 - 0.095 * open_f
+    m_zc = 0.470 - 0.095 * open_f
     r_min = min(m_rx, min(m_ry, m_rz))
     mouth = (np.sqrt((x / m_rx) ** 2 + (m_y / m_ry) ** 2 + ((z - m_zc) / m_rz) ** 2 + 1e-12) - 1.0) * r_min
     maw = smax(face, -mouth, 0.011)
 
-    u_canine = fang_blade(a, y, z, (0.142, -0.118 + 0.032 * open_f, 0.478), (0.152, -0.268 + 0.022 * open_f, 0.506), 0.038, 0.008)
-    l_canine = fang_blade(a, y, z, (0.112, -0.290 - jaw_shift_y, 0.432 - jaw_shift_z), (0.124, -0.158 - jaw_shift_y, 0.462 - jaw_shift_z), 0.036, 0.008)
-    u_incisor = fang_blade(a, y, z, (0.052, -0.132 + 0.026 * open_f, 0.505), (0.056, -0.205 + 0.022 * open_f, 0.520), 0.026, 0.009)
-    l_incisor = fang_blade(a, y, z, (0.048, -0.295 - jaw_shift_y, 0.448 - jaw_shift_z), (0.052, -0.228 - jaw_shift_y, 0.464 - jaw_shift_z), 0.024, 0.009)
-    u_side = fang_blade(a, y, z, (0.208, -0.145 + 0.022 * open_f, 0.405), (0.218, -0.238 + 0.016 * open_f, 0.422), 0.028, 0.008)
-    l_side = fang_blade(a, y, z, (0.188, -0.298 - jaw_shift_y, 0.378 - jaw_shift_z), (0.198, -0.212 - jaw_shift_y, 0.395 - jaw_shift_z), 0.026, 0.008)
+    u_canine = fang_blade(a, y, z, (0.142, -0.116 + 0.032 * open_f, 0.480), (0.152, -0.268 + 0.022 * open_f, 0.508), 0.038, 0.008)
+    l_canine = fang_blade(a, y, z, (0.112, -0.292 - jaw_shift_y, 0.434 - jaw_shift_z), (0.124, -0.156 - jaw_shift_y, 0.464 - jaw_shift_z), 0.036, 0.008)
+    u_incisor = fang_blade(a, y, z, (0.052, -0.130 + 0.026 * open_f, 0.508), (0.056, -0.205 + 0.022 * open_f, 0.522), 0.026, 0.009)
+    l_incisor = fang_blade(a, y, z, (0.048, -0.296 - jaw_shift_y, 0.450 - jaw_shift_z), (0.052, -0.226 - jaw_shift_y, 0.466 - jaw_shift_z), 0.024, 0.009)
+    u_side = fang_blade(a, y, z, (0.208, -0.144 + 0.022 * open_f, 0.408), (0.218, -0.238 + 0.016 * open_f, 0.424), 0.028, 0.008)
+    l_side = fang_blade(a, y, z, (0.188, -0.300 - jaw_shift_y, 0.380 - jaw_shift_z), (0.198, -0.212 - jaw_shift_y, 0.396 - jaw_shift_z), 0.026, 0.008)
     fangs = np.minimum(np.minimum(np.minimum(u_canine, l_canine), np.minimum(u_incisor, l_incisor)), np.minimum(u_side, l_side))
-    berserker = smin(maw, fangs, 0.007)
-
-    crown_split = np.maximum(np.abs(x + 0.19 * y - 0.076) - 0.009, np.maximum(0.38 - y, 0.18 - z))
-    return smax(berserker, -crown_split, 0.008)
+    return smin(maw, fangs, 0.008)
 
 
 def eye_sdf_eval(qx, qy, qz, look_up=0.0):
