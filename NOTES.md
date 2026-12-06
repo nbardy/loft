@@ -59,3 +59,9 @@ The standalone clay queue expired. The material survey has waited over 25 minute
 ## 2026-12-06 17:02 UTC · Execute the authored transport on a software adapter
 
 The scheduler confirmed the long-lived holder has an exclusive lock. The repository's earlier monolith study used Chromium SwiftShader, and a local CPU adapter is installed. Test whether the prebuilt Loft compiler can export the identical volume, block/grid, material and film shaders for software execution. Require adapter identity to say SwiftShader before any render, run CPU work through agent-build, and keep Metal queued independently. This is preferable to inventing an offline pigment approximation because the actual geometry, transport and diagnostic shader entries remain the measurement instrument.
+
+## 2026-12-06 17:08 UTC · Software readback and production resolution
+
+The 96 px software proof shows the near-frontal head, broad black shoulders and distinct window highlights. The face occupies most of the frame. Fine dark features are hard to judge at four samples, and the shoulders compete with the crest. SwiftShader identified itself as a fallback adapter before running any shaders. The first readback, including first-use compilation, took 60 s.
+
+Capture 384 px portraits at 16 samples per pixel on that adapter, retaining the native 640 px/24-sample batch in its queue. The software path runs the authored 128³ bake and sculpt passes, both Continuum banks, posed slab grid, three-vertex transport and film. The composite tracer recasts every camera tap when carving is enabled, so primary visibility and stone preview textures can stay empty. Source and recess channels still trace those same four tap locations. Inspect the result before accepting the presentation.
