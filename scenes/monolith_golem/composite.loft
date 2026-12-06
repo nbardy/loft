@@ -7,12 +7,12 @@ param roar_peak_signal: f = 0 in 0..1
 # Pose stays independently settable for the matched photometric controls.
 param look_up: f = 0 in 0..1
 param mouth_open: f = 0 in 0..1
-fn signals() -> v4 = [rumble_signal,roar_peak_signal,0.24*look_up,0]
+fn signals() -> v4 = [rumble_signal,roar_peak_signal,0.24*look_up,mouth_open]
 fn pitch(p: rgb,a: f) -> rgb = [p.x,cos(a)*p.y+sin(a)*p.z,cos(a)*p.z-sin(a)*p.y]
 fn neck() -> rgb = [-0.06,2.08,0.73]
 fn skull(p: p3@World) -> f {
   let rest = neck()+pitch(p.xyz-neck(),-signals().z)
-  head_sculpt([rest]@World,0.015,0.040*mouth_open,0.085*mouth_open)
+  head_sculpt([rest]@World,0.022,0.075*mouth_open,0.115*mouth_open)
 }
 fn socket(side: u) -> rgb = neck()+pitch(ember_center(side)-neck(),signals().z)
 fn eye(p: p3@World,side: u) -> f {

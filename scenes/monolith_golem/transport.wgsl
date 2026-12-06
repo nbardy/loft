@@ -313,6 +313,9 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
       let pitch = signal.z;
       let rest = vec3f(q.x,cos(pitch)*q.y-sin(pitch)*q.z,sin(pitch)*q.y+cos(pitch)*q.z);
       emit = socket_ember(rest,fp,side,signal.xy);
+      if all(emit <= vec3f(0.0)) {
+        return StoneSurface(vec3f(0.0012,0.0015,0.0022),n,.055,0.,.58,0.,0.,vec3f(0),1.,vec3f(0));
+      }
     }
     return StoneSurface(vec3f(0),n,1.,0.,0.,0.,0.,emit,1.,vec3f(0));
   }
@@ -561,11 +564,12 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
             if first.id==HEAD {
               // Independent uncut host field, sampled at the visible carved hit.
               let recess = -head_distance(first.p);
-              let fp = distance(frame.eye.xyz,first.p)/(f32(frame.size.y)*abs(frame.view_proj[1][1]));
-              let emitter = material(first,fp,-d,variant,true);
+              let local_p = transpose(head_frame())*(first.p-HEAD_CENTER);
+              let side = u32(local_p.x>0.);
+              let sock = transpose(head_frame())*({{EMBER_CENTER}}(side)-HEAD_CENTER);
+              let fiss_lit = any(socket_lava(local_p,sock,max(0.,recess),{{SIGNALS}}().xy)>vec3f(0));
               // XOR before AA prevents equal coverage from hiding exchanged taps.
-              let lit = any(emitter.emission>vec3f(0));
-              aov = vec3f(max(0.,recess)/.040,f32(recess>.001),f32(lit!=(recess>.001)));
+              aov = vec3f(max(0.,recess)/.040,f32(recess>.001),f32(fiss_lit!=(recess>.001)));
             }
           }
           default: { aov = vec3f(1); }
