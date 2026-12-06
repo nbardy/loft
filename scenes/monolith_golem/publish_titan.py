@@ -54,7 +54,8 @@ def score(folder):
         frames=poses,full_figure_peak_source=support("full_peak_source"),
         peak_alignment=dict(recession_threshold_mm=1,lit_outside_carved_px=int(((peak>0)&(depths[:,:,1]==0)).sum()),
             mismatched_coverage_px=int((peak!=depths[:,:,1]).sum()),mismatched_taps=leaks),
-        hdr_audits=hdr,nonfinite_hdr_pixels=sum(row["nonfinite"] for row in hdr.values()),
+        hdr_audits=hdr,hdr_pixels_audited=sum(row["pixels"] for row in hdr.values()),
+        nonfinite_hdr_pixels=sum(row["nonfinite"] for row in hdr.values()),
         captures=captures)
 
 def plate(w,h,title,sub):
@@ -70,7 +71,8 @@ def publish(e,r):
     r.mkdir(parents=True,exist_ok=True)
     rows=m["frames"]
     if (m["nonfinite_hdr_pixels"] or any(row["body_px"] for row in rows)
-        or m["full_figure_peak_source"]["body_px"] or m["peak_alignment"]["lit_outside_carved_px"]
+        or m["full_figure_peak_source"]["body_px"] or m["peak_alignment"]["mismatched_taps"]
+        or m["peak_alignment"]["mismatched_coverage_px"] or m["peak_alignment"]["lit_outside_carved_px"]
         or any(rows[i]["fissure_px"]+rows[i]["eye_px"] for i in [0,1,4])
         or not (0 < rows[2]["fissure_px"] < rows[3]["fissure_px"] and min(rows[i]["eye_px"] for i in [2,3])>0)
         or abs(m["obsidian_fraction"]-.82)>.01):
