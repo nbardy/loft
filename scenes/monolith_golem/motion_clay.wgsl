@@ -346,9 +346,9 @@ fn eval_volcano_plume(ro: vec3f, rd: vec3f, max_t: f32, sim_t: f32, geyser: f32,
       }
     }
 
-    // 3. Expanding Incandescent Radial Shockwave Ring at y = 2.0m around CRATER_CENTER
+    // 3. Expanding Incandescent Radial Shockwave Ring at y = 1.45m around CRATER_CENTER
     if shock_r > 0.2 && abs(rd.y) > 0.01 {
-      let t_ring = (2.05 - ro.y) / rd.y;
+      let t_ring = (1.45 - ro.y) / rd.y;
       if t_ring > 0.3 && t_ring < max_t {
         let pr = ro + rd * t_ring;
         let rr = length(pr.xz - CRATER_CENTER);
@@ -398,32 +398,32 @@ fn make_camera(uv_ndc: vec2f, aspect: f32) -> array<vec3f, 2> {
     let e2 = vec3f(2.40, 2.15, 4.65);
     let a2 = vec3f(0.0, 1.55, -2.55);
 
-    let air_lift = sin(3.14159265 * clamp((t - 2.24) / 0.92, 0.0, 1.0));
-    let e3 = vec3f(2.10, 1.75 + 0.55 * air_lift, 6.40);
-    let a3 = vec3f(0.0, 1.25 + 1.35 * air_lift, mix(-2.20, 0.20, sm5(2.24, 3.16, t)));
+    let air_lift = sin(3.14159265 * clamp((t - 2.24) / 0.96, 0.0, 1.0));
+    let e3 = vec3f(2.40, 1.85 + 0.65 * air_lift, 6.80);
+    let a3 = vec3f(0.0, 1.35 + 1.55 * air_lift, mix(-2.20, 0.20, sm5(2.24, 3.20, t)));
 
-    let e4 = vec3f(-0.75, 1.55, 5.25);
-    let a4 = vec3f(0.0, 1.85, 0.15);
+    let e4 = vec3f(-0.75, 1.60, 5.75);
+    let a4 = vec3f(0.0, 1.88, 0.15);
 
-    let e5 = vec3f(0.35, 1.35, 8.85);
-    let a5 = vec3f(0.0, 2.65, -0.85);
+    let e5 = vec3f(0.35, 2.45, 9.20);
+    let a5 = vec3f(0.0, 2.75, -0.95);
 
     eye = mix(mix(mix(mix(e1, e2, b2), e3, b3), e4, b4), e5, b5);
     at  = mix(mix(mix(mix(a1, a2, b2), a3, b3), a4, b4), a5, b5);
-    fov_deg = mix(mix(mix(38.0, 42.0, b3), 36.0, b4), 48.0, b5);
+    fov_deg = mix(mix(mix(38.0, 44.0, b3), 38.0, b4), 50.0, b5);
 
     // Damped shockwave camera micro-tremor on rim slams, seismic ground slam, 6 chest hits & volcano detonation!
-    let tr = {{CAM_TREMOR}}(t, 1.68, 0.045, 20.0, 10.0)
-           + {{CAM_TREMOR}}(t, 1.92, 0.040, 20.0, 10.0)
-           + {{CAM_TREMOR}}(t, 3.16, 0.240, 24.0,  7.5)
+    let tr = {{CAM_TREMOR}}(t, 1.72, 0.045, 20.0, 10.0)
+           + {{CAM_TREMOR}}(t, 1.94, 0.040, 20.0, 10.0)
+           + {{CAM_TREMOR}}(t, 3.20, 0.240, 24.0,  7.5)
            + {{CAM_TREMOR}}(t, 4.30, 0.075, 22.0, 12.0)
            + {{CAM_TREMOR}}(t, 4.52, 0.075, 22.0, 12.0)
            + {{CAM_TREMOR}}(t, 4.74, 0.080, 22.0, 12.0)
            + {{CAM_TREMOR}}(t, 4.96, 0.080, 22.0, 12.0)
            + {{CAM_TREMOR}}(t, 5.18, 0.085, 22.0, 12.0)
            + {{CAM_TREMOR}}(t, 5.40, 0.095, 22.0, 11.0)
-           + {{CAM_TREMOR}}(t, 6.72, 0.160, 19.0,  5.5)
-           + {{CAM_TREMOR}}(t, 6.80, 0.220, 17.0,  4.0);
+           + {{CAM_TREMOR}}(t, 6.76, 0.160, 19.0,  5.5)
+           + {{CAM_TREMOR}}(t, 6.84, 0.220, 17.0,  4.0);
     eye += vec3f(tr.x, tr.y, 0.0);
     at  += vec3f(tr.x * 0.45, tr.y * 0.45, 0.0);
   } else if mode == 1u {

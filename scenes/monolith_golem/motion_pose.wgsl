@@ -218,8 +218,8 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     // ---- 1. Beat Envelopes & Volcano Choreography Signals ----
     // Beat 1 (0.00-1.20): Pre-eruption bubbling magma geyser curtain
     let geyser_env = sm5(0.25, 1.15, t) * (1.0 - sm5(1.65, 2.40, t));
-    let rim_flash = pulse_decay(t, 1.68, 7.5) + 0.85 * pulse_decay(t, 1.92, 7.5);
-    let slam_flash = pulse_decay(t, 3.16, 6.0);
+    let rim_flash = pulse_decay(t, 1.72, 7.5) + 0.85 * pulse_decay(t, 1.94, 7.5);
+    let slam_flash = pulse_decay(t, 3.20, 6.0);
 
     // Beat 4 (3.80-5.80): Feral 6-hit double-time chest pound + screaming roar
     let beat4_rise = sm5(3.80, 4.18, t);
@@ -229,18 +229,18 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
                     + pulse_decay(t, 4.74, 12.0) + pulse_decay(t, 4.96, 12.0)
                     + pulse_decay(t, 5.18, 12.0) + pulse_decay(t, 5.40, 12.0);
 
-    // Beat 5 (5.80-8.50): Brief gather -> wizard arms flung wide overhead (apex 6.72s) -> volcano explodes (peak 6.80s)
+    // Beat 5 (5.80-8.50): Brief gather -> wizard arms flung wide overhead (apex ~6.76s) -> volcano explodes (peak 6.84s)
     let wiz_dip   = sm5(5.76, 6.12, t) * (1.0 - sm5(6.12, 6.38, t));
     let wiz_raise = sm5(6.14, 6.72, t);
     let wiz_hold  = sm5(6.58, 6.78, t);
     let breath    = sin((t - 6.72) * 5.2) * wiz_hold;
     let roar_vib  = sin(t * 42.0) * max(roar_hold, wiz_hold * 0.85);
 
-    // Volcano Explosion (ignition 6.58s -> PEAK 6.80s within 0.08s of wizard arms apex 6.72s!)
-    let erupt_rise = sm5(6.58, 6.80, t);
-    let erupt_boil = 0.90 + 0.10 * sin((t - 6.80) * 11.0) * cos((t - 6.80) * 6.3);
-    let erupt_lvl  = erupt_rise * select(1.0, erupt_boil, t >= 6.80);
-    let shock_r    = max(0.0, (t - 6.64) * 7.6);
+    // Volcano Explosion (ignition 6.62s -> PEAK 6.84s within 0.08s of wizard arms apex!)
+    let erupt_rise = sm5(6.62, 6.84, t);
+    let erupt_boil = 0.90 + 0.10 * sin((t - 6.84) * 11.0) * cos((t - 6.84) * 6.3);
+    let erupt_lvl  = erupt_rise * select(1.0, erupt_boil, t >= 6.84);
+    let shock_r    = max(0.0, (t - 6.66) * 7.6);
 
     // STRICT BEAT 4-5 EYE & ORBITAL CRACK LAVA GATING:
     // Beats 1-3 (t < 3.80s): strictly 0.000 (cold jet-black obsidian sockets, ZERO glow!)
@@ -254,42 +254,37 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     let b5_rpk = sm5(6.32, 6.74, t);
     let roar_pk_sig = select(0.0, clamp((0.88 + vocal_grit) * max(b4_rpk, b5_rpk) + 0.14 * chest_flash, 0.0, 1.0), t >= 3.80);
 
-    // ---- 2. Base Pelvis Path across all 5 Beats ----
+    // ---- 2. Base Pelvis Path across all 5 Beats (C1-smooth catapult bell!) ----
     var base_p = vec3f(0.0, -1.65, -4.15);
-    if t < 1.20 {
-      // Beat 1: coiled deep beneath lava surface (y=0.68), rising slightly with magma pressure
-      let u = sm5(0.35, 1.20, t);
+    if t < 1.05 {
+      let u = sm5(0.30, 1.05, t);
       base_p = vec3f(0.0, mix(-1.65, -1.35, u), mix(-4.15, -4.10, u));
-    } else if t < 1.68 {
-      // Beat 2a: surges up inside caldera as lead right arm blasts through magma curtain & grabs rim
-      let u = sm5(1.20, 1.68, t);
-      base_p = vec3f(0.0, mix(-1.35, -0.28, u), mix(-4.10, -4.05, u));
-    } else if t < 1.92 {
-      // Beat 2b: hauls torso & shoulders above magma as second arm hooks rim
-      let u = sm5(1.68, 1.92, t);
-      base_p = vec3f(0.0, mix(-0.28, 0.15, u), mix(-4.05, -3.90, u));
+    } else if t < 1.72 {
+      let u = sm5(1.05, 1.72, t);
+      base_p = vec3f(0.0, mix(-1.35, -0.26, u), mix(-4.10, -4.02, u));
+    } else if t < 1.94 {
+      let u = sm5(1.72, 1.94, t);
+      base_p = vec3f(0.0, mix(-0.26, 0.16, u), mix(-4.02, -3.88, u));
     } else if t < 2.24 {
-      // Beat 2c: coiled catapult compression -> explosive haul onto launch lip
-      let u = sm5(1.92, 2.24, t);
-      let dip = -0.14 * sin(PI * clamp((t - 1.92) / 0.20, 0.0, 1.0));
-      base_p = vec3f(0.0, mix(0.15, 0.85, u) + dip, mix(-3.90, -3.25, u));
-    } else if t < 3.16 {
-      // Beat 3a: Explosive Ballistic Catapult Parabola (apex pelvis_y = 2.865m -> +1.715m above RIM_Y=1.15m!)
-      let u = clamp((t - 2.24) / 0.92, 0.0, 1.0);
-      let py = mix(0.85, 0.92, u) + 1.98 * 4.0 * u * (1.0 - u);
-      let pz = mix(-3.25, 0.05, u);
-      let px = 0.16 * sin(PI * u); // dynamic asymmetric catapult arc
+      let u = sm5(1.94, 2.24, t);
+      let dip = -0.10 * sin(PI * clamp((t - 1.94) / 0.18, 0.0, 1.0));
+      base_p = vec3f(0.0, mix(0.16, 0.85, u) + dip, mix(-3.88, -3.25, u));
+    } else if t < 3.20 {
+      // Beat 3a: C1-smooth Catapult Ballistic Arc (apex pelvis_y = 3.065m -> +1.915m above RIM_Y=1.15m!)
+      let u = clamp((t - 2.24) / 0.96, 0.0, 1.0);
+      let s_arc = pow(max(0.0, sin(PI * u)), 1.45);
+      let py = mix(0.85, 0.92, smstep(0.0, 1.0, u)) + 2.18 * s_arc;
+      let pz = mix(-3.25, 0.05, 0.35 * smstep(0.0, 1.0, u) + 0.65 * u);
+      let px = 0.16 * sin(PI * u);
       base_p = vec3f(px, py, pz);
     } else if t < 3.80 {
       // Beat 3b: Crashing Ground Slam on foreground basalt (y=0.0, z=0.05) -> heavy crouch
-      let u = sm5(3.16, 3.80, t);
-      base_p = vec3f(0.0, mix(0.82, 0.74, u), 0.05);
+      let u = sm5(3.20, 3.80, t);
+      base_p = vec3f(0.0, mix(0.84, 0.74, u), 0.05);
     } else if t < 5.80 {
-      // Beat 4: Explosive rise upright for screaming crimson roar + double-time chest pound
       let u = sm5(3.80, 4.18, t);
       base_p = vec3f(0.0, mix(0.74, 1.00, u), 0.05);
     } else {
-      // Beat 5: Brief crouch gather -> towering wizard stance (pelvis_y=1.08m) as volcano erupts behind!
       let py = 1.00 - 0.22 * wiz_dip + (0.08 + 0.025 * breath) * wiz_raise;
       base_p = vec3f(0.0, py, 0.05);
     }
@@ -297,23 +292,23 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     // ---- 3. Second-Order Stateful Disney Springs ----
     var imp_y = 0.0;
     if step_dt > 0.0 {
-      imp_y += {{IMPACT_IMP}}(t, 1.68, step_dt, -0.55); // lead arm slams crater rim
-      imp_y += {{IMPACT_IMP}}(t, 1.92, step_dt, -0.50); // second arm clamps crater rim
-      imp_y += {{IMPACT_IMP}}(t, 3.16, step_dt, -2.95); // SEISMIC double-fist ground slam compression!
-      imp_y += {{IMPACT_IMP}}(t, 3.86, step_dt,  1.20); // berserker rise impulse
-      imp_y += {{IMPACT_IMP}}(t, 6.20, step_dt,  1.35); // wizard overhead fling surge
-      imp_y += {{IMPACT_IMP}}(t, 6.80, step_dt, -0.45); // volcano shockwave tremor jolt
+      imp_y += {{IMPACT_IMP}}(t, 1.72, step_dt, -0.45);
+      imp_y += {{IMPACT_IMP}}(t, 1.94, step_dt, -0.42);
+      imp_y += {{IMPACT_IMP}}(t, 3.20, step_dt, -2.15); // SEISMIC double-fist ground slam compression!
+      imp_y += {{IMPACT_IMP}}(t, 3.86, step_dt,  1.15);
+      imp_y += {{IMPACT_IMP}}(t, 6.20, step_dt,  1.35);
+      imp_y += {{IMPACT_IMP}}(t, 6.84, step_dt, -0.45);
     }
-    let bob_tgt = -0.14 * sm5(3.16, 3.30, t) * (1.0 - sm5(3.52, 3.88, t));
-    let s_bob = {{SPRING_IMP}}(bob_y, bob_vy, bob_tgt, imp_y, 3.8, 0.48, step_dt);
+    let bob_tgt = -0.14 * sm5(3.20, 3.34, t) * (1.0 - sm5(3.56, 3.88, t));
+    let s_bob = {{SPRING_IMP}}(bob_y, bob_vy, bob_tgt, imp_y, 3.8, 0.50, step_dt);
     bob_y = s_bob.x; bob_vy = s_bob.y;
 
     // Twisting Catapult Yaw: coils -0.24 on rim -> whips -0.56 -> +0.34 in mid-air -> locks 0.0 on slam!
     var yaw_tgt = 0.0;
     if t >= 1.60 && t < 2.24 {
       yaw_tgt = -0.24 * sm5(1.65, 2.15, t);
-    } else if t >= 2.24 && t < 3.16 {
-      let u = (t - 2.24) / 0.92;
+    } else if t >= 2.24 && t < 3.20 {
+      let u = (t - 2.24) / 0.96;
       if u < 0.28 {
         yaw_tgt = mix(-0.24, -0.56, sm5(0.0, 0.28, u));
       } else if u < 0.72 {
@@ -325,15 +320,15 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     let s_yaw = {{SPRING_F}}(yaw, yaw_v, yaw_tgt, 4.6, 0.58, step_dt);
     yaw = s_yaw.x; yaw_v = s_yaw.y;
 
-    // Torso Pitch: crouched haul -> tucked mid-air somersault lean -> brutal ground slam crouch -> proud roar -> thrown-back wizard summon
+    // Torso Pitch
     var pitch_tgt = 0.14;
     if t >= 1.60 && t < 2.24 {
       pitch_tgt = mix(0.14, 0.22, sm5(1.60, 2.24, t));
-    } else if t >= 2.24 && t < 3.16 {
-      let u = (t - 2.24) / 0.92;
-      pitch_tgt = mix(0.22, -0.18, sin(PI * u)) + 0.34 * sm5(0.68, 1.0, u);
-    } else if t >= 3.16 && t < 3.80 {
-      pitch_tgt = mix(0.38, 0.26, sm5(3.16, 3.80, t));
+    } else if t >= 2.24 && t < 3.20 {
+      let u = (t - 2.24) / 0.96;
+      pitch_tgt = mix(0.22, -0.18, sin(PI * u)) + 0.34 * sm5(0.66, 1.0, u);
+    } else if t >= 3.20 && t < 3.80 {
+      pitch_tgt = mix(0.36, 0.26, sm5(3.20, 3.80, t));
     } else if t >= 3.80 && t < 5.80 {
       pitch_tgt = mix(0.26, -0.16, beat4_rise) + 0.06 * chest_win;
     } else if t >= 5.80 {
@@ -341,7 +336,7 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     }
     var imp_p = 0.0;
     if step_dt > 0.0 {
-      imp_p += {{IMPACT_IMP}}(t, 3.16, step_dt,  2.30); // forward slam crush
+      imp_p += {{IMPACT_IMP}}(t, 3.20, step_dt,  1.95);
       imp_p += {{IMPACT_IMP}}(t, 4.30, step_dt, -1.35);
       imp_p += {{IMPACT_IMP}}(t, 4.52, step_dt, -1.35);
       imp_p += {{IMPACT_IMP}}(t, 4.74, step_dt, -1.40);
@@ -353,7 +348,7 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     let s_pitch = {{SPRING_IMP}}(pitch, pitch_v, pitch_tgt, imp_p, 4.0, 0.50, step_dt);
     pitch = s_pitch.x; pitch_v = s_pitch.y;
 
-    let roll_air = select(0.0, 0.22 * sin(2.0 * PI * clamp((t - 2.24) / 0.92, 0.0, 1.0)), t >= 2.24 && t < 3.16);
+    let roll_air = select(0.0, 0.22 * sin(2.0 * PI * clamp((t - 2.24) / 0.96, 0.0, 1.0)), t >= 2.24 && t < 3.20);
     let roll_rim = -0.12 * sm5(1.40, 1.78, t) * (1.0 - sm5(1.85, 2.15, t));
     let s_roll = {{SPRING_F}}(roll, roll_v, roll_air + roll_rim + 0.04 * sin((t - 6.72) * 2.6) * wiz_hold, 3.8, 0.56, step_dt);
     roll = s_roll.x; roll_v = s_roll.y;
@@ -472,46 +467,46 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     let l_wiz = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.84, 3.88 + 0.08 * breath + wiz_trem - BIND_SPINE.y, 0.38 - BIND_SPINE.z));
     let r_wiz = chest_pos + {{Q_ROT}}(spine_q, vec3f( 1.84, 3.80 + 0.08 * breath - wiz_trem - BIND_SPINE.y, 0.38 - BIND_SPINE.z));
 
-    // Right arm (+X): LEAD ARM that blasts straight through the magma geyser curtain & hooks rim at 1.68s!
+    // Right arm (+X): LEAD ARM that blasts straight through the magma geyser curtain & hooks rim at 1.72s!
     var wr_r_raw = sh_r + vec3f(0.20, -1.10, 0.45);
-    var pin_r = 0.0; // 1.0 = exact contact lock (zero spring lag!)
-    if t < 1.20 {
+    var pin_r = 0.0;
+    if t < 1.05 {
       wr_r_raw = sh_r + vec3f(0.18, -0.95, 0.55);
       pin_r = 1.0;
-    } else if t < 1.50 {
-      // Blasts vertically straight through the magma curtain!
-      let u = sm5(1.20, 1.50, t);
-      let p0 = sh_r + vec3f(0.18, -0.85, 0.55);
-      let p_sky = vec3f(1.28, 2.55, -2.75);
-      wr_r_raw = {{BEZIER3}}(p0, p0 + vec3f(0.25, 1.35, 0.35), p_sky + vec3f(0.12, 0.15, -0.25), p_sky, u);
-    } else if t < 1.68 {
+    } else if t < 1.52 {
+      // Smooth 0.47s vertical blast through magma curtain (0 IK snaps!)
+      let u = sm5(1.05, 1.52, t);
+      let p0 = sh_r + vec3f(0.18, -0.95, 0.55);
+      let p_sky = vec3f(1.26, 2.48, -2.68);
+      wr_r_raw = {{BEZIER3}}(p0, p0 + vec3f(0.22, 1.25, 0.35), p_sky + vec3f(0.10, 0.12, -0.22), p_sky, u);
+      pin_r = 1.0 - smstep(1.05, 1.15, t);
+    } else if t < 1.72 {
       // Slams down onto jagged basalt crater rim lip!
-      let u = sm5(1.50, 1.68, t);
-      let p_sky = vec3f(1.28, 2.55, -2.75);
-      wr_r_raw = {{BEZIER3}}(p_sky, p_sky + vec3f(0.05, 0.12, 0.28), RIM_GRAB_R + vec3f(0.05, 0.42, -0.10), RIM_GRAB_R, u);
-      pin_r = smstep(1.62, 1.67, t);
+      let u = sm5(1.52, 1.72, t);
+      let p_sky = vec3f(1.26, 2.48, -2.68);
+      wr_r_raw = {{BEZIER3}}(p_sky, p_sky + vec3f(0.05, 0.10, 0.24), RIM_GRAB_R + vec3f(0.05, 0.38, -0.10), RIM_GRAB_R, u);
+      pin_r = smstep(1.66, 1.71, t);
     } else if t < 2.24 {
       // Locked flush on crater rim through two-arm haul & catapult coil (0.000mm contact error!)
       wr_r_raw = RIM_GRAB_R;
       pin_r = 1.0;
-    } else if t < 3.16 {
-      // Airborne catapult flight: pushes off rim -> cocks fist high overhead -> meteor crash onto basalt!
-      let u = clamp((t - 2.24) / 0.92, 0.0, 1.0);
-      let cock_r = chest_pos + {{Q_ROT}}(spine_q, vec3f(1.68, 3.18 - BIND_SPINE.y, 0.58 - BIND_SPINE.z));
-      if u < 0.54 {
-        let v = sm5(0.0, 0.54, u);
-        wr_r_raw = {{BEZIER3}}(RIM_GRAB_R, RIM_GRAB_R + vec3f(0.45, 0.95, 0.40), cock_r + vec3f(0.25, 0.25, -0.25), cock_r, v);
+    } else if t < 3.20 {
+      // Airborne catapult flight: pushes off rim -> cocks fist high overhead -> smooth 0.56s meteor crash!
+      let u = clamp((t - 2.24) / 0.96, 0.0, 1.0);
+      let cock_r = chest_pos + {{Q_ROT}}(spine_q, vec3f(1.56, 2.82 - BIND_SPINE.y, 0.58 - BIND_SPINE.z));
+      if u < 0.42 {
+        let v = sm5(0.0, 0.42, u);
+        wr_r_raw = {{BEZIER3}}(RIM_GRAB_R, RIM_GRAB_R + vec3f(0.40, 0.85, 0.40), cock_r + vec3f(0.22, 0.22, -0.22), cock_r, v);
       } else {
-        let v = sm5(0.54, 1.0, u);
-        wr_r_raw = {{BEZIER3}}(cock_r, cock_r + vec3f(0.18, 0.22, 0.48), LAND_WR_R + vec3f(0.10, 1.05, -0.15), LAND_WR_R, v);
-        pin_r = smstep(0.93, 0.99, u);
+        let v = sm5(0.42, 1.0, u);
+        wr_r_raw = {{BEZIER3}}(cock_r, cock_r + vec3f(0.16, 0.18, 0.45), LAND_WR_R + vec3f(0.10, 0.95, -0.15), LAND_WR_R, v);
+        pin_r = smstep(0.90, 0.99, u);
       }
     } else if t < 3.80 {
       // Crashing double-fist ground slam locked flush on foreground basalt (0.000mm contact error!)
       wr_r_raw = LAND_WR_R;
       pin_r = 1.0;
     } else if t < 4.30 {
-      // Explosive rip off ground into wide roar/wind-up ready for Hit 2 (t=4.52s)
       let u = sm5(3.80, 4.30, t);
       wr_r_raw = {{BEZIER3}}(LAND_WR_R, LAND_WR_R + vec3f(0.45, 0.65, 0.15), r_wind + vec3f(0.20, -0.25, 0.18), r_wind, u);
     } else if t < 4.74 {
@@ -523,43 +518,42 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     } else if t < 6.14 {
       wr_r_raw = {{BEZIER3}}(r_wind, r_mid, r_dip + vec3f(0.25, 0.22, 0.15), r_dip, sm5(5.62, 6.14, t));
     } else {
-      // Beat 5: Flings arm WIDE and STRAIGHT UP OVERHEAD (apex 6.72s)
       let u = sm5(6.14, 6.72, t);
       let c1 = chest_pos + {{Q_ROT}}(spine_q, vec3f(2.35, 1.55 - BIND_SPINE.y, 0.68 - BIND_SPINE.z));
       let c2 = chest_pos + {{Q_ROT}}(spine_q, vec3f(2.40, 3.05 - BIND_SPINE.y, 0.55 - BIND_SPINE.z));
       wr_r_raw = {{BEZIER3}}(r_dip, c1, c2, r_wiz, u);
     }
 
-    // Left arm (-X): SECOND HOOK ARM shoots through lava & hooks rim at 1.92s -> double-fist slam -> feral hits 1,3,5 -> wizard overhead!
+    // Left arm (-X): SECOND HOOK ARM shoots through lava & hooks rim at 1.94s -> double-fist slam -> feral hits 1,3,5 -> wizard overhead!
     var wr_l_raw = sh_l + vec3f(-0.20, -1.10, 0.45);
     var pin_l = 0.0;
-    if t < 1.52 {
+    if t < 1.46 {
       wr_l_raw = sh_l + vec3f(-0.18, -0.95, 0.55);
       pin_l = 1.0;
-    } else if t < 1.76 {
-      let u = sm5(1.52, 1.76, t);
-      let p0 = sh_l + vec3f(-0.18, -0.85, 0.55);
-      let p_sky = vec3f(-1.26, 2.38, -2.72);
-      wr_l_raw = {{BEZIER3}}(p0, p0 + vec3f(-0.22, 1.25, 0.35), p_sky + vec3f(-0.12, 0.15, -0.20), p_sky, u);
-    } else if t < 1.92 {
-      let u = sm5(1.76, 1.92, t);
-      let p_sky = vec3f(-1.26, 2.38, -2.72);
-      wr_l_raw = {{BEZIER3}}(p_sky, p_sky + vec3f(-0.04, 0.10, 0.25), RIM_GRAB_L + vec3f(-0.05, 0.38, -0.10), RIM_GRAB_L, u);
-      pin_l = smstep(1.87, 1.91, t);
+    } else if t < 1.78 {
+      let u = sm5(1.46, 1.78, t);
+      let p0 = sh_l + vec3f(-0.18, -0.95, 0.55);
+      let p_sky = vec3f(-1.24, 2.34, -2.68);
+      wr_l_raw = {{BEZIER3}}(p0, p0 + vec3f(-0.20, 1.15, 0.35), p_sky + vec3f(-0.10, 0.12, -0.18), p_sky, u);
+      pin_l = 1.0 - smstep(1.46, 1.54, t);
+    } else if t < 1.94 {
+      let u = sm5(1.78, 1.94, t);
+      let p_sky = vec3f(-1.24, 2.34, -2.68);
+      wr_l_raw = {{BEZIER3}}(p_sky, p_sky + vec3f(-0.04, 0.08, 0.24), RIM_GRAB_L + vec3f(-0.05, 0.34, -0.10), RIM_GRAB_L, u);
+      pin_l = smstep(1.88, 1.93, t);
     } else if t < 2.24 {
-      // Locked flush on crater rim through catapult coil (0.000mm contact error!)
       wr_l_raw = RIM_GRAB_L;
       pin_l = 1.0;
-    } else if t < 3.16 {
-      let u = clamp((t - 2.24) / 0.92, 0.0, 1.0);
-      let cock_l = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.68, 3.24 - BIND_SPINE.y, 0.58 - BIND_SPINE.z));
-      if u < 0.54 {
-        let v = sm5(0.0, 0.54, u);
-        wr_l_raw = {{BEZIER3}}(RIM_GRAB_L, RIM_GRAB_L + vec3f(-0.45, 0.95, 0.40), cock_l + vec3f(-0.25, 0.25, -0.25), cock_l, v);
+    } else if t < 3.20 {
+      let u = clamp((t - 2.24) / 0.96, 0.0, 1.0);
+      let cock_l = chest_pos + {{Q_ROT}}(spine_q, vec3f(-1.56, 2.86 - BIND_SPINE.y, 0.58 - BIND_SPINE.z));
+      if u < 0.42 {
+        let v = sm5(0.0, 0.42, u);
+        wr_l_raw = {{BEZIER3}}(RIM_GRAB_L, RIM_GRAB_L + vec3f(-0.40, 0.85, 0.40), cock_l + vec3f(-0.22, 0.22, -0.22), cock_l, v);
       } else {
-        let v = sm5(0.54, 1.0, u);
-        wr_l_raw = {{BEZIER3}}(cock_l, cock_l + vec3f(-0.18, 0.22, 0.48), LAND_WR_L + vec3f(-0.10, 1.05, -0.15), LAND_WR_L, v);
-        pin_l = smstep(0.93, 0.99, u);
+        let v = sm5(0.42, 1.0, u);
+        wr_l_raw = {{BEZIER3}}(cock_l, cock_l + vec3f(-0.16, 0.18, 0.45), LAND_WR_L + vec3f(-0.10, 0.95, -0.15), LAND_WR_L, v);
+        pin_l = smstep(0.90, 0.99, u);
       }
     } else if t < 3.80 {
       wr_l_raw = LAND_WR_L;
@@ -585,8 +579,8 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     // Smooth wrist follow-through in free air, exact 0-lag pin on rim grab & ground slam contacts
     let air_l = 1.0 - pin_l;
     let air_r = 1.0 - pin_r;
-    let hz_w = select(5.8, 4.0, t >= 6.05);
-    let zeta_w = select(0.68, 0.52, t >= 6.05);
+    let hz_w = select(5.8, 5.4, t >= 6.05);
+    let zeta_w = select(0.68, 0.65, t >= 6.05);
     let lx = {{SPRING_F}}(wr_l_s.x, wr_l_sv.x, wr_l_raw.x, hz_w, zeta_w, step_dt);
     let ly = {{SPRING_F}}(wr_l_s.y, wr_l_sv.y, wr_l_raw.y, hz_w, zeta_w, step_dt);
     let lz = {{SPRING_F}}(wr_l_s.z, wr_l_sv.z, wr_l_raw.z, hz_w, zeta_w, step_dt);
@@ -599,28 +593,15 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     wr_r_sv = vec3f(rx.y, ry.y, rz.y) * air_r;
 
     if tick == total_ticks {
-      // Hind feet trajectories: coiled inside crater -> tucked high during catapult flight -> planted flush on basalt!
-      var ank_l_tgt = LAND_ANK_L;
-      var ank_r_tgt = LAND_ANK_R;
-      if t < 2.24 {
-        // Coiled feet pressing off inner caldera wall
-        ank_l_tgt = hip_l + {{Q_ROT}}(pelvis_q, vec3f(-0.18, -0.78, -0.18));
-        ank_r_tgt = hip_r + {{Q_ROT}}(pelvis_q, vec3f( 0.18, -0.78, -0.18));
-      } else if t < 3.16 {
-        // Tucked high in mid-air catapult parabola (clears crater rim by >1.2m!), extending smoothly into landing!
-        let u = clamp((t - 2.24) / 0.92, 0.0, 1.0);
-        let p0_l = vec3f(-0.80, 0.25, -3.55);
-        let p0_r = vec3f( 0.80, 0.25, -3.55);
-        let tuck_l = hip_l + {{Q_ROT}}(pelvis_q, vec3f(-0.14, -0.44, 0.18));
-        let tuck_r = hip_r + {{Q_ROT}}(pelvis_q, vec3f( 0.14, -0.44, 0.18));
-        if u < 0.55 {
-          ank_l_tgt = mix(p0_l, tuck_l, sm5(0.0, 0.55, u));
-          ank_r_tgt = mix(p0_r, tuck_r, sm5(0.0, 0.55, u));
-        } else {
-          ank_l_tgt = mix(tuck_l, LAND_ANK_L, sm5(0.55, 1.0, u));
-          ank_r_tgt = mix(tuck_r, LAND_ANK_R, sm5(0.55, 1.0, u));
-        }
-      }
+      // C1-continuous hind feet: hip-local tuck through liftoff & apex (+1.5m above rim!) -> smooth land at 3.20s!
+      let tuck_env = sm5(2.14, 2.66, t) * (1.0 - sm5(2.74, 3.16, t));
+      let loc_l = mix(vec3f(-0.18, -0.78, -0.18), vec3f(-0.14, -0.32, 0.24), tuck_env);
+      let loc_r = mix(vec3f( 0.18, -0.78, -0.18), vec3f( 0.14, -0.32, 0.24), tuck_env);
+      let air_l_f = hip_l + {{Q_ROT}}(pelvis_q, loc_l);
+      let air_r_f = hip_r + {{Q_ROT}}(pelvis_q, loc_r);
+      let land_blend = sm5(2.76, 3.19, t);
+      let ank_l_tgt = mix(air_l_f, LAND_ANK_L, land_blend);
+      let ank_r_tgt = mix(air_r_f, LAND_ANK_R, land_blend);
 
       // Outward-angled arm rest_dir keeps parallel-transport singularity buried inside torso
       // -> C-infinity smooth elbows from deep ground slam all the way to vertical overhead wizard raise!

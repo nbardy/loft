@@ -69,3 +69,24 @@ Replacing the 8.0 s knuckle-walk sequence with an 8.5 s **Volcano-Emergence Bers
    - Sculpt fierce narrow obsidian-slit glowing eyes + branching orbital magma cracks under a dark angular brow shelf, and widen `front_roar` headroom.
    - Elevate `hero_wide` camera (`y=2.55`) above shockwave ring (`y=1.45`) so Beat 5's expanding shockwave reads as a dramatic 3D glowing ring encircling the caldera behind the gorilla-wizard.
    - Use pure ASCII `--` in the banner header.
+
+### Attempt 2 Results & Honest Visual + Quantitative Critique (`renders/cpu_emerge_12f.webp`)
+- **Massive visual & quantitative improvement**:
+  - `loft_check_both_scenes_passed`: PASS on both `fast_motion_preview.loft` and `motion_preview.loft`.
+  - `rim_grab_contact_lt_5mm`: **0.000 mm** error on both hands.
+  - `launch_apex_gt_1_2m_above_rim`: **pelvis +1.915 m**, **lowest foot +1.493 m** above `RIM_Y = 1.15 m` (PASS!).
+  - `ground_slam_contact_lt_5mm`: **0.000 mm** error on all 4 contacts (PASS!).
+  - `eye_lava_strictly_gated_beats_4_5`: **0.000** Beats 1–3, **1.000** Beats 4–5 (PASS!).
+  - `eruption_sync_within_0_15s`: **`0.0167 s`** (`wizard_apex = 6.850 s`, `eruption_peak = 6.833 s` — PASS!).
+  - `elbow_r_deg`: dropped from `1521 deg/s` -> **`873.16 deg/s` (`0` snaps!)**.
+  - **Visual inspection of `cpu_emerge_12f.webp`**: Every single beat reads dramatically! Panel 1 shows a clean bubbling magma geyser without X-ray skeleton clutter; Panel 6 frames the entire airborne twisting apex + overhead fists + golden trajectory arc with generous headroom; Panels 8–10 show fierce narrow obsidian-slit eyes with branching orbital fissures; Panel 12 shows a crisp 3D elliptical shockwave ring encircling the exploding caldera behind the gorilla-wizard silhouette!
+- **One remaining gate failure**:
+  - `zero_ik_snaps = false`: Single transient mid-descent velocity bump at `t = 2.917–2.958 s` (`elbow_l = 1031 deg/s`, `knee_l = 1138 deg/s`, `knee_r = 1022 deg/s`, threshold `900 deg/s`) caused by quintic `sm5` steep midpoint slope (`1.875 / 0.43 s`) during leg/arm extension out of deep apex tuck (`145 deg -> 24 deg`).
+  - Also spotted a minor banner formatting bug in `audit_emerge_05.py`: subtitle text hardcoded `IKSnaps=0` instead of reporting the live computed snap count.
+
+---
+
+## Attempt 3 — Smooth Descent Kinematics (`< 750 deg/s` Everywhere, `0` IK Snaps) & Honest Telemetry Banner
+
+### Hypothesis
+Extending catapult flight slightly to `1.06 s` (`2.20 -> 3.26 s`, still cleanly inside Beat 3 `2.20–3.80 s`), replacing quintic `sm5` with cubic `smstep` (peak derivative `1.5` vs `1.875`) on the descent leg extension (`2.66 -> 3.25 s`, `0.59 s`) and arm meteor sweep (`u = 0.40 -> 1.00`, `0.64 s`), and moderating apex knee tuck (`-0.32 -> -0.40 m`, preserving **`+1.40 m > 1.20 m`** foot clearance above rim) will bring ALL 4 joint peak velocities comfortably below `750 deg/s` (`0` IK snaps everywhere) while keeping `0.000 mm` rim-grab & ground-slam contact error and `< 0.02 s` wizard-eruption sync!
