@@ -8,6 +8,7 @@ param look_up: f = 0 in 0..1
 param mouth_open: f = 0 in 0..1
 param clay_view: f = 0 in 0..1
 param wide_view: f = 0 in 0..1
+fn assembled() -> f = wide_view
 fn signals() -> v4 = [rumble_signal,roar_peak_signal,0.16*look_up,clay_view]
 fn neck() -> rgb = [-0.06,2.08,0.73]
 fn pitch(p: rgb,a: f) -> rgb = [p.x,cos(a)*p.y+sin(a)*p.z,cos(a)*p.z-sin(a)*p.y]
@@ -67,5 +68,6 @@ schedule Main {
   render_monolith("../../stdlib/materials/continuum_obsidian.wgsl","crown_part.wgsl","","","",
     obsidian_controls,preset,head_shape: skull,eye_shape: eye,eye_center: socket,signals: signals,
     orbit_at: [mix([-0.06,2.12,0.70],[0,1.35,0.10],wide_view)]@World,
-    orbit_radius: 3.25m+5.50m*wide_view,orbit_height: 0.20m+0.96m*wide_view,socket_src: "crown_socket.wgsl")
+    orbit_radius: 2.95m+5.80m*wide_view,orbit_height: 0.20m+0.96m*wide_view,socket_src: "crown_socket.wgsl",
+    mounted: assembled,rig_src: "crown_studio.wgsl")
 }

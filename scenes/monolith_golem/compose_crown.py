@@ -46,17 +46,20 @@ def compose(root):
         frames.append(row)
     area = lin(evidence/"0/facies.png").sum(axis=(0,1))
     glass, basalt, granite = (area/area.sum()).tolist()
+    full_area = lin(evidence/"3/whole_facies.png").sum(axis=(0,1))
+    full_ratio = (full_area/full_area.sum()).tolist()
     adapter = root/"software_adapter.json"
     metrics = dict(study="face_03_volcanic_wizard_crown",engine="multi_bounce_hdr",
                    backend=json.loads(adapter.read_text()) if adapter.exists() else "Loft native",
                    transport_vertices=3, primary_visibility_taps=4, study_geometry="65 body slabs plus sculpted skull and two inset eyes",
-                   measurement="Projected visible skull and body area in the Rest portrait, four primary ray strata, inverse-sRGB phase weights",
+                   measurement="Isolated skull in the Rest portrait; assembled 66-rock figure at peak. Four primary ray strata and inverse-sRGB phase weights.",
+                   whole_figure_phase_fractions=dict(zip(("obsidian","basalt","granite"),full_ratio,strict=True)),
                    obsidian_fraction=glass, basalt_fraction=basalt, granite_fraction=granite,
                    glass_linear_rgb_bounds=[.002,.010],glass_roughness_bounds=[.045,.18],
                    optical_bounds_basis="shader clamps before mixing with basalt or darkening a recessed channel",
                    hdr_pixels_audited=sum(f["hdr_pixels"] for f in frames),
                    nonfinite_hdr_pixels=sum(f["nonfinite_hdr_pixels"] for f in frames),frames=frames)
-    gates = dict(facies=.88<=glass<=.92 and granite==0, cold=all(f["orbital_source_px"]+f["eye_source_px"]==0 for f in frames[:2]),
+    gates = dict(facies=.88<=glass<=.92 and granite==0 and .88<=full_ratio[0]<=.92 and full_ratio[2]==0, cold=all(f["orbital_source_px"]+f["eye_source_px"]==0 for f in frames[:2]),
                  active=all(f["orbital_source_px"] and f["eye_source_px"] for f in frames[2:]),
                  zero_body=all(f["body_source_px"]==0 for f in frames) and frames[3]["whole_figure_sources_px"]["body"]==0,
                  alignment=all(f["emitter_outside_recession_px"]==0 and f["recession_source_xor_taps"]==0 for f in frames[3:]),

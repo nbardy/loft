@@ -31,3 +31,6 @@ fn socket_ember(p: vec3f,width: f32,side: u32,signals: vec2f) -> vec3f {
   let opening = max(.25*signals.x,signals.y);
   return (.025+.63*opening)*roar_radiance(molten_eye(p,width,0.,side),signals.y);
 }
+
+// Roughness and specular response of the closed orbital insert.
+fn socket_reflection() -> vec2f { return vec2f(1.,0.); }
