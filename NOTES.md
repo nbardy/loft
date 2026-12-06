@@ -31,3 +31,9 @@ Then use the existing three-vertex HDR transport with a study-specific glass sur
 The four analytic clay views expose the paired nostrils and the swing of the lower jaw. The profile has good nasal projection. Frontally the uniform upper lip forms a horizontal slab, the mouth opening runs almost ruler-straight, and the two alae look too detached at their lateral corners. This check raymarched the authored skull expressions on CPU while Metal was waiting for normal memory pressure. It excludes the body, eyes and secondary orbital cuts.
 
 Bring the sides of the upper muzzle forward into two cheek pads, bow the oral commissure around the dental arch and leave two modest upper canines visible in the open mouth. Keep those teeth in the same dark glass. The alternative of adding pale fangs would compete with the nose at rest. The eye pool should still reflect a distant light when completely cold, which requires a reflective dielectric at the socket hit.
+
+## 2026-12-06 16:28 UTC · Black glass and arrested chip fronts
+
+The second analytic clay strip shows the downturn at the mouth corners and small canines in the open jaw. The upper muzzle now meets the cheeks on both sides. The crown is a single broad peaked silhouette. Proceed to the material pass while the native clay batch waits.
+
+Take the local fracture chart used by the geometry, with its socket origin on the head. A broken charcoal margin follows the edge of the flake. Wide glass fields carry low-amplitude curved shell ripples, with most reflection bending close to the fracture. Use dark linear pigment, dielectric Fresnel and restricted roughness. A uniform 92:8 blend at every point would have the right mean but no identifiable chips. The lossless facies channel will integrate the actual shader weights. Measure at the same angle as the five poses.
