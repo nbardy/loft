@@ -398,9 +398,9 @@ fn make_camera(uv_ndc: vec2f, aspect: f32) -> array<vec3f, 2> {
     let e2 = vec3f(2.40, 2.15, 4.65);
     let a2 = vec3f(0.0, 1.55, -2.55);
 
-    let air_lift = sin(3.14159265 * clamp((t - 2.24) / 0.96, 0.0, 1.0));
+    let air_lift = sin(3.14159265 * clamp((t - 2.20) / 1.06, 0.0, 1.0));
     let e3 = vec3f(2.40, 1.85 + 0.65 * air_lift, 6.80);
-    let a3 = vec3f(0.0, 1.35 + 1.55 * air_lift, mix(-2.20, 0.20, sm5(2.24, 3.20, t)));
+    let a3 = vec3f(0.0, 1.35 + 1.55 * air_lift, mix(-2.20, 0.20, sm5(2.20, 3.26, t)));
 
     let e4 = vec3f(-0.75, 1.60, 5.75);
     let a4 = vec3f(0.0, 1.88, 0.15);
@@ -415,7 +415,7 @@ fn make_camera(uv_ndc: vec2f, aspect: f32) -> array<vec3f, 2> {
     // Damped shockwave camera micro-tremor on rim slams, seismic ground slam, 6 chest hits & volcano detonation!
     let tr = {{CAM_TREMOR}}(t, 1.72, 0.045, 20.0, 10.0)
            + {{CAM_TREMOR}}(t, 1.94, 0.040, 20.0, 10.0)
-           + {{CAM_TREMOR}}(t, 3.20, 0.240, 24.0,  7.5)
+           + {{CAM_TREMOR}}(t, 3.26, 0.240, 24.0,  7.5)
            + {{CAM_TREMOR}}(t, 4.30, 0.075, 22.0, 12.0)
            + {{CAM_TREMOR}}(t, 4.52, 0.075, 22.0, 12.0)
            + {{CAM_TREMOR}}(t, 4.74, 0.080, 22.0, 12.0)

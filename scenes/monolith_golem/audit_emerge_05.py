@@ -81,9 +81,9 @@ STORYBOARD_12F = [
     (1.48, "B2: Arm Blasts Through Lava",   "side34_crater"),
     (1.75, "B2: Right Fist Hooks Rim",      "side34_rim"),
     (2.08, "B2: Two-Arm Rim Coil",          "side34_rim"),
-    (2.48, "B3: Catapult Liftoff Twist",    "side_arc"),
-    (2.72, "B3: Airborne Apex (+1.9m Rim)", "side_arc"),
-    (3.24, "B3: Double-Fist Ground Slam",   "side34_slam"),
+    (2.46, "B3: Catapult Liftoff Twist",    "side_arc"),
+    (2.73, "B3: Airborne Apex (+1.9m Rim)", "side_arc"),
+    (3.30, "B3: Double-Fist Ground Slam",   "side34_slam"),
     (4.05, "B4: Rise & Eyes Ignite Amber",  "front_roar"),
     (4.74, "B4: Double-Time Chest Pound",   "front_roar"),
     (5.40, "B4: Crimson Roar Barrage #6",   "front_roar"),
@@ -285,7 +285,7 @@ def simulate_120hz() -> list[dict]:
 
         geyser_env = _sm5(0.25, 1.15, t) * (1.0 - _sm5(1.65, 2.40, t))
         rim_flash = _pulse_decay(t, 1.72, 7.5) + 0.85 * _pulse_decay(t, 1.94, 7.5)
-        slam_flash = _pulse_decay(t, 3.20, 6.0)
+        slam_flash = _pulse_decay(t, 3.26, 6.0)
 
         beat4_rise = _sm5(3.80, 4.18, t)
         roar_hold  = _sm5(3.92, 4.24, t) * (1.0 - _sm5(5.68, 5.95, t))
@@ -311,29 +311,29 @@ def simulate_120hz() -> list[dict]:
         b5_rpk = _sm5(6.32, 6.74, t)
         roar_pk_sig = _clamp((0.88 + vocal_grit) * max(b4_rpk, b5_rpk) + 0.14 * chest_flash, 0.0, 1.0) if t >= 3.80 else 0.0
 
-        # Pelvis trajectory (C1-smooth catapult bell)
-        if t < 1.05:
-            u = _sm5(0.30, 1.05, t)
+        # Pelvis trajectory (C1-smooth catapult bell, 1.06s flight)
+        if t < 1.02:
+            u = _sm5(0.30, 1.02, t)
             base_p = (0.0, _mix(-1.65, -1.35, u), _mix(-4.15, -4.10, u))
         elif t < 1.72:
-            u = _sm5(1.05, 1.72, t)
+            u = _sm5(1.02, 1.72, t)
             base_p = (0.0, _mix(-1.35, -0.26, u), _mix(-4.10, -4.02, u))
         elif t < 1.94:
             u = _sm5(1.72, 1.94, t)
             base_p = (0.0, _mix(-0.26, 0.16, u), _mix(-4.02, -3.88, u))
-        elif t < 2.24:
-            u = _sm5(1.94, 2.24, t)
-            dip = -0.10 * math.sin(PI * _clamp((t - 1.94) / 0.18, 0.0, 1.0))
+        elif t < 2.20:
+            u = _sm5(1.94, 2.20, t)
+            dip = -0.10 * math.sin(PI * _clamp((t - 1.94) / 0.16, 0.0, 1.0))
             base_p = (0.0, _mix(0.16, 0.85, u) + dip, _mix(-3.88, -3.25, u))
-        elif t < 3.20:
-            u = _clamp((t - 2.24) / 0.96, 0.0, 1.0)
+        elif t < 3.26:
+            u = _clamp((t - 2.20) / 1.06, 0.0, 1.0)
             s_arc = pow(max(0.0, math.sin(PI * u)), 1.45)
             py = _mix(0.85, 0.92, _smstep(0.0, 1.0, u)) + 2.18 * s_arc
             pz = _mix(-3.25, 0.05, 0.35 * _smstep(0.0, 1.0, u) + 0.65 * u)
             px = 0.16 * math.sin(PI * u)
             base_p = (px, py, pz)
         elif t < 3.80:
-            u = _sm5(3.20, 3.80, t)
+            u = _sm5(3.26, 3.80, t)
             base_p = (0.0, _mix(0.84, 0.74, u), 0.05)
         elif t < 5.80:
             u = _sm5(3.80, 4.18, t)
@@ -346,41 +346,41 @@ def simulate_120hz() -> list[dict]:
         imp_y = 0.0
         if sdt > 0.0:
             imp_y += _imp(t, 1.72, sdt, -0.45) + _imp(t, 1.94, sdt, -0.42)
-            imp_y += _imp(t, 3.20, sdt, -2.15) + _imp(t, 3.86, sdt, 1.15)
+            imp_y += _imp(t, 3.26, sdt, -2.05) + _imp(t, 3.86, sdt, 1.15)
             imp_y += _imp(t, 6.20, sdt, 1.35) + _imp(t, 6.84, sdt, -0.45)
-        bob_tgt = -0.14 * _sm5(3.20, 3.34, t) * (1.0 - _sm5(3.56, 3.88, t))
+        bob_tgt = -0.14 * _sm5(3.26, 3.40, t) * (1.0 - _sm5(3.58, 3.88, t))
         bob_y, bob_vy = _spring_imp(bob_y, bob_vy, bob_tgt, imp_y, 3.8, 0.50, sdt)
 
         yaw_tgt = 0.0
-        if 1.60 <= t < 2.24:
-            yaw_tgt = -0.24 * _sm5(1.65, 2.15, t)
-        elif 2.24 <= t < 3.20:
-            u = (t - 2.24) / 0.96
+        if 1.60 <= t < 2.20:
+            yaw_tgt = -0.24 * _sm5(1.65, 2.12, t)
+        elif 2.20 <= t < 3.26:
+            u = (t - 2.20) / 1.06
             if u < 0.28: yaw_tgt = _mix(-0.24, -0.56, _sm5(0.0, 0.28, u))
             elif u < 0.72: yaw_tgt = _mix(-0.56, 0.34, _sm5(0.28, 0.72, u))
             else: yaw_tgt = _mix(0.34, 0.0, _sm5(0.72, 1.0, u))
         yaw, yaw_v = _spring_f(yaw, yaw_v, yaw_tgt, 4.6, 0.58, sdt)
 
         pitch_tgt = 0.14
-        if 1.60 <= t < 2.24:
-            pitch_tgt = _mix(0.14, 0.22, _sm5(1.60, 2.24, t))
-        elif 2.24 <= t < 3.20:
-            u = (t - 2.24) / 0.96
-            pitch_tgt = _mix(0.22, -0.18, math.sin(PI * u)) + 0.34 * _sm5(0.66, 1.0, u)
-        elif 3.20 <= t < 3.80:
-            pitch_tgt = _mix(0.36, 0.26, _sm5(3.20, 3.80, t))
+        if 1.60 <= t < 2.20:
+            pitch_tgt = _mix(0.14, 0.22, _sm5(1.60, 2.20, t))
+        elif 2.20 <= t < 3.26:
+            u = (t - 2.20) / 1.06
+            pitch_tgt = _mix(0.22, -0.18, math.sin(PI * u)) + 0.34 * _smstep(0.62, 1.0, u)
+        elif 3.26 <= t < 3.80:
+            pitch_tgt = _mix(0.36, 0.26, _sm5(3.26, 3.80, t))
         elif 3.80 <= t < 5.80:
             pitch_tgt = _mix(0.26, -0.16, beat4_rise) + 0.06 * chest_win
         elif t >= 5.80:
             pitch_tgt = -0.10 + 0.28 * wiz_dip - (0.18 + 0.03 * breath) * wiz_raise
         imp_p = 0.0
         if sdt > 0.0:
-            imp_p += _imp(t, 3.20, sdt, 1.95) + _imp(t, 6.22, sdt, -1.90)
+            imp_p += _imp(t, 3.26, sdt, 1.85) + _imp(t, 6.22, sdt, -1.90)
             for idx, (ht, _) in enumerate(CHEST_HITS):
                 imp_p += _imp(t, ht, sdt, [-1.35, -1.35, -1.40, -1.40, -1.45, -1.60][idx])
         pitch, pitch_v = _spring_imp(pitch, pitch_v, pitch_tgt, imp_p, 4.0, 0.50, sdt)
 
-        roll_air = 0.22 * math.sin(2.0 * PI * _clamp((t - 2.24) / 0.96, 0.0, 1.0)) if (2.24 <= t < 3.20) else 0.0
+        roll_air = 0.22 * math.sin(2.0 * PI * _clamp((t - 2.20) / 1.06, 0.0, 1.0)) if (2.20 <= t < 3.26) else 0.0
         roll_rim = -0.12 * _sm5(1.40, 1.78, t) * (1.0 - _sm5(1.85, 2.15, t))
         roll, roll_v = _spring_f(roll, roll_v, roll_air + roll_rim + 0.04 * math.sin((t - 6.72) * 2.6) * wiz_hold, 3.8, 0.56, sdt)
 
@@ -452,26 +452,26 @@ def simulate_120hz() -> list[dict]:
 
         # Right arm (+X)
         pin_r = 0.0
-        if t < 1.05:
+        if t < 1.02:
             wr_r_raw = _vadd(sh_r, (0.18, -0.95, 0.55)); pin_r = 1.0
-        elif t < 1.52:
-            u = _sm5(1.05, 1.52, t); p0 = _vadd(sh_r, (0.18, -0.95, 0.55)); p_sky = (1.26, 2.48, -2.68)
+        elif t < 1.54:
+            u = _smstep(1.02, 1.54, t); p0 = _vadd(sh_r, (0.18, -0.95, 0.55)); p_sky = (1.26, 2.48, -2.68)
             wr_r_raw = _bezier3(p0, _vadd(p0, (0.22, 1.25, 0.35)), _vadd(p_sky, (0.10, 0.12, -0.22)), p_sky, u)
-            pin_r = 1.0 - _smstep(1.05, 1.15, t)
+            pin_r = 1.0 - _smstep(1.02, 1.14, t)
         elif t < 1.72:
-            u = _sm5(1.52, 1.72, t); p_sky = (1.26, 2.48, -2.68)
+            u = _smstep(1.54, 1.72, t); p_sky = (1.26, 2.48, -2.68)
             wr_r_raw = _bezier3(p_sky, _vadd(p_sky, (0.05, 0.10, 0.24)), _vadd(RIM_GRAB_R, (0.05, 0.38, -0.10)), RIM_GRAB_R, u)
             pin_r = _smstep(1.66, 1.71, t)
-        elif t < 2.24:
+        elif t < 2.20:
             wr_r_raw = RIM_GRAB_R; pin_r = 1.0
-        elif t < 3.20:
-            u = _clamp((t - 2.24) / 0.96, 0.0, 1.0); cock_r = tp(1.56, 2.82, 0.58)
-            if u < 0.42:
-                v = _sm5(0.0, 0.42, u)
+        elif t < 3.26:
+            u = _clamp((t - 2.20) / 1.06, 0.0, 1.0); cock_r = tp(1.56, 2.72, 0.58)
+            if u < 0.40:
+                v = _smstep(0.0, 0.40, u)
                 wr_r_raw = _bezier3(RIM_GRAB_R, _vadd(RIM_GRAB_R, (0.40, 0.85, 0.40)), _vadd(cock_r, (0.22, 0.22, -0.22)), cock_r, v)
             else:
-                v = _sm5(0.42, 1.0, u)
-                wr_r_raw = _bezier3(cock_r, _vadd(cock_r, (0.16, 0.18, 0.45)), _vadd(LAND_WR_R, (0.10, 0.95, -0.15)), LAND_WR_R, v)
+                v = _smstep(0.40, 1.0, u)
+                wr_r_raw = _bezier3(cock_r, _vadd(cock_r, (0.16, 0.18, 0.45)), _vadd(LAND_WR_R, (0.10, 0.90, -0.15)), LAND_WR_R, v)
                 pin_r = _smstep(0.90, 0.99, u)
         elif t < 3.80:
             wr_r_raw = LAND_WR_R; pin_r = 1.0
@@ -495,23 +495,23 @@ def simulate_120hz() -> list[dict]:
         if t < 1.46:
             wr_l_raw = _vadd(sh_l, (-0.18, -0.95, 0.55)); pin_l = 1.0
         elif t < 1.78:
-            u = _sm5(1.46, 1.78, t); p0 = _vadd(sh_l, (-0.18, -0.95, 0.55)); p_sky = (-1.24, 2.34, -2.68)
+            u = _smstep(1.46, 1.78, t); p0 = _vadd(sh_l, (-0.18, -0.95, 0.55)); p_sky = (-1.24, 2.34, -2.68)
             wr_l_raw = _bezier3(p0, _vadd(p0, (-0.20, 1.15, 0.35)), _vadd(p_sky, (-0.10, 0.12, -0.18)), p_sky, u)
             pin_l = 1.0 - _smstep(1.46, 1.54, t)
         elif t < 1.94:
-            u = _sm5(1.78, 1.94, t); p_sky = (-1.24, 2.34, -2.68)
+            u = _smstep(1.78, 1.94, t); p_sky = (-1.24, 2.34, -2.68)
             wr_l_raw = _bezier3(p_sky, _vadd(p_sky, (-0.04, 0.08, 0.24)), _vadd(RIM_GRAB_L, (-0.05, 0.34, -0.10)), RIM_GRAB_L, u)
             pin_l = _smstep(1.88, 1.93, t)
-        elif t < 2.24:
+        elif t < 2.20:
             wr_l_raw = RIM_GRAB_L; pin_l = 1.0
-        elif t < 3.20:
-            u = _clamp((t - 2.24) / 0.96, 0.0, 1.0); cock_l = tp(-1.56, 2.86, 0.58)
-            if u < 0.42:
-                v = _sm5(0.0, 0.42, u)
+        elif t < 3.26:
+            u = _clamp((t - 2.20) / 1.06, 0.0, 1.0); cock_l = tp(-1.56, 2.74, 0.58)
+            if u < 0.40:
+                v = _smstep(0.0, 0.40, u)
                 wr_l_raw = _bezier3(RIM_GRAB_L, _vadd(RIM_GRAB_L, (-0.40, 0.85, 0.40)), _vadd(cock_l, (-0.22, 0.22, -0.22)), cock_l, v)
             else:
-                v = _sm5(0.42, 1.0, u)
-                wr_l_raw = _bezier3(cock_l, _vadd(cock_l, (-0.16, 0.18, 0.45)), _vadd(LAND_WR_L, (-0.10, 0.95, -0.15)), LAND_WR_L, v)
+                v = _smstep(0.40, 1.0, u)
+                wr_l_raw = _bezier3(cock_l, _vadd(cock_l, (-0.16, 0.18, 0.45)), _vadd(LAND_WR_L, (-0.10, 0.90, -0.15)), LAND_WR_L, v)
                 pin_l = _smstep(0.90, 0.99, u)
         elif t < 3.80:
             wr_l_raw = LAND_WR_L; pin_l = 1.0
@@ -544,13 +544,13 @@ def simulate_120hz() -> list[dict]:
         wr_r_s = _vmix(wr_r_raw, (rx, ry, rz), air_r)
         wr_r_sv = (rvx * air_r, rvy * air_r, rvz * air_r)
 
-        # C1-continuous hind feet
-        tuck_env = _sm5(2.14, 2.66, t) * (1.0 - _sm5(2.74, 3.16, t))
-        loc_l = _vmix((-0.18, -0.78, -0.18), (-0.14, -0.32, 0.24), tuck_env)
-        loc_r = _vmix(( 0.18, -0.78, -0.18), ( 0.14, -0.32, 0.24), tuck_env)
+        # C1-continuous hind feet (smooth cubic extension over 0.59s)
+        tuck_env = _smstep(2.10, 2.66, t) * (1.0 - _smstep(2.68, 3.24, t))
+        loc_l = _vmix((-0.18, -0.78, -0.18), (-0.14, -0.40, 0.22), tuck_env)
+        loc_r = _vmix(( 0.18, -0.78, -0.18), ( 0.14, -0.40, 0.22), tuck_env)
         air_l_f = _vadd(hip_l, _q_rot(pelvis_q, loc_l))
         air_r_f = _vadd(hip_r, _q_rot(pelvis_q, loc_r))
-        land_blend = _sm5(2.76, 3.19, t)
+        land_blend = _smstep(2.66, 3.25, t)
         ank_l_tgt = _vmix(air_l_f, LAND_ANK_L, land_blend)
         ank_r_tgt = _vmix(air_r_f, LAND_ANK_R, land_blend)
 
@@ -683,12 +683,12 @@ def compute_audit(ticks: list[dict], loft_check_ok: bool) -> dict:
     dt_f = 1.0 / 24.0
 
     # 1. Rim-grab contact error (mm)
-    rim_r_errs = [_len(_vsub(s["wr_r"], RIM_GRAB_R)) * 1000.0 for s in ticks if 1.72 <= s["t"] <= 2.235]
-    rim_l_errs = [_len(_vsub(s["wr_l"], RIM_GRAB_L)) * 1000.0 for s in ticks if 1.94 <= s["t"] <= 2.235]
+    rim_r_errs = [_len(_vsub(s["wr_r"], RIM_GRAB_R)) * 1000.0 for s in ticks if 1.72 <= s["t"] <= 2.195]
+    rim_l_errs = [_len(_vsub(s["wr_l"], RIM_GRAB_L)) * 1000.0 for s in ticks if 1.94 <= s["t"] <= 2.195]
     rim_grab_max_err_mm = max(max(rim_r_errs), max(rim_l_errs))
 
     # 2. Launch apex height above rim (m)
-    air_ticks = [s for s in ticks if 2.24 <= s["t"] <= 3.20]
+    air_ticks = [s for s in ticks if 2.20 <= s["t"] <= 3.26]
     apex_tick = max(air_ticks, key=lambda s: s["pelvis"][1])
     pelvis_apex_y = apex_tick["pelvis"][1]
     apex_above_rim_m = pelvis_apex_y - RIM_Y
@@ -696,7 +696,7 @@ def compute_audit(ticks: list[dict], loft_check_ok: bool) -> dict:
     foot_clearance_above_rim_m = lowest_foot_at_apex_y - RIM_Y
 
     # 3. Ground-slam contact error (mm)
-    slam_ticks = [s for s in ticks if 3.205 <= s["t"] <= 3.795]
+    slam_ticks = [s for s in ticks if 3.265 <= s["t"] <= 3.795]
     slam_wr_l_err = max(_len(_vsub(s["wr_l"], LAND_WR_L)) * 1000.0 for s in slam_ticks)
     slam_wr_r_err = max(_len(_vsub(s["wr_r"], LAND_WR_R)) * 1000.0 for s in slam_ticks)
     slam_ank_l_err = max(_len(_vsub(s["ank_l"], LAND_ANK_L)) * 1000.0 for s in slam_ticks)
@@ -772,16 +772,16 @@ def compute_audit(ticks: list[dict], loft_check_ok: bool) -> dict:
         "gates": gates,
         "rim_grab_audit": {
             "rim_height_m": RIM_Y,
-            "lead_arm_r_contact_window_s": [1.72, 2.24],
-            "hook_arm_l_contact_window_s": [1.94, 2.24],
+            "lead_arm_r_contact_window_s": [1.72, 2.20],
+            "hook_arm_l_contact_window_s": [1.94, 2.20],
             "lead_arm_r_max_error_mm": round(max(rim_r_errs), 4),
             "hook_arm_l_max_error_mm": round(max(rim_l_errs), 4),
             "max_rim_grab_error_mm": round(rim_grab_max_err_mm, 4),
         },
         "catapult_launch_audit": {
-            "liftoff_t_s": 2.24,
-            "touchdown_t_s": 3.20,
-            "flight_duration_s": 0.96,
+            "liftoff_t_s": 2.20,
+            "touchdown_t_s": 3.26,
+            "flight_duration_s": 1.06,
             "apex_t_s": round(apex_tick["t"], 3),
             "pelvis_apex_y_m": round(pelvis_apex_y, 3),
             "pelvis_height_above_rim_m": round(apex_above_rim_m, 3),
@@ -789,7 +789,7 @@ def compute_audit(ticks: list[dict], loft_check_ok: bool) -> dict:
             "peak_airborne_twist_deg": round(max(abs(math.degrees(s["yaw"])) for s in air_ticks), 2),
         },
         "ground_slam_audit": {
-            "slam_t_s": 3.20,
+            "slam_t_s": 3.26,
             "compression_min_pelvis_y_m": round(min(s["pelvis"][1] for s in slam_ticks), 3),
             "wrist_l_max_error_mm": round(slam_wr_l_err, 4),
             "wrist_r_max_error_mm": round(slam_wr_r_err, 4),
@@ -999,9 +999,9 @@ def render_tile(st: dict, label: str, cam_preset: str, slabs: list, all_ticks: l
                 draw.ellipse((pg[0] - rw * 0.6, pg[1] - rh * 0.7, pg[0] + rw * 0.6, pg[1] + rh * 0.7), fill=(255, 230, 120, 210))
 
     # 4. Catapult Parabola Trajectory Trail (during Beat 3)
-    if 2.20 <= st["t"] <= 3.55:
+    if 2.18 <= st["t"] <= 3.60:
         trail_pts = []
-        for tk in all_ticks[269:381:4]:
+        for tk in all_ticks[264:393:4]:
             pt = proj(tk["pelvis"])
             if pt:
                 trail_pts.append((pt[0], pt[1]))
@@ -1151,12 +1151,12 @@ def render_tile(st: dict, label: str, cam_preset: str, slabs: list, all_ticks: l
         skel_dot(ank, (120, 255, 180, 240), 4)
 
     # Highlight active contacts (rim grab, ground slam, chest pound)
-    if 1.71 <= st["t"] <= 2.24:
+    if 1.71 <= st["t"] <= 2.20:
         for pt in (RIM_GRAB_R, RIM_GRAB_L) if st["t"] >= 1.93 else (RIM_GRAB_R,):
             pp = proj(pt)
             if pp:
                 draw.ellipse((pp[0] - 11, pp[1] - 11, pp[0] + 11, pp[1] + 11), outline=(90, 255, 140, 255), width=2)
-    if 3.19 <= st["t"] <= 3.80:
+    if 3.25 <= st["t"] <= 3.80:
         for pt in (LAND_WR_L, LAND_WR_R, LAND_ANK_L, LAND_ANK_R):
             pp = proj(pt)
             if pp:
@@ -1216,11 +1216,12 @@ def render_storyboard_12f(ticks: list[dict], slabs: list, audit: dict, out_path:
         fill=(145, 250, 175) if audit["all_gates_passed"] else (255, 90, 90),
         font=f_title,
     )
+    total_snaps = sum(j["ik_snaps_detected"] for j in audit["joints"].values())
     sub = (
         f"RimErr={audit['rim_grab_audit']['max_rim_grab_error_mm']:.3f}mm (<5mm) | "
-        f"ApexAboveRim=+{audit['catapult_launch_audit']['pelvis_height_above_rim_m']:.2f}m (>1.2m) | "
+        f"ApexAboveRim=+{audit['catapult_launch_audit']['pelvis_height_above_rim_m']:.2f}m (foot +{audit['catapult_launch_audit']['lowest_foot_clearance_above_rim_m']:.2f}m >1.2m) | "
         f"SlamErr={audit['ground_slam_audit']['max_ground_slam_error_mm']:.3f}mm (<5mm) | "
-        f"IKSnaps=0 | Beats1-3Eye={audit['eye_lava_gating']['beats_1_to_3_max_glow']:.3f} | "
+        f"IKSnaps={total_snaps} | Beats1-3Eye={audit['eye_lava_gating']['beats_1_to_3_max_glow']:.3f} | "
         f"EruptSync={audit['wizard_eruption_sync']['sync_error_s']:.3f}s (<=0.15s)"
     )
     draw.text((16, 33), sub, fill=(185, 225, 205), font=f_sub)
