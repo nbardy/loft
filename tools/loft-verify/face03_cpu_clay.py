@@ -74,11 +74,11 @@ def head_sculpt(vx, vy, vz, brow=0.015, drop=0.0, gape=0.0):
     bv = 0.80 * (z - 0.215) - 0.60 * (y - 0.400)
     brow_plate = smax(round_box(a - 0.235 - 0.30 * bu, bu, bv, [0.125, 0.205, 0.040], 0.012),
                       0.62 * bu + 0.78 * (a - 0.33) - 0.11, 0.012)
-    crest_mid = smax(round_box(x, y - 0.660, z - 0.02 + 0.35 * (y - 0.660), [0.032, 0.170, 0.190], 0.010),
+    crest_mid = smax(round_box(x, y - 0.585, z - 0.02 + 0.35 * (y - 0.585), [0.032, 0.135, 0.190], 0.010),
                      0.71 * y + 0.70 * z - 0.60, 0.010)
     crest_mid2 = smax(crest_mid, 0.71 * y - 0.70 * z - 0.58, 0.010)
-    crest_side = smax(round_box(a - 0.300 - 0.30 * (y - 0.580), y - 0.580, z + 0.030, [0.030, 0.150, 0.130], 0.010),
-                      0.80 * (y - 0.580) + 0.60 * (a - 0.300) - 0.120, 0.010)
+    crest_side = smax(round_box(a - 0.300 - 0.30 * (y - 0.560), y - 0.560, z + 0.030, [0.030, 0.140, 0.130], 0.010),
+                      0.80 * (y - 0.560) + 0.60 * (a - 0.300) - 0.112, 0.010)
     crowned = smin(smin(smin(lip, brow_plate, 0.030), crest_mid2, 0.024), crest_side, 0.024)
     ch_up = capsule(a, y, z, (0.245, 0.115, 0.445), (0.300, 0.330, 0.380), 0.016)
     ch_out = capsule(a, y, z, (0.300, 0.055, 0.415), (0.440, 0.020, 0.300), 0.015)
@@ -274,6 +274,21 @@ def emission_audit():
                          fissure_hue="crimson" if lava[0] > 4 * max(lava[1], 1e-9) else ("amber" if lava.sum() > 0 else "dark"))
     return out
 
+def volfield_clearance(n=72):
+    """Minimum gap between the solid head (rest and open jaw) and the vol_build_live box faces."""
+    lo = np.array([-0.76, 1.39, 0.12]) - np.array([-0.06, 2.08, 0.73])
+    hi = np.array([0.66, 2.84, 1.43]) - np.array([-0.06, 2.08, 0.73])
+    g = [np.linspace(lo[k] - 0.15, hi[k] + 0.15, n) for k in range(3)]
+    X, Y, Z = np.meshgrid(*g, indexing="ij")
+    best = 1e9
+    for drop, gape in [(0, 0), (0.040, 0.085)]:
+        s, _ = head_sculpt(X, Y, Z, drop=drop, gape=gape)
+        inside = s < 0
+        P = np.stack([X[inside], Y[inside], Z[inside]], -1)
+        gap = np.minimum((P - lo).min(1), (hi - P).min(1)).min()
+        best = min(best, float(gap))
+    return round(best, 4)
+
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else "."
     size = 384
@@ -289,7 +304,8 @@ def main():
         sheet.paste(t, (k * size, 0))
     sheet.save(f"{out}/cpu_clay_4view.webp", quality=92)
     metrics = dict(study_id="face_03_volcanic_wizard_crown", renderer="cpu_numpy_sdf_clay",
-                   view_coverage=cover, material=monte_carlo(), emission=emission_audit(),
+                   view_coverage=cover, volfield_clearance_m=volfield_clearance(),
+                   material=monte_carlo(), emission=emission_audit(),
                    targets=dict(obsidian_fraction=[0.88, 0.92], glass_albedo=[0.002, 0.009],
                                 glass_roughness=[0.05, 0.18], rest_emission=0.0))
     m = metrics["material"]; e = metrics["emission"]
@@ -299,7 +315,8 @@ def main():
         glass_roughness=0.05 <= m["glass_roughness_range"][0] and m["glass_roughness_range"][1] <= 0.18,
         no_grey=m["grey_patch_fraction_albedo_gt_0p03"] == 0.0,
         rest_dark=sum(e["rest"]["eye_rgb"]) == 0 and sum(e["rest"]["fissure_rgb"]) == 0,
-        peak_glow=sum(e["peak"]["fissure_rgb"]) > 1.0)
+        peak_glow=sum(e["peak"]["fissure_rgb"]) > 1.0,
+        volfield_clear=metrics["volfield_clearance_m"] > 0.02)
     metrics["pass"] = {k: bool(v) for k, v in metrics["pass"].items()}
     json.dump(metrics, open(f"{out}/metrics.json", "w"), indent=1)
     print(json.dumps(metrics, indent=1))

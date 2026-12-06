@@ -68,3 +68,11 @@
 - Not done: GPU beauty renders (`face_hero_sheet`, `face_roar_5step`), because the GPU lock is held.
   `scenes/studio/composite.loft` doesn't exist in this branch, so `scenes/continuum_obsidian_sheet/composite.loft`
   (the other consumer of `granite_obsidian.wgsl`) was checked instead.
+
+## Iteration 3 — VolField bounds fix
+- Hypothesis: the iteration-2 blade top (local y ≈ 0.83) passed the `vol_build_live` box (world
+  y_max 2.84, which is local 0.76), so the GPU head volume would have clipped the crest flat. Lowering the
+  midline blade (centre 0.585, half 0.135) and the temple plates (centre 0.56) should keep at least 2 cm of
+  clearance without losing the crown read.
+- Result: CPU grid clearance is **+0.047 m** (rest and open-jaw). Front and 3/4 still read as a jagged
+  crown, though about 8 cm less dramatic. Material and emission metrics are unchanged; every gate passes.

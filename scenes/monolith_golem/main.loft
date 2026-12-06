@@ -78,11 +78,11 @@ pub fn head_sculpt(q: p3@World, brow: f, drop: f, gape: f) -> f {
   let brow_plate = smax(round_box(v3(a-0.235-0.30*bu, bu, bv)@World,[0.125,0.205,0.040],0.012),
     0.62*bu+0.78*(a-0.33)-0.11,0.012)
   # Jagged tectonic crest: a tall midline blade plus two temple plates leaning outward.
-  let crest_mid = smax(round_box(v3(x, y-0.660, z-0.02+0.35*(y-0.660))@World,[0.032,0.170,0.190],0.010),
+  let crest_mid = smax(round_box(v3(x, y-0.585, z-0.02+0.35*(y-0.585))@World,[0.032,0.135,0.190],0.010),
     0.71*y+0.70*z-0.60,0.010)
   let crest_mid2 = smax(crest_mid,0.71*y-0.70*z-0.58,0.010)
-  let tp = v3(a-0.300-0.30*(y-0.580), y-0.580, z+0.030)@World
-  let crest_side = smax(round_box(tp,[0.030,0.150,0.130],0.010),0.80*(y-0.580)+0.60*(a-0.300)-0.120,0.010)
+  let tp = v3(a-0.300-0.30*(y-0.560), y-0.560, z+0.030)@World
+  let crest_side = smax(round_box(tp,[0.030,0.140,0.130],0.010),0.80*(y-0.560)+0.60*(a-0.300)-0.112,0.010)
   let crowned = smin(smin(smin(lip,brow_plate,0.030),crest_mid2,0.024),crest_side,0.024)
   # Carved geometric orbital channels: straight grooves fanning up and out from each socket.
   let ch_up = capsule([a,y,z]@World,[0.245,0.115,0.445]@World,[0.300,0.330,0.380]@World,0.016)
