@@ -99,8 +99,9 @@ def capture_group(folder, group, common, post):
     return measured_width
 
 
-def compose(archive):
-    evidence, dest = archive/"evidence", archive/"renders"
+def compose(archive, evidence=None):
+    evidence = archive/"evidence" if evidence is None else evidence
+    dest = archive/"renders"
     dest.mkdir(parents=True, exist_ok=True)
     records = [json.loads((evidence/f"{group}.json").read_text()) for group in [*range(5),"angles"]]
     revisions = {r["revision"] for r in records}
@@ -125,12 +126,15 @@ def compose(archive):
     recess = lin(evidence/"recession.png")
     support = np.asarray(load(evidence/"source_3.png"))[:,:,0]
     mismatch = np.count_nonzero((support>0) != (recess[:,:,1]>0))
+    record = records[0]
+    sampling = record["frames"]["beauty_0"]["request"]["live"]["samples_per_pixel"]
     metrics = dict(study="face_02_flared_nostril_king", engine="multi_bounce_hdr",
-                   source_revision=revisions.pop(), samples_per_pixel=24, max_path_vertices=3,
+                   source_revision=revisions.pop(), samples_per_pixel=sampling, max_path_vertices=3,
                    audio_reference=dict(path="out/audio_3d_loft/gorilla_nostril_grunt_3d_signals.json",
                        sha256="4b20ec55e2d6215b7380d7f4304f68bb5f566648d8ad205e0a16ff4eef3ee2b1",
                        rate_hz=24, settle="after end of recording"),
-                   allocation="agent-build shared 50% GPU burst", frames=frames,
+                   adapter=record.get("adapter", "Metal"),
+                   allocation=record.get("allocation", "agent-build shared 50% GPU burst"), frames=frames,
                    material_measurement="Inverse-sRGB area weights on visible skull and slabs in the rest portrait. Eyes and background excluded.",
                    glass_fraction=float(glass), basalt_fraction=float(basalt),
                    granite_fraction=0, peak_recession_support_mismatch_px=int(mismatch),
