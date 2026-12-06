@@ -38,6 +38,7 @@ def capture_group(folder, group, common, post):
         for name, t, pose in [("front", 0, 0), ("quarter", .75, 0), ("profile", 2, 0), ("gape", .75, 3)]:
             shots.append(("clay_"+name, t, pose, 384, dict(clay=1, samples_per_pixel=8)))
     elif group == "material":
+        common = common | {"chip_width": .070}
         shots = [("rest", .28, 0, 384, dict(samples_per_pixel=12)),
                  ("peak", .28, 3, 384, dict(samples_per_pixel=12)),
                  ("facies", .28, 0, 384, dict(volume_channel=6))]

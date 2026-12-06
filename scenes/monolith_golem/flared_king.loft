@@ -6,7 +6,8 @@ param rumble_signal: f = 0 in 0..1
 param roar_peak_signal: f = 0 in 0..1
 param look_up: f = 0 in 0..1
 param mouth_open: f = 0 in 0..1
-param chip_width: f = 0.070 in 0..0.60
+# Measured on the near-frontal portrait to leave 8% chipped basalt.
+param chip_width: f = 0.0525 in 0..0.60
 param clay: f = 0 in 0..1
 fn signals() -> v4 = [rumble_signal,roar_peak_signal,0.145*look_up,clay]
 fn pitch(p: rgb,a: f) -> rgb = [p.x,cos(a)*p.y+sin(a)*p.z,cos(a)*p.z-sin(a)*p.y]
