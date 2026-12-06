@@ -60,20 +60,20 @@ pub fn head_sculpt(q: p3@World, brow: f, drop: f, gape: f) -> f {
   let spire_box = round_box(spire_p, [max(0.036, 0.115 - 0.17*spire_y), 0.26, max(0.065, 0.24 - 0.24*spire_y)], 0.018)
   let spire = smax(smax(spire_box, 0.58*a + 0.81*z - 0.255, 0.014), 0.78*y - 0.62*z - 0.615, 0.014)
 
-  # Jagged lateral tectonic crown plates framing the cranium (stepped wizard diadem blades).
+  # Jagged lateral tectonic crown plates framing the cranium (stepped outward-fanned wizard diadem blades).
   let plate1_h = 0.024 * side_bias
-  let p1_u = (a - 0.27) * 0.86 + (y - 0.44 - plate1_h) * 0.51
-  let p1_v = -(a - 0.27) * 0.51 + (y - 0.44 - plate1_h) * 0.86
-  let p1_raw = round_box(v3(p1_u, p1_v, z - 0.06 + 0.20*max(p1_v, 0.0))@World,
-    [max(0.032, 0.088 - 0.14*max(p1_v, 0.0)), 0.24, max(0.045, 0.125 - 0.16*max(p1_v, 0.0))], 0.016)
-  let crown_plate1 = smax(p1_raw, 0.45*a + 0.89*z - 0.31, 0.014)
+  let p1_u = (a - 0.24) * 0.93 - (y - 0.48 - plate1_h) * 0.37
+  let p1_v = (a - 0.24) * 0.37 + (y - 0.48 - plate1_h) * 0.93
+  let p1_raw = round_box(v3(p1_u, p1_v, z - 0.05 + 0.20*max(p1_v, 0.0))@World,
+    [max(0.030, 0.084 - 0.14*max(p1_v, 0.0)), 0.24, max(0.044, 0.120 - 0.16*max(p1_v, 0.0))], 0.015)
+  let crown_plate1 = smax(p1_raw, 0.42*a + 0.91*z - 0.31, 0.014)
 
-  # Secondary rear-lateral crown shard for jagged layered tectonic crown silhouette.
-  let p2_u = (a - 0.41) * 0.74 + (y - 0.35 + plate1_h) * 0.67
-  let p2_v = -(a - 0.41) * 0.67 + (y - 0.35 + plate1_h) * 0.74
-  let p2_raw = round_box(v3(p2_u, p2_v, z + 0.06 + 0.16*max(p2_v, 0.0))@World,
-    [max(0.028, 0.072 - 0.12*max(p2_v, 0.0)), 0.21, max(0.040, 0.11 - 0.14*max(p2_v, 0.0))], 0.015)
-  let crown_plate2 = smax(p2_raw, 0.62*a + 0.78*z - 0.33, 0.014)
+  # Secondary rear-lateral crown shard fanning outward for jagged layered tectonic crown silhouette.
+  let p2_u = (a - 0.36) * 0.79 - (y - 0.40 + plate1_h) * 0.61
+  let p2_v = (a - 0.36) * 0.61 + (y - 0.40 + plate1_h) * 0.79
+  let p2_raw = round_box(v3(p2_u, p2_v, z + 0.06 + 0.18*max(p2_v, 0.0))@World,
+    [max(0.026, 0.068 - 0.12*max(p2_v, 0.0)), 0.21, max(0.038, 0.105 - 0.14*max(p2_v, 0.0))], 0.014)
+  let crown_plate2 = smax(p2_raw, 0.60*a + 0.80*z - 0.34, 0.014)
 
   # Fierce swept-up obsidian brow visor & horns: dips sharply at glabella frown, sweeps UP and OUT.
   let brow_p = v3(a - 0.235, y - 0.215 - 0.26*a, z - 0.365 + 0.28*a - brow)@World
@@ -81,12 +81,12 @@ pub fn head_sculpt(q: p3@World, brow: f, drop: f, gape: f) -> f {
   let brow_ridge = smax(smax(brow0, 0.48*y + 0.88*z + 0.18*a - 0.510 - brow, 0.016),
                         -0.84*y + 0.54*z - 0.065, 0.018)
 
-  # Swept-up obsidian brow horn fins flaring upward from the outer brow ridge.
-  let bh_u = (a - 0.435) * 0.78 + (y - 0.355 - 0.016*side_bias) * 0.62
-  let bh_v = -(a - 0.435) * 0.62 + (y - 0.355 - 0.016*side_bias) * 0.78
-  let brow_horn_raw = round_box(v3(bh_u, bh_v, z - 0.22 + 0.34*max(bh_v, 0.0) - brow)@World,
-    [max(0.024, 0.068 - 0.13*max(bh_v, 0.0)), 0.195, max(0.032, 0.092 - 0.14*max(bh_v, 0.0))], 0.014)
-  let brow_horn = smax(brow_horn_raw, 0.42*a + 0.91*z - 0.44 - brow, 0.012)
+  # Swept-up obsidian brow horn fins flaring UP and OUTWARD from the outer brow ridge.
+  let bh_u = (a - 0.37) * 0.83 - (y - 0.34 - 0.016*side_bias) * 0.56
+  let bh_v = (a - 0.37) * 0.56 + (y - 0.34 - 0.016*side_bias) * 0.83
+  let brow_horn_raw = round_box(v3(bh_u, bh_v, z - 0.24 + 0.34*max(bh_v, 0.0) - brow)@World,
+    [max(0.022, 0.066 - 0.14*max(bh_v, 0.0)), 0.20, max(0.030, 0.090 - 0.15*max(bh_v, 0.0))], 0.014)
+  let brow_horn = smax(brow_horn_raw, 0.40*a + 0.92*z - 0.44 - brow, 0.012)
 
   # Sculpted high angular obsidian cheekbones + temporal side-guard plates.
   let cheek_p = v3(a - 0.355 - 0.18*y, y + 0.055 - 0.24*(a - 0.32), z - 0.285 + 0.52*(a - 0.32))@World
