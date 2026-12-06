@@ -13,3 +13,13 @@ Wave 2 was scored 3.5/10. Its feedback identifies a pale mineral host, lit body 
 ## 2026-12-05 07:43 UTC · Apply the same contract to the rejected movie path
 
 Inspecting the rejected revision 8b0075d1 located the exact orange body flash: epic_transport adds impact shock times incision coverage on every stone. It also adds a minimum 0.16 orbital fill and an independent throat emitter. Those movie sources are absent in the study base. Bring forward the existing movie scene and its original reusable pose schedule so the fix reaches that consumer. Extract the socket cut and source evaluation into one shader include shared by the canonical composite and movie. Preserve the public material evaluator signature so other consumers keep working. A downstream-only patch would leave the failure executable when the original movie scene is used. The movie smoke check will exercise fixed-time rest, walking impact, roar and challenge inputs. Its body source should be zero even during a forced full-strength impact.
+
+## 2026-12-06 18:18 UTC · Face 04, ancient titan, clay
+
+The previous entries describe the inherited grounded study. This branch starts Face 04 here.
+
+**Direction.** The gaze sits below two drooping shelves. A split nasal pad projects past the lower lids, a heavy jaw rises around a thin lip line, and one corner of the chin has lost a flake. Push the cheeks wider than the cranium. Keep three value groups in the portrait: dark glass and sockets, middle-value planes reflected from the studio, narrow bright cleavage and eye reflections. Leave the backdrop and broad cheek planes quiet. The first plate should show both eyes from the front, a distinct muzzle in profile, and a lower jaw that opens without a detached lip.
+
+**Alternatives.** Painting wrinkles on the old brow would lose relief in profile. Scaling the complete skull would also widen the nose and move the sockets away from their cuts. Keep the canonical 65 body stones and give the elder his own head field, eye seats and camera.
+
+**Instrument.** Inspect front, oblique, profile and open-jaw clay views before developing the finish. Then measure projected phase weights on the actual hit points. Target 82% glass within one percentage point, both sources cold at rest and settle, zero emitting body samples at every pose and zero nonfinite HDR pixels.
