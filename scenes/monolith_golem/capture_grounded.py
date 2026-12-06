@@ -183,6 +183,9 @@ if __name__=="__main__":
     args=parser.parse_args()
     e=args.archive.resolve()/("preview" if args.group=="preview" else "evidence")
     if args.group=="compose":
+        # CPU replays retain their adapter records in a separate evidence directory.
+        if not (e/"studio.json").exists() and (e/"swiftshader"/"studio.json").exists():
+            e = e/"swiftshader"
         compose(e,args.archive/"renders")
     elif args.group=="movie":
         movie_controls(e)
