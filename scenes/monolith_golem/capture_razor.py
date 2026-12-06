@@ -22,7 +22,7 @@ def capture(archive, group, size, spp):
     with server(HERE/"razor_fang.loft", folder) as post:
         def shot(name, i=0, angle=-.055, wide=False, **controls):
             live = dict(seed=1, variant=0, audit_hdr=0, audit_lava=0, carve_volume=1,
-                        volume_channel=0, samples_per_pixel=spp, clay_view=0, wide_view=int(wide))
+                        volume_channel=0, source_regions=0, samples_per_pixel=spp, clay_view=0, wide_view=int(wide))
             live.update(zip(KEYS, POSES[i]))
             live.update(controls)
             req = dict(size=f"{size}x{size}", t=8*(angle%1), out=name+".png", live=live)
@@ -64,6 +64,7 @@ def capture(archive, group, size, spp):
                 shot("phase",i,volume_channel=6,samples_per_pixel=4)
             if i==3:
                 shot("emission",i,audit_lava=3,samples_per_pixel=4)
+                shot("regions",i,source_regions=1,volume_channel=6,samples_per_pixel=4)
     (folder/"capture.json").write_text(json.dumps(records,indent=2)+"\n")
 
 

@@ -7,9 +7,10 @@ param roar_peak_signal: f = 0 in 0..1
 param look_up: f = 0 in 0..1
 param mouth_open: f = 0 in 0..1
 param wide_view: f = 0 in 0..1
+param source_regions: f = 0 in 0..1
 param clay_view: f = 0 in 0..1
 fn assembled() -> f = wide_view
-fn signals() -> v4 = [rumble_signal,roar_peak_signal,0.14*look_up,clay_view]
+fn signals() -> v4 = [rumble_signal,roar_peak_signal,0.14*look_up,clay_view+2*source_regions]
 fn neck() -> rgb = [-0.06,2.08,0.73]
 fn pitch(p: rgb,a: f) -> rgb = [p.x,cos(a)*p.y+sin(a)*p.z,cos(a)*p.z-sin(a)*p.y]
 fn socket(side: u) -> rgb = neck()+pitch(ember_center(side)-neck(),signals().z)
@@ -44,7 +45,7 @@ fn skull(p:p3@World) -> f {
   let temples = smin(smin(smin(vault,crest,0.065),cheek,0.073),ssub(ear,bowl,0.018),0.035)
   let orbit = egg(a-0.237,y-0.065-0.22*(a-0.237),z-0.377,[0.174,0.115,0.185])
   let lintel = block(a-0.242,y-0.201-0.31*(a-0.24),z-0.315+0.42*(a-0.24),[0.236,0.100,0.155],0.042)
-  let brow = smax(lintel,0.67*y+0.73*z+0.18*a-0.487,0.013)
+  let brow = smax(smax(lintel,0.67*y+0.73*z+0.18*a-0.487,0.013),0.78*a+0.57*y+0.24*z-0.567,0.015)
   let bridge = egg(x,y-0.025,z-0.358,[0.127,0.235,0.139])
   let upper = smin(smin(ssub(temples,orbit,0.025),brow,0.034),bridge,0.049)
   let muzzle = egg(a-0.113,y+0.170-0.20*g*a,z-0.425+0.22*a,[0.212,0.138,0.193])
@@ -63,7 +64,7 @@ fn skull(p:p3@World) -> f {
   let jaw = block(j.x,j.y+0.155,j.z-0.244,[0.284,0.134,0.218],0.113)
   let chin = egg(j.x,j.y+0.176,j.z-0.354,[0.248,0.108,0.131])
   let lower = smin(jaw,chin,0.031)
-  let canine = fang(a-0.230,y+0.152-0.028*g,z-0.494,0.265+0.035*x,0.053)
+  let canine = fang(a-0.230,y+0.152-0.028*g,z-0.494,0.265+0.035*x,0.060)
   let incisor = fang(a-0.081,y+0.213-0.015*g,z-0.524,0.093,0.042)
   smin(smin(head,lower,0.053),min(canine,incisor),0.013)
 }
