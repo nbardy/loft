@@ -51,3 +51,9 @@ The first 208 px mounted rest portrait has a bright, square reflection on the fo
 **Direction.** Photograph the dismounted carved skull and its two inset eyes for the close views. Keep the complete assembly in the full-figure exposure and its peak leak check. Broaden the dim studio surround and graduate the two main cards while keeping a narrow cool rim. The sculpture should read from the projection of the brow through the chipped chin, with fewer pure white windows. Keep the resting hero and performance at the measured angle so the phase and beauty pictures refer to the same surface.
 
 **Alternatives.** Raising diffuse albedo would break the glass calibration. Cropping a larger body image would still leave the same reflected shoulder in the face. Use ray visibility for every bounce, so a removed shoulder cannot remain as a ghost reflection.
+
+## 2026-12-06 18:45 UTC · Plate hierarchy after reviewing rest and peak
+
+The isolated rest portrait separates the skull from the backdrop. Its forehead has a graduated cold catchlight, the nose retains two black nostril openings and the long chin stays in shadow. At peak the jaw opens and two hot paths run through the brow and cheek. The near-black lip and chip are easier to read in the neutral profile. Include the bare host's oblique/profile clay evidence alongside the larger finished face and the assembled figure. The cold-beauty and peak-beauty HDR masks are black, and the complete rest source readback is zero in all three channels.
+
+Use the clay proof as a separate labeled image. Raising only the face's shadow values in the finished plate would change its dark-glass exposure relative to the matched roar sequence.

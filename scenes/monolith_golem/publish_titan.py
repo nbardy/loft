@@ -77,14 +77,23 @@ def publish(e,r):
         raise ValueError({k:v for k,v in m.items() if k!="captures"})
     hero,body=load(e/"hero.png"),load(e/"full.png")
     w,h=hero.size
-    bw,bh=body.size
+    bw=420
     im,d=plate(72+w+bw,184+h,"Ancient titan",
         f'Face 04    /    {100*m["obsidian_fraction"]:.1f}% quenched obsidian, {100*m["pahoehoe_basalt_fraction"]:.1f}% pahoehoe crust on the visible skull')
     im.paste(hero,(26,120))
     x=w+46
-    im.paste(body,(x,120))
-    d.text((x,130+bh),"Full figure",font=font(21,True),fill=TEXT)
+    # Keep enough vertical room beneath the scale reference for the two clay views.
+    size=340
+    im.paste(body.resize((size,size),Image.Resampling.LANCZOS),(x,120))
+    d.text((x,468),"Full figure",font=font(18,True),fill=TEXT)
+    clay=load(e.parent/"clay-host.png")
+    for j,(index,label) in enumerate(((2,"Profile"),(3,"Open jaw"))):
+        tile=clay.crop((index*196,0,index*196+190,190))
+        cx=x+j*184
+        im.paste(tile.resize((157,157),Image.Resampling.LANCZOS),(cx,507))
+        d.text((cx,672),label,font=font(16),fill=MUTED)
     d.text((26,132+h),"Resting face",font=font(21,True),fill=TEXT)
+    d.text((x,697),"Clay sculpt",font=font(18,True),fill=TEXT)
     im.save(r/"face_hero_sheet.webp",quality=95,method=6)
 
     tile=load(e/"pose_0.png").width
