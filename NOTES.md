@@ -23,3 +23,7 @@ The previous entries describe the inherited grounded study. This branch starts F
 **Alternatives.** Painting wrinkles on the old brow would lose relief in profile. Scaling the complete skull would also widen the nose and move the sockets away from their cuts. Keep the canonical 65 body stones and give the elder his own head field, eye seats and camera.
 
 **Instrument.** Inspect front, oblique, profile and open-jaw clay views before developing the finish. Then measure projected phase weights on the actual hit points. Target 82% glass within one percentage point, both sources cold at rest and settle, zero emitting body samples at every pose and zero nonfinite HDR pixels.
+
+## 2026-12-06 18:23 UTC · Clay visibility and renderer availability
+
+Native Metal capture is waiting in the managed GPU queue during host memory pressure. Use a small CPU orthographic sample of the compiled skull field for immediate silhouette review, and stage the adjacent Face 03 lane's SwiftShader replay for the actual path-traced frames if needed. The clay probe measures the bare host shape only. Final source masks must come from the traced head and eye intersections.

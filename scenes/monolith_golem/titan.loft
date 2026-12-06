@@ -1,0 +1,71 @@
+use self::main::{assemble_monolith,render_monolith,ember_center}
+use stdlib::materials::continuum_obsidian::{bake_continuum_obsidian,obsidian_controls}
+use stdlib::sdf::solid::{ellipsoid,round_box,smin,smax,ssub}
+
+param rumble_signal: f = 0 in 0..1
+param roar_peak_signal: f = 0 in 0..1
+param look_up: f = 0 in 0..1
+param mouth_open: f = 0 in 0..1
+param full_figure: f = 0 in 0..1
+fn signals() -> v4 = [rumble_signal,roar_peak_signal,0.17*look_up,0]
+fn neck() -> rgb = [-0.06,2.08,0.73]
+fn pitch(p: rgb,a: f) -> rgb = [p.x,cos(a)*p.y+sin(a)*p.z,cos(a)*p.z-sin(a)*p.y]
+fn socket(side: u) -> rgb = neck()+pitch(ember_center(side)-neck(),signals().z)
+fn egg(x: f,y: f,z: f,r: rgb) -> f = ellipsoid(v3(x,y,z)@World,r)
+fn eye(p: p3@World, side: u) -> f {
+  let q = pitch(p.xyz-socket(side),-signals().z)
+  egg(q.x,q.y,q.z,[0.079,0.043,0.072])
+}
+
+fn skull(p: p3@World) -> f {
+  let q = pitch(p.xyz-neck(),-signals().z)
+  let x = q.x+0.067*q.y
+  let y = q.y-0.067*q.x
+  let z = q.z-0.085*q.x
+  let a = length([x,0.012])
+  let dome = egg(x,y-0.145,z+0.032,[0.512,0.515,0.414])
+  let crest = egg(x+0.014,y-0.365,z+0.087,[0.262,0.321,0.332])
+  let cranium = smin(dome,crest,0.053)
+  # An outward-sloping malar arch separates the orbital seat from the muzzle.
+  let cheek = egg(a-0.373-0.16*y,y+0.048-0.42*(a-0.37),z-0.198+0.53*(a-0.37),[0.207,0.186,0.239])
+  let ear = egg(a-0.526,y-0.073,z+0.039,[0.100,0.142,0.102])
+  let bowl = egg(a-0.613,y-0.077,z+0.020,[0.060,0.084,0.061])
+  let temple = smin(smin(cranium,cheek,0.058),ssub(ear,bowl,0.012),0.040)
+  let orbit = egg(a-0.240,y-0.065,z-0.382,[0.161,0.102,0.163])
+  let lids = egg(a-0.239,y-0.022+0.14*(a-0.24),z-0.314,[0.134,0.039,0.080])
+  let brow = egg(a-0.231,y-0.194+0.24*(a-0.23)+0.33*(a-0.23)*(a-0.23),z-0.295+0.45*(a-0.23),[0.261,0.113,0.180])
+  # Two softened chisel cuts compress toward the outer ends of the brow.
+  let ridge = smin(ssub(temple,orbit,0.024),brow,0.056)
+  let crease = egg(a-0.170,y-0.324+0.23*a+0.45*(a-0.14)*(a-0.14),z-0.385+0.35*a,[0.164,0.019,0.063])
+  let crease2 = egg(a-0.144,y-0.378+0.22*a,z-0.336+0.30*a,[0.137,0.016,0.056])
+  let mask = smin(ssub(ssub(ridge,crease,0.009),crease2,0.008),lids,0.017)
+  let bridge = egg(x,y-0.061,z-0.376,[0.106,0.180,0.130])
+  let nose = egg(a-0.071,y+0.031+0.14*a,z-0.461+0.10*a,[0.121,0.093,0.134])
+  let nostril = egg(a-0.106,y+0.043-0.24*(a-0.106),z-0.574,[0.051,0.037,0.073])
+  let snout = ssub(smin(bridge,nose,0.035),nostril,0.012)
+  let muzzle = egg(a-0.096,y+0.177+0.15*a,z-0.356+0.30*a,[0.205,0.133,0.164])
+  let upper = smin(smin(mask,muzzle,0.043),snout,0.036)
+  # Hinge behind the cheek. The chin recedes and drops as one mandibular mass.
+  let hinge = pitch([x,y+0.073,z-0.015],0.42*mouth_open)
+  let j = hinge.y-0.073
+  let k = hinge.z+0.015
+  let jaw = round_box(v3(x,j+0.335,k-0.162)@World,[0.375,0.204,0.275],0.150)
+  let lip = egg(x,j+0.292-0.15*a*a,k-0.362+0.32*a*a,[0.302,0.085,0.140])
+  let mandible = smin(jaw,lip,0.048)
+  let chip = 0.62*x-0.62*j+0.48*k-0.593
+  let chipped = smax(mandible,chip,0.009)
+  let mass = smin(upper,chipped,0.032)
+  let gap = 0.021+0.072*mouth_open
+  let mouth = egg(x,y+0.264+0.079*mouth_open+0.22*x*x,z-0.424,[0.291,gap,0.144+0.076*mouth_open])
+  ssub(mass,mouth,0.011)
+}
+fn carved() -> f = 9
+build { assemble_monolith() }
+schedule Main {
+  bake_continuum_obsidian()
+  render_monolith("../../stdlib/materials/continuum_obsidian.wgsl","titan_part.wgsl","","","",
+    obsidian_controls,carved,head_shape: skull,eye_shape: eye,eye_center: socket,signals: signals,eyes_src: "titan_eyes.wgsl")
+  # The same orbit targets the snout or the complete weight-bearing figure.
+  orbit(at: [-0.06,2.10-0.75*full_figure,0.83-0.73*full_figure]@World,
+        radius: 3.65m+5.1m*full_figure,height: 0.24m+0.92m*full_figure,period: 8s,fov: 27deg)
+}

@@ -4,6 +4,7 @@
 {{CUT}}
 {{MATERIAL}}
 {{MOLTEN}}
+{{EYES_SRC}}
 {{SOCKET_CUT}}
 {{PART}}
 {{BSDF}}
@@ -304,17 +305,7 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
   let footprint = continuum_fp_from_cone(cone_w,n,view);
   let fp = sqrt(footprint.width_m*footprint.min_axis_m);
   if hit.id == LEFT_EYE || hit.id == RIGHT_EYE {
-    let side = hit.id-LEFT_EYE;
-    let q = p-{{EMBER_CENTER}}(side);
-    var emit = 1.9*{{EYE_EMISSION}}(q);
-    if round({{PRESET}}())==6. && !carving() { emit = molten_eye(q,fp,{{LAVA_FILL}}(),side); }
-    if round({{PRESET}}())==9. {
-      let signal = {{SIGNALS}}();
-      let pitch = signal.z;
-      let rest = vec3f(q.x,cos(pitch)*q.y-sin(pitch)*q.z,sin(pitch)*q.y+cos(pitch)*q.z);
-      emit = socket_ember(rest,fp,side,signal.xy);
-    }
-    return StoneSurface(vec3f(0),n,1.,0.,0.,0.,0.,emit,1.,vec3f(0));
+    return ray_eye_surface(p,n,fp,hit.id-LEFT_EYE);
   }
   if hit.id == FLOOR || hit.id == DAIS {
     var cuts = 1.;
