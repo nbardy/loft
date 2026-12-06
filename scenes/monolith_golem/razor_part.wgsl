@@ -44,9 +44,9 @@ fn part_surface(p:vec3f,n:vec3f,gravity:vec3f,fp:MaterialFootprint,
   let tilt = .12*(phase-.5)+.07*sin(floor(station)*3.2+6.3*offset);
   let slope = tangent*ripple+axis*tilt;
   let normal = normalize(n+slope-n*dot(n,slope));
-  let macro = ContinuumMacroState(d,tangent,u32(i32(floor(station))+128),axis,.02,
+  let history = ContinuumMacroState(d,tangent,u32(i32(floor(station))+128),axis,.02,
              vec3f(.003,.0036,.0046),.072+.024*cos(front),0.,normal,0.);
-  let glass = continuum_obsidian_from_macro(p,n,fp,ctl,seed,macro);
+  let glass = continuum_obsidian_from_macro(p,n,fp,ctl,seed,history);
   let color = mix(clamp(glass.albedo,vec3f(.002),vec3f(.010)),vec3f(.0078,.0074,.0071),rind);
   let rough = mix(clamp(glass.roughness,.048,.155),.68,rind);
   return StoneSurface(color,normalize(mix(glass.normal,n,rind)),rough,0.,.50,0.,0.,orbital+maw,1.,vec3f(0));
