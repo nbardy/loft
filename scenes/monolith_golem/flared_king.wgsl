@@ -1,8 +1,8 @@
 // Drive the actual pool from the same valve as the socket recess, including secondary rays.
-fn king_eye(p: vec3f,width: f32,side: u32,signal: vec2f) -> vec3f {
-  if {{SIGNALS}}().w>.5 { return vec3f(.040); }
+fn king_eye(n: vec3f,p: vec3f,width: f32,side: u32,signal: vec4f) -> StoneSurface {
   let valve = max(.29*signal.x,signal.y);
-  return valve*roar_radiance(molten_eye(p,width,valve,side),.74*signal.y);
+  let heat = select(valve*roar_radiance(molten_eye(p,width,valve,side),.74*signal.y),vec3f(0),signal.w>.5);
+  return StoneSurface(vec3f(.003),n,.11,0.,.50,0.,0.,heat,1.,vec3f(0));
 }
 
 fn part_surface(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,

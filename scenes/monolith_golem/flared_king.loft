@@ -40,17 +40,21 @@ fn skull(p: p3@World) -> f {
   let nare = egg(a-0.152-flare-0.16*(z-0.56),y+0.012-0.28*(a-0.15)+0.27*(z-0.57),z-0.584,
                  [0.081,0.052,0.109])
   let muzzle = egg(x,y+0.150,z-0.397,[0.333,0.136,0.178])
-  let upper = ssub(smin(smin(brow,muzzle,0.044),smin(ala,pad,0.032),0.026),nare,0.010)
+  let jowl = egg(a-0.208,y+0.121+0.22*(a-0.20),z-0.384+0.17*(a-0.20),[0.154,0.151,0.158])
+  let upper = ssub(smin(smin(brow,smin(muzzle,jowl,0.034),0.044),smin(ala,pad,0.032),0.026),nare,0.010)
 
   # The condyle stays behind the tooth row as the mandible swings down.
   let j = pitch(q-[0,-0.151,0.025],0.49*mouth_open)
-  let mandible = box(j.x,j.y+0.145,j.z-0.183,[0.403,0.172,0.285],0.125)
-  let lip = egg(j.x,j.y+0.104,j.z-0.374,[0.313,0.064,0.122])
+  let mandible = box(j.x,j.y+0.145+0.06*a,j.z-0.183+0.15*a,[0.403,0.172,0.285],0.125)
+  let lip = egg(j.x,j.y+0.104+0.24*a,j.z-0.374+0.14*a,[0.313,0.064,0.122])
   let jaw = smin(mandible,lip,0.030)
   let throat = egg(x,y+0.216,z-0.03,[0.265,0.242,0.157])
-  let mouth = egg(x,y+0.249+0.080*mouth_open,z-0.458,
+  let mouth = egg(x,y+0.243+0.19*a+0.080*mouth_open,z-0.458,
                   [0.295,0.018+0.078*mouth_open,0.202])
-  ssub(smin(smin(upper,throat,0.050),jaw,0.056),mouth,0.012)
+  let oral = ssub(smin(smin(upper,throat,0.050),jaw,0.056),mouth,0.012)
+  # A tipped tooth anchors each mouth corner as the lower arcade clears it.
+  let fang = egg(a-0.215-0.09*(y+0.25),y+0.245,z-0.425-0.14*(y+0.25),[0.040,0.090,0.045])
+  smin(oral,fang,0.015)
 }
 fn socket(side: u) -> rgb {
   let x = if side == 0u { -0.236 } else { 0.236 }
@@ -69,5 +73,5 @@ schedule Main {
   bake_continuum_obsidian()
   render_monolith("../../stdlib/materials/continuum_obsidian.wgsl","flared_king.wgsl","","","",
     obsidian_controls,composite_preset,head_shape: skull,eye_shape: eye,eye_center: socket,signals: signals,
-    camera: portrait_camera,eye_source: "king_eye")
+    camera: portrait_camera,eye_finish: "king_eye")
 }

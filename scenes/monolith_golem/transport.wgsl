@@ -298,6 +298,10 @@ fn rock_cut(p: vec3f,id: u32) -> FractureCut {
   return fracture_cut(local,cut_scale(rock.radius),seed);
 }
 
+fn composite_eye(n: vec3f,p: vec3f,width: f32,side: u32,signal: vec4f) -> StoneSurface {
+  return StoneSurface(vec3f(0),n,1.,0.,0.,0.,0.,socket_ember(p,width,side,signal.xy),1.,vec3f(0));
+}
+
 fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bool) -> StoneSurface {
   let p = hit.p;
   let n = hit.n;
@@ -312,7 +316,7 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
       let signal = {{SIGNALS}}();
       let pitch = signal.z;
       let rest = vec3f(q.x,cos(pitch)*q.y-sin(pitch)*q.z,sin(pitch)*q.y+cos(pitch)*q.z);
-      emit = {{EYE_SOURCE}}(rest,fp,side,signal.xy);
+      return {{EYE_FINISH}}(n,rest,fp,side,signal);
     }
     return StoneSurface(vec3f(0),n,1.,0.,0.,0.,0.,emit,1.,vec3f(0));
   }
@@ -448,7 +452,8 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
         lava.b += contribution;
       }
     }
-    if vertex+1u == PATH_VERTICES || hit.id == LEFT_EYE || hit.id == RIGHT_EYE { break; }
+    // A cold dielectric socket can still reflect the studio. Pure emitters terminate here.
+    if vertex+1u == PATH_VERTICES || ((hit.id == LEFT_EYE || hit.id == RIGHT_EYE) && stone.specular==0.) { break; }
     let rough_host = round({{PRESET}}())==6. && {{CONTROLS}}().y==2. &&
                      (hit.id<LEFT_EYE || hit.id==HEAD) && stone.roughness>=.49;
     if rough_host || op_luma(energy*stone.albedo) > .00018 {

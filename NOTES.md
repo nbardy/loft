@@ -25,3 +25,9 @@ Three value groups carry the portrait: a nearly black face and shoulders, a quie
 Start with front, oblique and profile clay at rest plus an oblique open-jaw check. Two nostril openings should remain separated by at least four 11 mm volume cells. The crest and open chin must stay inside the original head volume. Painted nostril dots could survive a front view but provide no underside or profile. Inflating the inherited nasal bridge would keep the existing narrow muzzle. Test the neutral sculpt first.
 
 Then use the existing three-vertex HDR transport with a study-specific glass surface. Compare linear material weights from four primary taps at the rest portrait camera. Target 92% glass within one percentage point, with the rest chipped charcoal basalt. Predicted source counts are exactly zero at both cold endpoints, positive in the two sockets and orbital grooves at peak, and zero on body slabs throughout. Preserve the existing composite as a separate callable scene.
+
+## 2026-12-06 16:27 UTC · Resolve muzzle and mouth corners
+
+The four analytic clay views expose the paired nostrils and the swing of the lower jaw. The profile has good nasal projection. Frontally the uniform upper lip forms a horizontal slab, the mouth opening runs almost ruler-straight, and the two alae look too detached at their lateral corners. This check raymarched the authored skull expressions on CPU while Metal was waiting for normal memory pressure. It excludes the body, eyes and secondary orbital cuts.
+
+Bring the sides of the upper muzzle forward into two cheek pads, bow the oral commissure around the dental arch and leave two modest upper canines visible in the open mouth. Keep those teeth in the same dark glass. The alternative of adding pale fangs would compete with the nose at rest. The eye pool should still reflect a distant light when completely cold, which requires a reflective dielectric at the socket hit.
