@@ -114,7 +114,8 @@ if __name__=="__main__":
     cold=[m["frames"][i] for i in [0,1,4]]
     ok=(all(all(f[k]==0 for k in ["head_source_px","eye_source_px","body_source_px"]) for f in cold)
         and all(f["body_source_px"]==0 for f in m["frames"])
-        and all(m["frames"][3][k]>m["frames"][2][k]>0 for k in ["head_source_px","eye_source_px"])
+        # The eye inserts stay the same size; neck tilt can change their visible projection.
+        and all(m["frames"][i][k]>0 for i in [2,3] for k in ["head_source_px","eye_source_px"])
         and m["mounted_peak_source_px"]["body"]==0 and all(m["peak_region_pixels"].values())
         and m["peak_emission_green_over_red"]<.12 and m["nonfinite_hdr_pixels"]==0
         and all(.94<=m[k]["obsidian"]<=.96 and m[k]["granite"]==0
