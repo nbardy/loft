@@ -48,7 +48,9 @@ def capture(folder, group, size, spp):
     common = dict(seed=1, variant=2, carve_volume=1, volume_channel=0, audit_hdr=0)
     shots = []
     if studio:
-        shots = [("specimens", {}), ("specimens_hdr", dict(audit_hdr=1))]
+        shots = [("specimens", {}), ("specimens_hdr", dict(audit_hdr=1)),
+                 ("specimen_mask", dict(volume_channel=5)), ("specimen_albedo", dict(volume_channel=6)),
+                 ("specimen_roughness", dict(volume_channel=7))]
         dims = "960x600"
     else:
         preview = group == "preview"
@@ -103,7 +105,15 @@ def compose(e, dest):
     validations.append(np.asarray(load(e/"specimens_hdr.png")))
     if any(~((v==0).all(2)|(v==[255,0,255]).all(2)).all() for v in validations):
         raise ValueError("Unexpected HDR audit encoding")
-    results = dict(engine="multi_bounce_hdr", adapter="Apple Metal", capture=records,
+    # Restrict optical extrema to fully covered pixels so AA does not mix in the background.
+    specimen = np.asarray(load(e/"specimen_mask.png"))[:,:,0]==255
+    pigment = lin(e/"specimen_albedo.png")[specimen]
+    rough = lin(e/"specimen_roughness.png")[:,:,0][specimen]
+    results = dict(specimen_full_coverage_pixels=int(specimen.sum()),
+                   specimen_linear_albedo_min_rgb=pigment.min(axis=0).tolist(),
+                   specimen_linear_albedo_max_rgb=pigment.max(axis=0).tolist(),
+                   specimen_roughness_range=[float(rough.min()),float(rough.max())],
+                   engine="multi_bounce_hdr", adapter="Apple Metal", capture=records,
                    allocation_class="shared GPU burst", time_s=7.31, max_path_vertices=3,
                    crop_uv=[.292,.176,.692,.576], rock_count=66, frames=frames,
                    material_measurement="Projected primary tap area, 65 body blocks plus skull, seed 1, inverse-sRGB RGB weights",
@@ -121,6 +131,7 @@ def compose(e, dest):
                    hdr_pixels_audited=sum(int(v.shape[0]*v.shape[1]) for v in validations))
     (dest/"metrics.json").write_text(json.dumps(results,indent=2)+"\n")
     if not (phases[1]>=.98 and 0<phases[2]<.02 and phases[0]==0 and not mismatch.any()
+            and .002<=pigment.min() and pigment.max()<=.0081 and .05<=rough.min() and rough.max()<=.16
             and not depths[:,:,2].any() and not results["rest_nonzero_source_rgb_pixels"]
             and not results["nonfinite_hdr_pixels"] and all(f["body_source_px"]==0 for f in frames)
             and all((f["eye_source_px"]>0)==(0<i<4) for i,f in enumerate(frames))
