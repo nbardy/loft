@@ -5,6 +5,7 @@
 """Capture the titan with a warm server inside one cooperative GPU batch."""
 import argparse
 import json
+import subprocess
 from pathlib import Path
 
 from capture_composite import HERE, server
@@ -15,6 +16,7 @@ KEYS = ("rumble_signal","roar_peak_signal","look_up","mouth_open")
 
 def capture(folder, group):
     folder.mkdir(exist_ok=True, parents=True)
+    revision = subprocess.check_output(["git","rev-parse","HEAD"],cwd=HERE,text=True).strip()
     with server(HERE/"titan.loft", folder) as post:
         def shot(name, idx=0, t=7.66, size=480, full=0, **overrides):
             live = dict(zip(KEYS,POSES[idx],strict=True)) | dict(carve_volume=1, variant=2,
@@ -35,7 +37,7 @@ def capture(folder, group):
             m=reply["metrics"]
             if any("live param" in str(w) for w in m.get("warnings",[])):
                 raise ValueError(m["warnings"])
-            (folder/(name+".json")).write_text(json.dumps(dict(request=payload,gpu_ms=m["gpu_ms"]),indent=2)+"\n")
+            (folder/(name+".json")).write_text(json.dumps(dict(request=payload,revision=revision,gpu_ms=m["gpu_ms"]),indent=2)+"\n")
         if group == "clay":
             for name,t,idx in [("front",0,0),("oblique",7.28,0),("profile",2,0),("open",7.66,3)]:
                 shot("clay_"+name,idx,t,size=288,samples_per_pixel=4)
@@ -44,16 +46,19 @@ def capture(folder, group):
             shot("rest",size=208,samples_per_pixel=8)
             shot("peak",3,size=208,samples_per_pixel=8)
         elif group=="hero":
-            shot("full",full=1,t=7.48,size=640,samples_per_pixel=16)
-            shot("hero",t=7.54,size=720,samples_per_pixel=16)
+            shot("full",full=1,t=7.48,size=448,samples_per_pixel=20)
+            shot("full_hdr",full=1,t=7.48,size=448,samples_per_pixel=20,audit_hdr=1)
+            shot("full_peak_source",3,full=1,t=7.48,size=448,samples_per_pixel=4,audit_lava=4)
+            shot("hero",t=7.54,size=560,samples_per_pixel=24)
+            shot("hero_hdr",t=7.54,size=560,samples_per_pixel=24,audit_hdr=1)
             shot("phase",t=7.54,size=400,volume_channel=6,samples_per_pixel=4)
         else:
             idx=int(group)
-            shot(f"pose_{idx}",idx,size=480,samples_per_pixel=16)
-            shot(f"hdr_{idx}",idx,size=480,samples_per_pixel=16,audit_hdr=1)
-            shot(f"source_{idx}",idx,size=480,samples_per_pixel=4,audit_lava=4)
+            shot(f"pose_{idx}",idx,size=384,samples_per_pixel=20)
+            shot(f"hdr_{idx}",idx,size=384,samples_per_pixel=20,audit_hdr=1)
+            shot(f"source_{idx}",idx,size=384,samples_per_pixel=4,audit_lava=4)
             if idx==3:
-                shot("depth",idx,size=480,samples_per_pixel=4,volume_channel=7)
+                shot("depth",idx,size=384,samples_per_pixel=4,volume_channel=7)
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
