@@ -42,7 +42,7 @@ fn part_surface(p: vec3f,n: vec3f,gravity: vec3f,fp: MaterialFootprint,
     pigment *= .19;
     rough = mix(rough,.54,bed);
     let hot = molten_radiance(1475.+176.*bed+24.*cos(27.*travel));
-    emission = drive*fill*hot*mix(vec3f(.95,1.12,.91),vec3f(1.9,.25,.24),signal.y);
+    emission = drive*fill*hot*mix(vec3f(.95,1.12,.91),vec3f(1.9,.036,.24),signal.y);
   }
   return StoneSurface(pigment,glass.normal,rough,0.,.50,0.,0.,emission,1.,vec3f(0));
 }

@@ -47,3 +47,5 @@ The revised front and three-quarter views show the nose bracketed by broad cheek
 ## 2026-12-06 18:19 UTC · First material review and portrait light
 
 The 196 px Rest and Peak previews put genuine window reflections across the forehead, with pitch-black orbital beds at Rest and a legible fork at Peak. Rest projected 90.673% glass, 9.327% basalt and 0% granite. The withers rise directly behind the horns; their bright reflections flatten the crown into the shoulders. The large bright planar card across the forehead also overpowers the muzzle. Preserve these PNGs. Stage an isolated head turntable under a broader, graduated sky fill, with smaller, softer window peaks and real reflected catchlights on the glass eyes. Retain an assembled full figure at peak and its source audit to document the mounted character. Increasing diffuse pigment or painting an outline would compromise the material.
+
+The first peak preview still reads orange at the hottest brows. Keep the warm opening, but narrow the green transmission at maximum vocal drive so the peak is visibly redder than the summon. The reduction acts on radiance inside the carved bed and on the molten eye only.

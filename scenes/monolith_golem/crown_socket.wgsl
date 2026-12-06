@@ -20,7 +20,7 @@ fn socket_cut(p: vec3f,socket: vec3f) -> FractureCut {
 }
 fn socket_ember(p: vec3f,width: f32,side: u32,signals: vec2f) -> vec3f {
   let drive = max(signals.x,signals.y);
-  return drive*molten_eye(p,width,drive,side)*mix(vec3f(.87,.95,.8),vec3f(1.38,.26,.12),signals.y);
+  return drive*molten_eye(p,width,drive,side)*mix(vec3f(.87,.95,.8),vec3f(1.38,.036,.12),signals.y);
 }
 
 // Roughness and specular response of the closed orbital insert.
