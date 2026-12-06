@@ -668,6 +668,7 @@ version = "0.10.0"
 dependencies = [
  "blake3",
  "loft-abi",
+ "loft-audio",
  "loft-check",
  "loft-cli",
  "loft-eval",
