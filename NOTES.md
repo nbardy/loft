@@ -13,3 +13,15 @@ Wave 2 was scored 3.5/10. Its feedback identifies a pale mineral host, lit body 
 ## 2026-12-05 07:43 UTC · Apply the same contract to the rejected movie path
 
 Inspecting the rejected revision 8b0075d1 located the exact orange body flash: epic_transport adds impact shock times incision coverage on every stone. It also adds a minimum 0.16 orbital fill and an independent throat emitter. Those movie sources are absent in the study base. Bring forward the existing movie scene and its original reusable pose schedule so the fix reaches that consumer. Extract the socket cut and source evaluation into one shader include shared by the canonical composite and movie. Preserve the public material evaluator signature so other consumers keep working. A downstream-only patch would leave the failure executable when the original movie scene is used. The movie smoke check will exercise fixed-time rest, walking impact, roar and challenge inputs. Its body source should be zero even during a forced full-strength impact.
+
+# Face 02 · Flared-nostril silverback king
+
+## 2026-12-06 16:24 UTC · Sculpt and cold-source hypothesis
+
+The focal point is the saddle of glass between two deep, outward-swept nares. A high sagittal crest, forward muzzle and square mandible should identify a mature silverback in profile. In front view the brow descends toward the bridge and shelters small eyes. The nasal wings lift slightly on the intake. The jaw opens from the back on the roar.
+
+Three value groups carry the portrait: a nearly black face and shoulders, a quiet middle-value stage and grazing window reflections. About half the portrait should read in broad uninterrupted planes. Only the orbital recesses and eye pools acquire warm color. The roar strip keeps lens and angle fixed.
+
+Start with front, oblique and profile clay at rest plus an oblique open-jaw check. Two nostril openings should remain separated by at least four 11 mm volume cells. The crest and open chin must stay inside the original head volume. Painted nostril dots could survive a front view but provide no underside or profile. Inflating the inherited nasal bridge would keep the existing narrow muzzle. Test the neutral sculpt first.
+
+Then use the existing three-vertex HDR transport with a study-specific glass surface. Compare linear material weights from four primary taps at the rest portrait camera. Target 92% glass within one percentage point, with the rest chipped charcoal basalt. Predicted source counts are exactly zero at both cold endpoints, positive in the two sockets and orbital grooves at peak, and zero on body slabs throughout. Preserve the existing composite as a separate callable scene.
