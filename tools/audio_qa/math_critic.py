@@ -516,17 +516,21 @@ def evaluate_math_signals(path, domain="gorilla_roar", ref_path=None, ref_span=N
              "no persistent periodic ripple >= 4.5 dB with four deep dips", "VOCAL_COMB_FILTER", 25)
         gate("singing_periodicity", voiced > 0 and hnr >= 7, acoustics["hnr_db"], ">= 7 dB HNR", "RASPY_PRESSED_SINGING", 20)
     elif domain == "opera_aria":
-        # Per-phoneme mathematical verification for "O so-le mi-o!" (6.6 s):
-        # /o/ ("O", "so-") vs /e/ ("-le") vs /m/ (closed-lip 3D nostril hum) vs /i/ ("mi-"), plus [s] & hall tail!
+        # Per-phoneme mathematical verification for "Stay... by... me... to-night!" (6.0 s):
+        # /s/ + [t] stop + /e->i/ ("Stay"), [b] + /a->e->i/ ("by"), 3D nostril /m/ + /i/ ("me"),
+        # [t] + /u/ ("to-"), 3D nostril /n/ + /a->e->i/ + final [t] ("night!").
         opera_spans = {
-            "o_open": (0.35, 0.85),
-            "s_fric": (0.97, 1.09),
-            "so_o": (1.25, 1.85),
-            "le_e": (2.25, 2.75),
-            "m_nasal": (2.90, 3.07),
-            "mi_i": (3.35, 4.15),
-            "o_cadence": (4.60, 5.25),
-            "hall_tail": (5.65, 6.45),
+            "s_fric": (0.16, 0.27),
+            "stay_e": (0.44, 0.74),
+            "by_a": (1.26, 1.56),
+            "m_nasal": (2.08, 2.19),
+            "me_i": (2.30, 2.86),
+            "to_u": (3.13, 3.32),
+            "n_nasal": (3.37, 3.46),
+            "night_a": (3.58, 4.24),
+            "night_i": (4.62, 4.82),
+            "final_t": (4.935, 4.985),
+            "hall_tail": (5.20, 5.90),
         }
         div = gcd(10000, sr)
         x10 = sig.resample_poly(mono, 10000 // div, sr // div)
@@ -543,10 +547,10 @@ def evaluate_math_signals(path, domain="gorilla_roar", ref_path=None, ref_span=N
                 "ring_2k4_3k4_pct": round(power_share(fh, ph, 2400, 3400), 2),
                 "low_600_pct": round(power_share(fh, ph, 20, 600), 2),
             }
-            if name in ("o_open", "so_o", "le_e", "mi_i", "o_cadence"):
+            if name in ("stay_e", "by_a", "me_i", "to_u", "night_a", "night_i"):
                 sec10 = slice_time(pre10, 10000, span)
                 ests = []
-                for start in range(0, len(sec10) - 500 + 1, 200):
+                for start in range(0, len(sec10) - 500 + 1, 150):
                     fr = sec10[start:start + 500] * np.hamming(500)
                     ac = sig.correlate(fr, fr, mode="full")[499:512]
                     if ac[0] < 1e-12:
@@ -567,20 +571,22 @@ def evaluate_math_signals(path, domain="gorilla_roar", ref_path=None, ref_span=N
                 seg_info["hnr_db"] = round(seg_hnr, 2)
             seg_metrics[name] = seg_info
         acoustics["opera_phonemes"] = seg_metrics
-        i_f2 = seg_metrics.get("mi_i", {}).get("formants", {}).get("F2")
-        o_f2 = seg_metrics.get("so_o", {}).get("formants", {}).get("F2")
-        e_f2 = seg_metrics.get("le_e", {}).get("formants", {}).get("F2")
+        a_f1 = seg_metrics.get("night_a", {}).get("formants", {}).get("F1")
+        a_f2 = seg_metrics.get("night_a", {}).get("formants", {}).get("F2")
+        i_f2 = seg_metrics.get("me_i", {}).get("formants", {}).get("F2")
+        u_f2 = seg_metrics.get("to_u", {}).get("formants", {}).get("F2")
+        e_f2 = seg_metrics.get("stay_e", {}).get("formants", {}).get("F2")
         s_hi = seg_metrics.get("s_fric", {}).get("high_4k_pct", 0.0)
         m_low = seg_metrics.get("m_nasal", {}).get("low_600_pct", 0.0)
-        vowels_ok = (i_f2 is not None and o_f2 is not None and e_f2 is not None
-                     and i_f2 >= 1650 and i_f2 - o_f2 >= 500 and e_f2 - o_f2 >= 250)
+        vowels_ok = (a_f1 is not None and i_f2 is not None and u_f2 is not None and e_f2 is not None
+                     and a_f1 >= 520 and i_f2 >= 1700 and i_f2 - u_f2 >= 700 and e_f2 - u_f2 >= 500)
         gate("opera_vowel_contrast", vowels_ok,
-             {"F2_o": o_f2, "F2_e": e_f2, "F2_i": i_f2},
-             "F2(/i/) >= 1650 Hz, F2(/i/)-F2(/o/) >= 500 Hz, F2(/e/)-F2(/o/) >= 250 Hz",
+             {"F1_a": a_f1, "F2_a": a_f2, "F2_u": u_f2, "F2_e": e_f2, "F2_i": i_f2},
+             "F1(/a/) >= 520 Hz, F2(/i/) >= 1700 Hz, F2(/i/)-F2(/u/) >= 700 Hz, F2(/e/)-F2(/u/) >= 500 Hz",
              "WEAK_OPERA_VOWEL_CONTRAST", 25)
-        gate("opera_sibilant_s", s_hi >= 35.0, s_hi, ">= 35% >4 kHz during [s] (0.97–1.09 s)",
+        gate("opera_sibilant_s", s_hi >= 45.0, s_hi, ">= 45% >4 kHz during [s] (0.16–0.27 s)",
              "MISSING_SIBILANT_S", 15)
-        gate("opera_nasal_m", m_low >= 55.0, m_low, ">= 55% <=600 Hz during 3D nostril [m] (2.90–3.07 s)",
+        gate("opera_nasal_m", m_low >= 55.0, m_low, ">= 55% <=600 Hz during 3D nostril [m]",
              "NON_NASAL_M_HUM", 15)
         gate("singing_periodicity", voiced > 0 and hnr >= 7, acoustics["hnr_db"], ">= 7 dB HNR",
              "RASPY_PRESSED_SINGING", 20)

@@ -1,16 +1,17 @@
 // Metres, x lateral, y superior, +z anterior. Keep the sampled lumen
 // sections in sync with audio_loft_3d.rs.
-// Poses 0..5: 0=/a/, 1=/i/, 2=/o/, 3=/e/, 4=/l/, 5=/m/ (lips sealed, velum open).
-const HUMAN_RADII = array<array<f32, 9>, 6>(
+// Poses 0..6: 0=/a/, 1=/i/, 2=/o/, 3=/e/, 4=/u/, 5=/m/ (lips sealed), 6=/n/ (alveolar seal).
+const HUMAN_RADII = array<array<f32, 9>, 7>(
     array(0.0065, 0.0075, 0.009, 0.008, 0.010, 0.018, 0.024, 0.024, 0.024),
     array(0.0065, 0.0110, 0.019, 0.020, 0.017, 0.011, 0.0065, 0.007, 0.012),
     array(0.0065, 0.0100, 0.014, 0.012, 0.009, 0.013, 0.019, 0.015, 0.010),
-    array(0.0065, 0.0105, 0.017, 0.018, 0.015, 0.010, 0.0090, 0.012, 0.016),
-    array(0.0065, 0.0110, 0.016, 0.014, 0.011, 0.013, 0.0110, 0.0062, 0.012),
-    array(0.0065, 0.0120, 0.017, 0.018, 0.017, 0.016, 0.0150, 0.0090, 0.000),
+    array(0.0065, 0.0105, 0.017, 0.018, 0.015, 0.010, 0.0085, 0.011, 0.016),
+    array(0.0065, 0.0110, 0.016, 0.012, 0.009, 0.012, 0.0185, 0.014, 0.0090),
+    array(0.0065, 0.0120, 0.017, 0.018, 0.017, 0.016, 0.0150, 0.009, 0.000),
+    array(0.0065, 0.0120, 0.017, 0.018, 0.016, 0.014, 0.0000, 0.010, 0.014),
 );
-const HUMAN_LIPS_Z = array<f32, 6>(0.078, 0.067, 0.096, 0.072, 0.076, 0.092);
-const HUMAN_TONGUE = array<f32, 6>(-0.008, 0.008, -0.002, 0.005, 0.004, 0.000);
+const HUMAN_LIPS_Z = array<f32, 7>(0.078, 0.067, 0.096, 0.071, 0.104, 0.092, 0.076);
+const HUMAN_TONGUE = array<f32, 7>(-0.008, 0.008, -0.002, 0.006, -0.004, 0.000, 0.006);
 
 fn duct(p: vec3f, a: vec3f, b: vec3f, r0: f32, r1: f32) -> f32 {
     let ab = b - a;
@@ -27,8 +28,8 @@ fn scene_air(p: vec3f, vowel_pose: f32, nasal_open: f32) -> vec2f {
     let neck = ellipsoid(p, vec3f(0, -0.075, -0.080), vec3f(0.062, 0.072, 0.064));
     let trachea = max(duct(p, vec3f(0, -0.115, -0.095), vec3f(0, -0.055, -0.085), 0.012, 0.013), p.y + 0.055);
     let tracheal_shell = max(duct(p, vec3f(0, -0.115, -0.095), vec3f(0, -0.055, -0.085), 0.026, 0.027), p.y + 0.044);
-    let vowel = clamp(vowel_pose, 0.0, 5.0);
-    let low = min(u32(vowel), 4u);
+    let vowel = clamp(vowel_pose, 0.0, 6.0);
+    let low = min(u32(vowel), 5u);
     let w = vowel - f32(low);
     let lip_z = mix(HUMAN_LIPS_Z[low], HUMAN_LIPS_Z[low + 1u], w);
     let glottis_z = -0.090;
