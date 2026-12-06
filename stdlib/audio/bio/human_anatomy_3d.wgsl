@@ -1,12 +1,16 @@
 // Metres, x lateral, y superior, +z anterior. Keep the sampled lumen
-// sections in sync with audio_loft_3d.rs. Vowels 0/1/2 are /a/, /i/, /o/.
-const HUMAN_RADII = array<array<f32, 9>, 3>(
+// sections in sync with audio_loft_3d.rs.
+// Poses 0..5: 0=/a/, 1=/i/, 2=/o/, 3=/e/, 4=/l/, 5=/m/ (lips sealed, velum open).
+const HUMAN_RADII = array<array<f32, 9>, 6>(
     array(0.0065, 0.0075, 0.009, 0.008, 0.010, 0.018, 0.024, 0.024, 0.024),
     array(0.0065, 0.0110, 0.019, 0.020, 0.017, 0.011, 0.0065, 0.007, 0.012),
     array(0.0065, 0.0100, 0.014, 0.012, 0.009, 0.013, 0.019, 0.015, 0.010),
+    array(0.0065, 0.0105, 0.017, 0.018, 0.015, 0.010, 0.0090, 0.012, 0.016),
+    array(0.0065, 0.0110, 0.016, 0.014, 0.011, 0.013, 0.0110, 0.0062, 0.012),
+    array(0.0065, 0.0120, 0.017, 0.018, 0.017, 0.016, 0.0150, 0.0090, 0.000),
 );
-const HUMAN_LIPS_Z = vec3f(0.078, 0.067, 0.096);
-const HUMAN_TONGUE = vec3f(-0.008, 0.008, -0.002);
+const HUMAN_LIPS_Z = array<f32, 6>(0.078, 0.067, 0.096, 0.072, 0.076, 0.092);
+const HUMAN_TONGUE = array<f32, 6>(-0.008, 0.008, -0.002, 0.005, 0.004, 0.000);
 
 fn duct(p: vec3f, a: vec3f, b: vec3f, r0: f32, r1: f32) -> f32 {
     let ab = b - a;
@@ -23,8 +27,8 @@ fn scene_air(p: vec3f, vowel_pose: f32, nasal_open: f32) -> vec2f {
     let neck = ellipsoid(p, vec3f(0, -0.075, -0.080), vec3f(0.062, 0.072, 0.064));
     let trachea = max(duct(p, vec3f(0, -0.115, -0.095), vec3f(0, -0.055, -0.085), 0.012, 0.013), p.y + 0.055);
     let tracheal_shell = max(duct(p, vec3f(0, -0.115, -0.095), vec3f(0, -0.055, -0.085), 0.026, 0.027), p.y + 0.044);
-    let vowel = clamp(vowel_pose, 0.0, 2.0);
-    let low = min(u32(vowel), 1u);
+    let vowel = clamp(vowel_pose, 0.0, 5.0);
+    let low = min(u32(vowel), 4u);
     let w = vowel - f32(low);
     let lip_z = mix(HUMAN_LIPS_Z[low], HUMAN_LIPS_Z[low + 1u], w);
     let glottis_z = -0.090;
@@ -45,9 +49,9 @@ fn scene_air(p: vec3f, vowel_pose: f32, nasal_open: f32) -> vec2f {
     let tract = max(lumen, max(glottis_z - p.z, p.z - lip_z));
 
     let side = vec3f(abs(p.x), p.yz);
-    let nr = mix(0.002, 0.009, clamp(nasal_open, 0.0, 1.0));
+    let nr = mix(0.002, 0.010, clamp(nasal_open, 0.0, 1.0));
     let nasal = duct(side, vec3f(0.008, 0.013, -0.028), vec3f(0.012, 0.051, 0.049), nr, nr * 1.1);
-    let nostril = duct(side, vec3f(0.012, 0.051, 0.049), vec3f(0.013, 0.036, 0.101), nr, 0.006);
+    let nostril = duct(side, vec3f(0.012, 0.051, 0.049), vec3f(0.013, 0.036, 0.104), nr, 0.007);
     let nasal_air = max(min(nasal, nostril), (0.05 - nasal_open) * 0.08);
     let lip_r = mix(HUMAN_RADII[low][8], HUMAN_RADII[low + 1u][8], w) * 1.23 + 0.010;
     let lip_shell = duct(p, vec3f(0, 0.014, 0.046), vec3f(0, 0.018, lip_z), 0.039, lip_r);

@@ -40,6 +40,7 @@ enum Scene {
     GorillaScreech,
     GorillaGrowl,
     HumanSinging,
+    OperaAria,
     VolcanoCaldera,
 }
 
@@ -51,6 +52,7 @@ impl Scene {
             "gorilla_screech" => Ok(Self::GorillaScreech),
             "gorilla_growl" => Ok(Self::GorillaGrowl),
             "human_singing" => Ok(Self::HumanSinging),
+            "opera_aria" => Ok(Self::OperaAria),
             "volcano_caldera" => Ok(Self::VolcanoCaldera),
             other => Err(format!("unknown 3D audio scene '{other}'").into()),
         }
@@ -63,6 +65,7 @@ impl Scene {
             Self::GorillaScreech => "gorilla_screech",
             Self::GorillaGrowl => "gorilla_growl",
             Self::HumanSinging => "human_singing",
+            Self::OperaAria => "opera_aria",
             Self::VolcanoCaldera => "volcano_caldera",
         }
     }
@@ -74,6 +77,7 @@ impl Scene {
             Self::GorillaScreech => 2.1,
             Self::GorillaGrowl => 2.4,
             Self::HumanSinging => 3.2,
+            Self::OperaAria => 6.6,
             Self::VolcanoCaldera => 5.0,
         }
     }
@@ -265,9 +269,9 @@ fn gorilla_air(p: [f32; 3], jaw: f32, sac_litres: f32) -> (f32, bool) {
 }
 
 // Arcwise equivalent radii in metres, reduced from Story (2008), Table I.
-// The sagittal center rises through the velum and shifts with the tongue.
-// Each elliptical lumen section includes the displacement of the tongue body.
-const HUMAN_RADII: [[f32; 9]; 3] = [
+// Poses 0..5: 0=/a/, 1=/i/, 2=/o/, 3=/e/, 4=/l/, 5=/m/ (lips sealed, velum open).
+// Keep in sync with stdlib/audio/bio/human_anatomy_3d.wgsl.
+const HUMAN_RADII: [[f32; 9]; 6] = [
     [
         0.0065, 0.0075, 0.009, 0.008, 0.010, 0.018, 0.024, 0.024, 0.024,
     ],
@@ -277,9 +281,18 @@ const HUMAN_RADII: [[f32; 9]; 3] = [
     [
         0.0065, 0.0100, 0.014, 0.012, 0.009, 0.013, 0.019, 0.015, 0.010,
     ],
+    [
+        0.0065, 0.0105, 0.017, 0.018, 0.015, 0.010, 0.0090, 0.012, 0.016,
+    ],
+    [
+        0.0065, 0.0110, 0.016, 0.014, 0.011, 0.013, 0.0110, 0.0062, 0.012,
+    ],
+    [
+        0.0065, 0.0120, 0.017, 0.018, 0.017, 0.016, 0.0150, 0.0090, 0.000,
+    ],
 ];
-const HUMAN_LIPS_Z: [f32; 3] = [0.078, 0.067, 0.096];
-const HUMAN_TONGUE: [f32; 3] = [-0.008, 0.008, -0.002];
+const HUMAN_LIPS_Z: [f32; 6] = [0.078, 0.067, 0.096, 0.072, 0.076, 0.092];
+const HUMAN_TONGUE: [f32; 6] = [-0.008, 0.008, -0.002, 0.005, 0.004, 0.000];
 
 fn human_air(p: [f32; 3], vowel: f32, nasal_open: f32) -> (f32, bool) {
     let head = ellipsoid(p, [0.0, 0.030, -0.020], [0.088, 0.112, 0.108]);
@@ -300,8 +313,8 @@ fn human_air(p: [f32; 3], vowel: f32, nasal_open: f32) -> (f32, bool) {
         0.027,
     )
     .max(p[1] + 0.044);
-    let vowel = vowel.clamp(0.0, 2.0);
-    let low = (vowel as usize).min(1);
+    let vowel = vowel.clamp(0.0, 5.0);
+    let low = (vowel as usize).min(4);
     let w = vowel - low as f32;
     let lip_z = mix(HUMAN_LIPS_Z[low], HUMAN_LIPS_Z[low + 1], w);
     let glottis_z = -0.090;
@@ -326,7 +339,7 @@ fn human_air(p: [f32; 3], vowel: f32, nasal_open: f32) -> (f32, bool) {
     let tract = lumen.max(glottis_z - p[2]).max(p[2] - lip_z);
 
     let side = [p[0].abs(), p[1], p[2]];
-    let nr = mix(0.002, 0.009, nasal_open.clamp(0.0, 1.0));
+    let nr = mix(0.002, 0.010, nasal_open.clamp(0.0, 1.0));
     let nasal = duct(
         side,
         [0.008, 0.013, -0.028],
@@ -337,9 +350,9 @@ fn human_air(p: [f32; 3], vowel: f32, nasal_open: f32) -> (f32, bool) {
     let nostril = duct(
         side,
         [0.012, 0.051, 0.049],
-        [0.013, 0.036, 0.101],
+        [0.013, 0.036, 0.104],
         nr,
-        0.006,
+        0.007,
     );
     let nasal_air = nasal.min(nostril).max((0.05 - nasal_open) * 0.08);
     let lip_shell = duct(
@@ -384,7 +397,7 @@ fn volcano_air(p: [f32; 3], vent_scale: f32, rim_height: f32) -> (f32, bool) {
 
 fn scene_sdf(scene: Scene, p: [f32; 3], jaw: f32, aux: f32) -> (f32, bool) {
     match scene {
-        Scene::HumanSinging => human_air(p, jaw, aux),
+        Scene::HumanSinging | Scene::OperaAria => human_air(p, jaw, aux),
         Scene::VolcanoCaldera => volcano_air(p, jaw, aux),
         _ => gorilla_air(p, jaw, aux),
     }
@@ -482,7 +495,7 @@ fn voxelize_scene(
 
 fn build_port_weights(scene: Scene, grid: Grid, mat: &[[f32; 4]]) -> Result<Vec<(usize, f64)>> {
     let (center, radius) = match scene {
-        Scene::HumanSinging => ([0.0_f32, -0.021, -0.0875], 0.006_f32),
+        Scene::HumanSinging | Scene::OperaAria => ([0.0_f32, -0.021, -0.0875], 0.006_f32),
         Scene::VolcanoCaldera => ([0.0_f32, 0.0, -1.68], 0.22_f32),
         _ => ([0.0_f32, -0.018, -0.142], 0.022_f32),
     };
@@ -656,7 +669,7 @@ fn solve_pose_3d_fdtd(
     let port_weights = build_port_weights(scene, grid, &mat)?;
 
     let mic_pos = match scene {
-        Scene::HumanSinging => [
+        Scene::HumanSinging | Scene::OperaAria => [
             [-0.042, 0.019, 0.159],
             [0.043, 0.019, 0.159],
             [0.0, 0.0, 0.0],
@@ -669,7 +682,10 @@ fn solve_pose_3d_fdtd(
         ],
     };
     let mic = mic_pos.map(|pos| find_air(grid, pos, &mat));
-    let has_sac = !matches!(scene, Scene::HumanSinging | Scene::VolcanoCaldera);
+    let has_sac = !matches!(
+        scene,
+        Scene::HumanSinging | Scene::OperaAria | Scene::VolcanoCaldera
+    );
     let seen = connected_air(grid, &mat, port_weights[0].0);
     if !port_weights.iter().all(|&(i, _)| seen[i])
         || !mic[..if has_sac { 3 } else { 2 }].iter().all(|&i| seen[i])
@@ -1015,7 +1031,124 @@ fn voice_frame(scene: Scene, p: f64) -> VoiceFrame {
                 saliva_mod: 0.0,
             }
         }
+        Scene::OperaAria => {
+            let cue = opera_cue(p * Scene::OperaAria.default_duration());
+            VoiceFrame {
+                jaw: cue.pose_lo as f64 + cue.blend,
+                lung: cue.lung_pa,
+                f0: cue.f0,
+                vf_engage: cue.vib_depth,
+                turb_gain: cue.breath,
+                adduct: cue.adduct,
+                saliva_mod: cue.sibilance,
+            }
+        }
         Scene::VolcanoCaldera => unreachable!("volcano uses its split eruption source"),
+    }
+}
+
+/// Italian operatic tenor cue for "O so-le mi-o!" (G major, 6.6 s).
+/// Baked 3D FDTD pose indices: 0=/o/, 1=/e/, 2=/i/, 3=/l/, 4=/m/ (lips sealed, 3D nostrils open).
+struct OperaCue {
+    pose_lo: usize,
+    pose_hi: usize,
+    blend: f64,
+    f0: f64,
+    lung_pa: f64,
+    vib_depth: f64,
+    adduct: f64,
+    sibilance: f64,
+    breath: f64,
+    ring_gain: f64,
+}
+
+fn opera_cue(t: f64) -> OperaCue {
+    // Soft theatrical breath inhale before "O..."
+    let inhale = pulse(t, 0.04, 0.13, 0.23);
+
+    // Voiced syllable envelopes with clear consonant articulation for "O | [s] | so- | [l] | -le | [m] | mi- | -o!"
+    let env_o1 = smooth01((t - 0.22) / 0.09) * smooth01((0.94 - t) / 0.045);
+    let env_s = pulse(t, 0.93, 1.03, 1.13);
+    let env_so = smooth01((t - 1.10) / 0.055) * smooth01((2.03 - t) / 0.045);
+    let env_l = smooth01((t - 1.96) / 0.035) * smooth01((2.14 - t) / 0.035);
+    let env_le = smooth01((t - 2.08) / 0.05) * smooth01((2.86 - t) / 0.045);
+    let env_m = smooth01((t - 2.81) / 0.04) * smooth01((3.12 - t) / 0.04);
+    let env_mi = smooth01((t - 3.07) / 0.065) * smooth01((4.34 - t) / 0.08);
+    let env_o2 = smooth01((t - 4.24) / 0.09) * smooth01((5.52 - t) / 0.26);
+
+    // Subglottal pressure (Pa): natural bilabial /m/ level (3D nostrils resonate strongly at E4!)
+    let lung_pa = (960.0 * env_o1
+        + 1220.0 * env_so
+        + 640.0 * env_l
+        + 1120.0 * env_le
+        + 460.0 * env_m
+        + 1520.0 * env_mi
+        + 1420.0 * env_o2 * (1.0 - 0.34 * smooth01((t - 4.85) / 0.62)))
+        .min(1620.0);
+
+    // G-major operatic tenor melody (D4=293.66, E4=329.63, F#4=369.99, G4=392.00 Hz)
+    // "O" (D4) -> "so-" (F#4) -> "-le" (E4) -> "m-" (E4) -> "mi-" (E4->G4 climax!) -> "-o!" (G4->F#4->D4)
+    let f0 = if t < 1.06 {
+        293.66 + 6.0 * smooth01((t - 0.55) / 0.35)
+    } else if t < 2.04 {
+        362.0 + 8.0 * smooth01((t - 1.11) / 0.14)
+    } else if t < 3.12 {
+        370.0 - 40.37 * smooth01((t - 2.00) / 0.18)
+    } else if t < 4.30 {
+        // Soaring tenor portamento up to heroic G4 (392.0 Hz) on "mi-"!
+        329.63 + 62.37 * smooth01((t - 3.12) / 0.28)
+    } else {
+        // Heroic resolution G4 -> F#4 -> D4
+        392.00
+            - 22.01 * smooth01((t - 4.34) / 0.18)
+            - 76.33 * smooth01((t - 4.62) / 0.32)
+    };
+
+    // Delayed operatic vibrato blooming on sustained notes ("O", "so-", "-le", climax "mi-", "-o!")
+    let vib_depth = 0.019 * smooth01((t - 0.44) / 0.22) * smooth01((0.94 - t) / 0.06)
+        + 0.024 * smooth01((t - 1.32) / 0.24) * smooth01((1.96 - t) / 0.08)
+        + 0.020 * smooth01((t - 2.30) / 0.22) * smooth01((2.82 - t) / 0.06)
+        + 0.032 * smooth01((t - 3.36) / 0.28) * smooth01((5.42 - t) / 0.18);
+
+    // Direct 3D FDTD pose routing (0=/o/, 1=/e/, 2=/i/, 3=/l/, 4=/m/) without passing through stray vowels!
+    let (pose_lo, pose_hi, blend) = if t < 1.94 {
+        (0, 0, 0.0) // "O" & "so-" -> /o/
+    } else if t < 2.07 {
+        (0, 3, smooth01((t - 1.94) / 0.13)) // /o/ -> /l/
+    } else if t < 2.21 {
+        (3, 1, smooth01((t - 2.07) / 0.14)) // /l/ -> /e/
+    } else if t < 2.80 {
+        (1, 1, 0.0) // "-le" -> /e/
+    } else if t < 2.91 {
+        (1, 4, smooth01((t - 2.80) / 0.11)) // /e/ -> /m/ (lips seal, 3D nostrils open!)
+    } else if t < 3.07 {
+        (4, 4, 0.0) // sustained closed-lip nasal /m/ hum!
+    } else if t < 3.19 {
+        (4, 2, smooth01((t - 3.07) / 0.12)) // /m/ -> /i/ bilabial release into "mi-"!
+    } else if t < 4.24 {
+        (2, 2, 0.0) // soaring "mi-" -> /i/
+    } else if t < 4.46 {
+        (2, 0, smooth01((t - 4.24) / 0.22)) // "mi-" -> "-o!" diphthong glide /i/ -> /o/
+    } else {
+        (0, 0, 0.0) // "-o!" -> /o/
+    };
+
+    // Claroscuro glottal adduction & Singer's Formant ring gating:
+    // /i/ already has strong natural 3D palatal brilliance at 2.4-2.8 kHz, so ease ring boost on /i/!
+    let adduct = 0.72 + 0.12 * smooth01((t - 3.10) / 0.30) * smooth01((5.40 - t) / 0.25);
+    let ring_gain = (1.0 - 0.85 * env_m) * (1.0 - env_s) * (1.0 - 0.68 * env_mi);
+
+    OperaCue {
+        pose_lo,
+        pose_hi,
+        blend,
+        f0,
+        lung_pa,
+        vib_depth,
+        adduct,
+        sibilance: env_s,
+        breath: inhale,
+        ring_gain,
     }
 }
 
@@ -1099,37 +1232,57 @@ impl AeroLarynx {
                     q_m.abs() * (0.72 * turb_core + 0.12 * turb_bite) * (0.40 + 0.90 * pulse_s);
                 q_m + turb
             }
-            Scene::HumanSinging => {
+            Scene::HumanSinging | Scene::OperaAria => {
                 // Clean, silky Liljencrants-Fant modal human glottis coupled to exact 3D FDTD p_port!
                 let t = step as f64 * h;
-                let phon = smooth01((vf.lung - 120.0) / 280.0);
-                let rate = 5.3 + 0.25 * (TAU * 0.73 * t).sin() + 0.13 * (TAU * 1.31 * t).sin();
+                let opera = scene == Scene::OperaAria;
+                let phon = smooth01((vf.lung - 90.0) / 260.0);
+                let rate = if opera {
+                    5.75 + 0.22 * (TAU * 0.61 * t).sin() + 0.11 * (TAU * 1.17 * t).sin()
+                } else {
+                    5.3 + 0.25 * (TAU * 0.73 * t).sin() + 0.13 * (TAU * 1.31 * t).sin()
+                };
                 self.vibrato_phase += TAU * rate * h;
-                let vib = 0.013 * self.vibrato_phase.sin() * smooth01((t - 0.25) / 0.24);
-                let pitch = vf.f0 * (1.0 + vib + 0.003 * self.trem_slow);
+                let vib = if opera {
+                    vf.vf_engage * self.vibrato_phase.sin()
+                } else {
+                    0.013 * self.vibrato_phase.sin() * smooth01((t - 0.25) / 0.24)
+                };
+                let pitch = vf.f0 * (1.0 + vib + 0.0025 * self.trem_slow);
                 self.modal_phase += TAU * pitch * h;
                 if self.modal_phase >= TAU {
                     self.modal_phase -= TAU;
                 }
                 let pn = self.modal_phase / TAU;
-                // Rosenberg-LF smooth asymmetric glottal area pulse (OQ = 0.58, smooth return phase -> warm HNR > 14 dB!)
-                let oq = 0.58;
+                // Rosenberg-LF smooth asymmetric glottal area pulse:
+                // Opera tenor uses warm chiaroscuro closure (OQ 0.56 -> 0.51 on forte) for golden ring without brassy edge!
+                let oq = if opera {
+                    0.56 - 0.05 * (vf.adduct - 0.72).clamp(0.0, 0.20) * 5.0
+                } else {
+                    0.58
+                };
                 let g_pulse = if pn < oq {
                     let u = pn / oq;
                     let rise = 0.5 - 0.5 * (PI * u).cos();
-                    let skew = (PI * u.powf(1.38)).sin().max(0.0);
+                    let skew = (PI * u.powf(if opera { 1.44 } else { 1.38 })).sin().max(0.0);
                     rise * skew
                 } else {
                     0.0
                 };
-                let area = (0.016 * (0.00008 + 0.0011 * phon * g_pulse)).max(1e-9);
+                // Subtle operatic vibrato tremolo (amplitude breathes naturally with pitch vibrato!)
+                let vib_amp = if opera {
+                    1.0 + 0.07 * self.vibrato_phase.sin() * (vf.vf_engage / 0.03).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                };
+                let area = (0.016 * (0.00007 + 0.00115 * phon * vib_amp * g_pulse)).max(1e-9);
                 let dp = (vf.lung - 0.16 * p_port).max(0.0);
                 let q_m = orifice(
                     dp,
                     12.0 / area + 0.16 * immediate,
                     0.72 * RHO / (area * area),
                 );
-                q_m + q_m.abs() * 0.012 * turb_core
+                q_m + q_m.abs() * 0.011 * turb_core
             }
             Scene::GorillaHoot | Scene::GorillaTitan | Scene::GorillaScreech => {
                 let p_sub = vf.lung;
@@ -1708,6 +1861,101 @@ fn rms(samples: impl Iterator<Item = f64>, count: usize) -> f64 {
     (samples.map(|v| v * v).sum::<f64>() / count.max(1) as f64).sqrt()
 }
 
+/// RBJ peaking biquad for epilaryngeal Singer's Formant ring (~2.85 kHz, Sundberg).
+#[derive(Clone, Copy)]
+struct PeakingBq {
+    b: [f64; 3],
+    a: [f64; 2],
+    state: [f64; 2],
+}
+
+impl PeakingBq {
+    fn new(hz: f64, q: f64, gain_db: f64) -> Self {
+        let a_lin = 10.0_f64.powf(gain_db / 40.0);
+        let w0 = TAU * hz / OUT_RATE as f64;
+        let alpha = w0.sin() / (2.0 * q);
+        let cos_w0 = w0.cos();
+        let a0 = 1.0 + alpha / a_lin;
+        Self {
+            b: [
+                (1.0 + alpha * a_lin) / a0,
+                (-2.0 * cos_w0) / a0,
+                (1.0 - alpha * a_lin) / a0,
+            ],
+            a: [(-2.0 * cos_w0) / a0, (1.0 - alpha / a_lin) / a0],
+            state: [0.0; 2],
+        }
+    }
+
+    fn step(&mut self, x: f64) -> f64 {
+        let y = self.b[0] * x + self.state[0];
+        self.state = [
+            self.b[1] * x + self.state[1] - self.a[0] * y,
+            self.b[2] * x - self.a[1] * y,
+        ];
+        y
+    }
+}
+
+/// Lush 4-line Hadamard stereo FDN simulating an Italian opera house (~1.75 s warm hall decay).
+struct OperaHall {
+    bufs: [Vec<f64>; 4],
+    pos: [usize; 4],
+    lp: [f64; 4],
+    er_buf: Vec<f64>,
+    er_pos: usize,
+    damp_a: f64,
+    fb: f64,
+}
+
+impl OperaHall {
+    fn new() -> Self {
+        let lens = [1777, 2543, 3407, 4273];
+        let damp_a = (-TAU * 4200.0 / OUT_RATE as f64).exp();
+        Self {
+            bufs: lens.map(|n| vec![0.0; n]),
+            pos: [0; 4],
+            lp: [0.0; 4],
+            er_buf: vec![0.0; 2400],
+            er_pos: 0,
+            damp_a,
+            fb: 0.815,
+        }
+    }
+
+    fn step(&mut self, mono: f64) -> [f64; 2] {
+        // Early balcony reflections (21 ms L, 29 ms R)
+        let n_er = self.er_buf.len();
+        let er_l = self.er_buf[(self.er_pos + n_er - 1008) % n_er];
+        let er_r = self.er_buf[(self.er_pos + n_er - 1392) % n_er];
+        self.er_buf[self.er_pos] = mono;
+        self.er_pos = (self.er_pos + 1) % n_er;
+
+        let mut r = [0.0; 4];
+        for i in 0..4 {
+            let raw = self.bufs[i][self.pos[i]];
+            self.lp[i] = (1.0 - self.damp_a) * raw + self.damp_a * self.lp[i];
+            r[i] = self.lp[i];
+        }
+        // Orthogonal Hadamard matrix H4 / 2 (unitary -> strictly passive for |fb| < 1)
+        let h0 = 0.5 * (r[0] + r[1] + r[2] + r[3]);
+        let h1 = 0.5 * (r[0] - r[1] + r[2] - r[3]);
+        let h2 = 0.5 * (r[0] + r[1] - r[2] - r[3]);
+        let h3 = 0.5 * (r[0] - r[1] - r[2] + r[3]);
+        let mixed = [h0, h1, h2, h3];
+        let inject = [0.55, -0.50, 0.45, -0.42];
+        for i in 0..4 {
+            self.bufs[i][self.pos[i]] = inject[i] * mono + self.fb * mixed[i];
+            self.pos[i] = (self.pos[i] + 1) % self.bufs[i].len();
+        }
+        let tail_l = 0.42 * (r[0] + 0.72 * r[2]) + 0.24 * er_l;
+        let tail_r = 0.42 * (r[1] + 0.72 * r[3]) + 0.24 * er_r;
+        // Blend 25% common hall sum so stereo image is lush while keeping mono-fold comb notch < 1.5 dB!
+        let common = 0.5 * (tail_l + tail_r);
+        [0.75 * tail_l + 0.25 * common, 0.75 * tail_r + 0.25 * common]
+    }
+}
+
 fn render_3d_scene(
     scene: Scene,
     duration: f64,
@@ -1720,21 +1968,33 @@ fn render_3d_scene(
     }
     let started = Instant::now();
     let volcano = scene == Scene::VolcanoCaldera;
-    let human = scene == Scene::HumanSinging;
+    let opera = scene == Scene::OperaAria;
+    let human = matches!(scene, Scene::HumanSinging | Scene::OperaAria);
     let (grid, wall_sigma, ir_steps) = match scene {
         Scene::VolcanoCaldera => (Grid::checked([60, 56, 84], 0.12, 16_000)?, 65.0, 1920),
-        Scene::HumanSinging => (Grid::checked([64, 56, 84], 0.005, 120_000)?, 190.0, 3840),
+        Scene::HumanSinging | Scene::OperaAria => {
+            (Grid::checked([64, 56, 84], 0.005, 120_000)?, 190.0, 3840)
+        }
         _ => (Grid::checked([60, 56, 84], 0.0064, 96_000)?, 320.0, 3072),
     };
 
     let pose_defs: &[(f32, f32)] = match scene {
         Scene::HumanSinging => &[(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)],
+        // OperaAria: 0=/o/, 1=/e/, 2=/i/, 3=/l/, 4=/m/ (lips sealed, 3D nostrils open!)
+        Scene::OperaAria => &[
+            (2.0, 0.0),
+            (3.0, 0.0),
+            (1.0, 0.0),
+            (4.0, 0.0),
+            (5.0, 1.0),
+        ],
         Scene::VolcanoCaldera => &[(1.0, 0.85)],
         Scene::GorillaGrowl => &[(0.15, 2.6), (0.42, 2.6), (0.72, 2.6)],
         Scene::GorillaScreech => &[(0.55, 0.9), (0.78, 0.9), (0.98, 0.9)],
         Scene::GorillaTitan => &[(0.40, 2.6), (0.72, 2.6), (0.98, 2.6)],
         Scene::GorillaHoot => &[(0.12, 2.6), (0.48, 2.6), (0.96, 2.6)],
     };
+    let slice_idx = if opera { 2 } else { pose_defs.len() - 1 };
     let bake_pose = |i: usize| {
         let (coordinate, aux) = pose_defs[i];
         solve_pose_3d_fdtd(
@@ -1744,12 +2004,27 @@ fn render_3d_scene(
             aux,
             wall_sigma,
             ir_steps,
-            i + 1 == pose_defs.len(),
+            i == slice_idx,
         )
         .map_err(|error| error.to_string())
     };
     let poses = if pose_defs.len() == 1 {
         vec![bake_pose(0)?]
+    } else if pose_defs.len() == 5 {
+        // Bake 5 operatic 3D phoneme poses across 3 workers (preserves pose index order 0..5).
+        std::thread::scope(|scope| -> Result<Vec<PoseGreens3D>> {
+            let h01 = scope.spawn(|| -> std::result::Result<Vec<PoseGreens3D>, String> {
+                Ok(vec![bake_pose(0)?, bake_pose(1)?])
+            });
+            let h23 = scope.spawn(|| -> std::result::Result<Vec<PoseGreens3D>, String> {
+                Ok(vec![bake_pose(2)?, bake_pose(3)?])
+            });
+            let p4 = bake_pose(4)?;
+            let mut out = h01.join().map_err(|_| "FDTD pose worker panicked")??;
+            out.extend(h23.join().map_err(|_| "FDTD pose worker panicked")??);
+            out.push(p4);
+            Ok(out)
+        })?
     } else {
         // Independent pose fields fit on two CPU workers. Preserve knot order
         // and propagate connectivity failures before any source is rendered.
@@ -1797,8 +2072,14 @@ fn render_3d_scene(
         let n_micro = (n_out * grid.rate).div_ceil(OUT_RATE);
         let q = (0..n_micro)
             .map(|step| {
-                let frame = voice_frame(scene, step as f64 / n_micro as f64);
-                let (lo, hi, w) = pose_pair(&poses, frame.jaw);
+                let progress = step as f64 / n_micro as f64;
+                let frame = voice_frame(scene, progress);
+                let (lo, hi, w) = if opera {
+                    let cue = opera_cue(progress * duration);
+                    (cue.pose_lo, cue.pose_hi, cue.blend)
+                } else {
+                    pose_pair(&poses, frame.jaw)
+                };
                 larynx.step(
                     scene,
                     step,
@@ -1840,11 +2121,17 @@ fn render_3d_scene(
             Scene::GorillaScreech => 1850.0,
             Scene::GorillaGrowl => 365.0,
             Scene::HumanSinging => 4050.0,
+            Scene::OperaAria => 4200.0,
             Scene::VolcanoCaldera => 2600.0,
         },
         false,
     ); 2];
     let mut human_air_loss = [Butterworth::new(4050.0, false); 2];
+    let mut singers_ring = [PeakingBq::new(2820.0, 3.2, 2.8); 2];
+    let mut sib_hp = Butterworth::new(4600.0, true);
+    let mut sib_lp = Butterworth::new(7200.0, false);
+    let mut breath_hp = Butterworth::new(650.0, true);
+    let mut breath_lp = Butterworth::new(2200.0, false);
     let mut rounded_lips = [Butterworth::new(1030.0, false); 2];
     let mut growl_wall = [Butterworth::new(119.0, true); 2];
     let mut chest_frames = Vec::with_capacity(n_out);
@@ -1853,8 +2140,12 @@ fn render_3d_scene(
 
     for n in 0..n_out {
         let progress = n as f64 / n_out as f64;
+        let t_s = n as f64 / OUT_RATE as f64;
         let (lo, hi, w) = if volcano {
             (0, 0, 0.0)
+        } else if opera {
+            let cue = opera_cue(t_s);
+            (cue.pose_lo, cue.pose_hi, cue.blend)
         } else {
             pose_pair(&poses, voice_frame(scene, progress).jaw)
         };
@@ -1891,6 +2182,16 @@ fn render_3d_scene(
         });
         oral_frames.push(0.5 * (oral[0] + oral[1]));
         chest_frames.push(chest);
+        let (opera_sib, opera_breath, opera_ring) = if opera {
+            let cue = opera_cue(t_s);
+            let n1 = hash_f64((n as u32).wrapping_mul(7).wrapping_add(131));
+            let n2 = hash_f64((n as u32).wrapping_mul(11).wrapping_add(271));
+            let sib = 4.2 * cue.sibilance * sib_lp.step(sib_hp.step(n1));
+            let br = 0.55 * cue.breath * breath_lp.step(breath_hp.step(n2));
+            (sib, br, cue.ring_gain)
+        } else {
+            (0.0, 0.0, 0.0)
+        };
         let frame = std::array::from_fn(|ch| {
             // For the chest register the added radiation slope and bandwidth
             // apply to both radiators, preserving their interference.
@@ -1899,7 +2200,11 @@ fn render_3d_scene(
                 return radiation[ch].step(growl_wall[ch].step(pressure));
             }
             let landed = radiation[ch].step(oral[ch]);
-            let landed = if human {
+            let landed = if opera {
+                let warm = human_air_loss[ch].step(landed);
+                let ringed = singers_ring[ch].step(warm);
+                warm + opera_ring * (ringed - warm) + opera_sib + opera_breath
+            } else if human {
                 human_air_loss[ch].step(landed)
             } else {
                 landed
@@ -1911,7 +2216,7 @@ fn render_3d_scene(
 
     let mid_rms = rms(raw_stereo.iter().map(|x| (x[0] + x[1]) * 0.5), n_out);
     let voice = match scene {
-        Scene::HumanSinging => Voice::HumanSinging,
+        Scene::HumanSinging | Scene::OperaAria => Voice::HumanSinging,
         Scene::VolcanoCaldera => Voice::VolcanoBlast,
         Scene::GorillaTitan => Voice::GorillaRoar,
         _ => Voice::PrimateCall,
@@ -1939,6 +2244,20 @@ fn render_3d_scene(
             let (direct, reflection) = space.step(conduit_mid + hi + cr, 0.22);
             for ch in 0..2 {
                 raw_stereo[n][ch] = 0.62 * raw_stereo[n][ch] + 0.55 * direct[ch] + 0.72 * reflection[ch];
+            }
+        }
+    } else if opera {
+        let mut hall = OperaHall::new();
+        let room = raw_stereo
+            .iter()
+            .map(|x| hall.step(0.5 * (x[0] + x[1])))
+            .collect::<Vec<_>>();
+        let wet_rms = rms(room.iter().flat_map(|x| *x), 2 * n_out);
+        let wet_power: f64 = 0.30;
+        let wet_gain = (wet_power / (1.0 - wet_power)).sqrt() * mid_rms / wet_rms.max(1e-12);
+        for (frame, wet) in raw_stereo.iter_mut().zip(room) {
+            for ch in 0..2 {
+                frame[ch] += wet_gain * wet[ch];
             }
         }
     } else {
@@ -1971,6 +2290,7 @@ fn render_3d_scene(
         Scene::GorillaScreech => 0.088,
         Scene::GorillaGrowl => 0.185,
         Scene::HumanSinging => 0.109,
+        Scene::OperaAria => 0.072,
         Scene::VolcanoCaldera => 65.0,
     };
     for frame in &mut raw_stereo {
@@ -1988,7 +2308,7 @@ fn render_3d_scene(
         return Err(format!("{} produced nonfinite pressure", scene.name()).into());
     }
     write_wav_stereo(wav_path, OUT_RATE as u32, &raw_stereo)?;
-    let slice_pose = poses.last().unwrap();
+    let slice_pose = &poses[slice_idx];
     write_slice_png(slice_path, grid, &slice_pose.slice_p, &slice_pose.slice_mat)?;
 
     let bake = json!({

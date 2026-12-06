@@ -515,6 +515,75 @@ def evaluate_math_signals(path, domain="gorilla_roar", ref_path=None, ref_span=N
         gate("vocal_comb", ripple < 4.5 or dips < 4, acoustics["vocal_comb"],
              "no persistent periodic ripple >= 4.5 dB with four deep dips", "VOCAL_COMB_FILTER", 25)
         gate("singing_periodicity", voiced > 0 and hnr >= 7, acoustics["hnr_db"], ">= 7 dB HNR", "RASPY_PRESSED_SINGING", 20)
+    elif domain == "opera_aria":
+        # Per-phoneme mathematical verification for "O so-le mi-o!" (6.6 s):
+        # /o/ ("O", "so-") vs /e/ ("-le") vs /m/ (closed-lip 3D nostril hum) vs /i/ ("mi-"), plus [s] & hall tail!
+        opera_spans = {
+            "o_open": (0.35, 0.85),
+            "s_fric": (0.97, 1.09),
+            "so_o": (1.25, 1.85),
+            "le_e": (2.25, 2.75),
+            "m_nasal": (2.90, 3.07),
+            "mi_i": (3.35, 4.15),
+            "o_cadence": (4.60, 5.25),
+            "hall_tail": (5.65, 6.45),
+        }
+        div = gcd(10000, sr)
+        x10 = sig.resample_poly(mono, 10000 // div, sr // div)
+        pre10 = sig.lfilter([1, -0.96], [1], x10)
+        seg_metrics = {}
+        for name, span in opera_spans.items():
+            seg = slice_time(mono, sr, span)
+            if not seg.size:
+                continue
+            fh, ph = sig.welch(seg, sr, nperseg=min(4096, len(seg)))
+            seg_info = {
+                "rms_dbfs": round(dbfs(rms(seg)), 2),
+                "high_4k_pct": round(power_share(fh, ph, 4000, np.inf), 2),
+                "ring_2k4_3k4_pct": round(power_share(fh, ph, 2400, 3400), 2),
+                "low_600_pct": round(power_share(fh, ph, 20, 600), 2),
+            }
+            if name in ("o_open", "so_o", "le_e", "mi_i", "o_cadence"):
+                sec10 = slice_time(pre10, 10000, span)
+                ests = []
+                for start in range(0, len(sec10) - 500 + 1, 200):
+                    fr = sec10[start:start + 500] * np.hamming(500)
+                    ac = sig.correlate(fr, fr, mode="full")[499:512]
+                    if ac[0] < 1e-12:
+                        continue
+                    ac[0] *= 1.000001
+                    coeff = linalg.solve_toeplitz(ac[:-1], -ac[1:])
+                    roots = np.roots(np.r_[1, coeff])
+                    roots = roots[np.imag(roots) > 0]
+                    hz = np.angle(roots) * 10000 / (2 * np.pi)
+                    width = -np.log(np.abs(roots)) * 10000 / np.pi
+                    fmts = np.sort(hz[(hz >= 85) & (hz <= 4500) & (width > 0) & (width <= 650)])
+                    if len(fmts) >= 3:
+                        ests.append(fmts[:3])
+                med = np.median(ests, axis=0).round(1).tolist() if ests else [None, None, None]
+                seg_info["formants"] = dict(zip(("F1", "F2", "F3"), med))
+                seg_f0, seg_hnr, _ = pitch(seg, sr)
+                seg_info["f0_hz"] = round(seg_f0, 1)
+                seg_info["hnr_db"] = round(seg_hnr, 2)
+            seg_metrics[name] = seg_info
+        acoustics["opera_phonemes"] = seg_metrics
+        i_f2 = seg_metrics.get("mi_i", {}).get("formants", {}).get("F2")
+        o_f2 = seg_metrics.get("so_o", {}).get("formants", {}).get("F2")
+        e_f2 = seg_metrics.get("le_e", {}).get("formants", {}).get("F2")
+        s_hi = seg_metrics.get("s_fric", {}).get("high_4k_pct", 0.0)
+        m_low = seg_metrics.get("m_nasal", {}).get("low_600_pct", 0.0)
+        vowels_ok = (i_f2 is not None and o_f2 is not None and e_f2 is not None
+                     and i_f2 >= 1650 and i_f2 - o_f2 >= 500 and e_f2 - o_f2 >= 250)
+        gate("opera_vowel_contrast", vowels_ok,
+             {"F2_o": o_f2, "F2_e": e_f2, "F2_i": i_f2},
+             "F2(/i/) >= 1650 Hz, F2(/i/)-F2(/o/) >= 500 Hz, F2(/e/)-F2(/o/) >= 250 Hz",
+             "WEAK_OPERA_VOWEL_CONTRAST", 25)
+        gate("opera_sibilant_s", s_hi >= 35.0, s_hi, ">= 35% >4 kHz during [s] (0.97–1.09 s)",
+             "MISSING_SIBILANT_S", 15)
+        gate("opera_nasal_m", m_low >= 55.0, m_low, ">= 55% <=600 Hz during 3D nostril [m] (2.90–3.07 s)",
+             "NON_NASAL_M_HUM", 15)
+        gate("singing_periodicity", voiced > 0 and hnr >= 7, acoustics["hnr_db"], ">= 7 dB HNR",
+             "RASPY_PRESSED_SINGING", 20)
     elif domain == "gorilla_hoot":
         opening = slice_time(mono, sr, (0.12, 1.55))
         climax = slice_time(mono, sr, (1.75, 2.95))
