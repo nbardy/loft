@@ -439,7 +439,9 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
         lava.b += contribution;
       }
     }
-    if vertex+1u == PATH_VERTICES || hit.id == LEFT_EYE || hit.id == RIGHT_EYE { break; }
+    // Original emitter-only eyes terminate here. A polished eye still scatters.
+    let terminal_eye = (hit.id==LEFT_EYE || hit.id==RIGHT_EYE) && stone.specular==0.;
+    if vertex+1u == PATH_VERTICES || terminal_eye { break; }
     let rough_host = round({{PRESET}}())==6. && {{CONTROLS}}().y==2. &&
                      (hit.id<LEFT_EYE || hit.id==HEAD) && stone.roughness>=.49;
     if rough_host || op_luma(energy*stone.albedo) > .00018 {

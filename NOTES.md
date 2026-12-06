@@ -35,3 +35,7 @@ The four-view host probe shows a projecting split nose, overhanging brow, broad 
 **Direction.** A folded cooling front will collect black ropy crust, with conchoidal flake arcs crossing quieter glass between fronts. Resolve the pahoehoe ridges in the shading normal. Use the existing obsidian donor's filtered slope moments to break the glass reflection at close range. Measure the rest portrait's head separately from the body. Use a fixed-angle five-frame strip and a second, wider view to establish scale. Target 18% of the visible skull covered by crust, glass roughness 0.06–0.17, maximum crust albedo below 0.025. Keep all head emission at zero through the preparatory rumble, letting the first vocal drive start both pools and the traveling front.
 
 **Alternatives.** The old granite donor could retain feldspar highlights even after darkening it. A uniform noise mask would break the cooling front into unrelated spots. The secondary rays should see the same two phases and emitter support as the primary.
+
+## 2026-12-06 18:23 UTC · Reflective eyes at rest
+
+Inspection of the integrator found an early exit on every eye hit. The new cornea already supplies a dielectric BSDF, but the inherited exit would discard its reflection. Terminate only the original emitter-only eyes. The elder's cold eyes should give a small reflected catchlight and exactly zero primary radiance in the source-only AOV.

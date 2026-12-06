@@ -20,6 +20,8 @@ def capture(folder, group):
             live = dict(zip(KEYS,POSES[idx],strict=True)) | dict(carve_volume=1, variant=2,
                 seed=1, samples_per_pixel=8, volume_channel=0, audit_lava=0, audit_hdr=0) | overrides
             payload = dict(out=name+".png",size=f"{size}x{size}",t=t,live=live)
+            if group == "clay":
+                payload.update(clay=True,aov="normal")
             if full:
                 payload["set"] = {"full_figure":1}
             print(name, flush=True)
@@ -37,6 +39,10 @@ def capture(folder, group):
         if group == "clay":
             for name,t,idx in [("front",0,0),("oblique",7.28,0),("profile",2,0),("open",7.66,3)]:
                 shot("clay_"+name,idx,t,size=288,samples_per_pixel=4)
+        elif group=="pilot":
+            shot("phase",size=192,volume_channel=6,samples_per_pixel=4)
+            shot("rest",size=208,samples_per_pixel=8)
+            shot("peak",3,size=208,samples_per_pixel=8)
         elif group=="hero":
             shot("full",full=1,t=7.48,size=640,samples_per_pixel=16)
             shot("hero",t=7.54,size=720,samples_per_pixel=16)
@@ -52,6 +58,6 @@ def capture(folder, group):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("folder",type=Path)
-    p.add_argument("group",choices=["clay","hero",*map(str,range(5))])
+    p.add_argument("group",choices=["clay","pilot","hero",*map(str,range(5))])
     args=p.parse_args()
     capture(args.folder.resolve(),args.group)
