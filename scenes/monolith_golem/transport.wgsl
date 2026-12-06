@@ -312,7 +312,7 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
       let signal = {{SIGNALS}}();
       let pitch = signal.z;
       let rest = vec3f(q.x,cos(pitch)*q.y-sin(pitch)*q.z,sin(pitch)*q.y+cos(pitch)*q.z);
-      emit = socket_ember(rest,fp,side,signal.xy);
+      emit = {{EYE_SOURCE}}(rest,fp,side,signal.xy);
     }
     return StoneSurface(vec3f(0),n,1.,0.,0.,0.,0.,emit,1.,vec3f(0));
   }

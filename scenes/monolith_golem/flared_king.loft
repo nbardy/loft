@@ -1,0 +1,73 @@
+use self::main::{assemble_monolith,render_monolith,eye_field}
+use stdlib::sdf::solid::{ellipsoid,round_box,smin,smax,ssub}
+use stdlib::materials::continuum_obsidian::{bake_continuum_obsidian,obsidian_controls}
+
+param rumble_signal: f = 0 in 0..1
+param roar_peak_signal: f = 0 in 0..1
+param look_up: f = 0 in 0..1
+param mouth_open: f = 0 in 0..1
+param clay: f = 0 in 0..1
+fn signals() -> v4 = [rumble_signal,roar_peak_signal,0.145*look_up,clay]
+fn pitch(p: rgb,a: f) -> rgb = [p.x,cos(a)*p.y+sin(a)*p.z,cos(a)*p.z-sin(a)*p.y]
+fn neck() -> rgb = [-0.06,2.08,0.73]
+fn egg(x: f,y: f,z: f,r: rgb) -> f = ellipsoid(v3(x,y,z)@World,r)
+fn box(x: f,y: f,z: f,r: rgb,k: f) -> f = round_box(v3(x,y,z)@World,r,k)
+
+fn skull(p: p3@World) -> f {
+  let q = pitch(p.xyz-neck(),-signals().z)
+  let x = q.x
+  let y = q.y
+  let z = q.z
+  let a = length([x,0.009])
+  let dome = egg(x,y-0.18,z+0.02,[0.49,0.495,0.425])
+  # Narrow from the temporal fans to a single peaked sagittal keel.
+  let crest = egg(x,y-0.44,z+0.045,[0.235,0.285,0.335])
+  let crown = smin(dome,crest,0.075)
+  let cheek = egg(a-0.349,y+0.012+0.24*(a-0.35),z-0.18,[0.177,0.318,0.208])
+  let ears = egg(a-0.48,y-0.128,z+0.055,[0.096,0.143,0.090])
+  let ear_cup = egg(a-0.556,y-0.141,z+0.047,[0.058,0.087,0.049])
+  let sides = smin(cheek,ssub(ears,ear_cup,0.013),0.035)
+  let socket = egg(a-0.235,y-0.117-0.13*(a-0.235),z-0.374,[0.167,0.095,0.158])
+  let vault = ssub(smin(crown,sides,0.074),socket,0.022)
+  let lintel = egg(a-0.235,y-0.23-0.18*(a-0.235),z-0.324+0.23*(a-0.235),[0.235,0.106,0.130])
+  let bridge = egg(x,y-0.095,z-0.375,[0.131,0.163,0.139])
+  let brow = smin(smin(vault,lintel,0.045),bridge,0.042)
+
+  # Depress the nostril floor inward and upward. Both cuts open on the forward face.
+  let flare = 0.020*rumble_signal
+  let ala = egg(a-0.141-flare,y+0.011-0.13*a,z-0.482+0.10*a,[0.137,0.104,0.135])
+  let pad = egg(x,y+0.019,z-0.470,[0.241,0.106,0.134])
+  let nare = egg(a-0.152-flare-0.16*(z-0.56),y+0.012-0.28*(a-0.15)+0.27*(z-0.57),z-0.584,
+                 [0.081,0.052,0.109])
+  let muzzle = egg(x,y+0.150,z-0.397,[0.333,0.136,0.178])
+  let upper = ssub(smin(smin(brow,muzzle,0.044),smin(ala,pad,0.032),0.026),nare,0.010)
+
+  # The condyle stays behind the tooth row as the mandible swings down.
+  let j = pitch(q-[0,-0.151,0.025],0.49*mouth_open)
+  let mandible = box(j.x,j.y+0.145,j.z-0.183,[0.403,0.172,0.285],0.125)
+  let lip = egg(j.x,j.y+0.104,j.z-0.374,[0.313,0.064,0.122])
+  let jaw = smin(mandible,lip,0.030)
+  let throat = egg(x,y+0.216,z-0.03,[0.265,0.242,0.157])
+  let mouth = egg(x,y+0.249+0.080*mouth_open,z-0.458,
+                  [0.295,0.018+0.078*mouth_open,0.202])
+  ssub(smin(smin(upper,throat,0.050),jaw,0.056),mouth,0.012)
+}
+fn socket(side: u) -> rgb {
+  let x = if side == 0u { -0.236 } else { 0.236 }
+  neck()+pitch([x,0.122,0.320],signals().z)
+}
+fn eye(p: p3@World,side: u) -> f {
+  let q = pitch(p.xyz-socket(side),-signals().z)
+  eye_field([q]@World-[0,0,0]@World,if side == 0u { 0.18 } else { -0.18 })
+}
+fn composite_preset() -> f = 9
+pub schedule portrait_camera(subject) {
+  orbit(at: [-0.06,2.16,0.70]@World,radius: 3.90m,height: 0.20m,period: 8s,fov: 26deg)
+}
+build { assemble_monolith() }
+schedule Main {
+  bake_continuum_obsidian()
+  render_monolith("../../stdlib/materials/continuum_obsidian.wgsl","flared_king.wgsl","","","",
+    obsidian_controls,composite_preset,head_shape: skull,eye_shape: eye,eye_center: socket,signals: signals,
+    camera: portrait_camera,eye_source: "king_eye")
+}
