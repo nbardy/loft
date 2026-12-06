@@ -22,8 +22,9 @@ fn blade(p: rgb, root: rgb, tip: rgb, half_w: f, half_d: f) -> f {
   let q = p-root
   let h = tip.y-root.y
   let t = q.y/h
-  let x = q.x-(tip.x-root.x)*t
-  let z = q.z-(tip.z-root.z)*t
+  let sweep = t*(0.72+0.28*clamp(t,0.0,1.0))
+  let x = q.x-(tip.x-root.x)*sweep
+  let z = q.z-(tip.z-root.z)*sweep
   let w = half_w*(1.0-t)+0.008
   let d = half_d*(1.0-t)+0.009
   let bevel = 0.68*abs(x)+0.74*abs(z)-0.83*w-0.51*d
@@ -39,9 +40,13 @@ fn skull(p: p3@World) -> f {
   let cr = head_sculpt([neck()+v]@World,0.035,0.04*g,0.11*g)
   let side = v3(a,y,z)
   let outer = blade(side,[0.31,0.19,0.245],[0.585,0.68,-0.09],0.195,0.16)
-  let inner = blade(side,[0.19,0.36,0.25],[0.30,0.685,0.105],0.14,0.10)
-  let cheek = blade(v3(a,-y,z),[0.36,-0.055,0.30],[0.36,0.26,0.32],0.155,0.122)
-  let mass = smin(cr,min(cheek,min(inner,outer)),0.026)
+  let inner = blade(side,[0.20,0.255,0.22],[0.29,0.65-0.08*x,0.075],0.155,0.114)
+  let malar = ellipsoid(v3(a-0.386-0.21*y,y+0.080-0.36*(a-0.34),z-0.30)@World,[0.148,0.166,0.145])
+  let cheek = smax(malar,0.48*a-0.40*y+0.76*z-0.527,0.017)
+  let ear = ellipsoid(v3(a-0.50,y-0.072,z-0.025)@World,[0.115,0.151,0.086])
+  let bowl = ellipsoid(v3(a-0.59,y-0.079,z-0.056)@World,[0.089,0.089,0.067])
+  let temples = smin(cr,ssub(ear,bowl,0.015),0.034)
+  let mass = smin(smin(temples,cheek,0.031),min(inner,outer),0.049)
   # Low, wide nose leather with real oblique narial hollows.
   let nose = ellipsoid(v3(x,y+0.046,z-0.482)@World,[0.198,0.097,0.101])
   let ala = ellipsoid(v3(a-0.125,y+0.055,z-0.489)@World,[0.089,0.071,0.074])
@@ -49,7 +54,9 @@ fn skull(p: p3@World) -> f {
   let pad = ellipsoid(v3(a-0.105,y+0.177,z-0.423)@World,[0.174,0.105,0.115])
   let mandible = ellipsoid(v3(x,y+0.337+0.094*g,z-0.332+0.035*g)@World,[0.306,0.128,0.149])
   let face = smin(smin(mass,pad,0.036),mandible,0.048)
-  ssub(smin(face,smin(nose,ala,0.022),0.025),naris,0.011)
+  let mask = ssub(smin(face,smin(nose,ala,0.022),0.025),naris,0.011)
+  let oral = ellipsoid(v3(x,y+0.272+0.046*g+0.10*x*x,z-0.485)@World,[0.243+0.045*g,0.015+0.107*g,0.143+0.062*g])
+  ssub(mask,oral,0.014)
 }
 
 fn preset() -> f = 9

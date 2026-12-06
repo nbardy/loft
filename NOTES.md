@@ -23,3 +23,15 @@ The focal point is the small, sheltered gaze below two swept fracture blades. A 
 The portrait should have three value groups: black glass across the muzzle and shoulders, a dim studio field, and narrow bright window reflections leading to the eyes. Keep at least two fifths of the portrait quiet. Let the cold glass reflect neutral silver and reserve orange through deep red for the orbital cuts. A crown made from loose spikes risks reading as a headdress. Painting a glowing sigil would lose the cold carved bed seen in profile.
 
 Predicted on the primary portrait taps: 88–92% glass and the balance charcoal basalt, no granite. Rest will have zero direct eye, channel and body emission. At peak and summon, only the eyes and head hits recessed by more than 1 mm will emit. Independent pre-film source, facies, depth and finite-HDR passes will score those predictions.
+
+## 2026-12-06 18:07 UTC · Alternate capture backend
+
+The native clay request is queued behind an exclusive training reservation. Prepare a CPU-only WebGPU path using the adjacent Face 01 lane's SwiftShader replay driver. Compile this lane's own Loft plan and bind its parameter slots, exact portrait camera and baked geometry. Reuse the actual three-vertex transport, primary AOV and film shaders. A painted proxy could not test visibility or compare heated pixels with the uncut skull. Submit CPU work through the scheduler and record the adapter with the results.
+
+## 2026-12-06 18:10 UTC · Clay result and second sculpt
+
+The four-view analytic clay proof in evidence/clay/head.png evaluates the Loft-exported head function, without the eye instances, shoulder blocks, or optical finish. The profile shows two real nasal openings and a projecting muzzle. In front view the cheek blades end in downward triangles, the inner crown repeats the same outline as the outer tips, and the skull is conspicuously round in profile. Keep the outer sweep, reduce and stagger the inner plates, add a small ear bowl and replace the downward spikes with cut malar shelves. Open a final oral cavity after joining the muzzle and jaw so a roar can separate them. Extending every tip would crowd the finite head volume.
+
+## 2026-12-06 18:10 UTC · Glass and channel hypothesis
+
+Use oblique, folded cooling layers in each part's rest frame. Their narrow margins interrupt a black conchoidal glass field with a tenth of dark columnar basalt. The same phase feeds both shading and the linear area readback. Shallow shell normals bend window reflections, and prefiltered Continuum donors supply the smaller slopes. The two orbital elbows use a real, at most 32 mm host subtraction. A temperature front will travel through the bed from each socket. Rest and anticipation stay closed. Signal gain and temperature change independently at peak and summon. Expect black facial planes with narrow card highlights, readable nostrils and a bright, bifurcated cheek/brow rune.
