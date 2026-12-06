@@ -35,23 +35,27 @@ fn obsidian_phases(p: vec3f, fp: MaterialFootprint, seed: u32, scale: f32, depth
   let chip_fine = obs_noise3(q * 11.5 - vec3f(phase * .5), seed + 257u);
   let chip_field = .62 * chip_macro + .38 * chip_fine;
 
-  // 1) Narrow chipped basalt collar strictly at the upper lip of carved fracture beds.
-  // Deep conchoidal fracture interiors (depth >= 0.015 * scale) are pure mirror-black glass.
+  // 1) Crisp chipped charcoal-basalt collar strictly along the upper lip of carved fracture beds.
+  // Deep conchoidal fracture interiors (depth >= 0.023 * scale) remain pure mirror-black glass.
   let d_rel = depth / scale;
-  let rim_outer = .0075 + .0070 * chip_field;
-  let rim_collar = smoothstep(.00015, .0014, d_rel) *
+  let rim_outer = .012 + .011 * chip_field;
+  let rim_collar = smoothstep(.00015, .0016, d_rel) *
                    (1. - smoothstep(rim_outer - aa, rim_outer + aa, d_rel));
 
-  // 2) Sparse chipped charcoal basalt spalls along broken fault margins on uncut faces.
+  // 2) Chipped charcoal-basalt spalls along broken fault margins & knapped outer rock bevels.
   let fold = sin(2.9 * t + phase + 1.5 * q.z);
-  let jagged = .032 * sin(15. * t + 6. * q.z) + .022 * (chip_fine - .5);
+  let jagged = .036 * sin(15. * t + 6. * q.z) + .026 * (chip_fine - .5);
   let margin = abs(c - .24 - .09 * fold - jagged);
-  let spall_w = .036 + .028 * chip_macro;
-  let spall_break = smoothstep(.40, .64, chip_field);
+  let spall_w = .052 + .038 * chip_macro;
+  let spall_break = smoothstep(.40, .66, chip_field);
   let uncut = 1. - smoothstep(.0004, .004, d_rel);
   let edge_spall = uncut * spall_break * (1. - smoothstep(spall_w - aa, spall_w + aa, margin));
 
-  let basalt_edge = saturate(max(rim_collar * .92, edge_spall));
+  // 3) Subtle chipped bevel bites on sharp outer rock corners (high |q|).
+  let corner = smoothstep(1.30, 1.56, length(q));
+  let bevel_chip = uncut * corner * smoothstep(.46, .70, chip_field);
+
+  let basalt_edge = saturate(max(max(rim_collar * .94, edge_spall), bevel_chip));
   let glass = 1. - basalt_edge;
   return vec3f(basalt_edge, glass, 0.);
 }

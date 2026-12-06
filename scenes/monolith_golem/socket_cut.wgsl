@@ -8,9 +8,10 @@ fn socket_cut(p: vec3f,socket: vec3f) -> FractureCut {
   // At the socket t=z=0, so .313*sin(phase) cancels B+H's lateral offset.
   var cut = fracture_profile(dot(q.xy,axis)/scale,dot(q.xy,perp)/scale+.313*sin(phase),
                  q.z/scale,scale,phase,axis);
-  // The cut vanishes before changing side or crossing the back of the skull.
+  // The cut erupts upward/outward from both sockets across the brow & temples,
+  // arresting cleanly before crossing the midline, back of skull, or flared nostrils/muzzle.
   // Min with these unit-slope planes preserves the inherited 2.90 bound.
-  cut.height = max(0.,min(cut.height,min(p.z-.13,abs(p.x)-.024)));
+  cut.height = max(0.,min(cut.height,min(p.z-.13,min(abs(p.x)-.155,p.y+.045))));
   return cut;
 }
 
