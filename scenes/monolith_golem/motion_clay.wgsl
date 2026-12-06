@@ -272,11 +272,14 @@ fn make_camera(uv_ndc: vec2f, aspect: f32) -> array<vec3f, 2> {
   var at  = vec3f(0.0, 1.42, 0.0);
   var fov_deg = 35.0;
 
+  let walk_fwd3 = vec3f(sin(0.56), 0.0, cos(0.56));
+  let walk_rgt3 = vec3f(cos(0.56), 0.0, -sin(0.56));
+
   if mode == 0u {
-    // Wave 1.6 Full Cinematic Director's Cut Camera Choreography:
-    // 0.0-2.4s: Low-angle dynamic 3/4 tracking dolly running alongside the arm-vault knuckle-run
-    // 2.4-3.9s: Crane-down & slow push-in as he pivots & tilts head up while lava seams grow
-    // 3.9-5.3s: Tight visceral low-angle hero push-in on crimson-red jaw-drop roar
+    // Grounded v3 Full Cinematic Director's Cut Camera Choreography:
+    // 0.0-2.4s: Dynamic low 3/4 tracking dolly (character-Right side -> striding LEFT-TO-RIGHT!)
+    // 2.4-3.9s: Crane-down & slow push-in as he pivots & cranes head up while lava seams grow
+    // 3.9-5.3s: Visceral low-angle hero roar with CLEAN FULL CROWN HEADROOM!
     // 5.3-6.6s: Dynamic 3/4 chest-beat framing + damped shockwave camera micro-tremor on each strike!
     // 6.6-8.0s: Heroic low-angle pull-back & slow drift framing the wide challenge stance!
     let b2 = sm5(2.36, 3.55, t);
@@ -284,19 +287,19 @@ fn make_camera(uv_ndc: vec2f, aspect: f32) -> array<vec3f, 2> {
     let b4 = sm5(5.22, 5.64, t);
     let b5 = sm5(6.55, 7.25, t);
 
-    // Low 3/4 tracking dolly beside the charging arm-vault run
-    let e1 = com + vec3f(3.85, 1.32, 3.55);
-    let a1 = com + vec3f(0.10, 1.24, 0.25);
+    // Low 3/4 tracking dolly on character-Right (-walk_rgt3) side so stride travels left-to-right!
+    let e1 = com - walk_rgt3 * 5.20 + walk_fwd3 * 2.55 + vec3f(0.0, 1.34, 0.0);
+    let a1 = com + walk_fwd3 * 0.18 + vec3f(0.0, 1.28, 0.0);
 
     // Crane-down & slow push-in for pivot + look-up lava seam expansion
     let u2 = sm5(2.40, 3.85, t);
-    let e2 = mix(vec3f(0.55, 1.24, 5.45), vec3f(0.12, 1.36, 4.45), u2);
-    let a2 = mix(vec3f(0.00, 1.52, 0.15), vec3f(0.00, 1.88, 0.30), u2);
+    let e2 = mix(vec3f(-0.45, 1.28, 5.60), vec3f(0.08, 1.40, 4.95), u2);
+    let a2 = mix(vec3f(0.00, 1.54, 0.15), vec3f(0.00, 1.94, 0.30), u2);
 
-    // Tight visceral low-hero push-in on crimson-red jaw-drop roar
+    // Visceral low-hero roar with clean +20% skull crown headroom (zero top-edge clipping!)
     let u3 = sm5(3.92, 5.20, t);
-    let e3 = mix(vec3f(0.02, 1.44, 4.25), vec3f(-0.14, 1.54, 4.02), u3);
-    let a3 = vec3f(0.00, 1.92, 0.34);
+    let e3 = mix(vec3f(0.04, 1.48, 4.88), vec3f(-0.14, 1.56, 4.68), u3);
+    let a3 = vec3f(0.00, 2.04, 0.34);
 
     // Chest beats: dynamic 3/4 depth framing so wide overswing arcs & sternum recoil pop!
     let e4 = vec3f(0.88, 1.44, 6.55);
@@ -309,33 +312,40 @@ fn make_camera(uv_ndc: vec2f, aspect: f32) -> array<vec3f, 2> {
 
     eye = mix(mix(mix(mix(e1, e2, b2), e3, b3), e4, b4), e5, b5);
     at  = mix(mix(mix(mix(a1, a2, b2), a3, b3), a4, b4), a5, b5);
-    fov_deg = mix(mix(mix(36.0, 34.0, b3), 36.0, b4), 38.0, b5);
+    fov_deg = mix(mix(mix(34.0, 36.0, b3), 36.0, b4), 38.0, b5);
 
-    // Damped shockwave camera micro-tremor on braking slam (2.34s) & chest-beat impacts (5.66, 6.02, 6.38s)!
-    let tr = {{CAM_TREMOR}}(t, 2.34, 0.040, 18.0, 10.0)
+    // Damped shockwave camera micro-tremor on braking plant (2.40s) & chest-beat impacts (5.66, 6.02, 6.38s)!
+    let tr = {{CAM_TREMOR}}(t, 2.40, 0.035, 18.0, 10.0)
            + {{CAM_TREMOR}}(t, 5.66, 0.095, 22.0, 11.0)
            + {{CAM_TREMOR}}(t, 6.02, 0.095, 22.0, 11.0)
            + {{CAM_TREMOR}}(t, 6.38, 0.115, 21.0, 10.0);
     eye += vec3f(tr.x, tr.y, 0.0);
     at  += vec3f(tr.x * 0.45, tr.y * 0.45, 0.0);
   } else if mode == 1u {
-    // Close Side/3-4 Tracking Audit Camera for Gorilla Knuckle-Vault Arm-Hoist Run (0.0-2.4 s)
-    eye = com + vec3f(4.75, 1.28, 2.25);
-    at  = com + vec3f(0.08, 1.22, 0.12);
-    fov_deg = 34.0;
+    // Grounded v3 Real Gorilla Stride Showcase (0.0-2.4 s):
+    // 0.0-1.15 s: pure level side-profile (moving LEFT-TO-RIGHT matching real gorilla ref!)
+    // 1.15-2.15 s: smooth sweep to low 3/4 perspective over the floor grid!
+    let sweep = sm5(1.15, 2.15, t);
+    let e_side = com - walk_rgt3 * 9.60 + vec3f(0.0, 1.30, 0.0);
+    let a_side = com + vec3f(0.0, 1.28, 0.0);
+    let e_34   = com - walk_rgt3 * 5.20 + walk_fwd3 * 3.70 + vec3f(0.0, 1.38, 0.0);
+    let a_34   = com + walk_fwd3 * 0.15 + vec3f(0.0, 1.28, 0.0);
+    eye = mix(e_side, e_34, sweep);
+    at  = mix(a_side, a_34, sweep);
+    fov_deg = mix(22.0, 31.0, sweep);
   } else if mode == 2u {
-    // Level Side-Profile Contact Audit Camera tracking COM
-    eye = com + vec3f(10.5, 1.32, 0.0);
-    at  = com + vec3f(0.0, 1.32, 0.0);
+    // Pure Level Side-Profile Reference-Match Camera (character-Right side -> striding LEFT-TO-RIGHT!)
+    eye = com - walk_rgt3 * 9.80 + vec3f(0.0, 1.30, 0.0);
+    at  = com + vec3f(0.0, 1.28, 0.0);
     fov_deg = 22.0;
   } else {
-    // Head-Tracked Face Close-Up for Dual-Signal Lava Audit (razor-centered on face at every beat!)
+    // Head-Tracked Face Close-Up for Zero-Leak Dual-Signal Lava Audit
     let yaw = gm.com_yaw.w;
     let face_fwd = vec3f(sin(yaw), 0.0, cos(yaw));
     let face_rgt = vec3f(cos(yaw), 0.0, -sin(yaw));
-    eye = head_w + face_fwd * 2.35 + face_rgt * 0.24 + vec3f(0.0, -0.05, 0.0);
-    at  = head_w + face_fwd * 0.10 + vec3f(0.0, -0.04, 0.0);
-    fov_deg = 31.0;
+    eye = head_w + face_fwd * 2.45 + face_rgt * 0.24 + vec3f(0.0, -0.02, 0.0);
+    at  = head_w + face_fwd * 0.10 + vec3f(0.0, -0.02, 0.0);
+    fov_deg = 32.0;
   }
 
   let fwd = normalize(at - eye);
@@ -441,20 +451,25 @@ fn nonfinite(c: vec3f) -> bool {
         albedo = mix(albedo, vec3f(0.018, 0.015, 0.014), 0.72 * cold_lip);
         rough = mix(rough, 0.18, 0.65 * cold_lip);
 
-        let scope_m = rumble * 0.49;
-        let behind = scope_m - crack.arrival_m;
-        let filled = smoothstep(0.0, 0.026, behind);
-        let seam_core = 1.0 - smoothstep(0.15 * crack.half_w, 1.35 * crack.half_w, crack.dist_m);
-        let seam_halo = 1.0 - smoothstep(0.9 * crack.half_w, 3.6 * crack.half_w, crack.dist_m);
-        let pulse = 0.80 + 0.20 * sin(crack.arrival_m * 38.0 - sim_t * 14.0);
-        let mag = (0.85 + 2.20 * roar_pk + 0.70 * gm.lava_sig.z) * pulse;
-        let core_c = lava_palette(roar_pk, 0.85 * seam_core);
-        let rim_c  = lava_palette(roar_pk, 0.18);
-        seam_emit = filled * (core_c * seam_core * mag + rim_c * seam_halo * 0.22 * mag);
+        // STRICT ZERO-LEAK GATE: zero glowing seams when rumble <= 0.001 (walk & challenge)!
+        if rumble > 0.001 {
+          let scope_m = rumble * 0.49;
+          let behind = scope_m - crack.arrival_m;
+          let filled = smoothstep(0.0, 0.026, behind) * smoothstep(0.001, 0.06, rumble);
+          let seam_core = 1.0 - smoothstep(0.15 * crack.half_w, 1.35 * crack.half_w, crack.dist_m);
+          let seam_halo = 1.0 - smoothstep(0.9 * crack.half_w, 3.6 * crack.half_w, crack.dist_m);
+          let pulse = 0.80 + 0.20 * sin(crack.arrival_m * 38.0 - sim_t * 14.0);
+          let mag = (0.85 + 2.20 * roar_pk + 0.70 * gm.lava_sig.z) * pulse;
+          let core_c = lava_palette(roar_pk, 0.85 * seam_core);
+          let rim_c  = lava_palette(roar_pk, 0.18);
+          seam_emit = filled * (core_c * seam_core * mag + rim_c * seam_halo * 0.22 * mag);
+        }
 
         // Subtle molten throat glow deep inside the roaring mouth cavern at roar peak!
-        let throat = in_mouth * smoothstep(0.06, 0.20, jd) * roar_pk;
-        seam_emit += vec3f(2.4, 0.18, 0.02) * (throat * 0.45);
+        if roar_pk > 0.001 {
+          let throat = in_mouth * smoothstep(0.06, 0.20, jd) * roar_pk;
+          seam_emit += vec3f(2.4, 0.18, 0.02) * (throat * 0.45);
+        }
       } else {
         let tone = hit.tone;
         albedo = mix(vec3f(0.072, 0.078, 0.086), vec3f(0.205, 0.194, 0.185), tone);
