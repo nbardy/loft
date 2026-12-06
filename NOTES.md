@@ -13,3 +13,13 @@ Wave 2 was scored 3.5/10. Its feedback identifies a pale mineral host, lit body 
 ## 2026-12-05 07:43 UTC · Apply the same contract to the rejected movie path
 
 Inspecting the rejected revision 8b0075d1 located the exact orange body flash: epic_transport adds impact shock times incision coverage on every stone. It also adds a minimum 0.16 orbital fill and an independent throat emitter. Those movie sources are absent in the study base. Bring forward the existing movie scene and its original reusable pose schedule so the fix reaches that consumer. Extract the socket cut and source evaluation into one shader include shared by the canonical composite and movie. Preserve the public material evaluator signature so other consumers keep working. A downstream-only patch would leave the failure executable when the original movie scene is used. The movie smoke check will exercise fixed-time rest, walking impact, roar and challenge inputs. Its body source should be zero even during a forced full-strength impact.
+
+# Face 03 · Volcanic wizard crown
+
+## 2026-12-06 18:05 UTC · Clay hypothesis
+
+The focal point is the small, sheltered gaze below two swept fracture blades. A broad projecting muzzle, paired nostrils, cheek shelves and a separate lower jaw carry the gorilla likeness even at rest. The crown grows from the brow and tapers into broken points. Shorter inner plates interrupt the skull dome. I will compare the front, three-quarter and side silhouettes in clay before shading.
+
+The portrait should have three value groups: black glass across the muzzle and shoulders, a dim studio field, and narrow bright window reflections leading to the eyes. Keep at least two fifths of the portrait quiet. Let the cold glass reflect neutral silver and reserve orange through deep red for the orbital cuts. A crown made from loose spikes risks reading as a headdress. Painting a glowing sigil would lose the cold carved bed seen in profile.
+
+Predicted on the primary portrait taps: 88–92% glass and the balance charcoal basalt, no granite. Rest will have zero direct eye, channel and body emission. At peak and summon, only the eyes and head hits recessed by more than 1 mm will emit. Independent pre-film source, facies, depth and finite-HDR passes will score those predictions.
