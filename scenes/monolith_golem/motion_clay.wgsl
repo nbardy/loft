@@ -1,9 +1,7 @@
-// Wave 1.6 Director's Cut: Fast 1-bounce sculptural obsidian-clay raymarcher with:
-// 1. Canonical 4-branch orbital fracture lava seams driven by dual-signal audio envelopes:
-//    - rumble_signal -> widens orbital lava seam spatial reach outward across brow & cheeks
-//    - roar_peak_signal -> surges HDR light magnitude & shifts molten orange -> incandescent crimson-red!
-// 2. Full cinematic camera choreography (low 3/4 arm-vault dolly -> crane-down look-up push-in ->
-//    tight crimson-red roar -> shockwave chest-beat micro-tremor -> heroic challenge pull-back & drift).
+// Obsidian Gorilla v4 — Wave 2 Study 05: `emerge_05_berserker_catapult`
+// True Jet-Black Volcanic Obsidian Raymarcher + Volcanic Crater / Bubbling Magma Geyser /
+// Synchronized Beat 5 Volcano Lava Fountain, Ash Plume & Radial Shockwave Ring.
+// STRICT BEAT 4-5 EYE & ORBITAL FISSURE GATE: MAT_EYE, halo, spill & seams are 0.000 in Beats 1-3!
 
 struct PosedBlock {
   center_radius: vec4f,
@@ -20,19 +18,26 @@ struct PosedMeta {
   com_yaw: vec4f,
   groups: array<vec4f, 8>,
   audit0: vec4f,
-  lava_sig: vec4f, // x: rumble_signal, y: roar_peak_signal, z: impact_flash, w: sim_time
+  lava_sig: vec4f,    // x: rumble_signal (strict 0 in Beats 1-3), y: roar_peak_signal, z: impact_flash, w: sim_time
+  volcano_sig: vec4f, // x: geyser_level, y: eruption_level, z: shockwave_r, w: rim_impact_flash
 }
 
 @group(1) @binding(0) var<storage, read> GolemBlocks: array<PosedBlock>;
 @group(1) @binding(1) var<storage, read> GolemMeta: array<PosedMeta>;
 
-const MAT_SKY:   u32 = 0u;
-const MAT_FLOOR: u32 = 1u;
-const MAT_DAIS:  u32 = 2u;
-const MAT_STONE: u32 = 3u;
-const MAT_HEAD:  u32 = 4u;
-const MAT_EYE:   u32 = 5u;
-const BIND_HEAD: vec3f = vec3f(-0.06, 2.08, 0.73);
+const MAT_SKY:    u32 = 0u;
+const MAT_FLOOR:  u32 = 1u;
+const MAT_CRATER: u32 = 2u;
+const MAT_LAVA:   u32 = 3u;
+const MAT_STONE:  u32 = 4u;
+const MAT_HEAD:   u32 = 5u;
+const MAT_EYE:    u32 = 6u;
+
+const BIND_HEAD:     vec3f = vec3f(-0.06, 2.08, 0.73);
+const CRATER_CENTER: vec2f = vec2f(0.0, -4.60);
+const CRATER_R_RIM:  f32   = 2.40;
+const RIM_Y:         f32   = 1.15;
+const LAVA_Y:        f32   = 0.68;
 
 @vertex fn vs_clay(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   let p = array(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
@@ -75,24 +80,72 @@ fn group_range(g: u32) -> vec2u {
   }
 }
 
+// Jagged basalt volcanic crater wall heightfield around CRATER_CENTER=(0, -4.60).
+// Front lip (z ~ -2.28, x ~ +-1.15) holds a clean RIM_Y=1.15m grab ledge; rear caldera crags rise to ~2.15m.
+fn crater_wall_height(xz: vec2f) -> f32 {
+  let rel = xz - CRATER_CENTER;
+  let r = length(rel);
+  let ang = atan2(rel.x, rel.y); // 0 = front (+Z), +-PI = back (-Z)
+  let front_notch = 1.0 - smoothstep(0.18, 1.05, abs(ang));
+  let jag = (0.34 * sin(ang * 5.0 + 0.6) + 0.22 * cos(ang * 9.0 - 0.8) + 0.14 * sin(ang * 15.0)) * (1.0 - 0.88 * front_notch);
+  let back_lift = 0.72 * smoothstep(0.45, 2.35, abs(ang));
+  let peak_h = RIM_Y + back_lift + jag;
+  // Asymmetric annular ridge peaking at r = CRATER_R_RIM (2.40m), sloping steeply inside and outside to y=0 by r=3.55m
+  let dr = r - CRATER_R_RIM;
+  let width = select(0.58, 1.08, dr > 0.0);
+  let ridge = exp(-(dr * dr) / (2.0 * width * width * 0.42));
+  let cutoff = 1.0 - smoothstep(3.25, 3.60, r);
+  return peak_h * ridge * cutoff;
+}
+
+// Bubbling molten lava surface + pre-eruption magma geyser dome inside the crater
+fn lava_surface_height(xz: vec2f, sim_t: f32, geyser: f32, erupt: f32) -> f32 {
+  let rel = xz - CRATER_CENTER;
+  let r = length(rel);
+  let bubble1 = 0.14 * max(0.0, sin(rel.x * 2.4 + sim_t * 3.8) * cos(rel.y * 2.6 - sim_t * 3.1));
+  let bubble2 = 0.12 * max(0.0, sin(r * 4.2 - sim_t * 6.5));
+  let geyser_center = length(rel - vec2f(0.25, 0.95));
+  let geyser_col = geyser * 1.45 * exp(-geyser_center * geyser_center * 1.35) * (0.82 + 0.18 * sin(sim_t * 17.0));
+  let erupt_swell = erupt * 0.65 * exp(-r * r * 0.35);
+  return LAVA_Y + bubble1 + bubble2 + geyser_col + erupt_swell;
+}
+
 struct MapHit { d: f32, mat: u32, tone: f32 }
 
 fn map_scene(p: vec3f) -> MapHit {
   let gm = GolemMeta[0];
+  let sim_t  = gm.lava_sig.w;
+  let geyser = gm.volcano_sig.x;
+  let erupt  = gm.volcano_sig.y;
+
+  // Foreground basalt ground plane with slight rocky relief outside crater
   var best_d = p.y;
   var best_m = MAT_FLOOR;
   var best_t = 0.0;
 
-  let d_dais_bound = length(p - vec3f(0.0, -0.2, 0.0)) - 2.95;
-  if d_dais_bound < best_d {
-    let dd = {{DAIS}}(p);
-    if dd < best_d {
-      best_d = dd;
-      best_m = MAT_DAIS;
-      best_t = 0.5;
+  // Volcanic Crater Rim & Bubbling Magma Pool
+  let rel_xz = p.xz - CRATER_CENTER;
+  let r_crater = length(rel_xz);
+  if r_crater < 4.2 && p.y < 3.4 {
+    let wh = crater_wall_height(p.xz);
+    let d_wall = (p.y - wh) * 0.52;
+    if d_wall < best_d && wh > 0.03 {
+      best_d = d_wall;
+      best_m = MAT_CRATER;
+      best_t = clamp(wh / 2.2, 0.0, 1.0);
+    }
+    if r_crater < CRATER_R_RIM + 0.08 {
+      let lh = lava_surface_height(p.xz, sim_t, geyser, erupt);
+      let d_lava = max((p.y - lh) * 0.55, r_crater - CRATER_R_RIM);
+      if d_lava < best_d {
+        best_d = d_lava;
+        best_m = MAT_LAVA;
+        best_t = clamp((lh - LAVA_Y) / 1.4, 0.0, 1.0);
+      }
     }
   }
 
+  // 65 Posed Jet-Black Obsidian Slabs
   for (var g: u32 = 0u; g < 7u; g = g + 1u) {
     let gs = gm.groups[g];
     let gd = length(p - gs.xyz) - gs.w;
@@ -113,6 +166,7 @@ fn map_scene(p: vec3f) -> MapHit {
     }
   }
 
+  // Sculpted Obsidian Gorilla Head & Eyes
   let hs = gm.groups[7];
   let hd_bound = length(p - hs.xyz) - hs.w;
   if hd_bound < best_d {
@@ -162,10 +216,10 @@ fn calc_normal(p: vec3f) -> vec3f {
 fn soft_shadow(ro: vec3f, rd: vec3f, tmin: f32, tmax: f32, k: f32) -> f32 {
   var res = 1.0;
   var t = tmin;
-  for (var i = 0u; i < 42u; i = i + 1u) {
+  for (var i = 0u; i < 40u; i = i + 1u) {
     let h = map_scene(ro + rd * t).d;
     res = min(res, clamp(k * h / max(t, 1e-4), 0.0, 1.0));
-    t += clamp(h, 0.015, 0.35);
+    t += clamp(h, 0.018, 0.38);
     if res < 0.004 || t > tmax { break; }
   }
   return clamp(res, 0.0, 1.0);
@@ -183,8 +237,7 @@ fn calc_ao(p: vec3f, n: vec3f) -> f32 {
   return clamp(1.0 - 1.85 * occ, 0.08, 1.0);
 }
 
-// Canonical 4-branch orbital fracture network (from obsidian_part.wgsl) in head-local coordinates!
-// Evaluates (signed_distance_m, arrival_m, half_width_m) across brow, nasal bridge, and cheek slips.
+// Canonical 4-branch orbital fracture network in head-local coordinates
 struct CrackHit { dist_m: f32, arrival_m: f32, half_w: f32 }
 
 fn eval_orbital_branch(q_head: vec3f, origin: vec3f, side: f32, upper: bool, fork: bool) -> CrackHit {
@@ -220,7 +273,6 @@ fn eval_face_fissures(q_head: vec3f) -> CrackHit {
       if c.dist_m < best.dist_m { best = c; }
     }
   }
-  // Additional nasal-bridge & crown-cleft connecting veins for fierce symmetry during roar
   let bridge_s = clamp(q_head.y - 0.05, 0.0, 0.26);
   let bridge_d = length(vec2f(q_head.x - 0.018 * sin(34.0 * bridge_s), q_head.z - 0.44));
   let bridge_c = CrackHit(bridge_d, 0.14 + bridge_s, 0.0068 * (1.0 - 0.4 * bridge_s / 0.26));
@@ -228,28 +280,86 @@ fn eval_face_fissures(q_head: vec3f) -> CrackHit {
   return best;
 }
 
-// Dual-signal molten palette:
-// roar_peak = 0 -> warm molten amber-orange
-// roar_peak = 1 -> fierce incandescent volcanic crimson-red!
 fn lava_palette(roar_peak: f32, core_hot: f32) -> vec3f {
-  let warm_core = vec3f(3.2, 1.38, 0.18);
-  let warm_rim  = vec3f(1.6, 0.40, 0.03);
-  let red_core  = vec3f(7.8, 0.95, 0.11);
-  let red_rim   = vec3f(5.2, 0.16, 0.015);
+  let warm_core = vec3f(3.4, 1.45, 0.18);
+  let warm_rim  = vec3f(1.6, 0.38, 0.03);
+  let red_core  = vec3f(8.2, 0.98, 0.10);
+  let red_rim   = vec3f(5.4, 0.15, 0.014);
   let c = mix(warm_core, red_core, roar_peak);
   let r = mix(warm_rim,  red_rim,  roar_peak);
   return mix(r, c, clamp(core_hot, 0.0, 1.0));
 }
 
 fn ember_glow_dual(p: vec3f, n: vec3f, eye_c: vec3f, rumble: f32, roar_pk: f32, boost: f32) -> vec3f {
+  if boost <= 0.0001 { return vec3f(0.0); }
   let to_e = eye_c - p;
   let d2 = dot(to_e, to_e);
   let inv_d = inverseSqrt(max(d2, 1e-5));
   let face = max(0.0, dot(n, to_e * inv_d));
-  let radius_reach = mix(0.55, 1.15, max(rumble, roar_pk));
-  let fall = (1.0 - smoothstep(0.08, radius_reach, sqrt(d2))) * 0.052 / (0.042 + d2);
-  let tint = mix(vec3f(2.5, 0.78, 0.11), vec3f(4.2, 0.34, 0.04), roar_pk);
+  let radius_reach = mix(0.55, 1.18, max(rumble, roar_pk));
+  let fall = (1.0 - smoothstep(0.08, radius_reach, sqrt(d2))) * 0.055 / (0.042 + d2);
+  let tint = mix(vec3f(2.6, 0.80, 0.11), vec3f(4.4, 0.32, 0.04), roar_pk);
   return tint * (face * fall * boost);
+}
+
+// Volumetric Beat 5 Volcano Lava Column, Ash Mushroom Plume & Radial Shockwave Ring
+fn eval_volcano_plume(ro: vec3f, rd: vec3f, max_t: f32, sim_t: f32, geyser: f32, erupt: f32, shock_r: f32) -> vec3f {
+  var acc = vec3f(0.0);
+
+  // 1. Pre-eruption Magma Geyser Curtain (Beat 1-2)
+  if geyser > 0.01 {
+    let gc = vec3f(0.25, 1.45, -3.65);
+    let tg = dot(gc - ro, rd);
+    if tg > 0.1 && tg < max_t {
+      let pg = ro + rd * tg;
+      let r_xy = length(vec2f(pg.x - gc.x, (pg.z - gc.z) * 1.2));
+      let h_band = smoothstep(0.55, 1.05, pg.y) * (1.0 - smoothstep(1.35, 2.55 * geyser + 0.6, pg.y));
+      let jet = exp(-r_xy * r_xy * 2.1) * h_band * geyser;
+      let flick = 0.78 + 0.22 * sin(pg.y * 8.0 - sim_t * 20.0);
+      acc += vec3f(4.8, 1.25, 0.14) * (jet * flick * 0.85);
+    }
+  }
+
+  // 2. Beat 5 Synchronized Towering Lava Fountain + Ash Plume + Expanding Shockwave Ring!
+  if erupt > 0.01 {
+    // Analytic intersection with central crater plane z = -4.60 for towering lava column
+    let col_c = vec3f(CRATER_CENTER.x, 0.0, CRATER_CENTER.y);
+    let tc = dot(col_c - ro, rd);
+    if tc > 0.5 && tc < max_t {
+      let pc = ro + rd * tc;
+      let rx = abs(pc.x - CRATER_CENTER.x);
+      let y_rel = pc.y - LAVA_Y;
+      let col_h = 9.8 * erupt;
+      if y_rel > -0.2 && y_rel < col_h + 3.0 {
+        let sway = 0.25 * sin(y_rel * 0.9 - sim_t * 9.0);
+        let core_w = mix(1.05, 0.42, clamp(y_rel / max(1.0, col_h), 0.0, 1.0));
+        let core = exp(-pow((rx - sway) / max(0.2, core_w), 2.0)) * smoothstep(-0.1, 0.6, y_rel) * (1.0 - smoothstep(col_h * 0.65, col_h, y_rel));
+        let turb = 0.72 + 0.28 * sin(y_rel * 3.4 - sim_t * 16.0) * cos(pc.x * 2.7 + sim_t * 7.0);
+        let hot_col = mix(vec3f(6.5, 0.85, 0.08), vec3f(11.0, 3.8, 0.65), clamp(core * turb, 0.0, 1.0));
+        acc += hot_col * (core * turb * erupt * 1.15);
+
+        // Billowing glowing mushroom ash cap above y = 4.2m
+        let cap_y = mix(3.2, 6.8, erupt);
+        let cap_d = length(vec2f((pc.x - CRATER_CENTER.x) * 0.34, (pc.y - cap_y) * 0.42));
+        let cap = exp(-cap_d * cap_d * 1.8) * smoothstep(0.25, 0.95, erupt);
+        acc += vec3f(2.4, 0.45, 0.06) * (cap * (0.65 + 0.35 * turb));
+      }
+    }
+
+    // 3. Expanding Incandescent Radial Shockwave Ring at y = 2.0m around CRATER_CENTER
+    if shock_r > 0.2 && abs(rd.y) > 0.01 {
+      let t_ring = (2.05 - ro.y) / rd.y;
+      if t_ring > 0.3 && t_ring < max_t {
+        let pr = ro + rd * t_ring;
+        let rr = length(pr.xz - CRATER_CENTER);
+        let dr = abs(rr - shock_r);
+        let ring = exp(-dr * dr * 5.5) * exp(-shock_r * 0.14);
+        acc += vec3f(7.5, 2.1, 0.32) * (ring * 1.35);
+      }
+    }
+  }
+
+  return acc;
 }
 
 fn aces_film(x: vec3f) -> vec3f {
@@ -265,81 +375,69 @@ fn make_camera(uv_ndc: vec2f, aspect: f32) -> array<vec3f, 2> {
   let mode = u32(round(clamp({{CAM_MODE}}(), 0.0, 3.0)));
   let t = clamp({{NOW_TIME}}(), 0.0, 8.5);
   let gm = GolemMeta[0];
-  let com = vec3f(gm.com_yaw.x, 0.0, gm.com_yaw.z);
   let head_w = gm.head_pos_jaw.xyz;
 
-  var eye = vec3f(0.0, 1.55, 7.6);
-  var at  = vec3f(0.0, 1.42, 0.0);
-  var fov_deg = 35.0;
-
-  let walk_fwd3 = vec3f(sin(0.56), 0.0, cos(0.56));
-  let walk_rgt3 = vec3f(cos(0.56), 0.0, -sin(0.56));
+  var eye = vec3f(0.0, 2.20, 8.20);
+  var at  = vec3f(0.0, 1.50, -1.60);
+  var fov_deg = 38.0;
 
   if mode == 0u {
-    // Grounded v3 Full Cinematic Director's Cut Camera Choreography:
-    // 0.0-2.4s: Dynamic low 3/4 tracking dolly (character-Right side -> striding LEFT-TO-RIGHT!)
-    // 2.4-3.9s: Crane-down & slow push-in as he pivots & cranes head up while lava seams grow
-    // 3.9-5.3s: Visceral low-angle hero roar with CLEAN FULL CROWN HEADROOM!
-    // 5.3-6.6s: Dynamic 3/4 chest-beat framing + damped shockwave camera micro-tremor on each strike!
-    // 6.6-8.0s: Heroic low-angle pull-back & slow drift framing the wide challenge stance!
-    let b2 = sm5(2.36, 3.55, t);
-    let b3 = sm5(3.75, 4.22, t);
-    let b4 = sm5(5.22, 5.64, t);
-    let b5 = sm5(6.55, 7.25, t);
+    // Full 8.5s Berserker Catapult Director's Cut Camera Choreography:
+    // Beat 1-2 (0.0-2.2s): Low dramatic 3/4 framing bubbling caldera + rim-grab silhouette
+    // Beat 3   (2.2-3.8s): Dynamic tracking tilt up over catapult parabola -> crashes down on ground slam!
+    // Beat 4   (3.8-5.8s): Visceral push-in for crimson eye-glow roar & double-time chest pound!
+    // Beat 5   (5.8-8.5s): Heroic low-angle wide pull-back framing raised wizard arms + towering volcano behind!
+    let b2 = sm5(1.15, 2.15, t);
+    let b3 = sm5(2.20, 3.16, t);
+    let b4 = sm5(3.75, 4.30, t);
+    let b5 = sm5(5.85, 6.72, t);
 
-    // Low 3/4 tracking dolly on character-Right (-walk_rgt3) side so stride travels left-to-right!
-    let e1 = com - walk_rgt3 * 5.20 + walk_fwd3 * 2.55 + vec3f(0.0, 1.34, 0.0);
-    let a1 = com + walk_fwd3 * 0.18 + vec3f(0.0, 1.28, 0.0);
+    let e1 = vec3f(1.85, 2.35, 3.40);
+    let a1 = vec3f(0.0, 1.15, -3.40);
 
-    // Crane-down & slow push-in for pivot + look-up lava seam expansion
-    let u2 = sm5(2.40, 3.85, t);
-    let e2 = mix(vec3f(-0.45, 1.28, 5.60), vec3f(0.08, 1.40, 4.95), u2);
-    let a2 = mix(vec3f(0.00, 1.54, 0.15), vec3f(0.00, 1.94, 0.30), u2);
+    let e2 = vec3f(2.40, 2.15, 4.65);
+    let a2 = vec3f(0.0, 1.55, -2.55);
 
-    // Visceral low-hero roar with clean +20% skull crown headroom (zero top-edge clipping!)
-    let u3 = sm5(3.92, 5.20, t);
-    let e3 = mix(vec3f(0.04, 1.48, 4.88), vec3f(-0.14, 1.56, 4.68), u3);
-    let a3 = vec3f(0.00, 2.04, 0.34);
+    let air_lift = sin(3.14159265 * clamp((t - 2.24) / 0.92, 0.0, 1.0));
+    let e3 = vec3f(2.10, 1.75 + 0.55 * air_lift, 6.40);
+    let a3 = vec3f(0.0, 1.25 + 1.35 * air_lift, mix(-2.20, 0.20, sm5(2.24, 3.16, t)));
 
-    // Chest beats: dynamic 3/4 depth framing so wide overswing arcs & sternum recoil pop!
-    let e4 = vec3f(0.88, 1.44, 6.55);
-    let a4 = vec3f(0.00, 1.52, 0.12);
+    let e4 = vec3f(-0.75, 1.55, 5.25);
+    let a4 = vec3f(0.0, 1.85, 0.15);
 
-    // Challenge stance: heroic pull-back + slow lateral drift framing 4.8 m open span!
-    let drift = mix(-0.38, 0.42, sm5(6.70, 8.00, t));
-    let e5 = vec3f(drift, 1.42, 8.15);
-    let a5 = vec3f(0.00, 1.50, 0.16);
+    let e5 = vec3f(0.35, 1.35, 8.85);
+    let a5 = vec3f(0.0, 2.65, -0.85);
 
     eye = mix(mix(mix(mix(e1, e2, b2), e3, b3), e4, b4), e5, b5);
     at  = mix(mix(mix(mix(a1, a2, b2), a3, b3), a4, b4), a5, b5);
-    fov_deg = mix(mix(mix(34.0, 36.0, b3), 36.0, b4), 38.0, b5);
+    fov_deg = mix(mix(mix(38.0, 42.0, b3), 36.0, b4), 48.0, b5);
 
-    // Damped shockwave camera micro-tremor on braking plant (2.40s) & chest-beat impacts (5.66, 6.02, 6.38s)!
-    let tr = {{CAM_TREMOR}}(t, 2.40, 0.035, 18.0, 10.0)
-           + {{CAM_TREMOR}}(t, 5.66, 0.095, 22.0, 11.0)
-           + {{CAM_TREMOR}}(t, 6.02, 0.095, 22.0, 11.0)
-           + {{CAM_TREMOR}}(t, 6.38, 0.115, 21.0, 10.0);
+    // Damped shockwave camera micro-tremor on rim slams, seismic ground slam, 6 chest hits & volcano detonation!
+    let tr = {{CAM_TREMOR}}(t, 1.68, 0.045, 20.0, 10.0)
+           + {{CAM_TREMOR}}(t, 1.92, 0.040, 20.0, 10.0)
+           + {{CAM_TREMOR}}(t, 3.16, 0.240, 24.0,  7.5)
+           + {{CAM_TREMOR}}(t, 4.30, 0.075, 22.0, 12.0)
+           + {{CAM_TREMOR}}(t, 4.52, 0.075, 22.0, 12.0)
+           + {{CAM_TREMOR}}(t, 4.74, 0.080, 22.0, 12.0)
+           + {{CAM_TREMOR}}(t, 4.96, 0.080, 22.0, 12.0)
+           + {{CAM_TREMOR}}(t, 5.18, 0.085, 22.0, 12.0)
+           + {{CAM_TREMOR}}(t, 5.40, 0.095, 22.0, 11.0)
+           + {{CAM_TREMOR}}(t, 6.72, 0.160, 19.0,  5.5)
+           + {{CAM_TREMOR}}(t, 6.80, 0.220, 17.0,  4.0);
     eye += vec3f(tr.x, tr.y, 0.0);
     at  += vec3f(tr.x * 0.45, tr.y * 0.45, 0.0);
   } else if mode == 1u {
-    // Grounded v3 Real Gorilla Stride Showcase (0.0-2.4 s):
-    // 0.0-1.15 s: pure level side-profile (moving LEFT-TO-RIGHT matching real gorilla ref!)
-    // 1.15-2.15 s: smooth sweep to low 3/4 perspective over the floor grid!
-    let sweep = sm5(1.15, 2.15, t);
-    let e_side = com - walk_rgt3 * 9.60 + vec3f(0.0, 1.30, 0.0);
-    let a_side = com + vec3f(0.0, 1.28, 0.0);
-    let e_34   = com - walk_rgt3 * 5.20 + walk_fwd3 * 3.70 + vec3f(0.0, 1.38, 0.0);
-    let a_34   = com + walk_fwd3 * 0.15 + vec3f(0.0, 1.28, 0.0);
-    eye = mix(e_side, e_34, sweep);
-    at  = mix(a_side, a_34, sweep);
-    fov_deg = mix(22.0, 31.0, sweep);
+    // Pure side-profile trajectory audit (crater z=-4.6 -> rim z=-2.28 -> apex y=2.87 -> slam z=+0.05)
+    eye = vec3f(11.5, 2.10, -1.80);
+    at  = vec3f(0.0, 1.75, -1.80);
+    fov_deg = 34.0;
   } else if mode == 2u {
-    // Pure Level Side-Profile Reference-Match Camera (character-Right side -> striding LEFT-TO-RIGHT!)
-    eye = com - walk_rgt3 * 9.80 + vec3f(0.0, 1.30, 0.0);
-    at  = com + vec3f(0.0, 1.28, 0.0);
-    fov_deg = 22.0;
+    // Wide volcanic caldera + eruption overview
+    eye = vec3f(3.8, 2.4, 9.4);
+    at  = vec3f(0.0, 2.4, -1.4);
+    fov_deg = 48.0;
   } else {
-    // Head-Tracked Face Close-Up for Zero-Leak Dual-Signal Lava Audit
+    // Head-tracked face close-up for Beat 1-3 zero-glow vs Beat 4-5 crimson ignition audit
     let yaw = gm.com_yaw.w;
     let face_fwd = vec3f(sin(yaw), 0.0, cos(yaw));
     let face_rgt = vec3f(cos(yaw), 0.0, -sin(yaw));
@@ -371,18 +469,21 @@ fn nonfinite(c: vec3f) -> bool {
   let rd = cam[1];
 
   let gm0 = GolemMeta[0];
-  let rumble_bg = gm0.lava_sig.x;
-  let roar_pk_bg = gm0.lava_sig.y;
+  let erupt_bg  = gm0.volcano_sig.y;
+  let geyser_bg = gm0.volcano_sig.x;
+  let shock_bg  = gm0.volcano_sig.z;
+  let sim_t_bg  = gm0.lava_sig.w;
 
-  // Moody twilight volcanic studio backdrop (subtly warms toward deep ember during roar peak)
+  // Volcanic twilight ash sky — glows fierce crimson-orange during Beat 5 volcano detonation
   let h = clamp(rd.y * 0.5 + 0.5, 0.0, 1.0);
-  var col = mix(vec3f(0.022, 0.028, 0.038), vec3f(0.080, 0.104, 0.130), smoothstep(0.30, 0.85, h));
-  let horizon_glow = exp(-10.0 * abs(rd.y + 0.02)) * 0.06;
-  col += mix(vec3f(0.10, 0.12, 0.15), vec3f(0.24, 0.08, 0.04), roar_pk_bg * 0.55) * horizon_glow;
+  var col = mix(vec3f(0.020, 0.018, 0.024), vec3f(0.058, 0.068, 0.088), smoothstep(0.28, 0.88, h));
+  let horizon_glow = exp(-7.5 * abs(rd.y + 0.01));
+  let caldera_glow = vec3f(0.45, 0.11, 0.02) * (0.28 + 0.35 * geyser_bg + 1.85 * erupt_bg);
+  col += caldera_glow * horizon_glow;
 
   var t = 0.05;
   var hit = MapHit(1e5, MAT_SKY, 0.0);
-  let max_t = 38.0;
+  let max_t = 42.0;
   for (var step = 0u; step < 96u; step = step + 1u) {
     let p = ro + rd * t;
     let m = map_scene(p);
@@ -390,9 +491,11 @@ fn nonfinite(c: vec3f) -> bool {
       hit = m;
       break;
     }
-    t += m.d * 0.92;
+    t += m.d * 0.90;
     if t > max_t { break; }
   }
+
+  let hit_t = select(max_t, t, hit.mat != MAT_SKY);
 
   if hit.mat != MAT_SKY {
     let p = ro + rd * t;
@@ -403,55 +506,75 @@ fn nonfinite(c: vec3f) -> bool {
     let rumble  = gm.lava_sig.x;
     let roar_pk = gm.lava_sig.y;
     let sim_t   = gm.lava_sig.w;
+    let eye_gate = max(rumble, roar_pk);
 
-    if hit.mat == MAT_EYE {
-      let eye_c = select(gm.eye_r.xyz, gm.eye_l.xyz, hit.tone < 0.5);
-      let ql = {{Q_ROT}}(gm.head_q_inv, p - eye_c);
-      let r = length(vec2f(ql.x / 0.060, ql.y / 0.048));
-      let core_hot = 1.0 - smoothstep(0.10, 1.05, r);
-      let swirl = 0.5 + 0.5 * sin(ql.x * 55.0 + sim_t * 6.5) * cos(ql.y * 65.0 - sim_t * 5.0);
-      // Warm molten orange at rumble -> blazing incandescent crimson-red at roar_peak!
-      let eye_col = lava_palette(roar_pk, core_hot * (0.72 + 0.28 * swirl));
-      col = eye_col * (0.95 + 0.55 * rumble + 1.10 * roar_pk);
+    if hit.mat == MAT_LAVA {
+      let rel = p.xz - CRATER_CENTER;
+      let swirl = 0.5 + 0.5 * sin(rel.x * 3.8 + sim_t * 2.8) * cos(rel.y * 3.6 - sim_t * 2.2);
+      let crust = smoothstep(0.55, 0.85, swirl) * (1.0 - 0.65 * max(geyser_bg, erupt_bg));
+      let hot = clamp(0.45 + 0.55 * hit.tone + 0.35 * max(geyser_bg, erupt_bg), 0.0, 1.0);
+      let lava_c = mix(vec3f(3.8, 0.72, 0.06), vec3f(9.5, 3.2, 0.42), hot);
+      col = mix(lava_c, vec3f(0.035, 0.014, 0.010), crust * 0.78);
+    } else if hit.mat == MAT_EYE {
+      // STRICT BEAT 4-5 EYE GATE: 100% cold jet-black glossy obsidian during Beats 1-3!
+      if eye_gate <= 0.001 {
+        let ndv = max(0.001, dot(n, v));
+        let fres = 0.05 + 0.95 * pow(1.0 - ndv, 5.0);
+        col = vec3f(0.003, 0.003, 0.004) + vec3f(0.28, 0.32, 0.38) * (fres * 0.25);
+      } else {
+        let eye_c = select(gm.eye_r.xyz, gm.eye_l.xyz, hit.tone < 0.5);
+        let ql = {{Q_ROT}}(gm.head_q_inv, p - eye_c);
+        let r = length(vec2f(ql.x / 0.060, ql.y / 0.048));
+        let core_hot = 1.0 - smoothstep(0.10, 1.05, r);
+        let swirl = 0.5 + 0.5 * sin(ql.x * 55.0 + sim_t * 6.5) * cos(ql.y * 65.0 - sim_t * 5.0);
+        let eye_col = lava_palette(roar_pk, core_hot * (0.72 + 0.28 * swirl));
+        col = eye_col * eye_gate * (1.05 + 0.60 * rumble + 1.35 * roar_pk);
+      }
     } else {
-      let key_dir = normalize(vec3f(-0.56, 0.74, 0.37));
-      let rim_dir = normalize(vec3f( 0.52, 0.48, -0.71));
-      let sh = soft_shadow(p + n * 0.012, key_dir, 0.03, 12.0, 10.0);
+      let key_dir = normalize(vec3f(-0.48, 0.76, 0.44));
+      let crater_dir = normalize(vec3f(CRATER_CENTER.x, 1.85 + 3.5 * erupt_bg, CRATER_CENTER.y) - p);
+      let sh = soft_shadow(p + n * 0.014, key_dir, 0.03, 12.0, 10.0);
       let ao = calc_ao(p, n);
 
-      var albedo = vec3f(0.15, 0.15, 0.15);
-      var rough = 0.50;
+      var albedo = vec3f(0.005, 0.006, 0.008);
+      var rough = 0.10;
       var seam_emit = vec3f(0.0);
 
       if hit.mat == MAT_FLOOR {
+        // Dark charred volcanic basalt foreground slab
         let g1 = abs(fract(p.xz + 0.5) - 0.5);
-        let major = 1.0 - smoothstep(0.012, 0.028, min(g1.x, g1.y));
-        let g2 = abs(fract(p.xz * 2.0 + 0.5) - 0.5);
-        let minor = 1.0 - smoothstep(0.008, 0.020, min(g2.x, g2.y));
-        let fade = exp(-0.014 * dot(p.xz, p.xz));
-        let base = vec3f(0.055, 0.062, 0.072);
-        albedo = mix(base, vec3f(0.18, 0.20, 0.23), (0.30 * minor + 0.72 * major) * fade);
-        rough = 0.84;
-      } else if hit.mat == MAT_DAIS {
-        let cut = 1.0 - smoothstep(0.002, 0.035, {{CUTS}}(p, p));
-        albedo = mix(vec3f(0.095, 0.098, 0.105), vec3f(0.02, 0.02, 0.024), cut);
-        rough = 0.74;
+        let crack = 1.0 - smoothstep(0.015, 0.042, min(g1.x, g1.y));
+        let fade = exp(-0.018 * dot(p.xz, p.xz));
+        albedo = mix(vec3f(0.018, 0.017, 0.020), vec3f(0.042, 0.038, 0.042), (1.0 - crack) * fade);
+        rough = 0.76;
+        // Subtle radial impact fracture flash on ground slam (t ~ 3.16s)
+        let slam_r = length(p.xz - vec2f(0.0, 0.45));
+        let slam_ring = exp(-pow(slam_r - 1.35, 2.0) * 3.5) * gm.lava_sig.z * select(1.0, 0.0, sim_t > 3.78);
+        seam_emit += vec3f(3.8, 0.85, 0.08) * (slam_ring * crack * 0.9);
+      } else if hit.mat == MAT_CRATER {
+        // Jagged charred volcanic basalt crater rim (glows warm on inner lip facing magma)
+        let r_inner = length(p.xz - CRATER_CENTER);
+        let rim_heat = (1.0 - smoothstep(1.9, 2.55, r_inner)) * smoothstep(0.55, 1.35, p.y);
+        albedo = vec3f(0.016, 0.015, 0.018);
+        rough = 0.68;
+        seam_emit += vec3f(1.8, 0.32, 0.03) * (rim_heat * (0.28 + 0.45 * geyser_bg + 0.90 * erupt_bg));
       } else if hit.mat == MAT_HEAD {
+        // TRUE JET-BLACK VOLCANIC OBSIDIAN HEAD (conchoidal glass cleavage, zero pale grey granite!)
         let q_loc = {{Q_ROT}}(gm.head_q_inv, p - gm.head_pos_jaw.xyz);
         let jd = max(0.0, gm.head_pos_jaw.w);
-        let in_mouth = smoothstep(0.15, 0.38, q_loc.z) * (1.0 - smoothstep(0.0, 0.26, abs(q_loc.y + 0.28 + 0.45 * jd))) * (1.0 - smoothstep(0.18, 0.32, abs(q_loc.x)));
-        albedo = mix(vec3f(0.145, 0.140, 0.138), vec3f(0.008, 0.004, 0.004), in_mouth * smoothstep(0.02, 0.12, jd) * (1.0 - ao * 0.45));
-        rough = 0.34;
+        let ripple = 0.5 + 0.5 * sin(dot(q_loc, vec3f(26.0, 19.0, 14.0)) + 1.8 * sin(q_loc.y * 15.0));
+        albedo = mix(vec3f(0.0025, 0.0030, 0.0042), vec3f(0.0085, 0.0095, 0.0120), ripple);
+        rough = mix(0.06, 0.16, ripple);
 
-        // Dual-Signal Sound-Driven Orbital Lava Seams!
-        // rumble_signal expands spatial scope outward from eye sockets (0 -> 0.48 m)!
-        // roar_peak_signal surges HDR magnitude & shifts color amber-orange -> volcanic crimson-red!
+        let in_mouth = smoothstep(0.15, 0.38, q_loc.z) * (1.0 - smoothstep(0.0, 0.26, abs(q_loc.y + 0.28 + 0.45 * jd))) * (1.0 - smoothstep(0.18, 0.32, abs(q_loc.x)));
+        albedo = mix(albedo, vec3f(0.001, 0.0005, 0.0005), in_mouth * smoothstep(0.02, 0.12, jd));
+
         let crack = eval_face_fissures(q_loc);
         let cold_lip = 1.0 - smoothstep(0.75 * crack.half_w, 2.8 * crack.half_w, crack.dist_m);
-        albedo = mix(albedo, vec3f(0.018, 0.015, 0.014), 0.72 * cold_lip);
-        rough = mix(rough, 0.18, 0.65 * cold_lip);
+        albedo = mix(albedo, vec3f(0.0015, 0.0012, 0.0012), 0.80 * cold_lip);
+        rough = mix(rough, 0.08, 0.65 * cold_lip);
 
-        // STRICT ZERO-LEAK GATE: zero glowing seams when rumble <= 0.001 (walk & challenge)!
+        // STRICT BEAT 4-5 ORBITAL FISSURE GATE: strictly 0 in Beats 1-3!
         if rumble > 0.001 {
           let scope_m = rumble * 0.49;
           let behind = scope_m - crack.arrival_m;
@@ -459,62 +582,74 @@ fn nonfinite(c: vec3f) -> bool {
           let seam_core = 1.0 - smoothstep(0.15 * crack.half_w, 1.35 * crack.half_w, crack.dist_m);
           let seam_halo = 1.0 - smoothstep(0.9 * crack.half_w, 3.6 * crack.half_w, crack.dist_m);
           let pulse = 0.80 + 0.20 * sin(crack.arrival_m * 38.0 - sim_t * 14.0);
-          let mag = (0.85 + 2.20 * roar_pk + 0.70 * gm.lava_sig.z) * pulse;
+          let mag = (0.95 + 2.40 * roar_pk + 0.70 * gm.lava_sig.z) * pulse;
           let core_c = lava_palette(roar_pk, 0.85 * seam_core);
           let rim_c  = lava_palette(roar_pk, 0.18);
           seam_emit = filled * (core_c * seam_core * mag + rim_c * seam_halo * 0.22 * mag);
         }
-
-        // Subtle molten throat glow deep inside the roaring mouth cavern at roar peak!
         if roar_pk > 0.001 {
           let throat = in_mouth * smoothstep(0.06, 0.20, jd) * roar_pk;
-          seam_emit += vec3f(2.4, 0.18, 0.02) * (throat * 0.45);
+          seam_emit += vec3f(2.8, 0.20, 0.02) * (throat * 0.55);
         }
       } else {
+        // TRUE JET-BLACK VOLCANIC OBSIDIAN BODY SLABS (albedo 0.002-0.010, glossy cleavage roughness 0.05-0.17!)
         let tone = hit.tone;
-        albedo = mix(vec3f(0.072, 0.078, 0.086), vec3f(0.205, 0.194, 0.185), tone);
-        rough = mix(0.50, 0.28, tone);
+        let conch = 0.5 + 0.5 * sin(p.x * 14.0 + p.y * 19.0 + p.z * 11.0);
+        albedo = mix(vec3f(0.0020, 0.0024, 0.0034), vec3f(0.0095, 0.0105, 0.0130), tone * 0.65 + conch * 0.35);
+        rough = mix(0.055, 0.175, 0.55 * (1.0 - tone) + 0.45 * conch);
       }
 
       let ndl = max(0.0, dot(n, key_dir));
       let ndv = max(0.001, dot(n, v));
       let hvec = normalize(key_dir + v);
       let ndh = max(0.0, dot(n, hvec));
-      let fresnel = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
-      let spec_p = mix(14.0, 72.0, 1.0 - rough);
-      let spec = pow(ndh, spec_p) * (0.18 + 0.55 * (1.0 - rough)) * sh;
+      let fresnel = 0.045 + 0.955 * pow(1.0 - ndv, 5.0);
+      let spec_p = mix(24.0, 140.0, 1.0 - rough);
+      let spec = pow(ndh, spec_p) * (0.35 + 1.15 * (1.0 - rough)) * sh;
 
-      let key_col = vec3f(2.10, 1.88, 1.58) * (ndl * sh);
-      let sky_fill = vec3f(0.18, 0.26, 0.38) * (0.5 + 0.5 * n.y) * ao;
-      let ground_bounce = vec3f(0.18, 0.13, 0.09) * max(0.0, -n.y) * ao * 0.80;
-      let rim = vec3f(0.55, 0.72, 0.92) * (pow(1.0 - ndv, 2.8) * max(0.0, dot(n, rim_dir)) * 0.95 * ao);
+      // Volcanic caldera & Beat 5 eruption fiery backlight grazing glossy obsidian edges!
+      let h_vol = normalize(crater_dir + v);
+      let ndh_vol = max(0.0, dot(n, h_vol));
+      let ndl_vol = max(0.0, dot(n, crater_dir));
+      let vol_pow = 0.85 + 0.75 * geyser_bg + 3.80 * erupt_bg;
+      let vol_spec = pow(ndh_vol, mix(18.0, 96.0, 1.0 - rough)) * (0.45 + 0.85 * (1.0 - rough));
+      let vol_rim = vec3f(2.8, 0.58, 0.08) * vol_pow * (ndl_vol * 0.45 + vol_spec * 0.95 + pow(1.0 - ndv, 3.2) * 0.55) * ao;
 
-      var lit = albedo * (key_col + sky_fill + ground_bounce)
-              + vec3f(1.25, 1.15, 1.05) * (spec + fresnel * 0.16 * ao)
-              + rim + seam_emit;
+      let key_col = vec3f(1.85, 1.78, 1.65) * (ndl * sh);
+      let sky_fill = vec3f(0.14, 0.19, 0.28) * (0.5 + 0.5 * n.y) * ao;
+      let magma_bounce = vec3f(0.55, 0.14, 0.02) * max(0.0, -n.y) * ao * (0.55 + 0.85 * max(geyser_bg, erupt_bg));
 
-      // Dynamic orange -> crimson-red radiance spill from eyes & widening lava seams onto brow/cheeks/shoulders!
+      var lit = albedo * (key_col + sky_fill + magma_bounce)
+              + vec3f(1.15, 1.20, 1.30) * (spec + fresnel * 0.24 * ao)
+              + vol_rim + seam_emit;
+
+      // Strictly gated eye radiance spill (0 in Beats 1-3!)
       let spill = ember_glow_dual(p, n, gm.eye_l.xyz, rumble, roar_pk, boost)
                 + ember_glow_dual(p, n, gm.eye_r.xyz, rumble, roar_pk, boost);
-      lit += (albedo * 0.90 + vec3f(0.06, 0.025, 0.008)) * spill;
+      lit += (albedo * 0.95 + vec3f(0.055, 0.022, 0.008)) * spill;
 
-      let fog = 1.0 - exp(-0.0014 * t * t);
-      col = mix(lit, vec3f(0.042, 0.052, 0.066), fog);
+      let fog = 1.0 - exp(-0.0012 * t * t);
+      col = mix(lit, vec3f(0.045, 0.028, 0.024) * (1.0 + 1.4 * erupt_bg), fog);
     }
   }
 
-  // Soft additive volcanic halo around the two eyes (shifts amber-orange -> crimson-red on roar_peak!)
+  // Composite volumetric magma geyser curtain & Beat 5 volcano lava column / ash plume / shockwave ring
+  col += eval_volcano_plume(ro, rd, hit_t, sim_t_bg, geyser_bg, erupt_bg, shock_bg);
+
+  // Strictly gated additive eye halo (ZERO during Beats 1-3!)
   let gm_h = GolemMeta[0];
   let boost_h = gm_h.brow_ember.w;
-  let rpk_h   = gm_h.lava_sig.y;
-  let halo_tint = mix(vec3f(1.5, 0.48, 0.07), vec3f(2.4, 0.18, 0.03), rpk_h);
-  for (var e = 0u; e < 2u; e = e + 1u) {
-    let ec = select(gm_h.eye_r.xyz, gm_h.eye_l.xyz, e == 0u);
-    let te = dot(ec - ro, rd);
-    if te > 0.0 && te < t + 0.12 {
-      let d_ray = length((ro + rd * te) - ec);
-      let halo = exp(-d_ray * mix(16.0, 11.0, rpk_h)) * 0.13 * boost_h;
-      col += halo_tint * halo;
+  if boost_h > 0.001 {
+    let rpk_h = gm_h.lava_sig.y;
+    let halo_tint = mix(vec3f(1.6, 0.50, 0.07), vec3f(2.6, 0.18, 0.03), rpk_h);
+    for (var e = 0u; e < 2u; e = e + 1u) {
+      let ec = select(gm_h.eye_r.xyz, gm_h.eye_l.xyz, e == 0u);
+      let te = dot(ec - ro, rd);
+      if te > 0.0 && te < hit_t + 0.12 {
+        let d_ray = length((ro + rd * te) - ec);
+        let halo = exp(-d_ray * mix(16.0, 11.0, rpk_h)) * 0.13 * boost_h;
+        col += halo_tint * halo;
+      }
     }
   }
 
@@ -522,7 +657,6 @@ fn nonfinite(c: vec3f) -> bool {
     return vec4f(select(vec3f(0.0), vec3f(1.0, 0.0, 1.0), nonfinite(col)), 1.0);
   }
 
-  // Swapchain target is sRGB, so output ACES filmic linear directly (zero double-gamma).
   let mapped = aces_film(col);
   let vig = pow(clamp(16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y), 1e-4, 1.0), 0.07);
   return vec4f(clamp(mapped * vig, vec3f(0.0), vec3f(1.0)), 1.0);
