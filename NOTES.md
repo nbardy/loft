@@ -1,15 +1,36 @@
-# Grounded obsidian · isolated material study
+# Obsidian Gorilla Volcano v4 — Study `emerge_04_shaman_obsidian_wizard`
 
-## 2026-12-05 07:41 UTC · Baseline and predicted result
+## Attempt 1 — Initial Architecture & Kinematics Design Brief (2026-12-06)
 
-Wave 2 was scored 3.5/10. Its feedback identifies a pale mineral host, lit body seams and facial emission crossing uncut stone. On this checkout the composite's primary and secondary rays already re-intersect B+H volumes, but the composite shader subsequently paints a different orbital distance function. Its eye source also runs hot with both signal inputs at zero. The Wave 2 movie is a separate downstream revision. This study targets the canonical HDR composite and Film Studio pair used for integration.
+### Study Archetype
+`emerge_04_shaman_obsidian_wizard`: **Rim Burst -> Deliberate Climb & Gaze Lock -> Authoritative Stomp Ground Slam -> Defiant Glowing-Eye Roar & Chest Beats -> Grand Theatrical Shaman Arm-Sweep Overhead Detonation** (8.5 s, 120 Hz internal simulation -> 24 fps delivery, 0 LOC in `crates/`).
 
-**Direction.** Retain the inherited seeded B+H tensile split, conchoidal bed and hackly shelf. Orient that profile in a rigid chart through each socket and clip its depth before it can emerge through the back of the skull. Use the negative uncut head field at the actual intersection for emissive coverage. A finite travel front from the nearest socket and the two existing signals control fill and intensity. Granite will occupy narrow fault-parallel banks, weathered into the margins of matte black volcanic rind and broad, polished cleavage faces.
+### Hypotheses & Quantitative Predictions
+1. **Volcanic Crater & Foreground Arena Spatial Layout**:
+   - Crater centered at `(0.0, 0.0, -5.20)`, inner caldera radius `2.80 m`, jagged basalt rim crest at `r = 3.05 m` (`z_front_rim = -2.15 m`, `y_rim = 1.32 m`), outer volcanic apron sloping smoothly down to the flat foreground basalt arena (`y = 0.0`) by `z = +0.55 m`.
+   - Active molten lava pool inside the caldera at `y = 0.30 m` with animated swelling/popping viscous magma domes.
+   - Prediction: Gorilla starts fully submerged below magma (`pelvis_y = -1.48 m`) in Beat 1 (0.0–1.3 s), then shoots right obsidian arm straight through the crust at `1.30–1.60 s` before grabbing the basalt rim lip at `1.78 s`.
 
-**Alternatives.** Multiplying the old orbital drawing by a binary crack mask would give broken intersections. Darkening the old granite host would retain its large-area crystal response. Neither transfers the cause of the feature into the geometry/material mix.
+2. **Exact Contact-Locked Kinematics & Zero IK Snaps**:
+   - Rim grip targets: `RIM_GRAB_R = (+1.18, 1.68, -2.18)` (locked `1.78–2.65 s`) and `RIM_GRAB_L = (-1.18, 1.68, -2.18)` (locked `2.02–2.65 s`), placing curled fingers flush onto the `y = 1.32 m` basalt lip (`WRIST_RIM_OFFSET = 0.36 m`). Shoulder-to-wrist spans stay within `[1.00 m, 1.75 m]`, strictly below `soft_reach` onset `hs >= 2.00 m`, yielding **< 1 mm rim-grab contact error** (gate `< 5 mm`).
+   - Parabolic vault launch (`2.70–3.55 s`): CoM launches from `z = -2.75 m` to `z = +0.55 m` with ballistic arc height `H_arc = 1.95 m`, carrying pelvis apex to `y ~ 2.91 m` (**~1.59 m above the `1.32 m` rim**, gate `> 1.2 m`).
+   - Authoritative stomp ground slam (`3.55 s`): Both ankles (`y = 0.222 m`) and both wrists (`y = 0.444 m`) land flush on the `y = 0.0` foreground basalt with **< 1 mm ground-slam contact error** (gate `< 5 mm`), followed by damped vertical/pitch compression springs and seismic camera tremor.
+   - Overhead shaman wizard sweep (`5.80–8.50 s`): Smoothly rotate arm `rest_dir` and `pole` upward with arm elevation (`wiz_elev`) so `dot(along, rest_dir) > 0.55` everywhere, eliminating the antipodal 2-bone IK pole singularity during the outward-to-overhead arm sweep. Predict **0 IK snaps** (`max hinge vel < 600 deg/s`, `min hinge angle > 20 deg`) across all 4 limbs.
 
-**Prediction and instrument.** At the fixed study camera, projected area on the 66 visible rock instances should average 75–85% volcanic material. On a four-tap lossless primary AOV the whole frame should record zero non-eye source samples at rest and settle, zero body emission at all five steps, and growing head support through roar peak. At peak the head source mask must match independently measured host recession above a 1 mm trace tolerance on every sample. Numeric comparisons precede bloom, film and WebP compression. HDR masks must be black. Capture one sphere/block studio pair and five hero poses, then inspect the three printed plates.
+3. **Strict Beat 4–5 Lava Gating & Eruption Synchronization**:
+   - `rumble_signal` and `roar_peak_signal` remain strictly `0.0000` throughout Beats 1–3 (`t <= 4.00 s`).
+   - Eyes & 4-branch carved orbital fissures ignite amber -> incandescent crimson at `t = 4.02–4.40 s` during the defiant roar & 3 chest beats (`4.74 s, 5.10 s, 5.46 s`), remaining ablaze through the shamanic arm-sweep conjuring in Beat 5.
+   - Wizard arms hit overhead apex at `t = 7.05 s`; behind-him volcano detonation peaks at `t = 7.12 s` (**0.07 s sync offset**, gate `<= 0.15 s`), firing a 10+ m incandescent lava fountain, ash mushroom plume, ballistic magma bombs, and radial shockwave ring.
 
-## 2026-12-05 07:43 UTC · Apply the same contract to the rejected movie path
+4. **True Jet-Black Volcanic Obsidian Shading**:
+   - Replace pale grey clay albedo (`0.145–0.205`) in `motion_clay.wgsl` and `fast_motion_preview.loft` with true jet-black volcanic glass (`albedo 0.003–0.011`), conchoidal fracture normal ripples, sharp specular cleavage (`roughness 0.06–0.16`), and dynamic fiery caldera backlight reflections.
 
-Inspecting the rejected revision 8b0075d1 located the exact orange body flash: epic_transport adds impact shock times incision coverage on every stone. It also adds a minimum 0.16 orbital fill and an independent throat emitter. Those movie sources are absent in the study base. Bring forward the existing movie scene and its original reusable pose schedule so the fix reaches that consumer. Extract the socket cut and source evaluation into one shader include shared by the canonical composite and movie. Preserve the public material evaluator signature so other consumers keep working. A downstream-only patch would leave the failure executable when the original movie scene is used. The movie smoke check will exercise fixed-time rest, walking impact, roar and challenge inputs. Its body source should be zero even during a forced full-strength impact.
+### Alternatives Rejected
+- **Fixed downward `rest_dir` for 2-bone soft IK**: Would approach `dot(along, rest_dir) -> -1` when arms sweep high overhead in Beat 5, risking a sudden elbow pole flip. Smoothly elevating `rest_dir` and `pole` with arm raise phase prevents any discontinuity.
+- **Animating the crater rim grab via chest-relative offsets**: Would drift relative to the world-space basalt rim as the torso hauls upward. Using world-space locked rim coordinates (`RIM_GRAB_L/R`) with `soft_arm = 0.03` guarantees sub-millimeter rock-to-hand contact throughout the climb.
+- **Darkening the old grey granite shader by a flat scalar**: Would stay matte and muddy instead of reading as specular fractured volcanic obsidian glass. Adding conchoidal cleavage ripples + low roughness (`0.06–0.16`) + strong caldera rim Fresnel makes the jet-black silhouette pop clearly against the glowing volcano.
+
+### Verification Plan (CPU-First while GPU slot is held externally)
+1. `./target/lab/loft check` on both `scenes/monolith_golem/motion_preview.loft` and `scenes/monolith_golem/fast_motion_preview.loft`.
+2. Exact 120 Hz -> 24 fps Python mirror of `motion_pose.wgsl` (`scenes/monolith_golem/cpu_emerge_audit.py`) computing all 65 posed rock slabs + head + 4-limb IK + volcano geometry -> outputting `renders/motion_audit.json` and `renders/cpu_emerge_12f.webp`.
+3. Visual inspection of `renders/cpu_emerge_12f.webp` via `read_file` and iterative tuning until every beat, silhouette, contact, and eruption peak reads unmistakably.
