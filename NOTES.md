@@ -35,3 +35,7 @@ The four-view analytic clay proof in evidence/clay/head.png evaluates the Loft-e
 ## 2026-12-06 18:10 UTC · Glass and channel hypothesis
 
 Use oblique, folded cooling layers in each part's rest frame. Their narrow margins interrupt a black conchoidal glass field with a tenth of dark columnar basalt. The same phase feeds both shading and the linear area readback. Shallow shell normals bend window reflections, and prefiltered Continuum donors supply the smaller slopes. The two orbital elbows use a real, at most 32 mm host subtraction. A temperature front will travel through the bed from each socket. Rest and anticipation stay closed. Signal gain and temperature change independently at peak and summon. Expect black facial planes with narrow card highlights, readable nostrils and a bright, bifurcated cheek/brow rune.
+
+## 2026-12-06 18:13 UTC · Whole-figure negative control
+
+The portrait crops the hands and feet. Add the original Monolith full-figure camera to the capture so the peak body-emission audit covers the entire visible creature and the hero sheet can show where the crowned face sits between its shoulders. Keep the five acting frames matched at the portrait camera. The same 65 slab materials have no source term at any drive; the whole-figure blue source channel should therefore total exactly zero.

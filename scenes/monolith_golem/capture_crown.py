@@ -19,11 +19,13 @@ def capture(archive, group, size, spp):
     evidence.mkdir(parents=True, exist_ok=True)
     records = {}
     with server(HERE/"volcanic_crown.loft", evidence) as post:
-        def shot(name, pose=0, angle=-.22, **knobs):
+        def shot(name, pose=0, angle=-.055, wide=False, **knobs):
             live = dict(seed=1, variant=0, audit_hdr=0, volume_channel=0, carve_volume=1,
                         audit_lava=0, clay_view=0, samples_per_pixel=spp, **dict(zip(KEYS, POSES[pose])))
             live.update(knobs)
             req = dict(out=name+".png", size=f"{size}x{size}", live=live, t=(angle%1)*8)
+            if wide:
+                req["set"] = dict(wide_view=1)
             for attempt in range(3):
                 try:
                     print(name, flush=True)
@@ -52,6 +54,9 @@ def capture(archive, group, size, spp):
             if i==0:
                 pose_shot("facies",volume_channel=6,samples_per_pixel=4)
                 shot("profile",angle=-.18)
+            if i==3:
+                shot("whole",i,angle=-.08625,wide=True)
+                shot("whole_sources",i,angle=-.08625,wide=True,audit_lava=4,samples_per_pixel=4)
             if i in (3,4):
                 pose_shot("depth",volume_channel=7,samples_per_pixel=4)
     (evidence/"capture.json").write_text(json.dumps(records,indent=2)+"\n")
