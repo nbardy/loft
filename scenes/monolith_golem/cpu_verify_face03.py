@@ -69,14 +69,14 @@ def head_frame_mat():
     return np.stack([x, y, z], axis=1)  # columns are x, y, z
 
 
-def obsidian_blade(px, py, pz, w, h, d, lean_z):
-    yp = np.maximum(py + 0.25 * h, 0.0)
-    pz_s = pz + lean_z * yp
-    box_d = round_box(px, py, pz_s, w, h, d, 0.011)
-    diamond = 0.80 * np.abs(px) + 0.60 * np.abs(pz_s) - (0.72 * w + 0.42 * d)
-    tip_x = 0.86 * np.abs(px) + 0.51 * py - (0.51 * h + 0.14 * w)
-    tip_f = 0.58 * pz_s + 0.81 * py - (0.81 * h + 0.14 * d)
-    tip_b = -0.46 * pz_s + 0.89 * py - (0.89 * h + 0.18 * d)
+def obsidian_blade(px, py, pz, w, h, d, cos_p, sin_p):
+    ry = py * cos_p - pz * sin_p
+    rz = py * sin_p + pz * cos_p
+    box_d = round_box(px, ry, rz, w, h, d, 0.010)
+    diamond = 0.80 * np.abs(px) + 0.60 * np.abs(rz) - (0.70 * w + 0.40 * d)
+    tip_x = 0.90 * np.abs(px) + 0.436 * ry - (0.436 * h + 0.09 * w)
+    tip_f = 0.62 * rz + 0.785 * ry - (0.785 * h + 0.11 * d)
+    tip_b = -0.48 * rz + 0.877 * ry - (0.877 * h + 0.15 * d)
     return smax(smax(box_d, diamond, 0.010), smax(tip_x, smax(tip_f, tip_b, 0.010), 0.010), 0.010)
 
 
@@ -85,77 +85,81 @@ def head_sculpt(qx, qy, qz, brow=0.015, drop=0.0, gape=0.0):
     a = np.sqrt(x * x + 0.017320508 ** 2)
     side_bias = x / np.maximum(a, 0.04)
 
-    cr = ellipsoid(x, y - 0.07, z + 0.05, 0.50, 0.50, 0.46)
-    forehead = smax(cr, y * 0.60 + z * 0.80 - 0.445, 0.024)
-    temple_cut = smax(forehead, a * 0.88 + z * 0.47 - 0.468, 0.024)
-    occiput = smax(temple_cut, -0.58 * y - 0.81 * z - 0.375, 0.024)
-    skull = smax(occiput, 0.44 * y - 0.90 * z - 0.505, 0.024)
+    cr = ellipsoid(x, y - 0.06, z + 0.06, 0.50, 0.50, 0.47)
+    forehead = smax(cr, y * 0.60 + z * 0.80 - 0.445, 0.022)
+    temple_cut = smax(forehead, a * 0.88 + z * 0.47 - 0.466, 0.022)
+    occip_lo = smax(temple_cut, -0.58 * y - 0.81 * z - 0.345, 0.020)
+    occip_hi = smax(occip_lo, 0.42 * y - 0.91 * z - 0.445, 0.020)
+    occip_side = smax(occip_hi, 0.76 * a - 0.65 * z - 0.515, 0.020)
+    skull = smax(occip_side, -0.82 * y - 0.57 * z - 0.375, 0.020)
 
-    crown_center = obsidian_blade(x - 0.012 * np.maximum(y - 0.25, 0.0), y - 0.46, z - 0.03, 0.112, 0.34, 0.185, 0.52)
+    crown_center = obsidian_blade(x - 0.010 * np.maximum(y - 0.25, 0.0), y - 0.48, z - 0.02, 0.105, 0.39, 0.175, 0.906, 0.423)
 
     asym1 = 0.028 * side_bias
-    p1_u = (a - 0.215) * 0.91 - (y - 0.44 - asym1) * 0.41
-    p1_v = (a - 0.215) * 0.41 + (y - 0.44 - asym1) * 0.91
-    crown_inner = obsidian_blade(p1_u, p1_v, z - 0.07, 0.082, 0.31, 0.115, 0.48)
+    p1_u = (a - 0.235) * 0.891 - (y - 0.46 - asym1) * 0.454
+    p1_v = (a - 0.235) * 0.454 + (y - 0.46 - asym1) * 0.891
+    crown_inner = obsidian_blade(p1_u, p1_v, z - 0.05, 0.078, 0.35, 0.112, 0.914, 0.407)
 
-    p2_u = (a - 0.335) * 0.74 - (y - 0.36 + 0.8 * asym1) * 0.67
-    p2_v = (a - 0.335) * 0.67 + (y - 0.36 + 0.8 * asym1) * 0.74
-    crown_outer = obsidian_blade(p2_u, p2_v, z + 0.05, 0.068, 0.27, 0.098, 0.45)
+    p2_u = (a - 0.360) * 0.695 - (y - 0.36 + 0.8 * asym1) * 0.719
+    p2_v = (a - 0.360) * 0.719 + (y - 0.36 + 0.8 * asym1) * 0.695
+    crown_outer = obsidian_blade(p2_u, p2_v, z + 0.06, 0.066, 0.30, 0.095, 0.921, 0.391)
 
-    brow0 = round_box(a - 0.225, y - 0.195 - 0.29 * a, z - 0.405 + 0.34 * a - brow, 0.245, 0.078, 0.165, 0.030)
+    brow0 = round_box(a - 0.225, y - 0.195 - 0.29 * a, z - 0.405 + 0.34 * a - brow, 0.245, 0.078, 0.165, 0.028)
     brow_ridge = smax(
-        smax(brow0, 0.44 * y + 0.90 * z + 0.16 * a - 0.528 - brow, 0.015),
-        -0.88 * y + 0.47 * z - 0.022, 0.016
+        smax(brow0, 0.44 * y + 0.90 * z + 0.16 * a - 0.528 - brow, 0.014),
+        -0.88 * y + 0.47 * z - 0.022, 0.015
     )
     glabella_v = ellipsoid(x, y - 0.205, z - 0.465, 0.052, 0.085, 0.075)
 
-    bh_u = (a - 0.355) * 0.81 - (y - 0.315 - 0.016 * side_bias) * 0.59
-    bh_v = (a - 0.355) * 0.59 + (y - 0.315 - 0.016 * side_bias) * 0.81
-    brow_horn = obsidian_blade(bh_u, bh_v, z - 0.28 - brow, 0.064, 0.25, 0.088, 0.44)
+    bh_u = (a - 0.370) * 0.788 - (y - 0.330 - 0.016 * side_bias) * 0.616
+    bh_v = (a - 0.370) * 0.616 + (y - 0.330 - 0.016 * side_bias) * 0.788
+    brow_horn = obsidian_blade(bh_u, bh_v, z - 0.27 - brow, 0.062, 0.29, 0.085, 0.927, 0.375)
 
     cheek0 = round_box(
-        a - 0.345 - 0.14 * y, y + 0.055 - 0.24 * (a - 0.30), z - 0.295 + 0.48 * (a - 0.30),
-        0.132, 0.118, 0.135, 0.032
+        a - 0.348 - 0.14 * y, y + 0.055 - 0.24 * (a - 0.30), z - 0.295 + 0.48 * (a - 0.30),
+        0.132, 0.118, 0.135, 0.030
     )
-    cheek = smax(smax(cheek0, 0.52 * a + 0.82 * z - 0.24 * y - 0.485, 0.016), -0.78 * y + 0.42 * a - 0.23, 0.018)
+    cheek = smax(smax(cheek0, 0.52 * a + 0.82 * z - 0.24 * y - 0.485, 0.015), -0.78 * y + 0.42 * a - 0.23, 0.016)
 
-    muzzle_raw = ellipsoid(x, y + 0.175 + 0.35 * drop, z - 0.295, 0.305, 0.205, 0.235)
-    muzzle = smax(muzzle_raw, 0.62 * a + 0.78 * z - 0.485, 0.022)
-    jaw_raw = ellipsoid(x, y + 0.265 + 1.15 * drop, z - 0.195, 0.375, 0.265, 0.345)
-    jaw_f = smax(jaw_raw, 0.86 * z - 0.51 * y - 0.585, 0.020)
-    jaw_b = smax(jaw_f, -0.84 * y + 0.54 * z - 0.545 - 0.8 * drop, 0.020)
-    jaw_s = smax(jaw_b, 0.84 * a + 0.54 * z - 0.485, 0.022)
-    chin = smax(jaw_s, 0.90 * a - 0.43 * y - 0.465, 0.022)
-    lower_face = smin(muzzle, chin, 0.048)
+    muzzle_raw = ellipsoid(x, y + 0.175 + 0.35 * drop, z - 0.300, 0.302, 0.205, 0.240)
+    muzzle = smax(muzzle_raw, 0.62 * a + 0.78 * z - 0.488, 0.020)
+    jaw_raw = ellipsoid(x, y + 0.268 + 1.25 * drop, z - 0.195, 0.372, 0.268, 0.348)
+    jaw_f = smax(jaw_raw, 0.86 * z - 0.51 * y - 0.588, 0.018)
+    jaw_b = smax(jaw_f, -0.84 * y + 0.54 * z - 0.548 - 0.85 * drop, 0.018)
+    jaw_s = smax(jaw_b, 0.84 * a + 0.54 * z - 0.480, 0.020)
+    jaw_m = smax(jaw_s, 0.90 * a - 0.43 * y - 0.455, 0.020)
+    chin = smax(jaw_m, 0.72 * a - 0.69 * z - 0.460, 0.020)
+    lower_face = smin(muzzle, chin, 0.044)
 
-    bridge = smax(round_box(x, y + 0.005, z - 0.388 + 0.18 * y, 0.078, 0.155, 0.125, 0.032),
+    bridge = smax(round_box(x, y + 0.005, z - 0.388 + 0.18 * y, 0.078, 0.155, 0.125, 0.030),
                   0.68 * a + 0.73 * z - 0.405, 0.014)
-    nostril_wing = ellipsoid(a - 0.112, y + 0.095, z - 0.455, 0.092, 0.058, 0.088)
-    nose_tip = ellipsoid(x, y + 0.078, z - 0.478, 0.088, 0.062, 0.076)
+    nostril_wing = ellipsoid(a - 0.112, y + 0.095, z - 0.458, 0.092, 0.058, 0.088)
+    nose_tip = ellipsoid(x, y + 0.078, z - 0.480, 0.088, 0.062, 0.076)
     nose = smin(smin(bridge, nose_tip, 0.024), nostril_wing, 0.022)
-    nostril_cut = ellipsoid(a - 0.088, y + 0.115, z - 0.495, 0.038, 0.026, 0.056)
+    nostril_cut = ellipsoid(a - 0.088, y + 0.115, z - 0.498, 0.038, 0.026, 0.056)
 
-    crowned_skull = smin(smin(smin(skull, crown_center, 0.026), crown_inner, 0.022), crown_outer, 0.022)
-    temple = smin(smin(crowned_skull, lower_face, 0.052), cheek, 0.028)
+    crowned_skull = smin(smin(smin(skull, crown_center, 0.024), crown_inner, 0.020), crown_outer, 0.020)
+    temple = smin(smin(crowned_skull, lower_face, 0.048), cheek, 0.026)
 
     pocket = ellipsoid(a - 0.237, y - 0.068 + 0.10 * (a - 0.237), z - 0.406, 0.164, 0.092, 0.195)
-    brow_all = ssub(smin(brow_ridge, brow_horn, 0.026), glabella_v, 0.014)
+    brow_all = ssub(smin(brow_ridge, brow_horn, 0.024), glabella_v, 0.014)
     face0 = smin(smin(ssub(temple, pocket, 0.024), brow_all, 0.022), nose, 0.028)
     face = smax(face0, -nostril_cut, 0.009)
 
-    aperture = 0.018 + 1.12 * gape
+    aperture = 0.018 + 1.24 * gape
     if gape > 0.0:
-        mx = x * (aperture / (0.285 + 0.55 * gape))
-        my = y + 0.268 + 0.22 * x * x + 0.62 * gape
-        mz = (z - 0.495) * (aperture / (0.095 + 1.45 * gape))
+        mx = x * (aperture / (0.285 + 0.62 * gape))
+        my = y + 0.270 + 0.22 * x * x + 0.68 * gape
+        mz = (z - 0.500) * (aperture / (0.095 + 1.55 * gape))
         mouth = np.sqrt(mx * mx + my * my + mz * mz) - aperture
     else:
-        mouth = ellipsoid(x, y + 0.268 + 0.24 * x * x, z - 0.495, 0.285, 0.017, 0.095)
+        mouth = ellipsoid(x, y + 0.268 + 0.24 * x * x, z - 0.498, 0.285, 0.017, 0.095)
     maw = smax(face, -mouth, 0.010)
     if gape > 0.01:
-        fang_h = 0.048 * min(1.0, gape * 14.0)
-        fang = ellipsoid(a - 0.145, y + 0.245, z - 0.445, 0.026, max(0.004, fang_h), 0.026)
-        return smin(maw, fang, 0.008)
+        fang_h = 0.052 * min(1.0, gape * 14.0)
+        fang_u = ellipsoid(a - 0.145, y + 0.242, z - 0.448, 0.025, max(0.004, fang_h), 0.025)
+        fang_l = ellipsoid(a - 0.122, y + 0.365 + 0.7 * drop, z - 0.442, 0.022, max(0.004, 0.80 * fang_h), 0.022)
+        return smin(smin(maw, fang_u, 0.007), fang_l, 0.007)
     return maw
 
 
@@ -355,13 +359,13 @@ def render_view(width, height, cam_pos, target, roar=False):
 
         col = diff + sp
         if roar:
-            # Blazing orange->crimson volcanic magma strictly inside carved geometric orbital rune channels!
+            # Deep volcanic crimson-to-molten-orange radiance matching molten.wgsl roar_radiance!
             lit = recess > 0.001
             pool = np.clip((recess - 0.001) / 0.020, 0.0, 1.0)
             filled = np.clip((0.65 - travel) / 0.026, 0.0, 1.0)
-            emit_r = np.where(lit, filled * (2.2 + 5.2 * pool), 0.0)
-            emit_g = np.where(lit, filled * (0.06 + 0.52 * pool * pool), 0.0)
-            emit_b = np.where(lit, filled * (0.005 + 0.04 * pool * pool), 0.0)
+            emit_r = np.where(lit, filled * (1.8 + 4.4 * pool), 0.0)
+            emit_g = np.where(lit, filled * (0.02 + 0.28 * pool * pool * pool), 0.0)
+            emit_b = np.where(lit, filled * (0.003 + 0.02 * pool * pool), 0.0)
             col[:, 0] += emit_r
             col[:, 1] += emit_g
             col[:, 2] += emit_b
@@ -369,9 +373,9 @@ def render_view(width, height, cam_pos, target, roar=False):
 
     if hit_eye.any():
         if roar:
-            img[hit_eye] = np.array([7.0, 0.72, 0.05], dtype=np.float32)
+            img[hit_eye] = np.array([5.8, 0.22, 0.015], dtype=np.float32)
         else:
-            img[hit_eye] = np.array([0.004, 0.004, 0.006], dtype=np.float32)
+            img[hit_eye] = np.array([0.003, 0.003, 0.005], dtype=np.float32)
 
     # ACES-like filmic curve + sRGB
     img = (img * (2.51 * img + 0.03)) / (img * (2.43 * img + 0.59) + 0.14)
