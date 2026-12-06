@@ -22,6 +22,6 @@ fn socket_lava(p: vec3f,socket: vec3f,depth: f32,signals: vec2f) -> vec3f {
   let travel = length(p.xy-socket.xy);
   let filled = smoothstep(0.,.027,.65*drive-travel);
   let pool = smoothstep(.001,.024,depth);
-  let hot = mix(1410.,1610.,pool)+35.*sin(37.*travel-frame.eye.w);
-  return filled*drive*roar_radiance(molten_radiance(hot),signals.y);
+  let hot = mix(1430.,1640.,pool)+35.*sin(37.*travel-frame.eye.w);
+  return 1.20*filled*drive*roar_radiance(molten_radiance(hot),signals.y);
 }

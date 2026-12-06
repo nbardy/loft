@@ -38,41 +38,79 @@ struct RayBlock {
   x: v4, y: v4, z: v4, ab: v4, a_b: v4, bc: v4, b_c: v4, ac: v4, a_c: v4, abc: v4, a_bc: v4
 }
 
-# A split lintel, wide nasal keel and sorrowfully falling outer corners.
-# The right temple sits lower and further back than the left.
+# Face 02 — Flared-Nostril Silverback King:
+# High domed sagittal crest, commanding overhanging royal brow shelf, crisp supranasal furrow,
+# deep fierce shadowed eye sockets, broad obsidian muzzle with prominent sculpted flared nostrils
+# (widening subtly on roar gape), wide angular zygomatic cheekbones, and massive squared prognathic jaw.
 pub fn head_sculpt(q: p3@World, brow: f, drop: f, gape: f) -> f {
   let v = q - [-0.06, 2.08, 0.73]@World
   let x = v.x + 0.067 * v.y
   let y = v.y - 0.067 * v.x
   let z = v.z - 0.085 * v.x
-  # A Euclidean norm supplies a tight slope bound through the rounded symmetry plane.
-  let a = length([x,0.017320508])
-  let cr = ellipsoid(v3(x, y-0.10, z+0.02)@World, [0.55,0.55,0.44])
-  let forehead = smax(cr, y*0.66+z*0.75-0.49, 0.04)
-  let skull = smax(forehead, a*0.88+z*0.47-0.506, 0.045)
-  let jaw = ellipsoid(v3(x, y+0.24+drop, z-0.105)@World, [0.425,0.30,0.35])
-  let chin = smax(jaw, 0.86*z-0.49*y-0.52,0.036)
-  let brow_p = v3(a-0.235, y-0.255+0.26*a, z-0.333+0.32*a-brow)@World
-  let brow0 = round_box(brow_p,[0.253,0.116,0.178],0.074)
-  let brow_ridge = smax(brow0,0.54*y+0.82*z+0.23*a-0.516-brow,0.025)
-  let cheek_p = v3(a-0.336-0.25*y, y+0.062-0.29*(a-0.32), z-0.290+0.55*(a-0.32))@World
-  let cheek0 = round_box(cheek_p,[0.135,0.158,0.132],0.085)
-  let cheek = smax(cheek0,0.52*a+0.79*z-0.28*y-0.496,0.025)
-  let bridge_p = v3(x, y+0.007, z-0.387+0.18*y)@World
-  let bridge = smax(round_box(bridge_p,[0.107,0.220,0.149],0.071),0.65*a+0.75*z-0.417,0.017)
-  let temple = smin(smin(skull,chin,0.075),cheek,0.038)
-  let pocket = ellipsoid(v3(a-0.237, y-0.065+0.15*(a-0.237), z-0.401)@World,[0.174,0.101,0.180])
-  let face = smin(smin(ssub(temple,pocket,0.035),brow_ridge,0.036),bridge,0.045)
-  # The aperture follows the descending jaw. Its deeper front cut reads in silhouette.
-  let aperture = 0.023 + 0.72*gape
-  let mouth_v = [x * (aperture / (0.307+0.23*gape)),
-    y+0.279+0.32*x*x+0.40*gape, (z-0.442) * (aperture / (0.085+0.95*gape))]
+  # Smooth C2 symmetry plane avoids any hard vertical lighting crease down the face.
+  let a = length([x,0.015])
+
+  # 1. Cranium + towering silverback high sagittal skull crest flanked by temporal hollows.
+  let cr = ellipsoid(v3(x, y-0.11, z+0.05)@World, [0.49,0.48,0.43])
+  let crest_base = ellipsoid(v3(x, y-0.35, z+0.03)@World, [0.23,0.25,0.34])
+  let crest_keel = smax(
+    round_box(v3(x, y-0.46, z+0.05)@World, [0.095,0.175,0.265], 0.052),
+    a*0.86 + y*0.48 - 0.37, 0.032
+  )
+  let crest = smin(crest_base, crest_keel, 0.055)
+  let forehead = smax(smin(cr, crest, 0.065), y*0.58 + z*0.81 - 0.50, 0.042)
+  let skull0 = smax(forehead, a*0.88 + z*0.47 - 0.50, 0.045)
+  let temp_hollow = ellipsoid(v3(a-0.40, y-0.29, z-0.01)@World, [0.145,0.175,0.215])
+  let skull = ssub(skull0, temp_hollow, 0.045)
+
+  # 2. Commanding overhanging royal supraorbital brow shelf (fierce glabella frown, strong outer bosses).
+  let brow_p = v3(a-0.210, y-0.228-0.075*a, z-0.348+0.27*a-brow)@World
+  let brow0 = round_box(brow_p, [0.248,0.098,0.188], 0.056)
+  let brow_ridge = smax(brow0, 0.50*y + 0.84*z + 0.20*a - 0.545 - brow, 0.024)
+
+  # 3. Wide faceted zygomatic cheekbones stepping cleanly down into masseter planes.
+  let cheek_p = v3(a-0.352-0.18*y, y+0.050-0.22*(a-0.34), z-0.285+0.52*(a-0.34))@World
+  let cheek0 = round_box(cheek_p, [0.145,0.148,0.142], 0.068)
+  let cheek = smax(cheek0, 0.54*a + 0.78*z - 0.24*y - 0.505, 0.024)
+
+  # 4. Massive squared prognathic silverback mandible & heavy chin block.
+  let jaw_body = round_box(v3(x, y+0.285+drop, z-0.180)@World, [0.360,0.172,0.300], 0.062)
+  let chin_block = round_box(v3(x, y+0.320+drop, z-0.358)@World, [0.260,0.132,0.172], 0.050)
+  let mandible = smax(smin(jaw_body, chin_block, 0.045), 0.87*z - 0.48*y - 0.625, 0.026)
+
+  # 5. Broad obsidian muzzle, dorsal nasal keel, prominent flared alar nostril wings & deep nostril cavities.
+  let flare = 0.022*gape
+  let muzzle = round_box(v3(x, y+0.148, z-0.305)@World, [0.282,0.152,0.212], 0.078)
+  let bridge_p = v3(x, y+0.012, z-0.402+0.14*y)@World
+  let bridge = smax(round_box(bridge_p, [0.094,0.155,0.136], 0.050), 0.65*a + 0.75*z - 0.455, 0.018)
+  let nose_tip = ellipsoid(v3(x, y+0.062, z-0.508)@World, [0.078,0.058,0.078])
+  let alar_p = v3(a-0.134-flare, y+0.075-0.16*(a-0.13), z-0.468+0.24*(a-0.13))@World
+  let alar_wing = ellipsoid(alar_p, [0.088+0.5*flare, 0.074, 0.088])
+  let snout = smin(muzzle, smin(smin(bridge, nose_tip, 0.032), alar_wing, 0.028), 0.042)
+
+  # Combine primary skull + jaw + cheeks, carve fierce deep eye sockets & supranasal furrow.
+  let head_mass = smin(smin(smin(skull, mandible, 0.068), cheek, 0.038), snout, 0.048)
+  let pocket = ellipsoid(v3(a-0.238, y-0.068-0.10*(a-0.238), z-0.418)@World, [0.165,0.086,0.195])
+  let brow_notch = ellipsoid(v3(x, y-0.102, z-0.485)@World, [0.155,0.040,0.085])
+  let face0 = smin(ssub(ssub(head_mass, pocket, 0.032), brow_notch, 0.020), brow_ridge, 0.032)
+
+  # Carve deep upward-flared nostril cavities (leaving a solid sculpted central obsidian septum) + philtrum.
+  let nos_p = v3(a-0.102-flare, y+0.098-0.20*(a-0.10), z-0.525)@World
+  let nostril_cav = ellipsoid(nos_p, [0.046+0.08*gape, 0.038+0.06*gape, 0.084])
+  let philtrum = capsule([x, y, z]@World, [0.0,-0.125,0.520]@World, [0.0,-0.210,0.512]@World, 0.020)
+  let face = ssub(ssub(face0, nostril_cav, 0.014), philtrum, 0.014)
+
+  # 6. Stern closed obsidian grimace at rest, opening into a cavernous roaring maw at peak roar.
+  let aperture = 0.022 + 0.78*gape
+  let mouth_v = [x * (aperture / (0.295+0.26*gape)),
+    y+0.258+0.26*x*x+0.44*gape, (z-0.488) * (aperture / (0.095+1.05*gape))]
   let mouth = if gape > 0.0 { length(mouth_v) - aperture } else {
-    ellipsoid(v3(x,y+0.279+0.32*x*x,z-0.442)@World,[0.307,0.023,0.085])
+    ellipsoid(v3(x, y+0.258+0.26*x*x, z-0.488)@World, [0.295,0.020,0.092])
   }
-  let lip = smax(face,-mouth,0.012)
-  let crown_split = max(abs(x+0.19*y-0.076)-0.012, max(0.33-y,0.17-z))
-  smax(lip,-crown_split,0.009)
+  let lip = smax(face, -mouth, 0.012)
+  # Subtle asymmetric obsidian tectonic cleavage groove along upper crest flank.
+  let crown_split = max(abs(x+0.18*y-0.082)-0.011, max(0.36-y, 0.14-z))
+  smax(lip, -crown_split, 0.009)
 }
 
 fn head_field(q: p3@World) -> f = head_sculpt(q,brow_proj,jaw_drop,0.0)
@@ -308,14 +346,14 @@ pub fn slab_layout(i: u, column: u) -> v4 {
 }
 
 fn ray_eye(p: p3@World, side: u) -> f =
-  eye_field(p-[ember_center(side)]@World,if side == 0u { -0.15 } else { 0.15 })
+  eye_field(p-[ember_center(side)]@World,if side == 0u { 0.11 } else { -0.11 })
 
 fn ray_dais(p: p3@World) -> f = dais_field(p,p-[0,0,0]@World)
 
 pub build fn assemble_monolith() {
   emit Dais(at: [0,0,0]@World)
-  emit Ember(at: [ember_center(0u)]@World,tilt: -0.15)
-  emit Ember(at: [ember_center(1u)]@World,tilt: 0.15)
+  emit Ember(at: [ember_center(0u)]@World,tilt: 0.11)
+  emit Ember(at: [ember_center(1u)]@World,tilt: -0.11)
   build for i in 0..65 {
     let p = slab_layout(u32(i),0u)
     let axis = slab_layout(u32(i),1u)

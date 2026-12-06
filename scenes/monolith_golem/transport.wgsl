@@ -314,6 +314,9 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
       let rest = vec3f(q.x,cos(pitch)*q.y-sin(pitch)*q.z,sin(pitch)*q.y+cos(pitch)*q.z);
       emit = socket_ember(rest,fp,side,signal.xy);
     }
+    if all(emit == vec3f(0)) {
+      return StoneSurface(vec3f(.0018,.0021,.0028),n,.065,0.,.58,0.,0.,emit,1.,vec3f(0));
+    }
     return StoneSurface(vec3f(0),n,1.,0.,0.,0.,0.,emit,1.,vec3f(0));
   }
   if hit.id == FLOOR || hit.id == DAIS {
@@ -448,7 +451,7 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
         lava.b += contribution;
       }
     }
-    if vertex+1u == PATH_VERTICES || hit.id == LEFT_EYE || hit.id == RIGHT_EYE { break; }
+    if vertex+1u == PATH_VERTICES || ((hit.id == LEFT_EYE || hit.id == RIGHT_EYE) && any(stone.emission > vec3f(0))) { break; }
     let rough_host = round({{PRESET}}())==6. && {{CONTROLS}}().y==2. &&
                      (hit.id<LEFT_EYE || hit.id==HEAD) && stone.roughness>=.49;
     if rough_host || op_luma(energy*stone.albedo) > .00018 {
