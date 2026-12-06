@@ -30,19 +30,20 @@ struct ActingPart {
 }
 
 fn stone(tone: f, sheen: f) -> Bsdf {
-  let color = mix([0.033,0.041,0.049], [0.115,0.129,0.142], tone)
-  ggx(mix(color,[0.30,0.30,0.30],clay), mix(sheen,0.78,clay), 0.0)
+  let color = mix([0.004,0.005,0.007], [0.015,0.017,0.022], tone)
+  ggx(mix(color,[0.24,0.24,0.24],clay), mix(sheen * 0.22,0.78,clay), 0.0)
 }
 
 fn preview_light(tone: f, rough: f, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
-  let base = mix(mix([0.033,0.041,0.049], [0.115,0.129,0.142], tone),[0.30,0.30,0.30],clay)
+  let base = mix(mix([0.004,0.005,0.007], [0.015,0.017,0.022], tone),[0.24,0.24,0.24],clay)
   let nv = clamp(dot(n,v),0.03,1.0)
   let nl = max(0.0,dot(n,sun))
   let h = normalize(v+sun+[0,0.00001,0])
   let nh = clamp(dot(n,h),0.0,1.0)
-  let f = 0.04 + 0.96 * pow(1.0-clamp(dot(v,h),0.0,1.0),5.0)
-  let direct = (0.306 * base + f * ggx_dv(nh,nv,nl,mix(rough,0.78,clay))) * (shadow * nl)
-  let reflected = sky_dome(2.0*nv*n-v) * ((0.04+0.13*pow(1.0-nv,3.0)) * (1.0-0.6*clay))
+  let f = 0.05 + 0.95 * pow(1.0-clamp(dot(v,h),0.0,1.0),5.0)
+  let obs_rough = clamp(rough * 0.25, 0.05, 0.20)
+  let direct = (0.306 * base + f * ggx_dv(nh,nv,nl,mix(obs_rough,0.78,clay))) * (shadow * nl)
+  let reflected = sky_dome(2.0*nv*n-v) * ((0.06+0.18*pow(1.0-nv,3.0)) * (1.0-0.6*clay))
   let ambient = sky_dome(n) * base * (0.77 + 0.29 * max(n.y,0.0))
   direct * [2.60,2.27,1.91] + ao * (ambient + reflected)
 }
