@@ -87,6 +87,9 @@ def compose(e, dest):
     dest.mkdir(exist_ok=True, parents=True)
     groups = ["face"] if (e/"face.json").exists() else list(map(str,range(5)))
     records = {k: json.loads((e/f"{k}.json").read_text()) for k in ["studio", *groups]}
+    portraits = e/"portraits"
+    if portraits.is_dir():
+        records["portraits"] = json.loads((portraits/"face.json").read_text())
     weights = lin(e/"facies.png")
     phases = weights.sum(axis=(0,1))
     phases /= phases.sum()
@@ -103,6 +106,8 @@ def compose(e, dest):
     radiance = lin(e/"source.png")*128
     validations = [np.asarray(load(e/f"hdr_{i}.png")) for i in range(5)]
     validations.append(np.asarray(load(e/"specimens_hdr.png")))
+    if portraits.is_dir():
+        validations.extend(np.asarray(load(portraits/f"close_hdr_{i}.png")) for i in range(5))
     if any(~((v==0).all(2)|(v==[255,0,255]).all(2)).all() for v in validations):
         raise ValueError("Unexpected HDR audit encoding")
     # Restrict optical extrema to fully covered pixels so AA does not mix in the background.
@@ -115,6 +120,7 @@ def compose(e, dest):
                    specimen_roughness_range=[float(rough.min()),float(rough.max())],
                    engine="multi_bounce_hdr", adapter=records["studio"].get("adapter","Apple Metal"), capture=records,
                    allocation_class=("CPU software adapter" if "adapter" in records["studio"] else "shared GPU burst"), time_s=7.31, max_path_vertices=3,
+                   closeup_sampling=("off-axis film window" if portraits.is_dir() else "full-body crop"),
                    crop_uv=[.292,.176,.692,.576], rock_count=66, frames=frames,
                    material_measurement="Projected primary tap area, 65 body blocks plus skull, seed 1, inverse-sRGB RGB weights",
                    obsidian_phase_fraction=float(phases[1]), charcoal_seam_fraction=float(phases[2]),
@@ -140,20 +146,22 @@ def compose(e, dest):
         raise ValueError("See lossless gate results in metrics.json")
 
     hero = load(e/"beauty_0.png")
+    # Both routes frame the same film window. Re-tracing it resolves narrower highlights.
+    tiles = ([load(portraits/f"close_{i}.png") for i in range(5)] if portraits.is_dir() else
+             [face_crop(load(e/f"beauty_{i}.png")) for i in range(5)])
     im, draw = plate((1400,972),"Conchoidal obsidian")
     def paste(pic, xy, size):
         im.paste(pic.resize(size,Image.Resampling.LANCZOS),xy)
     def label(x,y,title):
         draw.text((x,y),title,font=font(22),fill=MUTED)
     paste(hero,(30,107),(800,800))
-    paste(face_crop(hero),(887,107),(435,435))
+    paste(tiles[0],(887,107),(435,435))
     paste(load(e/"specimens.png"),(853,599),(517,323))
     label(30,922,"Face 01   /   Silverback at rest")
     label(887,550,"Rest   /   2.5× face")
     label(853,931,"Film Studio   /   sphere and beveled block")
     im.save(dest/"face_hero_sheet.webp",quality=95,method=6)
 
-    tiles=[face_crop(load(e/f"beauty_{i}.png")) for i in range(5)]
     w,h=tiles[0].size
     im,draw=plate((60+5*w+40,h+200),"Orbital ignition")
     for i,tile in enumerate(tiles):
