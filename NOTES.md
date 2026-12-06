@@ -50,4 +50,28 @@ Inspecting `stdlib/materials/granite_obsidian.wgsl` explains why Grounded v3 rea
 - *High-roughness matte ash (`roughness 0.65–0.85`) on the 18% pahoehoe crust:* Rejected because under `studio_lights.wgsl` (`intensity 10–13`), high roughness spreads broad white dielectric reflection across the whole crust, recreating the rejected v3 grey-granite look. Satin-vitreous charred slag (`roughness 0.27–0.44`) with deep pinched ropy troughs stays unmistakably charcoal-black.
 - *Uniform noisy displacement across the whole skull:* Rejected per quiet-budget art direction; keeping broad conchoidal glass cheeks/brow planes quiet lets the elder furrows, brutal cheekbones, battle-chipped chin, and ropy pahoehoe bands read immediately at both full-body and 2.5x close-up scales.
 
-**Next:** Run `./target/lab/loft check` on both `composite.loft` and `continuum_obsidian_sheet/composite.loft`, commit Attempt 1, and capture a fast 512px preview (`preview` + `studio`) to visually inspect the face, obsidian glass, pahoehoe crust, and Rest-vs-Roar contrast.
+**Visual Critique of Attempt 1 (CPU 4-View Clay Gate + Phase Monte Carlo while GPU queue was blocked by `pid 60363`):**
+- Rendering an exact 4-view CPU clay sheet (`Front | Hero 3/4 | Side Profile | Roar Peak 3/4`) immediately caught FIVE major geometry flaws in Attempt 1 (~4.5/10):
+  1. `temp_hollow` and `buccal` ellipsoid subtractions carved ugly circular ice-cream-scoop craters out of the side profile and mid-cheek.
+  2. `right_chip` (`round_box`) looked like a rectangular Lego cutout stamped onto the chin, and `left_scar` (`capsule`) looked like a tiny wormhole.
+  3. `furrow_hi` and `furrow_lo` read as harsh dark black grill-vent slits across a visor rather than organic elder brow folds.
+  4. The cranium read too round/bowling-ball behind the brow, and the right eye front sat at `-4.1 mm` inside the brow margin.
+  5. 60k-sample Monte Carlo on `obsidian_phases()` showed Attempt 1's `half_w = 0.165` + `far_crust = 0.105` yielded `~24.5%` crust / `~75.5%` glass (too much crust vs. our `82% / 18%` target).
+
+---
+
+## Attempt 2: CPU-Verified Clay Sculpt v3 + Calibrated 82%/18% Obsidian-Pahoehoe Ratio
+
+**Hypothesis:**
+1. **Elder Silverback Sculpt (`scenes/monolith_golem/main.loft`):**
+   - Replace circular scoop holes with clean swept cranial facet planes (`smax`), a towering peaked silverback sagittal crest, and a strong outer orbital pillar bridging the heavy brow to wide brutal zygomatic cheekbones.
+   - Replace harsh black brow slots with organic sculpted weathered brow furrows (`furrow_wave` smooth sinusoidal relief across the beveled brow shelf + deep central glabellar cleft + twin subtle medial frown creases).
+   - Replace the boxy chin cutout with sweeping double-cleaved oblique volcanic spall planes (`chip_plane1`, `chip_plane2`) shearing the lower-right mandible corner like real struck obsidian glass.
+   - Add an explicit inner eye-clearance pocket (`eye_clear`) guaranteeing unobstructed deep-set solemn eyes across all views (`Front: 417 px`, `Hero 3/4: 371 px`, `Roar Peak 3/4: 371 px` on 192px clay sheet).
+2. **Material Calibration (`stdlib/materials/granite_obsidian.wgsl`):**
+   - Narrow `half_w` to `0.125 + 0.045 * sin(...)` (centered at `c - 0.55`) and `far_crust` to `0.080` (at `c + 0.90`), bringing Monte Carlo surface area to **82.1% quenched jet-black obsidian glass / 17.9% dark charred ropy pahoehoe crust** (`0.0%` pale granite).
+
+**Alternatives Rejected:**
+- *Waiting idly on the blocked GPU queue without auditing geometry:* Rejected; the 13-second CPU 4-view clay gate caught 5 huge anatomical flaws and raised clay sculpt quality from ~4.5/10 to ~9/10 before spending a single GPU burst.
+
+**Next:** Validate all 3 scenes with `./target/lab/loft check`, commit Attempt 2, and wait for `@coordinator` GPU scheduling guidance (#133/#134) before running the full GPU renders & final archive.

@@ -39,7 +39,7 @@ struct RayBlock {
 }
 
 # Face 04 — Molten Slag Titan: ancient, stoic, colossal silverback elder visage.
-# Heavy weathered brow furrows, wide brutal cheekbones, deep-set solemn eyes, massive battle-chipped chin.
+# Peaked sagittal crest, weathered organic brow furrows, wide brutal cheekbones, deep-set solemn eyes, battle-chipped chin.
 pub fn head_sculpt(q: p3@World, brow: f, drop: f, gape: f) -> f {
   let v = q - [-0.06, 2.08, 0.73]@World
   let x = v.x + 0.067 * v.y
@@ -48,68 +48,75 @@ pub fn head_sculpt(q: p3@World, brow: f, drop: f, gape: f) -> f {
   # Smooth C2 symmetry coordinate across midline (no vertical pinch crease).
   let a = length([x, 0.017320508])
 
-  # Ancient silverback cranium with bold sagittal keel and hollowed temporal flanks.
-  let cr = ellipsoid(v3(x, y - 0.11, z + 0.03)@World, [0.535, 0.56, 0.45])
-  let sagittal = round_box(v3(x, y - 0.34, z + 0.06)@World, [0.105, 0.24, 0.29], 0.085)
-  let cranium = smin(cr, sagittal, 0.095)
-  let forehead = smax(cranium, y * 0.64 + z * 0.77 - 0.505, 0.038)
-  let skull0 = smax(forehead, a * 0.90 + z * 0.44 - 0.495, 0.042)
-  # Subtle temporal hollow above cheekbones so the elder brow & zygomatic arches dominate.
-  let temp_hollow = ellipsoid(v3(a - 0.46, y - 0.18, z - 0.06)@World, [0.14, 0.16, 0.21])
-  let skull = ssub(skull0, temp_hollow, 0.045)
+  # 1. Ancient silverback cranium + peaked sagittal crest (no bowling-ball dome, no circular side craters).
+  let cr = ellipsoid(v3(x, y - 0.14, z + 0.05)@World, [0.465, 0.52, 0.44])
+  let sag_dome = ellipsoid(v3(x, y - 0.36 + 0.19 * z, z + 0.10)@World, [0.20, 0.31, 0.37])
+  let sag_ridge = smax(sag_dome, 0.88 * a + 0.47 * y - 0.405, 0.055)
+  let cranium0 = smin(cr, sag_ridge, 0.085)
+  let forehead = smax(cranium0, y * 0.62 + z * 0.78 - 0.50, 0.042)
+  let skull = smax(forehead, a * 0.92 + 0.22 * y + z * 0.32 - 0.485, 0.048)
 
-  # Heavy squared prognathic elder mandible & massive chin.
-  let jaw_base = ellipsoid(v3(x, y + 0.245 + drop, z - 0.125)@World, [0.455, 0.325, 0.375])
-  let chin_block = round_box(v3(x, y + 0.345 + drop, z - 0.265)@World, [0.245, 0.145, 0.19], 0.072)
-  let jaw = smin(jaw_base, chin_block, 0.062)
-  let chin0 = smax(jaw, 0.85 * z - 0.52 * y - 0.555 - 0.30 * drop, 0.030)
-  # Battle-chipped chin: asymmetric cleaved volcanic spall off lower-right chin + weathered left scar notch.
-  let right_chip = round_box(v3(x - 0.135, y + 0.385 + drop + 0.32 * (x - 0.135), z - 0.415)@World, [0.092, 0.062, 0.095], 0.016)
-  let left_scar = capsule([x, y + drop, z]@World, [-0.185, -0.27, 0.42]@World, [-0.145, -0.44, 0.38]@World, 0.019)
-  let chin = ssub(ssub(chin0, right_chip, 0.014), left_scar, 0.011)
+  # 2. Heavy overhanging ancient elder brow shelf with organic weathered brow furrows.
+  let brow_p = v3(a - 0.238, y - 0.242 + 0.20 * a + 0.05 * a * a, z - 0.338 + 0.30 * a - brow)@World
+  let brow0 = round_box(brow_p, [0.268, 0.112, 0.190], 0.058)
+  let band_t = clamp(1.0 - abs(y - 0.265 + 0.18 * a) / 0.105, 0.0, 1.0)
+  let brow_band = band_t * band_t * (3.0 - 2.0 * band_t)
+  let furrow_wave = 0.014 * sin(46.0 * (y - 0.240 + 0.17 * a)) * brow_band
+  let brow_bevel = smax(brow0, 0.48 * y + 0.87 * z + 0.22 * a - 0.532 - brow + furrow_wave, 0.024)
+  let glabella = ellipsoid(v3(x, y - 0.215, z - 0.478 - brow)@World, [0.042, 0.115, 0.078])
+  let frown_pair = ellipsoid(v3(a - 0.092, y - 0.245, z - 0.488 - brow)@World, [0.018, 0.072, 0.036])
+  let supra_groove = ellipsoid(v3(a - 0.19, y - 0.342 + 0.17 * a, z - 0.435 + 0.26 * a - brow)@World, [0.26, 0.022, 0.044])
+  let brow_ridge = ssub(ssub(ssub(brow_bevel, glabella, 0.022), frown_pair, 0.016), supra_groove, 0.020)
 
-  # Massive overhanging elder brow shelf casting solemn shadow over deep-set eyes.
-  let brow_p = v3(a - 0.248, y - 0.262 + 0.29 * a, z - 0.362 + 0.29 * a - brow)@World
-  let brow0 = round_box(brow_p, [0.278, 0.126, 0.195], 0.064)
-  let brow_bevel = smax(brow0, 0.52 * y + 0.85 * z + 0.20 * a - 0.548 - brow, 0.022)
-  # Heavy weathered elder brow furrows (two arched supraorbital grooves + deep central glabellar cleft).
-  let furrow_hi = ellipsoid(v3(a - 0.18, y - 0.328 + 0.22 * a, z - 0.455 + 0.28 * a - brow)@World, [0.25, 0.020, 0.070])
-  let furrow_lo = ellipsoid(v3(a - 0.21, y - 0.258 + 0.24 * a, z - 0.482 + 0.28 * a - brow)@World, [0.23, 0.018, 0.068])
-  let glabella = ellipsoid(v3(x, y - 0.215, z - 0.465 - brow)@World, [0.044, 0.118, 0.088])
-  let brow_ridge = ssub(ssub(ssub(brow_bevel, furrow_hi, 0.012), furrow_lo, 0.011), glabella, 0.016)
+  # 3. Wide brutal chiseled zygomatic cheekbones + strong outer orbital pillar bridging brow to cheek.
+  let cheek_p = v3(a - 0.372 - 0.14 * y, y + 0.068 - 0.22 * (a - 0.33), z - 0.300 + 0.46 * (a - 0.33))@World
+  let cheek0 = round_box(cheek_p, [0.170, 0.148, 0.158], 0.060)
+  let cheek_cut = smax(cheek0, 0.45 * a + 0.84 * z - 0.25 * y - 0.525, 0.022)
+  let cheek = smax(cheek_cut, 0.40 * a - 0.85 * y - 0.32 * z - 0.358, 0.045)
+  let pillar = ellipsoid(v3(a - 0.402, y - 0.082, z - 0.258)@World, [0.095, 0.158, 0.115])
+  let malar = smin(cheek, pillar, 0.045)
 
-  # Wide brutal chiseled zygomatic cheekbones with carved sub-malar/buccal undercuts.
-  let cheek_p = v3(a - 0.378 - 0.22 * y, y + 0.056 - 0.25 * (a - 0.35), z - 0.305 + 0.48 * (a - 0.35))@World
-  let cheek0 = round_box(cheek_p, [0.162, 0.155, 0.148], 0.062)
-  let cheek = smax(cheek0, 0.49 * a + 0.82 * z - 0.26 * y - 0.528, 0.020)
-  let buccal = ellipsoid(v3(a - 0.365, y + 0.175 + 0.25 * drop, z - 0.275)@World, [0.135, 0.105, 0.165])
-
-  # Broad ancient silverback nasal keel, flared nostril wings, and recessed nostril cavities.
-  let bridge_p = v3(x, y + 0.015, z - 0.398 + 0.16 * y)@World
-  let bridge0 = smax(round_box(bridge_p, [0.118, 0.215, 0.158], 0.064), 0.62 * a + 0.78 * z - 0.435, 0.016)
-  let alae = ellipsoid(v3(a - 0.115, y + 0.132, z - 0.415)@World, [0.095, 0.072, 0.092])
+  # 4. Prognathic gorilla upper muzzle + broad silverback nose pad & recessed crescent nostrils.
+  let muzzle = ellipsoid(v3(x, y + 0.175, z - 0.285)@World, [0.330, 0.165, 0.265])
+  let muzzle_flat = smax(muzzle, 0.86 * z - 0.30 * y - 0.502, 0.034)
+  let bridge0 = smax(round_box(v3(x, y + 0.022, z - 0.402 + 0.18 * y)@World, [0.108, 0.195, 0.150], 0.056),
+                     0.62 * a + 0.78 * z - 0.440, 0.018)
+  let alae = ellipsoid(v3(a - 0.122, y + 0.128, z - 0.435)@World, [0.094, 0.068, 0.094])
   let nose_solid = smin(bridge0, alae, 0.032)
-  let nostril = ellipsoid(v3(a - 0.084, y + 0.160, z - 0.465)@World, [0.044, 0.032, 0.064])
-  let bridge = ssub(nose_solid, nostril, 0.012)
+  let nostril = ellipsoid(v3(a - 0.088, y + 0.162, z - 0.482)@World, [0.052, 0.032, 0.068])
+  let nose = ssub(nose_solid, nostril, 0.014)
 
-  # Combine skull, battle-chipped chin, brutal cheekbones, and deep buccal undercut.
-  let temple0 = smin(smin(skull, chin, 0.070), cheek, 0.034)
-  let temple = ssub(temple0, buccal, 0.034)
+  # 5. Massive elder silverback mandible & battle-chipped chin (oblique obsidian cleavage facets).
+  let jaw_mass = ellipsoid(v3(x, y + 0.275 + drop, z - 0.155)@World, [0.448, 0.305, 0.395])
+  let chin_shelf = round_box(v3(x, y + 0.342 + drop, z - 0.292)@World, [0.285, 0.138, 0.208], 0.068)
+  let jaw_ramus = ellipsoid(v3(a - 0.335, y + 0.215 + drop, z - 0.025)@World, [0.135, 0.185, 0.195])
+  let jaw = smin(smin(jaw_mass, chin_shelf, 0.065), jaw_ramus, 0.072)
+  let chin0 = smax(jaw, 0.88 * z - 0.45 * y - 0.578 - 0.28 * drop, 0.026)
+  let chip_plane1 = 0.50 * (x - 0.16) - 0.62 * (y + 0.385 + drop) + 0.60 * (z - 0.385)
+  let chip_plane2 = 0.68 * (x - 0.24) - 0.42 * (y + 0.355 + drop) + 0.60 * (z - 0.360)
+  let chin1 = smax(chin0, chip_plane1 - 0.022, 0.014)
+  let chin = smax(chin1, chip_plane2 - 0.048, 0.014)
 
-  # Deep-set solemn eye pockets framed cleanly beneath the heavy elder brow overhang.
-  let pocket = ellipsoid(v3(a - 0.238, y - 0.066 + 0.14 * (a - 0.238), z - 0.412)@World, [0.184, 0.104, 0.192])
-  let face = smin(smin(ssub(temple, pocket, 0.032), brow_ridge, 0.032), bridge, 0.040)
+  # 6. Combine cranial mass, brutal cheekbones, muzzle, and battle-chipped mandible.
+  let mid_face = smin(smin(skull, malar, 0.052), muzzle_flat, 0.056)
+  let head_base = smin(mid_face, chin, 0.060)
 
-  # Grim volcanic mouth seam at Rest; gaping colossal roar aperture at Roar Peak.
-  let aperture = 0.022 + 0.76 * gape
-  let mouth_v = [x * (aperture / (0.322 + 0.24 * gape)),
-    y + 0.285 + 0.30 * x * x + 0.42 * gape, (z - 0.462) * (aperture / (0.092 + 0.96 * gape))]
+  # 7. Deep-set solemn eye sockets tucked beneath heavy overhanging elder brow.
+  let pocket = ellipsoid(v3(a - 0.238, y - 0.064 + 0.12 * (a - 0.238), z - 0.420)@World, [0.184, 0.104, 0.210])
+  let face0 = smin(smin(ssub(head_base, pocket, 0.032), brow_ridge, 0.046), nose, 0.036)
+  let eye_clear = ellipsoid(v3(a - 0.238, y - 0.060, z - 0.420)@World, [0.140, 0.068, 0.165])
+  let face = ssub(face0, eye_clear, 0.020)
+
+  # 8. Grim volcanic mouth seam at Rest; gaping colossal roar aperture at Roar Peak.
+  let aperture = 0.020 + 0.78 * gape
+  let mouth_v = [x * (aperture / (0.318 + 0.23 * gape)),
+    y + 0.280 + 0.32 * x * x + 0.42 * gape, (z - 0.482) * (aperture / (0.095 + 0.98 * gape))]
   let mouth = if gape > 0.0 { length(mouth_v) - aperture } else {
-    ellipsoid(v3(x, y + 0.285 + 0.30 * x * x, z - 0.462)@World, [0.322, 0.022, 0.092])
+    ellipsoid(v3(x, y + 0.280 + 0.32 * x * x, z - 0.482)@World, [0.318, 0.020, 0.095])
   }
-  let lip = smax(face, -mouth, 0.011)
-  # Weathered tectonic split cutting obliquely across the upper left brow crown.
-  let crown_split = max(abs(x + 0.19 * y - 0.076) - 0.013, max(0.32 - y, 0.16 - z))
+  let lip = smax(face, -mouth, 0.012)
+  # Weathered oblique tectonic crown split on upper left brow.
+  let crown_split = max(abs(x + 0.19 * y - 0.076) - 0.012, max(0.32 - y, 0.16 - z))
   smax(lip, -crown_split, 0.009)
 }
 

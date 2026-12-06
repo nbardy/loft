@@ -9,13 +9,13 @@ fn obsidian_phases(p: vec3f,fp: MaterialFootprint,seed: u32,scale: f32,depth: f3
   // Organic meandering pahoehoe crust margin along the cooled outer flanks of each slab.
   let fold = sin(2.6*t+phase+1.5*q.z)+.40*sin(5.8*t-2.2*q.z+1.7*phase);
   let rope_edge = .052*sin(14.*t+4.4*q.z+phase)+.022*cos(23.*t-6.8*q.z);
-  let bank = c-.53-.13*fold-rope_edge;
+  let bank = c-.55-.13*fold-rope_edge;
   let aa = clamp(.55*fp.width_m/scale,.008,.050);
-  let half_w = .165+.058*sin(3.4*t+1.9*q.z+phase);
+  let half_w = .125+.045*sin(3.4*t+1.9*q.z+phase);
   let main_crust = 1.-smoothstep(half_w-aa,half_w+aa,abs(bank));
   // Small secondary charred slag apron on the opposite extreme margin for organic clustering.
-  let far_bank = c+.88+.15*sin(3.1*t-2.0*q.z+phase);
-  let far_crust = 1.-smoothstep(.105-aa,.105+aa,abs(far_bank));
+  let far_bank = c+.90+.15*sin(3.1*t-2.0*q.z+phase);
+  let far_crust = 1.-smoothstep(.080-aa,.080+aa,abs(far_bank));
   // Freshly carved fracture beds and orbital fissures always expose pure black obsidian glass.
   let bed = smoothstep(.0008,.015,depth/scale);
   let crust = clamp(max(main_crust,far_crust),0.,1.)*(1.-bed);
