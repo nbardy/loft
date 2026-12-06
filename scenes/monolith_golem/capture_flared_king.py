@@ -167,15 +167,16 @@ def compose(archive, evidence=None):
         im.paste(load(evidence/f"{name}.png").resize((side,side),Image.Resampling.LANCZOS),xy)
         d.text((x,y+side+6),label,font=font(18),fill=sub)
 
-    im,d=sheet(1002,790,"Flared-nostril silverback")
-    panel(im,d,"beauty_0",(28,95),640,"Rest")
+    im,d=sheet(1002,790,"Flared-nostril silverback king")
+    panel(im,d,"beauty_0",(28,95),640,f"Rest    ·    {glass:.1%} obsidian   /   {basalt:.1%} chipped basalt")
     panel(im,d,"quarter",(683,95),291,"Three-quarter view")
     panel(im,d,"profile",(683,435),291,"Profile")
     im.save(dest/"face_hero_sheet.webp",quality=95,method=6)
 
     im,d=sheet(1604,449,"Orbital ignition")
     for i,label in enumerate(["Rest","Intake","Roar onset","Roar peak","Settle"]):
-        panel(im,d,f"beauty_{i}",(28+i*312,96),300,label)
+        timing = "after the call" if AUDIO_FRAMES[i] is None else f"{AUDIO_FRAMES[i]/24:.2f} s"
+        panel(im,d,f"beauty_{i}",(28+i*312,96),300,f"{label}   ·   {timing}")
     im.save(dest/"face_roar_5step.webp",quality=95,method=6)
 
 
