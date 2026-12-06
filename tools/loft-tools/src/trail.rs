@@ -24,7 +24,7 @@ pub fn run(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<StepO
                 let rel = Path::new(art).strip_prefix(out_dir).unwrap_or(Path::new(art)).display().to_string();
                 if rel.ends_with(".mp4") {
                     body.push_str(&format!("<figure><video controls autoplay loop muted playsinline src='{rel}'></video><figcaption>{rel}</figcaption></figure>"));
-                } else if rel.ends_with(".png") {
+                } else if rel.ends_with(".png") || rel.ends_with(".webp") {
                     body.push_str(&format!("<figure><a href='{rel}'><img src='{rel}' /></a><figcaption>{rel}</figcaption></figure>"));
                 }
             }

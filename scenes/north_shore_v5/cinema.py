@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 import numpy as np
@@ -52,7 +53,7 @@ def read_pfm(path):
                 .reshape(h, w, 3)[::-1] * abs(scale))
 
 
-def extract(work):
+def extract(work, pfm_dir):
     for k, name in enumerate(("beauty", "albedo", "normal")):
         lo, hi = [np.asarray(Image.open(work / f"plane_{j}.png").convert("RGB"),
                              dtype=np.uint16) for j in (2*k+1, 2*k+2)]
@@ -61,7 +62,7 @@ def extract(work):
             raise ValueError(f"Invalid {name} samples")
         if name == "normal" and np.max(np.abs(aov)) > 1.001:
             raise ValueError("Normal readback exceeds unit length")
-        write_pfm(work / f"{name}.pfm", aov)
+        write_pfm(pfm_dir / f"{name}.pfm", aov)
 
 
 def display(c):
@@ -91,6 +92,8 @@ def main():
     p.add_argument("--batch", type=int, default=2)
     p.add_argument("--size", default="2560x1440")
     p.add_argument("--crop", action="store_true")
+    p.add_argument("--png", action="store_true", help="Save denoised.png instead of default denoised.webp (q95)")
+    p.add_argument("--keep-intermediates", action="store_true", help="Keep raw plane_*.png and *.pfm OIDN buffers")
     args = p.parse_args()
     if not 1 <= args.batch <= 32 or not 1 <= args.spp <= 256:
         p.error("batch must be 1..32 and spp 1..256 (Sobol sequence length)")
@@ -108,17 +111,28 @@ def main():
     start = time.monotonic()
     capture(work, args.loft_tools, size, args.spp, args.batch, args.crop)
     captured = time.monotonic()
-    # Verify the GPU accumulator itself, including pixels outside the focal crop.
-    counts = np.asarray(Image.open(work / "plane_7.png").convert("RGB"), dtype=np.uint16)
-    observed = counts[...,0] | (counts[...,1] << 8)
-    if not np.all(observed == args.spp):
-        raise ValueError(f"Expected {args.spp} spp, got {np.unique(observed)}")
-    extract(work)
-    subprocess.run([sys.executable, SCENE.parents[1] / "tools/loft-verify/oidn_denoise.py",
-                    *(work / f"{n}.pfm" for n in ("beauty","albedo","normal","denoised"))], check=True)
-    final = display(read_pfm(work / "denoised.pfm"))
+    try:
+        # Verify the GPU accumulator itself, including pixels outside the focal crop.
+        counts = np.asarray(Image.open(work / "plane_7.png").convert("RGB"), dtype=np.uint16)
+        observed = counts[...,0] | (counts[...,1] << 8)
+        if not np.all(observed == args.spp):
+            raise ValueError(f"Expected {args.spp} spp, got {np.unique(observed)}")
+        with tempfile.TemporaryDirectory(prefix="oidn_") as tmp:
+            pfm_dir = work if args.keep_intermediates else Path(tmp)
+            extract(work, pfm_dir)
+            subprocess.run([sys.executable, SCENE.parents[1] / "tools/loft-verify/oidn_denoise.py",
+                            *(pfm_dir / f"{n}.pfm" for n in ("beauty","albedo","normal","denoised"))], check=True)
+            final = display(read_pfm(pfm_dir / "denoised.pfm"))
+    finally:
+        if not args.keep_intermediates:
+            for j in range(1, 8):
+                (work / f"plane_{j}.png").unlink(missing_ok=True)
+            (work / "exposure.png").unlink(missing_ok=True)
     icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
-    final.save(work / "denoised.png", icc_profile=icc)
+    if args.png:
+        final.save(work / "denoised.png", icc_profile=icc)
+    else:
+        final.save(work / "denoised.webp", quality=95, icc_profile=icc)
     elapsed = time.monotonic()-start
     (work / "timing.json").write_text(json.dumps(dict(width=w, height=h, spp=int(observed.min()),
         capture_seconds=captured-start, total_seconds=elapsed, guided_oidn=True), indent=2))

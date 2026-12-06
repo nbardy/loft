@@ -39,8 +39,8 @@ fn cli_flag(args: &[String], name: &str) -> Option<String> {
 const USAGE: &str = "Usage:
   loft-tools run GRAPH.json
   loft-tools inspect SCENE.loft [--t S] [--json]
-  loft-tools slice SCENE.loft [--plane x=0] [--out OUT.png] [--res N]
-  loft-tools diff A.png B.png [--out DIFF.png] [--gain N]
+  loft-tools slice SCENE.loft [--plane x=0] [--out OUT.webp] [--res N]
+  loft-tools diff A.png B.png [--out DIFF.webp] [--gain N]
   loft-tools serve SCENE.loft [--port PORT] [--size WxH] [--out-dir DIR] [--idle-timeout S]
   loft-tools export SCENE.loft --out ASSET.glb [--tables TABLE.json] [--iso F] [--bounds x0,y0,z0,x1,y1,z1] [--t S] [--set K=V]
   loft-tools help | -h | --help
@@ -77,7 +77,7 @@ fn run_cli() -> Result<bool, String> {
         "slice" => {
             let scene = PathBuf::from(args.get(1).ok_or("usage: loft-tools slice SCENE --plane x=0 --out OUT.png")?);
             let plane = cli_flag(&args, "--plane").unwrap_or_else(|| "x=0".into());
-            let out_p = cli_flag(&args, "--out").unwrap_or_else(|| "slice.png".into());
+            let out_p = cli_flag(&args, "--out").unwrap_or_else(|| "slice.webp".into());
             let res: u64 = cli_flag(&args, "--res").as_deref().unwrap_or("384").parse().map_err(|_| "invalid --res")?;
             let mut session = Session::new(PathBuf::from("out/loft_tools"))?;
             let step = StepSpec {
@@ -91,7 +91,7 @@ fn run_cli() -> Result<bool, String> {
         "diff" => {
             let a = args.get(1).ok_or("usage: loft-tools diff A.png B.png [--out DIFF.png] [--gain 4]")?;
             let b = args.get(2).ok_or("usage: loft-tools diff A.png B.png [--out DIFF.png] [--gain 4]")?;
-            let out_p = cli_flag(&args, "--out").unwrap_or_else(|| "diff.png".into());
+            let out_p = cli_flag(&args, "--out").unwrap_or_else(|| "diff.webp".into());
             let gain: f64 = cli_flag(&args, "--gain").as_deref().unwrap_or("4").parse().map_err(|_| "invalid --gain")?;
             let mut session = Session::new(PathBuf::from("out/loft_tools"))?;
             let step = StepSpec {

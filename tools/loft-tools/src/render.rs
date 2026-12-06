@@ -556,7 +556,7 @@ fn with_timing(mut metrics: Value, timing: CaptureTiming) -> Value {
 
 pub fn run_render(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<StepOutcome, String> {
     let out_rel = step.args.get("out").and_then(Value::as_str).map(str::to_owned)
-        .unwrap_or_else(|| format!("{}.png", step.id));
+        .unwrap_or_else(|| format!("{}.webp", step.id));
     let out_path = session.resolve_out(&out_rel);
     let overrides = step.args.get("set").map(parse_overrides).unwrap_or_default();
     let live_base = parse_live(step.args.get("live"));
@@ -810,10 +810,10 @@ pub fn run_clip(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let strip_path = out_path.with_file_name(format!(
-        "{}_filmstrip.png",
+        "{}_filmstrip.webp",
         out_path.file_stem().and_then(|s| s.to_str()).unwrap_or("clip")
     ));
-    loft_cli::write_png(&strip_path, (sw, sh), &filmstrip)?;
+    write_still(&strip_path, (sw, sh), &filmstrip)?;
     let status = Command::new("ffmpeg")
         .args(["-y", "-nostdin", "-v", "error", "-framerate", &fps.to_string(), "-i"])
         .arg(stage.path().join("frame_%04d.png"))
