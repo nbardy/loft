@@ -110,31 +110,33 @@ def head_sculpt(qx, qy, qz, brow=0.018, drop=0.0, gape=0.0):
     z = vz - 0.085 * vx
     a = np.sqrt(x * x + 0.017320508 ** 2)
 
-    cr = ellipsoid(x, y - 0.08, z + 0.09 - 0.16 * y, 0.47, 0.50, 0.48)
-    crest0 = round_box(x, y - 0.38, z + 0.20 - 0.28 * y, 0.115, 0.28, 0.34, 0.055)
-    crest = smax(crest0, 0.76 * a + 0.65 * y - 0.525, 0.022)
-    cranium0 = smin(cr, crest, 0.085)
-    cranium1 = smax(cranium0, 0.56 * y + 0.83 * z - 0.465, 0.028)
-    cranium2 = smax(cranium1, 0.86 * a + 0.42 * y + 0.29 * z - 0.585, 0.024)
-    cranium3 = smax(cranium2, 0.93 * a + 0.36 * z - 0.485, 0.024)
-    temp_scoop = ellipsoid(a - 0.46, y - 0.27, z - 0.02, 0.155, 0.22, 0.24)
-    skull = ssub(cranium3, temp_scoop, 0.045)
+    cr = ellipsoid(x, y - 0.08, z + 0.10 - 0.18 * y, 0.46, 0.49, 0.49)
+    crest0 = ellipsoid(x, y - 0.36, z + 0.24 - 0.34 * y, 0.16, 0.30, 0.38)
+    crest = smax(crest0, 0.78 * a + 0.62 * y - 0.515, 0.024)
+    cranium0 = smin(cr, crest, 0.095)
+    cranium1 = smax(cranium0, 0.56 * y + 0.83 * z - 0.465, 0.030)
+    cranium2 = smax(cranium1, 0.84 * a + 0.44 * y + 0.31 * z - 0.575, 0.026)
+    cranium3 = smax(cranium2, 0.92 * a + 0.39 * z - 0.480, 0.026)
+    cranium4 = smax(cranium3, 0.34 * y - 0.94 * z - 0.635, 0.032)
+    temp_scoop = ellipsoid(a - 0.52, y - 0.24, z + 0.02, 0.155, 0.26, 0.29)
+    skull = ssub(cranium4, temp_scoop, 0.072)
 
-    brow_y = y - 0.175 - 0.18 * a + 0.34 * a * a
-    brow_z = z - 0.395 + 0.58 * a * a - brow
-    brow0 = round_box(a - 0.19, brow_y, brow_z, 0.285, 0.082, 0.195, 0.030)
-    brow_top = smax(brow0, 0.62 * y + 0.78 * z + 0.26 * a * a - 0.545 - brow, 0.012)
-    brow_under = smax(brow_top, -0.84 * y + 0.54 * z - 0.195 - 0.42 * brow, 0.012)
-    brow_front = smax(brow_under, 0.96 * z + 0.28 * a - 0.575 - brow, 0.014)
-    frown = round_box(x, y - 0.19, z - 0.535 - brow, 0.016, 0.085, 0.055, 0.012)
+    brow_y = y - 0.162 - 0.17 * a + 0.36 * a * a
+    brow_z = z - 0.375 + 0.78 * a * a - brow
+    brow0 = round_box(a - 0.165, brow_y, brow_z, 0.250, 0.080, 0.195, 0.032)
+    brow_top = smax(brow0, 0.64 * y + 0.77 * z + 0.34 * a * a - 0.535 - brow, 0.015)
+    brow_under = smax(brow_top, -0.85 * y + 0.53 * z - 0.185 - 0.42 * brow, 0.012)
+    brow_side = smax(brow_under, 0.70 * a + 0.71 * z - 0.552 - 0.7 * brow, 0.016)
+    brow_front = smax(brow_side, 0.96 * z + 0.28 * a - 0.568 - brow, 0.014)
+    frown = round_box(x, y - 0.178, z - 0.525 - brow, 0.015, 0.080, 0.052, 0.012)
     brow_ridge = ssub(brow_front, frown, 0.012)
 
-    cheek0 = round_box(a - 0.315 - 0.14 * y, y + 0.082 - 0.14 * (a - 0.30),
-                       z - 0.325 + 0.68 * (a - 0.18) * (a - 0.18), 0.155, 0.115, 0.155, 0.040)
-    cheek = smax(cheek0, 0.54 * a + 0.82 * z - 0.20 * y - 0.515, 0.016)
-    lower_rim = ellipsoid(a - 0.235, y - 0.002, z - 0.415, 0.145, 0.042, 0.082)
-    arch = round_box(a - 0.395, y + 0.025, z - 0.08, 0.085, 0.085, 0.26, 0.036)
-    malar = smin(smin(cheek, lower_rim, 0.028), arch, 0.048)
+    cheek0 = round_box(a - 0.305 - 0.14 * y, y + 0.082 - 0.14 * (a - 0.29),
+                       z - 0.315 + 0.78 * (a - 0.16) * (a - 0.16), 0.148, 0.112, 0.152, 0.042)
+    cheek = smax(cheek0, 0.58 * a + 0.79 * z - 0.20 * y - 0.505, 0.016)
+    lower_rim = ellipsoid(a - 0.235, y - 0.002, z - 0.415, 0.142, 0.042, 0.080)
+    arch = ellipsoid(a - 0.385, y + 0.025, z - 0.05, 0.095, 0.088, 0.28)
+    malar = smin(smin(cheek, lower_rim, 0.028), arch, 0.052)
 
     keel = smax(round_box(x, y + 0.015, z - 0.415 + 0.12 * y, 0.072, 0.165, 0.135, 0.024),
                 0.80 * a + 0.60 * z - 0.355, 0.010)
@@ -145,23 +147,24 @@ def head_sculpt(qx, qy, qz, brow=0.018, drop=0.0, gape=0.0):
     nostril = ellipsoid(a - 0.088, y + 0.142 + 0.18 * (a - 0.088), z - 0.535, 0.046, 0.028, 0.068)
     bridge = ssub(nose_cut, nostril, 0.009)
 
-    muzzle0 = ellipsoid(x, y + 0.235, z - 0.355, 0.335, 0.148, 0.238)
-    muzzle_side = smax(muzzle0, 0.72 * a + 0.69 * z - 0.548, 0.022)
+    muzzle0 = ellipsoid(x, y + 0.235, z - 0.355, 0.330, 0.148, 0.238)
+    muzzle_side = smax(muzzle0, 0.72 * a + 0.69 * z - 0.545, 0.022)
     maxilla = smax(muzzle_side, 0.94 * z + 0.34 * y - 0.495, 0.024)
 
     jaw_y = y + 0.365 + drop
     jaw_z = z - 0.255 + 0.22 * drop
-    jaw0 = ellipsoid(x, jaw_y, jaw_z, 0.355, 0.175, 0.325)
-    jaw_ramus = round_box(a - 0.295, y + 0.215 + 0.45 * drop, z - 0.06, 0.115, 0.225, 0.225, 0.055)
-    jaw_union = smin(jaw0, jaw_ramus, 0.058)
+    jaw0 = ellipsoid(x, jaw_y, jaw_z, 0.350, 0.175, 0.320)
+    jaw_ramus = ellipsoid(a - 0.265, y + 0.175 + 0.42 * drop, z - 0.02, 0.135, 0.255, 0.245)
+    jaw_union = smin(jaw0, jaw_ramus, 0.068)
     jaw_chin = smax(jaw_union, 0.80 * z - 0.60 * y - 0.665 + 0.35 * drop, 0.018)
-    jaw_under = smax(jaw_chin, -0.92 * y - 0.39 * z - 0.565 - 0.75 * drop, 0.022)
-    chin = smax(jaw_under, 0.80 * a + 0.60 * z - 0.515, 0.020)
+    jaw_under = smax(jaw_chin, -0.88 * y - 0.47 * z - 0.525 - 0.75 * drop, 0.028)
+    jaw_back = smax(jaw_under, -0.52 * y - 0.85 * z - 0.395 - 0.35 * drop, 0.036)
+    chin = smax(jaw_back, 0.80 * a + 0.60 * z - 0.512, 0.020)
 
     lower_face = smin(maxilla, chin, 0.045)
-    temple = smin(smin(skull, lower_face, 0.068), malar, 0.036)
+    temple = smin(smin(skull, lower_face, 0.068), malar, 0.038)
     pocket = ellipsoid(a - 0.238, y - 0.068 + 0.12 * (a - 0.238), z - 0.445, 0.158, 0.072, 0.185)
-    face = smin(smin(ssub(temple, pocket, 0.020), brow_ridge, 0.024), bridge, 0.026)
+    face = smin(smin(ssub(temple, pocket, 0.020), brow_ridge, 0.040), bridge, 0.026)
 
     aperture = 0.016 + 0.88 * gape
     if gape > 0.0:
@@ -267,7 +270,8 @@ def socket_lava(px, py, pz, s0, s1, depth, rumble: float, peak: float):
     sx = np.where(right, s1[0], s0[0])
     sy = np.where(right, s1[1], s0[1])
     travel = np.sqrt((px - sx) ** 2 + (py - sy) ** 2)
-    filled = smoothstep(0.0, 0.027, 0.68 * drive - travel)
+    reach = 0.065 + 0.58 * drive * drive
+    filled = smoothstep(0.0, 0.025, reach - travel)
     pool = smoothstep(0.001, 0.020, depth)
     hot = 1420.0 + (1630.0 - 1420.0) * pool + 35.0 * np.sin(37.0 * travel - 7.31)
     lit = (depth > 0.001).astype(np.float64)

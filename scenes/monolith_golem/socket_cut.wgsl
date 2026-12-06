@@ -37,7 +37,8 @@ fn socket_lava(p: vec3f,socket: vec3f,depth: f32,signals: vec2f) -> vec3f {
   // Depth is the measured uncut host field at the traced hit. No lateral
   // paint mask or footprint expansion can deposit heat on uncut obsidian.
   let travel = length(p.xy-socket.xy);
-  let filled = smoothstep(0.,.027,.68*drive-travel);
+  let reach = .065+.58*drive*drive;
+  let filled = smoothstep(0.,.025,reach-travel);
   let pool = smoothstep(.001,.020,depth);
   let hot = mix(1420.,1630.,pool)+35.*sin(37.*travel-frame.eye.w);
   return filled*drive*roar_radiance(molten_radiance(hot),signals.y);

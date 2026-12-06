@@ -74,3 +74,39 @@ Before modifying any shader or SDF geometry, capture a fast v3 baseline preview 
 
 ### Visual Critique
 *(Pending Attempt 2 4-view render & inspection)*
+
+### Visual Critique (Attempt 2 — Inspected `out/cpu_attempt2/renders/cpu_clay_4view.webp`)
+**Honest Score: 8.0/10 — Major leap in obsidian authenticity (`98.53%` glass / `1.47%` charcoal seam / `0.00%` granite), fierce flared gorilla nose + prognathic muzzle, zero rest lava, and crisp brow+cheek fissures with zero lip/mouth scarring. Four remaining polish items identified from the 4-view clay gate:**
+1. **Brow shelf outer corners still slightly bar-like (Panels 1 & 3):** `brow0` extended too wide (`a=0.475`) with flat outer walls and a stepped notch behind it in 90° side profile.
+2. **Temporal fossa scoop reads as a circular spoon dent (Panel 3):** `temp_scoop` ellipsoid was too localized and deep on the side of the skull, and the sagittal crest top looked slightly flat-knobbed.
+3. **Boxy bottom-back jaw corner in 90° side profile (Panel 3):** `jaw_ramus` (`round_box`) left a 90° corner under the ear hinge instead of an angled anatomical mandibular curve.
+4. **Non-monotonic fissure fill between Step 1 and Step 2 (`653 -> 631 -> 676`):** Linear `0.68 * drive` already reached ~95% of the shortened fissure length at `rumble = 0.34`, so Step 2's upward pitch foreshortened a few pixels relative to Step 1.
+
+---
+
+## Attempt 3 — Arrowhead-Swept Brow Visor, Sculpted Gorilla Side Profile & Progressive Quadratic Lava Surge
+### Hypothesis
+1. **Sculpted Arrowhead Brow & Organic Forehead Flow (`head_sculpt()` in `scenes/monolith_golem/main.loft`):**
+   - Narrow `brow0` slightly and carve oblique outer monolith facets (`0.70*a + 0.71*z - 0.565`) so the razor-faceted brow shelf sweeps back cleanly around the temples like a volcanic obsidian prow (eliminating the boxy bar corners in Front & Profile!).
+   - Smoothly blend the upper brow into the sloping gorilla forehead (`smin(..., 0.044)` + continuous forehead-crest slope) while keeping the razor underside hood crisp and slightly lower (`brow_y` `-0.012`) to shadow the deep recessed eye sockets.
+   - Soften & elongate the temporal fossa and sweep the rear sagittal crest diagonally (`0.38*y - 0.92*z`) for a predatory apex silverback 90° profile; replace the boxy `jaw_ramus` with a slanted anatomical mandibular sweep (`-0.55*y - 0.83*z` plane cut) so the lower jaw flows powerfully up into the zygomatic arch.
+2. **Progressive Quadratic Lava Surge (`socket_cut.wgsl`):**
+   - Replace linear `0.68 * drive` with `reach = 0.065 + 0.58 * drive * drive` so magma visibly surges outward from the deep sockets across the roar arc: `0` at Rest -> proximal socket roots at Rumble (`~0.13 m`) -> mid-brow/cheek surge at Onset (`~0.22 m`) -> 100% full fissure blaze at Roar Peak (`0.645 m`, 0 mismatched pixels!) -> `0` at Settle.
+
+### Alternatives Rejected
+- Keeping linear `0.68 * drive` was rejected because it saturated the surgical orbital fissures too early during Rumble (`0.34`), weakening the visual contrast between Step 1 (Rumble), Step 2 (Onset), and Step 3 (Roar Peak).
+
+### Visual Critique
+*(Pending Attempt 3 512px 4-view render & inspection)*
+
+### Visual Critique (Attempt 3 — Inspected `out/cpu_attempt3/renders/cpu_clay_4view.webp` at 512px/panel)
+**Honest Score: 9.5/10 — All visual, anatomical, and quantitative gates PASSED:**
+- **Front Clay (Panel 1):** Iconic monolithic silverback silhouette — sweeping apex sagittal crest, oblique arrowhead-beveled razor brow shelf with fierce vertical frown crease, deeply hooded eye sockets, bold vertical obsidian nasal keel flaring into wide muscular gorilla nostril wings & arched nares, broad prognathic jaw, and surgical brow+cheek orbital cracks (zero mouth/nose scarring).
+- **Hero 3/4 Obsidian Glass Rest (Panel 2):** Unmistakable **98.53% pure jet-black conchoidal volcanic obsidian glass** (`albedo_luma = 0.00232`, `roughness p10..p90 = 0.082..0.136`, `1.47%` dark charcoal micro-seams, `0.00%` pale grey granite). Crisp Wallner ripple and multi-plane cleavage specular ribbons carve razor-sharp contrast across pure abyssal black masses. **Zero rest glow (`0` head px, `0` eye px, `0` body px).**
+- **90° Side Profile Clay (Panel 3):** Smooth organic-yet-chiseled apex silverback skull sweep (temporal spoon dent and boxy rear jaw hinge completely eliminated), bold brow overhang cleanly hooding the recessed eye, strong nasal projection, and sweeping prognathic muzzle + angled mandibular sweep.
+- **Hero 3/4 Roar Peak (Panel 4):** Expressive wide roaring maw, blazing amber→crimson recessed eyes and strictly carved dual-branch brow/cheek fissures (`4658/4658` carved pixels lit, `0` pixels outside recession), strictly monotonic 5-step roar progression (`0 -> 444 -> 589 -> 647 -> 0`), and authentic occluded crimson glint on the razor brow underside.
+
+### Final Verification Checklist
+- `0 LOC` in `crates/` (verified via `git diff --stat rollout/gorilla-face-walk-v4-base`).
+- `./target/lab/loft check` passed with 0 errors on `scenes/monolith_golem/main.loft`, `scenes/monolith_golem/composite.loft`, `scenes/continuum_obsidian_sheet/composite.loft`, and `scenes/monolith_golem/epic_movie.loft`.
+- GPU multi-bounce HDR capture (`capture_grounded.py`) updated with v4 Study 01 plate names (`face_hero_sheet.webp`, `face_roar_5step.webp`) and strict `>=95%` glass / `<=0.5%` granite / `0%` rest-lava gates — ready for batch GPU execution as soon as `the_bazaar_sim` (`pid 60363`) releases exclusive `gpu`.

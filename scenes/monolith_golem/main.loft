@@ -49,36 +49,38 @@ pub fn head_sculpt(q: p3@World, brow: f, drop: f, gape: f) -> f {
   # Smooth C^2 Euclidean symmetry across the center plane.
   let a = length([x,0.017320508])
 
-  # Swept-back silverback cranium + tall chiseled sagittal crest + concave temporal scoops.
-  let cr = ellipsoid(v3(x, y-0.08, z+0.09-0.16*y)@World, [0.47,0.50,0.48])
-  let crest0 = round_box(v3(x, y-0.38, z+0.20-0.28*y)@World, [0.115,0.28,0.34], 0.055)
-  let crest = smax(crest0, 0.76*a+0.65*y-0.525, 0.022)
-  let cranium0 = smin(cr, crest, 0.085)
-  # Angular monolith bevels on upper skull + temporal fossa hollows behind the brow.
-  let cranium1 = smax(cranium0, 0.56*y+0.83*z-0.465, 0.028)
-  let cranium2 = smax(cranium1, 0.86*a+0.42*y+0.29*z-0.585, 0.024)
-  let cranium3 = smax(cranium2, 0.93*a+0.36*z-0.485, 0.024)
-  let temp_scoop = ellipsoid(v3(a-0.46, y-0.27, z-0.02)@World, [0.155,0.22,0.24])
-  let skull = ssub(cranium3, temp_scoop, 0.045)
+  # Swept-back silverback cranium + diagonal apex sagittal crest + subtle temporal fossae.
+  let cr = ellipsoid(v3(x, y-0.08, z+0.10-0.18*y)@World, [0.46,0.49,0.49])
+  let crest0 = ellipsoid(v3(x, y-0.36, z+0.24-0.34*y)@World, [0.16,0.30,0.38])
+  let crest = smax(crest0, 0.78*a+0.62*y-0.515, 0.024)
+  let cranium0 = smin(cr, crest, 0.095)
+  # Angular monolith facets sweeping from forehead up into the apex sagittal crest.
+  let cranium1 = smax(cranium0, 0.56*y+0.83*z-0.465, 0.030)
+  let cranium2 = smax(cranium1, 0.84*a+0.44*y+0.31*z-0.575, 0.026)
+  let cranium3 = smax(cranium2, 0.92*a+0.39*z-0.480, 0.026)
+  let cranium4 = smax(cranium3, 0.34*y-0.94*z-0.635, 0.032)
+  let temp_scoop = ellipsoid(v3(a-0.52, y-0.24, z+0.02)@World, [0.155,0.26,0.29])
+  let skull = ssub(cranium4, temp_scoop, 0.072)
 
-  # Sweeping overhanging razor-faceted obsidian brow shelf (curves cleanly into temples).
-  let brow_y = y - 0.175 - 0.18*a + 0.34*a*a
-  let brow_z = z - 0.395 + 0.58*a*a - brow
-  let brow0 = round_box(v3(a-0.19, brow_y, brow_z)@World, [0.285,0.082,0.195], 0.030)
-  let brow_top = smax(brow0, 0.62*y+0.78*z+0.26*a*a-0.545-brow, 0.012)
-  let brow_under = smax(brow_top, -0.84*y+0.54*z-0.195-0.42*brow, 0.012)
-  let brow_front = smax(brow_under, 0.96*z+0.28*a-0.575-brow, 0.014)
-  # Subtle narrow vertical frown furrow between brows (no oval hole!).
-  let frown = round_box(v3(x, y-0.19, z-0.535-brow)@World, [0.016,0.085,0.055], 0.012)
+  # Sweeping arrowhead razor-faceted obsidian brow shelf wrapping back into the temples.
+  let brow_y = y - 0.162 - 0.17*a + 0.36*a*a
+  let brow_z = z - 0.375 + 0.78*a*a - brow
+  let brow0 = round_box(v3(a-0.165, brow_y, brow_z)@World, [0.250,0.080,0.195], 0.032)
+  let brow_top = smax(brow0, 0.64*y+0.77*z+0.34*a*a-0.535-brow, 0.015)
+  let brow_under = smax(brow_top, -0.85*y+0.53*z-0.185-0.42*brow, 0.012)
+  let brow_side = smax(brow_under, 0.70*a+0.71*z-0.552-0.7*brow, 0.016)
+  let brow_front = smax(brow_side, 0.96*z+0.28*a-0.568-brow, 0.014)
+  # Subtle narrow vertical frown furrow between brows.
+  let frown = round_box(v3(x, y-0.178, z-0.525-brow)@World, [0.015,0.080,0.052], 0.012)
   let brow_ridge = ssub(brow_front, frown, 0.012)
 
   # Swept angular zygomatic cheekbones & sculpted lower orbital rim framing deep sockets.
-  let cheek_p = v3(a-0.315-0.14*y, y+0.082-0.14*(a-0.30), z-0.325+0.68*(a-0.18)*(a-0.18))@World
-  let cheek0 = round_box(cheek_p, [0.155,0.115,0.155], 0.040)
-  let cheek = smax(cheek0, 0.54*a+0.82*z-0.20*y-0.515, 0.016)
-  let lower_rim = ellipsoid(v3(a-0.235, y-0.002, z-0.415)@World, [0.145,0.042,0.082])
-  let arch = round_box(v3(a-0.395, y+0.025, z-0.08)@World, [0.085,0.085,0.26], 0.036)
-  let malar = smin(smin(cheek, lower_rim, 0.028), arch, 0.048)
+  let cheek_p = v3(a-0.305-0.14*y, y+0.082-0.14*(a-0.29), z-0.315+0.78*(a-0.16)*(a-0.16))@World
+  let cheek0 = round_box(cheek_p, [0.148,0.112,0.152], 0.042)
+  let cheek = smax(cheek0, 0.58*a+0.79*z-0.20*y-0.505, 0.016)
+  let lower_rim = ellipsoid(v3(a-0.235, y-0.002, z-0.415)@World, [0.142,0.042,0.080])
+  let arch = ellipsoid(v3(a-0.385, y+0.025, z-0.05)@World, [0.095,0.088,0.28])
+  let malar = smin(smin(cheek, lower_rim, 0.028), arch, 0.052)
 
   # Bold vertical obsidian nasal keel flaring into wide muscular gorilla nose + arched nostrils.
   let keel_p = v3(x, y+0.015, z-0.415+0.12*y)@World
@@ -92,26 +94,27 @@ pub fn head_sculpt(q: p3@World, brow: f, drop: f, gape: f) -> f {
   let bridge = ssub(nose_cut, nostril, 0.009)
 
   # Sweeping prognathic gorilla muzzle, muscular upper lip, and angular-tapered heavy mandible.
-  let muzzle0 = ellipsoid(v3(x, y+0.235, z-0.355)@World, [0.335,0.148,0.238])
-  let muzzle_side = smax(muzzle0, 0.72*a+0.69*z-0.548, 0.022)
+  let muzzle0 = ellipsoid(v3(x, y+0.235, z-0.355)@World, [0.330,0.148,0.238])
+  let muzzle_side = smax(muzzle0, 0.72*a+0.69*z-0.545, 0.022)
   let maxilla = smax(muzzle_side, 0.94*z+0.34*y-0.495, 0.024)
 
-  # Massive prognathic mandible with angled chin bevels + rami sweeping back into jaw hinge.
+  # Massive prognathic mandible with anatomical swept mandibular rami (no boxy rear step!).
   let jaw_y = y + 0.365 + drop
   let jaw_z = z - 0.255 + 0.22*drop
-  let jaw0 = ellipsoid(v3(x, jaw_y, jaw_z)@World, [0.355,0.175,0.325])
-  let jaw_ramus = round_box(v3(a-0.295, y+0.215+0.45*drop, z-0.06)@World, [0.115,0.225,0.225], 0.055)
-  let jaw_union = smin(jaw0, jaw_ramus, 0.058)
+  let jaw0 = ellipsoid(v3(x, jaw_y, jaw_z)@World, [0.350,0.175,0.320])
+  let jaw_ramus = ellipsoid(v3(a-0.265, y+0.175+0.42*drop, z-0.02)@World, [0.135,0.255,0.245])
+  let jaw_union = smin(jaw0, jaw_ramus, 0.068)
   let jaw_chin = smax(jaw_union, 0.80*z-0.60*y-0.665+0.35*drop, 0.018)
-  let jaw_under = smax(jaw_chin, -0.92*y-0.39*z-0.565-0.75*drop, 0.022)
-  let chin = smax(jaw_under, 0.80*a+0.60*z-0.515, 0.020)
+  let jaw_under = smax(jaw_chin, -0.88*y-0.47*z-0.525-0.75*drop, 0.028)
+  let jaw_back = smax(jaw_under, -0.52*y-0.85*z-0.395-0.35*drop, 0.036)
+  let chin = smax(jaw_back, 0.80*a+0.60*z-0.512, 0.020)
 
   # Assemble skull, muzzle, jaw, malar; carve deep hooded orbital sockets.
   let lower_face = smin(maxilla, chin, 0.045)
-  let temple = smin(smin(skull, lower_face, 0.068), malar, 0.036)
+  let temple = smin(smin(skull, lower_face, 0.068), malar, 0.038)
   # Deep eye cavern cut cleanly beneath brow_ridge and behind the sculpted lower rim.
   let pocket = ellipsoid(v3(a-0.238, y-0.068+0.12*(a-0.238), z-0.445)@World, [0.158,0.072,0.185])
-  let face = smin(smin(ssub(temple, pocket, 0.020), brow_ridge, 0.024), bridge, 0.026)
+  let face = smin(smin(ssub(temple, pocket, 0.020), brow_ridge, 0.040), bridge, 0.026)
 
   # Grim downturned obsidian slash at rest; deep wide roaring cavern on Roar Peak.
   let aperture = 0.016 + 0.88*gape
