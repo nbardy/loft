@@ -50,7 +50,10 @@ def compose(root, dest=None):
         frames.append(row)
     context = {}
     for name in ("profile","whole"):
-        bad = np.asarray(load(evidence/"context_hdr"/(name+"_hdr.png")))
+        audit = evidence/"context_hdr"/(name+"_hdr.png")
+        if not audit.exists():
+            continue
+        bad = np.asarray(load(audit))
         if not ((bad==0).all(2) | (bad==[255,0,255]).all(2)).all():
             raise ValueError(f"{name}: invalid context HDR encoding")
         context[name] = dict(hdr_pixels=bad.shape[0]*bad.shape[1],nonfinite_hdr_pixels=int(bad.any(2).sum()))
@@ -78,6 +81,7 @@ def compose(root, dest=None):
                  zero_body=all(f["body_source_px"]==0 for f in frames) and frames[3]["whole_figure_sources_px"]["body"]==0,
                  alignment=all(f["emitter_outside_recession_px"]==0 and f["recession_source_xor_taps"]==0 for f in frames[3:]),
                  peak_redder=frames[3]["emission_green_over_red"] < frames[4]["emission_green_over_red"] < frames[2]["emission_green_over_red"],
+                 context_complete=len(context)==2,
                  finite=metrics["nonfinite_hdr_pixels"]==0)
     metrics["gates"]=gates
     (dest/"metrics.json").write_text(json.dumps(metrics,indent=2)+"\n")
