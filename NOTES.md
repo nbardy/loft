@@ -79,3 +79,7 @@ Arrest the actual cut at two unit-slope planes in the rigid socket chart: 120 mm
 ## 2026-12-06 17:25 UTC · Independent orbital boundary probe
 
 Count positive head emission on either side of the two stopping planes at the final traced hit. Classify the hit position relative to the nearest posed eye in the skull chart, independently of how the fracture height was computed. Red denotes positive head emission outside the allowed volume, green is inside, blue is any source on the slabs. Keep this lossless readback separate from the existing whole-face recession and body tests.
+
+## 2026-12-06 17:47 UTC · Orbital correction proof
+
+Inspected the 192 px intake and peak. At intake, amber is confined to the eye recesses and leaves both nostril rims visible. Peak lights the upper orbital fracture in crimson, with a narrow orange reflection underneath the brow. The lower jaw has dropped visibly. The independent peak source readback has 410 pixels inside the orbital stops, zero outside and zero body pixels. Proceed with the same framing and material at production resolution.
