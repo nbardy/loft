@@ -54,8 +54,10 @@ def score(archive):
     if rgb[0]<=0:
         raise ValueError("No primary emission at peak")
     adapter=archive/"software_adapter.json"
+    provenance=e/"replay_provenance.json"
     return dict(engine="multi_bounce_hdr", max_path_vertices=3, source_aov_taps=4,
                 adapter=json.loads(adapter.read_text()) if adapter.exists() else "native loft-tools",
+                replay=json.loads(provenance.read_text()) if provenance.exists() else None,
                 phase_estimator="Projected rock area, inverse-sRGB linear weights from four primary ray taps. Eyes and background excluded.",
                 rest_head_phase_fraction=facies(e/"0/phase.png"),
                 mounted_peak_phase_fraction=facies(e/"whole/phase.png"),frames=results,
