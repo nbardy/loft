@@ -90,3 +90,15 @@ We explicitly want the following assumptions, hacks, rules, and sound defects ch
 5. **Challenging `math_critic.py` Rules & Blind Spots:**
    - Which rules in `math_critic.py` are **wrong or miscalibrated** (e.g., flagging legitimate `0.35 ms` volcanic shock fronts as `SPEAKER_SCRATCH_CLICKS` / `HARSH_SLEW`; comparing wide-band cinematic audio directly to phone-bandlimited YouTube refs at `2–8 kHz`; giving `human_singing` `100.0` without checking formant trajectories)?
    - What **new pure-math signals** should `math_critic.py` compute (e.g., cepstral/LPC formant trajectories, binaural ITD/ILD coherence, transient-vs-clipping separation via crest/skewness vs flat-top, dynamic envelope/decrescendo curve check, phase-cancellation comb detector)?
+
+---
+
+## 7. Locked GOLD Exemplar — 3D Flared-Nostril Gorilla Grunts & Snort (`11f9edac`)
+
+- **Asset:** `out/audio_3d_loft/gorilla_nostril_grunt_3d.wav` (git commit `11f9edac`, tag `audio-gold-gorilla-nostril-grunt`)
+- **User Verdict:** **Approved / GOLD Exemplar** (*"stunning realistic well dialed in result"*, `training_eligible: true`, tags: `stunning`, `realistic`, `well_dialed_in`, `gold_exemplar`, `3d_fdtd_nostril_flare`).
+- **Why It Nailed Realism (3D Wave Physics):**
+  1. **True 3D Oral Side-Branch Antiformant:** Setting `jaw = -1.0..-0.2` physically seals the mouth behind `60 mm` of solid muzzle tissue while keeping the enclosed `oral` ellipsoid open internally — producing authentic closed-mouth nasal zeros without a single hand-tuned EQ notch.
+  2. **Paired Flared 3D Nostrils (`30 mm` exit at `z = 0.194 m`):** Wavefronts exit exclusively out the paired nostrils above the muzzle (`53–54` sample arrival vs `48` open-mouth), naturally coupling `72.9%` chest (`120–400 Hz`) + `17.0%` sub with `2.8 L` laryngeal air-sac skin radiation (`skin_gain = 0.34`).
+  3. **Organic Irregular Fry + Aerodynamic Snort Jet:** `27.6 Hz` pulse-register vocal fry (`CV = 0.201`, zero periodic LFO) paired with a band-limited `380–1950 Hz` flared-nostril alar air-blast snort (`gain = 0.044`), yielding **`math_score = 100.0 PASS`** (`-15.25 dBFS`, `-2.21 dBTP`, `0.0%` flat-top clip, `slew = 0.167`, `0.58 dB` mono-fold notch).
+
