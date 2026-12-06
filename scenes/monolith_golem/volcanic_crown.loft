@@ -1,0 +1,62 @@
+use self::main::{assemble_monolith,render_monolith,head_sculpt,eye_field,ember_center}
+use stdlib::sdf::solid::{ellipsoid,smin,smax,ssub}
+use stdlib::materials::continuum_obsidian::{bake_continuum_obsidian,obsidian_controls}
+
+param rumble_signal: f = 0 in 0..1
+param roar_peak_signal: f = 0 in 0..1
+param look_up: f = 0 in 0..1
+param mouth_open: f = 0 in 0..1
+param clay_view: f = 0 in 0..1
+fn signals() -> v4 = [rumble_signal,roar_peak_signal,0.16*look_up,clay_view]
+fn neck() -> rgb = [-0.06,2.08,0.73]
+fn pitch(p: rgb,a: f) -> rgb = [p.x,cos(a)*p.y+sin(a)*p.z,cos(a)*p.z-sin(a)*p.y]
+fn socket(side: u) -> rgb = neck()+pitch(ember_center(side)-neck(),signals().z)
+fn eye(p: p3@World,side: u) -> f {
+  let q = pitch(p.xyz-socket(side),-signals().z)
+  eye_field([q]@World-[0,0,0]@World,if side == 0u { -0.15 } else { 0.15 })
+}
+
+# Four sloping cleavage planes meet at a chipped tip. Offset their upper
+# stations rearward so the profile carries the same sweep as the front.
+fn blade(p: rgb, root: rgb, tip: rgb, half_w: f, half_d: f) -> f {
+  let q = p-root
+  let h = tip.y-root.y
+  let t = q.y/h
+  let x = q.x-(tip.x-root.x)*t
+  let z = q.z-(tip.z-root.z)*t
+  let w = half_w*(1.0-t)+0.008
+  let d = half_d*(1.0-t)+0.009
+  let bevel = 0.68*abs(x)+0.74*abs(z)-0.83*w-0.51*d
+  max(max(-q.y,q.y-h),max(bevel,max(abs(x)-w,abs(z)-d)))*0.58
+}
+fn skull(p: p3@World) -> f {
+  let v = pitch(p.xyz-neck(),-signals().z)
+  let x = v.x+0.067*v.y
+  let a = length([x,0.013])
+  let y = v.y-0.067*v.x
+  let z = v.z-0.085*v.x
+  let g = mouth_open
+  let cr = head_sculpt([neck()+v]@World,0.035,0.04*g,0.11*g)
+  let side = v3(a,y,z)
+  let outer = blade(side,[0.31,0.19,0.245],[0.585,0.68,-0.09],0.195,0.16)
+  let inner = blade(side,[0.19,0.36,0.25],[0.30,0.685,0.105],0.14,0.10)
+  let cheek = blade(v3(a,-y,z),[0.36,-0.055,0.30],[0.36,0.26,0.32],0.155,0.122)
+  let mass = smin(cr,min(cheek,min(inner,outer)),0.026)
+  # Low, wide nose leather with real oblique narial hollows.
+  let nose = ellipsoid(v3(x,y+0.046,z-0.482)@World,[0.198,0.097,0.101])
+  let ala = ellipsoid(v3(a-0.125,y+0.055,z-0.489)@World,[0.089,0.071,0.074])
+  let naris = ellipsoid(v3(a-0.118,y+0.073-0.26*(a-0.118),z-0.558)@World,[0.061,0.034,0.066])
+  let pad = ellipsoid(v3(a-0.105,y+0.177,z-0.423)@World,[0.174,0.105,0.115])
+  let mandible = ellipsoid(v3(x,y+0.337+0.094*g,z-0.332+0.035*g)@World,[0.306,0.128,0.149])
+  let face = smin(smin(mass,pad,0.036),mandible,0.048)
+  ssub(smin(face,smin(nose,ala,0.022),0.025),naris,0.011)
+}
+
+fn preset() -> f = 9
+build { assemble_monolith() }
+schedule Main {
+  bake_continuum_obsidian()
+  render_monolith("../../stdlib/materials/continuum_obsidian.wgsl","crown_part.wgsl","","","",
+    obsidian_controls,preset,head_shape: skull,eye_shape: eye,eye_center: socket,signals: signals,
+    orbit_at: [-0.06,2.12,0.70]@World,orbit_radius: 3.25m,orbit_height: 0.20m,socket_src: "crown_socket.wgsl")
+}

@@ -25,3 +25,9 @@ fn socket_lava(p: vec3f,socket: vec3f,depth: f32,signals: vec2f) -> vec3f {
   let hot = mix(1410.,1610.,pool)+35.*sin(37.*travel-frame.eye.w);
   return filled*drive*roar_radiance(molten_radiance(hot),signals.y);
 }
+
+fn socket_ember(p: vec3f,width: f32,side: u32,signals: vec2f) -> vec3f {
+  // Quiet coals stay below the film knee. The roar opens the hot pool.
+  let opening = max(.25*signals.x,signals.y);
+  return (.025+.63*opening)*roar_radiance(molten_eye(p,width,0.,side),signals.y);
+}
