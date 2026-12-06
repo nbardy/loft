@@ -18,9 +18,9 @@ INK = "#f0ece4"
 CAPTION = "#c5beb5"
 ACCENT = "#e29465"
 
-def compose(root):
+def compose(root, dest=None):
     evidence = root/"evidence"
-    dest = root/"renders"
+    dest = dest or root/"renders"
     dest.mkdir(exist_ok=True)
     frames = []
     for i, (pose, name) in enumerate(zip(POSES, LABELS, strict=True)):
@@ -48,6 +48,12 @@ def compose(root):
             whole=np.asarray(load(d/"whole_sources.png"))>0
             row["whole_figure_sources_px"] = dict(zip(("orbit","eyes","body"),map(int,whole.sum(axis=(0,1)))))
         frames.append(row)
+    context = {}
+    for name in ("profile","whole"):
+        bad = np.asarray(load(evidence/"context_hdr"/(name+"_hdr.png")))
+        if not ((bad==0).all(2) | (bad==[255,0,255]).all(2)).all():
+            raise ValueError(f"{name}: invalid context HDR encoding")
+        context[name] = dict(hdr_pixels=bad.shape[0]*bad.shape[1],nonfinite_hdr_pixels=int(bad.any(2).sum()))
     area = lin(evidence/"0/facies.png").sum(axis=(0,1))
     glass, basalt, granite = (area/area.sum()).tolist()
     full_area = lin(evidence/"3/whole_facies.png").sum(axis=(0,1))
@@ -61,8 +67,9 @@ def compose(root):
                    obsidian_fraction=glass, basalt_fraction=basalt, granite_fraction=granite,
                    glass_linear_rgb_bounds=[.002,.010],glass_roughness_bounds=[.045,.18],
                    optical_bounds_basis="shader clamps before mixing with basalt or darkening a recessed channel",
-                   hdr_pixels_audited=sum(f["hdr_pixels"] for f in frames),
-                   nonfinite_hdr_pixels=sum(f["nonfinite_hdr_pixels"] for f in frames),frames=frames)
+                   hdr_pixels_audited=sum(f["hdr_pixels"] for f in [*frames,*context.values()]),
+                   context_hdr=context,
+                   nonfinite_hdr_pixels=sum(f["nonfinite_hdr_pixels"] for f in [*frames,*context.values()]),frames=frames)
     gates = dict(facies=.88<=glass<=.92 and granite==0 and .88<=full_ratio[0]<=.92 and full_ratio[2]==0, cold=all(f["orbital_source_px"]+f["eye_source_px"]==0 for f in frames[:2]),
                  active=all(f["orbital_source_px"] and f["eye_source_px"] for f in frames[2:]),
                  zero_body=all(f["body_source_px"]==0 for f in frames) and frames[3]["whole_figure_sources_px"]["body"]==0,
@@ -92,7 +99,7 @@ def compose(root):
         hero.paste(im,(x,above))
         draw.text((x,above+w+10),name,font=font(22,True),fill=CAPTION)
     x=margin+2*(w+gap)
-    for j,(im,name) in enumerate([(load(evidence/"0/profile.png"),"Crown in profile"),(load(evidence/"3/whole.png"),"Full figure at peak")]):
+    for j,(im,name) in enumerate([(load(evidence/"0/profile.png"),"Side view"),(load(evidence/"3/whole.png"),"Full figure at peak")]):
         y=above+j*(small+40)
         hero.paste(im.resize((small,small),Image.Resampling.LANCZOS),(x,y))
         draw.text((x,y+small+8),name,font=font(15),fill=CAPTION)
@@ -108,4 +115,6 @@ def compose(root):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive",type=Path)
-    compose(parser.parse_args().archive)
+    parser.add_argument("--output",type=Path)
+    args = parser.parse_args()
+    compose(args.archive,args.output)

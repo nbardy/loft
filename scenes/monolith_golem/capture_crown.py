@@ -40,6 +40,9 @@ def capture(archive, group, size, spp):
         if group=="clay":
             for name, angle in [("front",0),("three_quarter",-.095),("profile",-.25),("reverse",.095)]:
                 shot(name,angle=angle,clay_view=1)
+        elif group=="context_hdr":
+            shot("profile_hdr",angle=-.18,audit_hdr=1)
+            shot("whole_hdr",3,angle=-.08625,wide=True,audit_hdr=1)
         elif group=="preview":
             shot("rest",angle=-.055)
             shot("peak",3,angle=-.055)
