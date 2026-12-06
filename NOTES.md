@@ -65,3 +65,7 @@ The 560 px finished hero shows horizontal steps where the bright brow reflection
 **Direction.** Sample the uncut scalar field one voxel to either side of each axis to reconstruct a continuous reflected normal on the intact host. Keep the traced geometric normal for visibility, offsets and fracture walls. Compress two to three pahoehoe folds into each matte bank and let the crests catch a slightly smoother reflection. Hold the existing optical axis, phase mask, albedos, jaw and source math. A slightly wider mounted lens should give the near knuckles clearance at the edge of the body inset.
 
 **Alternatives.** Blurring the finished picture would soften the physical cleavage edges and contain no surface-space correction. A finer volume would change both the memory cost and the audited intersection geometry. Predict identical portrait source masks and phase weights, a smoother continuous brow catchlight and clearer differences between the fresh glass and the cooled rope folds.
+
+## 2026-12-06 18:51 UTC · First assembled plates
+
+I opened both first-iteration WebPs. The five tiles show a cold preparatory lift, localized amber onset, red peak and dark settle. Both clay inserts make the nose projection and mandibular movement easier to read. The body inset places the right knuckles against its border. Keep the wider lens in the next exposure, trim the unused right margin in the print, and align the clay labels with the cold-face caption. Archived both first prints, measured masks and their replay in evidence/trilinear-baseline.
