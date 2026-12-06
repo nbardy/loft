@@ -102,3 +102,13 @@ We explicitly want the following assumptions, hacks, rules, and sound defects ch
   2. **Paired Flared 3D Nostrils (`30 mm` exit at `z = 0.194 m`):** Wavefronts exit exclusively out the paired nostrils above the muzzle (`53–54` sample arrival vs `48` open-mouth), naturally coupling `72.9%` chest (`120–400 Hz`) + `17.0%` sub with `2.8 L` laryngeal air-sac skin radiation (`skin_gain = 0.34`).
   3. **Organic Irregular Fry + Aerodynamic Snort Jet:** `27.6 Hz` pulse-register vocal fry (`CV = 0.201`, zero periodic LFO) paired with a band-limited `380–1950 Hz` flared-nostril alar air-blast snort (`gain = 0.044`), yielding **`math_score = 100.0 PASS`** (`-15.25 dBFS`, `-2.21 dBTP`, `0.0%` flat-top clip, `slew = 0.167`, `0.58 dB` mono-fold notch).
 
+---
+
+## 8. Architecture Accounting & The "Physics Substrate → One-Shot Variation" Proof
+
+- **Pure Meta-Engine (`crates/`):** **`+60` net LOC** (`d4ebed7b`: generic multi-pass `for _ in 0..steps { dispatch(...) }` in `authored_compute.rs` + `defaults.rs` + `repeat_and_readback.rs`). **ZERO audio concepts or hardcoding in `crates/`.**
+- **Native Loft Stdlib (`stdlib/audio/`):** **`804` LOC** (`580` LOC core WGSL solver/voxelizer/source + `224` LOC authored `.loft`/`.wgsl` anatomies). All 3 `.loft` schedules compile cleanly to 4-sub-pass `PassLoop`s and validate via `naga`.
+- **CPU Bake & Gesture Runner (`tools/loft-verify/examples/audio_loft_3d.rs`):** Mirrors `stdlib/audio/` on CPU for fast (~5 s/scene) Green's-function baking + FFT convolution + scene gestures, verified by `tools/audio_qa/math_critic.py` (`638` LOC). Next downstream milestone once GPU is free: drive the compiled `stdlib/audio/*_3d.loft` GPU `PassLoop` directly through `loft-runner` so the CPU mirror shrinks away.
+- **Compound Payoff:** After Astra + Neon's forensic review (`766d0565`) and Sol's P0 refactor (`386f268d`), spinning up all 4 new gorilla variations (`gorilla_nostril_grunt`, `gorilla_belch_grunt`, `gorilla_huff_bark`, `gorilla_chest_grunt` — **all 4 user-approved GOLD, 4/4 `100.0 PASS`**) took only ~12 lines of SDF (`jaw < 0`) + ~15 lines of gesture choreography per variation and worked on render #1 (with only 1–2 `math_critic.py` gain trims). Downstream agents should start with `.agents/skills/physical-3d-audio-craft/SKILL.md`.
+
+
