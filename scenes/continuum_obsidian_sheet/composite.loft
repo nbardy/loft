@@ -1,4 +1,4 @@
-use stdlib::materials::granite_obsidian::{quarry_inputs}
+use stdlib::materials::granite_obsidian::{quarry_inputs,obsidian_seam_weight,obsidian_glass_albedo,obsidian_glass_rough,obsidian_slope_gain}
 use stdlib::materials::continuum_granite::{continuum_granite}
 use stdlib::materials::continuum_obsidian::{volume_controls,obsidian_controls}
 param audit_hdr: f = 0 in 0..1
@@ -10,6 +10,7 @@ schedule Main {
     draw("composite_studio.wgsl","screen","photograph",vertices: 3,cull: none,
       bank: "../continuum_granite_bark_sheet/bank.wgsl",core: "../../stdlib/materials/continuum.wgsl",
       cut: "../../stdlib/materials/volume_fissures.wgsl",composite: "../../stdlib/materials/granite_obsidian.wgsl",
+      obs_seam: obsidian_seam_weight,obs_albedo: obsidian_glass_albedo,obs_rough: obsidian_glass_rough,obs_slope: obsidian_slope_gain,
       carved_studio: "carved_studio.wgsl",specimen_surface: "quarry_specimen",locked: unlocked,
       audit: audit,controls: obsidian_controls,inputs: quarry_inputs,volume_controls: volume_controls,
       study: "../../stdlib/textures/granite_study.wgsl",observation: "../../stdlib/materials/granite_observation.wgsl",

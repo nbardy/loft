@@ -1,0 +1,179 @@
+# Pure Loft Volcanic Caldera Environment, Storm Sky, Magma Veins, Beat-5 Eruption & Emerge 01 Camera.
+# Art Direction: FLUX 3 Panels 4, 5 & 6 — jagged fractured dark basalt crater rim with glowing
+# inner caldera lava veins, brooding storm-lit charcoal clouds with cool silver-blue breaks,
+# warm magma up-light, and Beat-5 towering vertical molten lava column + dark pyroclastic ash dome.
+
+fn sm5(e0: f, e1: f, x: f) -> f {
+  let u = clamp((x - e0) / max(0.00001, e1 - e0), 0.0, 1.0)
+  u * u * u * (u * (u * 6.0 - 15.0) + 10.0)
+}
+
+# Jagged fractured basalt crater bowl centered at (0, -4.60), R_INNER=2.60 m, Y_RIM=0.85 m,
+# exact rim-grab shelf at (-0.88, -1.96), flat foreground landing shelf y=0.0, distant caldera walls.
+pub fn caldera_relief(x: f, z: f, f_n: f, hills: f, ridge: f) -> f {
+  let cz = z + 4.60
+  let r = sqrt(x * x + cz * cz + 0.00001)
+  let rim_ring = exp(-((r - 2.95) / 0.88) * ((r - 2.95) / 0.88))
+  let jag = 0.22 * sin(x * 1.35 + cz * 0.92) + 0.16 * cos(x * 2.4 - cz * 1.8) + 0.24 * f_n
+  let d_grab = sqrt((x + 0.88) * (x + 0.88) + (z + 1.96) * (z + 1.96) + 0.00001)
+  let grab_flat = 1.0 - 0.78 * exp(-((d_grab / 0.85) * (d_grab / 0.85)))
+  let back_lift = 0.55 * smoothstep(-4.2, -8.0, z)
+  let rim_h = (0.85 + (jag * grab_flat + back_lift) * 0.62) * rim_ring
+
+  let inner_pit = -1.05 * (1.0 - smoothstep(1.92, 2.75, r))
+  let fg_mask = smoothstep(-2.05, -0.85, z)
+  let fg_flat = 1.0 - 0.88 * exp(-((x * x + (z - 0.35) * (z - 0.35)) / 3.8))
+  let fg_rough = 0.055 * (f_n - 0.5) * fg_flat * fg_mask
+
+  let outer_r = sqrt(x * x + (z + 3.0) * (z + 3.0) + 0.00001)
+  let rampart = smoothstep(8.2, 18.5, outer_r) * (1.2 + 4.2 * hills * hills + 1.9 * ridge * f_n)
+    + smoothstep(19.0, 38.0, outer_r) * (1.8 + 6.4 * hills + 3.2 * ridge)
+
+  inner_pit + rim_h + fg_rough + rampart
+}
+
+# Active bubbling magma surface inside inner crater at Y_LAVA = 0.28 m.
+pub fn caldera_lava_height(x: f, z: f, t: f) -> f {
+  let cz = z + 4.60
+  let r = sqrt(x * x + cz * cz + 0.00001)
+  let b1 = max(0.0, sin(x * 1.9 + t * 2.2) * cos(cz * 2.1 - t * 1.7))
+  let b2 = max(0.0, sin(x * 3.1 - cz * 2.6 + t * 3.4))
+  let blister = 0.16 * b1 * b1 + 0.13 * b2 * b2 * b2
+  0.28 + blister * (1.0 - smoothstep(1.65, 2.55, r))
+}
+
+# Panel 5 & 6 brooding volcanic storm sky: dark charcoal clouds with cool silver-blue breaks
+# overhead and warm horizon volcanic glow surging during Beat 5 eruption.
+pub fn caldera_storm_sky(d: rgb, cloud: f, smoke: f, erup: f) -> rgb {
+  let horizon = exp(-3.8 * abs(d.y - 0.05))
+  let breaks = smoothstep(0.32, 0.80, 0.62 * cloud + 0.38 * smoke)
+  let zenith = mix([0.024, 0.032, 0.048], [0.115, 0.135, 0.168], horizon)
+  let silver_break = [0.22, 0.27, 0.34] * smoothstep(0.56, 0.86, cloud) * (0.28 + 0.72 * horizon)
+  let volc_glow = exp(-3.4 * (d.x * d.x + (d.y - 0.10) * (d.y - 0.10))) * (0.26 + 1.35 * erup)
+  let hot_col = [0.58, 0.17, 0.038] * (volc_glow * (0.35 + 0.85 * breaks))
+  zenith * (0.42 + 0.68 * breaks) + silver_break * 0.45 + hot_col
+}
+
+# Environment probe feeding multi-bounce satin-gloss slate-obsidian specular reflections (Panel 4/5).
+pub fn caldera_env(d: rgb, erup: f) -> rgb {
+  let key = normalize([-0.52, 0.74, 0.42])
+  let rim = normalize([0.62, 0.54, -0.56])
+  let up_t = smoothstep(-0.22, 0.82, d.y)
+  let sky = mix([0.036, 0.046, 0.068], [0.24, 0.31, 0.42], up_t)
+  let cold_key = [2.45, 2.75, 3.35] * pow(max(0.0, dot(d, key)), 14.0)
+  let cold_rim = [1.45, 2.05, 3.15] * pow(max(0.0, dot(d, rim)), 12.0)
+  # Warm magma bounce from crater direction below & behind the golem
+  let magma_dir = normalize([0.0, -0.35 + 0.65 * erup, -0.88])
+  let magma_refl = [2.6, 0.62, 0.11] * pow(max(0.0, dot(d, magma_dir)), 6.0) * (0.42 + 1.85 * erup)
+  sky + cold_key + cold_rim + magma_refl
+}
+
+# Fractured dark basalt terrain with Panel 5 glowing inner caldera magma veins & Beat-3 slam cracks.
+pub fn caldera_rock_shade(p: rgb, n: rgb, chips: f, beds: f, erup: f, slam: f) -> rgb {
+  let key = normalize([-0.52, 0.74, 0.42])
+  let rim = normalize([0.62, 0.54, -0.56])
+  let nl_k = max(0.0, dot(n, key))
+  let nl_r = max(0.0, dot(n, rim))
+
+  # Magma up-light from crater center (0, 0.65, -4.60)
+  let to_m = [0.0 - p.x, 0.75 + 2.8 * erup - p.y, -4.60 - p.z]
+  let md2 = dot(to_m, to_m) + 1.15
+  let nl_m = max(0.0, dot(n, to_m / sqrt(md2)))
+  let m_att = (2.6 + 7.2 * erup) / (1.0 + 0.13 * md2)
+
+  let base = [0.032, 0.034, 0.040] * (0.42 + 0.78 * chips + 0.36 * beds)
+  let lit = base * (0.24 + 1.45 * nl_k * [0.85, 0.94, 1.12] + 0.62 * nl_r * [0.68, 0.88, 1.25])
+    + base * 3.1 * nl_m * m_att * [1.35, 0.36, 0.06]
+
+  # Panel 5 glowing thin crimson-orange magma veins slicing down the inner caldera wall (r in 2.1..3.5)
+  let cz = p.z + 4.60
+  let r_cr = sqrt(p.x * p.x + cz * cz + 0.00001)
+  let inner_wall = smoothstep(3.85, 2.55, r_cr) * smoothstep(1.90, 2.45, r_cr)
+  let vein_a = exp(-abs(beds - 0.48) * 52.0) * smoothstep(0.45, 0.76, chips)
+  let vein_glow = [2.9, 0.56, 0.08] * vein_a * (inner_wall * (1.25 + 1.4 * erup) + 0.22 * smoothstep(8.5, 2.8, r_cr))
+
+  # Beat-3 foreground basalt slam impact cracks radiating under the landing zone
+  let fg_d2 = p.x * p.x + (p.z - 0.25) * (p.z - 0.25)
+  let slam_crack = exp(-abs(beds - 0.50) * 44.0) * exp(-fg_d2 / 5.2) * slam
+  let slam_glow = [3.2, 0.68, 0.09] * slam_crack * 1.45
+
+  lit + vein_glow + slam_glow
+}
+
+# Blistering molten magma pool surface radiance (dark cooling crust + incandescent lava cracks).
+pub fn caldera_lava_radiance(hot: f, erup: f) -> rgb {
+  let h = smoothstep(0.24, 0.76, hot)
+  let boost = 1.0 + 0.85 * erup
+  let r = (0.18 + 3.4 * h + 1.6 * h * h * h) * boost
+  let g = (0.03 + 0.98 * pow(h, 1.65) + 1.3 * pow(h, 4.0)) * boost
+  let b = (0.008 + 0.12 * pow(h, 3.0) + 0.42 * pow(h, 5.0)) * boost
+  [r, g, b]
+}
+
+# Panel 6 Beat-5 Towering Vertical Molten Lava Column + Billowing Dark Pyroclastic Cauliflower Ash Dome.
+# Returns v4(radiance.rgb, opacity_density).
+pub fn caldera_plume_slice(p: rgb, t: f, erup: f, plume_h: f, shock_r: f, turb: f) -> v4 {
+  let cz = p.z + 4.60
+  let rad_xz = sqrt(p.x * p.x + cz * cz + 0.00001)
+  let h_norm = clamp((p.y - 0.25) / max(plume_h, 1.0), 0.0, 1.5)
+
+  # Razor-hot central molten lava jet + wide billowing dark charcoal cauliflower ash cloud above
+  let core_w = 0.78 + 0.65 * h_norm + 0.28 * turb
+  let core_d = exp(-pow(rad_xz / core_w, 2.2)) * smoothstep(0.0, 0.25, p.y - 0.20) * (1.0 - smoothstep(0.75, 1.08, h_norm))
+
+  let ash_w = 1.35 + 3.95 * smoothstep(0.22, 0.92, h_norm) + 1.15 * turb
+  let ash_d = exp(-pow(rad_xz / ash_w, 1.9)) * smoothstep(0.05, 0.45, h_norm) * (1.0 - smoothstep(0.95, 1.32, h_norm))
+
+  let ring = exp(-pow((rad_xz - shock_r * 0.55) / 0.52, 2.0)) * exp(-pow((p.y - 2.1) / 0.45, 2.0))
+  let dens = max(core_d, max(ash_d * 0.88, ring * 0.65)) * erup
+
+  let heat = max(core_d * (1.08 - 0.32 * h_norm) * (0.68 + 0.55 * turb), ring * 0.75)
+  let ash_lit = [0.042, 0.036, 0.040] * (0.55 + 0.90 * turb) + [0.45, 0.11, 0.02] * exp(-rad_xz / 2.2) * ash_d * (0.6 + 0.6 * turb)
+  let fire = [5.4 * heat + 2.2 * heat * heat * heat, 1.25 * pow(heat, 1.6) + 1.35 * pow(heat, 4.0), 0.12 * pow(heat, 2.8) + 0.38 * pow(heat, 5.2)]
+  let col = ash_lit + fire
+  v4(col.x, col.y, col.z, dens)
+}
+
+# Pure Loft Emerge 01 5-beat camera + optional Rest Studio Look-Dev framing (shot_mode > 0.5).
+pub fn caldera_cam_eye(t: f, shot_mode: f, tremor_x: f, tremor_y: f) -> rgb {
+  if shot_mode > 0.5 { return [-2.55, 2.15, 4.65] }
+  let b2 = sm5(1.25, 1.75, t)
+  let b3 = sm5(2.35, 2.78, t)
+  let b4 = sm5(3.92, 4.32, t)
+  let b5 = sm5(5.90, 6.72, t)
+  let u3 = sm5(2.48, 3.62, t)
+  let e1 = [-0.85, 2.25, 4.80]
+  let e2 = [-2.55, 2.08, 4.35]
+  let e3 = mix([4.55, 2.25, 6.55], [3.35, 1.58, 5.85], u3)
+  let e4 = [0.58, 2.00, 5.15]
+  let drift = mix(-0.30, 0.38, sm5(6.75, 8.50, t))
+  let e5 = [drift, 1.38, 7.85]
+  let base = mix(mix(mix(mix(e1, e2, b2), e3, b3), e4, b4), e5, b5)
+  base + [tremor_x, tremor_y, 0.0]
+}
+
+pub fn caldera_cam_at(t: f, shot_mode: f, tremor_x: f, tremor_y: f) -> rgb {
+  if shot_mode > 0.5 { return [0.0, 1.42, 0.15] }
+  let b2 = sm5(1.25, 1.75, t)
+  let b3 = sm5(2.35, 2.78, t)
+  let b4 = sm5(3.92, 4.32, t)
+  let b5 = sm5(5.90, 6.72, t)
+  let u3 = sm5(2.48, 3.62, t)
+  let a1 = [0.00, 0.48, -3.60]
+  let a2 = [-0.42, 1.48, -2.45]
+  let a3 = mix([0.00, 2.65, -1.25], [0.00, 1.12, 0.35], u3)
+  let a4 = [0.00, 1.88, 0.35]
+  let a5 = [0.00, 2.78, -1.35]
+  let base = mix(mix(mix(mix(a1, a2, b2), a3, b3), a4, b4), a5, b5)
+  base + [tremor_x * 0.42, tremor_y * 0.42, 0.0]
+}
+
+pub fn caldera_cam_fov_tan(t: f, shot_mode: f) -> f {
+  if shot_mode > 0.5 { return 0.32492 }
+  let b2 = sm5(1.25, 1.75, t)
+  let b3 = sm5(2.35, 2.78, t)
+  let b4 = sm5(3.92, 4.32, t)
+  let b5 = sm5(5.90, 6.72, t)
+  let fov = mix(mix(mix(mix(38.0, 38.0, b2), 48.0, b3), 36.0, b4), 48.0, b5)
+  tan(fov * 0.008726646)
+}

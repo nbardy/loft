@@ -2,4 +2,28 @@ use stdlib::materials::continuum::{ContinuumState}
 use stdlib::materials::continuum_obsidian::{obsidian_controls}
 use stdlib::materials::continuum_granite::{continuum_granite_finish_inputs}
 
-pub fn quarry_inputs() -> ContinuumState = continuum_granite_finish_inputs(u32(obsidian_controls().x),0.13,2)
+pub fn quarry_inputs() -> ContinuumState = continuum_granite_finish_inputs(u32(obsidian_controls().x), 0.13, 2)
+
+# Pure Loft Panel 4/5 Satin-Gloss Slate-Black Conchoidal Obsidian material kernels.
+# Preserves subpixel fracture-seam mass across mip/footprint scales, eliminates pale grey
+# granite patches and harsh white-plastic chrome blobs, and gives deep slate-obsidian sheen.
+pub fn obsidian_seam_weight(bank: f, half_width: f, aa: f, depth_norm: f) -> f {
+  let overlap = max(0.0, min(bank + aa, half_width) - max(bank - aa, -half_width))
+  clamp(overlap / (2.0 * aa), 0.0, 1.0) * (1.0 - smoothstep(0.001, 0.025, depth_norm))
+}
+
+pub fn obsidian_glass_albedo(chip: f, wave: f, seam: f) -> rgb {
+  # Deep slate-black volcanic obsidian glass with subtle cool blue-slate mineral undertone.
+  let glass = [0.0052, 0.0068, 0.0102] * (1.0 + 0.15 * chip * cos(wave))
+  let crevice = [0.0105, 0.0115, 0.0145]
+  mix(glass, crevice, seam)
+}
+
+pub fn obsidian_glass_rough(chip: f, wave: f, seam: f) -> f {
+  # Satin-gloss conchoidal glass (0.138..0.228) on broad cleaved faces, slightly crisper on
+  # chipped flake ridges, and matte dark volcanic crevice patina (0.36) along fault seams.
+  let glass_r = clamp(0.138 + 0.064 * chip + 0.022 * chip * sin(wave), 0.105, 0.245)
+  mix(glass_r, 0.36, seam)
+}
+
+pub fn obsidian_slope_gain(wave: f) -> f = 0.098 * sin(wave) + 0.024 * sin(2.0 * wave)
