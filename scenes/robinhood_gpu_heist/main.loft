@@ -45,9 +45,11 @@ fn rb_root(t: f) -> rgb {
   let ls = clamp((t - 2.35) / 0.25, 0.0, 1.0)
   let leap = mix(run_end, rb_swing_root(2.6), ls) + [0.0, 0.10 * sin(3.14159265 * ls), 0.0]
   let fs = clamp((t - 5.0) / 0.32, 0.0, 1.0)
-  let kneel = [1.72, 0.53, 0.42]
+  # Pelvis 0.58 (was 0.53): with thigh = shin = 0.42 and the down-forward knee pole, 0.53 put the
+  # right knee capsule 1.5 cm into the deck (5.9 cm at the settle dip); 0.58 leaves ~1.2 cm at the dip.
+  let kneel = [1.72, 0.58, 0.42]
   let fall = mix(rb_swing_root(5.0), kneel, fs) + [0.0, 0.10 * sin(3.14159265 * fs), 0.0]
-  let settle = kneel - [0.0, 0.05 * sin(3.14159265 * clamp((t - 5.32) / 0.22, 0.0, 1.0)), 0.0]
+  let settle = kneel - [0.0, 0.025 * sin(3.14159265 * clamp((t - 5.32) / 0.22, 0.0, 1.0)), 0.0]
   let a = select(ground, leap, t >= 2.35)
   let b = select(a, rb_swing_root(t), t >= 2.6)
   let c = select(b, fall, t >= 5.0)
@@ -108,7 +110,9 @@ fn rb_foot_goal(side: f, t: f) -> rgb {
   let hug = select([-0.17, 0.07 - root_y, -0.16], [0.22, 0.07 - root_y, 0.14], side > 0.0)
   let run = [0.10 * side, 0.07 + lift - root_y, 0.30 * sin(ph)]
   let sws = sin(3.14159265 * clamp((t - 2.6) / 2.4, 0.0, 1.0))
-  let swing = select([-0.10, -0.72, 0.10 + 0.15 * sws], [0.10, -0.66, 0.22 + 0.15 * sws], side > 0.0)
+  # Tucked swing legs (feet at -0.58/-0.52, was -0.72/-0.66): passing the vault edge at x = -0.95 the
+  # pendulum root is only 0.76 m up, and the hanging boots scraped 4 cm into the deck.
+  let swing = select([-0.10, -0.58, 0.16 + 0.15 * sws], [0.10, -0.52, 0.28 + 0.15 * sws], side > 0.0)
   let kneel = select([-0.12, 0.08 - root_y, -0.40], [0.12, 0.07 - root_y, 0.36], side > 0.0)
   rb_seq(reach, hug, run, swing, kneel, t)
 }
@@ -833,7 +837,7 @@ kind HuggingFace @World () {
     let hand_r = smin(palm_r, min(fingers_r, capsule(ar, handr.pt(0.07, -0.01, 0.01), handr.pt(0.15, 0.06, 0.02), 0.027)), 0.025)
     # Stubby legs; feet keep their world height on the podium (y = 0.36 foot centre) except mid-hop.
     let footy = 0.36 + hf_hop(t) - hf_root(t).y
-    let legs = min(capsule(lp, rig.pt(0.10, -0.06, 0.0), rig.pt(0.12, footy, 0.04), 0.075), capsule(lp, rig.pt(-0.10, -0.06, 0.0), rig.pt(-0.12, footy, 0.04), 0.075))
+    let legs = min(capsule(lp, rig.pt(0.10, -0.06, 0.0), rig.pt(0.12, footy + 0.05, 0.04), 0.075), capsule(lp, rig.pt(-0.10, -0.06, 0.0), rig.pt(-0.12, footy + 0.05, 0.04), 0.075))
     let shoes = min(round_box(lp - rig.pt(0.12, footy - 0.01, 0.09), [0.075, 0.045, 0.12], 0.04), round_box(lp - rig.pt(-0.12, footy - 0.01, 0.09), [0.075, 0.045, 0.12], 0.04))
     union(0.006) {
       max(hoodie, bnd) with cloth([0.80, 0.24, 0.09], p, nw)

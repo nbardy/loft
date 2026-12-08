@@ -1,0 +1,211 @@
+{
+ "spec": "robinhood_gpu_heist",
+ "study": "heist_scene_v1-opus55",
+ "loft_check_pass": true,
+ "loft_check_exit": {
+  "scenes/robinhood_gpu_heist/main.loft": 0,
+  "scenes/robinhood_gpu_heist/kit.loft": 0
+ },
+ "derived_lipschitz": {
+  "Vault": 2.0,
+  "Courtyard": 2.4142,
+  "Rope": 1.0,
+  "Robin": 1.0,
+  "Sam": 1.25,
+  "HuggingFace": 1.55,
+  "Blades": 2.0
+ },
+ "crates_loc_delta": 0,
+ "duration_s": 8.0,
+ "fps": 24,
+ "frames": 192,
+ "beat_timestamps": {
+  "beat1_vault_heist": {
+   "start": 0.0,
+   "end": 2.6,
+   "still_t": 1.0,
+   "keys": {
+    "turn": [
+     0.45,
+     0.95
+    ],
+    "blade_pull": [
+     0.5,
+     0.92
+    ],
+    "sprint": [
+     1.42,
+     2.35
+    ],
+    "sam_double_take": [
+     1.55,
+     1.7
+    ],
+    "sam_lunge": [
+     1.9,
+     2.4
+    ],
+    "leap_and_rope_grab": [
+     2.35,
+     2.6
+    ]
+   }
+  },
+  "beat2_mid_air_divide": {
+   "start": 2.6,
+   "end": 5.2,
+   "still_t": 3.8,
+   "keys": {
+    "pendulum_swing": [
+     2.6,
+     5.0
+    ],
+    "sam_chase": [
+     2.6,
+     3.6
+    ],
+    "sam_edge_wave": [
+     3.5,
+     3.9
+    ]
+   }
+  },
+  "beat3_delivery": {
+   "start": 5.2,
+   "end": 8.0,
+   "still_t": 6.8,
+   "keys": {
+    "drop_to_kneel": [
+     5.0,
+     5.32
+    ],
+    "thrust": [
+     5.45,
+     6.15
+    ],
+    "hf_palms_up": [
+     5.6,
+     5.9
+    ],
+    "toss": [
+     5.8,
+     6.3
+    ],
+    "tada": [
+     5.85,
+     6.2
+    ],
+    "hug": [
+     6.3,
+     6.6
+    ],
+    "hop": [
+     6.45,
+     8.0
+    ]
+   }
+  },
+  "hero_closeup_t": 5.75
+ },
+ "camera_framing": {
+  "fov_deg": 44,
+  "director": "cam_track(t) follows the action across the gap and widens for the swing (a = smoothstep(2.3,3.6,t), b = smoothstep(4.7,6.0,t)); param shot=1 cuts to the hero close-up; sim_time<0 (live loop) uses a wide establishing shot eye [0,3.2,10.5] at [0,1.3,-0.4]",
+  "panels": [
+   {
+    "label": "Beat 1 - Vault Heist  t=1.0s",
+    "t": 1.0,
+    "shot": 0.0,
+    "eye": [
+     -2.25,
+     1.95,
+     4.75
+    ],
+    "at": [
+     -2.75,
+     1.05,
+     -0.15
+    ],
+    "hit_fraction": 0.832
+   },
+   {
+    "label": "Beat 2 - Mid-Air Rope Vault  t=3.8s",
+    "t": 3.8,
+    "shot": 0.0,
+    "eye": [
+     0.1,
+     2.25,
+     5.65
+    ],
+    "at": [
+     -0.4,
+     1.3,
+     -0.15
+    ],
+    "hit_fraction": 0.853
+   },
+   {
+    "label": "Beat 3 - Hugging Face Catch  t=6.8s",
+    "t": 6.8,
+    "shot": 0.0,
+    "eye": [
+     2.15,
+     1.9,
+     4.75
+    ],
+    "at": [
+     2.45,
+     1.0,
+     -0.15
+    ],
+    "hit_fraction": 0.757
+   },
+   {
+    "label": "Hero close-up - the hand-off  t=5.75s",
+    "t": 5.75,
+    "shot": 1.0,
+    "eye": [
+     1.15,
+     1.3,
+     3.25
+    ],
+    "at": [
+     2.3,
+     0.95,
+     0.2
+    ],
+    "hit_fraction": 0.661
+   }
+  ]
+ },
+ "motion_audit": {
+  "frames": 192,
+  "nan_frames": [],
+  "max_ground_penetration_m": {
+   "Robin": 0.0,
+   "Sam": 0.0,
+   "HuggingFace": 0.0
+  },
+  "worst_penetration_time_s": {
+   "Robin": 0.0,
+   "Sam": 0.0,
+   "HuggingFace": 0.0
+  }
+ },
+ "render_backend": {
+  "kind": "cpu_numpy_sdf_preview",
+  "tool": "scenes/robinhood_gpu_heist/cpu_preview.py",
+  "reason": "GPU held by a multi-hour ML training job with 4+ jobs queued; host memory 5-9% available under a pressure warning",
+  "panel_px": [
+   800,
+   450
+  ],
+  "supersample": 2,
+  "gpu_frames": 0
+ },
+ "deliverables": {
+  "contact_sheet": "renders/robinhood_heist_4beat.webp",
+  "motion_audit": "renders/robinhood_heist_audit.json",
+  "notes": "NOTES.md",
+  "metrics": "metrics.json"
+ }
+}

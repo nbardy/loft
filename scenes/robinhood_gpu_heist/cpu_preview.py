@@ -504,7 +504,7 @@ CHAR = {"Robin": "rb_root", "Sam": "sam_root", "HuggingFace": "hf_root"}
 def audit(fps=24, dur=8.0):
     rng = np.random.default_rng(7)
     worst = {k: (0.0, 0.0) for k in CHAR}; nan_frames = []
-    g = np.linspace(-1.2, 1.2, 97, dtype=np.float32)
+    g = np.linspace(-1.2, 1.2, 161, dtype=np.float32)   # 1.5 cm ground probe spacing
     GX, GZ = np.meshgrid(g, g)
     for i in range(int(fps * dur)):
         t = i / fps; set_frame(t)
