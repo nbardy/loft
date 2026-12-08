@@ -87,13 +87,15 @@ fn crown_sdf(p: p3@World, slam_t: f) -> f {
       let c = slam_centre(i)
       let base = [c.x, -0.2, c.y]@World
       # The column: a capsule (a round_cone whose length can reach 0 has no provable bound).
-      d = min(d, capsule(p, base, base + [0.0, 0.05 + 3.2 * rise, 0.0], 0.95 * (1.0 - 0.55 * k)))
-      for j in 0..9 {
-        let a = f32(j) * 0.6981317 + 0.35 * f32(i)
+      d = min(d, capsule(p, base, base + [0.0, 0.05 + 1.3 * rise, 0.0], 0.5 * (1.0 - 0.5 * k)))
+      # Eleven fingers flared ~45 degrees out of the rim and thinning as they fly (upright and 0.32 thick they read as
+      # posts, not spray).
+      for j in 0..11 {
+        let a = f32(j) * 0.5711987 + 0.35 * f32(i)
         let out = [cos(a), 0.0, sin(a)]
         let root = base + out * rim
-        let tip = root + out * (0.9 + 1.6 * k) + [0.0, (2.2 + 0.4 * f32(j % 3u)) * rise, 0.0]
-        d = min(d, capsule(p, root, tip, 0.32 * (1.0 - 0.7 * k) + 0.05))
+        let tip = root + out * (1.5 + 2.4 * k) + [0.0, (1.5 + 0.35 * f32(j % 3u)) * rise, 0.0]
+        d = min(d, capsule(p, root, tip, 0.2 * (1.0 - 0.6 * k) + 0.04))
       }
     }
   }
@@ -397,9 +399,11 @@ pub fn stage_sky(rd: rgb, sun: rgb) -> rgb {
   c = mix(c, [0.06, 0.07, 0.19], smoothstep(0.3, 0.9, h))
   let s = sun_dir()
   let g = max(dot(rd, s), 0.0)
-  # The disc (vermilion-red ink [0.84, 0.2, 0.13], emissive), and its glow over the horizon.
+  # The disc (vermilion-red ink [0.84, 0.2, 0.13], emissive), and its glow over the horizon. The ink is sRGB; as an
+  # emitter it is decoded to linear [0.672, 0.033, 0.015] at gain 1.4, so ACES keeps it vermilion. (Ink x 7 blew out to
+  # cream, and its mirror in the coat laid a second sun path beside the light's.)
   c = c + [1.0, 0.5, 0.22] * (0.9 * pow(g, 40.0) + 0.35 * pow(g, 6.0))
-  c = mix(c, [0.84, 0.2, 0.13] * 7.0, 1.0 - smoothstep(0.07, 0.075, length(rd - s)))
+  c = mix(c, [0.672, 0.033, 0.015] * 1.4, 1.0 - smoothstep(0.07, 0.075, length(rd - s)))
   # Thin, short cloud bands (the first strip's slabs were cut to these): [at, thick, from, to, lumps].
   let cl = max(cloud_band(rd, 0.112, 0.013, 2.88, 3.1, 4.0), max(cloud_band(rd, 0.145, 0.011, 3.2, 3.38, 3.0), cloud_band(rd, 0.085, 0.009, 3.3, 3.45, 3.0)))
   c = mix(c, [0.93, 0.87, 0.74] * (1.0 + 0.8 * pow(g, 8.0)) * [1.1, 0.9, 0.75], cl)
@@ -417,6 +421,7 @@ pub fn stage_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
   for i in 0..15 {
     var l = rgb(0.0)
     var e = rgb(1.0)
+    var view = v
     if i == 1 {
       l = sun
       e = sun_color() * shadow
@@ -424,12 +429,16 @@ pub fn stage_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
     if i >= 2 && i < 14 {
       l = sky_patch(u32(i - 2))
       e = sky_dome(l) * (0.85 * 1.0471976 * ao)
+      # The patches estimate diffuse sky light. Seen through the sea's 0.07 GGX lobe each one prints as a false sun
+      # (patch 4, [-0.95, 0.25, -0.17], laid a second glitter path 10 degrees off the real one), so they are
+      # evaluated from the normal: diffuse and broad lobes keep their share, mirror glints of a patch vanish.
+      view = n
     }
     if i == 14 {
       l = normalize([0.85, 0.42, 0.3])
       e = [0.16, 0.15, 0.28] * ao
     }
-    c = c + eval_bsdf(b, n, v, l) * e
+    c = c + eval_bsdf(b, n, view, l) * e
   }
   c
 }
