@@ -125,7 +125,8 @@ fn ambience(p: p3@World, n: rgb, g: p3@World) -> rgb {
   let d = g - p
   let r2 = dot(d, d)
   let facing = clamp(0.35 + 0.65 * dot(n, d) / sqrt(max(r2, 0.0001)), 0.0, 1.0)
-  mix(cool_c, warm_c, warm) + emerald() * (0.045 * facing / (0.10 + r2))
+  # 0.03 / (0.25 + r2): about 0.29 of green radiance at contact and 0.14 at half a metre, a tint and not a paint.
+  mix(cool_c, warm_c, warm) + emerald() * (0.03 * facing / (0.25 + r2))
 }
 
 fn paint(albedo: rgb, rough: f, metal: f, amb: rgb, glow: rgb) -> Bsdf = ggx(albedo, rough, metal) + emit_lobe(albedo * amb + glow)
@@ -270,11 +271,11 @@ kind Robin @World (tunic: rgb) {
     map c2 = c1.p |> move(c1.pt(0.0, 0.0, 0.0) - c1.pt(0.0, -0.38, 0.0)) |> rot_z(0.0 - th2)
     let cape = smin(ellipsoid(c1.p - c1.pt(0.0, -0.20, 0.0), [0.028, 0.23, 0.185]), ellipsoid(c2.p - c2.pt(0.0, -0.17, 0.0), [0.024, 0.21, 0.225]), 0.05)
 
-    # Quiver over the right shoulder with three fletched arrows.
+    # Quiver over the right shoulder with three arrows; fletchings are thin vanes (as balls they merged into one blob).
     let qtop = tor.pt(-0.150, 0.43, 0.10)
     let quiver = round_cone(tp, tor.pt(-0.165, 0.06, -0.05), qtop, 0.045, 0.058)
     let shafts = min(min(capsule(tp, qtop, tor.pt(-0.150, 0.60, 0.165), 0.009), capsule(tp, qtop, tor.pt(-0.185, 0.59, 0.130), 0.009)), capsule(tp, qtop, tor.pt(-0.120, 0.585, 0.190), 0.009))
-    let fletch = min(min(ellipsoid(tp - tor.pt(-0.150, 0.585, 0.160), [0.028, 0.045, 0.028]), ellipsoid(tp - tor.pt(-0.185, 0.575, 0.126), [0.028, 0.045, 0.028])), ellipsoid(tp - tor.pt(-0.120, 0.570, 0.185), [0.028, 0.045, 0.028]))
+    let fletch = min(min(ellipsoid(tp - tor.pt(-0.150, 0.585, 0.160), [0.013, 0.042, 0.020]), ellipsoid(tp - tor.pt(-0.185, 0.575, 0.126), [0.013, 0.042, 0.020])), ellipsoid(tp - tor.pt(-0.120, 0.570, 0.185), [0.013, 0.042, 0.020]))
 
     # Colour from feature distance: blush on the cheeks, dark inside the grin, a leather strap across the tunic.
     let cheek = min(length(hp - hd.pt(0.105, -0.025, 0.085)), length(hp - hd.pt(0.105, -0.025, -0.085)))
@@ -650,8 +651,8 @@ kind Bulb @World (at: p3@World) {
 kind Canal @World (at: p3@World) {
   shape(q, n) {
     let amb = ambience(q, n, gpu_pos(now()))
-    let ripple = 0.5 + 0.5 * sin(9.0 * q.x + 2.0 * sin(3.0 * q.z + 0.7 * now()))
-    round_box(q - at, [0.95, 0.1, 2.5], 0.02) with paint(mix([0.02, 0.07, 0.09], [0.04, 0.13, 0.15], ripple), 0.10, 0.0, amb, [0.0, 0.0, 0.0])
+    let ripple = 0.5 + 0.5 * sin(2.6 * q.z + 0.8 * sin(1.7 * q.x) + 0.7 * now())
+    round_box(q - at, [0.95, 0.1, 2.5], 0.02) with paint(mix([0.02, 0.07, 0.09], [0.03, 0.10, 0.12], ripple), 0.10, 0.0, amb, [0.0, 0.0, 0.0])
   }
 }
 
@@ -683,7 +684,7 @@ build {
   emit Crate(at: [4.55, 0.30, -0.90]@World, half: 0.30)
   emit Crate(at: [4.50, 0.84, -0.95]@World, half: 0.24)
   emit Crate(at: [1.75, 0.22, -1.20]@World, half: 0.22)
-  emit Plant(at: [2.05, 0.0, -1.30]@World, size: 1.0)
+  # No shrub left of the podium: it sat behind Robin's hands in the catch frames, green on green.
   emit Plant(at: [4.95, 0.0, 0.55]@World, size: 1.25)
   emit Plant(at: [5.70, 0.0, -1.00]@World, size: 0.9)
   build for i in 0..6 {
