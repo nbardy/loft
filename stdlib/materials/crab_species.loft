@@ -1,0 +1,64 @@
+# Five Signature Dancing Crab Species PBR Materials (Pure Loft).
+# Built directly on stdlib::materials::chitin (lead-matched wet chitin + granules + H-groove)
+# upgraded with stdlib::textures::chitin_warp body-fitted dome, helical spiral-shell, and claw-arc warps.
+use stdlib::materials::chitin::{carapace, limb, wet, granules}
+use stdlib::textures::chitin_warp::{carapace_dome_warp, spiral_shell_coords, shell_whorl_ribs, barnacle_crust}
+use stdlib::noise::value::{noise2}
+
+# Helical-warped ribbed pearl-and-bronze conch shell for the Center Islander Hermit Crab.
+pub fn islander_shell_bsdf(q: v3, n: rgb) -> Bsdf {
+  let sp = spiral_shell_coords(q, [-0.22, 0.88, -0.42], 0.24)
+  let ribs = shell_whorl_ribs(sp, 6.0)
+  let barn = barnacle_crust(q, 0.048, 0.42)
+  let band = 0.5 + 0.5 * sin(sp.x * 6.2831853 * 2.0 + 0.8 * noise2([sp.x * 2.5, sp.y * 4.0]))
+  let pearl = mix([0.62, 0.44, 0.26], [0.84, 0.72, 0.54], ribs)
+  let bronze = mix([0.24, 0.11, 0.05], pearl, 0.38 + 0.62 * band)
+  let albedo = mix(bronze, [0.76, 0.75, 0.68], barn * 0.78)
+  let tilt = granules(q, n, 0.022, 0.32) + n * (0.06 * ribs)
+  wet(albedo, mix(0.24, 0.62, barn), 0.68 * (1.0 - 0.7 * barn), tilt)
+}
+
+# Body-warped species material dispatcher for all 5 lineup members:
+#   0 = Fiddler (electric coral carapace + porcelain-tangerine giant fiddle claw)
+#   1 = Mask (Heikegani lacquered crimson samurai carapace + gold-ochre ridge groove)
+#   2 = Islander (center hermit: reef-turquoise/amber body + helical spiral shell)
+#   3 = Bruiser (armored volcanic-obsidian & rust-copper banded mangrove crab)
+#   4 = Stilt (cobalt-blue & alabaster swimmer crab with fine vermiculated dome net)
+pub fn crab_species_bsdf(q: v3, axes: rgb, n: rgb, species: u, is_shell: f, is_claw: f) -> Bsdf {
+  if is_shell > 0.5 {
+    return islander_shell_bsdf(q, n)
+  }
+  # Warp carapace coordinates conformally over each crab's curved body dome!
+  let qw = carapace_dome_warp(q, axes)
+
+  if species == 0u {
+    if is_claw > 0.5 {
+      # Porcelain-cream & tangerine giant fiddle claw warped along claw span
+      return limb(q, [0.55, 0.12, 0.42], n, [0.92, 0.42, 0.14], [0.96, 0.88, 0.74], [0.35, 0.45], 0.35, [0.98, 0.94, 0.86], [0.18, 0.82], [0.016, 0.45])
+    }
+    return carapace(qw, axes, n, [0.74, 0.20, 0.08], [0.34, 0.06, 0.03], [0.95, 0.68, 0.34], [2.0, 0.58, 0.09], [0.22, 0.72], [0.014, 0.75])
+  }
+  if species == 1u {
+    if is_claw > 0.5 {
+      return limb(q, [-0.35, 0.18, 0.45], n, [0.58, 0.06, 0.05], [0.88, 0.62, 0.18], [0.28, 0.62], 0.30, [0.12, 0.06, 0.05], [0.16, 0.85], [0.015, 0.55])
+    }
+    return carapace(qw, axes, n, [0.56, 0.055, 0.045], [0.14, 0.02, 0.02], [0.92, 0.68, 0.22], [3.0, 0.38, 0.16], [0.18, 0.84], [0.015, 0.65])
+  }
+  if species == 2u {
+    if is_claw > 0.5 {
+      return limb(q, [0.45, 0.24, 0.48], n, [0.85, 0.36, 0.09], [0.16, 0.68, 0.64], [0.42, 0.52], 0.32, [0.96, 0.84, 0.54], [0.20, 0.80], [0.016, 0.50])
+    }
+    return carapace(qw, axes, n, [0.10, 0.48, 0.46], [0.04, 0.20, 0.24], [0.92, 0.58, 0.18], [1.0, 0.64, 0.085], [0.22, 0.78], [0.014, 0.70])
+  }
+  if species == 3u {
+    if is_claw > 0.5 {
+      return limb(q, [-0.42, 0.10, 0.46], n, [0.14, 0.10, 0.09], [0.68, 0.28, 0.10], [0.55, 0.48], 0.36, [0.05, 0.04, 0.04], [0.24, 0.70], [0.018, 0.90])
+    }
+    return carapace(qw, axes, n, [0.11, 0.09, 0.10], [0.04, 0.03, 0.04], [0.66, 0.26, 0.10], [3.0, 0.44, 0.14], [0.24, 0.72], [0.018, 0.95])
+  }
+  # Species 4 = Stilt (cobalt-blue & alabaster swimmer crab)
+  if is_claw > 0.5 {
+    return limb(q, [0.35, 0.20, 0.48], n, [0.12, 0.38, 0.74], [0.88, 0.92, 0.96], [0.48, 0.58], 0.28, [0.82, 0.22, 0.14], [0.18, 0.82], [0.013, 0.60])
+  }
+  carapace(qw, axes, n, [0.09, 0.29, 0.58], [0.04, 0.12, 0.28], [0.86, 0.91, 0.94], [2.0, 0.62, 0.075], [0.20, 0.80], [0.012, 0.85])
+}

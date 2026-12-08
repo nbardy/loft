@@ -1,0 +1,73 @@
+# Body-Fitted Shell, Carapace & Claw Texture Coordinate Warping Stdlib.
+# Warps 3D surface points conformally to fit curved crab carapaces, helical hermit
+# shells, and bent pincers so procedural & PBR chitin patterns never stretch on steep flanks.
+use stdlib::noise::value::{noise2}
+use stdlib::noise::cellular::{facet_site}
+
+# Conformal dome warp for curved crab carapaces: replaces flat planar (x, z) projection
+# with ellipsoidal arc-length coordinates so spots, nets, and H-grooves wrap naturally down
+# steep rounded flanks while keeping bilateral symmetry along |x|.
+pub fn carapace_dome_warp(q: v3, axes: rgb) -> v3 {
+  let ax = max(axes.x, 0.01)
+  let ay = max(axes.y, 0.01)
+  let az = max(axes.z, 0.01)
+  let nx = q.x / ax
+  let ny = q.y / ay
+  let nz = q.z / az
+  let r_dom = sqrt(nx * nx + ny * ny + nz * nz + 0.0001)
+  # Smooth conformal arc-length stretch as surface curves downward over flanks (ny < 0.5)
+  let flank = 1.0 + 0.34 * smoothstep(0.65, -0.35, ny / r_dom)
+  let wx = (nx / max(0.35, r_dom)) * flank * ax
+  let wz = (nz / max(0.35, r_dom)) * flank * az
+  [wx, q.y, wz]
+}
+
+# Helical log-spiral coordinate warp for conical hermit-crab shells (Islander star).
+# Returns [whorl_phase, axial_t (0..1), radial_dist].
+pub fn spiral_shell_coords(q: v3, axis: rgb, pitch: f) -> v3 {
+  let dir = normalize(axis + [0.0, 0.00001, 0.0])
+  let along = dot(q, dir)
+  let rad_v = q - dir * along
+  let r = length(rad_v)
+  let ref_u = normalize(cross(dir, [1.0, 0.0, 0.0]) + [0.0, 0.00001, 0.0])
+  let ref_v = cross(dir, ref_u)
+  let phi = atan2(dot(rad_v, ref_v), dot(rad_v, ref_u))
+  # Continuous helical coordinate advancing smoothly around each spiral whorl
+  let whorl = along / max(pitch, 0.05) + phi * 0.15915494
+  [whorl, clamp(along * 0.85 + 0.45, 0.0, 1.0), r]
+}
+
+# Curved claw-arc warp: maps a point on an arched pincer/fiddler claw into
+# [along_arc (0..1), circumferential_angle, radial_offset] so longitudinal grooves,
+# mottled speckles, and tip gradients bend naturally along the claw.
+pub fn claw_arc_warp(q: v3, root: v3, tip: v3, arch: f) -> v3 {
+  let span = tip - root
+  let len = max(length(span), 0.01)
+  let fwd = span / len
+  let rel = q - root
+  let t = clamp(dot(rel, fwd) / len, 0.0, 1.0)
+  # Parabolic centerline arch lifting the mid-claw smoothly
+  let arch_off = [0.0, arch * 4.0 * t * (1.0 - t), 0.0]
+  let local = rel - fwd * (t * len) - arch_off
+  let rad = length(local)
+  let phi = atan2(local.y, local.x)
+  [t, phi, rad]
+}
+
+# Helical shell whorl ridge & suture relief (returns 0..1 ridge height).
+pub fn shell_whorl_ribs(sp: v3, freq: f) -> f {
+  let whorl = sp.x
+  let axial = sp.y
+  let suture = 1.0 - smoothstep(0.04, 0.14, abs(fract(whorl) - 0.5) * 2.0)
+  let ribs = 0.5 + 0.5 * cos(whorl * 6.2831853 * freq + 2.4 * noise2([whorl * 3.0, axial * 5.0]))
+  clamp(ribs * (1.0 - 0.65 * suture) + 0.15 * suture, 0.0, 1.0)
+}
+
+# Procedural intertidal barnacle / calcite crust encrustation mask (0..1).
+pub fn barnacle_crust(q: v3, pitch: f, cover: f) -> f {
+  let g = facet_site(q / max(pitch, 0.005))
+  let d = length(q / max(pitch, 0.005) - g.xyz)
+  let crater = (1.0 - smoothstep(0.24, 0.36, d)) * smoothstep(0.06, 0.16, d)
+  let patch = smoothstep(1.0 - cover, 1.0 - cover + 0.25, 0.5 + 0.5 * noise2([q.x * 5.2, q.z * 5.2]))
+  crater * patch
+}
