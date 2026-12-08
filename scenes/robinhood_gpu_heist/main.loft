@@ -293,7 +293,8 @@ fn blade_rim(v: rgb) -> f {
   length([length([fan.x, 0.0, fan.z]) - 0.047, fan.y, 0.0]) - 0.0045
 }
 
-fn blade_bar(v: rgb) -> f = min(rbox([v.x, v.y - 0.022, abs(v.z) - 0.105], [0.150, 0.005, 0.004], 0.002), rbox(v - [-0.125, 0.033, -0.065], [0.022, 0.003, 0.014], 0.002))
+# Long-face bars are 18 mm tall (was 10): the green has to read at contact-sheet size.
+fn blade_bar(v: rgb) -> f = min(rbox([v.x, v.y - 0.016, abs(v.z) - 0.105], [0.150, 0.009, 0.004], 0.002), rbox(v - [-0.125, 0.033, -0.065], [0.022, 0.003, 0.014], 0.002))
 
 # ============================================================================
 # Director camera: tracks the action across the divide, widens for the swing.
@@ -465,7 +466,19 @@ fn heist_sky(rd: rgb, sun: rgb) -> rgb {
   let warm = mix([1.05, 0.66, 0.34], [0.36, 0.48, 0.70], smoothstep(0.0, 0.65, h))
   let cool = mix([0.16, 0.24, 0.32], [0.05, 0.09, 0.16], smoothstep(0.0, 0.65, h))
   let s = max(dot(rd, sun), 0.0)
-  mix(cool, warm, smoothstep(-0.30, 0.30, rd.x)) + [1.0, 0.78, 0.48] * (pow(max(s, 0.00001), 300.0) * 5.0 + pow(max(s, 0.00001), 6.0) * 0.18)
+  let side = smoothstep(-0.30, 0.30, rd.x)
+  let air = mix(cool, warm, side) + [1.0, 0.78, 0.48] * (pow(max(s, 0.00001), 300.0) * 5.0 + pow(max(s, 0.00001), 6.0) * 0.18)
+  # Distant skyline seen through the chasm: blocky server towers on the cool side, rolling hills on
+  # the warm side (pseudo-azimuth sx). Without it the gap read as a flat blue wall.
+  let sx = rd.x / max(abs(rd.z), 0.2)
+  let towers = 0.03 + 0.10 * hash1(floor(sx * 9.0))
+  let hills = 0.05 + 0.03 * sin(sx * 5.0 + 0.7) + 0.015 * sin(sx * 13.0)
+  let land = 1.0 - smoothstep(-0.004, 0.004, rd.y - mix(towers, hills, side))
+  # Sparse dim windows hug the horizon only; rays falling below it see the chasm darken into an abyss.
+  let lit = step(0.82, hash1(floor(sx * 40.0) + 13.0 * floor(rd.y * 45.0))) * (1.0 - side) * smoothstep(-0.06, 0.0, rd.y)
+  let ridge = mix([0.05, 0.08, 0.12], [0.62, 0.40, 0.26], side) + [0.04, 0.30, 0.10] * lit
+  let abyss = mix(ridge, mix([0.010, 0.014, 0.022], [0.06, 0.035, 0.022], side), smoothstep(0.02, 0.30, -rd.y))
+  mix(air, abyss, land)
 }
 
 # ============================================================================
@@ -539,14 +552,14 @@ kind Rope @World () {
     let p = coords(q)
     let t = now()
     let piv = [rope_pivot()]@World
-    let rope = capsule(q, piv, [rope_end(t)]@World, 0.016)
+    let rope = capsule(q, piv, [rope_end(t)]@World, 0.021)  # 21 mm: 16 mm was sub-pixel in the swing wide
     # Tie-back cord holding the rope at the canopy edge until Robin cuts it on the leap.
     let tie_top = [-1.55, 3.86, 0.55]@World
     let tie = capsule(q, tie_top, [mix(rope_end(t), [-1.55, 3.86, 0.55], smoothstep(2.40, 2.55, t))]@World, 0.007)
     let shaft = capsule(q, piv, [-0.06, 3.95, 0.53]@World, 0.008)
     let fletch = min(ellipsoid(q - [0.0, 3.75, 0.55]@World, [0.024, 0.045, 0.004]), ellipsoid(q - [0.0, 3.75, 0.55]@World, [0.004, 0.045, 0.024]))
     union(0.003) {
-      min(rope, tie) with cloth([0.62, 0.50, 0.32], p, nw)
+      min(rope, tie) with cloth([0.80, 0.68, 0.46], p, nw)
       shaft with mat([0.55, 0.42, 0.25], 0.6, 0.0, p, nw)
       fletch with cloth([0.85, 0.12, 0.06], p, nw)
     }
@@ -846,11 +859,12 @@ kind Blades @World () {
     let up = bq - [0.0, 0.045, 0.0]
     let lo = bq + [0.0, 0.045, 0.0]
     union(0.002) {
-      max(min(blade_shroud(up), blade_shroud(lo)), bnd) with ggx([0.035, 0.036, 0.04], 0.35, 0.6) + coat(0.5, 0.1)
+      # Champagne-gold DGX-style shroud: a black shroud vanished against both backdrops in the preview.
+      max(min(blade_shroud(up), blade_shroud(lo)), bnd) with ggx([0.78, 0.62, 0.34], 0.30, 1.0) + coat(0.5, 0.1)
       max(min(blade_core(up), blade_core(lo)), bnd) with ggx([0.88, 0.89, 0.91], 0.28, 1.0)
       max(min(blade_fan(up), blade_fan(lo)), bnd) with ggx([0.08, 0.08, 0.09], 0.5, 0.2)
       max(min(blade_rim(up), blade_rim(lo)), bnd) with ggx([0.92, 0.93, 0.95], 0.12, 1.0)
-      max(min(blade_bar(up), blade_bar(lo)), bnd) with glow([0.25, 2.8, 0.15])
+      max(min(blade_bar(up), blade_bar(lo)), bnd) with glow([0.5, 6.0, 0.3])
     }
   }
 }
