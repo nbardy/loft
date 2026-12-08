@@ -97,8 +97,8 @@ kind DancingCrab @World (
   has_shell: f = 0.0
 ) {
   bound(high) =
-    if high { [home_x + 1.55, clamp(body_h, 0.45, 0.80) + 1.55, home_z + 1.95]@World }
-    else    { [home_x - 1.55, -0.05, home_z - 1.35]@World }
+    if high { [home_x + 1.85, clamp(body_h, 0.45, 0.80) + 1.65, home_z + 2.15]@World }
+    else    { [home_x - 1.85, -0.05, home_z - 1.55]@World }
 
   trace(p) {
     let b = beat_now()
@@ -127,45 +127,46 @@ kind DancingCrab @World (
 
     var d = body
 
-    # Center Islander Hermit Crab helical spiral conch shell!
+    # Center Islander Hermit Crab helical spiral conch shell (jaunty coiled back-right crest)!
     if has_shell > 0.5 {
-      let sh1 = capsule(p, trunk + [-0.06, 0.16, -0.22], trunk + [-0.18, 0.58, -0.44], 0.34)
-      let sh2 = sphere(p - (trunk + [-0.24, 0.82, -0.54]), 0.22)
-      let sh3 = sphere(p - (trunk + [-0.28, 0.98, -0.60]), 0.13)
+      let sh1 = capsule(p, trunk + [-0.04, 0.14, -0.18], trunk + [-0.30, 0.52, -0.44], 0.36)
+      let sh2 = sphere(p - (trunk + [-0.46, 0.72, -0.58]), 0.24)
+      let sh3 = sphere(p - (trunk + [-0.56, 0.86, -0.68]), 0.14)
       d = smin(d, smin(sh1, smin(sh2, sh3, 0.08), 0.10), 0.06)
     }
 
-    # 8 articulated 2-bone IK legs planted on wet reef sandbar (y = 0.028m) while body bounces!
+    # 8 articulated 2-bone IK legs with high-arched crab femur & splayed tibia!
     for i in 0..8 {
       let s = crab_side(i)
       let dz = crab_depth(i)
-      let hip = trunk + [s * (sx * 0.78), -0.04, dz * 0.78]
-      let foot = [home_x + s * (sx + 0.48), 0.028, home_z + step_z + dz * 1.18]@World
-      let pole = dir([s * 0.42, 1.0, 0.0]@World)
-      let rest_d = dir([s * 0.85, -0.52, 0.0]@World)
-      let toe = ik_soft_end(hip, foot, 0.56m, 0.78m, pole, 0.04)
-      let knee = solve_2bone_ik_soft(hip, toe, 0.56m, 0.78m, pole, rest_d, 0.04)
-      d = min(d, min(capsule(p, hip, knee, 0.052), capsule(p, knee, toe, 0.028)))
+      let hip = trunk + [s * (sx * 0.76), -0.02, dz * 0.72]
+      let foot = [home_x + s * (sx + 0.66), 0.028, home_z + step_z + dz * 1.42]@World
+      let pole = dir([s * 0.12, 1.0, 0.0]@World)
+      let rest_d = dir([s * 0.82, -0.56, 0.0]@World)
+      let toe = ik_soft_end(hip, foot, 0.50m, 0.76m, pole, 0.04)
+      let knee = solve_2bone_ik_soft(hip, toe, 0.50m, 0.76m, pole, rest_d, 0.04)
+      d = min(d, min(capsule(p, hip, knee, 0.056), capsule(p, knee, toe, 0.028)))
     }
 
-    # Articulated dancing claws (asymmetric giant fiddler/islander claw + rhythmic click pincers!)
+    # Articulated dancing claws (meaty ellipsoid crusher palm + arched pincer jaws!)
     for c in 0..2 {
       let s = select(-1.0, 1.0, c == 1)
-      let is_big = select(0.72, 1.28, s * big_claw_side > 0.0)
+      let is_big = select(0.76, 1.32, s * big_claw_side > 0.0)
       let sh = trunk + [s * (sx * 0.74), 0.0, sz * 0.62]
-      let el = sh + [s * 0.26 * is_big, 0.14 + 0.28 * lift * is_big, 0.26 * is_big]
-      let palm = el + [s * 0.16 * is_big, 0.12 + 0.42 * lift * is_big, 0.24 * is_big]
-      let arm = smin(capsule(p, sh, el, 0.068 * is_big), capsule(p, el, palm, 0.082 * is_big), 0.04)
-      let gape = 0.11 * (1.0 - 0.75 * snap) * is_big
-      let top_p = capsule(p, palm, palm + [s * -0.04, 0.09 + gape, 0.26 * is_big], 0.068 * is_big)
-      let bot_p = capsule(p, palm, palm + [s * 0.04, -0.05 - gape, 0.22 * is_big], 0.056 * is_big)
-      d = min(d, min(arm, smin(top_p, bot_p, 0.03)))
+      let el = sh + [s * 0.28 * is_big, 0.10 + 0.26 * lift * is_big, 0.24 * is_big]
+      let palm = el + [s * 0.14 * is_big, 0.14 + 0.36 * lift * is_big, 0.24 * is_big]
+      let arm = smin(capsule(p, sh, el, 0.062 * is_big), capsule(p, el, palm, 0.075 * is_big), 0.04)
+      let crusher = ellipsoid(p - palm, [0.14 * is_big, 0.12 * is_big, 0.18 * is_big])
+      let gape = 0.10 * (1.0 - 0.72 * snap) * is_big
+      let top_p = capsule(p, palm + [0.0, 0.04 * is_big, 0.08 * is_big], palm + [s * -0.06, 0.08 + gape, 0.30 * is_big], 0.066 * is_big)
+      let bot_p = capsule(p, palm + [0.0, -0.04 * is_big, 0.08 * is_big], palm + [s * 0.02, -0.06 - gape, 0.25 * is_big], 0.052 * is_big)
+      d = min(d, smin(arm, smin(crusher, smin(top_p, bot_p, 0.03), 0.04), 0.03))
 
       # Expressive animated eye stalks!
       let eye = trunk + [s * 0.16, sy + 0.14 + 0.02 * bounce, sz * 0.76]
       d = min(d, min(capsule(p, trunk + [s * 0.14, sy * 0.65, sz * 0.68], eye, 0.026), sphere(p - eye, 0.052)))
     }
-    max(d, box_sdf(p - [home_x, 1.0, home_z]@World, [1.55, 1.40, 1.95]))
+    max(d, box_sdf(p - [home_x, 1.0, home_z]@World, [1.85, 1.55, 2.15]))
   }
 
   material(p, n) {
@@ -212,19 +213,19 @@ fn reef_sky(rd: rgb, sun: rgb) -> rgb {
 }
 
 camera Main {
-  eye: [0.0, 2.35, 7.80]@World,
+  eye: [0.0, 2.65, 9.60]@World,
   at:  [0.0, 0.72, 0.10]@World,
   fov: 38deg
 }
 
 build {
   # 5-Crab Idol-Pop Lineup: Fiddler, Samurai Mask, Hermit Islander (center), Bruiser, Stilt
-  emit DancingCrab(member: 0.0, home_x: -3.20, home_z:  0.15, body_h: 0.50, scale_x: 0.42, scale_y: 0.20, scale_z: 0.34, big_claw_side:  1.0, has_shell: 0.0)
-  emit DancingCrab(member: 1.0, home_x: -1.60, home_z: -0.10, body_h: 0.54, scale_x: 0.46, scale_y: 0.22, scale_z: 0.38, big_claw_side: -1.0, has_shell: 0.0)
-  emit DancingCrab(member: 2.0, home_x:  0.00, home_z:  0.00, body_h: 0.58, scale_x: 0.48, scale_y: 0.23, scale_z: 0.40, big_claw_side:  1.0, has_shell: 1.0)
-  emit DancingCrab(member: 3.0, home_x:  1.60, home_z: -0.10, body_h: 0.52, scale_x: 0.52, scale_y: 0.25, scale_z: 0.42, big_claw_side: -1.0, has_shell: 0.0)
-  emit DancingCrab(member: 4.0, home_x:  3.20, home_z:  0.15, body_h: 0.72, scale_x: 0.40, scale_y: 0.18, scale_z: 0.34, big_claw_side:  1.0, has_shell: 0.0)
-  emit ReefStage(radius: 36.0)
+  emit DancingCrab(member: 0.0, home_x: -4.10, home_z:  0.20, body_h: 0.48, scale_x: 0.42, scale_y: 0.20, scale_z: 0.34, big_claw_side:  1.0, has_shell: 0.0)
+  emit DancingCrab(member: 1.0, home_x: -2.05, home_z: -0.15, body_h: 0.52, scale_x: 0.46, scale_y: 0.22, scale_z: 0.38, big_claw_side: -1.0, has_shell: 0.0)
+  emit DancingCrab(member: 2.0, home_x:  0.00, home_z:  0.00, body_h: 0.56, scale_x: 0.48, scale_y: 0.23, scale_z: 0.40, big_claw_side:  1.0, has_shell: 1.0)
+  emit DancingCrab(member: 3.0, home_x:  2.05, home_z: -0.15, body_h: 0.50, scale_x: 0.52, scale_y: 0.25, scale_z: 0.42, big_claw_side: -1.0, has_shell: 0.0)
+  emit DancingCrab(member: 4.0, home_x:  4.10, home_z:  0.20, body_h: 0.68, scale_x: 0.40, scale_y: 0.18, scale_z: 0.34, big_claw_side:  1.0, has_shell: 0.0)
+  emit ReefStage(radius: 40.0)
 }
 
 schedule Main {
