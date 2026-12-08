@@ -1,0 +1,707 @@
+# The Reefback Titan's `islander` (Center Hermit Islander), a 1-to-1 port of the Phase-5 TS crab to Loft v1
+# `surface(u, v)` kinds, in the woodblock print (`reefback_woodblock_passes`).
+#
+#   examples/bosses/reefback_titan.ts    islander = { claws: fiddler, face: dandy, back: spiral, legs: hermit }, rise 2.2
+#   titan/back/spiral_shell.ts           Raup coil (coil_frame rails), bandAt, coilAt, the lip's roll and the throat
+#   titan/back/spiral.ts                 shell paint, barnacle runs, groves on turf, plinth, collar ring and crust
+#   titan/back/lighthouse.ts             lightOn: tower in coral brick, gallery, broken lantern (beacon.ts shares mortar)
+#   titan/carapace/base.ts               the hull strand
+#   titan/legs/{hermit,base}.ts          three banded pairs on 3-segment chains
+#   titan/claws/{fiddler,base}.ts        the banner claw (arm, flat hand, spiral dactyl) and the cutter pincer
+#   titan/face/{dandy,base}.ts           eyes on ringed stalks with coral lids, mouth plates, gullet, moustache
+#
+# Kinds are code; rows are data. Every kind below is a TS strand or surface with its paint; the rows (chains solved by
+# IK, the plan's searched numbers, the growth copies) are generated from the same plan functions that draw the
+# verification turnaround (`islander_grids.py --write-loft`), so the two cannot drift.
+#
+# Smoothness (the compiler differentiates `surface(u, v)` for normals, E307/E405): every surface below is written in
+# C1 arithmetic. Where the TS is piecewise, the stand-in is named at its site:
+# - coil_frame normalises its tangent (`dir`), so the coil is a `scan ... on bake_lut` rail;
+# - the carapace's Catmull-Rom spine (`through3`, piecewise) is a transported-frame rail;
+# - `keys` tables (monotone cubic) are smoothstep sums: exact at every key, zero slope there instead of the harmonic
+#   mean (measured max deviation, in the table's units: hand girth 0.037 and side 0.033 of the hand's 2.28 half-width,
+#   leg girth 0.054 of its 0.5);
+# - `log` has no derivative yet (E405): the shell's outside is gridded evenly in turns instead of by `gridU`, and the
+#   spiral tubes run by turning angle instead of arc length (same curves);
+# - tips are `tip_round_s` / `tip_point_s` (smoothstep closures) instead of the TS's sqrt / linear clamps;
+# - a polyline chain is one straight kind per segment, its pinch at each inner knot taken from that segment's end.
+use stdlib::frames::transport::{frame, transport}
+use stdlib::geometry::shell::{coil_frame}
+use stdlib::geometry::strand::{bez3, bez3_tan, tip_round_s, tip_point_s, strand_v3, strand_frame_pt, through3, brick_mottle, brick_mortar}
+use stdlib::styles::reefback_woodblock::{reefback_woodblock_passes, reefback_sea_albedo, INK_BLACK, INK_CREAM, INK_BRICK, INK_BRICK_DARK, INK_MOSS, INK_MOSS_DEEP, INK_STONE, INK_BARK, INK_CORAL}
+use stdlib::materials::bsdf::{lambert}
+
+space Crab
+
+# ---- numbers.ts `S` (the islander's), carried here by name ----
+const RIDE = 1.35
+const CARA_FROM = -1.6
+const CARA_TO = 5.0
+const CARA_WIDTH = 4.1
+const CARA_HEIGHT = 1.25
+const CARA_RISE = 2.2           # reefback_titan.ts islander: a hermit's body climbs into its shell
+
+# spiral: Raup's numbers (whorls 3, growth W 3, sinistral), the mouth's section, spire, axis, seat, lip, bands, coil
+const SP_WHORLS = 3.0
+const SP_LNW = 1.0986123        # ln(growth = 3)
+const SP_R = 2.7                # mouth.radial (c = r: no navel)
+const SP_A = 4.6                # mouth.axial
+const SP_T = 6.49               # t = a + spire * c = 4.6 + 0.7 * 2.7
+const SP_TILT = 0.08
+const SP_RAKE = 3.22
+const SP_TURN = -1.0            # handOf("sinistral")
+const SP_MOUTH_AT = 0.75
+const SP_FLARE = 0.12
+const SP_LIP_IN = 0.97          # 1 + flare - thick
+const SP_ADVANCE = 0.0119366    # thick / (4 pi)
+const SP_THROAT = 0.22
+const SP_COIL_CREAM = 0.45
+const SP_BOSS = 0.45
+const SP_COLLAR = 1.1
+const U_LIP = 0.8108108         # GRID.outer / NU = 60 / 74
+const U_THROAT = 0.8918919      # (outer + roll) / NU = 66 / 74
+
+# The ink's one-pixel cut (ink.ts `cut`), at the same widths as islander_grids.py.
+fn cutw(x: f, at: f, w: f) -> f = smoothstep(at - w, at + w, x)
+
+# ---- the shell's plan (spiral_shell.ts planOf) in closed form ----
+fn sp_axis() -> v3 = [-sin(SP_RAKE) * cos(SP_TILT), sin(SP_TILT), cos(SP_RAKE) * cos(SP_TILT)]
+fn sp_fore() -> v3 = normalize([1.0, 0.0, 0.0] - sp_axis() * sp_axis().x)
+fn sp_rise() -> v3 = cross(sp_axis(), sp_fore()) * SP_TURN
+fn sp_out(back: f) -> v3 = sp_fore() * cos(SP_MOUTH_AT + TAU * back) + sp_rise() * sin(SP_MOUTH_AT + TAU * back)
+# The seat: the body's point in the mouth (carapace.from + seat.in, seat.up, seat.side), `lip` short of the outer lip.
+fn sp_tip() -> v3 = [CARA_FROM + 2.9, 2.1, 0.3] - sp_out(0.0) * (2.0 * SP_R - 0.8) + sp_axis() * SP_T
+
+# coil_frame's base: origin tip - t axis, axis out of the spiral's face, n = out(0). With b = t x n this frame turns
+# the sinistral way when the angle runs negative, so angle = -TAU back and growth = +ln W / TAU give scale = W^-back
+# and centre = tip + W^-back (c out(back) - t axis): Raup's point with the section's offsets left out.
+fn sp_base() -> frame@Crab {
+  frame([sp_tip() - sp_axis() * SP_T]@Crab, dir([sp_axis()]@Crab), dir([sp_out(0.0)]@Crab))
+}
+fn sp_ring(back: f) -> frame@Crab = coil_frame(sp_base(), -TAU * back, SP_R, SP_LNW / TAU, SP_T)
+
+# The outside's turns back from the mouth (u: 0 tip .. 1 lip). The TS spaces its grid lines by `gridU` (2 parts by
+# the tube's size, 1 part even in turns), a log; `log` has no derivative in a surface, so the lines here are even in
+# turns: the same surface, more rows on the inner whorls than the TS draws.
+fn sp_back_out(u: f) -> f = SP_WHORLS * (1.0 - u)
+fn sp_back_lip(w: f) -> f = -sin(w * 3.14159265) * SP_ADVANCE
+fn sp_flared(back: f) -> f = 1.0 + (1.0 - smoothstep(0.0, 0.07, back)) * SP_FLARE
+
+scan sp_outside_rail u in 0..1 by 512 on bake_lut {
+  init = sp_ring(sp_back_out(u))
+  step prev = sp_ring(sp_back_out(u))
+}
+scan sp_lip_rail u in 0..1 by 32 on bake_lut {
+  init = sp_ring(sp_back_lip(u))
+  step prev = sp_ring(sp_back_lip(u))
+}
+scan sp_throat_rail u in 0..1 by 32 on bake_lut {
+  init = sp_ring(u * SP_THROAT)
+  step prev = sp_ring(u * SP_THROAT)
+}
+
+# The section about a rail's centre: k scales it, phi = phiOf(v) = v (-TAU turn) = TAU v for the sinistral coil.
+fn sp_section(f: frame@Crab, back: f, k: f, v: f) -> p3@Crab {
+  let s = exp(-SP_LNW * back)
+  let phi = TAU * v
+  f.o + (f.n * (k * SP_R * cos(phi)) + sp_base().t * (k * SP_A * sin(phi))) * s
+}
+
+# spiral.ts `patch`: a lumpy round on the surface about (b0, p0), positive inside (the collar, the turf).
+fn sp_patch(back: f, phi: f, b0: f, p0: f, radius: f, lumps: f) -> f {
+  let size = exp(-SP_LNW * b0)
+  let along = (back - b0) * (TAU * (SP_R + SP_R * cos(p0)) * size)
+  let across = sin((phi - p0) * 0.5) * 2.0 * (SP_R * size)
+  let d = along * along + across * across
+  let ang = along * 1.7 + across * 2.3
+  radius * radius - d * (1.0 + sin(ang * 2.1) * lumps)
+}
+
+fn sp_turf(c: rgb, t: f) -> rgb {
+  let g = cutw(t, 0.0, 0.006)
+  let rim = cutw(t, -0.35, 0.006) * (1.0 - g)
+  let line = 1.0 - cutw(abs(t + 0.35), 0.04, 0.012)
+  mix(mix(mix(c, INK_CREAM, rim), INK_MOSS, g), INK_BLACK, line)
+}
+
+# spiral.ts `paint(u, v)` with u the TS's drawn u (0 tip, U_LIP lip, U_THROAT into the throat, 1 its dark end).
+fn spiral_paint(u: f, v: f) -> rgb {
+  let phi = TAU * v
+  let back = (1.0 - min(u / U_LIP, 1.0)) * SP_WHORLS
+  # bandAt: 6 bands evenly in arc length round the elliptic section (s = phi + e sin(2 phi) / 2), cream 0.3 of each
+  let e = (SP_A - SP_R) / (SP_A + SP_R)
+  let g = (phi + sin(phi * 2.0) * (e / 2.0)) * (6.0 / TAU) + 0.15
+  let across = (g - floor(g)) / 0.3
+  # coilAt: the strip of the section that shows on the spiral's face, from where the next turn covers it to the suture
+  let up = phi - floor(phi / TAU) * TAU
+  let coil = (up - SP_LO) / (SP_SUTURE - SP_LO)
+  let in_face = smoothstep(-0.06, -0.05, coil) * (1.0 - smoothstep(1.05, 1.06, coil))
+  let coil_cream = cutw(coil, 1.0 - SP_COIL_CREAM, 0.006)
+  # Brick with about three growth lines a turn, unevenly spaced (a shell grows in fits)
+  let growth = abs(fract(back * 3.1 + sin(back * 4.3) * 0.35) - 0.5)
+  let brick = mix(INK_BRICK, INK_BRICK_DARK, (1.0 - cutw(growth, 0.012, 0.004)) * 0.9)
+  let boss = cutw(back, SP_WHORLS - SP_BOSS, 0.006)
+  let collar_p = sp_patch(back, phi, SP_SUMMIT_BACK, SP_SUMMIT_PHI, SP_COLLAR, 0.08)
+  let plain = max(boss, cutw(collar_p, 0.0, 0.006))
+  let rim_cream = 1.0 - cutw(across, 1.0, 0.006)
+  let rim_key = max(1.0 - cutw(abs(across), 0.06, 0.012), 1.0 - cutw(abs(across - 1.0), 0.06, 0.012))
+  let coil_key = 1.0 - cutw(abs(coil - (1.0 - SP_COIL_CREAM)), 0.035, 0.008)
+  let in_band = max(mix(rim_cream, coil_cream, in_face), plain)
+  let band_key = mix(rim_key, coil_key, in_face) * (1.0 - plain)
+  let phi_up = fract(phi / TAU) * TAU
+  let suture_key = max((1.0 - cutw(abs(phi_up - SP_SUTURE), 0.045, 0.01)) * (1.0 - cutw(back, SP_WHORLS - 1.0, 0.006)),
+                       (1.0 - cutw(abs(phi_up - SP_LO), 0.045, 0.01)) * cutw(back, 1.0, 0.006))
+  let printed = mix(mix(brick, INK_CREAM, in_band), INK_BLACK, max(band_key, suture_key))
+  # The two groves' turf: moss on a cream cut edge, inked
+  let turfed = sp_turf(sp_turf(printed, sp_patch(back, phi, GROVE0_BACK, GROVE0_PHI, GROVE0_R, 0.12)),
+                       sp_patch(back, phi, GROVE1_BACK, GROVE1_PHI, GROVE1_R, 0.12))
+  # The lip: cream, keyed where it turns from the outside and into the throat; the throat dark brick
+  let lip_line = max(1.0 - cutw(abs(u - (U_LIP - 0.004)), 0.004, 0.0015), 1.0 - cutw(abs(u - (U_THROAT + 0.006)), 0.004, 0.0015))
+  let on_lip = cutw(u, U_LIP - 0.002, 0.0015)
+  let throat = cutw(u, U_THROAT + 0.01, 0.0015)
+  let collared = mix(turfed, INK_BLACK, (1.0 - cutw(abs(collar_p), 0.05, 0.012)) * (1.0 - boss))
+  mix(mix(mix(collared, INK_CREAM, on_lip), INK_BLACK, lip_line), mix(INK_BRICK_DARK, INK_BLACK, 0.45), throat)
+}
+
+# The outside, tip (u = 0) to lip (u = 1): the tip closes over its last tenth of a turn.
+kind SpiralOutside @Crab (pose: xf@Crab>World) {
+  surface(u, v) grid 148x64 {
+    let back = sp_back_out(u)
+    let along = 1.0 - back / SP_WHORLS
+    let close_tip = sqrt(smoothstep(0.0, 1.0, along * SP_WHORLS * 10.0) + 1e-6)
+    sp_section(sp_outside_rail(u), back, sp_flared(back) * close_tip, v)
+  }
+  material(p, n, uv) = lambert(spiral_paint(U_LIP * uv.x, uv.y))
+}
+
+# The lip's roll: the section shrinks from its flare to the throat's size while leaning a little past the mouth.
+kind SpiralLip @Crab (pose: xf@Crab>World) {
+  surface(u, v) grid 12x64 {
+    let rolled = (1.0 + SP_FLARE) - (1.0 - cos(u * 3.14159265)) * ((1.0 + SP_FLARE) - SP_LIP_IN) / 2.0
+    let back = sp_back_lip(u)
+    sp_section(sp_lip_rail(u), back, mix(rolled, sp_flared(back), 1.0 - smoothstep(0.0, 0.5, u)), v)
+  }
+  material(p, n, uv) = lambert(spiral_paint(U_LIP + uv.x * (U_THROAT - U_LIP), uv.y))
+}
+
+# The throat: back inside by `lip.throat` of a turn, closing to a point at its dark end.
+kind SpiralThroat @Crab (pose: xf@Crab>World) {
+  surface(u, v) grid 16x64 {
+    sp_section(sp_throat_rail(u), u * SP_THROAT, SP_LIP_IN * sqrt(1.0 - u * u + 1e-5), v)
+  }
+  material(p, n, uv) = lambert(spiral_paint(U_THROAT + uv.x * (1.0 - U_THROAT), uv.y))
+}
+
+# ---- carapace/base.ts: a short fat strand through three points, brick mottled, cream belly, rim line ----
+fn cara_spine(u: f) -> p3@Crab {
+  [through3(u, [CARA_FROM, -0.1 + CARA_RISE, 0.0], [(CARA_FROM + CARA_TO) / 2.0, 0.15, 0.0], [CARA_TO, 0.0, 0.0])]@Crab
+}
+scan cara_rail u in 0..1 by 128 on bake_lut {
+  init = frame(cara_spine(u), dir(cara_spine(u + 0.002) - cara_spine(u)), dir([0.0, 1.0, 0.0]@Crab))
+  step prev = transport(prev, cara_spine(u), dir(cara_spine(u + 0.002) - cara_spine(u - 0.002)))
+}
+
+kind Carapace @Crab (pose: xf@Crab>World) {
+  surface(u, v) grid 40x40 {
+    let rx = CARA_WIDTH * tip_round_s(u, 0.45) * tip_round_s(1.0 - u, 0.4)
+    strand_frame_pt(cara_rail(u), v, rx, rx * (CARA_HEIGHT / CARA_WIDTH), 2.0 / 2.3 - 1.0)
+  }
+  material(p, n, uv) {
+    let sv = sin(uv.y * TAU)
+    let rim = 1.0 - cutw(abs(sv + 0.15), 0.035, 0.01)
+    let back = mix(INK_BRICK, INK_BRICK_DARK, brick_mottle(uv.x, uv.y))
+    lambert(mix(mix(INK_CREAM, back, cutw(sv, -0.2, 0.01)), INK_BLACK, rim))
+  }
+}
+
+# ---- straight strands: a section swept from a to b (the TS chains' segments, palms, plates, towers) ----
+fn rod(a: v3, b: v3, up: v3, u: f, v: f, rx: f, aspect: f, expo: f) -> p3@Crab {
+  [strand_v3(mix(a, b, u), b - a, up, v, rx, rx * aspect, expo)]@Crab
+}
+
+# legs/base.ts `banded`: segs keys [[0,1],[0.4,0.85],[0.8,0.5],[1,0.18]] as a smoothstep sum, half of it, pinched
+# 0.3 within 0.05 of each inner knot; round root (0.05), pointed dactyl (0.1).
+fn leg_girth(m: f) -> f {
+  0.5 * (1.0 - 0.15 * smoothstep(0.0, 0.4, m) - 0.35 * smoothstep(0.4, 0.8, m) - 0.32 * smoothstep(0.8, 1.0, m))
+}
+kind LegSeg @Crab (pose: xf@Crab>World, a: v3, b: v3, m0: f, m1: f, k1: f, k2: f) {
+  surface(u, v) grid 22x12 {
+    let m = mix(m0, m1, u)
+    let len = m1 - m0
+    # The pinch: only a segment's own ends can be inner knots (each segment is longer than 0.1 in m).
+    let pin_a = 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.05, u * len)) * smoothstep(0.0, 0.01, m0)
+    let pin_b = 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.05, (1.0 - u) * len)) * (1.0 - smoothstep(0.99, 1.0, m1))
+    let r = leg_girth(m) * pin_a * pin_b * tip_round_s(m, 0.05) * tip_point_s(1.0 - m, 0.1)
+    rod(a, b, [0.0, 1.0, 0.0], u, v, r, 0.8, 0.0)
+  }
+  material(p, n, uv) {
+    let m = mix(m0, m1, uv.x)
+    let near = min(min(abs(m - k1), abs(m - k2)), 1.0)
+    let top = mix(INK_BRICK, INK_BRICK_DARK, brick_mottle(m * 0.7, uv.y))
+    let shell = mix(INK_CREAM, top, cutw(sin(uv.y * TAU), -0.2, 0.01))
+    let band = 1.0 - cutw(near, 0.028, 0.002)
+    let ring = 1.0 - cutw(near, 0.012, 0.002)
+    let tip = cutw(m, 0.84, 0.003)
+    lambert(mix(mix(mix(shell, INK_CREAM, max(band, tip)), INK_BLACK, ring), INK_BLACK, cutw(m, 0.98, 0.003)))
+  }
+}
+
+# ---- claws/fiddler.ts: the great claw. Arm girth fat (0.4 - 0.12 m), fat = 0.95 crusher = 2.28 ----
+kind CrusherArm @Crab (pose: xf@Crab>World, a: v3, b: v3, m0: f, m1: f, knot: f) {
+  surface(u, v) grid 20x14 {
+    let m = mix(m0, m1, u)
+    rod(a, b, [0.0, 1.0, 0.0], u, v, 2.28 * (0.4 - m * 0.12) * tip_round_s(m, 0.05) * tip_round_s(1.0 - m, 0.05), 1.0, 0.0)
+  }
+  material(p, n, uv) {
+    let m = mix(m0, m1, uv.x)
+    let top = mix(INK_BRICK, INK_CREAM, cutw(sin(uv.y * TAU), -0.3, 0.01))
+    lambert(mix(top, INK_BLACK, 1.0 - cutw(abs(m - knot), 0.02, 0.003)))
+  }
+}
+
+# The hand: from the wrist along `a`, its spine stepping toward -o by SIDE (the pollex is the hand's lower edge), half
+# as thick across `nrm` (aspect 0.5, squareness 2.2) as it is wide. GIRTH and SIDE keys as smoothstep sums.
+fn hand_girth(m: f) -> f {
+  0.55 + 0.3 * smoothstep(0.0, 0.12, m) + 0.15 * smoothstep(0.12, 0.3, m) - 0.05 * smoothstep(0.3, 0.45, m) - 0.25 * smoothstep(0.45, 0.56, m) - 0.28 * smoothstep(0.56, 0.66, m) - 0.14 * smoothstep(0.66, 0.85, m) - 0.18 * smoothstep(0.85, 1.0, m)
+}
+fn hand_side(m: f) -> f = -0.4 * smoothstep(0.5, 0.62, m) - 0.02 * smoothstep(0.62, 0.85, m) + 0.22 * smoothstep(0.85, 1.0, m)
+fn hand_spine(w: v3, a: v3, o: v3, len: f, fat: f, m: f) -> v3 = w + a * (len * m) + o * (hand_side(m) * fat)
+
+kind CrusherHand @Crab (pose: xf@Crab>World, w: v3, a: v3, o: v3, nrm: v3, len: f, fat: f) {
+  surface(u, v) grid 56x28 {
+    let t = hand_spine(w, a, o, len, fat, u + 0.002) - hand_spine(w, a, o, len, fat, u - 0.002)
+    let rx = hand_girth(u) * fat * tip_round_s(u, 0.12) * tip_round_s(1.0 - u, 0.04)
+    [strand_v3(hand_spine(w, a, o, len, fat, u), t, nrm, v, rx, rx * 0.5, 2.0 / 2.2 - 1.0)]@Crab
+  }
+  material(p, n, uv) {
+    let m = uv.x
+    let ragged = 0.6 + sin(uv.y * TAU * 3.0) * 0.03
+    let lines = (1.0 - cutw(cos((uv.y * 6.0 + m * 1.5) * 3.14159265), -0.93, 0.01)) * (1.0 - cutw(m, 0.5, 0.003))
+    # accent: numbers.ts gives the base crab's accent the base brick
+    let body = mix(mix(INK_BRICK, INK_CREAM, cutw(m, ragged, 0.003)), INK_BLACK, lines)
+    lambert(mix(mix(body, INK_BLACK, cutw(m, 0.96, 0.003)), INK_BLACK, 1.0 - cutw(m, 0.025, 0.003)))
+  }
+}
+
+# spiralTube (753f5fc6:src/geom/spiral.ts): an equiangular tube in the (ho, hw) plane, radius girth (1 + m (taper - 1)),
+# open root, pointed tip (0.12). The TS runs m by arc length, theta = ln(g) / k; `log` has no derivative here, so the
+# grid runs theta = curl u instead and g = e^(k theta): the same curve and radius, its rings spaced by turn, not length.
+# look: 0 the great dactyl, 1 a cutter finger, 2 the moustache.
+fn horn_m(u: f, taper: f) -> f = (exp(log(taper) * u) - 1.0) / (taper - 1.0)
+
+kind Horn @Crab (pose: xf@Crab>World, o: v3, ho: v3, hw: v3, hs: v3, length: f, curl: f, taper: f, girth: f, look: f) {
+  surface(u, v) grid 24x12 {
+    let k = log(taper) / curl
+    let q = sqrt(1.0 + k * k)
+    let rho0 = length * k / (q * (taper - 1.0))
+    let th = curl * u
+    let g = exp(k * th)
+    let re = g * cos(th) - 1.0
+    let im = g * sin(th)
+    # d/dtheta of (re, im): (g (k cos - sin), g (k sin + cos))
+    let dre = g * (k * cos(th) - sin(th))
+    let dim = g * (k * sin(th) + cos(th))
+    let spine = o + ho * (rho0 * (k * re + im) / q) + hw * (rho0 * (k * im - re) / q)
+    let t = ho * (rho0 * (k * dre + dim) / q) + hw * (rho0 * (k * dim - dre) / q)
+    let m = (g - 1.0) / (taper - 1.0)
+    let r = girth * g * tip_point_s(1.0 - m, 0.12)
+    [strand_v3(spine, t, hs, v, r, r, 0.0)]@Crab
+  }
+  material(p, n, uv) {
+    let m = horn_m(uv.x, taper)
+    let dactyl = mix(mix(INK_BRICK, INK_CREAM, cutw(m, 0.2, 0.003)), INK_BLACK, cutw(m, 0.93, 0.003))
+    let finger = mix(mix(INK_BRICK, INK_CREAM, cutw(m, 0.56, 0.003)), INK_BLACK, cutw(m, 0.965, 0.003))
+    lambert(if look < 0.5 { dactyl } else if look < 1.5 { finger } else { INK_BLACK })
+  }
+}
+
+# ---- claws/base.ts `cutterOf`: the cutter at size 0.75 (fat = clawFat 0.6 x 0.75 = 0.45) ----
+kind CutterArm @Crab (pose: xf@Crab>World, a: v3, b: v3, m0: f, m1: f, knot: f) {
+  surface(u, v) grid 20x14 {
+    let m = mix(m0, m1, u)
+    rod(a, b, [0.0, 1.0, 0.0], u, v, 0.45 * (0.42 - m * 0.1) * tip_round_s(m, 0.05) * tip_round_s(1.0 - m, 0.05), 1.0, 0.0)
+  }
+  material(p, n, uv) {
+    let m = mix(m0, m1, uv.x)
+    let top = mix(INK_BRICK, INK_BRICK_DARK, brick_mottle(m * 0.6, uv.y))
+    lambert(mix(mix(INK_CREAM, top, cutw(sin(uv.y * TAU), -0.25, 0.01)), INK_BLACK, 1.0 - cutw(abs(m - knot), 0.022, 0.003)))
+  }
+}
+
+kind CutterPalm @Crab (pose: xf@Crab>World, w: v3, along: v3, len: f, fat: f) {
+  surface(u, v) grid 24x20 {
+    let r = fat * (0.55 + sin(u * 3.14159265) * 0.3) * tip_round_s(u, 0.3) * tip_round_s(1.0 - u, 0.3)
+    rod(w, w + along * len, [0.0, 1.0, 0.0], u, v, r, 0.62, 0.0)
+  }
+  # fiddler.ts: the cutter's palm painted as the body, one cream band
+  material(p, n, uv) = lambert(mix(mix(INK_BRICK, INK_CREAM, cutw(-sin(uv.y * TAU), 0.3, 0.01)), INK_BLACK, 1.0 - cutw(uv.x, 0.04, 0.003)))
+}
+
+# ---- face/dandy.ts ----
+# The stalk: a quadratic (mix of mixes) from the root up past the midpoint to the tip, bone white, black ring every
+# sixth, brick collar.
+kind Stalk @Crab (pose: xf@Crab>World, base: v3, mid: v3, tip: v3, r: f) {
+  surface(u, v) grid 18x10 {
+    let rx = mix(r * 0.4, r * 0.27, u) * tip_round_s(1.0 - u, 0.05)
+    [strand_v3(bez3(u, base, mid, tip), bez3_tan(u, base, mid, tip), [0.0, 1.0, 0.0], v, rx, rx, 0.0)]@Crab
+  }
+  material(p, n, uv) {
+    let m = uv.x
+    lambert(mix(mix(INK_CREAM, INK_BLACK, 1.0 - cutw(abs(fract(m * 6.0) - 0.5), 0.07, 0.006)), INK_BRICK, 1.0 - cutw(m, 0.1, 0.004)))
+  }
+}
+
+# The eyeball: round tips of 0.5 at both ends of a 2r spine are a sphere (2 sqrt(u (1 - u))). The front cap carries a
+# moss iris with a black ring, the pupil (0.3 of the radius, posing) and a glint, slid (gx, gy) toward the audience.
+kind EyeBall @Crab (pose: xf@Crab>World, tip: v3, front: v3, r: f, gx: f, gy: f) {
+  surface(u, v) grid 18x24 {
+    let rx = r * 2.0 * sqrt(u * (1.0 - u) + 1e-5)
+    [strand_v3(tip + front * ((u - 0.5) * r * 2.0), front, [0.0, 1.0, 0.0], v, rx, rx, 0.0)]@Crab
+  }
+  material(p, n, uv) {
+    let m = uv.x
+    let z = m * 2.0 - 1.0
+    let rr = sqrt(max(1.0 - z * z, 0.0))
+    let x = rr * cos(uv.y * TAU)
+    let y = rr * sin(uv.y * TAU)
+    let d = length([x - gx, y - gy])
+    let on_front = cutw(m, 0.5, 0.004)
+    let iris = cutw(0.5 - d, 0.0, 0.01) * on_front
+    let ring = (1.0 - cutw(abs(d - 0.5), 0.045, 0.01)) * on_front
+    let pupil = cutw(0.3 - d, 0.0, 0.01) * on_front
+    let glint = cutw(0.3 * 0.32 - length([x - (gx - 0.3 * 0.35), y - (gy + 0.3 * 0.45)]), 0.0, 0.01) * on_front
+    let white = mix(mix(mix(mix(INK_CREAM, INK_MOSS, iris), INK_BLACK, ring), INK_BLACK, pupil), INK_CREAM, glint)
+    lambert(mix(INK_BRICK_DARK, white, cutw(m, 0.36, 0.004)))
+  }
+}
+
+# A lid: a spherical lune hinged on the eye's corners, from behind the eye's top (from 1) or bottom (from -1) forward
+# to `angle`; coral like eye-shadow with a heavy black rim at its edge.
+kind Lid @Crab (pose: xf@Crab>World, tip: v3, side: v3, up: v3, front: v3, angle: f, from: f, r: f) {
+  surface(u, v) grid 10x14 {
+    let a = mix(-0.4, angle, u)
+    let b = mix(0.1, 3.14159265 - 0.1, v)
+    let ring_at = up * (cos(a) * from) + front * sin(a)
+    [tip + (side * cos(b) + ring_at * sin(b)) * r]@Crab
+  }
+  material(p, n, uv) = lambert(mix(INK_CORAL, INK_BLACK, 1.0 - cutw((1.0 - uv.x) * (angle + 0.4), 0.2, 0.01)))
+}
+
+# face/base.ts faceKit: a mouth plate (a door), cream with a brick hinge, a joint line and bristles down its inner edge.
+kind MouthPlate @Crab (pose: xf@Crab>World, hinge: v3, tip: v3, s: f) {
+  surface(u, v) grid 10x14 {
+    let r = 0.4 * (1.0 - u * 0.3) * tip_round_s(u, 0.1) * tip_round_s(1.0 - u, 0.15)
+    rod(hinge, tip, [1.0, 0.0, 0.0], u, v, r, 0.32, 2.0 / 3.0 - 1.0)
+  }
+  material(p, n, uv) {
+    let segs = mix(INK_BRICK, INK_CREAM, cutw(uv.x, 0.3, 0.004))
+    let joint = 1.0 - cutw(abs(uv.x - 0.33), 0.025, 0.004)
+    let bristle = cutw(cos(uv.y * TAU) * -s, 0.8, 0.01) * cutw(sin(uv.x * 40.0), 0.3, 0.02)
+    lambert(mix(segs, INK_BLACK, max(joint, bristle)))
+  }
+}
+
+# The black of the mouth behind the plates.
+kind Gullet @Crab (pose: xf@Crab>World) {
+  surface(u, v) grid 6x10 {
+    rod([4.7, -0.2, 0.0], [4.85, -1.05, 0.0], [1.0, 0.0, 0.0], u, v, 0.6 * tip_round_s(u, 0.2) * tip_round_s(1.0 - u, 0.3), 0.35, 0.0)
+  }
+  material(p, n, uv) = lambert(INK_BLACK)
+}
+
+# ---- back/lighthouse.ts `lightOn` at size 0.4 on the summit: tower, gallery, broken lantern (gulls: 0) ----
+kind LightTower @Crab (pose: xf@Crab>World, foot: v3, axis: v3, height: f) {
+  surface(u, v) grid 40x28 {
+    rod(foot, foot + axis * height, [1.0, 0.0, 0.0], u, v, mix(0.55, 0.42, u) * tip_round_s(u, 0.05), 1.0, 0.0)
+  }
+  material(p, n, uv) {
+    # Salmon brick in courses (offset joints), a cream band below the gallery, black windows up one side.
+    let brick = mix(INK_CORAL, INK_BRICK, brick_mortar(uv.x, uv.y, 16.0, 10.0) * 0.75)
+    let band = cutw(uv.x, 0.74, 0.006) * (1.0 - cutw(uv.x, 0.8, 0.006))
+    let win = (1.0 - cutw(abs(uv.y - 0.3), 0.025, 0.006)) * cutw(abs(fract(uv.x * 4.0) - 0.5), 0.38, 0.006)
+    lambert(mix(mix(brick, INK_CREAM, band), INK_BLACK, win * (1.0 - cutw(uv.x, 0.86, 0.006))))
+  }
+}
+
+kind LightGallery @Crab (pose: xf@Crab>World, top: v3, radius: f, girth: f) {
+  surface(u, v) grid 48x8 {
+    let a = TAU * u
+    let r = girth * tip_round_s(u, 0.05) * tip_round_s(1.0 - u, 0.05)
+    [strand_v3(top + [cos(a) * radius, 0.0, sin(a) * radius], [-sin(a), 0.0, cos(a)], [0.0, 1.0, 0.0], v, r, r * 1.6, 0.0)]@Crab
+  }
+  material(p, n, uv) = lambert(mix(INK_CREAM, INK_BLACK, cutw(abs(fract(uv.x * 18.0) - 0.5), 0.38, 0.006)))
+}
+
+kind LightLantern @Crab (pose: xf@Crab>World, foot: v3, axis: v3, size: f) {
+  surface(u, v) grid 8x24 {
+    rod(foot, foot + axis * size, [1.0, 0.0, 0.0], u, v, mix(0.56 * size, 0.5 * size, u) * tip_round_s(u, 0.05), 1.0, 0.0)
+  }
+  material(p, n, uv) = lambert(mix(INK_BLACK, INK_CREAM, cutw(abs(fract(uv.y * 6.0) - 0.5), 0.32, 0.006) * (cutw(uv.x, 0.2, 0.006) * (1.0 - cutw(uv.x, 0.75, 0.006)))))
+}
+
+# ---- the spiral back's copies (lib/growth.ts barnacles, spiral.ts trunk / crown / plinth): rounded cones ----
+# A rounded cone as one strand: the core from a - d ra to b + d rb, radius ra to rb, closed by round tips as long as
+# each end's radius.
+fn cone_pt(a: v3, b: v3, ra: f, rb: f, up: v3, u: f, v: f) -> p3@Crab {
+  let len = length(b - a)
+  let d = (b - a) / len
+  let total = len + ra + rb
+  let r = mix(ra, rb, u) * tip_round_s(u, ra / total) * tip_round_s(1.0 - u, rb / total)
+  [strand_v3(mix(a - d * ra, b + d * rb, u), d, up, v, r, r, 0.0)]@Crab
+}
+
+# Cream, a dark crater where the surface faces along the barnacle's own axis, thin ridge lines down its sides.
+kind Barnacle @Crab (pose: xf@Crab>World, a: v3, b: v3, ra: f, rb: f, up: v3, axis: v3) {
+  surface(u, v) grid 14x12 { cone_pt(a, b, ra, rb, up, u, v) }
+  material(p, n, uv) {
+    let facing = n.x * axis.x + n.y * axis.y + n.z * axis.z
+    let ridge = (1.0 - cutw(abs(sin((p.x + p.z + p.y * 0.4) * 30.0)), 0.3, 0.05)) * (1.0 - cutw(facing, 0.55, 0.006))
+    lambert(mix(mix(INK_CREAM, INK_STONE, ridge), INK_BARK, cutw(facing, 0.9, 0.02)))
+  }
+}
+
+kind Trunk @Crab (pose: xf@Crab>World, a: v3, b: v3, ra: f, rb: f, up: v3) {
+  surface(u, v) grid 10x10 { cone_pt(a, b, ra, rb, up, u, v) }
+  material(p, n, uv) = lambert(INK_BARK)
+}
+
+# A crown blob: deep moss; half the blobs (hash3 of the copy's id, `lines`) carry black swirls.
+kind Crown @Crab (pose: xf@Crab>World, a: v3, b: v3, ra: f, rb: f, up: v3, lines: f) {
+  surface(u, v) grid 14x16 { cone_pt(a, b, ra, rb, up, u, v) }
+  material(p, n, uv) {
+    let swirl = sin(p.x * 2.5 + sin(p.y * 3.0) * 1.5) + sin(p.z * 2.5 + sin(p.x * 2.2) * 1.5)
+    lambert(mix(INK_MOSS_DEEP, INK_BLACK, (1.0 - cutw(abs(sin(swirl * 2.2)), 0.12, 0.03)) * lines))
+  }
+}
+
+# The light's seat: cream stone in rough courses.
+kind Plinth @Crab (pose: xf@Crab>World, a: v3, b: v3, ra: f, rb: f, up: v3) {
+  surface(u, v) grid 14x20 { cone_pt(a, b, ra, rb, up, u, v) }
+  material(p, n, uv) = lambert(mix(INK_CREAM, INK_STONE, 1.0 - cutw(abs(fract(p.y * 4.5 + sin(p.x * 6.0) * 0.15) - 0.5), 0.08, 0.02)))
+}
+
+# ---- the sea: exact WOODBLOCK_SEA swell lines ----
+kind Sea @World () {
+  surface(u, v) grid 16x16 {
+    [(u - 0.5) * 240.0, 0.0, (v - 0.5) * 240.0]@World
+  }
+  material(p, n, uv) = lambert(reefback_sea_albedo(p.x, p.z, time))
+}
+
+world Islander { things: [Carapace, SpiralOutside, SpiralLip, SpiralThroat, LegSeg, CrusherArm, CrusherHand, Horn, CutterArm, CutterPalm, Stalk, EyeBall, Lid, MouthPlate, Gullet, LightTower, LightGallery, LightLantern, Barnacle, Trunk, Crown, Plinth, Sea] }
+world IslanderCasters { things: [Carapace, SpiralOutside, SpiralLip, SpiralThroat, LegSeg, CrusherArm, CrusherHand, Horn, CutterArm, CutterPalm, Stalk, EyeBall, Lid, MouthPlate, Gullet, LightTower, LightGallery, LightLantern, Barnacle, Trunk, Crown, Plinth] }
+
+# The lineup's single lens (lineup_shots.ts): 1.2 x 30 ahead of the crab, aimed at 3.4 + 1.5, fovY 0.4 rad.
+camera Main { eye: [36.0, 3.0, 0.0]@World, at: [0.0, 4.9, 0.0]@World, fov: 23deg }
+
+# ---- BEGIN GENERATED by islander_grids.py --write-loft (rest pose, t = 0; do not edit by hand) ----
+const SP_LO = 0.006680              # suture search (planOf): where the next turn out covers a turn
+const SP_SUTURE = 1.910641          # acos(sutureX - 1): the turn's own suture
+const SP_SUMMIT_BACK = 0.097500     # summitOf: the outer whorl's highest point (turns back, phi)
+const SP_SUMMIT_PHI = 0.139626
+const GROVE0_BACK = 0.197500       # shoulderOf: where the whorl faces most nearly up
+const GROVE0_PHI = 0.296519
+const GROVE0_R = 1.200
+const GROVE1_BACK = 0.287500       # shoulderOf: where the whorl faces most nearly up
+const GROVE1_PHI = 0.593038
+const GROVE1_R = 0.900
+
+build fn islander_rows(pose: xf@Crab>World) {
+  emit LegSeg(pose: pose, a: [3.60000, -0.10000, -3.48500], b: [5.42680, 1.78846, -6.50105], m0: 0.00000, m1: 0.42553, k1: 0.42553, k2: 0.82979)
+  emit LegSeg(pose: pose, a: [5.42680, 1.78846, -6.50105], b: [7.20000, -1.45000, -7.40000], m0: 0.42553, m1: 0.82979, k1: 0.42553, k2: 0.82979)
+  emit LegSeg(pose: pose, a: [7.20000, -1.45000, -7.40000], b: [7.20000, -3.05000, -7.40000], m0: 0.82979, m1: 1.00000, k1: 0.42553, k2: 0.82979)
+  emit LegSeg(pose: pose, a: [2.80000, -0.10000, -3.48500], b: [3.63736, 1.41159, -7.09248], m0: 0.00000, m1: 0.42553, k1: 0.42553, k2: 0.82979)
+  emit LegSeg(pose: pose, a: [3.63736, 1.41159, -7.09248], b: [4.60000, -1.45000, -9.40000], m0: 0.42553, m1: 0.82979, k1: 0.42553, k2: 0.82979)
+  emit LegSeg(pose: pose, a: [4.60000, -1.45000, -9.40000], b: [4.60000, -3.05000, -9.40000], m0: 0.82979, m1: 1.00000, k1: 0.42553, k2: 0.82979)
+  emit LegSeg(pose: pose, a: [2.00000, -0.10000, -3.48500], b: [1.90734, 1.19095, -7.26982], m0: 0.00000, m1: 0.42553, k1: 0.42553, k2: 0.82979)
+  emit LegSeg(pose: pose, a: [1.90734, 1.19095, -7.26982], b: [1.80000, -1.45000, -10.00000], m0: 0.42553, m1: 0.82979, k1: 0.42553, k2: 0.82979)
+  emit LegSeg(pose: pose, a: [1.80000, -1.45000, -10.00000], b: [1.80000, -3.05000, -10.00000], m0: 0.82979, m1: 1.00000, k1: 0.42553, k2: 0.82979)
+  emit LegSeg(pose: pose, a: [3.60000, -0.10000, 3.48500], b: [5.42680, 1.78846, 6.50105], m0: 0.00000, m1: 0.42553, k1: 0.42553, k2: 0.82979)
+  emit LegSeg(pose: pose, a: [5.42680, 1.78846, 6.50105], b: [7.20000, -1.45000, 7.40000], m0: 0.42553, m1: 0.82979, k1: 0.42553, k2: 0.82979)
+  emit LegSeg(pose: pose, a: [7.20000, -1.45000, 7.40000], b: [7.20000, -3.05000, 7.40000], m0: 0.82979, m1: 1.00000, k1: 0.42553, k2: 0.82979)
+  emit LegSeg(pose: pose, a: [2.80000, -0.10000, 3.48500], b: [3.63736, 1.41159, 7.09248], m0: 0.00000, m1: 0.42553, k1: 0.42553, k2: 0.82979)
+  emit LegSeg(pose: pose, a: [3.63736, 1.41159, 7.09248], b: [4.60000, -1.45000, 9.40000], m0: 0.42553, m1: 0.82979, k1: 0.42553, k2: 0.82979)
+  emit LegSeg(pose: pose, a: [4.60000, -1.45000, 9.40000], b: [4.60000, -3.05000, 9.40000], m0: 0.82979, m1: 1.00000, k1: 0.42553, k2: 0.82979)
+  emit LegSeg(pose: pose, a: [2.00000, -0.10000, 3.48500], b: [1.90734, 1.19095, 7.26982], m0: 0.00000, m1: 0.42553, k1: 0.42553, k2: 0.82979)
+  emit LegSeg(pose: pose, a: [1.90734, 1.19095, 7.26982], b: [1.80000, -1.45000, 10.00000], m0: 0.42553, m1: 0.82979, k1: 0.42553, k2: 0.82979)
+  emit LegSeg(pose: pose, a: [1.80000, -1.45000, 10.00000], b: [1.80000, -3.05000, 10.00000], m0: 0.82979, m1: 1.00000, k1: 0.42553, k2: 0.82979)
+  emit CrusherArm(pose: pose, a: [3.90000, -0.10000, 2.25500], b: [3.14489, 1.33031, 4.40195], m0: 0.00000, m1: 0.51613, knot: 0.51613)
+  emit CrusherArm(pose: pose, a: [3.14489, 1.33031, 4.40195], b: [5.60000, 1.20000, 4.95500], m0: 0.51613, m1: 1.00000, knot: 0.51613)
+  emit CrusherHand(pose: pose, w: [5.60000, 1.20000, 4.95500], a: [-0.30636, 0.93951, 0.15318], o: [-0.66827, -0.32687, 0.66827], nrm: [0.67791, 0.10237, 0.72798], len: 8.64000, fat: 2.28000)
+  emit CutterArm(pose: pose, a: [3.90000, -0.10000, -2.25500], b: [4.30646, 0.92350, -4.18116], m0: 0.00000, m1: 0.51020, knot: 0.51020)
+  emit CutterArm(pose: pose, a: [4.30646, 0.92350, -4.18116], b: [5.75000, 0.40000, -2.70500], m0: 0.51020, m1: 1.00000, knot: 0.51020)
+  emit CutterPalm(pose: pose, w: [5.75000, 0.40000, -2.70500], along: [0.47163, -0.17104, 0.86505], len: 2.17500, fat: 0.45000)
+  emit Horn(pose: pose, o: [3.45853, 5.32918, 6.36856], ho: [-0.38416, 0.89362, 0.23208], hw: [0.62678, 0.43699, -0.64512], hs: [-0.67791, -0.10237, -0.72798], length: 4.32000, curl: 0.750, taper: 0.220, girth: 0.82080, look: 0.0)
+  emit Horn(pose: pose, o: [6.57965, 0.07263, -1.00947], ho: [0.50970, -0.17087, 0.84321], hw: [0.85645, 0.00750, -0.51618], hs: [0.08187, 0.98526, 0.15017], length: 2.06625, curl: 0.800, taper: 0.160, girth: 0.19800, look: 1.0)
+  emit Horn(pose: pose, o: [6.72577, 0.07263, -1.08913], ho: [0.59843, -0.16909, 0.78313], hw: [-0.79698, -0.02575, 0.60345], hs: [-0.08187, -0.98526, -0.15017], length: 2.06625, curl: 0.800, taper: 0.160, girth: 0.19800, look: 1.0)
+  emit Horn(pose: pose, o: [4.95000, 0.20000, -0.15000], ho: [0.24140, 0.03913, 0.96964], hw: [0.02342, 0.99866, -0.04613], hs: [-0.97014, 0.03384, 0.24016], length: 2.30000, curl: 1.900, taper: 0.300, girth: 0.12000, look: 2.0)
+  emit Horn(pose: pose, o: [4.95000, 0.20000, -0.85000], ho: [0.24140, -0.23036, -0.94269], hw: [0.02342, 0.97252, -0.23165], hs: [0.97014, 0.03384, 0.24016], length: 2.30000, curl: 1.900, taper: 0.300, girth: 0.12000, look: 2.0)
+  emit Stalk(pose: pose, base: [4.45000, 0.85000, 0.50000], mid: [5.00000, 2.79000, 0.49307], tip: [5.45000, 3.65000, 0.48739], r: 0.800)
+  emit EyeBall(pose: pose, tip: [5.45000, 3.65000, 0.48739], front: [0.61028, 0.54445, 0.57544], r: 0.800, gx: 0.03313, gy: 0.04410)
+  emit Lid(pose: pose, tip: [5.45000, 3.65000, 0.48739], side: [-0.72215, 0.08374, 0.68665], up: [-0.32566, 0.83460, -0.44428], front: [0.61028, 0.54445, 0.57544], angle: 0.47124, from: -1.0, r: 0.85600)
+  emit Lid(pose: pose, tip: [5.45000, 3.65000, 0.48739], side: [-0.72215, 0.08374, 0.68665], up: [-0.32566, 0.83460, -0.44428], front: [0.61028, 0.54445, 0.57544], angle: 1.00531, from: 1.0, r: 0.89600)
+  emit Stalk(pose: pose, base: [4.35000, 0.85000, -1.60000], mid: [4.84500, 2.32250, -1.79070], tip: [5.25000, 2.80000, -1.94672], r: 0.620)
+  emit EyeBall(pose: pose, tip: [5.25000, 2.80000, -1.94672], front: [0.57626, 0.53641, 0.61659], r: 0.620, gx: 0.02925, gy: 0.04105)
+  emit Lid(pose: pose, tip: [5.25000, 2.80000, -1.94672], side: [-0.69038, -0.08425, 0.71853], up: [-0.43738, 0.83974, -0.32178], front: [0.57626, 0.53641, 0.61659], angle: 0.47124, from: -1.0, r: 0.66340)
+  emit Lid(pose: pose, tip: [5.25000, 2.80000, -1.94672], side: [-0.69038, -0.08425, 0.71853], up: [-0.43738, 0.83974, -0.32178], front: [0.57626, 0.53641, 0.61659], angle: 1.53938, from: 1.0, r: 0.69440)
+  emit MouthPlate(pose: pose, hinge: [4.75000, -0.30000, 0.48000], tip: [5.32000, -1.13400, 0.28800], s: 1.0)
+  emit MouthPlate(pose: pose, hinge: [4.75000, -0.30000, -0.48000], tip: [5.32000, -1.13400, -0.28800], s: -1.0)
+  emit LightTower(pose: pose, foot: [-0.97840, 3.54685, -0.98441], axis: [0.11898, 0.99288, 0.00635], height: 1.600)
+  emit LightGallery(pose: pose, top: [-0.80708, 4.97659, -0.97526], radius: 0.54800, girth: 0.05200)
+  emit LightLantern(pose: pose, foot: [-0.78804, 5.13545, -0.97425], axis: [0.11898, 0.99288, 0.00635], size: 0.400)
+  emit Barnacle(pose: pose, a: [-0.80134, 1.00723, -4.55608], b: [-0.91180, 1.05540, -4.64219], ra: 0.12879, rb: 0.05409, up: [0.00000, 0.00000, 1.00000], axis: [-0.74579, 0.32522, -0.58141])
+  emit Barnacle(pose: pose, a: [-1.16057, 1.04116, -4.59631], b: [-1.14253, 1.06295, -4.77603], ra: 0.15820, rb: 0.06644, up: [1.00000, 0.00000, 0.00000], axis: [0.09912, 0.11975, -0.98784])
+  emit Barnacle(pose: pose, a: [-1.48184, 0.98389, -4.55103], b: [-1.33838, 1.01193, -4.71463], ra: 0.19078, rb: 0.08013, up: [0.00000, 0.00000, 1.00000], axis: [0.65389, 0.12782, -0.74571])
+  emit Barnacle(pose: pose, a: [-2.52339, 0.63324, -4.90226], b: [-2.36477, 0.67665, -4.99278], ra: 0.16322, rb: 0.06855, up: [0.00000, 0.00000, 1.00000], axis: [0.84500, 0.23123, -0.48219])
+  emit Barnacle(pose: pose, a: [-2.04439, -0.84952, -1.24958], b: [-1.74237, -0.81074, -1.20575], ra: 0.26751, rb: 0.11236, up: [0.00000, 0.00000, 1.00000], axis: [0.98174, 0.12605, 0.14250])
+  emit Barnacle(pose: pose, a: [-2.03706, -0.87486, -0.86852], b: [-1.79930, -0.84621, -0.89013], ra: 0.20909, rb: 0.08782, up: [0.00000, 0.00000, 1.00000], axis: [0.98880, 0.11916, -0.08991])
+  emit Barnacle(pose: pose, a: [-1.72854, -1.19629, -2.09075], b: [-1.61384, -1.09308, -2.10029], ra: 0.13443, rb: 0.05646, up: [0.00000, 0.00000, 1.00000], axis: [0.74196, 0.66759, -0.06170])
+  emit Barnacle(pose: pose, a: [-1.86219, -0.86469, -2.92016], b: [-1.86498, -0.61705, -2.93600], ra: 0.21579, rb: 0.09063, up: [0.00000, 0.00000, 1.00000], axis: [-0.01123, 0.99790, -0.06383])
+  emit Barnacle(pose: pose, a: [-1.51881, -0.85874, -2.92164], b: [-1.52667, -0.71772, -2.89650], ra: 0.12475, rb: 0.05239, up: [0.00000, 0.00000, 1.00000], axis: [-0.05478, 0.98299, 0.17529])
+  emit Barnacle(pose: pose, a: [-1.76221, -0.80449, -3.42807], b: [-1.89817, -0.62909, -3.42557], ra: 0.19299, rb: 0.08106, up: [0.00000, 0.00000, 1.00000], axis: [-0.61261, 0.79031, 0.01124])
+  emit Barnacle(pose: pose, a: [-1.51112, -0.53510, -3.32255], b: [-1.61062, -0.41265, -3.30970], ra: 0.13765, rb: 0.05781, up: [0.00000, 0.00000, 1.00000], axis: [-0.62855, 0.77352, 0.08114])
+  emit Barnacle(pose: pose, a: [-1.89397, -0.86260, -2.73897], b: [-1.81324, -0.66468, -2.69729], ra: 0.18937, rb: 0.07954, up: [0.00000, 0.00000, 1.00000], axis: [0.37069, 0.90882, 0.19141])
+  emit Barnacle(pose: pose, a: [-1.62507, -0.93677, -2.65905], b: [-1.61606, -0.81217, -2.64987], ra: 0.10892, rb: 0.04575, up: [0.00000, 0.00000, 1.00000], axis: [0.07194, 0.99472, 0.07325])
+  emit Barnacle(pose: pose, a: [-1.90865, -0.79626, -3.07444], b: [-1.86026, -0.68507, -3.06870], ra: 0.10557, rb: 0.04434, up: [0.00000, 0.00000, 1.00000], axis: [0.39861, 0.91590, 0.04732])
+  emit Barnacle(pose: pose, a: [-1.81131, -0.66476, -4.42151], b: [-1.77647, -0.64449, -4.49882], ra: 0.07582, rb: 0.03184, up: [0.00000, 0.00000, 1.00000], axis: [0.39957, 0.23254, -0.88672])
+  emit Barnacle(pose: pose, a: [-1.65548, -0.61321, -5.40445], b: [-1.65138, -0.52858, -5.40790], ra: 0.07373, rb: 0.03097, up: [0.00000, 0.00000, 1.00000], axis: [0.04833, 0.99800, -0.04070])
+  emit Barnacle(pose: pose, a: [-1.65649, -0.61000, -5.26091], b: [-1.64638, -0.56973, -5.26085], ra: 0.03610, rb: 0.01516, up: [0.00000, 0.00000, 1.00000], axis: [0.24346, 0.96991, 0.00141])
+  emit Barnacle(pose: pose, a: [-1.65831, -0.59166, -5.54960], b: [-1.65793, -0.54314, -5.53971], ra: 0.04307, rb: 0.01809, up: [0.00000, 0.00000, 1.00000], axis: [0.00753, 0.97984, 0.19967])
+  emit Barnacle(pose: pose, a: [-1.60798, -0.57305, -5.68059], b: [-1.65066, -0.52993, -5.67321], ra: 0.05315, rb: 0.02232, up: [0.00000, 0.00000, 1.00000], axis: [-0.69828, 0.70555, 0.12082])
+  emit Barnacle(pose: pose, a: [-1.87074, -0.81528, 2.89783], b: [-2.11490, -0.66364, 2.94849], ra: 0.25378, rb: 0.10659, up: [0.00000, 0.00000, 1.00000], axis: [-0.83660, 0.51959, 0.17358])
+  emit Barnacle(pose: pose, a: [-1.98897, -0.89259, 2.40642], b: [-2.13828, -0.80168, 2.41117], ra: 0.15206, rb: 0.06387, up: [0.00000, 0.00000, 1.00000], axis: [-0.85382, 0.51987, 0.02712])
+  emit Barnacle(pose: pose, a: [-1.75898, -0.50330, 3.04240], b: [-1.92049, -0.35760, 3.03736], ra: 0.18920, rb: 0.07947, up: [0.00000, 0.00000, 1.00000], axis: [-0.74232, 0.66965, -0.02315])
+  emit Barnacle(pose: pose, a: [-1.93761, -0.53150, 2.24187], b: [-2.17975, -0.50210, 2.27909], ra: 0.21455, rb: 0.09011, up: [0.00000, 0.00000, 1.00000], axis: [-0.98135, 0.11915, 0.15085])
+  emit Barnacle(pose: pose, a: [-1.85769, -0.85937, 2.14024], b: [-2.01445, -0.83060, 2.18931], ra: 0.14500, rb: 0.06090, up: [0.00000, 0.00000, 1.00000], axis: [-0.94002, 0.17255, 0.29426])
+  emit Barnacle(pose: pose, a: [-1.83883, -0.50478, 2.72472], b: [-2.00231, -0.48487, 2.73638], ra: 0.14357, rb: 0.06030, up: [0.00000, 0.00000, 1.00000], axis: [-0.99018, 0.12061, 0.07063])
+  emit Barnacle(pose: pose, a: [-2.20866, -0.45051, 1.49756], b: [-2.49753, -0.41298, 1.54425], ra: 0.25653, rb: 0.10774, up: [0.00000, 0.00000, 1.00000], axis: [-0.97917, 0.12723, 0.15826])
+  emit Barnacle(pose: pose, a: [-2.03529, -0.75100, 1.19984], b: [-2.17306, -0.73034, 1.30022], ra: 0.14931, rb: 0.06271, up: [0.00000, 0.00000, 1.00000], axis: [-0.80234, 0.12030, 0.58461])
+  emit Barnacle(pose: pose, a: [-2.54811, -1.01896, -0.62780], b: [-2.29526, -0.98674, -0.58183], ra: 0.22522, rb: 0.09459, up: [0.00000, 0.00000, 1.00000], axis: [0.97623, 0.12439, 0.17751])
+  emit Barnacle(pose: pose, a: [-1.52440, -0.73560, -3.13813], b: [-1.61355, -0.63680, -3.07472], ra: 0.12818, rb: 0.05384, up: [0.00000, 0.00000, 1.00000], axis: [-0.60473, 0.67026, 0.43018])
+  emit Barnacle(pose: pose, a: [-1.61762, -0.92913, -3.01198], b: [-1.66014, -0.84882, -2.98367], ra: 0.08277, rb: 0.03476, up: [0.00000, 0.00000, 1.00000], axis: [-0.44673, 0.84378, 0.29744])
+  emit Barnacle(pose: pose, a: [-1.39623, -0.64339, -2.93616], b: [-1.44520, -0.56083, -2.90273], ra: 0.08839, rb: 0.03712, up: [0.00000, 0.00000, 1.00000], axis: [-0.48178, 0.81222, 0.32892])
+  emit Barnacle(pose: pose, a: [-1.52129, -0.74066, -3.13377], b: [-1.62986, -0.64047, -3.07419], ra: 0.13851, rb: 0.05818, up: [0.00000, 0.00000, 1.00000], axis: [-0.68157, 0.62895, 0.37401])
+  emit Barnacle(pose: pose, a: [-1.51630, -0.81739, -3.01498], b: [-1.60602, -0.65441, -2.99759], ra: 0.16248, rb: 0.06824, up: [0.00000, 0.00000, 1.00000], axis: [-0.48017, 0.87222, 0.09308])
+  emit Barnacle(pose: pose, a: [-1.68834, -0.74999, -5.08023], b: [-1.65817, -0.69486, -5.06136], ra: 0.05705, rb: 0.02396, up: [0.00000, 0.00000, 1.00000], axis: [0.45990, 0.84013, 0.28755])
+  emit Barnacle(pose: pose, a: [-1.64933, -0.81913, -5.03690], b: [-1.62554, -0.77835, -5.01796], ra: 0.04424, rb: 0.01858, up: [0.00000, 0.00000, 1.00000], axis: [0.46765, 0.80171, 0.37223])
+  emit Barnacle(pose: pose, a: [-0.05703, 1.71846, 4.18030], b: [-0.16055, 1.94367, 4.32588], ra: 0.24996, rb: 0.10498, up: [0.00000, 0.00000, 1.00000], axis: [-0.36011, 0.78347, 0.50645])
+  emit Barnacle(pose: pose, a: [-0.21590, 1.47951, 4.43632], b: [-0.26227, 1.67428, 4.49366], ra: 0.18110, rb: 0.07606, up: [0.00000, 0.00000, 1.00000], axis: [-0.22263, 0.93522, 0.27533])
+  emit Barnacle(pose: pose, a: [0.23021, 1.96057, 4.05530], b: [0.17050, 2.14277, 4.14482], ra: 0.18400, rb: 0.07728, up: [0.00000, 0.00000, 1.00000], axis: [-0.28222, 0.86105, 0.42302])
+  emit Barnacle(pose: pose, a: [-1.19054, 2.09043, 3.25887], b: [-1.27808, 2.31316, 3.38851], ra: 0.23668, rb: 0.09940, up: [0.00000, 0.00000, 1.00000], axis: [-0.32162, 0.81834, 0.47632])
+  emit Barnacle(pose: pose, a: [-1.57590, 1.95509, 3.25904], b: [-1.58764, 2.12987, 3.36632], ra: 0.17861, rb: 0.07502, up: [0.00000, 0.00000, 1.00000], axis: [-0.05714, 0.85087, 0.52226])
+  emit Barnacle(pose: pose, a: [-0.87036, 2.33693, 3.21618], b: [-0.90570, 2.46289, 3.28108], ra: 0.12699, rb: 0.05334, up: [0.00000, 0.00000, 1.00000], axis: [-0.24204, 0.86250, 0.44442])
+  emit Barnacle(pose: pose, a: [-2.37740, 2.10777, 2.58148], b: [-2.46503, 2.31388, 2.70550], ra: 0.22262, rb: 0.09350, up: [0.00000, 0.00000, 1.00000], axis: [-0.34232, 0.80509, 0.48440])
+  emit Barnacle(pose: pose, a: [-2.39528, 1.72466, 2.90419], b: [-2.47999, 1.82775, 2.97164], ra: 0.13000, rb: 0.05460, up: [0.00000, 0.00000, 1.00000], axis: [-0.56663, 0.68949, 0.45115])
+  emit Barnacle(pose: pose, a: [-2.10652, 2.28635, 2.70407], b: [-2.14337, 2.38111, 2.77324], ra: 0.10693, rb: 0.04491, up: [0.00000, 0.00000, 1.00000], axis: [-0.29960, 0.77060, 0.56251])
+  emit Barnacle(pose: pose, a: [-4.17089, 1.00609, 1.25614], b: [-4.38349, 1.09252, 1.43810], ra: 0.25468, rb: 0.10696, up: [0.00000, 0.00000, 1.00000], axis: [-0.72589, 0.29513, 0.62128])
+  emit Barnacle(pose: pose, a: [-4.06410, 0.71343, 1.47871], b: [-4.17014, 0.78677, 1.59873], ra: 0.15317, rb: 0.06433, up: [0.00000, 0.00000, 1.00000], axis: [-0.60196, 0.41636, 0.68138])
+  emit Barnacle(pose: pose, a: [-4.34965, 1.49699, 1.00972], b: [-4.48806, 1.57495, 1.17000], ra: 0.19623, rb: 0.08242, up: [0.00000, 0.00000, 1.00000], axis: [-0.61337, 0.34549, 0.71022])
+  emit Barnacle(pose: pose, a: [-4.76496, -1.14489, -0.19005], b: [-4.91189, -1.12234, -0.07340], ra: 0.16432, rb: 0.06901, up: [0.00000, 0.00000, 1.00000], axis: [-0.77758, 0.11932, 0.61736])
+  emit Barnacle(pose: pose, a: [-4.60490, -1.05976, -0.02391], b: [-4.81827, -1.02964, 0.10724], ra: 0.21935, rb: 0.09213, up: [0.00000, 0.00000, 1.00000], axis: [-0.84585, 0.11938, 0.51989])
+  emit Barnacle(pose: pose, a: [-4.79406, -0.62999, 0.19175], b: [-4.87712, -0.61444, 0.29081], ra: 0.11322, rb: 0.04755, up: [0.00000, 0.00000, 1.00000], axis: [-0.63794, 0.11937, 0.76078])
+  emit Barnacle(pose: pose, a: [-4.67567, -0.56176, 0.26392], b: [-4.81768, -0.53253, 0.44853], ra: 0.20412, rb: 0.08573, up: [0.00000, 0.00000, 1.00000], axis: [-0.60496, 0.12451, 0.78646])
+  emit Barnacle(pose: pose, a: [-4.76528, -0.82078, 0.05801], b: [-4.85794, -0.79332, 0.13048], ra: 0.10504, rb: 0.04412, up: [0.00000, 0.00000, 1.00000], axis: [-0.76711, 0.22730, 0.59989])
+  emit Barnacle(pose: pose, a: [-4.60666, -0.32869, 0.52933], b: [-4.72361, -0.30476, 0.62295], ra: 0.13192, rb: 0.05541, up: [0.00000, 0.00000, 1.00000], axis: [-0.77088, 0.15776, 0.61714])
+  emit Barnacle(pose: pose, a: [-0.58965, -0.26659, -2.83843], b: [-0.53220, -0.13840, -2.74283], ra: 0.14776, rb: 0.06206, up: [0.00000, 0.00000, 1.00000], axis: [0.33813, 0.75441, 0.56262])
+  emit Barnacle(pose: pose, a: [-0.45580, -0.42567, -2.75576], b: [-0.41863, -0.32581, -2.69727], ra: 0.10569, rb: 0.04439, up: [0.00000, 0.00000, 1.00000], axis: [0.30579, 0.82150, 0.48128])
+  emit Barnacle(pose: pose, a: [-0.66026, -0.07232, -2.93093], b: [-0.63235, 0.01503, -2.86886], ra: 0.09629, rb: 0.04044, up: [0.00000, 0.00000, 1.00000], axis: [0.25206, 0.78885, 0.56052])
+  emit Barnacle(pose: pose, a: [-0.41551, -0.73445, -2.62347], b: [-0.37480, -0.62970, -2.51825], ra: 0.13387, rb: 0.05622, up: [0.00000, 0.00000, 1.00000], axis: [0.26444, 0.68041, 0.68346])
+  emit Barnacle(pose: pose, a: [-0.43930, -0.99610, -2.44562], b: [-0.40938, -0.93127, -2.37920], ra: 0.08481, rb: 0.03562, up: [0.00000, 0.00000, 1.00000], axis: [0.30687, 0.66474, 0.68114])
+  emit Barnacle(pose: pose, a: [-0.25477, -0.60183, -2.78809], b: [-0.20038, -0.51071, -2.73276], ra: 0.10406, rb: 0.04371, up: [0.00000, 0.00000, 1.00000], axis: [0.45450, 0.76136, 0.46233])
+  emit Barnacle(pose: pose, a: [0.99330, 3.22676, 0.72661], b: [1.02658, 3.49706, 0.72363], ra: 0.23683, rb: 0.09947, up: [0.00000, 0.00000, 1.00000], axis: [0.12218, 0.99245, -0.01095])
+  emit Barnacle(pose: pose, a: [1.30880, 3.10678, 1.15226], b: [1.34566, 3.27670, 1.17141], ra: 0.15210, rb: 0.06388, up: [0.00000, 0.00000, 1.00000], axis: [0.21070, 0.97140, 0.10946])
+  emit Barnacle(pose: pose, a: [1.00470, 3.32622, 0.32083], b: [1.03691, 3.49076, 0.34811], ra: 0.14771, rb: 0.06204, up: [0.00000, 0.00000, 1.00000], axis: [0.18962, 0.96864, 0.16057])
+  emit Barnacle(pose: pose, a: [-0.55041, 3.56625, 0.23938], b: [-0.55101, 3.86531, 0.25592], ra: 0.26045, rb: 0.10939, up: [0.00000, 0.00000, 1.00000], axis: [-0.00201, 0.99847, 0.05522])
+  emit Barnacle(pose: pose, a: [-0.63884, 3.51583, 0.75770], b: [-0.62980, 3.73451, 0.79686], ra: 0.19335, rb: 0.08121, up: [0.00000, 0.00000, 1.00000], axis: [0.04067, 0.98353, 0.17610])
+  emit Barnacle(pose: pose, a: [-0.86648, 3.70959, -0.22946], b: [-0.86315, 3.90785, -0.16844], ra: 0.18040, rb: 0.07577, up: [0.00000, 0.00000, 1.00000], axis: [0.01607, 0.95563, 0.29412])
+  emit Barnacle(pose: pose, a: [-2.73105, 3.41038, -0.46840], b: [-2.83070, 3.68394, -0.46484], ra: 0.25318, rb: 0.10634, up: [0.00000, 0.00000, 1.00000], axis: [-0.34224, 0.93953, 0.01221])
+  emit Barnacle(pose: pose, a: [-3.04493, 3.35960, -0.83330], b: [-3.07526, 3.58308, -0.84504], ra: 0.19638, rb: 0.08248, up: [0.00000, 0.00000, 1.00000], axis: [-0.13431, 0.98958, -0.05196])
+  emit Barnacle(pose: pose, a: [-2.22314, 3.65950, -0.67822], b: [-2.26691, 3.85673, -0.68742], ra: 0.17586, rb: 0.07386, up: [0.00000, 0.00000, 1.00000], axis: [-0.21639, 0.97525, -0.04551])
+  emit Barnacle(pose: pose, a: [-4.83423, 1.80667, -1.40849], b: [-4.98228, 2.04521, -1.44337], ra: 0.24601, rb: 0.10332, up: [0.00000, 0.00000, 1.00000], axis: [-0.52330, 0.84318, -0.12331])
+  emit Barnacle(pose: pose, a: [-5.00960, 1.59162, -1.71809], b: [-5.12333, 1.77309, -1.68384], ra: 0.18859, rb: 0.07921, up: [0.00000, 0.00000, 1.00000], axis: [-0.52438, 0.83671, 0.15792])
+  emit Barnacle(pose: pose, a: [-4.67175, 2.14601, -1.53309], b: [-4.78885, 2.25989, -1.50065], ra: 0.14481, rb: 0.06082, up: [0.00000, 0.00000, 1.00000], axis: [-0.70319, 0.68380, 0.19479])
+  emit Barnacle(pose: pose, a: [-5.42698, 0.12665, -2.01883], b: [-5.60776, 0.26079, -2.05059], ra: 0.19769, rb: 0.08303, up: [0.00000, 0.00000, 1.00000], axis: [-0.79520, 0.59004, -0.13973])
+  emit Barnacle(pose: pose, a: [-5.46579, -0.16522, -2.37896], b: [-5.60607, -0.05857, -2.35548], ra: 0.15458, rb: 0.06492, up: [0.00000, 0.00000, 1.00000], axis: [-0.78910, 0.59989, 0.13210])
+  emit Barnacle(pose: pose, a: [-5.43502, 0.35496, -1.61614], b: [-5.56064, 0.41377, -1.59687], ra: 0.12177, rb: 0.05114, up: [0.00000, 0.00000, 1.00000], axis: [-0.89704, 0.41999, 0.13758])
+  emit Barnacle(pose: pose, a: [-5.29102, 0.85014, -1.77460], b: [-5.48405, 0.97855, -1.75939], ra: 0.20203, rb: 0.08485, up: [0.00000, 0.00000, 1.00000], axis: [-0.83079, 0.55272, 0.06546])
+  emit Barnacle(pose: pose, a: [-5.41868, 0.51700, -1.91839], b: [-5.53314, 0.59608, -1.93816], ra: 0.12219, rb: 0.05132, up: [0.00000, 0.00000, 1.00000], axis: [-0.81455, 0.56278, -0.14063])
+  emit Barnacle(pose: pose, a: [-5.24609, 1.06673, -1.40639], b: [-5.37136, 1.15247, -1.37837], ra: 0.13423, rb: 0.05638, up: [0.00000, 0.00000, 1.00000], axis: [-0.81149, 0.55545, 0.18152])
+  emit Barnacle(pose: pose, a: [0.07624, -0.19100, -3.94155], b: [0.20250, -0.09556, -3.93842], ra: 0.13766, rb: 0.05782, up: [0.00000, 0.00000, 1.00000], axis: [0.79758, 0.60289, 0.01978])
+  emit Barnacle(pose: pose, a: [0.08218, -0.25304, -3.72414], b: [0.16594, -0.19231, -3.72017], ra: 0.09004, rb: 0.03782, up: [0.00000, 0.00000, 1.00000], axis: [0.80902, 0.58653, 0.03834])
+  emit Barnacle(pose: pose, a: [0.02867, 0.02373, -4.10572], b: [0.09496, 0.07263, -4.08979], ra: 0.07296, rb: 0.03064, up: [0.00000, 0.00000, 1.00000], axis: [0.79013, 0.58280, 0.18984])
+  emit Trunk(pose: pose, a: [-3.60116, 2.81372, -2.37017], b: [-3.68636, 4.21372, -2.35555], ra: 0.13000, rb: 0.09000, up: [0.00000, 0.00000, 1.00000])
+  emit Crown(pose: pose, a: [-3.68636, 4.51372, -2.35555], b: [-3.68636, 4.52372, -2.35555], ra: 0.48300, rb: 0.48300, up: [0.00000, 0.00000, 1.00000], lines: 0.0)
+  emit Crown(pose: pose, a: [-3.38636, 4.26372, -2.13555], b: [-3.38636, 4.27372, -2.13555], ra: 0.34500, rb: 0.34500, up: [0.00000, 0.00000, 1.00000], lines: 1.0)
+  emit Crown(pose: pose, a: [-3.96636, 4.31372, -2.60555], b: [-3.96636, 4.32372, -2.60555], ra: 0.36800, rb: 0.36800, up: [0.00000, 0.00000, 1.00000], lines: 1.0)
+  emit Trunk(pose: pose, a: [-3.14408, 2.93772, -2.87452], b: [-3.13078, 4.23411, -2.91823], ra: 0.13000, rb: 0.09000, up: [0.00000, 0.00000, 1.00000])
+  emit Crown(pose: pose, a: [-3.13078, 4.53411, -2.91823], b: [-3.13078, 4.54411, -2.91823], ra: 0.43948, rb: 0.43948, up: [0.00000, 0.00000, 1.00000], lines: 0.0)
+  emit Crown(pose: pose, a: [-2.83078, 4.28411, -2.69823], b: [-2.83078, 4.29411, -2.69823], ra: 0.31392, rb: 0.31392, up: [0.00000, 0.00000, 1.00000], lines: 1.0)
+  emit Crown(pose: pose, a: [-3.41078, 4.33411, -3.16823], b: [-3.41078, 4.34411, -3.16823], ra: 0.33484, rb: 0.33484, up: [0.00000, 0.00000, 1.00000], lines: 1.0)
+  emit Trunk(pose: pose, a: [-3.79708, 2.75382, -1.08982], b: [-3.84026, 4.03739, -1.07843], ra: 0.13000, rb: 0.09000, up: [0.00000, 0.00000, 1.00000])
+  emit Crown(pose: pose, a: [-3.84026, 4.33739, -1.07843], b: [-3.84026, 4.34739, -1.07843], ra: 0.43410, rb: 0.43410, up: [0.00000, 0.00000, 1.00000], lines: 1.0)
+  emit Crown(pose: pose, a: [-3.54026, 4.08739, -0.85843], b: [-3.54026, 4.09739, -0.85843], ra: 0.31007, rb: 0.31007, up: [0.00000, 0.00000, 1.00000], lines: 0.0)
+  emit Crown(pose: pose, a: [-4.12026, 4.13739, -1.32843], b: [-4.12026, 4.14739, -1.32843], ra: 0.33074, rb: 0.33074, up: [0.00000, 0.00000, 1.00000], lines: 0.0)
+  emit Trunk(pose: pose, a: [-3.76421, 2.42047, -3.37272], b: [-3.75303, 3.68493, -3.37797], ra: 0.13000, rb: 0.09000, up: [0.00000, 0.00000, 1.00000])
+  emit Crown(pose: pose, a: [-3.75303, 3.98493, -3.37797], b: [-3.75303, 3.99493, -3.37797], ra: 0.42607, rb: 0.42607, up: [0.00000, 0.00000, 1.00000], lines: 0.0)
+  emit Crown(pose: pose, a: [-3.45303, 3.73493, -3.15797], b: [-3.45303, 3.74493, -3.15797], ra: 0.30434, rb: 0.30434, up: [0.00000, 0.00000, 1.00000], lines: 0.0)
+  emit Crown(pose: pose, a: [-4.03303, 3.78493, -3.62797], b: [-4.03303, 3.79493, -3.62797], ra: 0.32463, rb: 0.32463, up: [0.00000, 0.00000, 1.00000], lines: 0.0)
+  emit Trunk(pose: pose, a: [-4.76486, 1.03746, -3.89702], b: [-4.84618, 2.20746, -3.90354], ra: 0.13000, rb: 0.09000, up: [0.00000, 0.00000, 1.00000])
+  emit Crown(pose: pose, a: [-4.84618, 2.50746, -3.90354], b: [-4.84618, 2.51746, -3.90354], ra: 0.38640, rb: 0.38640, up: [0.00000, 0.00000, 1.00000], lines: 0.0)
+  emit Crown(pose: pose, a: [-4.54618, 2.25746, -3.68354], b: [-4.54618, 2.26746, -3.68354], ra: 0.27600, rb: 0.27600, up: [0.00000, 0.00000, 1.00000], lines: 1.0)
+  emit Crown(pose: pose, a: [-5.12618, 2.30746, -4.15354], b: [-5.12618, 2.31746, -4.15354], ra: 0.29440, rb: 0.29440, up: [0.00000, 0.00000, 1.00000], lines: 0.0)
+  emit Trunk(pose: pose, a: [-4.58851, 1.54695, -3.55657], b: [-4.59352, 2.50468, -3.62488], ra: 0.13000, rb: 0.09000, up: [0.00000, 0.00000, 1.00000])
+  emit Crown(pose: pose, a: [-4.59352, 2.80468, -3.62488], b: [-4.59352, 2.81468, -3.62488], ra: 0.29725, rb: 0.29725, up: [0.00000, 0.00000, 1.00000], lines: 0.0)
+  emit Crown(pose: pose, a: [-4.29352, 2.55468, -3.40488], b: [-4.29352, 2.56468, -3.40488], ra: 0.21232, rb: 0.21232, up: [0.00000, 0.00000, 1.00000], lines: 0.0)
+  emit Crown(pose: pose, a: [-4.87352, 2.60468, -3.87488], b: [-4.87352, 2.61468, -3.87488], ra: 0.22647, rb: 0.22647, up: [0.00000, 0.00000, 1.00000], lines: 1.0)
+  emit Trunk(pose: pose, a: [-5.01754, 0.69233, -3.69760], b: [-5.08421, 1.63310, -3.72251], ra: 0.13000, rb: 0.09000, up: [0.00000, 0.00000, 1.00000])
+  emit Crown(pose: pose, a: [-5.08421, 1.93310, -3.72251], b: [-5.08421, 1.94310, -3.72251], ra: 0.29012, rb: 0.29012, up: [0.00000, 0.00000, 1.00000], lines: 0.0)
+  emit Crown(pose: pose, a: [-4.78421, 1.68310, -3.50251], b: [-4.78421, 1.69310, -3.50251], ra: 0.20723, rb: 0.20723, up: [0.00000, 0.00000, 1.00000], lines: 0.0)
+  emit Crown(pose: pose, a: [-5.36421, 1.73310, -3.97251], b: [-5.36421, 1.74310, -3.97251], ra: 0.22105, rb: 0.22105, up: [0.00000, 0.00000, 1.00000], lines: 1.0)
+  emit Plinth(pose: pose, a: [-0.99813, 3.19740, -0.98546], b: [-0.92486, 3.99364, -0.98155], ra: 0.88000, rb: 0.63250, up: [0.00000, 0.00000, 1.00000])
+  emit Barnacle(pose: pose, a: [-1.02467, 3.51871, -2.02602], b: [-1.03907, 3.79379, -2.02678], ra: 0.23953, rb: 0.10060, up: [0.00000, 0.00000, 1.00000], axis: [-0.05228, 0.99863, -0.00277])
+  emit Barnacle(pose: pose, a: [-1.67297, 3.55790, -1.64538], b: [-1.65995, 3.81801, -1.60739], ra: 0.22886, rb: 0.09612, up: [0.00000, 0.00000, 1.00000], axis: [0.04947, 0.98829, 0.14436])
+  emit Barnacle(pose: pose, a: [-1.86321, 3.57787, -1.42695], b: [-1.85097, 3.80813, -1.43532], ra: 0.20064, rb: 0.08427, up: [0.00000, 0.00000, 1.00000], axis: [0.05305, 0.99793, -0.03627])
+  emit Barnacle(pose: pose, a: [-1.98612, 3.56894, -0.70835], b: [-1.96152, 3.84205, -0.67976], ra: 0.23974, rb: 0.10069, up: [0.00000, 0.00000, 1.00000], axis: [0.08923, 0.99060, 0.10368])
+  emit Barnacle(pose: pose, a: [-1.82628, 3.56705, -0.47742], b: [-1.79855, 3.81545, -0.48344], ra: 0.21741, rb: 0.09131, up: [0.00000, 0.00000, 1.00000], axis: [0.11092, 0.99354, -0.02407])
+  emit Barnacle(pose: pose, a: [-1.38931, 3.53074, -0.02862], b: [-1.39926, 3.81223, -0.06304], ra: 0.24675, rb: 0.10364, up: [0.00000, 0.00000, 1.00000], axis: [-0.03506, 0.99200, -0.12130])
+  emit Barnacle(pose: pose, a: [-0.97263, 3.51313, 0.08226], b: [-0.91713, 3.76812, 0.04748], ra: 0.22893, rb: 0.09615, up: [0.00000, 0.00000, 1.00000], axis: [0.21081, 0.96856, -0.13211])
+  emit Barnacle(pose: pose, a: [-0.43464, 3.49446, -0.10634], b: [-0.44642, 3.72030, -0.08986], ra: 0.19717, rb: 0.08281, up: [0.00000, 0.00000, 1.00000], axis: [-0.05197, 0.99600, 0.07269])
+  emit Barnacle(pose: pose, a: [-0.00055, 3.46719, -0.57299], b: [-0.01098, 3.70592, -0.54633], ra: 0.20908, rb: 0.08781, up: [0.00000, 0.00000, 1.00000], axis: [-0.04335, 0.99289, 0.11089])
+  emit Barnacle(pose: pose, a: [-0.01076, 3.45240, -1.09713], b: [0.04480, 3.74229, -1.07461], ra: 0.25741, rb: 0.10811, up: [0.00000, 0.00000, 1.00000], axis: [0.18768, 0.97928, 0.07607])
+  emit Barnacle(pose: pose, a: [-0.23557, 3.48945, -1.68995], b: [-0.26052, 3.70895, -1.66825], ra: 0.19302, rb: 0.08107, up: [0.00000, 0.00000, 1.00000], axis: [-0.11240, 0.98884, 0.09775])
+  emit Barnacle(pose: pose, a: [-0.52054, 3.50665, -1.88354], b: [-0.48179, 3.72206, -1.90823], ra: 0.19153, rb: 0.08044, up: [0.00000, 0.00000, 1.00000], axis: [0.17591, 0.97800, -0.11208])
+  emit Barnacle(pose: pose, a: [-1.62690, 3.72871, -1.16476], b: [-1.61339, 3.92023, -1.18442], ra: 0.16782, rb: 0.07049, up: [0.00000, 0.00000, 1.00000], axis: [0.07002, 0.99233, -0.10190])
+  emit Barnacle(pose: pose, a: [-0.33655, 3.57583, -1.77108], b: [-0.30585, 3.85482, -1.79544], ra: 0.24498, rb: 0.10289, up: [0.00000, 0.00000, 1.00000], axis: [0.10896, 0.99028, -0.08649])
+  emit Barnacle(pose: pose, a: [-1.20000, 3.50634, 0.68510], b: [-1.17513, 3.77704, 0.76602], ra: 0.24663, rb: 0.10358, up: [0.00000, 0.00000, 1.00000], axis: [0.08768, 0.95442, 0.28530])
+  emit Barnacle(pose: pose, a: [-1.40059, 3.62114, -2.17731], b: [-1.36996, 3.90886, -2.16658], ra: 0.25177, rb: 0.10574, up: [0.00000, 0.00000, 1.00000], axis: [0.10579, 0.99370, 0.03704])
+  emit Barnacle(pose: pose, a: [-0.07478, 3.59411, -0.46569], b: [-0.02112, 3.77172, -0.44603], ra: 0.16224, rb: 0.06814, up: [0.00000, 0.00000, 1.00000], axis: [0.28758, 0.95194, 0.10537])
+  emit Barnacle(pose: pose, a: [-1.82606, 3.63752, -0.35351], b: [-1.82141, 3.91329, -0.35625], ra: 0.23984, rb: 0.10073, up: [0.00000, 0.00000, 1.00000], axis: [0.01687, 0.99981, -0.00994])
+  emit Barnacle(pose: pose, a: [-0.76057, 3.64290, -1.98550], b: [-0.74481, 3.84223, -1.97267], ra: 0.17423, rb: 0.07318, up: [0.00000, 0.00000, 1.00000], axis: [0.07865, 0.99484, 0.06404])
+  emit Barnacle(pose: pose, a: [-0.72408, 3.60300, 0.17911], b: [-0.73275, 3.86815, 0.22429], ra: 0.23402, rb: 0.09829, up: [0.00000, 0.00000, 1.00000], axis: [-0.03221, 0.98528, 0.16790])
+  emit Barnacle(pose: pose, a: [-1.64502, 3.69617, -1.60925], b: [-1.65692, 3.93076, -1.62680], ra: 0.20483, rb: 0.08603, up: [0.00000, 0.00000, 1.00000], axis: [-0.05049, 0.99594, -0.07452])
+  emit Barnacle(pose: pose, a: [-0.31847, 3.61515, -1.26713], b: [-0.23456, 3.89575, -1.27784], ra: 0.25485, rb: 0.10704, up: [0.00000, 0.00000, 1.00000], axis: [0.28631, 0.95744, -0.03654])
+  emit Barnacle(pose: pose, a: [-1.32602, 3.64693, -0.04289], b: [-1.31290, 3.91227, 0.01960], ra: 0.23732, rb: 0.09967, up: [0.00000, 0.00000, 1.00000], axis: [0.04807, 0.97224, 0.22899])
+  emit Barnacle(pose: pose, a: [-1.19238, 3.54850, -2.57685], b: [-1.21689, 3.77299, -2.65215], ra: 0.20699, rb: 0.08694, up: [0.00000, 0.00000, 1.00000], axis: [-0.10298, 0.94305, -0.31631])
+  emit Barnacle(pose: pose, a: [-0.16510, 3.53063, 0.11837], b: [-0.14366, 3.79829, 0.08488], ra: 0.23530, rb: 0.09883, up: [0.00000, 0.00000, 1.00000], axis: [0.07926, 0.98914, -0.12375])
+  emit Barnacle(pose: pose, a: [-1.96448, 3.67769, -0.89505], b: [-1.97868, 3.88354, -0.86405], ra: 0.18144, rb: 0.07620, up: [0.00000, 0.00000, 1.00000], axis: [-0.06809, 0.98655, 0.14858])
+  emit Barnacle(pose: pose, a: [-0.56728, 3.62450, -1.77845], b: [-0.51567, 3.87649, -1.83495], ra: 0.22900, rb: 0.09618, up: [0.00000, 0.00000, 1.00000], axis: [0.19597, 0.95685, -0.21455])
+  emit Barnacle(pose: pose, a: [-0.98163, 3.54242, 0.67206], b: [-1.00141, 3.72221, 0.72540], ra: 0.16397, rb: 0.06887, up: [0.00000, 0.00000, 1.00000], axis: [-0.10490, 0.95341, 0.28284])
+}
+# ---- END GENERATED ----
+
+build {
+  let crab = place([0.0, RIDE, 0.0]@World, 0.0)
+  emit Carapace(pose: crab)
+  emit SpiralOutside(pose: crab)
+  emit SpiralLip(pose: crab)
+  emit SpiralThroat(pose: crab)
+  emit Gullet(pose: crab)
+  islander_rows(crab)
+  emit Sea()
+  emit Sun(dir: dir([0.15, 0.8, 0.6]@World), color: [1.0, 1.0, 1.0])
+}
+
+schedule Main {
+  use_camera(Main)
+  reefback_woodblock_passes(Islander, IslanderCasters)
+}
