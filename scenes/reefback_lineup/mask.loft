@@ -1,0 +1,1060 @@
+# Heikegani samurai mask crab: a 1-to-1 Loft port of the Reefback Titan's `mask` variant
+# (examples/bosses/reefback_titan.ts, variants.mask: carapace kabuto, face mask, legs armoured,
+# claws gauntlet, back keep). Units and axes are the Titan's (titan/numbers.ts): +x the bow, +y up
+# from the still water, +z the crab's right flank (the great claw's side); 1 unit = 1 Titan unit.
+#
+# Contract (specs/reefback_lineup_faithful_port.md §2). `p` is in the crab's ground frame (origin on
+# the still water under the body's middle). Channels:
+#   t            seconds (blink, the strain's tremble)
+#   pose_y       body rise over `ride` 1.35 (units)       lean_z     sideways sway of the body along +z (units)
+#   roll         radians about +x (the top leans to +z)    yaw        radians about +y (the bow turns to +z)
+#   claw_lift    0..1 great claw (crusher, +z) raised; also the taunt's mie (triumphant face, eyes crossed)
+#   claw_out     0..1 great claw carried out wide          small_lift 0..1 the cutter (-z) raised
+#   slam_phase   0..1 Claw Crush: 0..0.74 wind-up (claw climbs and coils back, furious glare, jaw drops),
+#                0.74..0.86 strike (the palm drives down ahead-right), 0.80..1 wince, sode fling, settle
+#   click_phase  0..1 the crusher's gape (0 shut, 1 the wind-up's wide gape)
+#
+# Soundness (derived L target 1): every distance is a stdlib primitive (sphere, capsule, ellipsoid,
+# round_cone, round_box) or a constant-coefficient plane, joined by min/max/smin/ssub with constant k.
+# Moving bones are aligned to +y by map stages so their stepped lames keep constant endpoints. fract,
+# atan2-of-p and asin never touch a distance; they live in mask_mat only.
+use stdlib::sdf::solid::{sphere, capsule, ellipsoid, round_box, round_cone, smin, smax, ssub}
+use stdlib::materials::bsdf::{ggx_bump, coat_bump, sheen, sss}
+use stdlib::materials::chitin::{granules}
+use stdlib::textures::chitin_warp::{carapace_dome_warp, claw_arc_warp}
+use stdlib::noise::value::{noise2}
+
+space Crab
+space CrabBody
+space MaskFace
+
+# ---- n.ink (titan/numbers.ts) ----
+const INK_BLACK = [0.075, 0.07, 0.09]
+const INK_CREAM = [0.93, 0.88, 0.75]
+const INK_BRICK = [0.66, 0.22, 0.13]
+const INK_BRICK_DARK = [0.42, 0.12, 0.09]
+const INK_MOSS = [0.47, 0.56, 0.24]
+const INK_MOSS_DEEP = [0.20, 0.32, 0.17]
+const INK_STONE = [0.70, 0.63, 0.50]
+const INK_BARK = [0.30, 0.20, 0.14]
+const INK_LACQUER = [0.14, 0.10, 0.12]
+# The one metal the Meta port adds (the brief's brass/gold ridges and shachihoko); the TS prints none.
+const BRASS = [0.86, 0.64, 0.30]
+
+# ---- shared numbers ----
+# ride (numbers.ts) and the mask's sphere (face/mask.ts: R, PROUD 0.75 in front of the kabuto's nose 4.3, TILT, CY).
+const RIDE = 1.35
+const MASK_R = 4.2
+const MASK_TILT = 0.4
+
+# ============================================================================================
+# Channels
+# ============================================================================================
+
+# Mood weights [triumphant, furious, wincing] (face/mask.ts `scoreOf`): the furious mie from the top of
+# Claw Crush's wind-up to the landing, the wince at the slam, and the taunt's mie (triumphant with the
+# eyes crossed) weighted by the dance's wave, which is claw_lift here.
+fn mk_mood(claw_lift: f, slam: f) -> rgb {
+  let s = clamp(slam, 0.0, 1.0)
+  let fur = smoothstep(0.12, 0.30, s) * (1.0 - smoothstep(0.80, 0.86, s))
+  let win = smoothstep(0.80, 0.86, s) * (1.0 - smoothstep(0.94, 1.0, s))
+  let tri = clamp(claw_lift, 0.0, 1.0) * (1.0 - fur) * (1.0 - win)
+  [tri, fur, win]
+}
+
+# One channel through CAST: the stern base, then each pose struck over it in the score's order.
+# A pose that leaves a channel alone passes the base value (the poses barely overlap in the dance).
+fn mk_pose(base: f, tri: f, fur: f, win: f, w: rgb) -> f = mix(mix(mix(base, tri, w.x), fur, w.y), win, w.z)
+
+# Claw Crush envelope from slam_phase: [wind-up, strike, after].
+fn mk_slam(slam: f) -> rgb {
+  let s = clamp(slam, 0.0, 1.0)
+  let up = smoothstep(0.0, 0.62, s) * (1.0 - smoothstep(0.74, 0.84, s))
+  let hit = smoothstep(0.74, 0.84, s) * (1.0 - smoothstep(0.90, 1.0, s))
+  let after = smoothstep(0.80, 0.88, s) * (1.0 - smoothstep(0.95, 1.0, s))
+  [up, hit, after]
+}
+
+# Body pitch (nose up): the wind-up coils back, the strike drives the nose down (rig.ts pitchOf: -0.12 a unit of lean).
+fn mk_pitch(slam: f) -> f {
+  let e = mk_slam(slam)
+  0.07 * e.x - 0.10 * e.y
+}
+
+fn mk_nz(v: rgb) -> rgb = v / max(length(v), 0.0001)
+
+# Body-local vector to the ground frame: the inverse of the body map rot_y(yaw) |> rot_x(roll) |> rot_z(pitch).
+# (Map stages rotate the point: rot_x(a) y' = y c + z s; rot_y(a) x' = x c + z s; rot_z(a) x' = x c + y s.)
+fn mk_to_ground(v: rgb, yaw: f, roll: f, pitch: f) -> rgb {
+  let cz = cos(pitch)
+  let sz = sin(pitch)
+  let a = [v.x * cz - v.y * sz, v.x * sz + v.y * cz, v.z]
+  let cx = cos(roll)
+  let sx = sin(roll)
+  let b = [a.x, a.y * cx - a.z * sx, a.y * sx + a.z * cx]
+  let cy = cos(yaw)
+  let sy = sin(yaw)
+  [b.x * cy - b.z * sy, b.y, b.x * sy + b.z * cy]
+}
+
+# Two-bone reach (the TS `chain`): the knee bends toward `pole`. The reach is clamped inside the span,
+# so both bones keep their lengths exactly (the lames ride bone maps of constant length).
+fn mk_reach(root: rgb, target: rgb, l1: f, l2: f) -> rgb {
+  let d = target - root
+  root + mk_nz(d) * clamp(length(d), 0.3 * (l1 + l2), 0.995 * (l1 + l2))
+}
+
+fn mk_knee(root: rgb, target: rgb, l1: f, l2: f, pole: rgb) -> rgb {
+  let d = target - root
+  let dist = clamp(length(d), 0.3 * (l1 + l2), 0.995 * (l1 + l2))
+  let dir = mk_nz(d)
+  let a = (l1 * l1 - l2 * l2 + dist * dist) / (2.0 * dist)
+  let h = sqrt(max(l1 * l1 - a * a, 0.0))
+  let side = mk_nz(pole - dir * dot(pole, dir))
+  root + dir * a + side * h
+}
+
+# A lamed bone from a to b (|b - a| = len, constant): aligned to +y by a map, five lames as round cones
+# narrow at the upper edge (0.9 r) and flared at the lower edge where the next lame overlaps it
+# (legs/armoured.ts: girth grows 26% down each lame; claws/gauntlet.ts armProfile 25%).
+fn mk_lamed[S](q: p3@S, a: rgb, b: rgb, len: f, r0: f, r1: f, flare: f) -> f {
+  let u = b - a
+  let o = [0.0, 0.0, 0.0]@S
+  map m = q |> move(o - [a.x, a.y, a.z]@S) |> rot_z(atan2(-u.x, u.y)) |> rot_x(atan2(u.z, length([u.x, u.y])))
+  var d = 1000.0
+  for k in 0..5 {
+    let y0 = len * f32(k) * 0.2
+    let y1 = len * f32(k + 1) * 0.2
+    let ra = mix(r0, r1, f32(k) * 0.2) * 0.9
+    let rb = mix(r0, r1, f32(k + 1) * 0.2) * (0.9 + flare)
+    d = min(d, round_cone(m.p, m.pt(0.0, y0 + 0.03, 0.0), m.pt(0.0, y1, 0.0), ra, rb))
+  }
+  d
+}
+
+# Distance to a bone's axis segment and the bone's parameter there: [d_axis, h in 0..1] (paint only).
+fn mk_seg(v: rgb, a: rgb, b: rgb) -> v2 {
+  let ba = b - a
+  let h = clamp(dot(v - a, ba) / max(dot(ba, ba), 0.000001), 0.0, 1.0)
+  [length(v - a - ba * h), h]
+}
+
+# ============================================================================================
+# Rig: the body's pose, legs and claws (shared by the distance and the paint)
+# ============================================================================================
+
+fn mk_body_origin(pose_y: f, lean_z: f) -> rgb = [0.0, RIDE + pose_y, lean_z]
+
+# Legs (legs/armoured.ts on numbers.ts): roots at legRoots x, 0.1 under the body, 0.85 of the kabuto's
+# half-width (3.9) out; feet on the sea floor (-1.7) at legFeet; bones legLengths 4.0, 3.8, dactyl 1.6 down.
+fn mk_leg_root_x(j: u) -> f = select(select(select(-0.4, 0.8, j == 2u), 2.0, j == 1u), 3.2, j == 0u)
+fn mk_leg_foot(j: u, s: f) -> rgb {
+  let fx = select(select(select(-2.6, 0.8, j == 2u), 4.0, j == 1u), 6.8, j == 0u)
+  let fz = select(select(select(9.0, 9.9, j == 2u), 9.6, j == 1u), 8.2, j == 0u)
+  [fx, -1.7, s * fz]
+}
+fn mk_leg_root(j: u, s: f, pose_y: f, lean_z: f, roll: f, yaw: f, slam: f) -> rgb {
+  mk_body_origin(pose_y, lean_z) + mk_to_ground([mk_leg_root_x(j), -0.1, s * 3.315], yaw, roll, mk_pitch(slam))
+}
+
+# Claws (claws/base.ts with claws/gauntlet.ts): shoulder (C.to - 1.1, -0.1, s 0.55 C.width); the crusher
+# 1.4 the cutter; arm lengths 2.5, 2.4 times (0.55 + 0.45 size); the gauntlet's rest wrist
+# (C.to + 0.9 size, -0.35, s (0.62 C.width + 0.9 size)), held low and wide.
+fn mk_shoulder(s: f) -> rgb = [3.2, -0.1, s * 2.145]
+fn mk_arm_len(size: f) -> v2 = [2.5 * (0.55 + 0.45 * size), 2.4 * (0.55 + 0.45 * size)]
+
+fn mk_wrist(s: f, claw_lift: f, claw_out: f, small_lift: f, slam: f) -> rgb {
+  let e = mk_slam(slam)
+  let lift = clamp(claw_lift, 0.0, 1.0)
+  let out = clamp(claw_out, 0.0, 1.0)
+  # The great claw: raised up and out by the dance (rig.dance.raised), wide by claw_out; Claw Crush climbs
+  # high and coils back (crushRise / crushCoil, scaled to the arm's reach), then drives down ahead-right.
+  let great = [5.56, -0.35, 3.678] + [0.6, 3.2, 1.0] * lift + [-0.6, 0.4, 2.0] * out + [-2.4, 5.0, 0.8] * e.x + [2.4, -1.3, 1.0] * e.y
+  let small = [5.2, -0.35, -3.318] + [0.4, 2.4, -0.8] * clamp(small_lift, 0.0, 1.0)
+  select(small, great, s > 0.0)
+}
+
+fn mk_size(s: f) -> f = select(1.0, 1.4, s > 0.0)
+
+# ============================================================================================
+# Kabuto carapace (carapace/kabuto.ts): from -2.6 to 4.3, half-width 3.9, half-height 2.5
+# ============================================================================================
+
+const HULL_C = [0.85, 0.12, 0.0]
+const HULL_R = [3.45, 2.5, 3.9]
+
+fn mk_hull_d(bv: rgb) -> f = ellipsoid(bv - HULL_C, HULL_R)
+
+# A sode on each flank: hung from its top edge (1.8 up, 3.1 out, x from 3.1 back to -2.2), 2.6 deep,
+# flared `angle` out from vertical; six rows of lamellar scales, each stepped 0.13 out at its lower edge.
+fn mk_sode_d[S](bq: p3@S, angle: f) -> f {
+  map s1 = bq |> rot_y(1.5707963) |> mirror_x
+  map s2 = s1.p |> move(s1.pt(0.0, 0.0, 0.0) - s1.pt(3.1, 1.8, 0.0)) |> rot_z(angle)
+  # In s2: x out of the panel, -y down it, -z the body's x. Each row tilts 0.3 out per unit down (0.13
+  # over a row of 0.433): rot_z(atan 0.3 = 0.29146) about the panel's mid-plane (0.065 out), as a stage.
+  # A row centred dc down sits at (-dc sin, -dc cos) = dc (-0.28735, -0.95783) in the tilted frame,
+  # and 0.45 back along the body (-z).
+  map s3 = s2.p |> move(s2.pt(0.0, 0.0, 0.0) - s2.pt(0.065, 0.0, 0.0)) |> rot_z(0.29145679)
+  var r = 1000.0
+  for k in 0..6 {
+    let dc = (f32(k) + 0.5) * 0.4333
+    r = min(r, round_box(s3.p - s3.pt(-0.28734789 * dc, -0.95782629 * dc, -0.45), [0.045, 0.25, 2.65], 0.03))
+  }
+  r
+}
+
+# The sode's paint coordinates: a along the body (0 at its front edge, x 3.1), b down the panel (0 at the top).
+fn mk_sode_ab[S](bq: p3@S, angle: f) -> v2 {
+  map s1 = bq |> rot_y(1.5707963) |> mirror_x
+  map s2 = s1.p |> move(s1.pt(0.0, 0.0, 0.0) - s1.pt(3.1, 1.8, 0.0)) |> rot_z(angle)
+  let l = s2.p - s2.pt(0.0, 0.0, 0.0)
+  [clamp((3.1 + l.z) / 5.3, 0.0, 1.0), clamp(-l.y / 2.6, 0.0, 1.0)]
+}
+
+fn mk_sode_angle(t: f, slam: f) -> f {
+  let e = mk_slam(slam)
+  # Flared 0.42 at rest; the walk's sway read late; flung out after the slam (swing 0.3).
+  0.42 + 0.04 * sin(t * 1.9635) + 0.30 * e.z
+}
+
+# Two agemaki tassels from the helmet's back: a red cord, a cream knot at 0.3, the tassel flaring from 0.6.
+fn mk_tassel_pt(m: f, t: f, slam: f) -> rgb {
+  let e = mk_slam(slam)
+  let sway = 0.35 * sin(t * 1.9635 - 0.9)
+  let fling = -0.9 * e.z
+  [-2.35, 1.35, 0.75] + [-0.55 * m + m * m * fling, -2.1 * m, 0.3 * m + m * m * sway]
+}
+
+fn mk_tassel_d[S](bm: p3@S, t: f, slam: f) -> f {
+  let a = mk_tassel_pt(0.0, t, slam)
+  let k = mk_tassel_pt(0.3, t, slam)
+  let c = mk_tassel_pt(0.6, t, slam)
+  let e = mk_tassel_pt(0.82, t, slam)
+  let cord = min(capsule(bm, [a.x, a.y, a.z]@S, [k.x, k.y, k.z]@S, 0.09), capsule(bm, [k.x, k.y, k.z]@S, [c.x, c.y, c.z]@S, 0.09))
+  let knot = sphere(bm - [k.x, k.y, k.z]@S, 0.24)
+  let tuft = ellipsoid(bm - [e.x, e.y, e.z]@S, [0.27, 0.46, 0.27])
+  min(min(cord, knot), tuft)
+}
+
+# ============================================================================================
+# The war mask (face/mask.ts)
+# ============================================================================================
+
+# A point `out` off the mask's sphere at (a across, b up), units along the face, in the face frame
+# (x the mask's normal N, y its up U, z the crab's right).
+fn mk_fpt(a: f, b: f, out: f) -> rgb {
+  let th = a / MASK_R
+  let ph = b / MASK_R
+  let r = MASK_R + out
+  [r * cos(ph) * cos(th), r * sin(ph), r * cos(ph) * sin(th)]
+}
+
+# A face-frame vector in the sphere's tangent frame at (a, b): [along the normal, up, across].
+fn mk_tan(d: rgb, a: f, b: f) -> rgb {
+  let th = a / MASK_R
+  let ph = b / MASK_R
+  let x1 = d.x * cos(th) + d.z * sin(th)
+  let z1 = -d.x * sin(th) + d.z * cos(th)
+  [x1 * cos(ph) + d.y * sin(ph), -x1 * sin(ph) + d.y * cos(ph), z1]
+}
+
+# An ellipsoid with its centre at c and its axes the sphere's tangent frame at (a, b). The tangent frame
+# is mk_tan as map stages (rot_y(a/R) then rot_z(b/R)): written out, the derive cannot see that the
+# rotation is one and charged it |c| + |s| per stage (L 2.39); as stages it is an isometry (L 1).
+fn mk_fell_at(v: rgb, c: rgb, a: f, b: f, r: rgb) -> f {
+  map m = mk_mf(v) |> move(mk_mf([0.0, 0.0, 0.0]) - mk_mf(c)) |> rot_y(a / MASK_R) |> rot_z(b / MASK_R)
+  ellipsoid(m.p - m.pt(0.0, 0.0, 0.0), r)
+}
+# The same seated on the sphere at (a, b, out).
+fn mk_fell(v: rgb, a: f, b: f, out: f, r: rgb) -> f = mk_fell_at(v, mk_fpt(a, b, out), a, b, r)
+
+fn mk_mf(v: rgb) -> p3@MaskFace = [v.x, v.y, v.z]@MaskFace
+fn mk_cb(v: rgb) -> p3@CrabBody = [v.x, v.y, v.z]@CrabBody
+
+# The mask's outline (the square-to-disc patch: ACROSS 0.8 and UP 0.42 above the middle, CHIN 0.65 and
+# DOWN 0.55 below), as two elliptic cylinders along the normal joined at the middle line.
+fn mk_window(v: rgb, shrink: f) -> f {
+  let up = max(ellipsoid(v, [60.0, 1.76 - shrink, 3.05 - shrink]), -v.y)
+  let lo = max(ellipsoid(v, [60.0, 2.25 - shrink, 2.85 - shrink]), v.y)
+  smin(up, lo, 0.5)
+}
+
+# The mouth's line at s (-1 the left corner, 1 the right): MOUTH b -1.0, the corners down by grim s^2
+# (face/mask.ts mouthAt), and the lips' parting there (bare 0.25, tapered 1 - s^4).
+fn mk_mouth_line(s: f, grim: f) -> f = -1.0 - grim * s * s
+fn mk_mouth_open(s: f, bare: f) -> f = bare * 0.25 * max(1.0 - s * s * s * s, 0.0)
+# The muzzle's height over the sphere at (a, b): the muzzle bump's ellipsoid (0.28 proud, 2.8 by 1.1).
+fn mk_muzzle_h(a: f, b: f) -> f = 0.28 * sqrt(max(1.0 - (a / 2.8) * (a / 2.8) - ((b + 1.0) / 1.1) * ((b + 1.0) / 1.1), 0.0))
+
+# Face channels [brow, vee, cock, jaw] and [bare, grim, nod, cross] from the cast (face/mask.ts CAST).
+fn mk_face_a(w: rgb) -> v4 {
+  [mk_pose(0.0, 0.45, -0.05, -0.1, w), mk_pose(0.0, 0.15, 0.9, 0.25, w), mk_pose(0.0, 0.2, 0.0, -1.3, w), mk_pose(0.0, 0.0, 1.0, 0.1, w)]
+}
+fn mk_face_b(w: rgb) -> v4 {
+  [mk_pose(0.35, 0.0, 1.0, 0.9, w), mk_pose(0.5, 0.9, 0.7, 0.3, w), mk_pose(0.0, 0.16, -0.07, 0.07, w), mk_pose(0.0, 1.0, 1.0, 0.0, w)]
+}
+
+# A brow plate (BROW): inner (0.22, 0.5), middle (1.25, 1.0), outer (2.4, 0.86) standing 0.3 off the
+# sphere; the V tips the inner end down 0.42 and the outer up 0.35 a unit of vee; girth 0.42 to 0.3,
+# section 0.75 deep along the normal, the outer end pointed over its last 0.28.
+fn mk_brow_d(v: rgb, s: f, brow: f, vee: f, cock: f) -> f {
+  let lift = brow + cock * select(-0.14, 0.34, s > 0.0)
+  let pi = mk_fpt(s * (0.22 - 0.1 * vee), 0.5 + lift - 0.42 * vee, 0.3)
+  let pm = mk_fpt(s * 1.25, 1.0 + lift + 0.05 * vee, 0.3)
+  let po = mk_fpt(s * 2.4, 0.86 + lift + 0.35 * vee, 0.3)
+  let pq = mix(pm, po, 0.45)
+  let bar = min(min(capsule(mk_mf(v), mk_mf(pi), mk_mf(pm), 0.40), capsule(mk_mf(v), mk_mf(pm), mk_mf(pq), 0.33)), capsule(mk_mf(v), mk_mf(pq), mk_mf(po), 0.15))
+  smax(bar, abs(sphere(v, MASK_R + 0.3)) - 0.26, 0.05)
+}
+
+# The whole mask in the face frame: v (vm mirrored across the middle).
+fn mk_face_d(v: rgb, fa: v4, fb: v4) -> f {
+  let vm = [v.x, v.y, abs(v.z)]
+  let drop = clamp(fa.w, 0.0, 1.2) * 0.62
+  let grim = fb.y
+  let bare = fb.x
+  # The sphere patch, cut 1.2 in front of its centre (inside the kabuto); its rim stands 0.16 proud.
+  let back = 1.2 - v.x
+  let face = max(max(sphere(v, MASK_R), mk_window(v, 0.0)), back)
+  let rim = max(max(max(sphere(v, MASK_R + 0.16), mk_window(v, 0.0)), -mk_window(v, 0.32)), back)
+  # The lacquer brim over the brow: a band along the top edge standing 0.42 proud.
+  let brim = max(max(max(sphere(v, MASK_R + 0.42), mk_window(v, -0.22)), -mk_window(v, 0.2)), max(0.55 - v.y, back))
+  # The relief: nose (0.36 proud) and its wings, cheekbones, muzzle (face/mask.ts relief).
+  let nose = mk_fell(v, 0.0, -0.42, 0.0, [0.40, 0.66, 0.52])
+  let wings = mk_fell(vm, 0.4, -0.66, 0.0, [0.28, 0.32, 0.38])
+  let cheek = mk_fell(vm, 2.25, -0.75, 0.0, [0.34, 0.85, 1.0])
+  let muzzle = mk_fell(v, 0.0, -1.0, 0.0, [0.28, 1.1, 2.8])
+  let bumps = max(min(min(nose, wings), min(cheek, muzzle)), mk_window(v, 0.05))
+  var d = smin(smin(face, bumps, 0.22), rim, 0.05)
+  # Eye sockets 0.3 deep under the eyes.
+  d = ssub(d, mk_fell(vm, 1.1, 0.15, 0.32, [0.62, 1.2, 1.25]), 0.12)
+  # The gape: the mouth's line opens by the lips' parting and the jaw's drop (GAP 0.1).
+  let l0 = mk_mouth_line(0.0, grim)
+  let l6 = mk_mouth_line(0.63, grim)
+  let g0 = mk_fell_at(v, mk_fpt(0.0, l0 - 0.5 * drop, mk_muzzle_h(0.0, l0) + 0.02), 0.0, -1.0, [0.42, max(0.1 + mk_mouth_open(0.0, bare) + 0.5 * drop, 0.1), 1.25])
+  let g1 = mk_fell_at(vm, mk_fpt(1.2, l6 - 0.45 * drop, mk_muzzle_h(1.2, l6) + 0.02), 1.2, -1.35, [0.36, max(0.08 + mk_mouth_open(0.63, bare) + 0.42 * drop, 0.08), 0.72])
+  # The max(.., floor) are identities (bare, drop >= 0) that let the derive prove the radii stay off zero.
+  d = ssub(d, min(g0, g1), 0.06)
+  # The lips: thick ridges above and below the line, the lower one riding the jaw.
+  let s1 = 0.5
+  let ln0 = mk_mouth_line(0.0, grim)
+  let ln1 = mk_mouth_line(s1, grim)
+  let ln2 = mk_mouth_line(1.0, grim)
+  let op0 = mk_mouth_open(0.0, bare)
+  let op1 = mk_mouth_open(s1, bare)
+  let h0 = mk_muzzle_h(0.0, ln0) + 0.03
+  let h1 = mk_muzzle_h(0.95, ln1) + 0.03
+  let h2 = mk_muzzle_h(1.9, ln2) + 0.03
+  let u0 = mk_fpt(0.0, ln0 + op0 + 0.12, h0)
+  let u1 = mk_fpt(0.95, ln1 + op1 + 0.12, h1)
+  let u2 = mk_fpt(1.9, ln2 + 0.08, h2)
+  let w0 = mk_fpt(0.0, ln0 - op0 - 0.12, h0) - [0.0, drop, 0.0]
+  let w1 = mk_fpt(0.95, ln1 - op1 - 0.12, h1) - [0.0, drop, 0.0]
+  let w2 = mk_fpt(1.9, ln2 - 0.08, h2) - [0.0, drop * 0.55, 0.0]
+  let lips = min(min(capsule(mk_mf(vm), mk_mf(u0), mk_mf(u1), 0.15), capsule(mk_mf(vm), mk_mf(u1), mk_mf(u2), 0.10)), min(capsule(mk_mf(vm), mk_mf(w0), mk_mf(w1), 0.16), capsule(mk_mf(vm), mk_mf(w1), mk_mf(w2), 0.10)))
+  d = smin(d, lips, 0.08)
+  # The eyes: flattened balls (radius 0.8, half-depth 0.24) seated 0.02 into the sphere at (1.1, 0.15).
+  d = min(d, mk_fell(vm, 1.1, 0.15, -0.02, [0.24, 0.8, 0.8]))
+  # The brow plates, standing proud (not mirrored: `cock` lifts one and drops the other).
+  d = min(d, min(mk_brow_d(v, 1.0, fa.x, fa.y, fa.z), mk_brow_d(v, -1.0, fa.x, fa.y, fa.z)))
+  d = min(d, brim)
+  min(d, mk_teeth_d(vm, fa, fb))
+}
+
+# Cream teeth in two rows on the mouth's line (the lower row rides the jaw), upper fangs at |s| = 0.6,
+# and the two lower-jaw tusks at the corners (face/mask.ts tusk: foot 1.42 out, 0.3 under the line,
+# tip 1.6 out, 0.52 over it, 0.62 proud; girth 0.2 to 0.12, the last half pointed).
+fn mk_teeth_d(vm: rgb, fa: v4, fb: v4) -> f {
+  let drop = clamp(fa.w, 0.0, 1.2) * 0.62
+  let grim = fb.y
+  let ln0 = mk_mouth_line(0.0, grim)
+  let ln6 = mk_mouth_line(0.6, grim)
+  let ln7 = mk_mouth_line(0.76, grim)
+  let hm = mk_muzzle_h(0.0, ln0)
+  let h6 = mk_muzzle_h(1.14, ln6)
+  let upper = min(mk_fell_at(vm, mk_fpt(0.0, ln0 + 0.03, hm - 0.12), 0.0, -1.0, [0.26, 0.14, 0.95]), mk_fell_at(vm, mk_fpt(1.15, ln6 + 0.03, h6 - 0.12), 1.15, -1.35, [0.24, 0.13, 0.6]))
+  let lower = min(mk_fell_at(vm, mk_fpt(0.0, ln0 - 0.03 - drop, hm - 0.12), 0.0, -1.0, [0.26, 0.14, 0.95]), mk_fell_at(vm, mk_fpt(1.15, ln6 - 0.03 - drop, h6 - 0.12), 1.15, -1.35, [0.24, 0.13, 0.6]))
+  let f0 = mk_fpt(1.14, ln6 + 0.06, h6 - 0.02)
+  let f1 = mk_fpt(1.14, ln6 - 0.30, h6 + 0.04)
+  let f2 = mk_fpt(1.14, ln6 - 0.44, h6 + 0.05)
+  let fang = min(capsule(mk_mf(vm), mk_mf(f0), mk_mf(f1), 0.075), capsule(mk_mf(vm), mk_mf(f1), mk_mf(f2), 0.04))
+  let k0 = mk_fpt(1.42, ln7 - 0.3, 0.3) - [0.0, drop, 0.0]
+  let k3 = mk_fpt(1.6, ln7 + 0.52, 0.62) - [0.0, drop, 0.0]
+  let k1 = mix(k0, k3, 0.5)
+  let k2 = mix(k0, k3, 0.8)
+  let tusk = min(min(capsule(mk_mf(vm), mk_mf(k0), mk_mf(k1), 0.19), capsule(mk_mf(vm), mk_mf(k1), mk_mf(k2), 0.13)), capsule(mk_mf(vm), mk_mf(k2), mk_mf(k3), 0.06))
+  min(min(upper, lower), min(fang, tusk))
+}
+
+# ============================================================================================
+# The keep and two pines (back/keep.ts): K 1.0 at (-0.7, 0) on the crown, mound top 3.0
+# ============================================================================================
+
+# A square frustum around (cx, cz) from y0 to y1, half-width w0 at y0 narrowing k per unit up.
+# Each battered side is the plane (|x - cx| - w0 + k (y - y0)) / sqrt(1 + k^2), built as a mirror and
+# rot_z(atan k) map stages: written out, the derive charges a tilted plane (1 + k) / sqrt(1 + k^2)
+# (L 1.41 at the roofs' k near 1); as stages it is an isometry (L 1). The z sides turn to x by rot_y(pi/2).
+fn mk_frustum(v: rgb, cx: f, cz: f, y0: f, y1: f, w0: f, k: f) -> f {
+  let tilt = atan2(k, 1.0)
+  let q = mk_cb(v)
+  let o = mk_cb([0.0, 0.0, 0.0])
+  map mx = q |> move(o - mk_cb([cx, y0, cz])) |> mirror_x
+  map sx = mx.p |> move(mx.pt(0.0, 0.0, 0.0) - mx.pt(w0, 0.0, 0.0)) |> rot_z(tilt)
+  map mz = q |> move(o - mk_cb([cx, y0, cz])) |> rot_y(1.5707963) |> mirror_x
+  map sz = mz.p |> move(mz.pt(0.0, 0.0, 0.0) - mz.pt(w0, 0.0, 0.0)) |> rot_z(tilt)
+  let px = (sx.p - sx.pt(0.0, 0.0, 0.0)).x
+  let pz = (sz.p - sz.pt(0.0, 0.0, 0.0)).x
+  max(max(px, pz), max(v.y - y1, y0 - v.y))
+}
+
+# A roof (keep.ts sweep): girth from the eave's overhang concave to its top, g(m) = top + (1 - m)^p (eave - top),
+# as three frusta breaking at m = 0.18 and 0.5 (the flat upturned eave, the steep crown).
+fn mk_roof(v: rgb, y0: f, y1: f, eave: f, top: f, pw: f) -> f {
+  let h = y1 - y0
+  let g1 = top + pow(0.82, pw) * (eave - top)
+  let g2 = top + pow(0.5, pw) * (eave - top)
+  let a = mk_frustum(v, -0.7, 0.0, y0, y0 + 0.18 * h, eave, (eave - g1) / (0.18 * h))
+  let b = mk_frustum(v, -0.7, 0.0, y0 + 0.18 * h, y0 + 0.5 * h, g1, (g1 - g2) / (0.32 * h))
+  let c = mk_frustum(v, -0.7, 0.0, y0 + 0.5 * h, y1, g2, (g2 - top) / (0.5 * h))
+  min(min(a, b), c)
+}
+
+fn mk_mound_d(bv: rgb) -> f = ellipsoid(bv - [-0.85, 2.475, 0.0], [1.95, 0.6, 2.2])
+
+# The battered stone base: from y 2.5 (sunk in the mound) to 3.6, half-width 1.45 at the mound's top
+# flaring concave to 1.1 at its top (girth 1.1 + 0.35 (1 - m)^2, as two frusta).
+fn mk_keep_stone_d(bv: rgb) -> f {
+  min(mk_frustum(bv, -0.7, 0.0, 2.5, 2.9, 1.45, 0.0), min(mk_frustum(bv, -0.7, 0.0, 2.9, 3.18, 1.45, 0.8), mk_frustum(bv, -0.7, 0.0, 3.18, 3.6, 1.226, 0.3)))
+}
+
+# Three tiers of white walls (girth 0.95, 0.72, 0.52).
+fn mk_keep_wall_d(bv: rgb) -> f {
+  let w1 = round_box(bv - [-0.7, 4.05, 0.0], [0.95, 0.5, 0.95], 0.04)
+  let w2 = round_box(bv - [-0.7, 5.125, 0.0], [0.72, 0.375, 0.72], 0.04)
+  let w3 = round_box(bv - [-0.7, 5.95, 0.0], [0.52, 0.30, 0.52], 0.04)
+  min(min(w1, w2), w3)
+}
+
+# Three concave red roofs (keep.ts keepRoof1..3).
+fn mk_keep_roof_d(bv: rgb) -> f {
+  min(min(mk_roof(bv, 4.45, 4.85, 1.25, 0.66, 2.4), mk_roof(bv, 5.4, 5.75, 0.98, 0.48, 2.4)), mk_roof(bv, 6.15, 6.9, 0.8, 0.03, 1.8))
+}
+
+# Gold the Meta port adds: upturned eave tips at the four corners of every roof, a finial and a pair of
+# shachihoko on the top roof.
+fn mk_keep_gold_d(bv: rgb) -> f {
+  let c = mk_cb([abs(bv.x + 0.7), bv.y, abs(bv.z)])
+  let t1 = capsule(c, mk_cb([1.13, 4.48, 1.13]), mk_cb([1.30, 4.66, 1.30]), 0.06)
+  let t2 = capsule(c, mk_cb([0.87, 5.43, 0.87]), mk_cb([1.02, 5.58, 1.02]), 0.05)
+  let t3 = capsule(c, mk_cb([0.70, 6.18, 0.70]), mk_cb([0.84, 6.32, 0.84]), 0.045)
+  let finial = min(sphere(bv - [-0.7, 6.95, 0.0], 0.085), capsule(mk_cb(bv), mk_cb([-0.7, 6.85, 0.0]), mk_cb([-0.7, 7.3, 0.0]), 0.03))
+  let fish = min(capsule(c, mk_cb([0.10, 6.80, 0.0]), mk_cb([0.24, 6.98, 0.0]), 0.05), sphere([abs(bv.x + 0.7), bv.y, abs(bv.z)] - [0.26, 7.03, 0.0], 0.06))
+  min(min(min(t1, t2), t3), min(finial, fish))
+}
+
+fn mk_pad(bv: rgb, at: rgb, r: f) -> f {
+  # A flattened needle pad laid along (0.25, 0, 0.55 sign z) (keep.ts padsOf), with a smaller pad on top (layered clouds).
+  # Yawed by atan2(0.9104, 0.4138) = 1.14419 (cos 0.4138, sin 0.9104) as a map stage, not written out.
+  let sg = select(-1.0, 1.0, at.z > 0.0)
+  map m = mk_cb(bv) |> move(mk_cb([0.0, 0.0, 0.0]) - mk_cb(at)) |> rot_y(1.1441854 * sg)
+  let l = m.p - m.pt(0.0, 0.0, 0.0)
+  let top = m.p - m.pt(0.0, 0.17 * r, 0.0)
+  smin(ellipsoid(l, [0.85 * r, 0.27 * r, 1.0 * r]), ellipsoid(top, [0.6 * r, 0.2 * r, 0.7 * r]), 0.1 * r)
+}
+
+# Two crooked pines leaning out over the flanks (the right one taller): trunks 0.22 tapering 20% a cone,
+# a short limb (0.11 to 0.07) from the nearest trunk point to each pad.
+fn mk_pine_trunk_d(bv: rgb) -> f {
+  var d = round_cone(mk_cb(bv), mk_cb([-1.3, 2.8, 1.6]), mk_cb([-0.8, 4.0, 2.2]), 0.22, 0.176)
+  d = min(d, round_cone(mk_cb(bv), mk_cb([-0.8, 4.0, 2.2]), mk_cb([-1.5, 5.0, 3.0]), 0.176, 0.132))
+  d = min(d, round_cone(mk_cb(bv), mk_cb([-1.5, 5.0, 3.0]), mk_cb([-1.0, 5.9, 3.7]), 0.132, 0.088))
+  d = min(d, round_cone(mk_cb(bv), mk_cb([-1.0, 5.9, 3.7]), mk_cb([-1.3, 6.4, 4.4]), 0.088, 0.044))
+  d = min(d, round_cone(mk_cb(bv), mk_cb([-1.3, 6.4, 4.4]), mk_cb([-1.1, 6.45, 4.5]), 0.11, 0.07))
+  d = min(d, round_cone(mk_cb(bv), mk_cb([-1.5, 5.0, 3.0]), mk_cb([-2.2, 5.35, 3.7]), 0.11, 0.07))
+  d = min(d, round_cone(mk_cb(bv), mk_cb([-0.8, 4.0, 2.2]), mk_cb([-0.2, 5.05, 2.6]), 0.11, 0.07))
+  d = min(d, round_cone(mk_cb(bv), mk_cb([-1.5, 5.0, 3.0]), mk_cb([-1.6, 5.9, 2.9]), 0.11, 0.07))
+  d = min(d, round_cone(mk_cb(bv), mk_cb([-0.9, 2.8, -1.7]), mk_cb([-0.4, 3.8, -2.3]), 0.22, 0.176))
+  d = min(d, round_cone(mk_cb(bv), mk_cb([-0.4, 3.8, -2.3]), mk_cb([-1.0, 4.7, -3.0]), 0.176, 0.132))
+  d = min(d, round_cone(mk_cb(bv), mk_cb([-1.0, 4.7, -3.0]), mk_cb([-0.6, 5.4, -3.7]), 0.132, 0.088))
+  d = min(d, round_cone(mk_cb(bv), mk_cb([-0.6, 5.4, -3.7]), mk_cb([-0.5, 5.45, -3.85]), 0.11, 0.07))
+  d = min(d, round_cone(mk_cb(bv), mk_cb([-1.0, 4.7, -3.0]), mk_cb([-1.6, 4.85, -3.4]), 0.11, 0.07))
+  min(d, round_cone(mk_cb(bv), mk_cb([-0.4, 3.8, -2.3]), mk_cb([0.1, 4.45, -2.3]), 0.11, 0.07))
+}
+
+fn mk_pine_pad_d(bv: rgb) -> f {
+  var d = mk_pad(bv, [-1.1, 6.5, 4.5], 1.15)
+  d = min(d, mk_pad(bv, [-2.2, 5.4, 3.7], 0.85))
+  d = min(d, mk_pad(bv, [-0.2, 5.1, 2.6], 0.8))
+  d = min(d, mk_pad(bv, [-1.6, 5.95, 2.9], 0.7))
+  d = min(d, mk_pad(bv, [-0.5, 5.5, -3.85], 1.05))
+  d = min(d, mk_pad(bv, [-1.6, 4.9, -3.4], 0.8))
+  min(d, mk_pad(bv, [0.1, 4.5, -2.3], 0.7))
+}
+
+# ============================================================================================
+# Legs and claws
+# ============================================================================================
+
+# One armoured leg (k 0..7, the first four on the left): two lamed bones and a red dactyl down to the
+# foot, cord bindings at the root and knee.
+fn mk_leg_d[S](q: p3@S, k: u, pose_y: f, lean_z: f, roll: f, yaw: f, slam: f) -> f {
+  let s = select(-1.0, 1.0, k >= 4u)
+  let j = k % 4u
+  let root = mk_leg_root(j, s, pose_y, lean_z, roll, yaw, slam)
+  let foot = mk_leg_foot(j, s)
+  let ankle = foot + [0.0, 1.6, 0.0]
+  let pole = [0.0, 1.0, 0.4 * s]
+  let knee = mk_knee(root, ankle, 4.0, 3.8, pole)
+  let end = mk_reach(root, ankle, 4.0, 3.8)
+  # Girth 0.4 x segs (keys 1, 0.85 at m 0.4, 0.55 at 0.8, 0.2 at 1), m along the leg's 9.4.
+  let femur = mk_lamed(q, root, knee, 4.0, 0.4, 0.336, 0.26)
+  let tibia = mk_lamed(q, knee, end, 3.8, 0.336, 0.212, 0.26)
+  let tip = foot + [0.0, 0.06, 0.0]
+  let dmid = mix(end, tip, 0.55)
+  let dactyl = min(capsule(q, [end.x, end.y, end.z]@S, [dmid.x, dmid.y, dmid.z]@S, 0.17), capsule(q, [dmid.x, dmid.y, dmid.z]@S, [tip.x, tip.y, tip.z]@S, 0.08))
+  let cords = min(sphere(q - [knee.x, knee.y, knee.z]@S, 0.31), sphere(q - [end.x, end.y, end.z]@S, 0.2))
+  min(min(femur, tibia), min(dactyl, cords))
+}
+
+# One gauntlet claw (s +1 the crusher, -1 the cutter): a lamed arm reaching the wrist, a black lacquer
+# palm continuing the forearm (folded in 0.15), two curled horn fingers opening in the palm's plane.
+fn mk_claw_d[S](q: p3@S, s: f, t: f, claw_lift: f, claw_out: f, small_lift: f, slam: f, click: f) -> f {
+  let size = mk_size(s)
+  let al = mk_arm_len(size)
+  let fat = 1.1 * size
+  let len = 2.9 * size
+  let sh = mk_shoulder(s)
+  let wt = mk_wrist(s, claw_lift, claw_out, small_lift, slam)
+  let pole = [0.0, 0.5, s]
+  let elbow = mk_knee(sh, wt, al.x, al.y, pole)
+  let wrist = mk_reach(sh, wt, al.x, al.y)
+  # Arm girth fat (0.42 - 0.1 m), lames flaring 25%.
+  let arm = min(mk_lamed(q, sh, elbow, al.x, 0.42 * fat, 0.37 * fat, 0.25), mk_lamed(q, elbow, wrist, al.y, 0.37 * fat, 0.32 * fat, 0.25))
+  let e = mk_slam(slam)
+  let fold = 1.0 - e.x
+  let along = mk_nz(mk_nz(wrist - elbow) + [0.0, 0.0, -s * 0.15 * fold])
+  let az = atan2(-along.x, along.y)
+  let ax = atan2(along.z, length([along.x, along.y]))
+  let ay = atan2(-sin(az), -cos(az) * sin(ax))
+  let o = [0.0, 0.0, 0.0]@S
+  # The palm's frame: y along it, z its flat side's up (the body's up), x across.
+  map pm = q |> move(o - [wrist.x, wrist.y, wrist.z]@S) |> rot_z(az) |> rot_x(ax) |> rot_y(ay)
+  let palm = smin(smin(ellipsoid(pm.p - pm.pt(0.0, 0.2 * len, 0.0), [0.66 * fat, 0.26 * len, 0.41 * fat]), ellipsoid(pm.p - pm.pt(0.0, 0.5 * len, 0.0), [0.86 * fat, 0.34 * len, 0.53 * fat]), 0.3 * fat), ellipsoid(pm.p - pm.pt(0.0, 0.8 * len, 0.0), [0.62 * fat, 0.24 * len, 0.38 * fat]), 0.3 * fat)
+  # Gape: the crusher clicks between its shut 0.28 and the wind-up's wide 1.13 (claws/base.ts); the cutter works slowly.
+  let gape = select(0.3 + 0.1 * sin(t * 1.3), 0.28 + 0.85 * clamp(max(click, e.x), 0.0, 1.0), s > 0.0)
+  var d = min(arm, palm)
+  for fi in 0..2 {
+    let sg = select(-1.0, 1.0, fi == 1u)
+    # The dactyl (outer, +x) opens by the whole gape, the fixed finger by 0.35 of it.
+    let opens = select(0.35, 1.0, fi == 1u)
+    let seg = 0.95 * len * 0.25
+    var pk = [sg * 0.28 * fat, 0.88 * len, 0.0]
+    for k in 0..4 {
+      let ak = sg * (gape * opens + 0.12 - 0.2 * (f32(k) + 0.5))
+      let pn = pk + [sin(ak), cos(ak), -0.12] * seg
+      let rk = 0.44 * fat * (1.0 - 0.22 * f32(k))
+      d = min(d, capsule(pm.p, pm.pt(pk.x, pk.y, pk.z), pm.pt(pn.x, pn.y, pn.z), rk))
+      pk = pn
+    }
+  }
+  min(d, sphere(q - [elbow.x, elbow.y, elbow.z]@S, 0.37 * fat))
+}
+
+# ============================================================================================
+# The distance
+# ============================================================================================
+
+pub fn mask_sdf(p: v3, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f, claw_out: f, small_lift: f, slam_phase: f, click_phase: f) -> f {
+  let q = [p.x, p.y, p.z]@Crab
+  let o = [0.0, 0.0, 0.0]@Crab
+  let bo = mk_body_origin(pose_y, lean_z)
+  map b = q |> move(o - [bo.x, bo.y, bo.z]@Crab) |> rot_y(yaw) |> rot_x(roll) |> rot_z(mk_pitch(slam_phase))
+  let bv0 = b.p - b.pt(0.0, 0.0, 0.0)
+  let bv = [bv0.x, bv0.y, bv0.z]
+  let bq = mk_cb(bv)
+  let w = mk_mood(claw_lift, slam_phase)
+  let fa = mk_face_a(w)
+  let fb = mk_face_b(w)
+  map fm = bq |> move([0.0, 0.0, 0.0]@CrabBody - [0.85, 0.1, 0.0]@CrabBody) |> rot_z(MASK_TILT + fb.z)
+  let fv0 = fm.p - fm.pt(0.0, 0.0, 0.0)
+  let fv = [fv0.x, fv0.y, fv0.z]
+  # Kabuto, mound (smoothly earthed onto the bowl), sode, tassels.
+  var d = smin(mk_hull_d(bv), mk_mound_d(bv), 0.35)
+  d = min(d, mk_sode_d(bq, mk_sode_angle(t, slam_phase)))
+  d = min(d, mk_tassel_d([bv.x, bv.y, abs(bv.z)]@CrabBody, t, slam_phase))
+  d = min(d, mk_face_d(fv, fa, fb))
+  # The keep and its pines.
+  d = min(d, min(mk_keep_stone_d(bv), mk_keep_wall_d(bv)))
+  d = min(d, min(mk_keep_roof_d(bv), mk_keep_gold_d(bv)))
+  d = min(d, min(mk_pine_trunk_d(bv), mk_pine_pad_d(bv)))
+  # Gauntlet claws in the body frame.
+  d = min(d, min(mk_claw_d(bq, 1.0, t, claw_lift, claw_out, small_lift, slam_phase, click_phase), mk_claw_d(bq, -1.0, t, claw_lift, claw_out, small_lift, slam_phase, click_phase)))
+  # Armoured legs in the ground frame (feet planted on the sea floor).
+  for k in 0..8 {
+    d = min(d, mk_leg_d(q, k, pose_y, lean_z, roll, yaw, slam_phase))
+  }
+  d
+}
+
+# ============================================================================================
+# The paint (mask_mat): one lobe stack, its parameters chosen per part
+# ============================================================================================
+
+# The woodblock's crisp ink edge (titan/ink.ts cut): 1 where x is above `at`; a line of half-width w on d = 0.
+fn mk_cut(x: f, at: f) -> f = smoothstep(at - 0.012, at + 0.012, x)
+fn mk_line(d: f, w: f) -> f = 1.0 - mk_cut(abs(d), w)
+fn mk_inside(d: f) -> f = 1.0 - mk_cut(d, 0.0)
+fn mk_bump(d: f) -> f = 1.0 - smoothstep(0.0, 1.0, d)
+fn mk_ell(x: f, y: f, cx: f, cy: f, rx: f, ry: f) -> f = length([(x - cx) / rx, (y - cy) / ry])
+
+# The face's ink at a point of the sphere patch (face/mask.ts paint), and [lacquer share, ink-black share].
+fn mk_face_ink(fv: rgb, fa: v4, fb: v4) -> rgb {
+  let th = atan2(fv.z, fv.x)
+  let ph = asin(clamp(fv.y / max(length(fv), 0.001), -1.0, 1.0))
+  let a = th * MASK_R
+  let b = ph * MASK_R
+  let ax = abs(a)
+  let yy = ph / select(0.55, 0.42, ph > 0.0)
+  let xx = th / mix(0.65, 0.8, smoothstep(-0.9, 0.0, yy))
+  let rho = length([xx, yy])
+  let bare = fb.x
+  let grim = fb.y
+  let drop = clamp(fa.w, 0.0, 1.2) * 0.62
+  let s = a / 1.9
+  let s2 = s * s
+  let taper = max(1.0 - s2 * s2, 0.0)
+  let open = bare * 0.25 * taper
+  let dy = b - (-1.0 - grim * s2)
+  # Kumadori: the liner round each eye, strokes swept up and out from the eyes' outer corners and down
+  # the cheeks, two furrows over the nose.
+  let liner = mk_inside(mk_ell(ax, b, 1.1, 0.15, 0.896, 0.896) - 1.0)
+  let sweep = mk_line(b - (0.3 + (ax - 2.0) * 0.75), 0.07) * smoothstep(2.05, 2.2, ax) * smoothstep(3.0, 2.7, ax)
+  let cheek_line = mk_line(mk_ell(ax, b, 2.25, -0.85, 1.0, 0.8) - 1.0, 0.05) * mk_cut(b, -0.75) * smoothstep(2.9, 2.5, ax)
+  let furrow = mk_line(ax - (0.13 + (b - 0.5) * 0.2), 0.035) * smoothstep(0.75, 0.9, b) * smoothstep(1.4, 1.25, b)
+  let kumadori = max(max(sweep, cheek_line), furrow)
+  # The nose's wings and nostrils; the folds from the wings to the mouth's corners.
+  let wings = mk_line(mk_ell(ax, b, 0.4, -0.66, 0.4, 0.32) - 1.0, 0.05) * (1.0 - mk_cut(b, -0.6))
+  let nostril = mk_inside(mk_ell(ax, b, 0.3, -0.72, 0.15, 0.08) - 1.0)
+  let fold = mk_line(ax - (0.7 + (-0.6 - b) * 1.7), 0.03) * smoothstep(-0.55, -0.65, b) * smoothstep(-1.1, -0.85, b)
+  let creases = max(max(wings, nostril), fold)
+  # The mouth: teeth cream with black gaps between the parted lips; a black gape as the jaw drops,
+  # the upper teeth hanging from its top and the lower standing at its bottom, the upper fangs longest.
+  let lips_apart = mk_inside(abs(dy) - open)
+  let within = smoothstep(0.99, 0.93, abs(s))
+  let tooth = mk_line(fract(s * 5.5 + 0.5) - 0.5, 0.045)
+  let gap = 0.1 + 0.5 * drop
+  let band = mk_inside(abs(dy + 0.5 * drop) - gap)
+  let g = (dy + 0.5 * drop) / gap
+  let fang = mk_bump(abs(abs(s) - 0.6) / 0.14)
+  let share = 0.34 / (drop + 0.11)
+  let upper_row = mk_cut(g, 1.0 - share * (1.0 + fang * 1.8))
+  let lower_row = 1.0 - mk_cut(g, -1.0 + share)
+  let in_gape = mix(INK_BLACK, mix(INK_CREAM, INK_BLACK, tooth), max(upper_row, lower_row))
+  let mouth_ink = mix(mix(INK_CREAM, INK_BLACK, tooth), in_gape, band * clamp(drop * 4.0, 0.0, 1.0))
+  let lip_edge = max(mk_line(abs(dy) - open, mix(0.065, 0.03, clamp(bare * 4.0, 0.0, 1.0))), mk_line(abs(dy) - (open + 0.22), 0.025) * mk_cut(taper, 0.02))
+  let chin_line = mk_line(dy + 0.62 + drop, 0.03) * smoothstep(0.75, 0.5, abs(s))
+  # Lacquer: the cheek guards below and outside the cheeks, the brim above; a cream edge on each.
+  let guard_d = 0.87 - (abs(xx) + min(yy, 0.0) * -0.15)
+  let guard = mk_inside(guard_d) * smoothstep(0.35, 0.25, yy)
+  let brim_d = 0.86 - (yy + xx * xx * -0.25)
+  let lacquer = max(guard, mk_inside(brim_d))
+  let lacquer_edge = max(mk_line(guard_d, 0.012) * smoothstep(0.35, 0.25, yy), mk_line(brim_d, 0.012))
+  var ink = mix(INK_BRICK, INK_BRICK_DARK, kumadori)
+  ink = mix(ink, INK_BLACK, max(creases, chin_line))
+  ink = mix(ink, INK_BLACK, liner)
+  ink = mix(ink, INK_BLACK, lip_edge * within)
+  ink = mix(ink, mouth_ink, max(lips_apart, band * clamp(drop * 4.0, 0.0, 1.0)) * within)
+  ink = mix(ink, INK_LACQUER, lacquer)
+  ink = mix(ink, INK_CREAM, lacquer_edge)
+  mix(ink, INK_BLACK, mk_line(rho - 0.955, 0.012))
+}
+
+# The eye's paint (face/mask.ts eye): lids in the face's red over a flat cream ball, a black lash line,
+# a small black pupil (crossed to the nose in the nirami), black behind the rim.
+fn mk_eye_ink(fv: rgb, t: f, w: rgb, fa: v4, fb: v4) -> rgb {
+  let side = select(-1.0, 1.0, fv.z > 0.0)
+  let c = mk_fpt(side * 1.1, 0.15, -0.02)
+  let l = mk_tan(fv - c, side * 1.1, 0.15)
+  let x = l.z / 0.8
+  let y = l.y / 0.8
+  let r = length([x, y])
+  let every = 7.3333
+  let ph = t - floor(t / every) * every
+  let blink = 1.0 - smoothstep(0.05, 0.08, abs(ph - 1.7))
+  let wink = mk_pose(0.0, 0.0, 0.0, 1.0, w)
+  let shut = select(wink * 0.25, wink, side > 0.0)
+  let lid_u = clamp(mk_pose(0.5 + 0.7 * blink, 0.3, 0.05, 0.55, w) + shut, 0.0, 1.0)
+  let lid_l = clamp(mk_pose(0.2 + 0.9 * blink, 0.35, 0.0, 0.5, w) + shut, 0.0, 1.0)
+  let upper = 1.0 - lid_u
+  let lower = lid_l - 1.0
+  let slant = (0.3 + fa.y * 0.3) * side
+  let pupil_r = mk_pose(0.3, 0.28, 0.22, 0.24, w)
+  let cross = fb.w
+  let gx = clamp(cross * 0.45 * -side, pupil_r - 0.86, 0.86 - pupil_r)
+  let gy = clamp(0.1 - cross * 0.5, pupil_r - 0.86, 0.86 - pupil_r)
+  let arch = 1.0 - x * x * 0.4
+  let tip = x * slant
+  let y_u = upper * arch + tip
+  let y_l = lower * arch + tip * (1.0 - abs(lower))
+  let open = mk_cut(y_u, y) * mk_cut(y, y_l)
+  let lash = max(mk_line(y - y_u, 0.09), mk_line(y - y_l, 0.05))
+  let pupil = mk_cut(pupil_r, length([x - gx, y - gy]))
+  let white = mix(INK_CREAM, INK_BLACK, pupil)
+  let lid = mix(INK_BRICK, INK_BRICK_DARK, mk_cut(y, y_u))
+  let front = mix(mix(lid, white, open), INK_BLACK, max(lash, mk_cut(r, 0.88)))
+  mix(INK_BLACK, front, smoothstep(-0.05, 0.02, l.x))
+}
+
+# Part ids for the paint: 1 hull, 2 face, 3 eye, 4 brow, 5 teeth, 6 brim, 7 sode, 8 tassel, 9 mound,
+# 10 stone, 11 wall, 12 roof, 13 gold, 14 trunk, 15 pad, 16 claw, 17 leg.
+pub fn mask_mat(p: v3, n: rgb, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f, claw_out: f, small_lift: f, slam_phase: f, click_phase: f) -> Bsdf {
+  let q = [p.x, p.y, p.z]@Crab
+  let o = [0.0, 0.0, 0.0]@Crab
+  let bo = mk_body_origin(pose_y, lean_z)
+  map b = q |> move(o - [bo.x, bo.y, bo.z]@Crab) |> rot_y(yaw) |> rot_x(roll) |> rot_z(mk_pitch(slam_phase))
+  let bv0 = b.p - b.pt(0.0, 0.0, 0.0)
+  let bv = [bv0.x, bv0.y, bv0.z]
+  let bq = mk_cb(bv)
+  let w = mk_mood(claw_lift, slam_phase)
+  let fa = mk_face_a(w)
+  let fb = mk_face_b(w)
+  map fm = bq |> move([0.0, 0.0, 0.0]@CrabBody - [0.85, 0.1, 0.0]@CrabBody) |> rot_z(MASK_TILT + fb.z)
+  let fv0 = fm.p - fm.pt(0.0, 0.0, 0.0)
+  let fv = [fv0.x, fv0.y, fv0.z]
+  let fvm = [fv.x, fv.y, abs(fv.z)]
+
+  # Which part: the nearest group (sub-parts of the face by their own distances).
+  var id = 1.0
+  var best = mk_hull_d(bv)
+  let dm = mk_mound_d(bv)
+  if dm < best {
+    best = dm
+    id = 9.0
+  }
+  let dsode = mk_sode_d(bq, mk_sode_angle(t, slam_phase))
+  if dsode < best {
+    best = dsode
+    id = 7.0
+  }
+  let dtas = mk_tassel_d([bv.x, bv.y, abs(bv.z)]@CrabBody, t, slam_phase)
+  if dtas < best {
+    best = dtas
+    id = 8.0
+  }
+  let dface = mk_face_d(fv, fa, fb)
+  if dface < best {
+    best = dface
+    id = 2.0
+  }
+  let dstone = mk_keep_stone_d(bv)
+  if dstone < best {
+    best = dstone
+    id = 10.0
+  }
+  let dwall = mk_keep_wall_d(bv)
+  if dwall < best {
+    best = dwall
+    id = 11.0
+  }
+  let droof = mk_keep_roof_d(bv)
+  if droof < best {
+    best = droof
+    id = 12.0
+  }
+  let dgold = mk_keep_gold_d(bv)
+  if dgold < best {
+    best = dgold
+    id = 13.0
+  }
+  let dtrunk = mk_pine_trunk_d(bv)
+  if dtrunk < best {
+    best = dtrunk
+    id = 14.0
+  }
+  let dpad = mk_pine_pad_d(bv)
+  if dpad < best {
+    best = dpad
+    id = 15.0
+  }
+  let dclaw = min(mk_claw_d(bq, 1.0, t, claw_lift, claw_out, small_lift, slam_phase, click_phase), mk_claw_d(bq, -1.0, t, claw_lift, claw_out, small_lift, slam_phase, click_phase))
+  if dclaw < best {
+    best = dclaw
+    id = 16.0
+  }
+  var dleg = 1000.0
+  var leg_k = 0.0  # f: a `var` of a u literal is inferred i here, and the loop counter is u
+  for k in 0..8 {
+    let dk = mk_leg_d(q, k, pose_y, lean_z, roll, yaw, slam_phase)
+    if dk < dleg {
+    dleg = dk
+    leg_k = f32(k)
+  }
+  }
+  if dleg < best {
+    best = dleg
+    id = 17.0
+  }
+  if id == 2.0 {
+    # Inside the face group: eyes, brows, teeth and tusks, the brim; else the painted sphere patch.
+    let de = mk_fell(fvm, 1.1, 0.15, -0.02, [0.24, 0.8, 0.8])
+    let dbr = min(mk_brow_d(fv, 1.0, fa.x, fa.y, fa.z), mk_brow_d(fv, -1.0, fa.x, fa.y, fa.z))
+    let dte = mk_teeth_d(fvm, fa, fb)
+    let back = 1.2 - fv.x
+    let dbrim = max(max(max(sphere(fv, MASK_R + 0.42), mk_window(fv, -0.22)), -mk_window(fv, 0.2)), max(0.55 - fv.y, back))
+    let near = 0.02
+    if dbrim < near { id = 6.0 }
+    if de < near { id = 3.0 }
+    if dbr < near { id = 4.0 }
+    if dte < near { id = 5.0 }
+  }
+
+  # Defaults: wet lacquered chitin.
+  var albedo = INK_LACQUER
+  var rough = 0.16
+  var metal = 0.0
+  var coat_w = 0.9
+  var coat_r = 0.05
+  var sheen_c = [0.0, 0.0, 0.0]
+  var sss_c = [0.0, 0.0, 0.0]
+  var tilt = [0.0, 0.0, 0.0]
+
+  if id == 1.0 {
+    # The kabuto bowl: black urushi ribbed front to back with brass suji, a red band laced cream low
+    # round it, brick-dark beneath (kabuto.ts paint; the ribs gilded in this port).
+    let e = (bv - HULL_C) / HULL_R
+    let up = e.y / max(length(e), 0.001)
+    let psi = atan2(e.y, e.z)
+    let mm = (bv.x + 2.6) / 6.9
+    let ribs = 1.0 - mk_cut(abs(sin(psi * 11.0)), 0.09)
+    let lace = 1.0 - mk_cut(abs(sin(mm * 70.0 + psi * 6.0)), 0.18)
+    let band = mix(INK_BRICK, INK_CREAM, lace * 0.85)
+    let lines = max(mk_line(up + 0.15, 0.012), mk_line(up + 0.5, 0.012))
+    let bowl = mk_cut(up, -0.15)
+    albedo = mix(mix(mix(INK_BRICK_DARK, band, mk_cut(up, -0.5)), INK_LACQUER, bowl), INK_BLACK, lines)
+    albedo = mix(albedo, BRASS, ribs * bowl)
+    metal = ribs * bowl
+    rough = mix(mix(0.42, 0.16, bowl), 0.28, ribs * bowl)
+    coat_w = mix(0.55, 0.9, bowl)
+    # Granules on the conformal dome coordinates; the gilt ribs stand as ridges.
+    let dome = carapace_dome_warp(bv - HULL_C, HULL_R)
+    tilt = granules(dome, n, 0.16, 0.25) * (1.0 - bowl * 0.7)
+  }
+  if id == 2.0 {
+    albedo = mk_face_ink(fv, fa, fb)
+    rough = 0.36
+    coat_w = 0.6
+    coat_r = 0.08
+    sss_c = INK_BRICK * 0.18
+    tilt = granules(bv, n, 0.11, 0.3)
+  }
+  if id == 3.0 {
+    albedo = mk_eye_ink(fv, t, w, fa, fb)
+    rough = 0.22
+    coat_w = 1.0
+    coat_r = 0.03
+  }
+  if id == 4.0 {
+    # Black lacquer with red edges above and below (the helmet's own trim).
+    let edge = 1.0 - smoothstep(0.15, 0.2, abs(length(fv) - (MASK_R + 0.3)))
+    albedo = mix(INK_LACQUER, INK_BRICK, edge)
+  }
+  if id == 5.0 {
+    # Teeth, fangs and tusks: cream ivory with black gaps between the teeth.
+    let s = atan2(fv.z, fv.x) * MASK_R / 1.9
+    let tooth = mk_line(fract(s * 5.5 + 0.5) - 0.5, 0.045)
+    let tusky = smoothstep(1.3, 1.5, abs(atan2(fv.z, fv.x) * MASK_R))
+    albedo = mix(mix(INK_CREAM, INK_BLACK, tooth * (1.0 - tusky)), INK_CREAM * [1.0, 0.95, 0.82], tusky)
+    rough = 0.32
+    coat_w = 0.35
+    sss_c = INK_CREAM * 0.12
+  }
+  if id == 6.0 {
+    # The brim: lacquer, a cream key line round its foot, a brass lip at its crest.
+    let lip = smoothstep(0.32, 0.4, length(fv) - MASK_R)
+    let key = mk_line(length(fv) - MASK_R - 0.2, 0.02)
+    albedo = mix(mix(INK_LACQUER, INK_CREAM, key), BRASS, lip)
+    metal = lip
+    rough = mix(0.16, 0.3, lip)
+  }
+  if id == 7.0 {
+    # Sode: black lacquer scales, black seams between rows, red laces down every other scale edge,
+    # cream knots, the top row a red bar (kanmuri-ita) with a cream edge.
+    let ab = mk_sode_ab(bq, mk_sode_angle(t, slam_phase))
+    let aa = ab.x
+    let bb = ab.y
+    let row = fract(bb * 6.0)
+    let scale = fract(aa * 18.0)
+    let scales = mix(INK_LACQUER, INK_BLACK, max(1.0 - mk_cut(row, 0.08), 1.0 - mk_cut(abs(scale - 0.5), 0.03)))
+    let lace_at = abs(fract(aa * 9.0) - 0.5)
+    let lace = 1.0 - mk_cut(lace_at, 0.05)
+    let knot = (1.0 - mk_cut(lace_at, 0.11)) * (1.0 - mk_cut(abs(row - 0.16), 0.06))
+    let laced = mix(mix(scales, INK_BRICK, lace), INK_CREAM, knot)
+    let crown = 1.0 - mk_cut(bb, 0.1)
+    albedo = mix(laced, mix(INK_BRICK, INK_CREAM, mk_cut(bb, 0.085)), crown)
+  }
+  if id == 8.0 {
+    # Tassel: red cord, a cream knot, brick-dark threads in the tuft.
+    let kp = mk_tassel_pt(0.3, t, slam_phase)
+    let knot = 1.0 - smoothstep(0.2, 0.3, length([bv.x, bv.y, abs(bv.z)] - kp))
+    let tuft = smoothstep(-0.3, -0.5, bv.y - kp.y)
+    let threads = (1.0 - mk_cut(abs(sin(atan2(bv.x + 2.6, abs(bv.z) - 0.9) * 10.0)), 0.25)) * tuft
+    albedo = mix(mix(INK_BRICK, INK_CREAM, knot), INK_BRICK_DARK, threads)
+    rough = 0.7
+    coat_w = 0.0
+    sheen_c = INK_BRICK * 0.4
+  }
+  if id == 9.0 {
+    # The mound: moss in patches of deep moss.
+    let patch = mk_cut(sin(bv.x * 8.4) * sin(bv.z * 6.3) + 0.3 * noise2([bv.x * 2.0, bv.z * 2.0]), 0.45)
+    albedo = mix(INK_MOSS, INK_MOSS_DEEP, patch)
+    rough = 0.85
+    coat_w = 0.0
+    sheen_c = INK_MOSS * 0.25
+  }
+  if id == 10.0 {
+    # The battered stone base: courses and staggered joints in bark-dark mortar.
+    let mm = (bv.y - 2.9) / 0.7
+    let course = 1.0 - mk_cut(abs(fract(mm * 3.0) - 0.5), 0.04)
+    let around = atan2(bv.z, bv.x + 0.7) * 0.15915494 + 0.5
+    let joint = 1.0 - mk_cut(abs(fract(around * 8.0 + fract(mm * 2.5)) - 0.5), 0.04)
+    albedo = mix(INK_STONE, INK_BARK, min(course + joint, 1.0) * 0.8) * (0.9 + 0.1 * noise2([bv.x * 6.0, bv.y * 6.0 + bv.z * 6.0]))
+    rough = 0.85
+    coat_w = 0.0
+  }
+  if id == 11.0 {
+    # White plaster walls: a black board skirt at each foot, a band of black windows, black under the eave.
+    let y0 = select(select(3.55, 4.75, bv.y > 4.65), 5.65, bv.y > 5.6)
+    let h = select(select(1.0, 0.75, bv.y > 4.65), 0.6, bv.y > 5.6)
+    let rows = select(select(8.0, 6.0, bv.y > 4.65), 4.0, bv.y > 5.6)
+    let mm = (bv.y - y0) / h
+    let around = atan2(bv.z, bv.x + 0.7) * 0.15915494 + 0.5
+    let skirt = 1.0 - mk_cut(mm, 0.28)
+    let win = (1.0 - mk_cut(abs(fract(around * rows) - 0.5), 0.13)) * mk_cut(mm, 0.45) * (1.0 - mk_cut(mm, 0.75))
+    let top = mk_cut(mm, 0.92)
+    albedo = mix(mix(INK_CREAM, INK_BLACK, min(skirt + win, 1.0)), INK_BLACK, top)
+    rough = mix(0.88, 0.2, min(skirt + win + top, 1.0))
+    coat_w = mix(0.0, 0.8, min(skirt + win + top, 1.0))
+  }
+  if id == 12.0 {
+    # Red tiled roofs: tile columns, a black lacquer eave edge, gilt hips.
+    let around = atan2(bv.z, bv.x + 0.7) * 0.15915494 + 0.5
+    let tiles = 1.0 - mk_cut(abs(fract(around * 48.0) - 0.5), 0.12)
+    let y0 = select(select(4.45, 5.4, bv.y > 5.2), 6.15, bv.y > 6.05)
+    let eave = 1.0 - smoothstep(0.05, 0.08, bv.y - y0)
+    let hip = 1.0 - smoothstep(0.03, 0.06, abs(abs(bv.x + 0.7) - abs(bv.z)))
+    albedo = mix(mix(mix(INK_BRICK, INK_BRICK_DARK, tiles * 0.9), INK_BLACK, eave), BRASS, hip * (1.0 - eave))
+    metal = hip * (1.0 - eave)
+    rough = mix(0.45, 0.2, eave)
+    coat_w = mix(0.3, 0.9, eave)
+  }
+  if id == 13.0 {
+    albedo = BRASS
+    metal = 1.0
+    rough = 0.25
+    coat_w = 0.0
+  }
+  if id == 14.0 {
+    # Bark with dark cracks.
+    let crack = 1.0 - mk_cut(abs(sin(bv.y * 11.0 + sin(bv.x * 7.0) * 2.0)), 0.25)
+    albedo = mix(INK_BARK, INK_BLACK, crack * 0.7)
+    rough = 0.9
+    coat_w = 0.0
+  }
+  if id == 15.0 {
+    # Needle pads: needle strokes on top, a deep-moss band beneath.
+    let needles = 1.0 - mk_cut(abs(sin(bv.x * 9.0 + bv.z * 13.0 + 2.0 * noise2([bv.x * 3.0, bv.z * 3.0]))), 0.35)
+    let under = smoothstep(0.1, -0.35, n.y)
+    albedo = mix(mix(INK_MOSS, INK_MOSS_DEEP, needles * 0.85), INK_MOSS_DEEP * 0.8, under)
+    rough = 0.8
+    coat_w = 0.0
+    sheen_c = INK_MOSS * 0.35
+    sss_c = INK_MOSS_DEEP * 0.3
+  }
+  if id == 16.0 {
+    albedo = mk_claw_ink(bv, t, claw_lift, claw_out, small_lift, slam_phase, click_phase)
+    tilt = granules(bv, n, 0.09, 0.25)
+    rough = 0.2
+  }
+  if id == 17.0 {
+    albedo = mk_leg_ink(p, u32(leg_k), pose_y, lean_z, roll, yaw, slam_phase)
+    tilt = granules(bv, n, 0.08, 0.25)
+    rough = 0.2
+  }
+  ggx_bump(albedo, rough, metal, tilt) + sss(sss_c, 0.25) + sheen(sheen_c, 0.55) + coat_bump(coat_w, coat_r, tilt * 0.3)
+}
+
+# A lacquer lame band (legs/armoured.ts, claws/gauntlet.ts): lacquer, a red band at the flared lower
+# edge, a black line where the next lame starts over it.
+fn mk_lame_ink(ph: f) -> rgb = mix(mix(INK_LACQUER, INK_BRICK, mk_cut(ph, 0.9)), INK_BLACK, 1.0 - mk_cut(ph, 0.05))
+fn mk_rope_ink(m: f, v: f) -> rgb {
+  let twist = 1.0 - mk_cut(abs(sin(m * 30.0 + v * 12.566)), 0.35)
+  mix(INK_CREAM, INK_BARK, twist * 0.8)
+}
+
+fn mk_leg_ink(p: v3, k: u, pose_y: f, lean_z: f, roll: f, yaw: f, slam: f) -> rgb {
+  let s = select(-1.0, 1.0, k >= 4u)
+  let j = k % 4u
+  let root = mk_leg_root(j, s, pose_y, lean_z, roll, yaw, slam)
+  let foot = mk_leg_foot(j, s)
+  let ankle = foot + [0.0, 1.6, 0.0]
+  let knee = mk_knee(root, ankle, 4.0, 3.8, [0.0, 1.0, 0.4 * s])
+  let end = mk_reach(root, ankle, 4.0, 3.8)
+  let v = [p.x, p.y, p.z]
+  let s1 = mk_seg(v, root, knee)
+  let s2 = mk_seg(v, knee, end)
+  let s3 = mk_seg(v, end, foot)
+  let around = atan2(v.y - end.y, v.x - end.x)
+  var col = mk_lame_ink(fract(s1.y * 5.0))
+  var best = s1.x
+  if s2.x < best {
+    best = s2.x
+    col = mk_lame_ink(fract(s2.y * 5.0))
+  }
+  if s3.x < best {
+    # The dactyl: red, then a cream point, the tip black.
+    best = s3.x
+    col = mix(mix(INK_BRICK, INK_CREAM, mk_cut(s3.y, 0.55)), INK_BLACK, mk_cut(s3.y, 0.92))
+  }
+  # Cord bindings at the knee and the ankle.
+  let cord = max(1.0 - smoothstep(0.30, 0.34, length(v - knee)), 1.0 - smoothstep(0.19, 0.23, length(v - end)))
+  mix(col, mk_rope_ink(v.y * 3.0, around), cord)
+}
+
+fn mk_claw_ink(bv: rgb, t: f, claw_lift: f, claw_out: f, small_lift: f, slam: f, click: f) -> rgb {
+  let s = select(-1.0, 1.0, bv.z > 0.0)
+  let size = mk_size(s)
+  let al = mk_arm_len(size)
+  let len = 2.9 * size
+  let sh = mk_shoulder(s)
+  let wt = mk_wrist(s, claw_lift, claw_out, small_lift, slam)
+  let elbow = mk_knee(sh, wt, al.x, al.y, [0.0, 0.5, s])
+  let wrist = mk_reach(sh, wt, al.x, al.y)
+  let e = mk_slam(slam)
+  let along = mk_nz(mk_nz(wrist - elbow) + [0.0, 0.0, -s * 0.15 * (1.0 - e.x)])
+  let a1 = mk_seg(bv, sh, elbow)
+  let a2 = mk_seg(bv, elbow, wrist)
+  let palm_m = dot(bv - wrist, along) / len
+  # Arm: lames, a cream cord at the elbow.
+  var col = mk_lame_ink(fract(a1.y * 5.0))
+  var best = a1.x
+  if a2.x < best {
+    best = a2.x
+    col = mk_lame_ink(fract(a2.y * 5.0))
+  }
+  let cord = 1.0 - smoothstep(0.38 * 1.1 * size, 0.45 * 1.1 * size, length(bv - elbow))
+  col = mix(col, mk_rope_ink(bv.y * 3.0, bv.x), cord)
+  if palm_m > 0.0 {
+    # Palm: black lacquer plates, each with a thin red lower edge, a cream cord at the wrist end.
+    let pp = fract(palm_m * 4.0)
+    let plate = mix(mix(INK_LACQUER, INK_BRICK, mk_cut(pp, 0.88)), INK_BLACK, 1.0 - mk_cut(pp, 0.05))
+    let wcord = 1.0 - mk_cut(abs(palm_m - 0.12), 0.06)
+    col = mix(plate, mk_rope_ink(palm_m * 4.0, bv.y), wcord)
+  }
+  if palm_m > 0.86 {
+    # Fingers: red to a cream point, the tip black (finger m along the curled horn).
+    let tip = wrist + along * (len * 1.75)
+    let fm = claw_arc_warp(bv, wrist + along * (0.88 * len), tip, 0.0).x
+    col = mix(mix(INK_BRICK, INK_CREAM, mk_cut(fm, 0.62)), INK_BLACK, mk_cut(fm, 0.965))
+  }
+  col
+}

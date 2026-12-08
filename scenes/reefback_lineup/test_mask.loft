@@ -1,0 +1,83 @@
+# Standalone Meta Render Engine harness for the Heikegani samurai mask crab (scenes/reefback_lineup/mask.loft):
+# Vis64 + ShadowMap + sun_sky + tonemap_aces on a shallow sandbar at the Titan's sea floor (-1.7), so the
+# armoured legs show whole. A small demo dance (120 BPM) drives every contract channel; `sim_time` pins a frame.
+use self::mask::{mask_sdf, mask_mat}
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::materials::bsdf::{ggx, coat}
+use stdlib::noise::value::{fbm2}
+use stdlib::sdf::solid::{box_sdf}
+
+space World
+
+param sim_time: f = -1.0 in -1.0..32.0
+fn demo_t() -> f = if sim_time >= 0.0 { sim_time } else { time }
+
+# Demo channels on the 120 BPM clock (b = beats): a bounce, a sway, the great claw's wave, a click on
+# every off-beat, and one Claw Crush every 16 beats (beats 10..14 of each 16).
+fn demo_beat() -> f = demo_t() * 2.0
+fn demo_pose_y(b: f) -> f = 0.18 * (0.5 + 0.5 * sin(b * 3.14159265))
+fn demo_lean(b: f) -> f = 0.35 * sin(b * 0.78539816)
+fn demo_roll(b: f) -> f = 0.05 * sin(b * 0.78539816)
+fn demo_yaw(b: f) -> f = 0.06 * sin(b * 0.39269908)
+fn demo_lift(b: f) -> f = 0.5 + 0.5 * sin(b * 1.57079633)
+fn demo_click(b: f) -> f = 0.5 + 0.5 * cos(b * 6.28318531)
+fn demo_slam(b: f) -> f = clamp((b - 16.0 * floor(b / 16.0) - 10.0) / 4.0, 0.0, 1.0)
+
+kind MaskCrab @World (home_x: f = 0.0, home_z: f = 0.0) {
+  bound(high) =
+    if high { [home_x + 13.0, 12.0, home_z + 11.5]@World }
+    else    { [home_x - 4.5, -2.0, home_z - 11.5]@World }
+
+  trace(p) {
+    let v = p - [home_x, 0.0, home_z]@World
+    let b = demo_beat()
+    let d = mask_sdf([v.x, v.y, v.z], demo_t(), demo_pose_y(b), demo_lean(b), demo_roll(b), demo_yaw(b), demo_lift(b), 0.0, 0.3, demo_slam(b), demo_click(b))
+    max(d, box_sdf(v - [4.25, 5.0, 0.0], [8.75, 7.0, 11.5]))
+  }
+
+  material(p, n) {
+    let v = p - [home_x, 0.0, home_z]@World
+    let b = demo_beat()
+    mask_mat([v.x, v.y, v.z], n, demo_t(), demo_pose_y(b), demo_lean(b), demo_roll(b), demo_yaw(b), demo_lift(b), 0.0, 0.3, demo_slam(b), demo_click(b))
+  }
+}
+
+# The sandbar at the Titan's sea floor: wet rippled sand with shallow tide pools.
+kind Sandbar @World (radius: f = 40.0) {
+  trace(p) = box_sdf(p - [0.0, -1.76, 0.0]@World, [radius, 0.04, radius])
+  material(p, n) {
+    let rip = fbm2([p.x * 0.6, 0.0, p.z * 1.1])
+    let pool = smoothstep(0.42, 0.6, rip)
+    let sand = mix([0.40, 0.31, 0.21], [0.70, 0.58, 0.40], rip)
+    let water = [0.10, 0.30, 0.34]
+    ggx(mix(sand, water, pool * 0.6), mix(0.7, 0.1, pool), 0.0) + coat(0.8 * pool, 0.05)
+  }
+}
+
+# A warm low-sun sky (the lineup's golden hour).
+fn mask_sky(rd: rgb, sun: rgb) -> rgb {
+  let up = clamp(rd.y, 0.0, 1.0)
+  let sky = mix([0.86, 0.66, 0.48], [0.22, 0.38, 0.66], sqrt(up))
+  sky + [1.0, 0.8, 0.5] * pow(max(0.0, dot(rd, sun)), 16.0) * 0.6
+}
+
+camera Main {
+  eye: [27.0, 8.5, 15.0]@World,
+  at:  [2.5, 3.0, 0.0]@World,
+  fov: 40deg
+}
+
+build {
+  emit MaskCrab(home_x: 0.0, home_z: 0.0)
+  emit Sandbar(radius: 40.0)
+}
+
+schedule Main {
+  use_camera(Main)
+  cull_indirect(MaskCrab, Sandbar)
+  render_bundle(Vis64) { draw_indirect(MaskCrab, Sandbar) }
+  find_shadow_map(MaskCrab, size: 2048)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.15, 0.8, 0.6])
+  tonemap_aces(ColorHdr, sky: mask_sky)
+}
