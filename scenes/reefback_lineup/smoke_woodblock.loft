@@ -1,0 +1,39 @@
+# Smoke test: native Loft surface(u, v) + stdlib::geometry::strand + stdlib::styles::reefback_woodblock
+use stdlib::geometry::strand::{bez3, bez3_tan, tip_round_s, strand_v3, brick_mortar}
+use stdlib::styles::reefback_woodblock::{reefback_woodblock_passes, reefback_sea_albedo, INK_BRICK, INK_CREAM}
+use stdlib::materials::bsdf::{lambert}
+
+kind SmokeLighthouse @World (pose: xf@World>World) {
+  surface(u, v) grid 32x16 {
+    let o = bez3(u, [-2.0, 1.0, 0.0], [-2.5, 3.8, -0.3], [-3.1, 6.6, -0.6])
+    let t = bez3_tan(u, [-2.0, 1.0, 0.0], [-2.5, 3.8, -0.3], [-3.1, 6.6, -0.6])
+    let r = mix(1.05, 0.72, u) * tip_round_s(u, 0.06) * tip_round_s(1.0 - u, 0.06)
+    [strand_v3(o, t, [0.0, 0.0, 1.0], v, r, r, 0.0)]@World
+  }
+  material(p, n, uv) {
+    let m = brick_mortar(uv.x, uv.y, 12.0, 8.0)
+    lambert(mix(INK_BRICK, INK_CREAM, m))
+  }
+}
+
+kind SmokeSea @World () {
+  surface(u, v) grid 16x16 {
+    [(u - 0.5) * 160.0, 0.0, (v - 0.5) * 160.0]@World
+  }
+  material(p, n, uv) {
+    lambert(reefback_sea_albedo(p.x, p.z, time))
+  }
+}
+
+camera Main { at: [0.0, 3.0, 0.0]@World, radius: 22.0m, height: 6.0m, period: 32s, fov: 42deg }
+
+build {
+  emit SmokeLighthouse(pose: place([0.0, 0.0, 0.0]@World, 0.0))
+  emit SmokeSea()
+  emit Sun(dir: dir([0.15, 0.8, 0.6]@World), color: [1.0, 1.0, 1.0])
+}
+
+schedule Main {
+  use_camera(Main)
+  reefback_woodblock_passes(SmokeLighthouse, SmokeSea)
+}

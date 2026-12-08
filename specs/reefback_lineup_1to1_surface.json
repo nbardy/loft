@@ -1,0 +1,150 @@
+{
+  "spec_id": "reefback_lineup_1to1_surface",
+  "title": "True 1-to-1 Math & Code Port of Reefback Titan 5-Crab Lineup to Loft v1 surface(u,v) + Exact Woodblock Style",
+  "spec_doc": "specs/reefback_lineup_1to1_surface.md",
+  "base_branch": "HEAD",
+  "rollout_root": "/Users/nicholasbardy/git/loft/out/rollouts",
+  "default_model": "opus",
+  "default_reasoning_effort": "high",
+  "onboarding_docs": [
+    "stdlib/geometry/strand.loft",
+    "stdlib/styles/reefback_woodblock.loft",
+    "scenes/reefback_lineup/smoke_woodblock.loft",
+    "scenes/reefback_lineup/wb_raster.py",
+    "scenes/showcase/std1b/shell_eye.loft"
+  ],
+  "studies": [
+    {
+      "id": "s1_fiddler",
+      "wave": 1,
+      "engine": "loft_surface_woodblock",
+      "title": "1-to-1 Surface & Strand Port: Fiddler Crab + Giant Claw + Brick Lighthouse & Gulls",
+      "base_files": [
+        "examples/bosses/reefback_titan.ts",
+        "examples/bosses/titan/numbers.ts",
+        "examples/bosses/titan/ink.ts",
+        "examples/bosses/titan/carapace/pebble.ts",
+        "examples/bosses/titan/legs/slim.ts",
+        "examples/bosses/titan/claws/fiddler.ts",
+        "examples/bosses/titan/face/jitter.ts",
+        "examples/bosses/lib/stalk_eyes.ts",
+        "examples/bosses/titan/back/lighthouse.ts",
+        "out/reefback_original_refs/01_wide_V.png",
+        "out/reefback_original_refs/02_slam.png"
+      ],
+      "goal": "Read EVERY listed TS file verbatim AND inspect `out/reefback_original_refs/01_wide_V.png` & `02_slam.png` first.\n\nPort ALL strands and surfaces of the Fiddler crab **1-to-1 (exact math, control points, girths, aspects, tips, and `paint(m, v)` equations — ZERO re-sculpting!)** into:\n1. `scenes/reefback_1to1/fiddler.loft` (native Loft `surface(u, v) grid NxM` + `material(p, n, uv)` + `stdlib::geometry::strand` + `reefback_woodblock_passes`; MUST pass `./target/lab/loft check scenes/reefback_1to1/fiddler.loft` with 0 errors!).\n2. `scenes/reefback_1to1/fiddler_grids.py` exporting `build_fiddler_grids(origin_xz=(0.0, 0.0), t=0.0, yaw=0.0, lift=0.0, lean=0.0, claw_raise=0.0, claw_open=0.0, slam=0.0) -> list[SurfGrid]` translating every single `strand(...)` verbatim from `pebble.ts`, `slim.ts`, `fiddler.ts`, `jitter.ts`, `stalk_eyes.ts`, and `lighthouse.ts` (including exact dark oxblood pebble shell, cream belly, twin cream front mandibles, giant vermilion-to-cream mottled crescent fiddler claw with black palm stripe, small cutter claw, 8 banded slim legs, tall striped eyestalks + big eyeballs + pupils, dark rock base, leaning brick-mortar lighthouse tower, 18-rail gallery ring, broken black/cream lantern room, and 3 flapping V-gulls!).\n3. Render 4-panel woodblock turnaround `renders/fiddler_1to1.webp` using `uv run --with numpy --with pillow` + `wb_raster.render_woodblock(..., ssaa=2)` and compare side-by-side against `01_wide_V.png` & `02_slam.png` using `Read`! Fix any visual discrepancy until it matches the original Phase-5 woodblock print!",
+      "deliverables": [
+        "renders/fiddler_1to1.webp",
+        "NOTES.md",
+        "metrics.json"
+      ]
+    },
+    {
+      "id": "s2_mask",
+      "wave": 1,
+      "engine": "loft_surface_woodblock",
+      "title": "1-to-1 Surface & Strand Port: Heikegani Samurai Mask + Kabuto + Castle Keep & Pines",
+      "base_files": [
+        "examples/bosses/reefback_titan.ts",
+        "examples/bosses/titan/numbers.ts",
+        "examples/bosses/titan/ink.ts",
+        "examples/bosses/titan/carapace/kabuto.ts",
+        "examples/bosses/titan/face/mask.ts",
+        "examples/bosses/titan/legs/armoured.ts",
+        "examples/bosses/titan/claws/gauntlet.ts",
+        "examples/bosses/titan/back/keep.ts",
+        "out/reefback_original_refs/01_wide_V.png",
+        "out/reefback_original_refs/08_engraving.png"
+      ],
+      "goal": "Read EVERY listed TS file verbatim AND inspect `out/reefback_original_refs/01_wide_V.png` & `08_engraving.png` first.\n\nPort ALL surfaces and strands of the Samurai Mask crab **1-to-1 (exact math from `mask.ts` sphere-patch face, brow plates, flat nirami eyes, teeth/tusks, `kabuto.ts`, `armoured.ts`, `gauntlet.ts`, and `keep.ts` — ZERO re-sculpting!)** into:\n1. `scenes/reefback_1to1/mask.loft` (native Loft `surface(u, v) grid NxM` + `material(p, n, uv)` + `stdlib::geometry::strand` + `reefback_woodblock_passes`; MUST pass `./target/lab/loft check scenes/reefback_1to1/mask.loft` with 0 errors!).\n2. `scenes/reefback_1to1/mask_grids.py` exporting `build_mask_grids(origin_xz=(0.0, 0.0), t=0.0, yaw=0.0, lift=0.0, lean=0.0, claw_raise=0.0, claw_open=0.0, slam=0.0) -> list[SurfGrid]` translating every single `surface(...)` and `strand(...)` verbatim from `mask.ts`, `kabuto.ts`, `armoured.ts`, `gauntlet.ts`, and `keep.ts` (rich vermilion war mask with exact brow plates, crossing nirami eyes, downturned teeth/gape/tusks, jet-black lacquer kabuto with shikoro guards, segmented armored legs & gauntlets with red/cream lacing, tiered Japanese castle keep with upturned eaves, and 2 twisted bonsai pines!).\n3. Render 4-panel woodblock turnaround `renders/mask_1to1.webp` using `uv run --with numpy --with pillow` + `wb_raster.render_woodblock(..., ssaa=2)` and compare side-by-side against `01_wide_V.png` & `08_engraving.png` using `Read`!",
+      "deliverables": [
+        "renders/mask_1to1.webp",
+        "NOTES.md",
+        "metrics.json"
+      ]
+    },
+    {
+      "id": "s3_islander",
+      "wave": 1,
+      "engine": "loft_surface_woodblock",
+      "title": "1-to-1 Surface & Strand Port: Center Hermit Islander + Raup Spiral Shell + Beacon & Groves",
+      "base_files": [
+        "examples/bosses/reefback_titan.ts",
+        "examples/bosses/titan/numbers.ts",
+        "examples/bosses/titan/ink.ts",
+        "examples/bosses/titan/carapace/base.ts",
+        "examples/bosses/titan/legs/hermit.ts",
+        "examples/bosses/titan/claws/fiddler.ts",
+        "examples/bosses/titan/face/dandy.ts",
+        "examples/bosses/lib/stalk_eyes.ts",
+        "examples/bosses/titan/back/spiral.ts",
+        "examples/bosses/titan/back/spiral_shell.ts",
+        "examples/bosses/titan/back/beacon.ts",
+        "out/reefback_original_refs/01_wide_V.png",
+        "docs/art_direction/crab_round5/back_spiral_pick.webp"
+      ],
+      "goal": "Read EVERY listed TS file verbatim AND inspect `out/reefback_original_refs/01_wide_V.png` & `docs/art_direction/crab_round5/back_spiral_pick.webp` first.\n\nPort ALL surfaces and strands of the Center Hermit Islander crab **1-to-1 (exact Raup log-spiral shell equations from `spiral_shell.ts` + `spiral.ts`, `beacon.ts`, `dandy.ts`, `hermit.ts`, `fiddler.ts`, `carapace/base.ts` — ZERO re-sculpting!)** into:\n1. `scenes/reefback_1to1/islander.loft` (native Loft `surface(u, v) grid NxM` + `stdlib::geometry::shell::{coil_frame}` + `stdlib::geometry::strand` + `reefback_woodblock_passes`; MUST pass `./target/lab/loft check scenes/reefback_1to1/islander.loft` with 0 errors!).\n2. `scenes/reefback_1to1/islander_grids.py` exporting `build_islander_grids(origin_xz=(0.0, 0.0), t=0.0, yaw=0.0, lift=0.0, lean=0.0, claw_raise=0.0, claw_open=0.0, slam=0.0) -> list[SurfGrid]` translating every single `surface(...)` and `strand(...)` verbatim (sinistral Raup spiral shell with exact `whorls=3.0, growth=3.0, mouth={2.7, 4.6}, spire=0.7, tilt=0.08, rake=3.22`, cream coil bands & boss, flared mouth lip, dark throat, mini beacon lighthouse on barnacled cream collar, 2 coastal tree groves on turf pads, rising hermit carapace, hermit legs, giant mottled fiddler claw, and vain dandy eyestalks!).\n3. Render 4-panel woodblock turnaround `renders/islander_1to1.webp` using `uv run --with numpy --with pillow` + `wb_raster.render_woodblock(..., ssaa=2)` and visually inspect it with `Read`!",
+      "deliverables": [
+        "renders/islander_1to1.webp",
+        "NOTES.md",
+        "metrics.json"
+      ]
+    },
+    {
+      "id": "s4_bruiser",
+      "wave": 1,
+      "engine": "loft_surface_woodblock",
+      "title": "1-to-1 Surface & Strand Port: Terraced-Island Bruiser Crab + Heavy-Browed Mandible Face",
+      "base_files": [
+        "examples/bosses/reefback_titan.ts",
+        "examples/bosses/titan/numbers.ts",
+        "examples/bosses/titan/ink.ts",
+        "examples/bosses/titan/carapace/base.ts",
+        "examples/bosses/titan/legs/base.ts",
+        "examples/bosses/titan/claws/fiddler.ts",
+        "examples/bosses/titan/face/brow.ts",
+        "examples/bosses/titan/back/terraces.ts",
+        "examples/bosses/titan/back/beacon.ts",
+        "examples/bosses/lib/growth.ts",
+        "out/reefback_original_refs/01_wide_V.png",
+        "out/reefback_original_refs/02_slam.png",
+        "out/reefback_original_refs/05_t18.png"
+      ],
+      "goal": "Read EVERY listed TS file verbatim AND inspect `out/reefback_original_refs/01_wide_V.png`, `02_slam.png`, & `05_t18.png` FIRST (Bruiser is the exact hero crab on the left of `01_wide_V.png` & full close-up in `05_t18.png`!).\n\nPort ALL surfaces and strands of the Bruiser crab **1-to-1 (exact math from `face/brow.ts` heavy brows, green-irised eyes, black mustache/cheek folds, twin cream mandibles/teeth, maroon gaping maw+tongue, long banded antennae, `terraces.ts` turf cap + cream cliffs + 6 leaning shell plates + sea stacks + 2 tree groves + beacon lighthouse & gulls, `fiddlerAside` mottled claw — ZERO re-sculpting!)** into:\n1. `scenes/reefback_1to1/bruiser.loft` (native Loft `surface(u, v) grid NxM` + `stdlib::geometry::strand` + `reefback_woodblock_passes`; MUST pass `./target/lab/loft check scenes/reefback_1to1/bruiser.loft` with 0 errors!).\n2. `scenes/reefback_1to1/bruiser_grids.py` exporting `build_bruiser_grids(origin_xz=(0.0, 0.0), t=0.0, yaw=0.0, lift=0.0, lean=0.0, claw_raise=0.0, claw_open=0.0, slam=0.0) -> list[SurfGrid]` translating every single `surface(...)` and `strand(...)` verbatim!\n3. Render 4-panel woodblock turnaround `renders/bruiser_1to1.webp` (including a close-up matching `05_t18.png`!) using `uv run --with numpy --with pillow` + `wb_raster.render_woodblock(..., ssaa=2)` and compare side-by-side against `01_wide_V.png` & `05_t18.png` with `Read`!",
+      "deliverables": [
+        "renders/bruiser_1to1.webp",
+        "NOTES.md",
+        "metrics.json"
+      ]
+    },
+    {
+      "id": "s5_stilt_and_stage",
+      "wave": 1,
+      "engine": "loft_surface_woodblock",
+      "title": "1-to-1 Surface & Strand Port: Towering Bamboo-Stilt Shrine Crab + Sailboats, Foam & 64-Count Dance Stage",
+      "base_files": [
+        "examples/bosses/reefback_titan.ts",
+        "examples/bosses/crab_lineup.ts",
+        "examples/bosses/lineup_shots.ts",
+        "examples/bosses/titan/numbers.ts",
+        "examples/bosses/titan/ink.ts",
+        "examples/bosses/titan/carapace/thorny.ts",
+        "examples/bosses/titan/legs/stilt.ts",
+        "examples/bosses/titan/claws/tongs.ts",
+        "examples/bosses/titan/face/mourner.ts",
+        "examples/bosses/titan/back/shrine.ts",
+        "examples/bosses/lib/scale_ship.ts",
+        "examples/bosses/titan/boats/base.ts",
+        "out/reefback_original_refs/01_wide_V.png",
+        "out/reefback_original_refs/02_slam.png",
+        "out/reefback_original_refs/08_engraving.png"
+      ],
+      "goal": "Read EVERY listed TS file verbatim AND inspect `out/reefback_original_refs/01_wide_V.png`, `02_slam.png`, & `08_engraving.png` FIRST (Stilt is the towering spider-shrine crab on the right of `01_wide_V.png`, and the cream/blue wooden sloops are right in the foreground of `01_wide_V.png` & `02_slam.png`!).\n\nPort ALL surfaces and strands of **Stilt** AND the **Sailboats + 64-Count Dance Stage** **1-to-1 (exact math from `thorny.ts`, `stilt.ts`, `tongs.ts`, `mourner.ts`, `shrine.ts`, `scale_ship.ts`, `crab_lineup.ts`, `lineup_shots.ts` — ZERO re-sculpting!)** into:\n1. `scenes/reefback_1to1/stilt.loft` AND `scenes/reefback_1to1/stage.loft` (native Loft `surface(u, v) grid NxM` + `stdlib::geometry::strand` + `reefback_woodblock_passes`; BOTH MUST pass `./target/lab/loft check` with 0 errors!).\n2. `scenes/reefback_1to1/stilt_stage_grids.py` exporting:\n   - `build_stilt_grids(origin_xz=(0.0, 0.0), t=0.0, yaw=0.0, lift=0.0, lean=0.0, claw_raise=0.0, claw_open=0.0, slam=0.0) -> list[SurfGrid]` (small thorny dark-olive spiked carapace at `ride=6.8`, 8 towering bamboo-node straw legs reaching `y=-1.7`, twin slender tongs, melancholy hanging mourner eyes, vermilion Japanese shrine + upturned roof + glowing shoji paper window + flanking red lanterns & lantern pole!)\n   - `build_sailboat_grids(origin_xz=(0.0, 0.0), yaw=0.0, roll=0.0, sail_blue=False) -> list[SurfGrid]` (exact `scale_ship.ts` wooden hull, mast, boom, cream OR blue-striped mainsail + jib!)\n   - `dance_state(t: float)` (exact 120 BPM 64-count formations `V`/`line`/`diagonal`/`solo0..4`, slam/throw timings, and `GROUP.wide` / `SINGLE` cameras from `lineup_shots.ts`!)\n3. Render 4-panel woodblock turnaround `renders/stilt_stage_1to1.webp` (Stilt front, Stilt 3/4, Stilt back shrine, and Sailboats + foam close-up!) using `uv run --with numpy --with pillow` + `wb_raster.render_woodblock(..., ssaa=2)` and compare side-by-side against `01_wide_V.png` & `02_slam.png` with `Read`!",
+      "deliverables": [
+        "renders/stilt_stage_1to1.webp",
+        "NOTES.md",
+        "metrics.json"
+      ]
+    }
+  ]
+}
