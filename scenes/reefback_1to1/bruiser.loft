@@ -338,10 +338,10 @@ build fn cutter(o: v3) {
   # the fixed finger at v = 0 (opens a third), the dactyl at v = 0.5 (opens fully)
   let fo0 = wr + along * (len * 0.88) + ss * (rx * 0.35)
   let fz0 = cross(along, ss)
-  coil(fo0, rot_about(along, fz0, gape * 0.35), rot_about(ss, fz0, gape * 0.35), fz0, nrm3([1.0, -0.15, 0.0]), nrm3([0.148, 0.989, 0.0] * -1.0), [0.0, 0.0, 1.0], [0.0, 1.0, 0.0], len * 0.95, 0.8, 0.16, fat * 0.44, INK_BRICK, INK_CREAM, 0.56, 0.965)
+  coil(fo0, rot_about(along, fz0, gape * 0.35), rot_about(ss, fz0, gape * 0.35), fz0, nrm3([1.0, -0.15, 0.0]), nrm3([0.148, 0.989, 0.0] * -1.0), [0.0, 0.0, -1.0], [0.0, 1.0, 0.0], len * 0.95, 0.8, 0.16, fat * 0.44, INK_BRICK, INK_CREAM, 0.56, 0.965)
   let fo1 = wr + along * (len * 0.88) - ss * (rx * 0.35)
   let fz1 = cross(along, ss * -1.0)
-  coil(fo1, rot_about(along, fz1, gape), rot_about(ss * -1.0, fz1, gape), fz1, nrm3([1.0, -0.15, 0.0]), nrm3([0.148, 0.989, 0.0] * -1.0), [0.0, 0.0, 1.0], [0.0, 1.0, 0.0], len * 0.95, 0.8, 0.16, fat * 0.44, INK_BRICK, INK_CREAM, 0.56, 0.965)
+  coil(fo1, rot_about(along, fz1, gape), rot_about(ss * -1.0, fz1, gape), fz1, nrm3([1.0, -0.15, 0.0]), nrm3([0.148, 0.989, 0.0] * -1.0), [0.0, 0.0, -1.0], [0.0, 1.0, 0.0], len * 0.95, 0.8, 0.16, fat * 0.44, INK_BRICK, INK_CREAM, 0.56, 0.965)
 }
 
 # ---------------------------------------------------------------------------------------------------------------
