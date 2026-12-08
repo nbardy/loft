@@ -65,8 +65,8 @@ fn robin_hips(t: f) -> p3@World {
   let x = -3.25 + 0.35 * ss(1.0, 1.45, t) + 1.74 * ss(1.3, 2.65, t) + 2.36 * u + 0.20 * ss(5.0, 5.3, t)
   let z = -0.05 + 0.55 * ss(0.6, 1.4, t) - 0.15 * ss(4.6, 5.2, t)
   let bob = 0.025 * abs(sin(8.5 * t)) * robin_run(t)
-  # Crouch 0.56, sprint 0.74, anticipation dip, 1.75 m arc (7 u (1 - u)), kneel 0.46, stand 0.78.
-  let y = 0.56 + 0.06 * ss(0.9, 1.2, t) + 0.12 * ss(1.3, 1.6, t) + bob - 0.22 * win(2.3, 2.5, 2.52, 2.62, t) + 0.06 * ss(2.6, 2.7, t) + 7.0 * u * (1.0 - u) - 0.38 * ss(5.0, 5.15, t) + 0.04 * ss(5.15, 5.45, t) + 0.10 * win(6.05, 6.3, 6.5, 6.8, t) + 0.32 * ss(6.9, 7.4, t)
+  # Crouch 0.56, sprint 0.74, anticipation dip, 1.40 m arc (5.6 u (1 - u)), kneel 0.46 (never below 0.45: the rear knee rests on the deck), stand 0.78.
+  let y = 0.56 + 0.06 * ss(0.9, 1.2, t) + 0.12 * ss(1.3, 1.6, t) + bob - 0.22 * win(2.3, 2.5, 2.52, 2.62, t) + 0.06 * ss(2.6, 2.7, t) + 5.6 * u * (1.0 - u) - 0.35 * ss(5.0, 5.15, t) + 0.01 * ss(5.15, 5.45, t) + 0.10 * win(6.05, 6.3, 6.5, 6.8, t) + 0.32 * ss(6.9, 7.4, t)
   [x, y, z]@World
 }
 
@@ -120,8 +120,8 @@ fn gpu_pitch(t: f) -> f = 0.5 * ss(6.05, 6.35, t) - robin_lean(t) * ss(0.3, 0.6,
 fn ambience(p: p3@World, n: rgb, g: p3@World) -> rgb {
   let warm = ss(-1.4, 0.9, p.x)
   let up = 0.5 + 0.5 * n.y
-  let cool_c = [0.20, 0.36, 0.44] * (0.45 + 0.55 * up)
-  let warm_c = [0.30, 0.20, 0.10] * (0.35 + 0.65 * up)
+  let cool_c = [0.11, 0.21, 0.27] * (0.45 + 0.55 * up)
+  let warm_c = [0.16, 0.11, 0.06] * (0.35 + 0.65 * up)
   let d = g - p
   let r2 = dot(d, d)
   let facing = clamp(0.35 + 0.65 * dot(n, d) / sqrt(max(r2, 0.0001)), 0.0, 1.0)
@@ -141,11 +141,20 @@ fn planks(x: f, base: rgb) -> rgb {
 
 fn heist_sky(rd: rgb, sun: rgb) -> rgb {
   let warm = ss(-0.25, 0.35, rd.x)
-  let h = sqrt(clamp(rd.y, 0.0, 1.0))
-  let cool_c = mix([0.30, 0.42, 0.50], [0.07, 0.14, 0.26], h)
-  let warm_c = mix([1.05, 0.62, 0.30], [0.20, 0.30, 0.50], h)
+  let h = clamp(rd.y, 0.0, 1.0)
+  # Dusk teal behind the vault, a golden-hour band behind the courtyard.
+  let cool_c = mix([0.16, 0.30, 0.40], [0.02, 0.06, 0.16], ss(0.0, 0.45, h))
+  let warm_c = mix([1.70, 0.80, 0.28], [0.22, 0.34, 0.62], ss(0.0, 0.40, h))
   let s = max(dot(rd, sun), 0.0)
-  mix(cool_c, warm_c, warm) + [1.0, 0.75, 0.45] * (pow(s, 24.0) * 0.35)
+  let air = mix(cool_c, warm_c, warm) + [1.0, 0.70, 0.35] * (pow(s, 24.0) * 0.5)
+  # Sherwood's wooded hills on the warm side, two ridges deep in the haze.
+  let far = 0.050 + 0.022 * sin(rd.x * 9.0 + 2.1 * rd.z) + 0.010 * sin(rd.x * 23.0)
+  let near = 0.012 + 0.020 * sin(rd.x * 6.3 + 1.0) + 0.008 * sin(rd.x * 31.0 + rd.z * 4.0)
+  # Below the horizon both sides fall off into shade, so the gap reads as depth and not as a flat card.
+  let drop = ss(-0.45, 0.02, rd.y)
+  let wood = mix([0.035, 0.055, 0.035], [0.20, 0.20, 0.09], drop)
+  let hills = mix(mix(air, [0.42, 0.30, 0.16], 1.0 - ss(far - 0.004, far + 0.004, rd.y)), wood, 1.0 - ss(near - 0.004, near + 0.004, rd.y))
+  mix(air * (0.30 + 0.70 * drop), hills, warm)
 }
 
 # ----------------------------------------------------------------------------------------- the cast
@@ -240,8 +249,8 @@ kind Robin @World (tunic: rgb) {
     let grin = bezier_cone(hp, hd.pt(0.112, -0.075, -0.060), hd.pt(0.160, -0.125, 0.0), hd.pt(0.112, -0.072, 0.064), 0.012, 0.015)
     let teeth = bezier_cone(hp, hd.pt(0.108, -0.073, -0.052), hd.pt(0.153, -0.117, 0.0), hd.pt(0.108, -0.070, 0.056), 0.008, 0.010)
     let face = ssub(smin(smin(skull, nose, 0.018), ears, 0.012), grin, 0.008)
-    let eyes = min(sphere(hp - hd.pt(0.118, 0.028, 0.056), 0.030), sphere(hp - hd.pt(0.118, 0.028, -0.056), 0.030))
-    let pupil = min(length(hp - hd.pt(0.147, 0.030, 0.060)), length(hp - hd.pt(0.147, 0.030, -0.052)))
+    let eyes = min(sphere(hp - hd.pt(0.116, 0.028, 0.058), 0.035), sphere(hp - hd.pt(0.116, 0.028, -0.058), 0.035))
+    let pupil = min(length(hp - hd.pt(0.150, 0.030, 0.062)), length(hp - hd.pt(0.150, 0.030, -0.054)))
     # One brow cocked higher than the other.
     let brows = min(capsule(hp, hd.pt(0.142, 0.072, 0.022), hd.pt(0.122, 0.088, 0.092), 0.011), capsule(hp, hd.pt(0.142, 0.066, -0.022), hd.pt(0.122, 0.074, -0.092), 0.011))
     let goatee = round_cone(hp, hd.pt(0.075, -0.150, 0.0), hd.pt(0.105, -0.215, 0.0), 0.036, 0.010)
@@ -249,7 +258,7 @@ kind Robin @World (tunic: rgb) {
     let hair = ellipsoid(hp - hd.pt(-0.055, -0.02, 0.0), [0.105, 0.125, 0.142])
     # Bycocket: swept-back pointed crown, long pointed bill, rolled band, red feather on the camera side.
     let crown = smax(round_cone(hp, hd.pt(-0.005, 0.085, 0.0), hd.pt(-0.16, 0.235, 0.0), 0.152, 0.028), 0.05 - (hp.y - ho.y), 0.012)
-    let bill = ellipsoid(hp - hd.pt(0.150, 0.072, 0.0), [0.185, 0.026, 0.118])
+    let bill = ellipsoid(hp - hd.pt(0.125, 0.092, 0.0), [0.155, 0.024, 0.108])
     let band = ellipsoid(hp - hd.pt(-0.03, 0.070, 0.0), [0.168, 0.036, 0.170])
     let cap = smin(smin(crown, bill, 0.02), band, 0.015)
     let feather = bezier_cone(hp, hd.pt(-0.03, 0.10, 0.135), hd.pt(-0.13, 0.31, 0.175), hd.pt(-0.33, 0.33, 0.13), 0.024, 0.006)
@@ -270,7 +279,7 @@ kind Robin @World (tunic: rgb) {
     # Colour from feature distance: blush on the cheeks, dark inside the grin, a leather strap across the tunic.
     let cheek = min(length(hp - hd.pt(0.105, -0.025, 0.085)), length(hp - hd.pt(0.105, -0.025, -0.085)))
     let skin_c = mix(mix([0.80, 0.52, 0.38], [0.85, 0.33, 0.27], 0.45 * (1.0 - ss(0.02, 0.055, cheek))), [0.22, 0.05, 0.04], 1.0 - ss(0.0, 0.006, grin))
-    let eye_c = mix([0.92, 0.92, 0.88], [0.05, 0.03, 0.02], 1.0 - ss(0.013, 0.016, pupil))
+    let eye_c = mix([0.92, 0.92, 0.88], [0.05, 0.03, 0.02], 1.0 - ss(0.015, 0.018, pupil))
     let strap = (1.0 - ss(0.016, 0.022, abs(0.62 * (ty - 0.20) - 0.78 * tz))) * ss(0.10, 0.14, ty)
     let tunic_c = mix(tunic, [0.20, 0.10, 0.045], strap)
     let none = [0.0, 0.0, 0.0]
@@ -308,8 +317,8 @@ kind Sam @World (sweater: rgb) {
     let psi = 0.6 + 1.5 * ss(0.8, 1.15, t) - 2.0 * ss(1.35, 1.8, t) + 0.3 * ss(3.4, 3.8, t)
     let lean = 0.55 * lunge + 0.30 * run - 0.12 * win(0.85, 1.0, 1.25, 1.5, t) - 0.15 * win(3.4, 3.55, 3.7, 3.95, t) + 0.10 * ss(3.9, 4.3, t) + 0.20 * despair
     let hy = 0.90 + 0.05 * win(0.85, 1.0, 1.15, 1.35, t) - 0.13 * lunge - 0.03 * run + 0.02 * run * abs(sin(ph)) + 0.02 * wave * abs(sin(5.0 * t)) - 0.05 * despair
-    # Stops 0.4 m short of the deck edge (x = -1.0).
-    let hips = [-2.5 + 0.30 * ss(1.3, 1.9, t) + 0.78 * ss(2.45, 3.45, t), hy, -0.15]@World
+    # Starts 1.25 m right of Robin so the two silhouettes never merge; stops 0.4 m short of the deck edge (x = -1.0).
+    let hips = [-2.0 + 0.25 * ss(1.3, 1.9, t) + 0.33 * ss(2.45, 3.45, t), hy, -0.30]@World
     let zero = [0.0, 0.0, 0.0]@World
     map cf = q |> move(zero - hips) |> rot_y(psi)
     let co = cf.pt(0.0, 0.0, 0.0)
@@ -330,11 +339,12 @@ kind Sam @World (sweater: rgb) {
     let lf = reach(lhip, l_t, 0.875)
     let rk = elbow(rhip, rf, 0.44, 0.44, [1.0, 0.0, 0.10])
     let lk = elbow(lhip, lf, 0.44, 0.44, [1.0, 0.0, -0.10])
-    let jeans = min(min(bone(cf.p, co, rhip, rk, 0.44, 0.072, 0.054), bone(cf.p, co, lhip, lk, 0.44, 0.072, 0.054)), min(bone(cf.p, co, rk, rf, 0.44, 0.054, 0.044), bone(cf.p, co, lk, lf, 0.44, 0.054, 0.044)))
+    let legs = min(min(bone(cf.p, co, rhip, rk, 0.44, 0.072, 0.054), bone(cf.p, co, lhip, lk, 0.44, 0.072, 0.054)), min(bone(cf.p, co, rk, rf, 0.44, 0.054, 0.044), bone(cf.p, co, lk, lf, 0.44, 0.054, 0.044)))
     let sneakers = min(capsule(cf.p, rf, rf + [0.14, -0.004, 0.0], 0.05), capsule(cf.p, lf, lf + [0.14, -0.004, 0.0], 0.05))
 
-    let pelvis = ellipsoid(tp - to, [0.115, 0.10, 0.14])
-    let chest = round_cone(tp, tor.pt(0.0, 0.10, 0.0), tor.pt(0.01, 0.42, 0.0), 0.118, 0.148)
+    # The jeans own the pelvis; the sweater ends in a hem at the waist, so it does not read as a bodysuit.
+    let pelvis = ellipsoid(tp - to, [0.112, 0.10, 0.138])
+    let chest = smax(round_cone(tp, tor.pt(0.0, 0.10, 0.0), tor.pt(0.01, 0.42, 0.0), 0.124, 0.150), 0.045 - (tp.y - to.y), 0.012)
     let collar = ellipsoid(tp - tor.pt(0.005, 0.535, 0.0), [0.078, 0.024, 0.082])
     let neck = capsule(tp, tor.pt(0.0, 0.50, 0.0), tor.pt(0.012, 0.62, 0.0), 0.045)
 
@@ -382,13 +392,13 @@ kind Sam @World (sweater: rgb) {
     let eye_c = mix([0.94, 0.94, 0.92], [0.06, 0.05, 0.05], 1.0 - ss(0.012 - 0.005 * shock, 0.015 - 0.005 * shock, pupil))
     let none = [0.0, 0.0, 0.0]
 
-    let cage = sphere(q - [-2.0, 1.1, -0.1]@World, 2.1)
+    let cage = sphere(q - [-1.7, 1.1, -0.3]@World, 2.0)
     union(0.006) {
       max(min(min(face, neck), hands), cage) with paint(skin_c, 0.55, 0.0, amb, none)
       max(eyes, cage) with paint(eye_c, 0.25, 0.0, amb, none)
       max(min(smin(scalp, quiff, 0.03), brows), cage) with paint([0.20, 0.14, 0.09], 0.65, 0.0, amb, none)
-      max(min(min(smin(chest, pelvis, 0.05), collar), arms), cage) with cloth(sweater, amb)
-      max(jeans, cage) with cloth([0.08, 0.13, 0.26], amb)
+      max(min(min(chest, collar), arms), cage) with cloth(sweater, amb)
+      max(smin(legs, pelvis, 0.03), cage) with cloth([0.08, 0.13, 0.26], amb)
       max(sneakers, cage) with paint([0.82, 0.82, 0.80], 0.45, 0.0, amb, none)
       max(tablet, cage) with paint([0.03, 0.03, 0.035], 0.30, 0.6, amb, [0.5, 0.9, 1.0] * (1.6 * screen))
     }
@@ -428,17 +438,19 @@ kind HugFace @World (gold: rgb) {
     let head = ssub(ball, mouth, 0.02)
     let tongue = ellipsoid(hp - hf.pt(0.44 * sx, -0.262 * sy, 0.0), [0.09, 0.055, 0.15])
     let teeth = ellipsoid(hp - hf.pt(0.50 * sx, -0.100 * sy, 0.0), [0.06, 0.032, 0.20])
-    # Joyful squint: each eye is a three-capsule arc through four points solved on the ellipsoid
-    # (azimuth 0.22..0.50 rad, elevation 0.17 at the corners and 0.33 at the crest), seated half in the surface.
-    let ea = hf.pt(0.577 * sx, 0.1015 * sy, 0.142 * sx)
-    let eb = hf.pt(0.5405 * sx, 0.1944 * sy, 0.1905 * sx)
-    let ec = hf.pt(0.5205 * sx, 0.1944 * sy, 0.2489 * sx)
-    let ed = hf.pt(0.519 * sx, 0.1015 * sy, 0.312 * sx)
-    let fa = hf.pt(0.577 * sx, 0.1015 * sy, -0.142 * sx)
-    let fb = hf.pt(0.5405 * sx, 0.1944 * sy, -0.1905 * sx)
-    let fc = hf.pt(0.5205 * sx, 0.1944 * sy, -0.2489 * sx)
-    let fd = hf.pt(0.519 * sx, 0.1015 * sy, -0.312 * sx)
-    let eyes = min(min(min(capsule(hp, ea, eb, 0.030), capsule(hp, eb, ec, 0.030)), capsule(hp, ec, ed, 0.030)), min(min(capsule(hp, fa, fb, 0.030), capsule(hp, fb, fc, 0.030)), capsule(hp, fc, fd, 0.030)))
+    # Joyful squint: each eye is a four-capsule arc through five points solved on the ellipsoid
+    # (azimuth 0.22..0.50 rad; elevation 0.17 at the corners, 0.325 at the crest), seated half in the surface.
+    let e0 = hf.pt(0.5771 * sx, 0.1015 * sy, 0.1420 * sx)
+    let e1 = hf.pt(0.5518 * sx, 0.1687 * sy, 0.1811 * sx)
+    let e2 = hf.pt(0.5321 * sx, 0.1916 * sy, 0.2203 * sx)
+    let e3 = hf.pt(0.5234 * sx, 0.1687 * sy, 0.2640 * sx)
+    let e4 = hf.pt(0.5190 * sx, 0.1015 * sy, 0.3119 * sx)
+    let f0 = hf.pt(0.5771 * sx, 0.1015 * sy, -0.1420 * sx)
+    let f1 = hf.pt(0.5518 * sx, 0.1687 * sy, -0.1811 * sx)
+    let f2 = hf.pt(0.5321 * sx, 0.1916 * sy, -0.2203 * sx)
+    let f3 = hf.pt(0.5234 * sx, 0.1687 * sy, -0.2640 * sx)
+    let f4 = hf.pt(0.5190 * sx, 0.1015 * sy, -0.3119 * sx)
+    let eyes = min(min(min(capsule(hp, e0, e1, 0.030), capsule(hp, e1, e2, 0.030)), min(capsule(hp, e2, e3, 0.030), capsule(hp, e3, e4, 0.030))), min(min(capsule(hp, f0, f1, 0.030), capsule(hp, f1, f2, 0.030)), min(capsule(hp, f2, f3, 0.030), capsule(hp, f3, f4, 0.030))))
 
     # Mitts: open and eager, grabby wiggle as Robin winds up, then clapped onto the ends of the stack.
     let eager = win(5.2, 5.45, 6.55, 6.7, t)
@@ -455,7 +467,7 @@ kind HugFace @World (gold: rgb) {
     # Emoji shading from feature distance: orange toward the chin, rosy cheeks, dark inside the mouth.
     let cheek = min(length(hp - hf.pt(0.487 * sx, -0.035 * sy, 0.383 * sx)), length(hp - hf.pt(0.487 * sx, -0.035 * sy, -0.383 * sx)))
     let shade = mix(gold, gold * [1.0, 0.62, 0.5], 0.55 * (1.0 - ss(-0.55, 0.15, hp.y - o.y)))
-    let rosy = mix(shade, [1.0, 0.33, 0.25], 0.55 * (1.0 - ss(0.05, 0.13, cheek)))
+    let rosy = mix(shade, [1.0, 0.30, 0.22], 0.75 * (1.0 - ss(0.05, 0.16, cheek)))
     let head_c = mix(rosy, [0.28, 0.05, 0.04], 1.0 - ss(0.0, 0.012, mouth))
     let none = [0.0, 0.0, 0.0]
 
@@ -537,15 +549,18 @@ kind Vault @World (at: p3@World) {
 
     # Glossy 0.8 m floor tiles; brushed white wall panels with 0.93 m seams and a cyan light slot at y = 2.75.
     let tile = 1.0 - ss(0.005, 0.012, min(abs(fract(q.x / 0.8) - 0.5), abs(fract(q.z / 0.8) - 0.5)) * 0.8)
-    let floor_c = mix([0.78, 0.82, 0.86], [0.36, 0.43, 0.50], tile)
+    let floor_c = mix([0.42, 0.47, 0.52], [0.16, 0.20, 0.25], tile)
     let seam = 1.0 - ss(0.004, 0.010, abs(fract(q.x / 0.93) - 0.5) * 0.93)
     let slot = (1.0 - ss(0.025, 0.035, abs(v.y - 2.75))) * ss(0.5, 0.9, n.z)
-    let wall_c = mix([0.80, 0.83, 0.86], [0.45, 0.50, 0.55], seam * ss(0.5, 0.9, n.z))
+    let wall_c = mix([0.50, 0.55, 0.60], [0.24, 0.28, 0.33], seam * ss(0.5, 0.9, n.z))
+    # Door steel: lathe rings and twelve dark bolts on a 0.68 m circle.
+    let bolts = step(0.80, cos(12.0 * atan2(dv.y, dv.x))) * (1.0 - ss(0.030, 0.042, abs(dr - 0.68)))
+    let steel_c = mix([0.86, 0.88, 0.90], [0.10, 0.11, 0.13], max(bolts, 0.18 * (0.5 + 0.5 * sin(dr * 120.0))))
     let none = [0.0, 0.0, 0.0]
     union(0.004) {
       deck with paint(floor_c, 0.12, 0.0, amb, none)
-      min(min(back, side), roof) with paint(wall_c, 0.45, 0.0, amb, [0.45, 0.90, 1.0] * (1.4 * slot))
-      min(min(min(disc, rim), min(hub, wheel)), min(spokes, header)) with paint([0.86, 0.88, 0.90], 0.16, 1.0, amb, none)
+      min(min(back, side), min(roof, header)) with paint(wall_c, 0.45, 0.0, amb, [0.45, 0.90, 1.0] * (1.4 * slot))
+      min(min(disc, rim), min(min(hub, wheel), spokes)) with paint(steel_c, 0.34, 0.55, amb, none)
       strips with paint([0.9, 0.9, 0.9], 0.5, 0.0, amb, [0.70, 0.95, 1.0] * 3.0)
     }
   }
@@ -644,21 +659,21 @@ kind Canal @World (at: p3@World) {
 fn pick(a: rgb, b: rgb, c: rgb, d: rgb, e: rgb) -> rgb = select(select(select(select(a, b, shot >= 0.5), c, shot >= 1.5), d, shot >= 2.5), e, shot >= 3.5)
 # Framing, worked from the vertical fov at each camera distance:
 #   0 master     x -6.6..6.3   y -2.2..5.1    the whole stage
-#   1 vault      x -6.9..1.1   y -0.9..3.6    racks, Sam, Robin, vault door, deck edge
-#   2 leap       x -5.1..4.9   y -0.95..4.65  Sam at the edge, the 3.7 m apex, the mascot
-#   3 courtyard  x -1.6..6.0   y -1.0..3.3    Robin's kneel, the catch, Sam small at frame left
-#   4 hero       x 0.2..4.1    y -0.1..2.1    Robin, the stack in flight, the mascot
-fn cam_eye() -> rgb = pick([-0.15, 2.3, 13.5], [-2.9, 1.9, 9.0], [-0.1, 2.2, 10.5], [2.2, 1.7, 8.5], [2.05, 1.25, 4.3])
-fn cam_at() -> rgb = pick([-0.15, 1.45, 0.0], [-2.9, 1.35, -0.2], [-0.1, 1.85, 0.0], [2.2, 1.15, 0.0], [2.15, 0.98, 0.25])
+#   1 vault      x -5.9..0.3   y -0.45..3.05  racks, Robin, Sam, vault door, deck edge
+#   2 leap       x -2.9..4.3   y -0.2..3.9    Sam at the edge, the 3.3 m apex, the mascot
+#   3 courtyard  x -1.9..4.9   y -0.8..3.0    Robin's kneel, the catch, Sam small at frame left
+#   4 hero       x 0.4..3.8    y 0.0..1.9     Robin, the stack in flight, the mascot
+fn cam_eye() -> rgb = pick([-0.15, 2.3, 13.5], [-2.8, 1.7, 7.0], [0.7, 2.0, 7.6], [1.5, 1.6, 7.7], [2.0, 1.15, 3.9])
+fn cam_at() -> rgb = pick([-0.15, 1.45, 0.0], [-2.8, 1.3, -0.2], [0.7, 1.85, 0.0], [1.5, 1.1, 0.0], [2.1, 0.95, 0.25])
 # Vertical field of view in radians: 30 degrees, or 28 on the two tighter beat shots.
-fn cam_fov() -> f = select(0.5236, 0.4887, abs(shot - 2.0) > 0.5 && abs(shot - 2.0) < 1.5)
+fn cam_fov() -> f = select(0.5236, 0.4887, abs(abs(shot - 2.0) - 1.0) < 0.5)
 
 camera Main { eye: [cam_eye()]@World, at: [cam_at()]@World, fov: cam_fov() }
 
 build {
   # Golden-hour key from the courtyard side at 45 degrees elevation; a dim sky so the zone fills carry the mood.
-  emit Sun(dir: dir([0.62, 0.62, 0.48]@World), color: [2.9, 2.2, 1.45])
-  emit Sky(zenith: [0.16, 0.24, 0.42], horizon: [0.62, 0.50, 0.38])
+  emit Sun(dir: dir([0.62, 0.62, 0.48]@World), color: [3.6, 2.6, 1.5])
+  emit Sky(zenith: [0.10, 0.16, 0.32], horizon: [0.55, 0.42, 0.30])
   emit Vault(at: [-3.8, 0.0, 0.7]@World)
   emit Rack(at: [-5.3, 0.0, -1.05]@World, looted: 0.0)
   emit Rack(at: [-4.3, 0.0, -1.05]@World, looted: 0.0)
