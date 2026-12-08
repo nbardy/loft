@@ -1,0 +1,447 @@
+# The Reefback lineup's stage: the sea that carries every ring wave, the slam's foam and spray, the scale sloop the
+# Grab takes and throws over the group, the sunset, and the Meta Render Engine schedule that lights it.
+#
+# Ported from examples/bosses/crab_lineup.ts (`water`, `SUNSET`, `FAN`, `onTheBeat`), titan/rig.ts (the throw's
+# wind-back, release and flight; the ring wave's law, src/geom/ring.ts), titan/numbers.ts (`crushRadius`, `wave`,
+# `gravity`, `seaDepth`, `crash*`, `splash`), lib/impact.ts (the crash foam's `splashShape` and ridge cut) and
+# lib/scale_ship.ts (the sloop at 3.8 units). World axes as in dance_rig.loft: x toward the camera, z its left.
+use self::dance_rig::{loop_t, slam_since, place_of, member_pos_xz, member_yaw}
+use stdlib::materials::bsdf::{ggx, coat, lambert, sheen, sss}
+use stdlib::noise::value::{noise2}
+use stdlib::sdf::solid::{capsule, round_cone, ellipsoid}
+
+# ---- the throw's numbers (onTheBeat, numbers.ts) ----
+# The scale ship's keel bearing when taken (grabBearing): nearly straight ahead of the cutter's (left) shoulder.
+pub const BOAT_HEADING = -0.26
+# Where the boat floats when the Grab arms, in its crab's axes: the left shoulder (3.9, -0.1, -2.255) plus
+# 9.01 (grabWristReach 4.2 + the cutter's closed depth 4.81) along the bearing.
+const HOME_X = 12.607
+const HOME_Z = -4.576
+# The hull's middle, where the grip takes it, above its own origin (the waterline amidships).
+const GRIP_Y = 0.25
+# Lofted gravity for the flight alone (20: three seconds clear a back 12 to 17 high); the ring wave keeps the
+# world's 5. The flight runs from the release on count 24 to the landing on 30.
+const THROW_G = 20.0
+const FLIGHT = 3.0
+const STROKE = 0.3
+
+# ---- the sea ----
+# crab_lineup.ts water: two swells, 13 long 0.2 crest-to-trough at 13/16 a second, and 6 long 0.07 at 6/8, phase
+# 1.3; periods 16 s and 8 s, whole turns of the 32 s loop. Then three chop octaves of my own so the Pacific reads
+# at the group's distance (lengths 3.2, 1.6, 0.8; speeds n L / 32 with whole n = 23, 31, 45, each near its deep-water
+# speed sqrt(g L / 2 pi), so the loop still closes).
+fn swell(xz: v2, t: f) -> f {
+  let k1 = 0.48332194
+  let k2 = 1.0471976
+  let a = 0.1 * sin(k1 * dot(xz, [0.9578263, 0.2873479]) - 0.39269908 * t)
+  let b = 0.035 * sin(k2 * dot(xz, [-0.2873479, 0.9578263]) - 0.78539816 * t + 1.3)
+  let c = 0.035 * sin(1.9634954 * dot(xz, [0.8, 0.6]) - 4.5160394 * t + 0.4)
+  let d = 0.016 * sin(3.9269908 * dot(xz, [-0.6, 0.8]) - 6.0868358 * t + 2.1)
+  let e = 0.006 * sin(7.8539816 * dot(xz, [0.9507, -0.3101]) - 8.8357293 * t + 4.0)
+  a + b + c + d + e
+}
+
+# Claw Crush's ring wave (src/geom/ring.ts): from the edge of the 3.4 disc at the slam, a pulse 6 long (a crest of
+# height 1.0, then a trough 0.3 deep) runs out at sqrt(g (depth + hold)) = sqrt(5 (1.7 + 0.46)) = 3.286, its height
+# falling as 1 / sqrt(r) and dying from 0.75 of its reach (22) to nothing. Ahead of the front the water is untouched.
+fn ring_lift(xz: v2, c: v2, tau: f) -> f {
+  let r = length(xz - c)
+  let xi = (3.4 + tau * 3.2863353 - r) / 6.0
+  let x = clamp(xi, 0.0, 1.0)
+  # sin(2 pi x) is the crest's sine on the first half and minus the trough's on the second: the crest squared,
+  # then 0.3 of the trough squared below, written without a branch so the field's bound is provable. Off the pulse
+  # (x clamped to 0 or 1) and past the reach (the fade) it is exactly 0; before the slam the time gate holds it at 0.
+  # 0.35 s^2 + 0.65 s |s| (s^2 by its half-angle form, whose bound the prover reads exactly).
+  let s = sin(x * 6.2831853)
+  let shape = 0.175 * (1.0 - cos(x * 12.566371)) + 0.65 * s * abs(s)
+  # The 1 / sqrt(r) fall from the disc's edge, fitted as 0.45 + 0.55 exp(-0.16 (r - 3.4)) (within 0.08 of
+  # sqrt(3.4 / r) over 3.4 .. 22): the prover bounds sqrt's slope at 2.2 here, this at 0.09.
+  # Dying from 0.75 of the reach to nothing at 22 as a linear ramp (the prover bounds smoothstep's cubic before its
+  # clamp, about 5 a ring; the ramp at 0.18, exactly).
+  let spread = (0.45 + 0.55 * exp(-0.16 * max(r - 3.4, 0.0))) * clamp((22.0 - r) / 5.5, 0.0, 1.0)
+  shape * spread * clamp(tau * 50.0, 0.0, 1.0)
+}
+
+# Each member's slam disc (`crushCentre: [10, 1.5]` in its lane: in front, a little to its right), in the line.
+fn slam_centre(i: u) -> v2 = place_of(1u, i) + [10.0, 1.5]
+
+# The water's height at (x, z): the swell plus every ring that runs on it. `slam_t`: seconds since the slam.
+pub fn sea_height(xz: v2, t: f, slam_t: f) -> f {
+  var h = swell(xz, t)
+  for i in 0..5 {
+    h = h + ring_lift(xz, slam_centre(i), slam_t)
+  }
+  h
+}
+
+# The slam's crown: as the claw lands, white water is thrown up at each disc as a column and a ring of 9 fingers
+# leaning outward from the disc's edge, rising for 0.45 s and falling back by 1.2 s (lib/impact.ts keeps foam flat
+# on the water; the PBR stage gives it a body). Capsules on time-only endpoints: 1-Lipschitz.
+fn crown_sdf(p: p3@World, slam_t: f) -> f {
+  var d = 1000.0
+  if slam_t > 0.0 && slam_t < 1.2 {
+    let k = slam_t / 1.2
+    let rise = sin(3.14159265 * min(slam_t / 0.9, 1.0))
+    let rim = 3.4 * (0.55 + 0.6 * sqrt(k))
+    for i in 0..5 {
+      let c = slam_centre(i)
+      let base = [c.x, -0.2, c.y]@World
+      # The column: a capsule (a round_cone whose length can reach 0 has no provable bound).
+      d = min(d, capsule(p, base, base + [0.0, 0.05 + 3.2 * rise, 0.0], 0.95 * (1.0 - 0.55 * k)))
+      for j in 0..9 {
+        let a = f32(j) * 0.6981317 + 0.35 * f32(i)
+        let out = [cos(a), 0.0, sin(a)]
+        let root = base + out * rim
+        let tip = root + out * (0.9 + 1.6 * k) + [0.0, (2.2 + 0.4 * f32(j % 3u)) * rise, 0.0]
+        d = min(d, capsule(p, root, tip, 0.32 * (1.0 - 0.7 * k) + 0.05))
+      }
+    }
+  }
+  d
+}
+
+# The sea as a distance: the height difference scaled so the bound the compiler proves stays under 2.5. The true
+# steepest face is about 1.05 a ring (two overlap at most), so 0.6 would do; but the interval prover sums every ring
+# that can reach a cell over the whole loop (each certified at 2.0, up to five near the line), which proves 6.75 at
+# 0.6. A uniform scale keeps the proven bound proven: 0.21 derives 2.36 (measured in the study's NOTES.md).
+const OCEAN_SCALE = 0.21
+pub fn ocean_sdf(p: v3, t: f, slam_t: f) -> f {
+  let h = sea_height([p.x, p.z], t, slam_t)
+  min(OCEAN_SCALE * (p.y - h), crown_sdf([p.x, p.y, p.z]@World, slam_t))
+}
+
+# ---- foam ----
+# lib/impact.ts `splashShape`: a boil filling the middle for the first moment, and a ring whose front runs out fast
+# and slows (sqrt of time), thinning as it goes; gone after `seconds`.
+fn splash_shape(xz: v2, c: v2, since: f, reach: f, seconds: f) -> f {
+  let k = clamp(since / seconds, 0.0, 1.0)
+  let d = length(xz - c)
+  let front = mix(0.2, 1.0, sqrt(k)) * reach
+  let ring = 1.0 - smoothstep(0.0, mix(0.45, 0.12, k) * reach, abs(d - front))
+  let boil = (1.0 - smoothstep(0.1, 0.35, k)) * (1.0 - smoothstep(front * 0.5, front, d))
+  let live = select(0.0, 1.0, since >= 0.0) * (1.0 - smoothstep(0.7, 1.0, k))
+  max(ring, boil) * live
+}
+# The ridge paint: the fingers along the zero lines of a noise field, in the upper half of the shape's falloff.
+fn ridge(shape: f, xz: v2) -> f {
+  let cut = shape - 0.5 - abs(noise2(xz * 1.3)) * 0.6
+  smoothstep(-0.02, 0.06, cut)
+}
+
+# Where each leg's last segment breaks the water, in the crab's axes (numbers.ts legFeet; the islander stands on
+# the hermit's, the stilt on its own), drawn 7% in from the planted foot (at floor -1.7) toward the body.
+fn foot_xz(m: f, j: u) -> v2 {
+  var f = [-2.6, 9.0]
+  f = select(f, [0.8, 9.9], j == 2u)
+  f = select(f, [4.0, 9.6], j == 1u)
+  f = select(f, [6.8, 8.2], j == 0u)
+  let hermit = select([1.8, 10.0], select([4.6, 9.4], [7.2, 7.4], j == 0u), j < 2u)
+  f = select(f, select(hermit, [-2.6, 9.0], j == 3u), abs(m - 2.0) < 0.5)
+  var st = [-9.33, 5.83]
+  st = select(st, [-5.16, 9.71], j == 2u)
+  st = select(st, [0.38, 10.99], j == 1u)
+  st = select(st, [5.83, 9.33], j == 0u)
+  f = select(f, st, m > 3.5)
+  mix(f, [1.7, 0.0], 0.07)
+}
+# Foam collars round every leg in the water: a cream ring that swells as the knees drop on each count.
+fn collar_foam(xz: v2, t: f) -> f {
+  let beat = 0.5 + 0.5 * cos(loop_t(t) * 12.566371)
+  var foam = 0.0
+  for i in 0..5 {
+    let at = member_pos_xz(i, t)
+    let yaw = member_yaw(i, t)
+    let rel = xz - at
+    # Into the crab's axes (x forward, z its right) through its quarter turn.
+    let l = [rel.x * cos(yaw) + rel.y * sin(yaw), rel.y * cos(yaw) - rel.x * sin(yaw)]
+    if abs(l.x) < 16.0 && abs(l.y) < 16.0 {
+      for k in 0..8 {
+        let fz = foot_xz(f32(i), k % 4u)
+        let s = select(-1.0, 1.0, k >= 4u)
+        let d = length(l - [fz.x, s * fz.y])
+        let wob = 0.18 * noise2(l * 2.3 + [f32(k) * 3.1, t * 1.7])
+        let r = 0.55 + 0.35 * beat + wob
+        foam = max(foam, (1.0 - smoothstep(0.0, 0.45 + 0.25 * beat, abs(d - r))) * (1.0 - smoothstep(r, r + 1.2, d) * 0.4))
+      }
+    }
+  }
+  clamp(foam, 0.0, 1.0)
+}
+
+# ---- the boats ----
+# The boat's origin (world) and its tumble (radians, about its own beam), for member `member`'s thrown boat:
+# parked out of every frame (lineup_shots.ts PARKED, 150 in front of its crab) from the cut on 33 to the cut on 16;
+# afloat at home from 16; gripped on 22 and carried on an arc (lift 2.0) to the wind-back place (1.5 back along the
+# keel, 2.15 up; the stilt 3.0); whipped through the 0.3 s stroke at uniform acceleration; let go on 24 and flown
+# 3 s under gravity 20 over the group, one whole turn, to FAN[k] behind it on 30; afloat there until 33.
+pub fn boat_at(member: u, t: f) -> v4 {
+  let u = loop_t(t)
+  let slam_t = slam_since(t)
+  let m = f32(member)
+  let lane = place_of(1u, member)
+  let home = lane + [HOME_X, HOME_Z]
+  let fan = [select(-16.0, -20.0, abs(m - 3.0) < 0.5), 3.0 - 1.5 * m]
+  let land = lane + fan
+  let up = select(2.15, 3.0, m > 3.5)
+  let taken = [home.x, GRIP_Y, home.y]
+  # Wind-back: taken - keel * 1.5 + up; keel (cos -0.26, 0, sin -0.26).
+  let windback = taken + [-1.4496, up, 0.3856]
+  # Release velocity from the stroke, flight and landing: land = windback + v0 (T + stroke / 2) - g T^2 / 2 up.
+  let v0 = ([land.x, GRIP_Y, land.y] - windback + [0.0, 0.5 * THROW_G * FLIGHT * FLIGHT, 0.0]) / (FLIGHT + 0.5 * STROKE)
+  let release = windback + v0 * (0.5 * STROKE)
+  var mid = [lane.x + 150.0, GRIP_Y, lane.y]
+  var turn = 0.0
+  # Afloat at home (counts 16 .. 22).
+  let afloat = [home.x, sea_height(home, t, slam_t) + GRIP_Y, home.y]
+  mid = select(mid, afloat, u >= 8.0 && u < 11.0)
+  # Carried (22 .. 23.4): an arc over the straight way, eased in and out.
+  let c = clamp((u - 11.0) / 0.7, 0.0, 1.0)
+  let cs = c * c * (3.0 - 2.0 * c)
+  let carried = mix(taken, windback, cs) + [0.0, 2.0 * sin(3.14159265 * c), 0.0]
+  mid = select(mid, carried, u >= 11.0 && u < 11.7)
+  # The stroke (23.4 .. 24): from rest at the wind-back place to v0.
+  let s = clamp(u - 11.7, 0.0, STROKE)
+  mid = select(mid, windback + v0 * (s * s / (2.0 * STROKE)), u >= 11.7 && u < 12.0)
+  # The flight (24 .. 30): ballistic, one turn.
+  let tau = clamp(u - 12.0, 0.0, FLIGHT)
+  mid = select(mid, release + v0 * tau - [0.0, 0.5 * THROW_G * tau * tau, 0.0], u >= 12.0 && u < 15.0)
+  turn = select(turn, 6.2831853 * tau / FLIGHT, u >= 12.0 && u < 15.0)
+  # Down behind the group (30 .. 33): afloat where it landed, bobbing as it settles (heave 0.9 Hz, damping 0.45).
+  let a = max(u - 15.0, 0.0)
+  let bob = -0.3 * exp(-0.45 * 5.654867 * a) * cos(5.654867 * a)
+  let landed = [land.x, sea_height(land, t, slam_t) + GRIP_Y + bob, land.y]
+  mid = select(mid, landed, u >= 15.0 && u < 16.5)
+  v4(mid - [0.0, GRIP_Y, 0.0], turn)
+}
+
+# Foam where a boat meets the water: its bow wave and wake when it floats, and the splash where the thrown boat lands
+# (numbers.ts splash: reach 3.6, 1.5 s).
+fn boat_foam(xz: v2, t: f) -> f {
+  let u = loop_t(t)
+  var foam = 0.0
+  for i in 0..5 {
+    let b = boat_at(i, t)
+    let rel = xz - [b.x, b.z]
+    if abs(rel.x) < 8.0 && abs(rel.y) < 8.0 && b.y < 1.0 {
+      let l = [rel.x * 0.9664 - rel.y * 0.2571, rel.x * 0.2571 + rel.y * 0.9664]
+      let e = length([l.x / 2.05, l.y / 0.72])
+      let bow = smoothstep(-1.2, 1.9, l.x)
+      let streak = 0.6 + 0.4 * noise2(l * [1.4, 5.0] + [t * 0.8, 0.0])
+      foam = max(foam, (1.0 - smoothstep(0.0, 0.35 + 0.25 * bow, abs(e - 1.05 - 0.15 * bow))) * (0.45 + 0.55 * bow) * streak)
+    }
+    let lane = place_of(1u, i)
+    let land = lane + [select(-16.0, -20.0, i == 3u), 3.0 - 1.5 * f32(i)]
+    foam = max(foam, ridge(splash_shape(xz, land, u - 15.0, 3.6, 1.5), xz))
+  }
+  foam
+}
+
+# All the foam at (x, z): the slam's crash at every disc (crashReach 1.6 x crushRadius 3.4, crashSeconds 1.4),
+# whitecaps on the ring fronts, the legs' collars, the boats', and thin cream crest lines on the long swell.
+fn foam_at(p: v3, t: f, slam_t: f) -> f {
+  let xz = [p.x, p.z]
+  var foam = 0.0
+  var front = 0.0
+  for i in 0..5 {
+    let c = slam_centre(i)
+    foam = max(foam, ridge(splash_shape(xz, c, slam_t, 5.44, 1.4), xz))
+    front = max(front, ring_lift(xz, c, slam_t))
+  }
+  # The ring's crest breaks white where it is still tall (above 0.35 of its edge height).
+  foam = max(foam, smoothstep(0.35, 0.8, front) * (0.55 + 0.45 * noise2(xz * 0.9 + [slam_t, 0.0])))
+  foam = max(foam, collar_foam(xz, t))
+  foam = max(foam, boat_foam(xz, t))
+  let crest = sin(0.48332194 * dot(xz, [0.9578263, 0.2873479]) - 0.39269908 * t)
+  let lines = smoothstep(0.93, 0.99, crest) * smoothstep(0.1, 0.6, noise2(xz * [0.08, 0.3]) + 0.3)
+  foam = max(foam, 0.45 * lines)
+  # Spray thrown above the water is all white.
+  clamp(max(foam, smoothstep(0.15, 0.6, p.y - sea_height(xz, t, slam_t))), 0.0, 1.0)
+}
+
+# Deep indigo-teal water (numbers.ts ink indigo [0.13, 0.20, 0.37] as its body colour, darkened for a deep sea's
+# albedo, turning teal where the ring and swell crests thin the water), a GGX surface at roughness 0.07 so the
+# low sun lays an orange path across it, a clear Fresnel coat that mirrors the sky, and cream foam.
+pub fn ocean_mat(p: v3, n: rgb, t: f, slam_t: f) -> Bsdf {
+  let xz = [p.x, p.z]
+  let crest = clamp(p.y * 1.4 + 0.15, 0.0, 1.0)
+  let body = mix([0.13, 0.20, 0.37] * 0.32, [0.05, 0.22, 0.26], 0.55 * crest)
+  let water = ggx(body, 0.07, 0.0) + coat(1.0, 0.035)
+  let f = foam_at(p, t, slam_t)
+  let grain = 0.85 + 0.15 * noise2(xz * 6.0)
+  let foam = lambert([0.93, 0.88, 0.75] * 0.92 * grain) + sheen([0.93, 0.88, 0.75] * 0.4, 0.6)
+  mix_bsdf(water, foam, f)
+}
+
+# ---- the scale sloop (lib/scale_ship.ts: the game's sloop scaled to 3.8 units; examples/fleet.ts sloopSpec x 0.5429)
+# Boat coordinates: x toward the bow, y up from the waterline, z to starboard; origin the waterline amidships.
+# length 3.8, beam 1.194, depth 0.516 below, freeboard 0.326, sheer +0.098 aft / +0.174 forward, one gaff-rigged mast
+# 5.157 tall (rake 0.04), two jibs on a 1.629 bowsprit, sails bellied 0.12 of their width, heeled 0.2 in the wind.
+# Sheer: +0.174 at the bow, +0.098 at the stern, parabolic, as one branch-free expression.
+fn sheer_y(x: f) -> f {
+  # Clamped just past the ends so its slope stays bounded over any domain the prover is asked about.
+  let s = clamp(x / 1.9, -1.05, 1.05)
+  0.326 + 0.136 * s * s + 0.038 * s * abs(s)
+}
+fn hull_d(q: p3@World) -> f {
+  # Plan: a vesica of two arcs (radius 3.32) meeting at bow and stern, its stern cut square as a transom.
+  let plan = max(max(length([q.x, q.z + 2.725]) - 3.32, length([q.x, q.z - 2.725]) - 3.32), -1.72 - q.x)
+  # Bottom: the lower part of an ellipsoid reaching 0.516 below the waterline, rising to bow and stern.
+  let bowl = ellipsoid(q - [0.0, 0.35, 0.0]@World, [2.0, 0.866, 0.66])
+  let solid = max(max(plan, bowl), q.y - sheer_y(q.x))
+  # The deck, sunk 0.09 inside a 0.06 bulwark.
+  let well = max(plan + 0.06, sheer_y(q.x) - 0.09 - q.y)
+  max(solid, -well)
+}
+# The sail plan's swing to leeward (the boom out 0.3 rad toward starboard).
+const SWING = 0.3
+fn spars_d(q: p3@World) -> f {
+  let mast = round_cone(q, [0.38, 0.2, 0.0]@World, [0.17, 5.46, 0.0]@World, 0.065, 0.04)
+  # Boom 2.35 and gaff 1.75 (peaked 1.0 up) swung SWING to starboard.
+  let boom = capsule(q, [0.36, 0.78, 0.0]@World, [0.36 - 2.35 * cos(SWING), 0.78, 2.35 * sin(SWING)]@World, 0.04)
+  let gaff = capsule(q, [0.24, 4.45, 0.0]@World, [0.24 - 1.75 * cos(SWING), 5.45, 1.75 * sin(SWING)]@World, 0.032)
+  let sprit = capsule(q, [1.62, 0.46, 0.0]@World, [3.55, 0.64, 0.0]@World, 0.035)
+  # Forestay and backstay, and a pennant at the masthead.
+  let stays = min(capsule(q, [3.5, 0.64, 0.0]@World, [0.19, 5.3, 0.0]@World, 0.012), capsule(q, [-1.72, 0.45, 0.0]@World, [0.18, 5.4, 0.0]@World, 0.012))
+  min(min(min(mast, boom), min(gaff, sprit)), stays)
+}
+# A sail: the convex polygon of its edges (outward distances, max: a 1-Lipschitz lower bound) intersected with a
+# thin cylindrical shell across its chord (its belly: the recipe's billow 0.12 of the width), kept to the sail's own
+# side of the centre, and fluttering by a small wave travelling across the cloth.
+fn sail_shell(u: f, w: f, uc: f, wc: f, radius: f, t: f) -> f {
+  let flutter = 0.02 * sin(3.0 * u - 9.0 * t)
+  max(abs(length([u - uc, w - wc]) - radius - flutter) - 0.022, abs(w) - 0.7)
+}
+# Outward distance from the edge a -> b of a counter-clockwise polygon.
+fn edge(q2: v2, a: v2, b: v2) -> f {
+  let e = normalize(b - a)
+  (q2.x - a.x) * e.y - (q2.y - a.y) * e.x
+}
+fn sails_d(q: p3@World, t: f) -> f {
+  # The gaff main in the swung plane (a: aft of the mast, y up, w its normal to leeward); chord 2.2, radius 2.46
+  # bellies it 0.26 to leeward with luff and clew on the spars.
+  let ca = 0.9553365
+  let sa = 0.2955202
+  let r = q - [0.36, 0.0, 0.0]
+  let a = -r.x * ca + r.z * sa
+  let w = r.x * sa + r.z * ca
+  let s2 = [a, q.y]
+  let poly = max(max(edge(s2, [0.08, 0.82], [2.28, 0.8]), edge(s2, [2.28, 0.8], [1.86, 5.3])), max(edge(s2, [1.86, 5.3], [0.08, 4.5]), edge(s2, [0.08, 4.5], [0.08, 0.82])))
+  let main = max(poly, sail_shell(a, w, 1.15, -2.2, 2.46, t))
+  # Two jibs between the bowsprit and the mast, bellied to starboard (leeward): the outer (chord 3.1, belly 0.25)
+  # from the sprit's tip, the inner staysail (chord 1.4, belly 0.15) from the stem.
+  let j2 = [q.x, q.y]
+  let outer = max(edge(j2, [3.45, 0.7], [0.32, 4.7]), max(edge(j2, [0.32, 4.7], [1.55, 0.95]), edge(j2, [1.55, 0.95], [3.45, 0.7])))
+  let inner = max(edge(j2, [1.78, 0.58], [0.36, 3.5]), max(edge(j2, [0.36, 3.5], [0.85, 0.82]), edge(j2, [0.85, 0.82], [1.78, 0.58])))
+  let jib = max(outer, sail_shell(q.x, q.z, 1.9, -4.68, 4.93, t))
+  let stay = max(inner, sail_shell(q.x, q.z, 1.07, -1.605, 1.755, t))
+  min(main, min(jib, stay))
+}
+fn heeled(p: v3) -> p3@World {
+  # Heel 0.2 to leeward (starboard down): rotate about the keel.
+  let c = 0.9800666
+  let s = 0.1986693
+  [p.x, p.y * c + p.z * s, p.z * c - p.y * s]@World
+}
+pub fn sailboat_sdf(p: v3, t: f) -> f {
+  let q = heeled(p)
+  min(min(hull_d(q), spars_d(q)), sails_d(q, t))
+}
+
+# Wood, cream and black (scale_ship.ts): a varnished bark-brown hull (ink bark [0.30, 0.20, 0.14]) of lapped planks
+# with a black wale and a cream rail cap, a lighter deck ([0.45, 0.28, 0.14]), bark spars, and cream cloth
+# (ink cream [0.93, 0.88, 0.75]) that glows with the low sun behind it, its panels seamed every 0.45.
+pub fn sailboat_mat(p: v3, n: rgb) -> Bsdf {
+  let q = heeled(p)
+  let dh = hull_d(q)
+  let ds = spars_d(q)
+  let dc = sails_d(q, 0.0)
+  let grain = 0.88 + 0.12 * noise2([q.x * 9.0, q.y * 40.0])
+  let plank = smoothstep(0.0, 0.12, abs(fract((q.y + 0.6) / 0.085) - 0.5) * 2.0)
+  let sheer = sheer_y(q.x)
+  let wale = select(0.0, 1.0, q.y > sheer - 0.1 && q.y < sheer - 0.045)
+  let cap = select(0.0, 1.0, q.y > sheer - 0.03)
+  let deck = select(0.0, 1.0, q.y > sheer - 0.11 && n.y > 0.7)
+  var wood = [0.30, 0.20, 0.14] * grain * (0.75 + 0.25 * plank)
+  wood = mix(wood, [0.45, 0.28, 0.14] * grain, deck)
+  wood = mix(wood, [0.05, 0.05, 0.06], wale)
+  wood = mix(wood, [0.92, 0.87, 0.74], cap * (1.0 - deck))
+  let hull = ggx(wood, 0.42, 0.0) + coat(0.55, 0.22)
+  let spar = ggx([0.30, 0.20, 0.14] * grain, 0.5, 0.0) + coat(0.4, 0.25)
+  let seam = 1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.05, abs(fract(q.y / 0.45) - 0.5) * 2.0 - 0.88))
+  let cloth = lambert([0.93, 0.88, 0.75] * seam) + sheen([0.93, 0.88, 0.75] * 0.35, 0.55) + sss([0.98, 0.78, 0.5], 0.22)
+  var b = hull
+  b = select(b, spar, ds < dh)
+  select(b, cloth, dc < min(dh, ds))
+}
+
+# ---- the sunset (crab_lineup.ts SUNSET; docs/lineup.md "The sky") ----
+# Washes by the view direction's height: orange-gold at the horizon through vermilion and violet to indigo, graded
+# (bokashi) rather than cut; a red sun half set behind the group toward [-1, 0.012, 0], radius 0.075; three thin
+# cream cloud bands near it; the far sea's strip below the horizon printed orange-gold.
+fn sun_dir() -> rgb = normalize([-1.0, 0.012, 0.0])
+fn cloud_band(rd: rgb, at: f, thick: f, from: f, to: f, lumps: f) -> f {
+  let az = atan2(rd.z, rd.x)
+  let az2 = select(az, az + 6.2831853, az < 0.0)
+  let s = clamp((az2 - from) / (to - from), 0.0, 1.0)
+  let inside = select(0.0, 1.0, az2 > from && az2 < to)
+  let taper = sin(3.14159265 * s)
+  let th = thick * taper * (0.55 + 0.45 * abs(sin(lumps * 3.14159265 * s)))
+  inside * (1.0 - smoothstep(th * 0.6, th, abs(rd.y - at)))
+}
+pub fn stage_sky(rd: rgb, sun: rgb) -> rgb {
+  let h = max(rd.y, 0.0)
+  var c = mix([0.97, 0.74, 0.36], [0.95, 0.52, 0.22], smoothstep(0.0, 0.03, h))
+  c = mix(c, [0.82, 0.28, 0.20], smoothstep(0.025, 0.07, h))
+  c = mix(c, [0.42, 0.24, 0.42], smoothstep(0.06, 0.12, h))
+  c = mix(c, [0.13, 0.15, 0.33], smoothstep(0.11, 0.2, h))
+  c = mix(c, [0.06, 0.07, 0.19], smoothstep(0.3, 0.9, h))
+  let s = sun_dir()
+  let g = max(dot(rd, s), 0.0)
+  # The disc (vermilion-red ink [0.84, 0.2, 0.13], emissive), and its glow over the horizon.
+  c = c + [1.0, 0.5, 0.22] * (0.9 * pow(g, 40.0) + 0.35 * pow(g, 6.0))
+  c = mix(c, [0.84, 0.2, 0.13] * 7.0, 1.0 - smoothstep(0.07, 0.075, length(rd - s)))
+  # Thin, short cloud bands (the first strip's slabs were cut to these): [at, thick, from, to, lumps].
+  let cl = max(cloud_band(rd, 0.112, 0.013, 2.88, 3.1, 4.0), max(cloud_band(rd, 0.145, 0.011, 3.2, 3.38, 3.0), cloud_band(rd, 0.085, 0.009, 3.3, 3.45, 3.0)))
+  c = mix(c, [0.93, 0.87, 0.74] * (1.0 + 0.8 * pow(g, 8.0)) * [1.1, 0.9, 0.75], cl)
+  let below = mix([0.93, 0.6, 0.3], [0.13, 0.2, 0.37] * 0.4, smoothstep(0.0, -0.06, rd.y))
+  1.5 * select(below, c, rd.y >= 0.0)
+}
+
+# The stage's light: the sun and the 12-patch sky of stdlib::integrators::direct::sun_sky (forked into one loop, one
+# eval_bsdf site), plus a 15th term: the violet-indigo of the eastern sky behind the camera as a soft front fill, so
+# faces lit from low behind the group still read (crab_lineup.ts: "lit warm from behind with their fronts still
+# readable").
+use stdlib::sky::environment::{sky_patch, sky_dome}
+pub fn stage_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  var c = rgb(0.0)
+  for i in 0..15 {
+    var l = rgb(0.0)
+    var e = rgb(1.0)
+    if i == 1 {
+      l = sun
+      e = sun_color() * shadow
+    }
+    if i >= 2 && i < 14 {
+      l = sky_patch(u32(i - 2))
+      e = sky_dome(l) * (0.85 * 1.0471976 * ao)
+    }
+    if i == 14 {
+      l = normalize([0.85, 0.42, 0.3])
+      e = [0.16, 0.15, 0.28] * ao
+    }
+    c = c + eval_bsdf(b, n, v, l) * e
+  }
+  c
+}
+
+# The Meta Render Engine schedule of the stage: draw the scene's kinds into Vis64, cast the low sun's ShadowMap from
+# `casters`, shade tiles by `stage_light` with the sun low behind the group (engravingSunset's [-0.95, 0.3, 0.05]),
+# present through ACES over the sunset sky. A scene emits the matching Sun and Sky rows (see test_stage.loft).
+pub schedule stage_sun_sky(scene_kinds, casters, shadow_size = 2048) {
+  cull_indirect(scene_kinds)
+  render_bundle(Vis64) { draw_indirect(scene_kinds) }
+  find_shadow_map(casters, size: shadow_size)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: stage_light, sun: [-0.95, 0.3, 0.05])
+  tonemap_aces(ColorHdr, sky: stage_sky)
+}
