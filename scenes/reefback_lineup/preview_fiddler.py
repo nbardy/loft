@@ -1145,11 +1145,21 @@ PANELS = [
 
 
 def main():
+    # `OUT --panel i` renders one panel alone (run the four in parallel); `OUT --compose a b c d` tiles them.
+    from PIL import Image, ImageDraw
     out = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else pathlib.Path("fiddler_turnaround.webp")
+    if "--compose" in sys.argv:
+        tiles = [Image.open(x).convert("RGB") for x in sys.argv[sys.argv.index("--compose") + 1:][:4]]
+        W, H = tiles[0].size
+        sheet = Image.new("RGB", (2 * W, 2 * H))
+        for i, im in enumerate(tiles):
+            sheet.paste(im, ((i % 2) * W, (i // 2) * H))
+        sheet.save(out, "WEBP", quality=95)
+        print("wrote", out)
+        return
     scale = float(sys.argv[sys.argv.index("--scale") + 1]) if "--scale" in sys.argv else 1.0
     only = int(sys.argv[sys.argv.index("--panel") + 1]) if "--panel" in sys.argv else None
     W, H = int(640 * scale), int(480 * scale)
-    from PIL import Image, ImageDraw
     sheet = Image.new("RGB", (2 * W, 2 * H))
     for i, (label, pose, eye, at, fov) in enumerate(PANELS):
         if only is not None and i != only:
@@ -1157,9 +1167,12 @@ def main():
         t0 = _time.time()
         img = Image.fromarray(render(Pose(**pose), eye, at, fov, W, H))
         ImageDraw.Draw(img).text((8, 6), label, fill=(255, 255, 255))
+        if only is not None:
+            img.save(out)  # lossless .png tile for --compose
         sheet.paste(img, ((i % 2) * W, (i // 2) * H))
         print(f"panel {i} {label}: {_time.time() - t0:.1f}s", flush=True)
-    sheet.save(out, "WEBP", quality=95)
+    if only is None:
+        sheet.save(out, "WEBP", quality=95)
     print("wrote", out)
 
 

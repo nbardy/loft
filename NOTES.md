@@ -44,11 +44,79 @@ Study: faithful 1-to-1 port of Reefback Titan's `fiddler` variant
 
 ## Upgrades from woodblock to Meta Render Engine PBR
 
-- `stdlib::materials::chitin::wet` everywhere on the crab, on granules (`granules`, `limb_tilt`) laid on body-fitted
-  coordinates (`carapace_dome_warp` for the pebble, `claw_arc_warp` for the hand).
-- Eyes: `ggx + sss + coat` (wet cornea). Teeth: `ggx + sss + coat`. Rock: `ggx + coat` sea spray.
-- Lighthouse: rough fired brick (`ggx` 0.82) with soot toward the top; iron rails/mullions (`ggx` metal 0.7);
-  amber glass `ggx + film + emit_lobe`; lamp `lambert + emit_lobe`. Gulls `ggx + sheen`.
+One lobe stack for every part, because Loft requires all material paths of a kind to use the same lobes (E405):
+`skin(albedo, rough, coat_w, tilt, sss_col, sss_r, film_w, sheen_col, glow) =
+wet(albedo, rough, coat_w, tilt) + sss + film + sheen + emit_lobe`. Each part sets the lobes it doesn't use to zero.
+
+- Crab chitin: `chitin::wet` (ggx + clearcoat) on granules (`granules`, `limb_tilt`) laid on body-fitted
+  coordinates (`carapace_dome_warp` for the pebble, `claw_arc_warp` for the crusher's m). The crusher coat is 0.85.
+- Eyes: wet cornea coat over a faint cream sss. Teeth: sss.
+- Rock: sea-spray coat.
+- Lighthouse:
+  - brick at roughness 0.82, with soot toward the top;
+  - iron mullions and rails;
+  - amber glass using film and emit;
+  - the lamp as pure emit.
+- Gulls: sheen.
+
+## Lipschitz: how the bound got to 1.0
+
+Bisected with subset copies of the trace (each `loft check` derive takes 70-95 s):
+
+| Subset | Derived L |
+|---|---|
+| legs, pebble, arm, hand, dactyl | 1.0 |
+| cutter, stalks, eyes | 1.0 |
+| lids (lune wedge = max of dot products with time-varying plane normals) | 2.3648 |
+| lighthouse (gallery deck + top rail as nested-`length` tori) | 1.4142 |
+
+Fixes:
+- **Lids.** Each lid is built in a map: `frame_ang` turns the eye's up onto +y and its side onto +z, and one more
+  `rot_z` per wedge plane makes that plane's distance a single coordinate. The geometry is the same as before.
+- **Rings.** The two tori are now 18 chord capsules each, between the rail posts. The sagitta is 0.016, which can't
+  be seen at this scale.
+
+Final result: `kind FiddlerCrab derived L 1.0000..1.0000` (derive 95 s, cached), `Sandbar 1.0`, exit 0.
+
+## Compiler workarounds left in the source (each has a comment at its site)
+
+- **E701.** `select(1u, 0u, c)` was emitted to WGSL without the `u` suffix, so `eye_of` uses
+  `u32(select(1.0, 0.0, c))`.
+- **E003.** Part ids are plain ints and `fiddler_part -> i`, because `0u` constants were typed `i`.
+- **E211.** `normalize` of a moving vector has no interval bound, so `unit(v) = v / max(length(v), 1e-4)` is used.
+  The CPU twin clamps the same way.
+
+## Turnaround and visual self-critique
+
+`renders/fiddler_turnaround.webp` (1280x960, four 640x480 panels) is rendered by `preview_fiddler.py`, the CPU
+twin. It mirrors every SDF group and material term of `fiddler.loft`, plus the harness's sun_sky (sun and 12 sky
+patches), ACES and sRGB. The four panels were rendered in parallel, one thread each, taking 64-87 s per panel.
+Command: `preview_fiddler.py OUT.png --panel i`, then `OUT.webp --compose p0..p3`.
+
+What reads:
+- The silhouette is a fiddler: one huge claw, a low body and spider legs.
+- The crusher's vermilion→cream gradient, ragged seam, engraved lines and black tips read in every view. The
+  wet coat gives sharp sun highlights.
+- The 3/4 panel shows the display wave with the scissor open (dactyl swung up from the pollex).
+- The slam panel shows the claw cocked over the shoulder with the cutter lifted.
+- The eyestalks are tall and tilted, and the big cream/black bug eyes look past each other, which gives the manic
+  jitter look.
+- The legs keep the TS banding (brick top, cream underside, cream and black rings at the knots, black tips), and
+  all 8 feet land on the floor.
+- Lighthouse: the mortar courses read on the tower, as do the cream gallery with the 18 black posts and the lit
+  broken lantern. 3 gulls appear, two of them mid-flap.
+
+Weaknesses (not fixed: each is either faithful to the TS or outside the crab):
+- **The carapace reads plum more than oxblood.** BrickDark [0.16,0.09,0.11] under a blue-sky coat shifts purple.
+  The TS ink is kept as given.
+- **The lantern reads as a gold crown at distance.** The broken-open rim and warm glass give it a jagged
+  battlement silhouette.
+- **The sea-rock is mostly buried in the pebble's back.** It only shows as a dark collar in the back view, as in
+  the TS, where the rock sits on the shell.
+- **The slender cutter is small and mostly hidden behind the body in the hero views.** That is faithful
+  (`cutter 0.75`).
+- **The harness Sandbar's coated puddles mirror the sky strongly** (front and back panels) and pull the eye. This
+  is a harness floor choice, not part of the crab.
 
 ---
 
