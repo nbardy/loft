@@ -27,7 +27,7 @@ W, H = 800, 540
 PANELS = [
     {"label": "front hero (lineup lowFront, pulled back)", "eye": (34.0, 4.0, 0.0), "target": (0.0, 4.6, 0.0), "fov": 0.45, "pose": {}},
     {"label": "3/4 hero (02_slam side)", "eye": (24.0, 7.0, 17.0), "target": (1.0, 4.2, 1.5), "fov": 0.55, "pose": {"t": 0.8}},
-    {"label": "back: rock, lighthouse, gallery, lantern, gulls", "eye": (-15.0, 13.0, -11.0), "target": (-2.2, 6.0, -1.2), "fov": 0.6, "pose": {"t": 2.1}},
+    {"label": "back: rock, lighthouse, gallery, lantern, gulls", "eye": (-15.0, 13.0, -11.0), "target": (-2.2, 6.0, -1.2), "fov": 0.6, "pose": {"t": 2.1}, "own_audience": True},
     {"label": "Claw Crush wind-up: cocked, dactyl wide", "eye": (27.0, 9.0, 13.0), "target": (1.0, 4.5, 2.0), "fov": 0.62,
      "pose": {"t": 3.4, "slam": 0.6, "claw_open": 1.0}},
 ]
@@ -50,7 +50,10 @@ def main(out_dir: Path) -> None:
     rest = build_fiddler_grids()
     for pan in PANELS:
         t0 = time.time()
-        grids = build_fiddler_grids(**pan["pose"])
+        # The lineup stages each crab with `audience: {kind: "at", eye}`: its eyes play to the camera that films it.
+        # The back panel keeps the crab's own audience (the game camera at home), as nobody films it from there.
+        aud = None if pan.get("own_audience") else pan["eye"]
+        grids = build_fiddler_grids(**pan["pose"], audience=aud)
         t1 = time.time()
         img = render_woodblock(grids, pan["eye"], pan["target"], fov_y=pan["fov"], width=W, height=H,
                                t=pan["pose"].get("t", 0.0), ssaa=2)

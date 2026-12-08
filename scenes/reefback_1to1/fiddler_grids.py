@@ -560,7 +560,7 @@ def build_fiddler_grids(origin_xz=(0.0, 0.0), t=0.0, yaw=0.0, lift=0.0, lean=0.0
         lambda m: sl(top9 + np.stack([np.cos(m * TAU) * radius, np.zeros_like(m), np.sin(m * TAU) * radius], -1)),
         lambda m: np.full_like(m, 0.13 * k),
         lambda m, v: mixc(I["cream"], I["black"], cut(np.abs(np.mod(m * 18.0, 1.0) - 0.5), 0.38)),
-        along=G(48 * 3), around=G(8), aspect_fn=1.6, tips=(tip("round"), tip("round")), up=shell.y, outline=OUT_FINE))
+        along=G(48), around=G(8), aspect_fn=1.6, tips=(tip("round"), tip("round")), up=shell.y, outline=OUT_FINE))
 
     top1 = at(1.0)
     grids.append(build_strand(  # the lantern, broken: a black cage stub, open, its cream glass mostly gone
