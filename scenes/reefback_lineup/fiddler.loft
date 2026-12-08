@@ -1,0 +1,1061 @@
+# The Fiddler: Reefback Titan's `fiddler` variant, ported 1-to-1 from the Phase-5 TypeScript
+#   pick { carapace: pebble, legs: slim, claws: fiddler, face: jitter, back: lighthouse }
+#   ink  { brick [0.34 0.14 0.14], brickDark [0.16 0.09 0.11], accent [0.78 0.22 0.12] }
+# Sources: examples/bosses/titan/{numbers,carapace/pebble,legs/slim,claws/fiddler,claws/base,
+# face/jitter,back/lighthouse}.ts and examples/bosses/lib/stalk_eyes.ts.
+#
+# Coordinates are the titan's crab coordinates (titan/numbers.ts): +x forward, +y up from still
+# water (y = 0), +z the right flank where the great claw stands. The body frame rides `ride` = 1.35
+# above the water; feet plant at `floor` = -1.7. 1 unit = 1 titan unit.
+#
+# Contract (specs/reefback_lineup_faithful_port.md): fiddler_sdf / fiddler_mat with the shared pose
+# channels. How this module reads them:
+#   pose_y      body bob added to the ride height (units)
+#   lean_z      body sway along +z (units)
+#   roll, yaw   body roll about +x and turn about +y (radians); feet stay planted
+#   claw_lift   0..1 the banner's display wave: wrist up 1.1 and out 0.8, hand swung back and out
+#   claw_out    0..1 the banner carried further out to the side (wrist +0.7 z, hand leaning out)
+#   small_lift  0..1 the cutter raised (wrist up 2.2)
+#   slam_phase  0..1 one Claw Crush: 0 rest, 0.4 cocked over the shoulder, 0.65 landed face down on the
+#               water (squash), 0.85..1 back to rest. The tower rocks and the gulls scatter after it.
+#   click_phase 0..1 one scissor click of the dactyl: opens wide (1.1 rad at 0.55), snaps shut on the
+#               pollex at 0.95, 0 and 1 are the claw's own gape.
+#
+# Every tapered limb is a `bone`: a round_cone with constant endpoints inside a map whose angles
+# move. round_cone fed moving endpoints derives L = inf; rotating the query by hand derives L = 3;
+# the map keeps derived L = 1 (measured with `loft check`, 2026-12-09).
+use stdlib::sdf::solid::{sphere, capsule, ellipsoid, round_cone, round_box, smin, ssub}
+use stdlib::materials::chitin::{wet, granules, limb_tilt}
+use stdlib::textures::chitin_warp::{carapace_dome_warp, claw_arc_warp}
+use stdlib::materials::bsdf::{film, sss, emit_lobe, sheen}
+use stdlib::noise::value::{hash3, noise2}
+
+space Fiddler
+
+# ---- inks (titan/numbers.ts `S.ink`, with the fiddler variant's overrides) ----
+const Black = [0.075, 0.07, 0.09]
+const Cream = [0.93, 0.88, 0.75]
+const Brick = [0.34, 0.14, 0.14]
+const BrickDark = [0.16, 0.09, 0.11]
+const Accent = [0.78, 0.22, 0.12]
+const Coral = [0.86, 0.56, 0.46]
+const Bark = [0.30, 0.20, 0.14]
+const Stone = [0.70, 0.63, 0.50]
+
+# ---- stance (numbers.ts) ----
+const RIDE = 1.35
+const FLOOR = -1.7
+
+# ---- the great claw (claws/fiddler.ts at crusher = 2.4) ----
+# Hand 3.6 g long and 0.95 g at its widest; arm segments 1.12 g and 1.05 g.
+const HAND_LEN = 8.64
+const HAND_FAT = 2.28
+const ARM_A = 2.688
+const ARM_B = 2.52
+# Shoulders: [carapace.to - 1.1, -0.1, side * width * 0.55] (rig.ts).
+const SHOULDER_R = [3.9, -0.1, 2.255]
+const SHOULDER_L = [3.9, -0.1, -2.255]
+# Claw Crush poses (body frame). The wrist rests at [to + 0.6, 1.2, width * 0.55 + 2.7] (banner `fiddler`).
+# Cocked: thrown back over the shoulder (4.1 from it, inside the 5.2 span). Landed: crushLead short of the
+# disc centre [9.6, 5.6] so the hand lies centred on the 4.4 disc, its underside at the water.
+const WRIST_REST = [5.6, 1.2, 4.955]
+const COCKED = [2.9, 3.4, 4.2]
+const LANDED = [6.6, -0.35, 3.85]
+# Level lane from the landed wrist to the disc centre.
+const TOWARD = [0.8638, 0.0, 0.5039]
+const UP = [0.0, 1.0, 0.0]
+
+# ---- the cutter (claws/base.ts pincer at cutter = 0.75, clawFat = 0.6) ----
+# Palm 2.9 * 0.75 long, 0.6 * 0.75 fat; arm [2.5, 2.4] * (0.55 + 0.45 * 0.75).
+const CUT_PALM = 2.175
+const CUT_FAT = 0.45
+const CUT_A = 2.219
+const CUT_B = 2.13
+
+# ---- the lighthouse (back/lighthouse.ts `TOWER`) ----
+const TOWER_FOOT = [-0.9, 1.55, -0.7]
+const TOWER_H = 6.4
+
+# ---- the jitter face: where an eye may look (body frame). The audience is the lineup's camera
+# (lineup_shots.ts single: eye [30, 3, 0]); the rest stand in for the claw, sky, light, sea, nothing.
+const AUD = [30.0, 1.65, 0.0]
+const CLAW = [5.6, 0.4, 4.2]
+const SKY = [6.0, 14.0, 3.0]
+const LIGHT = [-6.0, 7.0, -5.0]
+const NOTHING = [3.0, 4.0, -16.0]
+const SEA_R = [20.0, -1.0, 12.0]
+const SEA_L = [18.0, -1.0, -12.0]
+
+# Part ids, one handler each in fiddler_mat.
+const P_PEBBLE = 0
+const P_LEG = 1
+const P_ARM = 2
+const P_HAND = 3
+const P_DACTYL = 4
+const P_CUT_ARM = 5
+const P_CUT_PALM = 6
+const P_CUT_FINGER = 7
+const P_STALK = 8
+const P_EYE = 9
+const P_LID = 10
+const P_TOOTH = 11
+const P_ROCK = 12
+const P_TOWER = 13
+const P_GALLERY = 14
+const P_RAIL = 15
+const P_GLASS = 16
+const P_MULLION = 17
+const P_LAMP = 18
+const P_GULL = 19
+
+# ================= small maths =================
+
+# The map stages' own rotations (rot_x / rot_y / rot_z), for vectors.
+fn stage_x(v: v3, a: f) -> v3 = [v.x, cos(a) * v.y + sin(a) * v.z, cos(a) * v.z - sin(a) * v.y]
+fn stage_y(v: v3, a: f) -> v3 = [cos(a) * v.x + sin(a) * v.z, v.y, cos(a) * v.z - sin(a) * v.x]
+fn stage_z(v: v3, a: f) -> v3 = [cos(a) * v.x + sin(a) * v.y, cos(a) * v.y - sin(a) * v.x, v.z]
+
+# A direction with its length clamped away from zero: `normalize` of a moving vector has no interval bound.
+fn unit(v: v3) -> v3 = v / max(length(v), 0.0001)
+
+# An ink edge: 1 past `at` (ink.ts `cut`), anti-aliased over 0.004.
+fn cut(x: f, at: f) -> f = smoothstep(at - 0.004, at + 0.004, x)
+
+# Smooth idle wander (`alive`): amplitude, seed, rate in Hz.
+fn alive(t: f, amp: f, seed: f, hz: f) -> f = amp * (0.62 * sin(6.2831853 * hz * t + seed * 1.7) + 0.38 * sin(10.166 * hz * t + seed * 3.1))
+
+# Band-limited tremor in [-1, 1] (restless.ts `tremor`).
+fn tremor(t: f, hz: f, seed: f) -> f = 0.62 * sin(6.2831853 * hz * t + seed * 1.93) + 0.38 * sin(10.744 * hz * t + seed * 4.17)
+
+# The point `w` brought within `span` of `root` (an arm never asked past its reach).
+fn reach(root: v3, w: v3, span: f) -> v3 {
+  let d = w - root
+  let l = length(d)
+  root + d * (min(l, span) / max(l, 0.00001))
+}
+
+# Two-bone inverse kinematics: the middle joint for bones a, b from `root` toward `target`, bent toward `pole`.
+fn ik_mid(root: v3, target: v3, a: f, b: f, pole: v3) -> v3 {
+  let d = target - root
+  let l = length(d)
+  let dist = clamp(l, abs(a - b) + 0.001, a + b - 0.001)
+  let dn = d / max(l, 0.00001)
+  let x = (a * a - b * b + dist * dist) / (2.0 * dist)
+  let h = sqrt(max(a * a - x * x, 0.0))
+  let side = pole - dn * dot(pole, dn)
+  root + dn * x + side * (h / max(length(side), 0.00001))
+}
+
+# The map angles that turn direction `a` onto +y and then `o` (perpendicular to `a`) onto +z.
+fn frame_ang(a: v3, o: v3) -> v3 {
+  let t1 = atan2(-a.x, a.y)
+  let t2 = atan2(a.z, length([a.x, a.y]))
+  let o2 = stage_x(stage_z(o, t1), t2)
+  [t1, t2, atan2(-o2.x, o2.z)]
+}
+
+# A tapered bone from `a` along unit `u`, `len` long: a round_cone with constant endpoints in a map
+# whose angles move, so moving joints keep derived L = 1.
+fn bone[S](q: p3@S, a: v3, u: v3, len: f, ra: f, rb: f) -> f {
+  map k = q |> move(-a) |> rot_z(atan2(-u.x, u.y)) |> rot_x(atan2(u.z, length([u.x, u.y])))
+  round_cone(k.p, k.pt(0.0, 0.0, 0.0), k.pt(0.0, len, 0.0), ra, rb)
+}
+
+# Nearest station on segment a..b: [h in 0..1, distance to the axis].
+fn seg_near(p: v3, a: v3, b: v3) -> v2 {
+  let ba = b - a
+  let h = clamp(dot(p - a, ba) / max(dot(ba, ba), 0.000001), 0.0, 1.0)
+  [h, length(p - a - ba * h)]
+}
+
+# ================= the body frame =================
+
+fn body_o(pose_y: f, lean_z: f) -> v3 = [0.0, RIDE + pose_y, lean_z]
+# A body-frame vector in crab coordinates: the inverse of the map's rot_y(-yaw) |> rot_x(-roll).
+fn body_vec(v: v3, roll: f, yaw: f) -> v3 = stage_y(stage_x(v, roll), yaw)
+fn body_pt(v: v3, pose_y: f, lean_z: f, roll: f, yaw: f) -> v3 = body_o(pose_y, lean_z) + body_vec(v, roll, yaw)
+fn body_local(p: v3, pose_y: f, lean_z: f, roll: f, yaw: f) -> v3 = stage_x(stage_y(p - body_o(pose_y, lean_z), -yaw), -roll)
+
+# ================= carapace: pebble.ts =================
+# A smooth dark dome, wider in front: spine x -1.6..5.0 arching 0.05 -> 0.2 -> 0.05, half-width
+# 4.1 (0.86 + 0.14 m), half-height 1.7 (0.86 + 0.14 m) (pebble raises carapace.height to 1.7), rounded
+# tips 0.5 / 0.42. Three overlapping ellipsoids keep L = 1 (an elongation by clamp derives 2); the
+# sphere bounds the union so far-field steps are not throttled by the ellipsoids' min-radius scaling.
+fn pebble_d[S](q: p3@S, o: p3@S) -> f {
+  let rear = ellipsoid(q - (o + [0.16, 0.12, 0.0]), [1.76, 1.52, 3.62])
+  let mid = ellipsoid(q - (o + [1.72, 0.2, 0.0]), [2.2, 1.62, 3.85])
+  let front = ellipsoid(q - (o + [3.28, 0.12, 0.0]), [1.72, 1.66, 4.02])
+  max(smin(smin(rear, mid, 0.6), front, 0.6), sphere(q - (o + [1.7, 0.15, 0.0]), 4.45))
+}
+
+# ================= legs: slim.ts =================
+# Eight 3-segment legs (lengths 4.0, 3.8, 1.6) from roots [x, -0.1, s * 0.85 * 4.1] to the feet
+# (numbers.ts legFeet) on the floor; the last segment hangs straight down (`foot: -body.y`), the
+# knee bends up and out (`bend: body.y + 0.4 s body.z`). Girth keys [1, 0.8, 0.5, 0.2] * 0.34.
+fn leg_side(i: u) -> f = select(-1.0, 1.0, i >= 4u)
+fn leg_root_x(k: u) -> f = select(select(select(-0.4, 0.8, k == 2u), 2.0, k == 1u), 3.2, k == 0u)
+fn leg_foot_x(k: u) -> f = select(select(select(-2.6, 0.8, k == 2u), 4.0, k == 1u), 6.8, k == 0u)
+fn leg_foot_z(k: u) -> f = select(select(select(9.0, 9.9, k == 2u), 9.6, k == 1u), 8.2, k == 0u)
+
+fn leg_root(i: u, pose_y: f, lean_z: f, roll: f, yaw: f) -> v3 = body_pt([leg_root_x(i % 4u), -0.1, leg_side(i) * 3.485], pose_y, lean_z, roll, yaw)
+# Where the ankle must be for the foot to stand on the floor with the last segment hanging down.
+fn leg_ankle_goal(i: u, roll: f, yaw: f) -> v3 = [leg_foot_x(i % 4u), FLOOR, leg_side(i) * leg_foot_z(i % 4u)] + body_vec(UP, roll, yaw) * 1.6
+fn leg_knee(i: u, pose_y: f, lean_z: f, roll: f, yaw: f) -> v3 {
+  let pole = body_vec([0.0, 1.0, 0.4 * leg_side(i)], roll, yaw)
+  ik_mid(leg_root(i, pose_y, lean_z, roll, yaw), leg_ankle_goal(i, roll, yaw), 4.0, 3.8, pole)
+}
+fn leg_ankle(i: u, pose_y: f, lean_z: f, roll: f, yaw: f) -> v3 {
+  let k = leg_knee(i, pose_y, lean_z, roll, yaw)
+  k + unit(leg_ankle_goal(i, roll, yaw) - k) * 3.8
+}
+# Joint j of leg i: 0 root, 1 knee, 2 ankle, 3 toe.
+fn leg_joint(i: u, j: u, pose_y: f, lean_z: f, roll: f, yaw: f) -> v3 {
+  let ankle = leg_ankle(i, pose_y, lean_z, roll, yaw)
+  let toe = ankle - body_vec(UP, roll, yaw) * 1.6
+  select(select(select(toe, ankle, j == 2u), leg_knee(i, pose_y, lean_z, roll, yaw), j == 1u), leg_root(i, pose_y, lean_z, roll, yaw), j == 0u)
+}
+# Radii at the joints: 0.34 * [1, 0.78, 0.455, 0.2], each knot pinched 25% at its ring (slim.ts) and
+# the toe pointed (tips: point 0.12).
+fn leg_r(j: u) -> f = select(select(select(0.03, 0.124, j == 2u), 0.21, j == 1u), 0.34, j == 0u)
+
+fn legs_d[S](q: p3@S, pose_y: f, lean_z: f, roll: f, yaw: f) -> f {
+  var d = 1000.0
+  for i in 0..8 {
+    let r = leg_root(i, pose_y, lean_z, roll, yaw)
+    let k = leg_knee(i, pose_y, lean_z, roll, yaw)
+    let a = leg_ankle(i, pose_y, lean_z, roll, yaw)
+    let down = -body_vec(UP, roll, yaw)
+    d = min(d, bone(q, r, unit(k - r), 4.0, 0.34, 0.21))
+    d = min(d, bone(q, k, unit(a - k), 3.8, 0.21, 0.124))
+    d = min(d, bone(q, a, down, 1.6, 0.124, 0.03))
+  }
+  d
+}
+
+# ================= the great claw: claws/fiddler.ts =================
+
+# Claw Crush envelope: posture p (rest -> cocked, released after 0.85) and strike progress q.
+fn crush_p(slam: f) -> f = smoothstep(0.0, 0.4, slam) * (1.0 - smoothstep(0.85, 1.0, slam))
+fn crush_q(slam: f) -> f = smoothstep(0.45, 0.65, slam)
+fn crush_struck(slam: f) -> f = crush_q(slam) * crush_p(slam)
+
+fn crusher_wrist(t: f, lift: f, out: f, slam: f) -> v3 {
+  # The wrist drifts (`alive` 0.25/0.3/0.2 at 0.17/0.21/0.19 Hz) and rises 1.1 and out 0.8 on the wave.
+  let drift = [alive(t, 0.25, 41.0, 0.17), alive(t, 0.3, 42.0, 0.21), alive(t, 0.2, 43.0, 0.19)]
+  let rest = WRIST_REST + [0.0, 1.1, 0.8] * lift + [0.3, -0.2, 0.7] * out + drift
+  reach(SHOULDER_R, mix(mix(rest, COCKED, crush_p(slam)), LANDED, crush_struck(slam)), 0.97 * (ARM_A + ARM_B))
+}
+
+# The hand's long axis: display up and leaning back ([-0.3, 0.92, 0.15]), swung up, out and back on the
+# wave; cocked back over the shoulder; landed along the lane pitched just down.
+fn crusher_along(lift: f, out: f, slam: f) -> v3 {
+  let rest_a = unit([-0.3, 0.92, 0.15] + [0.1, 0.35, 0.75] * lift + [0.0, 0.0, 0.5] * out)
+  let back_a = unit(UP * 0.8 - TOWARD * 0.6)
+  let hit_a = unit(TOWARD - UP * 0.1)
+  unit(mix(mix(rest_a, back_a, crush_p(slam)), hit_a, crush_struck(slam)))
+}
+
+# The opening side (toward the dactyl): the faces look out and forward at rest ([0.7, 0, 0.7]), up at
+# the target cocked, down on the water landed.
+fn crusher_open(lift: f, out: f, slam: f) -> v3 {
+  let back_n = unit(UP * 0.6 + TOWARD * 0.8)
+  let nraw = mix(mix([0.7, 0.0, 0.7], back_n, crush_p(slam)), UP, crush_struck(slam))
+  unit(cross(nraw, crusher_along(lift, out, slam)))
+}
+
+# Stretched 16% at mid-strike, squashed 10% at contact (IMPACT), springing back.
+fn crusher_len_k(slam: f) -> f {
+  let flight = sin(crush_q(slam) * 3.14159265) * 0.16 * crush_p(slam)
+  let squash = 0.1 * smoothstep(0.6, 0.66, slam) * (1.0 - smoothstep(0.66, 0.82, slam))
+  (1.0 + flight) * (1.0 - squash)
+}
+
+# The dactyl's gape (radians): 0.12 at rest, +0.45 on the wave, 1.05 cocked, shut at contact; a click
+# opens it to DACTYL_WIDE 1.1 and snaps it shut on the pollex.
+fn crusher_gape(lift: f, slam: f, click: f) -> f {
+  let p = crush_p(slam)
+  let own = mix(0.12 + 0.45 * lift, 1.05, p) * (1.0 - p * smoothstep(0.55, 0.95, crush_q(slam)))
+  let clicked = 1.1 * smoothstep(0.0, 0.55, click) * (1.0 - smoothstep(0.8, 0.95, click))
+  mix(own, clicked, smoothstep(0.0, 0.08, click) * (1.0 - smoothstep(0.97, 1.0, click)))
+}
+
+# Half-width along the hand (GIRTH keys) and the spine's sideways offset (SIDE keys), both times FAT g.
+fn hand_girth(m: f) -> f {
+  if m < 0.12 { return mix(0.55, 0.85, m / 0.12) }
+  if m < 0.3 { return mix(0.85, 1.0, (m - 0.12) / 0.18) }
+  if m < 0.45 { return mix(1.0, 0.95, (m - 0.3) / 0.15) }
+  if m < 0.56 { return mix(0.95, 0.7, (m - 0.45) / 0.11) }
+  if m < 0.66 { return mix(0.7, 0.42, (m - 0.56) / 0.1) }
+  if m < 0.85 { return mix(0.42, 0.28, (m - 0.66) / 0.19) }
+  mix(0.28, 0.1, clamp((m - 0.85) / 0.15, 0.0, 1.0))
+}
+fn hand_side(m: f) -> f {
+  if m < 0.5 { return 0.0 }
+  if m < 0.62 { return mix(0.0, -0.4, (m - 0.5) / 0.12) }
+  if m < 0.85 { return mix(-0.4, -0.42, (m - 0.62) / 0.23) }
+  mix(-0.42, -0.2, clamp((m - 0.85) / 0.15, 0.0, 1.0))
+}
+# Station k of the 14 ellipsoids laid along the hand.
+fn hand_m(k: u) -> f = min(0.03 + 0.073 * f32(k), 0.985)
+
+fn arm_d[S](q: p3@S, t: f, lift: f, out: f, slam: f) -> f {
+  let w = crusher_wrist(t, lift, out, slam)
+  # The arm bends out and up (`bend: body.z + 0.6 body.y`); girth FAT g (0.4 - 0.12 m).
+  let e = ik_mid(SHOULDER_R, w, ARM_A, ARM_B, [0.0, 0.6, 1.0])
+  min(bone(q, SHOULDER_R, unit(e - SHOULDER_R), ARM_A, 0.912, 0.77), bone(q, e, unit(w - e), ARM_B, 0.77, 0.638))
+}
+
+# The hand: one flat strand from the wrist to the pollex's point (section aspect 0.5), the pollex the
+# hand's own lower edge hooking back up. In the hand map: +y along, +z the dactyl's side, +x the face.
+fn hand_d[S](q: p3@S, t: f, lift: f, out: f, slam: f) -> f {
+  let w = crusher_wrist(t, lift, out, slam)
+  let ang = frame_ang(crusher_along(lift, out, slam), crusher_open(lift, out, slam))
+  let lk = crusher_len_k(slam)
+  let wk = 1.0 / sqrt(lk)
+  map h = q |> move(-w) |> rot_z(ang.x) |> rot_x(ang.y) |> rot_y(ang.z)
+  let hp = h.p
+  var d = 1000.0
+  for k in 0..14 {
+    let m = hand_m(k)
+    let g = hand_girth(m) * HAND_FAT * wk
+    # Each station a flat ellipsoid: thickness 0.5 g, width g; its length overlaps the next station.
+    d = smin(d, ellipsoid(hp - h.pt(0.0, m * HAND_LEN * lk, hand_side(m) * HAND_FAT * wk), [0.5 * g, min(0.75, 0.3 + 0.9 * g) * lk, g]), 0.35)
+  }
+  max(d, capsule(hp, h.pt(0.0, 0.0, 0.0), h.pt(0.0, HAND_LEN * lk, 0.0), 2.7))
+}
+
+# The dactyl: hinged on the hand's upper edge at 0.55 of its length (0.45 FAT g out), half the hand long,
+# curling 0.75 rad down onto the pollex (spiralTube curl 0.75, taper 0.22, girth 0.36 FAT g).
+# Its three segments are constant in the dactyl map (rot_x by the gape).
+fn dactyl_d[S](q: p3@S, t: f, lift: f, out: f, slam: f, click: f) -> f {
+  let w = crusher_wrist(t, lift, out, slam)
+  let ang = frame_ang(crusher_along(lift, out, slam), crusher_open(lift, out, slam))
+  let lk = crusher_len_k(slam)
+  let wk = 1.0 / sqrt(lk)
+  map h = q |> move(-w) |> rot_z(ang.x) |> rot_x(ang.y) |> rot_y(ang.z)
+  map dk = h.p |> move(-[0.0, 0.55 * HAND_LEN * lk, 0.45 * HAND_FAT * wk]) |> rot_x(crusher_gape(lift, slam, click))
+  let dp = dk.p
+  let a = round_cone(dp, dk.pt(0.0, 0.0, 0.0), dk.pt(0.0, 1.42877, -0.17953), 0.82, 0.62)
+  let b = round_cone(dp, dk.pt(0.0, 1.42877, -0.17953), dk.pt(0.0, 2.76871, -0.70696), 0.62, 0.40)
+  let c = round_cone(dp, dk.pt(0.0, 2.76871, -0.70696), dk.pt(0.0, 3.93649, -1.54949), 0.40, 0.18)
+  min(a, min(b, c))
+}
+
+# ================= the cutter: claws/base.ts `cutterOf` =================
+
+fn cutter_wrist(t: f, small_lift: f, slam: f) -> v3 {
+  # Idles on its own seeds, held quieter while the crusher works; rests at [to + 0.75, 0.4, -(2.255 + 0.45)].
+  let quiet = 1.0 - 0.8 * crush_p(slam)
+  let drift = [alive(t, 0.45, 21.0, 0.19), alive(t, 0.4, 22.0, 0.27), alive(t, 0.25, 23.0, 0.21)] * quiet
+  reach(SHOULDER_L, [5.75, 0.4, -2.705] + drift + [0.4, 2.2, -0.6] * small_lift, 0.97 * (CUT_A + CUT_B))
+}
+fn cutter_elbow(t: f, small_lift: f, slam: f) -> v3 = ik_mid(SHOULDER_L, cutter_wrist(t, small_lift, slam), CUT_A, CUT_B, unit([0.0, 0.5, -1.0]))
+# The palm continues the forearm, folded in toward the face (fold 0.55).
+fn cutter_along(t: f, small_lift: f, slam: f) -> v3 {
+  let w = cutter_wrist(t, small_lift, slam)
+  unit(unit(w - cutter_elbow(t, small_lift, slam)) + [0.0, 0.0, 0.55])
+}
+fn cutter_ang(t: f, small_lift: f, slam: f) -> v3 {
+  let a = cutter_along(t, small_lift, slam)
+  frame_ang(a, unit(cross(UP, a)))
+}
+fn cutter_gape(t: f, slam: f) -> f = 0.3 + max(alive(t, 1.0, 24.0, 0.3), 0.0) * 0.35 * (1.0 - 0.8 * crush_p(slam))
+# Palm half-width fat (0.55 + 0.3 sin(pi m)).
+fn cutter_girth(m: f) -> f = CUT_FAT * (0.55 + 0.3 * sin(3.14159265 * m))
+
+fn cutter_arm_d[S](q: p3@S, t: f, small_lift: f, slam: f) -> f {
+  let w = cutter_wrist(t, small_lift, slam)
+  let e = cutter_elbow(t, small_lift, slam)
+  min(bone(q, SHOULDER_L, unit(e - SHOULDER_L), CUT_A, 0.189, 0.166), bone(q, e, unit(w - e), CUT_B, 0.166, 0.144))
+}
+
+fn cutter_palm_d[S](q: p3@S, t: f, small_lift: f, slam: f) -> f {
+  let ang = cutter_ang(t, small_lift, slam)
+  map c = q |> move(-cutter_wrist(t, small_lift, slam)) |> rot_z(ang.x) |> rot_x(ang.y) |> rot_y(ang.z)
+  let cp = c.p
+  # Three stations of the palm (section aspect 0.62, thin across the body's up = map +x).
+  let a = ellipsoid(cp - c.pt(0.0, 0.42, 0.0), [0.62 * cutter_girth(0.19), 0.7, cutter_girth(0.19)])
+  let b = ellipsoid(cp - c.pt(0.0, 1.09, 0.0), [0.62 * cutter_girth(0.5), 0.7, cutter_girth(0.5)])
+  let e = ellipsoid(cp - c.pt(0.0, 1.76, 0.0), [0.62 * cutter_girth(0.81), 0.7, cutter_girth(0.81)])
+  smin(smin(a, b, 0.2), e, 0.2)
+}
+
+# Two curled horns hinged at 0.88 of the palm, 0.35 of its half-width either side, 0.95 palm long,
+# curling 0.8 rad inward (taper 0.16, girth 0.44 fat). The dactyl opens by the gape, the fixed finger 0.35 of it.
+fn cutter_fingers_d[S](q: p3@S, t: f, small_lift: f, slam: f) -> f {
+  let ang = cutter_ang(t, small_lift, slam)
+  let g = cutter_gape(t, slam)
+  map c = q |> move(-cutter_wrist(t, small_lift, slam)) |> rot_z(ang.x) |> rot_x(ang.y) |> rot_y(ang.z)
+  map fd = c.p |> move(-[0.0, 1.914, 0.0832]) |> rot_x(g)
+  map ff = c.p |> move(-[0.0, 1.914, -0.0832]) |> rot_x(-0.35 * g)
+  let dp = fd.p
+  let fp = ff.p
+  let dac = min(round_cone(dp, fd.pt(0.0, 0.0, 0.0), fd.pt(0.0, 1.01441, -0.20563), 0.198, 0.115), round_cone(dp, fd.pt(0.0, 1.01441, -0.20563), fd.pt(0.0, 1.8686, -0.79004), 0.115, 0.032))
+  let fix = min(round_cone(fp, ff.pt(0.0, 0.0, 0.0), ff.pt(0.0, 1.01441, 0.20563), 0.198, 0.115), round_cone(fp, ff.pt(0.0, 1.01441, 0.20563), ff.pt(0.0, 1.8686, 0.79004), 0.115, 0.032))
+  min(dac, fix)
+}
+
+# ================= the jitter face: face/jitter.ts + lib/stalk_eyes.ts =================
+# Eye 0 is the right (great claw's side): taller on a bigger eye and leading. Eye 1 is the left, 0.09 s late.
+fn eye_side(e: u) -> f = select(-1.0, 1.0, e == 0u)
+fn eye_root(e: u) -> v3 = select([4.3, 0.9, -0.95], [4.35, 0.9, 0.95], e == 0u)
+fn eye_len(e: u) -> f = select(3.6, 4.0, e == 0u)
+fn eye_radius(e: u) -> f = select(0.66, 0.72, e == 0u)
+fn eye_girth0(e: u) -> f = select(0.19, 0.2, e == 0u)
+fn eye_girth1(e: u) -> f = select(0.12, 0.13, e == 0u)
+fn eye_hz(e: u) -> f = select(11.1, 9.3, e == 0u)
+fn eye_seed(e: u) -> f = select(8.0, 3.0, e == 0u)
+fn eye_every(e: u) -> f = select(0.8, 0.6, e == 0u)
+fn eye_lag(e: u) -> f = select(0.09, 0.0, e == 0u)
+fn eye_whip(e: u) -> f = select(0.65, 0.5, e == 0u)
+
+# Where an eye's restless clock has it looking in hold k: six haunts each, the audience twice.
+fn haunt(e: u, k: f) -> v3 {
+  let j = floor(hash3(i32(k), i32(eye_seed(e)), 17) * 6.0)
+  let r = select(select(select(select(select(SKY, SEA_L, j < 4.5), AUD, j < 3.5), SEA_R, j < 2.5), CLAW, j < 1.5), AUD, j < 0.5)
+  let l = select(select(select(select(select(LIGHT, AUD, j < 4.5), SEA_R, j < 3.5), NOTHING, j < 2.5), SEA_L, j < 1.5), AUD, j < 0.5)
+  select(l, r, e == 0u)
+}
+
+# The dart: a jump every 0.6 s (right) / 0.8 s (left), arriving in 0.08 s with an overshoot.
+fn eye_target(e: u, t: f) -> v3 {
+  let tt = t - eye_lag(e)
+  let k = floor(tt / eye_every(e))
+  let since = tt - k * eye_every(e)
+  let s = clamp(since / 0.08, 0.0, 1.0)
+  let arrive = s * s * (3.0 - 2.0 * s) + 0.18 * sin(3.14159265 * clamp(since / 0.24, 0.0, 1.0))
+  mix(haunt(e, k - 1.0), haunt(e, k), arrive)
+}
+
+# It blinks on four jumps in ten, one eye at a time, as the jump starts.
+fn eye_blink(e: u, t: f) -> f {
+  let tt = t - eye_lag(e)
+  let k = floor(tt / eye_every(e))
+  let since = tt - k * eye_every(e)
+  select(0.0, 1.0, hash3(i32(k), i32(eye_seed(e)) + 3, 23) < 0.4) * (1.0 - smoothstep(0.05, 0.14, since))
+}
+
+fn heading(a: f, b: f) -> v3 = [sin(b), cos(a) * cos(b), sin(a) * cos(b)]
+
+# The bent stalk (bend.ts): lean at the root, bow at the middle, crook at the tip; angles toward the great
+# claw (+z, `a`) and forward (+x, `b`). Rest cast: spread 0.1, lean 0.06, crane 0.12; the tip curls 0.45 rad
+# after the look (FOLLOW); tremble 0.12 rad at shake 0.4 in bursts; a snap on every half-beat (temper.jitter 1);
+# a whip after the slam. Point k: 0 root, 1 and 2 bends, 3 the ball's middle (hang 0).
+fn stalk_pt(e: u, k: u, t: f, slam: f) -> v3 {
+  let fe = f32(e)
+  let root = eye_root(e)
+  let len = eye_len(e)
+  let seed = eye_seed(e)
+  let toward = unit(eye_target(e, t) - root)
+  let shake = 0.4 * mix(0.3, 1.0, clamp(1.6 * tremor(t, 0.7, seed), 0.0, 1.0))
+  let hz = eye_hz(e)
+  let tr0 = tremor(t, hz, 10.0 * fe) * 0.12 * shake
+  let tr1 = tremor(t, hz, 1.0 + 10.0 * fe) * 0.12 * shake
+  let tr2 = tremor(t, hz, 2.0 + 10.0 * fe) * 0.12 * shake
+  let tr3 = tremor(t, hz, 3.0 + 10.0 * fe) * 0.12 * shake
+  let hb = floor(2.0 * t + 0.5)
+  let kick = exp(-5.0 * fract(2.0 * t + 0.5))
+  let ja = (hash3(i32(hb), i32(e), 5) - 0.5) * 0.5 * kick
+  let jb = (hash3(i32(hb), i32(e), 6) - 0.5) * 0.5 * kick
+  let whip = eye_whip(e) * sin((slam - 0.65) * 20.0) * smoothstep(0.65, 0.7, slam) * (1.0 - smoothstep(0.7, 0.95, slam))
+  let a0 = 0.1 * eye_side(e) + alive(t, 0.04, 31.0 + 10.0 * fe, 0.31)
+  let b0 = 0.06 + alive(t, 0.04, 32.0 + 10.0 * fe, 0.31)
+  let a1 = a0 + tr0 + ja
+  let b1 = b0 + tr1 + jb - 0.5 * whip
+  let a2 = a1 + 0.45 * toward.z + tr2
+  let b2 = b1 + 0.12 + 0.45 * toward.x + tr3 + whip
+  let p1 = root + heading(a0, b0) * (0.4 * len)
+  let p2 = p1 + heading(a1, b1) * (0.35 * len)
+  let p3 = p2 + heading(a2, b2) * (0.25 * len)
+  select(select(select(p3, p2, k == 2u), p1, k == 1u), root, k == 0u)
+}
+
+fn stalks_d[S](q: p3@S, t: f, slam: f) -> f {
+  var d = 1000.0
+  for e in 0..2 {
+    let p0 = stalk_pt(e, 0u, t, slam)
+    let p1 = stalk_pt(e, 1u, t, slam)
+    let p2 = stalk_pt(e, 2u, t, slam)
+    let p3 = stalk_pt(e, 3u, t, slam)
+    let len = eye_len(e)
+    let g0 = eye_girth0(e)
+    let g1 = eye_girth1(e)
+    d = min(d, bone(q, p0, unit(p1 - p0), 0.4 * len, g0, mix(g0, g1, 0.4)))
+    d = min(d, bone(q, p1, unit(p2 - p1), 0.35 * len, mix(g0, g1, 0.4), mix(g0, g1, 0.75)))
+    d = min(d, bone(q, p2, unit(p3 - p2), 0.25 * len, mix(g0, g1, 0.75), g1))
+  }
+  d
+}
+
+fn eyes_d[S](q: p3@S, o: p3@S, t: f, slam: f) -> f = min(sphere(q - (o + stalk_pt(0u, 3u, t, slam)), eye_radius(0u)), sphere(q - (o + stalk_pt(1u, 3u, t, slam)), eye_radius(1u)))
+
+# The socket faces the audience 0.17 below it and turns 0.2 of the way to the look (lookOf).
+fn eye_front(e: u, c: v3, t: f) -> v3 {
+  let look = unit(eye_target(e, t) - c)
+  let facing = unit(unit(AUD - c) - UP * 0.17)
+  unit(mix(facing, look, 0.2))
+}
+# Lid angles (radians from the top, or bottom, toward the front): rest upper 0.1 * pi/2, lower at
+# LID_MIN 0.06; a blink brings both to pi/2 + 0.08.
+fn lid_upper(e: u, t: f) -> f = mix(max(0.1 * 1.5707963, 0.06), 1.6507963, eye_blink(e, t))
+fn lid_lower(e: u, t: f) -> f = mix(0.06, 1.6507963, eye_blink(e, t))
+
+# A lid: a spherical lune of radius `rad` hinged on the eye's side axis, from LID_BACK (-0.4) behind the
+# top (from = 1) or bottom (from = -1) forward to `hi`; a thin shell cut by the dihedral wedge.
+fn lune[S](q: p3@S, o: p3@S, c: v3, f: v3, up0: v3, from: f, hi: f, rad: f) -> f {
+  let r = q - (o + c)
+  let nh = up0 * (-from * sin(hi)) + f * cos(hi)
+  let nl = up0 * (from * sin(0.4)) + f * cos(0.4)
+  let wedge = max(r.x * nh.x + r.y * nh.y + r.z * nh.z, -(r.x * nl.x + r.y * nl.y + r.z * nl.z))
+  max(abs(length(r) - rad) - 0.03, wedge)
+}
+
+fn lids_d[S](q: p3@S, o: p3@S, t: f, slam: f) -> f {
+  var d = 1000.0
+  for e in 0..2 {
+    let c = stalk_pt(e, 3u, t, slam)
+    let f = eye_front(e, c, t)
+    let side0 = unit(cross(f, UP))
+    let up0 = cross(side0, f)
+    let rad = eye_radius(e)
+    d = min(d, min(lune(q, o, c, f, up0, 1.0, lid_upper(e, t), 1.12 * rad), lune(q, o, c, f, up0, -1.0, lid_lower(e, t), 1.07 * rad)))
+  }
+  d
+}
+
+# Two cream teeth high on the pebble's front (MOUTH hinge [4.74, 0.8, -0.1], tips [4.99, 0.18]), 0.23 either
+# side, flat plates (girth 0.25, aspect 0.4 along +x). The jaw rests at 0.1 and chatters (sin 2.7 t).
+fn jaw_of(t: f) -> f = clamp(0.1 + 0.1 * max(sin(2.7 * t), 0.0), 0.0, 1.2)
+fn tooth_hinge(i: u) -> v3 = [4.74, 0.8, -0.1 + select(-0.23, 0.23, i == 0u)]
+fn tooth_tip(i: u, t: f) -> v3 = [4.99 + 0.28 * jaw_of(t), 0.18 - 0.22 * jaw_of(t), -0.1 + select(-0.23, 0.23, i == 0u)]
+
+fn teeth_d[S](q: p3@S, t: f) -> f {
+  var d = 1000.0
+  for i in 0..2 {
+    let hinge = tooth_hinge(i)
+    let tip = tooth_tip(i, t)
+    let u = unit(tip - hinge)
+    map k = q |> move(-(hinge + tip) * 0.5) |> rot_z(atan2(-u.x, u.y))
+    d = min(d, round_box(k.p - k.pt(0.0, 0.0, 0.0), [0.1, 0.5 * length(tip - hinge), 0.21], 0.08))
+  }
+  d
+}
+
+# ================= the back: back/lighthouse.ts =================
+
+# The low dark rock: spine [-2.6, 1.15, -0.5] -> [0.9, 1.35, -0.3], girth 1.9 (0.75 + 0.25 sin(pi m)),
+# section aspect 0.42.
+fn rock_d[S](q: p3@S, o: p3@S) -> f {
+  let a = ellipsoid(q - (o + [-1.85, 1.193, -0.457]), [0.8, 0.69, 1.64])
+  let b = ellipsoid(q - (o + [-0.85, 1.25, -0.4]), [1.2, 0.8, 1.9])
+  let c = ellipsoid(q - (o + [0.15, 1.307, -0.343]), [0.8, 0.69, 1.64])
+  smin(smin(a, b, 0.5), c, 0.5)
+}
+
+# The tower rocks on its rock a beat after the slam (swing 0.14) and never stands quite still (0.015).
+fn tower_rock(t: f, slam: f) -> f = alive(t, 0.015, 51.0, 0.3) + 0.14 * sin((slam - 0.62) * 24.0) * smoothstep(0.62, 0.68, slam) * (1.0 - smoothstep(0.7, 1.0, slam))
+# Leaning back and to the left: lean [-0.26, 1, -0.2].
+fn tower_dir(t: f, slam: f) -> v3 {
+  let r = tower_rock(t, slam)
+  unit([-0.26 + r, 1.0, -0.2 + 0.4 * r])
+}
+
+# Height 6.4, girth 1.05 -> 0.72, its top open (the lantern stands on it).
+fn tower_d[S](q: p3@S, t: f, slam: f) -> f {
+  let u = tower_dir(t, slam)
+  map k = q |> move(-TOWER_FOOT) |> rot_z(atan2(-u.x, u.y)) |> rot_x(atan2(u.z, length([u.x, u.y])))
+  max(round_cone(k.p, k.pt(0.0, 0.0, 0.0), k.pt(0.0, TOWER_H, 0.0), 1.05, 0.72), (k.p - k.pt(0.0, 0.0, 0.0)).y - TOWER_H)
+}
+
+# The broken lantern room on the tower's top: 1.0 tall, girth 0.56 -> 0.5, a glass wall bitten open on
+# one side (the sphere at [0.42, 7.45, 0.25]), six black mullions, a warm lamp inside.
+fn glass_d[S](q: p3@S, t: f, slam: f) -> f {
+  let u = tower_dir(t, slam)
+  map k = q |> move(-TOWER_FOOT) |> rot_z(atan2(-u.x, u.y)) |> rot_x(atan2(u.z, length([u.x, u.y])))
+  let y = (k.p - k.pt(0.0, 0.0, 0.0)).y
+  let wall = max(abs(round_cone(k.p, k.pt(0.0, 6.4, 0.0), k.pt(0.0, 7.4, 0.0), 0.56, 0.5)) - 0.03, max(6.42 - y, y - 7.4))
+  ssub(wall, sphere(k.p - k.pt(0.42, 7.45, 0.25), 0.5), 0.05)
+}
+
+fn mullions_d[S](q: p3@S, t: f, slam: f) -> f {
+  let u = tower_dir(t, slam)
+  map k = q |> move(-TOWER_FOOT) |> rot_z(atan2(-u.x, u.y)) |> rot_x(atan2(u.z, length([u.x, u.y])))
+  var d = 1000.0
+  for j in 0..6 {
+    let a = f32(j) * 1.0471976 + 0.26
+    d = min(d, capsule(k.p, k.pt(0.53 * cos(a), 6.4, 0.53 * sin(a)), k.pt(0.5 * cos(a), 7.42, 0.5 * sin(a)), 0.05))
+  }
+  ssub(d, sphere(k.p - k.pt(0.42, 7.45, 0.25), 0.5), 0.05)
+}
+
+fn lamp_d[S](q: p3@S, t: f, slam: f) -> f {
+  let u = tower_dir(t, slam)
+  map k = q |> move(-TOWER_FOOT) |> rot_z(atan2(-u.x, u.y)) |> rot_x(atan2(u.z, length([u.x, u.y])))
+  min(sphere(k.p - k.pt(0.0, 6.78, 0.0), 0.22), capsule(k.p, k.pt(0.0, 6.4, 0.0), k.pt(0.0, 6.62, 0.0), 0.08))
+}
+
+# The gallery round the top (galleryRound): level, at 0.9 of the tower, g1 + 0.32 out; a cream deck
+# ring (girth 0.13 * aspect 1.6 -> tube 0.14) and 18 black rails under a top rail.
+fn gallery_c(t: f, slam: f) -> v3 = TOWER_FOOT + tower_dir(t, slam) * (0.9 * TOWER_H)
+
+fn gallery_d[S](q: p3@S, o: p3@S, t: f, slam: f) -> f {
+  let r = q - (o + gallery_c(t, slam))
+  length([length([r.x, r.z]) - 1.04, r.y]) - 0.14
+}
+
+fn rails_d[S](q: p3@S, o: p3@S, t: f, slam: f) -> f {
+  let c = gallery_c(t, slam)
+  let r = q - (o + c)
+  var d = length([length([r.x, r.z]) - 1.0, r.y - 0.55]) - 0.04
+  for j in 0..18 {
+    let a = f32(j) * 0.34906585
+    d = min(d, capsule(q, o + c + [1.02 * cos(a), 0.08, 1.02 * sin(a)], o + c + [1.0 * cos(a), 0.55, 1.0 * sin(a)], 0.035))
+  }
+  d
+}
+
+# Three gulls wheeling round the top at their own heights and rates, flapping (6.5 + 0.7 i Hz); at the
+# slam they scatter out and up and drift back. Cream Vs, black wing tips (gullsRound).
+fn gull_scatter(slam: f) -> f = smoothstep(0.62, 0.75, slam) * (1.0 - smoothstep(0.85, 1.0, slam))
+fn gull_turn(g: u, t: f) -> f = t * select(-0.33, 0.42, g % 2u == 0u) + f32(g) * 1.3
+fn gull_body(g: u, t: f, slam: f) -> v3 {
+  let fg = f32(g)
+  let top = TOWER_FOOT + tower_dir(t, slam) * TOWER_H
+  let turn = gull_turn(g, t)
+  let rho = 2.2 + 0.55 * fg + gull_scatter(slam) * (2.5 + 0.4 * fg)
+  top + [cos(turn) * rho, 0.9 + 0.45 * fg + sin(0.7 * t + fg) * 0.35 + gull_scatter(slam) * 1.2, sin(turn) * rho]
+}
+fn gull_tip_up(g: u, t: f) -> f = 0.18 + 0.26 * sin(t * (6.5 + 0.7 * f32(g)) + f32(g) * 2.1)
+
+fn gulls_d[S](q: p3@S, o: p3@S, t: f, slam: f) -> f {
+  var d = 1000.0
+  for g in 0..3 {
+    let b = gull_body(g, t, slam)
+    let radial = [cos(gull_turn(g, t)), 0.0, sin(gull_turn(g, t))]
+    let up = [0.0, gull_tip_up(g, t), 0.0]
+    let wl = min(capsule(q, o + b - radial * 0.55 + up, o + b - radial * 0.2, 0.045), capsule(q, o + b - radial * 0.2, o + b, 0.085))
+    let wr = min(capsule(q, o + b, o + b + radial * 0.2, 0.085), capsule(q, o + b + radial * 0.2, o + b + radial * 0.55 + up, 0.045))
+    d = min(d, min(wl, wr))
+  }
+  d
+}
+
+# ================= the whole crab =================
+
+pub fn fiddler_sdf(p: v3, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f, claw_out: f, small_lift: f, slam_phase: f, click_phase: f) -> f {
+  let q = [p.x, p.y, p.z]@Fiddler
+  map b = q |> move(-body_o(pose_y, lean_z)) |> rot_y(-yaw) |> rot_x(-roll)
+  let bq = b.p
+  let ob = b.pt(0.0, 0.0, 0.0)
+  var d = legs_d(q, pose_y, lean_z, roll, yaw)
+  d = min(d, pebble_d(bq, ob))
+  d = min(d, arm_d(bq, t, claw_lift, claw_out, slam_phase))
+  d = min(d, hand_d(bq, t, claw_lift, claw_out, slam_phase))
+  d = min(d, dactyl_d(bq, t, claw_lift, claw_out, slam_phase, click_phase))
+  d = min(d, cutter_arm_d(bq, t, small_lift, slam_phase))
+  d = min(d, cutter_palm_d(bq, t, small_lift, slam_phase))
+  d = min(d, cutter_fingers_d(bq, t, small_lift, slam_phase))
+  d = min(d, stalks_d(bq, t, slam_phase))
+  d = min(d, eyes_d(bq, ob, t, slam_phase))
+  d = min(d, lids_d(bq, ob, t, slam_phase))
+  d = min(d, teeth_d(bq, t))
+  d = min(d, rock_d(bq, ob))
+  d = min(d, tower_d(bq, t, slam_phase))
+  d = min(d, glass_d(bq, t, slam_phase))
+  d = min(d, mullions_d(bq, t, slam_phase))
+  d = min(d, lamp_d(bq, t, slam_phase))
+  d = min(d, gallery_d(bq, ob, t, slam_phase))
+  d = min(d, rails_d(bq, ob, t, slam_phase))
+  min(d, gulls_d(bq, ob, t, slam_phase))
+}
+
+# Which part the point is on: the nearest of the same distances fiddler_sdf takes the minimum of.
+fn fiddler_part(p: v3, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f, claw_out: f, small_lift: f, slam: f, click: f) -> i {
+  let q = [p.x, p.y, p.z]@Fiddler
+  map b = q |> move(-body_o(pose_y, lean_z)) |> rot_y(-yaw) |> rot_x(-roll)
+  let bq = b.p
+  let ob = b.pt(0.0, 0.0, 0.0)
+  var best = legs_d(q, pose_y, lean_z, roll, yaw)
+  var id = P_LEG
+  let d0 = pebble_d(bq, ob)
+  if d0 < best { best = d0
+    id = P_PEBBLE }
+  let d2 = arm_d(bq, t, claw_lift, claw_out, slam)
+  if d2 < best { best = d2
+    id = P_ARM }
+  let d3 = hand_d(bq, t, claw_lift, claw_out, slam)
+  if d3 < best { best = d3
+    id = P_HAND }
+  let d4 = dactyl_d(bq, t, claw_lift, claw_out, slam, click)
+  if d4 < best { best = d4
+    id = P_DACTYL }
+  let d5 = cutter_arm_d(bq, t, small_lift, slam)
+  if d5 < best { best = d5
+    id = P_CUT_ARM }
+  let d6 = cutter_palm_d(bq, t, small_lift, slam)
+  if d6 < best { best = d6
+    id = P_CUT_PALM }
+  let d7 = cutter_fingers_d(bq, t, small_lift, slam)
+  if d7 < best { best = d7
+    id = P_CUT_FINGER }
+  let d8 = stalks_d(bq, t, slam)
+  if d8 < best { best = d8
+    id = P_STALK }
+  let d9 = eyes_d(bq, ob, t, slam)
+  if d9 < best { best = d9
+    id = P_EYE }
+  let d10 = lids_d(bq, ob, t, slam)
+  if d10 < best { best = d10
+    id = P_LID }
+  let d11 = teeth_d(bq, t)
+  if d11 < best { best = d11
+    id = P_TOOTH }
+  let d12 = rock_d(bq, ob)
+  if d12 < best { best = d12
+    id = P_ROCK }
+  let d13 = tower_d(bq, t, slam)
+  if d13 < best { best = d13
+    id = P_TOWER }
+  let d14 = gallery_d(bq, ob, t, slam)
+  if d14 < best { best = d14
+    id = P_GALLERY }
+  let d15 = rails_d(bq, ob, t, slam)
+  if d15 < best { best = d15
+    id = P_RAIL }
+  let d16 = glass_d(bq, t, slam)
+  if d16 < best { best = d16
+    id = P_GLASS }
+  let d17 = mullions_d(bq, t, slam)
+  if d17 < best { best = d17
+    id = P_MULLION }
+  let d18 = lamp_d(bq, t, slam)
+  if d18 < best { best = d18
+    id = P_LAMP }
+  let d19 = gulls_d(bq, ob, t, slam)
+  if d19 < best { best = d19
+    id = P_GULL }
+  id
+}
+
+# ================= materials (the TS inks, upgraded to wet chitin and PBR) =================
+
+# Every part shades through this one stack (the material check wants the same lobes on every path; parts vary
+# the weights): wet chitin-style base (Lambert under GGX with a water-film coat, on a tilted normal), wrapped
+# subsurface, a thin oily film, a feather sheen, emission.
+fn skin(albedo: rgb, rough: f, coat_w: f, tilt: rgb, sss_col: rgb, sss_r: f, film_w: f, sheen_col: rgb, glow: rgb) -> Bsdf {
+  wet(albedo, rough, coat_w, tilt) + sss(sss_col, sss_r) + film(film_w, 1.45, 420.0) + sheen(sheen_col, 0.4) + emit_lobe(glow)
+}
+
+# pebble.ts paint by s (1 on the crown, -1 under the belly): dark body ink, two brick growth lines
+# (s = 0.32, 0.12), a black rim line at s = -0.1, cream belly below. Upgraded: wet clearcoat (0.9) over
+# micro-granules laid on carapace_dome_warp coordinates (pitch 0.09, a smooth pebble's 0.14 amplitude).
+fn mat_pebble(bp: v3, n: rgb) -> Bsdf {
+  let r = bp - [1.72, 0.15, 0.0]
+  let ny = r.y / 1.6
+  let nz = r.z / 3.85
+  let s = ny / sqrt(ny * ny + nz * nz + 0.0004)
+  let dome = mix(BrickDark, Brick, 1.0 - cut(abs(s - 0.32), 0.022))
+  let lined = mix(dome, Brick, 1.0 - cut(abs(s - 0.12), 0.018))
+  let rim = 1.0 - cut(abs(s + 0.1), 0.03)
+  let albedo = mix(mix(Cream, lined, cut(s, -0.1)), Black, rim)
+  skin(albedo, 0.34, 0.9, granules(carapace_dome_warp(r, [3.3, 1.6, 3.85]), n, 0.09, 0.14), [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+}
+
+# Nearest leg station: [m along the whole leg (0 root, 1 toe), s (up the section), leg, segment].
+fn leg_coords(p: v3, pose_y: f, lean_z: f, roll: f, yaw: f) -> v4 {
+  var best = 1000.0
+  var out = [0.0, 0.0, 0.0, 0.0]
+  let up = body_vec(UP, roll, yaw)
+  for i in 0..8 {
+    for j in 0..3 {
+      let a = leg_joint(i, j, pose_y, lean_z, roll, yaw)
+      let b = leg_joint(i, j + 1u, pose_y, lean_z, roll, yaw)
+      let hd = seg_near(p, a, b)
+      let dd = hd.y - mix(leg_r(j), leg_r(j + 1u), hd.x)
+      if dd < best {
+        best = dd
+        let u = unit(b - a)
+        let radial = unit(p - a - (b - a) * hd.x + [0.0, 0.00001, 0.0])
+        let upn = unit(up - u * dot(up, u) + [0.0, 0.0, 0.001 * leg_side(i)])
+        let start = select(select(7.8, 4.0, j == 1u), 0.0, j == 0u)
+        let span = select(select(1.6, 3.8, j == 1u), 4.0, j == 0u)
+        out = [(start + span * hd.x) / 9.4, dot(radial, upn), f32(i), f32(j)]
+      }
+    }
+  }
+  out
+}
+
+# slim.ts: dark body ink on top, cream beneath, a cream band and a black ring at each joint, a dark point.
+fn mat_leg(p: v3, n: rgb, pose_y: f, lean_z: f, roll: f, yaw: f) -> Bsdf {
+  let c = leg_coords(p, pose_y, lean_z, roll, yaw)
+  let m = c.x
+  let near = min(abs(m - 0.4255), abs(m - 0.8298))
+  let shell = mix(Cream, Brick, cut(c.y, -0.3))
+  let albedo = mix(mix(mix(shell, Cream, 1.0 - cut(near, 0.03)), Black, 1.0 - cut(near, 0.012)), Black, cut(m, 0.9))
+  let i = u32(c.z + 0.5)
+  let j = u32(c.w + 0.5)
+  let a = leg_joint(i, j, pose_y, lean_z, roll, yaw)
+  let axis = leg_joint(i, j + 1u, pose_y, lean_z, roll, yaw) - a
+  skin(albedo, 0.28, 0.65, limb_tilt(p - a, axis, n, [0.05, 0.5]), [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+}
+
+# The crusher's arm: brick under a cream top (its `paint`), a black ring at the elbow.
+fn mat_arm(bp: v3, n: rgb, t: f, lift: f, out: f, slam: f) -> Bsdf {
+  let w = crusher_wrist(t, lift, out, slam)
+  let e = ik_mid(SHOULDER_R, w, ARM_A, ARM_B, [0.0, 0.6, 1.0])
+  let h0 = seg_near(bp, SHOULDER_R, e)
+  let h1 = seg_near(bp, e, w)
+  let upper = h0.y - mix(0.912, 0.77, h0.x) < h1.y - mix(0.77, 0.638, h1.x)
+  let m = select(0.516 + 0.484 * h1.x, 0.516 * h0.x, upper)
+  let a = select(e, SHOULDER_R, upper)
+  let b = select(w, e, upper)
+  let hh = select(h1.x, h0.x, upper)
+  let u = unit(b - a)
+  let radial = unit(bp - a - (b - a) * hh + [0.0, 0.00001, 0.0])
+  let s = dot(radial, unit(UP - u * dot(UP, u) + [0.0, 0.0, 0.001]))
+  let albedo = mix(mix(Brick, Cream, cut(s, -0.3)), Black, 1.0 - cut(abs(m - 0.516), 0.02))
+  skin(albedo, 0.3, 0.7, limb_tilt(bp - a, b - a, n, [0.08, 0.5]), [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+}
+
+# The point in the hand map, by the map's own stages.
+fn hand_local(bp: v3, t: f, lift: f, out: f, slam: f) -> v3 {
+  let ang = frame_ang(crusher_along(lift, out, slam), crusher_open(lift, out, slam))
+  stage_y(stage_x(stage_z(bp - crusher_wrist(t, lift, out, slam), ang.x), ang.y), ang.z)
+}
+
+# claws/fiddler.ts hand paint: accent red to cream fingers along a ragged line (0.6 + 0.03 sin 6 pi v),
+# three engraved lines down each face of the palm, a black point and a black wrist. m along the hand is
+# claw_arc_warp's arc coordinate. Upgraded: wet coat 0.85 over fine granules.
+fn mat_hand(bp: v3, n: rgb, t: f, lift: f, out: f, slam: f) -> Bsdf {
+  let hl = hand_local(bp, t, lift, out, slam)
+  let lk = crusher_len_k(slam)
+  let wk = 1.0 / sqrt(lk)
+  let m = claw_arc_warp(hl, [0.0, 0.0, 0.0], [0.0, HAND_LEN * lk, -0.2 * HAND_FAT * wk], 0.0).x
+  let v = fract(atan2(hl.x * 2.0, hl.z - hand_side(m) * HAND_FAT * wk) / 6.2831853 + 1.0)
+  let ragged = 0.6 + 0.03 * sin(v * 18.849556)
+  let lines = (1.0 - cut(cos((6.0 * v + 1.5 * m) * 3.14159265), -0.93)) * (1.0 - cut(m, 0.5))
+  let body = mix(mix(Accent, Cream, cut(m, ragged)), Black, lines)
+  let albedo = mix(mix(body, Black, cut(m, 0.96)), Black, 1.0 - cut(m, 0.025))
+  skin(albedo, 0.22, 0.85, granules(hl, n, 0.07, 0.2), [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+}
+
+# The dactyl: accent at its hinge, cream from 0.2 of its length, a black point past 0.93.
+fn mat_dactyl(bp: v3, n: rgb, t: f, lift: f, out: f, slam: f, click: f) -> Bsdf {
+  let lk = crusher_len_k(slam)
+  let wk = 1.0 / sqrt(lk)
+  let dl = stage_x(hand_local(bp, t, lift, out, slam) - [0.0, 0.55 * HAND_LEN * lk, 0.45 * HAND_FAT * wk], crusher_gape(lift, slam, click))
+  let s0 = seg_near(dl, [0.0, 0.0, 0.0], [0.0, 1.42877, -0.17953])
+  let s1 = seg_near(dl, [0.0, 1.42877, -0.17953], [0.0, 2.76871, -0.70696])
+  let s2 = seg_near(dl, [0.0, 2.76871, -0.70696], [0.0, 3.93649, -1.54949])
+  let m01 = select(s1.x + 1.0, s0.x, s0.y < s1.y)
+  let m = select(s2.x + 2.0, m01, min(s0.y, s1.y) < s2.y) / 3.0
+  let albedo = mix(mix(Accent, Cream, cut(m, 0.2)), Black, cut(m, 0.93))
+  skin(albedo, 0.2, 0.85, granules(dl, n, 0.07, 0.2), [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+}
+
+# The cutter's arm: mottle-free brick over cream, black elbow ring (claws/base.ts default arm paint).
+fn mat_cut_arm(bp: v3, n: rgb, t: f, small_lift: f, slam: f) -> Bsdf {
+  let w = cutter_wrist(t, small_lift, slam)
+  let e = cutter_elbow(t, small_lift, slam)
+  let h0 = seg_near(bp, SHOULDER_L, e)
+  let h1 = seg_near(bp, e, w)
+  let upper = h0.y < h1.y
+  let m = select(0.51 + 0.49 * h1.x, 0.51 * h0.x, upper)
+  let a = select(e, SHOULDER_L, upper)
+  let b = select(w, e, upper)
+  let u = unit(b - a)
+  let radial = unit(bp - a - (b - a) * select(h1.x, h0.x, upper) + [0.0, 0.00001, 0.0])
+  let s = dot(radial, unit(UP - u * dot(UP, u) + [0.0, 0.0, 0.001]))
+  let albedo = mix(mix(Cream, Brick, cut(s, -0.25)), Black, 1.0 - cut(abs(m - 0.51), 0.022))
+  skin(albedo, 0.3, 0.7, limb_tilt(bp - a, b - a, n, [0.05, 0.5]), [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+}
+
+fn cutter_local(bp: v3, t: f, small_lift: f, slam: f) -> v3 {
+  let ang = cutter_ang(t, small_lift, slam)
+  stage_y(stage_x(stage_z(bp - cutter_wrist(t, small_lift, slam), ang.x), ang.y), ang.z)
+}
+
+# The fiddler's cutter palm: body brick, one cream band beneath, a black wrist.
+fn mat_cut_palm(bp: v3, n: rgb, t: f, small_lift: f, slam: f) -> Bsdf {
+  let cl = cutter_local(bp, t, small_lift, slam)
+  let m = clamp(cl.y / CUT_PALM, 0.0, 1.0)
+  let s = cl.x / max(length([cl.x, cl.z]), 0.0001)
+  let albedo = mix(mix(Brick, Cream, cut(-s, 0.3)), Black, 1.0 - cut(m, 0.04))
+  skin(albedo, 0.3, 0.7, granules(cl, n, 0.05, 0.2), [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+}
+
+# The cutter's horns: brick to cream past 0.56, a black point past 0.965.
+fn mat_cut_finger(bp: v3, n: rgb, t: f, small_lift: f, slam: f) -> Bsdf {
+  let cl = cutter_local(bp, t, small_lift, slam)
+  let g = cutter_gape(t, slam)
+  let fd = stage_x(cl - [0.0, 1.914, 0.0832], g)
+  let ff = stage_x(cl - [0.0, 1.914, -0.0832], -0.35 * g)
+  let a0 = seg_near(fd, [0.0, 0.0, 0.0], [0.0, 1.01441, -0.20563])
+  let a1 = seg_near(fd, [0.0, 1.01441, -0.20563], [0.0, 1.8686, -0.79004])
+  let b0 = seg_near(ff, [0.0, 0.0, 0.0], [0.0, 1.01441, 0.20563])
+  let b1 = seg_near(ff, [0.0, 1.01441, 0.20563], [0.0, 1.8686, 0.79004])
+  let ma = select(0.5 + 0.5 * a1.x, 0.5 * a0.x, a0.y < a1.y)
+  let mb = select(0.5 + 0.5 * b1.x, 0.5 * b0.x, b0.y < b1.y)
+  let m = select(mb, ma, min(a0.y, a1.y) < min(b0.y, b1.y))
+  let albedo = mix(mix(Brick, Cream, cut(m, 0.56)), Black, cut(m, 0.965))
+  skin(albedo, 0.25, 0.75, granules(cl, n, 0.05, 0.2), [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+}
+
+# The stalks: vermilion (the great claw's ink), a black ring at every seventh, a dark collar leaving the shell.
+fn mat_stalk(bp: v3, n: rgb, t: f, slam: f) -> Bsdf {
+  var best = 1000.0
+  var m = 0.0
+  for e in 0..2 {
+    let p0 = stalk_pt(e, 0u, t, slam)
+    let p1 = stalk_pt(e, 1u, t, slam)
+    let p2 = stalk_pt(e, 2u, t, slam)
+    let p3 = stalk_pt(e, 3u, t, slam)
+    let s0 = seg_near(bp, p0, p1)
+    let s1 = seg_near(bp, p1, p2)
+    let s2 = seg_near(bp, p2, p3)
+    if s0.y < best {
+      best = s0.y
+      m = 0.4 * s0.x
+    }
+    if s1.y < best {
+      best = s1.y
+      m = 0.4 + 0.35 * s1.x
+    }
+    if s2.y < best {
+      best = s2.y
+      m = 0.75 + 0.25 * s2.x
+    }
+  }
+  let albedo = mix(mix(Accent, Black, 1.0 - cut(abs(fract(m * 7.0) - 0.5), 0.08)), BrickDark, 1.0 - cut(m, 0.07))
+  skin(albedo, 0.3, 0.7, granules(bp, n, 0.04, 0.15), [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+}
+
+# The nearer eye: 0 right, 1 left.
+# u32 of a float select: a `select(1u, 0u, ...)` literal pair is emitted without its suffix (E701).
+fn eye_of(bp: v3, t: f, slam: f) -> u = u32(select(1.0, 0.0, length(bp - stalk_pt(0u, 3u, t, slam)) < length(bp - stalk_pt(1u, 3u, t, slam))))
+
+# stalk_eyes.ts ball paint: bone-white all round, a big black pupil (0.42 of the radius) slid 0.32 toward
+# the look, a glint (0.34 of the pupil) up and to its left, a thin black ring (0.06) round the front.
+# Upgraded: glossy wet cornea coat over a faintly translucent white.
+fn mat_eye(bp: v3, n: rgb, t: f, slam: f) -> Bsdf {
+  let e = eye_of(bp, t, slam)
+  let c = stalk_pt(e, 3u, t, slam)
+  let f = eye_front(e, c, t)
+  let side0 = unit(cross(f, UP))
+  let up0 = cross(side0, f)
+  let look = unit(eye_target(e, t) - c)
+  let gx = dot(look, side0) * 0.32
+  let gy = dot(look, up0) * 0.32
+  let d = unit(bp - c)
+  let z = dot(d, f)
+  let x = dot(d, side0)
+  let y = dot(d, up0)
+  let r = sqrt(max(1.0 - z * z, 0.0))
+  let front = cut(z, 0.0)
+  let pr = 0.42
+  let pupil = cut(pr - length([x - gx, y - gy]), 0.0) * front
+  let glint = cut(pr * 0.34 - length([x - (gx - pr * 0.35), y - (gy + pr * 0.45)]), 0.0) * front
+  let rim = cut(r, 0.94) * front
+  let albedo = mix(mix(mix(Cream, Black, pupil), [1.0, 1.0, 1.0], glint), Black, rim)
+  skin(albedo, 0.16, 1.0, [0.0, 0.0, 0.0], Cream * 0.5, 0.12, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+}
+
+# The lids: bone with a heavy black edge (0.2 rad), flushed 0.22 toward the great claw's vermilion.
+fn mat_lid(bp: v3, n: rgb, t: f, slam: f) -> Bsdf {
+  let e = eye_of(bp, t, slam)
+  let c = stalk_pt(e, 3u, t, slam)
+  let f = eye_front(e, c, t)
+  let side0 = unit(cross(f, UP))
+  let up0 = cross(side0, f)
+  let r = bp - c
+  let upper = dot(r, up0) >= 0.0
+  let from = select(-1.0, 1.0, upper)
+  let phi = atan2(dot(r, f), from * dot(r, up0))
+  let edge = select(lid_lower(e, t), lid_upper(e, t), upper) - phi
+  let albedo = mix(mix(Cream, Accent, 0.22), Black, 1.0 - cut(edge, 0.2))
+  skin(albedo, 0.35, 0.6, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+}
+
+fn mat_tooth(n: rgb) -> Bsdf = skin(Cream, 0.32, 0.5, [0.0, 0.0, 0.0], Cream * 0.4, 0.1, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+
+# Dark stone with pale strata (sin(21 v + 5 m)); upgraded with a wet sea-spray coat.
+fn mat_rock(bp: v3, n: rgb) -> Bsdf {
+  let m = clamp((bp.x + 2.6) / 3.5, 0.0, 1.0)
+  let spine = mix([-2.6, 1.15, -0.5], [0.9, 1.35, -0.3], m)
+  let r = bp - spine
+  let v = atan2(r.y / 0.42, r.z) / 6.2831853
+  let albedo = mix(Bark, Stone, 1.0 - cut(abs(sin(v * 21.0 + m * 5.0)), 0.12))
+  skin(albedo * (0.85 + 0.15 * noise2([bp.x * 3.1, bp.z * 3.1])), 0.78, 0.35, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+}
+
+# Brickwork's mortar over a tower's (m, v) (lighthouse.ts `mortar`): course lines, joints offset half a brick.
+fn mortar(m: f, v: f, courses: f, round: f) -> f {
+  let course = 1.0 - cut(abs(fract(m * courses) - 0.5), 0.06)
+  let joint = (1.0 - cut(abs(fract(v * round + floor(m * courses) * 0.5) - 0.5), 0.06)) * 0.7
+  max(course, joint)
+}
+
+fn tower_local(bp: v3, t: f, slam: f) -> v3 {
+  let u = tower_dir(t, slam)
+  stage_x(stage_z(bp - TOWER_FOOT, atan2(-u.x, u.y)), atan2(u.z, length([u.x, u.y])))
+}
+
+# Salmon brick in 16 courses (joints at 10 round), a cream band below the gallery (m 0.74..0.8), three black
+# windows up one side. Upgraded: rough fired brick, ruin soot toward the top.
+fn mat_tower(bp: v3, n: rgb, t: f, slam: f) -> Bsdf {
+  let tl = tower_local(bp, t, slam)
+  let m = clamp(tl.y / TOWER_H, 0.0, 1.0)
+  let v = fract(atan2(tl.z, tl.x) / 6.2831853 + 1.0)
+  let brick = mix(Coral, Accent, mortar(m, v, 16.0, 10.0) * 0.75)
+  let band = cut(m, 0.74) * (1.0 - cut(m, 0.8))
+  let win = (1.0 - cut(abs(v - 0.3), 0.025)) * cut(abs(fract(m * 4.0) - 0.5), 0.38)
+  let albedo = mix(mix(brick, Cream, band), Black, win * (1.0 - cut(m, 0.86)))
+  let soot = 1.0 - 0.25 * smoothstep(0.7, 1.0, m) * (0.5 + 0.5 * noise2([v * 9.0, m * 7.0]))
+  skin(albedo * soot, 0.82, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+}
+
+fn mat_gallery(n: rgb) -> Bsdf = skin(Cream, 0.45, 0.3, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+fn mat_iron(n: rgb) -> Bsdf = skin([0.12, 0.11, 0.12], 0.4, 0.25, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+# The lantern's surviving glass: warm amber, a thin oily film, lit from within.
+fn mat_glass(n: rgb) -> Bsdf = skin([0.49, 0.39, 0.21], 0.06, 0.6, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0.0, 0.4, [0.0, 0.0, 0.0], [0.54, 0.33, 0.12])
+fn mat_lamp(n: rgb) -> Bsdf = skin(Cream, 0.9, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [4.0, 2.6, 1.2])
+
+# Cream Vs with black wing tips (|2m - 1| > 0.72); a soft feather sheen.
+fn mat_gull(bp: v3, n: rgb, t: f, slam: f) -> Bsdf {
+  var best = 1000.0
+  var w = 0.0
+  for g in 0..3 {
+    let b = gull_body(g, t, slam)
+    let dd = length(bp - b)
+    if dd < best {
+      best = dd
+      w = dot(bp - b, [cos(gull_turn(g, t)), 0.0, sin(gull_turn(g, t))]) / 0.55
+    }
+  }
+  skin(mix(Cream, Black, cut(abs(w), 0.72)), 0.6, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0.0, 0.0, Cream * 0.5, [0.0, 0.0, 0.0])
+}
+
+pub fn fiddler_mat(p: v3, n: rgb, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f, claw_out: f, small_lift: f, slam_phase: f, click_phase: f) -> Bsdf {
+  let id = fiddler_part(p, t, pose_y, lean_z, roll, yaw, claw_lift, claw_out, small_lift, slam_phase, click_phase)
+  let bp = body_local(p, pose_y, lean_z, roll, yaw)
+  if id == P_PEBBLE { return mat_pebble(bp, n) }
+  if id == P_LEG { return mat_leg(p, n, pose_y, lean_z, roll, yaw) }
+  if id == P_ARM { return mat_arm(bp, n, t, claw_lift, claw_out, slam_phase) }
+  if id == P_HAND { return mat_hand(bp, n, t, claw_lift, claw_out, slam_phase) }
+  if id == P_DACTYL { return mat_dactyl(bp, n, t, claw_lift, claw_out, slam_phase, click_phase) }
+  if id == P_CUT_ARM { return mat_cut_arm(bp, n, t, small_lift, slam_phase) }
+  if id == P_CUT_PALM { return mat_cut_palm(bp, n, t, small_lift, slam_phase) }
+  if id == P_CUT_FINGER { return mat_cut_finger(bp, n, t, small_lift, slam_phase) }
+  if id == P_STALK { return mat_stalk(bp, n, t, slam_phase) }
+  if id == P_EYE { return mat_eye(bp, n, t, slam_phase) }
+  if id == P_LID { return mat_lid(bp, n, t, slam_phase) }
+  if id == P_TOOTH { return mat_tooth(n) }
+  if id == P_ROCK { return mat_rock(bp, n) }
+  if id == P_TOWER { return mat_tower(bp, n, t, slam_phase) }
+  if id == P_GALLERY { return mat_gallery(n) }
+  if id == P_RAIL || id == P_MULLION { return mat_iron(n) }
+  if id == P_GLASS { return mat_glass(n) }
+  if id == P_LAMP { return mat_lamp(n) }
+  mat_gull(bp, n, t, slam_phase)
+}

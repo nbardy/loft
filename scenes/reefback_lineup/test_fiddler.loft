@@ -1,0 +1,77 @@
+# Standalone Meta Render Engine harness for the Fiddler (scenes/reefback_lineup/fiddler.loft):
+# Vis64 + ShadowMap + sun_sky + tonemap_aces, the crab alone on a wet sandbar at its feet' floor.
+# The pose channels are params, so `loft-tools serve` can pose it live (`POST /render` live params persist:
+# pass every channel explicitly, and "audit_hdr": 0 on beauty frames).
+use self::fiddler::{fiddler_sdf, fiddler_mat}
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::materials::bsdf::{ggx, coat}
+use stdlib::noise::value::{fbm2}
+use stdlib::sdf::solid::{box_sdf}
+
+space World
+
+# Deterministic still time (seconds); negative uses the live clock.
+param sim_time: f = -1.0 in -1.0..64.0
+param pose_y: f = 0.0 in -1.0..1.0
+param lean_z: f = 0.0 in -1.5..1.5
+param roll: f = 0.0 in -0.3..0.3
+param yaw: f = 0.0 in -0.6..0.6
+param claw_lift: f = 0.0 in 0.0..1.0
+param claw_out: f = 0.0 in 0.0..1.0
+param small_lift: f = 0.0 in 0.0..1.0
+param slam_phase: f = 0.0 in 0.0..1.0
+param click_phase: f = 0.0 in 0.0..1.0
+
+fn clock() -> f = if sim_time >= 0.0 { sim_time } else { time }
+
+# The crab in its own coordinates; the box bounds every pose (landed claw tip x 14, gulls y 12, legs z +-10).
+kind FiddlerCrab @World (seed: f = 0.0) {
+  bound(high) = if high { [16.5, 13.5, 13.0]@World } else { [-10.5, -2.0, -11.5]@World }
+
+  trace(p) {
+    let q = (p - [0.0, 0.0, 0.0]@World).xyz
+    let d = fiddler_sdf(q, clock(), pose_y, lean_z, roll, yaw, claw_lift, claw_out, small_lift, slam_phase, click_phase)
+    max(d, box_sdf(p - [3.0, 5.75, 0.75]@World, [13.5, 7.75, 12.25]))
+  }
+
+  material(p, n) = fiddler_mat((p - [0.0, 0.0, 0.0]@World).xyz, n, clock(), pose_y, lean_z, roll, yaw, claw_lift, claw_out, small_lift, slam_phase, click_phase)
+}
+
+# Wet sand at the floor (y = -1.7): rippled, puddled with a glossy film.
+kind Sandbar @World (radius: f = 40.0) {
+  bound(high) = if high { [40.0, -1.7, 40.0]@World } else { [-40.0, -1.78, -40.0]@World }
+  trace(p) = box_sdf(p - [0.0, -1.74, 0.0]@World, [40.0, 0.04, 40.0])
+  material(p, n) {
+    let rip = fbm2([p.x * 0.9, 0.0, p.z * 1.6])
+    let puddle = smoothstep(0.45, 0.7, rip)
+    ggx(mix([0.40, 0.31, 0.21], [0.30, 0.24, 0.17], puddle), mix(0.7, 0.12, puddle), 0.0) + coat(0.8 * puddle, 0.06)
+  }
+}
+
+fn reef_sky(rd: rgb, sun: rgb) -> rgb {
+  let up = clamp(rd.y, 0.0, 1.0)
+  let sky = mix([0.86, 0.62, 0.42], [0.20, 0.30, 0.55], sqrt(up))
+  sky + [1.0, 0.8, 0.5] * pow(max(0.0, dot(rd, sun)), 12.0) * 0.6
+}
+
+# The lineup's single, pulled back to hold the whole banner and lighthouse: three-quarter front, low.
+camera Main {
+  eye: [34.0, 9.0, 22.0]@World,
+  at: [2.0, 4.2, 0.5]@World,
+  fov: 34deg
+}
+
+build {
+  emit FiddlerCrab(seed: 0.0)
+  emit Sandbar(radius: 40.0)
+}
+
+schedule Main {
+  use_camera(Main)
+  cull_indirect(FiddlerCrab, Sandbar)
+  render_bundle(Vis64) { draw_indirect(FiddlerCrab, Sandbar) }
+  find_shadow_map(FiddlerCrab, size: 2048)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.42, 0.62, 0.66])
+  tonemap_aces(ColorHdr, sky: reef_sky)
+}
