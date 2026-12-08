@@ -78,3 +78,19 @@ The task says "3 gulls". `TOWER.gulls` in lighthouse.ts is **5**, and 01_wide_V.
   `build_fiddler_grids(claw_raise=1, claw_open=…)` reproduces it.
 - **The CPU rasteriser** (`wb_raster`) draws per-pixel paint and keyline hulls in world units. I set the hull widths per
   size class (0.06 / 0.04 / 0.018) so the lines read like the print's at the lineup distance.
+
+## Full sheet (`renders/fiddler_1to1.webp`, 2 x 800x540, ssaa 2, 5.5 to 8.5 s per panel on CPU)
+
+- **Panel 1, front hero.** It matches 01_wide_V's fiddler landmark for landmark. Measured heights: claw tip 10.86,
+  lantern 10.09, right eye 6.09 (predicted 10.7 / 9.9 / 6.2).
+- **Panel 2, 3/4.** As in 02_slam: the banner stands in front of the right eye, the tower and gallery behind it, the
+  cutter tucked under the face.
+- **Panel 3, back.** The rock's strata, the brick courses with offset joints, the windows up one side, the 18-rail
+  gallery and the open black/cream lantern all read.
+- **Panel 4, Claw Crush wind-up** (slam 0.6, dactyl wide): the hand is thrown back over the shoulder, as the TS
+  "cocked" pose describes.
+- **Self-critique.**
+  - The keylines are thinner than the print's heavy hull. A thicker `OUT_BIG` would bring them closer, but that is a
+    rasteriser look choice, not a port error.
+  - Panel 3's label is black on dark sea and hard to read, and that camera crops the banner's tip.
+  - The palm has no blotches (not in the TS paint, see above).
