@@ -552,16 +552,19 @@ def lamp_d(P, bq):
 
 
 def gallery_d(P, bq):
-    r = bq - P.gal
-    return np.hypot(np.hypot(r[..., 0], r[..., 2]) - 1.04, r[..., 1]) - 0.14
+    c = P.gal; d = np.full(bq.shape[:-1], 1000.0)
+    for j in range(18):
+        a = j * 0.34906585; a2 = a + 0.34906585
+        d = np.minimum(d, capsule(bq, c + [1.04 * math.cos(a), 0.0, 1.04 * math.sin(a)], c + [1.04 * math.cos(a2), 0.0, 1.04 * math.sin(a2)], 0.14))
+    return d
 
 
 def rails_d(P, bq):
-    c = P.gal; r = bq - c
-    d = np.hypot(np.hypot(r[..., 0], r[..., 2]) - 1.0, r[..., 1] - 0.55) - 0.04
+    c = P.gal; d = np.full(bq.shape[:-1], 1000.0)
     for j in range(18):
-        a = j * 0.34906585
+        a = j * 0.34906585; a2 = a + 0.34906585
         d = np.minimum(d, capsule(bq, c + [1.02 * math.cos(a), 0.08, 1.02 * math.sin(a)], c + [1.0 * math.cos(a), 0.55, 1.0 * math.sin(a)], 0.035))
+        d = np.minimum(d, capsule(bq, c + [1.0 * math.cos(a), 0.55, 1.0 * math.sin(a)], c + [1.0 * math.cos(a2), 0.55, 1.0 * math.sin(a2)], 0.04))
     return d
 
 

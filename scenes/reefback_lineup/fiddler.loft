@@ -501,24 +501,26 @@ fn lid_upper(e: u, t: f) -> f = mix(max(0.1 * 1.5707963, 0.06), 1.6507963, eye_b
 fn lid_lower(e: u, t: f) -> f = mix(0.06, 1.6507963, eye_blink(e, t))
 
 # A lid: a spherical lune of radius `rad` hinged on the eye's side axis, from LID_BACK (-0.4) behind the
-# top (from = 1) or bottom (from = -1) forward to `hi`; a thin shell cut by the dihedral wedge.
-fn lune[S](q: p3@S, o: p3@S, c: v3, f: v3, up0: v3, from: f, hi: f, rad: f) -> f {
-  let r = q - (o + c)
-  let nh = up0 * (-from * sin(hi)) + f * cos(hi)
-  let nl = up0 * (from * sin(0.4)) + f * cos(0.4)
-  let wedge = max(r.x * nh.x + r.y * nh.y + r.z * nh.z, -(r.x * nl.x + r.y * nl.y + r.z * nl.z))
-  max(abs(length(r) - rad) - 0.03, wedge)
+# top (from = 1) or bottom (from = -1) forward to `hi`; a thin shell cut by the dihedral wedge. The eye
+# map puts the front on +x, the lid's up on +y; each wedge plane is a further rot_z so its distance is
+# one map coordinate (dot products with moving normals derived L = 2.36).
+fn lune[S](q: p3@S, c: v3, ang: v3, from: f, hi: f, rad: f) -> f {
+  map lm = q |> move(-c) |> rot_z(ang.x) |> rot_x(ang.y) |> rot_y(ang.z)
+  map mh = lm.p |> rot_z(-from * hi)
+  map ml = lm.p |> rot_z(from * 0.4)
+  let wedge = max((mh.p - mh.pt(0.0, 0.0, 0.0)).x, -(ml.p - ml.pt(0.0, 0.0, 0.0)).x)
+  max(abs(sphere(lm.p - lm.pt(0.0, 0.0, 0.0), rad)) - 0.03, wedge)
 }
 
-fn lids_d[S](q: p3@S, o: p3@S, t: f, slam: f) -> f {
+fn lids_d[S](q: p3@S, t: f, slam: f) -> f {
   var d = 1000.0
   for e in 0..2 {
     let c = stalk_pt(e, 3u, t, slam)
     let f = eye_front(e, c, t)
     let side0 = unit(cross(f, UP))
-    let up0 = cross(side0, f)
+    let ang = frame_ang(cross(side0, f), side0)
     let rad = eye_radius(e)
-    d = min(d, min(lune(q, o, c, f, up0, 1.0, lid_upper(e, t), 1.12 * rad), lune(q, o, c, f, up0, -1.0, lid_lower(e, t), 1.07 * rad)))
+    d = min(d, min(lune(q, c, ang, 1.0, lid_upper(e, t), 1.12 * rad), lune(q, c, ang, -1.0, lid_lower(e, t), 1.07 * rad)))
   }
   d
 }
@@ -598,18 +600,24 @@ fn lamp_d[S](q: p3@S, t: f, slam: f) -> f {
 # ring (girth 0.13 * aspect 1.6 -> tube 0.14) and 18 black rails under a top rail.
 fn gallery_c(t: f, slam: f) -> v3 = TOWER_FOOT + tower_dir(t, slam) * (0.9 * TOWER_H)
 
+# Both rings are 18 chords between the rail posts (sagitta 0.016): a torus's nested length derives L = 1.41.
 fn gallery_d[S](q: p3@S, o: p3@S, t: f, slam: f) -> f {
-  let r = q - (o + gallery_c(t, slam))
-  length([length([r.x, r.z]) - 1.04, r.y]) - 0.14
+  let c = gallery_c(t, slam)
+  var d = 1000.0
+  for j in 0..18 {
+    let a = f32(j) * 0.34906585
+    d = min(d, capsule(q, o + c + [1.04 * cos(a), 0.0, 1.04 * sin(a)], o + c + [1.04 * cos(a + 0.34906585), 0.0, 1.04 * sin(a + 0.34906585)], 0.14))
+  }
+  d
 }
 
 fn rails_d[S](q: p3@S, o: p3@S, t: f, slam: f) -> f {
   let c = gallery_c(t, slam)
-  let r = q - (o + c)
-  var d = length([length([r.x, r.z]) - 1.0, r.y - 0.55]) - 0.04
+  var d = 1000.0
   for j in 0..18 {
     let a = f32(j) * 0.34906585
     d = min(d, capsule(q, o + c + [1.02 * cos(a), 0.08, 1.02 * sin(a)], o + c + [1.0 * cos(a), 0.55, 1.0 * sin(a)], 0.035))
+    d = min(d, capsule(q, o + c + [1.0 * cos(a), 0.55, 1.0 * sin(a)], o + c + [1.0 * cos(a + 0.34906585), 0.55, 1.0 * sin(a + 0.34906585)], 0.04))
   }
   d
 }
@@ -657,7 +665,7 @@ pub fn fiddler_sdf(p: v3, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift
   d = min(d, cutter_fingers_d(bq, t, small_lift, slam_phase))
   d = min(d, stalks_d(bq, t, slam_phase))
   d = min(d, eyes_d(bq, ob, t, slam_phase))
-  d = min(d, lids_d(bq, ob, t, slam_phase))
+  d = min(d, lids_d(bq, t, slam_phase))
   d = min(d, teeth_d(bq, t))
   d = min(d, rock_d(bq, ob))
   d = min(d, tower_d(bq, t, slam_phase))
@@ -704,7 +712,7 @@ fn fiddler_part(p: v3, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f
   let d9 = eyes_d(bq, ob, t, slam)
   if d9 < best { best = d9
     id = P_EYE }
-  let d10 = lids_d(bq, ob, t, slam)
+  let d10 = lids_d(bq, t, slam)
   if d10 < best { best = d10
     id = P_LID }
   let d11 = teeth_d(bq, t)
