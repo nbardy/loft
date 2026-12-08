@@ -41,18 +41,35 @@ def main_repo_root(any_checkout: Path) -> Path:
     return common_path.parent
 
 
-def build_study_prompt(spec: dict, study: dict, worktree: Path, archive_dir: Path) -> str:
+def build_study_prompt(spec: dict, study: dict, worktree: Path, archive_dir: Path, is_claude: bool = False) -> str:
     docs = "\n".join(f"- `{p}`" for p in spec.get("onboarding_docs", []))
     base_files = "\n".join(f"- `{p}`" for p in study.get("base_files", []))
     deliverables = "\n".join(f"- `{archive_dir / d}`" for d in study.get("deliverables", []))
-    return f"""# Isolated Study Rollout: `{study['id']}`
+    notes_section = (
+        f"""## 3. Design Log & Clean Commits
+1. **Maintain `NOTES.md`** in the worktree root (and copy the final version to `{archive_dir / 'NOTES.md'}`):
+   Record your sculptural/visual approach, key design choices, and visual self-critique after checking your outputs.
+2. **Commit milestones cleanly** as you progress with clear commit messages explaining what improved.
+3. **Add concise inline comments** in `.loft` / `.wgsl` / `.py` files explaining tuned parameters."""
+        if is_claude
+        else f"""## 3. Mandatory Exploration Notes & Frequent Motivated Commits (For Rollout Data!)
+1. **Write `NOTES.md` BEFORE trying each direction:**
+   Maintain `NOTES.md` in the worktree root (and copy final version to `{archive_dir / 'NOTES.md'}`).
+   Before every major design attempt or pivot, append a timestamped entry explaining:
+   - **Hypothesis / Direction:** What physical or algorithmic approach you are about to try and *why*,
+   - **Alternatives considered:** What you rejected and why,
+   - **Observed result after rendering:** Honest visual/numerical critique of what worked vs. broke.
+2. **Commit frequently as you go** (every meaningful milestone, even intermediate iterations!) with rich `Motivation:` commit bodies so git history preserves every trajectory step for pairwise & rollout training.
+3. **Add concise inline comments** in `.loft` / `.wgsl` / `.py` files explaining tuned design decisions."""
+    )
+    return f"""# Isolated Scene Study: `{study['id']}`
 
 **Spec:** `{spec['spec_id']}` — {spec['title']}
 **Full Spec Document:** `{spec['spec_doc']}`
 **Study Title:** {study['title']}
 **Target Engine / Mode:** `{study['engine']}`
 **Worktree:** `{worktree}`
-**Rollout Archive Directory:** `{archive_dir}` (write all final renders, `NOTES.md`, and `metrics.json` here as well as committing code in the worktree!)
+**Output Directory:** `{archive_dir}` (write all final renders, `NOTES.md`, and `metrics.json` here as well as committing code in the worktree!)
 
 ## 1. Read First (Repo Docs, Skills & Base Files)
 Onboard cleanly from the repository's own docs and helpers:
@@ -65,18 +82,10 @@ Base files for this study:
 ## 2. Hard Rules
 - **0 LOC in `crates/`** — never touch Rust core files.
 - Prebuilt binaries are already warmed at `./target/lab/loft` and `./target/lab/loft-tools`. Never run `cargo build`.
-- Serialize all GPU work via `agent-build` (e.g. `agent-build --gpu-burst --gpu-util 50 --max-wait 10` when GPU is shared).
+- Serialize all GPU work via `agent-build` (e.g. `agent-build --gpu-burst --max-minutes 3` if GPU is available, OR verify cleanly on CPU with `./target/lab/loft check` + CPU SDF preview renders if GPU is busy!).
 - Remember `loft-tools serve /render` `live` params **persist across requests** (always pass `"audit_hdr": 0` explicitly on beauty/AOV calls).
 
-## 3. Mandatory Exploration Notes & Frequent Motivated Commits (For Rollout Data!)
-1. **Write `NOTES.md` BEFORE trying each direction:**
-   Maintain `NOTES.md` in the worktree root (and copy final version to `{archive_dir / 'NOTES.md'}`).
-   Before every major design attempt or pivot, append a timestamped entry explaining:
-   - **Hypothesis / Direction:** What physical or algorithmic approach you are about to try and *why*,
-   - **Alternatives considered:** What you rejected and why,
-   - **Observed result after rendering:** Honest visual/numerical critique of what worked vs. broke.
-2. **Commit frequently as you go** (every meaningful milestone, even intermediate iterations!) with rich `Motivation:` commit bodies so git history preserves every trajectory step for pairwise & rollout training.
-3. **Add concise inline comments** in `.loft` / `.wgsl` / `.py` files explaining tuned design decisions.
+{notes_section}
 
 ## 4. Study Objective
 {study.get('goal') or study.get('objective', '')}
@@ -85,7 +94,7 @@ Base files for this study:
 Save verified deliverables into `{archive_dir}`:
 {deliverables}
 
-Also verify `./target/lab/loft check` on every modified `.loft` file, check `git diff --stat crates/` is empty, visually inspect EVERY generated `.webp` yourself, and leave the worktree cleanly committed!
+Also verify `./target/lab/loft check` on every created/modified `.loft` file, check `git diff --stat crates/` is empty, visually inspect EVERY generated `.webp` yourself, and leave the worktree cleanly committed!
 """
 
 
@@ -166,6 +175,7 @@ def run_one_study(
     run_id: str,
     enable_search: bool,
     tag_suffix: str = "",
+    harness: str = "",
 ) -> dict:
     study_id = study["id"]
     suffix_slug = f"-{tag_suffix}" if tag_suffix else ""
@@ -179,7 +189,8 @@ def run_one_study(
 
     setup_worktree(owning_repo, source_checkout, base_rev, wt_name, branch_name, wt_path)
 
-    prompt_text = build_study_prompt(spec, study, wt_path, archive_dir)
+    is_claude = (backend == "claude") or (backend == "agent-cli" and harness == "claude")
+    prompt_text = build_study_prompt(spec, study, wt_path, archive_dir, is_claude=is_claude)
     prompt_file = archive_dir / "prompt.md"
     prompt_file.write_text(prompt_text)
 
@@ -187,7 +198,23 @@ def run_one_study(
     stderr_log = archive_dir / "stderr.log"
     last_msg = archive_dir / "last_message.md"
 
-    if backend == "claude":
+    if backend == "agent-cli":
+        use_harness = harness or "claude"
+        cmd = [
+            "agent-cli", "run",
+            "--harness", use_harness,
+            "--model", model,
+            "--cwd", str(wt_path),
+            "--bypass-permissions",
+            "--prompt", prompt_text,
+        ]
+        if use_harness == "codex" and reasoning_effort:
+            cmd += ["--reasoning", reasoning_effort]
+        elif use_harness == "claude":
+            cmd += ["--extra", "--effort", reasoning_effort, "--add-dir", str(archive_dir), "--add-dir", "/Users/nicholasbardy/git/loft/out"]
+        run_cwd = wt_path
+        stdin_mode = None
+    elif backend == "claude":
         cmd = [
             "claude",
             "-p",
@@ -200,6 +227,7 @@ def run_one_study(
             "--add-dir", "/Users/nicholasbardy/git/loft/out",
         ]
         run_cwd = wt_path
+        stdin_mode = "file"
     else:
         cmd = ["codex"]
         if enable_search:
@@ -216,10 +244,15 @@ def run_one_study(
             "-",
         ]
         run_cwd = None
+        stdin_mode = "file"
 
     started_dt = datetime.now(timezone.utc)
-    with prompt_file.open("r") as stdin_f, transcript_jsonl.open("w") as out_f, stderr_log.open("w") as err_f:
-        proc = subprocess.run(cmd, cwd=run_cwd, stdin=stdin_f, stdout=out_f, stderr=err_f, text=True)
+    if stdin_mode == "file":
+        with prompt_file.open("r") as stdin_f, transcript_jsonl.open("w") as out_f, stderr_log.open("w") as err_f:
+            proc = subprocess.run(cmd, cwd=run_cwd, stdin=stdin_f, stdout=out_f, stderr=err_f, text=True)
+    else:
+        with transcript_jsonl.open("w") as out_f, stderr_log.open("w") as err_f:
+            proc = subprocess.run(cmd, cwd=run_cwd, stdin=subprocess.DEVNULL, stdout=out_f, stderr=err_f, text=True)
     finished_dt = datetime.now(timezone.utc)
     duration_s = round((finished_dt - started_dt).total_seconds(), 2)
 
@@ -358,7 +391,8 @@ def main() -> int:
     ap.add_argument("spec_json", type=Path, help="Path to spec manifest JSON (e.g. specs/obsidian_golem_roar.json)")
     ap.add_argument("--wave", type=int, default=1, help="Wave number to launch (default: 1)")
     ap.add_argument("--studies", nargs="*", help="Optional subset of study IDs to run")
-    ap.add_argument("--backend", choices=("codex", "claude"), default="codex", help="Worker CLI backend (codex or claude)")
+    ap.add_argument("--backend", choices=("codex", "claude", "agent-cli"), default="codex", help="Worker CLI backend (codex, claude, or shared agent-cli)")
+    ap.add_argument("--harness", default="", help="Shared agent-cli harness (claude, codex, gemini, opencode, muse, cursor)")
     ap.add_argument("--model", help="Override model (e.g. gpt-6.2-sol, gpt-6.2-astra, opus, fable)")
     ap.add_argument("--effort", help="Override reasoning effort (default from spec JSON)")
     ap.add_argument("--tag", default="", help="Optional suffix tag for parallel multi-model comparisons (e.g. opus, fable)")
@@ -410,7 +444,7 @@ def main() -> int:
     with ThreadPoolExecutor(max_workers=args.max_parallel) as pool:
         futs = {
             pool.submit(
-                run_one_study, spec, s, owning_repo, source_checkout, base_rev, backend, model, effort, run_id, args.search, args.tag
+                run_one_study, spec, s, owning_repo, source_checkout, base_rev, backend, model, effort, run_id, args.search, args.tag, args.harness
             ): s["id"]
             for s in selected
         }

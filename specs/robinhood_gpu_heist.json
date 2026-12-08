@@ -1,0 +1,34 @@
+{
+  "spec_id": "robinhood_gpu_heist",
+  "title": "Robin Hood Stealing NVIDIA GPUs from Sam Altman and Giving Them to Hugging Face",
+  "spec_doc": "specs/robinhood_gpu_heist.md",
+  "base_branch": "hero/moai-obsidian-volcano-wizard",
+  "rollout_root": "/Users/nicholasbardy/git/loft/out/rollouts",
+  "default_model": "fable",
+  "default_reasoning_effort": "high",
+  "onboarding_docs": [
+    "AGENT_CARD.md",
+    "docs/PHILOSOPHY.md",
+    ".agents/skills/sdf-character-craft/SKILL.md"
+  ],
+  "studies": [
+    {
+      "id": "heist_scene_v1",
+      "wave": 1,
+      "engine": "loft_vis64_pbr",
+      "title": "From-Scratch 3-Beat Animated Heist Scene (Robin Hood + Sam Altman + NVIDIA GPUs + Hugging Face)",
+      "base_files": [
+        "scenes/crab_live.loft",
+        "scenes/monolith_golem/main.loft",
+        "stdlib/sdf/solid.loft",
+        "stdlib/materials/bsdf.loft"
+      ],
+      "goal": "Build the complete from-scratch pure Loft scene `scenes/robinhood_gpu_heist/main.loft` depicting Robin Hood stealing glowing green NVIDIA GPU server blades from Sam Altman's chrome AI vault and delivering them to a joyful golden Hugging Face mascot across a 3-beat 8.0s animated arc. Verify `./target/lab/loft check scenes/robinhood_gpu_heist/main.loft` passes cleanly (`0 LOC` in `crates/`), render and visually inspect `renders/robinhood_heist_4beat.webp` (via GPU burst if free or exact CPU SDF preview matching your `.loft` SDF if GPU is busy), write `NOTES.md` and `metrics.json`, and commit cleanly.",
+      "deliverables": [
+        "renders/robinhood_heist_4beat.webp",
+        "NOTES.md",
+        "metrics.json"
+      ]
+    }
+  ]
+}
