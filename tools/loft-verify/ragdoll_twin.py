@@ -44,6 +44,8 @@ LIMIT_LO[[1, 2]], LIMIT_HI[[1, 2]] = ARM
 LIMIT_LO[[3, 4]], LIMIT_HI[[3, 4]] = LEG
 REST = np.array([np.linalg.norm(STAND[a] - STAND[b]) for a, b in zip(BONE_A, BONE_B)])
 W = 1.0 / MASS
+# Instants across a frame at which a blade is tested against a node.
+SWEEP = 8
 
 
 def distance_delta(pa, pb, wa, wb, rest):
@@ -147,28 +149,38 @@ def main() -> int:
     assert x[1, 1] < 0.45 and np.linalg.norm(v, axis=1).max() < 0.6, "the body did not come to rest lying down"
 
     # 2. Body 1 stands in front of body 0, whose blade sweeps through it at 0.8 to 1.05 s.
+    # The first sweep must wake it at any frame rate and phase: the blade is tested at
+    # eight instants across each frame and the hardest contact counts, as in the shader.
     roots = [np.array([-0.2, 0.0, -0.9]), np.array([0.0, 0.0, 0.5])]
-    x, v, awake, woke_at, kick = stand(roots[1], np.pi), np.zeros((12, 3)), False, None, 0.0
-    t = 0.0
-    while t < 4.0:
-        blade_now, blade_then = attacker_pose(roots[0], t), attacker_pose(roots[0], t - dt)
-        bv = (blade_now - blade_then) / dt
-        for n in range(11):
-            dv, hit = blade_impulse(x[n], v[n], RADIUS[n], blade_now[6], blade_now[11], bv[6], bv[11], 0.3)
-            if hit and (awake or np.linalg.norm(dv) > 2.0):
-                if not awake:
-                    woke_at = t
-                awake = True
-                v[n] += dv
-                kick = max(kick, float(np.linalg.norm(dv)))
-        if awake:
-            x, v = solve(x, v, dt)
-        t += dt
-    report["struck_by_blade"] = {"woke_at_s": None if woke_at is None else round(woke_at, 3), "hardest_kick_m_s": round(kick, 2),
-                                 "final_chest_height_m": round(float(x[1, 1]), 3),
-                                 "final_speed_m_s": round(float(np.linalg.norm(v, axis=1).max()), 3)}
-    assert woke_at is not None and 0.75 <= woke_at <= 1.1, "the sweep did not wake the body it passes through"
-    assert np.isfinite(x).all() and x[1, 1] < 0.6, "the struck body did not go down"
+    report["struck_by_blade"] = {}
+    for fps, phase in ((60.0, 0.0), (60.0, 0.008), (30.0, 0.0), (30.0, 0.017), (24.0, 0.011)):
+        step = 1.0 / fps
+        x, v, awake, woke_at, kick = stand(roots[1], np.pi), np.zeros((12, 3)), False, None, 0.0
+        t = phase
+        while t < 4.0:
+            blade_now, blade_then = attacker_pose(roots[0], t), attacker_pose(roots[0], t - 1.0 / 60.0)
+            bv = (blade_now - blade_then) * 60.0
+            for n in range(11):
+                best = np.zeros(3)
+                for q in range(SWEEP):
+                    back = step * q / SWEEP
+                    dv, hit = blade_impulse(x[n], v[n], RADIUS[n], blade_now[6] - bv[6] * back, blade_now[11] - bv[11] * back, bv[6], bv[11], 0.3)
+                    if hit and dv @ dv > best @ best:
+                        best = dv
+                if best @ best > 0.0 and (awake or np.linalg.norm(best) > 2.0):
+                    if not awake:
+                        woke_at = t
+                    awake = True
+                    v[n] += best
+                    kick = max(kick, float(np.linalg.norm(best)))
+            if awake:
+                x, v = solve(x, v, step)
+            t += step
+        report["struck_by_blade"][f"{fps:g} fps, phase {phase}"] = {
+            "woke_at_s": None if woke_at is None else round(woke_at, 3), "hardest_kick_m_s": round(kick, 2),
+            "final_chest_height_m": round(float(x[1, 1]), 3), "final_speed_m_s": round(float(np.linalg.norm(v, axis=1).max()), 3)}
+        assert woke_at is not None and 0.75 <= woke_at <= 1.15, f"the first sweep did not wake the body at {fps} fps, phase {phase}"
+        assert np.isfinite(x).all() and x[1, 1] < 0.6, "the struck body did not go down"
     print(json.dumps(report, indent=1))
     if args.json:
         open(args.json, "w").write(json.dumps(report, indent=2) + "\n")

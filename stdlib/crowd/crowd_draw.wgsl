@@ -45,8 +45,9 @@ fn crowd_no_vertex() -> CrowdVary {
     let cap = array(CROWD_T0_CAP, CROWD_T1_CAP, CROWD_T2_CAP, AGENTS)[tier];
     if slot - args.first_slot >= min(args.count, cap) { return crowd_no_vertex(); }
     let visible = CrowdVisible[slot];
-    let blob = (visible & CROWD_BLOB) != 0u;
     let a = AgentsB[visible & ~CROWD_BLOB];
+    // The cull chose the capsule before a stateful overlay had its say. A soldier it felled keeps his shape.
+    let blob = (visible & CROWD_BLOB) != 0u && a.sm.y != CROWD_FALLEN;
     let V = crowd_view();
     let pos = a.pos_yaw.xyz;
     let z_mid = max(dot(pos + vec3f(0, 1, 0) - V.eye, V.fwd), V.near);

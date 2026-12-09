@@ -101,14 +101,22 @@ pub schedule crowd_pressure(grid_w, grid_h, clock, field) {
   }
 }
 
-# Opaque draws into CrowdHdr and CrowdDepth: the masonry chunks, then the hero,
-# near and mid tiers (8 + 512 + 8192 slots), then the far tier (one slot per
-# soldier). Each soldier is six vertices pulled from CrowdVisible.
-pub schedule crowd_draw(agents, clock, field, chunks = 1200, rig = "rig_soldiers.wgsl") {
+# The masonry chunks alone, into CrowdHdr and CrowdDepth: for a scene that draws
+# its soldiers with mesh_crowd.
+pub schedule crowd_debris_draw(agents, clock, field, chunks = 1200, rig = "rig_soldiers.wgsl") {
   pass crowd_chunks reads [FrameUniform, WallChunks] writes [CrowdHdr, CrowdDepth] {
     draw("crowd_draw.wgsl", "debris_vs", "debris_fs", vertices: 36 * chunks, cull: none,
       rows: "crowd_rows.wgsl", field: field, rigging: "crowd_rig.wgsl", rig: rig, clock: clock, agents: agents, slot_base: 0, chunks: chunks)
   }
+}
+
+# Opaque draws into CrowdHdr and CrowdDepth: the masonry chunks, then the hero,
+# near and mid tiers (8 + 512 + 8192 slots), then the far tier (one slot per
+# soldier). Each soldier is six vertices pulled from CrowdVisible, and his
+# figure is ray-traced in the fragment shader. `rig` is the unit archetype
+# fragment: see crowd_rig.wgsl.
+pub schedule crowd_draw(agents, clock, field, chunks = 1200, rig = "rig_soldiers.wgsl") {
+  crowd_debris_draw(agents, clock, field, chunks, rig)
   pass crowd_near reads [FrameUniform, AgentsB, CrowdDrawArgs, CrowdVisible] writes [CrowdHdr, CrowdDepth] {
     draw("crowd_draw.wgsl", "crowd_vs", "crowd_fs", vertices: 52272, cull: none,
       rows: "crowd_rows.wgsl", field: field, rigging: "crowd_rig.wgsl", rig: rig, clock: clock, agents: agents, slot_base: 0, chunks: chunks)

@@ -27,10 +27,13 @@
 
 const MEMBERS: u32 = {{MEMBERS}}u;
 const SPARKS: u32 = {{SPARKS}}u;
-const BUCKETS: u32 = 16384u;
-const BUCKET_CAP: u32 = 8u;
+// The melee's own grid: cells twice the crowd's (4 m for a 2 m crowd grid), so
+// the 3x3 block round a member holds everything a 1 m blade can reach. It is
+// indexed directly. A hash would fold mirrored cells into one bucket.
+const CELLS_W: u32 = ({{GRID_W}}u + 1u) / 2u;
+const CELLS_H: u32 = ({{GRID_H}}u + 1u) / 2u;
+const CELL_CAP: u32 = 32u;
 const EVENTS: u32 = 256u;
-const CELL: f32 = 2.5;
 const BODY: f32 = 0.38;
 const BLADE: f32 = 1.0;
 const GUARD_AT: f32 = -0.4;
@@ -60,7 +63,7 @@ struct ClashEvent { pos_time: vec4f, axis_power: vec4f }
 @group(1) @binding(3) var<storage, read_write> ClashNext: array<ClashRow>;
 @group(1) @binding(4) var<storage, read_write> ClashCells: array<atomic<u32>>;
 @group(1) @binding(5) var<storage, read_write> ClashCellIds: array<u32>;
-// 0 time stamp + 1 (f32 bits), 1 this frame's dt (f32 bits), 2 restart flag, 3 event cursor, 4 bucket drops.
+// 0 time stamp + 1 (f32 bits), 1 this frame's dt (f32 bits), 2 restart flag, 3 event cursor, 4 members dropped by a full cell.
 @group(1) @binding(6) var<storage, read_write> ClashState: array<atomic<u32>>;
 @group(1) @binding(7) var<storage, read_write> ClashEvents: array<ClashEvent>;
 @group(1) @binding(8) var<storage, read_write> SparkEmitQueue: array<SparkRow>;
@@ -73,21 +76,27 @@ struct ClashEvent { pos_time: vec4f, axis_power: vec4f }
     atomicStore(&ClashState[1], bitcast<u32>(select(clamp(t - last, 0.0, 0.05), 0.0, restart)));
     atomicStore(&ClashState[2], u32(restart));
     atomicStore(&ClashState[0], bitcast<u32>(t + 1.0));
+    // Contacts recorded on a timeline that has been left must not throw sparks on this one.
+    if restart {
+        for (var i = 0u; i < EVENTS; i++) { ClashEvents[i].axis_power.w = 0.0; }
+    }
 }
 
-fn clash_cell(p: vec2f) -> vec2i { return vec2i(floor(p / CELL)); }
-fn clash_bucket(c: vec2i) -> u32 {
-    return (bitcast<u32>(c.x) * 73856093u ^ bitcast<u32>(c.y) * 19349663u) & (BUCKETS - 1u);
+// Members off the grid's edge share its outermost cells.
+fn clash_cell(p: vec2f) -> vec2i {
+    let F = crowd_field();
+    return clamp(vec2i(floor((p - F.grid_origin) / (2.0 * F.cell))), vec2i(0), vec2i(i32(CELLS_W) - 1, i32(CELLS_H) - 1));
 }
+fn clash_bucket(c: vec2i) -> u32 { return u32(c.y) * CELLS_W + u32(c.x); }
 @compute @workgroup_size(64) fn clash_clear(@builtin(global_invocation_id) gid: vec3u) {
-    if gid.x < BUCKETS { atomicStore(&ClashCells[gid.x], 0u); }
+    if gid.x < CELLS_W * CELLS_H { atomicStore(&ClashCells[gid.x], 0u); }
 }
 @compute @workgroup_size(64) fn clash_bin(@builtin(global_invocation_id) gid: vec3u) {
     let k = gid.x;
     if k >= MEMBERS || atomicLoad(&ClashState[2]) != 0u { return; }
     let bucket = clash_bucket(clash_cell(ClashAgents[k].pos_yaw.xz));
     let slot = atomicAdd(&ClashCells[bucket], 1u);
-    if slot < BUCKET_CAP { ClashCellIds[bucket * BUCKET_CAP + slot] = k; } else { atomicAdd(&ClashState[4], 1u); }
+    if slot < CELL_CAP { ClashCellIds[bucket * CELL_CAP + slot] = k; } else { atomicAdd(&ClashState[4], 1u); }
 }
 
 struct ClashSegment { a: vec3f, b: vec3f }
@@ -175,14 +184,13 @@ fn clash_start(id: u32, slot: u32) -> ClashRow {
     for (var dy = -1; dy <= 1; dy++) {
         for (var dx = -1; dx <= 1; dx++) {
             let cc = c + vec2i(dx, dy);
+            if cc.x < 0 || cc.y < 0 || cc.x >= i32(CELLS_W) || cc.y >= i32(CELLS_H) { continue; }
             let bucket = clash_bucket(cc);
-            let n = min(atomicLoad(&ClashCells[bucket]), BUCKET_CAP);
+            let n = min(atomicLoad(&ClashCells[bucket]), CELL_CAP);
             for (var i = 0u; i < n; i++) {
-                let j = ClashCellIds[bucket * BUCKET_CAP + i];
+                let j = ClashCellIds[bucket * CELL_CAP + i];
                 if j == k { continue; }
                 let other = ClashAgents[j];
-                // Distant cells can share a bucket. Count a neighbour only from its own cell.
-                if any(clash_cell(other.pos_yaw.xz) != cc) { continue; }
                 let other_mode = other.bits.x & 0xffu;
                 if down || other_mode == MODE_DOWN { continue; }
                 let d = other.pos_yaw.xz - me.pos_yaw.xz;
@@ -322,7 +330,8 @@ fn clash_start(id: u32, slot: u32) -> ClashRow {
     if mode == MODE_DOWN { state = CROWD_FALLEN; stun = 1.0; }
     else if me.vel.z > 0.0 { state = CROWD_STAGGER; }
     else if foe != CROWD_NONE {
-        let other = ClashAgents[foe];
+        // ClashNext, not ClashAgents: other threads of this pass are overwriting that table.
+        let other = ClashNext[foe];
         let gap = distance(other.pos_yaw.xz, me.pos_yaw.xz);
         if gap < 2.4 {
             state = CROWD_SWING;

@@ -112,14 +112,27 @@ struct RagdollCollider { a: vec4f, b: vec4f }
             if o == r { continue; }
             let hilt = RagdollNodes[o * RAG_NODES + 6u];
             let point = RagdollNodes[o * RAG_NODES + 11u];
+            // A fast tip crosses a chest in under a frame, so the blade is tested at
+            // eight instants across the frame and the hardest contact counts.
             for (var n = 0u; n < RAG_NODES - 1u; n++) {
-                let hit = {{BLADE}}(x[n], v[n], radius[n], hilt.pos_w.xyz, point.pos_w.xyz, hilt.vel_r.xyz, point.vel_r.xyz, 0.3);
-                if hit.w > 0.0 && (awake || length(hit.xyz) > 2.0) { awake = true; v[n] += hit.xyz; }
+                var hardest = vec3f(0);
+                for (var q = 0; q < 8; q++) {
+                    let back = frame_dt * f32(q) / 8.0;
+                    let hit = {{BLADE}}(x[n], v[n], radius[n], hilt.pos_w.xyz - hilt.vel_r.xyz * back,
+                                        point.pos_w.xyz - point.vel_r.xyz * back, hilt.vel_r.xyz, point.vel_r.xyz, 0.3);
+                    if hit.w > 0.0 && dot(hit.xyz, hit.xyz) > dot(hardest, hardest) { hardest = hit.xyz; }
+                }
+                if dot(hardest, hardest) > 0.0 && (awake || length(hardest) > 2.0) { awake = true; v[n] += hardest; }
             }
             for (var n = 0u; n < RAG_NODES - 1u; n++) {
                 let theirs = RagdollNodes[o * RAG_NODES + n];
-                let hit = {{BLADE}}(theirs.pos_w.xyz, theirs.vel_r.xyz, theirs.vel_r.w, x[6], x[11], v[6], v[11], 0.3);
-                if hit.w > 0.0 && awake { v[6] -= 0.5 * hit.xyz; v[11] -= 0.5 * hit.xyz; }
+                var hardest = vec3f(0);
+                for (var q = 0; q < 8; q++) {
+                    let back = frame_dt * f32(q) / 8.0;
+                    let hit = {{BLADE}}(theirs.pos_w.xyz, theirs.vel_r.xyz, theirs.vel_r.w, x[6] - v[6] * back, x[11] - v[11] * back, v[6], v[11], 0.3);
+                    if hit.w > 0.0 && dot(hit.xyz, hit.xyz) > dot(hardest, hardest) { hardest = hit.xyz; }
+                }
+                if awake { v[6] -= 0.5 * hardest; v[11] -= 0.5 * hardest; }
             }
         }
     }

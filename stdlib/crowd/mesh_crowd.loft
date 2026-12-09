@@ -12,10 +12,11 @@ use stdlib::geometry::impostor::{ImpostorTexelRow, oct_hemi_encode, oct_cell_and
 struct MeshCrowdWord { value: u }
 
 # Heroes and the near tier as 24 primitives of 6 sides (1,728 vertices a
-# soldier), the mid tier as 14 primitives of 4 sides (672). Pass crowd_sim the
-# same near_cap and mid_cap: the vertex shader runs for every slot each frame,
-# filled or not, so size them to the shot.
-pub schedule mesh_crowd_near(agents, clock, field, near_cap = 512, mid_cap = 2048, rig = "rig_soldiers.wgsl") {
+# soldier), the mid tier as 14 primitives of 4 sides (672). near_cap and mid_cap
+# have no defaults: pass crowd_sim the same two numbers, or it fills slots this
+# never draws. The vertex shader runs for every slot each frame, filled or not,
+# so size them to the shot (at most 512 and 8192).
+pub schedule mesh_crowd_near(agents, clock, field, near_cap, mid_cap, rig = "rig_soldiers.wgsl") {
   pass mesh_near reads [FrameUniform, AgentsB, CrowdDrawArgs, CrowdVisible] writes [CrowdHdr, CrowdDepth] {
     draw("mesh_crowd.wgsl", "mesh_vs", "mesh_fs", vertices: (8 + near_cap) * 1728, cull: none,
       rows: "crowd_rows.wgsl", field: field, rigging: "crowd_rig.wgsl", rig: rig, prims: "../geometry/prim_mesh.wgsl",

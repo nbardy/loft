@@ -21,7 +21,7 @@ import json
 
 import numpy as np
 
-CELL, BODY, BLADE, GUARD_AT = 2.5, 0.38, 1.0, -0.4
+CELL, CELL_CAP, ORIGIN, BODY, BLADE, GUARD_AT = 4.0, 32, -64.0, 0.38, 1.0, -0.4
 PARRY_R, GUARD_R, HIT_R = 0.07, 0.18, 0.34
 GUARD, WINDUP, STRIKE, RECOVER, DOWN = range(5)
 FILES, RANKS = 32, 4
@@ -97,7 +97,7 @@ def main() -> int:
         t = step * dt
         anchor, anchor_yaw, _ = anchors(t)
         alive = mode != DOWN
-        cell = np.floor(pos / CELL).astype(int)
+        cell = np.clip(np.floor((pos - ORIGIN) / CELL).astype(int), 0, 31)
         near = (np.abs(cell[:, None] - cell[None]).max(-1) <= 1) & ~np.eye(M, dtype=bool) & alive[:, None] & alive[None]
         _, counts = np.unique(cell[alive], axis=0, return_counts=True)
         fullest = max(fullest, int(counts.max()))
@@ -223,7 +223,7 @@ def main() -> int:
                                                         "staggered": int((stun > 0).sum()), **{k: int(v) for k, v in tally.items()}}
     assert np.isfinite(pos).all() and np.isfinite(angle).all(), "the melee produced a non-finite state"
     report = {"members": M, "seconds": args.seconds, "top_speed_m_s": round(top_speed, 2), "farthest_from_slot_m": round(far_from_slot, 2),
-              "closest_standing_pair_m": round(closest_pair, 3), "fullest_cell": fullest, "bucket_cap": 8,
+              "closest_standing_pair_m": round(closest_pair, 3), "fullest_cell": fullest, "cell_cap": CELL_CAP,
               "parried_share_of_strikes": round(tally["parried_strikes"] / max(tally["strikes"], 1), 3),
               "landed_share_of_strikes": round(tally["blows"] / max(tally["strikes"], 1), 3), **tally, "timeline": timeline}
     print(json.dumps(report, indent=1))
@@ -233,7 +233,7 @@ def main() -> int:
     assert top_speed < 15.0, "bodies move faster than a blow can throw them"
     assert tally["sparks"] > 0 and tally["blows"] > 0 and tally["parried_strikes"] > 0, "the melee is not alive"
     assert 0 < down < 0.8 * M, "nobody fell, or nearly everybody did"
-    assert fullest <= 8, "a 2.5 m cell holds more members than a bucket"
+    assert fullest <= CELL_CAP, "a 4 m cell holds more members than its 32 slots"
     print("clash twin: ok")
     return 0
 

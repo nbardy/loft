@@ -22,7 +22,9 @@ use stdlib::physics::xpbd::{xpbd_distance_delta, xpbd_capsule_hit, xpbd_push_out
 # Position and inverse mass, then velocity and radius. 32 B.
 pub struct RagdollNodeRow { pos_w: v4, vel_r: v4 }
 # Capsule from a to b; w is each end's radius. Zero radii mark an unused row.
-# The layout is stdlib/physics/cloth's ClothCollider.
+# The layout is stdlib/physics/cloth's ClothCollider. Nothing in stdlib writes
+# RagdollColliders: rows stay zero, and bodies meet only the ground, until the
+# host uploads the table or a pass of the scene's fills it.
 pub struct RagdollColliderRow { a: v4, b: v4 }
 struct RagdollStateRow { clock: v4 }
 
