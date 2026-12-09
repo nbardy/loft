@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: Apache-2.0
+# STORMWALL at 100,000, on the rasterized and stateful path. One 12 s shot: a
+# duel in a stream, the pull-back over the armies, lightning at 6.2 s and the
+# wall breached at 9.0 s. Soldiers are triangles near and baked impostors far;
+# the four front ranks of each army fight as clash_physics members; a pressure
+# field spreads crushes and spills the rear mass round blocked ground.
+#
+# This scene is state. A frame shows what the melee and the pressure field hold
+# after the frames rendered before it on the same instance, so it does not
+# scrub: a single request at T shows the melee restarted at T and a pressure
+# field left by whatever ran last. Capture by stepping from 0 s:
+#   uv run scenes/stormwall_100k/render_100k.py --out DIR --contention exclusive
+use stdlib::crowd::combat_sim::{crowd_sim, crowd_pressure, crowd_debris_draw, crowd_fx, CrowdHdr, CrowdDepth}
+use stdlib::crowd::clash_physics::{clash_physics}
+use stdlib::crowd::mesh_crowd::{mesh_crowd_near, mesh_crowd_far}
+use stdlib::render::bloom_kawase::{bloom_kawase}
+
+param sim_time: f = -1.0 in -1.0..12.0
+fn shot_clock() -> f { sim_time }
+
+# Fogged and lit, before the lens.
+target StormLit: rgba16f view
+
+schedule Main {
+  # The shot's camera is the spline in battlefield.wgsl. This orbit is the host's
+  # stand-in at the duel and no pass reads it.
+  orbit(at: [0.0, 1.6, -140.0]@World, radius: 4.3m, height: 0.0m, period: 12s, fov: 14deg)
+
+  # 84,000 vanguard and 16,000 citadel on a 640 x 768 m grid of 2 m cells.
+  # The tier caps are audit_100k.py's maxima over the shot plus 25 %, and the
+  # same two numbers go to mesh_crowd_near below.
+  crowd_sim(100000, 320, 384, shot_clock, "battlefield.wgsl", near_cap: 163, mid_cap: 3100, pressure: 1)
+  crowd_pressure(320, 384, shot_clock, "battlefield.wgsl")
+  # Ranks 0..3 of both armies: the ids clash_member names in battlefield.wgsl.
+  clash_physics(4240, 320, 384, shot_clock, "battlefield.wgsl")
+
+  pass storm_world reads [FrameUniform, CrowdCells] writes [CrowdHdr, CrowdDepth] {
+    draw("world.wgsl", "screen", "world", vertices: 3, cull: none,
+      rows: "../../stdlib/crowd/crowd_rows.wgsl", field: "battlefield.wgsl", clock: shot_clock,
+      grid_w: 320, grid_h: 384)
+  }
+  crowd_debris_draw(100000, shot_clock, "battlefield.wgsl")
+  mesh_crowd_near(100000, shot_clock, "battlefield.wgsl", near_cap: 163, mid_cap: 3100)
+  mesh_crowd_far(100000, shot_clock, "battlefield.wgsl")
+
+  pass storm_atmos reads [FrameUniform, CrowdHdr, CrowdDepth] writes [StormLit] {
+    draw("atmos.wgsl", "screen", "atmos", vertices: 3, cull: none,
+      rows: "../../stdlib/crowd/crowd_rows.wgsl", field: "battlefield.wgsl", clock: shot_clock)
+  }
+  crowd_fx(100000, shot_clock, "battlefield.wgsl", StormLit)
+  pass storm_lens reads [FrameUniform, StormLit, CrowdDepth] writes [ColorHdr] {
+    draw("atmos.wgsl", "screen", "lens", vertices: 3, cull: none,
+      rows: "../../stdlib/crowd/crowd_rows.wgsl", field: "battlefield.wgsl", clock: shot_clock)
+  }
+  bloom_kawase(0.10)
+}
