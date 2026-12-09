@@ -448,7 +448,7 @@ def crowd_rig(fig: Fig, t: float = 0.0) -> list[Prim]:
 
 # Area-weighted mean albedo of each faction (MAT_BLOB), measured by this twin and
 # copied into rig_units.wgsl. main() checks the two agree.
-BLOB_ALBEDO = {CITADEL: (0.541, 0.545, 0.578), VANGUARD: (0.097, 0.070, 0.047)}
+BLOB_ALBEDO = {CITADEL: (0.541, 0.545, 0.578), VANGUARD: (0.075, 0.060, 0.045)}
 COBALT = np.array([0.04, 0.13, 0.60])
 BONE = np.array([0.74, 0.70, 0.60])
 RUST = np.array([0.50, 0.24, 0.07])
@@ -497,8 +497,8 @@ def crowd_paint(fig: Fig, mat: np.ndarray, q: np.ndarray):
         put(TRIM, (0.35, 0.16, 0.05), 0.8)
         put(BANNER_M, (0.35, 0.16, 0.05), 0.8)
         put(HIDE, (0.06, 0.045, 0.035), 0.8)
-        # Rust-ochre warpaint in diagonal bands on the upper body.
-        painted = (mat == SKIN) | (mat == HIDE) | (mat == PLATE)
+        # Rust-ochre warpaint in diagonal bands on the bare skin of the upper body.
+        painted = mat == SKIN
         band = np.clip((np.sin(23.0 * q[:, 1] + 9.0 * q[:, 0] + 40.0 * fig.seed) - 0.80) / 0.10, 0, 1)
         band = band * band * (3 - 2 * band)
         hi = np.clip((q[:, 1] - 0.7) / 0.3, 0, 1)
@@ -899,6 +899,10 @@ def studio_fig(id_: int, tier: int, min_r: float = 0.0) -> Fig:
 
 def predict_slot(id_: int, aspect=16 / 9, height=1080):
     """Predicted screen box and mean display luminance of studio soldier id on the GPU sheet."""
+    return _predict(id_, aspect, height)[0]
+
+
+def _predict(id_: int, aspect=16 / 9, height=1080):
     faction, kind, flags, pos, yaw = studio_slot(id_, aspect)
     tier = studio_tier(pos, flags)
     feet_px, z = project(pos, aspect, height)
@@ -920,10 +924,27 @@ def predict_slot(id_: int, aspect=16 / 9, height=1080):
     shift = feet_px - feet_raster
     screen_box = None if box is None else [box[0] + shift[0], box[1] + shift[1], box[2] + shift[0], box[3] + shift[1]]
     lum = float((luma(r.color) * r.cover).sum() / max(r.cover.sum(), 1e-9))
-    return {"id": id_, "archetype": KIND_NAMES[(faction, kind)], "row": id_ // STUDIO_COLUMNS, "tier": tier,
-            "depth_m": round(z, 2), "height_px": round(CROWD_HEIGHT * 540.0 / (STUDIO_TAN_Y * z), 1),
-            "box_px": [round(float(v), 1) for v in screen_box] if screen_box else None,
-            "display_luma": round(lum, 4), "cover_px": round(float(r.cover.sum()), 1)}
+    return ({"id": id_, "archetype": KIND_NAMES[(faction, kind)], "row": id_ // STUDIO_COLUMNS, "tier": tier,
+             "depth_m": round(z, 2), "height_px": round(CROWD_HEIGHT * 540.0 / (STUDIO_TAN_Y * z), 1),
+             "box_px": [round(float(v), 1) for v in screen_box] if screen_box else None,
+             "display_luma": round(lum, 4), "cover_px": round(float(r.cover.sum()), 1)}, r, shift)
+
+
+def predicted_frame(path: Path, size=(1920, 1080)):
+    """The studio frame as the twin expects the GPU to draw it: each figure's raster
+    composited at its predicted place over the unshadowed floor."""
+    floor = srgb_encode(np.array([floor_display_luma()]))[0]
+    img = np.full((size[1], size[0], 3), floor)
+    for i in range(3 * STUDIO_COLUMNS):
+        _, r, shift = _predict(i, size[0] / size[1], size[1])
+        h, w = r.cover.shape
+        x0, y0 = int(round(shift[0])), int(round(shift[1]))
+        xs = slice(max(0, x0), min(size[0], x0 + w))
+        ys = slice(max(0, y0), min(size[1], y0 + h))
+        sub = (slice(ys.start - y0, ys.stop - y0), slice(xs.start - x0, xs.stop - x0))
+        cov = r.cover[sub][..., None]
+        img[ys, xs] = img[ys, xs] * (1 - cov) + srgb_encode(r.color[sub]) * cov
+    Image.fromarray(np.clip(img * 255, 0, 255).astype(np.uint8)).save(path, "WEBP", quality=95, method=6)
 
 
 # ---- sheets -----------------------------------------------------------------------------------
@@ -1156,6 +1177,7 @@ def main() -> int:
     # 7. Studio predictions, written before any render.
     report["studio_prediction"] = [predict_slot(i) for i in range(3 * STUDIO_COLUMNS)]
     report["studio_floor_display_luma"] = floor_display_luma()
+    predicted_frame(args.out / "units_sheet_predicted.webp")
     report["failures"] = failures
     (args.out / "silhouette_twin.json").write_text(json.dumps(report, indent=2) + "\n")
     for name, e in report["archetypes"].items():

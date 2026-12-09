@@ -271,8 +271,8 @@ fn crowd_paint(fig: CrowdFig, mat: u32, q: vec3f, tier: u32) -> CrowdPaint {
         else if mat == MAT_WOOD { albedo = vec3f(0.07, 0.05, 0.035); rough = 0.8; }
         else if mat == MAT_TRIM || mat == MAT_BANNER { albedo = vec3f(0.35, 0.16, 0.05); rough = 0.8; }
         else if mat == MAT_HIDE { albedo = vec3f(0.06, 0.045, 0.035); rough = 0.8; }
-        if mat == MAT_SKIN || mat == MAT_HIDE || mat == MAT_PLATE {
-            // Rust-ochre warpaint in diagonal bands on the upper body.
+        if mat == MAT_SKIN {
+            // Rust-ochre warpaint in diagonal bands on the bare skin of the upper body.
             let band = smoothstep(0.80, 0.90, sin(23.0 * q.y + 9.0 * q.x + 40.0 * fig.seed));
             albedo = mix(albedo, vec3f(0.50, 0.24, 0.07), band * smoothstep(0.7, 1.0, q.y));
         }
@@ -284,7 +284,7 @@ fn crowd_paint(fig: CrowdFig, mat: u32, q: vec3f, tier: u32) -> CrowdPaint {
     }
     if mat == MAT_BLOB {
         // Each faction's area-weighted mean albedo, measured by the twin.
-        albedo = select(vec3f(0.097, 0.070, 0.047), vec3f(0.541, 0.545, 0.578), citadel); rough = 0.7;
+        albedo = select(vec3f(0.075, 0.060, 0.045), vec3f(0.541, 0.545, 0.578), citadel); rough = 0.7;
     }
     if tier <= 1u {
         // Hammered plate and woven cloth on the two closest tiers. Both average to one,
