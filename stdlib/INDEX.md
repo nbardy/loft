@@ -80,6 +80,7 @@ Paths below are relative to `stdlib/`. Start with the [studio quickstart](../doc
 | [foliage/trees.loft](foliage/trees.loft) | Procedural branching trees & leaf BSDF: `FoliageInstanceRow`, `tapered_trunk`, `tree_branches`, `foliage_crown`, `tree_sdf`, `foliage_leaf`, `tree_bark` |
 | [shapes/{primitives,crab}.loft](shapes/) | Stock drawable kinds (`Capsule`, `GlossBead`) and `crab_outline` silhouette |
 | [cull/cull.loft](cull/cull.loft) | GPU frustum/LOD + Hi-Z culling tables & kernels: `CullTables`, `cull_tables` (+ `frustum_lod.wgsl`, `hiz.wgsl`) |
+| [crowd/combat_sim.loft](crowd/combat_sim.loft) | 100,000 soldiers as a pure function of time, so any frame can be scrubbed: uniform-grid melee with duel states and sparks, blast and breach surge, blur-aware screen-height tiers, analytic capsule-rig figures and ballistic masonry. `crowd_sim`, `crowd_draw`, `crowd_fx`, `AgentRow`, `SparkRow`, `WallChunkRow`, `CrowdHdr`, `CrowdDepth`. The scene supplies one WGSL fragment (clock, camera, muster, terrain, light). [Stormwall](../scenes/stormwall/main.loft) |
 
 ---
 
