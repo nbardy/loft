@@ -1,0 +1,623 @@
+# 1-to-1 port of the Reefback Titan's `fiddler` variant (Phase-5 TS) to native Loft v1 `surface(u, v)`.
+#
+# Sources, strand for strand (the exact numpy mirror is fiddler_grids.py next to this file):
+#   carapace/pebble.ts   PEBBLE        legs/slim.ts      LEG x8           claws/fiddler.ts  ARM, PALM, TUBE (dactyl)
+#   claws/base.ts        ARM, CUTTER_PALM, TUBE x2 (cutterOf)            face/jitter.ts    STALK x2, TOOTH x2
+#   lib/stalk_eyes.ts    BALL x2, LID x4                                 back/lighthouse.ts ROCK, TOWER, GALLERY, LANTERN, GULL x5
+#
+# One kind, one row per TS strand: `part` names the variant, `strand_at` / `paint_at` are the two thin exhaustive
+# dispatchers, and each variant has one handler. The build computes every rig quantity the TS rig computes per frame
+# (IK chains, the banner's hand frame, the bent stalks' tips, the eye's look) and hands it to the row.
+#
+# Loft differentiates `surface(u, v)` for its normals, so nothing there may kink in u or v (E307). The TS math that
+# does (piecewise-linear `keys`, `chain` polylines, `through` Catmull-Rom, the sweep's clamped tip laws) is written with
+# soft corners of width SOFT in m: `srelu(x) = (x + sqrt(x^2 + k^2)) / 2` (off by at most k/2 at a corner, exact
+# elsewhere). Paint runs in `material`, where every op is allowed, so the paint equations are verbatim.
+use stdlib::geometry::strand::{strand_v3, cut_edge, brick_mottle, brick_mortar}
+use stdlib::styles::reefback_woodblock::{reefback_woodblock_passes, reefback_sea_albedo, INK_BLACK, INK_CREAM, INK_CORAL, INK_BARK, INK_STONE}
+use stdlib::materials::bsdf::{lambert}
+
+# ---- the fiddler variant's inks over n.ink (reefback_titan.ts `variants.fiddler.numbers.ink`) ----
+const FID_BRICK: rgb = [0.34, 0.14, 0.14]
+const FID_BRICK_DARK: rgb = [0.16, 0.09, 0.11]
+const FID_ACCENT: rgb = [0.78, 0.22, 0.12]
+
+# ---- the pose (fiddler_grids.build_fiddler_grids takes the same): where the crab stands, its turn (rad about +y),
+# extra ride, rig `lean` (body pitch -0.12 lean), the display wave's weight and the dactyl's gape toward 1.1 rad ----
+const CRAB_X: f = 0.0
+const CRAB_Z: f = 0.0
+const CRAB_YAW: f = 0.0
+const CRAB_LIFT: f = 0.0
+const CRAB_LEAN: f = 0.0
+const CLAW_RAISE: f = 0.0
+const CLAW_OPEN: f = 0.0
+
+# Soft-corner width in m for the TS laws that kink (keys, polylines, tip clamps): 0.004 of a strand's length.
+const SOFT: f = 0.004
+
+# ================= smooth stand-ins for the TS C0 laws (safe inside surface(u, v)) =================
+
+fn srelu(x: f) -> f {
+  0.5 * (x + sqrt(x * x + SOFT * SOFT))
+}
+
+fn srelu_d(x: f) -> f {
+  0.5 * (1.0 + x / sqrt(x * x + SOFT * SOFT))
+}
+
+fn sabs(x: f) -> f {
+  sqrt(x * x + SOFT * SOFT)
+}
+
+# 0 below a, 1 above b, linear between: one piece of a `keys` table.
+fn ramp(x: f, a: f, b: f) -> f {
+  (srelu(x - a) - srelu(x - b)) / (b - a)
+}
+
+# sweep.ts `tipLaw`: round = sqrt(1 - q^2), q = saturate(1 - x / len); point = saturate(x / len).
+fn tip_round(x: f, len: f) -> f {
+  let q = 1.0 - ramp(x, 0.0, len)
+  sqrt(1.0 - q * q + 1e-6)
+}
+
+fn tip_point(x: f, len: f) -> f {
+  ramp(x, 0.0, len)
+}
+
+# Keys' Catmull-Rom kernel (curve.ts), its two cubic pieces joined by 0.01-wide blends (they agree in value and slope).
+fn catmull_s(x: f) -> f {
+  let a = sabs(x)
+  let inner = 1.5 * a * a * a - 2.5 * a * a + 1.0
+  let outer = -0.5 * a * a * a + 2.5 * a * a - 4.0 * a + 2.0
+  mix(inner, outer, smoothstep(0.99, 1.01, a)) * (1.0 - smoothstep(1.99, 2.01, a))
+}
+
+# curve.ts `through` for five points (mirrored phantom ends), as stdlib through5 with the smooth kernel.
+fn through5_s(m: f, p0: v3, p1: v3, p2: v3, p3: v3, p4: v3) -> v3 {
+  let tau = m * 4.0
+  let bef = catmull_s(tau + 1.0)
+  let aft = catmull_s(tau - 5.0)
+  p0 * (catmull_s(tau) + 2.0 * bef) + p1 * (catmull_s(tau - 1.0) - bef) + p2 * catmull_s(tau - 2.0) + p3 * (catmull_s(tau - 3.0) - aft) + p4 * (catmull_s(tau - 4.0) + 2.0 * aft)
+}
+
+# ================= the crab's frames (rig.ts: body = ground + ride; pitch rotateAbout(_, z, -0.12 lean)) =================
+
+fn pitch_() -> f = -0.12 * CRAB_LEAN
+fn gx_() -> v3 = [cos(CRAB_YAW), 0.0, -sin(CRAB_YAW)]
+fn bz_() -> v3 = [sin(CRAB_YAW), 0.0, cos(CRAB_YAW)]
+fn bx_() -> v3 = gx_() * cos(pitch_()) + [0.0, 1.0, 0.0] * sin(pitch_())
+fn by_() -> v3 = [0.0, 1.0, 0.0] * cos(pitch_()) - gx_() * sin(pitch_())
+fn body_o() -> v3 = [CRAB_X, 1.35 + CRAB_LIFT, CRAB_Z]
+
+# Crab coordinates (x forward, y up, z the crab's right) to the world, riding the body frame; directions; the ground.
+fn crab(p: v3) -> v3 = body_o() + bx_() * p.x + by_() * p.y + bz_() * p.z
+fn crab_dir(d: v3) -> v3 = bx_() * d.x + by_() * d.y + bz_() * d.z
+fn ground(p: v3) -> v3 = [CRAB_X, 0.0, CRAB_Z] + gx_() * p.x + [0.0, p.y, 0.0] + bz_() * p.z
+fn unit3(v: v3) -> v3 = v / max(length(v), 0.000001)
+
+# limb.ts `twoBone`: the knee where both lengths are exact, on the `bend` side; the tip a lower length on toward target.
+fn knee_of(root: v3, target: v3, a: f, b: f, bend: v3) -> v3 {
+  let toward = target - root
+  let e = unit3(toward)
+  let d = clamp(length(toward), max(abs(a - b), 0.00001), a + b)
+  let cos_a = clamp((a * a + d * d - b * b) / (2.0 * a * d), -1.0, 1.0)
+  let sin_a = sqrt(max(1.0 - cos_a * cos_a, 0.0))
+  let n = unit3(bend - e * dot(bend, e))
+  root + (e * cos_a + n * sin_a) * a
+}
+
+fn reach_of(knee: v3, target: v3, b: f) -> v3 = knee + unit3(target - knee) * b
+
+# bend.ts `bent` (sharp 2): heading = Exp_along(lean + bow (1 - (1 - s)^2) + crook s^2); the spine its 4-point
+# Gauss-Legendre integral times the length. Smooth everywhere (the 1e-8 keeps sin(size)/size finite at no turn).
+fn bent_heading(s: f, along: v3, ea: v3, eb: v3, la: f, lb: f, ca: f, cb: f) -> v3 {
+  let ta = la + ca * s * s
+  let tb = lb + cb * s * s
+  let size = sqrt(ta * ta + tb * tb + 1e-8)
+  along * cos(size) + (ea * ta + eb * tb) * (sin(size) / size)
+}
+
+fn bent_point(m: f, root: v3, along: v3, ea: v3, eb: v3, len: f, la: f, lb: f, ca: f, cb: f) -> v3 {
+  let h0 = bent_heading(m * 0.0694318442, along, ea, eb, la, lb, ca, cb) * 0.1739274226
+  let h1 = bent_heading(m * 0.3300094782, along, ea, eb, la, lb, ca, cb) * 0.3260725774
+  let h2 = bent_heading(m * 0.6699905218, along, ea, eb, la, lb, ca, cb) * 0.3260725774
+  let h3 = bent_heading(m * 0.9305681558, along, ea, eb, la, lb, ca, cb) * 0.1739274226
+  root + (h0 + h1 + h2 + h3) * (m * len)
+}
+
+# spiral.ts `spiralLine` in a world basis (out, toward): k = ln(taper) / curl, q = sqrt(1 + k^2). Loft cannot
+# differentiate `log`, so the tube is walked by its angle instead of by m: at angle fraction s, theta = curl s and
+# g = e^(k theta) = taper^s, which is the TS point at m = (g - 1) / (taper - 1) exactly (only the stations move).
+fn spiral_point(s: f, o: v3, wo: v3, wt: v3, k: f, rho0: f, q: f, curl: f) -> v3 {
+  let th = curl * s
+  let g = exp(k * th)
+  let re = g * cos(th) - 1.0
+  let im = g * sin(th)
+  o + wo * (rho0 * (k * re + im) / q) + wt * (rho0 * (k * im - re) / q)
+}
+
+# ================= surface handlers: one per variant, (u, v) -> world point =================
+
+fn sea_at(u: f, v: f, centre: v3) -> v3 = centre + [(u - 0.5) * 160.0, 0.0, (v - 0.5) * 160.0]
+
+# carapace/pebble.ts: spine through([from, 0.05, 0], [mid, 0.2, 0], [to, 0.05, 0]). With evenly spaced x and mirrored
+# phantom ends that Catmull-Rom is exactly x = -1.6 + 6.6 m, y = 0.2 - 0.3 d^2 + 0.15 |d|^3 (d = 1 - 2m): written so.
+fn pebble_at(u: f, v: f, o: v3, ex: v3, ey: v3) -> v3 {
+  let d = 1.0 - 2.0 * u
+  let ad = sqrt(d * d + 1e-6)
+  let spine = o + ex * (-1.6 + 6.6 * u) + ey * (0.2 - 0.3 * d * d + 0.15 * d * d * ad)
+  let tan = ex * 6.6 + ey * (1.2 * d - 0.9 * d * ad)
+  # girth width (0.86 + 0.14 m), aspect height / width = 1.7 / 4.1, squareness 2.05, tips round 0.5 and 0.42
+  let rx = 4.1 * (0.86 + 0.14 * u) * tip_round(u, 0.5) * tip_round(1.0 - u, 0.42)
+  strand_v3(spine, tan, ey, v, rx, rx * (1.7 / 4.1), 2.0 / 2.05 - 1.0)
+}
+
+# A chain's polyline through 3 or 4 joints (knots k1, k2), the corners softened; its derivative.
+fn chain3_at(m: f, j0: v3, j1: v3, j2: v3, j3: v3, k1: f, k2: f) -> v3 {
+  let d0 = (j1 - j0) / k1
+  let d1 = (j2 - j1) / (k2 - k1)
+  let d2 = (j3 - j2) / (1.0 - k2)
+  j0 + d0 * m + (d1 - d0) * srelu(m - k1) + (d2 - d1) * srelu(m - k2)
+}
+
+fn chain3_tan(m: f, j0: v3, j1: v3, j2: v3, j3: v3, k1: f, k2: f) -> v3 {
+  let d0 = (j1 - j0) / k1
+  let d1 = (j2 - j1) / (k2 - k1)
+  let d2 = (j3 - j2) / (1.0 - k2)
+  d0 + (d1 - d0) * srelu_d(m - k1) + (d2 - d1) * srelu_d(m - k2)
+}
+
+# legs/slim.ts: girth keys [[0,1],[0.4,0.8],[0.8,0.5],[1,0.2]] * 0.34, pinched 25% within 0.05 of the knee and ankle;
+# section aspect 0.75; tips round, point 0.12. The dorsal is the chain plane's in-plane normal (pn x t): for a
+# planar chain that IS the transported frame of the TS sweep, and it never degenerates on the vertical foot segment.
+fn leg_at(u: f, v: f, j0: v3, j1: v3, j2: v3, j3: v3, pn: v3, k1: f, k2: f) -> v3 {
+  let o = chain3_at(u, j0, j1, j2, j3, k1, k2)
+  let t = chain3_tan(u, j0, j1, j2, j3, k1, k2)
+  let segs = 1.0 - 0.2 * ramp(u, 0.0, 0.4) - 0.3 * ramp(u, 0.4, 0.8) - 0.3 * ramp(u, 0.8, 1.0)
+  let pinch = (1.0 - smoothstep(0.0, 0.05, sabs(u - k1))) + (1.0 - smoothstep(0.0, 0.05, sabs(u - k2)))
+  let rx = segs * 0.34 * (1.0 - pinch * 0.25) * tip_round(u, 0.05) * tip_point(1.0 - u, 0.12)
+  strand_v3(o, t, cross(pn, t), v, rx, rx * 0.75, 0.0)
+}
+
+# claws: the crusher's arm (fiddler.ts, girth fat (0.4 - 0.12 m)) and the cutter's (base.ts, fat (0.42 - 0.1 m)).
+fn arm_at(u: f, v: f, j0: v3, j1: v3, j2: v3, pn: v3, k1: f, fat: f, style: f) -> v3 {
+  let d0 = (j1 - j0) / k1
+  let d1 = (j2 - j1) / (1.0 - k1)
+  let o = j0 + d0 * u + (d1 - d0) * srelu(u - k1)
+  let t = d0 + (d1 - d0) * srelu_d(u - k1)
+  let rx = fat * (mix(0.4, 0.42, style) - mix(0.12, 0.1, style) * u) * tip_round(u, 0.05) * tip_round(1.0 - u, 0.05)
+  strand_v3(o, t, cross(pn, t), v, rx, rx, 0.0)
+}
+
+# fiddler.ts GIRTH / SIDE keys (times FAT g): the fat oval palm narrowing to the pollex; the pollex as the lower edge.
+fn palm_girth(m: f) -> f {
+  0.55 + 0.30 * ramp(m, 0.0, 0.12) + 0.15 * ramp(m, 0.12, 0.3) - 0.05 * ramp(m, 0.3, 0.45) - 0.25 * ramp(m, 0.45, 0.56) - 0.28 * ramp(m, 0.56, 0.66) - 0.14 * ramp(m, 0.66, 0.85) - 0.18 * ramp(m, 0.85, 1.0)
+}
+
+fn palm_side(m: f) -> f {
+  -0.4 * ramp(m, 0.5, 0.62) - 0.02 * ramp(m, 0.62, 0.85) + 0.22 * ramp(m, 0.85, 1.0)
+}
+
+# fiddler.ts `crusherPalm`: spine w + a L m + o side(m) R; section aspect 0.5, squareness 2.2; tips round 0.12, 0.04.
+fn palm_at(u: f, v: f, w: v3, a: v3, o: v3, nrm: v3, len: f, r: f) -> v3 {
+  let spine = w + a * (len * u) + o * (palm_side(u) * r)
+  let tan = a * len + o * ((palm_side(u + 0.001) - palm_side(u - 0.001)) * (r / 0.002))
+  let rx = palm_girth(u) * r * tip_round(u, 0.12) * tip_round(1.0 - u, 0.04)
+  strand_v3(spine, tan, nrm, v, rx, rx * 0.5, 2.0 / 2.2 - 1.0)
+}
+
+# spiral.ts `spiralTube` (the dactyl, the cutter's fingers): girth (1 + m (taper - 1)) = girth g; tips open, point 0.12.
+fn tube_at(u: f, v: f, o: v3, wo: v3, wt: v3, ws: v3, k: f, rho0: f, q: f, taper: f, girth: f, curl: f) -> v3 {
+  let spine = spiral_point(u, o, wo, wt, k, rho0, q, curl)
+  let tan = spiral_point(u + 0.001, o, wo, wt, k, rho0, q, curl) - spiral_point(u - 0.001, o, wo, wt, k, rho0, q, curl)
+  let g = exp(k * curl * u)
+  let m = (g - 1.0) / (taper - 1.0)
+  let rx = girth * g * tip_point(1.0 - m, 0.12)
+  strand_v3(spine, tan, ws, v, rx, rx, 0.0)
+}
+
+# claws/base.ts `pincerClaw` palm: w + along len m; girth fat (0.55 + 0.3 sin(pi m)); aspect 0.62; tips round 0.3.
+fn cutter_palm_at(u: f, v: f, w: v3, along: v3, up: v3, len: f, fat: f) -> v3 {
+  let rx = fat * (0.55 + 0.3 * sin(u * 3.14159265)) * tip_round(u, 0.3) * tip_round(1.0 - u, 0.3)
+  strand_v3(w + along * (len * u), along, up, v, rx, rx * 0.62, 0.0)
+}
+
+# lib/stalk_eyes.ts stalk on jitter.ts's bent spine: girth mix(root, tip, m); tips open, round; up world +y.
+fn stalk_at(u: f, v: f, root: v3, along: v3, ea: v3, eb: v3, len: f, la: f, lb: f, ca: f, cb: f, g0: f, g1: f) -> v3 {
+  let o = bent_point(u, root, along, ea, eb, len, la, lb, ca, cb)
+  let t = bent_heading(u, along, ea, eb, la, lb, ca, cb)
+  let rx = mix(g0, g1, u) * tip_round(1.0 - u, 0.05)
+  strand_v3(o, t, [0.0, 1.0, 0.0], v, rx, rx, 0.0)
+}
+
+# The eyeball: a four-station strand with round 0.5 tips is exactly a sphere; u runs pole to pole by angle
+# (z = -cos(pi u)), so its m (for the paint) is (1 + z) / 2. v = 0 faces the socket's side, 0.25 its up.
+fn ball_at(u: f, v: f, mid: v3, front: v3, up0: v3, side0: v3, r: f) -> v3 {
+  let z = -cos(u * 3.14159265)
+  let ring = sin(u * 3.14159265)
+  mid + front * (r * z) + (side0 * cos(v * 6.2831853) + up0 * sin(v * 6.2831853)) * (r * ring)
+}
+
+# lib/stalk_eyes.ts `lid`: a spherical lune hinged on the eye's corners, from LID_BACK (-0.4) to `angle`.
+fn lid_at(u: f, v: f, mid: v3, front: v3, up: v3, side: v3, r: f, angle: f, from: f) -> v3 {
+  let a = mix(-0.4, angle, u)
+  let c = mix(0.1, 3.14159265 - 0.1, v)
+  let ring_at = up * (cos(a) * from) + front * sin(a)
+  mid + (side * cos(c) + ring_at * sin(c)) * r
+}
+
+# face/jitter.ts `tooth`: hinge to tip, the tip chattering on the TS clock (jaw 0.1 + 0.1 max(sin 2.7 t, 0));
+# girth 0.25 (1 - 0.15 m), aspect 0.4, squareness 2.6, up body x, tips round 0.12 and 0.3.
+fn tooth_at(u: f, v: f, hinge: v3, tip0: v3, ex: v3, ey: v3) -> v3 {
+  let jaw = 0.1 + max(sin(time * 2.7), 0.0) * 0.1
+  let tip = tip0 + ex * (jaw * 0.28) - ey * (jaw * 0.22)
+  let rx = 0.25 * (1.0 - u * 0.15) * tip_round(u, 0.12) * tip_round(1.0 - u, 0.3)
+  strand_v3(mix(hinge, tip, u), tip - hinge, ex, v, rx, rx * 0.4, 2.0 / 2.6 - 1.0)
+}
+
+# back/lighthouse.ts `rock`: girth 1.9 (0.75 + 0.25 sin(pi m)), aspect 0.42, squareness 1.7, tips round 0.5.
+fn rock_at(u: f, v: f, p0: v3, p1: v3, up: v3) -> v3 {
+  let rx = 1.9 * (0.75 + 0.25 * sin(u * 3.14159265)) * tip_round(u, 0.5) * tip_round(1.0 - u, 0.5)
+  strand_v3(mix(p0, p1, u), p1 - p0, up, v, rx, rx * 0.42, 2.0 / 1.7 - 1.0)
+}
+
+# `lighthouse`: foot + dir H m; girth mix(1.05, 0.72, m); tips round 0.05, open; up the shell's x.
+fn tower_at(u: f, v: f, foot: v3, dir: v3, up: v3, h: f, g0: f, g1: f) -> v3 {
+  let rx = mix(g0, g1, u) * tip_round(u, 0.05)
+  strand_v3(foot + dir * (h * u), dir, up, v, rx, rx, 0.0)
+}
+
+# `galleryRound`: a level ring of radius g1 + 0.32 k round at(0.9); girth 0.13 k, aspect 1.6; tips round.
+fn gallery_at(u: f, v: f, top: v3, ex: v3, ez: v3, ey: v3, radius: f, k: f) -> v3 {
+  let a = u * 6.2831853
+  let o = top + ex * (cos(a) * radius) + ez * (sin(a) * radius)
+  let t = ez * cos(a) - ex * sin(a)
+  let rx = 0.13 * k * tip_round(u, 0.05) * tip_round(1.0 - u, 0.05)
+  strand_v3(o, t, ey, v, rx, rx * 1.6, 0.0)
+}
+
+# The broken lantern: at(1) + dir m k; girth mix(0.56, 0.5, m) k; tips round 0.05, open.
+fn lantern_at(u: f, v: f, base: v3, dir: v3, up: v3, k: f) -> v3 {
+  let rx = mix(0.56, 0.5, u) * k * tip_round(u, 0.05)
+  strand_v3(base + dir * (u * k), dir, up, v, rx, rx, 0.0)
+}
+
+# `gullsRound` gull i: wheeling round the top at its own height and rate, flapping; a Catmull-Rom V through five
+# points, girth 0.085 k (1 - 0.55 |2m - 1|), tips point 0.2. Animated on `time` exactly as the TS.
+fn gull_spine(m: f, top: v3, ex: v3, ey: v3, ez: v3, i: f, k: f, rate: f) -> v3 {
+  let turn = time * rate + i * 1.3
+  let rho = (2.2 + 0.55 * i) * k
+  let centre = top + ey * ((0.9 + 0.45 * i) * k)
+  let body = centre + ex * (cos(turn) * rho) + ey * (sin(time * 0.7 + i) * 0.35 * k) + ez * (sin(turn) * rho)
+  let radial = ex * cos(turn) + ez * sin(turn)
+  let flap = sin(time * (6.5 + 0.7 * i) + i * 2.1)
+  let tip_up = ey * (0.18 * k + flap * 0.26 * k)
+  through5_s(m, body - radial * (0.55 * k) + tip_up, body - radial * (0.2 * k), body, body + radial * (0.2 * k), body + radial * (0.55 * k) + tip_up)
+}
+
+fn gull_at(u: f, v: f, top: v3, ex: v3, ey: v3, ez: v3, i: f, k: f, rate: f) -> v3 {
+  let o = gull_spine(u, top, ex, ey, ez, i, k, rate)
+  let t = gull_spine(u + 0.001, top, ex, ey, ez, i, k, rate) - gull_spine(u - 0.001, top, ex, ey, ez, i, k, rate)
+  let rx = 0.085 * k * (1.0 - sabs(u * 2.0 - 1.0) * 0.55) * tip_point(u, 0.2) * tip_point(1.0 - u, 0.2)
+  strand_v3(o, t, ey, v, rx, rx, 0.0)
+}
+
+# ================= paint handlers: the TS `paint(m, v)` equations verbatim =================
+
+fn cut(x: f, at: f) -> f = cut_edge(x, at)
+
+fn paint_pebble(m: f, v: f) -> rgb {
+  # s: 1 on the crown, falling to -1 under the belly. The rim is where it crosses -0.1.
+  let s = sin(v * 6.2831853)
+  let dome = mix(FID_BRICK_DARK, FID_BRICK, 1.0 - cut(abs(s - 0.32), 0.022))
+  let lined = mix(dome, FID_BRICK, 1.0 - cut(abs(s - 0.12), 0.018))
+  let rim = 1.0 - cut(abs(s + 0.1), 0.03)
+  mix(mix(INK_CREAM, lined, cut(s, -0.1)), INK_BLACK, rim)
+}
+
+fn paint_leg(m: f, v: f, k1: f, k2: f) -> rgb {
+  let near = min(min(abs(m - k1), abs(m - k2)), 1.0)
+  let shell = mix(INK_CREAM, FID_BRICK, cut(sin(v * 6.2831853), -0.3))
+  let band = 1.0 - cut(near, 0.03)
+  let ring = 1.0 - cut(near, 0.012)
+  mix(mix(mix(shell, INK_CREAM, band), INK_BLACK, ring), INK_BLACK, cut(m, 0.9))
+}
+
+fn paint_arm(m: f, v: f, k1: f, style: f) -> rgb {
+  if style < 0.5 {
+    # fiddler.ts crusherArm: cream above, brick below, a black ring at the elbow
+    let top = mix(FID_BRICK, INK_CREAM, cut(sin(v * 6.2831853), -0.3))
+    mix(top, INK_BLACK, 1.0 - cut(abs(m - k1), 0.02))
+  } else {
+    # base.ts pincerClaw arm: mottled brick on top, cream beneath, a black ring at the elbow
+    let top = mix(FID_BRICK, FID_BRICK_DARK, brick_mottle(m * 0.6, v))
+    mix(mix(INK_CREAM, top, cut(sin(v * 6.2831853), -0.25)), INK_BLACK, 1.0 - cut(abs(m - k1), 0.022))
+  }
+}
+
+fn paint_palm(m: f, v: f) -> rgb {
+  # Accent red to cream fingers along a ragged line; three engraved lines down each face of the palm; a black point.
+  let ragged = 0.6 + sin(v * 6.2831853 * 3.0) * 0.03
+  let lines = (1.0 - cut(cos((v * 6.0 + m * 1.5) * 3.14159265), -0.93)) * (1.0 - cut(m, 0.5))
+  let body = mix(mix(FID_ACCENT, INK_CREAM, cut(m, ragged)), INK_BLACK, lines)
+  mix(mix(body, INK_BLACK, cut(m, 0.96)), INK_BLACK, 1.0 - cut(m, 0.025))
+}
+
+fn paint_tube(m: f, style: f) -> rgb {
+  if style < 0.5 {
+    mix(mix(FID_ACCENT, INK_CREAM, cut(m, 0.2)), INK_BLACK, cut(m, 0.93))
+  } else {
+    mix(mix(FID_BRICK, INK_CREAM, cut(m, 0.56)), INK_BLACK, cut(m, 0.965))
+  }
+}
+
+fn paint_cutter_palm(m: f, v: f) -> rgb {
+  mix(mix(FID_BRICK, INK_CREAM, cut(sin(v * 6.2831853) * -1.0, 0.3)), INK_BLACK, 1.0 - cut(m, 0.04))
+}
+
+fn paint_stalk(m: f) -> rgb {
+  # Vermilion, a black ring at every seventh, a dark collar where it leaves the shell.
+  let ringed = mix(FID_ACCENT, INK_BLACK, 1.0 - cut(abs(fract(m * 7.0) - 0.5), 0.08))
+  mix(ringed, FID_BRICK_DARK, 1.0 - cut(m, 0.07))
+}
+
+fn paint_ball(u: f, v: f, gx: f, gy: f, pupil_r: f) -> rgb {
+  let m = 0.5 - 0.5 * cos(u * 3.14159265)
+  let z = m * 2.0 - 1.0
+  let r = sqrt(max(1.0 - z * z, 0.0))
+  let x = r * cos(v * 6.2831853)
+  let y = r * sin(v * 6.2831853)
+  let on_front = cut(m, 0.5)
+  let pupil = cut(pupil_r - length([x - gx, y - gy]), 0.0) * on_front
+  let glint = cut(pupil_r * 0.34 - length([x - (gx - pupil_r * 0.35), y - (gy + pupil_r * 0.45)]), 0.0) * on_front
+  let rim = cut(r, 1.0 - 0.06) * on_front
+  let white = mix(mix(mix(INK_CREAM, INK_BLACK, pupil), INK_CREAM, glint), INK_BLACK, rim)
+  mix(INK_CREAM, white, cut(m, 0.36))
+}
+
+fn paint_lid(u: f, angle: f, flush: f) -> rgb {
+  # Bone with a heavy black edge, flushing to the great claw's vermilion with rage.
+  let edge = (1.0 - u) * (angle + 0.4)
+  mix(mix(INK_CREAM, FID_ACCENT, flush), INK_BLACK, 1.0 - cut(edge, 0.2))
+}
+
+fn paint_rock(m: f, v: f) -> rgb {
+  # Dark stone with pale strata.
+  mix(INK_BARK, INK_STONE, 1.0 - cut(abs(sin(v * 21.0 + m * 5.0)), 0.12))
+}
+
+fn paint_tower(m: f, v: f) -> rgb {
+  # Salmon brick in courses, offset joints; a cream band below the gallery; three black windows up one side.
+  let brick = mix(INK_CORAL, FID_ACCENT, brick_mortar(m, v, 16.0, 10.0) * 0.75)
+  let band = cut(m, 0.74) * (1.0 - cut(m, 0.8))
+  let win = (1.0 - cut(abs(v - 0.3), 0.025)) * cut(abs(fract(m * 4.0) - 0.5), 0.38)
+  mix(mix(brick, INK_CREAM, band), INK_BLACK, win * (1.0 - cut(m, 0.86)))
+}
+
+fn paint_gallery(m: f) -> rgb = mix(INK_CREAM, INK_BLACK, cut(abs(fract(m * 18.0) - 0.5), 0.38))
+
+fn paint_lantern(m: f, v: f) -> rgb {
+  mix(INK_BLACK, INK_CREAM, cut(abs(fract(v * 6.0) - 0.5), 0.32) * cut(m, 0.2) * (1.0 - cut(m, 0.75)))
+}
+
+fn paint_gull(m: f) -> rgb = mix(INK_CREAM, INK_BLACK, cut(abs(m * 2.0 - 1.0), 0.72))
+
+# ================= the variants and their two dispatchers =================
+# part: 0 SEA  1 PEBBLE  2 LEG  3 ARM  4 PALM  5 TUBE  6 CUTTER_PALM  7 STALK  8 BALL  9 LID  10 TOOTH
+#       11 ROCK  12 TOWER  13 GALLERY  14 LANTERN  15 GULL
+# Slots: a..e are points / directions, s0..s7 scalars; each handler's comment names what it reads.
+
+fn strand_at(u: f, v: f, part: f, a: v3, b: v3, c: v3, d: v3, e: v3, s0: f, s1: f, s2: f, s3: f, s4: f, s5: f, s6: f, s7: f) -> v3 {
+  if part < 0.5 { sea_at(u, v, a) }
+  else if part < 1.5 { pebble_at(u, v, a, b, c) }
+  else if part < 2.5 { leg_at(u, v, a, b, c, d, e, s0, s1) }
+  else if part < 3.5 { arm_at(u, v, a, b, c, e, s0, s1, s2) }
+  else if part < 4.5 { palm_at(u, v, a, b, c, d, s0, s1) }
+  else if part < 5.5 { tube_at(u, v, a, b, c, d, s0, s1, s2, s3, s4, s5) }
+  else if part < 6.5 { cutter_palm_at(u, v, a, b, c, s0, s1) }
+  else if part < 7.5 { stalk_at(u, v, a, b, c, d, s0, s1, s2, s3, s4, s5, s6) }
+  else if part < 8.5 { ball_at(u, v, a, b, c, d, s0) }
+  else if part < 9.5 { lid_at(u, v, a, b, c, d, s0, s1, s2) }
+  else if part < 10.5 { tooth_at(u, v, a, b, c, d) }
+  else if part < 11.5 { rock_at(u, v, a, b, c) }
+  else if part < 12.5 { tower_at(u, v, a, b, c, s0, s1, s2) }
+  else if part < 13.5 { gallery_at(u, v, a, b, c, d, s0, s1) }
+  else if part < 14.5 { lantern_at(u, v, a, b, c, s0) }
+  else { gull_at(u, v, a, b, c, d, s0, s1, s2) }
+}
+
+fn paint_at(m: f, v: f, part: f, s0: f, s1: f, s2: f, s3: f) -> rgb {
+  if part < 1.5 { paint_pebble(m, v) }
+  else if part < 2.5 { paint_leg(m, v, s0, s1) }
+  else if part < 3.5 { paint_arm(m, v, s0, s2) }
+  else if part < 4.5 { paint_palm(m, v) }
+  else if part < 5.5 { paint_tube((pow(abs(s3), m) - 1.0) / (abs(s3) - 1.0), tube_style(s3)) }
+  else if part < 6.5 { paint_cutter_palm(m, v) }
+  else if part < 7.5 { paint_stalk(m) }
+  else if part < 8.5 { paint_ball(m, v, s1, s2, s3) }
+  else if part < 9.5 { paint_lid(m, s1, s3) }
+  else if part < 10.5 { INK_CREAM }
+  else if part < 11.5 { paint_rock(m, v) }
+  else if part < 12.5 { paint_tower(m, v) }
+  else if part < 13.5 { paint_gallery(m) }
+  else if part < 14.5 { paint_lantern(m, v) }
+  else { paint_gull(m) }
+}
+
+# TUBE rows carry their paint style in s3's sign: s3 = taper (> 0) for the great dactyl, -taper for a cutter finger.
+fn tube_style(s3: f) -> f = if s3 < 0.0 { 1.0 } else { 0.0 }
+
+kind Fiddler @World (part: f, a: v3, b: v3, c: v3, d: v3, e: v3, s0: f, s1: f, s2: f, s3: f, s4: f, s5: f, s6: f, s7: f) {
+  surface(u, v) grid 64x32 {
+    [strand_at(u, v, part, a, b, c, d, e, s0, s1, s2, abs(s3), s4, s5, s6, s7)]@World
+  }
+  material(p, n, uv) {
+    if part < 0.5 {
+      lambert(reefback_sea_albedo(p.x, p.z, time))
+    } else {
+      lambert(paint_at(uv.x, uv.y, part, s0, s1, s2, s3))
+    }
+  }
+}
+
+# ================= the build: the rig, posed (every number from numbers.ts / the TS files) =================
+
+const Z3: v3 = [0.0, 0.0, 0.0]
+
+build fn leg(x: f, fx: f, fz: f, s: f) {
+  # legs/slim.ts: root local([x, -0.1, s width 0.85]); foot home [fx, floor, s fz]; lengths [4.0, 3.8, 1.6];
+  # bend body.y + body.z s 0.4; the last segment held along -body.y.
+  let root = crab([x, -0.1, s * 4.1 * 0.85])
+  let target = ground([fx, -1.7, s * fz])
+  let bend = by_() + bz_() * (s * 0.4)
+  let ankle_t = target + by_() * 1.6
+  let knee = knee_of(root, ankle_t, 4.0, 3.8, bend)
+  let ankle = reach_of(knee, ankle_t, 3.8)
+  let foot = reach_of(ankle, target, 1.6)
+  let pn = unit3(cross(foot - root, by_()))
+  emit Fiddler(part: 2.0, a: root, b: knee, c: ankle, d: foot, e: pn, s0: 4.0 / 9.4, s1: 7.8 / 9.4, s2: 0.0, s3: 0.0, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
+}
+
+build fn great_claw(wave: f, open: f) {
+  # fiddler.ts (banner `fiddler`: wrist ahead 0.6, up 1.2, out 2.7; along [-0.3, 0.92, 0.15]); g = crusher 2.4.
+  let len = 3.6 * 2.4
+  let r = 0.95 * 2.4
+  let w = crab([5.0 + 0.6, 1.2 + 1.1 * wave, 4.1 * 0.55 + 2.7 + 0.8 * wave])
+  let a = unit3(crab_dir([-0.3 + 0.1 * wave, 0.92 + 0.35 * wave, 0.15 + 0.75 * wave]))
+  let o = unit3(cross(crab_dir([0.7, 0.0, 0.7]), a))
+  let nrm = cross(a, o)
+  # the arm: chain from the shoulder [to - 1.1, -0.1, width 0.55] to the wrist, [1.12 g, 1.05 g], bend z + 0.6 y
+  let shoulder = crab([3.9, -0.1, 4.1 * 0.55])
+  let elbow = knee_of(shoulder, w, 1.12 * 2.4, 1.05 * 2.4, bz_() + by_() * 0.6)
+  let wrist = reach_of(elbow, w, 1.05 * 2.4)
+  let pn = unit3(cross(wrist - shoulder, by_()))
+  emit Fiddler(part: 3.0, a: shoulder, b: elbow, c: wrist, d: Z3, e: pn, s0: 1.12 / 2.17, s1: r, s2: 0.0, s3: 0.0, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
+  emit Fiddler(part: 4.0, a: w, b: a, c: o, d: nrm, e: Z3, s0: len, s1: r, s2: 0.0, s3: 0.0, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
+  # the dactyl: hinged at HINGE 0.55 along, HINGE_OUT 0.45 out; gape 0.12 + 0.45 wave, opened toward DACTYL_WIDE 1.1;
+  # spiralTube(length L 0.5, curl 0.75, taper 0.22, girth R 0.36, out [1,0,0], toward [0,-1,0]) in the hinged frame.
+  let gape = mix(0.12 + 0.45 * wave, 1.1, open)
+  let hinge = w + a * (len * 0.55) + o * (r * 0.45)
+  let hx = a * cos(gape) + o * sin(gape)
+  let hy = o * cos(gape) - a * sin(gape)
+  let k = log(0.22) / 0.75
+  let q = sqrt(1.0 + k * k)
+  let rho0 = len * 0.5 * k / (q * (0.22 - 1.0))
+  emit Fiddler(part: 5.0, a: hinge, b: hx, c: hy * -1.0, d: nrm * -1.0, e: Z3, s0: k, s1: rho0, s2: q, s3: 0.22, s4: r * 0.36, s5: 0.75, s6: 0.0, s7: 0.0)
+}
+
+build fn cutter() {
+  # claws/base.ts `cutterOf` at rest (grab off): cutter 0.75, clawFat 0.6, clawPalm 2.9, arms [2.5, 2.4] (0.55 + 0.45 s).
+  let len = 2.9 * 0.75
+  let fat = 0.6 * 0.75
+  let la = 2.5 * 0.8875
+  let lb = 2.4 * 0.8875
+  let shoulder = crab([3.9, -0.1, -4.1 * 0.55])
+  let target = crab([5.0 + 0.75, 0.4, -(4.1 * 0.55 + 0.6 * 0.75)])
+  let elbow = knee_of(shoulder, target, la, lb, bz_() * -1.0 + by_() * 0.5)
+  let w = reach_of(elbow, target, lb)
+  # the palm continues the forearm, folded in toward the face (fold 1, -side 0.55 of body z)
+  let along = unit3(unit3(w - elbow) + bz_() * 0.55)
+  let pn = unit3(cross(w - shoulder, by_()))
+  emit Fiddler(part: 3.0, a: shoulder, b: elbow, c: w, d: Z3, e: pn, s0: la / (la + lb), s1: fat, s2: 1.0, s3: 0.0, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
+  emit Fiddler(part: 6.0, a: w, b: along, c: by_(), d: Z3, e: Z3, s0: len, s1: fat, s2: 0.0, s3: 0.0, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
+  # palm.frame(0.88, v, 0.35): the ring there is 0.8 closed by the round 0.3 tip; v 0 (fixed, opens 0.35 of the gape
+  # 0.3) faces the palm's side, v 0.5 (the dactyl, opens 1) the other.
+  let dors = unit3(by_() - along * dot(by_(), along))
+  let side = cross(along, dors)
+  let half = fat * (0.55 + 0.3 * sin(0.88 * 3.14159265)) * 0.8
+  let mid = w + along * (len * 0.88)
+  cutter_finger(mid + side * (half * 0.35), along, side, 0.3 * 0.35, len, fat)
+  cutter_finger(mid - side * (half * 0.35), along, side * -1.0, 0.3, len, fat)
+}
+
+build fn cutter_finger(o: v3, x: v3, y: v3, ang: f, len: f, fat: f) {
+  # hinged frame: x, y turned by `ang` about z = x cross y; spiralTube(len 0.95, curl 0.8, taper 0.16, girth fat 0.44,
+  # out [1, -0.15, 0], toward [0, -1, 0]) whose basis is out (0.98894, -0.14834, 0), toward (-0.14834, -0.98894, 0), side -z.
+  let z = cross(x, y)
+  let hx = x * cos(ang) + y * sin(ang)
+  let hy = y * cos(ang) - x * sin(ang)
+  let wo = hx * 0.98894 - hy * 0.14834
+  let wt = hx * -0.14834 - hy * 0.98894
+  let k = log(0.16) / 0.8
+  let q = sqrt(1.0 + k * k)
+  let rho0 = len * 0.95 * k / (q * (0.16 - 1.0))
+  emit Fiddler(part: 5.0, a: o, b: wo, c: wt, d: z * -1.0, e: Z3, s0: k, s1: rho0, s2: q, s3: -0.16, s4: fat * 0.44, s5: 0.8, s6: 0.0, s7: 0.0)
+}
+
+build fn eye(root: v3, side: f, len: f, g0: f, g1: f, radius: f) {
+  # face/jitter.ts at the resting cast (lean 0.06, spread 0.1, crane 0.12, tall 1), both eyes on the audience (the game
+  # camera at home, [23, 27, 21]); the stalk's tip crooks after its look by FOLLOW 0.45.
+  let base = crab(root)
+  let aud = ground([23.0, 27.0, 21.0])
+  let toward = unit3(aud - base)
+  let la = 0.1 * side
+  let lb = 0.06
+  let ca = dot(toward, bz_()) * 0.45
+  let cb = 0.12 + dot(toward, bx_()) * 0.45
+  emit Fiddler(part: 7.0, a: base, b: by_(), c: bz_(), d: bx_(), e: Z3, s0: len, s1: la, s2: lb, s3: ca, s4: cb, s5: g0, s6: g1, s7: 0.0)
+  # stalk_eyes.ts `lookOf`: the socket faces the audience 0.17 below, turned 0.2 toward the look; the pupil slides 0.32.
+  let mid = bent_point(1.0, base, by_(), bz_(), bx_(), len, la, lb, ca, cb)
+  let look = unit3(aud - mid)
+  let facing = unit3(unit3(aud - mid) - by_() * 0.17)
+  let front = unit3(facing * 0.8 + look * 0.2)
+  let side0 = unit3(cross(front, by_()))
+  let up0 = cross(side0, front)
+  emit Fiddler(part: 8.0, a: mid, b: front, c: up0, d: side0, e: Z3, s0: radius, s1: dot(look, side0) * 0.32, s2: dot(look, up0) * 0.32, s3: 0.42, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
+  # lids: lower (cheek) to LID_MIN 0.06 at R 1.07, upper to 0.1 pi/2 at R 1.12; flush mix(0.22, 1, 0) = 0.22
+  emit Fiddler(part: 9.0, a: mid, b: front, c: up0, d: side0, e: Z3, s0: radius * 1.07, s1: 0.06, s2: -1.0, s3: 0.22, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
+  emit Fiddler(part: 9.0, a: mid, b: front, c: up0, d: side0, e: Z3, s0: radius * 1.12, s1: 0.1 * 1.5707963, s2: 1.0, s3: 0.22, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
+}
+
+build fn tooth(s: f) {
+  # face/jitter.ts MOUTH: hinge [4.74, 0.8, -0.1], tip [4.99, 0.18, -0.1], each 0.23 to its side (sneer 0)
+  emit Fiddler(part: 10.0, a: crab([4.74, 0.8, -0.1 + 0.23 * s]), b: crab([4.99, 0.18, -0.1 + 0.23 * s]), c: bx_(), d: by_(), e: Z3, s0: 0.0, s1: 0.0, s2: 0.0, s3: 0.0, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
+}
+
+build fn light() {
+  # back/lighthouse.ts `lighthouse` + TOWER {foot [-0.9, 1.55, -0.7], height 6.4, girth [1.05, 0.72],
+  # lean [-0.26, 1, -0.2], size 1, gulls 5}, riding the shell frame (the body's, at a held pose).
+  emit Fiddler(part: 11.0, a: crab([-2.6, 1.15, -0.5]), b: crab([0.9, 1.35, -0.3]), c: by_(), d: Z3, e: Z3, s0: 0.0, s1: 0.0, s2: 0.0, s3: 0.0, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
+  let dir = crab_dir(unit3([-0.26, 1.0, -0.2]))
+  let foot = crab([-0.9, 1.55, -0.7])
+  let top = foot + dir * 6.4
+  emit Fiddler(part: 12.0, a: foot, b: dir, c: bx_(), d: Z3, e: Z3, s0: 6.4, s1: 1.05, s2: 0.72, s3: 0.0, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
+  emit Fiddler(part: 13.0, a: foot + dir * (6.4 * 0.9), b: bx_(), c: bz_(), d: by_(), e: Z3, s0: 0.72 + 0.32, s1: 1.0, s2: 0.0, s3: 0.0, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
+  emit Fiddler(part: 14.0, a: top, b: dir, c: bx_(), d: Z3, e: Z3, s0: 1.0, s1: 0.0, s2: 0.0, s3: 0.0, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
+  # gulls: even ones wheel at 0.42 rad/s, odd ones at -0.33
+  emit Fiddler(part: 15.0, a: top, b: bx_(), c: by_(), d: bz_(), e: Z3, s0: 0.0, s1: 1.0, s2: 0.42, s3: 0.0, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
+  emit Fiddler(part: 15.0, a: top, b: bx_(), c: by_(), d: bz_(), e: Z3, s0: 1.0, s1: 1.0, s2: -0.33, s3: 0.0, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
+  emit Fiddler(part: 15.0, a: top, b: bx_(), c: by_(), d: bz_(), e: Z3, s0: 2.0, s1: 1.0, s2: 0.42, s3: 0.0, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
+  emit Fiddler(part: 15.0, a: top, b: bx_(), c: by_(), d: bz_(), e: Z3, s0: 3.0, s1: 1.0, s2: -0.33, s3: 0.0, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
+  emit Fiddler(part: 15.0, a: top, b: bx_(), c: by_(), d: bz_(), e: Z3, s0: 4.0, s1: 1.0, s2: 0.42, s3: 0.0, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
+}
+
+build {
+  emit Fiddler(part: 0.0, a: [CRAB_X, 0.0, CRAB_Z], b: Z3, c: Z3, d: Z3, e: Z3, s0: 0.0, s1: 0.0, s2: 0.0, s3: 0.0, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
+  emit Fiddler(part: 1.0, a: body_o(), b: bx_(), c: by_(), d: bz_(), e: Z3, s0: 0.0, s1: 0.0, s2: 0.0, s3: 0.0, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
+  # numbers.ts legRoots [3.2, 2.0, 0.8, -0.4]; legFeet [[6.8, 8.2], [4.0, 9.6], [0.8, 9.9], [-2.6, 9.0]]
+  leg(3.2, 6.8, 8.2, -1.0)
+  leg(2.0, 4.0, 9.6, -1.0)
+  leg(0.8, 0.8, 9.9, -1.0)
+  leg(-0.4, -2.6, 9.0, -1.0)
+  leg(3.2, 6.8, 8.2, 1.0)
+  leg(2.0, 4.0, 9.6, 1.0)
+  leg(0.8, 0.8, 9.9, 1.0)
+  leg(-0.4, -2.6, 9.0, 1.0)
+  great_claw(CLAW_RAISE, CLAW_OPEN)
+  cutter()
+  # jitter.ts EYES: R root [4.35, 0.9, 0.95] length 4.0 girth [0.2, 0.13] radius 0.72; L [4.3, 0.9, -0.95] 3.6 [0.19, 0.12] 0.66
+  eye([4.35, 0.9, 0.95], 1.0, 4.0, 0.2, 0.13, 0.72)
+  eye([4.3, 0.9, -0.95], -1.0, 3.6, 0.19, 0.12, 0.66)
+  tooth(1.0)
+  tooth(-1.0)
+  light()
+  emit Sun(dir: dir([0.15, 0.8, 0.6]@World), color: [1.0, 1.0, 1.0])
+}
+
+# The lineup's `lowFront` (examples/bosses/reefback_titan.ts camerasFor), orbiting slowly.
+camera Main { at: [0.0, 4.6, 0.0]@World, radius: 34.0m, height: 4.0m, period: 48s, fov: 26deg }
+
+schedule Main {
+  use_camera(Main)
+  reefback_woodblock_passes(Fiddler, Fiddler)
+}

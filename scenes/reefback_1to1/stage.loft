@@ -1,0 +1,409 @@
+# The Reefback lineup's stage: the 120 BPM, 64-count formations (crab_lineup.ts DANCE, lineup_shots.ts PLACES) with
+# each member's two scale sloops in its lane (lib/scale_ship.ts on recipes/{ship,hull}.ts, fleet.ts sloopSpec scaled
+# to 3.8), the stilt member's foot foam, and the woodblock sea. A 1-to-1 port; the Python twin is
+# stilt_stage_grids.py (`build_sailboat_grids`, `dance_state`).
+#
+#   ./target/lab/loft check scenes/reefback_1to1/stage.loft
+#   `count` (0..64) places the five members where the score has them on that count (travels eased in and out).
+#
+# Ship axes (recipes/ship.ts): x toward the bow, y up, z to starboard, the waterline at y = 0; a ship is carried by its
+# afloat frame (o, gx, gy, gz): heading from +x toward +z, heeled by `roll`.
+use stdlib::geometry::strand::{tip_round_s, strand_v3, cut_edge}
+use stdlib::styles::reefback_woodblock::{reefback_woodblock_passes, reefback_sea_albedo, INK_CREAM, INK_BLACK}
+use stdlib::materials::bsdf::{lambert}
+
+param count: f = 0.0 in 0.0..64.0
+
+# fleet.ts sloopSpec scaled by fleet.ts `scaled` to SCALE_SHIP_LENGTH 3.8 (k = 3.8 / 7): length, beam, depth,
+# freeboard, sheer aft and fore, mast height, bowsprit, flutter.
+const SL_LEN = 3.8
+const SL_BEAM = 1.1942857
+const SL_DEPTH = 0.5157143
+const SL_FREE = 0.3257143
+const SL_SHEER0 = 0.0977143
+const SL_SHEER1 = 0.1737143
+const SL_MAST = 5.1571429
+const SL_SPRIT = 1.6285714
+const SL_FLUTTER = 0.0244286
+# scale_ship.ts SCALE_SHIP_COLOURS: a warm brown hull, black wale and ropes, cream trim and team stripe.
+const SHIP_HULL = [0.45, 0.28, 0.14]
+const SHIP_WALE = [0.05, 0.05, 0.06]
+const SHIP_TRIM = [0.92, 0.87, 0.74]
+const SAIL_BLUE = [0.2, 0.4, 0.9]
+const SAIL_CREAM = [0.86, 0.79, 0.58]
+
+# ---------------------------------------------------------------- hull.ts lines, smooth for surface(u, v)
+
+# The hull laws kink where max(x, 0) switches (the sheer's low point u = 0.5, the widest station u = 0.55), so the hull
+# is drawn in three u-pieces, [0, 0.5], [0.5, 0.55], [0.55, 1], and inside a piece each max is one known branch:
+# `fa` 1 forward of the widest station, `aa` 1 aft of it, `sa` 1 aft of the sheer's low point. Exact, no smoothing.
+fn hull_half_p(u: f, fa: f, aa: f) -> f {
+  let fore = 1.0 - pow(fa * (u - 0.55) / 0.45 + 1e-9, 1.7)
+  let aft = 1.0 - pow(aa * (0.55 - u) / 0.55 + 1e-9, 2.2) * 0.55
+  fore * aft * SL_BEAM * 0.5
+}
+
+fn hull_keel(u: f) -> f = (1.0 - pow(smoothstep(0.7, 1.0, u) + 1e-9, 1.5) * 0.5) * SL_DEPTH
+
+fn hull_sheer_p(u: f, sa: f) -> f {
+  let aft = sa * (0.5 - u) / 0.5
+  let fore = (1.0 - sa) * (u - 0.5) / 0.5
+  SL_FREE + aft * aft * SL_SHEER0 + fore * fore * SL_SHEER1
+}
+
+# The same laws with their max for build and paint (C0 allowed there).
+fn hull_half(u: f) -> f = hull_half_p(u, if u > 0.55 { 1.0 } else { 0.0 }, if u < 0.55 { 1.0 } else { 0.0 })
+fn hull_sheer(u: f) -> f = hull_sheer_p(u, if u < 0.5 { 1.0 } else { 0.0 })
+
+# fullness 2.1 easing to 1.9 at both ends: the two ramps never overlap, so the TS max of them is their sum.
+fn hull_full(u: f) -> f = mix(2.1, 1.9, smoothstep(0.55, 0.95, u) + 1.0 - smoothstep(0.05, 0.4, u))
+
+# Where the bilge turns (w from the keel), as hull.ts `split`.
+fn hull_split(u: f) -> f {
+  let yb = 0.2 * SL_FREE
+  let below = (hull_half(u) + hull_keel(u) + yb) * 0.9 + 1e-4
+  below / (below + hull_sheer(u) - yb)
+}
+
+# x^y with an exponent that varies over the surface: `pow` lowers through `diff` only for a constant exponent (E405),
+# so exp(y ln x) with ln x = (x^e - 1) / e, e = 2e-4 (as stilt.loft `ln_s`).
+fn ln_s(x: f) -> f = (pow(x, 0.0002) - 1.0) / 0.0002
+fn pow_v(x: f, y: f) -> f = exp(y * ln_s(x))
+
+# hull.ts `section` (u along the hull, piece flags as above) on one side (`side` +1 starboard, -1 port) and one piece:
+# `low` 1 the bottom (v the bilge angle's share of a right angle), 0 the topsides (v = tau, bilge to deck edge). The TS
+# keel line |2v - 1| and the bilge's select are the pieces' seams, so nothing inside a piece kinks.
+fn hull_pt(u: f, v: f, side: f, low: f, fa: f, aa: f, sa: f) -> v3 {
+  let bh = hull_half_p(u, fa, aa)
+  let dk = hull_keel(u)
+  let fs = hull_sheer_p(u, sa)
+  let yb = 0.2 * SL_FREE
+  let e = 2.0 / hull_full(u)
+  let a = v * 1.5707963
+  let cb = pow_v(cos(a) * cos(a) + 1e-12, 0.5 * e)
+  let sb = pow_v(sin(a) * sin(a) + 1e-12, 0.5 * e)
+  let zl = bh * sb * (1.0 - (1.0 - smoothstep(0.0, 0.32, u)) * 0.75 * (1.0 - sb))
+  let yl = yb - (dk + yb) * cb + zl * cb * 0.35
+  let zt = bh * (1.0 - v * v * 0.02)
+  let yt = yb + (fs - yb) * v
+  let z = mix(zt, zl, low)
+  let y = mix(yt, yl, low)
+  let rise = y + dk
+  let bow = smoothstep(0.72, 1.0, u)
+  let x = (u - 0.5) * SL_LEN + rise * bow * bow * 0.7 - rise * (1.0 - smoothstep(0.0, 0.2, u)) * 0.18
+  [x, y, z * side]
+}
+
+fn to_w(o: v3, gx: v3, gy: v3, gz: v3, p: v3) -> v3 = o + gx * p.x + gy * p.y + gz * p.z
+
+# ship.ts `fluttering`: two crossing wave trains across the cloth.
+fn flutter(u: f, v: f, phase: f, t: f) -> f {
+  let a = sin(((u * 1.7 + v * 0.9) - t * 1.25) * TAU + phase)
+  let b = sin(((u * 3.1 - v * 1.3) - t * 2.1) * TAU + phase * 1.9)
+  a * 0.7 + b * 0.3
+}
+
+# ship.ts clothPaint: nine vertical panels, tabling round the edges, the team's stripe (gaff: across u 0.55; jib: v > 0.83).
+fn cloth_paint(u: f, v: f, cloth: rgb, team: rgb, gaff: f) -> rgb {
+  let panels = abs(fract(u * 9.0) - 0.5)
+  let c0 = mix(cloth, cloth * 0.86, smoothstep(0.43, 0.49, panels))
+  let tabling = min(min(u, 1.0 - u), min(v, 1.0 - v))
+  let c1 = mix(cloth * 0.82, c0, smoothstep(0.015, 0.035, tabling))
+  let band = mix(smoothstep(0.82, 0.84, v), 1.0 - smoothstep(0.1, 0.12, abs(u - 0.55)), gaff)
+  mix(c1, team, band)
+}
+
+# ---------------------------------------------------------------- the sloop's kinds
+
+kind SloopHull @World (o: v3, gx: v3, gy: v3, gz: v3, side: f, low: f, u0: f, u1: f, fa: f, aa: f, sa: f) {
+  surface(u, v) grid 24x16 {
+    [to_w(o, gx, gy, gz, hull_pt(mix(u0, u1, u), v, side, low, fa, aa, sa))]@World
+  }
+  material(p, n, uv) {
+    # hull.ts paint: planks, the cream trim band, the black wale, a darker bottom, the boot top and the bottom paint.
+    let u = mix(u0, u1, uv.x)
+    let wb = hull_split(u)
+    let w = mix(wb + uv.y * (1.0 - wb), uv.y * wb, low)
+    let yb = 0.2 * SL_FREE
+    let c = pow(yb / (hull_keel(u) + yb), hull_full(u) / 2.0)
+    let wl = atan2(sqrt(max(1.0 - c * c, 0.0)), c) / 1.5707963 * wb
+    let tau = (w - wb) / (1.0 - wb)
+    let plank = abs(fract(w * 16.0) - 0.5)
+    let c0 = mix(SHIP_HULL, SHIP_HULL * 0.72, (1.0 - smoothstep(-0.006, 0.006, 0.47 - plank)) * 0.6)
+    let c1 = mix(c0, SHIP_TRIM, 1.0 - smoothstep(-0.006, 0.006, abs(tau - 0.86) - 0.065))
+    let c2 = mix(c1, SHIP_WALE, 1.0 - smoothstep(-0.006, 0.006, abs(tau - 0.16) - 0.07))
+    let c3 = mix(c2, SHIP_HULL * 0.85, 1.0 - smoothstep(wb, wb + 0.002, w))
+    let c4 = mix(c3, [0.08, 0.06, 0.07], 1.0 - smoothstep(-0.006, 0.006, abs(w - (wl + 0.03)) - 0.018))
+    lambert(mix(c4, SHIP_HULL, 1.0 - smoothstep(-0.006, 0.006, w - (wl + 0.012))))
+  }
+}
+
+# The deck between the two deck edges (bulwark 0.22 of the freeboard below the sheer, 0.93 of the half-breadth), cambered.
+kind SloopDeck @World (o: v3, gx: v3, gy: v3, gz: v3, u0: f, u1: f, fa: f, aa: f, sa: f) {
+  surface(u, v) grid 16x6 {
+    let s = hull_pt(mix(u0, u1, u), 1.0, 1.0, 0.0, fa, aa, sa)
+    let p = hull_pt(mix(u0, u1, u), 1.0, -1.0, 0.0, fa, aa, sa)
+    let drop = 0.22 * SL_FREE
+    let e1 = [s.x, s.y - drop, s.z * 0.93]
+    let e0 = [p.x, p.y - drop, p.z * 0.93]
+    let q = mix(e1, e0, v) + [0.0, v * (1.0 - v) * 4.0 * 0.025 * SL_BEAM, 0.0]
+    [to_w(o, gx, gy, gz, q)]@World
+  }
+  material(p, n, uv) = lambert(mix(SHIP_HULL, SHIP_HULL * 0.8, smoothstep(0.4, 0.47, abs(fract(uv.y * 14.0) - 0.5))))
+}
+
+# The transom: station 0's section (one side, one piece) swept up to the chord across its top.
+kind SloopTransom @World (o: v3, gx: v3, gy: v3, gz: v3, side: f, low: f) {
+  surface(u, v) grid 8x3 {
+    let wb = hull_split(0.0)
+    let w = mix(wb + u * (1.0 - wb), u * wb, low)
+    let top = mix(hull_pt(0.0, 1.0, -1.0, 0.0, 0.0, 1.0, 1.0), hull_pt(0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0), 0.5 + 0.5 * side * w)
+    [to_w(o, gx, gy, gz, mix(hull_pt(0.0, u, side, low, 0.0, 1.0, 1.0), top, v))]@World
+  }
+  material(p, n, uv) = lambert(mix(SHIP_HULL * 0.9, SHIP_TRIM, smoothstep(0.955, 0.965, uv.y)))
+}
+
+# The cream rail along a deck edge: girth 0.035 + 0.02 freeboard, aspect 0.8.
+# Drawn per hull piece (`tip0`/`tip1` flag the rail's two real ends); its tangent is a difference kept inside the piece.
+kind SloopRail @World (o: v3, gx: v3, gy: v3, gz: v3, side: f, u0: f, u1: f, fa: f, aa: f, sa: f, tip0: f, tip1: f) {
+  surface(u, v) grid 16x8 {
+    let ug = mix(u0, u1, u)
+    let uq = 0.002 + u * 0.996
+    let c = hull_pt(ug, 1.0, side, 0.0, fa, aa, sa)
+    let t = hull_pt(mix(u0, u1, uq + 0.002), 1.0, side, 0.0, fa, aa, sa) - hull_pt(mix(u0, u1, uq - 0.002), 1.0, side, 0.0, fa, aa, sa)
+    let r = (0.035 + 0.02 * SL_FREE) * mix(1.0, tip_round_s(ug, 0.05), tip0) * mix(1.0, tip_round_s(1.0 - ug, 0.05), tip1)
+    [strand_v3(to_w(o, gx, gy, gz, c), gx * t.x + gy * t.y + gz * t.z, gy, v, r, r * 0.8, 0.0)]@World
+  }
+  material(p, n, uv) = lambert(SHIP_TRIM)
+}
+
+# ship.ts `spar`: a straight sweep a -> b (ship coordinates), girth tapering by `taper` to the far end, or to both ends
+# when `both` (TS |2m - 1| smoothed as sqrt((2m - 1)^2 + 1e-4)); tips ["open", {round: tipl}].
+kind SloopSpar @World (o: v3, gx: v3, gy: v3, gz: v3, a: v3, b: v3, girth: f, taper: f, both: f, tipl: f) {
+  surface(u, v) grid 10x10 {
+    let s = u * 2.0 - 1.0
+    let g = girth * mix(1.0 - u * taper, 1.0 - sqrt(s * s + 1e-4) * taper, both) * tip_round_s(1.0 - u, tipl)
+    let d = b - a
+    [strand_v3(to_w(o, gx, gy, gz, mix(a, b, u)), gx * d.x + gy * d.y + gz * d.z, gy + gz * 0.3, v, g, g, 0.0)]@World
+  }
+  material(p, n, uv) = lambert(SHIP_HULL)
+}
+
+# ship.ts gaffRig sail: between the boom and the gaff, bellied to leeward by `fill`, fluttering.
+kind GaffSail @World (o: v3, gx: v3, gy: v3, gz: v3, boom0: v3, throat: v3, aft: v3, gdir: v3, side: v3, boom_len: f, gaff_len: f, fill: f, cloth: rgb, team: rgb) {
+  surface(u, v) grid 22x16 {
+    let flat = mix(boom0 + aft * (u * boom_len * 0.97), throat + gdir * (u * gaff_len * 0.97), v)
+    let su = sin(u * 3.14159265)
+    let sv = sin((v * 0.8 + 0.1) * 3.14159265)
+    let belly = pow(su * su + 1e-12, 0.4) * pow(sv * sv + 1e-12, 0.35)
+    let sp = sin(v * 3.14159265)
+    let fl = flutter(u, v, 0.0, time) * (SL_FLUTTER * (0.35 + (1.0 - sqrt(fill * fill + 1e-6)) * 0.9)) * (u * pow(sp * sp + 1e-12, 0.25))
+    [to_w(o, gx, gy, gz, flat + side * (belly * fill * 0.12 * boom_len + fl))]@World
+  }
+  material(p, n, uv) = lambert(cloth_paint(uv.x, uv.y, cloth, team, 1.0))
+}
+
+# ship.ts jib: tack on the bowsprit, head on the stay, clew sheeted aft to leeward; bellied along n0.
+kind Jib @World (o: v3, gx: v3, gy: v3, gz: v3, tack: v3, head: v3, clew: v3, n0: v3, fill: f, width: f, cloth: rgb, team: rgb) {
+  surface(u, v) grid 20x10 {
+    let flat = mix(mix(tack, head, u), clew, v)
+    let su = sin(u * 3.14159265)
+    let belly = pow(su * su + 1e-12, 0.35) * (v * (1.0 - v) * 4.0)
+    let fl = flutter(u, v, 0.7, time) * (SL_FLUTTER * (v * (1.0 - v)))
+    [to_w(o, gx, gy, gz, flat + n0 * (belly * fill * width * 0.12 * 1.6 + fl))]@World
+  }
+  material(p, n, uv) = lambert(cloth_paint(uv.x, uv.y, cloth, team, 0.0))
+}
+
+# ship.ts `pennant`: a team-coloured strip streaming downwind from the truck, tapering, a wave running out along it.
+kind Pennant @World (o: v3, gx: v3, gy: v3, gz: v3, root: v3, wl: v3, pside: v3, len: f, width: f) {
+  surface(u, v) grid 16x2 {
+    let wave = sin((u * 2.2 - time * 1.9) * TAU) + sin((u * 4.1 - time * 3.3) * TAU) * 0.3
+    let w = width * (1.0 - u * 0.85)
+    let q = root + wl * (u * len) + pside * (wave * u * len * 0.08) + [0.0, (v - 0.5) * w - u * u * len * 0.12, 0.0]
+    [to_w(o, gx, gy, gz, q)]@World
+  }
+  material(p, n, uv) = lambert(mix(SHIP_TRIM, SHIP_TRIM * 0.7, smoothstep(0.45, 0.55, abs(uv.y - 0.5) * 2.0 + uv.x * 0.3)))
+}
+
+# One rope of the standing and running rigging (ship.ts `ropes`, width 0.012 + 0.0015 mast height), straight.
+kind Rope @World (a: v3, b: v3) {
+  surface(u, v) grid 4x4 {
+    [strand_v3(mix(a, b, u), b - a, [0.0, 1.0, 0.0], v, 0.0099, 0.0099, 0.0)]@World
+  }
+  material(p, n, uv) = lambert(SHIP_WALE)
+}
+
+# The stilt's foot foam (legs/stilt.ts footFoam's standing cloud), a lumpy cream disc on the water.
+kind FootFoam @World (c: v3, seed: f) {
+  surface(u, v) grid 6x48 {
+    let a = TAU * v
+    let r = 2.05 * u * (1.0 + 0.13 * sin(3.0 * a + seed) + 0.08 * sin(7.0 * a + 2.3 * seed) + 0.05 * sin(13.0 * a + seed))
+    [c + [r * cos(a), 0.0, r * sin(a)]]@World
+  }
+  material(p, n, uv) = lambert(mix(INK_CREAM, INK_CREAM * 0.92, cut_edge(sin(uv.y * 37.0 + uv.x * 9.0 + seed), 0.85)))
+}
+
+# crab_lineup.ts water: swells 13 and 6 long, 16 and 8 s (whole turns in the 32 s loop), the WOODBLOCK_SEA print.
+kind ReefSea @World () {
+  surface(u, v) grid 16x16 {
+    [(u - 0.5) * 400.0, 0.0, (v - 0.5) * 400.0]@World
+  }
+  material(p, n, uv) = lambert(reefback_sea_albedo(p.x, p.z, time))
+}
+
+# ---------------------------------------------------------------- the score's places (lineup_shots.ts PLACES)
+
+fn unit3(x: v3) -> v3 = x / sqrt(dot(x, x) + 1e-12)
+
+# V: three rows 8 deep (the centre in front, the left wing 3 wider). line: a shallow arc 13 apart, its ends 8 back.
+# diagonal: the fiddler in front, each next 6 back and 9 right; diagonalLeft: slid 4 to the camera's left.
+fn place_v(k: f) -> v3 = [-8.0 * abs(k - 2.0), 0.0, if k < 2.0 { 15.0 * (2.0 - k) } else { -12.0 * (k - 2.0) }]
+fn place_line(k: f) -> v3 = [-2.0 * (k - 2.0) * (k - 2.0), 0.0, 13.0 * (2.0 - k)]
+fn place_diag(k: f) -> v3 = [-6.0 * k, 0.0, 18.0 - 9.0 * k]
+# solo j: the diagonal with member j stepped 8 forward, out of the group.
+fn place_solo(k: f, j: f) -> v3 = place_diag(k) + [if abs(k - j) < 0.5 { 8.0 } else { 0.0 }, 0.0, 0.0]
+
+# routine.ts smooth ease (power 2) of a travel `over` counts arriving on count `at`.
+fn arrive(c: f, at: f, over: f) -> f {
+  let x = clamp((c - (at - over)) / over, 0.0, 1.0)
+  x * x / (x * x + (1.0 - x) * (1.0 - x))
+}
+
+# DANCE's `go` keys: line on 8 (over 4), diagonal on 38 (4), diagonalLeft on 42 (1), diagonal on 43 (1), solo k on
+# 48 + 2k (1), V on 62 (4), held across the loop's seam.
+fn member_place(k: f, c: f) -> v3 {
+  var p = place_v(k)
+  p = mix(p, place_line(k), arrive(c, 8.0, 4.0))
+  p = mix(p, place_diag(k), arrive(c, 38.0, 4.0))
+  p = mix(p, place_diag(k) + [0.0, 0.0, 4.0], arrive(c, 42.0, 1.0))
+  p = mix(p, place_diag(k), arrive(c, 43.0, 1.0))
+  p = mix(p, place_solo(k, 0.0), arrive(c, 48.0, 1.0))
+  p = mix(p, place_solo(k, 1.0), arrive(c, 50.0, 1.0))
+  p = mix(p, place_solo(k, 2.0), arrive(c, 52.0, 1.0))
+  p = mix(p, place_solo(k, 3.0), arrive(c, 54.0, 1.0))
+  p = mix(p, place_solo(k, 4.0), arrive(c, 56.0, 1.0))
+  p = mix(p, place_v(k), arrive(c, 62.0, 4.0))
+  p
+}
+
+# ---------------------------------------------------------------- build: one sloop (ship.ts `placed`, one mast, gaff rig)
+
+build fn sloop(x0: f, z0: f, heading: f, roll: f, cloth: rgb) {
+  let up: v3 = [0.0, 1.0, 0.0]
+  let gx: v3 = [cos(heading), 0.0, sin(heading)]
+  let gz0: v3 = [-sin(heading), 0.0, cos(heading)]
+  let gy = up * cos(roll) + gz0 * sin(roll)
+  let gz = gz0 * cos(roll) - up * sin(roll)
+  let o: v3 = [x0, 0.0, z0]
+  # The wind (rig.ts WIND [0.35, 1.0]) in the ship's frame, laid flat on its deck plane.
+  let wv = unit3([0.35, 0.0, 1.0])
+  let wl = unit3([dot(wv, gx), 0.0, dot(wv, gz)])
+  build for j in 0..4 {
+    let fj = f32(j)
+    let side = if fj < 1.5 { -1.0 } else { 1.0 }
+    let low = fj - 2.0 * floor(fj / 2.0)
+    emit SloopTransom(o: o, gx: gx, gy: gy, gz: gz, side: side, low: low)
+  }
+  # The three u-pieces: [0, 0.5] (aft of both kinks), [0.5, 0.55], [0.55, 1] (forward of both).
+  build for q in 0..3 {
+    let fq = f32(q)
+    let u0 = if fq < 0.5 { 0.0 } else if fq < 1.5 { 0.5 } else { 0.55 }
+    let u1 = if fq < 0.5 { 0.5 } else if fq < 1.5 { 0.55 } else { 1.0 }
+    let fa = if fq > 1.5 { 1.0 } else { 0.0 }
+    let aa = 1.0 - fa
+    let sa = if fq < 0.5 { 1.0 } else { 0.0 }
+    build for j in 0..4 {
+      let fj = f32(j)
+      emit SloopHull(o: o, gx: gx, gy: gy, gz: gz, side: if fj < 1.5 { -1.0 } else { 1.0 }, low: fj - 2.0 * floor(fj / 2.0), u0: u0, u1: u1, fa: fa, aa: aa, sa: sa)
+    }
+    emit SloopDeck(o: o, gx: gx, gy: gy, gz: gz, u0: u0, u1: u1, fa: fa, aa: aa, sa: sa)
+    emit SloopRail(o: o, gx: gx, gy: gy, gz: gz, side: 1.0, u0: u0, u1: u1, fa: fa, aa: aa, sa: sa, tip0: if fq < 0.5 { 1.0 } else { 0.0 }, tip1: if fq > 1.5 { 1.0 } else { 0.0 })
+    emit SloopRail(o: o, gx: gx, gy: gy, gz: gz, side: -1.0, u0: u0, u1: u1, fa: fa, aa: aa, sa: sa, tip0: if fq < 0.5 { 1.0 } else { 0.0 }, tip1: if fq > 1.5 { 1.0 } else { 0.0 })
+  }
+  # The mast at 0.6 of the hull (plan [[0.6, 1]]), raked 0.04, its foot 0.4 below the deck.
+  let h = SL_MAST
+  let xm = (0.6 - 0.5) * SL_LEN
+  let y0 = hull_sheer(0.6) - 0.22 * SL_FREE
+  let foot: v3 = [xm, y0 - 0.4, 0.0]
+  let top: v3 = [xm - sin(0.04) * h, y0 + h, 0.0]
+  let mg = 0.022 * h + 0.03
+  emit SloopSpar(o: o, gx: gx, gy: gy, gz: gz, a: foot, b: top, girth: mg, taper: 0.5, both: 0.0, tipl: 0.03)
+  # Gaff rig (fore = true, aftermost = true): the boom swings to leeward, the gaff peaks 0.55 rad.
+  let swing = clamp(wl.z * 2.2, -1.0, 1.0)
+  let aft: v3 = [-cos(swing), 0.0, sin(swing)]
+  let boom_len = 0.5 * SL_LEN
+  let gdir = aft * cos(0.55) + up * sin(0.55)
+  let gaff_len = boom_len * 0.62
+  let boom0 = foot + (top - foot) * 0.1
+  let throat = foot + (top - foot) * 0.82
+  let sg = 0.45 * mg
+  emit SloopSpar(o: o, gx: gx, gy: gy, gz: gz, a: boom0, b: boom0 + aft * boom_len, girth: sg, taper: 0.25, both: 1.0, tipl: 0.05)
+  emit SloopSpar(o: o, gx: gx, gy: gy, gz: gz, a: throat, b: throat + gdir * gaff_len, girth: sg * 0.85, taper: 0.25, both: 1.0, tipl: 0.05)
+  let sidev: v3 = [aft.z, 0.0, -aft.x]
+  emit GaffSail(o: o, gx: gx, gy: gy, gz: gz, boom0: boom0, throat: throat, aft: aft, gdir: gdir, side: sidev, boom_len: boom_len, gaff_len: gaff_len, fill: dot(wl, sidev), cloth: cloth, team: SHIP_TRIM)
+  # The bowsprit (0.26 rad up from the stem) and two jibs to the mast's stay.
+  let stem = hull_pt(1.0, 1.0, -1.0, 0.0, 1.0, 0.0, 0.0)
+  let root: v3 = [stem.x - 0.08 * SL_LEN, hull_sheer(1.0) - 0.15, 0.0]
+  let tip = root + [cos(0.26), sin(0.26), 0.0] * (SL_SPRIT + 0.08 * SL_LEN)
+  emit SloopSpar(o: o, gx: gx, gy: gy, gz: gz, a: root, b: tip, girth: 0.6 * mg, taper: 0.55, both: 0.0, tipl: 0.05)
+  let jsw = clamp(wl.z * 2.0, -1.0, 1.0)
+  build for j in 0..2 {
+    let fj = f32(j)
+    let tack = root + (tip - root) * (1.0 - 0.28 * fj)
+    let head = foot + (top - foot) * (0.8 - 0.14 * fj)
+    let luff = head - tack
+    let clew = tack + luff * 0.08 + [-abs(luff.x) * 0.46, 0.0, jsw * abs(luff.y) * 0.16]
+    let n0 = unit3(cross(luff, clew - tack))
+    emit Jib(o: o, gx: gx, gy: gy, gz: gz, tack: tack, head: head, clew: clew, n0: n0, fill: dot(wl, n0), width: abs(luff.y) * 0.5, cloth: cloth, team: SHIP_TRIM)
+    emit Rope(a: to_w(o, gx, gy, gz, head), b: to_w(o, gx, gy, gz, tack))
+  }
+  emit Pennant(o: o, gx: gx, gy: gy, gz: gz, root: top + [0.0, 0.08, 0.0], wl: wl, pside: [wl.z, 0.0, -wl.x], len: 0.45 * h, width: 0.06 * h)
+  # Standing rigging: four lower shrouds a side from 0.6 up the mast to the rail; the forestay; two backstays.
+  let half = hull_half(0.6)
+  build for j in 0..8 {
+    let fj = f32(j)
+    let side = if fj < 3.5 { -1.0 } else { 1.0 }
+    let kk = fj - 4.0 * floor(fj / 4.0)
+    let chain: v3 = [xm - 0.12 * h * (kk / 3.0) + 0.04 * h, hull_sheer(0.6) - 0.05, side * (half + 0.06)]
+    emit Rope(a: to_w(o, gx, gy, gz, foot + (top - foot) * 0.6 + [0.0, 0.0, side * mg]), b: to_w(o, gx, gy, gz, chain))
+  }
+  emit Rope(a: to_w(o, gx, gy, gz, foot + (top - foot) * 0.62), b: to_w(o, gx, gy, gz, [stem.x - 0.02, hull_sheer(1.0), 0.0]))
+  emit Rope(a: to_w(o, gx, gy, gz, top), b: to_w(o, gx, gy, gz, [(0.1 - 0.5) * SL_LEN, hull_sheer(0.1), hull_half(0.1)]))
+  emit Rope(a: to_w(o, gx, gy, gz, top), b: to_w(o, gx, gy, gz, [(0.1 - 0.5) * SL_LEN, hull_sheer(0.1), -hull_half(0.1)]))
+  emit Rope(a: to_w(o, gx, gy, gz, top), b: to_w(o, gx, gy, gz, boom0 + aft * boom_len))
+}
+
+build {
+  build for i in 0..5 {
+    let k = f32(i)
+    let at = member_place(k, count)
+    # Each member's lane (crab_lineup.ts): the Grab's sloop under blue SAIL taken nearly ahead of the left shoulder
+    # (bearing -0.26), the second boat in boatTwo's straw cloth beyond the slam disc [10, 1.5], bow toward it (2.0).
+    sloop(at.x + 10.4, at.z - 4.6, -0.26, 0.08, SAIL_BLUE)
+    sloop(at.x + 14.5, at.z + 4.2, 2.0, -0.06, SAIL_CREAM)
+  }
+  # The stilt (member 4): a standing cloud round each of its eight planted feet (legFeet, floor -1.0).
+  let st = member_place(4.0, count)
+  build for j in 0..8 {
+    let fj = f32(j)
+    let s = if fj < 3.5 { -1.0 } else { 1.0 }
+    let i = fj - 4.0 * floor(fj / 4.0)
+    let fx = if i < 0.5 { 5.83 } else if i < 1.5 { 0.38 } else if i < 2.5 { -5.16 } else { -9.33 }
+    let fz = if i < 0.5 { 9.33 } else if i < 1.5 { 10.99 } else if i < 2.5 { 9.71 } else { 5.83 }
+    emit FootFoam(c: [st.x + fx, 0.03, st.z + s * fz], seed: fj * 1.7)
+  }
+  emit ReefSea()
+  emit Sun(dir: dir([0.15, 0.8, 0.6]@World), color: [1.0, 1.0, 1.0])
+}
+
+world StageWorld { things: [SloopHull, SloopDeck, SloopTransom, SloopRail, SloopSpar, GaffSail, Jib, Pennant, Rope, FootFoam, ReefSea] }
+
+# lineup_shots.ts GROUP.wide.V = raised(0, 3, 20, 34, 15, 0.8): the eye 34 in front of the front member, 20 up at z 3,
+# pitched down 15 degrees.
+camera Main { eye: [34.0, 20.0, 3.0]@World, at: [24.340742, 17.411810, 3.0]@World, fov: 0.8 }
+
+schedule Main {
+  use_camera(Main)
+  reefback_woodblock_passes(StageWorld, StageWorld)
+}

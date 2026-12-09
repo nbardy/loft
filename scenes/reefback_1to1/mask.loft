@@ -1,0 +1,685 @@
+# 1-to-1 Loft v1 port of the Reefback Titan's `mask` variant: the heikegani samurai crab.
+# Sources (verbatim math): examples/bosses/titan/face/mask.ts, carapace/kabuto.ts, legs/armoured.ts,
+# claws/gauntlet.ts (+ claws/base.ts `clawsOf`), back/keep.ts, numbers.ts. Library laws from 753f5fc6:
+# src/curve.ts (`through`, monotone `keys`), src/geom/limb.ts (`chain`), src/geom/spiral.ts (`spiralLine`),
+# src/map/sweep.ts (tips, `Body.frame`). The CPU twin is scenes/reefback_1to1/mask_grids.py.
+#
+# Loft differentiates `surface(u, v)` analytically, so the TS's C0 laws on u/v are written in smooth closed form:
+#   relu(x)        -> rl(x) = (x + sqrt(x^2 + 1e-6)) / 2        (corner rounded over ~1e-3 of u)
+#   abs / max(.,0) / clamp(.,0,1) -> sab / rl / sclamp01         (same epsilon)
+#   Catmull-Rom `through` of 3 points -> its exact truncated-power form (cr3_s; the spline is C2 there)
+#   chain `polyline` of 3/4 joints    -> linear + slope jumps * rl(u - knot)  (exact up to the epsilon)
+#   monotone `keys` of the leg girth  -> exact cubic + rl^2/rl^3 jumps at 0.4 and 0.8 (max err 3e-6)
+#   tip laws round/point              -> tip_round_x/tip_point_x (the TS's sqrt(1 - q^2) and x / len, smoothed clamps)
+#   `fract` sawtooth in GEOMETRY (lames, sode rows) -> saw(x): 6-term Lanczos-sigma Fourier series (err 0.005 mid-tooth;
+#   the tooth's drop is rounded over ~1/14 of a lame). Paint (`material`) keeps the TS's fract/abs/min exactly.
+# All parts are authored in crab coordinates and carried to the world by the body frame (o, bx, by, bz): `rigid(body)`.
+use stdlib::geometry::strand::{strand_v3}
+use stdlib::styles::reefback_woodblock::{reefback_woodblock_pigment, reefback_sunset_sky, reefback_sea_albedo, INK_BLACK, INK_CREAM, INK_BRICK, INK_BRICK_DARK, INK_LACQUER, INK_BARK, INK_MOSS, INK_MOSS_DEEP, INK_STONE}
+use stdlib::materials::bsdf::{lambert}
+
+# ---- numbers.ts (kabuto's carapace override) ----
+const RIDE: f = 1.35
+const FLOOR: f = -1.7
+const C_FROM: f = -2.6
+const C_TO: f = 4.3
+const C_WIDTH: f = 3.9
+const C_HEIGHT: f = 2.5
+# ---- mask.ts ----
+const MASK_R: f = 4.2
+const MASK_PROUD: f = 0.75
+const MASK_TILT: f = 0.4
+const MASK_CY: f = 0.1
+const MASK_ACROSS: f = 0.8
+const MASK_CHIN: f = 0.65
+const MASK_UP: f = 0.42
+const MASK_DOWN: f = 0.55
+const MOUTH_B: f = -1.0
+const MOUTH_HALF: f = 1.9
+const MOUTH_DROP: f = 0.62
+const MOUTH_LIP: f = 0.22
+const MOUTH_GAP: f = 0.1
+# The body frame at home (rig.ts: origin `ride` above the still water, facing +x).
+const BODY_O: v3 = [0.0, 1.35, 0.0]
+const BODY_X: v3 = [1.0, 0.0, 0.0]
+const BODY_Y: v3 = [0.0, 1.0, 0.0]
+const BODY_Z: v3 = [0.0, 0.0, 1.0]
+# The CAST's stern rest pose (mask.ts CAST base) and the crab's own audience (rig.ts OWN_AUDIENCE, crab axes).
+const CH_BROW: f = 0.0
+const CH_VEE: f = 0.0
+const CH_COCK: f = 0.0
+const CH_LIDU: f = 0.5
+const CH_LIDL: f = 0.2
+const CH_PUPIL: f = 0.3
+const CH_CROSS: f = 0.0
+const CH_JAW: f = 0.0
+const CH_BARE: f = 0.35
+const CH_GRIM: f = 0.5
+const CH_SKEW: f = 0.0
+const CH_NOD: f = 0.0
+const CH_TURN: f = 0.0
+const CH_PLAY: f = 0.2
+const AUDIENCE: v3 = [23.0, 27.0, 21.0]
+
+# ---- smooth closed forms for surface(u, v) ----
+fn rl(x: f) -> f { 0.5 * (x + sqrt(x * x + 1e-6)) }
+fn rl_d(x: f) -> f { 0.5 * (1.0 + x / sqrt(x * x + 1e-6)) }
+fn sab(x: f) -> f { sqrt(x * x + 1e-6) }
+fn sclamp01(x: f) -> f { rl(x) - rl(x - 1.0) }
+
+# src/map/sweep.ts tipLaw: round sqrt(1 - q^2), q = saturate(1 - x / len); point saturate(x / len).
+fn tip_round_x(x: f, len: f) -> f {
+  let q = rl(1.0 - x / len)
+  sqrt(1.0 - q * q + 1e-6)
+}
+fn tip_point_x(x: f, len: f) -> f {
+  let y = x / len
+  y - rl(y - 1.0)
+}
+
+# fract(x) for geometry: Lanczos-sigma sawtooth, 6 harmonics.
+fn saw(x: f) -> f {
+  let a = TAU * x
+  0.5 - (0.307731 * sin(a) + 0.138628 * sin(2.0 * a) + 0.07683 * sin(3.0 * a) + 0.043217 * sin(4.0 * a) + 0.022181 * sin(5.0 * a) + 0.008548 * sin(6.0 * a))
+}
+
+# src/curve.ts `through(m, [p0, p1, p2])` (mirrored phantoms): tau = 2m; the first piece's cubic, then the third-derivative
+# jump at tau = 1 (-(p0 - 2 p1 + p2)); its second derivative is continuous there, so the form is exact.
+fn cr3_s(m: f, p0: v3, p1: v3, p2: v3) -> v3 {
+  let t = 2.0 * m
+  let c2 = p0 - p1 * 2.0 + p2
+  let r = rl(t - 1.0)
+  p0 + (p1 - p0) * t - c2 * (0.5 * t * t) + c2 * (0.5 * t * t * t) - c2 * (r * r * r)
+}
+fn cr3_s_tan(m: f, p0: v3, p1: v3, p2: v3) -> v3 {
+  let t = 2.0 * m
+  let c2 = p0 - p1 * 2.0 + p2
+  let r = rl(t - 1.0)
+  ((p1 - p0) - c2 * t + c2 * (1.5 * t * t) - c2 * (3.0 * r * r * rl_d(t - 1.0))) * 2.0
+}
+
+# src/geom/limb.ts `polyline` through a chain's joints at its knots.
+fn poly3(m: f, j0: v3, j1: v3, j2: v3, k1: f) -> v3 {
+  let d0 = (j1 - j0) / k1
+  let d1 = (j2 - j1) / (1.0 - k1)
+  j0 + d0 * m + (d1 - d0) * rl(m - k1)
+}
+fn poly3_tan(m: f, j0: v3, j1: v3, j2: v3, k1: f) -> v3 {
+  let d0 = (j1 - j0) / k1
+  let d1 = (j2 - j1) / (1.0 - k1)
+  d0 + (d1 - d0) * rl_d(m - k1)
+}
+fn poly4(m: f, j0: v3, j1: v3, j2: v3, j3: v3, k1: f, k2: f) -> v3 {
+  let d0 = (j1 - j0) / k1
+  let d1 = (j2 - j1) / (k2 - k1)
+  let d2 = (j3 - j2) / (1.0 - k2)
+  j0 + d0 * m + (d1 - d0) * rl(m - k1) + (d2 - d1) * rl(m - k2)
+}
+fn poly4_tan(m: f, j0: v3, j1: v3, j2: v3, j3: v3, k1: f, k2: f) -> v3 {
+  let d0 = (j1 - j0) / k1
+  let d1 = (j2 - j1) / (k2 - k1)
+  let d2 = (j3 - j2) / (1.0 - k2)
+  d0 + (d1 - d0) * rl_d(m - k1) + (d2 - d1) * rl_d(m - k2)
+}
+
+# legs/armoured.ts `segs = keys([[0, 1], [0.4, 0.85], [0.8, 0.55], [1, 0.2]])` (monotone cubic): the first piece's
+# cubic, then the jumps of its 2nd/3rd coefficients at 0.4 (+0.125, +0.46875) and 0.8 (-6.125, +17.8125).
+fn leg_segs(m: f) -> f {
+  let a = rl(m - 0.4)
+  let b = rl(m - 0.8)
+  1.0 - 0.375 * m + 0.3125 * m * m - 0.78125 * m * m * m + 0.125 * a * a + 0.46875 * a * a * a - 6.125 * b * b + 17.8125 * b * b * b
+}
+
+fn carry(o: v3, bx: v3, by: v3, bz: v3, l: v3) -> v3 { o + bx * l.x + by * l.y + bz * l.z }
+
+# ---- ink.ts `cut` and the mask's paint helpers (material only: C0 allowed) ----
+fn ink_cut(x: f, at: f) -> f { smoothstep(at - 0.002, at + 0.002, x) }
+fn ink_line(d: f, w: f) -> f { 1.0 - ink_cut(abs(d), w) }
+fn ink_inside(d: f) -> f { 1.0 - ink_cut(d, 0.0) }
+fn bump1(d: f) -> f { 1.0 - smoothstep(0.0, 1.0, d) }
+# Elliptic distance; the 1e-6 keeps sqrt differentiable at the centre inside surface(u, v).
+fn ell2(x: f, y: f, cx: f, cy: f, rx: f, ry: f) -> f {
+  let dx = (x - cx) / rx
+  let dy = (y - cy) / ry
+  sqrt(dx * dx + dy * dy + 1e-6)
+}
+# mask.ts `where`: square (p up, q across) to the disc (X across, Y up), then angles (th across, ph up).
+fn mask_xy(p: f, q: f) -> v3 {
+  let uu = q * 2.0 - 1.0
+  let vv = p * 2.0 - 1.0
+  [uu * sqrt(1.0 - vv * vv * 0.5), vv * sqrt(1.0 - uu * uu * 0.5), 0.0]
+}
+fn mask_thph(xx: f, yy: f) -> v3 {
+  [xx * mix(MASK_CHIN, MASK_ACROSS, smoothstep(-0.9, 0.0, yy)), yy * mix(MASK_DOWN, MASK_UP, smoothstep(-0.1, 0.1, yy)), 0.0]
+}
+
+# ---- build-time laws (C0 fine) ----
+fn unit3(v: v3) -> v3 { v / max(length(v), 1e-6) }
+fn rot_about(v: v3, k: v3, a: f) -> v3 { v * cos(a) + cross(k, v) * sin(a) + k * (dot(k, v) * (1.0 - cos(a))) }
+# src/geom/limb.ts twoBone: the middle joint on the `bend` side, both lengths exact (law of cosines).
+fn two_bone_knee(root: v3, target: v3, a: f, b: f, bend: v3) -> v3 {
+  let toward = target - root
+  let e = unit3(toward)
+  let d = clamp(length(toward), max(abs(a - b), 1e-5), a + b)
+  let ca = clamp((a * a + d * d - b * b) / (2.0 * a * d), -1.0, 1.0)
+  let sa = sqrt(max(1.0 - ca * ca, 0.0))
+  let n = unit3(bend - e * dot(bend, e))
+  root + (e * ca + n * sa) * a
+}
+# mask.ts dirAt: the unit direction from the sphere's centre at (th across, ph up).
+fn face_dir(nn: v3, uu: v3, th: f, ph: f) -> v3 { nn * (cos(ph) * cos(th)) + uu * sin(ph) + BODY_Z * (cos(ph) * sin(th)) }
+fn leg_root_x(i: u32) -> f { select(select(select(-0.4, 0.8, i == 2u), 2.0, i == 1u), 3.2, i == 0u) }
+fn leg_foot_x(i: u32) -> f { select(select(select(-2.6, 0.8, i == 2u), 4.0, i == 1u), 6.8, i == 0u) }
+fn leg_foot_z(i: u32) -> f { select(select(select(9.0, 9.9, i == 2u), 9.6, i == 1u), 8.2, i == 0u) }
+
+# ================================ carapace/kabuto.ts ================================
+kind KabutoHull @World (o: v3, bx: v3, by: v3, bz: v3) {
+  # strand: spine through [[from, -0.1], [mid, 0.25], [to, 0.1]], girth 3.9, aspect 2.5 / 3.9, squareness 2.1,
+  # tips round 0.5 / round 0.45, detail 48 x 64.
+  surface(u, v) grid 48x64 {
+    let p0 = [C_FROM, -0.1, 0.0]
+    let p1 = [(C_FROM + C_TO) * 0.5, 0.25, 0.0]
+    let p2 = [C_TO, 0.1, 0.0]
+    let r = C_WIDTH * tip_round_x(u, 0.5) * tip_round_x(1.0 - u, 0.45)
+    let l = strand_v3(cr3_s(u, p0, p1, p2), cr3_s_tan(u, p0, p1, p2), [0.0, 1.0, 0.0], v, r, r * (C_HEIGHT / C_WIDTH), 2.0 / 2.1 - 1.0)
+    [carry(o, bx, by, bz, l)]@World
+  }
+  material(p, n, uv) {
+    # sin(2 pi v): 1 on top, -1 underneath. Bowl above the band; band just below the equator.
+    let up = sin(uv.y * TAU)
+    let ribs = 1.0 - ink_cut(abs(sin(uv.y * TAU * 11.0)), 0.06)
+    let bowl = mix(INK_LACQUER, INK_BRICK_DARK, ribs)
+    let lace = 1.0 - ink_cut(abs(sin(uv.x * 70.0 + uv.y * TAU * 6.0)), 0.18)
+    let band = mix(INK_BRICK, INK_CREAM, lace * 0.85)
+    let lines = max(1.0 - ink_cut(abs(up + 0.15), 0.012), 1.0 - ink_cut(abs(up + 0.5), 0.012))
+    lambert(mix(mix(mix(INK_BRICK_DARK, band, ink_cut(up, -0.5)), bowl, ink_cut(up, -0.15)), INK_BLACK, lines))
+  }
+}
+
+# A sode on side s: hung from its top edge along the flank, swung out by `angle` (0.42 at rest).
+kind Sode @World (o: v3, bx: v3, by: v3, bz: v3, s: f, angle: f) {
+  surface(u, v) grid 37x144 {
+    # u = a along the body (front to back), v = b down the panel; rows step out at their lower edges (saw for fract).
+    let row = saw(v * 6.0)
+    let out = row * 0.13 + sin(u * 3.14159265) * 0.35
+    let d = v * 2.6
+    let y = 1.8 + sin(u * 3.14159265) * 0.12 - cos(angle) * d
+    let z = s * (3.1 + sin(angle) * d + out * cos(angle))
+    [carry(o, bx, by, bz, [mix(3.1, -2.2, u), y + out * sin(angle), z])]@World
+  }
+  material(p, n, uv) {
+    let row = fract(uv.y * 6.0)
+    let sc = fract(uv.x * 18.0)
+    let scales = mix(INK_LACQUER, INK_BLACK, max(1.0 - ink_cut(row, 0.08), 1.0 - ink_cut(abs(sc - 0.5), 0.03)))
+    let lace_at = abs(fract(uv.x * 9.0) - 0.5)
+    let lace = 1.0 - ink_cut(lace_at, 0.05)
+    let knot = (1.0 - ink_cut(lace_at, 0.11)) * (1.0 - ink_cut(abs(row - 0.16), 0.06))
+    let laced = mix(mix(scales, INK_BRICK, lace), INK_CREAM, knot)
+    let crown = 1.0 - ink_cut(uv.y, 0.1)
+    lambert(mix(laced, mix(INK_BRICK, INK_CREAM, ink_cut(uv.y, 0.085)), crown))
+  }
+}
+
+# An agemaki tassel: red cord, cream knot at 0.3, red tassel flaring from 0.6; hangs late (`sway`, `fling`).
+kind Tassel @World (o: v3, bx: v3, by: v3, bz: v3, s: f, sway: f, fling: f) {
+  surface(u, v) grid 24x10 {
+    let at = [C_FROM + 0.25, 1.35, s * 0.75]
+    let sp = at + [u * -0.55 + u * u * fling, u * -2.1, u * s * 0.3 + u * u * sway]
+    let tg = [-0.55 + 2.0 * u * fling, -2.1, s * 0.3 + 2.0 * u * sway]
+    let g = 0.09 + (1.0 - smoothstep(0.0, 0.07, sab(u - 0.3))) * 0.16 + smoothstep(0.55, 1.0, u) * 0.2
+    let r = g * tip_round_x(u, 0.05) * tip_round_x(1.0 - u, 0.05)
+    [carry(o, bx, by, bz, strand_v3(sp, tg, [1.0, 0.0, 0.0], v, r, r, 0.0))]@World
+  }
+  material(p, n, uv) {
+    let knot = 1.0 - ink_cut(abs(uv.x - 0.3), 0.06)
+    let threads = (1.0 - ink_cut(abs(sin(uv.y * TAU * 10.0)), 0.25)) * ink_cut(uv.x, 0.62)
+    lambert(mix(mix(INK_BRICK, INK_CREAM, knot), INK_BRICK_DARK, threads))
+  }
+}
+
+# ================================ face/mask.ts ================================
+# The red face on a sphere patch: centre fo, out fnrm, up fup (after tilt and nod), crab z across. `slid` is how far
+# the features have slid across the sphere (turn + play toward the audience); the channels drive mouth and jaw.
+kind MaskFace @World (o: v3, bx: v3, by: v3, bz: v3, fo: v3, fnrm: v3, fup: v3, slid: f, drop: f, grim: f, bare: f, skew: f) {
+  surface(u, v) grid 96x96 {
+    let xy = mask_xy(u, v)
+    let tp = mask_thph(xy.x, xy.y)
+    let a = tp.x * MASK_R - slid
+    let b = tp.y * MASK_R
+    # mouth(a, b): s along it, the line's height, the lips' half-gap.
+    let s = (a - skew * 0.45) / MOUTH_HALF
+    let s2 = s * s
+    let taper = rl(1.0 - s2 * s2)
+    let mline = MOUTH_B - grim * s2 + skew * 0.45 * sclamp01(s)
+    let mopen = bare * 0.25 * taper * (1.0 + skew * 0.8 * s)
+    let dy = b - mline
+    # relief: rim, sockets, nose, cheeks, muzzle, lips, gape, cheek guards (world units above the sphere).
+    let ax = sab(a)
+    let rho = sqrt(xy.x * xy.x + xy.y * xy.y + 1e-6)
+    let rim = smoothstep(0.84, 0.94, rho) * 0.16 - smoothstep(0.95, 1.0, rho) * 0.4
+    let socket = bump1(ell2(ax, b, 1.1, 0.15, 1.2, 1.16)) * 0.3
+    let nose = bump1(ell2(a, b, 0.0, -0.42, 0.5, 0.62)) * 0.36 + bump1(ell2(ax, b, 0.4, -0.66, 0.36, 0.3)) * 0.24
+    let cheek = bump1(ell2(ax, b, 2.25, -0.75, 0.95, 0.8)) * 0.3
+    let muzzle = bump1(ell2(a, b, 0.0, MOUTH_B, 2.7, 1.05)) * 0.24
+    let lips = bump1(sab(dy) / (mopen + MOUTH_LIP * 1.4)) * (taper * 0.16)
+    let gape = smoothstep(0.04, -0.04, sab(dy) - mopen) * 0.2
+    let guard = smoothstep(0.8, 0.92, sab(xy.x)) * smoothstep(0.25, -0.15, xy.y) * 0.18
+    let relief = rim + nose + cheek + muzzle + lips + guard - (socket + gape)
+    # The jaw: everything under the mouth's line drops (a straight ramp across the band).
+    let down = drop * sclamp01((MOUTH_GAP - dy) / (2.0 * MOUTH_GAP)) * (1.0 - smoothstep(0.9, 1.3, sab(s)))
+    let l = fo + face_dir(fnrm, fup, tp.x, tp.y) * (MASK_R + relief) - fup * down
+    [carry(o, bx, by, bz, l)]@World
+  }
+  material(p, n, uv) {
+    let xy = mask_xy(uv.x, uv.y)
+    let tp = mask_thph(xy.x, xy.y)
+    let xx = xy.x
+    let yy = xy.y
+    let a = tp.x * MASK_R - slid
+    let b = tp.y * MASK_R
+    let ax = abs(a)
+    let rho = sqrt(xx * xx + yy * yy)
+    let s = (a - skew * 0.45) / MOUTH_HALF
+    let s2 = s * s
+    let taper = max(1.0 - s2 * s2, 0.0)
+    let mline = MOUTH_B - grim * s2 + skew * 0.45 * clamp(s, 0.0, 1.0)
+    let mopen = bare * 0.25 * taper * (1.0 + skew * 0.8 * s)
+    let dy = b - mline
+    # Liner round each eye; kumadori strokes swept up and out, down the cheeks, two furrows over the nose.
+    let liner = ink_inside(ell2(ax, b, 1.1, 0.15, 0.896, 0.896) - 1.0)
+    let sweep = ink_line(b - (0.3 + (ax - 2.0) * 0.75), 0.07) * (smoothstep(2.05, 2.2, ax) * smoothstep(3.0, 2.7, ax))
+    let cheek_line = ink_line(ell2(ax, b, 2.25, -0.85, 1.0, 0.8) - 1.0, 0.05) * (ink_cut(b, -0.75) * smoothstep(2.9, 2.5, ax))
+    let furrow = ink_line(ax - (0.13 + (b - 0.5) * 0.2), 0.035) * (smoothstep(0.75, 0.9, b) * smoothstep(1.4, 1.25, b))
+    let kumadori = max(max(sweep, cheek_line), furrow)
+    let wings = ink_line(ell2(ax, b, 0.4, -0.66, 0.4, 0.32) - 1.0, 0.05) * (1.0 - ink_cut(b, -0.6))
+    let nostril = ink_inside(ell2(ax, b, 0.3, -0.72, 0.15, 0.08) - 1.0)
+    let fold = ink_line(ax - (0.7 + (-0.6 - b) * 1.7), 0.03) * (smoothstep(-0.55, -0.65, b) * smoothstep(MOUTH_B - 0.1, MOUTH_B + 0.15, b))
+    let creases = max(max(wings, nostril), fold)
+    # The mouth: teeth between the lips, the gape band between the rows, fangs longest at |s| = 0.6.
+    let lips_apart = ink_inside(abs(dy) - mopen)
+    let band = ink_inside(abs(dy) - MOUTH_GAP)
+    let within = smoothstep(0.99, 0.93, abs(s))
+    let tooth = ink_line(fract(s * 5.5 + 0.5) - 0.5, 0.045)
+    let g = dy / MOUTH_GAP
+    let fang = bump1(abs(abs(s) - 0.6) / 0.14)
+    let share = (2.0 * 0.17) / (drop + 2.0 * MOUTH_GAP * 0.55)
+    let upper_row = ink_cut(g, 1.0 - share * (1.0 + fang * 1.8))
+    let lower_row = 1.0 - ink_cut(g, -1.0 + share)
+    let in_gape = mix(INK_BLACK, mix(INK_CREAM, INK_BLACK, tooth), max(upper_row, lower_row))
+    let mouth_ink = mix(mix(INK_CREAM, INK_BLACK, tooth), in_gape, band)
+    let lip_edge = max(ink_line(abs(dy) - mopen, mix(0.065, 0.03, clamp(bare * 4.0, 0.0, 1.0))), ink_line(abs(dy) - (mopen + MOUTH_LIP), 0.025) * ink_cut(taper, 0.02))
+    let chin_line = ink_line(dy + 0.62, 0.03) * smoothstep(0.75, 0.5, abs(s))
+    # Lacquer: cheek guards and brim, each with a cream edge line.
+    let guard_d = 0.87 - (abs(xx) + min(yy, 0.0) * -0.15)
+    let guard = ink_inside(guard_d) * smoothstep(0.35, 0.25, yy)
+    let brim_d = 0.86 - (yy + xx * xx * -0.25)
+    let lacquer = max(guard, ink_inside(brim_d))
+    let lacquer_edge = max(ink_line(guard_d, 0.012) * smoothstep(0.35, 0.25, yy), ink_line(brim_d, 0.012))
+    var ink = mix(INK_BRICK, INK_BRICK_DARK, kumadori)
+    ink = mix(ink, INK_BLACK, max(creases, chin_line))
+    ink = mix(ink, INK_BLACK, liner)
+    ink = mix(ink, INK_BLACK, lip_edge * within)
+    ink = mix(ink, mouth_ink, lips_apart * within)
+    ink = mix(ink, INK_LACQUER, lacquer)
+    ink = mix(ink, INK_CREAM, lacquer_edge)
+    lambert(mix(ink, INK_BLACK, ink_line(rho - 0.955, 0.012)))
+  }
+}
+
+# An eye: a flattened ball (girth 0.8, half-depth 0.24, round 0.5 tips), lids and pupil painted on its front cap.
+kind MaskEye @World (o: v3, bx: v3, by: v3, bz: v3, centre: v3, front: v3, fup: v3, upper: f, lower: f, slant: f, pupil: f, gx: f, gy: f) {
+  surface(u, v) grid 28x56 {
+    let r = 0.8 * tip_round_x(u, 0.5) * tip_round_x(1.0 - u, 0.5)
+    [carry(o, bx, by, bz, strand_v3(centre + front * ((u - 0.5) * 0.48), front, fup, v, r, r, 0.0))]@World
+  }
+  material(p, n, uv) {
+    let z = uv.x * 2.0 - 1.0
+    let r = sqrt(max(1.0 - z * z, 0.0))
+    let x = r * cos(uv.y * TAU)
+    let y = r * sin(uv.y * TAU)
+    let arch = 1.0 - x * x * 0.4
+    let tip = x * slant
+    let yu = upper * arch + tip
+    let yl = lower * arch + tip * (1.0 - abs(lower))
+    let open = ink_cut(yu, y) * ink_cut(y, yl)
+    let lash = max(ink_line(y - yu, 0.09), ink_line(y - yl, 0.05))
+    let dx = x - gx
+    let dz = y - gy
+    let pup = ink_cut(pupil, sqrt(dx * dx + dz * dz))
+    let white = mix(INK_CREAM, INK_BLACK, pup)
+    let lid = mix(INK_BRICK, INK_BRICK_DARK, ink_cut(y, yu))
+    let front_ink = mix(mix(lid, white, open), INK_BLACK, max(lash, ink_cut(r, 0.88)))
+    lambert(mix(INK_BLACK, front_ink, ink_cut(uv.x, 0.5)))
+  }
+}
+
+# A brow plate: black lacquer bar through (inner, middle, outer), girth 0.42 -> 0.3, aspect 0.75, squareness 3,
+# tips round 0.1 / point 0.28, up the face's out; red edges above and below.
+kind BrowPlate @World (o: v3, bx: v3, by: v3, bz: v3, p0: v3, p1: v3, p2: v3, fnrm: v3) {
+  surface(u, v) grid 22x12 {
+    let r = mix(0.42, 0.3, u) * tip_round_x(u, 0.1) * tip_point_x(1.0 - u, 0.28)
+    [carry(o, bx, by, bz, strand_v3(cr3_s(u, p0, p1, p2), cr3_s_tan(u, p0, p1, p2), fnrm, v, r, r * 0.75, 2.0 / 3.0 - 1.0))]@World
+  }
+  material(p, n, uv) = lambert(mix(INK_LACQUER, INK_BRICK, ink_cut(abs(cos(uv.y * TAU)), 0.8)))
+}
+
+# A cream tusk on the lower jaw: girth 0.2 -> 0.12, round 0.1 / point 0.5.
+kind Tusk @World (o: v3, bx: v3, by: v3, bz: v3, foot: v3, tip: v3, fnrm: v3) {
+  surface(u, v) grid 8x8 {
+    let r = mix(0.2, 0.12, u) * tip_round_x(u, 0.1) * tip_point_x(1.0 - u, 0.5)
+    [carry(o, bx, by, bz, strand_v3(foot + (tip - foot) * u, tip - foot, fnrm, v, r, r, 0.0))]@World
+  }
+  material(p, n, uv) = lambert(INK_CREAM)
+}
+
+# ================================ legs/armoured.ts ================================
+# One leg: a 3-segment chain (joints j0..j3 at knots 0, k1, k2, 1); 13 lames whose phase slides with the knee's bend.
+kind ArmouredLeg @World (o: v3, bx: v3, by: v3, bz: v3, j0: v3, j1: v3, j2: v3, j3: v3, k1: f, k2: f, bend: f) {
+  surface(u, v) grid 120x12 {
+    let n1 = sab(u - k1)
+    let n2 = sab(u - k2)
+    # armoured(m) = smoothstep(0.03, 0.04, nearKnot) * smoothstep(0.85, 0.83, m): the min over two far-apart knots is
+    # the product of their steps; cordG is their sum.
+    let armoured = smoothstep(0.03, 0.04, n1) * smoothstep(0.03, 0.04, n2) * smoothstep(0.85, 0.83, u)
+    let cord = smoothstep(0.035, 0.025, n1) + smoothstep(0.035, 0.025, n2)
+    let g = leg_segs(u) * 0.4 * (0.9 + saw(u * 13.0 + bend * 0.9) * 0.26 * armoured - cord * 0.12)
+    let r = g * tip_round_x(u, 0.05) * tip_point_x(1.0 - u, 0.12)
+    let l = strand_v3(poly4(u, j0, j1, j2, j3, k1, k2), poly4_tan(u, j0, j1, j2, j3, k1, k2), [0.0, 1.0, 0.0], v, r, r * 0.85, 0.0)
+    [carry(o, bx, by, bz, l)]@World
+  }
+  material(p, n, uv) {
+    let m = uv.x
+    let ph = fract(m * 13.0 + bend * 0.9)
+    let near = min(min(abs(m - k1), abs(m - k2)), 1.0)
+    let lame = mix(mix(INK_LACQUER, INK_BRICK, ink_cut(ph, 0.9)), INK_BLACK, 1.0 - ink_cut(ph, 0.05))
+    let twist = 1.0 - ink_cut(abs(sin(m * 260.0 + uv.y * TAU * 2.0)), 0.35)
+    let rope = mix(INK_CREAM, INK_BARK, twist * 0.8)
+    let bound = mix(lame, mix(rope, INK_BLACK, 1.0 - ink_cut(near, 0.006)), 1.0 - ink_cut(near, 0.03))
+    let dactyl = mix(mix(INK_BRICK, INK_CREAM, ink_cut(m, 0.93)), INK_BLACK, ink_cut(m, 0.985))
+    lambert(mix(bound, dactyl, ink_cut(m, 0.845)))
+  }
+}
+
+# ================================ claws/gauntlet.ts via claws/base.ts ================================
+# The arm: a 2-segment chain, girth fat * (0.42 - 0.1 m) * (0.9 + 0.25 fract(9 m)) (lames flaring 25%).
+kind GauntletArm @World (o: v3, bx: v3, by: v3, bz: v3, j0: v3, j1: v3, j2: v3, k1: f, fat: f) {
+  surface(u, v) grid 40x14 {
+    let r = fat * (0.42 - u * 0.1) * (0.9 + saw(u * 9.0) * 0.25) * tip_round_x(u, 0.05) * tip_round_x(1.0 - u, 0.05)
+    [carry(o, bx, by, bz, strand_v3(poly3(u, j0, j1, j2, k1), poly3_tan(u, j0, j1, j2, k1), [0.0, 1.0, 0.0], v, r, r, 0.0))]@World
+  }
+  material(p, n, uv) {
+    let ph = fract(uv.x * 9.0)
+    let lame = mix(mix(INK_LACQUER, INK_BRICK, ink_cut(ph, 0.9)), INK_BLACK, 1.0 - ink_cut(ph, 0.05))
+    let twist = 1.0 - ink_cut(abs(sin(uv.x * 200.0 + uv.y * TAU * 2.0)), 0.35)
+    let rope = mix(INK_CREAM, INK_BARK, twist * 0.8)
+    lambert(mix(lame, rope, 1.0 - ink_cut(abs(uv.x - k1), 0.04)))
+  }
+}
+
+# The palm: continuing the forearm along `along`, girth fat * (0.55 + 0.3 sin(pi m)), aspect 0.62, round 0.3 tips.
+kind GauntletPalm @World (o: v3, bx: v3, by: v3, bz: v3, w: v3, along: v3, len: f, fat: f) {
+  surface(u, v) grid 24x20 {
+    let r = fat * (0.55 + sin(u * 3.14159265) * 0.3) * tip_round_x(u, 0.3) * tip_round_x(1.0 - u, 0.3)
+    [carry(o, bx, by, bz, strand_v3(w + along * (len * u), along, [0.0, 1.0, 0.0], v, r, r * 0.62, 0.0))]@World
+  }
+  material(p, n, uv) {
+    let ph = fract(uv.x * 4.0)
+    let plate = mix(mix(INK_LACQUER, INK_BRICK, ink_cut(ph, 0.88)), INK_BLACK, 1.0 - ink_cut(ph, 0.05))
+    let twist = 1.0 - ink_cut(abs(sin(uv.x * 120.0 + uv.y * TAU * 2.0)), 0.35)
+    let rope = mix(INK_CREAM, INK_BARK, twist * 0.8)
+    lambert(mix(plate, rope, 1.0 - ink_cut(abs(uv.x - 0.12), 0.06)))
+  }
+}
+
+# A finger: src/geom/spiral.ts spiralTube (length 0.95 palm, curl 0.8, taper 0.16, girth 0.44 fat) hinged on the
+# palm's side. k = ln(0.16) / 0.8 = -2.290727, q = sqrt(1 + k^2) = 2.499486, rho0 = 1.091047 * length.
+# The TS runs m by arc length and turns th = ln(g) / k with g = 1 - 0.84 m. Loft cannot differentiate `log`, so u runs
+# the turn instead: th = 0.8 u, g = exp(k th), and m = (1 - g) / 0.84 exactly (paint and girth read m).
+kind GauntletFinger @World (o: v3, bx: v3, by: v3, bz: v3, fo: v3, dout: v3, dtoward: v3, dside: v3, len: f, girth: f) {
+  surface(u, v) grid 24x12 {
+    let k = -2.290727
+    let th = 0.8 * u
+    let gg = exp(k * th)
+    let m = (1.0 - gg) / 0.84
+    let re = gg * cos(th) - 1.0
+    let im = gg * sin(th)
+    let rho = 1.091047 * len / 2.499486
+    let sp = fo + dout * (rho * (k * re + im)) + dtoward * (rho * (k * im - re))
+    let dre = gg * (k * cos(th) - sin(th))
+    let dim = gg * (k * sin(th) + cos(th))
+    let tg = dout * (k * dre + dim) + dtoward * (k * dim - dre)
+    let r = girth * gg * tip_point_x(1.0 - m, 0.12)
+    [carry(o, bx, by, bz, strand_v3(sp, tg, dside, v, r, r, 0.0))]@World
+  }
+  material(p, n, uv) {
+    let m = (1.0 - exp(-2.290727 * 0.8 * uv.x)) / 0.84
+    lambert(mix(mix(INK_BRICK, INK_CREAM, ink_cut(m, 0.62)), INK_BLACK, ink_cut(m, 0.965)))
+  }
+}
+
+# ================================ back/keep.ts ================================
+kind KeepMound @World (o: v3, bx: v3, by: v3, bz: v3) {
+  surface(u, v) grid 20x28 {
+    let r = 2.1 * tip_round_x(u, 0.5) * tip_round_x(1.0 - u, 0.5)
+    let sp = [-0.7 - 1.8 + 3.3 * u, 2.45 + 0.05 * u, 0.0]
+    [carry(o, bx, by, bz, strand_v3(sp, [3.3, 0.05, 0.0], [0.0, 1.0, 0.0], v, r, r * 0.27, 2.0 / 2.2 - 1.0))]@World
+  }
+  material(p, n, uv) = lambert(mix(INK_MOSS, INK_MOSS_DEEP, ink_cut(sin(uv.x * 29.0) * sin(uv.y * 41.0), 0.45)))
+}
+
+# A keep tier: vertical strand from y0 to y1 over the mound, squareness 4, girth gtop + (1 - m)^pw (geave - gtop)
+# (the base's battered flare, a wall's constant, a roof's concave sweep); tips round 0.03, the top `point` 0.2 when
+# pointy = 1. style: 0 stones, 1 white wall with `rows` windows, 2 red tiled roof.
+kind KeepTier @World (o: v3, bx: v3, by: v3, bz: v3, y0: f, y1: f, gtop: f, geave: f, pw: f, pointy: f, style: f, rows: f) {
+  surface(u, v) grid 36x48 {
+    let tops = mix(tip_round_x(1.0 - u, 0.03), tip_point_x(1.0 - u, 0.2), pointy)
+    let r = (gtop + pow(1.0 - u + 1e-4, pw) * (geave - gtop)) * tip_round_x(u, 0.03) * tops
+    let sp = [-0.7, 2.9 + y0 + (y1 - y0) * u, 0.0]
+    [carry(o, bx, by, bz, strand_v3(sp, [0.0, 1.0, 0.0], [1.0, 0.0, 0.0], v, r, r, 2.0 / 4.0 - 1.0))]@World
+  }
+  material(p, n, uv) {
+    let m = uv.x
+    let w = uv.y
+    let course = 1.0 - ink_cut(abs(fract(m * 3.0) - 0.5), 0.04)
+    let joint = 1.0 - ink_cut(abs(fract(w * 8.0 + fract(m * 2.5)) - 0.5), 0.04)
+    let stones = mix(INK_STONE, INK_BARK, (course + joint) * 0.8)
+    let skirt = 1.0 - ink_cut(m, 0.28)
+    let win = (1.0 - ink_cut(abs(fract(w * rows) - 0.5), 0.13)) * (ink_cut(m, 0.45) * (1.0 - ink_cut(m, 0.75)))
+    let wall = mix(mix(INK_CREAM, INK_BLACK, skirt + win), INK_BLACK, ink_cut(m, 0.92))
+    let tiles = 1.0 - ink_cut(abs(fract(w * 48.0) - 0.5), 0.12)
+    let roof = mix(mix(INK_BRICK, INK_BRICK_DARK, tiles * 0.9), INK_BLACK, 1.0 - ink_cut(m, 0.12))
+    let col = if style < 0.5 { stones } else if style < 1.5 { wall } else { roof }
+    lambert(col)
+  }
+}
+
+# A pine's trunk piece or limb: draw.copies "cone" (round caps of ra, rb) as a strand run on by each cap's radius.
+kind PineCone @World (o: v3, bx: v3, by: v3, bz: v3, a: v3, b: v3, ra: f, rb: f) {
+  surface(u, v) grid 14x10 {
+    let ln = length(b - a)
+    let lt = ln + ra + rb
+    let d = (b - a) / ln
+    let sp = a - d * ra + d * (lt * u)
+    let r = (ra + (rb - ra) * sclamp01((u * lt - ra) / ln)) * tip_round_x(u, ra / lt) * tip_round_x(1.0 - u, rb / lt)
+    [carry(o, bx, by, bz, strand_v3(sp, d, [0.6, 0.0, 0.8], v, r, r, 0.0))]@World
+  }
+  material(p, n, uv) {
+    # Bark with dark cracks, over the shell-frame position (the axis point at m).
+    let q = a + (b - a) * uv.x
+    let crack = 1.0 - ink_cut(abs(sin(q.y * 11.0 + sin(q.x * 7.0) * 2.0)), 0.25)
+    lambert(mix(INK_BARK, INK_BLACK, crack * 0.7))
+  }
+}
+
+# A pad of needles: a flattened lozenge across the tree (girth 0.85 r, aspect 0.32, squareness 2.4, round 0.5 tips).
+kind PinePad @World (o: v3, bx: v3, by: v3, bz: v3, p0: v3, p1: v3, r: f) {
+  surface(u, v) grid 20x32 {
+    let g = r * 0.85 * tip_round_x(u, 0.5) * tip_round_x(1.0 - u, 0.5)
+    [carry(o, bx, by, bz, strand_v3(p0 + (p1 - p0) * u, p1 - p0, [0.0, 1.0, 0.0], v, g, g * 0.32, 2.0 / 2.4 - 1.0))]@World
+  }
+  material(p, n, uv) {
+    let needles = 1.0 - ink_cut(abs(sin(uv.x * 34.0 + uv.y * 17.0)), 0.35)
+    let under = ink_cut(abs(uv.y - 0.5), 0.22)
+    lambert(mix(mix(INK_MOSS, INK_MOSS_DEEP, needles * 0.85), INK_MOSS_DEEP, 1.0 - under))
+  }
+}
+
+# The exact WOODBLOCK_SEA (`reefback_sea_albedo`).
+kind MaskSea @World () {
+  surface(u, v) grid 16x16 {
+    [(u - 0.5) * 200.0, 0.0, (v - 0.5) * 200.0]@World
+  }
+  material(p, n, uv) = lambert(reefback_sea_albedo(p.x, p.z, time))
+}
+
+camera Main { at: [1.0, 2.6, 0.0]@World, radius: 34.0m, height: 6.0m, period: 40s, fov: 36deg }
+
+# ================================ the crab at home, stern rest pose ================================
+build {
+  # ---- kabuto: hull, sode (flared 0.42), tassels ----
+  emit KabutoHull(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z)
+  for si in 0..2 {
+    let s = select(-1.0, 1.0, si == 1u)
+    emit Sode(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, s: s, angle: 0.42 + sin(-0.3 * TAU / 3.2) * 0.06 * s)
+    emit Tassel(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, s: s, sway: sin(-0.45 * TAU / 3.2) * 0.35, fling: 0.0)
+  }
+
+  # ---- the war mask's frame (mask.ts): sphere centre, out and up after the tilt and nod, the features' slide ----
+  let fo = [C_TO + MASK_PROUD - MASK_R, MASK_CY, 0.0]
+  let pitch = MASK_TILT + CH_NOD
+  let fnrm = [cos(pitch), sin(pitch), 0.0]
+  let fup = [-sin(pitch), cos(pitch), 0.0]
+  let to_aud = unit3(AUDIENCE - (fo + fnrm * MASK_R))
+  let slid = (CH_TURN + CH_PLAY * dot(to_aud, BODY_Z)) * MASK_R
+  let drop = clamp(CH_JAW, 0.0, 1.2) * MOUTH_DROP
+  emit MaskFace(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, fo: fo, fnrm: fnrm, fup: fup, slid: slid, drop: drop, grim: CH_GRIM, bare: CH_BARE, skew: CH_SKEW)
+
+  for si in 0..2 {
+    let side = select(-1.0, 1.0, si == 1u)
+    # featuresOf(...).right / .left
+    let lift = CH_BROW + CH_COCK * select(-0.14, 0.34, si == 1u)
+    let upper = 1.0 - clamp(CH_LIDU, 0.0, 1.0)
+    let lower = clamp(CH_LIDL, 0.0, 1.0) - 1.0
+    let slant = (0.3 + CH_VEE * 0.3) * side
+    let reach = 1.0 - 0.14
+    let gx = clamp(CH_CROSS * 0.45 * -side, CH_PUPIL - reach, reach - CH_PUPIL)
+    let gy = clamp(0.1 - CH_CROSS * 0.5, CH_PUPIL - reach, reach - CH_PUPIL)
+    let front = face_dir(fnrm, fup, (slid + side * 1.1) / MASK_R, 0.15 / MASK_R)
+    let centre = fo + front * (MASK_R - 0.02)
+    emit MaskEye(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, centre: centre, front: front, fup: fup, upper: upper, lower: lower, slant: slant, pupil: CH_PUPIL, gx: gx, gy: gy)
+    # Brow plate (inner, middle, outer) `BROW.out` 0.3 off the sphere.
+    let b0 = fo + face_dir(fnrm, fup, ((0.22 - CH_VEE * 0.1) * side + slid) / MASK_R, (0.5 + lift - 0.42 * CH_VEE) / MASK_R) * (MASK_R + 0.3)
+    let b1 = fo + face_dir(fnrm, fup, (1.25 * side + slid) / MASK_R, (1.0 + lift + 0.05 * CH_VEE) / MASK_R) * (MASK_R + 0.3)
+    let b2 = fo + face_dir(fnrm, fup, (2.4 * side + slid) / MASK_R, (0.86 + lift + 0.35 * CH_VEE) / MASK_R) * (MASK_R + 0.3)
+    emit BrowPlate(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, p0: b0, p1: b1, p2: b2, fnrm: fnrm)
+    # Tusk: on the lower lip 0.76 of the way to the corner, wherever the mouth's line is there.
+    let ts = side * 0.76
+    let line_there = MOUTH_B - CH_GRIM * ts * ts + CH_SKEW * 0.45 * clamp(ts, 0.0, 1.0)
+    let mc = CH_SKEW * 0.45
+    let foot = fo + face_dir(fnrm, fup, (mc + slid + side * 1.42) / MASK_R, (line_there - 0.3) / MASK_R) * (MASK_R + 0.3) - fup * drop
+    let tip = fo + face_dir(fnrm, fup, (mc + slid + side * 1.6) / MASK_R, (line_there + 0.52) / MASK_R) * (MASK_R + 0.62) - fup * drop
+    emit Tusk(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, foot: foot, tip: tip, fnrm: fnrm)
+  }
+
+  # ---- armoured legs: root on the flank, foot on the floor, 3-segment chain (4.0, 3.8, 1.6) ----
+  for si in 0..2 {
+    let s = select(-1.0, 1.0, si == 1u)
+    for i in 0..4 {
+      let root = [leg_root_x(i), -0.1, s * C_WIDTH * 0.85]
+      let foot = [leg_foot_x(i), FLOOR, s * leg_foot_z(i)] - BODY_O
+      let ankle_t = foot + [0.0, 1.6, 0.0]
+      let knee = two_bone_knee(root, ankle_t, 4.0, 3.8, [0.0, 1.0, s * 0.4])
+      let ankle = knee + unit3(ankle_t - knee) * 3.8
+      let toe = ankle + unit3(foot - ankle) * 1.6
+      let bend = dot(unit3(knee - root), unit3(ankle - knee))
+      emit ArmouredLeg(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, j0: root, j1: knee, j2: ankle, j3: toe, k1: 4.0 / 9.4, k2: 7.8 / 9.4, bend: bend)
+    }
+  }
+
+  # ---- gauntlet claws: crusher (right, 1.4) and cutter (left, 1.0) at the gauntlet's low, wide rest ----
+  for si in 0..2 {
+    let side = select(-1.0, 1.0, si == 1u)
+    let size = select(1.0, 1.4, si == 1u)
+    let gape = select(0.3, 0.28, si == 1u)
+    let len = 2.9 * size
+    let fat = 1.1 * size
+    let l1 = 2.5 * (0.55 + 0.45 * size)
+    let l2 = 2.4 * (0.55 + 0.45 * size)
+    let shoulder = [C_TO - 1.1, -0.1, side * C_WIDTH * 0.55]
+    let wrist_t = [C_TO + 0.9 * size, -0.35, side * (C_WIDTH * 0.62 + 0.9 * size)]
+    let elbow = two_bone_knee(shoulder, wrist_t, l1, l2, [0.0, 0.5, side])
+    let w = elbow + unit3(wrist_t - elbow) * l2
+    emit GauntletArm(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, j0: shoulder, j1: elbow, j2: w, k1: l1 / (l1 + l2), fat: fat)
+    let along = unit3(unit3(w - elbow) + BODY_Z * (-side * 0.15))
+    emit GauntletPalm(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, w: w, along: along, len: len, fat: fat)
+    # palm.frame(0.88, v, 0.35): T along, D the up made perpendicular, S = T x D; radius 0.8 of the girth (round tip).
+    let dd = unit3([0.0, 1.0, 0.0] - along * along.y)
+    let ss = cross(along, dd)
+    let ra = fat * (0.55 + 0.3 * sin(0.88 * 3.14159265)) * 0.8
+    let osp = w + along * (len * 0.88)
+    for fi in 0..2 {
+      # fi 0: the fixed finger (v 0.5 on the right claw, 0 on the left; opens 0.35 of the gape); fi 1: the dactyl.
+      let radial = ss * select(side, -side, fi == 0u)
+      let opens = select(1.0, 0.35, fi == 0u)
+      let fo2 = osp + radial * (ra * 0.35)
+      let fz = cross(along, radial)
+      let hx = rot_about(along, fz, gape * opens)
+      let hy = rot_about(radial, fz, gape * opens)
+      # spiralTube basis in the hinged frame: out (1, -0.15, 0), toward (0, -1, 0) made perpendicular, side = out x toward.
+      let ol = unit3([1.0, -0.15, 0.0])
+      let wl = unit3([0.0, -1.0, 0.0] - ol * dot(ol, [0.0, -1.0, 0.0]))
+      let sl = cross(ol, wl)
+      emit GauntletFinger(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, fo: fo2, dout: hx * ol.x + hy * ol.y + fz * ol.z, dtoward: hx * wl.x + hy * wl.y + fz * wl.z, dside: hx * sl.x + hy * sl.y + fz * sl.z, len: len * 0.95, girth: fat * 0.44)
+    }
+  }
+
+  # ---- the keep: mound, battered base, three walls under three concave roofs ----
+  emit KeepMound(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z)
+  emit KeepTier(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, y0: 0.0, y1: 0.7, gtop: 1.1, geave: 1.45, pw: 2.0, pointy: 0.0, style: 0.0, rows: 8.0)
+  emit KeepTier(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, y0: 0.65, y1: 1.65, gtop: 0.95, geave: 0.95, pw: 1.0, pointy: 0.0, style: 1.0, rows: 8.0)
+  emit KeepTier(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, y0: 1.55, y1: 1.95, gtop: 0.66, geave: 1.25, pw: 2.4, pointy: 0.0, style: 2.0, rows: 8.0)
+  emit KeepTier(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, y0: 1.85, y1: 2.6, gtop: 0.72, geave: 0.72, pw: 1.0, pointy: 0.0, style: 1.0, rows: 6.0)
+  emit KeepTier(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, y0: 2.5, y1: 2.85, gtop: 0.48, geave: 0.98, pw: 2.4, pointy: 0.0, style: 2.0, rows: 6.0)
+  emit KeepTier(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, y0: 2.75, y1: 3.35, gtop: 0.52, geave: 0.52, pw: 1.0, pointy: 0.0, style: 1.0, rows: 4.0)
+  emit KeepTier(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, y0: 3.25, y1: 4.0, gtop: 0.03, geave: 0.8, pw: 1.8, pointy: 1.0, style: 2.0, rows: 4.0)
+
+  # ---- two crooked pines: trunk cones along each path (girth 0.22 tapering 20% a piece), a limb from the nearest
+  # path point to each pad (0.11 -> 0.07); then the flat pads. Points from keep.ts with kx = -0.7, y0 = 2.8. ----
+  emit PineCone(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, a: [-1.30, 2.80, 1.60], b: [-0.80, 4.00, 2.20], ra: 0.220, rb: 0.176)
+  emit PineCone(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, a: [-0.80, 4.00, 2.20], b: [-1.50, 5.00, 3.00], ra: 0.176, rb: 0.132)
+  emit PineCone(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, a: [-1.50, 5.00, 3.00], b: [-1.00, 5.90, 3.70], ra: 0.132, rb: 0.088)
+  emit PineCone(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, a: [-1.00, 5.90, 3.70], b: [-1.30, 6.40, 4.40], ra: 0.088, rb: 0.044)
+  emit PineCone(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, a: [-1.30, 6.40, 4.40], b: [-1.10, 6.45, 4.50], ra: 0.110, rb: 0.070)
+  emit PineCone(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, a: [-1.50, 5.00, 3.00], b: [-2.20, 5.35, 3.70], ra: 0.110, rb: 0.070)
+  emit PineCone(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, a: [-0.80, 4.00, 2.20], b: [-0.20, 5.05, 2.60], ra: 0.110, rb: 0.070)
+  emit PineCone(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, a: [-1.50, 5.00, 3.00], b: [-1.60, 5.90, 2.90], ra: 0.110, rb: 0.070)
+  emit PineCone(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, a: [-0.90, 2.80, -1.70], b: [-0.40, 3.80, -2.30], ra: 0.220, rb: 0.176)
+  emit PineCone(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, a: [-0.40, 3.80, -2.30], b: [-1.00, 4.70, -3.00], ra: 0.176, rb: 0.132)
+  emit PineCone(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, a: [-1.00, 4.70, -3.00], b: [-0.60, 5.40, -3.70], ra: 0.132, rb: 0.088)
+  emit PineCone(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, a: [-0.60, 5.40, -3.70], b: [-0.50, 5.45, -3.85], ra: 0.110, rb: 0.070)
+  emit PineCone(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, a: [-1.00, 4.70, -3.00], b: [-1.60, 4.85, -3.40], ra: 0.110, rb: 0.070)
+  emit PineCone(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, a: [-0.40, 3.80, -2.30], b: [0.10, 4.45, -2.30], ra: 0.110, rb: 0.070)
+  emit PinePad(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, p0: [-1.39, 6.50, 3.87], p1: [-0.81, 6.50, 5.13], r: 1.15)
+  emit PinePad(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, p0: [-2.41, 5.40, 3.23], p1: [-1.99, 5.40, 4.17], r: 0.85)
+  emit PinePad(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, p0: [-0.40, 5.10, 2.16], p1: [0.00, 5.10, 3.04], r: 0.80)
+  emit PinePad(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, p0: [-1.78, 5.95, 2.51], p1: [-1.43, 5.95, 3.29], r: 0.70)
+  emit PinePad(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, p0: [-0.76, 5.50, -3.27], p1: [-0.24, 5.50, -4.43], r: 1.05)
+  emit PinePad(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, p0: [-1.80, 4.90, -2.96], p1: [-1.40, 4.90, -3.84], r: 0.80)
+  emit PinePad(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, p0: [-0.07, 4.50, -1.91], p1: [0.28, 4.50, -2.68], r: 0.70)
+
+  emit MaskSea()
+  emit Sun(dir: dir([0.15, 0.8, 0.6]@World), color: [1.0, 1.0, 1.0])
+}
+
+# `reefback_woodblock_passes(world, shadow)` takes one kind per slot (its Vis pass draws only `world`), so the
+# schedule is written out here with every kind listed: the same seven passes in the same order.
+schedule Main {
+  use_camera(Main)
+  cull_indirect(KabutoHull, Sode, Tassel, MaskFace, MaskEye, BrowPlate, Tusk, ArmouredLeg, GauntletArm, GauntletPalm, GauntletFinger, KeepMound, KeepTier, PineCone, PinePad, MaskSea)
+  render_bundle(Vis64) { draw_indirect(KabutoHull, Sode, Tassel, MaskFace, MaskEye, BrowPlate, Tusk, ArmouredLeg, GauntletArm, GauntletPalm, GauntletFinger, KeepMound, KeepTier, PineCone, PinePad, MaskSea) }
+  find_shadow_map(KabutoHull, Sode, Tassel, MaskFace, MaskEye, BrowPlate, Tusk, ArmouredLeg, GauntletArm, GauntletPalm, GauntletFinger, KeepMound, KeepTier, PineCone, PinePad, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: reefback_woodblock_pigment, sun: [0.15, 0.8, 0.6])
+  outline_and_paper(ColorHdr)
+  tonemap_aces(ColorHdr, sky: reefback_sunset_sky)
+}
