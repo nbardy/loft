@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: Apache-2.0
+# STORMWALL close clash. Eight seconds on 68 m of the contact seam where it
+# crosses the stream ford: 3,040 soldiers, of whom the four front ranks (604)
+# fight in clash_physics, and ten ragdolls in a pocket the fight has opened in
+# the front rank. Three set-ups, cut at 2.8 s and 5.4 s: the line along the
+# seam from 2 m up (35 mm), over the shoulder on a duel in the ford (85 mm), and
+# low on a knockdown (50 mm).
+#
+# The melee and the bodies are state, so a frame depends on the frames before
+# it and a still needs them replayed: render_clash.py steps every frame from
+# 0 s on one instance. Pass order is scenes/smoke_crowd_all.loft's.
+use stdlib::crowd::combat_sim::{crowd_sim, crowd_fx, CrowdHdr, CrowdDepth}
+use stdlib::crowd::clash_physics::{clash_physics}
+use stdlib::crowd::mesh_crowd::{mesh_crowd_near, mesh_crowd_far}
+use stdlib::physics::ragdoll::{ragdoll_sim, ragdoll_draw}
+use stdlib::render::bloom_kawase::{bloom_kawase}
+
+param sim_time: f = -1.0 in -1.0..8.0
+fn clash_clock() -> f { sim_time }
+
+schedule Main {
+  # The shot's camera is crowd_view in clash_field.wgsl. This orbit is the
+  # host's stand-in at the duel and no pass reads it.
+  orbit(at: [-5.5, 1.4, -0.75]@World, radius: 4.0m, height: 0.7m, period: 8s, fov: 14deg)
+
+  # Tier caps from clash_scene_twin.py: the most near and mid soldiers any set-up shows, plus headroom.
+  crowd_sim(3040, 40, 28, clash_clock, "clash_field.wgsl", near_cap: 480, mid_cap: 2496)
+  clash_physics(604, 40, 28, clash_clock, "clash_field.wgsl")
+  ragdoll_sim(10, clash_clock, "clash_body.wgsl", colliders: 24,
+    shared_a: "../../stdlib/crowd/crowd_rows.wgsl", shared_b: "clash_field.wgsl")
+  # The press round the pocket, for the bodies' next step: the table is declared by ragdoll_sim,
+  # so this runs after it and the colliders are one frame old.
+  pass clash_bracing reads [FrameUniform, AgentsB] writes [RagdollColliders] {
+    dispatch("clash_bracing.wgsl", "clash_bracing", 1,
+      rows: "../../stdlib/crowd/crowd_rows.wgsl", field: "clash_field.wgsl", clock: clash_clock)
+  }
+
+  pass clash_world reads [FrameUniform, CrowdCells] writes [CrowdHdr, CrowdDepth] {
+    draw("clash_world.wgsl", "screen", "world", vertices: 3, cull: none,
+      rows: "../../stdlib/crowd/crowd_rows.wgsl", field: "clash_field.wgsl", clock: clash_clock, grid_w: 40, grid_h: 28)
+  }
+  mesh_crowd_near(3040, clash_clock, "clash_field.wgsl", near_cap: 480, mid_cap: 2496)
+  mesh_crowd_far(3040, clash_clock, "clash_field.wgsl")
+  ragdoll_draw(10, clash_clock, "clash_body.wgsl", CrowdHdr, CrowdDepth,
+    shared_a: "../../stdlib/crowd/crowd_rows.wgsl", shared_b: "clash_field.wgsl")
+
+  pass clash_air reads [FrameUniform, CrowdHdr, CrowdDepth] writes [ColorHdr] {
+    draw("clash_air.wgsl", "screen", "air", vertices: 3, cull: none,
+      rows: "../../stdlib/crowd/crowd_rows.wgsl", field: "clash_field.wgsl", clock: clash_clock)
+  }
+  crowd_fx(3040, clash_clock, "clash_field.wgsl", ColorHdr)
+  bloom_kawase(0.10)
+}
