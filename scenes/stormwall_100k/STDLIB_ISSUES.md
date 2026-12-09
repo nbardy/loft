@@ -82,3 +82,12 @@ falls up to 9.4 s, the largest a 1.2 m jump.
 
 **What I did.** Nothing; recorded. The stdlib could keep the push of the frame
 he fell on.
+
+## Resolved at integration (Fable 5.2, 10 December 2026)
+
+1. **Fixed.** `crowd_pressure_push` takes a central difference of the bilinear field, so the push is continuous as a soldier walks, and each sweep now moves a cell a quarter of the way to its relaxed value, so the field follows the crowd over about a second. In the audit the median of the worst one-frame jump on a near or mid soldier between 1.5 and 5 s fell from 24.7 px to 3.2 px at 1080, and nobody is at the 1.2 m cap. Nothing is stored per soldier.
+2. **Fixed.** A cell is blocked only when no soldier can stand on it: `pressure_blocked` in `crowd_pressure.wgsl` solves for a point the terrain moves onto the cell's centre and blocks the cell when there is none. Blocked ground also holds 3, not 8.
+3. **Half fixed.** `crowd_sim` keeps a clock (`CrowdClock`); on the first frame, a jump of over 0.25 s or a step back the field starts from zero and no soldier is pushed that frame. The sweeps are still per frame, now stated in `combat_sim.loft`.
+4. **Fixed.** The fallen keep their push.
+
+`audit_100k.py`'s port of the field was updated to match.

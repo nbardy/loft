@@ -24,7 +24,7 @@ pub struct RagdollNodeRow { pos_w: v4, vel_r: v4 }
 # Capsule from a to b; w is each end's radius. Zero radii mark an unused row.
 # The layout is stdlib/physics/cloth's ClothCollider. Nothing in stdlib writes
 # RagdollColliders: rows stay zero, and bodies meet only the ground, until the
-# host uploads the table or a pass of the scene's fills it.
+# host uploads the table or a pass of the scene's fills it (see ragdoll_tables).
 pub struct RagdollColliderRow { a: v4, b: v4 }
 struct RagdollStateRow { clock: v4 }
 
@@ -52,11 +52,22 @@ pub fn ragdoll_blade_impulse(p: v3, v: v3, radius: f, blade_a: v3, blade_b: v3, 
   v4(n * (closing * (1.0 + clamp(restitution, 0.0, 1.0)) * 0.5), 1.0)
 }
 
+# Tables, then the step. A scene whose own pass fills RagdollColliders calls the
+# two halves itself, with that pass between them, so bodies meet this frame's
+# colliders: ragdoll_tables(...), its pass, ragdoll_advance(...).
 pub schedule ragdoll_sim(bodies, clock, body, colliders = 8, shared_a = "", shared_b = "") {
+  ragdoll_tables(bodies, colliders)
+  ragdoll_advance(bodies, clock, body, colliders, shared_a, shared_b)
+}
+
+pub schedule ragdoll_tables(bodies, colliders = 8) {
   table(RagdollNodes, row: RagdollNodeRow, capacity: bodies * 12)
   table(RagdollNext, row: RagdollNodeRow, capacity: bodies * 12)
   table(RagdollState, row: RagdollStateRow, capacity: bodies)
   table(RagdollColliders, row: RagdollColliderRow, capacity: colliders)
+}
+
+pub schedule ragdoll_advance(bodies, clock, body, colliders = 8, shared_a = "", shared_b = "") {
   pass ragdoll_step reads [FrameUniform, RagdollColliders] writes [RagdollNodes, RagdollNext, RagdollState] {
     dispatch("ragdoll.wgsl", "ragdoll_step", bodies, shared_a: shared_a, shared_b: shared_b, body: body, clock: clock,
       bodies: bodies, colliders: colliders, distance: xpbd_distance_delta, capsule_hit: xpbd_capsule_hit,

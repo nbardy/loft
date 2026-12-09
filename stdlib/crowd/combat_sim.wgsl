@@ -41,6 +41,8 @@ struct CrowdArgs { verts: u32, count: atomic<u32>, first_vertex: u32, base_verte
 @group(1) @binding(8) var<storage, read_write> WallChunks: array<WallChunkRow>;
 // Crowd pressure per grid cell, f32 bits. Persistent: it relaxes a little every frame.
 @group(1) @binding(9) var<storage, read_write> CrowdPressure: array<u32>;
+// 0 the last frame's time + 1 (f32 bits), 1 set on a frame that does not follow it.
+@group(1) @binding(10) var<storage, read_write> CrowdClock: array<u32>;
 
 fn crowd_slot_base(tier: u32) -> u32 {
     return array(0u, CROWD_T0_CAP, CROWD_T0_CAP + CROWD_T1_CAP, CROWD_NEAR_SLOTS, CROWD_NEAR_SLOTS + AGENTS)[tier];
@@ -53,6 +55,14 @@ fn crowd_slot_cap(tier: u32) -> u32 {
     let i = gid.x;
     if i < GRID_W * GRID_H { atomicStore(&CrowdCells[i], 0u); }
     if i < 16u { atomicStore(&CrowdCounters[i], 0u); }
+    if i == 0u {
+        // State kept across frames (the pressure field) is only good for the next
+        // frame. The first frame, a jump of over 0.25 s or a step back starts it afresh.
+        let t = crowd_time();
+        let last = bitcast<f32>(CrowdClock[0]) - 1.0;
+        CrowdClock[1] = u32(last < 0.0 || abs(t - last) > 0.25 || t < last - 1e-4);
+        CrowdClock[0] = bitcast<u32>(t + 1.0);
+    }
     if i < 5u {
         CrowdDrawArgs[i].verts = 6u;
         atomicStore(&CrowdDrawArgs[i].count, 0u);
@@ -68,11 +78,23 @@ fn crowd_pressure_at(c: vec2i) -> f32 {
     let q = clamp(c, vec2i(0), vec2i(i32(GRID_W) - 1, i32(GRID_H) - 1));
     return bitcast<f32>(CrowdPressure[u32(q.y) * GRID_W + u32(q.x)]);
 }
-// Down the pressure gradient, at most 1.2 m: ranks spread out of a crush and around blocked ground.
+// The field between cell centres, bilinear.
+fn crowd_pressure_near(F: CrowdField, p: vec2f) -> f32 {
+    let g = (p - F.grid_origin) / F.cell - 0.5;
+    let c = vec2i(floor(g));
+    let f = g - floor(g);
+    return mix(mix(crowd_pressure_at(c), crowd_pressure_at(c + vec2i(1, 0)), f.x),
+               mix(crowd_pressure_at(c + vec2i(0, 1)), crowd_pressure_at(c + vec2i(1, 1)), f.x), f.y);
+}
+// Down the pressure gradient, at most 1.2 m: ranks spread out of a crush and
+// around blocked ground. The gradient is a central difference of the bilinear
+// field one cell either side, so the push is continuous as a soldier walks.
+// Taken per cell it stepped at every cell edge, by up to half a metre.
 fn crowd_pressure_push(F: CrowdField, p: vec2f) -> vec2f {
-    let c = vec2i(floor((p - F.grid_origin) / F.cell));
-    let slope = vec2f(crowd_pressure_at(c + vec2i(1, 0)) - crowd_pressure_at(c - vec2i(1, 0)),
-                      crowd_pressure_at(c + vec2i(0, 1)) - crowd_pressure_at(c - vec2i(0, 1))) / (2.0 * F.cell);
+    if CrowdClock[1] != 0u { return vec2f(0); }
+    let h = F.cell;
+    let slope = vec2f(crowd_pressure_near(F, p + vec2f(h, 0.0)) - crowd_pressure_near(F, p - vec2f(h, 0.0)),
+                      crowd_pressure_near(F, p + vec2f(0.0, h)) - crowd_pressure_near(F, p - vec2f(0.0, h))) / (2.0 * h);
     let push = -0.9 * slope;
     return push * min(1.0, 1.2 / max(length(push), 1e-4));
 }
@@ -84,7 +106,11 @@ fn crowd_intent_at(id: u32, t: f32, m: CrowdMuster, F: CrowdField) -> CrowdInten
     var state = select(CROWD_ADVANCE, CROWD_HOLD, m.faction == CROWD_CITADEL);
     var stun = 0.0;
     var hop = 0.0;
-    if (m.flags & CROWD_SCRIPTED) != 0u { return CrowdIntent(p, m.cue_state, 0.0); }
+    // A scripted fall or stagger takes its progress from the cue's phase, so the rig lies down or reels.
+    if (m.flags & CROWD_SCRIPTED) != 0u {
+        let reeling = m.cue_state == CROWD_FALLEN || m.cue_state == CROWD_STAGGER;
+        return CrowdIntent(p, m.cue_state, select(0.0, saturate(m.cue_phase), reeling));
+    }
     let on_wall = (m.flags & CROWD_ON_WALL) != 0u;
     let tb = t - F.blast_time;
     if tb >= 0.0 {
@@ -145,7 +171,8 @@ fn crowd_intent_at(id: u32, t: f32, m: CrowdMuster, F: CrowdField) -> CrowdInten
             let ground = crowd_terrain(p.xz, t);
             p.x += ground.push.x; p.z += ground.push.y;
             p.y = ground.height;
-            if USE_PRESSURE && state != CROWD_FALLEN {
+            // The fallen keep the push they fell with: dropping it would jump them back to their slot.
+            if USE_PRESSURE {
                 let spill = crowd_pressure_push(F, p.xz);
                 p.x += spill.x; p.z += spill.y;
             }

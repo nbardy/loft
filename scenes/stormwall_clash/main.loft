@@ -12,7 +12,7 @@
 use stdlib::crowd::combat_sim::{crowd_sim, crowd_fx, CrowdHdr, CrowdDepth}
 use stdlib::crowd::clash_physics::{clash_physics}
 use stdlib::crowd::mesh_crowd::{mesh_crowd_near, mesh_crowd_far}
-use stdlib::physics::ragdoll::{ragdoll_sim, ragdoll_draw}
+use stdlib::physics::ragdoll::{ragdoll_tables, ragdoll_advance, ragdoll_draw}
 use stdlib::render::bloom_kawase::{bloom_kawase}
 
 param sim_time: f = -1.0 in -1.0..8.0
@@ -26,21 +26,23 @@ schedule Main {
   # Tier caps from clash_scene_twin.py: the most near and mid soldiers any set-up shows, plus headroom.
   crowd_sim(3040, 40, 28, clash_clock, "clash_field.wgsl", near_cap: 480, mid_cap: 2496)
   clash_physics(604, 40, 28, clash_clock, "clash_field.wgsl")
-  ragdoll_sim(10, clash_clock, "clash_body.wgsl", colliders: 24,
-    shared_a: "../../stdlib/crowd/crowd_rows.wgsl", shared_b: "clash_field.wgsl")
-  # The press round the pocket, for the bodies' next step: the table is declared by ragdoll_sim,
-  # so this runs after it and the colliders are one frame old.
+  # The press round the pocket becomes the bodies' colliders, from the rows the melee has
+  # just published, and then the bodies step against them.
+  ragdoll_tables(10, 24)
   pass clash_bracing reads [FrameUniform, AgentsB] writes [RagdollColliders] {
     dispatch("clash_bracing.wgsl", "clash_bracing", 1,
       rows: "../../stdlib/crowd/crowd_rows.wgsl", field: "clash_field.wgsl", clock: clash_clock)
   }
+  ragdoll_advance(10, clash_clock, "clash_body.wgsl", 24,
+    shared_a: "../../stdlib/crowd/crowd_rows.wgsl", shared_b: "clash_field.wgsl")
 
   pass clash_world reads [FrameUniform, CrowdCells] writes [CrowdHdr, CrowdDepth] {
     draw("clash_world.wgsl", "screen", "world", vertices: 3, cull: none,
       rows: "../../stdlib/crowd/crowd_rows.wgsl", field: "clash_field.wgsl", clock: clash_clock, grid_w: 40, grid_h: 28)
   }
-  mesh_crowd_near(3040, clash_clock, "clash_field.wgsl", near_cap: 480, mid_cap: 2496)
-  mesh_crowd_far(3040, clash_clock, "clash_field.wgsl")
+  # The soldiers are scenes/stormwall_units' eight archetypes.
+  mesh_crowd_near(3040, clash_clock, "clash_field.wgsl", near_cap: 480, mid_cap: 2496, rig: "../stormwall_units/rig_units.wgsl")
+  mesh_crowd_far(3040, clash_clock, "clash_field.wgsl", rig: "../stormwall_units/rig_units.wgsl")
   ragdoll_draw(10, clash_clock, "clash_body.wgsl", CrowdHdr, CrowdDepth,
     shared_a: "../../stdlib/crowd/crowd_rows.wgsl", shared_b: "clash_field.wgsl")
 

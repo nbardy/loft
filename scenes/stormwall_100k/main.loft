@@ -29,7 +29,7 @@ schedule Main {
   # 84,000 vanguard and 16,000 citadel on a 640 x 768 m grid of 2 m cells.
   # The tier caps are audit_100k.py's maxima over the shot plus 25 %, and the
   # same two numbers go to mesh_crowd_near below.
-  crowd_sim(100000, 320, 384, shot_clock, "battlefield.wgsl", near_cap: 163, mid_cap: 3100, pressure: 1)
+  crowd_sim(100000, 320, 384, shot_clock, "battlefield.wgsl", near_cap: 168, mid_cap: 3104, pressure: 1)
   crowd_pressure(320, 384, shot_clock, "battlefield.wgsl")
   # Ranks 0..3 of both armies: the ids clash_member names in battlefield.wgsl.
   clash_physics(4240, 320, 384, shot_clock, "battlefield.wgsl")
@@ -40,8 +40,9 @@ schedule Main {
       grid_w: 320, grid_h: 384)
   }
   crowd_debris_draw(100000, shot_clock, "battlefield.wgsl")
-  mesh_crowd_near(100000, shot_clock, "battlefield.wgsl", near_cap: 163, mid_cap: 3100)
-  mesh_crowd_far(100000, shot_clock, "battlefield.wgsl")
+  # The soldiers are scenes/stormwall_units' eight archetypes.
+  mesh_crowd_near(100000, shot_clock, "battlefield.wgsl", near_cap: 168, mid_cap: 3104, rig: "../stormwall_units/rig_units.wgsl")
+  mesh_crowd_far(100000, shot_clock, "battlefield.wgsl", rig: "../stormwall_units/rig_units.wgsl")
 
   pass storm_atmos reads [FrameUniform, CrowdHdr, CrowdDepth] writes [StormLit] {
     draw("atmos.wgsl", "screen", "atmos", vertices: 3, cull: none,

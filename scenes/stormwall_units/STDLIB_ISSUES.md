@@ -38,3 +38,9 @@ The standard reaches 3.6 m; the baked frame is 3 m square centred 1.35 m up, so 
 2.85 m. As the brief says, the bannerman carries `CROWD_BANNER`, and `crowd_cull_bin` keeps him in
 the mid tier at any distance. The twin measures the overflow (0.75 m, `impostor_overflow_m`).
 The atlas still bakes his clipped views; nothing samples them while the flag is set.
+
+## Resolved at integration (Fable 5.2, 10 December 2026)
+
+1. **Fixed.** A scripted `CROWD_FALLEN` or `CROWD_STAGGER` takes its progress from `cue_phase`, so the rig lies down or reels.
+2. **Fixed in the contract.** `stdlib/crowd/crowd_rig.wgsl` now lists every draw box, the far tier's included. The brief was wrong to omit it.
+3. No change: the banner rule stands.

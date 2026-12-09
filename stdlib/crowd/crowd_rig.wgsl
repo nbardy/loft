@@ -10,6 +10,15 @@
 //                                                 6 when fig.tier is 3, 14 when 2, else up to 24
 //   crowd_paint(fig, mat, q, tier) -> CrowdPaint  the surface of material `mat` at rig-local q
 // Rig space is metres, feet at the origin, +Y up, +Z the way the soldier faces.
+//
+// A rig must fit the boxes its renderers draw in, in every pose:
+//   crowd_draw, tiers 0..2   x within 0.9, y -0.15..2.3, z -0.85..1.5
+//   crowd_draw, far tier     x within 0.8, y -0.10..2.3, z -0.50..1.5
+//   kind 1 (a long weapon)   y to 3.0 and z to 2.25 in both; the citadel's kind 3 (a banner) y to 3.7
+//   mesh_crowd's atlas       a 3 m cube centred on (0, 1.35, 0.15): a taller unit
+//                            sets CROWD_BANNER and stays in the mid tier
+// mesh_crowd's triangles have no box. A falling rig may reach back to z = -(top + 0.3).
+// A carried torch's flame is a sphere at CROWD_TORCH_AT, where the glow pass draws its halo.
 const MAT_PLATE: u32 = 0u;
 const MAT_CLOTH: u32 = 1u;
 const MAT_SKIN: u32 = 2u;

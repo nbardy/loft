@@ -96,12 +96,12 @@ fn sw_stream(p: vec2f) -> vec2f {
 // squeeze a wide band evenly instead of piling the displaced onto the edge: 20 m
 // either side of the stream closes up by a fifth to clear a 3.4 m half-channel,
 // and 16 m around the duel clears a 5.5 m ring.
-// M1 applied this in crowd_terrain. The pressure field holds every cell the
-// terrain pushes more than a metre at 8, so that laid a blocked band 28 m wide
-// through the vanguard, and the field's per-cell gradient pushed ~1,100 soldiers
-// along its edges by the full 1.2 m and made them jump as they crossed cells
-// (audit_100k.py --compare-m1-terrain). Applied to the slot, the layout is the
-// same and the only blocked ground left is the wall and the cliffs.
+// M1 applied this in crowd_terrain. When this scene was written the pressure
+// field walled off every cell the terrain moved, which laid a blocked band 28 m
+// wide through the vanguard (audit_100k.py --compare-m1-terrain). The field
+// now blocks only ground no soldier can stand on, so either place would do.
+// It stays on the slot: the layout is the same, and the stream bed and the
+// duel's ring are then open ground to the field rather than walls.
 fn sw_ford(p: vec2f) -> vec2f {
     var q = p;
     let st = sw_stream(q);

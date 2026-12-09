@@ -52,14 +52,15 @@ pub schedule crowd_sim(agents, grid_w, grid_h, clock, field, cell_cap = 16, spar
   table(CrowdCounters, row: CrowdWord, capacity: 16)
   table(WallChunks, row: WallChunkRow, capacity: chunks)
   table(CrowdPressure, row: CrowdWord, capacity: grid_w * grid_h)
+  table(CrowdClock, row: CrowdWord, capacity: 4)
 
-  pass crowd_clear reads [FrameUniform] writes [CrowdCells, CrowdCounters, CrowdDrawArgs] {
+  pass crowd_clear reads [FrameUniform] writes [CrowdCells, CrowdCounters, CrowdDrawArgs, CrowdClock] {
     dispatch("combat_sim.wgsl", "crowd_clear", (grid_w * grid_h + 63) / 64,
       rows: "crowd_rows.wgsl", field: field, clock: clock, agents: agents,
       grid_w: grid_w, grid_h: grid_h, cell_cap: cell_cap, sparks: sparks, chunks: chunks,
       near_cap: near_cap, mid_cap: mid_cap, pressure: pressure)
   }
-  pass crowd_intent reads [FrameUniform] writes [AgentsA, CrowdCells, CrowdCellIds, CrowdCounters, CrowdPressure] {
+  pass crowd_intent reads [FrameUniform] writes [AgentsA, CrowdCells, CrowdCellIds, CrowdCounters, CrowdPressure, CrowdClock] {
     dispatch("combat_sim.wgsl", "crowd_intent", (agents + 63) / 64,
       rows: "crowd_rows.wgsl", field: field, clock: clock, agents: agents,
       grid_w: grid_w, grid_h: grid_h, cell_cap: cell_cap, sparks: sparks, chunks: chunks,
@@ -89,13 +90,17 @@ pub schedule crowd_sim(agents, grid_w, grid_h, clock, field, cell_cap = 16, spar
 # Pass pressure: 1 to crowd_sim as well and its soldiers move down the gradient,
 # so ranks spread out of a crush and spill round blocked ground. This is state:
 # a frame then depends on the frames before it, and a still needs them replayed.
+# The first frame, a jump of over 0.25 s or a step back starts the field from
+# zero. It relaxes two eased sweeps a frame, so it follows the crowd in about
+# 25 frames whatever the frame rate: a second at 30 frames a second. Blocked ground is ground no soldier can stand
+# on: crowd_terrain may squeeze a band of soldiers aside without walling it off.
 pub schedule crowd_pressure(grid_w, grid_h, clock, field) {
   table(CrowdPressureNext, row: CrowdWord, capacity: grid_w * grid_h)
-  pass crowd_pressure_a reads [FrameUniform, CrowdCells] writes [CrowdPressure, CrowdPressureNext] {
+  pass crowd_pressure_a reads [FrameUniform, CrowdCells, CrowdClock] writes [CrowdPressure, CrowdPressureNext] {
     dispatch("crowd_pressure.wgsl", "crowd_pressure_a", (grid_w * grid_h + 63) / 64,
       rows: "crowd_rows.wgsl", field: field, clock: clock, grid_w: grid_w, grid_h: grid_h)
   }
-  pass crowd_pressure_b reads [FrameUniform, CrowdCells] writes [CrowdPressure, CrowdPressureNext] {
+  pass crowd_pressure_b reads [FrameUniform, CrowdCells, CrowdClock] writes [CrowdPressure, CrowdPressureNext] {
     dispatch("crowd_pressure.wgsl", "crowd_pressure_b", (grid_w * grid_h + 63) / 64,
       rows: "crowd_rows.wgsl", field: field, clock: clock, grid_w: grid_w, grid_h: grid_h)
   }
