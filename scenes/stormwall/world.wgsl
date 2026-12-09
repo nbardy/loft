@@ -51,7 +51,8 @@ fn sd_box(p: vec3f, c: vec3f, h: vec3f) -> f32 {
 }
 // The wall, its battlements, seven towers, the keep, the culvert and the breach.
 fn sw_fortress(p: vec3f, t: f32) -> f32 {
-    var d = sd_box(p, vec3f(0, 30, 9), vec3f(322, 30, 9));
+    // The wall runs into the cliffs, which lean back from |x| = 322 at the floor to 358 at the parapet.
+    var d = sd_box(p, vec3f(0, 30, 9), vec3f(362, 30, 9));
     // Merlons 2.4 m wide every 4 m along both edges of the wall-walk.
     let merlon = max(abs(p.y - 61.0) - 1.0, abs(fract(p.x / 4.0) - 0.5) * 4.0 - 1.2);
     d = min(d, max(merlon, min(abs(p.z - 0.6), abs(p.z - 17.4)) - 0.6));
@@ -134,8 +135,8 @@ struct WorldFrag { @location(0) color: vec4f, @builtin(frag_depth) depth: f32 }
     }
     // The fortress lies in one box. March only the ray's span inside it.
     let inv = 1.0 / select(rd, vec3f(1e-6), abs(rd) < vec3f(1e-6));
-    let ta = (vec3f(-325.0, -1.0, -7.5) - ro) * inv;
-    let tb = (vec3f(325.0, 165.0, 152.0) - ro) * inv;
+    let ta = (vec3f(-364.0, -1.0, -7.5) - ro) * inv;
+    let tb = (vec3f(364.0, 165.0, 152.0) - ro) * inv;
     let lo = min(ta, tb);
     let hi = max(ta, tb);
     var s = max(max(max(lo.x, lo.y), lo.z), 0.0);

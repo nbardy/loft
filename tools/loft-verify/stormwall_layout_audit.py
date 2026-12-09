@@ -113,8 +113,7 @@ def terrain(p, t):
     opened = (t > BLAST_T) & (np.abs(q[:, 0] - BREACH[0]) < 10.5)
     q[:, 1] = np.where(opened, q[:, 1], np.minimum(q[:, 1], -2.5))
     q[:, 0] = np.clip(q[:, 0], -312.0, 312.0)
-    height = 3.5 * np.exp(-((q[:, 0] - 60.0) / 9.0) ** 2 - ((q[:, 1] - 8.0) / 9.0) ** 2) * smoothstep(0.3, 1.5, t - BLAST_T)
-    return q, height
+    return q, np.zeros(len(q))
 
 
 def muster(t):
@@ -151,7 +150,7 @@ def muster(t):
     file, row = slot % 500, slot // 500
     x = -309.0 + file * 1.24
     on_tower = np.abs(x - 100.0 * np.clip(np.round(x / 100.0), -3, 3)) < 11.0
-    pos[w] = np.stack([x, np.where(on_tower, 90.0, 60.0), 2.0 + row * 1.7], axis=1)
+    pos[w] = np.stack([x, np.where(on_tower, 91.0, 60.0), 2.0 + row * 1.7], axis=1)
     depth[w], faction[w], kind[w] = 99.0, CITADEL, 2
     flags[w] = ON_WALL | np.where((row == 2) & (file % 10 == 0), TORCH, 0)
 
@@ -362,6 +361,8 @@ def chunks(t):
     lattice = np.stack([i % nx, (i // nx) % ny, i // (nx * ny)], axis=1).astype(np.float64)
     size = (FIELD["rubble_max"] - FIELD["rubble_min"]) / np.array(FIELD["dims"])
     rest = FIELD["rubble_min"] + (lattice + 0.5) * size
+    # The lattice narrows to 22 m at the base (taper 0.6875) to fit the breach's V.
+    rest[:, 0] = 60.0 + (rest[:, 0] - 60.0) * (0.6875 + (1.0 - 0.6875) * (lattice[:, 1] + 0.5) / ny)
     h = np.stack([rand(i, 51), rand(i, 52), rand(i, 53)], axis=1)
     h2 = np.stack([rand(i, 54), rand(i, 55), rand(i, 56)], axis=1)
     rel = rest - FIELD["blast"]

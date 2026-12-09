@@ -166,7 +166,9 @@ fn sw_coc(z: f32, lens: vec3f) -> f32 {
     // f/2 at 85 mm blurs the background by 15 px at 720p. Past 5 s the disc is under a pixel.
     let far_coc = sw_coc(-1.0, optics);
     if far_coc > 0.75 {
-        let own = sw_coc(sw_scene_z(at), optics);
+        let own_z = sw_scene_z(at);
+        let own = sw_coc(own_z, optics);
+        let own_depth = select(own_z, 4000.0, own_z < 0.0);
         var sum = color;
         var weight = 1.0;
         for (var i = 0; i < 28; i++) {
@@ -174,8 +176,12 @@ fn sw_coc(z: f32, lens: vec3f) -> f32 {
             let angle = 2.3999632 * f32(i);
             let q = at + vec2i(round(vec2f(cos(angle), sin(angle)) * r));
             let tap = clamp(q, vec2i(0), vec2i(frame.size.xy) - 1);
-            // A tap contributes when its own disc reaches this pixel, or this pixel's reaches it.
-            let w = smoothstep(r - 1.0, r + 1.0, max(sw_coc(sw_scene_z(tap), optics), own));
+            // A tap in front spreads by its own disc. A tap behind cannot spread over
+            // a sharper surface in front of it, so it is held to this pixel's disc.
+            let tap_z = sw_scene_z(tap);
+            let tap_coc = sw_coc(tap_z, optics);
+            let behind = select(tap_z, 4000.0, tap_z < 0.0) > own_depth;
+            let w = smoothstep(r - 1.0, r + 1.0, select(tap_coc, min(tap_coc, own), behind));
             sum += textureLoad(StormLit, tap, 0).rgb * w;
             weight += w;
         }

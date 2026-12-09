@@ -511,7 +511,7 @@ struct DebrisVary {
     var jitter = (vec3f(crowd_rand(key, 61u), crowd_rand(key, 62u), crowd_rand(key, 63u)) - 0.5) * 0.56;
     // Corners on the section's faces stay flush with the wall.
     jitter = select(jitter, vec3f(0), (node == vec3u(0)) | (node == dims));
-    let rest_corner = F.rubble_min + (vec3f(node) + jitter) * size;
+    let rest_corner = crowd_rubble_point(F, vec3f(node) + jitter);
     let shrink = chunk.half_heat.xyz / (0.5 * size);
     let world = chunk.center_size.xyz + crowd_quat_rot(chunk.quat, (rest_corner - chunk.rest_seed.xyz) * shrink);
     return DebrisVary(crowd_clip(crowd_view(), world), world, vec2f(chunk.half_heat.w, chunk.rest_seed.w));

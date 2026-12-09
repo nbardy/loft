@@ -356,7 +356,7 @@ fn crowd_emit(origin: vec3f, axis: vec3f, age: f32, count: u32, seed: u32) {
     let dims = F.rubble_dims;
     let lattice = vec3u(i % dims.x, (i / dims.x) % dims.y, i / (dims.x * dims.y));
     let size = (F.rubble_max - F.rubble_min) / vec3f(dims);
-    let rest = F.rubble_min + (vec3f(lattice) + 0.5) * size;
+    let rest = crowd_rubble_point(F, vec3f(lattice) + 0.5);
     let seed = crowd_unit(crowd_hash(i + 0x51ed27u));
     let tb = crowd_time() - F.blast_time;
     if tb < 0.0 || lattice.z >= dims.z {
@@ -372,7 +372,8 @@ fn crowd_emit(origin: vec3f, axis: vec3f, age: f32, count: u32, seed: u32) {
     // The fracture front leaves the charge at 200 m/s. The upper courses hang, then drop.
     let tau = tb - r / 200.0 - 0.25 * smoothstep(25.0, 60.0, rest.y);
     if tau <= 0.0 {
-        WallChunks[i] = WallChunkRow(vec4f(rest, length(half)), vec4f(0, 0, 0, 1), vec4f(half, 0.0), vec4f(rest, seed));
+        // Until the fracture front arrives a chunk fills its whole cell, so the section stays closed.
+        WallChunks[i] = WallChunkRow(vec4f(rest, length(size)), vec4f(0, 0, 0, 1), vec4f(0.5 * size, 0.0), vec4f(rest, seed));
         return;
     }
     // Up and away from the wall's mid-plane: the charge sits near the outer face, so 58 % fly at the valley.

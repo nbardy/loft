@@ -150,6 +150,7 @@ struct CrowdField {
     rubble_min: vec3f,    // The pre-fractured section and its chunk lattice.
     rubble_max: vec3f,
     rubble_dims: vec3u,
+    rubble_taper: f32,    // Width of the section at its base over its width at the top.
 }
 // Where agent id belongs at time t, before neighbours are considered.
 struct CrowdMuster {
@@ -166,6 +167,14 @@ struct CrowdSurface {
     p: vec3f, n: vec3f, v: vec3f,
     albedo: vec3f, rough: f32, metal: f32, emissive: vec3f,
     ao: f32, torch: f32, blast_vis: f32, tier: u32,
+}
+
+// A point of the pre-fractured section in lattice coordinates (cells from its
+// minimum corner). The lattice narrows toward the base by rubble_taper.
+fn crowd_rubble_point(F: CrowdField, node: vec3f) -> vec3f {
+    let p = F.rubble_min + node * (F.rubble_max - F.rubble_min) / vec3f(F.rubble_dims);
+    let mid = 0.5 * (F.rubble_min.x + F.rubble_max.x);
+    return vec3f(mid + (p.x - mid) * mix(F.rubble_taper, 1.0, node.y / f32(F.rubble_dims.y)), p.y, p.z);
 }
 
 fn crowd_rot_y(p: vec3f, yaw: f32) -> vec3f {

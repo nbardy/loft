@@ -76,7 +76,7 @@ fn sw_lens(t: f32) -> vec3f {
 fn crowd_field() -> CrowdField {
     return CrowdField(vec2f(-320.0, -720.0), 2.0, SW_BLAST_T, vec3f(60.0, 3.0, 6.0), 55.0, 170.0, 343.0,
         120.0, 7.0, vec2f(60.0, -6.0), vec2f(60.0, 40.0), 9.0, 20.0,
-        vec3f(44.0, 0.0, 0.0), vec3f(76.0, 60.0, 18.0), vec3u(10u, 20u, 6u));
+        vec3f(44.0, 0.0, 0.0), vec3f(76.0, 60.0, 18.0), vec3u(10u, 20u, 6u), 0.6875);
 }
 
 // ---- Ground. The stream leaves the culvert at the breach and runs through the duel.
@@ -88,9 +88,6 @@ fn sw_stream(p: vec2f) -> vec2f {
     let s = dot(d, SW_STREAM_U);
     let wander = 4.0 * sin(0.045 * s + 0.6) * smoothstep(10.0, 60.0, s) * smoothstep(0.0, 25.0, abs(s - 152.32));
     return vec2f(dot(d, SW_STREAM_N) - wander, s);
-}
-fn sw_rubble(p: vec2f, t: f32) -> f32 {
-    return 3.5 * exp(-crowd_sq((p.x - 60.0) / 9.0) - crowd_sq((p.y - 8.0) / 9.0)) * smoothstep(0.3, 1.5, t - SW_BLAST_T);
 }
 // Flow steering: soldiers leave the stream bed and the duel's ring, stop at the
 // intact wall and the cliffs, and may cross the wall line only through the breach.
@@ -111,7 +108,7 @@ fn crowd_terrain(p: vec2f, t: f32) -> CrowdTerrain {
     }
     if !(t > SW_BLAST_T && abs(q.x - SW_BREACH.x) < 10.5) { q.y = min(q.y, -2.5); }
     q.x = clamp(q.x, -312.0, 312.0);
-    return CrowdTerrain(q - p, sw_rubble(q, t));
+    return CrowdTerrain(q - p, 0.0);
 }
 
 // ---- Muster. The contact seam: the citadel holds the west at Z = -140 and the
@@ -214,9 +211,9 @@ fn crowd_muster(id: u32, t: f32) -> CrowdMuster {
         let file = slot % 500u;
         let row = slot / 500u;
         let x = -309.0 + f32(file) * 1.24;
-        // The wall-walk is 60 m up. The towers stand 90 m.
+        // The wall-walk is 60 m up. The tower roofs are at 91 m.
         let on_tower = abs(x - 100.0 * clamp(round(x / 100.0), -3.0, 3.0)) < 11.0;
-        m.pos = vec3f(x, select(60.0, 90.0, on_tower), 2.0 + f32(row) * 1.7);
+        m.pos = vec3f(x, select(60.0, 91.0, on_tower), 2.0 + f32(row) * 1.7);
         m.depth = 99.0;
         m.front = vec2f(0.0, -1.0);
         m.faction = CROWD_CITADEL;
@@ -314,17 +311,26 @@ fn sw_sky_soft(rd: vec3f, t: f32) -> vec3f {
     return c + vec3f(1.6, 1.9, 2.3) * sw_lightning(t) * (0.25 + 0.75 * saturate(dot(rd, SW_BOLT_DIR))) * smoothstep(-0.05, 0.1, rd.y);
 }
 
-// Whether the bolt's light reaches p over the wall, its towers, or through the breach.
+// Whether light crossing the wall's mid-plane (Z = 9) at (x, y) gets past it:
+// over the wall or a tower, or through the breach.
+fn sw_wall_open(x: f32, y: f32, t: f32) -> f32 {
+    let tower = abs(x - 100.0 * clamp(round(x / 100.0), -3.0, 3.0)) < 11.0;
+    var lit = smoothstep(-2.0, 2.0, y - select(60.0, 91.0, tower));
+    if t >= SW_BLAST_T { lit = max(lit, 1.0 - smoothstep(-2.0, 2.0, abs(x - 60.0) - mix(11.0, 16.0, saturate(y / 60.0)))); }
+    return lit;
+}
+// The bolt is north of the wall: it reaches the valley over the wall or through the breach.
 fn sw_wall_light(p: vec3f, t: f32) -> f32 {
     if p.z > 9.0 { return 1.0; }
     let s = (9.0 - p.z) / SW_BOLT_DIR.z;
-    let x = p.x + s * SW_BOLT_DIR.x;
-    let y = p.y + s * SW_BOLT_DIR.y;
-    if abs(x) > 322.0 { return 1.0; }
-    let tower = abs(x - 100.0 * clamp(round(x / 100.0), -3.0, 3.0)) < 11.0;
-    var lit = smoothstep(-2.0, 2.0, y - select(60.0, 90.0, tower));
-    if t >= SW_BLAST_T { lit = max(lit, 1.0 - smoothstep(-2.0, 2.0, abs(x - 60.0) - mix(11.0, 16.0, saturate(y / 60.0)))); }
-    return lit;
+    return sw_wall_open(p.x + s * SW_BOLT_DIR.x, p.y + s * SW_BOLT_DIR.y, t);
+}
+// The blast is south of it: it reaches the keep and the town the same two ways.
+fn sw_blast_reach(p: vec3f, from_p: vec3f, t: f32) -> f32 {
+    if p.z < 18.0 { return 1.0; }
+    let s = (9.0 - p.z) / (from_p.z - p.z);
+    let cross_at = mix(p, from_p, s);
+    return sw_wall_open(cross_at.x, cross_at.y, t);
 }
 
 // GGX distribution times the cosine, with the visibility term taken as one.
@@ -351,10 +357,11 @@ fn crowd_lit(s: CrowdSurface) -> vec3f {
     e += SW_FIRE * 1.3 * s.torch * (0.6 + 0.4 * up);
     let power = sw_blast_power(t);
     if power > 0.0 {
-        let d = sw_blast_pos(t) - s.p;
+        let blast = sw_blast_pos(t);
+        let d = blast - s.p;
         let d2 = dot(d, d);
         let l = d * inverseSqrt(d2);
-        let radiance = sw_blast_color(t) * power / (d2 + 400.0) * s.blast_vis;
+        let radiance = sw_blast_color(t) * power / (d2 + 400.0) * s.blast_vis * sw_blast_reach(s.p, blast, t);
         e += radiance * saturate(dot(s.n, l));
         spec += radiance * fresnel * sw_spec(s.n, s.v, l, s.rough);
     }
