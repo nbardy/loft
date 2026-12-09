@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+# The unit sheet: eight archetypes (rig_units.wgsl) on a grey studio floor, each
+# shown three ways in its own column by one fixed camera. The crowd's own cull
+# picks the representation from projected height: the near row 24-primitive
+# meshes, the mid row 14-primitive meshes, the far row baked impostors. The
+# citadel bannerman stays mid tier in the far row: his standard is taller than
+# the impostor frame, and he carries CROWD_BANNER as Stormwall's do.
+#
+# Stateless: the impostor atlas bakes in the compute passes of an instance's
+# first frame, before that frame's draws, so any single request is complete.
+#   uv run scenes/stormwall_units/render_units.py --out OUT_DIR
+# sim_time past 500 empties the stage, and shadows: 0 drops the contact
+# shadows: the capture script's plates for measuring each figure.
+use stdlib::crowd::combat_sim::{crowd_sim, CrowdHdr, CrowdDepth}
+use stdlib::crowd::mesh_crowd::{mesh_crowd_near, mesh_crowd_far}
+use stdlib::post::display::{agx_display}
+
+param sim_time: f = 0.0 in 0.0..1000.0
+param shadows: f = 1.0 in 0.0..1.0
+fn studio_clock() -> f { sim_time }
+fn studio_shadows() -> f { shadows }
+
+schedule Main {
+  # The host's stand-in camera. The sheet's camera is crowd_view in studio_field.wgsl.
+  orbit(at: [0.0, 1.0, 100.0]@World, radius: 100m, height: 8m, period: 1000s, fov: 11deg)
+  crowd_sim(24, 4, 4, studio_clock, "studio_field.wgsl", near_cap: 16, mid_cap: 16)
+  pass studio_world reads [FrameUniform, AgentsB] writes [CrowdHdr, CrowdDepth] {
+    draw("studio_world.wgsl", "screen", "studio", vertices: 3, cull: none,
+      rows: "../../stdlib/crowd/crowd_rows.wgsl", field: "studio_field.wgsl", clock: studio_clock, shadows: studio_shadows)
+  }
+  mesh_crowd_near(24, studio_clock, "studio_field.wgsl", near_cap: 16, mid_cap: 16, rig: "rig_units.wgsl")
+  mesh_crowd_far(24, studio_clock, "studio_field.wgsl", rig: "rig_units.wgsl")
+  pass studio_present reads [FrameUniform, CrowdHdr] writes [Swapchain] {
+    draw("studio_present.wgsl", "screen", "present", vertices: 3, cull: none, film: agx_display)
+  }
+}
