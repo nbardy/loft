@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: Apache-2.0
+# A 12-node XPBD ragdoll for close-ups: 11 rigid bones (the last is a sword),
+# 13 joint ranges, ground and capsule colliders with friction, blades that
+# knock bodies down and recoil. One compute thread per body. See ragdoll.wgsl.
+#
+# The scene supplies a WGSL fragment (`body`) defining
+#   ragdoll_time() -> f32
+#   ragdoll_spawn(r, t) -> RagdollSpawn     root, yaw, wake time, impulse, struck node, tint
+#   ragdoll_pose(r, node, t) -> vec3f       where the node is while the body is not limp
+#                                           (ragdoll_stand(spawn, node) is the standing pose)
+# and, for ragdoll_draw,
+#   ragdoll_clip(p) -> vec4f                world to clip
+#   ragdoll_eye() -> vec3f
+#   ragdoll_lit(p, n, v, albedo, rough, metal) -> vec3f
+# `shared_a` and `shared_b` are optional fragments included before it, for a
+# scene whose body fragment leans on others (a crowd's rows and field, say).
+# `clock` is a Loft fn the fragments may call as {{CLOCK}}().
+#
+# Bodies are state and persist between frames: see the note in ragdoll.wgsl.
+use stdlib::physics::xpbd::{xpbd_distance_delta, xpbd_capsule_hit, xpbd_push_out, xpbd_friction_prev}
+
+# Position and inverse mass, then velocity and radius. 32 B.
+pub struct RagdollNodeRow { pos_w: v4, vel_r: v4 }
+# Capsule from a to b; w is each end's radius. Zero radii mark an unused row.
+# The layout is stdlib/physics/cloth's ClothCollider.
+pub struct RagdollColliderRow { a: v4, b: v4 }
+struct RagdollStateRow { clock: v4 }
+
+# The distance range [x, y] between the far ends of two bones of lengths a and b
+# whose joint may open from min_angle to max_angle (radians, pi is straight).
+pub fn ragdoll_bend_range(a: f, b: f, min_angle: f, max_angle: f) -> v2 {
+  let lo = sqrt(max(a * a + b * b - 2.0 * a * b * cos(min_angle), 0.0))
+  let hi = sqrt(max(a * a + b * b - 2.0 * a * b * cos(max_angle), 0.0))
+  [min(lo, hi), max(lo, hi)]
+}
+
+# A blade (segment blade_a..blade_b, moving at blade_va..blade_vb) meets a ball
+# at p of the given radius moving at v. xyz is the ball's change of velocity for
+# equal masses; give the blade the opposite. w is 1 on contact, 0 otherwise.
+pub fn ragdoll_blade_impulse(p: v3, v: v3, radius: f, blade_a: v3, blade_b: v3, blade_va: v3, blade_vb: v3, restitution: f) -> v4 {
+  let ab = blade_b - blade_a
+  let s = clamp(dot(p - blade_a, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0)
+  let to_p = p - (blade_a + ab * s)
+  let dist = length(to_p)
+  let n = select([0.0, 1.0, 0.0], to_p / max(dist, 1e-6), dist > 1e-6)
+  let closing = dot(mix(blade_va, blade_vb, s) - v, n)
+  if dist > radius + 0.03 || closing <= 0.0 {
+    return v4([0.0, 0.0, 0.0], 0.0)
+  }
+  v4(n * (closing * (1.0 + clamp(restitution, 0.0, 1.0)) * 0.5), 1.0)
+}
+
+pub schedule ragdoll_sim(bodies, clock, body, colliders = 8, shared_a = "", shared_b = "") {
+  table(RagdollNodes, row: RagdollNodeRow, capacity: bodies * 12)
+  table(RagdollNext, row: RagdollNodeRow, capacity: bodies * 12)
+  table(RagdollState, row: RagdollStateRow, capacity: bodies)
+  table(RagdollColliders, row: RagdollColliderRow, capacity: colliders)
+  pass ragdoll_step reads [FrameUniform, RagdollColliders] writes [RagdollNodes, RagdollNext, RagdollState] {
+    dispatch("ragdoll.wgsl", "ragdoll_step", bodies, shared_a: shared_a, shared_b: shared_b, body: body, clock: clock,
+      bodies: bodies, colliders: colliders, distance: xpbd_distance_delta, capsule_hit: xpbd_capsule_hit,
+      push_out: xpbd_push_out, friction: xpbd_friction_prev, bend: ragdoll_bend_range, blade: ragdoll_blade_impulse)
+  }
+  pass ragdoll_commit reads [FrameUniform, RagdollColliders] writes [RagdollNodes, RagdollNext, RagdollState] {
+    dispatch("ragdoll.wgsl", "ragdoll_commit", (bodies * 12 + 63) / 64, shared_a: shared_a, shared_b: shared_b, body: body, clock: clock,
+      bodies: bodies, colliders: colliders, distance: xpbd_distance_delta, capsule_hit: xpbd_capsule_hit,
+      push_out: xpbd_push_out, friction: xpbd_friction_prev, bend: ragdoll_bend_range, blade: ragdoll_blade_impulse)
+  }
+}
+
+# Each body as bones and a head, lit by the scene's ragdoll_lit, into the
+# scene's colour and depth targets.
+pub schedule ragdoll_draw(bodies, clock, body, color, depth, shared_a = "", shared_b = "") {
+  pass ragdoll_bodies reads [FrameUniform, RagdollNodes] writes [color, depth] {
+    draw("ragdoll_draw.wgsl", "ragdoll_vs", "ragdoll_fs", vertices: bodies * 864, cull: none,
+      shared_a: shared_a, shared_b: shared_b, body: body, clock: clock, bodies: bodies, prims: "../geometry/prim_mesh.wgsl")
+  }
+}

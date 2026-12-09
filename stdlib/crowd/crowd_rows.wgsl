@@ -18,6 +18,8 @@ const CROWD_STAGGER: u32 = 4u;
 const CROWD_SURGE: u32 = 5u;
 const CROWD_FALLEN: u32 = 6u;
 const CROWD_HOLD: u32 = 7u;
+// Weapon driven by physics: the row's phase is the weapon's extension, 0 wound back to 1 at full reach.
+const CROWD_SWING: u32 = 8u;
 
 const CROWD_VANGUARD: u32 = 0u;
 const CROWD_CITADEL: u32 = 1u;
@@ -28,6 +30,8 @@ const CROWD_HERO: u32 = 4u;
 const CROWD_SCRIPTED: u32 = 8u;
 const CROWD_ON_WALL: u32 = 16u;
 const CROWD_GRIDDED: u32 = 32u;
+// Set by the muster on soldiers a stateful overlay (clash_physics) will take over.
+const CROWD_STATEFUL: u32 = 64u;
 
 const CROWD_NONE: u32 = 0xffffffffu;
 // Visible-id buckets: hero, near, mid, far, torch glow. The far bucket holds every agent.

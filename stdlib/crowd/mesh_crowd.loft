@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: Apache-2.0
+# Rasterized tiers for stdlib/crowd: triangles near, baked impostors far.
+# Call after crowd_sim, in place of crowd_draw's soldier passes (or beside
+# them: both read the same visible lists and write CrowdHdr and CrowdDepth).
+#
+# A unit archetype is one WGSL fragment, the `rig` argument: see crowd_rig.wgsl
+# for its two functions and rig_soldiers.wgsl for the stock pair. The meshes
+# and the atlas are both generated from it, so a new archetype needs no assets.
+use stdlib::crowd::combat_sim::{CrowdHdr, CrowdDepth}
+use stdlib::geometry::impostor::{ImpostorTexelRow, oct_hemi_encode, oct_cell_and_frac, oct_bary_weights, oct_bary_second_offset, oct_frame_dir}
+
+struct MeshCrowdWord { value: u }
+
+# Heroes and the near tier as 24 primitives of 6 sides (1,728 vertices a
+# soldier), the mid tier as 14 primitives of 4 sides (672). Pass crowd_sim the
+# same near_cap and mid_cap: the vertex shader runs for every slot each frame,
+# filled or not, so size them to the shot.
+pub schedule mesh_crowd_near(agents, clock, field, near_cap = 512, mid_cap = 2048, rig = "rig_soldiers.wgsl") {
+  pass mesh_near reads [FrameUniform, AgentsB, CrowdDrawArgs, CrowdVisible] writes [CrowdHdr, CrowdDepth] {
+    draw("mesh_crowd.wgsl", "mesh_vs", "mesh_fs", vertices: (8 + near_cap) * 1728, cull: none,
+      rows: "crowd_rows.wgsl", field: field, rigging: "crowd_rig.wgsl", rig: rig, prims: "../geometry/prim_mesh.wgsl",
+      clock: clock, slot_base: 0, rig_prims: 24, sides: 6, archetypes: 8, tile: 32,
+      frame_dir: oct_frame_dir, encode: oct_hemi_encode, cell: oct_cell_and_frac, bary: oct_bary_weights, second: oct_bary_second_offset)
+  }
+  pass mesh_mid reads [FrameUniform, AgentsB, CrowdDrawArgs, CrowdVisible] writes [CrowdHdr, CrowdDepth] {
+    draw("mesh_crowd.wgsl", "mesh_vs", "mesh_fs", vertices: mid_cap * 672, cull: none,
+      rows: "crowd_rows.wgsl", field: field, rigging: "crowd_rig.wgsl", rig: rig, prims: "../geometry/prim_mesh.wgsl",
+      clock: clock, slot_base: 520, rig_prims: 14, sides: 4, archetypes: 8, tile: 32,
+      frame_dir: oct_frame_dir, encode: oct_hemi_encode, cell: oct_cell_and_frac, bary: oct_bary_weights, second: oct_bary_second_offset)
+  }
+}
+
+# The far tier: one quad per soldier over an atlas of `archetypes` x 5 poses x
+# 64 views. An archetype is faction * 4 + kind. tile is the edge of one view in
+# texels and a multiple of 4. At the defaults the atlas is 20.0 MiB plus a
+# 1.25 MiB filtered copy for soldiers under about 8 px.
+pub schedule mesh_crowd_far(agents, clock, field, archetypes = 8, tile = 32, rig = "rig_soldiers.wgsl") {
+  table(CrowdImpostor, row: ImpostorTexelRow, capacity: archetypes * 320 * tile * tile)
+  table(CrowdImpostorLow, row: ImpostorTexelRow, capacity: archetypes * 20 * tile * tile)
+  table(CrowdImpostorState, row: MeshCrowdWord, capacity: 4)
+  pass impostor_bake reads [FrameUniform] writes [CrowdImpostor, CrowdImpostorState] {
+    dispatch("mesh_crowd_bake.wgsl", "impostor_bake", archetypes * 5,
+      rows: "crowd_rows.wgsl", field: field, rigging: "crowd_rig.wgsl", rig: rig, clock: clock,
+      archetypes: archetypes, tile: tile, frame_dir: oct_frame_dir)
+  }
+  pass impostor_filter reads [FrameUniform] writes [CrowdImpostor, CrowdImpostorLow, CrowdImpostorState] {
+    dispatch("mesh_crowd_bake.wgsl", "impostor_filter", archetypes * 5,
+      rows: "crowd_rows.wgsl", field: field, rigging: "crowd_rig.wgsl", rig: rig, clock: clock,
+      archetypes: archetypes, tile: tile, frame_dir: oct_frame_dir)
+  }
+  pass impostor_ready reads [FrameUniform] writes [CrowdImpostorState] {
+    dispatch("mesh_crowd_bake.wgsl", "impostor_ready", 1,
+      rows: "crowd_rows.wgsl", field: field, rigging: "crowd_rig.wgsl", rig: rig, clock: clock,
+      archetypes: archetypes, tile: tile, frame_dir: oct_frame_dir)
+  }
+  pass mesh_far reads [FrameUniform, AgentsB, CrowdDrawArgs, CrowdVisible, CrowdImpostor, CrowdImpostorLow] writes [CrowdHdr, CrowdDepth] {
+    draw("mesh_crowd.wgsl", "far_vs", "far_fs", vertices: 6 * agents, cull: none,
+      rows: "crowd_rows.wgsl", field: field, rigging: "crowd_rig.wgsl", rig: rig, prims: "../geometry/prim_mesh.wgsl",
+      clock: clock, slot_base: 8712, rig_prims: 6, sides: 4, archetypes: archetypes, tile: tile,
+      frame_dir: oct_frame_dir, encode: oct_hemi_encode, cell: oct_cell_and_frac, bary: oct_bary_weights, second: oct_bary_second_offset)
+  }
+}

@@ -17,6 +17,10 @@ const GRID_H: u32 = {{GRID_H}}u;
 const CELL_CAP: u32 = {{CELL_CAP}}u;
 const SPARKS: u32 = {{SPARKS}}u;
 const CHUNKS: u32 = {{CHUNKS}}u;
+// How many near and mid slots the cull may fill. The draws size themselves to match.
+const NEAR_CAP: u32 = {{NEAR_CAP}}u;
+const MID_CAP: u32 = {{MID_CAP}}u;
+const USE_PRESSURE: bool = {{PRESSURE}} != 0;
 const VELOCITY_DT: f32 = 0.0333333;
 const SPARK_LIFE: f32 = 0.55;
 // Sparks exist for the whole contact, so a frame at the impact instant shows a spray.
@@ -35,12 +39,14 @@ struct CrowdArgs { verts: u32, count: atomic<u32>, first_vertex: u32, base_verte
 // 0 sparks reserved, 1 agents dropped by a full cell, 2 one-capsule soldiers, 8.. agents per state.
 @group(1) @binding(7) var<storage, read_write> CrowdCounters: array<atomic<u32>>;
 @group(1) @binding(8) var<storage, read_write> WallChunks: array<WallChunkRow>;
+// Crowd pressure per grid cell, f32 bits. Persistent: it relaxes a little every frame.
+@group(1) @binding(9) var<storage, read_write> CrowdPressure: array<u32>;
 
 fn crowd_slot_base(tier: u32) -> u32 {
     return array(0u, CROWD_T0_CAP, CROWD_T0_CAP + CROWD_T1_CAP, CROWD_NEAR_SLOTS, CROWD_NEAR_SLOTS + AGENTS)[tier];
 }
 fn crowd_slot_cap(tier: u32) -> u32 {
-    return array(CROWD_T0_CAP, CROWD_T1_CAP, CROWD_T2_CAP, AGENTS, CROWD_GLOW_CAP)[tier];
+    return array(CROWD_T0_CAP, min(NEAR_CAP, CROWD_T1_CAP), min(MID_CAP, CROWD_T2_CAP), AGENTS, CROWD_GLOW_CAP)[tier];
 }
 
 @compute @workgroup_size(64) fn crowd_clear(@builtin(global_invocation_id) gid: vec3u) {
@@ -57,6 +63,19 @@ fn crowd_slot_cap(tier: u32) -> u32 {
 }
 
 struct CrowdIntent { pos: vec3f, state: u32, stun: f32 }
+
+fn crowd_pressure_at(c: vec2i) -> f32 {
+    let q = clamp(c, vec2i(0), vec2i(i32(GRID_W) - 1, i32(GRID_H) - 1));
+    return bitcast<f32>(CrowdPressure[u32(q.y) * GRID_W + u32(q.x)]);
+}
+// Down the pressure gradient, at most 1.2 m: ranks spread out of a crush and around blocked ground.
+fn crowd_pressure_push(F: CrowdField, p: vec2f) -> vec2f {
+    let c = vec2i(floor((p - F.grid_origin) / F.cell));
+    let slope = vec2f(crowd_pressure_at(c + vec2i(1, 0)) - crowd_pressure_at(c - vec2i(1, 0)),
+                      crowd_pressure_at(c + vec2i(0, 1)) - crowd_pressure_at(c - vec2i(0, 1))) / (2.0 * F.cell);
+    let push = -0.9 * slope;
+    return push * min(1.0, 1.2 / max(length(push), 1e-4));
+}
 
 // The agent's position and coarse state at time t from the muster slot, the
 // blast and the breach alone.
@@ -115,7 +134,8 @@ fn crowd_intent_at(id: u32, t: f32, m: CrowdMuster, F: CrowdField) -> CrowdInten
         }
     }
     // Front-rank casualties fall at a hashed time and stay down.
-    if !on_wall && (m.flags & CROWD_HERO) == 0u && m.depth < 2.5 && state != CROWD_FALLEN && state != CROWD_SURGE {
+    // A stateful overlay decides its own soldiers' fates.
+    if !on_wall && (m.flags & (CROWD_HERO | CROWD_STATEFUL)) == 0u && m.depth < 2.5 && state != CROWD_FALLEN && state != CROWD_SURGE {
         let die = 2.0 + 150.0 * crowd_sq(crowd_rand(id, 35u));
         if t > die { state = CROWD_FALLEN; stun = saturate((t - die) / 0.6); }
     }
@@ -125,6 +145,10 @@ fn crowd_intent_at(id: u32, t: f32, m: CrowdMuster, F: CrowdField) -> CrowdInten
             let ground = crowd_terrain(p.xz, t);
             p.x += ground.push.x; p.z += ground.push.y;
             p.y = ground.height;
+            if USE_PRESSURE && state != CROWD_FALLEN {
+                let spill = crowd_pressure_push(F, p.xz);
+                p.x += spill.x; p.z += spill.y;
+            }
         }
         p.y += hop;
     }
@@ -255,7 +279,7 @@ fn crowd_emit(origin: vec3f, axis: vec3f, age: f32, count: u32, seed: u32) {
                 }
             }
         }
-        if !scripted {
+        if !scripted && (flags & CROWD_STATEFUL) == 0u {
             foe = nearest;
             a.pos_yaw.x += f32(shove.x) / 1024.0;
             a.pos_yaw.z += f32(shove.y) / 1024.0;
@@ -273,7 +297,7 @@ fn crowd_emit(origin: vec3f, axis: vec3f, age: f32, count: u32, seed: u32) {
         if m.cue_foe != CROWD_NONE {
             best = u32(distance(a.pos_yaw.xz, AgentsA[m.cue_foe].pos_yaw.xz) * 1000.0);
         }
-    } else if foe != CROWD_NONE && (state == CROWD_ADVANCE || state == CROWD_HOLD) {
+    } else if foe != CROWD_NONE && (flags & CROWD_STATEFUL) == 0u && (state == CROWD_ADVANCE || state == CROWD_HOLD) {
         let other = AgentsA[foe].pos_yaw.xyz;
         let d = other.xz - a.pos_yaw.xz;
         a.pos_yaw.w = atan2(d.x, d.y);
@@ -329,13 +353,16 @@ fn crowd_emit(origin: vec3f, axis: vec3f, age: f32, count: u32, seed: u32) {
     var tier = 3u;
     if (a.sf.y & CROWD_HERO) != 0u { tier = 0u; }
     else if detail > CROWD_T1_PX { tier = 1u; }
-    else if detail > CROWD_T2_PX { tier = 2u; }
+    // A banner is taller than the far tier's frame, so it never leaves the mid tier.
+    else if detail > CROWD_T2_PX || (a.sf.y & CROWD_BANNER) != 0u { tier = 2u; }
     // Too small or too soft to show a figure: one capsule. Banners and the fallen keep their shape.
     let blob = (detail < CROWD_T4_PX || 8.0 * coc > height_px) && (a.sf.y & CROWD_BANNER) == 0u && a.sm.y != CROWD_FALLEN;
     // A full bucket demotes to the next tier. The far bucket holds every agent.
+    // A failed claim is undone, so each count ends as the number of slots written.
     for (; tier < 3u; tier++) {
         let slot = atomicAdd(&CrowdDrawArgs[tier].count, 1u);
         if slot < crowd_slot_cap(tier) { CrowdVisible[crowd_slot_base(tier) + slot] = id; break; }
+        atomicSub(&CrowdDrawArgs[tier].count, 1u);
     }
     if tier == 3u {
         CrowdVisible[crowd_slot_base(3u) + atomicAdd(&CrowdDrawArgs[3].count, 1u)] = id | select(0u, CROWD_BLOB, blob);

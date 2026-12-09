@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: Apache-2.0
+// A 12-node XPBD ragdoll, one compute thread per body. Until a body wakes it
+// follows the scene's pose. It wakes at the scene's scripted time or when a
+// blade strikes it hard, keeps the velocity it had, and from then on is 11
+// rigid bones, 13 joint ranges, gravity, ground and capsule colliders with
+// friction. The constraint maths are stdlib/physics/xpbd.loft's.
+//
+// Nodes: 0 pelvis, 1 chest, 2 head, 3 left elbow, 4 left hand, 5 right elbow,
+// 6 right (sword) hand, 7 left knee, 8 left foot, 9 right knee, 10 right foot,
+// 11 sword tip. Bone 10 is the sword, so a blade is nodes 6..11 of any body.
+//
+// Joint limits are distance ranges between nodes two bones apart: an elbow
+// that may bend from 30 to 175 degrees keeps hand and chest between the two
+// distances the law of cosines gives. Twist about a bone is not constrained.
+//
+// This is state: bodies persist between frames. The first frame, or a frame
+// more than 0.25 s from the last or before it, restarts each body from its
+// pose, and a body whose wake time has already passed falls from there.
+{{SHARED_A}}
+{{SHARED_B}}
+
+const RAG_NODES: u32 = 12u;
+const RAG_BONES: u32 = 11u;
+const RAG_LIMITS: u32 = 13u;
+const RAG_BONE_A = array<u32, 11>(0u, 1u, 1u, 3u, 1u, 5u, 0u, 7u, 0u, 9u, 6u);
+const RAG_BONE_B = array<u32, 11>(1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 11u);
+const RAG_BONE_R = array<f32, 11>(0.14, 0.09, 0.06, 0.05, 0.06, 0.05, 0.08, 0.06, 0.08, 0.06, 0.02);
+// The standing pose in body space: feet at the origin, +Y up, +Z ahead.
+const RAG_STAND = array<vec3f, 12>(
+    vec3f(0.0, 0.95, 0.0), vec3f(0.0, 1.45, 0.0), vec3f(0.0, 1.74, 0.02),
+    vec3f(-0.30, 1.18, 0.05), vec3f(-0.34, 0.92, 0.20), vec3f(0.30, 1.18, 0.05), vec3f(0.34, 0.95, 0.22),
+    vec3f(-0.12, 0.50, 0.04), vec3f(-0.13, 0.06, 0.0), vec3f(0.12, 0.50, 0.04), vec3f(0.13, 0.06, 0.0),
+    vec3f(0.40, 1.78, 0.62));
+// Kilograms: pelvis, chest, head, elbows and hands, knees and feet, sword tip.
+const RAG_MASS = array<f32, 12>(12.0, 16.0, 5.0, 3.0, 1.5, 3.0, 1.5, 5.0, 2.5, 5.0, 2.5, 1.2);
+const RAG_RADIUS = array<f32, 12>(0.14, 0.15, 0.11, 0.06, 0.05, 0.06, 0.05, 0.08, 0.07, 0.08, 0.07, 0.02);
+// Joint ranges in metres between nodes a and b.
+const RAG_LIMIT_A = array<u32, 13>(2u, 4u, 6u, 8u, 10u, 7u, 3u, 7u, 9u, 11u, 8u, 3u, 5u);
+const RAG_LIMIT_B = array<u32, 13>(0u, 1u, 1u, 0u, 0u, 9u, 5u, 1u, 1u, 5u, 10u, 0u, 0u);
+const RAG_LIMIT_LO = array<f32, 13>(0.66, 0.0, 0.0, 0.0, 0.0, 0.14, 0.30, 0.45, 0.45, 0.80, 0.12, 0.25, 0.25);
+const RAG_LIMIT_HI = array<f32, 13>(0.80, 9.0, 9.0, 9.0, 9.0, 0.60, 0.80, 0.96, 0.96, 1.25, 1.10, 0.90, 0.90);
+
+// What the scene scripts for body r: where it stands, when it goes limp, and
+// the velocity change (m/s) given to node `struck` at that moment.
+struct RagdollSpawn { root: vec3f, yaw: f32, wake: f32, impulse: vec3f, struck: u32, tint: vec3f }
+// World position of a node of the standing pose.
+fn ragdoll_stand(spawn: RagdollSpawn, node: u32) -> vec3f {
+    var stand = RAG_STAND;
+    let p = stand[node];
+    let s = sin(spawn.yaw);
+    let c = cos(spawn.yaw);
+    return spawn.root + vec3f(c * p.x + s * p.z, p.y, c * p.z - s * p.x);
+}
+
+{{BODY}}
+
+const BODIES: u32 = {{BODIES}}u;
+const COLLIDERS: u32 = {{COLLIDERS}}u;
+// Position and inverse mass, velocity and radius.
+struct RagdollNode { pos_w: vec4f, vel_r: vec4f }
+struct RagdollCollider { a: vec4f, b: vec4f }
+@group(1) @binding(0) var<storage, read_write> RagdollNodes: array<RagdollNode>;
+@group(1) @binding(1) var<storage, read_write> RagdollNext: array<RagdollNode>;
+// x: time stamp + 1, y: 1 once awake.
+@group(1) @binding(2) var<storage, read_write> RagdollState: array<vec4f>;
+@group(1) @binding(3) var<storage, read> RagdollColliders: array<RagdollCollider>;
+
+@compute @workgroup_size(1) fn ragdoll_step(@builtin(global_invocation_id) gid: vec3u) {
+    let r = gid.x;
+    if r >= BODIES { return; }
+    let t = ragdoll_time();
+    let spawn = ragdoll_spawn(r, t);
+    let stamp = RagdollState[r];
+    let last = stamp.x - 1.0;
+    let restart = stamp.x <= 0.0 || abs(t - last) > 0.25 || t < last - 1e-4;
+    var awake = stamp.y > 0.5 && !restart;
+    let frame_dt = select(clamp(t - last, 0.0, 0.05), 0.0, restart);
+
+    var bone_a = RAG_BONE_A; var bone_b = RAG_BONE_B;
+    var limit_a = RAG_LIMIT_A; var limit_b = RAG_LIMIT_B; var limit_lo = RAG_LIMIT_LO; var limit_hi = RAG_LIMIT_HI;
+    var stand = RAG_STAND; var mass = RAG_MASS; var radius = RAG_RADIUS;
+    // Elbows bend from 30 to 175 degrees and knees from 40 to 178: the ranges of
+    // hand to chest and foot to pelvis follow from the two bone lengths.
+    let arm = {{BEND}}(distance(stand[1], stand[3]), distance(stand[3], stand[4]), 0.52, 3.05);
+    let leg = {{BEND}}(distance(stand[0], stand[7]), distance(stand[7], stand[8]), 0.70, 3.11);
+    limit_lo[1] = arm.x; limit_hi[1] = arm.y; limit_lo[2] = arm.x; limit_hi[2] = arm.y;
+    limit_lo[3] = leg.x; limit_hi[3] = leg.y; limit_lo[4] = leg.x; limit_hi[4] = leg.y;
+
+    var x: array<vec3f, 12>;
+    var v: array<vec3f, 12>;
+    var w: array<f32, 12>;
+    for (var n = 0u; n < RAG_NODES; n++) {
+        w[n] = 1.0 / mass[n];
+        if awake {
+            x[n] = RagdollNodes[r * RAG_NODES + n].pos_w.xyz;
+            v[n] = RagdollNodes[r * RAG_NODES + n].vel_r.xyz;
+        } else {
+            x[n] = ragdoll_pose(r, n, t);
+            v[n] = (x[n] - ragdoll_pose(r, n, t - 0.0166667)) * 60.0;
+        }
+    }
+    if !awake && t >= spawn.wake {
+        awake = true;
+        v[spawn.struck] += spawn.impulse;
+    }
+
+    // Blades. Every body's sword is its nodes 6..11 as they stood at the start
+    // of the frame. A blade that meets one of my nodes knocks it, and can wake
+    // me. My own blade recoils from whatever it meets.
+    if frame_dt > 0.0 {
+        for (var o = 0u; o < BODIES; o++) {
+            if o == r { continue; }
+            let hilt = RagdollNodes[o * RAG_NODES + 6u];
+            let point = RagdollNodes[o * RAG_NODES + 11u];
+            for (var n = 0u; n < RAG_NODES - 1u; n++) {
+                let hit = {{BLADE}}(x[n], v[n], radius[n], hilt.pos_w.xyz, point.pos_w.xyz, hilt.vel_r.xyz, point.vel_r.xyz, 0.3);
+                if hit.w > 0.0 && (awake || length(hit.xyz) > 2.0) { awake = true; v[n] += hit.xyz; }
+            }
+            for (var n = 0u; n < RAG_NODES - 1u; n++) {
+                let theirs = RagdollNodes[o * RAG_NODES + n];
+                let hit = {{BLADE}}(theirs.pos_w.xyz, theirs.vel_r.xyz, theirs.vel_r.w, x[6], x[11], v[6], v[11], 0.3);
+                if hit.w > 0.0 && awake { v[6] -= 0.5 * hit.xyz; v[11] -= 0.5 * hit.xyz; }
+            }
+        }
+    }
+
+    if awake && frame_dt > 0.0 {
+        let h = frame_dt / 8.0;
+        for (var sub = 0; sub < 8; sub++) {
+            var before: array<vec3f, 12>;
+            for (var n = 0u; n < RAG_NODES; n++) {
+                before[n] = x[n];
+                v[n].y -= 9.81 * h;
+                x[n] += v[n] * h;
+            }
+            for (var pass_i = 0; pass_i < 4; pass_i++) {
+                for (var b = 0u; b < RAG_BONES; b++) {
+                    let i = bone_a[b]; let j = bone_b[b];
+                    let d = {{DISTANCE}}(x[i], x[j], w[i], w[j], distance(stand[i], stand[j]), 0.0);
+                    x[i] += d * w[i]; x[j] -= d * w[j];
+                }
+                for (var l = 0u; l < RAG_LIMITS; l++) {
+                    let i = limit_a[l]; let j = limit_b[l];
+                    let span = distance(x[i], x[j]);
+                    let allowed = clamp(span, limit_lo[l], limit_hi[l]);
+                    if allowed != span {
+                        let d = {{DISTANCE}}(x[i], x[j], w[i], w[j], allowed, 0.0);
+                        x[i] += d * w[i]; x[j] -= d * w[j];
+                    }
+                }
+                for (var n = 0u; n < RAG_NODES; n++) {
+                    if x[n].y < radius[n] {
+                        x[n].y = radius[n];
+                        before[n] = {{FRICTION}}(x[n], before[n], vec3f(0, 1, 0), 0.6);
+                    }
+                    for (var c = 0u; c < COLLIDERS; c++) {
+                        let collider = RagdollColliders[c];
+                        if collider.a.w <= 0.0 && collider.b.w <= 0.0 { continue; }
+                        let hit = {{CAPSULE_HIT}}(x[n], collider.a.xyz, collider.a.w, collider.b.xyz, collider.b.w);
+                        if hit.w < radius[n] {
+                            x[n] = {{PUSH_OUT}}(x[n], hit, radius[n]);
+                            before[n] = {{FRICTION}}(x[n], before[n], hit.xyz, 0.5);
+                        }
+                    }
+                }
+            }
+            for (var n = 0u; n < RAG_NODES; n++) { v[n] = (x[n] - before[n]) / h * 0.998; }
+        }
+    }
+    for (var n = 0u; n < RAG_NODES; n++) {
+        RagdollNext[r * RAG_NODES + n] = RagdollNode(vec4f(x[n], w[n]), vec4f(v[n], radius[n]));
+    }
+    RagdollState[r] = vec4f(t + 1.0, f32(awake), spawn.wake, 0.0);
+}
+
+@compute @workgroup_size(64) fn ragdoll_commit(@builtin(global_invocation_id) gid: vec3u) {
+    if gid.x < BODIES * RAG_NODES { RagdollNodes[gid.x] = RagdollNext[gid.x]; }
+}

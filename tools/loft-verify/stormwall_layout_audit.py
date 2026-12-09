@@ -347,7 +347,8 @@ def tiers(cam, a):
     px = 1.9 * 540.0 / (ty * depth)
     coc = cam["blur"] * np.abs(1.0 - cam["focus"] / depth)
     detail = px / (1.0 + coc / 3.0)
-    tier = np.where((a["flags"] & HERO) != 0, 0, np.where(detail > 180.0, 1, np.where(detail > 40.0, 2, 3)))
+    # A banner is taller than the far tier's frame and never leaves the mid tier.
+    tier = np.where((a["flags"] & HERO) != 0, 0, np.where(detail > 180.0, 1, np.where((detail > 40.0) | ((a["flags"] & BANNER) != 0), 2, 3)))
     blob = (tier == 3) & ((detail < 6.0) | (8.0 * coc > px)) & ((a["flags"] & BANNER) == 0) & (a["state"] != FALLEN)
     # The GPU demotes past a full bucket (512 near, 8192 mid). Tier 4 is the one-capsule soldier.
     tier = np.where(blob, 4, tier)
