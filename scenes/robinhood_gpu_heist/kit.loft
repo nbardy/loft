@@ -1,0 +1,84 @@
+# Plain-`rgb` SDF kit and rig maths for the Robin Hood GPU heist.
+# Every input is an untyped world-aligned offset in metres, so characters can be authored in
+# local rig frames (pelvis origin, +y up, +z the way the character faces, +x its left hand).
+# `cpu_preview.py` translates this file line-for-line into NumPy, so keep one statement per line.
+
+pub fn sph(p: rgb, r: f) -> f = length(p) - r
+
+# Same 1-Lipschitz bound as stdlib::sdf::solid::ellipsoid (scaled by the smallest semiaxis).
+pub fn ell(p: rgb, r: rgb) -> f = (length(p / r) - 1.0) * min(r.x, min(r.y, r.z))
+
+pub fn cap(p: rgb, a: rgb, b: rgb, r: f) -> f {
+  let pa = p - a
+  let ba = b - a
+  let h = clamp(dot(pa, ba) / max(dot(ba, ba), 0.00000001), 0.0, 1.0)
+  length(pa - ba * h) - r
+}
+
+# Tapered capsule; Lipschitz 1 + |rb - ra| / |b - a| (every use here keeps it under 1.3).
+pub fn tap(p: rgb, a: rgb, b: rgb, ra: f, rb: f) -> f {
+  let pa = p - a
+  let ba = b - a
+  let h = clamp(dot(pa, ba) / max(dot(ba, ba), 0.00000001), 0.0, 1.0)
+  length(pa - ba * h) - mix(ra, rb, h)
+}
+
+pub fn rbox(p: rgb, half: rgb, r: f) -> f {
+  let qd = abs(p) - half + rgb(r)
+  length(max(qd, rgb(0.0))) + min(max(qd.x, max(qd.y, qd.z)), 0.0) - r
+}
+
+# Upright cylinder of radius r and half-height h, edges rounded by e.
+pub fn cyl(p: rgb, r: f, h: f, e: f) -> f {
+  let dx = length([p.x, 0.0, p.z]) - r + e
+  let dy = abs(p.y) - h + e
+  length([max(dx, 0.0), max(dy, 0.0), 0.0]) + min(max(dx, dy), 0.0) - e
+}
+
+# Rotations used as rigid changes of frame (distance preserving, so Lipschitz stays 1).
+# ry: +z turns toward +x.  rx: +y turns toward +z.  rz: +x turns toward +y.
+pub fn ry(v: rgb, a: f) -> rgb {
+  let c = cos(a)
+  let s = sin(a)
+  [v.x * c + v.z * s, v.y, v.z * c - v.x * s]
+}
+
+pub fn rx(v: rgb, a: f) -> rgb {
+  let c = cos(a)
+  let s = sin(a)
+  [v.x, v.y * c - v.z * s, v.y * s + v.z * c]
+}
+
+pub fn rz(v: rgb, a: f) -> rgb {
+  let c = cos(a)
+  let s = sin(a)
+  [v.x * c - v.y * s, v.x * s + v.y * c, v.z]
+}
+
+# Analytic two-bone IK: middle joint (knee/elbow) for root a, effector e, bone lengths l1, l2,
+# bending toward `pole`. The reach is clamped just inside |l1 - l2|..l1 + l2 so sqrt stays real.
+pub fn ik_mid(a: rgb, e: rgb, l1: f, l2: f, pole: rgb) -> rgb {
+  let dv = e - a
+  let dl = max(length(dv), 0.0001)
+  let u = dv / dl
+  let d = clamp(dl, abs(l1 - l2) + 0.001, l1 + l2 - 0.001)
+  let along = (l1 * l1 - l2 * l2 + d * d) / (2.0 * d)
+  let h = sqrt(max(l1 * l1 - along * along, 0.0))
+  let pp = pole - u * dot(pole, u)
+  let w = pp / max(length(pp), 0.0001)
+  # |u * along + w * h| == l1 exactly; the clamp is a no-op that hands interval analysis a finite range.
+  a + clamp(u * along + w * h, rgb(-l1), rgb(l1))
+}
+
+# Pull an effector target back inside the limb's reach so the chain never stretches.
+pub fn ik_end(a: rgb, e: rgb, reach: f) -> rgb {
+  let dv = e - a
+  let dl = max(length(dv), 0.0001)
+  # The offset is never longer than `reach`; the clamp is a no-op that bounds it for interval analysis.
+  a + clamp(dv * (min(dl, reach) / dl), rgb(-reach), rgb(reach))
+}
+
+# Smooth 0..1..0 window: rises over [a, a + e], falls over [b - e, b].
+pub fn win(t: f, a: f, b: f, e: f) -> f = smoothstep(a, a + e, t) * (1.0 - smoothstep(b - e, b, t))
+
+pub fn hash1(x: f) -> f = fract(sin(x * 127.1 + 311.7) * 43758.5453)

@@ -1,0 +1,14 @@
+{
+ "frames": 192,
+ "nan_frames": [],
+ "max_ground_penetration_m": {
+  "Robin": 0.0,
+  "Sam": 0.0,
+  "HuggingFace": 0.0
+ },
+ "worst_penetration_time_s": {
+  "Robin": 0.0,
+  "Sam": 0.0,
+  "HuggingFace": 0.0
+ }
+}

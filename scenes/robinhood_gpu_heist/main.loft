@@ -1,0 +1,901 @@
+# Robin Hood steals glowing NVIDIA GPU blades from Sam Altman's chrome AI vault and hands them to a
+# joyful Hugging Face mascot. 8.0 s, three beats, pure Loft (0 LOC in crates/).
+#   Beat 1 (0.0-2.6 s) vault heist: Robin pulls 2 blades from the open rack; Sam double-takes, lunges.
+#   Beat 2 (2.6-5.2 s) rope swing across the gap from the vault's own canopy, blades held aloft.
+#   Beat 3 (5.2-8.0 s) superhero kneel, toss, Hugging Face catches and hugs the blades and bounces.
+# World: metres, +y up, camera on +z. Vault deck x < -0.95, gap, courtyard deck x > +0.95, decks at y = 0.
+# Characters are posed in local rig frames by keyed functions of `now()`; `cpu_preview.py` translates
+# these same functions to NumPy for the CPU contact sheet, so keep one statement per line.
+use self::kit::{sph, ell, cap, tap, rbox, cyl, ry, rx, rz, ik_mid, ik_end, win, hash1}
+use stdlib::sdf::solid::{smin, smax, sphere, capsule, round_cone, ellipsoid, round_box}
+use stdlib::materials::bsdf::{ggx, coat, sheen, sss, emit_lobe}
+use stdlib::integrators::direct::{sun_sky}
+
+# Explicit clock for stills and contact sheets; negative loops Loft's `time` over the 8 s arc.
+param sim_time: f = -1.0 in -1.0..10.0
+# 0 = director camera that tracks the heist, 1 = hero close-up on the hand-off.
+param shot: f = 0.0 in 0.0..1.0
+# Clamped to the arc so interval analysis sees a finite clock (the shapes' Lipschitz/extent proofs need it).
+fn now() -> f = clamp(if sim_time >= 0.0 { sim_time } else { time - 8.0 * floor(time / 8.0) }, 0.0, 8.0)
+
+# ============================================================================
+# Robin Hood rig. Local frame: pelvis origin, +z facing, +x his left hand.
+# ============================================================================
+
+# The escape rope hangs from an arrow shot into the underside of the vault canopy over the gap.
+fn rope_pivot() -> rgb = [0.0, 3.70, 0.55]
+
+# Pendulum angle (rad) on the 2.1 m rope; +theta swings toward the courtyard. Half period 2.4 s.
+fn rb_theta(t: f) -> f = -0.663 * cos(3.14159265 * clamp((t - 2.6) / 2.4, 0.0, 1.0))
+
+# Pelvis hangs 1.0 m below the rope hand (arm overhead), so 3.1 m from the pivot along the rope.
+fn rb_swing_root(t: f) -> rgb {
+  let th = rb_theta(t)
+  rope_pivot() + [sin(th), -cos(th), 0.0] * 3.10 - [0.0, 0.0, 0.10]
+}
+
+# Pelvis path: crouch at the rack, ease-in sprint (2.2 m/s at take-off), leap onto the rope,
+# pendulum swing, release, fall and land in a kneel at x = 1.72 with a 5 cm impact settle.
+fn rb_root(t: f) -> rgb {
+  let rs = clamp((t - 1.5) / 0.85, 0.0, 1.0)
+  let rise = smoothstep(1.42, 1.70, t)
+  let bob = 0.035 * abs(sin(13.0 * t)) * rise
+  let ground = [-3.1 + 0.95 * rs * rs, mix(0.70 - 0.08 * smoothstep(0.40, 0.95, t), 0.84, rise) + bob, 0.25 + 0.20 * rs]
+  let run_end = [-2.15, 0.84 + 0.035 * abs(sin(30.55)), 0.45]
+  let ls = clamp((t - 2.35) / 0.25, 0.0, 1.0)
+  let leap = mix(run_end, rb_swing_root(2.6), ls) + [0.0, 0.10 * sin(3.14159265 * ls), 0.0]
+  let fs = clamp((t - 5.0) / 0.32, 0.0, 1.0)
+  # Pelvis 0.58 (was 0.53): with thigh = shin = 0.42 and the down-forward knee pole, 0.53 put the
+  # right knee capsule 1.5 cm into the deck (5.9 cm at the settle dip); 0.58 leaves ~1.2 cm at the dip.
+  let kneel = [1.72, 0.58, 0.42]
+  let fall = mix(rb_swing_root(5.0), kneel, fs) + [0.0, 0.10 * sin(3.14159265 * fs), 0.0]
+  let settle = kneel - [0.0, 0.025 * sin(3.14159265 * clamp((t - 5.32) / 0.22, 0.0, 1.0)), 0.0]
+  let a = select(ground, leap, t >= 2.35)
+  let b = select(a, rb_swing_root(t), t >= 2.6)
+  let c = select(b, fall, t >= 5.0)
+  select(c, settle, t >= 5.32)
+}
+
+# Facing: into the rack (back to camera), turn 3/4 to camera, profile to run (+x), 3/4 toward the mascot.
+fn rb_yaw(t: f) -> f = 2.89 - 2.34 * smoothstep(0.45, 0.95, t) + 1.02 * smoothstep(1.40, 1.62, t) - 0.62 * smoothstep(5.0, 5.35, t)
+
+fn rb_swing_w(t: f) -> f = smoothstep(2.40, 2.60, t) * (1.0 - smoothstep(5.0, 5.2, t))
+
+# Body pitch so the pelvis-to-hand axis lies along the rope (rx(+) leans the body forward).
+fn rb_pitch(t: f) -> f = -rb_theta(t) * rb_swing_w(t)
+
+# Pose keys: reach (0.0) -> hug (0.45-0.95) -> run (1.42-1.62) -> swing (2.35-2.6) -> kneel (5.0-5.3).
+fn rb_seq(a: rgb, b: rgb, c: rgb, d: rgb, e: rgb, t: f) -> rgb = mix(mix(mix(mix(a, b, smoothstep(0.45, 0.95, t)), c, smoothstep(1.42, 1.62, t)), d, smoothstep(2.35, 2.60, t)), e, smoothstep(5.0, 5.30, t))
+
+fn rb_seqf(a: f, b: f, c: f, d: f, e: f, t: f) -> f = mix(mix(mix(mix(a, b, smoothstep(0.45, 0.95, t)), c, smoothstep(1.42, 1.62, t)), d, smoothstep(2.35, 2.60, t)), e, smoothstep(5.0, 5.30, t))
+
+# Kneel sub-beats: thrust the blades at the mascot, release at 5.80 s, then a "ta-da" flourish.
+fn rb_thrust(t: f) -> f = win(t, 5.45, 6.15, 0.30)
+
+fn rb_tada(t: f) -> f = smoothstep(5.85, 6.20, t)
+
+fn rb_lean(t: f) -> f = rb_seqf(0.50, 0.32, 0.30, 0.05, 0.22, t) + 0.13 * rb_thrust(t) - 0.12 * rb_tada(t)
+
+# Cape drag angle (rad): grows with speed, peaks mid-swing.
+fn rb_trail(t: f) -> f = rb_seqf(0.12, 0.18, 0.75, 0.95, 0.22, t) + 0.25 * sin(3.14159265 * clamp((t - 2.6) / 2.4, 0.0, 1.0)) * rb_swing_w(t)
+
+# Head turn: sly glance back at Sam, grin at camera mid-swing, then eyes on the mascot.
+fn rb_look(t: f) -> f = rb_seqf(0.0, 0.85, 0.0, -0.45, 0.6, t)
+
+# Where the blade stack rides in Robin's frame (aloft in his left hand during the swing).
+fn rb_carry(t: f) -> rgb = mix(rb_seq([0.0, 0.30, 0.55], [0.0, 0.26, 0.36], [0.0, 0.30, 0.32], [0.22, 0.95, 0.30], [0.0, 0.30, 0.40], t), [0.0, 0.44, 0.62], rb_thrust(t))
+
+fn rb_hand_goal(side: f, t: f) -> rgb {
+  let c = rb_carry(t)
+  let grip = c + [0.19 * side, 0.0, 0.0]
+  let swing = select([-0.10, 1.00, 0.0], c - [0.0, 0.13, 0.0], side > 0.0)
+  let reach = [0.13 * side, 0.30, 0.55]
+  let base = rb_seq(reach, grip, grip, swing, grip, t)
+  let tada = select([-0.22, 0.06, 0.20], [0.50, 0.62, 0.22], side > 0.0)
+  mix(base, tada, rb_tada(t))
+}
+
+fn rb_shoulder(side: f, t: f) -> rgb = rx([0.18 * side, 0.42, 0.0], rb_lean(t))
+
+# Upper arm 0.28 + forearm 0.27 (reach 0.545 after the IK margin).
+fn rb_hand(side: f, t: f) -> rgb = ik_end(rb_shoulder(side, t), rb_hand_goal(side, t), 0.545)
+
+# Ground-phase feet are keyed in world height (y = 0.07 m foot centre) so soles never sink while the
+# pelvis rises, crouches or lands; swing-phase feet are keyed relative to the pelvis.
+fn rb_foot_goal(side: f, t: f) -> rgb {
+  let root_y = rb_root(t).y
+  let ph = 13.0 * t + select(3.14159265, 0.0, side > 0.0)
+  let lift = 0.14 * max(cos(ph), 0.0)
+  let reach = select([-0.18, 0.07 - root_y, -0.20], [0.20, 0.07 - root_y, 0.10], side > 0.0)
+  let hug = select([-0.17, 0.07 - root_y, -0.16], [0.22, 0.07 - root_y, 0.14], side > 0.0)
+  let run = [0.10 * side, 0.07 + lift - root_y, 0.30 * sin(ph)]
+  let sws = sin(3.14159265 * clamp((t - 2.6) / 2.4, 0.0, 1.0))
+  # Tucked swing legs (feet at -0.58/-0.52, was -0.72/-0.66): passing the vault edge at x = -0.95 the
+  # pendulum root is only 0.76 m up, and the hanging boots scraped 4 cm into the deck.
+  let swing = select([-0.10, -0.58, 0.16 + 0.15 * sws], [0.10, -0.52, 0.28 + 0.15 * sws], side > 0.0)
+  let kneel = select([-0.12, 0.08 - root_y, -0.40], [0.12, 0.07 - root_y, 0.36], side > 0.0)
+  rb_seq(reach, hug, run, swing, kneel, t)
+}
+
+# Thigh 0.42 + shin 0.42 (reach 0.835).
+fn rb_foot(side: f, t: f) -> rgb = ik_end([0.095 * side, -0.07, 0.0], rb_foot_goal(side, t), 0.835)
+
+# Knees bend forward; in the kneel the right knee drops toward the deck, the left points up-forward.
+fn rb_knee_pole(side: f, t: f) -> rgb = mix([0.0, 0.0, 1.0], select([0.0, -0.5, 0.85], [0.0, 0.3, 1.0], side > 0.0), smoothstep(5.0, 5.3, t))
+
+fn rb_to_world(v: rgb, t: f) -> rgb = rb_root(t) + ry(rx(v, rb_pitch(t)), rb_yaw(t))
+
+fn rb_carry_world(t: f) -> rgb = rb_to_world(rb_carry(t), t)
+
+# Rope lower end: tied back to the canopy edge at the grab point, in Robin's right hand during the
+# swing, then a damped free pendulum (0.55 rad, 2.3 rad/s) after he lets go.
+fn rope_end(t: f) -> rgb {
+  let hand = rb_to_world(rb_hand(-1.0, t), t)
+  let dt = max(t - 5.0, 0.0)
+  let ph = 0.55 * cos(2.3 * dt) * exp(-0.45 * dt)
+  let after = rope_pivot() + [sin(ph), -cos(ph), 0.0] * 1.85
+  let before = rope_pivot() + [-0.616, -0.788, 0.0] * 2.10
+  mix(mix(before, hand, smoothstep(2.40, 2.60, t)), after, smoothstep(5.0, 5.30, t))
+}
+
+# ============================================================================
+# Sam Altman rig: tall slender tech CEO (1.85 m), charcoal crewneck, jeans, white sneakers, tablet.
+# ============================================================================
+fn sam_lunge(t: f) -> f = smoothstep(1.90, 2.40, t)
+
+fn sam_chase(t: f) -> f = smoothstep(2.60, 2.80, t)
+
+fn sam_edge(t: f) -> f = smoothstep(3.50, 3.90, t)
+
+fn sam_seq(a: rgb, b: rgb, c: rgb, d: rgb, t: f) -> rgb = mix(mix(mix(a, b, sam_lunge(t)), c, sam_chase(t)), d, sam_edge(t))
+
+fn sam_seqf(a: f, b: f, c: f, d: f, t: f) -> f = mix(mix(mix(a, b, sam_lunge(t)), c, sam_chase(t)), d, sam_edge(t))
+
+# Idle at the rack, lunge at Robin's heels (pelvis drops 15 cm), chase to the deck edge (x = -1.32).
+fn sam_root(t: f) -> rgb {
+  let cs = smoothstep(2.60, 3.60, t)
+  let bob = 0.03 * abs(sin(12.0 * t)) * win(t, 2.60, 3.60, 0.15)
+  let y = 0.97 - 0.15 * sam_lunge(t) * (1.0 - smoothstep(2.60, 2.90, t)) + bob
+  [-2.40 + 0.40 * sam_lunge(t) + 0.68 * cs, y, -0.25 + 0.10 * cs]
+}
+
+fn sam_yaw(t: f) -> f = sam_seqf(0.25, 1.25, 1.45, 0.75, t)
+
+fn sam_lean(t: f) -> f = sam_seqf(0.06, 0.50, 0.25, -0.10, t)
+
+# Double-take: eyes widen, pupils shrink, brows jump, mouth snaps to an "O".
+fn sam_shock(t: f) -> f = smoothstep(1.55, 1.70, t)
+
+# Head down at the tablet, glance up (1.12), back down (1.32), snap up (1.52) and stay up.
+fn sam_head_pitch(t: f) -> f = 0.40 - 0.40 * smoothstep(1.12, 1.25, t) + 0.40 * smoothstep(1.32, 1.45, t) - 0.48 * smoothstep(1.52, 1.62, t) - 0.10 * sam_edge(t)
+
+# Snap toward Robin at the rack, track him past, then a disbelieving head shake at the edge.
+fn sam_head_yaw(t: f) -> f = -0.90 * smoothstep(1.50, 1.62, t) + 0.90 * smoothstep(1.75, 2.20, t) + 0.25 * sam_edge(t) + 0.15 * sin(11.0 * t) * smoothstep(4.0, 4.3, t)
+
+fn sam_hand_goal(side: f, t: f) -> rgb {
+  let idle = [0.10 * side, 0.18 - 0.06 * sam_shock(t), 0.30]
+  let lunge = select([-0.14, 0.52, 0.62], [0.22, 0.04, -0.15], side > 0.0)
+  let ph = 12.0 * t + select(0.0, 3.14159265, side > 0.0)
+  let chase = [0.21 * side, 0.18 + 0.08 * sin(ph), 0.18 * sin(ph)]
+  let wave = 9.0 * t + select(2.0, 0.0, side > 0.0)
+  let edge = [0.36 * side, 0.98 + 0.06 * sin(wave), 0.12 + 0.08 * cos(wave)]
+  sam_seq(idle, lunge, chase, edge, t)
+}
+
+fn sam_shoulder(side: f, t: f) -> rgb = rx([0.19 * side, 0.47, 0.0], sam_lean(t))
+
+# Upper arm 0.30 + forearm 0.29.
+fn sam_hand(side: f, t: f) -> rgb = ik_end(sam_shoulder(side, t), sam_hand_goal(side, t), 0.585)
+
+fn sam_foot_goal(side: f, t: f) -> rgb {
+  let root_y = sam_root(t).y
+  let ph = 12.0 * t + select(3.14159265, 0.0, side > 0.0)
+  let lift = 0.14 * max(cos(ph), 0.0) * win(t, 2.60, 3.60, 0.15)
+  let idle = [0.11 * side, 0.07 - root_y, 0.01 * side]
+  let lunge = select([-0.12, 0.07 - root_y, 0.45], [0.12, 0.07 - root_y, -0.38], side > 0.0)
+  let chase = [0.11 * side, 0.07 + lift - root_y, 0.28 * sin(ph)]
+  let edge = [0.13 * side, 0.07 - root_y, 0.05 * side]
+  sam_seq(idle, lunge, chase, edge, t)
+}
+
+# Thigh 0.46 + shin 0.46.
+fn sam_foot(side: f, t: f) -> rgb = ik_end([0.10 * side, -0.06, 0.0], sam_foot_goal(side, t), 0.915)
+
+# Tablet held in both hands, then flapped about in the left hand.
+fn sam_tablet(t: f) -> rgb = mix(mix(sam_hand(1.0, t), sam_hand(-1.0, t), 0.5) + [0.0, 0.03, 0.04], sam_hand(1.0, t) + [0.0, 0.03, 0.05], smoothstep(1.90, 2.20, t))
+
+fn sam_tablet_tilt(t: f) -> f = mix(0.55, 1.2, smoothstep(1.90, 2.20, t))
+
+# ============================================================================
+# Hugging Face mascot rig: golden cushion head, coral hoodie, stubby legs, big open mitten hands.
+# ============================================================================
+fn hf_catch(t: f) -> f = smoothstep(5.60, 5.90, t)
+
+fn hf_hug(t: f) -> f = smoothstep(6.30, 6.60, t)
+
+fn hf_hop(t: f) -> f = 0.065 * sin(6.5 * t) * sin(6.5 * t) * smoothstep(6.45, 6.75, t)
+
+# Eager idle bounce (knees), a 5 cm catch dip, then celebratory hops (feet leave the podium).
+fn hf_root(t: f) -> rgb {
+  let idle = 0.025 * sin(4.5 * t) * sin(4.5 * t) * (1.0 - hf_catch(t))
+  let dip = -0.05 * sin(3.14159265 * clamp((t - 6.25) / 0.30, 0.0, 1.0))
+  [3.0, 0.70 + idle + hf_hop(t) + dip, 0.05]
+}
+
+fn hf_yaw(t: f) -> f = -0.35 - 0.30 * hf_catch(t) * (1.0 - hf_hug(t)) + 0.12 * sin(3.0 * t) * smoothstep(6.40, 6.80, t)
+
+# Where the blades sit in the mascot frame: caught at arm's length, then hugged to the chest.
+fn hf_hold(t: f) -> rgb = mix([0.0, 0.42, 0.46], [0.0, 0.40, 0.36], hf_hug(t))
+
+fn hf_hold_world(t: f) -> rgb = hf_root(t) + ry(hf_hold(t), hf_yaw(t))
+
+fn hf_hand_goal(side: f, t: f) -> rgb {
+  let idle = [0.44 * side, 0.64 + 0.03 * sin(6.0 * t + 1.3 * side), 0.20]
+  let grab_pt = hf_hold(t) + [0.21 * side, 0.0, 0.0]
+  mix(idle, grab_pt, hf_catch(t))
+}
+
+# Palms face forward with fingers splayed out while waving; turn inward to clamp the blade ends.
+fn hf_hand_yaw(side: f, t: f) -> f = -1.45 * side * smoothstep(5.70, 6.10, t)
+
+fn hf_hand_roll(side: f, t: f) -> f = -0.35 * side * (1.0 - hf_catch(t))
+
+# Mitten hand in its own frame: palm in the xy plane, fingers +y, thumb toward the face.
+fn hf_hand_sdf(v: rgb, side: f) -> f {
+  let palm = ell(v, [0.095, 0.105, 0.045])
+  let f1 = cap(v, [0.055, 0.06, 0.0], [0.075, 0.175, 0.0], 0.024)
+  let f2 = cap(v, [0.018, 0.07, 0.0], [0.024, 0.195, 0.0], 0.025)
+  let f3 = cap(v, [-0.018, 0.07, 0.0], [-0.024, 0.19, 0.0], 0.025)
+  let f4 = cap(v, [-0.055, 0.06, 0.0], [-0.075, 0.165, 0.0], 0.023)
+  let thumb = cap(v, [-0.07 * side, -0.01, 0.01], [-0.15 * side, 0.06, 0.02], 0.027)
+  smin(palm, min(min(min(f1, f2), min(f3, f4)), thumb), 0.025)
+}
+
+# ============================================================================
+# The stolen GPU blades: in the rack slot, pulled into Robin's grip, carried, tossed, hugged.
+# ============================================================================
+fn blade_center(t: f) -> rgb {
+  let slot = [-3.30, 1.11, -0.60]
+  let pulled = mix(slot, rb_carry_world(t), smoothstep(0.50, 0.92, t))
+  let s = clamp((t - 5.80) / 0.50, 0.0, 1.0)
+  let toss = mix(rb_carry_world(5.80), hf_hold_world(6.30), s) + [0.0, 1.8 * s * (1.0 - s), 0.0]
+  # No-op clamp to the Blades bound(high) box: the nested-mix interval is too loose to prove extent.
+  clamp(select(select(pulled, toss, t >= 5.80), hf_hold_world(t), t >= 6.30), [-3.8, 0.3, -0.9], [3.6, 2.9, 1.2])
+}
+
+# One full spin in flight so the stack lands aligned with the mascot's hands.
+fn blade_yaw(t: f) -> f {
+  let carried = mix(0.0, rb_yaw(t), smoothstep(0.50, 0.92, t))
+  let s = clamp((t - 5.80) / 0.50, 0.0, 1.0)
+  let toss = mix(rb_yaw(5.80), hf_yaw(6.30) + 6.2831853, s)
+  select(select(carried, toss, t >= 5.80), hf_yaw(t), t >= 6.30)
+}
+
+fn blade_roll(t: f) -> f = 0.6 * sin(3.14159265 * clamp((t - 5.80) / 0.50, 0.0, 1.0))
+
+# One blade, 0.33 x 0.064 x 0.21 m: black shroud, aluminium fin core exposed in side slots,
+# two top fan bays with chrome rims, NVIDIA-green light bars along both long faces.
+fn blade_shroud(v: rgb) -> f {
+  let shell = rbox(v, [0.165, 0.032, 0.105], 0.008)
+  # Fin slots every 14 mm along x (1-Lipschitz sine groove, see rack_sdf).
+  let fins = max(max(0.0044563384 * abs(sin(3.14159265 * (v.x / 0.014 - 0.5))) - 0.0035, abs(v.y) - 0.018), 0.098 - abs(v.z))
+  let fan = [abs(v.x) - 0.075, v.y - 0.032, v.z]
+  let bay = max(length([fan.x, 0.0, fan.z]) - 0.046, abs(fan.y) - 0.010)
+  smax(smax(shell, -fins, 0.002), -bay, 0.003)
+}
+
+fn blade_core(v: rgb) -> f = rbox(v, [0.155, 0.020, 0.094], 0.002)
+
+fn blade_fan(v: rgb) -> f {
+  let fan = [abs(v.x) - 0.075, v.y - 0.024, v.z]
+  let r = length([fan.x, 0.0, fan.z])
+  min(max(r - 0.042, abs(fan.y) - 0.003), max(r - 0.016, abs(fan.y) - 0.006))
+}
+
+fn blade_rim(v: rgb) -> f {
+  let fan = [abs(v.x) - 0.075, v.y - 0.032, v.z]
+  length([length([fan.x, 0.0, fan.z]) - 0.047, fan.y, 0.0]) - 0.0045
+}
+
+# Long-face bars are 18 mm tall (was 10): the green has to read at contact-sheet size.
+fn blade_bar(v: rgb) -> f = min(rbox([v.x, v.y - 0.016, abs(v.z) - 0.105], [0.150, 0.009, 0.004], 0.002), rbox(v - [-0.125, 0.033, -0.065], [0.022, 0.003, 0.014], 0.002))
+
+# ============================================================================
+# Director camera: tracks the action across the divide, widens for the swing.
+# ============================================================================
+fn cam_track(t: f) -> rgb {
+  let a = smoothstep(2.30, 3.60, t)
+  let b = smoothstep(4.70, 6.00, t)
+  [-2.75 + 2.35 * a + 2.85 * b, 1.05 + 0.25 * a - 0.30 * b, -0.15]
+}
+
+# Cameras cannot read runtime `time` (E403), so the director camera follows the `sim_time` param
+# (set per frame by stills and the 192-frame bake). Live looping playback (sim_time < 0) gets a wide
+# establishing shot of the whole diorama instead.
+fn cam_clock() -> f = max(sim_time, 0.0)
+
+fn cam_live() -> f = select(0.0, 1.0, sim_time < 0.0)
+
+fn cam_at() -> rgb = mix(mix(cam_track(cam_clock()), [2.30, 0.95, 0.20], shot), [0.0, 1.30, -0.40], cam_live())
+
+fn cam_eye() -> rgb {
+  let t = cam_clock()
+  let a = smoothstep(2.30, 3.60, t)
+  let b = smoothstep(4.70, 6.00, t)
+  let wide = a - b
+  let director = mix(cam_track(t) + [0.5 - 0.8 * b, 0.90 + 0.05 * wide, 4.9 + 0.9 * wide], [1.15, 1.30, 3.25], shot)
+  mix(director, [0.0, 3.20, 10.5], cam_live())
+}
+
+# ============================================================================
+# Light and materials. One warm sun; the vault canopy shadows the vault, so the left half is lit by
+# cool ceiling fill + emerald rack spill, the right half by golden sun + warm timber bounce.
+# The fills are albedo-weighted emission (unshadowed, normal-weighted) added per material.
+# ============================================================================
+fn zone_fill(p: rgb, n: rgb) -> rgb {
+  let vault = 1.0 - smoothstep(-1.4, 0.6, p.x)
+  let cool = [0.15, 0.24, 0.34] * (vault * (0.55 + 0.45 * n.y))
+  let warm = [0.22, 0.12, 0.05] * (smoothstep(-0.6, 1.4, p.x) * (0.55 - 0.45 * n.y))
+  let rack_gap = max(p.z + 0.55, 0.0) + max(abs(p.x + 4.575) - 1.70, 0.0)
+  let rack_face = clamp(0.35 - 0.65 * n.z, 0.0, 1.0)
+  let rack = [0.02, 0.36, 0.07] * (rack_face / (1.0 + 5.0 * rack_gap * rack_gap))
+  let bd = p - blade_center(now())
+  let bl = max(length(bd), 0.001)
+  let face = clamp(0.6 - 0.4 * dot(n, bd) / bl, 0.0, 1.0)
+  let blade = [0.05, 0.75, 0.14] * (face / (1.0 + 28.0 * bl * bl))
+  cool + warm + rack + blade
+}
+
+fn mat(c: rgb, rough: f, metal: f, p: rgb, n: rgb) -> Bsdf = ggx(c, rough, metal) + emit_lobe(c * zone_fill(p, n))
+
+# Matte fabric with a soft grazing sheen (no sharp highlight).
+fn cloth(c: rgb, p: rgb, n: rgb) -> Bsdf = ggx(c, 0.85, 0.0) + sheen(c * 0.8 + rgb(0.05), 0.45) + emit_lobe(c * zone_fill(p, n))
+
+fn skin(c: rgb, p: rgb, n: rgb) -> Bsdf = ggx(c, 0.48, 0.0) + sss([0.75, 0.22, 0.12], 0.12) + emit_lobe(c * zone_fill(p, n))
+
+fn glossy(c: rgb, p: rgb, n: rgb) -> Bsdf = ggx(c, 0.32, 0.0) + coat(0.6, 0.08) + emit_lobe(c * zone_fill(p, n))
+
+fn glow(c: rgb) -> Bsdf = ggx(rgb(0.03), 0.25, 0.0) + emit_lobe(c)
+
+fn chrome() -> Bsdf = ggx([0.90, 0.92, 0.95], 0.10, 1.0)
+
+# Tablet: brushed-aluminium back, cyan dashboard screen on its +y face.
+fn tablet_mat(v: rgb) -> Bsdf {
+  let scr = smoothstep(0.003, 0.006, v.y) * (1.0 - smoothstep(0.094, 0.100, abs(v.x))) * (1.0 - smoothstep(0.059, 0.065, abs(v.z)))
+  let bars = 0.55 + 0.45 * smoothstep(0.2, 0.5, sin(v.x * 90.0))
+  ggx(mix([0.30, 0.31, 0.33], rgb(0.02), scr), 0.30, 1.0 - scr) + emit_lobe([0.30, 0.85, 1.30] * (1.4 * scr * bars))
+}
+
+# Golden toy-plastic head with feature-distance blush on the cheeks and a dark-red mouth interior.
+fn hf_head_mat(hq: rgb, mouth: f, skull: f, p: rgb, n: rgb) -> Bsdf {
+  let d_cheek = length([abs(hq.x) - 0.25, hq.y + 0.03, 0.0])
+  let blush = (1.0 - smoothstep(0.03, 0.11, d_cheek)) * smoothstep(0.10, 0.25, hq.z)
+  let inner = (1.0 - smoothstep(0.0, 0.006, mouth)) * (1.0 - smoothstep(-0.012, -0.002, skull))
+  let c = mix(mix([0.98, 0.66, 0.06], [0.98, 0.36, 0.30], 0.75 * blush), [0.28, 0.03, 0.03], inner)
+  ggx(c, 0.35, 0.0) + coat(0.5 * (1.0 - inner), 0.12) + emit_lobe(c * zone_fill(p, n))
+}
+
+fn rack_id(x: f) -> f = clamp(floor((x + 5.85) / 0.85 + 0.5), 0.0, 3.0)
+
+# Four black Blackwell racks (x = -5.85 .. -3.30), slotted fronts at z = -0.55; rack 4 has the
+# empty, glowing two-blade bay the heist starts from. Slots every 0.13 m use the 1-Lipschitz
+# groove distance (P/pi)|sin(pi u / P)| <= true distance (floor/fract have no provable bound).
+fn rack_box(p: rgb, cx: f) -> f = rbox(p - [cx, 1.15, -1.0], [0.38, 1.15, 0.45], 0.02)
+
+fn rack_sdf(p: rgb) -> f {
+  let body = min(min(rack_box(p, -5.85), rack_box(p, -5.0)), min(rack_box(p, -4.15), rack_box(p, -3.30)))
+  let groove = 0.041380285 * abs(sin(3.14159265 * (p.y / 0.13 - 0.5))) - 0.006
+  let slots = max(max(groove, abs(p.z + 0.55) - 0.012), abs(p.y - 1.15) - 1.0)
+  let bay = rbox(p - [-3.30, 1.11, -0.60], [0.19, 0.075, 0.09], 0.004)
+  smax(smax(body, -slots, 0.003), -bay, 0.004)
+}
+
+fn rack_mat(p: rgb, n: rgb) -> Bsdf {
+  let id = rack_id(p.x)
+  let lx = p.x - (-5.85 + 0.85 * id)
+  let front = smoothstep(-0.575, -0.555, p.z)
+  let row = floor(p.y / 0.13)
+  let rv = abs(fract(p.y / 0.13) - 0.5) * 0.13
+  let on = step(0.35, hash1(row * 7.0 + id * 31.0))
+  let led = (1.0 - smoothstep(0.007, 0.011, rv)) * smoothstep(0.16, 0.17, lx) * (1.0 - smoothstep(0.30, 0.31, lx)) * front * on * (1.0 - smoothstep(0.98, 1.0, abs(p.y - 1.15)))
+  let edge = smoothstep(0.330, 0.338, abs(lx)) * (1.0 - smoothstep(0.355, 0.362, abs(lx))) * front * smoothstep(0.10, 0.20, p.y) * (1.0 - smoothstep(2.05, 2.15, p.y))
+  let bay = (1.0 - smoothstep(0.17, 0.19, abs(p.x + 3.30))) * (1.0 - smoothstep(0.06, 0.075, abs(p.y - 1.11))) * (1.0 - smoothstep(-0.58, -0.56, p.z))
+  let c = [0.018, 0.020, 0.023]
+  ggx(c, 0.32, 0.5) + coat(0.4, 0.1) + emit_lobe([0.15, 2.4, 0.35] * led + [0.10, 1.7, 0.30] * edge + [0.25, 3.2, 0.55] * bay + c * zone_fill(p, n))
+}
+
+# Pale cool polished floor with a faint cyan 1 m grid inlay.
+fn vault_floor(p: rgb, n: rgb) -> Bsdf {
+  let g = max(abs(fract(p.x) - 0.5), abs(fract(p.z) - 0.5))
+  let line = smoothstep(0.486, 0.495, g)
+  let c = [0.56, 0.61, 0.66]
+  ggx(c, 0.14, 0.0) + coat(0.8, 0.04) + emit_lobe([0.10, 0.45, 0.65] * line + c * zone_fill(p, n))
+}
+
+# Brushed-white panel walls with seams and a cool light band at 3.1 m.
+fn vault_wall(p: rgb, n: rgb) -> Bsdf {
+  let seam = max(smoothstep(0.490, 0.497, abs(fract((p.x + p.z) / 0.9) - 0.5)), smoothstep(0.490, 0.497, abs(fract(p.y / 1.3) - 0.5)))
+  let band = 1.0 - smoothstep(0.04, 0.06, abs(p.y - 3.1))
+  let c = mix([0.80, 0.83, 0.86], [0.35, 0.37, 0.40], seam)
+  ggx(c, 0.30, 0.0) + emit_lobe([1.6, 2.0, 2.4] * band + c * zone_fill(p, n))
+}
+
+fn deck_mat(p: rgb, n: rgb) -> Bsdf {
+  let j = hash1(floor(p.z / 0.24))
+  let seam = min(smoothstep(0.46, 0.49, abs(fract(p.z / 0.24) - 0.5)) + smoothstep(0.485, 0.497, abs(fract((p.x + 1.8 * j) / 1.8) - 0.5)), 1.0)
+  let grain = 0.5 + 0.5 * sin(p.x * 31.0 + 9.0 * j + 2.0 * sin(p.z * 47.0 + p.x * 3.0))
+  let c = mix([0.52, 0.31, 0.14], [0.36, 0.20, 0.085], 0.6 * j + 0.25 * grain) * (1.0 - 0.65 * seam)
+  ggx(c, 0.68, 0.0) + emit_lobe(c * zone_fill(p, n))
+}
+
+# Cream plaster with dark timber framing and two warm glowing windows (x = 2.75 behind the mascot).
+fn cottage_mat(p: rgb, n: rgb) -> Bsdf {
+  let bx = abs(fract((p.x - 0.95) / 1.2 + 0.5) - 0.5) * 1.2
+  let post = 1.0 - smoothstep(0.06, 0.07, bx)
+  let rail = (1.0 - smoothstep(0.06, 0.07, abs(p.y - 0.12))) + (1.0 - smoothstep(0.06, 0.07, abs(p.y - 1.40))) + (1.0 - smoothstep(0.07, 0.08, abs(p.y - 3.12)))
+  let brace = (1.0 - smoothstep(0.045, 0.055, abs(fract((p.x - 0.95) / 1.2) * 1.2 - 0.12 - (p.y - 0.18) * 0.80))) * step(0.18, p.y) * step(p.y, 1.34)
+  let timber = min(post + rail + brace, 1.0)
+  let wx = abs(fract((p.x - 2.75) / 3.0 + 0.5) - 0.5) * 3.0
+  let pane = (1.0 - smoothstep(0.33, 0.35, wx)) * (1.0 - smoothstep(0.43, 0.45, abs(p.y - 2.1)))
+  let mullion = max(1.0 - smoothstep(0.02, 0.03, wx), 1.0 - smoothstep(0.02, 0.03, abs(p.y - 2.1)))
+  let glass = pane * (1.0 - mullion)
+  let c = mix(mix([0.86, 0.76, 0.60], [0.22, 0.12, 0.06], timber), [0.10, 0.06, 0.03], glass)
+  ggx(c, 0.80, 0.0) + emit_lobe([2.6, 1.6, 0.6] * glass + c * zone_fill(p, n))
+}
+
+fn roof_mat(p: rgb, n: rgb) -> Bsdf {
+  let c = [0.50, 0.19, 0.09] * (0.72 + 0.28 * smoothstep(0.1, 0.4, abs(fract(p.y * 9.0) - 0.5)))
+  ggx(c, 0.7, 0.0) + emit_lobe(c * zone_fill(p, n))
+}
+
+fn podium_mat(p: rgb, n: rgb) -> Bsdf {
+  let rings = 0.5 + 0.5 * sin(length([p.x - 3.0, 0.0, p.z - 0.05]) * 70.0)
+  let c = mix([0.58, 0.35, 0.16], [0.45, 0.26, 0.11], 0.5 * rings)
+  ggx(c, 0.6, 0.0) + coat(0.3, 0.2) + emit_lobe(c * zone_fill(p, n))
+}
+
+fn crate_mat(p: rgb, n: rgb) -> Bsdf {
+  let c = [0.60, 0.40, 0.20] * (1.0 - 0.35 * smoothstep(0.42, 0.48, abs(fract(p.y * 7.5) - 0.5)))
+  ggx(c, 0.75, 0.0) + emit_lobe(c * zone_fill(p, n))
+}
+
+fn leaf_mat(p: rgb, n: rgb) -> Bsdf {
+  let c = mix([0.10, 0.30, 0.06], [0.20, 0.42, 0.10], 0.5 + 0.5 * sin(p.x * 37.0) * sin(p.y * 41.0) * sin(p.z * 29.0))
+  ggx(c, 0.6, 0.0) + sss([0.25, 0.45, 0.08], 0.2) + emit_lobe(c * zone_fill(p, n))
+}
+
+# Cool steel-blue sky over the vault side, golden-hour sky over the courtyard, plus the sun disc.
+fn heist_sky(rd: rgb, sun: rgb) -> rgb {
+  let h = clamp(rd.y, -0.2, 1.0)
+  let warm = mix([1.05, 0.66, 0.34], [0.36, 0.48, 0.70], smoothstep(0.0, 0.65, h))
+  let cool = mix([0.16, 0.24, 0.32], [0.05, 0.09, 0.16], smoothstep(0.0, 0.65, h))
+  let s = max(dot(rd, sun), 0.0)
+  let side = smoothstep(-0.30, 0.30, rd.x)
+  let air = mix(cool, warm, side) + [1.0, 0.78, 0.48] * (pow(max(s, 0.00001), 300.0) * 5.0 + pow(max(s, 0.00001), 6.0) * 0.18)
+  # Distant skyline seen through the chasm: blocky server towers on the cool side, rolling hills on
+  # the warm side (pseudo-azimuth sx). Without it the gap read as a flat blue wall.
+  let sx = rd.x / max(abs(rd.z), 0.2)
+  let towers = 0.03 + 0.10 * hash1(floor(sx * 9.0))
+  let hills = 0.05 + 0.03 * sin(sx * 5.0 + 0.7) + 0.015 * sin(sx * 13.0)
+  let land = 1.0 - smoothstep(-0.004, 0.004, rd.y - mix(towers, hills, side))
+  # Sparse dim windows hug the horizon only; rays falling below it see the chasm darken into an abyss.
+  let lit = step(0.82, hash1(floor(sx * 40.0) + 13.0 * floor(rd.y * 45.0))) * (1.0 - side) * smoothstep(-0.06, 0.0, rd.y)
+  let ridge = mix([0.05, 0.08, 0.12], [0.62, 0.40, 0.26], side) + [0.04, 0.30, 0.10] * lit
+  let abyss = mix(ridge, mix([0.010, 0.014, 0.022], [0.06, 0.035, 0.022], side), smoothstep(0.02, 0.30, -rd.y))
+  mix(air, abyss, land)
+}
+
+# ============================================================================
+# Kinds
+# ============================================================================
+kind Vault @World () {
+  bound(high) = if high { [1.5, 4.2, 2.1]@World } else { [-6.9, -2.5, -3.1]@World }
+  shape(q, n) {
+    let p = coords(q)
+    let nw = coords(n)
+    let deck = rbox(p - [-3.85, -0.30, -0.70], [2.90, 0.30, 2.30], 0.02)
+    let trim = min(rbox(p - [-3.85, -0.05, 1.60], [2.90, 0.05, 0.025], 0.01), rbox(p - [-0.95, -0.05, -0.70], [0.025, 0.05, 2.30], 0.01))
+    let walls = min(rbox(p - [-3.85, 1.95, -2.95], [2.90, 1.95, 0.05], 0.01), rbox(p - [-6.70, 1.95, -0.70], [0.05, 1.95, 2.30], 0.01))
+    # Canopy roof over x -6.75..0.25, z -3.0..1.9: shades the vault from the sun, holds the rope arrow.
+    let canopy = rbox(p - [-3.25, 3.95, -0.55], [3.50, 0.10, 2.45], 0.02)
+    let strips = min(min(rbox(p - [-3.3, 3.83, -2.0], [3.1, 0.02, 0.05], 0.01), rbox(p - [-3.3, 3.83, -0.6], [3.1, 0.02, 0.05], 0.01)), rbox(p - [-3.3, 3.83, 0.8], [3.1, 0.02, 0.05], 0.01))
+    let pillars = min(cap(p, [-1.05, 0.0, -2.80], [-1.05, 3.9, -2.80], 0.09), cap(p, [-6.55, 0.0, 1.45], [-6.55, 3.9, 1.45], 0.09))
+    let racks = rack_sdf(p)
+    # Glass rack door hinged at x = -3.68, swung ~100 deg open toward the camera.
+    let door = rbox(ry(p - [-3.68, 1.15, -0.55], 1.75) - [0.38, 0.0, 0.0], [0.38, 1.12, 0.014], 0.008)
+    let pit = rbox(p - [0.0, -2.35, -0.70], [1.30, 0.10, 2.30], 0.02)
+    union(0.004) {
+      deck with vault_floor(p, nw)
+      min(trim, pillars) with chrome()
+      walls with vault_wall(p, nw)
+      canopy with mat([0.80, 0.83, 0.87], 0.35, 0.0, p, nw)
+      strips with glow([2.2, 2.6, 3.0])
+      racks with rack_mat(p, nw)
+      door with glossy([0.05, 0.11, 0.13], p, nw)
+      pit with mat([0.07, 0.075, 0.08], 0.8, 0.0, p, nw)
+    }
+  }
+}
+
+kind Courtyard @World () {
+  bound(high) = if high { [6.9, 4.2, 1.8]@World } else { [0.85, -0.7, -3.2]@World }
+  shape(q, n) {
+    let p = coords(q)
+    let nw = coords(n)
+    let deck = rbox(p - [3.85, -0.30, -0.70], [2.90, 0.30, 2.30], 0.03)
+    let wall = rbox(p - [3.85, 1.60, -2.95], [2.90, 1.60, 0.06], 0.01)
+    let roof = rbox(rx(p - [3.85, 3.32, -2.55], -0.55), [3.05, 0.06, 0.62], 0.02)
+    # Timber community podium (top at y = 0.30) the mascot stands on.
+    let podium = cyl(p - [3.0, 0.15, 0.05], 0.58, 0.15, 0.03)
+    let crates = min(min(rbox(p - [4.40, 0.25, -1.30], [0.25, 0.25, 0.25], 0.02), rbox(ry(p - [4.95, 0.21, -0.95], 0.4), [0.21, 0.21, 0.21], 0.02)), rbox(ry(p - [4.45, 0.72, -1.32], -0.25), [0.22, 0.22, 0.22], 0.02))
+    let pots = min(tap(p, [1.55, 0.0, -1.95], [1.55, 0.40, -1.95], 0.15, 0.21), tap(p, [5.75, 0.0, 0.55], [5.75, 0.36, 0.55], 0.13, 0.18))
+    let bush_a = smin(smin(sph(p - [1.55, 0.78, -1.95], 0.30), sph(p - [1.38, 0.66, -1.80], 0.22), 0.1), smin(sph(p - [1.72, 0.70, -1.85], 0.22), sph(p - [1.55, 1.02, -2.0], 0.2), 0.1), 0.1)
+    let bush_b = smin(sph(p - [5.75, 0.68, 0.55], 0.26), sph(p - [5.62, 0.86, 0.48], 0.18), 0.1)
+    let post = cap(p, [5.5, 0.0, 1.0], [5.5, 2.05, 1.0], 0.045)
+    let lantern = rbox(p - [5.5, 2.15, 1.0], [0.09, 0.12, 0.09], 0.02)
+    union(0.004) {
+      deck with deck_mat(p, nw)
+      wall with cottage_mat(p, nw)
+      roof with roof_mat(p, nw)
+      podium with podium_mat(p, nw)
+      crates with crate_mat(p, nw)
+      pots with mat([0.66, 0.30, 0.16], 0.75, 0.0, p, nw)
+      min(bush_a, bush_b) with leaf_mat(p, nw)
+      post with mat([0.14, 0.09, 0.05], 0.6, 0.0, p, nw)
+      lantern with glow([3.2, 2.0, 0.8])
+    }
+  }
+}
+
+# Animated kinds use stdlib primitives on typed `map` frame points: the compiler certifies those
+# 1-Lipschitz even with animated endpoints and rotations (plain-rgb helpers derived L ~ 1e18 here).
+kind Rope @World () {
+  bound(high) = if high { [1.7, 4.0, 0.9]@World } else { [-1.9, 1.4, 0.2]@World }
+  shape(q, n) {
+    let nw = coords(n)
+    let p = coords(q)
+    let t = now()
+    let piv = [rope_pivot()]@World
+    let rope = capsule(q, piv, [rope_end(t)]@World, 0.021)  # 21 mm: 16 mm was sub-pixel in the swing wide
+    # Tie-back cord holding the rope at the canopy edge until Robin cuts it on the leap.
+    let tie_top = [-1.55, 3.86, 0.55]@World
+    let tie = capsule(q, tie_top, [mix(rope_end(t), [-1.55, 3.86, 0.55], smoothstep(2.40, 2.55, t))]@World, 0.007)
+    let shaft = capsule(q, piv, [-0.06, 3.95, 0.53]@World, 0.008)
+    let fletch = min(ellipsoid(q - [0.0, 3.75, 0.55]@World, [0.024, 0.045, 0.004]), ellipsoid(q - [0.0, 3.75, 0.55]@World, [0.004, 0.045, 0.024]))
+    union(0.003) {
+      min(rope, tie) with cloth([0.80, 0.68, 0.46], p, nw)
+      shaft with mat([0.55, 0.42, 0.25], 0.6, 0.0, p, nw)
+      fletch with cloth([0.85, 0.12, 0.06], p, nw)
+    }
+  }
+}
+
+kind Robin @World () {
+  bound(high) = if high { [2.6, 2.9, 1.4]@World } else { [-3.9, -0.6, -0.8]@World }
+  shape(q, n) {
+    let nw = coords(n)
+    let p = coords(q)
+    let t = now()
+    let o = [0.0, 0.0, 0.0]@World
+    # World-space bound before the time-dependent rotation keeps every member's extent proof finite.
+    let bnd = sphere(q - [rb_root(t)]@World, 1.30)
+    let lean = rb_lean(t)
+    let hc = rx([0.0, 0.665, 0.03], lean)
+    let nb = rx([0.0, 0.44, -0.01], lean)
+    # Frames: rig (pelvis, +z facing), torso (leaned), head (look turn + slight nod), mirrored face,
+    # cap (tilted 0.25 rad so the point rides up and back), cape (hinged at the shoulders, dragged back).
+    map rig = q |> move(o - [rb_root(t)]@World) |> rot_y(-rb_yaw(t)) |> rot_x(rb_pitch(t))
+    map torso = rig.p |> rot_x(lean)
+    map head = rig.p |> move(rig.pt(0.0, 0.0, 0.0) - rig.pt(hc.x, hc.y, hc.z)) |> rot_y(-rb_look(t)) |> rot_x(0.08)
+    map face = head.p |> mirror_x
+    map hatf = head.p |> move(head.pt(0.0, 0.0, 0.0) - head.pt(0.0, 0.088, -0.005)) |> rot_x(0.25)
+    map capef = torso.p |> move(torso.pt(0.0, 0.0, 0.0) - torso.pt(0.0, 0.42, -0.13)) |> rot_x(rb_trail(t))
+    let lp = rig.p
+    let tp = torso.p
+    let tc = coords(tp)
+    let hp = head.p
+    let hcd = coords(hp)
+    let fp = face.p
+    let kp = hatf.p
+    let kc = coords(kp)
+    # Forest-green tunic: chest, waist, flared skirt cut flat at the hem; belt, buckle, quiver strap.
+    let chest = ellipsoid(tp - torso.pt(0.0, 0.30, 0.0), [0.175, 0.15, 0.118])
+    let waist = round_cone(tp, torso.pt(0.0, 0.0, 0.0), torso.pt(0.0, 0.28, 0.0), 0.13m, 0.15m)
+    let skirt = smax(round_cone(tp, torso.pt(0.0, 0.02, 0.0), torso.pt(0.0, -0.22, -0.01), 0.14m, 0.18m), -(tc.y + 0.24), 0.02)
+    let tunic = smin(smin(chest, waist, 0.06), skirt, 0.04)
+    let belt = smax(ellipsoid(tp - torso.pt(0.0, 0.05, 0.0), [0.155, 0.07, 0.150]), abs(tc.y - 0.05) - 0.026, 0.008)
+    let buckle = round_box(tp - torso.pt(0.0, 0.05, 0.152), [0.032, 0.026, 0.012], 0.006)
+    let strap = min(capsule(tp, torso.pt(0.14, 0.43, 0.07), torso.pt(0.0, 0.27, 0.125), 0.014), capsule(tp, torso.pt(0.0, 0.27, 0.125), torso.pt(-0.12, 0.10, 0.07), 0.014))
+    # Capelet over the shoulders, bunched hood behind the neck, liripipe tail; oval cape sheet.
+    let mantle = smax(ellipsoid(tp - torso.pt(0.0, 0.44, -0.01), [0.23, 0.14, 0.175]), -(tc.y - 0.35), 0.025)
+    let capelet = smin(smin(mantle, ellipsoid(tp - torso.pt(0.0, 0.52, -0.11), [0.12, 0.085, 0.085]), 0.04), round_cone(tp, torso.pt(0.0, 0.53, -0.16), torso.pt(0.0, 0.26, -0.26), 0.05m, 0.012m), 0.03)
+    let cape = ellipsoid(capef.p - capef.pt(0.0, -0.38, 0.0), [0.22, 0.40, 0.014])
+    # Quiver across the back with three arrows and their fletching.
+    let quiver = round_cone(tp, torso.pt(0.10, 0.08, -0.19), torso.pt(-0.11, 0.50, -0.21), 0.055m, 0.062m)
+    let shafts = min(min(capsule(tp, torso.pt(-0.11, 0.48, -0.21), torso.pt(-0.15, 0.68, -0.22), 0.006), capsule(tp, torso.pt(-0.08, 0.48, -0.20), torso.pt(-0.06, 0.69, -0.21), 0.006)), capsule(tp, torso.pt(-0.13, 0.48, -0.23), torso.pt(-0.13, 0.66, -0.27), 0.006))
+    let fletch = min(min(round_cone(tp, torso.pt(-0.145, 0.64, -0.218), torso.pt(-0.155, 0.72, -0.222), 0.018m, 0.004m), round_cone(tp, torso.pt(-0.065, 0.65, -0.208), torso.pt(-0.058, 0.73, -0.211), 0.018m, 0.004m)), round_cone(tp, torso.pt(-0.13, 0.62, -0.262), torso.pt(-0.13, 0.70, -0.278), 0.018m, 0.004m))
+    # Head: rogue's pointed nose, elfin ears, sly arched brows, moustache, pointed goatee, smirk.
+    # Feature depths sit on the skull ellipsoid surface z(x, y) so nothing floats.
+    let skull = smin(ellipsoid(hp - head.pt(0.0, 0.0, 0.0), [0.102, 0.120, 0.110]), ellipsoid(hp - head.pt(0.0, -0.062, 0.028), [0.074, 0.058, 0.074]), 0.05)
+    let nose = smin(ellipsoid(hp - head.pt(0.0, -0.008, 0.110), [0.020, 0.034, 0.028]), sphere(hp - head.pt(0.0, -0.030, 0.127), 0.017), 0.015)
+    let ears = round_cone(fp, face.pt(0.096, 0.0, -0.005), face.pt(0.128, 0.048, -0.030), 0.022m, 0.005m)
+    let neck = capsule(lp, rig.pt(nb.x, nb.y, nb.z), rig.pt(hc.x, hc.y - 0.09, hc.z - 0.01), 0.048)
+    let face_d = smin(smin(smin(skull, nose, 0.02), ears, 0.012), neck, 0.03)
+    let eyes = ellipsoid(fp - face.pt(0.040, 0.020, 0.093), [0.015, 0.019, 0.012])
+    let brows = capsule(fp, face.pt(0.018, 0.050, 0.100), face.pt(0.062, 0.064, 0.067), 0.0085)
+    let stache = capsule(fp, face.pt(0.006, -0.040, 0.110), face.pt(0.050, -0.055, 0.086), 0.0085)
+    let goatee = round_cone(hp, head.pt(0.0, -0.095, 0.086), head.pt(0.0, -0.165, 0.060), 0.024m, 0.005m)
+    let grin = capsule(hp, head.pt(-0.028, -0.062, 0.092), head.pt(0.036, -0.053, 0.088), 0.0065)
+    let hair = smax(smax(ellipsoid(hp - head.pt(0.0, 0.03, -0.025), [0.108, 0.105, 0.108]), hcd.z - 0.045, 0.02), -(hcd.y + 0.07), 0.02)
+    # Pointed Robin Hood cap with an upturned brim and peak; red feather.
+    let crown = smax(ellipsoid(kp - hatf.pt(0.0, 0.0, 0.0), [0.118, 0.090, 0.160]), -(kc.y + 0.005), 0.012)
+    let hat_tip = round_cone(kp, hatf.pt(0.0, 0.01, -0.06), hatf.pt(0.0, 0.05, -0.25), 0.075m, 0.006m)
+    let brim = smax(ellipsoid(kp - hatf.pt(0.0, 0.0, 0.0), [0.128, 0.05, 0.172]), abs(kc.y - 0.005) - 0.022, 0.008)
+    let peak = round_cone(kp, hatf.pt(0.0, 0.0, 0.10), hatf.pt(0.0, 0.035, 0.215), 0.035m, 0.004m)
+    let hat = smin(smin(crown, hat_tip, 0.05), smin(brim, peak, 0.03), 0.01)
+    let feather = round_cone(kp, hatf.pt(0.105, 0.03, 0.02), hatf.pt(0.16, 0.24, -0.20), 0.016m, 0.003m)
+    # Arms (IK, elbows out-down-back) with leather bracers and gloves.
+    let sl = rb_shoulder(1.0, t)
+    let sr = rb_shoulder(-1.0, t)
+    let hl = rb_hand(1.0, t)
+    let hr = rb_hand(-1.0, t)
+    let el = ik_mid(sl, hl, 0.28, 0.27, [0.5, -0.6, -0.6])
+    let er = ik_mid(sr, hr, 0.28, 0.27, [-0.5, -0.6, -0.6])
+    let slp = rig.pt(sl.x, sl.y, sl.z)
+    let srp = rig.pt(sr.x, sr.y, sr.z)
+    let hlp = rig.pt(hl.x, hl.y, hl.z)
+    let hrp = rig.pt(hr.x, hr.y, hr.z)
+    let elp = rig.pt(el.x, el.y, el.z)
+    let erp = rig.pt(er.x, er.y, er.z)
+    # Limb segments are capsules (certified 1-Lipschitz for IK endpoints whose intervals overlap;
+    # round_cone's analysed body would see a possible zero-length bone). Two radii give the taper.
+    let sleeves = min(capsule(lp, slp, elp, 0.051), capsule(lp, srp, erp, 0.051))
+    let bracers = min(capsule(lp, elp, hlp, 0.043), capsule(lp, erp, hrp, 0.043))
+    let gloves = min(sphere(lp - hlp, 0.044), sphere(lp - hrp, 0.044))
+    # Legs (IK): olive tights, tall boots with flared cuffs and pointed toes.
+    let fl = rb_foot(1.0, t)
+    let fr = rb_foot(-1.0, t)
+    let kl = ik_mid([0.095, -0.07, 0.0], fl, 0.42, 0.42, rb_knee_pole(1.0, t))
+    let kr = ik_mid([-0.095, -0.07, 0.0], fr, 0.42, 0.42, rb_knee_pole(-1.0, t))
+    let klp = rig.pt(kl.x, kl.y, kl.z)
+    let krp = rig.pt(kr.x, kr.y, kr.z)
+    let flp = rig.pt(fl.x, fl.y, fl.z)
+    let frp = rig.pt(fr.x, fr.y, fr.z)
+    let tml = mix([0.095, -0.07, 0.0], kl, 0.5)
+    let tmr = mix([-0.095, -0.07, 0.0], kr, 0.5)
+    let thigh_l = smin(capsule(lp, rig.pt(0.095, -0.07, 0.0), rig.pt(tml.x, tml.y, tml.z), 0.066), capsule(lp, rig.pt(tml.x, tml.y, tml.z), klp, 0.054), 0.02)
+    let thigh_r = smin(capsule(lp, rig.pt(-0.095, -0.07, 0.0), rig.pt(tmr.x, tmr.y, tmr.z), 0.066), capsule(lp, rig.pt(tmr.x, tmr.y, tmr.z), krp, 0.054), 0.02)
+    let thighs = min(thigh_l, thigh_r)
+    let shins = min(capsule(lp, klp, flp, 0.047), capsule(lp, krp, frp, 0.047))
+    let cl0 = mix(kl, fl, 0.05)
+    let cl1 = mix(kl, fl, 0.30)
+    let cr0 = mix(kr, fr, 0.05)
+    let cr1 = mix(kr, fr, 0.30)
+    let cuffs = min(capsule(lp, rig.pt(cl0.x, cl0.y, cl0.z), rig.pt(cl1.x, cl1.y, cl1.z), 0.061), capsule(lp, rig.pt(cr0.x, cr0.y, cr0.z), rig.pt(cr1.x, cr1.y, cr1.z), 0.061))
+    # Boot foot: heel-to-ball then a slimmer upturned pointed toe (foot centre 0.07 m above the deck).
+    let foot_l = smin(capsule(lp, rig.pt(fl.x, fl.y - 0.025, fl.z - 0.03), rig.pt(fl.x, fl.y - 0.03, fl.z + 0.12), 0.042), capsule(lp, rig.pt(fl.x, fl.y - 0.03, fl.z + 0.12), rig.pt(fl.x, fl.y - 0.005, fl.z + 0.20), 0.022), 0.02)
+    let foot_r = smin(capsule(lp, rig.pt(fr.x, fr.y - 0.025, fr.z - 0.03), rig.pt(fr.x, fr.y - 0.03, fr.z + 0.12), 0.042), capsule(lp, rig.pt(fr.x, fr.y - 0.03, fr.z + 0.12), rig.pt(fr.x, fr.y - 0.005, fr.z + 0.20), 0.022), 0.02)
+    let boots = smin(min(shins, cuffs), min(foot_l, foot_r), 0.03)
+    union(0.006) {
+      max(tunic, bnd) with cloth([0.075, 0.26, 0.085], p, nw)
+      max(capelet, bnd) with cloth([0.13, 0.38, 0.10], p, nw)
+      max(cape, bnd) with cloth([0.05, 0.17, 0.055], p, nw)
+      max(thighs, bnd) with cloth([0.13, 0.14, 0.07], p, nw)
+      max(sleeves, bnd) with cloth([0.075, 0.26, 0.085], p, nw)
+      max(min(min(belt, strap), min(bracers, gloves)), bnd) with mat([0.32, 0.17, 0.07], 0.5, 0.0, p, nw)
+      max(boots, bnd) with mat([0.16, 0.085, 0.04], 0.45, 0.0, p, nw)
+      max(quiver, bnd) with mat([0.38, 0.21, 0.09], 0.55, 0.0, p, nw)
+      max(shafts, bnd) with mat([0.55, 0.42, 0.25], 0.6, 0.0, p, nw)
+      max(fletch, bnd) with cloth([0.92, 0.90, 0.85], p, nw)
+      max(buckle, bnd) with ggx([0.95, 0.74, 0.32], 0.25, 1.0)
+      max(face_d, bnd) with skin([0.80, 0.53, 0.38], p, nw)
+      max(eyes, bnd) with ggx([0.015, 0.012, 0.01], 0.12, 0.0) + coat(1.0, 0.03)
+      max(min(min(brows, stache), min(goatee, hair)), bnd) with mat([0.21, 0.11, 0.045], 0.6, 0.0, p, nw)
+      max(grin, bnd) with mat([0.30, 0.07, 0.05], 0.5, 0.0, p, nw)
+      max(hat, bnd) with cloth([0.15, 0.44, 0.10], p, nw)
+      max(feather, bnd) with cloth([0.82, 0.10, 0.05], p, nw)
+    }
+  }
+}
+
+kind Sam @World () {
+  bound(high) = if high { [-0.6, 2.4, 1.0]@World } else { [-3.3, -0.1, -1.3]@World }
+  shape(q, n) {
+    let nw = coords(n)
+    let p = coords(q)
+    let t = now()
+    let o = [0.0, 0.0, 0.0]@World
+    let bnd = sphere(q - [sam_root(t)]@World, 1.25)
+    let lean = sam_lean(t)
+    let hc = rx([0.0, 0.735, 0.02], lean)
+    let nb = rx([0.0, 0.45, 0.0], lean)
+    let tcen = sam_tablet(t)
+    map rig = q |> move(o - [sam_root(t)]@World) |> rot_y(-sam_yaw(t))
+    map torso = rig.p |> rot_x(lean)
+    map head = rig.p |> move(rig.pt(0.0, 0.0, 0.0) - rig.pt(hc.x, hc.y, hc.z)) |> rot_y(-sam_head_yaw(t)) |> rot_x(sam_head_pitch(t))
+    map face = head.p |> mirror_x
+    map pad = rig.p |> move(rig.pt(0.0, 0.0, 0.0) - rig.pt(tcen.x, tcen.y, tcen.z)) |> rot_x(-sam_tablet_tilt(t))
+    let lp = rig.p
+    let tp = torso.p
+    let tc = coords(tp)
+    let hp = head.p
+    let hcd = coords(hp)
+    let fp = face.p
+    # Slender charcoal crewneck: chest, waist, hem band, crew collar, long sleeves.
+    let chest = ellipsoid(tp - torso.pt(0.0, 0.33, 0.0), [0.185, 0.15, 0.11])
+    let waist = round_cone(tp, torso.pt(0.0, 0.0, 0.0), torso.pt(0.0, 0.32, 0.0), 0.13m, 0.15m)
+    let hem = ellipsoid(tp - torso.pt(0.0, 0.02, 0.0), [0.15, 0.08, 0.115])
+    let collar = smax(ellipsoid(tp - torso.pt(0.0, 0.47, 0.0), [0.072, 0.03, 0.068]), -(tc.y - 0.455), 0.01)
+    let sweater = smin(smin(smin(chest, waist, 0.06), hem, 0.04), collar, 0.02)
+    let sl = sam_shoulder(1.0, t)
+    let sr = sam_shoulder(-1.0, t)
+    let hl = sam_hand(1.0, t)
+    let hr = sam_hand(-1.0, t)
+    let el = ik_mid(sl, hl, 0.30, 0.29, [0.5, -0.5, -0.7])
+    let er = ik_mid(sr, hr, 0.30, 0.29, [-0.5, -0.5, -0.7])
+    let slp = rig.pt(sl.x, sl.y, sl.z)
+    let srp = rig.pt(sr.x, sr.y, sr.z)
+    let hlp = rig.pt(hl.x, hl.y, hl.z)
+    let hrp = rig.pt(hr.x, hr.y, hr.z)
+    let elp = rig.pt(el.x, el.y, el.z)
+    let erp = rig.pt(er.x, er.y, er.z)
+    # Limb segments are capsules (see Robin): certified 1-Lipschitz with IK endpoints.
+    let sleeves = min(min(capsule(lp, slp, elp, 0.046), capsule(lp, elp, hlp, 0.039)), min(capsule(lp, srp, erp, 0.046), capsule(lp, erp, hrp, 0.039)))
+    let top = smin(sweater, sleeves, 0.03)
+    let hands = min(sphere(lp - hlp, 0.040), sphere(lp - hrp, 0.040))
+    # Jeans and white sneakers.
+    let fl = sam_foot(1.0, t)
+    let fr = sam_foot(-1.0, t)
+    let kl = ik_mid([0.10, -0.06, 0.0], fl, 0.46, 0.46, [0.0, 0.0, 1.0])
+    let kr = ik_mid([-0.10, -0.06, 0.0], fr, 0.46, 0.46, [0.0, 0.0, 1.0])
+    let klp = rig.pt(kl.x, kl.y, kl.z)
+    let krp = rig.pt(kr.x, kr.y, kr.z)
+    let flp = rig.pt(fl.x, fl.y, fl.z)
+    let frp = rig.pt(fr.x, fr.y, fr.z)
+    let pelvis = ellipsoid(lp - rig.pt(0.0, -0.04, 0.0), [0.15, 0.10, 0.11])
+    let legs = min(min(capsule(lp, rig.pt(0.10, -0.06, 0.0), klp, 0.061), capsule(lp, klp, flp, 0.050)), min(capsule(lp, rig.pt(-0.10, -0.06, 0.0), krp, 0.061), capsule(lp, krp, frp, 0.050)))
+    let jeans = smin(pelvis, legs, 0.04)
+    let shoes = min(round_box(lp - rig.pt(fl.x, fl.y - 0.025, fl.z + 0.05), [0.052, 0.04, 0.12], 0.035), round_box(lp - rig.pt(fr.x, fr.y - 0.025, fr.z + 0.05), [0.052, 0.04, 0.12], 0.035))
+    # Clean geometric head, big cartoon eyes (whites + pupils), short swept hair with a quiff.
+    let sk = sam_shock(t)
+    let skull = smin(ellipsoid(hp - head.pt(0.0, 0.0, 0.0), [0.098, 0.125, 0.108]), ellipsoid(hp - head.pt(0.0, -0.065, 0.025), [0.072, 0.06, 0.075]), 0.05)
+    let nose = ellipsoid(hp - head.pt(0.0, -0.012, 0.106), [0.016, 0.032, 0.022])
+    let ears = ellipsoid(fp - face.pt(0.097, 0.0, -0.005), [0.018, 0.032, 0.022])
+    let neck = capsule(lp, rig.pt(nb.x, nb.y, nb.z), rig.pt(hc.x, hc.y - 0.09, hc.z - 0.01), 0.045)
+    let face_d = smin(smin(smin(skull, nose, 0.02), ears, 0.01), neck, 0.03)
+    let whites = ellipsoid(fp - face.pt(0.038, 0.022, 0.092), [0.022 * (1.0 + 0.3 * sk), 0.026 * (1.0 + 0.3 * sk), 0.012])
+    let pupils = sphere(fp - face.pt(0.038, 0.020, 0.103), 0.0095 * (1.0 - 0.25 * sk))
+    let brows = capsule(fp, face.pt(0.016, 0.052 + 0.012 * sk, 0.100 - 0.008 * sk), face.pt(0.060, 0.056 + 0.012 * sk, 0.074 - 0.012 * sk), 0.0075)
+    let mw = mix(0.026, 0.002, sk)
+    let my = -0.062 - 0.006 * sk
+    let mouth = capsule(hp, head.pt(-mw, my, 0.094), head.pt(mw, my, 0.094), mix(0.0055, 0.017, sk))
+    let hair = min(smax(ellipsoid(hp - head.pt(0.0, 0.04, -0.012), [0.106, 0.105, 0.112]), -(hcd.y - 0.03 - 0.25 * hcd.z), 0.02), round_cone(hp, head.pt(-0.05, 0.10, 0.06), head.pt(0.05, 0.125, 0.09), 0.04m, 0.025m))
+    let tablet = round_box(pad.p - pad.pt(0.0, 0.0, 0.0), [0.11, 0.0075, 0.075], 0.006)
+    let tv = coords(pad.p)
+    union(0.005) {
+      max(top, bnd) with cloth([0.055, 0.056, 0.062], p, nw)
+      max(jeans, bnd) with cloth([0.10, 0.17, 0.33], p, nw)
+      max(shoes, bnd) with mat([0.86, 0.86, 0.84], 0.55, 0.0, p, nw)
+      max(min(face_d, hands), bnd) with skin([0.78, 0.57, 0.46], p, nw)
+      max(whites, bnd) with glossy([0.92, 0.92, 0.90], p, nw)
+      max(min(pupils, mouth), bnd) with ggx([0.02, 0.012, 0.01], 0.2, 0.0)
+      max(min(hair, brows), bnd) with mat([0.12, 0.075, 0.045], 0.55, 0.0, p, nw)
+      max(tablet, bnd) with tablet_mat(tv)
+    }
+  }
+}
+
+kind HuggingFace @World () {
+  bound(high) = if high { [4.0, 2.3, 1.1]@World } else { [2.0, 0.2, -0.9]@World }
+  shape(q, n) {
+    let nw = coords(n)
+    let p = coords(q)
+    let t = now()
+    let o = [0.0, 0.0, 0.0]@World
+    let bnd = sphere(q - [hf_root(t) + [0.0, 0.35, 0.0]]@World, 1.0)
+    let hl = ik_end([0.24, 0.30, 0.0], hf_hand_goal(1.0, t), 0.50)
+    let hr = ik_end([-0.24, 0.30, 0.0], hf_hand_goal(-1.0, t), 0.50)
+    map rig = q |> move(o - [hf_root(t)]@World) |> rot_y(-hf_yaw(t))
+    # Golden cushion head (0.82 m wide) with a happy side-to-side wiggle while hugging.
+    map head = rig.p |> move(rig.pt(0.0, 0.0, 0.0) - rig.pt(0.0, 0.78, 0.03)) |> rot_z(0.10 * sin(5.0 * t) * hf_hug(t))
+    map face = head.p |> mirror_x
+    # Mitten hands: palms face forward and splay out while waving, turn inward to clamp the blades.
+    map handl = rig.p |> move(rig.pt(0.0, 0.0, 0.0) - rig.pt(hl.x, hl.y, hl.z)) |> rot_y(-hf_hand_yaw(1.0, t)) |> rot_z(hf_hand_roll(1.0, t))
+    map handr = rig.p |> move(rig.pt(0.0, 0.0, 0.0) - rig.pt(hr.x, hr.y, hr.z)) |> rot_y(-hf_hand_yaw(-1.0, t)) |> rot_z(hf_hand_roll(-1.0, t))
+    let lp = rig.p
+    let hp = head.p
+    let hcd = coords(hp)
+    let fp = face.p
+    let al = handl.p
+    let ar = handr.p
+    # Coral hoodie: round body, bunched hood behind the head, drawstrings, puffy sleeves.
+    let body = ellipsoid(lp - rig.pt(0.0, 0.16, 0.0), [0.25, 0.25, 0.20])
+    let hood = ellipsoid(lp - rig.pt(0.0, 0.42, -0.17), [0.22, 0.11, 0.11])
+    let el = ik_mid([0.24, 0.30, 0.0], hl, 0.26, 0.24, [0.6, -0.7, -0.3])
+    let er = ik_mid([-0.24, 0.30, 0.0], hr, 0.26, 0.24, [-0.6, -0.7, -0.3])
+    let elp = rig.pt(el.x, el.y, el.z)
+    let erp = rig.pt(er.x, er.y, er.z)
+    # Limb segments are capsules (see Robin): certified 1-Lipschitz with IK endpoints.
+    let sleeves = min(min(capsule(lp, rig.pt(0.24, 0.30, 0.0), elp, 0.071), capsule(lp, elp, rig.pt(hl.x, hl.y, hl.z), 0.062)), min(capsule(lp, rig.pt(-0.24, 0.30, 0.0), erp, 0.071), capsule(lp, erp, rig.pt(hr.x, hr.y, hr.z), 0.062)))
+    let hoodie = smin(smin(body, hood, 0.06), sleeves, 0.05)
+    let strings = min(capsule(lp, rig.pt(0.05, 0.34, 0.14), rig.pt(0.065, 0.20, 0.205), 0.008), capsule(lp, rig.pt(-0.05, 0.34, 0.14), rig.pt(-0.065, 0.20, 0.205), 0.008))
+    let skull = ellipsoid(hp - head.pt(0.0, 0.0, 0.0), [0.41, 0.385, 0.38])
+    let cheeks = ellipsoid(fp - face.pt(0.25, -0.03, 0.27), [0.10, 0.085, 0.08])
+    # Big open grin: D-shaped cavity under a straight upper lip that curves up at the corners
+    # (y = -0.055 + 1.1 x^2; x clamped so the cut stays 1.14-Lipschitz).
+    let mx = clamp(hcd.x, -0.25, 0.25)
+    let mouth = smax(ellipsoid(hp - head.pt(0.0, -0.09, 0.33), [0.20, 0.15, 0.13]), hcd.y + 0.055 - 1.1 * mx * mx, 0.012)
+    let head_d = smax(smin(skull, cheeks, 0.06), -mouth, 0.012)
+    let tongue = ellipsoid(hp - head.pt(0.0, -0.19, 0.27), [0.10, 0.05, 0.08])
+    # Joyful squint "^ ^" eyes: raised arcs through points on the head surface.
+    let eyes = min(min(capsule(fp, face.pt(0.07, 0.065, 0.373), face.pt(0.10, 0.115, 0.355), 0.017), capsule(fp, face.pt(0.10, 0.115, 0.355), face.pt(0.15, 0.12, 0.337), 0.017)), capsule(fp, face.pt(0.15, 0.12, 0.337), face.pt(0.185, 0.07, 0.336), 0.017))
+    let palm_l = ellipsoid(al - handl.pt(0.0, 0.0, 0.0), [0.095, 0.105, 0.045])
+    let fingers_l = min(min(capsule(al, handl.pt(0.055, 0.06, 0.0), handl.pt(0.075, 0.175, 0.0), 0.024), capsule(al, handl.pt(0.018, 0.07, 0.0), handl.pt(0.024, 0.195, 0.0), 0.025)), min(capsule(al, handl.pt(-0.018, 0.07, 0.0), handl.pt(-0.024, 0.19, 0.0), 0.025), capsule(al, handl.pt(-0.055, 0.06, 0.0), handl.pt(-0.075, 0.165, 0.0), 0.023)))
+    let hand_l = smin(palm_l, min(fingers_l, capsule(al, handl.pt(-0.07, -0.01, 0.01), handl.pt(-0.15, 0.06, 0.02), 0.027)), 0.025)
+    let palm_r = ellipsoid(ar - handr.pt(0.0, 0.0, 0.0), [0.095, 0.105, 0.045])
+    let fingers_r = min(min(capsule(ar, handr.pt(0.055, 0.06, 0.0), handr.pt(0.075, 0.175, 0.0), 0.024), capsule(ar, handr.pt(0.018, 0.07, 0.0), handr.pt(0.024, 0.195, 0.0), 0.025)), min(capsule(ar, handr.pt(-0.018, 0.07, 0.0), handr.pt(-0.024, 0.19, 0.0), 0.025), capsule(ar, handr.pt(-0.055, 0.06, 0.0), handr.pt(-0.075, 0.165, 0.0), 0.023)))
+    let hand_r = smin(palm_r, min(fingers_r, capsule(ar, handr.pt(0.07, -0.01, 0.01), handr.pt(0.15, 0.06, 0.02), 0.027)), 0.025)
+    # Stubby legs; feet keep their world height on the podium (y = 0.36 foot centre) except mid-hop.
+    let footy = 0.36 + hf_hop(t) - hf_root(t).y
+    let legs = min(capsule(lp, rig.pt(0.10, -0.06, 0.0), rig.pt(0.12, footy + 0.05, 0.04), 0.075), capsule(lp, rig.pt(-0.10, -0.06, 0.0), rig.pt(-0.12, footy + 0.05, 0.04), 0.075))
+    let shoes = min(round_box(lp - rig.pt(0.12, footy - 0.01, 0.09), [0.075, 0.045, 0.12], 0.04), round_box(lp - rig.pt(-0.12, footy - 0.01, 0.09), [0.075, 0.045, 0.12], 0.04))
+    union(0.006) {
+      max(hoodie, bnd) with cloth([0.80, 0.24, 0.09], p, nw)
+      max(strings, bnd) with cloth([0.95, 0.93, 0.88], p, nw)
+      max(head_d, bnd) with hf_head_mat(hcd, mouth, skull, p, nw)
+      max(min(hand_l, hand_r), bnd) with glossy([0.98, 0.66, 0.06], p, nw)
+      max(eyes, bnd) with mat([0.20, 0.08, 0.03], 0.4, 0.0, p, nw)
+      max(tongue, bnd) with skin([0.88, 0.32, 0.32], p, nw)
+      max(legs, bnd) with cloth([0.22, 0.17, 0.13], p, nw)
+      max(shoes, bnd) with mat([0.92, 0.92, 0.90], 0.5, 0.0, p, nw)
+    }
+  }
+}
+
+kind Blades @World () {
+  bound(high) = if high { [3.6, 2.9, 1.2]@World } else { [-3.8, 0.3, -0.9]@World }
+  shape(q, n) {
+    let t = now()
+    let o = [0.0, 0.0, 0.0]@World
+    let bnd = sphere(q - [blade_center(t)]@World, 0.30)
+    map stack = q |> move(o - [blade_center(t)]@World) |> rot_y(-blade_yaw(t)) |> rot_z(blade_roll(t))
+    let bq = coords(stack.p)
+    let up = bq - [0.0, 0.045, 0.0]
+    let lo = bq + [0.0, 0.045, 0.0]
+    union(0.002) {
+      # Champagne-gold DGX-style shroud: a black shroud vanished against both backdrops in the preview.
+      max(min(blade_shroud(up), blade_shroud(lo)), bnd) with ggx([0.78, 0.62, 0.34], 0.30, 1.0) + coat(0.5, 0.1)
+      max(min(blade_core(up), blade_core(lo)), bnd) with ggx([0.88, 0.89, 0.91], 0.28, 1.0)
+      max(min(blade_fan(up), blade_fan(lo)), bnd) with ggx([0.08, 0.08, 0.09], 0.5, 0.2)
+      max(min(blade_rim(up), blade_rim(lo)), bnd) with ggx([0.92, 0.93, 0.95], 0.12, 1.0)
+      max(min(blade_bar(up), blade_bar(lo)), bnd) with glow([0.5, 6.0, 0.3])
+    }
+  }
+}
+
+camera Main { eye: [cam_eye()]@World, at: [cam_at()]@World, fov: 44deg }
+
+build {
+  emit Vault()
+  emit Courtyard()
+  emit Rope()
+  emit Robin()
+  emit Sam()
+  emit HuggingFace()
+  emit Blades()
+  # Warm golden sun high on the courtyard side (the vault canopy blocks it over the vault).
+  emit Sun(dir: dir([0.50, 0.80, 0.33]@World), color: [2.7, 2.15, 1.55])
+  emit Sky(zenith: [0.30, 0.42, 0.62], horizon: [0.80, 0.66, 0.50])
+}
+
+schedule Main {
+  use_camera(Main)
+  cull_indirect(Vault, Courtyard, Rope, Robin, Sam, HuggingFace, Blades)
+  render_bundle(Vis64) {
+    draw_indirect(Vault, Courtyard, Rope, Robin, Sam, HuggingFace, Blades)
+  }
+  find_shadow_map(Vault, Courtyard, Rope, Robin, Sam, HuggingFace, Blades, size: 2048)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.50, 0.80, 0.33], contact: true)
+  tonemap_aces(ColorHdr, sky: heist_sky)
+}
