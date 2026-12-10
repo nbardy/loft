@@ -1,10 +1,13 @@
-# Standalone Meta Render Engine harness for the Heikegani samurai mask crab (scenes/reefback_lineup/mask.loft):
-# Vis64 + ShadowMap + sun_sky + tonemap_aces on a shallow sandbar at the Titan's sea floor (-1.7), so the
-# armoured legs show whole. A small demo dance (120 BPM) drives every contract channel; `sim_time` pins a frame.
-use self::mask::{mask_sdf, mask_mat}
-use stdlib::integrators::direct::{sun_sky}
-use stdlib::materials::bsdf::{ggx, coat}
-use stdlib::noise::value::{fbm2}
+# Standalone woodblock harness for the Heikegani samurai mask crab (scenes/reefback_lineup/mask.loft), in the
+# Phase-5 lineup's print: matte pigment with the indigo overprint shadow (reefback_woodblock_pigment), the
+# outline-and-paper pass (keylines, engraving hatch, washi grain) and the SUNSET sky, the crab wading in a
+# Prussian-indigo sea at the still water (y 0) with cream swell ribbons and inked foam collars.
+# The crab is five kinds, one per part group, so the outline pass inks the boundaries between them.
+# A small demo dance (120 BPM) drives every contract channel; `sim_time` pins a frame.
+use self::mask::{mask_sdf, mask_shell_sdf, mask_face_sdf, mask_keep_sdf, mask_claws_sdf, mask_legs_sdf, mask_mat}
+use stdlib::styles::reefback_woodblock::{reefback_woodblock_pigment, reefback_sunset_sky}
+use stdlib::materials::bsdf::{lambert}
+use stdlib::noise::value::{fbm2, noise2}
 use stdlib::sdf::solid::{box_sdf}
 
 space World
@@ -23,18 +26,26 @@ fn demo_lift(b: f) -> f = 0.5 + 0.5 * sin(b * 1.57079633)
 fn demo_click(b: f) -> f = 0.5 + 0.5 * cos(b * 6.28318531)
 fn demo_slam(b: f) -> f = clamp((b - 16.0 * floor(b / 16.0) - 10.0) / 4.0, 0.0, 1.0)
 
-kind MaskCrab @World (home_x: f = 0.0, home_z: f = 0.0) {
-  bound(high) =
-    if high { [home_x + 13.0, 12.0, home_z + 11.5]@World }
-    else    { [home_x - 4.5, -2.0, home_z - 11.5]@World }
+# The ink colours are display sRGB; pre-invert the present pass's ACES and the target's encode so the
+# sea and sky print as their inks (as mask.loft does for the crab).
+fn ink_inv_aces(y: f) -> f {
+  let c = clamp(y, 0.0, 0.996)
+  let a = 2.51 - 2.43 * c
+  let b = 0.59 * c - 0.03
+  max((b + sqrt(max(b * b + 4.0 * a * 0.14 * c, 0.0))) / (2.0 * a), 0.0)
+}
+fn ink_lin(c: f) -> f = select(pow((c + 0.055) / 1.055, 2.4), c / 12.92, c <= 0.04045)
+fn ink_display(c: rgb) -> rgb = [ink_inv_aces(ink_lin(c.x)), ink_inv_aces(ink_lin(c.y)), ink_inv_aces(ink_lin(c.z))]
 
+# Each part kind: its group of the crab, clipped to a box that holds it through the whole dance.
+kind MaskShell @World (home_x: f = 0.0, home_z: f = 0.0) {
+  bound(high) = if high { [home_x + 5.5, 4.5, home_z + 5.5]@World } else { [home_x - 4.5, -2.0, home_z - 5.5]@World }
   trace(p) {
     let v = p - [home_x, 0.0, home_z]@World
     let b = demo_beat()
-    let d = mask_sdf([v.x, v.y, v.z], demo_t(), demo_pose_y(b), demo_lean(b), demo_roll(b), demo_yaw(b), demo_lift(b), 0.0, 0.3, demo_slam(b), demo_click(b))
-    max(d, box_sdf(v - [4.25, 5.0, 0.0], [8.75, 7.0, 11.5]))
+    let d = mask_shell_sdf([v.x, v.y, v.z], demo_t(), demo_pose_y(b), demo_lean(b), demo_roll(b), demo_yaw(b), demo_lift(b), 0.0, 0.3, demo_slam(b), demo_click(b))
+    max(d, box_sdf(v - [0.5, 1.25, 0.0], [5.0, 3.25, 5.5]))
   }
-
   material(p, n) {
     let v = p - [home_x, 0.0, home_z]@World
     let b = demo_beat()
@@ -42,42 +53,112 @@ kind MaskCrab @World (home_x: f = 0.0, home_z: f = 0.0) {
   }
 }
 
-# The sandbar at the Titan's sea floor: wet rippled sand with shallow tide pools.
-kind Sandbar @World (radius: f = 40.0) {
-  trace(p) = box_sdf(p - [0.0, -1.76, 0.0]@World, [radius, 0.04, radius])
+kind MaskFace @World (home_x: f = 0.0, home_z: f = 0.0) {
+  bound(high) = if high { [home_x + 7.5, 7.5, home_z + 5.0]@World } else { [home_x - 1.0, -4.0, home_z - 5.0]@World }
+  trace(p) {
+    let v = p - [home_x, 0.0, home_z]@World
+    let b = demo_beat()
+    let d = mask_face_sdf([v.x, v.y, v.z], demo_t(), demo_pose_y(b), demo_lean(b), demo_roll(b), demo_yaw(b), demo_lift(b), 0.0, 0.3, demo_slam(b), demo_click(b))
+    max(d, box_sdf(v - [3.25, 1.75, 0.0], [4.25, 5.75, 5.0]))
+  }
   material(p, n) {
-    let rip = fbm2([p.x * 0.6, 0.0, p.z * 1.1])
-    let pool = smoothstep(0.42, 0.6, rip)
-    let sand = mix([0.40, 0.31, 0.21], [0.70, 0.58, 0.40], rip)
-    let water = [0.10, 0.30, 0.34]
-    ggx(mix(sand, water, pool * 0.6), mix(0.7, 0.1, pool), 0.0) + coat(0.8 * pool, 0.05)
+    let v = p - [home_x, 0.0, home_z]@World
+    let b = demo_beat()
+    mask_mat([v.x, v.y, v.z], n, demo_t(), demo_pose_y(b), demo_lean(b), demo_roll(b), demo_yaw(b), demo_lift(b), 0.0, 0.3, demo_slam(b), demo_click(b))
   }
 }
 
-# A warm low-sun sky (the lineup's golden hour).
-fn mask_sky(rd: rgb, sun: rgb) -> rgb {
-  let up = clamp(rd.y, 0.0, 1.0)
-  let sky = mix([0.86, 0.66, 0.48], [0.22, 0.38, 0.66], sqrt(up))
-  sky + [1.0, 0.8, 0.5] * pow(max(0.0, dot(rd, sun)), 16.0) * 0.6
+kind MaskKeep @World (home_x: f = 0.0, home_z: f = 0.0) {
+  bound(high) = if high { [home_x + 1.5, 9.0, home_z + 5.5]@World } else { [home_x - 3.8, 2.0, home_z - 5.5]@World }
+  trace(p) {
+    let v = p - [home_x, 0.0, home_z]@World
+    let b = demo_beat()
+    let d = mask_keep_sdf([v.x, v.y, v.z], demo_t(), demo_pose_y(b), demo_lean(b), demo_roll(b), demo_yaw(b), demo_lift(b), 0.0, 0.3, demo_slam(b), demo_click(b))
+    max(d, box_sdf(v - [-1.15, 5.5, 0.0], [2.65, 3.5, 5.5]))
+  }
+  material(p, n) {
+    let v = p - [home_x, 0.0, home_z]@World
+    let b = demo_beat()
+    mask_mat([v.x, v.y, v.z], n, demo_t(), demo_pose_y(b), demo_lean(b), demo_roll(b), demo_yaw(b), demo_lift(b), 0.0, 0.3, demo_slam(b), demo_click(b))
+  }
 }
 
+kind MaskClaws @World (home_x: f = 0.0, home_z: f = 0.0) {
+  bound(high) = if high { [home_x + 13.0, 12.5, home_z + 10.5]@World } else { [home_x - 2.0, -3.0, home_z - 8.0]@World }
+  trace(p) {
+    let v = p - [home_x, 0.0, home_z]@World
+    let b = demo_beat()
+    let d = mask_claws_sdf([v.x, v.y, v.z], demo_t(), demo_pose_y(b), demo_lean(b), demo_roll(b), demo_yaw(b), demo_lift(b), 0.0, 0.3, demo_slam(b), demo_click(b))
+    max(d, box_sdf(v - [5.5, 4.75, 1.25], [7.5, 7.75, 9.25]))
+  }
+  material(p, n) {
+    let v = p - [home_x, 0.0, home_z]@World
+    let b = demo_beat()
+    mask_mat([v.x, v.y, v.z], n, demo_t(), demo_pose_y(b), demo_lean(b), demo_roll(b), demo_yaw(b), demo_lift(b), 0.0, 0.3, demo_slam(b), demo_click(b))
+  }
+}
+
+kind MaskLegs @World (home_x: f = 0.0, home_z: f = 0.0) {
+  bound(high) = if high { [home_x + 9.0, 4.5, home_z + 11.0]@World } else { [home_x - 4.5, -2.0, home_z - 11.0]@World }
+  trace(p) {
+    let v = p - [home_x, 0.0, home_z]@World
+    let b = demo_beat()
+    let d = mask_legs_sdf([v.x, v.y, v.z], demo_t(), demo_pose_y(b), demo_lean(b), demo_roll(b), demo_yaw(b), demo_lift(b), 0.0, 0.3, demo_slam(b), demo_click(b))
+    max(d, box_sdf(v - [2.25, 1.25, 0.0], [6.75, 3.25, 11.0]))
+  }
+  material(p, n) {
+    let v = p - [home_x, 0.0, home_z]@World
+    let b = demo_beat()
+    mask_mat([v.x, v.y, v.z], n, demo_t(), demo_pose_y(b), demo_lean(b), demo_roll(b), demo_yaw(b), demo_lift(b), 0.0, 0.3, demo_slam(b), demo_click(b))
+  }
+}
+
+# The sea at the still water: Prussian indigo, long swells of a lighter indigo, broken cream ribbons
+# running across the bow's line of sight, and a white foam collar inked black round everything the crab
+# puts through the surface (legs, the hull's foot).
+kind Sea @World (radius: f = 150.0) {
+  trace(p) = box_sdf(p - [0.0, -0.03, 0.0]@World, [radius, 0.03, radius])
+  material(p, n) {
+    let b = demo_beat()
+    let dm = mask_sdf([p.x, p.y, p.z], demo_t(), demo_pose_y(b), demo_lean(b), demo_roll(b), demo_yaw(b), demo_lift(b), 0.0, 0.3, demo_slam(b), demo_click(b))
+    let swell = smoothstep(0.45, 0.7, fbm2([p.x * 0.12, 0.0, p.z * 0.035]))
+    let w = p.x * 0.16 + 0.45 * sin(p.z * 0.06 + 0.9 * sin(p.x * 0.05))
+    let ribbon = (1.0 - smoothstep(0.012, 0.022, abs(fract(w) - 0.5))) * smoothstep(0.0, 0.25, noise2([p.z * 0.05, floor(w) * 3.7]))
+    let collar = 1.0 - smoothstep(0.32, 0.36, dm)
+    let collar_ink = (1.0 - smoothstep(0.43, 0.47, dm)) * smoothstep(0.34, 0.38, dm)
+    var ink = mix([0.09, 0.15, 0.30], [0.12, 0.20, 0.37], swell)
+    ink = mix(ink, [0.90, 0.84, 0.68], ribbon * 0.9)
+    ink = mix(ink, [0.96, 0.94, 0.88], collar)
+    ink = mix(ink, [0.075, 0.07, 0.09], collar_ink)
+    lambert(ink_display(ink))
+  }
+}
+
+# The Phase-5 SUNSET sky (crimson disc at -x, behind a crab facing +x), printed as its inks.
+fn mask_sky(rd: rgb, sun: rgb) -> rgb = ink_display(reefback_sunset_sky(rd, sun))
+
 camera Main {
-  eye: [27.0, 8.5, 15.0]@World,
-  at:  [2.5, 3.0, 0.0]@World,
-  fov: 40deg
+  eye: [30.0, 4.5, 6.0]@World,
+  at:  [0.0, 3.5, 0.0]@World,
+  fov: 34deg
 }
 
 build {
-  emit MaskCrab(home_x: 0.0, home_z: 0.0)
-  emit Sandbar(radius: 40.0)
+  emit MaskShell(home_x: 0.0, home_z: 0.0)
+  emit MaskFace(home_x: 0.0, home_z: 0.0)
+  emit MaskKeep(home_x: 0.0, home_z: 0.0)
+  emit MaskClaws(home_x: 0.0, home_z: 0.0)
+  emit MaskLegs(home_x: 0.0, home_z: 0.0)
+  emit Sea(radius: 150.0)
 }
 
 schedule Main {
   use_camera(Main)
-  cull_indirect(MaskCrab, Sandbar)
-  render_bundle(Vis64) { draw_indirect(MaskCrab, Sandbar) }
-  find_shadow_map(MaskCrab, size: 2048)
+  cull_indirect(MaskShell, MaskFace, MaskKeep, MaskClaws, MaskLegs, Sea)
+  render_bundle(Vis64) { draw_indirect(MaskShell, MaskFace, MaskKeep, MaskClaws, MaskLegs, Sea) }
+  find_shadow_map(MaskShell, MaskFace, MaskKeep, MaskClaws, MaskLegs, size: 2048)
   tile_classify(Vis64, tile: 8)
-  shade_tiles(Vis64, light: sun_sky, sun: [0.15, 0.8, 0.6])
+  shade_tiles(Vis64, light: reefback_woodblock_pigment, sun: [0.15, 0.8, 0.6])
+  outline_and_paper(ColorHdr)
   tonemap_aces(ColorHdr, sky: mask_sky)
 }

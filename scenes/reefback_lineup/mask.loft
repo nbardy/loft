@@ -14,15 +14,19 @@
 #                0.74..0.86 strike (the palm drives down ahead-right), 0.80..1 wince, sode fling, settle
 #   click_phase  0..1 the crusher's gape (0 shut, 1 the wind-up's wide gape)
 #
+# Part groups (one kind each in a harness, so the woodblock outline pass inks the boundaries between them):
+# mask_shell_sdf (kabuto, mound, sode, tassels), mask_face_sdf, mask_keep_sdf (keep and pines),
+# mask_claws_sdf, mask_legs_sdf; mask_sdf is their min. mask_mat is matte woodblock pigment (lambert).
+#
 # Soundness (derived L target 1): every distance is a stdlib primitive (sphere, capsule, ellipsoid,
 # round_cone, round_box) or a constant-coefficient plane, joined by min/max/smin/ssub with constant k.
 # Moving bones are aligned to +y by map stages so their stepped lames keep constant endpoints. fract,
 # atan2-of-p and asin never touch a distance; they live in mask_mat only.
 use stdlib::sdf::solid::{sphere, capsule, ellipsoid, round_box, round_cone, smin, smax, ssub}
-use stdlib::materials::bsdf::{ggx_bump, coat_bump, sheen, sss}
-use stdlib::materials::chitin::{granules}
-use stdlib::textures::chitin_warp::{carapace_dome_warp, claw_arc_warp}
+use stdlib::materials::bsdf::{lambert}
+use stdlib::textures::chitin_warp::{claw_arc_warp}
 use stdlib::noise::value::{noise2}
+use stdlib::styles::reefback_woodblock::{woodblock_mottle}
 
 space Crab
 space CrabBody
@@ -33,12 +37,18 @@ const INK_BLACK = [0.075, 0.07, 0.09]
 const INK_CREAM = [0.93, 0.88, 0.75]
 const INK_BRICK = [0.66, 0.22, 0.13]
 const INK_BRICK_DARK = [0.42, 0.12, 0.09]
-const INK_MOSS = [0.47, 0.56, 0.24]
-const INK_MOSS_DEEP = [0.20, 0.32, 0.17]
 const INK_STONE = [0.70, 0.63, 0.50]
 const INK_BARK = [0.30, 0.20, 0.14]
-const INK_LACQUER = [0.14, 0.10, 0.12]
-# The one metal the Meta port adds (the brief's brass/gold ridges and shachihoko); the TS prints none.
+# Pass 2 woodblock palette (art direction against the Phase-5 lineup and crab_round4 mask_turnaround):
+# kabuki vermilion for the mask and the joint strips, darker crimson for its creases and mottle,
+# jet urushi for the kabuto, brows and lamellae, warm cream rope, the lineup's moss.
+const INK_VERMILION = [0.74, 0.19, 0.11]
+const INK_CRIMSON = [0.47, 0.09, 0.06]
+const INK_JET = [0.10, 0.08, 0.11]
+const INK_ROPE = [0.93, 0.86, 0.68]
+const INK_PINE = [0.44, 0.54, 0.22]
+const INK_PINE_DEEP = [0.18, 0.30, 0.15]
+# Gilt accents the port adds (brim lip, eave tips, finial, shachihoko), printed as a flat gold pigment.
 const BRASS = [0.86, 0.64, 0.30]
 
 # ---- shared numbers ----
@@ -547,13 +557,16 @@ fn mk_claw_d[S](q: p3@S, s: f, t: f, claw_lift: f, claw_out: f, small_lift: f, s
     let sg = select(-1.0, 1.0, fi == 1u)
     # The dactyl (outer, +x) opens by the whole gape, the fixed finger by 0.35 of it.
     let opens = select(0.35, 1.0, fi == 1u)
-    let seg = 0.95 * len * 0.25
+    # Hooked pincers (pass 2): four round cones tapering 24% each to a 0.02 point, curling 0.27 rad a
+    # segment toward the other finger (was 0.2 on fat capsules, which read stubby).
+    let seg = 0.95 * len * 0.27
     var pk = [sg * 0.28 * fat, 0.88 * len, 0.0]
     for k in 0..4 {
-      let ak = sg * (gape * opens + 0.12 - 0.2 * (f32(k) + 0.5))
-      let pn = pk + [sin(ak), cos(ak), -0.12] * seg
-      let rk = 0.44 * fat * (1.0 - 0.22 * f32(k))
-      d = min(d, capsule(pm.p, pm.pt(pk.x, pk.y, pk.z), pm.pt(pn.x, pn.y, pn.z), rk))
+      let ak = sg * (gape * opens + 0.16 - 0.27 * (f32(k) + 0.5))
+      let pn = pk + [sin(ak), cos(ak), -0.10] * seg
+      let ra = 0.40 * fat * (1.0 - 0.24 * f32(k))
+      let rb = select(0.40 * fat * (1.0 - 0.24 * f32(k + 1u)), 0.02, k == 3u)
+      d = min(d, round_cone(pm.p, pm.pt(pk.x, pk.y, pk.z), pm.pt(pn.x, pn.y, pn.z), ra, rb))
       pk = pn
     }
   }
@@ -564,7 +577,8 @@ fn mk_claw_d[S](q: p3@S, s: f, t: f, claw_lift: f, claw_out: f, small_lift: f, s
 # The distance
 # ============================================================================================
 
-pub fn mask_sdf(p: v3, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f, claw_out: f, small_lift: f, slam_phase: f, click_phase: f) -> f {
+# The kabuto, the mound (smoothly earthed onto the bowl), the sode and the tassels.
+pub fn mask_shell_sdf(p: v3, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f, claw_out: f, small_lift: f, slam_phase: f, click_phase: f) -> f {
   let q = [p.x, p.y, p.z]@Crab
   let o = [0.0, 0.0, 0.0]@Crab
   let bo = mk_body_origin(pose_y, lean_z)
@@ -572,32 +586,67 @@ pub fn mask_sdf(p: v3, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f
   let bv0 = b.p - b.pt(0.0, 0.0, 0.0)
   let bv = [bv0.x, bv0.y, bv0.z]
   let bq = mk_cb(bv)
+  let d = min(smin(mk_hull_d(bv), mk_mound_d(bv), 0.35), mk_sode_d(bq, mk_sode_angle(t, slam_phase)))
+  min(d, mk_tassel_d([bv.x, bv.y, abs(bv.z)]@CrabBody, t, slam_phase))
+}
+
+# The war mask in its face frame (tilted 0.4 plus the mood's nod).
+pub fn mask_face_sdf(p: v3, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f, claw_out: f, small_lift: f, slam_phase: f, click_phase: f) -> f {
+  let q = [p.x, p.y, p.z]@Crab
+  let o = [0.0, 0.0, 0.0]@Crab
+  let bo = mk_body_origin(pose_y, lean_z)
+  map b = q |> move(o - [bo.x, bo.y, bo.z]@Crab) |> rot_y(yaw) |> rot_x(roll) |> rot_z(mk_pitch(slam_phase))
+  let bv0 = b.p - b.pt(0.0, 0.0, 0.0)
+  let bv = [bv0.x, bv0.y, bv0.z]
   let w = mk_mood(claw_lift, slam_phase)
   let fa = mk_face_a(w)
   let fb = mk_face_b(w)
-  map fm = bq |> move([0.0, 0.0, 0.0]@CrabBody - [0.85, 0.1, 0.0]@CrabBody) |> rot_z(MASK_TILT + fb.z)
+  map fm = mk_cb(bv) |> move([0.0, 0.0, 0.0]@CrabBody - [0.85, 0.1, 0.0]@CrabBody) |> rot_z(MASK_TILT + fb.z)
   let fv0 = fm.p - fm.pt(0.0, 0.0, 0.0)
-  let fv = [fv0.x, fv0.y, fv0.z]
-  # Kabuto, mound (smoothly earthed onto the bowl), sode, tassels.
-  var d = smin(mk_hull_d(bv), mk_mound_d(bv), 0.35)
-  d = min(d, mk_sode_d(bq, mk_sode_angle(t, slam_phase)))
-  d = min(d, mk_tassel_d([bv.x, bv.y, abs(bv.z)]@CrabBody, t, slam_phase))
-  d = min(d, mk_face_d(fv, fa, fb))
-  # The keep and its pines.
-  d = min(d, min(mk_keep_stone_d(bv), mk_keep_wall_d(bv)))
-  d = min(d, min(mk_keep_roof_d(bv), mk_keep_gold_d(bv)))
-  d = min(d, min(mk_pine_trunk_d(bv), mk_pine_pad_d(bv)))
-  # Gauntlet claws in the body frame.
-  d = min(d, min(mk_claw_d(bq, 1.0, t, claw_lift, claw_out, small_lift, slam_phase, click_phase), mk_claw_d(bq, -1.0, t, claw_lift, claw_out, small_lift, slam_phase, click_phase)))
-  # Armoured legs in the ground frame (feet planted on the sea floor).
+  mk_face_d([fv0.x, fv0.y, fv0.z], fa, fb)
+}
+
+# The keep and its two pines.
+pub fn mask_keep_sdf(p: v3, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f, claw_out: f, small_lift: f, slam_phase: f, click_phase: f) -> f {
+  let q = [p.x, p.y, p.z]@Crab
+  let o = [0.0, 0.0, 0.0]@Crab
+  let bo = mk_body_origin(pose_y, lean_z)
+  map b = q |> move(o - [bo.x, bo.y, bo.z]@Crab) |> rot_y(yaw) |> rot_x(roll) |> rot_z(mk_pitch(slam_phase))
+  let bv0 = b.p - b.pt(0.0, 0.0, 0.0)
+  let bv = [bv0.x, bv0.y, bv0.z]
+  let d = min(min(mk_keep_stone_d(bv), mk_keep_wall_d(bv)), min(mk_keep_roof_d(bv), mk_keep_gold_d(bv)))
+  min(d, min(mk_pine_trunk_d(bv), mk_pine_pad_d(bv)))
+}
+
+# The two gauntlet claws in the body frame.
+pub fn mask_claws_sdf(p: v3, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f, claw_out: f, small_lift: f, slam_phase: f, click_phase: f) -> f {
+  let q = [p.x, p.y, p.z]@Crab
+  let o = [0.0, 0.0, 0.0]@Crab
+  let bo = mk_body_origin(pose_y, lean_z)
+  map b = q |> move(o - [bo.x, bo.y, bo.z]@Crab) |> rot_y(yaw) |> rot_x(roll) |> rot_z(mk_pitch(slam_phase))
+  let bv0 = b.p - b.pt(0.0, 0.0, 0.0)
+  let bv = [bv0.x, bv0.y, bv0.z]
+  let bq = mk_cb(bv)
+  min(mk_claw_d(bq, 1.0, t, claw_lift, claw_out, small_lift, slam_phase, click_phase), mk_claw_d(bq, -1.0, t, claw_lift, claw_out, small_lift, slam_phase, click_phase))
+}
+
+# The eight armoured legs in the ground frame (feet planted on the sea floor).
+pub fn mask_legs_sdf(p: v3, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f, claw_out: f, small_lift: f, slam_phase: f, click_phase: f) -> f {
+  let q = [p.x, p.y, p.z]@Crab
+  var d = 1000.0
   for k in 0..8 {
     d = min(d, mk_leg_d(q, k, pose_y, lean_z, roll, yaw, slam_phase))
   }
   d
 }
 
+pub fn mask_sdf(p: v3, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f, claw_out: f, small_lift: f, slam_phase: f, click_phase: f) -> f {
+  let d = min(min(mask_shell_sdf(p, t, pose_y, lean_z, roll, yaw, claw_lift, claw_out, small_lift, slam_phase, click_phase), mask_face_sdf(p, t, pose_y, lean_z, roll, yaw, claw_lift, claw_out, small_lift, slam_phase, click_phase)), mask_keep_sdf(p, t, pose_y, lean_z, roll, yaw, claw_lift, claw_out, small_lift, slam_phase, click_phase))
+  min(d, min(mask_claws_sdf(p, t, pose_y, lean_z, roll, yaw, claw_lift, claw_out, small_lift, slam_phase, click_phase), mask_legs_sdf(p, t, pose_y, lean_z, roll, yaw, claw_lift, claw_out, small_lift, slam_phase, click_phase)))
+}
+
 # ============================================================================================
-# The paint (mask_mat): one lobe stack, its parameters chosen per part
+# The paint (mask_mat): flat woodblock pigment chosen per part
 # ============================================================================================
 
 # The woodblock's crisp ink edge (titan/ink.ts cut): 1 where x is above `at`; a line of half-width w on d = 0.
@@ -606,6 +655,22 @@ fn mk_line(d: f, w: f) -> f = 1.0 - mk_cut(abs(d), w)
 fn mk_inside(d: f) -> f = 1.0 - mk_cut(d, 0.0)
 fn mk_bump(d: f) -> f = 1.0 - smoothstep(0.0, 1.0, d)
 fn mk_ell(x: f, y: f, cx: f, cy: f, rx: f, ry: f) -> f = length([(x - cx) / rx, (y - cy) / ry])
+
+# The TS inks are display (sRGB) colours, and the woodblock light passes a lit pigment through unchanged
+# before the present pass applies ACES and the sRGB target encodes. Feeding the ink raw prints the
+# vermilion as salmon and the jet as grey; this pre-inverts both (Narkowicz fit, sRGB decode) so a lit
+# pigment displays exactly as its ink.
+fn mk_inv_aces(y: f) -> f {
+  let c = clamp(y, 0.0, 0.996)
+  let a = 2.51 - 2.43 * c
+  let b = 0.59 * c - 0.03
+  max((b + sqrt(max(b * b + 4.0 * a * 0.14 * c, 0.0))) / (2.0 * a), 0.0)
+}
+fn mk_lin(c: f) -> f = select(pow((c + 0.055) / 1.055, 2.4), c / 12.92, c <= 0.04045)
+fn mk_display(c: rgb) -> rgb = [mk_inv_aces(mk_lin(c.x)), mk_inv_aces(mk_lin(c.y)), mk_inv_aces(mk_lin(c.z))]
+
+# The nearest part so far as [distance, id, runner-up distance]: the runner-up prints the seam between parts.
+fn mk_pick(s: rgb, d: f, id: f) -> rgb = select([s.x, s.y, min(s.z, d)], [d, id, s.x], d < s.x)
 
 # The face's ink at a point of the sphere patch (face/mask.ts paint), and [lacquer share, ink-black share].
 fn mk_face_ink(fv: rgb, fa: v4, fb: v4) -> rgb {
@@ -659,12 +724,15 @@ fn mk_face_ink(fv: rgb, fa: v4, fb: v4) -> rgb {
   let brim_d = 0.86 - (yy + xx * xx * -0.25)
   let lacquer = max(guard, mk_inside(brim_d))
   let lacquer_edge = max(mk_line(guard_d, 0.012) * smoothstep(0.35, 0.25, yy), mk_line(brim_d, 0.012))
-  var ink = mix(INK_BRICK, INK_BRICK_DARK, kumadori)
+  # Vermilion with crimson woodblock mottle (titan/ink.ts mottle on the mask's own coordinates) and
+  # crimson kumadori strokes.
+  let blot = woodblock_mottle(a * 0.16 + 0.5, b * 0.16 + 0.5)
+  var ink = mix(mix(INK_VERMILION, INK_CRIMSON, blot * 0.55), INK_CRIMSON, kumadori)
   ink = mix(ink, INK_BLACK, max(creases, chin_line))
   ink = mix(ink, INK_BLACK, liner)
   ink = mix(ink, INK_BLACK, lip_edge * within)
   ink = mix(ink, mouth_ink, max(lips_apart, band * clamp(drop * 4.0, 0.0, 1.0)) * within)
-  ink = mix(ink, INK_LACQUER, lacquer)
+  ink = mix(ink, INK_JET, lacquer)
   ink = mix(ink, INK_CREAM, lacquer_edge)
   mix(ink, INK_BLACK, mk_line(rho - 0.955, 0.012))
 }
@@ -700,7 +768,7 @@ fn mk_eye_ink(fv: rgb, t: f, w: rgb, fa: v4, fb: v4) -> rgb {
   let lash = max(mk_line(y - y_u, 0.09), mk_line(y - y_l, 0.05))
   let pupil = mk_cut(pupil_r, length([x - gx, y - gy]))
   let white = mix(INK_CREAM, INK_BLACK, pupil)
-  let lid = mix(INK_BRICK, INK_BRICK_DARK, mk_cut(y, y_u))
+  let lid = mix(INK_VERMILION, INK_CRIMSON, mk_cut(y, y_u))
   let front = mix(mix(lid, white, open), INK_BLACK, max(lash, mk_cut(r, 0.88)))
   mix(INK_BLACK, front, smoothstep(-0.05, 0.02, l.x))
 }
@@ -723,193 +791,117 @@ pub fn mask_mat(p: v3, n: rgb, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw
   let fv = [fv0.x, fv0.y, fv0.z]
   let fvm = [fv.x, fv.y, abs(fv.z)]
 
-  # Which part: the nearest group (sub-parts of the face by their own distances).
-  var id = 1.0
-  var best = mk_hull_d(bv)
-  let dm = mk_mound_d(bv)
-  if dm < best {
-    best = dm
-    id = 9.0
-  }
-  let dsode = mk_sode_d(bq, mk_sode_angle(t, slam_phase))
-  if dsode < best {
-    best = dsode
-    id = 7.0
-  }
-  let dtas = mk_tassel_d([bv.x, bv.y, abs(bv.z)]@CrabBody, t, slam_phase)
-  if dtas < best {
-    best = dtas
-    id = 8.0
-  }
-  let dface = mk_face_d(fv, fa, fb)
-  if dface < best {
-    best = dface
-    id = 2.0
-  }
-  let dstone = mk_keep_stone_d(bv)
-  if dstone < best {
-    best = dstone
-    id = 10.0
-  }
-  let dwall = mk_keep_wall_d(bv)
-  if dwall < best {
-    best = dwall
-    id = 11.0
-  }
-  let droof = mk_keep_roof_d(bv)
-  if droof < best {
-    best = droof
-    id = 12.0
-  }
-  let dgold = mk_keep_gold_d(bv)
-  if dgold < best {
-    best = dgold
-    id = 13.0
-  }
-  let dtrunk = mk_pine_trunk_d(bv)
-  if dtrunk < best {
-    best = dtrunk
-    id = 14.0
-  }
-  let dpad = mk_pine_pad_d(bv)
-  if dpad < best {
-    best = dpad
-    id = 15.0
-  }
-  let dclaw = min(mk_claw_d(bq, 1.0, t, claw_lift, claw_out, small_lift, slam_phase, click_phase), mk_claw_d(bq, -1.0, t, claw_lift, claw_out, small_lift, slam_phase, click_phase))
-  if dclaw < best {
-    best = dclaw
-    id = 16.0
-  }
+  # Which part: the nearest, with the runner-up for the seam.
+  var s = [mk_hull_d(bv), 1.0, 1000.0]
+  s = mk_pick(s, mk_mound_d(bv), 9.0)
+  s = mk_pick(s, mk_sode_d(bq, mk_sode_angle(t, slam_phase)), 7.0)
+  s = mk_pick(s, mk_tassel_d([bv.x, bv.y, abs(bv.z)]@CrabBody, t, slam_phase), 8.0)
+  s = mk_pick(s, mk_face_d(fv, fa, fb), 2.0)
+  s = mk_pick(s, mk_keep_stone_d(bv), 10.0)
+  s = mk_pick(s, mk_keep_wall_d(bv), 11.0)
+  s = mk_pick(s, mk_keep_roof_d(bv), 12.0)
+  s = mk_pick(s, mk_keep_gold_d(bv), 13.0)
+  s = mk_pick(s, mk_pine_trunk_d(bv), 14.0)
+  s = mk_pick(s, mk_pine_pad_d(bv), 15.0)
+  s = mk_pick(s, min(mk_claw_d(bq, 1.0, t, claw_lift, claw_out, small_lift, slam_phase, click_phase), mk_claw_d(bq, -1.0, t, claw_lift, claw_out, small_lift, slam_phase, click_phase)), 16.0)
   var dleg = 1000.0
   var leg_k = 0.0  # f: a `var` of a u literal is inferred i here, and the loop counter is u
   for k in 0..8 {
     let dk = mk_leg_d(q, k, pose_y, lean_z, roll, yaw, slam_phase)
     if dk < dleg {
-    dleg = dk
-    leg_k = f32(k)
+      dleg = dk
+      leg_k = f32(k)
+    }
   }
-  }
-  if dleg < best {
-    best = dleg
-    id = 17.0
-  }
+  s = mk_pick(s, dleg, 17.0)
+  var id = s.y
+  # The seam: an ink line where another part comes within 0.035 of this one (half-width 0.035..0.07).
+  var seam = 1.0 - smoothstep(0.035, 0.07, s.z - s.x)
   if id == 2.0 {
     # Inside the face group: eyes, brows, teeth and tusks, the brim; else the painted sphere patch.
+    # Each sub-part is outlined by a ring of ink on the face around it (0.02..0.07 off it).
     let de = mk_fell(fvm, 1.1, 0.15, -0.02, [0.24, 0.8, 0.8])
     let dbr = min(mk_brow_d(fv, 1.0, fa.x, fa.y, fa.z), mk_brow_d(fv, -1.0, fa.x, fa.y, fa.z))
     let dte = mk_teeth_d(fvm, fa, fb)
-    let back = 1.2 - fv.x
-    let dbrim = max(max(max(sphere(fv, MASK_R + 0.42), mk_window(fv, -0.22)), -mk_window(fv, 0.2)), max(0.55 - fv.y, back))
+    let dbrim = max(max(max(sphere(fv, MASK_R + 0.42), mk_window(fv, -0.22)), -mk_window(fv, 0.2)), max(0.55 - fv.y, 1.2 - fv.x))
     let near = 0.02
     if dbrim < near { id = 6.0 }
     if de < near { id = 3.0 }
     if dbr < near { id = 4.0 }
     if dte < near { id = 5.0 }
+    let dsub = min(min(de, dbr), min(dte, dbrim))
+    seam = max(seam, smoothstep(0.015, 0.025, dsub) * (1.0 - smoothstep(0.06, 0.075, dsub)))
   }
 
-  # Defaults: wet lacquered chitin.
-  var albedo = INK_LACQUER
-  var rough = 0.16
-  var metal = 0.0
-  var coat_w = 0.9
-  var coat_r = 0.05
-  var sheen_c = [0.0, 0.0, 0.0]
-  var sss_c = [0.0, 0.0, 0.0]
-  var tilt = [0.0, 0.0, 0.0]
-
+  var albedo = INK_JET
   if id == 1.0 {
-    # The kabuto bowl: black urushi ribbed front to back with brass suji, a red band laced cream low
-    # round it, brick-dark beneath (kabuto.ts paint; the ribs gilded in this port).
+    # The kabuto bowl: jet urushi plates in a vermilion grid (suji ribs front to back, lame rows round),
+    # a vermilion band laced with cream rope low round it, crimson-dark beneath (kabuto.ts paint).
     let e = (bv - HULL_C) / HULL_R
     let up = e.y / max(length(e), 0.001)
     let psi = atan2(e.y, e.z)
     let mm = (bv.x + 2.6) / 6.9
-    let ribs = 1.0 - mk_cut(abs(sin(psi * 11.0)), 0.09)
-    let lace = 1.0 - mk_cut(abs(sin(mm * 70.0 + psi * 6.0)), 0.18)
-    let band = mix(INK_BRICK, INK_CREAM, lace * 0.85)
-    let lines = max(mk_line(up + 0.15, 0.012), mk_line(up + 0.5, 0.012))
+    let ribs = 1.0 - mk_cut(abs(sin(psi * 9.0)), 0.07)
+    let rows = 1.0 - mk_cut(abs(fract(up * 4.0 + 0.1) - 0.5), 0.45)
+    let lace = 1.0 - mk_cut(abs(sin(mm * 70.0 + psi * 6.0)), 0.22)
+    let band = mix(INK_VERMILION, INK_ROPE, lace * 0.9)
+    let lines = max(mk_line(up + 0.15, 0.02), mk_line(up + 0.5, 0.02))
     let bowl = mk_cut(up, -0.15)
-    albedo = mix(mix(mix(INK_BRICK_DARK, band, mk_cut(up, -0.5)), INK_LACQUER, bowl), INK_BLACK, lines)
-    albedo = mix(albedo, BRASS, ribs * bowl)
-    metal = ribs * bowl
-    rough = mix(mix(0.42, 0.16, bowl), 0.28, ribs * bowl)
-    coat_w = mix(0.55, 0.9, bowl)
-    # Granules on the conformal dome coordinates; the gilt ribs stand as ridges.
-    let dome = carapace_dome_warp(bv - HULL_C, HULL_R)
-    tilt = granules(dome, n, 0.16, 0.25) * (1.0 - bowl * 0.7)
+    let plates = mix(INK_JET, INK_VERMILION, max(ribs, rows) * 0.9)
+    albedo = mix(mix(mix(INK_CRIMSON, band, mk_cut(up, -0.5)), plates, bowl), INK_BLACK, lines)
   }
   if id == 2.0 {
     albedo = mk_face_ink(fv, fa, fb)
-    rough = 0.36
-    coat_w = 0.6
-    coat_r = 0.08
-    sss_c = INK_BRICK * 0.18
-    tilt = granules(bv, n, 0.11, 0.3)
   }
   if id == 3.0 {
     albedo = mk_eye_ink(fv, t, w, fa, fb)
-    rough = 0.22
-    coat_w = 1.0
-    coat_r = 0.03
   }
   if id == 4.0 {
-    # Black lacquer with red edges above and below (the helmet's own trim).
+    # Jet brow plates with vermilion edges above and below (the helmet's own trim).
     let edge = 1.0 - smoothstep(0.15, 0.2, abs(length(fv) - (MASK_R + 0.3)))
-    albedo = mix(INK_LACQUER, INK_BRICK, edge)
+    albedo = mix(INK_JET, INK_VERMILION, edge)
   }
   if id == 5.0 {
     # Teeth, fangs and tusks: cream ivory with black gaps between the teeth.
-    let s = atan2(fv.z, fv.x) * MASK_R / 1.9
-    let tooth = mk_line(fract(s * 5.5 + 0.5) - 0.5, 0.045)
+    let s5 = atan2(fv.z, fv.x) * MASK_R / 1.9
+    let tooth = mk_line(fract(s5 * 5.5 + 0.5) - 0.5, 0.045)
     let tusky = smoothstep(1.3, 1.5, abs(atan2(fv.z, fv.x) * MASK_R))
     albedo = mix(mix(INK_CREAM, INK_BLACK, tooth * (1.0 - tusky)), INK_CREAM * [1.0, 0.95, 0.82], tusky)
-    rough = 0.32
-    coat_w = 0.35
-    sss_c = INK_CREAM * 0.12
   }
   if id == 6.0 {
-    # The brim: lacquer, a cream key line round its foot, a brass lip at its crest.
+    # The brim: jet, a cream key line round its foot, a gilt lip at its crest.
     let lip = smoothstep(0.32, 0.4, length(fv) - MASK_R)
     let key = mk_line(length(fv) - MASK_R - 0.2, 0.02)
-    albedo = mix(mix(INK_LACQUER, INK_CREAM, key), BRASS, lip)
-    metal = lip
-    rough = mix(0.16, 0.3, lip)
+    albedo = mix(mix(INK_JET, INK_CREAM, key), BRASS, lip)
   }
   if id == 7.0 {
-    # Sode: black lacquer scales, black seams between rows, red laces down every other scale edge,
-    # cream knots, the top row a red bar (kanmuri-ita) with a cream edge.
+    # Sode: jet scales, black seams between rows, vermilion laces down every other scale edge, cream
+    # knots, the top row a vermilion bar (kanmuri-ita) with a cream edge.
     let ab = mk_sode_ab(bq, mk_sode_angle(t, slam_phase))
     let aa = ab.x
     let bb = ab.y
     let row = fract(bb * 6.0)
     let scale = fract(aa * 18.0)
-    let scales = mix(INK_LACQUER, INK_BLACK, max(1.0 - mk_cut(row, 0.08), 1.0 - mk_cut(abs(scale - 0.5), 0.03)))
+    let scales = mix(INK_JET, INK_BLACK, max(1.0 - mk_cut(row, 0.08), 1.0 - mk_cut(abs(scale - 0.5), 0.03)))
     let lace_at = abs(fract(aa * 9.0) - 0.5)
     let lace = 1.0 - mk_cut(lace_at, 0.05)
     let knot = (1.0 - mk_cut(lace_at, 0.11)) * (1.0 - mk_cut(abs(row - 0.16), 0.06))
-    let laced = mix(mix(scales, INK_BRICK, lace), INK_CREAM, knot)
+    let laced = mix(mix(scales, INK_VERMILION, lace), INK_ROPE, knot)
     let crown = 1.0 - mk_cut(bb, 0.1)
-    albedo = mix(laced, mix(INK_BRICK, INK_CREAM, mk_cut(bb, 0.085)), crown)
+    albedo = mix(laced, mix(INK_VERMILION, INK_CREAM, mk_cut(bb, 0.085)), crown)
   }
   if id == 8.0 {
-    # Tassel: red cord, a cream knot, brick-dark threads in the tuft.
+    # Tassel: vermilion cord, a cream knot, crimson threads in the tuft.
     let kp = mk_tassel_pt(0.3, t, slam_phase)
     let knot = 1.0 - smoothstep(0.2, 0.3, length([bv.x, bv.y, abs(bv.z)] - kp))
     let tuft = smoothstep(-0.3, -0.5, bv.y - kp.y)
     let threads = (1.0 - mk_cut(abs(sin(atan2(bv.x + 2.6, abs(bv.z) - 0.9) * 10.0)), 0.25)) * tuft
-    albedo = mix(mix(INK_BRICK, INK_CREAM, knot), INK_BRICK_DARK, threads)
-    rough = 0.7
-    coat_w = 0.0
-    sheen_c = INK_BRICK * 0.4
+    albedo = mix(mix(INK_VERMILION, INK_CREAM, knot), INK_CRIMSON, threads)
   }
   if id == 9.0 {
     # The mound: moss in patches of deep moss.
     let patch = mk_cut(sin(bv.x * 8.4) * sin(bv.z * 6.3) + 0.3 * noise2([bv.x * 2.0, bv.z * 2.0]), 0.45)
-    albedo = mix(INK_MOSS, INK_MOSS_DEEP, patch)
-    rough = 0.85
-    coat_w = 0.0
-    sheen_c = INK_MOSS * 0.25
+    albedo = mix(INK_PINE, INK_PINE_DEEP, patch)
   }
   if id == 10.0 {
     # The battered stone base: courses and staggered joints in bark-dark mortar.
@@ -917,9 +909,7 @@ pub fn mask_mat(p: v3, n: rgb, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw
     let course = 1.0 - mk_cut(abs(fract(mm * 3.0) - 0.5), 0.04)
     let around = atan2(bv.z, bv.x + 0.7) * 0.15915494 + 0.5
     let joint = 1.0 - mk_cut(abs(fract(around * 8.0 + fract(mm * 2.5)) - 0.5), 0.04)
-    albedo = mix(INK_STONE, INK_BARK, min(course + joint, 1.0) * 0.8) * (0.9 + 0.1 * noise2([bv.x * 6.0, bv.y * 6.0 + bv.z * 6.0]))
-    rough = 0.85
-    coat_w = 0.0
+    albedo = mix(INK_STONE, INK_BARK, min(course + joint, 1.0) * 0.85) * (0.9 + 0.1 * noise2([bv.x * 6.0, bv.y * 6.0 + bv.z * 6.0]))
   }
   if id == 11.0 {
     # White plaster walls: a black board skirt at each foot, a band of black windows, black under the eave.
@@ -932,63 +922,46 @@ pub fn mask_mat(p: v3, n: rgb, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw
     let win = (1.0 - mk_cut(abs(fract(around * rows) - 0.5), 0.13)) * mk_cut(mm, 0.45) * (1.0 - mk_cut(mm, 0.75))
     let top = mk_cut(mm, 0.92)
     albedo = mix(mix(INK_CREAM, INK_BLACK, min(skirt + win, 1.0)), INK_BLACK, top)
-    rough = mix(0.88, 0.2, min(skirt + win + top, 1.0))
-    coat_w = mix(0.0, 0.8, min(skirt + win + top, 1.0))
   }
   if id == 12.0 {
-    # Red tiled roofs: tile columns, a black lacquer eave edge, gilt hips.
+    # Red tiled roofs: tile columns, a black eave edge, gilt hips.
     let around = atan2(bv.z, bv.x + 0.7) * 0.15915494 + 0.5
     let tiles = 1.0 - mk_cut(abs(fract(around * 48.0) - 0.5), 0.12)
     let y0 = select(select(4.45, 5.4, bv.y > 5.2), 6.15, bv.y > 6.05)
     let eave = 1.0 - smoothstep(0.05, 0.08, bv.y - y0)
     let hip = 1.0 - smoothstep(0.03, 0.06, abs(abs(bv.x + 0.7) - abs(bv.z)))
     albedo = mix(mix(mix(INK_BRICK, INK_BRICK_DARK, tiles * 0.9), INK_BLACK, eave), BRASS, hip * (1.0 - eave))
-    metal = hip * (1.0 - eave)
-    rough = mix(0.45, 0.2, eave)
-    coat_w = mix(0.3, 0.9, eave)
   }
   if id == 13.0 {
     albedo = BRASS
-    metal = 1.0
-    rough = 0.25
-    coat_w = 0.0
   }
   if id == 14.0 {
     # Bark with dark cracks.
     let crack = 1.0 - mk_cut(abs(sin(bv.y * 11.0 + sin(bv.x * 7.0) * 2.0)), 0.25)
     albedo = mix(INK_BARK, INK_BLACK, crack * 0.7)
-    rough = 0.9
-    coat_w = 0.0
   }
   if id == 15.0 {
     # Needle pads: needle strokes on top, a deep-moss band beneath.
     let needles = 1.0 - mk_cut(abs(sin(bv.x * 9.0 + bv.z * 13.0 + 2.0 * noise2([bv.x * 3.0, bv.z * 3.0]))), 0.35)
     let under = smoothstep(0.1, -0.35, n.y)
-    albedo = mix(mix(INK_MOSS, INK_MOSS_DEEP, needles * 0.85), INK_MOSS_DEEP * 0.8, under)
-    rough = 0.8
-    coat_w = 0.0
-    sheen_c = INK_MOSS * 0.35
-    sss_c = INK_MOSS_DEEP * 0.3
+    albedo = mix(mix(INK_PINE, INK_PINE_DEEP, needles * 0.85), INK_PINE_DEEP * 0.8, under)
   }
   if id == 16.0 {
     albedo = mk_claw_ink(bv, t, claw_lift, claw_out, small_lift, slam_phase, click_phase)
-    tilt = granules(bv, n, 0.09, 0.25)
-    rough = 0.2
   }
   if id == 17.0 {
     albedo = mk_leg_ink(p, u32(leg_k), pose_y, lean_z, roll, yaw, slam_phase)
-    tilt = granules(bv, n, 0.08, 0.25)
-    rough = 0.2
   }
-  ggx_bump(albedo, rough, metal, tilt) + sss(sss_c, 0.25) + sheen(sheen_c, 0.55) + coat_bump(coat_w, coat_r, tilt * 0.3)
+  # Matte mineral pigment, the seams inked; no specular or coat (the print has no gloss).
+  lambert(mk_display(mix(albedo, INK_BLACK, seam)))
 }
 
 # A lacquer lame band (legs/armoured.ts, claws/gauntlet.ts): lacquer, a red band at the flared lower
 # edge, a black line where the next lame starts over it.
-fn mk_lame_ink(ph: f) -> rgb = mix(mix(INK_LACQUER, INK_BRICK, mk_cut(ph, 0.9)), INK_BLACK, 1.0 - mk_cut(ph, 0.05))
+fn mk_lame_ink(ph: f) -> rgb = mix(mix(INK_JET, INK_VERMILION, mk_cut(ph, 0.86)), INK_BLACK, 1.0 - mk_cut(ph, 0.05))
 fn mk_rope_ink(m: f, v: f) -> rgb {
   let twist = 1.0 - mk_cut(abs(sin(m * 30.0 + v * 12.566)), 0.35)
-  mix(INK_CREAM, INK_BARK, twist * 0.8)
+  mix(INK_ROPE, INK_BARK, twist * 0.7)
 }
 
 fn mk_leg_ink(p: v3, k: u, pose_y: f, lean_z: f, roll: f, yaw: f, slam: f) -> rgb {
@@ -1013,7 +986,7 @@ fn mk_leg_ink(p: v3, k: u, pose_y: f, lean_z: f, roll: f, yaw: f, slam: f) -> rg
   if s3.x < best {
     # The dactyl: red, then a cream point, the tip black.
     best = s3.x
-    col = mix(mix(INK_BRICK, INK_CREAM, mk_cut(s3.y, 0.55)), INK_BLACK, mk_cut(s3.y, 0.92))
+    col = mix(mix(INK_VERMILION, INK_CREAM, mk_cut(s3.y, 0.55)), INK_BLACK, mk_cut(s3.y, 0.92))
   }
   # Cord bindings at the knee and the ankle.
   let cord = max(1.0 - smoothstep(0.30, 0.34, length(v - knee)), 1.0 - smoothstep(0.19, 0.23, length(v - end)))
@@ -1046,15 +1019,15 @@ fn mk_claw_ink(bv: rgb, t: f, claw_lift: f, claw_out: f, small_lift: f, slam: f,
   if palm_m > 0.0 {
     # Palm: black lacquer plates, each with a thin red lower edge, a cream cord at the wrist end.
     let pp = fract(palm_m * 4.0)
-    let plate = mix(mix(INK_LACQUER, INK_BRICK, mk_cut(pp, 0.88)), INK_BLACK, 1.0 - mk_cut(pp, 0.05))
+    let plate = mix(mix(INK_JET, INK_VERMILION, mk_cut(pp, 0.86)), INK_BLACK, 1.0 - mk_cut(pp, 0.05))
     let wcord = 1.0 - mk_cut(abs(palm_m - 0.12), 0.06)
     col = mix(plate, mk_rope_ink(palm_m * 4.0, bv.y), wcord)
   }
   if palm_m > 0.86 {
-    # Fingers: red to a cream point, the tip black (finger m along the curled horn).
-    let tip = wrist + along * (len * 1.75)
+    # Fingers: a vermilion cuff at the root, then ivory to the hooked point (finger m along the horn).
+    let tip = wrist + along * (len * 1.7)
     let fm = claw_arc_warp(bv, wrist + along * (0.88 * len), tip, 0.0).x
-    col = mix(mix(INK_BRICK, INK_CREAM, mk_cut(fm, 0.62)), INK_BLACK, mk_cut(fm, 0.965))
+    col = mix(mix(INK_VERMILION, INK_CREAM, mk_cut(fm, 0.16)), INK_BLACK, mk_cut(fm, 0.985))
   }
   col
 }
