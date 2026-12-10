@@ -1,0 +1,83 @@
+# One ground-aligned, raymarched hide specimen with a raised shield and a bronze fitting.
+use stdlib::sdf::shape_detail::{joint_crease_fold, plate_step_fold, sdf_curvature_masks, contact_seam_mask,
+  ground_weather_masks, growth_flow_pattern, dermal_tubercle_bump}
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::sky::environment::{sky_color}
+
+fn shield(p: p3@World) -> m {
+  let body = sphere(p - [0.0, 0.5, 0.0]@World, 0.45)
+  plate_step_fold(body, 0.42 - p.y, 0.030, 0.075)
+}
+
+fn shield_curvature(p: p3@World) -> v2 {
+  let eps = 0.06
+  let dx = v3(eps, 0.0, 0.0)@World
+  let dy = v3(0.0, eps, 0.0)@World
+  let dz = v3(0.0, 0.0, eps)@World
+  sdf_curvature_masks(shield(p), shield(p + dx), shield(p - dx),
+    shield(p + dy), shield(p - dy), shield(p + dz), shield(p - dz), eps)
+}
+
+fn crease(p: p3@World) -> m {
+  joint_crease_fold(p, [0.37, 0.50, 0.0]@World, dir([0.0, 1.0, 0.0]@World), 0.32, 0.015, 32.0)
+}
+
+fn nodules(p: p3@World) -> m {
+  let flank = smootherstep(0.20, 0.60, p.x)
+  dermal_tubercle_bump(coords(p), flank, 8.0, 0.002)
+}
+
+fn fitting(p: p3@World) -> m = sphere(p - [0.18, 0.37, 0.43]@World, 0.095)
+
+fn growth_station(p: p3@World) -> f = (p.y - 0.05) / 0.90
+
+# An open azimuth chart on the shield, away from the pole and branch cut of atan2.
+fn growth_azimuth(p: p3@World) -> f = atan2(p.z, max(p.x + 0.80, 0.30))
+
+fn specimen_material(p: p3@World, n: n3@World, uv: v2) -> Bsdf {
+  let curvature = shield_curvature(p)
+  let seam = contact_seam_mask(fitting(p), 0.050, 0.0)
+  let weather = ground_weather_masks(p, dir(n), 0.35, 0.60)
+  let growth = growth_flow_pattern(uv.x, uv.y, 5.0, 4.0, 0.22)
+  let fold = crease(p) / 0.015
+  let knots = nodules(p) / 0.002
+  let groove = growth.y * smootherstep(0.46, 0.70, uv.x)
+  let skin = mix([0.23, 0.16, 0.096], [0.068, 0.040, 0.021],
+    clamp(0.6 * curvature.y + 0.25 * fold + 0.4 * groove, 0.0, 1.0))
+  let worn = mix(skin, [0.34, 0.24, 0.13], 0.5 * curvature.x + 0.15 * knots)
+  let mud = mix(worn, [0.12, 0.083, 0.052], weather.x)
+  let dusty = mix(mud, [0.36, 0.29, 0.19], weather.y)
+  let chafed = mix(dusty, [0.092, 0.21, 0.15], 0.55 * seam)
+  let metal = 1.0 - smootherstep(-0.003, 0.003, fitting(p) - shield(p))
+  ggx(mix(chafed, [0.43, 0.24, 0.09], metal), 0.75 - 0.30 * curvature.x - 0.12 * metal, metal)
+}
+
+kind HideSpecimen @World () {
+  trace(p) {
+    # Scalar chart coordinates let the tracer bound the station and azimuth slopes separately.
+    let station = growth_station(p)
+    let growth = growth_flow_pattern(station, growth_azimuth(p), 5.0, 4.0, 0.22)
+    let grain = growth.x * smootherstep(0.46, 0.70, station)
+    let fitting_d = fitting(p)
+    let chafe = contact_seam_mask(fitting_d, 0.050, 0.0)
+    # Mud depends only on height and grain, so this trace needs no normal estimate.
+    let weather = ground_weather_masks(p, dir([0.0, 1.0, 0.0]@World), 0.35, 0.60)
+    let wear = shield_curvature(p)
+    let hide = shield(p) + crease(p) - nodules(p) - 0.0025 * grain
+      + 0.003 * chafe - 0.0015 * weather.x + 0.0002 * wear.x
+    min(hide, fitting_d)
+  }
+  # Traced queries supply p and n. Build the chart from the same point used by trace.
+  material(p, n) = specimen_material(p, n, [growth_station(p), growth_azimuth(p)])
+}
+
+build { emit HideSpecimen() }
+
+schedule Main {
+  orbit(at: [0.0, 0.5, 0.0]@World, radius: 2.2m, height: 0.65m, period: 24s, fov: 38deg)
+  cull_indirect(HideSpecimen)
+  render_bundle(Vis64) { draw_indirect(HideSpecimen) }
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.45, 0.8, 0.35])
+  tonemap_aces(ColorHdr, sky: sky_color)
+}

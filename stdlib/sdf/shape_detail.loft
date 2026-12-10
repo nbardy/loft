@@ -1,0 +1,87 @@
+# Shape- and location-aware relief for raymarched surfaces. Distances are negative inside.
+
+use stdlib::sdf::solid::{smin, smax}
+
+# With point-invariant parameters, the quintic envelope has slope <= 1.875/radius and the wave
+# <= |freq * axis|/2. The amplitude cap keeps a 1-Lipschitz base plus the crease below L = 2.5.
+# Add the crease to the base field. For a unit bend_axis, freq is radians per metre.
+# context Carve radius-tapered flexion creases perpendicular to the bend axis.
+pub fn joint_crease_fold[S](p: p3@S, joint: p3@S, bend_axis: d3@S, radius: m, depth: m, freq: f) -> m {
+  if radius < 1e-6 {
+    return 0.0
+  }
+  let r = max(radius, 1e-6)
+  let offset = p - joint
+  let fade = 1.0 - smootherstep(0.0, 1.0, length(offset) / r)
+  let wave = 0.5 + 0.5 * cos(freq * dot(offset, bend_axis))
+  let amplitude = min(max(depth, 0.0), 1.49 * r / (1.875 + 0.5 * abs(freq) * length(bend_axis) * r))
+  fade * wave * amplitude
+}
+
+# The raised solid overlaps the hide. For point-invariant step_h and lip_w, smooth CSG retains
+# the maximum input slope. The groove adds at most 1.875 * 0.35 * step_h / lip_w times L(d_seam).
+# d_seam is negative under the raised plate. lip_w is the groove half-width.
+# context Raise a beveled plate over a recessed groove along the seam.
+pub fn plate_step_fold(d_body: m, d_seam: m, step_h: m, lip_w: m) -> m {
+  if step_h <= 0.0 || lip_w <= 0.0 {
+    return d_body
+  }
+  let width = max(lip_w, 1e-6)
+  let bevel = max(0.25 * min(step_h, width), 1e-6)
+  let groove = 1.0 - smootherstep(0.0, 1.0, abs(d_seam) / width)
+  let hide = d_body + 0.35 * step_h * groove
+  let plate = smax(d_body - step_h, d_seam, bevel)
+  smin(hide, plate, bevel)
+}
+
+# Return [convex_wear, concave_grime] in [0,1], with taps at +/-eps around d0.
+# context Derive convex wear and concave grime from six axial distance taps.
+pub fn sdf_curvature_masks(d0: m, dxp: m, dxm: m, dyp: m, dym: m, dzp: m, dzm: m, eps: m) -> v2 {
+  # Multiply the central Laplacian by eps to grade curvature at the scale of the taps.
+  let delta = ((dxp - d0) + (dxm - d0)) + ((dyp - d0) + (dym - d0)) + ((dzp - d0) + (dzm - d0))
+  let curvature = delta / max(eps, 1e-6)
+  [smootherstep(0.0, 0.35, curvature), smootherstep(0.0, 0.35, -curvature)]
+}
+
+# The mask ranges from 0 to 1. Warp in [-1,1] varies width_m by +/-50%.
+# context Mask tack contact at the exact signed-distance zero crossing.
+pub fn contact_seam_mask(d_other: m, width_m: m, warp: f) -> f {
+  let width = max(width_m, 1e-6) * (1.0 + 0.5 * clamp(warp, -1.0, 1.0))
+  1.0 - smootherstep(0.0, 1.0, abs(d_other) / width)
+}
+
+# Return [mud_splash, dorsal_dust] in [0,1] for +Y up and ground at y=0.
+# Supply a unit normal and noise_v in [0,1].
+# context Mask ground-height mud splash and dust on upward-facing surfaces.
+pub fn ground_weather_masks[S](p: p3@S, n: d3@S, mud_h: m, noise_v: f) -> v2 {
+  let height = p.y / max(mud_h, 1e-6)
+  let grain = clamp(noise_v, 0.0, 1.0)
+  let splash_top = 0.5 + 0.5 * grain
+  let mud = smootherstep(0.0, 0.08, height) * (1.0 - smootherstep(0.1, splash_top, height))
+  let shelf = smootherstep(0.45, 0.9, n.y)
+  let dust = shelf * smootherstep(0.4, 1.0, height) * (0.7 + 0.3 * grain)
+  [mud * (0.45 + 0.55 * grain), dust]
+}
+
+# Return [signed_relief, groove_mask] in [-1,1] and [0,1]. s is arc fraction,
+# theta is azimuth in radians, and tip_wear is the worn length fraction.
+# context Return arc-aligned growth-ring and flute relief with tip wear.
+pub fn growth_flow_pattern(s: f, theta: f, ring_freq: f, flute_freq: f, tip_wear: f) -> v2 {
+  # ring_freq is cycles over the full arc. Use an integer flute_freq for a closed azimuth.
+  let wear = smootherstep(0.0, 1.0, (1.0 - s) / clamp(tip_wear, 1e-4, 1.0))
+  let rings = cos(TAU * ring_freq * s)
+  let flutes = cos(flute_freq * theta)
+  let relief = 0.65 * rings + 0.35 * flutes
+  [wear * relief, wear * (0.5 - 0.5 * relief)]
+}
+
+# For fixed scale and depth, budget depth * (1.875 * L(region_mask) + 2.025 * TAU * abs(scale) * L(p_local)).
+# Subtract the result from the base field. Use region_mask in [0,1] and scale in nodules per metre.
+# context Return positive hide nodule height within an anatomical region mask.
+pub fn dermal_tubercle_bump(p_local: v3, region_mask: f, scale: f, depth: m) -> m {
+  let phase = p_local * (TAU * abs(scale))
+  let x = 0.5 + 0.5 * cos(phase.x + 0.35 * sin(phase.y))
+  let y = 0.5 + 0.5 * cos(phase.y + 0.35 * sin(phase.z))
+  let z = 0.5 + 0.5 * cos(phase.z + 0.35 * sin(phase.x))
+  max(depth, 0.0) * smootherstep(0.0, 1.0, region_mask) * x * y * z
+}

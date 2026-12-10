@@ -243,6 +243,11 @@ def shared_rules(args: argparse.Namespace) -> str:
 - Visually inspect every image you render before deciding the next edit!"""
 
 
+SHAPE_DETAIL_GUIDANCE = """## No Soft Vinyl Creatures — Raymarched + Shape/Location-Aware Detail
+Put silhouette relief in raymarched `Traced` SDFs or `VolField`. Use `stdlib::sdf::shape_detail` for joint flexion creases, stepped hide and armor plates, and local nodules. Check the clay profile and confirm the derived `L` for `Traced` fields.
+Drive edge wear and crevice grime by curvature, tack chafe and patina by exact contact distance, mud and dust by ground height and normal, and horn or bone relief by arc-aligned growth rings and flutes. Reserve noise for variation inside these masks. Uniform tiling on a smooth `surface(u,v)` patch reads as soft vinyl."""
+
+
 def router_prompt(
     round_idx: int,
     total_rounds: int,
@@ -264,6 +269,8 @@ Inspect your attached latest render and your current `NOTES.md` mental state, th
 2. `shader` — Tactile realism of the materials in the brief, shared `ShadowMap` soft shadows, lighting drama, exposure, and atmospheric depth.
 3. `reflect` — Brutal art-director self-critique, failure ledger, subtracting distracting noise, and targeted before-vs-after remediation of the top 3 visual flaws.
 4. `final` — Lock and capture the complete final AAA showcase package (ONLY choose `final` early if your honest estimate is **>= 8.8 / 10** and no major silhouette, anatomy, or lighting flaw remains; otherwise keep iterating!).
+
+For a soft vinyl finish, choose `sculpt` when raymarched silhouette relief is missing, `shader` when wear and weathering ignore form or location, or `reflect` when both need a joint fix.
 
 ## Completed Steps So Far
 {hist_block}
@@ -351,6 +358,8 @@ Focus ruthlessly on **3D silhouette, depth shaping, sculptural planes, crevices,
 {focus_block}
 {shared_rules(args)}
 
+{SHAPE_DETAIL_GUIDANCE}
+
 ## Deliverables for This Step ({renders} Render Iteration(s))
 1. Start `loft-tools serve` on port `{args.port}`.
 2. Use **`POST /pick`** (inspecting `p`, `n`, `surface`, `vis_id`, `sweep_id`, `sheet_id`, `lock_id`) across the primary focal landmarks & secondary props specified in your brief to place accurate world-space `VolSculptOps`, `MeshSweeps`, `MeshSheets`, or `VolHairLocks` rows (`POST /table` with `"replace": true`!).
@@ -374,6 +383,8 @@ Focus ruthlessly on **material richness, believable tactile surfaces, shared sof
 {focus_block}
 {shared_rules(args)}
 
+{SHAPE_DETAIL_GUIDANCE}
+
 ## Deliverables for This Step ({renders} Render Iteration(s))
 1. Upgrade shaders in {shader_target}:
    - Use the studio’s **`gtao_gi`** after opaque geometry and before local lighting, and tune Loft's **shared 16-tap world-unit `ShadowMap` soft shadows** across `VolField`, analytic SDFs, `MeshSweeps`/`MeshSheets`, and `VolHairLocks` / custom `.wgsl` passes (ensure `find_shadow_map` tightly covers the full character & casters at `2048px`!).
@@ -396,11 +407,14 @@ Focus ruthlessly on **material richness, believable tactile surfaces, shared sof
 {focus_block}
 {shared_rules(args)}
 
+{SHAPE_DETAIL_GUIDANCE}
+
 ## Deliverables for This Step ({renders} Targeted Fix Render(s))
 1. Re-read `{notes}` and visually inspect your most recent Hero, 4-view turnaround, and close-up renders.
 2. Write a **Candid Critique & Failure Ledger** section in `{notes}` answering brutally:
    - Honest **1–10 score** against genuine AAA game/film concept art (no grade inflation!).
    - What STILL looks amateur, stiff, repetitive, uncanny, flat, or disconnected? Name the **Top 3 worst visual flaws** with exact locations and root causes.
+   - For soft vinyl surfaces, identify which features need relief in the clay silhouette and where wear or buildup should follow anatomy, contact, gravity, or growth.
    - What did you try in earlier steps that **FAILED** or didn't move the needle, and what structural change (subtracting noise, re-proportioning silhouette, re-grooming clusters, fixing lighting contrast) will make the biggest single leap?
 3. Immediately execute those surgical fixes in {fix_targets}, start `loft-tools serve` on port `{args.port}`, and run **{renders}** before-vs-after verification render(s) (`{tag}_r1.webp` ... `{tag}_r{renders}.webp`, including `"crop"` close-ups of the fixed areas and `"burn_labels": true`).
 4. Visually verify the fixes actually worked (no rubber-stamping!), update `{notes}` with the verified delta, and cleanly `POST /quit` port `{args.port}`."""
