@@ -1,0 +1,23 @@
+use stdlib::textures::gabor::{gabor_kernel}
+use stdlib::textures::microflake::{microflake_slope}
+use stdlib::textures::histogram_blend::{histogram_blend_rank}
+
+# Quadrants in row order: candy paint, 2/2 twill, tire, brushed alloy.
+# Each tile wraps independently. Color in linear RGB; A is cavity visibility.
+# Detail is biased tangent normal XY, perceptual roughness, material mask
+# (flake coverage, warp exposure, groove depth, scratch strength respectively).
+pub target CarAlbedoAO: rgba16f 2048x2048
+pub target CarNormalRM: rgba16f 2048x2048
+struct BakeFlag { ready: u }
+bake_tex FlakeGrade 256x1 rgba16float on load mips(false) (uv: v2) {
+  let x = clamp((uv.x*256.0-0.5)/255.0,0.0,1.0)
+  [sqrt(x),x*x,0.0,1.0]
+}
+pub schedule bake_car_materials(albedo = CarAlbedoAO, detail = CarNormalRM) {
+  table(CarFlags,row: BakeFlag,capacity: 1024)
+  pass automotive_atlas reads [FrameUniform,FlakeGrade] writes [albedo,detail,CarFlags] {
+    dispatch("car_materials.wgsl","bake", [32,32,1],
+      gabor: "gabor.wgsl", gabor_kernel: gabor_kernel, flakes: "microflake.wgsl", flake_slope: microflake_slope,
+      histogram: "histogram_blend.wgsl", blend_rank: histogram_blend_rank)
+  }
+}
