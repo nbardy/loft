@@ -1,0 +1,148 @@
+use self::placement::{RHINO, RHINO_YAW, SIEGE, SIEGE_YAW, patina_wear, rest, turn_vector}
+use self::surface::{material_richness, material_grain, grain_tilt, forged_finish}
+use stdlib::sdf::shape_detail::{contact_seam_mask}
+
+# The caparison ends on this cut line. The same shell drives the hide chafe.
+fn cloth_cut(p: p3@World) -> f {
+  max(abs(p.z + 0.40 + 0.09 * (p.y - 1.6)) - 0.73, 1.39 - p.y + 0.07 * p.z)
+}
+
+fn cloth_shell(p: p3@World) -> f {
+  ellipsoid(p - [0,1.51,-0.40]@World,[0.818,0.743,1.44])
+}
+
+pub fn caparison(p: p3@World) -> f {
+  let weave = cos(27.0 * (p.z + p.y)) * cos(27.0 * (p.z - p.y))
+  smax(abs(cloth_shell(p)) - 0.024 + 0.0027 * weave, cloth_cut(p), 0.014)
+}
+
+fn girth(p: p3@World) -> f {
+  let skin = ellipsoid(p - [0,1.46,-0.42]@World,[0.747,0.683,1.38])
+  max(abs(skin) - 0.022, abs(p.z + 0.25 - 0.14 * p.y) - 0.063)
+}
+
+pub fn tack_contact(p: p3@World) -> f {
+  let hem = max(abs(cloth_shell(p)) - 0.025, abs(cloth_cut(p)) - 0.022)
+  min(hem, girth(p))
+}
+
+fn hem_cord(p: p3@World) -> f {
+  max(abs(cloth_shell(p)) - 0.029, abs(cloth_cut(p) + 0.018) - 0.019)
+}
+
+pub kind Barding @World () {
+  trace(p) {
+    let q = rest(p, RHINO, RHINO_YAW)
+    min(caparison(q), min(hem_cord(q), girth(q)))
+  }
+  material(p, n) {
+    let q = rest(p, RHINO, RHINO_YAW)
+    let c = caparison(q)
+    let hem = 1.0 - smoothstep(-0.003, 0.003, hem_cord(q) - c)
+    let strap = 1.0 - smoothstep(-0.004, 0.004, girth(q) - c)
+    let quilting = cos(27.0 * (q.z + q.y)) * cos(27.0 * (q.z - q.y))
+    let threads = material_grain(coords(q),[31,17,42])
+    let dye = [0.021,0.066,0.210] * (0.87+0.12*quilting+0.25*threads.w)
+    let seam = 1.0-smoothstep(0.01,0.076,abs(cloth_cut(q)))
+    let dust = seam*(0.21+0.32*threads.w)*material_richness
+    let wool = mix(dye,[0.115,0.099,0.086],0.46*dust)
+    let oxide = patina_wear*smoothstep(0.36,0.78,threads.w)*hem
+    let metal = mix([0.40,0.22,0.064],[0.049,0.116,0.092],oxide*0.68)
+    let leather = mix([0.077,0.034,0.021],[0.161,0.084,0.037],seam*0.55+0.16*threads.w)
+    let color = mix(mix(wool,leather,strap),metal,hem)
+    let rough = mix(mix(0.87,0.67,strap),0.43+0.34*oxide,hem)
+    let g = turn_vector(threads.xyz,RHINO_YAW)
+    ggx_bump(color,rough,hem*(0.84-0.61*oxide),grain_tilt(g,[n.x,n.y,n.z],0.0018))
+      + sheen([0.039,0.062,0.12] * ((1.0-hem)*(1.0-strap)),0.71)
+  }
+}
+
+pub kind DrumSaddle @World () {
+  trace(p) {
+    let q = rest(p, RHINO, RHINO_YAW)
+    let seat = round_box(q - [0,2.22,-0.43]@World, [0.43,0.11,0.60], 0.09)
+    let front = bezier_cone(q, [-0.50,2.03,0.04]@World,[0,2.76,0.01]@World,[0.50,2.03,0.04]@World,0.073,0.073)
+    let rear = bezier_cone(q, [-0.47,2.00,-0.88]@World,[0,2.61,-0.93]@World,[0.47,2.00,-0.88]@World,0.064,0.064)
+    smin(seat, min(front,rear), 0.036)
+  }
+  material(p, n) {
+    let q = rest(p, RHINO, RHINO_YAW)
+    let grain = material_grain(coords(q),[8,42,32])
+    let carved = 0.5+0.5*cos(36.0*q.y+1.1*sin(10.0*q.z)+1.6*sin(7.0*q.x))
+    let handling = smoothstep(2.27,2.42,q.y)
+    let color = mix([0.084,0.027,0.013],[0.215,0.078,0.027],0.23*carved+0.34*grain.w+0.32*handling)
+    ggx_bump(color,0.77-0.24*handling,0.0,
+      grain_tilt(turn_vector(grain.xyz,RHINO_YAW),[n.x,n.y,n.z],0.0013))
+  }
+}
+
+pub kind Kettledrum @World (side: f) {
+  trace(p) {
+    let q = rest(p, RHINO, RHINO_YAW)
+    let bowl = ellipsoid(q - [0.72*side,1.92,-0.40]@World,[0.237,0.221,0.310])
+    let rim = round_box(q - [0.72*side,2.015,-0.40]@World,[0.246,0.046,0.307],0.022)
+    let cradle = capsule(q, [0.43*side,2.29,-0.46]@World,[0.73*side,1.97,-0.44]@World,0.042)
+    min(max(bowl,q.y - 2.015),min(rim,cradle))
+  }
+  material(p, n) {
+    let q = rest(p, RHINO, RHINO_YAW)
+    let lid = smoothstep(2.017,2.035,q.y) * smoothstep(0.2,0.9,n.y)
+    let rim = smoothstep(1.97,2.01,q.y)
+    let hammer = material_grain(coords(q),[23,27,19])
+    let oxide = patina_wear*smoothstep(0.48,0.82,hammer.w)*(1.0-rim)
+    let metal = mix(mix([0.247,0.108,0.037],[0.50,0.30,0.092],rim),
+      [0.075,0.144,0.105],oxide*0.74)
+    let membrane = [0.39,0.281,0.171]*(0.85+0.26*hammer.w)
+    ggx_bump(mix(metal,membrane,lid),mix(0.55-0.20*rim+0.21*oxide,0.85,lid),
+      (0.86-0.60*oxide)*(1.0-lid),grain_tilt(turn_vector(hammer.xyz,RHINO_YAW),[n.x,n.y,n.z],0.0019))
+  }
+}
+
+pub kind Fringe @World (at: p3@World, end: p3@World) {
+  trace(p) = round_cone(rest(p,RHINO,RHINO_YAW), at, end, 0.013, 0.020)
+  material(p,n) {
+    let q = rest(p,RHINO,RHINO_YAW)
+    let drop = 1.0-smoothstep(end.y,at.y,q.y)
+    let dust = patina_wear*(0.35+0.65*vnoise(coords(q)*24))*drop
+    ggx(mix([0.41,0.24,0.073],[0.095,0.121,0.067],0.63*dust),0.52+0.21*dust,0.72-0.39*dust)
+  }
+}
+
+# Reusable ring section with a flattened outer shoulder, seated in the upper foreleg.
+pub fn shackle(p: p3@World) -> f {
+  let outward = abs(p.x) - 0.853
+  let seat = length([outward, p.y - 1.58, p.z - 0.83]) - 0.155
+  let ring = length([length([p.y - 1.40, p.z - 0.88]) - 0.128,
+    abs(p.x) - 0.968]) - 0.043
+  min(seat, ring)
+}
+
+pub kind TowShackle @World () {
+  trace(p) {
+    let q = rest(p, SIEGE, SIEGE_YAW)
+    # Bound the hollow eye as well as the forged seat.
+    max(shackle(q), abs(q.x) - 1.06)
+  }
+  material(p,n) {
+    let q = rest(p, SIEGE, SIEGE_YAW)
+    let seat = contact_seam_mask(abs(q.x)-0.89,0.118,0.0)
+    let polished = smoothstep(0.89,1.015,abs(q.x))*(1.0-0.55*seat)
+    forged_finish(coords(q),[0.153,0.182,0.205],polished)
+  }
+}
+
+pub kind TowLink @World (at: p3@World, major: rgb, minor: rgb, r: f) {
+  trace(p) {
+    let d = rest(p,SIEGE,SIEGE_YAW) - at
+    let a = dot(d, major)
+    let b = dot(d, minor)
+    let off = dot(d, cross(major,minor))
+    let outline = length([max(abs(a) - 0.056,0.0), b]) - 0.050
+    length([outline,off]) - r
+  }
+  material(p,n) {
+    let q = rest(p,SIEGE,SIEGE_YAW)
+    let long = abs(dot(q-at,major))
+    forged_finish(coords(q),[0.128,0.147,0.164],smoothstep(0.047,0.112,long))
+  }
+}

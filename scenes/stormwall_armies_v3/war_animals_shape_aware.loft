@@ -1,0 +1,157 @@
+use stdlib::engines::studio_lookdev::{studio_lookdev}
+use self::placement::{RHINO, SIEGE, RHINO_YAW, SIEGE_YAW, sculpt_preview, rest}
+use self::body::{rhino_hide, siege_hide}
+use self::head::{RhinoEar, AnimalEye, SweptHorn, siege_face_cuts, siege_refined_head, siege_sculpt_station, siege_tusk_root, SIEGE_TUSK_ROOT_R}
+use self::props::{Barding, DrumSaddle, Kettledrum, Fringe, TowShackle, TowLink}
+use self::materials::{rhino_finish, siege_finish, siege_sculpt_shade, stage_light, stage_sky, air_amount, cove_key}
+use stdlib::field::field::{vol_build_live, vol_cast_shadow, vol_draw_custom_v2, vol_hair_locks_shadow, vol_hair_locks_draw}
+use stdlib::mesh::mesh::{mesh_sweeps_shadow, mesh_sweeps_draw, mesh_sheets_shadow, mesh_sheets_draw}
+use stdlib::lighting::gtao_gi::{gtao_gi}
+use stdlib::lighting::local_lights::{local_lights_vol_apply}
+
+kind HighlandRhino @World () {
+  trace(p) {
+    # A generous external envelope avoids coarse interval AABBs diluting the shared shadow map.
+    let envelope = box_sdf(p-[-3.24,1.07,0.03]@World,[1.96,1.14,2.13])
+    max(envelope,rhino_hide(rest(p,RHINO,RHINO_YAW)))
+  }
+  material(p,n) = rhino_finish(rest(p,RHINO,RHINO_YAW),n)
+}
+
+kind SiegeBehemoth @World () {
+  trace(p) {
+    let envelope = box_sdf(p-[3.60,1.34,-0.08]@World,[2.41,1.47,2.59])
+    let q = rest(p,SIEGE,SIEGE_YAW)
+    let hide = siege_hide(q)
+    if sculpt_preview > 0.5 {
+      return max(envelope,max(hide,siege_sculpt_station(q)-0.24))
+    }
+    max(envelope,siege_refined_head(q,hide))
+  }
+  material(p,n) = siege_finish(rest(p,SIEGE,SIEGE_YAW),n)
+}
+
+# Brush preview retains the sampled base and the saved sculpt rows. Beauty
+# and clay use the continuous analytic surface and an empty preview volume.
+fn siege_sculpt_field(p: p3@World) -> f {
+  if sculpt_preview <= 0.5 {
+    return 2.0
+  }
+  let q = rest(p,SIEGE,SIEGE_YAW)
+  let station = siege_sculpt_station(q)
+  let handoff = clamp(station / 0.24,-1.0,1.0)
+  # A cubic bias has zero slope where the two surfaces meet.
+  let overlap = -0.020*handoff*handoff*handoff
+  let carved = smax(siege_hide(q),-siege_face_cuts(q),0.028)
+  max(carved+overlap,-0.17-station)
+}
+
+kind StudioGround @World () {
+  surface(u,v) grid 72x96 {
+    let angle = v*TAU
+    let r = 48.0*u
+    let cove = 13.5*smoothstep(13.0,43.0,r)
+    [r*cos(angle),cove,-r*sin(angle)]@World
+  }
+  material(p,n,uv) {
+    let far = smoothstep(0.24,0.75,uv.x)
+    ggx(mix([0.041,0.050,0.061],[0.021,0.033,0.047],far),0.96,0.0)
+  }
+}
+
+target StageHdr: rgba16f view
+param key_azimuth: f = -0.72 in -1.15..0.15
+param hero_frame: f = 0.0 in 0.0..1.0
+
+world Mounts { things: [HighlandRhino,SiegeBehemoth,RhinoEar,AnimalEye,SweptHorn,Barding,DrumSaddle,Kettledrum,Fringe,TowShackle,TowLink] }
+
+build fn fittings(side: f) {
+  emit RhinoEar(origin: RHINO,yaw: RHINO_YAW,side: side)
+  emit AnimalEye(origin: RHINO,yaw: RHINO_YAW,at: [0.379*side,1.469,1.392]@World,size: 0.054,side: side)
+  emit AnimalEye(origin: SIEGE,yaw: SIEGE_YAW,at: [0.549*side,1.788,1.738]@World,size: 0.063,side: side)
+  emit SweptHorn(origin: SIEGE,yaw: SIEGE_YAW,pivot: siege_tusk_root(side)+v3(0,1.25,0)@World,
+    radial: [0,-1,0],tangent: [0.59*side,0,0.8074032],radius: 1.25,arc: 1.12,
+    root: SIEGE_TUSK_ROOT_R,rings: 11.0,cap: 0.65,alloy: [0.28,0.31,0.33])
+  emit Kettledrum(side: side)
+  build for i in 0..12 {
+    let z = -1.03 + 0.111 * f32(i)
+    let y = 1.387 - 0.07*z
+    let x = side * (0.804 - 0.17*(z+0.4)*(z+0.4))
+    emit Fringe(at: [x,y+0.032,z]@World,end: [x+side*0.012,y-0.048,z-0.012]@World)
+  }
+  build for i in 0..11 {
+    let u = f32(i)/10.0
+    let z = 0.79-1.47*u
+    let y = 1.38-1.28*u+0.106*u*u
+    let x = side*(0.97+0.13*sin(2.70*u))
+    let major = [0,-0.624695,-0.780869]
+    let minor = mix([1,0,0],[0,0.780869,-0.624695],0.5-0.5*cos(f32(i)*TAU*0.5))
+    emit TowLink(at: [x,y,z]@World,major: major,minor: minor,r: 0.018)
+  }
+}
+
+build {
+  emit HighlandRhino()
+  emit SiegeBehemoth()
+  emit SweptHorn(origin: RHINO,yaw: RHINO_YAW,pivot: [0,1.868,0.856]@World,
+    radial: [0,-0.6,0.8],tangent: [0,0.8,0.6],radius: 0.93,arc: 0.92,
+    root: 0.168,rings: 8.0,cap: 0.78,alloy: [0.47,0.272,0.096])
+  emit SweptHorn(origin: RHINO,yaw: RHINO_YAW,pivot: [0,1.945,0.642]@World,
+    radial: [0,-0.5,0.8660254],tangent: [0,0.8660254,0.5],radius: 0.61,arc: 0.80,
+    root: 0.132,rings: 6.0,cap: 0.82,alloy: [0.42,0.227,0.074])
+  emit Barding()
+  emit DrumSaddle()
+  emit TowShackle()
+  fittings(-1)
+  fittings(1)
+  emit StudioGround()
+}
+
+# Studio lookdev recipe with the cove factored out of the caster frustum.
+schedule mounts_studio(x0 = 3.54,y0 = 0.99,z0 = 0.39,x1 = 5.78,y1 = 2.46,z1 = 2.60,shadow_soft = 4.6) {
+  vol_build_live(siege_sculpt_field,x0,y0,z0,x1,y1,z1,0.17,2.0,1,128)
+  cull_indirect(Mounts,StudioGround)
+  render_bundle(Vis64) { draw_indirect(Mounts,StudioGround) }
+  find_shadow_map(Mounts,size: 2048)
+  vol_cast_shadow(x0,y0,z0,x1,y1,z1,128)
+  vol_hair_locks_shadow()
+  mesh_sweeps_shadow(256)
+  mesh_sheets_shadow(64)
+  tile_classify(Vis64,tile: 8)
+  shade_tiles(Vis64,light: stage_light,
+    sun: [0.8242*sin(key_azimuth),0.5663,0.8242*cos(key_azimuth)],contact: true)
+  vol_draw_custom_v2(siege_sculpt_shade,x0,y0,z0,x1,y1,z1,0,128,shadow_soft)
+  vol_hair_locks_draw(root_r: 0.043,root_g: 0.029,root_b: 0.023,
+    tip_r: 0.165,tip_g: 0.121,tip_b: 0.080,shadow_soft: shadow_soft)
+  mesh_sweeps_draw(256,shadow_soft)
+  mesh_sheets_draw(64,shadow_soft)
+  gtao_gi(0.32,0.69,0.27,sky_r: 0.35,sky_g: 0.46,sky_b: 0.67,
+    ground_r: 0.24,ground_g: 0.15,ground_b: 0.105)
+  local_lights_vol_apply(x0,y0,z0,x1,y1,z1,128)
+  # The stock Surface path stores UVs. Resolve the cove in metric world space
+  # so its tessellation and distant shadow projection stay out of the plate.
+  pass cove reads [FrameUniform, ColorHdr, Vis64, ShadowMap] writes [StageHdr] {
+    draw("stage.wgsl","fullscreen","shade_cove",vertices: 3,cull: none,sky: stage_sky,
+      shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",
+      stock_shadow: "../../stdlib/core/shadow_soft.wgsl", receiver_slot: 11,
+      shadow_radius: shadow_soft,key_gain: cove_key,air: air_amount,
+      aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+  pass cove_resolve reads [StageHdr] writes [ColorHdr] {
+    draw("stage.wgsl","fullscreen","resolve_cove",vertices: 3,cull: none,sky: stage_sky,
+      shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",
+      stock_shadow: "../../stdlib/core/shadow_soft.wgsl", receiver_slot: 11,
+      shadow_radius: shadow_soft,key_gain: cove_key,air: air_amount,
+      aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+  tonemap_aces(ColorHdr,sky: stage_sky,aa: true)
+}
+
+schedule Main {
+  # Preserve the comparison orbit at zero. The solo portrait uses a lower
+  # eye line and a narrower lens to give the tusks and planted feet room.
+  orbit(at: [0.71+2.93*hero_frame,1.37-0.07*hero_frame,0.02+0.08*hero_frame]@World,
+    radius: (15.4-4.35*hero_frame)*1m,height: (2.8-1.08*hero_frame)*1m,
+    period: 32s,fov: (43-12*hero_frame)*1deg)
+  mounts_studio()
+}

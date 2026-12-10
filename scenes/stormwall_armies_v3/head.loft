@@ -1,0 +1,144 @@
+use self::placement::{patina_wear, sculpt_preview, rest, posed}
+use self::surface::{material_richness}
+use stdlib::sdf::shape_detail::{growth_flow_pattern}
+
+pub fn rhino_skull(p: p3@World) -> f {
+  let poll = ellipsoid(p - [0,1.45,1.04]@World,[0.447,0.437,0.62])
+  let bridge = ellipsoid(p - [0,1.27,1.49]@World,[0.355,0.321,0.435])
+  let muzzle = ellipsoid(p - [0,1.112,1.71]@World,[0.362,0.247,0.294])
+  let underjaw = ellipsoid(p - [0,0.982,1.47]@World,[0.294,0.204,0.455])
+  let muzzle_cut = ellipsoid(p - [0,1.015,1.91]@World,[0.35,0.025,0.145])
+  let nostril = ellipsoid([abs(p.x),p.y,p.z]@World - [0.211,1.140,1.931]@World,[0.075,0.039,0.084])
+  let orbital = ellipsoid([abs(p.x),p.y,p.z]@World - [0.393,1.477,1.367]@World,[0.076,0.071,0.122])
+  let face = smin(smin(poll,bridge,0.19),smin(muzzle,underjaw,0.079),0.126)
+  smax(smax(face,-min(muzzle_cut,nostril),0.027),-orbital,0.056)
+}
+
+pub fn siege_skull(p: p3@World) -> f {
+  let side = length([p.x,0.024])
+  let poll = ellipsoid(p-[0,1.802,1.244]@World,[0.698,0.503,0.686])
+  # The sculpted brow plane becomes a lower continuous bridge.
+  # Move the entire lobe so the brush footprint cannot leave a crescent.
+  let setdown = if sculpt_preview > 0.5 { 0.0 } else { 0.024 }
+  map bridge_axis = p-v3(0,1.791-setdown,1.787)@World |> rot_x(0.36)
+  let bridge = ellipsoid(v3(bridge_axis.p.x,bridge_axis.p.y,bridge_axis.p.z)@World,[0.516,0.367,0.618])
+  let brow = ellipsoid(v3(side-0.353,p.y-1.916,p.z-1.657)@World,[0.289,0.168,0.388])
+  let jaw = ellipsoid(p-[0,1.305,1.683]@World,[0.461,0.218,0.625])
+  let tusk_bed = ellipsoid(v3(side-0.436,p.y-1.446,p.z-1.671)@World,[0.235,0.248,0.439])
+  let muzzle = ellipsoid(p-[0,1.550,1.995]@World,[0.462,0.286,0.438])
+  let topline = smin(smin(poll,bridge,0.14),brow,0.128)
+  let lower = smin(smin(jaw,tusk_bed,0.17),muzzle,0.156)
+  let cheek = smin(topline,lower,0.125)
+  let nose_plane = dot(p-[0,1.52,2.382]@World,[0,-0.214862,0.976644])
+  smax(cheek,nose_plane,0.11)
+}
+
+pub fn siege_face_cuts(p: p3@World) -> f {
+  let side = length([p.x,0.024])
+  let nostril = ellipsoid(v3(side-0.244,p.y-1.631-0.12*(side-0.244),p.z-2.325)@World,[0.071,0.029,0.069])
+  let mouth = ellipsoid(v3(p.x,p.y-1.408+0.026*side,p.z-2.416+0.27*side)@World,[0.423,0.012,0.152])
+  let orbit = ellipsoid(v3(side-0.594,p.y-1.792,p.z-1.720)@World,[0.090,0.059,0.110])
+  smin(min(mouth,nostril),orbit,0.033)
+}
+
+# The selected Clay Add capsule is welded into the traced head and neck.
+# Its rest-space coordinates come from the saved sculpt row.
+pub fn siege_refined_head(p: p3@World, hide: f) -> f {
+  let cheek = round_cone([abs(p.x),p.y,p.z]@World,
+    [0.41892,1.71512,1.91394]@World,[0.41488,1.57133,2.05534]@World,0.15134,0.13621)
+  let supported = smin(hide,cheek,0.044)
+  smax(supported,-siege_face_cuts(p),0.026)
+}
+
+# The ossified crown follows the brow instead of hanging over the muzzle.
+pub fn siege_brow_seam(p: p3@World) -> f {
+  let side = length([p.x,0.025])
+  max(abs(p.z-1.61+0.18*side)-0.517,1.925-p.y+0.27*side)
+}
+
+# Keep the traced foreleg below the local head volume's ownership boundary.
+pub fn siege_sculpt_station(p: p3@World) -> f {
+  p.z-1.28-0.33*(1.0-smootherstep(1.05,1.39,p.y))
+}
+
+pub fn siege_tusk_root(side: f) -> p3@World = [0.435*side,1.352,1.605]@World
+
+pub const SIEGE_TUSK_ROOT_R: f = 0.184
+
+pub kind RhinoEar @World (origin: p3@World, yaw: f, side: f) {
+  trace(p) {
+    let q = rest(p,origin,yaw)
+    map lean = [side*q.x-0.398,q.y-1.985,q.z-0.99]@World |> rot_z(0.32)
+    let shell = ellipsoid(v3(lean.p.x,lean.p.y,lean.p.z)@World,[0.122,0.315,0.103])
+    let bowl = ellipsoid(v3(lean.p.x,lean.p.y-0.045,lean.p.z-0.089)@World,[0.087,0.225,0.078])
+    max(smax(shell,-bowl,0.028),sphere(p-posed([0.398*side,1.985,0.99]@World,origin,yaw),0.37))
+  }
+  material(p,n) {
+    let q = rest(p,origin,yaw)
+    let skin = mix([0.158,0.173,0.180],[0.231,0.115,0.088],
+      smoothstep(1.91,2.23,q.y) * smoothstep(0.96,1.055,q.z))
+    ggx(skin,0.86,0.0)
+  }
+}
+
+pub kind AnimalEye @World (origin: p3@World, yaw: f, at: p3@World, size: f, side: f) {
+  trace(p) {
+    let q = rest(p,origin,yaw)
+    map r = q - (at - [0,0,0]@World) |> rot_y(-0.30 * side)
+    let lens = ellipsoid(v3(r.p.x,r.p.y,r.p.z)@World,[0.60*size,0.60*size,1.42*size])
+    max(lens,sphere(p-posed(at,origin,yaw),1.6*size))
+  }
+  material(p,n) {
+    let q = rest(p,origin,yaw) - at
+    let iris = 1.0-smoothstep(0.28*size,0.56*size,length([q.z,q.y * 1.4]))
+    let pupil = smoothstep(0.11*size,0.23*size,length([q.z*2.4,q.y]))
+    ggx(mix([0.012,0.009,0.007], [0.29,0.116,0.028], iris*pupil),0.24,0.0) + coat(0.18,0.20)
+  }
+}
+
+# Keep station and azimuth scalar so the compiler retains their independent
+# slopes. Folding the azimuth leaves the six-flute cosine periodic at the seam.
+fn arc_station(q: v3@World, radial: rgb, tangent: rgb, arc: f, radius: f) -> f {
+  let xr = dot(q,radial)
+  let yt = dot(q,tangent)
+  clamp(atan2(yt,max(xr,max(0.28,0.46*radius))) / max(arc,0.65), 0.0,1.0)
+}
+
+fn flute_azimuth(q: v3@World, radial: rgb, tangent: rgb, radius: f) -> f {
+  let lateral = dot(q,cross(radial,tangent))
+  let radial_height = length([dot(q,radial),dot(q,tangent)]) - radius
+  atan2(lateral,max(abs(radial_height),0.062))
+}
+
+pub kind SweptHorn @World (origin: p3@World, yaw: f, pivot: p3@World, radial: rgb, tangent: rgb,
+                          radius: f, arc: f, root: f, rings: f, cap: f, alloy: rgb) {
+  trace(p) {
+    let q = rest(p,origin,yaw)
+    let a = pivot + radial * radius
+    let b = pivot + (radial * cos(arc * 0.5) + tangent * sin(arc * 0.5)) * (radius / max(cos(arc * 0.5),0.75))
+    let c = pivot + (radial * cos(arc) + tangent * sin(arc)) * radius
+    let d = bezier_cone(q,a,b,c,root,0.015)
+    let station = arc_station(q-pivot,radial,tangent,arc,radius)
+    let azimuth = flute_azimuth(q-pivot,radial,tangent,radius)
+    let growth = growth_flow_pattern(station,azimuth,rings,6.0,0.32)
+    let cap_join = 1.0-smootherstep(0.0,0.078,abs(station-cap))
+    d - 0.0027 * growth.x - 0.006 * cap_join
+  }
+  material(p,n) {
+    let q = rest(p,origin,yaw)-pivot
+    let station = arc_station(q,radial,tangent,arc,radius)
+    let azimuth = flute_azimuth(q,radial,tangent,radius)
+    let growth = growth_flow_pattern(station,azimuth,rings,6.0,0.32)
+    let keratin = mix([0.265,0.181,0.108],[0.55,0.445,0.285],smoothstep(0.04,0.78,station))
+    let root_wear = 1.0-smoothstep(0.07,0.34,station)
+    let streaks = 0.5+0.5*cos(12.0*azimuth+4.3*station+0.54*sin(29.0*station))
+    let sediment = root_wear*(0.45+0.55*growth.y)
+    let banded = mix(keratin*(1.0-0.44*material_richness*growth.y),
+      [0.119,0.071,0.035],0.70*sediment)
+    let sleeve = smoothstep(cap-0.019,cap+0.019,station)
+    let rubbing = smoothstep(cap+0.025,1.0,station)
+    let tarnish = patina_wear * (1.0-rubbing) * (0.25+0.56*growth.y+0.19*streaks)
+    let metal = mix(alloy,alloy * [0.45,0.64,0.65],0.73*tarnish)
+    ggx(mix(banded,metal,sleeve),mix(0.49+0.15*growth.y+0.21*sediment,0.34+0.37*tarnish,sleeve),sleeve*(0.91-0.44*tarnish))
+  }
+}

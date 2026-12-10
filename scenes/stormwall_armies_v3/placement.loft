@@ -1,0 +1,26 @@
+pub const RHINO: p3@World = [-3.2, 0.0, 0.0]@World
+pub const SIEGE: p3@World = [3.6, 0.0, 0.0]@World
+pub const RHINO_YAW: f = -0.59
+pub const SIEGE_YAW: f = 0.63
+
+pub param fold_depth: f = 0.023 in 0.0..0.032
+pub param nodule_depth: f = 0.004 in 0.0..0.006
+pub param mud_height: f = 0.48 in 0.12..0.72
+pub param patina_wear: f = 0.60 in 0.0..1.0
+pub param sculpt_preview: f = 0.0 in 0.0..1.0
+
+pub fn rest(p: p3@World, origin: p3@World, yaw: f) -> p3@World {
+  map local = p - (origin - [0,0,0]@World) |> rot_y(-yaw)
+  [local.p.x,local.p.y,local.p.z]@World
+}
+
+pub fn posed(p: p3@World, origin: p3@World, yaw: f) -> p3@World {
+  map local = p |> rot_y(yaw)
+  origin + v3(local.p.x,local.p.y,local.p.z)@World
+}
+
+pub fn turn_vector(v: rgb, yaw: f) -> rgb {
+  let c = cos(yaw)
+  let s = sin(yaw)
+  [c*v.x+s*v.z,v.y,c*v.z-s*v.x]
+}

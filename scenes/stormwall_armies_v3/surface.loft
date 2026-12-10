@@ -1,0 +1,27 @@
+use stdlib::noise::pattern::{tangent_tilt}
+
+pub param material_richness: f = 0.86 in 0.0..1.25
+
+# Scalar value and physical gradient share the same rest-space chart.
+pub fn material_grain(p: rgb, rate: rgb) -> v4 {
+  let q = p*rate
+  let e = 0.18
+  let dx = vnoise(q+[e,0,0])-vnoise(q-[e,0,0])
+  let dy = vnoise(q+[0,e,0])-vnoise(q-[0,e,0])
+  let dz = vnoise(q+[0,0,e])-vnoise(q-[0,0,e])
+  let g = [dx,dy,dz]*rate/(2.0*e)
+  [g.x,g.y,g.z,vnoise(q)]
+}
+
+pub fn grain_tilt(g: rgb, n: rgb, height: f) -> rgb {
+  tangent_tilt(g,n,height*material_richness)
+}
+
+# Hammer depressions keep oxide. Contact and struck edges expose the conductor.
+pub fn forged_finish(p: rgb, base: rgb, polished: f) -> Bsdf {
+  let hammer = vnoise(p*[18,26,18]+[7,3,1])
+  let oxide = material_richness*smoothstep(0.34,0.69,hammer)*(1.0-0.79*polished)
+  let rust = mix([0.038,0.032,0.026],[0.10,0.052,0.028],hammer)
+  let color = mix(base,rust,0.73*oxide)
+  ggx(color,clamp(0.63-0.22*polished+0.14*oxide,0.40,0.88),clamp(0.88-0.65*oxide,0.12,0.88))
+}

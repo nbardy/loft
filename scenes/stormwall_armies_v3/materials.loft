@@ -1,0 +1,253 @@
+use self::body::{rhino_shield, siege_shield, siege_seam}
+use self::props::{tack_contact, shackle}
+use self::placement::{RHINO_YAW, SIEGE, SIEGE_YAW, sculpt_preview, mud_height, patina_wear, rest, turn_vector}
+use self::head::{siege_brow_seam, siege_refined_head, siege_sculpt_station, siege_tusk_root, SIEGE_TUSK_ROOT_R}
+use self::surface::{material_richness, material_grain, grain_tilt}
+use stdlib::sdf::shape_detail::{sdf_curvature_masks, contact_seam_mask, ground_weather_masks}
+use stdlib::lighting::lookdev::{lookdev_shade}
+use stdlib::noise::cellular::{facet_site}
+
+pub param key_gain: f = 1.04 in 0.65..1.30
+pub param fill_gain: f = 1.02 in 0.65..1.25
+pub param rim_gain: f = 1.02 in 0.25..1.55
+pub param air_gain: f = 0.57 in 0.0..1.40
+
+pub fn air_amount() -> f = air_gain
+pub fn cove_key() -> f = key_gain
+
+const KEY: rgb = [4.42,3.56,2.79]
+const SKY: rgb = [0.69,0.88,1.14]
+const BOUNCE: rgb = [0.49,0.36,0.26]
+const RIM: rgb = [0.46,0.76,1.04]
+const RIM_DIR: rgb = [0.58,0.54,-0.61]
+const BOUNCE_DIR: rgb = [-0.32,-0.51,0.79]
+
+fn rhino_curvature(p: p3@World) -> v2 {
+  let dx = v3(0.061,0,0)@World
+  let dy = v3(0,0.061,0)@World
+  let dz = v3(0,0,0.061)@World
+  sdf_curvature_masks(rhino_shield(p),rhino_shield(p+dx),rhino_shield(p-dx),
+    rhino_shield(p+dy),rhino_shield(p-dy),rhino_shield(p+dz),rhino_shield(p-dz),0.061)
+}
+
+fn siege_surface(p: p3@World) -> f {
+  let hide = siege_shield(p)
+  if sculpt_preview > 0.5 {
+    return hide
+  }
+  siege_refined_head(p,hide)
+}
+
+fn siege_curvature(p: p3@World) -> v2 {
+  let dx = v3(0.064,0,0)@World
+  let dy = v3(0,0.064,0)@World
+  let dz = v3(0,0,0.064)@World
+  sdf_curvature_masks(siege_surface(p),siege_surface(p+dx),siege_surface(p-dx),
+    siege_surface(p+dy),siege_surface(p-dy),siege_surface(p+dz),siege_surface(p-dz),0.064)
+}
+
+fn mud_grain(p: p3@World) -> f = vnoise(coords(p)*[17.0,7.0,19.0])
+
+fn wet_grit(p: p3@World, n: d3@World) -> f {
+  let flow = vnoise(coords(p)*[27.0,11.0,28.0]+[13.1,7.0,5.6])
+  let weather = ground_weather_masks(p,n,mud_height,mud_grain(p))
+  weather.x * (1.0-smoothstep(0.14,0.34,p.y)) * smoothstep(0.32,0.67,flow)
+}
+
+fn basalt_distance(p: p3@World) -> f = min(siege_seam(p),siege_brow_seam(p))
+
+fn basalt_cover(p: p3@World) -> f {
+  let wear = 0.016*(vnoise(coords(p)*[12,15,18])-0.5)*material_richness
+  1.0-smoothstep(-0.030,0.032,basalt_distance(p)+wear)
+}
+
+# The two lobes reuse one centimetre-scale chart. Tilt stays small at rubbed
+# contacts and the finest unresolved relief is accounted for in roughness.
+fn hide_tilt(p: p3@World, n: rgb, yaw: f, slate: f, contact: f, polish: f) -> rgb {
+  let q = coords(p)
+  let skin = material_grain(q,[18,13,29]).xyz
+  let bedding = [9.5,15.5,-4.4]
+  let warp = dot(q,[3.1,-2.5,2.7])
+  let bank = vnoise(q*[4.3,6.4,9.1]+[7,2,11])
+  let fault = smoothstep(0.49,0.82,bank)
+  let phase = TAU*(dot(q,bedding)+0.42*sin(warp))
+  let cleave = -TAU*sin(phase)*(bedding+[3.1,-2.5,2.7]*(0.42*cos(warp)))
+  let cliff = mix(skin,cleave,0.70*slate*fault)
+  let wear = clamp(1.0-0.51*polish-0.27*contact,0.20,1.0)
+  grain_tilt(turn_vector(cliff,yaw),n,wear*mix(0.0052,0.0024,slate))
+}
+
+fn weathered_hide(p: p3@World,n: d3@World,skin: rgb,dust: rgb,curve: v2,
+                  chafe: f,alloy_stain: rgb,slate: f) -> v4 {
+  let q = coords(p)
+  let splash = mud_grain(p)
+  let weather = ground_weather_masks(p,n,mud_height,splash)
+  let flow = vnoise(q*[27,11,28]+[13.1,7.0,5.6])
+  let stretched = vnoise(q*[15,21,26])
+  let broad = vnoise(q*[4.9,4.1,5.7]+[9.1,2.2,12.8])
+  let crevice = curve.y*(0.32+0.42*patina_wear)*material_richness
+  let polish = curve.x*patina_wear*material_richness
+  let hoof = 1.0-smoothstep(0.09,0.22,p.y+0.027*stretched)
+  let hue = clamp(0.91+material_richness*(0.35*(broad-0.40)+0.18*(stretched-0.5)),0.75,1.14)
+  let base = mix(skin*hue,[0.074,0.058,0.042]*(0.87+0.24*stretched),hoof)
+  let oil = clamp(crevice*(0.65+0.35*stretched),0.0,0.70)
+  let ash = clamp(0.37*polish+mix(0.21,0.105,slate)*weather.y*material_richness,0.0,0.64)
+  let worn = mix(base*(1.0-0.68*oil),dust,ash)
+  let contact = clamp(chafe*material_richness,0.0,1.0)
+  let rubbed = mix(worn*(1.0-0.40*contact),alloy_stain,0.38*contact*patina_wear)
+  var spalled = 0.0
+  if weather.x > 0.04 {
+    let chart = q*[30,24,32]+[0.9*flow,0.82*stretched,0.72*splash]
+    let seam = facet_site(chart).w
+    let crack = 1.0-smoothstep(0.026,0.087,seam)
+    spalled = crack*smoothstep(0.28,0.65,stretched)*smoothstep(0.12,0.26,p.y)
+  }
+  let wet = wet_grit(p,n)
+  let mud = mix([0.157,0.098,0.053],[0.055,0.035,0.024],smoothstep(0.33,0.72,flow))
+    * (1.0-0.66*material_richness*spalled)
+  let splash_mix = clamp(weather.x*(0.94+0.27*material_richness),0.0,1.0)
+  let color = mix(rubbed,mud,splash_mix)
+  let rough = clamp(0.78+0.088*slate+0.10*material_richness*stretched+0.13*oil
+    -0.33*polish-0.27*wet-0.20*contact,0.44,0.94)
+  [color.x,color.y,color.z,rough]
+}
+
+fn rhino_chafe(p: p3@World) -> f {
+  let warp = 0.56*(2.0*vnoise(coords(p)*[6,11,9])-1.0)
+  contact_seam_mask(tack_contact(p),0.118,warp)
+}
+
+pub fn rhino_finish(p: p3@World,n: n3@World) -> Bsdf {
+  let muzzle = smoothstep(1.45,1.99,p.z)
+  let contact = rhino_chafe(p)
+  let curve = rhino_curvature(p)
+  let skin = mix([0.169,0.187,0.191],[0.113,0.106,0.093],0.62*muzzle)
+  let hide = weathered_hide(p,dir(n),skin,[0.44,0.418,0.369],curve,contact,[0.038,0.123,0.084],0.0)
+  let tilt = hide_tilt(p,[n.x,n.y,n.z],RHINO_YAW,0.0,contact,curve.x)
+  ggx_bump(hide.xyz,hide.w,0.0,tilt) + coat(0.28*wet_grit(p,dir(n)),0.42+0.12*hide.w)
+}
+
+fn siege_chafe(p: p3@World) -> v2 {
+  let warp = 0.43*(2.0*vnoise(coords(p)*[9,13,11])-1.0)
+  let shackle_seam = contact_seam_mask(shackle(p),0.133,warp)
+  let tusk_distance = min(sphere(p-siege_tusk_root(-1),SIEGE_TUSK_ROOT_R),
+    sphere(p-siege_tusk_root(1),SIEGE_TUSK_ROOT_R))
+  let tusk_seam = contact_seam_mask(tusk_distance,0.091,0.52*warp)
+  [shackle_seam,tusk_seam]
+}
+
+fn siege_response(p: p3@World,n: d3@World,curve: v2,contact: v2,slab: f) -> v4 {
+  let d = basalt_distance(p)
+  let q = coords(p)
+  let seed = 0.43*floor((p.z+2.32)*2.02)
+  let facies = vnoise(q*[5.4,8.3,17.1]+[seed,3.7,7.2])
+  let grit = vnoise(q*[17.9,23.4,27.3])
+  let fractured = smoothstep(0.47,0.82,facies)*smoothstep(0.31,0.74,grit)
+  let loss = smoothstep(0.51,0.72,facies)*smoothstep(0.27,0.69,grit)
+  let rim_chip = (1.0-smoothstep(0.006,0.038,abs(d)))*loss
+  let parent = mix([0.036,0.048,0.059],[0.118,0.134,0.139],fractured*0.32)
+  let basalt = mix(parent,[0.151,0.169,0.166],material_richness*0.62*rim_chip)
+  let muzzle = smoothstep(1.62,2.36,p.z)
+  let skin = mix(mix([0.115,0.073,0.051],[0.161,0.099,0.061],muzzle),basalt,slab)
+  let dust = mix([0.32,0.239,0.154],[0.289,0.326,0.334],slab)
+  let chafe = max(contact.x,contact.y)
+  let tarnish = mix([0.115,0.059,0.035],[0.061,0.035,0.027],contact.y)
+  let wear = [curve.x*mix(1.0,0.19+0.60*loss,slab),curve.y]
+  weathered_hide(p,n,skin,dust,wear,chafe,tarnish,slab)
+}
+
+pub fn siege_finish(p: p3@World,n: n3@World) -> Bsdf {
+  let curve = siege_curvature(p)
+  let contact = siege_chafe(p)
+  let slate = basalt_cover(p)
+  let hide = siege_response(p,dir(n),curve,contact,slate)
+  let tilt = hide_tilt(p,[n.x,n.y,n.z],SIEGE_YAW,slate,max(contact.x,contact.y),curve.x)
+  ggx_bump(hide.xyz,hide.w,0.0,tilt) + coat(0.28*wet_grit(p,dir(n)),0.42+0.12*hide.w)
+}
+
+pub fn stage_light(b: Bsdf,n: rgb,v: rgb,sun: rgb,shadow: f,ao: f) -> rgb {
+  let base = lookdev_shade(b,n,v,sun,shadow,ao,KEY*key_gain,SKY*fill_gain,
+    BOUNCE_DIR,BOUNCE,[0.34,0.21,0.16],0.016,0.007)
+  let vv = normalize(v+n*max(0.08-dot(n,v),0.0))
+  let rim = eval_bsdf(b,n,vv,normalize(RIM_DIR))
+  base+rim*RIM*(rim_gain*(0.40+0.60*ao))
+}
+
+pub fn stage_sky(d: rgb,sun: rgb) -> rgb {
+  mix([0.046,0.066,0.083],[0.022,0.038,0.063],smoothstep(-0.075,0.54,d.y))
+}
+
+pub param sculpt_view: f = 0.0 in 0.0..6.0
+
+# The volume callback outputs radiance directly. Its shared surface response
+# uses the same pigment and roughness as the traced neck behind the poll.
+fn hide_direct(color: rgb, rough: f, n: rgb, v: rgb, l: rgb) -> rgb {
+  let hl = v+l
+  let h = hl/max(length(hl),1.0e-5)
+  let nl = max(dot(n,l),0.0)
+  let nv = max(dot(n,v),0.04)
+  let nh = max(dot(n,h),0.0)
+  let x = 1.0-clamp(dot(v,h),0.0,1.0)
+  let fresnel = 0.04+0.96*x*x*x*x*x
+  let a2 = rough*rough*rough*rough
+  let d = 1.0+nh*nh*(a2-1.0)
+  let distribution = 0.318309886*a2/max(d*d,1e-6)
+  let gv = nl*sqrt(nv*nv*(1.0-a2)+a2)
+  let gl = nv*sqrt(nl*nl*(1.0-a2)+a2)
+  let spec = fresnel*distribution*0.5/max(gv+gl,1e-4)
+  (color*((1.0-fresnel)*0.318309886)+rgb(spec))*nl
+}
+
+pub fn siege_sculpt_shade(p: rgb,n: rgb,v: rgb,sun: rgb,geom: v4,d1: rgb,occ: v4) -> rgb {
+  let q = rest([p.x,p.y,p.z]@World,SIEGE,SIEGE_YAW)
+  let relief = 0.62+0.38*max(dot(n,sun),0.0)
+  let gray = [0.19,0.22,0.25]
+  if sculpt_view > 5 {
+    let trimmed = smoothstep(0.002,0.040,-occ.w)
+    let added = smoothstep(0.002,0.040,occ.w)
+    return (gray+([0.055,0.48,0.81]-gray)*trimmed+([0.91,0.36,0.09]-gray)*added)*relief
+  }
+  if sculpt_view > 3 {
+    let anisotropy = smoothstep(0.4,4.6,sqrt(max(geom.x*geom.x-geom.y,0.0)))
+    let tilt = mix([0.065,0.34,0.69],[0.74,0.43,0.11],abs(d1.y))
+    let band = cos(dot(p-[3.6,1.6,1.4],d1)*37.0)
+    return mix(gray,tilt,anisotropy*(0.40+0.60*band*band))*relief
+  }
+  if sculpt_view > 1 {
+    let h = clamp(0.16*geom.x,-1.0,1.0)
+    return (gray+([0.86,0.45,0.10]-gray)*max(h,0.0)
+                +([0.045,0.35,0.77]-gray)*max(-h,0.0))*relief
+  }
+  let wear = smoothstep(0.8,5.9,geom.x)
+  let hollow = smoothstep(0.6,5.8,-geom.x)
+  let outward = dir([n.x,n.y,n.z]@World)
+  let front = smootherstep(-0.01,0.29,siege_sculpt_station(q))
+  let sediment = smoothstep(0.14,0.64,geom.z)*hollow
+  let curve = mix(siege_curvature(q),[wear,max(hollow*0.78,sediment)],front)
+  let contact = siege_chafe(q)
+  let slate = basalt_cover(q)
+  let hide = siege_response(q,outward,curve,contact,slate)
+  let nn = normalize(n)
+  let tilt = hide_tilt(q,nn,SIEGE_YAW,slate,max(contact.x,contact.y),curve.x)
+  let m = normalize(nn+tilt)
+  let vv = normalize(v+nn*max(0.08-dot(nn,v),0.0))
+  let aniso = smoothstep(0.7,5.0,sqrt(max(geom.x*geom.x-geom.y,0.0)))
+  let aligned = dot(vv,d1)
+  let rough = clamp(hide.w+0.070*material_richness*front*aniso*(0.35-aligned*aligned),0.44,0.94)
+  let self_shadow = mix(1.0,occ.y,front)
+  let shadow = min(self_shadow,occ.z)
+  let facing = smoothstep(0.0,0.11,dot(nn,sun))
+  let key = hide_direct(hide.xyz,rough,m,vv,sun)*KEY*(key_gain*shadow*facing)
+  let sky = hide_direct(hide.xyz,rough,m,vv,normalize(nn+[0,0.65,0])) *
+    SKY*(fill_gain*(0.325+0.325*nn.y))
+  let bd = normalize(BOUNCE_DIR)
+  let bounce = hide_direct(hide.xyz,rough,m,vv,bd)*BOUNCE*(0.25+0.75*max(dot(nn,bd),0.0))
+  let ld = normalize(RIM_DIR)
+  let rim = hide_direct(hide.xyz,rough,m,vv,ld)*RIM*smoothstep(0.0,0.11,dot(nn,ld))
+  let thin = (1.0-smoothstep(0.26,0.64,geom.w))*(1.0-slate)
+  let nl = dot(nn,sun)
+  let terminator = smoothstep(-0.47,-0.07,nl)*(1.0-smoothstep(-0.08,0.16,nl))
+  let scatter = [0.032,0.011,0.004]*(thin*terminator*shadow*front)
+  let cavity_ao = mix(1.0,occ.x,0.66+0.34*front)
+  return key+(sky+bounce)*cavity_ao+rim*(rim_gain*(0.40+0.60*cavity_ao))+scatter
+}

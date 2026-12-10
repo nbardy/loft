@@ -1,0 +1,141 @@
+use self::head::{rhino_skull, siege_skull}
+use self::props::{tack_contact, shackle}
+use self::placement::{fold_depth, nodule_depth, patina_wear, mud_height}
+use stdlib::sdf::shape_detail::{joint_crease_fold, plate_step_fold, contact_seam_mask, dermal_tubercle_bump, ground_weather_masks}
+
+# The sole is shared by the leg and keratin pad. The plane at y=0 cuts
+# through their load-bearing centre and the smooth intersection rolls the edge.
+fn leg(p: p3@World, foot: p3@World, joint: p3@World, root: p3@World, pad: f, shin: f, muscle: f) -> f {
+  let hoof = ellipsoid(p - foot,[pad,0.148+0.15*pad,pad*1.12])
+  let lower = round_cone(p,foot,joint,0.81*pad,shin)
+  let upper = round_cone(p,joint,root,shin,muscle)
+  smax(smin(smin(hoof,lower,0.059),upper,0.18),-p.y,0.038)
+}
+
+fn rhino_base(p: p3@World) -> f {
+  let barrel = ellipsoid(p - [0,1.38,-0.44]@World,[0.750,0.648,1.460])
+  let rump = ellipsoid(p - [0,1.385,-1.09]@World,[0.708,0.639,0.812])
+  let chest = ellipsoid(p - [0,1.47,0.47]@World,[0.717,0.646,0.741])
+  let neck = ellipsoid(p - [0,1.429,0.889]@World,[0.522,0.463,0.641])
+  let trunk = smin(smin(barrel,rump,0.105),smin(chest,neck,0.13),0.16)
+  let near = leg(p,[0.50,0.135,0.62]@World,[0.48,0.77,0.56]@World,[0.39,1.52,0.51]@World,0.214,0.156,0.335)
+  let far = leg(p,[-0.46,0.135,0.85]@World,[-0.48,0.77,0.70]@World,[-0.40,1.52,0.54]@World,0.208,0.148,0.321)
+  let h1 = leg(p,[0.48,0.135,-1.30]@World,[0.50,0.70,-1.45]@World,[0.40,1.42,-1.06]@World,0.203,0.139,0.301)
+  let h2 = leg(p,[-0.46,0.135,-1.05]@World,[-0.53,0.73,-1.31]@World,[-0.44,1.47,-1.04]@World,0.210,0.145,0.306)
+  let mass = smin(smin(trunk,min(near,far),0.267),min(h1,h2),0.225)
+  let throat = ellipsoid(p-[0,1.045,0.93]@World,[0.356,0.269,0.515])
+  smin(smin(mass,rhino_skull(p),0.16),throat,0.067)
+}
+
+# The overlapping shields descend farther at the front of the shoulder and neck.
+pub fn rhino_seam(p: p3@World) -> f {
+  let z = p.z
+  let y = p.y
+  let haunch = max(abs(z + 1.17 + 0.20*(y-1.62)) - 0.39, 1.32 - y - 0.29*z)
+  let ribs = max(abs(z + 0.43 + 0.12*(y-1.65)) - 0.29, 1.36 - y + 0.11*z)
+  let shoulder = max(abs(z - 0.34 + 0.30*(y-1.62)) - 0.34, 0.97 - y + 0.24*z)
+  let lap = max(abs(p.x)-0.24,0.0)
+  let collar = max(abs(z-0.96+0.37*(y-1.49)+0.16*lap)-0.184,
+    1.15-y-0.17*z+0.18*lap)
+  min(min(haunch,ribs),min(shoulder,collar))
+}
+
+pub fn rhino_shield(p: p3@World) -> f {
+  plate_step_fold(rhino_base(p),rhino_seam(p),0.036,0.121)
+}
+
+pub fn siege_trunk(p: p3@World) -> f {
+  let barrel = ellipsoid(p - [0,1.58,-0.60]@World,[1.035,0.967,1.995])
+  let rump = ellipsoid(p - [0,1.485,-1.68]@World,[0.987,0.886,0.940])
+  let withers = ellipsoid(p - [0,1.662,0.275]@World,[0.987,1.041,1.16])
+  smin(smin(barrel,rump,0.175),withers,0.194)
+}
+
+fn rib(p: p3@World, station: f, half: f, skirt: f, rake: f, nick_at: f, nick: f) -> f {
+  let drop = max(abs(p.x)-0.49,0.0)
+  let loss = max(0.0,nick-0.31*abs(p.x-nick_at))
+  let flake = max(0.0,0.74*nick-0.34*abs(p.x-0.94*nick_at))
+  let front = p.z-station+0.265*drop+rake*p.x
+  let band = max(front-half+loss,-front-half-0.018)
+  max(band,skirt-p.y+0.45*drop+0.12*p.x+flake)
+}
+
+pub fn siege_seam(p: p3@World) -> f {
+  # The chipped corners are staggered between flanks so the six plates read
+  # as one load-bearing shell with distinct impact history along its skirt.
+  let r0 = rib(p,-2.05,0.200,1.69,0.08,0.73,0.061)
+  let r1 = rib(p,-1.57,0.201,1.80,-0.07,-0.78,0.059)
+  let r2 = rib(p,-1.10,0.222,1.71,0.04,-0.92,0.101)
+  let r3 = rib(p,-0.57,0.228,1.73,-0.04,0.81,0.074)
+  let r4 = rib(p,-0.025,0.236,1.63,0.05,-0.79,0.091)
+  let r5 = rib(p,0.55,0.256,1.69,-0.05,-0.62,0.043)
+  min(min(min(r0,r1),min(r2,r3)),min(r4,r5))
+}
+
+fn siege_base(p: p3@World) -> f {
+  let trunk = siege_trunk(p)
+  let near = leg(p,[-0.64,0.165,1.00]@World,[-0.61,0.91,0.84]@World,[-0.56,1.87,0.66]@World,0.309,0.215,0.446)
+  let far = leg(p,[0.64,0.165,0.65]@World,[0.65,0.86,0.69]@World,[0.56,1.87,0.56]@World,0.294,0.218,0.433)
+  let h1 = leg(p,[-0.61,0.16,-1.60]@World,[-0.59,0.76,-1.94]@World,[-0.50,1.72,-1.69]@World,0.274,0.19,0.412)
+  let h2 = leg(p,[0.59,0.16,-1.92]@World,[0.66,0.76,-2.09]@World,[0.49,1.68,-1.79]@World,0.285,0.196,0.407)
+  let neck = ellipsoid(p - [0,1.73,0.99]@World,[0.753,0.663,0.884])
+  let mass = smin(smin(trunk,min(near,far),0.266),min(h1,h2),0.244)
+  smin(smin(mass,neck,0.17),siege_skull(p),0.168)
+}
+
+pub fn siege_shield(p: p3@World) -> f {
+  plate_step_fold(siege_base(p),siege_seam(p),0.041,0.116)
+}
+
+fn rhino_flexion(p: p3@World) -> f {
+  let side = [abs(p.x),p.y,p.z]@World
+  let neck = joint_crease_fold(p,[0,1.42,1.00]@World,
+    dir([0,-0.27,0.963]@World),0.62,fold_depth,34.0)
+  let shoulder = joint_crease_fold(side,[0.56,1.26,0.74]@World,
+    dir([0,0.92,-0.39]@World),0.43,fold_depth,37.0)
+  let elbow_near = joint_crease_fold(p,[0.48,0.745,0.56]@World,
+    dir([0.074,0.982,-0.172]@World),0.275,0.65*fold_depth,29.0)
+  let elbow_far = joint_crease_fold(p,[-0.48,0.782,0.70]@World,
+    dir([-0.037,0.967,-0.251]@World),0.254,0.60*fold_depth,32.0)
+  let hock = joint_crease_fold(side,[0.49,0.65,-1.38]@World,
+    dir([0,0.93,0.37]@World),0.35,0.76*fold_depth,34.0)
+  let ankle = joint_crease_fold(side,[0.49,0.24,0.72]@World,
+    dir([0,0.98,-0.20]@World),0.23,0.47*fold_depth,34.0)
+  let rear_ankle = joint_crease_fold(side,[0.49,0.26,-1.14]@World,
+    dir([0,0.96,0.28]@World),0.25,0.48*fold_depth,35.0)
+  max(max(neck,shoulder),max(max(max(elbow_near,elbow_far),hock),max(ankle,rear_ankle)))
+}
+
+fn siege_flexion(p: p3@World) -> f {
+  let side = [abs(p.x),p.y,p.z]@World
+  let shoulder = joint_crease_fold(side,[0.88,1.31,0.69]@World,
+    dir([0,0.93,-0.37]@World),0.57,fold_depth,29.0)
+  let hip = joint_crease_fold(side,[0.85,1.25,-1.59]@World,
+    dir([0,0.81,-0.59]@World),0.54,fold_depth,32.0)
+  let ankle = joint_crease_fold(side,[0.62,0.34,0.81]@World,
+    dir([0,1,0]@World),0.38,0.65*fold_depth,44.0)
+  let hock = joint_crease_fold(side,[0.60,0.64,-1.91]@World,
+    dir([0,0.94,0.34]@World),0.39,0.66*fold_depth,42.0)
+  max(max(shoulder,hip),max(ankle,hock))
+}
+
+fn nodule_region(p: p3@World, flank: f) -> f {
+  let side = smootherstep(0.23,flank,abs(p.x)) * smootherstep(0.93,1.57,p.y)
+  let knee = smootherstep(0.34,0.60,abs(p.x))*smootherstep(0.36,0.66,p.y)*(1.0-smootherstep(0.78,1.03,p.y))
+  let brow = smootherstep(1.0,1.52,p.z)*smootherstep(1.39,1.83,p.y)
+  max(side,max(knee,brow))
+}
+
+pub fn rhino_hide(p: p3@World) -> f {
+  let relief = dermal_tubercle_bump(coords(p),nodule_region(p,0.71),7.2,nodule_depth)
+  let pinch = contact_seam_mask(tack_contact(p),0.090,0.0)
+  let earth = ground_weather_masks(p,dir([0,1,0]@World),mud_height,0.64)
+  rhino_shield(p) + rhino_flexion(p) - relief + 0.010*patina_wear*pinch - 0.0013*earth.x
+}
+
+pub fn siege_hide(p: p3@World) -> f {
+  let relief = dermal_tubercle_bump(coords(p),nodule_region(p,0.95),5.7,nodule_depth)
+  let pinch = contact_seam_mask(shackle(p),0.108,0.0)
+  let earth = ground_weather_masks(p,dir([0,1,0]@World),mud_height,0.64)
+  siege_shield(p) + siege_flexion(p) - relief + 0.013*patina_wear*pinch - 0.0013*earth.x
+}

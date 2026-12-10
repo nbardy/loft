@@ -38,6 +38,7 @@ fn body_sdf(q: p3@World) -> m {
 }
 ```
 - **What to use directly:** Import `stdlib::sdf::shape_detail::*`, `stdlib::sdf::solid::*`, `stdlib::sdf::sculpt::*`, `stdlib::sdf::creature::*`.
+- **Full hero showcase:** [scenes/stormwall_armies_v3/war_animals_shape_aware.loft](file:///Users/nicholasbardy/git/loft/scenes/stormwall_armies_v3/war_animals_shape_aware.loft) (all 7 `shape_detail` helpers on raymarched `HighlandRhino` `L = 2.78` & `SiegeBehemoth` `L = 3.32`, `98.5 ms` GPU).
 - **When to fork:** Copy a macro rig or create a new `scenes/<asset>/` module; keep `shape_detail.loft` generic.
 
 ---
