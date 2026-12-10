@@ -230,7 +230,7 @@ pub struct Options {
 pub struct Prepared {
     pub bundle: Bundle, pub planes: Option<[TableId; 2]>, pub shadow: Option<ShadowBounds>,
     pub shadow_wave: Option<u16>, pub tiled_modules: BTreeSet<ModuleId>, pub precision: Resolved,
-    pub named_tables: BTreeMap<String, TableId>,
+    pub named_tables: BTreeMap<String, TableId>, pub pass_waves: Vec<(String, u16, bool)>,
 }
 
 pub fn lower_program(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Options, frame: impl Fn(bool, Option<ShadowBounds>) -> Vec<u8>) -> Result<Prepared> {
@@ -243,7 +243,8 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
         let mut bundle = compute.bundle.clone();
         bundle.params = params;
         let bundle = compute_bakes(program, &compute.tables, bundle)?;
-        return Ok(Prepared { bundle, planes: None, shadow: None, shadow_wave: None, tiled_modules: BTreeSet::new(), precision, named_tables: compute.tables.clone() });
+        let pass_waves = compute.bundle.passes.iter().zip(&compute.labels).map(|(p, n)| (n.clone(), p.wave, false)).collect();
+        return Ok(Prepared { bundle, planes: None, shadow: None, shadow_wave: None, tiled_modules: BTreeSet::new(), precision, named_tables: compute.tables.clone(), pass_waves });
     }
     let indexed = |k: &crate::program::KindTable| !opts.overdraw && program.modules[k.module].naga.entry_points.iter().any(|e| e.name == "vs_grid");
     let arg_words = if program.kinds.iter().any(indexed) { 5 } else { 4 };
@@ -378,13 +379,19 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
     b.bundle.resources.resets.extend([draw_args, shade_args]);
 
     let mut tile_lists: BTreeMap<usize, segment_tiles::TileList> = BTreeMap::new();
+    let mut pass_waves = Vec::new();
     for position in 0..=program.passes.len() {
-        while authored.peek().is_some_and(|(slot, _)| *slot == position) {
-            let (_, pass) = authored.next().expect("peeked authored pass");
+        while authored.peek().is_some_and(|(slot, _, _)| *slot == position) {
+            let (_, label, pass) = authored.next().expect("peeked authored pass");
+            pass_waves.push((label.to_owned(), b.wave, false));
             b.push(pass);
             b.next_wave()?;
         }
         let Some(pass) = program.passes.get(position) else { break };
+        pass_waves.push(match pass {
+            Pass::Authored(a) => (a.label.clone(), b.wave, matches!(&a.run, AuthoredRun::FullScreen { .. } | AuthoredRun::Compute { extent: Extent::Pixels { .. } | Extent::Target { .. }, .. })),
+            Pass::Vis(_) => ("Vis".into(), b.wave, true), Pass::Shadow(_) => ("Shadow".into(), b.wave, true), Pass::Shade(_) => ("Shade".into(), b.wave, true), Pass::Path(_) => ("Path".into(), b.wave, true),
+        });
         match pass {
             Pass::Authored(a) => {
                 let res: Resources = a.bindings.iter().map(|&(g, s, v)| ((g, s), match v {
@@ -459,7 +466,7 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
                 }
             },
             Pass::Path(module) => {
-                if spectral { b.compute(*module, "photons", DispatchExtent::Fixed([1024, 1, 1]), &present)?; b.next_wave()?; }
+                if spectral { b.compute(*module, "photons", DispatchExtent::Fixed([1024, 1, 1]), &present)?; b.next_wave()?; pass_waves.push(("Path".into(), b.wave, true)); }
                 b.draw(*module, ("vs_present", "fs_present"), (present_args, 0, None), (&[target], None, 1), &present)?;
             }
         }
@@ -476,7 +483,7 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
     execution.ranges = buffer_ranges(&b.bundle);
     b.bundle.tables.extend(execution.table());
     let tiled_modules = tile_lists.keys().map(|&k| ModuleId(program.kinds[k].module as u32)).collect();
-    Ok(Prepared { bundle: b.bundle, planes: Some([vis, depth]), shadow: shadow_bounds, shadow_wave, tiled_modules, precision, named_tables })
+    Ok(Prepared { bundle: b.bundle, planes: Some([vis, depth]), shadow: shadow_bounds, shadow_wave, tiled_modules, precision, named_tables, pass_waves })
 }
 
 fn buffer_ranges(bundle: &Bundle) -> Vec<execution::BufferView> {

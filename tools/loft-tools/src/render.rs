@@ -1,9 +1,21 @@
 //! Single-session GPU capture tools: `render` (`still` / `aov` strip + Clay matcap / `sheet` / `sweep`) + `clip` (H.264 MP4) + automatic exposure audit.
-use crate::dag::{Session, StepOutcome, StepSpec, Warnings, parse_overrides};
+use crate::{
+    dag::{Session, StepOutcome, StepSpec, Warnings, parse_omit_passes, parse_overrides, resolve_omit_waves},
+    dump::{StreamingWavWriter, WavEncoding, frame_audio_slice, upload_tables_value},
+};
 use loft_cli::percentile_nearest_rank;
 use loft_passes::emit::Aov;
 use serde_json::{Value, json};
-use std::{path::Path, process::Command};
+use std::{
+    fs,
+    io::Read,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+pub const CLIP_USAGE: &str = "loft-tools clip SCENE.loft --out MOVIE.mp4 [--size WxH] [--frames N] [--fps F] [--start S]
+  [--tables NAME=PATH.json|MAP.json] [--audio-wav PATH.wav | --audio-table NAME [--audio-rate HZ] [--audio-channels C] [--trim-leading-samples N]]
+  [--omit-pass NAME] [--resume FRAMES_DIR] [--set K=V] [--live K=V]";
 
 pub(crate) fn is_webp(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("webp"))
@@ -538,10 +550,19 @@ fn load_view(
 
 type CaptureTiming = Option<(f64, Vec<f64>)>;
 
-fn capture(session: &mut Session, loaded: &loft_native::Loaded, t: f32) -> Result<(Vec<u8>, CaptureTiming), String> {
+fn capture(
+    session: &mut Session,
+    loaded: &loft_native::Loaded,
+    t: f32,
+    omit_waves: &[u16],
+) -> Result<(Vec<u8>, CaptureTiming), String> {
     let gpu = session.gpu()?;
-    loaded.frame(gpu, t);
-    let timing = loaded.gpu_ms(gpu)?;
+    let commands = if omit_waves.is_empty() {
+        loaded.try_frame_samples(gpu, t, 1)?
+    } else {
+        loaded.try_frame_omitting(gpu, t, 1, omit_waves)?
+    };
+    let timing = if commands > 0 { loaded.gpu_ms(gpu)? } else { None };
     Ok((loaded.pixels(gpu)?, timing))
 }
 
@@ -562,6 +583,8 @@ pub fn run_render(session: &mut Session, scene: &Path, step: &StepSpec) -> Resul
     let live_base = parse_live(step.args.get("live"));
     let t = step.args.get("t").and_then(Value::as_f64).unwrap_or(0.0) as f32;
     let max_blown = step.args.get("max_blown_white_pct").and_then(Value::as_f64);
+    let skip_render_base = step.args.get("skip_render").and_then(Value::as_bool).unwrap_or(false);
+    let omit_base = parse_omit_passes(step.args.get("omit_pass"))?;
 
     let mut warnings = Warnings::default();
     let plate = step.args.get("preset").and_then(Value::as_str) == Some("aaa_plate");
@@ -570,10 +593,11 @@ pub fn run_render(session: &mut Session, scene: &Path, step: &StepSpec) -> Resul
         Some(plate_views(&step.args, entry.program.camera.period)?)
     } else { None };
     let burn_labels = step.args.get("burn_labels").and_then(Value::as_bool).unwrap_or(plate);
-    let mut render_one = |session: &mut Session, overrides: &[(String, f64)], aov, size, t, live: &[(String, f32)], tables, clay: bool| {
+    let mut render_one = |session: &mut Session, overrides: &[(String, f64)], aov, size, t, live: &[(String, f32)], tables, clay: bool, omit_passes: &[String], skip_render: bool| {
         let loaded = load_view(session, scene, overrides, aov, size, live, &mut warnings)?;
         apply_tile_tables(session, scene, tables)?;
-        let (px, ms) = capture(session, &loaded, t)?;
+        let omit_waves = resolve_omit_waves(loaded.pass_waves(), skip_render, omit_passes)?;
+        let (px, ms) = capture(session, &loaded, t, &omit_waves)?;
         if clay {
             let cam = session.compile(scene, overrides, aov)?.program.camera;
             let (_, depth) = loaded.picture_planes(session.gpu()?)?;
@@ -593,15 +617,15 @@ pub fn run_render(session: &mut Session, scene: &Path, step: &StepSpec) -> Resul
         for (i, ch) in channels.iter().enumerate() {
             let name = ch.as_str().ok_or("aov channel name must be string")?;
             let (px, ms, fill_pct) = if name == "clay" {
-                let (px, ms, _) = render_one(session, &overrides, Aov::Normal, size, t, &live_base, None, true)?;
+                let (px, ms, _) = render_one(session, &overrides, Aov::Normal, size, t, &live_base, None, true, &omit_base, skip_render_base)?;
                 (px, ms, None)
             } else if name == "silhouette" {
-                let (n_px, ms, _) = render_one(session, &overrides, Aov::Normal, size, t, &live_base, None, false)?;
+                let (n_px, ms, _) = render_one(session, &overrides, Aov::Normal, size, t, &live_base, None, false, &omit_base, skip_render_base)?;
                 let (sil, fill) = silhouette_from_normal(&n_px);
                 (sil, ms, Some(fill))
             } else {
                 let aov: Aov = name.parse().map_err(|e: &str| e.to_owned())?;
-                let (px, ms, _) = render_one(session, &overrides, aov, size, t, &live_base, None, false)?;
+                let (px, ms, _) = render_one(session, &overrides, aov, size, t, &live_base, None, false, &omit_base, skip_render_base)?;
                 (px, ms, None)
             };
             let (p50, p95, blown, crushed) = exposure_stats(&px);
@@ -643,7 +667,7 @@ pub fn run_render(session: &mut Session, scene: &Path, step: &StepSpec) -> Resul
                 let mut values = vec![(axes[0].0.clone(), axes[0].1[c as usize])];
                 if axes.len() == 2 { values.push((axes[1].0.clone(), axes[1].1[r as usize])); }
                 let live = merge_live(&live_base, &values);
-                let (px, ms, _) = render_one(session, &overrides, Aov::Beauty, size, t, &live, None, false)?;
+                let (px, ms, _) = render_one(session, &overrides, Aov::Beauty, size, t, &live, None, false, &omit_base, skip_render_base)?;
                 let (p50, p95, blown, crushed) = exposure_stats(&px);
                 cells.push(with_timing(json!({ "row": r, "col": c, "params": live, "p50_luma": p50, "p95_luma": p95, "blown_white_pct": blown, "crushed_black_pct": crushed }), ms));
                 let (ox, oy) = (c * size.0, r * size.1);
@@ -694,7 +718,12 @@ pub fn run_render(session: &mut Session, scene: &Path, step: &StepSpec) -> Resul
             let target_aov = if clay { Aov::Normal } else { Aov::Beauty };
             let render_size = crop.map_or(size, |rect| crop_render_size(size, rect));
             let tables = v.get("tables").or_else(|| step.args.get("tables"));
-            let (px, ms, normals) = render_one(session, &vov, target_aov, render_size, vt, &vlive, tables, clay)?;
+            let vomits = match v.get("omit_pass") {
+                Some(ov) => parse_omit_passes(Some(ov))?,
+                None => omit_base.clone(),
+            };
+            let vskip = v.get("skip_render").and_then(Value::as_bool).unwrap_or(skip_render_base);
+            let (px, ms, normals) = render_one(session, &vov, target_aov, render_size, vt, &vlive, tables, clay, &vomits, vskip)?;
             if plate && let Some(normals) = normals {
                 let normals = crop.map_or_else(|| std::borrow::Cow::Borrowed(normals.as_slice()), |r|
                     std::borrow::Cow::Owned(crop_tile(&normals, render_size, size, r)));
@@ -741,7 +770,7 @@ pub fn run_render(session: &mut Session, scene: &Path, step: &StepSpec) -> Resul
     let size = parse_size(step.args.get("size"), (1280, 720))?;
     let clay = step.args.get("clay").and_then(Value::as_bool).unwrap_or(false);
     let aov = if clay { Aov::Normal } else { Aov::Beauty };
-    let (px, ms, _) = render_one(session, &overrides, aov, size, t, &live_base, step.args.get("tables"), clay)?;
+    let (px, ms, _) = render_one(session, &overrides, aov, size, t, &live_base, step.args.get("tables"), clay, &omit_base, skip_render_base)?;
     let (p50, p95, blown, crushed) = exposure_stats(&px);
     write_still(&out_path, size, &px)?;
     let fail = max_blown.is_some_and(|cap| blown > cap);
@@ -754,6 +783,66 @@ pub fn run_render(session: &mut Session, scene: &Path, step: &StepSpec) -> Resul
     })
 }
 
+pub(crate) fn validate_clip_audio_options(
+    audio_wav: Option<&str>,
+    audio_table: Option<&str>,
+    resume: Option<&str>,
+) -> Result<(), String> {
+    if audio_table.is_some() && resume.is_some() {
+        return Err(
+            "--audio-table is single-pass preview only and cannot be combined with --resume (use 2-phase `dump --stream` -> `clip --audio-wav --resume` instead)"
+                .into(),
+        );
+    }
+    if audio_table.is_some() && audio_wav.is_some() {
+        return Err("--audio-table and --audio-wav are mutually exclusive".into());
+    }
+    Ok(())
+}
+
+fn is_valid_cached_png(path: &Path, expected_size: (u32, u32)) -> bool {
+    let Ok(mut f) = fs::File::open(path) else { return false };
+    let Ok(meta) = f.metadata() else { return false };
+    if meta.len() < 33 {
+        return false;
+    }
+    let mut header = [0u8; 24];
+    if f.read_exact(&mut header).is_err() {
+        return false;
+    }
+    header[0..8] == [137, 80, 78, 71, 13, 10, 26, 10]
+        && &header[12..16] == b"IHDR"
+        && u32::from_be_bytes([header[16], header[17], header[18], header[19]]) == expected_size.0
+        && u32::from_be_bytes([header[20], header[21], header[22], header[23]]) == expected_size.1
+}
+
+fn write_png_atomic(path: &Path, size: (u32, u32), rgba: &[u8]) -> Result<(), String> {
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
+    loft_cli::write_png(tmp.path(), size, rgba)?;
+    tmp.persist(path)
+        .map_err(|e| format!("{}: {}", path.display(), e.error))?;
+    Ok(())
+}
+
+fn downsample_tile(px: &[u8], size: (u32, u32), (tw, th): (u32, u32)) -> Vec<u8> {
+    let mut tile = vec![0u8; (tw * th * 4) as usize];
+    for y in 0..th {
+        let sy = (y * size.1 / th).min(size.1 - 1);
+        for x in 0..tw {
+            let sx = (x * size.0 / tw).min(size.0 - 1);
+            let si = ((sy * size.0 + sx) * 4) as usize;
+            let di = ((y * tw + x) * 4) as usize;
+            tile[di..di + 4].copy_from_slice(&px[si..si + 4]);
+        }
+    }
+    tile
+}
+
 pub fn run_clip(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<StepOutcome, String> {
     let out_rel = step.args.get("out").and_then(Value::as_str).map(str::to_owned)
         .unwrap_or_else(|| format!("{}.mp4", step.id));
@@ -762,81 +851,309 @@ pub fn run_clip(session: &mut Session, scene: &Path, step: &StepSpec) -> Result<
     let frames = step.args.get("frames").and_then(Value::as_u64).unwrap_or(90) as u32;
     let fps = step.args.get("fps").and_then(Value::as_f64).unwrap_or(30.0);
     let start = step.args.get("start").and_then(Value::as_f64).unwrap_or(0.0);
+    if frames == 0 || !fps.is_finite() || fps <= 0.0 || !start.is_finite() {
+        return Err("clip requires positive frames and fps and finite start".into());
+    }
     let overrides = step.args.get("set").map(parse_overrides).unwrap_or_default();
     let live_base = parse_live(step.args.get("live"));
+    let omit_passes = parse_omit_passes(step.args.get("omit_pass"))?;
+    let audio_wav = step.args.get("audio_wav").and_then(Value::as_str);
+    let audio_table = step.args.get("audio_table").and_then(Value::as_str);
+    let audio_rate = step.args.get("audio_rate").and_then(Value::as_u64).unwrap_or(48000) as u32;
+    let audio_channels = step.args.get("audio_channels").and_then(Value::as_u64).unwrap_or(2) as u16;
+    let samples_per_frame = step.args.get("samples_per_frame").and_then(Value::as_u64).map(|n| n as usize);
+    let trim_leading_samples = step.args.get("trim_leading_samples").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let resume = step.args.get("resume").and_then(Value::as_str);
 
-    let stage = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let mut times = Vec::with_capacity(frames as usize);
-    let (mut max_blown, mut sum_p50) = (0.0f64, 0.0f64);
+    validate_clip_audio_options(audio_wav, audio_table, resume)?;
+
+    let resolve_existing_or_out = |p: &str| {
+        let pb = PathBuf::from(p);
+        if pb.is_absolute() || pb.exists() { pb } else { session.resolve_out(p) }
+    };
+    let explicit_wav_path = match audio_wav {
+        Some(p) => {
+            let resolved = resolve_existing_or_out(p);
+            if !resolved.is_file() {
+                return Err(format!("--audio-wav file not found: {}", resolved.display()));
+            }
+            Some(resolved)
+        }
+        None => None,
+    };
+
+    let _temp_stage;
+    let frames_dir = if let Some(dir) = resume {
+        _temp_stage = None;
+        let p = session.resolve_out(dir);
+        fs::create_dir_all(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+        p
+    } else {
+        let td = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let p = td.path().to_path_buf();
+        _temp_stage = Some(td);
+        p
+    };
 
     let mut warnings = Warnings::default();
-    let loaded = load_view(session, scene, &overrides, Aov::Beauty, size, &live_base, &mut warnings)?;
+    let (entry, loaded) = session.load_fresh_schedule(scene, &overrides, size)?;
+    warnings.check_bound(entry.global_l_max);
+    for (word, value) in warnings.live_words(&entry, &live_base)? {
+        loaded.set_param_word(word, value)?;
+    }
+    if let Some(tables_val) = step.args.get("tables") {
+        let out_dir = session.out_dir.clone();
+        upload_tables_value(&loaded, &entry.program, tables_val, |p| {
+            let pb = PathBuf::from(p);
+            if pb.is_absolute() || pb.exists() { pb } else { out_dir.join(pb) }
+        })?;
+    }
+
+    let render_omit_waves = resolve_omit_waves(loaded.pass_waves(), false, &omit_passes)?;
+    let ff_omit_waves = resolve_omit_waves(loaded.pass_waves(), true, &omit_passes)?;
+    let has_stateful_ff_waves = loaded
+        .pass_waves()
+        .iter()
+        .any(|(_, w, _)| !ff_omit_waves.contains(w));
+
+    let resume_from = if resume.is_some() {
+        let mut k = 0u32;
+        while k < frames && is_valid_cached_png(&frames_dir.join(format!("frame_{k:04}.png")), size) {
+            k += 1;
+        }
+        k
+    } else {
+        0
+    };
+
+    let streamed_wav_path = audio_table.map(|_| out_path.with_extension("wav"));
+    let mut audio_writer = match (audio_table, &streamed_wav_path) {
+        (Some(tbl), Some(path)) => Some((
+            tbl.to_owned(),
+            StreamingWavWriter::create(
+                path,
+                audio_rate,
+                audio_channels,
+                WavEncoding::Pcm24,
+                trim_leading_samples,
+                None,
+            )?,
+        )),
+        _ => None,
+    };
+
+    let mut times = Vec::with_capacity(frames.saturating_sub(resume_from) as usize);
+    let (mut max_blown, mut sum_p50) = (0.0f64, 0.0f64);
+    let mut sample_count = 0u32;
+
     // Auto-capture 8 evenly spaced frames into a mandatory 4x2 contact-sheet filmstrip PNG!
     let strip_slots = 8u32;
     let (tw, th) = ((size.0 / 2).max(160), (size.1 / 2).max(90));
     let (sw, sh) = (tw * 4, th * 2);
     let mut filmstrip = vec![0u8; (sw * sh * 4) as usize];
     let mut strip_idx = 0u32;
+    let gpu = session.gpu()?;
+
     for i in 0..frames {
         let t = (start + f64::from(i) / fps) as f32;
-        let gpu = session.gpu()?;
-        loaded.frame(gpu, t);
-        if let Some(tm) = loaded.gpu_timing(gpu)? { times.push(tm.gpu_ms); }
-        let px = loaded.pixels(gpu)?;
+        let frame_path = frames_dir.join(format!("frame_{i:04}.png"));
         let target_frame = if frames <= strip_slots { i } else { (strip_idx * (frames - 1)) / (strip_slots - 1) };
-        if strip_idx < strip_slots && i == target_frame {
-            let mut tile = vec![0u8; (tw * th * 4) as usize];
-            for y in 0..th {
-                let sy = (y * size.1 / th).min(size.1 - 1);
-                for x in 0..tw {
-                    let sx = (x * size.0 / tw).min(size.0 - 1);
-                    let si = ((sy * size.0 + sx) * 4) as usize;
-                    let di = ((y * tw + x) * 4) as usize;
-                    tile[di..di + 4].copy_from_slice(&px[si..si + 4]);
-                }
+        let need_strip = strip_idx < strip_slots && i == target_frame;
+        let need_sample = i == 0 || i == frames / 2 || i + 1 == frames;
+
+        let px = if i < resume_from {
+            if has_stateful_ff_waves {
+                loaded.try_frame_omitting(gpu, t, 1, &ff_omit_waves)?;
             }
-            blit_tile(&mut filmstrip, sw, &tile, tw, th, (strip_idx % 4) * tw, (strip_idx / 4) * th);
-            strip_idx += 1;
+            if need_strip || need_sample {
+                Some(loft_cli::read_png(&frame_path)?.1)
+            } else {
+                None
+            }
+        } else {
+            let cmds = if render_omit_waves.is_empty() {
+                loaded.try_frame_samples(gpu, t, 1)?
+            } else {
+                loaded.try_frame_omitting(gpu, t, 1, &render_omit_waves)?
+            };
+            if cmds > 0 && let Some(tm) = loaded.gpu_timing(gpu)? {
+                times.push(tm.gpu_ms);
+            }
+            let px = loaded.pixels(gpu)?;
+            if let Some((tbl, writer)) = audio_writer.as_mut() {
+                let bytes = loaded.read_table_bytes(gpu, tbl)?;
+                let slice = frame_audio_slice(&bytes, audio_rate, fps, audio_channels, samples_per_frame)?;
+                writer.push_f32_bytes(slice)?;
+            }
+            write_png_atomic(&frame_path, size, &px)?;
+            Some(px)
+        };
+
+        if let Some(px) = px {
+            if need_strip {
+                let tile = downsample_tile(&px, size, (tw, th));
+                blit_tile(&mut filmstrip, sw, &tile, tw, th, (strip_idx % 4) * tw, (strip_idx / 4) * th);
+                strip_idx += 1;
+            }
+            if need_sample {
+                let (p50, _, blown, _) = exposure_stats(&px);
+                max_blown = max_blown.max(blown);
+                sum_p50 += p50;
+                sample_count += 1;
+            }
         }
-        if i == 0 || i == frames / 2 || i + 1 == frames {
-            let (p50, _, blown, _) = exposure_stats(&px);
-            max_blown = max_blown.max(blown);
-            sum_p50 += p50;
-        }
-        loft_cli::write_png(&stage.path().join(format!("frame_{i:04}.png")), size, &px)?;
     }
 
-    if let Some(parent) = out_path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    if let Some((_, writer)) = audio_writer {
+        writer.finish()?;
+    }
+
+    if let Some(parent) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let strip_path = out_path.with_file_name(format!(
         "{}_filmstrip.png",
         out_path.file_stem().and_then(|s| s.to_str()).unwrap_or("clip")
     ));
     loft_cli::write_png(&strip_path, (sw, sh), &filmstrip)?;
-    let status = Command::new("ffmpeg")
-        .args(["-y", "-nostdin", "-v", "error", "-framerate", &fps.to_string(), "-i"])
-        .arg(stage.path().join("frame_%04d.png"))
-        .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "17", "-movflags", "+faststart"])
-        .arg(&out_path)
-        .status()
-        .map_err(|e| format!("ffmpeg: {e}"))?;
+
+    let mux_wav = explicit_wav_path.as_ref().or(streamed_wav_path.as_ref());
+    let mut cmd = Command::new("ffmpeg");
+    cmd.args(["-y", "-nostdin", "-v", "error", "-framerate", &fps.to_string(), "-i"])
+        .arg(frames_dir.join("frame_%04d.png"));
+    if let Some(wav_path) = mux_wav {
+        cmd.arg("-i").arg(wav_path).args([
+            "-map", "0:v:0", "-map", "1:a:0",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "17",
+            "-c:a", "aac", "-b:a", "256k", "-ar", &audio_rate.to_string(),
+            "-shortest", "-movflags", "+faststart",
+        ]);
+    } else {
+        cmd.args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "17", "-movflags", "+faststart"]);
+    }
+    let status = cmd.arg(&out_path).status().map_err(|e| format!("ffmpeg: {e}"))?;
     if !status.success() { return Err(format!("ffmpeg failed: {status}")); }
 
     times.sort_by(f64::total_cmp);
     let p50_ms = (!times.is_empty()).then(|| percentile_nearest_rank(&times, 0.5));
     let p95_ms = (!times.is_empty()).then(|| percentile_nearest_rank(&times, 0.95));
+    let audio_muxed = mux_wav.is_some();
+    let mut artifacts = vec![out_path.display().to_string(), strip_path.display().to_string()];
+    if let Some(wav) = streamed_wav_path {
+        artifacts.push(wav.display().to_string());
+    }
+    let denom = f64::from(sample_count.max(1));
     Ok(StepOutcome {
         id: step.id.clone(), tool: step.tool.clone(), status: "ok".into(), elapsed_ms: 0.0,
-        artifacts: vec![out_path.display().to_string(), strip_path.display().to_string()],
+        artifacts,
         metrics: json!({
-            "warnings": warnings, "frames": frames, "fps": fps, "size": [size.0, size.1],
+            "warnings": warnings, "frames": frames, "resumed_frames": resume_from, "fps": fps, "size": [size.0, size.1],
             "p50_ms": p50_ms, "p95_ms": p95_ms,
+            "omitted_waves": render_omit_waves,
+            "audio_muxed": audio_muxed,
             "filmstrip": strip_path.display().to_string(),
-            "sample_max_blown_white_pct": max_blown, "sample_avg_p50_luma": (sum_p50 / 3.0 * 1000.0).round() / 1000.0,
+            "sample_max_blown_white_pct": max_blown, "sample_avg_p50_luma": (sum_p50 / denom * 1000.0).round() / 1000.0,
         }),
         message: None,
     })
+}
+
+pub fn clip_cli(args: &[String]) -> Result<bool, String> {
+    let mut args = args.to_vec();
+    let overrides = loft_cli::overrides(&mut args)?;
+    let (scene, rest) = args.split_first().ok_or(CLIP_USAGE)?;
+    let step_args = parse_clip_cli_args(rest, &overrides)?;
+    let mut session = Session::new(PathBuf::from("."))?;
+    let step = StepSpec {
+        id: "clip".into(),
+        tool: "clip".into(),
+        scene: None,
+        after: vec![],
+        gate: false,
+        cache: false,
+        args: step_args,
+    };
+    let out = run_clip(&mut session, Path::new(scene), &step)?;
+    println!("{}", serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?);
+    Ok(false)
+}
+
+fn parse_clip_cli_args(options: &[String], overrides: &[(String, f64)]) -> Result<Value, String> {
+    let mut out_path: Option<String> = None;
+    let mut size: Option<String> = None;
+    let mut frames: u64 = 90;
+    let mut fps: f64 = 30.0;
+    let mut start: f64 = 0.0;
+    let mut tables: Vec<String> = Vec::new();
+    let mut audio_wav: Option<String> = None;
+    let mut audio_table: Option<String> = None;
+    let mut audio_rate: u64 = 48000;
+    let mut audio_channels: u64 = 2;
+    let mut samples_per_frame: Option<u64> = None;
+    let mut trim_leading_samples: u64 = 0;
+    let mut omit_passes: Vec<String> = Vec::new();
+    let mut resume: Option<String> = None;
+    let mut live = serde_json::Map::new();
+
+    let mut i = 0;
+    let next_val = |i: &mut usize, flag: &str| -> Result<&str, String> {
+        let v = options
+            .get(*i + 1)
+            .filter(|a| !a.starts_with("--"))
+            .ok_or_else(|| format!("{flag} requires a value"))?;
+        *i += 2;
+        Ok(v.as_str())
+    };
+    while i < options.len() {
+        let flag = options[i].as_str();
+        match flag {
+            "--out" => out_path = Some(next_val(&mut i, flag)?.to_owned()),
+            "--size" => size = Some(next_val(&mut i, flag)?.to_owned()),
+            "--frames" => frames = next_val(&mut i, flag)?.parse().map_err(|_| "invalid --frames")?,
+            "--fps" => fps = next_val(&mut i, flag)?.parse().map_err(|_| "invalid --fps")?,
+            "--start" => start = next_val(&mut i, flag)?.parse().map_err(|_| "invalid --start")?,
+            "--tables" => tables.push(next_val(&mut i, flag)?.to_owned()),
+            "--audio-wav" => audio_wav = Some(next_val(&mut i, flag)?.to_owned()),
+            "--audio-table" => audio_table = Some(next_val(&mut i, flag)?.to_owned()),
+            "--audio-rate" => audio_rate = next_val(&mut i, flag)?.parse().map_err(|_| "invalid --audio-rate")?,
+            "--audio-channels" => audio_channels = next_val(&mut i, flag)?.parse().map_err(|_| "invalid --audio-channels")?,
+            "--samples-per-frame" => samples_per_frame = Some(next_val(&mut i, flag)?.parse().map_err(|_| "invalid --samples-per-frame")?),
+            "--trim-leading-samples" => trim_leading_samples = next_val(&mut i, flag)?.parse().map_err(|_| "invalid --trim-leading-samples")?,
+            "--omit-pass" => omit_passes.push(next_val(&mut i, flag)?.to_owned()),
+            "--resume" => resume = Some(next_val(&mut i, flag)?.to_owned()),
+            "--live" => {
+                let kv = next_val(&mut i, flag)?;
+                let (k, v) = kv.split_once('=').ok_or("--live needs NAME=VALUE")?;
+                let n: f64 = v.parse().map_err(|_| format!("--live {k}: `{v}` is not a number"))?;
+                if !n.is_finite() { return Err(format!("--live {k}: `{v}` must be finite")); }
+                live.insert(k.to_owned(), json!(n));
+            }
+            other => return Err(format!("unknown clip option {other}")),
+        }
+    }
+    validate_clip_audio_options(audio_wav.as_deref(), audio_table.as_deref(), resume.as_deref())?;
+    let mut map = serde_json::Map::new();
+    if let Some(o) = out_path { map.insert("out".into(), json!(o)); }
+    if let Some(s) = size { map.insert("size".into(), json!(s)); }
+    map.insert("frames".into(), json!(frames));
+    map.insert("fps".into(), json!(fps));
+    map.insert("start".into(), json!(start));
+    map.insert("audio_rate".into(), json!(audio_rate));
+    map.insert("audio_channels".into(), json!(audio_channels));
+    map.insert("trim_leading_samples".into(), json!(trim_leading_samples));
+    if let Some(spf) = samples_per_frame { map.insert("samples_per_frame".into(), json!(spf)); }
+    if !tables.is_empty() { map.insert("tables".into(), json!(tables)); }
+    if let Some(w) = audio_wav { map.insert("audio_wav".into(), json!(w)); }
+    if let Some(t) = audio_table { map.insert("audio_table".into(), json!(t)); }
+    if !omit_passes.is_empty() { map.insert("omit_pass".into(), json!(omit_passes)); }
+    if let Some(r) = resume { map.insert("resume".into(), json!(r)); }
+    if !live.is_empty() { map.insert("live".into(), Value::Object(live)); }
+    if !overrides.is_empty() {
+        let mut set_map = serde_json::Map::new();
+        for (k, v) in overrides { set_map.insert(k.clone(), json!(v)); }
+        map.insert("set".into(), Value::Object(set_map));
+    }
+    Ok(Value::Object(map))
 }
 
 fn decode_vis(vis_id: u32) -> (&'static str, Option<(&'static str, u32)>) {
@@ -974,5 +1291,28 @@ mod tests {
         assert_eq!(views[3]["t"],views[1]["t"]);
         let mut px=vec![0;3*4]; px[4..8].fill(255);
         assert_eq!(gray_thumbnail(&px,(3,1),(2,1)),[85,85,85,255,85,85,85,255]);
+    }
+
+    #[test]
+    fn clip_rejects_audio_table_with_resume_and_validates_cached_png_header() {
+        let err = parse_clip_cli_args(
+            &[
+                "--out".into(), "movie.mp4".into(),
+                "--audio-table".into(), "AudioOutBlock".into(),
+                "--resume".into(), "out/frames".into(),
+            ],
+            &[],
+        )
+        .unwrap_err();
+        assert!(err.contains("--audio-table") && err.contains("--resume"));
+
+        let err2 = validate_clip_audio_options(Some("a.wav"), Some("AudioOutBlock"), None).unwrap_err();
+        assert!(err2.contains("mutually exclusive"));
+
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("frame_0000.png");
+        write_png_atomic(&p, (4, 2), &[128u8; 4 * 2 * 4]).unwrap();
+        assert!(is_valid_cached_png(&p, (4, 2)));
+        assert!(!is_valid_cached_png(&p, (8, 2)));
     }
 }

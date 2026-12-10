@@ -134,6 +134,65 @@ fn aov_tag(a: Aov) -> u8 {
     }
 }
 
+pub fn pass_matches(pass_name: &str, pattern: &str) -> bool {
+    let short = pass_name.rsplit("::").next().unwrap_or(pass_name);
+    if let Some(prefix) = pattern.strip_suffix('*') {
+        pass_name.starts_with(prefix) || short.starts_with(prefix)
+    } else {
+        pass_name == pattern || short == pattern
+    }
+}
+
+pub fn resolve_omit_waves(
+    pass_waves: &[(String, u16, bool)],
+    skip_render: bool,
+    omit_passes: &[String],
+) -> Result<Vec<u16>, String> {
+    let mut waves = Vec::new();
+    if skip_render {
+        for &(_, wave, is_render) in pass_waves {
+            if is_render && !waves.contains(&wave) {
+                waves.push(wave);
+            }
+        }
+    }
+    for pat in omit_passes {
+        let mut matched = false;
+        for (name, wave, _) in pass_waves {
+            if pass_matches(name, pat) {
+                matched = true;
+                if !waves.contains(wave) {
+                    waves.push(*wave);
+                }
+            }
+        }
+        if !matched {
+            let known: Vec<&str> = pass_waves.iter().map(|(n, _, _)| n.as_str()).collect();
+            return Err(format!(
+                "omit_pass `{pat}` matched no pass (available: {})",
+                known.join(", ")
+            ));
+        }
+    }
+    waves.sort_unstable();
+    Ok(waves)
+}
+
+pub fn parse_omit_passes(v: Option<&Value>) -> Result<Vec<String>, String> {
+    let Some(v) = v else { return Ok(Vec::new()); };
+    if let Some(s) = v.as_str() {
+        return Ok(vec![s.to_owned()]);
+    }
+    let arr = v.as_array().ok_or("omit_pass must be a string or array of pass names")?;
+    arr.iter()
+        .map(|item| {
+            item.as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| "omit_pass entries must be strings".to_owned())
+        })
+        .collect()
+}
+
 pub fn parse_overrides(v: &Value) -> Vec<(String, f64)> {
     let mut out = Vec::new();
     if let Some(obj) = v.as_object() {
@@ -202,6 +261,34 @@ impl Session {
             .unwrap_or_default()
     }
 
+    pub fn pass_waves(&self, scene: &Path) -> Vec<(String, u16, bool)> {
+        self.loaded.iter()
+            .find(|(lk, _)| lk.compile.scene == scene)
+            .map(|(_, l)| l.pass_waves().to_vec())
+            .unwrap_or_default()
+    }
+
+    pub fn loaded_for(&self, scene: &Path) -> Option<Arc<Loaded>> {
+        self.loaded.iter()
+            .find(|(lk, _)| lk.compile.scene == scene && lk.compile.aov == aov_tag(Aov::Beauty))
+            .or_else(|| self.loaded.iter().find(|(lk, _)| lk.compile.scene == scene))
+            .map(|(_, l)| Arc::clone(l))
+    }
+
+    pub fn read_table_bytes(&mut self, scene: &Path, table: &str) -> Result<Vec<u8>, String> {
+        let loaded = self.loaded_for(scene)
+            .ok_or_else(|| format!("no loaded instance for `{}`", scene.display()))?;
+        let gpu = self.gpu()?;
+        loaded.read_table_bytes(gpu, table)
+    }
+
+    pub fn read_table_f32(&mut self, scene: &Path, table: &str) -> Result<Vec<f32>, String> {
+        let loaded = self.loaded_for(scene)
+            .ok_or_else(|| format!("no loaded instance for `{}`", scene.display()))?;
+        let gpu = self.gpu()?;
+        loaded.read_table_f32(gpu, table)
+    }
+
     pub fn graph(&mut self, scene: &Path) -> Result<&Graph, String> {
         let key = scene.to_path_buf();
         if !self.graphs.contains_key(&key) {
@@ -260,6 +347,25 @@ impl Session {
             }
         }
         self.loaded.insert(lkey, Arc::clone(&loaded));
+        Ok((entry, loaded))
+    }
+
+    /// Load a fresh full-schedule instance (including fixed-step laws and clean initial tables)
+    /// reusing the cached compilation and GPU device.
+    pub fn load_fresh_schedule(
+        &mut self,
+        scene: &Path,
+        overrides: &[(String, f64)],
+        size: (u32, u32),
+    ) -> Result<(Arc<CompiledEntry>, Loaded), String> {
+        let entry = self.compile(scene, overrides, Aov::Beauty)?;
+        let gpu = self.gpu()?;
+        let loaded = Loaded::for_schedule(gpu, &entry.program, size)?;
+        for ((s, tname), data) in &self.table_uploads {
+            if s == scene {
+                let _ = loaded.write_table(tname, 0, data);
+            }
+        }
         Ok((entry, loaded))
     }
 
@@ -363,4 +469,87 @@ pub fn run_graph(
     fs::write(&report_path, serde_json::to_string_pretty(&report).map_err(|e| e.to_string())? + "\n")
         .map_err(|e| format!("{}: {e}", report_path.display()))?;
     Ok((session.outcomes, gate_failed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_omit_waves_handles_render_exact_suffix_glob_and_unknown() {
+        let passes = vec![
+            ("pose_acting".into(), 0, false),
+            ("audio::step_fdtd".into(), 1, false),
+            ("audio::spatialize".into(), 2, false),
+            ("caldera_transport".into(), 3, true),
+            ("caldera_film".into(), 4, true),
+        ];
+        assert_eq!(resolve_omit_waves(&passes, true, &[]).unwrap(), vec![3, 4]);
+        assert_eq!(
+            resolve_omit_waves(&passes, false, &["step_fdtd".into()]).unwrap(),
+            vec![1]
+        );
+        assert_eq!(
+            resolve_omit_waves(&passes, false, &["audio::*".into()]).unwrap(),
+            vec![1, 2]
+        );
+        assert_eq!(
+            resolve_omit_waves(&passes, true, &["audio::*".into()]).unwrap(),
+            vec![1, 2, 3, 4]
+        );
+        let err = resolve_omit_waves(&passes, false, &["nonexistent".into()]).unwrap_err();
+        assert!(err.contains("nonexistent") && err.contains("pose_acting"));
+    }
+
+    #[test]
+    fn lowered_bundle_reports_pass_waves_for_compute_and_draw() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("step.wgsl"),
+            "@group(2) @binding(0) var<storage, read_write> Out: array<f32>;\n@compute @workgroup_size(1) fn step() { Out[0] += 1.0; }\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("draw.wgsl"),
+            "@group(1) @binding(0) var<storage, read> Out: array<f32>;\n@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { let p = array(vec2(-1.,-1.), vec2(3.,-1.), vec2(-1.,3.)); return vec4(p[i], 0., 1.); }\n@fragment fn fs() -> @location(0) vec4f { return vec4f(Out[0], 0., 0., 1.); }\n",
+        )
+        .unwrap();
+        let text = r#"
+struct Word { v: f }
+schedule Main {
+    table(Out, row: Word, capacity: 4)
+    pass step_sim reads [] writes [Out] {
+        for _ in 0..4 {
+            dispatch("step.wgsl", "step", 1)
+        }
+    }
+    pass present reads [FrameUniform, Out] writes [Swapchain] {
+        draw("draw.wgsl", "vs", "fs", vertices: 3, cull: none)
+    }
+}
+"#;
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let src = loft_passes::source::Graph::text(&root, &dir.path().join("test.loft"), text);
+        let (program, _, _) = loft_passes::compile(&src, &[]).expect("compile scene");
+        let plan = loft_passes::bundle::lower_program(
+            &program,
+            vec![],
+            (64, 64),
+            loft_passes::bundle::Options::default(),
+            |_, _| vec![0u8; loft_passes::program::abi::FRAME_BYTES as usize],
+        )
+        .expect("lower bundle");
+        assert_eq!(
+            plan.pass_waves,
+            vec![
+                ("step_sim".to_owned(), 0, false),
+                ("present".to_owned(), 1, true),
+            ]
+        );
+        assert_eq!(resolve_omit_waves(&plan.pass_waves, true, &[]).unwrap(), vec![1]);
+        assert_eq!(
+            resolve_omit_waves(&plan.pass_waves, false, &["step_sim".into()]).unwrap(),
+            vec![0]
+        );
+    }
 }

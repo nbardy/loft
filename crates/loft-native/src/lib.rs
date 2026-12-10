@@ -33,7 +33,7 @@ pub struct LoadStats {
 pub struct Loaded {
     size: (u32, u32), camera: Orbit, sun: [f32; 3], light_view: Option<(M4, f32, [f32; 3])>,
     frame_table: Option<TableId>, runner: Mutex<Runner>, id: InstanceId, kind_tables: Vec<TableId>,
-    named_tables: BTreeMap<String, TableId>,
+    named_tables: BTreeMap<String, TableId>, pass_waves: Vec<(String, u16, bool)>,
     twin_sources: Vec<naga::Module>, luts: Vec<f32>, kind_words: Vec<[u32; 4]>,
     params: Mutex<(Vec<f32>, bool)>, visibility: Mutex<reuse::Reuse>, shadow: Option<(u16, u32, Mutex<reuse::Reuse>)>,
     color: Option<(wgpu::Texture, wgpu::TextureView)>, planes: Option<[TableId; 2]>, clock: Option<Clock>,
@@ -265,7 +265,7 @@ impl Loaded {
         Ok(Self {
             size, camera: p.camera, sun: p.sun, light_view: plan.shadow.map(|(lo, hi, side)| sun_camera(p.sun, lo, hi, side)),
             frame_table, runner: Mutex::new(runner), id, kind_tables: plan.bundle.rows.values().copied().collect(),
-            named_tables: plan.named_tables,
+            named_tables: plan.named_tables, pass_waves: plan.pass_waves,
             twin_sources: p.kinds.iter().map(|k| p.modules[k.module].naga.clone()).collect(), luts: p.luts.clone(),
             kind_words: p.kind_words().collect(), params: Mutex::new((p.params.clone(), false)), visibility: Mutex::new(visibility), shadow,
             color, planes: plan.planes,
@@ -286,6 +286,7 @@ impl Loaded {
     pub fn size(&self) -> (u32, u32) { self.size }
 
     pub fn table_names(&self) -> Vec<String> { self.named_tables.keys().cloned().collect() }
+    pub fn pass_waves(&self) -> &[(String, u16, bool)] { &self.pass_waves }
 
     pub fn write_table(&self, name: &str, offset: u64, bytes: &[u8]) -> Result<(), String> {
         let &tid = self.named_tables.get(name).ok_or_else(|| format!("unknown table `{name}`"))?;
@@ -322,14 +323,17 @@ impl Loaded {
     pub fn baked_texture(&self, name: &str) -> Option<wgpu::Texture> { self.runner.lock().unwrap().image(self.id, name).map(|t| t.as_ref().clone()) }
     pub fn frame(&self, g: &Gpu, t: f32) -> u32 { self.frame_samples(g, t, 1) }
     pub fn frame_samples(&self, g: &Gpu, t: f32, samples: u32) -> u32 { self.try_frame_samples(g, t, samples).expect("prepared frame") }
-    pub fn try_frame_samples(&self, g: &Gpu, t: f32, samples: u32) -> Result<u32, String> { self.submit_frame(g, t, samples, self.clock.as_ref()).map(|s| s.0) }
+    pub fn try_frame_samples(&self, g: &Gpu, t: f32, samples: u32) -> Result<u32, String> { self.try_frame_omitting(g, t, samples, &[]) }
+    pub fn try_frame_omitting(&self, g: &Gpu, t: f32, samples: u32, omit_waves: &[u16]) -> Result<u32, String> { self.submit_frame(g, t, samples, self.clock.as_ref(), omit_waves).map(|s| s.0) }
 
-    fn submit_frame(&self, g: &Gpu, t: f32, samples: u32, clock: Option<&Clock>) -> Result<(u32, wgpu::SubmissionIndex), String> {
+    fn submit_frame(&self, g: &Gpu, t: f32, samples: u32, clock: Option<&Clock>, omit_waves: &[u16]) -> Result<(u32, wgpu::SubmissionIndex), String> {
         let (mut params, mut runner, mut visibility) = (self.params.lock().unwrap(), self.runner.lock().unwrap(), self.visibility.lock().unwrap());
-        let reuse_vis = !matches!(*visibility, reuse::Reuse::EveryFrame) && !visibility.needs_draw(&self.uniform(t, samples, false), params.1);
-        let skip = self.shadow.as_ref().filter(|(_, _, reuse)| !reuse.lock().unwrap().needs_draw(&self.uniform(t, samples, true), params.1));
+        if !omit_waves.is_empty() { visibility.forget(); }
+        let reuse_vis = omit_waves.is_empty() && !matches!(*visibility, reuse::Reuse::EveryFrame) && !visibility.needs_draw(&self.uniform(t, samples, false), params.1);
+        let skip = omit_waves.is_empty().then(|| self.shadow.as_ref().filter(|(_, _, reuse)| !reuse.lock().unwrap().needs_draw(&self.uniform(t, samples, true), params.1))).flatten();
         let uniform = |table| self.uniform(t, samples, Some(table) != self.frame_table);
-        let options = FrameOptions { uniform: Some(&uniform), timestamps: clock.map(|c| &c.set), omit_wave: skip.map(|x| x.0), omit_waves: if reuse_vis { &[1] } else { &[] }, ..Default::default() };
+        let omit_waves = if !omit_waves.is_empty() { omit_waves } else if reuse_vis { &[1][..] } else { &[] };
+        let options = FrameOptions { uniform: Some(&uniform), timestamps: clock.map(|c| &c.set), omit_wave: skip.map(|x| x.0), omit_waves, ..Default::default() };
         let (report, submission) = g.try_submit(|enc| match &self.color {
             Some((_, view)) => runner.encode_frame(self.id, enc, view, t.into(), options),
             None => runner.encode_compute(self.id, enc, t.into(), options),
@@ -374,7 +378,7 @@ impl Loaded {
                 if resolving.is_empty() { g.wait(Some(submitted.front().expect("full timestamp ring").2.clone()))?; resolve_ready(&mut submitted, &mut resolving); }
                 collect_oldest(&mut resolving, &mut timings)?;
             }
-            let (commands, submission) = self.submit_frame(g, t, 1, Some(&clocks[serial % depth]))?;
+            let (commands, submission) = self.submit_frame(g, t, 1, Some(&clocks[serial % depth]), &[])?;
             let complete = Arc::new(AtomicBool::new(false));
             let flag = Arc::clone(&complete);
             g.queue.on_submitted_work_done(move || flag.store(true, Ordering::Release));
