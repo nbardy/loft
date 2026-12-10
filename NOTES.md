@@ -61,7 +61,40 @@ coordinates as `p − (0, 1.35, 0)`, which is exact at rest because the shell fr
 
 ## Visual self-critique
 
-(filled in after the renders: see below)
+Read side by side with `05_t18.png`, `01_wide_V.png` and `02_slam.png`.
+
+**What reads as the reference.**
+- *Face.* The heavy brick-dark hood brows sit over cream eyeballs with green irises, ringed pupils and glints, and the
+  eyes look at the viewer. The crab's left eye is half-lidded under a coral lid and the right eye is wide (the `cock`
+  asymmetry), as in `05_t18`. The black handlebar moustache curls up at both ends, the twin cream buck mandibles hang
+  below it, and the cutter claw crosses in front of the mouth.
+- *Head, legs, antennae.* The head shows the black cheek folds and the vertical streaks of the lower dome. The long
+  antennae are banded and lean back. The legs are banded with cream undersides and black joint rings.
+- *Great claw.* In the close-up it is a vast brick oval with its black engraved line in the top-left corner, framed
+  as in `05_t18`.
+- *Back.* The high back view shows the whole terraces build: the turf cap with its wandering edge, the cream cliffs,
+  the six leaning brick shell plates with their ribs and cream lips, both tree groves, and the barnacle, mussel,
+  coral and kelp growth along the seams. On the point are the lighthouse (brick-mortared tower, black lantern dome,
+  gallery), the sea stacks and the boulders.
+- *Poses.* The Claw Crush landing lays the great hand flat on the water and shows the furious face (bared mandibles,
+  the brows down). The wind-up rears the claw back and shows the gleeful open laugh with the pink tongue.
+
+**Where it falls short of the reference.**
+- *Blots.* The reference is covered in round dark-brick ink blots on the head, the great claw and the legs. Ours
+  shows `ink.ts` `mottle` exactly (its paint form is ported verbatim), and that pattern is sparser and streakier. The
+  round blots are the TS renderer's pigment layer, which `wb_raster` does not reproduce. The fix belongs in the
+  shared rasterizer (or the Loft `reefback_woodblock_pigment` pass), not in this crab.
+- *Paper.* The reference's paper grain and fine hatch run over every surface. `wb_raster` gives a light fibre grain,
+  plus hatch only in engraving mode (the pose sheet's fourth panel).
+- *Pose.* At t = 0 the bruiser stands at the rest of its `fiddlerAside` display, with the great claw held up beside
+  the face. The `01_wide_V` still catches it mid-wave (SHOW_OFF), with the claw higher and the fingers spread, so the
+  claw's silhouette differs from that still by design.
+- *Lighting.* Our sun is the stdlib default `[0.15, 0.8, 0.6]` with hard two-tone cel shading. The reference's
+  shadow side is softer and warmer. That is shading, not geometry.
+
+The native Loft scene could not be GPU-rendered in this lane: the GPU was held by a 4-hour training job with three
+more queued. It is verified by `loft check` (0 errors) and by being the same math as the CPU twin, which renders the
+above.
 
 ---
 
