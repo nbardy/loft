@@ -25,9 +25,9 @@
 # move. round_cone fed moving endpoints derives L = inf; rotating the query by hand derives L = 3;
 # the map keeps derived L = 1 (measured with `loft check`, 2026-12-09).
 use stdlib::sdf::solid::{sphere, capsule, ellipsoid, round_cone, round_box, smin, ssub}
-use stdlib::materials::chitin::{wet, granules, limb_tilt}
-use stdlib::textures::chitin_warp::{carapace_dome_warp, claw_arc_warp}
-use stdlib::materials::bsdf::{film, sss, emit_lobe, sheen}
+use stdlib::textures::chitin_warp::{claw_arc_warp}
+use stdlib::materials::bsdf::{lambert, emit_lobe}
+use stdlib::styles::reefback_woodblock::{woodblock_mottle}
 use stdlib::noise::value::{hash3, noise2}
 
 space Fiddler
@@ -41,6 +41,19 @@ const Accent = [0.78, 0.22, 0.12]
 const Coral = [0.86, 0.56, 0.46]
 const Bark = [0.30, 0.20, 0.14]
 const Stone = [0.70, 0.63, 0.50]
+# Pass 2 print inks (Phase-5 renders 01_wide_V / 02_slam): the crusher palm's vermilion and its dark-brick blots,
+# the eyestalks' orange, the lighthouse's three brick inks and dark mortar.
+const Vermilion = [0.86, 0.24, 0.12]
+const Blot = [0.42, 0.12, 0.09]
+const StalkOrange = [0.86, 0.34, 0.14]
+const BrickRed = [0.74, 0.30, 0.20]
+const BrickCream = [0.93, 0.82, 0.68]
+const Mortar = [0.30, 0.12, 0.11]
+# The print's sun (the harness's shade_tiles sun [0.15, 0.8, 0.6], normalised): engraving follows its terminator.
+const PRINT_SUN = [0.1483, 0.7911, 0.5933]
+# Engraving stroke direction (unit), and strokes per world unit (4.5: about 5 px apart in the hero shots).
+const HATCH = [0.48, 0.80, 0.36]
+const HATCH_FREQ = 4.5
 
 # ---- stance (numbers.ts) ----
 const RIDE = 1.35
@@ -87,26 +100,26 @@ const SEA_R = [20.0, -1.0, 12.0]
 const SEA_L = [18.0, -1.0, -12.0]
 
 # Part ids, one handler each in fiddler_mat.
-const P_PEBBLE = 0
-const P_LEG = 1
-const P_ARM = 2
-const P_HAND = 3
-const P_DACTYL = 4
-const P_CUT_ARM = 5
-const P_CUT_PALM = 6
-const P_CUT_FINGER = 7
-const P_STALK = 8
-const P_EYE = 9
-const P_LID = 10
-const P_TOOTH = 11
-const P_ROCK = 12
-const P_TOWER = 13
-const P_GALLERY = 14
-const P_RAIL = 15
-const P_GLASS = 16
-const P_MULLION = 17
-const P_LAMP = 18
-const P_GULL = 19
+const P_PEBBLE = 0.0
+const P_LEG = 1.0
+const P_ARM = 2.0
+const P_HAND = 3.0
+const P_DACTYL = 4.0
+const P_CUT_ARM = 5.0
+const P_CUT_PALM = 6.0
+const P_CUT_FINGER = 7.0
+const P_STALK = 8.0
+const P_EYE = 9.0
+const P_LID = 10.0
+const P_TOOTH = 11.0
+const P_ROCK = 12.0
+const P_TOWER = 13.0
+const P_GALLERY = 14.0
+const P_RAIL = 15.0
+const P_GLASS = 16.0
+const P_MULLION = 17.0
+const P_LAMP = 18.0
+const P_GULL = 19.0
 
 # ================= small maths =================
 
@@ -286,8 +299,9 @@ fn hand_girth(m: f) -> f {
   if m < 0.45 { return mix(1.0, 0.95, (m - 0.3) / 0.15) }
   if m < 0.56 { return mix(0.95, 0.7, (m - 0.45) / 0.11) }
   if m < 0.66 { return mix(0.7, 0.42, (m - 0.56) / 0.1) }
-  if m < 0.85 { return mix(0.42, 0.28, (m - 0.66) / 0.19) }
-  mix(0.28, 0.1, clamp((m - 0.85) / 0.15, 0.0, 1.0))
+  if m < 0.85 { return mix(0.42, 0.26, (m - 0.66) / 0.19) }
+  # Pass 2: the pollex tapers to a point (TS end girth 0.1 left a blunt sausage tip).
+  mix(0.26, 0.03, clamp((m - 0.85) / 0.15, 0.0, 1.0))
 }
 fn hand_side(m: f) -> f {
   if m < 0.5 { return 0.0 }
@@ -335,9 +349,10 @@ fn dactyl_d[S](q: p3@S, t: f, lift: f, out: f, slam: f, click: f) -> f {
   map h = q |> move(-w) |> rot_z(ang.x) |> rot_x(ang.y) |> rot_y(ang.z)
   map dk = h.p |> move(-[0.0, 0.55 * HAND_LEN * lk, 0.45 * HAND_FAT * wk]) |> rot_x(crusher_gape(lift, slam, click))
   let dp = dk.p
-  let a = round_cone(dp, dk.pt(0.0, 0.0, 0.0), dk.pt(0.0, 1.42877, -0.17953), 0.82, 0.62)
-  let b = round_cone(dp, dk.pt(0.0, 1.42877, -0.17953), dk.pt(0.0, 2.76871, -0.70696), 0.62, 0.40)
-  let c = round_cone(dp, dk.pt(0.0, 2.76871, -0.70696), dk.pt(0.0, 3.93649, -1.54949), 0.40, 0.18)
+  # Pass 2: radii 0.70 -> 0.50 -> 0.30 -> 0.03, a curved blade to a point (TS taper 0.22 read as a sausage).
+  let a = round_cone(dp, dk.pt(0.0, 0.0, 0.0), dk.pt(0.0, 1.42877, -0.17953), 0.70, 0.50)
+  let b = round_cone(dp, dk.pt(0.0, 1.42877, -0.17953), dk.pt(0.0, 2.76871, -0.70696), 0.50, 0.30)
+  let c = round_cone(dp, dk.pt(0.0, 2.76871, -0.70696), dk.pt(0.0, 3.93649, -1.54949), 0.30, 0.03)
   min(a, min(b, c))
 }
 
@@ -576,7 +591,7 @@ fn glass_d[S](q: p3@S, t: f, slam: f) -> f {
   map k = q |> move(-TOWER_FOOT) |> rot_z(atan2(-u.x, u.y)) |> rot_x(atan2(u.z, length([u.x, u.y])))
   let y = (k.p - k.pt(0.0, 0.0, 0.0)).y
   let wall = max(abs(round_cone(k.p, k.pt(0.0, 6.4, 0.0), k.pt(0.0, 7.4, 0.0), 0.56, 0.5)) - 0.03, max(6.42 - y, y - 7.4))
-  ssub(wall, sphere(k.p - k.pt(0.42, 7.45, 0.25), 0.5), 0.05)
+  ssub(wall, sphere(k.p - k.pt(0.42, 7.45, 0.25), 0.38), 0.05)
 }
 
 fn mullions_d[S](q: p3@S, t: f, slam: f) -> f {
@@ -587,7 +602,9 @@ fn mullions_d[S](q: p3@S, t: f, slam: f) -> f {
     let a = f32(j) * 1.0471976 + 0.26
     d = min(d, capsule(k.p, k.pt(0.53 * cos(a), 6.4, 0.53 * sin(a)), k.pt(0.5 * cos(a), 7.42, 0.5 * sin(a)), 0.05))
   }
-  ssub(d, sphere(k.p - k.pt(0.42, 7.45, 0.25), 0.5), 0.05)
+  # Pass 2: a smaller break (0.38) under a black domed cap and finial, so the lantern reads as a lantern.
+  let cap = min(round_cone(k.p, k.pt(0.0, 7.38, 0.0), k.pt(0.0, 7.95, 0.0), 0.64, 0.1), sphere(k.p - k.pt(0.0, 8.08, 0.0), 0.1))
+  min(ssub(d, sphere(k.p - k.pt(0.42, 7.45, 0.25), 0.38), 0.05), cap)
 }
 
 fn lamp_d[S](q: p3@S, t: f, slam: f) -> f {
@@ -677,96 +694,113 @@ pub fn fiddler_sdf(p: v3, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift
   min(d, gulls_d(bq, ob, t, slam_phase))
 }
 
-# Which part the point is on: the nearest of the same distances fiddler_sdf takes the minimum of.
-fn fiddler_part(p: v3, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f, claw_out: f, small_lift: f, slam: f, click: f) -> i {
+# Which part the point is on (the nearest of the distances fiddler_sdf takes the minimum of), and how far the
+# next-nearest part is beyond it: [id, gap]. A small gap is a seam between two parts, inked as a keyline.
+fn fiddler_pick(p: v3, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f, claw_out: f, small_lift: f, slam: f, click: f) -> v2 {
   let q = [p.x, p.y, p.z]@Fiddler
   map b = q |> move(-body_o(pose_y, lean_z)) |> rot_y(-yaw) |> rot_x(-roll)
   let bq = b.p
   let ob = b.pt(0.0, 0.0, 0.0)
   var best = legs_d(q, pose_y, lean_z, roll, yaw)
   var id = P_LEG
+  var second = 1000.0
   let d0 = pebble_d(bq, ob)
+  second = min(second, max(d0, best))
   if d0 < best { best = d0
     id = P_PEBBLE }
   let d2 = arm_d(bq, t, claw_lift, claw_out, slam)
+  second = min(second, max(d2, best))
   if d2 < best { best = d2
     id = P_ARM }
   let d3 = hand_d(bq, t, claw_lift, claw_out, slam)
+  second = min(second, max(d3, best))
   if d3 < best { best = d3
     id = P_HAND }
   let d4 = dactyl_d(bq, t, claw_lift, claw_out, slam, click)
+  second = min(second, max(d4, best))
   if d4 < best { best = d4
     id = P_DACTYL }
   let d5 = cutter_arm_d(bq, t, small_lift, slam)
+  second = min(second, max(d5, best))
   if d5 < best { best = d5
     id = P_CUT_ARM }
   let d6 = cutter_palm_d(bq, t, small_lift, slam)
+  second = min(second, max(d6, best))
   if d6 < best { best = d6
     id = P_CUT_PALM }
   let d7 = cutter_fingers_d(bq, t, small_lift, slam)
+  second = min(second, max(d7, best))
   if d7 < best { best = d7
     id = P_CUT_FINGER }
   let d8 = stalks_d(bq, t, slam)
+  second = min(second, max(d8, best))
   if d8 < best { best = d8
     id = P_STALK }
   let d9 = eyes_d(bq, ob, t, slam)
+  second = min(second, max(d9, best))
   if d9 < best { best = d9
     id = P_EYE }
   let d10 = lids_d(bq, t, slam)
+  second = min(second, max(d10, best))
   if d10 < best { best = d10
     id = P_LID }
   let d11 = teeth_d(bq, t)
+  second = min(second, max(d11, best))
   if d11 < best { best = d11
     id = P_TOOTH }
   let d12 = rock_d(bq, ob)
+  second = min(second, max(d12, best))
   if d12 < best { best = d12
     id = P_ROCK }
   let d13 = tower_d(bq, t, slam)
+  second = min(second, max(d13, best))
   if d13 < best { best = d13
     id = P_TOWER }
   let d14 = gallery_d(bq, ob, t, slam)
+  second = min(second, max(d14, best))
   if d14 < best { best = d14
     id = P_GALLERY }
   let d15 = rails_d(bq, ob, t, slam)
+  second = min(second, max(d15, best))
   if d15 < best { best = d15
     id = P_RAIL }
   let d16 = glass_d(bq, t, slam)
+  second = min(second, max(d16, best))
   if d16 < best { best = d16
     id = P_GLASS }
   let d17 = mullions_d(bq, t, slam)
+  second = min(second, max(d17, best))
   if d17 < best { best = d17
     id = P_MULLION }
   let d18 = lamp_d(bq, t, slam)
+  second = min(second, max(d18, best))
   if d18 < best { best = d18
     id = P_LAMP }
   let d19 = gulls_d(bq, ob, t, slam)
+  second = min(second, max(d19, best))
   if d19 < best { best = d19
     id = P_GULL }
-  id
+  [id, second - best]
 }
 
-# ================= materials (the TS inks, upgraded to wet chitin and PBR) =================
+# ================= materials: the Phase-5 woodblock print =================
+# Every part is a flat mineral ink (the TS `paint`), printed matte: lambert(ink) + emit_lobe(glow), the one
+# stack every path returns. Shadow overprint, rim ink and paper live in the harness's light/present passes.
+# On top of each part's ink, fiddler_mat cuts two engravings: a keyline where two parts meet (the picker's gap
+# under 0.06) and fine hatch strokes across the sun's terminator band.
 
-# Every part shades through this one stack (the material check wants the same lobes on every path; parts vary
-# the weights): wet chitin-style base (Lambert under GGX with a water-film coat, on a tilted normal), wrapped
-# subsurface, a thin oily film, a feather sheen, emission.
-fn skin(albedo: rgb, rough: f, coat_w: f, tilt: rgb, sss_col: rgb, sss_r: f, film_w: f, sheen_col: rgb, glow: rgb) -> Bsdf {
-  wet(albedo, rough, coat_w, tilt) + sss(sss_col, sss_r) + film(film_w, 1.45, 420.0) + sheen(sheen_col, 0.4) + emit_lobe(glow)
-}
-
-# pebble.ts paint by s (1 on the crown, -1 under the belly): dark body ink, two brick growth lines
-# (s = 0.32, 0.12), a black rim line at s = -0.1, cream belly below. Upgraded: wet clearcoat (0.9) over
-# micro-granules laid on carapace_dome_warp coordinates (pitch 0.09, a smooth pebble's 0.14 amplitude).
-fn mat_pebble(bp: v3, n: rgb) -> Bsdf {
+# pebble.ts paint by s (1 on the crown, -1 under the belly): oxblood dome, two dark growth lines
+# (s = 0.32, 0.12), a black rim seam at s = -0.1, cream belly below. Pass 2: the dome takes the variant's
+# brick [0.34, 0.14, 0.14] with brickDark growth lines (the TS's inverse read near-black in the print).
+fn mat_pebble(bp: v3) -> rgb {
   let r = bp - [1.72, 0.15, 0.0]
   let ny = r.y / 1.6
   let nz = r.z / 3.85
   let s = ny / sqrt(ny * ny + nz * nz + 0.0004)
-  let dome = mix(BrickDark, Brick, 1.0 - cut(abs(s - 0.32), 0.022))
-  let lined = mix(dome, Brick, 1.0 - cut(abs(s - 0.12), 0.018))
+  let dome = mix(Brick, BrickDark, 1.0 - cut(abs(s - 0.32), 0.022))
+  let lined = mix(dome, BrickDark, 1.0 - cut(abs(s - 0.12), 0.018))
   let rim = 1.0 - cut(abs(s + 0.1), 0.03)
-  let albedo = mix(mix(Cream, lined, cut(s, -0.1)), Black, rim)
-  skin(albedo, 0.34, 0.9, granules(carapace_dome_warp(r, [3.3, 1.6, 3.85]), n, 0.09, 0.14), [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+  mix(mix(Cream, lined, cut(s, -0.1)), Black, rim)
 }
 
 # Nearest leg station: [m along the whole leg (0 root, 1 toe), s (up the section), leg, segment].
@@ -794,22 +828,17 @@ fn leg_coords(p: v3, pose_y: f, lean_z: f, roll: f, yaw: f) -> v4 {
   out
 }
 
-# slim.ts: dark body ink on top, cream beneath, a cream band and a black ring at each joint, a dark point.
-fn mat_leg(p: v3, n: rgb, pose_y: f, lean_z: f, roll: f, yaw: f) -> Bsdf {
+# slim.ts: brick on top, cream beneath, a cream band and a black ring at each joint, a dark point.
+fn mat_leg(p: v3, pose_y: f, lean_z: f, roll: f, yaw: f) -> rgb {
   let c = leg_coords(p, pose_y, lean_z, roll, yaw)
   let m = c.x
   let near = min(abs(m - 0.4255), abs(m - 0.8298))
   let shell = mix(Cream, Brick, cut(c.y, -0.3))
-  let albedo = mix(mix(mix(shell, Cream, 1.0 - cut(near, 0.03)), Black, 1.0 - cut(near, 0.012)), Black, cut(m, 0.9))
-  let i = u32(c.z + 0.5)
-  let j = u32(c.w + 0.5)
-  let a = leg_joint(i, j, pose_y, lean_z, roll, yaw)
-  let axis = leg_joint(i, j + 1u, pose_y, lean_z, roll, yaw) - a
-  skin(albedo, 0.28, 0.65, limb_tilt(p - a, axis, n, [0.05, 0.5]), [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+  mix(mix(mix(shell, Cream, 1.0 - cut(near, 0.03)), Black, 1.0 - cut(near, 0.012)), Black, cut(m, 0.9))
 }
 
 # The crusher's arm: brick under a cream top (its `paint`), a black ring at the elbow.
-fn mat_arm(bp: v3, n: rgb, t: f, lift: f, out: f, slam: f) -> Bsdf {
+fn mat_arm(bp: v3, t: f, lift: f, out: f, slam: f) -> rgb {
   let w = crusher_wrist(t, lift, out, slam)
   let e = ik_mid(SHOULDER_R, w, ARM_A, ARM_B, [0.0, 0.6, 1.0])
   let h0 = seg_near(bp, SHOULDER_R, e)
@@ -822,8 +851,7 @@ fn mat_arm(bp: v3, n: rgb, t: f, lift: f, out: f, slam: f) -> Bsdf {
   let u = unit(b - a)
   let radial = unit(bp - a - (b - a) * hh + [0.0, 0.00001, 0.0])
   let s = dot(radial, unit(UP - u * dot(UP, u) + [0.0, 0.0, 0.001]))
-  let albedo = mix(mix(Brick, Cream, cut(s, -0.3)), Black, 1.0 - cut(abs(m - 0.516), 0.02))
-  skin(albedo, 0.3, 0.7, limb_tilt(bp - a, b - a, n, [0.08, 0.5]), [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+  mix(mix(Brick, Cream, cut(s, -0.3)), Black, 1.0 - cut(abs(m - 0.516), 0.02))
 }
 
 # The point in the hand map, by the map's own stages.
@@ -832,38 +860,56 @@ fn hand_local(bp: v3, t: f, lift: f, out: f, slam: f) -> v3 {
   stage_y(stage_x(stage_z(bp - crusher_wrist(t, lift, out, slam), ang.x), ang.y), ang.z)
 }
 
-# claws/fiddler.ts hand paint: accent red to cream fingers along a ragged line (0.6 + 0.03 sin 6 pi v),
-# three engraved lines down each face of the palm, a black point and a black wrist. m along the hand is
-# claw_arc_warp's arc coordinate. Upgraded: wet coat 0.85 over fine granules.
-fn mat_hand(bp: v3, n: rgb, t: f, lift: f, out: f, slam: f) -> Bsdf {
+# claws/fiddler.ts hand paint by (m along the hand, from claw_arc_warp; v round the section, 0 on the edge
+# facing the dactyl): vermilion palm under dark-brick mottle blots, one bold black stripe down each face on
+# the dactyl side (02_slam), a ragged cream pollex (0.6 + 0.03 sin 6 pi v) behind a thin ink edge, a serrated
+# black bite along the pollex's inner edge, a black point and a black wrist.
+fn mat_hand(bp: v3, t: f, lift: f, out: f, slam: f) -> rgb {
   let hl = hand_local(bp, t, lift, out, slam)
   let lk = crusher_len_k(slam)
   let wk = 1.0 / sqrt(lk)
   let m = claw_arc_warp(hl, [0.0, 0.0, 0.0], [0.0, HAND_LEN * lk, -0.2 * HAND_FAT * wk], 0.0).x
   let v = fract(atan2(hl.x * 2.0, hl.z - hand_side(m) * HAND_FAT * wk) / 6.2831853 + 1.0)
   let ragged = 0.6 + 0.03 * sin(v * 18.849556)
-  let lines = (1.0 - cut(cos((6.0 * v + 1.5 * m) * 3.14159265), -0.93)) * (1.0 - cut(m, 0.5))
-  let body = mix(mix(Accent, Cream, cut(m, ragged)), Black, lines)
-  let albedo = mix(mix(body, Black, cut(m, 0.96)), Black, 1.0 - cut(m, 0.025))
-  skin(albedo, 0.22, 0.85, granules(hl, n, 0.07, 0.2), [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+  # Blots: mottle over (1.8 m, v), about 0.5-1 world units across on the 8.6-long hand.
+  let palm = mix(Vermilion, Blot, woodblock_mottle(m * 1.8, v))
+  let stripe = (1.0 - cut(min(abs(v - 0.12), abs(v - 0.88)), 0.016)) * (1.0 - cut(m, 0.56))
+  let edge = 1.0 - cut(abs(m - ragged), 0.007)
+  let vv = min(v, 1.0 - v)
+  # Serrations: a zigzag ink band 0.018..0.033 of the round wide, 26 teeth per hand length, on the pollex only.
+  let teeth = (1.0 - cut(vv, 0.018 + 0.03 * abs(fract(m * 26.0) - 0.5))) * cut(m, 0.6) * (1.0 - cut(m, 0.95))
+  let body = mix(mix(mix(palm, Black, stripe), Cream, cut(m, ragged)), Black, max(edge, teeth))
+  mix(mix(body, Black, cut(m, 0.96)), Black, 1.0 - cut(m, 0.025))
 }
 
-# The dactyl: accent at its hinge, cream from 0.2 of its length, a black point past 0.93.
-fn mat_dactyl(bp: v3, n: rgb, t: f, lift: f, out: f, slam: f, click: f) -> Bsdf {
+const DAC1 = [0.0, 1.42877, -0.17953]
+const DAC2 = [0.0, 2.76871, -0.70696]
+const DAC3 = [0.0, 3.93649, -1.54949]
+
+# The dactyl: vermilion at its hinge, cream from 0.2 of its length behind an ink edge, a black point past
+# 0.93, and a serrated ink bite along its inner (-z, pollex-facing) edge.
+fn mat_dactyl(bp: v3, t: f, lift: f, out: f, slam: f, click: f) -> rgb {
   let lk = crusher_len_k(slam)
   let wk = 1.0 / sqrt(lk)
   let dl = stage_x(hand_local(bp, t, lift, out, slam) - [0.0, 0.55 * HAND_LEN * lk, 0.45 * HAND_FAT * wk], crusher_gape(lift, slam, click))
-  let s0 = seg_near(dl, [0.0, 0.0, 0.0], [0.0, 1.42877, -0.17953])
-  let s1 = seg_near(dl, [0.0, 1.42877, -0.17953], [0.0, 2.76871, -0.70696])
-  let s2 = seg_near(dl, [0.0, 2.76871, -0.70696], [0.0, 3.93649, -1.54949])
-  let m01 = select(s1.x + 1.0, s0.x, s0.y < s1.y)
-  let m = select(s2.x + 2.0, m01, min(s0.y, s1.y) < s2.y) / 3.0
-  let albedo = mix(mix(Accent, Cream, cut(m, 0.2)), Black, cut(m, 0.93))
-  skin(albedo, 0.2, 0.85, granules(dl, n, 0.07, 0.2), [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+  let s0 = seg_near(dl, [0.0, 0.0, 0.0], DAC1)
+  let s1 = seg_near(dl, DAC1, DAC2)
+  let s2 = seg_near(dl, DAC2, DAC3)
+  let near01 = s0.y < s1.y
+  let near2 = min(s0.y, s1.y) < s2.y
+  let m01 = select(s1.x + 1.0, s0.x, near01)
+  let m = select(s2.x + 2.0, m01, near2) / 3.0
+  let c01 = if near01 { DAC1 * s0.x } else { DAC1 + (DAC2 - DAC1) * s1.x }
+  let c = if near2 { c01 } else { DAC2 + (DAC3 - DAC2) * s2.x }
+  let r = dl - c
+  let rz = r.z / max(length(r), 0.0001)
+  let teeth = (1.0 - cut(rz, -0.82 + 0.5 * abs(fract(m * 21.0) - 0.5))) * cut(m, 0.15) * (1.0 - cut(m, 0.9))
+  let edge = 1.0 - cut(abs(m - 0.2), 0.006)
+  mix(mix(mix(Vermilion, Cream, cut(m, 0.2)), Black, max(edge, teeth)), Black, cut(m, 0.93))
 }
 
-# The cutter's arm: mottle-free brick over cream, black elbow ring (claws/base.ts default arm paint).
-fn mat_cut_arm(bp: v3, n: rgb, t: f, small_lift: f, slam: f) -> Bsdf {
+# The cutter's arm: brick over cream, black elbow ring (claws/base.ts default arm paint).
+fn mat_cut_arm(bp: v3, t: f, small_lift: f, slam: f) -> rgb {
   let w = cutter_wrist(t, small_lift, slam)
   let e = cutter_elbow(t, small_lift, slam)
   let h0 = seg_near(bp, SHOULDER_L, e)
@@ -875,8 +921,7 @@ fn mat_cut_arm(bp: v3, n: rgb, t: f, small_lift: f, slam: f) -> Bsdf {
   let u = unit(b - a)
   let radial = unit(bp - a - (b - a) * select(h1.x, h0.x, upper) + [0.0, 0.00001, 0.0])
   let s = dot(radial, unit(UP - u * dot(UP, u) + [0.0, 0.0, 0.001]))
-  let albedo = mix(mix(Cream, Brick, cut(s, -0.25)), Black, 1.0 - cut(abs(m - 0.51), 0.022))
-  skin(albedo, 0.3, 0.7, limb_tilt(bp - a, b - a, n, [0.05, 0.5]), [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+  mix(mix(Cream, Brick, cut(s, -0.25)), Black, 1.0 - cut(abs(m - 0.51), 0.022))
 }
 
 fn cutter_local(bp: v3, t: f, small_lift: f, slam: f) -> v3 {
@@ -885,16 +930,15 @@ fn cutter_local(bp: v3, t: f, small_lift: f, slam: f) -> v3 {
 }
 
 # The fiddler's cutter palm: body brick, one cream band beneath, a black wrist.
-fn mat_cut_palm(bp: v3, n: rgb, t: f, small_lift: f, slam: f) -> Bsdf {
+fn mat_cut_palm(bp: v3, t: f, small_lift: f, slam: f) -> rgb {
   let cl = cutter_local(bp, t, small_lift, slam)
   let m = clamp(cl.y / CUT_PALM, 0.0, 1.0)
   let s = cl.x / max(length([cl.x, cl.z]), 0.0001)
-  let albedo = mix(mix(Brick, Cream, cut(-s, 0.3)), Black, 1.0 - cut(m, 0.04))
-  skin(albedo, 0.3, 0.7, granules(cl, n, 0.05, 0.2), [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+  mix(mix(Brick, Cream, cut(-s, 0.3)), Black, 1.0 - cut(m, 0.04))
 }
 
 # The cutter's horns: brick to cream past 0.56, a black point past 0.965.
-fn mat_cut_finger(bp: v3, n: rgb, t: f, small_lift: f, slam: f) -> Bsdf {
+fn mat_cut_finger(bp: v3, t: f, small_lift: f, slam: f) -> rgb {
   let cl = cutter_local(bp, t, small_lift, slam)
   let g = cutter_gape(t, slam)
   let fd = stage_x(cl - [0.0, 1.914, 0.0832], g)
@@ -906,12 +950,11 @@ fn mat_cut_finger(bp: v3, n: rgb, t: f, small_lift: f, slam: f) -> Bsdf {
   let ma = select(0.5 + 0.5 * a1.x, 0.5 * a0.x, a0.y < a1.y)
   let mb = select(0.5 + 0.5 * b1.x, 0.5 * b0.x, b0.y < b1.y)
   let m = select(mb, ma, min(a0.y, a1.y) < min(b0.y, b1.y))
-  let albedo = mix(mix(Brick, Cream, cut(m, 0.56)), Black, cut(m, 0.965))
-  skin(albedo, 0.25, 0.75, granules(cl, n, 0.05, 0.2), [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+  mix(mix(Brick, Cream, cut(m, 0.56)), Black, cut(m, 0.965))
 }
 
-# The stalks: vermilion (the great claw's ink), a black ring at every seventh, a dark collar leaving the shell.
-fn mat_stalk(bp: v3, n: rgb, t: f, slam: f) -> Bsdf {
+# The stalks: orange with a dark-brick ring at every seventh, a dark collar leaving the shell.
+fn mat_stalk(bp: v3, t: f, slam: f) -> rgb {
   var best = 1000.0
   var m = 0.0
   for e in 0..2 {
@@ -935,8 +978,7 @@ fn mat_stalk(bp: v3, n: rgb, t: f, slam: f) -> Bsdf {
       m = 0.75 + 0.25 * s2.x
     }
   }
-  let albedo = mix(mix(Accent, Black, 1.0 - cut(abs(fract(m * 7.0) - 0.5), 0.08)), BrickDark, 1.0 - cut(m, 0.07))
-  skin(albedo, 0.3, 0.7, granules(bp, n, 0.04, 0.15), [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+  mix(mix(StalkOrange, BrickDark, 1.0 - cut(abs(fract(m * 7.0) - 0.5), 0.1)), BrickDark, 1.0 - cut(m, 0.07))
 }
 
 # The nearer eye: 0 right, 1 left.
@@ -945,8 +987,7 @@ fn eye_of(bp: v3, t: f, slam: f) -> u = u32(select(1.0, 0.0, length(bp - stalk_p
 
 # stalk_eyes.ts ball paint: bone-white all round, a big black pupil (0.42 of the radius) slid 0.32 toward
 # the look, a glint (0.34 of the pupil) up and to its left, a thin black ring (0.06) round the front.
-# Upgraded: glossy wet cornea coat over a faintly translucent white.
-fn mat_eye(bp: v3, n: rgb, t: f, slam: f) -> Bsdf {
+fn mat_eye(bp: v3, t: f, slam: f) -> rgb {
   let e = eye_of(bp, t, slam)
   let c = stalk_pt(e, 3u, t, slam)
   let f = eye_front(e, c, t)
@@ -965,12 +1006,11 @@ fn mat_eye(bp: v3, n: rgb, t: f, slam: f) -> Bsdf {
   let pupil = cut(pr - length([x - gx, y - gy]), 0.0) * front
   let glint = cut(pr * 0.34 - length([x - (gx - pr * 0.35), y - (gy + pr * 0.45)]), 0.0) * front
   let rim = cut(r, 0.94) * front
-  let albedo = mix(mix(mix(Cream, Black, pupil), [1.0, 1.0, 1.0], glint), Black, rim)
-  skin(albedo, 0.16, 1.0, [0.0, 0.0, 0.0], Cream * 0.5, 0.12, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+  mix(mix(mix(Cream, Black, pupil), [1.0, 1.0, 1.0], glint), Black, rim)
 }
 
 # The lids: bone with a heavy black edge (0.2 rad), flushed 0.22 toward the great claw's vermilion.
-fn mat_lid(bp: v3, n: rgb, t: f, slam: f) -> Bsdf {
+fn mat_lid(bp: v3, t: f, slam: f) -> rgb {
   let e = eye_of(bp, t, slam)
   let c = stalk_pt(e, 3u, t, slam)
   let f = eye_front(e, c, t)
@@ -981,20 +1021,16 @@ fn mat_lid(bp: v3, n: rgb, t: f, slam: f) -> Bsdf {
   let from = select(-1.0, 1.0, upper)
   let phi = atan2(dot(r, f), from * dot(r, up0))
   let edge = select(lid_lower(e, t), lid_upper(e, t), upper) - phi
-  let albedo = mix(mix(Cream, Accent, 0.22), Black, 1.0 - cut(edge, 0.2))
-  skin(albedo, 0.35, 0.6, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+  mix(mix(Cream, Accent, 0.22), Black, 1.0 - cut(edge, 0.2))
 }
 
-fn mat_tooth(n: rgb) -> Bsdf = skin(Cream, 0.32, 0.5, [0.0, 0.0, 0.0], Cream * 0.4, 0.1, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
-
-# Dark stone with pale strata (sin(21 v + 5 m)); upgraded with a wet sea-spray coat.
-fn mat_rock(bp: v3, n: rgb) -> Bsdf {
+# Dark sea-rock with pale strata (sin(21 v + 5 m)).
+fn mat_rock(bp: v3) -> rgb {
   let m = clamp((bp.x + 2.6) / 3.5, 0.0, 1.0)
   let spine = mix([-2.6, 1.15, -0.5], [0.9, 1.35, -0.3], m)
   let r = bp - spine
   let v = atan2(r.y / 0.42, r.z) / 6.2831853
-  let albedo = mix(Bark, Stone, 1.0 - cut(abs(sin(v * 21.0 + m * 5.0)), 0.12))
-  skin(albedo * (0.85 + 0.15 * noise2([bp.x * 3.1, bp.z * 3.1])), 0.78, 0.35, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+  mix(Bark, Stone, 1.0 - cut(abs(sin(v * 21.0 + m * 5.0)), 0.12)) * (0.85 + 0.15 * noise2([bp.x * 3.1, bp.z * 3.1]))
 }
 
 # Brickwork's mortar over a tower's (m, v) (lighthouse.ts `mortar`): course lines, joints offset half a brick.
@@ -1009,28 +1045,31 @@ fn tower_local(bp: v3, t: f, slam: f) -> v3 {
   stage_x(stage_z(bp - TOWER_FOOT, atan2(-u.x, u.y)), atan2(u.z, length([u.x, u.y])))
 }
 
-# Salmon brick in 16 courses (joints at 10 round), a cream band below the gallery (m 0.74..0.8), three black
-# windows up one side. Upgraded: rough fired brick, ruin soot toward the top.
-fn mat_tower(bp: v3, n: rgb, t: f, slam: f) -> Bsdf {
+# A dark arched opening 0.34 wide and 0.62 tall, in world units on the wall around its centre (x across, y up).
+fn arch(x: f, y: f) -> f = max(cut(0.17 - abs(x), 0.0) * cut(y + 0.32, 0.0) * (1.0 - cut(y, 0.1)), cut(0.17 - length([x, y - 0.1]), 0.0))
+
+# Staggered brick in 20 courses of 12 (lighthouse.ts mortar at a finer count): each brick salmon (50%),
+# red (30%) or cream (20%) by its own hash, dark mortar joints, a cream band below the gallery (m 0.74..0.8),
+# dark arched windows (two up the front at v 0.04, one behind at v 0.54), light soot near the top.
+fn mat_tower(bp: v3, t: f, slam: f) -> rgb {
   let tl = tower_local(bp, t, slam)
   let m = clamp(tl.y / TOWER_H, 0.0, 1.0)
   let v = fract(atan2(tl.z, tl.x) / 6.2831853 + 1.0)
-  let brick = mix(Coral, Accent, mortar(m, v, 16.0, 10.0) * 0.75)
+  let course = floor(m * 20.0)
+  let pick = hash3(i32(course), i32(floor(v * 12.0 + course * 0.5)), 11)
+  let brick = if pick < 0.5 { Coral } else if pick < 0.8 { BrickRed } else { BrickCream }
+  let wall = mix(brick, Mortar, mortar(m, v, 20.0, 12.0))
   let band = cut(m, 0.74) * (1.0 - cut(m, 0.8))
-  let win = (1.0 - cut(abs(v - 0.3), 0.025)) * cut(abs(fract(m * 4.0) - 0.5), 0.38)
-  let albedo = mix(mix(brick, Cream, band), Black, win * (1.0 - cut(m, 0.86)))
-  let soot = 1.0 - 0.25 * smoothstep(0.7, 1.0, m) * (0.5 + 0.5 * noise2([v * 9.0, m * 7.0]))
-  skin(albedo * soot, 0.82, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+  let circ = 6.2831853 * mix(1.05, 0.72, m)
+  let wf = (v - 0.04) * circ
+  let wb = (v - 0.54) * circ
+  let win = max(max(arch(wf, (m - 0.3) * TOWER_H), arch(wf, (m - 0.56) * TOWER_H)), arch(wb, (m - 0.44) * TOWER_H))
+  let soot = 1.0 - 0.15 * smoothstep(0.7, 1.0, m) * (0.5 + 0.5 * noise2([v * 9.0, m * 7.0]))
+  mix(mix(wall, Cream, band), Black, win) * soot
 }
 
-fn mat_gallery(n: rgb) -> Bsdf = skin(Cream, 0.45, 0.3, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
-fn mat_iron(n: rgb) -> Bsdf = skin([0.12, 0.11, 0.12], 0.4, 0.25, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
-# The lantern's surviving glass: warm amber, a thin oily film, lit from within.
-fn mat_glass(n: rgb) -> Bsdf = skin([0.49, 0.39, 0.21], 0.06, 0.6, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0.0, 0.4, [0.0, 0.0, 0.0], [0.54, 0.33, 0.12])
-fn mat_lamp(n: rgb) -> Bsdf = skin(Cream, 0.9, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0.0, 0.0, [0.0, 0.0, 0.0], [4.0, 2.6, 1.2])
-
-# Cream Vs with black wing tips (|2m - 1| > 0.72); a soft feather sheen.
-fn mat_gull(bp: v3, n: rgb, t: f, slam: f) -> Bsdf {
+# Cream Vs with black wing tips (|2m - 1| > 0.72).
+fn mat_gull(bp: v3, t: f, slam: f) -> rgb {
   var best = 1000.0
   var w = 0.0
   for g in 0..3 {
@@ -1041,29 +1080,44 @@ fn mat_gull(bp: v3, n: rgb, t: f, slam: f) -> Bsdf {
       w = dot(bp - b, [cos(gull_turn(g, t)), 0.0, sin(gull_turn(g, t))]) / 0.55
     }
   }
-  skin(mix(Cream, Black, cut(abs(w), 0.72)), 0.6, 0.0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0.0, 0.0, Cream * 0.5, [0.0, 0.0, 0.0])
+  mix(Cream, Black, cut(abs(w), 0.72))
+}
+
+# The part's own ink: one handler per part (iron = rails, mullions and the lantern cap).
+fn part_ink(id: f, p: v3, bp: v3, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f, claw_out: f, small_lift: f, slam: f, click: f) -> rgb {
+  if id == P_PEBBLE { return mat_pebble(bp) }
+  if id == P_LEG { return mat_leg(p, pose_y, lean_z, roll, yaw) }
+  if id == P_ARM { return mat_arm(bp, t, claw_lift, claw_out, slam) }
+  if id == P_HAND { return mat_hand(bp, t, claw_lift, claw_out, slam) }
+  if id == P_DACTYL { return mat_dactyl(bp, t, claw_lift, claw_out, slam, click) }
+  if id == P_CUT_ARM { return mat_cut_arm(bp, t, small_lift, slam) }
+  if id == P_CUT_PALM { return mat_cut_palm(bp, t, small_lift, slam) }
+  if id == P_CUT_FINGER { return mat_cut_finger(bp, t, small_lift, slam) }
+  if id == P_STALK { return mat_stalk(bp, t, slam) }
+  if id == P_EYE { return mat_eye(bp, t, slam) }
+  if id == P_LID { return mat_lid(bp, t, slam) }
+  if id == P_TOOTH { return Cream }
+  if id == P_ROCK { return mat_rock(bp) }
+  if id == P_TOWER { return mat_tower(bp, t, slam) }
+  if id == P_GALLERY { return Cream }
+  if id == P_RAIL || id == P_MULLION { return [0.10, 0.09, 0.11] }
+  # The lantern's glass: warm cream panes (lit from within by the glow below).
+  if id == P_GLASS { return [0.95, 0.84, 0.55] }
+  if id == P_LAMP { return Cream }
+  mat_gull(bp, t, slam)
 }
 
 pub fn fiddler_mat(p: v3, n: rgb, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f, claw_out: f, small_lift: f, slam_phase: f, click_phase: f) -> Bsdf {
-  let id = fiddler_part(p, t, pose_y, lean_z, roll, yaw, claw_lift, claw_out, small_lift, slam_phase, click_phase)
+  let pick = fiddler_pick(p, t, pose_y, lean_z, roll, yaw, claw_lift, claw_out, small_lift, slam_phase, click_phase)
+  let id = pick.x
   let bp = body_local(p, pose_y, lean_z, roll, yaw)
-  if id == P_PEBBLE { return mat_pebble(bp, n) }
-  if id == P_LEG { return mat_leg(p, n, pose_y, lean_z, roll, yaw) }
-  if id == P_ARM { return mat_arm(bp, n, t, claw_lift, claw_out, slam_phase) }
-  if id == P_HAND { return mat_hand(bp, n, t, claw_lift, claw_out, slam_phase) }
-  if id == P_DACTYL { return mat_dactyl(bp, n, t, claw_lift, claw_out, slam_phase, click_phase) }
-  if id == P_CUT_ARM { return mat_cut_arm(bp, n, t, small_lift, slam_phase) }
-  if id == P_CUT_PALM { return mat_cut_palm(bp, n, t, small_lift, slam_phase) }
-  if id == P_CUT_FINGER { return mat_cut_finger(bp, n, t, small_lift, slam_phase) }
-  if id == P_STALK { return mat_stalk(bp, n, t, slam_phase) }
-  if id == P_EYE { return mat_eye(bp, n, t, slam_phase) }
-  if id == P_LID { return mat_lid(bp, n, t, slam_phase) }
-  if id == P_TOOTH { return mat_tooth(n) }
-  if id == P_ROCK { return mat_rock(bp, n) }
-  if id == P_TOWER { return mat_tower(bp, n, t, slam_phase) }
-  if id == P_GALLERY { return mat_gallery(n) }
-  if id == P_RAIL || id == P_MULLION { return mat_iron(n) }
-  if id == P_GLASS { return mat_glass(n) }
-  if id == P_LAMP { return mat_lamp(n) }
-  mat_gull(bp, n, t, slam_phase)
+  let ink = part_ink(id, p, bp, t, pose_y, lean_z, roll, yaw, claw_lift, claw_out, small_lift, slam_phase, click_phase)
+  # Seam keyline: where the next part is within 0.04..0.07 (about 1.5 px at hero distance).
+  let seam = 1.0 - smoothstep(0.04, 0.07, pick.y)
+  # Engraving: strokes 0.26 of their 0.22 pitch wide, only in the band across the sun's terminator.
+  let nl = dot(n, PRINT_SUN)
+  let band = smoothstep(-0.3, -0.05, nl) * (1.0 - smoothstep(0.1, 0.28, nl))
+  let hatch = (1.0 - smoothstep(0.08, 0.16, abs(fract(dot(p, HATCH) * HATCH_FREQ) - 0.5))) * band
+  let glow = if id == P_LAMP { [3.0, 2.0, 0.9] } else if id == P_GLASS { [0.30, 0.18, 0.05] } else { [0.0, 0.0, 0.0] }
+  lambert(mix(ink, Black, max(seam, 0.6 * hatch))) + emit_lobe(glow * (1.0 - seam))
 }

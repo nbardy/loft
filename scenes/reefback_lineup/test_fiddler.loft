@@ -1,12 +1,13 @@
-# Standalone Meta Render Engine harness for the Fiddler (scenes/reefback_lineup/fiddler.loft):
-# Vis64 + ShadowMap + sun_sky + tonemap_aces, the crab alone on a wet sandbar at its feet' floor.
+# Standalone Meta Render Engine harness for the Fiddler (scenes/reefback_lineup/fiddler.loft), printed in the
+# Phase-5 woodblock: Vis64 + ShadowMap + the print light (flat ink, indigo overprint) + outline_and_paper +
+# tonemap_aces under the lineup's sunset sky, the crab wading in the deep Prussian-indigo sea (y = 0).
 # The pose channels are params, so `loft-tools serve` can pose it live (`POST /render` live params persist:
 # pass every channel explicitly, and "audit_hdr": 0 on beauty frames).
 use self::fiddler::{fiddler_sdf, fiddler_mat}
-use stdlib::integrators::direct::{sun_sky}
-use stdlib::materials::bsdf::{ggx, coat}
-use stdlib::noise::value::{fbm2}
+use stdlib::materials::bsdf::{lambert, emit_lobe}
+use stdlib::noise::value::{noise2}
 use stdlib::sdf::solid::{box_sdf}
+use stdlib::styles::reefback_woodblock::{reefback_sunset_sky, INK_INDIGO, INK_BLACK}
 
 space World
 
@@ -37,41 +38,63 @@ kind FiddlerCrab @World (seed: f = 0.0) {
   material(p, n) = fiddler_mat((p - [0.0, 0.0, 0.0]@World).xyz, n, clock(), pose_y, lean_z, roll, yaw, claw_lift, claw_out, small_lift, slam_phase, click_phase)
 }
 
-# Wet sand at the floor (y = -1.7): rippled, puddled with a glossy film.
-kind Sandbar @World (radius: f = 40.0) {
-  bound(high) = if high { [40.0, -1.7, 40.0]@World } else { [-40.0, -1.78, -40.0]@World }
-  trace(p) = box_sdf(p - [0.0, -1.74, 0.0]@World, [40.0, 0.04, 40.0])
+# The sea, printed flat (pure emission, no pigment, so the print light passes it through): deep Prussian indigo
+# [0.09, 0.15, 0.30], darker in the swell troughs, long broken cream swell ribbons running across the view
+# (one per 1/0.32 = 3.1 units of x, wobbling in z), and a white foam collar keylined in black wherever the crab
+# stands in it (within 0.30 of its surface, ragged by noise).
+kind Sea @World (radius: f = 400.0) {
+  bound(high) = if high { [400.0, 0.0, 400.0]@World } else { [-400.0, -0.3, -400.0]@World }
+  trace(p) = box_sdf(p - [0.0, -0.15, 0.0]@World, [400.0, 0.15, 400.0])
   material(p, n) {
-    let rip = fbm2([p.x * 0.9, 0.0, p.z * 1.6])
-    let puddle = smoothstep(0.45, 0.7, rip)
-    ggx(mix([0.40, 0.31, 0.21], [0.30, 0.24, 0.17], puddle), mix(0.7, 0.12, puddle), 0.0) + coat(0.8 * puddle, 0.06)
+    let q = (p - [0.0, 0.0, 0.0]@World).xyz
+    let u = q.x * 0.32 + 0.55 * sin(q.z * 0.17 + q.x * 0.05) + 0.25 * sin(q.z * 0.41 + 1.3)
+    let trough = smoothstep(0.55, 0.95, 0.5 + 0.5 * sin(u * 6.2831853))
+    let ribbon = (1.0 - smoothstep(0.012, 0.028, abs(fract(u) - 0.5))) * step(0.35, noise2([q.x * 0.11, q.z * 0.07]))
+    let sea = mix(mix([0.09, 0.15, 0.30], [0.06, 0.10, 0.22], trough), [0.93, 0.87, 0.74], ribbon)
+    let e = fiddler_sdf(q, clock(), pose_y, lean_z, roll, yaw, claw_lift, claw_out, small_lift, slam_phase, click_phase) + 0.1 * noise2([q.x * 2.3, q.z * 2.3])
+    let foam = 1.0 - smoothstep(0.29, 0.31, e)
+    let key = (1.0 - smoothstep(0.36, 0.38, e)) * (1.0 - foam)
+    lambert([0.0, 0.0, 0.0]) + emit_lobe(mix(mix(sea, [0.96, 0.94, 0.88], foam), INK_BLACK, key))
   }
 }
 
-fn reef_sky(rd: rgb, sun: rgb) -> rgb {
-  let up = clamp(rd.y, 0.0, 1.0)
-  let sky = mix([0.86, 0.62, 0.42], [0.20, 0.30, 0.55], sqrt(up))
-  sky + [1.0, 0.8, 0.5] * pow(max(0.0, dot(rd, sun)), 12.0) * 0.6
+# The Phase-5 print light (stdlib reefback_woodblock_pigment, shadowIndigo 0.42, shadowValue 0.78), with two
+# changes for this harness: a pure-emission block (the sea) is printed as-is, overprinted only where the crab
+# shadows it; and the grazing rim ink is narrowed from |N.V| 0.28..0.09 to 0.16..0.05, because at this lineup's
+# low cameras (5-15 degrees up) the wider band inks the whole carapace top black.
+fn fiddler_print(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  let pigment = eval_bsdf(b, n, v, n) * 3.14159265
+  let glow = eval_bsdf(b, n, v, rgb(0.0))
+  let lit_shadow = smoothstep(0.35, 0.65, shadow)
+  if max(pigment.x, max(pigment.y, pigment.z)) < 0.002 {
+    return mix(mix(glow, INK_INDIGO, 0.42) * 0.78, glow, lit_shadow)
+  }
+  let lit_w = smoothstep(-0.02, 0.06, dot(n, sun)) * lit_shadow
+  let shaded = mix(mix(pigment, INK_INDIGO, 0.42) * 0.78, pigment, lit_w)
+  let rim_ink = smoothstep(0.16, 0.05, abs(dot(n, v)))
+  let crevice = 1.0 - smoothstep(0.18, 0.55, ao)
+  mix(shaded, INK_BLACK, max(rim_ink * 0.88, crevice * 0.35)) + glow
 }
 
-# The lineup's single, pulled back to hold the whole banner and lighthouse: three-quarter front, low.
+# The lineup's front three-quarter, low over the water, the sun setting behind.
 camera Main {
-  eye: [34.0, 9.0, 22.0]@World,
+  eye: [30.0, 6.0, 12.0]@World,
   at: [2.0, 4.2, 0.5]@World,
-  fov: 34deg
+  fov: 36deg
 }
 
 build {
   emit FiddlerCrab(seed: 0.0)
-  emit Sandbar(radius: 40.0)
+  emit Sea(radius: 400.0)
 }
 
 schedule Main {
   use_camera(Main)
-  cull_indirect(FiddlerCrab, Sandbar)
-  render_bundle(Vis64) { draw_indirect(FiddlerCrab, Sandbar) }
+  cull_indirect(FiddlerCrab, Sea)
+  render_bundle(Vis64) { draw_indirect(FiddlerCrab, Sea) }
   find_shadow_map(FiddlerCrab, size: 2048)
   tile_classify(Vis64, tile: 8)
-  shade_tiles(Vis64, light: sun_sky, sun: [0.42, 0.62, 0.66])
-  tonemap_aces(ColorHdr, sky: reef_sky)
+  shade_tiles(Vis64, light: fiddler_print, sun: [0.15, 0.8, 0.6])
+  outline_and_paper(ColorHdr)
+  tonemap_aces(ColorHdr, sky: reefback_sunset_sky)
 }
