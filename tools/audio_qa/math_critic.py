@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 """Measure delivered audio and score the cues that identify each authored scene."""
 
+import argparse
 import json
 import sys
 import wave
 from math import gcd
 from pathlib import Path
+
+_QA_DIR = str(Path(__file__).resolve().parent)
+if _QA_DIR not in sys.path:
+    sys.path.insert(0, _QA_DIR)
 
 import numpy as np
 from scipy import linalg, ndimage, signal as sig
@@ -369,7 +374,346 @@ def transients(st, sr, volcano):
     }
 
 
-def evaluate_math_signals(path, domain="gorilla_roar", ref_path=None, ref_span=None):
+def _load_json_payload(path):
+    with open(path, "r", encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def _normalize_camera_track(cam_payload):
+    """Normalize CameraTrack rows from either raw Loft table dumps or structured JSON."""
+    if cam_payload is None:
+        return []
+    rows = cam_payload.get("rows", cam_payload) if isinstance(cam_payload, dict) else cam_payload
+    track = []
+    for row in rows:
+        if isinstance(row, dict) and "eye_time" in row:
+            eye_time = row["eye_time"]
+            fwd_fov = row.get("fwd_fov", [0.0, 0.0, -1.0, 0.4])
+            right_flags = row.get("right_flags", [1.0, 0.0, 0.0, 1.0])
+            vel_c = row.get("vel_c", [0.0, 0.0, 0.0, 343.0])
+            track.append({
+                "t": float(eye_time[3]),
+                "eye": np.asarray(eye_time[:3], dtype=np.float64),
+                "fwd": np.asarray(fwd_fov[:3], dtype=np.float64),
+                "right": np.asarray(right_flags[:3], dtype=np.float64),
+                "flags": int(round(float(right_flags[3]))),
+                "c": float(vel_c[3]) if float(vel_c[3]) > 100.0 else 343.0,
+            })
+        elif isinstance(row, (list, tuple)) and len(row) >= 20:
+            track.append({
+                "t": float(row[3]),
+                "eye": np.asarray(row[0:3], dtype=np.float64),
+                "fwd": np.asarray(row[4:7], dtype=np.float64),
+                "right": np.asarray(row[8:11], dtype=np.float64),
+                "flags": int(round(float(row[11]))),
+                "c": float(row[19]) if float(row[19]) > 100.0 else 343.0,
+            })
+    track.sort(key=lambda item: item["t"])
+    return track
+
+
+def _sample_camera(track, t_sec):
+    if not track:
+        return {
+            "t": t_sec,
+            "eye": np.zeros(3, dtype=np.float64),
+            "fwd": np.array([0.0, 0.0, -1.0], dtype=np.float64),
+            "right": np.array([1.0, 0.0, 0.0], dtype=np.float64),
+            "flags": 1,
+            "c": 343.0,
+        }
+    if t_sec <= track[0]["t"]:
+        return track[0]
+    if t_sec >= track[-1]["t"]:
+        return track[-1]
+    times = [row["t"] for row in track]
+    idx = int(np.searchsorted(times, t_sec, side="right")) - 1
+    idx = max(0, min(idx, len(track) - 2))
+    a, b = track[idx], track[idx + 1]
+    if b["flags"] & 2:
+        return b if t_sec >= b["t"] - 1e-6 else a
+    span = max(b["t"] - a["t"], 1e-9)
+    u = float(np.clip((t_sec - a["t"]) / span, 0.0, 1.0))
+    fwd = (1.0 - u) * a["fwd"] + u * b["fwd"]
+    right = (1.0 - u) * a["right"] + u * b["right"]
+    fwd /= max(np.linalg.norm(fwd), 1e-9)
+    right /= max(np.linalg.norm(right), 1e-9)
+    return {
+        "t": t_sec,
+        "eye": (1.0 - u) * a["eye"] + u * b["eye"],
+        "fwd": fwd,
+        "right": right,
+        "flags": a["flags"],
+        "c": a["c"],
+    }
+
+
+def _normalize_events(ev_payload):
+    if ev_payload is None:
+        return [], {}
+    meta = {}
+    if isinstance(ev_payload, dict):
+        rows = ev_payload.get("events", ev_payload.get("rows", []))
+        meta = {k: v for k, v in ev_payload.items() if k not in ("events", "rows")}
+    else:
+        rows = ev_payload
+    out = []
+    for row in rows:
+        if isinstance(row, dict) and "pos_time" in row:
+            pos_t = row["pos_time"]
+            vel_e = row.get("vel_energy", [0.0, 0.0, 0.0, 1.0])
+            kmf = int(row.get("kind_mat_flags", row.get("meta_u", row.get("meta", [0, 0, 0, 0]))[1]))
+            kind = int(row.get("kind", kmf & 0xFF))
+            flags = int(row.get("flags", (kmf >> 16) & 0xFF))
+            out.append({
+                "pos": np.asarray(pos_t[:3], dtype=np.float64),
+                "t": float(pos_t[3]),
+                "energy": float(vel_e[3]),
+                "kind": kind,
+                "flags": flags,
+                "occluded": bool(row.get("occluded", (flags & 4) != 0)),
+                "duration_s": float(row.get("duration_s", 0.12)),
+                "label": str(row.get("label", f"ev_{len(out)}")),
+                "check_propagation": bool(row.get("check_propagation", kind in (1, 4, 5, 6, 7, 8))),
+                "check_direction": bool(row.get("check_direction", kind != 0)),
+            })
+        elif isinstance(row, (list, tuple)) and len(row) >= 16:
+            kmf = int(row[13])
+            kind = kmf & 0xFF
+            flags = (kmf >> 16) & 0xFF
+            out.append({
+                "pos": np.asarray(row[0:3], dtype=np.float64),
+                "t": float(row[3]),
+                "energy": float(row[7]),
+                "kind": kind,
+                "flags": flags,
+                "occluded": (flags & 4) != 0,
+                "duration_s": 0.12,
+                "label": f"ev_{len(out)}",
+                "check_propagation": kind in (1, 4, 5, 6, 7, 8),
+                "check_direction": kind != 0,
+            })
+    return out, meta
+
+
+def _detect_onset_s(mono, sr, t_expected, pre_s=0.045, post_s=0.080):
+    n = len(mono)
+    i0 = max(0, round((t_expected - pre_s) * sr))
+    i1 = min(n, round((t_expected + post_s) * sr))
+    seg = mono[i0:i1]
+    if seg.size < 16:
+        return None
+    win = max(4, round(0.002 * sr))
+    env = np.sqrt(ndimage.uniform_filter1d(seg ** 2, win))
+    peak = float(env.max(initial=0.0))
+    if peak <= 1e-6:
+        return None
+    pre_n = max(4, min(round(0.020 * sr), len(env) // 3))
+    floor = float(np.median(env[:pre_n]))
+    thresh = max(floor * 4.0, floor + 0.20 * (peak - floor))
+    hits = np.flatnonzero(env >= thresh)
+    if not hits.size:
+        return None
+    return float((i0 + int(hits[0])) / sr)
+
+
+def _high_band_ild_db(st, sr, lo_hz=1500.0, hi_hz=6000.0):
+    if st.shape[1] != 2 or len(st) < 32 or sr <= 2 * hi_hz:
+        return None
+    sos = sig.butter(2, (lo_hz, hi_hz), fs=sr, btype="bandpass", output="sos")
+    filt = sig.sosfiltfilt(sos, st, axis=0)
+    return round(dbfs(rms(filt[:, 0])) - dbfs(rms(filt[:, 1])), 3)
+
+
+def _above_cutoff_share_db(mono, sr, cutoff_hz=1000.0):
+    if len(mono) < 64:
+        return None
+    f, p = sig.welch(mono, sr, nperseg=min(4096, len(mono)))
+    total = float(p.sum())
+    if total <= 1e-24:
+        return None
+    hi = float(p[f >= cutoff_hz].sum())
+    return round(float(10.0 * np.log10(max(hi / total, 1e-12))), 3)
+
+
+def evaluate_spatial_checks(st, sr, events_path=None, camera_path=None):
+    """Evaluate Blueprint #13 spatial physics gates using optional events & camera JSON."""
+    ev_payload = _load_json_payload(events_path) if events_path is not None else None
+    cam_payload = _load_json_payload(camera_path) if camera_path is not None else None
+    events, meta = _normalize_events(ev_payload)
+    track = _normalize_camera_track(cam_payload)
+    mono = st.mean(axis=1)
+    dur_s = len(mono) / sr
+    results = {}
+
+    # 1. fdtd_real_sdf: CFL < 1/sqrt(3), cells <= 1M, connected_air, Bilbao dE <= 0.
+    fdtd = meta.get("fdtd") or meta.get("fdtd_meta")
+    if isinstance(fdtd, dict):
+        dx = float(fdtd.get("dx_m", 0.0))
+        fs = float(fdtd.get("fs_hz", 0.0))
+        c = float(fdtd.get("c_mps", 343.0))
+        dims = fdtd.get("dims", [0, 0, 0])
+        cells = int(dims[0]) * int(dims[1]) * int(dims[2]) if len(dims) == 3 else int(fdtd.get("cells", 0))
+        cfl = (c / (dx * fs)) if dx > 0 and fs > 0 else 999.0
+        cfl_limit = 1.0 / np.sqrt(3.0)
+        connected_air = bool(fdtd.get("connected_air", False))
+        bilbao_de = float(fdtd.get("bilbao_de_max", 1.0))
+        fs_int = int(round(fs))
+        integral_ratio = fs_int > 0 and (fs_int % 48000 == 0 or 48000 % fs_int == 0)
+        ok = (0.0 < cfl < cfl_limit) and (0 < cells <= 1_000_000) and connected_air and (bilbao_de <= 1e-6) and integral_ratio
+        results["fdtd_real_sdf"] = {
+            "pass": ok,
+            "value": {
+                "cfl": round(cfl, 5),
+                "cells": cells,
+                "connected_air": connected_air,
+                "bilbao_de_max": bilbao_de,
+                "integral_48k_ratio": integral_ratio,
+            },
+            "target": "CFL < 0.57735, cells <= 1M, connected_air == true, bilbao_de_max <= 0, integral 48k ratio",
+            "defect": "FDTD_REAL_SDF_VIOLATION",
+            "cost": 25.0,
+        }
+
+    # 2. propagation_lock: |t_onset - (t_event + d/c)| <= 4.0 ms.
+    prop_errors = []
+    for ev in events:
+        if not ev["check_propagation"]:
+            continue
+        cam = _sample_camera(track, ev["t"])
+        dist = float(np.linalg.norm(ev["pos"] - cam["eye"]))
+        t_exp = ev["t"] + dist / cam["c"]
+        if t_exp >= dur_s:
+            continue
+        t_obs = _detect_onset_s(mono, sr, t_exp)
+        if t_obs is not None:
+            err_ms = round(1000.0 * abs(t_obs - t_exp), 3)
+            prop_errors.append({
+                "label": ev["label"],
+                "t_expected_s": round(t_exp, 5),
+                "t_observed_s": round(t_obs, 5),
+                "err_ms": err_ms,
+                "dist_m": round(dist, 2),
+            })
+    if prop_errors:
+        max_err = max(item["err_ms"] for item in prop_errors)
+        results["propagation_lock"] = {
+            "pass": max_err <= 4.0,
+            "value": {"max_err_ms": max_err, "events": prop_errors},
+            "target": "|t_onset - (t_event + d/343)| <= 4.0 ms",
+            "defect": "PROPAGATION_DELAY_MISMATCH",
+            "cost": 20.0,
+        }
+
+    # 3. binaural_direction: ITD sign & 1.5-6 kHz ILD (>= 4 dB for |az| >= 35 deg) match CameraTrack.
+    if st.shape[1] == 2 and events and track:
+        dir_checks = []
+        for ev in events:
+            if not ev["check_direction"]:
+                continue
+            cam = _sample_camera(track, ev["t"])
+            to_src = ev["pos"] - cam["eye"]
+            dist = float(np.linalg.norm(to_src))
+            if dist < 0.05:
+                continue
+            u_dir = to_src / dist
+            sin_th = float(np.clip(np.dot(u_dir, cam["right"]), -1.0, 1.0))
+            az_deg = float(np.degrees(np.arcsin(sin_th)))
+            if abs(az_deg) < 35.0:
+                continue
+            t_arr = ev["t"] + dist / cam["c"]
+            win_s = max(0.05, min(ev["duration_s"], 0.30))
+            seg = st[max(0, round(t_arr * sr)):min(len(st), round((t_arr + win_s) * sr))]
+            if len(seg) < 64 or rms(seg) <= 1e-6:
+                continue
+            sm = stereo_metrics(seg, sr)
+            ild_hi = _high_band_ild_db(seg, sr)
+            itd = sm["itd_ms"]
+            expected_sign = -1.0 if sin_th > 0 else 1.0  # right source -> L delayed -> itd < 0, L-R < 0
+            itd_ok = itd is not None and (itd * expected_sign > 0.05) and (abs(itd) <= 0.85)
+            ild_ok = ild_hi is not None and (ild_hi * expected_sign >= 4.0)
+            dir_checks.append({
+                "label": ev["label"],
+                "az_deg": round(az_deg, 1),
+                "itd_ms": itd,
+                "ild_1k5_6k_db": ild_hi,
+                "pass": bool(itd_ok and ild_ok),
+            })
+        if dir_checks:
+            results["binaural_direction"] = {
+                "pass": all(c["pass"] for c in dir_checks),
+                "value": dir_checks,
+                "target": "ITD sign matches CameraTrack & |1.5-6 kHz ILD| >= 4.0 dB for |az| >= 35 deg",
+                "defect": "BINAURAL_DIRECTION_MISMATCH",
+                "cost": 20.0,
+            }
+
+    # 4. terrain_occlusion: occluded span > 1 kHz share >= 6 dB darker than unoccluded span.
+    occ_pairs = meta.get("occlusion_pairs", [])
+    if not occ_pairs and events:
+        occ_evs = [ev for ev in events if ev["occluded"]]
+        open_evs = [ev for ev in events if not ev["occluded"]]
+        if occ_evs and open_evs:
+            cam_o = _sample_camera(track, occ_evs[0]["t"])
+            cam_u = _sample_camera(track, open_evs[0]["t"])
+            t_o = occ_evs[0]["t"] + float(np.linalg.norm(occ_evs[0]["pos"] - cam_o["eye"])) / cam_o["c"]
+            t_u = open_evs[0]["t"] + float(np.linalg.norm(open_evs[0]["pos"] - cam_u["eye"])) / cam_u["c"]
+            occ_pairs = [{
+                "label": f"{occ_evs[0]['label']}_vs_{open_evs[0]['label']}",
+                "occluded_span": [t_o, min(dur_s, t_o + max(occ_evs[0]["duration_s"], 0.15))],
+                "open_span": [t_u, min(dur_s, t_u + max(open_evs[0]["duration_s"], 0.15))],
+            }]
+    occ_evals = []
+    for pair in occ_pairs:
+        s_occ = slice_time(mono, sr, pair["occluded_span"])
+        s_open = slice_time(mono, sr, pair["open_span"])
+        occ_db = _above_cutoff_share_db(s_occ, sr, 1000.0)
+        open_db = _above_cutoff_share_db(s_open, sr, 1000.0)
+        if occ_db is not None and open_db is not None:
+            delta_db = round(open_db - occ_db, 3)
+            occ_evals.append({
+                "label": pair.get("label", "occlusion_pair"),
+                "occluded_gt1k_db": occ_db,
+                "open_gt1k_db": open_db,
+                "darkening_db": delta_db,
+                "pass": delta_db >= 6.0,
+            })
+    if occ_evals:
+        results["terrain_occlusion"] = {
+            "pass": all(item["pass"] for item in occ_evals),
+            "value": occ_evals,
+            "target": "occluded >1 kHz share >= 6.0 dB darker than unoccluded span",
+            "defect": "INSUFFICIENT_TERRAIN_OCCLUSION",
+            "cost": 20.0,
+        }
+
+    # 5. volcano_gold_balance: Volcano v3 Gold bands (20-120 Hz 50-70%, 120-400 Hz <= 32%, 1.8-8 kHz 3-9%).
+    volc_span = meta.get("volcano_span")
+    if volc_span is not None:
+        vseg = slice_time(mono, sr, volc_span)
+        if len(vseg) >= 256:
+            vf, vp = sig.welch(vseg, sr, nperseg=min(4096, len(vseg)))
+            sub_pct = round(power_share(vf, vp, 20.0, 120.0), 2)
+            chest_pct = round(power_share(vf, vp, 120.0, 400.0), 2)
+            crisp_pct = round(power_share(vf, vp, 1800.0, 8000.0), 2)
+            ok = (50.0 <= sub_pct <= 70.0) and (chest_pct <= 32.0) and (3.0 <= crisp_pct <= 9.0)
+            results["volcano_gold_balance"] = {
+                "pass": ok,
+                "value": {
+                    "sub_20_120_pct": sub_pct,
+                    "chest_120_400_pct": chest_pct,
+                    "crisp_1800_8000_pct": crisp_pct,
+                },
+                "target": "20-120 Hz in 50-70%, 120-400 Hz <= 32%, 1.8-8 kHz in 3-9%",
+                "defect": "VOLCANO_GOLD_BAND_DRIFT",
+                "cost": 20.0,
+            }
+
+    return results
+
+
+def evaluate_math_signals(path, domain="gorilla_roar", ref_path=None, ref_span=None,
+                          events_path=None, camera_path=None):
     path = str(path)
     domain = "gorilla_roar" if domain == "gorilla_titan" else domain
     volcano = domain in VOLCANO_DOMAINS
@@ -623,16 +967,43 @@ def evaluate_math_signals(path, domain="gorilla_roar", ref_path=None, ref_span=N
         gate("blast_weight", bands["sub_20_120"] >= 42 and bands["chest_120_400"] <= 38, bands,
              "20–120 Hz >= 42%; 120–400 Hz <= 38%", "VOLCANO_WEAK_BLAST_OR_BLOOP", 20)
 
+    if events_path is not None or camera_path is not None:
+        spatial = evaluate_spatial_checks(st, sr, events_path=events_path, camera_path=camera_path)
+        acoustics["spatial"] = spatial
+        for name, item in spatial.items():
+            gate(name, item["pass"], item["value"], item["target"], item["defect"], item["cost"])
+
     report["math_score"] = float(np.clip(round(100 - sum(penalties), 1), 0.0, 100.0))
     report["pass"] = all(v["status"] == "pass" for v in verdicts.values())
     return report
 
 
+def _parse_cli_args(argv):
+    parser = argparse.ArgumentParser(
+        description="Measure delivered audio and score physical/spatial audio QA gates.",
+    )
+    parser.add_argument("wav_path", help="Path to WAV file")
+    parser.add_argument("domain", nargs="?", default="gorilla_roar", help="Audio QA domain")
+    parser.add_argument("ref_wav", nargs="?", default=None, help="Optional reference WAV")
+    parser.add_argument("ref_t0", nargs="?", type=float, default=None, help="Reference span start (s)")
+    parser.add_argument("ref_t1", nargs="?", type=float, default=None, help="Reference span end (s)")
+    parser.add_argument("--events-json", dest="events_json", default=None, help="Optional AudioEvents/spatial QA JSON")
+    parser.add_argument("--camera-json", dest="camera_json", default=None, help="Optional CameraTrack JSON")
+    return parser.parse_args(argv)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        sys.exit("usage: math_critic.py <wav_path> [domain] [ref_wav] [ref_t0] [ref_t1]")
-    wav_path = sys.argv[1]
-    domain = sys.argv[2] if len(sys.argv) > 2 else "gorilla_roar"
-    ref_wav = sys.argv[3] if len(sys.argv) > 3 else None
-    ref_span = (float(sys.argv[4]), float(sys.argv[5])) if len(sys.argv) > 5 else None
-    print(json.dumps(evaluate_math_signals(wav_path, domain, ref_wav, ref_span), indent=2, allow_nan=False))
+    args = _parse_cli_args(sys.argv[1:])
+    ref_span = (args.ref_t0, args.ref_t1) if args.ref_t0 is not None and args.ref_t1 is not None else None
+    print(json.dumps(
+        evaluate_math_signals(
+            args.wav_path,
+            args.domain,
+            args.ref_wav,
+            ref_span,
+            events_path=args.events_json,
+            camera_path=args.camera_json,
+        ),
+        indent=2,
+        allow_nan=False,
+    ))
