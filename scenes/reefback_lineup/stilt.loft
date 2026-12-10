@@ -1,0 +1,532 @@
+# The Stilt: the lineup's spider crab (examples/bosses/crab_lineup.ts `stilt`), a small thorny olive carapace held high
+# (ride 6.8) on four pairs of bamboo-straw legs with dark node rings, slender twin tongs hanging from long arms, the
+# mourner's hanging eyestalks (stalks that arch forward and droop, eyes hanging under them on heavy lids), worried
+# black brows and a downturned mouth, two rostrum horns, and on its back a vermilion shrine: a deck, four posts, glowing
+# paper walls in a red lattice, upturned lintels and an upturned black roof with a finial, a staff carrying a paper
+# lantern over it and four red lanterns hanging from the eaves.
+#
+# Coordinates and the pose contract are the lineup's (see bruiser.loft): crab-local, +x forward, +y up from still water,
+# +z the crab's right flank; 1 unit = 1 Titan unit. The body frame rides 6.8 above the water.
+#   claw_lift / claw_out move the right (crusher) tong; small_lift the left; slam_phase cocks the right tong up over the
+#   head and slams it down to the water; click_phase shuts both tongs.
+#
+# Lipschitz: capsules, spheres, constant-radius ellipsoids, round boxes and constant-endpoint round cones carried by the
+# body map; the roof's taper is the one scaled field (x 0.298). Point-dependent branches live only in `stilt_mat`.
+use stdlib::materials::bsdf::{ggx_bump, coat, sss, sheen, emit_lobe}
+use stdlib::materials::chitin::{wet, granules, limb_tilt}
+use stdlib::sdf::solid::{sphere, capsule, ellipsoid, round_box, round_cone, smin, smax}
+
+space Stilt
+
+const StBlack = [0.075, 0.07, 0.09]
+const StCream = [0.93, 0.88, 0.75]
+const StBrickDark = [0.42, 0.12, 0.09]
+const StStraw = [0.86, 0.79, 0.58]
+const StStrawDark = [0.52, 0.43, 0.27]
+const StThorn = [0.34, 0.31, 0.20]
+const StThornDark = [0.15, 0.13, 0.09]
+const StShrine = [0.80, 0.16, 0.10]
+const StShrineDark = [0.42, 0.07, 0.06]
+const StPaper = [0.97, 0.86, 0.60]
+
+# A unit vector by a clamped length: every direction here is a pose constant, and the sphere tracer's range proof
+# needs the divisor kept off zero (a bare normalize of a time-varying cross product derives Unbounded, E211).
+fn st_unit(v: v3) -> v3 = v / max(length(v), 0.001)
+fn st_cut(x: f, at: f) -> f = smoothstep(at - 0.012, at + 0.012, x)
+fn st_seg_m(q: v3, a: v3, b: v3) -> f = clamp(dot(q - a, b - a) / max(dot(b - a, b - a), 1e-6), 0.0, 1.0)
+fn st_rot_y(v: v3, a: f) -> v3 = [cos(a) * v.x + sin(a) * v.z, v.y, cos(a) * v.z - sin(a) * v.x]
+fn st_rot_x(v: v3, a: f) -> v3 = [v.x, cos(a) * v.y + sin(a) * v.z, cos(a) * v.z - sin(a) * v.y]
+fn st_from_body(v: v3, yaw: f, roll: f) -> v3 = st_rot_y(st_rot_x(v, -roll), -yaw)
+
+fn st_ik[S](a: p3@S, c: p3@S, l1: f, l2: f, bend: v3) -> p3@S {
+  let d = c - a
+  let len = clamp(length(d), 0.001, l1 + l2 - 0.001)
+  let dir = d / max(length(d), 0.001)
+  let x = (l1 * l1 - l2 * l2 + len * len) / (2.0 * len)
+  let h = sqrt(max(l1 * l1 - x * x, 0.0))
+  let up = st_unit(bend - dir * dot(bend, dir) + [0.0, 0.00001, 0.0])
+  a + dir * x + up * h
+}
+
+fn st_slam_p(s: f) -> f = smoothstep(0.0, 0.4, s) * (1.0 - smoothstep(0.88, 1.0, s))
+fn st_slam_q(s: f) -> f = smoothstep(0.45, 0.75, s)
+
+# ---- the carapace: a small egg (half-sizes 2.4 long, 2.1 high, 2.4 wide), 190 thorns and 6 long spines ----
+# A thorn: (m along the strand nose 0.03 to 0.84 tail, v round from the right flank over the top) by golden steps;
+# rooted 0.95 of the way out, scaled mix(0.7, 1.35) and shortened over the tail, leaning back toward the tail.
+fn st_thorn_root(m: f, v: f) -> v3 {
+  let x = 2.4 * (1.0 - 2.0 * m)
+  let ring = sqrt(max(1.0 - (1.0 - 2.0 * m) * (1.0 - 2.0 * m), 0.0)) * 0.95
+  [x * 0.95, 2.1 * ring * sin(6.2831853 * v), 2.4 * ring * cos(6.2831853 * v)]
+}
+fn st_thorn_dir(m: f, v: f) -> v3 {
+  let r = st_thorn_root(m, v)
+  st_unit([r.x / 5.76, r.y / 4.41, r.z / 5.76] + [-0.35, 0.15, 0.0])
+}
+fn st_carapace[S](b: p3@S, o: p3@S) -> f = ellipsoid(b - o, [2.4, 2.1, 2.4])
+fn st_thorns[S](b: p3@S, o: p3@S) -> f {
+  var d = 1e5
+  for i in 0..190 {
+    let fi = f32(i)
+    let m = mix(0.03, 0.84, (fi + 0.5) / 190.0)
+    let v = fract(fi * 0.6180339887)
+    let sc = mix(0.7, 1.35, fract(fi * 0.7548776662)) * (1.0 - 0.45 * smoothstep(0.62, 0.84, m))
+    let a = st_thorn_root(m, v)
+    let tip = a + st_thorn_dir(m, v) * (0.62 * sc)
+    d = min(d, round_cone(b, o + a, o + tip, 0.11 * sc, 0.03 * sc))
+  }
+  d
+}
+# The six long spines over the back (m, v): two pairs flanking the shrine and one over the nose, 1.5 long.
+fn st_spine[S](b: p3@S, o: p3@S, m: f, v: f) -> f {
+  let a = st_thorn_root(m, v)
+  round_cone(b, o + a, o + a + st_thorn_dir(m, v) * 1.5, 0.12, 0.05)
+}
+fn st_spines[S](b: p3@S, o: p3@S) -> f {
+  let s0 = min(st_spine(b, o, 0.62, 0.2), st_spine(b, o, 0.62, 0.3))
+  let s1 = min(st_spine(b, o, 0.45, 0.12), st_spine(b, o, 0.45, 0.38))
+  let s2 = min(st_spine(b, o, 0.3, 0.06), st_spine(b, o, 0.3, 0.44))
+  min(min(s0, s1), s2)
+}
+
+# ---- the stilts: four pairs of bamboo legs, roots round the carapace's waist (radius 1.92, 0.4 under the middle) at
+# their feet's bearings, feet planted 1.0 under the water; femur 5.5, tibia 6.95, the dactyl 4.5 to the floor ----
+fn st_foot(k: u) -> v3 = select(select(select([-9.33, -1.0, 5.83], [-5.16, -1.0, 9.71], k == 2u), [0.38, -1.0, 10.99], k == 1u), [5.83, -1.0, 9.33], k == 0u)
+fn st_leg_root(k: u, s: f) -> v3 {
+  let f = st_foot(k)
+  let a = st_unit([f.x, 0.0, f.z])
+  [a.x * 1.92, -0.4, a.z * 1.92 * s]
+}
+fn st_leg_ankle(k: u, s: f) -> v3 {
+  let f = st_foot(k)
+  let outw = st_unit([f.x, 0.0, f.z * s])
+  let dir = st_unit([0.0, -1.0, 0.0] + outw * 0.25)
+  [f.x, f.y, f.z * s] - dir * 4.5
+}
+fn st_leg[S](q: p3@S, root: p3@S, knee: p3@S, ank: p3@S, foot: p3@S) -> f {
+  let joints = min(sphere(q - knee, 0.33), sphere(q - ank, 0.27))
+  let bones = min(min(capsule(q, root, knee, 0.2), capsule(q, knee, ank, 0.16)), capsule(q, ank, foot, 0.11))
+  smin(bones, joints, 0.12)
+}
+
+# ---- the tongs: long thin arms from the carapace's cheeks (1.3, -0.1, +-1.32); the right a crusher (x 1.15), the left
+# a cutter; each palm continues its forearm folded 0.55 inward, two slender fingers 0.55 of the palm long ----
+fn st_wrist(side: f, lift: f, out: f, sp: f, sq: f) -> v3 {
+  let rest = [4.6 + 0.8 * lift, -3.6 + 2.6 * lift, side * (2.9 + 0.3 * lift + 1.2 * out)]
+  let cocked = [2.6, 1.6, side * 3.3]
+  let landed = [6.4, -6.2, side * 3.0]
+  mix(mix(rest, cocked, sp), landed, sp * sq)
+}
+fn st_shoulder(side: f) -> v3 = [1.3, -0.1, 1.32 * side]
+fn st_bend(side: f) -> v3 = [0.0, 0.5, side]
+fn st_along(side: f, w: v3, el: v3, sp: f, sq: f) -> v3 {
+  let rest = st_unit(st_unit(w - el) + [0.0, 0.0, -0.55 * side])
+  let back = st_unit([0.25, 1.0, 0.15 * side])
+  let hit = st_unit([0.7, -0.75, 0.0])
+  st_unit(mix(mix(rest, back, sp), hit, sp * sq))
+}
+fn st_open(a: v3) -> v3 = st_unit([-a.y, a.x, 0.0001])
+fn st_tong_arm[S](b: p3@S, o: p3@S, w: p3@S, side: f, size: f) -> f {
+  let sh = o + st_shoulder(side)
+  let el = st_ik(sh, w, select(5.0, 5.34, side > 0.0), select(4.8, 5.12, side > 0.0), st_bend(side))
+  smin(min(capsule(b, sh, el, 0.15 * size), capsule(b, el, w, 0.13 * size)), min(sphere(b - el, 0.24 * size), sphere(b - w, 0.2 * size)), 0.08)
+}
+fn st_tong_palm[S](b: p3@S, w: p3@S, al: v3, size: f) -> f {
+  let pl = 3.0 * size
+  smin(capsule(b, w, w + al * (0.55 * pl), 0.26 * size), capsule(b, w + al * (0.55 * pl), w + al * pl, 0.2 * size), 0.1)
+}
+fn st_tong_fingers[S](b: p3@S, w: p3@S, al: v3, size: f, gape: f) -> f {
+  let pl = 3.0 * size
+  let fl = 0.55 * pl
+  let op = st_open(al)
+  let pe = w + al * pl
+  let fm = pe + al * (0.55 * fl) - op * (0.02 * fl)
+  let ft = fm + st_unit(al + op * 0.3) * (0.45 * fl)
+  let hinge = pe + op * (0.12 * size)
+  let dd = al * cos(gape) + op * sin(gape)
+  let dm = hinge + dd * (0.55 * fl)
+  let dt = dm + st_unit(dd - op * 0.6) * (0.45 * fl)
+  let fixed = min(capsule(b, pe, fm, 0.13 * size), capsule(b, fm, ft, 0.06 * size))
+  let dact = min(capsule(b, hinge, dm, 0.13 * size), capsule(b, dm, dt, 0.06 * size))
+  min(fixed, dact)
+}
+
+# ---- the mourner's eyes: stalks from sockets under the brows (R (2.02, 0.42, 0.7), L mirrored a little lower) arch
+# forward and up then droop through 2.0 rad; each eye hangs 0.85 of its radius under its stalk's end, swinging ----
+fn st_stalk_pt(sock: v3, side: f, long: f, s: f) -> v3 {
+  let d0 = st_unit([0.6, 0.62, 0.5 * side])
+  let n0 = st_unit([0.0, -1.0, 0.0] - d0 * dot([0.0, -1.0, 0.0], d0))
+  sock + (d0 * (sin(2.0 * s) / 2.0) + n0 * ((1.0 - cos(2.0 * s)) / 2.0)) * long
+}
+fn st_eye_c(side: f, t: f, sway: f) -> v3 {
+  let sock = select([1.98, 0.357, -0.7], [2.02, 0.42, 0.7], side > 0.0)
+  let long = select(3.35, 2.9, side > 0.0)
+  let r = select(0.58, 0.62, side > 0.0)
+  let swing = sin(1.3 * t + side) * 0.12 + sway * 0.15
+  st_stalk_pt(sock, side, long, 1.0) + [0.06 * sin(0.9 * t + 2.0 * side), -0.85 * r, swing]
+}
+fn st_eye_r(side: f) -> f = select(0.58, 0.62, side > 0.0)
+fn st_stalk[S](b: p3@S, o: p3@S, side: f, t: f, sway: f) -> f {
+  let sock = select([1.98, 0.357, -0.7], [2.02, 0.42, 0.7], side > 0.0)
+  let long = select(3.35, 2.9, side > 0.0)
+  let p0 = o + st_stalk_pt(sock, side, long, 0.0)
+  let p1 = o + st_stalk_pt(sock, side, long, 0.33)
+  let p2 = o + st_stalk_pt(sock, side, long, 0.67)
+  let p3 = o + st_stalk_pt(sock, side, long, 1.0)
+  let ec = o + st_eye_c(side, t, sway)
+  let stalk = min(min(capsule(b, p0, p1, 0.14), capsule(b, p1, p2, 0.12)), capsule(b, p2, p3, 0.09))
+  min(stalk, capsule(b, p3, ec, 0.06))
+}
+fn st_stalks[S](b: p3@S, o: p3@S, t: f, sway: f) -> f = min(st_stalk(b, o, 1.0, t, sway), st_stalk(b, o, -1.0, t, sway))
+fn st_eyes[S](b: p3@S, o: p3@S, t: f, sway: f) -> f = min(sphere(b - (o + st_eye_c(1.0, t, sway)), 0.62), sphere(b - (o + st_eye_c(-1.0, t, sway)), 0.58))
+# Heavy lids: a shell 1.08 of the eye over everything above a plane tipped 0.35 forward (half shut, sorrowful).
+fn st_lid_n() -> v3 = st_unit([-0.35, 1.0, 0.0])
+fn st_lids[S](b: p3@S, o: p3@S, t: f, sway: f) -> f {
+  let er = b - (o + st_eye_c(1.0, t, sway))
+  let el = b - (o + st_eye_c(-1.0, t, sway))
+  let lr = smax(abs(length(er) - 0.67) - 0.045, -dot(er, st_lid_n()) - 0.04, 0.03)
+  let ll = smax(abs(length(el) - 0.626) - 0.045, -dot(el, st_lid_n()) - 0.04, 0.03)
+  min(lr, ll)
+}
+# A point on the carapace's front at (y, z), standing `out` proud of it.
+fn st_front(y: f, z: f, out: f) -> v3 = [2.4 * sqrt(max(1.0 - (y / 2.1) * (y / 2.1) - (z / 2.4) * (z / 2.4), 0.0)) + out, y, z]
+# Worried brows: black, their inner ends raised.
+fn st_brows[S](b: p3@S, o: p3@S) -> f {
+  let r = min(capsule(b, o + st_front(0.92, 1.25, 0.04), o + st_front(1.08, 0.95, 0.04), 0.11), capsule(b, o + st_front(1.08, 0.95, 0.04), o + st_front(1.12, 0.45, 0.04), 0.1))
+  let l = min(capsule(b, o + st_front(0.92, -1.25, 0.04), o + st_front(1.08, -0.95, 0.04), 0.11), capsule(b, o + st_front(1.08, -0.95, 0.04), o + st_front(1.12, -0.45, 0.04), 0.1))
+  min(r, l)
+}
+# The mouth: a straw lip through the middle, its corners turned down.
+fn st_mouth[S](b: p3@S, o: p3@S) -> f {
+  let c = o + st_front(-0.5, 0.0, 0.02)
+  min(capsule(b, o + st_front(-0.62, -0.55, 0.02), c, 0.07), capsule(b, c, o + st_front(-0.62, 0.55, 0.02), 0.07))
+}
+# Two rostrum horns forward and up from over the eyes.
+fn st_horns[S](b: p3@S, o: p3@S) -> f {
+  let r = round_cone(b, o + [2.28, 0.63, 0.16], o + [2.28, 0.63, 0.16] + st_unit([0.75, 0.62, 0.18]) * 1.9, 0.14, 0.04)
+  let l = round_cone(b, o + [2.28, 0.63, -0.16], o + [2.28, 0.63, -0.16] + st_unit([0.75, 0.62, -0.18]) * 1.9, 0.14, 0.04)
+  min(r, l)
+}
+
+# ---- the shrine on the back (centre x -0.45): deck at 1.9, posts 1.05 out from the middle to 4.65, paper walls 2.05
+# to 4.05, tie beams, upturned lintels, the roof 4.95 to 6.4, finial to 7.15, the staff and its lanterns ----
+fn st_deck[S](b: p3@S, o: p3@S) -> f = round_box(b - (o + [-0.45, 1.9, 0.0]), [1.5, 0.12, 1.45], 0.05)
+fn st_red[S](b: p3@S, o: p3@S) -> f {
+  let posts = min(min(capsule(b, o + [0.6, 1.8, 1.05], o + [0.6, 4.65, 1.05], 0.12), capsule(b, o + [0.6, 1.8, -1.05], o + [0.6, 4.65, -1.05], 0.12)), min(capsule(b, o + [-1.5, 1.8, 1.05], o + [-1.5, 4.65, 1.05], 0.12), capsule(b, o + [-1.5, 1.8, -1.05], o + [-1.5, 4.65, -1.05], 0.12)))
+  let ties = min(round_box(b - (o + [-0.45, 4.15, 1.05]), [1.35, 0.07, 0.07], 0.02), round_box(b - (o + [-0.45, 4.15, -1.05]), [1.35, 0.07, 0.07], 0.02))
+  let ties2 = min(round_box(b - (o + [0.6, 4.15, 0.0]), [0.07, 0.07, 1.35], 0.02), round_box(b - (o + [-1.5, 4.15, 0.0]), [0.07, 0.07, 1.35], 0.02))
+  min(posts, min(ties, ties2))
+}
+# The lintels across the posts' tops, sweeping up to their ends 1.95 out.
+fn st_lintel[S](b: p3@S, o: p3@S, x: f) -> f {
+  let a = o + [x, 4.97, -1.95]
+  let c = o + [x, 4.72, -1.0]
+  let d = o + [x, 4.72, 1.0]
+  let e = o + [x, 4.97, 1.95]
+  min(min(capsule(b, a, c, 0.09), capsule(b, c, d, 0.11)), capsule(b, d, e, 0.09))
+}
+fn st_lintels[S](b: p3@S, o: p3@S) -> f = min(st_lintel(b, o, 0.6), st_lintel(b, o, -1.5))
+fn st_walls[S](b: p3@S, o: p3@S) -> f = round_box(b - (o + [-0.45, 3.05, 0.0]), [0.93, 1.0, 0.93], 0.02)
+# The roof: its half-width w(m) = 1.95 (1 - m)(1 - 0.75 m) + 0.04 up its height (upturned eaves), 1.06 longer than wide.
+fn st_roof[S](b: p3@S, o: p3@S) -> f {
+  let v = b - (o + [-0.45, 0.0, 0.0])
+  let m = clamp((v.y - 4.95) / 1.45, 0.0, 1.0)
+  let w = 1.95 * (1.0 - m) * (1.0 - 0.75 * m) + 0.04
+  # x 0.298: the taper's slope |w'| <= 2.35 makes the unscaled field derive L = 3.35; this brings it to 1.0.
+  max(max(max(abs(v.x) / 1.06, abs(v.z)) - w, max(4.95 - v.y, v.y - 6.4)), -0.5) * 0.298
+}
+fn st_staff_arm() -> v3 = [-1.45, 8.15, 1.55]
+fn st_black[S](b: p3@S, o: p3@S) -> f {
+  let finial = min(capsule(b, o + [-0.45, 6.25, 0.0], o + [-0.45, 7.15, 0.0], 0.05), sphere(b - (o + [-0.45, 7.15, 0.0]), 0.17))
+  let staff = min(capsule(b, o + [-1.8, 1.9, 1.35], o + [-2.2, 8.2, 1.55], 0.06), capsule(b, o + [-2.2, 8.2, 1.55], o + st_staff_arm(), 0.05))
+  min(finial, staff)
+}
+# The staff's paper lantern hangs 0.975 under the arm's end and swings with the body's sway.
+fn st_swing(t: f, sway: f, k: f) -> v3 = [sin(1.1 * t + k) * 0.08, 0.0, sin(1.1 * t + k + 1.3) * 0.06 + sway * 0.25]
+fn st_paper_lantern[S](b: p3@S, o: p3@S, t: f, sway: f) -> f {
+  let c = o + st_staff_arm() + [0.0, -0.975, 0.0] + st_swing(t, sway, 0.0)
+  min(ellipsoid(b - c, [0.44, 0.52, 0.44]), capsule(b, o + st_staff_arm(), c, 0.02))
+}
+# Four red lanterns under the eaves' corners (x -0.45 +- 1.42, z +-1.48), each 0.975 under its hook.
+fn st_red_lantern[S](b: p3@S, o: p3@S, x: f, z: f, t: f, sway: f, k: f) -> f {
+  let hook = o + [x, 4.85, z]
+  let c = hook + [0.0, -0.975, 0.0] + st_swing(t, sway, k)
+  min(ellipsoid(b - c, [0.26, 0.32, 0.26]), capsule(b, hook, c, 0.015))
+}
+fn st_red_lanterns[S](b: p3@S, o: p3@S, t: f, sway: f) -> f {
+  let a = min(st_red_lantern(b, o, 0.97, 1.48, t, sway, 1.0), st_red_lantern(b, o, 0.97, -1.48, t, sway, 2.0))
+  let c = min(st_red_lantern(b, o, -1.87, 1.48, t, sway, 3.0), st_red_lantern(b, o, -1.87, -1.48, t, sway, 4.0))
+  min(a, c)
+}
+
+# ---- the field ----
+pub fn stilt_sdf(p: v3, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f, claw_out: f, small_lift: f, slam_phase: f, click_phase: f) -> f {
+  let q = [p.x, p.y, p.z]@Stilt
+  let zero = [0.0, 0.0, 0.0]@Stilt
+  map body = q |> move(zero - [0.0, 6.8 + pose_y, lean_z]@Stilt) |> rot_y(yaw) |> rot_x(roll)
+  let b = body.p
+  let o = body.pt(0.0, 0.0, 0.0)
+  let sp = st_slam_p(clamp(slam_phase, 0.0, 1.0))
+  let sq = st_slam_q(clamp(slam_phase, 0.0, 1.0))
+  let click = clamp(click_phase, 0.0, 1.0)
+  let by = body.out(body.pt(0.0, 1.0, 0.0)) - body.out(o)
+  var legs = 1e5
+  for i in 0..8 {
+    let s = select(-1.0, 1.0, i >= 4u)
+    let k = i % 4u
+    let root = body.out(body.pt(0.0, 0.0, 0.0) + st_leg_root(k, s))
+    let fl = st_foot(k)
+    let foot = zero + [fl.x, fl.y, s * fl.z]
+    let ank = zero + st_leg_ankle(k, s)
+    let knee = st_ik(root, ank, 5.5, 6.95, by)
+    legs = min(legs, st_leg(q, root, knee, ank, foot))
+  }
+  let wr = o + st_wrist(1.0, clamp(claw_lift, 0.0, 1.0), clamp(claw_out, 0.0, 1.0), sp, sq)
+  let wl = o + st_wrist(-1.0, clamp(small_lift, 0.0, 1.0), 0.0, 0.0, 0.0)
+  let elr = st_ik(o + st_shoulder(1.0), wr, 5.34, 5.12, st_bend(1.0))
+  let ell = st_ik(o + st_shoulder(-1.0), wl, 5.0, 4.8, st_bend(-1.0))
+  let ar = st_along(1.0, wr - o, elr - o, sp, sq)
+  let al = st_along(-1.0, wl - o, ell - o, 0.0, 0.0)
+  let gr = mix(0.35 + 0.25 * clamp(claw_lift, 0.0, 1.0) + 0.4 * sp * (1.0 - sq), 0.03, click)
+  let gl = mix(0.3, 0.03, click)
+  let tongs = min(min(st_tong_arm(b, o, wr, 1.0, 1.15), st_tong_arm(b, o, wl, -1.0, 1.0)), min(min(st_tong_palm(b, wr, ar, 1.15), st_tong_palm(b, wl, al, 1.0)), min(st_tong_fingers(b, wr, ar, 1.15, gr), st_tong_fingers(b, wl, al, 1.0, gl))))
+  let shell = smin(st_carapace(b, o), min(st_thorns(b, o), st_spines(b, o)), 0.06)
+  let face = min(min(st_stalks(b, o, t, lean_z), st_eyes(b, o, t, lean_z)), min(st_lids(b, o, t, lean_z), min(st_brows(b, o), min(st_mouth(b, o), st_horns(b, o)))))
+  let shrine = min(min(st_deck(b, o), st_red(b, o)), min(min(st_lintels(b, o), st_walls(b, o)), min(st_roof(b, o), st_black(b, o))))
+  let lamps = min(st_paper_lantern(b, o, t, lean_z), st_red_lanterns(b, o, t, lean_z))
+  min(min(min(shell, face), min(legs, tongs)), min(shrine, lamps))
+}
+
+fn st_bsdf(alb: rgb, rough: f, chit: f, coatw: f, coatr: f, tilt: rgb, shc: rgb, ssc: rgb, em: rgb) -> Bsdf {
+  mix_bsdf(ggx_bump(alb, rough, 0.0, tilt) + sheen(shc, 0.55) + sss(ssc, 0.3), wet(alb, rough, coatw, tilt), chit) + coat(coatw * (1.0 - chit), coatr) + emit_lobe(em)
+}
+
+pub fn stilt_mat(p: v3, n: rgb, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f, claw_out: f, small_lift: f, slam_phase: f, click_phase: f) -> Bsdf {
+  let q = [p.x, p.y, p.z]@Stilt
+  let zero = [0.0, 0.0, 0.0]@Stilt
+  let org = [0.0, 6.8 + pose_y, lean_z]
+  let bl = st_rot_x(st_rot_y(p - org, yaw), roll)
+  let nb = st_rot_x(st_rot_y(n, yaw), roll)
+  let o = zero
+  let b = zero + bl
+  let sp = st_slam_p(clamp(slam_phase, 0.0, 1.0))
+  let sq = st_slam_q(clamp(slam_phase, 0.0, 1.0))
+  let click = clamp(click_phase, 0.0, 1.0)
+  let by = st_from_body([0.0, 1.0, 0.0], yaw, roll)
+  # Legs in crab space: the nearest leg, its arc length from the root and its axis.
+  var legs = 1e5
+  var leg_len = 0.0
+  var leg_k = 0.0
+  var leg_ax = [0.0, 1.0, 0.0]
+  var leg_joint = 10.0
+  for i in 0..8 {
+    let s = select(-1.0, 1.0, i >= 4u)
+    let k = i % 4u
+    let root = zero + (org + st_from_body(st_leg_root(k, s), yaw, roll))
+    let fl = st_foot(k)
+    let foot = zero + [fl.x, fl.y, s * fl.z]
+    let ank = zero + st_leg_ankle(k, s)
+    let knee = st_ik(root, ank, 5.5, 6.95, by)
+    let dl = st_leg(q, root, knee, ank, foot)
+    let m0 = st_seg_m(p, root - zero, knee - zero)
+    let m1 = st_seg_m(p, knee - zero, ank - zero)
+    let m2 = st_seg_m(p, ank - zero, foot - zero)
+    let d0 = length((p - (root - zero)) - (knee - root) * m0)
+    let d1 = length((p - (knee - zero)) - (ank - knee) * m1)
+    let d2 = length((p - (ank - zero)) - (foot - ank) * m2)
+    let len = select(select(12.45 + 4.5 * m2, 5.5 + 6.95 * m1, d1 < d2), 5.5 * m0, d0 < min(d1, d2))
+    let ax = select(select(foot - ank, ank - knee, d1 < d2), knee - root, d0 < min(d1, d2))
+    let jd = min(length(q - knee), length(q - ank))
+    if dl < legs { leg_len = len; leg_ax = st_unit(ax); leg_k = f32(i); leg_joint = jd }
+    legs = min(legs, dl)
+  }
+  let wr = o + st_wrist(1.0, clamp(claw_lift, 0.0, 1.0), clamp(claw_out, 0.0, 1.0), sp, sq)
+  let wl = o + st_wrist(-1.0, clamp(small_lift, 0.0, 1.0), 0.0, 0.0, 0.0)
+  let elr = st_ik(o + st_shoulder(1.0), wr, 5.34, 5.12, st_bend(1.0))
+  let ell = st_ik(o + st_shoulder(-1.0), wl, 5.0, 4.8, st_bend(-1.0))
+  let ar = st_along(1.0, wr - o, elr - o, sp, sq)
+  let al = st_along(-1.0, wl - o, ell - o, 0.0, 0.0)
+  let gr = mix(0.35 + 0.25 * clamp(claw_lift, 0.0, 1.0) + 0.4 * sp * (1.0 - sq), 0.03, click)
+  let gl = mix(0.3, 0.03, click)
+
+  var best = st_carapace(b, o)
+  var grp = 0.0
+  let d1 = st_thorns(b, o)
+  if d1 < best { best = d1; grp = 1.0 }
+  let d2 = st_spines(b, o)
+  if d2 < best { best = d2; grp = 2.0 }
+  if legs < best { best = legs; grp = 3.0 }
+  let d4 = min(st_tong_arm(b, o, wr, 1.0, 1.15), st_tong_arm(b, o, wl, -1.0, 1.0))
+  if d4 < best { best = d4; grp = 4.0 }
+  let d5 = min(st_tong_palm(b, wr, ar, 1.15), st_tong_palm(b, wl, al, 1.0))
+  if d5 < best { best = d5; grp = 5.0 }
+  let d6 = min(st_tong_fingers(b, wr, ar, 1.15, gr), st_tong_fingers(b, wl, al, 1.0, gl))
+  if d6 < best { best = d6; grp = 6.0 }
+  let d7 = st_stalks(b, o, t, lean_z)
+  if d7 < best { best = d7; grp = 7.0 }
+  let d8 = st_eyes(b, o, t, lean_z)
+  if d8 < best { best = d8; grp = 8.0 }
+  let d9 = st_lids(b, o, t, lean_z)
+  if d9 < best { best = d9; grp = 9.0 }
+  let d10 = st_brows(b, o)
+  if d10 < best { best = d10; grp = 10.0 }
+  let d11 = st_mouth(b, o)
+  if d11 < best { best = d11; grp = 11.0 }
+  let d12 = st_horns(b, o)
+  if d12 < best { best = d12; grp = 12.0 }
+  let d13 = st_deck(b, o)
+  if d13 < best { best = d13; grp = 13.0 }
+  let d14 = min(st_red(b, o), st_lintels(b, o))
+  if d14 < best { best = d14; grp = 14.0 }
+  let d15 = st_walls(b, o)
+  if d15 < best { best = d15; grp = 15.0 }
+  let d16 = st_roof(b, o)
+  if d16 < best { best = d16; grp = 16.0 }
+  let d17 = st_black(b, o)
+  if d17 < best { best = d17; grp = 17.0 }
+  let d18 = st_paper_lantern(b, o, t, lean_z)
+  if d18 < best { best = d18; grp = 18.0 }
+  let d19 = st_red_lanterns(b, o, t, lean_z)
+  if d19 < best { best = d19; grp = 19.0 }
+
+  var alb = StThorn
+  var rough = 0.5
+  var chit = 0.0
+  var coatw = 0.0
+  var coatr = 0.1
+  var tilt = rgb(0.0)
+  var shc = rgb(0.0)
+  var ssc = rgb(0.0)
+  var em = rgb(0.0)
+  let gran = st_from_body(granules(bl, nb, 0.08, 0.6), yaw, roll)
+  if grp == 0.0 || grp == 1.0 || grp == 2.0 {
+    # The carapace: thorny olive, darker in the hollows between thorns and toward the underside; the thorns darken to
+    # their points; the long spines straw-tipped.
+    let under = 1.0 - st_cut(nb.y, -0.35)
+    let blot = st_cut(sin(bl.x * 7.0 + sin(bl.z * 5.0) * 1.5) * sin(bl.z * 6.0 + bl.y * 4.0), 0.45)
+    let shell = mix(mix(StThorn, StThornDark, max(blot * 0.6, under)), StCream, (1.0 - st_cut(abs(bl.y + 0.9), 0.03)) * 0.0)
+    let tipness = st_cut(length(bl / [2.4, 2.1, 2.4]), 1.18)
+    alb = select(select(shell, mix(StThorn, StThornDark, tipness), grp == 1.0), mix(StThornDark, StStraw, st_cut(length(bl / [2.4, 2.1, 2.4]), 1.5)), grp == 2.0)
+    rough = 0.55
+    chit = 1.0
+    coatw = 0.35
+    tilt = gran
+  } else if grp == 3.0 {
+    # Bamboo straw: grain along the leg, black node rings every 1.25 (each leg its own offset), dark knuckles, a brick
+    # point at the foot.
+    let ring_at = abs(fract(leg_len / 1.25 + 0.37 * leg_k) - 0.5)
+    let node = st_cut(ring_at, 0.465)
+    let grain = 0.5 + 0.5 * sin(dot(bl, [13.0, 7.0, 11.0]) * 2.0 + sin(leg_len * 9.0))
+    let knuckle = 1.0 - st_cut(leg_joint, 0.42)
+    let tipc = st_cut(leg_len, 15.9)
+    alb = mix(mix(mix(mix(StStraw, StStrawDark, grain * 0.35), StBlack, node), StStrawDark, knuckle), StBrickDark, tipc)
+    rough = 0.42
+    coatw = 0.55
+    coatr = 0.18
+    tilt = limb_tilt(p, leg_ax, n, [0.06, 0.4])
+    ssc = StStraw * 0.12
+  } else if grp == 4.0 || grp == 5.0 {
+    # The tongs' arms and palms: bamboo, nodes three to a palm and six to an arm.
+    let wr_l = bl - (wr - zero)
+    let wl_l = bl - (wl - zero)
+    let right = length(wr_l) < length(wl_l)
+    let mp = select(dot(wl_l, al) / 3.0, dot(wr_l, ar) / 3.45, right)
+    let ma = length(bl - select(st_shoulder(-1.0), st_shoulder(1.0), right)) / 10.0
+    let mm = select(ma * 6.0, mp * 3.0, grp == 5.0)
+    let node = st_cut(abs(fract(mm) - 0.5), 0.45)
+    alb = mix(mix(StStraw, StStrawDark, 0.25 + 0.25 * sin(mm * 31.0)), StBlack, node)
+    rough = 0.4
+    coatw = 0.55
+    tilt = gran * 0.5
+  } else if grp == 6.0 {
+    # Fingers: straw to dark straw to a brick point.
+    let pr = length(bl - (wr - zero + ar * 3.45))
+    let pl = length(bl - (wl - zero + al * 3.0))
+    let m = select(pl / 1.65, pr / 1.9, pr < pl)
+    alb = mix(mix(StStraw, StStrawDark, st_cut(m, 0.4)), StBrickDark, st_cut(m, 0.8))
+    rough = 0.38
+    chit = 1.0
+    coatw = 0.6
+  } else if grp == 7.0 {
+    alb = mix(StStrawDark, StThorn, 0.4)
+    rough = 0.5
+    chit = 1.0
+    coatw = 0.4
+  } else if grp == 8.0 {
+    # The eyes: cream, a small black pupil looking down at the water.
+    let er = bl - st_eye_c(1.0, t, lean_z)
+    let el = bl - st_eye_c(-1.0, t, lean_z)
+    let dir = select(st_unit(el), st_unit(er), length(er) < length(el))
+    let chord = length(dir - st_unit([0.75, -0.62, 0.0]))
+    alb = mix(mix(StCream, StStrawDark, 1.0 - st_cut(chord, 0.42)), StBlack, 1.0 - st_cut(chord, 0.28))
+    rough = 0.08
+    coatw = 1.0
+    coatr = 0.03
+    ssc = StCream * 0.15
+  } else if grp == 9.0 {
+    # The lids: straw-brown, a black edge line.
+    let er = bl - st_eye_c(1.0, t, lean_z)
+    let el = bl - st_eye_c(-1.0, t, lean_z)
+    let e = select(el, er, length(er) < length(el))
+    alb = mix(StStrawDark, StBlack, 1.0 - st_cut(abs(dot(e, st_lid_n()) + 0.04), 0.07))
+    rough = 0.45
+    chit = 1.0
+    coatw = 0.4
+  } else if grp == 10.0 {
+    alb = StBlack
+    rough = 0.6
+    shc = [0.15, 0.14, 0.12]
+  } else if grp == 11.0 || grp == 12.0 {
+    alb = select(StStraw, mix(StThorn, StThornDark, st_cut(bl.x, 3.0)), grp == 12.0)
+    rough = 0.45
+    chit = 1.0
+    coatw = 0.4
+  } else if grp == 13.0 {
+    # The deck: dark lacquer, plank lines.
+    alb = mix(StShrineDark, StBlack, (1.0 - st_cut(abs(fract(bl.z * 3.0) - 0.5), 0.45)) * 0.6)
+    rough = 0.35
+    coatw = 0.7
+    coatr = 0.08
+  } else if grp == 14.0 {
+    # Vermilion lacquer; the lintels black on top.
+    alb = mix(StShrine, StBlack, st_cut(bl.y, 4.82) * st_cut(nb.y, 0.5))
+    rough = 0.28
+    coatw = 0.85
+    coatr = 0.06
+  } else if grp == 15.0 {
+    # Paper walls in a red lattice (12 round, 2 high), lit from inside.
+    let u = select(bl.z, bl.x + 0.45, abs(bl.z) > abs(bl.x + 0.45))
+    let lat = max(st_cut(abs(fract((u + 0.93) / 1.86 * 3.0) - 0.5), 0.44), st_cut(abs(fract((bl.y - 2.05) / 2.0 * 2.0) - 0.5), 0.44))
+    alb = mix(StPaper, StShrine, lat)
+    rough = 0.7
+    ssc = StPaper * (0.5 * (1.0 - lat))
+    em = [1.0, 0.62, 0.28] * (1.6 * (1.0 - lat))
+  } else if grp == 16.0 {
+    # The roof: black urushi, dark-red rafters underneath, a red edge along the eaves.
+    let eave = 1.0 - st_cut(bl.y, 5.07)
+    let rafter = st_cut(abs(fract(bl.z * 2.5) - 0.5), 0.38) * st_cut(-nb.y, 0.3)
+    alb = mix(mix(StBlack, StShrineDark, rafter), StShrine, eave)
+    rough = 0.22
+    coatw = 0.9
+    coatr = 0.05
+  } else if grp == 17.0 {
+    alb = StBlack
+    rough = 0.35
+    coatw = 0.6
+  } else if grp == 18.0 {
+    # The paper lantern: warm paper with dark ribs, glowing.
+    let c = st_staff_arm() + [0.0, -0.975, 0.0] + st_swing(t, lean_z, 0.0)
+    let rib = st_cut(abs(fract((bl.y - c.y) * 6.0) - 0.5), 0.42)
+    alb = mix(StPaper, StStrawDark, rib)
+    rough = 0.7
+    em = [1.0, 0.7, 0.32] * (3.0 * (1.0 - rib))
+    ssc = StPaper * 0.5
+  } else {
+    # Red lanterns: vermilion paper glowing, black caps.
+    let cap = st_cut(abs(fract(bl.y * 1.0 + 0.125) - 0.5), 0.42)
+    alb = mix(StShrine, StBlack, cap)
+    rough = 0.6
+    em = [1.0, 0.25, 0.1] * (1.6 * (1.0 - cap))
+  }
+  st_bsdf(alb, rough, chit, coatw, coatr, tilt, shc, ssc, em)
+}

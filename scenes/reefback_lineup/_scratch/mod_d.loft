@@ -1,0 +1,33 @@
+use stdlib::materials::bsdf::{ggx, emit_lobe}
+use stdlib::sdf::solid::{sphere, capsule, ellipsoid, round_box, round_cone, box_sdf, smin, smax}
+space Bru
+
+fn bk_dir(a: f) -> v3 = [cos(a), 0.0, sin(a)]
+
+fn bk_part(q: p3@Bru, t: f) -> f {
+  let o = [0.0, 1.0, 0.0]@Bru
+  let d = bk_dir(t)
+  let tip = o + d * 2.0
+  let zero = [0.0, 0.0, 0.0]@Bru
+  map h = q |> move(zero - tip) |> rot_y(0.3 * t)
+  let hv = h.p - h.pt(0.0, 0.0, 0.0)
+  let back = h.out(h.pt(1.0, 0.0, 0.0))
+  min(min(capsule(q, o, tip, 0.2), ellipsoid(hv, [0.5, 0.2, 0.3])), sphere(q - back, 0.1))
+}
+
+pub fn dtest(p: v3, t: f) -> f {
+  let q = [p.x, p.y, p.z]@Bru
+  var d = 1e5
+  for i in 0..3 {
+    let k = bk_part(q, t + f32(i))
+    d = min(d, k)
+  }
+  d
+}
+
+pub fn dmat(p: v3, n: rgb, t: f) -> Bsdf {
+  var alb = rgb(0.5)
+  if p.y > 1.0 { alb = [0.9, 0.1, 0.1] } else if p.y > 0.5 { alb = [0.1, 0.9, 0.1] } else { alb = rgb(0.2) }
+  let a = atan2(p.z, p.x)
+  mix_bsdf(ggx(alb, 0.5, 0.0), ggx(rgb(0.1), 0.3, 0.0), 0.5 + 0.5 * sin(a)) + emit_lobe(alb * 0.1)
+}

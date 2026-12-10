@@ -1,0 +1,25 @@
+use self::stilt::{stilt_sdf, stilt_mat}
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::materials::bsdf::{ggx}
+use stdlib::sdf::solid::{box_sdf}
+space World
+kind K @World () {
+  bound(high) = if high { [17.0, 14.0, 13.0]@World } else { [-12.0, -3.0, -13.0]@World }
+  trace(p) {
+    let d = stilt_sdf(p.xyz, time, 0.1 * sin(time), 0.0, 0.05 * sin(time), 0.0, 0.5 + 0.5 * sin(time), 0.0, 0.5, fract(0.2 * time), 0.0)
+    max(d, box_sdf(p - [2.5, 5.5, 0.0]@World, [14.5, 8.5, 13.0]))
+  }
+  material(p, n) = stilt_mat(p.xyz, n, time, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+}
+fn sky(rd: rgb, sun: rgb) -> rgb = [0.5, 0.6, 0.8]
+camera Main { eye: [0.0, 3.0, 14.0]@World, at: [0.0, 1.0, 0.0]@World, fov: 40deg }
+build { emit K() }
+schedule Main {
+  use_camera(Main)
+  cull_indirect(K)
+  render_bundle(Vis64) { draw_indirect(K) }
+  find_shadow_map(K, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [-0.48, 0.76, 0.44])
+  tonemap_aces(ColorHdr, sky: sky)
+}

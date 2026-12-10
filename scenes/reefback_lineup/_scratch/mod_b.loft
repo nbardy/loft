@@ -1,0 +1,30 @@
+use stdlib::sdf::solid::{sphere, capsule, ellipsoid, round_box, box_sdf, smin, smax}
+space Crab
+
+pub fn lift_test(p: v3, t: f) -> f {
+  let q = [p.x, p.y, p.z]@Crab
+  let root = [0.0, 1.0 + 0.3 * sin(t), 1.0]@Crab
+  let ank = [0.0, 0.0, 4.0]@Crab
+  let d = ank - root
+  let len = max(length(d), 0.001)
+  let a = 3.0
+  let b = 2.5
+  let x = clamp((a * a - b * b + len * len) / (2.0 * len), 0.0, a)
+  let h = sqrt(max(a * a - x * x, 0.0))
+  let dir = d / len
+  let up = normalize([0.0, 1.0, 0.0] - dir * dir.y)
+  let knee = root + dir * x + up * h
+  min(capsule(q, root, knee, 0.2), min(capsule(q, knee, ank, 0.15), sphere(q - knee, 0.3)))
+}
+
+pub fn map_test(p: v3, t: f) -> f {
+  let q = [p.x, p.y, p.z]@Crab
+  let o = [0.0, 1.0 + 0.2 * sin(t), 0.3 * cos(t)]@Crab
+  let zero = [0.0, 0.0, 0.0]@Crab
+  map b = q |> move(zero - o) |> rot_y(-0.3 * sin(t)) |> rot_x(-0.2 * cos(t))
+  let bp = b.p
+  let bo = b.pt(0.0, 0.0, 0.0)
+  smin(ellipsoid(bp - bo, [2.0, 1.0, 1.5]), round_box(bp - b.pt(1.0, 0.5, 0.0), [0.5, 0.5, 0.5], 0.1), 0.3)
+}
+
+pub fn raw_test(p: v3) -> f = sphere(p - [0.0, 1.0, 0.0], 1.0)

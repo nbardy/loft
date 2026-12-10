@@ -1,0 +1,49 @@
+use stdlib::sdf::solid::{sphere, capsule, ellipsoid, round_box, round_cone, box_sdf, smin, smax}
+space Crab
+
+pub fn thorn_test(p: v3, t: f) -> f {
+  let q = [p.x, p.y - 6.8 - 0.2 * sin(t), p.z]@Crab
+  let o = [0.0, 6.8 + 0.2 * sin(t), 0.0]@Crab
+  let zero = [0.0, 0.0, 0.0]@Crab
+  map b = q |> move(zero - o + [0.0, 6.8, 0.0]) |> rot_y(-0.3 * sin(t))
+  let bp = b.p
+  let c = b.pt(0.0, 0.0, 0.0)
+  var d = ellipsoid(bp - c, [2.4, 2.1, 2.4])
+  for i in 0..96 {
+    let fi = f32(i)
+    let m = mix(0.03, 0.84, (fi + 0.5) / 96.0)
+    let v = fract(fi * 0.6180339887)
+    let x = mix(-2.4, 2.4, m)
+    let ang = v * 6.2831853
+    let rr = sqrt(max(1.0 - (x / 2.4) * (x / 2.4), 0.0))
+    let dirv = [x / 2.4 * 0.6, rr * cos(ang), rr * sin(ang)]
+    let base = c + [x, 2.1 * rr * cos(ang), 2.4 * rr * sin(ang)] * 0.97
+    let tip = base + normalize(dirv) * 0.62 + [-0.15, 0.0, 0.0]
+    d = min(d, capsule(bp, base, tip, 0.07))
+  }
+  let rc = round_cone(bp, c + [0.0, 1.0, 0.0], c + [0.0, 3.0, 0.5], 0.3, 0.1)
+  min(d, rc)
+}
+
+fn roof(v: v3) -> f {
+  let m = clamp(v.y / 1.45, 0.0, 1.0)
+  let w = 1.95 * (1.0 - m) * (1.0 - 0.75 * m) + 0.04
+  let ax = max(abs(v.x), abs(v.z) / 1.06)
+  max((ax - w) * 0.38, max(-v.y, v.y - 1.45))
+}
+
+pub fn roof_test(p: v3) -> f = roof(p - [0.0, 1.0, 0.0])
+
+pub fn torus_test(p: v3) -> f {
+  let v = p - [0.0, 1.0, 0.0]
+  length([length([v.x, v.z]) - 2.0, v.y]) - 0.2
+}
+
+pub fn plane_test(p: v3) -> f {
+  let q = [p.x, p.y, p.z]@Crab
+  let cone = (length([p.x, p.z * 0.9556]) - mix(4.3, 2.4, clamp(p.y / 3.0, 0.0, 1.0))) * 0.84
+  let slab = max(cone - 0.45, -cone - 0.05)
+  let e1 = dot(p, normalize([0.3, 0.2, 0.9])) - 0.4
+  let e2 = dot(p, normalize([0.3, -0.1, -0.9])) - 0.4
+  max(slab, max(e1, max(e2, max(p.y - 3.0, -p.y - 1.0))))
+}

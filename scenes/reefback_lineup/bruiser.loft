@@ -1,0 +1,1396 @@
+# The Bruiser: a faithful Loft v1 port of the Reefback Titan's `bruiser` variant
+# (examples/bosses/reefback_titan.ts: pick { claws: fiddlerAside, face: brow, back: terraces }, every other slot
+# `base`): the base reef carapace (carapace/base.ts) on four pairs of stout banded reef legs (legs/base.ts), the
+# fiddler's great crusher claw carried out to the side (claws/fiddler.ts `fiddlerAside`) beside the base cutter
+# (claws/base.ts `cutterOf`), a head with heavy brows over big sunk eyes, a gaping mandible mouth, a handlebar
+# moustache and long antennae (face/brow.ts), and on its back the terraced cliff island (back/terraces.ts): a turf
+# cap on cream sea-cliffs with six leaning shell plates laid up them, two turf ledges, a sandy cove under an arched
+# plate, a reef shelf with three sea stacks, two groves (5 + 4 trees), a point with a leaning crusted lighthouse,
+# its gallery, lantern room, shutters and two wheeling gulls (back/beacon.ts), and sea growth (lib/growth.ts).
+#
+# Coordinates: the Titan's crab-local frame (titan/numbers.ts): +x forward (the nose), +y up from still water
+# (y = 0), +z the crab's right flank. 1 unit = 1 Titan unit. The body frame rides `ride` = 1.35 above the water.
+#
+# The pose contract shared by every scenes/reefback_lineup/<name>.loft:
+#   pose_y      body heave above the ride height (units)
+#   lean_z      body sway toward the right flank (+z, units)
+#   roll        body roll about +x (rad); yaw: body turn about +y (rad)
+#   claw_lift   0..1 the great claw's display wave (claws/fiddler.ts `wave`: wrist up 1.1 and out 0.8, hand swung up/out)
+#   claw_out    0..1 the great claw carried further out to the side (+1.2 units)
+#   small_lift  0..1 the small claw (cutter) raised
+#   slam_phase  0..1 Claw Crush: 0 rest, ~0.4 cocked back over the shoulder (env.p), 0.75 landed face down (env.q)
+#   click_phase 0..1 the dactyl clicked shut on the pollex (1 shut)
+# `p` and `n` are crab-local and the crab is placed by translation only (bump tilts are returned in these axes).
+#
+# Lipschitz: every moving part is a certified `capsule` / `sphere` / `round_box` / constant-radius `ellipsoid` or a
+# constant-endpoint `round_cone`, carried by `map` rotation stages (body, hand, head, lighthouse); no point-dependent
+# branch or atan2 reaches the distance (they live in `bruiser_mat`). `loft check` derives L for the test harness.
+use stdlib::materials::bsdf::{ggx_bump, coat, sss, sheen, emit_lobe}
+use stdlib::materials::chitin::{wet, granules, limb_tilt}
+use stdlib::textures::chitin_warp::{carapace_dome_warp, claw_arc_warp, barnacle_crust}
+use stdlib::sdf::solid::{sphere, capsule, ellipsoid, round_box, round_cone, smin, smax, ssub}
+
+space Bruiser
+
+# ---- n.ink (titan/numbers.ts); the bruiser repaints nothing, so its claw `accent` is the base brick ----
+const BrBlack = [0.075, 0.07, 0.09]
+const BrIndigo = [0.13, 0.20, 0.37]
+const BrCream = [0.93, 0.88, 0.75]
+const BrBrick = [0.66, 0.22, 0.13]
+const BrBrickDark = [0.42, 0.12, 0.09]
+const BrMoss = [0.47, 0.56, 0.24]
+const BrMossDeep = [0.20, 0.32, 0.17]
+const BrStone = [0.70, 0.63, 0.50]
+const BrBark = [0.30, 0.20, 0.14]
+const BrCoral = [0.86, 0.56, 0.46]
+const BrMussel = [0.15, 0.19, 0.31]
+const BrKelp = [0.43, 0.46, 0.17]
+const BrCoralDeep = [0.80, 0.33, 0.27]
+const BrMaw = [0.25, 0.06, 0.08]
+const BrTongue = [0.70, 0.30, 0.30]
+
+# ---- small maths ----
+# The woodblock's crisp ink edge (titan/ink.ts `cut`), here a fixed 0.012-wide step (no screen derivative in a BSDF).
+# A unit vector by a clamped length: every direction here is a pose constant, and the sphere tracer's range proof
+# needs the divisor kept off zero (a bare normalize of a time-varying cross product derives Unbounded, E211).
+fn br_unit(v: v3) -> v3 = v / max(length(v), 0.001)
+fn br_cut(x: f, at: f) -> f = smoothstep(at - 0.012, at + 0.012, x)
+# Dark blots over a surface's (m, v) (titan/ink.ts `mottle`).
+fn br_mottle(m: f, v: f) -> f = br_cut(sin(m * 23.0 + sin(v * 31.0) * 1.7) * sin(v * 41.0 + sin(m * 17.0) * 1.3), 0.575)
+# Brick courses and staggered joints (back/lighthouse.ts `mortar`).
+fn br_mortar(m: f, v: f, courses: f, round: f) -> f {
+  let course = 1.0 - br_cut(abs(fract(m * courses) - 0.5), 0.06)
+  let joint = (1.0 - br_cut(abs(fract(v * round + floor(m * courses) * 0.5) - 0.5), 0.06)) * 0.7
+  max(course, joint)
+}
+# face_parts.ts `ell`: the normalised elliptic radius about (cx, cy).
+fn br_ell(x: f, y: f, cx: f, cy: f, rx: f, ry: f) -> f = length([(x - cx) / rx, (y - cy) / ry])
+# Signed bearing difference in (-pi, pi] (back/terraces.ts `turnFrom`).
+fn br_turn(a: f, b: f) -> f = (fract((a - b) / 6.2831853 + 0.5) - 0.5) * 6.2831853
+# A segment's parameter at q (0 at a, 1 at b).
+fn br_seg_m(q: v3, a: v3, b: v3) -> f = clamp(dot(q - a, b - a) / max(dot(b - a, b - a), 1e-6), 0.0, 1.0)
+# The map stages' rotation (crates/loft-eval Stage::Rot): out_i = c v_i + s v_j, out_j = c v_j - s v_i.
+fn br_rot_y(v: v3, a: f) -> v3 = [cos(a) * v.x + sin(a) * v.z, v.y, cos(a) * v.z - sin(a) * v.x]
+fn br_rot_x(v: v3, a: f) -> v3 = [v.x, cos(a) * v.y + sin(a) * v.z, cos(a) * v.z - sin(a) * v.y]
+fn br_rot_z(v: v3, a: f) -> v3 = [cos(a) * v.x + sin(a) * v.y, cos(a) * v.y - sin(a) * v.x, v.z]
+
+# Two-bone inverse kinematics: the knee between root a and end c (segments l1, l2), bent toward `bend`.
+fn br_ik[S](a: p3@S, c: p3@S, l1: f, l2: f, bend: v3) -> p3@S {
+  let d = c - a
+  let len = clamp(length(d), 0.001, l1 + l2 - 0.001)
+  let dir = d / max(length(d), 0.001)
+  let x = (l1 * l1 - l2 * l2 + len * len) / (2.0 * len)
+  let h = sqrt(max(l1 * l1 - x * x, 0.0))
+  let up = br_unit(bend - dir * dot(bend, dir) + [0.0, 0.00001, 0.0])
+  a + dir * x + up * h
+}
+
+# Euler angles (rot_y, rot_z, rot_x) of the map that takes axis `a` to +x and `o` to +y.
+fn br_frame_angles(a: v3, o: v3) -> v3 {
+  let al = atan2(a.z, a.x)
+  let be = atan2(a.y, length([a.x, a.z]))
+  let o2 = br_rot_z(br_rot_y(o, al), be)
+  [al, be, atan2(o2.z, o2.y)]
+}
+
+# ---- the pose: Claw Crush's envelope and the brow face's channels ----
+# env.p (the wind-up posture) and env.q (the strike's progress) from one phase.
+fn br_slam_p(s: f) -> f = smoothstep(0.0, 0.4, s) * (1.0 - smoothstep(0.88, 1.0, s))
+fn br_slam_q(s: f) -> f = smoothstep(0.45, 0.75, s)
+# face/brow.ts CAST: the show-off's resting jaw is the gleeful laugh's half-gape (spec: a gaping mandible mouth);
+# the wind-up roars (`furious`, jaw 0.92) and the click bites it shut a little.
+fn br_jaw(sp: f, click: f) -> f = clamp(0.5 + 0.42 * sp - 0.15 * click, 0.0, 1.0)
+
+# ---- the great claw (claws/fiddler.ts, `fiddlerAside`; crusher g = 2.4) ----
+# The lane toward the crush disc (numbers.ts crushCentre [9.6, 5.6]) from where the wrist lands.
+const BrToward = [0.848, 0.0, 0.530]
+# The wrist: at rest beside the carapace's front end (C.to - 0.2, 1.2 up, 0.55 C.width + 3.8 out = 6.055), waved up 1.1
+# and out 0.8; cocked back 1.5 and up 0.4 (crushCoil, crushRise); landed `crushLead` short of the disc on the water.
+fn br_claw_wrist(wave: f, out: f, sp: f, sq: f) -> v3 {
+  let rest = [4.8, 1.2 + 1.1 * wave, 6.055 + 0.8 * wave + 1.2 * out]
+  let cocked = [3.3, 1.6, 5.555]
+  let landed = [6.4, -0.3, 3.6]
+  mix(mix(rest, cocked, sp), landed, sp * sq)
+}
+# The hand's axis: display (along [-0.3, 0.92, 0.3] plus the wave), cocked (up and back), landed (along the lane).
+fn br_claw_a(wave: f, sp: f, sq: f) -> v3 {
+  let rest_a = br_unit([-0.3 + 0.1 * wave, 0.92 + 0.35 * wave, 0.3 + 0.75 * wave])
+  let back_a = br_unit([0.0, 0.8, 0.0] - BrToward * 0.6)
+  let hit_a = br_unit(BrToward - [0.0, 0.1, 0.0])
+  br_unit(mix(mix(rest_a, back_a, sp), hit_a, sp * sq))
+}
+# Across the hand (toward the dactyl's edge): the face normal (out and forward at rest, face down landed) cross the axis.
+fn br_claw_o(wave: f, sp: f, sq: f) -> v3 {
+  let a = br_claw_a(wave, sp, sq)
+  let back_n = br_unit([0.0, 0.6, 0.0] + BrToward * 0.8)
+  let n_raw = mix(mix([0.7, 0.0, 0.7], back_n, sp), [0.0, 1.0, 0.0], sp * sq)
+  br_unit(cross(n_raw, a))
+}
+# The dactyl's gape: 0.12 at rest, more on the wave, 1.05 cocked, shut as it lands; a click shuts it.
+fn br_gape(wave: f, sp: f, sq: f, click: f) -> f = mix(mix(0.12 + 0.45 * wave, 1.05, sp) * (1.0 - sp * smoothstep(0.55, 0.95, sq)), 0.0, click)
+
+# The arm: shoulder (C.to - 1.1, -0.1, 0.55 C.width) to the wrist, segments 1.12 g and 1.05 g, girth fat (0.4 - 0.12 m).
+fn br_claw_arm[S](b: p3@S, o: p3@S, w: p3@S) -> f {
+  let sh = o + [3.9, -0.1, 2.255]
+  let el = br_ik(sh, w, 2.688, 2.52, [0.0, 0.6, 1.0])
+  smin(smin(capsule(b, sh, el, 0.88), capsule(b, el, w, 0.72), 0.25), sphere(b - el, 0.8), 0.2)
+}
+# The hand: 3.6 g = 8.64 long, 0.95 g = 2.28 at its widest, flat (section aspect 0.5, bulge 1.2): a fat oval palm, the
+# neck, and the pollex along its lower edge (SIDE -0.42) hooking back up at its tip. Hand space: x along, y across, z face.
+fn br_hand[S](b: p3@S, o: p3@S, w: p3@S, ang: v3) -> f {
+  map hm = b |> move(o - w) |> rot_y(ang.x) |> rot_z(ang.y) |> rot_x(ang.z)
+  let hv = hm.p - hm.pt(0.0, 0.0, 0.0)
+  let palm = ellipsoid(hv - [2.03, 0.0, 0.0], [2.29, 2.28, 1.25])
+  let neck = ellipsoid(hv - [4.84, -0.46, 0.0], [1.3, 1.6, 0.85])
+  let pollex = ellipsoid(hv - [6.91, -0.96, 0.0], [1.75, 0.72, 0.45])
+  let hook = capsule(hm.p, hm.pt(7.34, -0.96, 0.0), hm.pt(8.64, -0.456, 0.0), 0.26)
+  smin(smin(palm, neck, 0.5), smin(pollex, hook, 0.25), 0.4)
+}
+# A point of the dactyl's curled horn (hand space): hinged at 0.55 of the hand on its upper edge (0.45 fat), 0.5 of the
+# hand long, curling 0.75 rad down onto the pollex, opened by the gape about the face normal.
+fn br_dactyl_pt(g: f, s: f) -> v3 {
+  let xh = [cos(g), sin(g), 0.0]
+  let yh = [-sin(g), cos(g), 0.0]
+  [4.752, 1.026, 0.0] + (xh * (sin(0.75 * s) / 0.75) - yh * ((1.0 - cos(0.75 * s)) / 0.75)) * 4.32
+}
+fn br_dactyl[S](b: p3@S, o: p3@S, w: p3@S, ang: v3, g: f) -> f {
+  map hm = b |> move(o - w) |> rot_y(ang.x) |> rot_z(ang.y) |> rot_x(ang.z)
+  let h0 = hm.pt(0.0, 0.0, 0.0)
+  let p0 = h0 + br_dactyl_pt(g, 0.0)
+  let p1 = h0 + br_dactyl_pt(g, 0.34)
+  let p2 = h0 + br_dactyl_pt(g, 0.68)
+  let p3 = h0 + br_dactyl_pt(g, 1.0)
+  min(smin(capsule(hm.p, p0, p1, 0.74), capsule(hm.p, p1, p2, 0.52), 0.15), capsule(hm.p, p2, p3, 0.3))
+}
+
+# ---- the cutter (claws/base.ts `cutterOf`, size cutter 0.75, clawFat 0.6): the base pincer ----
+fn br_cutter_wrist(small: f) -> v3 = [5.75 + 0.4 * small, 0.4 + 1.8 * small, -2.705 - 0.5 * small]
+fn br_cutter[S](b: p3@S, o: p3@S, w: p3@S, gape: f) -> f {
+  let sh = o + [3.9, -0.1, -2.255]
+  let el = br_ik(sh, w, 2.219, 2.130, [0.0, 0.5, -1.0])
+  let arm = smin(capsule(b, sh, el, 0.19), capsule(b, el, w, 0.165), 0.08)
+  # The palm continues the forearm, folded in toward the face (fold 1, 0.55).
+  let along = br_unit(br_unit(w - el) + [0.0, 0.0, 0.55])
+  let palm = smin(capsule(b, w, w + along * 2.175, 0.26), sphere(b - (w + along * 1.09), 0.37), 0.2)
+  let across = br_unit(cross(along, [0.0, 1.0, 0.0]))
+  let base = w + along * 1.914
+  # Two curled horns hinged 0.88 of the palm out, opening sideways in the palm's flat plane (a V from above): the
+  # dactyl outward by the gape, the fixed finger inward by a third of it; 0.95 of the palm long, curl 0.8 downward.
+  let fd = br_unit(along * cos(gape) - across * sin(gape) - [0.0, 0.15, 0.0])
+  let ff = br_unit(along * cos(0.35 * gape) + across * sin(0.35 * gape) - [0.0, 0.15, 0.0])
+  let hd = base - across * 0.108
+  let hf = base + across * 0.108
+  let dm = hd + (fd * (sin(0.4) / 0.8) - [0.0, (1.0 - cos(0.4)) / 0.8, 0.0]) * 2.066
+  let dt = hd + (fd * (sin(0.8) / 0.8) - [0.0, (1.0 - cos(0.8)) / 0.8, 0.0]) * 2.066
+  let fm = hf + (ff * (sin(0.4) / 0.8) - [0.0, (1.0 - cos(0.4)) / 0.8, 0.0]) * 2.066
+  let ft = hf + (ff * (sin(0.8) / 0.8) - [0.0, (1.0 - cos(0.8)) / 0.8, 0.0]) * 2.066
+  let fingers = min(min(capsule(b, hd, dm, 0.19), capsule(b, dm, dt, 0.09)), min(capsule(b, hf, fm, 0.19), capsule(b, fm, ft, 0.09)))
+  min(smin(arm, palm, 0.1), smin(palm, fingers, 0.08))
+}
+
+# ---- the carapace (carapace/base.ts): a short fat strand from -1.6 to 5.0, half-width 4.1, half-height 1.25,
+# its section a little square (2.3) ----
+fn br_carapace[S](b: p3@S, o: p3@S) -> f {
+  let e = ellipsoid(b - (o + [1.7, 0.05, 0.0]), [3.3, 1.25, 4.1])
+  let r = round_box(b - (o + [1.7, 0.0, 0.0]), [2.5, 0.95, 3.35], 0.45)
+  smin(e, r, 0.5)
+}
+
+# ---- the legs (legs/base.ts): roots at x 3.2, 2.0, 0.8, -0.4 (y -0.1, 0.85 of the half-width out), feet planted at
+# numbers.ts legFeet on the floor (-1.7), segments [4.0, 3.8, 1.6], the dactyl hanging down from the ankle ----
+fn br_foot(k: u) -> v3 = select(select(select([-2.6, -1.7, 9.0], [0.8, -1.7, 9.9], k == 2u), [4.0, -1.7, 9.6], k == 1u), [6.8, -1.7, 8.2], k == 0u)
+# Girth keys [0 1, 0.4 0.85, 0.8 0.5, 1 0.18] x 0.5, pinched at the joints: two capsules a segment.
+fn br_leg[S](q: p3@S, root: p3@S, knee: p3@S, ank: p3@S, foot: p3@S) -> f {
+  let m1 = root + (knee - root) * 0.5
+  let m2 = knee + (ank - knee) * 0.5
+  let m3 = ank + (foot - ank) * 0.5
+  let thigh = min(capsule(q, root, m1, 0.47), capsule(q, m1, knee, 0.41))
+  let shin = min(capsule(q, knee, m2, 0.36), capsule(q, m2, ank, 0.27))
+  let dactyl = min(capsule(q, ank, m3, 0.19), capsule(q, m3, foot, 0.11))
+  min(min(thigh, shin), dactyl)
+}
+
+# ---- the head (face/brow.ts): a boxy dome (superellipsoid power 3) on the carapace's front, its middle 0.56 C.height
+# behind the front end and 0.36 C.height up (4.3, 0.45), half-sizes across 2.788, up 2.0, down 2.15 (+0.4 jaw), out
+# 1.5, tilted 0.7 rad up. Head space: x out of the face, y up the face, z = the crab's right (-face X). ----
+# face_parts.ts `shellOut`: how far out of the face the head's plain surface stands at face (X, Y).
+fn br_shell_out(x: f, y: f, down: f) -> f {
+  let ys = abs(y) / select(2.0, down, y < 0.0)
+  1.5 * pow(max(1.0 - pow(abs(x) / 2.788, 3.0) - pow(ys, 3.0), 0.000001), 0.33333333)
+}
+# The eyes' seats (EYES: R at face (-1.2, 0.95) r 0.85, L at (1.15, 0.82) r 0.72; SINK 0.38 of the radius).
+const BrEyeR = [1.0772, 0.95, 1.2]
+const BrEyeL = [1.1529, 0.82, -1.15]
+# Every eye faces the face's normal turned 0.27 toward the crab's right (FACE_RIGHT), where its audience stands.
+const BrEyeFront = [0.96547, 0.0, 0.26068]
+const BrEyeSide = [-0.26068, 0.0, 0.96547]
+fn br_mouth_tall(jaw: f) -> f = 0.05 + 0.62 * jaw
+fn br_mouth_wide(jaw: f) -> f = 0.5 + 0.85 * jaw
+fn br_head[S](b: p3@S, o: p3@S, jaw: f) -> f {
+  map hd = b |> move([-4.3, -0.45, 0.0]) |> rot_z(0.7)
+  let v = hd.p - hd.pt(0.0, 0.0, 0.0)
+  let down = 2.15 + 0.4 * jaw
+  let dome = min(max(ellipsoid(v, [1.5, 2.0, 2.788]), -v.y), max(ellipsoid(v, [1.5, down, 2.788]), v.y))
+  let boxy = smin(dome, round_box(v - [0.0, -0.05, 0.0], [1.2, 1.65, 2.23], 0.55), 0.2)
+  # Relief: the muzzle (0.42 proud at (0, -0.55)), the cheeks (at |X| 1.75), the shelf across the crown the brows stand on.
+  let muzzle = ellipsoid(v - [1.29, -0.55, 0.0], [0.62, 0.62, 1.3])
+  let cheeks = min(ellipsoid(v - [1.03, -0.525, 1.75], [0.5, 0.62, 0.8]), ellipsoid(v - [1.03, -0.525, -1.75], [0.5, 0.62, 0.8]))
+  let shelf = min(capsule(hd.p, hd.pt(0.76, 1.45, -1.9), hd.pt(1.03, 1.45, 0.0), 0.45), capsule(hd.p, hd.pt(1.03, 1.45, 0.0), hd.pt(0.76, 1.45, 1.9), 0.45))
+  let head = smin(boxy, min(min(muzzle, cheeks), shelf), 0.25)
+  # Each eye sunk in a dish (sockets -0.18), and the mouth's hollow deepening with the jaw (0.12 + 0.5 jaw).
+  let sockets = min(sphere(v - BrEyeR, 1.0), sphere(v - BrEyeL, 0.85))
+  let tall = br_mouth_tall(jaw)
+  let my = -0.95 - tall
+  let cavity = ellipsoid(v - [br_shell_out(0.0, my, down) + 0.05, my, 0.0], [0.17 + 0.5 * jaw, tall + 0.05, br_mouth_wide(jaw)])
+  ssub(ssub(head, sockets, 0.12), cavity, 0.1)
+}
+fn br_eyes[S](b: p3@S, o: p3@S) -> f {
+  map hd = b |> move([-4.3, -0.45, 0.0]) |> rot_z(0.7)
+  let v = hd.p - hd.pt(0.0, 0.0, 0.0)
+  min(sphere(v - BrEyeR, 0.85), sphere(v - BrEyeL, 0.72))
+}
+# A lid: a spherical lune over the eye (radius `over` of the eye's), hinged on the eye's side axis, come `ang` over it
+# from behind (pi/2: at the middle line), its edge tipped by `slant` about the eye's front; `dn` 1 for the upper lid,
+# -1 for the cheek lid from below. The lune's open side is everything behind the plane through the eye's middle with
+# this normal (the material reads it for the lash line).
+fn br_lid_normal(ang: f, slant: f, dn: f) -> v3 = ([0.0, 1.0, 0.0] * cos(slant) + BrEyeSide * sin(slant)) * (sin(ang) * dn) - BrEyeFront * cos(ang)
+# The same lune in its own frame: rot_y(0.26369) turns the eye's front to +x, rot_x(slant) undoes the tip, and
+# rot_z(pi/2 - dn ang) turns the lid's normal to +y, so the cut is one coordinate. (A dot product with a normal that moves
+# with the pose derived L = 2.18; carried by map stages it is 1.)
+fn br_lid[S](hp: p3@S, c: v3, over: f, th: f, ang: f, slant: f, dn: f) -> f {
+  map lm = hp |> move(c * -1.0) |> rot_y(0.26369) |> rot_x(slant) |> rot_z(1.5707963 - dn * ang)
+  let e = lm.p - lm.pt(0.0, 0.0, 0.0)
+  smax(abs(length(e) - over) - th, -e.y, 0.03)
+}
+# The eyes' lid angles and brow places from the channels (face/brow.ts `eyeFrom`): R cock lid 0.15, brow 0.3; L -0.08, -0.12.
+fn br_lids[S](b: p3@S, o: p3@S, brow: f, slant: f, cock: f) -> f {
+  map hd = b |> move([-4.3, -0.45, 0.0]) |> rot_z(0.7)
+  let ur = br_lid(hd.p, BrEyeR, 0.952, 0.045, clamp((1.0 - cock * 0.15) * 1.5708, 0.25, 3.14), slant * 0.6, 1.0)
+  let ul = br_lid(hd.p, BrEyeL, 0.806, 0.04, clamp((1.0 + cock * 0.08) * 1.5708, 0.25, 3.14), -slant * 0.6, 1.0)
+  let lr = br_lid(hd.p, BrEyeR, 0.91, 0.04, 0.3927, slant * 0.6, -1.0)
+  let ll = br_lid(hd.p, BrEyeL, 0.77, 0.035, 0.3927, -slant * 0.6, -1.0)
+  min(min(ur, ul), min(lr, ll))
+}
+# A brow point riding an eye's sphere at radius rb: `phi` round from the front toward the eye's side, `th` forward
+# from straight above it.
+fn br_brow_pt(c: v3, rb: f, phi: f, th: f) -> v3 = c + ([0.0, 1.0, 0.0] * cos(th) + (BrEyeFront * cos(phi) + BrEyeSide * sin(phi)) * sin(th)) * rb
+# The brow places (BROW_UP 0.15, BROW_DOWN 1.2): thick end (slant 0.65), middle (-0.08), thin end (-0.3 slant + 0.12).
+fn br_brow_th(brow: f, slant: f, cock: f, cock_brow: f, u: f) -> f {
+  let over = 0.15 + brow * 1.05 - cock * cock_brow
+  let b0 = clamp(over + slant * 0.65, 0.0, 1.7)
+  let b1 = clamp(over - 0.08, 0.0, 1.5)
+  let b2 = clamp(over - slant * 0.3 + 0.12, 0.0, 1.5)
+  select(mix(b1, b2, 2.0 * u - 1.0), mix(b0, b1, 2.0 * u), u < 0.5)
+}
+fn br_brow_one[S](hp: p3@S, h0: p3@S, c: v3, rb: f, side: f, brow: f, slant: f, cock: f, cock_brow: f) -> f {
+  let a0 = h0 + br_brow_pt(c, rb, -0.9 * side, br_brow_th(brow, slant, cock, cock_brow, 0.0))
+  let a1 = h0 + br_brow_pt(c, rb, -0.2667 * side, br_brow_th(brow, slant, cock, cock_brow, 0.3333))
+  let a2 = h0 + br_brow_pt(c, rb, 0.3667 * side, br_brow_th(brow, slant, cock, cock_brow, 0.6667))
+  let a3 = h0 + br_brow_pt(c, rb, 1.0 * side, br_brow_th(brow, slant, cock, cock_brow, 1.0))
+  smin(smin(capsule(hp, a0, a1, 0.34), capsule(hp, a1, a2, 0.29), 0.06), capsule(hp, a2, a3, 0.24), 0.06)
+}
+# The brows: thick dark ridges riding each eye's sphere just outside the upper lid (radius 1.12 r + 0.34 x 0.62 + 0.02).
+fn br_brows[S](b: p3@S, o: p3@S, brow: f, slant: f, cock: f) -> f {
+  map hd = b |> move([-4.3, -0.45, 0.0]) |> rot_z(0.7)
+  let h0 = hd.pt(0.0, 0.0, 0.0)
+  min(br_brow_one(hd.p, h0, BrEyeR, 1.1828, 1.0, brow, slant, cock, 0.3), br_brow_one(hd.p, h0, BrEyeL, 1.0372, -1.0, brow, slant, cock, -0.12))
+}
+# The mandible plates (mouthFrom): hinge at face (+-(0.34 + 0.8 jaw), -0.85) on the skin, tip 1.05 below at
+# +-(0.3 + 0.75 jaw) standing 0.2 + 0.75 jaw proud; a blunt plate that bows and points into a tusk as it gapes.
+fn br_mandibles[S](b: p3@S, o: p3@S, jaw: f) -> f {
+  map hd = b |> move([-4.3, -0.45, 0.0]) |> rot_z(0.7)
+  let h0 = hd.pt(0.0, 0.0, 0.0)
+  let down = 2.15 + 0.4 * jaw
+  let hx = 0.34 + 0.8 * jaw
+  let tx = 0.3 + 0.75 * jaw
+  let hz = br_shell_out(hx, -0.85, down) + 0.1
+  let tz = br_shell_out(tx, -1.9, down) + 0.2 + 0.75 * jaw
+  let bow = [0.12 * jaw + 0.06, 0.0, 0.0]
+  let r0 = h0 + [hz, -0.85, hx]
+  let r2 = h0 + [tz, -1.9, tx]
+  let r1 = r0 + (r2 - r0) * 0.5 + bow
+  let l0 = h0 + [hz, -0.85, -hx]
+  let l2 = h0 + [tz, -1.9, -tx]
+  let l1 = l0 + (l2 - l0) * 0.5 + bow
+  let tipr = mix(0.3, 0.17, jaw)
+  min(smin(capsule(hd.p, r0, r1, 0.34), capsule(hd.p, r1, r2, tipr), 0.08), smin(capsule(hd.p, l0, l1, 0.34), capsule(hd.p, l1, l2, tipr), 0.08))
+}
+# The dandy's handlebar moustache on the muzzle (root at face (-+0.2, muzzle - 0.12), 1.75 long, girth 0.24,
+# drooping 0.5 then curling up; lopsided: the great claw's side rides higher, `cock` x 0.12).
+fn br_moustache[S](b: p3@S, o: p3@S, cock: f) -> f {
+  map hd = b |> move([-4.3, -0.45, 0.0]) |> rot_z(0.7)
+  let h0 = hd.pt(0.0, 0.0, 0.0)
+  let lr = 0.05 + 0.12 * cock
+  let ll = 0.05 - 0.12 * cock
+  let r0 = h0 + [1.94, -0.67, 0.2]
+  let r1 = h0 + [1.86, -0.86 + 0.2 * lr, 0.75]
+  let r2 = h0 + [1.70, -0.9 + 0.5 * lr, 1.3]
+  let r3 = h0 + [1.62, -0.48 + 0.8 * lr, 1.62]
+  let l0 = h0 + [1.94, -0.67, -0.2]
+  let l1 = h0 + [1.86, -0.86 + 0.2 * ll, -0.75]
+  let l2 = h0 + [1.70, -0.9 + 0.5 * ll, -1.3]
+  let l3 = h0 + [1.62, -0.48 + 0.8 * ll, -1.62]
+  let rr = min(min(capsule(hd.p, r0, r1, 0.22), capsule(hd.p, r1, r2, 0.17)), capsule(hd.p, r2, r3, 0.11))
+  let lt = min(min(capsule(hd.p, l0, l1, 0.22), capsule(hd.p, l1, l2, 0.17)), capsule(hd.p, l2, l3, 0.11))
+  min(rr, lt)
+}
+# An antenna point (face/brow.ts `antenna`): a whip of constant bend 1.25 from the crown, leaving `lean` back from
+# straight up; it trails the walk's sway (period 3.2, sway 0.25) `lag` late and splays out.
+fn br_antenna_pt(root: v3, s: f, long: f, lag: f, seed: f, t: f, m: f) -> v3 {
+  let late = m * lag
+  let lean = -0.1 + 0.07 * sin(0.9 * (t - late) + seed)
+  let a = lean + 1.25 * m
+  let back = (cos(lean) - cos(a)) / 1.25 * long
+  let rise = (sin(a) - sin(lean)) / 1.25 * long
+  let w = 1.9634954
+  let trail = (sin(w * (t - late)) - sin(w * t)) * 0.55 * m
+  let out = s * (0.12 * m + 0.12 * m * m) * long + trail
+  root + [-back, rise, out]
+}
+fn br_antenna[S](b: p3@S, o: p3@S, root: p3@S, s: f, long: f, lag: f, seed: f, t: f) -> f {
+  let r0 = root - o
+  let p0 = o + br_antenna_pt(r0, s, long, lag, seed, t, 0.0)
+  let p1 = o + br_antenna_pt(r0, s, long, lag, seed, t, 0.25)
+  let p2 = o + br_antenna_pt(r0, s, long, lag, seed, t, 0.5)
+  let p3 = o + br_antenna_pt(r0, s, long, lag, seed, t, 0.75)
+  let p4 = o + br_antenna_pt(r0, s, long, lag, seed, t, 1.0)
+  min(min(capsule(b, p0, p1, 0.2), capsule(b, p1, p2, 0.155)), min(capsule(b, p2, p3, 0.11), capsule(b, p3, p4, 0.07)))
+}
+fn br_antennae[S](b: p3@S, o: p3@S, t: f) -> f {
+  map hd = b |> move([-4.3, -0.45, 0.0]) |> rot_z(0.7)
+  # Roots on the crown at face (-+0.55, 1.85), 0.08 under the skin: lengths 5.4 (right) and 4.7, lag 0.55 and 0.7.
+  let rr = hd.out(hd.pt(0.7984, 1.85, 0.55))
+  let rl = hd.out(hd.pt(0.7984, 1.85, -0.55))
+  min(br_antenna(b, o, rr, 1.0, 5.4, 0.55, 71.0, t), br_antenna(b, o, rl, -1.0, 4.7, 0.7, 81.0, t))
+}
+
+# ---- the terraces (back/terraces.ts) ----
+# Island space u: the island's egg (outline bow 0.9, tail 1.1 of the atoll's radii about (-2, 0)) as a circle of the
+# rim's radius 4.3 about x = -2.43, z squeezed by rx / rz = 4.3 / 4.5. Heights are body-frame y (water at -ride).
+fn br_island_u[S](b: p3@S, o: p3@S) -> v3 {
+  let v = b - o
+  [v.x + 2.43, v.y, v.z * 0.9556]
+}
+# The rim's height: the carapace's rim line (-0.15 C.height) beside the carapace, coming down round the tail to the
+# water + terraces.rim (0.5) where the island stands over open water.
+fn br_rim_y(x: f) -> f = mix(-0.85, -0.1875, smoothstep(-4.42, -1.12, x))
+# The cliff (cliff = 1.0: straight) from the rim (radius 4.3) to the cap's edge (cap.radius 0.55, its height 1 - drop
+# 0.2 of the way from the rim to the crown 2.9 + 0.7 = 3.6).
+# Unscaled (callers scale it): the cliff's climb is over a constant 3.28 (0.8 of the crown's mean height over the rim)
+# because a divisor that moves with the point, 0.8 (3.6 - yr(x)), made the interval proof derive L = 12.7.
+fn br_hull(u: v3) -> f {
+  let yr = br_rim_y(u.x - 2.43)
+  let tt = clamp((u.y - yr) / 3.28, 0.0, 1.0)
+  length([u.x, u.z]) - (4.3 - 1.935 * tt)
+}
+# The turf cap: nearly level, falling `drop` as gc^2 to its edge, with a gentle undulation.
+fn br_cap(u: v3) -> f {
+  let yr = br_rim_y(u.x - 2.43)
+  let k = min(length([u.x, u.z]), 2.365) / 2.365
+  let h = 3.6 - 0.2 * (3.6 - yr) * k * k + 0.08 * sin(u.x * 1.7 + 0.3) * sin(u.z * 1.3 + 1.1)
+  # x 0.43: the derived bound of (y - h) is 1 + |grad h| ~ 2.3 (the drop, the rim's rise, the undulation).
+  (u.y - h) * 0.43
+}
+# A point of the hull at a bearing (rad, from the bow toward +z) and G (0 crown, cap edge 0.42, rim 1), island space.
+fn br_hull_pt(bear: f, g: f) -> v3 {
+  let tc = clamp((g - 0.42) / 0.58, 0.0, 1.0)
+  let r = 4.3 * (0.55 + 0.45 * tc)
+  let x = r * cos(bear)
+  let yr = br_rim_y(x - 2.43)
+  [x, yr + (0.8 - 0.8 * tc) * (3.6 - yr), r * sin(bear)]
+}
+# A plate's edge as a plane through two of its outline points, holding the cliff's outward direction between them.
+fn br_edge(u: v3, a: v3, b: v3, inside: v3) -> f {
+  let mid = (a + b) * 0.5
+  let n = br_unit(cross(b - a, br_unit([mid.x, 0.0, mid.z])))
+  dot(u - a, n) * select(1.0, -1.0, dot(inside - a, n) > 0.0)
+}
+# A shell plate laid on the cliff (numbers.ts terraces.plates: root bearing, sweep, half-width, tip G, thick): a leaf
+# from the rim to its tip under the turf, leaning back `sweep` as it climbs, full most of the way (leaf(0.55) = 0.90),
+# standing `thick` out of the hull.
+fn br_plate(u: v3, cone: f, root: f, sweep: f, half: f, tip: f, thick: f) -> f {
+  let gm = 1.0 - 0.55 * (1.0 - tip)
+  let bm = root - sweep * 0.55
+  let wm = half * 0.9018
+  let a1 = br_hull_pt(root + half, 1.0) - [0.0, 0.35, 0.0]
+  let a2 = br_hull_pt(root - half, 1.0) - [0.0, 0.35, 0.0]
+  let m1 = br_hull_pt(bm + wm, gm)
+  let m2 = br_hull_pt(bm - wm, gm)
+  let tp = br_hull_pt(root - sweep, tip)
+  let ins = br_hull_pt(bm, gm)
+  let outline = max(max(br_edge(u, a1, m1, ins), br_edge(u, m1, tp, ins)), max(br_edge(u, a2, m2, ins), br_edge(u, m2, tp, ins)))
+  # The plate stands thick / 0.84 proud of the cliff; x 0.47 brings the cliff's derived bound (2.53 x 0.84) to 1.
+  let slab = max(cone * 0.84 - thick, -cone * 0.84 - 0.25) * 0.47
+  smax(smax(slab, outline, 0.2), min(a1.y, a2.y) - 0.3 - u.y, 0.1)
+}
+fn br_plates(u: v3) -> f {
+  let cone = br_hull(u)
+  let broad = min(min(br_plate(u, cone, 0.5934, 0.5236, 0.6283, 0.43, 0.48), br_plate(u, cone, 2.7576, 0.5934, 0.6632, 0.42, 0.5)), br_plate(u, cone, 4.7473, 0.5236, 0.5760, 0.44, 0.46))
+  let blades = min(min(br_plate(u, cone, 1.6755, 0.3142, 0.2618, 0.56, 0.32), br_plate(u, cone, 3.7001, 0.3491, 0.2094, 0.6, 0.28)), br_plate(u, cone, 5.7596, 0.4189, 0.2967, 0.54, 0.34))
+  min(broad, blades)
+}
+# A turf ledge (terraces.ledges [G, width, bearing, half-span]): a level tread at the height of G, held out to the
+# radius of G + width, over its arc of bearing.
+fn br_ledge(u: v3, g: f, w: f, bear: f, span: f) -> f {
+  let p0 = br_hull_pt(bear, g)
+  let p1 = br_hull_pt(bear, g + w)
+  let ring = max(max(length([u.x, u.z]) - length([p1.x, p1.z]), u.y - p0.y), p0.y - 0.9 - u.y)
+  let d1 = dot([u.x, u.z], [-sin(bear + span), cos(bear + span)])
+  let d2 = dot([u.x, u.z], [sin(bear - span), -cos(bear - span)])
+  max(ring, max(d1, d2))
+}
+# The cove under the beach plate (beach: bearing 164, span 15, arch 0.7): the rim lifted from the water into an arch.
+fn br_cove[S](b: p3@S, o: p3@S) -> f {
+  map cv = b |> move([6.4040, 1.35, -1.1897]) |> rot_y(2.8623)
+  ellipsoid(cv.p - cv.pt(0.0, 0.0, 0.0), [1.25, 1.2, 1.25])
+}
+fn br_hull_all[S](b: p3@S, o: p3@S, u: v3) -> f {
+  # x 0.39: the cliff's derived bound is 1 + 1.935 (1 + 1.6) / 3.28 = 2.53 (the proof bounds smoothstep's slope in the
+  # rim height at ~8x its true 0.45, so yr counts 1.6 per unit).
+  let hull = max(max(br_hull(u) * 0.39, br_cap(u)), -(u.y + 1.95))
+  let ledges = min(br_ledge(u, 0.6, 0.07, 2.4435, 0.4887), br_ledge(u, 0.66, 0.06, 5.1661, 0.3840))
+  ssub(smin(hull, ledges, 0.12), br_cove(b, o), 0.2)
+}
+fn br_plates_all[S](b: p3@S, o: p3@S, u: v3) -> f = ssub(br_plates(u), br_cove(b, o), 0.2)
+# Sand in the cove (1.4 beyond the rim, its top just over the water), two boulders on it.
+fn br_sand[S](b: p3@S, o: p3@S) -> f {
+  map sd = b |> move([7.0013, 1.65, -1.3474]) |> rot_y(2.8623)
+  ellipsoid(sd.p - sd.pt(0.0, 0.0, 0.0), [1.7, 0.42, 1.3])
+}
+# Rock: the reef shelf (bearing 122, reaching 2.3 beyond the rim, 1.1 half-wide), its three stacks (numbers.ts
+# terraces.stacks, tapering to 0.42 of their girth, leaning by hash), the point (bearing 192, tip 8.4 from the
+# centre, half 1.15, low 0.3) with its mound for the light (top 0.8), and the cove's boulders.
+fn br_rock[S](b: p3@S, o: p3@S) -> f {
+  map sh = b |> move([5.2016, 1.55, -4.4022]) |> rot_y(2.1293)
+  let shelf = ellipsoid(sh.p - sh.pt(0.0, 0.0, 0.0), [1.6, 0.62, 1.1])
+  let s0 = round_cone(b, o + [-5.5040, -2.05, 5.0470], o + [-5.5040 + BrLean0, 0.95, 5.0470 - BrLean0], 0.72, 0.3024)
+  let s1 = round_cone(b, o + [-5.5230, -2.05, 6.1370], o + [-5.5230 + BrLean1, 0.15, 6.1370 - BrLean1], 0.5, 0.21)
+  let s2 = round_cone(b, o + [-5.4160, -2.05, 7.0170], o + [-5.4160 + BrLean2, -0.45, 7.0170 - BrLean2], 0.36, 0.1512)
+  let ridge = round_cone(b, o + [-6.0, -2.25, -0.89], o + [-9.9, -1.95, -1.76], 1.35, 0.8)
+  let mound = ellipsoid(b - (o + [-8.692, -1.6, -1.488]), [1.35, 1.05, 1.35])
+  let boulders = min(sphere(b - (o + [-6.9907, -1.22, 2.2733]), 0.2), sphere(b - (o + [-7.3180, -1.2, 1.2512]), 0.27))
+  min(min(shelf, min(min(s0, s1), s2)), min(smin(ridge, mound, 0.4), boulders))
+}
+
+# ---- the beacon (back/beacon.ts on the terraces' light: height 3.6, girth 0.64 to 0.46, crust 0.3, size 1, lean 0.24
+# out along the point, foot 0.3 into the mound at (-8.692, -0.85, -1.488)) ----
+# Tower space: y up the leaning axis. dir = br_unit(up + 0.24 (cos 192, 0, sin 192)).
+const BrTowerFoot = [-8.692, -0.85, -1.488]
+const BrTowerDir = [-0.22827, 0.97238, -0.04852]
+fn br_tower[S](b: p3@S, o: p3@S) -> f {
+  map tw = b |> move([8.692, 0.85, 1.488]) |> rot_x(-0.049862) |> rot_z(0.230229)
+  # Brick above, its foot flared 0.13 g0 into a crust over the lower 0.3.
+  min(round_cone(tw.p, tw.pt(0.0, 0.0, 0.0), tw.pt(0.0, 3.6, 0.0), 0.72, 0.46), round_cone(tw.p, tw.pt(0.0, -0.2, 0.0), tw.pt(0.0, 1.08, 0.0), 0.83, 0.6))
+}
+fn br_gallery[S](b: p3@S, o: p3@S) -> f {
+  map tw = b |> move([8.692, 0.85, 1.488]) |> rot_x(-0.049862) |> rot_z(0.230229)
+  let v = tw.p - tw.pt(0.0, 0.0, 0.0)
+  # The gallery ring at 0.93 of the tower, radius g1 + 0.2, girth 0.13 (a torus: x 0.7071 for L = 1).
+  (length([length([v.x, v.z]) - 0.66, v.y - 3.348]) - 0.13) * 0.7071
+}
+# The lantern room (LANTERN 1.5 at 0.985 of the tower): a glass drum r 0.5 for its lower half, a black dome roof r 0.625
+# swelling over the eaves drawn up to a finial ball; two shutter boards hang shut over the glass either side.
+fn br_lantern[S](b: p3@S, o: p3@S) -> f {
+  map tw = b |> move([8.692, 0.85, 1.488]) |> rot_x(-0.049862) |> rot_z(0.230229)
+  let v = tw.p - tw.pt(0.0, 0.0, 0.0)
+  let glass = max(length([v.x, v.z]) - 0.5, abs(v.y - 3.921) - 0.375)
+  let roof = max(ellipsoid(v - [0.0, 4.296, 0.0], [0.66, 0.6, 0.66]), 4.27 - v.y)
+  let finial = min(capsule(tw.p, tw.pt(0.0, 4.75, 0.0), tw.pt(0.0, 5.0, 0.0), 0.04), sphere(v - [0.0, 4.956, 0.0], 0.125))
+  min(min(glass, roof), finial)
+}
+fn br_shutters[S](b: p3@S, o: p3@S) -> f {
+  map tw = b |> move([8.692, 0.85, 1.488]) |> rot_x(-0.049862) |> rot_z(0.230229)
+  let v = tw.p - tw.pt(0.0, 0.0, 0.0)
+  min(round_box(v - [0.0, 3.951, 0.56], [0.17, 0.345, 0.03], 0.01), round_box(v - [0.0, 3.951, -0.56], [0.17, 0.345, 0.03], 0.01))
+}
+# Two gulls (lighthouse.ts `gullsRound`, k = 0.62) wheeling round the lantern's top: cream Vs that flap.
+fn br_gull[S](b: p3@S, o: p3@S, i: f, t: f) -> f {
+  let top = BrTowerFoot + BrTowerDir * 5.046
+  let turn = t * select(0.42, -0.33, i > 0.5) + 1.3 * i
+  let rho = (2.2 + 0.55 * i) * 0.62
+  let c = top + [cos(turn) * rho, (0.9 + 0.45 * i) * 0.62 + sin(0.7 * t + i) * 0.217, sin(turn) * rho]
+  let rad = [cos(turn), 0.0, sin(turn)]
+  let flap = sin(t * (6.5 + 0.7 * i) + 2.1 * i)
+  let tip_up = [0.0, 0.1116 + flap * 0.1612, 0.0]
+  let w0 = o + (c - rad * 0.341 + tip_up)
+  let w1 = o + (c - rad * 0.124)
+  let w2 = o + c
+  let w3 = o + (c + rad * 0.124)
+  let w4 = o + (c + rad * 0.341 + tip_up)
+  min(min(capsule(b, w0, w1, 0.03), capsule(b, w1, w2, 0.05)), min(capsule(b, w2, w3, 0.05), capsule(b, w3, w4, 0.03)))
+}
+fn br_gulls[S](b: p3@S, o: p3@S, t: f) -> f = min(br_gull(b, o, 0.0, t), br_gull(b, o, 1.0, t))
+
+# BEGIN generated by preview_bruiser_stilt.py --emit-loft (trees on the groves, sea growth by lib/growth.ts recipes)
+const BrLean0 = 0.0036
+const BrLean1 = 0.0167
+const BrLean2 = 0.0360
+# Nine broadleaf trees: a leaning trunk (round cone 0.16 to 0.1, 0.3 into the turf) and three crown blobs.
+fn br_trunks[S](b: p3@S, o: p3@S) -> f {
+  var d = 1e5
+  d = min(d, round_cone(b, o + [-1.6980, 3.0056, -1.3268], o + [-1.8348, 4.7833, -1.3033], 0.16, 0.1))
+  d = min(d, round_cone(b, o + [-1.1178, 2.9481, -0.9797], o + [-1.0988, 4.4400, -1.0419], 0.16, 0.1))
+  d = min(d, round_cone(b, o + [-1.6667, 3.1409, -0.7949], o + [-1.7435, 4.9110, -0.7746], 0.16, 0.1))
+  d = min(d, round_cone(b, o + [-2.1538, 3.1366, -1.0892], o + [-2.1345, 4.8384, -1.0983], 0.16, 0.1))
+  d = min(d, round_cone(b, o + [-2.2754, 2.9307, -1.6791], o + [-2.2848, 4.6921, -1.5954], 0.16, 0.1))
+  d = min(d, round_cone(b, o + [-1.1359, 2.9135, 1.1363], o + [-1.3036, 4.7307, 1.1229], 0.16, 0.1))
+  d = min(d, round_cone(b, o + [-1.6390, 3.0732, 1.0618], o + [-1.6521, 4.8522, 0.8834], 0.16, 0.1))
+  d = min(d, round_cone(b, o + [-1.0963, 3.0228, 0.5418], o + [-1.2808, 4.8523, 0.4729], 0.16, 0.1))
+  d = min(d, round_cone(b, o + [-0.5818, 2.7073, 1.0258], o + [-0.6471, 4.4571, 1.1934], 0.16, 0.1))
+  d
+}
+fn br_crowns[S](b: p3@S, o: p3@S) -> f {
+  var d = 1e5
+  d = min(d, sphere(b - (o + [-1.8348, 5.1333, -1.3033]), 0.4987))
+  d = min(d, sphere(b - (o + [-1.3848, 4.8333, -1.0033]), 0.3657))
+  d = min(d, sphere(b - (o + [-2.2348, 4.8833, -1.6533]), 0.3990))
+  d = min(d, sphere(b - (o + [-1.0988, 4.7900, -1.0419]), 0.4023))
+  d = min(d, sphere(b - (o + [-0.6488, 4.4900, -0.7419]), 0.2950))
+  d = min(d, sphere(b - (o + [-1.4988, 4.5400, -1.3919]), 0.3218))
+  d = min(d, sphere(b - (o + [-1.7435, 5.2610, -0.7746]), 0.4961))
+  d = min(d, sphere(b - (o + [-1.2935, 4.9610, -0.4746]), 0.3638))
+  d = min(d, sphere(b - (o + [-2.1435, 5.0110, -1.1246]), 0.3969))
+  d = min(d, sphere(b - (o + [-2.1345, 5.1884, -1.0983]), 0.4731))
+  d = min(d, sphere(b - (o + [-1.6845, 4.8884, -0.7983]), 0.3470))
+  d = min(d, sphere(b - (o + [-2.5345, 4.9384, -1.4483]), 0.3785))
+  d = min(d, sphere(b - (o + [-2.2848, 5.0421, -1.5954]), 0.4932))
+  d = min(d, sphere(b - (o + [-1.8348, 4.7421, -1.2954]), 0.3617))
+  d = min(d, sphere(b - (o + [-2.6848, 4.7921, -1.9454]), 0.3946))
+  d = min(d, sphere(b - (o + [-1.3036, 5.0807, 1.1229]), 0.5120))
+  d = min(d, sphere(b - (o + [-0.8536, 4.7807, 1.4229]), 0.3755))
+  d = min(d, sphere(b - (o + [-1.7036, 4.8307, 0.7729]), 0.4096))
+  d = min(d, sphere(b - (o + [-1.6521, 5.2022, 0.8834]), 0.4991))
+  d = min(d, sphere(b - (o + [-1.2021, 4.9022, 1.1834]), 0.3660))
+  d = min(d, sphere(b - (o + [-2.0521, 4.9522, 0.5334]), 0.3993))
+  d = min(d, sphere(b - (o + [-1.2808, 5.2023, 0.4729]), 0.5162))
+  d = min(d, sphere(b - (o + [-0.8308, 4.9023, 0.7729]), 0.3786))
+  d = min(d, sphere(b - (o + [-1.6808, 4.9523, 0.1229]), 0.4130))
+  d = min(d, sphere(b - (o + [-0.6471, 4.8071, 1.1934]), 0.4893))
+  d = min(d, sphere(b - (o + [-0.1971, 4.5071, 1.4934]), 0.3588))
+  d = min(d, sphere(b - (o + [-1.0471, 4.5571, 0.8434]), 0.3915))
+  d
+}
+fn br_crowns_lined[S](b: p3@S, o: p3@S) -> f {
+  var d = 1e5
+  d = min(d, sphere(b - (o + [-1.8348, 5.1333, -1.3033]), 0.4987))
+  d = min(d, sphere(b - (o + [-2.2348, 4.8833, -1.6533]), 0.3990))
+  d = min(d, sphere(b - (o + [-1.2935, 4.9610, -0.4746]), 0.3638))
+  d = min(d, sphere(b - (o + [-2.1435, 5.0110, -1.1246]), 0.3969))
+  d = min(d, sphere(b - (o + [-1.6845, 4.8884, -0.7983]), 0.3470))
+  d = min(d, sphere(b - (o + [-2.5345, 4.9384, -1.4483]), 0.3785))
+  d = min(d, sphere(b - (o + [-2.6848, 4.7921, -1.9454]), 0.3946))
+  d = min(d, sphere(b - (o + [-1.2021, 4.9022, 1.1834]), 0.3660))
+  d = min(d, sphere(b - (o + [-0.8308, 4.9023, 0.7729]), 0.3786))
+  d = min(d, sphere(b - (o + [-1.0471, 4.5571, 0.8434]), 0.3915))
+  d
+}
+# 94 barnacle cones.
+fn br_barnacles[S](b: p3@S, o: p3@S) -> f {
+  var d = 1e5
+  d = min(d, round_cone(b, o + [-8.9348, -0.5013, -1.8493], o + [-9.0879, -0.1116, -2.0123], 0.3907, 0.1641))
+  d = min(d, round_cone(b, o + [-8.5445, -0.5526, -2.6038], o + [-8.6388, -0.2693, -2.6817], 0.2683, 0.1127))
+  d = min(d, round_cone(b, o + [-9.1431, -0.8606, -2.3070], o + [-9.2401, -0.6174, -2.4022], 0.2423, 0.1018))
+  d = min(d, round_cone(b, o + [-9.1532, -0.8892, -2.3530], o + [-9.2708, -0.6639, -2.4266], 0.2300, 0.0966))
+  d = min(d, round_cone(b, o + [-9.5138, -0.7154, -1.5158], o + [-9.6614, -0.4724, -1.5564], 0.2497, 0.1049))
+  d = min(d, round_cone(b, o + [-9.3021, -0.4195, -1.3521], o + [-9.4138, -0.2405, -1.4175], 0.1921, 0.0807))
+  d = min(d, round_cone(b, o + [-9.1626, -0.5596, -1.6934], o + [-9.3015, -0.2310, -1.7250], 0.3114, 0.1308))
+  d = min(d, round_cone(b, o + [-8.8141, -0.2033, -1.6942], o + [-8.9148, -0.0455, -1.7416], 0.1679, 0.0705))
+  d = min(d, round_cone(b, o + [-8.6447, -0.2834, -2.0359], o + [-8.7554, -0.0940, -2.1506], 0.2153, 0.0904))
+  d = min(d, round_cone(b, o + [-9.3242, -0.8279, -2.0599], o + [-9.3691, -0.6566, -2.1176], 0.1619, 0.0680))
+  d = min(d, round_cone(b, o + [-9.5016, -0.5161, -1.2364], o + [-9.6050, -0.3537, -1.3409], 0.1906, 0.0800))
+  d = min(d, round_cone(b, o + [-9.4935, -0.4611, -1.1858], o + [-9.5537, -0.3117, -1.2516], 0.1513, 0.0635))
+  d = min(d, round_cone(b, o + [-8.1990, -0.7748, -2.1578], o + [-8.0210, -0.4980, -2.2258], 0.2922, 0.1227))
+  d = min(d, round_cone(b, o + [-8.1274, -0.5744, -1.7077], o + [-8.0517, -0.4501, -1.7672], 0.1367, 0.0574))
+  d = min(d, round_cone(b, o + [-7.7145, -1.1560, -2.1624], o + [-7.6215, -0.9848, -2.1677], 0.1695, 0.0712))
+  d = min(d, round_cone(b, o + [-7.6724, -1.0697, -1.8059], o + [-7.5551, -0.8615, -1.8879], 0.2197, 0.0923))
+  d = min(d, round_cone(b, o + [-8.2658, -0.8914, -2.7632], o + [-8.1918, -0.7563, -2.8009], 0.1379, 0.0579))
+  d = min(d, round_cone(b, o + [-8.5637, -0.4702, -2.3088], o + [-8.4380, -0.2674, -2.3857], 0.2180, 0.0915))
+  d = min(d, round_cone(b, o + [-8.2204, -0.7111, -2.0896], o + [-8.0480, -0.4824, -2.1770], 0.2604, 0.1094))
+  d = min(d, round_cone(b, o + [-8.3098, -0.4553, -1.8183], o + [-8.2261, -0.3382, -1.8832], 0.1373, 0.0577))
+  d = min(d, round_cone(b, o + [-7.9511, -0.7878, -1.7725], o + [-7.8476, -0.6073, -1.8377], 0.1896, 0.0796))
+  d = min(d, round_cone(b, o + [-8.0950, -0.8928, -2.4023], o + [-8.0361, -0.7522, -2.4116], 0.1328, 0.0558))
+  d = min(d, round_cone(b, o + [-8.6138, -0.5079, -2.5237], o + [-8.5124, -0.2984, -2.5561], 0.2044, 0.0858))
+  d = min(d, round_cone(b, o + [-8.4905, -0.5412, -2.3432], o + [-8.4195, -0.3369, -2.4146], 0.1981, 0.0832))
+  d = min(d, round_cone(b, o + [-8.8493, -0.9084, -0.6202], o + [-8.8270, -0.6712, -0.4446], 0.2573, 0.1081))
+  d = min(d, round_cone(b, o + [-9.2797, -0.7561, -0.7741], o + [-9.2894, -0.5896, -0.6616], 0.1749, 0.0734))
+  d = min(d, round_cone(b, o + [-9.4077, -0.9719, -0.5536], o + [-9.4321, -0.8254, -0.4840], 0.1427, 0.0599))
+  d = min(d, round_cone(b, o + [-8.7139, -1.1606, -0.3142], o + [-8.7130, -0.9734, -0.2309], 0.1782, 0.0748))
+  d = min(d, round_cone(b, o + [-8.4280, -0.9995, -0.4273], o + [-8.4080, -0.8703, -0.3413], 0.1361, 0.0572))
+  d = min(d, round_cone(b, o + [-8.2733, -0.8557, -0.5858], o + [-8.2726, -0.6601, -0.4770], 0.1947, 0.0818))
+  d = min(d, round_cone(b, o + [-9.0755, -0.7985, -0.7394], o + [-9.0463, -0.5616, -0.6235], 0.2307, 0.0969))
+  d = min(d, round_cone(b, o + [-9.2390, -0.5805, -0.9404], o + [-9.2581, -0.4169, -0.8521], 0.1625, 0.0683))
+  d = min(d, round_cone(b, o + [-9.4968, -0.5846, -0.9367], o + [-9.4885, -0.4876, -0.8506], 0.1130, 0.0475))
+  d = min(d, round_cone(b, o + [-9.2302, -1.1175, -0.3959], o + [-9.2128, -0.9613, -0.3136], 0.1543, 0.0648))
+  d = min(d, round_cone(b, o + [-8.8648, -1.0329, -0.4341], o + [-8.8722, -0.9177, -0.3358], 0.1319, 0.0554))
+  d = min(d, round_cone(b, o + [-8.6231, -0.7434, -0.7094], o + [-8.6070, -0.5897, -0.6387], 0.1478, 0.0621))
+  d = min(d, round_cone(b, o + [-9.6992, -0.9216, -1.0627], o + [-9.9205, -0.5486, -0.8700], 0.4127, 0.1733))
+  d = min(d, round_cone(b, o + [-9.5777, -0.4262, -1.5532], o + [-9.7058, -0.2019, -1.4853], 0.2323, 0.0975))
+  d = min(d, round_cone(b, o + [-10.3997, -1.0365, -1.6172], o + [-10.5580, -0.7911, -1.5213], 0.2673, 0.1123))
+  d = min(d, round_cone(b, o + [-9.7837, -1.2374, -0.5287], o + [-9.8889, -1.0163, -0.4232], 0.2318, 0.0974))
+  d = min(d, round_cone(b, o + [-9.2379, -0.8399, -0.5647], o + [-9.4166, -0.5512, -0.4082], 0.3251, 0.1365))
+  d = min(d, round_cone(b, o + [-9.1558, -0.5514, -0.8412], o + [-9.2366, -0.3149, -0.7699], 0.2260, 0.0949))
+  d = min(d, round_cone(b, o + [-1.2011, -0.1849, 4.1620], o + [-1.1299, 0.2017, 4.4001], 0.3997, 0.1679))
+  d = min(d, round_cone(b, o + [-1.8897, -0.1434, 4.5443], o + [-1.8337, 0.0015, 4.7243], 0.2068, 0.0869))
+  d = min(d, round_cone(b, o + [-1.8803, -0.0443, 4.4681], o + [-1.8418, 0.1131, 4.6570], 0.2164, 0.0909))
+  d = min(d, round_cone(b, o + [-0.3164, -0.3068, 3.9190], o + [-0.2151, -0.1512, 4.0616], 0.2036, 0.0855))
+  d = min(d, round_cone(b, o + [-0.3350, -0.1975, 3.8592], o + [-0.2558, -0.0423, 3.9925], 0.1908, 0.0801))
+  d = min(d, round_cone(b, o + [-1.8945, 0.4412, 4.1496], o + [-1.7929, 0.6038, 4.2880], 0.2057, 0.0864))
+  d = min(d, round_cone(b, o + [-0.3024, 1.8380, 2.1152], o + [-0.2164, 2.0147, 2.2635], 0.2141, 0.0899))
+  d = min(d, round_cone(b, o + [-0.5824, 2.1229, 2.1744], o + [-0.5188, 2.2277, 2.2577], 0.1289, 0.0541))
+  d = min(d, round_cone(b, o + [-0.3186, 1.4936, 2.4490], o + [-0.2650, 1.6379, 2.5429], 0.1568, 0.0658))
+  d = min(d, round_cone(b, o + [-0.1333, 1.5800, 2.2331], o + [-0.0775, 1.6914, 2.2850], 0.1173, 0.0493))
+  d = min(d, round_cone(b, o + [0.0359, 1.4699, 2.1456], o + [0.1291, 1.6307, 2.2021], 0.1690, 0.0710))
+  d = min(d, round_cone(b, o + [-0.1297, 1.9800, 1.9027], o + [-0.0819, 2.0654, 1.9735], 0.1051, 0.0441))
+  d = min(d, round_cone(b, o + [-5.1672, -0.8759, 3.3212], o + [-5.3525, -0.6157, 3.6359], 0.3900, 0.1638))
+  d = min(d, round_cone(b, o + [-5.3638, -0.3656, 2.9480], o + [-5.4599, -0.1755, 3.0554], 0.2075, 0.0871))
+  d = min(d, round_cone(b, o + [-5.8805, -1.2476, 3.1555], o + [-5.9969, -1.0682, 3.2729], 0.2121, 0.0891))
+  d = min(d, round_cone(b, o + [-5.2690, -1.4376, 3.7012], o + [-5.3357, -1.3007, 3.8748], 0.2008, 0.0843))
+  d = min(d, round_cone(b, o + [-4.9115, -1.1606, 3.7431], o + [-5.0142, -0.9735, 3.9441], 0.2549, 0.1071))
+  d = min(d, round_cone(b, o + [-4.4474, -0.8340, 3.8771], o + [-4.4994, -0.6421, 3.9999], 0.2032, 0.0853))
+  d = min(d, round_cone(b, o + [-3.3424, 1.3841, 3.0512], o + [-3.3638, 1.5055, 3.2164], 0.1792, 0.0752))
+  d = min(d, round_cone(b, o + [-3.5890, 1.3837, 2.9840], o + [-3.6028, 1.4945, 3.0990], 0.1394, 0.0585))
+  d = min(d, round_cone(b, o + [-3.4038, 1.1353, 3.2113], o + [-3.4207, 1.2110, 3.2698], 0.0845, 0.0355))
+  d = min(d, round_cone(b, o + [-3.3368, 1.1121, 3.2271], o + [-3.3700, 1.2385, 3.3059], 0.1327, 0.0557))
+  d = min(d, round_cone(b, o + [-3.1179, 1.1194, 3.3031], o + [-3.1261, 1.2177, 3.3994], 0.1198, 0.0503))
+  d = min(d, round_cone(b, o + [-2.9953, 1.4477, 3.1637], o + [-3.0247, 1.5277, 3.2536], 0.1077, 0.0453))
+  d = min(d, round_cone(b, o + [-4.5993, -0.5862, -3.5602], o + [-4.7025, -0.2813, -3.8625], 0.3839, 0.1613))
+  d = min(d, round_cone(b, o + [-4.0340, -0.5335, -3.8680], o + [-4.0978, -0.3090, -4.1053], 0.2894, 0.1216))
+  d = min(d, round_cone(b, o + [-4.6412, -1.1120, -3.9086], o + [-4.7557, -0.8870, -4.0518], 0.2524, 0.1060))
+  d = min(d, round_cone(b, o + [-4.6044, -1.2912, -4.0347], o + [-4.7040, -1.0547, -4.1665], 0.2509, 0.1054))
+  d = min(d, round_cone(b, o + [-5.1863, -0.7957, -3.4351], o + [-5.2345, -0.5881, -3.6316], 0.2520, 0.1058))
+  d = min(d, round_cone(b, o + [-4.4757, 0.1130, -3.2736], o + [-4.5682, 0.2761, -3.4810], 0.2431, 0.1021))
+  d = min(d, round_cone(b, o + [-0.0804, -0.0065, -3.4575], o + [0.0257, 0.3397, -3.7709], 0.4164, 0.1749))
+  d = min(d, round_cone(b, o + [0.4412, 0.2987, -3.0472], o + [0.4823, 0.4855, -3.2015], 0.2136, 0.0897))
+  d = min(d, round_cone(b, o + [0.3492, -0.6400, -3.7596], o + [0.4346, -0.4430, -3.8874], 0.2173, 0.0913))
+  d = min(d, round_cone(b, o + [-0.1979, -0.4792, -3.8988], o + [-0.0139, -0.2261, -4.1072], 0.3269, 0.1373))
+  d = min(d, round_cone(b, o + [-0.7568, 0.4691, -3.5874], o + [-0.6922, 0.6854, -3.7173], 0.2265, 0.0951))
+  d = min(d, round_cone(b, o + [-0.0034, 0.5530, -3.1146], o + [0.1099, 0.7371, -3.2334], 0.2145, 0.0901))
+  d = min(d, round_cone(b, o + [-4.4254, -1.0720, 4.5880], o + [-4.4147, -0.7393, 4.6265], 0.2913, 0.1224))
+  d = min(d, round_cone(b, o + [-4.8816, -1.0450, 4.5006], o + [-4.8936, -0.7993, 4.5143], 0.2143, 0.0900))
+  d = min(d, round_cone(b, o + [-4.1231, -1.0508, 4.9266], o + [-4.1420, -0.7895, 4.8833], 0.2310, 0.0970))
+  d = min(d, round_cone(b, o + [-4.4569, -1.0323, 4.0236], o + [-4.4582, -0.8294, 4.0509], 0.1780, 0.0748))
+  d = min(d, round_cone(b, o + [-0.0360, 2.5747, 0.2545], o + [0.1976, 2.8466, 0.2767], 0.3123, 0.1312))
+  d = min(d, round_cone(b, o + [0.1220, 2.2981, 0.8425], o + [0.2563, 2.4941, 0.8835], 0.2097, 0.0881))
+  d = min(d, round_cone(b, o + [0.0943, 2.5640, -0.4525], o + [0.2618, 2.7153, -0.4348], 0.1969, 0.0827))
+  d = min(d, round_cone(b, o + [0.0381, 2.6096, -0.1974], o + [0.1893, 2.7762, -0.1784], 0.1964, 0.0825))
+  d = min(d, round_cone(b, o + [-3.8382, 2.4979, 2.0252], o + [-3.9586, 2.6750, 2.1979], 0.2392, 0.1005))
+  d = min(d, round_cone(b, o + [-4.0149, 2.8955, 1.6881], o + [-4.0987, 2.9985, 1.7952], 0.1483, 0.0623))
+  d = min(d, round_cone(b, o + [-4.1198, 2.1829, 2.0730], o + [-4.1885, 2.3329, 2.1497], 0.1582, 0.0664))
+  d = min(d, round_cone(b, o + [-3.5582, 2.5370, 2.2534], o + [-3.6315, 2.6319, 2.3151], 0.1173, 0.0493))
+  d = min(d, round_cone(b, o + [-3.5163, 2.3940, -2.3102], o + [-3.6003, 2.6168, -2.4507], 0.2404, 0.1010))
+  d = min(d, round_cone(b, o + [-3.0577, 2.4709, -2.5327], o + [-3.1242, 2.5518, -2.6236], 0.1206, 0.0506))
+  d = min(d, round_cone(b, o + [-3.4144, 2.0213, -2.6167], o + [-3.4419, 2.1320, -2.7550], 0.1559, 0.0655))
+  d = min(d, round_cone(b, o + [-3.9471, 2.5247, -2.0858], o + [-3.9940, 2.6216, -2.1589], 0.1132, 0.0475))
+  d
+}
+# 49 mussel cones.
+fn br_mussels[S](b: p3@S, o: p3@S) -> f {
+  var d = 1e5
+  d = min(d, round_cone(b, o + [-9.4611, -0.8543, -1.9575], o + [-9.4461, -0.6736, -2.1370], 0.0655, 0.0766))
+  d = min(d, round_cone(b, o + [-9.5468, -0.8543, -1.8348], o + [-9.6680, -0.5256, -1.9195], 0.0655, 0.1081))
+  d = min(d, round_cone(b, o + [-9.6324, -0.8543, -1.7122], o + [-9.8326, -0.6489, -1.6270], 0.0655, 0.0898))
+  d = min(d, round_cone(b, o + [-7.8162, -0.7707, -1.5651], o + [-7.6736, -0.6226, -1.4782], 0.0509, 0.0669))
+  d = min(d, round_cone(b, o + [-7.8649, -0.7707, -1.6708], o + [-7.7412, -0.4791, -1.7278], 0.0509, 0.0966))
+  d = min(d, round_cone(b, o + [-7.9137, -0.7707, -1.7765], o + [-7.9035, -0.5930, -1.9439], 0.0509, 0.0733))
+  d = min(d, round_cone(b, o + [-8.7115, -0.7997, -0.6221], o + [-8.8199, -0.6909, -0.5633], 0.0421, 0.0493))
+  d = min(d, round_cone(b, o + [-8.6158, -0.7997, -0.6128], o + [-8.6260, -0.5861, -0.5083], 0.0421, 0.0714))
+  d = min(d, round_cone(b, o + [-8.5200, -0.7997, -0.6034], o + [-8.4229, -0.6853, -0.5269], 0.0421, 0.0505))
+  d = min(d, round_cone(b, o + [-9.7842, -0.8701, -1.0495], o + [-10.0565, -0.5741, -1.1527], 0.0975, 0.1246))
+  d = min(d, round_cone(b, o + [-9.7133, -0.8701, -0.9636], o + [-10.0087, -0.5050, -0.9449], 0.0975, 0.1410))
+  d = min(d, round_cone(b, o + [-9.6423, -0.8701, -0.8777], o + [-9.8577, -0.3726, -0.6997], 0.0975, 0.1712))
+  d = min(d, round_cone(b, o + [-9.5713, -0.8701, -0.7918], o + [-9.6436, -0.4675, -0.4895], 0.0975, 0.1526))
+  d = min(d, round_cone(b, o + [-9.5003, -0.8701, -0.7059], o + [-9.4475, -0.5885, -0.4471], 0.0975, 0.1158))
+  d = min(d, round_cone(b, o + [-0.4732, -0.1057, 3.8688], o + [-0.6736, 0.2132, 4.2686], 0.1070, 0.1648))
+  d = min(d, round_cone(b, o + [-0.3625, -0.1057, 3.8169], o + [-0.4170, 0.2817, 4.1620], 0.1070, 0.1565))
+  d = min(d, round_cone(b, o + [-0.2517, -0.1057, 3.7650], o + [-0.0588, 0.3855, 4.1764], 0.1070, 0.2007))
+  d = min(d, round_cone(b, o + [-0.1410, -0.1057, 3.7130], o + [0.2255, 0.3122, 3.9478], 0.1070, 0.1810))
+  d = min(d, round_cone(b, o + [-0.0302, -0.1057, 3.6611], o + [0.3532, 0.1730, 3.7513], 0.1070, 0.1448))
+  d = min(d, round_cone(b, o + [-0.4636, 1.8890, 2.2905], o + [-0.4959, 2.0149, 2.4465], 0.0492, 0.0609))
+  d = min(d, round_cone(b, o + [-0.4216, 1.8890, 2.2531], o + [-0.3967, 2.0828, 2.4304], 0.0492, 0.0792))
+  d = min(d, round_cone(b, o + [-0.3797, 1.8890, 2.2156], o + [-0.2666, 2.1482, 2.3422], 0.0492, 0.0930))
+  d = min(d, round_cone(b, o + [-0.3377, 1.8890, 2.1782], o + [-0.1592, 2.0840, 2.2253], 0.0492, 0.0806))
+  d = min(d, round_cone(b, o + [-0.2958, 1.8890, 2.1407], o + [-0.1471, 2.0129, 2.1249], 0.0492, 0.0583))
+  d = min(d, round_cone(b, o + [-4.5903, -0.6958, 3.7280], o + [-4.8294, -0.5190, 3.7420], 0.0770, 0.0893))
+  d = min(d, round_cone(b, o + [-4.5177, -0.6958, 3.7777], o + [-4.8093, -0.3755, 3.9001], 0.0770, 0.1350))
+  d = min(d, round_cone(b, o + [-4.4451, -0.6958, 3.8275], o + [-4.5784, -0.3765, 4.0220], 0.0770, 0.1191))
+  d = min(d, round_cone(b, o + [-4.3725, -0.6958, 3.8772], o + [-4.3764, -0.4334, 4.1220], 0.0770, 0.1077))
+  d = min(d, round_cone(b, o + [-4.2999, -0.6958, 3.9270], o + [-4.2189, -0.5037, 4.1958], 0.0770, 0.1021))
+  d = min(d, round_cone(b, o + [-3.4595, 1.3224, 3.0929], o + [-3.5886, 1.4123, 3.1414], 0.0417, 0.0494))
+  d = min(d, round_cone(b, o + [-3.4144, 1.3224, 3.1083], o + [-3.5303, 1.4575, 3.2042], 0.0417, 0.0607))
+  d = min(d, round_cone(b, o + [-3.3692, 1.3224, 3.1237], o + [-3.4224, 1.5503, 3.2794], 0.0417, 0.0843))
+  d = min(d, round_cone(b, o + [-3.3241, 1.3224, 3.1392], o + [-3.2857, 1.4785, 3.3148], 0.0417, 0.0714))
+  d = min(d, round_cone(b, o + [-3.2790, 1.3224, 3.1546], o + [-3.1982, 1.4264, 3.2815], 0.0417, 0.0549))
+  d = min(d, round_cone(b, o + [-4.1329, -0.9598, -4.1319], o + [-3.9920, -0.7152, -4.4513], 0.0905, 0.1279))
+  d = min(d, round_cone(b, o + [-4.2245, -0.9598, -4.0838], o + [-4.1935, -0.6067, -4.4327], 0.0905, 0.1492))
+  d = min(d, round_cone(b, o + [-4.3161, -0.9598, -4.0357], o + [-4.4989, -0.5000, -4.3839], 0.0905, 0.1815))
+  d = min(d, round_cone(b, o + [-4.4077, -0.9598, -3.9876], o + [-4.6657, -0.6765, -4.1377], 0.0905, 0.1235))
+  d = min(d, round_cone(b, o + [-4.4993, -0.9598, -3.9395], o + [-4.8082, -0.7441, -4.0001], 0.0905, 0.1145))
+  d = min(d, round_cone(b, o + [-0.2226, -0.2991, -3.8620], o + [0.1754, -0.0119, -3.9264], 0.1005, 0.1485))
+  d = min(d, round_cone(b, o + [-0.3230, -0.2991, -3.9179], o + [0.0056, 0.0468, -4.1015], 0.1005, 0.1534))
+  d = min(d, round_cone(b, o + [-0.4233, -0.2991, -3.9737], o + [-0.2383, 0.2645, -4.3062], 0.1005, 0.2040))
+  d = min(d, round_cone(b, o + [-0.5237, -0.2991, -4.0295], o + [-0.5450, 0.0488, -4.3813], 0.1005, 0.1486))
+  d = min(d, round_cone(b, o + [-0.6240, -0.2991, -4.0853], o + [-0.7825, -0.0105, -4.4784], 0.1005, 0.1538))
+  d = min(d, round_cone(b, o + [-4.8329, -1.0089, 4.9455], o + [-5.0382, -0.7291, 4.9334], 0.0681, 0.1042))
+  d = min(d, round_cone(b, o + [-4.7551, -1.0089, 4.9455], o + [-4.8804, -0.6671, 4.9159], 0.0681, 0.1096))
+  d = min(d, round_cone(b, o + [-4.6773, -1.0089, 4.9455], o + [-4.6773, -0.6409, 4.9055], 0.0681, 0.1111))
+  d = min(d, round_cone(b, o + [-4.5994, -1.0089, 4.9455], o + [-4.4603, -0.6295, 4.9063], 0.0681, 0.1218))
+  d = min(d, round_cone(b, o + [-4.5216, -1.0089, 4.9455], o + [-4.3328, -0.7515, 4.9462], 0.0681, 0.0958))
+  d
+}
+# 95 coral cones.
+fn br_corals[S](b: p3@S, o: p3@S) -> f {
+  var d = 1e5
+  d = min(d, round_cone(b, o + [-9.2935, -0.8039, -0.6568], o + [-9.5089, -0.2481, -0.4789], 0.1617, 0.1306))
+  d = min(d, round_cone(b, o + [-9.5287, -0.2666, -0.4625], o + [-9.9429, 0.0422, -0.5407], 0.1244, 0.1058))
+  d = min(d, round_cone(b, o + [-9.9429, 0.0422, -0.5407], o + [-10.1949, 0.2496, -0.6672], 0.0933, 0.1182))
+  d = min(d, round_cone(b, o + [-9.9429, 0.0422, -0.5407], o + [-10.1004, 0.3773, -0.4430], 0.0933, 0.1182))
+  d = min(d, round_cone(b, o + [-9.5287, -0.2666, -0.4625], o + [-9.7560, 0.2238, -0.1545], 0.1244, 0.1058))
+  d = min(d, round_cone(b, o + [-9.7560, 0.2238, -0.1545], o + [-9.9333, 0.5056, -0.1369], 0.0933, 0.1182))
+  d = min(d, round_cone(b, o + [-9.7560, 0.2238, -0.1545], o + [-9.7596, 0.4925, 0.0624], 0.0933, 0.1182))
+  d = min(d, round_cone(b, o + [-9.5287, -0.2666, -0.4625], o + [-9.4627, 0.0393, -0.0440], 0.1244, 0.1058))
+  d = min(d, round_cone(b, o + [-9.4627, 0.0393, -0.0440], o + [-9.5577, 0.4358, 0.1158], 0.0933, 0.1182))
+  d = min(d, round_cone(b, o + [-9.4627, 0.0393, -0.0440], o + [-9.3368, 0.2863, 0.2796], 0.0933, 0.1182))
+  d = min(d, round_cone(b, o + [-1.0223, 0.1307, 3.9260], o + [-0.8833, 0.6012, 4.2224], 0.1490, 0.1204))
+  d = min(d, round_cone(b, o + [-0.8724, 0.5740, 4.2457], o + [-1.0296, 0.8851, 4.5778], 0.1146, 0.0974))
+  d = min(d, round_cone(b, o + [-1.0296, 0.8851, 4.5778], o + [-1.1990, 1.0899, 4.7676], 0.0860, 0.1089))
+  d = min(d, round_cone(b, o + [-1.0296, 0.8851, 4.5778], o + [-0.9701, 1.2309, 4.7361], 0.0860, 0.1089))
+  d = min(d, round_cone(b, o + [-0.8724, 0.5740, 4.2457], o + [-0.7760, 1.0741, 4.5087], 0.1146, 0.0974))
+  d = min(d, round_cone(b, o + [-0.7760, 1.0741, 4.5087], o + [-0.8574, 1.3757, 4.6795], 0.0860, 0.1089))
+  d = min(d, round_cone(b, o + [-0.7760, 1.0741, 4.5087], o + [-0.5980, 1.4008, 4.5689], 0.0860, 0.1089))
+  d = min(d, round_cone(b, o + [-0.8724, 0.5740, 4.2457], o + [-0.5031, 0.8758, 4.3118], 0.1146, 0.0974))
+  d = min(d, round_cone(b, o + [-0.5031, 0.8758, 4.3118], o + [-0.4133, 1.2019, 4.4356], 0.0860, 0.1089))
+  d = min(d, round_cone(b, o + [-0.5031, 0.8758, 4.3118], o + [-0.1821, 1.1236, 4.2874], 0.0860, 0.1089))
+  d = min(d, round_cone(b, o + [-0.5535, 1.9113, 2.3228], o + [-0.4431, 2.1513, 2.4464], 0.0758, 0.0612))
+  d = min(d, round_cone(b, o + [-0.4344, 2.1375, 2.4562], o + [-0.4928, 2.2750, 2.6503], 0.0583, 0.0496))
+  d = min(d, round_cone(b, o + [-0.4928, 2.2750, 2.6503], o + [-0.5673, 2.3797, 2.7835], 0.0437, 0.0554))
+  d = min(d, round_cone(b, o + [-0.4928, 2.2750, 2.6503], o + [-0.4609, 2.4436, 2.7292], 0.0437, 0.0554))
+  d = min(d, round_cone(b, o + [-0.4344, 2.1375, 2.4562], o + [-0.3132, 2.3728, 2.5786], 0.0583, 0.0496))
+  d = min(d, round_cone(b, o + [-0.3132, 2.3728, 2.5786], o + [-0.3127, 2.5016, 2.6662], 0.0437, 0.0554))
+  d = min(d, round_cone(b, o + [-0.3132, 2.3728, 2.5786], o + [-0.2100, 2.5175, 2.5853], 0.0437, 0.0554))
+  d = min(d, round_cone(b, o + [-0.4344, 2.1375, 2.4562], o + [-0.2302, 2.2727, 2.4614], 0.0583, 0.0496))
+  d = min(d, round_cone(b, o + [-0.2302, 2.2727, 2.4614], o + [-0.1486, 2.4464, 2.5361], 0.0437, 0.0554))
+  d = min(d, round_cone(b, o + [-0.2302, 2.2727, 2.4614], o + [-0.1066, 2.3623, 2.4271], 0.0437, 0.0554))
+  d = min(d, round_cone(b, o + [-4.8382, -0.6628, 3.4990], o + [-4.9914, -0.3052, 3.7228], 0.1167, 0.0942))
+  d = min(d, round_cone(b, o + [-5.0028, -0.3289, 3.7394], o + [-5.2639, -0.0570, 3.7459], 0.0898, 0.0763))
+  d = min(d, round_cone(b, o + [-5.2639, -0.0570, 3.7459], o + [-5.4893, 0.1536, 3.6881], 0.0673, 0.0853))
+  d = min(d, round_cone(b, o + [-5.2639, -0.0570, 3.7459], o + [-5.3145, 0.1702, 3.8154], 0.0673, 0.0853))
+  d = min(d, round_cone(b, o + [-5.0028, -0.3289, 3.7394], o + [-5.1220, 0.0713, 3.9039], 0.0898, 0.0763))
+  d = min(d, round_cone(b, o + [-5.1220, 0.0713, 3.9039], o + [-5.2585, 0.3069, 3.9145], 0.0673, 0.0853))
+  d = min(d, round_cone(b, o + [-5.1220, 0.0713, 3.9039], o + [-5.0839, 0.3227, 4.0410], 0.0673, 0.0853))
+  d = min(d, round_cone(b, o + [-5.0028, -0.3289, 3.7394], o + [-4.8917, -0.1062, 4.0225], 0.0898, 0.0763))
+  d = min(d, round_cone(b, o + [-4.8917, -0.1062, 4.0225], o + [-4.9292, 0.1161, 4.1264], 0.0673, 0.0853))
+  d = min(d, round_cone(b, o + [-4.8917, -0.1062, 4.0225], o + [-4.7453, 0.0777, 4.2300], 0.0673, 0.0853))
+  d = min(d, round_cone(b, o + [-3.5410, 1.4038, 3.0059], o + [-3.5830, 1.5769, 3.1288], 0.0563, 0.0454))
+  d = min(d, round_cone(b, o + [-3.5861, 1.5656, 3.1380], o + [-3.7269, 1.6689, 3.1885], 0.0433, 0.0368))
+  d = min(d, round_cone(b, o + [-3.7269, 1.6689, 3.1885], o + [-3.8266, 1.7396, 3.1962], 0.0325, 0.0411))
+  d = min(d, round_cone(b, o + [-3.7269, 1.6689, 3.1885], o + [-3.7624, 1.7970, 3.2520], 0.0325, 0.0411))
+  d = min(d, round_cone(b, o + [-3.5861, 1.5656, 3.1380], o + [-3.6481, 1.7132, 3.2835], 0.0433, 0.0368))
+  d = min(d, round_cone(b, o + [-3.6481, 1.7132, 3.2835], o + [-3.7232, 1.8093, 3.3295], 0.0325, 0.0411))
+  d = min(d, round_cone(b, o + [-3.6481, 1.7132, 3.2835], o + [-3.6282, 1.8009, 3.3557], 0.0325, 0.0411))
+  d = min(d, round_cone(b, o + [-3.5861, 1.5656, 3.1380], o + [-3.5070, 1.6809, 3.2541], 0.0433, 0.0368))
+  d = min(d, round_cone(b, o + [-3.5070, 1.6809, 3.2541], o + [-3.5182, 1.8099, 3.3146], 0.0325, 0.0411))
+  d = min(d, round_cone(b, o + [-3.5070, 1.6809, 3.2541], o + [-3.4232, 1.7671, 3.3257], 0.0325, 0.0411))
+  d = min(d, round_cone(b, o + [-4.2517, -0.6435, -3.8488], o + [-4.3886, -0.2563, -4.1095], 0.1265, 0.1022))
+  d = min(d, round_cone(b, o + [-4.3987, -0.2820, -4.1288], o + [-4.2644, -0.0098, -4.4024], 0.0973, 0.0827))
+  d = min(d, round_cone(b, o + [-4.2644, -0.0098, -4.4024], o + [-4.1024, 0.1921, -4.5861], 0.0730, 0.0924))
+  d = min(d, round_cone(b, o + [-4.2644, -0.0098, -4.4024], o + [-4.3010, 0.2248, -4.4979], 0.0730, 0.0924))
+  d = min(d, round_cone(b, o + [-4.3987, -0.2820, -4.1288], o + [-4.4836, 0.1165, -4.3945], 0.0973, 0.0827))
+  d = min(d, round_cone(b, o + [-4.4836, 0.1165, -4.3945], o + [-4.4234, 0.3420, -4.5492], 0.0730, 0.0924))
+  d = min(d, round_cone(b, o + [-4.4836, 0.1165, -4.3945], o + [-4.6112, 0.3420, -4.4506], 0.0730, 0.0924))
+  d = min(d, round_cone(b, o + [-4.3987, -0.2820, -4.1288], o + [-4.7356, -0.0563, -4.1792], 0.0973, 0.0827))
+  d = min(d, round_cone(b, o + [-4.7356, -0.0563, -4.1792], o + [-4.8435, 0.2320, -4.3003], 0.0730, 0.0924))
+  d = min(d, round_cone(b, o + [-4.7356, -0.0563, -4.1792], o + [-5.0018, 0.1269, -4.1523], 0.0730, 0.0924))
+  d = min(d, round_cone(b, o + [-0.0891, 0.0007, -3.5358], o + [0.0623, 0.4491, -3.8080], 0.1420, 0.1147))
+  d = min(d, round_cone(b, o + [0.0743, 0.4233, -3.8294], o + [0.3822, 0.7620, -3.8577], 0.1092, 0.0928))
+  d = min(d, round_cone(b, o + [0.3822, 0.7620, -3.8577], o + [0.6177, 0.9845, -3.8157], 0.0819, 0.1037))
+  d = min(d, round_cone(b, o + [0.3822, 0.7620, -3.8577], o + [0.4344, 1.0595, -3.9477], 0.0819, 0.1037))
+  d = min(d, round_cone(b, o + [0.0743, 0.4233, -3.8294], o + [0.1800, 0.9175, -4.0360], 0.1092, 0.0928))
+  d = min(d, round_cone(b, o + [0.1800, 0.9175, -4.0360], o + [0.3639, 1.2600, -4.0662], 0.0819, 0.1037))
+  d = min(d, round_cone(b, o + [0.1800, 0.9175, -4.0360], o + [0.1073, 1.2351, -4.1993], 0.0819, 0.1037))
+  d = min(d, round_cone(b, o + [0.0743, 0.4233, -3.8294], o + [-0.0501, 0.7123, -4.1631], 0.1092, 0.0928))
+  d = min(d, round_cone(b, o + [-0.0501, 0.7123, -4.1631], o + [0.0222, 1.0511, -4.3222], 0.0819, 0.1037))
+  d = min(d, round_cone(b, o + [-0.0501, 0.7123, -4.1631], o + [-0.2335, 0.9513, -4.4057], 0.0819, 0.1037))
+  d = min(d, round_cone(b, o + [-4.8238, -1.0537, 4.3636], o + [-4.8238, -0.5305, 4.3636], 0.1360, 0.1099))
+  d = min(d, round_cone(b, o + [-4.8238, -0.5305, 4.3636], o + [-5.0756, -0.1717, 4.3960], 0.1046, 0.0889))
+  d = min(d, round_cone(b, o + [-5.0756, -0.1717, 4.3960], o + [-5.2740, 0.0344, 4.4090], 0.0785, 0.0994))
+  d = min(d, round_cone(b, o + [-5.0756, -0.1717, 4.3960], o + [-5.0810, 0.1071, 4.4136], 0.0785, 0.0994))
+  d = min(d, round_cone(b, o + [-4.8238, -0.5305, 4.3636], o + [-4.8613, -0.0094, 4.3361], 0.1046, 0.0889))
+  d = min(d, round_cone(b, o + [-4.8613, -0.0094, 4.3361], o + [-4.9808, 0.2495, 4.3260], 0.0785, 0.0994))
+  d = min(d, round_cone(b, o + [-4.8613, -0.0094, 4.3361], o + [-4.7423, 0.3255, 4.3231], 0.0785, 0.0994))
+  d = min(d, round_cone(b, o + [-4.8238, -0.5305, 4.3636], o + [-4.5708, -0.1805, 4.2822], 0.1046, 0.0889))
+  d = min(d, round_cone(b, o + [-4.5708, -0.1805, 4.2822], o + [-4.5639, 0.1290, 4.2322], 0.0785, 0.0994))
+  d = min(d, round_cone(b, o + [-4.5708, -0.1805, 4.2822], o + [-4.3091, 0.0862, 4.2391], 0.0785, 0.0994))
+  d = min(d, round_cone(b, o + [-5.0210, -1.0371, 4.0228], o + [-5.5156, -0.6302, 4.0228], 0.0805, 0.0604))
+  d = min(d, round_cone(b, o + [-5.4996, -0.6433, 4.0228], o + [-5.8747, -0.4252, 4.0228], 0.0644, 0.0483))
+  d = min(d, round_cone(b, o + [-5.4996, -0.6433, 4.0228], o + [-5.7513, -0.2899, 4.0228], 0.0644, 0.0483))
+  d = min(d, round_cone(b, o + [-5.0210, -1.0371, 4.0228], o + [-5.3091, -0.3823, 4.0228], 0.0805, 0.0604))
+  d = min(d, round_cone(b, o + [-5.2998, -0.4034, 4.0228], o + [-5.6001, -0.0231, 4.0228], 0.0644, 0.0483))
+  d = min(d, round_cone(b, o + [-5.2998, -0.4034, 4.0228], o + [-5.3434, 0.0792, 4.0228], 0.0644, 0.0483))
+  d = min(d, round_cone(b, o + [-5.0210, -1.0371, 4.0228], o + [-5.0352, -0.2470, 4.0228], 0.0805, 0.0604))
+  d = min(d, round_cone(b, o + [-5.0348, -0.2725, 4.0228], o + [-5.2062, 0.2346, 4.0228], 0.0644, 0.0483))
+  d = min(d, round_cone(b, o + [-5.0348, -0.2725, 4.0228], o + [-4.8800, 0.2400, 4.0228], 0.0644, 0.0483))
+  d = min(d, round_cone(b, o + [-5.0210, -1.0371, 4.0228], o + [-4.7224, -0.3870, 4.0228], 0.0805, 0.0604))
+  d = min(d, round_cone(b, o + [-4.7320, -0.4080, 4.0228], o + [-4.6804, 0.0739, 4.0228], 0.0644, 0.0483))
+  d = min(d, round_cone(b, o + [-4.7320, -0.4080, 4.0228], o + [-4.4267, -0.0317, 4.0228], 0.0644, 0.0483))
+  d = min(d, round_cone(b, o + [-5.0210, -1.0371, 4.0228], o + [-4.5247, -0.6322, 4.0228], 0.0805, 0.0604))
+  d = min(d, round_cone(b, o + [-4.5407, -0.6453, 4.0228], o + [-4.2873, -0.2931, 4.0228], 0.0644, 0.0483))
+  d = min(d, round_cone(b, o + [-4.5407, -0.6453, 4.0228], o + [-4.1649, -0.4283, 4.0228], 0.0644, 0.0483))
+  d
+}
+# 63 kelp cones.
+fn br_kelp[S](b: p3@S, o: p3@S) -> f {
+  var d = 1e5
+  d = min(d, round_cone(b, o + [-9.9953, -1.1363, -0.6056], o + [-10.5701, -1.6682, -0.3084], 0.1865, 0.1510))
+  d = min(d, round_cone(b, o + [-10.5701, -1.6682, -0.3084], o + [-11.0922, -2.2001, 0.0526], 0.1510, 0.1155))
+  d = min(d, round_cone(b, o + [-11.0922, -2.2001, 0.0526], o + [-11.2917, -2.7320, 0.8040], 0.1155, 0.0799))
+  d = min(d, round_cone(b, o + [-9.6785, -1.1363, -0.2221], o + [-10.2098, -1.6294, 0.0667], 0.1865, 0.1510))
+  d = min(d, round_cone(b, o + [-10.2098, -1.6294, 0.0667], o + [-10.4134, -2.1225, 0.7523], 0.1510, 0.1155))
+  d = min(d, round_cone(b, o + [-10.4134, -2.1225, 0.7523], o + [-11.0941, -2.6156, 0.8604], 0.1155, 0.0799))
+  d = min(d, round_cone(b, o + [-9.3616, -1.1363, 0.1613], o + [-9.8590, -1.6644, 0.5462], 0.1865, 0.1510))
+  d = min(d, round_cone(b, o + [-9.8590, -1.6644, 0.5462], o + [-10.4975, -2.1925, 0.7603], 0.1510, 0.1155))
+  d = min(d, round_cone(b, o + [-10.4975, -2.1925, 0.7603], o + [-10.6947, -2.7206, 1.5085], 0.1155, 0.0799))
+  d = min(d, round_cone(b, o + [-1.0242, -0.1624, 4.3185], o + [-1.0875, -0.5643, 4.6946], 0.1484, 0.1201))
+  d = min(d, round_cone(b, o + [-1.0875, -0.5643, 4.6946], o + [-0.6398, -0.9661, 4.8312], 0.1201, 0.0919))
+  d = min(d, round_cone(b, o + [-0.6398, -0.9661, 4.8312], o + [-0.5044, -1.3679, 5.1141], 0.0919, 0.0636))
+  d = min(d, round_cone(b, o + [-0.6659, -0.1624, 4.1504], o + [-0.5032, -0.5736, 4.4270], 0.1484, 0.1201))
+  d = min(d, round_cone(b, o + [-0.5032, -0.5736, 4.4270], o + [-0.5954, -0.9849, 4.8231], 0.1201, 0.0919))
+  d = min(d, round_cone(b, o + [-0.5954, -0.9849, 4.8231], o + [-0.1561, -1.3961, 4.9700], 0.0919, 0.0636))
+  d = min(d, round_cone(b, o + [-0.3076, -0.1624, 3.9824], o + [-0.0131, -0.5170, 4.1586], 0.1484, 0.1201))
+  d = min(d, round_cone(b, o + [-0.0131, -0.5170, 4.1586], o + [-0.2247, -0.8715, 4.5722], 0.1201, 0.0919))
+  d = min(d, round_cone(b, o + [-0.2247, -0.8715, 4.5722], o + [-0.0160, -1.2260, 4.7886], 0.0919, 0.0636))
+  d = min(d, round_cone(b, o + [-0.5041, 1.6739, 2.5996], o + [-0.4106, 1.4277, 2.7706], 0.0812, 0.0658))
+  d = min(d, round_cone(b, o + [-0.4106, 1.4277, 2.7706], o + [-0.3221, 1.1815, 2.9461], 0.0658, 0.0503))
+  d = min(d, round_cone(b, o + [-0.3221, 1.1815, 2.9461], o + [-0.0459, 0.9353, 2.9540], 0.0503, 0.0348))
+  d = min(d, round_cone(b, o + [-0.3425, 1.6739, 2.4553], o + [-0.2104, 1.4868, 2.5425], 0.0812, 0.0658))
+  d = min(d, round_cone(b, o + [-0.2104, 1.4868, 2.5425], o + [-0.0658, 1.2997, 2.6185], 0.0658, 0.0503))
+  d = min(d, round_cone(b, o + [-0.0658, 1.2997, 2.6185], o + [-0.1140, 1.1126, 2.8667], 0.0503, 0.0348))
+  d = min(d, round_cone(b, o + [-0.1809, 1.6739, 2.3110], o + [-0.0503, 1.4163, 2.4585], 0.0812, 0.0658))
+  d = min(d, round_cone(b, o + [-0.0503, 1.4163, 2.4585], o + [0.1690, 1.1586, 2.5267], 0.0658, 0.0503))
+  d = min(d, round_cone(b, o + [0.1690, 1.1586, 2.5267], o + [0.1567, 0.9009, 2.8019], 0.0503, 0.0348))
+  d = min(d, round_cone(b, o + [-5.4856, -0.8438, 3.3391], o + [-5.4931, -1.2415, 3.6576], 0.1330, 0.1077))
+  d = min(d, round_cone(b, o + [-5.4931, -1.2415, 3.6576], o + [-5.9152, -1.6392, 3.6921], 0.1077, 0.0824))
+  d = min(d, round_cone(b, o + [-5.9152, -1.6392, 3.6921], o + [-5.9991, -2.0369, 3.9582], 0.0824, 0.0570))
+  d = min(d, round_cone(b, o + [-5.1930, -0.8438, 3.5395], o + [-5.4634, -1.2776, 3.7010], 0.1330, 0.1077))
+  d = min(d, round_cone(b, o + [-5.4634, -1.2776, 3.7010], o + [-5.6013, -1.7115, 3.9532], 0.1077, 0.0824))
+  d = min(d, round_cone(b, o + [-5.6013, -1.7115, 3.9532], o + [-5.5141, -2.1453, 4.3597], 0.0824, 0.0570))
+  d = min(d, round_cone(b, o + [-4.9003, -0.8438, 3.7400], o + [-5.0864, -1.1872, 3.9014], 0.1330, 0.1077))
+  d = min(d, round_cone(b, o + [-5.0864, -1.1872, 3.9014], o + [-5.3036, -1.5306, 4.0415], 0.1077, 0.0824))
+  d = min(d, round_cone(b, o + [-5.3036, -1.5306, 4.0415], o + [-5.1663, -1.8740, 4.4245], 0.0824, 0.0570))
+  d = min(d, round_cone(b, o + [-3.7091, 1.2673, 3.0956], o + [-3.6786, 1.0953, 3.2318], 0.0615, 0.0497))
+  d = min(d, round_cone(b, o + [-3.6786, 1.0953, 3.2318], o + [-3.8610, 0.9232, 3.2953], 0.0497, 0.0380))
+  d = min(d, round_cone(b, o + [-3.8610, 0.9232, 3.2953], o + [-3.8450, 0.7511, 3.4265], 0.0380, 0.0263))
+  d = min(d, round_cone(b, o + [-3.5540, 1.2673, 3.1486], o + [-3.5371, 1.0975, 3.2789], 0.0615, 0.0497))
+  d = min(d, round_cone(b, o + [-3.5371, 1.0975, 3.2789], o + [-3.5822, 0.9277, 3.3880], 0.0497, 0.0380))
+  d = min(d, round_cone(b, o + [-3.5822, 0.9277, 3.3880], o + [-3.7543, 0.7578, 3.4537], 0.0380, 0.0263))
+  d = min(d, round_cone(b, o + [-3.3989, 1.2673, 3.2015], o + [-3.4497, 1.0762, 3.3208], 0.0615, 0.0497))
+  d = min(d, round_cone(b, o + [-3.4497, 1.0762, 3.3208], o + [-3.5630, 0.8850, 3.4187], 0.0497, 0.0380))
+  d = min(d, round_cone(b, o + [-3.5630, 0.8850, 3.4187], o + [-3.4632, 0.6939, 3.5894], 0.0380, 0.0263))
+  d = min(d, round_cone(b, o + [-4.3274, -0.8227, -4.0785], o + [-4.6142, -1.1621, -4.1930], 0.1317, 0.1066))
+  d = min(d, round_cone(b, o + [-4.6142, -1.1621, -4.1930], o + [-4.4865, -1.5014, -4.5252], 0.1066, 0.0815))
+  d = min(d, round_cone(b, o + [-4.4865, -1.5014, -4.5252], o + [-4.5153, -1.8408, -4.7751], 0.0815, 0.0564))
+  d = min(d, round_cone(b, o + [-4.6384, -0.8227, -3.9152], o + [-4.9335, -1.2434, -4.0736], 0.1317, 0.1066))
+  d = min(d, round_cone(b, o + [-4.9335, -1.2434, -4.0736], o + [-4.9020, -1.6641, -4.4035], 0.1066, 0.0815))
+  d = min(d, round_cone(b, o + [-4.9020, -1.6641, -4.4035], o + [-4.8553, -2.0849, -4.7413], 0.0815, 0.0564))
+  d = min(d, round_cone(b, o + [-4.9493, -0.8227, -3.7520], o + [-4.9485, -1.2222, -4.0532], 0.1317, 0.1066))
+  d = min(d, round_cone(b, o + [-4.9485, -1.2222, -4.0532], o + [-5.3570, -1.6217, -4.1395], 0.1066, 0.0815))
+  d = min(d, round_cone(b, o + [-5.3570, -1.6217, -4.1395], o + [-5.3416, -2.0213, -4.4483], 0.0815, 0.0564))
+  d = min(d, round_cone(b, o + [0.2748, -0.3232, -3.7507], o + [0.5967, -0.7373, -3.9353], 0.1390, 0.1125))
+  d = min(d, round_cone(b, o + [0.5967, -0.7373, -3.9353], o + [0.6044, -1.1514, -4.2946], 0.1125, 0.0860))
+  d = min(d, round_cone(b, o + [0.6044, -1.1514, -4.2946], o + [0.5575, -1.5655, -4.6843], 0.0860, 0.0596))
+  d = min(d, round_cone(b, o + [-0.0491, -0.3232, -3.9309], o + [0.0024, -0.6413, -4.1981], 0.1390, 0.1125))
+  d = min(d, round_cone(b, o + [0.0024, -0.6413, -4.1981], o + [0.3867, -0.9594, -4.2801], 0.1125, 0.0860))
+  d = min(d, round_cone(b, o + [0.3867, -0.9594, -4.2801], o + [0.2829, -1.2776, -4.6337], 0.0860, 0.0596))
+  d = min(d, round_cone(b, o + [-0.3730, -0.3232, -4.1111], o + [-0.2421, -0.7017, -4.3767], 0.1390, 0.1125))
+  d = min(d, round_cone(b, o + [-0.2421, -0.7017, -4.3767], o + [0.0935, -1.0802, -4.5285], 0.1125, 0.0860))
+  d = min(d, round_cone(b, o + [0.0935, -1.0802, -4.5285], o + [-0.0443, -1.4587, -4.9436], 0.0860, 0.0596))
+  d
+}
+fn br_growth[S](b: p3@S, o: p3@S) -> f = min(min(br_barnacles(b, o), br_mussels(b, o)), min(br_corals(b, o), br_kelp(b, o)))
+# END generated
+
+# ---- the field ----
+pub fn bruiser_sdf(p: v3, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f, claw_out: f, small_lift: f, slam_phase: f, click_phase: f) -> f {
+  let q = [p.x, p.y, p.z]@Bruiser
+  let zero = [0.0, 0.0, 0.0]@Bruiser
+  map body = q |> move(zero - [0.0, 1.35 + pose_y, lean_z]@Bruiser) |> rot_y(yaw) |> rot_x(roll)
+  let b = body.p
+  let o = body.pt(0.0, 0.0, 0.0)
+  let wave = clamp(claw_lift, 0.0, 1.0)
+  let sp = br_slam_p(clamp(slam_phase, 0.0, 1.0))
+  let sq = br_slam_q(clamp(slam_phase, 0.0, 1.0))
+  let click = clamp(click_phase, 0.0, 1.0)
+  let jaw = br_jaw(sp, click)
+  let brow = 0.42 + 0.38 * sp
+  let slant = 0.12 + 0.78 * sp
+  let cock = 1.0 - sp
+  # The legs, planted on the floor while the body moves above them.
+  let bo = body.out(o)
+  let by = body.out(body.pt(0.0, 1.0, 0.0)) - bo
+  let bz = body.out(body.pt(0.0, 0.0, 1.0)) - bo
+  var legs = 1e5
+  for i in 0..8 {
+    let s = select(-1.0, 1.0, i >= 4u)
+    let k = i % 4u
+    let root = body.out(body.pt(3.2 - 1.2 * f32(k), -0.1, s * 3.485))
+    let fl = br_foot(k)
+    let foot = zero + [fl.x, fl.y, s * fl.z]
+    let ank = foot + by * 1.6
+    let knee = br_ik(root, ank, 4.0, 3.8, by + bz * (0.4 * s))
+    legs = min(legs, br_leg(q, root, knee, ank, foot))
+  }
+  # The claws and the face, carried by the body.
+  let w = o + br_claw_wrist(wave, clamp(claw_out, 0.0, 1.0), sp, sq)
+  let ang = br_frame_angles(br_claw_a(wave, sp, sq), br_claw_o(wave, sp, sq))
+  let g = br_gape(wave, sp, sq, click)
+  let claw = min(smin(br_claw_arm(b, o, w), br_hand(b, o, w, ang), 0.3), br_dactyl(b, o, w, ang, g))
+  let cutter = br_cutter(b, o, o + br_cutter_wrist(clamp(small_lift, 0.0, 1.0)), 0.3 + 0.25 * click)
+  let face = min(min(br_head(b, o, jaw), br_eyes(b, o)), min(br_lids(b, o, brow, slant, cock), br_brows(b, o, brow, slant, cock)))
+  let mouth = min(min(br_mandibles(b, o, jaw), br_moustache(b, o, cock)), br_antennae(b, o, t))
+  let crab = min(min(smin(br_carapace(b, o), face, 0.35), mouth), min(min(claw, cutter), legs))
+  # The island riding the shell frame (the body's).
+  let u = br_island_u(b, o)
+  let island = smin(br_hull_all(b, o, u), br_plates_all(b, o, u), 0.1)
+  let shore = min(br_sand(b, o), br_rock(b, o))
+  let light = min(min(br_tower(b, o), br_gallery(b, o)), min(min(br_lantern(b, o), br_shutters(b, o)), br_gulls(b, o, t)))
+  let grown = min(min(br_trunks(b, o), br_crowns(b, o)), br_growth(b, o))
+  min(crab, min(min(island, shore), min(light, grown)))
+}
+
+# ---- the material ----
+# One BSDF stack (one call site per lobe): mineral, foliage and lacquer on a bumped GGX base with sheen and wrapped
+# subsurface, wet chitin (chitin.loft `wet`) blended over it by `chit`, a clear coat, and emission (glass, lanterns).
+fn br_bsdf(alb: rgb, rough: f, chit: f, coatw: f, coatr: f, tilt: rgb, shc: rgb, ssc: rgb, em: rgb) -> Bsdf {
+  mix_bsdf(ggx_bump(alb, rough, 0.0, tilt) + sheen(shc, 0.55) + sss(ssc, 0.3), wet(alb, rough, coatw, tilt), chit) + coat(coatw * (1.0 - chit), coatr) + emit_lobe(em)
+}
+# Back from the body frame to crab-local (the inverse of the body map's rot_y(yaw) then rot_x(roll)).
+fn br_from_body(v: v3, yaw: f, roll: f) -> v3 = br_rot_y(br_rot_x(v, -roll), -yaw)
+
+pub fn bruiser_mat(p: v3, n: rgb, t: f, pose_y: f, lean_z: f, roll: f, yaw: f, claw_lift: f, claw_out: f, small_lift: f, slam_phase: f, click_phase: f) -> Bsdf {
+  let q = [p.x, p.y, p.z]@Bruiser
+  let zero = [0.0, 0.0, 0.0]@Bruiser
+  let org = [0.0, 1.35 + pose_y, lean_z]
+  let bl = br_rot_x(br_rot_y(p - org, yaw), roll)
+  let nb = br_rot_x(br_rot_y(n, yaw), roll)
+  let o = zero
+  let b = zero + bl
+  let wave = clamp(claw_lift, 0.0, 1.0)
+  let sp = br_slam_p(clamp(slam_phase, 0.0, 1.0))
+  let sq = br_slam_q(clamp(slam_phase, 0.0, 1.0))
+  let click = clamp(click_phase, 0.0, 1.0)
+  let jaw = br_jaw(sp, click)
+  let brow = 0.42 + 0.38 * sp
+  let slant = 0.12 + 0.78 * sp
+  let cock = 1.0 - sp
+  # Legs: the nearest of the eight and where along it (m over the whole strand, the knees at 4.0 / 9.4 and 7.8 / 9.4).
+  let by = br_from_body([0.0, 1.0, 0.0], yaw, roll)
+  let bz = br_from_body([0.0, 0.0, 1.0], yaw, roll)
+  var legs = 1e5
+  var leg_m = 0.0
+  var leg_ax = [1.0, 0.0, 0.0]
+  for i in 0..8 {
+    let s = select(-1.0, 1.0, i >= 4u)
+    let k = i % 4u
+    let root = zero + (org + br_from_body([3.2 - 1.2 * f32(k), -0.1, s * 3.485], yaw, roll))
+    let fl = br_foot(k)
+    let foot = zero + [fl.x, fl.y, s * fl.z]
+    let ank = foot + by * 1.6
+    let knee = br_ik(root, ank, 4.0, 3.8, by + bz * (0.4 * s))
+    let dl = br_leg(q, root, knee, ank, foot)
+    let m0 = br_seg_m(p, root - zero, knee - zero)
+    let m1 = br_seg_m(p, knee - zero, ank - zero)
+    let m2 = br_seg_m(p, ank - zero, foot - zero)
+    let d0 = length((p - (root - zero)) - (knee - root) * m0)
+    let d1 = length((p - (knee - zero)) - (ank - knee) * m1)
+    let d2 = length((p - (ank - zero)) - (foot - ank) * m2)
+    let mm = select(select(0.8298 + 0.1702 * m2, 0.4255 + 0.4043 * m1, d1 < d2), m0 * 0.4255, d0 < min(d1, d2))
+    let ax = select(select(foot - ank, ank - knee, d1 < d2), knee - root, d0 < min(d1, d2))
+    if dl < legs { leg_m = mm; leg_ax = br_unit(ax) }
+    legs = min(legs, dl)
+  }
+  let w = o + br_claw_wrist(wave, clamp(claw_out, 0.0, 1.0), sp, sq)
+  let ca = br_claw_a(wave, sp, sq)
+  let co = br_claw_o(wave, sp, sq)
+  let ang = br_frame_angles(ca, co)
+  let g = br_gape(wave, sp, sq, click)
+  let wc = o + br_cutter_wrist(clamp(small_lift, 0.0, 1.0))
+  let u = br_island_u(b, o)
+  # The part: the nearest group (one thin dispatcher below, one paint per group).
+  var best = br_carapace(b, o)
+  var grp = 0.0
+  let d1 = legs
+  if d1 < best { best = d1; grp = 1.0 }
+  let d2 = br_claw_arm(b, o, w)
+  if d2 < best { best = d2; grp = 2.0 }
+  let d3 = br_hand(b, o, w, ang)
+  if d3 < best { best = d3; grp = 3.0 }
+  let d4 = br_dactyl(b, o, w, ang, g)
+  if d4 < best { best = d4; grp = 4.0 }
+  let d5 = br_cutter(b, o, wc, 0.3 + 0.25 * click)
+  if d5 < best { best = d5; grp = 5.0 }
+  let d6 = br_head(b, o, jaw)
+  if d6 < best { best = d6; grp = 6.0 }
+  let d7 = br_eyes(b, o)
+  if d7 < best { best = d7; grp = 7.0 }
+  let d8 = br_lids(b, o, brow, slant, cock)
+  if d8 < best { best = d8; grp = 8.0 }
+  let d9 = br_brows(b, o, brow, slant, cock)
+  if d9 < best { best = d9; grp = 9.0 }
+  let d10 = br_mandibles(b, o, jaw)
+  if d10 < best { best = d10; grp = 10.0 }
+  let d11 = br_moustache(b, o, cock)
+  if d11 < best { best = d11; grp = 11.0 }
+  let d12 = br_antennae(b, o, t)
+  if d12 < best { best = d12; grp = 12.0 }
+  let d13 = br_hull_all(b, o, u)
+  if d13 < best { best = d13; grp = 13.0 }
+  let d14 = br_plates_all(b, o, u)
+  if d14 < best { best = d14; grp = 14.0 }
+  let d15 = br_rock(b, o)
+  if d15 < best { best = d15; grp = 15.0 }
+  let d16 = br_sand(b, o)
+  if d16 < best { best = d16; grp = 16.0 }
+  let d17 = br_trunks(b, o)
+  if d17 < best { best = d17; grp = 17.0 }
+  let d18 = br_crowns(b, o)
+  if d18 < best { best = d18; grp = 18.0 }
+  let d19 = br_tower(b, o)
+  if d19 < best { best = d19; grp = 19.0 }
+  let d20 = br_lantern(b, o)
+  if d20 < best { best = d20; grp = 20.0 }
+  let d21 = br_gallery(b, o)
+  if d21 < best { best = d21; grp = 21.0 }
+  let d22 = br_shutters(b, o)
+  if d22 < best { best = d22; grp = 22.0 }
+  let d23 = br_gulls(b, o, t)
+  if d23 < best { best = d23; grp = 23.0 }
+  let d24 = br_barnacles(b, o)
+  if d24 < best { best = d24; grp = 24.0 }
+  let d25 = br_mussels(b, o)
+  if d25 < best { best = d25; grp = 25.0 }
+  let d26 = br_corals(b, o)
+  if d26 < best { best = d26; grp = 26.0 }
+  let d27 = br_kelp(b, o)
+  if d27 < best { best = d27; grp = 27.0 }
+
+  var alb = BrCream
+  var rough = 0.5
+  var chit = 0.0
+  var coatw = 0.0
+  var coatr = 0.1
+  var tilt = rgb(0.0)
+  var shc = rgb(0.0)
+  var ssc = rgb(0.0)
+  var em = rgb(0.0)
+  # Granule sparkle on every chitin part (chitin.loft: pinhead granules, pitch 0.09).
+  let gran = granules(bl, nb, 0.09, 0.55)
+  if grp == 0.0 {
+    # Carapace: brick with dark mottle over the dome (conformal dome warp), cream belly, black rim line.
+    let cq = bl - [1.7, 0.05, 0.0]
+    let wq = carapace_dome_warp(cq, [3.3, 1.25, 4.1])
+    let sv = clamp(cq.y / 1.25, -1.0, 1.0)
+    let back = mix(BrBrick, BrBrickDark, br_mottle((wq.x + 1.6) / 6.6 * 0.9, wq.z / 4.1 * 0.5 + 0.5))
+    let rim = 1.0 - br_cut(abs(sv + 0.15), 0.035)
+    alb = mix(mix(BrCream, back, br_cut(sv, -0.2)), BrBlack, rim)
+    rough = 0.34
+    chit = 1.0
+    coatw = 0.75
+    tilt = gran
+  } else if grp == 1.0 {
+    # Legs: brick top (mottled), cream underside, a cream band before each joint and a black ring at it, cream dactyl
+    # to a black point (legs/base.ts paint).
+    let up = clamp(dot(n, by), -1.0, 1.0)
+    let top = mix(BrBrick, BrBrickDark, br_mottle(leg_m * 0.7 * 9.4 / 6.0, up * 0.5 + 0.5))
+    let shell = mix(BrCream, top, br_cut(up, -0.2))
+    let near = min(abs(leg_m - 0.4255), abs(leg_m - 0.8298))
+    let band = 1.0 - br_cut(near, 0.028)
+    let ring = 1.0 - br_cut(near, 0.012)
+    let tipc = br_cut(leg_m, 0.84)
+    alb = mix(mix(mix(shell, BrCream, max(band, tipc)), BrBlack, ring), BrBlack, br_cut(leg_m, 0.98))
+    rough = 0.36
+    chit = 1.0
+    coatw = 0.7
+    tilt = br_from_body(limb_tilt(bl, br_rot_x(br_rot_y(leg_ax, yaw), roll), nb, [0.09, 0.5]), yaw, roll)
+  } else if grp == 2.0 {
+    # The great claw's arm: brick top, cream underside, a black ring at the elbow.
+    let sh = [3.9, -0.1, 2.255]
+    let el = br_ik(zero + sh, w, 2.688, 2.52, [0.0, 0.6, 1.0]) - zero
+    let up = dot(nb, [0.0, 1.0, 0.0])
+    let ring = 1.0 - br_cut(length(bl - el), 0.85)
+    alb = mix(mix(BrCream, BrBrick, br_cut(up, -0.3)), BrBlack, ring * (1.0 - br_cut(length(bl - el), 0.95)))
+    rough = 0.34
+    chit = 1.0
+    coatw = 0.7
+    tilt = br_from_body(gran, yaw, roll)
+  } else if grp == 3.0 || grp == 4.0 {
+    # The hand: accent (the base brick) to cream fingers along a ragged line, three engraved lines down each face of
+    # the palm, a black point; the dactyl accent to cream from 0.2, black at 0.93 (claws/fiddler.ts paints).
+    let hl = br_rot_x(br_rot_z(br_rot_y(bl - (w - zero), ang.x), ang.y), ang.z)
+    let arc = claw_arc_warp(hl, [0.0, 0.0, 0.0], [8.64, -0.456, 0.0], 0.0)
+    let vv = atan2(hl.z, hl.y) / 6.2831853
+    let m = arc.x
+    let ragged = 0.6 + sin(vv * 18.85) * 0.03
+    let lines = (1.0 - br_cut(cos((vv * 6.0 + m * 1.5) * 3.14159), -0.93)) * (1.0 - br_cut(m, 0.5))
+    let hand = mix(mix(BrBrick, BrCream, br_cut(m, ragged)), BrBlack, lines)
+    let hand2 = mix(mix(hand, BrBlack, br_cut(m, 0.96)), BrBlack, 1.0 - br_cut(m, 0.025))
+    let ds = clamp(length(hl - br_dactyl_pt(g, 0.0)) / 4.4, 0.0, 1.0)
+    let dac = mix(mix(BrBrick, BrCream, br_cut(ds, 0.2)), BrBlack, br_cut(ds, 0.93))
+    alb = select(hand2, dac, grp == 4.0)
+    rough = 0.3
+    chit = 1.0
+    coatw = 0.8
+    tilt = br_from_body(gran, yaw, roll)
+  } else if grp == 5.0 {
+    # The cutter: painted as the body, its palm with one cream band, cream fingertips to a black point.
+    let along = br_unit(wc - zero - [5.75, 0.4, -2.705] + [1.0, 0.25, 0.0])
+    let m = clamp(dot(bl - (wc - zero), along) / 3.6, 0.0, 1.0)
+    let up = dot(nb, [0.0, 1.0, 0.0])
+    let palm = mix(mix(BrBrick, BrCream, br_cut(-up, 0.3)), BrBlack, 1.0 - br_cut(m + 0.5, 0.54))
+    alb = mix(mix(palm, BrCream, br_cut(m, 0.75)), BrBlack, br_cut(m, 0.93))
+    rough = 0.36
+    chit = 1.0
+    coatw = 0.7
+    tilt = br_from_body(gran, yaw, roll)
+  } else if grp == 6.0 {
+    # The head: brick, mottled round its edge and back; dark sockets; creases (cheek folds), nostrils; the maroon
+    # mouth with its tongue and a black lip line (face/brow.ts paint, in face coordinates X = -z, Y).
+    let hv = br_rot_z(bl - [4.3, 0.45, 0.0], 0.7)
+    let fx = -hv.z
+    let fy = hv.y
+    let front = smoothstep(0.05, 0.45, hv.x / 1.5)
+    let ax = abs(fx)
+    let blots = br_mottle(fx * 0.23 + 0.37, fy * 0.11 + 0.21) * max(smoothstep(0.75, 1.0, br_ell(fx, fy, 0.0, 0.0, 2.3, 2.0)), 1.0 - front)
+    let sock = max(1.0 - br_cut(br_ell(fx, fy, -1.2, 0.95, 1.037, 1.037), 1.0), 1.0 - br_cut(br_ell(fx, fy, 1.15, 0.82, 0.878, 0.878), 1.0))
+    let cheek_y = -0.6 + 0.3 * 0.25
+    let fold = (1.0 - br_cut(abs(br_ell(ax, fy, 1.75, cheek_y, 0.84, 0.66) - 1.0), 0.05)) * br_cut(fy, cheek_y + 0.1) * (1.0 - br_cut(ax, 2.45))
+    let nostril = 1.0 - br_cut(br_ell(ax, fy, 0.17, -0.55 + 0.005 + 0.5, 0.085, 0.05), 1.0)
+    let tall = br_mouth_tall(jaw)
+    let edge = br_ell(fx, fy, 0.0, -0.95 - tall, br_mouth_wide(jaw), tall) - 1.0
+    let in_mouth = 1.0 - br_cut(edge, 0.0)
+    let tongue = 1.0 - br_cut(br_ell(fx, fy, 0.0, -0.95 - 1.5 * tall, 0.62 * br_mouth_wide(jaw), 0.62 * tall), 1.0)
+    var c = mix(mix(BrBrick, BrBrickDark, blots), BrBrickDark, sock)
+    c = mix(c, BrBlack, max(fold, nostril) * front)
+    c = mix(c, mix(BrMaw, BrTongue, tongue), in_mouth)
+    alb = mix(c, BrBlack, (1.0 - br_cut(abs(edge), 0.09)) * front)
+    rough = mix(0.36, 0.22, in_mouth)
+    chit = 1.0 - in_mouth
+    coatw = mix(0.65, 0.9, in_mouth)
+    tilt = br_from_body(gran * (1.0 - in_mouth), yaw, roll)
+    ssc = BrTongue * (0.5 * in_mouth)
+  } else if grp == 7.0 {
+    # The eyes: cream whites, a moss-green iris (0.45 of the eye) and a black pupil (0.3), the back brick-dark.
+    let hv = br_rot_z(bl - [4.3, 0.45, 0.0], 0.7)
+    let er = hv - BrEyeR
+    let el = hv - BrEyeL
+    let dir = select(br_unit(el), br_unit(er), length(er) / 0.85 < length(el) / 0.72)
+    let gaze = br_unit(BrEyeFront + [0.0, -0.08, 0.06])
+    let chord = length(dir - gaze)
+    let iris = 1.0 - br_cut(chord, 0.45)
+    let pupil = 1.0 - br_cut(chord, 0.3 * 0.8)
+    let backside = br_cut(-dot(dir, BrEyeFront), 0.2)
+    alb = mix(mix(mix(BrCream, BrMoss, iris), BrBlack, pupil), BrBrickDark, backside)
+    rough = 0.08
+    coatw = 1.0
+    coatr = 0.03
+    ssc = BrCream * 0.15
+  } else if grp == 8.0 {
+    # Coral lids with a heavy black lash line along their edge.
+    let hv = br_rot_z(bl - [4.3, 0.45, 0.0], 0.7)
+    let er = hv - BrEyeR
+    let el = hv - BrEyeL
+    let mu = br_lid_normal(clamp((1.0 - cock * 0.15) * 1.5708, 0.25, 3.14), slant * 0.6, 1.0)
+    let ml = br_lid_normal(clamp((1.0 + cock * 0.08) * 1.5708, 0.25, 3.14), -slant * 0.6, 1.0)
+    let edge = select(min(abs(dot(el, ml)), abs(dot(el, br_lid_normal(0.3927, -slant * 0.6, -1.0)))) / 0.72, min(abs(dot(er, mu)), abs(dot(er, br_lid_normal(0.3927, slant * 0.6, -1.0)))) / 0.85, length(er) < length(el) + 0.1)
+    alb = mix(BrCoral, BrBlack, 1.0 - br_cut(edge, 0.2))
+    rough = 0.4
+    chit = 1.0
+    coatw = 0.5
+    ssc = BrCoral * 0.3
+  } else if grp == 9.0 {
+    # The brows: dark brick, far darker than the eye (the shape that reads from far away).
+    alb = BrBrickDark
+    rough = 0.42
+    chit = 1.0
+    coatw = 0.55
+    tilt = br_from_body(gran, yaw, roll)
+  } else if grp == 10.0 {
+    # The mandibles: cream plates, a black line where each leaves the gum.
+    let hv = br_rot_z(bl - [4.3, 0.45, 0.0], 0.7)
+    let m = clamp((-0.85 - hv.y) / 1.05, 0.0, 1.0)
+    alb = mix(BrCream, BrBlack, 1.0 - br_cut(m, 0.07))
+    rough = 0.25
+    chit = 1.0
+    coatw = 0.6
+    ssc = BrCream * 0.2
+  } else if grp == 11.0 {
+    # The moustache: black.
+    alb = BrBlack
+    rough = 0.55
+    shc = [0.20, 0.18, 0.16]
+  } else if grp == 12.0 {
+    # The antennae: brick with dark bands.
+    let m = clamp((bl.y - 2.0) / 4.4, 0.0, 1.0)
+    alb = mix(BrBrick, BrBrickDark, br_cut(sin(m * 38.0), 0.55))
+    rough = 0.36
+    chit = 1.0
+    coatw = 0.6
+  } else if grp == 13.0 {
+    # The island: turf on the cap (to its wandering edge) and the ledges' treads; cream cliffs with stone-dark strata
+    # broken into dashes; below the rim the shell's dark underside (back/terraces.ts `islandPaint`).
+    let yr = br_rim_y(u.x - 2.43)
+    let rho = length([u.x, u.z])
+    let a = atan2(u.z, u.x)
+    let capy = yr + 0.8 * (3.6 - yr)
+    let gg = select(0.42 + 0.58 * clamp((capy - u.y) / (capy - yr), 0.0, 1.0), 0.42 * min(rho, 2.365) / 2.365, u.y > capy - 0.02 && rho < 2.4)
+    let h = clamp((u.y - yr) / (3.6 - yr), 0.0, 1.0)
+    let cap_edge = 0.42 + (sin(a * 2.0 + 0.7) + sin(a * 5.0 + 2.9) * 0.5) * 0.0333
+    let turf_edge = cap_edge + sin(a * 23.0 + 0.4) * 0.008
+    let ledge = max(max(br_cut(nb.y, 0.75) * (1.0 - br_cut(abs(br_turn(a, 2.4435)), 0.43)) * (1.0 - br_cut(abs(gg - 0.635), 0.06)), 0.0), br_cut(nb.y, 0.75) * (1.0 - br_cut(abs(br_turn(a, 5.1661)), 0.34)) * (1.0 - br_cut(abs(gg - 0.69), 0.05)))
+    let is_turf = max(1.0 - br_cut(gg, turf_edge), ledge)
+    let tuft = (1.0 - br_cut(abs(fract(a * 9.0 + gg * 7.0) - 0.5), 0.02)) * br_cut(sin(gg * 61.0 + a * 13.0), 0.6)
+    let turf = mix(BrMoss, BrMossDeep, max(tuft, 0.35 * smoothstep(0.3, 0.9, sin(u.x * 3.1) * sin(u.z * 2.7))))
+    let dash = br_cut(sin(a * 7.0 + h * 11.0) + sin(a * 17.0 + 1.3) * 0.6, -0.45)
+    let strata = (1.0 - br_cut(abs(fract(h * 6.5 + sin(a * 3.0) * 0.12) - 0.5), 0.045)) * br_cut(gg, cap_edge + 0.06) * dash
+    let stone = mix(mix(BrCream, BrStone, 0.35), BrBark, strata * 0.8)
+    let below = 1.0 - br_cut(u.y, yr)
+    let belly = mix(BrBlack, BrBrickDark, br_cut(yr - u.y, 0.06))
+    let turf_line = (1.0 - br_cut(abs(gg - turf_edge), 0.006)) * (1.0 - is_turf * 0.0)
+    let above = mix(mix(stone, turf, is_turf), BrBlack, turf_line * 0.8)
+    alb = mix(above, belly, below)
+    rough = mix(0.85, 0.9, is_turf)
+    shc = BrMoss * (0.5 * is_turf * (1.0 - below))
+    ssc = BrMossDeep * (0.35 * is_turf * (1.0 - below))
+    coatw = 0.35 * below
+    coatr = 0.2
+    tilt = br_from_body(nb * 0.0 + [0.0, strata * 0.12, 0.0] * (1.0 - is_turf), yaw, roll)
+  } else if grp == 14.0 {
+    # The shell plates: brick with dark ribs fanning to the tip, a cream lip on the leading edge, a black key line.
+    let yr = br_rim_y(u.x - 2.43)
+    let a = atan2(u.z, u.x)
+    let capy = yr + 0.8 * (3.6 - yr)
+    let gg = 0.42 + 0.58 * clamp((capy - u.y) / (capy - yr), 0.0, 1.0)
+    var xs = 2.0
+    var ss = 0.0
+    for k in 0..6 {
+      let ki = f32(k)
+      let root = select(select(select(select(select(5.7596, 3.7001, k == 4u), 1.6755, k == 3u), 4.7473, k == 2u), 2.7576, k == 1u), 0.5934, k == 0u)
+      let sweep = select(select(select(select(select(0.4189, 0.3491, k == 4u), 0.3142, k == 3u), 0.5236, k == 2u), 0.5934, k == 1u), 0.5236, k == 0u)
+      let half = select(select(select(select(select(0.2967, 0.2094, k == 4u), 0.2618, k == 3u), 0.5760, k == 2u), 0.6632, k == 1u), 0.6283, k == 0u)
+      let tipg = select(select(select(select(select(0.54, 0.6, k == 4u), 0.56, k == 3u), 0.44, k == 2u), 0.42, k == 1u), 0.43, k == 0u)
+      let s = max((1.0 - gg) / (1.0 - tipg), 0.0)
+      let leaf = pow(max(1.0 - min(s, 1.0), 0.00001), 0.45) * (1.0 + 0.6 * min(s, 1.0)) / 1.03
+      let x = br_turn(a, root - sweep * s) / max(half * leaf, 0.0001)
+      if abs(x) < abs(xs) { xs = x; ss = s }
+    }
+    let rib = (1.0 - br_cut(abs(fract((xs + 1.0) * 3.5) - 0.5), 0.07)) * (1.0 - br_cut(abs(xs), 0.8))
+    let lip = br_cut(xs, 0.78) * (1.0 - br_cut(xs, 0.93))
+    alb = mix(mix(mix(BrBrick, BrBrickDark, rib), BrCream, lip), BrBlack, br_cut(abs(xs), 0.93))
+    rough = 0.32
+    chit = 1.0
+    coatw = 0.75
+    tilt = br_from_body(gran, yaw, roll)
+  } else if grp == 15.0 {
+    # Rock: stone with level strata, dark and wet at the water (headland.ts `rockPaint`); crust on the point's top.
+    let wy = bl.y + 1.35
+    let strata = 1.0 - br_cut(abs(sin(bl.y * 9.0 + sin(bl.x * 5.0) * 1.2)), 0.2)
+    let wet_line = 1.0 - br_cut(wy, 0.3)
+    let crust = barnacle_crust(bl, 0.16, 0.55) * br_cut(wy, 0.35)
+    alb = mix(mix(mix(BrStone, BrBark, strata), BrBark, wet_line), BrCream, crust * 0.8)
+    rough = mix(0.82, 0.35, wet_line)
+    coatw = 0.6 * wet_line
+    coatr = 0.12
+    tilt = br_from_body([0.0, strata * 0.1, 0.0], yaw, roll)
+  } else if grp == 16.0 {
+    # Sand: cream speckled with stone, darker and damp at the water.
+    let dots = sin(bl.x * 41.0) * sin(bl.z * 37.0 + bl.x * 3.0)
+    let damp = 1.0 - br_cut(bl.y + 1.35, 0.06)
+    alb = mix(mix(BrCream, BrStone, br_cut(dots, 0.93)), BrStone * 0.7, damp)
+    rough = mix(0.9, 0.45, damp)
+    coatw = 0.4 * damp
+  } else if grp == 17.0 {
+    alb = BrBark
+    rough = 0.85
+  } else if grp == 18.0 {
+    # Crowns: deep moss, curling black lines on half of them (headland.ts `crownPaint`).
+    let swirl = sin(bl.x * 2.5 + sin(bl.y * 3.0) * 1.5) + sin(bl.z * 2.5 + sin(bl.x * 2.2) * 1.5)
+    let lined = select(0.0, 1.0, br_crowns_lined(b, o) < 0.05)
+    alb = mix(BrMossDeep, BrBlack, (1.0 - br_cut(abs(sin(swirl * 2.2)), 0.12)) * lined)
+    rough = 0.8
+    shc = BrMoss * 0.4
+    ssc = BrMoss * 0.45
+  } else if grp == 19.0 {
+    # The tower: brick (accent) in pale mortar, a cream band under the gallery, two black windows up the seaward side;
+    # below a ragged tide line a crust of barnacles with kelp tongues hanging from it (back/beacon.ts paint).
+    let tv = br_rot_z(br_rot_x(bl - BrTowerFoot, -0.049862), 0.230229)
+    let m = clamp(tv.y / 3.6, 0.0, 1.0)
+    let v = atan2(tv.z, tv.x) / 6.2831853 + 0.5
+    let turn = v * 6.2831853
+    let tide = 0.3 + sin(turn * 3.0 + 1.0) * 0.045 + sin(turn * 7.0) * 0.028
+    let brick = mix(BrBrick, BrCream, br_mortar(m, v, 12.0, 8.0) * 0.8)
+    let band = br_cut(m, 0.84) * (1.0 - br_cut(m, 0.9))
+    let win = (1.0 - br_cut(abs(v - 0.3), 0.03)) * br_cut(abs(fract(m * 3.0) - 0.5), 0.36) * br_cut(m, 0.4) * (1.0 - br_cut(m, 0.84))
+    let clean = mix(mix(brick, BrCream, band), BrBlack, win)
+    let cell = sin(m * 52.0) * sin(turn * 7.0 + m * 9.0)
+    let crust = mix(mix(BrCream, BrStone, br_cut(cell, 0.3)), BrBark, br_cut(cell, 0.78))
+    let tongue = (0.05 + (1.0 + sin(turn * 5.0 + 2.0)) * 0.05) * br_cut(sin(turn * 9.0 + sin(turn * 2.0) * 1.3), 0.25)
+    let kelp = br_cut(m, tide - tongue) * (1.0 - br_cut(m, tide))
+    let line = 1.0 - br_cut(abs(m - tide), 0.006)
+    alb = mix(mix(mix(crust, BrKelp, kelp), clean, br_cut(m, tide)), BrBlack, line)
+    rough = 0.8
+    tilt = br_from_body([0.0, br_mortar(m, v, 12.0, 8.0) * -0.06, 0.0], yaw, roll)
+  } else if grp == 20.0 {
+    # The lantern room: cream glass behind eight black mullions, lit warm from inside; a black roof with pale ribs from
+    # the finial to the eaves and a pale ball.
+    let tv = br_rot_z(br_rot_x(bl - BrTowerFoot, -0.049862), 0.230229)
+    let v = atan2(tv.z, tv.x) / 6.2831853
+    let mull = 1.0 - br_cut(abs(fract(v * 8.0) - 0.5), 0.09)
+    let is_glass = 1.0 - br_cut(tv.y, 4.27)
+    let ribbed = (1.0 - br_cut(abs(fract(v * 8.0) - 0.5), 0.06)) * br_cut(tv.y, 4.3)
+    let glass = mix(BrCream, BrBlack, mull)
+    let roof = mix(BrBlack, BrStone, max(ribbed * 0.8, br_cut(tv.y, 4.83)))
+    alb = mix(roof, glass, is_glass)
+    rough = mix(0.35, 0.1, is_glass)
+    coatw = 0.6
+    em = [1.0, 0.78, 0.42] * (2.6 * is_glass * (1.0 - mull))
+  } else if grp == 21.0 {
+    # The gallery: cream with black rails (18 round).
+    let tv = br_rot_z(br_rot_x(bl - BrTowerFoot, -0.049862), 0.230229)
+    let m = atan2(tv.z, tv.x) / 6.2831853
+    alb = mix(BrCream, BrBlack, br_cut(abs(fract(m * 18.0) - 0.5), 0.38))
+    rough = 0.5
+  } else if grp == 22.0 {
+    # Shutters: dark boards with pale slats across them.
+    let tv = br_rot_z(br_rot_x(bl - BrTowerFoot, -0.049862), 0.230229)
+    alb = mix(BrBark, BrStone, (1.0 - br_cut(abs(fract(tv.y * 14.0) - 0.5), 0.2)) * 0.8)
+    rough = 0.7
+  } else if grp == 23.0 {
+    # Gulls: cream with black wingtips.
+    let tv = bl - (BrTowerFoot + BrTowerDir * 5.046)
+    alb = mix(BrCream, BrBlack, br_cut(length([tv.x, tv.z]), 1.2) * 0.0 + br_cut(abs(fract(length(bl) * 3.7) - 0.5), 0.47))
+    rough = 0.6
+    shc = BrCream * 0.2
+  } else if grp == 24.0 {
+    # Barnacles: cream with stone ridges and a dark crater on top (growth.ts `barnacle`).
+    let ridge = (1.0 - br_cut(abs(sin((bl.x + bl.z + bl.y * 0.4) * 30.0)), 0.3)) * (1.0 - br_cut(nb.y, 0.55))
+    alb = mix(mix(BrCream, BrStone, ridge), BrBark, br_cut(nb.y, 0.9))
+    rough = 0.75
+    tilt = br_from_body([0.0, ridge * 0.12, 0.0], yaw, roll)
+  } else if grp == 25.0 {
+    # Mussels: blue-black, pale growth lines across the shell; glossy wet nacre.
+    alb = mix(BrMussel, BrCream, (1.0 - br_cut(abs(sin((bl.y + bl.x * 0.5) * 21.0)), 0.16)) * 0.75)
+    rough = 0.25
+    coatw = 0.85
+    coatr = 0.06
+  } else if grp == 26.0 {
+    # Coral: pink with cream specks.
+    alb = mix(BrCoral, BrCream, br_cut(sin(bl.x * 9.0) * sin(bl.y * 9.0 + 1.0) * sin(bl.z * 9.0 + 2.0), 0.33))
+    rough = 0.6
+    ssc = BrCoralDeep * 0.4
+  } else {
+    # Kelp: olive, every other ribbon darker.
+    alb = mix(BrKelp, BrMossDeep, br_cut(cos(bl.x * 7.0 + bl.z * 5.0), 0.2))
+    rough = 0.45
+    coatw = 0.4
+    ssc = BrKelp * 0.4
+  }
+  br_bsdf(alb, rough, chit, coatw, coatr, tilt, shc, ssc, em)
+}

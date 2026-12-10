@@ -1,0 +1,77 @@
+use stdlib::sdf::solid::{smin, smax}
+fn cap3(p: v3, a: v3, b: v3, r: f) -> f {
+  let pa = p - a
+  let ba = b - a
+  let h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-12), 0.0, 1.0)
+  length(pa - ba * h) - r
+}
+fn ell3(v: v3, r: v3) -> f = (length(v / r) - 1.0) * min(r.x, min(r.y, r.z))
+fn sph3(v: v3, r: f) -> f = length(v) - r
+fn rbox3(v: v3, half: v3, r: f) -> f {
+  let q = abs(v) - (half - v3(r))
+  length(max(q, v3(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0) - r
+}
+
+# rotate about y by yaw then x by roll (manual)
+fn to_body(p: v3, o: v3, yaw: f, roll: f) -> v3 {
+  let d = p - o
+  let cy = cos(yaw)
+  let sy = sin(yaw)
+  let x1 = cy * d.x - sy * d.z
+  let z1 = sy * d.x + cy * d.z
+  let cr = cos(roll)
+  let sr = sin(roll)
+  [x1, cr * d.y + sr * z1, -sr * d.y + cr * z1]
+}
+
+pub fn rot_test(p: v3, t: f) -> f {
+  let q = to_body(p, [0.0, 1.0 + 0.2 * sin(t), 0.0], 0.3 * sin(t), 0.2 * cos(t))
+  smin(ell3(q, [2.0, 1.0, 1.5]), rbox3(q - [1.0, 0.5, 0.0], [0.5, 0.5, 0.5], 0.1), 0.3)
+}
+
+pub fn ik_test(p: v3, t: f) -> f {
+  let root = [0.0, 1.0 + 0.3 * sin(t), 1.0]
+  let ank = [0.0, 0.0, 4.0]
+  let d = ank - root
+  let len = max(length(d), 0.001)
+  let a = 3.0
+  let b = 2.5
+  let x = clamp((a * a - b * b + len * len) / (2.0 * len), 0.0, a)
+  let h = sqrt(max(a * a - x * x, 0.0))
+  let dir = d / len
+  let up = normalize([0.0, 1.0, 0.0] - dir * dir.y)
+  let knee = root + dir * x + up * h
+  min(cap3(p, root, knee, 0.2), min(cap3(p, knee, ank, 0.15), sph3(p - knee, 0.3)))
+}
+
+# exact capped cone (iq) along y, centred, half height h, radii r1 bottom r2 top
+fn frustum(p: v3, h: f, r1: f, r2: f) -> f {
+  let qx = length([p.x, p.z])
+  let qy = p.y
+  let k1x = r2
+  let k1y = h
+  let k2x = r2 - r1
+  let k2y = 2.0 * h
+  let cax = qx - min(qx, select(r2, r1, qy < 0.0))
+  let cay = abs(qy) - h
+  let t = clamp(((k1x - qx) * k2x + (k1y - qy) * k2y) / (k2x * k2x + k2y * k2y), 0.0, 1.0)
+  let cbx = qx - k1x + k2x * t
+  let cby = qy - k1y + k2y * t
+  let s = select(1.0, -1.0, cbx < 0.0 && cay < 0.0)
+  s * sqrt(min(cax * cax + cay * cay, cbx * cbx + cby * cby))
+}
+
+pub fn frustum_test(p: v3) -> f = frustum(p - [0.0, 1.0, 0.0], 1.0, 3.0, 1.5)
+
+# simple cone approx: (rho - r(y)) * cos  intersect slab
+pub fn cone_test(p: v3) -> f {
+  let rho = length([p.x, (p.z) * 0.955])
+  let r = mix(4.3, 2.4, clamp(p.y / 3.0, 0.0, 1.0))
+  max((rho - r) * 0.85, max(p.y - 3.0, -p.y - 1.0))
+}
+
+pub fn bearing_test(p: v3) -> f {
+  let a = atan2(p.z, p.x)
+  let rho = length([p.x, p.z])
+  max((rho - 3.0 - 0.2 * sin(a * 3.0)) * 0.8, abs(p.y) - 1.0)
+}

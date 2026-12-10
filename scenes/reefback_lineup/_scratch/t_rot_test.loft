@@ -1,0 +1,25 @@
+use self::mod_a::{rot_test}
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::materials::bsdf::{ggx}
+use stdlib::sdf::solid::{box_sdf}
+space World
+kind K @World () {
+  bound(high) = if high { [6.0, 6.0, 6.0]@World } else { [-6.0, -3.0, -6.0]@World }
+  trace(p) {
+    let d = rot_test(p.xyz, time)
+    max(d, box_sdf(p - [0.0, 1.5, 0.0]@World, [6.0, 4.5, 6.0]))
+  }
+  material(p, n) = ggx([0.5, 0.5, 0.5], 0.5, 0.0)
+}
+fn sky(rd: rgb, sun: rgb) -> rgb = [0.5, 0.6, 0.8]
+camera Main { eye: [0.0, 3.0, 14.0]@World, at: [0.0, 1.0, 0.0]@World, fov: 40deg }
+build { emit K() }
+schedule Main {
+  use_camera(Main)
+  cull_indirect(K)
+  render_bundle(Vis64) { draw_indirect(K) }
+  find_shadow_map(K, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [-0.48, 0.76, 0.44])
+  tonemap_aces(ColorHdr, sky: sky)
+}
