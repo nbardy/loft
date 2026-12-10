@@ -1,0 +1,275 @@
+{
+  "study": "heist_scene_v1",
+  "spec": "robinhood_gpu_heist",
+  "scene": "scenes/robinhood_gpu_heist/main.loft",
+  "loft_check_pass": true,
+  "loft_check_exit_code": 0,
+  "crates_loc_delta": 0,
+  "kinds": {
+    "Vault": {
+      "rows": 1,
+      "derived_L": [
+        1.0,
+        1.0
+      ]
+    },
+    "Rack": {
+      "rows": 3,
+      "derived_L": [
+        1.0,
+        1.0
+      ]
+    },
+    "Courtyard": {
+      "rows": 1,
+      "derived_L": [
+        1.0,
+        1.0
+      ]
+    },
+    "Canal": {
+      "rows": 1,
+      "derived_L": [
+        1.0,
+        1.0
+      ]
+    },
+    "Crate": {
+      "rows": 3,
+      "derived_L": [
+        1.0,
+        1.0
+      ]
+    },
+    "Plant": {
+      "rows": 2,
+      "derived_L": [
+        1.0,
+        1.0
+      ]
+    },
+    "Bulb": {
+      "rows": 6,
+      "derived_L": [
+        1.0,
+        1.0
+      ]
+    },
+    "Sam": {
+      "rows": 1,
+      "derived_L": [
+        1.0,
+        1.0
+      ]
+    },
+    "Robin": {
+      "rows": 1,
+      "derived_L": [
+        1.0,
+        1.0
+      ]
+    },
+    "HugFace": {
+      "rows": 1,
+      "derived_L": [
+        1.0,
+        1.0
+      ]
+    },
+    "GpuStack": {
+      "rows": 1,
+      "derived_L": [
+        1.0,
+        1.0
+      ]
+    }
+  },
+  "global_l_max": 1.0,
+  "duration_s": 8.0,
+  "fps": 24,
+  "frames": 192,
+  "beat_timestamps": {
+    "beat_1_vault_heist": {
+      "window_s": [
+        0.0,
+        2.6
+      ],
+      "key_frame_s": 1.0
+    },
+    "beat_2_mid_air_vault": {
+      "window_s": [
+        2.6,
+        5.2
+      ],
+      "key_frame_s": 3.8,
+      "takeoff_s": 2.6,
+      "apex_s": 3.8,
+      "touchdown_s": 5.0
+    },
+    "beat_3_hugging_face_catch": {
+      "window_s": [
+        5.2,
+        8.0
+      ],
+      "key_frame_s": 6.8,
+      "release_s": 6.35,
+      "catch_s": 6.75
+    },
+    "hero_close_up_s": 6.42
+  },
+  "camera_framing": {
+    "selector": "param shot (0..4); fov is vertical",
+    "0_master": {
+      "eye": [
+        -0.15,
+        2.3,
+        13.5
+      ],
+      "at": [
+        -0.15,
+        1.45,
+        0.0
+      ],
+      "fov_deg": 30,
+      "frames_x_m": [
+        -6.6,
+        6.3
+      ],
+      "frames_y_m": [
+        -2.2,
+        5.1
+      ]
+    },
+    "1_vault": {
+      "eye": [
+        -2.8,
+        1.7,
+        7.0
+      ],
+      "at": [
+        -2.8,
+        1.3,
+        -0.2
+      ],
+      "fov_deg": 28,
+      "frames_x_m": [
+        -5.9,
+        0.3
+      ],
+      "frames_y_m": [
+        -0.45,
+        3.05
+      ]
+    },
+    "2_leap": {
+      "eye": [
+        0.7,
+        2.0,
+        7.6
+      ],
+      "at": [
+        0.7,
+        1.85,
+        0.0
+      ],
+      "fov_deg": 30,
+      "frames_x_m": [
+        -2.9,
+        4.3
+      ],
+      "frames_y_m": [
+        -0.2,
+        3.9
+      ]
+    },
+    "3_courtyard": {
+      "eye": [
+        1.5,
+        1.6,
+        7.7
+      ],
+      "at": [
+        1.5,
+        1.1,
+        0.0
+      ],
+      "fov_deg": 28,
+      "frames_x_m": [
+        -1.9,
+        4.9
+      ],
+      "frames_y_m": [
+        -0.8,
+        3.0
+      ]
+    },
+    "4_hero": {
+      "eye": [
+        2.0,
+        1.15,
+        3.9
+      ],
+      "at": [
+        2.1,
+        0.95,
+        0.25
+      ],
+      "fov_deg": 30,
+      "frames_x_m": [
+        0.4,
+        3.8
+      ],
+      "frames_y_m": [
+        0.0,
+        1.9
+      ]
+    }
+  },
+  "renders": {
+    "renderer": "cpu_preview (NumPy sphere trace of the transpiled main.loft); NOT a Loft GPU frame",
+    "gpu_frames_captured": false,
+    "gpu_reason": "agent-build gpu slot held by another project's training job all session (about 3 h at the last check, four jobs queued, a high-priority gpu-burst waiting 2 h 20 m); memory 6-9 percent free",
+    "contact_sheet": "renders/robinhood_heist_4beat.webp (1920x1080; four 960x540 panels, 2x2 supersampled)",
+    "panels": [
+      "renders/panel_shot1_t1.00.webp",
+      "renders/panel_shot2_t3.80.webp",
+      "renders/panel_shot3_t6.80.webp",
+      "renders/panel_shot4_t6.42.webp"
+    ],
+    "filmstrip": "renders/robinhood_heist_filmstrip.webp (master shot at 0.4, 1.0, 1.9, 2.8, 3.8, 4.9, 6.2, 7.6 s)"
+  },
+  "geometry_parity_vs_loft_tools_slice": {
+    "what": "pixels within 1.15 px of each kind on a 512x512 z-plane slice, compiler CPU twin vs the NumPy transpile",
+    "cases": 10,
+    "rows": 66,
+    "loft_pixels_total": 620386,
+    "pixel_count_differences": 0,
+    "worst_rel_err": 0.0,
+    "scope": "geometry and poses only; lighting, shadows and AO in the preview are not scored against the GPU"
+  },
+  "deck_clearance_m": {
+    "Robin": {
+      "min": 0.005,
+      "at_t": 2.1
+    },
+    "Sam": {
+      "min": 0.0012,
+      "at_t": 2.85
+    },
+    "GpuStack": {
+      "min": 0.359,
+      "at_t": 5.2
+    },
+    "HugFace_on_podium": {
+      "min": 0.002,
+      "at_t": 1.95
+    },
+    "GpuStack_on_podium": {
+      "min": 0.0067,
+      "at_t": 5.3
+    }
+  },
+  "no_ground_clipping": true,
+  "all_distances_finite_0_to_8s": true,
+  "self_score_out_of_10": 6
+}

@@ -320,6 +320,7 @@ def run_one_study(
             })
 
     session_id, native_session_file = find_session_info(backend, transcript_jsonl)
+    training_eligible = not is_claude
     trace_metadata = {
         "schema_version": "loft.rollout.trace.v1",
         "spec_id": spec["spec_id"],
@@ -329,8 +330,11 @@ def run_one_study(
         "wave": study["wave"],
         "engine": study["engine"],
         "backend": backend,
+        "harness": harness or None,
         "model": model,
         "reasoning_effort": reasoning_effort,
+        "training_eligible": training_eligible,
+        "training_ineligible_reason": None if training_eligible else "anthropic_claude_tos",
         "exit_code": proc.returncode,
         "started_utc": started_dt.isoformat(),
         "finished_utc": finished_dt.isoformat(),
