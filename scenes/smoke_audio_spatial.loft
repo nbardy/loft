@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+# Self-contained smoke scene verifying stdlib::audio::bus + spatial_caldera_audio
+# + sample_audio_track compile cleanly end-to-end with `loft check` and `loft build`.
+use stdlib::audio::bus::{audio_bus_tables, audio_bus_begin_pass, audio_bus_commit}
+use stdlib::audio::signal::{sample_audio_track}
+use stdlib::audio::spatial::spatial_pipeline::{spatial_caldera_audio}
+
+param sim_time: f = -1.0 in -1.0..10.0
+fn smoke_clock() -> f { if sim_time < 0.0 { time } else { sim_time } }
+
+# Minimal caldera relief & lava height callbacks matching stdlib/audio/geo/caldera_scene_air.wgsl.
+fn smoke_caldera_relief(x: f, z: f, f_n: f, hills: f, ridge: f, crag: f, pad: f) -> f {
+  let r = sqrt(x * x + (z + 4.6) * (z + 4.6))
+  let rim = 1.6 * exp(-((r - 3.4) * (r - 3.4)) / 3.5)
+  rim + 0.35 * f_n + 0.25 * hills + 0.20 * ridge + 0.10 * crag + 0.0 * pad
+}
+
+fn smoke_caldera_lava_h(x: f, z: f, t_sec: f, swell: f) -> f {
+  -0.35 + 0.12 * sin(t_sec * 1.4 + 0.3 * x + 0.2 * z) + 0.08 * swell
+}
+
+schedule Main {
+  orbit(at: [0.0, 1.4, -3.5]@World, radius: 6.0m, height: 1.8m, period: 10s, fov: 40deg)
+
+  audio_bus_tables(events_cap: 4096, ticks_cap: 1024, stage_cap: 1024, sectors_cap: 16)
+  audio_bus_begin_pass(events_cap: 4096, ticks_cap: 1024, hz: 120, clock: smoke_clock)
+  audio_bus_commit(events_cap: 4096, stage_cap: 1024, max_discrete: 32, max_beds: 16,
+    hz: 120, clock: smoke_clock)
+  sample_audio_track(1024, 120, smoke_clock)
+  spatial_caldera_audio(smoke_caldera_relief, smoke_caldera_lava_h,
+    block_samples: 2000, ring_len: 16384)
+
+  pass show_seam reads [FrameUniform, CurrentAudio] writes [Swapchain] {
+    draw("audio_signal/seam.wgsl", "vs_seam", "fs_seam", vertices: 3, cull: none, blend: opaque)
+  }
+}
