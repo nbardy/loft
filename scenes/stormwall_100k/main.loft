@@ -14,9 +14,14 @@ use stdlib::crowd::combat_sim::{crowd_sim, crowd_pressure, crowd_debris_draw, cr
 use stdlib::crowd::clash_physics::{clash_physics}
 use stdlib::crowd::mesh_crowd::{mesh_crowd_near, mesh_crowd_far}
 use stdlib::render::bloom_kawase::{bloom_kawase}
+use stdlib::audio::bus::{audio_bus_tables, audio_bus_begin_pass, audio_camera_from_crowd, audio_bus_commit}
+use stdlib::audio::crowd_bus::{crowd_audio_emit, clash_audio_emit}
+use stdlib::audio::signal::{sample_audio_track}
+use stdlib::audio::spatial::spatial_pipeline::{spatial_stormwall_audio}
 
 param sim_time: f = -1.0 in -1.0..12.0
 fn shot_clock() -> f { sim_time }
+fn sim_clock() -> f { if sim_time < 0.0 { time } else { sim_time } }
 
 # Fogged and lit, before the lens.
 target StormLit: rgba16f view
@@ -33,6 +38,21 @@ schedule Main {
   crowd_pressure(320, 384, shot_clock, "battlefield.wgsl")
   # Ranks 0..3 of both armies: the ids clash_member names in battlefield.wgsl.
   clash_physics(4240, 320, 384, shot_clock, "battlefield.wgsl")
+
+  # Unified 3D Audio-Motion pipeline (60 Hz bus, 16 world-compass polar sectors,
+  # <= 45 m discrete clashes, large debris h.z >= 0.80, t = 9.0 s breach blast at 357 m,
+  # and real-SDF sw_fortress + terrain occlusion; omit via --omit-pass audio_* for beauty).
+  audio_bus_tables(events_cap: 49152, ticks_cap: 768, stage_cap: 1024, sectors_cap: 16)
+  audio_bus_begin_pass(events_cap: 49152, ticks_cap: 768, hz: 60, clock: sim_clock)
+  audio_camera_from_crowd(shot_clock, "battlefield.wgsl", hz: 60, ticks_cap: 768)
+  crowd_audio_emit(100000, 320, 384, shot_clock, "battlefield.wgsl", chunks: 1200,
+    r_near: 15.0, r_mid: 100.0, r_far: 700.0, hz: 60, ticks_cap: 768)
+  clash_audio_emit(4240, shot_clock, "battlefield.wgsl", hero_radius_m: 45.0,
+    r_near: 15.0, r_mid: 100.0, r_far: 700.0, hz: 60, ticks_cap: 768)
+  audio_bus_commit(events_cap: 49152, stage_cap: 1024, max_discrete: 32, max_beds: 16,
+    hz: 60, clock: sim_clock, r_near: 15.0, r_mid: 100.0, r_far: 700.0)
+  sample_audio_track(1024, 60, sim_clock)
+  spatial_stormwall_audio(block_samples: 800, ring_len: 131072)
 
   pass storm_world reads [FrameUniform, CrowdCells] writes [CrowdHdr, CrowdDepth] {
     draw("world.wgsl", "screen", "world", vertices: 3, cull: none,
