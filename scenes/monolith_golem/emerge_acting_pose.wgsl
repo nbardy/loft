@@ -1,10 +1,37 @@
-// Unified Emerge 01 + AudioSignals Compute Pass -> ActingParts[0..67] for Multi-Bounce HDR (epic_movie.loft).
+// Unified Emerge 01 120 Hz Kinematics + Motion-to-Audio Event Bus + CameraTrack Compute Pass
+// -> ActingParts[0..67], CameraTrack[0..1023], AudioStage (epic_movie.loft).
 // Preserves 100% bit-exact Emerge 01 120 Hz contact-pinned kinematics (0.00 mm rim grab / ground slam,
-// +2.11 m apex, 0 IK snaps) while coupling live CurrentAudio[0] (rumble, roar_peak, impact_shock)
-// from stdlib::audio::signal directly into Beat 4-5 jaw/eye/fissure magma, camera tremor, and Beat-5 eruption!
+// +2.11 m apex, 0 IK snaps) while recording exact screen-right CameraTrack, emitting deterministic 120 Hz
+// AudioEvents directly from the rig, and coupling live interpolated CurrentAudio[0..1] into non-contact
+// visual polish (eye/fissure glow, jaw tremor, camera micro-shake).
 {{STORAGE}}
+{{BUS_ROWS}}
 @group(1) @binding(0) var<storage, read> CurrentAudio: array<vec4f>;
 @group(1) @binding(1) var<storage, read_write> ActingParts: array<ActingPart>;
+@group(1) @binding(2) var<storage, read_write> CameraTrack: array<CameraTrackRow>;
+@group(1) @binding(3) var<storage, read_write> AudioStage: array<AudioEvent>;
+@group(1) @binding(4) var<storage, read_write> AudioBusMeta: array<atomic<u32>>;
+
+fn emerge_safe_norm(v: vec3f, fallback: vec3f) -> vec3f {
+  let l = length(v);
+  return select(fallback, v / l, l > 1e-6);
+}
+
+fn emerge_hit_tick(tick: u32, beat: f32, dt: f32) -> bool {
+  let t = f32(tick) * dt;
+  let t_prev = select(-1e-6, f32(tick - 1u) * dt, tick > 0u);
+  return t_prev < beat && beat <= t;
+}
+
+fn emerge_stage_push(ev: AudioEvent) {
+  let cap = min(arrayLength(&AudioStage), AUDIO_STAGE_CAPACITY);
+  let slot = atomicAdd(&AudioBusMeta[AUDIO_META_STAGE_COUNT], 1u);
+  if slot < cap {
+    AudioStage[slot] = ev;
+  } else {
+    atomicAdd(&AudioBusMeta[AUDIO_META_DROPPED_STAGE], 1u);
+  }
+}
 
 fn mat3_to_quat(c0: vec3f, c1: vec3f, c2: vec3f) -> vec4f {
   let tr = c0.x + c1.y + c2.z;
@@ -76,6 +103,18 @@ const SLAM_WR_L:  vec3f = vec3f(-1.12, WRIST_Y_PLANT,  0.98);
 const SLAM_WR_R:  vec3f = vec3f( 1.22, WRIST_Y_PLANT,  0.86);
 const SLAM_ANK_L: vec3f = vec3f(-0.84, ANKLE_Y_PLANT, -0.14);
 const SLAM_ANK_R: vec3f = vec3f( 0.84, ANKLE_Y_PLANT, -0.14);
+
+// Single-source-of-truth beat timestamps shared by BOTH 120 Hz kinematics & AudioEvent emission
+// (shifting any beat shifts both rendered contact and acoustic onset identically within +-2 ms).
+const BEAT_RIM_GRAB_T: f32 = 1.98;
+const BEAT_VAULT_T:    f32 = 2.48;
+const BEAT_SLAM_T:     f32 = 3.60;
+const BEAT_VAULT_DUR:  f32 = BEAT_SLAM_T - BEAT_VAULT_T;
+const BEAT_POUND0_T:   f32 = 4.50;
+const BEAT_POUND1_T:   f32 = 4.82;
+const BEAT_POUND2_T:   f32 = 5.14;
+const BEAT_POUND3_T:   f32 = 5.46;
+const BEAT_DETONATE_T: f32 = 6.76;
 
 fn smstep(e0: f32, e1: f32, x: f32) -> f32 {
   let t = clamp((x - e0) / max(1e-6, e1 - e0), 0.0, 1.0);
@@ -161,23 +200,23 @@ fn com_plan_at(t: f32) -> vec3f {
     return mix(vec3f(0.0, -3.15, -3.75), vec3f(-0.08, -1.78, -3.05), u);
   }
   // Beat 2b (1.72-1.98s): Right arm whips onto rim while shoulders surge through magma
-  if t < 1.98 {
-    let u = sm5(1.72, 1.98, t);
+  if t < BEAT_RIM_GRAB_T {
+    let u = sm5(1.72, BEAT_RIM_GRAB_T, t);
     return mix(vec3f(-0.08, -1.78, -3.05), vec3f(-0.14, -0.82, -2.75), u);
   }
   // Beat 2c (1.98-2.24s): Pinned rim grab, heaving massive torso up to coil for vault
   if t < 2.24 {
-    let u = sm5(1.98, 2.24, t);
+    let u = sm5(BEAT_RIM_GRAB_T, 2.24, t);
     return mix(vec3f(-0.14, -0.82, -2.75), vec3f(-0.16, -0.22, -2.52), u);
   }
   // Beat 3a (2.24-2.48s): Explosive one-arm vault push-off over pinned right hand
-  if t < 2.48 {
-    let u = sm5(2.24, 2.48, t);
+  if t < BEAT_VAULT_T {
+    let u = sm5(2.24, BEAT_VAULT_T, t);
     return mix(vec3f(-0.16, -0.22, -2.52), vec3f(-0.08, 0.90, -1.78), u);
   }
   // Beat 3b (2.48-3.60s): 1.12s monumental vault arc clearing crater rim by >1.35m even at feet with smooth 5.1m/s touchdown!
-  if t < 3.60 {
-    let u = clamp((t - 2.48) / 1.12, 0.0, 1.0);
+  if t < BEAT_SLAM_T {
+    let u = clamp((t - BEAT_VAULT_T) / BEAT_VAULT_DUR, 0.0, 1.0);
     let x = mix(-0.08, 0.0, sm5(0.0, 1.0, u));
     let z = mix(-1.78, 0.42, u);
     let h_arc = 1.58;
@@ -185,8 +224,8 @@ fn com_plan_at(t: f32) -> vec3f {
     return vec3f(x, y, z);
   }
   // Beat 3c-5 (3.60-8.50s): Smooth landing knee absorption (-0.04 -> -0.10m) on foreground basalt deck!
-  let u_absorb = sm5(3.60, 3.82, t);
-  let u_settle = sm5(3.60, 4.25, t);
+  let u_absorb = sm5(BEAT_SLAM_T, BEAT_SLAM_T + 0.22, t);
+  let u_settle = sm5(BEAT_SLAM_T, BEAT_SLAM_T + 0.65, t);
   let y_hold = mix(-0.04, -0.10, u_absorb);
   let z_hold = mix(0.42, 0.36, u_settle);
   return vec3f(0.0, y_hold, z_hold);
@@ -196,9 +235,23 @@ fn com_plan_at(t: f32) -> vec3f {
 fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
   if gid.x > 0u { return; }
 
-  let target_t = clamp({{NOW_TIME}}(), 0.0, 8.5);
+  let raw_t = max({{NOW_TIME}}(), 0.0);
+  let target_t = clamp(raw_t, 0.0, 8.5);
+  let shot_mode = {{SHOT_MODE}}();
+  let is_rest_studio = shot_mode > 0.5;
   let dt = 1.0 / 120.0;
   let total_ticks = u32(round(target_t * 120.0));
+  let ticks_cap = max(arrayLength(&CameraTrack), 1u);
+  let bus_cur_tick = min(u32(floor(raw_t * 120.0 + 0.5)), ticks_cap - 1u);
+  let restart = atomicLoad(&AudioBusMeta[AUDIO_META_RESTART_FLAG]) != 0u;
+  let prev_cam_tick = min(atomicLoad(&AudioBusMeta[AUDIO_META_PREV_CAM_TICK]), ticks_cap - 1u);
+  var prev_cam_eye = {{C_CAM_EYE}}(0.0, shot_mode, 0.0, 0.0);
+  var prev_chest_pos = BIND_SPINE + vec3f(0.0, -3.15, -3.75);
+  var out_cam_eye = prev_cam_eye;
+  var out_cam_fwd = vec3f(0.0, 0.0, -1.0);
+  var out_cam_right = vec3f(1.0, 0.0, 0.0);
+  var out_cam_up = vec3f(0.0, 1.0, 0.0);
+  var out_cam_fov = 0.35;
 
   // Stateful 120 Hz simulation variables
   var bob_y = 0.0;     var bob_vy = 0.0;
@@ -255,10 +308,10 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     let com_base = com_plan_at(t);
 
     // 1. Beat Envelopes (all 5 beats cleanly timed across 0.00..8.50 s)
-    let b2_shoot   = sm5(1.30, 1.72, t) * (1.0 - sm5(1.72, 1.98, t));
-    let b2_grab    = sm5(1.94, 2.02, t) * (1.0 - sm5(2.42, 2.54, t));
-    let b3_air     = sm5(2.46, 2.58, t) * (1.0 - sm5(3.50, 3.60, t));
-    let b3_slam    = sm5(3.58, 3.64, t) * (1.0 - sm5(3.92, 4.22, t));
+    let b2_shoot   = sm5(1.30, 1.72, t) * (1.0 - sm5(1.72, BEAT_RIM_GRAB_T, t));
+    let b2_grab    = sm5(BEAT_RIM_GRAB_T - 0.04, BEAT_RIM_GRAB_T + 0.04, t) * (1.0 - sm5(BEAT_VAULT_T - 0.06, BEAT_VAULT_T + 0.06, t));
+    let b3_air     = sm5(BEAT_VAULT_T - 0.02, BEAT_VAULT_T + 0.10, t) * (1.0 - sm5(BEAT_SLAM_T - 0.10, BEAT_SLAM_T, t));
+    let b3_slam    = sm5(BEAT_SLAM_T - 0.02, BEAT_SLAM_T + 0.04, t) * (1.0 - sm5(3.92, 4.22, t));
     let b4_roar    = sm5(4.00, 4.32, t) * (1.0 - sm5(5.82, 6.04, t));
     let b5_dip     = sm5(5.88, 6.18, t) * (1.0 - sm5(6.18, 6.46, t));
     let b5_wizard  = sm5(6.26, 6.85, t);
@@ -266,14 +319,14 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     let roar_vib   = sin(t * 41.0) * sm5(4.08, 4.28, t) * (1.0 - sm5(5.78, 5.96, t));
 
     // Rapid 4-beat chest pound (Archetype 01: 4.50 [L], 4.82 [R], 5.14 [L], 5.46 [R])
-    let cp_l1 = smstep(4.32, 4.48, t) * (1.0 - smstep(4.50, 4.70, t));
-    let cp_r1 = smstep(4.64, 4.80, t) * (1.0 - smstep(4.82, 5.02, t));
-    let cp_l2 = smstep(4.96, 5.12, t) * (1.0 - smstep(5.14, 5.34, t));
-    let cp_r2 = smstep(5.28, 5.44, t) * (1.0 - smstep(5.46, 5.66, t));
+    let cp_l1 = smstep(BEAT_POUND0_T - 0.18, BEAT_POUND0_T - 0.02, t) * (1.0 - smstep(BEAT_POUND0_T, BEAT_POUND0_T + 0.20, t));
+    let cp_r1 = smstep(BEAT_POUND1_T - 0.18, BEAT_POUND1_T - 0.02, t) * (1.0 - smstep(BEAT_POUND1_T, BEAT_POUND1_T + 0.20, t));
+    let cp_l2 = smstep(BEAT_POUND2_T - 0.18, BEAT_POUND2_T - 0.02, t) * (1.0 - smstep(BEAT_POUND2_T, BEAT_POUND2_T + 0.20, t));
+    let cp_r2 = smstep(BEAT_POUND3_T - 0.18, BEAT_POUND3_T - 0.02, t) * (1.0 - smstep(BEAT_POUND3_T, BEAT_POUND3_T + 0.20, t));
 
     // 2. STRICT ZERO-LEAK EYE & ORBITAL LAVA GATING (Strictly 0.000 in Beats 1-3, t <= 3.96 s!)
-    let chest_flash = (pulse_decay(t, 4.50, 12.0) + pulse_decay(t, 4.82, 12.0)
-                     + pulse_decay(t, 5.14, 12.0) + pulse_decay(t, 5.46, 12.0))
+    let chest_flash = (pulse_decay(t, BEAT_POUND0_T, 12.0) + pulse_decay(t, BEAT_POUND1_T, 12.0)
+                     + pulse_decay(t, BEAT_POUND2_T, 12.0) + pulse_decay(t, BEAT_POUND3_T, 12.0))
                      * smstep(3.98, 4.06, t) * (1.0 - sm5(5.75, 5.95, t));
 
     let gate_b45   = sm5(3.98, 4.24, t); // 0.000000 for all t <= 3.98 s!
@@ -285,28 +338,28 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     let eye_glow    = select(0.0, 1.0 + 1.35 * rumble_sig + 2.65 * roar_pk_sig + 0.55 * chest_flash, t > 3.98);
 
     // 3. Synchronized Volcano Detonation (Beat 5: wizard apex at ~6.99s, eruption peak at 6.98s -> delta <= 0.03s!)
-    let erup_rise   = sm5(6.76, 6.98, t);
-    let erup_tail   = 0.88 + 0.12 * exp(-0.85 * max(0.0, t - 6.98));
+    let erup_rise   = sm5(BEAT_DETONATE_T, BEAT_DETONATE_T + 0.22, t);
+    let erup_tail   = 0.88 + 0.12 * exp(-0.85 * max(0.0, t - (BEAT_DETONATE_T + 0.22)));
     let erup_int    = erup_rise * erup_tail;
-    let plume_h     = select(0.0, 13.4 * erup_rise * (0.94 + 0.06 * sin(t * 13.0)), t > 6.76);
-    let shock_r     = select(0.0, 2.60 + 12.2 * (1.0 - exp(-2.35 * (t - 6.76))), t > 6.76);
-    let slam_flash  = pulse_decay(t, 3.60, 5.5);
+    let plume_h     = select(0.0, 13.4 * erup_rise * (0.94 + 0.06 * sin(t * 13.0)), t > BEAT_DETONATE_T);
+    let shock_r     = select(0.0, 2.60 + 12.2 * (1.0 - exp(-2.35 * (t - BEAT_DETONATE_T))), t > BEAT_DETONATE_T);
+    let slam_flash  = pulse_decay(t, BEAT_SLAM_T, 5.5);
 
     // 4. Stateful Second-Order Disney Springs (Weight Compression, Recoil, Follow-Through)
     let bob_tgt = -0.14 * b3_slam + 0.18 * b4_roar - 0.14 * b5_dip + (0.24 + 0.03 * wiz_pulse) * b5_wizard;
     var imp_y = 0.0;
     if step_dt > 0.0 {
-      imp_y += {{IMPACT_IMP}}(t, 1.98, step_dt, -0.85); // fist clamps rim
-      imp_y += {{IMPACT_IMP}}(t, 3.60, step_dt, -2.85); // heavy superhero ground slam!
-      imp_y += {{IMPACT_IMP}}(t, 4.04, step_dt,  1.65); // explosive rise into roar
-      imp_y += {{IMPACT_IMP}}(t, 6.32, step_dt,  1.85); // wizard arms skyward thrust!
+      imp_y += {{IMPACT_IMP}}(t, BEAT_RIM_GRAB_T, step_dt, -0.85); // fist clamps rim
+      imp_y += {{IMPACT_IMP}}(t, BEAT_SLAM_T, step_dt, -2.85);     // heavy superhero ground slam!
+      imp_y += {{IMPACT_IMP}}(t, 4.04, step_dt,  1.65);            // explosive rise into roar
+      imp_y += {{IMPACT_IMP}}(t, 6.32, step_dt,  1.85);            // wizard arms skyward thrust!
     }
     let s_bob = {{SPRING_IMP}}(bob_y, bob_vy, bob_tgt, imp_y, 3.8, 0.54, step_dt);
     bob_y = s_bob.x; bob_vy = s_bob.y;
     // Suppress spring offset during ballistic flight so airborne parabola is exact
     let bob_eff = bob_y * (1.0 - b3_air) * smstep(1.30, 1.85, t);
 
-    let yaw_tgt = -0.22 * b2_grab + 0.14 * b3_air * sin(PI * clamp((t - 2.48) / 1.12, 0.0, 1.0));
+    let yaw_tgt = -0.22 * b2_grab + 0.14 * b3_air * sin(PI * clamp((t - BEAT_VAULT_T) / BEAT_VAULT_DUR, 0.0, 1.0));
     let s_yaw = {{SPRING_F}}(yaw, yaw_v, yaw_tgt, 3.4, 0.62, step_dt);
     yaw = s_yaw.x; yaw_v = s_yaw.y;
 
@@ -315,14 +368,14 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
       - 0.22 * b4_roar + 0.18 * b5_dip - 0.20 * b5_wizard;
     var imp_p = 0.0;
     if step_dt > 0.0 {
-      imp_p += {{IMPACT_IMP}}(t, 1.98, step_dt,  1.10);
-      imp_p += {{IMPACT_IMP}}(t, 3.60, step_dt,  2.40); // ground slam forward pitch!
+      imp_p += {{IMPACT_IMP}}(t, BEAT_RIM_GRAB_T, step_dt,  1.10);
+      imp_p += {{IMPACT_IMP}}(t, BEAT_SLAM_T, step_dt,  2.40);     // ground slam forward pitch!
       imp_p += {{IMPACT_IMP}}(t, 4.04, step_dt, -2.10);
-      imp_p += {{IMPACT_IMP}}(t, 4.50, step_dt, -1.45);
-      imp_p += {{IMPACT_IMP}}(t, 4.82, step_dt, -1.45);
-      imp_p += {{IMPACT_IMP}}(t, 5.14, step_dt, -1.45);
-      imp_p += {{IMPACT_IMP}}(t, 5.46, step_dt, -1.60);
-      imp_p += {{IMPACT_IMP}}(t, 6.76, step_dt, -1.50); // eruption blast back-throw
+      imp_p += {{IMPACT_IMP}}(t, BEAT_POUND0_T, step_dt, -1.45);
+      imp_p += {{IMPACT_IMP}}(t, BEAT_POUND1_T, step_dt, -1.45);
+      imp_p += {{IMPACT_IMP}}(t, BEAT_POUND2_T, step_dt, -1.45);
+      imp_p += {{IMPACT_IMP}}(t, BEAT_POUND3_T, step_dt, -1.60);
+      imp_p += {{IMPACT_IMP}}(t, BEAT_DETONATE_T, step_dt, -1.50); // eruption blast back-throw
     }
     let s_pitch = {{SPRING_IMP}}(pitch, pitch_v, pitch_tgt, imp_p, 3.6, 0.48, step_dt);
     pitch = s_pitch.x; pitch_v = s_pitch.y;
@@ -334,10 +387,10 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     let twist_tgt = -0.26 * b2_shoot + 0.28 * b2_grab + 0.18 * (cp_l1 + cp_l2 - cp_r1 - cp_r2);
     var imp_tw = 0.0;
     if step_dt > 0.0 {
-      imp_tw += {{IMPACT_IMP}}(t, 4.50, step_dt, -1.65);
-      imp_tw += {{IMPACT_IMP}}(t, 4.82, step_dt,  1.65);
-      imp_tw += {{IMPACT_IMP}}(t, 5.14, step_dt, -1.65);
-      imp_tw += {{IMPACT_IMP}}(t, 5.46, step_dt,  1.85);
+      imp_tw += {{IMPACT_IMP}}(t, BEAT_POUND0_T, step_dt, -1.65);
+      imp_tw += {{IMPACT_IMP}}(t, BEAT_POUND1_T, step_dt,  1.65);
+      imp_tw += {{IMPACT_IMP}}(t, BEAT_POUND2_T, step_dt, -1.65);
+      imp_tw += {{IMPACT_IMP}}(t, BEAT_POUND3_T, step_dt,  1.85);
     }
     let s_tw = {{SPRING_IMP}}(twist, twist_v, twist_tgt, imp_tw, 4.4, 0.44, step_dt);
     twist = s_tw.x; twist_v = s_tw.y;
@@ -345,10 +398,10 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     let recoil_tgt = 0.06 * b4_roar + 0.08 * b5_wizard;
     var imp_rz = 0.0;
     if step_dt > 0.0 {
-      imp_rz += {{IMPACT_IMP}}(t, 4.50, step_dt, -1.45);
-      imp_rz += {{IMPACT_IMP}}(t, 4.82, step_dt, -1.45);
-      imp_rz += {{IMPACT_IMP}}(t, 5.14, step_dt, -1.45);
-      imp_rz += {{IMPACT_IMP}}(t, 5.46, step_dt, -1.60);
+      imp_rz += {{IMPACT_IMP}}(t, BEAT_POUND0_T, step_dt, -1.45);
+      imp_rz += {{IMPACT_IMP}}(t, BEAT_POUND1_T, step_dt, -1.45);
+      imp_rz += {{IMPACT_IMP}}(t, BEAT_POUND2_T, step_dt, -1.45);
+      imp_rz += {{IMPACT_IMP}}(t, BEAT_POUND3_T, step_dt, -1.60);
     }
     let s_rz = {{SPRING_IMP}}(recoil_z, recoil_vz, recoil_tgt, imp_rz, 4.8, 0.38, step_dt);
     recoil_z = s_rz.x; recoil_vz = s_rz.y;
@@ -357,8 +410,8 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     let sh_r_tgt = -0.06 * b2_grab - 0.08 * b3_slam + 0.16 * b4_roar + 0.10 * (cp_r1 + cp_r2) + 0.22 * b5_wizard;
     var imp_sl = 0.0; var imp_sr = 0.0;
     if step_dt > 0.0 {
-      imp_sl = {{IMPACT_IMP}}(t, 4.50, step_dt, 1.1) + {{IMPACT_IMP}}(t, 5.14, step_dt, 1.1);
-      imp_sr = {{IMPACT_IMP}}(t, 4.82, step_dt, 1.1) + {{IMPACT_IMP}}(t, 5.46, step_dt, 1.2);
+      imp_sl = {{IMPACT_IMP}}(t, BEAT_POUND0_T, step_dt, 1.1) + {{IMPACT_IMP}}(t, BEAT_POUND2_T, step_dt, 1.1);
+      imp_sr = {{IMPACT_IMP}}(t, BEAT_POUND1_T, step_dt, 1.1) + {{IMPACT_IMP}}(t, BEAT_POUND3_T, step_dt, 1.2);
     }
     let s_sl = {{SPRING_IMP}}(shrug_l, shrug_lv, sh_l_tgt, imp_sl, 4.2, 0.48, step_dt);
     shrug_l = s_sl.x; shrug_lv = s_sl.y;
@@ -368,9 +421,9 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     let withers_tgt = 0.24 * b3_slam + 0.30 * b4_roar + 0.34 * b5_wizard;
     var imp_w = 0.0;
     if step_dt > 0.0 {
-      imp_w += {{IMPACT_IMP}}(t, 3.60, step_dt, 3.2);
+      imp_w += {{IMPACT_IMP}}(t, BEAT_SLAM_T, step_dt, 3.2);
       imp_w += {{IMPACT_IMP}}(t, 4.08, step_dt, 3.0);
-      imp_w += {{IMPACT_IMP}}(t, 6.76, step_dt, 3.4);
+      imp_w += {{IMPACT_IMP}}(t, BEAT_DETONATE_T, step_dt, 3.4);
     }
     let s_wi = {{SPRING_IMP}}(withers, withers_v, withers_tgt, imp_w, 5.0, 0.34, step_dt);
     withers = s_wi.x; withers_v = s_wi.y;
@@ -382,9 +435,9 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     let hr_tgt = -0.12 * b2_grab + 0.14 * b4_roar + 0.06 * wiz_pulse * b5_wizard;
     var imp_hp = 0.0;
     if step_dt > 0.0 {
-      imp_hp += {{IMPACT_IMP}}(t, 3.60, step_dt,  1.8);
+      imp_hp += {{IMPACT_IMP}}(t, BEAT_SLAM_T, step_dt,  1.8);
       imp_hp += {{IMPACT_IMP}}(t, 4.08, step_dt, -2.4);
-      imp_hp += {{IMPACT_IMP}}(t, 6.76, step_dt, -2.0);
+      imp_hp += {{IMPACT_IMP}}(t, BEAT_DETONATE_T, step_dt, -2.0);
     }
     let s_hy = {{SPRING_F}}(head_yaw, head_yaw_v, hy_tgt, 4.4, 0.52, step_dt);
     head_yaw = s_hy.x; head_yaw_v = s_hy.y;
@@ -445,18 +498,18 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     } else if t < 1.72 {
       let u = sm5(1.30, 1.72, t);
       wr_l_raw = {{BEZIER3}}(wr_l_sub, vec3f(-1.20, -0.35, -3.05), vec3f(-1.10, 1.75, -2.75), wr_l_shoot_peak, u);
-    } else if t < 1.98 {
-      let u = sm5(1.72, 1.98, t);
+    } else if t < BEAT_RIM_GRAB_T {
+      let u = sm5(1.72, BEAT_RIM_GRAB_T, t);
       wr_l_raw = {{BEZIER3}}(wr_l_shoot_peak, vec3f(-0.96, 2.28, -2.18), vec3f(-0.90, 1.62, -1.94), RIM_GRAB_WRIST, u);
-    } else if t < 2.48 {
+    } else if t < BEAT_VAULT_T {
       // HARD-PINNED ON CRATER RIM LIP (0.000 mm contact error & 0.000 mm slip!)
       wr_l_raw = RIM_GRAB_WRIST;
     } else if t < 3.04 {
-      let u = sm5(2.48, 3.04, t);
+      let u = sm5(BEAT_VAULT_T, 3.04, t);
       wr_l_raw = {{BEZIER3}}(RIM_GRAB_WRIST, vec3f(-1.55, 2.15, -1.35), vec3f(-1.88, 3.35, -0.55), wr_l_air_apex, u);
-    } else if t < 3.60 {
+    } else if t < BEAT_SLAM_T {
       // Wide outward-forward superhero dive arc keeping wrist cleanly ahead of plunging shoulder (0 IK snaps!)
-      let u = sm5(3.04, 3.60, t);
+      let u = sm5(3.04, BEAT_SLAM_T, t);
       wr_l_raw = {{BEZIER3}}(wr_l_air_apex, vec3f(-1.90, 2.70, 0.85), vec3f(-1.45, 1.30, 1.10), SLAM_WR_L, u);
     } else if t < 3.96 {
       // HARD-PINNED FOREGROUND BASALT GROUND SLAM (0.000 mm contact error!)
@@ -464,14 +517,14 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     } else if t < 4.32 {
       let u = sm5(3.96, 4.32, t);
       wr_l_raw = {{BEZIER3}}(SLAM_WR_L, SLAM_WR_L + vec3f(-0.48, 0.72, 0.05), l_wind + vec3f(-0.10, -0.25, 0.18), l_wind, u);
-    } else if t < 4.50 {
-      wr_l_raw = {{BEZIER3}}(l_wind, l_wind + vec3f(0.10, -0.05, 0.42), l_strike + vec3f(-0.55, 0.12, 0.35), l_strike, sm5(4.32, 4.50, t));
+    } else if t < BEAT_POUND0_T {
+      wr_l_raw = {{BEZIER3}}(l_wind, l_wind + vec3f(0.10, -0.05, 0.42), l_strike + vec3f(-0.55, 0.12, 0.35), l_strike, sm5(4.32, BEAT_POUND0_T, t));
     } else if t < 4.96 {
-      wr_l_raw = {{BEZIER3}}(l_strike, l_strike + vec3f(-0.55, 0.05, 0.32), l_wind + vec3f(-0.10, -0.15, 0.22), l_wind, sm5(4.50, 4.96, t));
-    } else if t < 5.14 {
-      wr_l_raw = {{BEZIER3}}(l_wind, l_wind + vec3f(0.10, -0.05, 0.42), l_strike + vec3f(-0.55, 0.12, 0.35), l_strike, sm5(4.96, 5.14, t));
+      wr_l_raw = {{BEZIER3}}(l_strike, l_strike + vec3f(-0.55, 0.05, 0.32), l_wind + vec3f(-0.10, -0.15, 0.22), l_wind, sm5(BEAT_POUND0_T, 4.96, t));
+    } else if t < BEAT_POUND2_T {
+      wr_l_raw = {{BEZIER3}}(l_wind, l_wind + vec3f(0.10, -0.05, 0.42), l_strike + vec3f(-0.55, 0.12, 0.35), l_strike, sm5(4.96, BEAT_POUND2_T, t));
     } else if t < 5.64 {
-      wr_l_raw = {{BEZIER3}}(l_strike, l_strike + vec3f(-0.62, 0.02, 0.28), l_roar + vec3f(-0.12, -0.10, 0.12), l_roar, sm5(5.14, 5.64, t));
+      wr_l_raw = {{BEZIER3}}(l_strike, l_strike + vec3f(-0.62, 0.02, 0.28), l_roar + vec3f(-0.12, -0.10, 0.12), l_roar, sm5(BEAT_POUND2_T, 5.64, t));
     } else if t < 6.26 {
       wr_l_raw = mix(l_roar, l_dip, sm5(5.64, 6.26, t));
     } else if t < 6.85 {
@@ -497,8 +550,8 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     } else if t < 3.04 {
       let u = sm5(2.24, 3.04, t);
       wr_r_raw = {{BEZIER3}}(wr_r_coil, vec3f(1.75, 2.25, -1.75), vec3f(1.95, 3.30, -0.60), wr_r_air, u);
-    } else if t < 3.60 {
-      let u = sm5(3.04, 3.60, t);
+    } else if t < BEAT_SLAM_T {
+      let u = sm5(3.04, BEAT_SLAM_T, t);
       wr_r_raw = {{BEZIER3}}(wr_r_air, vec3f(1.92, 2.60, 0.75), vec3f(1.52, 1.25, 1.00), SLAM_WR_R, u);
     } else if t < 3.96 {
       // HARD-PINNED FOREGROUND BASALT GROUND SLAM (0.000 mm contact error!)
@@ -506,14 +559,14 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     } else if t < 4.64 {
       let u = sm5(3.96, 4.64, t);
       wr_r_raw = {{BEZIER3}}(SLAM_WR_R, SLAM_WR_R + vec3f(0.45, 0.72, 0.08), r_wind + vec3f(0.12, -0.25, 0.18), r_wind, u);
-    } else if t < 4.82 {
-      wr_r_raw = {{BEZIER3}}(r_wind, r_wind + vec3f(-0.10, -0.05, 0.42), r_strike + vec3f(0.55, 0.12, 0.35), r_strike, sm5(4.64, 4.82, t));
+    } else if t < BEAT_POUND1_T {
+      wr_r_raw = {{BEZIER3}}(r_wind, r_wind + vec3f(-0.10, -0.05, 0.42), r_strike + vec3f(0.55, 0.12, 0.35), r_strike, sm5(4.64, BEAT_POUND1_T, t));
     } else if t < 5.28 {
-      wr_r_raw = {{BEZIER3}}(r_strike, r_strike + vec3f(0.55, 0.05, 0.32), r_wind + vec3f(0.10, -0.15, 0.22), r_wind, sm5(4.82, 5.28, t));
-    } else if t < 5.46 {
-      wr_r_raw = {{BEZIER3}}(r_wind, r_wind + vec3f(-0.10, -0.05, 0.42), r_strike + vec3f(0.55, 0.12, 0.35), r_strike, sm5(5.28, 5.46, t));
+      wr_r_raw = {{BEZIER3}}(r_strike, r_strike + vec3f(0.55, 0.05, 0.32), r_wind + vec3f(0.10, -0.15, 0.22), r_wind, sm5(BEAT_POUND1_T, 5.28, t));
+    } else if t < BEAT_POUND3_T {
+      wr_r_raw = {{BEZIER3}}(r_wind, r_wind + vec3f(-0.10, -0.05, 0.42), r_strike + vec3f(0.55, 0.12, 0.35), r_strike, sm5(5.28, BEAT_POUND3_T, t));
     } else if t < 5.82 {
-      wr_r_raw = {{BEZIER3}}(r_strike, r_strike + vec3f(0.62, 0.02, 0.28), r_roar + vec3f(0.12, -0.10, 0.12), r_roar, sm5(5.46, 5.82, t));
+      wr_r_raw = {{BEZIER3}}(r_strike, r_strike + vec3f(0.62, 0.02, 0.28), r_roar + vec3f(0.12, -0.10, 0.12), r_roar, sm5(BEAT_POUND3_T, 5.82, t));
     } else if t < 6.26 {
       wr_r_raw = mix(r_roar, r_dip, sm5(5.82, 6.26, t));
     } else if t < 6.85 {
@@ -540,15 +593,236 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     wr_r_s = mix(wr_r_raw, vec3f(rx.x, ry.x, rz.x), spring_on_r);
     wr_r_sv = vec3f(rx.y, ry.y, rz.y) * spring_on_r;
 
+    // 6b. Record exact 120 Hz rendered-basis CameraTrack (LH/RH screen-right matches epic_transport.wgsl)
+    //     and emit deterministic 120 Hz AudioEvents directly from the kinematics.
+    let eye_t = {{C_CAM_EYE}}(t, shot_mode, 0.0, 0.0);
+    let look_t = {{C_CAM_AT}}(t, shot_mode, 0.0, 0.0);
+    let fov_t = {{C_CAM_FOV}}(t, shot_mode);
+    let fwd_t = emerge_safe_norm(look_t - eye_t, vec3f(0.0, 0.0, -1.0));
+    let right_t = emerge_safe_norm(cross(fwd_t, vec3f(0.0, 1.0, 0.0)), vec3f(1.0, 0.0, 0.0));
+    let up_t = emerge_safe_norm(cross(right_t, fwd_t), vec3f(0.0, 1.0, 0.0));
+    let raw_cam_vel = select((eye_t - prev_cam_eye) / dt, vec3f(0.0), tick == 0u);
+    let cam_spd = length(raw_cam_vel);
+    let max_cam_v = 0.35 * AUDIO_SPEED_OF_SOUND;
+    let cam_vel = select(raw_cam_vel, raw_cam_vel * (max_cam_v / max(cam_spd, 1e-5)), cam_spd > max_cam_v);
+    if tick < ticks_cap && (restart || tick > prev_cam_tick || tick == total_ticks) {
+      let cam_flags = CAM_FLAG_VALID | select(0u, CAM_FLAG_CUT, restart && tick == total_ticks && tick > 0u);
+      CameraTrack[tick] = audio_make_camera_row(eye_t, t, fwd_t, fov_t, right_t, cam_flags, up_t, 0.25, cam_vel);
+    }
+    prev_cam_eye = eye_t;
+
+    let chest_vel = select((chest_pos - prev_chest_pos) / dt, vec3f(0.0), tick == 0u);
+    prev_chest_pos = chest_pos;
+
+    if !is_rest_studio {
+      let in_frame_window = (restart && tick == total_ticks) || (!restart && tick > prev_cam_tick && tick <= total_ticks);
+      let neck_tick = chest_pos + {{Q_ROT}}(spine_q, BIND_NECK - BIND_SPINE);
+      let head_q_tick = {{Q_MUL}}(spine_q, rot_yxz(head_yaw, head_pitch, head_roll));
+      let head_w_tick = neck_tick + {{Q_ROT}}(head_q_tick, BIND_HEAD - BIND_NECK);
+      let hero_imp = AUDIO_FLAG_HERO | AUDIO_FLAG_EDGE_IMPULSE;
+
+      if in_frame_window {
+        // Beat 2 (1.98s): Left-hand basalt rim clamp impact + fracture crack
+        if emerge_hit_tick(tick, BEAT_RIM_GRAB_T, dt) {
+          emerge_stage_push(audio_make_event(
+            wr_l_s, BEAT_RIM_GRAB_T, wr_l_sv, 1.25, vec4f(1.0, 0.85, 0.0, 0.0),
+            audio_emitter_hero(3u), AUDIO_KIND_IMPACT, AUDIO_MAT_BASALT, hero_imp,
+            eye_t, 10u, tick
+          ));
+          emerge_stage_push(audio_make_event(
+            wr_l_s, BEAT_RIM_GRAB_T, vec3f(0.0), 0.45, vec4f(0.8, 0.0, 0.0, 0.0),
+            audio_emitter_hero(4u), AUDIO_KIND_BLADE_CLASH, AUDIO_MAT_BASALT, hero_imp,
+            eye_t, 11u, tick
+          ));
+        }
+        // Beat 2 (2.00s): Flared-nostril exertion snort
+        if emerge_hit_tick(tick, BEAT_RIM_GRAB_T + 0.02, dt) {
+          emerge_stage_push(audio_make_event(
+            head_w_tick, BEAT_RIM_GRAB_T + 0.02, chest_vel, 0.95, vec4f(0.6, 0.0, 0.0, 0.0),
+            audio_emitter_hero(5u), AUDIO_KIND_RAGDOLL_HIT, AUDIO_MAT_OBSIDIAN, hero_imp,
+            eye_t, 12u, tick
+          ));
+        }
+        // Beat 3a (2.48s): Explosive one-arm vault launch exertion
+        if emerge_hit_tick(tick, BEAT_VAULT_T, dt) {
+          emerge_stage_push(audio_make_event(
+            chest_pos, BEAT_VAULT_T, chest_vel, 0.85, vec4f(0.8, 1.0, 0.0, 0.0),
+            audio_emitter_hero(6u), AUDIO_KIND_RAGDOLL_HIT, AUDIO_MAT_OBSIDIAN, hero_imp,
+            eye_t, 13u, tick
+          ));
+        }
+        // Beat 3b (3.60s): Colossal superhero ground slam + basalt rift shockwave + splinter crackle
+        if emerge_hit_tick(tick, BEAT_SLAM_T, dt) {
+          let slam_mid = 0.5 * (wr_l_s + wr_r_s);
+          emerge_stage_push(audio_make_event(
+            slam_mid, BEAT_SLAM_T, vec3f(0.0, -5.1, 0.0), 1.85, vec4f(1.0, 1.0, 0.0, 0.0),
+            audio_emitter_hero(7u), AUDIO_KIND_IMPACT, AUDIO_MAT_BASALT, hero_imp,
+            eye_t, 14u, tick
+          ));
+          emerge_stage_push(audio_make_event(
+            vec3f(0.0, 0.05, 0.85), BEAT_SLAM_T, vec3f(0.0), 1.35, vec4f(0.85, 0.9, 1.0, 0.95),
+            audio_emitter_hero(8u), AUDIO_KIND_BLAST_WAVE, AUDIO_MAT_BASALT, hero_imp,
+            eye_t, 15u, tick
+          ));
+          emerge_stage_push(audio_make_event(
+            slam_mid, BEAT_SLAM_T, vec3f(0.0), 0.65, vec4f(1.0, 0.0, 0.0, 0.0),
+            audio_emitter_hero(9u), AUDIO_KIND_BLADE_CLASH, AUDIO_MAT_BASALT, hero_imp,
+            eye_t, 16u, tick
+          ));
+        }
+        // Beat 4: 4 exact L/R fist-position chest pounds (4.50 [L], 4.82 [R], 5.14 [L], 5.46 [R])
+        if emerge_hit_tick(tick, BEAT_POUND0_T, dt) {
+          emerge_stage_push(audio_make_event(
+            wr_l_s, BEAT_POUND0_T, wr_l_sv, 1.35, vec4f(-1.0, 0.0, 0.0, 0.0),
+            audio_emitter_hero(11u), AUDIO_KIND_BODY_BLOW, AUDIO_MAT_OBSIDIAN, hero_imp,
+            eye_t, 20u, tick
+          ));
+        }
+        if emerge_hit_tick(tick, BEAT_POUND1_T, dt) {
+          emerge_stage_push(audio_make_event(
+            wr_r_s, BEAT_POUND1_T, wr_r_sv, 1.35, vec4f(1.0, 0.0, 0.0, 0.0),
+            audio_emitter_hero(12u), AUDIO_KIND_BODY_BLOW, AUDIO_MAT_OBSIDIAN, hero_imp,
+            eye_t, 21u, tick
+          ));
+        }
+        if emerge_hit_tick(tick, BEAT_POUND2_T, dt) {
+          emerge_stage_push(audio_make_event(
+            wr_l_s, BEAT_POUND2_T, wr_l_sv, 1.40, vec4f(-1.0, 0.0, 0.0, 0.0),
+            audio_emitter_hero(13u), AUDIO_KIND_BODY_BLOW, AUDIO_MAT_OBSIDIAN, hero_imp,
+            eye_t, 22u, tick
+          ));
+        }
+        if emerge_hit_tick(tick, BEAT_POUND3_T, dt) {
+          emerge_stage_push(audio_make_event(
+            wr_r_s, BEAT_POUND3_T, wr_r_sv, 1.50, vec4f(1.0, 0.0, 0.0, 0.0),
+            audio_emitter_hero(14u), AUDIO_KIND_BODY_BLOW, AUDIO_MAT_OBSIDIAN, hero_imp,
+            eye_t, 23u, tick
+          ));
+        }
+        // Beat 5b (6.76s): Compressible Euler gas-slug volcano detonation + pyroclastic whip-crack
+        if emerge_hit_tick(tick, BEAT_DETONATE_T, dt) {
+          emerge_stage_push(audio_make_event(
+            vec3f(0.0, 1.45, CRATER_Z), BEAT_DETONATE_T, vec3f(0.0, 12.0, 0.0), 2.00, vec4f(1.0, 1.0, 1.0, 1.60),
+            audio_emitter_hero(16u), AUDIO_KIND_BLAST_WAVE, AUDIO_MAT_MAGMA, hero_imp,
+            eye_t, 30u, tick
+          ));
+          emerge_stage_push(audio_make_event(
+            vec3f(0.0, 1.85, CRATER_Z), BEAT_DETONATE_T, vec3f(0.0, 14.0, 0.0), 0.95, vec4f(1.0, 0.0, 0.0, 0.0),
+            audio_emitter_hero(18u), AUDIO_KIND_BLADE_CLASH, AUDIO_MAT_MAGMA, hero_imp,
+            eye_t, 31u, tick
+          ));
+        }
+        // Beat 5b (7.92s): Secondary gas-slug shock surge
+        if emerge_hit_tick(tick, BEAT_DETONATE_T + 1.16, dt) {
+          emerge_stage_push(audio_make_event(
+            vec3f(0.0, 1.35, CRATER_Z), BEAT_DETONATE_T + 1.16, vec3f(0.0, 9.5, 0.0), 1.35, vec4f(0.85, 0.85, 0.9, 1.10),
+            audio_emitter_hero(19u), AUDIO_KIND_BLAST_WAVE, AUDIO_MAT_MAGMA, hero_imp,
+            eye_t, 32u, tick
+          ));
+        }
+        // Beat 5b: Ballistic incandescent lava bomb impacts across caldera rim & flanks
+        if emerge_hit_tick(tick, BEAT_DETONATE_T + 0.30, dt) {
+          emerge_stage_push(audio_make_event(
+            vec3f(-3.40, 0.95, -2.40), BEAT_DETONATE_T + 0.30, vec3f(-3.8, -10.4, 2.5), 1.05, vec4f(0.9, 0.7, 0.0, 0.0),
+            audio_emitter_debris(0u), AUDIO_KIND_DEBRIS_HIT, AUDIO_MAT_MAGMA, hero_imp,
+            eye_t, 40u, tick
+          ));
+        }
+        if emerge_hit_tick(tick, BEAT_DETONATE_T + 0.56, dt) {
+          emerge_stage_push(audio_make_event(
+            vec3f(3.60, 1.05, -2.10), BEAT_DETONATE_T + 0.56, vec3f(4.1, -11.2, 2.8), 1.10, vec4f(0.95, 0.7, 0.0, 0.0),
+            audio_emitter_debris(1u), AUDIO_KIND_DEBRIS_HIT, AUDIO_MAT_MAGMA, hero_imp,
+            eye_t, 41u, tick
+          ));
+        }
+        if emerge_hit_tick(tick, BEAT_DETONATE_T + 0.82, dt) {
+          emerge_stage_push(audio_make_event(
+            vec3f(-2.50, 0.25, -0.80), BEAT_DETONATE_T + 0.82, vec3f(-2.9, -9.8, 3.6), 0.95, vec4f(0.85, 0.6, 0.0, 0.0),
+            audio_emitter_debris(2u), AUDIO_KIND_DEBRIS_HIT, AUDIO_MAT_MAGMA, hero_imp,
+            eye_t, 42u, tick
+          ));
+        }
+        if emerge_hit_tick(tick, BEAT_DETONATE_T + 1.08, dt) {
+          emerge_stage_push(audio_make_event(
+            vec3f(4.10, 1.25, -3.50), BEAT_DETONATE_T + 1.08, vec3f(4.4, -10.8, 1.2), 1.00, vec4f(0.9, 0.7, 0.0, 0.0),
+            audio_emitter_debris(3u), AUDIO_KIND_DEBRIS_HIT, AUDIO_MAT_MAGMA, hero_imp,
+            eye_t, 43u, tick
+          ));
+        }
+        if emerge_hit_tick(tick, BEAT_DETONATE_T + 1.36, dt) {
+          emerge_stage_push(audio_make_event(
+            vec3f(-3.80, 0.85, -3.20), BEAT_DETONATE_T + 1.36, vec3f(-4.0, -10.1, 1.6), 0.92, vec4f(0.85, 0.65, 0.0, 0.0),
+            audio_emitter_debris(4u), AUDIO_KIND_DEBRIS_HIT, AUDIO_MAT_MAGMA, hero_imp,
+            eye_t, 44u, tick
+          ));
+        }
+      }
+
+      // Continuous per-frame beds & sustained vocal cues (emitted once per frame at tick == total_ticks)
+      if tick == total_ticks {
+        let hero_cont = AUDIO_FLAG_CONTINUOUS | AUDIO_FLAG_HERO;
+        // Caldera magma cauldron continuous bed: re-trigger the crossfaded 1.95 s DryVoiceBank slot 3
+        // every 1.90 s via bed_cycle_t + AUDIO_FLAG_EDGE_IMPULSE so playhead loops cleanly across 0..8.5 s!
+        let bed_cycle_t = floor(t / 1.90) * 1.90;
+        let bed_energy = 0.55 + 0.35 * sm5(5.85, BEAT_DETONATE_T - 0.01, t) + 0.95 * erup_int;
+        emerge_stage_push(audio_make_event(
+          vec3f(0.0, LAVA_POOL_Y, CRATER_Z), bed_cycle_t, vec3f(0.0), bed_energy,
+          vec4f(0.45 + 0.85 * erup_int, plume_h, shock_r, 0.0),
+          audio_emitter_hero(1u), AUDIO_KIND_VOLCANO_FRAME, AUDIO_MAT_MAGMA, hero_cont | AUDIO_FLAG_EDGE_IMPULSE,
+          eye_t, 1u, tick
+        ));
+        // Beat 1 (0.35..1.85s): Submerged crater pit growl (physically occluded by caldera rim SDF)
+        let pit_env = sm5(0.35, 0.65, t) * (1.0 - sm5(1.55, 1.85, t));
+        if pit_env > 0.01 {
+          emerge_stage_push(audio_make_event(
+            head_w_tick, t, chest_vel, 0.65 * pit_env, vec4f(0.25, 0.40, 48.0, 0.35),
+            audio_emitter_hero(2u), AUDIO_KIND_VOCAL_FRAME, AUDIO_MAT_OBSIDIAN, hero_cont | AUDIO_FLAG_OCCLUDED_HINT,
+            eye_t, 2u, tick
+          ));
+        }
+        // Beat 4 (4.00..5.85s): Colossal open-air obsidian cavern roar
+        if b4_roar > 0.01 {
+          emerge_stage_push(audio_make_event(
+            head_w_tick, t, chest_vel, 1.45 * b4_roar, vec4f(clamp(jaw / 0.26, 0.0, 1.0), 0.90, 58.0, 0.85),
+            audio_emitter_hero(10u), AUDIO_KIND_VOCAL_FRAME, AUDIO_MAT_OBSIDIAN, hero_cont,
+            eye_t, 3u, tick
+          ));
+        }
+        // Beat 5a (5.90..6.76s): Pressurized caldera gather growl
+        let gather_env = sm5(5.90, 6.20, t) * (1.0 - sm5(BEAT_DETONATE_T - 0.14, BEAT_DETONATE_T, t));
+        if gather_env > 0.01 {
+          emerge_stage_push(audio_make_event(
+            head_w_tick, t, chest_vel, 0.95 * gather_env, vec4f(0.45, 0.65, 52.0, 0.55),
+            audio_emitter_hero(15u), AUDIO_KIND_VOCAL_FRAME, AUDIO_MAT_MAGMA, hero_cont,
+            eye_t, 4u, tick
+          ));
+        }
+        // Beat 5b (6.84..8.50s): Triumphant final obsidian roar riding over the volcano eruption
+        let final_roar_env = sm5(6.84, 7.10, t) * (1.0 - sm5(8.25, 8.50, t));
+        if final_roar_env > 0.01 {
+          emerge_stage_push(audio_make_event(
+            head_w_tick, t, chest_vel, 1.25 * final_roar_env, vec4f(clamp(jaw / 0.24, 0.0, 1.0), 0.85, 62.0, 0.80),
+            audio_emitter_hero(17u), AUDIO_KIND_VOCAL_FRAME, AUDIO_MAT_OBSIDIAN, hero_cont,
+            eye_t, 5u, tick
+          ));
+        }
+      }
+    }
+
     if tick == total_ticks {
+      out_cam_eye = eye_t;
+      out_cam_fwd = fwd_t;
+      out_cam_right = right_t;
+      out_cam_up = up_t;
+      out_cam_fov = fov_t;
       // Hind legs: tucked dynamically in magma & mid-air vault (>1.35m above rim!), landing smoothly at t = 3.60s (0 snaps!)
       var ank_l_tgt = SLAM_ANK_L;
       var ank_r_tgt = SLAM_ANK_R;
-      if t < 2.48 {
+      if t < BEAT_VAULT_T {
         ank_l_tgt = pelvis_pos + {{Q_ROT}}(pelvis_q, vec3f(-0.78, -0.78, -0.14));
         ank_r_tgt = pelvis_pos + {{Q_ROT}}(pelvis_q, vec3f( 0.78, -0.78, -0.14));
-      } else if t < 3.60 {
-        let u_air = clamp((t - 2.48) / 1.12, 0.0, 1.0);
+      } else if t < BEAT_SLAM_T {
+        let u_air = clamp((t - BEAT_VAULT_T) / BEAT_VAULT_DUR, 0.0, 1.0);
         let tuck = sin(PI * u_air);
         let ank_l_air = pelvis_pos + {{Q_ROT}}(pelvis_q, vec3f(-0.82, -0.70 + 0.14 * tuck, 0.06 * tuck - 0.12));
         let ank_r_air = pelvis_pos + {{Q_ROT}}(pelvis_q, vec3f( 0.82, -0.70 + 0.14 * tuck, 0.06 * tuck - 0.12));
@@ -600,6 +874,17 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     }
   }
 
+  // Fill any postroll CameraTrack ticks beyond 8.50 s cleanly and sync bus tick cursors.
+  for (var tk: u32 = total_ticks + 1u; tk <= bus_cur_tick; tk = tk + 1u) {
+    if tk < ticks_cap {
+      CameraTrack[tk] = audio_make_camera_row(
+        out_cam_eye, f32(tk) * dt, out_cam_fwd, out_cam_fov, out_cam_right, CAM_FLAG_VALID, out_cam_up, 0.25, vec3f(0.0)
+      );
+    }
+  }
+  atomicStore(&AudioBusMeta[AUDIO_META_CUR_TICK], bus_cur_tick);
+  atomicStore(&AudioBusMeta[AUDIO_META_PREV_CAM_TICK], bus_cur_tick);
+
   // 7. Build exact rigid bone frames for all 65 Obsidian slabs + Head
   let f_pelvis = frame_from_q(BIND_PELVIS, out_pelvis_pos, out_pelvis_q);
   let f_chest  = frame_from_q(BIND_SPINE, out_chest_pos, out_spine_q);
@@ -646,13 +931,12 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
   let hand_roll_r  = -0.65 * chest_phase - 2.25 * wizard_pose;
   let f_hand_r = frame_from_q(BIND_WR_R, out_wr_r, rot_yxz(hand_yaw_r, hand_pitch_r, hand_roll_r));
 
-  let foot_air = sm5(2.48, 2.64, target_t) * (1.0 - sm5(3.46, 3.60, target_t));
+  let foot_air = sm5(BEAT_VAULT_T, BEAT_VAULT_T + 0.16, target_t) * (1.0 - sm5(BEAT_SLAM_T - 0.14, BEAT_SLAM_T, target_t));
   let f_foot_l = frame_from_q(BIND_ANK_L, out_ank_l, rot_yxz(yaw * 0.4, -0.35 * foot_air, 0.0));
   let f_foot_r = frame_from_q(BIND_ANK_R, out_ank_r, rot_yxz(yaw * 0.4, -0.35 * foot_air, 0.0));
 
   let audio_live = CurrentAudio[0];
-  let shot_mode = {{SHOT_MODE}}();
-  let is_rest_studio = shot_mode > 0.5;
+  let audio_deriv = select(vec4f(0.0), CurrentAudio[1], arrayLength(&CurrentAudio) > 1u);
 
   // Bind-pose identity frame when shot_mode > 0.5 (Rest Look-Dev verification still)
   let id_q = vec4f(0.0, 0.0, 0.0, 1.0);
@@ -726,27 +1010,22 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
     );
   }
 
-  // Couple real 3D FDTD CurrentAudio[0] (rumble, roar_peak, impact_shock) into Beats 4-5 & camera tremor!
-  let beat45 = sm5(3.92, 4.18, target_t);
-  let aud_rumble = audio_live.x;
-  let aud_roar   = audio_live.y;
-  let aud_shock  = audio_live.z;
-  let has_aud    = select(0.0, 1.0, (aud_rumble + aud_roar + aud_shock) > 0.0005);
+  // Clean interpolated 120 Hz CurrentAudio[0..1] (rumble, roar_peak, impact_shock, hf_crackle)
+  // drives non-contact visual polish (eye/fissure glow, jaw tremor, camera micro-shake) while
+  // preserving exact 0.00 mm kinematic contacts across all 65 obsidian monolith blocks!
+  let live_rumble  = clamp(audio_live.x, 0.0, 1.35);
+  let live_roar    = clamp(audio_live.y, 0.0, 1.35);
+  let live_shock   = clamp(audio_live.z, 0.0, 1.35);
+  let live_crackle = clamp(audio_live.w, 0.0, 1.35);
+  let shock_onset  = clamp(abs(audio_deriv.z), 0.0, 12.0);
 
-  // Blend real audio envelope with kinematic envelope (so even offline without POST /table it stays alive,
-  // and when real 3D FDTD AudioSignals are uploaded they directly drive jaw, eyes, tremor, and volcano surge!)
-  let live_rumble = select(out_rumble, clamp(0.45 * out_rumble + 0.85 * aud_rumble, 0.0, 1.25), has_aud > 0.5) * beat45;
-  let live_roar   = select(out_roar_pk, clamp(0.40 * out_roar_pk + 0.90 * aud_roar, 0.0, 1.30), has_aud > 0.5) * beat45;
-  let live_jaw    = clamp(jaw + 0.045 * aud_roar * beat45, 0.0, 0.30);
-  let live_erup   = clamp(out_volcano.x * (1.0 + 0.28 * aud_rumble + 0.22 * aud_shock), 0.0, 1.35);
-  let live_slam   = clamp(out_volcano.w + 0.45 * aud_shock * sm5(3.40, 3.60, target_t) * (1.0 - sm5(3.95, 4.30, target_t)), 0.0, 1.30);
+  let live_eye_glow = select(0.0, 1.0 + 1.35 * live_rumble + 2.65 * live_roar + 0.55 * live_shock, target_t > 3.98);
+  let live_jaw      = clamp(jaw + 0.055 * live_roar + 0.012 * live_crackle * sin(target_t * 47.0), 0.0, 0.30);
+  let live_erup     = clamp(out_volcano.x * (1.0 + 0.28 * live_rumble + 0.22 * live_shock), 0.0, 1.35);
+  let live_slam     = clamp(out_volcano.w * (1.0 + 0.45 * live_shock), 0.0, 1.30);
 
-  // Impact-coupled camera micro-tremor (rim grab, ground slam, chest pounds, volcano detonation)
-  let t_imp = (0.045 * sm5(1.94, 1.98, target_t) * (1.0 - sm5(2.05, 2.25, target_t))
-    + 0.14 * sm5(3.56, 3.60, target_t) * (1.0 - sm5(3.68, 4.00, target_t))
-    + 0.055 * out_flash
-    + 0.11 * live_erup * (1.0 - sm5(7.10, 8.20, target_t))
-    + 0.05 * aud_shock * has_aud);
+  // Audio-driven camera micro-shake (strictly zeroed when shot_mode > 0.5 Rest Look-Dev)
+  let t_imp    = clamp(0.085 * live_shock + 0.055 * live_rumble + 0.018 * live_crackle + 0.003 * shock_onset, 0.0, 0.18);
   let tremor_x = t_imp * sin(target_t * 97.0 + 0.6);
   let tremor_y = t_imp * cos(target_t * 83.0 - 0.4);
 
@@ -759,18 +1038,18 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
 
   var head_planes: array<vec4f, 11>;
   for (var p: u32 = 0u; p < 11u; p = p + 1u) { head_planes[p] = vec4f(0.0); }
-  head_planes[0] = select(vec4f(live_rumble, live_roar, max(out_flash, aud_shock), out_hand_open), vec4f(0.0), is_rest_studio);
+  head_planes[0] = select(vec4f(live_rumble, live_roar, live_shock, out_hand_open), vec4f(0.0), is_rest_studio);
   head_planes[1] = select(vec4f(live_erup, out_volcano.y, out_volcano.z, live_slam), vec4f(0.0), is_rest_studio);
   head_planes[2] = vec4f(target_t, shot_mode, select(tremor_x, 0.0, is_rest_studio), select(tremor_y, 0.0, is_rest_studio));
 
   ActingParts[HEAD] = ActingPart(
     vec4f(head_w, 1.04),
     head_q,
-    vec4f(0.76, brow_proj, select(live_jaw, 0.0, is_rest_studio), select(out_eye_glow, 0.0, is_rest_studio)),
+    vec4f(0.76, brow_proj, select(live_jaw, 0.0, is_rest_studio), select(live_eye_glow, 0.0, is_rest_studio)),
     head_planes
   );
   var eye_planes: array<vec4f, 11>;
   for (var p: u32 = 0u; p < 11u; p = p + 1u) { eye_planes[p] = vec4f(0.0); }
-  ActingParts[EYES] = ActingPart(vec4f(eye_l_w, 0.14), head_q, vec4f(0.29, brow_proj, 0.0, select(out_eye_glow, 0.0, is_rest_studio)), eye_planes);
-  ActingParts[EYES + 1u] = ActingPart(vec4f(eye_r_w, 0.14), head_q, vec4f(0.29, brow_proj, 0.0, select(out_eye_glow, 0.0, is_rest_studio)), eye_planes);
+  ActingParts[EYES] = ActingPart(vec4f(eye_l_w, 0.14), head_q, vec4f(0.29, brow_proj, 0.0, select(live_eye_glow, 0.0, is_rest_studio)), eye_planes);
+  ActingParts[EYES + 1u] = ActingPart(vec4f(eye_r_w, 0.14), head_q, vec4f(0.29, brow_proj, 0.0, select(live_eye_glow, 0.0, is_rest_studio)), eye_planes);
 }

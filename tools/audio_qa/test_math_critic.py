@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import struct
 import sys
 import tempfile
 import unittest
@@ -13,7 +14,13 @@ if _QA_DIR not in sys.path:
 import numpy as np
 from scipy import signal, io
 
-from math_critic import evaluate_math_signals, stereo_metrics, _parse_cli_args
+from math_critic import (
+    evaluate_math_signals,
+    stereo_metrics,
+    _parse_cli_args,
+    _normalize_camera_track,
+    _normalize_events,
+)
 
 RATE = 48000
 STROMBOLI = Path("/Users/nicholasbardy/git/loft/out/references/volcano_study/stromboli_eruption_48k.wav")
@@ -247,6 +254,61 @@ class MathCriticTests(unittest.TestCase):
         parsed = _parse_cli_args(["a.wav", "volcano", "--events-json", "e.json", "--camera-json", "c.json"])
         self.assertEqual(parsed.events_json, "e.json")
         self.assertEqual(parsed.camera_json, "c.json")
+
+    def test_flat_dump_rs_f32_arrays_auto_reshape(self):
+        # Verify flat 1D f32 arrays from loft-tools dump.rs (multiples of 16 for AudioEvents
+        # with bitcast u32 meta_u words, multiples of 20 for CameraTrackRow, plus zero-padded
+        # unwritten buffer tails) auto-reshape and pass spatial propagation & direction gates.
+        def u32_as_f32(u):
+            return float(struct.unpack("<f", struct.pack("<I", u))[0])
+
+        n = 2 * RATE
+        rng = np.random.default_rng(321)
+        st = np.zeros((n, 2), dtype=np.float64)
+        burst_len = round(0.18 * RATE)
+        tt = np.arange(burst_len) / RATE
+        burst = 0.35 * np.exp(-tt / 0.06) * (
+            np.sin(2 * np.pi * 2400 * tt) + 0.5 * rng.standard_normal(burst_len)
+        )
+        # Right-side source (+60 deg) at 68.6 m -> delay 0.200 s (t_event=0.400 -> t_arr=0.600).
+        i_r = round(0.600 * RATE)
+        itd_samples = 22
+        st[i_r:i_r + burst_len, 1] += burst
+        sos_shadow = signal.butter(1, 900.0, fs=RATE, btype="lowpass", output="sos")
+        st[i_r + itd_samples:i_r + itd_samples + burst_len, 0] += signal.sosfilt(sos_shadow, burst) * 0.45
+
+        wav_p = self.root / "flat_dump.wav"
+        io.wavfile.write(wav_p, RATE, st.astype(np.float32))
+
+        # 2 valid CameraTrackRow entries (20 f32 each) + 2 zero-padded tail rows (40 zeros)
+        cam_flat = [
+            0.0, 2.0, 0.0, 0.0,   0.0, 0.0, -1.0, 0.4,   1.0, 0.0, 0.0, 1.0,   0.0, 1.0, 0.0, 0.3,   0.0, 0.0, 0.0, 343.0,
+            0.0, 2.0, 0.0, 2.0,   0.0, 0.0, -1.0, 0.4,   1.0, 0.0, 0.0, 1.0,   0.0, 1.0, 0.0, 0.3,   0.0, 0.0, 0.0, 343.0,
+        ] + [0.0] * 40
+        track = _normalize_camera_track(cam_flat)
+        self.assertEqual(len(track), 2)
+        self.assertEqual(track[0]["flags"], 1)
+        self.assertAlmostEqual(track[1]["t"], 2.0)
+
+        # 1 valid AudioEvent (16 f32: kind=1 IMPACT, mat=1 BASALT, flags=10 HERO|EDGE_IMPULSE) + 3 zero-padded tail rows
+        kmf = 1 | (1 << 8) | (10 << 16)
+        ev_flat = [
+            59.4093, 2.0, -34.3, 0.400,
+            0.0, 0.0, 0.0, 1.25,
+            1.0, 0.0, 0.0, 0.0,
+            u32_as_f32(3), u32_as_f32(kmf), u32_as_f32(0x20010001), u32_as_f32(48),
+        ] + [0.0] * 48
+        events, _ = _normalize_events(ev_flat)
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["kind"], 1)
+        self.assertEqual(events[0]["flags"], 10)
+        self.assertAlmostEqual(events[0]["t"], 0.400, places=5)
+
+        cam_p = self._write_json("cam_flat.json", cam_flat)
+        ev_p = self._write_json("ev_flat.json", ev_flat)
+        res = evaluate_math_signals(wav_p, "gorilla_roar", events_path=ev_p, camera_path=cam_p)
+        self.assertEqual(res["verdicts"]["propagation_lock"]["status"], "pass")
+        self.assertEqual(res["verdicts"]["binaural_direction"]["status"], "pass")
 
 
 if __name__ == "__main__":

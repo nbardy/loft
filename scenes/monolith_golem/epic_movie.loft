@@ -1,8 +1,10 @@
 # Unified Multi-Bounce HDR Emerge 01 Movie Pipeline:
-# Frame-Locked 3D FDTD AudioSignals -> Emerge 01 120 Hz Kinematics ->
-# Genuine Continuum Obsidian v1.2 (bake_continuum_obsidian + OpenPBR VNDF GGX Path Tracer) ->
+# Motion-to-Audio Event Bus -> Emerge 01 120 Hz Kinematics -> Real Caldera SDF Spatializer ->
+# Frame-Locked 120 Hz AudioSignals -> Genuine Continuum Obsidian v1.2 (OpenPBR VNDF Path Tracer) ->
 # Real 3D Fractured Volcanic Caldera & 40-Step Turbulent Pyroclastic Eruption!
-use stdlib::audio::signal::{sample_audio}
+use stdlib::audio::bus::{audio_bus_tables,audio_bus_begin_pass,audio_bus_commit}
+use stdlib::audio::signal::{sample_audio_track}
+use stdlib::audio::spatial::spatial_pipeline::{spatial_caldera_audio}
 use self::main::{head_sculpt,block_combine,block_support,slab_layout,eye_field,ember_center,hdr_audit}
 use self::caldera::{caldera_relief,caldera_lava_height,caldera_storm_sky,caldera_env,caldera_lava_radiance,caldera_cam_eye,caldera_cam_at,caldera_cam_fov_tan}
 use stdlib::motion::solve::{ik_soft_end,solve_2bone_ik_soft,ik_hinge_angle}
@@ -46,13 +48,21 @@ struct ActingPart {
 }
 
 schedule Main {
-  # 1. Sample frame-locked 8.5s 3D FDTD AudioSignals (205 frames @ 24 Hz) into CurrentAudio GPU buffer.
-  sample_audio(205, 24)
-  # 2. Pose all 65 obsidian monolith blocks + sculpted head + 2 eye embers with Emerge 01 + CurrentAudio.
+  # 1. Sample 120 Hz linearly interpolated AudioSignals -> CurrentAudio[0..1] (0-latency shader polish).
+  sample_audio_track(1024, 120, current_time)
+  # 2. Declare canonical Motion-to-Audio Event Bus tables & clear per-frame staging/sectors.
+  audio_bus_tables(4096, 1024, 1024, 16)
+  audio_bus_begin_pass(4096, 1024, 120, current_time, 0)
+  # 3. Pose all 65 obsidian monolith blocks + sculpted head + 2 eye embers, record 120 Hz CameraTrack,
+  #    and emit deterministic 120 Hz AudioEvents directly from the kinematics (silenced in shot_mode > 0.5).
   table(ActingParts, row: ActingPart, capacity: 68)
-  pass pose_emerge_acting reads [FrameUniform, CurrentAudio] writes [ActingParts] {
+  pass pose_emerge_acting reads [FrameUniform, CurrentAudio] writes [ActingParts, CameraTrack, AudioStage, AudioBusMeta] {
     dispatch("emerge_acting_pose.wgsl", "solve_golem_pose", v3(1, 1, 1),
       storage: "acting_storage.wgsl",
+      bus_rows: "../../stdlib/audio/bus_rows.wgsl",
+      c_cam_eye: caldera_cam_eye,
+      c_cam_at: caldera_cam_at,
+      c_cam_fov: caldera_cam_fov_tan,
       soft_ik: ik_soft_world,
       soft_end: ik_end_world,
       hinge_angle: ik_angle_world,
@@ -76,9 +86,13 @@ schedule Main {
       now_time: current_time,
       shot_mode: active_shot_mode)
   }
-  # 3. Bake genuine 8-level Continuum Obsidian v1.2 donor moment pyramid (ContinuumBank).
+  # 4. Deterministic 1-workgroup 64-bit bitonic sort & monotonic Tier-1 commit into AudioEvents (max_beds = 0).
+  audio_bus_commit(4096, 1024, 32, 0, 120, current_time, 15.0, 100.0, 700.0)
+  # 5. Real Caldera SDF Fresnel occlusion + 48 kHz binaural spatializer + master speaker-safety bus.
+  spatial_caldera_audio(caldera_relief, caldera_lava_height, 2000, 16384, 524288, 256)
+  # 6. Bake genuine 8-level Continuum Obsidian v1.2 donor moment pyramid (ContinuumBank).
   bake_continuum_obsidian()
-  # 4. Multi-Bounce OpenPBR VNDF HDR Path Tracer (Continuum Obsidian v1.2 + Volcanic Caldera & Pyroclastic Plume).
+  # 7. Multi-Bounce OpenPBR VNDF HDR Path Tracer (Continuum Obsidian v1.2 + Volcanic Caldera & Pyroclastic Plume).
   pass caldera_transport reads [FrameUniform, ActingParts, ContinuumBank] writes [TransportHdr] {
     draw("epic_transport.wgsl", "vs_epic", "fs_epic", vertices: 3, cull: none,
       storage: "acting_storage.wgsl",
