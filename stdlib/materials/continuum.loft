@@ -1,0 +1,95 @@
+# context Loft Continuum Materials stores two periodic 256² donors in nine linear-moment levels each
+pub struct ContinuumRow { w0: u, w1: u, w2: u, w3: u, w4: u }
+# context Published structural words, residual gain and level-zero metres per texel. The pad word holds recipe_rev.
+pub struct ContinuumState {
+  ready: u, dirty: u, generation: u, seed: u, p0: u, p1: u, p2: u, p3: u,
+  gain_bits: u, pitch0_bits: u, pitch1_bits: u, pad: u
+}
+
+# context Build an exact input snapshot from four live structural parameters, seed, recipe revision, pigment gain and donor pitches in metres
+pub fn continuum_inputs(p: v4, seed: u, recipe_rev: u, gain: f, pitch_m: v2) -> ContinuumState =
+  wgsl(p: v4, seed: u, recipe_rev: u, gain: f, pitch_m: v2) -> ContinuumState {
+    let w = bitcast<vec4u>(p);
+    return ContinuumState(0u,0u,0u,seed,w.x,w.y,w.z,w.w,bitcast<u32>(gain),
+                          bitcast<u32>(pitch_m.x),bitcast<u32>(pitch_m.y),recipe_rev);
+}
+fn continuum_default_inputs() -> ContinuumState {
+  continuum_inputs([0,0,0,0],0,1,1.0,[0.001,0.001])
+}
+
+# Insert these lines before the material consumer. inputs() must be a pure snapshot
+# of this frame's structural controls. Use it in the deposit and both schedules.
+#   continuum_bank_tables(ContinuumBank,ContinuumStatus,inputs)
+#   deposit(ContinuumBank,ContinuumStatus,inputs)
+#   continuum_reduce_and_publish(ContinuumBank,ContinuumStatus,inputs)
+# The deposit returns immediately on dirty == 0. It owns only level zero.
+# For alternate table names also pass their WGSL spellings as bank_name/state_name.
+# context Allocate 174762 five-word rows and one 48-byte header, then classify the live inputs
+pub schedule continuum_bank_tables(bank,state,inputs = continuum_default_inputs,state_name = "ContinuumStatus") {
+  table(bank,row: ContinuumRow,capacity: 174762)
+  table(state,row: ContinuumState,capacity: 1)
+  pass continuum_classify reads [FrameUniform] writes [state] {
+    dispatch("continuum_reduce.wgsl","classify_dirty",1,core: "continuum.wgsl",
+      bank: "UnusedContinuumBank",state: state_name,inputs: inputs,mip: 1)
+  }
+}
+
+# context Eight ordered f32 box reductions across both banks publish one complete generation before shading
+pub schedule continuum_reduce_and_publish(bank,state,inputs = continuum_default_inputs,
+  bank_name = "ContinuumBank",state_name = "ContinuumStatus") {
+  pass continuum_mip_1 reads [FrameUniform] writes [bank,state] {
+    dispatch("continuum_reduce.wgsl","reduce_mip",32,core: "continuum.wgsl",
+      bank: bank_name,state: state_name,inputs: inputs,mip: 1)
+  }
+  pass continuum_mip_2 reads [FrameUniform] writes [bank,state] {
+    dispatch("continuum_reduce.wgsl","reduce_mip",32,core: "continuum.wgsl",
+      bank: bank_name,state: state_name,inputs: inputs,mip: 2)
+  }
+  pass continuum_mip_3 reads [FrameUniform] writes [bank,state] {
+    dispatch("continuum_reduce.wgsl","reduce_mip",32,core: "continuum.wgsl",
+      bank: bank_name,state: state_name,inputs: inputs,mip: 3)
+  }
+  pass continuum_mip_4 reads [FrameUniform] writes [bank,state] {
+    dispatch("continuum_reduce.wgsl","reduce_mip",8,core: "continuum.wgsl",
+      bank: bank_name,state: state_name,inputs: inputs,mip: 4)
+  }
+  pass continuum_mip_5 reads [FrameUniform] writes [bank,state] {
+    dispatch("continuum_reduce.wgsl","reduce_mip",2,core: "continuum.wgsl",
+      bank: bank_name,state: state_name,inputs: inputs,mip: 5)
+  }
+  pass continuum_mip_6 reads [FrameUniform] writes [bank,state] {
+    dispatch("continuum_reduce.wgsl","reduce_mip",1,core: "continuum.wgsl",
+      bank: bank_name,state: state_name,inputs: inputs,mip: 6)
+  }
+  pass continuum_mip_7 reads [FrameUniform] writes [bank,state] {
+    dispatch("continuum_reduce.wgsl","reduce_mip",1,core: "continuum.wgsl",
+      bank: bank_name,state: state_name,inputs: inputs,mip: 7)
+  }
+  pass continuum_mip_8 reads [FrameUniform] writes [bank,state] {
+    dispatch("continuum_reduce.wgsl","reduce_mip",1,core: "continuum.wgsl",
+      bank: bank_name,state: state_name,inputs: inputs,mip: 8)
+  }
+  pass continuum_publish reads [FrameUniform] writes [state] {
+    dispatch("continuum_reduce.wgsl","publish_ready",1,core: "continuum.wgsl",
+      bank: bank_name,state: state_name,inputs: inputs,mip: 1)
+  }
+}
+
+# The large chart must finish before the registered fine inset reads its
+# bilinear reconstruction. Both passes publish through the usual two-bank ABI.
+pub schedule continuum_study_donors(inputs,study,observer,face,fine,subtract_broad) {
+  pass study_broad_face reads [FrameUniform,ContinuumStatus] writes [ContinuumBank] {
+    dispatch("continuum_study_deposit.wgsl","deposit",1024,bank: 1,inputs: inputs,
+      core: "continuum.wgsl",study: study,observer: observer,sample: face,subtract_broad: 0,observation_type: "../textures/study_observation.wgsl",
+      lattice_src: "../noise/value3.wgsl",grad: "../noise/grad_deriv.wgsl",spectra: "../noise/ridged_spectra.wgsl",
+      filter: "../textures/micro_filter.wgsl",atoms: "../textures/micro_atoms.wgsl",
+      dfg: "dfg_lut.wgsl",pbr: "openpbr.wgsl",surface: "micro_surface.wgsl")
+  }
+  pass study_fine_residual reads [FrameUniform,ContinuumStatus] writes [ContinuumBank] {
+    dispatch("continuum_study_deposit.wgsl","deposit",1024,bank: 0,inputs: inputs,
+      core: "continuum.wgsl",study: study,observer: observer,sample: fine,subtract_broad: subtract_broad,observation_type: "../textures/study_observation.wgsl",
+      lattice_src: "../noise/value3.wgsl",grad: "../noise/grad_deriv.wgsl",spectra: "../noise/ridged_spectra.wgsl",
+      filter: "../textures/micro_filter.wgsl",atoms: "../textures/micro_atoms.wgsl",
+      dfg: "dfg_lut.wgsl",pbr: "openpbr.wgsl",surface: "micro_surface.wgsl")
+  }
+}

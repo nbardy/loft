@@ -1,0 +1,240 @@
+# Modern Loft v1 + Meta Render Engine Port of the 5-Crab Dancing Lineup
+# Ported from examples/bosses/crab_lineup.ts & scenes/crab.loft -> Vis64 + ShadowMap +
+# sun_sky + tonemap_aces + AudioSignals + body-warped chitin species stdlib (0 LOC in crates/).
+#
+# Lineup (left -> right):
+#   0: Fiddler (huge porcelain-coral fiddle claw)
+#   1: Samurai Mask (crimson Heikegani carapace + gold H-groove)
+#   2: Hermit Islander (center star: turquoise-amber body + helical spiral shell!)
+#   3: Bruiser (heavy obsidian-copper armored mangrove crab)
+#   4: Stilt (tall cobalt-blue & alabaster swimmer crab)
+use stdlib::audio::signal::{sample_audio}
+use stdlib::geometry::analytic::{ray_ground}
+use stdlib::integrators::direct::{sun_sky}
+use stdlib::materials::bsdf::{ggx, coat, emit_lobe}
+use stdlib::materials::crab_species::{crab_species_bsdf}
+use stdlib::motion::solve::{solve_2bone_ik_soft, ik_soft_end}
+use stdlib::noise::value::{fbm2}
+use stdlib::sdf::solid::{sphere, ellipsoid, capsule, round_box, box_sdf, smin}
+
+space World
+
+# Optional explicit time override (seconds) for deterministic keyframe stills; negative uses live `time`.
+param sim_time: f = -1.0 in -1.0..32.0
+fn dance_time() -> f = if sim_time >= 0.0 { sim_time } else { time }
+
+# 120 BPM idol-pop dance clock (2 beats/sec -> 1 beat = 0.5s).
+fn beat_now() -> f = dance_time() * 2.0
+
+fn sm5(e0: f, e1: f, x: f) -> f {
+  let u = clamp((x - e0) / max(0.0001, e1 - e0), 0.0, 1.0)
+  u * u * u * (u * (u * 6.0 - 15.0) + 10.0)
+}
+
+# Choreography channels for member m (0..4) ported from examples/bosses/crab_lineup.ts:
+#   Beats 0..8   (0.0..4.0s): Unison chorus motif (punch UP -> drop LOW + double click + side lean)
+#   Beats 8..14  (4.0..7.0s): Canon wave sweeping left -> right down the 5-crab line (0.5 beat stagger)
+#   Beats 14..20 (7.0..10.0s): Mirror flare + Center Islander solo step-out & CROWN claw raise!
+fn dance_bounce(m: f, b: f) -> f {
+  let pulse = 0.5 + 0.5 * sin(b * 3.14159265 * 2.0 - 1.570796)
+  # Canon wave lift sweeping m = 0..4 between beats 8..14
+  let c_t = b - (8.2 + m * 0.55)
+  let canon = exp(-c_t * c_t * 3.8)
+  # Center Islander solo lift on beats 15..19
+  let is_center = 1.0 - smoothstep(0.1, 0.5, abs(m - 2.0))
+  let solo = is_center * sm5(14.5, 15.5, b) * (1.0 - sm5(19.0, 20.0, b))
+  let chorus = 1.0 - sm5(7.5, 8.2, b)
+  0.11 * pulse * chorus + 0.24 * canon + 0.18 * solo
+}
+
+fn dance_lean(m: f, b: f) -> f {
+  let side = m - 2.0
+  # Unison sway in chorus (beats 0..8)
+  let sway = sin(b * 3.14159265 * 0.5) * (1.0 - sm5(7.5, 8.2, b))
+  # Mirror outward lean on beats 14..20 (left crabs lean left, right crabs lean right!)
+  let mirror = sm5(13.8, 14.8, b) * clamp(side * 0.65, -1.0, 1.0)
+  0.22 * sway + 0.26 * mirror
+}
+
+fn dance_step_z(m: f, b: f) -> f {
+  # Center Islander (m == 2) steps forward onto the reef crest for its solo (beats 14.5..19.5)!
+  let is_center = 1.0 - smoothstep(0.1, 0.5, abs(m - 2.0))
+  let solo_z = is_center * sm5(14.2, 15.4, b) * (1.0 - sm5(19.2, 20.4, b)) * 0.85
+  # Subtle diagonal formation shift during canon (beats 8..14)
+  let diag = (m - 2.0) * 0.16 * sm5(7.8, 9.2, b) * (1.0 - sm5(13.5, 14.6, b))
+  solo_z + diag
+}
+
+fn dance_claw_lift(m: f, b: f) -> f {
+  let motif = 0.5 + 0.5 * sin(b * 3.14159265)
+  let chorus = 1.0 - sm5(7.5, 8.2, b)
+  let c_t = b - (8.2 + m * 0.55)
+  let canon = exp(-c_t * c_t * 3.2)
+  let mirror = sm5(13.8, 14.8, b) * (0.65 + 0.35 * sin(b * 3.14159265))
+  let is_center = 1.0 - smoothstep(0.1, 0.5, abs(m - 2.0))
+  let crown = is_center * sm5(14.5, 15.5, b)
+  clamp(0.45 * motif * chorus + 0.92 * canon + 0.60 * mirror + 0.45 * crown, 0.0, 1.0)
+}
+
+fn dance_claw_snap(b: f) -> f {
+  # Crisp off-beat & double claw-click snap rhythm from crab_lineup.ts
+  let f = fract(b * 2.0)
+  exp(-f * f * 42.0)
+}
+
+fn crab_side(i: u) -> f = select(-1.0, 1.0, i >= 4u)
+fn crab_depth(i: u) -> f = (f32(i % 4u) - 1.5) * 0.21
+
+kind DancingCrab @World (
+  member: f = 2.0,
+  home_x: f = 0.0,
+  home_z: f = 0.0,
+  body_h: f = 0.54,
+  scale_x: f = 0.44,
+  scale_y: f = 0.21,
+  scale_z: f = 0.36,
+  big_claw_side: f = 1.0,
+  has_shell: f = 0.0
+) {
+  bound(high) =
+    if high { [home_x + 1.85, clamp(body_h, 0.45, 0.80) + 1.65, home_z + 2.15]@World }
+    else    { [home_x - 1.85, -0.05, home_z - 1.55]@World }
+
+  trace(p) {
+    let b = beat_now()
+    let bh = clamp(body_h, 0.45, 0.80)
+    let sx = clamp(scale_x, 0.38, 0.56)
+    let sy = clamp(scale_y, 0.16, 0.28)
+    let sz = clamp(scale_z, 0.32, 0.46)
+    let bounce = dance_bounce(member, b)
+    let lean = dance_lean(member, b)
+    let step_z = dance_step_z(member, b)
+    let lift = dance_claw_lift(member, b)
+    let snap = dance_claw_snap(b)
+
+    let cx = home_x + lean * 0.45
+    let cy = bh + bounce
+    let cz = home_z + step_z
+    let trunk = [cx, cy, cz]@World
+
+    # Curved ellipsoidal carapace dome (body-fitted for carapace_dome_warp!)
+    let rel = p - trunk
+    let body = smin(
+      ellipsoid(rel, [sx, sy, sz]),
+      round_box(p - (trunk + [0.0, -0.04, 0.04]), [sx * 0.86, sy * 0.72, sz * 0.84], 0.09),
+      0.06
+    )
+
+    var d = body
+
+    # Center Islander Hermit Crab helical spiral conch shell (jaunty coiled back-right crest)!
+    if has_shell > 0.5 {
+      let sh1 = capsule(p, trunk + [-0.04, 0.14, -0.18], trunk + [-0.30, 0.52, -0.44], 0.36)
+      let sh2 = sphere(p - (trunk + [-0.46, 0.72, -0.58]), 0.24)
+      let sh3 = sphere(p - (trunk + [-0.56, 0.86, -0.68]), 0.14)
+      d = smin(d, smin(sh1, smin(sh2, sh3, 0.08), 0.10), 0.06)
+    }
+
+    # 8 articulated 2-bone IK legs with high-arched crab femur & splayed tibia!
+    for i in 0..8 {
+      let s = crab_side(i)
+      let dz = crab_depth(i)
+      let hip = trunk + [s * (sx * 0.76), -0.02, dz * 0.72]
+      let foot = [home_x + s * (sx + 0.66), 0.028, home_z + step_z + dz * 1.42]@World
+      let pole = dir([s * 0.12, 1.0, 0.0]@World)
+      let rest_d = dir([s * 0.82, -0.56, 0.0]@World)
+      let toe = ik_soft_end(hip, foot, 0.50m, 0.76m, pole, 0.04)
+      let knee = solve_2bone_ik_soft(hip, toe, 0.50m, 0.76m, pole, rest_d, 0.04)
+      d = min(d, min(capsule(p, hip, knee, 0.056), capsule(p, knee, toe, 0.028)))
+    }
+
+    # Articulated dancing claws (meaty ellipsoid crusher palm + arched pincer jaws!)
+    for c in 0..2 {
+      let s = select(-1.0, 1.0, c == 1)
+      let is_big = select(0.76, 1.32, s * big_claw_side > 0.0)
+      let sh = trunk + [s * (sx * 0.74), 0.0, sz * 0.62]
+      let el = sh + [s * 0.28 * is_big, 0.10 + 0.26 * lift * is_big, 0.24 * is_big]
+      let palm = el + [s * 0.14 * is_big, 0.14 + 0.36 * lift * is_big, 0.24 * is_big]
+      let arm = smin(capsule(p, sh, el, 0.062 * is_big), capsule(p, el, palm, 0.075 * is_big), 0.04)
+      let crusher = ellipsoid(p - palm, [0.14 * is_big, 0.12 * is_big, 0.18 * is_big])
+      let gape = 0.10 * (1.0 - 0.72 * snap) * is_big
+      let top_p = capsule(p, palm + [0.0, 0.04 * is_big, 0.08 * is_big], palm + [s * -0.06, 0.08 + gape, 0.30 * is_big], 0.066 * is_big)
+      let bot_p = capsule(p, palm + [0.0, -0.04 * is_big, 0.08 * is_big], palm + [s * 0.02, -0.06 - gape, 0.25 * is_big], 0.052 * is_big)
+      d = min(d, smin(arm, smin(crusher, smin(top_p, bot_p, 0.03), 0.04), 0.03))
+
+      # Expressive animated eye stalks!
+      let eye = trunk + [s * 0.16, sy + 0.14 + 0.02 * bounce, sz * 0.76]
+      d = min(d, min(capsule(p, trunk + [s * 0.14, sy * 0.65, sz * 0.68], eye, 0.026), sphere(p - eye, 0.052)))
+    }
+    max(d, box_sdf(p - [home_x, 1.0, home_z]@World, [1.85, 1.55, 2.15]))
+  }
+
+  material(p, n) {
+    let b = beat_now()
+    let bh = clamp(body_h, 0.45, 0.80)
+    let sx = clamp(scale_x, 0.38, 0.56)
+    let sy = clamp(scale_y, 0.16, 0.28)
+    let sz = clamp(scale_z, 0.32, 0.46)
+    let bounce = dance_bounce(member, b)
+    let lean = dance_lean(member, b)
+    let step_z = dance_step_z(member, b)
+    let trunk = [home_x + lean * 0.45, bh + bounce, home_z + step_z]@World
+    let q = (p - trunk).xyz
+    let axes = [sx, sy, sz]
+    let is_shell = select(0.0, 1.0, has_shell > 0.5 && q.y > sy * 0.48 && q.z < -0.05)
+    let is_claw = select(0.0, 1.0, q.z > sz * 0.85 || q.y > sy + 0.18)
+    crab_species_bsdf(q, axes, n, u32(member + 0.5), is_shell, is_claw)
+  }
+}
+
+# Sunlit Wet Intertidal Reef Sandbar + Reflective Shallow Turquoise Tidepool w/ Beat Ring Ripples.
+kind ReefStage @World (radius: f) {
+  visible(ro, rd) = ray_ground(ro, rd, radius)
+  trace(p) = box_sdf(p - [0.0, -0.02, 0.0]@World, [radius, 0.02, radius])
+  material(p, n) {
+    let b = beat_now()
+    let rip = fbm2([p.x * 3.4, 0.0, p.z * 5.8])
+    # Expanding water ring waves synced to the 120 BPM dance floor
+    let r_center = length([p.x, p.z])
+    let wave = 0.5 + 0.5 * sin(r_center * 8.5 - b * 6.2831853)
+    let puddle = smoothstep(0.32, 0.68, rip + 0.18 * wave)
+    let wet_sand = mix([0.36, 0.28, 0.19], [0.68, 0.54, 0.36], rip)
+    let reef_water = [0.09, 0.34, 0.38] * (0.78 + 0.22 * wave)
+    let col = mix(wet_sand, reef_water, puddle * 0.65)
+    ggx(col, mix(0.62, 0.10, puddle), 0.0) + coat(0.85 * puddle, 0.06)
+  }
+}
+
+fn reef_sky(rd: rgb, sun: rgb) -> rgb {
+  let up = clamp(rd.y, 0.0, 1.0)
+  let sky = mix([0.82, 0.68, 0.52], [0.18, 0.44, 0.72], sqrt(up))
+  let glow = pow(max(0.0, dot(rd, sun)), 14.0) * 0.65
+  sky + [1.0, 0.82, 0.55] * glow
+}
+
+camera Main {
+  eye: [0.0, 2.65, 9.60]@World,
+  at:  [0.0, 0.72, 0.10]@World,
+  fov: 38deg
+}
+
+build {
+  # 5-Crab Idol-Pop Lineup: Fiddler, Samurai Mask, Hermit Islander (center), Bruiser, Stilt
+  emit DancingCrab(member: 0.0, home_x: -4.10, home_z:  0.20, body_h: 0.48, scale_x: 0.42, scale_y: 0.20, scale_z: 0.34, big_claw_side:  1.0, has_shell: 0.0)
+  emit DancingCrab(member: 1.0, home_x: -2.05, home_z: -0.15, body_h: 0.52, scale_x: 0.46, scale_y: 0.22, scale_z: 0.38, big_claw_side: -1.0, has_shell: 0.0)
+  emit DancingCrab(member: 2.0, home_x:  0.00, home_z:  0.00, body_h: 0.56, scale_x: 0.48, scale_y: 0.23, scale_z: 0.40, big_claw_side:  1.0, has_shell: 1.0)
+  emit DancingCrab(member: 3.0, home_x:  2.05, home_z: -0.15, body_h: 0.50, scale_x: 0.52, scale_y: 0.25, scale_z: 0.42, big_claw_side: -1.0, has_shell: 0.0)
+  emit DancingCrab(member: 4.0, home_x:  4.10, home_z:  0.20, body_h: 0.68, scale_x: 0.40, scale_y: 0.18, scale_z: 0.34, big_claw_side:  1.0, has_shell: 0.0)
+  emit ReefStage(radius: 40.0)
+}
+
+schedule Main {
+  sample_audio(240, 24)
+  use_camera(Main)
+  cull_indirect(DancingCrab, ReefStage)
+  render_bundle(Vis64) { draw_indirect(DancingCrab, ReefStage) }
+  find_shadow_map(DancingCrab, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [-0.48, 0.76, 0.44])
+  tonemap_aces(ColorHdr, sky: reef_sky)
+}

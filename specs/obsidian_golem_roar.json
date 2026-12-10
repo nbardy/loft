@@ -1,0 +1,140 @@
+{
+  "spec_id": "obsidian_golem_roar",
+  "title": "Obsidian Monolith Golem — Gorilla Walk, Roar, Lava Seams & Combat Stance",
+  "spec_doc": "specs/obsidian_golem_roar.md",
+  "base_branch": "hero/continuum-v1",
+  "default_model": "gpt-6.2-sol",
+  "default_reasoning_effort": "high",
+  "rollout_root": "/Users/nicholasbardy/git/loft/out/rollouts",
+  "onboarding_docs": [
+    "AGENTS.md",
+    "AGENT_CARD.md",
+    "docs/LOFT_QUICKSTART.md",
+    "design_docs/meta_engine.md",
+    "design_docs/continuum_materials.md",
+    "docs/design/motion.md",
+    "docs/STUDIES.md",
+    ".agents/skills/continuum-pbr-craft/SKILL.md"
+  ],
+  "studies": [
+    {
+      "id": "study_01_basalt_obsidian_fissures",
+      "wave": 1,
+      "title": "Hero-scale porous basalt crust, pinched glass swirl fissures, and diverse seam types on Monolith Golem",
+      "engine": "multi_bounce_hdr",
+      "base_files": [
+        "stdlib/materials/continuum_obsidian.loft",
+        "stdlib/materials/continuum_obsidian.wgsl",
+        "scenes/monolith_golem/main.loft",
+        "scenes/monolith_golem/transport.wgsl",
+        "scenes/continuum_obsidian_sheet/main.loft",
+        "scenes/continuum_obsidian_sheet/studio.wgsl"
+      ],
+      "goal": "Bring the beveled cube's gritty porous basalt pitting and cool pinched liquid-glass swirl fissures onto the full-scale 66-rock Monolith Golem. Add hero-readable 15-45 mm volcanic basalt crust relief plus 3 distinct fissure boundary types (hairline quenched glass vein, stepped hackly fracture rind, brecciated angular selvage collar). Render a matched Hero + 2.5x Face + Beveled Block comparison sheet against v1.2 with 0 non-finite HDR pixels and 0 LOC in crates/.",
+      "deliverables": [
+        "renders/basalt_fissures_sheet.webp",
+        "renders/metrics.json",
+        "NOTES.md"
+      ]
+    },
+    {
+      "id": "study_02_gorilla_knuckle_gait",
+      "wave": 1,
+      "title": "Articulated 66-rock gorilla knuckle-walking gait in fast motion preview engine",
+      "engine": "fast_motion_preview",
+      "base_files": [
+        "scenes/monolith_golem/main.loft",
+        "stdlib/motion/body.loft",
+        "stdlib/motion/gait.loft",
+        "stdlib/motion/legs.loft",
+        "stdlib/motion/dcm.loft",
+        "stdlib/motion/lie.loft"
+      ],
+      "goal": "Articulate the 65 Basalt body blocks and VolField head into a clean hierarchical gorilla rig (pelvis, spine, head, left/right arms/knuckles, left/right legs) using stdlib/motion/ and animate a heavy, grounded gorilla knuckle-walk cycle (0.0-2.4s) in a fast clay/1-bounce preview schedule. Verify zero floor clipping or floating with an 8-frame contact sheet and 24 fps preview clip (0 LOC in crates/).",
+      "deliverables": [
+        "renders/gorilla_gait_strip.webp",
+        "renders/gorilla_gait_preview.mp4",
+        "NOTES.md"
+      ]
+    },
+    {
+      "id": "study_03_turn_roar_chestbeat_stance",
+      "wave": 1,
+      "title": "Performance arc: turn to camera, roar, two-fisted chest beat, and 'what, fight me' stance",
+      "engine": "fast_motion_preview",
+      "base_files": [
+        "scenes/monolith_golem/main.loft",
+        "stdlib/motion/act.loft",
+        "stdlib/motion/body.loft",
+        "stdlib/motion/lie.loft",
+        "stdlib/motion/springs.loft"
+      ],
+      "goal": "Choreograph the 2.4-8.0s hero acting sequence in a fast motion preview schedule: heavy pivot turn to lock gaze on camera, dramatic jaw-drop and head-tilt roar recoil, alternating two-fisted chest-beat strikes with torso recoil, and sweeping arms-raised 'what, fight me?' combat stance facing the lens. Deliver a labeled 12-frame storyboard sheet and 24 fps fast preview clip (0 LOC in crates/).",
+      "deliverables": [
+        "renders/acting_storyboard_12f.webp",
+        "renders/acting_preview.mp4",
+        "NOTES.md"
+      ]
+    },
+    {
+      "id": "study_04_lava_eye_seam_growth",
+      "wave": 1,
+      "title": "Animated molten lava eyes erupting causally along face d_seam_m obsidian cracks",
+      "engine": "multi_bounce_hdr",
+      "base_files": [
+        "stdlib/materials/continuum_obsidian.wgsl",
+        "scenes/monolith_golem/main.loft",
+        "scenes/monolith_golem/transport.wgsl"
+      ],
+      "goal": "Upgrade Monolith Golem eyes to roiling molten lava and add a live param lava_progress (0..1) that grows glowing molten magma causally outward from both eye sockets along Continuum Obsidian's actual face fracture seams (d_seam_m), with blackbody heat falloff (white-yellow core -> orange -> cooling red crust) casting real multi-bounce emissive reflections across the glossy black obsidian brow and cheeks. Render a 5-step (0.0, 0.25, 0.5, 0.75, 1.0) 2.5x face close-up sheet in multi-bounce HDR (0 non-finite HDR pixels, 0 LOC in crates/).",
+      "deliverables": [
+        "renders/lava_seam_growth_5step.webp",
+        "renders/metrics.json",
+        "NOTES.md"
+      ]
+    },
+    {
+      "id": "study_05_physical_gorilla_obsidian_audio",
+      "wave": 1,
+      "title": "Physical primate roar + chest beats convolved through obsidian rock acoustic cavity",
+      "engine": "python_physics_audio",
+      "base_files": [
+        "specs/obsidian_golem_roar.md"
+      ],
+      "goal": "Build a deterministic Python/NumPy/SciPy physical acoustic synthesizer (tools/audio/obsidian_roar_synth.py) generating an 8.0s 48kHz stereo WAV synchronized to the spec timestamps: heavy stone knuckle footfalls (0.0-2.4s), nonlinear vocal-fold subharmonic gorilla roar with chest formants (3.6-5.4s), and hollow resonant chest-beat impacts (5.4-6.6s), convolved with a physically modeled volcanic obsidian chamber impulse response (~5800 m/s specular brittle early reflections + dark resonant cavern tail). Deliver roar_master.wav, roar_dry.wav, obsidian_ir.wav, spectrogram/waveform diagnostic plot, and loudness/clipping report.",
+      "deliverables": [
+        "renders/roar_master.wav",
+        "renders/roar_dry.wav",
+        "renders/obsidian_ir.wav",
+        "renders/audio_spectrogram.webp",
+        "renders/audio_metrics.json",
+        "NOTES.md"
+      ]
+    },
+    {
+      "id": "study_06_aaa_multibounce_assembly",
+      "wave": 2,
+      "title": "Final multi-bounce HDR Monolith Golem assembly + synchronized obsidian-echo audio mux",
+      "engine": "multi_bounce_hdr",
+      "depends_on": [
+        "study_01_basalt_obsidian_fissures",
+        "study_02_gorilla_knuckle_gait",
+        "study_03_turn_roar_chestbeat_stance",
+        "study_04_lava_eye_seam_growth",
+        "study_05_physical_gorilla_obsidian_audio"
+      ],
+      "base_files": [
+        "specs/obsidian_golem_roar.md",
+        "scenes/monolith_golem/main.loft",
+        "scenes/monolith_golem/transport.wgsl"
+      ],
+      "goal": "Integrate all approved Wave 1 studies into one coherent 8.0s 24fps multi-bounce HDR sequence with lava_progress(t) synchronized to the acoustic roar envelope, mux roar_master.wav via ffmpeg, and deliver the final AAA mp4, keyframe sheet, and HDR audit.",
+      "deliverables": [
+        "renders/obsidian_golem_roar_aaa.mp4",
+        "renders/obsidian_golem_roar_keyframes.webp",
+        "renders/metrics.json",
+        "NOTES.md"
+      ]
+    }
+  ]
+}

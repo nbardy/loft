@@ -1,0 +1,61 @@
+{
+  "spec_id": "overnight_aaa_polish",
+  "title": "Overnight AAA Material & Tree Studies (Fabrics Round 2 Fresh-Context Validation + Cedar Trees 16-SPP Irregular Bark AAA)",
+  "spec_doc": "design_docs/continuum_materials.md",
+  "rollout_root": "/Users/nicholasbardy/git/loft/out/rollouts",
+  "default_model": "gpt-6.2-sol",
+  "default_reasoning_effort": "high",
+  "read_first": [
+    "AGENTS.md",
+    "AGENT_CARD.md",
+    "docs/LOFT_QUICKSTART.md",
+    "design_docs/meta_engine.md",
+    "design_docs/continuum_materials.md",
+    "design_docs/model_orchestration_notes.md",
+    "docs/STUDIES.md",
+    ".agents/skills/continuum-pbr-craft/SKILL.md"
+  ],
+  "studies": [
+    {
+      "id": "study_fabrics_round2_overnight",
+      "wave": 1,
+      "title": "Continuum Fabrics Round 2: Photo-Matched 5 Fabrics (Silk Satin, Slubbed Linen, Indigo Denim, Plush Velvet, Wool Herringbone) on Fixed Docs",
+      "engine": "multi_bounce_hdr",
+      "base_files": [
+        "stdlib/materials/continuum.loft",
+        "stdlib/materials/continuum.wgsl",
+        "stdlib/materials/continuum_reduce.wgsl",
+        "stdlib/materials/volume_fissures.wgsl",
+        "scenes/continuum_obsidian_sheet/main.loft"
+      ],
+      "goal": "Blind-validate our updated docs (docs/STUDIES.md, .agents/skills/continuum-pbr-craft/SKILL.md) and fix Round 1's fabric misses (0 LOC in crates/): Inspect the 5 frozen Unsplash reference photos already downloaded in /Users/nicholasbardy/git/loft/out/pairwise_continuum_2026_12_04/fresh_fabrics/refs/ (Silk Satin, Slubbed Linen, Indigo Denim, Plush Velvet, Wool Herringbone). Build scenes/continuum_fabrics/ using Loft Continuum linear-moment pyramids + multi-bounce HDR PBR (0 non-finite pixels, Metal moment-verify pass): (1) Fix Round 1's square linen weave -> organic uneven hand-spun slubbed linen warp/weft with natural irregular slub thickness; (2) Fix Round 1's artificial wavy 1,800mm drape folds -> believable broad gravity-weighted cloth tension folds + realistic micro-yarn sheen/fuzz; (3) Push Wool Herringbone twill crispness, Indigo Denim diagonal 3x1 twill + faded white weft peaks, Silk Satin directional anisotropic specular sheen, and Plush Velvet grazing retro-reflective sheen to photo-matched AAA. Deliver renders/fabrics_round2_hero_sheet.webp (all 5 fabrics side-by-side against their frozen Unsplash reference photos + scale ladder 6mm->1,800mm), renders/fabrics_round2_aov_sheet.webp, renders/metrics.json, and NOTES.md.",
+      "deliverables": [
+        "renders/fabrics_round2_hero_sheet.webp",
+        "renders/fabrics_round2_aov_sheet.webp",
+        "renders/metrics.json",
+        "NOTES.md"
+      ]
+    },
+    {
+      "id": "study_cedar_trees_aaa_16spp",
+      "wave": 1,
+      "title": "Old-Growth Cedar Trees AAA 16-SPP Polish: Irregular Criss-Cross Volume-Carved Bark Plates + Pacific NW Misty Forest Lighting",
+      "engine": "multi_bounce_hdr",
+      "base_files": [
+        "scenes/continuum_cedar_tree/main.loft",
+        "scenes/continuum_cedar_tree/sculpt.wgsl",
+        "scenes/continuum_cedar_tree/finish.wgsl",
+        "scenes/continuum_cedar_tree/cut_pattern.wgsl",
+        "scenes/continuum_cedar_tree/studio.wgsl",
+        "scenes/continuum_cedar_tree/capture.py"
+      ],
+      "goal": "Upgrade our merged scenes/continuum_cedar_tree/ (7cee0f07, 0 LOC in crates/) from its 4-SPP prototype to museum-grade 16-SPP AAA: (1) Break up the vertical bark strip regularity flagged in Wave 1.6 by adding organic criss-crossing, interlacing, splintering shredded Western Red Cedar bark plates with real B+H depth variation (12-40mm furrows + flaky outer bast strips + subtle moss/lichen colonization in shaded crevices & root hollows) matched closely to the Wright Park arboretum reference photo; (2) Upgrade from 4 SPP to clean noise-free 16 SPP multi-bounce HDR (use progressive path accumulation if needed to stay safely inside GPU burst limits); (3) Add both a clean Film Studio + Grazing Rake material sheet AND an atmospheric Pacific Northwest misty old-growth forest lighting shot (cool overcast forest skylight + warm low dappled sunbeam raking across the buttress roots & sawn branch growth rings). Verify 0 non-finite HDR pixels and deliver renders/cedar_aaa_16spp_hero_sheet.webp, renders/cedar_pnw_forest_mood.webp, renders/metrics.json, and NOTES.md.",
+      "deliverables": [
+        "renders/cedar_aaa_16spp_hero_sheet.webp",
+        "renders/cedar_pnw_forest_mood.webp",
+        "renders/metrics.json",
+        "NOTES.md"
+      ]
+    }
+  ]
+}

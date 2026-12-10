@@ -1,0 +1,220 @@
+// The chart is in metres, with a unit circumferential and axial frame.
+// A zero circumference selects an open bark sheet.
+struct BarkChart { uv: vec2f, circumference_m: f32, frame_ws: mat3x3f, u_per_m: f32 }
+struct BarkSurface { albedo: vec3f, normal: vec3f, roughness: f32, height_m: f32 }
+struct BarkCut { height: f32, slope: vec2f, opening: f32, shoulder: f32, damp: f32 }
+
+fn continuum_bark_cylinder(p: vec3f, radius_m: f32) -> BarkChart {
+    let n = normalize(vec3f(p.x,0,p.z));
+    let angle = 6.28318530718*fract(atan2(n.x,n.z)/6.28318530718);
+    return BarkChart(vec2f(angle*radius_m,p.y),6.28318530718*radius_m,
+        mat3x3f(vec3f(n.z,0,-n.x),vec3f(0,1,0),n),1.);
+}
+
+fn bark_wrap(i: i32, count: i32) -> i32 {
+    let n = max(1,count);
+    let wrapped = ((i % n) + n) % n;
+    return select(i,wrapped,count > 0);
+}
+fn bark_columns(period: f32, pitch: f32) -> i32 {
+    return select(0,max(1,i32(round(period/pitch))),period > 0.);
+}
+fn bark_pitch(period: f32, count: i32, nominal: f32) -> f32 {
+    // Select the numerator before division. The zero-period open chart
+    // needs a positive metric even when Metal speculates either chart path.
+    return (period + select(nominal,0.,count > 0))/f32(max(1,count));
+}
+fn bark_event(key: vec2i, count: i32, seed: u32) -> u32 {
+    return continuum_hash(continuum_hash(bitcast<u32>(bark_wrap(key.x,count)) ^ seed) ^ bitcast<u32>(key.y));
+}
+fn bark_jet(x: f32, width: f32, speed: f32, a: f32, da: f32) -> vec3f {
+    let t = x/width;
+    let g = exp(-t*t);
+    let du = -2.*t*g/width;
+    return vec3f(a*g,a*du, da*g-a*du*speed);
+}
+fn bark_taper(x: f32, inner: f32, outer: f32) -> vec2f {
+    let f = saturate((abs(x)-inner)/(outer-inner));
+    return vec2f(1.-f*f*(3.-2.*f),-6.*f*(1.-f)*sign(x)/(outer-inner));
+}
+fn bark_furrows(uv: vec2f, period: f32, fp: f32, seed: u32, depth: f32) -> BarkCut {
+    let count = bark_columns(period,.29);
+    let pitch = bark_pitch(period,count,.29);
+    let col = i32(floor(uv.x/pitch+.5));
+    var cut = BarkCut(0.,vec2f(0),0.,0.,0.);
+    for (var x = -1; x <= 1; x++) {
+        let lane = col+x;
+        let bias = f32(bark_event(vec2i(lane,0),count,seed) & 65535u)/65536.;
+        let sway = 5.8*uv.y+6.2831853*bias;
+        let fray = 14.1*uv.y-3.1*bias;
+        let drift = .016*sin(sway)+.009*sin(fray);
+        let drift_v = .0928*cos(sway)+.1269*cos(fray);
+        let z = uv.y/.73+bias;
+        let row = i32(floor(z));
+        for (var y = -1; y <= 1; y++) {
+            let key = vec2i(lane,row+y);
+            let h = bark_event(key,count,seed ^ 0x9d087edeu);
+            let r = unpack4x8unorm(h);
+            let s = unpack4x8unorm(continuum_hash(h ^ 0x2afa70efu));
+            let center = .73*(f32(key.y)-bias+.5+.46*(r.x-.5));
+            let half_len = mix(.10,.60,r.y);
+            let t = (uv.y-center)/half_len;
+            if abs(t) >= 1. { continue; }
+            let tip = bark_taper(t,.55,1.);
+            let c = (f32(lane)+.79*(r.z-.5))*pitch + drift + .015*(r.w-.5)*t
+                + .026*(s.x-.5)*(t*t-.2) + .026*(s.y-.5)*t*t*t;
+            let dc = drift_v + (.015*(r.w-.5)+.052*(s.x-.5)*t+.078*(s.y-.5)*t*t)/half_len;
+            let w = .5*mix(.004,.018,s.z)*mix(.63,1.,tip.x);
+            let width = max(w,.64*fp);
+            let amp = tip.x*w/width;
+            let derivative = tip.y/half_len*w/width;
+            let dx = uv.x-c;
+            let f = bark_jet(dx,width,dc,amp,derivative);
+            let lip = bark_jet(dx-2.06*w,1.65*width,dc,amp,derivative);
+            let flank = bark_jet(dx-2.5*w,max(mix(.020,.041,r.y),4.8*width),dc,amp,derivative);
+            let d = mix(.005,.024,s.w)*depth;
+            let rel = d*(-f+.42*lip+.29*flank);
+            cut.height += rel.x;
+            cut.slope += rel.yz;
+            cut.opening = max(cut.opening,f.x);
+            cut.shoulder = max(cut.shoulder,max(.68*lip.x,.92*flank.x));
+            cut.damp = max(cut.damp,f.x*mix(.26,.96,r.w));
+
+            // A secondary cubic starts tangent to the primary. It leaves
+            // at variable axial stations and dies before the parent tip.
+            let fork = t - mix(-.56,.02,s.x);
+            if s.y > .36 && fork > 0. && fork < .80 {
+                let end = smoothstep(0.,.24,fork)*(1.-smoothstep(.44,.80,fork));
+                let div = (s.w-.45)*.13*fork*fork*(1.+.45*fork);
+                let div_v = (s.w-.45)*.13*(2.*fork+1.35*fork*fork)/half_len;
+                let child = bark_jet(dx-div,width*.68,dc+div_v,end*amp,0.);
+                cut.height -= .55*d*child.x;
+                cut.slope -= .55*d*child.yz;
+                cut.opening = max(cut.opening,.75*child.x);
+                cut.damp = max(cut.damp,.44*child.x);
+            }
+        }
+    }
+    return cut;
+}
+
+fn bark_wound(uv: vec2f, period: f32, fp: f32, seed: u32, density: f32) -> BarkCut {
+    let count = select(0,max(1,i32(floor(period/.84))),period>0.);
+    let pitch = bark_pitch(period,count,.84);
+    let z = uv/vec2f(pitch,.84);
+    let cell = vec2i(floor(z+.5));
+    let h = bark_event(cell,count,seed ^ 0x72daa79bu);
+    let r = unpack4x8unorm(h);
+    var cut = BarkCut(0.,vec2f(0),0.,0.,0.);
+    if r.x >= density || (period > 0. && period < .34) { return cut; }
+    // Cells have at least .84 m centre spacing on multi-site axes and
+    // at most .12 m centre excursion, giving a .60 m hard core.
+    let d = uv - vec2f(cell)*vec2f(pitch,.84) - .24*(r.yz-.5)*vec2f(min(1.,pitch/.84),1.);
+    let angle = 1.63*(r.w-.5);
+    let axis = vec2f(cos(angle),sin(angle));
+    let j = mat2x2f(axis,vec2f(-axis.y,axis.x));
+    let q = transpose(j)*d;
+    let s = unpack4x8unorm(continuum_hash(h ^ 0xeaa0d72du));
+    let len = mix(.046,.131,s.x);
+    let v = q.y/len;
+    let ends = bark_taper(v,.21,1.);
+    let k = .029*(s.z-.5);
+    let u = q.x-k*v*v+.010*s.y*v*v*v;
+    let du = (2.*k*v-.030*s.y*v*v)/len;
+    let w = mix(.008,.024,s.w);
+    let width = max(w,.55*fp);
+    let seam = bark_jet(u,width,du,ends.x*w/width,ends.y/len*w/width);
+    let bank = bark_jet(u-1.5*w,1.8*width,du,ends.x*w/width,ends.y/len*w/width);
+    // An oblique exposed seam carries one raised roll of callus.
+    let rel = .011*(-seam+.85*bank);
+    return BarkCut(rel.x,j*rel.yz,.51*seam.x,.66*bank.x,.28*seam.x);
+}
+
+// Tracked in the same wrapped chart as the plates. The smooth jet shifts a
+// group of neighbouring scales together as the cambium changes direction.
+fn bark_field(uv: vec2f, period: f32, spacing: vec2f, seed: u32) -> vec3f {
+    let count = bark_columns(period,spacing.x);
+    let pitch = vec2f(bark_pitch(period,count,spacing.x),spacing.y);
+    let q = uv/pitch;
+    let cell = vec2i(floor(q));
+    let f = fract(q);
+    let w = f*f*(3.-2.*f);
+    let dw = 6.*f*(1.-f)/pitch;
+    let a = f32(bark_event(cell,count,seed) & 65535u)/65535.;
+    let b = f32(bark_event(cell+vec2i(1,0),count,seed) & 65535u)/65535.;
+    let c = f32(bark_event(cell+vec2i(0,1),count,seed) & 65535u)/65535.;
+    let d = f32(bark_event(cell+vec2i(1,1),count,seed) & 65535u)/65535.;
+    return vec3f(mix(mix(a,b,w.x),mix(c,d,w.x),w.y),
+        mix(b-a,d-c,w.y)*dw.x,mix(c-a,d-b,w.x)*dw.y);
+}
+
+fn bark_cut_surface(chart: BarkChart, fp: MaterialFootprint,
+                    state: ContinuumState, growth: vec3f, billet: bool) -> BarkSurface {
+    let seed = state.seed;
+    let period = chart.circumference_m;
+    var uv = chart.uv;
+    // Keep the open chart exactly in place without forming a zero
+    // divisor in the cylindrical wrap calculation.
+    let wrap_m = period + f32(period == 0.);
+    // Round equivalent charts in the same positive turn before centering.
+    // With the old subtract-only reduction, (u+C)-C and u differed by an
+    // ULP, which the original narrow fibre-gradient stencil could amplify.
+    uv.x = fma(1.-floor(uv.x/wrap_m+.5),period,uv.x)-period;
+    let f = bark_furrows(uv,period,fp.width_m,seed,growth.x);
+    let wound = bark_wound(uv,period,fp.width_m,seed,growth.z);
+    let phase = 6.2831853*f32((seed-1u) & 255u)/256.;
+    let a = 9.666439*uv.y+phase;
+    let b = 16.981582*uv.y-.65*phase;
+    // Sparse long-axis drift has determinant one. In the registered
+    // central 480 mm chart the original wood face supplies its own lean.
+    let axial_gain = smoothstep(.22,.59,abs(uv.y));
+    let g = saturate((abs(uv.y)-.22)/.37);
+    let dg = sign(uv.y)*6.*g*(1.-g)/.37;
+    let drift = .012*sin(a)+.0048*sin(b);
+    let shear = axial_gain*drift;
+    // Only du/dv changes. Its derivative includes the axial envelope.
+    let k = axial_gain*(.11599727*cos(a)+.08151159*cos(b))+dg*drift;
+    let metric = mat2x2f(vec2f(chart.u_per_m,0),vec2f(0,1));
+    let j = mat2x2f(vec2f(1,0),vec2f(k,1)) * metric;
+    let warped = uv+vec2f(shear,0);
+    let to_chart = transpose(chart.frame_ws);
+    let dx = j*(to_chart*fp.dx_m).xy;
+    let dy = j*(to_chart*fp.dy_m).xy;
+    let major = continuum_major_axis(dot(dx,dx),dot(dx,dy),dot(dy,dy));
+    // Protected rind survives in coherent cambial strips. The physical
+    // moisture field closes with the trunk; magnification never relocates a
+    // sheltered fibre pocket or paints a second furrow on top of it.
+    let retained = bark_field(uv,period,vec2f(.39,.93),seed ^ 0xad90177du).x;
+    let closure = max(wound.opening,f.opening);
+    let contrast = mix(.24,1.,smoothstep(.25,.61,retained+.22*closure));
+    // Once a pixel integrates several bast fibres, the broad donor should
+    // describe the rind's local average. The real, seeded trunk furrows
+    // continue to supply their own relief, moisture and terminations.
+    let merged = smoothstep(.00070,.0022,major);
+    // A short billet fits one source section: its cinnamon/silver wood
+    // layers survive even when individual bast fibres fold into a mip.
+    let rind_gain = select(mix(contrast,.10+.13*retained,merged),1.,billet);
+    let t = study_chart(warped,period,major,state,false,rind_gain);
+    let m = continuum_reconstruct_moments(continuum_pullback(t,j));
+    // The study already owns the cinnamon/silver layer transition. Long
+    // furrows and branch callus add shelter and moisture at trunk scale.
+    let timber = bitcast<f32>(state.p1);
+    let bark = select(.36,1.,timber<.5);
+    let macro_weight = bark;
+    let wet = max(f.damp,wound.damp);
+    let opening = max(f.opening,wound.opening);
+    let catchment = bark_field(uv,period,vec2f(.098,.20),seed ^ 0x17ab8f1u).x;
+    let moss = macro_weight*growth.y*opening*smoothstep(.38,.70,catchment);
+    let c = (vec3f(.25)+t.pigment_phase.rgb)*(1.-macro_weight*(.48*opening+.12*wet));
+    let bast_tint = mix(vec3f(.82,.68,.55),vec3f(1),smoothstep(.14,.70,retained));
+    let color = mix(c*mix(vec3f(1),bast_tint,bark),vec3f(.062,.079,.034),moss);
+    let slope = m.mu+macro_weight*transpose(metric)*(f.slope+wound.slope);
+    let normal = chart.frame_ws*normalize(vec3f(-slope,1));
+    return BarkSurface(saturate(color),normal,clamp(m.r_eff-.04*macro_weight*wet,.18,1.),
+        t.slope_height_r4.z+macro_weight*(f.height+wound.height));
+}
+
+fn continuum_bark_surface(chart: BarkChart, fp: MaterialFootprint,
+                          state: ContinuumState, growth: vec3f) -> BarkSurface {
+    return bark_cut_surface(chart,fp,state,growth,false);
+}

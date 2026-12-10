@@ -1,0 +1,1332 @@
+# The Reefback Titan's `bruiser` (examples/bosses/reefback_titan.ts `variants.bruiser`), ported 1-to-1 to Loft v1
+# `surface(u, v)` + woodblock: carapace/base.ts, legs/base.ts (banded, 4 pairs), claws/fiddler.ts `fiddlerAside` with
+# claws/base.ts's cutter, face/brow.ts (stalk 0) with lib/face_parts.ts, back/terraces.ts with back/beacon.ts,
+# back/lighthouse.ts's gallery and gulls, and lib/growth.ts's sea growth.
+#
+# Coordinates are titan/numbers.ts's: +x the bow, +y up from the still water, +z the crab's right (the great claw's side,
+# the camera's left from the front). The crab stands at the origin at rest: body and shell frames are the rig's rest
+# (origin 1.35 = `ride` above the water, axes level). The CPU twin is scenes/reefback_1to1/bruiser_grids.py (exact TS
+# math, renders via wb_raster.py); this file is the native port.
+#
+# Where Loft's `surface(u, v)` auto-differentiation forbids a C0 op on (u, v) (E307: min, max, abs, clamp, fract, if;
+# E405: atan2), the surface uses a smooth stand-in and the material keeps the exact form:
+#   smin_k / smax_k (sqrt-blended, k = 0.01..0.02), ssat (smooth clamp01), sabs (sqrt(x^2 + 1e-6)), turn_s (a smooth
+#   wrap of a bearing difference, exact to 0.4% inside +-45 deg, gated off the far side by `near_side`);
+#   `through(m, 3 points)` (Catmull-Rom) -> the quadratic Bezier through the same 3 points (it passes the middle at
+#   m = 0.5); a jointed `polyline` spine (legs, arms, shutters) -> one straight segment kind per bone (exact geometry);
+#   keyed profiles (`keys`, monotone Hermite) -> a frame scan baked to a LUT (`scan ... on bake_lut`, C0 allowed).
+# Seeded CPU growth (growth.ts runs once on the CPU when the scene is built) is emitted as data by
+# `bruiser_grids.py --emit-loft` between the GENERATED markers below.
+use stdlib::geometry::strand::{bez3, bez3_tan, bez5, bez5_tan, tip_round_s, tip_point_s, strand_v3, cut_edge, brick_mottle, brick_mortar}
+use stdlib::styles::reefback_woodblock::{reefback_woodblock_passes, reefback_sea_albedo, INK_BLACK, INK_INDIGO, INK_CREAM, INK_BRICK, INK_BRICK_DARK, INK_MOSS, INK_MOSS_DEEP, INK_STONE, INK_BARK, INK_CORAL, INK_MUSSEL, INK_KELP, INK_CORAL_DEEP, INK_MAW, INK_TONGUE}
+use stdlib::materials::bsdf::{lambert}
+use stdlib::frames::transport::{frame}
+
+# ---------------------------------------------------------------------------------------------------------------
+# smooth stand-ins for surface(u, v) (see the header), and the exact ink edge for materials
+# ---------------------------------------------------------------------------------------------------------------
+fn smax_k(a: f, b: f, k: f) -> f = 0.5 * (a + b + sqrt(pow(a - b, 2.0) + k * k))
+fn smin_k(a: f, b: f, k: f) -> f = 0.5 * (a + b - sqrt(pow(a - b, 2.0) + k * k))
+fn ssat(x: f) -> f = smax_k(smin_k(x, 1.0, 0.02), 0.0, 0.02)
+fn sabs(x: f) -> f = sqrt(pow(x, 2.0) + 1e-6)
+# A bearing difference near 0 from its sine (arcsin series to s^5): smooth, exact to 0.4% inside 45 deg.
+fn turn_s(d: f) -> f {
+  let s = sin(d)
+  s + s * s * s / 6.0 + 0.075 * s * s * s * s * s
+}
+# 1 on the near side of a bearing (where turn_s is the turn), 0 on the far side.
+fn near_side(d: f) -> f = smoothstep(0.0, 0.35, cos(d))
+# Smooth bump (face_parts.ts `bump`): 1 at d = 0, 0 from d = 1.
+fn bump(d: f) -> f = 1.0 - smoothstep(0.0, 1.0, d)
+# Elliptic distance (face_parts.ts `ell`).
+fn ell(x: f, y: f, cx: f, cy: f, rx: f, ry: f) -> f = sqrt((x - cx) * (x - cx) / (rx * rx) + (y - cy) * (y - cy) / (ry * ry))
+# The woodblock's crisp edge in paint (ink.ts `cut`; TS takes a 1-px derivative): 1 above `at`, half-width w.
+fn ct(x: f, at: f, w: f) -> f = smoothstep(at - w, at + w, x)
+fn turn_from(a: f, b: f) -> f = (fract((a - b) / TAU + 0.5) - 0.5) * TAU
+fn nrm3(a: v3) -> v3 = a / sqrt(dot(a, a) + 1e-12)
+fn mix3(a: v3, b: v3, t: f) -> v3 = a + (b - a) * t
+# Rodrigues: v turned `ang` about unit k.
+fn rot_about(v: v3, k: v3, ang: f) -> v3 = v * cos(ang) + cross(k, v) * sin(ang) + k * (dot(k, v) * (1.0 - cos(ang)))
+# The quadratic Bezier through p0, p1 (at m = 0.5) and p2: `through(m, [p0, p1, p2])` in a surface.
+fn thru3(m: f, p0: v3, p1: v3, p2: v3) -> v3 = bez3(m, p0, p1 * 2.0 - (p0 + p2) * 0.5, p2)
+fn thru3_tan(m: f, p0: v3, p1: v3, p2: v3) -> v3 = bez3_tan(m, p0, p1 * 2.0 - (p0 + p2) * 0.5, p2)
+# ink.ts `mottle` (brick_mottle is its exact port with cut half-width 0.008).
+fn mottle(m: f, v: f) -> f = brick_mottle(m, v)
+
+# ---------------------------------------------------------------------------------------------------------------
+# the rest pose (rig.ts at rest): body and shell frames, level, at the ride height
+# ---------------------------------------------------------------------------------------------------------------
+const RIDE: f = 1.35
+const FLOOR: f = -1.7
+
+# ---------------------------------------------------------------------------------------------------------------
+# carapace/base.ts: a short fat strand, brick mottled, cream belly, a black rim line at sin = -0.15
+# ---------------------------------------------------------------------------------------------------------------
+kind Carapace @World (o: v3, bx: v3, by: v3, bz: v3) {
+  surface(u, v) grid 40x40 {
+    # spine through [-1.6, -0.1, 0], [1.7, 0.15, 0], [5, 0, 0] (crab x), carried by the body frame
+    let p0 = o + bx * -1.6 + by * -0.1
+    let p1 = o + bx * 1.7 + by * 0.15
+    let p2 = o + bx * 5.0
+    let r = 4.1 * tip_round_s(u, 0.45) * tip_round_s(1.0 - u, 0.4)
+    # girth 4.1, aspect 1.25 / 4.1, squareness 2.3 (expo = 2 / 2.3 - 1)
+    [strand_v3(thru3(u, p0, p1, p2), thru3_tan(u, p0, p1, p2), by, v, r, r * 0.304878, -0.130435)]@World
+  }
+  material(p, n, uv) {
+    let s = sin(uv.y * TAU)
+    let rim = 1.0 - ct(abs(s + 0.15), 0.035, 0.006)
+    let back = mix(INK_BRICK, INK_BRICK_DARK, mottle(uv.x, uv.y))
+    lambert(mix(mix(INK_CREAM, back, ct(s, -0.2, 0.006)), INK_BLACK, rim))
+  }
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# legs/base.ts: three straight bones by IK (limb.ts `chain`), girth keys [[0,1],[0.4,0.85],[0.8,0.5],[1,0.18]] * 0.5,
+# pinched 30% at the two inner joints, a cream band and black ring at each, cream dactyl to a black point.
+# ---------------------------------------------------------------------------------------------------------------
+# legs/base.ts `segs`: monotone Hermite keys, evaluated in a scan (C0 allowed there) and baked to a LUT.
+fn leg_keys(m: f) -> f {
+  let x = clamp(m, 0.0, 1.0)
+  # tangents (curve.ts monotone): t0 = -0.375, t1 = 2ab/(a+b) of (-0.375, -0.875) = -0.525, t2 of (-0.875, -1.6) = -1.13131, t3 = -1.6
+  if x < 0.4 {
+    let t = x / 0.4
+    (2.0 * t * t * t - 3.0 * t * t + 1.0) * 1.0 + (t * t * t - 2.0 * t * t + t) * -0.375 * 0.4 + (-2.0 * t * t * t + 3.0 * t * t) * 0.85 + (t * t * t - t * t) * -0.525 * 0.4
+  } else if x < 0.8 {
+    let t = (x - 0.4) / 0.4
+    (2.0 * t * t * t - 3.0 * t * t + 1.0) * 0.85 + (t * t * t - 2.0 * t * t + t) * -0.525 * 0.4 + (-2.0 * t * t * t + 3.0 * t * t) * 0.5 + (t * t * t - t * t) * -1.131313 * 0.4
+  } else {
+    let t = (x - 0.8) / 0.2
+    (2.0 * t * t * t - 3.0 * t * t + 1.0) * 0.5 + (t * t * t - 2.0 * t * t + t) * -1.131313 * 0.2 + (-2.0 * t * t * t + 3.0 * t * t) * 0.18 + (t * t * t - t * t) * -1.6 * 0.2
+  }
+}
+
+fn leg_keys_frame(m: f) -> frame@World {
+  frame([leg_keys(m), 0.0, 0.0]@World, dir([1.0, 0.0, 0.0]@World), dir([0.0, 1.0, 0.0]@World))
+}
+
+scan leg_segs m in 0..1 by 128 on bake_lut {
+  init = leg_keys_frame(m)
+  step prev = leg_keys_frame(m)
+}
+
+# One bone of a leg: from a to b, m running m0..m1 of the whole leg; k1, k2 the two inner knots.
+kind LegBone @World (a: v3, b: v3, up: v3, m0: f, m1: f, k1: f, k2: f) {
+  surface(u, v) grid 22x12 {
+    let m = m0 + (m1 - m0) * u
+    let pinch = 1.0 - 0.3 * (bump(sabs(m - k1) / 0.05) + bump(sabs(m - k2) / 0.05))
+    let r = leg_segs(m).o.x * 0.5 * pinch * tip_round_s(m, 0.05) * tip_point_s(1.0 - m, 0.1)
+    [strand_v3(a + (b - a) * u, b - a, up, v, r, r * 0.8, 0.0)]@World
+  }
+  material(p, n, uv) {
+    let m = m0 + (m1 - m0) * uv.x
+    let near = min(min(abs(m - k1), abs(m - k2)), 1.0)
+    let top = mix(INK_BRICK, INK_BRICK_DARK, mottle(m * 0.7, uv.y))
+    let shell = mix(INK_CREAM, top, ct(sin(uv.y * TAU), -0.2, 0.01))
+    let band = 1.0 - ct(near, 0.028, 0.003)
+    let ring = 1.0 - ct(near, 0.012, 0.003)
+    let tip = ct(m, 0.84, 0.003)
+    lambert(mix(mix(mix(shell, INK_CREAM, max(band, tip)), INK_BLACK, ring), INK_BLACK, ct(m, 0.98, 0.003)))
+  }
+}
+
+# limb.ts `twoBone`: the knee where both lengths are exact, on the `bend` side of the root-target line.
+fn knee_of(root: v3, target: v3, a: f, b: f, bend: v3) -> v3 {
+  let toward = target - root
+  let e = nrm3(toward)
+  let d = clamp(length(toward), max(abs(a - b), 1e-5), a + b)
+  let ca = clamp((a * a + d * d - b * b) / (2.0 * a * d), -1.0, 1.0)
+  let sa = sqrt(max(1.0 - ca * ca, 0.0))
+  let n = nrm3(bend - e * dot(bend, e))
+  root + (e * ca + n * sa) * a
+}
+
+# legs/base.ts: root local([x, -0.1, s 4.1 0.85]), foot at home [fx, floor, s fz], lengths 4.0, 3.8, 1.6,
+# bend body.y + body.z s 0.4, the last bone held along -body.y.
+build fn leg(o: v3, s: f, x: f, fx: f, fz: f) {
+  let root = o + [x, -0.1, s * 4.1 * 0.85]
+  let target = [fx, FLOOR, s * fz]
+  let ankle_t = target + [0.0, 1.6, 0.0]
+  let bend = [0.0, 1.0, 0.4 * s]
+  let knee = knee_of(root, ankle_t, 4.0, 3.8, bend)
+  let ankle = knee + nrm3(ankle_t - knee) * 3.8
+  let foot = ankle + nrm3(target - ankle) * 1.6
+  # knots: 4.0 / 9.4 and 7.8 / 9.4
+  emit LegBone(a: root, b: knee, up: [0.0, 1.0, 0.0], m0: 0.0, m1: 0.425532, k1: 0.425532, k2: 0.829787)
+  emit LegBone(a: knee, b: ankle, up: [0.0, 1.0, 0.0], m0: 0.425532, m1: 0.829787, k1: 0.425532, k2: 0.829787)
+  emit LegBone(a: ankle, b: foot, up: [0.0, 1.0, 0.0], m0: 0.829787, m1: 1.0, k1: 0.425532, k2: 0.829787)
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# claws: the fiddler's great claw (fiddlerAside) and claws/base.ts's cutter
+# ---------------------------------------------------------------------------------------------------------------
+# One bone of an arm (a two-bone `chain`), girth fat (g0 - g1 m) over the whole arm's m; `mottled` 1 is the cutter's
+# paint (brick mottled over a cream underside), 0 the great arm's (brick over cream); a black ring at the elbow (knot).
+kind ArmBone @World (a: v3, b: v3, up: v3, m0: f, m1: f, knot: f, fat: f, g0: f, g1: f, mottled: f) {
+  surface(u, v) grid 20x14 {
+    let m = m0 + (m1 - m0) * u
+    let r = fat * (g0 - g1 * m) * tip_round_s(m, 0.05) * tip_round_s(1.0 - m, 0.05)
+    [strand_v3(a + (b - a) * u, b - a, up, v, r, r, 0.0)]@World
+  }
+  material(p, n, uv) {
+    let m = m0 + (m1 - m0) * uv.x
+    let s = sin(uv.y * TAU)
+    let great = mix(INK_BRICK, INK_CREAM, ct(s, -0.3, 0.01))
+    let cutter = mix(INK_CREAM, mix(INK_BRICK, INK_BRICK_DARK, mottle(m * 0.6, uv.y)), ct(s, -0.25, 0.01))
+    let ring = 1.0 - ct(abs(m - knot), 0.021, 0.003)
+    lambert(mix(mix(great, cutter, mottled), INK_BLACK, ring))
+  }
+}
+
+# fiddler.ts GIRTH and SIDE keys (monotone Hermite), baked as one frame scan: o.x the girth, o.y the side offset.
+fn hermite(t: f, y0: f, y1: f, m0: f, m1: f, h: f) -> f {
+  (2.0 * t * t * t - 3.0 * t * t + 1.0) * y0 + (t * t * t - 2.0 * t * t + t) * m0 * h + (-2.0 * t * t * t + 3.0 * t * t) * y1 + (t * t * t - t * t) * m1 * h
+}
+fn hand_girth(m: f) -> f {
+  let x = clamp(m, 0.0, 1.0)
+  # keys [0,.55] [.12,.85] [.3,1] [.45,.95] [.56,.7] [.66,.42] [.85,.28] [1,.1]; secants 2.5 .8333 -.3333 -2.2727 -2.8 -.7368 -1.2
+  if x < 0.12 { hermite(x / 0.12, 0.55, 0.85, 2.5, 1.212121, 0.12) }
+  else if x < 0.3 { hermite((x - 0.12) / 0.18, 0.85, 1.0, 1.212121, 0.0, 0.18) }
+  else if x < 0.45 { hermite((x - 0.3) / 0.15, 1.0, 0.95, 0.0, -0.580645, 0.15) }
+  else if x < 0.56 { hermite((x - 0.45) / 0.11, 0.95, 0.7, -0.580645, -2.512077, 0.11) }
+  else if x < 0.66 { hermite((x - 0.56) / 0.1, 0.7, 0.42, -2.512077, -1.167464, 0.1) }
+  else if x < 0.85 { hermite((x - 0.66) / 0.19, 0.42, 0.28, -1.167464, -0.917012, 0.19) }
+  else { hermite((x - 0.85) / 0.15, 0.28, 0.1, -0.917012, -1.2, 0.15) }
+}
+fn hand_side(m: f) -> f {
+  let x = clamp(m, 0.0, 1.0)
+  # keys [0,0] [.5,0] [.62,-.4] [.85,-.42] [1,-.2]; secants 0 -3.3333 -.08696 1.4667
+  if x < 0.5 { 0.0 }
+  else if x < 0.62 { hermite((x - 0.5) / 0.12, 0.0, -0.4, 0.0, -0.168478, 0.12) }
+  else if x < 0.85 { hermite((x - 0.62) / 0.23, -0.4, -0.42, -0.168478, 0.0, 0.23) }
+  else { hermite((x - 0.85) / 0.15, -0.42, -0.2, 0.0, 1.466667, 0.15) }
+}
+fn hand_keys_frame(m: f) -> frame@World {
+  frame([hand_girth(m), hand_side(m), 0.0]@World, dir([1.0, 0.0, 0.0]@World), dir([0.0, 1.0, 0.0]@World))
+}
+scan hand_keys m in 0..1 by 128 on bake_lut {
+  init = hand_keys_frame(m)
+  step prev = hand_keys_frame(m)
+}
+
+fn hand_spine(m: f, w: v3, a: v3, o: v3, len: f, fat: f) -> v3 = w + a * (len * m) + o * (hand_keys(m).o.y * fat)
+
+# The great claw's hand (crusherPalm): wrist to the pollex's tip, flat (aspect 0.5, squareness 2.2), its broad side on
+# `nrm`; accent brick to cream fingers along a ragged line, three engraved lines, a black point.
+kind GreatHand @World (w: v3, a: v3, o: v3, nrm: v3, len: f, fat: f) {
+  surface(u, v) grid 56x28 {
+    let c = hand_spine(u, w, a, o, len, fat)
+    let t = hand_spine(u + 0.002, w, a, o, len, fat) - hand_spine(u - 0.002, w, a, o, len, fat)
+    let r = hand_keys(u).o.x * fat * tip_round_s(u, 0.12) * tip_round_s(1.0 - u, 0.04)
+    [strand_v3(c, t, nrm, v, r, r * 0.5, -0.090909)]@World
+  }
+  material(p, n, uv) {
+    let m = uv.x
+    let ragged = 0.6 + sin(uv.y * TAU * 3.0) * 0.03
+    let lines = (1.0 - ct(cos((uv.y * 6.0 + m * 1.5) * 3.14159265), -0.93, 0.01)) * (1.0 - ct(m, 0.5, 0.003))
+    let body = mix(mix(INK_BRICK, INK_CREAM, ct(m, ragged, 0.004)), INK_BLACK, lines)
+    lambert(mix(mix(body, INK_BLACK, ct(m, 0.96, 0.003)), INK_BLACK, 1.0 - ct(m, 0.025, 0.003)))
+  }
+}
+
+# spiral.ts `spiralTube` (`spiralLine`, tips open / point 0.12), placed rigidly in (fo; fx, fy, fz). The tube's own basis
+# (bo out, bw toward, bs side) is made unit in `build`. Paint: ink_a to ink_b at m = e0, black from m = e1 (the
+# moustache is all black: ink_a = ink_b = black).
+# log is not differentiable in a surface (E405), so ln g for the three tapers this crab uses (dactyl 0.22, cutter
+# fingers 0.16, moustache 0.3) is baked in one scan: o.x, o.y, o.z; a Coil picks its lane with the one-hot `lane`.
+fn coil_logs_frame(m: f) -> frame@World {
+  frame([log(1.0 + m * (0.22 - 1.0)), log(1.0 + m * (0.16 - 1.0)), log(1.0 + m * (0.3 - 1.0))]@World, dir([1.0, 0.0, 0.0]@World), dir([0.0, 1.0, 0.0]@World))
+}
+scan coil_logs m in 0..1 by 256 on bake_lut {
+  init = coil_logs_frame(m)
+  step prev = coil_logs_frame(m)
+}
+fn coil_lng(m: f, lane: v3) -> f {
+  let o = coil_logs(m).o
+  o.x * lane.x + o.y * lane.y + o.z * lane.z
+}
+# spiralLine with k = ln(taper) / curl, q = sqrt(1 + k^2), rho0 = len k / (q (taper - 1)) precomputed in build.
+fn coil_local(m: f, lane: v3, k: f, q: f, rho0: f, taper: f, bo: v3, bw: v3) -> v3 {
+  let lg = coil_lng(m, lane)
+  let g = 1.0 + m * (taper - 1.0)
+  let th = lg / k
+  let re = g * cos(th) - 1.0
+  let im = g * sin(th)
+  bo * (rho0 * (k * re + im) / q) + bw * (rho0 * (k * im - re) / q)
+}
+fn coil_world(m: f, lane: v3, k: f, q: f, rho0: f, taper: f, bo: v3, bw: v3, fo: v3, fx: v3, fy: v3, fz: v3) -> v3 {
+  let l = coil_local(m, lane, k, q, rho0, taper, bo, bw)
+  fo + fx * l.x + fy * l.y + fz * l.z
+}
+kind Coil @World (fo: v3, fx: v3, fy: v3, fz: v3, bo: v3, bw: v3, bs: v3, lane: v3, k: f, q: f, rho0: f, taper: f, girth: f, ink_a: rgb, ink_b: rgb, e0: f, e1: f) {
+  surface(u, v) grid 24x12 {
+    let c = coil_world(u, lane, k, q, rho0, taper, bo, bw, fo, fx, fy, fz)
+    let t = coil_world(u + 0.002, lane, k, q, rho0, taper, bo, bw, fo, fx, fy, fz) - coil_world(u - 0.002, lane, k, q, rho0, taper, bo, bw, fo, fx, fy, fz)
+    let up = fx * bs.x + fy * bs.y + fz * bs.z
+    let r = girth * (1.0 + u * (taper - 1.0)) * tip_point_s(1.0 - u, 0.12)
+    [strand_v3(c, t, up, v, r, r, 0.0)]@World
+  }
+  material(p, n, uv) {
+    lambert(mix(mix(ink_a, ink_b, ct(uv.x, e0, 0.003)), INK_BLACK, ct(uv.x, e1, 0.003)))
+  }
+}
+# spawn a Coil from spiralTube's own numbers (taper must be one of the baked lanes)
+build fn coil(fo: v3, fx: v3, fy: v3, fz: v3, bo: v3, bw: v3, bs: v3, lane: v3, len: f, curl: f, taper: f, girth: f, ink_a: rgb, ink_b: rgb, e0: f, e1: f) {
+  let k = log(taper) / curl
+  let q = sqrt(1.0 + k * k)
+  emit Coil(fo: fo, fx: fx, fy: fy, fz: fz, bo: bo, bw: bw, bs: bs, lane: lane, k: k, q: q, rho0: len * k / (q * (taper - 1.0)), taper: taper, girth: girth, ink_a: ink_a, ink_b: ink_b, e0: e0, e1: e1)
+}
+
+# The cutter's palm: straight along `along`, girth fat (0.55 + 0.3 sin(pi m)), aspect 0.62, round tips 0.3.
+kind CutterPalm @World (w: v3, along: v3, up: v3, len: f, fat: f) {
+  surface(u, v) grid 24x20 {
+    let r = fat * (0.55 + 0.3 * sin(u * 3.14159265)) * tip_round_s(u, 0.3) * tip_round_s(1.0 - u, 0.3)
+    [strand_v3(w + along * (len * u), along, up, v, r, r * 0.62, 0.0)]@World
+  }
+  material(p, n, uv) {
+    lambert(mix(mix(INK_BRICK, INK_CREAM, ct(-sin(uv.y * TAU), 0.3, 0.01)), INK_BLACK, 1.0 - ct(uv.x, 0.04, 0.003)))
+  }
+}
+
+# fiddler.ts `fiddlerAside` at rest (no wave, p = q = 0): wrist at [C.to - 0.2, 1.2, 4.1 0.55 + 3.8], the hand along
+# [-0.3, 0.92, 0.3], its face [0.7, 0, 0.7]; arm 1.12 g + 1.05 g from the shoulder [3.9, -0.1, 2.255], bend z + 0.6 y.
+build fn great_claw(o: v3) {
+  let g = 2.4
+  let len = 3.6 * g
+  let fat = 0.95 * g
+  let shoulder = o + [3.9, -0.1, 2.255]
+  let w = o + [4.8, 1.2, 6.055]
+  let a = nrm3([-0.3, 0.92, 0.3])
+  let nraw = [0.7, 0.0, 0.7]
+  let oo = nrm3(cross(nraw, a))
+  let nrm = cross(a, oo)
+  let elbow = knee_of(shoulder, w, 1.12 * g, 1.05 * g, [0.0, 0.6, 1.0])
+  let wr = elbow + nrm3(w - elbow) * (1.05 * g)
+  emit ArmBone(a: shoulder, b: elbow, up: [0.0, 1.0, 0.0], m0: 0.0, m1: 0.516129, knot: 0.516129, fat: fat, g0: 0.4, g1: 0.12, mottled: 0.0)
+  emit ArmBone(a: elbow, b: wr, up: [0.0, 1.0, 0.0], m0: 0.516129, m1: 1.0, knot: 0.516129, fat: fat, g0: 0.4, g1: 0.12, mottled: 0.0)
+  emit GreatHand(w: w, a: a, o: oo, nrm: nrm, len: len, fat: fat)
+  # the dactyl: hinged at 0.55 of the hand, 0.45 fat out, gaping 0.12 at rest; spiralTube length 0.5 L, curl 0.75,
+  # taper 0.22, girth 0.36 R, out [1, 0, 0], toward [0, -1, 0] (side [0, 0, -1]).
+  let gape = 0.12
+  let hinge = w + a * (len * 0.55) + oo * (fat * 0.45)
+  let hx = a * cos(gape) + oo * sin(gape)
+  let hy = oo * cos(gape) - a * sin(gape)
+  coil(hinge, hx, hy, nrm, [1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0], len * 0.5, 0.75, 0.22, fat * 0.36, INK_BRICK, INK_CREAM, 0.2, 0.93)
+}
+
+# claws/base.ts `cutterOf` at rest: wrist [C.to + 0.75, 0.4, -(2.255 + 0.45)], arm (2.5, 2.4) x 0.8875 from the shoulder
+# [3.9, -0.1, -2.255], bend -z + 0.5 y; the palm continues the forearm folded in by 0.55 toward the face; two horn
+# fingers hinged at 0.88 of the palm, 0.35 out, opened in the palm's plane (gape 0.3: the fixed finger a third of it).
+build fn cutter(o: v3) {
+  let len = 2.9 * 0.75
+  let fat = 0.6 * 0.75
+  let shoulder = o + [3.9, -0.1, -2.255]
+  let w = o + [5.75, 0.4, -2.705]
+  let l1 = 2.5 * 0.8875
+  let l2 = 2.4 * 0.8875
+  let elbow = knee_of(shoulder, w, l1, l2, [0.0, 0.5, -1.0])
+  let wr = elbow + nrm3(w - elbow) * l2
+  let k = l1 / (l1 + l2)
+  emit ArmBone(a: shoulder, b: elbow, up: [0.0, 1.0, 0.0], m0: 0.0, m1: k, knot: k, fat: fat, g0: 0.42, g1: 0.1, mottled: 1.0)
+  emit ArmBone(a: elbow, b: wr, up: [0.0, 1.0, 0.0], m0: k, m1: 1.0, knot: k, fat: fat, g0: 0.42, g1: 0.1, mottled: 1.0)
+  let along = nrm3(nrm3(wr - elbow) + [0.0, 0.0, 0.55])
+  emit CutterPalm(w: wr, along: along, up: [0.0, 1.0, 0.0], len: len, fat: fat)
+  let dd = nrm3([0.0, 1.0, 0.0] - along * dot([0.0, 1.0, 0.0], along))
+  let ss = cross(along, dd)
+  # palm radius at m = 0.88 with the round tip's closure sqrt(1 - ((0.88 - 0.7) / 0.3)^2) = 0.8
+  let rx = fat * (0.55 + 0.3 * sin(0.88 * 3.14159265)) * 0.8
+  let gape = 0.3
+  # the fixed finger at v = 0 (opens a third), the dactyl at v = 0.5 (opens fully)
+  let fo0 = wr + along * (len * 0.88) + ss * (rx * 0.35)
+  let fz0 = cross(along, ss)
+  coil(fo0, rot_about(along, fz0, gape * 0.35), rot_about(ss, fz0, gape * 0.35), fz0, nrm3([1.0, -0.15, 0.0]), nrm3([0.148, 0.989, 0.0] * -1.0), [0.0, 0.0, -1.0], [0.0, 1.0, 0.0], len * 0.95, 0.8, 0.16, fat * 0.44, INK_BRICK, INK_CREAM, 0.56, 0.965)
+  let fo1 = wr + along * (len * 0.88) - ss * (rx * 0.35)
+  let fz1 = cross(along, ss * -1.0)
+  coil(fo1, rot_about(along, fz1, gape), rot_about(ss * -1.0, fz1, gape), fz1, nrm3([1.0, -0.15, 0.0]), nrm3([0.148, 0.989, 0.0] * -1.0), [0.0, 0.0, -1.0], [0.0, 1.0, 0.0], len * 0.95, 0.8, 0.16, fat * 0.44, INK_BRICK, INK_CREAM, 0.56, 0.965)
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# face/brow.ts: the head (a power-3 superellipsoid `dome` with relief), eyes, lids, brows, mandibles, moustache, antennae
+# ---------------------------------------------------------------------------------------------------------------
+# The posing rest of the CAST (face/brow.ts L78): what the head's relief and paint read.
+const JAW: f = 0.04
+const CHEEK: f = 0.25
+const WHISK: f = 0.05
+const SLANT: f = 0.12
+const SKEW: f = 0.0
+const MOUTH_TOP: f = -0.95
+# RADII: across 0.68 x 4.1, up 1.6 x 1.25, down 1.72 x 1.25 (+ jaw 0.4), out 1.2 x 1.25
+const HR_ACROSS: f = 2.788
+const HR_UP: f = 2.0
+const HR_OUT: f = 1.5
+
+fn head_down() -> f = 2.15 + JAW * 0.4
+fn mouth_wide() -> f = 0.5 + JAW * 0.85 + SKEW * 0.15
+fn mouth_tall() -> f = 0.05 + JAW * 0.62
+fn mouth_x0() -> f = SKEW * -0.3
+fn mouth_edge(x: f, y: f) -> f {
+  let yy = y + SKEW * 0.25 * (x - mouth_x0())
+  ell(x, yy, mouth_x0(), MOUTH_TOP - mouth_tall(), mouth_wide(), mouth_tall()) - 1.0
+}
+# The relief (face/brow.ts L255-264), smooth: |X| as sabs. The right eye (crab's right, +z) is at X = -1.2.
+fn head_relief(x: f, y: f) -> f {
+  let ax = sabs(x)
+  let muzzle_y = -0.55 + WHISK * 0.1
+  let cheek_y = -0.6 + CHEEK * 0.3
+  let sockets = bump(ell(x, y, -1.2, 0.95, 1.105, 1.105)) * -0.18 + bump(ell(x, y, 1.15, 0.82, 0.936, 0.936)) * -0.18
+  let shelf = bump(sabs(y - 1.45) / 0.55) * (1.0 - smoothstep(1.5, 2.3, ax)) * 0.2
+  let muzzle = bump(ell(x, y, 0.0, muzzle_y, 1.3, 0.62)) * 0.42
+  let cheeks = bump(ell(ax, y, 1.75, cheek_y, 0.8, 0.62)) * (0.1 + CHEEK * 0.3)
+  let cavity = (1.0 - smoothstep(-0.15, 0.06, mouth_edge(x, y))) * (0.12 + JAW * 0.5)
+  sockets + shelf + muzzle + cheeks - cavity
+}
+# face_parts.ts `dome` faceOf: (u, v) -> face X, Y and the superquadric's zs (v already crowded, -0.5..0.5).
+fn dome_k(x: f, y: f, z: f) -> f = pow(pow(pow(x, 2.0) + 1e-9, 1.5) + pow(pow(y, 2.0) + 1e-9, 1.5) + pow(pow(z, 2.0) + 1e-9, 1.5), -0.333333)
+fn dome_v(v: f) -> f = v - 0.5 + sin(v * TAU) * (0.55 / TAU)
+
+kind BrowHead @World (o: v3, fx: v3, fy: v3, fz: v3) {
+  surface(u, v) grid 80x72 {
+    let vv = dome_v(v)
+    let x = -cos(u * 3.14159265)
+    let r = sin(u * 3.14159265)
+    let y = r * sin(vv * TAU)
+    let z = r * cos(vv * TAU)
+    let k = dome_k(x, y, z)
+    let ys = y * k
+    let zs = z * k
+    let bx = x * k * HR_ACROSS
+    # `tall`: down below the middle, up above (a select in TS; smooth across a 0.02 band here)
+    let by = ys * mix(head_down(), HR_UP, smoothstep(-0.02, 0.02, ys))
+    let bz = zs * HR_OUT + head_relief(bx, by) * smoothstep(0.05, 0.45, zs)
+    [o + fx * bx + fy * by + fz * bz]@World
+  }
+  material(p, n, uv) {
+    let vv = dome_v(uv.y)
+    let x0 = -cos(uv.x * 3.14159265)
+    let r = sin(uv.x * 3.14159265)
+    let y0 = r * sin(vv * TAU)
+    let z0 = r * cos(vv * TAU)
+    let k = pow(pow(abs(x0), 3.0) + pow(abs(y0), 3.0) + pow(abs(z0), 3.0) + 1e-12, -0.333333)
+    let ys = y0 * k
+    let zs = z0 * k
+    let x = x0 * k * HR_ACROSS
+    let y = if ys < 0.0 { ys * head_down() } else { ys * HR_UP }
+    let front = smoothstep(0.05, 0.45, zs)
+    let ax = abs(x)
+    let muzzle_y = -0.55 + WHISK * 0.1
+    let cheek_y = -0.6 + CHEEK * 0.3
+    let blots = mottle(x * 0.23 + 0.37, y * 0.11 + 0.21) * max(smoothstep(0.75, 1.0, ell(x, y, 0.0, 0.0, 2.3, 2.0)), 1.0 - front)
+    let socket = max(1.0 - ct(ell(x, y, -1.2, 0.95, 1.037, 1.037) - 1.0, 0.0, 0.012), 1.0 - ct(ell(x, y, 1.15, 0.82, 0.8784, 0.8784) - 1.0, 0.0, 0.012))
+    let furrow = (1.0 - ct(abs(ax - (0.1 + (y - 0.9) * 0.12)), 0.03, 0.012)) * smoothstep(0.9, 1.0, y) * (1.0 - smoothstep(1.45, 1.6, y)) * smoothstep(0.2, 0.6, SLANT)
+    let fold = (1.0 - ct(abs(ell(ax, y, 1.75, cheek_y, 0.84, 0.66) - 1.0), 0.04 + CHEEK * 0.05, 0.012)) * ct(y, cheek_y + 0.1, 0.012) * (1.0 - ct(ax, 2.45, 0.012))
+    let nostril = 1.0 - ct(ell(ax, y, 0.17, muzzle_y + 0.5, 0.085, 0.05) - 1.0, 0.0, 0.05)
+    let edge = mouth_edge(x, y)
+    let in_mouth = 1.0 - ct(edge, 0.0, 0.01)
+    let tongue = 1.0 - ct(ell(x, y, mouth_x0(), MOUTH_TOP - mouth_tall() * 1.5, mouth_wide() * 0.62, mouth_tall() * 0.62) - 1.0, 0.0, 0.02)
+    let c0 = mix(mix(INK_BRICK, INK_BRICK_DARK, blots), INK_BRICK_DARK, socket)
+    let c1 = mix(c0, INK_BLACK, max(max(furrow, fold), nostril) * front)
+    let c2 = mix(c1, mix(INK_MAW, INK_TONGUE, tongue), in_mouth)
+    lambert(mix(c2, INK_BLACK, (1.0 - ct(abs(edge), 0.09, 0.01)) * front))
+  }
+}
+
+# face_parts.ts `eyeball`: a ball (here the sphere parametrized by angle; m = (1 - cos(pi u)) / 2 as the strand's),
+# cream with a moss iris that slides to (gx, gy), a ringed black pupil, a glint; the socket's brick-dark behind.
+kind EyeBall @World (c: v3, front: v3, side: v3, up: v3, r: f, gx: f, gy: f, pupil: f) {
+  surface(u, v) grid 18x24 {
+    let rr = r * sin(u * 3.14159265)
+    [strand_v3(c - front * (r * cos(u * 3.14159265)), front, up, v, rr, rr, 0.0)]@World
+  }
+  material(p, n, uv) {
+    let m = 0.5 - 0.5 * cos(uv.x * 3.14159265)
+    let z = m * 2.0 - 1.0
+    let rr = sqrt(max(1.0 - z * z, 0.0))
+    let x = rr * cos(uv.y * TAU)
+    let y = rr * sin(uv.y * TAU)
+    let d = sqrt((x - gx) * (x - gx) + (y - gy) * (y - gy))
+    let on_front = ct(m, 0.5, 0.002)
+    let iris = ct(0.45 - d, 0.0, 0.012) * on_front
+    let ring = (1.0 - ct(abs(d - 0.45), 0.045, 0.012)) * on_front
+    let dark = ct(pupil - d, 0.0, 0.012) * on_front
+    let gd = sqrt((x - (gx - pupil * 0.35)) * (x - (gx - pupil * 0.35)) + (y - (gy + pupil * 0.45)) * (y - (gy + pupil * 0.45)))
+    let glint = ct(pupil * 0.32 - gd, 0.0, 0.012) * on_front
+    let white = mix(mix(mix(mix(INK_CREAM, INK_MOSS, iris), INK_BLACK, ring), INK_BLACK, dark), INK_CREAM, glint)
+    lambert(mix(INK_BRICK_DARK, white, ct(m, 0.36, 0.004)))
+  }
+}
+
+# face_parts.ts `lid`: a spherical lune hinged on the eye's corners, from behind (-0.4 rad) forward to `angle`; coral
+# with a heavy black lash line (the last 0.2 rad).
+kind Lid @World (c: v3, front: v3, hs: v3, hu: v3, r: f, angle: f, from: f) {
+  surface(u, v) grid 10x14 {
+    let a = -0.4 + (angle + 0.4) * u
+    let b = 0.1 + (3.14159265 - 0.2) * v
+    let ring = hu * (cos(a) * from) + front * sin(a)
+    [c + (hs * cos(b) + ring * sin(b)) * r]@World
+  }
+  material(p, n, uv) {
+    let edge = (1.0 - uv.x) * (angle + 0.4)
+    lambert(mix(INK_CORAL, INK_BLACK, 1.0 - ct(edge, 0.2, 0.01)))
+  }
+}
+
+# face_parts.ts `hoodBrow`: a thick bar through three points on a sphere round the eye (thick end by the nose), girth
+# 0.34 -> 0.2, depth 0.62, squareness 2.5, round tips 0.14 / 0.2, its broad side facing the eye's front.
+kind HoodBrow @World (p0: v3, p1: v3, p2: v3, up: v3) {
+  surface(u, v) grid 20x12 {
+    let r = (0.34 + (0.2 - 0.34) * u) * tip_round_s(u, 0.14) * tip_round_s(1.0 - u, 0.2)
+    [strand_v3(thru3(u, p0, p1, p2), thru3_tan(u, p0, p1, p2), up, v, r, r * 0.62, -0.2)]@World
+  }
+  material(p, n, uv) = lambert(INK_BRICK_DARK)
+}
+
+# face_parts.ts `tusk`: a flat plate on the line hinge -> tip, bowed 4 m (1 - m) bow along `face`; girth 0.36 -> g1,
+# aspect 0.4, squareness 2.6; cream with a black line where it leaves the gum (m < 0.07).
+kind Tusk @World (hinge: v3, tip: v3, face: v3, g1: f, bow: f) {
+  surface(u, v) grid 12x14 {
+    let c = hinge + (tip - hinge) * u + face * (bow * 4.0 * u * (1.0 - u))
+    let t = tip - hinge + face * (bow * 4.0 * (1.0 - 2.0 * u))
+    let r = (0.36 + (g1 - 0.36) * u) * tip_round_s(u, 0.1) * tip_round_s(1.0 - u, 0.3)
+    [strand_v3(c, t, face, v, r, r * 0.4, -0.230769)]@World
+  }
+  material(p, n, uv) = lambert(mix(INK_CREAM, INK_BLACK, 1.0 - ct(uv.x, 0.07, 0.004)))
+}
+
+# face/brow.ts `antenna`: a whip of constant bend from the crown: lean `lean` back from up, bending `bend` over its
+# `long`, splayed out to its side s (0.12 L m + 0.12 L m^2); girth 0.22 -> 0.05, a point at the tip; banded.
+fn whip_pt(m: f, root: v3, bx: v3, by: v3, bz: v3, s: f, long: f, lean: f, bend: f) -> v3 {
+  let a = lean + bend * m
+  let back = (cos(lean) - cos(a)) / bend * long
+  let rise = (sin(a) - sin(lean)) / bend * long
+  let out = s * (m * 0.12 * long + m * m * 0.12 * long)
+  root + bx * (-back) + by * rise + bz * out
+}
+kind Antenna @World (root: v3, bx: v3, by: v3, bz: v3, s: f, long: f, lean: f, bend: f) {
+  surface(u, v) grid 28x8 {
+    let c = whip_pt(u, root, bx, by, bz, s, long, lean, bend)
+    let t = whip_pt(u + 0.002, root, bx, by, bz, s, long, lean, bend) - whip_pt(u - 0.002, root, bx, by, bz, s, long, lean, bend)
+    let r = (0.22 + (0.05 - 0.22) * u) * tip_point_s(1.0 - u, 0.1)
+    [strand_v3(c, t, bz, v, r, r, 0.0)]@World
+  }
+  material(p, n, uv) = lambert(mix(INK_BRICK, INK_BRICK_DARK, ct(sin(uv.x * 38.0), 0.55, 0.02)))
+}
+
+# dome `skin(X, Y, proud)`: the head's surface (with relief) at a face coordinate, in face units.
+fn skin_z(x: f, y: f, proud: f) -> f {
+  let tall = if y < 0.0 { head_down() } else { HR_UP }
+  let zs = pow(max(1.0 - pow(abs(x / HR_ACROSS), 3.0) - pow(abs(y / tall), 3.0), 0.0), 0.333333)
+  zs * HR_OUT + head_relief(x, y) * smoothstep(0.05, 0.45, zs) + proud
+}
+fn face_pt(o: v3, fx: v3, fy: v3, fz: v3, x: f, y: f, z: f) -> v3 = o + fx * x + fy * y + fz * z
+# shellOut: the dome without relief, in plain numbers
+fn shell_out(x: f, y: f) -> f {
+  let ys = if y < 0.0 { y / 2.15 } else { y / HR_UP }
+  HR_OUT * pow(max(1.0 - pow(abs(x / HR_ACROSS), 3.0) - pow(abs(ys), 3.0), 0.0), 0.333333)
+}
+
+# One eye under its brow (face/brow.ts `eye`, posing): side 1 the great claw's (right) eye; (ax, ay) its place on the
+# face; R its radius; cock_brow / cock_lid what `cock` does to it. The look goes to the audience (dandy.ts AUDIENCE).
+build fn brow_eye(o: v3, fx: v3, fy: v3, fz: v3, front: v3, side: v3, up: v3, s: f, ax: f, ay: f, r: f, cock_brow: f, cock_lid: f) {
+  # the CAST's posing rest: upper 1.0, lower 0.25, brow 0.42, slant 0.12, cock 1, pupil 0.3, pop 0
+  let over = 0.15 + 0.42 * (1.2 - 0.15) - cock_brow
+  let upper = clamp((1.0 - cock_lid) * 1.5707963, 0.25, 3.14159265)
+  let lower = clamp(0.25 * 1.5707963, 0.25, 3.14159265)
+  let slant = 0.12 * s * 0.6
+  let b0 = clamp(over + 0.12 * 0.65, 0.0, 1.7)
+  let b1 = clamp(over - 0.08, 0.0, 1.5)
+  let b2 = clamp(over - 0.12 * 0.3 + 0.12, 0.0, 1.5)
+  let c = face_pt(o, fx, fy, fz, -s * ax, ay, shell_out(ax, ay) - 0.38 * r)
+  let look = nrm3([23.0, 27.0, 21.0] - c)
+  let lx = dot(look, side)
+  let ly = dot(look, up)
+  let kk = 0.45 / max(sqrt(lx * lx + ly * ly), 0.45)
+  emit EyeBall(c: c, front: front, side: side, up: up, r: r, gx: lx * kk, gy: ly * kk, pupil: 0.3)
+  let hs = side * cos(slant) + up * sin(slant)
+  let hu = up * cos(slant) - side * sin(slant)
+  emit Lid(c: c, front: front, hs: hs, hu: hu, r: r * 1.07, angle: lower, from: -1.0)
+  emit Lid(c: c, front: front, hs: hs, hu: hu, r: r * 1.12, angle: upper, from: 1.0)
+  let rad = r * 1.12 + 0.34 * 0.62 + 0.02
+  let s0 = -0.9 * s
+  let s2 = 1.0 * s
+  let sm = (s0 + s2) * 0.5
+  let p0 = c + ((up * cos(b0) + front * sin(b0)) * cos(s0) + side * sin(s0)) * rad
+  let p1 = c + ((up * cos(b1) + front * sin(b1)) * cos(sm) + side * sin(sm)) * rad
+  let p2 = c + ((up * cos(b2) + front * sin(b2)) * cos(s2) + side * sin(s2)) * rad
+  emit HoodBrow(p0: p0, p1: p1, p2: p2, up: front)
+}
+
+# The face, carried by the body frame: the head's middle [C.to - 0.56 C.height, 0.36 C.height, 0], tilted up 0.7 rad;
+# face x to the viewer's right (-body.z), y up the face, z out of it.
+build fn brow_face(o: v3) {
+  let ct7 = cos(0.7)
+  let st7 = sin(0.7)
+  let out = [ct7, st7, 0.0]
+  let upf = [-st7, ct7, 0.0]
+  let fo = o + [4.3, 0.45, 0.0]
+  let fx = [0.0, 0.0, -1.0]
+  emit BrowHead(o: fo, fx: fx, fy: upf, fz: out)
+  # the eyes face the face's normal turned 0.27 toward the crab's right
+  let front = nrm3(out + [0.0, 0.0, 0.27])
+  let side = nrm3(cross(front, upf))
+  let up = cross(side, front)
+  brow_eye(fo, fx, upf, out, front, side, up, 1.0, 1.2, 0.95, 0.85, 0.3, 0.15)
+  brow_eye(fo, fx, upf, out, front, side, up, -1.0, 1.15, 0.82, 0.72, -0.12, -0.08)
+  # mandibles (mouthFrom at jaw 0.04): hinge [x0 + (0.34 + 0.8 jaw) s, top + 0.1] on the skin 0.1 proud; tip
+  # [x0 + (0.3 + 0.75 jaw) s, hinge - 1.05] off the plain surface by proud 0.2 + 0.25 jaw + 0.5 jaw
+  let hy = MOUTH_TOP + 0.1
+  let hxs = 0.34 + JAW * 0.8
+  let txs = 0.3 + JAW * 0.75
+  let gape = JAW
+  let g1 = 0.3 + (0.17 - 0.3) * gape
+  let proud = 0.2 + JAW * 0.25 + JAW * 0.5
+  emit Tusk(hinge: face_pt(fo, fx, upf, out, -hxs, hy, skin_z(-hxs, hy, 0.1)), tip: face_pt(fo, fx, upf, out, -txs, hy - 1.05, skin_z(-txs, hy - 1.05, 0.0) + proud), face: out, g1: g1, bow: gape * 0.12)
+  emit Tusk(hinge: face_pt(fo, fx, upf, out, hxs, hy, skin_z(hxs, hy, 0.1)), tip: face_pt(fo, fx, upf, out, txs, hy - 1.05, skin_z(txs, hy - 1.05, 0.0) + proud), face: out, g1: g1, bow: gape * 0.12)
+  # the handlebar moustache: spiralTube length 1.75, curl 1.9, taper 0.3, girth 0.24, out [0.25, -0.5, s] toward
+  # [0, 1, 0], worn in (out, up, body.z) turned about `out` by -s lift (lift = whisk + 0.12 s cock)
+  let muzzle_y = -0.55 + WHISK * 0.1
+  moustache(fo, fx, upf, out, muzzle_y, 1.0)
+  moustache(fo, fx, upf, out, muzzle_y, -1.0)
+  # the antennae from the crown (perk 0): lean -0.1, bend 1.25
+  emit Antenna(root: face_pt(fo, fx, upf, out, -0.55, 1.85, skin_z(-0.55, 1.85, -0.08)), bx: [1.0, 0.0, 0.0], by: [0.0, 1.0, 0.0], bz: [0.0, 0.0, 1.0], s: 1.0, long: 5.4, lean: -0.1, bend: 1.25)
+  emit Antenna(root: face_pt(fo, fx, upf, out, 0.55, 1.85, skin_z(0.55, 1.85, -0.08)), bx: [1.0, 0.0, 0.0], by: [0.0, 1.0, 0.0], bz: [0.0, 0.0, 1.0], s: -1.0, long: 4.7, lean: -0.1, bend: 1.25)
+}
+
+build fn moustache(fo: v3, fx: v3, upf: v3, out: v3, muzzle_y: f, s: f) {
+  let lift = WHISK + 1.0 * 0.12 * s
+  let root = face_pt(fo, fx, upf, out, -s * 0.2, muzzle_y - 0.12, skin_z(-s * 0.2, muzzle_y - 0.12, 0.12))
+  let y = rot_about(upf, out, lift * -s)
+  let z = rot_about([0.0, 0.0, 1.0], out, lift * -s)
+  let bo = nrm3([0.25, -0.5, s])
+  let bw = nrm3([0.0, 1.0, 0.0] - bo * dot(bo, [0.0, 1.0, 0.0]))
+  coil(root, out, y, z, bo, bw, cross(bo, bw), [0.0, 0.0, 1.0], 1.75, 1.9, 0.3, 0.24, INK_BLACK, INK_BLACK, 0.5, 2.0)
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# back/terraces.ts: one closed-form island surface, crown (u = 0) to the rim (u = 0.74) and down the shore (u = 1)
+# ---------------------------------------------------------------------------------------------------------------
+# planOf: atoll centre (-2, 0), radii 4.3 / 4.5 (R = 4.4); bow 0.9 / tail 1.1 (mid 1, egg 0.1); point 192 deg, tip
+# 8.4 / R, half 1.15 / R; beach 164 deg, long 1.1 + 1.4 / R, half sin(15 deg) 1.1 1.12; shelf 122 deg, long 1 + 2.3 / R,
+# half 1.1 / R; the light 7.0 / R out; water -1.35, the carapace's rim line -0.1875, the crown 2.9 + 0.7.
+fn isl_cape(a: f, b: f, lg: f, hf: f) -> f {
+  let c = smax_k(cos(a - b), 0.0, 0.02)
+  # + 1e-4 keeps the bound checker's divisor off 0 (the true minimum is ~0.07: a 0.04% change in the radius)
+  1.0 / sqrt(sqrt(pow(c, 4.0) / pow(lg, 4.0) + pow(1.0 - pow(c, 2.0), 2.0) / pow(hf, 4.0) + 1e-4))
+}
+fn isl_cove(a: f) -> f {
+  let d = turn_s(a - 2.862340) / 0.301069
+  let k = ssat(1.0 - pow(d, 2.0)) * near_side(a - 2.862340)
+  k * k
+}
+fn isl_rim(a: f) -> f = 1.0 - 0.1 * cos(a) + (sin(a * 3.0 + 1.1) + sin(a * 5.0 + 2.3) * 0.7) * 0.025 - isl_cove(a) * 0.11
+fn isl_sand(a: f) -> f = isl_cape(a, 2.862340, 1.418182, 0.318865)
+fn isl_tip(a: f) -> f = isl_cape(a, 3.351032, 1.909091, 0.261364)
+fn isl_ledge(a: f) -> f = isl_cape(a, 2.129302, 1.522727, 0.25)
+fn isl_cap(a: f) -> f = 0.42 + (sin(a * 2.0 + 0.7) + sin(a * 5.0 + 2.9) * 0.5) * 0.033333
+fn isl_hull_r(g: f, a: f) -> f {
+  let c = isl_cap(a)
+  smin_k(g, c, 0.01) / c * 0.55 + ssat((g - c) / (1.0 - c)) * 0.45
+}
+fn isl_hull_h(g: f, a: f) -> f {
+  let c = isl_cap(a)
+  let gc = smin_k(g, c, 0.01) / c
+  1.0 - pow(gc, 2.0) * 0.2 - smax_k(ssat((g - c) / (1.0 - c)), 1e-6, 0.002) * 0.8
+}
+fn isl_rim_at(a: f) -> f = -0.85 + (-0.1875 + 0.85) * smoothstep(-0.55, 0.2, cos(a))
+fn isl_ledged1(gy: f, g: f, a: f, lg: f, w: f, b: f, span: f) -> f {
+  let held = gy - w * ssat((g - lg) / w) + w * ssat((g - lg - w) / (1.0 - lg - w))
+  let d = turn_s(a - b) / span
+  let window = (1.0 - smoothstep(0.55, 1.0, sabs(d))) * near_side(a - b)
+  gy + (held - gy) * window
+}
+fn isl_ledged(g: f, a: f) -> f = isl_ledged1(isl_ledged1(g, g, a, 0.6, 0.07, 2.443461, 0.488692), g, a, 0.66, 0.06, 5.166175, 0.383972)
+# |1 - s|^0.45 softened (s <= 1 here); pow needs a provably positive base
+fn isl_leaf(s: f) -> f = pow(pow(1.0 - s, 2.0) + 1e-6, 0.225) * (1.0 + s * 0.6) / 1.03
+# One plate (root, sweep, half in radians; its tip's G; how far it stands out of the hull)
+fn isl_plate(g: f, a: f, root: f, sweep: f, half: f, tipg: f, thick: f) -> f {
+  let s = smax_k((1.0 - g) / (1.0 - tipg), 0.0, 0.01)
+  let d = a - (root - sweep * s)
+  let w = half * isl_leaf(smin_k(s, 1.0, 0.01))
+  let x = turn_s(d) / sqrt(pow(w, 2.0) + 1e-6)
+  let across = sqrt(smax_k(1.0 - pow(x, 2.0), 0.0, 0.02)) * (1.0 + ssat(x) * 0.35)
+  across * sqrt(ssat(1.0 - pow(s, 2.0))) * thick * near_side(d)
+}
+fn isl_plates(g: f, a: f) -> f {
+  isl_plate(g, a, 0.593412, 0.523599, 0.628319, 0.43, 0.48) + isl_plate(g, a, 2.757620, 0.593412, 0.663225, 0.42, 0.5) + isl_plate(g, a, 4.747296, 0.523599, 0.575959, 0.44, 0.46) + isl_plate(g, a, 1.675516, 0.314159, 0.261799, 0.56, 0.32) + isl_plate(g, a, 3.700098, 0.349066, 0.209440, 0.6, 0.28) + isl_plate(g, a, 5.759587, 0.418879, 0.296706, 0.54, 0.34)
+}
+fn isl_cape_top(rho: f, a: f) -> f {
+  let s = rho * 4.4 * cos(a - 3.351032)
+  let t = rho * 4.4 * sin(a - 3.351032)
+  let fr = s - 7.0
+  let mound = 1.0 - smoothstep(0.35, 1.35, sqrt(fr * fr + t * t))
+  let root = 1.0 - smoothstep(4.84, 6.14, s)
+  let across = (t / 1.15) * (t / 1.15)
+  -1.35 + (0.3 + mound * 0.5 + root * 0.1 - across * 0.18)
+}
+fn blend4(wb: f, wa: f, wc: f, s: f, b: f, ap: f, cp: f) -> f = ((s + (b - s) * wb) * (1.0 - wa) + ap * wa) * (1.0 - wc) + cp * wc
+# headland.ts `stations` over SIGMA [0, 0.1, 0.6, 0.75, 0.87, 1]
+fn st6(sg: f, v0: f, v1: f, v2: f, v3: f, v4: f, v5: f) -> f {
+  v0 + ssat(sg / 0.1) * (v1 - v0) + ssat((sg - 0.1) / 0.5) * (v2 - v1) + ssat((sg - 0.6) / 0.15) * (v3 - v2) + ssat((sg - 0.75) / 0.12) * (v4 - v3) + ssat((sg - 0.87) / 0.13) * (v5 - v4)
+}
+# rows: 30 of 46 from the crown to the rim (u = 0.74), the rest for the shore
+fn isl_rows(s: f) -> f = smin_k(s * 1.134667, 0.74 + (s - 0.652174) * 0.7475, 0.004)
+fn isl_rows_exact(s: f) -> f = if s < 0.652174 { s * 1.134667 } else { 0.74 + (s - 0.652174) * 0.7475 }
+
+fn island_point(u: f, v: f) -> v3 {
+  let g = smin_k(u / 0.74, 1.0, 0.01)
+  let sg = ssat((u - 0.74) / 0.26)
+  let a = v * -TAU
+  let rim = isl_rim(a)
+  let sand = isl_sand(a)
+  let ledge = isl_ledge(a)
+  let tip = isl_tip(a)
+  let wb = smoothstep(0.01, 0.08, sand - rim)
+  let wa = smoothstep(0.0, 0.06, ledge - rim)
+  let wc = smoothstep(0.0, 0.06, tip - rim)
+  let out = isl_plates(g, a)
+  let rim_y = isl_rim_at(a)
+  let hull_rho = isl_hull_r(g, a) * rim + out * 0.9 / 4.4
+  let hull_y = rim_y + isl_hull_h(isl_ledged(g, a), a) * (3.6 - rim_y) + out * 0.4 + wb * 0.7 * smoothstep(0.7, 1.0, g)
+  let r0 = blend4(wb, wa, wc, rim - 0.01, rim - 0.035, rim, rim + 0.04)
+  let r1 = blend4(wb, wa, wc, rim - 0.035, sand - 0.02, ledge - 0.03, tip - 0.05)
+  let r2 = blend4(wb, wa, wc, rim - 0.05, sand + 0.01, ledge, tip)
+  let r3 = blend4(wb, wa, wc, rim - 0.06, sand, ledge - 0.01, tip - 0.01)
+  let rho = st6(sg, hull_rho, r0, r1, r2, r3, 0.0)
+  let top = isl_cape_top(rho, a)
+  let y0 = blend4(wb, wa, wc, rim_y - 0.12, -0.85, -0.93, top)
+  let y1 = blend4(wb, wa, wc, -1.25, -1.3, -1.15, top)
+  let y2 = blend4(wb, wa, wc, -1.65, -1.6, -1.55, -1.55)
+  let y3 = blend4(wb, wa, wc, -1.75, -1.75, -1.75, -1.75)
+  let y = st6(sg, hull_y, y0, y1, y2, y3, -1.95)
+  [-2.0 + rho * 4.3 * cos(a), y, rho * 4.5 * sin(a)]
+}
+
+# terraces.ts `islandPaint`, exact (C0 is free in a material): which plate (at most one), its ribs and cream lip and
+# key line; the cliff's dashed strata and the flutes past each plate's tip; the turf cap with its wandering edge,
+# tufts, ledges and tongues; below the rim the shore by kind (belly, sand, rock shelf, crusted point).
+fn isl_rib(x: f, width: f) -> f = 1.0 - ct(abs(fract((x + 1.0) * 3.5) - 0.5), width, 0.015)
+fn isl_ss(x: f) -> f = max((1.0 - x), 0.0)
+fn isl_leaf_x(s: f) -> f = pow(max(1.0 - s, 1e-5), 0.45) * (1.0 + s * 0.6) / 1.03
+fn isl_s_of(g: f, tipg: f) -> f = max((1.0 - g) / (1.0 - tipg), 0.0)
+fn isl_x_of(g: f, a: f, root: f, sweep: f, half: f, tipg: f, least: f) -> f {
+  let s = isl_s_of(g, tipg)
+  turn_from(a, root - sweep * s) / max(half * isl_leaf_x(min(s, 1.0)), max(half * least, 1e-4))
+}
+fn isl_deep(g: f, a: f, root: f, sweep: f, half: f, tipg: f) -> f = min(1.0 - abs(isl_x_of(g, a, root, sweep, half, tipg, 0.0)), 1.0 - isl_s_of(g, tipg))
+fn isl_deep_f(g: f, a: f, root: f, sweep: f, half: f, tipg: f) -> f {
+  let s = isl_s_of(g, tipg)
+  min(1.0 - abs(isl_x_of(g, a, root, sweep, half, tipg, 0.3)), min(s - 1.0, 1.0 + 0.12 / (1.0 - tipg) - s))
+}
+fn isl_hull_h_x(g: f, a: f) -> f {
+  let c = isl_cap(a)
+  let gc = min(g, c) / c
+  1.0 - gc * gc * 0.2 - max(clamp((g - c) / (1.0 - c), 0.0, 1.0), 1e-6) * 0.8
+}
+fn isl_ledge_on(g: f, a: f) -> f {
+  let d1 = turn_from(a, 2.443461) / 0.488692
+  let d2 = turn_from(a, 5.166175) / 0.383972
+  let l1 = (1.0 - smoothstep(0.7, 1.0, abs(d1))) * ct(g, 0.596, 0.002) * (1.0 - ct(g, 0.674, 0.002))
+  let l2 = (1.0 - smoothstep(0.7, 1.0, abs(d2))) * ct(g, 0.656, 0.002) * (1.0 - ct(g, 0.724, 0.002))
+  max(l1, l2)
+}
+
+fn island_ink(u: f, v: f) -> rgb {
+  let g = min(u / 0.74, 1.0)
+  let sg = clamp((u - 0.74) / 0.26, 0.0, 1.0)
+  let a = v * -TAU
+  let rim = isl_rim(a)
+  let wb = ct(smoothstep(0.01, 0.08, isl_sand(a) - rim), 0.5, 0.02)
+  let wa = ct(smoothstep(0.0, 0.06, isl_ledge(a) - rim), 0.5, 0.02)
+  let wc = ct(smoothstep(0.0, 0.06, isl_tip(a) - rim), 0.5, 0.02)
+  let capw = isl_cap(a)
+  let d0 = isl_deep(g, a, 0.593412, 0.523599, 0.628319, 0.43)
+  let d1 = isl_deep(g, a, 2.757620, 0.593412, 0.663225, 0.42)
+  let d2 = isl_deep(g, a, 4.747296, 0.523599, 0.575959, 0.44)
+  let d3 = isl_deep(g, a, 1.675516, 0.314159, 0.261799, 0.56)
+  let d4 = isl_deep(g, a, 3.700098, 0.349066, 0.209440, 0.6)
+  let d5 = isl_deep(g, a, 5.759587, 0.418879, 0.296706, 0.54)
+  let f0 = isl_deep_f(g, a, 0.593412, 0.523599, 0.628319, 0.43)
+  let f1 = isl_deep_f(g, a, 2.757620, 0.593412, 0.663225, 0.42)
+  let f2 = isl_deep_f(g, a, 4.747296, 0.523599, 0.575959, 0.44)
+  let f3 = isl_deep_f(g, a, 1.675516, 0.314159, 0.261799, 0.56)
+  let f4 = isl_deep_f(g, a, 3.700098, 0.349066, 0.209440, 0.6)
+  let f5 = isl_deep_f(g, a, 5.759587, 0.418879, 0.296706, 0.54)
+  let xx = isl_x_of(g, a, 0.593412, 0.523599, 0.628319, 0.43, 0.0) * step(0.0, d0) + isl_x_of(g, a, 2.757620, 0.593412, 0.663225, 0.42, 0.0) * step(0.0, d1) + isl_x_of(g, a, 4.747296, 0.523599, 0.575959, 0.44, 0.0) * step(0.0, d2) + isl_x_of(g, a, 1.675516, 0.314159, 0.261799, 0.56, 0.0) * step(0.0, d3) + isl_x_of(g, a, 3.700098, 0.349066, 0.209440, 0.6, 0.0) * step(0.0, d4) + isl_x_of(g, a, 5.759587, 0.418879, 0.296706, 0.54, 0.0) * step(0.0, d5)
+  let xf = isl_x_of(g, a, 0.593412, 0.523599, 0.628319, 0.43, 0.3) * step(0.0, f0) + isl_x_of(g, a, 2.757620, 0.593412, 0.663225, 0.42, 0.3) * step(0.0, f1) + isl_x_of(g, a, 4.747296, 0.523599, 0.575959, 0.44, 0.3) * step(0.0, f2) + isl_x_of(g, a, 1.675516, 0.314159, 0.261799, 0.56, 0.3) * step(0.0, f3) + isl_x_of(g, a, 3.700098, 0.349066, 0.209440, 0.6, 0.3) * step(0.0, f4) + isl_x_of(g, a, 5.759587, 0.418879, 0.296706, 0.54, 0.3) * step(0.0, f5)
+  let red = ct(max(max(max(d0, d1), max(d2, d3)), max(d4, d5)), 0.0, 0.01)
+  let flutes = ct(max(max(max(f0, f1), max(f2, f3)), max(f4, f5)), 0.0, 0.01)
+  let plate = mix(mix(mix(INK_BRICK, INK_BRICK_DARK, isl_rib(xx, 0.07) * (1.0 - ct(abs(xx), 0.8, 0.01))), INK_CREAM, ct(xx, 0.78, 0.01) * (1.0 - ct(xx, 0.93, 0.01))), INK_BLACK, ct(abs(xx), 0.93, 0.01))
+  let h = isl_hull_h_x(g, a)
+  let dash = ct(sin(a * 7.0 + h * 11.0) + sin(a * 17.0 + 1.3) * 0.6, -0.45, 0.02)
+  let strata = (1.0 - ct(abs(fract(h * 6.5 + sin(a * 3.0) * 0.12) - 0.5), 0.045, 0.01)) * ct(g, capw + 0.06, 0.003) * dash
+  let stone = mix(mix(INK_CREAM, INK_STONE, 0.35), INK_BARK, max(strata * 0.8, flutes * isl_rib(xf, 0.1) * 0.8))
+  let tongue = 0.07 * (1.0 - ct(abs(xf), 0.6, 0.01)) * flutes
+  let turf_edge = capw + sin(a * 23.0 + 0.4) * 0.008 + tongue
+  let is_turf = max(1.0 - ct(g, turf_edge, 0.003), isl_ledge_on(g, a))
+  let tuft = (1.0 - ct(abs(fract(a * 9.0 + g * 7.0) - 0.5), 0.02, 0.01)) * ct(sin(g * 61.0 + a * 13.0), 0.6, 0.02)
+  let turf = mix(INK_MOSS, INK_MOSS_DEEP, tuft)
+  let turf_line = 1.0 - ct(abs(g - turf_edge), 0.006, 0.003)
+  let above = mix(mix(mix(stone, plate, red), turf, is_turf * (1.0 - red)), INK_BLACK, turf_line * (1.0 - red))
+  let dots = sin(v * 67.0 * TAU) * sin(sg * 60.0)
+  let belly = mix(INK_BLACK, INK_BRICK_DARK, ct(sg, 0.03, 0.003))
+  let sand_ink = mix(INK_BARK, mix(INK_CREAM, INK_STONE, ct(dots, 0.93, 0.02)), ct(sg, 0.1, 0.003))
+  let rock_strata = 1.0 - ct(abs(fract(sg * 14.0 + sin(v * 40.0 * TAU) * 0.3) - 0.5), 0.06, 0.01)
+  let rock = mix(mix(INK_STONE, INK_BARK, rock_strata * 0.85), INK_BARK, ct(sg, 0.715, 0.003))
+  let crust = mix(mix(INK_CREAM, INK_STONE, ct(dots, 0.35, 0.02)), rock, ct(sg, 0.58, 0.003))
+  let below = mix(mix(mix(belly, sand_ink, wb), rock, wa), crust, wc)
+  mix(above, below, ct(u, 0.742, 0.003))
+}
+
+kind Island @World (o: v3, sx: v3, sy: v3, sz: v3) {
+  surface(u, v) grid 46x144 {
+    let p = island_point(isl_rows(u), v)
+    [o + sx * p.x + sy * p.y + sz * p.z]@World
+  }
+  material(p, n, uv) = lambert(island_ink(isl_rows_exact(uv.x), uv.y))
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# draw.copies kind "cone" (growth, trees, stacks, boulders): a rounded cone a (ra) -> b (rb), hemispherical ends.
+# One thin dispatcher on the copy's kind (growth.ts `growthPaints`, headland.ts crown/rock, terraces trunk):
+# 0 barnacle, 1 mussel, 2 coral, 3 fan, 4 kelp, 5 trunk, 6 crown, 7 rock. l0 / l1 are the id's two lanes.
+# ---------------------------------------------------------------------------------------------------------------
+fn cone_pt(u: f, a: v3, b: v3, ra: f, rb: f) -> v3 {
+  let d = b - a
+  let lt = length(d) + ra + rb
+  a - nrm3(d) * ra + nrm3(d) * (u * lt)
+}
+kind Cone @World (a: v3, b: v3, up: v3, ra: f, rb: f, ink_kind: f, l0: f, l1: f) {
+  surface(u, v) grid 8x8 {
+    let d = b - a
+    let l = length(d)
+    let lt = l + ra + rb
+    let s = u * lt - ra
+    let r = (ra + (rb - ra) * ssat(s / max(l, 1e-6))) * tip_round_s(u, ra / lt) * tip_round_s(1.0 - u, rb / lt)
+    [strand_v3(cone_pt(u, a, b, ra, rb), d, up, v, r, r, 0.0)]@World
+  }
+  material(p, n, uv) {
+    # the copies' paint reads crab coordinates: the shell frame's origin is 1.35 above the water at rest
+    let q = (p - [0.0, 0.0, 0.0]@World) - [0.0, RIDE, 0.0]
+    let nn = n - [0.0, 0.0, 0.0]
+    let axis = [l0, sqrt(max(1.0 - l0 * l0 - l1 * l1, 0.0)), l1]
+    let fac = dot(nn, axis)
+    let barnacle = mix(mix(INK_CREAM, INK_STONE, (1.0 - ct(abs(sin((q.x + q.z + q.y * 0.4) * 30.0)), 0.3, 0.05)) * (1.0 - ct(fac, 0.55, 0.03))), INK_BARK, ct(fac, 0.9, 0.03))
+    let mussel = mix(INK_MUSSEL, INK_CREAM, (1.0 - ct(abs(sin((q.y + q.x * 0.5) * 21.0 + l0 * 6.3)), 0.16, 0.04)) * 0.75)
+    let coral = mix(INK_CORAL, INK_CREAM, ct(sin(q.x * 9.0) * sin(q.y * 9.0 + 1.0) * sin(q.z * 9.0 + 2.0), 0.33, 0.03))
+    let kelp = mix(INK_KELP, INK_MOSS_DEEP, ct(cos(l0 * 40.0), 0.2, 0.01))
+    let swirl = sin(q.x * 2.5 + sin(q.y * 3.0) * 1.5) + sin(q.z * 2.5 + sin(q.x * 2.2) * 1.5)
+    let crown = mix(INK_MOSS_DEEP, INK_BLACK, (1.0 - ct(abs(sin(swirl * 2.2)), 0.12, 0.03)) * l0)
+    let rock = mix(mix(INK_STONE, INK_BARK, 1.0 - ct(abs(sin(q.y * 9.0 + sin(q.x * 5.0) * 1.2)), 0.2, 0.03)), INK_BARK, 1.0 - ct(q.y - l1, 0.3, 0.03))
+    let c = if ink_kind < 0.5 { barnacle } else if ink_kind < 1.5 { mussel } else if ink_kind < 2.5 { coral } else if ink_kind < 3.5 { INK_CORAL_DEEP } else if ink_kind < 4.5 { kelp } else if ink_kind < 5.5 { INK_BARK } else if ink_kind < 6.5 { crown } else { rock }
+    lambert(c)
+  }
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# back/beacon.ts: the light on the point's mound (lean 0.24 out along the point, rise 0, shutters shut), with
+# lighthouse.ts's gallery (k 0.6) and two gulls (k 0.62)
+# ---------------------------------------------------------------------------------------------------------------
+kind BeaconTower @World (base: v3, dr: v3, side: v3, h: f, g0: f, g1: f, crust: f) {
+  surface(u, v) grid 20x20 {
+    let r = (g0 + (g1 - g0) * u + 0.13 * g0 * (1.0 - smoothstep(0.0, crust, u))) * tip_round_s(u, 0.05)
+    [strand_v3(base + dr * (h * u), dr, side, v, r, r, 0.0)]@World
+  }
+  material(p, n, uv) {
+    let m = uv.x
+    let turn = uv.y * TAU
+    let tide = crust + sin(turn * 3.0 + 1.0) * 0.045 + sin(turn * 7.0) * 0.028
+    let brick = mix(INK_BRICK, INK_CREAM, brick_mortar(m, uv.y, 12.0, 8.0) * 0.8)
+    let band = ct(m, 0.84, 0.003) * (1.0 - ct(m, 0.9, 0.003))
+    let win = (1.0 - ct(abs(uv.y - 0.3), 0.03, 0.004)) * ct(abs(fract(m * 3.0) - 0.5), 0.36, 0.01) * ct(m, 0.4, 0.003) * (1.0 - ct(m, 0.84, 0.003))
+    let clean = mix(mix(brick, INK_CREAM, band), INK_BLACK, win)
+    let cell = sin(m * 52.0) * sin(turn * 7.0 + m * 9.0)
+    let crusty = mix(mix(INK_CREAM, INK_STONE, ct(cell, 0.3, 0.03)), INK_BARK, ct(cell, 0.78, 0.03))
+    let tongue = (0.05 + (1.0 + sin(turn * 5.0 + 2.0)) * 0.05) * ct(sin(turn * 9.0 + sin(turn * 2.0) * 1.3), 0.25, 0.03)
+    let kelp = ct(m, tide - tongue, 0.004) * (1.0 - ct(m, tide, 0.004))
+    let line = 1.0 - ct(abs(m - tide), 0.006, 0.003)
+    lambert(mix(mix(mix(crusty, INK_KELP, kelp), clean, ct(m, tide, 0.004)), INK_BLACK, line))
+  }
+}
+
+# The lantern room: a glass drum in black mullions, a black roof swelling over the eaves drawn up to a ball finial.
+fn lantern_profile(m: f, k: f) -> f {
+  let roof = ssat(m * 2.0 - 1.0)
+  let dome = pow(pow(cos(smin_k(roof * 1.3, 1.0, 0.01) * 1.5707963), 2.0) + 1e-6, 0.35)
+  let ball = 0.2 * smax_k(1.0 - sabs(roof - 0.88) * 9.0, 0.0, 0.02)
+  0.5 * k + (0.5 * k * 1.25 * smax_k(dome, 0.06 + ball, 0.01) - 0.5 * k) * smoothstep(0.488, 0.512, m)
+}
+kind Lantern @World (foot: v3, dr: v3, side: v3, k: f) {
+  surface(u, v) grid 28x18 {
+    let r = lantern_profile(u, k) * tip_round_s(u, 0.05) * tip_round_s(1.0 - u, 0.5)
+    [strand_v3(foot + dr * (u * 1.5 * k), dr, side, v, r, r, 0.0)]@World
+  }
+  material(p, n, uv) {
+    let m = uv.x
+    let mull = abs(fract(uv.y * 8.0) - 0.5)
+    let glass = mix(INK_CREAM, INK_BLACK, 1.0 - ct(mull, 0.09, 0.01))
+    let sill = 1.0 - ct(m, 0.07, 0.004)
+    let ribbed = (1.0 - ct(mull, 0.06, 0.01)) * ct(m, 0.52, 0.004) * (1.0 - ct(m, 0.86, 0.004))
+    lambert(mix(mix(glass, INK_BLACK, max(sill, ct(m, 0.47, 0.004))), INK_STONE, max(ribbed, ct(m, 0.9, 0.004))))
+  }
+}
+
+# A shutter board or its hanger: one straight piece of the shutters' polyline (a board is 0.045 thick, 7.5 wide along
+# the hinge line `up`, squareness 5; the hangers 0.02 round), dark with pale slats.
+kind ShutterPiece @World (a: v3, b: v3, up: v3, g: f, aspect: f, m0: f, m1: f) {
+  surface(u, v) grid 12x8 {
+    let r = g * tip_round_s(u, 0.05) * tip_round_s(1.0 - u, 0.05)
+    [strand_v3(a + (b - a) * u, b - a, up, v, r, r * aspect, -0.6)]@World
+  }
+  material(p, n, uv) {
+    let m = m0 + (m1 - m0) * uv.x
+    lambert(mix(INK_BARK, INK_STONE, (1.0 - ct(abs(fract(min(m, 1.0 - m) * 14.0) - 0.5), 0.2, 0.02)) * 0.8))
+  }
+}
+
+# lighthouse.ts `galleryRound`: a level cream ring with 18 black rails.
+kind Gallery @World (top: v3, radius: f, girth: f) {
+  surface(u, v) grid 48x8 {
+    let a = u * TAU
+    let c = top + [cos(a) * radius, 0.0, sin(a) * radius]
+    let t = [-sin(a), 0.0, cos(a)]
+    [strand_v3(c, t, [0.0, 1.0, 0.0], v, girth, girth * 1.6, 0.0)]@World
+  }
+  material(p, n, uv) = lambert(mix(INK_CREAM, INK_BLACK, ct(abs(fract(uv.x * 18.0) - 0.5), 0.38, 0.01)))
+}
+
+# lighthouse.ts `gullsRound`: a cream V with black tips (through five points: here the quartic Bezier on them).
+kind Gull @World (p0: v3, p1: v3, p2: v3, p3: v3, p4: v3, k: f) {
+  surface(u, v) grid 12x6 {
+    let r = 0.085 * k * (1.0 - sabs(u * 2.0 - 1.0) * 0.55) * tip_point_s(u, 0.2) * tip_point_s(1.0 - u, 0.2)
+    [strand_v3(bez5(u, p0, p1, p2, p3, p4), bez5_tan(u, p0, p1, p2, p3, p4), [0.0, 1.0, 0.0], v, r, r, 0.0)]@World
+  }
+  material(p, n, uv) = lambert(mix(INK_CREAM, INK_BLACK, ct(abs(uv.x * 2.0 - 1.0), 0.72, 0.01)))
+}
+
+# beacon.ts `beaconOn` at the terraces' numbers: height 3.6, girth 0.64 -> 0.46, crust 0.3, size 1, two gulls.
+build fn beacon(foot: v3, ox: f, oz: f) {
+  let along = [ox, 0.0, oz]
+  let dr = nrm3([0.0, 1.0, 0.0] + along * 0.24)
+  let side = nrm3(cross(dr, along))
+  let hinge = nrm3(cross(side, dr))
+  emit BeaconTower(base: foot, dr: dr, side: [1.0, 0.0, 0.0], h: 3.6, g0: 0.64, g1: 0.46, crust: 0.3)
+  let lfoot = foot + dr * (3.6 * 0.985)
+  emit Lantern(foot: lfoot, dr: dr, side: [1.0, 0.0, 0.0], k: 1.0)
+  # shutters, shut: each board hangs from its hinge (0.55 out at the eaves) 0.69 down along the tower
+  let eaves = lfoot + dr * 0.75
+  let hl = eaves - side * 0.55
+  let hr = eaves + side * 0.55
+  emit ShutterPiece(a: hl - dr * 0.69, b: hl, up: hinge, g: 0.045, aspect: 7.5, m0: 0.0, m1: 0.36)
+  emit ShutterPiece(a: hl, b: eaves, up: hinge, g: 0.02, aspect: 1.0, m0: 0.36, m1: 0.5)
+  emit ShutterPiece(a: eaves, b: hr, up: hinge, g: 0.02, aspect: 1.0, m0: 0.5, m1: 0.64)
+  emit ShutterPiece(a: hr, b: hr - dr * 0.69, up: hinge, g: 0.045, aspect: 7.5, m0: 0.64, m1: 1.0)
+  emit Gallery(top: foot + dr * (3.6 * 0.93), radius: 0.66, girth: 0.078)
+  # gulls at t = 0: turn i 1.3, rho (2.2 + 0.55 i) 0.62, height (0.9 + 0.45 i) 0.62, wings up 0.18 k + flap 0.26 k
+  let top = lfoot + dr * 1.5
+  gull(top, 0.0, 0.62)
+  gull(top, 1.0, 0.62)
+}
+
+build fn gull(top: v3, i: f, k: f) {
+  let turn = i * 1.3
+  let rho = (2.2 + 0.55 * i) * k
+  let body = top + [cos(turn) * rho, (0.9 + 0.45 * i) * k + sin(i) * 0.35 * k, sin(turn) * rho]
+  let radial = [cos(turn), 0.0, sin(turn)]
+  let flap = sin(i * 2.1)
+  let tip_up = [0.0, 0.18 * k + flap * 0.26 * k, 0.0]
+  emit Gull(p0: body + radial * (-0.55 * k) + tip_up, p1: body + radial * (-0.2 * k), p2: body, p3: body + radial * (0.2 * k), p4: body + radial * (0.55 * k) + tip_up, k: k)
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# the sea (the woodblock's swell lines) and the assembly
+# ---------------------------------------------------------------------------------------------------------------
+kind Sea @World () {
+  surface(u, v) grid 16x16 {
+    [(u - 0.5) * 220.0, 0.0, (v - 0.5) * 220.0]@World
+  }
+  material(p, n, uv) = lambert(reefback_sea_albedo(p.x, p.z, time))
+}
+
+build fn bruiser(o: v3) {
+  emit Carapace(o: o, bx: [1.0, 0.0, 0.0], by: [0.0, 1.0, 0.0], bz: [0.0, 0.0, 1.0])
+  emit Island(o: o, sx: [1.0, 0.0, 0.0], sy: [0.0, 1.0, 0.0], sz: [0.0, 0.0, 1.0])
+  brow_face(o)
+  # legs/base.ts: roots at crab x 3.2, 2.0, 0.8, -0.4; feet [6.8, 8.2], [4.0, 9.6], [0.8, 9.9], [-2.6, 9.0] each side
+  leg(o, -1.0, 3.2, 6.8, 8.2)
+  leg(o, -1.0, 2.0, 4.0, 9.6)
+  leg(o, -1.0, 0.8, 0.8, 9.9)
+  leg(o, -1.0, -0.4, -2.6, 9.0)
+  leg(o, 1.0, 3.2, 6.8, 8.2)
+  leg(o, 1.0, 2.0, 4.0, 9.6)
+  leg(o, 1.0, 0.8, 0.8, 9.9)
+  leg(o, 1.0, -0.4, -2.6, 9.0)
+  great_claw(o)
+  cutter(o)
+  # growth, groves, stacks, boulders and the light on the point's mound (0.3 sunk into the cape top)
+  bruiser_reef(o)
+}
+
+# ---- GENERATED by `bruiser_grids.py --emit-loft` (growth.ts / headland.ts broadleaf / terraces.ts stacks & boulders,
+# ---- seeded on the CPU at build exactly as the TS runs them); do not edit by hand. ----
+# BEGIN GENERATED
+build fn bruiser_reef(o: v3) {
+  emit Cone(a: o + [-8.934266, -0.501326, -1.849792], b: o + [-9.087345, -0.111632, -2.012713], up: [0.000000, 1.000000, 0.000000], ra: 0.390664, rb: 0.164079, ink_kind: 0.0, l0: -0.340733, l1: -0.362641)
+  emit Cone(a: o + [-8.543956, -0.552591, -2.604242], b: o + [-8.638268, -0.269287, -2.682178], up: [1.000000, 0.000000, 0.000000], ra: 0.268342, rb: 0.112704, ink_kind: 0.0, l0: -0.305618, l1: -0.252555)
+  emit Cone(a: o + [-9.142493, -0.860639, -2.307492], b: o + [-9.239528, -0.617351, -2.402685], up: [0.000000, 1.000000, 0.000000], ra: 0.242337, rb: 0.101781, ink_kind: 0.0, l0: -0.348185, l1: -0.341576)
+  emit Cone(a: o + [-9.152654, -0.889160, -2.353410], b: o + [-9.270180, -0.663900, -2.427044], up: [0.000000, 1.000000, 0.000000], ra: 0.230026, rb: 0.096611, ink_kind: 0.0, l0: -0.444282, l1: -0.278355)
+  emit Cone(a: o + [-9.513213, -0.715356, -1.516257], b: o + [-9.660789, -0.472393, -1.556908], up: [0.000000, 1.000000, 0.000000], ra: 0.249706, rb: 0.104877, ink_kind: 0.0, l0: -0.513910, l1: -0.141559)
+  emit Cone(a: o + [-9.301499, -0.419540, -1.352597], b: o + [-9.413177, -0.240544, -1.417920], up: [0.000000, 1.000000, 0.000000], ra: 0.192051, rb: 0.080662, ink_kind: 0.0, l0: -0.505650, l1: -0.295770)
+  emit Cone(a: o + [-9.162040, -0.559593, -1.693844], b: o + [-9.300873, -0.231014, -1.725492], up: [1.000000, 0.000000, 0.000000], ra: 0.311397, rb: 0.130787, ink_kind: 0.0, l0: -0.387686, l1: -0.088375)
+  emit Cone(a: o + [-8.813562, -0.203272, -1.694635], b: o + [-8.914268, -0.045508, -1.742028], up: [0.000000, 1.000000, 0.000000], ra: 0.167890, rb: 0.070514, ink_kind: 0.0, l0: -0.521595, l1: -0.245469)
+  emit Cone(a: o + [-8.644104, -0.283385, -2.036375], b: o + [-8.754782, -0.093951, -2.151034], up: [0.000000, 1.000000, 0.000000], ra: 0.215262, rb: 0.090410, ink_kind: 0.0, l0: -0.447091, l1: -0.463172)
+  emit Cone(a: o + [-9.323617, -0.827873, -2.060333], b: o + [-9.368556, -0.656650, -2.118088], up: [1.000000, 0.000000, 0.000000], ra: 0.161917, rb: 0.068005, ink_kind: 0.0, l0: -0.241340, l1: -0.310168)
+  emit Cone(a: o + [-9.500984, -0.516127, -1.236863], b: o + [-9.604454, -0.353664, -1.341384], up: [0.000000, 1.000000, 0.000000], ra: 0.190561, rb: 0.080036, ink_kind: 0.0, l0: -0.472150, l1: -0.476948)
+  emit Cone(a: o + [-9.492922, -0.461083, -1.186237], b: o + [-9.553130, -0.311730, -1.252011], up: [0.000000, 1.000000, 0.000000], ra: 0.151258, rb: 0.063529, ink_kind: 0.0, l0: -0.346128, l1: -0.378126)
+  emit Cone(a: o + [-9.460559, -0.854342, -1.957998], b: o + [-9.445476, -0.673567, -2.137498], up: [0.000000, 1.000000, 0.000000], ra: 0.065463, rb: 0.076560, ink_kind: 1.0, l0: 0.066626, l1: 0.000000)
+  emit Cone(a: o + [-9.546208, -0.854342, -1.835306], b: o + [-9.667455, -0.525574, -1.919945], up: [1.000000, 0.000000, 0.000000], ra: 0.065463, rb: 0.108147, ink_kind: 1.0, l0: 0.892014, l1: 0.000000)
+  emit Cone(a: o + [-9.631858, -0.854342, -1.712613], b: o + [-9.832025, -0.648875, -1.627478], up: [0.000000, 1.000000, 0.000000], ra: 0.065463, rb: 0.089765, ink_kind: 1.0, l0: 0.026629, l1: 0.000000)
+  emit Cone(a: o + [-8.198397, -0.774848, -2.158235], b: o + [-8.020443, -0.498035, -2.226226], up: [0.000000, 1.000000, 0.000000], ra: 0.292199, rb: 0.122724, ink_kind: 0.0, l0: 0.529577, l1: -0.202338)
+  emit Cone(a: o + [-8.126835, -0.574365, -1.708161], b: o + [-8.051138, -0.450096, -1.767699], up: [0.000000, 1.000000, 0.000000], ra: 0.136712, rb: 0.057419, ink_kind: 0.0, l0: 0.481474, l1: -0.378695)
+  emit Cone(a: o + [-7.713872, -1.156008, -2.162816], b: o + [-7.620953, -0.984755, -2.168158], up: [0.000000, 1.000000, 0.000000], ra: 0.169487, rb: 0.071185, ink_kind: 0.0, l0: 0.476729, l1: -0.027409)
+  emit Cone(a: o + [-7.671850, -1.069722, -1.806352], b: o + [-7.554522, -0.861537, -1.888363], up: [0.000000, 1.000000, 0.000000], ra: 0.219697, rb: 0.092273, ink_kind: 0.0, l0: 0.464390, l1: -0.324602)
+  emit Cone(a: o + [-8.265220, -0.891366, -2.763685], b: o + [-8.191198, -0.756295, -2.801373], up: [0.000000, 1.000000, 0.000000], ra: 0.137885, rb: 0.057912, ink_kind: 0.0, l0: 0.466809, l1: -0.237676)
+  emit Cone(a: o + [-8.563096, -0.470180, -2.309240], b: o + [-8.437369, -0.267432, -2.386172], up: [0.000000, 1.000000, 0.000000], ra: 0.217968, rb: 0.091547, ink_kind: 0.0, l0: 0.501575, l1: -0.306913)
+  emit Cone(a: o + [-8.219866, -0.711060, -2.090070], b: o + [-8.047394, -0.482379, -2.177419], up: [0.000000, 1.000000, 0.000000], ra: 0.260393, rb: 0.109365, ink_kind: 0.0, l0: 0.575958, l1: -0.291697)
+  emit Cone(a: o + [-8.309234, -0.455339, -1.818773], b: o + [-8.225568, -0.338228, -1.883618], up: [0.000000, 1.000000, 0.000000], ra: 0.137270, rb: 0.057653, ink_kind: 0.0, l0: 0.530001, l1: -0.410774)
+  emit Cone(a: o + [-7.950506, -0.787806, -1.772977], b: o + [-7.847053, -0.607278, -1.838135], up: [0.000000, 1.000000, 0.000000], ra: 0.189595, rb: 0.079630, ink_kind: 0.0, l0: 0.474485, l1: -0.298843)
+  emit Cone(a: o + [-8.094398, -0.892772, -2.402728], b: o + [-8.035520, -0.752206, -2.412018], up: [1.000000, 0.000000, 0.000000], ra: 0.132767, rb: 0.055762, ink_kind: 0.0, l0: 0.385625, l1: -0.060845)
+  emit Cone(a: o + [-8.613198, -0.507942, -2.524117], b: o + [-8.511857, -0.298402, -2.556553], up: [0.000000, 1.000000, 0.000000], ra: 0.204356, rb: 0.085829, ink_kind: 0.0, l0: 0.431224, l1: -0.138019)
+  emit Cone(a: o + [-8.489924, -0.541176, -2.343643], b: o + [-8.418927, -0.336869, -2.415012], up: [0.000000, 1.000000, 0.000000], ra: 0.198053, rb: 0.083182, ink_kind: 0.0, l0: 0.311719, l1: -0.313352)
+  emit Cone(a: o + [-7.815595, -0.770740, -1.565538], b: o + [-7.673048, -0.622644, -1.478674], up: [0.000000, 1.000000, 0.000000], ra: 0.050922, rb: 0.066946, ink_kind: 1.0, l0: 0.936365, l1: 0.000000)
+  emit Cone(a: o + [-7.864344, -0.770740, -1.671232], b: o + [-7.740654, -0.479141, -1.728281], up: [1.000000, 0.000000, 0.000000], ra: 0.050922, rb: 0.096553, ink_kind: 1.0, l0: 0.940311, l1: 0.000000)
+  emit Cone(a: o + [-7.913093, -0.770740, -1.776925], b: o + [-7.902891, -0.593004, -1.944342], up: [0.000000, 1.000000, 0.000000], ra: 0.050922, rb: 0.073315, ink_kind: 1.0, l0: 0.961991, l1: 0.000000)
+  emit Cone(a: o + [-8.848739, -0.908370, -0.620620], b: o + [-8.826443, -0.671180, -0.445073], up: [0.000000, 1.000000, 0.000000], ra: 0.257328, rb: 0.108078, ink_kind: 0.0, l0: 0.075343, l1: 0.593210)
+  emit Cone(a: o + [-9.279124, -0.756065, -0.774532], b: o + [-9.288774, -0.589635, -0.662090], up: [0.000000, 1.000000, 0.000000], ra: 0.174856, rb: 0.073440, ink_kind: 0.0, l0: -0.047988, l1: 0.559172)
+  emit Cone(a: o + [-9.407086, -0.971935, -0.554098], b: o + [-9.431474, -0.825399, -0.484412], up: [0.000000, 1.000000, 0.000000], ra: 0.142683, rb: 0.059927, ink_kind: 0.0, l0: -0.148624, l1: 0.424694)
+  emit Cone(a: o + [-8.713289, -1.160615, -0.314632], b: o + [-8.712415, -0.973420, -0.231310], up: [1.000000, 0.000000, 0.000000], ra: 0.178176, rb: 0.074834, ink_kind: 0.0, l0: 0.004269, l1: 0.406641)
+  emit Cone(a: o + [-8.427426, -0.999476, -0.427778], b: o + [-8.407423, -0.870272, -0.341735], up: [0.000000, 1.000000, 0.000000], ra: 0.136101, rb: 0.057162, ink_kind: 0.0, l0: 0.127802, l1: 0.549740)
+  emit Cone(a: o + [-8.272695, -0.855692, -0.586297], b: o + [-8.272053, -0.660054, -0.477504], up: [0.000000, 1.000000, 0.000000], ra: 0.194656, rb: 0.081755, ink_kind: 0.0, l0: 0.002866, l1: 0.486002)
+  emit Cone(a: o + [-9.074933, -0.798455, -0.739847], b: o + [-9.045759, -0.561558, -0.623948], up: [0.000000, 1.000000, 0.000000], ra: 0.230728, rb: 0.096906, ink_kind: 0.0, l0: 0.109949, l1: 0.436801)
+  emit Cone(a: o + [-9.238394, -0.580494, -0.940831], b: o + [-9.257519, -0.416896, -0.852515], up: [0.000000, 1.000000, 0.000000], ra: 0.162517, rb: 0.068257, ink_kind: 0.0, l0: -0.102333, l1: 0.472543)
+  emit Cone(a: o + [-9.496225, -0.584565, -0.937207], b: o + [-9.487968, -0.487613, -0.851104], up: [0.000000, 1.000000, 0.000000], ra: 0.112982, rb: 0.047452, ink_kind: 0.0, l0: 0.063550, l1: 0.662696)
+  emit Cone(a: o + [-9.229575, -1.117496, -0.396332], b: o + [-9.212231, -0.961291, -0.314020], up: [0.000000, 1.000000, 0.000000], ra: 0.154274, rb: 0.064795, ink_kind: 0.0, l0: 0.097765, l1: 0.463951)
+  emit Cone(a: o + [-8.864172, -1.032922, -0.434588], b: o + [-8.871578, -0.917699, -0.336272], up: [0.000000, 1.000000, 0.000000], ra: 0.131868, rb: 0.055385, ink_kind: 0.0, l0: -0.048838, l1: 0.648316)
+  emit Cone(a: o + [-8.622568, -0.743426, -0.709837], b: o + [-8.606375, -0.589735, -0.639178], up: [1.000000, 0.000000, 0.000000], ra: 0.147764, rb: 0.062061, ink_kind: 0.0, l0: 0.095294, l1: 0.415816)
+  emit Cone(a: o + [-8.710955, -0.799740, -0.622548], b: o + [-8.819341, -0.690918, -0.563781], up: [0.000000, 1.000000, 0.000000], ra: 0.042086, rb: 0.049335, ink_kind: 1.0, l0: 0.627931, l1: 0.000000)
+  emit Cone(a: o + [-8.615211, -0.799740, -0.613227], b: o + [-8.625385, -0.586134, -0.508714], up: [0.000000, 1.000000, 0.000000], ra: 0.042086, rb: 0.071406, ink_kind: 1.0, l0: 0.385161, l1: 0.000000)
+  emit Cone(a: o + [-8.519466, -0.799740, -0.603906], b: o + [-8.422308, -0.685312, -0.527375], up: [0.000000, 1.000000, 0.000000], ra: 0.042086, rb: 0.050549, ink_kind: 1.0, l0: 0.902809, l1: 0.000000)
+  emit Cone(a: o + [-9.698627, -0.921610, -1.063178], b: o + [-9.919880, -0.548564, -0.870494], up: [0.000000, 1.000000, 0.000000], ra: 0.412694, rb: 0.173331, ink_kind: 0.0, l0: -0.466189, l1: 0.405994)
+  emit Cone(a: o + [-9.577150, -0.426242, -1.553646], b: o + [-9.705197, -0.201890, -1.485731], up: [0.000000, 1.000000, 0.000000], ra: 0.232261, rb: 0.097550, ink_kind: 0.0, l0: -0.479397, l1: 0.254268)
+  emit Cone(a: o + [-10.399128, -1.036474, -1.617617], b: o + [-10.557413, -0.791059, -1.521789], up: [0.000000, 1.000000, 0.000000], ra: 0.267263, rb: 0.112251, ink_kind: 0.0, l0: -0.514996, l1: 0.311784)
+  emit Cone(a: o + [-9.783118, -1.237405, -0.529114], b: o + [-9.888283, -1.016253, -0.423700], up: [0.000000, 1.000000, 0.000000], ra: 0.231833, rb: 0.097370, ink_kind: 0.0, l0: -0.394453, l1: 0.395390)
+  emit Cone(a: o + [-9.237361, -0.839894, -0.565131], b: o + [-9.416034, -0.551199, -0.408664], up: [0.000000, 1.000000, 0.000000], ra: 0.325071, rb: 0.136530, ink_kind: 0.0, l0: -0.477949, l1: 0.418548)
+  emit Cone(a: o + [-9.155252, -0.551391, -0.841707], b: o + [-9.236015, -0.314880, -0.770358], up: [1.000000, 0.000000, 0.000000], ra: 0.226005, rb: 0.094922, ink_kind: 0.0, l0: -0.310741, l1: 0.274522)
+  emit Cone(a: o + [-9.783652, -0.870088, -1.049974], b: o + [-10.055946, -0.574098, -1.153122], up: [0.000000, 1.000000, 0.000000], ra: 0.097504, rb: 0.124561, ink_kind: 1.0, l0: 0.042059, l1: 0.000000)
+  emit Cone(a: o + [-9.712673, -0.870088, -0.964071], b: o + [-10.008129, -0.505046, -0.945339], up: [0.000000, 1.000000, 0.000000], ra: 0.097504, rb: 0.141000, ink_kind: 1.0, l0: 0.649988, l1: 0.000000)
+  emit Cone(a: o + [-9.641693, -0.870088, -0.878168], b: o + [-9.857105, -0.372617, -0.700177], up: [0.000000, 1.000000, 0.000000], ra: 0.097504, rb: 0.171174, ink_kind: 1.0, l0: 0.551214, l1: 0.000000)
+  emit Cone(a: o + [-9.570713, -0.870088, -0.792265], b: o + [-9.642996, -0.467451, -0.489921], up: [0.000000, 1.000000, 0.000000], ra: 0.097504, rb: 0.152603, ink_kind: 1.0, l0: 0.546774, l1: 0.000000)
+  emit Cone(a: o + [-9.499734, -0.870088, -0.706362], b: o + [-9.446903, -0.588472, -0.447565], up: [0.000000, 1.000000, 0.000000], ra: 0.097504, rb: 0.115831, ink_kind: 1.0, l0: 0.849063, l1: 0.000000)
+  emit Cone(a: o + [-9.292936, -0.803931, -0.657240], b: o + [-9.508274, -0.248065, -0.479311], up: [0.000000, 1.000000, 0.000000], ra: 0.161747, rb: 0.130642, ink_kind: 2.0, l0: 0.043367, l1: 0.000000)
+  emit Cone(a: o + [-9.528077, -0.266620, -0.462948], b: o + [-9.942317, 0.042187, -0.541187], up: [0.000000, 1.000000, 0.000000], ra: 0.124421, rb: 0.105758, ink_kind: 2.0, l0: 0.043367, l1: 0.000000)
+  emit Cone(a: o + [-9.942317, 0.042187, -0.541187], b: o + [-10.194325, 0.249640, -0.667675], up: [0.000000, 1.000000, 0.000000], ra: 0.093316, rb: 0.118200, ink_kind: 2.0, l0: 0.043367, l1: 0.000000)
+  emit Cone(a: o + [-9.942317, 0.042187, -0.541187], b: o + [-10.099864, 0.377299, -0.443507], up: [0.000000, 1.000000, 0.000000], ra: 0.093316, rb: 0.118200, ink_kind: 2.0, l0: 0.043367, l1: 0.000000)
+  emit Cone(a: o + [-9.528077, -0.266620, -0.462948], b: o + [-9.755457, 0.223759, -0.154984], up: [0.000000, 1.000000, 0.000000], ra: 0.124421, rb: 0.105758, ink_kind: 2.0, l0: 0.043367, l1: 0.000000)
+  emit Cone(a: o + [-9.755457, 0.223759, -0.154984], b: o + [-9.932716, 0.505622, -0.137392], up: [0.000000, 1.000000, 0.000000], ra: 0.093316, rb: 0.118200, ink_kind: 2.0, l0: 0.043367, l1: 0.000000)
+  emit Cone(a: o + [-9.755457, 0.223759, -0.154984], b: o + [-9.759038, 0.492462, 0.061965], up: [0.000000, 1.000000, 0.000000], ra: 0.093316, rb: 0.118200, ink_kind: 2.0, l0: 0.043367, l1: 0.000000)
+  emit Cone(a: o + [-9.528077, -0.266620, -0.462948], b: o + [-9.462091, 0.039262, -0.044426], up: [0.000000, 1.000000, 0.000000], ra: 0.124421, rb: 0.105758, ink_kind: 2.0, l0: 0.043367, l1: 0.000000)
+  emit Cone(a: o + [-9.462091, 0.039262, -0.044426], b: o + [-9.557084, 0.435807, 0.115364], up: [1.000000, 0.000000, 0.000000], ra: 0.093316, rb: 0.118200, ink_kind: 2.0, l0: 0.043367, l1: 0.000000)
+  emit Cone(a: o + [-9.462091, 0.039262, -0.044426], b: o + [-9.336199, 0.286328, 0.279120], up: [0.000000, 1.000000, 0.000000], ra: 0.093316, rb: 0.118200, ink_kind: 2.0, l0: 0.043367, l1: 0.000000)
+  emit Cone(a: o + [-9.994709, -1.136290, -0.606015], b: o + [-10.569567, -1.668203, -0.308901], up: [0.000000, 1.000000, 0.000000], ra: 0.186528, rb: 0.150999, ink_kind: 4.0, l0: 0.290838, l1: 0.000000)
+  emit Cone(a: o + [-10.569567, -1.668203, -0.308901], b: o + [-11.091569, -2.200116, 0.052183], up: [0.000000, 1.000000, 0.000000], ra: 0.150999, rb: 0.115470, ink_kind: 4.0, l0: 0.290838, l1: 0.000000)
+  emit Cone(a: o + [-11.091569, -2.200116, 0.052183], b: o + [-11.291132, -2.732029, 0.803496], up: [0.000000, 1.000000, 0.000000], ra: 0.115470, rb: 0.079941, ink_kind: 4.0, l0: 0.290838, l1: 0.000000)
+  emit Cone(a: o + [-9.677875, -1.136290, -0.222568], b: o + [-10.209240, -1.629402, 0.066269], up: [0.000000, 1.000000, 0.000000], ra: 0.186528, rb: 0.150999, ink_kind: 4.0, l0: 0.660593, l1: 0.000000)
+  emit Cone(a: o + [-10.209240, -1.629402, 0.066269], b: o + [-10.412771, -2.122514, 0.751865], up: [0.000000, 1.000000, 0.000000], ra: 0.150999, rb: 0.115470, ink_kind: 4.0, l0: 0.660593, l1: 0.000000)
+  emit Cone(a: o + [-10.412771, -2.122514, 0.751865], b: o + [-11.093503, -2.615626, 0.859930], up: [0.000000, 1.000000, 0.000000], ra: 0.115470, rb: 0.079941, ink_kind: 4.0, l0: 0.660593, l1: 0.000000)
+  emit Cone(a: o + [-9.361040, -1.136290, 0.160879], b: o + [-9.858425, -1.664400, 0.545786], up: [0.000000, 1.000000, 0.000000], ra: 0.186528, rb: 0.150999, ink_kind: 4.0, l0: 0.218728, l1: 0.000000)
+  emit Cone(a: o + [-9.858425, -1.664400, 0.545786], b: o + [-10.496964, -2.192511, 0.759862], up: [0.000000, 1.000000, 0.000000], ra: 0.150999, rb: 0.115470, ink_kind: 4.0, l0: 0.218728, l1: 0.000000)
+  emit Cone(a: o + [-10.496964, -2.192511, 0.759862], b: o + [-10.694163, -2.720622, 1.508067], up: [0.000000, 1.000000, 0.000000], ra: 0.115470, rb: 0.079941, ink_kind: 4.0, l0: 0.218728, l1: 0.000000)
+  emit Cone(a: o + [-0.780053, -0.077935, 3.970445], b: o + [-0.806138, 0.338245, 4.163797], up: [1.000000, 0.000000, 0.000000], ra: 0.399689, rb: 0.167870, ink_kind: 0.0, l0: -0.056752, l1: 0.420658)
+  emit Cone(a: o + [-1.562619, -0.027151, 4.054305], b: o + [-1.578994, 0.143082, 4.219559], up: [0.000000, 1.000000, 0.000000], ra: 0.206796, rb: 0.086854, ink_kind: 0.0, l0: -0.068859, l1: 0.694882)
+  emit Cone(a: o + [-1.525901, 0.058156, 3.970033], b: o + [-1.561109, 0.240725, 4.135520], up: [0.000000, 1.000000, 0.000000], ra: 0.216445, rb: 0.090907, ink_kind: 0.0, l0: -0.141447, l1: 0.664843)
+  emit Cone(a: o + [0.131633, -0.168682, 4.101131], b: o + [0.168804, 0.009620, 4.248306], up: [0.000000, 1.000000, 0.000000], ra: 0.203623, rb: 0.085522, ink_kind: 0.0, l0: 0.158738, l1: 0.628505)
+  emit Cone(a: o + [0.136178, -0.072837, 4.019508], b: o + [0.157108, 0.102193, 4.150088], up: [0.000000, 1.000000, 0.000000], ra: 0.190760, rb: 0.080119, ink_kind: 0.0, l0: 0.095409, l1: 0.595239)
+  emit Cone(a: o + [-1.422513, 0.480192, 3.584748], b: o + [-1.383517, 0.664780, 3.727364], up: [0.000000, 1.000000, 0.000000], ra: 0.205653, rb: 0.086374, ink_kind: 0.0, l0: 0.164885, l1: 0.603026)
+  emit Cone(a: o + [0.003800, 0.008067, 3.959788], b: o + [-0.326509, 0.366614, 4.212676], up: [0.000000, 1.000000, 0.000000], ra: 0.107044, rb: 0.164758, ink_kind: 1.0, l0: 0.080086, l1: 0.000000)
+  emit Cone(a: o + [0.125987, 0.008067, 3.953738], b: o + [-0.051758, 0.431976, 4.200395], up: [0.000000, 1.000000, 0.000000], ra: 0.107044, rb: 0.156499, ink_kind: 1.0, l0: 0.288016, l1: 0.000000)
+  emit Cone(a: o + [0.248174, 0.008067, 3.947689], b: o + [0.267221, 0.555225, 4.332398], up: [0.000000, 1.000000, 0.000000], ra: 0.107044, rb: 0.200741, ink_kind: 1.0, l0: 0.044856, l1: 0.000000)
+  emit Cone(a: o + [0.370361, 0.008067, 3.941639], b: o + [0.609302, 0.473738, 4.241786], up: [0.000000, 1.000000, 0.000000], ra: 0.107044, rb: 0.181005, ink_kind: 1.0, l0: 0.189730, l1: 0.000000)
+  emit Cone(a: o + [0.492547, 0.008067, 3.935589], b: o + [0.803600, 0.321889, 4.129498], up: [0.000000, 1.000000, 0.000000], ra: 0.107044, rb: 0.144760, ink_kind: 1.0, l0: 0.401417, l1: 0.000000)
+  emit Cone(a: o + [-0.527931, 0.206483, 3.763597], b: o + [-0.514504, 0.711267, 4.034785], up: [0.000000, 1.000000, 0.000000], ra: 0.149026, rb: 0.120367, ink_kind: 2.0, l0: 0.510440, l1: 0.000000)
+  emit Cone(a: o + [-0.513302, 0.692292, 4.059079], b: o + [-0.786013, 1.028213, 4.270257], up: [0.000000, 1.000000, 0.000000], ra: 0.114635, rb: 0.097440, ink_kind: 2.0, l0: 0.510440, l1: 0.000000)
+  emit Cone(a: o + [-0.786013, 1.028213, 4.270257], b: o + [-1.013772, 1.242083, 4.365344], up: [0.000000, 1.000000, 0.000000], ra: 0.085976, rb: 0.108903, ink_kind: 2.0, l0: 0.510440, l1: 0.000000)
+  emit Cone(a: o + [-0.786013, 1.028213, 4.270257], b: o + [-0.791856, 1.386441, 4.410927], up: [1.000000, 0.000000, 0.000000], ra: 0.085976, rb: 0.108903, ink_kind: 2.0, l0: 0.510440, l1: 0.000000)
+  emit Cone(a: o + [-0.513302, 0.692292, 4.059079], b: o + [-0.527066, 1.221714, 4.278286], up: [1.000000, 0.000000, 0.000000], ra: 0.114635, rb: 0.097440, ink_kind: 2.0, l0: 0.510440, l1: 0.000000)
+  emit Cone(a: o + [-0.527066, 1.221714, 4.278286], b: o + [-0.667315, 1.533276, 4.378492], up: [0.000000, 1.000000, 0.000000], ra: 0.085976, rb: 0.108903, ink_kind: 2.0, l0: 0.510440, l1: 0.000000)
+  emit Cone(a: o + [-0.527066, 1.221714, 4.278286], b: o + [-0.387904, 1.559124, 4.372396], up: [0.000000, 1.000000, 0.000000], ra: 0.085976, rb: 0.108903, ink_kind: 2.0, l0: 0.510440, l1: 0.000000)
+  emit Cone(a: o + [-0.513302, 0.692292, 4.059079], b: o + [-0.198655, 1.016896, 4.224729], up: [0.000000, 1.000000, 0.000000], ra: 0.114635, rb: 0.097440, ink_kind: 2.0, l0: 0.510440, l1: 0.000000)
+  emit Cone(a: o + [-0.198655, 1.016896, 4.224729], b: o + [-0.164359, 1.354032, 4.346933], up: [1.000000, 0.000000, 0.000000], ra: 0.085976, rb: 0.108903, ink_kind: 2.0, l0: 0.510440, l1: 0.000000)
+  emit Cone(a: o + [-0.198655, 1.016896, 4.224729], b: o + [0.104624, 1.275133, 4.304619], up: [0.000000, 1.000000, 0.000000], ra: 0.085976, rb: 0.108903, ink_kind: 2.0, l0: 0.510440, l1: 0.000000)
+  emit Cone(a: o + [-0.676146, -0.015384, 4.174345], b: o + [-0.873972, -0.351677, 4.567751], up: [0.000000, 1.000000, 0.000000], ra: 0.148410, rb: 0.120141, ink_kind: 4.0, l0: 0.516199, l1: 0.000000)
+  emit Cone(a: o + [-0.873972, -0.351677, 4.567751], b: o + [-0.508117, -0.687970, 4.933250], up: [0.000000, 1.000000, 0.000000], ra: 0.120141, rb: 0.091873, ink_kind: 4.0, l0: 0.516199, l1: 0.000000)
+  emit Cone(a: o + [-0.508117, -0.687970, 4.933250], b: o + [-0.486677, -1.024262, 5.315800], up: [0.000000, 1.000000, 0.000000], ra: 0.091873, rb: 0.063604, ink_kind: 4.0, l0: 0.516199, l1: 0.000000)
+  emit Cone(a: o + [-0.280871, -0.015384, 4.154775], b: o + [-0.231714, -0.359815, 4.543383], up: [0.000000, 1.000000, 0.000000], ra: 0.148410, rb: 0.120141, ink_kind: 4.0, l0: 0.184847, l1: 0.000000)
+  emit Cone(a: o + [-0.231714, -0.359815, 4.543383], b: o + [-0.463760, -0.704246, 4.945913], up: [0.000000, 1.000000, 0.000000], ra: 0.120141, rb: 0.091873, ink_kind: 4.0, l0: 0.184847, l1: 0.000000)
+  emit Cone(a: o + [-0.463760, -0.704246, 4.945913], b: o + [-0.109546, -1.048678, 5.319417], up: [0.000000, 1.000000, 0.000000], ra: 0.091873, rb: 0.063604, ink_kind: 4.0, l0: 0.184847, l1: 0.000000)
+  emit Cone(a: o + [0.114405, -0.015384, 4.135204], b: o + [0.323050, -0.310634, 4.471018], up: [0.000000, 1.000000, 0.000000], ra: 0.148410, rb: 0.120141, ink_kind: 4.0, l0: 0.038218, l1: 0.000000)
+  emit Cone(a: o + [0.323050, -0.310634, 4.471018], b: o + [-0.026597, -0.605885, 4.834473], up: [0.000000, 1.000000, 0.000000], ra: 0.120141, rb: 0.091873, ink_kind: 4.0, l0: 0.038218, l1: 0.000000)
+  emit Cone(a: o + [-0.026597, -0.605885, 4.834473], b: o + [0.087420, -0.901135, 5.174972], up: [0.000000, 1.000000, 0.000000], ra: 0.091873, rb: 0.063604, ink_kind: 4.0, l0: 0.038218, l1: 0.000000)
+  emit Cone(a: o + [-0.112016, 1.967078, 1.875121], b: o + [-0.003241, 2.141530, 2.010561], up: [0.000000, 1.000000, 0.000000], ra: 0.214078, rb: 0.089913, ink_kind: 0.0, l0: 0.441832, l1: 0.550142)
+  emit Cone(a: o + [-0.376061, 2.254586, 1.978544], b: o + [-0.299700, 2.357883, 2.052479], up: [0.000000, 1.000000, 0.000000], ra: 0.128883, rb: 0.054131, ink_kind: 0.0, l0: 0.515200, l1: 0.498834)
+  emit Cone(a: o + [-0.083308, 1.618467, 2.203534], b: o + [-0.014947, 1.761331, 2.289665], up: [0.000000, 1.000000, 0.000000], ra: 0.156768, rb: 0.065843, ink_kind: 0.0, l0: 0.379184, l1: 0.477756)
+  emit Cone(a: o + [0.069102, 1.705529, 1.963519], b: o + [0.133145, 1.815863, 2.007479], up: [0.000000, 1.000000, 0.000000], ra: 0.117335, rb: 0.049281, ink_kind: 0.0, l0: 0.474620, l1: 0.325781)
+  emit Cone(a: o + [0.221788, 1.594495, 1.850474], b: o + [0.324067, 1.753972, 1.893841], up: [0.000000, 1.000000, 0.000000], ra: 0.169006, rb: 0.070982, ink_kind: 0.0, l0: 0.526242, l1: 0.223130)
+  emit Cone(a: o + [0.029131, 2.109855, 1.640951], b: o + [0.087830, 2.194080, 1.704650], up: [0.000000, 1.000000, 0.000000], ra: 0.105059, rb: 0.044125, ink_kind: 0.0, l0: 0.485849, l1: 0.527231)
+  emit Cone(a: o + [-0.244635, 2.017634, 2.073018], b: o + [-0.252444, 2.142156, 2.233254], up: [0.000000, 1.000000, 0.000000], ra: 0.049207, rb: 0.060925, ink_kind: 1.0, l0: 0.909373, l1: 0.000000)
+  emit Cone(a: o + [-0.208724, 2.017634, 2.029740], b: o + [-0.156120, 2.209375, 2.203176], up: [0.000000, 1.000000, 0.000000], ra: 0.049207, rb: 0.079152, ink_kind: 1.0, l0: 0.207991, l1: 0.000000)
+  emit Cone(a: o + [-0.172813, 2.017634, 1.986462], b: o + [-0.039636, 2.274651, 2.096968], up: [0.000000, 1.000000, 0.000000], ra: 0.049207, rb: 0.092954, ink_kind: 1.0, l0: 0.593707, l1: 0.000000)
+  emit Cone(a: o + [-0.136903, 2.017634, 1.943184], b: o + [0.048750, 2.210568, 1.964525], up: [0.000000, 1.000000, 0.000000], ra: 0.049207, rb: 0.080580, ink_kind: 1.0, l0: 0.315109, l1: 0.000000)
+  emit Cone(a: o + [-0.100992, 2.017634, 1.899906], b: o + [0.045058, 2.140218, 1.862885], up: [0.000000, 1.000000, 0.000000], ra: 0.049207, rb: 0.058271, ink_kind: 1.0, l0: 0.869591, l1: 0.000000)
+  emit Cone(a: o + [-0.328389, 2.040678, 2.118561], b: o + [-0.198791, 2.278713, 2.226097], up: [0.000000, 1.000000, 0.000000], ra: 0.075811, rb: 0.061232, ink_kind: 2.0, l0: 0.452984, l1: 0.000000)
+  emit Cone(a: o + [-0.188712, 2.264568, 2.234461], b: o + [-0.216446, 2.400811, 2.436101], up: [0.000000, 1.000000, 0.000000], ra: 0.058316, rb: 0.049569, ink_kind: 2.0, l0: 0.452984, l1: 0.000000)
+  emit Cone(a: o + [-0.216446, 2.400811, 2.436101], b: o + [-0.269864, 2.505044, 2.579470], up: [0.000000, 1.000000, 0.000000], ra: 0.043737, rb: 0.055401, ink_kind: 2.0, l0: 0.452984, l1: 0.000000)
+  emit Cone(a: o + [-0.216446, 2.400811, 2.436101], b: o + [-0.172324, 2.568836, 2.510263], up: [0.000000, 1.000000, 0.000000], ra: 0.043737, rb: 0.055401, ink_kind: 2.0, l0: 0.452984, l1: 0.000000)
+  emit Cone(a: o + [-0.188712, 2.264568, 2.234461], b: o + [-0.048702, 2.497900, 2.339216], up: [0.000000, 1.000000, 0.000000], ra: 0.058316, rb: 0.049569, ink_kind: 2.0, l0: 0.452984, l1: 0.000000)
+  emit Cone(a: o + [-0.048702, 2.497900, 2.339216], b: o + [-0.034329, 2.626094, 2.426430], up: [0.000000, 1.000000, 0.000000], ra: 0.043737, rb: 0.055401, ink_kind: 2.0, l0: 0.452984, l1: 0.000000)
+  emit Cone(a: o + [-0.048702, 2.497900, 2.339216], b: o + [0.055367, 2.641881, 2.331206], up: [0.000000, 1.000000, 0.000000], ra: 0.043737, rb: 0.055401, ink_kind: 2.0, l0: 0.452984, l1: 0.000000)
+  emit Cone(a: o + [-0.188712, 2.264568, 2.234461], b: o + [0.015137, 2.398135, 2.210052], up: [0.000000, 1.000000, 0.000000], ra: 0.058316, rb: 0.049569, ink_kind: 2.0, l0: 0.452984, l1: 0.000000)
+  emit Cone(a: o + [0.015137, 2.398135, 2.210052], b: o + [0.108010, 2.570982, 2.272527], up: [0.000000, 1.000000, 0.000000], ra: 0.043737, rb: 0.055401, ink_kind: 2.0, l0: 0.452984, l1: 0.000000)
+  emit Cone(a: o + [0.015137, 2.398135, 2.210052], b: o + [0.132774, 2.487129, 2.158075], up: [0.000000, 1.000000, 0.000000], ra: 0.043737, rb: 0.055401, ink_kind: 2.0, l0: 0.452984, l1: 0.000000)
+  emit Cone(a: o + [-0.241764, 1.798921, 2.382112], b: o + [-0.127386, 1.549273, 2.534480], up: [0.000000, 1.000000, 0.000000], ra: 0.081231, rb: 0.065758, ink_kind: 4.0, l0: 0.267819, l1: 0.000000)
+  emit Cone(a: o + [-0.127386, 1.549273, 2.534480], b: o + [-0.017265, 1.299626, 2.691979], up: [0.000000, 1.000000, 0.000000], ra: 0.065758, rb: 0.050286, ink_kind: 4.0, l0: 0.267819, l1: 0.000000)
+  emit Cone(a: o + [-0.017265, 1.299626, 2.691979], b: o + [0.253589, 1.049979, 2.655769], up: [0.000000, 1.000000, 0.000000], ra: 0.050286, rb: 0.034813, ink_kind: 4.0, l0: 0.267819, l1: 0.000000)
+  emit Cone(a: o + [-0.103442, 1.798921, 2.215411], b: o + [0.037463, 1.609050, 2.279840], up: [0.000000, 1.000000, 0.000000], ra: 0.081231, rb: 0.065758, ink_kind: 4.0, l0: 0.785934, l1: 0.000000)
+  emit Cone(a: o + [0.037463, 1.609050, 2.279840], b: o + [0.189144, 1.419178, 2.331283], up: [0.000000, 1.000000, 0.000000], ra: 0.065758, rb: 0.050286, ink_kind: 4.0, l0: 0.785934, l1: 0.000000)
+  emit Cone(a: o + [0.189144, 1.419178, 2.331283], b: o + [0.175775, 1.229307, 2.581637], up: [0.000000, 1.000000, 0.000000], ra: 0.050286, rb: 0.034813, ink_kind: 4.0, l0: 0.785934, l1: 0.000000)
+  emit Cone(a: o + [0.034881, 1.798921, 2.048710], b: o + [0.182345, 1.537687, 2.172053], up: [0.000000, 1.000000, 0.000000], ra: 0.081231, rb: 0.065758, ink_kind: 4.0, l0: 0.729512, l1: 0.000000)
+  emit Cone(a: o + [0.182345, 1.537687, 2.172053], b: o + [0.405726, 1.276454, 2.203903], up: [0.000000, 1.000000, 0.000000], ra: 0.065758, rb: 0.050286, ink_kind: 4.0, l0: 0.729512, l1: 0.000000)
+  emit Cone(a: o + [0.405726, 1.276454, 2.203903], b: o + [0.430742, 1.015221, 2.474815], up: [0.000000, 1.000000, 0.000000], ra: 0.050286, rb: 0.034813, ink_kind: 4.0, l0: 0.729512, l1: 0.000000)
+  emit Cone(a: o + [-5.174868, -0.720860, 3.946835], b: o + [-5.249903, -0.519325, 4.340387], up: [0.000000, 1.000000, 0.000000], ra: 0.389978, rb: 0.163791, ink_kind: 0.0, l0: -0.167312, l1: 0.877534)
+  emit Cone(a: o + [-5.511539, -0.182453, 3.759388], b: o + [-5.572738, -0.014400, 3.917345], up: [0.000000, 1.000000, 0.000000], ra: 0.207491, rb: 0.087146, ink_kind: 0.0, l0: -0.256473, l1: 0.661972)
+  emit Cone(a: o + [-5.883065, -1.136245, 3.959796], b: o + [-5.960219, -0.982154, 4.132408], up: [0.000000, 1.000000, 0.000000], ra: 0.212095, rb: 0.089080, ink_kind: 0.0, l0: -0.316324, l1: 0.707688)
+  emit Cone(a: o + [-5.113308, -1.342688, 4.229244], b: o + [-5.119280, -1.234936, 4.433384], up: [0.000000, 1.000000, 0.000000], ra: 0.200791, rb: 0.084332, ink_kind: 0.0, l0: -0.025862, l1: 0.884069)
+  emit Cone(a: o + [-4.776760, -1.038907, 4.201241], b: o + [-4.809913, -0.887340, 4.449964], up: [0.000000, 1.000000, 0.000000], ra: 0.254910, rb: 0.107062, ink_kind: 0.0, l0: -0.113094, l1: 0.848461)
+  emit Cone(a: o + [-4.311023, -0.689490, 4.232594], b: o + [-4.323723, -0.517937, 4.390688], up: [0.000000, 1.000000, 0.000000], ra: 0.203161, rb: 0.085328, ink_kind: 0.0, l0: -0.054361, l1: 0.676671)
+  emit Cone(a: o + [-4.502782, -0.545779, 4.166877], b: o + [-4.733266, -0.394021, 4.278416], up: [0.000000, 1.000000, 0.000000], ra: 0.077011, rb: 0.089294, ink_kind: 1.0, l0: 0.533284, l1: 0.000000)
+  emit Cone(a: o + [-4.417611, -0.545779, 4.189059], b: o + [-4.667626, -0.267151, 4.438966], up: [0.000000, 1.000000, 0.000000], ra: 0.077011, rb: 0.135032, ink_kind: 1.0, l0: 0.794704, l1: 0.000000)
+  emit Cone(a: o + [-4.332440, -0.545779, 4.211241], b: o + [-4.402271, -0.261532, 4.479362], up: [0.000000, 1.000000, 0.000000], ra: 0.077011, rb: 0.119082, ink_kind: 1.0, l0: 0.939213, l1: 0.000000)
+  emit Cone(a: o + [-4.247270, -0.545779, 4.233424], b: o + [-4.170623, -0.315349, 4.497648], up: [0.000000, 1.000000, 0.000000], ra: 0.077011, rb: 0.107661, ink_kind: 1.0, l0: 0.045782, l1: 0.000000)
+  emit Cone(a: o + [-4.162099, -0.545779, 4.255606], b: o + [-3.993183, -0.383818, 4.502562], up: [0.000000, 1.000000, 0.000000], ra: 0.077011, rb: 0.102067, ink_kind: 1.0, l0: 0.548001, l1: 0.000000)
+  emit Cone(a: o + [-4.815389, -0.504102, 4.042379], b: o + [-4.893993, -0.181385, 4.344189], up: [0.000000, 1.000000, 0.000000], ra: 0.116686, rb: 0.094246, ink_kind: 2.0, l0: 0.745501, l1: 0.000000)
+  emit Cone(a: o + [-4.898736, -0.212180, 4.362397], b: o + [-5.149323, 0.039110, 4.489587], up: [0.000000, 1.000000, 0.000000], ra: 0.089758, rb: 0.076295, ink_kind: 2.0, l0: 0.745501, l1: 0.000000)
+  emit Cone(a: o + [-5.149323, 0.039110, 4.489587], b: o + [-5.386639, 0.240662, 4.528996], up: [0.000000, 1.000000, 0.000000], ra: 0.067319, rb: 0.085271, ink_kind: 2.0, l0: 0.745501, l1: 0.000000)
+  emit Cone(a: o + [-5.149323, 0.039110, 4.489587], b: o + [-5.177796, 0.257614, 4.591901], up: [0.000000, 1.000000, 0.000000], ra: 0.067319, rb: 0.085271, ink_kind: 2.0, l0: 0.745501, l1: 0.000000)
+  emit Cone(a: o + [-4.898736, -0.212180, 4.362397], b: o + [-4.967508, 0.158833, 4.605366], up: [0.000000, 1.000000, 0.000000], ra: 0.089758, rb: 0.076295, ink_kind: 2.0, l0: 0.745501, l1: 0.000000)
+  emit Cone(a: o + [-4.967508, 0.158833, 4.605366], b: o + [-5.099051, 0.384639, 4.682656], up: [0.000000, 1.000000, 0.000000], ra: 0.067319, rb: 0.085271, ink_kind: 2.0, l0: 0.745501, l1: 0.000000)
+  emit Cone(a: o + [-4.967508, 0.158833, 4.605366], b: o + [-4.889911, 0.399747, 4.744589], up: [0.000000, 1.000000, 0.000000], ra: 0.067319, rb: 0.085271, ink_kind: 2.0, l0: 0.745501, l1: 0.000000)
+  emit Cone(a: o + [-4.898736, -0.212180, 4.362397], b: o + [-4.704507, -0.011383, 4.615524], up: [0.000000, 1.000000, 0.000000], ra: 0.089758, rb: 0.076295, ink_kind: 2.0, l0: 0.745501, l1: 0.000000)
+  emit Cone(a: o + [-4.704507, -0.011383, 4.615524], b: o + [-4.708606, 0.201078, 4.743783], up: [0.000000, 1.000000, 0.000000], ra: 0.067319, rb: 0.085271, ink_kind: 2.0, l0: 0.745501, l1: 0.000000)
+  emit Cone(a: o + [-4.704507, -0.011383, 4.615524], b: o + [-4.498134, 0.162516, 4.775126], up: [0.000000, 1.000000, 0.000000], ra: 0.067319, rb: 0.085271, ink_kind: 2.0, l0: 0.745501, l1: 0.000000)
+  emit Cone(a: o + [-5.469016, -0.726195, 4.074014], b: o + [-5.347851, -1.167316, 4.298540], up: [0.000000, 1.000000, 0.000000], ra: 0.133037, rb: 0.107696, ink_kind: 4.0, l0: 0.035188, l1: 0.000000)
+  emit Cone(a: o + [-5.347851, -1.167316, 4.298540], b: o + [-5.713032, -1.608437, 4.396400], up: [0.000000, 1.000000, 0.000000], ra: 0.107696, rb: 0.082356, ink_kind: 4.0, l0: 0.035188, l1: 0.000000)
+  emit Cone(a: o + [-5.713032, -1.608437, 4.396400], b: o + [-5.681529, -2.049558, 4.597575], up: [1.000000, 0.000000, 0.000000], ra: 0.082356, rb: 0.057016, ink_kind: 4.0, l0: 0.035188, l1: 0.000000)
+  emit Cone(a: o + [-5.125704, -0.726195, 4.163427], b: o + [-5.303351, -1.206400, 4.322379], up: [0.000000, 1.000000, 0.000000], ra: 0.133037, rb: 0.107696, ink_kind: 4.0, l0: 0.324950, l1: 0.000000)
+  emit Cone(a: o + [-5.303351, -1.206400, 4.322379], b: o + [-5.325573, -1.686605, 4.521809], up: [1.000000, 0.000000, 0.000000], ra: 0.107696, rb: 0.082356, ink_kind: 4.0, l0: 0.324950, l1: 0.000000)
+  emit Cone(a: o + [-5.325573, -1.686605, 4.521809], b: o + [-5.083763, -2.166810, 4.790006], up: [0.000000, 1.000000, 0.000000], ra: 0.082356, rb: 0.057016, ink_kind: 4.0, l0: 0.324950, l1: 0.000000)
+  emit Cone(a: o + [-4.782392, -0.726195, 4.252841], b: o + [-4.885290, -1.108554, 4.400596], up: [1.000000, 0.000000, 0.000000], ra: 0.133037, rb: 0.107696, ink_kind: 4.0, l0: 0.259026, l1: 0.000000)
+  emit Cone(a: o + [-4.885290, -1.108554, 4.400596], b: o + [-5.024686, -1.490914, 4.538846], up: [0.000000, 1.000000, 0.000000], ra: 0.107696, rb: 0.082356, ink_kind: 4.0, l0: 0.259026, l1: 0.000000)
+  emit Cone(a: o + [-5.024686, -1.490914, 4.538846], b: o + [-4.748181, -1.873274, 4.785415], up: [0.000000, 1.000000, 0.000000], ra: 0.082356, rb: 0.057016, ink_kind: 4.0, l0: 0.259026, l1: 0.000000)
+  emit Cone(a: o + [-3.079706, 1.361219, 3.357167], b: o + [-3.028302, 1.479767, 3.517646], up: [0.000000, 1.000000, 0.000000], ra: 0.179159, rb: 0.075247, ink_kind: 0.0, l0: 0.249493, l1: 0.778902)
+  emit Cone(a: o + [-3.331435, 1.360499, 3.401232], b: o + [-3.294651, 1.469365, 3.512932], up: [0.000000, 1.000000, 0.000000], ra: 0.139352, rb: 0.058528, ink_kind: 0.0, l0: 0.229533, l1: 0.697015)
+  emit Cone(a: o + [-3.067709, 1.108710, 3.522721], b: o + [-3.057920, 1.183466, 3.584023], up: [0.000000, 1.000000, 0.000000], ra: 0.084496, rb: 0.035489, ink_kind: 0.0, l0: 0.100735, l1: 0.630865)
+  emit Cone(a: o + [-3.000392, 1.085695, 3.507982], b: o + [-2.996702, 1.210771, 3.595389], up: [0.000000, 1.000000, 0.000000], ra: 0.132727, rb: 0.055745, ink_kind: 0.0, l0: 0.024174, l1: 0.572652)
+  emit Cone(a: o + [-2.769910, 1.092946, 3.483759], b: o + [-2.736157, 1.189715, 3.575882], up: [0.000000, 1.000000, 0.000000], ra: 0.119830, rb: 0.050329, ink_kind: 0.0, l0: 0.244932, l1: 0.668508)
+  emit Cone(a: o + [-2.717540, 1.424902, 3.312511], b: o + [-2.705743, 1.503333, 3.407703], up: [0.000000, 1.000000, 0.000000], ra: 0.107742, rb: 0.045252, ink_kind: 0.0, l0: 0.095214, l1: 0.768273)
+  emit Cone(a: o + [-3.168051, 1.297822, 3.443373], b: o + [-3.264459, 1.386124, 3.543420], up: [0.000000, 1.000000, 0.000000], ra: 0.041726, rb: 0.049387, ink_kind: 1.0, l0: 0.255704, l1: 0.000000)
+  emit Cone(a: o + [-3.120656, 1.297822, 3.438108], b: o + [-3.184864, 1.430794, 3.576257], up: [0.000000, 1.000000, 0.000000], ra: 0.041726, rb: 0.060663, ink_kind: 1.0, l0: 0.058307, l1: 0.000000)
+  emit Cone(a: o + [-3.073261, 1.297822, 3.432844], b: o + [-3.054717, 1.523208, 3.599792], up: [0.000000, 1.000000, 0.000000], ra: 0.041726, rb: 0.084329, ink_kind: 1.0, l0: 0.418539, l1: 0.000000)
+  emit Cone(a: o + [-3.025867, 1.297822, 3.427579], b: o + [-2.915621, 1.451419, 3.572357], up: [0.000000, 1.000000, 0.000000], ra: 0.041726, rb: 0.071440, ink_kind: 1.0, l0: 0.531479, l1: 0.000000)
+  emit Cone(a: o + [-2.978472, 1.297822, 3.422314], b: o + [-2.850767, 1.400175, 3.504149], up: [0.000000, 1.000000, 0.000000], ra: 0.041726, rb: 0.054894, ink_kind: 1.0, l0: 0.686172, l1: 0.000000)
+  emit Cone(a: o + [-3.278658, 1.380500, 3.401098], b: o + [-3.264060, 1.551767, 3.532516], up: [0.000000, 1.000000, 0.000000], ra: 0.056256, rb: 0.045438, ink_kind: 2.0, l0: 0.425815, l1: 0.000000)
+  emit Cone(a: o + [-3.262990, 1.540084, 3.542145], b: o + [-3.368801, 1.642112, 3.649047], up: [0.000000, 1.000000, 0.000000], ra: 0.043274, rb: 0.036783, ink_kind: 2.0, l0: 0.425815, l1: 0.000000)
+  emit Cone(a: o + [-3.368801, 1.642112, 3.649047], b: o + [-3.455809, 1.712358, 3.699064], up: [0.000000, 1.000000, 0.000000], ra: 0.032456, rb: 0.041111, ink_kind: 2.0, l0: 0.425815, l1: 0.000000)
+  emit Cone(a: o + [-3.368801, 1.642112, 3.649047], b: o + [-3.373771, 1.769559, 3.722808], up: [0.000000, 1.000000, 0.000000], ra: 0.032456, rb: 0.041111, ink_kind: 2.0, l0: 0.425815, l1: 0.000000)
+  emit Cone(a: o + [-3.262990, 1.540084, 3.542145], b: o + [-3.256944, 1.685670, 3.702097], up: [0.000000, 1.000000, 0.000000], ra: 0.043274, rb: 0.036783, ink_kind: 2.0, l0: 0.425815, l1: 0.000000)
+  emit Cone(a: o + [-3.256944, 1.685670, 3.702097], b: o + [-3.305275, 1.780978, 3.776636], up: [0.000000, 1.000000, 0.000000], ra: 0.032456, rb: 0.041111, ink_kind: 2.0, l0: 0.425815, l1: 0.000000)
+  emit Cone(a: o + [-3.256944, 1.685670, 3.702097], b: o + [-3.208058, 1.772695, 3.759826], up: [0.000000, 1.000000, 0.000000], ra: 0.032456, rb: 0.041111, ink_kind: 2.0, l0: 0.425815, l1: 0.000000)
+  emit Cone(a: o + [-3.262990, 1.540084, 3.542145], b: o + [-3.141799, 1.654216, 3.615083], up: [0.000000, 1.000000, 0.000000], ra: 0.043274, rb: 0.036783, ink_kind: 2.0, l0: 0.425815, l1: 0.000000)
+  emit Cone(a: o + [-3.141799, 1.654216, 3.615083], b: o + [-3.126021, 1.782630, 3.675751], up: [0.000000, 1.000000, 0.000000], ra: 0.032456, rb: 0.041111, ink_kind: 2.0, l0: 0.425815, l1: 0.000000)
+  emit Cone(a: o + [-3.141799, 1.654216, 3.615083], b: o + [-3.035328, 1.740026, 3.644967], up: [0.000000, 1.000000, 0.000000], ra: 0.032456, rb: 0.041111, ink_kind: 2.0, l0: 0.425815, l1: 0.000000)
+  emit Cone(a: o + [-3.392880, 1.240989, 3.550849], b: o + [-3.307711, 1.066374, 3.657357], up: [0.000000, 1.000000, 0.000000], ra: 0.061451, rb: 0.049746, ink_kind: 4.0, l0: 0.058243, l1: 0.000000)
+  emit Cone(a: o + [-3.307711, 1.066374, 3.657357], b: o + [-3.446136, 0.891760, 3.788701], up: [0.000000, 1.000000, 0.000000], ra: 0.049746, rb: 0.038041, ink_kind: 4.0, l0: 0.058243, l1: 0.000000)
+  emit Cone(a: o + [-3.446136, 0.891760, 3.788701], b: o + [-3.376260, 0.717145, 3.896908], up: [0.000000, 1.000000, 0.000000], ra: 0.038041, rb: 0.026336, ink_kind: 4.0, l0: 0.058243, l1: 0.000000)
+  emit Cone(a: o + [-3.230013, 1.240989, 3.532758], b: o + [-3.159641, 1.068633, 3.639751], up: [0.000000, 1.000000, 0.000000], ra: 0.061451, rb: 0.049746, ink_kind: 4.0, l0: 0.842154, l1: 0.000000)
+  emit Cone(a: o + [-3.159641, 1.068633, 3.639751], b: o + [-3.154451, 0.896277, 3.753985], up: [0.000000, 1.000000, 0.000000], ra: 0.049746, rb: 0.038041, ink_kind: 4.0, l0: 0.842154, l1: 0.000000)
+  emit Cone(a: o + [-3.154451, 0.896277, 3.753985], b: o + [-3.282560, 0.723921, 3.883025], up: [0.000000, 1.000000, 0.000000], ra: 0.038041, rb: 0.026336, ink_kind: 4.0, l0: 0.842154, l1: 0.000000)
+  emit Cone(a: o + [-3.067147, 1.240989, 3.514666], b: o + [-3.062815, 1.047084, 3.640044], up: [0.000000, 1.000000, 0.000000], ra: 0.061451, rb: 0.049746, ink_kind: 4.0, l0: 0.223936, l1: 0.000000)
+  emit Cone(a: o + [-3.062815, 1.047084, 3.640044], b: o + [-3.124073, 0.853179, 3.772708], up: [0.000000, 1.000000, 0.000000], ra: 0.049746, rb: 0.038041, ink_kind: 4.0, l0: 0.223936, l1: 0.000000)
+  emit Cone(a: o + [-3.124073, 0.853179, 3.772708], b: o + [-2.961572, 0.659274, 3.880517], up: [0.000000, 1.000000, 0.000000], ra: 0.038041, rb: 0.026336, ink_kind: 4.0, l0: 0.223936, l1: 0.000000)
+  emit Cone(a: o + [-4.236177, -0.443687, -3.920549], b: o + [-4.507357, -0.216195, -4.184483], up: [0.000000, 1.000000, 0.000000], ra: 0.383943, rb: 0.161256, ink_kind: 0.0, l0: -0.614177, l1: -0.597767)
+  emit Cone(a: o + [-3.876453, -0.395863, -4.454755], b: o + [-4.070508, -0.230541, -4.668717], up: [0.000000, 1.000000, 0.000000], ra: 0.289408, rb: 0.121551, ink_kind: 0.0, l0: -0.583065, l1: -0.642879)
+  emit Cone(a: o + [-4.296112, -1.040906, -4.118815], b: o + [-4.498950, -0.859843, -4.220475], up: [0.000000, 1.000000, 0.000000], ra: 0.252416, rb: 0.106015, ink_kind: 0.0, l0: -0.698768, l1: -0.350212)
+  emit Cone(a: o + [-4.274631, -1.239577, -4.215987], b: o + [-4.460611, -1.043095, -4.316197], up: [0.000000, 1.000000, 0.000000], ra: 0.250875, rb: 0.105368, ink_kind: 0.0, l0: -0.644633, l1: -0.347341)
+  emit Cone(a: o + [-4.654299, -0.690493, -3.510296], b: o + [-4.814268, -0.531142, -3.691983], up: [0.000000, 1.000000, 0.000000], ra: 0.252013, rb: 0.105845, ink_kind: 0.0, l0: -0.551968, l1: -0.626908)
+  emit Cone(a: o + [-4.169322, 0.315145, -3.842303], b: o + [-4.368469, 0.421183, -4.007432], up: [0.000000, 1.000000, 0.000000], ra: 0.243122, rb: 0.102111, ink_kind: 0.0, l0: -0.712278, l1: -0.590611)
+  emit Cone(a: o + [-3.974754, -0.883961, -4.569856], b: o + [-4.011372, -0.697298, -4.951289], up: [0.000000, 1.000000, 0.000000], ra: 0.090522, rb: 0.127870, ink_kind: 1.0, l0: 0.293348, l1: 0.000000)
+  emit Cone(a: o + [-4.035728, -0.883961, -4.486282], b: o + [-4.204597, -0.603464, -4.860662], up: [0.000000, 1.000000, 0.000000], ra: 0.090522, rb: 0.149205, ink_kind: 1.0, l0: 0.838185, l1: 0.000000)
+  emit Cone(a: o + [-4.096703, -0.883961, -4.402707], b: o + [-4.484916, -0.516398, -4.685940], up: [0.000000, 1.000000, 0.000000], ra: 0.090522, rb: 0.181502, ink_kind: 1.0, l0: 0.175422, l1: 0.000000)
+  emit Cone(a: o + [-4.157677, -0.883961, -4.319132], b: o + [-4.502454, -0.663036, -4.359877], up: [0.000000, 1.000000, 0.000000], ra: 0.090522, rb: 0.123453, ink_kind: 1.0, l0: 0.949105, l1: 0.000000)
+  emit Cone(a: o + [-4.218651, -0.883961, -4.235558], b: o + [-4.555820, -0.720854, -4.162813], up: [0.000000, 1.000000, 0.000000], ra: 0.090522, rb: 0.114464, ink_kind: 1.0, l0: 0.568868, l1: 0.000000)
+  emit Cone(a: o + [-4.035357, -0.525250, -4.321025], b: o + [-4.325766, -0.197482, -4.532902], up: [0.000000, 1.000000, 0.000000], ra: 0.126484, rb: 0.102160, ink_kind: 2.0, l0: 0.588001, l1: 0.000000)
+  emit Cone(a: o + [-4.340981, -0.234795, -4.544003], b: o + [-4.380343, 0.000166, -4.876013], up: [0.000000, 1.000000, 0.000000], ra: 0.097295, rb: 0.082701, ink_kind: 2.0, l0: 0.588001, l1: 0.000000)
+  emit Cone(a: o + [-4.380343, 0.000166, -4.876013], b: o + [-4.334478, 0.186366, -5.129007], up: [0.000000, 1.000000, 0.000000], ra: 0.072972, rb: 0.092431, ink_kind: 2.0, l0: 0.588001, l1: 0.000000)
+  emit Cone(a: o + [-4.380343, 0.000166, -4.876013], b: o + [-4.479929, 0.219233, -4.963206], up: [0.000000, 1.000000, 0.000000], ra: 0.072972, rb: 0.092431, ink_kind: 2.0, l0: 0.588001, l1: 0.000000)
+  emit Cone(a: o + [-4.340981, -0.234795, -4.544003], b: o + [-4.589831, 0.106689, -4.785088], up: [0.000000, 1.000000, 0.000000], ra: 0.097295, rb: 0.082701, ink_kind: 2.0, l0: 0.588001, l1: 0.000000)
+  emit Cone(a: o + [-4.589831, 0.106689, -4.785088], b: o + [-4.626705, 0.313706, -4.970051], up: [0.000000, 1.000000, 0.000000], ra: 0.072972, rb: 0.092431, ink_kind: 2.0, l0: 0.588001, l1: 0.000000)
+  emit Cone(a: o + [-4.589831, 0.106689, -4.785088], b: o + [-4.754628, 0.314130, -4.795195], up: [0.000000, 1.000000, 0.000000], ra: 0.072972, rb: 0.092431, ink_kind: 2.0, l0: 0.588001, l1: 0.000000)
+  emit Cone(a: o + [-4.340981, -0.234795, -4.544003], b: o + [-4.695228, -0.048933, -4.460627], up: [0.000000, 1.000000, 0.000000], ra: 0.097295, rb: 0.082701, ink_kind: 2.0, l0: 0.588001, l1: 0.000000)
+  emit Cone(a: o + [-4.695228, -0.048933, -4.460627], b: o + [-4.874786, 0.217341, -4.540123], up: [0.000000, 1.000000, 0.000000], ra: 0.072972, rb: 0.092431, ink_kind: 2.0, l0: 0.588001, l1: 0.000000)
+  emit Cone(a: o + [-4.695228, -0.048933, -4.460627], b: o + [-4.940173, 0.116583, -4.327291], up: [0.000000, 1.000000, 0.000000], ra: 0.072972, rb: 0.092431, ink_kind: 2.0, l0: 0.588001, l1: 0.000000)
+  emit Cone(a: o + [-4.155717, -0.764735, -4.457973], b: o + [-4.378049, -1.156760, -4.371805], up: [0.000000, 1.000000, 0.000000], ra: 0.131684, rb: 0.106601, ink_kind: 4.0, l0: 0.994037, l1: 0.000000)
+  emit Cone(a: o + [-4.378049, -1.156760, -4.371805], b: o + [-4.324480, -1.548786, -4.663803], up: [0.000000, 1.000000, 0.000000], ra: 0.106601, rb: 0.081519, ink_kind: 4.0, l0: 0.994037, l1: 0.000000)
+  emit Cone(a: o + [-4.324480, -1.548786, -4.663803], b: o + [-4.375130, -1.940811, -4.812953], up: [1.000000, 0.000000, 0.000000], ra: 0.081519, rb: 0.056436, ink_kind: 4.0, l0: 0.994037, l1: 0.000000)
+  emit Cone(a: o + [-4.362686, -0.764735, -4.174290], b: o + [-4.591805, -1.246878, -4.109119], up: [0.000000, 1.000000, 0.000000], ra: 0.131684, rb: 0.106601, ink_kind: 4.0, l0: 0.932073, l1: 0.000000)
+  emit Cone(a: o + [-4.591805, -1.246878, -4.109119], b: o + [-4.603505, -1.729021, -4.341955], up: [1.000000, 0.000000, 0.000000], ra: 0.106601, rb: 0.081519, ink_kind: 4.0, l0: 0.932073, l1: 0.000000)
+  emit Cone(a: o + [-4.603505, -1.729021, -4.341955], b: o + [-4.605083, -2.211164, -4.588664], up: [0.000000, 1.000000, 0.000000], ra: 0.081519, rb: 0.056436, ink_kind: 4.0, l0: 0.932073, l1: 0.000000)
+  emit Cone(a: o + [-4.569654, -0.764735, -3.890608], b: o + [-4.601463, -1.223384, -4.087982], up: [1.000000, 0.000000, 0.000000], ra: 0.131684, rb: 0.106601, ink_kind: 4.0, l0: 0.601022, l1: 0.000000)
+  emit Cone(a: o + [-4.601463, -1.223384, -4.087982], b: o + [-4.905732, -1.682033, -3.911909], up: [0.000000, 1.000000, 0.000000], ra: 0.106601, rb: 0.081519, ink_kind: 4.0, l0: 0.601022, l1: 0.000000)
+  emit Cone(a: o + [-4.905732, -1.682033, -3.911909], b: o + [-4.927863, -2.140682, -4.122549], up: [1.000000, 0.000000, 0.000000], ra: 0.081519, rb: 0.056436, ink_kind: 4.0, l0: 0.601022, l1: 0.000000)
+  emit Cone(a: o + [0.002395, 0.099252, -3.327070], b: o + [0.276326, 0.454210, -3.495340], up: [0.000000, 1.000000, 0.000000], ra: 0.416438, rb: 0.174904, ink_kind: 0.0, l0: 0.571996, l1: -0.351367)
+  emit Cone(a: o + [0.128478, 0.400390, -2.673601], b: o + [0.254410, 0.591273, -2.763385], up: [0.000000, 1.000000, 0.000000], ra: 0.213631, rb: 0.089725, ink_kind: 0.0, l0: 0.512595, l1: -0.365460)
+  emit Cone(a: o + [0.547121, -0.516538, -3.291005], b: o + [0.689687, -0.315485, -3.332285], up: [0.000000, 1.000000, 0.000000], ra: 0.217307, rb: 0.091269, ink_kind: 0.0, l0: 0.570487, l1: -0.165181)
+  emit Cone(a: o + [0.211724, -0.361156, -3.746957], b: o + [0.479779, -0.100591, -3.786530], up: [0.000000, 1.000000, 0.000000], ra: 0.326884, rb: 0.137291, ink_kind: 0.0, l0: 0.713071, l1: -0.105271)
+  emit Cone(a: o + [-0.448885, 0.566564, -3.854802], b: o + [-0.321293, 0.786633, -3.910749], up: [0.000000, 1.000000, 0.000000], ra: 0.226488, rb: 0.095125, ink_kind: 0.0, l0: 0.489869, l1: -0.214799)
+  emit Cone(a: o + [-0.177711, 0.648695, -3.007473], b: o + [-0.019331, 0.837112, -3.024338], up: [0.000000, 1.000000, 0.000000], ra: 0.214537, rb: 0.090106, ink_kind: 0.0, l0: 0.641948, l1: -0.068359)
+  emit Cone(a: o + [0.163000, -0.182771, -3.732278], b: o + [0.502574, 0.111940, -3.525167], up: [0.000000, 1.000000, 0.000000], ra: 0.100468, rb: 0.148511, ink_kind: 1.0, l0: 0.669034, l1: 0.000000)
+  emit Cone(a: o + [0.121923, -0.182771, -3.839499], b: o + [0.482936, 0.171907, -3.767635], up: [0.000000, 1.000000, 0.000000], ra: 0.100468, rb: 0.153350, ink_kind: 1.0, l0: 0.327537, l1: 0.000000)
+  emit Cone(a: o + [0.080846, -0.182771, -3.946720], b: o + [0.422609, 0.390422, -4.077652], up: [0.000000, 1.000000, 0.000000], ra: 0.100468, rb: 0.204021, ink_kind: 1.0, l0: 0.480130, l1: 0.000000)
+  emit Cone(a: o + [0.039769, -0.182771, -4.053941], b: o + [0.241562, 0.173249, -4.332886], up: [0.000000, 1.000000, 0.000000], ra: 0.100468, rb: 0.148578, ink_kind: 1.0, l0: 0.553398, l1: 0.000000)
+  emit Cone(a: o + [-0.001308, -0.182771, -4.161162], b: o + [0.123991, 0.113930, -4.560238], up: [0.000000, 1.000000, 0.000000], ra: 0.100468, rb: 0.153849, ink_kind: 1.0, l0: 0.215340, l1: 0.000000)
+  emit Cone(a: o + [0.045744, 0.108736, -3.392539], b: o + [0.327138, 0.564090, -3.500343], up: [0.000000, 1.000000, 0.000000], ra: 0.141968, rb: 0.114667, ink_kind: 2.0, l0: 0.557898, l1: 0.000000)
+  emit Cone(a: o + [0.349926, 0.539809, -3.509073], b: o + [0.596720, 0.882354, -3.329824], up: [0.000000, 1.000000, 0.000000], ra: 0.109206, rb: 0.092825, ink_kind: 2.0, l0: 0.557898, l1: 0.000000)
+  emit Cone(a: o + [0.596720, 0.882354, -3.329824], b: o + [0.746753, 1.106297, -3.145170], up: [0.000000, 1.000000, 0.000000], ra: 0.081905, rb: 0.103746, ink_kind: 2.0, l0: 0.557898, l1: 0.000000)
+  emit Cone(a: o + [0.596720, 0.882354, -3.329824], b: o + [0.689845, 1.181623, -3.363329], up: [1.000000, 0.000000, 0.000000], ra: 0.081905, rb: 0.103746, ink_kind: 2.0, l0: 0.557898, l1: 0.000000)
+  emit Cone(a: o + [0.349926, 0.539809, -3.509073], b: o + [0.552488, 1.039492, -3.595307], up: [1.000000, 0.000000, 0.000000], ra: 0.109206, rb: 0.092825, ink_kind: 2.0, l0: 0.557898, l1: 0.000000)
+  emit Cone(a: o + [0.552488, 1.039492, -3.595307], b: o + [0.707109, 1.384042, -3.498441], up: [0.000000, 1.000000, 0.000000], ra: 0.081905, rb: 0.103746, ink_kind: 2.0, l0: 0.557898, l1: 0.000000)
+  emit Cone(a: o + [0.552488, 1.039492, -3.595307], b: o + [0.596494, 1.359066, -3.764938], up: [0.000000, 1.000000, 0.000000], ra: 0.081905, rb: 0.103746, ink_kind: 2.0, l0: 0.557898, l1: 0.000000)
+  emit Cone(a: o + [0.349926, 0.539809, -3.509073], b: o + [0.462932, 0.834008, -3.842317], up: [0.000000, 1.000000, 0.000000], ra: 0.109206, rb: 0.092825, ink_kind: 2.0, l0: 0.557898, l1: 0.000000)
+  emit Cone(a: o + [0.462932, 0.834008, -3.842317], b: o + [0.615582, 1.175524, -3.915672], up: [0.000000, 1.000000, 0.000000], ra: 0.081905, rb: 0.103746, ink_kind: 2.0, l0: 0.557898, l1: 0.000000)
+  emit Cone(a: o + [0.462932, 0.834008, -3.842317], b: o + [0.475013, 1.075416, -4.144289], up: [0.000000, 1.000000, 0.000000], ra: 0.081905, rb: 0.103746, ink_kind: 2.0, l0: 0.557898, l1: 0.000000)
+  emit Cone(a: o + [0.473579, -0.201516, -3.327778], b: o + [0.852810, -0.603702, -3.267975], up: [0.000000, 1.000000, 0.000000], ra: 0.138990, rb: 0.112516, ink_kind: 4.0, l0: 0.395202, l1: 0.000000)
+  emit Cone(a: o + [0.852810, -0.603702, -3.267975], b: o + [1.103478, -1.005887, -3.543753], up: [0.000000, 1.000000, 0.000000], ra: 0.112516, rb: 0.086042, ink_kind: 4.0, l0: 0.395202, l1: 0.000000)
+  emit Cone(a: o + [1.103478, -1.005887, -3.543753], b: o + [1.331737, -1.408072, -3.878020], up: [0.000000, 1.000000, 0.000000], ra: 0.086042, rb: 0.059567, ink_kind: 4.0, l0: 0.395202, l1: 0.000000)
+  emit Cone(a: o + [0.340981, -0.201516, -3.673888], b: o + [0.562776, -0.509958, -3.849747], up: [0.000000, 1.000000, 0.000000], ra: 0.138990, rb: 0.112516, ink_kind: 4.0, l0: 0.138214, l1: 0.000000)
+  emit Cone(a: o + [0.562776, -0.509958, -3.849747], b: o + [0.920806, -0.818399, -3.670001], up: [0.000000, 1.000000, 0.000000], ra: 0.112516, rb: 0.086042, ink_kind: 4.0, l0: 0.138214, l1: 0.000000)
+  emit Cone(a: o + [0.920806, -0.818399, -3.670001], b: o + [1.078996, -1.126841, -4.011882], up: [0.000000, 1.000000, 0.000000], ra: 0.086042, rb: 0.059567, ink_kind: 4.0, l0: 0.138214, l1: 0.000000)
+  emit Cone(a: o + [0.208384, -0.201516, -4.019999], b: o + [0.492071, -0.568909, -4.144531], up: [0.000000, 1.000000, 0.000000], ra: 0.138990, rb: 0.112516, ink_kind: 4.0, l0: 0.195276, l1: 0.000000)
+  emit Cone(a: o + [0.492071, -0.568909, -4.144531], b: o + [0.859586, -0.936302, -4.050255], up: [0.000000, 1.000000, 0.000000], ra: 0.112516, rb: 0.086042, ink_kind: 4.0, l0: 0.195276, l1: 0.000000)
+  emit Cone(a: o + [0.859586, -0.936302, -4.050255], b: o + [1.033272, -1.303695, -4.461917], up: [0.000000, 1.000000, 0.000000], ra: 0.086042, rb: 0.059567, ink_kind: 4.0, l0: 0.195276, l1: 0.000000)
+  emit Cone(a: o + [-5.149009, -1.011271, 4.268457], b: o + [-5.287037, -0.506790, 4.254426], up: [1.000000, 0.000000, 0.000000], ra: 0.136035, rb: 0.109874, ink_kind: 2.0, l0: 0.183092, l1: 0.000000)
+  emit Cone(a: o + [-5.301559, -0.512313, 4.252950], b: o + [-5.400821, -0.176836, 3.986941], up: [0.000000, 1.000000, 0.000000], ra: 0.104642, rb: 0.088946, ink_kind: 2.0, l0: 0.183092, l1: 0.000000)
+  emit Cone(a: o + [-5.400821, -0.176836, 3.986941], b: o + [-5.431078, 0.021047, 3.782106], up: [0.000000, 1.000000, 0.000000], ra: 0.078482, rb: 0.099410, ink_kind: 2.0, l0: 0.183092, l1: 0.000000)
+  emit Cone(a: o + [-5.400821, -0.176836, 3.986941], b: o + [-5.469230, 0.093743, 3.972827], up: [1.000000, 0.000000, 0.000000], ra: 0.078482, rb: 0.099410, ink_kind: 2.0, l0: 0.183092, l1: 0.000000)
+  emit Cone(a: o + [-5.301559, -0.512313, 4.252950], b: o + [-5.409694, -0.002681, 4.204656], up: [1.000000, 0.000000, 0.000000], ra: 0.104642, rb: 0.088946, ink_kind: 2.0, l0: 0.183092, l1: 0.000000)
+  emit Cone(a: o + [-5.409694, -0.002681, 4.204656], b: o + [-5.438845, 0.252835, 4.081248], up: [0.000000, 1.000000, 0.000000], ra: 0.078482, rb: 0.099410, ink_kind: 2.0, l0: 0.183092, l1: 0.000000)
+  emit Cone(a: o + [-5.409694, -0.002681, 4.204656], b: o + [-5.475184, 0.327903, 4.318229], up: [1.000000, 0.000000, 0.000000], ra: 0.078482, rb: 0.099410, ink_kind: 2.0, l0: 0.183092, l1: 0.000000)
+  emit Cone(a: o + [-5.301559, -0.512313, 4.252950], b: o + [-5.345555, -0.148845, 4.496082], up: [0.000000, 1.000000, 0.000000], ra: 0.104642, rb: 0.088946, ink_kind: 2.0, l0: 0.183092, l1: 0.000000)
+  emit Cone(a: o + [-5.345555, -0.148845, 4.496082], b: o + [-5.357396, 0.164474, 4.497686], up: [1.000000, 0.000000, 0.000000], ra: 0.078482, rb: 0.099410, ink_kind: 2.0, l0: 0.183092, l1: 0.000000)
+  emit Cone(a: o + [-5.345555, -0.148845, 4.496082], b: o + [-5.381739, 0.124644, 4.751767], up: [0.000000, 1.000000, 0.000000], ra: 0.078482, rb: 0.099410, ink_kind: 2.0, l0: 0.183092, l1: 0.000000)
+  emit Cone(a: o + [-4.831798, -0.846536, 4.102553], b: o + [-4.877892, -0.451277, 3.600682], up: [0.000000, 1.000000, 0.000000], ra: 0.080497, rb: 0.060373, ink_kind: 3.0, l0: 0.260347, l1: 0.000000)
+  emit Cone(a: o + [-4.876405, -0.464027, 3.616872], b: o + [-4.890004, -0.252125, 3.238500], up: [0.000000, 1.000000, 0.000000], ra: 0.064398, rb: 0.048298, ink_kind: 3.0, l0: 0.260347, l1: 0.000000)
+  emit Cone(a: o + [-4.876405, -0.464027, 3.616872], b: o + [-4.934451, -0.120677, 3.358039], up: [0.000000, 1.000000, 0.000000], ra: 0.064398, rb: 0.048298, ink_kind: 3.0, l0: 0.260347, l1: 0.000000)
+  emit Cone(a: o + [-4.831798, -0.846536, 4.102553], b: o + [-4.957328, -0.210496, 3.800186], up: [0.000000, 1.000000, 0.000000], ra: 0.080497, rb: 0.060373, ink_kind: 3.0, l0: 0.260347, l1: 0.000000)
+  emit Cone(a: o + [-4.953279, -0.231013, 3.809940], b: o + [-5.012746, 0.138428, 3.502029], up: [0.000000, 1.000000, 0.000000], ra: 0.064398, rb: 0.048298, ink_kind: 3.0, l0: 0.260347, l1: 0.000000)
+  emit Cone(a: o + [-4.953279, -0.231013, 3.809940], b: o + [-5.062871, 0.237810, 3.754932], up: [1.000000, 0.000000, 0.000000], ra: 0.064398, rb: 0.048298, ink_kind: 3.0, l0: 0.260347, l1: 0.000000)
+  emit Cone(a: o + [-4.831798, -0.846536, 4.102553], b: o + [-5.016989, -0.079043, 4.069384], up: [1.000000, 0.000000, 0.000000], ra: 0.080497, rb: 0.060373, ink_kind: 3.0, l0: 0.260347, l1: 0.000000)
+  emit Cone(a: o + [-5.011015, -0.103801, 4.070454], b: o + [-5.113464, 0.388803, 3.887697], up: [1.000000, 0.000000, 0.000000], ra: 0.064398, rb: 0.048298, ink_kind: 3.0, l0: 0.260347, l1: 0.000000)
+  emit Cone(a: o + [-5.011015, -0.103801, 4.070454], b: o + [-5.147717, 0.393995, 4.212110], up: [1.000000, 0.000000, 0.000000], ra: 0.064398, rb: 0.048298, ink_kind: 3.0, l0: 0.260347, l1: 0.000000)
+  emit Cone(a: o + [-4.831798, -0.846536, 4.102553], b: o + [-5.015551, -0.215052, 4.383966], up: [0.000000, 1.000000, 0.000000], ra: 0.080497, rb: 0.060373, ink_kind: 3.0, l0: 0.260347, l1: 0.000000)
+  emit Cone(a: o + [-5.009624, -0.235422, 4.374888], b: o + [-5.128664, 0.232636, 4.414672], up: [1.000000, 0.000000, 0.000000], ra: 0.064398, rb: 0.048298, ink_kind: 3.0, l0: 0.260347, l1: 0.000000)
+  emit Cone(a: o + [-5.009624, -0.235422, 4.374888], b: o + [-5.129393, 0.130120, 4.669618], up: [0.000000, 1.000000, 0.000000], ra: 0.064398, rb: 0.048298, ink_kind: 3.0, l0: 0.260347, l1: 0.000000)
+  emit Cone(a: o + [-4.831798, -0.846536, 4.102553], b: o + [-4.977626, -0.453248, 4.586585], up: [0.000000, 1.000000, 0.000000], ra: 0.080497, rb: 0.060373, ink_kind: 3.0, l0: 0.260347, l1: 0.000000)
+  emit Cone(a: o + [-4.972922, -0.465934, 4.570971], b: o + [-5.081742, -0.123829, 4.814641], up: [0.000000, 1.000000, 0.000000], ra: 0.064398, rb: 0.048298, ink_kind: 3.0, l0: 0.260347, l1: 0.000000)
+  emit Cone(a: o + [-4.972922, -0.465934, 4.570971], b: o + [-5.062167, -0.255199, 4.939588], up: [0.000000, 1.000000, 0.000000], ra: 0.064398, rb: 0.048298, ink_kind: 3.0, l0: 0.260347, l1: 0.000000)
+  emit Cone(a: o + [-5.687736, -1.226837, 4.204533], b: o + [-5.738289, -0.957781, 3.990886], up: [0.000000, 1.000000, 0.000000], ra: 0.068117, rb: 0.104179, ink_kind: 1.0, l0: 0.285261, l1: 0.000000)
+  emit Cone(a: o + [-5.695608, -1.226837, 4.281982], b: o + [-5.756604, -0.892300, 4.148710], up: [1.000000, 0.000000, 0.000000], ra: 0.068117, rb: 0.109571, ink_kind: 1.0, l0: 0.400102, l1: 0.000000)
+  emit Cone(a: o + [-5.703481, -1.226837, 4.359432], b: o + [-5.775455, -0.863796, 4.352116], up: [1.000000, 0.000000, 0.000000], ra: 0.068117, rb: 0.111054, ink_kind: 1.0, l0: 0.419050, l1: 0.000000)
+  emit Cone(a: o + [-5.711354, -1.226837, 4.436881], b: o + [-5.801559, -0.853430, 4.568484], up: [1.000000, 0.000000, 0.000000], ra: 0.068117, rb: 0.121820, ink_kind: 1.0, l0: 0.146361, l1: 0.000000)
+  emit Cone(a: o + [-5.719227, -1.226837, 4.514330], b: o + [-5.815457, -0.983492, 4.697227], up: [0.000000, 1.000000, 0.000000], ra: 0.068117, rb: 0.095779, ink_kind: 1.0, l0: 0.436282, l1: 0.000000)
+  emit Cone(a: o + [-5.381904, -1.126329, 4.645307], b: o + [-5.522990, -0.822447, 4.642079], up: [1.000000, 0.000000, 0.000000], ra: 0.291350, rb: 0.122367, ink_kind: 0.0, l0: -0.421088, l1: -0.009632)
+  emit Cone(a: o + [-5.269432, -1.063664, 4.198146], b: o + [-5.357174, -0.834409, 4.176791], up: [1.000000, 0.000000, 0.000000], ra: 0.214260, rb: 0.089989, ink_kind: 0.0, l0: -0.356097, l1: -0.086668)
+  emit Cone(a: o + [-5.724236, -1.256140, 4.914370], b: o + [-5.762449, -0.994296, 4.891480], up: [1.000000, 0.000000, 0.000000], ra: 0.230962, rb: 0.097004, ink_kind: 0.0, l0: -0.143870, l1: -0.086178)
+  emit Cone(a: o + [-4.891674, -0.842603, 4.663406], b: o + [-4.980674, -0.658573, 4.652984], up: [0.000000, 1.000000, 0.000000], ra: 0.177989, rb: 0.074755, ink_kind: 0.0, l0: -0.434814, l1: -0.050915)
+  emit Cone(a: o + [0.313004, 2.723108, 0.242339], b: o + [0.485001, 3.037436, 0.266734], up: [0.000000, 1.000000, 0.000000], ra: 0.312294, rb: 0.131164, ink_kind: 0.0, l0: 0.478916, l1: 0.067925)
+  emit Cone(a: o + [0.510239, 2.519513, 0.848048], b: o + [0.600470, 2.739587, 0.887806], up: [1.000000, 0.000000, 0.000000], ra: 0.209698, rb: 0.088073, ink_kind: 0.0, l0: 0.374168, l1: 0.164863)
+  emit Cone(a: o + [0.478452, 2.728286, -0.457248], b: o + [0.609613, 2.911692, -0.436952], up: [0.000000, 1.000000, 0.000000], ra: 0.196861, rb: 0.082682, ink_kind: 0.0, l0: 0.579355, l1: 0.089653)
+  emit Cone(a: o + [0.398340, 2.763843, -0.207050], b: o + [0.511228, 2.958399, -0.186610], up: [0.000000, 1.000000, 0.000000], ra: 0.196402, rb: 0.082489, ink_kind: 0.0, l0: 0.499811, l1: 0.090497)
+  emit Cone(a: o + [-3.677593, 2.444041, 2.394534], b: o + [-3.741950, 2.669612, 2.538272], up: [0.000000, 1.000000, 0.000000], ra: 0.239225, rb: 0.100474, ink_kind: 0.0, l0: -0.233931, l1: 0.522479)
+  emit Cone(a: o + [-3.863126, 2.756692, 1.981164], b: o + [-3.911829, 2.891698, 2.073332], up: [0.000000, 1.000000, 0.000000], ra: 0.148320, rb: 0.062294, ink_kind: 0.0, l0: -0.285532, l1: 0.540361)
+  emit Cone(a: o + [-3.984492, 2.217278, 2.582286], b: o + [-4.020462, 2.388064, 2.633635], up: [1.000000, 0.000000, 0.000000], ra: 0.158199, rb: 0.066444, ink_kind: 0.0, l0: -0.197714, l1: 0.282249)
+  emit Cone(a: o + [-3.353660, 2.490199, 2.552330], b: o + [-3.401550, 2.605783, 2.602753], up: [0.000000, 1.000000, 0.000000], ra: 0.117296, rb: 0.049264, ink_kind: 0.0, l0: -0.355027, l1: 0.373807)
+  emit Cone(a: o + [-3.214649, 2.375375, -2.590137], b: o + [-3.278375, 2.630075, -2.676696], up: [1.000000, 0.000000, 0.000000], ra: 0.240393, rb: 0.100965, ink_kind: 0.0, l0: -0.230514, l1: -0.313108)
+  emit Cone(a: o + [-2.756097, 2.450182, -2.813470], b: o + [-2.814703, 2.556079, -2.881119], up: [0.000000, 1.000000, 0.000000], ra: 0.120570, rb: 0.050640, ink_kind: 0.0, l0: -0.422673, l1: -0.487898)
+  emit Cone(a: o + [-3.179197, 2.098124, -2.996527], b: o + [-3.201413, 2.239291, -3.104837], up: [0.000000, 1.000000, 0.000000], ra: 0.155924, rb: 0.065488, ink_kind: 0.0, l0: -0.123897, l1: -0.604033)
+  emit Cone(a: o + [-3.614163, 2.492689, -2.307931], b: o + [-3.652260, 2.607213, -2.356591], up: [0.000000, 1.000000, 0.000000], ra: 0.113161, rb: 0.047527, ink_kind: 0.0, l0: -0.292750, l1: -0.373914)
+  emit Cone(a: o + [-1.242652, 2.936175, -1.372777], b: o + [-1.379503, 4.713900, -1.349296], up: [1.000000, 0.000000, 0.000000], ra: 0.160000, rb: 0.100000, ink_kind: 5.0, l0: 40.000000, l1: 0.000000)
+  emit Cone(a: o + [-1.379503, 5.063900, -1.349296], b: o + [-1.379503, 5.073900, -1.349296], up: [1.000000, 0.000000, 0.000000], ra: 0.498732, rb: 0.498732, ink_kind: 6.0, l0: 0.000000, l1: 0.000000)
+  emit Cone(a: o + [-0.929503, 4.763900, -1.049296], b: o + [-0.929503, 4.773900, -1.049296], up: [1.000000, 0.000000, 0.000000], ra: 0.365737, rb: 0.365737, ink_kind: 6.0, l0: 1.000000, l1: 0.000000)
+  emit Cone(a: o + [-1.779503, 4.813900, -1.699296], b: o + [-1.779503, 4.823900, -1.699296], up: [1.000000, 0.000000, 0.000000], ra: 0.398986, rb: 0.398986, ink_kind: 6.0, l0: 0.000000, l1: 0.000000)
+  emit Cone(a: o + [-0.774057, 2.911236, -0.915298], b: o + [-0.755118, 4.403109, -0.977534], up: [1.000000, 0.000000, 0.000000], ra: 0.160000, rb: 0.100000, ink_kind: 5.0, l0: 41.000000, l1: 0.000000)
+  emit Cone(a: o + [-0.755118, 4.753109, -0.977534], b: o + [-0.755118, 4.763109, -0.977534], up: [1.000000, 0.000000, 0.000000], ra: 0.402257, rb: 0.402257, ink_kind: 6.0, l0: 1.000000, l1: 0.000000)
+  emit Cone(a: o + [-0.305118, 4.453109, -0.677534], b: o + [-0.305118, 4.463109, -0.677534], up: [1.000000, 0.000000, 0.000000], ra: 0.294989, rb: 0.294989, ink_kind: 6.0, l0: 0.000000, l1: 0.000000)
+  emit Cone(a: o + [-1.155118, 4.503109, -1.327534], b: o + [-1.155118, 4.513109, -1.327534], up: [1.000000, 0.000000, 0.000000], ra: 0.321806, rb: 0.321806, ink_kind: 6.0, l0: 1.000000, l1: 0.000000)
+  emit Cone(a: o + [-1.251827, 3.108611, -0.779190], b: o + [-1.328588, 4.878654, -0.758933], up: [1.000000, 0.000000, 0.000000], ra: 0.160000, rb: 0.100000, ink_kind: 5.0, l0: 42.000000, l1: 0.000000)
+  emit Cone(a: o + [-1.328588, 5.228654, -0.758933], b: o + [-1.328588, 5.238654, -0.758933], up: [1.000000, 0.000000, 0.000000], ra: 0.496139, rb: 0.496139, ink_kind: 6.0, l0: 0.000000, l1: 0.000000)
+  emit Cone(a: o + [-0.878588, 4.928654, -0.458933], b: o + [-0.878588, 4.938654, -0.458933], up: [1.000000, 0.000000, 0.000000], ra: 0.363836, rb: 0.363836, ink_kind: 6.0, l0: 1.000000, l1: 0.000000)
+  emit Cone(a: o + [-1.728588, 4.978654, -1.108933], b: o + [-1.728588, 4.988654, -1.108933], up: [1.000000, 0.000000, 0.000000], ra: 0.396912, rb: 0.396912, ink_kind: 6.0, l0: 0.000000, l1: 0.000000)
+  emit Cone(a: o + [-1.712874, 3.124168, -1.132369], b: o + [-1.693557, 4.826049, -1.141454], up: [1.000000, 0.000000, 0.000000], ra: 0.160000, rb: 0.100000, ink_kind: 5.0, l0: 43.000000, l1: 0.000000)
+  emit Cone(a: o + [-1.693557, 5.176049, -1.141454], b: o + [-1.693557, 5.186049, -1.141454], up: [1.000000, 0.000000, 0.000000], ra: 0.473135, rb: 0.473135, ink_kind: 6.0, l0: 1.000000, l1: 0.000000)
+  emit Cone(a: o + [-1.243557, 4.876050, -0.841454], b: o + [-1.243557, 4.886050, -0.841454], up: [1.000000, 0.000000, 0.000000], ra: 0.346966, rb: 0.346966, ink_kind: 6.0, l0: 1.000000, l1: 0.000000)
+  emit Cone(a: o + [-2.093557, 4.926049, -1.491454], b: o + [-2.093557, 4.936049, -1.491454], up: [1.000000, 0.000000, 0.000000], ra: 0.378508, rb: 0.378508, ink_kind: 6.0, l0: 0.000000, l1: 0.000000)
+  emit Cone(a: o + [-1.839893, 2.927778, -1.738523], b: o + [-1.849363, 4.689179, -1.654811], up: [1.000000, 0.000000, 0.000000], ra: 0.160000, rb: 0.100000, ink_kind: 5.0, l0: 44.000000, l1: 0.000000)
+  emit Cone(a: o + [-1.849363, 5.039179, -1.654811], b: o + [-1.849363, 5.049179, -1.654811], up: [1.000000, 0.000000, 0.000000], ra: 0.493223, rb: 0.493223, ink_kind: 6.0, l0: 0.000000, l1: 0.000000)
+  emit Cone(a: o + [-1.399363, 4.739179, -1.354811], b: o + [-1.399363, 4.749179, -1.354811], up: [1.000000, 0.000000, 0.000000], ra: 0.361697, rb: 0.361697, ink_kind: 6.0, l0: 1.000000, l1: 0.000000)
+  emit Cone(a: o + [-2.249363, 4.789179, -2.004811], b: o + [-2.249363, 4.799179, -2.004811], up: [1.000000, 0.000000, 0.000000], ra: 0.394578, rb: 0.394578, ink_kind: 6.0, l0: 0.000000, l1: 0.000000)
+  emit Cone(a: o + [-0.897842, 2.964262, 0.967835], b: o + [-1.065467, 4.781404, 0.954395], up: [1.000000, 0.000000, 0.000000], ra: 0.160000, rb: 0.100000, ink_kind: 5.0, l0: 50.000000, l1: 0.000000)
+  emit Cone(a: o + [-1.065467, 5.131404, 0.954395], b: o + [-1.065467, 5.141404, 0.954395], up: [1.000000, 0.000000, 0.000000], ra: 0.512035, rb: 0.512035, ink_kind: 6.0, l0: 1.000000, l1: 0.000000)
+  emit Cone(a: o + [-0.615467, 4.831404, 1.254395], b: o + [-0.615467, 4.841404, 1.254395], up: [1.000000, 0.000000, 0.000000], ra: 0.375493, rb: 0.375493, ink_kind: 6.0, l0: 0.000000, l1: 0.000000)
+  emit Cone(a: o + [-1.465467, 4.881404, 0.604395], b: o + [-1.465467, 4.891404, 0.604395], up: [1.000000, 0.000000, 0.000000], ra: 0.409628, rb: 0.409628, ink_kind: 6.0, l0: 1.000000, l1: 0.000000)
+  emit Cone(a: o + [-1.319139, 3.108798, 0.913978], b: o + [-1.332240, 4.887722, 0.735562], up: [1.000000, 0.000000, 0.000000], ra: 0.160000, rb: 0.100000, ink_kind: 5.0, l0: 51.000000, l1: 0.000000)
+  emit Cone(a: o + [-1.332240, 5.237721, 0.735562], b: o + [-1.332240, 5.247722, 0.735562], up: [1.000000, 0.000000, 0.000000], ra: 0.499137, rb: 0.499137, ink_kind: 6.0, l0: 0.000000, l1: 0.000000)
+  emit Cone(a: o + [-0.882240, 4.937722, 1.035562], b: o + [-0.882240, 4.947722, 1.035562], up: [1.000000, 0.000000, 0.000000], ra: 0.366034, rb: 0.366034, ink_kind: 6.0, l0: 1.000000, l1: 0.000000)
+  emit Cone(a: o + [-1.732240, 4.987721, 0.385562], b: o + [-1.732240, 4.997722, 0.385562], up: [1.000000, 0.000000, 0.000000], ra: 0.399309, rb: 0.399309, ink_kind: 6.0, l0: 0.000000, l1: 0.000000)
+  emit Cone(a: o + [-0.829354, 3.043230, 0.475604], b: o + [-1.013872, 4.872735, 0.406674], up: [1.000000, 0.000000, 0.000000], ra: 0.160000, rb: 0.100000, ink_kind: 5.0, l0: 52.000000, l1: 0.000000)
+  emit Cone(a: o + [-1.013872, 5.222735, 0.406674], b: o + [-1.013872, 5.232735, 0.406674], up: [1.000000, 0.000000, 0.000000], ra: 0.516208, rb: 0.516208, ink_kind: 6.0, l0: 0.000000, l1: 0.000000)
+  emit Cone(a: o + [-0.563872, 4.922735, 0.706674], b: o + [-0.563872, 4.932735, 0.706674], up: [1.000000, 0.000000, 0.000000], ra: 0.378553, rb: 0.378553, ink_kind: 6.0, l0: 0.000000, l1: 0.000000)
+  emit Cone(a: o + [-1.413872, 4.972735, 0.056674], b: o + [-1.413872, 4.982735, 0.056674], up: [1.000000, 0.000000, 0.000000], ra: 0.412966, rb: 0.412966, ink_kind: 6.0, l0: 0.000000, l1: 0.000000)
+  emit Cone(a: o + [-0.397111, 2.759046, 0.889646], b: o + [-0.462453, 4.508916, 1.057321], up: [1.000000, 0.000000, 0.000000], ra: 0.160000, rb: 0.100000, ink_kind: 5.0, l0: 53.000000, l1: 0.000000)
+  emit Cone(a: o + [-0.462453, 4.858916, 1.057321], b: o + [-0.462453, 4.868917, 1.057321], up: [1.000000, 0.000000, 0.000000], ra: 0.489331, rb: 0.489331, ink_kind: 6.0, l0: 0.000000, l1: 0.000000)
+  emit Cone(a: o + [-0.012453, 4.558917, 1.357321], b: o + [-0.012453, 4.568917, 1.357321], up: [1.000000, 0.000000, 0.000000], ra: 0.358843, rb: 0.358843, ink_kind: 6.0, l0: 0.000000, l1: 0.000000)
+  emit Cone(a: o + [-0.862453, 4.608916, 0.707321], b: o + [-0.862453, 4.618917, 0.707321], up: [1.000000, 0.000000, 0.000000], ra: 0.391465, rb: 0.391465, ink_kind: 6.0, l0: 1.000000, l1: 0.000000)
+  emit Cone(a: o + [-5.504002, -2.050000, 5.047163], b: o + [-5.500452, 0.950000, 5.043613], up: [1.000000, 0.000000, 0.000000], ra: 0.720000, rb: 0.302400, ink_kind: 7.0, l0: 200.000000, l1: -1.350000)
+  emit Cone(a: o + [-5.523329, -2.050000, 6.136539], b: o + [-5.506634, 0.150000, 6.119844], up: [1.000000, 0.000000, 0.000000], ra: 0.500000, rb: 0.210000, ink_kind: 7.0, l0: 201.000000, l1: -1.350000)
+  emit Cone(a: o + [-5.416278, -2.050000, 7.016676], b: o + [-5.380252, -0.450000, 6.980649], up: [1.000000, 0.000000, 0.000000], ra: 0.360000, rb: 0.151200, ink_kind: 7.0, l0: 202.000000, l1: -1.350000)
+  emit Cone(a: o + [-6.992933, -1.138000, 1.922485], b: o + [-6.942933, -1.038000, 1.922485], up: [0.000000, 1.000000, 0.000000], ra: 0.200000, rb: 0.160000, ink_kind: 7.0, l0: 230.000000, l1: -1.338000)
+  emit Cone(a: o + [-7.194191, -1.138000, 1.094072], b: o + [-7.144191, -1.038000, 1.094072], up: [0.000000, 1.000000, 0.000000], ra: 0.270000, rb: 0.216000, ink_kind: 7.0, l0: 231.000000, l1: -1.408000)
+  beacon(o + [-8.691419, -0.850000, -1.488459], -0.978148, -0.207912)
+}
+# END GENERATED
+
+camera Main { at: [1.0, 3.0, 0.0]@World, radius: 30.0m, height: 4.0m, period: 40s, fov: 34deg }
+
+build {
+  bruiser([0.0, RIDE, 0.0])
+  emit Sea()
+  emit Sun(dir: dir([0.15, 0.8, 0.6]@World), color: [1.0, 1.0, 1.0])
+}
+
+# 20 draw kinds (the renderer's limit is 32); a `world` names the set and expands where the schedule lists kinds.
+world BruiserWorld { things: [Carapace, LegBone, ArmBone, GreatHand, Coil, CutterPalm, BrowHead, EyeBall, Lid, HoodBrow, Tusk, Antenna, Island, Cone, BeaconTower, Lantern, ShutterPiece, Gallery, Gull, Sea] }
+world BruiserCasters { things: [Carapace, LegBone, ArmBone, GreatHand, Coil, CutterPalm, BrowHead, EyeBall, Lid, HoodBrow, Tusk, Antenna, Island, Cone, BeaconTower, Lantern, ShutterPiece, Gallery, Gull] }
+
+schedule Main {
+  use_camera(Main)
+  reefback_woodblock_passes(BruiserWorld, BruiserCasters)
+}

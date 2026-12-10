@@ -1,0 +1,101 @@
+---
+name: continuum-pbr-craft
+description: >-
+  Author, upgrade, and verify Loft Continuum Materials and physically-grounded multi-bounce PBR
+  surfaces (0.2 mm to 20 m, 0 LOC in crates/). Use whenever building, wrapping, debugging, or
+  evaluating procedural/hybrid materials, textures, or PBR lighting in Loft.
+---
+
+# Loft Continuum Materials & PBR Craft Playbook
+
+Use this skill whenever you author a new material, upgrade an existing shader to **Loft Continuum Materials**, wire PBR into a 3D scene/hero sculpt, or run a material/lighting critique.
+
+Before touching any Rust code, read [design_docs/meta_engine.md](../../../design_docs/meta_engine.md) and [design_docs/continuum_materials.md](../../../design_docs/continuum_materials.md). **Every material system and renderer in Loft belongs in `stdlib/` (`0 LOC` in `crates/`).** Also read [docs/STUDIES.md](../../../docs/STUDIES.md) for the exact multi-bounce study layout, category catalog of forkable examples, WGSL include/binding contract, and `loft-tools serve /render` rules.
+
+---
+
+## 1. Choose the Right Material Tool First
+
+| Need | Use this `stdlib/` module | Do NOT do this |
+| --- | --- | --- |
+| **Hero stone, volcanic glass, granite, bark, metal (0.2 mm → 20 m)** | **`stdlib/materials/continuum.{loft,wgsl}`** (`2×256²` linear-moment pyramid, 3.33 MiB, `< 25 ms` Metal bake) + material recipe (`continuum_obsidian`, `continuum_granite`, `continuum_bark`) | Do NOT tile a single static scan at 1.8–20 m or write un-prefiltered live noise that shimmers at distance. |
+| **Upgrading an existing winning shader (e.g. `bark_wood_study.wgsl`, `granite_study.wgsl`)** | **WRAP** its proven high-res micro/meso evaluator directly into Continuum's `256²` deposit pass + add a causal macro layer to fix *only* the broken far scale! | **NEVER rewrite a proven photo-matched shader from scratch** — you will regress close-up craft into procedural slop (see `design_docs/meta_engine.md` Mistake 8). |
+| **Quick imported CC0 / photogrammetry pack (small patch)** | `stdlib/materials/pbr_pack.{loft,wgsl}` + `tools/fetch_cc0_packs.py` | Do NOT rely on offset-only Heitz–Neyret untiling to hide high-saliency knots/arches on directional bark or veined stone at `1,800 mm+`. |
+| **Individual leaves, ferns, grass blades** | `stdlib/textures/foliage_study.wgsl` (`leaf_chart_tissue`) + `stdlib/materials/foliage.{loft,wgsl}` + `stdlib/textures/bandlimit_lod.wgsl` | Do NOT paste a repeating leaf-litter texture across distinct leaf blades. |
+| **Hair, woven cloth, dielectric glints, general BSDF** | `stdlib/materials/{openpbr,hair_marschner,woven_cloth,glint_ggx}.wgsl` | Watch the far-hit loops in `openpbr_prepare` & `glint_ggx` (§5). |
+
+---
+
+## 2. The Causal 3-Scale Continuum Contract
+
+Never cross-fade two unrelated patterns across zoom levels — cracks will drift and pop. Always build three **causally coupled** layers on top of `stdlib/materials/continuum.{loft,wgsl}`:
+
+1. **Macro (`0.5 m – 20 m`, always live in 3D rest/world metres):**
+   - Models the surface's physical history: quarry joints, cooling fissures, conchoidal impact basins, flow strata, sparse hard-core branch wounds (`≥ 0.5 m` separation), gravity-advected runoff.
+   - Emits `ContinuumMacroState`: `d_seam_m`, `seam_tangent`, `plate_id`, `flow_dir`, `wear_mask`, `albedo_mean`, `r_base`, `facies_mix`, `macro_normal_ws`, `macro_height_m`.
+   - Keep **45–60% quiet faces** so real reflections and forms breathe; cap stationary isotropic noise at `< 25%` of macro pigment variance.
+2. **Meso (`5 mm – 500 mm`, GPU-prebaked `2×256²` linear-moment pyramid = `3.33 MiB`):**
+   - Pack 5×`u32` words/texel (`ContinuumRow`): linear RGB residual + coverage, `(s_u, s_v, height_mm, r⁴)`, and raw second moments `(s_u², s_u·s_v, s_v², secondary_mask)`.
+   - Run the 8 ordered f32 2×2 box reductions (`continuum_reduce_and_publish`). Because raw moments `(μ, Q)` are linear, ordinary box mips are **mathematically exact**.
+   - Sample via `continuum_tri_sample_meso` with `plate_id` offset so grain breaks cleanly across macro seams (`allow_rotate = true` for isotropic rock; `false` for directional bark/grain).
+   - Reconstruct covariance `C = Q − μμᵀ` in f32 (PSD clamped) and fold into `r_eff = (r⁴ + tr(C)/2)^(1/4)` in a **single ledger** (never double-fold Toksvig + moment variance!).
+3. **Micro (`< 5 mm` / `< 20 mm`, analytic infinite-res — skipped when unresolved!):**
+   - Gate strictly by projected pixel bandwidth (`continuum_band_active(fp.min_axis_m, f_min_cpm)`), **never** by hardcoded distance labels.
+   - Align micro detail causally to `d_seam_m` (chipped bevel lips, bright mineral infill, fine crazing right along the macro crack!) and `flow_dir`.
+   - Fold rejected micro slope variance smoothly via `continuum_fold_residual_variance`.
+
+---
+
+## 3. Multi-Part 3D Objects: Per-Rock Seeds & True 3D Projection
+
+A flat `480 mm` slab centered on one hero scar hides 3D model failures. Whenever attaching a Continuum material to a multi-part 3D sculpture or asset (like the 66-stone Monolith Golem):
+- **Give every part its own deterministic seed AND part-local coordinate frame** (e.g. `rock_seed = base_seed ^ continuum_hash(hit.id * 2654435761u + 17u)` + local basis from `RayBlocks[hit.id]`), sharing the exact same `3.33 MiB` `ContinuumBank` (**0 extra VRAM**!).
+- **Use true 3D orientation-aware projection** (triplanar/box basis or cylindrical `(u, v)` with periodic `0/2π` wrap for trunks) — **never** project macro fractures onto a single 2D XY plane that smears across curved forearms and flanks!
+- **Design 3-tier interest density** so no boulder looks like blank plastic and none looks cluttered:
+  - ~45–55% quiet sculpted mirror/clean facets,
+  - ~30–35% frequent delicate medium detail (fine veins, chamfer chatter, Wallner ripples, fibrous grain),
+  - ~15–20% sparse hero events (impact scars, major healed fissures, branch wounds).
+- **Couple multi-phase boundaries causally:** When mixing two phases (e.g., Basalt + Obsidian, Granite + Quartz vein), drive emergence directly from shared fissures, quarry seams, and broken fracture rims — **never** scatter disconnected random camo splotches!
+
+---
+
+## 4. Physical Cause > Noise Clichés (Banned Patterns)
+
+Reject these on sight — even if automated FFT or autocorrelation metrics pass:
+- Uniform **Voronoi polygon cobwebs** outlining every cell border.
+- **Concentric fingerprint bullseyes** or stamped radial **`*` stars**.
+- **Perlin cotton-ball mottling** covering `1,800 mm` rock faces.
+- **Geometric terrazzo confetti pills** for mineral crystals (use domain-warped jagged interlocking cleavage contacts + internal twinning).
+- **High-contrast painted zebra stripes** for subtle flow-banded minerals (*Obsidian Veil* must be whisper-quiet dark smoke inside deep glass).
+- **Smooth airbrushed woodgrain** or stacked uniform wavy horizontal lines on close-up bark.
+- **87% contrast crush into flat recolored clay** when trying to reduce noise (fix *aliasing* with bandlimiting/moments, never kill physical micro-contrast!).
+
+---
+
+## 5. Physically-Grounded Multi-Bounce PBR & GPU Hot-Path Rules
+
+1. **Always judge hero materials in multi-bounce HDR PBR studio lighting** (softboxes, grazing rake, real reflections, contact bounce) against real reference photographs — never trust a flat single-bounce diffuse preview.
+2. **Calibrate physical optics honestly:**
+   - Dielectric Fresnel from real IOR: `F₀ = ((η − 1)/(η + 1))²` (obsidian `η = 1.50 → F₀ = 0.04`).
+   - Keep AO and shadows strictly **out** of diffuse albedo.
+   - Respect each scene's value budget (never drop bright studio-calibrated albedos into dark-fantasy scenes without re-grading, and never map mm-scale textures onto 9 m floor boxes!).
+   - Advance ray-cone width across every secondary bounce (`continuum_advance_cone`) instead of reusing primary `fp`.
+3. **Avoid hidden far-hit GPU traps in Loft's stdlib:**
+   - `openpbr_prepare` calls a **128-sample `op_aniso_dfg`** whenever GGX axes differ.
+   - `glint_ggx` runs a **64-sample directional-albedo loop** even on its smooth shortcut.
+   - For unresolved far hits (`fp.min_axis_m >= donor_width_m`), route directly to the smooth isotropic GGX + terminal level-8 moment summary!
+   - Keep dielectric mica glints strictly energy-conserving: `f = (1 − a) * f_host + a * f_flake` (never add positive sparkle on top of a complete host lobe, and never set `metallic = 1` on mica!).
+
+---
+
+## 6. Mandatory Standardized Verification & Pairwise Archiving
+
+Before declaring any material done, verify **all six gates** and visually inspect every `.webp` with `read_file`:
+
+1. **Compile & Grammar (`0 LOC` in `crates/`):** `./target/lab/loft check` + `tools/check_loft_grammar.py` (Earley + llguidance) + empty `git diff --stat crates/`.
+2. **HDR & Seam Audit:** `0` non-finite HDR pixels across all frames; `0/2π` cylindrical seam error `< 0.001`; `3-way` triplanar normal tie continuous (`dot > 0.99999`).
+3. **Standardized Material Study Sheet (Same Layout Across Materials):**
+   - Multi-scale (`12 mm / 96 mm / 480 mm / 1,800 mm / 10 m`), Multi-seed (`Seed 1–3`), Anchored Zoom (`1,800 mm → 6 mm`), Multi-bounce HDR 3D Sphere + Beveled Block (+ Trunk Cylinder for bark) under Film Studio & Grazing Rake, PBR AOVs (`Albedo · Normal · Roughness · Beauty`), and side-by-side Real Photo comparison.
+4. **Standardized 3D Hero Object ("Sets of Golems"):** Exact same Monolith Golem camera, 66-part geometry, and multi-bounce HDR rig (Full Hero + `2.5×` Face/Shoulder Close-Up) so materials compare apples-to-apples for pairwise aesthetic voting.
+5. **Inline Comments & Motivated Commits:** Comment every tuned physical choice in `.wgsl`/`.loft` explaining *why*, and commit with a `Motivation:` body recording what broke before and what gate passed.
+6. **Archive Both Wins & Regressions:** Preserve renders, frozen `.loft`/`.wgsl` sources, and `pair/*` tags under `out/pairwise_*` so every iteration trains future pairwise aesthetic models.

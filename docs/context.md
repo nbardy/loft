@@ -4,15 +4,19 @@ Loft is a sound GPU meta-engine: one compiler + one generic `wgpu` runner; all r
 
 ## 1. Scene & Geometry Authoring
 - **Kinds & rows:** Declare `kind Name @Space (col: ty, ...)`; populate in `build { build for i in 0..n { emit Name(...) } }` or `import_table`. Column defaults (`r: m > 0m = 0.35m`) cut repetition.
-- **Unified `shape(q, n)` (preferred for multi-material heroes):** Write ONE CSG+material tree:
-  ```loft
+- **Unified `shape(q, n)` (preferred for multi-material heroes):** Write ONE CSG+material tree inside a `kind`:
+
+```loft
+kind Badge @World (at: p3@World, r: f > 0, a: p3@World, b: p3@World) {
   shape(q, n) {
     union(0.04) {
-      sphere(q - at, r) with body_bsdf
-      capsule(q, a, b, 0.08) with trim_bsdf
+      sphere(q - at, r) with lambert([0.35, 0.34, 0.32])
+      capsule(q, a, b, 0.08) with ggx([0.12, 0.12, 0.13], 0.25, 0.0)
     }
   }
-  ```
+}
+```
+
   Supports `union`, `union(k)`, `subtract`, `subtract(k)`, `intersect`, `intersect(k)` with sound Lipschitz bounds and exact material selection. Separate `trace(p)` + `material(p, n)` also works.
 - **Spaces & units:** `p3@S` points, `v3@S` offsets, `d3@S` directions, `n3@S` normals, `xf@A>B` transforms; units `m`, `s`, `rad`, `deg`. Only point literals take `@S` (`[x, y, z]@S`); offsets inherit the adjacent space. Midpoint: `mix(a, b, 0.5)`. Centered shapes take `p - c` (`sphere`, `box_sdf`, `round_box`, `ellipsoid`); segment/curve shapes take `(p, a, b, ...)` (`capsule`, `round_cone`, `taper`, `bezier_taper`). Use `shell(d, half_thickness)` for thin walls (`2 * half_thickness`) and `plane_cut(p, origin, normal)` only inside `intersect`/`max`/`smax` (never bare). Divisors need `> 0`; keep surfaces finite (`round_box`, never endless planes).
 - **Syntax:** `#` comments; `for i in 0..n` (`i: u`, cast via `f32(i)`/`i32(i)`); `if`/`else`, `match`, `select(f, t, cond)`; `let` (immutable), `var` (mutable); `;` separates inline statements; `array[T, N]`; GPU tables `Table<Row>` (or `[Row]`).
@@ -20,6 +24,9 @@ Loft is a sound GPU meta-engine: one compiler + one generic `wgpu` runner; all r
 ## 2. Materials & Styles
 - Stack lobes with `+`; blend BSDFs with `mix_bsdf(a, b, t)` or `select(false_b, true_b, cond)`. Stock lobes (`lambert`, `ggx`, `coat`, `sheen`, `sss`, `film`, `emit_lobe`, `ggx_bump`, `coat_bump`, `sheen_bump`) omit trailing `(n, v, l)`; custom lobes end with `(..., n: rgb, v: rgb, l: rgb)`.
 - Bump/pattern helpers: `stdlib::noise::pattern::{warped_fbm, cloth_bump, feather_bump, stone_bump, hammered_bump}` (return `v4(tilt, height)` for `*_bump` lobes). PBR recipes: `stdlib/materials/{bsdf,automotive}.loft` (`clearcoat_metallic`, `fresnel_glass_tint`, `heated_brake_rotor`, `wet_asphalt_finish`, `tire_rubber`), `stdlib/foliage/trees.loft` (`foliage_leaf`, `tree_bark`), `stdlib/styles/`.
+- Import assets with `tools/fetch_cc0_packs.py` and `tools/import_{pbr_pack,mtlx,blend,shader,shadergraph,fal_patina}.py` (CC0, image maps, MaterialX, Blender, GLSL/SPIR-V/Shadertoy, Unity ShaderGraph, fal.ai). `stdlib/materials/pbr_pack` adds mips, Toksvig roughness and Heitz–Neyret untiling.
+- Use extended `openpbr` (F82, coat normals/darkening, bent normals) and the `hair_marschner`, `glint_ggx` and `woven_cloth` lobes from `stdlib/materials/`.
+- Choose AA per pipeline. Use ray-cone and geometry footprints with `stdlib/textures/bandlimit_lod` (`strength = 0.0` bypass). See `docs/BANDLIMIT_AND_AA.md`.
 
 ## 3. Schedules, Direct Naga Shaders & Native `.glb`
 - **Fork engines:** `loft fork engines/realtime my_engine.loft` (`woodblock`, `reference`, `act`, `roam`, `raster_pbr`).
@@ -71,6 +78,7 @@ schedule Print {
 ## 5. Verify Look, Soundness & Speed
 - `loft check|lint|show --plan` · `loft play scene.loft --watch` (sub-100 ms reload; also `.glb`) · `loft still scene.loft out.png [--aov albedo|normal]` · `loft clip|profile` · `loft bench model.glb`.
 - Exit codes: 0 ok, 1 compile, 2 truth, 3 parity, 4 load, 5 usage, 6 device, 7 budget.
+- Pick source scenes from the canonical hero roster and check the deprecated look-alikes. See `docs/CORE_RENDERS.md`.
 
 ## Five Silent Picture Mistakes
 - **Misplaced geometry:** Verify axes, pose, and metre scale; map mirrors create fresh spaces.

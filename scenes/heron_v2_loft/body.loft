@@ -1,0 +1,33 @@
+# A live clay core. Garment shells and visible bone have independent surfaces.
+# Staff arm: shoulder -> long upper arm angled out and down -> bent elbow under the capelet
+# -> forearm rising to the grip -> flared cuff with a hanging dagged drape; its hollow mouth
+# releases the slender wrist. Generated with the hand rows in strokes.json from one pose.
+fn staff_sleeve(p: p3@World) -> f {
+  let upper = bezier_taper(p,[0.0720,0.0790,-0.0060]@World,[0.0966,0.0269,-0.0590]@World,[0.1012,-0.0252,-0.1081]@World,0.0215,0.0158)
+  let fore = bezier_taper(p,[0.1012,-0.0252,-0.1081]@World,[0.1164,-0.0144,-0.0966]@World,[0.1316,0.0024,-0.0852]@World,0.0155,0.0122)
+  let cuff = taper(p,[0.1316,0.0024,-0.0852]@World,[0.1510,0.0200,-0.0707]@World,0.0122,0.0186)
+  let drape = bezier_taper(p,[0.1316,-0.0026,-0.0852]@World,[0.1523,0.0052,-0.0697]@World,[0.1445,-0.0158,-0.0755]@World,0.0108,0.0022)
+  let mouth = taper(p,[0.1420,0.0118,-0.0775]@World,[0.1575,0.0259,-0.0658]@World,0.0088,0.0114)
+  ssub(smin(smin(upper,fore,0.006),smin(cuff,drape,0.005),0.005),mouth,0.0022)
+}
+# Off arm hangs inside the mantle opening; a short bell cuff frames the relaxed hand.
+fn off_sleeve(p: p3@World) -> f {
+  let slack = bezier_taper(p,[-0.065,0.074,0]@World,[-0.097,0.025,0.016]@World,[-0.0984,-0.0336,0.0510]@World,0.027,0.0125)
+  let bell = taper(p,[-0.0984,-0.0336,0.0510]@World,[-0.0996,-0.0444,0.0572]@World,0.0118,0.0150)
+  let mouth = taper(p,[-0.0984,-0.0336,0.0510]@World,[-0.1016,-0.0612,0.0670]@World,0.0074,0.0094)
+  ssub(smin(slack,bell,0.005),mouth,0.0022)
+}
+pub fn habit(p: p3@World, nape_setback: f) -> f {
+  let torso = ellipsoid(p-[0,0.024,-0.006]@World,[0.061,0.108,0.045])
+  let shoulder = ellipsoid(p-[0,0.080,-0.011]@World,[0.091,0.033,0.046])
+  let neck = bezier_taper(p,[0,0.078,-0.010]@World,[0.008,0.133,-0.068]@World,[-0.010,0.167,-0.035]@World,0.039,0.027)
+  let nape = bezier_taper(p,[-0.010,0.167,-0.035]@World,[-0.023,0.190,-0.024]@World,[-0.013,0.199,0.036-nape_setback]@World,0.028,0.022)
+  let under = clamp((-p.y-0.012)/0.197,0.0,1.0)
+  let ring = atan2(p.x,p.z+0.006)
+  let fold = 0.0037*cos(8.0*ring+2.0*under)+0.0023*cos(5.0*ring-3.0*under)
+  let apron = length([0.94*p.x,1.14*(p.z+0.006)])-(0.042+0.014*under+fold)
+  let hem = -0.168 + 0.020*sin(ring+0.7) + 0.010*cos(3.0*ring+0.3) + 0.030*smoothstep(0.012,0.063,p.x) - p.y
+  let tunic = max(apron,max(hem,p.y-0.018))
+  let vest = smin(smin(torso,shoulder,0.015),tunic,0.013)
+  smin(smin(vest,smin(neck,nape,0.010),0.011),min(off_sleeve(p),staff_sleeve(p)),0.010)
+}

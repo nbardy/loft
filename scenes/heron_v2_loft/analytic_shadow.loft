@@ -1,0 +1,10 @@
+target MoonResolved: rgba16f view
+pub schedule analytic_penumbra(soft = 4.0) {
+  pass stone_and_jaw_moon reads [FrameUniform,ColorHdr,Vis64,ShadowMap] writes [MoonResolved] {
+    draw("analytic_shadow.wgsl","vs_resolve","fs_resolve",vertices: 3,cull: none,blend: opaque,
+      shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",soft: soft,skip: if aov != beauty { 1 } else { 0 })
+  }
+  pass store_moon reads [MoonResolved] writes [ColorHdr] {
+    draw("store_moon.wgsl","vs_store","fs_store",vertices: 3,cull: none,blend: opaque,source: "MoonResolved")
+  }
+}

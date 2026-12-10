@@ -1,0 +1,227 @@
+{
+  "spec_id": "obsidian_gorilla_volcano_v4",
+  "title": "Obsidian Gorilla v4: 5 True-Obsidian Face Variances + 5 Volcano-Emergence Gorilla-Wizard Motion Variances (3-Model Tracked Swarm)",
+  "spec_doc": "specs/obsidian_gorilla_volcano_v4.md",
+  "rollout_root": "/Users/nicholasbardy/git/loft/out/rollouts",
+  "base_branch": "rollout/gorilla-face-walk-v4-base",
+  "default_model": "gpt-6.2-astra",
+  "default_reasoning_effort": "high",
+  "onboarding_docs": [
+    "AGENT_CARD.md",
+    ".agents/skills/sdf-character-craft/SKILL.md",
+    ".agents/skills/continuum-pbr-craft/SKILL.md",
+    ".agents/skills/motion-craft/SKILL.md"
+  ],
+  "studies": [
+    {
+      "id": "face_01_pure_black_glass",
+      "wave": 1,
+      "engine": "multi_bounce_hdr",
+      "title": "Face 01: 98% Pure Jet-Black Conchoidal Obsidian Glass Monolith",
+      "base_files": [
+        "scenes/monolith_golem/main.loft",
+        "scenes/monolith_golem/composite.loft",
+        "scenes/monolith_golem/composite_part.wgsl",
+        "scenes/monolith_golem/socket_cut.wgsl",
+        "scenes/monolith_golem/molten.wgsl",
+        "stdlib/materials/granite_obsidian.wgsl",
+        "scenes/monolith_golem/capture_grounded.py"
+      ],
+      "goal": "Fix the 'grey granite with black streaks' problem completely and sculpt Face Archetype 01: 98% PURE JET-BLACK VOLCANIC GLASS OBSIDIAN (deep obsidian albedo 0.002-0.008, glossy conchoidal ripple cleavage roughness 0.05-0.16, crisp dark volcanic specular, <2% dark charcoal seam lines — ZERO pale grey granite!). Sculpt head_sculpt() in scenes/monolith_golem/main.loft for a fierce, monolithic silverback silhouette: heavy overhanging razor-faceted brow shelf, deep recessed sockets, bold dark obsidian nasal keel, broad prognathic jaw. Keep orbital lava 100% dark at Rest (0) and blazing amber->crimson strictly inside carved orbital fissures at Roar Peak (3). Render & visually inspect renders/face_hero_sheet.webp (full body + 2.5x face close-up + obsidian studio specimen), renders/face_roar_5step.webp (Rest -> Rumble -> Onset -> Roar Peak -> Settle), renders/metrics.json (including obsidian pixel/phase fraction & zero rest-lava audit), and NOTES.md.",
+      "deliverables": [
+        "renders/face_hero_sheet.webp",
+        "renders/face_roar_5step.webp",
+        "renders/metrics.json",
+        "NOTES.md"
+      ]
+    },
+    {
+      "id": "face_02_flared_nostril_king",
+      "wave": 1,
+      "engine": "multi_bounce_hdr",
+      "title": "Face 02: 92% Glossy Obsidian + Chipped Basalt Rims — Flared-Nostril Silverback King",
+      "base_files": [
+        "scenes/monolith_golem/main.loft",
+        "scenes/monolith_golem/composite.loft",
+        "scenes/monolith_golem/composite_part.wgsl",
+        "scenes/monolith_golem/socket_cut.wgsl",
+        "scenes/monolith_golem/molten.wgsl",
+        "stdlib/materials/granite_obsidian.wgsl",
+        "scenes/monolith_golem/capture_grounded.py"
+      ],
+      "goal": "Eliminate pale grey granite and sculpt Face Archetype 02: 92% DEEP JET-BLACK VOLCANIC OBSIDIAN + 8% chipped charcoal-black volcanic bevel edges (never pale grey!). Sculpt an unmistakable royal silverback face matching our GOLD 3D FDTD flared-nostril gorilla audio: prominent sculpted flared nostrils carved into a broad obsidian muzzle, massive squared jaw, high sagittal skull crest, fierce shadowed eyes. Ensure zero lava leak at Rest and dramatic carved orbital magma glow at Roar Peak. Render & visually inspect renders/face_hero_sheet.webp, renders/face_roar_5step.webp, renders/metrics.json, and NOTES.md.",
+      "deliverables": [
+        "renders/face_hero_sheet.webp",
+        "renders/face_roar_5step.webp",
+        "renders/metrics.json",
+        "NOTES.md"
+      ]
+    },
+    {
+      "id": "face_03_volcanic_wizard_crown",
+      "wave": 1,
+      "engine": "multi_bounce_hdr",
+      "title": "Face 03: 90% Stratified Obsidian Plates — Gorilla-Wizard Jagged Crown & Orbital Channels",
+      "base_files": [
+        "scenes/monolith_golem/main.loft",
+        "scenes/monolith_golem/composite.loft",
+        "scenes/monolith_golem/composite_part.wgsl",
+        "scenes/monolith_golem/socket_cut.wgsl",
+        "scenes/monolith_golem/molten.wgsl",
+        "stdlib/materials/granite_obsidian.wgsl",
+        "scenes/monolith_golem/capture_grounded.py"
+      ],
+      "goal": "Eliminate pale grey granite and sculpt Face Archetype 03: 90% STRATIFIED BLACK OBSIDIAN SLABS + 10% dark columnar volcanic basalt crevices (dark obsidian-dominant, zero grey stone!). Sculpt an iconic 'Obsidian Gorilla Wizard' visage: dramatic swept-up obsidian brow horns / jagged tectonic crown plates framing the cranium, intense sunken eyes, sculpted cheekbones, and deep geometric carved orbital magma channels that sit pitch-black at Rest and blaze like volcanic runes during Roar & Wizard Summon. Render & visually inspect renders/face_hero_sheet.webp, renders/face_roar_5step.webp, renders/metrics.json, and NOTES.md.",
+      "deliverables": [
+        "renders/face_hero_sheet.webp",
+        "renders/face_roar_5step.webp",
+        "renders/metrics.json",
+        "NOTES.md"
+      ]
+    },
+    {
+      "id": "face_04_molten_slag_titan",
+      "wave": 1,
+      "engine": "multi_bounce_hdr",
+      "title": "Face 04: 82% Quenched Black Obsidian + 18% Charred Pahoehoe Basalt Crust — Ancient Titan",
+      "base_files": [
+        "scenes/monolith_golem/main.loft",
+        "scenes/monolith_golem/composite.loft",
+        "scenes/monolith_golem/composite_part.wgsl",
+        "scenes/monolith_golem/socket_cut.wgsl",
+        "scenes/monolith_golem/molten.wgsl",
+        "stdlib/materials/granite_obsidian.wgsl",
+        "scenes/monolith_golem/capture_grounded.py"
+      ],
+      "goal": "Replace pale granite with true dark volcanic geology and sculpt Face Archetype 04: 82% QUENCHED JET-BLACK OBSIDIAN GLASS + 18% dark charred ropy pahoehoe volcanic crust (charcoal-black, albedo <0.025, NEVER light grey!). Sculpt an ancient, stoic, colossal silverback elder face: heavy weathered brow furrows, wide brutal cheekbones, deep-set solemn eyes, massive battle-chipped chin, and roar-only glowing magma cracks emerging from the sockets. Render & visually inspect renders/face_hero_sheet.webp, renders/face_roar_5step.webp, renders/metrics.json, and NOTES.md.",
+      "deliverables": [
+        "renders/face_hero_sheet.webp",
+        "renders/face_roar_5step.webp",
+        "renders/metrics.json",
+        "NOTES.md"
+      ]
+    },
+    {
+      "id": "face_05_razor_fang_berserker",
+      "wave": 1,
+      "engine": "multi_bounce_hdr",
+      "title": "Face 05: 95% Razor Obsidian Shards — Snarling Fang Berserker Gorilla",
+      "base_files": [
+        "scenes/monolith_golem/main.loft",
+        "scenes/monolith_golem/composite.loft",
+        "scenes/monolith_golem/composite_part.wgsl",
+        "scenes/monolith_golem/socket_cut.wgsl",
+        "scenes/monolith_golem/molten.wgsl",
+        "stdlib/materials/granite_obsidian.wgsl",
+        "scenes/monolith_golem/capture_grounded.py"
+      ],
+      "goal": "Eliminate pale grey granite and sculpt Face Archetype 05: 95% RAZOR-SHARP MIRROR-BLACK OBSIDIAN SHARDS (ultra-high contrast between jet-black conchoidal glass cleavage and tiny 5% matte black volcanic rind). Sculpt a terrifying berserker gorilla face: aggressive forward-thrust snout, sculpted snarling upper lip revealing jagged obsidian fangs/canines when the jaw gapes on Roar Peak, razor-sharp angular brow ridge, and fiery crimson socket/maw glow at peak roar (0 glow at rest). Render & visually inspect renders/face_hero_sheet.webp, renders/face_roar_5step.webp, renders/metrics.json, and NOTES.md.",
+      "deliverables": [
+        "renders/face_hero_sheet.webp",
+        "renders/face_roar_5step.webp",
+        "renders/metrics.json",
+        "NOTES.md"
+      ]
+    },
+    {
+      "id": "emerge_01_violent_lunge_slam",
+      "wave": 2,
+      "engine": "fast_motion_preview",
+      "title": "Volcano Emergence 01: Violent One-Arm Vault Launch -> Ground Slam -> Chest-Pound Roar -> Wizard Eruption",
+      "base_files": [
+        "scenes/monolith_golem/fast_motion_preview.loft",
+        "scenes/monolith_golem/motion_preview.loft",
+        "scenes/monolith_golem/motion_pose.wgsl",
+        "scenes/monolith_golem/motion_clay.wgsl",
+        "scenes/monolith_golem/render_grounded_v3.py"
+      ],
+      "goal": "Build the full 8.5s Volcano-Emergence Gorilla-Wizard fast preview (0 LOC in crates/, libx264 -pix_fmt yuv420p -crf 18 -movflags +faststart, TRUE dark obsidian body shading!): Archetype 01 (Violent Explosive Lunge). Beat 1 (0.0-1.3s): Bubbling molten volcanic crater in midground/background with swelling lava domes. Beat 2 (1.3-2.3s): Giant obsidian right arm SHOOTS straight up out of the magma and SLAMS/GRABS the jagged basalt crater rim (real contact, 0 IK snap!). Beat 3 (2.3-3.9s): Explosive one-arm vault LAUNCHES the entire 66-rock obsidian gorilla airborne over the rim and SLAMS hard onto the foreground basalt ground with heavy landing compression & camera shake. Beat 4 (3.9-5.9s): Rises into wide-jaw roar while pounding his chest rapidly — eyes & orbital cracks ignite amber->crimson. Beat 5 (5.9-8.5s): Throws BOTH ARMS HIGH TO THE SKY like an obsidian gorilla wizard, triggering a massive vertical lava fountain + shockwave explosion from the volcano directly behind him! Deliver renders/volcano_emerge_h264.mp4, renders/director_contact_12f.webp, renders/motion_audit.json, and NOTES.md.",
+      "deliverables": [
+        "renders/volcano_emerge_h264.mp4",
+        "renders/director_contact_12f.webp",
+        "renders/motion_audit.json",
+        "NOTES.md"
+      ]
+    },
+    {
+      "id": "emerge_02_heavy_colossus_haul",
+      "wave": 2,
+      "engine": "fast_motion_preview",
+      "title": "Volcano Emergence 02: Dread Heavy Two-Arm Haul -> Seismic Drop-Slam -> Booming Chest Roar -> Ritual Eruption",
+      "base_files": [
+        "scenes/monolith_golem/fast_motion_preview.loft",
+        "scenes/monolith_golem/motion_preview.loft",
+        "scenes/monolith_golem/motion_pose.wgsl",
+        "scenes/monolith_golem/motion_clay.wgsl",
+        "scenes/monolith_golem/render_grounded_v3.py"
+      ],
+      "goal": "Build the full 8.5s Volcano-Emergence Gorilla-Wizard fast preview (0 LOC in crates/, H.264, true dark obsidian shading!): Archetype 02 (20-Ton Heavy Colossus Haul). Beat 1 (0.0-1.5s): Slow ominous bubbling volcano crater. Beat 2 (1.5-2.8s): Colossal arm punches up through magma and clamps onto crater lip, followed by the second hand gripping the rim with visible massive weight strain. Beat 3 (2.8-4.4s): Heaves his massive obsidian bulk over the basalt rim and drops forward into an earth-shattering knuckle+foot ground slam with heavy camera tremor. Beat 4 (4.4-6.3s): Deep booming chest-pound roar with glowing amber->crimson eyes & orbital cracks. Beat 5 (6.3-8.5s): Slow, majestic ritualistic raising of both massive obsidian arms overhead like an ancient volcano wizard as the entire caldera behind him erupts skyward! Deliver renders/volcano_emerge_h264.mp4, renders/director_contact_12f.webp, renders/motion_audit.json, and NOTES.md.",
+      "deliverables": [
+        "renders/volcano_emerge_h264.mp4",
+        "renders/director_contact_12f.webp",
+        "renders/motion_audit.json",
+        "NOTES.md"
+      ]
+    },
+    {
+      "id": "emerge_03_predator_claw_leap",
+      "wave": 2,
+      "engine": "fast_motion_preview",
+      "title": "Volcano Emergence 03: Coiled Rim-Grab Spring Leap -> Sliding Knuckle Slam -> Roar -> Twin-Plume Wizard Blast",
+      "base_files": [
+        "scenes/monolith_golem/fast_motion_preview.loft",
+        "scenes/monolith_golem/motion_preview.loft",
+        "scenes/monolith_golem/motion_pose.wgsl",
+        "scenes/monolith_golem/motion_clay.wgsl",
+        "scenes/monolith_golem/render_grounded_v3.py"
+      ],
+      "goal": "Build the full 8.5s Volcano-Emergence Gorilla-Wizard fast preview (0 LOC in crates/, H.264, true dark obsidian shading!): Archetype 03 (Predatory High-Arc Leap). Beat 1 (0.0-1.2s): Violently bubbling lava crater. Beat 2 (1.2-2.2s): Arm rockets out, grabs edge, second hand hooks rim and coils tight like a panther-gorilla. Beat 3 (2.2-3.8s): Springs HIGH out of the volcano in a dramatic parabolic silhouette arc and lands in a forward-skidding 4-point knuckle slam onto the foreground basalt. Beat 4 (3.8-5.9s): Low-slung predatory roar rising into fierce two-fisted chest beats with blazing glowing eyes & orbital cracks. Beat 5 (5.9-8.5s): Snaps upright throwing clawed obsidian hands skyward in a wizard-summon pose as twin incandescent volcanic jets & mushroom plume explode behind him! Deliver renders/volcano_emerge_h264.mp4, renders/director_contact_12f.webp, renders/motion_audit.json, and NOTES.md.",
+      "deliverables": [
+        "renders/volcano_emerge_h264.mp4",
+        "renders/director_contact_12f.webp",
+        "renders/motion_audit.json",
+        "NOTES.md"
+      ]
+    },
+    {
+      "id": "emerge_04_shaman_obsidian_wizard",
+      "wave": 2,
+      "engine": "fast_motion_preview",
+      "title": "Volcano Emergence 04: Rim Burst -> Stomp Descent -> Glowing-Eye Roar -> Grand Shaman Arm-Sweep Detonation",
+      "base_files": [
+        "scenes/monolith_golem/fast_motion_preview.loft",
+        "scenes/monolith_golem/motion_preview.loft",
+        "scenes/monolith_golem/motion_pose.wgsl",
+        "scenes/monolith_golem/motion_clay.wgsl",
+        "scenes/monolith_golem/render_grounded_v3.py"
+      ],
+      "goal": "Build the full 8.5s Volcano-Emergence Gorilla-Wizard fast preview (0 LOC in crates/, H.264, true dark obsidian shading!): Archetype 04 (Obsidian Gorilla Shaman-Wizard). Beat 1 (0.0-1.3s): Bubbling incandescent magma caldera. Beat 2 (1.3-2.5s): Arm shoots up piercing the magma skin, grabs the basalt rim, pulls head & massive shoulders out looking straight at camera. Beat 3 (2.5-4.0s): Launches off the rim and lands in an authoritative seismic ground slam. Beat 4 (4.0-5.8s): Eyes ignite brilliant crimson + carved cracks blaze during a defiant chest-pounding roar. Beat 5 (5.8-8.5s): Sweeps both arms outward then HIGH UPWARD in a theatrical gorilla-wizard conjuring gesture — camera pulls wide/low-angle as the volcano behind him detonates in a colossal incandescent fireball & ash shockwave! Deliver renders/volcano_emerge_h264.mp4, renders/director_contact_12f.webp, renders/motion_audit.json, and NOTES.md.",
+      "deliverables": [
+        "renders/volcano_emerge_h264.mp4",
+        "renders/director_contact_12f.webp",
+        "renders/motion_audit.json",
+        "NOTES.md"
+      ]
+    },
+    {
+      "id": "emerge_05_berserker_catapult",
+      "wave": 2,
+      "engine": "fast_motion_preview",
+      "title": "Volcano Emergence 05: Magma Geyser Curtain -> Twisting Catapult Slam -> Feral Chest Pound -> Shockwave Eruption",
+      "base_files": [
+        "scenes/monolith_golem/fast_motion_preview.loft",
+        "scenes/monolith_golem/motion_preview.loft",
+        "scenes/monolith_golem/motion_pose.wgsl",
+        "scenes/monolith_golem/motion_clay.wgsl",
+        "scenes/monolith_golem/render_grounded_v3.py"
+      ],
+      "goal": "Build the full 8.5s Volcano-Emergence Gorilla-Wizard fast preview (0 LOC in crates/, H.264, true dark obsidian shading!): Archetype 05 (Berserker Catapult). Beat 1 (0.0-1.2s): Violent pre-eruption bubbling magma geyser inside the crater. Beat 2 (1.2-2.2s): Huge obsidian arm blasts straight through the lava curtain and clamps onto the crater rim with explosive energy. Beat 3 (2.2-3.8s): Twisting catapult launch straight out of the caldera slamming both fists down onto the basalt ground (maximum impact tremor). Beat 4 (3.8-5.8s): Feral double-time chest pound + screaming eye-glow crimson roar. Beat 5 (5.8-8.5s): Flings both obsidian arms wide and straight up overhead in chaotic wizard triumph as the volcano behind him erupts in a blinding lava column & shockwave ring! Deliver renders/volcano_emerge_h264.mp4, renders/director_contact_12f.webp, renders/motion_audit.json, and NOTES.md.",
+      "deliverables": [
+        "renders/volcano_emerge_h264.mp4",
+        "renders/director_contact_12f.webp",
+        "renders/motion_audit.json",
+        "NOTES.md"
+      ]
+    }
+  ]
+}

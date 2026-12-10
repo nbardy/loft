@@ -1,23 +1,30 @@
 # Chiang cylindrical fiber. Directions point away, +X runs root to tip,
 # +Z is the ribbon normal. Absorption is linear RGB per fiber radius.
+# context Chiang fiber absorption, longitudinal and azimuthal roughness, IOR, and geometry
 pub struct HairParams {
   sigma_a: rgb, beta_m: f, beta_n: f, eta: f, alpha_rad: f, h: f
 }
 
+# context Brown hair preset with moderate fiber roughness
 pub fn hair_defaults() -> HairParams =
   wgsl() -> HairParams { return hair_defaults(); }
 
+# context Convert eumelanin and pheomelanin to RGB absorption per fiber radius
 pub fn hair_sigma_from_melanin(eumelanin: f, pheomelanin: f) -> rgb =
   wgsl(eumelanin: f, pheomelanin: f) -> rgb { return hair_sigma_from_melanin(eumelanin,pheomelanin); }
 
+# context Fit fiber absorption from linear reflectance and azimuthal roughness
 pub fn hair_sigma_from_reflectance(base_color: rgb, beta_n: f) -> rgb =
   wgsl(base_color: rgb, beta_n: f) -> rgb { return hair_sigma_from_reflectance(base_color,beta_n); }
 
+# context Evaluate the unprojected BSDF in the local fiber frame
 pub fn hair_eval(p: HairParams, wo: v3, wi: v3) -> rgb =
   wgsl(p: HairParams, wo: v3, wi: v3) -> rgb { return hair_eval(p,wo,wi); }
 
+# context Evaluate fiber BSDF from world directions and root-to-tip tangent
 pub fn hair_eval_world(p: HairParams, tangent: v3, v: v3, l: v3) -> rgb =
   wgsl(p: HairParams, tangent: v3, v: v3, l: v3) -> rgb { return hair_eval_world(p,tangent,v,l); }
 
+# context Cosine-weighted fiber scattering, finite at ribbon grazing angles
 pub fn hair_scattering(p: HairParams, wo: v3, wi: v3) -> rgb =
   wgsl(p: HairParams, wo: v3, wi: v3) -> rgb { return hair_scattering(p,wo,wi); }

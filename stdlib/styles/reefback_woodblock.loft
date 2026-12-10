@@ -1,0 +1,122 @@
+# Exact 1-to-1 Loft v1 port of Phase-5 TS woodblock style (`753f5fc6:src/style/{woodblock,sky,sea}.ts`).
+# Zero shiny plastic specular: flat mineral `n.ink` pigments, crisp indigo overprint shadows
+# (shadowIndigo=0.42, shadowValue=0.78, black=0.10), exact SUNSET sky (4 washes + flat crimson
+# sun disc + 3 ink-outlined cream cloud bands), and exact WOODBLOCK_SEA swell contour lines.
+use stdlib::post::display::{paper_grain}
+use stdlib::noise::value::{noise2}
+
+# Exact TS n.ink woodblock palette constants (examples/bosses/titan/numbers.ts)
+pub const INK_BLACK: rgb = [0.075, 0.07, 0.09]
+pub const INK_INDIGO: rgb = [0.13, 0.20, 0.37]
+pub const INK_CREAM: rgb = [0.93, 0.88, 0.75]
+pub const INK_BRICK: rgb = [0.66, 0.22, 0.13]
+pub const INK_BRICK_DARK: rgb = [0.42, 0.12, 0.09]
+pub const INK_MOSS: rgb = [0.47, 0.56, 0.24]
+pub const INK_MOSS_DEEP: rgb = [0.20, 0.32, 0.17]
+pub const INK_STONE: rgb = [0.70, 0.63, 0.50]
+pub const INK_BARK: rgb = [0.30, 0.20, 0.14]
+pub const INK_CORAL: rgb = [0.86, 0.56, 0.46]
+pub const INK_LACQUER: rgb = [0.14, 0.10, 0.12]
+pub const INK_STRAW: rgb = [0.86, 0.79, 0.58]
+pub const INK_STRAW_DARK: rgb = [0.52, 0.43, 0.27]
+pub const INK_THORN: rgb = [0.34, 0.31, 0.20]
+pub const INK_THORN_DARK: rgb = [0.15, 0.13, 0.09]
+pub const INK_SHRINE: rgb = [0.80, 0.16, 0.10]
+pub const INK_SHRINE_DARK: rgb = [0.42, 0.07, 0.06]
+pub const INK_PAPER: rgb = [0.97, 0.86, 0.60]
+pub const INK_MUSSEL: rgb = [0.15, 0.19, 0.31]
+pub const INK_KELP: rgb = [0.43, 0.46, 0.17]
+pub const INK_CORAL_DEEP: rgb = [0.80, 0.33, 0.27]
+pub const INK_MAW: rgb = [0.25, 0.06, 0.08]
+pub const INK_TONGUE: rgb = [0.70, 0.30, 0.30]
+
+# Exact TS WOODBLOCK_SEA deep palette (`753f5fc6:src/style/woodblock.ts`)
+pub const SEA_DEEP: rgb = [0.08, 0.17, 0.30]
+pub const SEA_TROUGH: rgb = [0.055, 0.12, 0.24]
+pub const SEA_LINE: rgb = [0.80, 0.68, 0.52]
+
+# Exact TS `overprinted` rule (`753f5fc6:src/style/woodblock.ts` L237-240):
+# Lit side prints flat pigment; shadow side overprints with indigo (amount=0.42) * value (0.78);
+# paints darker than black=0.10 luminance print the key black on both sides.
+pub fn reefback_woodblock_pigment(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  let lit = smoothstep(-0.015, 0.015, dot(n, sun)) * smoothstep(0.4, 0.6, shadow)
+  let base = eval_bsdf(b, n, v, n) * 3.14159265
+  let luma = dot(base, [0.2126, 0.7152, 0.0722])
+  let sh = mix(base, INK_INDIGO, 0.42) * 0.78
+  let body = mix(INK_BLACK, mix(sh, base, lit), smoothstep(0.095, 0.105, luma))
+  # Subtle crevice darkening only; main keyline is rendered by outline_and_paper / outline hull
+  let inked = mix(body, INK_BLACK, (1.0 - smoothstep(0.12, 0.45, ao)) * 0.25)
+  inked + eval_bsdf(b, n, v, rgb(0.0))
+}
+
+# Exact TS `swellLines` ocean ink (`753f5fc6:src/style/sea.ts` + `crab_lineup.ts` L209):
+# Two swells: (dir=[1, 0.3], len=13, h=0.2, speed=13/16) and (dir=[-0.3, 1], len=6, h=0.07, speed=6/8).
+pub fn reefback_sea_albedo(wx: f, wz: f, t: f) -> rgb {
+  let k1 = 6.2831853 / 13.0
+  let p1 = (wx * 0.9578 + wz * 0.2873) * k1 - t * (6.2831853 / 16.0)
+  let k2 = 6.2831853 / 6.0
+  let p2 = (-wx * 0.2873 + wz * 0.9578) * k2 - t * (6.2831853 / 8.0) + 1.3
+  let crest = clamp(sin(p1) * 0.75 + sin(p2) * 0.25, -1.0, 1.0)
+  let wobble = (noise2([wx * 0.6, wz * 0.6]) - 0.5) * 0.16
+  let h = crest + wobble
+  let base = mix(SEA_TROUGH, SEA_DEEP, smoothstep(-0.35, 0.35, h))
+  let phase = (p1 / 6.2831853) * 2.2 + h * 0.7
+  let off = abs(fract(phase + 0.5) - 0.5)
+  let w = mix(0.012, 0.042, clamp(crest * 0.6 + 0.5, 0.0, 1.0))
+  let live = smoothstep(-0.55, -0.05, h)
+  let line = (1.0 - smoothstep(w * 0.7, w * 1.4, off)) * live
+  mix(base, SEA_LINE, line * 0.85)
+}
+
+# Exact TS `SUNSET` sky (`753f5fc6:src/style/sky.ts` + `crab_lineup.ts` L161-170)
+pub fn reefback_sunset_sky(rd: rgb, sun: rgb) -> rgb {
+  let d = normalize(rd)
+  let y = d.y
+  let w0 = mix([0.97, 0.74, 0.36], [0.95, 0.52, 0.22], smoothstep(0.00, 0.03, y))
+  let w1 = mix(w0, [0.82, 0.28, 0.20], smoothstep(0.03, 0.07, y))
+  let w2 = mix(w1, [0.42, 0.24, 0.42], smoothstep(0.07, 0.12, y))
+  let washed = mix(w2, [0.13, 0.15, 0.33], smoothstep(0.12, 0.20, y))
+
+  # Flat crimson sun disc toward [-1, 0.012, 0], radius 0.075
+  let sd = normalize([-1.0, 0.012, 0.0])
+  let off2 = max(1.0 - dot(d, sd), 0.0) * 2.0
+  let r0 = 0.073 * 0.073
+  let r1 = 0.076 * 0.076
+  let sun_m = 1.0 - smoothstep(r0, r1, off2)
+  let with_sun = mix(washed, [0.84, 0.20, 0.13], sun_m)
+
+  # Three ink-outlined cream cloud bands
+  let az = atan2(d.z, d.x)
+  let az_w = if az < 0.0 { az + 6.2831853 } else { az }
+
+  let u1 = clamp((az_w - 2.88) / 0.22, 0.0, 1.0)
+  let h1 = 0.013 * sin(u1 * 3.14159265) * (0.68 + 0.32 * abs(sin(u1 * 12.56637)))
+  let d1 = max(0.112 - y, y - (0.112 + h1))
+  let in1 = if az_w > 2.88 && az_w < 3.10 { 1.0 - smoothstep(-0.0004, 0.0004, d1) } else { 0.0 }
+  let k1 = if az_w > 2.875 && az_w < 3.105 { (1.0 - smoothstep(0.0010, 0.0018, abs(d1))) * (1.0 - smoothstep(0.0, 0.0022, d1 - 0.0012)) } else { 0.0 }
+
+  let u2 = clamp((az_w - 3.20) / 0.18, 0.0, 1.0)
+  let h2 = 0.011 * sin(u2 * 3.14159265) * (0.68 + 0.32 * abs(sin(u2 * 9.42478)))
+  let d2 = max(0.145 - y, y - (0.145 + h2))
+  let in2 = if az_w > 3.20 && az_w < 3.38 { 1.0 - smoothstep(-0.0004, 0.0004, d2) } else { 0.0 }
+  let k2 = if az_w > 3.195 && az_w < 3.385 { (1.0 - smoothstep(0.0010, 0.0018, abs(d2))) * (1.0 - smoothstep(0.0, 0.0022, d2 - 0.0012)) } else { 0.0 }
+
+  let u3 = clamp((az_w - 3.30) / 0.15, 0.0, 1.0)
+  let h3 = 0.009 * sin(u3 * 3.14159265) * (0.68 + 0.32 * abs(sin(u3 * 9.42478)))
+  let d3 = max(0.085 - y, y - (0.085 + h3))
+  let in3 = if az_w > 3.30 && az_w < 3.45 { 1.0 - smoothstep(-0.0004, 0.0004, d3) } else { 0.0 }
+  let k3 = if az_w > 3.295 && az_w < 3.455 { (1.0 - smoothstep(0.0010, 0.0018, abs(d3))) * (1.0 - smoothstep(0.0, 0.0022, d3 - 0.0012)) } else { 0.0 }
+
+  let above = mix(mix(with_sun, [0.93, 0.87, 0.74], clamp(in1 + in2 + in3, 0.0, 1.0)), INK_BLACK, clamp(k1 + k2 + k3, 0.0, 1.0))
+  mix([0.93, 0.60, 0.30], above, smoothstep(-0.002, 0.0, y))
+}
+
+pub schedule reefback_woodblock_passes(world, shadow) {
+  cull_indirect(world)
+  render_bundle(Vis64) { draw_indirect(world) }
+  find_shadow_map(shadow, size: 1024)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: reefback_woodblock_pigment, sun: [0.15, 0.8, 0.6])
+  outline_and_paper(ColorHdr)
+  tonemap_aces(ColorHdr, sky: reefback_sunset_sky)
+}

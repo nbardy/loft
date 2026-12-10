@@ -1,7 +1,10 @@
 // All distances in millimetres, except the dimensionless packet chart.
 // Orient/stretch the chart before sampling. The second lane is rejected power.
 fn mc_packet(q: vec2f, scale: f32) -> vec2f {
-    let keep = bandlimit_weight(1.55,mc_pitch(q)*scale);
+    return mc_packet_at_pitch(q,mc_pitch(q)*scale);
+}
+fn mc_packet_at_pitch(q: vec2f, pitch: f32) -> vec2f {
+    let keep = bandlimit_weight(1.55,pitch);
     let k = vec2i(floor(q));
     var sum = 0.;
     for (var j=-1;j<=1;j++) {

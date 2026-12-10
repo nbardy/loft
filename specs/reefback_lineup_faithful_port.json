@@ -1,0 +1,141 @@
+{
+  "spec_id": "reefback_lineup_faithful_port",
+  "title": "Faithful 1-to-1 Loft v1 + Meta Render Engine Port of Reefback Titan 5-Crab Dancing Lineup",
+  "spec_doc": "specs/reefback_lineup_faithful_port.md",
+  "base_branch": "HEAD",
+  "rollout_root": "/Users/nicholasbardy/git/loft/out/rollouts",
+  "default_model": "opus",
+  "default_reasoning_effort": "high",
+  "onboarding_docs": [
+    "AGENT_CARD.md",
+    "docs/PHILOSOPHY.md",
+    "stdlib/materials/chitin.loft",
+    "stdlib/textures/chitin_warp.loft",
+    "stdlib/materials/bsdf.loft",
+    "scenes/crab_dance/main.loft"
+  ],
+  "studies": [
+    {
+      "id": "crab_01_fiddler",
+      "wave": 1,
+      "engine": "meta_render_pbr_chitin",
+      "title": "Faithful Fiddler Crab + Giant Crescent Claw + Leaning Brick Lighthouse & Gulls",
+      "base_files": [
+        "examples/bosses/reefback_titan.ts",
+        "examples/bosses/titan/numbers.ts",
+        "examples/bosses/titan/carapace/pebble.ts",
+        "examples/bosses/titan/legs/slim.ts",
+        "examples/bosses/titan/claws/fiddler.ts",
+        "examples/bosses/titan/face/jitter.ts",
+        "examples/bosses/lib/stalk_eyes.ts",
+        "examples/bosses/titan/back/lighthouse.ts",
+        "docs/art_direction/lineup/lineup_wide.webp"
+      ],
+      "goal": "Read EVERY base TypeScript file listed above verbatim and port the Fiddler crab 1-to-1 into `scenes/reefback_lineup/fiddler.loft` (exporting `fiddler_sdf` and `fiddler_mat` per the exact spec contract) plus standalone Meta Render Engine harness `scenes/reefback_lineup/test_fiddler.loft`.\n\nMust faithfully reproduce ALL landmarks & exact proportions:\n1. Dark oxblood smooth pebble carapace (`carapace/pebble.ts`, `brick=[0.34,0.14,0.14]`, `brickDark=[0.16,0.09,0.11]`), upgraded with `stdlib::materials::chitin` + `carapace_dome_warp` wet clearcoat & micro-granules.\n2. Giant crescent vermilion-brick-to-cream fiddler crusher claw on +z (`claws/fiddler.ts`, `crusher=2.4`, `accent=[0.78,0.22,0.12]` to `cream=[0.93,0.88,0.75]` with `claw_arc_warp` + wet chitin coat + movable dactyl/pollex scissor click!) AND slender little cutter claw on -z.\n3. Slim articulated 8 walking legs (`legs/slim.ts`) with exact 3-segment roots/knees/tips reaching down to `floor=-1.7`.\n4. Manic jitter face (`face/jitter.ts` + `lib/stalk_eyes.ts`): very tall tilted eyestalks with big expressive cream/black bug eyes and twitchy jitter on half-beats.\n5. Leaning ruined brick lighthouse (`back/lighthouse.ts`) perched on a dark sea-rock behind the pebble, with brick mortar courses (`mortar(m,v)`), cream gallery ring with 18 black rails, broken-open lantern room with warm glass/metal mullions, and 3 wheeling cream-and-black gulls flapping around the top!\n\nVerify `./target/lab/loft check scenes/reefback_lineup/test_fiddler.loft` PASSES (`derived L <= 2.5`), `git diff --stat crates/` is empty, and render a 4-panel turnaround `.webp` (`fiddler_turnaround.webp`) using an exact CPU mirror of `fiddler.loft` (inspect it visually!).",
+      "deliverables": [
+        "renders/fiddler_turnaround.webp",
+        "NOTES.md",
+        "metrics.json"
+      ]
+    },
+    {
+      "id": "crab_02_mask_samurai",
+      "wave": 1,
+      "engine": "meta_render_pbr_lacquer",
+      "title": "Faithful Heikegani Samurai Mask Crab + Kabuto + Castle Keep & Bonsai Pines",
+      "base_files": [
+        "examples/bosses/reefback_titan.ts",
+        "examples/bosses/titan/numbers.ts",
+        "examples/bosses/titan/carapace/kabuto.ts",
+        "examples/bosses/titan/face/mask.ts",
+        "examples/bosses/titan/legs/armoured.ts",
+        "examples/bosses/titan/claws/gauntlet.ts",
+        "examples/bosses/titan/back/keep.ts",
+        "docs/art_direction/lineup/lineup_wide.webp"
+      ],
+      "goal": "Read EVERY base TypeScript file listed above verbatim and port the Heikegani Samurai Mask crab 1-to-1 into `scenes/reefback_lineup/mask.loft` (exporting `mask_sdf` and `mask_mat` per the exact spec contract) plus standalone Meta Render Engine harness `scenes/reefback_lineup/test_mask.loft`.\n\nMust faithfully reproduce ALL landmarks & exact proportions:\n1. Sculpted kabuki war mask (`face/mask.ts`, `R=4.2`, `PROUD=0.75`, `TILT=0.4`): vivid vermilion-brick (`[0.66,0.22,0.13]`) sculpted face relief (sockets, nose bridge, cheekbones, muzzle), big nearly-flat cream eyes with black rims & crossing nirami pupils, TWO proud black-lacquer V-angled brow plates (`BROW` geometry), downturned grim mouth with thick lips, cream teeth row, upper fangs, dark gape, and TWO cream lower-jaw tusks!\n2. Kabuto samurai helmet carapace (`carapace/kabuto.ts`) in glossy black urushi lacquer (`lacquer=[0.14,0.10,0.12]`, `coat=0.90`, `rough=0.16`) with sweeping neck guards (shikoro), brim, and brass/gold ridges.\n3. Lacquered armoured legs (`legs/armoured.ts`) and samurai gauntlet claws (`claws/gauntlet.ts`) with segmented sode/kote plates and chitin/lacquer finish.\n4. Tiered Japanese castle keep (`back/keep.ts`) atop the kabuto with stone batter foundation (`stone=[0.70,0.63,0.50]`), white plaster walls (`cream`), upturned black-lacquer pagoda eaves, golden shachihoko/ridge accents, AND two sculpted twisted coastal pines (`bark` + layered `moss`/`mossDeep` needle pads) flanking the keep!\n\nVerify `./target/lab/loft check scenes/reefback_lineup/test_mask.loft` PASSES (`derived L <= 2.5`), `git diff --stat crates/` is empty, and render a 4-panel turnaround `.webp` (`mask_turnaround.webp`) using an exact CPU mirror of `mask.loft` (inspect it visually!).",
+      "deliverables": [
+        "renders/mask_turnaround.webp",
+        "NOTES.md",
+        "metrics.json"
+      ]
+    },
+    {
+      "id": "crab_03_islander",
+      "wave": 1,
+      "engine": "meta_render_pbr_spiral_shell",
+      "title": "Faithful Center Hermit Islander + Raup Spiral Shell + Beacon Light & Tree Groves",
+      "base_files": [
+        "examples/bosses/reefback_titan.ts",
+        "examples/bosses/titan/numbers.ts",
+        "examples/bosses/titan/carapace/base.ts",
+        "examples/bosses/titan/legs/hermit.ts",
+        "examples/bosses/titan/claws/fiddler.ts",
+        "examples/bosses/titan/face/dandy.ts",
+        "examples/bosses/lib/stalk_eyes.ts",
+        "examples/bosses/titan/back/spiral.ts",
+        "examples/bosses/titan/back/spiral_shell.ts",
+        "examples/bosses/titan/back/beacon.ts",
+        "docs/art_direction/lineup/lineup_wide.webp"
+      ],
+      "goal": "Read EVERY base TypeScript file listed above verbatim and port the Center Hermit Islander crab 1-to-1 into `scenes/reefback_lineup/islander.loft` (exporting `islander_sdf` and `islander_mat` per the exact spec contract) plus standalone Meta Render Engine harness `scenes/reefback_lineup/test_islander.loft`.\n\nMust faithfully reproduce ALL landmarks & exact proportions:\n1. Exact Raup logarithmic spiral hermit shell (`back/spiral.ts` + `back/spiral_shell.ts`, `whorls=3.0`, `growth=3.0`, `sinistral`, `mouth={radial:2.7, axial:4.6}`, `spire=0.7`, `tilt=0.08`, `rake=3.22`, `seat={in:2.9, up:2.1, side:0.3, lip:0.8}`) with flared mouth lip, dark inner throat, brick-and-cream spiral coil face (`coil.cream=0.45`, `boss=0.45`) and 6 cream longitudinal bands around the outer whorl, upgraded with `stdlib::textures::chitin_warp::{spiral_shell_coords, shell_whorl_ribs, barnacle_crust}` + wet iridescent nacre/chitin coat!\n2. Mini leaning beacon lighthouse perched on the outer whorl crown (`spiral.light`: cream barnacled collar `radius=1.1`, brick tower `height=1.6`, gallery & lantern) + TWO lush coastal tree groves on green turf pads riding the outer whorl shoulder (`spiral.groves`: 4 trees + 3 trees, `bark` + `moss`/`mossDeep`).\n3. Low hermit carapace (`carapace/base.ts` with `rise=2.2` climbing into the shell mouth) + hermit legs emerging cleanly from the shell mouth (`legs/hermit.ts`) + giant fiddler crusher claw & small cutter (`claws/fiddler.ts`, `brick`/`cream` wet chitin).\n4. Vain dandy face on tall expressive eyestalks (`face/dandy.ts` + `lib/stalk_eyes.ts`) with smug angled lids and articulated antennae.\n\nVerify `./target/lab/loft check scenes/reefback_lineup/test_islander.loft` PASSES (`derived L <= 2.5`), `git diff --stat crates/` is empty, and render a 4-panel turnaround `.webp` (`islander_turnaround.webp`) using an exact CPU mirror of `islander.loft` (inspect it visually!).",
+      "deliverables": [
+        "renders/islander_turnaround.webp",
+        "NOTES.md",
+        "metrics.json"
+      ]
+    },
+    {
+      "id": "crab_04_bruiser_stilt",
+      "wave": 1,
+      "engine": "meta_render_pbr_island_and_shrine",
+      "title": "Faithful Terraced-Island Bruiser Crab + Towering Bamboo-Stilt Shrine Spider Crab",
+      "base_files": [
+        "examples/bosses/reefback_titan.ts",
+        "examples/bosses/titan/numbers.ts",
+        "examples/bosses/titan/carapace/base.ts",
+        "examples/bosses/titan/carapace/thorny.ts",
+        "examples/bosses/titan/legs/base.ts",
+        "examples/bosses/titan/legs/stilt.ts",
+        "examples/bosses/titan/claws/fiddler.ts",
+        "examples/bosses/titan/claws/tongs.ts",
+        "examples/bosses/titan/face/brow.ts",
+        "examples/bosses/titan/face/mourner.ts",
+        "examples/bosses/titan/back/terraces.ts",
+        "examples/bosses/titan/back/beacon.ts",
+        "examples/bosses/titan/back/shrine.ts",
+        "examples/bosses/lib/growth.ts",
+        "docs/art_direction/lineup/lineup_wide.webp"
+      ],
+      "goal": "Read EVERY base TypeScript file listed above verbatim and port BOTH the **Bruiser** (`scenes/reefback_lineup/bruiser.loft`, exporting `bruiser_sdf`/`bruiser_mat`) AND the **Stilt** (`scenes/reefback_lineup/stilt.loft`, exporting `stilt_sdf`/`stilt_mat`) 1-to-1 per the exact spec contract, plus standalone Meta Render Engine harness `scenes/reefback_lineup/test_bruiser_stilt.loft`.\n\nMust faithfully reproduce ALL landmarks & exact proportions:\n- **BRUISER (`bruiser.loft`):**\n  1. Terraced cliff-island back (`back/terraces.ts` + `back/beacon.ts` + `lib/growth.ts`): undulating green turf cap (`moss`/`mossDeep`) atop cream sea-cliffs (`cream`/`stone`), 6 leaning brick-shell plates laid up the cliff walls (3 broad plates + 3 narrow blades with ribs), turf ledges, sandy arched beach cove, 3 sea stacks on the reef shelf, 2 coastal tree groves (5 + 4 trees), and a leaning beacon lighthouse + 2 wheeling gulls on the rocky point!\n  2. Heavy-browed head face (`face/brow.ts`): massive overhanging brow ridge over big sunken eyes, gaping maroon mandible mouth (`maw=[0.25,0.06,0.08]`, `tongue=[0.70,0.30,0.30]`), and long sweeping antennae!\n  3. Broad reef carapace (`carapace/base.ts`), stout reef legs (`legs/base.ts`), and fiddler-aside great crusher claw carried out to the side (`claws/fiddler.ts` `fiddlerAside`) + cutter claw.\n- **STILT (`stilt.loft`):**\n  1. Colossal bamboo-straw spider-crab legs (`legs/stilt.ts`, `straw=[0.86,0.79,0.58]`, `strawDark=[0.52,0.43,0.27]` with bamboo node rings!) lifting the small thorny dark-olive carapace (`carapace/thorny.ts`, `thorn=[0.34,0.31,0.20]`, `thornDark=[0.15,0.13,0.09]`) high (`~6.8` units!) above the ocean.\n  2. Slender twin tong claws (`claws/tongs.ts`) and melancholy hanging mourner eyestalks (`face/mourner.ts`).\n  3. Vermilion Japanese shrine atop the thorny back (`back/shrine.ts`, `shrine=[0.80,0.16,0.10]`, `shrineDark=[0.42,0.07,0.06]`): upturned torii gate / gabled shrine roof + warm glowing paper lanterns (`paper=[0.97,0.86,0.60]` with `emit_lobe`!).\n\nVerify `./target/lab/loft check scenes/reefback_lineup/test_bruiser_stilt.loft` PASSES (`derived L <= 2.5`), `git diff --stat crates/` is empty, and render a 4-panel turnaround `.webp` (`bruiser_stilt_turnaround.webp`) using an exact CPU mirror of `bruiser.loft` + `stilt.loft` (inspect it visually!).",
+      "deliverables": [
+        "renders/bruiser_stilt_turnaround.webp",
+        "NOTES.md",
+        "metrics.json"
+      ]
+    },
+    {
+      "id": "stage_ocean_dance_rig",
+      "wave": 1,
+      "engine": "meta_render_ocean_dance_stage",
+      "title": "Faithful 64-Count 120 BPM Dance Choreography + Ocean Swells, Slam Foam Rings, Sailboats & Sunset Stage",
+      "base_files": [
+        "examples/bosses/crab_lineup.ts",
+        "examples/bosses/lineup_shots.ts",
+        "examples/bosses/titan/numbers.ts",
+        "examples/bosses/titan/rig.ts",
+        "examples/bosses/lib/scale_ship.ts",
+        "examples/bosses/titan/boats/base.ts",
+        "examples/bosses/lib/impact.ts",
+        "docs/art_direction/lineup/lineup_wide.webp",
+        "docs/art_direction/lineup/lineup_slam.webp"
+      ],
+      "goal": "Read EVERY base TypeScript file listed above verbatim and port the shared **64-count 120 BPM Dance Rig** (`scenes/reefback_lineup/dance_rig.loft`) AND **Ocean / Foam / Sailboats / Sunset Stage** (`scenes/reefback_lineup/ocean_stage.loft`) 1-to-1, plus standalone Meta Render Engine harness `scenes/reefback_lineup/test_stage.loft`.\n\nMust faithfully reproduce ALL choreography, stage, and boat elements:\n1. `scenes/reefback_lineup/dance_rig.loft`:\n   - Exact `BPM = 120`, `BEAT = 0.5`, `PERIOD = 32.0` (`64 counts`).\n   - Exact formation coordinates `PLACES` (`V`, `line`, `diagonal`, `diagonalLeft`, `solo0..4`) and smooth formation transitions (`V -> line` counts 4..8, `line -> diagonal` counts 34..46, `solo0..4` counts 48..58, `diagonal -> V` counts 58..62).\n   - Exact per-member pose channels (`member_pos_xz(member: u, t: f) -> v2`, `member_pose_y`, `member_lean_z`, `member_roll`, `member_yaw`, `member_claw_lift`, `member_claw_out`, `member_small_lift`, `member_slam_phase`, `member_click_phase`) capturing the Verse leans, Count 12 synchronized Claw Crush slam, Count 22..30 synchronized Grab & Boat Throw, Chorus motif (punch up / drop low / double-click / quarter turn), each member's 2-count Solo, and the V-formation struck Button!\n   - Exact `GROUP.wide` & `SINGLE` camera rig (`stage_camera(shot_id: u, t: f)`).\n2. `scenes/reefback_lineup/ocean_stage.loft`:\n   - Multi-octave rolling Pacific ocean (`ocean_sdf` / `ocean_mat`) with deep indigo-teal specular water (`indigo=[0.13,0.20,0.37]`, Fresnel sky reflection), animated crab-foot foam collars, and expanding concentric white **Claw Crush slam impact foam rings & splash plumes** synchronized to count 12 (`ATTACK_COUNTS.slam = 12`)!\n   - Faithful **Scale Wooden Sailboats** (`sailboat_sdf` / `sailboat_mat` ported from `examples/bosses/lib/scale_ship.ts`): tapered wooden hull (`bark`), mast, boom, billowed cream sail (`cream=[0.93,0.88,0.75]`), and bow wave, placed on the water AND flying cleanly on ballistic arcs during the Count 24..30 synchronized Throw!\n   - Warm golden-amber sunset sky (`sun_sky` + sunset horizon glow matching `lineup_wide.webp` / `lineup_slam.webp`) in the Meta Render Engine schedule.\n\nVerify `./target/lab/loft check scenes/reefback_lineup/test_stage.loft` PASSES (`derived L <= 2.5`), `git diff --stat crates/` is empty, and render a 4-panel stage verification `.webp` (`stage_dance_rig.webp`) showing the V formation, Line slam foam rings, Boat throw arcs, and Sailboat close-up (inspect it visually!).",
+      "deliverables": [
+        "renders/stage_dance_rig.webp",
+        "NOTES.md",
+        "metrics.json"
+      ]
+    }
+  ]
+}

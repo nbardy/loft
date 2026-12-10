@@ -1,0 +1,11 @@
+# Upload audio_signals.json .rates["24"] or .rates["96"] to POST /table.
+# Set rows to that packet's row count and hz to its key. Sample zero shares the picture origin.
+pub struct AudioSignal { rumble_signal: f, roar_peak_signal: f, impact_shock: f, padding: f }
+
+pub schedule sample_audio(rows = 192, hz = 24) {
+  table(AudioSignals, row: AudioSignal, capacity: rows)
+  table(CurrentAudio, row: AudioSignal, capacity: 1)
+  pass sample_audio_time reads [FrameUniform, AudioSignals] writes [CurrentAudio] {
+    dispatch("signal.wgsl", "sample_audio", 1, hz: hz)
+  }
+}

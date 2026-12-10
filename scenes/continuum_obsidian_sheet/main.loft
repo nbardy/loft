@@ -1,0 +1,27 @@
+use stdlib::materials::continuum_obsidian::{bake_continuum_obsidian,obsidian_controls,volume_controls}
+# context Horizontal field of view on the rest-space slab in millimetres
+param window_mm: f = 480 in 1..20000
+# context 0 slab, 1 sphere and beveled block, 2 tumbled hand specimen
+param specimen: f = 0 in 0..2
+# context 0 film studio, 1 grazing strip
+param rig: f = 0 in 0..1
+# context 0 beauty, 1 linear albedo, 2 world normal, 3 perceptual roughness, 4 cause occupancy, 5 camera-facing block facet
+param channel: f = 0 in 0..5
+# context Lock the slab camera to the impact-root fracture through the zoom
+param anchored: f = 0 in 0..1
+fn lock_seam() -> f = anchored
+# context Inspect nonfinite linear radiance before display
+param audit_hdr: f = 0 in 0..1
+fn sheet_camera() -> v4 = v4(window_mm,specimen,rig,channel)
+fn sheet_audit() -> f = audit_hdr
+schedule Main {
+  bake_continuum_obsidian()
+  pass specimen_studio reads [FrameUniform,ContinuumBank] writes [Swapchain] {
+    draw("studio.wgsl","screen","photograph",vertices: 3,cull: none,
+      core: "../../stdlib/materials/continuum.wgsl",obsidian: "../../stdlib/materials/continuum_obsidian.wgsl",
+      cut: "../../stdlib/materials/volume_fissures.wgsl",carved_material: "../../stdlib/materials/continuum_carved_obsidian.wgsl",
+      specimen_surface: "obsidian_specimen",carved_studio: "carved_studio.wgsl",volume_controls: volume_controls,
+      specimens: "specimens.wgsl",softboxes: "softboxes.wgsl",
+      camera: sheet_camera,locked: lock_seam,controls: obsidian_controls,audit: sheet_audit)
+  }
+}

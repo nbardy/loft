@@ -26,7 +26,7 @@ enum Section {
 impl Section {
     fn parse(args: &[String]) -> Result<Self, Failure> {
         Ok(match args {
-            [] => Self::All,
+            [] => Self::Core,
             [flag, value] if flag == "--section" => match value.as_str() {
                 "all" => Self::All,
                 "core" => Self::Core,
@@ -54,7 +54,7 @@ impl Section {
                 || path == Path::new("engines/roam.loft"),
             Self::Styles => group("styles") || group("materials") || group("post") || group("noise"),
             Self::Passes => matches!(item, Item::Schedule(_) | Item::Kernel(_)),
-            Self::Pbr => path == Path::new("engines/raster_pbr.loft") || group("lighting") || group("materials") || group("noise"),
+            Self::Pbr => path == Path::new("engines/raster_pbr.loft") || group("lighting") || group("materials") || group("noise") || group("textures"),
             Self::Geometry => group("geometry") || group("mesh") || group("foliage") || group("sdf"),
             Self::Sculpt => group("sculpt") || group("field"),
             Self::Cull => group("cull") || path == Path::new("engines/raster_pbr.loft"),
@@ -77,6 +77,12 @@ pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
     }
     out.push_str("## Public signatures\n\n");
     catalog(&mut out, &root.join("stdlib"), &section)?;
+    if matches!(section, Section::Core) {
+        out.push_str("## Explore stdlib & docs (on demand)\n\n");
+        out.push_str("- Pull scoped stdlib signatures: `loft context --section pbr|engines|styles|passes|geometry|sculpt|cull|motion|all`\n");
+        out.push_str("- Fork any module locally: `loft fork engines/realtime my_engine.loft` (or browse `stdlib/`)\n");
+        out.push_str("- Deep guides: `docs/BANDLIMIT_AND_AA.md`, `docs/CORE_RENDERS.md`, `docs/SOTA_BSDF_MODULES.md`, `docs/FAL_PATINA_IMPORT.md`, `docs/PHILOSOPHY.md`\n");
+    }
     print!("{out}");
     Ok(())
 }

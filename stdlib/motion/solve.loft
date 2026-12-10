@@ -63,6 +63,81 @@ pub fn solve_2bone_ik[S](root: p3@S, end: p3@S, l1: m, l2: m, pole: d3@S) -> p3@
   root + along * span + side * sqrt(max(0.0, l1 * l1 - span * span))
 }
 
+# Smooth C1 reach clamping that keeps a two-bone limb strictly away from both
+# the straight-lock (l1 + l2) and collapsed (|l1 - l2|) singularities. Targets
+# inside the comfortable interior pass through unchanged (zero planted drift),
+# while targets approaching extension asymptotically cap below (l1 + l2).
+pub fn soft_clamp_reach(d: m, l1: m, l2: m, soft: f) -> m {
+  let max_reach = max(1e-4m, l1 + l2)
+  let min_raw = abs(l1 - l2)
+  let margin = clamp(soft, 0.01, 0.25) * max_reach
+  let eps_hi = max(0.012 * max_reach, 0.18 * margin)
+  let hi_limit = max_reach - eps_hi
+  let hi_start = max(min_raw + 0.02 * max_reach, hi_limit - margin)
+  let hi_cap = max(1e-4m, hi_limit - hi_start)
+  let hi_d = if d > hi_start {
+    let u = d - hi_start
+    hi_start + hi_cap * (u / (u + hi_cap))
+  } else { d }
+  let lo_limit = min_raw + eps_hi
+  let lo_start = min(hi_start, lo_limit + 0.5 * margin)
+  let lo_cap = max(1e-4m, lo_start - lo_limit)
+  if hi_d < lo_start {
+    let u = lo_start - hi_d
+    lo_start - lo_cap * (u / (u + lo_cap))
+  } else { hi_d }
+}
+
+# Soft-clamped endpoint along the chord from root to tgt.
+pub fn ik_soft_end[S](root: p3@S, tgt: p3@S, l1: m, l2: m, pole: d3@S, soft: f) -> p3@S {
+  let delta = tgt - root
+  let n = length(delta)
+  let axis = if n > 1e-6 { delta / n } else { pole * 1.0 }
+  root + axis * soft_clamp_reach(n, l1, l2, soft)
+}
+
+# Soft-clamped two-bone IK with geodesic parallel-transport pole regularization.
+# `pole` is the desired bend direction at the limb's nominal `rest_dir` chord.
+# Parallel-transporting `pole` from `rest_dir` to the live chord keeps the bend
+# plane unit-length and C-infinity smooth even if the chord crosses +/-pole,
+# placing the sole topological pole at -rest_dir (outside the anatomical workspace).
+pub fn solve_2bone_ik_soft[S](root: p3@S, tgt: p3@S, l1: m, l2: m,
+                              pole: d3@S, rest_dir: d3@S, soft: f) -> p3@S {
+  let delta = tgt - root
+  let raw_d = length(delta)
+  let d = soft_clamp_reach(raw_d, l1, l2, soft)
+  let rest_v = rest_dir * 1.0
+  let along = if raw_d > 1e-6 { delta / raw_d } else { rest_v }
+  let p_orth = pole * 1.0 - rest_v * dot(pole, rest_v)
+  let p_len = length(p_orth)
+  let xyz = rest_v.xyz
+  let seed = if abs(xyz.x) < abs(xyz.y) { [1.0, 0.0, 0.0]@S } else { [0.0, 1.0, 0.0]@S }
+  let p0 = if p_len > 1e-5 { p_orth / p_len } else { dir(cross(rest_v, seed - [0.0, 0.0, 0.0]@S)) * 1.0 }
+  let denom = 1.0 + dot(along, rest_v)
+  let transported = if denom > 1e-3 {
+    p0 - (rest_v + along) * (dot(p0, along) / denom)
+  } else {
+    p0
+  }
+  let side_raw = transported - along * dot(transported, along)
+  let side_len = length(side_raw)
+  let side = if side_len > 1e-6 { side_raw / side_len } else { p0 }
+  let span = (d * d + l1 * l1 - l2 * l2) / (2.0 * d)
+  root + along * span + side * sqrt(max(0.0, l1 * l1 - span * span))
+}
+
+# Flexion angle (radians, 0 = straight, pi = folded) at a two-bone hinge.
+pub fn ik_hinge_angle[S](root: p3@S, mid: p3@S, end: p3@S) -> rad {
+  let u = mid - root
+  let v = end - mid
+  let lu = length(u)
+  let lv = length(v)
+  if lu <= 1e-6 || lv <= 1e-6 { return 0.0rad }
+  let a = u / lu
+  let b = v / lv
+  atan2(length(cross(a, b)), dot(a, b))
+}
+
 # Constant-length S in the plane spanned by the chord and bend direction.
 # Six equal links have signed transverse steps [+1, 0, -1, -1, 0, +1].
 # The caller supplies a perpendicular unit bend and checks len/3 <= chord <= len.
@@ -112,4 +187,51 @@ pub fn step_spring_exact(x: f, v: f, drive_a: f, hz: f, zeta: f, dt: s) -> v2 {
 pub fn volume_squash[S](q: f, axis: d3@S, offset: v3@S) -> v3@S {
   let axial = axis * dot(axis, offset)
   axial * q + (offset - axial) / sqrt(q)
+}
+
+# Unit chord, perpendicular bend plane direction, and the two solved unit links.
+# Seed from a bent bind pose. Persist all four vectors across fixed simulation ticks.
+pub struct SoftLimb { axis: v3, side: v3, upper: v3, lower: v3 }
+fn limb_frame(a: v3, b: v3, u: v3, l: v3) -> SoftLimb =
+  wgsl(a: v3, b: v3, u: v3, l: v3) -> SoftLimb { return SoftLimb(a,b,u,l); }
+
+pub fn limb_bind(upper: v3, lower: v3) -> SoftLimb {
+  let axis = normalize(upper + lower)
+  limb_frame(axis, normalize(upper - axis * dot(axis,upper)), normalize(upper), normalize(lower))
+}
+
+# Every point in this ball around the old unit vector subtends at most angle.
+# Normalization therefore cannot exceed the angular budget, even for a target jump.
+fn slew_unit(old: v3, goal: v3, radius: f) -> v3 {
+  let delta = goal - old
+  normalize(old + delta * min(1.0, radius / max(1e-8, length(delta))))
+}
+
+# C1 shoulder, identity beyond width, saturating strictly inside the workspace.
+fn round_floor(x: m, lo: m, width: m) -> m {
+  let u = clamp((x-lo+width)/(2.0*width),0.0,1.0)
+  lo + width*u*u + max(0m,x-lo-width)
+}
+
+pub fn soft_2bone_step(last: SoftLimb, target_offset: v3, pole: v3, l1: m, l2: m,
+                       rate: f, dt: s) -> SoftLimb {
+  let radius = sin(clamp(rate * dt, 0.0, 0.60))
+  let n = length(target_offset)
+  let direction = target_offset / max(n, 0.0001 * min(l1,l2))
+  # A reversal gets a continuous nudge in the remembered bend plane.
+  let guide = direction + last.side * smootherstep(0.92,1.0,-dot(direction,last.axis))
+  let axis = slew_unit(last.axis, guide, radius)
+  let v = cross(last.axis,axis)
+  let transported = last.side + cross(v,last.side) + cross(v,cross(v,last.side))/(1.0+dot(last.axis,axis))
+  let side0 = normalize(transported - axis * dot(axis,transported))
+  let lateral = cross(axis,side0)
+  # Use the signed transverse component itself. A pole along the chord exerts zero torque.
+  let side = normalize(side0 + lateral * (radius * dot(lateral,pole) / max(1.0,length(pole))))
+  let w = 0.06 * min(l1,l2)
+  let d = -round_floor(-round_floor(n,abs(l1-l2)+w,w), -(l1+l2-w),w)
+  let along = (d*d + (l1-l2)*(l1+l2)) / (2.0*d)
+  let perp = sqrt(max(0.0,(l1-along)*(l1+along)))
+  let upper = slew_unit(last.upper, (axis*along + side*perp)/l1, radius)
+  let lower = slew_unit(last.lower, (axis*(d-along) - side*perp)/l2, radius)
+  limb_frame(axis, side, upper, lower)
 }

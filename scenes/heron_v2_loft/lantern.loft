@@ -1,0 +1,26 @@
+use stdlib::materials::dfg_lut::{DfgLut}
+use stdlib::lighting::local_lights::{LocalLightRow}
+target LanternHdr: rgba16f view
+pub schedule light_sanctuary(pigment,jaw,horn) {
+  table(SceneLights, row: LocalLightRow, capacity: 64)
+  pass sanctuary_lantern reads [FrameUniform, ColorHdr, Vis64, SceneLights, VolField, MeshSweeps, VolBase, DfgLut] writes [LanternHdr] {
+    draw("lantern.wgsl", "vs_local", "fs_sanctuary", cull: none, blend: opaque, vertices: 3,
+      lattice_src: "../../stdlib/noise/value3.wgsl",
+      grad: "../../stdlib/noise/grad_deriv.wgsl",
+      spectra: "../../stdlib/noise/ridged_spectra.wgsl",
+      filter: "../../stdlib/textures/micro_filter.wgsl",
+      atoms: "../../stdlib/textures/micro_atoms.wgsl",
+      dfg: "../../stdlib/materials/dfg_lut.wgsl",
+      pbr: "../../stdlib/materials/openpbr.wgsl",
+      surface: "../../stdlib/materials/micro_surface.wgsl",
+      glints: "../../stdlib/materials/glint_ggx.wgsl",
+      moss_study: "../../stdlib/textures/moss_study.wgsl",
+      studio_local: "../../stdlib/lighting/local_lights.wgsl", horn: horn,pigment: pigment,jaw: jaw,has_vol: 1, vol_inc: "struct VolCell { d: f32 } @group(1) @binding(1) var<storage, read> VolField: array<VolCell>;",
+      vol_cell: "VolField[index].d", vol_n: 128,
+      bmin_x: -0.15, bmin_y: -0.212, bmin_z: -0.105, bmax_x: 0.205, bmax_y: 0.283, bmax_z: 0.232,
+      contact_steps: 16, aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+  pass store_lantern reads [LanternHdr] writes [ColorHdr] {
+    draw("store_moon.wgsl", "vs_store", "fs_store", cull: none, blend: opaque, vertices: 3,source: "LanternHdr")
+  }
+}

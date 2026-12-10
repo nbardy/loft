@@ -1,0 +1,108 @@
+use stdlib::ecology::surface_fields::{surface_fields}
+use stdlib::botany::trunk_relief::{cedar_fluted_bark_displacement,deciduous_bark_relief}
+use stdlib::botany::cambered_leaves::{cambered_leaf}
+use stdlib::botany::forest_litter::{open_air_moss_tuft,fallen_twig_needle,wood_sorrel_leaflet,peeling_bark_ribbon,shed_cedar_fan}
+target RawColor: rgba16f 544x2176
+target RawSlope: rgba16f 544x2176
+target SurfaceColor: rgba16f 512x2048
+target SurfaceSlope: rgba16f 512x2048
+pub target AtlasAlbedoAO: rgba16f 1024x2048
+pub target CreekSurface: rgba16f 512x1024
+pub target AtlasNormalRT: rgba16f 1024x2048
+struct PatchRow { p0:v4,p1:v4,p2:v4,p3:v4,n0:v4,n1:v4,n2:v4,n3:v4 }
+struct Pair { a:v4,b:v4 }
+struct Work { a:v4,b:v4,c:v4 }
+struct Scalar { value:u }
+struct Root { p:v4 }
+struct Key { key:u,id:u }
+# stdlib::materials::pbr_pack row layout; graph renders supply the Poly Haven CC0 scans.
+struct PackHeaderRow {
+  width: u, height: u, mip_count: u, untile_enable: u,
+  tile_size_mm: f, height_scale_mm: f, thickness_scale_mm: f, sss_weight: f,
+  sss_color: rgb, sss_radius_mm: f
+}
+struct PackTexelRow { a: u, b: u, c: u, gaussian: u }
+pub schedule creek_forest(capacity) {
+  orbit(at: [0,1.35,-1.6]@World,radius: 6.25m,height: 1.0m,period: 48s,fov: 43deg)
+  table(CraftReady,row: Scalar,capacity: 1)
+  table(BlockMeans,row: Pair,capacity: 16384)
+  table(Patches,row: PatchRow,capacity: capacity)
+  table(Leaves,row: PatchRow,capacity: 23552)
+  table(Nodes,row: Pair,capacity: 1095680)
+  table(TlasKeys,row: Key,capacity: 1048576)
+  table(TlasBins,row: Scalar,capacity: 16384)
+  table(TlasReady,row: Scalar,capacity: 1)
+  table(Roots,row: Root,capacity: 96)
+  table(Habitat,row: Pair,capacity: 4096)
+  table(HydroWork,row: Work,capacity: 4096)
+  table(RockSites,row: Scalar,capacity: 113)
+  table(RockPackHeader,row: PackHeaderRow,capacity: 1)
+  table(RockPackTexels,row: PackTexelRow,capacity: 89685)
+  table(BarkPackHeader,row: PackHeaderRow,capacity: 1)
+  table(BarkPackTexels,row: PackTexelRow,capacity: 89685)
+  # Fragment evaluators need chart derivatives. Rasterize temporary specimens once
+  # and publish their filtered levels to persistent storage textures.
+  pass material_specimens reads [FrameUniform,CraftReady,RockPackHeader,RockPackTexels,BarkPackHeader,BarkPackTexels] writes [RawColor,RawSlope] {
+    draw("craft_bake.wgsl","screen","deposit",vertices: 3,cull: none,cc0: "cc0_pack.wgsl",
+      value3: "../../stdlib/noise/value3.wgsl",grad: "../../stdlib/noise/grad_deriv.wgsl",
+      spectra: "../../stdlib/noise/ridged_spectra.wgsl",filter: "../../stdlib/textures/micro_filter.wgsl",atoms: "../../stdlib/textures/micro_atoms.wgsl",
+      granite: "../../stdlib/textures/granite_study.wgsl",wood: "../../stdlib/textures/bark_wood_study.wgsl",
+      moss: "../../stdlib/textures/moss_study.wgsl",micro: "../../stdlib/materials/micro_surface.wgsl",
+      dfg: "../../stdlib/materials/dfg_lut.wgsl",pbr: "../../stdlib/materials/openpbr.wgsl")
+  }
+  pass join_material_edges reads [FrameUniform,RawColor,RawSlope,CraftReady] writes [SurfaceColor,SurfaceSlope] {
+    dispatch("craft_atlas.wgsl","wrap",256)
+  }
+  pass material_horizons reads [FrameUniform,SurfaceColor,SurfaceSlope,CraftReady] writes [AtlasAlbedoAO,AtlasNormalRT,BlockMeans] {
+    dispatch("craft_filter.wgsl","filter_tiles",256)
+  }
+  pass material_minification reads [FrameUniform,BlockMeans,CraftReady] writes [AtlasAlbedoAO,AtlasNormalRT] {
+    dispatch("craft_coarse.wgsl","filter_coarse",64)
+  }
+  pass seal_materials reads [FrameUniform] writes [CraftReady] {
+    dispatch("craft_seal.wgsl","publish",1)
+  }
+  table(BankRocks,row: Root,capacity: 224)
+  table(CreekReady,row: Scalar,capacity: 1)
+  pass map_banks reads [FrameUniform] writes [BankRocks,CreekReady] {
+    dispatch("creek.wgsl","obstacles",2,canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl")
+  }
+  pass creek_interface reads [FrameUniform] writes [CreekSurface,BankRocks,CreekReady] {
+    dispatch("creek.wgsl","current",512,canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl")
+  }
+  pass seal_interface reads [FrameUniform] writes [CreekReady] {
+    dispatch("creek.wgsl","seal",1,canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl")
+  }
+  pass substrate reads [FrameUniform] writes [Roots,Habitat,HydroWork,RockSites] {
+    dispatch("seed.wgsl","ground",1, site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",ecology: "../../stdlib/ecology/surface_fields.wgsl",step: surface_fields,stand: "../north_shore_showcase/stand.wgsl",weather: "../north_shore_showcase/bake_ecology.wgsl")
+  }
+  pass botany reads [FrameUniform] writes [Leaves] {
+    dispatch("prototypes.wgsl","model",368, geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",value3: "../../stdlib/noise/value3.wgsl",leaves: "../../stdlib/botany/cambered_leaves.wgsl",lamina: cambered_leaf,
+      litter: "../../stdlib/botany/forest_litter.wgsl",tuft: open_air_moss_tuft,woody: fallen_twig_needle,sorrel: wood_sorrel_leaflet,bark_strip: peeling_bark_ribbon,shed: shed_cedar_fan)
+  }
+  pass plant_blas reads [FrameUniform] writes [Nodes,Leaves] {
+    dispatch("prototypes.wgsl","bound_models",46, geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",value3: "../../stdlib/noise/value3.wgsl",leaves: "../../stdlib/botany/cambered_leaves.wgsl",lamina: cambered_leaf,
+      litter: "../../stdlib/botany/forest_litter.wgsl",tuft: open_air_moss_tuft,woody: fallen_twig_needle,sorrel: wood_sorrel_leaflet,bark_strip: peeling_bark_ribbon,shed: shed_cedar_fan)
+  }
+  pass stone_and_timber reads [FrameUniform,Roots,Habitat] writes [Patches] {
+    dispatch("geometry.wgsl","populate",256, site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",colonies: "colonies.wgsl",growth: "../north_shore_showcase/grow.wgsl",relief: "../../stdlib/botany/trunk_relief.wgsl",cedar_relief: cedar_fluted_bark_displacement,broad_relief: deciduous_bark_relief,shrubs: "../../stdlib/botany/understory_shrubs.wgsl")
+  }
+  pass attach_plants reads [FrameUniform,Roots,RockSites,Habitat] writes [Patches] {
+    dispatch("geometry.wgsl","plants",256, site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl",colonies: "colonies.wgsl",growth: "../north_shore_showcase/grow.wgsl",relief: "../../stdlib/botany/trunk_relief.wgsl",cedar_relief: cedar_fluted_bark_displacement,broad_relief: deciduous_bark_relief,shrubs: "../../stdlib/botany/understory_shrubs.wgsl")
+  }
+  pass centroids reads [FrameUniform,Patches,TlasReady] writes [Nodes,TlasKeys] {
+    dispatch("hierarchy.wgsl","centroids",8192, geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl")
+  }
+  pass sort_tlas reads [FrameUniform] writes [TlasKeys,TlasBins,TlasReady] {
+    dispatch("../../stdlib/render/tlas_blas.wgsl","sort_morton",1)
+  }
+  pass subtrees reads [FrameUniform,Patches,TlasReady] writes [Nodes,TlasKeys] {
+    dispatch("hierarchy.wgsl","subtrees",2048, geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl")
+  }
+  pass grove reads [FrameUniform,TlasReady] writes [Nodes] {
+    dispatch("hierarchy.wgsl","forest",1, geometry: "../north_shore_showcase/geometry.wgsl",types: "types.wgsl")
+  }
+  pass publish_tlas reads [FrameUniform] writes [TlasReady] {
+    dispatch("../../stdlib/render/tlas_blas.wgsl","publish",1)
+  }
+}

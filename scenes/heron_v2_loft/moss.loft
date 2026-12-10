@@ -1,0 +1,10 @@
+use stdlib::materials::foliage::{broadleaf_material,build_leaf_surface,eval_leaf_direct_light,eval_leaf_ibl,foliage_chlorophyll_color,foliage_shade}
+
+pub schedule moss_draw(count = 480) {
+  pass flagstone_moss reads [FrameUniform,ShadowMap] writes [ColorHdr,Vis64,DepthBuf] {
+    draw("moss.wgsl","v_moss","f_moss",vertices: count * 36,cull: none,blend: opaque,
+      foliage: "../../stdlib/materials/foliage.wgsl",color: foliage_chlorophyll_color,shade: foliage_shade,
+      material: broadleaf_material,surface: build_leaf_surface,direct: eval_leaf_direct_light,ibl: eval_leaf_ibl,
+      shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",normal_view: if aov == normal { 1 } else { 0 })
+  }
+}

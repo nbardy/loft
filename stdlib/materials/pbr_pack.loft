@@ -3,21 +3,28 @@ use stdlib::materials::openpbr::{OpenPbrParams}
 use stdlib::materials::dfg_lut::{DfgLut}
 use stdlib::post::display::{agx_display}
 
+# context Texture dimensions, mip count, physical scales, untiling, and subsurface controls
 pub struct PbrPackHeaderRow {
   width: u, height: u, mip_count: u, untile_enable: u,
   tile_size_mm: f, height_scale_mm: f, thickness_scale_mm: f, sss_weight: f,
   sss_color: rgb, sss_radius_mm: f
 }
+# context Packed material channels and Gaussian color for histogram-preserving untiling
 pub struct PbrPackTexelRow { a: u, b: u, c: u, gaussian: u }
 
+# context Declare one pack header and a capacity-sized packed texel table
 pub schedule pbr_pack_tables(capacity) {
   table(PbrPackHeaderTable, row: PbrPackHeaderRow, capacity: 1)
   table(PbrPackTexels, row: PbrPackTexelRow, capacity: capacity)
 }
 
+# context Physical specimen width in millimeters
 pub param pack_window_mm: f = 96.0 in 1.0..100000.0
+# context Full relief window height in millimeters
 pub param pack_height_mm: f = 12.0 in 0.0..10000.0
+# context Untiling override, negative for pack default or 0/1 for off/on
 pub param pack_untile: f = -1.0 in -1.0..1.0
+# context Select the lighting study rig by index
 pub param pack_light_rig: f = 0.0 in 0.0..3.0
 fn pack_window() -> v2 { [pack_window_mm, max(0.01,pack_height_mm*0.5)] }
 fn pack_toggle() -> f { pack_untile }
@@ -31,6 +38,7 @@ target StudyRelief: rgba16f 768x1536
 
 # The stock WGSL is shared. Its schedule cannot extend the reads of its passes,
 # so declare the table reads here with the same render targets and entry points.
+# context Photograph an imported PBR pack on a flat relief slab
 pub schedule pbr_pack_studio(capacity) {
   pbr_pack_tables(capacity)
   pass bake_relief reads [FrameUniform,PbrPackHeaderTable,PbrPackTexels] writes [StudioRelief] {
@@ -59,6 +67,7 @@ pub schedule pbr_pack_studio(capacity) {
   }
 }
 
+# context Compare imported PBR on curved specimens under calibrated lighting
 pub schedule pbr_pack_lighting(capacity) {
   pbr_pack_tables(capacity)
   pass bake_study_relief reads [FrameUniform,PbrPackHeaderTable,PbrPackTexels] writes [StudyRelief] {

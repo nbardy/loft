@@ -1,0 +1,17 @@
+use self::main::{assemble_monolith,render_monolith}
+use stdlib::materials::continuum::{ContinuumState}
+use stdlib::materials::continuum_obsidian::{obsidian_controls}
+use stdlib::materials::continuum_granite::{continuum_granite,continuum_granite_finish_inputs}
+
+fn inputs() -> ContinuumState {
+  let ctl = obsidian_controls()
+  continuum_granite_finish_inputs(u32(ctl.x),0.13,ctl.y)
+}
+fn wrapped_preset() -> f = 7
+build { assemble_monolith() }
+
+schedule Main {
+  continuum_granite(inputs)
+  render_monolith("wrapped_bank.wgsl","granite_part.wgsl","../../stdlib/materials/continuum_granite.wgsl",
+    "../../stdlib/textures/granite_study.wgsl","../../stdlib/materials/granite_observation.wgsl",inputs,wrapped_preset)
+}

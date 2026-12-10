@@ -1,0 +1,68 @@
+use stdlib::field::field::{VolCell}
+
+# Both volumes use the studio brush rows and the same world-space light frustum.
+# Hold the dressed figure while the skull is baked at a finer physical pitch.
+pub schedule skull_bake(field, x0, y0, z0, x1, y1, z1) {
+  table(HabitCells,row: VolCell,capacity: 2097152)
+  pass keep_habit reads [FrameUniform,VolField] writes [HabitCells] {
+    dispatch("copy_field.wgsl","copy_field",v3(32,32,32),src: "VolField",dst: "HabitCells")
+  }
+  pass skull_base reads [FrameUniform] writes [VolBase,VolField,VolStateBuf] {
+    dispatch("../../stdlib/field/vol_bake.wgsl","vol_bake_main",v3(32,32,32),
+      field: field,bmin_x: x0,bmin_y: y0,bmin_z: z0,bmax_x: x1,bmax_y: y1,bmax_z: z1,dynamic: 1,vol_n: 128)
+  }
+  pass skull_strokes reads [FrameUniform,VolBase,VolSculptOps] writes [VolScratch,VolStateBuf] {
+    dispatch("../../stdlib/field/vol_sculpt_live.wgsl","vol_sculpt_live_ops",v3(32,32,32),
+      bmin_x: x0,bmin_y: y0,bmin_z: z0,bmax_x: x1,bmax_y: y1,bmax_z: z1,
+      pde_smooth: 0.085,edge_preserve: 2.0,dynamic: 1,vol_n: 128)
+  }
+  pass skull_fair reads [FrameUniform,VolSculptOps] writes [VolScratch,VolField,VolStateBuf] {
+    dispatch("../../stdlib/field/vol_sculpt_live.wgsl","vol_sculpt_live_pde",v3(32,32,32),
+      bmin_x: x0,bmin_y: y0,bmin_z: z0,bmax_x: x1,bmax_y: y1,bmax_z: z1,
+      pde_smooth: 0.085,edge_preserve: 2.0,dynamic: 1,vol_n: 128)
+  }
+  pass skull_shadow reads [FrameUniform,VolField] writes [ShadowMap] {
+    draw("../../stdlib/field/vol_trace.wgsl","vs_vol","fs_vol_shadow",cull: none,blend: opaque,vertices: 3,
+      bmin_x: x0,bmin_y: y0,bmin_z: z0,bmax_x: x1,bmax_y: y1,bmax_z: z1,aov_mode: 0,viz_mode: 0,vol_n: 128)
+  }
+}
+
+pub schedule draw_habit(shade,x0,y0,z0,x1,y1,z1) {
+  pass restore_habit reads [FrameUniform,HabitCells] writes [VolField] {
+    dispatch("copy_field.wgsl","copy_field",v3(32,32,32),src: "HabitCells",dst: "VolField")
+  }
+  pass inner_vestment reads [FrameUniform,VolField,VolBase,ShadowMap] writes [ColorHdr,Vis64,DepthBuf] {
+    draw("../../stdlib/field/vol_trace_custom.wgsl","vs_vol_custom","fs_vol_custom",
+      cull: none,blend: opaque,vertices: 3,shade_fn: shade,
+      shade_input: "vec4<f32>(ao,ao_sh_vol.y,sh_map,0)",
+      lattice_src: "../../stdlib/noise/value3.wgsl",
+      grad: "../../stdlib/noise/grad_deriv.wgsl",
+      spectra: "../../stdlib/noise/ridged_spectra.wgsl",
+      filter: "../../stdlib/textures/micro_filter.wgsl",
+      atoms: "../../stdlib/textures/micro_atoms.wgsl",
+      dfg: "../../stdlib/materials/dfg_lut.wgsl",
+      pbr: "../../stdlib/materials/openpbr.wgsl",
+      surface: "../../stdlib/materials/micro_surface.wgsl",
+      cloth: "../../stdlib/textures/cloth_steel_study.wgsl",
+      woven: "../../stdlib/materials/woven_cloth.wgsl",
+      shadow_pcf: "linen.wgsl",pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",shadow_soft: 3.2,
+      bmin_x: x0,bmin_y: y0,bmin_z: z0,bmax_x: x1,bmax_y: y1,bmax_z: z1,
+      aov_mode: if aov == normal { 1 } else { 0 },viz_mode: 0,vol_n: 128)
+  }
+}
+
+# The lantern traces the body and skull together at the body field's pitch.
+pub schedule cache_lamp_blockers(n = 128) {
+  # Preserve the edited fine field for direct cheek normals once the lower-resolution habit is restored.
+  pass keep_skull_normals reads [FrameUniform,VolField] writes [VolBase] {
+    dispatch("copy_field.wgsl","copy_field",v3(32,32,32),src: "VolField",dst: "VolBase")
+  }
+  pass union_lamp_blockers reads [FrameUniform,VolField,HabitCells] writes [VolScratch] {
+    dispatch("lamp_occluders.wgsl","join_fields",v3(32,32,32))
+  }
+}
+pub schedule load_lamp_blockers(n = 128) {
+  pass use_lamp_blockers reads [FrameUniform,VolScratch] writes [VolField] {
+    dispatch("copy_field.wgsl","copy_field",v3(32,32,32),src: "VolScratch",dst: "VolField")
+  }
+}

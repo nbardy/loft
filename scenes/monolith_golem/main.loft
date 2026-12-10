@@ -1,0 +1,436 @@
+# Bare Round 1 sculpt from the original golem_aaa render log and 1d1d8593.
+# +Z faces the viewer. World positions are metres and the dais top is y = 0.
+use stdlib::sdf::solid::{sphere, ellipsoid, round_box, capsule, smin, smax, ssub}
+use stdlib::materials::bsdf::{emit_lobe}
+use stdlib::materials::pbr_pack::{pbr_pack_tables}
+use stdlib::field::field::{vol_build_live, vol_cast_shadow}
+
+use stdlib::materials::continuum_obsidian::{bake_continuum_obsidian,obsidian_controls,volume_controls}
+use stdlib::materials::granite_obsidian::{obsidian_seam_weight,obsidian_glass_albedo,obsidian_glass_rough,obsidian_slope_gain}
+
+param brow_proj: f = 0.015 in -0.05..0.10
+param jaw_drop: f = 0.0 in -0.06..0.12
+# 0 basalt, 1 granite, 2 sandstone, 3 bronze, 4 jade, 5 legacy obsidian, 6 Continuum Obsidian.
+param material_preset: f = 6.0 in 0.0..6.0
+pub fn selected_material() -> f = material_preset
+param obsidian_variant: f = 0.0 in 0.0..4.0
+param samples_per_pixel: f = 16.0 in 4.0..32.0
+fn glass_variant() -> f = obsidian_variant
+fn glass_samples() -> f = samples_per_pixel
+fn legacy_signals() -> v4 = [lava_progress,0,0,0]
+fn all_paths() -> f = 0
+pub schedule direct_transport(field) {}
+
+
+# Distance travelled by magma from the two sockets through the cooling cracks.
+pub param lava_progress: f = 0.0 in 0.0..1.0
+fn lava_fill() -> f = lava_progress
+param audit_hdr: f = 0.0 in 0.0..1.0
+pub fn hdr_audit() -> f = audit_hdr
+# Raw transport channels: primary seam, primary eye, reflected lava (2: seams only, 3: primary emitter RGB / 128, 4: emitting seam and eye coverage).
+param audit_lava: f = 0.0 in 0.0..4.0
+fn lava_audit() -> f = audit_lava
+
+target StoneHdr: rgba16f view
+pub target TransportHdr: rgba32f view
+struct RayCell { distance: f, runner_up: f, nearest: u, mask0: u, mask1: u, mask2: u }
+struct RayBlock {
+  center_radius: v4, width: v4,
+  x: v4, y: v4, z: v4, ab: v4, a_b: v4, bc: v4, b_c: v4, ac: v4, a_c: v4, abc: v4, a_bc: v4
+}
+
+# LOCKED HERO HEAD — Hewed Moai Obsidian Monolith (block-totem + flared gorilla nostrils ONLY;
+# ZERO round bowling-ball cranium, ZERO gorilla lips!). Chiseled tapered volcanic slab,
+# heavy cantilevered Moai brow lintel, deep shadowed eye caves, flared carved stone nostrils,
+# hollowed angular cheek planes, and a sheer lipless stone furnace jaw on roar.
+pub fn head_sculpt(q: p3@World, brow: f, drop: f, gape: f) -> f {
+  let v = q - [-0.06, 2.08, 0.73]@World
+  let x = v.x + 0.067 * v.y
+  let y = v.y - 0.067 * v.x
+  let z = v.z - 0.085 * v.x
+  # Euclidean norm preserves unit Lipschitz slope across the symmetry plane.
+  let a = length([x, 0.017320508])
+
+  # 1. Hewed tapered Moai volcanic obsidian monolith slab (flat slanted top, angular rock facets).
+  let w_slab = 0.435 - 0.085 * clamp(y + 0.35, 0.0, 0.90)
+  let slab0 = round_box(v3(x, y - 0.01 + 0.25 * drop, z + 0.02)@World, [w_slab, 0.54, 0.41], 0.036)
+  # Cleaved back-cranium, neck undercut, side-temple chamfers, slanted Moai top & crisp chin plane.
+  let c1 = smax(slab0, -0.78 * z + 0.56 * y - 0.52, 0.025)
+  let c2 = smax(c1, -0.82 * z - 0.52 * y - 0.46, 0.028)
+  let c3 = smax(c2, 0.68 * a - 0.72 * z - 0.49, 0.025)
+  let c4 = smax(c3, 0.78 * a + 0.60 * z - 0.57, 0.024)
+  let c5 = smax(c4, y - 0.49 + 0.24 * (z + 0.08), 0.022)
+  let block = smax(c5, -y - 0.49 - 0.22 * gape - 0.16 * z, 0.020)
+
+  # 2. Heavy cantilevered flat Moai brow lintel overhanging deep recessed shadow eye caves.
+  let brow0 = round_box(v3(x, y - 0.23, z - 0.23 - brow)@World, [0.42, 0.095, 0.25], 0.022)
+  let brow1 = smax(brow0, 0.32 * y + 0.94 * z - 0.53 - brow, 0.016)
+  let brow_ridge = smax(brow1, 0.72 * a + 0.68 * z - 0.56 - brow, 0.018)
+
+  # Deep rectangular eye alcoves aligned cleanly to ember_center(0/1) sockets.
+  let eye_cave = round_box(v3(a - 0.225, y - 0.068, z - 0.35)@World, [0.135, 0.072, 0.18], 0.018)
+  let cheek_cut = round_box(v3(a - 0.345, y + 0.15, z - 0.26)@World, [0.11, 0.17, 0.14], 0.028)
+  let carved = ssub(ssub(smin(block, brow_ridge, 0.024), eye_cave, 0.018), cheek_cut, 0.028)
+
+  # 3. Chiseled stone nasal prism + bold flared obsidian gorilla nostrils ONLY (zero fleshy pad!).
+  let u_n = clamp((0.20 - y) / 0.32, 0.0, 1.0)
+  let bridge_w = 0.068 + 0.072 * u_n
+  let bridge0 = round_box(v3(x, y - 0.04, z - (0.30 + 0.075 * u_n))@World, [bridge_w, 0.20, 0.13], 0.024)
+  let bridge = smax(bridge0, 0.90 * (z - 0.445) - 0.36 * (y + 0.12), 0.016)
+  let fw = 0.125 + 0.022 * gape
+  let wing0 = round_box(v3(a - fw, y + 0.108, z - 0.365 + 0.42 * (a - fw))@World, [0.078, 0.062, 0.105], 0.026)
+  let wing = smax(wing0, -(y + 0.168), 0.014)
+  let with_nose = smin(carved, smin(bridge, wing, 0.032), 0.042)
+
+  # Deeply drilled, upward-flaring gorilla nostril vents carved directly into stone wings.
+  let nx_c = 0.120 + 0.016 * gape
+  let ny_c = -0.130
+  let lx = (a - nx_c) * 0.88 - (y - ny_c) * 0.47
+  let ly = (a - nx_c) * 0.47 + (y - ny_c) * 0.88
+  let nostril = ellipsoid(v3(lx, ly, z - 0.428)@World, [0.052 + 0.014 * gape, 0.035 + 0.010 * gape, 0.095])
+  let face = ssub(with_nose, nostril, 0.010)
+
+  # 4. Stark lipless stone furnace jaw cleft (razor architectural slot at rest, drops open on roar).
+  let open_h = 0.016 + 0.140 * gape
+  let cy = -0.30 - 0.050 * gape
+  let slot0 = round_box(v3(x, y - cy, z - 0.37)@World, [0.245 + 0.035 * gape, open_h, 0.22 + 0.05 * gape], 0.009)
+  let slot = smax(slot0, (a - 0.265) * 0.88 - (y - cy) * 0.42, 0.008)
+  let jaw_cut = smax(face, -slot, 0.009)
+
+  # 5. Asymmetric cleaved obsidian crown fissure.
+  let crown_split = max(abs(x - 0.09 + 0.14 * y) - 0.011, max(0.24 - y, 0.06 - z))
+  smax(jaw_cut, -crown_split, 0.008)
+}
+
+fn head_field(q: p3@World) -> f = head_sculpt(q,brow_proj,jaw_drop,0.0)
+
+# Signed support planes are reused to bake the ray rows once per scene.
+fn block_axis(a: rgb,b: rgb,c: rgb,i: u) -> rgb {
+  match i {
+    0u => a, 1u => b, 2u => c,
+    3u => a+0.63*b, 4u => a-0.94*b,
+    5u => b+0.78*c, 6u => b-0.88*c,
+    7u => a+0.85*c, 8u => a-0.75*c,
+    9u => 0.86*a+b+c, _ => a-0.82*b+0.89*c,
+  }
+}
+
+fn block_limit(i: u) -> f {
+  match i {
+    0u => 0.94, 1u => 0.92, 2u => 0.94,
+    3u => 1.15, 4u => 1.33,
+    5u => 1.18, 6u => 1.27,
+    7u => 1.25, 8u => 1.19,
+    9u => 1.55, _ => 1.54,
+  }
+}
+
+pub fn block_support(a: rgb,b: rgb,c: rgb,i: u) -> v4 {
+  let n = block_axis(a,b,c,i)
+  let l = max(length(n),0.00001)
+  v4(n.x/l,n.y/l,n.z/l,block_limit(i)/l)
+}
+
+fn support_distance(p: rgb, plane: v4) -> f = abs(dot(p,plane.xyz))-plane.w
+
+pub fn block_combine(flat: f,chamfer: f,flanks: f,corners: f,radial: f,k: f) -> f =
+  max(radial,smax(smax(flat,chamfer,k),smax(flanks,corners,k),k))
+
+fn block_field(p: v3@World, axis: rgb, rx: f, ry: f, rz: f) -> f {
+  let uy = normalize(axis)
+  let uz = normalize(cross([1,0,0],uy))
+  let ux = cross(uy,uz)
+  let a = ux/rx
+  let b = uy/ry
+  let c = uz/rz
+  let k = min(rx,min(ry,rz))*0.13
+  let flat = max(support_distance(p.xyz,block_support(a,b,c,0u)),max(support_distance(p.xyz,block_support(a,b,c,1u)),support_distance(p.xyz,block_support(a,b,c,2u))))
+  let chamfer = max(max(support_distance(p.xyz,block_support(a,b,c,3u)),support_distance(p.xyz,block_support(a,b,c,4u))),max(support_distance(p.xyz,block_support(a,b,c,5u)),support_distance(p.xyz,block_support(a,b,c,6u))))
+  let flanks = max(support_distance(p.xyz,block_support(a,b,c,7u)),support_distance(p.xyz,block_support(a,b,c,8u)))
+  let corners = max(support_distance(p.xyz,block_support(a,b,c,9u)),support_distance(p.xyz,block_support(a,b,c,10u)))
+  block_combine(flat,chamfer,flanks,corners,sphere(p,1.20*max(rx,max(ry,rz))),k)
+}
+
+kind Basalt @World (at: p3@World, axis: rgb, rx: f > 0, ry: f > 0, rz: f > 0, tone: f) {
+  trace(q) = block_field(q-at,axis,rx,ry,rz)
+  material(q,n) = emit_lobe([tone,0.0,0.0])
+}
+
+pub fn ember_center(side: u) -> rgb {
+  if side == 0u { return [-0.296,2.131,1.044] }
+  [0.179,2.165,1.084]
+}
+
+pub fn eye_field(p: v3@World, tilt: f) -> f {
+  let bulb = ellipsoid(p,[0.111,0.065,0.081])
+  max(bulb,abs(0.983*p.y+tilt*p.x)-0.043)
+}
+
+pub fn eye_emission(p: v3@World) -> rgb {
+    let u = p.x/0.056
+    let v = p.y/0.048
+    let r = sqrt(u*u+v*v)
+    let fire = 1.0-smoothstep(0.42,1.24,r)
+    let core = 1.0-smoothstep(0.04,0.24,r)
+    ([0.28,0.079,0.008]+[1.65,0.64,0.055]*fire+[1.1,0.71,0.24]*core)*0.80
+}
+
+kind Ember @World (at: p3@World, tilt: f) {
+  trace(q) = eye_field(q-at,tilt)
+  material(q,n) = emit_lobe(eye_emission(q-at))
+}
+
+# Shared by the cut and the mineral stain that gathers along it.
+fn dais_cracks(p: rgb) -> f {
+  let crack = abs(0.91*p.x-0.29*p.z+0.32+0.067*abs(p.z-0.87))-0.020
+  let fracture = max(crack,-p.y-0.30)
+  min(fracture,max(abs(0.52*p.x+0.78*p.z-0.63)-0.012,0.08-p.x))
+}
+
+fn fork_mark(p: p3@World, x: f, z: f, y: f) -> f {
+  let base = [x,y,z]@World
+  let stem = capsule(p,base+[0,-0.067,0],base+[0.008,0.078,0],0.017)
+  let left = capsule(p,base+[0,0.008,0],base+[-0.065,0.061,0],0.015)
+  let right = capsule(p,base+[0.004,0.038,0],base+[0.062,0.095,0],0.015)
+  min(stem,min(left,right))
+}
+
+pub fn dais_cuts(q: p3@World, local: rgb) -> f {
+  let rune = min(fork_mark(q,-0.77,1.461,-0.149),min(fork_mark(q,0.01,1.461,-0.149),fork_mark(q,0.72,1.461,-0.149)))
+  min(dais_cracks(local),rune)
+}
+
+pub fn dais_field(q: p3@World, v: v3@World) -> f {
+  let x = v.x
+  let z = v.z
+  let rim = max(abs(x)-2.23,max(abs(z)-1.46,max(abs(0.49*x+0.87*z)-1.72,max(abs(-0.53*x+0.84*z)-1.70,abs(0.87*x-0.49*z)-2.09))))
+  let top = smax(rim,abs(v.y+0.142)-0.14,0.095)
+  let lower = smax(rim+0.115,abs(v.y+0.354)-0.078,0.07)
+  let course = min(top,lower)
+  max(sphere(v,2.80),max(course,-dais_cuts(q,v.xyz)))
+}
+
+kind Dais @World (at: p3@World) {
+  trace(q) = dais_field(q,q-at)
+  material(q,n) = emit_lobe([1.0,0.0,0.0])
+}
+
+fn highlands(d: rgb,sun: rgb) -> rgb {
+  let h = d.y
+  let far = 0.042+0.044*sin(d.x*9.0+2.1*d.z)+0.018*sin(d.x*22.0-d.z*4.0)
+  let near = -0.074+0.048*sin(d.x*7.2-1.9*d.z)+0.028*sin(d.x*16.0+3.2*d.z)
+  let sky = mix([0.40,0.46,0.44],[0.105,0.182,0.238],smoothstep(-0.05,0.45,h))
+  let peak = mix([0.19,0.265,0.266],sky,smoothstep(far-0.012,far+0.012,h))
+  let low = mix([0.091,0.149,0.155],peak,smoothstep(near-0.007,near+0.012,h))
+  let fog = exp(-9.0*abs(h+0.13))*0.24
+  mix(low,[0.27,0.34,0.34],fog)
+}
+
+# The stock tile pass supplies exact traced normals and geometric occlusion.
+# Octahedral XY plus 3 bits of slab tone, 4 of AO, and 4 of shadow fit exactly in RGB16F.
+# A positive blue below one identifies amber radiance. Stone payloads start at one.
+fn trace_surface(b: Bsdf,n: rgb,v: rgb,sun: rgb,shadow: f,ao: f) -> rgb {
+  let payload = eval_bsdf(b,n,v,[0.0,0.0,0.0])
+  if payload.z > 0.0 { return payload }
+  let packed = 1.0 + floor(payload.x*7.0+0.5) + 8.0*floor(ao*15.0+0.5) + 128.0*floor(shadow*15.0+0.5)
+  let oct = oct_encode(n)
+  v3(oct.x,oct.y,packed)
+}
+fn oct_encode(n: rgb) -> v2 = wgsl(n: rgb) -> v2 {
+  let p = n / dot(abs(n),vec3f(1.));
+  let hemi = (1.-abs(p.yx)) * select(vec2f(-1.),vec2f(1.),p.xy >= vec2f(0.));
+  return select(p.xy,hemi,p.z < 0.)*.5+.5;
+}
+
+# Columns are center, orientation, and radii plus the legacy material tone.
+fn slab_row(column: u, center: v4, axis: v4, radii: v4) -> v4 {
+  match column { 0u => center, 1u => axis, _ => radii }
+}
+
+pub fn slab_layout(i: u, column: u) -> v4 {
+  match i {
+    # Pelvis, pitched spine, rib vault and the deep rear haunch.
+    0u => slab_row(column,[0,0.92,-0.45,0],[0,1,0.12,0],[0.66,0.65,0.7,0.27]),
+    1u => slab_row(column,[-0.04,1.8,-0.27,0],[-0.06,1,0.35,0],[0.91,1.04,0.68,0.29]),
+    2u => slab_row(column,[-0.08,2.27,-0.33,0],[-0.13,1,0.15,0],[1.09,0.63,0.79,0.4]),
+    3u => slab_row(column,[0.02,1.56,0.21,0],[0.12,1,-0.3,0],[0.6,0.55,0.34,0.25]),
+
+    # Broken standing stones along the withers. The tallest leans into the loaded shoulder.
+    4u => slab_row(column,[-0.63,2.68,-0.39,0],[-0.33,1,-0.19,0],[0.3,0.61,0.29,0.67]),
+    5u => slab_row(column,[-0.98,2.53,-0.44,0],[-0.47,1,-0.28,0],[0.265,0.5,0.3,0.47]),
+    6u => slab_row(column,[-0.32,2.72,-0.53,0],[-0.14,1,-0.16,0],[0.25,0.37,0.24,0.48]),
+    7u => slab_row(column,[0.5,2.55,-0.49,0],[0.17,1,-0.15,0],[0.37,0.38,0.38,0.38]),
+    8u => slab_row(column,[0.88,2.47,-0.38,0],[0.29,1,0.18,0],[0.3,0.32,0.39,0.56]),
+
+    # Paired rib plates angle under the forward head and overlap at the sternum.
+    9u => slab_row(column,[-0.44,1.89,0.36,0],[-0.43,1,0.12,0],[0.42,0.16,0.215,0.46]),
+    10u => slab_row(column,[-0.38,1.62,0.29,0],[-0.43,1,0.12,0],[0.375,0.16,0.215,0.375]),
+    11u => slab_row(column,[-0.32,1.35,0.22,0],[-0.43,1,0.12,0],[0.33,0.16,0.215,0.29]),
+    12u => slab_row(column,[0.44,1.89,0.36,0],[0.43,1,0.12,0],[0.42,0.16,0.215,0.46]),
+    13u => slab_row(column,[0.38,1.62,0.29,0],[0.43,1,0.12,0],[0.375,0.16,0.215,0.375]),
+    14u => slab_row(column,[0.32,1.35,0.22,0],[0.43,1,0.12,0],[0.33,0.16,0.215,0.29]),
+
+    # Left scapula, deltoid, two upper-arm masses, braced forearm and wrist.
+    15u => slab_row(column,[-1.01,2.38,-0.04,0],[-0.46,1,0.15,0],[0.61,0.53,0.58,0.54]),
+    16u => slab_row(column,[-1.19,2.52,-0.02,0],[-0.56,1,0.21,0],[0.53,0.29,0.52,0.69]),
+    17u => slab_row(column,[-1.275,1.96,-0.035,0],[-0.25,-1.04,0.17,0],[0.36,0.6119,0.38,0.32]),
+    18u => slab_row(column,[-1.43,1.49,0.09,0],[-0.07,1,-0.35,0],[0.405,0.46,0.37,0.4]),
+    19u => slab_row(column,[-1.465,0.972,0.39,0],[-0.05,-1.096,0.62,0],[0.386,0.7057,0.335,0.4]),
+    20u => slab_row(column,[-1.62,1.035,0.465,0],[0.06,-0.91,0.59,0],[0.212,0.5974,0.2,0.62]),
+    21u => slab_row(column,[-1.49,0.45,0.72,0],[-0.05,1,-0.46,0],[0.306,0.22,0.285,0.43]),
+    22u => slab_row(column,[-1.46,0.267,0.84,0],[-0.09,1,0.16,0],[0.371,0.192,0.335,0.5]),
+
+    # Four bent fingers. Each contact has a proximal stone and a separate hooked terminal. The thumb opposes them.
+    23u => slab_row(column,[-1.1861,0.25,1.039,0],[0.0498,-0.07,0.25,0],[0.096,0.1731,0.101,0.56]),
+    24u => slab_row(column,[-1.15,0.1285,1.174,0],[0.0224,-0.173,0.02,0],[0.082,0.1273,0.091,0.43]),
+    25u => slab_row(column,[-1.3687,0.25,1.104,0],[0.0166,-0.07,0.25,0],[0.096,0.1704,0.101,0.62]),
+    26u => slab_row(column,[-1.3567,0.1285,1.239,0],[0.0075,-0.173,0.02,0],[0.082,0.1264,0.091,0.43]),
+    27u => slab_row(column,[-1.5513,0.25,1.091,0],[-0.0166,-0.07,0.25,0],[0.096,0.1704,0.101,0.56]),
+    28u => slab_row(column,[-1.5633,0.1285,1.226,0],[-0.0075,-0.173,0.02,0],[0.082,0.1264,0.091,0.43]),
+    29u => slab_row(column,[-1.7339,0.25,1.026,0],[-0.0498,-0.07,0.25,0],[0.096,0.1731,0.101,0.62]),
+    30u => slab_row(column,[-1.77,0.1285,1.161,0],[-0.0224,-0.173,0.02,0],[0.082,0.1273,0.091,0.43]),
+    31u => slab_row(column,[-1.115,0.2095,0.985,0],[0.17,-0.131,0.23,0],[0.12,0.2076,0.12,0.45]),
+    32u => slab_row(column,[-1.04,0.101,1.16,0],[-0.02,-0.094,0.12,0],[0.087,0.0999,0.089,0.53]),
+
+    # Flexed hind leg, projecting kneecap, compressed shin, heel and split toes.
+    33u => slab_row(column,[-0.69,0.93,-0.52,0],[-0.23,1,0.37,0],[0.5,0.64,0.55,0.36]),
+    34u => slab_row(column,[-0.83,0.73,-0.1,0],[-0.16,1,-0.22,0],[0.36,0.405,0.38,0.55]),
+    35u => slab_row(column,[-0.815,0.505,-0.52,0],[0.13,-0.45,-0.54,0],[0.286,0.4754,0.27,0.26]),
+    36u => slab_row(column,[-0.77,0.225,-0.63,0],[0,1,-0.05,0],[0.332,0.218,0.52,0.44]),
+    37u => slab_row(column,[-0.57,0.118,-0.23,0],[-0.1,1,0.08,0],[0.105,0.114,0.29,0.36]),
+    38u => slab_row(column,[-0.75,0.118,-0.16,0],[-0.1,1,0.08,0],[0.105,0.114,0.29,0.41]),
+    39u => slab_row(column,[-0.93,0.118,-0.23,0],[-0.1,1,0.08,0],[0.105,0.114,0.29,0.46]),
+
+    # Right scapula, deltoid, two upper-arm masses, braced forearm and wrist.
+    40u => slab_row(column,[1.01,2.225,-0.04,0],[0.46,1,0.15,0],[0.61,0.53,0.58,0.54]),
+    41u => slab_row(column,[1.19,2.365,-0.02,0],[0.56,1,0.21,0],[0.53,0.29,0.52,0.69]),
+    42u => slab_row(column,[1.275,1.8825,0.095,0],[0.25,-0.885,0.43,0],[0.36,0.5736,0.38,0.32]),
+    43u => slab_row(column,[1.43,1.49,0.35,0],[0.07,1,-0.35,0],[0.405,0.46,0.37,0.4]),
+    44u => slab_row(column,[1.465,0.972,0.65,0],[0.05,-1.096,0.62,0],[0.386,0.7057,0.335,0.4]),
+    45u => slab_row(column,[1.62,1.035,0.725,0],[-0.06,-0.91,0.59,0],[0.212,0.5974,0.2,0.62]),
+    46u => slab_row(column,[1.49,0.45,0.98,0],[0.05,1,-0.46,0],[0.306,0.22,0.285,0.43]),
+    47u => slab_row(column,[1.46,0.267,1.1,0],[0.09,1,0.16,0],[0.371,0.192,0.335,0.5]),
+
+    # Four bent fingers. Each contact has a proximal stone and a separate hooked terminal. The thumb opposes them.
+    48u => slab_row(column,[1.1861,0.25,1.299,0],[-0.0498,-0.07,0.25,0],[0.096,0.1731,0.101,0.56]),
+    49u => slab_row(column,[1.15,0.1285,1.449,0],[-0.0224,-0.173,0.05,0],[0.082,0.1316,0.091,0.43]),
+    50u => slab_row(column,[1.3687,0.25,1.364,0],[-0.0166,-0.07,0.25,0],[0.096,0.1704,0.101,0.62]),
+    51u => slab_row(column,[1.3567,0.1285,1.514,0],[-0.0075,-0.173,0.05,0],[0.082,0.1307,0.091,0.43]),
+    52u => slab_row(column,[1.5513,0.25,1.351,0],[0.0166,-0.07,0.25,0],[0.096,0.1704,0.101,0.56]),
+    53u => slab_row(column,[1.5633,0.1285,1.501,0],[0.0075,-0.173,0.05,0],[0.082,0.1307,0.091,0.43]),
+    54u => slab_row(column,[1.7339,0.25,1.286,0],[0.0498,-0.07,0.25,0],[0.096,0.1731,0.101,0.62]),
+    55u => slab_row(column,[1.77,0.1285,1.436,0],[0.0224,-0.173,0.05,0],[0.082,0.1316,0.091,0.43]),
+    56u => slab_row(column,[1.115,0.2095,1.245,0],[-0.17,-0.131,0.23,0],[0.12,0.2076,0.12,0.45]),
+    57u => slab_row(column,[1.04,0.101,1.42,0],[0.02,-0.094,0.12,0],[0.087,0.0999,0.089,0.53]),
+
+    # Flexed hind leg, projecting kneecap, compressed shin, heel and split toes.
+    58u => slab_row(column,[0.69,0.93,-0.52,0],[0.23,1,0.37,0],[0.5,0.64,0.55,0.36]),
+    59u => slab_row(column,[0.83,0.73,-0.1,0],[0.16,1,-0.22,0],[0.36,0.405,0.38,0.55]),
+    60u => slab_row(column,[0.815,0.505,-0.52,0],[-0.13,-0.45,-0.54,0],[0.286,0.4754,0.27,0.26]),
+    61u => slab_row(column,[0.77,0.225,-0.63,0],[0,1,-0.05,0],[0.332,0.218,0.52,0.44]),
+    62u => slab_row(column,[0.57,0.118,-0.23,0],[0.1,1,0.08,0],[0.105,0.114,0.29,0.36]),
+    63u => slab_row(column,[0.75,0.118,-0.16,0],[0.1,1,0.08,0],[0.105,0.114,0.29,0.41]),
+    _ => slab_row(column,[0.93,0.118,-0.23,0],[0.1,1,0.08,0],[0.105,0.114,0.29,0.46]),
+  }
+}
+
+fn ray_eye(p: p3@World, side: u) -> f =
+  eye_field(p-[ember_center(side)]@World,if side == 0u { -0.15 } else { 0.15 })
+
+fn ray_dais(p: p3@World) -> f = dais_field(p,p-[0,0,0]@World)
+
+pub build fn assemble_monolith() {
+  emit Dais(at: [0,0,0]@World)
+  emit Ember(at: [ember_center(0u)]@World,tilt: -0.15)
+  emit Ember(at: [ember_center(1u)]@World,tilt: 0.15)
+  build for i in 0..65 {
+    let p = slab_layout(u32(i),0u)
+    let axis = slab_layout(u32(i),1u)
+    let b = slab_layout(u32(i),2u)
+    emit Basalt(at: [p.xyz]@World, axis: axis.xyz, rx: b.x, ry: b.y, rz: b.z, tone: b.w)
+  }
+}
+
+build { assemble_monolith() }
+
+pub schedule render_monolith(material_src,part_src,wrapped_src,study_src,observation_src,recipe_inputs,preset,path_sample = all_paths,resolve_batch = direct_transport,
+    head_shape = head_field,eye_shape = ray_eye,eye_center = ember_center,signals = legacy_signals) {
+  orbit(at: [0,1.35,0.10]@World, radius: 8.75m, height: 1.16m, period: 8s, fov: 32deg)
+  # 256² through 1² mip chain plus nine 256-entry inverse-histogram LUTs.
+  pbr_pack_tables(89685)
+  vol_build_live(head_shape,-0.76,1.39,0.12,0.66,2.84,1.43,0.14,2.1,1,128)
+  cull_indirect(Basalt,Ember,Dais)
+  render_bundle(Vis64) {
+    draw_indirect(Basalt)
+    draw_indirect(Ember)
+    draw_indirect(Dais)
+  }
+  find_shadow_map(Basalt,Ember,Dais,size: 1024)
+  vol_cast_shadow(-0.76,1.39,0.12,0.66,2.84,1.43,128)
+  tile_classify(Vis64,tile: 8)
+  shade_tiles(Vis64,light: trace_surface,sun: [-0.64,0.65,0.43],contact: true)
+  pass stone_traced reads [FrameUniform,Vis64,ColorHdr,PbrPackHeaderTable,PbrPackTexels] writes [StoneHdr] {
+    draw("studio.wgsl","vs_stone","fs_traced_stone",vertices: 3,cull: none,
+      stone_pbr: "stone_pbr.wgsl",volume: "",
+      pack: "../../stdlib/materials/pbr_pack.wgsl",untile_src: "../../stdlib/noise/tile_untile.wgsl",
+      lattice_src: "../../stdlib/noise/value3.wgsl",micro_surface: "../../stdlib/materials/micro_surface.wgsl",
+      openpbr: "../../stdlib/materials/openpbr.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",
+      bands: "../../stdlib/textures/bandlimit_lod.wgsl",
+      preset: preset,cuts: dais_cuts,ember_center: ember_center,aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+  pass stone_head reads [FrameUniform,VolField,VolBase,ShadowMap,PbrPackHeaderTable,PbrPackTexels] writes [StoneHdr,Vis64,DepthBuf] {
+    draw("studio.wgsl","vs_vol_custom","fs_vol_custom",vertices: 3,cull: none,blend: opaque,
+      stone_pbr: "stone_pbr.wgsl",volume: "../../stdlib/field/vol_trace_custom.wgsl",
+      pack: "../../stdlib/materials/pbr_pack.wgsl",untile_src: "../../stdlib/noise/tile_untile.wgsl",
+      lattice_src: "../../stdlib/noise/value3.wgsl",micro_surface: "../../stdlib/materials/micro_surface.wgsl",
+      openpbr: "../../stdlib/materials/openpbr.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",
+      bands: "../../stdlib/textures/bandlimit_lod.wgsl",
+      preset: preset,cuts: dais_cuts,ember_center: ember_center,aov_mode: if aov == normal { 1 } else { 0 },viz_mode: 0,
+      shade_fn: "shade_head_stone",shade_input: "vec4f(ao,ao_sh_vol.y,sh_map,0.)",
+      shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",shadow_soft: 3.2,vol_n: 128,
+      bmin_x: -0.76,bmin_y: 1.39,bmin_z: 0.12,bmax_x: 0.66,bmax_y: 2.84,bmax_z: 1.43)
+  }
+  table(RayBlocks, row: RayBlock, capacity: 65)
+  table(RayGrid, row: RayCell, capacity: 40960)
+  pass ray_blocks reads [FrameUniform] writes [RayBlocks] {
+    dispatch("ray_blocks.wgsl","bake_ray_blocks",v3(2,1,1),
+      layout: slab_layout,support: block_support,ray_storage: "ray_storage.wgsl")
+  }
+  pass ray_grid reads [FrameUniform,RayBlocks] writes [RayGrid] {
+    dispatch("ray_grid.wgsl","bake_ray_grid",v3(10,8,8),preset: preset,
+      ray_bounds: "ray_bounds.wgsl",ray_storage: "ray_storage.wgsl",combine: block_combine,dais: ray_dais,eye: eye_shape)
+  }
+  pass obsidian_transport reads [FrameUniform,StoneHdr,Vis64,VolField,RayGrid,RayBlocks,PbrPackHeaderTable,PbrPackTexels,ContinuumBank] writes [TransportHdr] {
+    draw("transport.wgsl","vs_transport","fs_transport",vertices: 3,cull: none,
+      ray_bounds: "ray_bounds.wgsl",ray_storage: "ray_storage.wgsl",combine: block_combine,dais: ray_dais,eye: eye_shape,
+      ember_center: eye_center,eye_emission: eye_emission,cuts: dais_cuts,
+      cut: "../../stdlib/materials/volume_fissures.wgsl",carved_material: "../../stdlib/materials/continuum_carved_obsidian.wgsl",
+      orbital: "orbital_fissures.wgsl",signals: signals,composite: "../../stdlib/materials/granite_obsidian.wgsl",
+      obs_seam: obsidian_seam_weight,obs_albedo: obsidian_glass_albedo,obs_rough: obsidian_glass_rough,obs_slope: obsidian_slope_gain,
+      volume_controls: volume_controls,molten: "molten.wgsl",socket_cut: "socket_cut.wgsl",lava_fill: lava_fill,lava_audit: lava_audit,
+      stone_pbr: "stone_pbr.wgsl",glass: "obsidian.wgsl",glints: "../../stdlib/materials/glint_ggx.wgsl",
+      pack: "../../stdlib/materials/pbr_pack.wgsl",untile_src: "../../stdlib/noise/tile_untile.wgsl",
+      lattice_src: "../../stdlib/noise/value3.wgsl",micro_surface: "../../stdlib/materials/micro_surface.wgsl",
+      openpbr: "../../stdlib/materials/openpbr.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",
+      bands: "../../stdlib/textures/bandlimit_lod.wgsl",rig: "studio_lights.wgsl",
+      core: "../../stdlib/materials/continuum.wgsl",material: material_src,part: part_src,
+      grad: "../../stdlib/noise/grad_deriv.wgsl",spectra: "../../stdlib/noise/ridged_spectra.wgsl",
+      filter: "../../stdlib/textures/micro_filter.wgsl",atoms: "../../stdlib/textures/micro_atoms.wgsl",
+      study: study_src,observation_type: "../../stdlib/textures/study_observation.wgsl",observation: observation_src,
+      wrapped: wrapped_src,inputs: recipe_inputs,controls: obsidian_controls,bsdf: "bsdf.wgsl",
+      preset: preset,variant: glass_variant,samples: glass_samples,path_sample: path_sample,
+      aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+  resolve_batch(TransportHdr)
+  pass stone_film reads [FrameUniform,TransportHdr,Vis64] writes [Swapchain] {
+    draw("film.wgsl","vs_bloom","fs_twilight",stock_film: "../../stdlib/post/bloom.wgsl",
+      volume_controls: volume_controls,sky: highlands,preset: preset,audit: hdr_audit,lava_audit: lava_audit,
+      bloom_strength: 0.065,bloom_thresh: 1.05,warmth: 0.24,vignette: 0.035,
+      aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+}
+
+schedule Main {
+  bake_continuum_obsidian()
+  render_monolith("../../stdlib/materials/continuum_obsidian.wgsl","obsidian_part.wgsl","","","",obsidian_controls,selected_material)
+}
