@@ -46,6 +46,7 @@ import argparse
 import html
 import json
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -426,6 +427,82 @@ Lock your best sculpt, groom, shaders, and lighting for `{args.name}` and captur
 4. Visually inspect all final renders, write a concise **Final AAA Scorecard & Distilled 3D Craft Learnings** section in `{notes}` (honest 1–10 score, verified metrics `p50`/`p95`/`blown`/`gpu_ms`/`pass_ms`, and top takeaways for Loft's AAA modeling workflow), and return a crisp summary."""
 
 
+def resolve_cli(name: str, fallback: str) -> str:
+    return shutil.which(name) or fallback
+
+
+def is_claude_model(model: str, backend: str = "auto") -> bool:
+    if backend == "claude":
+        return True
+    if backend == "codex":
+        return False
+    return model.lower().startswith("claude") or "opus" in model.lower() or "fable" in model.lower()
+
+
+def run_claude_step(
+    args: argparse.Namespace,
+    session_id: str | None,
+    prompt: str,
+    step_out_file: Path,
+    step_log: Path,
+    attach_image: Path | None = None,
+    output_schema: Path | None = None,
+) -> tuple[int, str | None]:
+    claude_bin = resolve_cli("claude", "/Users/nicholasbardy/.local/bin/claude")
+    full_prompt = prompt
+    if attach_image and attach_image.exists():
+        full_prompt = (
+            f"IMPORTANT: First visually inspect the attached render/reference image using your Read tool at:\n"
+            f"  {attach_image}\n\n"
+            + prompt
+        )
+    if output_schema and output_schema.exists():
+        schema_txt = output_schema.read_text().strip()
+        full_prompt += (
+            "\n\nReturn ONLY a single raw JSON object (no markdown fences, no prose) matching this schema:\n"
+            + schema_txt
+            + "\n"
+        )
+    cmd = [
+        claude_bin, "-p",
+        "--model", args.model,
+        "--permission-mode", "bypassPermissions",
+        "--output-format", "json",
+    ]
+    if session_id:
+        cmd.extend(["--resume", session_id])
+    print(f"[aaa-loop] running (claude): {' '.join(cmd)}", flush=True)
+    proc = subprocess.run(
+        cmd,
+        input=full_prompt,
+        text=True,
+        cwd=str(args.workdir),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+    raw = proc.stdout or ""
+    step_log.write_text(raw)
+    found_sid = session_id
+    result_text = raw
+    try:
+        # Claude JSON output is a single JSON object on stdout (may have trailing lines)
+        obj = json.loads(raw.strip().splitlines()[-1]) if raw.strip() else {}
+        if isinstance(obj, dict):
+            if obj.get("session_id"):
+                found_sid = str(obj["session_id"])
+            if "result" in obj and obj["result"] is not None:
+                result_text = str(obj["result"])
+    except Exception:
+        pass
+    # If router asked for JSON, strip markdown fences cleanly
+    if output_schema and output_schema.exists():
+        m = re.search(r"\{.*\}", result_text, re.DOTALL)
+        if m:
+            result_text = m.group(0)
+    step_out_file.write_text(result_text)
+    return proc.returncode, found_sid
+
+
 def run_codex_step(
     args: argparse.Namespace,
     session_id: str | None,
@@ -436,9 +513,16 @@ def run_codex_step(
     attach_image: Path | None = None,
     output_schema: Path | None = None,
 ) -> tuple[int, str | None]:
+    if is_claude_model(args.model, getattr(args, "backend", "auto")):
+        return run_claude_step(
+            args, session_id, prompt, step_out_file, step_log,
+            attach_image=attach_image, output_schema=output_schema,
+        )
+    codex_bin = resolve_cli("codex", "/Users/nicholasbardy/.bun/bin/codex")
     if session_id is None:
         cmd = [
-            "codex", "exec",
+            codex_bin, "exec",
+            "--dangerously-bypass-approvals-and-sandbox",
             "-m", args.model,
             "-c", f'model_reasoning_effort="{effort}"',
             "-C", str(args.workdir),
@@ -452,7 +536,8 @@ def run_codex_step(
         cmd.append("-")
     else:
         cmd = [
-            "codex", "exec", "resume",
+            codex_bin, "exec", "resume",
+            "--dangerously-bypass-approvals-and-sandbox",
             "-m", args.model,
             "-c", f'model_reasoning_effort="{effort}"',
             "-o", str(step_out_file),
@@ -614,7 +699,9 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=7756, help="Dedicated loft-tools serve port")
     ap.add_argument("--out-dir", required=True, help="Output directory for renders, NOTES.md, logs, gallery.html")
     ap.add_argument("--workdir", default=".", help="Loft repo/worktree directory")
-    ap.add_argument("--model", default="gpt-6.2-astra", help="Codex model name (default: gpt-6.2-astra)")
+    ap.add_argument("--model", default="gpt-6.2-astra", help="Model name (Codex gpt-6.2-sol/astra or Claude claude-opus-5-5)")
+    ap.add_argument("--backend", default="auto", choices=["auto", "codex", "claude"], help="CLI backend (auto infers from --model)")
+    ap.add_argument("--start-from-draft", action="store_true", help="Copy --ref-scene to --scene (keeping --ref-scene frozen) and start Step 1 at `reflect` on --ref-image instead of `concept`")
     ap.add_argument("--effort", default="xhigh", help="Codex reasoning effort for craft steps (default: xhigh)")
     ap.add_argument("--router-effort", default="low", help="Codex reasoning effort for quick router turns (default: low)")
     ap.add_argument(
@@ -662,6 +749,21 @@ def main() -> int:
     state_path = out_dir / "loop_state.json"
     ref_img_path = Path(args.ref_image) if args.ref_image else None
 
+    # When starting from a frozen Pass-1 draft, copy --ref-scene -> --scene (never mutating Pass-1!)
+    # and copy --ref-image -> out_dir/pass1_first_draft.png so the gallery and router see before/after.
+    if args.start_from_draft:
+        if args.ref_scene:
+            src_scene = Path(args.workdir) / args.ref_scene
+            dst_scene = Path(args.workdir) / args.scene
+            dst_scene.parent.mkdir(parents=True, exist_ok=True)
+            if src_scene.is_file() and not dst_scene.exists():
+                shutil.copy2(src_scene, dst_scene)
+        if ref_img_path and ref_img_path.is_file():
+            seed_img = out_dir / f"step_00_pass1_draft{ref_img_path.suffix}"
+            if not seed_img.exists():
+                shutil.copy2(ref_img_path, seed_img)
+            ref_img_path = seed_img
+
     if args.auto_steps > 0:
         schema_path = write_router_schema(out_dir, args.max_renders_per_step)
         if resumed_state is not None:
@@ -672,7 +774,10 @@ def main() -> int:
                 "auto_steps": args.auto_steps,
                 "name": args.name,
                 "scene": args.scene,
+                "ref_scene": args.ref_scene,
+                "start_from_draft": bool(args.start_from_draft),
                 "model": args.model,
+                "backend": "claude" if is_claude_model(args.model, args.backend) else "codex",
                 "effort": args.effort,
                 "router_effort": args.router_effort,
                 "port": args.port,
@@ -681,18 +786,20 @@ def main() -> int:
             }
 
         total_label = f"{args.auto_steps + 2:02d}"
-        # Step 01: concept
+        first_kind = "reflect" if args.start_from_draft else "concept"
+        # Step 01: concept (or reflect when starting from frozen Pass-1 draft)
         if len(state["completed_steps"]) == 0:
             rc = execute_step(
                 args, out_dir, state, state_path,
-                idx=1, total_label=total_label, kind="concept",
+                idx=1, total_label=total_label, kind=first_kind,
                 renders=args.concept_renders, brief_text=brief_text,
                 attach_image=ref_img_path,
+                router_reason=("Initial Pass-2 visual reflection on frozen Pass-1 blind first draft." if args.start_from_draft else ""),
             )
             if rc != 0:
                 return rc
             if not state.get("session_id"):
-                print("[aaa-loop] error: failed to capture Codex session_id after Step 01", file=sys.stderr)
+                print("[aaa-loop] error: failed to capture session_id after Step 01", file=sys.stderr)
                 return 2
 
         # Adaptive rounds 1..N (Steps 02 .. N+1)
