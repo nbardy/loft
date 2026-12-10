@@ -1,0 +1,16 @@
+use stdlib::textures::gabor::{gabor_kernel}
+
+# Linear channels. Skin: microheight, melanin, blood, perceptual roughness.
+# Eye: iris/sclera pigment coordinate, stromal density, signed corneal normal XY.
+# Linen: yarn height, warp coverage, twisted fibre brightness, exposed fuzz coverage.
+pub target SkinMap: rgba16f 1024x1024
+pub target EyeMap: rgba16f 1024x1024
+pub target LinenMap: rgba16f 1024x1024
+struct SkinBakeFlag { done: u }
+
+pub schedule bake_skin_maps(skin = SkinMap, eye = EyeMap, linen = LinenMap) {
+  table(SkinMapReady,row: SkinBakeFlag,capacity: 256)
+  pass bake_skin reads [FrameUniform] writes [skin,eye,linen,SkinMapReady] {
+    dispatch("skin_maps.wgsl","bake",[16,16,1],gabor: "gabor.wgsl",gabor_kernel: gabor_kernel)
+  }
+}

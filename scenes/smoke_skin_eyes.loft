@@ -1,0 +1,21 @@
+use stdlib::textures::skin_maps::{bake_skin_maps,SkinMap,EyeMap,LinenMap}
+use stdlib::domains::skin_eyes::{skin_diffusion_tail,skin_specular,corneal_offset,peach_fuzz}
+use stdlib::materials::openpbr::{eval_multiscatter_ggx}
+
+# Fixed-camera proof negative. Bake its lighting at native size once, then
+# present at the viewport resolution with aspect-preserving reconstruction.
+target StudyPlate: rgba16f 1440x900
+struct PlateFlag { done: u }
+schedule Main {
+  table(PlateReady,row: PlateFlag,capacity: 256)
+  bake_skin_maps()
+  pass study reads [FrameUniform,SkinMap,EyeMap,LinenMap] writes [StudyPlate,PlateReady] {
+    dispatch("smoke_skin_eyes.wgsl","expose",[16,16,1],
+      optics: "../stdlib/domains/skin_eyes.wgsl",bsdf: "../stdlib/materials/openpbr.wgsl",
+      dfg: "../stdlib/materials/dfg_lut.wgsl",tail: skin_diffusion_tail,
+      spec: skin_specular,parallax: corneal_offset,fuzz: peach_fuzz)
+  }
+  pass present reads [FrameUniform,StudyPlate] writes [Swapchain] {
+    draw("smoke_skin_eyes_present.wgsl","screen","present",vertices: 3,cull: none)
+  }
+}

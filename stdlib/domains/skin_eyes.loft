@@ -1,0 +1,13 @@
+# Include skin_eyes.wgsl, openpbr.wgsl and dfg_lut.wgsl in the consumer template.
+# Burley kernel mass beyond radius (metres). Subtract consecutive tails to
+# convolve annular mean irradiances with the normalized RGB area profile.
+pub fn skin_diffusion_tail(radius_m: f, blue_m: f) -> rgb =
+  wgsl(radius_m: f, blue_m: f) -> rgb { return skin_diffusion_tail(radius_m,blue_m); }
+# Both unit directions are in the outward-facing surface tangent frame.
+pub fn skin_specular(v: rgb, l: rgb, roughness: f) -> rgb =
+  wgsl(v: rgb, l: rgb, roughness: f) -> rgb { return skin_specular(v,l,roughness); }
+# Offset on the recessed plane, in the same units as depth and XY position.
+pub fn corneal_offset(v: rgb, n: rgb, depth: f) -> v2 =
+  wgsl(v: rgb, n: rgb, depth: f) -> v2 { return corneal_offset(v,n,depth); }
+pub fn peach_fuzz(nv: f, roughness: f, coverage: f) -> f =
+  wgsl(nv: f, roughness: f, coverage: f) -> f { return peach_fuzz(nv,roughness,coverage); }
