@@ -13,11 +13,40 @@ type Address = (u32, u32);
 type Resources = BTreeMap<Address, TableId>;
 type Bindings = BTreeMap<(String, ShaderStage), Vec<(Address, PassBinding)>>;
 type ShadowBounds = ([f32; 3], [f32; 3], u32);
-const LOCKSTEP_PASSES: u32 = 1 << 30;
 const FRAME_TIME_OFFSET: u32 = 140;
 
 #[derive(Default)]
-struct Builder { bundle: Bundle, bindings: Vec<Bindings>, baked_inputs: Resources, wave: u16 }
+struct Builder { bundle: Bundle, bindings: Vec<Bindings>, baked_inputs: Resources, wave: u16, next_pass: u32 }
+
+fn passes(decls: &[PassDecl]) -> impl Iterator<Item = &PassDecl> {
+    let mut stack = vec![decls.iter()];
+    std::iter::from_fn(move || loop {
+        if let Some(pass) = stack.last_mut()?.next() {
+            if let PassRun::PassLoop { body, .. } = &pass.run { stack.push(body.iter()); }
+            return Some(pass);
+        }
+        stack.pop();
+    })
+}
+
+pub(super) fn assign_pass(pass: &mut PassDecl, next: &mut u32, wave: u16) {
+    (pass.id, pass.wave) = (PassId(*next), wave);
+    *next += 1;
+    if let PassRun::PassLoop { body, .. } = &mut pass.run {
+        for child in body.iter_mut() { assign_pass(child, next, wave); }
+    }
+}
+
+pub(super) fn after_pass(pass: &PassDecl) -> u32 {
+    if let PassRun::PassLoop { body, .. } = &pass.run && let Some(last) = body.last() {
+        after_pass(last)
+    } else { pass.id.0 + 1 }
+}
+
+pub(super) fn repeat_pass(max_iters: u32, body: Vec<PassDecl>) -> PassDecl {
+    PassDecl { id: PassId(0), wave: 0, queue: QueueClass::Graphics, bindings: Box::new([]),
+        run: PassRun::PassLoop { max_iters, cond_buf: None, body: body.into() } }
+}
 
 fn retarget_hdr(ir: &mut naga::Module) {
     for (_, g) in ir.global_variables.iter_mut() {
@@ -107,7 +136,7 @@ impl Builder {
     }
 
     fn next_wave(&mut self) -> Result<()> { self.wave = self.wave.checked_add(1).ok_or("too many pass waves")?; Ok(()) }
-    fn next_pass_id(&self) -> PassId { PassId(self.bundle.passes.len() as u32) }
+    fn next_pass_id(&self) -> PassId { PassId(self.next_pass) }
     fn table(&mut self, table: TableDecl) -> TableId { push_table(&mut self.bundle, table) }
     fn words(&mut self, stride: u32, words: impl IntoIterator<Item = u32>) -> TableId {
         let bytes: Box<[u8]> = words.into_iter().flat_map(u32::to_le_bytes).collect();
@@ -125,12 +154,17 @@ impl Builder {
     }
 
     fn pass(&mut self, run: PassRun, resources: &Resources) -> Result<()> {
-        let decl = self.decl(self.bundle.passes.len().try_into().map_err(|_| "too many passes")?, run, resources)?;
-        self.bundle.passes.push(decl);
+        let decl = self.decl(run, resources)?;
+        self.push(decl);
         Ok(())
     }
 
-    fn decl(&self, id: u32, run: PassRun, resources: &Resources) -> Result<PassDecl> {
+    fn push(&mut self, mut pass: PassDecl) {
+        assign_pass(&mut pass, &mut self.next_pass, self.wave);
+        self.bundle.passes.push(pass);
+    }
+
+    fn decl(&self, run: PassRun, resources: &Resources) -> Result<PassDecl> {
         use ShaderStage::{Compute, Fragment, Vertex};
         let mut bindings = BTreeMap::new();
         let mut bind_entry = |module: ModuleId, name: &str, stage| -> Result<()> {
@@ -146,7 +180,7 @@ impl Builder {
             PassRun::RenderBundle { draws, .. } => for d in draws { bind_entry(d.module, &d.vertex_entry, Vertex)?; bind_entry(d.module, &d.fragment_entry, Fragment)?; },
             PassRun::PassLoop { .. } | PassRun::GenerateMips { .. } => {}
         }
-        Ok(PassDecl { id: PassId(id), wave: self.wave, queue: QueueClass::Graphics, bindings: bindings.into_values().collect(), run })
+        Ok(PassDecl { id: PassId(0), wave: self.wave, queue: QueueClass::Graphics, bindings: bindings.into_values().collect(), run })
     }
 
     fn compute(&mut self, module: usize, name: &str, dispatch: DispatchExtent, resources: &Resources) -> Result<()> {
@@ -184,12 +218,6 @@ pub fn parameters(program: &Program, compiled: &Compiled) -> Result<Vec<ParamMet
 
 pub fn lower(program: &Program, compiled: &Compiled, size: (u32, u32), frame: impl Fn(bool, Option<ShadowBounds>) -> Vec<u8>) -> Result<Bundle> {
     let params = parameters(program, compiled)?;
-    if compiled.compute.standalone && program.passes.is_empty() && program.dispatches.is_empty() {
-        let mut bundle = compiled.compute.bundle.clone();
-        bundle.params = params;
-        compute_bakes(program, &compiled.compute.tables, &mut bundle)?;
-        return Ok(bundle);
-    }
     prepare(program, params, size, Options::default(), frame, &compiled.compute).map(|p| p.bundle)
 }
 
@@ -200,7 +228,7 @@ pub struct Options {
 }
 
 pub struct Prepared {
-    pub bundle: Bundle, pub visibility: TableId, pub depth: TableId, pub shadow: Option<ShadowBounds>,
+    pub bundle: Bundle, pub planes: Option<[TableId; 2]>, pub shadow: Option<ShadowBounds>,
     pub shadow_wave: Option<u16>, pub tiled_modules: BTreeSet<ModuleId>, pub precision: Resolved,
     pub named_tables: BTreeMap<String, TableId>,
 }
@@ -210,8 +238,15 @@ pub fn lower_program(program: &Program, params: Vec<ParamMeta>, size: (u32, u32)
 }
 
 fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Options, frame: impl Fn(bool, Option<ShadowBounds>) -> Vec<u8>, compute: &AuthoredCompute) -> Result<Prepared> {
+    let precision = opts.precision.resolve(opts.features);
+    if compute.standalone && program.passes.is_empty() && program.dispatches.is_empty() {
+        let mut bundle = compute.bundle.clone();
+        bundle.params = params;
+        let bundle = compute_bakes(program, &compute.tables, bundle)?;
+        return Ok(Prepared { bundle, planes: None, shadow: None, shadow_wave: None, tiled_modules: BTreeSet::new(), precision, named_tables: compute.tables.clone() });
+    }
     let indexed = |k: &crate::program::KindTable| !opts.overdraw && program.modules[k.module].naga.entry_points.iter().any(|e| e.name == "vs_grid");
-    let (arg_words, precision) = (if program.kinds.iter().any(indexed) { 5 } else { 4 }, opts.precision.resolve(opts.features));
+    let arg_words = if program.kinds.iter().any(indexed) { 5 } else { 4 };
     let hdr_format = Role::Radiance.format(if opts.overdraw { Resolved::HalfStorage } else { precision });
     let mut b = Builder::new(program, opts.nonce, arg_words, hdr_format)?;
     b.bundle.params = params;
@@ -248,7 +283,7 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
         for (step, &(_, rows)) in group.iter().zip(&live) {
             let (_, res) = bind_motion(&mut b, step, Some(rows), &live);
             for entry in motion::snapshot_entry(step).into_iter().chain([step.entry.as_str()]) {
-                body.push(b.decl(LOCKSTEP_PASSES + body.len() as u32, motion::ticks_run(step.tier, ModuleId(step.module as u32), entry, rows), &res)?);
+                body.push(b.decl(motion::ticks_run(step.tier, ModuleId(step.module as u32), entry, rows), &res)?);
             }
         }
         b.pass(motion::loop_run(body), &Resources::new())?;
@@ -285,7 +320,7 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
         let texture = b.transient(4, 0);
         b.baked_inputs.insert((3, slot), texture);
         named.insert(bake.name.as_str(), texture);
-        execution.initializers.push(append_bake(&mut b.bundle, bake, texture, &mut b.wave)?);
+        execution.initializers.push(append_bake(&mut b, bake, texture)?);
     }
     let authored_passes = || program.passes.iter().filter_map(|p| if let Pass::Authored(a) = p { Some(a) } else { None });
     for pass in authored_passes() {
@@ -345,9 +380,8 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
     let mut tile_lists: BTreeMap<usize, segment_tiles::TileList> = BTreeMap::new();
     for position in 0..=program.passes.len() {
         while authored.peek().is_some_and(|(slot, _)| *slot == position) {
-            let (_, mut pass) = authored.next().expect("peeked authored pass");
-            (pass.id, pass.wave) = (b.next_pass_id(), b.wave);
-            b.bundle.passes.push(pass);
+            let (_, pass) = authored.next().expect("peeked authored pass");
+            b.push(pass);
             b.next_wave()?;
         }
         let Some(pass) = program.passes.get(position) else { break };
@@ -366,7 +400,11 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
                             Extent::Pixels { tile } => [size.0.div_ceil(tile[0]), size.1.div_ceil(tile[1]), 1],
                             Extent::Target { name, tile } => { let ([x, y], _, _) = images[name.as_str()]; [x.div_ceil(tile[0]), y.div_ceil(tile[1]), 1] }
                         };
-                        b.compute(a.module, entry, DispatchExtent::Fixed(groups), &res)?;
+                        if a.repeat == 1 { b.compute(a.module, entry, DispatchExtent::Fixed(groups), &res)?; }
+                        else {
+                            let inner = b.decl(PassRun::Compute { module: ModuleId(a.module as u32), entry: entry.clone(), dispatch: DispatchExtent::Fixed(groups) }, &res)?;
+                            b.push(repeat_pass(a.repeat, vec![inner]));
+                        }
                     }
                     AuthoredRun::FullScreen { vertex, fragment, targets } => {
                         let (mut colors, mut depth_att, mut shape, mut shadow_pass) = (vec![], None, None, false);
@@ -429,20 +467,24 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
         b.next_wave()?;
     }
     if authored.next().is_some() { return Err("authored compute position is outside the frame schedule".into()); }
-    let shadow_wave = variants.first().map(|(id, _)| b.bundle.passes[id.0 as usize].wave);
+    let shadow_wave = variants.first().and_then(|(id, _)| b.bundle.passes.iter().find(|p| p.id == *id)).map(|p| p.wave);
     if let Some((first, fit_main, fit_alt)) = fitted {
         let sun: BTreeSet<_> = variants.iter().map(|(id, _)| *id).collect();
-        variants = b.bundle.passes.iter().filter(|p| p.id.0 >= first.0).map(|p| (p.id, if sun.contains(&p.id) { fit_alt } else { fit_main })).collect();
+        variants = passes(&b.bundle.passes).filter(|p| p.id.0 >= first.0).map(|p| (p.id, if sun.contains(&p.id) { fit_alt } else { fit_main })).collect();
     }
     b.bundle.resources.frame = Some(FrameData { main, variants, time_offset: FRAME_TIME_OFFSET });
-    let tables = &b.bundle.tables;
-    execution.ranges = b.bundle.passes.iter().flat_map(|p| p.bindings.iter().filter_map(move |bi| match bi.access {
-        BindAccess::ReadStorage | BindAccess::ReadWriteStorage => { let t = &tables[bi.resource.0 as usize]; Some(execution::BufferView { pass: p.id, group: bi.group, slot: bi.slot, offset: 0, size: (u64::from(t.capacity) * u64::from(t.stride_bytes)).max(4) }) }
-        BindAccess::SampledTex | BindAccess::StorageTex | BindAccess::BindlessTexArray | BindAccess::Sampler | BindAccess::AccelerationStructure => None,
-    })).collect();
+    execution.ranges = buffer_ranges(&b.bundle);
     b.bundle.tables.extend(execution.table());
     let tiled_modules = tile_lists.keys().map(|&k| ModuleId(program.kinds[k].module as u32)).collect();
-    Ok(Prepared { bundle: b.bundle, visibility: vis, depth, shadow: shadow_bounds, shadow_wave, tiled_modules, precision, named_tables })
+    Ok(Prepared { bundle: b.bundle, planes: Some([vis, depth]), shadow: shadow_bounds, shadow_wave, tiled_modules, precision, named_tables })
+}
+
+fn buffer_ranges(bundle: &Bundle) -> Vec<execution::BufferView> {
+    let tables = &bundle.tables;
+    passes(&bundle.passes).flat_map(|p| p.bindings.iter().filter_map(move |bi| match bi.access {
+        BindAccess::ReadStorage | BindAccess::ReadWriteStorage => { let t = &tables[bi.resource.0 as usize]; Some(execution::BufferView { pass: p.id, group: bi.group, slot: bi.slot, offset: 0, size: (u64::from(t.capacity) * u64::from(t.stride_bytes)).max(4) }) }
+        BindAccess::SampledTex | BindAccess::StorageTex | BindAccess::BindlessTexArray | BindAccess::Sampler | BindAccess::AccelerationStructure => None,
+    })).collect()
 }
 
 fn target_size(name: &str, extent: loft_parse::ast::TargetExtent, size: (u32, u32)) -> Result<[u32; 2]> {
@@ -456,30 +498,36 @@ fn target_size(name: &str, extent: loft_parse::ast::TargetExtent, size: (u32, u3
     }
 }
 
-fn append_bake(bundle: &mut Bundle, bake: &crate::bake_tex::Bake, texture: TableId, wave: &mut u16) -> Result<Initializer> {
+fn append_bake(b: &mut Builder, bake: &crate::bake_tex::Bake, texture: TableId) -> Result<Initializer> {
     use crate::bake_tex::{Clock, TexDim};
-    let mut passes = bake.passes(texture, PassId(bundle.passes.len() as u32));
-    let ids = passes.iter().map(|p| p.id).collect();
-    for p in &mut passes { p.wave = *wave; *wave = wave.checked_add(1).ok_or("too many pass waves")?; }
-    bundle.passes.extend(passes);
+    let mut ids = Vec::new();
+    for pass in bake.passes(texture, b.next_pass_id()) {
+        ids.push(b.next_pass_id());
+        b.push(pass);
+        b.next_wave()?;
+    }
     let dimension = match bake.dim { TexDim::D2(..) => execution::Dimension::Plane, TexDim::D3(..) => execution::Dimension::Volume, TexDim::Cube(_) => execution::Dimension::Cube };
     let clock = match &bake.clock { Clock::Load => execution::Clock::Load, Clock::Dirty(w) => execution::Clock::Dirty(w.clone()) };
     Ok(Initializer { name: bake.name.clone(), passes: ids, clock, image: Some(Image { table: texture, dimension, extent: bake.size(), levels: bake.mip_count(), format: bake.storage()? }) })
 }
 
-fn compute_bakes(program: &Program, tables: &BTreeMap<String, TableId>, bundle: &mut Bundle) -> Result<()> {
-    let (mut execution, mut wave) = (Execution::default(), bundle.passes.last().map_or(Ok(0), |p| p.wave.checked_add(1).ok_or("too many pass waves"))?);
+fn compute_bakes(program: &Program, tables: &BTreeMap<String, TableId>, bundle: Bundle) -> Result<Bundle> {
+    let next_pass = bundle.passes.last().map_or(0, after_pass);
+    let wave = bundle.passes.last().map_or(Ok(0), |p| p.wave.checked_add(1).ok_or("too many pass waves"))?;
+    let mut b = Builder { bundle, wave, next_pass, ..Builder::default() };
+    let mut execution = Execution::default();
     for bake in &program.bakes {
         let Some(&texture) = tables.get(&bake.name) else { continue };
-        bundle.tables.iter_mut().find(|t| t.id == texture).ok_or("unknown compute bake image")?.lifetime = TableLifetime::Transient;
+        b.bundle.tables.iter_mut().find(|t| t.id == texture).ok_or("unknown compute bake image")?.lifetime = TableLifetime::Transient;
         let orig = &program.modules[bake.module];
         let (code, _) = shader(orig.naga.clone(), &orig.name, None, 4, ImageFormat::Rgba16Float)?;
         let mut bake = bake.clone();
-        bake.module = push_module(bundle, code.into_bytes().into_boxed_slice());
-        execution.initializers.push(append_bake(bundle, &bake, texture, &mut wave)?);
+        bake.module = push_module(&mut b.bundle, code.into_bytes().into_boxed_slice());
+        execution.initializers.push(append_bake(&mut b, &bake, texture)?);
     }
-    bundle.tables.extend(execution.table());
-    Ok(())
+    execution.ranges = buffer_ranges(&b.bundle);
+    b.bundle.tables.extend(execution.table());
+    Ok(b.bundle)
 }
 
 fn path_inputs(b: &mut Builder, program: &Program, path: &crate::emit::paths::PathTrace) -> Result<[(Address, TableId); 5]> {

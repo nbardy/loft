@@ -1,0 +1,42 @@
+# GOLD Exemplar: 3D FDTD Sealed-Mouth Flared-Nostril Gorilla Grunts & Snort.
+# Author and hot-iterate in .loft (30 ms parse + 5 s --cpu bake, ZERO cargo build!).
+use stdlib::audio::core::gestures::{smooth01, pulse}
+
+# [dx_m, fdtd_rate_hz, wall_sigma, duration_s]
+pub fn audio_grid() -> v4 { [0.0064, 96000.0, 320.0, 3.2] }
+
+# [scene_gain, skin_gain, hp_hz, radiation_hz]
+pub fn audio_mix() -> v4 { [0.034, 0.34, 75.0, 1350.0] }
+
+# [anatomy_id (0=gorilla), source_id (0=fry), room_id (0=loft_room), room_wet]
+pub fn audio_mode() -> v4 { [0.0, 0.0, 0.0, 0.18] }
+
+# 3 baked 3D FDTD poses: lips 100% sealed (jaw < 0), 30 mm flared 3D nostrils, 2.8 L sacs
+pub fn pose_knot(i: f) -> v2 {
+  if i < 0.5 { return [-1.0, 2.8] }
+  if i < 1.5 { return [-0.6, 2.8] }
+  [-0.2, 2.8]
+}
+
+# [jaw, lung_pa, f0_hz, vf_engage]
+pub fn voice_a(p: f) -> v4 {
+  let g1a = 0.72 * pulse(p, 0.05, 0.11, 0.20)
+  let g1b = 0.85 * pulse(p, 0.21, 0.27, 0.37)
+  let snort = 0.95 * pulse(p, 0.42, 0.48, 0.58)
+  let g2 = 1.00 * pulse(p, 0.64, 0.74, 0.91)
+  let gate = min(1.0, g1a + g1b + 0.35 * snort + g2)
+  let jaw = clamp(-0.35 - 0.65 * min(1.0, snort + 0.8 * g2), -1.0, -0.2)
+  let f0 = 138.0 - 18.0 * smooth01((p - 0.62) / 0.25)
+  let vf = 0.75 * min(1.0, g1a + g1b + g2)
+  [jaw, 1950.0 * gate, f0, vf]
+}
+
+# [turb_gain, adduct, air_puff, magma_drive]
+pub fn voice_b(p: f) -> v4 {
+  let g1a = 0.72 * pulse(p, 0.05, 0.11, 0.20)
+  let g1b = 0.85 * pulse(p, 0.21, 0.27, 0.37)
+  let snort = 0.95 * pulse(p, 0.42, 0.48, 0.58)
+  let g2 = 1.00 * pulse(p, 0.64, 0.74, 0.91)
+  let turb = 0.65 * min(1.0, g1a + g1b + g2) + 2.4 * snort
+  [turb, 0.48, 1.45 * snort, 0.0]
+}

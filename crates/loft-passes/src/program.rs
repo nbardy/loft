@@ -52,22 +52,27 @@ impl std::fmt::Debug for Pass {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AuthoredPass {
     pub label: String, pub module: usize, pub run: AuthoredRun, pub bindings: Vec<(u32, u32, FrameView)>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub repeat: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub named_bindings: Vec<(u32, u32, String)>,
     #[serde(skip)]
     pub(crate) targets: BTreeMap<String, Target>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AuthoredRun {
     Compute { entry: String, extent: Extent },
     FullScreen { vertex: String, fragment: String, #[serde(skip_serializing_if = "Option::is_none")] targets: Option<DrawTargets> },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+fn one() -> u32 { 1 }
+fn is_one(n: &u32) -> bool { *n == one() }
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DrawTargets {
     pub colors: Vec<String>,
     pub depth: Option<String>,
@@ -77,10 +82,10 @@ pub struct DrawTargets {
     pub vertices: Option<u32>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Extent { Groups([u32; 3]), Instances { width: u32 }, Pixels { tile: [u32; 2] }, Target { name: String, tile: [u32; 2] } }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FrameView { Instances, KindBases, DrawArgs, Visible, Visibility, HdrStore, HdrSample, ShadeArgs, Tiles, ShadowMap, ShadowSampler }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

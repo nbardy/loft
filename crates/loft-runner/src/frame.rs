@@ -30,6 +30,28 @@ pub struct FrameRecord {
 #[derive(Default)]
 pub struct PipelineCreates { pub compute: Vec<(String, f64)>, pub render: Vec<(String, f64)> }
 
+/// Upper bound on frame timestamp pairs. Ordinary compute dispatches in one wave
+/// share a pass as long as they use the same frame template.
+pub fn stage_bound(bundle: &Bundle) -> u32 {
+    use loft_ir::{PassDecl, PassRun};
+    let variants: BTreeMap<_, _> = bundle.resources.frame.iter().flat_map(|f| &f.variants).copied().collect();
+    fn stages(passes: &[PassDecl], template: &impl Fn(PassId) -> Option<TableId>) -> u32 {
+        passes.iter().map(|pass| match &pass.run {
+            PassRun::PassLoop { max_iters, .. } => {
+                let children = loft_std::bundle::children(&pass.run);
+                let mut leaves = loft_std::bundle::passes(children).filter(|p| !matches!(p.run, PassRun::PassLoop { .. }));
+                // A repeated wave of dispatches consumes one pair for the entire batch.
+                if let Some(first) = leaves.next() && matches!(first.run, PassRun::Compute { .. })
+                    && leaves.all(|p| matches!(p.run, PassRun::Compute { .. }) && p.wave == first.wave && template(p.id) == template(first.id))
+                { 1 } else { stages(children, template).saturating_mul(*max_iters) }
+            }
+            PassRun::ComputeFusedTicks { .. } | PassRun::ComputeNonDetTicks { .. } => 0,
+            PassRun::Compute { .. } | PassRun::RenderBundle { .. } | PassRun::GenerateMips { .. } => 1,
+        }).fold(0, u32::saturating_add)
+    }
+    stages(&bundle.passes, &|id| variants.get(&id).copied().or_else(|| bundle.resources.frame.as_ref().map(|f| f.main)))
+}
+
 impl Runner {
     /// Prepare all cold pipeline misses together when the host already has its attachments.
     pub fn load_bundle_for_frame(&mut self, bundle: &Bundle, color: &wgpu::TextureView, depth: Option<&wgpu::TextureView>) -> Result<InstanceId> {
@@ -64,6 +86,14 @@ impl Runner {
     pub fn encode_frame(&mut self, id: InstanceId, enc: &mut wgpu::CommandEncoder, view: &wgpu::TextureView,
         time: f64, options: FrameOptions<'_>) -> Result<FrameRecord> {
         self.record_frame(id, enc, view, None, time, AdvanceArgs::DT, options)
+    }
+
+    /// Record a compute schedule without a host render attachment.
+    pub fn encode_compute(&mut self, id: InstanceId, enc: &mut wgpu::CommandEncoder, time: f64,
+        options: FrameOptions<'_>) -> Result<FrameRecord> {
+        let device = Arc::clone(&self.device);
+        let clock = Clock { id, time, dt: AdvanceArgs::DT, to: (time * 120.).round() as u32, keep: 0, timer: None };
+        self.instance(id)?.record_frame(&device, enc, clock, None, options)
     }
 
     #[allow(clippy::too_many_arguments)]

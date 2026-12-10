@@ -1,0 +1,43 @@
+# 3D FDTD Colossal Obsidian Gorilla: Heavy Seismic Footsteps & Chest-Slam THUDs + Volcanic Breath.
+# Designed for pure massive stone THUD (42-88 Hz, 185 Hz LP) with ZERO brittle glass clack!
+use stdlib::audio::core::gestures::{smooth01, pulse}
+
+# 1.25x physically larger obsidian skull (dx = 8.0 mm @ 76.8 kHz) + hard basalt walls (sigma = 110)
+pub fn audio_grid() -> v4 { [0.0080, 76800.0, 110.0, 3.8] }
+pub fn audio_mix() -> v4 { [0.024, 0.22, 34.0, 880.0] }
+# [anatomy=0 (gorilla), source=0 (fry), room=1 (obsidian_cavern), wet=0.22]
+pub fn audio_mode() -> v4 { [0.0, 0.0, 1.0, 0.22] }
+
+pub fn pose_knot(i: f) -> v2 {
+  if i < 0.5 { return [-1.0, 4.2] }
+  if i < 1.5 { return [-0.6, 4.2] }
+  [-0.3, 4.2]
+}
+
+pub fn voice_a(p: f) -> v4 {
+  let in1 = pulse(p, 0.04, 0.14, 0.24)
+  let ex1 = pulse(p, 0.28, 0.38, 0.52)
+  let ex2 = pulse(p, 0.62, 0.74, 0.90)
+  let exh = min(1.0, ex1 + ex2)
+  let jaw = clamp(-0.95 + 0.55 * exh, -1.0, -0.35)
+  [jaw, 380.0 * exh + 110.0 * in1, 102.0 - 12.0 * exh, 0.25 * exh]
+}
+
+pub fn voice_b(p: f) -> v4 {
+  let in1 = pulse(p, 0.04, 0.14, 0.24)
+  let ex1 = pulse(p, 0.28, 0.38, 0.52)
+  let ex2 = pulse(p, 0.62, 0.74, 0.90)
+  let exh = min(1.0, ex1 + ex2)
+  # [turb, adduct, breath_steam, magma_drive]
+  [0.9 * min(1.0, in1 + exh), 0.22, 0.36 * (0.80 * in1 + 1.05 * exh), 0.22]
+}
+
+# Seismic basalt THUD impacts: [t0_s, f_base_hz, amp, active] (3 footsteps + 2 chest slams)
+pub fn thud_hit(i: f) -> v4 {
+  if i < 0.5 { return [0.35, 48.0, 22.0, 1.0] }
+  if i < 1.5 { return [1.15, 45.0, 24.0, 1.0] }
+  if i < 2.5 { return [1.95, 50.0, 26.0, 1.0] }
+  if i < 3.5 { return [2.45, 64.0, 28.0, 1.0] }
+  if i < 4.5 { return [2.85, 58.0, 30.0, 1.0] }
+  [0.0, 0.0, 0.0, 0.0]
+}

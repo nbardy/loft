@@ -8,6 +8,7 @@ description = "Loft's verification and benchmarking instruments."
 
 [dependencies]
 blake3 = "1"
+loft-audio = { path = "../loft-audio" }
 loft-abi = { path = "../../crates/loft-abi" }
 loft-check = { path = "../../crates/loft-check" }
 loft-cli = { path = "../../crates/loft-cli" }

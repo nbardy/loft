@@ -19,7 +19,7 @@ pub use interop::render_bundle_stale;
 pub use loft_format::{bundle, replay};
 pub use loft_std::error::{Result, RunnerError};
 pub use outbox as events;
-pub use readback::{read_buffer, read_texture};
+pub use readback::{read_buffer, read_buffer_f32, read_texture};
 
 use interop::Resource;
 use loft_ir::*;

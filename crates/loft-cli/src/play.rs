@@ -71,17 +71,9 @@ pub(super) struct Scene {
 
 impl Scene {
     fn new(runner: Runner, id: InstanceId, bundle: &Bundle, camera: Camera) -> Self {
-        fn stages(passes: &[loft_ir::PassDecl]) -> u32 {
-            use loft_ir::PassRun;
-            passes.iter().map(|p| match &p.run {
-                PassRun::PassLoop { body, max_iters, .. } => stages(body).saturating_mul(*max_iters),
-                PassRun::ComputeFusedTicks { .. } | PassRun::ComputeNonDetTicks { .. } => 0,
-                PassRun::Compute { .. } | PassRun::RenderBundle { .. } | PassRun::GenerateMips { .. } => 1,
-            }).fold(0, u32::saturating_add)
-        }
         // The upper bound can exceed the actual count when the runner merges draws.
         // The encoder checks the actual count against the adapter's query limit.
-        let queries = stages(&bundle.passes).saturating_mul(2).clamp(2, wgpu::QUERY_SET_MAX_QUERIES);
+        let queries = loft_runner::frame::stage_bound(bundle).saturating_mul(2).clamp(2, wgpu::QUERY_SET_MAX_QUERIES);
         Self { runner, id, camera, queries }
     }
 

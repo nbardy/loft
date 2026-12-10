@@ -1,0 +1,13 @@
+# Shared acoustic gesture & envelope helpers for .loft 3D FDTD audio scenes.
+
+pub fn smooth01(x: f) -> f {
+  let t = clamp(x, 0.0, 1.0)
+  t * t * (3.0 - 2.0 * t)
+}
+
+pub fn pulse(t: f, a: f, pk: f, b: f) -> f {
+  if t <= a { return 0.0 }
+  if t >= b { return 0.0 }
+  if t < pk { return smooth01((t - a) / max(0.0001, pk - a)) }
+  smooth01((b - t) / max(0.0001, b - pk))
+}

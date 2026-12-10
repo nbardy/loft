@@ -1,4 +1,4 @@
-use crate::{AuthoredCompute, Prog, arg, emit, fail, shader::{naga_module, naga_module_from_ir, push_module, push_table}, source::Graph};
+use crate::{AuthoredCompute, Prog, arg, emit, fail, renderer_bundle::{after_pass, assign_pass, repeat_pass}, shader::{naga_module, naga_module_from_ir, push_module, push_table}, source::Graph};
 use loft_emit::{bake_tex::SAMPLE_TEXTURE_PREFIX, naga_ir};
 use loft_eval::{eval::RowVal, stage0};
 use loft_ir::{BindAccess, Code, Diag, DispatchExtent, ElemFormat, GpuFeatures, ModuleId, PassBinding, PassDecl as IrPassDecl, PassId, PassRun, QueueClass, Res, TableDecl, TableId, TableLifetime, Verdict, execution::DESCRIPTOR};
@@ -7,6 +7,34 @@ use std::collections::{BTreeMap, HashSet};
 
 fn schedule_name(expr: &Expr) -> Res<&str> {
     if let ExprKind::Name(name) = &expr.kind { Ok(name) } else { fail(Code::E003, expr.span, "expected a declared name", "supply the name without quotes") }
+}
+
+pub(crate) fn compute_repeat(p: &Prog<'_>, types: &mut Vec<Ty>, overrides: &[(String, f64)], value: &Expr) -> Res<u32> {
+    let n = match stage0(p, types, value, overrides)? {
+        RowVal::U(n) => f64::from(n), RowVal::I(n) => f64::from(n), RowVal::F(n) => f64::from(n),
+        RowVal::V(_) | RowVal::B(_) | RowVal::X(_) => 0.0,
+    };
+    if n.fract() == 0.0 && (1.0..=1_000_000.0).contains(&n) { Ok(n as u32) }
+    else { fail(Code::E602, value.span, "invalid compute repeat", "use an integer repeat count from 1 to 1_000_000") }
+}
+
+fn remap_pass(pass: &mut IrPassDecl, modules: u32, tables: &BTreeMap<TableId, TableId>) {
+    match &mut pass.run {
+        PassRun::Compute { module, dispatch, .. } => {
+            module.0 += modules;
+            match dispatch {
+                DispatchExtent::Fixed(_) => {}
+                DispatchExtent::FromRowCount { table, .. } | DispatchExtent::Indirect { buf: table, .. } => *table = tables[table],
+            }
+        }
+        PassRun::PassLoop { body, cond_buf, .. } => {
+            *cond_buf = cond_buf.map(|(id, offset)| (tables[&id], offset));
+            for child in body.iter_mut() { remap_pass(child, modules, tables); }
+        }
+        PassRun::ComputeFusedTicks { .. } | PassRun::ComputeNonDetTicks { .. } | PassRun::RenderBundle { .. }
+        | PassRun::GenerateMips { .. } => unreachable!("authored compute"),
+    }
+    for binding in &mut pass.bindings { binding.resource = tables[&binding.resource]; }
 }
 
 pub(crate) fn compute_extent(p: &Prog<'_>, types: &mut Vec<Ty>, overrides: &[(String, f64)], value: &Expr) -> Res<[u32; 3]> {
@@ -39,10 +67,7 @@ impl AuthoredCompute {
         let modules = bundle.modules.len() as u32;
         bundle.modules.extend(self.bundle.modules.iter().cloned().map(|mut m| { m.id.0 += modules; m }));
         self.positions.iter().copied().zip(self.bundle.passes.iter().cloned().map(move |mut pass| {
-            let PassRun::Compute { module, dispatch, .. } = &mut pass.run else { unreachable!("authored compute") };
-            *module = ModuleId(module.0 + modules);
-            match dispatch { DispatchExtent::Fixed(_) => {} DispatchExtent::FromRowCount { table, .. } | DispatchExtent::Indirect { buf: table, .. } => *table = tables[&*table] }
-            for b in &mut pass.bindings { b.resource = tables[&b.resource]; }
+            remap_pass(&mut pass, modules, &tables);
             pass
         }))
     }
@@ -76,112 +101,170 @@ impl AuthoredCompute {
     pub(super) fn lower(&mut self, p: &Prog<'_>, types: &mut Vec<Ty>, src: &Graph, overrides: &[(String, f64)], (decl, resources, rows): (&PassDecl, &PassResources, &BTreeMap<&str, &str>), features: GpuFeatures) -> Res<()> {
         let err = |msg: String| Diag::new(Code::E520, decl.label.span, msg, "match the pass body, tables and declared resource effects");
         if self.truth.contains_key(&decl.label.name) { return Err(err(format!("duplicate compute pass {}", decl.label.name))); }
-        let [Stmt::Expr(Expr { kind: ExprKind::Call { callee, args }, .. })] = resources.body.stmts.as_slice() else { return Err(err("a compute pass needs one compute(...) or dispatch(...) call".into())); };
         let allowed = self.allowed_resources(p, resources, err)?;
-        let (entry, extent, wgsl, mut bindings, converted, tier) = match (callee.name.as_str(), args.as_slice()) {
-            ("dispatch", [Arg { value: Expr { kind: ExprKind::String(file), .. }, .. }, Arg { value: Expr { kind: ExprKind::String(entry), .. }, .. }, extent]) => {
-                let (extent, file, entry) = (compute_extent(p, types, overrides, &extent.value)?, serde_json::from_str::<String>(file).map_err(|e| err(format!("invalid WGSL file literal: {e}")))?, serde_json::from_str::<String>(entry).map_err(|e| err(format!("invalid WGSL entry literal: {e}")))?);
-                let path = src.source_path(decl.label.span.file).with_file_name(file);
-                let (wgsl, bindings) = link_raw_compute(&std::fs::read_to_string(&path).map_err(|e| err(format!("{}: {e}", path.display())))?, &entry, &allowed, &self.bundle.tables).map_err(err)?;
-                (entry, extent, wgsl, bindings, Vec::new(), Determinism::NonDet)
+        let (outer_repeat, stmts): (u32, &[Stmt]) = match resources.body.stmts.as_slice() {
+            [Stmt::For { lo, hi, body, span, .. }] => {
+                let mut eval_int = |e: &Expr| -> Res<i64> {
+                    match stage0(p, types, e, overrides)? {
+                        RowVal::U(n) => Ok(i64::from(n)),
+                        RowVal::I(n) => Ok(i64::from(n)),
+                        RowVal::F(n) if n.fract() == 0.0 => Ok(n as i64),
+                        _ => fail(Code::E602, e.span, "invalid compute repeat", "use an integer repeat count from 1 to 1_000_000"),
+                    }
+                };
+                let (a, b) = (eval_int(lo)?, eval_int(hi)?);
+                let count = b - a;
+                if !(1..=1_000_000).contains(&count) {
+                    return fail(Code::E602, *span, "invalid compute repeat", "use an integer repeat count from 1 to 1_000_000");
+                }
+                if body.stmts.is_empty() {
+                    return Err(err("a compute loop needs at least one compute(...) or dispatch(...) call".into()));
+                }
+                (count as u32, body.stmts.as_slice())
             }
-            ("compute", args) => {
-                let (bad, mut named) = (|| err("write compute(entry: kernel_name, extent: n, parameter: value, ...)".into()), BTreeMap::new());
-                for arg in args { if named.insert(arg.name.as_ref().ok_or_else(bad)?.name.as_str(), &arg.value).is_some() { return Err(bad()); } }
-                let (entry, extent) = (schedule_name(named.remove("entry").ok_or_else(bad)?)?, compute_extent(p, types, overrides, named.remove("extent").ok_or_else(bad)?)?);
-                if let Some(kernel) = p.kernels.get(entry) {
-                    let workgroup = named.remove("workgroup").map_or(Ok([1; 3]), |e| compute_extent(p, types, overrides, e))?;
-                    if workgroup[0] > 256 || workgroup[1] > 256 || workgroup[2] > 64 || workgroup.into_iter().product::<u32>() > 256 { return Err(err("workgroup size exceeds the portable device limits".into())); }
-                    let float_atomics = match (emit::kernel_uses_float(kernel, types), named.remove("fixed_scale")) {
-                        (false, None) => emit::FloatAtomics::Native,
-                        (false, Some(_)) => return Err(err("fixed_scale requires a float atomic destination".into())),
-                        (true, None) => return Err(err("float atomic compute requires a portable fixed_scale".into())),
-                        (true, Some(scale)) => {
-                            let scale = match stage0(p, types, scale, overrides)? {
-                                RowVal::U(n) if n.is_power_of_two() && n <= (1 << 24) => n,
-                                RowVal::I(n) if n > 0 && (n as u32).is_power_of_two() && n <= (1 << 24) => n as u32,
-                                RowVal::U(_) | RowVal::I(_) | RowVal::F(_) | RowVal::V(_) | RowVal::B(_) | RowVal::X(_) => return Err(err("fixed_scale must be a positive integer power of two up to 2^24".into())),
-                            };
-                            if features.contains(GpuFeatures::FLOAT32_ATOMICS) { emit::FloatAtomics::Native } else { emit::FloatAtomics::Fixed(scale) }
-                        }
-                    };
-                    let (mut arguments, mut bindings, mut table_args, mut slots, mut used_tables) = (vec![], vec![], vec![], [0; 4], HashSet::new());
-                    for param in &kernel.f.params {
-                        let name = param.name.name.as_str();
-                        let (value, ty) = (named.remove(name).ok_or_else(|| err(format!("kernel {entry} is missing {name}")))?, param.ty.as_ref().expect("checked kernel parameter"));
-                        if let TyExpr::Table(row) = ty {
-                            let table = schedule_name(value)?;
-                            if rows.get(table) != Some(&row.name.as_str()) { return Err(err(format!("{name} needs a table of {}", row.name))); }
-                            let &(id, declared) = allowed.get(table).ok_or_else(|| err(format!("{table} is absent from reads and writes")))?;
-                            if !used_tables.insert(table) { return Err(err(format!("{table} is bound to more than one kernel parameter"))); }
-                            if kernel.tier.is_det() && let Some(producer) = self.producers.get(&id) {
-                                return Err(Diag::new(Code::E504, value.span, format!("Det kernel {entry} consumes NonDet table {table}"), "use a Det producer or tag the consumer nondet").note(*producer, "NonDet producer"));
-                            }
-                            let access = if kernel.writes.contains_key(name) { BindAccess::ReadWriteStorage } else { BindAccess::ReadStorage };
-                            if access != declared { return Err(err(format!("declared access for {table} disagrees with kernel {entry}"))); }
-                            let (group, slot) = (access.group(), &mut slots[access.group() as usize]);
-                            let binding = PassBinding { group, slot: *slot, resource: id, access };
-                            *slot += 1;
-                            table_args.push((name, row.name.as_str(), binding, self.bundle.tables[id.0 as usize].capacity));
-                            bindings.push(binding);
-                        } else { arguments.push(loft_eval::kernel_argument(p, types, kernel, value, ty, overrides)?); }
-                    }
-                    if !named.is_empty() { return Err(bad()); }
-                    let (wgsl, converted) = emit::kernel_module(p, types, kernel, &arguments, &table_args, workgroup, float_atomics);
-                    let module = naga_module(entry, wgsl, src, features | GpuFeatures::SUBGROUPS)?;
-                    for (_, global) in module.naga.global_variables.iter() {
-                        let Some(name) = global.name.as_deref().and_then(|n| n.strip_prefix(SAMPLE_TEXTURE_PREFIX)) else { continue };
-                        let &(resource, access) = allowed.get(name).filter(|(_, a)| *a == BindAccess::SampledTex).ok_or_else(|| err(format!("{name} is absent from reads")))?;
-                        bindings.push(PassBinding { group: 3, slot: global.binding.as_ref().expect("generated texture binding").binding, resource, access });
-                        used_tables.insert(name);
-                    }
-                    if used_tables.len() != allowed.len() { return Err(bad()); }
-                    ("main".into(), extent, module.wgsl, bindings, converted, kernel.tier)
+            many if !many.is_empty() => (1, many),
+            _ => return Err(err("a compute pass needs one compute(...) or dispatch(...) call".into())),
+        };
+        let multi = stmts.len() > 1;
+        let mut all_mapped: HashSet<TableId> = HashSet::new();
+        let mut all_passes: Vec<IrPassDecl> = Vec::new();
+        let mut combined_tier = Determinism::Det;
+        for stmt in stmts {
+            let Stmt::Expr(Expr { kind: ExprKind::Call { callee, args }, .. }) = stmt else {
+                return Err(err("a compute pass needs compute(...) or dispatch(...) calls".into()));
+            };
+            let mut repeat = None;
+            let mut call_args = Vec::new();
+            for arg in args {
+                if arg.name.as_ref().is_some_and(|name| name.name == "repeat") {
+                    if repeat.is_some() { return Err(err("repeat is specified twice".into())); }
+                    repeat = Some(compute_repeat(p, types, overrides, &arg.value)?);
                 } else {
-                    let f = p.fns.get(entry).copied().ok_or_else(|| err(format!("unknown kernel {entry}")))?;
-                    if !matches!(f.shader_stage()?, Some(ShaderStage::Compute(_))) { return Err(err(format!("{entry} needs a compute attribute"))); }
-                    let (workgroup, mut constants, mut tables) = (named.remove("workgroup").map(|e| compute_extent(p, types, overrides, e)).transpose()?, Vec::new(), BTreeMap::new());
-                    for param in &f.params {
-                        let name = param.name.name.as_str();
-                        let value = named.remove(name).ok_or_else(|| err(format!("compute entry {entry} is missing {name}")))?;
-                        let ty = loft_check::check::Ck::new(p, types).resolve(param.ty.as_ref().expect("checked compute parameter"), true)?;
-                        if let Ty::Table(row) = &ty {
-                            let table = schedule_name(value)?;
-                            if rows.get(table) != Some(&row.as_str()) { return Err(err(format!("{name} needs a table of {row}"))); }
-                            tables.insert(name, table);
-                        } else { constants.push((name, compute_argument(p, types, overrides, value, &ty)?)); }
-                    }
-                    if !named.is_empty() { return Err(bad()); }
-                    let mut lowered = naga_ir::lower_compute_module(p, types, f, workgroup, &constants)?;
-                    lowered.module.entry_points[0].name = "main".into();
-                    let (module, info) = naga_module_from_ir(entry, lowered, f.name.span, Some(src))?;
-                    let bindings = reflect_compute(&module.naga, info.get_entry_point(0), &allowed, &self.bundle.tables, |space, name| if space == naga::AddressSpace::Handle { name.strip_prefix(SAMPLE_TEXTURE_PREFIX) } else { tables.get(name).copied() }).map_err(err)?;
-                    for binding in &bindings {
-                        if let Some(producer) = self.producers.get(&binding.resource) {
-                            return Err(Diag::new(Code::E504, decl.label.span, format!("Det compute entry {entry} consumes a NonDet table"), "use a Det producer").note(*producer, "NonDet producer"));
-                        }
-                    }
-                    ("main".into(), extent, module.wgsl, bindings, Vec::new(), Determinism::Det)
+                    call_args.push(arg);
                 }
             }
-            _ => return Err(err("write dispatch(\"module.wgsl\", \"entry\", extent) or compute(entry: kernel, extent: n, ...)".into())),
-        };
-        bindings.sort_by_key(|b| (b.group, b.slot));
-        for b in bindings.iter().filter(|b| b.access == BindAccess::ReadWriteStorage) {
-            self.determinism.insert(b.resource, tier);
-            if !tier.is_det() { self.producers.entry(b.resource).or_insert(decl.label.span); }
+            let repeat = repeat.unwrap_or(1);
+            let (entry, extent, wgsl, mut bindings, converted, tier) = match (callee.name.as_str(), call_args.as_slice()) {
+                ("dispatch", [Arg { value: Expr { kind: ExprKind::String(file), .. }, .. }, Arg { value: Expr { kind: ExprKind::String(entry), .. }, .. }, extent]) => {
+                    let (extent, file, entry) = (compute_extent(p, types, overrides, &extent.value)?, serde_json::from_str::<String>(file).map_err(|e| err(format!("invalid WGSL file literal: {e}")))?, serde_json::from_str::<String>(entry).map_err(|e| err(format!("invalid WGSL entry literal: {e}")))?);
+                    let path = src.source_path(decl.label.span.file).with_file_name(file);
+                    let (wgsl, bindings) = link_raw_compute(&std::fs::read_to_string(&path).map_err(|e| err(format!("{}: {e}", path.display())))?, &entry, &allowed, &self.bundle.tables, !multi).map_err(err)?;
+                    (entry, extent, wgsl, bindings, Vec::new(), Determinism::NonDet)
+                }
+                ("compute", args) => {
+                    let (bad, mut named) = (|| err("write compute(entry: kernel_name, extent: n, parameter: value, ...)".into()), BTreeMap::new());
+                    for arg in args { if named.insert(arg.name.as_ref().ok_or_else(bad)?.name.as_str(), &arg.value).is_some() { return Err(bad()); } }
+                    let (entry, extent) = (schedule_name(named.remove("entry").ok_or_else(bad)?)?, compute_extent(p, types, overrides, named.remove("extent").ok_or_else(bad)?)?);
+                    if let Some(kernel) = p.kernels.get(entry) {
+                        let workgroup = named.remove("workgroup").map_or(Ok([1; 3]), |e| compute_extent(p, types, overrides, e))?;
+                        if workgroup[0] > 256 || workgroup[1] > 256 || workgroup[2] > 64 || workgroup.into_iter().product::<u32>() > 256 { return Err(err("workgroup size exceeds the portable device limits".into())); }
+                        let float_atomics = match (emit::kernel_uses_float(kernel, types), named.remove("fixed_scale")) {
+                            (false, None) => emit::FloatAtomics::Native,
+                            (false, Some(_)) => return Err(err("fixed_scale requires a float atomic destination".into())),
+                            (true, None) => return Err(err("float atomic compute requires a portable fixed_scale".into())),
+                            (true, Some(scale)) => {
+                                let scale = match stage0(p, types, scale, overrides)? {
+                                    RowVal::U(n) if n.is_power_of_two() && n <= (1 << 24) => n,
+                                    RowVal::I(n) if n > 0 && (n as u32).is_power_of_two() && n <= (1 << 24) => n as u32,
+                                    RowVal::U(_) | RowVal::I(_) | RowVal::F(_) | RowVal::V(_) | RowVal::B(_) | RowVal::X(_) => return Err(err("fixed_scale must be a positive integer power of two up to 2^24".into())),
+                                };
+                                if features.contains(GpuFeatures::FLOAT32_ATOMICS) { emit::FloatAtomics::Native } else { emit::FloatAtomics::Fixed(scale) }
+                            }
+                        };
+                        let (mut arguments, mut bindings, mut table_args, mut slots, mut used_tables) = (vec![], vec![], vec![], [0; 4], HashSet::new());
+                        for param in &kernel.f.params {
+                            let name = param.name.name.as_str();
+                            let (value, ty) = (named.remove(name).ok_or_else(|| err(format!("kernel {entry} is missing {name}")))?, param.ty.as_ref().expect("checked kernel parameter"));
+                            if let TyExpr::Table(row) = ty {
+                                let table = schedule_name(value)?;
+                                if rows.get(table) != Some(&row.name.as_str()) { return Err(err(format!("{name} needs a table of {}", row.name))); }
+                                let &(id, declared) = allowed.get(table).ok_or_else(|| err(format!("{table} is absent from reads and writes")))?;
+                                if !used_tables.insert(table) { return Err(err(format!("{table} is bound to more than one kernel parameter"))); }
+                                if kernel.tier.is_det() && let Some(producer) = self.producers.get(&id) {
+                                    return Err(Diag::new(Code::E504, value.span, format!("Det kernel {entry} consumes NonDet table {table}"), "use a Det producer or tag the consumer nondet").note(*producer, "NonDet producer"));
+                                }
+                                let access = if kernel.writes.contains_key(name) { BindAccess::ReadWriteStorage } else { BindAccess::ReadStorage };
+                                if access != declared { return Err(err(format!("declared access for {table} disagrees with kernel {entry}"))); }
+                                let (group, slot) = (access.group(), &mut slots[access.group() as usize]);
+                                let binding = PassBinding { group, slot: *slot, resource: id, access };
+                                *slot += 1;
+                                table_args.push((name, row.name.as_str(), binding, self.bundle.tables[id.0 as usize].capacity));
+                                bindings.push(binding);
+                            } else { arguments.push(loft_eval::kernel_argument(p, types, kernel, value, ty, overrides)?); }
+                        }
+                        if !named.is_empty() { return Err(bad()); }
+                        let (wgsl, converted) = emit::kernel_module(p, types, kernel, &arguments, &table_args, workgroup, float_atomics);
+                        let module = naga_module(entry, wgsl, src, features | GpuFeatures::SUBGROUPS)?;
+                        for (_, global) in module.naga.global_variables.iter() {
+                            let Some(name) = global.name.as_deref().and_then(|n| n.strip_prefix(SAMPLE_TEXTURE_PREFIX)) else { continue };
+                            let &(resource, access) = allowed.get(name).filter(|(_, a)| *a == BindAccess::SampledTex).ok_or_else(|| err(format!("{name} is absent from reads")))?;
+                            bindings.push(PassBinding { group: 3, slot: global.binding.as_ref().expect("generated texture binding").binding, resource, access });
+                            used_tables.insert(name);
+                        }
+                        if !multi && used_tables.len() != allowed.len() { return Err(bad()); }
+                        ("main".into(), extent, module.wgsl, bindings, converted, kernel.tier)
+                    } else {
+                        let f = p.fns.get(entry).copied().ok_or_else(|| err(format!("unknown kernel {entry}")))?;
+                        if !matches!(f.shader_stage()?, Some(ShaderStage::Compute(_))) { return Err(err(format!("{entry} needs a compute attribute"))); }
+                        let (workgroup, mut constants, mut tables) = (named.remove("workgroup").map(|e| compute_extent(p, types, overrides, e)).transpose()?, Vec::new(), BTreeMap::new());
+                        for param in &f.params {
+                            let name = param.name.name.as_str();
+                            let value = named.remove(name).ok_or_else(|| err(format!("compute entry {entry} is missing {name}")))?;
+                            let ty = loft_check::check::Ck::new(p, types).resolve(param.ty.as_ref().expect("checked compute parameter"), true)?;
+                            if let Ty::Table(row) = &ty {
+                                let table = schedule_name(value)?;
+                                if rows.get(table) != Some(&row.as_str()) { return Err(err(format!("{name} needs a table of {row}"))); }
+                                tables.insert(name, table);
+                            } else { constants.push((name, compute_argument(p, types, overrides, value, &ty)?)); }
+                        }
+                        if !named.is_empty() { return Err(bad()); }
+                        let mut lowered = naga_ir::lower_compute_module(p, types, f, workgroup, &constants)?;
+                        lowered.module.entry_points[0].name = "main".into();
+                        let (module, info) = naga_module_from_ir(entry, lowered, f.name.span, Some(src))?;
+                        let bindings = reflect_compute(&module.naga, info.get_entry_point(0), &allowed, &self.bundle.tables, |space, name| if space == naga::AddressSpace::Handle { name.strip_prefix(SAMPLE_TEXTURE_PREFIX) } else { tables.get(name).copied() }, !multi).map_err(err)?;
+                        for binding in &bindings {
+                            if let Some(producer) = self.producers.get(&binding.resource) {
+                                return Err(Diag::new(Code::E504, decl.label.span, format!("Det compute entry {entry} consumes a NonDet table"), "use a Det producer").note(*producer, "NonDet producer"));
+                            }
+                        }
+                        ("main".into(), extent, module.wgsl, bindings, Vec::new(), Determinism::Det)
+                    }
+                }
+                _ => return Err(err("write dispatch(\"module.wgsl\", \"entry\", extent) or compute(entry: kernel, extent: n, ...)".into())),
+            };
+            bindings.sort_by_key(|b| (b.group, b.slot));
+            for b in &bindings {
+                all_mapped.insert(b.resource);
+            }
+            if !tier.is_det() { combined_tier = Determinism::NonDet; }
+            for b in bindings.iter().filter(|b| b.access == BindAccess::ReadWriteStorage) {
+                self.determinism.insert(b.resource, tier);
+                if !tier.is_det() { self.producers.entry(b.resource).or_insert(decl.label.span); }
+            }
+            let module = ModuleId(push_module(&mut self.bundle, wgsl.into_bytes().into_boxed_slice()) as u32);
+            let conv = converted.iter().map(|b| self.bundle.tables[b.resource.0 as usize].capacity.div_ceil(64)).max().map(|g| [g.min(65535), 1, 1]);
+            let mut passes = Vec::new();
+            let mut append = |entry, extent, bindings: Vec<_>| passes.push(IrPassDecl {
+                id: PassId(0), wave: 0, queue: QueueClass::Graphics, bindings: bindings.into_boxed_slice(),
+                run: PassRun::Compute { module, entry, dispatch: DispatchExtent::Fixed(extent) },
+            });
+            if let Some(groups) = conv { append("loft_fixed_prepare".into(), groups, converted.clone()); }
+            append(entry, extent, bindings);
+            if let Some(groups) = conv { append("loft_fixed_finish".into(), groups, converted); }
+            if repeat > 1 { passes = vec![repeat_pass(repeat, passes)]; }
+            all_passes.extend(passes);
         }
-        let module = ModuleId(push_module(&mut self.bundle, wgsl.into_bytes().into_boxed_slice()) as u32);
-        let conv = converted.iter().map(|b| self.bundle.tables[b.resource.0 as usize].capacity.div_ceil(64)).max().map(|g| [g.min(65535), 1, 1]);
-        let mut append = |entry, extent, bindings: Vec<_>| -> Res<()> {
+        if all_mapped.len() != allowed.len() {
+            return Err(err("pass declares resources unused by its selected shader entries".into()));
+        }
+        let passes = if outer_repeat > 1 { vec![repeat_pass(outer_repeat, all_passes)] } else { all_passes };
+        let mut next = self.bundle.passes.last().map_or(0, after_pass);
+        for mut pass in passes {
             let wave = self.bundle.passes.len().try_into().map_err(|_| err("too many compute passes".into()))?;
-            self.bundle.passes.push(IrPassDecl { id: PassId(u32::from(wave)), wave, queue: QueueClass::Graphics, bindings: bindings.into_boxed_slice(), run: PassRun::Compute { module, entry, dispatch: DispatchExtent::Fixed(extent) } });
-            Ok(())
-        };
-        if let Some(groups) = conv { append("loft_fixed_prepare".into(), groups, converted.clone())?; }
-        append(entry, extent, bindings)?;
-        if let Some(groups) = conv { append("loft_fixed_finish".into(), groups, converted)?; }
-        self.tiers.insert(decl.label.name.clone(), tier);
+            assign_pass(&mut pass, &mut next, wave);
+            self.bundle.passes.push(pass);
+        }
+        self.tiers.insert(decl.label.name.clone(), combined_tier);
         self.truth.insert(decl.label.name.clone(), Verdict::Unknown { reason: "NoCpuTwin".into() });
         Ok(())
     }
@@ -223,17 +306,17 @@ fn compute_argument(p: &Prog<'_>, types: &mut Vec<Ty>, overrides: &[(String, f64
     })
 }
 
-fn link_raw_compute(source: &str, entry: &str, allowed: &BTreeMap<&str, (TableId, BindAccess)>, tables: &[TableDecl]) -> Result<(String, Vec<PassBinding>), String> {
+fn link_raw_compute(source: &str, entry: &str, allowed: &BTreeMap<&str, (TableId, BindAccess)>, tables: &[TableDecl], require_all: bool) -> Result<(String, Vec<PassBinding>), String> {
     use naga::{ShaderStage, valid};
     let mut ir = naga::front::wgsl::parse_str(source).map_err(|e| e.emit_to_string(source))?;
     let validate = |ir: &naga::Module| valid::Validator::new(valid::ValidationFlags::all(), valid::Capabilities::default() | valid::Capabilities::SUBGROUP).validate(ir).map_err(|e| e.emit_to_string(source));
     let entry_index = ir.entry_points.iter().position(|ep| ep.stage == ShaderStage::Compute && ep.name == entry).ok_or_else(|| format!("WGSL has no compute entry {entry}"))?;
-    let bindings = reflect_compute(&ir, validate(&ir)?.get_entry_point(entry_index), allowed, tables, |_, name| Some(name))?;
+    let bindings = reflect_compute(&ir, validate(&ir)?.get_entry_point(entry_index), allowed, tables, |_, name| Some(name), require_all)?;
     ir.entry_points.retain(|ep| ep.stage == ShaderStage::Compute && ep.name == entry);
     Ok((naga_ir::to_wgsl(&ir, &validate(&ir)?).map_err(|e| e.to_string())?, bindings))
 }
 
-fn reflect_compute<'a>(ir: &'a naga::Module, usage: &naga::valid::FunctionInfo, allowed: &BTreeMap<&str, (TableId, BindAccess)>, tables: &[TableDecl], resource_name: impl Fn(naga::AddressSpace, &'a str) -> Option<&'a str>) -> Result<Vec<PassBinding>, String> {
+fn reflect_compute<'a>(ir: &'a naga::Module, usage: &naga::valid::FunctionInfo, allowed: &BTreeMap<&str, (TableId, BindAccess)>, tables: &[TableDecl], resource_name: impl Fn(naga::AddressSpace, &'a str) -> Option<&'a str>, require_all: bool) -> Result<Vec<PassBinding>, String> {
     use naga::{AddressSpace, StorageAccess, TypeInner};
     let (mut mapped, mut bindings) = (HashSet::new(), Vec::new());
     for (handle, global) in ir.global_variables.iter() {
@@ -253,6 +336,6 @@ fn reflect_compute<'a>(ir: &'a naga::Module, usage: &naga::valid::FunctionInfo, 
         if binding.group != u32::from(group) { return Err(format!("shader binding {} must use group {group} for {access:?}", binding.binding)); }
         bindings.push(PassBinding { group, slot: binding.binding, resource, access });
     }
-    if mapped.len() != allowed.len() { return Err("pass declares resources unused by its selected shader entry".into()); }
+    if require_all && mapped.len() != allowed.len() { return Err("pass declares resources unused by its selected shader entry".into()); }
     Ok(bindings)
 }

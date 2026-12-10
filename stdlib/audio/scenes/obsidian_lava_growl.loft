@@ -1,0 +1,29 @@
+# 3D FDTD Colossal Obsidian Lava Gorilla: Molten-Throat Seismic Growl + Boiling Viscous Magma Bubbles.
+use stdlib::audio::core::gestures::{smooth01, pulse}
+
+pub fn audio_grid() -> v4 { [0.0080, 76800.0, 125.0, 4.0] }
+pub fn audio_mix() -> v4 { [0.023, 0.40, 68.0, 1300.0] }
+pub fn audio_mode() -> v4 { [0.0, 0.0, 1.0, 0.25] }
+
+pub fn pose_knot(i: f) -> v2 {
+  if i < 0.5 { return [-0.5, 3.8] }
+  if i < 1.5 { return [0.12, 3.8] }
+  [0.38, 3.8]
+}
+
+pub fn voice_a(p: f) -> v4 {
+  let g1 = 0.92 * pulse(p, 0.05, 0.18, 0.44)
+  let g2 = 1.00 * pulse(p, 0.46, 0.60, 0.85)
+  let gate = min(1.0, g1 + g2)
+  let open = smooth01((p - 0.42) / 0.14) * smooth01((0.84 - p) / 0.12)
+  let jaw = clamp(-0.50 + 0.85 * open, -0.5, 0.38)
+  [jaw, 2150.0 * gate, 138.0 - 16.0 * smooth01((p - 0.50) / 0.32), 0.86 * gate]
+}
+
+pub fn voice_b(p: f) -> v4 {
+  let g1 = 0.92 * pulse(p, 0.05, 0.18, 0.44)
+  let g2 = 1.00 * pulse(p, 0.46, 0.60, 0.85)
+  let gate = min(1.0, g1 + g2)
+  # Viscous magma bubbles boiling inside the obsidian throat (clean air_puff so zero overdrive!)
+  [0.90 * gate, 0.42, 0.22 * gate, 0.90]
+}
