@@ -1,0 +1,30 @@
+use stdlib::textures::erosion::{erode_atlas,AtlasSubstrate}
+use stdlib::textures::gabor::{gabor_kernel}
+use stdlib::textures::microflake::{microflake_slope}
+use stdlib::textures::histogram_blend::{histogram_blend_rank}
+
+bake_tex RockGrade 256x1 rgba16float on load mips(false) (uv: v2) {
+  let x = clamp((uv.x*256.0-0.5)/255.0,0.0,1.0)
+  [sqrt(x),x*x,0.0,1.0]
+}
+
+# Three 1024-square charts from top to bottom: granite, slate, cobble.
+# Linear RGB + cavity, tangent normal XY (UNORM) + perceptual roughness + pore fraction.
+pub target RockColorAO: rgba16f 1024x3072
+pub target RockNormalRP: rgba16f 1024x3072
+target RockRelief: rgba16f 1024x3072
+struct Ready { done: u }
+pub schedule bake_rock_strata(mineral_seed = 37) {
+  table(AtlasReady,row: Ready,capacity: 256)
+  erode_atlas(AtlasReady)
+  pass rock_deposit reads [FrameUniform,AtlasSubstrate,AtlasGrowth,RockGrade] writes [RockColorAO,RockRelief,AtlasReady] {
+    dispatch("rock_strata.wgsl","deposit",[16,16,1], seed: mineral_seed, source: "unused_read", dest: "RockRelief",
+      gabor: "gabor.wgsl", gabor_kernel: gabor_kernel, layers: "../materials/layers.wgsl", flakes: "microflake.wgsl", flake_slope: microflake_slope,
+      histogram: "histogram_blend.wgsl", blend_rank: histogram_blend_rank)
+  }
+  pass rock_pack reads [FrameUniform,RockRelief] writes [RockNormalRP,AtlasReady] {
+    dispatch("rock_strata.wgsl","pack",[16,16,1], seed: mineral_seed, source: "RockRelief", dest: "unused_write",
+      gabor: "gabor.wgsl", gabor_kernel: gabor_kernel, layers: "../materials/layers.wgsl", flakes: "microflake.wgsl", flake_slope: microflake_slope,
+      histogram: "histogram_blend.wgsl", blend_rank: histogram_blend_rank)
+  }
+}

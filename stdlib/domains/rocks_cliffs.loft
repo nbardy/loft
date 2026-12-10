@@ -1,0 +1,10 @@
+struct Cobble { center_radius:v4, shape_grade:v4 }
+# 32 by 32 one-metre cells, sixteen accepted or empty slots per cell.
+# Include rocks_cliffs.wgsl in a consumer with access "read", publish "" and the scatter seed.
+pub schedule scatter_river_cobbles(seed = 79) {
+  table(RiverCobbles,row: Cobble,capacity: 16384)
+  pass settle_cobbles reads [FrameUniform] writes [RiverCobbles] {
+    dispatch("rocks_cliffs.wgsl","settle",[4,4,1],seed: seed,access: "read_write",
+      publish: "RiverCobbles[base+i]=stones[i];")
+  }
+}
