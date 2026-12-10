@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+# stdlib/crowd/mesh_crowd on the smallest field: triangles for the near and mid
+# tiers, baked impostors for the far tier, no fragment writing depth.
+#   loft-tools serve scenes/smoke_mesh_crowd.loft
+#   curl .../render -d '{"live":{"sim_time":3.0},"out":"mesh.webp"}'
+use stdlib::crowd::combat_sim::{crowd_sim, CrowdHdr, CrowdDepth}
+use stdlib::crowd::mesh_crowd::{mesh_crowd_near, mesh_crowd_far}
+use stdlib::post::display::{agx_display}
+
+param sim_time: f = -1.0 in -1.0..60.0
+fn smoke_clock() -> f { sim_time }
+
+schedule Main {
+  orbit(at: [0.0, 1.0, 0.0]@World, radius: 26m, height: 9m, period: 52s, fov: 34deg)
+  crowd_sim(4096, 64, 64, smoke_clock, "smoke_crowd_field.wgsl", near_cap: 128, mid_cap: 1024)
+  pass smoke_ground reads [FrameUniform] writes [CrowdHdr, CrowdDepth] {
+    draw("smoke_crowd.wgsl", "screen", "ground", vertices: 3, cull: none,
+      rows: "../stdlib/crowd/crowd_rows.wgsl", field: "smoke_crowd_field.wgsl", clock: smoke_clock, film: agx_display)
+  }
+  mesh_crowd_near(4096, smoke_clock, "smoke_crowd_field.wgsl", near_cap: 128, mid_cap: 1024)
+  mesh_crowd_far(4096, smoke_clock, "smoke_crowd_field.wgsl")
+  pass smoke_present reads [FrameUniform, CrowdHdr] writes [Swapchain] {
+    draw("smoke_crowd.wgsl", "screen", "present", vertices: 3, cull: none,
+      rows: "../stdlib/crowd/crowd_rows.wgsl", field: "smoke_crowd_field.wgsl", clock: smoke_clock, film: agx_display)
+  }
+}

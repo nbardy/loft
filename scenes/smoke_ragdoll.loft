@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+# stdlib/physics/ragdoll: six 12-node XPBD bodies. One swings a sword through
+# another, whose fall the blade causes; four are shoved over on a timer. The
+# bodies are state, so step the frames in order:
+#   uv run tools/loft-verify/serve_preroll.py scenes/smoke_ragdoll.loft --until 3 --out OUT_DIR
+use stdlib::physics::ragdoll::{ragdoll_sim, ragdoll_draw}
+use stdlib::post::display::{agx_display}
+
+param sim_time: f = -1.0 in -1.0..60.0
+fn smoke_clock() -> f { sim_time }
+
+target RagHdr: rgba16f view
+target RagDepth: depth32f view
+
+schedule Main {
+  orbit(at: [0.0, 0.9, 0.4]@World, radius: 6.3m, height: 1.0m, period: 60s, fov: 40deg)
+  ragdoll_sim(6, smoke_clock, "smoke_ragdoll_body.wgsl", shared_a: "smoke_ragdoll_view.wgsl")
+  pass smoke_ground reads [FrameUniform] writes [RagHdr, RagDepth] {
+    draw("smoke_ragdoll.wgsl", "screen", "ground", vertices: 3, cull: none,
+      view: "smoke_ragdoll_view.wgsl", clock: smoke_clock, film: agx_display)
+  }
+  ragdoll_draw(6, smoke_clock, "smoke_ragdoll_body.wgsl", RagHdr, RagDepth, shared_a: "smoke_ragdoll_view.wgsl")
+  pass smoke_present reads [FrameUniform, RagHdr] writes [Swapchain] {
+    draw("smoke_ragdoll.wgsl", "screen", "present", vertices: 3, cull: none,
+      view: "smoke_ragdoll_view.wgsl", clock: smoke_clock, film: agx_display)
+  }
+}

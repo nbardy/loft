@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+# Every stdlib/crowd module and the ragdoll in one schedule, in the order they
+# must run. Copy this as the skeleton of a battle scene.
+#   1. crowd_sim        every soldier from the muster (pressure: 1 lets the field move them)
+#   2. crowd_pressure   the persistent pressure field, for the next frame
+#   3. clash_physics    the stateful melee takes over its members' rows
+#   4. ragdoll_sim      bodies, here sharing the crowd's clock, camera and light
+#   5. first writer of CrowdHdr and CrowdDepth (your world pass)
+#   6. crowd_debris_draw, mesh_crowd_near, mesh_crowd_far, ragdoll_draw
+#   7. crowd_fx         torch halos and sparks, after any fog
+# Steps 2 to 4 are state: capture with tools/loft-verify/serve_preroll.py.
+use stdlib::crowd::combat_sim::{crowd_sim, crowd_pressure, crowd_debris_draw, crowd_fx, CrowdHdr, CrowdDepth}
+use stdlib::crowd::clash_physics::{clash_physics}
+use stdlib::crowd::mesh_crowd::{mesh_crowd_near, mesh_crowd_far}
+use stdlib::physics::ragdoll::{ragdoll_sim, ragdoll_draw}
+use stdlib::post::display::{agx_display}
+
+param sim_time: f = -1.0 in -1.0..60.0
+fn smoke_clock() -> f { sim_time }
+
+schedule Main {
+  orbit(at: [0.0, 1.0, 0.0]@World, radius: 26m, height: 9m, period: 52s, fov: 34deg)
+  crowd_sim(4096, 64, 64, smoke_clock, "smoke_crowd_field.wgsl", near_cap: 128, mid_cap: 1024, pressure: 1)
+  crowd_pressure(64, 64, smoke_clock, "smoke_crowd_field.wgsl")
+  clash_physics(512, 64, 64, smoke_clock, "smoke_crowd_field.wgsl")
+  ragdoll_sim(4, smoke_clock, "smoke_crowd_all_body.wgsl",
+    shared_a: "../stdlib/crowd/crowd_rows.wgsl", shared_b: "smoke_crowd_field.wgsl")
+  pass smoke_ground reads [FrameUniform] writes [CrowdHdr, CrowdDepth] {
+    draw("smoke_crowd.wgsl", "screen", "ground", vertices: 3, cull: none,
+      rows: "../stdlib/crowd/crowd_rows.wgsl", field: "smoke_crowd_field.wgsl", clock: smoke_clock, film: agx_display)
+  }
+  crowd_debris_draw(4096, smoke_clock, "smoke_crowd_field.wgsl")
+  mesh_crowd_near(4096, smoke_clock, "smoke_crowd_field.wgsl", near_cap: 128, mid_cap: 1024)
+  mesh_crowd_far(4096, smoke_clock, "smoke_crowd_field.wgsl")
+  ragdoll_draw(4, smoke_clock, "smoke_crowd_all_body.wgsl", CrowdHdr, CrowdDepth,
+    shared_a: "../stdlib/crowd/crowd_rows.wgsl", shared_b: "smoke_crowd_field.wgsl")
+  crowd_fx(4096, smoke_clock, "smoke_crowd_field.wgsl", CrowdHdr)
+  pass smoke_present reads [FrameUniform, CrowdHdr] writes [Swapchain] {
+    draw("smoke_crowd.wgsl", "screen", "present", vertices: 3, cull: none,
+      rows: "../stdlib/crowd/crowd_rows.wgsl", field: "smoke_crowd_field.wgsl", clock: smoke_clock, film: agx_display)
+  }
+}

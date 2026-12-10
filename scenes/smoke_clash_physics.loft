@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+# stdlib/crowd/clash_physics on the smallest field: the four front ranks of
+# each side (512 soldiers) are a stateful melee. The melee is state, so step
+# the frames in order:
+#   uv run tools/loft-verify/serve_preroll.py scenes/smoke_clash_physics.loft --until 6 --out OUT_DIR
+use stdlib::crowd::combat_sim::{crowd_sim, crowd_draw, crowd_fx, CrowdHdr, CrowdDepth}
+use stdlib::crowd::clash_physics::{clash_physics}
+use stdlib::post::display::{agx_display}
+
+param sim_time: f = -1.0 in -1.0..60.0
+fn smoke_clock() -> f { sim_time }
+
+schedule Main {
+  orbit(at: [0.0, 1.0, 0.0]@World, radius: 26m, height: 9m, period: 52s, fov: 34deg)
+  crowd_sim(4096, 64, 64, smoke_clock, "smoke_crowd_field.wgsl")
+  clash_physics(512, 64, 64, smoke_clock, "smoke_crowd_field.wgsl")
+  pass smoke_ground reads [FrameUniform] writes [CrowdHdr, CrowdDepth] {
+    draw("smoke_crowd.wgsl", "screen", "ground", vertices: 3, cull: none,
+      rows: "../stdlib/crowd/crowd_rows.wgsl", field: "smoke_crowd_field.wgsl", clock: smoke_clock, film: agx_display)
+  }
+  crowd_draw(4096, smoke_clock, "smoke_crowd_field.wgsl")
+  crowd_fx(4096, smoke_clock, "smoke_crowd_field.wgsl", CrowdHdr)
+  pass smoke_present reads [FrameUniform, CrowdHdr] writes [Swapchain] {
+    draw("smoke_crowd.wgsl", "screen", "present", vertices: 3, cull: none,
+      rows: "../stdlib/crowd/crowd_rows.wgsl", field: "smoke_crowd_field.wgsl", clock: smoke_clock, film: agx_display)
+  }
+}

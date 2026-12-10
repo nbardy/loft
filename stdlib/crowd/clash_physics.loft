@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: Apache-2.0
+# A stateful melee laid over part of a stdlib/crowd army: bodies that shove and
+# pass a blow back through the ranks, blades that meet as segments and recoil,
+# guards that break, wounds, and the fallen who stay down. See
+# clash_physics.wgsl for the model.
+#
+# Call after crowd_sim and before the draws, with crowd_sim's grid_w and grid_h.
+# In the scene's field fragment:
+#   - define clash_member(slot: u32) -> u32, the crowd id of each member
+#   - set CROWD_STATEFUL in crowd_muster's flags for those ids
+# Members start from the crowd's stateless rows, are stepped twice per frame,
+# and are written back into AgentsB, so every crowd renderer draws them as it
+# draws any soldier. Their weapon pose is the physical blade's extension.
+# crowd_sim culls and tiers before this runs, from the stateless row: a member
+# is at most about half a metre from where the cull thought he was.
+#
+# This is state. `loft-tools serve` keeps it per instance, which is per scene,
+# `set`, AOV and size; `live` and `t` do not reset it. A frame more than 0.25 s
+# from the last, or before it, restarts the melee from the stateless rows. For
+# a still at time T, render the frames leading up to T at the same size first
+# (tools/loft-verify/serve_preroll.py does this).
+struct ClashRow {
+  pos_yaw: v4, vel: v4, blade: v4,
+  mode: u, id: u, last_blow: u, foe: u,
+}
+struct ClashEvent { pos_time: v4, axis_power: v4 }
+struct ClashWord { value: u }
+
+pub schedule clash_physics(members, grid_w, grid_h, clock, field, sparks = 1200) {
+  table(ClashAgents, row: ClashRow, capacity: members)
+  table(ClashNext, row: ClashRow, capacity: members)
+  table(ClashCells, row: ClashWord, capacity: ((grid_w + 1) / 2) * ((grid_h + 1) / 2))
+  table(ClashCellIds, row: ClashWord, capacity: ((grid_w + 1) / 2) * ((grid_h + 1) / 2) * 32)
+  table(ClashState, row: ClashWord, capacity: 8)
+  table(ClashEvents, row: ClashEvent, capacity: 256)
+
+  pass clash_begin reads [FrameUniform] writes [ClashState, ClashEvents] {
+    dispatch("clash_physics.wgsl", "clash_begin", 1, rows: "crowd_rows.wgsl", field: field, clock: clock, members: members, sparks: sparks, grid_w: grid_w, grid_h: grid_h)
+  }
+  pass clash_clear_a reads [FrameUniform] writes [ClashCells] {
+    dispatch("clash_physics.wgsl", "clash_clear", (((grid_w + 1) / 2) * ((grid_h + 1) / 2) + 63) / 64, rows: "crowd_rows.wgsl", field: field, clock: clock, members: members, sparks: sparks, grid_w: grid_w, grid_h: grid_h)
+  }
+  pass clash_bin_a reads [FrameUniform] writes [ClashAgents, ClashCells, ClashCellIds, ClashState] {
+    dispatch("clash_physics.wgsl", "clash_bin", (members + 63) / 64, rows: "crowd_rows.wgsl", field: field, clock: clock, members: members, sparks: sparks, grid_w: grid_w, grid_h: grid_h)
+  }
+  pass clash_step_a reads [FrameUniform, AgentsA] writes [ClashAgents, ClashNext, ClashCells, ClashCellIds, ClashState, ClashEvents] {
+    dispatch("clash_physics.wgsl", "clash_step", (members + 63) / 64, rows: "crowd_rows.wgsl", field: field, clock: clock, members: members, sparks: sparks, grid_w: grid_w, grid_h: grid_h)
+  }
+  pass clash_commit_a reads [FrameUniform] writes [ClashAgents, ClashNext] {
+    dispatch("clash_physics.wgsl", "clash_commit", (members + 63) / 64, rows: "crowd_rows.wgsl", field: field, clock: clock, members: members, sparks: sparks, grid_w: grid_w, grid_h: grid_h)
+  }
+  pass clash_clear_b reads [FrameUniform] writes [ClashCells] {
+    dispatch("clash_physics.wgsl", "clash_clear", (((grid_w + 1) / 2) * ((grid_h + 1) / 2) + 63) / 64, rows: "crowd_rows.wgsl", field: field, clock: clock, members: members, sparks: sparks, grid_w: grid_w, grid_h: grid_h)
+  }
+  pass clash_bin_b reads [FrameUniform] writes [ClashAgents, ClashCells, ClashCellIds, ClashState] {
+    dispatch("clash_physics.wgsl", "clash_bin", (members + 63) / 64, rows: "crowd_rows.wgsl", field: field, clock: clock, members: members, sparks: sparks, grid_w: grid_w, grid_h: grid_h)
+  }
+  pass clash_step_b reads [FrameUniform, AgentsA] writes [ClashAgents, ClashNext, ClashCells, ClashCellIds, ClashState, ClashEvents] {
+    dispatch("clash_physics.wgsl", "clash_step", (members + 63) / 64, rows: "crowd_rows.wgsl", field: field, clock: clock, members: members, sparks: sparks, grid_w: grid_w, grid_h: grid_h)
+  }
+  pass clash_publish reads [FrameUniform, AgentsA] writes [AgentsB, ClashAgents, ClashNext] {
+    dispatch("clash_physics.wgsl", "clash_publish", (members + 63) / 64, rows: "crowd_rows.wgsl", field: field, clock: clock, members: members, sparks: sparks, grid_w: grid_w, grid_h: grid_h)
+  }
+  pass clash_sparks reads [FrameUniform] writes [ClashEvents, SparkEmitQueue, CrowdCounters] {
+    dispatch("clash_physics.wgsl", "clash_sparks", 4, rows: "crowd_rows.wgsl", field: field, clock: clock, members: members, sparks: sparks, grid_w: grid_w, grid_h: grid_h)
+  }
+}
