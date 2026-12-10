@@ -15,9 +15,11 @@ pub struct OcclusionRow {
 }
 pub struct EarlyReflRow { dir_delay: v4, gain_hard_dist_valid: v4 }
 pub struct VoiceStateRow {
-  pos_age: v4, delay_fade: v4, air_occ_state: v4, hs_state: v4,
+  pos_age: v4, target_pos_t: v4, vel_energy: v4, aux: v4,
+  delay_fade: v4, air_occ_state: v4, hs_state: v4,
   synth_a: v4, synth_b: v4,
   emitter_id: u, kind_mat_flags: u, ring_write_pos: u, active_flags: u,
+  valid_samples: u, last_cut_tick: u, spare0: u, spare1: u,
 }
 pub struct DryVoiceDescRow { offset: u, length: u, base_rate: f, gain: f }
 pub struct ZoneIRHeaderRow { ir_len: u, decimation: u, arrival_samples: f, wet_gain: f }
@@ -30,7 +32,7 @@ pub struct LimiterRingRow { l: f, r: f, tp: f, pad: f }
 pub schedule spatial_voxelize_caldera(nx = 100, ny = 72, nz = 108, c_relief, c_lava_h) {
   table(GridState, row: AudioGridState, capacity: 1)
   pass voxelize_caldera reads [FrameUniform, Grid] writes [Material, GridState] {
-    dispatch("../core/sdf_voxelizer.wgsl", "voxelize", v3((nx + 7) / 8, (ny + 3) / 4, (nz + 3) / 4),
+    dispatch("../core/sdf_voxelizer_pass.wgsl", "voxelize", v3((nx + 7) / 8, (ny + 3) / 4, (nz + 3) / 4),
       scene_deps: "../../noise/value3.wgsl",
       scene_air: "../geo/caldera_scene_air.wgsl",
       c_relief: c_relief,
@@ -41,7 +43,7 @@ pub schedule spatial_voxelize_caldera(nx = 100, ny = 72, nz = 108, c_relief, c_l
 pub schedule spatial_voxelize_stormwall(nx = 96, ny = 48, nz = 96) {
   table(GridState, row: AudioGridState, capacity: 1)
   pass voxelize_stormwall reads [FrameUniform, Grid] writes [Material, GridState] {
-    dispatch("../core/sdf_voxelizer.wgsl", "voxelize", v3((nx + 7) / 8, (ny + 3) / 4, (nz + 3) / 4),
+    dispatch("../core/sdf_voxelizer_pass.wgsl", "voxelize", v3((nx + 7) / 8, (ny + 3) / 4, (nz + 3) / 4),
       scene_deps: "",
       scene_air: "../geo/stormwall_breach_air.wgsl")
   }
@@ -50,14 +52,14 @@ pub schedule spatial_voxelize_stormwall(nx = 96, ny = 48, nz = 96) {
 pub schedule spatial_voxelize_monolith_head(nx = 84, ny = 76, nz = 84, head_sculpt_fn) {
   table(GridState, row: AudioGridState, capacity: 1)
   pass voxelize_monolith_head reads [FrameUniform, Grid] writes [Material, GridState] {
-    dispatch("../core/sdf_voxelizer.wgsl", "voxelize", v3((nx + 7) / 8, (ny + 3) / 4, (nz + 3) / 4),
+    dispatch("../core/sdf_voxelizer_pass.wgsl", "voxelize", v3((nx + 7) / 8, (ny + 3) / 4, (nz + 3) / 4),
       scene_deps: "",
       scene_air: "../bio/monolith_head_air.wgsl",
       head_sculpt: head_sculpt_fn)
   }
 }
 
-# Shared spatializer table declarations (call before occlusion + binaural passes).
+# Shared spatializer table declarations (call before allocate -> occlusion -> render -> mix -> master).
 pub schedule spatial_tables(
   block_samples = 2000,
   ring_len = 16384,
@@ -82,11 +84,23 @@ pub schedule spatial_tables(
   table(AudioOutBlock, row: AudioStereoFrame, capacity: block_samples)
 }
 
-# Binaural voice render -> LR4/ZoneIR/ER/FDN wet mix -> master speaker-safety bus.
-# Must be called AFTER occlusion_raymarch writes OcclusionOut & EarlyReflTaps.
+# Stage 1: Persistent Tier-1 emitter_id allocator + deterministic Tier-2 polar-sector pinning.
+pub schedule spatial_allocate_voices(bus_rows = "../bus_rows.wgsl") {
+  pass audio_allocate_voices reads [
+    FrameUniform, AudioEvents, AudioBusMeta
+  ] writes [VoiceStates] {
+    dispatch("binaural_spatializer.wgsl", "allocate_voices", 1,
+      bus_rows: bus_rows,
+      spatial_rows: "spatial_rows.wgsl",
+      crossover_lr4: "../core/crossover_lr4.wgsl")
+  }
+}
+
+# Stages 3..5: Binaural voice render -> LR4/ZoneIR/ER/FDN wet mix -> master speaker-safety bus.
+# Must run AFTER spatial_allocate_voices and occlusion_raymarch.
 pub schedule spatial_binaural_and_master(bus_rows = "../bus_rows.wgsl") {
   pass audio_render_voices reads [
-    FrameUniform, AudioEvents, CameraTrack, AudioBusMeta, OcclusionOut,
+    FrameUniform, CameraTrack, AudioBusMeta, OcclusionOut,
     SpatialConfig, DryVoiceBank, DryVoiceDescs
   ] writes [VoiceStates, DelayRing, VoiceOutBuf] {
     dispatch("binaural_spatializer.wgsl", "render_voices", 1,
@@ -125,7 +139,8 @@ pub schedule spatial_caldera_audio(
   bus_rows = "../bus_rows.wgsl",
 ) {
   spatial_tables(block_samples, ring_len, dry_bank_samples, zone_ir_len)
-  pass audio_occlusion_caldera reads [FrameUniform, AudioEvents, CameraTrack, AudioBusMeta] writes [OcclusionOut, EarlyReflTaps] {
+  spatial_allocate_voices(bus_rows)
+  pass audio_occlusion_caldera reads [FrameUniform, VoiceStates, CameraTrack, AudioBusMeta] writes [OcclusionOut, EarlyReflTaps] {
     dispatch("occlusion_raymarch.wgsl", "solve_occlusion_and_er", 1,
       bus_rows: bus_rows,
       spatial_rows: "spatial_rows.wgsl",
@@ -146,7 +161,8 @@ pub schedule spatial_stormwall_audio(
   bus_rows = "../bus_rows.wgsl",
 ) {
   spatial_tables(block_samples, ring_len, dry_bank_samples, zone_ir_len)
-  pass audio_occlusion_stormwall reads [FrameUniform, AudioEvents, CameraTrack, AudioBusMeta] writes [OcclusionOut, EarlyReflTaps] {
+  spatial_allocate_voices(bus_rows)
+  pass audio_occlusion_stormwall reads [FrameUniform, VoiceStates, CameraTrack, AudioBusMeta] writes [OcclusionOut, EarlyReflTaps] {
     dispatch("occlusion_raymarch.wgsl", "solve_occlusion_and_er", 1,
       bus_rows: bus_rows,
       spatial_rows: "spatial_rows.wgsl",

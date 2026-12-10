@@ -13,6 +13,9 @@ const SPATIAL_FDN_LEN3: u32 = 3541u;
 const SPATIAL_FDN_TOTAL: u32 = 9708u; // 1499 + 1997 + 2671 + 3541
 const SPATIAL_ER_RING_LEN: u32 = 48000u; // 1.0 s max ER delay (~171 m one-way)
 
+const VOICE_FLAG_ACTIVE: u32 = 1u;
+const VOICE_FLAG_SEEN_FRAME: u32 = 2u;
+
 // 32 B: runtime spatializer configuration.
 // params0 = (fs_hz [48000], block_samples [2000 or 800], bus_hz [120 or 60], crossover_hz [480/110/2000])
 // params1 = (ring_len_per_voice, total_clip_samples, ambient_gain, wall_sigma)
@@ -21,7 +24,7 @@ struct SpatialConfigRow {
     params1: vec4f,
 }
 
-// 32 B: 120/60 Hz Fresnel-zone SDF occlusion result per active voice slot.
+// 32 B: 120/60 Hz Fresnel-zone SDF occlusion result per persistent voice slot (0..47).
 // occ_fc_gain_dist = (occ_01, fc_occ_hz, g_occ, dist_m)
 // meta_u = (emitter_id, kind_mat_flags, valid_01, tick)
 struct OcclusionRow {
@@ -37,15 +40,21 @@ struct EarlyReflRow {
     gain_hard_dist_valid: vec4f,
 }
 
-// 112 B (7 x vec4): persistent per-voice DSP state across frames.
+// 176 B (11 x vec4): persistent per-voice DSP & event state across frames.
+// Slots 0..31 = Tier-1 persistent voices (allocated by emitter_id, preserved across d/343 flight).
+// Slots 32..47 = Tier-2 world-compass polar crowd sectors (deterministically pinned to 32 + (emitter_id & 15)).
 struct VoiceStateRow {
-    pos_age: vec4f,       // (last_x, last_y, last_z, age_s)
+    pos_age: vec4f,       // (prev_x, prev_y, prev_z, age_s)
+    target_pos_t: vec4f,  // (cur_x, cur_y, cur_z, event_t_sec)
+    vel_energy: vec4f,    // (vx, vy, vz, energy_or_drive)
+    aux: vec4f,           // kind-specific physical parameters
     delay_fade: vec4f,    // (cur_delay_samples, cut_fade_u, gain_env, playhead_samples)
     air_occ_state: vec4f, // (air_l_z, air_r_z, occ_l_z, occ_r_z)
     hs_state: vec4f,      // (hs_l_x1, hs_l_y1, hs_r_x1, hs_r_y1)
     synth_a: vec4f,       // (phase0, phase1, env0, env1)
-    synth_b: vec4f,       // (lp0, lp1, rng_state_f, last_event_t)
+    synth_b: vec4f,       // (lp0, lp1, dry_active_f, last_event_t)
     meta_u: vec4u,        // (emitter_id, kind_mat_flags, ring_write_pos, active_flags)
+    meta2_u: vec4u,       // (valid_samples, last_cut_tick, spare0, spare1) [all NaN-safe < 0x7f800000]
 }
 
 // 16 B: DryVoiceBank entry descriptor indexed by voice kind (0..9) or slot.

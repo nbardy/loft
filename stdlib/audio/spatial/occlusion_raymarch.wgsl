@@ -2,13 +2,15 @@
 // Early-Reflection Solver (pure WGSL FramePass, 0 LOC in crates/).
 // Evaluates the scene's REAL rendered SDF (caldera_scene_air, stormwall_breach_air,
 // monolith_head_air) via Loft's structured template hole injection.
+// Runs AFTER allocate_voices so every persistent Tier-1 (including in-flight
+// d/343 one-shots) and pinned Tier-2 slot in VoiceStates[0..47] is raymarched.
 
 {{BUS_ROWS}}
 {{SPATIAL_ROWS}}
 {{SCENE_DEPS}}
 {{SCENE_AIR}}
 
-@group(1) @binding(0) var<storage, read> AudioEvents: array<AudioEvent>;
+@group(1) @binding(0) var<storage, read> VoiceStates: array<VoiceStateRow>;
 @group(1) @binding(1) var<storage, read> CameraTrack: array<CameraTrackRow>;
 @group(1) @binding(2) var<storage, read> AudioBusMeta: array<u32>;
 @group(2) @binding(0) var<storage, read_write> OcclusionOut: array<OcclusionRow>;
@@ -95,8 +97,6 @@ fn solve_occlusion_and_er(@builtin(global_invocation_id) gid: vec3u) {
         return;
     }
     let meta_len = arrayLength(&AudioBusMeta);
-    let write_cursor = select(0u, AudioBusMeta[0], meta_len > 0u);
-    let frame_start = select(0u, AudioBusMeta[2], meta_len > 2u);
     let cur_tick = select(0u, AudioBusMeta[7], meta_len > 7u);
     let cam_cap = arrayLength(&CameraTrack);
     let cam_idx = min(cur_tick, max(cam_cap, 1u) - 1u);
@@ -110,19 +110,16 @@ fn solve_occlusion_and_er(@builtin(global_invocation_id) gid: vec3u) {
         EarlyReflTaps[slot] = solve_canyon_er_tap(eye, er_ray_dir(slot), t_sec, c_mps);
     }
 
-    let ev_cap = arrayLength(&AudioEvents);
-    let raw_count = select(write_cursor + ev_cap - frame_start, write_cursor - frame_start, write_cursor >= frame_start);
-    let frame_count = select(0u, min(raw_count, SPATIAL_MAX_VOICES), ev_cap > 0u);
-    if slot >= frame_count || slot >= arrayLength(&OcclusionOut) || ev_cap == 0u {
-        if slot < arrayLength(&OcclusionOut) {
-            OcclusionOut[slot] = OcclusionRow(vec4f(0.0, 18000.0, 1.0, 0.0), vec4u(0u, 0u, 0u, cur_tick));
-        }
+    if slot >= arrayLength(&VoiceStates) || slot >= arrayLength(&OcclusionOut) {
+        return;
+    }
+    let vs = VoiceStates[slot];
+    if (vs.meta_u.w & VOICE_FLAG_ACTIVE) == 0u {
+        OcclusionOut[slot] = OcclusionRow(vec4f(0.0, 18000.0, 1.0, 0.0), vec4u(0u, 0u, 0u, cur_tick));
         return;
     }
 
-    let ev_idx = (frame_start + slot) % ev_cap;
-    let ev = AudioEvents[ev_idx];
-    let flags = (ev.meta_u.y >> 16u) & 0xffu;
-    let occ_vec = solve_fresnel_occlusion(ev.pos_time.xyz, eye, t_sec, flags);
-    OcclusionOut[slot] = OcclusionRow(occ_vec, vec4u(ev.meta_u.x, ev.meta_u.y, 1u, cur_tick));
+    let flags = (vs.meta_u.y >> 16u) & 0xffu;
+    let occ_vec = solve_fresnel_occlusion(vs.target_pos_t.xyz, eye, t_sec, flags);
+    OcclusionOut[slot] = OcclusionRow(occ_vec, vec4u(vs.meta_u.x, vs.meta_u.y, 1u, cur_tick));
 }
