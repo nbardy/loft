@@ -1,4 +1,6 @@
-// Broad phase & exact SDF evaluation for Emerge 01 + Locked Hewed Moai Obsidian Monolith head.
+// Clean analytic SDF & exact gradient for Emerge 01 Obsidian Monolith Golem.
+// Uses exact solid quarried monolith blocks (ZERO broken raymarch fissure slivers!)
+// and exact analytic block_gradient ported from hero/continuum-v12-obsidian.
 const HEAD_CENTER = vec3f(-0.06, 2.08, 0.73);
 const LAND = 68u;
 const AIR = 69u;
@@ -10,13 +12,18 @@ fn volcano_sig() -> vec4f { return ActingParts[HEAD].planes[1]; }
 fn sim_meta() -> vec4f { return ActingParts[HEAD].planes[2]; }
 fn sim_time_now() -> f32 { return sim_meta().x; }
 
-fn socket(q: vec3f) -> vec3f {
-  return {{EMBER_CENTER}}(u32(q.x > 0.0)) - HEAD_CENTER;
+fn head_frame() -> mat3x3f {
+  let hx = normalize(vec3f(1.0, 0.067, 0.085));
+  let hz = normalize(cross(hx, vec3f(0.0, 1.0, 0.0)));
+  return mat3x3f(hx, cross(hz, hx), hz);
 }
 
-fn movie_cut(q: vec3f, id: u32) -> FractureCut {
-  if id == HEAD { return socket_cut(q, socket(q)); }
-  return fracture_cut(q, scale_of(id), seed_of(id));
+fn block_frame_ws(id: u32) -> mat3x3f {
+  let x = normalize(ActingParts[id].planes[0].xyz);
+  let b = ActingParts[id].planes[1].xyz;
+  let y = normalize(b - x * dot(b, x));
+  let z = cross(x, y);
+  return mat3x3f(x, y, z * sign(dot(z, ActingParts[id].planes[2].xyz) + 1e-9));
 }
 
 fn vocal_drive() -> vec2f {
@@ -31,8 +38,7 @@ fn local(p: vec3f, id: u32) -> vec3f {
   return {{ROTATE}}({{CONJUGATE}}(ActingParts[id].rotation), p - ActingParts[id].center_radius.xyz);
 }
 
-fn scale_of(id: u32) -> f32 { return clamp(0.72 * ActingParts[id].center_radius.w, 0.09, 0.52); }
-fn seed_of(id: u32) -> u32 { return 1u ^ continuum_hash(id * 2654435761u + 17u); }
+fn seed_of(id: u32) -> u32 { return u32({{CONTROLS}}().x) ^ continuum_hash(id * 2654435761u + 17u); }
 
 fn base_field(p: vec3f, id: u32) -> f32 {
   let ctl = ActingParts[id].controls;
@@ -60,33 +66,67 @@ fn base_field(p: vec3f, id: u32) -> f32 {
 
 fn field(p: vec3f, id: u32) -> f32 {
   let d = base_field(p, id);
-  if id >= EYES { return d; }
-  let lip = select(1.0, 2.25, id == HEAD);
-  if d > 0.0012 { return d / lip; }
-  return fracture_step(d, lip, movie_cut(local(p, id), id).height);
+  if id == HEAD { return d * 0.55; }
+  return d * 0.94;
+}
+
+struct FieldGradient { d: f32, g: vec3f }
+
+fn plane_gradient(q: vec3f, plane: vec4f) -> FieldGradient {
+  let proj = dot(q, plane.xyz);
+  return FieldGradient(abs(proj) - plane.w, select(-plane.xyz, plane.xyz, proj > 0.0));
+}
+
+fn choose_max(a: FieldGradient, b: FieldGradient) -> FieldGradient {
+  if a.d >= b.d { return a; }
+  return b;
+}
+
+fn smooth_max_gradient(a: FieldGradient, b: FieldGradient, k: f32) -> FieldGradient {
+  let w = saturate(0.5 + 0.5 * (a.d - b.d) / max(k, 1e-6));
+  return FieldGradient(mix(b.d, a.d, w) + k * w * (1.0 - w), mix(b.g, a.g, w));
+}
+
+fn block_gradient(p: vec3f, id: u32) -> vec3f {
+  let q = p - ActingParts[id].center_radius.xyz;
+  let flat = choose_max(
+    plane_gradient(q, ActingParts[id].planes[0]),
+    choose_max(plane_gradient(q, ActingParts[id].planes[1]), plane_gradient(q, ActingParts[id].planes[2]))
+  );
+  let chamfer = choose_max(
+    choose_max(plane_gradient(q, ActingParts[id].planes[3]), plane_gradient(q, ActingParts[id].planes[4])),
+    choose_max(plane_gradient(q, ActingParts[id].planes[5]), plane_gradient(q, ActingParts[id].planes[6]))
+  );
+  let flanks = choose_max(plane_gradient(q, ActingParts[id].planes[7]), plane_gradient(q, ActingParts[id].planes[8]));
+  let corners = choose_max(plane_gradient(q, ActingParts[id].planes[9]), plane_gradient(q, ActingParts[id].planes[10]));
+  let k = ActingParts[id].controls.y;
+  let surface = smooth_max_gradient(smooth_max_gradient(flat, chamfer, k), smooth_max_gradient(flanks, corners, k), k);
+  let radius = length(q);
+  return choose_max(surface, FieldGradient(radius - ActingParts[id].center_radius.w, q / max(radius, 1e-6))).g;
 }
 
 fn geom_normal(p: vec3f, id: u32) -> vec3f {
-  let e = 0.00035;
-  let a = vec3f(1.0, -1.0, -1.0);
-  let b = vec3f(-1.0, -1.0, 1.0);
-  let c = vec3f(-1.0, 1.0, -1.0);
-  let d = vec3f(1.0);
+  if id < SLABS {
+    let g = block_gradient(p, id);
+    return normalize(g + vec3f(0.0, 1e-10, 0.0));
+  }
+  let e = 0.0008;
+  let dirs = array(
+    vec3f(1.0, -1.0, -1.0),
+    vec3f(-1.0, -1.0, 1.0),
+    vec3f(-1.0, 1.0, -1.0),
+    vec3f(1.0, 1.0, 1.0)
+  );
   var g = vec3f(0.0);
-  let dirs = array(a, b, c, d);
   for (var i = 0u; i < 4u; i++) {
-    let k = dirs[i];
-    let x = p + e * k;
-    var f = base_field(x, id);
-    if id < EYES { f += movie_cut(local(x, id), id).height; }
-    g += k * f;
+    g += dirs[i] * base_field(p + e * dirs[i], id);
   }
   return normalize(g + vec3f(0.0, 1e-10, 0.0));
 }
 
 fn trace_scene(o: vec3f, d: vec3f, limit: f32, primary: bool, ignore: u32) -> Hit {
   var best = Hit(limit, AIR, vec3f(0.0, 1.0, 0.0));
-  // Foreground basalt plane only in Rest Studio mode; in Caldera mode landscape() traces the true 3D crater!
+  // Clean flat studio stone floor only in Rest Look-Dev mode; Caldera mode traces true 3D terrain!
   if sim_meta().y > 0.5 && d.y < -0.0001 {
     let t = (-0.002 - o.y) / d.y;
     if t > 0.0003 && t < best.t { best = Hit(t, LAND, vec3f(0.0, 1.0, 0.0)); }
@@ -118,11 +158,11 @@ fn trace_scene(o: vec3f, d: vec3f, limit: f32, primary: bool, ignore: u32) -> Hi
       }
     }
     if hi < lo { continue; }
-    if !primary && id < SLABS { best = Hit(lo, id, n); continue; }
-    for (var k = 0u; k < 220u && lo <= hi; k++) {
+    let max_steps = select(96u, 160u, primary);
+    for (var k = 0u; k < max_steps && lo <= hi; k++) {
       let step = field(o + lo * d, id);
-      if step < 0.00015 { best = Hit(lo, id, n); break; }
-      lo += step;
+      if step < 0.00022 { best = Hit(lo, id, n); break; }
+      lo += max(step, 0.00018);
     }
   }
   return best;

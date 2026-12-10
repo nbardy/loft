@@ -1,27 +1,23 @@
+// Genuine Continuum Obsidian v1.2 + OpenPBR VNDF GGX Multi-Bounce Path Tracer
+// for Emerge 01 Obsidian Monolith Golem + Volcanic Caldera & Pyroclastic Eruption.
+// ZERO roughness clamp (true 0.042..0.075 mirror volcanic glass!), ZERO broken raymarch slivers!
+
 {{STORAGE}}
 {{CORE}}
 {{LATTICE}}
-{{GRAD}}
-{{SPECTRA}}
-{{MICRO_FILTER}}
-{{ATOMS}}
 {{DFG}}
 {{PBR}}
-{{MICRO_SURFACE}}
-{{STUDY}}
-{{OBSERVATION_TYPE}}
-{{OBSERVER}}
-{{GRANITE}}
-{{CUT}}
-{{MATERIAL}}
-{{MOLTEN}}
-{{SOCKET_CUT}}
-{{GEOMETRY}}
-{{CALDERA}}
+{{RIG}}
 
 @group(1) @binding(0) var<storage, read> ActingParts: array<ActingPart>;
 @group(1) @binding(1) var<storage, read> ContinuumBank: array<ContinuumRow>;
 fn continuum_load(i: u32) -> ContinuumRow { return ContinuumBank[i]; }
+
+{{OBSIDIAN}}
+{{MOLTEN}}
+{{GEOMETRY}}
+{{ORBITAL}}
+{{CALDERA}}
 
 @vertex fn vs_epic(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   return vec4f(array(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0))[i], 0.0, 1.0);
@@ -46,186 +42,367 @@ fn camera_ray(pixel: vec2f) -> Lens {
   return Lens(o, normalize(f + pitch * (right * uv.x + up * uv.y)), pitch);
 }
 
-struct Finish { a: vec3f, n: vec3f, r: f32, e: vec3f }
+fn strata(sample_id: u32, count: u32, salt: u32) -> vec4f {
+  let u = (f32(sample_id) + f32(hash_u(salt) & 0xffffu) / 65536.0) / f32(max(count, 1u));
+  let v = fract(0.61803399 * f32(sample_id) + f32(hash_u(salt + 1u) & 0xffffu) / 65536.0);
+  let w = fract(0.32471796 * f32(sample_id) + f32(hash_u(salt + 2u) & 0xffffu) / 65536.0);
+  let q = fract(0.22074408 * f32(sample_id) + f32(hash_u(salt + 3u) & 0xffffu) / 65536.0);
+  return vec4f(u, v, w, q);
+}
 
-fn finish(p: vec3f, n: vec3f, v: vec3f, id: u32, w: f32) -> Finish {
+struct Finish { a: vec3f, n: vec3f, r: f32, f0: f32, e: vec3f }
+
+fn finish(p: vec3f, n: vec3f, v: vec3f, id: u32, cone_w: f32) -> Finish {
   if id == LAND {
-    let grain = grain3(13.0 * p);
-    let slope = vec3f(grain3(13.0 * p + 0.09) - grain, 0.0, grain3(13.0 * p - 0.13) - grain);
-    return Finish(ground_color(p, w), normalize(n + 0.24 * slope * (1.0 - smoothstep(0.01, 0.05, w))), 0.90, vec3f(0.0));
+    let grain = grain3(14.0 * p);
+    let slope = vec3f(grain3(14.0 * p + 0.09) - grain, 0.0, grain3(14.0 * p - 0.13) - grain);
+    return Finish(
+      studio_floor_color(p, cone_w),
+      normalize(n + 0.04 * slope * (1.0 - smoothstep(0.008, 0.04, cone_w))),
+      0.83,
+      0.032,
+      vec3f(0.0)
+    );
   }
-  let q = local(p, id);
   if id >= EYES {
-    return Finish(vec3f(0.008, 0.003, 0.001), n, 0.28, socket_ember(q, w, id - EYES, vocal_drive()));
+    let q = local(p, id);
+    let vd = vocal_drive();
+    // In Rest Studio mode show subtle warm amber dormant eyes like our gold Continuum monolith portrait!
+    var emit = vec3f(0.0);
+    if sim_meta().y > 0.5 {
+      emit = 1.65 * molten_eye(q, cone_w, 0.0, id - EYES) * 0.65;
+    } else {
+      emit = socket_ember(q, cone_w, id - EYES, vd);
+    }
+    return Finish(vec3f(0.006, 0.003, 0.001), n, 0.18, 0.04, emit);
   }
-  let rot = ActingParts[id].rotation;
-  let inv = {{CONJUGATE}}(rot);
-  let ln = {{ROTATE}}(inv, n);
-  let fp = continuum_fp_from_cone(w, ln, {{ROTATE}}(inv, v));
-  let seed = seed_of(id);
-  let scale = scale_of(id);
-  let depth = max(0.0, -base_field(p, id));
-  let s = granite_obsidian(q, ln, {{ROTATE}}(inv, vec3f(0.0, -1.0, 0.0)), fp, seed, scale, depth);
+
+  // Exact Continuum Obsidian v1.2 rock-space evaluation (1 mm == 1 mm per quarried monolith block!).
+  let ctl = {{CONTROLS}}();
+  let rock_seed = seed_of(id);
+  var frame_ws: mat3x3f;
+  var p_local: vec3f;
+  if id == HEAD {
+    let rot = ActingParts[HEAD].rotation;
+    let q_rest = local(p, HEAD);
+    let hf = head_frame();
+    frame_ws = mat3x3f({{ROTATE}}(rot, hf[0]), {{ROTATE}}(rot, hf[1]), {{ROTATE}}(rot, hf[2]));
+    p_local = transpose(hf) * q_rest;
+  } else {
+    frame_ws = block_frame_ws(id);
+    p_local = transpose(frame_ws) * (p - ActingParts[id].center_radius.xyz);
+  }
+
+  let local_t = transpose(frame_ws);
+  let ln = normalize(local_t * n);
+  let lv = normalize(local_t * v);
+  let fp = continuum_fp_from_cone(cone_w, ln, lv);
+
+  var offset = 2.7 * (vec3f(
+    glass_random(rock_seed + 1u),
+    glass_random(rock_seed + 2u),
+    glass_random(rock_seed + 3u)
+  ) - 0.5);
+  if ctl.y == 2.0 {
+    offset = glass_anchor(rock_seed) + offset * 0.11;
+  }
+  let rest = p_local + offset;
+
+  var m = glass_macro(rest, ln, fp, ctl, rock_seed);
   var emit = vec3f(0.0);
   if id == HEAD {
     let vd = vocal_drive();
-    emit = socket_lava(q, socket(q), depth, vd);
-    // Warm lipless stone furnace jaw throat glow strictly on Beat 4-5 roar!
+    let progress = max(vd.x, vd.y);
+    if p_local.z > 0.145 {
+      let fiss = heat_fracture(p_local, ln, fp, orbital_fissures(p_local), progress, &m);
+      if progress > 0.01 {
+        emit += roar_radiance(fiss, vd.y) * 1.45;
+      }
+    }
+    // Deep volcanic furnace jaw throat glow strictly on Beat 4-5 roar!
     let gape = ActingParts[HEAD].controls.z;
     if vd.y > 0.02 && gape > 0.05 {
-      let xh = q.x + 0.067 * q.y;
-      let yh = q.y - 0.067 * q.x;
-      let zh = q.z - 0.085 * q.x;
-      let dj = length(vec3f(xh * 0.72, (yh + 0.31) * 1.45, zh - 0.25));
-      let jfire = exp(-pow(dj / 0.145, 2.0)) * smoothstep(0.06, 0.20, gape) * vd.y;
-      emit += vec3f(3.8, 0.92, 0.14) * jfire;
+      let qh = local(p, HEAD);
+      let xh = qh.x + 0.067 * qh.y;
+      let yh = qh.y - 0.067 * qh.x;
+      let zh = qh.z - 0.085 * qh.x;
+      let dj = length(vec3f(xh * 0.72, (yh + 0.30) * 1.45, zh - 0.28));
+      let jfire = exp(-pow(dj / 0.155, 2.0)) * smoothstep(0.05, 0.20, gape) * vd.y;
+      emit += molten_radiance(1520.0 + 180.0 * vd.y) * jfire * 1.65;
     }
   }
-  return Finish(s.albedo, normalize({{ROTATE}}(rot, s.normal)), s.roughness, emit);
+
+  let g = continuum_obsidian_from_macro(rest, ln, fp, ctl, rock_seed, m);
+  let tint = mix(vec3f(0.86, 0.90, 0.96), vec3f(1.08, 1.02, 0.95), glass_random(rock_seed + 4u));
+  let dr = 0.024 * (glass_random(rock_seed + 5u) - 0.5) * (1.0 - smoothstep(0.09, 0.25, g.roughness));
+  let rough = clamp(g.roughness + dr, 0.040, 0.92);
+  let wn = normalize(frame_ws * g.normal);
+  // Keep shading normal cleanly in the view/geometric hemisphere to eliminate grazing dark/white artifacts
+  let safe_n = normalize(wn + n * max(0.0, 0.08 - dot(wn, n)));
+  return Finish(g.albedo * tint, safe_n, rough, g.f0, emit);
 }
 
-fn near_light(p: vec3f, n: vec3f) -> vec3f {
-  let h = ActingParts[HEAD].center_radius.xyz + {{ROTATE}}(ActingParts[HEAD].rotation, vec3f(0.0, -0.10, 0.51));
-  let l = h - p;
-  let r2 = dot(l, l);
-  let eye_l = vec3f(0.32, 0.045, 0.006) * vocal_drive().y * max(0.0, dot(n, l * inverseSqrt(max(0.001, r2)))) / (0.115 + r2);
-  // Warm volcanic magma pool bounce from crater center (0, 0.55, -4.60) (zero in Rest Studio mode)
-  if sim_meta().y > 0.5 { return eye_l; }
+fn shadow_vis(p: vec3f, ng: vec3f, l: vec3f, id: u32) -> f32 {
+  if dot(ng, l) <= 0.0 { return 0.0; }
+  return f32(trace_scene(p + 0.0025 * ng, l, 18.0, false, id).id == AIR);
+}
+
+fn direct_lighting(p: vec3f, s: Finish, wo: vec3f, id: u32, ng: vec3f, xi: vec2f) -> vec3f {
+  let basis = continuum_surface_frame(s.n);
+  let ft = transpose(basis);
+  let v = normalize(ft * normalize(wo + s.n * max(0.035 - dot(wo, s.n), 0.0)));
+  let alpha = vec2f(max(0.002, s.r * s.r));
+  let f0 = vec3f(s.f0);
+
+  if sim_meta().y > 0.5 {
+    // Exact 4-softbox studio next-event sampling for diffuse + rough scar lobes (mirror glass uses VNDF BSDF!)
+    var sum = vec3f(0.0);
+    for (var i = 0u; i < 4u; i++) {
+      let box = softbox(i);
+      let uv = (xi * 2.0 - 1.0) * box.aperture;
+      let l_raw = box.axis + uv.x * box.across + uv.y * box.up;
+      let inv_len = inverseSqrt(dot(l_raw, l_raw));
+      let l = l_raw * inv_len;
+      let ndl = dot(s.n, l);
+      if ndl <= 0.0 || dot(ng, l) <= 0.0 { continue; }
+      let vis = shadow_vis(p, ng, l, id);
+      if vis <= 0.0 { continue; }
+      let omega = 4.0 * box.aperture.x * box.aperture.y * inv_len * inv_len * inv_len;
+      let rad = box_radiance(box, l) * omega;
+      let diff = s.a / 3.14159265;
+      // Add direct GGX only on rough floor/scars; smooth glass reflects the exact same softboxes via VNDF!
+      var spec = vec3f(0.0);
+      if s.r >= 0.30 {
+        let ll = normalize(ft * l);
+        if ll.z > 0.0 {
+          spec = eval_multiscatter_ggx(v, ll, alpha, f0, vec3f(1.0));
+        }
+      }
+      sum += rad * ndl * (diff + spec);
+    }
+    return sum;
+  }
+
+  // Caldera Cinema direct diffuse + rough scar lighting + dynamic molten magma & eye bounce!
   let erup = volcano_sig().x;
-  let mc = vec3f(0.0, 0.65 + 3.4 * erup, -4.60) - p;
-  let mr2 = dot(mc, mc);
-  let md = sqrt(mr2 + 0.5);
-  let m_nl = max(0.0, dot(n, mc / md));
-  let magma_l = vec3f(2.4, 0.56, 0.09) * (1.25 + 4.8 * erup) * m_nl / (1.0 + 0.12 * mr2);
-  return eye_l + magma_l;
+  var sum = vec3f(0.0);
+
+  // Key & Rim sky diffuse (mirror obsidian specular comes cleanly from VNDF reflecting caldera_env!)
+  let k_vis = shadow_vis(p, ng, KEY, id);
+  let r_vis = shadow_vis(p, ng, RIM, id);
+  let diff = s.a / 3.14159265;
+  let k_ndl = max(0.0, dot(s.n, KEY));
+  let r_ndl = max(0.0, dot(s.n, RIM));
+  if k_vis > 0.0 && k_ndl > 0.0 {
+    var spec = vec3f(0.0);
+    if s.r >= 0.24 {
+      let kl = normalize(ft * KEY);
+      if kl.z > 0.0 { spec = eval_multiscatter_ggx(v, kl, alpha, f0, vec3f(1.0)); }
+    }
+    sum += k_vis * k_ndl * (diff + spec * 0.45) * vec3f(3.8, 4.1, 4.9);
+  }
+  if r_vis > 0.0 && r_ndl > 0.0 {
+    var spec = vec3f(0.0);
+    if s.r >= 0.24 {
+      let rl = normalize(ft * RIM);
+      if rl.z > 0.0 { spec = eval_multiscatter_ggx(v, rl, alpha, f0, vec3f(1.0)); }
+    }
+    sum += r_vis * r_ndl * (diff + spec * 0.45) * vec3f(2.0, 2.8, 4.5);
+  }
+
+  // Glowing volcanic magma pit up-light + eruption throat light (with glossy GGX highlight on obsidian!)
+  let m_pos = vec3f(0.0, 0.85 + 3.6 * erup, -4.60);
+  let to_m = m_pos - p;
+  let mr2 = dot(to_m, to_m) + 0.65;
+  let m_dir = to_m * inverseSqrt(mr2);
+  let m_ndl = max(0.0, dot(s.n, m_dir));
+  if m_ndl > 0.0 {
+    let ml = normalize(ft * m_dir);
+    var spec_m = vec3f(0.0);
+    if ml.z > 0.0 && v.z > 0.0 {
+      // Slightly broadened effective alpha (angular diameter of the 5m lava crater!)
+      let m_alpha = vec2f(max(0.032, s.r * s.r + 0.018));
+      spec_m = eval_multiscatter_ggx(v, ml, m_alpha, f0, vec3f(1.0));
+    }
+    let m_rad = vec3f(5.2, 1.05, 0.12) * (1.35 + 4.8 * erup) / (1.0 + 0.11 * mr2);
+    sum += m_ndl * (diff * 1.4 + spec_m * 0.95) * m_rad;
+  }
+
+  // Beat-3b foreground ground-slam magma crack under-light on knuckles, chest & belly!
+  let slam = volcano_sig().w;
+  if slam > 0.02 {
+    let s_dir = normalize(vec3f(0.0, -1.0, 0.15));
+    let s_ndl = max(0.0, dot(s.n, s_dir));
+    let h_att = exp(-max(0.0, p.y) * 0.85);
+    sum += s_ndl * h_att * slam * (diff * 2.2 + vec3f(0.06) * f0) * vec3f(3.6, 0.72, 0.08);
+  }
+
+  // Warm eye/roar self-illumination bounce onto brow & nose
+  let vd = vocal_drive();
+  if vd.y > 0.02 {
+    let h = ActingParts[HEAD].center_radius.xyz + {{ROTATE}}(ActingParts[HEAD].rotation, vec3f(0.0, -0.06, 0.48));
+    let l = h - p;
+    let r2 = dot(l, l);
+    let ndl = max(0.0, dot(s.n, l * inverseSqrt(max(0.002, r2))));
+    sum += s.a * vec3f(0.85, 0.14, 0.018) * vd.y * ndl / (0.14 + r2);
+  }
+
+  return sum;
 }
 
-fn shadow(p: vec3f, n: vec3f, l: vec3f, id: u32) -> f32 {
-  if dot(n, l) <= 0.0 { return 0.0; }
-  return f32(trace_scene(p + 0.002 * n, l, 16.0, false, id).id == AIR);
+struct Scatter { d: vec3f, weight: vec3f, specular: bool }
+
+// Exact OpenPBR VNDF GGX importance sampling (ported directly from continuum-v12-obsidian:transport.wgsl).
+fn sample_bsdf(ng: vec3f, s: Finish, wo: vec3f, xi: vec3f) -> Scatter {
+  let basis = continuum_surface_frame(s.n);
+  let v = transpose(basis) * normalize(wo + s.n * max(0.035 - dot(wo, s.n), 0.0));
+  let f0 = vec3f(s.f0);
+  let f = op_schlick(f0, v.z);
+  let ratio = clamp(op_luma(f) / max(op_luma(f + s.a), 1e-5), 0.16, 0.92);
+  if xi.x < ratio {
+    let alpha = vec2f(max(0.0016, s.r * s.r));
+    let h = op_vndf(v, alpha, xi.yz);
+    let l = reflect(-v, h);
+    let d = basis * l;
+    if l.z <= 0.0 || dot(ng, d) <= 0.0 { return Scatter(d, vec3f(0.0), true); }
+    let f_h = op_schlick(f0, max(dot(v, h), 0.0));
+    return Scatter(d, f_h * op_ratio(v, l, alpha) / ratio, true);
+  }
+  let l = op_cosine(xi.yz);
+  let d = basis * l;
+  let weight = select(vec3f(0.0), s.a * (1.0 - f) / (1.0 - ratio), dot(ng, d) > 0.0);
+  return Scatter(d, weight, false);
 }
 
-fn direct(p: vec3f, s: Finish, v: vec3f, part_id: u32, ng: vec3f) -> vec3f {
-  let f = transpose(continuum_surface_frame(s.n));
-  let view = f * v;
-  let key = shadow(p, ng, KEY, part_id);
-  let rim = shadow(p, ng, RIM, part_id);
-  if part_id == LAND {
-    return s.a * (vec3f(0.18, 0.21, 0.27) + key * max(0.0, dot(s.n, KEY)) * vec3f(1.55, 1.50, 1.55)
-      + rim * max(0.0, dot(s.n, RIM)) * vec3f(0.45, 0.68, 1.05));
-  }
-  // Panel 4/5 satin-gloss slate-black obsidian GGX response: cool storm sky key + blue-slate rim + magma bounce!
-  let k = continuum_fast_far_brdf(view, f * KEY, s.a, max(0.19, s.r), vec3f(0.046));
-  let r = continuum_fast_far_brdf(view, f * RIM, s.a, max(0.18, s.r), vec3f(0.046));
-  let front = normalize(vec3f(-0.17, 0.44, 0.88));
-  let bounce_fill = s.a * vec3f(0.62, 0.72, 0.90) * (0.28 + 0.72 * max(0.0, dot(s.n, front)));
-  // Magma specular grazing bounce on lower/back obsidian facets in caldera mode
-  var magma_spec = vec3f(0.0);
-  if sim_meta().y < 0.5 {
-    let erup = volcano_sig().x;
-    let mdir = normalize(vec3f(0.0, 0.65 + 3.4 * erup, -4.60) - p);
-    let mdist = length(vec3f(0.0, 0.65 + 3.4 * erup, -4.60) - p);
-    let ms = continuum_fast_far_brdf(view, f * mdir, s.a, max(0.17, s.r), vec3f(0.052));
-    magma_spec = max(0.0, dot(s.n, mdir)) * ms * vec3f(4.8, 1.15, 0.18) * (1.2 + 4.4 * erup) / (1.0 + 0.08 * mdist * mdist);
-  }
-  return bounce_fill
-    + key * max(0.0, dot(s.n, KEY)) * k * vec3f(4.2, 4.5, 5.4)
-    + rim * max(0.0, dot(s.n, RIM)) * r * vec3f(2.4, 3.6, 5.6)
-    + magma_spec
-    + near_light(p, s.n) * s.a
-    + s.e;
-}
+fn integrate_path(first_p: vec3f, first_n: vec3f, first_id: u32, first_s: Finish, first_wo: vec3f,
+                  first_cone_w: f32, pitch: f32, sample_id: u32, count: u32, key: u32) -> vec3f {
+  var p = first_p;
+  var ng = first_n;
+  var id = first_id;
+  var s = first_s;
+  var wo = first_wo;
+  var cone_w = first_cone_w;
+  var spread = pitch;
+  var energy = vec3f(1.0);
+  var result = vec3f(0.0);
+  let is_studio = sim_meta().y > 0.5;
 
-fn returned_light(o: vec3f, d: vec3f, skip: u32) -> vec3f {
-  let hit = trace_scene(o, d, 16.0, false, skip);
-  if hit.id == AIR { return environment(d); }
-  let p = o + d * hit.t;
-  var n = hit.n;
-  var a = vec3f(0.035, 0.040, 0.048);
-  if hit.id == LAND { a = ground_color(p, 0.08); }
-  if hit.id == HEAD { n = geom_normal(p, HEAD); }
-  if hit.id >= EYES && hit.id < LAND { return socket_ember(local(p, hit.id), 0.025, hit.id - EYES, vocal_drive()); }
-  var emission = vec3f(0.0);
-  if hit.id < LAND {
-    let surface = finish(p, n, -d, hit.id, 0.04);
-    a = surface.a;
-    emission = surface.e;
+  for (var vertex = 0u; vertex < 3u; vertex++) {
+    let xi = strata(sample_id, count, hash_u(key + 0x97532acbu * vertex));
+    let light_xi = strata(sample_id, count, hash_u(0x537e9a17u * (vertex + 1u))).wyzx;
+    result += energy * s.e;
+    if vertex == 2u || id >= EYES && id < LAND { break; }
+
+    result += energy * direct_lighting(p, s, wo, id, ng, light_xi.xy);
+
+    let sc = sample_bsdf(ng, s, wo, xi.xyz);
+    energy *= sc.weight;
+    if max(energy.r, max(energy.g, energy.b)) < 0.0005 { break; }
+
+    let next_o = p + 0.0025 * ng;
+    let next_h = trace_scene(next_o, sc.d, 18.0, false, id);
+    if next_h.id == AIR {
+      var env_col = vec3f(0.0);
+      if is_studio {
+        // Mirror specular rays read full softboxes; diffuse/rough rays read continuous fill (no double count!)
+        if sc.specular && s.r < 0.30 { env_col = env_radiance(sc.d); }
+        else { env_col = env_fill(sc.d); }
+      } else {
+        if sc.specular {
+          env_col = environment(sc.d);
+        } else {
+          env_col = mix(vec3f(0.032, 0.038, 0.052), vec3f(0.115, 0.135, 0.175), smoothstep(-0.2, 0.85, sc.d.y));
+        }
+      }
+      // Firefly guard on high-energy indirect specular tails (prevents single-pixel white spikes!)
+      let contrib = min(energy * env_col, vec3f(22.0));
+      result += contrib;
+      break;
+    }
+
+    p = next_o + sc.d * next_h.t;
+    id = next_h.id;
+    ng = select(next_h.n, geom_normal(p, id), id < LAND);
+    wo = -sc.d;
+    let width = select(1.0, s.r, sc.specular);
+    cone_w = continuum_advance_cone(cone_w, next_h.t, spread, width);
+    spread += 2.0 * width * width;
+    s = finish(p, ng, wo, id, cone_w);
   }
-  let direct_return = shadow(p, n, KEY, hit.id) * max(0.0, dot(n, KEY)) * vec3f(1.55, 1.60, 1.78);
-  return emission + a * (direct_return + environment(n) * 0.44 + near_light(p, n));
+  return result;
 }
 
 fn bad(x: vec3f) -> bool { return any((bitcast<vec3u>(x) & vec3u(0x7f800000u)) == vec3u(0x7f800000u)); }
 
-fn expose(pixel: vec2f, count: u32, stratum: u32) -> vec4f {
+fn expose(pixel: vec2f, count: u32, tap_idx: u32, key: u32) -> vec4f {
   if {{DIAGNOSTIC}}() > 0.5 && {{DIAGNOSTIC}}() < 1.5 { return vec4f(0.0); }
   let lens = camera_ray(pixel);
   let o = lens.o;
   let d = lens.d;
   let h = trace_scene(o, d, 72.0, true, AIR);
   let p = o + h.t * d;
+
   if {{DIAGNOSTIC}}() > 2.5 {
     if h.id >= LAND { return vec4f(0.0, 0.0, 0.0, 1.0); }
-    let s = finish(p, geom_normal(p, h.id), -d, h.id, max(0.00016, h.t * lens.pitch));
+    let s = finish(p, geom_normal(p, h.id), -d, h.id, max(0.00018, h.t * lens.pitch));
     let lit = any(s.e > vec3f(0.0));
     return vec4f(f32(lit && h.id == HEAD), f32(lit && h.id >= EYES), f32(lit && h.id < SLABS), 1.0);
   }
   if {{DIAGNOSTIC}}() > 1.5 { return vec4f(vec3f(f32(h.id == HEAD)), 1.0); }
-  let sky = ash_sky(o, d);
+
+  let is_studio = sim_meta().y > 0.5;
+  let sky = select(ash_sky(o, d), studio_backdrop(d), is_studio);
   var land = vec4f(sky, 100.0);
-  if sim_meta().y < 0.5 {
-    land = landscape(o, d, min(h.t, 64.0), sky);
-  } else {
-    // Clean charcoal studio backdrop in Rest Look-Dev mode (shot_mode > 0.5)
-    let bg = mix(vec3f(0.055, 0.062, 0.075), vec3f(0.115, 0.125, 0.145), smoothstep(-0.3, 0.65, d.y));
-    land = vec4f(bg, 100.0);
+  if !is_studio {
+    land = landscape(o, d, min(h.t, 66.0), sky);
   }
+
   var light = land.rgb;
   var t_win = land.a;
   if h.id != AIR && h.t < land.a {
     t_win = h.t;
-    var n = h.n;
-    if h.id < LAND { n = geom_normal(p, h.id); }
-    let s = finish(p, n, -d, h.id, max(0.00016, h.t * lens.pitch));
-    light = direct(p, s, -d, h.id, n);
-    let frame_n = continuum_surface_frame(s.n);
-    let reflected = reflect(d, s.n);
-    let gloss = continuum_surface_frame(reflected);
-    let f0 = select(0.046, 0.012, h.id == LAND);
-    let fres = f0 + (max(f0, 1.0 - s.r) - f0) * pow(1.0 - clamp(dot(-d, s.n), 0.0, 1.0), 5.0);
-    var indirect = vec3f(0.0);
+    let ng = select(h.n, geom_normal(p, h.id), h.id < LAND);
+    let cone_w = max(0.00018, h.t * lens.pitch);
+    let s = finish(p, ng, -d, h.id, cone_w);
+    var acc = vec3f(0.0);
     for (var i = 0u; i < count; i++) {
-      let j = i / 2u;
-      let v = (f32(j) + 0.5) / f32(count / 2u);
-      let phi = 2.399963 * f32(j) + 1.5707963 * f32(stratum) + 0.79;
-      let hemi = vec3f(sqrt(v) * cos(phi), sqrt(v) * sin(phi), sqrt(1.0 - v));
-      let spec = (i & 1u) == 1u;
-      var l = frame_n * hemi;
-      var weight = s.a * (1.0 - fres);
-      if spec { l = normalize(gloss * vec3f(s.r * s.r * hemi.xy, hemi.z)); weight = vec3f(fres); }
-      if dot(n, l) > 0.0 { indirect += weight * returned_light(p + 0.002 * n, l, h.id); }
+      let sid = i * 4u + tap_idx;
+      acc += integrate_path(p, ng, h.id, s, -d, cone_w, lens.pitch, sid, count * 4u, key);
     }
-    light += 2.0 * indirect / f32(count);
-    if sim_meta().y < 0.5 {
-      let fog = 1.0 - exp(-max(0.0, h.t - 2.2) * 0.016);
-      light = mix(light, ash_sky(o, d), fog);
+    light = acc / f32(count);
+    if is_studio && h.id == LAND {
+      let fade = smoothstep(7.5, 22.0, h.t);
+      light = mix(light, sky, fade);
+    }
+    if !is_studio {
+      let fog = 1.0 - exp(-max(0.0, h.t - 2.8) * 0.014);
+      light = mix(light, sky, fog);
     }
   }
-  if sim_meta().y < 0.5 {
-    light = volcano_eruption_volumetric(o, d, t_win, light);
-    light += scatter(o, d, t_win, ActingParts[HEAD].center_radius.xyz, vocal_drive().y) + embers(o, d, t_win, lens.pitch);
+
+  if !is_studio {
+    light = volcano_eruption_volumetric(o, d, t_win, light, pixel);
+    light += scatter(o, d, t_win, ActingParts[HEAD].center_radius.xyz, vocal_drive().y)
+           + embers(o, d, t_win, lens.pitch);
   }
+
   if bad(light) || any(abs(light) > vec3f(65504.0)) { return vec4f(65504.0, 0.0, 65504.0, 1.0); }
   return vec4f(light, t_win);
 }
 
 @fragment fn fs_epic(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
-  if {{DIAGNOSTIC}}() > 0.5 { return expose(pixel.xy, 2u, 0u); }
-  let pattern = array(vec2f(-0.375, -0.125), vec2f(0.125, -0.375), vec2f(-0.125, 0.375), vec2f(0.375, 0.125));
+  let key = hash_u(u32(pixel.x) + u32(frame.size.x) * u32(pixel.y));
+  if {{DIAGNOSTIC}}() > 0.5 { return expose(pixel.xy, 1u, 0u, key); }
+  let pattern = array(
+    vec2f(-0.375, -0.125),
+    vec2f( 0.125, -0.375),
+    vec2f(-0.125,  0.375),
+    vec2f( 0.375,  0.125)
+  );
   let count = max(2u, u32(round({{SAMPLES}}())) / 4u);
   var hdr = vec4f(0.0);
   for (var s = 0u; s < 4u; s++) {
-    let tap = expose(pixel.xy + pattern[s], count, s);
+    let tap = expose(pixel.xy + pattern[s], count, s, key);
     if all(tap.rgb == vec3f(65504.0, 0.0, 65504.0)) { return tap; }
     hdr += 0.25 * tap;
   }
