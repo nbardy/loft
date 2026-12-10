@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import struct
 import sys
 import wave
 from math import gcd
@@ -379,11 +380,40 @@ def _load_json_payload(path):
         return json.load(handle)
 
 
+def _reshape_flat_rows(rows, stride):
+    """Auto-reshape flat 1D numeric table dumps from dump.rs into fixed-stride 2D rows."""
+    if (
+        isinstance(rows, (list, tuple))
+        and len(rows) >= stride
+        and len(rows) % stride == 0
+        and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in rows)
+    ):
+        return [rows[i:i + stride] for i in range(0, len(rows), stride)]
+    return rows
+
+
+def _decode_u32_word(val):
+    """Decode u32 metadata stored as either JSON int/whole float or dump.rs bitcast f32."""
+    if isinstance(val, bool):
+        return int(val)
+    if isinstance(val, int):
+        return val & 0xFFFFFFFF
+    f = float(val)
+    if f == 0.0:
+        return 0
+    if 0.0 < f < 1e-30:
+        return int(struct.unpack("<I", struct.pack("<f", f))[0])
+    if f.is_integer() and 0.0 <= f <= 4294967295.0:
+        return int(f)
+    return int(struct.unpack("<I", struct.pack("<f", f))[0])
+
+
 def _normalize_camera_track(cam_payload):
     """Normalize CameraTrack rows from either raw Loft table dumps or structured JSON."""
     if cam_payload is None:
         return []
     rows = cam_payload.get("rows", cam_payload) if isinstance(cam_payload, dict) else cam_payload
+    rows = _reshape_flat_rows(rows, 20)
     track = []
     for row in rows:
         if isinstance(row, dict) and "eye_time" in row:
@@ -400,12 +430,17 @@ def _normalize_camera_track(cam_payload):
                 "c": float(vel_c[3]) if float(vel_c[3]) > 100.0 else 343.0,
             })
         elif isinstance(row, (list, tuple)) and len(row) >= 20:
+            right = np.asarray(row[8:11], dtype=np.float64)
+            flags = int(round(float(row[11])))
+            # Skip zero-padded unwritten capacity rows from fixed-size GPU table dumps.
+            if flags == 0 and float(np.linalg.norm(right)) < 1e-6:
+                continue
             track.append({
                 "t": float(row[3]),
                 "eye": np.asarray(row[0:3], dtype=np.float64),
                 "fwd": np.asarray(row[4:7], dtype=np.float64),
-                "right": np.asarray(row[8:11], dtype=np.float64),
-                "flags": int(round(float(row[11]))),
+                "right": right,
+                "flags": flags,
                 "c": float(row[19]) if float(row[19]) > 100.0 else 343.0,
             })
     track.sort(key=lambda item: item["t"])
@@ -457,12 +492,13 @@ def _normalize_events(ev_payload):
         meta = {k: v for k, v in ev_payload.items() if k not in ("events", "rows")}
     else:
         rows = ev_payload
+    rows = _reshape_flat_rows(rows, 16)
     out = []
     for row in rows:
         if isinstance(row, dict) and "pos_time" in row:
             pos_t = row["pos_time"]
             vel_e = row.get("vel_energy", [0.0, 0.0, 0.0, 1.0])
-            kmf = int(row.get("kind_mat_flags", row.get("meta_u", row.get("meta", [0, 0, 0, 0]))[1]))
+            kmf = _decode_u32_word(row.get("kind_mat_flags", row.get("meta_u", row.get("meta", [0, 0, 0, 0]))[1]))
             kind = int(row.get("kind", kmf & 0xFF))
             flags = int(row.get("flags", (kmf >> 16) & 0xFF))
             out.append({
@@ -478,13 +514,17 @@ def _normalize_events(ev_payload):
                 "check_direction": bool(row.get("check_direction", kind != 0)),
             })
         elif isinstance(row, (list, tuple)) and len(row) >= 16:
-            kmf = int(row[13])
+            kmf = _decode_u32_word(row[13])
             kind = kmf & 0xFF
             flags = (kmf >> 16) & 0xFF
+            energy = float(row[7])
+            # Skip zero-padded unwritten capacity rows from fixed-size GPU table dumps.
+            if kind == 0 and energy == 0.0:
+                continue
             out.append({
                 "pos": np.asarray(row[0:3], dtype=np.float64),
                 "t": float(row[3]),
-                "energy": float(row[7]),
+                "energy": energy,
                 "kind": kind,
                 "flags": flags,
                 "occluded": (flags & 4) != 0,
