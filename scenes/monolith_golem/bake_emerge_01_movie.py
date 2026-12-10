@@ -31,10 +31,15 @@ def main():
     ap.add_argument("--spp", type=int, default=16)
     ap.add_argument("--frames", type=int, default=205)
     ap.add_argument("--fps", type=int, default=24)
+    ap.add_argument("--obsidian-finish", type=float, default=2.0)
+    ap.add_argument("--clean", action="store_true", help="Remove existing cached movie_frames before baking")
     ap.add_argument("--out-mp4", default=str(OUT / "emerge_01_obsidian_moai_final.mp4"))
     args = ap.parse_args()
 
     FRAMES_DIR.mkdir(parents=True, exist_ok=True)
+    if args.clean:
+        for old in FRAMES_DIR.glob("frame_*.png"):
+            old.unlink()
     sig = json.loads(AUDIO_JSON.read_text())
     rows24 = sig["rates"]["24"]["rows"]
     if len(rows24) < 205:
@@ -64,6 +69,7 @@ def main():
                         "hero_readback": 0.0,
                         "sim_time": float(sim_t),
                         "shot_mode": 0.0,
+                        "obsidian_finish": float(args.obsidian_finish),
                     },
                 },
             )
