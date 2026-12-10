@@ -1,67 +1,53 @@
-# Face 01 · Pure black conchoidal obsidian
+# s2_mask: 1-to-1 port of the heikegani samurai crab (mask variant)
 
-Final full-body phase coverage is 98.775% glass and 1.225% charcoal. The final plates are `renders/face_hero_sheet.webp` and `renders/face_roar_5step.webp`. Lossless source measurements, adapter provenance, control values and audit results are in `renders/metrics.json`.
+Spec: `specs/reefback_lineup_1to1_surface.md`. Variant `mask` of `examples/bosses/reefback_titan.ts`:
+`carapace: kabuto, face: mask, legs: armoured, claws: gauntlet, back: keep`.
 
-## Inherited grounded study history
+## Deliverables
 
-## 2026-12-05 07:41 UTC · Baseline and predicted result
+| File | What |
+|---|---|
+| `scenes/reefback_1to1/mask.loft` | 16 native `surface(u, v)` kinds, 64 instances, `woodblock` passes; `loft check` 0 errors |
+| `scenes/reefback_1to1/mask_grids.py` | `build_mask_grids(origin_xz, t, yaw, lift, lean, claw_raise, claw_open, slam, mood=None, audience=None)` -> 57 `SurfGrid`s |
+| `scenes/reefback_1to1/render_mask.py` | 4-panel woodblock turnaround via `wb_raster.render_woodblock(..., ssaa=2)` + `metrics.json` |
 
-Wave 2 was scored 3.5/10. Its feedback identifies a pale mineral host, lit body seams and facial emission crossing uncut stone. On this checkout the composite's primary and secondary rays already re-intersect B+H volumes, but the composite shader subsequently paints a different orbital distance function. Its eye source also runs hot with both signal inputs at zero. The Wave 2 movie is a separate downstream revision. This study targets the canonical HDR composite and Film Studio pair used for integration.
+## Approach: port, not sculpt
 
-**Direction.** Retain the inherited seeded B+H tensile split, conchoidal bed and hackly shelf. Orient that profile in a rigid chart through each socket and clip its depth before it can emerge through the back of the skull. Use the negative uncut head field at the actual intersection for emissive coverage. A finite travel front from the nearest socket and the two existing signals control fill and intensity. Granite will occupy narrow fault-parallel banks, weathered into the margins of matte black volcanic rind and broad, polished cleavage faces.
+Every `strand` / `surface` of `face/mask.ts`, `carapace/kabuto.ts`, `legs/armoured.ts`, `claws/gauntlet.ts`
+(through `claws/base.ts` `clawsOf`) and `back/keep.ts` is translated with its own control points, girth law,
+section (aspect, squareness), tips, detail and paint. The library laws they call are mirrored from `753f5fc6`:
+`through` (Catmull-Rom with mirrored phantoms), monotone `keys`, `chain` (two-bone law of cosines, 3-segment with a
+held foot), `polyline`, `spiralTube`/`spiralLine`, `Body.frame` (finger hinges at `palm.frame(0.88, v, 0.35)`),
+tip laws (round `sqrt(1 - q^2)`, point `x / len`). The parts are built in crab coordinates and carried by the body
+frame (the TS `place(..., rigid(body))`).
 
-**Alternatives.** Multiplying the old orbital drawing by a binary crack mask would give broken intersections. Darkening the old granite host would retain its large-area crystal response. Neither transfers the cause of the feature into the geometry/material mix.
+Parts (count): kabuto hull (1), sode (2), agemaki tassels (2), mask face 96x96 (1), flat eyes (2), brow plates (2),
+tusks (2), armoured legs (8), gauntlet arm / palm / 2 spiral fingers (2 x 4), mound (1), keep tiers (7: battered
+stone base, three white walls with window rows, three concave red roofs, the top pointed), pine trunk and limb cones
+(14), needle pads (7).
 
-**Prediction and instrument.** At the fixed study camera, projected area on the 66 visible rock instances should average 75–85% volcanic material. On a four-tap lossless primary AOV the whole frame should record zero non-eye source samples at rest and settle, zero body emission at all five steps, and growing head support through roar peak. At peak the head source mask must match independently measured host recession above a 1 mm trace tolerance on every sample. Numeric comparisons precede bloom, film and WebP compression. HDR masks must be black. Capture one sphere/block studio pair and five hero poses, then inspect the three printed plates.
+### Smooth forms for Loft's differentiated `surface(u, v)` (my substitutions, documented at each site)
 
-## 2026-12-05 07:43 UTC · Apply the same contract to the rejected movie path
+Loft rejects C0 ops on u/v (`E307`) and has no derivative for `log`/`atan` (`E405`). So in `mask.loft`:
 
-Inspecting the rejected revision 8b0075d1 located the exact orange body flash: epic_transport adds impact shock times incision coverage on every stone. It also adds a minimum 0.16 orbital fill and an independent throat emitter. Those movie sources are absent in the study base. Bring forward the existing movie scene and its original reusable pose schedule so the fix reaches that consumer. Extract the socket cut and source evaluation into one shader include shared by the canonical composite and movie. Preserve the public material evaluator signature so other consumers keep working. A downstream-only patch would leave the failure executable when the original movie scene is used. The movie smoke check will exercise fixed-time rest, walking impact, roar and challenge inputs. Its body source should be zero even during a forced full-strength impact.
+- smooth relu `rl(x) = (x + sqrt(x^2 + 1e-6)) / 2` stands in for `max(., 0)`, `abs`, `clamp`; corners round over ~1e-3.
+- `through` of 3 points is written in its truncated-power form. With mirrored phantoms the 3-point Catmull-Rom is C2,
+  so `q0(tau) - (p0 - 2 p1 + p2) rl(tau - 1)^3` is the spline to within the epsilon.
+- a `chain` polyline is linear plus slope jumps at the knots, `rl(m - k)`.
+- the leg girth `keys` is a cubic plus `rl^2` / `rl^3` jumps at 0.4 and 0.8 (max error 3e-6 against the monotone Hermite).
+- the finger spiral is reparametrized by its turn (`th = 0.8 u`, `g = exp(k th)`), which avoids `log`.
+  The TS arc parameter `m = (1 - g) / 0.84` is recovered exactly for the girth, tip and paint.
+- `fract` sawtooth in *geometry* (the leg and arm lames' stepped girth, the sode's stepped rows) is a 6-harmonic
+  Lanczos-sigma Fourier series: 0.005 error mid-tooth, and each tooth's drop rounded over about 1/14 of a lame. This
+  is the one place the Loft silhouette can differ from the TS. Paint (`material`) keeps the TS's `fract`/`abs`/`min`.
+- `reefback_woodblock_passes(world, shadow)` takes one kind per slot (its `Vis` pass draws only `world`), so the
+  schedule is written out inline with all 16 kinds: the same seven passes in the same order.
 
-## 2026-12-06 16:23 UTC · Face 01 / sculpt and clay study
+### What is not ported (outside this study's files)
 
-The mass should read as a silverback at the scale of the full figure. The brow is the focal point, carried by two outward-rising knapped ledges over recessed eyes. Build a broad forward muzzle with a single nose pad, paired nostril cuts and a lower jaw that can separate at the roar. Keep the established eye anchors, per-part frames, contact pose and camera. A longer chin alone would suggest a human mask. Enlarging the eye lights would conceal the orbital structure. I expect the profile to show the muzzle forward of the forehead and the cheeks to taper into the mandible. Inspect four cropped clay views before judging finish.
-
-Softbox cards should catch a few black glass edges in near-white. The middle value belongs to the neutral studio and the floor. Dark uninterrupted glass should occupy most of the body. Across the sheet the background and quiet glass faces should leave at least 40% low activity. The only strong colour belongs in the orbital beds as they open. Test the five-stage pose at a fixed camera and exposure so the changes can be read directly.
-
-## 2026-12-06 16:26 UTC · Four-view observation and glass direction
-
-I inspected an orthographic CPU clay study sampled directly from the new head_sculpt expressions. Front and three-quarter views show a deep continuous brow shelf, two large orbital hollows and two discrete nostrils above a broad mouth. The nose and jaw project in profile. The temple is blocky but fits the assembled stone body. The full-scene Metal normal study is queued behind macOS memory pressure. The inherited v3 beauty showed chalky broad caps and an orange glint at rest.
-
-Use the inherited seeded conchoidal geometry. The new finish is a continuous near-black glass host, with a single narrow fault margin of charcoal. Clip its lateral coverage analytically at the pixel footprint so a distant narrow seam cannot swell into a grey band. Push reflection normals along curved flake fronts near the strike and let far facets stay calm. Keep glass RGB within 0.002–0.008, GGX roughness within 0.05–0.16, and use the existing 4% dielectric Fresnel. Reduce the inherited seam bank to roughly one tenth its width. The expected projected seam share is 1–2%. Generic tinting of the old granite would leave its high roughness and mica flakes in place. Set the eye source to exact zero when closed and let the eye surface reflect its surroundings. Measure phase on rock hits only, the uncut skull recession at peak, source support at all five steps, and HDR finiteness before film.
-
-## 2026-12-06 16:42 UTC · Verification before Metal admission
-
-In the directly sampled peak clay study the mandible opens to a broad oval under the nose. The side profile retains the projecting lower lip. Rest and peak clay previews are archived under evidence/clay. Loft accepted the modified main.loft, the character composite and the specimen composite. Both Earley and llguidance accepted main.loft. The grammar wrapper subsequently stopped on an existing author-card length check (1400 tokens, threshold strictly below 1400). Diffing crates against the starting revision yielded no entries.
-
-The first 50% GPU burst expired after ten minutes with 7% memory available against the 10% floor. A second burst is queued with a longer wait at the same limits. The five beauty frames, source and phase readbacks and plate inspection still await native capture at this point in the study.
-
-## 2026-12-06 17:14 UTC · Replaying authored HDR passes on SwiftShader
-
-The machine's active GPU reservation is exclusive. Inspection of agent-build confirms that an exclusive holder blocks a burst independently of its instantaneous GPU utilization. Continue to leave the Metal batch queued. The neighbouring rollout demonstrated that the prebuilt Loft compiler's WebGPU pass export can run on the installed CPU SwiftShader adapter. Replay our own compiled geometry, four-tap visibility, material, three-vertex transport and film shaders with the same orbit and sculpt row. Identify the actual backend in metrics. An image recolour or a hand-implemented material approximation could not audit source registration. Predict the same zero-emission endpoints and at least 98% glass on this adapter, with sampling noise sensitive to the affordable still resolution.
-
-## 2026-12-06 17:34 UTC · Rest readback and optically sampled face inset
-
-The studio sphere and broken block reflect distinctly curved card edges across broad black faces. The full-body 512 px Rest frame shows the same glass on shoulders, crown and fists. The near brow and muzzle pick up parts of a white card, and the unlit sockets stay readable beneath it. The stage is bright in comparison. At 16 spp small secondary reflections retain some grain. The full-body AOV measured 98.7749% glass and 1.2251% charcoal. Both the positive-emission support and encoded emitter RGB were zero over the entire Rest frame. Specimen roughness measured 0.0887–0.1559. The largest decoded albedo component was 0.008023 in the 8-bit sRGB readback; the authored upper bound is 0.0078.
-
-The canonical 2.5× face crop takes only 205 native pixels from this body frame. Re-render the same optical axis with an off-axis film window bounded by the existing crop UVs, allocating 384 native pixels to the face at each stage. All points retain the full-body perspective and pose. This should recover the nostril edge and orbital bed without sharpening or upscaling the 205 px source. Keep quantitative coverage on the uncropped frame.
-
-## 2026-12-06 17:38 UTC · Recenter the portrait window before tracing the enlarged views
-
-The first three full-frame readbacks show the intended cold → amber → orange progression. In the inherited face/shoulder crop the far orbital fissure reaches the right border, with almost half the tile occupied by the opposite shoulder. Keep the same orbit, perspective, exposure and 0.4 × 0.4 film-window size. Move the window to UV (0.38, 0.15)–(0.78, 0.55) so both sockets and the chin have room. A tighter crop would lose the crown. The observed onset thumbnail in this revised window includes both orbital cuts and the cheek silhouette.
-
-## 2026-12-06 17:41 UTC · First complete matched sheets
-
-Inspected both assembled WebPs. Rest reads as polished black glass at thumbnail scale; the chin and fists remain distinct against the brighter floor. The amber eye beds at Rumble turn orange at Onset and saturated red at Peak. The fixed camera exposes the lifted muzzle and return to a quiet, slightly raised Settle. The brightest card reflection on the brow competes with the sockets at rest. The close inset is softer than the specimen in this initial print. The optically sampled portraits are queued.
-
-All five full-body support readbacks contain zero body-emitter pixels. The fissures cover 0, 423, 684, 797 and 0 pixels in order. At peak the 797 pixels agree with the independent 1 mm skull recession check on every ray tap. The 410 emitting eye pixels lie on the separately modeled socket insets. All five full-body frames and the specimen pass the HDR check. The initial print and its metrics are preserved in evidence/swiftshader/body_crop_sheets.
-
-## 2026-12-06 18:15 UTC · Final inspection and replay
-
-Visually inspected both final WebPs, all five portrait panels and the hero at quarter size in grayscale. The 384 px, 24 spp portrait windows resolve the split brow edge, paired nostrils and amber bed beneath the shelf. At Peak two crimson channels open onto the carved muzzle; the lower lip is distinguishable inside the dark gape. The Rest and Settle faces retain white specular reflections on unlit glass. The full-body render still shows some secondary-ray grain and a strong white card reflection over the near brow. The specimen reads as polished volcanic glass with sharp cleavage.
-
-The full frame used 512 × 512 pixels and 16 paths per pixel, the specimen used 640 × 400 pixels, and the five independently traced optical portraits used 384 × 384 pixels at 24 paths per pixel. The full-frame AOV covers 94,568 rock pixels. Glass is the dominant phase in 99.04% of these pixels. Peak fissure registration IoU is 1.0 at the 1 mm recession threshold. Across all eleven HDR audits, 2,304,000 pixels returned zero non-finite values.
-
-The warmed Loft compiler exported the scene's WGSL. The measured captures ran on Chromium's verified SwiftShader CPU adapter under agent-build. The independent 90-minute Metal request also expired behind an exclusive holder. For the CPU replay, the carved primary rays recompute primary visibility and the glass recipe evaluates in rest space. The replay runs the authored volume, sculpt-row, ray-block, ray-grid, transport, studio and film entries that feed the images. The intermediate WebGPU source and replay driver are archived in `evidence/swiftshader/replay`. The two native scene entry points also passed Loft checking.
-
-From the study checkout, reprint the final sheets from the lossless archive with `uv run --script scenes/monolith_golem/capture_grounded.py "$ARCHIVE" compose`. I verified byte-identical WebP checksums on that repeat. The modified Loft file passes both grammar recognizers. The repository-wide grammar wrapper separately flags the inherited author card at its 1400-token limit. Both working and committed diffs under `crates/` are empty.
+`rig.ts` is not in the list: the fight score's clocks, Claw Crush's lunge law, the walk's gait, `alive` drift.
+Pose arguments stand in for them. `claw_raise` lifts the crusher's wrist by `crushRise` 7.8 and coils it back by
+`crushCoil` 3.0, and its palm unfolds. `slam` drives the wrist to the crush disc and flings the sode and tassels.
+`mood` strikes CAST poses in the score's order. The default is `furious` weighted by `claw_raise`, then `wincing`
+by `slam`. `audience` is the point the face plays to (`slid`), as it is for a staged crab. The volume-preserving
+stretch of `strand` is not applied (it is 1 at rest).
