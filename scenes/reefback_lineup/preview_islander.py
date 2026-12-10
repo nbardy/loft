@@ -12,12 +12,13 @@ lobe under the sun with a marched soft shadow, a hemispherical sky term with 5-t
 the coat and the Airy thin film, sheen, emission, ACES. The only acceleration is bounding spheres round part groups,
 which return a lower bound of the same field (the surfaces are unchanged).
 """
+import hashlib
 import math
 import os
 import sys
 
 import numpy as np
-from numba import njit, prange
+from numba import njit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import islander_plan as IP  # noqa: E402
@@ -1184,7 +1185,7 @@ def shade(ro, rd, t, pose, ch):
         nv = max(dot(n, v), 0.02)
         fr = 0.04 + 0.96 * (1.0 - nv) ** 5
         r = rd - n * 2.0 * dot(rd, n)
-        return col * (SUN_COL * nl * sh * 0.318 + sky(v3(0.0, 1.0, 0.0)) * 0.5) * (1.0 - fr) + sky(r) * fr * 0.9 * (0.4 + 0.6 * sh)
+        return col * (SUN_COL * nl * sh * 0.318 + sky(v3(0.0, 1.0, 0.0)) * 0.5) * (1.0 - fr) + sky(r) * fr * 0.45 * (0.4 + 0.6 * sh)
     n = normal_at(p, t, pose, ch, buf)
     albedo, rough, coatw, tilt, sheen_c, film_w, glow = islander_mat(p, n, t, pose, ch, buf)
     m = normalize(n + tilt)
@@ -1221,14 +1222,16 @@ def aces(x):
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0)
 
 
-@njit(parallel=True, cache=True, fastmath=True)
-def render(eye, target, fov, W, H, ss, t, pose, ch, exposure):
-    img = np.zeros((H, W, 3))
+# Serial over a band of rows: numba's parallel workqueue corrupted the macOS nano malloc zone here
+# (nanov2_guard_corruption_detected under NRT_MemInfo_alloc_aligned, bounds-checked clean), so bands run in processes.
+@njit(cache=True, fastmath=True)
+def render_rows(eye, target, fov, W, H, y0, y1, ss, t, pose, ch, exposure):
+    img = np.zeros((y1 - y0, W, 3))
     fw = normalize(target - eye)
     rt = normalize(cross(fw, v3(0.0, 1.0, 0.0)))
     up = cross(rt, fw)
     th = math.tan(fov * 0.5)
-    for y in prange(H):
+    for y in range(y0, y1):
         for x in range(W):
             acc = np.zeros(3)
             for sy in range(ss):
@@ -1240,15 +1243,27 @@ def render(eye, target, fov, W, H, ss, t, pose, ch, exposure):
                     for k in range(3):
                         acc[k] += aces(c[k])
             for k in range(3):
-                img[y, x, k] = (acc[k] / (ss * ss)) ** (1.0 / 2.2)
+                img[y - y0, x, k] = (acc[k] / (ss * ss)) ** (1.0 / 2.2)
+    return img
+
+
+def _band(args):
+    return args[5], render_rows(*args)
+
+
+def render(eye, target, fov, W, H, ss, t, pose, ch, exposure, pool, band=6):
+    jobs = [(eye, target, fov, W, H, y0, min(y0 + band, H), ss, t, pose, ch, exposure) for y0 in range(0, H, band)]
+    img = np.zeros((H, W, 3))
+    for y0, rows in pool.map(_band, jobs, chunksize=1):
+        img[y0:y0 + rows.shape[0]] = rows
     return img
 
 
 # The four turnaround panels: (label, eye, target, fov rad, t, pose [pose_y, lean_z, roll, yaw],
 # channels [claw_lift, claw_out, small_lift, slam_phase, click_phase]).
 PANELS = [
-    ('front hero (lowFront)', (30.0, 3.4, 0.6), (1.0, 4.4, 0.4), 0.52, 1.3, (0.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 0.0, 0.0)),
-    ('3/4 hero', (24.0, 9.5, 21.0), (0.5, 3.6, 0.0), 0.58, 2.1, (0.06, 0.0, 0.0, 0.0), (0.35, 0.0, 0.2, 0.0, 0.0)),
+    ('front hero (lowFront)', (30.0, 3.4, 0.6), (1.0, 5.0, 0.4), 0.62, 1.3, (0.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 0.0, 0.0)),
+    ('3/4 hero', (24.0, 9.5, 21.0), (0.5, 4.3, 0.0), 0.64, 2.1, (0.06, 0.0, 0.0, 0.0), (0.35, 0.0, 0.2, 0.0, 0.0)),
     ('back architecture (spiral face)', (-15.0, 15.0, -22.0), (-1.8, 2.6, -1.5), 0.58, 3.7, (0.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 0.0, 0.0)),
     ('dance: wind-up, claw cocked, click wide', (22.0, 6.5, -19.0), (1.5, 4.8, 0.5), 0.62, 5.2, (0.15, 0.2, 0.05, 0.12), (0.6, 0.3, 1.0, 0.45, 0.55)),
 ]
@@ -1262,13 +1277,28 @@ def main():
     only = os.environ.get('PANELS')
     tiles = []
     import time as _t
+    from concurrent.futures import ProcessPoolExecutor
+    import multiprocessing as mp
+    render_rows(np.array(PANELS[0][1], float), np.array(PANELS[0][2], float), 0.5, 4, 2, 0, 1, 1, 0.0, np.zeros(4), np.zeros(5), 1.0)
+    pool = ProcessPoolExecutor(max_workers=int(os.environ.get('WORKERS', 6)), mp_context=mp.get_context('spawn'))
     for i, (label, eye, tgt, fov, t, pose, ch) in enumerate(PANELS):
         if only is not None and str(i) not in only:
             tiles.append(np.zeros((H, W, 3)))
             continue
+        # Finished panels are cached beside the output (keyed by this script's and the plan's bytes and the panel), so a
+        # run stopped by the host's memory guard resumes instead of re-rendering.
+        key = hashlib.sha1(open(__file__, 'rb').read() + open(IP.__file__, 'rb').read()
+                           + repr((i, PANELS[i], W, H, ss)).encode()).hexdigest()[:16]
+        cache = os.path.join(os.path.dirname(os.path.abspath(out)), '.panel_cache', f'p{i}_{key}.npy')
+        if os.path.exists(cache):
+            tiles.append(np.load(cache))
+            print(f'panel {i} {label}: cached', flush=True)
+            continue
         t0 = _t.time()
-        img = render(np.array(eye, float), np.array(tgt, float), fov, W, H, ss, t, np.array(pose, float), np.array(ch, float), 1.0)
+        img = render(np.array(eye, float), np.array(tgt, float), fov, W, H, ss, t, np.array(pose, float), np.array(ch, float), 1.0, pool)
         print(f'panel {i} {label}: {_t.time() - t0:.1f}s', flush=True)
+        os.makedirs(os.path.dirname(cache), exist_ok=True)
+        np.save(cache, img)
         tiles.append(img)
     top = np.concatenate(tiles[:2], axis=1)
     bot = np.concatenate(tiles[2:], axis=1)

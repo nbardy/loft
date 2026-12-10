@@ -19,7 +19,7 @@
 #
 # Lipschitz: every primitive is a stdlib solid (sphere, ellipsoid, capsule, round_cone, bezier_cone) with constant
 # endpoints inside a `map` whose rotations carry the motion (the compiler proves them rigid), or a capsule/sphere with
-# moving endpoints. Squash for flat parts scales a coordinate by <= 1. `loft check` derives L = 1.
+# moving endpoints. Squash for flat parts scales a coordinate by <= 1. `loft check` derives L = 1.1792 (contract <= 2.5).
 use stdlib::materials::chitin::{wet, granules, limb_albedo, limb_tilt}
 use stdlib::textures::chitin_warp::{carapace_dome_warp, spiral_shell_coords, claw_arc_warp, shell_whorl_ribs, barnacle_crust}
 use stdlib::materials::bsdf::{film, sheen, emit_lobe}
