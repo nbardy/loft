@@ -59,7 +59,9 @@ schedule Main {
 
   pass clash_world reads [FrameUniform, CrowdCells] writes [CrowdHdr, CrowdDepth] {
     draw("clash_world.wgsl", "screen", "world", vertices: 3, cull: none,
-      rows: "../../stdlib/crowd/crowd_rows.wgsl", field: "clash_field.wgsl", clock: clash_clock, grid_w: 40, grid_h: 28)
+      rows: "../../stdlib/crowd/crowd_rows.wgsl", field: "clash_field.wgsl",
+      glint: "../../stdlib/materials/glint_ggx.wgsl",
+      clock: clash_clock, grid_w: 40, grid_h: 28)
   }
   # The soldiers are scenes/stormwall_units' eight archetypes.
   mesh_crowd_near(3040, clash_clock, "clash_field.wgsl", near_cap: 480, mid_cap: 2496, rig: "../stormwall_units/rig_units.wgsl")
@@ -67,7 +69,7 @@ schedule Main {
   ragdoll_draw(10, clash_clock, "clash_body.wgsl", CrowdHdr, CrowdDepth,
     shared_a: "../../stdlib/crowd/crowd_rows.wgsl", shared_b: "clash_field.wgsl")
 
-  pass clash_air reads [FrameUniform, CrowdHdr, CrowdDepth] writes [ColorHdr] {
+  pass clash_air reads [FrameUniform, CrowdHdr, CrowdDepth, CurrentAudio] writes [ColorHdr] {
     draw("clash_air.wgsl", "screen", "air", vertices: 3, cull: none,
       rows: "../../stdlib/crowd/crowd_rows.wgsl", field: "clash_field.wgsl", clock: clash_clock)
   }

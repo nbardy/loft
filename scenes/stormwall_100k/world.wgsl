@@ -6,11 +6,28 @@
 // masonry chunks depth-test against it.
 {{ROWS}}
 {{FIELD}}
+{{CORE}}
+{{LATTICE_SRC}}
+{{GRAD}}
+{{SPECTRA}}
+{{FILTER}}
+{{ATOMS}}
+{{DFG}}
+{{PBR}}
+{{SURFACE}}
+{{OBS_TYPE}}
+{{GRANITE_STUDY}}
+{{GRANITE_OBS}}
+{{GLINT}}
 
 const GRID_W: u32 = {{GRID_W}}u;
 const GRID_H: u32 = {{GRID_H}}u;
 // Low 16 bits count soldiers in a 2 m cell, high 16 count their torches.
 @group(1) @binding(0) var<storage, read> CrowdCells: array<u32>;
+@group(1) @binding(1) var<storage, read> ContinuumBank: array<ContinuumRow>;
+@group(1) @binding(2) var<storage, read> ContinuumStatus: array<ContinuumState>;
+fn continuum_load(index: u32) -> ContinuumRow { return ContinuumBank[index]; }
+{{GRANITE}}
 
 @vertex fn screen(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
     return vec4f(array(vec2f(-1, -1), vec2f(3, -1), vec2f(-1, 3))[i], 0, 1);
@@ -190,21 +207,29 @@ struct WorldFrag { @location(0) color: vec4f, @builtin(frag_depth) depth: f32 }
         surf.torch = saturate(0.5 * cells.y);
         if t >= SW_BLAST_T { surf.blast_vis = sw_crowd_shadow(p.xz, t); }
     } else if kind == 2 {
+        // Valley canyon cliffs: genuine multi-scale Continuum Granite (weathered coastal quarry basalt/granite).
+        let fp = continuum_fp_from_cone(max(crowd_pixel_m(V, best), 0.004), n, -rd);
+        let gs = continuum_granite_surface(p * 0.24, n, vec3f(0.0, -1.0, 0.0), fp, ContinuumStatus[0], {{EXPOSURE}}());
         let strata = crowd_fbm2(vec2f(0.05 * p.z, 0.25 * p.y));
-        surf.albedo = vec3f(0.10, 0.10, 0.105) * (0.6 + 0.8 * strata);
-        surf.n = normalize(n + 0.5 * (vec3f(strata, crowd_noise2(p.zy * 0.4), crowd_noise2(p.zy * 0.4 + 9.0)) - 0.5));
+        surf.albedo = gs.albedo * mix(0.28, 0.56, strata);
+        surf.rough = clamp(gs.roughness * 0.80, 0.18, 0.92);
+        surf.n = normalize(mix(n, gs.normal, 0.85));
     } else if kind == 3 {
         surf.n = sw_fortress_normal(p, t);
-        // Coursed masonry: 2.4 x 1.2 m blocks, staggered, each with its own tone.
+        let fp = continuum_fp_from_cone(max(crowd_pixel_m(V, best), 0.003), surf.n, -rd);
+        let gs = continuum_granite_surface(p * 0.50, surf.n, vec3f(0.0, -1.0, 0.0), fp, ContinuumStatus[0], {{EXPOSURE}}());
+        // Coursed masonry: 2.4 x 1.2 m blocks dressed from Continuum Granite with storm-wet mortar joints.
         let along = select(p.x, p.z, abs(surf.n.x) > 0.7);
         let course = floor(p.y / 1.2);
         let block = vec2f(along / 2.4 + 0.5 * course, p.y / 1.2);
         let joint = min(abs(fract(block.x) - 0.5), abs(fract(block.y) - 0.5));
-        let tone = 0.75 + 0.5 * crowd_lattice2(vec2i(floor(block)));
-        let streak = crowd_fbm2(vec2f(along * 0.22, p.y * 0.04));
-        surf.albedo = vec3f(0.19, 0.19, 0.20) * tone * (0.55 + 0.6 * streak) * mix(0.35, 1.0, 1.0 - smoothstep(0.42, 0.47, joint));
-        surf.rough = 0.55;
-        surf.ao = mix(0.5, 1.0, saturate(p.y / 14.0));
+        let tone = 0.78 + 0.44 * crowd_lattice2(vec2i(floor(block)));
+        let mortar = mix(0.32, 1.0, 1.0 - smoothstep(0.42, 0.47, joint));
+        surf.albedo = gs.albedo * 0.68 * tone * mortar;
+        // Rain-slicked fortress masonry retains Continuum roughness variance.
+        surf.rough = clamp(gs.roughness * 0.72, 0.14, 0.88);
+        surf.n = normalize(mix(surf.n, gs.normal, 0.78));
+        surf.ao = mix(0.5, 1.0, saturate(p.y / 14.0)) * mix(0.75, 1.0, mortar);
         if t >= SW_BLAST_T {
             // The torn faces glow where the charge went off.
             let heat = exp(-sw_blast_age(t) / 1.5) * saturate(1.0 - distance(p, vec3f(60.0, 6.0, 9.0)) / 30.0);
@@ -218,5 +243,33 @@ struct WorldFrag { @location(0) color: vec4f, @builtin(frag_depth) depth: f32 }
         surf.albedo = vec3f(0);
         surf.emissive = lamp.power * (0.12 * (0.6 + 0.4 * saturate(dot(surf.n, -rd))));
     }
-    return WorldFrag(vec4f(crowd_lit(surf), 1.0), min(crowd_depth(V, dot(p - ro, V.fwd)), 0.9999998));
+    var lit = crowd_lit(surf);
+    // Deliot-Belcour micro-facet glints on rain-wet fortress granite and storm stream water.
+    if (kind == 1 && surf.rough < 0.25) || kind == 3 {
+        let basis = continuum_surface_frame(surf.n);
+        let ft = transpose(basis);
+        let wo = ft * (-rd);
+        let foot_m = max(crowd_pixel_m(V, best), 0.002);
+        let uv_g = select(vec2f(p.x + p.z, p.y), p.xz, kind == 1);
+        let gp = GlintParams(clamp(surf.rough, 0.08, 0.48), select(17.5, 16.0, kind == 1), 0.065, vec3f(0.045));
+        let bolt = sw_lightning(t);
+        if bolt > 0.01 {
+            let wi = ft * SW_BOLT_DIR;
+            if wi.z > 0.0 && wo.z > 0.0 {
+                lit += vec3f(6.5, 7.6, 9.0) * bolt * sw_wall_light(p, t) * glint_eval(gp, wo, wi, uv_g, foot_m) * wi.z;
+            }
+        }
+        let bpow = sw_blast_power(t);
+        if bpow > 0.01 {
+            let bpos = sw_blast_pos(t);
+            let bd = bpos - p;
+            let bd2 = dot(bd, bd);
+            let wi = ft * (bd * inverseSqrt(bd2));
+            if wi.z > 0.0 && wo.z > 0.0 {
+                let brad = sw_blast_color(t) * bpow / (bd2 + 400.0) * surf.blast_vis * sw_blast_reach(p, bpos, t);
+                lit += brad * glint_eval(gp, wo, wi, uv_g, foot_m) * wi.z * 0.55;
+            }
+        }
+    }
+    return WorldFrag(vec4f(lit, 1.0), min(crowd_depth(V, dot(p - ro, V.fwd)), 0.9999998));
 }

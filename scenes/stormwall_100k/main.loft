@@ -18,10 +18,14 @@ use stdlib::audio::bus::{audio_bus_tables, audio_bus_begin_pass, audio_camera_fr
 use stdlib::audio::crowd_bus::{crowd_audio_emit, clash_audio_emit}
 use stdlib::audio::signal::{sample_audio_track}
 use stdlib::audio::spatial::spatial_pipeline::{spatial_stormwall_audio}
+use stdlib::materials::continuum::{ContinuumState}
+use stdlib::materials::continuum_granite::{continuum_granite, continuum_granite_finish_inputs, continuum_granite_exposure}
 
 param sim_time: f = -1.0 in -1.0..12.0
 fn shot_clock() -> f { sim_time }
 fn sim_clock() -> f { if sim_time < 0.0 { time } else { sim_time } }
+fn granite_inputs() -> ContinuumState { continuum_granite_finish_inputs(7u, 0.16, 2.0) }
+fn granite_exposure() -> v2 { continuum_granite_exposure(0.68, 0.85) }
 
 # Fogged and lit, before the lens.
 target StormLit: rgba16f view
@@ -54,9 +58,28 @@ schedule Main {
   sample_audio_track(1024, 60, sim_clock)
   spatial_stormwall_audio(block_samples: 800, ring_len: 131072)
 
-  pass storm_world reads [FrameUniform, CrowdCells] writes [CrowdHdr, CrowdDepth] {
+  # Bake weathered coastal-quarry Continuum Granite once (0 ms/frame after frame 0)
+  # for the 640 m fortress wall, seven towers, keep, and storm valley cliffs.
+  continuum_granite(granite_inputs)
+
+  pass storm_world reads [FrameUniform, CrowdCells, ContinuumBank, ContinuumStatus] writes [CrowdHdr, CrowdDepth] {
     draw("world.wgsl", "screen", "world", vertices: 3, cull: none,
       rows: "../../stdlib/crowd/crowd_rows.wgsl", field: "battlefield.wgsl", clock: shot_clock,
+      core: "../../stdlib/materials/continuum.wgsl",
+      lattice_src: "../../stdlib/noise/value3.wgsl",
+      grad: "../../stdlib/noise/grad_deriv.wgsl",
+      spectra: "../../stdlib/noise/ridged_spectra.wgsl",
+      filter: "../../stdlib/textures/micro_filter.wgsl",
+      atoms: "../../stdlib/textures/micro_atoms.wgsl",
+      dfg: "../../stdlib/materials/dfg_lut.wgsl",
+      pbr: "../../stdlib/materials/openpbr.wgsl",
+      surface: "../../stdlib/materials/micro_surface.wgsl",
+      obs_type: "../../stdlib/textures/study_observation.wgsl",
+      granite_study: "../../stdlib/textures/granite_study.wgsl",
+      granite_obs: "../../stdlib/materials/granite_observation.wgsl",
+      granite: "../../stdlib/materials/continuum_granite.wgsl",
+      glint: "../../stdlib/materials/glint_ggx.wgsl",
+      exposure: granite_exposure,
       grid_w: 320, grid_h: 384)
   }
   crowd_debris_draw(100000, shot_clock, "battlefield.wgsl")
@@ -69,7 +92,7 @@ schedule Main {
       rows: "../../stdlib/crowd/crowd_rows.wgsl", field: "battlefield.wgsl", clock: shot_clock)
   }
   crowd_fx(100000, shot_clock, "battlefield.wgsl", StormLit)
-  pass storm_lens reads [FrameUniform, StormLit, CrowdDepth] writes [ColorHdr] {
+  pass storm_lens reads [FrameUniform, StormLit, CrowdDepth, CurrentAudio] writes [ColorHdr] {
     draw("atmos.wgsl", "screen", "lens", vertices: 3, cull: none,
       rows: "../../stdlib/crowd/crowd_rows.wgsl", field: "battlefield.wgsl", clock: shot_clock)
   }

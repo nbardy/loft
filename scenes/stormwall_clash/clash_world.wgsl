@@ -5,6 +5,7 @@
 // hides the feet of whoever wades the ford.
 {{ROWS}}
 {{FIELD}}
+{{GLINT}}
 
 const GRID_W: u32 = {{GRID_W}}u;
 const GRID_H: u32 = {{GRID_H}}u;
@@ -79,5 +80,26 @@ struct WorldFrag { @location(0) color: vec4f, @builtin(frag_depth) depth: f32 }
         let tilt = 0.12 * (vec2f(crowd_noise2(p.xz * 3.1), crowd_noise2(p.xz * 3.1 + 31.0)) - 0.5);
         s.n = normalize(vec3f(tilt.x, 1.0 + 0.03 * len, tilt.y));
     }
-    return WorldFrag(vec4f(crowd_lit(s), 1.0), min(crowd_depth(V, dot(p - V.eye, V.fwd)), 0.9999998));
+    var lit = crowd_lit(s);
+    // Deliot-Belcour micro-facet glints on churned stream water and wet mud puddles under the 8 hero torches.
+    if water || s.rough < 0.35 {
+        let up_v = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 0.0, 1.0), abs(s.n.z) < 0.9);
+        let t_x = normalize(cross(up_v, s.n));
+        let t_y = cross(s.n, t_x);
+        let ft = transpose(mat3x3f(t_x, t_y, s.n));
+        let wo = ft * (-rd);
+        let foot_m = max(crowd_pixel_m(V, len), 0.0015);
+        let gp = GlintParams(clamp(s.rough, 0.06, 0.35), select(17.5, 16.5, water), 0.055, vec3f(0.025));
+        let uv_w = p.xz + select(vec2f(0.0), vec2f(0.0, 0.35 * t), water);
+        for (var i = 0u; i < 8u; i++) {
+            let flame = cs_torch(i, t);
+            let d = flame.xyz - p;
+            let d2 = dot(d, d);
+            let wi = ft * (d * inverseSqrt(d2));
+            if wi.z > 0.0 && wo.z > 0.0 {
+                lit += (CS_FIRE * flame.w / (d2 + 0.6)) * glint_eval(gp, wo, wi, uv_w, foot_m) * wi.z * 0.45;
+            }
+        }
+    }
+    return WorldFrag(vec4f(lit, 1.0), min(crowd_depth(V, dot(p - V.eye, V.fwd)), 0.9999998));
 }

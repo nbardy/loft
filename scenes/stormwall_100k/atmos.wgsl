@@ -8,6 +8,7 @@
 @group(1) @binding(0) var CrowdHdr: texture_2d<f32>;
 @group(1) @binding(1) var CrowdDepth: texture_depth_2d;
 @group(1) @binding(2) var StormLit: texture_2d<f32>;
+@group(1) @binding(3) var<storage, read> CurrentAudio: array<vec4f>;
 
 @vertex fn screen(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
     return vec4f(array(vec2f(-1, -1), vec2f(3, -1), vec2f(-1, 3))[i], 0, 1);
@@ -160,7 +161,13 @@ fn sw_coc(z: f32, lens: vec3f) -> f32 {
 @fragment fn lens(@builtin(position) px: vec4f) -> @location(0) vec4f {
     let V = crowd_view();
     let t = crowd_time();
-    let at = vec2i(px.xy);
+    let max_px = vec2i(frame.size.xy) - 1;
+    // Live 60 Hz CurrentAudio[0] (rumble, peak, impact_shock, hf_crackle) drives subtle
+    // shockwave camera micro-tremor & blast luminance pulse locked to the 3D spatial audio.
+    let aud = CurrentAudio[0];
+    let shake_amp = clamp(2.4 * aud.z + 1.1 * aud.x, 0.0, 3.5) * (f32(frame.size.y) / 720.0);
+    let shake_px = vec2i(round(vec2f(sin(t * 97.0 + 0.6), cos(t * 83.0 - 0.4)) * shake_amp));
+    let at = clamp(vec2i(px.xy) + shake_px, vec2i(0), max_px);
     let optics = sw_lens(t);
     var color = textureLoad(StormLit, at, 0).rgb;
     // f/2 at 85 mm blurs the background by 15 px at 720p. Past 5 s the disc is under a pixel.
@@ -201,6 +208,7 @@ fn sw_coc(z: f32, lens: vec3f) -> f32 {
     }
     let flash = floor(sw_blast_age(t) * 60.0);
     if flash == 0.0 || flash == 1.0 { exposure = 16.0; }
+    exposure *= 1.0 + clamp(0.14 * aud.z + 0.06 * aud.x, 0.0, 0.35);
     let uv = px.xy / vec2f(frame.size.xy) - 0.5;
     return vec4f(color * exposure * (1.0 - 0.35 * dot(uv, uv)), 1.0);
 }
