@@ -1,13 +1,19 @@
 """Regression fixtures for the 3D audio critic. Run this file directly with unittest."""
 
+import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
+
+_QA_DIR = str(Path(__file__).resolve().parent)
+if _QA_DIR not in sys.path:
+    sys.path.insert(0, _QA_DIR)
 
 import numpy as np
 from scipy import signal, io
 
-from math_critic import evaluate_math_signals, stereo_metrics
+from math_critic import evaluate_math_signals, stereo_metrics, _parse_cli_args
 
 RATE = 48000
 STROMBOLI = Path("/Users/nicholasbardy/git/loft/out/references/volcano_study/stromboli_eruption_48k.wav")
@@ -90,6 +96,157 @@ class MathCriticTests(unittest.TestCase):
         metrics = stereo_metrics(np.column_stack((x, y)), RATE)
         self.assertGreater(metrics["mono_fold_max_notch_db"], 15)
         self.assertAlmostEqual(metrics["itd_ms"], 14000 / RATE, places=3)
+
+    def _write_json(self, name, payload):
+        p = self.root / name
+        p.write_text(json.dumps(payload), encoding="utf-8")
+        return p
+
+    def test_spatial_fdtd_real_sdf_gate(self):
+        t = np.arange(RATE) / RATE
+        x = (0.3 * np.sin(2 * np.pi * 120 * t)).astype(np.float32)
+        wav_p = self.root / "fdtd.wav"
+        io.wavfile.write(wav_p, RATE, np.column_stack((x, x)))
+
+        good_ev = self._write_json("fdtd_good.json", {
+            "fdtd": {
+                "dims": [100, 72, 108],
+                "dx_m": 0.11,
+                "fs_hz": 6000,
+                "c_mps": 343.0,
+                "connected_air": True,
+                "bilbao_de_max": 0.0,
+            }
+        })
+        res = evaluate_math_signals(wav_p, "gorilla_roar", events_path=good_ev)
+        self.assertEqual(res["verdicts"]["fdtd_real_sdf"]["status"], "pass")
+
+        bad_ev = self._write_json("fdtd_bad.json", {
+            "fdtd": {
+                "dims": [128, 128, 128],  # > 1M cells
+                "dx_m": 0.05,
+                "fs_hz": 6000,            # CFL > 0.577
+                "c_mps": 343.0,
+                "connected_air": False,
+                "bilbao_de_max": 0.05,
+            }
+        })
+        bad_res = evaluate_math_signals(wav_p, "gorilla_roar", events_path=bad_ev)
+        self.assertEqual(bad_res["verdicts"]["fdtd_real_sdf"]["status"], "fail")
+        self.assertIn("FDTD_REAL_SDF_VIOLATION", bad_res["defects"])
+
+    def test_spatial_propagation_lock_and_binaural_direction(self):
+        # 2.0 s stereo clip with a right-side impact at 68.6 m (delay = 0.200 s):
+        # t_event = 0.400 s -> t_arrival = 0.600 s.
+        n = 2 * RATE
+        rng = np.random.default_rng(123)
+        st = np.zeros((n, 2), dtype=np.float64)
+        burst_len = round(0.18 * RATE)
+        tt = np.arange(burst_len) / RATE
+        burst = 0.35 * np.exp(-tt / 0.06) * (
+            np.sin(2 * np.pi * 2400 * tt) + 0.5 * rng.standard_normal(burst_len)
+        )
+        # Source is +60 deg to the RIGHT -> R arrives first, L delayed by ~0.5 ms and attenuated in HF.
+        t_arr = 0.600
+        i_r = round(t_arr * RATE)
+        itd_samples = 22  # ~0.458 ms
+        st[i_r:i_r + burst_len, 1] += burst
+        sos_shadow = signal.butter(1, 900.0, fs=RATE, btype="lowpass", output="sos")
+        burst_l = signal.sosfilt(sos_shadow, burst) * 0.45
+        st[i_r + itd_samples:i_r + itd_samples + burst_len, 0] += burst_l
+
+        wav_p = self.root / "spatial_dir.wav"
+        io.wavfile.write(wav_p, RATE, st.astype(np.float32))
+        cam_p = self._write_json("cam.json", [
+            {
+                "eye_time": [0.0, 2.0, 0.0, 0.0],
+                "fwd_fov": [0.0, 0.0, -1.0, 0.4],
+                "right_flags": [1.0, 0.0, 0.0, 1.0],
+                "up_near": [0.0, 1.0, 0.0, 0.3],
+                "vel_c": [0.0, 0.0, 0.0, 343.0],
+            },
+            {
+                "eye_time": [0.0, 2.0, 0.0, 2.0],
+                "fwd_fov": [0.0, 0.0, -1.0, 0.4],
+                "right_flags": [1.0, 0.0, 0.0, 1.0],
+                "up_near": [0.0, 1.0, 0.0, 0.3],
+                "vel_c": [0.0, 0.0, 0.0, 343.0],
+            },
+        ])
+        # Source at azimuth +60 deg right, distance 68.6 m -> x = +59.409, z = -34.3.
+        ev_p = self._write_json("events.json", {
+            "events": [{
+                "pos_time": [59.4093, 2.0, -34.3, 0.400],
+                "vel_energy": [0.0, 0.0, 0.0, 1.0],
+                "kind": 1,
+                "duration_s": 0.16,
+                "label": "right_impact",
+            }]
+        })
+        res = evaluate_math_signals(wav_p, "gorilla_roar", events_path=ev_p, camera_path=cam_p)
+        self.assertEqual(res["verdicts"]["propagation_lock"]["status"], "pass")
+        self.assertEqual(res["verdicts"]["binaural_direction"]["status"], "pass")
+
+        # Flip camera screen-right (simulating LH/RH stereo inversion bug) -> must FAIL direction gate!
+        cam_inv = self._write_json("cam_inv.json", [{
+            "eye_time": [0.0, 2.0, 0.0, 0.0],
+            "fwd_fov": [0.0, 0.0, -1.0, 0.4],
+            "right_flags": [-1.0, 0.0, 0.0, 1.0],
+            "up_near": [0.0, 1.0, 0.0, 0.3],
+            "vel_c": [0.0, 0.0, 0.0, 343.0],
+        }])
+        res_inv = evaluate_math_signals(wav_p, "gorilla_roar", events_path=ev_p, camera_path=cam_inv)
+        self.assertEqual(res_inv["verdicts"]["binaural_direction"]["status"], "fail")
+        self.assertIn("BINAURAL_DIRECTION_MISMATCH", res_inv["defects"])
+
+    def test_spatial_terrain_occlusion_and_volcano_gold_balance(self):
+        rng = np.random.default_rng(77)
+        n = 3 * RATE
+        t = np.arange(n) / RATE
+        noise = rng.standard_normal(n)
+        # Span 0.2..0.8 s: pit growl occluded at 340 Hz LP.
+        sos_pit = signal.butter(2, 340.0, fs=RATE, btype="lowpass", output="sos")
+        pit = signal.sosfilt(sos_pit, noise[:round(0.6 * RATE)])
+        pit *= 0.3 / max(np.max(np.abs(pit)), 1e-6)
+        # Span 1.0..1.6 s: open rim roar broadband up to 5 kHz.
+        sos_open = signal.butter(2, (120.0, 5000.0), fs=RATE, btype="bandpass", output="sos")
+        open_roar = signal.sosfilt(sos_open, noise[:round(0.6 * RATE)])
+        open_roar *= 0.3 / max(np.max(np.abs(open_roar)), 1e-6)
+        # Span 1.8..2.8 s: Volcano v3 Gold band balance (~60% 20-120 Hz, ~22% 120-400 Hz, ~6% 1.8-8 kHz).
+        vn = round(1.0 * RATE)
+        s_sub = signal.sosfilt(signal.butter(3, (30.0, 100.0), fs=RATE, btype="bandpass", output="sos"), rng.standard_normal(vn))
+        s_mid = signal.sosfilt(signal.butter(3, (150.0, 350.0), fs=RATE, btype="bandpass", output="sos"), rng.standard_normal(vn))
+        s_hi = signal.sosfilt(signal.butter(3, (2200.0, 6500.0), fs=RATE, btype="bandpass", output="sos"), rng.standard_normal(vn))
+        s_core = signal.sosfilt(signal.butter(3, (500.0, 1400.0), fs=RATE, btype="bandpass", output="sos"), rng.standard_normal(vn))
+        s_sub /= np.sqrt(np.mean(s_sub ** 2))
+        s_mid /= np.sqrt(np.mean(s_mid ** 2))
+        s_core /= np.sqrt(np.mean(s_core ** 2))
+        s_hi /= np.sqrt(np.mean(s_hi ** 2))
+        volc = np.sqrt(0.60) * s_sub + np.sqrt(0.22) * s_mid + np.sqrt(0.12) * s_core + np.sqrt(0.06) * s_hi
+        volc *= 0.35 / max(np.max(np.abs(volc)), 1e-6)
+
+        mono = np.zeros(n, dtype=np.float64)
+        mono[round(0.2 * RATE):round(0.8 * RATE)] = pit
+        mono[round(1.0 * RATE):round(1.6 * RATE)] = open_roar
+        mono[round(1.8 * RATE):round(2.8 * RATE)] = volc
+
+        wav_p = self.root / "occ_volc.wav"
+        io.wavfile.write(wav_p, RATE, np.column_stack((mono, mono)).astype(np.float32))
+        ev_p = self._write_json("occ_volc.json", {
+            "occlusion_pairs": [{
+                "label": "beat1_pit_vs_beat4_rim",
+                "occluded_span": [0.2, 0.8],
+                "open_span": [1.0, 1.6],
+            }],
+            "volcano_span": [1.8, 2.8],
+        })
+        res = evaluate_math_signals(wav_p, "gorilla_roar", events_path=ev_p)
+        self.assertEqual(res["verdicts"]["terrain_occlusion"]["status"], "pass")
+        self.assertEqual(res["verdicts"]["volcano_gold_balance"]["status"], "pass")
+
+        parsed = _parse_cli_args(["a.wav", "volcano", "--events-json", "e.json", "--camera-json", "c.json"])
+        self.assertEqual(parsed.events_json, "e.json")
+        self.assertEqual(parsed.camera_json, "c.json")
 
 
 if __name__ == "__main__":

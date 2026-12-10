@@ -1,0 +1,157 @@
+# Composable 3D Real-SDF FDTD Voxelizer + Camera-Coupled 48 kHz Binaural
+# Spatializer + Master Speaker-Safety Pipeline (0 LOC in crates/).
+#
+# Consumes Blueprint #13 bus tables declared by stdlib::audio::bus:
+#   AudioEvents (64 B), CameraTrack (80 B), AudioBusMeta (20 x u32), AudioSignals (16 B)
+# Produces:
+#   AudioOutBlock (48000 / fps interleaved stereo vec2f) + pre-limiter AudioSignals.
+
+pub struct AudioGridQuad { x: f, y: f, z: f, w: f }
+pub struct AudioGridState { initialized: u, epoch: u, wg_done: u, voxel_count: u }
+pub struct SpatialConfigRow { params0: v4, params1: v4 }
+pub struct OcclusionRow {
+  occ_fc_gain_dist: v4,
+  emitter_id: u, kind_mat_flags: u, valid: u, tick: u,
+}
+pub struct EarlyReflRow { dir_delay: v4, gain_hard_dist_valid: v4 }
+pub struct VoiceStateRow {
+  pos_age: v4, delay_fade: v4, air_occ_state: v4, hs_state: v4,
+  synth_a: v4, synth_b: v4,
+  emitter_id: u, kind_mat_flags: u, ring_write_pos: u, active_flags: u,
+}
+pub struct DryVoiceDescRow { offset: u, length: u, base_rate: f, gain: f }
+pub struct ZoneIRHeaderRow { ir_len: u, decimation: u, arrival_samples: f, wet_gain: f }
+pub struct SpatialSampleRow { lr_pad: v4, taps: v4 }
+pub struct AudioSampleF { value: f }
+pub struct AudioStereoFrame { l: f, r: f }
+pub struct LimiterRingRow { l: f, r: f, tp: f, pad: f }
+
+# One-shot real-SDF 3D FDTD voxelizers (FramePass with GridState[0].initialized guard).
+pub schedule spatial_voxelize_caldera(nx = 100, ny = 72, nz = 108, c_relief, c_lava_h) {
+  table(GridState, row: AudioGridState, capacity: 1)
+  pass voxelize_caldera reads [FrameUniform, Grid] writes [Material, GridState] {
+    dispatch("../core/sdf_voxelizer.wgsl", "voxelize", v3((nx + 7) / 8, (ny + 3) / 4, (nz + 3) / 4),
+      scene_deps: "../../noise/value3.wgsl",
+      scene_air: "../geo/caldera_scene_air.wgsl",
+      c_relief: c_relief,
+      c_lava_h: c_lava_h)
+  }
+}
+
+pub schedule spatial_voxelize_stormwall(nx = 96, ny = 48, nz = 96) {
+  table(GridState, row: AudioGridState, capacity: 1)
+  pass voxelize_stormwall reads [FrameUniform, Grid] writes [Material, GridState] {
+    dispatch("../core/sdf_voxelizer.wgsl", "voxelize", v3((nx + 7) / 8, (ny + 3) / 4, (nz + 3) / 4),
+      scene_deps: "",
+      scene_air: "../geo/stormwall_breach_air.wgsl")
+  }
+}
+
+pub schedule spatial_voxelize_monolith_head(nx = 84, ny = 76, nz = 84, head_sculpt_fn) {
+  table(GridState, row: AudioGridState, capacity: 1)
+  pass voxelize_monolith_head reads [FrameUniform, Grid] writes [Material, GridState] {
+    dispatch("../core/sdf_voxelizer.wgsl", "voxelize", v3((nx + 7) / 8, (ny + 3) / 4, (nz + 3) / 4),
+      scene_deps: "",
+      scene_air: "../bio/monolith_head_air.wgsl",
+      head_sculpt: head_sculpt_fn)
+  }
+}
+
+# Shared spatializer table declarations (call before occlusion + binaural passes).
+pub schedule spatial_tables(
+  block_samples = 2000,
+  ring_len = 16384,
+  dry_bank_samples = 48000,
+  zone_ir_len = 256,
+) {
+  table(SpatialConfig, row: SpatialConfigRow, capacity: 1)
+  table(OcclusionOut, row: OcclusionRow, capacity: 48)
+  table(EarlyReflTaps, row: EarlyReflRow, capacity: 8)
+  table(VoiceStates, row: VoiceStateRow, capacity: 48)
+  table(DelayRing, row: AudioSampleF, capacity: 48 * ring_len)
+  table(VoiceOutBuf, row: AudioGridQuad, capacity: 48 * block_samples)
+  table(DryVoiceBank, row: AudioSampleF, capacity: dry_bank_samples)
+  table(DryVoiceDescs, row: DryVoiceDescRow, capacity: 16)
+  table(ZoneIRHeader, row: ZoneIRHeaderRow, capacity: 1)
+  table(ZoneIRBank, row: AudioSampleF, capacity: zone_ir_len)
+  table(SpatialMixBuf, row: SpatialSampleRow, capacity: block_samples)
+  table(WetBusRings, row: AudioSampleF, capacity: 58476)
+  table(WetBusState, row: AudioGridQuad, capacity: 8)
+  table(LimiterRing, row: LimiterRingRow, capacity: 144)
+  table(MasterState, row: AudioGridQuad, capacity: 8)
+  table(AudioOutBlock, row: AudioStereoFrame, capacity: block_samples)
+}
+
+# Binaural voice render -> LR4/ZoneIR/ER/FDN wet mix -> master speaker-safety bus.
+# Must be called AFTER occlusion_raymarch writes OcclusionOut & EarlyReflTaps.
+pub schedule spatial_binaural_and_master(bus_rows = "../bus_rows.wgsl") {
+  pass audio_render_voices reads [
+    FrameUniform, AudioEvents, CameraTrack, AudioBusMeta, OcclusionOut,
+    SpatialConfig, DryVoiceBank, DryVoiceDescs
+  ] writes [VoiceStates, DelayRing, VoiceOutBuf] {
+    dispatch("binaural_spatializer.wgsl", "render_voices", 1,
+      bus_rows: bus_rows,
+      spatial_rows: "spatial_rows.wgsl",
+      crossover_lr4: "../core/crossover_lr4.wgsl")
+  }
+
+  pass audio_mix_wet reads [
+    FrameUniform, CameraTrack, AudioBusMeta, SpatialConfig,
+    EarlyReflTaps, ZoneIRHeader, ZoneIRBank
+  ] writes [VoiceOutBuf, SpatialMixBuf, WetBusRings, WetBusState] {
+    dispatch("binaural_spatializer.wgsl", "mix_wet_buses", 1,
+      bus_rows: bus_rows,
+      spatial_rows: "spatial_rows.wgsl",
+      crossover_lr4: "../core/crossover_lr4.wgsl")
+  }
+
+  pass audio_master_safety reads [
+    FrameUniform, SpatialConfig, SpatialMixBuf
+  ] writes [AudioBusMeta, AudioSignals, AudioOutBlock, LimiterRing, MasterState] {
+    dispatch("master_safety.wgsl", "master_safety_step", 1,
+      spatial_rows: "spatial_rows.wgsl",
+      crossover_lr4: "../core/crossover_lr4.wgsl")
+  }
+}
+
+# Complete Emerge 01 Caldera camera-coupled spatial audio schedule (24 fps = 2000 samples/frame).
+pub schedule spatial_caldera_audio(
+  c_relief,
+  c_lava_h,
+  block_samples = 2000,
+  ring_len = 16384,
+  dry_bank_samples = 48000,
+  zone_ir_len = 256,
+  bus_rows = "../bus_rows.wgsl",
+) {
+  spatial_tables(block_samples, ring_len, dry_bank_samples, zone_ir_len)
+  pass audio_occlusion_caldera reads [FrameUniform, AudioEvents, CameraTrack, AudioBusMeta] writes [OcclusionOut, EarlyReflTaps] {
+    dispatch("occlusion_raymarch.wgsl", "solve_occlusion_and_er", 1,
+      bus_rows: bus_rows,
+      spatial_rows: "spatial_rows.wgsl",
+      scene_deps: "../../noise/value3.wgsl",
+      scene_air: "../geo/caldera_scene_air.wgsl",
+      c_relief: c_relief,
+      c_lava_h: c_lava_h)
+  }
+  spatial_binaural_and_master(bus_rows)
+}
+
+# Complete Stormwall 100k / Clash camera-coupled spatial audio schedule (60 fps = 800 samples/frame).
+pub schedule spatial_stormwall_audio(
+  block_samples = 800,
+  ring_len = 131072,
+  dry_bank_samples = 48000,
+  zone_ir_len = 256,
+  bus_rows = "../bus_rows.wgsl",
+) {
+  spatial_tables(block_samples, ring_len, dry_bank_samples, zone_ir_len)
+  pass audio_occlusion_stormwall reads [FrameUniform, AudioEvents, CameraTrack, AudioBusMeta] writes [OcclusionOut, EarlyReflTaps] {
+    dispatch("occlusion_raymarch.wgsl", "solve_occlusion_and_er", 1,
+      bus_rows: bus_rows,
+      spatial_rows: "spatial_rows.wgsl",
+      scene_deps: "",
+      scene_air: "../geo/stormwall_breach_air.wgsl")
+  }
+  spatial_binaural_and_master(bus_rows)
+}
