@@ -217,9 +217,11 @@ fn audio_bus_commit(@builtin(local_invocation_id) lid: vec3u) {
             var b = a;
             while b > 0u {
                 let prev_id = wg_top_id[b - 1u];
-                let prev_ev = AudioStage[prev_id];
-                if !commit_event_less(cur_ev, prev_ev) {
-                    break;
+                if prev_id != 0xffffffffu {
+                    let prev_ev = AudioStage[prev_id];
+                    if !commit_event_less(cur_ev, prev_ev) {
+                        break;
+                    }
                 }
                 wg_top_id[b] = prev_id;
                 wg_top_t[b] = wg_top_t[b - 1u];

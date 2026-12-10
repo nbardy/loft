@@ -7,8 +7,7 @@
 
 @compute @workgroup_size(1)
 fn sample_audio() {
-  let raw_t = {{CLOCK}}();
-  let t = select(raw_t, max(frame.eye.w, 0.0), raw_t < 0.0);
+  let t = {{CLOCK}}();
   let hz = f32({{HZ}});
   let tick = t * hz;
   let n = arrayLength(&AudioSignals);
