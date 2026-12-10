@@ -2,7 +2,7 @@
 //! Keeps compiled wgpu pipelines hot in VRAM and serves 4-view sculpt sheets / stills / AOVs
 //! over local HTTP in ~30-100 ms per live parameter nudge, with an automatic idle watchdog.
 
-use crate::dag::{Session, StepSpec};
+use crate::dag::{Session, StepSpec, Warnings, parse_omit_passes, resolve_omit_waves};
 use crate::render;
 use loft_passes::emit::Aov;
 use serde_json::{Value, json};
@@ -20,6 +20,16 @@ fn write_json(stream: &mut TcpStream, status: &str, body: &Value) {
         payload.len()
     );
     let _ = stream.write_all(resp.as_bytes());
+    let _ = stream.flush();
+}
+
+fn write_bytes(stream: &mut TcpStream, status: &str, bytes: &[u8]) {
+    let head = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        bytes.len()
+    );
+    let _ = stream.write_all(head.as_bytes());
+    let _ = stream.write_all(bytes);
     let _ = stream.flush();
 }
 
@@ -72,6 +82,51 @@ fn upload_table(session: &mut Session, scene: &Path, args: &Value) -> Result<(St
     Ok((table.to_owned(), offset, n_bytes, instances))
 }
 
+fn dump_table(session: &mut Session, scene: &Path, args: &Value) -> Result<(String, bool, Vec<u8>, Vec<f32>), String> {
+    let table = args.get("table").and_then(Value::as_str).ok_or("table dump requires `table` name")?;
+    let format = args.get("format").and_then(Value::as_str).unwrap_or("json");
+    let raw = match format {
+        "json" => false,
+        "raw" | "bytes" | "f32" | "bin" => true,
+        other => return Err(format!("unknown dump format `{other}` (expected: json, raw, bytes, f32)")),
+    };
+    if let Some(t_val) = args.get("t").and_then(Value::as_f64) {
+        let loaded = session
+            .loaded_for(scene)
+            .ok_or_else(|| format!("no loaded instance for `{}`", scene.display()))?;
+        if let Some(live_obj) = args.get("live").and_then(Value::as_object) {
+            let live: Vec<(String, f32)> = live_obj
+                .iter()
+                .filter_map(|(k, v)| v.as_f64().map(|n| (k.clone(), n as f32)))
+                .collect();
+            let entry = session.compile(scene, &[], Aov::Beauty)?;
+            let mut warnings = Warnings::default();
+            for (word, value) in warnings.live_words(&entry, &live)? {
+                loaded.set_param_word(word, value)?;
+            }
+        }
+        let skip_render = args.get("skip_render").and_then(Value::as_bool).unwrap_or(false);
+        let omit_passes = parse_omit_passes(args.get("omit_pass"))?;
+        let omit_waves = resolve_omit_waves(loaded.pass_waves(), skip_render, &omit_passes)?;
+        let gpu = session.gpu()?;
+        if omit_waves.is_empty() {
+            loaded.try_frame_samples(gpu, t_val as f32, 1)?;
+        } else {
+            loaded.try_frame_omitting(gpu, t_val as f32, 1, &omit_waves)?;
+        }
+    }
+    if raw {
+        let bytes = session.read_table_bytes(scene, table)?;
+        Ok((table.to_owned(), true, bytes, Vec::new()))
+    } else {
+        let values = session.read_table_f32(scene, table)?;
+        if values.iter().any(|v| !v.is_finite()) {
+            return Err(format!("table `{table}` contains non-finite f32 words; request `format: \"raw\"`"));
+        }
+        Ok((table.to_owned(), false, Vec::new(), values))
+    }
+}
+
 pub fn run(scene: &Path, out_dir: &Path, port: u16, warm_size: &str, idle_secs: u64) -> Result<(), String> {
     let mut session = Session::new(out_dir.to_path_buf())?;
     let size = parse_size_str(warm_size)?;
@@ -109,6 +164,32 @@ pub fn run(scene: &Path, out_dir: &Path, port: u16, warm_size: &str, idle_secs: 
                 match (method.as_str(), path.as_str()) {
                     ("GET", "/health") => write_json(&mut stream, "200 OK", &json!({ "ok": true, "scene": scene.display().to_string() })),
                     ("GET", "/tables") => write_json(&mut stream, "200 OK", &json!({ "tables": session.table_names(scene) })),
+                    ("GET", "/passes") => {
+                        let passes: Vec<Value> = session
+                            .pass_waves(scene)
+                            .into_iter()
+                            .map(|(name, wave, is_render)| json!({ "name": name, "wave": wave, "is_render": is_render }))
+                            .collect();
+                        write_json(&mut stream, "200 OK", &json!({ "passes": passes }));
+                    }
+                    ("POST", "/dump") => {
+                        let tr = Instant::now();
+                        let args: Value = match serde_json::from_slice(&body) {
+                            Ok(v) => v,
+                            Err(e) => {
+                                write_json(&mut stream, "400 Bad Request", &json!({ "error": format!("invalid json: {e}") }));
+                                continue;
+                            }
+                        };
+                        match dump_table(&mut session, scene, &args) {
+                            Ok((_, true, bytes, _)) => write_bytes(&mut stream, "200 OK", &bytes),
+                            Ok((table, false, _, values)) => write_json(&mut stream, "200 OK", &json!({
+                                "ok": true, "table": table, "count": values.len(), "values": values,
+                                "elapsed_ms": (tr.elapsed().as_secs_f64() * 1e3 * 10.0).round() / 10.0
+                            })),
+                            Err(e) => write_json(&mut stream, "400 Bad Request", &json!({ "error": e })),
+                        }
+                    }
                     ("POST", "/quit") => {
                         write_json(&mut stream, "200 OK", &json!({ "quit": true }));
                         break;

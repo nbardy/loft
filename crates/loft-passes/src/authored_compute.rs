@@ -48,7 +48,7 @@ pub(crate) fn compute_extent(p: &Prog<'_>, types: &mut Vec<Ty>, overrides: &[(St
 }
 
 impl AuthoredCompute {
-    pub(super) fn append_to(&self, bundle: &mut loft_ir::Bundle, baked_tables: &BTreeMap<&str, TableId>, resolved: &mut BTreeMap<String, TableId>) -> impl Iterator<Item = (usize, IrPassDecl)> + use<'_> {
+    pub(super) fn append_to(&self, bundle: &mut loft_ir::Bundle, baked_tables: &BTreeMap<&str, TableId>, resolved: &mut BTreeMap<String, TableId>) -> impl Iterator<Item = (usize, &str, IrPassDecl)> + use<'_> {
         let layouts = bundle.struct_layouts.len() as u32;
         bundle.struct_layouts.extend(self.bundle.struct_layouts.iter().cloned());
         let aliases: BTreeMap<_, _> = baked_tables.iter().filter_map(|(n, id)| Some((*self.tables.get(*n)?, *id))).collect();
@@ -66,10 +66,10 @@ impl AuthoredCompute {
         bundle.resources.resets.extend(self.bundle.resources.resets.iter().map(|t| tables[t]));
         let modules = bundle.modules.len() as u32;
         bundle.modules.extend(self.bundle.modules.iter().cloned().map(|mut m| { m.id.0 += modules; m }));
-        self.positions.iter().copied().zip(self.bundle.passes.iter().cloned().map(move |mut pass| {
+        self.positions.iter().copied().zip(self.labels.iter().map(String::as_str)).zip(self.bundle.passes.iter().cloned()).map(move |((pos, label), mut pass)| {
             remap_pass(&mut pass, modules, &tables);
-            pass
-        }))
+            (pos, label, pass)
+        })
     }
 
     pub(super) fn declare_table<'a>(&mut self, p: &Prog<'a>, types: &mut Vec<Ty>, overrides: &[(String, f64)], decl: &'a PassDecl) -> Res<(&'a str, &'a str)> {
@@ -109,7 +109,7 @@ impl AuthoredCompute {
                         RowVal::U(n) => Ok(i64::from(n)),
                         RowVal::I(n) => Ok(i64::from(n)),
                         RowVal::F(n) if n.fract() == 0.0 => Ok(n as i64),
-                        _ => fail(Code::E602, e.span, "invalid compute repeat", "use an integer repeat count from 1 to 1_000_000"),
+                        RowVal::F(_) | RowVal::V(_) | RowVal::B(_) | RowVal::X(_) => fail(Code::E602, e.span, "invalid compute repeat", "use an integer repeat count from 1 to 1_000_000"),
                     }
                 };
                 let (a, b) = (eval_int(lo)?, eval_int(hi)?);
@@ -263,6 +263,7 @@ impl AuthoredCompute {
             let wave = self.bundle.passes.len().try_into().map_err(|_| err("too many compute passes".into()))?;
             assign_pass(&mut pass, &mut next, wave);
             self.bundle.passes.push(pass);
+            self.labels.push(decl.label.name.clone());
         }
         self.tiers.insert(decl.label.name.clone(), combined_tier);
         self.truth.insert(decl.label.name.clone(), Verdict::Unknown { reason: "NoCpuTwin".into() });
