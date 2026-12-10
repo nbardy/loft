@@ -63,7 +63,7 @@ struct ClashEvent { pos_time: vec4f, axis_power: vec4f }
 @group(1) @binding(3) var<storage, read_write> ClashNext: array<ClashRow>;
 @group(1) @binding(4) var<storage, read_write> ClashCells: array<atomic<u32>>;
 @group(1) @binding(5) var<storage, read_write> ClashCellIds: array<u32>;
-// 0 time stamp + 1 (f32 bits), 1 this frame's dt (f32 bits), 2 restart flag, 3 event cursor, 4 members dropped by a full cell.
+// 0 time stamp + 1 (f32 bits), 1 this frame's dt (f32 bits), 2 restart flag, 3 event cursor, 4 members dropped by a full cell, 5 frame sequence counter for additive audio contact capture.
 @group(1) @binding(6) var<storage, read_write> ClashState: array<atomic<u32>>;
 @group(1) @binding(7) var<storage, read_write> ClashEvents: array<ClashEvent>;
 @group(1) @binding(8) var<storage, read_write> SparkEmitQueue: array<SparkRow>;
@@ -76,6 +76,7 @@ struct ClashEvent { pos_time: vec4f, axis_power: vec4f }
     atomicStore(&ClashState[1], bitcast<u32>(select(clamp(t - last, 0.0, 0.05), 0.0, restart)));
     atomicStore(&ClashState[2], u32(restart));
     atomicStore(&ClashState[0], bitcast<u32>(t + 1.0));
+    atomicAdd(&ClashState[5], 1u);
     // Contacts recorded on a timeline that has been left must not throw sparks on this one.
     if restart {
         for (var i = 0u; i < EVENTS; i++) { ClashEvents[i].axis_power.w = 0.0; }
@@ -166,6 +167,10 @@ fn clash_start(id: u32, slot: u32) -> ClashRow {
     var mode = me.bits.x & 0xffu;
     var serial = (me.bits.x >> 8u) & 0xffu;
     let was_touching = ((me.bits.x >> 16u) & 1u) != 0u;
+    let frame_tag = (atomicLoad(&ClashState[5]) % 2047u) + 1u;
+    let same_frame = ((me.bits.x >> 19u) & 0x7ffu) == frame_tag;
+    var blow_power = select(0.0, me.blade.w, same_frame);
+    var audio_bits = select(0u, (me.bits.x >> 17u) & 3u, same_frame);
     let faction = anchor.sm.x & 0xffu;
     let down = mode == MODE_DOWN;
     let my_blade = clash_blade(me);
@@ -255,6 +260,7 @@ fn clash_start(id: u32, slot: u32) -> ClashRow {
             && crowd_rand(me.bits.y, 73u + their_serial) < 0.35 {
             stun = 0.6;
             kick += normalize(me.pos_yaw.xz - other.pos_yaw.xz + vec2f(1e-4, 0)) * 1.2;
+            audio_bits |= 1u;
         }
     }
     if blow_slot != CROWD_NONE {
@@ -267,7 +273,8 @@ fn clash_start(id: u32, slot: u32) -> ClashRow {
         health -= 0.34;
         stun = 0.7;
         me.bits.z = (blow_slot << 8u) | ((other.bits.x >> 8u) & 0xffu);
-        if health <= 0.0 { mode = MODE_DOWN; }
+        blow_power = max(blow_power, max(abs(other.blade.y) * 0.7, 2.0));
+        if health <= 0.0 { mode = MODE_DOWN; audio_bits |= 2u; }
     }
     if landed && mode == MODE_STRIKE { spin *= 0.3; mode = MODE_RECOVER; }
 
@@ -304,8 +311,9 @@ fn clash_start(id: u32, slot: u32) -> ClashRow {
         let turn = atan2(sin(want - yaw), cos(want - yaw));
         yaw += clamp(turn, -4.0 * dt, 4.0 * dt);
     }
-    ClashNext[k] = ClashRow(vec4f(pos.x, anchor.pos_yaw.y, pos.y, yaw), vec4f(vel, stun, health), vec4f(angle, spin, wait, 0.0),
-        vec4u(mode | (serial << 8u) | (u32(parry_slot != CROWD_NONE) << 16u), me.bits.y, me.bits.z, foe));
+    let tag_bits = select(0u, (audio_bits << 17u) | (frame_tag << 19u), blow_power > 0.0 || audio_bits != 0u);
+    ClashNext[k] = ClashRow(vec4f(pos.x, anchor.pos_yaw.y, pos.y, yaw), vec4f(vel, stun, health), vec4f(angle, spin, wait, blow_power),
+        vec4u(mode | (serial << 8u) | (u32(parry_slot != CROWD_NONE) << 16u) | tag_bits, me.bits.y, me.bits.z, foe));
 }
 
 @compute @workgroup_size(64) fn clash_commit(@builtin(global_invocation_id) gid: vec3u) {

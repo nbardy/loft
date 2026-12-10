@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: Apache-2.0
+# Crowd, Stateful Melee Clash, and XPBD Ragdoll Audio Emission Adapters.
+# Strictly additive consumers over stdlib/crowd/combat_sim, stdlib/crowd/clash_physics,
+# and stdlib/physics/ragdoll. All emitters obey hard per-frame admission bounds so
+# STAGE_CAP=1024 guarantees AudioBusMeta[3] (dropped_stage) == 0.
+use stdlib::audio::bus::{audio_frame_clock}
+
+# Accumulates 100k AgentsB into 16 listener-centered world-compass polar sectors
+# (8 azimuth wedges x 2 radial rings) via commutative fixed-point atomicAdd, emits
+# hero scripted duels + breach AUDIO_KIND_BLAST_WAVE + large debris (h.z >= 0.80)
+# into AudioStage, and folds smaller debris fragments into the 16 polar sectors.
+pub schedule crowd_audio_emit(agents, grid_w, grid_h, clock, field, chunks = 1200,
+                              r_near = 15.0, r_mid = 100.0, r_far = 700.0, hz = 60, ticks_cap = 768) {
+  pass crowd_audio_agents reads [FrameUniform, AgentsB] writes [CameraTrack, AudioBusMeta, AudioStage, AudioFieldSectors] {
+    dispatch("crowd_bus.wgsl", "crowd_audio_agents", (agents + 63) / 64,
+      bus_rows: "bus_rows.wgsl", rows: "../crowd/crowd_rows.wgsl", field: field, clock: clock,
+      bus_hz: hz, ticks_cap: ticks_cap, agents: agents, members: 1, chunks: chunks,
+      hero_radius: 45.0, r_near: r_near, r_mid: r_mid, r_far: r_far)
+  }
+  pass crowd_audio_debris reads [FrameUniform, WallChunks] writes [CameraTrack, AudioBusMeta, AudioStage, AudioFieldSectors] {
+    dispatch("crowd_bus.wgsl", "crowd_audio_debris", (chunks + 63) / 64,
+      bus_rows: "bus_rows.wgsl", rows: "../crowd/crowd_rows.wgsl", field: field, clock: clock,
+      bus_hz: hz, ticks_cap: ticks_cap, agents: agents, members: 1, chunks: chunks,
+      hero_radius: 45.0, r_near: r_near, r_mid: r_mid, r_far: r_far)
+  }
+}
+
+# Emits discrete near-camera (<= hero_radius_m, default 45 m) blade clashes and
+# body blows from clash_physics into AudioStage, folding distant contacts (> hero_radius_m)
+# via commutative fixed-point atomicAdd into the 16 polar sectors.
+pub schedule clash_audio_emit(members, clock, field, hero_radius_m = 45.0,
+                              r_near = 15.0, r_mid = 100.0, r_far = 700.0, hz = 60, ticks_cap = 768) {
+  pass clash_audio_events reads [FrameUniform, ClashEvents, ClashState] writes [CameraTrack, AudioBusMeta, AudioStage, AudioFieldSectors] {
+    dispatch("crowd_bus.wgsl", "clash_audio_events", 4,
+      bus_rows: "bus_rows.wgsl", rows: "../crowd/crowd_rows.wgsl", field: field, clock: clock,
+      bus_hz: hz, ticks_cap: ticks_cap, agents: 1, members: members, chunks: 1,
+      hero_radius: hero_radius_m, r_near: r_near, r_mid: r_mid, r_far: r_far)
+  }
+  pass clash_audio_blows reads [FrameUniform, ClashAgents, ClashState] writes [CameraTrack, AudioBusMeta, AudioStage, AudioFieldSectors] {
+    dispatch("crowd_bus.wgsl", "clash_audio_blows", (members + 63) / 64,
+      bus_rows: "bus_rows.wgsl", rows: "../crowd/crowd_rows.wgsl", field: field, clock: clock,
+      bus_hz: hz, ticks_cap: ticks_cap, agents: 1, members: members, chunks: 1,
+      hero_radius: hero_radius_m, r_near: r_near, r_mid: r_mid, r_far: r_far)
+  }
+}
+
+# Emits <= 2*bodies (<= 20 for 10 ragdolls) sub-step timestamped blade hits and
+# high-impulse XPBD bone/ground/capsule impacts captured in RagdollContacts.
+pub schedule ragdoll_audio_emit(bodies, clock = audio_frame_clock, hero_radius_m = 60.0) {
+  pass ragdoll_audio_emit reads [FrameUniform, RagdollContacts, CameraTrack] writes [AudioStage, AudioBusMeta] {
+    dispatch("bus_commit.wgsl", "ragdoll_audio_emit", (bodies * 2 + 63) / 64,
+      bus_rows: "bus_rows.wgsl", clock: clock, bus_hz: 60,
+      events_cap: 32768, ticks_cap: 768, stage_cap: 1024,
+      mode_flags: 0, max_discrete: 32, max_beds: 16,
+      r_near: 15.0, r_mid: 100.0, r_far: 700.0, bodies: bodies, hero_radius: hero_radius_m)
+  }
+}

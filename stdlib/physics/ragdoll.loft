@@ -26,6 +26,8 @@ pub struct RagdollNodeRow { pos_w: v4, vel_r: v4 }
 # RagdollColliders: rows stay zero, and bodies meet only the ground, until the
 # host uploads the table or a pass of the scene's fills it (see ragdoll_tables).
 pub struct RagdollColliderRow { a: v4, b: v4 }
+# Additive per-body contact capture (2 slots per body: blade strike + hardest XPBD bone slam). 64 B.
+pub struct RagdollContactRow { pos_time: v4, vel_imp: v4, aux: v4, tag: v4 }
 struct RagdollStateRow { clock: v4 }
 
 # The distance range [x, y] between the far ends of two bones of lengths a and b
@@ -65,10 +67,11 @@ pub schedule ragdoll_tables(bodies, colliders = 8) {
   table(RagdollNext, row: RagdollNodeRow, capacity: bodies * 12)
   table(RagdollState, row: RagdollStateRow, capacity: bodies)
   table(RagdollColliders, row: RagdollColliderRow, capacity: colliders)
+  table(RagdollContacts, row: RagdollContactRow, capacity: bodies * 2)
 }
 
 pub schedule ragdoll_advance(bodies, clock, body, colliders = 8, shared_a = "", shared_b = "") {
-  pass ragdoll_step reads [FrameUniform, RagdollColliders] writes [RagdollNodes, RagdollNext, RagdollState] {
+  pass ragdoll_step reads [FrameUniform, RagdollColliders] writes [RagdollNodes, RagdollNext, RagdollState, RagdollContacts] {
     dispatch("ragdoll.wgsl", "ragdoll_step", bodies, shared_a: shared_a, shared_b: shared_b, body: body, clock: clock,
       bodies: bodies, colliders: colliders, distance: xpbd_distance_delta, capsule_hit: xpbd_capsule_hit,
       push_out: xpbd_push_out, friction: xpbd_friction_prev, bend: ragdoll_bend_range, blade: ragdoll_blade_impulse)
