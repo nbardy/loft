@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: Apache-2.0
+# Motion-to-Audio Event Bus, CameraTrack, and Deterministic 1-Workgroup Commit.
+# Implements the canonical std430 ABI shared with stdlib/audio/spatial/ and
+# stdlib/audio/crowd_bus.loft (0 LOC in crates/).
+
+# 64 B, 16-byte aligned discrete or continuous audio event row.
+# meta packed u32 fields clear IEEE-754 exponent 0xff (NaN-safe for JSON dumps).
+pub struct AudioEvent {
+  pos_time: v4,
+  vel_energy: v4,
+  aux: v4,
+  emitter_id: u,
+  kind_mat_flags: u,
+  sort_key: u,
+  tick_seq: u,
+}
+
+# 80 B = 5 x vec4f dense per-tick listener kinematics (LH/RH screen-right safe).
+pub struct CameraTrackRow {
+  eye_time: v4,
+  fwd_fov: v4,
+  right_flags: v4,
+  up_near: v4,
+  vel_c: v4,
+}
+
+# 4 B word used for the 20-word (80 B) AudioBusMeta header table.
+pub struct AudioBusWord { value: u }
+
+# 48 B = 12 x atomic<u32> listener-centered world-compass polar sector (16 sectors = 768 B).
+pub struct AudioFieldSectorRow {
+  agent_count: u, torch_count: u, clash_fp: u, warcry_fp: u,
+  activity_fp: u, pos_x_fp: u, pos_y_fp: u, pos_z_fp: u,
+  vel_x_fp: u, vel_y_fp: u, vel_z_fp: u, debris_fp: u,
+}
+
+pub fn audio_frame_clock() -> f { time }
+
+# Declares the canonical audio bus GPU tables without running begin/commit passes.
+# Stateless direct-writing hero scenes (e.g. monolith_golem) call this once.
+pub schedule audio_bus_tables(events_cap = 4096, ticks_cap = 1024, stage_cap = 1024, sectors_cap = 16) {
+  table(AudioEvents, row: AudioEvent, capacity: events_cap)
+  table(CameraTrack, row: CameraTrackRow, capacity: ticks_cap)
+  table(AudioBusMeta, row: AudioBusWord, capacity: 20)
+  table(AudioStage, row: AudioEvent, capacity: stage_cap)
+  table(AudioFieldSectors, row: AudioFieldSectorRow, capacity: sectors_cap)
+}
+
+# Per-frame bus header update and 16-sector clear pass (assumes tables already declared).
+pub schedule audio_bus_begin_pass(events_cap = 32768, ticks_cap = 768, hz = 60, clock = audio_frame_clock, mode_flags = 0) {
+  pass audio_bus_begin reads [FrameUniform] writes [AudioBusMeta, AudioFieldSectors] {
+    dispatch("bus_commit.wgsl", "audio_bus_begin", 1,
+      bus_rows: "bus_rows.wgsl", clock: clock, bus_hz: hz,
+      events_cap: events_cap, ticks_cap: ticks_cap, stage_cap: 1024,
+      mode_flags: mode_flags, max_discrete: 32, max_beds: 16,
+      r_near: 15.0, r_mid: 100.0, r_far: 700.0, bodies: 1, hero_radius: 60.0)
+  }
+}
+
+# Declares all bus tables and runs the per-frame begin/clear pass.
+pub schedule audio_bus_begin(events_cap = 32768, ticks_cap = 768, hz = 60, clock = audio_frame_clock, stage_cap = 1024, mode_flags = 0) {
+  audio_bus_tables(events_cap, ticks_cap, stage_cap, 16)
+  audio_bus_begin_pass(events_cap, ticks_cap, hz, clock, mode_flags)
+}
+
+# Single-workgroup (@workgroup_size(256)) deterministic 64-bit total-order bitonic
+# sort over STAGE_CAP=1024 AudioStage entries -> monotonic top-32 Tier-1 discrete
+# commit + 16 deterministic Tier-2 world-compass polar-sector bed rows into AudioEvents.
+pub schedule audio_bus_commit(events_cap = 32768, stage_cap = 1024, max_discrete = 32, max_beds = 16,
+                              hz = 60, clock = audio_frame_clock, r_near = 15.0, r_mid = 100.0, r_far = 700.0) {
+  pass audio_bus_commit reads [FrameUniform, CameraTrack] writes [AudioEvents, AudioStage, AudioBusMeta, AudioFieldSectors] {
+    dispatch("bus_commit.wgsl", "audio_bus_commit", 1,
+      bus_rows: "bus_rows.wgsl", clock: clock, bus_hz: hz,
+      events_cap: events_cap, ticks_cap: 768, stage_cap: stage_cap,
+      mode_flags: 0, max_discrete: max_discrete, max_beds: max_beds,
+      r_near: r_near, r_mid: r_mid, r_far: r_far, bodies: 1, hero_radius: 60.0)
+  }
+}
+
+# Records CameraTrack[cur_tick] directly from a stdlib/crowd scene's crowd_view()
+# preserving exact LH/RH screen-right, hard-cut CAM_FLAG_CUT detection, cut-zeroed
+# velocity, and gap-free linear interpolation across skipped ticks.
+pub schedule audio_camera_from_crowd(clock, field, hz = 60, ticks_cap = 768) {
+  pass audio_camera_from_crowd reads [FrameUniform] writes [CameraTrack, AudioBusMeta] {
+    dispatch("crowd_bus.wgsl", "audio_camera_from_crowd", 1,
+      bus_rows: "bus_rows.wgsl", rows: "../crowd/crowd_rows.wgsl", field: field, clock: clock,
+      bus_hz: hz, ticks_cap: ticks_cap, agents: 1, members: 1, chunks: 1,
+      hero_radius: 45.0, r_near: 15.0, r_mid: 100.0, r_far: 700.0)
+  }
+}

@@ -59,11 +59,14 @@ const COLLIDERS: u32 = {{COLLIDERS}}u;
 // Position and inverse mass, velocity and radius.
 struct RagdollNode { pos_w: vec4f, vel_r: vec4f }
 struct RagdollCollider { a: vec4f, b: vec4f }
+struct RagdollContact { pos_time: vec4f, vel_imp: vec4f, aux: vec4f, tag: vec4f }
 @group(1) @binding(0) var<storage, read_write> RagdollNodes: array<RagdollNode>;
 @group(1) @binding(1) var<storage, read_write> RagdollNext: array<RagdollNode>;
 // x: time stamp + 1, y: 1 once awake.
 @group(1) @binding(2) var<storage, read_write> RagdollState: array<vec4f>;
 @group(1) @binding(3) var<storage, read> RagdollColliders: array<RagdollCollider>;
+// Additive per-body audio contact capture (2 slots/body: [0]=blade blow, [1]=hardest bone impact).
+@group(1) @binding(4) var<storage, read_write> RagdollContacts: array<RagdollContact>;
 
 @compute @workgroup_size(1) fn ragdoll_step(@builtin(global_invocation_id) gid: vec3u) {
     let r = gid.x;
@@ -99,9 +102,16 @@ struct RagdollCollider { a: vec4f, b: vec4f }
             v[n] = (x[n] - ragdoll_pose(r, n, t - 0.0166667)) * 60.0;
         }
     }
+    var blade_best = RagdollContact(vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
+    var bone_best = RagdollContact(vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
     if !awake && t >= spawn.wake {
         awake = true;
         v[spawn.struck] += spawn.impulse;
+        let wake_imp = length(spawn.impulse);
+        if wake_imp > 0.5 && frame_dt > 0.0 {
+            blade_best = RagdollContact(vec4f(x[spawn.struck], t), vec4f(spawn.impulse, wake_imp),
+                vec4f(0.7, 1.0, 1.0, mass[spawn.struck]), vec4f(5.0, 5.0, f32(r), f32(spawn.struck)));
+        }
     }
 
     // Blades. Every body's sword is its nodes 6..11 as they stood at the start
@@ -116,13 +126,24 @@ struct RagdollCollider { a: vec4f, b: vec4f }
             // eight instants across the frame and the hardest contact counts.
             for (var n = 0u; n < RAG_NODES - 1u; n++) {
                 var hardest = vec3f(0);
+                var hardest_q = 0;
                 for (var q = 0; q < 8; q++) {
                     let back = frame_dt * f32(q) / 8.0;
                     let hit = {{BLADE}}(x[n], v[n], radius[n], hilt.pos_w.xyz - hilt.vel_r.xyz * back,
                                         point.pos_w.xyz - point.vel_r.xyz * back, hilt.vel_r.xyz, point.vel_r.xyz, 0.3);
-                    if hit.w > 0.0 && dot(hit.xyz, hit.xyz) > dot(hardest, hardest) { hardest = hit.xyz; }
+                    if hit.w > 0.0 && dot(hit.xyz, hit.xyz) > dot(hardest, hardest) { hardest = hit.xyz; hardest_q = q; }
                 }
-                if dot(hardest, hardest) > 0.0 && (awake || length(hardest) > 2.0) { awake = true; v[n] += hardest; }
+                if dot(hardest, hardest) > 0.0 && (awake || length(hardest) > 2.0) {
+                    let was_awake = awake;
+                    awake = true;
+                    v[n] += hardest;
+                    let hit_mps = length(hardest);
+                    if hit_mps > blade_best.vel_imp.w {
+                        let hit_t = max(t - frame_dt * f32(hardest_q) / 8.0, 0.0);
+                        blade_best = RagdollContact(vec4f(x[n], hit_t), vec4f(hardest, hit_mps),
+                            vec4f(0.7, 0.85, select(0.0, 1.0, !was_awake), mass[n]), vec4f(5.0, 5.0, f32(r), f32(n)));
+                    }
+                }
             }
             for (var n = 0u; n < RAG_NODES - 1u; n++) {
                 let theirs = RagdollNodes[o * RAG_NODES + n];
@@ -161,8 +182,18 @@ struct RagdollCollider { a: vec4f, b: vec4f }
                         x[i] += d * w[i]; x[j] -= d * w[j];
                     }
                 }
+                let sub_t = max(t - frame_dt + (f32(sub) + 1.0) * h, 0.0);
                 for (var n = 0u; n < RAG_NODES; n++) {
                     if x[n].y < radius[n] {
+                        if pass_i == 0 && -v[n].y > 0.8 {
+                            let imp_ns = mass[n] * (-v[n].y);
+                            if imp_ns > bone_best.vel_imp.w {
+                                let slip = length(vec2f(v[n].x, v[n].z));
+                                let mat_f = select(9.0, 4.0, n == 11u);
+                                bone_best = RagdollContact(vec4f(x[n], sub_t), vec4f(v[n], imp_ns),
+                                    vec4f(radius[n], slip, mass[n], f32(n)), vec4f(6.0, mat_f, f32(r), f32(n)));
+                            }
+                        }
                         x[n].y = radius[n];
                         before[n] = {{FRICTION}}(x[n], before[n], vec3f(0, 1, 0), 0.6);
                     }
@@ -171,6 +202,18 @@ struct RagdollCollider { a: vec4f, b: vec4f }
                         if collider.a.w <= 0.0 && collider.b.w <= 0.0 { continue; }
                         let hit = {{CAPSULE_HIT}}(x[n], collider.a.xyz, collider.a.w, collider.b.xyz, collider.b.w);
                         if hit.w < radius[n] {
+                            if pass_i == 0 {
+                                let vn = -dot(v[n], hit.xyz);
+                                if vn > 0.8 {
+                                    let imp_ns = mass[n] * vn;
+                                    if imp_ns > bone_best.vel_imp.w {
+                                        let slip = length(v[n] + hit.xyz * vn);
+                                        let mat_f = select(5.0, 4.0, n == 11u);
+                                        bone_best = RagdollContact(vec4f(x[n], sub_t), vec4f(v[n], imp_ns),
+                                            vec4f(radius[n], slip, mass[n], f32(n)), vec4f(6.0, mat_f, f32(r), f32(n)));
+                                    }
+                                }
+                            }
                             x[n] = {{PUSH_OUT}}(x[n], hit, radius[n]);
                             before[n] = {{FRICTION}}(x[n], before[n], hit.xyz, 0.5);
                         }
@@ -184,6 +227,10 @@ struct RagdollCollider { a: vec4f, b: vec4f }
         RagdollNext[r * RAG_NODES + n] = RagdollNode(vec4f(x[n], w[n]), vec4f(v[n], radius[n]));
     }
     RagdollState[r] = vec4f(t + 1.0, f32(awake), spawn.wake, 0.0);
+    if r * 2u + 1u < arrayLength(&RagdollContacts) {
+        RagdollContacts[r * 2u] = blade_best;
+        RagdollContacts[r * 2u + 1u] = bone_best;
+    }
 }
 
 @compute @workgroup_size(64) fn ragdoll_commit(@builtin(global_invocation_id) gid: vec3u) {

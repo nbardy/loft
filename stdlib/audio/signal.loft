@@ -1,11 +1,22 @@
-# Upload audio_signals.json .rates["24"] or .rates["96"] to POST /table.
+# Upload audio_signals.json .rates["24"], .rates["60"], or .rates["120"] to POST /table.
 # Set rows to that packet's row count and hz to its key. Sample zero shares the picture origin.
-pub struct AudioSignal { rumble_signal: f, roar_peak_signal: f, impact_shock: f, padding: f }
+# CurrentAudio[0] holds the linearly interpolated signal; CurrentAudio[1] holds d(signal)/dt.
+pub struct AudioSignal { rumble_signal: f, roar_peak_signal: f, impact_shock: f, hf_crackle: f }
 
-pub schedule sample_audio(rows = 192, hz = 24) {
+fn signal_frame_clock() -> f { time }
+
+# Upgraded control-rate sampler with linear interpolation and explicit scene clock().
+# Linearly interpolates AudioSignals[i0..i1] into CurrentAudio[0] and writes the
+# temporal derivative (units/sec) into CurrentAudio[1].
+pub schedule sample_audio_track(rows = 1024, hz = 120, clock = signal_frame_clock) {
   table(AudioSignals, row: AudioSignal, capacity: rows)
-  table(CurrentAudio, row: AudioSignal, capacity: 1)
+  table(CurrentAudio, row: AudioSignal, capacity: 2)
   pass sample_audio_time reads [FrameUniform, AudioSignals] writes [CurrentAudio] {
-    dispatch("signal.wgsl", "sample_audio", 1, hz: hz)
+    dispatch("signal.wgsl", "sample_audio", 1, hz: hz, clock: clock)
   }
+}
+
+# Legacy backward-compatible entry point (100% compatible with scenes/audio_signal & 24 Hz clips).
+pub schedule sample_audio(rows = 192, hz = 24) {
+  sample_audio_track(rows, hz, signal_frame_clock)
 }
