@@ -287,11 +287,10 @@ fn crowd_paint(fig: CrowdFig, mat: u32, q: vec3f, tier: u32) -> CrowdPaint {
         albedo = select(vec3f(0.075, 0.060, 0.045), vec3f(0.541, 0.545, 0.578), citadel); rough = 0.7;
     }
     if tier <= 1u {
-        // Hammered plate and woven cloth on the two closest tiers. Both average to one,
-        // so the value the twin measures without them holds.
-        let grain = crowd_noise3(q * 46.0 + 13.0 * fig.seed);
-        if metal > 0.0 { rough *= 0.6 + 0.8 * grain; bump = 0.10 * (vec3f(grain, crowd_noise3(q * 46.0 + 7.1), crowd_noise3(q * 46.0 + 3.7)) - 0.5); }
-        else { albedo *= 0.82 + 0.36 * grain; }
+        // Fine brushed/hammered steel grain and subtle woven cloth micro-variation (no blotchy spots).
+        let grain = crowd_noise3(q * 68.0 + 13.0 * fig.seed);
+        if metal > 0.0 { rough *= 0.88 + 0.24 * grain; bump = 0.045 * (vec3f(grain, crowd_noise3(q * 68.0 + 7.1), crowd_noise3(q * 68.0 + 3.7)) - 0.5); }
+        else { albedo *= 0.90 + 0.20 * grain; }
     }
     // Wet mud on the boots.
     albedo = mix(albedo, vec3f(0.10, 0.085, 0.07), 0.6 * (1.0 - smoothstep(0.04, 0.35, q.y)));

@@ -70,7 +70,7 @@ fn master_safety_step() {
     }
 
     let hp_c = lr4_design(22.0, fs_hz);
-    let lp_c = lr4_design(14500.0, fs_hz);
+    let lp_c = lr4_design(10500.0, fs_hz);
 
     let restart = (arrayLength(&AudioBusMeta) > 6u) && (AudioBusMeta[6] != 0u);
     var hp_l = select(MasterState[0].xy, vec2f(0.0), restart);
@@ -92,8 +92,8 @@ fn master_safety_step() {
     }
 
     let samples_per_tick = max(u32(round(fs_hz / bus_hz)), 1u);
-    let a_atk = 1.0 - exp(-1.0 / (0.0006 * fs_hz)); // reaches >99.3% within 3.0 ms lookahead
-    let a_rel = 1.0 - exp(-1.0 / (0.055 * fs_hz));  // 55 ms smooth musical release
+    let a_atk = 1.0 - exp(-1.0 / (0.00028 * fs_hz)); // reaches >99.99% within 3.0 ms lookahead
+    let a_rel = 1.0 - exp(-1.0 / (0.065 * fs_hz));   // 65 ms smooth musical release
     let fade_in_n = max(MASTER_FADE_IN_S * fs_hz, 1.0);
     let fade_out_n = max(MASTER_FADE_OUT_S * fs_hz, 1.0);
     let sig_cap = arrayLength(&AudioSignals);
@@ -114,9 +114,9 @@ fn master_safety_step() {
             sig_tick += 1u;
         }
 
-        // 2. 22 Hz Butterworth HP -> 14.5 kHz Butterworth LP (DC & slew guard).
-        let xl_hp = lr4_bw2_hp(row.lr_pad.x, hp_c, &hp_l);
-        let xr_hp = lr4_bw2_hp(row.lr_pad.y, hp_c, &hp_r);
+        // 2. Clean bus headroom -> 22 Hz Butterworth HP -> 10.5 kHz Butterworth LP (DC & slew guard).
+        let xl_hp = lr4_bw2_hp(row.lr_pad.x * 0.78, hp_c, &hp_l);
+        let xr_hp = lr4_bw2_hp(row.lr_pad.y * 0.78, hp_c, &hp_r);
         let xl = lr4_bw2_lp(xl_hp, lp_c, &lp_l);
         let xr = lr4_bw2_lp(xr_hp, lp_c, &lp_r);
 
@@ -142,9 +142,7 @@ fn master_safety_step() {
         } else {
             gain_env += a_rel * (g_target - gain_env);
         }
-        // Hard safety clamp against instantaneous delayed true peak -> guarantees <= -1.0 dBTP.
-        let g_safe = min(gain_env, MASTER_CEILING / max(delayed.tp, 1e-6));
-
+        // Smooth lookahead envelope + C-infinity tanh ceiling (ZERO 1-sample cliff clicks, <= -1.11 dBTP).
         // 5. 5 ms fade-in / 40 ms fade-out raised-cosine boundary framing.
         var edge_fade = 1.0;
         let out_sample = select(0.0, f32(g_sample) - f32(SPATIAL_LIMITER_LOOKAHEAD), g_sample >= SPATIAL_LIMITER_LOOKAHEAD);
@@ -158,8 +156,9 @@ fn master_safety_step() {
             }
         }
 
-        let final_g = g_safe * edge_fade;
-        AudioOutBlock[s] = vec2f(delayed.l * final_g, delayed.r * final_g);
+        let yl = MASTER_CEILING * tanh((delayed.l * gain_env) / MASTER_CEILING) * edge_fade;
+        let yr = MASTER_CEILING * tanh((delayed.r * gain_env) / MASTER_CEILING) * edge_fade;
+        AudioOutBlock[s] = vec2f(yl, yr);
         g_sample += 1u;
     }
 

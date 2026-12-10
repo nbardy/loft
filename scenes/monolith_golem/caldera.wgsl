@@ -113,19 +113,19 @@ fn shade_volcanic_rock(p: vec3f, n_geom: vec3f, v: vec3f, dist: f32, sky: vec3f)
   let hz = ridged3((pw + vec3f(0.0, 0.0, e)) * 2.2) - h0;
   let rock_n = normalize(n_geom + vec3f(-hx, 0.0, -hz) * (0.48 / max(e, 0.02)) * (1.0 - smoothstep(14.0, 42.0, dist)));
 
-  // Ash settles in flat hollows; exposed steep/high ridges show dark vitreous basalt-obsidian
-  let ash_mask = smoothstep(0.55, 0.92, rock_n.y) * smoothstep(0.32, 0.72, 1.0 - chip);
-  let dark_basalt = vec3f(0.015, 0.016, 0.020) * (0.55 + 0.85 * strata + 0.30 * micro);
-  let ash_col = vec3f(0.036, 0.038, 0.044) * (0.65 + 0.60 * micro);
-  let albedo = mix(dark_basalt, ash_col, ash_mask * 0.58);
-  let rough = mix(0.28 + 0.22 * (1.0 - chip), 0.84, ash_mask * 0.72);
+  // Dry rough porous volcanic basalt & ash (matte 0.74..0.94 so our 0.045 mirror obsidian golem POPS!)
+  let ash_mask = smoothstep(0.45, 0.90, rock_n.y) * smoothstep(0.28, 0.72, 1.0 - chip);
+  let dark_basalt = vec3f(0.024, 0.024, 0.028) * (0.55 + 0.85 * strata + 0.28 * micro);
+  let ash_col = vec3f(0.056, 0.054, 0.058) * (0.65 + 0.55 * micro);
+  let albedo = mix(dark_basalt, ash_col, ash_mask * 0.65);
+  let rough = mix(0.74 + 0.14 * (1.0 - chip), 0.94, ash_mask * 0.78);
 
-  // Direct storm-sky key & cool rim with real GGX specular on vitreous basalt facets!
+  // Direct storm-sky key & cool rim with realistic rough-basalt GGX (ZERO wet tar/oil shine!)
   let basis = continuum_surface_frame(rock_n);
   let ft = transpose(basis);
   let vl = normalize(ft * v);
-  let alpha = vec2f(max(0.04, rough * rough));
-  let f0 = vec3f(0.038);
+  let alpha = vec2f(max(0.45, rough * rough));
+  let f0 = vec3f(0.024);
 
   let kl = normalize(ft * KEY);
   let rl = normalize(ft * RIM);
@@ -156,11 +156,11 @@ fn shade_volcanic_rock(p: vec3f, n_geom: vec3f, v: vec3f, dist: f32, sky: vec3f)
     spec_m = eval_multiscatter_ggx(vl, ml, alpha, f0, vec3f(1.0)) * ml.z;
   }
 
-  let sky_amb = albedo * mix(vec3f(0.09, 0.11, 0.15), vec3f(0.24, 0.28, 0.36), 0.5 + 0.5 * rock_n.y);
+  let sky_amb = albedo * mix(vec3f(0.11, 0.13, 0.17), vec3f(0.28, 0.32, 0.40), 0.5 + 0.5 * rock_n.y);
   var lit = (sky_amb
-    + (albedo * max(0.0, dot(rock_n, KEY)) * 1.15 + spec_k * 0.72) * vec3f(1.45, 1.55, 1.82)
-    + (albedo * max(0.0, dot(rock_n, RIM)) * 0.55 + spec_r * 0.45) * vec3f(0.72, 1.02, 1.52)) * g_ao
-    + (albedo * m_nl * 2.1 + spec_m * 1.25) * m_att * vec3f(1.45, 0.34, 0.045);
+    + (albedo * max(0.0, dot(rock_n, KEY)) * 1.35 + spec_k * 0.28) * vec3f(1.45, 1.55, 1.82)
+    + (albedo * max(0.0, dot(rock_n, RIM)) * 0.68 + spec_r * 0.18) * vec3f(0.72, 1.02, 1.52)) * g_ao
+    + (albedo * m_nl * 2.8 + spec_m * 0.35) * m_att * vec3f(1.55, 0.36, 0.048);
 
   // Recessed inner crater magma veins (only inside steep crater crevices r in 2.1..4.2 m!)
   let d_cr = p.xz - CRATER_XZ;

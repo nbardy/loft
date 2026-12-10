@@ -39,22 +39,23 @@ const FX_QUAD = array(vec2f(-1, -1), vec2f(1, -1), vec2f(-1, 1), vec2f(-1, 1), v
     let at = a.pos_yaw.xyz + crowd_rot_y(CROWD_TORCH_AT, a.pos_yaw.w);
     let clip = crowd_clip(V, at);
     if clip.w < V.near { return fx_no_vertex(); }
-    // The halo widens with the fog it crosses and never falls under 1.6 pixels.
-    let radius = max(0.55 + 0.02 * clip.w, 1.6 * crowd_pixel_m(V, clip.w));
+    // Crisp flickering torch ember core + subtle atmospheric mist halo (never giant blurred orbs).
+    let radius = max(0.22 + 0.0045 * clip.w, 1.5 * crowd_pixel_m(V, clip.w));
     let seed = crowd_unit(a.sf.x);
-    let flicker = 0.75 + 0.25 * sin(17.0 * crowd_time() + 40.0 * seed);
-    let spread = 1.0 / sqrt(1.0 + 0.0004 * clip.w * clip.w);
+    let flicker = 0.72 + 0.28 * sin(17.0 * crowd_time() + 40.0 * seed);
+    let spread = 1.0 / sqrt(1.0 + 0.0018 * clip.w * clip.w);
     let corner = FX_QUAD[vi % 6u];
     let ndc = clip.xy / clip.w + corner * radius / (clip.w * V.tan_y * vec2f(V.aspect, 1.0));
     return FxVary(vec4f(ndc, 0.5, 1.0), corner,
-        vec4f(vec3f(14.0, 5.2, 1.0) * flicker * spread * crowd_haze(V, at), clip.w));
+        vec4f(vec3f(5.5, 1.9, 0.32) * flicker * spread * crowd_haze(V, at), clip.w));
 }
 
 @fragment fn glow_fs(v: FxVary) -> @location(0) vec4f {
     let r2 = dot(v.uv, v.uv);
     if r2 >= 1.0 { discard; }
     let seen = smoothstep(-0.6, 0.6, crowd_scene_z(v.clip.xy) - v.color_z.w + 0.6);
-    return vec4f(v.color_z.rgb * exp(-4.0 * r2) * (1.0 - r2) * seen, 0.0);
+    let core = exp(-18.0 * r2) + 0.22 * exp(-4.8 * r2);
+    return vec4f(v.color_z.rgb * core * (1.0 - r2) * seen, 0.0);
 }
 
 @vertex fn spark_vs(@builtin(vertex_index) vi: u32) -> FxVary {

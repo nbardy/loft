@@ -301,50 +301,61 @@ fn synth_dry_sample(
 
     if kind == 9u {
         // AUDIO_KIND_CROWD_CELL_BED: aux = (agent_count_f, clash_rate_hz, torch_count_f, warcry_energy).
-        // Exact sqrt(N) incoherent pressure summation (+3 dB per doubling, zero clipping!).
+        // Broadband multi-band storm/crowd soundscape (ZERO static sine-wave buzz!):
+        //   b.x = mid-band crowd roar/rain wash (~750 Hz LP), b.y = deep marching footfall rumble (~95 Hz LP),
+        //   b.z = slow wind/crowd swell modulation (~3 Hz LP), b.w = band-passed distant warcry murmur.
         let n_agents = max(aux.x, 0.0);
-        let inc_scale = sqrt(n_agents) * 0.015;
+        let inc_scale = sqrt(n_agents) * 0.011;
         let clash_rate = max(aux.y, 0.0);
         let torch_n = max(aux.z, 0.0);
         let warcry = max(aux.w, 0.0);
 
-        let march_lp = dt / (dt + 0.0014);
-        b.x += march_lp * (rng - b.x);
-        b.y += march_lp * (b.x - b.y);
-        let march = b.y * 1.45;
+        let rng2 = spatial_hash_f(emitter_id * 2246822519u + sample_idx * 3266489917u + 53u);
+        b.x += (dt / (dt + 0.00022)) * (rng - b.x);
+        b.y += (dt / (dt + 0.00180)) * (b.x - b.y);
+        b.z += (dt / (dt + 0.05500)) * (rng2 - b.z);
+        b.w += (dt / (dt + 0.00055)) * ((b.x - b.y) - b.w);
 
-        let p_trig = clamp(clash_rate * dt, 0.0, 0.05);
+        let swell = 0.72 + 0.45 * clamp(b.z * 3.5, -0.5, 0.8);
+        let march = b.y * 1.95 * swell;
+        // Distant storm rain & thousands of shouting voices = band-passed turbulent noise, NEVER a pure oscillator!
+        let roar_bed = b.w * (0.65 + 0.85 * warcry) * swell;
+
+        // Sparse stochastic damped steel clinks inside the sector (short metallic ping, fast decay).
+        let p_trig = clamp(clash_rate * dt * 0.45, 0.0, 0.015);
         if spatial_hash_u01(emitter_id * 97u + sample_idx * 131u) < p_trig {
-            a.z = clamp(a.z + 0.65, 0.0, 1.5);
+            a.z = clamp(a.z + 0.45, 0.0, 0.9);
+            a.y = 1480.0 + 1120.0 * spatial_hash_u01(emitter_id * 17u + sample_idx * 29u);
         }
-        a.x += SP_TAU * (1640.0 + 380.0 * spatial_hash_f(emitter_id + 3u)) * dt;
+        let ring_f = select(1820.0, a.y, a.y > 400.0);
+        a.x += SP_TAU * ring_f * dt;
         if a.x >= SP_TAU { a.x -= SP_TAU; }
-        a.z *= exp(-dt / 0.045);
-        let clash = a.z * (0.65 * sin(a.x) + 0.35 * sin(a.x * 2.37));
+        a.z *= exp(-dt / 0.028);
+        let clash = a.z * (0.55 * sin(a.x) + 0.45 * sin(a.x * 2.71)) * (0.7 + 0.3 * b.x);
+        let torch = sqrt(torch_n) * 0.012 * (b.x - b.y) * smoothstep(0.65, 0.98, abs(rng2));
 
-        a.y += SP_TAU * (155.0 + 35.0 * spatial_hash_f(emitter_id + 11u)) * dt;
-        if a.y >= SP_TAU { a.y -= SP_TAU; }
-        let chorus = warcry * (0.5 * sin(a.y) + 0.3 * sin(a.y * 2.02) + 0.2 * sin(a.y * 3.95)) * (0.6 + 0.4 * b.x);
-        let torch = sqrt(torch_n) * 0.025 * (rng - b.x) * step(0.92, abs(rng));
-
-        out = inc_scale * (0.55 * march + 0.35 * clash + 0.30 * chorus) + torch;
+        out = inc_scale * (0.65 * march + 0.50 * roar_bed + 0.28 * clash) + torch;
     } else if kind == 4u {
-        a.x += SP_TAU * 1280.0 * dt;
-        a.y += SP_TAU * 2890.0 * dt;
+        a.x += SP_TAU * (1340.0 + 280.0 * spatial_hash_f(emitter_id + 5u)) * dt;
+        a.y += SP_TAU * (3120.0 + 440.0 * spatial_hash_f(emitter_id + 13u)) * dt;
         if a.x >= SP_TAU { a.x -= SP_TAU; }
         if a.y >= SP_TAU { a.y -= SP_TAU; }
-        a.z *= exp(-dt / 0.11);
-        a.w *= exp(-dt / 0.012);
-        let steel = a.z * (0.45 * sin(a.x) + 0.30 * sin(a.y) + 0.25 * sin(a.x * 3.17));
-        out = clamp(energy, 0.0, 4.0) * (0.35 * steel + 0.20 * a.w * rng);
-    } else if kind == 8u {
-        a.x += SP_TAU * 52.0 * dt;
-        if a.x >= SP_TAU { a.x -= SP_TAU; }
-        let decay_s = clamp(aux.w, 0.15, 2.5);
-        a.z *= exp(-dt / decay_s);
+        a.z *= exp(-dt / 0.085);
         a.w *= exp(-dt / 0.008);
-        b.x += (dt / (dt + 0.0022)) * (rng - b.x);
-        out = clamp(energy, 0.0, 4.0) * (0.55 * a.z * (sin(a.x) + 0.65 * b.x) + 0.35 * a.w * rng);
+        b.x += (dt / (dt + 0.00018)) * (rng - b.x);
+        let steel = a.z * (0.45 * sin(a.x) + 0.30 * sin(a.y) + 0.25 * sin(a.x * 2.83));
+        out = clamp(energy, 0.0, 3.0) * (0.32 * steel + 0.22 * a.w * b.x);
+    } else if kind == 8u {
+        // Broadband seismic detonation & rolling thunder shockwave (no static 52 Hz sine drone!).
+        let decay_s = clamp(aux.w, 0.25, 2.5);
+        a.z *= exp(-dt / decay_s);
+        a.w *= exp(-dt / 0.016);
+        b.x += (dt / (dt + 0.0038)) * (rng - b.x);
+        b.y += (dt / (dt + 0.0012)) * (rng - b.y);
+        b.z += (dt / (dt + 0.0003)) * (rng - b.z);
+        let sub_boom = b.x * 2.4 * a.z;
+        let crack = b.z * 0.85 * a.w + (b.y - b.x) * 1.15 * a.z;
+        out = clamp(energy, 0.0, 3.5) * (sub_boom + crack);
     } else if kind == 2u {
         let f0 = clamp(aux.z, 26.0, 260.0);
         let drive = clamp(energy, 0.0, 2.0);

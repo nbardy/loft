@@ -23,12 +23,12 @@ OUT.mkdir(parents=True, exist_ok=True)
 AUDIO_JSON = OUT / "audio_signals.json"
 
 STILLS = [
-    ("still_01_rest_lookdev", "1. Rest Look-Dev (v1.2 Seam-Coupled Basalt-Obsidian Fissures)", 0.00, 1.0, "1024x1024", 32, 2.0),
-    ("still_02_beat2_rim_grab", "2. Beat 2 Rim Grab (2.05s - Jagged Basalt Cliffs & Cracked Magma)", 2.05, 0.0, "1280x720", 32, 2.0),
-    ("still_03_beat3a_vault_apex", "3. Beat 3a Vault Apex (3.00s - Airborne Over Cooling Lava Crust)", 3.00, 0.0, "1280x720", 32, 2.0),
-    ("still_04_beat3b_ground_slam", "4. Beat 3b Ground Slam (3.66s - Carved Basalt Rifts & Magma Bounce)", 3.66, 0.0, "1280x720", 32, 2.0),
-    ("still_05_beat4_moai_roar", "5. Beat 4 Obsidian Roar (4.28s - Orbital Fissures & Furnace Jaw)", 4.28, 0.0, "1280x720", 32, 2.0),
-    ("still_06_beat5_wizard_erupt", "6. Beat 5 Pyroclastic Eruption (7.05s - Turbulent Ash Plume & Bombs)", 7.05, 0.0, "1280x720", 32, 2.0),
+    ("still_01_rest_lookdev", "1. Rest Look-Dev (v1.2 Tumbled/Fractured Volcanic Obsidian)", 0.00, 1.0, "1024x1024", 32, 0.0),
+    ("still_02_beat2_rim_grab", "2. Beat 2 Rim Grab (2.05s - Rough Basalt Cliffs & Cracked Magma)", 2.05, 0.0, "1280x720", 32, 0.0),
+    ("still_03_beat3a_vault_apex", "3. Beat 3a Vault Apex (3.00s - Airborne Over Cooling Lava Crust)", 3.00, 0.0, "1280x720", 32, 0.0),
+    ("still_04_beat3b_ground_slam", "4. Beat 3b Ground Slam (3.66s - Carved Basalt Rifts & Magma Bounce)", 3.66, 0.0, "1280x720", 32, 0.0),
+    ("still_05_beat4_moai_roar", "5. Beat 4 Obsidian Roar (4.28s - Blazing Eyes, Orbital Fissures & Furnace Jaw)", 4.28, 0.0, "1280x720", 32, 0.0),
+    ("still_06_beat5_wizard_erupt", "6. Beat 5 Pyroclastic Eruption (7.05s - Open Amphitheater, Ash Plume & Bombs)", 7.05, 0.0, "1280x720", 32, 0.0),
 ]
 
 VARIANT_COMPARE = [
@@ -41,16 +41,16 @@ VARIANT_COMPARE = [
 def main():
     t0 = time.time()
     sig = json.loads(AUDIO_JSON.read_text())
-    rows24 = sig["rates"]["24"]["rows"]
-    # Pad/trim to exact 205 capacity declared in epic_movie.loft
-    if len(rows24) < 205:
-        rows24 = rows24 + [[0.0, 0.0, 0.0, 0.0]] * (205 - len(rows24))
+    rows120 = sig["rates"]["120"]["rows"] if "120" in sig.get("rates", {}) else sig["rates"]["24"]["rows"]
+    # Pad/trim to exact 1024 capacity declared in epic_movie.loft (120 Hz AudioSignals)
+    if len(rows120) < 1024:
+        rows120 = rows120 + [[0.0, 0.0, 0.0, 0.0]] * (1024 - len(rows120))
     else:
-        rows24 = rows24[:205]
+        rows120 = rows120[:1024]
 
     records = []
     with server(HERE / "epic_movie.loft", OUT) as post:
-        post("table", {"table": "AudioSignals", "replace": True, "rows": rows24})
+        post("table", {"table": "AudioSignals", "replace": True, "rows": rows120})
         for sid, title, sim_t, shot_mode, dims, spp, obs_fin in STILLS:
             st0 = time.time()
             png_name = f"{sid}.png"

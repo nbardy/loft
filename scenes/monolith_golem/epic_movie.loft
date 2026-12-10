@@ -20,8 +20,8 @@ param hero_readback: f = 0 in 0..3
 param sim_time: f = -1.0 in -1.0..10.0
 # 0 = Emerge 01 5-beat Volcano Director's Cut, 1 = Rest Studio Look-Dev Verification Still.
 param shot_mode: f = 0.0 in 0.0..1.0
-# 0 = v1.2 Tumbled/Fractured Glass, 1 = v1.2 Whisper Obsidian Veil, 2 = v1.2 Seam-Coupled Basalt-Obsidian Fissures (default).
-param obsidian_finish: f = 2.0 in 0.0..2.0
+# 0 = v1.2 Tumbled/Fractured Volcanic Glass (default), 1 = v1.2 Whisper Obsidian Veil, 2 = v1.2 Seam-Coupled Basalt-Obsidian Fissures.
+param obsidian_finish: f = 0.0 in 0.0..2.0
 
 fn samples() -> f = path_count
 fn diagnostic() -> f = hero_readback

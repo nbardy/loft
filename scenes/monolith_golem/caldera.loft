@@ -40,11 +40,14 @@ pub fn caldera_relief(x: f, z: f, f_n: f, hills: f, ridge: f, crag: f, slam_crac
   # Physically carved Beat-3b slam fracture trench recessed DOWNWARD into the foreground basalt!
   let crack_trench = -0.11 * slam_crack * fg_zone
 
-  # Monumental serrated stratovolcano caldera walls & jagged peaks rising 14..32 m in background!
+  # Monumental serrated stratovolcano caldera amphitheater wrapping BEHIND the volcano (z < -1.5)
+  # so the foreground camera side (+z up to z = +10) stays 100% unobstructed across all 5 beats!
   let outer_r = sqrt(x * x * 0.72 + (z + 4.8) * (z + 4.8) + 0.00001)
-  let back_bias = 0.55 + 0.85 * smoothstep(-1.0, -14.0, z)
-  let mid_cliff = smoothstep(6.8, 15.5, outer_r) * (2.6 + 6.8 * ridge * hills + 3.8 * crag * crag) * back_bias
-  let far_peak = smoothstep(15.0, 34.0, outer_r) * (5.2 + 16.5 * ridge * ridge + 8.5 * hills * crag) * back_bias
+  let rear_arc = smoothstep(2.2, -4.5, z)
+  let flank_arc = smoothstep(4.5, 11.5, abs(x)) * smoothstep(5.5, -1.5, z)
+  let back_bias = clamp(rear_arc + 0.55 * flank_arc, 0.0, 1.0)
+  let mid_cliff = smoothstep(7.2, 16.5, outer_r) * (1.8 + 4.6 * ridge * hills + 2.4 * crag * crag) * back_bias
+  let far_peak = smoothstep(16.0, 36.0, outer_r) * (3.6 + 11.5 * ridge * ridge + 5.8 * hills * crag) * rear_arc
 
   inner_pit + rim_h + rock_shelf + crack_trench + mid_cliff + far_peak
 }
@@ -105,15 +108,15 @@ pub fn caldera_env(d: rgb, erup: f) -> rgb {
 
 # Cracked black cooling pahoehoe lava crust plates floating over incandescent Planck magma!
 pub fn caldera_lava_radiance(crust_noise: f, crack_ridge: f, erup: f) -> rgb {
-  # Narrow incandescent molten seams between dark cooling basalt plates
-  let open = smoothstep(0.54, 0.92, crack_ridge + 0.22 * crust_noise + 0.14 * erup)
-  let deep_seam = smoothstep(0.76, 0.98, crack_ridge + 0.16 * erup)
-  let crust = [0.022, 0.018, 0.020] * (0.6 + 0.8 * crust_noise)
-  let boost = 1.0 + 0.75 * erup
+  # Narrow incandescent molten seams between dark cooling basalt plates — bold glowing volcanic furnace!
+  let open = smoothstep(0.42, 0.86, crack_ridge + 0.24 * crust_noise + 0.18 * erup)
+  let deep_seam = smoothstep(0.68, 0.96, crack_ridge + 0.20 * erup)
+  let crust = [0.018, 0.016, 0.019] * (0.55 + 0.75 * crust_noise)
+  let boost = 1.35 + 1.15 * erup
   let molten = [
-    (3.8 * open + 5.5 * deep_seam) * boost,
-    (0.78 * open * open + 2.9 * deep_seam * deep_seam) * boost,
-    (0.06 * open * open + 0.85 * deep_seam * deep_seam * deep_seam) * boost
+    (5.2 * open + 7.8 * deep_seam) * boost,
+    (1.15 * open * open + 4.2 * deep_seam * deep_seam) * boost,
+    (0.09 * open * open + 1.25 * deep_seam * deep_seam * deep_seam) * boost
   ]
   crust * (1.0 - open * 0.85) + molten
 }

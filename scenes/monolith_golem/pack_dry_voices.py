@@ -117,12 +117,26 @@ def slice_stem(
     return seg
 
 
-def normalize_dry(seg: np.ndarray, target_peak: float = 0.86) -> np.ndarray:
+def one_pole_lp(x: np.ndarray, fc_hz: float) -> np.ndarray:
+    rc = 1.0 / (2.0 * math.pi * fc_hz)
+    dt = 1.0 / SR
+    a = dt / (rc + dt)
+    lp = np.empty_like(x)
+    s = 0.0
+    for i in range(len(x)):
+        s += a * (x[i] - s)
+        lp[i] = s
+    return lp
+
+
+def normalize_dry(seg: np.ndarray, target_peak: float = 0.72) -> np.ndarray:
+    # Gentle 9.5 kHz air-absorption LP prevents harsh digital slew spikes across stacked dry voices.
+    seg = one_pole_lp(seg - float(np.mean(seg)), 9500.0)
     seg = seg - float(np.mean(seg))
     peak = float(np.max(np.abs(seg))) if seg.size else 0.0
     if peak > 1e-9:
-        seg = seg * (target_peak / peak)
-    return np.clip(seg, -0.95, 0.95)
+        seg = seg * (min(target_peak, 0.72) / peak)
+    return np.clip(seg, -0.78, 0.78)
 
 
 def pack_emerge_tables(out_path: Path, stem_root: Path | None = None) -> dict:

@@ -142,12 +142,22 @@ struct WorldFrag { @location(0) color: vec4f, @builtin(frag_depth) depth: f32 }
     var beacon = 0;
 
     if rd.y < -1e-5 { best = -ro.y / rd.y; kind = 1; }
-    // Valley sides: |x| = 322 + 0.6 y.
+    // Valley sides: craggy displaced storm canyon cliffs (eliminates razor-straight geometric ramp edges).
     for (var side = -1.0; side <= 1.0; side += 2.0) {
-        let denom = side * rd.x - 0.6 * rd.y;
-        let tc = -(side * ro.x - 322.0 - 0.6 * ro.y) / denom;
-        if denom > 1e-5 && tc > 0.0 && tc < best && ro.y + rd.y * tc >= 0.0 {
-            best = tc; kind = 2; n = normalize(vec3f(-side, 0.6, 0.0));
+        let denom = side * rd.x - 0.58 * rd.y;
+        let tc0 = -(side * ro.x - 318.0 - 0.58 * ro.y) / denom;
+        if denom > 1e-5 && tc0 > 0.0 && tc0 < best {
+            let p0 = ro + rd * tc0;
+            let crag = 28.0 * (crowd_fbm2(vec2f(p0.z * 0.012, p0.y * 0.025) + side * 4.7) - 0.45)
+                     + 12.0 * (crowd_fbm2(vec2f(p0.z * 0.038, p0.y * 0.065) - side * 2.1) - 0.5);
+            let tc = -(side * ro.x - (324.0 + crag) - 0.58 * ro.y) / denom;
+            let ph = ro + rd * tc;
+            let ridge_top = 150.0 + 95.0 * crowd_fbm2(vec2f(ph.z * 0.008 + side * 3.1, 1.7));
+            if tc > 0.0 && tc < best && ph.y >= 0.0 && ph.y < ridge_top {
+                best = tc; kind = 2;
+                let slope_n = vec3f(-side, 0.58, 0.22 * (crowd_noise2(ph.zy * 0.05) - 0.5));
+                n = normalize(slope_n);
+            }
         }
     }
     // The fortress lies in one box. March only the ray's span inside it.

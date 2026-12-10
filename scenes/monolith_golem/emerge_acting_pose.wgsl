@@ -1013,9 +1013,13 @@ fn solve_golem_pose(@builtin(global_invocation_id) gid: vec3u) {
   // Clean interpolated 120 Hz CurrentAudio[0..1] (rumble, roar_peak, impact_shock, hf_crackle)
   // drives non-contact visual polish (eye/fissure glow, jaw tremor, camera micro-shake) while
   // preserving exact 0.00 mm kinematic contacts across all 65 obsidian monolith blocks!
-  let live_rumble  = clamp(audio_live.x, 0.0, 1.35);
-  let live_roar    = clamp(audio_live.y, 0.0, 1.35);
-  let live_shock   = clamp(audio_live.z, 0.0, 1.35);
+  // Kinematic beat floor ensures blazing Beat 4-5 eyes/fissures/furnace even in standalone stills!
+  let kin_rumble = clamp(0.18 + 0.55 * out_volcano.x + 0.45 * out_volcano.w, 0.0, 1.0);
+  let kin_roar   = clamp(sm5(4.02, 4.24, target_t) * (1.0 - sm5(5.55, 6.05, target_t)) + 0.72 * out_volcano.x, 0.0, 1.0);
+  let kin_shock  = clamp(out_volcano.w + 0.65 * out_volcano.x, 0.0, 1.0);
+  let live_rumble  = clamp(max(audio_live.x, kin_rumble), 0.0, 1.35);
+  let live_roar    = clamp(max(audio_live.y, kin_roar), 0.0, 1.35);
+  let live_shock   = clamp(max(audio_live.z, kin_shock), 0.0, 1.35);
   let live_crackle = clamp(audio_live.w, 0.0, 1.35);
   let shock_onset  = clamp(abs(audio_deriv.z), 0.0, 12.0);
 
