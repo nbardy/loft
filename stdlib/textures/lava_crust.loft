@@ -1,0 +1,34 @@
+use stdlib::textures::gabor::{gabor_kernel}
+
+# A tile spans 4 m in both directions. X runs across the flow, V downstream.
+# Relief = height (m), temperature (K), exposed melt fraction, vesicle depth [0,1].
+# Normal = signed tangent XYZ (+Z out of surface), perceptual roughness.
+# Periodic channel centre and half-width in tile coordinates.
+pub fn lava_channel(y: f) -> v2 {
+  [0.5+0.082*sin(6.2831853*y)+0.032*sin(6.2831853*(2.0*y+0.18)),
+   0.105+0.041*sin(6.2831853*(y-0.13))+0.025*sin(6.2831853*(2.0*y+0.28))]
+}
+# A finite rotation following the curl of a compact radial stream function.
+pub fn lava_vortex(p:v2,center:v2,period:v2,radius:f,turn:f) -> v2 =
+  wgsl(p:v2,center:v2,period:v2,radius:f,turn:f) -> v2 {
+    let d=(fract((p-center)/period+0.5)-0.5)*period;
+    let u=max(0.0,1.0-dot(d,d)/(radius*radius));
+    let angle=turn*u*u*u;
+    let cs=cos(angle);let sn=sin(angle);
+    return p+vec2f(cs*d.x-sn*d.y,sn*d.x+cs*d.y)-d;
+  }
+pub target LavaRelief: rgba16f 1024x1024
+pub target LavaNormal: rgba16f 1024x1024
+struct LavaFlag { ready: u }
+
+pub schedule bake_lava_crust(melt_kelvin = 1500.0) {
+  table(LavaReady,row: LavaFlag,capacity: 256)
+  pass deform_crust reads [FrameUniform] writes [LavaRelief,LavaReady] {
+    dispatch("lava_crust.wgsl","deform",[16,16,1],src: "unused_relief",dst: "LavaRelief",
+      melt_kelvin: melt_kelvin,channel: lava_channel,vortex: lava_vortex,noise: "gabor.wgsl",gabor_kernel: gabor_kernel)
+  }
+  pass crust_normals reads [FrameUniform,LavaRelief] writes [LavaNormal,LavaReady] {
+    dispatch("lava_crust.wgsl","normals",[16,16,1],src: "LavaRelief",dst: "unused_relief",
+      melt_kelvin: melt_kelvin,channel: lava_channel,vortex: lava_vortex,noise: "gabor.wgsl",gabor_kernel: gabor_kernel)
+  }
+}

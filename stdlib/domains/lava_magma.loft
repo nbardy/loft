@@ -1,0 +1,32 @@
+use stdlib::textures::lava_crust::{LavaRelief,LavaNormal,lava_channel,lava_vortex}
+
+# Linear sRGB primaries, Y in cd/m². The 256-entry table covers 300..1500 K.
+# A consumer includes lava_magma.wgsl and openpbr_mx.wgsl, binds LavaSpectrum
+# read-only, and sets access/store as in smoke_lava.loft.
+struct LavaRadiance { value: v4 }
+# Diffuse single bounce stored in the crust's moving material coordinates.
+# RGB is outgoing linear radiance, alpha is cosine-weighted sky visibility.
+pub target LavaBounce: rgba16f 1024x1024
+struct BounceFlag { ready: u }
+pub schedule bake_lava_transport(emissivity = 1.0) {
+  table(LavaSpectrum,row: LavaRadiance,capacity: 256)
+  pass planck_table reads [FrameUniform] writes [LavaSpectrum] {
+    dispatch("lava_magma.wgsl","integrate_spectrum",4,access: "read_write",emissivity: emissivity,
+      store: "LavaSpectrum[i]=vec4f(lava_blackbody(k)*{{EMISSIVITY}},1);",channel: lava_channel,vortex: lava_vortex,bounce_out: "LavaBounce",materialx: "../ref/openpbr_mx.wgsl")
+  }
+  table(LavaBounceReady,row: BounceFlag,capacity: 256)
+  pass crust_irradiance reads [LavaSpectrum,LavaRelief,LavaNormal] writes [LavaBounce,LavaBounceReady] {
+    dispatch("lava_magma.wgsl","scatter_heat",[16,16,1],access: "read",store: "",
+      channel: lava_channel,vortex: lava_vortex,bounce_out: "LavaBounce",materialx: "../ref/openpbr_mx.wgsl")
+  }
+}
+
+# Typed callbacks for authored shaders including the companion template.
+pub fn lava_radiance(k: f) -> rgb =
+  wgsl(k: f) -> rgb { return lava_radiance(k); }
+pub fn lava_uv(p: v2, time: f) -> v2 =
+  wgsl(p: v2, time: f) -> v2 { return lava_uv(p,time); }
+pub fn lava_basalt(n: rgb, v: rgb, l: rgb, rough: f, pit: f) -> rgb =
+  wgsl(n: rgb, v: rgb, l: rgb, rough: f, pit: f) -> rgb { return lava_basalt(n,v,l,rough,pit); }
+pub fn lava_glass(n:rgb,v:rgb,rough:f,visibility:f) -> rgb =
+  wgsl(n:rgb,v:rgb,rough:f,visibility:f) -> rgb { return lava_glass(n,v,rough,visibility); }
