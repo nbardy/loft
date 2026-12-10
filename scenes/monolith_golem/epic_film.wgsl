@@ -1,3 +1,4 @@
+// Clean ACES Filmic Tone Mapping + Smooth Dual-Ring Gaussian Bloom (zero spiky starburst dots).
 @group(1) @binding(0) var TransportHdr: texture_2d<f32>;
 
 @vertex fn vs_film(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
@@ -16,25 +17,25 @@ fn sample_at(p: vec2i) -> vec4f {
     any((bitcast<vec3u>(c.rgb) & vec3u(0x7f800000u)) == vec3u(0x7f800000u));
   if invalid { return vec4f(1.0, 0.0, 1.0, 1.0); }
   if {{AUDIT}}() > 0.5 { return vec4f(0.0, 0.0, 0.0, 1.0); }
-  var sum = c.rgb;
-  var total = 1.0;
+
+  let pitch = f32(frame.size.y) / 720.0;
   var bloom = vec3f(0.0);
-  let pitch = f32(frame.size.y) / 540.0;
-  for (var i = 0u; i < 12u; i++) {
-    let a = 2.399963 * f32(i);
-    let offset = vec2f(cos(a), sin(a));
-    let tap = sample_at(p + vec2i(round(offset * pitch * (2.0 + 1.43 * f32(i))))).rgb;
-    bloom += tap * (1.0 - 1.0 / max(1.0, max(tap.x, max(tap.y, tap.z))));
-    if i < 4u {
-      let near = sample_at(p + vec2i(round(offset)));
-      let w = 0.15 * exp(-80.0 * abs(near.a - c.a) - 10.0 * length(near.rgb - c.rgb));
-      sum += w * near.rgb;
-      total += w;
-    }
+  var bw = 0.0;
+  // Smooth two-ring Gaussian bloom for molten lava/eruption highlights only (threshold > 1.15)
+  for (var i = 0u; i < 16u; i++) {
+    let a = (6.2831853 / 8.0) * f32(i & 7u) + select(0.0, 0.392699, i >= 8u);
+    let rad = select(3.2, 8.5, i >= 8u) * pitch;
+    let w = select(1.0, 0.45, i >= 8u);
+    let tap = sample_at(p + vec2i(round(vec2f(cos(a), sin(a)) * rad))).rgb;
+    let luma = max(tap.x, max(tap.y, tap.z));
+    let excess = max(0.0, luma - 1.15) / max(luma, 1e-4);
+    bloom += w * tap * excess;
+    bw += w;
   }
-  let x = sum / total + 0.072 * bloom / 12.0;
+
+  let x = max(vec3f(0.0), c.rgb) + 0.068 * (bloom / max(bw, 1.0));
   let film = x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14);
   let uv = px.xy / vec2f(frame.size.xy);
-  let v = pow(max(0.0001, 16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y)), 0.038);
-  return vec4f(clamp(film * v, vec3f(0.0), vec3f(0.991)), 1.0);
+  let v = pow(max(0.0001, 16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y)), 0.032);
+  return vec4f(clamp(film * v, vec3f(0.0), vec3f(0.992)), 1.0);
 }

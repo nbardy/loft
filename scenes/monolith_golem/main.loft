@@ -39,10 +39,10 @@ struct RayBlock {
   x: v4, y: v4, z: v4, ab: v4, a_b: v4, bc: v4, b_c: v4, ac: v4, a_c: v4, abc: v4, a_bc: v4
 }
 
-# LOCKED HERO HEAD — Hewed Moai Obsidian Monolith (block-totem + flared gorilla nostrils ONLY;
-# ZERO round bowling-ball cranium, ZERO gorilla lips!). Chiseled tapered volcanic slab,
-# heavy cantilevered Moai brow lintel, deep shadowed eye caves, flared carved stone nostrils,
-# hollowed angular cheek planes, and a sheer lipless stone furnace jaw on roar.
+# Sculpted Iconic Obsidian Monolith Golem Head (gorilla-inspired stone totem):
+# preserves the signature faceted monolith cranium & crown split from our best Continuum Obsidian
+# renders, with a fierce level stoic brow, chiseled stone nose & flared nostrils, deep eye sockets,
+# and a clean lipless monolithic jaw cleft that drops open into a furnace roar on Beats 4-5.
 pub fn head_sculpt(q: p3@World, brow: f, drop: f, gape: f) -> f {
   let v = q - [-0.06, 2.08, 0.73]@World
   let x = v.x + 0.067 * v.y
@@ -50,56 +50,45 @@ pub fn head_sculpt(q: p3@World, brow: f, drop: f, gape: f) -> f {
   let z = v.z - 0.085 * v.x
   # Euclidean norm preserves unit Lipschitz slope across the symmetry plane.
   let a = length([x, 0.017320508])
-
-  # 1. Hewed tapered Moai volcanic obsidian monolith slab (flat slanted top, angular rock facets).
-  let w_slab = 0.435 - 0.085 * clamp(y + 0.35, 0.0, 0.90)
-  let slab0 = round_box(v3(x, y - 0.01 + 0.25 * drop, z + 0.02)@World, [w_slab, 0.54, 0.41], 0.036)
-  # Cleaved back-cranium, neck undercut, side-temple chamfers, slanted Moai top & crisp chin plane.
-  let c1 = smax(slab0, -0.78 * z + 0.56 * y - 0.52, 0.025)
-  let c2 = smax(c1, -0.82 * z - 0.52 * y - 0.46, 0.028)
-  let c3 = smax(c2, 0.68 * a - 0.72 * z - 0.49, 0.025)
-  let c4 = smax(c3, 0.78 * a + 0.60 * z - 0.57, 0.024)
-  let c5 = smax(c4, y - 0.49 + 0.24 * (z + 0.08), 0.022)
-  let block = smax(c5, -y - 0.49 - 0.22 * gape - 0.16 * z, 0.020)
-
-  # 2. Heavy cantilevered flat Moai brow lintel overhanging deep recessed shadow eye caves.
-  let brow0 = round_box(v3(x, y - 0.23, z - 0.23 - brow)@World, [0.42, 0.095, 0.25], 0.022)
-  let brow1 = smax(brow0, 0.32 * y + 0.94 * z - 0.53 - brow, 0.016)
-  let brow_ridge = smax(brow1, 0.72 * a + 0.68 * z - 0.56 - brow, 0.018)
-
-  # Deep rectangular eye alcoves aligned cleanly to ember_center(0/1) sockets.
-  let eye_cave = round_box(v3(a - 0.225, y - 0.068, z - 0.35)@World, [0.135, 0.072, 0.18], 0.018)
-  let cheek_cut = round_box(v3(a - 0.345, y + 0.15, z - 0.26)@World, [0.11, 0.17, 0.14], 0.028)
-  let carved = ssub(ssub(smin(block, brow_ridge, 0.024), eye_cave, 0.018), cheek_cut, 0.028)
-
-  # 3. Chiseled stone nasal prism + bold flared obsidian gorilla nostrils ONLY (zero fleshy pad!).
-  let u_n = clamp((0.20 - y) / 0.32, 0.0, 1.0)
-  let bridge_w = 0.068 + 0.072 * u_n
-  let bridge0 = round_box(v3(x, y - 0.04, z - (0.30 + 0.075 * u_n))@World, [bridge_w, 0.20, 0.13], 0.024)
-  let bridge = smax(bridge0, 0.90 * (z - 0.445) - 0.36 * (y + 0.12), 0.016)
-  let fw = 0.125 + 0.022 * gape
-  let wing0 = round_box(v3(a - fw, y + 0.108, z - 0.365 + 0.42 * (a - fw))@World, [0.078, 0.062, 0.105], 0.026)
-  let wing = smax(wing0, -(y + 0.168), 0.014)
-  let with_nose = smin(carved, smin(bridge, wing, 0.032), 0.042)
-
-  # Deeply drilled, upward-flaring gorilla nostril vents carved directly into stone wings.
-  let nx_c = 0.120 + 0.016 * gape
-  let ny_c = -0.130
-  let lx = (a - nx_c) * 0.88 - (y - ny_c) * 0.47
-  let ly = (a - nx_c) * 0.47 + (y - ny_c) * 0.88
-  let nostril = ellipsoid(v3(lx, ly, z - 0.428)@World, [0.052 + 0.014 * gape, 0.035 + 0.010 * gape, 0.095])
-  let face = ssub(with_nose, nostril, 0.010)
-
-  # 4. Stark lipless stone furnace jaw cleft (razor architectural slot at rest, drops open on roar).
-  let open_h = 0.016 + 0.140 * gape
-  let cy = -0.30 - 0.050 * gape
-  let slot0 = round_box(v3(x, y - cy, z - 0.37)@World, [0.245 + 0.035 * gape, open_h, 0.22 + 0.05 * gape], 0.009)
-  let slot = smax(slot0, (a - 0.265) * 0.88 - (y - cy) * 0.42, 0.008)
-  let jaw_cut = smax(face, -slot, 0.009)
-
-  # 5. Asymmetric cleaved obsidian crown fissure.
-  let crown_split = max(abs(x - 0.09 + 0.14 * y) - 0.011, max(0.24 - y, 0.06 - z))
-  smax(jaw_cut, -crown_split, 0.008)
+  let cr = ellipsoid(v3(x, y - 0.10, z + 0.02)@World, [0.55, 0.55, 0.44])
+  let forehead = smax(cr, y * 0.66 + z * 0.75 - 0.49, 0.036)
+  let skull0 = smax(forehead, a * 0.88 + z * 0.47 - 0.506, 0.040)
+  # Subtle angular crown bevels so the cranium catches razor obsidian facets cleanly.
+  let skull = smax(skull0, 0.74 * y - 0.67 * z - 0.48, 0.036)
+  let jaw = ellipsoid(v3(x, y + 0.24 + drop, z - 0.105)@World, [0.425, 0.30, 0.35])
+  let chin = smax(jaw, 0.86 * z - 0.49 * y - 0.52, 0.032)
+  # Level stoic brow lintel (zero sad droop) overhanging deep obsidian eye sockets.
+  let brow_p = v3(a - 0.235, y - 0.230 + 0.05 * a, z - 0.340 + 0.30 * a - brow)@World
+  let brow0 = round_box(brow_p, [0.256, 0.114, 0.180], 0.064)
+  let brow_ridge = smax(brow0, 0.54 * y + 0.82 * z + 0.23 * a - 0.524 - brow, 0.022)
+  let cheek_p = v3(a - 0.336 - 0.25 * y, y + 0.062 - 0.29 * (a - 0.32), z - 0.290 + 0.55 * (a - 0.32))@World
+  let cheek0 = round_box(cheek_p, [0.135, 0.158, 0.132], 0.074)
+  let cheek = smax(cheek0, 0.52 * a + 0.79 * z - 0.28 * y - 0.496, 0.022)
+  # Chiseled monolithic nasal keel + flared carved obsidian gorilla nostrils.
+  let bridge_p = v3(x, y + 0.005, z - 0.388 + 0.16 * y)@World
+  let bridge0 = smax(round_box(bridge_p, [0.106, 0.215, 0.148], 0.062), 0.65 * a + 0.75 * z - 0.422, 0.016)
+  let flare_w = 0.098 + 0.018 * gape
+  let alar_p = v3(a - flare_w, y + 0.122, z - 0.432 + 0.24 * a)@World
+  let alar = round_box(alar_p, [0.070, 0.056, 0.078], 0.032)
+  let nose_tip = round_box(v3(x, y + 0.116, z - 0.466)@World, [0.072, 0.044, 0.056], 0.028)
+  let bridge_flared = smin(smin(bridge0, alar, 0.030), nose_tip, 0.028)
+  let nostril_r = 0.034 + 0.012 * gape
+  let nostril = ellipsoid(v3(a - (0.084 + 0.012 * gape), y + 0.146, z - 0.488)@World, [nostril_r, 0.027 + 0.008 * gape, 0.058])
+  let bridge = ssub(bridge_flared, nostril, 0.011)
+  let temple = smin(smin(skull, chin, 0.068), cheek, 0.034)
+  let pocket = ellipsoid(v3(a - 0.237, y - 0.062 + 0.10 * (a - 0.237), z - 0.401)@World, [0.174, 0.101, 0.180])
+  let face = smin(smin(ssub(temple, pocket, 0.032), brow_ridge, 0.032), bridge, 0.038)
+  # Clean lipless carved stone mouth cleft (level stoic line at rest, drops wide open on roar).
+  let aperture = 0.030 + 0.72 * gape
+  let mouth_y = y + 0.262 - 0.04 * x * x + 0.36 * gape
+  let mouth_v = [x * (aperture / (0.275 + 0.22 * gape)),
+    mouth_y, (z - 0.452) * (aperture / (0.100 + 0.92 * gape))]
+  let mouth = if gape > 0.0 { length(mouth_v) - aperture } else {
+    ellipsoid(v3(x, mouth_y, z - 0.452)@World, [0.275, 0.028, 0.102])
+  }
+  let lip = smax(face, -mouth, 0.012)
+  let crown_split = max(abs(x + 0.19 * y - 0.076) - 0.012, max(0.33 - y, 0.17 - z))
+  smax(lip, -crown_split, 0.009)
 }
 
 fn head_field(q: p3@World) -> f = head_sculpt(q,brow_proj,jaw_drop,0.0)
