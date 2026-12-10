@@ -23,25 +23,28 @@ fn intact_fibre(site: StemSite,ng: vec3f,fp: MaterialFootprint,chart_uv: vec2f,
     let history = bark_field(uv,period,vec2f(.21,.48),seed^0xad90177du).x;
     let weather = bark_field(uv,period,vec2f(.046,.15),seed^0x63d83595u).x;
     let exposure = 1.-smoothstep(.002,.021,depth);
-    let shell = exposure*smoothstep(.29,.81,.67*history+.43*weather);
+    let shell = exposure*smoothstep(.25,.73,.76*history+.39*weather);
     // Keep the original fine cedar donor; the cut owns the macro slopes.
     // Pull back raw moments before folding only the unresolved donor variance.
-    let grain = study_chart(uv,period,major,ContinuumStatus[0],false,.46*exposure);
+    let grain = study_chart(uv,period,major,ContinuumStatus[0],false,.58*exposure);
     let m = continuum_reconstruct_moments(continuum_pullback(grain,.67*metric));
     let fibre = vec3f(.25)+grain.pigment_phase.rgb;
-    let bast = fibre*vec3f(.65,.43,.36);
-    let weathered = fibre*vec3f(.78,.80,.83)+vec3f(.018,.018,.020);
-    let wet = mix(vec3f(.030,.011,.008),vec3f(.064,.023,.014),weather);
+    let bast = fibre*vec3f(.74,.49,.38);
+    let weathered = fibre*vec3f(.65,.65,.67)+vec3f(.027,.024,.025);
+    let wet = mix(vec3f(.035,.018,.013),vec3f(.085,.041,.024),weather);
     let recession = smoothstep(.0025,.036,depth);
-    let tint = mix(mix(bast,weathered,shell),wet,.88*recession);
+    // Slightly exposed lips catch the ochre of fresh bast. Recessed
+    // walls keep more of the wetted brown that survives under the rind.
+    let fray = smoothstep(.0015,.006,depth)*(1.-smoothstep(.009,.021,depth));
+    let tint = mix(mix(mix(bast,weathered,shell),bast*1.31,.76*fray),wet,.74*recession);
 
     // Epiphytes follow two habitats: wet root pockets and dry exposed rind.
     let patches = bark_field(uv,period,vec2f(.074,.129),seed^0x17ab8f1u).x;
     let grain_break = bark_field(uv,period,vec2f(.019,.040),seed^0xc32e68bdu).x;
-    let moss = (1.-smoothstep(.10,1.02,y))*smoothstep(.53,.84,patches+.14*grain_break)
-        *(.36+.64*smoothstep(.004,.020,depth));
-    let lichen = .62*exposure*smoothstep(.71,.91,patches+.17*grain_break)
-        *smoothstep(.23,.63,history);
+    let moss = (1.-smoothstep(.10,1.02,y))*smoothstep(.47,.83,patches+.14*grain_break)
+        *(.12+.76*smoothstep(.004,.023,depth));
+    let lichen = .38*smoothstep(.003,.013,depth)*(1.-smoothstep(.019,.036,depth))
+        *smoothstep(.63,.87,patches+.17*grain_break)*smoothstep(.23,.63,history);
     let colonized = mix(mix(tint,vec3f(.19,.21,.182),lichen),
         mix(vec3f(.042,.060,.020),vec3f(.116,.145,.047),grain_break),moss);
     let slope_ws = basis*vec3f(m.mu,0.);

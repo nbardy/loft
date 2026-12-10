@@ -77,7 +77,7 @@ fn stem_uv(site: StemSite) -> vec2f {
 }
 
 fn carved_side(site: StemSite,id: u32,carve: bool) -> f32 {
-    // Cuts can move a surface inward by at most 38 mm. Keep the central
+    // Cuts can move a surface inward by at most 40 mm. Keep the central
     // core and far air cheap, while evaluating around the entire CSG collar.
     if !carve || site.side < -.044 || site.side > .19 { return site.side; }
     let limb_gain = select(.69,1.,id==BOLE);
@@ -104,7 +104,7 @@ fn soil_distance(p: vec3f) -> f32 {
 
 struct SceneField { value: f32, step_m: f32, id: u32 }
 
-fn scene_field(p: vec3f,carve: bool) -> SceneField {
+fn scene_field(p: vec3f,carve: bool,forest: bool) -> SceneField {
     let a = bole_site(p);
     let b = limb_site(p,BRANCH);
     let c = limb_site(p,STUMP);
@@ -112,22 +112,20 @@ fn scene_field(p: vec3f,carve: bool) -> SceneField {
     let branch = max(b.cap,carved_side(b,BRANCH,carve));
     let stump = max(c.cap,carved_side(c,STUMP,carve));
     let tree = join_wood(bole,branch);
-    let soil = soil_distance(p);
+    var soil = 1e4;
+    if !forest { soil = soil_distance(p); }
     let wood = min(tree,stump);
     let value = min(wood,soil);
     var id = select(BRANCH,BOLE,bole<=branch);
     if stump<tree { id=STUMP; }
     if soil<wood { id=SOIL; }
 
-    // For the active shell, |dB/dr|=1 and |dB/da|<2.40 m including
-    // the widest root. The core extension is bounded by 9.0, including
-    // the radial blend and the living-axis drift. Branch/stump and the
-    // smooth union stay inside this bound. Cut-lane x slope is <=2.60
-    // times .128/pitch (<=1 on these stems), and y drift is <.77.
-    // The Cut's .30 shear in side adds at most .78|grad B|; combining
-    // the periodic angle chart (r>=.30 in all active cuts except limbs,
-    // r>=.105 there) gives a padded 25 m/m bound. Above the roots and
-    // inside the active shell the tighter bound is restricted to y>1.35.
+    // The largest chart lip is 1.94 m/m; axial drift and the lip's
+    // centre derivative give <3.1 m/m. Bilinear secants inherit those
+    // component bounds. The .30 depth slip also pulls back through B.
+    // With |grad B| <= 9 in the core extension and r >= .105 on a
+    // carved limb, the largest global bound stays below 25 m/m.
+    // The cheap exterior B branch is a lower envelope of B + H.
     let base_tree = join_wood(max(a.cap,a.side),max(b.cap,b.side));
     let base_stump = max(c.cap,c.side);
     let generic_tree = max(base_tree/9.,tree/select(9.,25.,carve));
@@ -141,8 +139,8 @@ fn scene_field(p: vec3f,carve: bool) -> SceneField {
     let flank = .84*max(0.,min(r_bole-.46,r_branch-.11));
     let stump_shell = .84*max(0.,r_stump-.12);
     let side_tree = min(flank,max(base_tree/4.7,tree/select(4.7,13.4,carve)));
-    let upper_tree = min(max(0.,p.y-1.35),max(base_tree/4.1,tree/select(4.1,13.8,carve)));
-    let side_stump = min(stump_shell,max(base_stump/1.6,stump/select(1.6,11.,carve)));
+    let upper_tree = min(max(0.,p.y-1.35),max(base_tree/4.1,tree/select(4.1,15.,carve)));
+    let side_stump = min(stump_shell,max(base_stump/1.6,stump/select(1.6,13.,carve)));
     let step_wood = min(max(generic_tree,max(side_tree,upper_tree)),max(generic_stump,side_stump));
     return SceneField(value,min(step_wood,soil/1.9),id);
 }
@@ -160,7 +158,9 @@ fn scene_value(p: vec3f,carve: bool,id: u32) -> f32 {
 }
 
 fn scene_normal(p: vec3f,carve: bool,id: u32) -> vec3f {
-    let e = vec2f(.00028,0);
+    // A texel-wide stencil softens the normal kink between bilinear
+    // cells. Intersections and visibility still use the carved volume.
+    let e = vec2f(select(.00028,.0018,carve && id<=STUMP),0);
     let g = vec3f(
         scene_value(p+e.xyy,carve,id)-scene_value(p-e.xyy,carve,id),
         scene_value(p+e.yxy,carve,id)-scene_value(p-e.yxy,carve,id),
