@@ -1,0 +1,461 @@
+# Stormwall siege engines, a paired studio plate in metres. Each local chassis faces +z.
+# The open timber truss and its suspended fire-jar lead the eye across to the low iron roof.
+# Warm key, cool fill, bare matte floor. The bright cuts are bronze wear and active embers.
+use stdlib::geometry::strand::{bez3, bez3_tan, strand_v3, tip_round_s}
+use stdlib::lighting::gtao_gi::{gtao_gi}
+use stdlib::post::bloom::{bloom_present}
+
+const CEDAR: rgb = [0.163, 0.082, 0.040]
+const ENDGRAIN: rgb = [0.235, 0.124, 0.057]
+const BRONZE: rgb = [0.36, 0.235, 0.110]
+const PATINA: rgb = [0.075, 0.235, 0.191]
+const IRON: rgb = [0.134, 0.155, 0.178]
+const EDGE: rgb = [0.262, 0.289, 0.305]
+const LEATHER: rgb = [0.193, 0.080, 0.045]
+const ROPE: rgb = [0.322, 0.227, 0.130]
+const UP: v3 = [0.0, 1.0, 0.0]
+const ACROSS: v3 = [1.0, 0.0, 0.0]
+const FORWARD: v3 = [0.0, 0.0, 1.0]
+const A: v3 = [-6.5, 0.0, 0.0]
+const B: v3 = [6.5, 0.0, 0.0]
+const TURN_A: f = 0.90
+const TURN_B: f = -0.90
+
+fn sabs(x: f) -> f = sqrt(x * x + 0.000001)
+fn smax_k(a: f, b: f, k: f) -> f {
+  let d = a - b
+  0.5 * (a + b + sqrt(d * d + k * k))
+}
+fn smin_k(a: f, b: f, k: f) -> f = -smax_k(-a, -b, k)
+fn ssat(x: f) -> f = smax_k(smin_k(x, 1.0, 0.014), 0.0, 0.014)
+
+fn yaw(p: v3, angle: f) -> v3 {
+  let c = cos(angle)
+  let s = sin(angle)
+  [p.x * c + p.z * s, p.y, p.z * c - p.x * s]
+}
+
+# A swept superellipse gives timber a hewn section and metal fittings rounded edges.
+# The ellipse exponent defines the section. The cross-section closes at the end grain.
+kind Sweep @World (a: v3, b: v3, c: v3, up: v3, start: v2, end: v2, profile: f, tint: rgb, finish: v3) {
+  surface(u, v) grid 24x20 {
+    let section = mix(start, end, ssat(u))
+    let cap = tip_round_s(u, 0.11) * tip_round_s(1.0 - u, 0.11)
+    [strand_v3(bez3(u, a, b, c), bez3_tan(u, a, b, c), up, v, section.x * cap, section.y * cap, profile)]@World
+  }
+  material(p, n, uv) {
+    # Grain follows the timber axis. Wide, weak bands reserve contrast for real joinery.
+    let grain = noise2([uv.x * 4.0, 7.0 * cos(TAU * uv.y) + 4.0 * sin(TAU * uv.y)])
+    let endgrain = 1.0 - smoothstep(0.025, 0.10, min(uv.x, 1.0 - uv.x))
+    ggx(tint * (1.0 + finish.z * (0.30 * (grain - 0.5) + 0.17 * endgrain)), finish.x, finish.y)
+  }
+}
+
+kind Ring @World (center: v3, axis_a: v3, axis_b: v3, rad: v2, section: v2, profile: f, tint: rgb, finish: v2) {
+  surface(u, v) grid 48x16 {
+    let theta = TAU * u
+    let a = axis_a * rad.x
+    let b = axis_b * rad.y
+    let outward = a * cos(theta) + b * sin(theta)
+    let tangent = b * cos(theta) - a * sin(theta)
+    [strand_v3(center + outward, tangent, cross(axis_a, axis_b), v, section.x, section.y, profile)]@World
+  }
+  material(p, n, uv) = ggx(tint, finish.x, finish.y)
+}
+
+kind Fitting @World (center: v3, ax: v3, ay: v3, az: v3, tint: rgb, finish: v2) {
+  surface(u, v) grid 22x14 {
+    let phase = TAU * u
+    let lat = 0.5 * TAU * (v - 0.5)
+    let belt = cos(lat)
+    [center + ax * (belt * cos(phase)) + ay * sin(lat) - az * (belt * sin(phase))]@World
+  }
+  material(p, n, uv) = ggx(tint, finish.x, finish.y)
+}
+
+# The profile turns over into the basin. The bronze straps follow the bulged shell.
+kind Hopper @World (o: v3, turn: f) {
+  surface(u, v) grid 52x42 {
+    let a = TAU * v
+    let outer = 0.64 + 0.36 * smoothstep(0.02, 0.66, u)
+    let return_lip = tip_round_s(u, 0.11) * (1.0 - 0.98 * smoothstep(0.76, 1.0, u))
+    let y = 1.52 + 1.62 * sin(2.49 * u)
+    let cs = cos(a)
+    let sn = sin(a)
+    let x = 0.90 * cs * pow(cs * cs + 0.00001, -0.24)
+    let z = 0.70 * sn * pow(sn * sn + 0.00001, -0.24)
+    [o + yaw([x * outer * return_lip, y, z * outer * return_lip], turn)]@World
+  }
+  material(p, n, uv) {
+    let strap = max(1.0 - smoothstep(0.027, 0.044, abs(uv.x - 0.19)),
+                   1.0 - smoothstep(0.025, 0.043, abs(uv.x - 0.56)))
+    let copper = mix(BRONZE, PATINA, smoothstep(0.34, 0.74, noise2(uv * [11.0, 19.0])))
+    let stave = smoothstep(0.77, 0.97, cos(TAU * (uv.y * 24.0 + 0.06 * uv.x)))
+    ggx(mix(CEDAR * (1.0 - 0.26 * stave), copper, strap), mix(0.84, 0.56, strap), 0.70 * strap)
+  }
+}
+
+kind Boulder @World (center: v3, axes: v3, seed: f) {
+  surface(u, v) grid 24x18 {
+    let a = TAU * u
+    let b = 0.5 * TAU * (v - 0.5)
+    let radial = [cos(b) * cos(a), sin(b), -cos(b) * sin(a)]
+    let fractures = 0.065 * cos(a * 5.0 + seed + b * 2.0) * cos(b)
+    let cleave = 0.10 * sabs(sin(3.0 * b + seed))
+    [center + axes * radial * (0.95 + fractures - cleave)]@World
+  }
+  material(p, n, uv) {
+    let strata = noise2([p.y * 19.0 + seed, p.x * 6.0 + p.z * 7.0])
+    ggx(mix([0.085, 0.087, 0.094], [0.179, 0.182, 0.186], strata), 0.92, 0.0)
+  }
+}
+
+kind FireJar @World (foot: v3, scale: f, live_heat: f) {
+  surface(u, v) grid 38x32 {
+    let a = TAU * v
+    let belly = 0.165 + 0.152 * sin(3.50 * u)
+    let neck = -0.079 * smoothstep(0.62, 0.82, u)
+    let lip = 0.037 * exp(-pow((u - 0.91) * 27.0, 2.0))
+    let r = (belly + neck + lip) * tip_round_s(u, 0.12) * tip_round_s(1.0 - u, 0.075)
+    [foot + scale * [r * cos(a), 0.67 * u, r * sin(a)]]@World
+  }
+  material(p, n, uv) {
+    let kiln = noise2([p.y * 13.0, p.x * 7.0 + p.z * 9.0])
+    let slip = mix([0.25, 0.071, 0.030], [0.59, 0.232, 0.076], kiln)
+    let glaze = smoothstep(0.41, 0.65, uv.x + 0.10 * kiln)
+    let band = 1.0 - smoothstep(0.018, 0.038, abs(uv.x - 0.68))
+    let ember = smoothstep(0.81, 0.97, uv.x) + 0.36 * band
+    ggx(mix(slip, [0.075, 0.235, 0.204], glaze * (1.0 - 0.65 * live_heat)), mix(0.72, 0.29, glaze), 0.0)
+      + emit_lobe([2.8, 0.53, 0.075] * (live_heat * ember))
+  }
+}
+
+kind SlingPouch @World (o: v3, turn: f) {
+  surface(u, v) grid 36x26 {
+    let a = TAU * v
+    let rim = 0.82 + 0.18 * cos(a * 2.0)
+    let r = tip_round_s(u, 0.64) * (1.0 - 0.97 * smoothstep(0.81, 1.0, u))
+    let y = 0.49 * u * rim - 0.32 * smoothstep(0.81, 1.0, u)
+    [o + yaw([0.51 * r * cos(a), y, 0.41 * r * sin(a)], turn)]@World
+  }
+  material(p, n, uv) {
+    let stitch = smoothstep(0.34, 0.76, cos(TAU * 28.0 * uv.y))
+      * (1.0 - smoothstep(0.020, 0.039, abs(uv.x - 0.89)))
+    ggx(mix(LEATHER, ROPE, 0.70 * stitch), 0.86, 0.0)
+  }
+}
+
+# Four courses of curved, overlapping roof shingles. The upper half overlaps the next course.
+kind RoofPlate @World (center: v3, down: v3, ridge: v3, normal: v3, tint: rgb) {
+  surface(u, v) grid 16x20 {
+    let angle = TAU * v
+    let c = cos(angle)
+    let s = sin(angle)
+    let width = 0.61 * c * pow(c * c + 0.0001, -0.28)
+    let edge = tip_round_s(u, 0.10) * tip_round_s(1.0 - u, 0.10)
+    let crown = 0.023 * sin(3.14159265 * u) + 0.021 * sabs(c)
+    let lap = 0.038 * smoothstep(0.63, 0.98, u)
+    [center + down * (0.74 * (u - 0.5)) + ridge * (width * edge)
+      + normal * (crown + lap + 0.024 * s * edge)]@World
+  }
+  material(p, n, uv) {
+    let wear = smoothstep(0.79, 0.98, uv.x)
+    let scale = noise2([p.z * 11.0 + p.x * 9.0, p.y * 24.0])
+    ggx(mix(tint * (0.85 + 0.30 * scale), EDGE, wear * 0.43), 0.61 - 0.13 * wear, 0.82)
+  }
+}
+
+# The Wall-Biter's brow rises into the horn roots. The faceted muzzle and lower jaw
+# are separate castings, with the eye sockets inset under the projected brow.
+kind CastHead @World (o: v3, turn: f) {
+  surface(u, v) grid 42x36 {
+    let a = TAU * v
+    let crown = exp(-pow((u - 0.36) * 4.5, 2.0))
+    let muzzle = exp(-pow((u - 0.80) * 5.2, 2.0))
+    let cap = tip_round_s(u, 0.17) * tip_round_s(1.0 - u, 0.10)
+    let top = -0.40 * sin(a)
+    let width = (0.26 + 0.21 * crown + 0.075 * muzzle) * (1.0 + 0.065 * cos(6.0 * a))
+    let y = 0.08 + 0.18 * crown + (top + 0.08 * muzzle) * cap
+    [o + yaw([width * cos(a) * cap, y, 1.20 * u], turn)]@World
+  }
+  material(p, n, uv) {
+    let furnace = noise2([p.x * 18.0 + p.z * 20.0, p.y * 37.0])
+    let wear = smoothstep(0.67, 0.99, uv.x) * (0.40 + 0.6 * furnace)
+    ggx(mix([0.088, 0.100, 0.116] * (0.88 + 0.24 * furnace), EDGE, wear * 0.5), 0.56, 0.88)
+  }
+}
+
+kind Brazier @World (o: v3) {
+  surface(u, v) grid 36x32 {
+    let a = TAU * v
+    let outer = smin_k(0.42, 0.14 + 0.32 * smoothstep(0.02, 0.60, u), 0.022)
+    let r = outer * tip_round_s(u, 0.14) * (1.0 - 0.94 * smoothstep(0.74, 1.0, u))
+    let rim = 0.032 * cos(10.0 * a) * smoothstep(0.27, 0.72, u)
+    [o + [(r + rim) * cos(a), 0.35 * sin(2.33 * u), (r + rim) * sin(a)]]@World
+  }
+  material(p, n, uv) {
+    let lip = 1.0 - smoothstep(0.035, 0.075, abs(uv.x - 0.68))
+    ggx(mix(IRON, EDGE, 0.55 * lip), 0.63, 0.78)
+  }
+}
+
+kind Coal @World (center: v3, scale: v3, phase: f) {
+  surface(u, v) grid 18x12 {
+    let a = TAU * u
+    let b = 0.5 * TAU * (v - 0.5)
+    let side = cos(b)
+    let r = 1.0 + 0.13 * cos(5.0 * a + phase) * side
+    [center + scale * [side * cos(a) * r, sin(b), -side * sin(a) * r]]@World
+  }
+  material(p, n, uv) {
+    let heat = smoothstep(0.30, 0.75, noise2([uv.x * 12.0 + phase, uv.y * 8.0]))
+    ggx([0.104, 0.037, 0.020], 0.9, 0.0) + emit_lobe(mix([0.39, 0.038, 0.006], [3.1, 0.73, 0.10], heat))
+  }
+}
+
+kind StudioFloor @World () {
+  surface(u, v) grid 2x2 { [150.0 * (u - 0.5), 0.0, 150.0 * (0.5 - v)]@World }
+  material(p, n, uv) {
+    let graze = exp(-0.003 * dot(p.xz, p.xz))
+    ggx(mix([0.094, 0.102, 0.107], [0.17, 0.175, 0.176], graze), 0.93, 0.0)
+  }
+}
+
+build fn sweep(o: v3, turn: f, a: v3, b: v3, c: v3, up: v3,
+               start: v2, end: v2, profile: f, tint: rgb, finish: v3) {
+  emit Sweep(a: o + yaw(a, turn), b: o + yaw(b, turn), c: o + yaw(c, turn),
+    up: yaw(up, turn), start: start, end: end, profile: profile, tint: tint, finish: finish)
+}
+
+build fn timber(o: v3, turn: f, a: v3, b: v3, up: v3, section: v2, taper: f, tint: rgb) {
+  sweep(o, turn, a, (a + b) * 0.5, b, up, section, section * taper, -0.52, tint, [0.84, 0.0, 1.0])
+}
+
+build fn bar(o: v3, turn: f, a: v3, b: v3, up: v3, section: v2, tint: rgb) {
+  sweep(o, turn, a, (a + b) * 0.5, b, up, section, section, -0.31, tint, [0.55, 0.78, 0.0])
+}
+
+build fn ring(o: v3, turn: f, at: v3, axis_a: v3, axis_b: v3,
+              rad: v2, section: v2, profile: f, tint: rgb, finish: v2) {
+  emit Ring(center: o + yaw(at, turn), axis_a: yaw(axis_a, turn), axis_b: yaw(axis_b, turn),
+    rad: rad, section: section, profile: profile, tint: tint, finish: finish)
+}
+
+build fn fitting(o: v3, turn: f, p: v3, size: v3, tint: rgb, finish: v2) {
+  emit Fitting(center: o + yaw(p, turn), ax: yaw(ACROSS * size.x, turn),
+    ay: UP * size.y, az: yaw(FORWARD * size.z, turn), tint: tint, finish: finish)
+}
+
+build fn wheel(o: v3, turn: f, at: v3, r: f, width: f, hub_tint: rgb, tread: rgb) {
+  ring(o, turn, at, UP, FORWARD, [r * 0.87, r * 0.87], [r * 0.119, width], -0.49, ENDGRAIN, [0.8, 0.0])
+  ring(o, turn, at, UP, FORWARD, [r * 0.955, r * 0.955], [r * 0.045, width * 1.07], -0.52, tread, [0.62, 0.78])
+  fitting(o, turn, at, [width * 1.60, r * 0.27, r * 0.27], hub_tint, [0.51, 0.72])
+  build for i in 0..10 {
+    let a = TAU * f32(i) / 10.0
+    let radial = [0.0, cos(a), sin(a)]
+    let root = at + radial * (r * 0.19)
+    let end = at + radial * (r * 0.90)
+    timber(o, turn, root, end, ACROSS, [r * 0.061, width * 0.53], 1.28, ENDGRAIN)
+    build for j in 0..2 {
+      let side = 2.0 * f32(j) - 1.0
+      fitting(o, turn, at + radial * (r * 0.88) + [side * width, 0.0, 0.0],
+        [r * 0.038, r * 0.038, r * 0.038], hub_tint, [0.49, 0.81])
+    }
+  }
+}
+
+build fn chain(o: v3, turn: f, a: v3, end: v3) {
+  let along = normalize(end - a)
+  let transverse = normalize(cross(along, ACROSS))
+  build for i in 0..8 {
+    let at = mix(a, end, f32(i) / 7.0)
+    let alternate = select(ACROSS, transverse, i % 2u == 1u)
+    let half_length = length(end - a) / 11.0
+    ring(o, turn, at, along, alternate, [half_length, 0.092], [0.030, 0.030], 0.0, IRON, [0.55, 0.81])
+  }
+}
+
+build fn trebuchet() {
+  # Trestles run over a 6.4 by 3.4 m base. The long diagonal across each bay leaves the hopper in view.
+  build for i in 0..2 {
+    let side = 2.0 * f32(i) - 1.0
+    let x = side * 1.39
+    let apex = [side * 1.03, 5.92, -0.25]
+    timber(A, TURN_A, [x, 0.48, -3.20], [x, 0.48, 3.20], UP, [0.29, 0.27], 1.0, CEDAR)
+    timber(A, TURN_A, [x, 0.52, -2.97], apex, ACROSS, [0.29, 0.25], 0.74, CEDAR)
+    timber(A, TURN_A, [x, 0.52, 2.92], apex, ACROSS, [0.32, 0.25], 0.68, CEDAR)
+    timber(A, TURN_A, [x, 0.63, 2.22], [side * 1.23, 3.79, -1.29], ACROSS, [0.149, 0.132], 0.82, ENDGRAIN)
+    timber(A, TURN_A, [x, 1.97, -2.29], [x, 1.97, 2.12], UP, [0.17, 0.15], 1.0, CEDAR)
+    bar(A, TURN_A, apex + [side * 0.19, -0.40, 0.0], apex + [side * 0.19, 0.40, 0.0],
+      ACROSS, [0.32, 0.082], BRONZE)
+    build for j in 0..3 {
+      fitting(A, TURN_A, apex + [side * 0.27, (f32(j) - 1.0) * 0.24, 0.0],
+        [0.08, 0.067, 0.067], PATINA, [0.59, 0.57])
+    }
+    wheel(A, TURN_A, [side * 1.70, 1.10, 1.12], 1.10, 0.16, BRONZE, IRON)
+    ring(A, TURN_A, [side * 0.87, 3.05, -3.82], UP, FORWARD, [0.18, 0.19],
+      [0.032, 0.038], 0.0, PATINA, [0.56, 0.65])
+    sweep(A, TURN_A, [side * 0.42, 3.86, -3.80], [side * 0.72, 3.67, -3.82], [side * 0.86, 2.98, -3.82],
+      FORWARD, [0.073, 0.084], [0.070, 0.092], -0.35, BRONZE, [0.56, 0.73, 0.0])
+  }
+  build for i in 0..3 {
+    let z = (f32(i) - 1.0) * 2.71
+    timber(A, TURN_A, [-1.69, 0.51, z], [1.69, 0.51, z], UP, [0.213, 0.225], 1.0, ENDGRAIN)
+  }
+  bar(A, TURN_A, [-1.91, 1.10, 1.12], [1.91, 1.10, 1.12], UP, [0.14, 0.14], IRON)
+  bar(A, TURN_A, [-1.38, 5.92, -0.25], [1.38, 5.92, -0.25], UP, [0.29, 0.29], IRON)
+
+  # The straight arm's endpoints are 10.50 m apart. Its sling hangs to the side of the short gravity line.
+  let butt = [0.0, 3.84, -3.82]
+  let tip = [0.0, 9.20, 5.21]
+  timber(A, TURN_A, butt, tip, ACROSS, [0.28, 0.32], 0.29, ENDGRAIN)
+  bar(A, TURN_A, butt - [0.51, 0.0, 0.0], butt + [0.51, 0.0, 0.0], UP, [0.13, 0.13], BRONZE)
+  build for i in 0..4 {
+    let t = 0.125 + f32(i) * 0.15
+    let at = mix(butt, tip, t)
+    let scale = 1.0 - 0.71 * t
+    sweep(A, TURN_A, at - [0.0, 0.055, 0.093], at, at + [0.0, 0.055, 0.093],
+      ACROSS, [0.31, 0.35] * scale, [0.31, 0.35] * scale, -0.52, PATINA, [0.57, 0.72, 0.0])
+  }
+
+  emit Hopper(o: A + yaw([0.0, 0.0, -3.82], TURN_A), turn: TURN_A)
+  build for i in 0..8 {
+    let a = TAU * f32(i) / 8.0
+    let p = [0.57 * cos(a), 3.05 + 0.09 * sin(3.0 * a), -3.82 + 0.43 * sin(a)]
+    emit Boulder(center: A + yaw(p, TURN_A), axes: [0.28, 0.26, 0.25], seed: f32(i) * 1.317)
+  }
+  emit Boulder(center: A + yaw([-0.09, 3.20, -3.85], TURN_A), axes: [0.40, 0.34, 0.30], seed: 5.27)
+
+  let pouch = [0.06, 5.24, 4.12]
+  emit SlingPouch(o: A + yaw(pouch, TURN_A), turn: TURN_A)
+  let jar = pouch + [0.0, 0.16, 0.0]
+  emit FireJar(foot: A + yaw(jar, TURN_A), scale: 1.24, live_heat: 1.0)
+  build for i in 0..2 {
+    let side = 2.0 * f32(i) - 1.0
+    sweep(A, TURN_A, tip + [side * 0.065, -0.02, -0.10], [side * 0.50, 7.36, 5.12],
+      pouch + [side * 0.46, 0.44, 0.0], FORWARD, [0.036, 0.036], [0.032, 0.032],
+      0.0, ROPE, [0.89, 0.0, 0.20])
+  }
+
+  # Two shelves and eight spare jars. The rack sits outside the shadow of the trestle.
+  let rack = [-2.64, 0.0, 2.00]
+  build for i in 0..2 {
+    let side = 2.0 * f32(i) - 1.0
+    build for j in 0..2 {
+      let z = (2.0 * f32(j) - 1.0) * 1.37
+      let foot = rack + [side * 0.49, 0.0, z]
+      timber(A, TURN_A, foot, foot + [0.0, 1.91, 0.0], ACROSS, [0.080, 0.083], 0.91, CEDAR)
+    }
+    let level = 0.31 + 0.86 * f32(i)
+    sweep(A, TURN_A, rack + [0.0, level, -1.45], rack + [0.0, level, 0.0], rack + [0.0, level, 1.45],
+      UP, [0.55, 0.10], [0.55, 0.10], -0.68, ENDGRAIN, [0.85, 0.0, 1.0])
+    build for j in 0..4 {
+      let p = rack + [0.0, level + 0.06, (f32(j) - 1.50) * 0.64]
+      emit FireJar(foot: A + yaw(p, TURN_A), scale: 0.87 + 0.055 * f32(j), live_heat: 0.0)
+    }
+  }
+}
+
+build fn breach_ram() {
+  # The tortoise measures 8.6 m along the ridge, 3.6 m across the eaves, 4.3 m to the ridge cap.
+  let down_y = -0.687
+  let down_x = 0.727
+  build for i in 0..2 {
+    let side = 2.0 * f32(i) - 1.0
+    let x = side * 1.36
+    let down = [side * down_x, down_y, 0.0]
+    let normal = [side * -down_y, down_x, 0.0]
+    let ridge_axis = FORWARD * side
+    let decking = [0.0, 4.08, 0.0] + down * 1.17
+    timber(B, TURN_B, decking - [0.0, 0.0, 4.24], decking + [0.0, 0.0, 4.24],
+      normal, [1.16, 0.059], 1.0, CEDAR)
+    timber(B, TURN_B, [x, 0.80, -4.25], [x, 0.80, 4.25], UP, [0.21, 0.21], 1.0, CEDAR)
+    timber(B, TURN_B, [side * 1.64, 2.57, -4.28], [side * 1.64, 2.57, 4.28], UP, [0.18, 0.19], 1.0, CEDAR)
+    build for j in 0..3 {
+      let z = (f32(j) - 1.0) * 2.70
+      wheel(B, TURN_B, [side * 1.53, 0.675, z], 0.675, 0.115, EDGE, IRON)
+    }
+    build for j in 0..4 {
+      let z = (f32(j) - 1.5) * 2.68
+      timber(B, TURN_B, [x, 0.93, z], [side * 1.64, 2.61, z], FORWARD, [0.123, 0.144], 0.90, CEDAR)
+      timber(B, TURN_B, [side * 1.69, 2.57, z], [0.0, 4.20, z], FORWARD, [0.129, 0.137], 0.89, ENDGRAIN)
+      bar(B, TURN_B, [side * 1.76, 2.45, z], [side * 1.76, 2.83, z], ACROSS, [0.16, 0.036], IRON)
+    }
+    # Stagger the seams course to course. Span the roof from eave to ridge with real overlap.
+    build for row in 0..4 {
+      let d = 0.15 + f32(row) * 0.64
+      build for j in 0..8 {
+        let stagger = select(-0.11, 0.11, row % 2u == 1u)
+        let z = (f32(j) - 3.5) * 1.02 + stagger
+        let p = v3(0.0, 4.15, z) + down * d
+        let tint = IRON * (0.85 + 0.16 * cos(1.77 * f32(j) + 0.94 * f32(row)))
+        emit RoofPlate(center: B + yaw(p, TURN_B), down: yaw(down, TURN_B), ridge: yaw(ridge_axis, TURN_B),
+          normal: yaw(normal, TURN_B), tint: tint)
+        build for k in 0..2 {
+          let rivet = p + normal * 0.078 + down * 0.21 + [0.0, 0.0, (2.0 * f32(k) - 1.0) * 0.36]
+          fitting(B, TURN_B, rivet, [0.048, 0.043, 0.050], EDGE, [0.55, 0.77])
+        }
+      }
+    }
+    let bowl = [side * 1.31, 1.27, 3.92]
+    bar(B, TURN_B, [side * 1.33, 0.91, 3.21], bowl + [0.0, 0.17, 0.0], ACROSS, [0.095, 0.10], IRON)
+    emit Brazier(o: B + yaw(bowl, TURN_B))
+    build for k in 0..9 {
+      let a = TAU * f32(k) / 9.0
+      let r = select(0.16, 0.24, k % 2u == 0u)
+      let coal = bowl + [r * cos(a), 0.28 + 0.055 * cos(3.0 * a), r * sin(a)]
+      emit Coal(center: B + yaw(coal, TURN_B), scale: [0.118, 0.095, 0.108], phase: 1.23 * f32(k))
+    }
+    chain(B, TURN_B, [side * 0.65, 3.40, -1.90], [side * 0.34, 1.48, -1.80])
+    chain(B, TURN_B, [side * 0.66, 3.39, 1.73], [side * 0.34, 1.51, 1.94])
+
+    sweep(B, TURN_B, [side * 0.38, 2.04, 4.47], [side * 0.81, 2.57, 4.53], [side * 0.74, 2.66, 5.15],
+      FORWARD, [0.171, 0.187], [0.010, 0.016], -0.20, EDGE, [0.51, 0.83, 0.0])
+    fitting(B, TURN_B, [side * 0.433, 1.88, 4.62], [0.044, 0.086, 0.111], [0.040, 0.021, 0.016], [0.83, 0.16])
+    sweep(B, TURN_B, [side * 0.30, 1.55, 4.07], [side * 0.39, 1.25, 4.67], [side * 0.26, 1.50, 5.16],
+      UP, [0.132, 0.120], [0.072, 0.095], -0.39, EDGE, [0.56, 0.82, 0.0])
+    build for j in 0..3 {
+      let z = 4.49 + f32(j) * 0.18
+      fitting(B, TURN_B, [side * 0.29, 1.38, z], [0.082, 0.086, 0.059], IRON, [0.57, 0.82])
+    }
+  }
+  bar(B, TURN_B, [0.0, 4.20, -4.30], [0.0, 4.20, 4.30], UP, [0.14, 0.10], IRON)
+  timber(B, TURN_B, [-0.83, 3.40, -1.90], [0.83, 3.40, -1.90], UP, [0.103, 0.127], 1.0, CEDAR)
+  timber(B, TURN_B, [-0.83, 3.39, 1.73], [0.83, 3.39, 1.73], UP, [0.103, 0.127], 1.0, CEDAR)
+  build for i in 0..3 {
+    let z = (f32(i) - 1.0) * 2.70
+    bar(B, TURN_B, [-1.72, 0.675, z], [1.72, 0.675, z], UP, [0.112, 0.112], IRON)
+  }
+  timber(B, TURN_B, [0.0, 1.47, -4.65], [0.0, 1.47, 4.85], UP, [0.31, 0.32], 1.04, CEDAR)
+  build for i in 0..7 {
+    let z = -4.34 + 1.40 * f32(i)
+    bar(B, TURN_B, [0.0, 1.47, z - 0.10], [0.0, 1.47, z + 0.10], UP, [0.348, 0.36], IRON)
+  }
+  emit CastHead(o: B + yaw([0.0, 1.61, 4.05], TURN_B), turn: TURN_B)
+}
+
+fn studio_sky(rd: rgb, sun: rgb) -> rgb {
+  mix([0.115, 0.124, 0.134], [0.044, 0.057, 0.074], smoothstep(-0.09, 0.64, rd.y))
+}
+
+build {
+  trebuchet()
+  breach_ram()
+  emit StudioFloor()
+  emit Sun(dir: dir([-0.43, 0.80, 0.42]@World), color: [2.87, 2.53, 2.16])
+  emit Sky(zenith: [0.27, 0.36, 0.52], horizon: [0.55, 0.60, 0.66])
+}
+
+world Machines { things: [Sweep, Ring, Fitting, Hopper, Boulder, FireJar, SlingPouch, RoofPlate, CastHead, Brazier, Coal] }
+world Showcase { things: [Sweep, Ring, Fitting, Hopper, Boulder, FireJar, SlingPouch, RoofPlate, CastHead, Brazier, Coal, StudioFloor] }
+
+schedule Main {
+  orbit(at: [0.0, 4.12, 0.0]@World, radius: 36.0m, height: 10.2m, period: 48s, fov: 40deg)
+  cull_indirect(Showcase)
+  render_bundle(Vis64) { draw_indirect(Showcase) }
+  find_shadow_map(Machines, size: 2048)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [-0.43, 0.80, 0.42], contact: true)
+  gtao_gi(0.72, 0.63, 0.22)
+  bloom_present(studio_sky, 0.20, 0.98, 0.44, 0.10)
+}

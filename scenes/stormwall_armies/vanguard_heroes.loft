@@ -1,0 +1,564 @@
+# Basalt-Crest Vanguard veteran plate. Metres, +Y up, all three facing +Z.
+use stdlib::geometry::strand::{bez3, bez4, strand_v3, tip_point_s}
+use stdlib::materials::bsdf::{ggx, sheen, emit_lobe}
+use stdlib::lighting::gtao_gi::{gtao_gi}
+use stdlib::post::bloom::{bloom_present}
+
+const SLATE: rgb = [0.088, 0.079, 0.077]
+const TERRA: rgb = [0.16, 0.072, 0.052]
+const UMBER: rgb = [0.11, 0.066, 0.047]
+const IRON: rgb = [0.205, 0.181, 0.161]
+const COPPER: rgb = [0.41, 0.224, 0.119]
+const BONE: rgb = [0.45, 0.34, 0.224]
+const GLASS: rgb = [0.036, 0.039, 0.047]
+const BASALT: rgb = [0.082, 0.074, 0.069]
+const OCHRE: rgb = [0.34, 0.124, 0.034]
+const CRIMSON: rgb = [0.24, 0.041, 0.032]
+const FRONT: v3 = [0.0, 0.0, 1.0]
+
+fn sabs(x: f) -> f = sqrt(x * x + 0.000001)
+fn smin_k(a: f, b: f, k: f) -> f = 0.5 * (a + b - sqrt((a - b) * (a - b) + k * k))
+fn smax_k(a: f, b: f, k: f) -> f = -smin_k(-a, -b, k)
+fn ssat(x: f) -> f = smax_k(0.0, smin_k(1.0, x, 0.024), 0.024)
+fn sq(x: f) -> f = x * x
+fn cap(u: f, lip: f) -> f = (sqrt(0.0001 + smoothstep(0.0, lip, u)) - 0.01) * 1.01005
+fn round_section(x: f, corner: f) -> f = x / sqrt(corner + (1.0 - corner) * x * x)
+fn pleat(u: f, v: f) -> f = cos(TAU * (6.0 * v + 0.63 * u + 0.095 * sin(TAU * u)))
+
+fn skin(tint: rgb, fold: f) -> Bsdf {
+  ggx(tint * (0.85 + 0.26 * fold) + [0.029, 0.008, 0.004] * fold, 0.71 - 0.12 * fold, 0.0)
+}
+
+fn forged(tint: rgb, uv: v2, p: v3, metal: f, rough: f) -> Bsdf {
+  let sweep = sin(48.0 * uv.x + 2.1 * sin(TAU * uv.y) + 1.9 * sin(12.0 * uv.x))
+  let scale = 0.5 + 0.5 * sin(dot(p, [19.3, 23.7, 31.1]) + 0.8 * sin(dot(p, [8.3, -7.5, 16.4])))
+  let pit = smoothstep(0.40, 0.96, scale) * smoothstep(-0.15, 0.6, sweep)
+  let verdigris = smoothstep(0.14, 0.29, tint.x - tint.z) * smoothstep(0.40, 0.89, pit)
+  let edge = 1.0 - smoothstep(0.04, 0.23, min(uv.x, 1.0 - uv.x))
+  let weathered = mix(tint * (0.66 + 0.26 * scale + 0.16 * edge), [0.078, 0.145, 0.115], verdigris * 0.83)
+  ggx(weathered, rough + 0.13 * pit - 0.11 * edge, metal * (1.0 - 0.69 * verdigris))
+}
+
+# Tissue sections share a fixed chord frame, so even the bent wrists retain their pleat direction.
+kind Tissue @World (a: v3, b: v3, c: v3, d: v3, rx: v3, rz: v3, fold: f, tint: rgb) {
+  surface(u, v) grid 36x28 {
+    let shell = cap(u, 0.14) * cap(1.0 - u, 0.13)
+    let ripple = 1.0 + fold * sin(3.14159265 * u) * pleat(u, v)
+    let widths = sq(1.0 - u) * rx.x + 2.0 * u * (1.0 - u) * rx.y + sq(u) * rx.z
+    let depths = sq(1.0 - u) * rz.x + 2.0 * u * (1.0 - u) * rz.y + sq(u) * rz.z
+    # Using anchor-relative controls keeps the interval bounds tight away from the world origin.
+    let center = a + bez4(u, [0.0, 0.0, 0.0], b - a, c - a, d - a)
+    [strand_v3(center, d - a, FRONT, v, shell * widths * ripple, shell * depths * ripple, 0.0)]@World
+  }
+  material(p, n, uv) {
+    skin(tint, 0.5 + 0.5 * pleat(uv.x, uv.y))
+  }
+}
+
+kind Foot @World (o: v3, size: v3, toe: f, tint: rgb) {
+  surface(u, v) grid 24x32 {
+    let tread = cap(u, 0.075) * cap(1.0 - u, 0.21)
+    let instep = 1.0 - 0.61 * smoothstep(0.28, 0.93, u)
+    let x = cos(TAU * v)
+    let z = sin(TAU * v)
+    [o + [size.x * tread * instep * round_section(x, 0.39) + toe * z * tread * 0.4,
+          size.y * u * smoothstep(0.0, 0.12, u),
+          size.z * tread * instep * round_section(z, 0.45) - 0.42 * size.z * u]]@World
+  }
+  material(p, n, uv) {
+    let crease = smoothstep(-0.35, 0.75, pleat(uv.x, uv.y))
+    let sole = smoothstep(0.095, 0.21, uv.x)
+    skin(tint * mix(0.52, 1.0, sole), crease)
+  }
+}
+
+fn eye_xy(u: f, v: f) -> v2 {
+  let cheek = sabs(cos(TAU * v)) - 0.45
+  [cheek, u - 0.59 - 0.070 * cheek]
+}
+
+# A narrow sagittal keel divides the visor face. The orbital pockets are cut into its surface.
+kind VisorFace @World (o: v3, size: v3, cant: f, jaw: f, scar: f, tint: rgb) {
+  surface(u, v) grid 52x56 {
+    let angle = TAU * v
+    let x = cos(angle)
+    let z = sin(angle)
+    let front = smoothstep(0.10, 0.79, z)
+    let e = eye_xy(u, v)
+    let socket = exp(-sq(e.x / 0.29) - sq(e.y / 0.098))
+    let brow = exp(-sq((u - 0.69 - 0.05 * sabs(x)) / 0.096))
+    let keel = exp(-sq(x / 0.21) - sq((u - 0.49) / 0.23))
+    let mouth = exp(-sq((u - 0.32 - 0.03 * x * x) / 0.033) - sq(x / 0.64))
+    let width = (jaw + (1.0 - jaw) * smoothstep(0.14, 0.74, u)) * cap(u, 0.20) * cap(1.0 - u, 0.18)
+    let inset = front * (0.26 * brow - 0.25 * socket + 0.14 * keel - 0.066 * mouth)
+    [o + [size.x * width * x, size.y * u, cant * u + size.z * (z * width + inset)]]@World
+  }
+  material(p, n, uv) {
+    let e = eye_xy(uv.x, uv.y)
+    let front = smoothstep(0.50, 0.78, sin(TAU * uv.y))
+    let lid = front * (1.0 - smoothstep(0.73, 1.0, sq(e.x / 0.24) + sq(e.y / 0.045)))
+    let amber = lid * (1.0 - smoothstep(0.46, 1.0, sq(e.x / 0.122) + sq(e.y / 0.047)))
+    let pupil = amber * (1.0 - smoothstep(0.57, 1.0, sq(e.x / 0.049) + sq(e.y / 0.036)))
+    let line = abs(cos(TAU * uv.y) - 0.39 - 0.70 * (uv.x - 0.68))
+    let wound = scar * front * (1.0 - smoothstep(0.023, 0.055, line)) * smoothstep(0.40, 0.60, uv.x)
+    let orbit = front * exp(-sq(e.x / 0.32) - sq(e.y / 0.105))
+    let face = mix(tint * (1.0 - 0.57 * orbit), [0.24, 0.095, 0.067], 0.70 * wound)
+    let iris = mix([0.80, 0.47, 0.156], [0.03, 0.018, 0.012], pupil)
+    ggx(mix(mix(face, [0.025, 0.016, 0.013], lid), iris, amber), mix(0.66, 0.31, lid), 0.0)
+  }
+}
+
+# A closed section for forged ribs, rivet heads, pole sockets and hammer cheeks.
+# Relaxed corners leave broad faces and a finite bevel. The maul's groove and heat use the same seam chart.
+fn slag_seam(u: f, v: f) -> f {
+  let bend = 0.024 * sin(TAU * v) + 0.009 * sin(TAU * 3.0 * v + 0.2)
+  let seam = smin_k(sabs(u - 0.32 + bend), sabs(u - 0.71 - 1.3 * bend), 0.003)
+  1.0 - smoothstep(0.003, 0.014, seam)
+}
+
+kind Fitting @World (a: v3, b: v3, bend: v3, up: v3, radii: v2, lip: f, square: f, cut: f, tint: rgb, alloy: u) {
+  surface(u, v) grid 36x24 {
+    let shell = cap(u, lip) * cap(1.0 - u, lip)
+    let t = b - a
+    let axis = t / sqrt(dot(t, t))
+    let proj = up - axis * dot(axis, up)
+    let n = proj / sqrt(dot(proj, proj))
+    let side = cross(axis, n)
+    let rim = shell * (1.0 - cut * slag_seam(u, v))
+    let center = a + t * u + bend * (4.0 * u * (1.0 - u))
+    let x = round_section(cos(TAU * v), square)
+    let y = round_section(sin(TAU * v), square)
+    [center + side * (radii.x * x * rim) + n * (radii.y * y * rim)]@World
+  }
+  material(p, n, uv) {
+    let wind = 0.68 + 0.22 * sin(TAU * (31.0 * uv.x + uv.y))
+    let heat = cut * slag_seam(uv.x, uv.y)
+    let bands = 0.5 + 0.5 * sin(32.0 * uv.x + 1.6 * sin(TAU * uv.y))
+    let base = match alloy {
+      0u => forged(tint, uv, coords(p), 0.76, 0.42),
+      1u => forged(tint, uv, coords(p), 0.85, 0.40),
+      2u => ggx(tint * (0.78 + 0.16 * sin(36.0 * uv.x + 1.8 * sin(TAU * uv.y))), 0.67, 0.0),
+      3u => ggx(tint * wind, 0.79, 0.0),
+      _ => ggx(tint * (0.76 + 0.31 * bands), 0.83, 0.0)
+    }
+    let fuzz = if alloy == 3u { tint * 0.16 } else { rgb(0.0) }
+    base + sheen(fuzz, 0.60) + emit_lobe([4.3, 0.77, 0.066] * heat)
+  }
+}
+
+fn bite_profile(u: f) -> f {
+  let notch_a = 1.0 - smoothstep(0.010, 0.048, sabs(u - 0.52))
+  let notch_b = 1.0 - smoothstep(0.006, 0.030, sabs(u - 0.68))
+  let notch_c = 1.0 - smoothstep(0.005, 0.022, sabs(u - 0.84))
+  smax_k(notch_a, smax_k(0.74 * notch_b, 0.54 * notch_c, 0.014), 0.014)
+}
+
+# A tapered leaf section with forged bevels or calcified edges. One edge can carry three impact losses.
+kind Keel @World (a: v3, c: v3, b: v3, face: v3, width: v3, depth: f, teeth: f, edge: f, tint: rgb, bone: f) {
+  surface(u, v) grid 56x32 {
+    let ray = cross(b - a, face)
+    let side = ray / sqrt(dot(ray, ray))
+    let shell = cap(u, 0.085) * tip_point_s(1.0 - u, 0.17)
+    let x = cos(TAU * v)
+    let z = sin(TAU * v)
+    let one_edge = smoothstep(-0.22, 0.85, x * edge)
+    let profile = sq(1.0 - u) * width.x + 2.0 * u * (1.0 - u) * width.y + sq(u) * width.z
+    let worn = 1.0 - teeth * one_edge * bite_profile(u)
+    let section = round_section(x, 0.51)
+    let spine = 0.55 + 0.45 * exp(-6.5 * section * section)
+    let center = a + bez3(u, [0.0, 0.0, 0.0], c - a, b - a)
+    [center + shell * (side * (profile * section * worn) + face * (depth * z * spine))]@World
+  }
+  material(p, n, uv) {
+    let across = abs(cos(TAU * uv.y))
+    let honed = smoothstep(0.66, 0.96, across)
+    let layers = 0.5 + 0.5 * sin(65.0 * uv.x + 6.0 * across + 0.29 * sin(83.0 * uv.x))
+    let chip = teeth * bite_profile(uv.x) * smoothstep(0.28, 0.9, edge * cos(TAU * uv.y))
+    let enamel = tint * (0.72 + 0.23 * layers + 0.24 * honed) * (1.0 - 0.31 * chip)
+    let polished = mix(tint * (0.74 + 0.24 * layers), [0.235, 0.223, 0.214], honed * 0.83)
+    ggx(mix(polished, enamel, bone), mix(0.33 - 0.13 * honed + 0.14 * chip, 0.67, bone),
+        (1.0 - bone) * mix(0.09, 0.83, honed))
+  }
+}
+
+kind Drape @World (top: v3, hem: v3, widths: v2, billow: f, rag: f, phase: f, tint: rgb) {
+  surface(u, v) grid 42x48 {
+    let x = cos(TAU * v)
+    let z = sin(TAU * v)
+    let panel = round_section(x, 0.41)
+    let fold = sin(3.0 * 3.14159265 * panel + phase + 3.7 * u)
+    let swing = ssat(u)
+    let tooth = sabs(sin(2.4 * 3.14159265 * panel + phase)) - 0.26
+    let tear = smoothstep(0.76, 1.0, u) * rag * (0.35 * panel + tooth)
+    let section = mix(widths.x, widths.y, swing) * (1.0 - 0.11 * sin(3.14159265 * u))
+    let p = top + (hem - top) * u
+    let thickness = 0.008 * cap(u, 0.035) * cap(1.0 - u, 0.04)
+    [p + [section * panel, tear, billow * sin(3.14159265 * u) + 0.029 * fold * (0.35 + swing) - thickness * z]]@World
+  }
+  material(p, n, uv) {
+    let x = abs(cos(TAU * uv.y))
+    let wear = smoothstep(0.89, 0.995, x) + 0.46 * smoothstep(0.84, 0.99, uv.x)
+    let band = (1.0 - smoothstep(0.014, 0.038, abs(uv.x - 0.81))) * (1.0 - smoothstep(0.72, 0.96, x))
+    let warp = 0.94 + 0.06 * sin(104.0 * uv.x + 12.0 * cos(TAU * uv.y))
+    let color = mix(tint * warp, tint * 1.34 + [0.064, 0.035, 0.012], 0.40 * wear + 0.35 * band)
+    ggx(color, 0.86, 0.0) + sheen(color * 0.31, 0.69)
+  }
+}
+
+kind Rampart @World (o: v3, h: f, w: f, thickness: f, arch: f, lean: f, iron: f) {
+  surface(u, v) grid 36x40 {
+    let shell = cap(u, 0.22) * cap(1.0 - u, 0.13)
+    let x = round_section(cos(TAU * v), 0.32) * shell
+    let z = round_section(sin(TAU * v), 0.42) * shell
+    let flare = 0.77 + 0.23 * smoothstep(0.13, 0.67, u)
+    [o + [u * lean + w * flare * x, u * h, thickness * z - arch * x * x]]@World
+  }
+  material(p, n, uv) {
+    let fold = 0.5 + 0.5 * sin(39.0 * uv.x + 1.6 * sin(TAU * uv.y) + 0.23 * sin(193.0 * uv.x))
+    let grey = BASALT * (0.79 + 0.28 * fold)
+    let rim = mix(grey, IRON * (0.73 + 0.23 * fold), iron)
+    ggx(rim, mix(0.83, 0.49, iron), 0.78 * iron)
+  }
+}
+
+kind TrophyLink @World (o: v3, across: v3, rise: v3, size: v2, gauge: f) {
+  surface(u, v) grid 18x10 {
+    let x = cos(TAU * u)
+    let y = sin(TAU * u)
+    let r = cos(TAU * v) * gauge
+    let side = cross(across, rise)
+    [o + across * (x * (size.x + r)) + rise * (y * (size.y + r)) + side * (gauge * sin(TAU * v))]@World
+  }
+  material(p, n, uv) {
+    forged(IRON, uv, coords(p), 0.81, 0.44)
+  }
+}
+
+kind Floor @World () {
+  surface(u, v) grid 54x54 {
+    let x = (u - 0.5) * 44.0
+    let z = (0.5 - v) * 44.0
+    # The ground remains planar across the cast and the orbit, then rises into a seamless backdrop.
+    let radius = 44.0 * sqrt(0.000001 + sq(u - 0.5) + sq(v - 0.5))
+    let sweep = smoothstep(11.8, 21.5, radius)
+    [x, 12.0 * sweep * sweep, z]@World
+  }
+  material(p, n, uv) {
+    let q = coords(p)
+    let halo = exp(-0.04 * q.x * q.x - 0.12 * q.z * q.z)
+    ggx(mix([0.063, 0.070, 0.078], [0.13, 0.137, 0.143], halo), 0.81, 0.0)
+  }
+}
+
+# Assembly helpers take metre-space placements. A single finish change follows each entire part.
+build fn rib(o: v3, a: v3, b: v3, bow: v3, radii: v2, tint: rgb, alloy: u) {
+  emit Fitting(a: o + a, b: o + b, bend: bow, up: FRONT, radii: radii,
+               lip: 0.13, square: 0.45, cut: 0.0, tint: tint, alloy: alloy)
+}
+
+build fn rivet(o: v3, r: f) {
+  rib(o, [0.0, -r, 0.0], [0.0, r, 0.0], [0.0, 0.0, 0.0], [r, r * 0.47], COPPER, 1u)
+}
+
+build fn bone(o: v3, a: v3, c: v3, b: v3, face: v3, width: v3, depth: f, chip: f) {
+  emit Keel(a: o + a, c: o + c, b: o + b, face: face, width: width, depth: depth,
+            teeth: chip, edge: 1.0, tint: BONE, bone: 1.0)
+}
+
+build fn tissue(o: v3, a: v3, b: v3, c: v3, d: v3, rx: v3, rz: v3, fold: f, tint: rgb) {
+  emit Tissue(a: o + a, b: o + b, c: o + c, d: o + d, rx: rx, rz: rz, fold: fold, tint: tint)
+}
+
+build fn stance(o: v3, hip: v3, knee: v3, foot: v3, mass: v3, toe: f, tint: rgb) {
+  let ankle = foot + [0.0, 0.13, -0.069]
+  tissue(o, ankle, knee + [0.0, -0.21, 0.10], knee + [0.0, 0.12, 0.10], hip,
+         [mass.x, mass.y, mass.z], [mass.x * 0.92, mass.y * 1.09, mass.z * 0.96], 0.062, tint)
+  emit Foot(o: o + foot, size: [mass.x * 1.30, 0.241, mass.x * 1.86], toe: toe, tint: tint)
+}
+
+# Palm and opposed thumb behind the shaft; each of the four curled fingers crosses its front.
+build fn grip(o: v3, h: v3, axis: v3, side: f, span: f, tint: rgb) {
+  let across = cross(axis, FRONT) * side
+  let heel = h + across * span * 0.59 + [0.0, 0.0, -span * 0.42]
+  rib(o, heel - axis * span, heel + axis * span, across * span * 0.15, [span * 0.57, span * 0.60], tint, 2u)
+  build for j in 0..4 {
+    let f = f32(j)
+    let k = h + axis * (span * (f * 0.53 - 0.80))
+    let from = k + across * span * 0.97
+    let to = k - across * span * 0.48 + FRONT * (span * 0.23)
+    bone_finger(o, from, k + FRONT * (span * 0.78), to, span * (0.255 - 0.015 * f), tint)
+  }
+  let thumb = h - axis * (span * 0.92)
+  bone_finger(o, thumb + across * span * 0.86 - FRONT * (span * 0.40),
+              thumb + FRONT * (span * 0.30), h - across * span * 0.55, span * 0.33, tint)
+}
+
+build fn bone_finger(o: v3, a: v3, knuckle: v3, b: v3, thick: f, tint: rgb) {
+  tissue(o, a, knuckle, knuckle, b, [thick, thick * 1.24, thick * 0.66],
+         [thick, thick * 0.87, thick * 0.63], 0.020, tint)
+}
+
+# Scar-Crest. A low rear pelvis counterbalances the heavy head and wrists carried out over the toes.
+build fn twin_cleaver(o: v3, h: v3, down: v3, side: f) {
+  rib(o, h - down * 0.16, h + down * 0.19, [0.0, 0.0, 0.0], [0.048, 0.047], [0.071, 0.032, 0.021], 3u)
+  rib(o, h - down * 0.19, h - down * 0.124, [0.0, 0.0, 0.0], [0.069, 0.056], IRON, 0u)
+  let guard = h + down * 0.145
+  rib(o, guard + [-0.127, 0.0, 0.0], guard + [0.127, 0.0, 0.0], [0.0, 0.0, 0.038], [0.033, 0.057], IRON, 0u)
+  emit Keel(a: o + guard, c: o + h + down * 0.62 + [side * 0.12, 0.0, 0.0],
+            b: o + h + down * 1.04 + [side * 0.095, 0.0, 0.04], face: FRONT,
+            width: [0.076, 0.278, 0.192], depth: 0.047, teeth: 0.60, edge: -side, tint: GLASS, bone: 0.0)
+  grip(o, h, -down, side, 0.084, SLATE)
+}
+
+build fn scar_crest(o: v3) {
+  stance(o, [-0.20, 1.08, -0.12], [-0.33, 0.61, 0.06], [-0.42, 0.0, 0.16], [0.119, 0.155, 0.184], -0.071, SLATE)
+  stance(o, [0.20, 1.12, -0.11], [0.29, 0.61, 0.14], [0.34, 0.0, -0.087], [0.125, 0.146, 0.19], 0.051, SLATE)
+  tissue(o, [0.0, 0.85, -0.10], [0.0, 1.14, -0.23], [0.0, 1.47, -0.10], [0.0, 1.86, 0.19],
+         [0.34, 0.49, 0.43], [0.22, 0.27, 0.21], 0.060, SLATE)
+  tissue(o, [0.0, 1.55, 0.07], [0.0, 1.70, 0.19], [0.0, 1.89, 0.31], [0.0, 2.08, 0.36],
+         [0.21, 0.18, 0.13], [0.132, 0.161, 0.138], 0.045, SLATE)
+  emit VisorFace(o: o + [0.008, 1.735, 0.365], size: [0.184, 0.341, 0.145], cant: -0.035, jaw: 0.68, scar: 1.0, tint: SLATE)
+  rib(o, [-0.19, 1.944, 0.42], [0.19, 1.946, 0.42], [0.0, 0.018, 0.065], [0.049, 0.048], BONE, 2u)
+
+  # A broken lower fan crowns the visor; the staggered second tier roots behind the first.
+  bone(o, [-0.08, 1.975, 0.429], [-0.19, 2.055, 0.459], [-0.33, 2.089, 0.351], FRONT, [0.061, 0.102, 0.032], 0.042, 0.23)
+  bone(o, [-0.10, 1.971, 0.446], [-0.091, 2.079, 0.443], [-0.163, 2.174, 0.322], FRONT, [0.050, 0.075, 0.033], 0.039, 0.33)
+  bone(o, [0.054, 1.98, 0.449], [0.141, 2.039, 0.472], [0.209, 2.137, 0.366], FRONT, [0.055, 0.071, 0.037], 0.041, 0.26)
+  bone(o, [0.128, 1.974, 0.428], [0.209, 2.007, 0.413], [0.315, 2.064, 0.284], FRONT, [0.066, 0.069, 0.028], 0.037, 0.28)
+  bone(o, [-0.109, 1.99, 0.325], [-0.238, 2.080, 0.283], [-0.288, 2.189, 0.159], FRONT, [0.090, 0.121, 0.049], 0.046, 0.38)
+  bone(o, [0.012, 2.002, 0.322], [0.058, 2.130, 0.309], [0.012, 2.260, 0.208], FRONT, [0.087, 0.101, 0.047], 0.059, 0.34)
+  bone(o, [0.091, 2.00, 0.307], [0.217, 2.102, 0.266], [0.267, 2.207, 0.128], FRONT, [0.071, 0.091, 0.047], 0.043, 0.22)
+
+  let left = [-0.775, 1.11, 0.612]
+  let right = [0.663, 1.31, 0.68]
+  tissue(o, [-0.318, 1.73, 0.08], [-0.622, 1.54, 0.006], [-0.59, 1.23, 0.32], left + [-0.05, 0.076, -0.006],
+         [0.202, 0.255, 0.079], [0.19, 0.207, 0.080], 0.092, SLATE)
+  tissue(o, [0.34, 1.71, 0.10], [0.543, 1.54, 0.04], [0.537, 1.16, 0.433], right + [0.07, 0.034, -0.069],
+         [0.211, 0.211, 0.088], [0.19, 0.192, 0.081], 0.091, SLATE)
+
+  # Individually bowed ribs run from the armored shoulder to the sternum.
+  build for j in 0..4 {
+    let f = f32(j)
+    let a = [-0.74 + 0.067 * f, 1.805 - 0.101 * f, 0.139 + 0.025 * f]
+    let b = [0.08 - 0.011 * f, 1.665 - 0.109 * f, 0.287 - 0.021 * f]
+    rib(o, a, b, [0.0, 0.095 - 0.012 * f, 0.202 - 0.026 * f], [0.084 - 0.006 * f, 0.087 - 0.010 * f], IRON, 0u)
+    rib(o, a + [0.041, -0.049, 0.024], b + [-0.035, -0.039, 0.02],
+        [0.0, 0.083 - 0.01 * f, 0.206 - 0.022 * f], [0.029, 0.038], IRON * 1.52, 0u)
+    rivet(o + a + [0.112, 0.011, 0.124], 0.022)
+  }
+  rib(o, [-0.32, 1.058, 0.078], [0.32, 1.036, 0.078], [0.0, 0.0, 0.121], [0.068, 0.058], IRON, 0u)
+  rib(o, [0.417, 1.468, 0.20], [0.587, 1.233, 0.514], [0.032, -0.016, 0.07], [0.083, 0.068], COPPER, 1u)
+  emit Drape(top: o + [-0.537, 1.694, 0.379], hem: o + [-0.687, 1.104, 0.475], widths: [0.083, 0.058],
+             billow: 0.062, rag: 0.060, phase: 0.7, tint: OCHRE)
+  emit Drape(top: o + [-0.385, 1.628, 0.434], hem: o + [-0.477, 1.199, 0.498], widths: [0.056, 0.038],
+             billow: 0.043, rag: 0.043, phase: 1.4, tint: OCHRE * 0.72)
+  emit Drape(top: o + [-0.20, 1.055, 0.204], hem: o + [-0.105, 0.53, 0.239], widths: [0.146, 0.126],
+             billow: 0.019, rag: 0.083, phase: 2.0, tint: OCHRE * 0.80)
+  twin_cleaver(o, left, [-0.284, -0.945, 0.161], -1.0)
+  twin_cleaver(o, right, [0.412, -0.888, -0.201], 1.0)
+}
+
+# Spine-Crown. Both ridges start at the back of the ribs and flare out as they sweep up and forward.
+build fn spine_crown(o: v3) {
+  stance(o, [-0.145, 1.24, -0.042], [-0.22, 0.67, 0.079], [-0.251, 0.0, 0.126], [0.093, 0.119, 0.145], -0.044, TERRA)
+  stance(o, [0.145, 1.23, -0.049], [0.19, 0.675, 0.11], [0.229, 0.0, -0.112], [0.092, 0.113, 0.143], 0.034, TERRA)
+  tissue(o, [0.0, 1.015, -0.05], [0.0, 1.25, -0.114], [0.0, 1.59, -0.083], [0.0, 1.94, 0.016],
+         [0.256, 0.315, 0.29], [0.164, 0.218, 0.147], 0.058, TERRA)
+  tissue(o, [0.0, 1.66, -0.041], [0.0, 1.86, -0.018], [0.0, 1.97, 0.089], [0.0, 2.15, 0.132],
+         [0.147, 0.13, 0.109], [0.113, 0.129, 0.102], 0.098, TERRA)
+  emit VisorFace(o: o + [-0.009, 1.936, 0.129], size: [0.137, 0.293, 0.118], cant: -0.011, jaw: 0.62, scar: 0.0, tint: TERRA)
+  rib(o, [-0.148, 1.878, 0.052], [0.153, 1.872, 0.062], [0.0, -0.041, 0.121], [0.031, 0.033], COPPER, 1u)
+  rib(o, [-0.136, 2.112, 0.166], [0.126, 2.113, 0.158], [0.0, 0.028, 0.080], [0.040, 0.034], BONE, 2u)
+  build for i in 0..2 {
+    let s = f32(i) * 2.0 - 1.0
+    bone(o, [s * 0.083, 1.27, -0.158], [s * 0.201, 2.292, -0.875], [s * 0.318, 2.380, -0.161],
+         FRONT, [0.085, 0.137, 0.090], 0.042, 0.08)
+    bone(o, [s * 0.120, 1.53, -0.237], [s * 0.235, 2.26, -0.74], [s * 0.269, 2.344, -0.27],
+         [s, 0.0, 0.0], [0.035, 0.199, 0.074], 0.053, 0.17)
+    bone(o, [s * 0.175, 1.79, -0.254], [s * 0.298, 2.108, -0.584], [s * 0.415, 2.218, -0.37],
+         FRONT, [0.073, 0.123, 0.061], 0.024, 0.14)
+  }
+  build for j in 0..5 {
+    let f = f32(j)
+    let w = 0.330 - 0.028 * f
+    let y = 1.765 - 0.113 * f
+    let z = 0.073 - 0.014 * f
+    rib(o, [-w, y, z], [w, y - 0.042, z], [0.0, -0.056, 0.17 + 0.005 * f],
+        [0.087 - 0.005 * f, 0.073 - 0.006 * f], COPPER, 1u)
+    rivet(o + [-w * 0.78, y - 0.005, z + 0.093], 0.015)
+    rivet(o + [w * 0.76, y - 0.049, z + 0.095], 0.015)
+  }
+  emit Drape(top: o + [-0.274, 1.788, -0.13], hem: o + [-0.462, 0.53, -0.40], widths: [0.177, 0.296],
+             billow: -0.089, rag: 0.142, phase: 0.8, tint: CRIMSON)
+  rib(o, [-0.385, 1.783, 0.007], [-0.153, 1.742, 0.107], [0.0, 0.061, 0.05], [0.054, 0.059], COPPER, 1u)
+  rivet(o + [-0.267, 1.759, 0.167], 0.046)
+  emit Drape(top: o + [0.125, 1.238, 0.166], hem: o + [0.06, 0.742, 0.202], widths: [0.104, 0.121],
+             billow: 0.043, rag: 0.060, phase: 2.50, tint: CRIMSON)
+
+  # A 7:24 lean gives a unit axis. The butt and tip are exactly 3.60 m apart.
+  let axis = [0.28, 0.96, 0.0]
+  let butt = [-0.459, 0.040, 0.612]
+  let low = butt + axis * 1.34
+  let high = butt + axis * 1.78
+  tissue(o, [-0.252, 1.727, -0.002], [-0.493, 1.437, -0.002], [-0.387, 1.288, 0.54], low + [-0.049, 0.02, -0.003],
+         [0.143, 0.142, 0.068], [0.13, 0.129, 0.067], 0.079, TERRA)
+  tissue(o, [0.252, 1.729, -0.009], [0.479, 1.386, 0.127], [0.411, 1.651, 0.537], high + [0.053, -0.014, 0.003],
+         [0.137, 0.121, 0.068], [0.129, 0.12, 0.068], 0.078, TERRA)
+  rib(o, [0.363, 1.541, 0.278], [0.121, 1.728, 0.657], [0.073, -0.013, 0.035], [0.073, 0.074], COPPER, 1u)
+
+  rib(o, butt, butt + axis * 3.24, [0.0, 0.0, 0.0], [0.038, 0.039], [0.075, 0.041, 0.025], 3u)
+  rib(o, butt, butt + axis * 0.235, [0.0, 0.0, 0.0], [0.053, 0.048], IRON, 0u)
+  rib(o, low - axis * 0.17, high + axis * 0.19, [0.0, 0.0, 0.0], [0.047, 0.045], [0.135, 0.065, 0.036], 3u)
+  grip(o, low, axis, -1.0, 0.071, TERRA)
+  grip(o, high, axis, 1.0, 0.071, TERRA)
+  rib(o, butt + axis * 2.91, butt + axis * 3.24, [0.0, 0.0, 0.0], [0.056, 0.054], COPPER, 1u)
+  emit Keel(a: o + butt + axis * 3.05, c: o + butt + axis * 3.32, b: o + butt + axis * 3.60,
+            face: FRONT, width: [0.071, 0.134, 0.018], depth: 0.047, teeth: 0.0, edge: 1.0, tint: GLASS, bone: 0.0)
+  build for i in 0..2 {
+    let s = f32(i) * 2.0 - 1.0
+    let root = butt + axis * (3.21 + 0.039 * s)
+    emit Keel(a: o + root, c: o + root + [0.153 * s, -0.052, 0.021],
+              b: o + root + [0.213 * s, -0.226, 0.018], face: FRONT, width: [0.068, 0.076, 0.018],
+              depth: 0.039, teeth: 0.0, edge: s, tint: GLASS, bone: 0.0)
+  }
+}
+
+# Iron-Door. The 1.65 m shoulder span excludes kit. Shield hangs off the outer arm so both hands can drive the maul.
+build fn iron_door(o: v3) {
+  stance(o, [-0.28, 1.115, -0.127], [-0.431, 0.57, 0.184], [-0.444, 0.0, 0.06], [0.153, 0.229, 0.265], -0.076, UMBER)
+  stance(o, [0.27, 1.09, -0.112], [0.423, 0.59, 0.095], [0.438, 0.0, -0.167], [0.155, 0.222, 0.255], 0.074, UMBER)
+  tissue(o, [0.0, 0.841, -0.139], [0.0, 1.12, -0.20], [0.0, 1.49, -0.131], [0.0, 1.98, 0.061],
+         [0.449, 0.75, 0.486], [0.304, 0.43, 0.294], 0.065, UMBER)
+
+  # These shoulder vaults flare to x=±0.825 at their central sections.
+  build for i in 0..2 {
+    let s = f32(i) * 2.0 - 1.0
+    tissue(o, [s * 0.495, 1.209, -0.035], [s * 0.588333, 1.482, -0.035], [s * 0.588333, 1.717, -0.035], [s * 0.495, 2.015, -0.035],
+           [0.195, 0.325, 0.195], [0.206, 0.303, 0.210], 0.0, UMBER)
+    rib(o, [s * 0.345, 1.841, 0.035], [s * 0.748, 1.708, 0.038],
+        [0.0, 0.082, 0.177], [0.097, 0.122], IRON, 0u)
+    rib(o, [s * 0.16, 1.515, 0.167], [s * 0.495, 1.474, 0.101],
+        [0.0, -0.029, 0.108], [0.074, 0.067], IRON, 0u)
+  }
+  emit VisorFace(o: o + [0.0, 1.80, 0.25], size: [0.23, 0.40, 0.172], cant: -0.038, jaw: 0.93, scar: 0.0, tint: UMBER)
+  rib(o, [-0.207, 2.093, 0.295], [0.207, 2.093, 0.295], [0.0, 0.029, 0.098], [0.068, 0.045], BONE * 0.82, 2u)
+  build for j in 0..3 {
+    let f = f32(j)
+    let w = 0.233 + f * 0.021
+    let y = 1.997 - f * 0.064
+    let z = 0.364 - f * 0.014
+    rib(o, [-w, y + 0.029, z - 0.106], [w, y + 0.029, z - 0.106],
+        [0.0, -0.038, 0.136 - 0.004 * f], [0.043, 0.047], BONE * (0.78 - 0.095 * f), 2u)
+  }
+  rib(o, [-0.443, 1.086, 0.143], [0.443, 1.08, 0.143], [0.0, 0.0, 0.115], [0.088, 0.072], IRON, 0u)
+  emit Drape(top: o + [-0.115, 1.078, 0.291], hem: o + [-0.224, 0.47, 0.268], widths: [0.219, 0.163],
+             billow: 0.045, rag: 0.093, phase: 1.5, tint: OCHRE * 0.72)
+  rib(o, [-0.50, 0.778, 0.242], [-0.34, 0.46, 0.256], [-0.033, 0.0, 0.036], [0.12, 0.060], IRON, 0u)
+
+  let haft = [-0.8, 0.6, 0.0]
+  let butt = [0.673, 0.581, 0.771]
+  let maul = butt + haft * 1.46
+  let low = butt + haft * 0.43
+  let high = butt + haft * 0.94
+  tissue(o, [0.589, 1.624, 0.015], [0.622, 1.249, 0.073], [0.592, 0.865, 0.59], low + [0.039, -0.036, -0.031],
+         [0.195, 0.267, 0.119], [0.179, 0.208, 0.093], 0.075, UMBER)
+  tissue(o, [-0.563, 1.658, 0.012], [-0.706, 1.286, 0.138], [-0.478, 0.938, 0.485], high + [-0.051, 0.009, -0.026],
+         [0.201, 0.254, 0.118], [0.177, 0.198, 0.099], 0.078, UMBER)
+
+  # Fuller's dark bed, leather wraps and two hands all share the haft axis.
+  rib(o, butt, maul, [0.0, 0.0, 0.0], [0.059, 0.060], [0.106, 0.052, 0.029], 3u)
+  rib(o, butt, butt + haft * 0.156, [0.0, 0.0, 0.0], [0.078, 0.071], IRON, 0u)
+  rib(o, low - haft * 0.175, high + haft * 0.165, [0.0, 0.0, 0.0], [0.067, 0.067], [0.091, 0.041, 0.025], 3u)
+  grip(o, low, haft, 1.0, 0.103, UMBER)
+  grip(o, high, haft, -1.0, 0.103, UMBER)
+  let across = [0.6, 0.8, 0.0]
+  let shoe = maul - haft * 0.18
+  rib(o, shoe, maul + haft * 0.203, [0.0, 0.0, 0.0], [0.107, 0.113], IRON, 0u)
+  emit Fitting(a: o + maul - across * 0.266, b: o + maul + across * 0.266,
+               bend: [0.0, 0.0, 0.017], up: FRONT, radii: [0.193, 0.223], lip: 0.19,
+               square: 0.34, cut: 0.20, tint: BASALT, alloy: 4u)
+  build for i in 0..2 {
+    let s = f32(i) * 2.0 - 1.0
+    emit Fitting(a: o + maul + across * (0.235 * s), b: o + maul + across * (0.322 * s),
+                 bend: [0.0, 0.0, 0.0], up: FRONT, radii: [0.166, 0.176], lip: 0.20,
+                 square: 0.39, cut: 0.0, tint: IRON, alloy: 0u)
+  }
+
+  # The bent iron door supports three overlapping basalt slabs and a forged vertical spine.
+  emit Rampart(o: o + [0.603, 0.196, 0.446], h: 1.40, w: 0.484, thickness: 0.109, arch: 0.105, lean: 0.106, iron: 1.0)
+  build for j in 0..3 {
+    let f = f32(j)
+    emit Rampart(o: o + [0.631 + 0.036 * f, 0.25 + 0.394 * f, 0.514],
+                 h: 0.468, w: 0.359 + 0.005 * f, thickness: 0.079, arch: 0.067, lean: 0.042, iron: 0.0)
+  }
+  rib(o, [0.637, 0.347, 0.580], [0.722, 1.442, 0.568], [0.0, 0.0, 0.041], [0.070, 0.046], IRON, 0u)
+  build for j in 0..5 {
+    let f = f32(j)
+    let y = 0.446 + 0.232 * f
+    let x = 0.615 + 0.021 * f
+    let w = 0.326 + f * 0.014
+    rivet(o + [x - w, y, 0.464], 0.033)
+    rivet(o + [x + w, y, 0.464], 0.033)
+    rivet(o + [x + 0.031, y - 0.037, 0.665], 0.024)
+  }
+  build for j in 0..3 {
+    let f = f32(j)
+    let a = [0.405 + f * 0.279, 1.413 + 0.037 * (1.0 - abs(f - 1.0)), 0.481]
+    emit Keel(a: o + a, c: o + a + [0.026, 0.131, 0.035], b: o + a + [0.082, 0.249 - 0.034 * f, 0.017],
+              face: FRONT, width: [0.090, 0.068, 0.022], depth: 0.055, teeth: 0.0, edge: 1.0, tint: IRON, bone: 0.0)
+  }
+  build for i in 0..2 {
+    let s = f32(i) * 2.0 - 1.0
+    let anchor = o + [0.68 + s * 0.267, 1.318, 0.583]
+    rivet(anchor, 0.042)
+    build for j in 0..6 {
+      let f = f32(j)
+      let t = f * 1.570796327 + 0.18
+      let x = s * (0.081 * sin(0.41 * f) - 0.004 * f)
+      emit TrophyLink(o: anchor + [x, -0.061 * f - 0.032, 0.071 + 0.008 * sin(0.72 * f)],
+                      across: [cos(t), 0.0, sin(t)], rise: [0.0, 1.0, 0.0], size: [0.031, 0.041], gauge: 0.0095)
+    }
+    let trophy = anchor + [s * 0.051, -0.366, 0.074]
+    bone(trophy, [0.0, 0.0, 0.0], [s * 0.032, -0.072, 0.035], [s * 0.019, -0.151, 0.030],
+         FRONT, [0.039, 0.024, 0.015], 0.018, 0.13)
+  }
+}
+
+build {
+  scar_crest([-2.6, 0.0, 0.0])
+  spine_crown([0.0, 0.0, 0.0])
+  iron_door([2.6, 0.0, 0.0])
+  emit Floor()
+  emit Sun(dir: dir([-0.56, 0.73, 0.39]@World), color: [1.0, 0.91, 0.78])
+}
+
+fn studio_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  let view = normalize(v + n * max(0.08 - dot(n, v), 0.0))
+  let fill = normalize([0.63, 0.31, 0.72])
+  let rim = normalize([0.22, 0.62, -0.76])
+  let emission = eval_bsdf(b, n, view, [0.0, 0.0, 0.0])
+  let key = eval_bsdf(b, n, view, normalize(sun)) * [3.65, 3.18, 2.64] * shadow
+  let soft = eval_bsdf(b, n, view, fill) * [0.91, 1.21, 1.53] * ao
+  let edge = eval_bsdf(b, n, view, rim) * [2.06, 2.24, 2.65] * (0.50 + 0.50 * ao)
+  let bounce = eval_bsdf(b, n, view, n) * [0.124, 0.134, 0.149] * ao
+  emission + key + soft + edge + bounce
+}
+
+fn cyclorama(d: rgb, sun: rgb) -> rgb {
+  mix([0.095, 0.102, 0.116], [0.030, 0.036, 0.050], smoothstep(-0.24, 0.40, d.y))
+}
+
+world Champions { things: [Tissue, Foot, VisorFace, Fitting, Keel, Drape, Rampart, TrophyLink] }
+world Exhibition { things: [Tissue, Foot, VisorFace, Fitting, Keel, Drape, Rampart, TrophyLink, Floor] }
+
+schedule Main {
+  # The low rise keeps the near cleaver tip within frame when the camera passes its flank.
+  orbit(at: [-0.135, 1.75, 0.0]@World, radius: 10.7m, height: 0.44m, period: 72s, fov: 29deg)
+  cull_indirect(Exhibition)
+  render_bundle(Vis64) { draw_indirect(Exhibition) }
+  find_shadow_map(Champions, size: 2048)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: studio_light, sun: [-0.56, 0.73, 0.39], contact: true)
+  gtao_gi(0.23, 0.58, 0.23)
+  bloom_present(cyclorama, 0.12, 0.92, 0.25, 0.07)
+}

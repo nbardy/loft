@@ -1,0 +1,502 @@
+# Stormwall draught animals. Dimensions are in metres, measured in each animal's +Z rest frame.
+# Highland rhino: 2.15 shoulder, 3.90 nose to tail. Siege-behemoth: 2.75 shoulder, 5.10 tusk to rump.
+use stdlib::geometry::strand::{bez3, bez3_tan, bez4, bez4_tan, tip_round_s, strand_v3}
+use stdlib::lighting::gtao_gi::{gtao_gi}
+use stdlib::lighting::lookdev::{lookdev_shade}
+use stdlib::materials::bsdf::{ggx}
+
+const RHINO: v3 = [-3.2, 0.0, 0.0]
+const BEHEMOTH: v3 = [3.6, 0.0, 0.0]
+const RHINO_YAW: f = -0.59
+const BEHEMOTH_YAW: f = 0.63
+const RHINO_RUMP: v3 = [0.0, 1.20, -1.66]
+const RHINO_WITHERS: v3 = [0.0, 1.32, 1.07]
+const RHINO_GIRTH: v3 = [0.722, 0.659, 0.61]
+const RHINO_RELIEF: v3 = [0.225, 0.060, 0.037]
+const SLATE_HIDE: rgb = [0.097, 0.102, 0.112]
+const ASH_HIDE: rgb = [0.065, 0.047, 0.041]
+const BASALT: rgb = [0.052, 0.061, 0.078]
+const BRONZE: rgb = [0.38, 0.205, 0.081]
+const BRASS: rgb = [0.49, 0.313, 0.103]
+const IRON: rgb = [0.15, 0.156, 0.167]
+const LEATHER: rgb = [0.100, 0.044, 0.023]
+
+fn smin_k(a: f, b: f, k: f) -> f {
+  let d = a - b
+  0.5 * (a + b - sqrt(d * d + k * k))
+}
+fn smax_k(a: f, b: f, k: f) -> f = -smin_k(-a, -b, k)
+fn sabs(x: f) -> f = sqrt(x * x + 0.000001)
+fn ssat(x: f) -> f = smax_k(smin_k(x, 1.0, 0.02), 0.0, 0.02)
+fn bell(x: f) -> f = exp(-x * x)
+
+fn turn(p: v3, yaw: f) -> v3 {
+  let c = cos(yaw)
+  let s = sin(yaw)
+  [c * p.x + s * p.z, p.y, c * p.z - s * p.x]
+}
+
+fn hide_finish(uv: v2, colour: rgb) -> Bsdf {
+  let belly = smoothstep(-0.04, 0.95, -sin(uv.y * TAU))
+  let grain = sin(TAU * (uv.x * 23.0 + 0.16 * cos(TAU * uv.y * 9.0)))
+            * cos(TAU * (uv.y * 17.0 - uv.x * 11.0))
+  ggx(colour * (0.96 + 0.045 * grain) + [0.028, 0.014, 0.010] * belly, 0.89, 0.0)
+}
+
+# Continuous cross-section from rump to neck or poll to muzzle. Girth sets the half-width,
+# dorsal height and belly depth. Relief sets spine rise, fold depth and cross-section breadth.
+fn axial_point(u: f, v: f, rear: v3, fore: v3, girth: v3, relief: v3) -> v3 {
+  let a = v * TAU
+  let sy = sin(a)
+  let sx = -cos(a)
+  let cap = tip_round_s(u, 0.30) * tip_round_s(1.0 - u, 0.18)
+  let withers = bell((u - 0.70) / 0.19)
+  let haunch = bell((u - 0.27) / 0.16)
+  let neck_seam = u - (0.745 - 0.064 * sy + 0.018 * sx)
+  let flank_seam = u - (0.38 + 0.045 * sy)
+  let folds = relief.y * (bell(neck_seam / 0.042) - 0.65 * bell((neck_seam - 0.047) / 0.022)
+                       + 0.48 * bell(flank_seam / 0.037) - 0.30 * bell((flank_seam - 0.037) / 0.026))
+  let side = girth.x * (0.83 + 0.17 * withers + 0.11 * haunch) + folds * (0.55 + 0.45 * sx * sx)
+  let upper = 0.5 + 0.5 * sy / sabs(sy)
+  let height = mix(girth.z, girth.y, upper) * (0.88 + 0.12 * withers) + folds * 0.34
+  let section = 1.0 + relief.z * (1.0 - cos(a * 4.0))
+  mix(rear, fore, u) + [cap * side * sx * section,
+                      relief.x * sin(TAU * u * 0.5) + cap * height * sy * section, 0.0]
+}
+
+kind AxialHide @World (o: v3, yaw: f, rear: v3, fore: v3, girth: v3, relief: v3, colour: rgb) {
+  surface(u, v) grid 58x40 {
+    [o + turn(axial_point(u, v, rear, fore, girth, relief), yaw)]@World
+  }
+  material(p, n, uv) = hide_finish(uv, colour)
+}
+
+# Four limbs share one continuous y-up loft. The first radial rings fan across y=0,
+# forming a flat sole before the profile rounds into the ankle and the muscle belly.
+kind LoadLeg @World (o: v3, yaw: f, foot: v3, bend: v3, root: v3, width: v3, depth: v3, pleat: f, colour: rgb) {
+  surface(u, v) grid 42x32 {
+    let t = ssat((u - 0.075) / 0.925)
+    let h = smax_k(u - 0.065, 0.0, 0.006) - smax_k(-0.065, 0.0, 0.006)
+    let center = bez3(t, foot, bend, root)
+    let ank = bell((u - 0.28) / 0.17)
+    let upper = smoothstep(0.42, 0.97, u)
+    let pad = 1.0 - smoothstep(0.12, 0.37, u)
+    let a = v * TAU
+    let cuff = bell((u - 0.37 - 0.04 * cos(a)) / 0.20)
+    let sr = tip_round_s(u, 0.095) * (1.0 - 0.86 * smoothstep(0.91, 1.0, u))
+    let fold = pleat * cuff * cos(TAU * (u * 6.0 + 0.16 * cos(a)))
+    let rx = width.y + (width.x - width.y) * pad + (width.z - width.y) * upper - 0.017 * ank + fold
+    let rz = depth.y + (depth.x - depth.y) * pad + (depth.z - depth.y) * upper + fold
+    let section = 1.0 + 0.09 * (1.0 - cos(4.0 * a))
+    let p = [center.x + sr * rx * cos(a) * section, root.y * h / 0.935,
+             center.z + sr * rz * sin(a) * section]
+    [o + turn(p, yaw)]@World
+  }
+  material(p, n, uv) {
+    let hoof = 1.0 - smoothstep(0.125, 0.215, uv.x + 0.02 * sin(TAU * uv.y))
+    let stria = 0.5 + 0.5 * cos(TAU * (uv.y * 16.0 + uv.x))
+    let keratin = [0.044, 0.038, 0.033] * (0.88 + 0.18 * stria)
+    ggx(mix(colour * (0.91 + 0.12 * smoothstep(0.35, 0.80, uv.x)), keratin, hoof), 0.87, 0.0)
+  }
+}
+
+# Small rounded solids for eyelids, nails, hinge pins and bosses.
+kind Fitting @World (o: v3, yaw: f, at: v3, radii: v3, colour: rgb, rough: f, metal: f) {
+  surface(u, v) grid 18x12 {
+    let a = u * TAU
+    let b = (v - 0.5) * TAU * 0.5
+    let r = cos(b)
+    let q = [radii.x * cos(a) * r, radii.y * sin(b), -radii.z * sin(a) * r]
+    [o + turn(at + q, yaw)]@World
+  }
+  material(p, n, uv) = ggx(colour, rough, metal)
+}
+
+fn horn_point(u: f, v: f, a: v3, b: v3, c: v3, d: v3, up: v3, base: f, aspect: f, joint: f) -> v3 {
+  let flute = cos(TAU * (v * 7.0 - u * 0.25))
+  let band = bell((u - joint - 0.016) / 0.028)
+  let r = base * (0.014 + (1.0 - u) * (1.0 - 0.31 * u)) * (1.0 + 0.045 * flute + 0.18 * band)
+  strand_v3(bez4(u, a, b, c, d), bez4_tan(u, a, b, c, d), up, v, r, r * aspect, -0.10)
+}
+
+# Continuous fluting across bone and the fitted metal sheath.
+kind Horn @World (o: v3, yaw: f, a: v3, b: v3, c: v3, d: v3, up: v3, base: f, aspect: f,
+                  joint: f, alloy: rgb, oxidation: rgb) {
+  surface(u, v) grid 44x28 {
+    [o + turn(horn_point(u, v, a, b, c, d, up, base, aspect, joint), yaw)]@World
+  }
+  material(p, n, uv) {
+    let angle = uv.y * TAU
+    let root = smoothstep(0.0, 0.46, uv.x)
+    let fibres = 0.5 + 0.5 * sin(26.0 * angle + sin(uv.x * 15.0))
+    let bone = mix([0.237, 0.169, 0.103], [0.70, 0.60, 0.43], root) * (0.94 + 0.10 * fibres)
+    let seam = smoothstep(joint - 0.008, joint + 0.008, uv.x)
+    let wear = smoothstep(0.48, 0.88, sin(5.0 * angle + uv.x * 10.0) * sin(uv.x * 19.0 - angle))
+    let polish = smoothstep(0.70, 0.97, uv.x)
+    let oxide = wear * (1.0 - 0.72 * polish)
+    let edge = bell((uv.x - joint - 0.022) / 0.019)
+    let ironwork = mix(alloy * (1.0 + 0.28 * edge), oxidation, oxide)
+    ggx(mix(bone, ironwork, seam), mix(0.80, 0.57 + 0.16 * oxide, seam), seam * (0.79 - 0.58 * oxide))
+  }
+}
+
+kind RhinoEar @World (side: f) {
+  surface(u, v) grid 28x24 {
+    let a = v * TAU
+    let center = bez3(u, [side * 0.28, 1.65, 0.94], [side * 0.48, 2.13, 0.85], [side * 0.43, 2.26, 0.73])
+    let close = tip_round_s(u, 0.14) * tip_round_s(1.0 - u, 0.48)
+    let cupping = 0.027 * cos(2.0 * a) * sin(u * TAU * 0.5)
+    let p = center + [0.121 * close * cos(a), -side * 0.04 * close * cos(a),
+                       close * (0.042 * sin(a) + cupping)]
+    [RHINO + turn(p, RHINO_YAW)]@World
+  }
+  material(p, n, uv) {
+    let bowl = smoothstep(0.28, 0.92, sin(uv.y * TAU)) * smoothstep(0.07, 0.32, uv.x)
+             * (1.0 - smoothstep(0.73, 0.97, uv.x))
+    ggx(mix(SLATE_HIDE, [0.107, 0.055, 0.048], bowl), 0.93, 0.0)
+  }
+}
+
+fn quilt(u: f, v: f) -> f {
+  let a = sin(TAU * (u * 5.0 + v * 3.5))
+  let b = sin(TAU * (u * 5.0 - v * 3.5))
+  a * a * b * b
+}
+
+# Wrap the actual hide chart so the folds stay under the fabric and the fringe
+# follows the scalloped edge. The last few centimetres hang free of the hide.
+fn caparison_point(u: f, v: f) -> v3 {
+  let side = 2.0 * v - 1.0
+  let hem = smoothstep(0.60, 1.0, sabs(side))
+  let scallop = cos(TAU * u * 8.0)
+  let pleat = sin(TAU * (u * 6.0 + 0.16 * side))
+  let z = -1.38 + 2.02 * u + 0.058 * sin(u * TAU * 0.5) * hem
+  let around = 0.25 + side * (0.271 + hem * (0.011 * scallop))
+  let along = (z - RHINO_RUMP.z) / (RHINO_WITHERS.z - RHINO_RUMP.z)
+  let skin = axial_point(along, around, RHINO_RUMP, RHINO_WITHERS, RHINO_GIRTH, RHINO_RELIEF)
+  let clearance = 0.067 + 0.024 * quilt(u, v) + 0.016 * pleat * hem
+  let lift = [-cos(TAU * around), sin(TAU * around), 0.0] * clearance
+  skin + lift + [0.0, -hem * (0.074 + 0.019 * scallop), 0.0]
+}
+
+kind Caparison @World () {
+  surface(u, v) grid 130x96 {
+    [RHINO + turn(caparison_point(u, v), RHINO_YAW)]@World
+  }
+  material(p, n, uv) {
+    let edge_v = min(uv.y, 1.0 - uv.y)
+    let edge_u = min(uv.x, 1.0 - uv.x)
+    let binding = 1.0 - smoothstep(0.013, 0.023, min(edge_u, edge_v))
+    let stitch = bell((edge_v - 0.035) / 0.009) * smoothstep(-0.2, 0.5, sin(uv.x * TAU * 54.0))
+    let cloth = mix([0.014, 0.040, 0.116], [0.025, 0.074, 0.218], 0.25 + 0.75 * quilt(uv.x, uv.y))
+    let border = max(binding, 0.65 * stitch)
+    ggx(mix(cloth, [0.34, 0.201, 0.056], border), mix(0.94, 0.72, border), border * 0.32)
+  }
+}
+
+# The saddle tree has an open seat between turned rails; the same curved loft
+# gives the leather lashings enough thickness to roll over the drums.
+kind TackStrand @World (a: v3, b: v3, c: v3, up: v3, cross_section: v2, colour: rgb, metal: f, carved: f) {
+  surface(u, v) grid 34x24 {
+    let taper = tip_round_s(u, 0.10) * tip_round_s(1.0 - u, 0.10)
+    let groove = 1.0 - carved * 0.14 * bell((sin(u * TAU * 3.0) - cos(v * TAU)) / 0.36)
+    let point = strand_v3(bez3(u, a, b, c), bez3_tan(u, a, b, c), up, v,
+                          cross_section.x * taper * groove, cross_section.y * taper * groove, -0.18)
+    [RHINO + turn(point, RHINO_YAW)]@World
+  }
+  material(p, n, uv) {
+    let grain = sin(TAU * (uv.y * 9.0 + 0.27 * sin(uv.x * 10.0))) * sin(uv.x * TAU * 1.5)
+    ggx(colour * (0.92 + 0.15 * carved * grain), 0.72 - 0.13 * metal, metal)
+  }
+}
+
+kind Kettledrum @World (at: v3) {
+  surface(u, v) grid 40x36 {
+    # One lathe, from bowl bottom through the rolled lip and back over the taut head.
+    let a = v * TAU
+    let bowl = tip_round_s(u, 0.63)
+    let head = 1.0 - smoothstep(0.76, 1.0, u)
+    let lip = bell((u - 0.735) / 0.047)
+    let ring = (0.298 + 0.021 * lip) * bowl * head
+    let y = -0.33 + 0.33 * smoothstep(0.0, 0.73, u) + 0.021 * lip
+          + 0.028 * smoothstep(0.74, 0.96, u)
+    [RHINO + turn(at + [ring * cos(a), y, ring * sin(a)], RHINO_YAW)]@World
+  }
+  material(p, n, uv) {
+    let skin = smoothstep(0.765, 0.800, uv.x)
+    let facets = sin(TAU * uv.x * 10.0 + cos(TAU * uv.y * 14.0)) * cos(TAU * uv.y * 13.0)
+    let lip = bell((uv.x - 0.718) / 0.048)
+    let bowl = mix([0.182, 0.069, 0.026], BRONZE, 0.43 + 0.41 * lip + 0.06 * facets)
+    let parchment = mix([0.68, 0.55, 0.34], [0.49, 0.35, 0.19], 0.22 + 0.13 * facets)
+    ggx(mix(bowl, parchment, skin), mix(0.58, 0.87, skin), (1.0 - skin) * 0.72)
+  }
+}
+
+# Six separately beveled and swept shingles. The tangent carries the tube section
+# around the arc, giving every rib an exposed front lip and a buried rear edge.
+kind DorsalRib @World (at: v3, width: f, rise: f, sweep: f, half_span: f, phase: f) {
+  surface(u, v) grid 46x26 {
+    let a = (u - 0.5) * 2.76
+    let s = sin(a)
+    let c = cos(a)
+    let lean = 0.042 * s * sin(phase)
+    let arc = at + [width * s, rise * c + lean, -sweep * s * s + 0.024 * s]
+    let tangent = [width * c, -rise * s + 0.042 * c * sin(phase),
+                   -2.0 * sweep * s * c + 0.024 * c]
+    let shell = tip_round_s(u, 0.124) * tip_round_s(1.0 - u, 0.124)
+    let chip = 1.0 - 0.065 * bell((u - 0.36 - 0.08 * sin(phase)) / 0.055)
+    let profile = 0.070 + 0.021 * c + 0.020 * sin(TAU * v)
+    let p = strand_v3(arc, tangent, [0.0, 0.0, 1.0], v, profile * shell, half_span * chip * shell, -0.30)
+    [BEHEMOTH + turn(p, BEHEMOTH_YAW)]@World
+  }
+  material(p, n, uv) {
+    let az = TAU * uv.y
+    let lip = smoothstep(0.53, 0.97, sin(az))
+    let grain = sin(uv.x * 24.0 + phase + 1.2 * cos(az)) * cos(az * 3.0 - uv.x * 5.0)
+    let cleavage = bell((sin(az) - 0.55 - 0.15 * sin(uv.x * 15.0 + phase)) / 0.12)
+    let slate = BASALT * (0.89 + 0.12 * grain + 0.37 * lip - 0.12 * cleavage)
+    ggx(slate, 0.79 - 0.15 * lip, 0.0)
+  }
+}
+
+# Wide, low, three-lobed brow with a deep central keel and offset chipped slate ridges.
+kind BrowShield @World () {
+  surface(u, v) grid 50x30 {
+    let a = TAU * v
+    let along = 1.0 - u
+    let pinch = tip_round_s(u, 0.21) * tip_round_s(along, 0.14)
+    let c = -cos(a)
+    let s = sin(a)
+    let orbital = bell((sabs(c) - 0.69) / 0.19)
+    let keel = bell(c / 0.21)
+    let r = 0.79 * pinch * (0.96 + 0.11 * sin(TAU * u * 0.5))
+    let plate = 0.24 + 0.07 * orbital + 0.09 * keel
+    let p = [-0.036 + r * c, 1.99 - 0.245 * u + pinch * plate * s,
+              0.66 + 0.97 * u + 0.11 * pinch * bell(c / 0.51)]
+    [BEHEMOTH + turn(p, BEHEMOTH_YAW)]@World
+  }
+  material(p, n, uv) {
+    let chevron = abs(cos(TAU * uv.y))
+    let stratum = abs(sin(TAU * (uv.x * 2.65 - 0.46 * chevron)))
+    let cut = smoothstep(0.09, 0.27, stratum)
+    ggx(mix(BASALT * 0.67, BASALT * 1.35, cut), 0.76 - 0.09 * cut, 0.0)
+  }
+}
+
+# Also used for the draft rings and the alternating links. The ellipse axes
+# include the half-extents, while tube.x and tube.y set the rounded radial and axial bevels.
+kind IronLoop @World (at: v3, major: v3, minor: v3, tube: v2) {
+  surface(u, v) grid 36x16 {
+    let a = u * TAU
+    let center = at + major * cos(a) + minor * sin(a)
+    let tan = -major * sin(a) + minor * cos(a)
+    let up = cross(major, minor)
+    let b = v * TAU
+    let flatten = 1.0 + 0.14 * (1.0 - cos(4.0 * b))
+    let p = strand_v3(center, tan, up, v, tube.x * flatten, tube.y * flatten, 0.0)
+    [BEHEMOTH + turn(p, BEHEMOTH_YAW)]@World
+  }
+  material(p, n, uv) {
+    let scale = 0.5 + 0.5 * sin(TAU * (uv.x * 11.0 + uv.y * 2.0))
+    let edge = smoothstep(0.7, 0.99, abs(sin(TAU * uv.y)))
+    let forge = mix([0.071, 0.065, 0.060], IRON, 0.40 + 0.42 * edge + 0.07 * scale)
+    ggx(forge, 0.70 - 0.22 * edge, 0.76)
+  }
+}
+
+kind StudioGround @World () {
+  surface(u, v) grid 1x1 {
+    [(u - 0.5) * 100.0, 0.0, (0.5 - v) * 100.0]@World
+  }
+  material(p, n, uv) = ggx([0.154, 0.161, 0.172], 0.94, 0.0)
+}
+
+build fn rhino_leg(foot: v3, knee: v3, hip: v3, width: v3, depth: v3) {
+  emit LoadLeg(o: RHINO, yaw: RHINO_YAW, foot: foot, bend: knee, root: hip, width: width,
+               depth: depth, pleat: 0.022, colour: SLATE_HIDE)
+  build for i in 0..3 {
+    let across = f32(i) - 1.0
+    emit Fitting(o: RHINO, yaw: RHINO_YAW, at: foot + [across * 0.114, 0.073, 0.168 - 0.031 * abs(across)],
+      radii: [0.074, 0.073, 0.093], colour: [0.063, 0.052, 0.044], rough: 0.83, metal: 0.0)
+  }
+}
+
+build fn rhino_face(side: f) {
+  emit RhinoEar(side: side)
+  emit Fitting(o: RHINO, yaw: RHINO_YAW, at: [side * 0.349, 1.47, 1.316], radii: [0.076, 0.067, 0.111],
+    colour: [0.079, 0.070, 0.066], rough: 0.84, metal: 0.0)
+  emit Fitting(o: RHINO, yaw: RHINO_YAW, at: [side * 0.401, 1.469, 1.34], radii: [0.033, 0.028, 0.052],
+    colour: [0.015, 0.011, 0.009], rough: 0.38, metal: 0.0)
+  emit Fitting(o: RHINO, yaw: RHINO_YAW, at: [side * 0.428, 1.468, 1.358], radii: [0.008, 0.014, 0.016],
+    colour: [0.30, 0.145, 0.056], rough: 0.44, metal: 0.0)
+  emit Fitting(o: RHINO, yaw: RHINO_YAW, at: [side * 0.201, 1.058, 1.846], radii: [0.062, 0.036, 0.065],
+    colour: [0.034, 0.024, 0.024], rough: 0.90, metal: 0.0)
+}
+
+build fn rhino_horn(a: v3, b: v3, c: v3, d: v3, base: f, aspect: f, joint: f) {
+  let up = [1.0, 0.0, 0.0]
+  emit Horn(o: RHINO, yaw: RHINO_YAW, a: a, b: b, c: c, d: d, up: up, base: base, aspect: aspect,
+    joint: joint, alloy: BRONZE, oxidation: [0.038, 0.141, 0.119])
+  build for i in 0..2 {
+    let at = horn_point(joint + 0.023, 0.25 + 0.5 * f32(i), a, b, c, d, up, base, aspect, joint)
+    emit Fitting(o: RHINO, yaw: RHINO_YAW, at: at, radii: [0.016, 0.017, 0.017],
+      colour: BRASS, rough: 0.57, metal: 0.78)
+  }
+}
+
+build fn barding(side: f) {
+  let timber = [0.175, 0.074, 0.032]
+  let drum = [side * 0.83, 1.92 + 0.045 * side, -0.35 + 0.07 * side]
+  emit Kettledrum(at: drum)
+  emit TackStrand(a: [side * 0.34, 2.30, -0.94], b: [side * 0.44, 2.10, -0.37], c: [side * 0.37, 2.37, 0.21],
+    up: [0.0, 1.0, 0.0], cross_section: [0.088, 0.067], colour: timber, metal: 0.0, carved: 1.0)
+  emit TackStrand(a: [side * 0.408, 2.27, -0.83], b: [side * 0.485, 2.12, -0.34], c: [side * 0.433, 2.31, 0.10],
+    up: [0.0, 1.0, 0.0], cross_section: [0.026, 0.032], colour: BRONZE, metal: 0.72, carved: 0.0)
+  emit TackStrand(a: [side * 0.38, 2.23, -0.22], b: drum + [side * 0.65, 0.14, 0.20],
+    c: drum + [side * 0.10, -0.30, 0.14], up: [0.0, 0.0, 1.0],
+    cross_section: [0.027, 0.046], colour: LEATHER, metal: 0.0, carved: 0.0)
+  emit TackStrand(a: [side * 0.38, 2.23, -0.57], b: drum + [side * 0.64, 0.11, -0.22],
+    c: drum + [side * 0.12, -0.31, -0.15], up: [0.0, 0.0, 1.0],
+    cross_section: [0.027, 0.044], colour: LEATHER, metal: 0.0, carved: 0.0)
+  build for i in 0..24 {
+    let along = (f32(i) + 0.5) / 24.0
+    let hem = caparison_point(along, 0.5 + 0.5 * side)
+    let length = 0.050 + 0.018 * sin(TAU * along * 8.0) * sin(TAU * along * 8.0)
+    emit Fitting(o: RHINO, yaw: RHINO_YAW, at: hem + [side * 0.005, -length * 0.74, 0.0],
+      radii: [0.017, length, 0.020], colour: BRASS, rough: 0.68, metal: 0.73)
+  }
+}
+
+build fn siege_leg(foot: v3, knee: v3, shoulder: v3, width: v3, depth: v3) {
+  emit LoadLeg(o: BEHEMOTH, yaw: BEHEMOTH_YAW, foot: foot, bend: knee, root: shoulder, width: width,
+               depth: depth, pleat: 0.034, colour: ASH_HIDE)
+}
+
+build fn siege_face(side: f) {
+  emit Horn(o: BEHEMOTH, yaw: BEHEMOTH_YAW, a: [side * 0.58, 1.44, 1.329],
+    b: [side * 0.85, 1.22, 1.61], c: [side * 0.98, 1.29, 2.12], d: [side * 0.91, 1.65, 2.54],
+    up: [0.0, 1.0, 0.0], base: 0.171, aspect: 1.04, joint: 0.64, alloy: IRON, oxidation: [0.24, 0.105, 0.062])
+  emit Fitting(o: BEHEMOTH, yaw: BEHEMOTH_YAW, at: [side * 0.592, 1.475, 1.339], radii: [0.175, 0.17, 0.172],
+    colour: [0.090, 0.050, 0.039], rough: 0.87, metal: 0.0)
+  emit Fitting(o: BEHEMOTH, yaw: BEHEMOTH_YAW, at: [side * 0.649 - 0.036, 1.706, 1.316], radii: [0.098, 0.066, 0.130],
+    colour: [0.056, 0.029, 0.020], rough: 0.91, metal: 0.0)
+  emit Fitting(o: BEHEMOTH, yaw: BEHEMOTH_YAW, at: [side * 0.722 - 0.036, 1.719, 1.347], radii: [0.028, 0.021, 0.062],
+    colour: [0.017, 0.012, 0.009], rough: 0.43, metal: 0.0)
+  emit Fitting(o: BEHEMOTH, yaw: BEHEMOTH_YAW, at: [side * 0.744 - 0.036, 1.719, 1.37], radii: [0.009, 0.015, 0.020],
+    colour: [0.42, 0.21, 0.060], rough: 0.43, metal: 0.0)
+  emit Fitting(o: BEHEMOTH, yaw: BEHEMOTH_YAW, at: [side * 0.350, 1.417, 1.600], radii: [0.083, 0.036, 0.033],
+    colour: [0.033, 0.020, 0.017], rough: 0.88, metal: 0.0)
+}
+
+fn chain_line(t: f, side: f) -> v3 {
+  [side * (0.94 + 0.38 * smoothstep(0.0, 0.19, t) + (0.09 + side * 0.05) * sin(0.5 * TAU * t)),
+    0.086 + 1.51 * (1.0 - t) * (1.0 - t) * (1.0 - t),
+    0.74 - (2.86 + side * 0.11) * t]
+}
+
+build fn tow_chain(side: f) {
+  emit Fitting(o: BEHEMOTH, yaw: BEHEMOTH_YAW, at: [side * 0.908, 1.60, 0.76], radii: [0.109, 0.142, 0.126],
+    colour: IRON, rough: 0.62, metal: 0.76)
+  emit IronLoop(at: [side * 0.977, 1.52, 0.66], major: [0.0, 0.121, 0.0],
+    minor: [0.0, 0.0, 0.104], tube: [0.027, 0.026])
+  build for i in 0..21 {
+    # Closer spacing down the steep shoulder keeps adjacent links interlocked.
+    let f = f32(i) / 20.0
+    let t = 0.018 + 0.966 * (0.70 * f + 0.30 * f * f)
+    let tangent = normalize(chain_line(t + 0.005, side) - chain_line(t - 0.005, side))
+    let flat = normalize(cross(tangent, [0.0, 1.0, 0.0]))
+    let vertical = cross(flat, tangent)
+    let angle = f32(i) * TAU * 0.25 + 0.18 * sin(f * TAU)
+    let across = flat * cos(angle) + vertical * sin(angle)
+    emit IronLoop(at: chain_line(t, side), major: tangent * 0.105,
+      minor: across * 0.048, tube: [0.017, 0.017])
+  }
+}
+
+build {
+  emit AxialHide(o: RHINO, yaw: RHINO_YAW, rear: RHINO_RUMP, fore: RHINO_WITHERS,
+    girth: RHINO_GIRTH, relief: RHINO_RELIEF, colour: SLATE_HIDE)
+  emit AxialHide(o: RHINO, yaw: RHINO_YAW, rear: [0.0, 1.46, 0.62], fore: [0.0, 1.00, 1.94],
+    girth: [0.429, 0.354, 0.258], relief: [0.131, 0.035, 0.13], colour: SLATE_HIDE)
+  emit AxialHide(o: RHINO, yaw: RHINO_YAW, rear: [0.0, 1.041, 1.16], fore: [0.0, 0.913, 1.929],
+    girth: [0.293, 0.108, 0.116], relief: [0.026, 0.010, 0.095], colour: [0.077, 0.069, 0.070])
+  emit AxialHide(o: RHINO, yaw: RHINO_YAW, rear: [-0.16, 0.73, -1.96], fore: [0.04, 1.39, -1.39],
+    girth: [0.058, 0.067, 0.062], relief: [-0.073, 0.006, 0.02], colour: SLATE_HIDE)
+  rhino_leg([-0.47, 0.0, 0.76], [-0.47, 0.67, 0.66], [-0.38, 1.77, 0.48], [0.205, 0.160, 0.405], [0.214, 0.174, 0.46])
+  rhino_leg([0.48, 0.0, 0.57], [0.51, 0.66, 0.51], [0.38, 1.75, 0.47], [0.205, 0.164, 0.403], [0.212, 0.178, 0.46])
+  rhino_leg([-0.47, 0.0, -1.08], [-0.49, 0.66, -1.38], [-0.41, 1.62, -0.81], [0.188, 0.145, 0.331], [0.202, 0.175, 0.47])
+  rhino_leg([0.46, 0.0, -1.29], [0.49, 0.61, -1.40], [0.40, 1.64, -0.83], [0.19, 0.149, 0.337], [0.202, 0.178, 0.48])
+  rhino_horn([0.0, 1.27, 1.58], [0.008, 1.53, 1.84], [0.023, 1.94, 1.85], [0.046, 2.15, 1.74], 0.173, 0.84, 0.42)
+  rhino_horn([0.0, 1.58, 1.197], [-0.014, 1.78, 1.30], [-0.020, 1.94, 1.34], [-0.015, 2.08, 1.22], 0.140, 0.88, 0.44)
+  rhino_face(-1.0)
+  rhino_face(1.0)
+  emit Caparison()
+  emit TackStrand(a: [-0.48, 2.24, 0.10], b: [0.0, 2.52, 0.18], c: [0.48, 2.24, 0.10],
+    up: [0.0, 1.0, 0.0], cross_section: [0.104, 0.063], colour: [0.164, 0.063, 0.023], metal: 0.0, carved: 1.0)
+  emit TackStrand(a: [-0.46, 2.22, -0.83], b: [0.0, 2.44, -0.91], c: [0.46, 2.22, -0.83],
+    up: [0.0, 1.0, 0.0], cross_section: [0.112, 0.057], colour: [0.164, 0.063, 0.023], metal: 0.0, carved: 1.0)
+  emit TackStrand(a: [0.0, 2.26, -0.87], b: [0.0, 2.19, -0.31], c: [0.0, 2.31, 0.10],
+    up: [0.0, 1.0, 0.0], cross_section: [0.345, 0.063], colour: LEATHER, metal: 0.0, carved: 0.2)
+  barding(-1.0)
+  barding(1.0)
+
+  emit AxialHide(o: BEHEMOTH, yaw: BEHEMOTH_YAW, rear: [0.0, 1.19, -2.56], fore: [-0.037, 1.70, 1.31],
+    girth: [1.018, 0.842, 0.797], relief: [0.33, 0.066, 0.049], colour: ASH_HIDE)
+  emit AxialHide(o: BEHEMOTH, yaw: BEHEMOTH_YAW, rear: [-0.038, 1.68, 0.52], fore: [-0.071, 1.42, 1.735],
+    girth: [0.712, 0.331, 0.325], relief: [0.10, 0.038, 0.17], colour: ASH_HIDE)
+  emit AxialHide(o: BEHEMOTH, yaw: BEHEMOTH_YAW, rear: [-0.038, 1.39, 0.75], fore: [-0.073, 1.255, 1.629],
+    girth: [0.556, 0.163, 0.196], relief: [-0.027, 0.018, 0.14], colour: [0.061, 0.034, 0.027])
+  siege_leg([-0.603, 0.0, 0.96], [-0.62, 0.84, 0.73], [-0.61, 2.29, 0.49], [0.313, 0.244, 0.53], [0.361, 0.287, 0.63])
+  siege_leg([0.642, 0.0, 0.68], [0.68, 0.84, 0.63], [0.59, 2.24, 0.42], [0.323, 0.248, 0.51], [0.345, 0.288, 0.61])
+  siege_leg([-0.58, 0.0, -1.62], [-0.62, 0.77, -1.75], [-0.53, 1.96, -1.33], [0.273, 0.207, 0.437], [0.282, 0.222, 0.54])
+  siege_leg([0.585, 0.0, -1.88], [0.65, 0.75, -1.93], [0.49, 1.94, -1.39], [0.279, 0.214, 0.421], [0.289, 0.221, 0.53])
+  emit DorsalRib(at: [-0.015, 1.48, -1.96], width: 0.792, rise: 0.715, sweep: 0.21, half_span: 0.305, phase: 0.6)
+  emit DorsalRib(at: [-0.027, 1.53, -1.47], width: 0.962, rise: 0.853, sweep: 0.22, half_span: 0.310, phase: 2.0)
+  emit DorsalRib(at: [-0.049, 1.61, -0.98], width: 1.030, rise: 0.931, sweep: 0.22, half_span: 0.309, phase: 4.1)
+  emit DorsalRib(at: [-0.044, 1.66, -0.49], width: 1.071, rise: 0.970, sweep: 0.21, half_span: 0.311, phase: 5.1)
+  emit DorsalRib(at: [-0.015, 1.70, 0.00], width: 1.091, rise: 0.956, sweep: 0.21, half_span: 0.310, phase: 6.5)
+  emit DorsalRib(at: [-0.036, 1.71, 0.49], width: 1.065, rise: 0.946, sweep: 0.17, half_span: 0.308, phase: 8.7)
+  emit BrowShield()
+  siege_face(-1.0)
+  siege_face(1.0)
+  emit IronLoop(at: [-0.031, 1.584, 0.836], major: [0.883, 0.0, 0.0],
+    minor: [0.0, 0.755, 0.051], tube: [0.074, 0.146])
+  emit IronLoop(at: [-0.031, 1.584, 0.958], major: [0.878, 0.0, 0.0],
+    minor: [0.0, 0.75, 0.05], tube: [0.035, 0.036])
+  emit IronLoop(at: [-0.031, 1.584, 0.716], major: [0.881, 0.0, 0.0],
+    minor: [0.0, 0.754, 0.05], tube: [0.035, 0.032])
+  build for i in 0..12 {
+    let angle = TAU * (f32(i) + 0.5) / 12.0
+    emit Fitting(o: BEHEMOTH, yaw: BEHEMOTH_YAW,
+      at: [-0.031 + 0.91 * cos(angle), 1.584 + 0.782 * sin(angle), 0.942 + 0.05 * sin(angle)],
+      radii: [0.039, 0.039, 0.039], colour: IRON, rough: 0.59, metal: 0.72)
+  }
+  tow_chain(-1.0)
+  tow_chain(1.0)
+  emit StudioGround()
+}
+
+world Animals { things: [AxialHide, LoadLeg, Fitting, Horn, RhinoEar, Caparison, TackStrand, Kettledrum, DorsalRib, BrowShield, IronLoop] }
+
+fn studio_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  let key_fill = lookdev_shade(b, n, v, sun, shadow, ao, [3.20, 2.87, 2.51], [0.84, 1.02, 1.24],
+    [0.37, -0.52, 0.77], [0.54, 0.36, 0.24], [0.37, 0.19, 0.13], 0.035, 0.035)
+  let vv = normalize(v + n * max(0.08 - dot(n, v), 0.0))
+  let rim = eval_bsdf(b, n, vv, normalize([0.71, 0.47, -0.53]))
+  key_fill + rim * [0.86, 1.01, 1.18] * (0.45 + 0.55 * ao)
+}
+
+fn studio_sky(d: rgb, sun: rgb) -> rgb {
+  mix([0.18, 0.192, 0.210], [0.078, 0.094, 0.124], smoothstep(-0.08, 0.65, d.y))
+}
+
+schedule Main {
+  orbit(at: [0.71, 1.37, 0.02]@World, radius: 15.4m, height: 2.8m, period: 32s, fov: 28deg)
+  cull_indirect(Animals, StudioGround)
+  render_bundle(Vis64) { draw_indirect(Animals, StudioGround) }
+  find_shadow_map(Animals, size: 2048)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: studio_light, sun: [-0.48, 0.77, 0.42], contact: true)
+  gtao_gi(0.29, 0.57, 0.13)
+  tonemap_aces(ColorHdr, sky: studio_sky, aa: true)
+}

@@ -1,0 +1,424 @@
+# STORMWALL Army B leader: Siege-Lord Ash-Crest of the Basalt-Crest Vanguard (scenes/stormwall_armies/vanguard_general.loft)
+# Brief: scenes/stormwall_armies/ARMY_ROSTER_BRIEF.md (Global Craft Contract + B1). 2.65 m standing, 2.95 m to crest tips.
+#
+# Coordinates: +y up, ground y = 0, the Siege-Lord faces +z, metres. Character's LEFT is +x (the bulwark side).
+#
+# Four draw kinds carry the whole figure (no boxes, no SDF engines):
+#   VgSweep  a tapered superellipse strand along the quadratic Bezier THROUGH a, m, b: limbs, crest keels, sternum
+#            prow, ribs, chains, grip, blade (flat + pinched + notched), crossguard, spikes.
+#   VgShell  a superellipsoid patch on an arbitrary (ax, ay, az) frame with terraced pleats, forward lean, taper and a
+#            bow (curl toward -az across ax): cranium, visor brow, jaw ridge, torso masses, bulwark lames, plates.
+#   VgDrape  a tattered hanging sheet between two pins: war-cloak layers, war-skirt, sash.
+#   VgFloor  the analytic studio floor disc (shape SDF, L = 1).
+# Surface rule (E307/E405): every surface(u, v) body below uses only smooth ops (sin/cos/pow on positive bases,
+# smoothstep, polynomial Bezier). C0 ops (abs, fract, min) appear only inside material(p, n, uv).
+use stdlib::geometry::strand::{bez3, bez3_tan, tip_round_s, tip_point_s, strand_v3}
+use stdlib::materials::bsdf::{ggx, coat, sheen, emit_lobe}
+use stdlib::lighting::lookdev::{lookdev_shade}
+use stdlib::sdf::solid::{smax}
+use stdlib::post::bloom::{bloom_present}
+
+# ---------------------------------------------------------------------------------------------------------------
+# helpers
+# ---------------------------------------------------------------------------------------------------------------
+# The quadratic Bezier through p0, p1 (at m = 0.5) and p2.
+fn thru3(m: f, p0: v3, p1: v3, p2: v3) -> v3 = bez3(m, p0, p1 * 2.0 - (p0 + p2) * 0.5, p2)
+fn thru3_tan(m: f, p0: v3, p1: v3, p2: v3) -> v3 = bez3_tan(m, p0, p1 * 2.0 - (p0 + p2) * 0.5, p2)
+fn nrm3(a: v3) -> v3 = a / sqrt(dot(a, a) + 1e-12)
+fn mid3(a: v3, b: v3) -> v3 = (a + b) * 0.5
+
+# Material weight: 1 when the row's `mat` id equals k.
+fn mw(mat: f, k: f) -> f = 1.0 - smoothstep(0.3, 0.5, abs(mat - k))
+# Cheap band-limited value noise from world position (material only).
+fn vnoise(x: f, y: f, z: f) -> f {
+  let a = sin(x * 23.0 + z * 17.0) * sin(y * 19.0 - x * 11.0)
+  let b = sin(x * 61.0 - y * 47.0 + z * 53.0) * sin(z * 71.0 + y * 29.0)
+  0.5 + 0.30 * a + 0.20 * b
+}
+
+# Army B palette, one id per material (all ids dispatched below):
+#  0 slate pleated skin   1 terracotta skin    2 calcified bone     3 volcanic obsidian   4 riveted slag-iron
+#  5 oxidized copper      6 wrapped leather    7 rust-ochre cloth   8 umber fibrous hide  9 basalt
+# 10 pale-amber eye      11 ember seam        12 obsidian blade w/ glowing fuller seams   13 wood
+# 14 bronze-slag         15 charcoal cloth    16 iron-banded powder keg
+fn vg_bsdf(mat: f, px: f, py: f, pz: f, ux: f, uy: f) -> Bsdf {
+  let nz = vnoise(px, py, pz)
+  let fine = vnoise(px * 3.1, py * 3.3, pz * 2.9)
+  # pleated dermal ridges: slate (or terracotta) plates with crease lines in the other tone
+  let pleat = 0.5 + 0.5 * sin(ux * TAU * 22.0 + 2.5 * nz)
+  let crease = smoothstep(0.80, 0.97, pleat)
+  let slate = mix([0.030, 0.033, 0.040], [0.062, 0.064, 0.070], nz)
+  let c_slate = mix(slate, [0.14, 0.050, 0.026], crease * 0.80)
+  let terra = mix([0.15, 0.058, 0.032], [0.23, 0.095, 0.050], nz)
+  let c_terra = mix(terra, [0.035, 0.036, 0.044], crease * 0.75)
+  let c_bone = mix([0.29, 0.26, 0.21], [0.46, 0.41, 0.33], nz) * (0.86 + 0.14 * sin(ux * TAU * 34.0 + 4.0 * fine))
+  let c_obs = mix([0.005, 0.005, 0.007], [0.012, 0.011, 0.014], fine)
+  let rust = smoothstep(0.58, 0.82, nz)
+  let gx = fract(ux * 7.0) - 0.5
+  let gy = fract(uy * 14.0) - 0.5
+  let rivet = 1.0 - smoothstep(0.10, 0.17, sqrt(gx * gx + gy * gy))
+  let c_iron = mix(mix(mix([0.040, 0.038, 0.037], [0.075, 0.070, 0.066], fine), [0.12, 0.045, 0.020], rust * 0.75), [0.13, 0.12, 0.11], rivet)
+  let verd = smoothstep(0.42, 0.72, nz)
+  let c_cu = mix([0.52, 0.25, 0.11], [0.07, 0.22, 0.17], verd)
+  let c_lea = [0.062, 0.031, 0.016] * (0.75 + 0.5 * fine) * (0.8 + 0.2 * sin(ux * TAU * 30.0))
+  let stripe = smoothstep(0.36, 0.40, abs(fract(ux * 5.0) - 0.5))
+  let hem = smoothstep(0.65, 1.0, uy)
+  let c_cloth = mix(mix([0.25, 0.090, 0.028] * (0.7 + 0.6 * nz), [0.028, 0.026, 0.028], stripe), [0.045, 0.030, 0.020], hem * 0.6)
+  let c_hide = [0.088, 0.050, 0.028] * (0.70 + 0.55 * (0.5 + 0.5 * sin(ux * TAU * 48.0 + nz * 5.0)))
+  let speck = smoothstep(0.78, 0.86, fine)
+  let c_basalt = mix(mix([0.020, 0.020, 0.023], [0.050, 0.048, 0.047], nz), [0.006, 0.006, 0.007], speck)
+  let c_eye = [0.55, 0.42, 0.20]
+  let fuller = (1.0 - smoothstep(0.010, 0.020, abs(uy - 0.25))) + (1.0 - smoothstep(0.010, 0.020, abs(uy - 0.75)))
+  let run = smoothstep(0.04, 0.10, ux) * (1.0 - smoothstep(0.62, 0.80, ux))
+  let edge = 1.0 - smoothstep(0.03, 0.07, min(min(abs(uy), abs(uy - 0.5)), abs(uy - 1.0)))
+  let c_blade = mix(c_obs, [0.10, 0.095, 0.09], edge)
+  let c_wood = [0.075, 0.042, 0.020] * (0.75 + 0.5 * (0.5 + 0.5 * sin(ux * TAU * 60.0 + 6.0 * nz)))
+  let c_bronze = mix([0.30, 0.17, 0.07], [0.05, 0.035, 0.025], smoothstep(0.55, 0.75, fine))
+  let c_char = [0.022, 0.021, 0.023] * (0.8 + 0.4 * nz)
+  let hoop = 1.0 - smoothstep(0.035, 0.05, abs(fract(ux * 3.0 + 0.5) - 0.5))
+  let c_keg = mix(c_wood, [0.045, 0.042, 0.040], hoop)
+
+  let w0 = mw(mat, 0.0)
+  let w1 = mw(mat, 1.0)
+  let w2 = mw(mat, 2.0)
+  let w3 = mw(mat, 3.0)
+  let w4 = mw(mat, 4.0)
+  let w5 = mw(mat, 5.0)
+  let w6 = mw(mat, 6.0)
+  let w7 = mw(mat, 7.0)
+  let w8 = mw(mat, 8.0)
+  let w9 = mw(mat, 9.0)
+  let w10 = mw(mat, 10.0)
+  let w11 = mw(mat, 11.0)
+  let w12 = mw(mat, 12.0)
+  let w13 = mw(mat, 13.0)
+  let w14 = mw(mat, 14.0)
+  let w15 = mw(mat, 15.0)
+  let w16 = mw(mat, 16.0)
+
+  let col = c_slate * w0 + c_terra * w1 + c_bone * w2 + c_obs * w3 + c_iron * w4 + c_cu * w5 + c_lea * w6
+    + c_cloth * w7 + c_hide * w8 + c_basalt * w9 + c_eye * w10 + [0.2, 0.06, 0.02] * w11 + c_blade * w12
+    + c_wood * w13 + c_bronze * w14 + c_char * w15 + c_keg * w16
+  let rough = 0.60 * w0 + 0.58 * w1 + 0.42 * w2 + 0.08 * w3 + mix(0.42, 0.75, rust) * w4 + mix(0.32, 0.70, verd) * w5
+    + 0.66 * w6 + 0.92 * w7 + 0.78 * w8 + 0.82 * w9 + 0.20 * w10 + 0.5 * w11 + mix(0.07, 0.35, edge) * w12
+    + 0.74 * w13 + 0.40 * w14 + 0.94 * w15 + mix(0.74, 0.45, hoop) * w16
+  let metal = (0.88 - 0.6 * rust) * w4 + (1.0 - verd) * 0.9 * w5 + 0.85 * edge * w12 + 0.70 * w14 + 0.85 * hoop * w16
+  let coat_w = 0.85 * w3 + 0.75 * (1.0 - edge) * w12 + 0.35 * w10 + 0.15 * w2
+  let glow = [1.30, 0.86, 0.32] * w10 + [5.0, 1.55, 0.30] * (0.75 + 0.5 * fine) * w11
+    + [4.4, 1.35, 0.26] * (fuller * run * (0.55 + 0.45 * nz)) * w12
+  let fuzz = [0.16, 0.07, 0.025] * w7 + [0.03, 0.03, 0.035] * w15 + [0.05, 0.035, 0.02] * w8
+  ggx(col, rough, metal) + coat(coat_w, 0.05) + sheen(fuzz, 0.55) + emit_lobe(glow)
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# draw kinds
+# ---------------------------------------------------------------------------------------------------------------
+# Tapered strand through a, m, b. r0 -> r1 radius, k = ry / rx, ex superellipse (<0 boxier, >0 pinched edges),
+# belly mid swell, t0 / t1 tip lengths, pt 0 round / 1 pointed end, pl ring-ridge amplitude at pn rings,
+# nt edge-notch depth (rx only) at pn bites.
+kind VgSweep @World (a: v3, m: v3, b: v3, up: v3, r0: f, r1: f, k: f = 1.0, ex: f = 0.0, belly: f = 0.0, t0: f = 0.14, t1: f = 0.14, pt: f = 0.0, pl: f = 0.0, pn: f = 8.0, nt: f = 0.0, mat: f = 0.0) {
+  surface(u, v) grid 40x24 {
+    let rc = 0.5 + 0.5 * cos(TAU * pn * u)
+    let ridge = rc * rc * rc
+    let ns = 0.5 + 0.5 * sin(TAU * pn * u + 0.7)
+    let n2 = ns * ns
+    let n4 = n2 * n2
+    let n8 = n4 * n4
+    let env = (r0 + (r1 - r0) * u) * (1.0 + belly * 4.0 * u * (1.0 - u))
+    let cap0 = tip_round_s(u, t0)
+    let cap1 = tip_round_s(1.0 - u, t1) * (1.0 - pt) + tip_point_s(1.0 - u, t1) * pt
+    let r = env * cap0 * cap1 * (1.0 + pl * ridge)
+    [strand_v3(thru3(u, a, m, b), thru3_tan(u, a, m, b), up, v, r * (1.0 - nt * n8), r * k, ex)]@World
+  }
+  material(p, n, uv) {
+    vg_bsdf(mat, p.x, p.y, p.z, uv.x, uv.y)
+  }
+}
+
+# Superellipsoid on frame (ax, ay, az) (vector lengths are the semi-axes). el / eo latitude / longitude exponents
+# (<0 squarer). pl terraced pleats at pn bands from pole to pole, lean shifts the top toward +az, taper scales the
+# girth with height, bow curls the ax ends back along -az (wraps plates around a body or bends a shield).
+kind VgShell @World (c: v3, ax: v3, ay: v3, az: v3, el: f = 0.0, eo: f = 0.0, pl: f = 0.0, pn: f = 6.0, lean: f = 0.0, taper: f = 0.0, bow: f = 0.0, mat: f = 0.0) {
+  surface(u, v) grid 40x32 {
+    let ph = 0.5 * TAU * (u - 0.5)
+    let th = TAU * v
+    let c2p = cos(2.0 * ph)
+    let cl = cos(ph) * pow(0.5 + 0.5 * c2p + 1e-10, 0.5 * el)
+    let sl = sin(ph) * pow(0.5 - 0.5 * c2p + 1e-10, 0.5 * el)
+    let c2t = cos(2.0 * th)
+    let co = cos(th) * pow(0.5 + 0.5 * c2t + 1e-10, 0.5 * eo)
+    let so = sin(th) * pow(0.5 - 0.5 * c2t + 1e-10, 0.5 * eo)
+    let rc = 0.5 + 0.5 * cos(TAU * pn * u)
+    let ridge = 1.0 + pl * rc * rc * rc
+    let sc = ridge * (1.0 + taper * sl) * cl
+    let hx = sc * co
+    let azn = az / sqrt(dot(az, az) + 1e-12)
+    [c + ax * hx + az * (sc * so) + ay * sl + azn * (lean * (sl + 1.0) - bow * hx * hx)]@World
+  }
+  material(p, n, uv) {
+    vg_bsdf(mat, p.x, p.y, p.z, uv.x, uv.y)
+  }
+}
+
+# Tattered hanging sheet: pinned along tl -> tr, falling along `down`, billowing along `out` (sin arc across the
+# width), `folds` vertical folds of amplitude famp, a torn hem of ragged tongues (tatter = how much is torn away).
+kind VgDrape @World (tl: v3, tr: v3, down: v3, out: v3, billow: f = 0.15, famp: f = 0.04, folds: f = 4.0, tatter: f = 0.25, seed: f = 0.0, mat: f = 7.0) {
+  surface(u, v) grid 64x48 {
+    let top = tl + (tr - tl) * u
+    let arc = sin(0.5 * TAU * u)
+    let ts = 0.5 + 0.5 * sin(TAU * 7.0 * u + seed + 1.3 * sin(TAU * 3.0 * u + seed))
+    let t2 = ts * ts
+    let t4 = t2 * t2
+    let t8 = t4 * t4
+    let len = 1.0 - tatter * (0.55 * t8 + 0.30 * (0.5 + 0.5 * sin(TAU * 2.0 * u + 1.7 * seed)))
+    let vv = v * len
+    let fold = sin(TAU * folds * u + seed + 1.6 * vv)
+    [top + down * vv + out * (billow * arc * (0.35 + vv) + famp * fold * (0.35 + 0.65 * vv))]@World
+  }
+  material(p, n, uv) {
+    vg_bsdf(mat, p.x, p.y, p.z, uv.x, uv.y)
+  }
+}
+
+# Studio floor: a thin disc with a soft falloff to the cyclorama (analytic, L = 1).
+kind VgFloor @World (at: p3@World, rad: f) {
+  shape(q, n) {
+    let r = length([q.x - at.x, q.z - at.z])
+    let fall = smoothstep(0.6, rad, r)
+    let col = mix([0.052, 0.050, 0.052], [0.014, 0.014, 0.016], fall)
+    smax(r - rad, abs(q.y - at.y + 0.04) - 0.04, 0.02) with ggx(col, 0.62, 0.0)
+  }
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# studio: dramatic warm key (shadowed sun), cool slate fill, warm ember rim, dark cyclorama
+# ---------------------------------------------------------------------------------------------------------------
+fn vg_sky(d: rgb, sun: rgb) -> rgb {
+  let h = clamp(d.y, -0.3, 1.0)
+  let g = mix([0.020, 0.022, 0.027], [0.005, 0.006, 0.009], smoothstep(-0.05, 0.65, h))
+  let ember = pow(max(dot(d, normalize([-0.30, 0.12, -0.95])), 1e-5), 8.0) * [0.06, 0.024, 0.008]
+  g + ember
+}
+
+fn vg_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  let base = lookdev_shade(
+    b, n, v, sun, shadow, ao,
+    [3.10, 2.62, 2.05],                 # dramatic warm-white key (the shadow-casting sun)
+    [0.10, 0.12, 0.16],                 # faint dome
+    normalize([-0.80, 0.22, 0.56]),     # cool slate fill from camera-left
+    [0.20, 0.27, 0.38],
+    [0.42, 0.16, 0.08],
+    0.05,
+    0.06,
+  )
+  let nn = n / max(length(n), 1e-6)
+  let vv = v / max(length(v), 1e-6)
+  let fres = pow(1.0 - clamp(dot(nn, vv), 0.0, 1.0), 2.5)
+  let rim_a = normalize([-0.45, 0.40, -0.80])
+  let rim_b = normalize([0.70, 0.30, -0.65])
+  let rim = eval_bsdf(b, nn, vv, rim_a) * [3.2, 1.35, 0.45] * (0.30 + 0.70 * fres)
+    + eval_bsdf(b, nn, vv, rim_b) * [1.4, 0.62, 0.22] * (0.25 + 0.75 * fres)
+  base + rim * (0.35 + 0.65 * ao)
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# build helpers
+# ---------------------------------------------------------------------------------------------------------------
+build fn limb(a: v3, m: v3, b: v3, up: v3, r0: f, r1: f, belly: f, pl: f, pn: f, mat: f) {
+  emit VgSweep(a: a, m: m, b: b, up: up, r0: r0, r1: r1, k: 1.0, ex: 0.0, belly: belly, t0: 0.14, t1: 0.14, pt: 0.0, pl: pl, pn: pn, nt: 0.0, mat: mat)
+}
+
+build fn spike(a: v3, m: v3, b: v3, up: v3, r: f, ex: f, mat: f) {
+  emit VgSweep(a: a, m: m, b: b, up: up, r0: r, r1: r * 0.6, k: 1.0, ex: ex, belly: 0.1, t0: 0.10, t1: 0.55, pt: 1.0, pl: 0.0, pn: 4.0, nt: 0.0, mat: mat)
+}
+
+build fn ell(c: v3, rx: f, ry: f, rz: f, mat: f) {
+  emit VgShell(c: c, ax: [rx, 0.0, 0.0], ay: [0.0, ry, 0.0], az: [0.0, 0.0, rz], el: 0.0, eo: 0.0, pl: 0.0, pn: 4.0, lean: 0.0, taper: 0.0, bow: 0.0, mat: mat)
+}
+
+build fn plate(c: v3, ax: v3, ay: v3, az: v3, el: f, eo: f, pl: f, pn: f, bow: f, mat: f) {
+  emit VgShell(c: c, ax: ax, ay: ay, az: az, el: el, eo: eo, pl: pl, pn: pn, lean: 0.0, taper: 0.0, bow: bow, mat: mat)
+}
+
+# One leg, s = +1 left (+x), -1 right. fz pushes the foot forward.
+build fn lord_leg(s: f, fz: f) {
+  let hip = [s * 0.20, 1.24, 0.0]
+  let knee = [s * 0.29, 0.70, 0.10 + 0.5 * fz]
+  let ankle = [s * 0.32, 0.14, fz - 0.04]
+  let toe = [s * 0.35, 0.06, fz + 0.27]
+  limb(hip, mid3(hip, knee) + [s * 0.03, 0.0, 0.035], knee, [0.0, 0.0, 1.0], 0.155, 0.105, 0.22, 0.035, 5.0, 0.0)
+  limb(knee, mid3(knee, ankle) + [0.0, 0.0, -0.045], ankle, [0.0, 0.0, 1.0], 0.105, 0.066, 0.28, 0.030, 6.0, 0.0)
+  # knee cop (basalt, terraced) and slag-iron greave
+  plate(knee + [0.0, 0.02, 0.085], [0.10, 0.0, 0.0], [0.0, 0.09, 0.02], [0.0, -0.02, 0.06], -0.2, -0.2, 0.08, 3.0, 0.0, 9.0)
+  plate(mid3(knee, ankle) + [0.0, 0.0, 0.07], [0.085, 0.0, 0.0], (knee - ankle) * 0.42, [0.0, 0.0, 0.045], -0.3, -0.35, 0.05, 4.0, 0.03, 4.0)
+  # iron-shod lamellar foot and an obsidian toe-prow
+  emit VgSweep(a: ankle + [0.0, -0.04, -0.11], m: ankle + [s * 0.01, -0.06, 0.08], b: toe, up: [0.0, 1.0, 0.0], r0: 0.088, r1: 0.070, k: 0.62, ex: -0.3, belly: 0.1, t0: 0.22, t1: 0.25, pt: 0.0, pl: 0.10, pn: 4.0, nt: 0.0, mat: 4.0)
+  spike(toe + [0.0, 0.0, -0.06], toe + [0.0, 0.0, 0.02], toe + [0.0, -0.02, 0.09], [0.0, 1.0, 0.0], 0.035, 0.35, 3.0)
+}
+
+# A calcified prow rib arcing from the sternum keel around the chest.
+build fn prow_rib(s: f, y: f, dz: f) {
+  emit VgSweep(a: [0.0, y, 0.33 + dz], m: [s * 0.17, y - 0.03, 0.30 + dz], b: [s * 0.31, y - 0.07, 0.15], up: [0.0, 1.0, 0.0], r0: 0.028, r1: 0.018, k: 0.55, ex: 0.2, belly: 0.1, t0: 0.1, t1: 0.3, pt: 1.0, pl: 0.0, pn: 4.0, nt: 0.0, mat: 2.0)
+}
+
+build fn rivet(c: v3) {
+  ell(c, 0.022, 0.022, 0.016, 5.0)
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# Siege-Lord Ash-Crest
+# ---------------------------------------------------------------------------------------------------------------
+build fn ash_crest_body() {
+  lord_leg(1.0, 0.16)
+  lord_leg(-1.0, -0.10)
+  # pelvis, leather girdle, copper buckle, lamellar tassets
+  ell([0.0, 1.30, 0.0], 0.25, 0.16, 0.18, 0.0)
+  plate([0.0, 1.40, 0.01], [0.285, 0.0, 0.0], [0.0, 0.05, 0.0], [0.0, 0.0, 0.215], 0.0, -0.2, 0.0, 4.0, 0.0, 6.0)
+  plate([0.0, 1.40, 0.225], [0.07, 0.0, 0.0], [0.0, 0.06, 0.0], [0.0, 0.0, 0.026], -0.3, -0.3, 0.2, 2.0, 0.0, 5.0)
+  plate([0.24, 1.18, 0.10], [0.13, -0.04, 0.0], [0.0, 0.16, 0.03], [0.0, 0.0, 0.10], -0.2, -0.3, 0.10, 4.0, 0.05, 4.0)
+  plate([-0.23, 1.20, 0.09], [-0.11, -0.03, 0.0], [0.0, 0.13, 0.03], [0.0, 0.0, 0.09], -0.2, -0.3, 0.08, 3.0, 0.04, 9.0)
+  emit VgDrape(tl: [-0.17, 1.37, 0.22], tr: [0.17, 1.37, 0.22], down: [0.0, -0.64, 0.10], out: [0.0, 0.0, 1.0], billow: 0.05, famp: 0.025, folds: 3.0, tatter: 0.30, seed: 0.4, mat: 7.0)
+  emit VgDrape(tl: [-0.30, 1.41, 0.07], tr: [-0.19, 1.41, 0.18], down: [-0.06, -0.74, 0.04], out: [-0.7, 0.0, 0.7], billow: 0.04, famp: 0.02, folds: 2.0, tatter: 0.40, seed: 1.9, mat: 7.0)
+
+  # forward-cantilevered torso with pleated slate dermal ridges
+  emit VgShell(c: [0.0, 1.56, 0.04], ax: [0.235, 0.0, 0.0], ay: [0.0, 0.20, 0.02], az: [0.0, -0.02, 0.175], el: 0.0, eo: 0.0, pl: 0.05, pn: 4.5, lean: 0.0, taper: 0.0, bow: 0.0, mat: 0.0)
+  emit VgShell(c: [0.0, 1.86, 0.08], ax: [0.34, 0.0, 0.0], ay: [0.0, 0.27, 0.07], az: [0.0, -0.06, 0.23], el: -0.1, eo: 0.0, pl: 0.035, pn: 6.0, lean: 0.03, taper: 0.12, bow: 0.0, mat: 0.0)
+  ell([0.0, 1.80, -0.07], 0.36, 0.30, 0.18, 0.0)
+  ell([0.0, 2.05, -0.03], 0.30, 0.10, 0.17, 0.0)
+
+  # calcified sternum-prow keel, its ribs, and the oxidized copper chains binding it
+  emit VgSweep(a: [0.0, 1.55, 0.24], m: [0.0, 1.80, 0.37], b: [0.0, 2.03, 0.27], up: [0.0, 0.0, 1.0], r0: 0.050, r1: 0.045, k: 1.9, ex: 0.45, belly: 0.35, t0: 0.2, t1: 0.2, pt: 0.0, pl: 0.10, pn: 7.0, nt: 0.0, mat: 2.0)
+  prow_rib(-1.0, 1.95, -0.02)
+  prow_rib(-1.0, 1.82, 0.0)
+  prow_rib(-1.0, 1.68, -0.03)
+  prow_rib(1.0, 1.68, -0.03)
+  emit VgSweep(a: [-0.33, 1.98, 0.08], m: [0.0, 1.74, 0.40], b: [0.30, 1.58, 0.14], up: [0.0, 0.0, 1.0], r0: 0.020, r1: 0.020, k: 0.7, ex: 0.0, belly: 0.0, t0: 0.05, t1: 0.05, pt: 0.0, pl: 0.45, pn: 15.0, nt: 0.0, mat: 5.0)
+  emit VgSweep(a: [0.26, 1.92, 0.20], m: [0.0, 1.69, 0.41], b: [-0.30, 1.52, 0.14], up: [0.0, 0.0, 1.0], r0: 0.020, r1: 0.020, k: 0.7, ex: 0.0, belly: 0.0, t0: 0.05, t1: 0.05, pt: 0.0, pl: 0.45, pn: 15.0, nt: 0.0, mat: 5.0)
+
+  # corded neck
+  limb([0.0, 2.02, 0.0], [0.0, 2.15, 0.06], [0.0, 2.27, 0.13], [0.0, 0.0, 1.0], 0.13, 0.105, 0.05, 0.06, 4.0, 0.0)
+  limb([0.07, 2.04, 0.07], [0.075, 2.15, 0.13], [0.07, 2.26, 0.19], [0.0, 0.0, 1.0], 0.032, 0.026, 0.1, 0.0, 4.0, 0.0)
+  limb([-0.07, 2.04, 0.07], [-0.075, 2.15, 0.13], [-0.07, 2.26, 0.19], [0.0, 0.0, 1.0], 0.032, 0.026, 0.1, 0.0, 4.0, 0.0)
+}
+
+build fn ash_crest_head(h: v3) {
+  # cranium, calcified jaw-ridge, muzzle
+  plate(h + [0.0, 0.03, -0.04], [0.125, 0.0, 0.0], [0.0, 0.145, 0.0], [0.0, 0.0, 0.155], -0.12, 0.0, 0.02, 4.0, 0.0, 0.0)
+  plate(h + [0.0, -0.105, 0.055], [0.135, 0.0, 0.0], [0.0, 0.065, 0.0], [0.0, 0.0, 0.125], -0.25, -0.35, 0.05, 2.5, 0.0, 2.0)
+  ell(h + [0.0, -0.045, 0.12], 0.085, 0.055, 0.07, 0.0)
+  # cantilevered visor brow (two terraces) and cheek plates
+  plate(h + [0.0, 0.075, 0.15], [0.155, 0.0, 0.0], [0.0, 0.034, 0.008], [0.0, -0.01, 0.115], -0.2, -0.45, 0.0, 4.0, 0.07, 2.0)
+  plate(h + [0.0, 0.115, 0.11], [0.13, 0.0, 0.0], [0.0, 0.028, 0.0], [0.0, 0.0, 0.09], -0.2, -0.45, 0.0, 4.0, 0.05, 2.0)
+  plate(h + [0.105, -0.035, 0.085], [0.03, 0.0, 0.0], [0.0, 0.05, 0.0], [0.0, 0.0, 0.07], 0.0, -0.3, 0.0, 4.0, 0.0, 2.0)
+  plate(h + [-0.105, -0.035, 0.085], [0.03, 0.0, 0.0], [0.0, 0.05, 0.0], [0.0, 0.0, 0.07], 0.0, -0.3, 0.0, 4.0, 0.0, 2.0)
+  # deep-set calm pale-amber eyes in basalt-dark sockets, under the visor
+  ell(h + [0.056, 0.022, 0.165], 0.036, 0.026, 0.03, 9.0)
+  ell(h + [-0.056, 0.022, 0.165], 0.036, 0.026, 0.03, 9.0)
+  ell(h + [0.056, 0.022, 0.185], 0.019, 0.013, 0.014, 10.0)
+  ell(h + [-0.056, 0.022, 0.185], 0.019, 0.013, 0.014, 10.0)
+  # twin tall parallel swept bone keels (growth-ringed), rising back from the visor to 2.95 m
+  emit VgSweep(a: h + [0.048, 0.115, 0.10], m: h + [0.058, 0.36, -0.07], b: h + [0.066, 0.55, -0.40], up: [1.0, 0.0, 0.0], r0: 0.085, r1: 0.05, k: 0.2, ex: 0.35, belly: 0.2, t0: 0.12, t1: 0.32, pt: 1.0, pl: 0.07, pn: 9.0, nt: 0.0, mat: 2.0)
+  emit VgSweep(a: h + [-0.048, 0.115, 0.10], m: h + [-0.058, 0.36, -0.07], b: h + [-0.066, 0.55, -0.40], up: [1.0, 0.0, 0.0], r0: 0.085, r1: 0.05, k: 0.2, ex: 0.35, belly: 0.2, t0: 0.12, t1: 0.32, pt: 1.0, pl: 0.07, pn: 9.0, nt: 0.0, mat: 2.0)
+  ell(h + [0.05, 0.13, 0.05], 0.035, 0.04, 0.06, 2.0)
+  ell(h + [-0.05, 0.13, 0.05], 0.035, 0.04, 0.06, 2.0)
+}
+
+# Asymmetric stacked obsidian-basalt & riveted slag-iron bulwark over the whole left shoulder and upper ribcage,
+# and the heavy left arm hanging beneath it.
+build fn ash_crest_bulwark() {
+  emit VgShell(c: [0.44, 2.08, 0.0], ax: [0.29, 0.07, 0.0], ay: [-0.05, 0.20, 0.0], az: [0.0, 0.0, 0.29], el: -0.25, eo: -0.15, pl: 0.07, pn: 2.5, lean: 0.0, taper: 0.0, bow: 0.0, mat: 9.0)
+  plate([0.50, 1.93, 0.02], [0.28, -0.10, 0.0], [0.02, 0.05, 0.0], [0.0, 0.0, 0.31], -0.3, -0.3, 0.0, 4.0, 0.0, 3.0)
+  plate([0.53, 1.82, 0.02], [0.27, -0.10, 0.0], [0.02, 0.05, 0.0], [0.0, 0.0, 0.30], -0.3, -0.3, 0.0, 4.0, 0.0, 4.0)
+  plate([0.56, 1.71, 0.02], [0.26, -0.10, 0.0], [0.02, 0.05, 0.0], [0.0, 0.0, 0.29], -0.3, -0.3, 0.0, 4.0, 0.0, 3.0)
+  plate([0.22, 1.86, 0.14], [0.19, -0.03, 0.06], [0.0, 0.23, 0.03], [-0.03, 0.0, 0.075], -0.2, -0.35, 0.04, 4.0, 0.10, 4.0)
+  plate([0.30, 2.27, -0.03], [0.17, 0.06, 0.0], [-0.03, 0.14, 0.0], [0.0, 0.0, 0.035], -0.1, -0.4, 0.0, 4.0, 0.05, 3.0)
+  spike([0.40, 2.24, 0.06], [0.48, 2.36, 0.07], [0.55, 2.46, 0.08], [0.0, 0.0, 1.0], 0.045, 0.45, 3.0)
+  spike([0.55, 2.18, -0.06], [0.66, 2.27, -0.07], [0.76, 2.33, -0.08], [0.0, 0.0, 1.0], 0.040, 0.45, 3.0)
+  spike([0.62, 2.10, 0.12], [0.72, 2.16, 0.16], [0.80, 2.19, 0.20], [0.0, 1.0, 0.0], 0.032, 0.45, 3.0)
+  rivet([0.38, 1.73, 0.30])
+  rivet([0.47, 1.70, 0.31])
+  rivet([0.56, 1.67, 0.31])
+  rivet([0.65, 1.64, 0.30])
+  rivet([0.30, 1.97, 0.21])
+  rivet([0.30, 1.75, 0.22])
+  # heavy left arm: pleated upper arm, slag-iron vambrace, calcified elbow spur, armored fist
+  let sh = [0.48, 1.98, 0.0]
+  let el = [0.58, 1.52, 0.07]
+  let wr = [0.60, 1.10, 0.17]
+  limb(sh, mid3(sh, el) + [0.03, 0.0, -0.02], el, [0.0, 0.0, 1.0], 0.11, 0.09, 0.25, 0.05, 5.0, 0.0)
+  limb(el, mid3(el, wr) + [0.02, 0.0, 0.0], wr, [0.0, 0.0, 1.0], 0.095, 0.075, 0.30, 0.04, 6.0, 0.0)
+  plate(mid3(el, wr), [0.095, 0.0, 0.0], (wr - el) * 0.45, [0.0, 0.0, 0.085], -0.2, -0.2, 0.08, 3.5, 0.0, 4.0)
+  spike(el + [0.0, 0.02, -0.06], el + [0.02, 0.03, -0.14], el + [0.03, 0.06, -0.23], [0.0, 1.0, 0.0], 0.035, 0.3, 2.0)
+  plate([0.605, 1.00, 0.205], [0.065, 0.0, 0.0], [0.0, 0.09, 0.0], [0.0, 0.0, 0.08], -0.3, -0.3, 0.0, 4.0, 0.0, 0.0)
+  plate([0.62, 1.00, 0.27], [0.055, 0.0, 0.0], [0.0, 0.075, 0.0], [0.0, 0.0, 0.025], -0.3, -0.4, 0.15, 3.0, 0.0, 4.0)
+}
+
+# Exposed pleated-slate right shoulder & arm carrying the greatsword at rest against the shoulder.
+build fn ash_crest_sword_arm() {
+  ell([-0.44, 2.00, 0.0], 0.15, 0.15, 0.16, 0.0)
+  let sh = [-0.46, 1.98, 0.0]
+  let el = [-0.57, 1.57, 0.21]
+  let wr = [-0.40, 1.30, 0.46]
+  limb(sh, mid3(sh, el) + [-0.04, 0.0, -0.02], el, [0.0, 0.0, 1.0], 0.10, 0.085, 0.25, 0.05, 6.0, 0.0)
+  limb(el, mid3(el, wr) + [-0.03, 0.0, 0.0], wr, [0.0, 1.0, 0.0], 0.085, 0.060, 0.30, 0.06, 7.0, 0.0)
+  emit VgSweep(a: mid3(el, wr), m: mid3(mid3(el, wr), wr), b: wr, up: [0.0, 1.0, 0.0], r0: 0.074, r1: 0.066, k: 1.0, ex: 0.0, belly: 0.0, t0: 0.05, t1: 0.05, pt: 0.0, pl: 0.25, pn: 10.0, nt: 0.0, mat: 6.0)
+  plate([-0.385, 1.255, 0.495], [0.06, 0.0, 0.0], [0.0, 0.085, 0.0], [0.0, 0.0, 0.075], -0.3, -0.3, 0.0, 4.0, 0.0, 0.0)
+  plate([-0.385, 1.26, 0.56], [0.05, 0.0, 0.0], [0.0, 0.07, 0.0], [0.0, 0.0, 0.02], -0.3, -0.3, 0.12, 4.0, 0.0, 2.0)
+
+  # 2.55 m notched obsidian-and-iron siege greatsword: blade 1.98, guard, wrapped grip 0.52, pommel
+  let d = nrm3([-0.25, 0.80, -0.55])
+  let nf = nrm3([1.0, 0.0, 0.0] - d * dot([1.0, 0.0, 0.0], d))
+  let w = nrm3(cross(d, nf))
+  let g = [-0.385, 1.255, 0.495] + d * 0.13
+  let tip = g + d * 1.98
+  emit VgSweep(a: g + d * 0.02, m: g + d * 1.0 + w * 0.02, b: tip, up: [1.0, 0.0, 0.0], r0: 0.12, r1: 0.085, k: 0.17, ex: 0.55, belly: 0.05, t0: 0.03, t1: 0.16, pt: 1.0, pl: 0.0, pn: 8.0, nt: 0.16, mat: 12.0)
+  # ember-slagged fuller seams standing proud of both faces
+  emit VgSweep(a: g + d * 0.10 + nf * 0.019, m: g + d * 0.80 + nf * 0.019, b: g + d * 1.50 + nf * 0.016, up: [1.0, 0.0, 0.0], r0: 0.007, r1: 0.005, k: 0.8, ex: 0.0, belly: 0.0, t0: 0.08, t1: 0.15, pt: 1.0, pl: 0.3, pn: 13.0, nt: 0.0, mat: 11.0)
+  emit VgSweep(a: g + d * 0.10 - nf * 0.019, m: g + d * 0.80 - nf * 0.019, b: g + d * 1.50 - nf * 0.016, up: [1.0, 0.0, 0.0], r0: 0.007, r1: 0.005, k: 0.8, ex: 0.0, belly: 0.0, t0: 0.08, t1: 0.15, pt: 1.0, pl: 0.3, pn: 13.0, nt: 0.0, mat: 11.0)
+  # down-hooked slag-iron quillons around an obsidian block
+  emit VgSweep(a: g - w * 0.27 - d * 0.07, m: g + d * 0.01, b: g + w * 0.27 - d * 0.07, up: d, r0: 0.040, r1: 0.040, k: 0.8, ex: -0.2, belly: 0.15, t0: 0.25, t1: 0.25, pt: 1.0, pl: 0.0, pn: 4.0, nt: 0.0, mat: 4.0)
+  plate(g, w * 0.07, d * 0.06, nf * 0.045, -0.3, -0.4, 0.0, 4.0, 0.0, 3.0)
+  emit VgSweep(a: g - d * 0.02, m: g - d * 0.26, b: g - d * 0.50, up: [1.0, 0.0, 0.0], r0: 0.032, r1: 0.030, k: 1.0, ex: 0.0, belly: 0.0, t0: 0.05, t1: 0.05, pt: 0.0, pl: 0.22, pn: 11.0, nt: 0.0, mat: 6.0)
+  plate(g - d * 0.50, w * 0.045, d * 0.015, nf * 0.045, 0.0, 0.0, 0.0, 4.0, 0.0, 5.0)
+  plate(g - d * 0.55, w * 0.06, d * 0.05, nf * 0.06, -0.2, -0.2, 0.2, 2.0, 0.0, 4.0)
+}
+
+# Heavy tattered rust-ochre & charcoal war-mantle pinned by a hammered copper clasp.
+build fn ash_crest_cloak() {
+  ell([0.0, 2.13, -0.15], 0.43, 0.085, 0.15, 7.0)
+  emit VgDrape(tl: [0.46, 2.10, -0.10], tr: [-0.47, 2.06, -0.12], down: [0.02, -1.98, -0.22], out: [0.0, 0.0, -1.0], billow: 0.18, famp: 0.04, folds: 5.5, tatter: 0.38, seed: 2.3, mat: 15.0)
+  emit VgDrape(tl: [0.50, 2.16, -0.12], tr: [-0.50, 2.12, -0.14], down: [0.0, -1.86, -0.30], out: [0.0, 0.0, -1.0], billow: 0.22, famp: 0.05, folds: 4.5, tatter: 0.30, seed: 0.7, mat: 7.0)
+  emit VgSweep(a: [-0.27, 2.10, 0.12], m: [-0.41, 2.17, 0.0], b: [-0.46, 2.10, -0.14], up: [0.0, 1.0, 0.0], r0: 0.030, r1: 0.030, k: 0.45, ex: -0.2, belly: 0.0, t0: 0.05, t1: 0.05, pt: 0.0, pl: 0.0, pn: 4.0, nt: 0.0, mat: 7.0)
+  plate([-0.27, 2.10, 0.13], [0.06, 0.0, 0.0], [0.0, 0.06, 0.0], [0.0, 0.0, 0.022], 0.0, 0.0, 0.3, 2.0, 0.0, 5.0)
+  ell([-0.27, 2.10, 0.155], 0.022, 0.022, 0.012, 3.0)
+}
+
+build {
+  ash_crest_body()
+  ash_crest_head([0.0, 2.40, 0.16])
+  ash_crest_bulwark()
+  ash_crest_sword_arm()
+  ash_crest_cloak()
+  emit VgFloor(at: [0.0, 0.0, 0.0]@World, rad: 3.6)
+}
+
+world LordWorld { things: [VgSweep, VgShell, VgDrape, VgFloor] }
+world LordCasters { things: [VgSweep, VgShell, VgDrape] }
+
+schedule Main {
+  # Full 2.95 m figure + sword tip (x -0.93..0.80, y 0..2.95) with ~18% margin: 32 deg vertical fov at 7.4 m.
+  orbit(
+    at: [-0.06, 1.47, 0.0]@World,
+    radius: 7.4m,
+    height: 0.55m,
+    period: 28s,
+    fov: 32deg,
+  )
+  cull_indirect(LordWorld)
+  render_bundle(Vis64) { draw_indirect(LordWorld) }
+  find_shadow_map(LordCasters, size: 2048)
+  tile_classify(Vis64, tile: 8)
+  # dramatic warm key from camera-right, high; shadows fall back-left across the studio floor
+  shade_tiles(Vis64, light: vg_light, sun: [0.52, 0.68, 0.52], contact: true)
+  bloom_present(vg_sky, 0.16, 1.05, 0.38, 0.08)
+}

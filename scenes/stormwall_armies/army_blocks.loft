@@ -1,0 +1,506 @@
+# Stormwall tactical diorama. Metres, +y up. Hearth advances from +z, Vanguard from -z.
+# The central pale wall and the dark chevron converge across a quiet gravel seam.
+# Bone and cobalt form the light rank, rust and slate form the dark rank, earth is the middle value.
+use stdlib::geometry::strand::{bez3, bez3_tan, strand_v3, tip_round_s}
+use stdlib::lighting::gtao_gi::{gtao_gi}
+
+const BONE: rgb = [0.77, 0.66, 0.48]
+const COBALT: rgb = [0.040, 0.115, 0.38]
+const BRONZE: rgb = [0.276, 0.270, 0.127]
+const VERDIGRIS: rgb = [0.105, 0.294, 0.236]
+const GOLD: rgb = [0.78, 0.47, 0.13]
+const PORCELAIN: rgb = [0.83, 0.87, 0.82]
+const SLATE: rgb = [0.103, 0.114, 0.139]
+const IRON: rgb = [0.121, 0.138, 0.157]
+const EDGE: rgb = [0.226, 0.261, 0.268]
+const RUST: rgb = [0.39, 0.127, 0.064]
+const CEDAR: rgb = [0.23, 0.115, 0.067]
+const BASALT: rgb = [0.076, 0.086, 0.095]
+const UP: v3 = [0.0, 1.0, 0.0]
+const ACROSS: v3 = [1.0, 0.0, 0.0]
+const FORWARD: v3 = [0.0, 0.0, 1.0]
+
+fn sabs(x: f) -> f = sqrt(x * x + 0.000001)
+fn smax_k(a: f, b: f, k: f) -> f {
+  let d = a - b
+  0.5 * (a + b + sqrt(d * d + k * k))
+}
+fn smin_k(a: f, b: f, k: f) -> f = -smax_k(-a, -b, k)
+fn ssat(x: f) -> f = smax_k(smin_k(x, 1.0, 0.016), 0.0, 0.016)
+
+# The same height equation stakes the figures and carves the dry wash.
+fn seam(x: f) -> f = 0.44 * sin(0.24 * x) + 0.20 * sin(0.57 * x + 0.50)
+fn terrain_height(x: f, z: f) -> f {
+  let d = z - seam(x)
+  let bank = 1.0 - exp(-0.047 * d * d)
+  let folds = 0.052 * sin(0.63 * x + 0.37 * z) + 0.025 * cos(0.96 * z - 0.52 * x)
+  0.48 * bank + folds * (0.31 + 0.69 * bank)
+}
+fn ground(x: f, z: f) -> v3 = [x, terrain_height(x, z), z]
+
+# Rounded-square perimeter clears the diagonal orbit while keeping both flanks on the terrain.
+fn perimeter(v: f) -> v2 {
+  let a = TAU * v
+  let c = cos(a)
+  let s = -sin(a)
+  let r = pow(c * c * sabs(c) + s * s * sabs(s), -1.0 / 3.0)
+  [17.1 * c * r, 17.8 * s * r]
+}
+
+kind Field @World () {
+  surface(u, v) grid 96x160 {
+    let at = perimeter(v) * u
+    [ground(at.x, at.y)]@World
+  }
+  material(p, n, uv) {
+    let d = p.z - seam(p.x)
+    let wash = 1.0 - smoothstep(0.52, 1.18, abs(d) + 0.18 * noise2(p.xz * 1.3))
+    let shore = smoothstep(-2.8, 2.8, d)
+    let soil = mix([0.169, 0.144, 0.131], [0.244, 0.220, 0.167], shore)
+    let grit = noise2(p.xz * 3.8)
+    let ribbon = exp(-18.0 * pow(d + 0.32 + 0.15 * sin(0.91 * p.x), 2.0))
+    let gravel = mix([0.320, 0.291, 0.237], [0.212, 0.226, 0.224], ribbon * 0.52)
+    ggx(mix(soil, gravel, wash) * (0.89 + 0.23 * grit), 0.95, 0.0)
+  }
+}
+
+kind CutEdge @World () {
+  surface(u, v) grid 10x160 {
+    let bevel = 1.0 - 0.027 * smoothstep(0.0, 0.15, u) + 0.012 * smoothstep(0.77, 1.0, u)
+    let rim = perimeter(v)
+    let at = rim * bevel
+    let y = mix(terrain_height(rim.x, rim.y), -0.92, u)
+    [at.x, y, at.y]@World
+  }
+  material(p, n, uv) {
+    let seams = cos(41.0 * p.y + 2.0 * noise2(p.xz * 0.39))
+    let lith = smoothstep(0.24, 0.91, seams)
+    ggx(mix([0.106, 0.092, 0.082], [0.197, 0.165, 0.126], 0.36 * lith + 0.45 * (1.0 - uv.x)), 0.92, 0.0)
+  }
+}
+
+kind Floor @World () {
+  surface(u, v) grid 2x2 { [150.0 * (u - 0.5), -0.92, 150.0 * (0.5 - v)]@World }
+  material(p, n, uv) = ggx([0.095, 0.113, 0.123], 0.92, 0.0)
+}
+
+# Low-grid sculpted components retain the actual posture, weapon and material of every miniature.
+kind Casting @World (a: v3, b: v3, c: v3, up: v3, radii: v4, profile: f, tint: rgb, finish: v2) {
+  surface(u, v) grid 10x12 {
+    let s = mix(radii.xy, radii.zw, ssat(u))
+    let cap = tip_round_s(u, 0.22) * tip_round_s(1.0 - u, 0.24)
+    [strand_v3(bez3(u, a, b, c), bez3_tan(u, a, b, c), up, v, s.x * cap, s.y * cap, profile)]@World
+  }
+  material(p, n, uv) = ggx(tint, finish.x, finish.y)
+}
+
+# A bent shield face, rolled rim, central spine and rivet bosses in a single patch.
+kind Shield @World (o: v3, facing: f, span: f, rise: f, face: rgb, rim: rgb, stripe: rgb) {
+  surface(u, v) grid 18x14 {
+    let x = 2.0 * u - 1.0
+    let waist = 1.0 - 0.13 * cos(3.14159265 * v) - 0.27 * smoothstep(0.83, 1.0, v)
+    let finial = 0.09 * (1.0 - x * x) * smoothstep(0.62, 1.0, v)
+    let rolled = smoothstep(0.83, 1.0, sabs(x))
+    let camber = 0.105 * (1.0 - x * x) + 0.015 * rolled
+    let keel = 0.052 * exp(-16.0 * x * x) * sin(3.14159265 * v)
+    [o + [span * (x * waist - 0.09 * v) * facing,
+      rise * (v + finial), (camber + keel - 0.13 * v) * facing]]@World
+  }
+  material(p, n, uv) {
+    let x = abs(2.0 * uv.x - 1.0)
+    let rail = max(smoothstep(0.84, 0.90, x), 1.0 - smoothstep(0.024, 0.067, min(uv.y, 1.0 - uv.y)))
+    let studs = rail * smoothstep(0.65, 0.94, cos(TAU * uv.y * 6.0))
+    let line = 1.0 - smoothstep(0.09, 0.15, abs(2.0 * uv.x - 1.0 - 0.09 * sin(TAU * uv.y)))
+    ggx(mix(mix(face, stripe, line), rim * (0.81 + 0.38 * studs), rail), 0.71, 0.68 * rail)
+  }
+}
+
+kind Pennant @World (o: v3, facing: f, reverse: f, size: v2, field: rgb, trim: rgb) {
+  surface(u, v) grid 25x15 {
+    let x = (2.0 * u - 1.0) * reverse
+    let width = 0.5 * (x + 1.0)
+    let folds = sin(11.0 * width + 5.0 * v) + 0.40 * sin(21.0 * width - 3.0 * v)
+    let swallow = 0.23 * exp(-17.0 * x * x) * v * v * v
+    let tail = v - swallow
+    [o + [(x * (1.0 - 0.24 * v) + 0.66 * v * v) * size.x * facing,
+      -tail * size.y, (0.048 * folds + 0.13 * v * v - 0.003 * reverse) * facing]]@World
+  }
+  material(p, n, uv) {
+    let x = abs(2.0 * uv.x - 1.0)
+    let hem = max(smoothstep(0.83, 0.91, x), smoothstep(0.91, 0.97, uv.y))
+    let disc = length((uv - [0.5, 0.40]) * [1.0, 1.50])
+    let mark = (1.0 - smoothstep(0.020, 0.045, abs(disc - 0.205))) +
+      (1.0 - smoothstep(0.018, 0.036, abs(uv.x - 0.5))) * (1.0 - smoothstep(0.10, 0.17, disc))
+    ggx(mix(field, trim, max(hem, mark)), 0.88, 0.0)
+  }
+}
+
+kind Ring @World (center: v3, a: v3, b: v3, radius: f, wire: f, tint: rgb) {
+  surface(u, v) grid 28x10 {
+    let a0 = TAU * u
+    let radial = a * cos(a0) + b * sin(a0)
+    let tangent = b * cos(a0) - a * sin(a0)
+    [strand_v3(center + radial * radius, tangent, cross(a, b), v, wire, wire, 0.0)]@World
+  }
+  material(p, n, uv) = ggx(tint, 0.47, 0.76)
+}
+
+kind Dais @World (o: v3, span: v2, height: f, stone: rgb, inlay: rgb) {
+  surface(u, v) grid 18x40 {
+    let a = TAU * v
+    let c = cos(a)
+    let s = sin(a)
+    let breadth = 1.0 - 0.11 * smoothstep(0.24, 0.36, u) - 0.11 * smoothstep(0.51, 0.65, u)
+    let r = breadth * (1.0 - smoothstep(0.76, 1.0, u))
+    let y = smin_k(u / 0.75, 1.0, 0.025) * height
+    [o + [span.x * c * sqrt(sabs(c)) * r, y, span.y * s * sqrt(sabs(s)) * r]]@World
+  }
+  material(p, n, uv) {
+    let ledge = 1.0 - smoothstep(0.023, 0.043, min(abs(uv.x - 0.34), abs(uv.x - 0.63)))
+    ggx(mix(stone, inlay, 0.65 * ledge), 0.80, 0.16 * ledge)
+  }
+}
+
+fn faced(facing: f, p: v3) -> v3 = [p.x * facing, p.y, p.z * facing]
+
+build fn sculpt(o: v3, facing: f, a: v3, b: v3, c: v3, up: v3,
+                radii: v4, profile: f, tint: rgb, finish: v2) {
+  emit Casting(a: o + faced(facing, a), b: o + faced(facing, b), c: o + faced(facing, c),
+    up: faced(facing, up), radii: radii, profile: profile, tint: tint, finish: finish)
+}
+
+build fn limb(o: v3, facing: f, a: v3, b: v3, c: v3, radii: v2, shade: rgb) {
+  sculpt(o, facing, a, b, c, FORWARD, [radii.x, radii.x * 0.91, radii.y, radii.y * 0.91],
+    -0.12, shade, [0.85, 0.0])
+}
+
+build fn shaft(o: v3, facing: f, a: v3, b: v3, up: v3, radii: v2, shade: rgb, metal: f) {
+  sculpt(o, facing, a, (a + b) * 0.5, b, up, [radii.x, radii.y, radii.x, radii.y],
+    -0.30, shade, [0.71, metal])
+}
+
+# The core pose differentiates an upright Hearth miniature from a shoulder-led Vanguard miniature.
+build fn infantry(o: v3, facing: f, h: f, width: f, lean: f, stride: f, cloth: rgb, plate: rgb) {
+  let hip = [0.0, 0.42 * h, 0.0]
+  sculpt(o, facing, [0.0, 0.32 * h, 0.0], [0.0, 0.57 * h, 0.37 * lean], [0.0, 0.81 * h, lean],
+    FORWARD, [width * 0.83, width * 0.49, width * 1.31, width * 0.69], -0.24, cloth, [0.86, 0.04])
+  build for i in 0..2 {
+    let side = 2.0 * f32(i) - 1.0
+    let pace = side * stride
+    let knee = [side * 0.57 * width, 0.20 * h, pace * 0.52 + 0.051]
+    let foot = [side * 0.57 * width, 0.020, pace]
+    let shoulder = [side * 0.76 * width, 0.71 * h, lean * 0.66]
+    let elbow = [side * 1.18 * width, 0.51 * h, lean * 0.70 + 0.044]
+    let hand = [side * 0.66 * width, 0.57 * h, lean + 0.18]
+    limb(o, facing, foot, knee, hip + [side * 0.40 * width, 0.0, 0.0], [width * 0.27, width * 0.50], cloth * 0.8)
+    limb(o, facing, shoulder, elbow, hand, [width * 0.47, width * 0.29], plate)
+  }
+  let chin = [0.0, 0.72 * h, lean]
+  sculpt(o, facing, chin, chin + [0.0, 0.14 * h, 0.05], [0.0, 0.99 * h, lean - 0.017],
+    FORWARD, [width * 0.48, width * 0.49, width * 0.58, width * 0.56], -0.13, plate, [0.70, 0.32])
+}
+
+build fn war_hat(o: v3, facing: f, height: f, fore: f, tint: rgb) {
+  sculpt(o, facing, [0.0, height - 0.043, fore], [0.0, height + 0.011, fore - 0.013],
+    [0.0, height + 0.170, fore - 0.042], FORWARD, [0.169, 0.156, 0.027, 0.027],
+    -0.09, tint, [0.75, 0.35])
+}
+
+build fn cleaver(o: v3) {
+  infantry(o, 1.0, 0.93, 0.178, 0.20, 0.160, RUST * 0.55, SLATE)
+  # A bulwark pauldron weights the left shoulder. Cleavers lie across the raised right arm.
+  sculpt(o, 1.0, [-0.33, 0.65, 0.15], [-0.20, 0.83, 0.09], [-0.08, 0.68, 0.20],
+    UP, [0.119, 0.094, 0.103, 0.079], -0.32, IRON, [0.68, 0.70])
+  shaft(o, 1.0, [0.15, 0.46, 0.24], [0.39, 0.93, 0.50], FORWARD, [0.032, 0.025], EDGE, 0.67)
+  sculpt(o, 1.0, [0.24, 0.63, 0.34], [0.40, 0.78, 0.49], [0.47, 0.99, 0.60],
+    FORWARD, [0.068, 0.026, 0.092, 0.025], -0.36, EDGE, [0.57, 0.72])
+  limb(o, 1.0, [-0.08, 0.80, 0.24], [-0.13, 0.97, 0.20], [0.055, 1.02, 0.11], [0.066, 0.019], SLATE * 1.64)
+}
+
+build fn warden(o: v3) {
+  infantry(o, -1.0, 0.88, 0.137, 0.024, 0.065, COBALT, BRONZE)
+  war_hat(o, -1.0, 0.90, 0.016, BRONZE)
+  emit Shield(o: o + faced(-1.0, [-0.09, 0.04, 0.29]), facing: -1.0,
+    span: 0.352, rise: 0.80, face: BONE, rim: BRONZE, stripe: COBALT)
+}
+
+build fn arbalest(o: v3) {
+  infantry(o, -1.0, 0.67, 0.138, 0.14, 0.14, BONE * 0.62, COBALT)
+  let grip = [0.04, 0.38, 0.23]
+  shaft(o, -1.0, grip - [0.0, 0.02, 0.16], grip + [0.0, 0.05, 0.32], UP, [0.042, 0.037], CEDAR, 0.0)
+  sculpt(o, -1.0, grip + [-0.28, 0.04, 0.31], grip + [0.0, 0.06, 0.56], grip + [0.28, 0.04, 0.31],
+    UP, [0.028, 0.029, 0.028, 0.029], 0.0, VERDIGRIS, [0.64, 0.64])
+  shaft(o, -1.0, grip + [-0.28, 0.04, 0.31], grip + [0.28, 0.04, 0.31], UP, [0.011, 0.011], BONE, 0.0)
+}
+
+build fn sapper(o: v3) {
+  infantry(o, 1.0, 0.73, 0.135, 0.11, 0.115, SLATE, RUST)
+  sculpt(o, 1.0, [-0.20, 0.78, 0.14], [0.0, 0.86, 0.012], [0.20, 0.78, 0.14],
+    UP, [0.041, 0.068, 0.041, 0.068], -0.1, EDGE, [0.79, 0.25])
+  shaft(o, 1.0, [-0.19, 0.31, -0.15], [-0.19, 0.66, -0.15], ACROSS, [0.11, 0.099], CEDAR, 0.0)
+  build for i in 0..2 {
+    let h = 0.40 + 0.17 * f32(i)
+    emit Ring(center: o + [-0.19, h, -0.15], a: ACROSS, b: FORWARD, radius: 0.108, wire: 0.017, tint: IRON)
+  }
+  shaft(o, 1.0, [0.17, 0.18, 0.43], [0.19, 0.81, 0.18], FORWARD, [0.024, 0.024], CEDAR, 0.0)
+  sculpt(o, 1.0, [0.12, 0.79, 0.06], [0.19, 0.84, 0.17], [0.22, 0.74, 0.35],
+    UP, [0.028, 0.047, 0.009, 0.022], -0.2, EDGE, [0.64, 0.70])
+}
+
+build fn pikeman(o: v3, facing: f, ash: bool) {
+  let cloth = select(COBALT, RUST * 0.64, ash)
+  let blade = select(VERDIGRIS, EDGE, ash)
+  let plate = select(BRONZE, IRON, ash)
+  infantry(o, facing, 0.92, 0.142, select(0.04, 0.10, ash), 0.105, cloth, plate)
+  if ash {
+    build for i in 0..2 {
+      let x = (2.0 * f32(i) - 1.0) * 0.070
+      limb(o, facing, [x, 0.72, 0.075], [x, 0.99, 0.055], [x, 1.10, -0.11], [0.047, 0.009], EDGE * 1.27)
+    }
+  } else {
+    war_hat(o, facing, 0.93, 0.047, plate)
+  }
+  shaft(o, facing, [0.24, 0.11, -0.16], [0.18, 1.47, 0.45], FORWARD, [0.023, 0.024], CEDAR, 0.0)
+  sculpt(o, facing, [0.18, 1.34, 0.39], [0.215, 1.52, 0.49], [0.16, 1.74, 0.57],
+    FORWARD, [0.058, 0.028, 0.005, 0.008], -0.12, blade, [0.54, 0.71])
+  sculpt(o, facing, [0.19, 1.45, 0.45], [0.02, 1.51, 0.44], [-0.021, 1.36, 0.39],
+    FORWARD, [0.051, 0.025, 0.008, 0.009], -0.21, blade, [0.56, 0.62])
+}
+
+build fn brute(o: v3) {
+  infantry(o, 1.0, 0.96, 0.258, 0.23, 0.10, SLATE, IRON)
+  emit Shield(o: o + [-0.17, 0.07, 0.32], facing: 1.0, span: 0.43, rise: 0.84, face: BASALT, rim: EDGE, stripe: RUST)
+  shaft(o, 1.0, [0.32, 0.16, 0.22], [0.42, 0.88, 0.32], FORWARD, [0.031, 0.031], CEDAR, 0.0)
+  shaft(o, 1.0, [0.25, 0.86, 0.27], [0.59, 0.86, 0.36], UP, [0.087, 0.077], BASALT, 0.48)
+}
+
+# Four braced legs, a slung chest and a scalloped caparison or six discrete basalt ribs.
+build fn charger(o: v3, facing: f, ash: bool) {
+  let hide = select(SLATE * 1.65, BASALT, ash)
+  let saddle = select(COBALT, IRON, ash)
+  let horn = select(VERDIGRIS, EDGE * 1.55, ash)
+  let stretch = select(1.0, 1.22, ash)
+  let breadth = select(1.0, 1.22, ash)
+  sculpt(o, facing, [0.0, 0.71, -0.93 * stretch], [0.0, 0.91, 0.02], [0.0, 0.73, 0.72 * stretch],
+    UP, [0.35 * breadth, 0.31, 0.43 * breadth, 0.49], -0.18, hide, [0.87, 0.0])
+  sculpt(o, facing, [0.0, 0.92, 0.23], [0.0, 0.81, 0.79 * stretch], [0.0, 0.49, 1.10 * stretch],
+    ACROSS, [0.31, 0.37 * breadth, 0.14, 0.19 * breadth], -0.25, hide, [0.86, 0.0])
+  build for i in 0..2 {
+    let side = 2.0 * f32(i) - 1.0
+    build for j in 0..2 {
+      let fore = 2.0 * f32(j) - 1.0
+      let base = [side * 0.32 * breadth, 0.02, (fore * 0.49 + 0.067 * side) * stretch]
+      limb(o, facing, base, base + [-side * 0.02, 0.35, -0.10 * fore],
+        base + [-side * 0.10, 0.83, 0.025], [0.096 * breadth, 0.172 * breadth], hide)
+    }
+    if ash {
+      sculpt(o, facing, [side * 0.25, 0.63, 0.95 * stretch], [side * 0.43, 0.47, 1.29 * stretch],
+        [side * 0.38, 0.69, 1.62 * stretch], ACROSS, [0.110, 0.103, 0.008, 0.013], -0.12, horn, [0.66, 0.44])
+    }
+  }
+  if ash {
+    build for i in 0..6 {
+      let z = (-0.69 + 0.23 * f32(i)) * stretch
+      let lift = 0.098 * sin(0.57 * f32(i))
+      sculpt(o, facing, [-0.47, 0.71, z], [0.0, 1.79 + lift, z - 0.14], [0.47, 0.69, z],
+        FORWARD, [0.128, 0.139, 0.126, 0.143], -0.33, saddle, [0.68, 0.47])
+    }
+  } else {
+    sculpt(o, facing, [0.0, 0.86, -0.78], [0.0, 1.19, -0.27], [0.0, 0.94, 0.43],
+      UP, [0.39, 0.144, 0.45, 0.145], -0.39, COBALT, [0.86, 0.0])
+    limb(o, facing, [0.0, 0.62, 1.00], [0.0, 0.78, 1.44], [0.0, 1.04, 1.51], [0.119, 0.008], horn)
+    limb(o, facing, [0.0, 0.78, 0.76], [0.0, 0.89, 0.89], [0.0, 1.04, 0.86], [0.085, 0.009], horn)
+  }
+}
+
+build fn standard(o: v3, facing: f, height: f, cloth: rgb, metal: rgb) {
+  shaft(o, facing, [0.21, 0.05, 0.06], [0.21, height + 0.27, 0.06], FORWARD, [0.027, 0.027], metal, 0.68)
+  shaft(o, facing, [-0.29, height, 0.06], [0.71, height, 0.06], FORWARD, [0.028, 0.028], metal, 0.68)
+  build for i in 0..2 {
+    emit Pennant(o: o + [0.21 * facing, height - 0.025, 0.06 * facing],
+      facing: facing, reverse: 2.0 * f32(i) - 1.0, size: [0.48, 0.87], field: cloth, trim: metal)
+  }
+  emit Ring(center: o + [0.21 * facing, height + 0.20, 0.06 * facing],
+    a: ACROSS, b: UP, radius: 0.156, wire: 0.027, tint: metal)
+}
+
+build fn hearth_command() {
+  let o = ground(0.0, 13.55)
+  emit Dais(o: o - [0.0, 0.09, 0.0], span: [1.48, 1.13], height: 0.48, stone: CEDAR, inlay: GOLD)
+  let sovereign = o + [0.0, 0.38, 0.0]
+  infantry(sovereign, -1.0, 1.38, 0.255, 0.03, 0.10, COBALT, PORCELAIN)
+  sculpt(sovereign, -1.0, [0.0, 0.10, -0.32], [0.0, 0.52, -0.38], [0.0, 1.13, -0.08],
+    FORWARD, [0.37, 0.064, 0.30, 0.068], -0.30, COBALT, [0.87, 0.0])
+  war_hat(sovereign, -1.0, 1.41, 0.035, PORCELAIN)
+  build for i in 0..3 {
+    emit Ring(center: sovereign + [0.0, 1.29, 0.15], a: ACROSS, b: UP,
+      radius: 0.30 + 0.095 * f32(i), wire: 0.022, tint: GOLD)
+  }
+  shaft(sovereign, -1.0, [0.34, 0.14, 0.15], [0.43, 1.92, 0.37], FORWARD, [0.033, 0.030], BRONZE, 0.58)
+  sculpt(sovereign, -1.0, [0.43, 1.75, 0.35], [0.37, 2.09, 0.52], [0.20, 2.13, 0.41],
+    FORWARD, [0.074, 0.032, 0.010, 0.012], -0.10, GOLD, [0.45, 0.71])
+  build for i in 0..4 {
+    let x = (f32(i) - 1.50) * 1.20
+    let z = 14.40 - 0.49 * abs(x)
+    let at = ground(x, z)
+    infantry(at, -1.0, 0.95, 0.146, 0.04, 0.09, COBALT, BONE)
+    standard(at, -1.0, 2.70 + 0.25 * cos(x), COBALT, GOLD)
+  }
+}
+
+build fn ash_command() {
+  let o = ground(0.0, -15.95)
+  emit Dais(o: o - [0.0, 0.18, 0.0], span: [1.35, 0.99], height: 0.44, stone: BASALT, inlay: RUST)
+  let lord = o + [0.0, 0.25, 0.0]
+  infantry(lord, 1.0, 1.35, 0.275, 0.21, 0.18, RUST, SLATE)
+  sculpt(lord, 1.0, [-0.48, 0.97, 0.14], [-0.25, 1.37, 0.02], [-0.03, 0.99, 0.20],
+    UP, [0.183, 0.155, 0.163, 0.145], -0.34, IRON, [0.59, 0.63])
+  build for i in 0..2 {
+    let x = (2.0 * f32(i) - 1.0) * 0.113
+    limb(lord, 1.0, [x, 1.11, 0.16], [x, 1.56, 0.08], [x, 1.74, -0.20], [0.093, 0.014], EDGE * 1.62)
+    let p = ground(x * 15.0, -16.05)
+    standard(p, 1.0, 2.29, RUST * 0.87, EDGE)
+  }
+  sculpt(lord, 1.0, [0.27, 0.25, 0.23], [0.38, 0.88, 0.57], [0.58, 1.45, 0.88],
+    FORWARD, [0.044, 0.038, 0.131, 0.034], -0.38, EDGE, [0.52, 0.73])
+}
+
+build fn battery_engine(o: v3) {
+  build for i in 0..2 {
+    let side = 2.0 * f32(i) - 1.0
+    let x = side * 0.46
+    shaft(o, -1.0, [x, 0.17, -0.89], [x, 0.17, 0.86], UP, [0.086, 0.089], CEDAR, 0.0)
+    shaft(o, -1.0, [x, 0.16, -0.78], [x, 1.49, -0.09], ACROSS, [0.064, 0.061], CEDAR, 0.0)
+    shaft(o, -1.0, [x, 0.16, 0.77], [x, 1.49, -0.09], ACROSS, [0.066, 0.066], CEDAR, 0.0)
+    emit Ring(center: o + faced(-1.0, [x * 1.22, 0.32, 0.23]),
+      a: UP, b: FORWARD, radius: 0.27, wire: 0.040, tint: BRONZE)
+    shaft(o, -1.0, [x * 1.22, 0.08, 0.23], [x * 1.22, 0.56, 0.23], ACROSS, [0.025, 0.027], BRONZE, 0.62)
+    shaft(o, -1.0, [x * 1.22, 0.32, -0.01], [x * 1.22, 0.32, 0.47], UP, [0.025, 0.027], BRONZE, 0.62)
+  }
+  shaft(o, -1.0, [-0.59, 1.49, -0.09], [0.59, 1.49, -0.09], UP, [0.081, 0.081], BRONZE, 0.63)
+  sculpt(o, -1.0, [0.0, 0.97, -1.04], [0.0, 1.49, -0.09], [0.0, 2.33, 1.45],
+    ACROSS, [0.10, 0.068, 0.031, 0.031], -0.28, CEDAR, [0.86, 0.0])
+  shaft(o, -1.0, [0.0, 0.58, -0.91], [0.0, 0.94, -1.03], ACROSS, [0.23, 0.22], BRONZE, 0.28)
+  shaft(o, -1.0, [0.0, 1.65, 1.19], [0.0, 2.33, 1.44], ACROSS, [0.021, 0.021], BONE * 0.59, 0.0)
+  limb(o, -1.0, [0.0, 1.55, 1.19], [0.0, 1.64, 1.19], [0.0, 1.79, 1.18], [0.091, 0.082], RUST)
+}
+
+# Tortoise ridge and separate roof slopes leave the projecting ram visible down the centre.
+build fn tortoise(o: v3) {
+  build for i in 0..2 {
+    let side = 2.0 * f32(i) - 1.0
+    let x = side * 0.56
+    shaft(o, 1.0, [x, 0.28, -1.24], [x, 0.28, 1.24], UP, [0.091, 0.10], CEDAR, 0.0)
+    build for j in 0..3 {
+      let z = (f32(j) - 1.0) * 0.80
+      emit Ring(center: o + [x, 0.223, z], a: UP, b: FORWARD, radius: 0.192, wire: 0.032, tint: EDGE)
+      shaft(o, 1.0, [x, 0.05, z], [x, 0.39, z], ACROSS, [0.025, 0.025], CEDAR, 0.15)
+      shaft(o, 1.0, [x, 0.30, z], [x, 0.92, z], FORWARD, [0.048, 0.050], CEDAR, 0.10)
+    }
+    let roof = [side * 0.285, 1.13, 0.0]
+    let rake = [side * 0.57, 0.76, 0.0]
+    shaft(o, 1.0, roof - [0.0, 0.0, 1.39], roof + [0.0, 0.0, 1.39], rake, [0.387, 0.070], IRON, 0.74)
+    build for j in 0..5 {
+      let z = (f32(j) - 2.0) * 0.54
+      shaft(o, 1.0, [0.0, 1.39, z], [x * 1.07, 0.91, z], FORWARD, [0.033, 0.033], EDGE, 0.72)
+    }
+    shaft(o, 1.0, [x, 0.37, 1.07], [x * 1.30, 0.39, 2.24], UP, [0.030, 0.032], EDGE, 0.73)
+  }
+  shaft(o, 1.0, [0.0, 1.40, -1.41], [0.0, 1.40, 1.41], UP, [0.053, 0.056], EDGE, 0.70)
+  shaft(o, 1.0, [0.0, 0.54, -1.53], [0.0, 0.54, 1.62], UP, [0.127, 0.126], CEDAR, 0.0)
+  sculpt(o, 1.0, [0.0, 0.57, 1.25], [0.0, 0.65, 1.53], [0.0, 0.53, 1.89],
+    UP, [0.155, 0.185, 0.151, 0.14], -0.29, EDGE, [0.62, 0.83])
+}
+
+build {
+  emit Field()
+  emit CutEdge()
+  emit Floor()
+
+  # Hearth 1 and Vanguard 1: forward crescents with a clear gap across the valley.
+  build for i in 0..11 {
+    let x = (f32(i) - 5.0) * 1.21
+    arbalest(ground(x, 2.64 + 0.039 * x * x))
+    sapper(ground(x + 0.29, -2.62 - 0.042 * x * x))
+  }
+
+  # Hearth 2: three unbroken courses of twelve curved pavises.
+  build for row in 0..3 {
+    build for i in 0..12 {
+      let x = (f32(i) - 5.5) * 0.692 + 0.12 * f32(row)
+      warden(ground(x, 5.18 + f32(row) * 0.98 + 0.023 * x * x))
+    }
+  }
+
+  # Hearth 3: four ten-file pike ranks, canted away from the centre where the shields step back.
+  build for row in 0..4 {
+    build for i in 0..10 {
+      let x = (f32(i) - 4.5) * 0.81 + 0.12 * f32(row)
+      pikeman(ground(x, 8.55 + f32(row) * 0.96 + 0.13 * abs(x)), -1.0, false)
+    }
+  }
+
+  # Hearth 4 and 5: paired three-rhino wedges, then the sovereign and the two bastion engines.
+  build for i in 0..2 {
+    let side = 2.0 * f32(i) - 1.0
+    charger(ground(side * 8.20, 6.56), -1.0, false)
+    charger(ground(side * 7.00, 9.20), -1.0, false)
+    charger(ground(side * 9.44, 9.27), -1.0, false)
+    battery_engine(ground(side * 5.23, 14.33))
+  }
+  hearth_command()
+
+  # Vanguard 2: five successive ten-file chevrons, leaving the centre seam visible from the orbit.
+  build for row in 0..5 {
+    build for i in 0..10 {
+      let x = (f32(i) - 4.5) * 0.84
+      cleaver(ground(x, -4.80 - 0.96 * f32(row) - 0.36 * abs(x)))
+    }
+  }
+
+  # Vanguard 3: each flank has a twelve-by-four pike echelon stepping away from the ram.
+  build for wing in 0..2 {
+    let side = 2.0 * f32(wing) - 1.0
+    build for row in 0..4 {
+      build for i in 0..12 {
+        let x = side * (6.54 + 0.73 * f32(row) + 0.27 * f32(i))
+        let z = -5.91 - 0.71 * f32(i) - 0.32 * f32(row)
+        pikeman(ground(x, z), 1.0, true)
+      }
+    }
+  }
+
+  # Vanguard 4 and 5: three shield pairs to a flank, twin draught beasts, then the command reserve.
+  tortoise(ground(0.0, -13.27))
+  build for wing in 0..2 {
+    let side = 2.0 * f32(wing) - 1.0
+    charger(ground(side * 0.94, -10.24), 1.0, true)
+    build for i in 0..6 {
+      let row = f32(i / 2u)
+      let lane = f32(i % 2u)
+      brute(ground(side * (2.05 + 0.70 * lane + 0.18 * row), -10.47 - 1.29 * row))
+    }
+  }
+  ash_command()
+
+  emit Sun(dir: dir([-0.47, 0.80, 0.37]@World), color: [2.78, 2.47, 2.13])
+  emit Sky(zenith: [0.26, 0.37, 0.51], horizon: [0.55, 0.58, 0.62])
+}
+
+fn studio_sky(rd: rgb, sun: rgb) -> rgb {
+  mix([0.119, 0.132, 0.14], [0.054, 0.073, 0.088], smoothstep(-0.30, 0.60, rd.y))
+}
+
+world Miniatures { things: [Casting, Shield, Pennant, Ring, Dais] }
+world Diorama { things: [Casting, Shield, Pennant, Ring, Dais, Field, CutEdge, Floor] }
+
+schedule Main {
+  orbit(at: [0.0, 0.30, 0.0]@World, radius: 28.0m, height: 55.0m, period: 72s, fov: 39deg)
+  cull_indirect(Diorama)
+  render_bundle(Vis64) { draw_indirect(Diorama) }
+  find_shadow_map(Miniatures, size: 2048)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: sun_sky, sun: [-0.47, 0.80, 0.37], contact: true)
+  gtao_gi(0.52, 0.62, 0.24)
+  tonemap_aces(ColorHdr, sky: studio_sky)
+}
