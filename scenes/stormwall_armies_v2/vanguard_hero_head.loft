@@ -1,0 +1,111 @@
+use stdlib::sdf::solid::{capsule, ellipsoid, smin, ssub}
+use self::vanguard_hero_arms::{spine_arms}
+use self::vanguard_hero_stance::{spine_torso}
+use self::vanguard_hero_materials::{hero_grain, hero_material}
+use self::vanguard_hero_stage::{hero_key_gain, hero_key_width, hero_rim_gain}
+use stdlib::noise::pattern::{tangent_tilt}
+
+pub param spine_sculpt_view: f = 0.0 in 0.0..6.0
+
+const SPINE_HEAD: p3@World = [-0.042, 2.086, 0.154]@World
+
+const LEFT_EYE: p3@World = [-0.087, 0.011, 0.110]@World
+const RIGHT_EYE: p3@World = [0.078, 0.013, 0.112]@World
+const EYE_RADIUS: v3 = [0.036, 0.014, 0.044]
+
+fn spine_head(p: p3@World) -> f {
+  let q = [coords(p) - coords(SPINE_HEAD)]@World
+  let cranium = ellipsoid(q - [0.0, 0.037, -0.025]@World, [0.177, 0.170, 0.146])
+  let jaw = ellipsoid(q - [-0.007, -0.088, 0.031]@World, [0.132, 0.096, 0.125])
+  let neck = capsule(p, [-0.016, 1.735, -0.031]@World, [-0.046, 2.001, 0.146]@World, 0.092)
+  let head = smin(smin(cranium, jaw, 0.038), neck, 0.045)
+  let left_cheek = ellipsoid(q - [-0.100, -0.044, 0.081]@World, [0.070, 0.059, 0.069])
+  let right_cheek = ellipsoid(q - [0.100, -0.039, 0.080]@World, [0.067, 0.062, 0.065])
+  let cheeks = smin(smin(head, left_cheek, 0.025), right_cheek, 0.025)
+  let brow = ellipsoid(q - [-0.001, 0.053, 0.098]@World, [0.147, 0.039, 0.074])
+  let nose = ellipsoid(q - [-0.019, -0.017, 0.133]@World, [0.043, 0.091, 0.066])
+  let face = smin(smin(cheeks, brow, 0.022), nose, 0.020)
+  let left_orbit = ellipsoid(q - [-0.088, 0.011, 0.139]@World, [0.052, 0.028, 0.042])
+  let right_orbit = ellipsoid(q - [0.079, 0.014, 0.142]@World, [0.052, 0.029, 0.043])
+  let sockets = ssub(ssub(face, left_orbit, 0.012), right_orbit, 0.012)
+  let mouth = ellipsoid(q - [-0.017, -0.095, 0.155]@World, [0.070, 0.012, 0.024])
+  let mask = ssub(sockets, mouth, 0.009)
+  # The almond volumes join the back of the orbital cuts inside the shell.
+  let left_eye = ellipsoid(q - LEFT_EYE, EYE_RADIUS)
+  let right_eye = ellipsoid(q - RIGHT_EYE, EYE_RADIUS)
+  smin(smin(mask, left_eye, 0.005), right_eye, 0.005)
+}
+
+pub fn spine_upper(p: p3@World) -> f {
+  smin(smin(spine_head(p), spine_torso(p), 0.032), spine_arms(p), 0.026)
+}
+
+pub fn spine_upper_shade(p: rgb, n: rgb, v: rgb, sun: rgb, geom: v4, d1: rgb, occ: v4) -> rgb {
+  let diffuse = 0.50 + 0.50 * max(0.0, dot(n, normalize(sun))) * occ.x
+  let neutral = [0.25, 0.27, 0.30]
+  if spine_sculpt_view > 5.5 {
+    let delta = clamp(occ.w / 0.022, -1.0, 1.0)
+    return mix(mix(neutral, [0.08, 0.63, 0.94], max(0.0, -delta)),
+      [0.95, 0.52, 0.09], max(0.0, delta)) * diffuse
+  }
+  if spine_sculpt_view > 3.5 {
+    let anisotropy = sqrt(max(0.0, geom.x * geom.x - geom.y))
+    let stripe = cos(dot(p, d1) * 80.0)
+    let tint = mix([0.14, 0.50, 0.91], [0.89, 0.63, 0.20], abs(d1.y))
+    let weight = smoothstep(1.5, 14.0, anisotropy) * (0.36 + 0.64 * stripe * stripe)
+    return mix(neutral, tint, weight) * diffuse
+  }
+  if spine_sculpt_view > 1.5 {
+    let signed_h = clamp(geom.x * 0.085, -1.0, 1.0)
+    return mix(mix(neutral, [0.09, 0.42, 0.92], max(0.0, -signed_h)),
+      [0.94, 0.66, 0.13], max(0.0, signed_h)) * diffuse
+  }
+  let q = p - coords(SPINE_HEAD)
+  let brow = smoothstep(0.027, 0.074, q.y) * smoothstep(0.019, 0.107, q.z)
+  let crest = smoothstep(0.073, 0.113, q.y) * smoothstep(0.010, 0.084, q.z)
+  let cheek = (1.0 - smoothstep(0.031, 0.087, abs(q.y + 0.032))) * smoothstep(0.068, 0.14, q.z)
+  let recessed = smoothstep(0.08, 0.45, geom.z)
+  let curve = mix([0.19, 0.092, 0.055], [0.36, 0.189, 0.104], 0.69 * brow + 0.31 * cheek)
+  let clay = mix(curve, [0.097, 0.054, 0.040], 0.75 * crest)
+  let eye_l = (q - coords(LEFT_EYE)) / EYE_RADIUS
+  let eye_r = (q - coords(RIGHT_EYE)) / EYE_RADIUS
+  let eye_shell = 1.0 - smoothstep(1.01, 1.18, min(length(eye_l), length(eye_r)))
+  let iris_r = min(length(eye_l.xy - [0.10, 0.0]), length(eye_r.xy - [0.10, 0.0]))
+  let iris = 1.0 - smoothstep(0.41, 0.76, iris_r)
+  let pupil = 1.0 - smoothstep(0.16, 0.32, iris_r)
+  let eye_color = mix(mix([0.14, 0.11, 0.075], [0.40, 0.23, 0.098], iris),
+      [0.036, 0.025, 0.019], pupil)
+  let work = min(hero_material, 1.0)
+  let head = smoothstep(1.84, 1.95, p.y)
+  let cheeks = smoothstep(0.035, 0.099, abs(q.x)) * cheek
+  let mouth = exp(-abs(q.y + 0.094) * 25.0) * smoothstep(0.09, 0.15, q.z)
+  let grain = hero_grain(p, normalize([-0.09, 0.91, 0.40]), 22.0, 36.0)
+  let iron_oxide = [0.077, 0.025, 0.015] * (head * (0.51 * cheeks + 0.28 * mouth))
+  let skin = clay * (1.0 + hero_material * 0.17 * (grain.w - 0.5)) + iron_oxide * work
+  let polish = smoothstep(3.0, 16.0, geom.x) * (1.0 - recessed) * (0.73 + 0.27 * grain.w)
+  let albedo = mix(clay * (1.0 - 0.22 * recessed), skin, work)
+  let color = mix(albedo, eye_color * (1.0 - 0.11 * work), eye_shell)
+  let surface = normalize(n + tangent_tilt(grain.xyz, n, hero_material * 0.032 * (1.0 - eye_shell)))
+  # The volume callback returns linear HDR directly. Match the directions
+  # of the mesh rig and keep the clay matte under grazing incidence.
+  let dir = normalize(sun)
+  let tangent = normalize(cross(dir, [0.0, 1.0, 0.0])) * hero_key_width
+  let ndl = dot(surface, dir)
+  let penumbra = 0.50 * max(0.0, ndl) + 0.25 * (max(0.0, dot(surface, normalize(dir + tangent)))
+    + max(0.0, dot(surface, normalize(dir - tangent))))
+  let key = penumbra * min(occ.y, occ.z) * hero_key_gain
+  let fill = max(0.0, dot(surface, normalize([0.48, 0.18, 0.86])))
+  let rim = max(0.0, dot(surface, normalize([0.45, 0.54, -0.71])))
+  let ambient = occ.x * (1.0 - 0.27 * recessed * work)
+  let broad = [0.17, 0.18, 0.21] + [0.26, 0.30, 0.38] * fill + [0.32, 0.41, 0.56] * (rim * hero_rim_gain)
+  let light = [1.25, 1.02, 0.83] * key + broad * ambient
+  # Thin edges receive more warm transmission at the key terminator.
+  # Cavity scales the light contribution and leaves the pigment independent.
+  let thin = 1.0 - smoothstep(0.16, 0.64, geom.w)
+  let term = exp(-18.0 * (ndl + 0.10) * (ndl + 0.10))
+  let subsurface = [0.36, 0.13, 0.061] * (work * term * thin * (0.48 + 0.52 * min(occ.y, occ.z)))
+  let halfway = normalize(v + dir + surface * 0.0001)
+  let shine = pow(max(0.0001, dot(halfway, surface)), 5.0 + 9.0 * polish)
+  let reflection = [1.0, 0.83, 0.66] * (shine * key * work * (0.018 + 0.038 * polish))
+  color * (light + subsurface) + reflection
+}

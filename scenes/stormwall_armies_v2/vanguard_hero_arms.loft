@@ -1,0 +1,63 @@
+use stdlib::sdf::solid::{ellipsoid, sphere, smin, taper}
+use stdlib::geometry::strand::{strand_v3}
+use stdlib::materials::bsdf::{ggx_bump}
+use self::vanguard_hero_materials::{hero_material, hero_hide}
+
+pub const SPINE_AXIS: v3 = [0.37, 0.92903175, 0.0]
+pub const SPINE_BUTT: v3 = [-0.258, 0.040, 0.430]
+pub const SPINE_LOW: v3 = SPINE_BUTT + SPINE_AXIS * 1.34
+pub const SPINE_HIGH: v3 = SPINE_BUTT + SPINE_AXIS * 1.78
+
+fn muscle(p: p3@World, a: p3@World, b: p3@World, width: f, depth: f) -> f {
+  let along = normalize(coords(b - a))
+  let across = normalize(cross(along, [0.0, 0.0, 1.0]))
+  let dorsal = cross(across, along)
+  let q = coords(p - a) - coords(b - a) * 0.5
+  let local = [dot(q, across), dot(q, along), dot(q, dorsal)]@World
+  ellipsoid(local - [0.0, 0.0, 0.0]@World, [width, length(b - a) * 0.61, depth])
+}
+
+fn spine_arm(p: p3@World, shoulder: p3@World, elbow: p3@World, wrist: p3@World, width: f) -> f {
+  let upper = taper(p, shoulder, elbow, width, width * 0.67)
+  let hinge = sphere(p - elbow, width * 0.73)
+  let forearm_start = elbow + (wrist - elbow) * 0.12
+  let forearm_end = elbow + (wrist - elbow) * 0.84
+  let tendon = taper(p, elbow, wrist, width * 0.66, width * 0.45)
+  let belly = muscle(p, forearm_start, forearm_end, width * 0.95, width * 0.80)
+  smin(smin(upper, hinge, 0.028), smin(tendon, belly, 0.028), 0.026)
+}
+
+pub fn spine_arms(p: p3@World) -> f {
+  let near = spine_arm(p, [-0.278, 1.663, 0.046]@World, [-0.317, 1.334, 0.226]@World,
+    [SPINE_LOW + [-0.036, 0.012, -0.033]]@World, 0.118)
+  let far = spine_arm(p, [0.232, 1.699, 0.036]@World, [0.429, 1.498, 0.145]@World,
+    [SPINE_HIGH + [0.037, -0.015, -0.028]]@World, 0.105)
+  min(near, far)
+}
+
+# A rounded hinge keeps one continuous surface through the elbow. The local
+# section follows the true tangent so the inside bend cannot shear sideways.
+pub kind BentArm @World (shoulder: v3, elbow: v3, wrist: v3, girth: v3, tint: rgb) {
+  surface(u, v) grid 48x32 {
+    let t = u - 0.5
+    let ease = 0.112
+    let span = sqrt(0.25 + ease * ease)
+    let root = sqrt(t * t + ease * ease)
+    let bend = (span - root) / (span - ease)
+    let chord = wrist - shoulder
+    let offset = elbow - shoulder - 0.5 * chord
+    let center = shoulder + u * chord + offset * bend
+    let tangent = chord - offset * (t / (root * (span - ease)))
+    let humerus = mix(girth.x, girth.y, smoothstep(0.18, 0.49, u))
+    let forearm = mix(humerus, girth.z, smoothstep(0.60, 0.92, u))
+    let forearm_root = (u - 0.63) / 0.105
+    let bell = forearm + girth.y * 0.17 * exp(-forearm_root * forearm_root)
+    let cap = smoothstep(0.0, 0.12, u) * smoothstep(0.0, 0.10, 1.0 - u)
+    let section = bell * cap
+    [strand_v3(center, tangent, [0.0, 0.0, 1.0], v, section, section * 0.83, -0.19)]@World
+  }
+  material(p, n, uv) {
+    if hero_material <= 0.0 { return ggx_bump(tint, 0.83, 0.0, rgb(0.0)) }
+    hero_hide(tint, coords(p), n, 0.57)
+  }
+}

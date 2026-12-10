@@ -1,0 +1,277 @@
+# Basalt-Crest Vanguard veteran plate. Metres, +Y up, all three facing +Z.
+use self::vanguard_hero_forms::{Tissue, Foot, VisorFace, Fitting, Keel, Drape, Rampart, TrophyLink,
+  SLATE, TERRA, UMBER, IRON, COPPER, BONE, GLASS, BASALT, OCHRE, CRIMSON, FRONT, rib, rivet, bone, tissue, grip}
+use self::vanguard_hero_stage::{hero_light, hero_sky, hero_finish, hero_floor_radius, hero_key_gain, hero_key_width, hero_rim_gain, hero_air_gain}
+use self::vanguard_hero_materials::{hero_material}
+use self::vanguard_hero_head::{spine_upper, spine_upper_shade, spine_sculpt_view}
+use self::vanguard_hero_arms::{BentArm, SPINE_AXIS, SPINE_BUTT, SPINE_LOW, SPINE_HIGH}
+use self::vanguard_hero_stance::{stance, StanceLeg, SPINE_SUPPORT_HIP, SPINE_TRAIL_HIP}
+use self::vanguard_surfaces::{VgFloor}
+use stdlib::field::field::{vol_build_live, vol_cast_shadow, vol_draw_custom_v2, vol_hair_locks_shadow, vol_hair_locks_draw}
+use stdlib::mesh::mesh::{mesh_sweeps_shadow, mesh_sweeps_draw, mesh_sheets_shadow, mesh_sheets_draw}
+use stdlib::lighting::gtao_gi::{gtao_gi}
+use stdlib::lighting::local_lights::{local_lights_vol_apply}
+
+# Compile-time angle fits the shadow map and shades both meshes and the field.
+param hero_key_az: f = -0.93 in -1.30..0.90
+param hero_fov: rad = 29deg in 26deg..48deg
+fn hero_key_dir() -> v3 = [0.821 * sin(hero_key_az), 0.571, 0.821 * cos(hero_key_az)]
+
+
+# Scar-Crest. A low rear pelvis counterbalances the heavy head and wrists carried out over the toes.
+build fn twin_cleaver(o: v3, h: v3, down: v3, side: f) {
+  rib(o, h - down * 0.16, h + down * 0.19, [0.0, 0.0, 0.0], [0.048, 0.047], [0.071, 0.032, 0.021], 3u)
+  rib(o, h - down * 0.19, h - down * 0.124, [0.0, 0.0, 0.0], [0.069, 0.056], IRON, 0u)
+  let guard = h + down * 0.145
+  rib(o, guard + [-0.127, 0.0, 0.0], guard + [0.127, 0.0, 0.0], [0.0, 0.0, 0.038], [0.033, 0.057], IRON, 0u)
+  emit Keel(a: o + guard, c: o + h + down * 0.62 + [side * 0.12, 0.0, 0.0],
+            b: o + h + down * 1.04 + [side * 0.095, 0.0, 0.04], face: FRONT,
+            width: [0.076, 0.278, 0.192], depth: 0.047, teeth: 0.60, edge: -side, tint: GLASS, bone: 0.0)
+  grip(o, h, -down, side, 0.084, SLATE)
+}
+
+build fn scar_crest(o: v3) {
+  # Front sole carries the near cleaver while the back leg holds the counterload.
+  stance(o, [-0.36, 0.95, -0.030], [-0.57, 0.0, 0.46], [0.56, 0.49], [-0.34, 0.0, 1.0],
+    [0.133, 0.177, 0.189], -0.092, SLATE)
+  stance(o, [0.045, 1.01, -0.10], [0.43, 0.0, -0.28], [0.56, 0.49], [0.41, 0.0, 1.0],
+    [0.125, 0.158, 0.190], 0.062, SLATE)
+  tissue(o, [-0.159, 0.758, -0.075], [-0.153, 1.00, -0.165], [-0.129, 1.43, -0.043], [-0.045, 1.84, 0.25],
+         [0.352, 0.478, 0.409], [0.22, 0.27, 0.21], 0.060, SLATE)
+  tissue(o, [0.0, 1.55, 0.07], [0.0, 1.70, 0.19], [0.0, 1.89, 0.31], [0.0, 2.08, 0.36],
+         [0.21, 0.18, 0.13], [0.132, 0.161, 0.138], 0.045, SLATE)
+  emit VisorFace(o: o + [-0.027, 1.777, 0.371], size: [0.186, 0.372, 0.150], cant: -0.020, jaw: 0.72, scar: 1.0, tint: SLATE * 1.51)
+  rib(o, [-0.205, 2.075, 0.384], [0.159, 2.052, 0.385],
+      [0.0, 0.023, 0.094], [0.043, 0.044], IRON, 0u)
+
+  # Three split horns share one brow root. The biggest sweeps behind the armored shoulder.
+  bone(o, [-0.107, 2.061, 0.378], [-0.259, 2.143, 0.300], [-0.346, 2.262, 0.101],
+       FRONT, [0.084, 0.077, 0.019], 0.046, 0.31, BONE)
+  bone(o, [-0.020, 2.079, 0.337], [0.012, 2.136, 0.283], [-0.024, 2.219, 0.160],
+       FRONT, [0.069, 0.071, 0.023], 0.040, 0.24, BONE)
+  bone(o, [0.079, 2.062, 0.343], [0.179, 2.090, 0.292], [0.190, 2.169, 0.194],
+       FRONT, [0.062, 0.063, 0.026], 0.036, 0.26, BONE)
+
+  let left = [-0.845, 1.074, 0.661]
+  let right = [0.737, 1.460, 0.709]
+  emit BentArm(shoulder: o + [-0.384, 1.590, 0.106], elbow: o + [-0.590, 1.264, 0.331],
+    wrist: o + left + [-0.019, 0.054, -0.030], girth: [0.182, 0.121, 0.071], tint: SLATE)
+  emit BentArm(shoulder: o + [0.264, 1.713, 0.096], elbow: o + [0.514, 1.316, 0.325],
+    wrist: o + right + [0.041, -0.012, -0.060], girth: [0.157, 0.105, 0.069], tint: SLATE)
+
+  # Individually bowed ribs run from the armored shoulder to the sternum.
+  build for j in 0..3 {
+    let f = f32(j)
+    let a = [-0.794 + 0.067 * f, 1.656 - 0.108 * f, 0.196 + 0.025 * f]
+    let b = [0.023 - 0.011 * f, 1.607 - 0.126 * f, 0.321 - 0.021 * f]
+    rib(o, a, b, [0.0, 0.095 - 0.012 * f, 0.202 - 0.026 * f], [0.084 - 0.006 * f, 0.087 - 0.010 * f], IRON, 0u)
+    rivet(o + a + [0.112, 0.011, 0.124], 0.022)
+  }
+  rib(o, [-0.485, 0.984, 0.096], [0.122, 0.954, 0.111], [0.0, 0.0, 0.121], [0.068, 0.058], IRON, 0u)
+  rib(o, [0.527, 1.365, 0.465], [0.669, 1.451, 0.633], [0.032, -0.016, 0.07], [0.083, 0.068], COPPER, 1u)
+  emit Drape(top: o + [-0.591, 1.572, 0.417], hem: o + [-0.717, 1.041, 0.486], widths: [0.083, 0.058],
+             billow: 0.062, rag: 0.060, phase: 0.7, tint: OCHRE)
+  emit Drape(top: o + [-0.33, 0.984, 0.231], hem: o + [-0.269, 0.46, 0.291], widths: [0.146, 0.126],
+             billow: 0.019, rag: 0.083, phase: 2.0, tint: OCHRE * 0.80)
+  twin_cleaver(o, left, [-0.284, -0.945, 0.161], -1.0)
+  twin_cleaver(o, right, [0.412, -0.888, -0.201], 1.0)
+}
+
+# The rib plates roll with the thorax and settle toward the forward hip.
+fn spine_chest(p: v3) -> v3 {
+  let hip = 1.0 - smoothstep(1.13, 1.82, p.y)
+  p + [-0.125 * hip, -0.092 * hip + p.x * 0.115, 0.104 * hip]
+}
+
+build fn spine_crown(o: v3) {
+  stance(o, SPINE_SUPPORT_HIP, [-0.395, 0.0, 0.235], [0.55, 0.54], [-0.16, 0.0, 1.0],
+    [0.093, 0.119, 0.145], -0.059, TERRA)
+  stance(o, SPINE_TRAIL_HIP, [0.23, 0.0, -0.30], [0.55, 0.54], [0.33, 0.0, 1.0],
+    [0.092, 0.113, 0.143], 0.045, TERRA)
+  # The field sculpts the head and neck. Keep the collar below the mandibular plane.
+  rib(o, [-0.177, 1.866, 0.090], [0.164, 1.854, 0.090],
+      [0.0, -0.025, 0.143], [0.034, 0.043], COPPER, 1u)
+  # One dominant backward hook and one snapped counterform keep clear air at the temples.
+  bone(o, [-0.133, 1.38, -0.18], [-0.223, 2.283, -0.57], [-0.365, 2.465, -0.191],
+       FRONT, [0.094, 0.153, 0.037], 0.042, 0.18, BONE * 0.56)
+  bone(o, [0.138, 1.45, -0.19], [0.238, 2.119, -0.53], [0.370, 2.277, -0.236],
+       FRONT, [0.086, 0.124, 0.061], 0.048, 0.31, BONE * 0.62)
+  build for j in 0..5 {
+    let f = f32(j)
+    let w = 0.330 - 0.028 * f
+    let y = 1.765 - 0.113 * f
+    let z = 0.073 - 0.014 * f
+    rib(o, spine_chest([-w, y, z]), spine_chest([w, y - 0.042, z]), [0.0, -0.056, 0.17 + 0.005 * f],
+        [0.087 - 0.005 * f, 0.073 - 0.006 * f], COPPER, 1u)
+    rivet(o + spine_chest([-w * 0.78, y - 0.005, z + 0.093]), 0.015)
+    rivet(o + spine_chest([w * 0.76, y - 0.049, z + 0.095]), 0.015)
+  }
+  emit Drape(top: o + [-0.274, 1.788, -0.13], hem: o + [-0.462, 0.53, -0.40], widths: [0.177, 0.296],
+             billow: -0.089, rag: 0.142, phase: 0.8, tint: CRIMSON)
+  rib(o, [-0.385, 1.783, 0.007], [-0.153, 1.742, 0.107], [0.0, 0.061, 0.05], [0.054, 0.059], COPPER, 1u)
+  rivet(o + [-0.267, 1.759, 0.167], 0.046)
+  emit Drape(top: o + [0.007, 1.152, 0.248], hem: o + [-0.037, 0.67, 0.286], widths: [0.104, 0.121],
+             billow: 0.043, rag: 0.060, phase: 2.50, tint: CRIMSON)
+
+  # The 3.60 m staff clears the cheek in front and three-quarter. Both grips follow its axis.
+  let axis = SPINE_AXIS
+  let butt = SPINE_BUTT
+  let low = SPINE_LOW
+  let high = SPINE_HIGH
+  # The bracer rides the extensor plane and stops short of both hinge and palm.
+  rib(o, [0.438, 1.541, 0.242], [0.445, 1.657, 0.389], [0.028, 0.0, 0.057], [0.052, 0.049], COPPER, 1u)
+
+  rib(o, butt, butt + axis * 3.24, [0.0, 0.0, 0.0], [0.038, 0.039], [0.075, 0.041, 0.025], 5u)
+  rib(o, butt - axis * 0.0430556, butt + axis * 0.235, [0.0, 0.0, 0.0], [0.053, 0.048], IRON, 0u)
+  rib(o, low - axis * 0.17, high + axis * 0.19, [0.0, 0.0, 0.0], [0.047, 0.045], [0.135, 0.065, 0.036], 3u)
+  grip(o, low, axis, -1.0, 0.071, TERRA)
+  grip(o, high, axis, 1.0, 0.071, TERRA)
+  rib(o, butt + axis * 2.91, butt + axis * 3.24, [0.0, 0.0, 0.0], [0.056, 0.054], COPPER, 1u)
+  emit Keel(a: o + butt + axis * 3.05, c: o + butt + axis * 3.32, b: o + butt + axis * 3.60,
+            face: FRONT, width: [0.071, 0.134, 0.018], depth: 0.047, teeth: 0.0, edge: 1.0, tint: GLASS, bone: 0.0)
+  build for i in 0..2 {
+    let s = f32(i) * 2.0 - 1.0
+    let root = butt + axis * (3.21 + 0.039 * s)
+    emit Keel(a: o + root, c: o + root + [0.153 * s, -0.052, 0.021],
+              b: o + root + [0.213 * s, -0.226, 0.018], face: FRONT, width: [0.068, 0.076, 0.018],
+              depth: 0.039, teeth: 0.0, edge: s, tint: GLASS, bone: 0.0)
+  }
+}
+
+# Iron-Door. The 1.65 m shoulder span excludes kit. Shield hangs off the outer arm so both hands can drive the maul.
+build fn iron_door(o: v3) {
+  stance(o, [-0.180, 1.000, -0.105], [-0.52, 0.0, -0.30], [0.57, 0.54], [-0.50, 0.0, 1.0],
+    [0.153, 0.229, 0.265], -0.088, UMBER)
+  stance(o, [0.340, 0.940, -0.040], [0.55, 0.0, 0.315], [0.57, 0.54], [0.43, 0.0, 1.0],
+    [0.155, 0.222, 0.255], 0.085, UMBER)
+  tissue(o, [0.042, 0.737, -0.126], [0.073, 1.02, -0.137], [0.097, 1.42, 0.013], [0.157, 1.879, 0.204],
+         [0.449, 0.74, 0.45], [0.304, 0.42, 0.279], 0.065, UMBER)
+
+  let upper = o + [0.094, -0.106, 0.114]
+  # The trapezius carries the plate into the deltoid. Its lower root
+  # stays inside the torso so there is one outer contour at the shoulder.
+  build for i in 0..2 {
+    let s = f32(i) * 2.0 - 1.0
+    tissue(upper, [s * 0.322, 1.429 - 0.024 * s, -0.034], [s * 0.488, 1.642 - 0.044 * s, -0.028],
+           [s * 0.536, 1.763 - 0.054 * s, -0.029], [s * 0.355, 1.982 - 0.054 * s, 0.015],
+           [0.156, 0.227, 0.175], [0.162, 0.221, 0.151], 0.0, UMBER)
+    rib(upper, [s * 0.345, 1.841 - 0.038 * s, 0.035], [s * 0.748, 1.708 - 0.051 * s, 0.038],
+        [0.0, 0.082, 0.177], [0.097, 0.122], IRON, 0u)
+    rib(upper, [s * 0.16, 1.515, 0.167], [s * 0.495, 1.474, 0.101],
+        [0.0, -0.029, 0.108], [0.074, 0.067], IRON, 0u)
+  }
+  tissue(upper, [0.0, 1.68, 0.06], [0.0, 1.83, 0.09], [0.0, 2.03, 0.193], [0.0, 2.205, 0.221],
+         [0.194, 0.236, 0.194], [0.160, 0.186, 0.144], 0.0, UMBER)
+  emit VisorFace(o: upper + [-0.036, 1.924, 0.271], size: [0.219, 0.417, 0.180], cant: -0.076, jaw: 0.89, scar: 0.0, tint: UMBER * 1.40)
+  rib(upper, [-0.232, 2.219, 0.234], [0.162, 2.252, 0.248],
+      [0.0, 0.022, 0.109], [0.061, 0.058], IRON, 0u)
+  rib(upper, [-0.279, 1.971, 0.196], [0.23, 1.939, 0.206],
+      [0.0, -0.082, 0.187], [0.058, 0.057], BASALT, 0u)
+  rib(upper, [-0.443, 1.086, 0.143], [0.443, 1.013, 0.143], [0.0, 0.0, 0.115], [0.088, 0.072], IRON, 0u)
+  emit Drape(top: o + [-0.018, 0.964, 0.389], hem: o + [-0.124, 0.37, 0.336], widths: [0.219, 0.163],
+             billow: 0.045, rag: 0.093, phase: 1.5, tint: OCHRE * 0.72)
+  rib(o, [-0.515, 0.699, 0.117], [-0.470, 0.421, 0.110], [-0.033, 0.0, 0.036], [0.12, 0.060], IRON, 0u)
+
+  let haft = [-0.8, 0.6, 0.0]
+  let butt = [0.673, 0.581, 0.771]
+  let maul = butt + haft * 1.46
+  let low = butt + haft * 0.43
+  let high = butt + haft * 0.94
+  emit BentArm(shoulder: upper + [0.528, 1.681, 0.039], elbow: upper + [0.588, 1.068, 0.402],
+    wrist: upper + low + [0.046, -0.037, -0.030], girth: [0.185, 0.123, 0.087], tint: UMBER)
+  emit BentArm(shoulder: upper + [-0.543, 1.796, 0.028], elbow: upper + [-0.603, 1.178, 0.391],
+    wrist: upper + high + [-0.057, 0.010, -0.027], girth: [0.196, 0.136, 0.090], tint: UMBER)
+
+  # Fuller's dark bed, leather wraps and two hands all share the haft axis.
+  rib(upper, butt, maul, [0.0, 0.0, 0.0], [0.059, 0.060], [0.106, 0.052, 0.029], 5u)
+  rib(upper, butt, butt + haft * 0.156, [0.0, 0.0, 0.0], [0.078, 0.071], IRON, 0u)
+  rib(upper, low - haft * 0.175, high + haft * 0.165, [0.0, 0.0, 0.0], [0.067, 0.067], [0.091, 0.041, 0.025], 3u)
+  grip(upper, low, haft, 1.0, 0.103, UMBER)
+  grip(upper, high, haft, -1.0, 0.103, UMBER)
+  let across = [0.6, 0.8, 0.0]
+  let shoe = maul - haft * 0.18
+  rib(upper, shoe, maul + haft * 0.203, [0.0, 0.0, 0.0], [0.107, 0.113], IRON, 0u)
+  emit Fitting(a: upper + maul - across * 0.266, b: upper + maul + across * 0.266,
+               bend: [0.0, 0.0, 0.017], up: FRONT, radii: [0.193, 0.223], lip: 0.19,
+               square: 0.34, cut: 0.20, tint: BASALT, alloy: 4u)
+  build for i in 0..2 {
+    let s = f32(i) * 2.0 - 1.0
+    emit Fitting(a: upper + maul + across * (0.235 * s), b: upper + maul + across * (0.322 * s),
+                 bend: [0.0, 0.0, 0.0], up: FRONT, radii: [0.166, 0.176], lip: 0.20,
+                 square: 0.39, cut: 0.0, tint: IRON, alloy: 0u)
+  }
+
+  # Keep the shield vertical and seat its mounts over the lead arm.
+  let shield = o + [0.119, -0.092, 0.143]
+  emit Rampart(o: shield + [0.603, 0.196, 0.446], h: 1.40, w: 0.484, thickness: 0.109, arch: 0.105, lean: 0.106, iron: 1.0)
+  build for j in 0..3 {
+    let f = f32(j)
+    emit Rampart(o: shield + [0.631 + 0.036 * f, 0.25 + 0.394 * f, 0.514],
+                 h: 0.468, w: 0.359 + 0.005 * f, thickness: 0.079, arch: 0.067, lean: 0.042, iron: 0.0)
+  }
+  rib(shield, [0.637, 0.347, 0.580], [0.722, 1.442, 0.568], [0.0, 0.0, 0.041], [0.070, 0.046], IRON, 0u)
+  build for j in 0..5 {
+    let f = f32(j)
+    let y = 0.446 + 0.232 * f
+    let x = 0.615 + 0.021 * f
+    let w = 0.326 + f * 0.014
+    rivet(shield + [x - w, y, 0.464], 0.033)
+    rivet(shield + [x + w, y, 0.464], 0.033)
+    rivet(shield + [x + 0.031, y - 0.037, 0.665], 0.024)
+  }
+  build for j in 0..3 {
+    let f = f32(j)
+    let a = [0.405 + f * 0.279, 1.413 + 0.037 * (1.0 - abs(f - 1.0)), 0.481]
+    emit Keel(a: shield + a, c: shield + a + [0.026, 0.131, 0.035], b: shield + a + [0.082, 0.249 - 0.034 * f, 0.017],
+              face: FRONT, width: [0.090, 0.068, 0.022], depth: 0.055, teeth: 0.0, edge: 1.0, tint: IRON, bone: 0.0)
+  }
+  # The shield hangs from two broad grips on the reverse and carries one trophy.
+  rib(shield, [0.355, 1.265, 0.387], [0.967, 1.265, 0.377],
+      [0.0, 0.009, -0.108], [0.046, 0.047], [0.075, 0.042, 0.024], 3u)
+  rib(shield, [0.376, 0.907, 0.405], [0.924, 0.924, 0.385],
+      [0.0, 0.0, -0.102], [0.040, 0.046], [0.075, 0.042, 0.024], 3u)
+  let anchor = shield + [0.954, 1.318, 0.583]
+  rivet(anchor, 0.039)
+  build for j in 0..6 {
+    let f = f32(j)
+    let twist = f * 1.570796327 + 0.18
+    let drift = 0.081 * sin(0.41 * f) - 0.004 * f
+    emit TrophyLink(o: anchor + [drift, -0.061 * f - 0.032, 0.071 + 0.008 * sin(0.72 * f)],
+                    across: [cos(twist), 0.0, sin(twist)], rise: [0.0, 1.0, 0.0], size: [0.031, 0.041], gauge: 0.0095)
+  }
+  bone(anchor + [0.051, -0.366, 0.074], [0.0, 0.0, 0.0], [0.032, -0.072, 0.035],
+       [0.019, -0.151, 0.030], FRONT, [0.039, 0.024, 0.015], 0.018, 0.13, BONE)
+}
+
+build {
+  scar_crest([-2.6, 0.0, 0.0])
+  spine_crown([0.0, 0.0, 0.0])
+  iron_door([2.6, 0.0, 0.0])
+  emit VgFloor(at: [0.0, 0.0, 0.0]@World, rad: hero_floor_radius())
+  emit Sun(dir: dir([hero_key_dir()]@World), color: [1.0, 0.91, 0.78])
+}
+
+world Champions { things: [Tissue, Foot, VisorFace, Fitting, Keel, Drape, Rampart, TrophyLink, BentArm, StanceLeg] }
+world Exhibition { things: [Tissue, Foot, VisorFace, Fitting, Keel, Drape, Rampart, TrophyLink, BentArm, StanceLeg, VgFloor] }
+
+schedule Main {
+  orbit(at: [-0.135, 1.75, 0.0]@World, radius: 10.7m, height: 0.44m, period: 72s, fov: hero_fov)
+  # Studio lookdev order, with the flat receiver excluded from the shadow frustum.
+  vol_build_live(spine_upper, -0.545, 0.755, -0.26, 0.590, 2.345, 0.625, 0.18, 2.0, 1, 128)
+  cull_indirect(Exhibition)
+  render_bundle(Vis64) { draw_indirect(Exhibition) }
+  find_shadow_map(Champions, size: 2048)
+  vol_cast_shadow(-0.545, 0.755, -0.26, 0.590, 2.345, 0.625, 128)
+  vol_hair_locks_shadow()
+  mesh_sweeps_shadow(256)
+  mesh_sheets_shadow(64)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: hero_light, sun: [0.821 * sin(hero_key_az), 0.571, 0.821 * cos(hero_key_az)], contact: true)
+  vol_draw_custom_v2(spine_upper_shade, -0.545, 0.755, -0.26, 0.590, 2.345, 0.625, 0, 128, 4.3)
+  vol_hair_locks_draw(shadow_soft: 4.3)
+  mesh_sweeps_draw(256, 4.3)
+  mesh_sheets_draw(64, 4.3)
+  gtao_gi(0.19, 0.52, 0.20, sky_r: 0.34, sky_g: 0.42, sky_b: 0.56, ground_r: 0.21, ground_g: 0.15, ground_b: 0.11)
+  local_lights_vol_apply(-0.545, 0.755, -0.26, 0.590, 2.345, 0.625, 128)
+  hero_finish(hero_sky)
+}

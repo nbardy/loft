@@ -1,5 +1,6 @@
 # Facial forms and their fittings. Each head is authored in its animal's rest frame.
 use self::war_animals_body::{RHINO, RHINO_YAW, BEHEMOTH, BEHEMOTH_YAW, SLATE_HIDE, ASH_HIDE, BASALT, BRONZE, BRASS, IRON, turn, bell}
+use self::war_animals_materials::{hide_bsdf, slate_bsdf}
 use stdlib::geometry::strand::{bez3, bez4, bez4_tan, tip_round_s, strand_v3}
 
 # Small rounded solids for eyelids, nails, hinge pins and bosses.
@@ -30,15 +31,15 @@ pub kind Horn @World (o: v3, yaw: f, a: v3, b: v3, c: v3, d: v3, up: v3, base: f
   material(p, n, uv) {
     let angle = uv.y * TAU
     let root = smoothstep(0.0, 0.46, uv.x)
-    let fibres = 0.5 + 0.5 * sin(26.0 * angle + sin(uv.x * 15.0))
-    let bone = mix([0.237, 0.169, 0.103], [0.70, 0.60, 0.43], root) * (0.94 + 0.10 * fibres)
+    let fibres = 0.5 + 0.5 * sin(13.0 * angle + 1.6 * sin(uv.x * 9.0))
+    let bone = mix([0.237, 0.169, 0.103], [0.59, 0.48, 0.315], root) * (0.91 + 0.15 * fibres)
     let seam = smoothstep(joint - 0.008, joint + 0.008, uv.x)
     let wear = smoothstep(0.48, 0.88, sin(5.0 * angle + uv.x * 10.0) * sin(uv.x * 19.0 - angle))
     let polish = smoothstep(0.70, 0.97, uv.x)
     let oxide = wear * (1.0 - 0.72 * polish)
     let edge = bell((uv.x - joint - 0.022) / 0.019)
     let ironwork = mix(alloy * (1.0 + 0.28 * edge), oxidation, oxide)
-    ggx(mix(bone, ironwork, seam), mix(0.80, 0.57 + 0.16 * oxide, seam), seam * (0.79 - 0.58 * oxide))
+    ggx(mix(bone, ironwork, seam), mix(0.63 + 0.11 * fibres, 0.46 + 0.24 * oxide, seam), seam * (0.79 - 0.58 * oxide))
   }
 }
 
@@ -55,7 +56,7 @@ pub kind RhinoEar @World (side: f) {
   material(p, n, uv) {
     let bowl = smoothstep(0.28, 0.92, sin(uv.y * TAU)) * smoothstep(0.07, 0.32, uv.x)
              * (1.0 - smoothstep(0.73, 0.97, uv.x))
-    ggx(mix(SLATE_HIDE, [0.107, 0.055, 0.048], bowl), 0.93, 0.0)
+    hide_bsdf(p, n, [0.0, 1.0, 0.0], mix(SLATE_HIDE, [0.107, 0.055, 0.048], bowl), 0.89)
   }
 }
 
@@ -98,7 +99,7 @@ pub kind SiegeHead @World () {
     let muzzle = smoothstep(0.53, 0.93, uv.x)
     let base = mix(ASH_HIDE, [0.126, 0.086, 0.068], muzzle * 0.67)
     let color = mix(base, [0.025, 0.013, 0.010], max(nose * 0.82, mouth * 0.64))
-    ggx(color, mix(0.88, 0.64, nose), 0.0)
+    hide_bsdf(p, n, normalize([0.58, 0.04, 0.81]), color, mix(0.86, 0.52, nose))
   }
 }
 
@@ -122,7 +123,7 @@ pub kind SiegeEye @World (side: f) {
     let iris = (1.0 - smoothstep(0.021, 0.026, r)) * smoothstep(0.45, 0.65, cos(a))
     let pupil = smoothstep(0.008, 0.013, r)
     let color = mix([0.016, 0.009, 0.006], [0.44, 0.20, 0.053], iris * pupil)
-    ggx(color, 0.33, 0.0)
+    ggx(color, 0.25, 0.0)
   }
 }
 
@@ -144,7 +145,7 @@ pub kind BrowShield @World () {
   material(p, n, uv) {
     let bevel = bell((uv.x - 0.92) / 0.055) + 0.36 * bell((uv.x - 0.13) / 0.042)
     let keel = bell((uv.y - 0.50) / 0.19)
-    ggx(BASALT * (0.86 + 0.31 * keel + 0.22 * bevel), 0.78 - 0.11 * bevel, 0.0)
+    slate_bsdf(p - BEHEMOTH, n, BASALT * (0.69 + 0.24 * keel), 0.70 * bevel, 4.9)
   }
 }
 

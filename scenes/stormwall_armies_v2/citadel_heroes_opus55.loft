@@ -1,0 +1,916 @@
+# STORMWALL — Army A (Compact of the Fired Hearth): the Three Troop-Type Hero Champions (brief §A6).
+#
+# A museum studio lineup on a seamless floor, +y up, ground y = 0, every hero facing +z, metres:
+#   x = -2.6  Captain of the Hearth-Wall      (2.08 m, Pavise Warden hero)
+#   x =  0.0  High Halberdier Marshal         (2.14 m, Kiln-Pike hero, 3.45 m twin-crescent kiln-halberd)
+#   x = +2.6  Master Cinder-Pyromancer        (1.92 m, Cinder-Arbalest / Mortar hero)
+# A hero's own right hand is at -x (the camera's left), his left at +x.
+#
+# Geometry is four generic smooth `surface(u, v)` patch kinds, every row a part:
+#   Tube   a superellipse sweep along the quadratic through three points (limbs, shafts, barrels, straps, hair)
+#   Slab   a thick curved plate: the same sweep, flattened, cupped across its width, optionally axe-notched
+#          (pavise, mask, crest fins, pauldron lames, blades, cloak, ribbons, tabards)
+#   Lathe  a surface of revolution of one cubic Bezier profile (r, h) about an axis, squashable to an ellipse
+#          (torsos, helms, hats and brims, rings, bosses, fists, the stove, rivets)
+#   Coil   a helix sweep (the slow-match coil)
+# Inside every surface(u, v): no min/max/abs/clamp/fract/if/atan2 on (u, v). Width notches use sabs + smoothstep,
+# strengths ssat; the exact C0 ops live only in `hero_mat` (material). One material dispatcher picks a finish by id.
+#
+# Lathe profile orientation: the cubic runs counter-clockwise in the (r, h) half-plane (out along the bottom, back
+# along the top), which makes cross(dP/du, dP/dv) the outward normal, matching the strand sweeps.
+use stdlib::geometry::strand::{bez3, bez3_tan, tip_round_s, strand_v3}
+use stdlib::materials::bsdf::{ggx, ggx_bump, coat, sheen, emit_lobe}
+use stdlib::noise::pattern::{warped_fbm, hammered_bump}
+use stdlib::noise::value::{fractal3}
+use stdlib::sky::environment::{sky_dome, sky_patch}
+use stdlib::lighting::gtao_gi::{gtao_gi}
+use stdlib::lighting::local_lights::{local_lights_apply}
+
+# ---------------------------------------------------------------------------------------------------------------
+# smooth stand-ins (safe inside surface(u, v)) and small vector helpers
+# ---------------------------------------------------------------------------------------------------------------
+# Step-02 sculpt dials (compile-time; render `set`). Defaults are the bracket winners.
+param hood_bell: f = 1.0 in 0.0..1.0
+param wing_up: f = 1.0 in 0.0..1.0
+param barrel_l: f = 1.15 in 0.8..1.3
+# Step-03 dials: mortar aim across the body (x component of the barrel axis), gauntlet knuckle-plate scale.
+param aim_x: f = 0.7 in 0.0..0.8
+param knuck: f = 1.0 in 0.4..1.8
+# Step-04 look-dev dials (runtime, sent as `live`): key / fill / rim gains and material richness (0 = step-03 look).
+param key_k: f = 1.38 in 0.6..1.8
+param fill_k: f = 0.4 in 0.2..1.5
+param rim_k: f = 2.3 in 0.5..2.6
+# Material richness is a const, not a param: a `param` read inside hero_mat (shade_tiles material path) had no
+# effect (step04: live/set rich 0 and 1 rendered identical pixels), while params in hero_light do work.
+const RICH: f = 1.0
+
+fn smax_k(a: f, b: f, k: f) -> f = 0.5 * (a + b + sqrt(pow(a - b, 2.0) + k * k))
+fn smin_k(a: f, b: f, k: f) -> f = 0.5 * (a + b - sqrt(pow(a - b, 2.0) + k * k))
+fn ssat(x: f) -> f = smax_k(smin_k(x, 1.0, 0.02), 0.0, 0.02)
+fn sabs(x: f) -> f = sqrt(pow(x, 2.0) + 1e-6)
+fn bump(d: f) -> f = 1.0 - smoothstep(0.0, 1.0, d)
+fn nrm3(a: v3) -> v3 = a / sqrt(dot(a, a) + 1e-12)
+# The quadratic Bezier through p0, p1 (at m = 0.5) and p2.
+fn thru3(m: f, p0: v3, p1: v3, p2: v3) -> v3 = bez3(m, p0, p1 * 2.0 - (p0 + p2) * 0.5, p2)
+fn thru3_tan(m: f, p0: v3, p1: v3, p2: v3) -> v3 = bez3_tan(m, p0, p1 * 2.0 - (p0 + p2) * 0.5, p2)
+# The quadratic through (0, a), (0.5, b), (1, c): a radius / width profile.
+fn lag3(u: f, a: f, b: f, c: f) -> f = a * (2.0 * u * u - 3.0 * u + 1.0) + b * (4.0 * u - 4.0 * u * u) + c * (2.0 * u * u - u)
+# Build-time only: an up hint never parallel to d, and a unit perpendicular of d.
+fn up_for(d: v3) -> v3 = mix([0.0, 1.0, 0.0], [0.0, 0.0, 1.0], step(0.75, abs(nrm3(d).y)))
+fn perp(d: v3) -> v3 = nrm3(cross(nrm3(d), up_for(d)))
+
+# The Slab frame at u (build-time twins of the surface below, for placing rims, rivets and bosses on a plate).
+fn slab_tn(a: v3, m: v3, b: v3, u: f) -> v3 = nrm3(thru3_tan(u, a, m, b))
+fn slab_nn(a: v3, m: v3, b: v3, nrm: v3, u: f) -> v3 {
+  let tn = slab_tn(a, m, b, u)
+  nrm3(nrm - tn * dot(nrm, tn))
+}
+fn slab_w(u: f, w0: f, wm: f, w1: f, t0: f, t1: f) -> f = lag3(u, w0, wm, w1) * tip_round_s(u, t0) * tip_round_s(1.0 - u, t1)
+# A point on a Slab's (unnotched, elliptic) plate: cx in -1..1 across, sy = +1 front face, -1 back face.
+fn slab_pt(a: v3, m: v3, b: v3, nrm: v3, u: f, w: f, th: f, cup: f, cx: f, sy: f) -> v3 {
+  let tn = slab_tn(a, m, b, u)
+  let nn = slab_nn(a, m, b, nrm, u)
+  thru3(u, a, m, b) + cross(tn, nn) * (w * cx) + nn * (th * sy + cup * cx * cx)
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# finishes (95% matte: linen, terracotta, hide, quilted indigo, verdigris bronze; gold only on veteran mends,
+# the sun-boss and the Marshal's lacquer trim; emissive only for embers)
+# ---------------------------------------------------------------------------------------------------------------
+const M_LINEN: f = 0.0
+const M_TERRA: f = 1.0
+const M_BRONZE: f = 2.0
+const M_BRASS: f = 3.0
+const M_COBALT: f = 4.0
+const M_HIDE: f = 5.0
+const M_PELT: f = 6.0
+const M_GOLD: f = 7.0
+const M_BRIGHT: f = 8.0
+const M_SOOT: f = 9.0
+const M_EMBER: f = 10.0
+const M_LACQUER: f = 11.0
+const M_WOOD: f = 12.0
+const M_HAIR: f = 13.0
+const M_KINTSUGI: f = 14.0
+const M_PAVISE: f = 15.0
+const M_LEATHER: f = 16.0
+const M_INDIGO: f = 17.0
+const M_LAMELLAR: f = 18.0
+const M_MASK: f = 19.0
+const M_STOVE: f = 20.0
+const M_RIBS: f = 21.0
+const M_WING: f = 22.0
+const M_SILK: f = 23.0
+const M_TABARD: f = 24.0
+const M_ROPE: f = 25.0
+const M_MATCH: f = 26.0
+const M_KILN: f = 27.0
+const M_BLADE: f = 28.0
+const M_LENS: f = 29.0
+const M_SCALE: f = 30.0
+
+# One dispatcher: every finish is (albedo, roughness, metal, clearcoat, emission, bump tilt, sheen) on one stack.
+# uv.x runs along a sweep (around a Lathe), uv.y around a sweep (along a Lathe profile); cx = cos(TAU uv.y) is the
+# across-plate coordinate of a Slab (-1..1), its front face where sin(TAU uv.y) > 0.
+fn hero_mat(mat: f, q: v3, n: rgb, uv: v2) -> Bsdf {
+  let grime = warped_fbm(q, 5.5, 0.55)
+  let speck = fractal3(q * 70.0, 3u, 2.0, 0.5)
+  let hb = hammered_bump(q, n, 0.016, 0.22)
+  let ang = uv.y * TAU
+  let cx = cos(ang)
+  let front = smoothstep(-0.05, 0.05, sin(ang))
+  let ember = [7.5, 2.3, 0.42]
+  let gold = [0.98, 0.74, 0.32]
+  let cobalt = [0.035, 0.065, 0.27]
+  let soot = [0.035, 0.03, 0.028]
+  let patina = smoothstep(0.64, 0.86, grime + 0.12 * speck)
+  # metal hierarchy: gold brightest/smoothest > bright bronze > brass > aged bronze (darker, rougher, smudged)
+  let bronze = mix(mix([0.56, 0.37, 0.17], [0.45, 0.28, 0.13] * (0.85 + 0.3 * speck), RICH), [0.19, 0.37, 0.30], patina)
+  let bronze_rough = mix(mix(0.48, 0.56 + 0.12 * grime, RICH), 0.84, patina)
+  # mud and dust climbing the hems and boots (world height), and slow vertical cloth folds as a normal tilt
+  let mud = RICH * (1.0 - smoothstep(0.04, 0.62, q.y)) * (0.55 + 0.45 * grime)
+  let fold = [sin(q.x * 37.0 + 5.0 * grime) + 0.5 * sin(q.z * 53.0 + 3.0 * speck), 0.0, cos(q.z * 41.0 + 4.0 * grime)] * (0.16 * RICH)
+  let bronze_metal = mix(0.92, 0.08, patina)
+  let brass = mix([0.78, 0.58, 0.27], [0.33, 0.33, 0.22], patina * 0.6)
+  var col = rgb(0.5)
+  var rough = 0.8
+  var metal = 0.0
+  var coatw = 0.0
+  var em = rgb(0.0)
+  var tilt = rgb(0.0)
+  var shn = rgb(0.0)
+  if mat < 0.5 {
+    col = mix(mix([0.47, 0.42, 0.33], [0.27, 0.22, 0.16], grime * 0.85) * (0.86 + 0.14 * speck), [0.13, 0.095, 0.06], mud)
+    rough = 0.9
+    shn = [0.08, 0.075, 0.065] * (1.0 - 0.6 * mud)
+    tilt = fold
+  } else if mat < 1.5 {
+    col = mix([0.50, 0.21, 0.10], [0.30, 0.12, 0.06], grime) * (0.85 + 0.15 * speck)
+    rough = 0.88
+    tilt = hb.xyz * 0.4
+  } else if mat < 2.5 {
+    col = bronze
+    rough = bronze_rough
+    metal = bronze_metal
+    tilt = hb.xyz
+  } else if mat < 3.5 {
+    col = brass
+    rough = mix(0.36, 0.7, patina * 0.6)
+    metal = mix(1.0, 0.3, patina * 0.6)
+    tilt = hb.xyz
+  } else if mat < 4.5 {
+    col = mix(cobalt, [0.025, 0.04, 0.15], grime)
+    rough = 0.78
+    shn = [0.06, 0.09, 0.22]
+  } else if mat < 5.5 {
+    col = mix(mix([0.36, 0.24, 0.14], [0.18, 0.12, 0.07], grime) * (0.85 + 0.15 * speck), [0.09, 0.065, 0.045], mud)
+    rough = 0.74
+    tilt = hb.xyz * 0.2
+  } else if mat < 6.5 {
+    let streak = 0.5 + 0.5 * sin(uv.y * TAU * 38.0 + 5.0 * grime + uv.x * 9.0)
+    col = mix(mix([0.44, 0.37, 0.27], [0.15, 0.115, 0.08], streak * 0.7 + grime * 0.3), mix([0.52, 0.42, 0.29], [0.07, 0.05, 0.035], streak * 0.85 + grime * 0.15), RICH)
+    rough = 0.96
+    shn = [0.22, 0.19, 0.15]
+    tilt = hb.xyz * 0.6
+  } else if mat < 7.5 {
+    col = mix(gold * (0.9 + 0.1 * speck), [1.0, 0.70, 0.28] * (0.94 + 0.06 * speck), RICH)
+    rough = mix(0.24, 0.16 + 0.10 * smoothstep(0.4, 0.8, grime), RICH)
+    metal = 1.0
+    tilt = hb.xyz * 0.5
+  } else if mat < 8.5 {
+    col = mix([0.80, 0.52, 0.25], bronze, patina * 0.35)
+    rough = mix(mix(0.30, 0.22 + 0.16 * grime, RICH), 0.6, patina * 0.35)
+    metal = mix(1.0, 0.4, patina * 0.35)
+    tilt = hb.xyz * 0.4
+  } else if mat < 9.5 {
+    col = soot * (0.8 + 0.4 * speck)
+    rough = 0.95
+  } else if mat < 10.5 {
+    col = [0.06, 0.02, 0.01]
+    rough = 0.9
+    em = ember * (0.75 + 0.5 * speck) * (0.8 + 0.4 * grime)
+  } else if mat < 11.5 {
+    # lacquered bronze: oxblood lacquer under a clear coat, a gilt band where the profile turns (uv.y = 0.5)
+    let band = 1.0 - smoothstep(0.035, 0.06, abs(uv.y - 0.5))
+    col = mix([0.23, 0.055, 0.03], gold, band)
+    metal = mix(0.25, 1.0, band)
+    rough = mix(0.32, 0.26, band)
+    coatw = 0.85 * (1.0 - band)
+    tilt = hb.xyz * 0.25
+  } else if mat < 12.5 {
+    let grain = 0.5 + 0.5 * sin(uv.y * TAU * 7.0 + uv.x * 90.0 + 6.0 * grime)
+    col = mix([0.17, 0.09, 0.045], [0.09, 0.05, 0.025], grain)
+    rough = 0.58
+    coatw = 0.2
+  } else if mat < 13.5 {
+    let strand = 0.5 + 0.5 * sin(uv.y * TAU * 17.0 + uv.x * 3.0)
+    col = mix([0.04, 0.07, 0.30], [0.015, 0.025, 0.12], strand * 0.8)
+    rough = 0.55
+    shn = [0.10, 0.14, 0.32]
+  } else if mat < 14.5 {
+    # split brass crest, the split mended in gold (kintsugi)
+    let crack = abs(cx - (0.18 * sin(uv.x * 19.0) + 0.07 * sin(uv.x * 47.0 + 1.3)))
+    let seam = 1.0 - smoothstep(0.025, 0.06, crack)
+    col = mix(brass, gold, seam)
+    rough = mix(0.4, 0.22, seam)
+    metal = mix(mix(1.0, 0.3, patina * 0.6), 1.0, seam)
+    tilt = hb.xyz
+  } else if mat < 15.5 {
+    # bone hide over the pavise: a wavering cobalt cloud stripe, two axe gashes, a gold-mended split
+    # darker bone (was 0.68): the pavise was the brightest mass in the gray thumb and outranked the marshal
+    let hide = mix([0.50, 0.45, 0.35], [0.31, 0.26, 0.19], grime) * (0.88 + 0.12 * speck)
+    let stripe = 1.0 - smoothstep(0.13, 0.16, abs(cx + 0.025 * sin(uv.x * 28.0)))
+    let g1 = (1.0 - smoothstep(0.003, 0.009, abs(uv.x - 0.70 - 0.08 * cx))) * smoothstep(0.2, 0.35, cx)
+    let g2 = (1.0 - smoothstep(0.003, 0.008, abs(uv.x - 0.30 + 0.06 * cx))) * smoothstep(0.25, 0.45, -cx)
+    let mend = (1.0 - smoothstep(0.004, 0.009, abs(uv.x - 0.47 - 0.025 * sin(cx * 11.0) - 0.04 * cx))) * (1.0 - smoothstep(0.55, 0.65, abs(cx)))
+    let face = mix(mix(hide, cobalt, stripe), [0.05, 0.035, 0.025], max(g1, g2))
+    let back = mix([0.26, 0.19, 0.12], [0.14, 0.10, 0.06], grime)
+    col = mix(mix(back, face, front), gold, mend * front)
+    metal = mend * front
+    rough = mix(0.84, 0.25, mend * front)
+    tilt = hb.xyz * 0.3
+  } else if mat < 16.5 {
+    col = mix([0.13, 0.075, 0.04], [0.06, 0.04, 0.025], grime)
+    rough = 0.62
+    coatw = 0.1
+  } else if mat < 17.5 {
+    # quilted indigo: diamond stitching
+    let qz = abs(sin(uv.x * TAU * 10.0 + uv.y * TAU * 10.0)) * abs(sin(uv.x * TAU * 10.0 - uv.y * TAU * 10.0))
+    let stitch = 1.0 - smoothstep(0.0, 0.08, qz)
+    col = mix([0.06, 0.08, 0.19], [0.03, 0.04, 0.10], grime) * (1.0 - 0.45 * stitch)
+    rough = 0.88
+    shn = [0.04, 0.05, 0.10]
+  } else if mat < 18.5 {
+    # lamellar lames along a Slab: rows along uv.x, cobalt lacing across
+    let row = fract(uv.x * 7.0)
+    let gap = smoothstep(0.86, 0.94, row)
+    let lace = (1.0 - smoothstep(0.03, 0.06, abs(fract(cx * 3.0 + 0.5) - 0.5))) * smoothstep(0.55, 0.9, row)
+    col = mix(mix(bronze, bronze * 0.25, gap), cobalt, lace * 0.9)
+    metal = bronze_metal * (1.0 - gap) * (1.0 - lace)
+    rough = mix(bronze_rough, 0.8, lace)
+    tilt = hb.xyz
+  } else if mat < 19.5 {
+    # riveted brass war-mask: eye slits, edge rivets, the crest's golden split running down the brow
+    let eye = (1.0 - smoothstep(0.02, 0.03, abs(uv.x - 0.70))) * smoothstep(0.16, 0.22, abs(cx)) * (1.0 - smoothstep(0.62, 0.70, abs(cx))) * front
+    let breath = (1.0 - smoothstep(0.006, 0.012, abs(fract(cx * 5.0) - 0.5) * 0.2)) * (1.0 - smoothstep(0.012, 0.02, abs(uv.x - 0.25))) * (1.0 - smoothstep(0.35, 0.4, abs(cx))) * front
+    let rv = (1.0 - smoothstep(0.25, 0.45, length(v2(fract(uv.x * 14.0) - 0.5, (abs(cx) - 0.88) * 9.0))))
+    let seam = (1.0 - smoothstep(0.012, 0.03, abs(cx - 0.10 - 0.06 * sin(uv.x * 23.0)))) * smoothstep(0.45, 0.6, uv.x) * front
+    let dark = max(eye, breath)
+    col = mix(mix(mix(brass, [0.86, 0.66, 0.33], rv), gold, seam), [0.008, 0.006, 0.005], dark)
+    metal = (1.0 - dark) * mix(mix(1.0, 0.3, patina * 0.6), 1.0, max(rv, seam))
+    rough = mix(mix(0.38, 0.24, seam), 0.9, dark)
+    tilt = hb.xyz
+  } else if mat < 20.5 {
+    # back stove: sooted bronze, a glowing grill window on the back (fw sin < 0) of the Lathe
+    let back = smoothstep(0.55, 0.75, -sin(uv.x * TAU))
+    let band = smoothstep(0.22, 0.3, uv.y) * (1.0 - smoothstep(0.7, 0.78, uv.y))
+    let slot = smoothstep(0.35, 0.75, sin(uv.y * TAU * 14.0))
+    let glow = back * band * slot
+    col = mix(mix(bronze, soot, grime * 0.5), [0.05, 0.02, 0.01], glow)
+    metal = bronze_metal * (1.0 - glow) * (1.0 - grime * 0.5)
+    rough = mix(bronze_rough, 0.92, grime * 0.5)
+    em = ember * (glow * 0.9 + 0.05 * back * band)
+    tilt = hb.xyz
+  } else if mat < 21.5 {
+    # bronze-ribbed stove plate: ribs along the plate, ember slits between them down the middle
+    let rib = sin(uv.x * TAU * 7.0)
+    let groove = smoothstep(0.4, 0.9, -rib)
+    let slit = groove * (1.0 - smoothstep(0.30, 0.42, abs(cx))) * front
+    col = mix(mix([0.70, 0.46, 0.22], bronze, patina), soot, groove * 0.7)
+    metal = bronze_metal * (1.0 - groove * 0.7)
+    rough = mix(0.42, 0.9, groove)
+    em = ember * slit * 0.85
+    tilt = hb.xyz
+  } else if mat < 22.5 {
+    # winged pauldron: sculpted feather grooves, a polished leading edge
+    let fz = abs(sin((cx * 5.0 + uv.x * 1.5) * 3.14159265))
+    let groove = 1.0 - smoothstep(0.0, 0.12, fz)
+    let edge = smoothstep(0.86, 0.95, abs(cx))
+    col = mix(mix(bronze, bronze * 0.35, groove * 0.8), [0.82, 0.55, 0.27], edge)
+    metal = mix(bronze_metal, 1.0, edge)
+    rough = mix(bronze_rough, 0.3, edge)
+    tilt = hb.xyz
+  } else if mat < 23.5 {
+    col = [0.03, 0.06, 0.30] * (0.85 + 0.15 * speck)
+    rough = 0.42
+    shn = [0.10, 0.14, 0.35]
+  } else if mat < 24.5 {
+    # cobalt tabard with a bone-linen wave motif and hem
+    let wave = sin(uv.x * TAU * 4.0 + cx * 3.0)
+    let motif = (1.0 - smoothstep(0.05, 0.12, abs(wave))) * (1.0 - smoothstep(0.55, 0.7, abs(cx)))
+    let hem = smoothstep(0.88, 0.92, uv.x)
+    col = mix(mix(cobalt, [0.62, 0.56, 0.45], motif * 0.8), [0.62, 0.56, 0.45], hem)
+    rough = 0.84
+    shn = [0.05, 0.07, 0.16]
+  } else if mat < 25.5 {
+    let twist = 0.5 + 0.5 * sin(uv.x * TAU * 120.0 + uv.y * TAU * 3.0)
+    col = mix([0.45, 0.36, 0.22], [0.22, 0.17, 0.10], twist) * (0.8 + 0.2 * speck)
+    rough = 0.92
+  } else if mat < 26.5 {
+    let twist = 0.5 + 0.5 * sin(uv.x * TAU * 60.0 + uv.y * TAU * 3.0)
+    let g = smoothstep(0.84, 0.95, uv.x)
+    col = mix(mix([0.40, 0.32, 0.20], [0.20, 0.15, 0.09], twist), [0.05, 0.02, 0.01], g)
+    rough = 0.92
+    em = ember * (g * 1.4)
+  } else if mat < 27.5 {
+    # armoured kiln-hood: fired terracotta, glaze crackle, soot climbing toward the vent
+    # step-03 look: an even sin grid. RICH: warped, broken crackle, fire-flashing (buff vs. iron-red), dark glaze
+    # drips running down from the crown, soot only near the vent.
+    let flash = smoothstep(0.35, 0.75, warped_fbm(q * 0.45, 3.0, 0.7))
+    let cr0 = abs(sin(uv.x * TAU * 12.0 + 3.0 * grime) * sin(uv.y * TAU * 8.0 + 2.0 * grime))
+    let cr1 = abs(sin(uv.x * TAU * 9.0 + 11.0 * grime + 5.0 * flash) * sin(uv.y * TAU * 6.0 + 9.0 * grime))
+    # sin x sin crackle (cr0, cr1) always reads as a grid; iso-lines of a domain-warped fractal form an organic,
+    # irregular crack network instead (step04 crop check)
+    let crn = fractal3(q * 11.0 + [3.0 * grime, 0.0, 2.0 * flash], 3u, 2.0, 0.5)
+    let craq = (1.0 - smoothstep(0.0, 0.018, abs(crn - 0.5))) * smoothstep(0.3, 0.6, speck + 0.5 * grime)
+    let line = mix(1.0 - smoothstep(0.0, 0.06, cr0), max(craq, 0.25 * (1.0 - smoothstep(0.0, 0.02, cr1))), RICH)
+    let terra0 = mix([0.50, 0.21, 0.10], [0.32, 0.13, 0.06], grime) * (0.85 + 0.15 * speck)
+    let terra1 = mix(mix([0.52, 0.20, 0.08], [0.30, 0.11, 0.05], grime), [0.66, 0.42, 0.22], flash * 0.55) * (0.85 + 0.15 * speck)
+    let drip = RICH * smoothstep(0.62, 0.92, 0.5 + 0.5 * sin(uv.x * TAU * 23.0 + 6.0 * grime)) * smoothstep(0.5 - 0.3 * grime, 0.92, uv.y)
+    let sootc = smoothstep(mix(0.55, 0.82, RICH), 1.0, uv.y) * 0.8
+    col = mix(mix(mix(terra0, terra1, RICH), soot, sootc) * (1.0 - 0.5 * line), [0.11, 0.05, 0.03], drip * 0.85)
+    rough = mix(0.86, 0.34, drip)
+    coatw = 0.45 * drip
+    tilt = hb.xyz * 0.5
+  } else if mat < 28.5 {
+    # polished bronze blade: honed bright edges, a gold-inlaid fuller
+    let edge = smoothstep(0.72, 0.9, abs(cx))
+    let inlay = (1.0 - smoothstep(0.03, 0.06, abs(cx))) * front
+    col = mix(mix([0.74, 0.48, 0.23], [0.92, 0.70, 0.45], edge), gold, inlay)
+    metal = 1.0
+    rough = mix(mix(0.32, 0.16, edge), 0.22, inlay)
+    tilt = hb.xyz * 0.3
+  } else if mat < 29.5 {
+    col = [0.10, 0.04, 0.01]
+    rough = 0.08
+    coatw = 1.0
+    em = [3.2, 1.2, 0.25] * (0.8 + 0.2 * speck)
+  } else {
+    # lamellar scale cuirass on a Lathe: rows along the profile (uv.y), staggered plates around (uv.x)
+    let rowf = uv.y * 10.0
+    let row = fract(rowf)
+    let colm = fract(uv.x * 28.0 + 0.5 * floor(rowf))
+    let gap = smoothstep(0.84, 0.95, row)
+    let split = 1.0 - smoothstep(0.02, 0.06, min(colm, 1.0 - colm))
+    let lace = gap * (1.0 - smoothstep(0.1, 0.2, abs(colm - 0.5)))
+    let dark = max(gap, split * 0.8)
+    col = mix(mix(bronze, bronze * 0.22, dark), cobalt, lace)
+    metal = bronze_metal * (1.0 - dark) * (1.0 - lace)
+    rough = mix(bronze_rough, 0.85, max(dark, lace))
+    tilt = hb.xyz
+  }
+  ggx_bump(col, rough, metal, tilt) + coat(coatw, 0.08) + sheen(shn, 0.45) + emit_lobe(em)
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# the four patch kinds
+# ---------------------------------------------------------------------------------------------------------------
+# A superellipse sweep along the quadratic through a, m, b; radius r0 -> rm -> r1, round-closed by t0 / t1.
+kind Tube @World (a: v3, m: v3, b: v3, up: v3, r0: f, rm: f, r1: f, asp: f, expo: f, t0: f, t1: f, mat: f) {
+  surface(u, v) grid 32x18 {
+    let r = lag3(u, r0, rm, r1) * tip_round_s(u, t0) * tip_round_s(1.0 - u, t1)
+    [strand_v3(thru3(u, a, m, b), thru3_tan(u, a, m, b), up, v, r, r * asp, expo)]@World
+  }
+  material(p, n, uv) = hero_mat(mat, p - [0.0, 0.0, 0.0]@World, n, uv)
+}
+
+# A thick curved plate: width w0 -> wm -> w1 across cross(tangent, nrm), thickness th along nrm, its edges bent by
+# `cup` along nrm (negative wraps toward the back), its +side edge axe-notched by `notch` (0..1).
+kind Slab @World (a: v3, m: v3, b: v3, nrm: v3, w0: f, wm: f, w1: f, th: f, cup: f, expo: f, t0: f, t1: f, notch: f, mat: f) {
+  surface(u, v) grid 40x32 {
+    let t = thru3_tan(u, a, m, b)
+    let tn = t / sqrt(dot(t, t) + 1e-12)
+    let pr = nrm - tn * dot(nrm, tn)
+    let nn = pr / sqrt(dot(pr, pr) + 1e-12)
+    let bb = cross(tn, nn)
+    let ang = TAU * v
+    let sq = 0.5 * cos(2.0 * ang)
+    # Floor 0.012, not 1e-10: with expo < 0 the old floor made pow' ~ x^(expo/2 - 1) ~ 1e12 on the v = 0.25 / 0.75
+    # vertex rows (the plate's face centre), the derived normal overflowed to NaN and every triangle touching those
+    # rows was dropped, which punched a see-through hole down the middle of wide plates (the pavise). 0.012 caps the
+    # squareness gain at ~3.4x and keeps the derivative finite; for expo > 0 it only lifts cos/sin-gated zeros.
+    let cx = cos(ang) * pow(0.5 + sq + 0.012, 0.5 * expo)
+    let sy = sin(ang) * pow(0.5 - sq + 0.012, 0.5 * expo)
+    # siege-axe bites on the +side edge: smooth bumps in u, gated smoothly to the +side by cx
+    let nick = ssat(notch) * (bump(sabs(u - 0.72) / 0.035) + 0.7 * bump(sabs(u - 0.37) / 0.028)) * smoothstep(0.1, 0.6, cx)
+    let w = lag3(u, w0, wm, w1) * tip_round_s(u, t0) * tip_round_s(1.0 - u, t1) * (1.0 - 0.16 * nick)
+    [thru3(u, a, m, b) + bb * (w * cx) + nn * (th * sy + cup * cx * cx)]@World
+  }
+  material(p, n, uv) = hero_mat(mat, p - [0.0, 0.0, 0.0]@World, n, uv)
+}
+
+# A surface of revolution about `ax` through `o` (fw a unit perpendicular): the cubic profile (r, h) with control
+# points p01 = (r0, h0, r1, h1), p23 = (r2, h2, r3, h3); sx / sz squash the section along side / fw.
+kind Lathe @World (o: v3, ax: v3, fw: v3, p01: v4, p23: v4, sx: f, sz: f, mat: f) {
+  surface(u, v) grid 48x32 {
+    let side = cross(fw, ax)
+    let a = TAU * u
+    let w = 1.0 - v
+    let b0 = w * w * w
+    let b1 = 3.0 * w * w * v
+    let b2 = 3.0 * w * v * v
+    let b3 = v * v * v
+    let r = p01.x * b0 + p01.z * b1 + p23.x * b2 + p23.z * b3
+    let h = p01.y * b0 + p01.w * b1 + p23.y * b2 + p23.w * b3
+    [o + ax * h + (side * (cos(a) * sx) + fw * (sin(a) * sz)) * r]@World
+  }
+  material(p, n, uv) = hero_mat(mat, p - [0.0, 0.0, 0.0]@World, n, uv)
+}
+
+# A helix sweep: `turns` turns of radius `rad` rising `len` along `ax`.
+kind Coil @World (o: v3, ax: v3, fw: v3, rad: f, len: f, turns: f, girth: f, mat: f) {
+  surface(u, v) grid 160x10 {
+    let side = cross(fw, ax)
+    let a = TAU * turns * u
+    let c = o + ax * (len * u) + (side * cos(a) + fw * sin(a)) * rad
+    let t = ax * len + (side * (0.0 - sin(a)) + fw * cos(a)) * (rad * TAU * turns)
+    let r = girth * tip_round_s(u, 0.02) * tip_round_s(1.0 - u, 0.02)
+    [strand_v3(c, t, ax, v, r, r, 0.0)]@World
+  }
+  material(p, n, uv) = hero_mat(mat, p - [0.0, 0.0, 0.0]@World, n, uv)
+}
+
+# The seamless studio: a radial cyclorama bowl, flat out to r = 6.8 m, then coving smoothly up into a wall, so no
+# floor edge / horizon line ever crosses the frame from any orbit angle. The radius is taken in (x, z) over a square
+# grid (no polar pole, whose zero-length du would give NaN normals). A warm light pool under the cast falls off to a
+# near-black wall, so the dark ground isolates the silhouettes.
+fn cove_r(x: f, z: f) -> f = sqrt(x * x + z * z + 1e-4)
+fn cove_y(r: f) -> f = pow(0.5 * ((r - 6.8) + sqrt(pow(r - 6.8, 2.0) + 0.04)), 2.0) / 1.2
+kind StudioGround @World () {
+  surface(u, v) grid 96x96 {
+    let x = (u - 0.5) * 24.0
+    let z = (0.5 - v) * 24.0
+    [x, cove_y(cove_r(x, z)), z]@World
+  }
+  material(p, n, uv) {
+    let r = length(v2(p.x, p.z))
+    let pool = 1.0 - smoothstep(0.8, 4.2, r)
+    ggx(mix([0.010, 0.011, 0.014], [0.034, 0.030, 0.026], pool * pool), mix(0.92, 0.78, pool), 0.0)
+  }
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# emit helpers
+# ---------------------------------------------------------------------------------------------------------------
+build fn tube3(a: v3, m: v3, b: v3, r0: f, rm: f, r1: f, mat: f) {
+  emit Tube(a: a, m: m, b: b, up: up_for(b - a), r0: r0, rm: rm, r1: r1, asp: 1.0, expo: 0.0, t0: 0.08, t1: 0.08, mat: mat)
+}
+build fn slab(a: v3, m: v3, b: v3, nrm: v3, w0: f, wm: f, w1: f, th: f, cup: f, mat: f) {
+  emit Slab(a: a, m: m, b: b, nrm: nrm, w0: w0, wm: wm, w1: w1, th: th, cup: cup, expo: -0.3, t0: 0.06, t1: 0.06, notch: 0.0, mat: mat)
+}
+# A closed blob: the profile from the axis at h0, out through (r1, h1) and (r2, h2), back to the axis at h3.
+build fn blob(o: v3, ax: v3, fw: v3, h0: f, r1: f, h1: f, r2: f, h2: f, h3: f, sx: f, sz: f, mat: f) {
+  emit Lathe(o: o, ax: ax, fw: fw, p01: v4(0.0, h0, r1, h1), p23: v4(r2, h2, 0.0, h3), sx: sx, sz: sz, mat: mat)
+}
+# An open shell of revolution through four profile points (run it upward for an outward normal).
+build fn shell(o: v3, ax: v3, fw: v3, r0: f, h0: f, r1: f, h1: f, r2: f, h2: f, r3: f, h3: f, sx: f, sz: f, mat: f) {
+  emit Lathe(o: o, ax: ax, fw: fw, p01: v4(r0, h0, r1, h1), p23: v4(r2, h2, r3, h3), sx: sx, sz: sz, mat: mat)
+}
+# A band around an axis: inner radius r, bulging out by ~0.75 t, half-height ~0.29 w.
+build fn ring(o: v3, ax: v3, fw: v3, r: f, t: f, w: f, sx: f, sz: f, mat: f) {
+  emit Lathe(o: o, ax: ax, fw: fw, p01: v4(r, 0.0, r + t, 0.0 - w), p23: v4(r + t, w, r, 0.0), sx: sx, sz: sz, mat: mat)
+}
+# A drooping hat brim from rin out to ~rin + 0.75 (rout - rin).
+build fn brim(o: v3, rin: f, rout: f, drop: f, th: f, mat: f) {
+  emit Lathe(o: o, ax: [0.0, 1.0, 0.0], fw: [0.0, 0.0, 1.0], p01: v4(rin, 0.0, rout, 0.0 - drop - th), p23: v4(rout, th - drop, rin, 0.0), sx: 1.0, sz: 1.0, mat: mat)
+}
+build fn rivet(at: v3, nrm: v3, r: f, mat: f) {
+  blob(at, nrm3(nrm), perp(nrm), -0.3 * r, 1.3 * r, -0.3 * r, 1.1 * r, 0.6 * r, 0.7 * r, 1.0, 1.0, mat)
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# the shared body: legs, quilted torso, skirt, scale cuirass, belt, gorget, neck and coif; k = height / 1.8 m
+# ---------------------------------------------------------------------------------------------------------------
+build fn leg(o: v3, k: f, s: f, st: f, m_leg: f, m_greave: f, m_boot: f) {
+  let hip = o + [s * 0.10 * k, 0.93 * k, 0.0]
+  let knee = o + [s * (0.10 + st * 0.5) * k, 0.50 * k, 0.035 * k]
+  let ankle = o + [s * (0.10 + st) * k, 0.10 * k, 0.0]
+  tube3(hip, mix(hip, knee, 0.5) + [s * 0.012 * k, 0.0, 0.01 * k], knee, 0.088 * k, 0.084 * k, 0.060 * k, m_leg)
+  tube3(knee, mix(knee, ankle, 0.5) + [0.0, 0.0, -0.018 * k], ankle, 0.060 * k, 0.060 * k, 0.043 * k, m_leg)
+  # shin greave wrapping the front of the shin, and a domed knee cop
+  slab(knee + [0.0, -0.04 * k, 0.07 * k], mix(knee, ankle, 0.5) + [0.0, 0.0, 0.075 * k], ankle + [0.0, 0.07 * k, 0.06 * k],
+    [0.0, 0.0, 1.0], 0.055 * k, 0.06 * k, 0.045 * k, 0.008 * k, -0.045 * k, m_greave)
+  blob(knee + [0.0, 0.01 * k, 0.075 * k], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0], -0.03 * k, 0.075 * k, -0.03 * k, 0.06 * k, 0.035 * k, 0.04 * k, 1.0, 1.0, m_greave)
+  # boot shaft and foot (flattened vertically, sole on y = 0)
+  tube3(ankle - [0.0, 0.03 * k, 0.0], ankle + [0.0, 0.05 * k, 0.0], ankle + [0.0, 0.17 * k, 0.0], 0.056 * k, 0.057 * k, 0.058 * k, m_boot)
+  emit Tube(a: [ankle.x, 0.05 * k, -0.06 * k], m: [ankle.x, 0.052 * k, 0.05 * k], b: [ankle.x + s * 0.01 * k, 0.042 * k, 0.17 * k],
+    up: [0.0, 1.0, 0.0], r0: 0.058 * k, rm: 0.06 * k, r1: 0.046 * k, asp: 0.8, expo: -0.2, t0: 0.12, t1: 0.2, mat: m_boot)
+}
+
+# An arm placed by its grip: `grip` is the centre of the curled fingers (a held shaft passes straight through it),
+# `g0` the grip axis (the knuckle row / the held shaft), `hd0` the wrist-to-knuckle direction (orthogonalised to g).
+# Gauntlet: tapered forearm, flared cuff, a flat wide back-of-hand block, a finger roll around the grip axis, four
+# bronze knuckle plates and a thumb wrapping the -g end.
+build fn arm(sh: v3, el: v3, grip: v3, hd0: v3, g0: v3, k: f, m_sleeve: f, m_bracer: f, m_glove: f) {
+  let g = nrm3(g0)
+  let hd = nrm3(hd0 - g * dot(hd0, g))
+  let pm = nrm3(cross(g, hd))
+  let wr = grip - hd * (0.062 * k)
+  tube3(sh, mix(sh, el, 0.5), el, 0.068 * k, 0.064 * k, 0.050 * k, m_sleeve)
+  tube3(el, mix(el, wr, 0.45), wr, 0.050 * k, 0.043 * k, 0.031 * k, m_sleeve)
+  tube3(mix(el, wr, 0.38), mix(el, wr, 0.72), wr + nrm3(wr - el) * (0.01 * k), 0.046 * k, 0.048 * k, 0.057 * k, m_bracer)
+  blob(wr, hd, g, -0.005 * k, 0.040 * k, 0.01 * k, 0.042 * k, 0.05 * k, 0.062 * k, 0.62, 1.12, m_glove)
+  tube3(grip - g * (0.046 * k), grip, grip + g * (0.046 * k), 0.026 * k, 0.029 * k, 0.025 * k, m_glove)
+  build for i in 0..4 {
+    rivet(grip + hd * (0.022 * k) + g * ((f32(i) - 1.5) * 0.022 * k), hd, 0.011 * k * knuck, M_BRONZE)
+  }
+  tube3(wr - g * (0.03 * k) + pm * (0.012 * k), grip - hd * (0.03 * k) - g * (0.06 * k) + pm * (0.02 * k),
+    grip + hd * (0.005 * k) - g * (0.05 * k) + pm * (0.028 * k), 0.014 * k, 0.013 * k, 0.011 * k, m_glove)
+}
+
+build fn hero_body(o: v3, k: f, wide: f, deep: f, st: f, hem: f, m_tunic: f, m_leg: f, m_armor: f, m_belt: f, m_greave: f, m_boot: f) {
+  leg(o, k, -1.0, st, m_leg, m_greave, m_boot)
+  leg(o, k, 1.0, st, m_leg, m_greave, m_boot)
+  let Y = [0.0, 1.0, 0.0]
+  let Z = [0.0, 0.0, 1.0]
+  # torso core
+  blob(o + [0.0, 0.84 * k, 0.0], Y, Z, 0.0, 0.30 * k, 0.02 * k, 0.33 * k, 0.78 * k, 0.72 * k, wide, 0.64 * deep, m_tunic)
+  # skirt from the hem up under the belt
+  let flare = 0.56 - hem
+  shell(o, Y, Z, (0.25 + 0.12 * flare) * k, hem * k, (0.24 + 0.06 * flare) * k, (hem + (1.02 - hem) * 0.35) * k,
+    0.21 * k, 0.92 * k, 0.20 * k, 1.02 * k, wide, 0.70 * deep, m_tunic)
+  # cuirass from the waist to the collar
+  shell(o, Y, Z, 0.215 * k, 1.0 * k, 0.29 * k, 1.18 * k, 0.29 * k, 1.44 * k, 0.12 * k, 1.54 * k, wide, 0.66 * deep, m_armor)
+  ring(o + [0.0, 1.0 * k, 0.0], Y, Z, 0.215 * k, 0.04 * k, 0.10 * k, wide, 0.66 * deep, m_belt)
+  ring(o + [0.0, 1.50 * k, 0.0], Y, Z, 0.10 * k, 0.08 * k, 0.14 * k, 1.0, 1.0, m_armor)
+  tube3(o + [0.0, 1.46 * k, 0.0], o + [0.0, 1.54 * k, 0.0], o + [0.0, 1.62 * k, 0.0], 0.06 * k, 0.058 * k, 0.056 * k, M_HIDE)
+  blob(o + [0.0, 1.55 * k, 0.0], Y, Z, 0.0, 0.115 * k, -0.01 * k, 0.13 * k, 0.27 * k, 0.25 * k, 1.0, 1.12, M_HIDE)
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# 1. Captain of the Hearth-Wall (2.08 m): split gold-mended crest, riveted brass war-mask, half-pelt cloak,
+#    battered notched pavise with a raised gilded sun-boss, curved bronze war-sabre
+# ---------------------------------------------------------------------------------------------------------------
+build fn captain(o: v3) {
+  let k = 2.08 / 1.8
+  let Y = [0.0, 1.0, 0.0]
+  let Z = [0.0, 0.0, 1.0]
+  hero_body(o, k, 1.18, 1.1, 0.07, 0.52, M_LINEN, M_LINEN, M_SCALE, M_HIDE, M_BRONZE, M_HIDE)
+
+  # --- sword arm (his right, -x): heavy curved bronze war-sabre lowered, point resting forward ---
+  let gd = nrm3([-0.15, -0.85, 0.5])
+  let cd = nrm3(cross(gd, [1.0, 0.0, 0.0]))
+  let bn = nrm3(cross(gd, cd))
+  let wr_r = o + [-0.34 * k, 0.86 * k, 0.17 * k]
+  let hc = wr_r + gd * (0.05 * k)
+  arm(o + [-0.235 * k, 1.44 * k, 0.0], o + [-0.32 * k, 1.10 * k, 0.05 * k], hc, [-0.2, 0.0, 1.0], gd, k, M_LINEN, M_BRONZE, M_LEATHER)
+  tube3(hc - gd * 0.09, hc, hc + gd * 0.07, 0.017, 0.019, 0.017, M_LEATHER)
+  blob(hc - gd * 0.12, gd, cd, -0.022, 0.034, -0.022, 0.034, 0.03, 0.026, 1.0, 1.0, M_BRIGHT)
+  let gpos = hc + gd * 0.075
+  slab(gpos - cd * 0.08, gpos, gpos + cd * 0.08, gd, 0.022, 0.03, 0.022, 0.012, 0.0, M_BRIGHT)
+  emit Slab(a: gpos + gd * 0.01, m: gpos + gd * 0.48 + cd * 0.025, b: gpos + gd * 0.95 + cd * 0.11, nrm: bn,
+    w0: 0.026, wm: 0.036, w1: 0.012, th: 0.007, cup: 0.0, expo: 0.5, t0: 0.03, t1: 0.16, notch: 0.0, mat: M_BLADE)
+
+  # --- shield arm (his left, +x) gripping the pavise from behind ---
+  arm(o + [0.235 * k, 1.44 * k, 0.0], o + [0.33 * k, 1.12 * k, 0.10 * k], o + [0.37 * k, 0.99 * k, 0.22 * k] + nrm3([0.25, 0.0, 1.0]) * (0.062 * k), [0.25, 0.0, 1.0], Y, k, M_LINEN, M_BRONZE, M_LEATHER)
+
+  # --- the oversized pavise: 1.62 m x 0.68 m, curved, leaning back, notched on its outer edge ---
+  let pa = o + [0.60, 0.07, 0.52]
+  let pm = o + [0.60, 0.88, 0.45]
+  let pb = o + [0.56, 1.69, 0.36]
+  let pn = nrm3([0.28, 0.06, 1.0])
+  let pth = 0.03
+  let pcup = -0.13
+  emit Slab(a: pa, m: pm, b: pb, nrm: pn, w0: 0.31, wm: 0.34, w1: 0.32, th: pth, cup: pcup, expo: -0.55, t0: 0.035, t1: 0.05, notch: 1.0, mat: M_PAVISE)
+  # riveted bronze rim along the inner edge and the top
+  let wi0 = slab_w(0.06, 0.31, 0.34, 0.32, 0.035, 0.05)
+  let wi1 = slab_w(0.5, 0.31, 0.34, 0.32, 0.035, 0.05)
+  let wi2 = slab_w(0.94, 0.31, 0.34, 0.32, 0.035, 0.05)
+  tube3(slab_pt(pa, pm, pb, pn, 0.06, wi0, 0.0, pcup, -1.0, 0.0), slab_pt(pa, pm, pb, pn, 0.5, wi1, 0.0, pcup, -1.0, 0.0),
+    slab_pt(pa, pm, pb, pn, 0.94, wi2, 0.0, pcup, -1.0, 0.0), 0.021, 0.021, 0.021, M_BRONZE)
+  let wt = slab_w(0.965, 0.31, 0.34, 0.32, 0.035, 0.05)
+  tube3(slab_pt(pa, pm, pb, pn, 0.965, wt, 0.0, pcup, -0.97, 0.0), slab_pt(pa, pm, pb, pn, 0.975, wt, 0.0, pcup, 0.0, 0.0),
+    slab_pt(pa, pm, pb, pn, 0.965, wt, 0.0, pcup, 0.97, 0.0), 0.022, 0.024, 0.022, M_BRONZE)
+  build for i in 0..9 {
+    let ru = 0.1 + 0.09 * f32(i)
+    rivet(slab_pt(pa, pm, pb, pn, ru, slab_w(ru, 0.31, 0.34, 0.32, 0.035, 0.05), pth, pcup, -0.86, 1.0), slab_nn(pa, pm, pb, pn, ru), 0.012, M_BRASS)
+  }
+  # the raised gilded sun-boss: dome, ring and twelve alternating rays laid on the curved face
+  let bu = 0.56
+  let bw = slab_w(bu, 0.31, 0.34, 0.32, 0.035, 0.05)
+  let bc = slab_pt(pa, pm, pb, pn, bu, bw, pth, pcup, 0.0, 1.0)
+  let bnn = slab_nn(pa, pm, pb, pn, bu)
+  let btn = slab_tn(pa, pm, pb, bu)
+  blob(bc, bnn, btn, -0.02, 0.15, -0.02, 0.11, 0.085, 0.09, 1.0, 1.0, M_GOLD)
+  ring(bc, bnn, btn, 0.135, 0.035, 0.07, 1.0, 1.0, M_GOLD)
+  build for i in 0..12 {
+    let ra = TAU * (f32(i) + 0.5) / 12.0
+    let lr = 0.285 + 0.045 * cos(f32(i) * 3.14159265)
+    let u0 = bu + 0.165 * sin(ra) / 1.62
+    let u1 = bu + 0.5 * (0.165 + lr) * sin(ra) / 1.62
+    let u2 = bu + lr * sin(ra) / 1.62
+    let p0 = slab_pt(pa, pm, pb, pn, u0, 1.0, pth + 0.006, pcup / (bw * bw), 0.165 * cos(ra), 1.0)
+    let p1 = slab_pt(pa, pm, pb, pn, u1, 1.0, pth + 0.006, pcup / (bw * bw), 0.5 * (0.165 + lr) * cos(ra), 1.0)
+    let p2 = slab_pt(pa, pm, pb, pn, u2, 1.0, pth + 0.006, pcup / (bw * bw), lr * cos(ra), 1.0)
+    emit Slab(a: p0, m: p1, b: p2, nrm: bnn, w0: 0.026, wm: 0.016, w1: 0.004, th: 0.006, cup: 0.0, expo: 0.3, t0: 0.05, t1: 0.3, notch: 0.0, mat: M_GOLD)
+  }
+
+  # --- domed bronze helm, brass rim, cheek guards, riveted brass war-mask ---
+  shell(o + [0.0, 1.66 * k, 0.0], Y, Z, 0.128 * k, 0.0, 0.14 * k, 0.08 * k, 0.115 * k, 0.165 * k, 0.0, 0.17 * k, 1.0, 1.12, M_BRONZE)
+  ring(o + [0.0, 1.665 * k, 0.0], Y, Z, 0.127 * k, 0.022 * k, 0.05 * k, 1.0, 1.12, M_BRASS)
+  slab(o + [-0.128 * k, 1.67 * k, 0.03 * k], o + [-0.135 * k, 1.60 * k, 0.05 * k], o + [-0.118 * k, 1.53 * k, 0.065 * k], nrm3([-1.0, 0.0, 0.25]), 0.045 * k, 0.05 * k, 0.035 * k, 0.008 * k, -0.02 * k, M_BRASS)
+  slab(o + [0.128 * k, 1.67 * k, 0.03 * k], o + [0.135 * k, 1.60 * k, 0.05 * k], o + [0.118 * k, 1.53 * k, 0.065 * k], nrm3([1.0, 0.0, 0.25]), 0.045 * k, 0.05 * k, 0.035 * k, 0.008 * k, -0.02 * k, M_BRASS)
+  slab(o + [0.0, 1.55 * k, 0.118 * k], o + [0.0, 1.645 * k, 0.145 * k], o + [0.0, 1.74 * k, 0.13 * k], Z, 0.075 * k, 0.105 * k, 0.11 * k, 0.012 * k, -0.085 * k, M_MASK)
+  # nose ridge
+  tube3(o + [0.0, 1.62 * k, 0.152 * k], o + [0.0, 1.66 * k, 0.158 * k], o + [0.0, 1.71 * k, 0.15 * k], 0.006 * k, 0.012 * k, 0.008 * k, M_BRASS)
+
+  # --- the split crest: twin brass fins, the split mended with gold staples ---
+  let ca = o + [0.0, 1.80 * k, 0.11 * k]
+  let cm = o + [0.0, 1.88 * k, -0.01 * k]
+  let cb = o + [0.0, 1.78 * k, -0.13 * k]
+  emit Slab(a: ca + [-0.022 * k, 0.0, 0.0], m: cm + [-0.03 * k, 0.0, 0.0], b: cb + [-0.022 * k, 0.0, 0.0], nrm: nrm3([1.0, 0.08, 0.0]),
+    w0: 0.03 * k, wm: 0.065 * k, w1: 0.035 * k, th: 0.008 * k, cup: 0.0, expo: -0.2, t0: 0.12, t1: 0.12, notch: 0.0, mat: M_KINTSUGI)
+  emit Slab(a: ca + [0.022 * k, 0.0, 0.0], m: cm + [0.03 * k, 0.0, 0.0], b: cb + [0.022 * k, 0.0, 0.0], nrm: nrm3([1.0, -0.08, 0.0]),
+    w0: 0.03 * k, wm: 0.06 * k, w1: 0.035 * k, th: 0.008 * k, cup: 0.0, expo: -0.2, t0: 0.12, t1: 0.12, notch: 0.0, mat: M_KINTSUGI)
+  build for i in 0..3 {
+    let su = 0.3 + 0.2 * f32(i)
+    let sp = thru3(su, ca, cm, cb) + [0.0, 0.035 * k, 0.0]
+    tube3(sp - [0.045 * k, 0.0, 0.0], sp + [0.0, 0.006 * k, 0.0], sp + [0.045 * k, 0.0, 0.0], 0.007 * k, 0.008 * k, 0.007 * k, M_GOLD)
+  }
+  # cobalt horsehair falling from the crest's tail
+  build for i in 0..4 {
+    let fi = f32(i) - 1.5
+    emit Tube(a: o + [fi * 0.012 * k, 1.80 * k, -0.11 * k], m: o + [fi * 0.03 * k, 1.74 * k, -0.27 * k], b: o + [fi * 0.05 * k, 1.47 * k, -0.33 * k],
+      up: [0.0, 0.0, 1.0], r0: 0.022 * k, rm: 0.018 * k, r1: 0.006 * k, asp: 0.8, expo: 0.0, t0: 0.08, t1: 0.25, mat: M_HAIR)
+  }
+
+  # --- lamellar pauldron on the sword shoulder: three lames cascading down the arm ---
+  build for i in 0..3 {
+    let fi = f32(i)
+    emit Slab(a: o + [(-0.17 - 0.03 * fi) * k, (1.50 - 0.055 * fi) * k, 0.13 * k], m: o + [(-0.29 - 0.03 * fi) * k, (1.57 - 0.055 * fi) * k, 0.0],
+      b: o + [(-0.17 - 0.03 * fi) * k, (1.50 - 0.055 * fi) * k, -0.13 * k], nrm: nrm3([-0.7, 0.7, 0.0]),
+      w0: 0.06 * k, wm: 0.085 * k, w1: 0.06 * k, th: 0.012 * k, cup: -0.03 * k, expo: -0.4, t0: 0.08, t1: 0.08, notch: 0.0, mat: M_LAMELLAR)
+  }
+  # --- draped half-pelt cloak over the shield shoulder: mantle, back drape, fur roll and a dangling paw ---
+  emit Slab(a: o + [0.10 * k, 1.36 * k, 0.15 * k], m: o + [0.25 * k, 1.58 * k, 0.0], b: o + [0.20 * k, 1.30 * k, -0.19 * k], nrm: nrm3([0.6, 0.8, 0.0]),
+    w0: 0.13 * k, wm: 0.17 * k, w1: 0.15 * k, th: 0.025 * k, cup: -0.08 * k, expo: 0.0, t0: 0.1, t1: 0.06, notch: 0.0, mat: M_PELT)
+  emit Slab(a: o + [0.08 * k, 1.42 * k, -0.17 * k], m: o + [0.18 * k, 1.0 * k, -0.25 * k], b: o + [0.24 * k, 0.50 * k, -0.22 * k], nrm: nrm3([0.15, 0.1, -1.0]),
+    w0: 0.16 * k, wm: 0.22 * k, w1: 0.25 * k, th: 0.02 * k, cup: -0.10 * k, expo: 0.0, t0: 0.04, t1: 0.05, notch: 0.5, mat: M_PELT)
+  tube3(o + [-0.08 * k, 1.52 * k, 0.10 * k], o + [0.16 * k, 1.58 * k, 0.02 * k], o + [0.08 * k, 1.50 * k, -0.14 * k], 0.05 * k, 0.06 * k, 0.05 * k, M_PELT)
+  tube3(o + [0.17 * k, 1.33 * k, 0.17 * k], o + [0.19 * k, 1.15 * k, 0.19 * k], o + [0.17 * k, 0.98 * k, 0.18 * k], 0.035 * k, 0.03 * k, 0.02 * k, M_PELT)
+
+  # --- cobalt wave tabard and the belt buckle ---
+  slab(o + [0.0, 0.99 * k, 0.19 * k], o + [0.0, 0.78 * k, 0.21 * k], o + [0.0, 0.56 * k, 0.22 * k], Z, 0.085 * k, 0.09 * k, 0.10 * k, 0.008 * k, -0.03 * k, M_TABARD)
+  blob(o + [0.0, 1.0 * k, 0.17 * k], Z, Y, 0.0, 0.05 * k, 0.0, 0.045 * k, 0.03 * k, 0.03 * k, 1.3, 1.0, M_BRASS)
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# 2. High Halberdier Marshal (2.14 m): double-tiered lacquered war-hat with twin cobalt silk ribbons, winged
+#    bronze pauldrons, a 3.45 m twin-crescent kiln-halberd with a hanging horsehair tassel
+# ---------------------------------------------------------------------------------------------------------------
+build fn marshal(o: v3) {
+  let k = 2.14 / 1.8
+  let Y = [0.0, 1.0, 0.0]
+  let Z = [0.0, 0.0, 1.0]
+  hero_body(o, k, 1.0, 0.95, 0.07, 0.40, M_INDIGO, M_INDIGO, M_SCALE, M_LEATHER, M_BRONZE, M_LEATHER)
+
+  # --- the double-tiered lacquered bronze war-hat ---
+  shell(o, Y, Z, 0.125 * k, 1.66 * k, 0.13 * k, 1.74 * k, 0.10 * k, 1.82 * k, 0.075 * k, 1.86 * k, 1.0, 1.05, M_LACQUER)
+  brim(o + [0.0, 1.70 * k, 0.0], 0.11 * k, 0.40 * k, 0.085 * k, 0.018 * k, M_LACQUER)
+  shell(o, Y, Z, 0.08 * k, 1.84 * k, 0.085 * k, 1.90 * k, 0.06 * k, 1.96 * k, 0.0, 1.97 * k, 1.0, 1.0, M_LACQUER)
+  brim(o + [0.0, 1.875 * k, 0.0], 0.07 * k, 0.26 * k, 0.05 * k, 0.014 * k, M_LACQUER)
+  blob(o + [0.0, 1.962 * k, 0.0], Y, Z, 0.0, 0.04 * k, 0.0, 0.03 * k, 0.06 * k, 0.07 * k, 1.0, 1.0, M_GOLD)
+  emit Tube(a: o + [0.0, 2.02 * k, 0.0], m: o + [0.0, 2.06 * k, 0.0], b: o + [0.0, 2.11 * k, 0.0], up: Z, r0: 0.012 * k, rm: 0.009 * k, r1: 0.004 * k,
+    asp: 1.0, expo: 0.0, t0: 0.05, t1: 0.4, mat: M_GOLD)
+  # twin trailing cobalt silk ribbons
+  build for i in 0..2 {
+    let s = f32(i) * 2.0 - 1.0
+    emit Slab(a: o + [s * 0.05 * k, 1.80 * k, -0.115 * k], m: o + [s * 0.13 * k, 1.42 * k, -0.30 * k], b: o + [s * 0.24 * k, 0.98 * k, -0.36 * k],
+      nrm: nrm3([s * 0.25, 0.25, -1.0]), w0: 0.032 * k, wm: 0.036 * k, w1: 0.03 * k, th: 0.004 * k, cup: 0.012 * k, expo: -0.5,
+      t0: 0.02, t1: 0.02, notch: 0.0, mat: M_SILK)
+  }
+  # bronze half-mask under the brim
+  slab(o + [0.0, 1.56 * k, 0.115 * k], o + [0.0, 1.635 * k, 0.14 * k], o + [0.0, 1.71 * k, 0.128 * k], Z, 0.07 * k, 0.10 * k, 0.105 * k, 0.011 * k, -0.08 * k, M_MASK)
+
+  # --- sculpted winged bronze pauldrons: three lames a side sweeping up and out to feathered tips ---
+  build for i in 0..2 {
+    let s = f32(i) * 2.0 - 1.0
+    build for j in 0..3 {
+      let fj = f32(j)
+      # lames: the outer third lifts and trails back with wing_up (upper lame most), a tapering point not a bar end
+      emit Slab(a: o + [s * 0.12 * k, (1.53 - 0.05 * fj) * k, 0.0], m: o + [s * (0.27 + 0.02 * fj) * k, (1.55 - 0.055 * fj + wing_up * 0.03) * k, -0.01 * k],
+        b: o + [s * (0.40 + 0.03 * fj) * k, (1.60 - 0.07 * fj + wing_up * (0.16 - 0.04 * fj)) * k, (-0.03 - wing_up * (0.07 + 0.02 * fj)) * k],
+        nrm: nrm3([s * 0.35, 1.0, 0.0]),
+        w0: 0.11 * k, wm: 0.125 * k, w1: 0.05 * k * (1.0 - 0.6 * wing_up), th: 0.012 * k, cup: -0.07 * k, expo: -0.3, t0: 0.04, t1: 0.30 + 0.15 * wing_up, notch: 0.0, mat: M_WING)
+    }
+    # primary feathers fanning up and back off the top lame's tip: a stepped, serrated wing silhouette
+    build for j in 0..4 {
+      let fj = f32(j)
+      let root = o + [s * (0.34 + 0.012 * fj) * k, (1.57 + 0.035 * wing_up - 0.012 * fj) * k, (-0.02 - 0.035 * fj) * k]
+      let tip = root + [s * (0.10 + 0.025 * fj) * k, (0.02 + wing_up * (0.24 - 0.045 * fj)) * k, (-0.04 - 0.04 * fj) * k * (0.4 + wing_up)]
+      emit Slab(a: root, m: mix(root, tip, 0.5) + [s * 0.012 * k, -0.012 * k, 0.0], b: tip, nrm: nrm3([s * 0.25, 0.35, 1.0]),
+        w0: 0.022 * k, wm: 0.03 * k, w1: 0.006 * k, th: 0.006 * k, cup: -0.01 * k, expo: 0.0, t0: 0.08, t1: 0.35, notch: 0.0, mat: M_WING)
+    }
+  }
+  # cobalt baldric across the cuirass
+  slab(o + [-0.17 * k, 1.44 * k, 0.13 * k], o + [0.0, 1.22 * k, 0.20 * k], o + [0.18 * k, 1.02 * k, 0.15 * k], nrm3([0.0, 0.2, 1.0]), 0.045 * k, 0.045 * k, 0.045 * k, 0.008 * k, -0.02 * k, M_COBALT)
+
+  # --- arms: right hand grips the halberd at chest height, left fist on the hip ---
+  # the halberd shaft (x = -0.62, z = 0.16, vertical) runs straight through the finger roll
+  arm(o + [-0.20 * k, 1.44 * k, 0.0], o + [-0.40, 1.28, 0.0], o + [-0.62, 1.33, 0.16], [-1.0, 0.0, 0.15], Y, k, M_INDIGO, M_BRONZE, M_LEATHER)
+  # left fist planted on the hip, knuckles against the belt
+  arm(o + [0.20 * k, 1.44 * k, 0.0], o + [0.40 * k, 1.17 * k, -0.07 * k], o + [0.24 * k, 0.99 * k, 0.07 * k] + nrm3([-0.6, -0.4, 0.3]) * (0.062 * k), [-0.6, -0.4, 0.3], Y, k, M_INDIGO, M_BRONZE, M_LEATHER)
+
+  # --- the 3.45 m ornate twin-crescent kiln-halberd, planted beside the right foot ---
+  let hx = o + [-0.62, 0.0, 0.16]
+  tube3(hx, hx + [0.0, 1.60, 0.0], hx + [0.0, 3.08, 0.0], 0.024, 0.023, 0.022, M_WOOD)
+  tube3(hx, hx + [0.0, 0.08, 0.0], hx + [0.0, 0.16, 0.0], 0.016, 0.024, 0.027, M_BRONZE)
+  ring(hx + [0.0, 1.05, 0.0], Y, Z, 0.022, 0.014, 0.035, 1.0, 1.0, M_BRASS)
+  ring(hx + [0.0, 2.35, 0.0], Y, Z, 0.022, 0.014, 0.035, 1.0, 1.0, M_BRASS)
+  tube3(hx + [0.0, 2.86, 0.0], hx + [0.0, 2.99, 0.0], hx + [0.0, 3.12, 0.0], 0.032, 0.029, 0.026, M_BRIGHT)
+  ring(hx + [0.0, 2.86, 0.0], Y, Z, 0.03, 0.018, 0.04, 1.0, 1.0, M_GOLD)
+  ring(hx + [0.0, 3.115, 0.0], Y, Z, 0.025, 0.016, 0.035, 1.0, 1.0, M_GOLD)
+  # top spear spike
+  emit Slab(a: hx + [0.0, 3.10, 0.0], m: hx + [0.0, 3.28, 0.0], b: hx + [0.0, 3.45, 0.0], nrm: Z,
+    w0: 0.036, wm: 0.03, w1: 0.004, th: 0.012, cup: 0.0, expo: 0.3, t0: 0.05, t1: 0.35, notch: 0.0, mat: M_BLADE)
+  # twin crescent blades, each on a neck from the socket
+  build for i in 0..2 {
+    let s = f32(i) * 2.0 - 1.0
+    emit Slab(a: hx + [s * 0.02, 2.975, 0.0], m: hx + [s * 0.135, 2.98, 0.0], b: hx + [s * 0.25, 2.98, 0.0], nrm: Z,
+      w0: 0.045, wm: 0.032, w1: 0.03, th: 0.014, cup: 0.0, expo: 0.0, t0: 0.05, t1: 0.05, notch: 0.0, mat: M_BRIGHT)
+    emit Slab(a: hx + [s * 0.14, 3.22, 0.0], m: hx + [s * 0.33, 2.98, 0.0], b: hx + [s * 0.14, 2.76, 0.0], nrm: Z,
+      w0: 0.006, wm: 0.085, w1: 0.006, th: 0.010, cup: 0.0, expo: 0.6, t0: 0.12, t1: 0.12, notch: 0.0, mat: M_BLADE)
+  }
+  # hanging cobalt horsehair tassel under the socket
+  ring(hx + [0.0, 2.80, 0.0], Y, Z, 0.024, 0.04, 0.08, 1.0, 1.0, M_GOLD)
+  build for i in 0..8 {
+    let ta = TAU * f32(i) / 8.0
+    let dx = cos(ta)
+    let dz = sin(ta)
+    emit Tube(a: hx + [dx * 0.04, 2.78, dz * 0.04], m: hx + [dx * 0.065, 2.55, dz * 0.065 + 0.02], b: hx + [dx * 0.08, 2.30, dz * 0.08 + 0.05],
+      up: Z, r0: 0.016, rm: 0.013, r1: 0.005, asp: 1.0, expo: 0.0, t0: 0.04, t1: 0.2, mat: M_HAIR)
+  }
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# 3. Master Cinder-Pyromancer (1.92 m): flared armoured kiln-hood, bronze-ribbed chest plate and back stove glowing
+#    orange, a massive twin-barrel bronze hand-mortar glowing at the muzzle, a coiled slow-match tether
+# ---------------------------------------------------------------------------------------------------------------
+build fn pyromancer(o: v3) {
+  let k = 1.92 / 1.8
+  let Y = [0.0, 1.0, 0.0]
+  let Z = [0.0, 0.0, 1.0]
+  hero_body(o, k, 1.3, 1.25, 0.10, 0.58, M_LINEN, M_HIDE, M_RIBS, M_LEATHER, M_BRONZE, M_LEATHER)
+
+  # --- flared armoured potter's kiln-hood over head and shoulders ---
+  # Bell profile at hood_bell = 1: (0.36,1.34) (0.30,1.58) (0.26,2.02) (0,2.04) -> r = 0.33 at h 1.473, 0.282 at the
+  # face (h 1.67), 0.255 at h 1.774 (Bezier evaluated by hand; the rings and face below track those radii).
+  let hb = hood_bell
+  shell(o, Y, Z, mix(0.34, 0.36, hb) * k, mix(1.36, 1.34, hb) * k, mix(0.17, 0.30, hb) * k, mix(1.50, 1.58, hb) * k,
+    mix(0.165, 0.26, hb) * k, mix(1.93, 2.02, hb) * k, 0.0, mix(1.95, 2.04, hb) * k, 1.08, 1.05, M_KILN)
+  ring(o + [0.0, 1.473 * k, 0.0], Y, Z, mix(0.255, 0.325, hb) * k, 0.02 * k, 0.05 * k, 1.08, 1.05, M_BRONZE)
+  ring(o + [0.0, 1.774 * k, 0.0], Y, Z, mix(0.142, 0.25, hb) * k, 0.02 * k, 0.05 * k, 1.08, 1.05, M_BRONZE)
+  let vb = mix(1.90, 1.99, hb)
+  tube3(o + [0.0, vb * k, 0.0], o + [0.0, (vb + 0.07) * k, 0.0], o + [0.0, (vb + 0.14) * k, 0.0], 0.05 * k, 0.044 * k, 0.04 * k, M_TERRA)
+  brim(o + [0.0, (vb + 0.14) * k, 0.0], 0.03 * k, 0.09 * k, 0.02 * k, 0.012 * k, M_BRONZE)
+  blob(o + [0.0, (vb + 0.12) * k, 0.0], Y, Z, 0.0, 0.038 * k, 0.0, 0.033 * k, 0.03 * k, 0.035 * k, 1.0, 1.0, M_EMBER)
+  # arched stoke-hole face in the bell: soot plate on the surface, a heavy bronze lintel brow, small deep-set lenses
+  # bell radius 0.282k at the face x sz 1.05 = 0.296k; the plate sits 1.4 cm proud of that (0.292 buried it in r1)
+  let fz = mix(0.212, 0.31, hb)
+  slab(o + [0.0, 1.56 * k, fz * k], o + [0.0, 1.66 * k, (fz + 0.004) * k], o + [0.0, 1.76 * k, (fz - 0.012) * k], Z, 0.065 * k, 0.09 * k, 0.05 * k, 0.01 * k, -0.07 * k, M_SOOT)
+  slab(o + [-0.10 * k, 1.715 * k, (fz - 0.01) * k], o + [0.0, 1.735 * k, (fz + 0.03) * k], o + [0.10 * k, 1.715 * k, (fz - 0.01) * k],
+    nrm3([0.0, 0.35, 1.0]), 0.022 * k, 0.03 * k, 0.022 * k, 0.012 * k, -0.01 * k, M_BRONZE)
+  build for i in 0..2 {
+    let s = f32(i) * 2.0 - 1.0
+    let gp = o + [s * 0.045 * k, 1.675 * k, (fz + 0.004) * k]
+    blob(gp, Z, Y, -0.012 * k, 0.024 * k, -0.012 * k, 0.021 * k, 0.008 * k, 0.010 * k, 1.0, 1.0, M_LENS)
+    ring(gp, Z, Y, 0.02 * k, 0.012 * k, 0.034 * k, 1.0, 1.0, M_BRASS)
+  }
+
+  # --- bronze-ribbed stove brazier pack on the back, its chimney and glowing grill ---
+  blob(o + [0.0, 0.92 * k, -0.45 * k], Y, Z, 0.0, 0.30 * k, -0.01 * k, 0.30 * k, 0.64 * k, 0.63 * k, 1.0, 0.85, M_STOVE)
+  ring(o + [0.0, (0.92 + 0.134) * k, -0.45 * k], Y, Z, 0.189 * k, 0.022 * k, 0.05 * k, 1.0, 0.85, M_BRONZE)
+  ring(o + [0.0, (0.92 + 0.315) * k, -0.45 * k], Y, Z, 0.225 * k, 0.022 * k, 0.05 * k, 1.0, 0.85, M_BRONZE)
+  ring(o + [0.0, (0.92 + 0.494) * k, -0.45 * k], Y, Z, 0.189 * k, 0.022 * k, 0.05 * k, 1.0, 0.85, M_BRONZE)
+  tube3(o + [0.06 * k, 1.50 * k, -0.47 * k], o + [0.08 * k, 1.75 * k, -0.49 * k], o + [0.10 * k, 1.98 * k, -0.46 * k], 0.045 * k, 0.04 * k, 0.042 * k, M_BRONZE)
+  ring(o + [0.10 * k, 1.97 * k, -0.46 * k], Y, Z, 0.04 * k, 0.02 * k, 0.04 * k, 1.0, 1.0, M_BRONZE)
+  blob(o + [0.10 * k, 1.975 * k, -0.46 * k], Y, Z, 0.0, 0.05 * k, 0.0, 0.04 * k, 0.03 * k, 0.035 * k, 1.0, 1.0, M_EMBER)
+  # harness straps down the chest
+  build for i in 0..2 {
+    let s = f32(i) * 2.0 - 1.0
+    emit Tube(a: o + [s * 0.16 * k, 1.34 * k, 0.20 * k], m: o + [s * 0.15 * k, 1.18 * k, 0.215 * k], b: o + [s * 0.13 * k, 1.02 * k, 0.20 * k],
+      up: Z, r0: 0.02 * k, rm: 0.02 * k, r1: 0.02 * k, asp: 0.4, expo: -0.3, t0: 0.05, t1: 0.05, mat: M_LEATHER)
+  }
+  # ribbed chest stove plate with ember slits
+  slab(o + [0.0, 1.04 * k, 0.225 * k], o + [0.0, 1.20 * k, 0.245 * k], o + [0.0, 1.34 * k, 0.225 * k], Z, 0.10 * k, 0.12 * k, 0.10 * k, 0.015 * k, -0.06 * k, M_RIBS)
+  # sooted leather apron and three clay fire-pots on the belt
+  slab(o + [0.0, 0.97 * k, 0.22 * k], o + [0.0, 0.74 * k, 0.25 * k], o + [0.0, 0.50 * k, 0.25 * k], Z, 0.13 * k, 0.15 * k, 0.16 * k, 0.01 * k, -0.06 * k, M_HIDE)
+  build for i in 0..3 {
+    let pang = 0.85 + 0.4 * f32(i)
+    let pp = o + [sin(pang) * 0.33 * k, 0.86 * k, cos(pang) * 0.25 * k]
+    blob(pp, Y, Z, 0.0, 0.075 * k, -0.01 * k, 0.07 * k, 0.10 * k, 0.085 * k, 1.0, 1.0, M_TERRA)
+    ring(pp + [0.0, 0.08 * k, 0.0], Y, Z, 0.022 * k, 0.012 * k, 0.03 * k, 1.0, 1.0, M_LEATHER)
+  }
+
+  # --- the massive twin-barrel bronze hand-mortar, braced at the hip ---
+  # aimed across the body toward the lineup centre (-x) so neither the front nor the 3/4 camera looks down the bores.
+  # The hero stands ~20 deg off the front camera axis, so aim_x 0.36..0.45 points the bores straight at the lens
+  # (step03 bracket); 0.7 reads side-on from both cameras.
+  let d = nrm3([0.0 - aim_x, 0.28, 1.0])
+  let sd = nrm3(cross(d, Y))
+  let up2 = nrm3(cross(sd, d))
+  # breech nudged forward / left so the right-hand stub (sd points back-right at aim 0.7) clears the torso
+  let bc = o + [0.05, 1.0, 0.42]
+  build for i in 0..2 {
+    let s = f32(i) * 2.0 - 1.0
+    let base = bc + sd * (s * 0.085)
+    let bl = barrel_l
+    emit Tube(a: base, m: base + d * (0.5 * bl), b: base + d * bl, up: up2, r0: 0.082, rm: 0.064, r1: 0.074, asp: 1.0, expo: 0.0, t0: 0.05, t1: 0.02, mat: M_BRONZE)
+    ring(base + d * (bl - 0.03), d, up2, 0.068, 0.03, 0.09, 1.0, 1.0, M_BRIGHT)
+    ring(base + d * (0.30 * bl), d, up2, 0.074, 0.016, 0.04, 1.0, 1.0, M_BRIGHT)
+    ring(base + d * (0.62 * bl), d, up2, 0.064, 0.016, 0.04, 1.0, 1.0, M_BRIGHT)
+    # the bore's glow sits 4 cm inside a dark bore lip, not a lens filling the muzzle
+    shell(base + d * (bl - 0.05), d, up2, 0.045, 0.0, 0.046, 0.02, 0.047, 0.04, 0.048, 0.062, 1.0, 1.0, M_SOOT)
+    blob(base + d * (bl - 0.04), d, up2, -0.006, 0.042, -0.006, 0.04, 0.004, 0.005, 1.0, 1.0, M_EMBER)
+  }
+  blob(bc - d * 0.10, d, up2, 0.0, 0.16, 0.0, 0.16, 0.16, 0.16, 1.45, 0.85, M_BRONZE)
+  # carry bail over the breech (left hand) and a side grip stub on the breech's right flank (right hand).
+  # Reach check at aim_x 0.7: left shoulder -> bail apex 0.61 m, right shoulder -> stub 0.61 m (arm ~0.70 m).
+  tube3(bc + up2 * 0.12 - d * 0.02, bc + up2 * 0.21 + d * 0.10, bc + up2 * 0.12 + d * 0.22, 0.016, 0.016, 0.016, M_BRIGHT)
+  tube3(bc + sd * 0.19, bc + sd * 0.25, bc + sd * 0.31, 0.024, 0.021, 0.024, M_BRIGHT)
+  let sh_r = o + [-0.255 * k, 1.44 * k, 0.0]
+  let sh_l = o + [0.255 * k, 1.44 * k, 0.0]
+  let g_r = bc + sd * 0.265
+  let g_l = bc + up2 * 0.21 + d * 0.10
+  arm(sh_r, o + [-0.34, 1.18, -0.02], g_r, up2 * -1.0 + d * 0.3, sd, k, M_LINEN, M_BRONZE, M_LEATHER)
+  arm(sh_l, o + [0.30, 1.25, 0.26], g_l, g_l - sh_l, d, k, M_LINEN, M_BRONZE, M_LEATHER)
+
+  # --- coiled slow-match on the right hip, its tether to the touch-hole, the lit end glowing ---
+  let co = o + [-0.44 * k, 0.70 * k, 0.08 * k]
+  emit Coil(o: co, ax: Y, fw: Z, rad: 0.08, len: 0.14, turns: 5.0, girth: 0.013, mat: M_ROPE)
+  tube3(o + [-0.36 * k, 0.98 * k, 0.06 * k], o + [-0.42 * k, 0.92 * k, 0.07 * k], co + [0.0, 0.16, 0.0], 0.01, 0.01, 0.01, M_LEATHER)
+  let ta = co + [-0.08, 0.14, 0.0]
+  let tb = bc + up2 * 0.10 - d * 0.06
+  emit Tube(a: ta, m: mix(ta, tb, 0.5) + [0.0, -0.18, 0.10], b: tb, up: up_for(tb - ta), r0: 0.011, rm: 0.011, r1: 0.011, asp: 1.0, expo: 0.0, t0: 0.02, t1: 0.02, mat: M_ROPE)
+  let ma = bc + up2 * 0.13 - d * 0.07
+  let mb = bc + up2 * 0.24 - d * 0.08 + sd * 0.06
+  emit Tube(a: ma, m: bc + up2 * 0.19 - d * 0.10 + sd * 0.03, b: mb, up: up_for(mb - ma), r0: 0.011, rm: 0.010, r1: 0.009, asp: 1.0, expo: 0.0, t0: 0.05, t1: 0.08, mat: M_MATCH)
+  blob(mb - [0.0, 0.006, 0.0], Y, Z, 0.0, 0.016, 0.0, 0.014, 0.014, 0.016, 1.0, 1.0, M_EMBER)
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# the lineup, the studio and the schedule
+# ---------------------------------------------------------------------------------------------------------------
+build {
+  captain([-2.15, 0.0, 0.0])
+  marshal([0.0, 0.0, 0.0])
+  pyromancer([2.15, 0.0, 0.0])
+  emit StudioGround()
+  emit Sun(dir: dir([0.45, 0.72, 0.53]@World), color: [3.2, 2.95, 2.6])
+  emit Sky(zenith: [0.30, 0.32, 0.36], horizon: [0.42, 0.42, 0.43])
+}
+
+world Heroes { things: [Tube, Slab, Lathe, Coil] }
+
+# Crisp 3-point studio light in one loop with one eval_bsdf site: emission, a shadowed warm key (the sun, front
+# right, high), an unshadowed cool fill (front left, low), two rims (back left, back right), and the grey studio
+# dome by the 12-patch quadrature, all ambient terms under AO.
+fn hero_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  var c = rgb(0.0)
+  for i in 0..17 {
+    var l = rgb(0.0)
+    var e = rgb(1.0)
+    if i == 1 {
+      l = sun
+      e = [3.5, 3.0, 2.35] * (shadow * key_k)
+    }
+    if i == 2 {
+      l = [-0.75, 0.28, 0.60]
+      e = [0.20, 0.25, 0.36] * (ao * fill_k)
+    }
+    if i == 3 {
+      l = [-0.30, 0.50, -0.81]
+      e = [2.6, 2.3, 1.9] * ((0.35 + 0.65 * ao) * rim_k)
+    }
+    if i == 4 {
+      l = [0.55, 0.45, -0.70]
+      e = [1.3, 1.6, 2.2] * ((0.35 + 0.65 * ao) * rim_k)
+    }
+    if i >= 5 {
+      l = sky_patch(u32(i - 5))
+      e = sky_dome(l) * (0.20 * 1.0471976 * ao)
+    }
+    c = c + eval_bsdf(b, n, v, l) * e
+  }
+  c
+}
+
+# Dark graded studio backdrop.
+fn studio_bg(d: rgb, sun: rgb) -> rgb {
+  mix([0.03, 0.03, 0.033], [0.012, 0.013, 0.017], smoothstep(-0.08, 0.65, d.y))
+}
+
+# Framing: the cast spans x = -2.75..+2.65 m and y = 0..3.45 m. fov is vertical: at 6.0 m a 38 deg field holds
+# 4.13 m tall x 7.3 m wide (16:9), so the 2.1 m heroes fill ~half the frame height and the halberd tip clears the top.
+schedule Main {
+  orbit(at: [0.0, 1.72, 0.0]@World, radius: 6.0m, height: 0.35m, period: 48s, fov: 38deg)
+  cull_indirect(Heroes, StudioGround)
+  render_bundle(Vis64) { draw_indirect(Heroes, StudioGround) }
+  find_shadow_map(Heroes, size: 4096)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: hero_light, sun: [0.45, 0.72, 0.53], contact: true)
+  gtao_gi(0.29, 0.57, 0.13)
+  # ember bounce from the pyromancer's muzzles and chest slits (SceneLights rows in strokes.json)
+  local_lights_apply(64, 16)
+  tonemap_aces(ColorHdr, sky: studio_bg, aa: true)
+}

@@ -1,0 +1,58 @@
+use stdlib::motion::solve::{solve_2bone_ik}
+use stdlib::sdf::solid::{ellipsoid, smin}
+use stdlib::geometry::strand::{strand_v3}
+use self::vanguard_hero_forms::{Foot}
+use self::vanguard_hero_materials::{hero_hide}
+
+pub const SPINE_SUPPORT_HIP: v3 = [-0.270, 1.115, 0.040]
+pub const SPINE_TRAIL_HIP: v3 = [0.005, 1.120, -0.073]
+
+pub fn spine_torso(p: p3@World) -> f {
+  let thorax = ellipsoid(p - [-0.033, 1.631, -0.028]@World, [0.305, 0.304, 0.204])
+  let waist = ellipsoid(p - [-0.100, 1.337, 0.015]@World, [0.217, 0.240, 0.173])
+  let pelvis = ellipsoid(p - [-0.145, 1.082, 0.068]@World, [0.249, 0.203, 0.187])
+  # Carry the field over the mesh cap at the loaded hip. A shallow
+  # overlap down the thigh takes the cap edge off the visible contour.
+  let support = ellipsoid(p - [SPINE_SUPPORT_HIP + [-0.016, -0.130, 0.115]]@World, [0.141, 0.203, 0.155])
+  smin(smin(thorax, waist, 0.055), smin(pelvis, support, 0.046), 0.062)
+}
+
+# A rounded sweep passes through the solved knee with a continuous tangent.
+# The ankle cap stays inside the boot while the calf, patella and thigh carry
+# distinct profiles on either side of the hinge.
+pub kind StanceLeg @World (ankle: v3, knee: v3, hip: v3, mass: v3, tint: rgb) {
+  surface(u, v) grid 48x32 {
+    let w = u - 0.5
+    let ease = 0.103
+    let span = sqrt(0.25 + ease * ease)
+    let root = sqrt(w * w + ease * ease)
+    let chord = hip - ankle
+    let offset = knee - ankle - 0.5 * chord
+    let center = ankle + u * chord + offset * ((span - root) / (span - ease))
+    let tangent = chord - offset * (w / (root * (span - ease)))
+    let calf_u = (u - 0.28) / 0.145
+    let calf = exp(-calf_u * calf_u)
+    let thigh_u = (u - 0.77) / 0.17
+    let thigh = exp(-thigh_u * thigh_u)
+    let knee_u = (u - 0.5) / 0.090
+    let kneecap = exp(-knee_u * knee_u) * smoothstep(0.16, 0.89, sin(TAU * v))
+    let ankle_to_knee = mix(mass.x * 0.70, mass.y * 0.76, smoothstep(0.12, 0.50, u))
+    let width = mix(ankle_to_knee, mass.z * 0.86, smoothstep(0.53, 0.87, u))
+    let bell = width + mass.y * (0.23 * calf + 0.12 * thigh)
+    let cap = smoothstep(0.0, 0.065, u) * smoothstep(0.0, 0.15, 1.0 - u)
+    let front = [0.0, 0.0, 1.0]
+    let hip_pad = front * (mass.y * (0.18 * kneecap - 0.16 * calf) * cap)
+    [strand_v3(center + hip_pad, tangent, front, v, bell * cap, bell * 0.91 * cap, 0.0)]@World
+  }
+  material(p, n, uv) {
+    let fold = 0.46 + 0.26 * sin(TAU * (2.0 * uv.y + 0.36 * uv.x))
+    hero_hide(tint, coords(p), n, fold)
+  }
+}
+
+pub build fn stance(o: v3, hip: v3, foot: v3, links: v2, pole: v3, mass: v3, toe: f, tint: rgb) {
+  let ankle = foot + [0.0, 0.13, -0.069]
+  let knee = solve_2bone_ik([hip]@World, [ankle]@World, links.x, links.y, dir([pole]@World))
+  emit StanceLeg(ankle: o + ankle, knee: o + coords(knee), hip: o + hip, mass: mass, tint: tint)
+  emit Foot(o: o + foot, size: [mass.x * 1.30, 0.241, mass.x * 1.86], toe: toe, tint: tint)
+}

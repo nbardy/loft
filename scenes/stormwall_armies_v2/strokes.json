@@ -312,5 +312,154 @@
         1
       ]
     ]
+  },
+  "citadel_heroes_opus55": {
+    "_note": "Analytic patch scene (no studio VolField / MeshSweeps tables). Sculpt state lives in the .loft build; these are compile-time params (render `set`). Values equal the source defaults (bracket winners, step02_sculpt_r1). Step04: replay SceneLights with POST /table {table:'SceneLights',rows,replace:true} (ember point lights: mortar muzzles, chest slits, back stove).",
+    "params": {
+      "hood_bell": 1.0,
+      "wing_up": 1.0,
+      "barrel_l": 1.15,
+      "aim_x": 0.7,
+      "knuck": 1.0
+    },
+    "live": {
+      "key_k": 1.38,
+      "fill_k": 0.4,
+      "rim_k": 2.3
+    },
+    "SceneLights": [
+      [
+        1.53,
+        1.27,
+        1.38,
+        1.6,
+        0,
+        0,
+        0,
+        0,
+        1.0,
+        0.42,
+        0.12,
+        12.0,
+        0.05,
+        0.2,
+        0.3,
+        1
+      ],
+      [
+        2.15,
+        1.15,
+        0.46,
+        0.9,
+        0,
+        0,
+        0,
+        0,
+        1.0,
+        0.45,
+        0.14,
+        5.0,
+        0.04,
+        0.2,
+        0.25,
+        1
+      ],
+      [
+        2.15,
+        1.4,
+        -0.78,
+        1.4,
+        0,
+        0,
+        0,
+        0,
+        1.0,
+        0.4,
+        0.1,
+        10.0,
+        0.08,
+        0.25,
+        0.3,
+        1
+      ]
+    ]
+  },
+  "vanguard_heroes_sol": {
+    "VolSculptOps": [
+      [
+        -0.2245,
+        1.3334,
+        0.3256,
+        0.078,
+        -0.1242,
+        1.3362,
+        0.3696,
+        0.88,
+        -0.402,
+        0.132,
+        0.907,
+        4,
+        0,
+        0.014,
+        0,
+        1
+      ],
+      [
+        -0.3353,
+        1.0778,
+        0.2657,
+        0.096,
+        -0.2877,
+        1.0274,
+        0.294,
+        0.82,
+        -0.235,
+        0.283,
+        0.931,
+        4,
+        0,
+        0.017,
+        0,
+        1
+      ],
+      [
+        -0.3411,
+        1.0827,
+        0.2763,
+        0.112,
+        -0.2878,
+        1.0294,
+        0.3058,
+        0.36,
+        0,
+        0,
+        0,
+        8,
+        0,
+        0,
+        0,
+        1
+      ]
+    ],
+    "SceneLights": [
+      [
+        0.12,
+        2.18,
+        0.71,
+        0.71,
+        -0.18,
+        2.18,
+        0.71,
+        1,
+        1,
+        0.7,
+        0.47,
+        0.2,
+        0.19,
+        0.12,
+        0.32,
+        1
+      ]
+    ]
   }
 }

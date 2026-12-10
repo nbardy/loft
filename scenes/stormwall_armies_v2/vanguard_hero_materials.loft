@@ -1,0 +1,27 @@
+use stdlib::noise::value::{vnoise}
+use stdlib::noise::pattern::{tangent_tilt}
+use stdlib::materials::bsdf::{ggx_bump}
+
+pub param hero_material: f = 0.54 in 0.0..1.40
+
+# Directional height and its central tetrahedral gradient. Frequencies are
+# in m^-1; unresolved scratches and fibres live in the base roughness.
+pub fn hero_grain(p: rgb, along: rgb, along_freq: f, cross_freq: f) -> v4 {
+  let q = p * cross_freq + along * (dot(p, along) * (along_freq - cross_freq)) + [6.17, 9.41, 3.19]
+  let a = vnoise(q + [0.18, 0.18, 0.18])
+  let b = vnoise(q + [0.18, -0.18, -0.18])
+  let c = vnoise(q + [-0.18, 0.18, -0.18])
+  let d = vnoise(q + [-0.18, -0.18, 0.18])
+  let g = [a + b - c - d, a - b + c - d, a - b - c + d] / 0.72
+  let slope = g + along * (dot(g, along) * (along_freq / cross_freq - 1.0))
+  [slope.x, slope.y, slope.z, (a + b + c + d) * 0.25]
+}
+
+pub fn hero_hide(tint: rgb, p: rgb, n: rgb, fold: f) -> Bsdf {
+  let base = tint * (0.94 + 0.09 * fold)
+  if hero_material <= 0.0 { return ggx_bump(base, 0.85 - 0.06 * fold, 0.0, rgb(0.0)) }
+  let grain = hero_grain(p, normalize([0.17, 0.92, 0.34]), 16.0, 33.0)
+  let tone = 1.0 + hero_material * (0.17 * (grain.w - 0.50) + 0.07 * (fold - 0.50))
+  let tilt = tangent_tilt(grain.xyz, n, hero_material * 0.035)
+  ggx_bump(base * tone, 0.85 - 0.06 * fold + 0.055 * hero_material * (grain.w - 0.5), 0.0, tilt)
+}

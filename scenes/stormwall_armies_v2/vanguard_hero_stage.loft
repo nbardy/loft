@@ -1,0 +1,51 @@
+# Shared stage light and a quiet receiver-to-atmosphere transition.
+pub param hero_key_gain: f = 0.9 in 0.40..1.45
+pub param hero_key_width: f = 0.13 in 0.0..0.25
+pub param hero_rim_gain: f = 0.88 in 0.0..1.55
+pub param hero_air_gain: f = 0.35 in 0.0..1.65
+pub fn hero_floor_radius() -> f = 15.0
+
+pub fn hero_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  let view = normalize(v + n * max(0.08 - dot(n, v), 0.0))
+  let fill = normalize([0.48, 0.18, 0.86])
+  let rim = normalize([0.45, 0.54, -0.71])
+  let bounce = normalize([0.20, -0.61, 0.77])
+  let emission = eval_bsdf(b, n, view, [0.0, 0.0, 0.0])
+  let dir = normalize(sun)
+  let tangent = normalize(cross(dir, [0.0, 1.0, 0.0])) * hero_key_width
+  let center = eval_bsdf(b, n, view, dir)
+  let skirts = eval_bsdf(b, n, view, normalize(dir + tangent)) + eval_bsdf(b, n, view, normalize(dir - tangent))
+  let key = (0.50 * center + 0.25 * skirts) * [3.85, 3.07, 2.31] * (hero_key_gain * shadow)
+  let soft = eval_bsdf(b, n, view, fill) * [0.60, 0.79, 1.05] * ao
+  let edge = eval_bsdf(b, n, view, rim) * [0.98, 1.28, 1.77] * (hero_rim_gain * (0.45 + 0.55 * ao))
+  let ground = eval_bsdf(b, n, view, bounce) * [0.30, 0.21, 0.15] * ao
+  let ambient = eval_bsdf(b, n, view, n) * [0.082, 0.099, 0.12] * ao
+  emission + key + soft + edge + ground + ambient
+}
+
+pub fn hero_sky(d: rgb, sun: rgb) -> rgb {
+  let height = smoothstep(-0.30, 0.40, d.y)
+  let bank = exp(-9.0 * (d.y + 0.095) * (d.y + 0.095))
+  let pool = pow(max(0.0, dot(d, normalize([0.08, -0.08, -1.0]))), 13.0)
+  mix([0.035, 0.047, 0.063], [0.010, 0.017, 0.029], height)
+    + [0.018, 0.024, 0.032] * pool * bank
+    + [0.010, 0.016, 0.024] * hero_air_gain * exp(-29.0 * (d.y + 0.17) * (d.y + 0.17))
+}
+
+target VolFogHdr: rgba16f view
+
+fn hero_atmosphere() -> f = hero_air_gain
+
+fn hero_grade() -> bool { true }
+
+pub schedule hero_finish(sky) {
+  pass vanguard_hero_air reads [FrameUniform, ColorHdr, Vis64] writes [VolFogHdr] {
+    draw("vanguard_hero_air.wgsl", "vs_air", "fs_air", sky: sky, floor_radius: hero_floor_radius, air: hero_atmosphere,
+      aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+  pass vanguard_hero_present reads [FrameUniform, VolFogHdr] writes [Swapchain] {
+    draw("../../stdlib/render/studio_lut_present.wgsl", "vs_present", "fs_present",
+      sky: sky, contrast: 1.01, vignette: 0.09, enabled: hero_grade,
+      aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+}

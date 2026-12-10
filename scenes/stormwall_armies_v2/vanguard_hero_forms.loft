@@ -1,0 +1,330 @@
+# Shared molded anatomy, forged sections and cloth for the Vanguard veterans.
+use stdlib::geometry::strand::{bez3, bez4, strand_v3, tip_point_s}
+use stdlib::materials::bsdf::{ggx, ggx_bump, sheen, emit_lobe}
+use stdlib::noise::pattern::{tangent_tilt}
+use stdlib::noise::value::{vnoise}
+use self::vanguard_hero_materials::{hero_material, hero_grain, hero_hide}
+
+pub const SLATE: rgb = [0.088, 0.079, 0.077]
+pub const TERRA: rgb = [0.16, 0.072, 0.052]
+pub const UMBER: rgb = [0.11, 0.066, 0.047]
+pub const IRON: rgb = [0.205, 0.181, 0.161]
+pub const COPPER: rgb = [0.41, 0.224, 0.119]
+pub const BONE: rgb = [0.45, 0.34, 0.224]
+pub const GLASS: rgb = [0.036, 0.039, 0.047]
+pub const BASALT: rgb = [0.082, 0.074, 0.069]
+pub const OCHRE: rgb = [0.34, 0.124, 0.034]
+pub const CRIMSON: rgb = [0.24, 0.041, 0.032]
+pub const FRONT: v3 = [0.0, 0.0, 1.0]
+
+fn sabs(x: f) -> f = sqrt(x * x + 0.000001)
+fn smin_k(a: f, b: f, k: f) -> f = 0.5 * (a + b - sqrt((a - b) * (a - b) + k * k))
+fn smax_k(a: f, b: f, k: f) -> f = -smin_k(-a, -b, k)
+fn ssat(x: f) -> f = smax_k(0.0, smin_k(1.0, x, 0.024), 0.024)
+fn sq(x: f) -> f = x * x
+fn cap(u: f, lip: f) -> f = (sqrt(0.0001 + smoothstep(0.0, lip, u)) - 0.01) * 1.01005
+fn round_section(x: f, corner: f) -> f = x / sqrt(corner + (1.0 - corner) * x * x)
+fn pleat(u: f, v: f) -> f = cos(TAU * (6.0 * v + 0.63 * u + 0.095 * sin(TAU * u)))
+
+fn forged(tint: rgb, uv: v2, p: v3, n: v3, lay: v3, metal: f, rough: f) -> Bsdf {
+  let sweep = sin(48.0 * uv.x + 2.1 * sin(TAU * uv.y) + 1.9 * sin(12.0 * uv.x))
+  let scale = 0.5 + 0.5 * sin(dot(p, [19.3, 23.7, 31.1]) + 0.8 * sin(dot(p, [8.3, -7.5, 16.4])))
+  let pit = smoothstep(0.40, 0.96, scale) * smoothstep(-0.15, 0.6, sweep)
+  let verdigris = smoothstep(0.14, 0.29, tint.x - tint.z) * smoothstep(0.40, 0.89, pit)
+  let edge = 1.0 - smoothstep(0.04, 0.23, min(uv.x, 1.0 - uv.x))
+  let weathered = mix(tint * (0.66 + 0.26 * scale + 0.16 * edge), [0.078, 0.145, 0.115], verdigris * 0.48)
+  if hero_material <= 0.0 {
+    return ggx_bump(weathered, rough + 0.13 * pit - 0.11 * edge, metal * (1.0 - 0.69 * verdigris), rgb(0.0))
+  }
+  let grain = hero_grain(p, lay, 9.0, 31.0)
+  let work = min(hero_material, 1.0)
+  let bronze = smoothstep(0.12, 0.28, tint.x - tint.z)
+  let oxidation = smoothstep(0.17, 0.73, grain.w)
+  # Wear is strongest where the edges are exposed; oxidation occupies the
+  # broad faces and is the source of both color and roughness variation.
+  let rim = (1.0 - smoothstep(0.07, 0.21, min(uv.x, 1.0 - uv.x))) * (0.45 + 0.55 * grain.w)
+  let dark = tint * (0.72 - 0.24 * bronze + hero_material * 0.17 * (grain.w - 0.5))
+  let oxide = mix(dark, [0.050, 0.080, 0.061], (0.06 + 0.30 * oxidation) * bronze)
+  let face = mix(oxide, tint * (0.83 - 0.19 * bronze), rim)
+  let spread = rough + 0.11 + 0.18 * bronze + 0.08 * oxidation - 0.13 * rim
+  let conductor = mix(metal * (0.75 - 0.27 * bronze), metal, rim)
+  let tilt = tangent_tilt(grain.xyz, n, hero_material * (0.065 + 0.025 * bronze))
+  ggx_bump(mix(weathered, face, work), mix(rough + 0.13 * pit - 0.11 * edge, spread, work),
+    mix(metal * (1.0 - 0.69 * verdigris), conductor, work), tilt)
+}
+
+# Tissue sections share a fixed chord frame, so even the bent wrists retain their pleat direction.
+pub kind Tissue @World (a: v3, b: v3, c: v3, d: v3, rx: v3, rz: v3, fold: f, tint: rgb) {
+  surface(u, v) grid 36x28 {
+    let shell = cap(u, 0.14) * cap(1.0 - u, 0.13)
+    let ripple = 1.0 + fold * sin(3.14159265 * u) * cos(TAU * (2.0 * v + 0.29 * u))
+    let widths = sq(1.0 - u) * rx.x + 2.0 * u * (1.0 - u) * rx.y + sq(u) * rx.z
+    let depths = sq(1.0 - u) * rz.x + 2.0 * u * (1.0 - u) * rz.y + sq(u) * rz.z
+    # Using anchor-relative controls keeps the interval bounds tight away from the world origin.
+    let center = a + bez4(u, [0.0, 0.0, 0.0], b - a, c - a, d - a)
+    [strand_v3(center, d - a, FRONT, v, shell * widths * ripple, shell * depths * ripple, 0.0)]@World
+  }
+  material(p, n, uv) {
+    hero_hide(tint, coords(p), n, 0.5 + 0.5 * pleat(uv.x, uv.y))
+  }
+}
+
+pub kind Foot @World (o: v3, size: v3, toe: f, tint: rgb) {
+  surface(u, v) grid 24x32 {
+    let tread = cap(u, 0.075) * cap(1.0 - u, 0.21)
+    let instep = 1.0 - 0.61 * smoothstep(0.28, 0.93, u)
+    let x = cos(TAU * v)
+    let z = sin(TAU * v)
+    [o + [size.x * tread * instep * round_section(x, 0.39) + toe * z * tread * 0.4,
+          size.y * u * smoothstep(0.085, 0.23, u),
+          size.z * tread * instep * round_section(z, 0.45) - 0.42 * size.z * u]]@World
+  }
+  material(p, n, uv) {
+    let crease = smoothstep(-0.35, 0.75, pleat(uv.x, uv.y))
+    let sole = smoothstep(0.095, 0.21, uv.x)
+    hero_hide(tint * mix(0.52, 1.0, sole), coords(p), n, crease)
+  }
+}
+
+fn eye_xy(u: f, v: f) -> v2 {
+  let cheek = sabs(cos(TAU * v)) - 0.45
+  [cheek, u - 0.59 - 0.070 * cheek]
+}
+
+# A narrow sagittal keel divides the visor face. The orbital pockets are cut into its surface.
+pub kind VisorFace @World (o: v3, size: v3, cant: f, jaw: f, scar: f, tint: rgb) {
+  surface(u, v) grid 52x56 {
+    let angle = TAU * v
+    let x = cos(angle)
+    let z = sin(angle)
+    let front = smoothstep(0.10, 0.79, z)
+    let e = eye_xy(u, v)
+    let socket = exp(-sq(e.x / 0.29) - sq(e.y / 0.098))
+    let brow = exp(-sq((u - 0.69 - 0.05 * sabs(x)) / 0.096))
+    let keel = exp(-sq(x / 0.21) - sq((u - 0.49) / 0.23))
+    let mouth = exp(-sq((u - 0.32 - 0.03 * x * x) / 0.033) - sq(x / 0.64))
+    let width = (jaw + (1.0 - jaw) * smoothstep(0.14, 0.74, u)) * cap(u, 0.20) * cap(1.0 - u, 0.18)
+    let inset = front * (0.31 * brow - 0.30 * socket + 0.25 * keel - 0.10 * mouth)
+    [o + [size.x * width * x, size.y * u, cant * u + size.z * (z * width + inset)]]@World
+  }
+  material(p, n, uv) {
+    let e = eye_xy(uv.x, uv.y)
+    let front = smoothstep(0.50, 0.78, sin(TAU * uv.y))
+    let lid = front * (1.0 - smoothstep(0.73, 1.0, sq(e.x / 0.24) + sq(e.y / 0.045)))
+    let amber = lid * (1.0 - smoothstep(0.46, 1.0, sq(e.x / 0.122) + sq(e.y / 0.047)))
+    let pupil = amber * (1.0 - smoothstep(0.57, 1.0, sq(e.x / 0.049) + sq(e.y / 0.036)))
+    let line = abs(cos(TAU * uv.y) - 0.39 - 0.70 * (uv.x - 0.68))
+    let wound = scar * front * (1.0 - smoothstep(0.023, 0.055, line)) * smoothstep(0.40, 0.60, uv.x)
+    let orbit = front * exp(-sq(e.x / 0.32) - sq(e.y / 0.105))
+    let face = mix(tint * (1.0 - 0.57 * orbit), [0.24, 0.095, 0.067], 0.70 * wound)
+    let iris = mix([0.80, 0.47, 0.156], [0.03, 0.018, 0.012], pupil)
+    let face_grain = 1.0 + 0.19 * hero_material * (vnoise(coords(p) * 31.0) - 0.5)
+    let color = mix(mix(face * face_grain, [0.025, 0.016, 0.013], lid), iris, amber)
+    ggx(color, mix(0.66 + 0.13 * min(hero_material, 1.0), 0.31, lid), 0.0)
+  }
+}
+
+# A closed section for forged ribs, rivet heads, pole sockets and hammer cheeks.
+# Relaxed corners leave broad faces and a finite bevel. The maul's groove and heat use the same seam chart.
+fn slag_seam(u: f, v: f) -> f {
+  let bend = 0.024 * sin(TAU * v) + 0.009 * sin(TAU * 3.0 * v + 0.2)
+  let seam = smin_k(sabs(u - 0.32 + bend), sabs(u - 0.71 - 1.3 * bend), 0.003)
+  1.0 - smoothstep(0.003, 0.014, seam)
+}
+
+fn palm_finish(tint: rgb, uv: v2, p: rgb, n: rgb, work: f) -> Bsdf {
+  let old = tint * (0.78 + 0.16 * sin(36.0 * uv.x + 1.8 * sin(TAU * uv.y)))
+  if work <= 0.0 { return ggx_bump(old, 0.67, 0.0, rgb(0.0)) }
+  hero_hide(mix(old, tint * 0.93, work), p, n, 0.50)
+}
+
+fn wrap_finish(tint: rgb, uv: v2, p: rgb, wind: f, work: f) -> Bsdf {
+  let seams = 0.70 + 0.18 * smoothstep(-0.75, 0.30, sin(TAU * (21.0 * uv.x + uv.y)))
+  let pores = 0.91 + 0.17 * vnoise(p * 30.0)
+  ggx_bump(tint * mix(wind, seams * pores, work), mix(0.79, 0.86, work), 0.0, rgb(0.0))
+}
+
+fn timber_finish(tint: rgb, p: rgb, n: rgb, lay: v3, wind: f, work: f) -> Bsdf {
+  let grain = hero_grain(p, lay, 5.0, 39.0)
+  let tilt = tangent_tilt(grain.xyz, n, work * 0.043)
+  ggx_bump(tint * mix(wind, 0.76 + 0.38 * grain.w, work), mix(0.79, 0.63, work), 0.0, tilt)
+}
+
+pub kind Fitting @World (a: v3, b: v3, bend: v3, up: v3, radii: v2, lip: f, square: f, cut: f, tint: rgb, alloy: u) {
+  surface(u, v) grid 36x24 {
+    let shell = cap(u, lip) * cap(1.0 - u, lip)
+    let t = b - a
+    let axis = t / sqrt(dot(t, t))
+    let proj = up - axis * dot(axis, up)
+    let n = proj / sqrt(dot(proj, proj))
+    let side = cross(axis, n)
+    let rim = shell * (1.0 - cut * slag_seam(u, v))
+    let center = a + t * u + bend * (4.0 * u * (1.0 - u))
+    let x = round_section(cos(TAU * v), square)
+    let y = round_section(sin(TAU * v), square)
+    [center + side * (radii.x * x * rim) + n * (radii.y * y * rim)]@World
+  }
+  material(p, n, uv) {
+    let wind = 0.68 + 0.22 * sin(TAU * (31.0 * uv.x + uv.y))
+    let heat = cut * slag_seam(uv.x, uv.y)
+    let bands = 0.5 + 0.5 * sin(32.0 * uv.x + 1.6 * sin(TAU * uv.y))
+    let q = coords(p)
+    let lay = normalize(b - a)
+    let work = min(hero_material, 1.0)
+    let base = match alloy {
+      0u => forged(tint, uv, q, n, lay, 0.76, 0.42),
+      1u => forged(tint, uv, q, n, lay, 0.85, 0.40),
+      2u => palm_finish(tint, uv, q, n, work),
+      3u => wrap_finish(tint, uv, q, wind, work),
+      4u => ggx_bump(tint * mix(0.76 + 0.31 * bands, 0.68 + 0.33 * vnoise(q * [20.0, 16.0, 28.0]), work), 0.83, 0.0, rgb(0.0)),
+      _ => timber_finish(tint, q, n, lay, wind, work)
+    }
+    let fuzz = if alloy == 3u || alloy == 5u { tint * 0.16 * (1.0 - 0.73 * work) } else { rgb(0.0) }
+    let slag = mix([4.3, 0.77, 0.066], [2.6, 0.41, 0.040], work)
+    base + sheen(fuzz, 0.60) + emit_lobe(slag * heat)
+  }
+}
+
+fn bite_profile(u: f) -> f {
+  let notch_a = 1.0 - smoothstep(0.010, 0.048, sabs(u - 0.52))
+  let notch_b = 1.0 - smoothstep(0.006, 0.030, sabs(u - 0.68))
+  let notch_c = 1.0 - smoothstep(0.005, 0.022, sabs(u - 0.84))
+  smax_k(notch_a, smax_k(0.74 * notch_b, 0.54 * notch_c, 0.014), 0.014)
+}
+
+# A tapered leaf section with forged bevels or calcified edges. One edge can carry three impact losses.
+pub kind Keel @World (a: v3, c: v3, b: v3, face: v3, width: v3, depth: f, teeth: f, edge: f, tint: rgb, bone: f) {
+  surface(u, v) grid 56x32 {
+    let ray = cross(b - a, face)
+    let side = ray / sqrt(dot(ray, ray))
+    let shell = cap(u, 0.085) * tip_point_s(1.0 - u, 0.17)
+    let x = cos(TAU * v)
+    let z = sin(TAU * v)
+    let one_edge = smoothstep(-0.22, 0.85, x * edge)
+    let profile = sq(1.0 - u) * width.x + 2.0 * u * (1.0 - u) * width.y + sq(u) * width.z
+    let worn = 1.0 - teeth * one_edge * bite_profile(u)
+    let section = round_section(x, 0.51)
+    let spine = 0.55 + 0.45 * exp(-6.5 * section * section)
+    let center = a + bez3(u, [0.0, 0.0, 0.0], c - a, b - a)
+    [center + shell * (side * (profile * section * worn) + face * (depth * z * spine))]@World
+  }
+  material(p, n, uv) {
+    let across = abs(cos(TAU * uv.y))
+    let honed = smoothstep(0.66, 0.96, across)
+    let layers = 0.5 + 0.5 * sin(65.0 * uv.x + 6.0 * across + 0.29 * sin(83.0 * uv.x))
+    let chip = teeth * bite_profile(uv.x) * smoothstep(0.28, 0.9, edge * cos(TAU * uv.y))
+    let enamel = tint * (0.72 + 0.12 * layers + 0.23 * honed) * (1.0 - 0.31 * chip)
+    let polished = mix(tint * (0.74 + 0.24 * layers), [0.235, 0.223, 0.214], honed * 0.83)
+    let work = min(hero_material, 1.0)
+    let q = coords(p)
+    let grain = vnoise(q * 28.0 + [1.0, 7.0, 4.0])
+    let marrow = smoothstep(0.09, 0.61, uv.x)
+    let aged = tint * (0.58 + 0.13 * grain + 0.18 * marrow) * (1.0 - 0.19 * chip)
+    let glass = polished * (0.81 + 0.31 * grain)
+    ggx(mix(mix(polished, glass, work), mix(enamel, aged, work), bone),
+        mix(0.33 - 0.13 * honed + 0.14 * chip + 0.066 * work * grain, 0.67 + 0.16 * work, bone),
+        (1.0 - bone) * mix(0.09, 0.83, honed))
+  }
+}
+
+pub kind Drape @World (top: v3, hem: v3, widths: v2, billow: f, rag: f, phase: f, tint: rgb) {
+  surface(u, v) grid 42x48 {
+    let x = cos(TAU * v)
+    let z = sin(TAU * v)
+    let panel = round_section(x, 0.41)
+    let fold = sin(2.0 * 3.14159265 * panel + phase + 2.7 * u)
+    let swing = ssat(u)
+    let tooth = sabs(sin(2.4 * 3.14159265 * panel + phase)) - 0.26
+    let tear = smoothstep(0.76, 1.0, u) * rag * (0.35 * panel + tooth)
+    let section = mix(widths.x, widths.y, swing) * (1.0 - 0.11 * sin(3.14159265 * u))
+    let p = top + (hem - top) * u
+    let thickness = 0.008 * cap(u, 0.035) * cap(1.0 - u, 0.04)
+    [p + [section * panel, tear, billow * sin(3.14159265 * u) + 0.023 * fold * (0.35 + swing) - thickness * z]]@World
+  }
+  material(p, n, uv) {
+    let x = abs(cos(TAU * uv.y))
+    let wear = smoothstep(0.89, 0.995, x) + 0.46 * smoothstep(0.84, 0.99, uv.x)
+    let band = (1.0 - smoothstep(0.014, 0.038, abs(uv.x - 0.81))) * (1.0 - smoothstep(0.72, 0.96, x))
+    let warp = 0.94 + 0.06 * sin(104.0 * uv.x + 12.0 * cos(TAU * uv.y))
+    let color = mix(tint * warp, tint * 1.34 + [0.064, 0.035, 0.012], 0.40 * wear + 0.35 * band)
+    if hero_material <= 0.0 { return ggx_bump(color, 0.86, 0.0, rgb(0.0)) + sheen(color * 0.19, 0.75) }
+    let work = min(hero_material, 1.0)
+    let grain = hero_grain(coords(p), normalize(hem - top), 19.0, 34.0)
+    let dye = tint * (0.88 + 0.21 * grain.w)
+    let selvedge = dye * (1.0 + 0.09 * wear + 0.14 * band)
+    let nap = mix(color, selvedge, work)
+    let tilt = tangent_tilt(grain.xyz, n, 0.050 * hero_material)
+    ggx_bump(nap, 0.86 + 0.07 * work, 0.0, tilt) + sheen(nap * (0.19 - 0.074 * work), 0.75)
+  }
+}
+
+pub kind Rampart @World (o: v3, h: f, w: f, thickness: f, arch: f, lean: f, iron: f) {
+  surface(u, v) grid 36x40 {
+    let shell = cap(u, 0.22) * cap(1.0 - u, 0.13)
+    let x = round_section(cos(TAU * v), 0.32) * shell
+    let z = round_section(sin(TAU * v), 0.42) * shell
+    let flare = 0.77 + 0.23 * smoothstep(0.13, 0.67, u)
+    [o + [u * lean + w * flare * x, u * h, thickness * z - arch * x * x]]@World
+  }
+  material(p, n, uv) {
+    let fold = 0.5 + 0.5 * sin(8.0 * uv.x + 1.2 * sin(TAU * uv.y))
+    let stone = vnoise(coords(p) * [21.0, 27.0, 19.0])
+    let grey = BASALT * mix(0.79 + 0.28 * fold, 0.64 + 0.43 * stone, min(hero_material, 1.0))
+    let rim = mix(grey, IRON * (0.73 + 0.23 * fold), iron)
+    ggx(rim, mix(0.83, 0.49, iron), 0.78 * iron)
+  }
+}
+
+pub kind TrophyLink @World (o: v3, across: v3, rise: v3, size: v2, gauge: f) {
+  surface(u, v) grid 18x10 {
+    let x = cos(TAU * u)
+    let y = sin(TAU * u)
+    let r = cos(TAU * v) * gauge
+    let side = cross(across, rise)
+    [o + across * (x * (size.x + r)) + rise * (y * (size.y + r)) + side * (gauge * sin(TAU * v))]@World
+  }
+  material(p, n, uv) {
+    forged(IRON, uv, coords(p), n, rise, 0.81, 0.44)
+  }
+}
+
+# Assembly helpers take metre-space placements. A single finish change follows each entire part.
+pub build fn rib(o: v3, a: v3, b: v3, bow: v3, radii: v2, tint: rgb, alloy: u) {
+  emit Fitting(a: o + a, b: o + b, bend: bow, up: FRONT, radii: radii,
+               lip: 0.13, square: 0.45, cut: 0.0, tint: tint, alloy: alloy)
+}
+
+pub build fn rivet(o: v3, r: f) {
+  rib(o, [0.0, -r, 0.0], [0.0, r, 0.0], [0.0, 0.0, 0.0], [r, r * 0.47], COPPER, 1u)
+}
+
+pub build fn bone(o: v3, a: v3, c: v3, b: v3, face: v3, width: v3, depth: f, chip: f, tint: rgb) {
+  emit Keel(a: o + a, c: o + c, b: o + b, face: face, width: width, depth: depth,
+            teeth: chip, edge: 1.0, tint: tint, bone: 1.0)
+}
+
+pub build fn tissue(o: v3, a: v3, b: v3, c: v3, d: v3, rx: v3, rz: v3, fold: f, tint: rgb) {
+  emit Tissue(a: o + a, b: o + b, c: o + c, d: o + d, rx: rx, rz: rz, fold: fold, tint: tint)
+}
+
+# Palm and opposed thumb behind the shaft; each of the four curled fingers crosses its front.
+pub build fn grip(o: v3, h: v3, axis: v3, side: f, span: f, tint: rgb) {
+  let across = cross(axis, FRONT) * side
+  let heel = h + across * span * 0.59 + [0.0, 0.0, -span * 0.42]
+  rib(o, heel - axis * span, heel + axis * span, across * span * 0.15, [span * 0.57, span * 0.60], tint, 2u)
+  build for j in 0..4 {
+    let f = f32(j)
+    let k = h + axis * (span * (f * 0.53 - 0.80))
+    let from = k + across * span * 0.97
+    let to = k - across * span * 0.48 + FRONT * (span * 0.23)
+    bone_finger(o, from, k + FRONT * (span * 0.78), to, span * (0.255 - 0.015 * f), tint)
+  }
+  let thumb = h - axis * (span * 0.92)
+  bone_finger(o, thumb + across * span * 0.86 - FRONT * (span * 0.40),
+              thumb + FRONT * (span * 0.30), h - across * span * 0.55, span * 0.33, tint)
+}
+
+build fn bone_finger(o: v3, a: v3, knuckle: v3, b: v3, thick: f, tint: rgb) {
+  tissue(o, a, knuckle, knuckle, b, [thick, thick * 1.24, thick * 0.66],
+         [thick, thick * 0.87, thick * 0.63], 0.020, tint)
+}

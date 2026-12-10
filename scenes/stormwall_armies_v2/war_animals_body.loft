@@ -1,5 +1,6 @@
 # Shared local animal frames, torso sections, and load-bearing limbs.
 use stdlib::geometry::strand::{bez3, tip_round_s}
+use self::war_animals_materials::{hide_bsdf}
 
 pub const RHINO: v3 = [-3.2, 0.0, 0.0]
 pub const BEHEMOTH: v3 = [3.6, 0.0, 0.0]
@@ -37,10 +38,10 @@ pub fn turn(p: v3, yaw: f) -> v3 {
   [c * p.x + s * p.z, p.y, c * p.z - s * p.x]
 }
 
-fn hide_finish(uv: v2, colour: rgb) -> Bsdf {
+fn hide_finish(p: rgb, n: rgb, uv: v2, colour: rgb) -> Bsdf {
   let belly = smoothstep(-0.04, 0.95, -sin(uv.y * TAU))
   let ridge = bell((uv.x - 0.67) / 0.31) * smoothstep(0.10, 0.90, sin(uv.y * TAU))
-  ggx(colour * (0.89 + 0.12 * ridge) + [0.020, 0.011, 0.008] * belly, 0.89, 0.0)
+  hide_bsdf(p, n, normalize([0.25, 0.18, 0.95]), colour * (0.89 + 0.12 * ridge) + [0.020, 0.011, 0.008] * belly, 0.88)
 }
 
 # Continuous cross-section from rump to neck or poll to muzzle. Girth sets the half-width,
@@ -80,7 +81,7 @@ pub kind AxialHide @World (o: v3, yaw: f, rear: v3, fore: v3, girth: v3, relief:
   surface(u, v) grid 58x40 {
     [o + turn(axial_point(u, v, rear, fore, girth, relief), yaw)]@World
   }
-  material(p, n, uv) = hide_finish(uv, colour)
+  material(p, n, uv) = hide_finish(p, n, uv, colour)
 }
 
 # Four limbs share one continuous y-up loft. The first radial rings fan across y=0,
@@ -115,7 +116,7 @@ pub kind LoadLeg @World (o: v3, yaw: f, foot: v3, bend: v3, root: v3, width: v3,
     let hoof = 1.0 - smoothstep(0.125, 0.215, uv.x + 0.02 * sin(TAU * uv.y))
     let stria = 0.5 + 0.5 * cos(TAU * (uv.y * 16.0 + uv.x))
     let keratin = [0.044, 0.038, 0.033] * (0.88 + 0.18 * stria)
-    ggx(mix(colour * (0.91 + 0.12 * smoothstep(0.35, 0.80, uv.x)), keratin, hoof), 0.87, 0.0)
+    hide_bsdf(p, n, [0.0, 1.0, 0.0], mix(colour * (0.91 + 0.12 * smoothstep(0.35, 0.80, uv.x)), keratin, hoof), 0.87)
   }
 }
 

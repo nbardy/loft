@@ -1,0 +1,70 @@
+# Rest-space material detail for the draught animals, in metres.
+use stdlib::noise::value::{vnoise}
+use stdlib::noise::pattern::{tangent_tilt}
+use stdlib::materials::bsdf::{ggx_bump, fabric_bsdf}
+
+param material_richness: f = 0.84 in 0.0..1.45
+
+# Height variation along the skin's stretch axis is lower than across it.
+# The axial projection is even in flow, so an un-oriented principal direction is safe here.
+pub fn hide_grain(p: rgb, n: rgb, flow: rgb) -> v4 {
+  let q = p * 16.0 - flow * (9.0 * dot(p, flow))
+  let e = 0.23
+  let g = [vnoise(q + [e, 0.0, 0.0]) - vnoise(q - [e, 0.0, 0.0]),
+           vnoise(q + [0.0, e, 0.0]) - vnoise(q - [0.0, e, 0.0]),
+           vnoise(q + [0.0, 0.0, e]) - vnoise(q - [0.0, 0.0, e])]
+  let gradient = g * 16.0 - flow * (9.0 * dot(g, flow))
+  let swell = vnoise(p * 3.4 + [2.5, 7.2, 1.6])
+  let tint = material_richness * (0.27 * (swell - 0.5) + 0.105 * (vnoise(q) - 0.5))
+  let tilt = tangent_tilt(gradient, n, 0.014 * material_richness)
+  [tilt.x, tilt.y, tilt.z, tint]
+}
+
+pub fn hide_bsdf(p: rgb, n: rgb, flow: rgb, color: rgb, rough: f) -> Bsdf {
+  let g = hide_grain(p, n, flow)
+  ggx_bump(color * (1.0 + g.w), clamp(rough + 0.30 * g.w, 0.44, 0.96), 0.0, g.xyz)
+}
+
+# Cleavage has an axis and a scale. The same relief orients the highlights,
+# deepens the bedding tint and leaves the exposed bevels smoother.
+pub fn slate_bsdf(p: rgb, n: rgb, base: rgb, bevel: f, seed: f) -> Bsdf {
+  let tangent = [8.5, 12.0, -5.3]
+  let bend = [2.4, -1.0, 2.7]
+  let ripple = dot(p, bend) + 1.6 * seed
+  let slip_dir = [-3.1, 5.3, 3.5]
+  let slip = dot(p, slip_dir) - 0.73 * seed
+  let phase = TAU * (dot(p, tangent) + 0.42 * sin(ripple) + 0.21 * sin(slip + 0.7 * sin(ripple)))
+  let slope = sin(phase)
+  let bed = 0.5 + 0.5 * cos(phase)
+  let deposit = vnoise(p * 5.1 + [seed, 2.0 * seed, 8.7])
+  let split = smoothstep(0.48, 0.83, deposit)
+  let worn = clamp(bevel * (0.56 + 0.44 * split), 0.0, 1.0)
+  let ridge = 0.17 + 0.83 * split
+  let facets = material_richness * ridge
+  let displacement = 0.21 * cos(slip + 0.7 * sin(ripple))
+  let slant = bend * (0.42 * cos(ripple)) + (slip_dir + bend * (0.7 * cos(ripple))) * displacement
+  let gradient = -(tangent + slant) * (TAU * slope)
+  let tilt = tangent_tilt(gradient, n, 0.0016 * facets * (1.0 - 0.63 * worn))
+  let color = base * (0.76 + 0.22 * deposit - 0.12 * facets * bed)
+  let polished = mix(color, [0.126, 0.174, 0.195], 0.58 * worn)
+  ggx_bump(polished, clamp(0.71 - 0.29 * worn + 0.10 * facets * bed, 0.36, 0.87), 0.0, tilt)
+}
+
+pub fn dyed_wool(p: rgb, n: rgb, dye: rgb, trim: f) -> Bsdf {
+  let slub = vnoise(p * [19.0, 7.0, 16.0] + [5.0, 8.0, 2.0])
+  let fold = vnoise(p * 5.0)
+  let grain = material_richness * (slub - 0.5)
+  let indigo = dye * (0.93 + 0.13 * fold + 0.13 * grain)
+  let color = mix(indigo, [0.24, 0.14, 0.054], trim)
+  let fuzz = mix([0.025, 0.042, 0.067], [0.055, 0.041, 0.022], trim)
+  fabric_bsdf(color, fuzz, 0.86 + 0.08 * grain, 0.72, [0.0, 0.0, 0.0])
+}
+
+pub fn forged_iron(p: rgb, n: rgb, base: rgb, edge: f, phase: f) -> Bsdf {
+  let hammer = vnoise(p * 19.0 + [7.0, phase, 1.0])
+  let oxide = smoothstep(0.39, 0.69, hammer) * (1.0 - edge * 0.78)
+  let rust = mix([0.052, 0.043, 0.034], [0.116, 0.071, 0.042], hammer)
+  let color = mix(base, rust, oxide * 0.78)
+  let rough = clamp(0.64 - 0.27 * edge + 0.17 * oxide, 0.33, 0.88)
+  ggx(color, rough, 0.84 - 0.72 * oxide)
+}
