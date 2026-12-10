@@ -1,0 +1,35 @@
+use stdlib::materials::continuum_fabrics::{bake_continuum_fabric,fabric_controls}
+
+param window_mm: f = 480 in 6..20000
+# 0 anchored fold detail, 1 sheet and sphere, 2 single draped sheet
+param specimen: f = 1 in 0..2
+# 0 Film Studio, 1 Grazing Rake
+param rig: f = 0 in 0..1
+# 0 beauty, 1 albedo, 2 world normal, 3 roughness, 4 ball chart seam probe, 5 bank state
+param channel: f = 0 in 0..5
+param samples: f = 32 in 4..96
+param audit_hdr: f = 0 in 0..1
+
+fn camera_controls() -> v4 = v4(window_mm,specimen,rig,channel)
+fn path_samples() -> f = samples
+fn audit_mode() -> f = audit_hdr
+
+target FabricHdr: rgba32f view
+
+schedule Main {
+  bake_continuum_fabric()
+  pass fabric_transport reads [FrameUniform,ContinuumBank,ContinuumStatus] writes [FabricHdr] {
+    draw("studio.wgsl","screen","photograph",vertices: 3,cull: none,
+      core: "../../stdlib/materials/continuum.wgsl",
+      fabrics: "../../stdlib/materials/continuum_fabrics.wgsl",
+      openpbr: "../../stdlib/materials/openpbr.wgsl",
+      dfg: "../../stdlib/materials/dfg_lut.wgsl",
+      woven: "../../stdlib/materials/woven_cloth.wgsl",
+      lighting: "../monolith_golem/studio_lights.wgsl",
+      camera: camera_controls,controls: fabric_controls,samples: path_samples)
+  }
+  pass fabric_present reads [FrameUniform,FabricHdr] writes [Swapchain] {
+    draw("present.wgsl","screen","present",vertices: 3,cull: none,
+      camera: camera_controls,audit: audit_mode)
+  }
+}
