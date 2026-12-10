@@ -1,0 +1,42 @@
+use self::vanguard_surfaces::{VgDrape, VgSweep, ell, limb, mid3, nrm3, plate}
+
+# Exposed pleated-slate right shoulder & arm carrying the greatsword at rest against the shoulder.
+pub build fn ash_crest_sword_arm() {
+  plate([-0.382, 2.006, 0.024], [0.187, 0.048, 0.0], [-0.037, 0.129, 0.008], [0.0, 0.0, 0.146], -0.12, -0.07, 0.03, 3.5, 0.018, 0.0)
+  let sh = [-0.46, 1.98, 0.0]
+  let el = [-0.57, 1.57, 0.21]
+  let wr = [-0.40, 1.30, 0.46]
+  limb(sh, mid3(sh, el) + [-0.04, 0.0, -0.02], el, [0.0, 0.0, 1.0], 0.10, 0.085, 0.17, 0.024, 4.0, 0.0)
+  ell(el, 0.079, 0.078, 0.072, 0.0)
+  limb(el, mid3(el, wr) + [-0.03, 0.0, 0.0], wr, [0.0, 1.0, 0.0], 0.085, 0.060, 0.19, 0.023, 4.0, 0.0)
+  emit VgSweep(a: mid3(el, wr), m: mid3(mid3(el, wr), wr), b: wr, up: [0.0, 1.0, 0.0], r0: 0.074, r1: 0.066, k: 1.0, ex: 0.0, belly: 0.0, t0: 0.05, t1: 0.05, pt: 0.0, pl: 0.25, pn: 10.0, nt: 0.0, mat: 6.0)
+  plate([-0.385, 1.255, 0.495], [0.06, 0.0, 0.0], [0.0, 0.085, 0.0], [0.0, 0.0, 0.075], -0.3, -0.3, 0.0, 4.0, 0.0, 0.0)
+  plate([-0.385, 1.26, 0.56], [0.05, 0.0, 0.0], [0.0, 0.07, 0.0], [0.0, 0.0, 0.02], -0.3, -0.3, 0.12, 4.0, 0.0, 2.0)
+
+  # 2.55 m notched obsidian-and-iron siege greatsword: blade 1.98, guard, wrapped grip 0.52, pommel
+  let d = nrm3([-0.25, 0.80, -0.55])
+  let toward_front = [0.21, 0.55, 0.81]
+  let nf = nrm3(toward_front - d * dot(toward_front, d))
+  let w = nrm3(cross(d, nf))
+  let g = [-0.385, 1.255, 0.495] + d * 0.13
+  let tip = g + d * 1.98
+  # The projected front vector is the blade's face normal, so the broad face reads head-on.
+  # Keep the ember along the surface centerline to preserve a single readable edge.
+  emit VgSweep(a: g + d * 0.00, m: g + d * 1.0 + w * 0.012, b: tip, up: nf, r0: 0.120, r1: 0.085, k: 0.20, ex: 0.34, belly: 0.035, t0: 0.045, t1: 0.17, pt: 1.0, pl: 0.0, pn: 4.0, nt: 0.085, mat: 12.0)
+  # down-hooked slag-iron quillons around an obsidian block
+  emit VgSweep(a: g - w * 0.27 - d * 0.07, m: g + d * 0.01, b: g + w * 0.27 - d * 0.07, up: d, r0: 0.040, r1: 0.040, k: 0.8, ex: -0.2, belly: 0.15, t0: 0.25, t1: 0.25, pt: 1.0, pl: 0.0, pn: 4.0, nt: 0.0, mat: 4.0)
+  plate(g, w * 0.07, d * 0.06, nf * 0.045, -0.3, -0.4, 0.0, 4.0, 0.0, 3.0)
+  emit VgSweep(a: g - d * 0.02, m: g - d * 0.26, b: g - d * 0.50, up: [1.0, 0.0, 0.0], r0: 0.032, r1: 0.030, k: 1.0, ex: 0.0, belly: 0.0, t0: 0.05, t1: 0.05, pt: 0.0, pl: 0.22, pn: 11.0, nt: 0.0, mat: 6.0)
+  plate(g - d * 0.50, w * 0.045, d * 0.015, nf * 0.045, 0.0, 0.0, 0.0, 4.0, 0.0, 5.0)
+  plate(g - d * 0.55, w * 0.06, d * 0.05, nf * 0.06, -0.2, -0.2, 0.2, 2.0, 0.0, 4.0)
+}
+
+# Heavy tattered rust-ochre & charcoal war-mantle pinned by a hammered copper clasp.
+pub build fn ash_crest_cloak() {
+  ell([0.0, 2.13, -0.15], 0.43, 0.085, 0.15, 7.0)
+  emit VgDrape(tl: [0.46, 2.10, -0.10], tr: [-0.47, 2.06, -0.12], down: [0.02, -1.98, -0.22], out: [0.0, 0.0, -1.0], billow: 0.18, famp: 0.049, folds: 3.55, tatter: 0.30, seed: 2.3, mat: 15.0)
+  emit VgDrape(tl: [0.50, 2.16, -0.12], tr: [-0.50, 2.12, -0.14], down: [0.0, -1.86, -0.30], out: [0.0, 0.0, -1.0], billow: 0.22, famp: 0.048, folds: 3.3, tatter: 0.22, seed: 0.7, mat: 7.0)
+  emit VgSweep(a: [-0.27, 2.10, 0.12], m: [-0.41, 2.17, 0.0], b: [-0.46, 2.10, -0.14], up: [0.0, 1.0, 0.0], r0: 0.030, r1: 0.030, k: 0.45, ex: -0.2, belly: 0.0, t0: 0.05, t1: 0.05, pt: 0.0, pl: 0.0, pn: 4.0, nt: 0.0, mat: 7.0)
+  plate([-0.27, 2.10, 0.13], [0.06, 0.0, 0.0], [0.0, 0.06, 0.0], [0.0, 0.0, 0.022], 0.0, 0.0, 0.3, 2.0, 0.0, 5.0)
+  ell([-0.27, 2.10, 0.155], 0.022, 0.022, 0.012, 3.0)
+}

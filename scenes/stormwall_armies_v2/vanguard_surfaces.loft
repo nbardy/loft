@@ -1,0 +1,129 @@
+use stdlib::geometry::strand::{bez3, bez3_tan, tip_round_s, tip_point_s, strand_v3}
+use stdlib::sdf::solid::{smax}
+use self::vanguard_materials::{vg_bsdf}
+
+# Keep the surface maps differentiable in u/v. Material evaluation does not share that constraint.
+# The quadratic Bezier through p0, p1 (at m = 0.5) and p2.
+fn thru3(m: f, p0: v3, p1: v3, p2: v3) -> v3 = bez3(m, p0, p1 * 2.0 - (p0 + p2) * 0.5, p2)
+fn thru3_tan(m: f, p0: v3, p1: v3, p2: v3) -> v3 = bez3_tan(m, p0, p1 * 2.0 - (p0 + p2) * 0.5, p2)
+pub fn nrm3(a: v3) -> v3 = a / sqrt(dot(a, a) + 1e-12)
+pub fn mid3(a: v3, b: v3) -> v3 = (a + b) * 0.5
+
+# Tapered strand through a, m, b. r0 -> r1 radius, k = ry / rx, ex superellipse (<0 boxier, >0 pinched edges),
+# belly mid swell, t0 / t1 tip lengths, pt 0 round / 1 pointed end, pl ring-ridge amplitude at pn rings,
+# nt edge-notch depth (rx only) at pn bites.
+pub kind VgSweep @World (a: v3, m: v3, b: v3, up: v3, r0: f, r1: f, k: f = 1.0, ex: f = 0.0, belly: f = 0.0, t0: f = 0.14, t1: f = 0.14, pt: f = 0.0, pl: f = 0.0, pn: f = 8.0, nt: f = 0.0, mat: f = 0.0) {
+  surface(u, v) grid 40x24 {
+    let rc = 0.5 + 0.5 * cos(TAU * pn * u)
+    let ridge = rc * rc * rc
+    let ns = 0.5 + 0.5 * sin(TAU * pn * u + 0.7)
+    let n2 = ns * ns
+    let n4 = n2 * n2
+    let n8 = n4 * n4
+    let env = (r0 + (r1 - r0) * u) * (1.0 + belly * 4.0 * u * (1.0 - u))
+    let cap0 = tip_round_s(u, t0)
+    let cap1 = tip_round_s(1.0 - u, t1) * (1.0 - pt) + tip_point_s(1.0 - u, t1) * pt
+    let r = env * cap0 * cap1 * (1.0 + pl * ridge)
+    [strand_v3(thru3(u, a, m, b), thru3_tan(u, a, m, b), up, v, r * (1.0 - nt * n8), r * k, ex)]@World
+  }
+  material(p, n, uv) {
+    vg_bsdf(mat, p.xyz, n.xyz, uv)
+  }
+}
+
+# Superellipsoid on frame (ax, ay, az) (vector lengths are the semi-axes). el / eo latitude / longitude exponents
+# (<0 squarer). pl terraced pleats at pn bands from pole to pole, lean shifts the top toward +az, taper scales the
+# girth with height, bow curls the ax ends back along -az (wraps plates around a body or bends a shield).
+pub kind VgShell @World (c: v3, ax: v3, ay: v3, az: v3, el: f = 0.0, eo: f = 0.0, pl: f = 0.0, pn: f = 6.0, lean: f = 0.0, taper: f = 0.0, bow: f = 0.0, mat: f = 0.0) {
+  surface(u, v) grid 48x40 {
+    let ph = 0.5 * TAU * (u - 0.5)
+    let th = TAU * v
+    let cp = cos(ph)
+    let sp = sin(ph)
+    let ct = cos(th)
+    let st = sin(th)
+    # Squared bases stay positive and keep the derivatives finite at the four meridians.
+    let cl = cp * pow(cp * cp + 1e-6, 0.5 * el)
+    let sl = sp * pow(sp * sp + 1e-6, 0.5 * el)
+    let co = ct * pow(ct * ct + 1e-6, 0.5 * eo)
+    let so = st * pow(st * st + 1e-6, 0.5 * eo)
+    let rc = 0.5 + 0.5 * cos(TAU * pn * u)
+    let ridge = 1.0 + pl * rc * rc * rc
+    let sc = ridge * (1.0 + taper * sl) * cl
+    let hx = sc * co
+    let azn = az / sqrt(dot(az, az) + 1e-12)
+    [c + ax * hx + az * (sc * so) + ay * sl + azn * (lean * (sl + 1.0) - bow * hx * hx)]@World
+  }
+  material(p, n, uv) {
+    vg_bsdf(mat, p.xyz, n.xyz, uv)
+  }
+}
+
+# A forged sector wrapped around the deltoid. The near-rectangular section gives a
+# broad face and rolled lip; the ends close into the shoulder harness.
+pub kind VgLame @World (c: v3, angles: v2, radius: v2, flare: v2, half_height: f, half_thickness: f, pitch: f, sweep: f, mat: f) {
+  surface(u, v) grid 48x28 {
+    let turn = mix(angles.x, angles.y, u)
+    let out = cos(turn)
+    let across = sin(turn)
+    let roll = TAU * v
+    let cy = cos(roll)
+    let sr = sin(roll)
+    let y = cy * pow(cy * cy + 1e-6, -0.34)
+    let r = sr * pow(sr * sr + 1e-6, -0.24)
+    let closed = tip_round_s(u, 0.13) * tip_round_s(1.0 - u, 0.13)
+    let height = (0.70 + 0.30 * sin(0.5 * TAU * u)) * closed
+    let drop = pitch * (2.0 * u - 1.0) + sweep * across * across
+    let radial = radius - flare * y * height + [1.0, 0.84] * (half_thickness * r * closed)
+    [c + [out * radial.x, drop + y * half_height * height, across * radial.y]]@World
+  }
+  material(p, n, uv) {
+    vg_bsdf(mat, p.xyz, n.xyz, uv)
+  }
+}
+
+# Tattered hanging sheet: pinned along tl -> tr, falling along `down`, billowing along `out` (sin arc across the
+# width), `folds` vertical folds of amplitude famp, a torn hem of ragged tongues (tatter = how much is torn away).
+pub kind VgDrape @World (tl: v3, tr: v3, down: v3, out: v3, billow: f = 0.15, famp: f = 0.04, folds: f = 4.0, tatter: f = 0.25, seed: f = 0.0, mat: f = 7.0) {
+  surface(u, v) grid 64x48 {
+    let top = tl + (tr - tl) * u
+    let arc = sin(0.5 * TAU * u)
+    let ts = 0.5 + 0.5 * sin(TAU * 7.0 * u + seed + 1.3 * sin(TAU * 3.0 * u + seed))
+    let t2 = ts * ts
+    let t4 = t2 * t2
+    let t8 = t4 * t4
+    let len = 1.0 - tatter * (0.55 * t8 + 0.30 * (0.5 + 0.5 * sin(TAU * 2.0 * u + 1.7 * seed)))
+    let vv = v * len
+    let fold = sin(TAU * folds * u + seed + 1.6 * vv)
+    [top + down * vv + out * (billow * arc * (0.35 + vv) + famp * fold * (0.35 + 0.65 * vv))]@World
+  }
+  material(p, n, uv) {
+    vg_bsdf(mat, p.xyz, n.xyz, uv)
+  }
+}
+
+# Studio floor: a thin disc with a soft falloff to the cyclorama (analytic, L = 1).
+pub kind VgFloor @World (at: p3@World, rad: f) {
+  shape(q, n) {
+    let r = length([q.x - at.x, q.z - at.z])
+    let fall = smoothstep(0.7, 7.0, r)
+    let col = mix([0.041, 0.045, 0.048], [0.038, 0.053, 0.065], fall)
+    smax(r - rad, abs(q.y - at.y + 0.04) - 0.04, 0.02) with lambert(col)
+  }
+}
+
+pub build fn limb(a: v3, m: v3, b: v3, up: v3, r0: f, r1: f, belly: f, pl: f, pn: f, mat: f) {
+  emit VgSweep(a: a, m: m, b: b, up: up, r0: r0, r1: r1, k: 1.0, ex: 0.0, belly: belly, t0: 0.14, t1: 0.14, pt: 0.0, pl: pl, pn: pn, nt: 0.0, mat: mat)
+}
+
+pub build fn spike(a: v3, m: v3, b: v3, up: v3, r: f, ex: f, mat: f) {
+  emit VgSweep(a: a, m: m, b: b, up: up, r0: r, r1: r * 0.6, k: 1.0, ex: ex, belly: 0.1, t0: 0.10, t1: 0.55, pt: 1.0, pl: 0.0, pn: 4.0, nt: 0.0, mat: mat)
+}
+
+pub build fn ell(c: v3, rx: f, ry: f, rz: f, mat: f) {
+  emit VgShell(c: c, ax: [rx, 0.0, 0.0], ay: [0.0, ry, 0.0], az: [0.0, 0.0, rz], el: 0.0, eo: 0.0, pl: 0.0, pn: 4.0, lean: 0.0, taper: 0.0, bow: 0.0, mat: mat)
+}
+
+pub build fn plate(c: v3, ax: v3, ay: v3, az: v3, el: f, eo: f, pl: f, pn: f, bow: f, mat: f) {
+  emit VgShell(c: c, ax: ax, ay: ay, az: az, el: el, eo: eo, pl: pl, pn: pn, lean: 0.0, taper: 0.0, bow: bow, mat: mat)
+}

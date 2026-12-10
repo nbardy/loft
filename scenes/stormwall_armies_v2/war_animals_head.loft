@@ -1,0 +1,179 @@
+# Facial forms and their fittings. Each head is authored in its animal's rest frame.
+use self::war_animals_body::{RHINO, RHINO_YAW, BEHEMOTH, BEHEMOTH_YAW, SLATE_HIDE, ASH_HIDE, BASALT, BRONZE, BRASS, IRON, turn, bell}
+use stdlib::geometry::strand::{bez3, bez4, bez4_tan, tip_round_s, strand_v3}
+
+# Small rounded solids for eyelids, nails, hinge pins and bosses.
+pub kind Fitting @World (o: v3, yaw: f, at: v3, radii: v3, colour: rgb, rough: f, metal: f) {
+  surface(u, v) grid 18x12 {
+    let a = u * TAU
+    let b = (v - 0.5) * TAU * 0.5
+    let r = cos(b)
+    let q = [radii.x * cos(a) * r, radii.y * sin(b), -radii.z * sin(a) * r]
+    [o + turn(at + q, yaw)]@World
+  }
+  material(p, n, uv) = ggx(colour, rough, metal)
+}
+
+fn horn_point(u: f, v: f, a: v3, b: v3, c: v3, d: v3, up: v3, base: f, aspect: f, joint: f) -> v3 {
+  let flute = cos(TAU * (v * 7.0 - u * 0.25))
+  let band = bell((u - joint - 0.016) / 0.028)
+  let r = base * (0.014 + (1.0 - u) * (1.0 - 0.31 * u)) * (1.0 + 0.045 * flute + 0.18 * band)
+  strand_v3(bez4(u, a, b, c, d), bez4_tan(u, a, b, c, d), up, v, r, r * aspect, -0.10)
+}
+
+# Continuous fluting across bone and the fitted metal sheath.
+pub kind Horn @World (o: v3, yaw: f, a: v3, b: v3, c: v3, d: v3, up: v3, base: f, aspect: f,
+                  joint: f, alloy: rgb, oxidation: rgb) {
+  surface(u, v) grid 44x28 {
+    [o + turn(horn_point(u, v, a, b, c, d, up, base, aspect, joint), yaw)]@World
+  }
+  material(p, n, uv) {
+    let angle = uv.y * TAU
+    let root = smoothstep(0.0, 0.46, uv.x)
+    let fibres = 0.5 + 0.5 * sin(26.0 * angle + sin(uv.x * 15.0))
+    let bone = mix([0.237, 0.169, 0.103], [0.70, 0.60, 0.43], root) * (0.94 + 0.10 * fibres)
+    let seam = smoothstep(joint - 0.008, joint + 0.008, uv.x)
+    let wear = smoothstep(0.48, 0.88, sin(5.0 * angle + uv.x * 10.0) * sin(uv.x * 19.0 - angle))
+    let polish = smoothstep(0.70, 0.97, uv.x)
+    let oxide = wear * (1.0 - 0.72 * polish)
+    let edge = bell((uv.x - joint - 0.022) / 0.019)
+    let ironwork = mix(alloy * (1.0 + 0.28 * edge), oxidation, oxide)
+    ggx(mix(bone, ironwork, seam), mix(0.80, 0.57 + 0.16 * oxide, seam), seam * (0.79 - 0.58 * oxide))
+  }
+}
+
+pub kind RhinoEar @World (side: f) {
+  surface(u, v) grid 28x24 {
+    let a = v * TAU
+    let center = bez3(u, [side * 0.28, 1.65, 0.94], [side * 0.48, 2.13, 0.85], [side * 0.43, 2.26, 0.73])
+    let close = tip_round_s(u, 0.14) * tip_round_s(1.0 - u, 0.48)
+    let cupping = 0.027 * cos(2.0 * a) * sin(u * TAU * 0.5)
+    let p = center + [0.121 * close * cos(a), -side * 0.04 * close * cos(a),
+                       close * (0.042 * sin(a) + cupping)]
+    [RHINO + turn(p, RHINO_YAW)]@World
+  }
+  material(p, n, uv) {
+    let bowl = smoothstep(0.28, 0.92, sin(uv.y * TAU)) * smoothstep(0.07, 0.32, uv.x)
+             * (1.0 - smoothstep(0.73, 0.97, uv.x))
+    ggx(mix(SLATE_HIDE, [0.107, 0.055, 0.048], bowl), 0.93, 0.0)
+  }
+}
+
+fn nose_mask(u: f, sy: f) -> f {
+  bell((u - 0.908) / 0.035) * bell((sy - 0.30) / 0.115)
+}
+
+fn mouth_mask(u: f, sy: f) -> f {
+  let seam = -0.43 + 0.13 * smoothstep(0.68, 0.98, u)
+  smoothstep(0.49, 0.65, u) * (1.0 - smoothstep(0.96, 1.0, u)) * bell((sy - seam) / 0.058)
+}
+
+fn siege_head(u: f, v: f) -> v3 {
+  let a = v * TAU
+  let sy = sin(a)
+  let sx = -cos(a)
+  let cap = tip_round_s(u, 0.18) * tip_round_s(1.0 - u, 0.19)
+  let cheek = bell((u - 0.42) / 0.27)
+  let orbit = bell((u - 0.62) / 0.075) * bell((sy - 0.28) / 0.105)
+  let brow = bell((u - 0.55) / 0.19) * bell((sy - 0.52) / 0.21)
+  let jaw = bell((u - 0.70) / 0.24) * bell((sy + 0.72) / 0.27)
+  let nose = nose_mask(u, sy)
+  let mouth = mouth_mask(u, sy)
+  let contour = 1.0 + 0.050 * (1.0 - cos(4.0 * a))
+  let width = (0.568 + 0.145 * cheek - 0.064 * orbit + 0.033 * brow + 0.043 * jaw
+               - 0.041 * nose - 0.027 * mouth) * contour
+  let height = (0.363 + 0.054 * cheek + 0.046 * jaw - 0.029 * nose) * contour
+  [-0.038 + cap * width * sx, 1.82 - 0.37 * u + cap * height * sy,
+   0.42 + 1.48 * u + 0.082 * u * u * (1.0 - sx * sx)]
+}
+
+pub kind SiegeHead @World () {
+  surface(u, v) grid 86x72 {
+    [BEHEMOTH + turn(siege_head(u, v), BEHEMOTH_YAW)]@World
+  }
+  material(p, n, uv) {
+    let sy = sin(uv.y * TAU)
+    let nose = nose_mask(uv.x, sy)
+    let mouth = mouth_mask(uv.x, sy)
+    let muzzle = smoothstep(0.53, 0.93, uv.x)
+    let base = mix(ASH_HIDE, [0.126, 0.086, 0.068], muzzle * 0.67)
+    let color = mix(base, [0.025, 0.013, 0.010], max(nose * 0.82, mouth * 0.64))
+    ggx(color, mix(0.88, 0.64, nose), 0.0)
+  }
+}
+
+pub kind SiegeEye @World (side: f) {
+  surface(u, v) grid 32x24 {
+    let outward = normalize([0.91 * side, 0.18, 0.43])
+    let across = normalize(cross([0.0, 1.0, 0.0], outward))
+    let up = cross(outward, across)
+    let a = u * TAU
+    let b = (v - 0.5) * TAU * 0.5
+    let orbit = siege_head(0.62, 0.25 + 0.205 * side) - 0.009 * outward
+    let lens = orbit + 0.038 * cos(a) * cos(b) * outward
+              + 0.086 * sin(a) * cos(b) * across + 0.036 * sin(b) * up
+    [BEHEMOTH + turn(lens, BEHEMOTH_YAW)]@World
+  }
+  material(p, n, uv) {
+    let a = uv.x * TAU
+    let b = (uv.y - 0.5) * TAU * 0.5
+    let q = [0.086 * sin(a) * cos(b), 0.036 * sin(b)]
+    let r = length(q)
+    let iris = (1.0 - smoothstep(0.021, 0.026, r)) * smoothstep(0.45, 0.65, cos(a))
+    let pupil = smoothstep(0.008, 0.013, r)
+    let color = mix([0.016, 0.009, 0.006], [0.44, 0.20, 0.053], iris * pupil)
+    ggx(color, 0.33, 0.0)
+  }
+}
+
+# The brow follows the cranial chart and rolls back into the forehead at its edge.
+pub kind BrowShield @World () {
+  surface(u, v) grid 58x38 {
+    let side = 2.0 * v - 1.0
+    let front = smoothstep(0.48, 1.0, u)
+    let along = 0.18 + 0.70 * u + 0.071 * front * (1.0 - side * side)
+    let around = 0.25 + 0.174 * side * (1.0 - 0.16 * front)
+    let a = around * TAU
+    let edge = tip_round_s(u, 0.089) * tip_round_s(1.0 - u, 0.060)
+             * tip_round_s(v, 0.077) * tip_round_s(1.0 - v, 0.077)
+    let keel = bell(side / 0.24) * bell((u - 0.58) / 0.31)
+    let ridge = -0.014 + (0.086 + 0.036 * keel) * edge
+    let p = siege_head(along, around) + ridge * [-cos(a), sin(a), 0.23 * front]
+    [BEHEMOTH + turn(p, BEHEMOTH_YAW)]@World
+  }
+  material(p, n, uv) {
+    let bevel = bell((uv.x - 0.92) / 0.055) + 0.36 * bell((uv.x - 0.13) / 0.042)
+    let keel = bell((uv.y - 0.50) / 0.19)
+    ggx(BASALT * (0.86 + 0.31 * keel + 0.22 * bevel), 0.78 - 0.11 * bevel, 0.0)
+  }
+}
+
+pub build fn rhino_face(side: f) {
+  emit RhinoEar(side: side)
+  emit Fitting(o: RHINO, yaw: RHINO_YAW, at: [side * 0.349, 1.47, 1.316], radii: [0.076, 0.067, 0.111],
+    colour: [0.079, 0.070, 0.066], rough: 0.84, metal: 0.0)
+  emit Fitting(o: RHINO, yaw: RHINO_YAW, at: [side * 0.401, 1.469, 1.34], radii: [0.033, 0.028, 0.052],
+    colour: [0.015, 0.011, 0.009], rough: 0.38, metal: 0.0)
+  emit Fitting(o: RHINO, yaw: RHINO_YAW, at: [side * 0.428, 1.468, 1.358], radii: [0.008, 0.014, 0.016],
+    colour: [0.30, 0.145, 0.056], rough: 0.44, metal: 0.0)
+  emit Fitting(o: RHINO, yaw: RHINO_YAW, at: [side * 0.201, 1.058, 1.846], radii: [0.062, 0.036, 0.065],
+    colour: [0.034, 0.024, 0.024], rough: 0.90, metal: 0.0)
+}
+
+pub build fn rhino_horn(a: v3, b: v3, c: v3, d: v3, base: f, aspect: f, joint: f) {
+  let up = [1.0, 0.0, 0.0]
+  emit Horn(o: RHINO, yaw: RHINO_YAW, a: a, b: b, c: c, d: d, up: up, base: base, aspect: aspect,
+    joint: joint, alloy: BRONZE, oxidation: [0.038, 0.141, 0.119])
+  build for i in 0..2 {
+    let at = horn_point(joint + 0.023, 0.25 + 0.5 * f32(i), a, b, c, d, up, base, aspect, joint)
+    emit Fitting(o: RHINO, yaw: RHINO_YAW, at: at, radii: [0.016, 0.017, 0.017],
+      colour: BRASS, rough: 0.57, metal: 0.78)
+  }
+}
+
+pub build fn siege_face(side: f) {
+  emit Horn(o: BEHEMOTH, yaw: BEHEMOTH_YAW, a: [side * 0.553, 1.363, 1.375],
+    b: [side * 0.828, 1.21, 1.63], c: [side * 0.98, 1.29, 2.12], d: [side * 0.91, 1.65, 2.54],
+    up: [0.0, 1.0, 0.0], base: 0.171, aspect: 1.04, joint: 0.64, alloy: IRON, oxidation: [0.24, 0.105, 0.062])
+  emit SiegeEye(side: side)
+}

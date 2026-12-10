@@ -1,0 +1,22 @@
+use stdlib::sdf::solid::{smax}
+
+# Beveled half-space intersection. The three roof planes meet along oblique seams;
+# the plate roots and skin sit beneath a thicker front nose.
+pub fn ash_crest_cap(p: p3@World) -> f {
+  let q = p - [0.474, 2.112, -0.018]@World
+  let inboard = dot(q, normalize([-0.92, 0.035, -0.18])) - 0.211
+  let outboard = dot(q, normalize([0.963, -0.243, -0.085])) - 0.273
+  let front = dot(q, normalize([0.28, -0.11, 0.954])) - 0.232
+  let back = dot(q, normalize([0.15, -0.12, -0.981])) - 0.232
+  let sole = dot(q, normalize([0.18, -0.976, 0.114])) - 0.123
+
+  let inner_roof = dot(q, normalize([-0.62, 0.78, -0.08])) - 0.153
+  let crown = dot(q, normalize([0.29, 0.928, -0.235])) - 0.173
+  let outer_roof = dot(q, normalize([0.755, 0.645, -0.128])) - 0.254
+  let front_chamfer = dot(q, normalize([0.24, 0.603, 0.761])) - 0.251
+  let rear_chamfer = dot(q, normalize([0.31, 0.555, -0.770])) - 0.224
+  let roof = smax(smax(inner_roof, crown, 0.029), outer_roof, 0.023)
+  let cheek = smax(smax(front, front_chamfer, 0.038), smax(back, rear_chamfer, 0.027), 0.022)
+  let posts = smax(inboard, outboard, 0.025)
+  smax(smax(roof, cheek, 0.027), smax(posts, sole, 0.023), 0.030)
+}

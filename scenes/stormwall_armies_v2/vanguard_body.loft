@@ -1,0 +1,78 @@
+use stdlib::sdf::solid::{ellipsoid, smin, taper}
+use self::vanguard_surfaces::{VgSweep, VgDrape, VgLame, ell, limb, mid3, plate, spike}
+
+# One leg, s = +1 left (+x), -1 right. fz pushes the foot forward.
+build fn lord_leg(s: f, fz: f) {
+  let hip = [s * 0.20, 1.24, 0.0]
+  let knee = [s * 0.29, 0.70, 0.10 + 0.5 * fz]
+  let ankle = [s * 0.32, 0.14, fz - 0.04]
+  let toe = [s * 0.35, 0.040, fz + 0.27]
+  limb(hip, mid3(hip, knee) + [s * 0.03, 0.0, 0.035], knee, [0.0, 0.0, 1.0], 0.155, 0.105, 0.22, 0.035, 5.0, 0.0)
+  limb(knee, mid3(knee, ankle) + [0.0, 0.0, -0.045], ankle, [0.0, 0.0, 1.0], 0.105, 0.066, 0.28, 0.030, 6.0, 0.0)
+  # knee cop (basalt, terraced) and slag-iron greave
+  plate(knee + [0.0, 0.02, 0.085], [0.10, 0.0, 0.0], [0.0, 0.09, 0.02], [0.0, -0.02, 0.06], -0.2, -0.2, 0.08, 3.0, 0.0, 9.0)
+  plate(mid3(knee, ankle) + [0.0, 0.0, 0.07], [0.085, 0.0, 0.0], (knee - ankle) * 0.42, [0.0, 0.0, 0.045], -0.3, -0.35, 0.05, 4.0, 0.03, 4.0)
+  ell(ankle + [0.0, -0.035, 0.0], 0.064, 0.083, 0.071, 6.0)
+  # iron-shod lamellar foot and an obsidian toe-prow
+  emit VgSweep(a: ankle + [0.0, -0.04, -0.11], m: ankle + [s * 0.01, -0.087, 0.08], b: toe, up: [0.0, 1.0, 0.0], r0: 0.097, r1: 0.077, k: 0.53, ex: -0.3, belly: 0.1, t0: 0.22, t1: 0.25, pt: 0.0, pl: 0.10, pn: 4.0, nt: 0.0, mat: 4.0)
+  spike(toe + [0.0, 0.0, -0.06], toe + [0.0, 0.0, 0.02], toe + [0.0, -0.02, 0.09], [0.0, 1.0, 0.0], 0.035, 0.35, 3.0)
+}
+
+# A calcified prow rib arcing from the sternum keel around the chest.
+build fn prow_rib(s: f, y: f, dz: f) {
+  emit VgSweep(a: [0.0, y, 0.33 + dz], m: [s * 0.17, y - 0.03, 0.30 + dz], b: [s * 0.31, y - 0.07, 0.15], up: [0.0, 1.0, 0.0], r0: 0.028, r1: 0.018, k: 0.55, ex: 0.2, belly: 0.1, t0: 0.1, t1: 0.3, pt: 1.0, pl: 0.0, pn: 4.0, nt: 0.0, mat: 2.0)
+}
+
+pub build fn ash_crest_body() {
+  lord_leg(1.0, 0.16)
+  lord_leg(-1.0, -0.10)
+  # pelvis, leather girdle, copper buckle, lamellar tassets
+  ell([0.0, 1.30, 0.0], 0.25, 0.16, 0.18, 0.0)
+  plate([0.0, 1.40, 0.01], [0.285, 0.0, 0.0], [0.0, 0.05, 0.0], [0.0, 0.0, 0.215], 0.0, -0.2, 0.0, 4.0, 0.0, 6.0)
+  plate([0.0, 1.40, 0.225], [0.07, 0.0, 0.0], [0.0, 0.06, 0.0], [0.0, 0.0, 0.026], -0.3, -0.3, 0.2, 2.0, 0.0, 5.0)
+  plate([0.24, 1.18, 0.10], [0.13, -0.04, 0.0], [0.0, 0.16, 0.03], [0.0, 0.0, 0.10], -0.2, -0.3, 0.10, 4.0, 0.05, 4.0)
+  plate([-0.23, 1.20, 0.09], [-0.11, -0.03, 0.0], [0.0, 0.13, 0.03], [0.0, 0.0, 0.09], -0.2, -0.3, 0.08, 3.0, 0.04, 9.0)
+  emit VgDrape(tl: [-0.17, 1.37, 0.22], tr: [0.17, 1.37, 0.22], down: [0.037, -0.58, 0.075], out: [0.0, 0.0, 1.0], billow: 0.05, famp: 0.024, folds: 1.65, tatter: 0.17, seed: 0.4, mat: 7.0)
+  emit VgDrape(tl: [-0.30, 1.41, 0.07], tr: [-0.19, 1.41, 0.18], down: [-0.06, -0.74, 0.04], out: [-0.7, 0.0, 0.7], billow: 0.04, famp: 0.02, folds: 2.0, tatter: 0.40, seed: 1.9, mat: 7.0)
+
+  # The forward chest crest sinks into the volume at both ends.
+  emit VgSweep(a: [0.00, 1.61, 0.233], m: [0.00, 1.81, 0.333], b: [0.00, 2.05, 0.252], up: [0.0, 0.0, 1.0], r0: 0.054, r1: 0.066, k: 0.74, ex: 0.32, belly: 0.05, t0: 0.26, t1: 0.19, pt: 1.0, mat: 2.0)
+  prow_rib(-1.0, 1.90, -0.025)
+  prow_rib(1.0, 1.83, -0.014)
+  # Copper bindings run close to the ribcage so their crossings don't read as loose decoration.
+  emit VgSweep(a: [-0.30, 1.98, 0.135], m: [0.00, 1.81, 0.300], b: [0.27, 1.64, 0.143], up: [0.0, 0.0, 1.0], r0: 0.015, r1: 0.015, k: 0.70, t0: 0.07, t1: 0.07, pl: 0.15, pn: 11.0, mat: 5.0)
+  emit VgSweep(a: [0.28, 1.93, 0.147], m: [0.04, 1.77, 0.299], b: [-0.24, 1.54, 0.134], up: [0.0, 0.0, 1.0], r0: 0.013, r1: 0.013, k: 0.70, t0: 0.07, t1: 0.07, pl: 0.15, pn: 10.0, mat: 5.0)
+}
+
+# Blend the midriff behind the breastbone and the trapezius into the neck.
+# The torso shares the same 128-cubed field as the mask and stone cap.
+pub fn ash_crest_torso(p: p3@World) -> f {
+  let waist = ellipsoid(p - [0.0, 1.553, 0.018]@World, [0.239, 0.211, 0.178])
+  let thorax = ellipsoid(p - [0.0, 1.857, 0.035]@World, [0.358, 0.312, 0.259])
+  let upper = ellipsoid(p - [0.0, 2.057, 0.005]@World, [0.335, 0.138, 0.191])
+  let neck = taper(p, [0.0, 2.022, 0.010]@World, [0.0, 2.361, 0.119]@World, 0.145, 0.109)
+  smin(smin(waist, thorax, 0.092), smin(upper, neck, 0.083), 0.092)
+}
+
+# The stone cap lives in the volume. Beneath it, two forged sectors articulate over the upper arm.
+pub build fn ash_crest_bulwark() {
+  let sh = [0.455, 2.005, 0.006]
+  let el = [0.558, 1.514, 0.068]
+  let wr = [0.590, 1.126, 0.155]
+  limb(sh, mid3(sh, el) + [0.028, 0.0, -0.018], el, [0.0, 0.0, 1.0], 0.124, 0.095, 0.10, 0.012, 3.0, 0.0)
+  ell(el, 0.090, 0.097, 0.098, 0.0)
+  limb(el, mid3(el, wr) + [0.019, 0.0, 0.005], wr, [0.0, 0.0, 1.0], 0.095, 0.069, 0.16, 0.014, 4.0, 0.0)
+  ell(wr + [0.008, -0.021, 0.012], 0.049, 0.071, 0.049, 6.0)
+  plate(mid3(el, wr) + [0.022, 0.0, 0.042], [0.093, 0.0, -0.012], (el - wr) * 0.40, [0.0, 0.0, 0.055], -0.24, -0.20, 0.0, 3.0, 0.016, 4.0)
+  plate([0.603, 1.019, 0.180], [0.060, 0.0, 0.0], [0.0, 0.089, -0.016], [0.0, 0.0, 0.059], -0.18, -0.25, 0.0, 4.0, 0.0, 0.0)
+  plate([0.606, 1.028, 0.228], [0.053, 0.0, 0.0], [0.0, 0.060, -0.010], [0.0, 0.0, 0.029], -0.25, -0.30, 0.03, 3.0, 0.0, 4.0)
+
+  # The upper sector reaches around the back. The lower one flares mainly fore and aft
+  # and drops toward the front of the arm, leaving unequal steps in profile.
+  emit VgLame(c: [0.484, 1.997, -0.021], angles: [-2.04, 2.28], radius: [0.235, 0.227], flare: [0.021, 0.031], half_height: 0.087, half_thickness: 0.014, pitch: -0.035, sweep: -0.009, mat: 4.0)
+  emit VgLame(c: [0.498, 1.848, -0.013], angles: [-1.69, 1.88], radius: [0.183, 0.178], flare: [0.013, 0.045], half_height: 0.082, half_thickness: 0.012, pitch: -0.050, sweep: 0.016, mat: 4.0)
+  # Slate and leather form the flexible foundation under the two open sectors.
+  plate([0.425, 1.933, 0.105], [0.103, -0.015, -0.033], [0.018, 0.122, 0.013], [0.006, 0.0, 0.050], -0.15, -0.16, 0.0, 3.0, 0.029, 6.0)
+  plate([0.278, 1.907, 0.169], [0.126, -0.017, -0.023], [0.0, 0.191, 0.010], [0.010, 0.0, 0.054], -0.14, -0.19, 0.0, 4.0, 0.035, 4.0)
+  spike([0.570, 2.171, -0.117], [0.653, 2.243, -0.154], [0.772, 2.333, -0.196], [0.0, 0.0, 1.0], 0.059, 0.15, 3.0)
+}

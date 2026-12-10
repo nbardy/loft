@@ -1,0 +1,19 @@
+use self::vanguard_surfaces::{VgSweep, plate}
+use self::vanguard_mask::{vanguard_head_origin}
+
+build fn crest(h: v3, s: f) {
+  # Seat the roots inside the frontal mass. Both ends of the visible crest arc follow the prior silhouette.
+  emit VgSweep(a: h + [s * 0.063, 0.084, 0.069], m: h + [s * 0.085, 0.344, -0.067], b: h + [s * 0.117, 0.548, -0.417], up: [1.0, 0.0, 0.0], r0: 0.092, r1: 0.044, k: 0.43, ex: 0.18, belly: 0.14, t0: 0.14, t1: 0.40, pt: 1.0, pl: 0.010, pn: 4.0, mat: 2.0)
+}
+
+build fn recessed_eye(h: v3, s: f) {
+  plate(h + [s * 0.065, 0.027, 0.165], [0.023, s * 0.004, -s * 0.006], [-s * 0.002, 0.009, 0.0], [0.0, 0.0, 0.010], -0.12, 0.0, 0.0, 3.0, 0.0, 10.0)
+}
+
+pub build fn ash_crest_head() {
+  let h = vanguard_head_origin().xyz
+  crest(h, -1.0)
+  crest(h, 1.0)
+  recessed_eye(h, -1.0)
+  recessed_eye(h, 1.0)
+}

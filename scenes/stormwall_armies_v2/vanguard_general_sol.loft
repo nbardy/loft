@@ -1,0 +1,67 @@
+# Stormwall B1 — Siege-Lord Ash-Crest of the Basalt-Crest Vanguard.
+# Faces +Z. The armored shoulder is on the character's left (+X).
+use stdlib::sdf::solid::{smin}
+use stdlib::field::field::{vol_build_live, vol_cast_shadow, vol_draw_custom_v2, vol_hair_locks_shadow, vol_hair_locks_draw}
+use stdlib::mesh::mesh::{mesh_sweeps_shadow, mesh_sweeps_draw, mesh_sheets_shadow, mesh_sheets_draw}
+use stdlib::lighting::gtao_gi::{gtao_gi}
+use stdlib::lighting::local_lights::{local_lights_vol_apply}
+use self::vanguard_surfaces::{VgSweep, VgShell, VgDrape, VgFloor, VgLame}
+use self::vanguard_materials::{vg_light, vg_sky, vg_volume_shade, vg_air_strength}
+use self::vanguard_body::{ash_crest_body, ash_crest_bulwark, ash_crest_torso}
+use self::vanguard_head::{ash_crest_head}
+use self::vanguard_mask::{ash_crest_mask}
+use self::vanguard_bulwark_field::{ash_crest_cap}
+use self::vanguard_props::{ash_crest_sword_arm, ash_crest_cloak}
+
+# Compile-time sun directions fit the shadow camera to the same key used for shading.
+param key_azimuth: f = 1.10 in -0.70..1.34
+
+fn vg_stage_radius() -> f = 12.0
+target VanguardAirHdr: rgba16f view
+
+build {
+  ash_crest_body()
+  ash_crest_head()
+  ash_crest_bulwark()
+  ash_crest_sword_arm()
+  ash_crest_cloak()
+  emit VgFloor(at: [0.0, 0.0, 0.0]@World, rad: vg_stage_radius())
+}
+
+world LordWorld { things: [VgSweep, VgShell, VgDrape, VgFloor, VgLame] }
+world LordCasters { things: [VgSweep, VgShell, VgDrape, VgLame] }
+
+fn ash_crest_upper_body(p: p3@World) -> f {
+  let body = smin(ash_crest_torso(p), ash_crest_mask(p), 0.037)
+  smin(body, ash_crest_cap(p), 0.018)
+}
+
+schedule Main {
+  orbit(at: [-0.06, 1.47, 0.0]@World, radius: 7.4m, height: 0.55m, period: 28s, fov: 32deg)
+  # Stock studio_lookdev order, with the floor excluded from the caster fit.
+  vol_build_live(ash_crest_upper_body, -0.43, 1.25, -0.29, 0.84, 2.65, 0.48, 0.18, 2.0, 1, 128)
+  cull_indirect(LordWorld)
+  render_bundle(Vis64) { draw_indirect(LordWorld) }
+  find_shadow_map(LordCasters, size: 2048)
+  vol_cast_shadow(-0.43, 1.25, -0.29, 0.84, 2.65, 0.48, 128)
+  vol_hair_locks_shadow()
+  mesh_sweeps_shadow(256)
+  mesh_sheets_shadow(64)
+  tile_classify(Vis64, tile: 8)
+  shade_tiles(Vis64, light: vg_light, sun: [0.893 * sin(key_azimuth), 0.45, 0.893 * cos(key_azimuth)], contact: true)
+  vol_draw_custom_v2(vg_volume_shade, -0.43, 1.25, -0.29, 0.84, 2.65, 0.48, 0, 128, 4.1)
+  vol_hair_locks_draw(shadow_soft: 4.1)
+  mesh_sweeps_draw(256, 4.1)
+  mesh_sheets_draw(64, 4.1)
+  gtao_gi(0.135, 0.52, 0.24, sky_r: 0.29, sky_g: 0.39, sky_b: 0.55, ground_r: 0.22, ground_g: 0.16, ground_b: 0.13)
+  local_lights_vol_apply(-0.43, 1.25, -0.29, 0.84, 2.65, 0.48, 128)
+  pass studio_air reads [FrameUniform, ColorHdr, Vis64] writes [VanguardAirHdr] {
+    draw("vanguard_air.wgsl", "vs_air", "fs_air", sky: vg_sky, air: vg_air_strength, floor_radius: vg_stage_radius,
+      aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+  pass studio_air_resolve reads [VanguardAirHdr] writes [ColorHdr] {
+    draw("vanguard_air.wgsl", "vs_air", "fs_air_blit", sky: vg_sky, air: vg_air_strength, floor_radius: vg_stage_radius,
+      aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+  tonemap_aces(ColorHdr, sky: vg_sky, aa: true)
+}

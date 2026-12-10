@@ -1,0 +1,69 @@
+# The behemoth's hide and planted limbs form a single live volume.
+use self::war_animals_body::{BEHEMOTH, BEHEMOTH_YAW, SIEGE_RUMP, SIEGE_WITHERS, SIEGE_GIRTH, siege_center, siege_radii, siege_croup, bell, turn}
+use stdlib::geometry::strand::{bez3}
+
+fn unit_section(q: v2) -> v2 { q / sqrt(dot(q, q) + 1e-8) }
+
+fn barrel(p: v3) -> f {
+  let u = clamp((p.z - SIEGE_RUMP.z) / (SIEGE_WITHERS.z - SIEGE_RUMP.z), 0.0, 1.0)
+  let q = p - siege_center(p.z, u)
+  let d = [q.x, q.y]
+  # Recover the section angle in ellipse space before applying the local hide relief.
+  let first = unit_section(d / [SIEGE_GIRTH.x, mix(SIEGE_GIRTH.z, SIEGE_GIRTH.y, smoothstep(-0.04, 0.04, q.y))])
+  let r0 = max(siege_radii(u, first.x, first.y), [0.020, 0.020])
+  let second = unit_section(d / r0)
+  let r = max(siege_radii(u, second.x, second.y), [0.020, 0.020])
+  let cross_section = d / r
+  let rear = siege_croup(p.z)
+  let side = (sqrt(dot(cross_section, cross_section) + rear * rear) - 1.0) * min(r.x, r.y)
+  max(side, p.z - SIEGE_WITHERS.z)
+}
+
+fn planted_limb(p: v3, foot: v3, knee: v3, root: v3, pad: v2, tendon: v2, muscle: v2) -> f {
+  let u = clamp(p.y / root.y, 0.0, 1.0)
+  let center = bez3(u, foot, knee, root)
+  let drawn_in = smoothstep(0.46, 0.90, u)
+  let heel = 1.0 - smoothstep(0.065, 0.28, u)
+  let shank = bell((u - 0.27) / 0.111)
+  let swell = bell((u - 0.67) / 0.232)
+  let cross_section = mix(tendon, pad, heel) + (muscle - tendon) * swell - [0.024, 0.016] * shank
+  let rx = cross_section.x
+  let rz = cross_section.y
+  let outward = p.x - center.x * (1.0 - 0.35 * drawn_in)
+  let fore = p.z - center.z
+  let radial = (length([outward / rx, fore / rz]) - 1.0) * min(rx, rz)
+  # A 55 mm sole bevel leaves the load-bearing centre of the pad on the stage.
+  smax(smax(radial, -p.y - 0.008, 0.055), p.y - root.y, 0.18)
+}
+
+fn join_hide(a: f, b: f, width: f) -> f {
+  let h = max(width - abs(a - b), 0.0) / width
+  min(a, b) - width * h * h * h / 6.0
+}
+
+# An inclined muscle belly bridges the croup to each hind limb. Below the
+# muscle the original hock and sole still set the leg silhouette.
+fn hip_muscle(p: v3, at: p3@World, radii: v3, lean: f) -> f {
+  let q = p + [0.0, 0.0, lean * (p.y - at.y)]
+  ellipsoid(([0.0, 0.0, 0.0]@World + q) - at, radii)
+}
+
+pub fn siege_field(world_p: p3@World) -> f {
+  let p = turn(world_p.xyz - BEHEMOTH, -BEHEMOTH_YAW)
+  let left_front = planted_limb(p, [-0.603, 0.0, 0.96], [-0.62, 0.82, 0.75], [-0.55, 2.15, 0.36],
+    [0.313, 0.361], [0.245, 0.272], [0.442, 0.506])
+  let right_front = planted_limb(p, [0.642, 0.0, 0.68], [0.68, 0.84, 0.63], [0.55, 2.13, 0.31],
+    [0.323, 0.345], [0.246, 0.274], [0.422, 0.487])
+  let left_haunch = planted_limb(p, [-0.58, 0.0, -1.62], [-0.62, 0.77, -1.73], [-0.47, 1.87, -1.25],
+    [0.273, 0.282], [0.207, 0.214], [0.388, 0.448])
+  let right_haunch = planted_limb(p, [0.585, 0.0, -1.88], [0.65, 0.75, -1.93], [0.44, 1.86, -1.28],
+    [0.279, 0.289], [0.211, 0.219], [0.385, 0.439])
+  let breast = ellipsoid(([0.0, 0.0, 0.0]@World + p) - [-0.035, 1.56, 0.87]@World, [0.61, 0.47, 0.53])
+  let trunk = join_hide(barrel(p), breast, 0.22)
+  let shoulders = join_hide(join_hide(trunk, left_front, 0.42), right_front, 0.42)
+  let left_glute = hip_muscle(p, [-0.47, 1.43, -1.90]@World, [0.45, 0.62, 0.445], 0.31)
+  let right_glute = hip_muscle(p, [0.47, 1.41, -1.97]@World, [0.44, 0.62, 0.425], 0.24)
+  let left = join_hide(left_haunch, left_glute, 0.17)
+  let right = join_hide(right_haunch, right_glute, 0.16)
+  join_hide(join_hide(shoulders, left, 0.30), right, 0.30)
+}

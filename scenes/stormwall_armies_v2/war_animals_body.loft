@@ -1,0 +1,147 @@
+# Shared local animal frames, torso sections, and load-bearing limbs.
+use stdlib::geometry::strand::{bez3, tip_round_s}
+
+pub const RHINO: v3 = [-3.2, 0.0, 0.0]
+pub const BEHEMOTH: v3 = [3.6, 0.0, 0.0]
+pub const RHINO_YAW: f = -0.59
+pub const BEHEMOTH_YAW: f = 0.63
+pub const RHINO_RUMP: v3 = [0.0, 1.20, -1.66]
+pub const RHINO_WITHERS: v3 = [0.0, 1.32, 1.07]
+pub const RHINO_GIRTH: v3 = [0.722, 0.659, 0.61]
+pub const RHINO_RELIEF: v3 = [0.225, 0.060, 0.037]
+pub const SLATE_HIDE: rgb = [0.110, 0.124, 0.133]
+pub const ASH_HIDE: rgb = [0.080, 0.058, 0.047]
+pub const BASALT: rgb = [0.054, 0.072, 0.083]
+pub const BRONZE: rgb = [0.38, 0.205, 0.081]
+pub const BRASS: rgb = [0.49, 0.313, 0.103]
+pub const IRON: rgb = [0.15, 0.156, 0.167]
+pub const LEATHER: rgb = [0.100, 0.044, 0.023]
+
+pub const SIEGE_RUMP: v3 = [0.0, 1.19, -2.56]
+pub const SIEGE_WITHERS: v3 = [-0.037, 1.70, 1.31]
+pub const SIEGE_GIRTH: v3 = [1.018, 0.842, 0.797]
+pub const SIEGE_RELIEF: v3 = [0.33, 0.066, 0.049]
+
+fn smin_k(a: f, b: f, k: f) -> f {
+  let d = a - b
+  0.5 * (a + b - sqrt(d * d + k * k))
+}
+fn smax_k(a: f, b: f, k: f) -> f = -smin_k(-a, -b, k)
+pub fn sabs(x: f) -> f = sqrt(x * x + 0.000001)
+fn ssat(x: f) -> f = smax_k(smin_k(x, 1.0, 0.02), 0.0, 0.02)
+pub fn bell(x: f) -> f = exp(-x * x)
+
+pub fn turn(p: v3, yaw: f) -> v3 {
+  let c = cos(yaw)
+  let s = sin(yaw)
+  [c * p.x + s * p.z, p.y, c * p.z - s * p.x]
+}
+
+fn hide_finish(uv: v2, colour: rgb) -> Bsdf {
+  let belly = smoothstep(-0.04, 0.95, -sin(uv.y * TAU))
+  let ridge = bell((uv.x - 0.67) / 0.31) * smoothstep(0.10, 0.90, sin(uv.y * TAU))
+  ggx(colour * (0.89 + 0.12 * ridge) + [0.020, 0.011, 0.008] * belly, 0.89, 0.0)
+}
+
+# Continuous cross-section from rump to neck or poll to muzzle. Girth sets the half-width,
+# dorsal height and belly depth. Relief sets spine rise, fold depth and cross-section breadth.
+pub fn axial_point(u: f, v: f, rear: v3, fore: v3, girth: v3, relief: v3) -> v3 {
+  let a = v * TAU
+  let sy = sin(a)
+  let sx = -cos(a)
+  let radii = axial_radii(u, sx, sy, girth, relief)
+  axial_center(u, rear, fore, relief.x) + [radii.x * sx, radii.y * sy, 0.0]
+}
+
+pub fn axial_center(u: f, rear: v3, fore: v3, lift: f) -> v3 {
+  mix(rear, fore, u) + [0.0, lift * sin(TAU * u * 0.5), 0.0]
+}
+
+pub fn axial_radii(u: f, sx: f, sy: f, girth: v3, relief: v3) -> v2 {
+  let cap = tip_round_s(u, 0.30) * tip_round_s(1.0 - u, 0.18)
+  axial_girth(u, sx, sy, girth, relief) * cap
+}
+
+fn axial_girth(u: f, sx: f, sy: f, girth: v3, relief: v3) -> v2 {
+  let withers = bell((u - 0.70) / 0.19)
+  let haunch = bell((u - 0.27) / 0.16)
+  let neck_seam = u - (0.745 - 0.064 * sy + 0.018 * sx)
+  let flank_seam = u - (0.38 + 0.045 * sy)
+  let folds = relief.y * (bell(neck_seam / 0.042) - 0.65 * bell((neck_seam - 0.047) / 0.022)
+                       + 0.48 * bell(flank_seam / 0.037) - 0.30 * bell((flank_seam - 0.037) / 0.026))
+  let side = girth.x * (0.83 + 0.17 * withers + 0.11 * haunch) + folds * (0.55 + 0.45 * sx * sx)
+  let upper = 0.5 + 0.5 * sy / sabs(sy)
+  let height = mix(girth.z, girth.y, upper) * (0.88 + 0.12 * withers) + folds * 0.34
+  let section = 1.0 + relief.z * (8.0 * sx * sx * sy * sy)
+  [side, height] * section
+}
+
+pub kind AxialHide @World (o: v3, yaw: f, rear: v3, fore: v3, girth: v3, relief: v3, colour: rgb) {
+  surface(u, v) grid 58x40 {
+    [o + turn(axial_point(u, v, rear, fore, girth, relief), yaw)]@World
+  }
+  material(p, n, uv) = hide_finish(uv, colour)
+}
+
+# Four limbs share one continuous y-up loft. The first radial rings fan across y=0,
+# forming a flat sole before the profile rounds into the ankle and the muscle belly.
+pub kind LoadLeg @World (o: v3, yaw: f, foot: v3, bend: v3, root: v3, width: v3, depth: v3, pleat: f, colour: rgb) {
+  surface(u, v) grid 42x32 {
+    let t = ssat((u - 0.075) / 0.925)
+    let h = smax_k(u - 0.065, 0.0, 0.006) - smax_k(-0.065, 0.0, 0.006)
+    # The visible muscle swells below the trunk. Its upper turn is buried
+    # inside the torso, so the closing rings cannot form a shoulder shelf.
+    let tuck = smoothstep(0.45, 0.88, u)
+    let center = bez3(t, foot, bend, root)
+    let toward_ribcage = 0.21 * root.z / sqrt(root.z * root.z + 0.04)
+    let inset = [center.x * (1.0 - 0.47 * tuck), center.y, center.z - tuck * toward_ribcage]
+    let a = v * TAU
+    let front = sin(a)
+    let tendon = bell((u - 0.30 - 0.032 * front) / 0.115)
+    let muscle = bell((u - 0.70 + 0.042 * front) / 0.21)
+    let pad = 1.0 - smoothstep(0.11, 0.34, u)
+    let cap = tip_round_s(u, 0.095) * tip_round_s(1.0 - u, 0.36)
+    let fold = pleat * bell((u - 0.43 + 0.05 * front) / 0.045)
+    let rx = width.y + (width.x - width.y) * pad + 0.76 * (width.z - width.y) * muscle
+           - 0.019 * tendon + fold
+    let rz = depth.y + (depth.x - depth.y) * pad + 0.84 * (depth.z - depth.y) * muscle
+           - 0.012 * tendon + fold * (0.64 + 0.36 * front)
+    let section = 1.0 + (0.025 + 0.055 * pad) * (1.0 - cos(4.0 * a))
+    let p = [inset.x + cap * rx * cos(a) * section, root.y * h / 0.935,
+             inset.z + cap * rz * sin(a) * section]
+    [o + turn(p, yaw)]@World
+  }
+  material(p, n, uv) {
+    let hoof = 1.0 - smoothstep(0.125, 0.215, uv.x + 0.02 * sin(TAU * uv.y))
+    let stria = 0.5 + 0.5 * cos(TAU * (uv.y * 16.0 + uv.x))
+    let keratin = [0.044, 0.038, 0.033] * (0.88 + 0.18 * stria)
+    ggx(mix(colour * (0.91 + 0.12 * smoothstep(0.35, 0.80, uv.x)), keratin, hoof), 0.87, 0.0)
+  }
+}
+
+# The cap closes on a rounded vertical ellipse. The same cross-section seats
+# the dorsal plates and supplies the marching field's longitudinal term.
+pub fn siege_croup(z: f) -> f {
+  let rear = (-1.39 - z) / 1.04
+  0.5 * (rear + sqrt(rear * rear + 1e-6))
+}
+
+pub fn siege_center(z: f, u: f) -> v3 {
+  let lift = 0.23 * (1.0 - smoothstep(-2.43, -1.36, z))
+  axial_center(u, SIEGE_RUMP, SIEGE_WITHERS, SIEGE_RELIEF.x) + [0.0, lift, 0.0]
+}
+
+pub fn siege_radii(u: f, sx: f, sy: f) -> v2 {
+  axial_girth(u, sx, sy, SIEGE_GIRTH, SIEGE_RELIEF) * tip_round_s(1.0 - u, 0.18)
+}
+
+pub fn siege_skin(z: f, around: f) -> v3 {
+  let u = (z - SIEGE_RUMP.z) / (SIEGE_WITHERS.z - SIEGE_RUMP.z)
+  let a = around * TAU
+  let sy = sin(a)
+  let sx = -cos(a)
+  let rear = siege_croup(z)
+  let cap = sqrt(smax_k(1.0 - rear * rear, 0.0001, 0.0001))
+  let r = siege_radii(u, sx, sy)
+  siege_center(z, u) + [cap * r.x * sx, cap * r.y * sy, 0.0]
+}

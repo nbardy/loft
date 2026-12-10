@@ -1,0 +1,213 @@
+use stdlib::materials::bsdf::{ggx_bump, coat, sheen, emit_lobe}
+use stdlib::noise::value::{vnoise}
+use stdlib::noise::pattern::{tangent_tilt}
+use stdlib::lighting::lookdev::{lookdev_shade}
+use self::vanguard_mask::{vanguard_head_origin}
+use self::vanguard_bulwark_field::{ash_crest_cap}
+
+# 0 beauty, 2 signed mean curvature, 4 principal direction, 6 sampled residual.
+param sculpt_view: f = 0.0 in 0.0..6.0
+param key_gain: f = 1.20 in 0.55..1.65
+param rim_gain: f = 0.80 in 0.20..1.60
+param air_gain: f = 0.85 in 0.0..1.60
+param material_richness: f = 0.81 in 0.0..1.65
+
+const KEY: rgb = [1.92, 1.56, 1.24]
+const DOME: rgb = [0.29, 0.37, 0.50]
+const FILL: rgb = [0.22, 0.30, 0.42]
+const RIM: rgb = [0.58, 0.80, 1.14]
+const FILL_DIR: rgb = [-0.65, 0.295, 0.701]
+const RIM_DIR: rgb = [-0.53, 0.34, -0.777]
+
+fn mineral(p: v3) -> f {
+  0.70 * vnoise(p * 13.0 + [4.3, 9.7, 5.1]) + 0.30 * vnoise(p * 29.0 + [11.7, 2.2, 1.4])
+}
+
+fn slate_color(vein: f) -> rgb = mix([0.049, 0.059, 0.078], [0.084, 0.103, 0.123], vein)
+
+fn bone_color(density: f) -> rgb = mix([0.265, 0.189, 0.128], [0.423, 0.356, 0.272], density)
+
+# The same off-axis lattice supplies pigment, roughness and the tangent slope. Long cells
+# follow the laid grain and 26–32 mm cross-grain cells stay legible in the 512px hero.
+fn grain(p: v3, flow: v3, cross_freq: f) -> v4 {
+  let lean = 0.76 * cross_freq
+  let q = p * cross_freq - flow * (dot(flow, p) * lean)
+  let f0 = vnoise(q)
+  let e = 0.22
+  let gx = vnoise(q + [e, 0.0, 0.0]) - vnoise(q - [e, 0.0, 0.0])
+  let gy = vnoise(q + [0.0, e, 0.0]) - vnoise(q - [0.0, e, 0.0])
+  let gz = vnoise(q + [0.0, 0.0, e]) - vnoise(q - [0.0, 0.0, e])
+  let g = [gx, gy, gz] / (2.0 * e)
+  let slope = g - flow * (dot(flow, g) * 0.76)
+  [slope.x, slope.y, slope.z, f0]
+}
+
+# A fixed lobe stack serves all analytic surfaces.
+fn material_weight(mat: f, slot: f) -> f = 1.0 - smoothstep(0.3, 0.5, abs(mat - slot))
+
+pub fn vg_bsdf(mat: f, p: rgb, n: rgb, uv: v2) -> Bsdf {
+  let ws = material_weight(mat, 0.0)
+  let wb = material_weight(mat, 2.0)
+  let wo = material_weight(mat, 3.0)
+  let wi = material_weight(mat, 4.0)
+  let wc = material_weight(mat, 5.0)
+  let wl = material_weight(mat, 6.0)
+  let wf = material_weight(mat, 7.0)
+  let wr = material_weight(mat, 9.0)
+  let we = material_weight(mat, 10.0)
+  let ww = material_weight(mat, 12.0)
+  let wd = material_weight(mat, 15.0)
+
+  let is_cloth = wf + wd
+  let bone_flow = normalize([0.08, 0.70, -0.71])
+  let tool_flow = normalize([-0.25, 0.80, -0.55])
+  let flow = normalize(mix([0.20, 0.95, 0.24], bone_flow, wb)
+    + (tool_flow - [0.20, 0.95, 0.24]) * ww)
+  let g = grain(p, flow, 33.0 + 5.0 * is_cloth - 5.0 * wr)
+  let bulk = mineral(p)
+  let tone = clamp(0.50 + material_richness * (0.73 * (bulk - 0.5) + 0.27 * (g.w - 0.5)), 0.0, 1.0)
+
+  let slate = slate_color(0.76 * tone + 0.24 * vnoise(p * [8.0, 19.0, 9.0]))
+  let ivory = bone_color(tone)
+  let obsidian = mix([0.018, 0.024, 0.033], [0.041, 0.047, 0.061], tone)
+  let temper = smoothstep(0.37, 0.72, tone)
+  let iron = mix([0.067, 0.075, 0.086], [0.21, 0.202, 0.185], temper)
+  let patina = smoothstep(0.38, 0.62, tone + 0.08 * g.w)
+  let copper = mix([0.36, 0.151, 0.059], [0.05, 0.136, 0.121], patina)
+
+  let wrap = smoothstep(0.23, 0.84, vnoise(p * [9.0, 31.0, 11.0]))
+  let leather = mix([0.029, 0.016, 0.010], [0.087, 0.048, 0.026], tone * (0.64 + 0.36 * wrap))
+  let edge = 1.0 - smoothstep(0.026, 0.070, min(uv.x, 1.0 - uv.x))
+  let hem = smoothstep(0.58, 0.99, uv.y) * (0.66 + 0.34 * bulk)
+  let cloth = mix([0.194, 0.062, 0.029] * (0.65 + 0.64 * tone), [0.053, 0.035, 0.026], max(edge * 0.71, hem * 0.72))
+  let basalt = mix([0.023, 0.029, 0.038], [0.080, 0.088, 0.097], smoothstep(0.23, 0.78, tone))
+  let charcoal = mix([0.016, 0.019, 0.026], [0.041, 0.048, 0.058], tone)
+
+  # Low amber through the iris with a dark centre. Catchlights come from the rig.
+  let iris_r = abs(abs(p.x) - 0.065)
+  let iris = smoothstep(0.0015, 0.008, iris_r) * (1.0 - smoothstep(0.014, 0.025, iris_r))
+  let eye = mix([0.105, 0.065, 0.033], [0.41, 0.269, 0.103], iris)
+  let center = min(abs(uv.y - 0.25), abs(uv.y - 0.75))
+  let fuller = 1.0 - smoothstep(0.007, 0.028, center)
+  let run = smoothstep(0.065, 0.15, uv.x) * (1.0 - smoothstep(0.70, 0.83, uv.x))
+  let bevel = smoothstep(0.180, 0.239, center)
+  let steel = mix(obsidian, [0.23, 0.235, 0.243] * (0.77 + 0.45 * temper), bevel)
+
+  let color = slate * ws + ivory * wb + obsidian * wo + iron * wi + copper * wc + leather * wl
+    + cloth * wf + basalt * wr + eye * we + steel * ww + charcoal * wd
+  let rough = mix(0.78, 0.56, tone) * ws + mix(0.72, 0.44, tone) * wb
+    + mix(0.46, 0.32, tone) * wo + mix(0.66, 0.39, temper) * wi
+    + mix(0.42, 0.76, patina) * wc + mix(0.85, 0.59, wrap) * wl + 0.91 * is_cloth
+    + mix(0.83, 0.69, tone) * wr + 0.36 * we + mix(0.46, 0.33, bevel) * ww
+  let metal = mix(0.22, 0.72, temper) * wi + 0.77 * (1.0 - patina) * wc + 0.89 * bevel * ww
+  let fuzz = ([0.094, 0.043, 0.024] * wf + [0.032, 0.042, 0.059] * wd) * (0.62 + 0.38 * wrap)
+  let glow = [0.164, 0.092, 0.029] * (0.22 + 0.78 * iris) * we
+    + [0.53, 0.19, 0.041] * (ww * fuller * run * (0.69 + 0.31 * tone))
+  let relief = 0.090 * ws + 0.065 * wb + 0.035 * wo + 0.105 * wi + 0.046 * wc
+    + 0.075 * wl + 0.051 * is_cloth + 0.138 * wr + 0.024 * ww
+  let tilt = tangent_tilt(g.xyz, n, relief * material_richness)
+  ggx_bump(color, rough, metal, tilt) + coat(0.09 * wo + 0.14 * we, 0.31) + sheen(fuzz, 0.70) + emit_lobe(glow)
+}
+
+pub fn vg_air_strength() -> f = air_gain
+
+pub fn vg_sky(d: rgb, sun: rgb) -> rgb {
+  let height = smoothstep(-0.23, 0.30, d.y)
+  let base = mix([0.012, 0.018, 0.024], [0.016, 0.027, 0.040], height)
+  # Broad cool air in the rear three-quarter and a low warm scattering shoulder.
+  let scatter = pow(max(dot(d, normalize([-0.58, 0.045, -0.815])), 1e-5), 10.0)
+  let low_glow = pow(max(dot(d, normalize([0.23, -0.15, -0.96])), 1e-5), 8.0)
+  base + air_gain * ([0.041, 0.050, 0.060] * scatter + [0.018, 0.010, 0.005] * low_glow)
+}
+
+pub fn vg_light(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
+  let base = lookdev_shade(
+    b, n, v, sun, shadow, ao,
+    KEY * key_gain, DOME, normalize(FILL_DIR), FILL, [0.25, 0.15, 0.10], 0.0, 0.022,
+  )
+  let nn = normalize(n)
+  let raw_v = normalize(v)
+  let vv = normalize(raw_v + nn * max(0.08 - dot(nn, raw_v), 0.0))
+  let rim = eval_bsdf(b, nn, vv, normalize(RIM_DIR))
+  base + rim * RIM * rim_gain * (0.42 + 0.58 * ao)
+}
+
+# Anisotropic GGX D and height-correlated Smith visibility for the fibrous polish.
+fn bone_spec(n: rgb, t: rgb, l: rgb, v: rgb, rough: f, anisotropy: f) -> f {
+  let h = normalize(v + l)
+  let b = cross(n, t)
+  let nl = max(dot(n, l), 0.0)
+  let nv = max(dot(n, v), 0.055)
+  let a = rough * rough
+  let at = a * (1.0 + anisotropy)
+  let ab = a * (1.0 - anisotropy)
+  let h_scaled = [dot(h, t) / at, dot(h, b) / ab, max(dot(h, n), 0.0)]
+  let q = dot(h_scaled, h_scaled)
+  let l_scaled = [at * dot(l, t), ab * dot(l, b), nl]
+  let v_scaled = [at * dot(v, t), ab * dot(v, b), nv]
+  let denom = max(nl * length(v_scaled) + nv * length(l_scaled), 1e-5)
+  let fresnel = 0.042 + 0.958 * pow(max(1.0 - clamp(dot(v, h), 0.0, 1.0), 1e-5), 5.0)
+  fresnel * nl * 0.159154943 / max(at * ab * q * q * denom, 1e-7)
+}
+
+pub fn vg_volume_shade(p: rgb, n: rgb, v: rgb, sun: rgb, geom: v4, d1: rgb, occ: v4) -> rgb {
+  let ndl = max(dot(n, sun), 0.0)
+  let diagnostic_light = 0.50 + 0.50 * (0.75 * ndl + 0.25 * occ.x)
+  let q = p - vanguard_head_origin().xyz
+  if sculpt_view > 5.5 {
+    # The callback gets the same sampled VolBase / VolField delta as the stock residual view.
+    let neutral = [0.21, 0.22, 0.235]
+    let cut = smoothstep(0.0015, 0.021, -occ.w)
+    let add = smoothstep(0.0015, 0.021, occ.w)
+    return (neutral + ([0.047, 0.73, 0.93] - neutral) * cut
+      + ([0.9, 0.42, 0.08] - neutral) * add) * diagnostic_light
+  }
+  if sculpt_view > 3.5 {
+    let phase = cos(dot(q, d1) * 100.0)
+    let anisotropy = smoothstep(2.0, 22.0, sqrt(max(geom.x * geom.x - geom.y, 0.0)))
+    let direction = mix([0.11, 0.40, 0.66], [0.91, 0.59, 0.15], abs(d1.y))
+    return mix([0.16, 0.18, 0.20], direction, anisotropy * smoothstep(0.22, 0.84, phase * phase)) * diagnostic_light
+  }
+  if sculpt_view > 1.5 {
+    let h = clamp(geom.x * 0.026, -1.0, 1.0)
+    let neutral = [0.17, 0.19, 0.22]
+    return (neutral + ([0.93, 0.58, 0.13] - neutral) * max(h, 0.0)
+      + ([0.06, 0.45, 0.90] - neutral) * max(-h, 0.0)) * diagnostic_light
+  }
+  let bone = smoothstep(0.117, 0.165, q.z + 0.32 * abs(q.x))
+    * smoothstep(-0.177, -0.132, q.y) * (1.0 - smoothstep(0.117, 0.150, q.y))
+  let g = grain(p, normalize([0.08, 0.75, -0.66]), 36.0)
+  let density = clamp(0.50 + material_richness * (0.85 * (mineral(p) - 0.5) + 0.35 * (g.w - 0.5)), 0.0, 1.0)
+  let pocket = smoothstep(0.03, 0.58, geom.z) * (0.48 + 0.52 * smoothstep(0.01, 0.35, -geom.x * 0.030))
+  let wear = smoothstep(5.0, 40.0, geom.x) * (1.0 - pocket)
+    * smoothstep(0.38, 0.90, occ.x) * (0.42 + 0.58 * density)
+  let ivory = mix(bone_color(density), [0.51, 0.429, 0.330], 0.40 * wear)
+  # Reuse the cap's own distance for its material boundary on the joined field.
+  let stone = 1.0 - smoothstep(0.024, 0.069, ash_crest_cap([0.0, 0.0, 0.0]@World + p))
+  let basalt = mix([0.031, 0.036, 0.044], [0.091, 0.097, 0.104], 0.65 * density + 0.21 * wear)
+  let color = mix(mix(slate_color(density), ivory, bone * 0.94), basalt, stone)
+  let cavity = 1.0 - pocket * (0.25 + 0.11 * bone)
+  let rough = clamp(mix(0.72, 0.62, bone) + 0.095 * stone + (0.5 - g.w) * 0.17 * material_richness
+    + 0.10 * pocket - 0.15 * wear * bone, 0.39, 0.86)
+  let bump = (0.057 + 0.049 * bone + 0.027 * stone) * material_richness * (1.0 - 0.68 * pocket)
+  let ns = normalize(n + tangent_tilt(g.xyz, n, bump))
+  let t = normalize(d1 - ns * dot(ns, d1))
+  let directional = smoothstep(4.0, 23.0, sqrt(max(geom.x * geom.x - geom.y, 0.0)))
+  let aniso = (0.08 + 0.20 * bone) * directional
+  let shadow = min(occ.y, occ.z)
+  let key = KEY * (key_gain * max(dot(ns, sun), 0.0) * smoothstep(0.0, 0.085, ndl) * shadow)
+  let fill = FILL * max(dot(ns, normalize(FILL_DIR)), 0.0)
+  let dome = DOME * (0.22 + 0.29 * max(ns.y, 0.0))
+  let rim_dir = normalize(RIM_DIR)
+  let rim = RIM * (rim_gain * 0.68 * max(dot(ns, rim_dir), 0.0))
+  let visibility = (0.27 + 0.73 * occ.x) * cavity
+  let spec_key = bone_spec(ns, t, sun, v, rough, aniso) * (key_gain * shadow * smoothstep(0.0, 0.085, ndl))
+  let spec_rim = bone_spec(ns, t, rim_dir, v, rough, aniso) * (0.25 * rim_gain * visibility)
+    * smoothstep(0.0, 0.085, dot(n, rim_dir))
+  # Thin brow rims carry a little warm transmission, shaded by the volume and the map.
+  let thin = (1.0 - smoothstep(0.20, 0.69, geom.w)) * (1.0 - pocket) * bone
+  let scatter = [0.030, 0.012, 0.004] * (thin * smoothstep(-0.48, -0.04, dot(ns, sun))
+    * (1.0 - smoothstep(-0.04, 0.35, dot(ns, sun))) * visibility)
+  color * (0.318309886 * cavity) * (key + (fill + dome + rim) * visibility)
+    + KEY * spec_key + RIM * spec_rim + scatter
+}

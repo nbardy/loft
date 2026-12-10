@@ -1,0 +1,173 @@
+# Rhino textile and saddle, behemoth plate harness and tow chains.
+use self::war_animals_body::{RHINO, RHINO_YAW, RHINO_RUMP, RHINO_WITHERS, RHINO_GIRTH, RHINO_RELIEF, BEHEMOTH, BEHEMOTH_YAW, BASALT, BRONZE, BRASS, LEATHER, IRON, bell, sabs, axial_point, siege_skin, turn}
+use self::war_animals_head::{Fitting}
+use stdlib::geometry::strand::{bez3, bez3_tan, tip_round_s, strand_v3}
+
+# Three drape crests run down from the saddle and deepen where the cloth hangs free.
+fn cloth_fold(u: f, side: f) -> f {
+  let shift = 0.055 * side * side + 0.025 * side
+  let t = u - shift
+  bell((t - 0.24) / 0.085) + 0.75 * bell((t - 0.53) / 0.11) + 0.59 * bell((t - 0.80) / 0.085)
+}
+
+fn caparison_point(u: f, v: f) -> v3 {
+  let side = 2.0 * v - 1.0
+  let hem = smoothstep(0.58, 1.0, sabs(side))
+  let folds = cloth_fold(u, side)
+  let z = -1.41 + 1.94 * u + 0.063 * sin(u * TAU * 0.5) * hem
+  let around = 0.25 + side * (0.247 + hem * (0.010 + 0.012 * folds))
+  let along = (z - RHINO_RUMP.z) / (RHINO_WITHERS.z - RHINO_RUMP.z)
+  let skin = axial_point(along, around, RHINO_RUMP, RHINO_WITHERS, RHINO_GIRTH, RHINO_RELIEF)
+  let clearance = 0.043 + (0.014 + 0.028 * hem) * folds
+  let lift = [-cos(TAU * around), sin(TAU * around), 0.0] * clearance
+  skin + lift + [0.0, -hem * (0.088 + 0.030 * folds), 0.0]
+}
+
+pub kind Caparison @World () {
+  surface(u, v) grid 130x96 {
+    [RHINO + turn(caparison_point(u, v), RHINO_YAW)]@World
+  }
+  material(p, n, uv) {
+    let edge_v = min(uv.y, 1.0 - uv.y)
+    let edge_u = min(uv.x, 1.0 - uv.x)
+    let binding = 1.0 - smoothstep(0.013, 0.023, min(edge_u, edge_v))
+    let stitch = bell((edge_v - 0.032) / 0.010) * smoothstep(-0.2, 0.5, sin(uv.x * TAU * 27.0))
+    let folds = cloth_fold(uv.x, 2.0 * uv.y - 1.0)
+    let cloth = mix([0.018, 0.040, 0.097], [0.026, 0.068, 0.155], 0.17 + 0.49 * folds)
+    let border = max(binding, 0.37 * stitch)
+    ggx(mix(cloth, [0.24, 0.14, 0.054], border), mix(0.94, 0.82, border), border * 0.19)
+  }
+}
+
+# The saddle tree has an open seat between turned rails; the same curved loft
+# gives the leather lashings enough thickness to roll over the drums.
+pub kind TackStrand @World (a: v3, b: v3, c: v3, up: v3, cross_section: v2, colour: rgb, metal: f, carved: f) {
+  surface(u, v) grid 34x24 {
+    let taper = tip_round_s(u, 0.10) * tip_round_s(1.0 - u, 0.10)
+    let groove = 1.0 - carved * 0.14 * bell((sin(u * TAU * 3.0) - cos(v * TAU)) / 0.36)
+    let point = strand_v3(bez3(u, a, b, c), bez3_tan(u, a, b, c), up, v,
+                          cross_section.x * taper * groove, cross_section.y * taper * groove, -0.18)
+    [RHINO + turn(point, RHINO_YAW)]@World
+  }
+  material(p, n, uv) {
+    let grain = sin(TAU * (uv.y * 9.0 + 0.27 * sin(uv.x * 10.0))) * sin(uv.x * TAU * 1.5)
+    ggx(colour * (0.92 + 0.15 * carved * grain), 0.72 - 0.13 * metal, metal)
+  }
+}
+
+pub kind Kettledrum @World (at: v3) {
+  surface(u, v) grid 40x36 {
+    # One lathe, from bowl bottom through the rolled lip and back over the taut head.
+    let a = v * TAU
+    let bowl = tip_round_s(u, 0.63)
+    let head = 1.0 - smoothstep(0.76, 1.0, u)
+    let lip = bell((u - 0.735) / 0.047)
+    let ring = (0.298 + 0.021 * lip) * bowl * head
+    let y = -0.33 + 0.33 * smoothstep(0.0, 0.73, u) + 0.021 * lip
+          + 0.028 * smoothstep(0.74, 0.96, u)
+    [RHINO + turn(at + [ring * cos(a), y, ring * sin(a)], RHINO_YAW)]@World
+  }
+  material(p, n, uv) {
+    let skin = smoothstep(0.765, 0.800, uv.x)
+    let facets = sin(TAU * uv.x * 10.0 + cos(TAU * uv.y * 14.0)) * cos(TAU * uv.y * 13.0)
+    let lip = bell((uv.x - 0.718) / 0.048)
+    let bowl = mix([0.182, 0.069, 0.026], BRONZE, 0.43 + 0.41 * lip + 0.06 * facets)
+    let parchment = mix([0.68, 0.55, 0.34], [0.49, 0.35, 0.19], 0.22 + 0.13 * facets)
+    ggx(mix(bowl, parchment, skin), mix(0.58, 0.87, skin), (1.0 - skin) * 0.72)
+  }
+}
+
+# Sample the hide at every point. Adjacent shells use the same sweep
+# and disjoint axial spans, even where the side edges curve backward.
+pub kind DorsalPlate @World (center: f, half_span: f, wrap: f, rise: f) {
+  surface(u, v) grid 46x28 {
+    let side = 2.0 * u - 1.0
+    let angle = TAU * v
+    let cap = tip_round_s(u, 0.12) * tip_round_s(1.0 - u, 0.12)
+    let line = center + half_span * cos(angle) * cap - 0.19 * side * side + 0.026 * side
+    let around = 0.25 + wrap * side
+    let a = TAU * around
+    let bevel = 0.011 * cos(angle) * cap
+    let offset = 0.032 + (0.017 + rise * sin(angle) + bevel) * cap
+    let p = siege_skin(line, around) + offset * [-cos(a), sin(a), 0.0]
+    [BEHEMOTH + turn(p, BEHEMOTH_YAW)]@World
+  }
+  material(p, n, uv) {
+    let angle = uv.y * TAU
+    let bevel = bell(sin(angle) / 0.27)
+    let shoulder = bell((uv.x - 0.49) / 0.36)
+    let slate = BASALT * (0.87 + 0.22 * shoulder + 0.30 * bevel)
+    ggx(slate, 0.79 - 0.14 * bevel, 0.0)
+  }
+}
+
+# Also used for the draft rings and the alternating links. The ellipse axes
+# include the half-extents, while tube.x and tube.y set the rounded radial and axial bevels.
+pub kind IronLoop @World (at: v3, major: v3, minor: v3, tube: v2) {
+  surface(u, v) grid 36x16 {
+    let a = u * TAU
+    let center = at + major * cos(a) + minor * sin(a)
+    let tan = -major * sin(a) + minor * cos(a)
+    let up = cross(major, minor)
+    let b = v * TAU
+    let flatten = 1.0 + 0.14 * (1.0 - cos(4.0 * b))
+    let p = strand_v3(center, tan, up, v, tube.x * flatten, tube.y * flatten, 0.0)
+    [BEHEMOTH + turn(p, BEHEMOTH_YAW)]@World
+  }
+  material(p, n, uv) {
+    let scale = 0.5 + 0.5 * sin(TAU * (uv.x * 11.0 + uv.y * 2.0))
+    let edge = smoothstep(0.7, 0.99, abs(sin(TAU * uv.y)))
+    let forge = mix([0.071, 0.065, 0.060], IRON, 0.40 + 0.42 * edge + 0.07 * scale)
+    ggx(forge, 0.70 - 0.22 * edge, 0.76)
+  }
+}
+
+pub build fn barding(side: f) {
+  let timber = [0.175, 0.074, 0.032]
+  let drum = [side * 0.83, 1.92 + 0.045 * side, -0.35 + 0.07 * side]
+  emit Kettledrum(at: drum)
+  emit TackStrand(a: [side * 0.34, 2.30, -0.94], b: [side * 0.44, 2.10, -0.37], c: [side * 0.37, 2.37, 0.21],
+    up: [0.0, 1.0, 0.0], cross_section: [0.088, 0.067], colour: timber, metal: 0.0, carved: 1.0)
+  emit TackStrand(a: [side * 0.408, 2.27, -0.83], b: [side * 0.485, 2.12, -0.34], c: [side * 0.433, 2.31, 0.10],
+    up: [0.0, 1.0, 0.0], cross_section: [0.026, 0.032], colour: BRONZE, metal: 0.72, carved: 0.0)
+  emit TackStrand(a: [side * 0.38, 2.23, -0.22], b: drum + [side * 0.65, 0.14, 0.20],
+    c: drum + [side * 0.10, -0.30, 0.14], up: [0.0, 0.0, 1.0],
+    cross_section: [0.027, 0.046], colour: LEATHER, metal: 0.0, carved: 0.0)
+  emit TackStrand(a: [side * 0.38, 2.23, -0.57], b: drum + [side * 0.64, 0.11, -0.22],
+    c: drum + [side * 0.12, -0.31, -0.15], up: [0.0, 0.0, 1.0],
+    cross_section: [0.027, 0.044], colour: LEATHER, metal: 0.0, carved: 0.0)
+  build for i in 0..12 {
+    let along = (f32(i) + 0.5) / 12.0
+    let hem = caparison_point(along, 0.5 + 0.5 * side)
+    let length = 0.031 + 0.017 * cloth_fold(along, side)
+    emit Fitting(o: RHINO, yaw: RHINO_YAW, at: hem + [side * 0.005, -length * 0.74, 0.0],
+      radii: [0.013, length, 0.016], colour: BRONZE, rough: 0.80, metal: 0.30)
+  }
+}
+
+fn chain_line(t: f, side: f) -> v3 {
+  # Follow the relocated eye at the shoulder and merge into the original ground run.
+  let lead = 0.13 * (1.0 - smoothstep(0.0, 0.24, t))
+  [side * (0.94 + lead + 0.38 * smoothstep(0.0, 0.19, t) + (0.09 + side * 0.05) * sin(0.5 * TAU * t)),
+    0.086 + 1.51 * (1.0 - t) * (1.0 - t) * (1.0 - t),
+    0.64 - (2.76 + side * 0.11) * t]
+}
+
+pub build fn tow_chain(side: f) {
+  emit Fitting(o: BEHEMOTH, yaw: BEHEMOTH_YAW, at: [side * 1.018, 1.60, 0.61], radii: [0.109, 0.142, 0.126],
+    colour: IRON, rough: 0.62, metal: 0.76)
+  emit IronLoop(at: [side * 1.105, 1.52, 0.57], major: [0.0, 0.121, 0.0],
+    minor: [0.0, 0.0, 0.104], tube: [0.027, 0.026])
+  build for i in 0..21 {
+    # Closer spacing down the steep shoulder keeps adjacent links interlocked.
+    let f = f32(i) / 20.0
+    let t = 0.018 + 0.966 * (0.70 * f + 0.30 * f * f)
+    let tangent = normalize(chain_line(t + 0.005, side) - chain_line(t - 0.005, side))
+    let flat = normalize(cross(tangent, [0.0, 1.0, 0.0]))
+    let vertical = cross(flat, tangent)
+    let angle = f32(i) * TAU * 0.25 + 0.18 * sin(f * TAU)
+    let across = flat * cos(angle) + vertical * sin(angle)
+    emit IronLoop(at: chain_line(t, side), major: tangent * 0.105,
+      minor: across * 0.048, tube: [0.017, 0.017])
+  }
+}
