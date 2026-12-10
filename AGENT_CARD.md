@@ -1,6 +1,6 @@
 # Writing Loft v1.0
 
-Read [the one-shot hero recipe](docs/LOFT_QUICKSTART.md) first, [Meta-Engine Philosophy & Anti-Patterns](design_docs/meta_engine.md) before touching architecture, and [the stdlib index](stdlib/INDEX.md) for module paths and exports. From the checkout, run `target/lab/loft context --section geometry` for public signatures. Other sections include `sculpt`, `pbr`, `engines`, `motion`, `core`, `styles`, `passes` and `cull`.
+Read [the one-shot hero recipe](docs/LOFT_QUICKSTART.md) first, [the Consumer & Meta-Engine Context Guide](docs/LOFT_CONSUMER_CONTEXT.md) for shape-aware raymarched detail, 4D Continuum Materials, crowds, unified 3D audio, visual-reflection loops, and `crates/` navigation, [Meta-Engine Philosophy & Anti-Patterns](design_docs/meta_engine.md) before touching architecture, and [the stdlib index](stdlib/INDEX.md) for module paths and exports. From the checkout, run `target/lab/loft context --section geometry` for public signatures. Other sections include `sculpt`, `pbr`, `engines`, `motion`, `core`, `styles`, `passes` and `cull`.
 
 ## Build the scene
 
@@ -10,7 +10,8 @@ Read [the one-shot hero recipe](docs/LOFT_QUICKSTART.md) first, [Meta-Engine Phi
 
 | Need | Where to start under `stdlib/` |
 | --- | --- |
-| **Multi-scale hero materials (0.2 mm → 20 m, pure code)** | Start with **`materials/continuum.{loft,wgsl}`** (`2×256²` linear-moment pyramid, 3.33 MiB, `0 LOC` in `crates/`), [design_docs/continuum_materials.md](design_docs/continuum_materials.md), and skill [continuum-pbr-craft](.agents/skills/continuum-pbr-craft/SKILL.md). Wrap existing winning shaders (`bark_wood_study.wgsl`, `granite_study.wgsl`, `woven_cloth.wgsl`) rather than rewriting from scratch. |
+| **Multi-scale hero materials & 4D geometry-aware surfaces** | Start with **`materials/continuum.{loft,wgsl}`** (`2×256²` linear-moment pyramid, 3.33 MiB, `0 LOC` in `crates/`) paired with **`sdf/shape_detail.loft`** (joint creases, stepped hide/armor plates, curvature wear/grime, contact-seam chafe, height-aware mud/dust, arc growth rings). See [docs/LOFT_CONSUMER_CONTEXT.md](docs/LOFT_CONSUMER_CONTEXT.md), [design_docs/continuum_materials.md](design_docs/continuum_materials.md), and skills [continuum-pbr-craft](.agents/skills/continuum-pbr-craft/SKILL.md) + [sdf-character-craft](.agents/skills/sdf-character-craft/SKILL.md). |
+| **100k crowds, melee clash, ragdolls & unified 3D spatial audio** | `crowd/{combat_sim,clash_physics,mesh_crowd}.loft`, `physics/ragdoll.loft`, and `audio/{bus,crowd_bus,signal,spatial/spatial_pipeline}.loft` baked with `target/lab/loft-tools av-bake` + `tools/audio_qa/math_critic.py`. See [docs/LOFT_CONSUMER_CONTEXT.md](docs/LOFT_CONSUMER_CONTEXT.md). |
 | **Material & character look-dev studies** | Follow [docs/STUDIES.md](docs/STUDIES.md) for standardized multi-bounce HDR shader-ball/slab studies, anchored zooms, PBR AOVs, Sets of Golems, and pairwise branching/reflection. |
 | Imported CC0 / static PBR packs | `materials/pbr_pack` for mipmapped PBR, Toksvig roughness and Heitz–Neyret untiling. Use `tools/fetch_cc0_packs.py` and `tools/import_{pbr_pack,mtlx,blend,shader,shadergraph,fal_patina}.py` for CC0, image maps, MaterialX, Blender, GLSL/SPIR-V/Shadertoy, Unity ShaderGraph and fal.ai. |
 | Procedural stone, cedar, volcanic glass (legacy/wrapping base) | [six-line material studio and seven specimens](docs/TEXTURE_CRAFT_GUIDE.md#photograph-a-material-in-six-lines) (`textures/{granite_study,bark_wood_study}.wgsl`); promote into `materials/continuum` for multi-scale 3D heroes. |
