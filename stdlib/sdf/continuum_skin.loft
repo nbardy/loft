@@ -1,0 +1,107 @@
+# Tangents are orthonormal in the current configuration. The finite difference
+# measures a secant metric; for an affine inverse map it is the exact metric.
+# context Recover largest and smallest stretch, area stretch and compression angle from three inverse-warp samples (eps > 0, independent secants).
+pub fn skin_deformation_strain(x0: rgb, x_t: rgb, x_b: rgb, eps: f) -> v4 {
+  let jt=(x_t-x0)/eps
+  let jb=(x_b-x0)/eps
+  let a=dot(jt,jt)
+  let b=dot(jt,jb)
+  let c=dot(jb,jb)
+  let gap=length([a-c,2*b])
+  let mu=0.5*(a+c+gap)
+  # The Gram determinant via the cross product avoids subtracting close eigenvalues.
+  let jac=length(cross(jt,jb))
+  let major=sqrt(mu)
+  let angle=0.5*atan2(2*b,select(a-c,1.0,gap==0))
+  v4(major/jac,1/major,1/jac,angle)
+}
+
+# For constant thickness and cap, L <= L(d) + thickness * L(area) / min(area)^2.
+# context Displace the outer face of a volume-preserving layer with positive area ratio and nonnegative thickness and travel cap.
+pub fn incompressible_skin_bulge(d_rest: m, area_ratio: f, thickness_m: m, max_bulge: m) -> m {
+  d_rest-layer_offset(1/area_ratio,thickness_m,max_bulge)
+}
+
+fn layer_offset(inv_area:f,thickness_m:m,max_bulge:m)->m {
+  clamp((inv_area-1)*thickness_m,-max_bulge,max_bulge)
+}
+
+# The reciprocal of strain.z is the area of the inverse differential's
+# parallelogram. Working with it directly avoids two reciprocals in trace bounds.
+# context Return signed thickness gain from two inverse-gradient columns for use directly inside a bonded volumetric pose warp.
+pub fn incompressible_skin_lamina(jt:rgb,jb:rgb,thickness_m:m,max_bulge:m)->m {
+  layer_offset(length(cross(jt,jb)),thickness_m,max_bulge)
+}
+
+# freq is cycles per material metre. For a fixed modulus ratio the classical
+# film-on-substrate wavelength scales linearly with film thickness: pass 1/(k*h).
+# context Return signed fold height and compressed valley coverage with a smooth onset at two percent shortening.
+pub fn compression_buckle_relief(phase_coord: f, compress_ratio: f, freq: f, max_depth: m) -> v2 {
+  let wave=buckle_wave(TAU*phase_coord*freq,buckle_amplitude(compress_ratio))
+  [max_depth*wave.x,wave.z]
+}
+
+fn buckle_amplitude(ratio:f)->f {
+  let shortening=clamp(1-ratio,0,0.65)
+  shortening*smoothstep(0.02,0.10,shortening)
+}
+
+# Height, derivative with respect to phase, and valley coverage.
+fn buckle_wave(phase:f,amp:f)->rgb {
+  let c=cos(phase)
+  let valley=0.5+0.5*c
+  [amp*(0.25-c-0.5*c*c),amp*sin(phase)*(1+c),amp*valley*valley]
+}
+
+# context Transport a rest-space dermal slope and a stationary fold carrier with two independent inverse-warp columns (positive cells/metre).
+pub fn transported_dermis_normal(x_rest: rgb,n: rgb,t_vec: rgb,b_vec: rgb,jt: rgb,jb: rgb,strain: v4,base_scale: f,strength: f) -> v4 {
+  let grad=dermis_slope(x_rest,base_scale)
+  let axis=t_vec*cos(strain.w)+b_vec*sin(strain.w)
+  let material_axis=normalize(jt*cos(strain.w)+jb*sin(strain.w))
+  # Anchor each plane wave in material space. Blending eight local origins
+  # bounds phase travel as the axis turns; the wavefronts share the measured
+  # compression direction even on a diagonal. A sign flip leaves the normal
+  # unchanged because the height is even and its slope is odd.
+  let tile=x_rest*(0.12*base_scale)
+  let local=tile-floor(tile)
+  let w=local*local*(rgb(3)-2*local)
+  let amp=buckle_amplitude(strain.y)
+  var folds=rgb(0)
+  for i in 0..8 {
+    let off=[f32(i&1u),f32((i>>1u)&1u),f32((i>>2u)&1u)]
+    let basis=rgb(1)-abs(w-off)
+    let phase=2*TAU*dot(local-off,material_axis)
+    folds=folds+buckle_wave(phase,amp)*(basis.x*basis.y*basis.z)
+  }
+  let cell_tilt=t_vec*dot(jt,grad)+b_vec*dot(jb,grad)
+  v4(normalize(n-strength*(cell_tilt+axis*(4*folds.y))),folds.z)
+}
+
+# context Evaluate dermal cells and buckles for a coaxial deformation; use transported_dermis_normal when the material frame rotates.
+pub fn material_space_dermis_normal(x_rest: rgb,n: rgb,t_vec: rgb,b_vec: rgb,strain: v4,base_scale: f,strength: f) -> v4 {
+  let u=t_vec*cos(strain.w)+b_vec*sin(strain.w)
+  let v=b_vec*cos(strain.w)-t_vec*sin(strain.w)
+  let jt=u*(cos(strain.w)/strain.y)-v*(sin(strain.w)/strain.x)
+  let jb=u*(sin(strain.w)/strain.y)+v*(cos(strain.w)/strain.x)
+  transported_dermis_normal(x_rest,n,t_vec,b_vec,jt,jb,strain,base_scale,strength)
+}
+
+fn dermis_slope(p: rgb,scale: f) -> rgb = wgsl(p: rgb,scale: f) -> rgb {
+  let chart=p*scale*vec3f(0.9,1.35,1.05)+0.20*sin(p.yzx*8.0);
+  let cell=floor(chart);
+  let f=fract(chart);
+  var first=10.0; var second=10.0;
+  var a=vec3f(0); var b=vec3f(0);
+  for(var k=-1;k<=1;k++){for(var j=-1;j<=1;j++){for(var i=-1;i<=1;i++){
+    let off=vec3f(f32(i),f32(j),f32(k));
+    let h=cell+off;
+    let rnd=fract(sin(vec3f(dot(h,vec3f(17.2,37.1,14.8)),dot(h,vec3f(61.7,19.2,33.8)),dot(h,vec3f(12.2,53.9,92.3))))*4375.71);
+    let d=f-off-0.18-0.64*rnd;
+    let r=dot(d,d);
+    if(r<first){second=first;b=a;first=r;a=d;}else if(r<second){second=r;b=d;}
+  }}}
+  let grad=(b*inverseSqrt(max(second,0.00001))-a*inverseSqrt(max(first,0.00001)));
+  let pulled=grad*vec3f(0.9,1.35,1.05)+(1.6/scale)*grad.zxy*cos(p*8.0);
+  let slope=pulled*(1.0-smoothstep(0.035,0.22,sqrt(second)-sqrt(first)));
+  return slope;
+}

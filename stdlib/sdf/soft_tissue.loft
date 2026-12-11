@@ -1,0 +1,102 @@
+# Negative-inside soft-tissue fields. Lengths and seam stations are metres.
+# Shape controls and landmarks are point-invariant except for the explicit masks
+# and input fields. Mask slopes are measured per metre in the caller's space.
+# These are implicit fields; compose their derived slopes when sphere tracing.
+use stdlib::sdf::shape_detail::{dynamic_join}
+use stdlib::sdf::solid::{capsule}
+
+# context Settle the lower envelope below belly_y, with a shallower lateral bulge and a deeper ventral drop.
+pub fn gravity_blubber_sag[S](p:p3@S, d_core:m, belly_y:m, sag_drop:m, side_bulge:m, mask:f)->m {
+  let sag=max(sag_drop,0)
+  let flank=max(side_bulge,0)
+  let depth=belly_y-p.y
+  # Start expanding the sides near the waterline. Add most of the weight a
+  # little lower. Each quintic contributes at most 1.875/5 to the slope.
+  let w=max(5*(sag+flank),1e-5)
+  let relief=flank*smootherstep(0,w,depth)+sag*smootherstep(0,w,depth-0.22*w)
+  # For fixed mask the vertical increment is <= 0.375; a spatial mask
+  # additionally contributes at most (sag+flank)*L(mask).
+  d_core-relief*clamp(mask,0,1)
+}
+
+# context Suspend a rounded tapered apron along the horizontal chin-to-chest chord; throat_b controls the quadratic height and lateral bow.
+pub fn hanging_dewlap_wattle[S](p:p3@S, chin_a:p3@S, throat_b:p3@S, chest_c:p3@S, drop_curve:m, thickness:m, pleat_count:f)->m {
+  let chord=chest_c-chin_a
+  let span=length([chord.x,chord.z])
+  let r=max(thickness,1e-5)
+  if span < 1e-5 {
+    # End-on attachments have no horizontal drape axis. Carry the skin
+    # through the throat landmark so both attachments still meet the hide.
+    return min(capsule(p,chin_a,throat_b,r),capsule(p,throat_b,chest_c,r))
+  }
+  let axis=[chord.x,chord.z]/max(span,1e-5)
+  let delta=p-chin_a
+  let along=delta.x*axis.x+delta.z*axis.y
+  let t=clamp(along/max(span,1e-5),0,1)
+  let rise=chord.y*t
+  let mid=throat_b-chin_a
+  let center=2*t-1
+  let bow=0.5*(1-center*center)
+  let top=rise+bow*(mid.y-0.5*chord.y)
+  let bend=mid.z*axis.x-mid.x*axis.y
+  let offset=bow*bend
+  let crosswise=delta.z*axis.x-delta.x*axis.y-offset
+  # Quadratic sag vanishes at both roots. A small asymmetric bias leaves
+  # more tissue toward the brisket and moves the low point off centre.
+  let depth=max(drop_curve,0)*2*bow*(0.78+0.36*t)
+  let below=delta.y-top
+  # Normalize the two graph residuals by bounds on their longitudinal
+  # slopes. |bow'| <= 2/span and |(depth/drop)'| <= 4.92/span.
+  let top_slope=(abs(chord.y)+2*abs(mid.y-0.5*chord.y))/max(span,1e-5)
+  let lip_slope=top_slope+4.92*max(drop_curve,0)/max(span,1e-5)
+  let vertical_base=(-below-depth)/(1+lip_slope)
+  let end=max(max(-along,along-span),0)
+  let count=clamp(pleat_count,0,8)
+  let phase=TAU*count/max(span,1e-5)
+  let amp=min(min(0.30*r,0.09*span),0.68/max(phase,1e-5))
+  # Run the compression lines diagonally from jaw to brisket. The
+  # upper edge and lower rim inherit the same station as the sides.
+  let flute=amp*(2*bow)*cos(phase*(along+0.86*delta.y))
+  # Round a thin curtain with a smaller bead at the hem. Separating its
+  # rounding radius from its width avoids swelling the underside of the jaw.
+  let edge=0.26*r
+  let vertical=max(max(below/(1+top_slope),vertical_base-0.12*flute),0)
+  let width=0.45*r+min(0.55*r,0.24*span)*t
+  let side=(abs(crosswise)-width-flute+edge)/(1+2*abs(bend)/max(span,1e-5))
+  # For fixed landmarks L(end) <= 1. Width taper costs
+  # <= 0.24, the bow envelope <= 0.36, and the wave <= 0.68*length([1,0.86]).
+  # Thus L(side) < 2.50 and L(vertical) < 1.16 including the rippled rim.
+  # The norm of the three fields consequently has L < 2.94.
+  length([end,vertical,max(side,0)])-edge
+}
+
+# context Join body and limb at their medial crease with two to four fading rolls across a signed distance band.
+pub fn junction_blubber_folds(d_body:m,d_limb:m,fold_dir_mask:f,k_attach:m,k_crease:m,tier_count:f,roll_h:m,band_w:m)->m {
+  let w=max(band_w,1e-5)
+  let mask=clamp(fold_dir_mask,0,1)
+  let base=dynamic_join(d_body,d_limb,k_attach,k_crease,mask)
+  let u=clamp((d_body-d_limb)/w,-1,1)
+  let tiers=floor(clamp(tier_count,2,4))
+  let upper=floor(0.5*tiers)
+  let lower=tiers-upper
+  let freq=TAU*lower
+  # For an odd count the extra roll lies on the positive (limb) side.
+  # Both phases meet with zero height and zero gradient at the pinch.
+  let phase=max(TAU*upper*u,freq*u)
+  let envelope=1-smootherstep(0,1,abs(u))
+  let wave=0.5-0.5*cos(phase)
+  # The product slope in u is <= 1.875 + freq/2 + 0.25.
+  # Clipping the relief by mask decouples its gradient from the wave.
+  let h=min(max(roll_h,0),0.72*w/(2.125+0.5*freq))
+  base-h*min(mask,envelope*wave*(0.75+0.25*u))
+}
+
+# context Bunch hide above signed shelf seam_d=0, with a short rounded lip and a longer uphill release.
+pub fn subcutaneous_weight_pocket(d_body:m,seam_d:m,pocket_h:m,overhang_w:m)->m {
+  let w=max(overhang_w,1e-5)
+  let h=min(max(pocket_h,0),0.36*w)
+  # Disjoint rise and fall intervals bound the extra slope by 1.875*h/w.
+  let lift=smootherstep(-0.35*w,0.65*w,seam_d)
+  let release=1-smootherstep(0.65*w,3.4*w,seam_d)
+  d_body-h*min(lift,release)
+}

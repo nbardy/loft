@@ -1,0 +1,45 @@
+use stdlib::sdf::solid::{chamfer_inter}
+use stdlib::sdf::shape_detail::{strap_pinch_join}
+
+# Distances are negative inside. Dimensions and tension are point-invariant.
+# Shell thickness and clearance are in field units (metres for a true distance).
+# A chamfer only removes material, so every occupied point still satisfies
+# clearance <= d_body <= clearance + thick. L <= max(B,T,(B+T)/sqrt(2))
+# for body and trim Lipschitz constants B,T.
+# context Fit a beveled plate to the exterior of a body, inside signed trim_d.
+pub fn conformal_armor_plate(d_body:m, trim_d:m, clearance:m, thick:m, lip_bevel:m)->m {
+  let wall=max(thick,0)
+  let shell=abs(d_body-max(clearance,0)-0.5*wall)-0.5*wall
+  chamfer_inter(shell,trim_d,min(max(lip_bevel,0),0.5*wall))
+}
+
+# context Wrap an offset shell in a ribbon centered on the supplied signed plane.
+pub fn conformal_strap_sdf(d_body:m, ribbon_plane_d:m, half_w:m, thick:m, clearance:m, bevel_r:m)->m {
+  conformal_armor_plate(d_body,abs(ribbon_plane_d)-half_w,clearance,thick,bevel_r)
+}
+
+# The caller supplies the signed support below a spanning curve (e.g. a
+# catenary through two anchors). The convex combination never exceeds d_body,
+# so even the interpolated underside cannot enter the body. This is a static
+# unilateral contact model; tension selects how much of the span is engaged.
+# context Fit a ribbon to a prescribed bridge at full tension and the hide at zero tension.
+pub fn catenary_bridged_strap(d_body:m, ribbon_plane_d:m, bridge_d:m, half_w:m, thick:m, clearance:m, tension:f)->m {
+  let t=clamp(tension,0,1)
+  let support=(1-t)*d_body+t*min(d_body,bridge_d)
+  conformal_strap_sdf(support,ribbon_plane_d,half_w,thick,clearance,0.2*thick)
+}
+
+# Evaluate on the candidate contact interface. Both surfaces must be nearby;
+# equal distances far from the interface carry no load. Positive tension is
+# supplied by the caller. The compact ramp vanishes beyond the contact band.
+# context Estimate contact from two signed surface distances within band_w.
+pub fn contact_load_mask(d_body:m, d_strap:m, band_w:m)->f {
+  clamp(1-max(abs(d_body),abs(d_strap))/max(band_w,1e-5),0,1)
+}
+
+# d_strap here is the lateral signed footprint (negative across the webbing).
+# Blend only the bounded displacement to avoid duplicating L(d_body).
+# context Indent a loaded footprint and raise hide beside its two edges.
+pub fn loaded_flesh_response(d_body:m, d_strap:m, load_mask:f, indent:m, bulge:m, band_w:m)->m {
+  d_body+clamp(load_mask,0,1)*strap_pinch_join(0,d_strap,indent,bulge,band_w)
+}
