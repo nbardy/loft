@@ -1,5 +1,6 @@
+use stdlib::materials::anisotropic_dermis::{layered_pachyderm_dermis}
 use stdlib::sdf::soft_tissue::{hanging_dewlap_wattle,junction_blubber_folds}
-use self::dermis::{skin_pigment,skin_rough,hide_normal}
+use self::dermis::{skin_pigment,skin_rough}
 use self::materials::{hide}
 use self::support::{cinch}
 use self::pose::{rhino_rest_pose,pose_margin,swept_ray}
@@ -100,7 +101,7 @@ pub kind RhinoOrbit @World (at: p3@World,side: f) {
     let lip_edge=min(abs(h-(0.029-0.33*taper-0.075*q.x)),abs(h+0.026-0.30*taper+0.033*q.x))
     let wet=(1.0-smoothstep(0.0015,0.0055,lip_edge))*(1.0-smoothstep(0.059,0.082,taper))
     let lid=skin_pigment(p.xyz,0.0)*mix(1.0,0.55,wet)
-    let normal=hide_normal(p.xyz,n.xyz,[1,-0.19,0],1.45,0.42,34)
+    let normal=layered_pachyderm_dermis(p.xyz,n.xyz,[1,-0.19,0],1.15,0.42,0.38,34,0.55)
     let tilt=(normal-n.xyz)*(1.0-wet)*tissue
     ggx_bump(mix(eye,lid,tissue),mix(0.165,mix(skin_rough(p.xyz),0.22,wet),tissue),0.0,tilt) + cornea_window(1.0-tissue)
   }

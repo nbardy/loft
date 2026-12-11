@@ -134,24 +134,24 @@ fn pleats(q:p3@World,x:f,y:f,inner:f)->f {
 }
 fn loaded_foot(q:p3@World,wrist:f)->f {
   # A single column carries load into the sole. Its section widens below
-  # the ankle and the toe clefts stop behind the dorsal cuticle.
+  # the ankle into the common pad behind the digits.
   let h=clamp(q.y/0.47,0,1)
   let flare=(1-h)*(1-h)
   let axis=wrist*h+0.049*flare
   let radial=length([(q.x-axis)*0.92,q.z,max(q.y-0.425,0)])
-  let rings=joint_crease_fold(q,[0,0.29,0]@World,dir([0.15,0.985,0.075]@World),0.43,0.008,72)
-  let wall=radial-0.148-0.076*flare+rings
+  let rings=joint_crease_fold(q,[0,0.29,0]@World,dir([0.15,0.985,0.075]@World),0.43,0.012,78)
+  # Oblique rolls broaden around the sides and fade into the toe domes.
+  let station=q.y+0.14*q.z+0.22*(q.x-axis)
+  let roll=cos(92*station+0.72*sin(34*station+11*q.z))
+  let cuff=clamp((q.y-0.105)*10,0,1)*clamp((0.445-q.y)*12,0,1)
+  let wall=radial-0.148-0.076*flare+rings-0.009*cuff*roll
   let column=smax(wall,0.008-q.y,0.032)
-  let toe=length([(q.x-0.150)*0.78,q.z])-0.111
-  let wing=length([(q.x-0.110)*0.78,abs(q.z)-0.119])-0.091
-  let digits=smax(min(toe,wing),max(0.008-q.y,q.y-0.097+0.19*(q.x-0.15)),0.032)
-  let nail_edge=min(toe,wing)
-  let cuticle=length([nail_edge,q.y-0.075+0.12*(q.x-0.16)])-0.013
-  let pad=smin(column,smin(digits,cuticle,0.014),0.047)
-  let seam=abs(abs(q.z)-0.068-0.17*(q.x-0.18))
-  let width=0.018-0.139*q.y+0.052*(q.x-0.19)
-  let cleft=smin(width-seam,q.x-0.153-0.38*q.y,0.016)
-  smax(pad,cleft,0.007)
+  # Three convex digit domes merge into the pad. Their contact valleys
+  # terminate naturally where the loaded column takes over.
+  let toe=lobe(q,0.145,0.066,0,[0.156,0.100,0.090])
+  let wing=(length([(q.x-0.107)/0.144,(q.y-0.059)/0.092,(abs(q.z)-0.119)/0.082])-1)*0.082
+  let digits=smin(toe,wing,0.026)
+  smax(smin(column,digits,0.040),0.008-q.y,0.018)
 }
 fn step03_leg(q:p3@World,rear:f)->f {
     let elbow=mix(-0.23,0.22,rear)

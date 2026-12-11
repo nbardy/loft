@@ -1,3 +1,5 @@
+use stdlib::noise::cellular::{facet_site}
+use stdlib::noise::value::{fbm2,vnoise}
 # p is a rest-space offset in metres about the anatomical landmark. Slopes are
 # local differentials with the supplied frame and strain held fixed at the hit.
 
@@ -108,4 +110,51 @@ pub fn fold_crease_normal(p:rgb,n:rgb,fold_axis:rgb,fold_prox:f,freq:f,strength:
     let slope = 0.6*(2.0*trunk*trunk*trunk*sin(v)*b)+0.4*daughter;
     return normalize(n-slope*strength*smoothstep(0.0,1.0,fold_prox));
   }
+}
+
+# context Return primary crack, sub-crack, pebble crown and dry ridge coverage in [0,1].
+# p is in rest metres and base_scale is in cells/metre. The mask and normal
+# accept the same inputs. Normal, fold and relief gain affect the height
+# derivative only, keeping material coverage stationary during flexion.
+pub fn layered_pachyderm_masks(p:rgb,n:rgb,stretch_dir:rgb,stretch_ratio:f,fold_compress:f,pebble_mask:f,base_scale:f,strength:f)->v4 {
+  let axis=stretch_dir/max(length(stretch_dir),0.00001)
+  let q=(p-axis*dot(p,axis)*(1-1/max(0.5,stretch_ratio)))*max(base_scale,1)
+  let w=q*0.69
+  let warp=[fbm2(w),fbm2(w+[7,19,3]),fbm2(w+[11,2,13])]
+  let chart=q+1.65*(warp-rgb(0.5))
+  let island=facet_site(chart)
+  let fine=facet_site(q*2.8+0.85*warp+[2.2,0.3,7.8])
+  let primary=(1-smoothstep(0.008,0.045+0.10*warp.y,island.w))*(0.28+0.72*smoothstep(0.26,0.66,warp.z))
+  let hair=(1-smoothstep(0.012,0.16,fine.w))*(0.35+0.65*warp.x)
+  # Separate bead sites keep knobs from crowning every primary island.
+  let bead=p*52+0.38*warp
+  let seed=facet_site(bead)
+  let radius=0.28+0.32*vnoise(seed.xyz)
+  let cluster=smoothstep(0.25,0.61,fbm2(p*12))
+  let knob=(1-smoothstep(0,radius,length(bead-seed.xyz)))*cluster*clamp(pebble_mask,0,1)
+  let dust=clamp(0.85*knob+(1-primary)*(1-hair)*0.31*vnoise(island.xyz),0,1)
+  [primary,hair,knob,dust]
+}
+
+fn leather_height(p:rgb,n:rgb,axis:rgb,ratio:f,fold:f,pebbles:f,scale:f,strength:f)->f {
+  let m=layered_pachyderm_masks(p,n,axis,ratio,fold,pebbles,scale,strength)
+  let drift=fbm2(p*16)
+  let direction=axis/max(length(axis),0.00001)
+  let phase=dot(p,direction)*205+4.5*drift
+  let line=smoothstep(0.35,1,cos(phase))
+  let fiber_chart=(p-direction*dot(p,direction)*0.90)*235
+  let fiber=fbm2(fiber_chart+rgb(1.8*drift))
+  return -0.00092*m.x-0.00051*m.y+0.0058*m.z-(0.00048+0.0011*fold)*line+0.0028*fiber+0.00095*vnoise(p*440)
+}
+
+# context Perturb the supplied rest-space normal with two tangent height differences, measured in metres.
+pub fn layered_pachyderm_dermis(p:rgb,n:rgb,stretch_dir:rgb,stretch_ratio:f,fold_compress:f,pebble_mask:f,base_scale:f,strength:f)->rgb {
+  let t=skin_tangent(n,stretch_dir)
+  let b=cross(n,t)
+  let e=0.00065
+  let h=leather_height(p,n,stretch_dir,stretch_ratio,fold_compress,pebble_mask,base_scale,strength)
+  let ht=leather_height(p+t*e,n,stretch_dir,stretch_ratio,fold_compress,pebble_mask,base_scale,strength)
+  let hb=leather_height(p+b*e,n,stretch_dir,stretch_ratio,fold_compress,pebble_mask,base_scale,strength)
+  let g=((ht-h)*t+(hb-h)*b)*(strength/e)
+  normalize(n-g/max(1,length(g)/0.95))
 }

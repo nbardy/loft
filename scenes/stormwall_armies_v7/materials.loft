@@ -1,8 +1,7 @@
-use self::dermis::{hide_normal,hide_masks,crease_tilt,grit_tilt}
-use stdlib::materials::anisotropic_dermis::{morph_dermis_normal,morph_dermis_eval}
+use stdlib::materials::anisotropic_dermis::{layered_pachyderm_dermis,layered_pachyderm_masks}
 use self::support::{strap_edge,cinch_load}
 use self::pose::{rhino_rest_pose}
-use stdlib::materials::dermal_color::{voronoi_hide_mottle,anatomical_hide_palette}
+use stdlib::materials::dermal_color::{layered_hide_colorize}
 use stdlib::sdf::continuum_skin::{skin_deformation_strain,compression_buckle_relief}
 use stdlib::sdf::shape_detail::{ground_weather_masks,contact_seam_mask}
 param sculpt_view: f = 0 in 0..1
@@ -21,16 +20,11 @@ pub fn hide_surface(world_p:p3@World,p:p3@World,n:n3@World,bend:f,joint:f)->Bsdf
   let pleat=smoothstep(1.15,1.4,p.x)*(1-smoothstep(0.92,1.23,p.y))
   let knee=(1-smoothstep(0.025,0.16,min(abs(p.y-0.95),abs(p.y-0.46))))*leg
   let fold=max(under,max(knee,pleat))
-  let axis=mix(mix([1,0.22,0],[-0.48,1,0],fore),[0.18,1,0],leg)
-  let fan=normalize([0.57+0.52*q.y,0.87-0.95*q.x,0])
-  let crease=mix(fan,[1,0.12,0],max(head,leg))
-  let scale=16+10*leg+9*head
-  let stretch=1.84-0.62*head
-  let base=hide_normal(q,[0,0,1],axis,stretch,0,scale)
-  let compressed=hide_normal(q,[0,0,1],crease,1.32,0.88,scale)
-  let detail=normalize(mix(base,compressed,fold)+crease_tilt(q,[0,0,1],crease,fold,scale))
-  let masks=mix(hide_masks(q,axis,stretch,0,scale),hide_masks(q,crease,1.32,0.88,scale),fold)
-
+  let axis=normalize(mix([0.83,-0.51,0.18],[0.12,1,0.08],leg))
+  let scale=32+14*leg+13*head
+  let distal=1-smoothstep(0.35,0.68,p.y)
+  let shield=smoothstep(0.29,0.51,z)*smoothstep(1.08,1.30,p.y)
+  let pebbles=0.20+0.80*max(distal,max(knee,max(shield,head)))
   let ref=select([0,1,0],[0,0,1],abs(n.y)>0.9)
   let u=dir(v3(cross(ref,n.xyz))@World)
   let v=dir(v3(cross(n.xyz,u.xyz))@World)
@@ -45,31 +39,17 @@ pub fn hide_surface(world_p:p3@World,p:p3@World,n:n3@World,bend:f,joint:f)->Bsdf
   let phase=dot(q,rest_dir)
   let relief=compression_buckle_relief(phase,strain.y,8,0.018)
   let ahead=compression_buckle_relief(phase+0.0005,strain.y,8,0.018)
-  let slope=[detail.x,detail.y,0]/max(0.25,detail.z)
+  let rn=normalize(cross(jt,jb))
+  let detail=layered_pachyderm_dermis(p.xyz,rn,axis,1.14,fold,pebbles,scale,0.86)
+  let masks=layered_pachyderm_masks(p.xyz,rn,axis,1.14,fold,pebbles,scale,0.86)
+  let slope=detail/max(dot(detail,rn),0.25)-rn
   let tilt=u.xyz*dot(jt,slope)+v.xyz*dot(jb,slope)-direction*((ahead.x-relief.x)/0.0005)
   let grit=fbm2(p.xyz*[28,44,31])
   let seam=contact_seam_mask(strap_edge(p),0.033,grit-0.5)*cinch_load(p)*patina_wear
   let weather=ground_weather_masks(world_p,dir(n),mud_height,grit)
-  let mottled=voronoi_hide_mottle(p.xyz,1.55,18)
-  # The anisotropic evaluator supplies both the nearest plaque and its bisector.
-  # The short epidermal fissures around the nails and nasal root cross the
-  # larger plaques. Sample this chart in rest metres, including on front faces.
-  let distal=1-smootherstep(0.18,0.48,p.y)
-  let boss=smoothstep(1.84,2.02,p.x)*smoothstep(1.22,1.43,p.y)
-  let fine_skin=max(distal,boss)
-  var fine_tilt=rgb(0)
-  var cell=masks
-  if fine_skin>0.001 {
-    let flow=mix([0,1,0],[1,0.27,0],boss)
-    let normal=morph_dermis_normal(p.xyz,n.xyz,flow,1.33,0.12,104,0.27)
-    let fine=morph_dermis_eval(p.xyz,n.xyz,flow,1.33,0.12,104,0.27)
-    fine_tilt=(normal-n.xyz)*0.57*fine_skin
-    cell=mix(masks,fine,0.68*fine_skin)
-  }
-  let pigment=[mottled.x,cell.z,cell.x,mottled.w]
-  let recess=max(max(0.70*under,clamp(joint,0,1)),max(pleat*(0.24+0.76*masks.y),0.86*smoothstep(0.02,0.24,relief.y)))
+  let recess=max(max(0.70*under,clamp(joint,0,1)),max(0.30*pleat,0.86*smoothstep(0.02,0.24,relief.y)))
   let depth=1-(1-recess)*(1-0.58*smoothstep(1.5,18,-bend))*(1-0.35*seam)
-  let surface=anatomical_hide_palette(p.xyz,n.xyz,pigment,depth,smoothstep(4,26,bend),weather.x*(1-0.41*distal),weather.y,[0.135,0.151,0.161],[0.120,0.049,0.037],[0.245,0.146,0.078])
-  ggx_bump(mix(surface.xyz,[0.35,0.32,0.30],sculpt_view),clamp(surface.w,0.72,0.92),0,(tilt*(1-0.48*fine_skin)+fine_tilt+grit_tilt(p.xyz,n.xyz,[55,72,60],0.48))*surface_gain*(1-sculpt_view))
+  let surface=layered_hide_colorize(p.xyz,masks,depth,weather.x,weather.y,smoothstep(4,26,bend))
+  ggx_bump(mix(surface.xyz,[0.35,0.32,0.30],sculpt_view),surface.w,0,tilt*surface_gain*(1-sculpt_view))
 }
 pub fn hide(p:p3@World,n:n3@World)->Bsdf = hide_surface(p,rhino_rest_pose(p,time),n,0,0)

@@ -1,22 +1,3 @@
-use stdlib::materials::anisotropic_dermis::{morph_dermis_normal,morph_dermis_eval,fold_crease_normal}
-
-# The paired flanks share a lateral rest chart. Reproject its height slopes onto
-# the traced normal after sampling: the sharp SDF lip must not rotate the chart.
-fn on_hide(detail:rgb,n:rgb)->rgb {
-  let slope=[detail.x,detail.y,0]/max(detail.z,0.1)
-  return normalize(n+slope-n*dot(n,slope))
-}
-
-pub fn hide_normal(q:rgb,n:rgb,axis:rgb,stretch:f,fold:f,scale:f)->rgb {
-  on_hide(morph_dermis_normal(q,[0,0,1],axis,stretch,fold,scale,0.37),n)
-}
-pub fn hide_masks(q:rgb,axis:rgb,stretch:f,fold:f,scale:f)->v4 {
-  morph_dermis_eval(q,[0,0,1],axis,stretch,fold,scale,0.42)
-}
-pub fn crease_tilt(q:rgb,n:rgb,axis:rgb,fold:f,scale:f)->rgb {
-  on_hide(fold_crease_normal(q,[0,0,1],axis,fold,scale*1.31,0.27),n)-n
-}
-
 pub fn skin_pigment(p: rgb,siege: f) -> rgb {
   let cloud=fbm2(p*[3.8,5.2,4.2])
   let grain=fbm2(p*[30,54,38])

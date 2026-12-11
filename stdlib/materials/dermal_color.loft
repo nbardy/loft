@@ -63,3 +63,16 @@ pub fn anatomical_hide_palette(p:rgb,n:rgb,mottle:v4,fold_depth:f,wear_ridge:f,m
   let earth=dust_ochre*mix(0.80,0.42,wet)*(0.85+0.30*fbm2(p*24))
   v4(mix(fold.xyz,earth,mud),mix(rough+fold.w,0.88-0.19*wet,mud))
 }
+
+# context Apply mineral pigment and dust to shared fissure and bead masks; alpha is roughness.
+pub fn layered_hide_colorize(p:rgb,m:v4,fold:f,mud:f,dust:f,wear:f)->v4 {
+  let earth=fbm2(p*4.8)
+  let fleck=fbm2(p*179)
+  let host=mix([0.097,0.108,0.110],[0.192,0.176,0.144],earth)
+  let silt=mix([0.119,0.109,0.091],[0.235,0.212,0.167],earth)
+  let skin=mix(host,silt,clamp(mud+0.22*dust,0,1))*(0.67+0.66*fleck)
+  let cavity=1-(1-0.33*m.x)*(1-0.23*m.y)*(1-0.65*clamp(fold,0,1))
+  let shadow=mix(skin,[0.041,0.039,0.035],cavity)
+  let chalk=m.w*(0.34+0.47*fleck+0.16*mud)+0.07*wear
+  v4(mix(shadow,[0.32,0.294,0.238],chalk),clamp(0.78+0.07*fleck+0.09*m.w-0.04*cavity,0.74,0.94))
+}

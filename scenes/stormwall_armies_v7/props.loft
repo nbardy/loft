@@ -25,7 +25,7 @@ pub kind Horn @World (a: p3@World,b: p3@World,c: p3@World,r: f,tint: rgb) {
     let root=smootherstep(0.18,0.55,s+0.05*(fiber-0.5))
     let tip=smoothstep(0.79,0.99,s)
     let pigment=mix(mix([0.118,0.096,0.073],tint*1.19,root),[0.17,0.145,0.116],tip)
-    ggx_bump(pigment*(0.84+0.30*fiber+0.031*g.x),0.78-0.22*root-0.15*tip,0,grit_tilt([q.x-0.34*s*s,q.y,q.z],n.xyz,[112,7,112],1.16-0.66*tip))
+    ggx_bump(pigment*(0.84+0.30*fiber+0.031*g.x)*(1-0.32*(1-root)*smoothstep(0.68,0.94,strands)),0.78-0.22*root-0.15*tip,0,grit_tilt([q.x-0.34*s*s,q.y,q.z],n.xyz,[154,9,154],1.56-0.66*tip))
   }
 }
 fn crag(q: rgb,r: rgb,lean: f) -> f {
@@ -64,9 +64,10 @@ pub kind Hoof @World (at: p3@World,radii: rgb,tint: rgb,splay:f) {
     let grit=fbm2(p.xyz*[28,15,32])
     let seam=0.012+0.034*grit+0.013*sin(p.x*32.0+p.z*21.0)
     let clay=1.0-smoothstep(seam-0.009,seam+0.012,p.y)
-    let lamina=0.77+0.12*cos(95.0*(p.y+0.16*p.x)+2.7*grit)+0.18*grit
-    let horn=tint*lamina*(0.62+0.25*fbm2(p.xyz*[65,9,73]))
-    let earth=mix([0.058,0.038,0.024],[0.156,0.091,0.047],grit)
-    ggx_bump(mix(horn,earth,clay),0.64-0.15*clay,0.012,grit_tilt(p.xyz,n.xyz,[64,12,71],0.75+0.75*clay))
+    let grain=fbm2((p-at).xyz*[185,12,171])
+    let split=1-smoothstep(0.02,0.09,abs(grain-0.48))
+    let horn=mix(tint*[0.63,0.81,1.02],[0.139,0.130,0.112],grain)*(1-0.32*split)
+    let earth=mix([0.051,0.047,0.041],[0.114,0.099,0.080],grit)
+    ggx_bump(mix(horn,earth,0.76*clay)*(0.81+0.38*grain)*(1-0.23*split),0.80+0.08*grain+0.04*clay,0,grit_tilt(p.xyz,n.xyz,[165,13,159],1.25))
   }
 }
