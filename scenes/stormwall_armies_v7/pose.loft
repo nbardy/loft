@@ -39,3 +39,20 @@ pub fn rhino_rest_pose(p:p3@World,t:f)->p3@World {
   let face=2*smoothstep(-0.23,0.23,p.z)-1
   p+[dx*a,dy*a,dz*a-face*offset]
 }
+
+# Clip a ray to the full swept box before searching for its first surface.
+fn axis_interval(o:f,d:f,lo:f,hi:f)->v2 {
+  if abs(d)<1e-8 {
+    if o<lo || o>hi { return [1,-1] }
+    return [-1e8,1e8]
+  }
+  let a=(lo-o)/d
+  let b=(hi-o)/d
+  [min(a,b),max(a,b)]
+}
+pub fn swept_ray(ro:p3@World,rd:d3@World,lo:p3@World,hi:p3@World)->v2 {
+  let x=axis_interval(ro.x,rd.x,lo.x,hi.x)
+  let y=axis_interval(ro.y,rd.y,lo.y,hi.y)
+  let z=axis_interval(ro.z,rd.z,lo.z,hi.z)
+  [max(0,max(x.x,max(y.x,z.x))),min(x.y,min(y.y,z.y))]
+}

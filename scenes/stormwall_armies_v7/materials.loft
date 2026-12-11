@@ -1,4 +1,5 @@
 use self::dermis::{hide_normal,hide_masks,crease_tilt,grit_tilt}
+use stdlib::materials::anisotropic_dermis::{morph_dermis_normal,morph_dermis_eval}
 use self::support::{strap_edge,cinch_load}
 use self::pose::{rhino_rest_pose}
 use stdlib::materials::dermal_color::{voronoi_hide_mottle,anatomical_hide_palette}
@@ -51,10 +52,24 @@ pub fn hide_surface(world_p:p3@World,p:p3@World,n:n3@World,bend:f,joint:f)->Bsdf
   let weather=ground_weather_masks(world_p,dir(n),mud_height,grit)
   let mottled=voronoi_hide_mottle(p.xyz,1.55,18)
   # The anisotropic evaluator supplies both the nearest plaque and its bisector.
-  let pigment=[mottled.x,masks.z,masks.x,mottled.w]
+  # The short epidermal fissures around the nails and nasal root cross the
+  # larger plaques. Sample this chart in rest metres, including on front faces.
+  let distal=1-smootherstep(0.18,0.48,p.y)
+  let boss=smoothstep(1.84,2.02,p.x)*smoothstep(1.22,1.43,p.y)
+  let fine_skin=max(distal,boss)
+  var fine_tilt=rgb(0)
+  var cell=masks
+  if fine_skin>0.001 {
+    let flow=mix([0,1,0],[1,0.27,0],boss)
+    let normal=morph_dermis_normal(p.xyz,n.xyz,flow,1.33,0.12,104,0.27)
+    let fine=morph_dermis_eval(p.xyz,n.xyz,flow,1.33,0.12,104,0.27)
+    fine_tilt=(normal-n.xyz)*0.57*fine_skin
+    cell=mix(masks,fine,0.68*fine_skin)
+  }
+  let pigment=[mottled.x,cell.z,cell.x,mottled.w]
   let recess=max(max(0.70*under,clamp(joint,0,1)),max(pleat*(0.24+0.76*masks.y),0.86*smoothstep(0.02,0.24,relief.y)))
   let depth=1-(1-recess)*(1-0.58*smoothstep(1.5,18,-bend))*(1-0.35*seam)
-  let surface=anatomical_hide_palette(p.xyz,n.xyz,pigment,depth,smoothstep(4,26,bend),weather.x,weather.y,[0.135,0.151,0.161],[0.120,0.049,0.037],[0.245,0.146,0.078])
-  ggx_bump(mix(surface.xyz,[0.35,0.32,0.30],sculpt_view),clamp(surface.w,0.72,0.92),0,(tilt+grit_tilt(p.xyz,n.xyz,[55,72,60],0.48))*surface_gain*(1-sculpt_view))
+  let surface=anatomical_hide_palette(p.xyz,n.xyz,pigment,depth,smoothstep(4,26,bend),weather.x*(1-0.41*distal),weather.y,[0.135,0.151,0.161],[0.120,0.049,0.037],[0.245,0.146,0.078])
+  ggx_bump(mix(surface.xyz,[0.35,0.32,0.30],sculpt_view),clamp(surface.w,0.72,0.92),0,(tilt*(1-0.48*fine_skin)+fine_tilt+grit_tilt(p.xyz,n.xyz,[55,72,60],0.48))*surface_gain*(1-sculpt_view))
 }
 pub fn hide(p:p3@World,n:n3@World)->Bsdf = hide_surface(p,rhino_rest_pose(p,time),n,0,0)

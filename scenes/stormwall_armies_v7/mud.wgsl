@@ -11,7 +11,7 @@ fn earth_height(xz:vec2f)->f32 {
 // Foot coordinates use the same local frame, stance stagger and scale as the limbs.
 fn foot_chart(p:vec2f)->vec2f {
   let shift=select(-0.18,0.18,p.y>0);
-  let center=select(-0.96-shift,0.79+shift,p.x>0);
+  let center=select(-0.998-shift,0.752+shift,p.x>0);
   return vec2f(p.x-center,abs(p.y)-0.52);
 }
 fn soil_load(p:vec2f)->vec2f {
@@ -27,7 +27,9 @@ fn soil_load(p:vec2f)->vec2f {
   return vec2f(relief,bank*(0.68+0.32*toe));
 }
 fn loaded_height(p:vec2f)->f32 {
-  return earth_height(p)+soil_load(p).x;
+  // The sole bears on compacted earth inside the raised track rim.
+  let sole = length((foot_chart(p)-vec2f(0.062,0))/vec2f(0.267,0.224));
+  return mix(0.010,earth_height(p)+soil_load(p).x,smoothstep(1.0,1.32,sole));
 }
 @fragment fn fs_mud(@builtin(position) pos:vec4f)->MudHit {
   let ro=frame.eye.xyz; let rd=loft_ray(pos.xy);

@@ -2,26 +2,30 @@ use self::pose::{pose_margin,rhino_rest_pose}
 use self::dermis::{grit_tilt}
 use stdlib::sdf::shape_detail::{growth_flow_pattern,sdf_curvature_masks}
 pub kind Horn @World (a: p3@World,b: p3@World,c: p3@World,r: f,tint: rgb) {
-  bound(high) { a + select(min(min([0,0,0],(b-a).xyz),(c-a).xyz)-[r,r,r],max(max([0,0,0],(b-a).xyz),(c-a).xyz)+[r,r,r],high)+pose_margin(high)}
+  bound(high) { a + select(min(min([0,0,0],(b-a).xyz),(c-a).xyz)-[r,r,r]*1.45,max(max([0,0,0],(b-a).xyz),(c-a).xyz)+[r,r,r]*1.45,high)+pose_margin(high)}
   trace(world_p) {
     let p=rhino_rest_pose(world_p,time)
     let y=p.y-a.y
-    let phase=65.0*y+1.8*sin(15.0*y)+18.0*(p.z-a.z)
-    let root=clamp(1.0-2.0*y,0.0,1.0)
-    let groove=max(cos(phase)-0.52,0.0)*root
-    let d=bezier_cone(p,a,b,c,r,0.012)+0.004*groove
-    max(d,p.y-c.y+0.009+0.30*(p.z-c.z))*0.55
+    let root=1-smootherstep(0.015,0.22,y)
+    let d=p-a
+    let fiber=sin(94*d.x+76*d.z-9*y)*sin(69*d.z-48*d.x+4*y)
+    let flare=root*(0.030+0.009*sin(19*d.x+7*d.z)+0.004*fiber)
+    (bezier_cone(p,a,b,c,r,0.009)-flare)*0.42
   }
   material(world_p,n) {
     let p=rhino_rest_pose(world_p,time)
     let s=clamp((p.y-a.y)/max(c.y-a.y,0.24),0.0,1.0)
-    let theta=atan2(n.z,n.x)
-    let fiber=fbm2(p.xyz*[61,6,66])
-    let g=growth_flow_pattern(s+0.021*sin(theta*3.0+6.0*s)+0.030*fiber,theta,12.0,19.0,0.22)
-    let dry=(1.0-smoothstep(0.37,0.94,s))*(0.32+0.68*fiber)
-    let axis=normalize((c-a).xyz)
-    let tangent=axis-n.xyz*dot(n.xyz,axis)
-    ggx_bump(tint*(0.46+0.27*s+0.15*fiber+0.032*g.x*dry),0.46+0.19*dry,0.0,tangent*g.x*0.042*dry+grit_tilt(p.xyz,n.xyz,[65,8,70],0.85*dry))
+    let q=p.xyz-a.xyz
+    let center=mix(mix(a.xyz,b.xyz,s),mix(b.xyz,c.xyz,s),s)
+    let theta=atan2(p.z-center.z,p.x-center.x)
+    let grain=fbm2([p.x-center.x,q.y*0.045,p.z-center.z]*98)
+    let strands=cos(theta*117+2.1*sin(theta*13+4*s)+3*grain)
+    let fiber=0.62*grain+0.38*smoothstep(0.15,0.95,strands)
+    let g=growth_flow_pattern(s+0.017*sin(theta*3+6*s)+0.027*grain,theta,9,17,0.21)
+    let root=smootherstep(0.18,0.55,s+0.05*(fiber-0.5))
+    let tip=smoothstep(0.79,0.99,s)
+    let pigment=mix(mix([0.118,0.096,0.073],tint*1.19,root),[0.17,0.145,0.116],tip)
+    ggx_bump(pigment*(0.84+0.30*fiber+0.031*g.x),0.78-0.22*root-0.15*tip,0,grit_tilt([q.x-0.34*s*s,q.y,q.z],n.xyz,[112,7,112],1.16-0.66*tip))
   }
 }
 fn crag(q: rgb,r: rgb,lean: f) -> f {
@@ -43,25 +47,26 @@ pub kind FieldStone @World (at: p3@World,radii: rgb,lean: f) {
   trace(p)=crag((p-at).xyz,radii,lean)
   material(p,n)=basalt_surface(p,n,at,radii,lean)
 }
-pub kind Hoof @World (at: p3@World,radii: rgb,tint: rgb) {
-  bound(high) {at+select(-radii,radii,high)+pose_margin(high)}
+pub kind Hoof @World (at: p3@World,radii: rgb,tint: rgb,splay:f) {
+  bound(high) {at+select(-radii-[0.025,0,0.025],radii+[0.025,0,0.025],high)+pose_margin(high)}
   trace(world_p) {
     let p=rhino_rest_pose(world_p,time)
     let q=p-at
-    let hoof=ellipsoid(q,radii)
-    let sole=-q.y-radii.y*0.69
-    let bevel=q.y+0.42*abs(q.x)+0.48*abs(q.z)-radii.y*0.86
-    let split=max(abs(q.x+0.22*q.z)-0.009,max(radii.z*0.54-q.z,q.y-0.035))
-    max(max(hoof,sole),max(bevel,-split))*0.55
+    let x=cos(splay)*q.x+sin(splay)*q.z
+    let z=cos(splay)*q.z-sin(splay)*q.x
+    let edge=length([max(abs(x+0.31*q.y)-0.41*radii.x,0),max(abs(z)-0.41*radii.z,0)])-0.59*radii.z
+    let crown=min(abs(z)/max(radii.z,0.01),1)
+    let roof=at.y+0.58*radii.y-0.016*crown*crown-0.12*x
+    smax(edge,max(0.005-p.y,p.y-roof),0.017)*0.55
   }
   material(world_p,n) {
     let p=rhino_rest_pose(world_p,time)
     let grit=fbm2(p.xyz*[28,15,32])
-    let seam=0.043+0.075*grit+0.013*sin(p.x*32.0+p.z*21.0)
+    let seam=0.012+0.034*grit+0.013*sin(p.x*32.0+p.z*21.0)
     let clay=1.0-smoothstep(seam-0.009,seam+0.012,p.y)
     let lamina=0.77+0.12*cos(95.0*(p.y+0.16*p.x)+2.7*grit)+0.18*grit
-    let horn=tint*lamina*0.72
+    let horn=tint*lamina*(0.62+0.25*fbm2(p.xyz*[65,9,73]))
     let earth=mix([0.058,0.038,0.024],[0.156,0.091,0.047],grit)
-    ggx_bump(mix(horn,earth,clay),0.64-0.15*clay,0.012,grit_tilt(p.xyz,n.xyz,[28,14,31],2.3)*clay)
+    ggx_bump(mix(horn,earth,clay),0.64-0.15*clay,0.012,grit_tilt(p.xyz,n.xyz,[64,12,71],0.75+0.75*clay))
   }
 }
