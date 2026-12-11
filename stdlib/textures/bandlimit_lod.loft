@@ -50,3 +50,8 @@ pub fn bl_canopy_converge(surface: BlCanopySurface, colony_normal: v3, colony_rg
   wgsl(surface: BlCanopySurface, colony_normal: v3, colony_rgb: v3, slope_var_trace: f, keep: f, strength: f) -> BlCanopySurface {
     return bl_canopy_converge(surface, colony_normal, colony_rgb, slope_var_trace, keep, strength);
   }
+
+# Standalone Loft filter for materials called from a generated shade pass.
+# Taper before Nyquist to leave room for the harmonics of shaped cell masks.
+pub fn bl_nyquist_keep(frequency:f,pixel_width:f)->f =
+  1-smoothstep(0.20,0.50,frequency*pixel_width)

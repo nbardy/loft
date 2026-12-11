@@ -1,14 +1,14 @@
 use stdlib::sdf::gear_fit::{contact_load_mask,loaded_flesh_response}
 # Signed stations are shared by hide, tack and wear. The collar runs below the ear.
 pub fn waist_station(p:p3@World)->f = abs(p.x+0.175)-0.24
-pub fn neck_station(p:p3@World)->f = p.x-1.34+0.16*(p.y-1.46)
+pub fn neck_station(p:p3@World)->f = p.x-1.35+0.16*(p.y-1.505)
 pub fn strap_edge(p:p3@World)->f = min(abs(waist_station(p))-0.041,abs(neck_station(p))-0.043)
 # Lower support of a symmetric catenary, y = y0 + a*(cosh(z/a)-1).
 # With a=0.30 m, a point 0.24 m off center rises 101 mm.
 pub fn throat_span(p:p3@World)->f {
   let z=min(abs(p.z),0.32)/0.30
   let rise=0.15*(exp(z)+exp(-z)-2)
-  max(max(0.760+rise-p.y,abs(p.z)-0.30),p.y-1.18)
+  max(max(0.800+rise-p.y,abs(p.z)-0.30),p.y-1.18)
 }
 pub fn cinch_load(p:p3@World)->f {
   # Compression starts when the hide meets the span. Under its free arc

@@ -1,3 +1,4 @@
+use stdlib::textures::bandlimit_lod::{bl_nyquist_keep}
 use stdlib::noise::cellular::{facet_site}
 use stdlib::noise::value::{fbm2,vnoise}
 # p is a rest-space offset in metres about the anatomical landmark. Slopes are
@@ -117,6 +118,23 @@ pub fn fold_crease_normal(p:rgb,n:rgb,fold_axis:rgb,fold_prox:f,freq:f,strength:
 # accept the same inputs. Normal, fold and relief gain affect the height
 # derivative only, keeping material coverage stationary during flexion.
 pub fn layered_pachyderm_masks(p:rgb,n:rgb,stretch_dir:rgb,stretch_ratio:f,fold_compress:f,pebble_mask:f,base_scale:f,strength:f)->v4 {
+  pachyderm_masks_lod(p,stretch_dir,stretch_ratio,pebble_mask,base_scale,0)
+}
+
+# Odd primitive of the even fissure profile. Differencing its endpoints
+# integrates both banks when the pixel straddles the bisector.
+fn fissure_area(x:f,a:f,b:f)->f {
+  let u=clamp((abs(x)-a)/(b-a),0,1)
+  let u3=u*u*u
+  let area=min(abs(x),a)+(b-a)*(u-u3+0.5*u3*u)
+  select(area,-area,x<0)
+}
+fn mortar(gap:f,a:f,b:f,width:f)->f {
+  if width<0.0001 {return 1-smoothstep(a,b,gap)}
+  (fissure_area(gap+0.5*width,a,b)-fissure_area(gap-0.5*width,a,b))/width
+}
+
+pub fn pachyderm_masks_lod(p:rgb,stretch_dir:rgb,stretch_ratio:f,pebble_mask:f,base_scale:f,fp:f)->v4 {
   let axis=stretch_dir/max(length(stretch_dir),0.00001)
   let q=(p-axis*dot(p,axis)*(1-1/max(0.5,stretch_ratio)))*max(base_scale,1)
   let w=q*0.69
@@ -124,8 +142,8 @@ pub fn layered_pachyderm_masks(p:rgb,n:rgb,stretch_dir:rgb,stretch_ratio:f,fold_
   let chart=q+1.65*(warp-rgb(0.5))
   let island=facet_site(chart)
   let fine=facet_site(q*2.8+0.85*warp+[2.2,0.3,7.8])
-  let primary=(1-smoothstep(0.008,0.045+0.10*warp.y,island.w))*(0.28+0.72*smoothstep(0.26,0.66,warp.z))
-  let hair=(1-smoothstep(0.012,0.16,fine.w))*(0.35+0.65*warp.x)
+  let primary=mortar(island.w,0.008,0.045+0.10*warp.y,base_scale*fp)*(0.28+0.72*smoothstep(0.26,0.66,warp.z))
+  let hair=mortar(fine.w,0.012,0.16,base_scale*2.8*fp)*(0.35+0.65*warp.x)
   # Separate bead sites keep knobs from crowning every primary island.
   let bead=p*52+0.38*warp
   let seed=facet_site(bead)
@@ -157,4 +175,38 @@ pub fn layered_pachyderm_dermis(p:rgb,n:rgb,stretch_dir:rgb,stretch_ratio:f,fold
   let hb=leather_height(p+b*e,n,stretch_dir,stretch_ratio,fold_compress,pebble_mask,base_scale,strength)
   let g=((ht-h)*t+(hb-h)*b)*(strength/e)
   normalize(n-g/max(1,length(g)/0.95))
+}
+
+# Filter the height before differentiating it. Keep the kernel fixed across
+# the three taps so a change in footprint cannot itself generate relief.
+fn filtered_height(p:rgb,m:v4,axis:rgb,fold:f,k:v4,fp:f)->f {
+  let drift=fbm2(p*16)
+  let line=smoothstep(0.35,1,cos(dot(p,axis)*205+4.5*drift))
+  let fiber_chart=(p-axis*dot(p,axis)*0.90)*62+rgb(1.8*drift)
+  let fiber=0.667*bl_nyquist_keep(62,fp)*vnoise(fiber_chart)+0.333*bl_nyquist_keep(126,fp)*vnoise(fiber_chart*2.03+[1.7,9.2,3.1])
+  return -0.0014*k.x*m.x-0.00067*k.y*m.y+0.0036*k.z*m.z-(0.00048+0.0011*fold)*k.w*line+0.0028*fiber+0.0011*bl_nyquist_keep(72,fp)*vnoise(p*72)
+}
+
+# XYZ is a tangent slope. W is the unresolved mean squared slope.
+pub fn pachyderm_slope_lod(p:rgb,n:rgb,axis:rgb,ratio:f,fold:f,beads:f,scale:f,gain:f,fp:f)->v4 {
+  let t=skin_tangent(n,axis)
+  let b=cross(n,t)
+  let e=0.00065
+  let k=[bl_nyquist_keep(scale,fp),bl_nyquist_keep(2.8*scale,fp),bl_nyquist_keep(52,fp),bl_nyquist_keep(33,fp)]
+  let m=pachyderm_masks_lod(p,axis,ratio,beads,scale,fp)
+  let mt=pachyderm_masks_lod(p+t*e,axis,ratio,beads,scale,fp)
+  let mb=pachyderm_masks_lod(p+b*e,axis,ratio,beads,scale,fp)
+  let unit_axis=axis/max(length(axis),0.00001)
+  let h=filtered_height(p,m,unit_axis,fold,k,fp)
+  let ht=filtered_height(p+t*e,mt,unit_axis,fold,k,fp)
+  let hb=filtered_height(p+b*e,mb,unit_axis,fold,k,fp)
+  let slope=((h-ht)*t+(h-hb)*b)*(gain/e)
+  let g=bl_nyquist_keep(72,fp)
+  let f1=bl_nyquist_keep(62,fp)
+  let f2=bl_nyquist_keep(126,fp)
+  # Rest-space slope moments from 32768 chart samples, at 20 cells/m.
+  # A height derivative scales linearly with chart frequency.
+  let tile_var=(scale/20)*(scale/20)*((1-k.x*k.x)*0.04043+(1-k.y*k.y)*0.02116)
+  let variance=tile_var+(1-k.z*k.z)*0.02306*beads*beads+(1-k.w*k.w)*0.01496*(0.43636+fold)*(0.43636+fold)
+  v4(slope/max(1,length(slope)/0.95),gain*gain*(variance+0.00138*(1-g*g)+0.00217*(1-f1*f1)+0.00221*(1-f2*f2)))
 }

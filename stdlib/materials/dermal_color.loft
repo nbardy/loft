@@ -1,5 +1,6 @@
+use stdlib::textures::bandlimit_lod::{bl_nyquist_keep}
 use stdlib::noise::cellular::{facet_site}
-use stdlib::noise::value::{fbm2}
+use stdlib::noise::value::{fbm2,vnoise}
 
 # Return the nearest site's stable pigment and its F2-F1 gap. The inset and
 # jitter match the cracked-hide chart used by the Stormwall dermal normal.
@@ -68,6 +69,24 @@ pub fn anatomical_hide_palette(p:rgb,n:rgb,mottle:v4,fold_depth:f,wear_ridge:f,m
 pub fn layered_hide_colorize(p:rgb,m:v4,fold:f,mud:f,dust:f,wear:f)->v4 {
   let earth=fbm2(p*4.8)
   let fleck=fbm2(p*179)
+  hide_palette(m,fold,mud,dust,wear,earth,fleck)
+}
+
+# Converge the two pigment octaves independently to the hash expectation.
+pub fn layered_hide_colorize_lod(p:rgb,m:v4,fold:f,mud:f,dust:f,wear:f,scale:f,beads:f,fp:f)->v4 {
+  let earth=fbm2(p*4.8)
+  let q=p*64
+  let fleck=0.5+0.667*bl_nyquist_keep(64,fp)*(vnoise(q)-0.5)+0.333*bl_nyquist_keep(129.92,fp)*(vnoise(q*2.03+[1.7,9.2,3.1])-0.5)
+  # The irregular hashed Voronoi atlas uses measured area fractions.
+  let primary=mix(0.13564,m.x,bl_nyquist_keep(scale,fp))
+  let fine=mix(0.20046,m.y,bl_nyquist_keep(scale*2.8,fp))
+  let crown=mix(0.04483*beads,m.z,bl_nyquist_keep(52,fp))
+  let clean=(1-primary)*(1-fine)
+  let plaque=mix(0.150*clean,max(0,m.w-0.85*m.z),bl_nyquist_keep(scale*2.8,fp))
+  hide_palette([primary,fine,crown,0.85*crown+plaque],fold,mud,dust,wear,earth,fleck)
+}
+
+fn hide_palette(m:v4,fold:f,mud:f,dust:f,wear:f,earth:f,fleck:f)->v4 {
   let host=mix([0.097,0.108,0.110],[0.192,0.176,0.144],earth)
   let silt=mix([0.119,0.109,0.091],[0.235,0.212,0.167],earth)
   let skin=mix(host,silt,clamp(mud+0.22*dust,0,1))*(0.67+0.66*fleck)

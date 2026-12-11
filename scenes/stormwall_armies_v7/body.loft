@@ -11,8 +11,8 @@ param stifle_setback: f = 0.055 in 0..0.105
 param sculpt_inspect: f = 0 in 0..3
 pub fn lobe(p:p3@World,x:f,y:f,z:f,r:rgb)->f = ellipsoid(p-[x,y,z]@World,r)
 fn ribs(p:p3@World)->f {
-  let barrel=lobe(p,-0.04,1.40,0,[1.20,0.655,0.61])
-  let flank=lobe(p,-0.99,1.41,0,[0.63,0.54,0.51])
+  let barrel=lobe(p,-0.04,1.305,0,[1.24,0.695,0.626])
+  let flank=lobe(p,-0.96,1.50,0,[0.69,0.626,0.55])
   dynamic_join(barrel,flank,0.20,0.035,clamp(1.58-p.y,0,1))
 }
 fn weighted_belly(p:p3@World)->f {
@@ -24,15 +24,15 @@ fn weighted_belly(p:p3@World)->f {
 }
 fn hide_shields(p:p3@World)->f {
   let hinge=clamp((p.y-1.48)*1.8,0,1)
-  let scapula=lobe(p,0.61,1.48,0,[0.65,0.68,0.72])
+  let scapula=lobe(p,0.63,1.49,0,[0.68,0.755,0.72])
   let bevel=abs(p.z)+0.21*(p.y-1.58)-0.667
   let shoulder=chisel_plane(scapula,bevel,0.028,1,0.2)
   let aft=0.26-0.38*(p.y-1.38)-p.x
   let lip=smax(shoulder,aft,0.037)
-  let collar=lobe(p,1.04,1.49,0,[0.48,0.55,0.57])
+  let collar=lobe(p,1.02,1.48,0,[0.51,0.60,0.57])
   let bib=smax(collar,0.92-0.45*(p.y-1.40)-p.x,0.031)
-  let hip=lobe(p,-1.00,1.44,0,[0.65,0.55,0.60])
-  let crest=chisel_plane(hip,0.56*abs(p.z)+0.83*(p.y-1.78)-0.26,0.028,1,0.1)
+  let hip=lobe(p,-1.00,1.49,0,[0.65,0.625,0.60])
+  let crest=chisel_plane(hip,0.56*abs(p.z)+0.83*(p.y-1.87)-0.26,0.028,1,0.1)
   let skirt=smax(crest,p.x+0.66-0.41*(p.y-1.4),0.032)
   let thorax=overlap_apron_join(ribs(p),lip,hinge,0.14,0.011,0.031,0.12)
   let rump=overlap_apron_join(ribs(p),skirt,hinge,0.10,0.010,0.026,0.10)
@@ -97,10 +97,10 @@ fn inspect_torso(world_p:p3@World,n:n3@World)->Bsdf {
   let relief=mix([0.15,0.15,0.15],select([0.04,0.28,0.82],[0.92,0.39,0.07],delta>0),abs(delta))
   ggx_bump(select(select(curve,flow,sculpt_inspect>1.5),relief,sculpt_inspect>2.5),0.91,0,[0,0,0])
 }
-fn torso_extent(high:bool)->p3@World {[0,0,0]@World+select([-1.74,0.52,-0.82],[1.56,2.20,0.82],high)+pose_margin(high)}
+fn torso_extent(high:bool)->p3@World {[0,0,0]@World+select([-1.76,0.43,-0.82],[1.59,2.30,0.82],high)+pose_margin(high)}
 fn torso_distance(world_p:p3@World)->f {
   let p=rhino_rest_pose(world_p,time)
-  sculpted_torso(p)*0.115
+  sculpted_torso(p)*0.100
 }
 pub kind Torso @World () {
   bound(high)=torso_extent(high)
@@ -111,7 +111,7 @@ pub kind Torso @World () {
     for i in 0..2048 {
       if t>interval.y { return -1 }
       let d=torso_distance(ro+rd*t)
-      if d<0.00012 { return t }
+      if d<0.000104 { return t }
       # All swept trace fields have a compiler-checked slope below five.
       t=t+d*0.20
     }
@@ -139,12 +139,13 @@ fn loaded_foot(q:p3@World,wrist:f)->f {
   let flare=(1-h)*(1-h)
   let axis=wrist*h+0.049*flare
   let radial=length([(q.x-axis)*0.92,q.z,max(q.y-0.425,0)])
-  let rings=joint_crease_fold(q,[0,0.29,0]@World,dir([0.15,0.985,0.075]@World),0.43,0.012,78)
-  # Oblique rolls broaden around the sides and fade into the toe domes.
-  let station=q.y+0.14*q.z+0.22*(q.x-axis)
-  let roll=cos(92*station+0.72*sin(34*station+11*q.z))
-  let cuff=clamp((q.y-0.105)*10,0,1)*clamp((0.445-q.y)*12,0,1)
-  let wall=radial-0.148-0.076*flare+rings-0.009*cuff*roll
+  # Two local flexion valleys taper independently across the loaded side.
+  let front=q.x-axis
+  let medial=clamp(0.5-3.8*front+1.8*q.z,0,1)
+  let oblique=q.y+0.26*front+0.17*q.z
+  let flex=0.008*medial*skin_crease(oblique-0.27,0.037)
+  let branch=0.004*clamp(0.38+3*q.z,0,1)*skin_crease(q.y-0.355-0.32*front+0.08*q.z,0.023)
+  let wall=radial-0.156-0.068*flare+flex+branch
   let column=smax(wall,0.008-q.y,0.032)
   # Three convex digit domes merge into the pad. Their contact valleys
   # terminate naturally where the loaded column takes over.
@@ -192,12 +193,12 @@ fn flexor_skin(q:p3@World,x:f,y:f,inner:f,rear:f)->f {
 }
 fn leg_surface(q:p3@World,rear:f)->f {
   let sign=mix(1,-1,rear)
-  let knee=mix(-0.20,0.202-stifle_setback,rear)
-  let wrist=mix(0.020,-0.15,rear)
+  let knee=mix(-0.080,0.158-stifle_setback,rear)
+  let wrist=mix(0.012,-0.070,rear)
   let upper_joint=[knee,0.94,-0.028]@World
   let lower_joint=[wrist,0.47,0]@World
-  let thigh=taper(q,[0,1.52,-0.19]@World,upper_joint,0.33,0.175)
-  let shank=taper(q,upper_joint,lower_joint,0.179,0.133)
+  let thigh=taper(q,[0,1.52,-0.19]@World,upper_joint,0.350,0.202)
+  let shank=taper(q,upper_joint,lower_joint,0.204,0.152)
   let foot=loaded_foot(q,wrist)
   let ankle=smin(shank,foot,0.065)
   let loaded=clamp(0.58+sign*(q.x-knee)*2.8+0.6*q.z,0,1)
@@ -214,7 +215,7 @@ fn leg_surface(q:p3@World,rear:f)->f {
   let turn=smax(y-0.94,0,0.16)
   let cx=wrist+(knee-wrist)*(y-0.47)/0.47+(-knee/0.58-(knee-wrist)/0.47)*turn
   let across=-sign*(q.x-cx)
-  let radius=0.137+0.086*clamp(y-0.47,0,0.49)+0.18*turn
+  let radius=0.153+0.086*clamp(y-0.47,0,0.49)+0.18*turn
   let plane=0.59*across+0.79*q.z-radius+0.018
   let proximal=min(thigh_joint,shoulder)
   let oblique=q.y-1.20+sign*0.61*q.x-0.26*q.z
@@ -231,7 +232,12 @@ fn leg_surface(q:p3@World,rear:f)->f {
   let heel_plane=achilles-2*smax(q.y-0.51,0,0.16)-2*smax(0.34-q.y,0,0.11)
   let limb=chisel_plane(continuous,heel_plane,0.036,rear,0.08)
   let wrinkle=joint_crease_fold(q,[wrist,0.47,0.036]@World,dir([0,1,0]@World),0.18,0.12*fold_depth,48)
-  let top=limb+0.40*pleat_depth*flexor_skin(q,knee,0.95,sign,rear)
+  # The inguinal crease leans forward as the thigh broadens toward the hip.
+  # Its ends taper into the load-bearing wall above the stifle.
+  let groin=q.x-0.135-0.24*(q.y-1.16)+0.11*q.z
+  let reach=clamp((q.y-0.99)*0.13,0,0.017)*clamp((1.62-q.y)*6,0,1)
+  let groove=rear*clamp((q.z+0.04)*6,0,1)*max(0,reach-0.44*abs(groin))
+  let top=limb+groove+0.40*pleat_depth*flexor_skin(q,knee,0.95,sign,rear)
   let low=limb+0.54*pleat_depth*flexor_skin(q,wrist,0.46,-sign,rear)+wrinkle
   min(max(top,0.64-q.y),max(low,q.y-0.73))
 }
@@ -262,7 +268,7 @@ fn leg_extent(high:bool,at:p3@World)->p3@World {at+select([-0.59,-0.06,-0.57],[0
 fn leg_distance(world_p:p3@World,at:p3@World,rear:f,side:f)->f {
   let p=rhino_rest_pose(world_p,time)
   let d=p-at
-  leg_surface([d.x,d.y,d.z*side]@World,rear)*0.078
+  leg_surface([d.x,d.y,d.z*side]@World,rear)*0.076
 }
 pub kind Leg @World (at:p3@World,rear:f,side:f) {
   bound(high)=leg_extent(high,at)
@@ -273,7 +279,7 @@ pub kind Leg @World (at:p3@World,rear:f,side:f) {
     for i in 0..2048 {
       if t>interval.y { return -1 }
       let d=leg_distance(ro+rd*t,at,rear,side)
-      if d<0.00012 { return t }
+      if d<0.000117 { return t }
       # All swept trace fields have a compiler-checked slope below five.
       t=t+d*0.20
     }
@@ -284,7 +290,7 @@ pub kind Leg @World (at:p3@World,rear:f,side:f) {
     if sculpt_inspect < 0.5 {
       let q=[d.x,d.y,d.z*side]@World
       let sense=mix(1,-1,rear)
-      let folds=max(flexor_skin(q,mix(-0.20,0.202-stifle_setback,rear),0.95,sense,rear),flexor_skin(q,mix(0.020,-0.15,rear),0.46,-sense,rear))
+      let folds=max(flexor_skin(q,mix(-0.080,0.158-stifle_setback,rear),0.95,sense,rear),flexor_skin(q,mix(0.012,-0.070,rear),0.46,-sense,rear))
       return hide_surface(p,at+d,n,0,folds)
     }
     leg_clay_field([d.x,d.y,d.z*side]@World,n,rear,side)
@@ -294,7 +300,7 @@ pub kind Tail @World () {
   bound(high){[0,0,0]@World+select([-1.86,0.65,0.0],[-1.30,1.74,0.48],high)+pose_margin(high)}
   trace(world_p) {
     let p=rhino_rest_pose(world_p,time)
-    bezier_cone(p,[-1.44,1.59,0.10]@World,[-1.79,1.28,0.26]@World,[-1.63,0.75,0.37]@World,0.086,0.039)*0.55
+    bezier_cone(p,[-1.44,1.59,0.10]@World,[-1.70,1.32,0.23]@World,[-1.60,0.88,0.30]@World,0.086,0.039)*0.55
   }
   material(p,n)=hide(p,n)
 }

@@ -1,3 +1,5 @@
+use self::materials::{hide_footprint}
+use stdlib::textures::bandlimit_lod::{bl_nyquist_keep}
 use self::pose::{pose_margin,rhino_rest_pose}
 use self::dermis::{grit_tilt}
 use stdlib::sdf::shape_detail::{growth_flow_pattern,sdf_curvature_masks}
@@ -18,14 +20,17 @@ pub kind Horn @World (a: p3@World,b: p3@World,c: p3@World,r: f,tint: rgb) {
     let q=p.xyz-a.xyz
     let center=mix(mix(a.xyz,b.xyz,s),mix(b.xyz,c.xyz,s),s)
     let theta=atan2(p.z-center.z,p.x-center.x)
-    let grain=fbm2([p.x-center.x,q.y*0.045,p.z-center.z]*98)
+    let fp=hide_footprint(world_p.xyz,n.xyz)
+    let radial=length([p.x-center.x,p.z-center.z])
+    let strand_keep=bl_nyquist_keep(117/(TAU*max(0.008,radial)),fp)
+    let grain=mix(0.5,fbm2([p.x-center.x,q.y*0.045,p.z-center.z]*98),bl_nyquist_keep(199,fp))
     let strands=cos(theta*117+2.1*sin(theta*13+4*s)+3*grain)
-    let fiber=0.62*grain+0.38*smoothstep(0.15,0.95,strands)
+    let fiber=0.62*grain+0.38*mix(0.303,smoothstep(0.15,0.95,strands),strand_keep)
     let g=growth_flow_pattern(s+0.017*sin(theta*3+6*s)+0.027*grain,theta,9,17,0.21)
     let root=smootherstep(0.18,0.55,s+0.05*(fiber-0.5))
     let tip=smoothstep(0.79,0.99,s)
     let pigment=mix(mix([0.118,0.096,0.073],tint*1.19,root),[0.17,0.145,0.116],tip)
-    ggx_bump(pigment*(0.84+0.30*fiber+0.031*g.x)*(1-0.32*(1-root)*smoothstep(0.68,0.94,strands)),0.78-0.22*root-0.15*tip,0,grit_tilt([q.x-0.34*s*s,q.y,q.z],n.xyz,[154,9,154],1.56-0.66*tip))
+    ggx_bump(pigment*(0.84+0.30*fiber+0.031*g.x)*(1-0.32*(1-root)*mix(0.195,smoothstep(0.68,0.94,strands),strand_keep)),0.78-0.22*root-0.15*tip,0,grit_tilt([q.x-0.34*s*s,q.y,q.z],n.xyz,[154,9,154],(1.56-0.66*tip)*bl_nyquist_keep(154,fp)))
   }
 }
 fn crag(q: rgb,r: rgb,lean: f) -> f {

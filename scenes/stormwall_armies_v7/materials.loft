@@ -1,13 +1,26 @@
-use stdlib::materials::anisotropic_dermis::{layered_pachyderm_dermis,layered_pachyderm_masks}
+use stdlib::textures::bandlimit_lod::{bl_nyquist_keep}
+use stdlib::materials::anisotropic_dermis::{pachyderm_slope_lod,pachyderm_masks_lod}
 use self::support::{strap_edge,cinch_load}
 use self::pose::{rhino_rest_pose}
-use stdlib::materials::dermal_color::{layered_hide_colorize}
-use stdlib::sdf::continuum_skin::{skin_deformation_strain,compression_buckle_relief}
+use stdlib::materials::dermal_color::{layered_hide_colorize_lod}
+use stdlib::sdf::continuum_skin::{skin_deformation_strain}
 use stdlib::sdf::shape_detail::{ground_weather_masks,contact_seam_mask}
 param sculpt_view: f = 0 in 0..1
 param mud_height: f = 0.42 in 0.1..0.8
 param patina_wear: f = 0.42 in 0..1
 param surface_gain:f = 1 in 0.6..1.25
+
+# Project the camera's two adjacent rays onto the hit tangent plane.
+pub fn hide_footprint(world_p:rgb,n:rgb)->f = wgsl(world_p:rgb,n:rgb)->f {
+  let clip=frame.view_proj*vec4f(world_p,1);
+  let px=(clip.xy/clip.w*vec2f(0.5,-0.5)+0.5)*vec2f(frame.size.xy);
+  let ray=normalize(world_p-frame.eye.xyz);
+  let dx=loft_ray(px+vec2f(1,0))-ray;
+  let dy=loft_ray(px+vec2f(0,1))-ray;
+  let nv=dot(n,ray);
+  let denom=select(-1.0,1.0,nv>=0.0)*max(abs(nv),0.04);
+  return length(world_p-frame.eye.xyz)*max(length(dx-ray*(dot(n,dx)/denom)),length(dy-ray*(dot(n,dy)/denom)));
+}
 
 pub fn hide_surface(world_p:p3@World,p:p3@World,n:n3@World,bend:f,joint:f)->Bsdf {
   let leg=1-smoothstep(0.93,1.25,p.y)
@@ -21,7 +34,7 @@ pub fn hide_surface(world_p:p3@World,p:p3@World,n:n3@World,bend:f,joint:f)->Bsdf
   let knee=(1-smoothstep(0.025,0.16,min(abs(p.y-0.95),abs(p.y-0.46))))*leg
   let fold=max(under,max(knee,pleat))
   let axis=normalize(mix([0.83,-0.51,0.18],[0.12,1,0.08],leg))
-  let scale=32+14*leg+13*head
+  let scale=18+4*leg+6*head
   let distal=1-smoothstep(0.35,0.68,p.y)
   let shield=smoothstep(0.29,0.51,z)*smoothstep(1.08,1.30,p.y)
   let pebbles=0.20+0.80*max(distal,max(knee,max(shield,head)))
@@ -36,20 +49,38 @@ pub fn hide_surface(world_p:p3@World,p:p3@World,n:n3@World,bend:f,joint:f)->Bsdf
   let angle=strain.w
   let direction=u.xyz*cos(angle)+v.xyz*sin(angle)
   let rest_dir=normalize(jt*cos(angle)+jb*sin(angle))
-  let phase=dot(q,rest_dir)
-  let relief=compression_buckle_relief(phase,strain.y,8,0.018)
-  let ahead=compression_buckle_relief(phase+0.0005,strain.y,8,0.018)
+  let phase=TAU*8*dot(q,rest_dir)
+  let compression=clamp(1-strain.y,0,0.65)
+  let amplitude=compression*smoothstep(0.02,0.10,compression)
   let rn=normalize(cross(jt,jb))
-  let detail=layered_pachyderm_dermis(p.xyz,rn,axis,1.14,fold,pebbles,scale,0.86)
-  let masks=layered_pachyderm_masks(p.xyz,rn,axis,1.14,fold,pebbles,scale,0.86)
-  let slope=detail/max(dot(detail,rn),0.25)-rn
-  let tilt=u.xyz*dot(jt,slope)+v.xyz*dot(jb,slope)-direction*((ahead.x-relief.x)/0.0005)
-  let grit=fbm2(p.xyz*[28,44,31])
+  let aa=dot(jt,jt)
+  let bb=dot(jb,jb)
+  let ab=dot(jt,jb)
+  let stretch=sqrt(0.5*(aa+bb+sqrt((aa-bb)*(aa-bb)+4*ab*ab)))
+  let fp=hide_footprint(world_p.xyz,n.xyz)*stretch
+  let buckle_keep=bl_nyquist_keep(8,fp)
+  let harmonic_keep=bl_nyquist_keep(16,fp)
+  # d(height)/dx has two sine terms. Their phase-averaged cross term is zero.
+  let buckle_gain=TAU*8*0.018*amplitude
+  let buckle_slope=buckle_gain*(buckle_keep*sin(phase)+0.5*harmonic_keep*sin(2*phase))
+  let buckle_var=buckle_gain*buckle_gain*(0.5*(1-buckle_keep*buckle_keep)+0.125*(1-harmonic_keep*harmonic_keep))
+  let valley=amplitude*(0.375+0.5*buckle_keep*cos(phase)+0.125*harmonic_keep*cos(2*phase))
+  let detail=pachyderm_slope_lod(p.xyz,rn,axis,1.14,fold,pebbles,scale,0.86,fp)
+  let masks=pachyderm_masks_lod(p.xyz,axis,1.14,pebbles,scale,fp)
+  let slope=detail.xyz
+  let tilt=u.xyz*dot(jt,slope)+v.xyz*dot(jb,slope)-direction*buckle_slope
+  let grit=mix(0.5,fbm2(p.xyz*[28,44,31]),bl_nyquist_keep(89,fp))
   let seam=contact_seam_mask(strap_edge(p),0.033,grit-0.5)*cinch_load(p)*patina_wear
   let weather=ground_weather_masks(world_p,dir(n),mud_height,grit)
-  let recess=max(max(0.70*under,clamp(joint,0,1)),max(0.30*pleat,0.86*smoothstep(0.02,0.24,relief.y)))
+  let recess=max(max(0.70*under,clamp(joint,0,1)),max(0.30*pleat,0.86*smoothstep(0.02,0.24,valley)))
   let depth=1-(1-recess)*(1-0.58*smoothstep(1.5,18,-bend))*(1-0.35*seam)
-  let surface=layered_hide_colorize(p.xyz,masks,depth,weather.x,weather.y,smoothstep(4,26,bend))
-  ggx_bump(mix(surface.xyz,[0.35,0.32,0.30],sculpt_view),surface.w,0,tilt*surface_gain*(1-sculpt_view))
+  let surface=layered_hide_colorize_lod(p.xyz,masks,depth,weather.x,weather.y,smoothstep(4,26,bend),scale,pebbles,fp)
+  let crust_field=fbm2(p.xyz*[3.1,5.3,3.7])+0.12*grit
+  let exposed=smoothstep(0.88,1.48,p.y)*(1-smoothstep(1.14,1.55,p.x))*smoothstep(-0.36,0.28,n.y)
+  let flakes=0.43*exposed*smoothstep(0.56,0.73,crust_field)*(1-depth)
+  let pigment=mix(surface.xyz*[0.76,0.80,0.85],[0.36,0.328,0.282],flakes)
+  let variance=0.5*(aa+bb)*detail.w+buckle_var
+  let rough=clamp(sqrt(surface.w*surface.w+variance*surface_gain*surface_gain),0.72,0.96)
+  ggx_bump(mix(pigment,[0.35,0.32,0.30],sculpt_view),rough,0,tilt*surface_gain*(1-sculpt_view))
 }
 pub fn hide(p:p3@World,n:n3@World)->Bsdf = hide_surface(p,rhino_rest_pose(p,time),n,0,0)

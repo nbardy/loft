@@ -11,13 +11,23 @@ fn cloth_trim(p:p3@World)->f {
   let fore=p.x-min(0.30,0.18+0.95*max(p.y-1.22,0))
   max(max(aft,fore),1.29+0.10*p.x+0.012*cos(21*p.x)-p.y)
 }
+# A padded saddle seat fills the concave back up to the sloped rail bed.
+# Its lower face follows exactly the same hide field as the quilt and girths.
+fn saddle_pad(p:p3@World,hide:f)->f {
+  let rim=round_box(v3([p.x+0.275,0,p.z])@World,[0.345,0.2,0.173],0.044)
+  let bed=2.111-0.090*(p.x+0.62)
+  max(-hide,max(rim,p.y-bed))
+}
 pub fn blanket(p:p3@World)->f {
-  conformal_armor_plate(sculpted_torso(p),cloth_trim(p),0,0.024,0.004)
+  let hide=sculpted_torso(p)
+  let quilt=conformal_armor_plate(hide,cloth_trim(p),0,0.024,0.004)
+  return min(quilt,max(saddle_pad(p,hide),1.86-p.y))
 }
 # The outer envelope of the quilt turns into bare hide at the hem.
 fn waist_support(p:p3@World)->f {
   let hide=sculpted_torso(p)
-  min(hide,max(hide-0.024,cloth_trim(p)))
+  let cloth=min(hide,max(hide-0.024,cloth_trim(p)))
+  return min(cloth,max(saddle_pad(p,hide),1.86-p.y))
 }
 fn collar(p:p3@World)->f {
   let hide=min(sculpted_torso(p),skull(p))
@@ -89,7 +99,7 @@ pub kind Caparison @World () {
     ggx_bump(mix([0.036,0.049,0.097]*(0.74+0.41*nap)*(1-0.40*thread),[0.29,0.17,0.064],trim),0.90-0.23*trim,0.34*trim,[roll,0.087*(sin(2*a)-sin(2*b)),0])
   }
 }
-fn harness_extent(high:bool)->p3@World {[0,0,0]@World+select([-0.61,0.64,-0.82],[1.49,2.23,0.82],high)+pose_margin(high)}
+fn harness_extent(high:bool)->p3@World {[0,0,0]@World+select([-0.61,0.44,-0.82],[1.49,2.23,0.82],high)+pose_margin(high)}
 fn harness_distance(world_p:p3@World)->f {
   let p=rhino_rest_pose(world_p,time)
   0.091*girth(p)
@@ -119,13 +129,14 @@ pub kind Harness @World () {
   }
 }
 # The rolled lower rim follows the brow ridge and opens above the eyelids.
-fn brow_trim(p:p3@World)->f {
+fn brow_trim(rest:p3@World)->f {
+  let p=rest+[0.115,-0.045,0]
   let h=1.553-0.22*(p.x-1.66)-p.y
-  let ends=max(1.515+0.09*abs(p.z)-p.x,p.x-2.055)
+  let ends=max(1.620+0.05*abs(p.z)-p.x,p.x-2.055)
   let horn_cut=max(0.128-length([p.x-1.80,p.z]),0.222-length([p.x-2.11,p.z]))
   max(horn_cut,max(ends,h))
 }
-fn chamfron_extent(high:bool)->p3@World {[0,0,0]@World+select([1.46,1.44,-0.48],[2.07,1.89,0.48],high)+pose_margin(high)}
+fn chamfron_extent(high:bool)->p3@World {[0,0,0]@World+select([1.33,1.44,-0.48],[2.07,1.89,0.48],high)+pose_margin(high)}
 fn chamfron_distance(world_p:p3@World)->f {
   let p=rhino_rest_pose(world_p,time)
   0.12*conformal_armor_plate(skull(p),brow_trim(p),0.001,0.022,0.005)
@@ -153,11 +164,11 @@ pub kind Chamfron @World () {
   }
 }
 pub kind Drum @World () {
-  bound(high){[0,0,0]@World+select([-0.70,2.01,-0.231],[-0.10,2.49,0.231],high)+pose_margin(high)}
+  bound(high){[0,0,0]@World+select([-0.70,2.01,-0.231],[-0.04,2.54,0.231],high)+pose_margin(high)}
   trace(world_p) {
     let p=rhino_rest_pose(world_p,time)
-    let d=p-[-0.40,2.257,0]@World
-    let q=[d.x,d.y-0.093*d.x,d.z]
+    let d=p-[-0.34,2.274,0]@World
+    let q=[d.x,d.y+0.080*d.x,d.z]
     let radius=length(q.yz)
     let hoop=abs(abs(q.x)-0.258)
     let body=smax(abs(q.x)-0.277,radius-0.204,0.013)
@@ -165,8 +176,8 @@ pub kind Drum @World () {
   }
   material(world_p,n) {
     let p=rhino_rest_pose(world_p,time)
-    let d=p-[-0.40,2.257,0]@World
-    let q=[d.x,d.y-0.093*d.x,d.z]
+    let d=p-[-0.34,2.274,0]@World
+    let q=[d.x,d.y+0.080*d.x,d.z]
     let diagonal=atan2(q.y,q.z)*6+1.25*cos(q.x*11.8)
     let lace=smoothstep(0.945,0.995,cos(diagonal))
     let band=1-smoothstep(0.009,0.018,abs(abs(q.x)-0.258))
@@ -210,11 +221,11 @@ pub kind Buckle @World () {
     ggx_bump([0.23,0.15,0.075],0.36,0.86,grit_tilt(p.xyz,n.xyz,[52,52,52],0.9))
   }
 }
-fn browrivet_extent(high:bool)->p3@World {[0,0,0]@World+select([1.50,1.44,-0.46],[2.02,1.65,0.46],high)+pose_margin(high)}
+fn browrivet_extent(high:bool)->p3@World {[0,0,0]@World+select([1.37,1.44,-0.46],[2.02,1.65,0.46],high)+pose_margin(high)}
 fn browrivet_distance(world_p:p3@World)->f {
   let p=rhino_rest_pose(world_p,time)
-  let x=min(abs(p.x-1.58),min(abs(p.x-1.72),abs(p.x-1.95)))
-  let y=p.y-1.553+0.22*(p.x-1.66)-0.024
+  let x=min(abs(p.x-1.535),min(abs(p.x-1.605),abs(p.x-1.835)))
+  let y=p.y-1.598+0.22*(p.x-1.545)-0.024
   let trim=length([x,y])-0.013
   0.12*conformal_armor_plate(skull(p),trim,0.021,0.010,0.004)
 }
