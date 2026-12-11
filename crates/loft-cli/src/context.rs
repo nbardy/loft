@@ -8,11 +8,17 @@ use loft_parse::{
 use std::{fmt::Write as _, fs, path::{Path, PathBuf}};
 
 const GUIDE: &str = include_str!("../../../docs/context.md");
-const USAGE: &str = "usage: loft context [--section core|engines|motion|styles|passes|pbr|geometry|sculpt|cull|all]";
+const GUIDE_BANDLIMIT: &str = include_str!("../../../docs/BANDLIMIT_AND_AA.md");
+const GUIDE_CONTINUUM: &str = include_str!("../../../docs/CONTINUUM_MATERIALS.md");
+const GUIDE_MICRO: &str = include_str!("../../../docs/TEXTURE_CRAFT_GUIDE.md");
+const GUIDE_BSDF: &str = include_str!("../../../docs/SOTA_BSDF_MODULES.md");
+const GUIDE_CONSUMER: &str = include_str!("../../../docs/LOFT_CONSUMER_CONTEXT.md");
+const USAGE: &str = "usage: loft context [--section core|bandlimit|pbr|engines|styles|passes|geometry|sculpt|cull|motion|all] [--guide list|bandlimit|continuum|micro|bsdf|consumer]";
 
 enum Section {
     All,
     Core,
+    Bandlimit,
     Engines,
     Motion,
     Styles,
@@ -23,32 +29,54 @@ enum Section {
     Cull,
 }
 
-impl Section {
+enum Command {
+    Section(Section),
+    Guide(&'static str),
+    GuideList,
+}
+
+impl Command {
     fn parse(args: &[String]) -> Result<Self, Failure> {
         Ok(match args {
-            [] => Self::Core,
-            [flag, value] if flag == "--section" => match value.as_str() {
-                "all" => Self::All,
-                "core" => Self::Core,
-                "engines" => Self::Engines,
-                "motion" => Self::Motion,
-                "styles" => Self::Styles,
-                "passes" => Self::Passes,
-                "pbr" => Self::Pbr,
-                "geometry" => Self::Geometry,
-                "sculpt" => Self::Sculpt,
-                "cull" => Self::Cull,
+            [] => Self::Section(Section::Core),
+            [flag, value] if flag == "--section" => Self::Section(match value.as_str() {
+                "all" => Section::All,
+                "core" => Section::Core,
+                "bandlimit" => Section::Bandlimit,
+                "engines" => Section::Engines,
+                "motion" => Section::Motion,
+                "styles" => Section::Styles,
+                "passes" => Section::Passes,
+                "pbr" => Section::Pbr,
+                "geometry" => Section::Geometry,
+                "sculpt" => Section::Sculpt,
+                "cull" => Section::Cull,
+                _ => return Err(Failure::Usage(USAGE.into())),
+            }),
+            [flag, value] if flag == "--guide" => match value.as_str() {
+                "list" => Self::GuideList,
+                "bandlimit" | "aa" | "moire" => Self::Guide(GUIDE_BANDLIMIT),
+                "continuum" => Self::Guide(GUIDE_CONTINUUM),
+                "micro" | "textures" => Self::Guide(GUIDE_MICRO),
+                "bsdf" => Self::Guide(GUIDE_BSDF),
+                "consumer" => Self::Guide(GUIDE_CONSUMER),
                 _ => return Err(Failure::Usage(USAGE.into())),
             },
             _ => return Err(Failure::Usage(USAGE.into())),
         })
     }
+}
 
+impl Section {
     fn includes(&self, path: &Path, item: &Item) -> bool {
         let group = |dir: &str| path.starts_with(dir);
         match self {
             Self::All => true,
             Self::Core => path == Path::new("core.loft"),
+            Self::Bandlimit => matches!(
+                path.to_str(),
+                Some("textures/bandlimit_lod.loft" | "textures/micro_filter.loft" | "materials/continuum.loft")
+            ),
             Self::Engines => group("engines") || group("schedules") || group("integrators"),
             Self::Motion => group("motion") || path == Path::new("engines/act.loft")
                 || path == Path::new("engines/roam.loft"),
@@ -62,29 +90,66 @@ impl Section {
     }
 }
 
+fn find_stdlib_root(cwd: &Path) -> Option<PathBuf> {
+    if let Some(root) = loft_passes::source::workspace_root(cwd) {
+        return Some(root);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let canonical = fs::canonicalize(&exe).unwrap_or(exe);
+        for dir in canonical.ancestors() {
+            if dir.join("stdlib/core.loft").is_file() {
+                return Some(dir.to_path_buf());
+            }
+        }
+    }
+    let compile_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    if compile_root.join("stdlib/core.loft").is_file() {
+        return Some(compile_root);
+    }
+    None
+}
+
 pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
-    let section = Section::parse(args)?;
-    let cwd = std::env::current_dir().map_err(|e| Failure::Usage(e.to_string()))?;
-    let root = loft_passes::source::workspace_root(&cwd)
-        .ok_or_else(|| Failure::Usage("cannot find the Loft workspace and its stdlib/".into()))?;
-    let mut out = String::new();
-    if matches!(section, Section::All | Section::Core) {
-        writeln!(out, "{}\n", GUIDE.trim_end()).unwrap();
-        core(&mut out);
+    let cmd = Command::parse(args)?;
+    match cmd {
+        Command::GuideList => {
+            println!("Loft on-demand guides (`loft context --guide <name>`):\n\
+                - bandlimit : Analytic bandlimiting, SDF inverse-gradient coverage (`mc_edge`), Gaussian periodic filtering (`bl_wave_gain`), 3D volume mips & AA matrix\n\
+                - continuum : 9-mip linear-moment Continuum materials & stochastic untiling\n\
+                - micro     : Micro-surface texture craft (`micro_filter`, `micro_atoms`, atlas baking)\n\
+                - bsdf      : SOTA BSDF modules (`openpbr`, `glint_ggx`, `woven_cloth`, `hair_marschner`)\n\
+                - consumer  : Consumer repo & agent integration map (shape_detail, Continuum, crowds, audio)");
+            return Ok(());
+        }
+        Command::Guide(body) => {
+            print!("{body}");
+            return Ok(());
+        }
+        Command::Section(section) => {
+            let cwd = std::env::current_dir().map_err(|e| Failure::Usage(e.to_string()))?;
+            let root = find_stdlib_root(&cwd)
+                .ok_or_else(|| Failure::Usage("cannot find the Loft workspace and its stdlib/".into()))?;
+            let mut out = String::new();
+            if matches!(section, Section::All | Section::Core) {
+                writeln!(out, "{}\n", GUIDE.trim_end()).unwrap();
+                core(&mut out);
+            }
+            if matches!(section, Section::All | Section::Passes) {
+                writeln!(out, "Raster passes: {}\n", loft_passes::GPU_ORDER.join(" ")).unwrap();
+            }
+            out.push_str("## Public signatures\n\n");
+            catalog(&mut out, &root.join("stdlib"), &section)?;
+            if matches!(section, Section::Core) {
+                out.push_str("## Explore stdlib & docs (on demand)\n\n");
+                out.push_str("- Pull scoped stdlib signatures: `loft context --section bandlimit|pbr|engines|styles|passes|geometry|sculpt|cull|motion|all`\n");
+                out.push_str("- Pull deep markdown guides (works from any repo): `loft context --guide list|bandlimit|continuum|micro|bsdf|consumer`\n");
+                out.push_str("- Fork any module locally: `loft fork engines/realtime my_engine.loft` (or browse `stdlib/`)\n");
+                out.push_str("- Deep guides on disk: `docs/BANDLIMIT_AND_AA.md`, `docs/CORE_RENDERS.md`, `docs/SOTA_BSDF_MODULES.md`, `docs/FAL_PATINA_IMPORT.md`, `docs/PHILOSOPHY.md`\n");
+            }
+            print!("{out}");
+            Ok(())
+        }
     }
-    if matches!(section, Section::All | Section::Passes) {
-        writeln!(out, "Raster passes: {}\n", loft_passes::GPU_ORDER.join(" ")).unwrap();
-    }
-    out.push_str("## Public signatures\n\n");
-    catalog(&mut out, &root.join("stdlib"), &section)?;
-    if matches!(section, Section::Core) {
-        out.push_str("## Explore stdlib & docs (on demand)\n\n");
-        out.push_str("- Pull scoped stdlib signatures: `loft context --section pbr|engines|styles|passes|geometry|sculpt|cull|motion|all`\n");
-        out.push_str("- Fork any module locally: `loft fork engines/realtime my_engine.loft` (or browse `stdlib/`)\n");
-        out.push_str("- Deep guides: `docs/BANDLIMIT_AND_AA.md`, `docs/CORE_RENDERS.md`, `docs/SOTA_BSDF_MODULES.md`, `docs/FAL_PATINA_IMPORT.md`, `docs/PHILOSOPHY.md`\n");
-    }
-    print!("{out}");
-    Ok(())
 }
 
 fn core(out: &mut String) {

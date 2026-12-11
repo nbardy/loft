@@ -24,9 +24,23 @@ fn context_is_compact_and_every_loft_fence_checks() {
     let words = context.split_whitespace().count();
     assert!(words <= 1400, "default core context has {words} words");
     assert!(context.starts_with("# Loft authoring context\n"));
-    assert!(context.contains("loft context --section pbr|engines|styles|passes|geometry|sculpt|cull|motion|all"));
+    assert!(context.contains("loft context --section bandlimit|pbr|engines|styles|passes|geometry|sculpt|cull|motion|all"));
+    assert!(context.contains("loft context --guide list|bandlimit|continuum|micro|bsdf|consumer"));
     assert!(context.contains("docs/BANDLIMIT_AND_AA.md"));
     assert!(context.contains("docs/CORE_RENDERS.md"));
+
+    // Consumer-repo self-discovery: works from outside the Loft workspace!
+    let outside = tempfile::tempdir().unwrap();
+    let outside_core = stdout(run(outside.path(), &["context"]));
+    assert_eq!(outside_core, context);
+    let bandlimit_guide = stdout(run(outside.path(), &["context", "--guide", "bandlimit"]));
+    assert!(bandlimit_guide.contains("bl_wave_gain"));
+    assert!(bandlimit_guide.contains("mc_edge"));
+    let guide_list = stdout(run(outside.path(), &["context", "--guide", "list"]));
+    assert!(guide_list.contains("bandlimit"));
+    let bandlimit_sec = stdout(run(outside.path(), &["context", "--section", "bandlimit"]));
+    assert!(bandlimit_sec.contains("pub fn bl_wave_gain("));
+    assert!(bandlimit_sec.contains("pub fn mc_edge("));
     let builtins = context.lines().find_map(|line| line.strip_prefix("Builtins (always in scope, never imported): ")).unwrap();
     for name in ["held", "missed"] {
         assert!(builtins.split_whitespace().any(|word| word == name));

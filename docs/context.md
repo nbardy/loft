@@ -26,7 +26,7 @@ kind Badge @World (at: p3@World, r: f > 0, a: p3@World, b: p3@World) {
 - Bump/pattern helpers: `stdlib::noise::pattern::{warped_fbm, cloth_bump, feather_bump, stone_bump, hammered_bump}` (return `v4(tilt, height)` for `*_bump` lobes). PBR recipes: `stdlib/materials/{bsdf,automotive}.loft` (`clearcoat_metallic`, `fresnel_glass_tint`, `heated_brake_rotor`, `wet_asphalt_finish`, `tire_rubber`), `stdlib/foliage/trees.loft` (`foliage_leaf`, `tree_bark`), `stdlib/styles/`.
 - Import assets with `tools/fetch_cc0_packs.py` and `tools/import_{pbr_pack,mtlx,blend,shader,shadergraph,fal_patina}.py` (CC0, image maps, MaterialX, Blender, GLSL/SPIR-V/Shadertoy, Unity ShaderGraph, fal.ai). `stdlib/materials/pbr_pack` adds mips, Toksvig roughness and Heitz–Neyret untiling.
 - Use extended `openpbr` (F82, coat normals/darkening, bent normals) and the `hair_marschner`, `glint_ggx` and `woven_cloth` lobes from `stdlib/materials/`.
-- Choose AA per pipeline. Use ray-cone and geometry footprints with `stdlib/textures/bandlimit_lod` (`strength = 0.0` bypass). See `docs/BANDLIMIT_AND_AA.md`.
+- Choose AA per pipeline. Prevent moiré and sub-pixel shimmer on SDF edges, foliage, fences, and textures with `stdlib/textures/{bandlimit_lod,micro_filter}` and `stdlib/materials/continuum` (`strength = 0.0` bypass). Dump full recipes via `loft context --guide bandlimit` (`docs/BANDLIMIT_AND_AA.md`).
 
 ## 3. Schedules, Direct Naga Shaders & Native `.glb`
 - **Fork engines:** `loft fork engines/realtime my_engine.loft` (`woodblock`, `reference`, `act`, `roam`, `raster_pbr`).
