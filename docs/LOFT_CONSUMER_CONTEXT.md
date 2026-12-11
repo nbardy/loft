@@ -46,7 +46,7 @@ fn body_sdf(q: p3@World) -> m {
 }
 ```
 - **What to use directly:** Import `stdlib::sdf::shape_detail::*`, `stdlib::sdf::solid::*`, `stdlib::sdf::sculpt::*`, `stdlib::sdf::creature::*`.
-- **Full hero showcase:** [scenes/stormwall_armies_v3/war_animals_shape_aware.loft](file:///Users/nicholasbardy/git/loft/scenes/stormwall_armies_v3/war_animals_shape_aware.loft) (all 7 `shape_detail` helpers on raymarched `HighlandRhino` `L = 2.78` & `SiegeBehemoth` `L = 3.32`, `98.5 ms` GPU).
+- **Full hero showcase:** [scenes/stormwall_armies_v6/war_rhino_hero.loft](file:///Users/nicholasbardy/git/loft/scenes/stormwall_armies_v6/war_rhino_hero.loft) (`15` pure analytic `Traced` SDF kinds, zero `VolField`, `L = 1.00..4.45`, `179 ms` GPU, using `flexion_joint_join`, `overlap_apron_join`, `dynamic_join`, `chisel_plane`, and all `shape_detail` masks) + earlier 2-beast baseline [scenes/stormwall_armies_v4/war_animals_astra.loft](file:///Users/nicholasbardy/git/loft/scenes/stormwall_armies_v4/war_animals_astra.loft).
 - **When to fork:** Copy a macro rig or create a new `scenes/<asset>/` module; keep `shape_detail.loft` generic.
 
 ---

@@ -1,0 +1,101 @@
+use self::dermis::{grit_tilt}
+# The blanket turns under both girths. Its scalloped lower edge clears the tucked belly.
+pub fn blanket(q: p3@World) -> f {
+  let back=ellipsoid(q-[0,1.36,0]@World,[1.15,0.723,0.675])
+  let station=abs(q.x+0.25)-0.55
+  let hem=1.29+0.10*q.x+0.012*cos(21.0*q.x)-q.y
+  max(max(back,station),hem)
+}
+pub fn girth(q: p3@World) -> f {
+  let barrel=ellipsoid(q-[0,1.39,0]@World,[1.22,0.709,0.706])
+  let waist=max(barrel,abs(abs(q.x+0.25)-0.41)-0.040)
+  let chest=ellipsoid(q-[1.04,1.49,0]@World,[0.50,0.575,0.598])
+  min(waist,max(chest,abs(q.x-1.16+0.28*(q.y-1.42))-0.038))
+}
+pub kind Forging @World (at: p3@World,axis: rgb,outer: f,wire: f) {
+  bound(high) {at+select([-1,-1,-1],[1,1,1],high)*(outer+wire)}
+  trace(p) {
+    let d=(p-at).xyz
+    let h=dot(d,axis)
+    let radial=length(d-axis*h)
+    length([radial-outer,h])-wire
+  }
+  material(p,n) {
+    let pits=fbm2(p.xyz*53.0)
+    let rim=abs(dot(n.xyz,axis))
+    let rust=(1-0.75*rim)*smoothstep(0.41,0.67,pits)*(1.0-0.42*max(n.y,0.0))
+    let alloy=mix([0.115,0.125,0.135],[0.270,0.160,0.071],smoothstep(0.10,0.17,p.y)*smoothstep(1.6,2.1,at.x))
+    ggx_bump(mix(alloy,[0.076,0.039,0.020],rust),0.30+0.39*rust+0.075*(1-rim),0.93-0.63*rust,grit_tilt(p.xyz,n.xyz,[52,52,52],1.9))
+  }
+}
+pub kind Timber @World (a: p3@World,b: p3@World,r: f) {
+  bound(high) {a+select(min([0,0,0],(b-a).xyz)-[r,r,r],max([0,0,0],(b-a).xyz)+[r,r,r],high)}
+  trace(p)=capsule(p,a,b,r)
+  material(p,n)=ggx(mix([0.061,0.035,0.019],[0.234,0.137,0.063],fbm2(p.xyz*[9,43,41])),0.72,0.03)
+}
+pub kind Caparison @World () {
+  bound(high){[0,0,0]@World+select([-0.83,1.12,-0.71],[0.32,2.10,0.71],high)}
+  trace(p)=blanket(p)
+  material(p,n) {
+    let a=p.x*22+p.y*15
+    let b=p.x*22-p.y*15
+    let thread=pow(max(abs(cos(a)),abs(cos(b))),14)
+    let hem=1.29+0.10*p.x+0.012*cos(21*p.x)
+    let trim=1-smoothstep(0.017,0.029,p.y-hem)
+    let nap=fbm2(p.xyz*[21,68,30])
+    let roll=0.12*(sin(2*a)+sin(2*b))
+    ggx_bump(mix([0.036,0.049,0.097]*(0.74+0.41*nap)*(1-0.40*thread),[0.29,0.17,0.064],trim),0.90-0.23*trim,0.34*trim,[roll,0.087*(sin(2*a)-sin(2*b)),0])
+  }
+}
+pub kind Harness @World () {
+  bound(high){[0,0,0]@World+select([-0.77,0.56,-0.71],[1.43,2.14,0.71],high)}
+  trace(p)=girth(p)
+  material(p,n) {
+    let grain=fbm2(p.xyz*[74,11,27])
+    let waist=abs(abs(p.x+0.25)-0.41)/0.040
+    let breast=abs(p.x-1.16+0.28*(p.y-1.42))/0.038
+    let edge=smoothstep(0.72,1,min(waist,breast))
+    ggx_bump(mix([0.064,0.030,0.018],[0.17,0.078,0.039],edge)*(0.74+0.48*grain),0.45+0.16*grain+0.09*edge,0.01,grit_tilt(p.xyz,n.xyz,[78,12,28],0.62))
+  }
+}
+fn brow_roof(x:f,z:f)->f {
+  1.756+0.024*(1.0-smoothstep(1.44,1.64,x))-0.25*(x-1.48)-0.09*z-0.48*max(0,z-0.235)-0.32*max(0,x-1.79)
+}
+pub kind Chamfron @World () {
+  bound(high){[0,0,0]@World+select([1.34,1.30,-0.45],[2.12,1.83,0.45],high)}
+  trace(p) {
+    let z=abs(p.z)
+    let roof=brow_roof(p.x,z)
+    let height=roof-p.y
+    let side=z-0.397+0.29*(p.x-1.49)
+    let ends=max(1.38+0.22*z+0.065*smoothstep(0.33,0.44,z)-p.x,p.x-2.115+0.30*z)
+    let flange=smax(-height,height-0.055-0.09*z,0.009)
+    0.72*smax(flange,smax(side,ends,0.048),0.015)
+  }
+  material(p,n) {
+    let z=abs(p.z)
+    let height=brow_roof(p.x,z)-p.y
+    let rim=1.0-smoothstep(0.002,0.014,abs(height-0.055-0.09*z))
+    let grain=fbm2(p.xyz*69)
+    ggx_bump(mix([0.085,0.104,0.12],[0.28,0.25,0.20],rim)*(0.83+0.25*grain),0.46-0.14*rim,0.80,grit_tilt(p.xyz,n.xyz,[54,44,51],0.71))
+  }
+}
+pub kind Drum @World () {
+  bound(high){[0,0,0]@World+select([-0.70,1.915,-0.231],[-0.10,2.368,0.231],high)}
+  trace(p) {
+    let q=p-[-0.40,2.14,0]@World
+    let radius=length(q.yz)
+    let hoop=abs(abs(q.x)-0.258)
+    let body=smax(abs(q.x)-0.277,radius-0.204,0.013)
+    min(body,length([hoop,radius-0.201])-0.014)
+  }
+  material(p,n) {
+    let q=p-[-0.40,2.14,0]@World
+    let diagonal=atan2(q.y,q.z)*6+1.25*cos(q.x*11.8)
+    let lace=smoothstep(0.945,0.995,cos(diagonal))
+    let band=1-smoothstep(0.009,0.018,abs(abs(q.x)-0.258))
+    let head=smoothstep(0.264,0.276,abs(q.x))
+    let leather=mix([0.14,0.058,0.028],[0.26,0.18,0.11],max(lace,head))
+    ggx(mix(leather,[0.33,0.18,0.064],band)*(0.86+0.28*fbm2(p.xyz*47)),0.76-0.32*band,0.74*band)
+  }
+}

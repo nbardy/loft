@@ -1,0 +1,37 @@
+# Tangential slope of the distance gap between neighboring dermal cells.
+pub fn hide_normal(p: rgb,normal: rgb) -> rgb = wgsl(p: rgb,normal: rgb) -> rgb {
+  let chart=p*vec3f(18.0,27.0,21.0)+0.20*sin(p.yzx*8.0);
+  let cell=floor(chart);
+  let f=fract(chart);
+  var first=10.0; var second=10.0;
+  var a=vec3f(0); var b=vec3f(0);
+  for(var k=-1;k<=1;k++){for(var j=-1;j<=1;j++){for(var i=-1;i<=1;i++){
+    let off=vec3f(f32(i),f32(j),f32(k));
+    let h=cell+off;
+    let rnd=fract(sin(vec3f(dot(h,vec3f(17.2,37.1,14.8)),dot(h,vec3f(61.7,19.2,33.8)),dot(h,vec3f(12.2,53.9,92.3))))*4375.71);
+    let d=f-off-0.18-0.64*rnd;
+    let r=dot(d,d);
+    if(r<first){second=first;b=a;first=r;a=d;}else if(r<second){second=r;b=d;}
+  }}}
+  let grad=(b*inverseSqrt(max(second,0.00001))-a*inverseSqrt(max(first,0.00001)));
+  let slope=grad*0.26*(1.0-smoothstep(0.035,0.22,sqrt(second)-sqrt(first)));
+  return normalize(normal-slope+normal*dot(slope,normal));
+}
+
+pub fn skin_pigment(p: rgb,siege: f) -> rgb {
+  let cloud=fbm2(p*[3.8,5.2,4.2])
+  let grain=fbm2(p*[30,54,38])
+  let slate=mix([0.063,0.074,0.080],[0.145,0.157,0.153],cloud)
+  let umber=mix([0.058,0.038,0.030],[0.128,0.087,0.061],cloud)
+  mix(slate,umber,siege)*(0.80+0.40*grain)
+}
+pub fn skin_rough(p: rgb) -> f = 0.72+0.20*fbm2(p*[16,8,19])
+
+# Phase changes at the edges of each hammer mark; use the tangential gradient
+# to keep the reflected highlight continuous over rounded iron and fracture faces.
+pub fn grit_tilt(p: rgb,n: rgb,freq: rgb,amp: f) -> rgb {
+  let q=p*freq
+  let a=fbm2(q)
+  let g=[fbm2(q+[0.13,0,0])-a,fbm2(q+[0,0.13,0])-a,fbm2(q+[0,0,0.13])-a]
+  (g-dot(g,n)*n)*amp
+}

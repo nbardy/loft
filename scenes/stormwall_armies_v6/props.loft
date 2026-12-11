@@ -1,0 +1,67 @@
+use self::dermis::{grit_tilt}
+use stdlib::sdf::shape_detail::{growth_flow_pattern,sdf_curvature_masks}
+pub kind Horn @World (a: p3@World,b: p3@World,c: p3@World,r: f,tint: rgb) {
+  bound(high) { a + select(min(min([0,0,0],(b-a).xyz),(c-a).xyz)-[r,r,r],max(max([0,0,0],(b-a).xyz),(c-a).xyz)+[r,r,r],high) }
+  trace(p) {
+    let y=p.y-a.y
+    let phase=65.0*y+1.8*sin(15.0*y)+18.0*(p.z-a.z)
+    let root=clamp(1.0-2.0*y,0.0,1.0)
+    let groove=max(cos(phase)-0.52,0.0)*root
+    let d=bezier_cone(p,a,b,c,r,0.012)+0.004*groove
+    max(d,p.y-c.y+0.009+0.30*(p.z-c.z))
+  }
+  material(p,n) {
+    let s=clamp((p.y-a.y)/max(c.y-a.y,0.24),0.0,1.0)
+    let theta=atan2(n.z,n.x)
+    let fiber=fbm2(p.xyz*[61,6,66])
+    let g=growth_flow_pattern(s+0.021*sin(theta*3.0+6.0*s)+0.030*fiber,theta,12.0,19.0,0.22)
+    let dry=(1.0-smoothstep(0.37,0.94,s))*(0.32+0.68*fiber)
+    let axis=normalize((c-a).xyz)
+    let tangent=axis-n.xyz*dot(n.xyz,axis)
+    ggx_bump(tint*(0.46+0.27*s+0.15*fiber+0.032*g.x*dry),0.46+0.19*dry,0.0,tangent*g.x*0.042*dry+grit_tilt(p.xyz,n.xyz,[65,8,70],0.85*dry))
+  }
+}
+pub kind Inset @World (at: p3@World,radii: rgb,tint: rgb) {
+  bound(high) {at+select(-radii,radii,high)}
+  trace(p)=ellipsoid(p-at,radii)
+  material(p,n)=ggx_bump(tint,0.34+0.12*fbm2(p.xyz*78),0.82,grit_tilt(p.xyz,n.xyz,[64,71,67],0.48))
+}
+fn crag(q: rgb,r: rgb,lean: f) -> f {
+  let x=q.x+lean*q.y
+  let hull=max(abs(x)-r.x,max(abs(q.z)-r.z,abs(q.y)-r.y))
+  let crown=max(0.63*x+0.63*q.y+0.35*q.z-0.62*r.y,-0.49*x+0.69*q.y-0.40*q.z-0.65*r.y)
+  let notch=max(abs(x+0.41*q.y+0.16*q.z)-0.023,r.y*0.06-q.y)
+  max(max(hull,crown),-notch)
+}
+fn basalt_surface(p: p3@World,n: n3@World,at: p3@World,radii: rgb,lean: f) -> Bsdf {
+    let q=(p-at).xyz
+    let e=0.025
+    let mask=sdf_curvature_masks(crag(q,radii,lean),crag(q+[e,0,0],radii,lean),crag(q-[e,0,0],radii,lean),crag(q+[0,e,0],radii,lean),crag(q-[0,e,0],radii,lean),crag(q+[0,0,e],radii,lean),crag(q-[0,0,e],radii,lean),e)
+    let pigment=mix([0.037,0.030,0.026],[0.095,0.078,0.061],0.46*fbm2(q*17.0)+0.50*mask.x)
+    ggx_bump(pigment*(1.0-0.27*mask.y),0.82,0.02,grit_tilt(q,n.xyz,[22,33,24],2.4))
+  }
+pub kind FieldStone @World (at: p3@World,radii: rgb,lean: f) {
+  bound(high) { at+select(-radii-[0.5,0,0],radii+[0.5,0,0],high) }
+  trace(p)=crag((p-at).xyz,radii,lean)
+  material(p,n)=basalt_surface(p,n,at,radii,lean)
+}
+pub kind Hoof @World (at: p3@World,radii: rgb,tint: rgb) {
+  bound(high) {at+select(-radii,radii,high)}
+  trace(p) {
+    let q=p-at
+    let hoof=ellipsoid(q,radii)
+    let sole=-q.y-radii.y*0.69
+    let bevel=q.y+0.42*abs(q.x)+0.48*abs(q.z)-radii.y*0.86
+    let split=max(abs(q.x+0.22*q.z)-0.009,max(radii.z*0.54-q.z,q.y-0.035))
+    max(max(hoof,sole),max(bevel,-split))
+  }
+  material(p,n) {
+    let grit=fbm2(p.xyz*[28,15,32])
+    let seam=0.043+0.075*grit+0.013*sin(p.x*32.0+p.z*21.0)
+    let clay=1.0-smoothstep(seam-0.009,seam+0.012,p.y)
+    let lamina=0.77+0.12*cos(95.0*(p.y+0.16*p.x)+2.7*grit)+0.18*grit
+    let horn=tint*lamina*0.72
+    let earth=mix([0.058,0.038,0.024],[0.156,0.091,0.047],grit)
+    ggx_bump(mix(horn,earth,clay),0.64-0.15*clay,0.012,grit_tilt(p.xyz,n.xyz,[28,14,31],2.3)*clay)
+  }
+}

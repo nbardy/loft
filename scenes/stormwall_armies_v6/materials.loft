@@ -1,0 +1,23 @@
+use self::dermis::{skin_pigment,hide_normal,skin_rough,grit_tilt}
+use self::tack::{girth}
+use stdlib::sdf::shape_detail::{ground_weather_masks,contact_seam_mask}
+param sculpt_view: f = 0 in 0..1
+param mud_height: f = 0.42 in 0.1..0.8
+param patina_wear: f = 0.42 in 0..1
+param surface_gain:f = 1.0 in 0.6..1.25
+pub fn worn_hide(p:p3@World,n:n3@World,bend:f)->Bsdf {
+  let grit=fbm2(p.xyz*[28,44,31])
+  let weather=ground_weather_masks(p,dir(n),mud_height,grit)
+  let seam=contact_seam_mask(girth(p),0.033,grit-0.5)*patina_wear
+  let rubbed=max(weather.x,seam)
+  let skin=skin_pigment(p.xyz,0)*(1.0-0.35*seam)
+  let cavity=smoothstep(1.5,18,-bend)*surface_gain
+  let crest=smoothstep(4,26,bend)*surface_gain
+  let deposit=mix(skin,[0.046,0.034,0.028],0.42*cavity)
+  let worn=mix(deposit,[0.145,0.153,0.148],0.16*crest)
+  let albedo=mix(mix(worn,[0.16,0.14,0.11],0.055*weather.y),[0.105,0.062,0.034],weather.x)
+  let tilt=(hide_normal(p.xyz,n.xyz)-n.xyz)*0.98+grit_tilt(p.xyz,n.xyz,[55,72,60],0.60*surface_gain)
+  ggx_bump(mix(albedo,[0.35,0.32,0.30],sculpt_view),mix(clamp(skin_rough(p.xyz)+0.03*cavity-0.055*crest,0.72,0.92),0.51,rubbed),0,tilt*(1-sculpt_view))
+}
+
+pub fn hide(p:p3@World,n:n3@World)->Bsdf = worn_hide(p,n,0)

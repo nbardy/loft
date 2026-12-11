@@ -1,0 +1,63 @@
+# The lighting callback exposes the view ray. Reproject it to its visibility pixel
+# to recover the same world-space hit that the ground pass feeds to the PCF kernel.
+fn highland_shadow(n:rgb,v:rgb)->f = wgsl(n:rgb,v:rgb)->f {
+  let ndc=frame.view_proj*vec4f(-v,0);
+  let uv_hit=ndc.xy/ndc.w*vec2f(0.5,-0.5)+0.5;
+  let pixel=clamp(vec2i(uv_hit*vec2f(frame.size.xy)),vec2i(0),vec2i(frame.size.xy)-1);
+  let px=vec2f(pixel)+0.5;
+  let hit=textureLoad(vis_tex,pixel,0).xy;
+  let p=frame.eye.xyz-v*bitcast<f32>(hit.y);
+  let sun=normalize(frame.sun.xyz);
+  let vox=0.0035;
+  let soft_r=2.5;
+
+  if frame.cold.z == 0u || soft_r <= 0.001 {
+    return 1.0;
+  }
+  let nl = clamp(dot(n, sun), 0.0, 1.0);
+  let bias_n = max(frame.sun.w * mix(0.8, 1.8, 1.0 - nl), vox * 0.45);
+  let sun_off = vox * 0.20;
+  let q = frame.light_vp * vec4<f32>(p + n * bias_n + sun * sun_off, 1.0);
+  let uv = vec2<f32>(q.x * 0.5 + 0.5, 0.5 - q.y * 0.5);
+  if any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || q.z > 1.0 || q.z < 0.0 {
+    return 1.0;
+  }
+
+  // WGSL indexes columns first. Row 2 is the light's NDC-depth gradient in m^-1.
+  let dz_dm = length(vec3<f32>(frame.light_vp[0].z, frame.light_vp[1].z, frame.light_vp[2].z));
+  let bias_z_m = max(vox * 0.18, 0.0005);
+  let depth = q.z - bias_z_m * dz_dm;
+  let radius = soft_r / vec2<f32>(textureDimensions(shadow_tex));
+  let ign = fract(52.9829189 * fract(dot(px, vec2<f32>(0.06711056, 0.00583715))));
+  let ang0 = ign * 6.2831853;
+  var s = 0.0;
+  for (var i = 0u; i < 16u; i++) {
+    let r = sqrt((f32(i) + 0.5) * 0.0625);
+    let th = f32(i) * 2.39996323 + ang0;
+    s += textureSampleCompareLevel(shadow_tex, shadow_smp, uv + vec2<f32>(cos(th), sin(th)) * r * radius, depth);
+  }
+  return s * 0.0625;
+}
+param key_gain:f = 1.08 in 0.65..1.35
+param fill_gain:f = 0.73 in 0.25..0.95
+# Evaluate the same BSDF for the solar disc, upper hemisphere and small ground return.
+pub fn highland_light(b:Bsdf,n:rgb,v:rgb,sun:rgb,shadow:f,ao:f)->rgb {
+  let view=normalize(v+n*max(0.065-dot(n,v),0))
+  var sum=rgb(0)
+  for i in 0..14 {
+    var l=rgb(0)
+    var flux=rgb(1)
+    if i==1 {
+      l=sun
+      flux=sun_color()*key_gain*highland_shadow(n,v)
+    }
+    if i>=2 {
+      l=sky_patch(u32(i-2))
+      let dome=mix(sky_horizon(),sky_zenith(),sqrt(max(l.y,0)))
+      let earth=[0.092,0.065,0.045]*(1+0.4*l.y)
+      flux=select(earth,dome,l.y>=0)*fill_gain*(1.0472*ao)
+    }
+    sum=sum+eval_bsdf(b,n,view,l)*flux
+  }
+  sum
+}
