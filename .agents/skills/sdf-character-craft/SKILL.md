@@ -75,6 +75,11 @@ Never stamp loud, high-contrast tiling bump across a 0-mm single-sided sheet —
 
 ## 6. Feature-Driven Skin, Eyes, & Living Color (Never Uniform Noise)
 
+### No Soft Vinyl Creatures — Raymarched + Shape/Location-Aware Detail
+
+- Put silhouette relief in a raymarched `Traced` SDF or `VolField`. Use `stdlib::sdf::shape_detail` for flexion creases at joints, stepped hide and armor plates, and nodules at anatomical landmarks. Verify the profile in clay and check the derived `L` for `Traced` fields.
+- Tie the finish to the same geometry. Use curvature for edge wear and crevice grime, exact contact distance for tack chafe and patina, ground height and upward normals for mud and dust, and arc-aligned growth rings and flutes for horn and bone. Reserve procedural noise for variation within those masks. Uniform tiling on smooth `surface(u,v)` patches reads as soft vinyl.
+
 - **Subsurface Terminator Red:** Inject warm red/orange right when `dot(N, L)` dips slightly negative (`exp` / `smoothstep` around `N·L ∈ [-0.35, 0.15]`) so shadows look fleshy, never charcoal grey.
 - **Grazing Fleshy Brighten:** Gently lift skin luminance where `N` turns away from the camera (`1 - N·V`).
 - **Feature-Distance Coloring:** Compute color masks from **actual SDF distance to anatomical features** (nose, cheeks, lips, eyes) — warm blush on cheeks/nose tip, **warm red translucency inside nose/nostril shadows**, makeup/eyeliner from exact lip & eye SDFs, sparse tiled Gaussian freckles.
