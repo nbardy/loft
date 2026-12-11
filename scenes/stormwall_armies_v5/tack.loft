@@ -1,0 +1,32 @@
+use self::dermis::{grit_tilt}
+# The blanket turns under both girths. Its scalloped lower edge clears the tucked belly.
+pub fn blanket(q: p3@World) -> f {
+  let back=ellipsoid(q-[0,1.36,0]@World,[1.15,0.723,0.675])
+  let station=abs(q.x+0.25)-0.55
+  let hem=1.29+0.10*q.x+0.034*cos(21.0*q.x)-q.y
+  max(max(back,station),hem)
+}
+pub fn girth(q: p3@World) -> f {
+  let barrel=ellipsoid(q-[0.10,1.36,0]@World,[1.19,0.745-0.15*smoothstep(0.22,0.64,-q.x),0.691])
+  max(barrel,abs(abs(q.x+0.25)-0.41)-0.045)
+}
+pub kind Forging @World (at: p3@World,axis: rgb,outer: f,wire: f) {
+  bound(high) {at+select([-1,-1,-1],[1,1,1],high)*(outer+wire)}
+  trace(p) {
+    let d=(p-at).xyz
+    let h=dot(d,axis)
+    let radial=length(d-axis*h)
+    length([radial-outer,h])-wire
+  }
+  material(p,n) {
+    let pits=fbm2(p.xyz*53.0)
+    let rust=smoothstep(0.41,0.67,pits)*(1.0-0.42*max(n.y,0.0))
+    let alloy=mix([0.115,0.125,0.135],[0.270,0.160,0.071],smoothstep(0.10,0.17,p.y)*smoothstep(1.7,2.3,-at.x))
+    ggx_bump(mix(alloy,[0.076,0.039,0.020],rust),0.38+0.40*rust,0.90-0.70*rust,grit_tilt(p.xyz,n.xyz,[52,52,52],1.9))
+  }
+}
+pub kind Timber @World (a: p3@World,b: p3@World,r: f) {
+  bound(high) {a+select(min([0,0,0],(b-a).xyz)-[r,r,r],max([0,0,0],(b-a).xyz)+[r,r,r],high)}
+  trace(p)=capsule(p,a,b,r)
+  material(p,n)=ggx(mix([0.061,0.035,0.019],[0.234,0.137,0.063],fbm2(p.xyz*[9,43,41])),0.72,0.03)
+}

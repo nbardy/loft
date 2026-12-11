@@ -1,0 +1,50 @@
+use stdlib::sdf::shape_detail::{ground_weather_masks,contact_seam_mask}
+use self::tack::{blanket,girth}
+use self::body::{animal_space}
+use self::dermis::{skin_pigment,skin_rough,hide_normal}
+pub fn hide(p: rgb,n: rgb,v: rgb,sun: rgb,geom: v4,d1: rgb,occ: v4,mud: f,wear: f,grain_gain: f,key_gain: f,rim: f) -> rgb {
+  let siege=select(0.0,1.0,p.x-0.68*p.z+0.64>0.0)
+  let wp=[p.x,p.y,p.z]@World
+  let q=animal_space(wp,siege)
+  let noise=fbm2(p*6.0)
+  let weather=ground_weather_masks(wp,dir([n.x,n.y,n.z]@World),mud,noise)
+  let fit=girth(q)
+  let seam=contact_seam_mask(fit,0.105,0.32*(noise-0.5))*(1.0-siege)
+  let cavity=clamp(geom.z+0.36*smoothstep(1.5,7.0,-geom.x),0.0,1.0)
+  let ridge=smoothstep(0.7,5.5,geom.x)*(1.0-cavity)
+  # Only exposed convex shelves collect dry silt. Strap contact burnishes the hide.
+  let crest=smoothstep(1.50,1.97,q.y)*smoothstep(0.22,0.78,n.y)
+  let dust=weather.y*(0.22*ridge+0.78*crest)*(0.32+0.56*wear)*(1.0-seam)
+  let chafe=seam*(0.52+0.48*wear)
+  let base=skin_pigment(p,siege)*mix([1,1,1],[0.70,0.49,0.38],cavity*0.74)
+  let rubbed=mix(base,base*[1.33,0.96,0.78],chafe)
+  let pigment=mix(rubbed,[0.075,0.043,0.025],weather.x*0.89)
+  let dusty=mix(pigment,[0.245,0.184,0.123],dust)
+  let textile=(1.0-smoothstep(0.010,0.035,abs(blanket(q))))*(1.0-siege)
+  let strap=(1.0-smoothstep(0.009,0.033,abs(fit)))*(1.0-siege)
+  let quilt=abs(sin(17.2*q.x+14.0*q.y)*sin(17.2*q.x-14.0*q.y))
+  let fiber=mix([0.018,0.026,0.045],[0.044,0.061,0.094],smoothstep(0.02,0.36,quilt))*(0.85+0.30*noise)
+  let dressed=mix(mix(dusty,fiber,textile),[0.083,0.042,0.023]*(0.80+wear*noise),strap)
+  # Short compression wrinkles fan back from the blade towards the girth.
+  # The chart gradient follows the curved local fold into world-space shading.
+  let dx=q.x-0.49
+  let dy=q.y-1.49
+  let envelope=(1.0-smoothstep(0.36,1.0,length([dx/0.47,dy/0.48])))*smoothstep(0.29,0.56,abs(q.z))*(1.0-siege)
+  let phase=48.0*(q.x+0.48*dy+0.91*dy*dy)+2.6*sin(6.8*q.y+3.1*q.x)
+  let wrinkle=0.5+0.5*cos(phase)
+  let chart=[0.80,0.48+1.82*dy,0.60]
+  let slope=(chart-dot(chart,n)*n)*sin(phase)*wrinkle*(0.10+0.20*smoothstep(0.32,0.68,noise))*envelope*grain_gain
+  let exposed=(1.0-chafe)*(1.0-textile)*(1.0-strap)*(1.0-dust)
+  let micro=grain_gain*exposed*(0.18+0.59*cavity+0.34*envelope)
+  let m=normalize(mix(n,hide_normal(p,n),micro)+slope*exposed)
+  let rough=clamp(skin_rough(p)-0.37*chafe-0.21*weather.x+0.12*dust+0.08*textile,0.32,0.93)
+  let direct=max(dot(sun,m),0.0)*min(occ.y,occ.z)
+  let halfv=normalize(v+sun)
+  let exponent=mix(94.0,8.0,rough)
+  let gloss=pow(max(dot(m,halfv),0.0),exponent)*(exponent+2.0)*0.125
+  let spec=gloss*direct*(1.0-rough)*(0.75+0.25*abs(dot(d1,halfv)))
+  let sky=mix([0.19,0.124,0.086],[0.29,0.39,0.52],0.5+0.5*m.y)
+  let edge=pow(1.0-clamp(dot(n,v),0.0,1.0),3.3)*smoothstep(-0.12,0.78,n.y-0.52*n.z)*occ.x
+  let thin=geom.w*smoothstep(-0.35,0.22,dot(n,sun))*(1.0-smoothstep(0.12,0.62,dot(n,sun)))
+  dressed*(sky*occ.x+[1.25,0.93,0.63]*key_gain*direct+[0.08,0.031,0.013]*thin*occ.y)+[0.105,0.086,0.067]*key_gain*spec+[0.035,0.054,0.077]*rim*edge
+}
