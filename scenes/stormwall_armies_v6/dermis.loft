@@ -1,21 +1,20 @@
-# Tangential slope of the distance gap between neighboring dermal cells.
-pub fn hide_normal(p: rgb,normal: rgb) -> rgb = wgsl(p: rgb,normal: rgb) -> rgb {
-  let chart=p*vec3f(18.0,27.0,21.0)+0.20*sin(p.yzx*8.0);
-  let cell=floor(chart);
-  let f=fract(chart);
-  var first=10.0; var second=10.0;
-  var a=vec3f(0); var b=vec3f(0);
-  for(var k=-1;k<=1;k++){for(var j=-1;j<=1;j++){for(var i=-1;i<=1;i++){
-    let off=vec3f(f32(i),f32(j),f32(k));
-    let h=cell+off;
-    let rnd=fract(sin(vec3f(dot(h,vec3f(17.2,37.1,14.8)),dot(h,vec3f(61.7,19.2,33.8)),dot(h,vec3f(12.2,53.9,92.3))))*4375.71);
-    let d=f-off-0.18-0.64*rnd;
-    let r=dot(d,d);
-    if(r<first){second=first;b=a;first=r;a=d;}else if(r<second){second=r;b=d;}
-  }}}
-  let grad=(b*inverseSqrt(max(second,0.00001))-a*inverseSqrt(max(first,0.00001)));
-  let slope=grad*0.26*(1.0-smoothstep(0.035,0.22,sqrt(second)-sqrt(first)));
-  return normalize(normal-slope+normal*dot(slope,normal));
+use stdlib::materials::anisotropic_dermis::{morph_dermis_normal,morph_dermis_eval,fold_crease_normal}
+
+# The paired flanks share a lateral rest chart. Reproject its height slopes onto
+# the traced normal after sampling: the sharp SDF lip must not rotate the chart.
+fn on_hide(detail:rgb,n:rgb)->rgb {
+  let slope=[detail.x,detail.y,0]/max(detail.z,0.1)
+  return normalize(n+slope-n*dot(n,slope))
+}
+
+pub fn hide_normal(q:rgb,n:rgb,axis:rgb,stretch:f,fold:f,scale:f)->rgb {
+  on_hide(morph_dermis_normal(q,[0,0,1],axis,stretch,fold,scale,0.37),n)
+}
+pub fn hide_masks(q:rgb,axis:rgb,stretch:f,fold:f,scale:f)->v4 {
+  morph_dermis_eval(q,[0,0,1],axis,stretch,fold,scale,0.42)
+}
+pub fn crease_tilt(q:rgb,n:rgb,axis:rgb,fold:f,scale:f)->rgb {
+  on_hide(fold_crease_normal(q,[0,0,1],axis,fold,scale*1.31,0.27),n)-n
 }
 
 pub fn skin_pigment(p: rgb,siege: f) -> rgb {

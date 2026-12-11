@@ -1,5 +1,5 @@
 use self::dermis::{skin_pigment,skin_rough,hide_normal}
-use self::materials::{hide}
+use self::materials::{worn_hide}
 use stdlib::sdf::shape_detail::{dynamic_join,flexion_joint_join,chisel_plane}
 use self::body::{lobe}
 fn skull(p: p3@World) -> f {
@@ -77,7 +77,7 @@ pub kind RhinoOrbit @World (at: p3@World,side: f) {
     let lip_edge=min(abs(h-(0.029-0.33*taper-0.075*q.x)),abs(h+0.026-0.30*taper+0.033*q.x))
     let wet=(1.0-smoothstep(0.0015,0.0055,lip_edge))*(1.0-smoothstep(0.059,0.082,taper))
     let lid=skin_pigment(p.xyz,0.0)*mix(1.0,0.55,wet)
-    let normal=hide_normal(p.xyz,n.xyz)
+    let normal=hide_normal(p.xyz-at.xyz,n.xyz,[1,-0.19,0],1.45,0.42,34)
     let tilt=(normal-n.xyz)*(1.0-wet)*tissue
     ggx_bump(mix(eye,lid,tissue),mix(0.165,mix(skin_rough(p.xyz),0.22,wet),tissue),0.0,tilt) + cornea_window(1.0-tissue)
   }
@@ -85,5 +85,16 @@ pub kind RhinoOrbit @World (at: p3@World,side: f) {
 pub kind Skull @World () {
   bound(high) { [0,0,0]@World+select([0.38,0.75,-0.56],[2.40,2.09,0.56],high) }
   trace(p)=skull(p)
-  material(p,n)=hide(p,n)
+  material(p,n) {
+    let q=p.xyz-[1.67,1.44,0.28*clamp(p.z*5,-1,1)]
+    let ear=smoothstep(1.64,1.82,p.y)
+    let muzzle=smoothstep(1.85,2.19,p.x)
+    let brow=1-smoothstep(0.06,0.22,length([q.x,1.6*(q.y+0.19*q.x)]))
+    let mouth=1-smoothstep(0.025,0.12,length([p.x-1.96,p.y-1.01]))
+    let collar=(1-smoothstep(1.21,1.48,p.x))*(1-ear)
+    let fold=max(0.65*brow,max(0.83*mouth,0.90*collar))
+    let axis=mix([1,-0.27,0],[0.26,1,0],max(collar,ear))
+    let fine=max(muzzle,ear)
+    return worn_hide(p,n,0,q,[1,-0.27,0],axis,1.8-0.74*fine,fold,mix(18,33,fine))
+  }
 }

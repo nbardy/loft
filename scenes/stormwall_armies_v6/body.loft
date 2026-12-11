@@ -72,7 +72,19 @@ fn inspect_torso(p:p3@World,n:n3@World)->Bsdf {
   let aa=(sculpted_torso(p+a*e)+sculpted_torso(p-a*e)-2*center)/scale
   let bb=(sculpted_torso(p+b*e)+sculpted_torso(p-b*e)-2*center)/scale
   let mean=0.5*(aa+bb)
-  if sculpt_inspect < 0.5 {return worn_hide(p,n,mean)}
+  if sculpt_inspect < 0.5 {
+    let collar=p.x-0.92+0.45*(p.y-1.40)
+    let station=apron_station(p)
+    let trench=1-smoothstep(0.015,0.17,min(abs(station),abs(collar)))
+    let collar_fold=trench*smoothstep(0.92,1.19,p.y)*(1-smoothstep(1.82,2.00,p.y))
+    let groin=length([(p.x+0.84)/0.30,(p.y-1.01)/0.22])
+    let armpit=length([(p.x-0.41)/0.22,(p.y-1.04)/0.18])
+    let fold=max(collar_fold,0.84*(1-smoothstep(0.18,1,min(groin,armpit))))
+    let shoulder=smoothstep(-0.12,0.41,p.x)
+    let axis=mix([1,0.22,0],[-0.48,1,0],shoulder)
+    let q=p.xyz-[mix(-0.92,0.64,shoulder),1.48,0.53*clamp(p.z*4,-1,1)]
+    return worn_hide(p,n,mean,q,axis,[-0.47,1,0],1.82,fold,16)
+  }
   let diag=(a+b)*0.70710678
   let dd=(sculpted_torso(p+diag*e)+sculpted_torso(p-diag*e)-2*center)/scale
   let theta=0.5*atan2(2*(dd-mean),aa-bb)
@@ -200,6 +212,13 @@ fn leg_clay_field(q:p3@World,n:n3@World,rear:f,side:f)->Bsdf {
   let relief=mix([0.15,0.15,0.15],select([0.04,0.28,0.82],[0.92,0.39,0.07],delta>0),abs(delta))
   ggx_bump(select(select(curve,flow,sculpt_inspect>1.5),relief,sculpt_inspect>2.5),0.91,0,[0,0,0])
 }
+# Evaluate each fold at its own landmark. Interpolating the landmark height
+# between joints creates a third, spurious compression band on the straight shin.
+fn joint_compression(d:rgb,x:f,y:f,inner:f,side:f)->f {
+  let across=inner*(d.x-x)
+  let station=d.y-y+0.29*across+0.10*d.z*side
+  return (1-smoothstep(0.028,0.18,abs(station)))*smoothstep(-0.07,0.10,across+0.23*d.z*side)
+}
 pub kind Leg @World (at:p3@World,rear:f,side:f) {
   bound(high){at+select([-0.59,-0.05,-0.48],[0.60,1.91,0.48],high)}
   trace(p) {
@@ -207,8 +226,20 @@ pub kind Leg @World (at:p3@World,rear:f,side:f) {
     leg_surface([d.x,d.y,d.z*side]@World,rear)*0.52
   }
   material(p,n) {
-    if sculpt_inspect < 0.5 {return hide(p,n)}
     let d=p-at
+    if sculpt_inspect < 0.5 {
+      let sense=mix(1,-1,rear)
+      let knee=mix(-0.20,0.202-stifle_setback,rear)
+      let wrist=mix(0.020,-0.15,rear)
+      let upper=joint_compression(d.xyz,knee,0.95,sense,side)
+      let lower=joint_compression(d.xyz,wrist,0.46,-sense,side)
+      let fold=max(upper,lower)
+      let inner=mix(-sense,sense,smoothstep(0.64,0.76,d.y))
+      let axis=[0.23*inner,1,0]
+      let q=[d.x-mix(wrist,knee,smoothstep(0.47,0.94,d.y)),d.y-0.71,d.z-0.12*side]
+      let scale=mix(28,18,smoothstep(0.13,0.86,d.y))
+      return worn_hide(p,n,0,q,axis,[1,-0.29*inner,0],1.87,fold,scale)
+    }
     leg_clay_field([d.x,d.y,d.z*side]@World,n,rear,side)
   }
 }
