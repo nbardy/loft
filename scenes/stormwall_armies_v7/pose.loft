@@ -1,0 +1,41 @@
+use stdlib::sdf::continuum_skin::{incompressible_skin_lamina}
+param pose_phase: f = 0.0 in -1.0..1.0
+
+# Ease the three-second cycle through neutral, positive, and negative extrema at
+# whole seconds. The live phase offsets the same smooth clock during a still.
+fn drive(t:f)->f {
+  let angle=t*(TAU/3)
+  sin(angle-0.60459979*sin(angle)+0.25*TAU*pose_phase)
+}
+# Swept bounds include maximum displacements (0.385,0.045,0.216) and the skin layer.
+# context Extent of the swept pose about a rest-space bounding box.
+pub fn pose_margin(high:bool)->rgb = select([-0.46,-0.08,-0.25],[0.46,0.08,0.25],high)
+
+fn stride(y:f)->f = 1-smoothstep(0.22,1.35,y)
+fn station(x:f)->f = 2.15*(x-0.74)
+
+# Bend the longitudinal fibres on opposite sides of the neutral spine.
+# The bounded transverse shear changes sign between scapula and hip.
+# context Map a deformed rhino point to the bonded rest-material coordinates in metres.
+pub fn rhino_rest_pose(p:p3@World,t:f)->p3@World {
+  let a=drive(t)
+  let s=station(p.x)
+  let side=sin(1.7*p.z)
+  let leg_swing=stride(p.y)
+  let dx=side*(0.205*sin(s)+0.18*leg_swing*cos(1.75*p.x))
+  let dz=0.17*cos(s)+0.046*side
+  let dy=0.045*sin(s)*side*smoothstep(0.20,1.25,p.y)
+  # Differentiate the XY material lamina before thickness response. Folding the
+  # offset into the inverse map transports its outer face AND its cell pattern.
+  # An offset applied only to d exposes a different slice of a 3D texture.
+  let sy=clamp((p.y-0.22)/1.13,0,1)
+  let by=clamp((p.y-0.20)/1.05,0,1)
+  let xx=1+a*side*(0.44075*cos(s)-0.315*leg_swing*sin(1.75*p.x))
+  let xy=-a*side*0.18*cos(1.75*p.x)*6*sy*(1-sy)/1.13
+  let yx=a*0.09675*cos(s)*side*smoothstep(0.20,1.25,p.y)
+  let yy=1+a*0.045*sin(s)*side*6*by*(1-by)/1.05
+  let zx=-a*0.3655*sin(s)
+  let offset=incompressible_skin_lamina([xx,yx,zx],[xy,yy,0],0.040,0.016)
+  let face=2*smoothstep(-0.23,0.23,p.z)-1
+  p+[dx*a,dy*a,dz*a-face*offset]
+}

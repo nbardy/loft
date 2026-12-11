@@ -1,0 +1,60 @@
+use self::dermis::{hide_normal,hide_masks,crease_tilt,grit_tilt}
+use self::support::{strap_edge,cinch_load}
+use self::pose::{rhino_rest_pose}
+use stdlib::materials::dermal_color::{voronoi_hide_mottle,anatomical_hide_palette}
+use stdlib::sdf::continuum_skin::{skin_deformation_strain,compression_buckle_relief}
+use stdlib::sdf::shape_detail::{ground_weather_masks,contact_seam_mask}
+param sculpt_view: f = 0 in 0..1
+param mud_height: f = 0.42 in 0.1..0.8
+param patina_wear: f = 0.42 in 0..1
+param surface_gain:f = 1 in 0.6..1.25
+
+pub fn hide_surface(world_p:p3@World,p:p3@World,n:n3@World,bend:f,joint:f)->Bsdf {
+  let leg=1-smoothstep(0.93,1.25,p.y)
+  let fore=smoothstep(-0.25,0.36,p.x)
+  let head=smoothstep(1.18,1.68,p.x)
+  let z=abs(p.z)
+  let q=[p.x-mix(-1.00,0.65,fore),p.y-1.42,z-0.52]
+  let trench=p.x-0.59+0.53*(p.y-1.38)+0.18*(z-0.62)
+  let under=(1-smoothstep(0.014,0.14,abs(trench+0.019)))*smoothstep(0.37,0.56,z)*smoothstep(0.97,1.20,p.y)*(1-smoothstep(1.8,2,p.y))
+  let pleat=smoothstep(1.15,1.4,p.x)*(1-smoothstep(0.92,1.23,p.y))
+  let knee=(1-smoothstep(0.025,0.16,min(abs(p.y-0.95),abs(p.y-0.46))))*leg
+  let fold=max(under,max(knee,pleat))
+  let axis=mix(mix([1,0.22,0],[-0.48,1,0],fore),[0.18,1,0],leg)
+  let fan=normalize([0.57+0.52*q.y,0.87-0.95*q.x,0])
+  let crease=mix(fan,[1,0.12,0],max(head,leg))
+  let scale=16+10*leg+9*head
+  let stretch=1.84-0.62*head
+  let base=hide_normal(q,[0,0,1],axis,stretch,0,scale)
+  let compressed=hide_normal(q,[0,0,1],crease,1.32,0.88,scale)
+  let detail=normalize(mix(base,compressed,fold)+crease_tilt(q,[0,0,1],crease,fold,scale))
+  let masks=mix(hide_masks(q,axis,stretch,0,scale),hide_masks(q,crease,1.32,0.88,scale),fold)
+
+  let ref=select([0,1,0],[0,0,1],abs(n.y)>0.9)
+  let u=dir(v3(cross(ref,n.xyz))@World)
+  let v=dir(v3(cross(n.xyz,u.xyz))@World)
+  let xt=rhino_rest_pose(world_p+u*0.002,time).xyz
+  let xb=rhino_rest_pose(world_p+v*0.002,time).xyz
+  let jt=(xt-p.xyz)/0.002
+  let jb=(xb-p.xyz)/0.002
+  let strain=skin_deformation_strain(p.xyz,xt,xb,0.002)
+  let angle=strain.w
+  let direction=u.xyz*cos(angle)+v.xyz*sin(angle)
+  let rest_dir=normalize(jt*cos(angle)+jb*sin(angle))
+  let phase=dot(q,rest_dir)
+  let relief=compression_buckle_relief(phase,strain.y,8,0.018)
+  let ahead=compression_buckle_relief(phase+0.0005,strain.y,8,0.018)
+  let slope=[detail.x,detail.y,0]/max(0.25,detail.z)
+  let tilt=u.xyz*dot(jt,slope)+v.xyz*dot(jb,slope)-direction*((ahead.x-relief.x)/0.0005)
+  let grit=fbm2(p.xyz*[28,44,31])
+  let seam=contact_seam_mask(strap_edge(p),0.033,grit-0.5)*cinch_load(p)*patina_wear
+  let weather=ground_weather_masks(world_p,dir(n),mud_height,grit)
+  let mottled=voronoi_hide_mottle(p.xyz,1.55,18)
+  # The anisotropic evaluator supplies both the nearest plaque and its bisector.
+  let pigment=[mottled.x,masks.z,masks.x,mottled.w]
+  let recess=max(max(0.70*under,clamp(joint,0,1)),max(pleat*(0.24+0.76*masks.y),0.86*smoothstep(0.02,0.24,relief.y)))
+  let depth=1-(1-recess)*(1-0.58*smoothstep(1.5,18,-bend))*(1-0.35*seam)
+  let surface=anatomical_hide_palette(p.xyz,n.xyz,pigment,depth,smoothstep(4,26,bend),weather.x,weather.y,[0.135,0.151,0.161],[0.120,0.049,0.037],[0.245,0.146,0.078])
+  ggx_bump(mix(surface.xyz,[0.35,0.32,0.30],sculpt_view),clamp(surface.w,0.72,0.92),0,(tilt+grit_tilt(p.xyz,n.xyz,[55,72,60],0.48))*surface_gain*(1-sculpt_view))
+}
+pub fn hide(p:p3@World,n:n3@World)->Bsdf = hide_surface(p,rhino_rest_pose(p,time),n,0,0)
