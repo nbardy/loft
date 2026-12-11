@@ -140,3 +140,26 @@ pub fn chisel_plane(d: m, plane_d: m, k_edge: m, mask: f, reach: m) -> m {
   let shifted = plane_d - (1.0 - m) * max(reach, 1e-4)
   smax(d, shifted, max(k_edge, 1e-5))
 }
+
+# Asymmetric gravity-draped skin/cloth fold along signed seam u_seam (u_seam > 0 above the hanging apron,
+# u_seam = 0 at the overhanging lower lip, u_seam < 0 inside the undercut shadow trench directly below).
+# context Sculpt an asymmetric gravity-hanging skin or cloth fold with crisp lip and undercut shadow trench.
+pub fn gravity_drape_fold(d_body: m, u_seam: m, height: m, lip_w: m) -> m {
+  let w = max(lip_w, 1e-5)
+  let h = min(max(height, 0.0), 0.30 * w)
+  let apron = smootherstep(-w, 0.45 * w, u_seam) * (1.0 - 0.35 * smootherstep(0.45 * w, 5.5 * w, u_seam))
+  let trench = 1.0 - smootherstep(0.0, 1.0, abs(u_seam + 0.85 * w) / (1.15 * w))
+  d_body - h * apron + (0.65 * h) * trench
+}
+
+# Physics of a strap, belt, collar, or chain biting into soft flesh/cloth: indents d_body right under
+# d_strap <= 0 and pushes displaced flesh outward into tight pinched bulges flanking both sides of the strap.
+# context Physically indent soft tissue under a strap/collar and raise pinched bulges on both edges.
+pub fn strap_pinch_join(d_body: m, d_strap: m, indent: m, bulge: m, band_w: m) -> m {
+  let w = max(band_w, 1e-5)
+  let ind = min(max(indent, 0.0), 0.35 * w)
+  let blg = min(max(bulge, 0.0), 0.25 * w)
+  let under = 1.0 - smootherstep(0.0, 0.55 * w, max(d_strap, 0.0))
+  let rim = smootherstep(0.15 * w, 0.65 * w, d_strap) * (1.0 - smootherstep(0.65 * w, 1.85 * w, d_strap))
+  d_body + ind * under - blg * rim
+}

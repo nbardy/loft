@@ -118,3 +118,21 @@ pub fn bezier_cone[S](p: p3@S, a: p3@S, b: p3@S, c: p3@S, ra: m, rb: m) -> m {
     min(round_cone(p, p2, p3, r2, r3), round_cone(p, p3, c, r3, rb))
   )
 }
+
+# Hard-surface 45-degree chamfer union (Mercury/IQ style) with bevel width r >= 0. Zero roundness.
+# context Hard-surface 45-degree chamfer union of a and b with bevel width r.
+pub fn chamfer_union(a: f, b: f, r: f) -> f {
+  min(min(a, b), (a + b - max(r, 0.0)) * 0.70710678)
+}
+
+# Hard-surface 45-degree chamfer intersection with bevel width r >= 0. Zero roundness.
+# context Hard-surface 45-degree chamfer intersection of a and b with bevel width r.
+pub fn chamfer_inter(a: f, b: f, r: f) -> f {
+  max(max(a, b), (a + b + max(r, 0.0)) * 0.70710678)
+}
+
+# Hard-surface 45-degree chamfer subtraction (carve b out of a with a crisp beveled rim r >= 0).
+# context Hard-surface 45-degree chamfer subtraction carving b from a with bevel width r.
+pub fn chamfer_sub(a: f, b: f, r: f) -> f {
+  chamfer_inter(a, -b, r)
+}

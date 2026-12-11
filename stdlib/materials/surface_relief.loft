@@ -1,0 +1,129 @@
+# Calibrated procedural micro-surface normal perturbation helpers for organic hide, fractured rock,
+# and hammered war-metal. Each returns a unit world-space normal perturbed strictly in the tangent plane
+# so silhouettes stay clean and micro-relief never washes out into smooth plastic clay.
+
+# Multi-scale 3D cellular Voronoi cracked-hide / dried-mud / heavy-leather normal perturbation.
+# cell_scale sets polygonal cell density per metre (e.g. [18, 26, 20] for rhino hide);
+# crack_w controls crack edge width in [0.05..0.35]; strength controls tilt (0.20..0.38 recommended).
+# context Perturb normal with calibrated 3D Voronoi cracked-hide and dermal crease micro-relief.
+pub fn cracked_dermis_normal(p: rgb, n: rgb, cell_scale: rgb, crack_w: f, strength: f) -> rgb =
+  wgsl(p: rgb, n: rgb, cell_scale: rgb, crack_w: f, strength: f) -> rgb {
+    let chart = p * cell_scale + 0.22 * sin(p.yzx * 8.5) + 0.09 * cos(p.zxy * 19.0);
+    let cell = floor(chart);
+    let f = fract(chart);
+    var d1 = 10.0;
+    var d2 = 10.0;
+    var v1 = vec3f(0.0);
+    var v2 = vec3f(0.0);
+    for (var k = -1; k <= 1; k = k + 1) {
+      for (var j = -1; j <= 1; j = j + 1) {
+        for (var i = -1; i <= 1; i = i + 1) {
+          let off = vec3f(f32(i), f32(j), f32(k));
+          let h = cell + off;
+          let rnd = fract(sin(vec3f(
+            dot(h, vec3f(17.2, 37.1, 14.8)),
+            dot(h, vec3f(61.7, 19.2, 33.8)),
+            dot(h, vec3f(12.2, 53.9, 92.3))
+          )) * 4375.71);
+          let d = f - off - 0.16 - 0.68 * rnd;
+          let r = dot(d, d);
+          if (r < d1) {
+            d2 = d1; v2 = v1; d1 = r; v1 = d;
+          } else if (r < d2) {
+            d2 = r; v2 = d;
+          }
+        }
+      }
+    }
+    let gap = sqrt(max(d2, 1e-6)) - sqrt(max(d1, 1e-6));
+    let grad = v2 * inverseSqrt(max(d2, 1e-5)) - v1 * inverseSqrt(max(d1, 1e-5));
+    let cw = clamp(crack_w, 0.04, 0.45);
+    let crack_slope = grad * (1.0 - smoothstep(0.02, cw, gap));
+    // Secondary finer pore/grain ripple inside each dermal polygon so scales never look flat.
+    let fine_p = p * cell_scale * 2.7;
+    let fine = vec3f(
+      cos(fine_p.x + sin(fine_p.y * 1.3)),
+      cos(fine_p.y + sin(fine_p.z * 1.3)),
+      cos(fine_p.z + sin(fine_p.x * 1.3))
+    ) * 0.22;
+    let total = (crack_slope + fine) * clamp(strength, 0.0, 0.65);
+    let tang = total - n * dot(total, n);
+    return normalize(n - tang);
+  }
+
+# Angular volcanic basalt / cleaved slate / chiseled granite micro-normal perturbation.
+# bedding defines the primary geological plane normal (e.g. [0.4, 0.85, -0.3]);
+# cleavage_freq sets facet frequency per metre (e.g. 12.0..28.0); strength in 0.18..0.42.
+# context Perturb normal with angular cleaved rock and fractured basalt micro-facets.
+pub fn fractured_rock_normal(p: rgb, n: rgb, bedding: rgb, cleavage_freq: f, strength: f) -> rgb =
+  wgsl(p: rgb, n: rgb, bedding: rgb, cleavage_freq: f, strength: f) -> rgb {
+    let b = normalize(bedding + vec3f(1e-5, 0.0, 0.0));
+    let freq = max(cleavage_freq, 1.0);
+    let q = p * freq;
+    let warp = 0.65 * sin(q.yzx * 0.43 + vec3f(1.7, 3.1, 0.8));
+    let wq = q + warp;
+    // Stepped strata cleavage along bedding plane + orthogonal angular fracture grid.
+    let s = dot(wq, b);
+    let strata = b * (sin(s) * smoothstep(0.15, 0.85, abs(cos(s * 0.5))));
+    let cell = floor(wq * 0.55);
+    let f = fract(wq * 0.55);
+    var best = 10.0;
+    var facet_n = vec3f(0.0);
+    for (var k = -1; k <= 1; k = k + 1) {
+      for (var j = -1; j <= 1; j = j + 1) {
+        for (var i = -1; i <= 1; i = i + 1) {
+          let off = vec3f(f32(i), f32(j), f32(k));
+          let h = cell + off;
+          let rnd = fract(sin(vec3f(
+            dot(h, vec3f(29.3, 47.1, 13.7)),
+            dot(h, vec3f(73.1, 11.9, 41.2)),
+            dot(h, vec3f(19.7, 67.3, 83.9))
+          )) * 3197.43);
+          let d = f - off - 0.15 - 0.70 * rnd;
+          let r = dot(d, d);
+          if (r < best) {
+            best = r;
+            facet_n = rnd * 2.0 - vec3f(1.0);
+          }
+        }
+      }
+    }
+    let total = (0.55 * normalize(facet_n + vec3f(1e-5)) + 0.45 * strata) * clamp(strength, 0.0, 0.65);
+    let tang = total - n * dot(total, n);
+    return normalize(n + tang);
+  }
+
+# Forged iron & hammered bronze peen-dimple micro-normal for war-barding, clamps, buckles, and chains.
+# peen_scale is hammer marks per metre (e.g. 28.0..65.0); strength in 0.08..0.24.
+# context Perturb normal with hammered forge-peen dimples for weathered bronze and iron hardware.
+pub fn hammered_metal_normal(p: rgb, n: rgb, peen_scale: f, strength: f) -> rgb =
+  wgsl(p: rgb, n: rgb, peen_scale: f, strength: f) -> rgb {
+    let q = p * max(peen_scale, 2.0);
+    let cell = floor(q);
+    let f = fract(q);
+    var best = 10.0;
+    var best_v = vec3f(0.0);
+    for (var k = -1; k <= 1; k = k + 1) {
+      for (var j = -1; j <= 1; j = j + 1) {
+        for (var i = -1; i <= 1; i = i + 1) {
+          let off = vec3f(f32(i), f32(j), f32(k));
+          let h = cell + off;
+          let rnd = fract(sin(vec3f(
+            dot(h, vec3f(41.1, 23.7, 59.3)),
+            dot(h, vec3f(17.9, 71.3, 31.1)),
+            dot(h, vec3f(53.3, 13.7, 89.7))
+          )) * 2819.17);
+          let d = f - off - 0.20 - 0.60 * rnd;
+          let r = dot(d, d);
+          if (r < best) {
+            best = r;
+            best_v = d;
+          }
+        }
+      }
+    }
+    // Concave peen dimple gradient (tilts gently toward cell center, sharp rim at Voronoi edge).
+    let dimple = best_v * clamp(strength, 0.0, 0.45);
+    let tang = dimple - n * dot(dimple, n);
+    return normalize(n + tang);
+  }

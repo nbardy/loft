@@ -24,6 +24,10 @@ Never ship soft "smooth clay / vinyl" creatures or uniform tileable noise. Pair 
 | `overlap_apron_join(d_under, d_over, attach_mask, k_attach, lip_r, crease_depth, crease_w) -> m` | Asymmetric flap join: smooth dorsal hinge (`attach=1`) transitioning to crisp beveled overhang + recessed undercut trench (`attach=0`). | Rhino shoulder shield, neck collar, haunch armor skirt |
 | `flexion_joint_join(d_upper, d_lower, fold_mask, k_taut, k_pinch, roll_h, band_w, pleats) -> m` | Physics-aware limb joint along exact medial seam `d_upper - d_lower`: taut outer bone (`fold=0`) vs. pinched crease + buckled stacked skin rolls (`fold=1`). | Knees, elbows, hocks, wrists, neck flexion |
 | `chisel_plane(d, plane_d, k_edge, mask, reach) -> m` | Localized IQ planar bevel cut via shifted `smax` without `mix()` SDF smear. | Scapular spine, mandible jaw, zygomatic cheek, pelvic iliac crest, shin bone |
+| `gravity_drape_fold(d_body, u_seam, height, lip_w) -> m` | Asymmetric gravity-hanging fold: broad upper apron → sharp overhanging lower lip → tight undercut trench. | Neck dewlaps, jowls, rhino flank folds, heavy cloth/hoodie drapes |
+| `strap_pinch_join(d_body, d_strap, indent, bulge, band_w) -> m` | Indents tissue under `d_strap <= 0` and raises pinched displaced bulges flanking both edges of the strap. | Leather girth straps, belts, iron siege collars, rope & chain bindings |
+| `chamfer_union` / `chamfer_sub` / `chamfer_inter` (`stdlib/sdf/solid.loft`) | Hard-surface 45° Mercury-style beveled joins (`L = 1.0`, zero roundness). | Riveted iron brow chamfrons, armor plates, buckles, fractured basalt |
+| `cracked_dermis_normal` / `fractured_rock_normal` / `hammered_metal_normal` (`stdlib/materials/surface_relief.loft`) | Calibrated tangent-projected 3D Voronoi hide, cleaved rock, and forged-metal peen micro-normals. | Tactile matte cracked hide (never smooth clay), cleaved basalt, forged war-bronze |
 
 **Minimal Loft pattern** (full verified smoke: [scenes/smoke_shape_detail.loft](file:///Users/nicholasbardy/git/loft/scenes/smoke_shape_detail.loft), `derived L = 2.5288`):
 ```loft

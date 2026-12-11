@@ -10,10 +10,10 @@ Paths below are relative to `stdlib/`. Start with the [studio quickstart](../doc
 ### SDFs, volumes and live sculpting
 | Module | Purpose & Key Public Exports |
 | --- | --- |
-| [sdf/solid.loft](sdf/solid.loft) | Core exact/smooth SDF primitives & ops: `sphere`, `capsule`, `box_sdf`, `round_box`, `round_cone`, `ellipsoid`, `taper`, `shell`, `plane_cut`, `bezier_taper`, `bezier_cone`, `smin`, `smax`, `ssub` |
+| [sdf/solid.loft](sdf/solid.loft) | Core exact/smooth & chamfer SDF primitives/ops: `sphere`, `capsule`, `box_sdf`, `round_box`, `round_cone`, `ellipsoid`, `taper`, `shell`, `plane_cut`, `bezier_taper`, `bezier_cone`, `smin`, `smax`, `ssub`, `chamfer_union`, `chamfer_inter`, `chamfer_sub` |
 | [sdf/sculpt.loft](sdf/sculpt.loft) | Organic/character SDF shapes: `vesica_segment`, `uneven_capsule_3d`, `oval_cone`, `oval_bezier`, `feather_blade`, `collar_roll`, `brow_carve`, `sabs`, `tapered_ellipsoid`, `hood_shell`, `braid_twist_offset` |
 | [sdf/creature.loft](sdf/creature.loft) | Anatomical/cave SDF helpers: `bony_limb`, `hunched_spine`, `rib_arch`, `clawed_digit`, `stalagmite`, `cave_mushroom` |
-| [sdf/shape_detail.loft](sdf/shape_detail.loft) | Raymarched creases, stepped plates and hide nodules. Curvature, contact, ground weather and arc-aligned growth masks. [Smoke scene](../scenes/smoke_shape_detail.loft) |
+| [sdf/shape_detail.loft](sdf/shape_detail.loft) | Physics/shape-aware dynamic SDF joins (`dynamic_join`, `overlap_apron_join`, `flexion_joint_join`, `chisel_plane`, `gravity_drape_fold`, `strap_pinch_join`), raymarched creases/plates/nodules (`joint_crease_fold`, `plate_step_fold`, `dermal_tubercle_bump`), and surface masks (`sdf_curvature_masks`, `contact_seam_mask`, `ground_weather_masks`, `growth_flow_pattern`). [Smoke scene](../scenes/smoke_shape_detail.loft) |
 | [sdf/marks.loft](sdf/marks.loft) | 2D mark SDFs: `isosceles_distance` |
 | [field/field.loft](field/field.loft) | Live `VolField` sculpting, tricubic normals and Hessian `(H,K,d1)`. `vol_build_live`, `vol_build_custom`, `vol_cast_shadow`, `vol_draw_custom_v2`, `vol_hair_locks_shadow`, `vol_hair_locks_draw`. Includes cloth and simulated hair schedules. |
 | [field/brushes.loft](field/brushes.loft) | Composable pure-`.loft` VolField sculpt brushes: `voronoi_3d`, `brush_sym_x`, `brush_planar_chisel`, `brush_crease_spline`, `brush_clay_buildup`, `brush_inflate_pinch`, `brush_voronoi_fracture`, `brush_flute_ribs`, `brush_scar_gouge`, `brush_fold_drape` |
@@ -42,6 +42,7 @@ Paths below are relative to `stdlib/`. Start with the [studio quickstart](../doc
 | [materials/foliage.loft](materials/foliage.loft) | Thin-walled bifacial PBR callbacks and records. `LeafMaterial`, `LeafSurface`, `broadleaf_material`, `leaf_blade`, `build_leaf_surface`, `eval_leaf_direct_light`, `eval_leaf_ibl`, `multi_bounce_ao`. |
 | [materials/foliage.wgsl](materials/foliage.wgsl) | WGSL implementations and path sampling. `sample_leaf_bsdf`, `leaf_bsdf_pdf`. Bind `color` and `shade` when including this fragment. [Lantern Test](../scenes/queue6_foliage_smoke.loft). |
 | [materials/chitin.loft](materials/chitin.loft) | Crustacean/carapace material helpers: `granules`, `carapace`, `limb_albedo`, `limb_tilt`, `limb` |
+| [materials/surface_relief.loft](materials/surface_relief.loft) | Calibrated tangent-projected procedural micro-normals: `cracked_dermis_normal` (3D Voronoi hide/leather/mud), `fractured_rock_normal` (cleaved volcanic basalt/slate), `hammered_metal_normal` (forged bronze/iron peen dimples). |
 | [noise/value.loft](noise/value.loft) | Fast 2D/3D value noise & FBM: `hash3`, `vnoise`, `fbm2`, `noise2`, `fractal2`, `fractal3` |
 | [noise/cellular.loft](noise/cellular.loft) | Voronoi / Worley cellular noise: `cellular2`, `facet_site` |
 | [noise/pattern.loft](noise/pattern.loft) | Domain-warped 3D bump & fabric tilts: `tangent_tilt`, `warp3`, `warped_fbm`, `cloth_bump`, `feather_bump`, `stone_bump`, `hammered_bump`, `asphalt_bump`, `turf_bump`, `uv_weave_bump`, `medieval_wool_bump` |
