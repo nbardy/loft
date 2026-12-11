@@ -1,0 +1,77 @@
+use self::dermis::{skin_pigment,skin_rough,hide_normal}
+use self::body::{lobe}
+pub fn skull(p: p3@World,siege: f) -> f {
+  let side=[p.x,p.y,abs(p.z)]@World
+  let neck=taper(p,[0.86,1.60,0]@World,[1.44,1.33,0]@World,0.42,0.34)
+  let q=[p.x,p.y+0.27*(p.x-1.48),p.z]@World
+  let bridge_base=lobe(q,1.68,1.34,0,[0.64,0.335,0.305+0.07*siege])
+  let bridge=max(bridge_base,(abs(p.z)+0.32*q.y+0.125*q.x-0.995)*0.90)
+  let jaw=lobe(q,1.78,1.13,0,[0.51,0.184+0.072*siege,0.295+0.056*siege])
+  let lip=round_box(q-[2.12,1.255,0]@World,[0.20,0.18,0.248],0.096)
+  let cheek_base=taper(side,[1.43,1.35,0.245]@World,[1.69,1.18,0.275]@World,0.16,0.092)
+  # The malar facet runs down and forward; its top catches light below the eye.
+  let cheek=smax(cheek_base,0.84*(side.z-0.398)+0.39*(p.y-1.31)+0.16*(p.x-1.52)-0.055*siege,0.022)
+  let bare=smin(smin(neck,bridge,0.13),smin(jaw,lip,0.055),0.07)
+  let orbit=lobe(side,1.67,1.47,0.324,[0.16,0.098,0.13])
+  let hood=taper(side,[1.49,1.56,0.30]@World,[1.81,1.48,0.292]@World,0.093,0.062)
+  let malar=smin(bare,cheek,0.052)
+  let old_face=smin(smax(malar,-orbit,0.016),hood,0.033)
+  # Finish the socket after joining the brow so the hood cannot fill the eye well.
+  let rim=taper(side,[1.43,1.60,0.291]@World,[1.85,1.492,0.249]@World,0.104,0.052)
+  # Carry temporal fascia out to the canthi. The shallow socket exposes only
+  # the central lid margins; the coarse field owns the lid-to-cheek transition.
+  let sloped=[side.x,side.y+0.19*(side.x-1.667),side.z]@World
+  let fascia=lobe(sloped,1.61,1.443,0.233,[0.337,0.179,0.124])
+  let temple=smin(smin(malar,rim,0.078),fascia,0.098)
+  let socket=lobe(sloped,1.674,1.471,0.363,[0.122,0.073,0.135])
+  let rhino=smax(temple,-socket,0.018)
+  let face=mix(rhino,old_face,siege)
+  let nostril=lobe(side,2.225,1.148,0.235,[0.109,0.076,0.101])
+  let mouth=lobe(q,2.14,1.133,0,[0.239,0.033,0.345])
+  let ear=taper(side,[1.25,1.60,0.22]@World,[1.10,1.94,0.37]@World,0.083,0.112)
+  let hollow=taper(side,[1.14,1.82,0.35]@World,[1.13,1.99,0.42]@World,0.040,0.095)
+  min(max(max(face,-nostril),-mouth),max(ear,-hollow)+0.34*siege)
+}
+
+# A single bilateral orbital insert. Its globe sits inside two continuous fleshy
+# shells whose meeting corners close the palpebral fissure. All lengths in metres.
+fn orbit_axes(p: p3@World,at: p3@World,side: f) -> v3 {
+  let d=p-at
+  [0.80*d.x+0.60*d.z,d.y,side*(-0.60*d.x+0.80*d.z)]
+}
+fn globe(q: v3) -> f {
+  (length((q-[0.006,0.0,-0.008])/[0.084,0.067,0.060])-1.0)*0.060
+}
+fn lids(q: v3) -> f {
+  let t=q.x
+  let h=q.y+0.19*t
+  let mantle=(length([t/0.156,h/0.096,(q.z+0.020)/0.089])-1.0)*0.089
+  # A shallow convex aperture gives the upper lid an overhang on the nasal side.
+  let taper=abs(t+0.004)
+  let upper_gap=0.029-0.33*taper-0.075*t
+  let lower_gap=0.026-0.30*taper+0.033*t
+  let rim=min(upper_gap-h,lower_gap+h)
+  smax(mantle,rim,0.009)
+}
+pub kind RhinoOrbit @World (at: p3@World,side: f) {
+  bound(high) {at+select([-0.23,-0.14,-0.22],[0.23,0.14,0.22],high)}
+  trace(p) {
+    let q=orbit_axes(p,at,side)
+    min(globe(q),lids(q))*0.76
+  }
+  material(p,n) {
+    let q=orbit_axes(p,at,side)
+    let radius=length((q.xy-[0.018,0.0])/[0.031,0.033])
+    let iris=mix([0.086,0.045,0.019],[0.019,0.014,0.010],smoothstep(0.71,1.02,radius))
+    let eye=mix([0.007,0.005,0.004],iris,smoothstep(0.31,0.42,radius))
+    let tissue=smoothstep(-0.001,0.001,globe(q)-lids(q))
+    let taper=abs(q.x+0.004)
+    let h=q.y+0.19*q.x
+    let lip_edge=min(abs(h-(0.029-0.33*taper-0.075*q.x)),abs(h+0.026-0.30*taper+0.033*q.x))
+    let wet=(1.0-smoothstep(0.0015,0.0055,lip_edge))*(1.0-smoothstep(0.059,0.082,taper))
+    let lid=skin_pigment(p.xyz,0.0)*mix(1.0,0.55,wet)
+    let normal=hide_normal(p.xyz,n.xyz)
+    let tilt=(normal-n.xyz)*(1.0-wet)*tissue
+    ggx_bump(mix(eye,lid,tissue),mix(0.12,mix(skin_rough(p.xyz),0.22,wet),tissue),0.0,tilt)
+  }
+}

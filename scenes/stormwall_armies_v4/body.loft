@@ -1,0 +1,62 @@
+use stdlib::sdf::shape_detail::{joint_crease_fold,plate_step_fold,dermal_tubercle_bump}
+
+# Local axes: forward, up, across. Normalized to the highland animal.
+pub fn animal_space(p: p3@World, siege: f) -> p3@World {
+  let x=p.x-mix(-2.35,2.55,siege)
+  let z=p.z-mix(0.6,-0.55,siege)
+  let sign=mix(1.0,-1.0,siege)
+  let k=mix(1.0,1.31,siege)
+  [(0.80*sign*x+0.60*z)/k,p.y/k,(-0.60*sign*x+0.80*z)/k]@World
+}
+pub fn lobe(p: p3@World,x: f,y: f,z: f,r: rgb) -> f = ellipsoid(p-[x,y,z]@World,r)
+
+fn limbs(p: p3@World, fold: f) -> f {
+  let stagger=select(-0.13,0.13,p.z>0.0)
+  let a=[p.x-stagger,p.y,abs(p.z)]@World
+  let b=[p.x+stagger,p.y,abs(p.z)]@World
+  let triceps=taper(a,[0.78,1.66,0.39]@World,[0.53,0.94,0.49]@World,0.33,0.21)
+  let forearm=taper(a,[0.53,1.02,0.49]@World,[0.78,0.43,0.50]@World,0.22,0.135)
+  let wrist=taper(a,[0.78,0.45,0.50]@World,[0.72,0.17,0.52]@World,0.158,0.11)
+  let front=smin(smin(triceps,forearm,0.09),wrist,0.065)
+  let thigh=taper(b,[-0.98,1.49,0.37]@World,[-0.78,0.90,0.47]@World,0.37,0.245)
+  let calf=taper(b,[-0.78,0.94,0.47]@World,[-1.14,0.52,0.51]@World,0.235,0.125)
+  let hock=taper(b,[-1.15,0.55,0.51]@World,[-1.02,0.18,0.52]@World,0.145,0.11)
+  let rear=smin(smin(thigh,calf,0.10),hock,0.075)
+  let crease=joint_crease_fold(a,[0.78,0.44,0.55]@World,dir([0,1,0]@World),0.26,fold,57.0)
+  let foot=min(lobe(a,0.79,0.135,0.52,[0.22,0.155,0.18]),lobe(b,-0.96,0.135,0.52,[0.22,0.155,0.18]))
+  smin(min(front+crease*smoothstep(0.85,0.99,1.63-a.x),rear),foot,0.06)
+}
+pub fn trunk(p: p3@World,fold: f,nodule: f,siege: f) -> f {
+  let rib=lobe(p,0.34,1.39,0,[0.97,0.68+0.08*siege,0.61+0.18*siege])
+  let loin=lobe(p,-0.44,1.50,0,[0.76,0.385,0.44+0.12*siege])
+  let pelvis=lobe(p,-1.03,1.39,0,[0.58,0.56,0.56])
+  let withers=lobe(p,0.66,1.65,0,[0.48+0.28*siege,0.52+0.09*siege,0.42+0.24*siege])
+  let side=[p.x,p.y,abs(p.z)]@World
+  let blade=taper(side,[0.38,1.96,0.36+0.11*siege]@World,[0.94,1.21,0.50+0.14*siege]@World,0.15,0.19+0.09*siege)
+  let barrel=smin(smin(rib,loin,0.18),pelvis,0.15)
+  let body=smin(smin(barrel,withers,0.14),blade,0.08)
+  # A caudal pocket behind the thorax keeps daylight under the lumbar arch.
+  let pocket=lobe(p,-0.53,0.72,0,[0.45,0.48-0.15*siege,0.79])
+  let chest=smax(body,-pocket,0.085)
+  let seam=min(abs(p.x-0.66+0.35*(p.y-1.4))-0.40,abs(p.x+1.06-0.21*(p.y-1.4))-0.30)
+  let relief=plate_step_fold(chest,seam,fold,0.075)-dermal_tubercle_bump(coords(p),smoothstep(0.21,0.53,abs(p.z)),4.5,nodule)
+  let tail=bezier_taper(p,[-1.43,1.61,0.10]@World,[-1.76,1.25,0.20]@World,[-1.59,0.77,0.35]@World,0.115,0.046)
+  smin(min(relief,tail+siege*2.5),limbs(p,fold),0.18)
+}
+
+# Flesh follows the actual bedding plane on both sides of each dorsal rib.
+# The anterior lip rolls out under the stone; the deeper skirt overlaps the back.
+pub fn rib_root(p: p3@World,at: p3@World,span: f,fault: f,rake: f) -> f {
+  let q=p-at
+  let side=0.60*q.x+0.80*q.z
+  let across=abs(side+fault)
+  let y=q.y+0.34*across+0.77*max(across-0.29,0.0)
+  let fwd=-0.80*q.x+0.60*q.z
+  let edge=fwd+rake*clamp(y,-0.20,0.12)-0.19*across+0.08*side
+  let shoulder=0.31+0.065*sin(5.2*side+8.0*fault)-0.20*min(y,0.0)
+  let top=y+0.08+0.30*abs(edge)-0.035*sin(9.0*side+3.7*fault)
+  let seat=smax(max(abs(edge)-shoulder,across-span+0.012),max(top,-0.81-y),0.13)
+  let lip=length([(edge-shoulder+0.038)*0.90,(top+0.065)*1.12])-0.071
+  let rolled=max(lip,across-span+0.035)
+  return smin(seat,rolled,0.050)
+}

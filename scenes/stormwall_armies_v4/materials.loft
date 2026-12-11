@@ -1,0 +1,32 @@
+use stdlib::sdf::shape_detail::{ground_weather_masks,contact_seam_mask}
+use self::tack::{blanket,girth}
+use self::body::{animal_space}
+use self::dermis::{skin_pigment,skin_rough,hide_normal}
+pub fn hide(p: rgb,n: rgb,v: rgb,sun: rgb,geom: v4,d1: rgb,occ: v4,mud: f,wear: f,grain_gain: f,key_gain: f,rim: f) -> rgb {
+  let siege=select(0.0,1.0,p.x-0.68*p.z+0.64>0.0)
+  let wp=[p.x,p.y,p.z]@World
+  let q=animal_space(wp,siege)
+  let noise=fbm2(p*6.0)
+  let weather=ground_weather_masks(wp,dir([n.x,n.y,n.z]@World),mud,noise)
+  let fit=girth(q)
+  let seam=contact_seam_mask(fit,0.036,noise-0.5)*(1.0-siege)
+  let cavity=clamp(geom.z+0.36*smoothstep(1.5,7.0,-geom.x),0.0,1.0)
+  let ridge=smoothstep(0.7,5.5,geom.x)*(1.0-cavity)
+  let base=skin_pigment(p,siege)*(1.0-0.23*cavity-0.22*seam)
+  let pigment=mix(base,[0.075,0.043,0.025],weather.x*0.89)
+  let dust=weather.y*ridge*(0.23+0.23*wear)
+  let dusty=mix(pigment,[0.21,0.179,0.133],dust)
+  let textile=(1.0-smoothstep(0.010,0.035,abs(blanket(q))))*(1.0-siege)
+  let strap=(1.0-smoothstep(0.009,0.033,abs(fit)))*(1.0-siege)
+  let quilt=abs(sin(17.2*q.x+14.0*q.y)*sin(17.2*q.x-14.0*q.y))
+  let fiber=mix([0.018,0.026,0.045],[0.044,0.061,0.094],smoothstep(0.02,0.36,quilt))*(0.85+0.30*noise)
+  let dressed=mix(mix(dusty,fiber,textile),[0.083,0.042,0.023]*(0.80+wear*noise),strap)
+  let m=normalize(mix(n,hide_normal(p,n),grain_gain*(1.0-0.75*textile)))
+  let rough=clamp(skin_rough(p)-0.20*weather.x-0.16*strap+0.08*textile,0.40,0.94)
+  let direct=max(dot(sun,m),0.0)*min(occ.y,occ.z)
+  let halfv=normalize(v+sun)
+  let spec=pow(max(dot(m,halfv),0.0),mix(46.0,9.0,rough))*(1.0-rough)*direct*(0.70+0.30*abs(dot(d1,halfv)))
+  let sky=mix([0.105,0.087,0.074],[0.265,0.337,0.454],0.5+0.5*m.y)
+  let edge=pow(1.0-clamp(dot(n,v),0.0,1.0),3.3)*smoothstep(-0.16,0.72,n.y-0.42*n.z)*occ.x
+  dressed*(sky*occ.x+[1.04,0.83,0.62]*key_gain*direct)+[0.072,0.065,0.057]*key_gain*spec+[0.060,0.070,0.081]*rim*edge
+}

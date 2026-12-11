@@ -1,0 +1,236 @@
+use stdlib::engines::studio_lookdev::{studio_lookdev}
+use self::body::{trunk,animal_space,rib_root}
+use self::tack::{blanket,girth,Forging,Timber}
+use self::head::{skull,RhinoOrbit}
+use self::props::{Horn,Inset,Hoof,Basalt,Rib,FieldStone}
+use self::materials::{hide}
+use self::dermis::{grit_tilt}
+
+use stdlib::field::field::{vol_build_live,vol_cast_shadow,vol_draw_custom_v2,vol_hair_locks_shadow,vol_hair_locks_draw}
+use stdlib::mesh::mesh::{mesh_sweeps_shadow,mesh_sheets_shadow,mesh_sweeps_draw,mesh_sheets_draw}
+use stdlib::lighting::gtao_gi::{gtao_gi}
+use stdlib::lighting::local_lights::{local_lights_vol_apply}
+use stdlib::engines::studio_ray::{studio_vol_fog,studio_lut_present}
+
+param key_azimuth: f = -1.10 in -1.6..-0.45
+param key_gain: f = 1.15 in 0.65..1.65
+param rim_gain: f = 0.70 in 0.15..1.4
+param dust_gain: f = 0.55 in 0.0..1.0
+param grain_gain: f = 0.93 in 0.35..1.3
+
+param encounter_radius: f = 10.85 in 9.8..16.0
+param sculpt_view: f = 0 in 0..6
+param fold_depth: f = 0.050 in 0.0..0.060
+param mud_height: f = 0.55 in 0.1..0.8
+param nodule_depth: f = 0.014 in 0.0..0.022
+param patina_wear: f = 0.43 in 0.0..1.0
+
+fn sculpt(p: p3@World) -> f {
+  let r=animal_space(p,0.0)
+  let b=animal_space(p,1.0)
+  let highland=min(smin(trunk(r,fold_depth,nodule_depth,0.0),skull(r,0.0),0.11),min(blanket(r),girth(r)))
+  let tail=bezier_taper(b,[-1.35,1.55,0]@World,[-1.96,1.30,0.18]@World,[-2.28,0.82,0.53]@World,0.225,0.055)
+  let titan=min(tail,smin(trunk(b,fold_depth,nodule_depth,1.0),skull(b,1.0),0.11))*1.31
+  let shoulders=min(rib_root(p,[1.6526,2.9420,0.0438]@World,0.92,0.082,0.65),
+    rib_root(p,[2.1386,2.8760,-0.1378]@World,1.03,-0.12,0.3))
+  let back=min(rib_root(p,[2.4601,2.8330,-0.5388]@World,0.94,0.047,0.54),
+    rib_root(p,[2.8814,2.5800,-0.8287]@World,0.85,-0.063,0.38))
+  let haunch=min(rib_root(p,[3.3505,2.5340,-1.0547]@World,0.74,0.09,0.42),
+    rib_root(p,[3.6782,2.3580,-1.4911]@World,0.65,-0.028,0.34))
+  min(highland,smin(titan,min(shoulders,min(back,haunch)),0.16))
+}
+fn surface_color(p: rgb,n: rgb,v: rgb,sun: rgb,geom: v4,d1: rgb,occ: v4) -> rgb {
+  let light=0.46+0.54*max(dot(n,sun),0.0)
+  if sculpt_view == 2 {
+    let h=clamp(geom.x*0.22,-1.0,1.0)
+    return mix([0.23,0.24,0.27],select([0.05,0.43,0.84],[0.91,0.59,0.15],h>0.0),abs(h))*light
+  }
+  if sculpt_view == 4 {
+    let bands=0.55+0.45*cos(dot(p,d1)*48.0)
+    let aniso=smoothstep(0.6,4.2,sqrt(max(geom.x*geom.x-geom.y,0.0)))
+    return mix([0.17,0.18,0.20],mix([0.14,0.49,0.72],[0.92,0.64,0.25],abs(d1.y)),bands*aniso)*light
+  }
+  if sculpt_view == 6 {
+    let delta=clamp(occ.w/0.092,-1.0,1.0)
+    return mix([0.26,0.25,0.24],select([0.035,0.57,0.90],[0.98,0.47,0.06],delta>0.0),abs(delta))*light
+  }
+  hide(p,n,v,sun,geom,d1,occ,mud_height,patina_wear,grain_gain,key_gain,rim_gain)
+}
+# Distant dusty escarpments sit behind the finite mud ground.
+fn battle_sky(d: rgb,sun: rgb) -> rgb {
+  let haze=exp(-8.0*max(d.y,0.0))
+  let cloud=fbm2(d*[8.5,14,8.5]+[2.7,0.9,4.8])
+  let dome=mix([0.19,0.31,0.46],[0.54,0.50,0.407],haze)
+  let far=0.010+0.069*fbm2([d.x*12.0,3.0,d.z*12.0])+0.012*fbm2([d.x*52.0,1.0,d.z*52.0])
+  let near=-0.015+0.048*fbm2([d.x*17.0,5.0,d.z*17.0])
+  let hills=mix([0.174,0.183,0.189],[0.28,0.30,0.302],smoothstep(near-0.002,near+0.002,d.y))
+  let aerial=mix(hills,dome,0.21+0.31*dust_gain)
+  return mix(aerial,dome*(0.78+0.44*cloud),smoothstep(far-0.002,far+0.003,d.y))+[0.15,0.096,0.044]*dust_gain*haze
+}
+world Casters { things: [Horn,RhinoOrbit,Inset,Hoof,Basalt,Rib,Forging,Timber] }
+world Host { things: [FieldStone,Horn,RhinoOrbit,Inset,Hoof,Basalt,Rib,Forging,Timber] }
+build {
+  emit Sun(dir: dir([0.8352*sin(key_azimuth),0.55,0.8352*cos(key_azimuth)]@World),color: [3.10,2.53,1.93]*key_gain)
+  emit Sky(zenith: [0.185,0.27,0.39], horizon: [0.44,0.41,0.36])
+  emit Horn(a: [-0.6540,1.3900,1.8720]@World, b: [-0.6540,1.7600,1.8720]@World, c: [-0.3420,2.1100,2.1060]@World, r: 0.165, tint: [0.4100,0.3150,0.2000])
+  emit Horn(a: [-0.9100,1.5700,1.6800]@World, b: [-0.9340,1.7300,1.6620]@World, c: [-0.8620,1.8600,1.7160]@World, r: 0.106, tint: [0.3200,0.2450,0.1700])
+  emit RhinoOrbit(at: [-0.86340,1.473,1.39620]@World,side: -1.0)
+  emit Hoof(at: [-1.3751,0.0500,0.5412]@World, radii: [0.1050,0.0950,0.1090], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [-1.4020,0.0500,0.6610]@World, radii: [0.1050,0.0950,0.1090], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [-1.5095,0.0500,0.7204]@World, radii: [0.1050,0.0950,0.1090], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [-2.5671,0.0500,-0.3528]@World, radii: [0.1050,0.0950,0.1090], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [-2.5940,0.0500,-0.2330]@World, radii: [0.1050,0.0950,0.1090], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [-2.7015,0.0500,-0.1736]@World, radii: [0.1050,0.0950,0.1090], tint: [0.1300,0.0960,0.0650])
+  emit RhinoOrbit(at: [-1.16940,1.473,1.80420]@World,side: 1.0)
+  emit Hoof(at: [-1.7911,0.0500,1.5292]@World, radii: [0.1050,0.0950,0.1090], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [-1.8180,0.0500,1.6490]@World, radii: [0.1050,0.0950,0.1090], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [-1.9255,0.0500,1.7084]@World, radii: [0.1050,0.0950,0.1090], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [-3.3991,0.0500,0.3232]@World, radii: [0.1050,0.0950,0.1090], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [-3.4260,0.0500,0.4430]@World, radii: [0.1050,0.0950,0.1090], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [-3.5335,0.0500,0.5024]@World, radii: [0.1050,0.0950,0.1090], tint: [0.1300,0.0960,0.0650])
+  emit Inset(at: [0.5546,1.9309,0.4291]@World, radii: [0.0760,0.0472,0.0760], tint: [0.1800,0.0800,0.0180])
+  emit Horn(a: [0.4881,1.5458,0.5216]@World, b: [-0.2127,0.9894,1.0167]@World, c: [-0.0336,2.2346,1.5582]@World, r: 0.173, tint: [0.6000,0.4690,0.3150])
+  emit Hoof(at: [1.2553,0.0655,-0.7056]@World, radii: [0.1376,0.1245,0.1428], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [1.2905,0.0655,-0.5486]@World, radii: [0.1376,0.1245,0.1428], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [1.3785,0.0655,-0.4312]@World, radii: [0.1376,0.1245,0.1428], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [1.5194,0.0655,-0.3534]@World, radii: [0.1376,0.1245,0.1428], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [2.8168,0.0655,-1.8767]@World, radii: [0.1376,0.1245,0.1428], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [2.8520,0.0655,-1.7197]@World, radii: [0.1376,0.1245,0.1428], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [2.9401,0.0655,-1.6023]@World, radii: [0.1376,0.1245,0.1428], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [3.0809,0.0655,-1.5246]@World, radii: [0.1376,0.1245,0.1428], tint: [0.1300,0.0960,0.0650])
+  emit Inset(at: [1.0514,1.9309,1.0914]@World, radii: [0.0760,0.0472,0.0760], tint: [0.1800,0.0800,0.0180])
+  emit Horn(a: [0.9439,1.5458,1.1294]@World, b: [0.4304,0.9694,1.9076]@World, c: [0.0767,2.1746,2.2220]@World, r: 0.173, tint: [0.6000,0.4690,0.3150])
+  emit Hoof(at: [1.8003,0.0655,0.5887]@World, radii: [0.1376,0.1245,0.1428], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [1.8355,0.0655,0.7457]@World, radii: [0.1376,0.1245,0.1428], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [1.9235,0.0655,0.8631]@World, radii: [0.1376,0.1245,0.1428], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [2.0644,0.0655,0.9408]@World, radii: [0.1376,0.1245,0.1428], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [3.9067,0.0655,-0.9912]@World, radii: [0.1376,0.1245,0.1428], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [3.9420,0.0655,-0.8342]@World, radii: [0.1376,0.1245,0.1428], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [4.0300,0.0655,-0.7168]@World, radii: [0.1376,0.1245,0.1428], tint: [0.1300,0.0960,0.0650])
+  emit Hoof(at: [4.1708,0.0655,-0.6390]@World, radii: [0.1376,0.1245,0.1428], tint: [0.1300,0.0960,0.0650])
+  emit Basalt(at: [0.9990,2.1891,0.6133]@World, radii: [0.2450,0.2489,0.3400], lean: 0.4)
+  emit Rib(at: [1.6526,2.9420,0.0438]@World,span: 0.92,rise: 0.48,rake: 0.65,fault: 0.082)
+
+  emit Rib(at: [2.1386,2.8760,-0.1378]@World,span: 1.03,rise: 0.25,rake: 0.3,fault: -0.12)
+
+  emit Rib(at: [2.4601,2.8330,-0.5388]@World,span: 0.94,rise: 0.29,rake: 0.54,fault: 0.047)
+
+  emit Rib(at: [2.8814,2.5800,-0.8287]@World,span: 0.85,rise: 0.24,rake: 0.38,fault: -0.063)
+
+  emit Rib(at: [3.3505,2.5340,-1.0547]@World,span: 0.74,rise: 0.31,rake: 0.42,fault: 0.09)
+
+  emit Rib(at: [3.6782,2.3580,-1.4911]@World,span: 0.65,rise: 0.23,rake: 0.34,fault: -0.028)
+
+  emit FieldStone(at: [-2.6175,-0.0200,-4.7699]@World, radii: [0.0629,0.0363,0.1066], lean: 0.31)
+  emit FieldStone(at: [9.1043,-0.0448,0.0911]@World, radii: [0.1409,0.0812,0.2387], lean: 0.31)
+  emit FieldStone(at: [1.1673,-0.0467,-2.6304]@World, radii: [0.1471,0.0848,0.2492], lean: 0.31)
+  emit FieldStone(at: [1.6814,-0.0434,2.9369]@World, radii: [0.1367,0.0788,0.2315], lean: 0.31)
+  emit FieldStone(at: [7.4646,-0.0195,-1.8485]@World, radii: [0.0613,0.0353,0.1039], lean: 0.31)
+  emit FieldStone(at: [-7.7036,-0.0201,2.1244]@World, radii: [0.0632,0.0364,0.1070], lean: 0.31)
+  emit FieldStone(at: [3.4024,-0.0150,0.6908]@World, radii: [0.0471,0.0272,0.0798], lean: 0.31)
+  emit FieldStone(at: [6.2549,-0.0531,-7.5379]@World, radii: [0.1672,0.0964,0.2833], lean: 0.31)
+  emit FieldStone(at: [7.5030,-0.0465,-4.9778]@World, radii: [0.1463,0.0843,0.2478], lean: 0.31)
+  emit FieldStone(at: [5.1115,-0.0438,-6.2499]@World, radii: [0.1379,0.0795,0.2336], lean: 0.31)
+  emit FieldStone(at: [-8.2771,-0.0447,4.7851]@World, radii: [0.1407,0.0811,0.2384], lean: 0.31)
+  emit FieldStone(at: [10.5601,-0.0272,-7.2506]@World, radii: [0.0855,0.0493,0.1449], lean: 0.31)
+  emit FieldStone(at: [2.6378,-0.0208,0.5149]@World, radii: [0.0653,0.0377,0.1107], lean: 0.31)
+  emit FieldStone(at: [8.5312,-0.0264,3.8514]@World, radii: [0.0831,0.0479,0.1408], lean: 0.31)
+  emit FieldStone(at: [-7.7900,-0.0314,1.3472]@World, radii: [0.0988,0.0570,0.1674], lean: 0.31)
+  emit FieldStone(at: [3.5935,-0.0308,-1.0943]@World, radii: [0.0970,0.0559,0.1643], lean: 0.31)
+  emit FieldStone(at: [-10.5234,-0.0338,-6.1107]@World, radii: [0.1064,0.0614,0.1803], lean: 0.31)
+  emit FieldStone(at: [5.0207,-0.0473,-2.0407]@World, radii: [0.1490,0.0859,0.2524], lean: 0.31)
+  emit FieldStone(at: [0.8753,-0.0431,4.3249]@World, radii: [0.1357,0.0782,0.2299], lean: 0.31)
+  emit FieldStone(at: [-3.9188,-0.0153,-6.0566]@World, radii: [0.0480,0.0277,0.0814], lean: 0.31)
+  emit FieldStone(at: [-10.1289,-0.0535,4.0748]@World, radii: [0.1683,0.0970,0.2852], lean: 0.31)
+  emit FieldStone(at: [5.5301,-0.0434,-6.4694]@World, radii: [0.1365,0.0787,0.2312], lean: 0.31)
+  emit FieldStone(at: [-8.1916,-0.0431,4.4469]@World, radii: [0.1357,0.0783,0.2300], lean: 0.31)
+  emit FieldStone(at: [5.4916,-0.0319,0.5268]@World, radii: [0.1005,0.0579,0.1702], lean: 0.31)
+  emit FieldStone(at: [7.6649,-0.0236,5.4635]@World, radii: [0.0742,0.0428,0.1257], lean: 0.31)
+  emit FieldStone(at: [-1.3775,-0.0443,2.2679]@World, radii: [0.1394,0.0804,0.2361], lean: 0.31)
+  emit FieldStone(at: [-1.9665,-0.0579,-1.6998]@World, radii: [0.1822,0.1050,0.3086], lean: 0.31)
+  emit FieldStone(at: [-4.9293,-0.0446,-5.0385]@World, radii: [0.1403,0.0809,0.2377], lean: 0.31)
+  emit FieldStone(at: [-4.9068,-0.0275,4.5643]@World, radii: [0.0867,0.0500,0.1469], lean: 0.31)
+  emit FieldStone(at: [9.3417,-0.0540,-2.6826]@World, radii: [0.1699,0.0979,0.2878], lean: 0.31)
+  emit FieldStone(at: [5.5247,-0.0223,2.2482]@World, radii: [0.0701,0.0404,0.1188], lean: 0.31)
+  emit FieldStone(at: [-7.3864,-0.0207,-7.5657]@World, radii: [0.0651,0.0375,0.1103], lean: 0.31)
+  emit FieldStone(at: [3.6642,-0.0234,-7.0989]@World, radii: [0.0735,0.0424,0.1246], lean: 0.31)
+  emit FieldStone(at: [1.4748,-0.0277,-5.8279]@World, radii: [0.0872,0.0503,0.1477], lean: 0.31)
+  emit FieldStone(at: [-5.9758,-0.0177,1.4652]@World, radii: [0.0559,0.0322,0.0947], lean: 0.31)
+  emit FieldStone(at: [10.9455,-0.0458,0.3823]@World, radii: [0.1443,0.0832,0.2445], lean: 0.31)
+  emit FieldStone(at: [1.1562,-0.0580,-1.0305]@World, radii: [0.1826,0.1053,0.3094], lean: 0.31)
+  emit FieldStone(at: [8.6618,-0.0136,3.5072]@World, radii: [0.0427,0.0246,0.0723], lean: 0.31)
+  emit FieldStone(at: [1.9693,-0.0423,5.1838]@World, radii: [0.1332,0.0768,0.2257], lean: 0.31)
+  emit FieldStone(at: [0.2857,-0.0205,1.0958]@World, radii: [0.0646,0.0372,0.1094], lean: 0.31)
+  emit FieldStone(at: [5.0093,-0.0155,2.9719]@World, radii: [0.0489,0.0282,0.0829], lean: 0.31)
+  emit FieldStone(at: [0.2155,-0.0288,0.3332]@World, radii: [0.0906,0.0522,0.1535], lean: 0.31)
+  emit FieldStone(at: [3.9973,-0.0550,4.9070]@World, radii: [0.1730,0.0998,0.2932], lean: 0.31)
+  emit FieldStone(at: [-4.2291,-0.0525,-5.8754]@World, radii: [0.1653,0.0953,0.2800], lean: 0.31)
+  emit FieldStone(at: [2.4632,-0.0532,3.6132]@World, radii: [0.1675,0.0966,0.2838], lean: 0.31)
+  emit FieldStone(at: [-4.8522,-0.0265,0.2234]@World, radii: [0.0834,0.0481,0.1412], lean: 0.31)
+  emit FieldStone(at: [6.5448,-0.0234,1.6818]@World, radii: [0.0738,0.0425,0.1250], lean: 0.31)
+  emit FieldStone(at: [0.0029,-0.0232,0.3180]@World, radii: [0.0729,0.0420,0.1235], lean: 0.31)
+  emit FieldStone(at: [-6.9852,-0.0156,-1.3607]@World, radii: [0.0490,0.0282,0.0830], lean: 0.31)
+  emit FieldStone(at: [-0.1065,-0.0512,5.1597]@World, radii: [0.1611,0.0929,0.2729], lean: 0.31)
+  emit FieldStone(at: [-9.8050,-0.0460,3.5605]@World, radii: [0.1448,0.0835,0.2453], lean: 0.31)
+  emit FieldStone(at: [4.5799,-0.0481,-7.6248]@World, radii: [0.1513,0.0872,0.2563], lean: 0.31)
+  emit FieldStone(at: [-6.7005,-0.0274,3.2426]@World, radii: [0.0862,0.0497,0.1461], lean: 0.31)
+  emit FieldStone(at: [-2.9338,-0.0531,-5.5884]@World, radii: [0.1673,0.0964,0.2834], lean: 0.31)
+  emit Timber(a: [-2.7900,1.9960,-0.0800]@World,b: [-1.9740,2.0800,0.5320]@World,r: 0.055)
+  emit Timber(a: [-2.6260,1.8600,-0.1320]@World,b: [-2.7280,2.1000,0.0040]@World,r: 0.045)
+  emit Timber(a: [-1.9700,1.8600,0.3600]@World,b: [-2.0720,2.1000,0.4960]@World,r: 0.045)
+  emit Timber(a: [-3.1260,1.9960,0.3680]@World,b: [-2.3100,2.0800,0.9800]@World,r: 0.055)
+  emit Timber(a: [-3.1300,1.8600,0.5400]@World,b: [-3.0280,2.1000,0.4040]@World,r: 0.045)
+  emit Timber(a: [-2.4740,1.8600,1.0320]@World,b: [-2.3720,2.1000,0.8960]@World,r: 0.045)
+  emit Timber(a: [-2.6860,2.0350,-0.0520]@World,b: [-3.0700,2.0350,0.4600]@World,r: 0.042)
+  emit Timber(a: [-2.0300,2.1000,0.4400]@World,b: [-2.4140,2.1000,0.9520]@World,r: 0.042)
+  emit Inset(at: [-2.5820,2.1600,0.4260]@World,radii: [0.328,0.197,0.272],tint: [0.195,0.109,0.048])
+  emit Forging(at: [-2.7500,2.1600,0.3000]@World,axis: [0.8000,0.0000,0.6000],outer: 0.174,wire: 0.022)
+  emit Forging(at: [-2.4140,2.1600,0.5520]@World,axis: [0.8000,0.0000,0.6000],outer: 0.174,wire: 0.022)
+  emit Forging(at: [-0.6460,1.4800,1.8780]@World,axis: [0.0000,1.0000,0.0000],outer: 0.143,wire: 0.022)
+  emit Forging(at: [1.1981,1.8471,0.4639]@World,axis: [-0.8000,0.0000,0.6000],outer: 0.504,wire: 0.072)
+  emit Forging(at: [1.5240,1.7947,0.8548]@World,axis: [-0.6000,0.0000,-0.8000],outer: 0.138,wire: 0.033)
+  emit Forging(at: [1.5492,1.7292,0.8884]@World,axis: [0.2800,0.8100,0.5150],outer: 0.102,wire: 0.027)
+  emit Forging(at: [1.6589,1.5273,0.8934]@World,axis: [0.8000,0.0000,-0.6000],outer: 0.102,wire: 0.027)
+  emit Forging(at: [1.7685,1.3365,0.8985]@World,axis: [0.2800,0.8100,0.5150],outer: 0.102,wire: 0.027)
+  emit Forging(at: [1.8782,1.1572,0.9036]@World,axis: [0.8000,0.0000,-0.6000],outer: 0.102,wire: 0.027)
+  emit Forging(at: [1.9879,0.9894,0.9086]@World,axis: [0.2800,0.8100,0.5150],outer: 0.102,wire: 0.027)
+  emit Forging(at: [2.0976,0.8335,0.9137]@World,axis: [0.8000,0.0000,-0.6000],outer: 0.102,wire: 0.027)
+  emit Forging(at: [2.2073,0.6895,0.9188]@World,axis: [0.2800,0.8100,0.5150],outer: 0.102,wire: 0.027)
+  emit Forging(at: [2.3170,0.5578,0.9238]@World,axis: [0.8000,0.0000,-0.6000],outer: 0.102,wire: 0.027)
+  emit Forging(at: [2.4267,0.4386,0.9289]@World,axis: [0.2800,0.8100,0.5150],outer: 0.102,wire: 0.027)
+  emit Forging(at: [2.5364,0.3323,0.9340]@World,axis: [0.8000,0.0000,-0.6000],outer: 0.102,wire: 0.027)
+  emit Forging(at: [2.6461,0.2393,0.9390]@World,axis: [0.2800,0.8100,0.5150],outer: 0.102,wire: 0.027)
+  emit Forging(at: [2.7558,0.1602,0.9441]@World,axis: [0.8000,0.0000,-0.6000],outer: 0.102,wire: 0.027)
+  emit Forging(at: [2.8654,0.1100,0.9492]@World,axis: [0.2800,0.8100,0.5150],outer: 0.102,wire: 0.027)
+  emit Forging(at: [2.9751,0.1100,0.9542]@World,axis: [0.8000,0.0000,-0.6000],outer: 0.102,wire: 0.027)
+  emit Forging(at: [3.0848,0.1100,0.9593]@World,axis: [0.2800,0.8100,0.5150],outer: 0.102,wire: 0.027)
+  emit Forging(at: [3.1945,0.1100,0.9644]@World,axis: [0.8000,0.0000,-0.6000],outer: 0.102,wire: 0.027)
+  emit Forging(at: [0.2483,1.4515,0.5949]@World,axis: [-0.8400,-0.2300,0.4910],outer: 0.15,wire: 0.026)
+  emit Forging(at: [0.8064,1.4515,1.3390]@World,axis: [-0.8400,-0.2300,0.4910],outer: 0.15,wire: 0.026)
+}
+schedule Main {
+  orbit(at: [0,1.48,0]@World,radius: encounter_radius,height: 0.12m,period: 24s,fov: 36deg)
+  vol_build_live(sculpt,-4.65,-0.16,-2.80,5.64,3.42,2.83,0.18,2.0,1,128)
+  cull_indirect(Host)
+  render_bundle(Vis64) { draw_indirect(Host) }
+  find_shadow_map(Casters,size: 2048)
+  vol_cast_shadow(-4.65,-0.16,-2.80,5.64,3.42,2.83,128)
+  vol_hair_locks_shadow()
+  mesh_sweeps_shadow(256)
+  mesh_sheets_shadow(64)
+  tile_classify(Vis64,tile: 8)
+  shade_tiles(Vis64,light: sun_sky,sun: [0.8352*sin(key_azimuth),0.55,0.8352*cos(key_azimuth)],contact: true)
+  vol_draw_custom_v2(surface_color,-4.65,-0.16,-2.80,5.64,3.42,2.83,0,128,2.65)
+  pass mud_surface reads [FrameUniform,ShadowMap] writes [ColorHdr,Vis64,DepthBuf] {
+    draw("mud.wgsl","vs_mud","fs_mud",vertices: 3,cull: none,blend: opaque,
+      shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",fbm: fbm2,tilt: grit_tilt,sky: battle_sky,
+      aov_mode: if aov != beauty { 1 } else { 0 })
+  }
+  vol_hair_locks_draw(shadow_soft: 2.65)
+  mesh_sweeps_draw(256,2.65)
+  mesh_sheets_draw(64,2.65)
+  gtao_gi(0.33,0.78,0.29)
+  local_lights_vol_apply(-4.65,-0.16,-2.80,5.64,3.42,2.83,128)
+  studio_vol_fog(battle_sky,lx: 0.0,ly: 1.5,lz: 4.0,clear_r: 14.0,bank_y: -0.19,max_dist: 48.0)
+  studio_lut_present(battle_sky,contrast: 1.055,vignette: 0.10)
+}
