@@ -1,3 +1,4 @@
+use self::pose::{pose_margin,rhino_rest_pose}
 use self::dermis::{grit_tilt}
 # The blanket turns under both girths. Its scalloped lower edge clears the tucked belly.
 pub fn blanket(q: p3@World) -> f {
@@ -13,14 +14,16 @@ pub fn girth(q: p3@World) -> f {
   min(waist,max(chest,abs(q.x-1.16+0.28*(q.y-1.42))-0.038))
 }
 pub kind Forging @World (at: p3@World,axis: rgb,outer: f,wire: f) {
-  bound(high) {at+select([-1,-1,-1],[1,1,1],high)*(outer+wire)}
-  trace(p) {
+  bound(high) {at+select([-1,-1,-1],[1,1,1],high)*(outer+wire)+pose_margin(high)}
+  trace(world_p) {
+    let p=rhino_rest_pose(world_p,time)
     let d=(p-at).xyz
     let h=dot(d,axis)
     let radial=length(d-axis*h)
-    length([radial-outer,h])-wire
+    (length([radial-outer,h])-wire)*0.30
   }
-  material(p,n) {
+  material(world_p,n) {
+    let p=rhino_rest_pose(world_p,time)
     let pits=fbm2(p.xyz*53.0)
     let rim=abs(dot(n.xyz,axis))
     let rust=(1-0.75*rim)*smoothstep(0.41,0.67,pits)*(1.0-0.42*max(n.y,0.0))
@@ -29,14 +32,24 @@ pub kind Forging @World (at: p3@World,axis: rgb,outer: f,wire: f) {
   }
 }
 pub kind Timber @World (a: p3@World,b: p3@World,r: f) {
-  bound(high) {a+select(min([0,0,0],(b-a).xyz)-[r,r,r],max([0,0,0],(b-a).xyz)+[r,r,r],high)}
-  trace(p)=capsule(p,a,b,r)
-  material(p,n)=ggx(mix([0.061,0.035,0.019],[0.234,0.137,0.063],fbm2(p.xyz*[9,43,41])),0.72,0.03)
+  bound(high) {a+select(min([0,0,0],(b-a).xyz)-[r,r,r],max([0,0,0],(b-a).xyz)+[r,r,r],high)+pose_margin(high)}
+  trace(world_p) {
+    let p=rhino_rest_pose(world_p,time)
+    capsule(p,a,b,r)*0.55
+  }
+  material(world_p,n) {
+    let p=rhino_rest_pose(world_p,time)
+    ggx(mix([0.061,0.035,0.019],[0.234,0.137,0.063],fbm2(p.xyz*[9,43,41])),0.72,0.03)
+  }
 }
 pub kind Caparison @World () {
-  bound(high){[0,0,0]@World+select([-0.83,1.12,-0.71],[0.32,2.10,0.71],high)}
-  trace(p)=blanket(p)
-  material(p,n) {
+  bound(high){[0,0,0]@World+select([-0.83,1.12,-0.71],[0.32,2.10,0.71],high)+pose_margin(high)}
+  trace(world_p) {
+    let p=rhino_rest_pose(world_p,time)
+    blanket(p)*0.55
+  }
+  material(world_p,n) {
+    let p=rhino_rest_pose(world_p,time)
     let a=p.x*22+p.y*15
     let b=p.x*22-p.y*15
     let thread=pow(max(abs(cos(a)),abs(cos(b))),14)
@@ -48,9 +61,13 @@ pub kind Caparison @World () {
   }
 }
 pub kind Harness @World () {
-  bound(high){[0,0,0]@World+select([-0.77,0.56,-0.71],[1.43,2.14,0.71],high)}
-  trace(p)=girth(p)
-  material(p,n) {
+  bound(high){[0,0,0]@World+select([-0.77,0.56,-0.71],[1.43,2.14,0.71],high)+pose_margin(high)}
+  trace(world_p) {
+    let p=rhino_rest_pose(world_p,time)
+    girth(p)*0.55
+  }
+  material(world_p,n) {
+    let p=rhino_rest_pose(world_p,time)
     let grain=fbm2(p.xyz*[74,11,27])
     let waist=abs(abs(p.x+0.25)-0.41)/0.040
     let breast=abs(p.x-1.16+0.28*(p.y-1.42))/0.038
@@ -62,17 +79,19 @@ fn brow_roof(x:f,z:f)->f {
   1.756+0.024*(1.0-smoothstep(1.44,1.64,x))-0.25*(x-1.48)-0.09*z-0.48*max(0,z-0.235)-0.32*max(0,x-1.79)
 }
 pub kind Chamfron @World () {
-  bound(high){[0,0,0]@World+select([1.34,1.30,-0.45],[2.12,1.83,0.45],high)}
-  trace(p) {
+  bound(high){[0,0,0]@World+select([1.34,1.30,-0.45],[2.12,1.83,0.45],high)+pose_margin(high)}
+  trace(world_p) {
+    let p=rhino_rest_pose(world_p,time)
     let z=abs(p.z)
     let roof=brow_roof(p.x,z)
     let height=roof-p.y
     let side=z-0.397+0.29*(p.x-1.49)
     let ends=max(1.38+0.22*z+0.065*smoothstep(0.33,0.44,z)-p.x,p.x-2.115+0.30*z)
     let flange=smax(-height,height-0.055-0.09*z,0.009)
-    0.72*smax(flange,smax(side,ends,0.048),0.015)
+    smax(flange,smax(side,ends,0.048),0.015)*0.2016
   }
-  material(p,n) {
+  material(world_p,n) {
+    let p=rhino_rest_pose(world_p,time)
     let z=abs(p.z)
     let height=brow_roof(p.x,z)-p.y
     let rim=1.0-smoothstep(0.002,0.014,abs(height-0.055-0.09*z))
@@ -81,15 +100,17 @@ pub kind Chamfron @World () {
   }
 }
 pub kind Drum @World () {
-  bound(high){[0,0,0]@World+select([-0.70,1.915,-0.231],[-0.10,2.368,0.231],high)}
-  trace(p) {
+  bound(high){[0,0,0]@World+select([-0.70,1.915,-0.231],[-0.10,2.368,0.231],high)+pose_margin(high)}
+  trace(world_p) {
+    let p=rhino_rest_pose(world_p,time)
     let q=p-[-0.40,2.14,0]@World
     let radius=length(q.yz)
     let hoop=abs(abs(q.x)-0.258)
     let body=smax(abs(q.x)-0.277,radius-0.204,0.013)
-    min(body,length([hoop,radius-0.201])-0.014)
+    min(body,length([hoop,radius-0.201])-0.014)*0.55
   }
-  material(p,n) {
+  material(world_p,n) {
+    let p=rhino_rest_pose(world_p,time)
     let q=p-[-0.40,2.14,0]@World
     let diagonal=atan2(q.y,q.z)*6+1.25*cos(q.x*11.8)
     let lace=smoothstep(0.945,0.995,cos(diagonal))

@@ -1,16 +1,19 @@
+use self::pose::{pose_margin,rhino_rest_pose}
 use self::dermis::{grit_tilt}
 use stdlib::sdf::shape_detail::{growth_flow_pattern,sdf_curvature_masks}
 pub kind Horn @World (a: p3@World,b: p3@World,c: p3@World,r: f,tint: rgb) {
-  bound(high) { a + select(min(min([0,0,0],(b-a).xyz),(c-a).xyz)-[r,r,r],max(max([0,0,0],(b-a).xyz),(c-a).xyz)+[r,r,r],high) }
-  trace(p) {
+  bound(high) { a + select(min(min([0,0,0],(b-a).xyz),(c-a).xyz)-[r,r,r],max(max([0,0,0],(b-a).xyz),(c-a).xyz)+[r,r,r],high)+pose_margin(high)}
+  trace(world_p) {
+    let p=rhino_rest_pose(world_p,time)
     let y=p.y-a.y
     let phase=65.0*y+1.8*sin(15.0*y)+18.0*(p.z-a.z)
     let root=clamp(1.0-2.0*y,0.0,1.0)
     let groove=max(cos(phase)-0.52,0.0)*root
     let d=bezier_cone(p,a,b,c,r,0.012)+0.004*groove
-    max(d,p.y-c.y+0.009+0.30*(p.z-c.z))
+    max(d,p.y-c.y+0.009+0.30*(p.z-c.z))*0.55
   }
-  material(p,n) {
+  material(world_p,n) {
+    let p=rhino_rest_pose(world_p,time)
     let s=clamp((p.y-a.y)/max(c.y-a.y,0.24),0.0,1.0)
     let theta=atan2(n.z,n.x)
     let fiber=fbm2(p.xyz*[61,6,66])
@@ -22,9 +25,15 @@ pub kind Horn @World (a: p3@World,b: p3@World,c: p3@World,r: f,tint: rgb) {
   }
 }
 pub kind Inset @World (at: p3@World,radii: rgb,tint: rgb) {
-  bound(high) {at+select(-radii,radii,high)}
-  trace(p)=ellipsoid(p-at,radii)
-  material(p,n)=ggx_bump(tint,0.34+0.12*fbm2(p.xyz*78),0.82,grit_tilt(p.xyz,n.xyz,[64,71,67],0.48))
+  bound(high) {at+select(-radii,radii,high)+pose_margin(high)}
+  trace(world_p) {
+    let p=rhino_rest_pose(world_p,time)
+    ellipsoid(p-at,radii)*0.55
+  }
+  material(world_p,n) {
+    let p=rhino_rest_pose(world_p,time)
+    ggx_bump(tint,0.34+0.12*fbm2(p.xyz*78),0.82,grit_tilt(p.xyz,n.xyz,[64,71,67],0.48))
+  }
 }
 fn crag(q: rgb,r: rgb,lean: f) -> f {
   let x=q.x+lean*q.y
@@ -46,16 +55,18 @@ pub kind FieldStone @World (at: p3@World,radii: rgb,lean: f) {
   material(p,n)=basalt_surface(p,n,at,radii,lean)
 }
 pub kind Hoof @World (at: p3@World,radii: rgb,tint: rgb) {
-  bound(high) {at+select(-radii,radii,high)}
-  trace(p) {
+  bound(high) {at+select(-radii,radii,high)+pose_margin(high)}
+  trace(world_p) {
+    let p=rhino_rest_pose(world_p,time)
     let q=p-at
     let hoof=ellipsoid(q,radii)
     let sole=-q.y-radii.y*0.69
     let bevel=q.y+0.42*abs(q.x)+0.48*abs(q.z)-radii.y*0.86
     let split=max(abs(q.x+0.22*q.z)-0.009,max(radii.z*0.54-q.z,q.y-0.035))
-    max(max(hoof,sole),max(bevel,-split))
+    max(max(hoof,sole),max(bevel,-split))*0.55
   }
-  material(p,n) {
+  material(world_p,n) {
+    let p=rhino_rest_pose(world_p,time)
     let grit=fbm2(p.xyz*[28,15,32])
     let seam=0.043+0.075*grit+0.013*sin(p.x*32.0+p.z*21.0)
     let clay=1.0-smoothstep(seam-0.009,seam+0.012,p.y)

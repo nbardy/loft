@@ -55,7 +55,9 @@ pub fn highland_light(b:Bsdf,n:rgb,v:rgb,sun:rgb,shadow:f,ao:f)->rgb {
       l=sky_patch(u32(i-2))
       let dome=mix(sky_horizon(),sky_zenith(),sqrt(max(l.y,0)))
       let earth=[0.092,0.065,0.045]*(1+0.4*l.y)
-      flux=select(earth,dome,l.y>=0)*fill_gain*(1.0472*ao)
+      # GTAO resolves inter-part contact; conservative distance fields under-read
+      # the five distance taps even on an exposed flank. Keep diffuse sky fill.
+      flux=select(earth,dome,l.y>=0)*fill_gain*(1.0472*mix(0.68,1,ao))
     }
     sum=sum+eval_bsdf(b,n,view,l)*flux
   }

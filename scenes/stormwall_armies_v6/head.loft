@@ -1,4 +1,5 @@
-use self::dermis::{skin_pigment,skin_rough,hide_normal}
+use self::pose::{moving_dermis,pose_margin,rhino_rest_pose}
+use self::dermis::{skin_pigment,skin_rough}
 use self::materials::{hide}
 use stdlib::sdf::shape_detail::{dynamic_join,flexion_joint_join,chisel_plane}
 use self::body::{lobe}
@@ -61,12 +62,14 @@ lobe cornea_window(weight:f,n:rgb,v:rgb,l:rgb) {
   v4([1.45,1.38,1.19]*spot*weight*(1.0-min(dot(l,l),1.0)),1.0)
 }
 pub kind RhinoOrbit @World (at: p3@World,side: f) {
-  bound(high) {at+select([-0.23,-0.14,-0.22],[0.23,0.14,0.22],high)}
-  trace(p) {
+  bound(high) {at+select([-0.23,-0.14,-0.22],[0.23,0.14,0.22],high)+pose_margin(high)}
+  trace(world_p) {
+    let p=rhino_rest_pose(world_p,time)
     let q=orbit_axes(p,at,side)
-    min(globe(q),lids(q))*0.76
+    min(globe(q),lids(q))*0.418
   }
-  material(p,n) {
+  material(world_p,n) {
+    let p=rhino_rest_pose(world_p,time)
     let q=orbit_axes(p,at,side)
     let radius=length((q.xy-[0.018,0.0])/[0.038,0.034])
     let iris=mix([0.165,0.082,0.028],[0.019,0.014,0.010],smoothstep(0.71,1.02,radius))
@@ -77,13 +80,16 @@ pub kind RhinoOrbit @World (at: p3@World,side: f) {
     let lip_edge=min(abs(h-(0.029-0.33*taper-0.075*q.x)),abs(h+0.026-0.30*taper+0.033*q.x))
     let wet=(1.0-smoothstep(0.0015,0.0055,lip_edge))*(1.0-smoothstep(0.059,0.082,taper))
     let lid=skin_pigment(p.xyz,0.0)*mix(1.0,0.55,wet)
-    let normal=hide_normal(p.xyz,n.xyz)
+    let normal=moving_dermis(world_p,n,false).xyz
     let tilt=(normal-n.xyz)*(1.0-wet)*tissue
     ggx_bump(mix(eye,lid,tissue),mix(0.165,mix(skin_rough(p.xyz),0.22,wet),tissue),0.0,tilt) + cornea_window(1.0-tissue)
   }
 }
-pub kind Skull @World () {
-  bound(high) { [0,0,0]@World+select([0.38,0.75,-0.56],[2.40,2.09,0.56],high) }
-  trace(p)=skull(p)
+pub kind Skull @World (slice_z:f) {
+  bound(high) { [0,0,0]@World+select([0.38,0.75,-0.56],[2.40,2.09,0.56],high)+pose_margin(high)}
+  trace(world_p) {
+    let p=rhino_rest_pose(world_p,time)
+    max(skull(p)*0.17,abs(clamp(world_p.z,-0.6,0.6)-slice_z)-0.118)
+  }
   material(p,n)=hide(p,n)
 }

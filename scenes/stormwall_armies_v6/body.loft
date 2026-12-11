@@ -1,3 +1,4 @@
+use self::pose::{pose_margin,rhino_rest_pose}
 use stdlib::sdf::shape_detail::{flexion_joint_join,overlap_apron_join,dynamic_join,chisel_plane,dermal_tubercle_bump,joint_crease_fold,contact_seam_mask}
 use self::materials::{hide,worn_hide}
 use self::tack::{girth}
@@ -60,7 +61,8 @@ fn sculpted_torso(p:p3@World)->f {
   let joined=overlap_apron_join(base,narrow,clamp((p.y-1.53)*2.8,0,1),0.075,0.011,0.026,0.11)
   max(joined,apron_cut(p,apron_depth))
 }
-fn inspect_torso(p:p3@World,n:n3@World)->Bsdf {
+fn inspect_torso(world_p:p3@World,n:n3@World)->Bsdf {
+  let p=rhino_rest_pose(world_p,time)
   let e=0.018
   let nn=dir(n)
   let axis=select([0,1,0],[1,0,0],abs(n.y)>0.85)
@@ -72,7 +74,7 @@ fn inspect_torso(p:p3@World,n:n3@World)->Bsdf {
   let aa=(sculpted_torso(p+a*e)+sculpted_torso(p-a*e)-2*center)/scale
   let bb=(sculpted_torso(p+b*e)+sculpted_torso(p-b*e)-2*center)/scale
   let mean=0.5*(aa+bb)
-  if sculpt_inspect < 0.5 {return worn_hide(p,n,mean)}
+  if sculpt_inspect < 0.5 {return worn_hide(world_p,n,mean)}
   let diag=(a+b)*0.70710678
   let dd=(sculpted_torso(p+diag*e)+sculpted_torso(p-diag*e)-2*center)/scale
   let theta=0.5*atan2(2*(dd-mean),aa-bb)
@@ -84,9 +86,12 @@ fn inspect_torso(p:p3@World,n:n3@World)->Bsdf {
   let relief=mix([0.15,0.15,0.15],select([0.04,0.28,0.82],[0.92,0.39,0.07],delta>0),abs(delta))
   ggx_bump(select(select(curve,flow,sculpt_inspect>1.5),relief,sculpt_inspect>2.5),0.91,0,[0,0,0])
 }
-pub kind Torso @World () {
-  bound(high){[0,0,0]@World+select([-1.74,0.68,-0.82],[1.56,2.20,0.82],high)}
-  trace(p)=sculpted_torso(p)
+pub kind Torso @World (slice_z:f) {
+  bound(high){[0,0,0]@World+select([-1.74,0.68,-0.82],[1.56,2.20,0.82],high)+pose_margin(high)}
+  trace(world_p) {
+    let p=rhino_rest_pose(world_p,time)
+    max(sculpted_torso(p)*0.22,abs(clamp(world_p.z,-0.9,0.9)-slice_z)-0.118)
+  }
   material(p,n)=inspect_torso(p,n)
 }
 fn folded(a:f,b:f,compression:f)->f {
@@ -200,20 +205,24 @@ fn leg_clay_field(q:p3@World,n:n3@World,rear:f,side:f)->Bsdf {
   let relief=mix([0.15,0.15,0.15],select([0.04,0.28,0.82],[0.92,0.39,0.07],delta>0),abs(delta))
   ggx_bump(select(select(curve,flow,sculpt_inspect>1.5),relief,sculpt_inspect>2.5),0.91,0,[0,0,0])
 }
-pub kind Leg @World (at:p3@World,rear:f,side:f) {
-  bound(high){at+select([-0.59,-0.05,-0.48],[0.60,1.91,0.48],high)}
-  trace(p) {
+pub kind Leg @World (at:p3@World,rear:f,side:f,slice_z:f) {
+  bound(high){at+select([-0.59,-0.05,-0.48],[0.60,1.91,0.48],high)+pose_margin(high)}
+  trace(world_p) {
+    let p=rhino_rest_pose(world_p,time)
     let d=p-at
-    leg_surface([d.x,d.y,d.z*side]@World,rear)*0.52
+    max(leg_surface([d.x,d.y,d.z*side]@World,rear)*0.104,abs(clamp(world_p.z-at.z,-0.4,0.4)-slice_z)-0.118)
   }
   material(p,n) {
     if sculpt_inspect < 0.5 {return hide(p,n)}
-    let d=p-at
+    let d=rhino_rest_pose(p,time)-at
     leg_clay_field([d.x,d.y,d.z*side]@World,n,rear,side)
   }
 }
 pub kind Tail @World () {
-  bound(high){[0,0,0]@World+select([-1.86,0.65,0.0],[-1.30,1.74,0.48],high)}
-  trace(p)=bezier_cone(p,[-1.44,1.59,0.10]@World,[-1.79,1.28,0.26]@World,[-1.63,0.75,0.37]@World,0.086,0.039)
+  bound(high){[0,0,0]@World+select([-1.86,0.65,0.0],[-1.30,1.74,0.48],high)+pose_margin(high)}
+  trace(world_p) {
+    let p=rhino_rest_pose(world_p,time)
+    bezier_cone(p,[-1.44,1.59,0.10]@World,[-1.79,1.28,0.26]@World,[-1.63,0.75,0.37]@World,0.086,0.039)*0.55
+  }
   material(p,n)=hide(p,n)
 }

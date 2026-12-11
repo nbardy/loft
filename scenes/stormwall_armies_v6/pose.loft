@@ -1,0 +1,63 @@
+use stdlib::sdf::continuum_skin::{incompressible_skin_lamina,skin_deformation_strain,transported_dermis_normal}
+param pose_phase: f = 0.0 in -1.0..1.0
+
+# Ease the three-second cycle through neutral, positive, and negative extrema at
+# whole seconds. The live phase offsets the same smooth clock during a still.
+fn drive(t:f)->f {
+  let angle=t*(TAU/3)
+  sin(angle-0.60459979*sin(angle)+0.25*TAU*pose_phase)
+}
+# Swept bounds include maximum displacements (0.385,0.045,0.216) and the skin layer.
+# context Extent of the swept pose about a rest-space bounding box.
+pub fn pose_margin(high:bool)->rgb = select([-0.46,-0.08,-0.25],[0.46,0.08,0.25],high)
+
+fn stride(y:f)->f = 1-smoothstep(0.22,1.35,y)
+fn station(x:f)->f = 2.15*(x-0.74)
+
+# Bend the longitudinal fibres on opposite sides of the neutral spine.
+# The bounded transverse shear changes sign between scapula and hip.
+# context Map a deformed rhino point to the bonded rest-material coordinates in metres.
+pub fn rhino_rest_pose(p:p3@World,t:f)->p3@World {
+  let a=drive(t)
+  let s=station(p.x)
+  let side=sin(1.7*p.z)
+  let leg_swing=stride(p.y)
+  let dx=side*(0.205*sin(s)+0.18*leg_swing*cos(1.75*p.x))
+  let dz=0.17*cos(s)+0.046*side
+  let dy=0.045*sin(s)*side*smoothstep(0.20,1.25,p.y)
+  # Differentiate the XY material lamina before thickness response. Folding the
+  # offset into the inverse map transports its outer face AND its cell pattern.
+  # An offset applied only to d exposes a different slice of a 3D texture.
+  let sy=clamp((p.y-0.22)/1.13,0,1)
+  let by=clamp((p.y-0.20)/1.05,0,1)
+  let xx=1+a*side*(0.44075*cos(s)-0.315*leg_swing*sin(1.75*p.x))
+  let xy=-a*side*0.18*cos(1.75*p.x)*6*sy*(1-sy)/1.13
+  let yx=a*0.09675*cos(s)*side*smoothstep(0.20,1.25,p.y)
+  let yy=1+a*0.045*sin(s)*side*6*by*(1-by)/1.05
+  let zx=-a*0.3655*sin(s)
+  let offset=incompressible_skin_lamina([xx,yx,zx],[xy,yy,0],0.040,0.016)
+  let face=2*smoothstep(-0.23,0.23,p.z)-1
+  p+[dx*a,dy*a,dz*a-face*offset]
+}
+
+# context Evaluate the living hide at a traced hit or display its strain and material grid.
+pub fn moving_dermis(p:p3@World,n:n3@World,show_strain:bool)->v4 {
+  let axis=select([0,1,0],[0,0,1],abs(n.y)>0.90)
+  let u=dir(v3(cross(axis,n.xyz))@World)
+  let v=dir(v3(cross(n.xyz,u.xyz))@World)
+  let e=0.002
+  let x=rhino_rest_pose(p,time).xyz
+  let xt=rhino_rest_pose(p+u*e,time).xyz
+  let xb=rhino_rest_pose(p+v*e,time).xyz
+  let strain=skin_deformation_strain(x,xt,xb,e)
+  if show_strain {
+    # A material-coordinate grid is advected by exactly the chart used for the scales.
+    let cx=smoothstep(0.02,0.12,abs(sin(x.x*TAU*2.5)))
+    let cy=smoothstep(0.02,0.12,abs(sin(x.y*TAU*2.5)))
+    let c=smoothstep(0.04,0.30,1-strain.y)
+    let e=smoothstep(0.04,0.45,strain.x-1)
+    let color=mix(mix([0.27,0.28,0.28],[0.055,0.57,0.80],e),[0.96,0.26,0.055],c)
+    return v4(color*(0.56+0.44*cx*cy),0)
+  }
+  transported_dermis_normal(x,n.xyz,u.xyz,v.xyz,(xt-x)/e,(xb-x)/e,strain,20,0.36)
+}
