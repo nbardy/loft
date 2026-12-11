@@ -1,5 +1,5 @@
 use self::dermis::{skin_pigment,skin_rough,hide_normal}
-use self::materials::{hide}
+use self::materials::{worn_hide}
 use stdlib::sdf::shape_detail::{dynamic_join,flexion_joint_join,chisel_plane}
 use self::body::{lobe}
 fn skull(p: p3@World) -> f {
@@ -85,5 +85,10 @@ pub kind RhinoOrbit @World (at: p3@World,side: f) {
 pub kind Skull @World () {
   bound(high) { [0,0,0]@World+select([0.38,0.75,-0.56],[2.40,2.09,0.56],high) }
   trace(p)=skull(p)
-  material(p,n)=hide(p,n)
+  material(p,n) {
+    let throat=(1-smoothstep(1.05,1.56,p.x))*smoothstep(0.10,0.88,-n.y)
+    let brow=1-smoothstep(0.025,0.115,abs(p.y-1.60+0.26*(p.x-1.43)))
+    let orbit=1-smoothstep(0.11,0.28,abs(p.x-1.64))
+    worn_hide(p,n,0,throat,brow*orbit)
+  }
 }

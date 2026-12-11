@@ -1,3 +1,5 @@
+use stdlib::materials::dermal_color::{voronoi_hide_mottle}
+
 # Tangential slope of the distance gap between neighboring dermal cells.
 pub fn hide_normal(p: rgb,normal: rgb) -> rgb = wgsl(p: rgb,normal: rgb) -> rgb {
   let chart=p*vec3f(18.0,27.0,21.0)+0.20*sin(p.yzx*8.0);
@@ -17,6 +19,8 @@ pub fn hide_normal(p: rgb,normal: rgb) -> rgb = wgsl(p: rgb,normal: rgb) -> rgb 
   let slope=grad*0.26*(1.0-smoothstep(0.035,0.22,sqrt(second)-sqrt(first)));
   return normalize(normal-slope+normal*dot(slope,normal));
 }
+
+pub fn hide_mottle(p:rgb)->v4 = voronoi_hide_mottle(p,1.55,18)
 
 pub fn skin_pigment(p: rgb,siege: f) -> rgb {
   let cloud=fbm2(p*[3.8,5.2,4.2])

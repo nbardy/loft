@@ -1,0 +1,65 @@
+use stdlib::noise::cellular::{facet_site}
+use stdlib::noise::value::{fbm2}
+
+# Return the nearest site's stable pigment and its F2-F1 gap. The inset and
+# jitter match the cracked-hide chart used by the Stormwall dermal normal.
+fn plaque(chart:rgb)->v2 = wgsl(chart:rgb)->v2 {
+  let cell = floor(chart);
+  let f = fract(chart);
+  var first = 10.0;
+  var second = 10.0;
+  var pigment = 0.0;
+  for (var k=-1;k<=1;k++) { for (var j=-1;j<=1;j++) { for (var i=-1;i<=1;i++) {
+    let off = vec3f(f32(i),f32(j),f32(k));
+    let h = cell + off;
+    let rnd = fract(sin(vec3f(dot(h,vec3f(17.2,37.1,14.8)),
+      dot(h,vec3f(61.7,19.2,33.8)),dot(h,vec3f(12.2,53.9,92.3))))*4375.71);
+    let d = f-off-0.18-0.64*rnd;
+    let r = dot(d,d);
+    if (r < first) {
+      second = first; first = r; pigment = fract(dot(rnd,vec3f(7.17,3.51,9.13)));
+    } else { second = min(second,r); }
+  }}}
+  return vec2f(pigment,sqrt(second)-sqrt(first));
+}
+
+# context Sample rest-space hide in metres at macro and plaque frequencies in cells/metre. Returns macro pigment, plaque ID tint, crack coverage and scrape coverage in [0,1].
+pub fn voronoi_hide_mottle(p:rgb,macro_scale:f,plate_scale:f)->v4 {
+  let q=p*macro_scale
+  let warped=q+0.31*sin(q.yzx*1.7+[2.1,0.8,4.2])
+  let region=facet_site(warped)
+  let patch=1-smoothstep(0.20,0.95,length(warped-region.xyz))
+  let chart=p*[1,1.5,1.1666667]*plate_scale+0.20*sin(p.yzx*8)
+  let cell=plaque(chart)
+  # A sheared, stretched ridge field is only exposed in occasional worn patches.
+  let fibers=fbm2([p.x*2.8,(p.y+0.31*p.x)*43,p.z*18])
+  let scrape=(1-smoothstep(0.018,0.075,abs(fibers-0.52)))*smoothstep(0.64,0.88,fbm2(p*4.7))
+  [patch,cell.x,1-smoothstep(0.012,0.11,cell.y),scrape]
+}
+
+# context Blend linear albedo into vascular tissue and trapped oil from normalized depth, concavity and compression. Alpha is an additive roughness shift in [-0.22,0].
+pub fn fold_vascular_colorize(base_albedo:rgb,fold_depth:f,cavity:f,joint_flex:f,warm_fold_tint:rgb,grime_tint:rgb)->v4 {
+  let pocket=1-(1-clamp(fold_depth,0,1))*(1-0.84*clamp(cavity,0,1))*(1-0.8*clamp(joint_flex,0,1))
+  let tissue=smoothstep(0,0.91,pocket)
+  let oil=smoothstep(0.57,1,pocket)
+  let albedo=mix(mix(base_albedo,warm_fold_tint,0.87*tissue),grime_tint,0.35*oil)
+  v4(albedo,-0.145*tissue-0.075*oil)
+}
+
+# context Compose Y-up hide from linear palette colors and normalized anatomy and weather masks. Returns linear RGB and perceptual roughness.
+pub fn anatomical_hide_palette(p:rgb,n:rgb,mottle:v4,fold_depth:f,wear_ridge:f,mud_mask:f,dust_mask:f,cool_slate:rgb,warm_umber:rgb,dust_ochre:rgb)->v4 {
+  let dorsal=smoothstep(0.48,0.94,n.y)
+  let ventral=smoothstep(0.12,0.87,-n.y)
+  let wear=clamp(wear_ridge,0,1)
+  let host=mix(cool_slate,warm_umber,0.44*mottle.x+0.16*ventral)
+  let plate=host*(0.88+0.24*mottle.y)*(1-0.24*mottle.z)
+  let ash=cool_slate*[1.42,1.38,1.30]
+  let dry=mix(plate,ash,0.32*dorsal+0.30*wear+0.15*mottle.w)
+  let dusty=mix(dry,dust_ochre,0.18*clamp(dust_mask,0,1))
+  let fold=fold_vascular_colorize(dusty,fold_depth,0,0.30*ventral,warm_umber,warm_umber*[0.39,0.47,0.54])
+  let rough=clamp(0.80+0.045*mottle.y+0.035*dorsal+0.045*wear,0.78,0.92)
+  let mud=clamp(mud_mask,0,1)
+  let wet=smoothstep(0.47,0.96,mud)
+  let earth=dust_ochre*mix(0.80,0.42,wet)*(0.85+0.30*fbm2(p*24))
+  v4(mix(fold.xyz,earth,mud),mix(rough+fold.w,0.88-0.19*wet,mud))
+}

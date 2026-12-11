@@ -13,6 +13,8 @@ fn ribs(p:p3@World)->f {
   let flank=lobe(p,-0.99,1.41,0,[0.63,0.54,0.51])
   dynamic_join(barrel,flank,0.20,0.035,clamp(1.58-p.y,0,1))
 }
+fn collar_surface(p:p3@World)->f = lobe(p,1.04,1.49,0,[0.48,0.55,0.57])
+fn collar_edge(p:p3@World)->f = 0.92-0.45*(p.y-1.40)-p.x
 fn hide_shields(p:p3@World)->f {
   let hinge=clamp((p.y-1.48)*1.8,0,1)
   let scapula=lobe(p,0.61,1.48,0,[0.65,0.68,0.72])
@@ -20,8 +22,7 @@ fn hide_shields(p:p3@World)->f {
   let shoulder=chisel_plane(scapula,bevel,0.028,1,0.2)
   let aft=0.26-0.38*(p.y-1.38)-p.x
   let lip=smax(shoulder,aft,0.037)
-  let collar=lobe(p,1.04,1.49,0,[0.48,0.55,0.57])
-  let bib=smax(collar,0.92-0.45*(p.y-1.40)-p.x,0.031)
+  let bib=smax(collar_surface(p),collar_edge(p),0.031)
   let hip=lobe(p,-1.00,1.44,0,[0.65,0.55,0.60])
   let crest=chisel_plane(hip,0.56*abs(p.z)+0.83*(p.y-1.78)-0.26,0.028,1,0.1)
   let skirt=smax(crest,p.x+0.66-0.41*(p.y-1.4),0.032)
@@ -72,7 +73,15 @@ fn inspect_torso(p:p3@World,n:n3@World)->Bsdf {
   let aa=(sculpted_torso(p+a*e)+sculpted_torso(p-a*e)-2*center)/scale
   let bb=(sculpted_torso(p+b*e)+sculpted_torso(p-b*e)-2*center)/scale
   let mean=0.5*(aa+bb)
-  if sculpt_inspect < 0.5 {return worn_hide(p,n,mean)}
+  if sculpt_inspect < 0.5 {
+    let u=apron_station(p)+0.019
+    let recess=(1-smoothstep(0.008,0.095,abs(u)))*smoothstep(0.98,1.16,p.y)*(1-smoothstep(1.82,1.98,p.y))*smoothstep(0.37,0.56,abs(p.z))
+    # An infinite edge plane also intersects the exposed shield. Only stain
+    # the buried side of the lip where it actually meets the collar shell.
+    let collar=(1-smoothstep(0.008,0.068,abs(collar_edge(p)-0.018)))*(1-smoothstep(0.010,0.050,abs(collar_surface(p))))
+    let sheltered=1-smoothstep(0.05,0.60,n.y)
+    return worn_hide(p,n,mean,max(recess*clamp(apron_depth/0.035,0,1),0.62*collar*sheltered),0)
+  }
   let diag=(a+b)*0.70710678
   let dd=(sculpted_torso(p+diag*e)+sculpted_torso(p-diag*e)-2*center)/scale
   let theta=0.5*atan2(2*(dd-mean),aa-bb)
@@ -207,8 +216,18 @@ pub kind Leg @World (at:p3@World,rear:f,side:f) {
     leg_surface([d.x,d.y,d.z*side]@World,rear)*0.52
   }
   material(p,n) {
-    if sculpt_inspect < 0.5 {return hide(p,n)}
     let d=p-at
+    if sculpt_inspect < 0.5 {
+      let q=[d.x,d.y,d.z*side]@World
+      let sign=mix(1,-1,rear)
+      let knee=mix(-0.20,0.202-stifle_setback,rear)
+      let wrist=mix(0.020,-0.15,rear)
+      let upper=flexor_skin(q,knee,0.95,sign,rear)
+      let lower=flexor_skin(q,wrist,0.46,-sign,rear)
+      let pocket=max(upper,0.72*lower)*pleat_depth/0.017
+      let inner=smoothstep(0.95,1.38,q.y)*smoothstep(0.02,0.23,-q.z)
+      return worn_hide(p,n,0,max(pocket,inner),max(-upper,-lower))
+    }
     leg_clay_field([d.x,d.y,d.z*side]@World,n,rear,side)
   }
 }
