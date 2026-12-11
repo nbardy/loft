@@ -1,6 +1,7 @@
+use stdlib::sdf::soft_tissue::{hanging_dewlap_wattle,junction_blubber_folds}
 use self::dermis::{skin_pigment,skin_rough,hide_normal}
 use self::materials::{hide}
-use stdlib::sdf::shape_detail::{dynamic_join,flexion_joint_join,chisel_plane}
+use stdlib::sdf::shape_detail::{dynamic_join,chisel_plane,overlap_apron_join}
 use self::body::{lobe}
 fn skull(p: p3@World) -> f {
   let side=[p.x,p.y,abs(p.z)]@World
@@ -13,7 +14,8 @@ fn skull(p: p3@World) -> f {
   let cheek_base=taper(side,[1.43,1.35,0.245]@World,[1.69,1.18,0.275]@World,0.16,0.092)
   # The malar facet runs down and forward; its top catches light below the eye.
   let cheek=chisel_plane(cheek_base,0.84*(side.z-0.398)+0.39*(p.y-1.31)+0.16*(p.x-1.52),0.022,1.0,0.1)
-  let bare=dynamic_join(flexion_joint_join(neck,bridge,clamp(1.80-p.y,0,1),0.03,0.008,0.018,0.12,3),dynamic_join(chisel_plane(jaw,0.96-q.y,0.016,1,0.1),lip,0.075,0.012,clamp(2.2-p.x,0,1)),0.10,0.018,clamp(side.z,0,1))
+  let collar=junction_blubber_folds(neck,bridge,clamp(1.80-p.y,0,1),0.08,0.012,3,0.012,0.29)
+  let bare=dynamic_join(collar,dynamic_join(chisel_plane(jaw,0.96-q.y,0.016,1,0.1),lip,0.075,0.012,clamp(2.2-p.x,0,1)),0.10,0.018,clamp(side.z,0,1))
   let malar=dynamic_join(bare,cheek,0.072,0.016,clamp(side.z*2,0,1))
   # Finish the socket after joining the brow so the hood cannot fill the eye well.
   let rim=taper(side,[1.43,1.60,0.291]@World,[1.85,1.492,0.249]@World,0.104,0.052)
@@ -30,7 +32,9 @@ fn skull(p: p3@World) -> f {
   let mouth=lobe(q,2.14,1.133,0,[0.219,0.018,0.32])
   let ear=taper(side,[1.25,1.60,0.22]@World,[1.10,1.94,0.37]@World,0.083,0.112)
   let hollow=taper(side,[1.14,1.82,0.35]@World,[1.13,1.99,0.42]@World,0.040,0.095)
-  min(max(max(face,-nostril),-mouth),max(max(ear,-hollow),-lobe(side,1.056,1.995,0.38,[0.045,0.045,0.080])))
+  let head=min(max(max(face,-nostril),-mouth),max(max(ear,-hollow),-lobe(side,1.056,1.995,0.38,[0.045,0.045,0.080])))
+  let apron=hanging_dewlap_wattle(p,[2.07,1.045,0]@World,[1.51,1.10,0.024]@World,[1.04,1.24,0]@World,0.26,0.193,4.2)
+  overlap_apron_join(head,apron,clamp((p.y-0.81)*3,0,1),0.095,0.018,0.006,0.10)
 }
 
 # A single bilateral orbital insert. Its globe sits inside two continuous fleshy
@@ -83,7 +87,7 @@ pub kind RhinoOrbit @World (at: p3@World,side: f) {
   }
 }
 pub kind Skull @World () {
-  bound(high) { [0,0,0]@World+select([0.38,0.75,-0.56],[2.40,2.09,0.56],high) }
+  bound(high) { [0,0,0]@World+select([0.38,0.57,-0.56],[2.40,2.09,0.56],high) }
   trace(p)=skull(p)
   material(p,n)=hide(p,n)
 }

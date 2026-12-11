@@ -1,3 +1,4 @@
+use stdlib::sdf::soft_tissue::{gravity_blubber_sag,junction_blubber_folds,subcutaneous_weight_pocket}
 use stdlib::sdf::shape_detail::{flexion_joint_join,overlap_apron_join,dynamic_join,chisel_plane,dermal_tubercle_bump,joint_crease_fold,contact_seam_mask}
 use self::materials::{hide,worn_hide}
 use self::tack::{girth}
@@ -12,6 +13,13 @@ fn ribs(p:p3@World)->f {
   let barrel=lobe(p,-0.04,1.40,0,[1.20,0.655,0.61])
   let flank=lobe(p,-0.99,1.41,0,[0.63,0.54,0.51])
   dynamic_join(barrel,flank,0.20,0.035,clamp(1.58-p.y,0,1))
+}
+fn weighted_belly(p:p3@World)->f {
+  # The girths carry some weight. Round the transition into the free belly.
+  let station=abs(abs(p.x+0.25)-0.41)
+  let slack=0.72+0.28*smootherstep(0.035,0.22,station)
+  let ventral=1-smootherstep(0.72,1.36,abs(p.x+0.12))
+  gravity_blubber_sag(p,ribs(p),1.45,0.064,0.019,slack*ventral)
 }
 fn hide_shields(p:p3@World)->f {
   let hinge=clamp((p.y-1.48)*1.8,0,1)
@@ -58,7 +66,9 @@ fn sculpted_torso(p:p3@World)->f {
   let apron=smax(lifted,-edge,0.023)
   let narrow=max(apron,0.54-abs(p.z))
   let joined=overlap_apron_join(base,narrow,clamp((p.y-1.53)*2.8,0,1),0.075,0.011,0.026,0.11)
-  max(joined,apron_cut(p,apron_depth))
+  let shield=max(joined,apron_cut(p,apron_depth))
+  # The dorsal cutoff stays inside the barrel so the apron retains its cuts.
+  min(shield,smax(weighted_belly(p),p.y-1.27,0.06))
 }
 fn inspect_torso(p:p3@World,n:n3@World)->Bsdf {
   let e=0.018
@@ -85,7 +95,7 @@ fn inspect_torso(p:p3@World,n:n3@World)->Bsdf {
   ggx_bump(select(select(curve,flow,sculpt_inspect>1.5),relief,sculpt_inspect>2.5),0.91,0,[0,0,0])
 }
 pub kind Torso @World () {
-  bound(high){[0,0,0]@World+select([-1.74,0.68,-0.82],[1.56,2.20,0.82],high)}
+  bound(high){[0,0,0]@World+select([-1.74,0.55,-0.82],[1.56,2.20,0.82],high)}
   trace(p)=sculpted_torso(p)
   material(p,n)=inspect_torso(p,n)
 }
@@ -151,8 +161,14 @@ fn leg_surface(q:p3@World,rear:f)->f {
   let ankle=folded(shank,pastern,0.5-sign*(q.x-wrist)*3.3)
   let plantar=lobe(q,0.05,0.128,0,[0.214,0.144,0.179])
   let foot=folded(pastern,plantar,0.5-q.x*2.5)
-  let thigh_joint=folded(thigh,shank,0.5+sign*(q.x-knee)*3.3)
-  let shoulder=folded(thigh,lobe(q,0.045,1.49,-0.21,[0.35,0.39,0.31]),0.5-q.x*2)
+  let loaded=clamp(0.58+sign*(q.x-knee)*2.8+0.6*q.z,0,1)
+  let shelf=q.y-0.975+0.32*sign*(q.x-knee)+0.15*q.z
+  let bunch=subcutaneous_weight_pocket(thigh,shelf,0.030,0.092)
+  let thigh_joint=junction_blubber_folds(bunch,shank,loaded,0.045,0.009,3,0.019,0.27)
+  # The oblique station follows axilla and inguinal skin onto opposite
+  # faces of the upper limb. Both roots are part of the existing muscle.
+  let root=lobe(q,0.045,1.49,-0.21,[0.35,0.39,0.31])
+  let shoulder=junction_blubber_folds(thigh,root,clamp(0.7-sign*q.x*2,0,1),0.065,0.012,3,0.015,0.27)
   # Follow the actual load axis around the bend. A fixed world-X shin cut
   # shaved through the proximal rear shin and exposed the spherical thigh cap.
   let y=clamp(q.y,0.47,1.52)
@@ -161,7 +177,10 @@ fn leg_surface(q:p3@World,rear:f)->f {
   let across=-sign*(q.x-cx)
   let radius=0.137+0.086*clamp(y-0.47,0,0.49)+0.18*turn
   let plane=0.59*across+0.79*q.z-radius+0.018
-  let muscle=min(min(thigh_joint,shoulder),min(ankle,foot))
+  let proximal=min(thigh_joint,shoulder)
+  let oblique=q.y-1.20+sign*0.61*q.x-0.26*q.z
+  let upper_roll=subcutaneous_weight_pocket(proximal,oblique,0.018,0.12)
+  let muscle=min(upper_roll,min(ankle,foot))
   let heel=taper(q,[wrist+0.13,0.75,0.036]@World,[wrist-0.061,0.465,0.044]@World,0.108,0.086)
   let skin=dynamic_join(muscle,heel+0.40*(1-rear),0.045,0.012,clamp((0.70-q.y)*3,0,1))
   # Release the cutting plane into the free space past its landmark.
@@ -173,7 +192,7 @@ fn leg_surface(q:p3@World,rear:f)->f {
   let heel_plane=achilles-2*smax(q.y-0.51,0,0.16)-2*smax(0.34-q.y,0,0.11)
   let limb=chisel_plane(continuous,heel_plane,0.036,rear,0.08)
   let wrinkle=joint_crease_fold(q,[wrist,0.47,0.036]@World,dir([0,1,0]@World),0.18,0.12*fold_depth,48)
-  let top=limb+pleat_depth*flexor_skin(q,knee,0.95,sign,rear)
+  let top=limb+0.40*pleat_depth*flexor_skin(q,knee,0.95,sign,rear)
   let low=limb+0.54*pleat_depth*flexor_skin(q,wrist,0.46,-sign,rear)+wrinkle
   min(max(top,0.64-q.y),max(low,q.y-0.73))
 }
