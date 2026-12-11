@@ -1,8 +1,9 @@
 use self::dermis::{skin_pigment,skin_rough,hide_normal}
-use self::materials::{hide}
-use stdlib::sdf::shape_detail::{dynamic_join,flexion_joint_join,chisel_plane}
+use self::materials::{worn_hide}
 use self::body::{lobe}
-fn skull(p: p3@World) -> f {
+use self::support::{cinch,trace_cinch}
+use stdlib::sdf::shape_detail::{dynamic_join,flexion_joint_join,chisel_plane}
+fn bare_skull(p: p3@World) -> f {
   let side=[p.x,p.y,abs(p.z)]@World
   let neck=taper(p,[0.86,1.60,0]@World,[1.44,1.33,0]@World,0.42,0.34)
   let q=[p.x,p.y+0.27*(p.x-1.48),p.z]@World
@@ -33,6 +34,7 @@ fn skull(p: p3@World) -> f {
   min(max(max(face,-nostril),-mouth),max(max(ear,-hollow),-lobe(side,1.056,1.995,0.38,[0.045,0.045,0.080])))
 }
 
+pub fn skull(p:p3@World)->f = cinch(p,bare_skull(p))
 # A single bilateral orbital insert. Its globe sits inside two continuous fleshy
 # shells whose meeting corners close the palpebral fissure. All lengths in metres.
 fn orbit_axes(p: p3@World,at: p3@World,side: f) -> v3 {
@@ -84,6 +86,6 @@ pub kind RhinoOrbit @World (at: p3@World,side: f) {
 }
 pub kind Skull @World () {
   bound(high) { [0,0,0]@World+select([0.38,0.75,-0.56],[2.40,2.09,0.56],high) }
-  trace(p)=skull(p)
-  material(p,n)=hide(p,n)
+  trace(p)=trace_cinch(p,bare_skull(p))
+  material(p,n)=worn_hide(p,n,0,1)
 }
