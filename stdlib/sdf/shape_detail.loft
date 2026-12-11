@@ -85,3 +85,58 @@ pub fn dermal_tubercle_bump(p_local: v3, region_mask: f, scale: f, depth: m) -> 
   let z = 0.5 + 0.5 * cos(phase.z + 0.35 * sin(phase.x))
   max(depth, 0.0) * smootherstep(0.0, 1.0, region_mask) * x * y * z
 }
+
+# Variable-sharpness SDF merge: sharp_mask=0 uses k_soft (muscle flow), sharp_mask=1 uses k_sharp (bony edge).
+# Because s_soft <= s_sharp <= s_soft + 0.25*(k_hi-k_lo), max(s_soft, s_sharp - (1-m)*gap_max) equals
+# s_soft at m=0 and s_sharp at m=1 while preserving L = max(L(da), L(db)) + O(k_hi-k_lo)*L(m) under arbitrary nesting!
+# context Merge two SDFs with spatially varying blend sharpness instead of uniform smin glue.
+pub fn dynamic_join(da: m, db: m, k_soft: m, k_sharp: m, sharp_mask: f) -> m {
+  let k_hi = max(max(k_soft, k_sharp), 1e-5)
+  let k_lo = max(min(k_soft, k_sharp), 1e-5)
+  let s_soft = smin(da, db, k_hi)
+  let s_sharp = smin(da, db, k_lo)
+  let gap_max = 0.25 * (k_hi - k_lo)
+  let m = smootherstep(0.0, 1.0, sharp_mask)
+  max(s_soft, s_sharp - (1.0 - m) * gap_max)
+}
+
+# Asymmetric overlapping-flap join (shoulder shield over ribcage, neck collar over chest, haunch skirt).
+# attach_mask=1 merges smoothly at the dorsal hinge (k_attach); attach_mask=0 leaves d_over as a crisp
+# beveled lip (lip_r) while carving an undercut shadow trench (crease_depth) into d_under along d_over=0.
+# context Merge an overlapping anatomical shield or hide flap with dynamic hinge-to-overhang boundary.
+pub fn overlap_apron_join(d_under: m, d_over: m, attach_mask: f, k_attach: m, lip_r: m, crease_depth: m, crease_w: m) -> m {
+  let attach = smootherstep(0.0, 1.0, attach_mask)
+  let free = 1.0 - attach
+  let w = max(crease_w, 1e-5)
+  let seam_band = 1.0 - smootherstep(0.0, 1.0, abs(d_over) / w)
+  let depth = min(max(crease_depth, 0.0), 0.30 * w)
+  let tucked_under = d_under + depth * free * seam_band
+  dynamic_join(tucked_under, d_over, k_attach, lip_r, free)
+}
+
+# Physics-aware knee/elbow/hock/neck joint join driven by the exact medial boundary (d_upper - d_lower).
+# fold_mask=0 (outer bony side) pulls taut with k_taut; fold_mask=1 (inner flexion side) keeps a tight
+# pinched crease (k_pinch) at d_upper == d_lower and buckles compressed skin outward into stacked rolls.
+# context Join two articulated limb segments with taut outer bone and buckled inner flexion skin folds.
+pub fn flexion_joint_join(d_upper: m, d_lower: m, fold_mask: f, k_taut: m, k_pinch: m, roll_h: m, band_w: m, pleats: f) -> m {
+  let flex = smootherstep(0.0, 1.0, fold_mask)
+  let w = max(band_w, 1e-5)
+  let base = dynamic_join(d_upper, d_lower, k_taut, k_pinch, flex)
+  let near = 1.0 - smootherstep(0.0, 1.0, (abs(d_upper) + abs(d_lower)) / w)
+  let u = clamp((d_upper - d_lower) / w, -1.0, 1.0)
+  let env = 1.0 - smootherstep(0.0, 1.0, abs(u))
+  let freq = max(abs(pleats), 1.0) * (0.5 * TAU)
+  # Zero at u=0 (pinched central crease), bulging outward into stacked rolls on either side.
+  let rolls = 0.5 - 0.5 * cos(freq * u)
+  let amp = min(max(roll_h, 0.0), 0.45 * w / (3.75 + 0.5 * freq))
+  base - flex * near * env * rolls * amp
+}
+
+# Localized planar bevel cut (scapular ridge, mandible angle, zygomatic cheek, iliac crest, shin crest).
+# Shifts the cutting half-space away by reach where mask->0 so smax stays a clean SDF without mix() smear.
+# context Carve a localized sharp beveled bony plane into an SDF without smearing adjacent mass.
+pub fn chisel_plane(d: m, plane_d: m, k_edge: m, mask: f, reach: m) -> m {
+  let m = smootherstep(0.0, 1.0, mask)
+  let shifted = plane_d - (1.0 - m) * max(reach, 1e-4)
+  smax(d, shifted, max(k_edge, 1e-5))
+}

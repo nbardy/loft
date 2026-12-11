@@ -1,12 +1,20 @@
 # One ground-aligned, raymarched hide specimen with a raised shield and a bronze fitting.
 use stdlib::sdf::shape_detail::{joint_crease_fold, plate_step_fold, sdf_curvature_masks, contact_seam_mask,
-  ground_weather_masks, growth_flow_pattern, dermal_tubercle_bump}
+  ground_weather_masks, growth_flow_pattern, dermal_tubercle_bump,
+  dynamic_join, overlap_apron_join, flexion_joint_join, chisel_plane}
 use stdlib::integrators::direct::{sun_sky}
 use stdlib::sky::environment::{sky_color}
 
 fn shield(p: p3@World) -> m {
-  let body = sphere(p - [0.0, 0.5, 0.0]@World, 0.45)
-  plate_step_fold(body, 0.42 - p.y, 0.030, 0.075)
+  let core = sphere(p - [0.0, 0.5, 0.0]@World, 0.45)
+  let chiseled = chisel_plane(core, p.z - 0.34, 0.018, smootherstep(0.35, 0.70, p.y), 0.30)
+  let shoulder = sphere(p - [-0.20, 0.54, 0.14]@World, 0.24)
+  let limb = sphere(p - [-0.28, 0.28, 0.12]@World, 0.16)
+  let arm = flexion_joint_join(shoulder, limb, smootherstep(-0.08, 0.12, p.x + 0.24), 0.025, 0.008, 0.014, 0.09, 3.0)
+  let draped = overlap_apron_join(chiseled, arm, smootherstep(0.50, 0.72, p.y), 0.08, 0.012, 0.018, 0.055)
+  let boss = sphere(p - [0.22, 0.62, 0.0]@World, 0.18)
+  let merged = dynamic_join(draped, boss, 0.075, 0.012, smootherstep(0.55, 0.75, p.y))
+  plate_step_fold(merged, 0.42 - p.y, 0.030, 0.075)
 }
 
 fn shield_curvature(p: p3@World) -> v2 {
@@ -62,9 +70,8 @@ kind HideSpecimen @World () {
     let chafe = contact_seam_mask(fitting_d, 0.050, 0.0)
     # Mud depends only on height and grain, so this trace needs no normal estimate.
     let weather = ground_weather_masks(p, dir([0.0, 1.0, 0.0]@World), 0.35, 0.60)
-    let wear = shield_curvature(p)
     let hide = shield(p) + crease(p) - nodules(p) - 0.0025 * grain
-      + 0.003 * chafe - 0.0015 * weather.x + 0.0002 * wear.x
+      + 0.003 * chafe - 0.0015 * weather.x
     min(hide, fitting_d)
   }
   # Traced queries supply p and n. Build the chart from the same point used by trace.

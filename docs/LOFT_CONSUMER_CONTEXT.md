@@ -20,6 +20,10 @@ Never ship soft "smooth clay / vinyl" creatures or uniform tileable noise. Pair 
 | `contact_seam_mask(d_other, width_m, warp) -> f` | Exact `[0,1]` proximity mask at the signed-distance zero crossing of straps, tack, saddles, or chains. | Girth-strap chafe, leather indent, bronze verdigris bleed |
 | `ground_weather_masks[S](p, n, mud_h, noise_v) -> v2` | Returns `[mud_splash, dorsal_dust]` (`+y` up, ground `y = 0`). | Cracked dried mud on hooves/ankles/belly; dust on `n.y > 0.45` shelves |
 | `sdf_curvature_masks(d0, dxp, dxm, dyp, dym, dzp, dzm, eps) -> v2` | Cheap 6-tap Laplacian returning `[convex_wear, concave_grime]` in `[0,1]`. | Polished/abraded convex ridges vs. dark oil/grime & AO in folds |
+| `dynamic_join(da, db, k_soft, k_sharp, sharp_mask) -> m` | Spatially varying blend sharpness (`k_soft` → `k_sharp`) using point-invariant `smin` bounds. | Smooth muscle-to-muscle flow transitioning to razor-crisp bony seams |
+| `overlap_apron_join(d_under, d_over, attach_mask, k_attach, lip_r, crease_depth, crease_w) -> m` | Asymmetric flap join: smooth dorsal hinge (`attach=1`) transitioning to crisp beveled overhang + recessed undercut trench (`attach=0`). | Rhino shoulder shield, neck collar, haunch armor skirt |
+| `flexion_joint_join(d_upper, d_lower, fold_mask, k_taut, k_pinch, roll_h, band_w, pleats) -> m` | Physics-aware limb joint along exact medial seam `d_upper - d_lower`: taut outer bone (`fold=0`) vs. pinched crease + buckled stacked skin rolls (`fold=1`). | Knees, elbows, hocks, wrists, neck flexion |
+| `chisel_plane(d, plane_d, k_edge, mask, reach) -> m` | Localized IQ planar bevel cut via shifted `smax` without `mix()` SDF smear. | Scapular spine, mandible jaw, zygomatic cheek, pelvic iliac crest, shin bone |
 
 **Minimal Loft pattern** (full verified smoke: [scenes/smoke_shape_detail.loft](file:///Users/nicholasbardy/git/loft/scenes/smoke_shape_detail.loft), `derived L = 2.5288`):
 ```loft
