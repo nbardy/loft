@@ -57,3 +57,13 @@ Observed — the lens now holds the crown and chin, the rear tower has gone and 
 
 Hypothesis — the terrain marcher advances by a fraction of vertical clearance. Adjacent rays see different horizontal samples and a high ray can intersect a summit the lower ray skipped. Sample at the same horizontal ranges up each column instead, with intervals growing from roughly 6 cm on the landing to 1 m at the 66 m far clip. Preserve seven bisections and the nearer geometry limit. Expect connected silhouettes in the portrait and blast, and no change to studio pixels.
 Rejected silhouetting a background card or painting out fragments because both fail in motion. This is a heightfield sampling change only.
+
+Observed — the ridge now stays attached above the brow. At 66 m the last step is closer to 1.8 m than the initial 1 m estimate. The peaks still have a stylized sawtooth profile. Compared with the prior studio run, four of 921,600 pixels changed (maximum channel delta 11/255), so I do not claim repeatable hashes across all launches. The final three stills and corresponding live captures agree exactly in decoded RGB. Seven final HDR checks flagged no pixels.
+
+## 2026-12-12 15:46:58 KST — Delivery
+
+The grayscale comparison keeps the two eyes and throat separate in the roar. The blast separates the raised arms from the ash while retaining a small hot core. The studio is deliberately dark, with residual Monte Carlo grain on the dais and limited detail in the abdomen. The close-up shows the fractured brow, the swept shoulder reflections and a square sill. The mouth and some far ridges remain stylized.
+
+Matched Metal captures used target/lab/loft still with unmodified camera settings at 0 s (main, 960×960), 4.28 s and 7.05 s (epic_movie, 1280×720), 16 paths. The extra portrait used loft-tools serve at 4.28 s, 1600×1000, portrait_zoom 1.78 and 32 paths. All live beauty requests explicitly set audit_hdr to 0. No external audio table was loaded. All GPU batches ran under agent-build --gpu-burst on the Apple M4. Times are individual observations under shared host conditions, not benchmark comparisons. The archive retains lossless inputs, intermediate rounds, logs and the Pillow assembly script in work/. WebPs use quality 95. I inspected the four final WebPs and grayscale thumbnails.
+
+All four edited Loft sources passed loft check and both grammar recognizers. Composite and capture_carved also passed loft check. No Rust or core changes. The complete grammar utility still fails the independent AGENT_CARD.md token-count gate. No video, temporal quality score, separate material specimen suite or direct FLUX pixel comparison is claimed.

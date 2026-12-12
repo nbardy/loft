@@ -198,7 +198,10 @@ fn shade_volcanic_rock(p: vec3f, n_geom: vec3f, v: vec3f, dist: f32) -> vec3f {
 fn landscape(o: vec3f, d: vec3f, limit: f32, sky: vec3f) -> vec4f {
   let t_now = sim_time_now();
   let erup = volcano_sig().x;
-  var t = 0.22;
+  // Equal horizontal ranges up a vertical fan of rays keep a summit
+  // connected to its slope. Clearance-based strides skipped the lower hit.
+  let horizontal = max(length(d.xz),.001);
+  var t = .22 / horizontal;
   var last = 0.0;
   for (var i = 0u; i < 132u && last < limit; i++) {
     t = min(t, limit);
@@ -232,7 +235,8 @@ fn landscape(o: vec3f, d: vec3f, limit: f32, sky: vec3f) -> vec4f {
       return vec4f(shade_volcanic_rock(x, n, -d, hi), hi);
     }
     last = t;
-    t += clamp(err * 0.36, 0.055, 0.65) + 0.010 * t;
+    // After 132 intervals, (.22 + .06/.027)*1.027^132 - .06/.027 > 66 m.
+    t += .06 / horizontal + .027 * t;
   }
   return vec4f(sky, 100.0);
 }
