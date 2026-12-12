@@ -28,13 +28,13 @@ pub fn hide_surface(world_p:p3@World,p:p3@World,n:n3@World,bend:f,joint:f)->Bsdf
   let head=smoothstep(1.18,1.68,p.x)
   let z=abs(p.z)
   let q=[p.x-mix(-1.00,0.65,fore),p.y-1.42,z-0.52]
-  let trench=p.x-0.59+0.53*(p.y-1.38)+0.18*(z-0.62)
+  let trench=p.x-0.52+0.40*(p.y-1.38)+0.18*(z-0.62)+0.073*cos(6*(p.y-1.48))
   let under=(1-smoothstep(0.014,0.14,abs(trench+0.019)))*smoothstep(0.37,0.56,z)*smoothstep(0.97,1.20,p.y)*(1-smoothstep(1.8,2,p.y))
   let pleat=smoothstep(1.15,1.4,p.x)*(1-smoothstep(0.92,1.23,p.y))
   let knee=(1-smoothstep(0.025,0.16,min(abs(p.y-0.95),abs(p.y-0.46))))*leg
   let fold=max(under,max(knee,pleat))
   let axis=normalize(mix([0.83,-0.51,0.18],[0.12,1,0.08],leg))
-  let scale=18+4*leg+6*head
+  let scale=21+3*leg+8*head
   let distal=1-smoothstep(0.35,0.68,p.y)
   let shield=smoothstep(0.29,0.51,z)*smoothstep(1.08,1.30,p.y)
   let pebbles=0.20+0.80*max(distal,max(knee,max(shield,head)))
@@ -77,10 +77,21 @@ pub fn hide_surface(world_p:p3@World,p:p3@World,n:n3@World,bend:f,joint:f)->Bsdf
   let surface=layered_hide_colorize_lod(p.xyz,masks,depth,weather.x,weather.y,smoothstep(4,26,bend),scale,pebbles,fp)
   let crust_field=fbm2(p.xyz*[3.1,5.3,3.7])+0.12*grit
   let exposed=smoothstep(0.88,1.48,p.y)*(1-smoothstep(1.14,1.55,p.x))*smoothstep(-0.36,0.28,n.y)
-  let flakes=0.43*exposed*smoothstep(0.56,0.73,crust_field)*(1-depth)
-  let pigment=mix(surface.xyz*[0.76,0.80,0.85],[0.36,0.328,0.282],flakes)
+  let flakes=0.16*exposed*smoothstep(0.56,0.73,crust_field)*(1-depth)
+  # Use the same oblique stations as the alar cut and mouth slit.
+  let muzzle=smoothstep(1.79,2.09,p.x)*(1-smoothstep(1.20,1.48,p.y))
+  let nose=length([(p.x-2.126)/0.095,(p.y-1.194+0.32*(p.x-2.126))/0.059])
+  let nare=(1-smoothstep(0.76,1.12,nose))*smoothstep(0.10,0.18,z)
+  let lip=(1-smoothstep(0.011,0.039,abs(p.y-1.166+0.27*(p.x-1.365))))*muzzle
+  let ear=smoothstep(1.96,2.18,p.y)*smoothstep(0.86,1.01,p.x)
+  let bowl=ear*smoothstep(0.01,0.09,2.17-p.y+0.62*(0.46-z))
+  let soaked=1-smoothstep(0.09,0.24+0.16*grit,p.y)
+  let damp=max(soaked,max(0.62*muzzle,max(lip,nare)))
+  let slate=mix(surface.xyz*[0.58,0.72,0.87],[0.26,0.209,0.142],flakes)
+  let flush=mix(slate,[0.106,0.045,0.026],0.69*bowl)
+  let pigment=mix(flush,[0.048,0.029,0.019]*(0.67+0.68*grit),soaked)*(1-0.86*max(nare,lip))*(1-0.29*muzzle)
   let variance=0.5*(aa+bb)*detail.w+buckle_var
-  let rough=clamp(sqrt(surface.w*surface.w+variance*surface_gain*surface_gain),0.72,0.96)
-  ggx_bump(mix(pigment,[0.35,0.32,0.30],sculpt_view),rough,0,tilt*surface_gain*(1-sculpt_view))
+  let rough=clamp(sqrt(surface.w*surface.w+variance*surface_gain*surface_gain),0.61,0.96)*(1-0.36*damp)
+  ggx_bump(mix(pigment,[0.35,0.32,0.30],sculpt_view),rough,0,tilt*surface_gain*(1-sculpt_view)*(1-0.50*max(ear,damp)))
 }
 pub fn hide(p:p3@World,n:n3@World)->Bsdf = hide_surface(p,rhino_rest_pose(p,time),n,0,0)

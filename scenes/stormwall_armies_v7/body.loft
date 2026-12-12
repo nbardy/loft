@@ -68,7 +68,7 @@ fn bare_torso(p:p3@World)->f {
   let narrow=max(apron,0.54-abs(p.z))
   let joined=overlap_apron_join(base,narrow,clamp((p.y-1.53)*2.8,0,1),0.075,0.011,0.026,0.11)
   # The returning fold dies out before it meets the elbow.
-  let return_fold=max(0,min(0.016,min((p.y-1.14)*0.08,(1.85-p.y)*0.14))-0.32*abs(u-0.112+0.14*(p.y-1.4)))
+  let return_fold=max(0,min(0.010,min((p.y-1.14)*0.08,(1.85-p.y)*0.14))-0.17*abs(u-0.112+0.14*(p.y-1.4)))
   let shield=max(joined,apron_cut(p,apron_depth))+return_fold
   # The dorsal cutoff stays inside the barrel so the apron retains its cuts.
   min(shield,smax(weighted_belly(p),p.y-1.27,0.06))
@@ -102,7 +102,7 @@ fn inspect_torso(world_p:p3@World,n:n3@World)->Bsdf {
 fn torso_extent(high:bool)->p3@World {[0,0,0]@World+select([-1.76,0.43,-0.82],[1.59,2.30,0.82],high)+pose_margin(high)}
 fn torso_distance(world_p:p3@World)->f {
   let p=rhino_rest_pose(world_p,time)
-  sculpted_torso(p)*0.050
+  sculpted_torso(p)*0.044
 }
 pub kind Torso @World () {
   bound(high)=torso_extent(high)
@@ -113,7 +113,7 @@ pub kind Torso @World () {
     for i in 0..2048 {
       if t>interval.y { return -1 }
       let d=torso_distance(ro+rd*t)
-      if d<0.000052 { return t }
+      if d<0.000046 { return t }
       # All swept trace fields have a compiler-checked slope below 2.5.
       t=t+d*0.40
     }

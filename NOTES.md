@@ -28,3 +28,8 @@ Observed — Ear bowls clear the hump, folds curve but look sharply incised, all
 
 ## 2026-12-12T15:38:27+09:00 — Raking light and surface history
 Move the key around to 2.04 radians so it skims the visible flank and lights the muzzle. Restore colder broad sky fill, layer distant ridgelines and wind-sheared cloud around a warm break. Prefer a source-driven gradient to a screen tint. Reduce plaque relief and chalk, accounting for the squared height change in filtered variance. Concentrate dark, smoother tissue at lip, nostril, ear and damp distal limbs. Carry irregular pale strands down the horn and stitch worn girths along their load stations. Expect the face to separate from the body and the blue quilt to recede. Correct the two analytic unit scales and soften the secondary return.
+
+Observed — Stitches, oxide and cold skin read distinctly, especially in profile. The face loses too much light in the shadow of the brow and the sun catches the inside of the lip. The hills resemble paper cutouts. Peak 2.4525 across all 16 fields. 5/10, keep the material direction and reject the light balance.
+
+## 2026-12-12T15:40:15+09:00 — Sun through cloud and wet moor
+Aim at 1.24 radians with stronger sky return. Break up ridge values with distant scree and low mist. Give the peat a cut track, low-angle water reflections and real depth-tested tufts via ray intersections with vertical planes in world space. A flat turf texture cannot obscure stones or rise in silhouette. Limit the search to a 16 cm slab and at most 32 candidate planes per near pixel. Replace segmented cone sections with a continuous quadratic centreline sharing the strand chart. Keep the tip round. Expect the large horn to lose the horizontal bands.

@@ -7,7 +7,7 @@ use stdlib::lighting::gtao_gi::{gtao_gi}
 use stdlib::lighting::local_lights::{local_lights_apply}
 target VolFogHdr: rgba16f view
 use self::lighting::{highland_light}
-param key_angle:f = 0.65 in 0.45..2.15
+param key_angle:f = 2.04 in 0.45..2.15
 param ridge_haze:f = 0.50 in 0.1..0.9
 param camera_radius:f = 5.0 in 0.55..18
 param camera_x:f = 0.34 in -2..2.4
@@ -16,20 +16,27 @@ param camera_z:f = 0 in -1..1
 param camera_period:f = 24 in 1..100000000
 fn grade_enabled()->bool = true
 fn battle_sky(d: rgb,sun: rgb) -> rgb {
-  let haze=exp(-8.0*max(d.y,0.0))
-  let cloud=fbm2(d*[8.5,14,8.5]+[2.7,0.9,4.8])
-  let dome=mix([0.114,0.207,0.33],[0.51,0.40,0.29],haze)
-  let far=0.010+0.069*fbm2([d.x*12.0,3.0,d.z*12.0])+0.012*fbm2([d.x*52.0,1.0,d.z*52.0])
-  let near=-0.015+0.048*fbm2([d.x*17.0,5.0,d.z*17.0])
-  let hills=mix([0.174,0.183,0.189],[0.28,0.30,0.302],smoothstep(near-0.002,near+0.002,d.y))
-  let aerial=mix(hills,dome,0.12+0.46*ridge_haze)
-  return mix(aerial,dome*(0.78+0.44*cloud),smoothstep(far-0.002,far+0.003,d.y))+[0.15,0.096,0.044]*0.48*haze
+  # A low break in the cloud deck, seen behind three receding ridges.
+  let wind=d*[6,23,6]+[1.3,0.7,2.9]
+  let veil=0.66*fbm2(wind)+0.24*fbm2(wind*2.71)+0.10*fbm2(wind*7.8)
+  let clear=1-smoothstep(0.14,0.37,d.y+0.41*(veil-0.5))
+  let glow=0.58+0.56*max(0,dot(d,sun))
+  let storm=mix([0.047,0.085,0.145],[0.27,0.36,0.43],1-veil)
+  let dome=mix(storm,[1.62,0.86,0.38]*glow,clear*clear)
+  let range=[d.x,0,d.z]
+  let far=0.019+0.164*fbm2(range*9)+0.031*fbm2(range*46)+0.009*fbm2(range*124)
+  let mid=-0.020+0.127*fbm2(range*13+[0,7,0])+0.018*fbm2(range*68)
+  let near=-0.036+0.069*fbm2(range*19+[0,3,0])
+  let hills=mix([0.051,0.075,0.087],[0.124,0.164,0.205],smoothstep(near-0.003,near+0.003,d.y))
+  let mist=mix(hills,[0.306,0.315,0.328],smoothstep(mid-0.004,mid+0.004,d.y))
+  let aerial=mist+[0.33,0.176,0.081]*ridge_haze*exp(-13*abs(d.y))
+  return mix(aerial,dome,smoothstep(far-0.004,far+0.004,d.y))
 }
 world Casters { things: [Torso,Leg,Tail,Skull,RhinoOrbit,Horn,Hoof,Caparison,Harness,Chamfron,Forging,Timber,Drum,Buckle,BrowRivet] }
 world Host { things: [Torso,Leg,Tail,Skull,RhinoOrbit,Horn,Hoof,Caparison,Harness,Chamfron,Forging,Timber,Drum,Buckle,BrowRivet,FieldStone] }
 build {
-  emit Sun(dir: dir([0.857*sin(key_angle),0.515,0.857*cos(key_angle)]@World),color: [4.35,3.44,2.52])
-  emit Sky(zenith: [0.30,0.35,0.42], horizon: [0.43,0.38,0.31])
+  emit Sun(dir: dir([0.857*sin(key_angle),0.515,0.857*cos(key_angle)]@World),color: [6.45,3.84,1.86])
+  emit Sky(zenith: [0.36,0.53,0.75], horizon: [0.49,0.48,0.47])
   emit Torso()
   emit Tail()
   emit Skull()

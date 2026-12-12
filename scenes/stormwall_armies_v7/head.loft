@@ -83,8 +83,8 @@ fn lids(q: v3) -> f {
 lobe cornea_window(weight:f,n:rgb,v:rgb,l:rgb) {
   let ray=n*(2.0*dot(n,v))-v
   let align=dot(ray,normalize([-0.18,0.32,0.93]))
-  let spot=smoothstep(0.953,0.991,align)
-  v4([1.45,1.38,1.19]*spot*weight*(1.0-min(dot(l,l),1.0)),1.0)
+  let spot=smoothstep(0.966,0.995,align)
+  v4([2.20,2.17,2.09]*spot*weight*(1.0-min(dot(l,l),1.0)),1.0)
 }
 pub kind RhinoOrbit @World (at: p3@World,side: f) {
   bound(high) {at+select([-0.23,-0.14,-0.22],[0.23,0.14,0.22],high)+pose_margin(high)}
@@ -97,8 +97,8 @@ pub kind RhinoOrbit @World (at: p3@World,side: f) {
     let p=rhino_rest_pose(world_p,time)
     let q=orbit_axes(p,at,side)
     let radius=length((q.xy-[0.018,0.0])/[0.038,0.034])
-    let iris=mix([0.165,0.082,0.028],[0.019,0.014,0.010],smoothstep(0.71,1.02,radius))
-    let eye=mix([0.007,0.005,0.004],iris,smoothstep(0.31,0.42,radius))
+    let iris=mix([0.235,0.096,0.018],[0.019,0.014,0.010],smoothstep(0.71,1.02,radius))
+    let eye=mix([0.007,0.005,0.004],iris,smoothstep(0.42,0.51,radius))
     let tissue=smoothstep(-0.001,0.001,globe(q)-lids(q))
     let taper=abs(q.x+0.004)
     let h=q.y+0.19*q.x

@@ -184,7 +184,9 @@ fn filtered_height(p:rgb,m:v4,axis:rgb,fold:f,k:v4,fp:f)->f {
   let line=smoothstep(0.35,1,cos(dot(p,axis)*205+4.5*drift))
   let fiber_chart=(p-axis*dot(p,axis)*0.90)*62+rgb(1.8*drift)
   let fiber=0.667*bl_nyquist_keep(62,fp)*vnoise(fiber_chart)+0.333*bl_nyquist_keep(126,fp)*vnoise(fiber_chart*2.03+[1.7,9.2,3.1])
-  return -0.0014*k.x*m.x-0.00067*k.y*m.y+0.0036*k.z*m.z-(0.00048+0.0011*fold)*k.w*line+0.0028*fiber+0.0011*bl_nyquist_keep(72,fp)*vnoise(p*72)
+  # Soften the primary boundaries more than the fine cracks. Apply the
+  # squared amplitude ratios to their rejected slope moments below.
+  return -0.00084*k.x*m.x-0.000536*k.y*m.y+0.0027*k.z*m.z-(0.00048+0.0011*fold)*k.w*line+0.0028*fiber+0.0011*bl_nyquist_keep(72,fp)*vnoise(p*72)
 }
 
 # XYZ is a tangent slope. W is the unresolved mean squared slope.
@@ -206,7 +208,7 @@ pub fn pachyderm_slope_lod(p:rgb,n:rgb,axis:rgb,ratio:f,fold:f,beads:f,scale:f,g
   let f2=bl_nyquist_keep(126,fp)
   # Rest-space slope moments from 32768 chart samples, at 20 cells/m.
   # A height derivative scales linearly with chart frequency.
-  let tile_var=(scale/20)*(scale/20)*((1-k.x*k.x)*0.04043+(1-k.y*k.y)*0.02116)
-  let variance=tile_var+(1-k.z*k.z)*0.02306*beads*beads+(1-k.w*k.w)*0.01496*(0.43636+fold)*(0.43636+fold)
+  let tile_var=(scale/20)*(scale/20)*((1-k.x*k.x)*0.04043*0.36+(1-k.y*k.y)*0.02116*0.64)
+  let variance=tile_var+(1-k.z*k.z)*0.02306*0.5625*beads*beads+(1-k.w*k.w)*0.01496*(0.43636+fold)*(0.43636+fold)
   v4(slope/max(1,length(slope)/0.95),gain*gain*(variance+0.00138*(1-g*g)+0.00217*(1-f1*f1)+0.00221*(1-f2*f2)))
 }

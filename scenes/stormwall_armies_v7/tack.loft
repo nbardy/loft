@@ -96,13 +96,13 @@ pub kind Caparison @World () {
     let trim=1-smoothstep(0.017,0.029,p.y-hem)
     let nap=fbm2(p.xyz*[21,68,30])
     let roll=0.12*(sin(2*a)+sin(2*b))
-    ggx_bump(mix([0.036,0.049,0.097]*(0.74+0.41*nap)*(1-0.40*thread),[0.29,0.17,0.064],trim),0.90-0.23*trim,0.34*trim,[roll,0.087*(sin(2*a)-sin(2*b)),0])
+    ggx_bump(mix([0.028,0.038,0.051]*(0.74+0.41*nap)*(1-0.24*thread),[0.29,0.17,0.064],trim),0.90-0.23*trim,0.34*trim,[roll,0.087*(sin(2*a)-sin(2*b)),0])
   }
 }
 fn harness_extent(high:bool)->p3@World {[0,0,0]@World+select([-0.61,0.44,-0.82],[1.49,2.23,0.82],high)+pose_margin(high)}
 fn harness_distance(world_p:p3@World)->f {
   let p=rhino_rest_pose(world_p,time)
-  0.045*girth(p)
+  0.042*girth(p)
 }
 pub kind Harness @World () {
   bound(high)=harness_extent(high)
@@ -124,8 +124,14 @@ pub kind Harness @World () {
     let grain=fbm2(p.xyz*[74,11,27])
     let waist=abs(waist_station(p))/0.041
     let breast=abs(neck_station(p))/0.043
-    let edge=smoothstep(0.72,1,min(waist,breast))
-    ggx_bump(mix([0.064,0.030,0.018],[0.17,0.078,0.039],edge)*(0.74+0.48*grain),0.45+0.16*grain+0.09*edge,0.01,grit_tilt(p.xyz,n.xyz,[78,12,28],0.62))
+    # Worn shoulders and waxed saddle stitch share the same edge coordinate.
+    let station=min(waist,breast)
+    let edge=smoothstep(0.73,1,station+0.23*(grain-0.5))
+    let seam=1-smoothstep(0.018,0.085,abs(station-0.68))
+    let stitch=seam*smoothstep(-0.55,0.06,cos(232*p.y+17*p.x+0.65*grain))*(1-smoothstep(0.58,0.86,abs(n.y)))
+    let dye=mix([0.045,0.012,0.007],[0.146,0.044,0.016],fbm2(p.xyz*[21,5,12]))
+    let worn=mix(dye,[0.28,0.125,0.046],edge*(0.32+0.62*grain))
+    ggx_bump(mix(worn,[0.47,0.302,0.133],stitch)*(0.52+0.86*grain),0.40+0.29*grain-0.08*edge,0.01,grit_tilt(p.xyz,n.xyz,[78,12,28],1.14))
   }
 }
 # The rolled lower rim follows the brow ridge and opens above the eyelids.
@@ -160,7 +166,11 @@ pub kind Chamfron @World () {
     let p=rhino_rest_pose(world_p,time)
     let rim=1-smoothstep(0.002,0.015,abs(brow_trim(p)))
     let grain=fbm2(p.xyz*69)
-    ggx_bump(mix([0.085,0.104,0.12],[0.28,0.25,0.20],rim)*(0.83+0.25*grain),0.46-0.14*rim,0.80,grit_tilt(p.xyz,n.xyz,[54,44,51],0.71))
+    # Oxide survives inside hammer pits, burnished off the rolled lip.
+    let hammer=fbm2(p.xyz*33)
+    let oxide=smoothstep(0.56,0.74,0.65*hammer+0.35*grain)*(1-rim)
+    let metal=mix([0.072,0.095,0.126],[0.39,0.305,0.19],rim)
+    ggx_bump(mix(metal,[0.122,0.049,0.022],oxide)*(0.62+0.68*grain),0.33+0.20*hammer-0.16*rim+0.19*oxide,0.91-0.66*oxide,grit_tilt(p.xyz,n.xyz,[34,31,38],1.48))
   }
 }
 pub kind Drum @World () {
@@ -178,11 +188,11 @@ pub kind Drum @World () {
     let p=rhino_rest_pose(world_p,time)
     let d=p-[-0.34,2.274,0]@World
     let q=[d.x,d.y+0.080*d.x,d.z]
-    let diagonal=atan2(q.y,q.z)*6+1.25*cos(q.x*11.8)
+    let diagonal=atan2(q.y,q.z)*10+5.9*abs(q.x)/0.258
     let lace=smoothstep(0.945,0.995,cos(diagonal))
     let band=1-smoothstep(0.009,0.018,abs(abs(q.x)-0.258))
     let head=smoothstep(0.264,0.276,abs(q.x))
-    let leather=mix([0.14,0.058,0.028],[0.26,0.18,0.11],max(lace,head))
+    let leather=mix([0.078,0.025,0.013],[0.26,0.18,0.11],max(lace,head))
     ggx(mix(leather,[0.33,0.18,0.064],band)*(0.86+0.28*fbm2(p.xyz*47)),0.76-0.32*band,0.74*band)
   }
 }
