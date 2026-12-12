@@ -1,8 +1,8 @@
 # The crest curls up halfway out, then collapses to a broken double lip.
 use stdlib::materials::bsdf::{lambert}
-use stdlib::styles::reefback_woodblock::{INK_CREAM, INK_INDIGO}
+use stdlib::styles::reefback_woodblock::{INK_CREAM, INK_INDIGO, reefback_sea_albedo}
 
-pub kind Foam @World (c: v3, seed: f) {
+pub kind Foam @World (pose: xf@World>World, c: v3, seed: f) {
   surface(u, v) grid 12x64 {
     let a = TAU * v
     let tooth = sin(9.0 * a + seed + 3.0 * u)
@@ -16,4 +16,11 @@ pub kind Foam @World (c: v3, seed: f) {
     let trough = 1.0 - smoothstep(0.04, 0.065, abs(ripple - 0.73))
     lambert(mix(INK_CREAM, INK_INDIGO, trough * gaps))
   }
+}
+
+pub kind Sea @World () {
+  surface(u, v) grid 16x16 {
+    [(u - 0.5) * 400.0, 0.0, (v - 0.5) * 400.0]@World
+  }
+  material(p, n, uv) = lambert(reefback_sea_albedo(p.x, p.z, time))
 }

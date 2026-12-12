@@ -21,3 +21,13 @@ Observed — contours now hold, the lid shapes and keep are distinct, and the he
 
 ## 2026-12-12T15:40:58+09:00 — separate the impressions
 Keep the two-tone normal cut, limit cast shadow density, and remove half the water activity. Lower the printed horizon to at least 47% of the page, with the red sun on the side opposite the raised claw. Use real ribbed, scalloped surface rings around planted feet instead of a screen halo that would also surround floating limbs. Open more of the whorl to camera and break the flat red claw with a sparse second brick tone. Expect all five to carry cream highlights over 210/255 and the stage to show entire hulls.
+
+Observed — all five now have light paper, readable red faces, feet meeting wakes and a clear sun. The ship study fits its hulls. Bruiser's eyes still look askance and the hermit's eyes turn away, but the latter gains the spiral from the pick. The dotted hand and scalloped contacts survive at thumbnail size.
+
+## 2026-12-12T15:42:17+09:00 — one native procession
+The tile classifier has a 32-bit kind mask. Combine related surface patches with a row discriminator and one analytic grid per family. Keep dedicated grids for the big whorl, cliff and thorn mass. Reuse each rig in portrait and procession via a single placement transform, sharing the same foam and sea. Aim for 31 or fewer kinds and one Vis pass with all actors. Reject a stitched panorama (no shared occlusion) and proxy crabs (lost expressions). Place the hermit forward in a shallow V, separating five silhouettes by about a stance each. A cream and a blue sloop will cross at different depths.
+
+Observed — 32 kinds, because the shrine's emissive wall must remain separate from Lambert-only patches. All six isolated proofs retained their shapes. The first lineup failed visually. World-space rows stayed at the origin despite their World-to-World pose, piling four crabs up behind Islander. Both sloops and the local-space hermit landed as predicted.
+
+## 2026-12-12T15:44:36+09:00 — real local space
+Give the four other actors and their wakes the same explicit local coordinate space. No need to bake offsets into hundreds of control points. Expect approximate screen centers 120, 350, 640, 900, 1150 at 1280 wide. Re-aim the hermit's gaze along the camera side of the whorl and lower the Bruiser's tilted brow. Their fixed original gazes looked toward the old elevated side camera. Test a lower sea perspective with the disk behind the apex, and keep the portrait sun to the right.
