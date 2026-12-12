@@ -607,8 +607,3 @@ pub build fn assemble_fiddler(origin: v3, turn: f) {
   tooth(mount, -1.0)
   light(mount)
 }
-
-# The lineup's `lowFront` (examples/bosses/reefback_titan.ts camerasFor), orbiting slowly.
-
-# One tile bit per family. Only the selected patch evaluates its analytic derivatives.
-

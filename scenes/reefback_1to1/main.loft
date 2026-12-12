@@ -27,5 +27,5 @@ world ReefCasters { things: [CliffShell, CliffLeg, CliffCoil, CliffFace, CliffEy
 
 schedule Main {
   use_camera(Main)
-  reefback_woodblock_passes(Fleet, ReefCasters, sun_x: 0.0, horizon: 0.548, disc_radius: 0.195)
+  reefback_woodblock_passes(Fleet, ReefCasters, sun_x: 0.0, horizon: 0.505, disc_radius: 0.195)
 }
