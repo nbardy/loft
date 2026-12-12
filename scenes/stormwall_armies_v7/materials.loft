@@ -33,8 +33,9 @@ pub fn hide_surface(world_p:p3@World,p:p3@World,n:n3@World,bend:f,joint:f)->Bsdf
   let pleat=smoothstep(1.15,1.4,p.x)*(1-smoothstep(0.92,1.23,p.y))
   let knee=(1-smoothstep(0.025,0.16,min(abs(p.y-0.95),abs(p.y-0.46))))*leg
   let fold=max(under,max(knee,pleat))
-  let axis=normalize(mix([0.83,-0.51,0.18],[0.12,1,0.08],leg))
-  let scale=21+3*leg+8*head
+  # A fixed rest chart avoids folding the lattice across the belly.
+  let axis=normalize([0.83,-0.51,0.18])
+  let scale=24.0
   let distal=1-smoothstep(0.35,0.68,p.y)
   let shield=smoothstep(0.29,0.51,z)*smoothstep(1.08,1.30,p.y)
   let pebbles=0.20+0.80*max(distal,max(knee,max(shield,head)))
