@@ -1,0 +1,25 @@
+# Stormwall | Break in the weather
+
+## 2026-12-12T15:36:02+09:00 — Matched capture
+A laden animal advancing over rain-softened peat.
+The eye under the iron brow anchors the face.
+Low sunlight grazes the horn, cheek and shoulder.
+Storm skylight returns blue into the shadow planes.
+Dark group — legs, belly, soaked ground and harness.
+Middle — slate skin and distant moors.
+Light — cloud break and worn keratin.
+Quiet area target 40% across sky, mist and broad barrel.
+Restrict warm accents to oxblood, old brass and straw in a slate landscape.
+Preserve the inherited Vis64, rest-space skin and moving camera.
+
+Use stills at 0, 1.5 and 6 seconds (0°, 22.5°, 90° on a 24 s orbit). These are neutral stride crossings. Include a matched portrait. Prefer fixed times to live camera scrubbing so pose and light are reproducible. Expect small parts to merge at 5 m and resolve around 2 m. No source edits before review.
+
+Observed — The side silhouette reads immediately but the rump and shoulder resemble separate spheres. A straight black slot splits the shoulder. The ear disappears into the hump and the nostril looks drilled. The pale spinning-top horns carry hard horizontal bands. The slit mouth catches light inside. The orbital insert has a catchlight but little connection to the cheek. The blue quilt, toy drum and smooth belts look new. A loop hangs below the throat. Pale pads conceal all twelve nails. The distant ridge is almost invisible over chocolate ground with repeated shards. The normal pass confirms much of that is geometry. Baseline 4/10 against a cinematic creature brief.
+
+## 2026-12-12T15:37:09+09:00 — Framing correction
+First front and close shots clipped horn tips. Keep 1600×1000, increase only those radii to 5.65 and 2.72 m before both captures. Cropping the tips would hide a key comparison. Also inspect the native sculpt_view with tack intact.
+
+Observed — Both tips clear sky. Clay exposes a very flat shoulder facet and short capped ears. Locked hero/side at default 5 m, front as above, portrait target (1.63,1.52,0). Check reported 4.8984 peak including analytic fields and 4.8662 on traced ones.
+
+## 2026-12-12T15:37:26+09:00 — Weight and contact
+Bend the apron around an enlarged scapula, split its compression into a lip and shallower return, flare the upper forelimb. Offset the pinnae upward and outward, carve a swept nostril and give the jaw more depth. Bring the nail crowns above the pads by about 45 mm. Seat the collar on the actual union surface instead of spanning empty space. Avoid separate decoration that could swim over moving skin. Normalize field units together with the analytic hit tolerances and marching increments so L stays under 2.5 without changing their physical step.
