@@ -26,7 +26,7 @@ letting the giant pass behind it.
 | Study | What to change | What to check |
 | --- | --- | --- |
 | [Field camera](../../scenes/palace_camera/) | Barrel diameter and detail | Read screw clearances and concentricity from the compiled drawing rows. |
-| [Rhino fitting](../../docs/pipeline/LOFT_TOOLS_GUIDE.md#fit-geometry-to-silhouettes) | Three proportions, then one local pull | Compare training contours and the held-out angle. The included fixture uses a known synthetic target. |
+| [Rhino fitting](../../scenes/stormwall_armies_v7/FIT.md) | Three proportions, then one local pull | Compare training contours and the held-out angle. The included fixture uses a known synthetic target. |
 | [Glasshouse](../../scenes/palace_arcade/) | Span, construction detail and sunlight | Test the joint locations and compare four matching shots. |
 
 The [revolved profile](../../stdlib/geometry/revolve.loft) serves both the

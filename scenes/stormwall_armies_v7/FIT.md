@@ -34,3 +34,36 @@ The compiler's componentwise interval estimate is looser. Edited traces scale di
 target/lab/loft check scenes/stormwall_armies_v7/war_rhino_master.loft --offline \
   --set shoulder_lift=0.10 --set belly_depth=0.06 --set muzzle_length=0.07 --set cage_lift=0.08 --set pose_phase=1
 ```
+
+## Reproducing the recovery test
+
+Run the [silhouette fitter](../../tools/loft-verify/fit_silhouette.py) on
+[fit.json](fit.json). The config holds the shape fixed while the camera
+orbits. The known target uses one quarter of each allowed parameter span
+from neutral. With two search levels, the first sweep should reach those
+values if the effects stay separate in projection.
+
+```sh
+tools/gpu_lock.sh --gpu-burst --cpu-cores 1 --max-minutes 5 "rhino recovery" \
+  uv run --script tools/loft-verify/fit_silhouette.py \
+  scenes/stormwall_armies_v7/fit.json --levels 2 --out out/rhino_fit
+```
+
+![Three rows of Loft clay renders, with the withheld view on the right](fit_stages.webp)
+
+Rows show neutral, proportions fitted, then the local pull fitted. The
+rightmost view exposes the rump most clearly. It was excluded from search.
+At 256 × 192 the measured contour errors as percentages of the longest
+reference bounding-box side were as follows.
+
+| Stage | Mean of two search views | Withheld view |
+| --- | ---: | ---: |
+| Neutral | 0.2982% | 0.2900% |
+| Proportions | 0.0382% | 0.0884% |
+| Local pull | 0% | 0% |
+
+The run used 45 distinct candidate-view evaluations and recovered all four
+offsets (+50, +30, +35, −40 mm). The targets came from the same renderer.
+Zero contour error here establishes recovery at this resolution for these
+controls. Real silhouettes require camera registration, matching poses and
+independent checks of hidden surfaces. See the [mask input guide](../../docs/pipeline/LOFT_TOOLS_GUIDE.md#fit-geometry-to-silhouettes).
