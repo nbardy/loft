@@ -36,3 +36,10 @@ Observed — the eyes lead the roar again, the black sockets and forehead scar r
 
 Hypothesis — break the smooth cone by moving the ash boundary in 3D with height-dependent eddies. Feed a taller split fountain through the near ash, expose the launch paths and let the vent light scatter into its banks. Reduce broad cloud illumination and leave a cool break opposite the orange up-light. Reduce competing terrain slope and contrast, push successive ridges into cold ash, and lower the rim on the flanks away from the grab. Expect visible jet structure above both hands at 7.05 s and clear dark shoulder contours at 4.28 s.
 Rejected changing focal length, adding a screen glow or multiplying the current fire intensity because all retain the smooth funnel and the shoulder tangencies.
+
+Observed — the storm is cooler and the erupting ash has torn edges. Hand silhouettes separate from the cliffs. The jet still tapers like a single candle, sky detail shows through distant rock, and the bright undersides make the feet appear to float. A bright dot under the jaw distracts from the eyes. The new throat has softer internal detail.
+
+## 2026-12-12 15:42:18 KST — Contact and final lighting
+
+Hypothesis — use distance to all eight posed heel/toe stones to weight contact shade on the deck. Block reflected vent light at the landing plane, occlude the direct vent and confine jaw emission to the actual aperture. Separate the distant ash colour from the directional sky. Split the jet by shearing and advecting a second stream. Aim for two readable arcs, no luminous soles, and a stable dark floor under both feet. Add a live 1–3× lens control for a real 2× portrait using the same path tracer. Check the preceding beats for occlusion regressions.
+Rejected darkening the entire lower frame because that would hide foot placement and mute the first three beats. Keep the default lens unchanged.

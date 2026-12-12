@@ -141,10 +141,10 @@ fn finish(p: vec3f, n: vec3f, v: vec3f, id: u32, cone_w: f32) -> Finish {
       let axis = vec2f(xh, yh + .26 + .34*gape);
       let heat = exp(-dot(axis*vec2f(6.,10.),axis*vec2f(6.,10.)));
       let flow = qh*14. - vec3f(0.,sim_time_now()*1.8,0.);
-      let crust = .62*grain3(flow) + .38*grain3(flow*3.6);
+      let crust = fbm3(flow*.52 + 1.25*grain3(flow*.85));
       let open = smoothstep(.29,.69,crust);
       let jfire = back * smoothstep(.05,.19,gape) * vd.y;
-      emit += molten_radiance(1160. + 365.*heat + 245.*open) * jfire * (.18 + .68*open);
+      emit += molten_radiance(1200. + 305.*heat + 195.*open) * jfire * (.18 + .68*open);
     }
   }
 
@@ -391,7 +391,7 @@ fn expose(pixel: vec2f, count: u32, tap_idx: u32, key: u32) -> vec4f {
       light = mix(light, sky, fade);
     }
     if !is_studio {
-      let fog = 1.0 - exp(-max(0.0, h.t - 2.8) * 0.014);
+      let fog = 1.0 - exp(-max(0.0, h.t - 3.6) * 0.006);
       light = mix(light, sky, fog);
     }
   }
