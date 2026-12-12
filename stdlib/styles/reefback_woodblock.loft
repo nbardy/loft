@@ -49,7 +49,7 @@ pub fn reefback_sunset_sky(rd: rgb, sun: rgb) -> rgb {
   mix(dusk, [0.095, 0.115, 0.263], smoothstep(0.33, 0.51, h))
 }
 
-pub schedule reefback_woodblock_passes(world, shadow, sun_x = 0.49, horizon = 0.47) {
+pub schedule reefback_woodblock_passes(world, shadow, sun_x = 0.49, horizon = 0.47, disc_radius = 0.147) {
   cull_indirect(world)
   render_bundle(Vis64) { draw_indirect(world) }
   find_shadow_map(shadow, size: 1024)
@@ -57,6 +57,6 @@ pub schedule reefback_woodblock_passes(world, shadow, sun_x = 0.49, horizon = 0.
   shade_tiles(Vis64, light: reefback_woodblock_pigment, sun: [0.4, 0.78, 0.49])
   pass present reads [ColorHdr, Vis64] writes [Swapchain] {
     draw("reefback_print.wgsl", "vs_print", "fs_print", sky: reefback_sunset_sky,
-      sun_x: sun_x, horizon: horizon, debug_view: if aov == beauty { 0 } else { 1 })
+      sun_x: sun_x, horizon: horizon, disc_radius: disc_radius, debug_view: if aov == beauty { 0 } else { 1 })
   }
 }

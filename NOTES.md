@@ -36,3 +36,8 @@ Observed — the shared-space fix worked. The sun now rises behind the shell and
 
 ## 2026-12-12T15:46:19+09:00 — coast and margin
 Metal can lose signed powers and the derivative of a soft positive part rounded down to zero. Replace square powers with products and keep the plate roots positive. Expect a solid band of moss and cream connecting the two trees. Rotate the flanks inward, pull the lens back to 37 degrees and print the horizon behind the bodies. Use a lower and longer wake at each sloop, keyed to its heading. Avoid more foam on every swell — broad low-contrast troughs must remain.
+
+Observed — a clean border now encloses both flanks. The sloops sit on cream wakes, the two Fiddler pupils read, and Bruiser's cutter clears the teeth. The signed-square repair alone did not bring back the crown. A cloud touches the shrine finial and a narrow line of water separates the central lighthouse from the disk.
+
+## 2026-12-12T15:47:23+09:00 — raise the terraces
+The headland must read behind the face even at low elevation. Replace the compressed shoulder profile with a higher, wider turf table and two distinct drops, keeping the six slanted ribs, shell paint and original shoreline. The tree roots at about 3 m above the ride need a continuous seat. Move the cloud off the spire. Print a larger, lower disk at center and thin engraved lines on shadow-facing shell planes. Verify the full-width shot at 2560×1600 as well as native default size.

@@ -606,23 +606,7 @@ fn isl_sand(a: f) -> f = isl_cape(a, 2.862340, 1.418182, 0.318865)
 fn isl_tip(a: f) -> f = isl_cape(a, 3.351032, 1.909091, 0.261364)
 fn isl_ledge(a: f) -> f = isl_cape(a, 2.129302, 1.522727, 0.25)
 fn isl_cap(a: f) -> f = 0.42 + (sin(a * 2.0 + 0.7) + sin(a * 5.0 + 2.9) * 0.5) * 0.033333
-fn isl_hull_r(g: f, a: f) -> f {
-  let c = isl_cap(a)
-  smin_k(g, c, 0.01) / c * 0.55 + ssat((g - c) / (1.0 - c)) * 0.45
-}
-fn isl_hull_h(g: f, a: f) -> f {
-  let c = isl_cap(a)
-  let gc = smin_k(g, c, 0.01) / c
-  1.0 - square(gc) * 0.2 - smax_k(ssat((g - c) / (1.0 - c)), 1e-6, 0.002) * 0.8
-}
 fn isl_rim_at(a: f) -> f = -0.85 + (-0.1875 + 0.85) * smoothstep(-0.55, 0.2, cos(a))
-fn isl_ledged1(gy: f, g: f, a: f, lg: f, w: f, b: f, span: f) -> f {
-  let held = gy - w * ssat((g - lg) / w) + w * ssat((g - lg - w) / (1.0 - lg - w))
-  let d = turn_s(a - b) / span
-  let window = (1.0 - smoothstep(0.55, 1.0, sabs(d))) * near_side(a - b)
-  gy + (held - gy) * window
-}
-fn isl_ledged(g: f, a: f) -> f = isl_ledged1(isl_ledged1(g, g, a, 0.6, 0.07, 2.443461, 0.488692), g, a, 0.66, 0.06, 5.166175, 0.383972)
 # |1 - s|^0.45 softened (s <= 1 here); pow needs a provably positive base
 fn isl_leaf(s: f) -> f = pow(square(1.0 - s) + 1e-6, 0.225) * (1.0 + s * 0.6) / 1.03
 # One plate (root, sweep, half in radians; its tip's G; how far it stands out of the hull)
@@ -668,8 +652,12 @@ fn island_point(u: f, v: f) -> v3 {
   let wc = smoothstep(0.0, 0.06, tip - rim)
   let out = isl_plates(g, a)
   let rim_y = isl_rim_at(a)
-  let hull_rho = isl_hull_r(g, a) * rim + out * 0.9 / 4.4
-  let hull_y = rim_y + isl_hull_h(isl_ledged(g, a), a) * (3.6 - rim_y) + out * 0.4 + wb * 0.7 * smoothstep(0.7, 1.0, g)
+  # Spread a flat turf table under the grove before dropping over two stone shelves.
+  let shoulder = smoothstep(0.0, 0.50, g)
+  let shelf = smoothstep(0.51, 0.67, g)
+  let base = smoothstep(0.71, 1.0, g)
+  let hull_rho = (0.65 * shoulder + 0.35 * g + 0.06 * sin(12.56 * g)) * rim + out * 0.19
+  let hull_y = 4.08 - 0.68 * shoulder - 1.36 * shelf + (rim_y - 2.04) * base + 0.31 * out
   let r0 = blend4(wb, wa, wc, rim - 0.01, rim - 0.035, rim, rim + 0.04)
   let r1 = blend4(wb, wa, wc, rim - 0.035, sand - 0.02, ledge - 0.03, tip - 0.05)
   let r2 = blend4(wb, wa, wc, rim - 0.05, sand + 0.01, ledge, tip)
@@ -788,8 +776,9 @@ fn shape_Cone(u: f, v: f, a: v3, b: v3, up: v3, ra: f, rb: f) -> p3@Shoal {
   }
 fn ink_Cone(uv: v2, n: v3, p: p3@Shoal, ink_kind: f, l0: f, l1: f) -> Bsdf {
     # the copies' paint reads crab coordinates: the shell frame's origin is 1.35 above the water at rest
-    let q = (p - [0.0, 0.0, 0.0]@Shoal) - [0.0, RIDE, 0.0]
-    let nn = n - [0.0, 0.0, 0.0]
+    # Undo portrait yaw before comparing the barnacle axis and rock strata.
+    let q = [0.22 * (p.x - 1.0) + 0.9755 * p.z, p.y - RIDE, 0.22 * p.z - 0.9755 * (p.x - 1.0)]
+    let nn = [0.22 * n.x + 0.9755 * n.z, n.y, 0.22 * n.z - 0.9755 * n.x]
     let axis = [l0, sqrt(max(1.0 - l0 * l0 - l1 * l1, 0.0)), l1]
     let fac = dot(nn, axis)
     let barnacle = mix(mix(INK_CREAM, INK_STONE, (1.0 - ct(abs(sin((q.x + q.z + q.y * 0.4) * 30.0)), 0.3, 0.05)) * (1.0 - ct(fac, 0.55, 0.03))), INK_BARK, ct(fac, 0.9, 0.03))

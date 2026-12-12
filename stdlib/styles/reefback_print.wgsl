@@ -63,12 +63,13 @@ fn ocean(x:f32, y:f32, t:f32) -> vec3f {
       c = ocean(x,max(0.,-h),frame.eye.w*.4);
     } else {
       c = {{SKY}}(vec3f(x,h,0.),frame.sun.xyz);
-      let disc = length(p-vec2f(f32({{SUN_X}}),.075));
-      c = mix(c,vec3f(.838,.137,.078),1.-smoothstep(.146,.148,disc));
+      let disc = length(p-vec2f(f32({{SUN_X}}),.05));
+      let radius = f32({{DISC_RADIUS}});
+      c = mix(c,vec3f(.838,.137,.078),1.-smoothstep(radius-.001,radius+.001,disc));
       c = cloud(c,p-vec2f(-.53,.256),.212,.027);
-      c = cloud(c,p-vec2f(.55,.198),.242,.034);
-      c = cloud(c,p-vec2f(.66,.145),.106,.013);
-      c = cloud(c,p-vec2f(.22,.36),.175,.018);
+      c = cloud(c,p-vec2f(.51,.258),.223,.032);
+      c = cloud(c,p-vec2f(.67,.218),.091,.011);
+      c = cloud(c,p-vec2f(.12,.394),.146,.017);
     }
   }
   var edge = 0.;
