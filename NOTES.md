@@ -29,3 +29,10 @@ Observed. Max L is back to 2.0000. The rope clears the face and both LED bars re
 
 ## 2026-12-12 15:42:52 KST · Last close-up pass
 Favor relief over another layer of grain. Add dimensional sills and framing, pool amber light on wood under the actual pendants, shape the shroud ends with narrow luminous corner returns. Give the raised glove a thumb and guard the tunic hem against the upper thigh. Keep the director cameras locked rather than cropping the comparison. Expect four distinct green stacks at thumbnail size.
+
+## 2026-12-12 15:44:29 KST · Final review
+The end lights survive the glove. At quarter-scale grayscale Robin's eyes separate from his hat and the grin carries the right side, though the bright windows compete with his feather. In color the aisle and shop separate immediately. A fixed wall patch in the lift fell from 208.82 to 63.24 on an 8-bit display luma scale. The original framing still crops the mascot at the right of the swing and catches part of Sam in the hug. The boot contact in the vault is subtle and there is some material blending where the thigh meets the skirt. These are stylized diorama stills. No continuous collision, animation, multibounce studio or HDR audit.
+
+Checked both Loft files with target/lab/loft check, all seven kinds at or below 2.0000. Earley and llguidance accepted both files via check_file. The enclosing grammar script failed its independent author card length assertion (1605 tokens, requires fewer than 1400). Core diff empty. Inspected before, after, hero and side_by_side WebPs. All beauty pixels came from Metal loft still, no live server or CPU preview. Pillow arranged the images, added labels and encoded q95. Timing data in metrics.json is nonexclusive and includes process startup.
+
+Reproduce with target/lab/loft still scenes/robinhood_gpu_heist/main.loft frame.png --size 1280x720 --t T --set sim_time=T --set shot=S under agent-build --gpu-burst. Use (T,S) = (1,0), (3.8,0), (6.8,0), (5.75,1). The baseline is 43a12fca, final scene e39913b4.
