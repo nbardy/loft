@@ -15,3 +15,17 @@ Judge the eyes at thumbnail size and the cut edges at full resolution.
 
 Hypothesis — the studio frame at t=0 will isolate reflection and silhouette issues. Two 16:9 film frames at 4.28 and 7.05 s isolate ignition and plume occlusion. Expect 65 body rows and three distinct 16-sample images at default settings.
 Rejected archived hero stills for measurement because the audio table and renderer build could differ. The primary checkout's HTML and manifest supply the panel descriptions. Its refs folder is empty and all six image links lack targets.
+
+Observed — the rest image has a chrome dome, live yellow eyes and a screwdriver slot. At 4.28 s a glowing yellow oval overwhelms the face. At 7.05 s the plume looks like a soft funnel in a pink sky and the crater forms a repetitive skirt. The raised hands overlap the dark rim. A search under ~/git found no canonical panel or head source. I examined the existing six-shot Emerge hero sheet as secondary evidence.
+
+## 2026-12-12 15:38:29 KST — Hew the face
+
+Hypothesis — replace the round cap and chin with truncated blocks, lower the medial brow and recess the eyes by 27 mm. A 0.55 m wide bevel-cut cavity with a recessed back wall should keep the mandible visible through the roar. Compensate part of the spine pitch at the neck to show both eyes from the existing lens. Broaden upper arm stones by about 12%, overlap upper ribs and narrow the pelvis. Keep all 65 blocks and expect unchanged traced bounds.
+Rejected a camera cut or a glow reduction alone because neither changes the circular profile. Check the side, front, three-quarter and clay views before shading.
+
+Observed — all three measured bounds held at 1.0000, 1.1330 and 1.3700. The profile shows the nose clear of the chin and the clay sheet reads as a scowling block with a strong lower sill. The matched roar shows both brows but the mouth is still a yellow light panel. Rectangular white reflections cut through the new forehead.
+
+## 2026-12-12 15:39:34 KST — Glass and fire
+
+Hypothesis — preset 6 and epic_movie both use glass_macro, bypassing the composite satin controls. Apply the Loft satin roughness before the existing variance fold on default tumbled glass. Let the signed fault distance drive irregular shell ridges and open a small subset of hot joints only on the large stones. Target 0.14–0.23 perceptual roughness on polished areas and a dark lower sill around a textured red-orange throat. Eliminate rest emission. Keep optical F0 and the two moment banks.
+Rejected a global blur and extra diffuse pigment because they would erase the quiet glass and the sharp mineral edges together. Use local-space thermal breakup, attenuate the direct jaw source outside the cavity, reduce red clipping and preserve white-hot eye cores.
