@@ -79,7 +79,7 @@ fn rb_lean(t: f) -> f = rb_seqf(0.50, 0.32, 0.30, 0.05, 0.22, t) + 0.13 * rb_thr
 # Cape drag angle (rad): grows with speed, peaks mid-swing.
 fn rb_trail(t: f) -> f = rb_seqf(0.12, 0.18, 0.75, 0.95, 0.22, t) + 0.25 * sin(3.14159265 * clamp((t - 2.6) / 2.4, 0.0, 1.0)) * rb_swing_w(t)
 
-# Head turn: sly glance back at Sam, grin at camera mid-swing, then eyes on the mascot.
+# Keep both eyes visible under the brim as the shoulders turn.
 fn rb_look(t: f) -> f = rb_seqf(0.0, -0.34, 0.0, -0.82, -0.38, t)
 
 # Where the blade stack rides in Robin's frame (aloft in his left hand during the swing).
@@ -297,8 +297,12 @@ fn blade_rim(v: rgb) -> f {
   length([length([fan.x, 0.0, fan.z]) - 0.047, fan.y, 0.0]) - 0.0045
 }
 
-# Long-face bars are 18 mm tall (was 10): the green has to read at contact-sheet size.
-fn blade_bar(v: rgb) -> f = min(rbox([v.x, v.y - 0.016, abs(v.z) - 0.105], [0.150, 0.009, 0.004], 0.002), rbox(v - [-0.125, 0.033, -0.065], [0.022, 0.003, 0.014], 0.002))
+# Long-face bars are 18 mm tall so the green reads at contact-sheet size.
+fn blade_bar(v: rgb) -> f {
+  # Short end returns keep the status light readable beside the glove.
+  let end = rbox([abs(v.x) - 0.165, v.y - 0.016, abs(v.z) - 0.069], [0.004, 0.008, 0.027], 0.002)
+  min(end, min(rbox([v.x, v.y - 0.016, abs(v.z) - 0.105], [0.150, 0.009, 0.004], 0.002), rbox(v - [-0.125, 0.033, -0.065], [0.022, 0.003, 0.014], 0.002)))
+}
 
 # ============================================================================
 # Director camera: tracks the action across the divide, widens for the swing.
@@ -441,7 +445,7 @@ fn sneaker_light(p: rgb, side: f, t: f) -> f {
 fn vault_floor(p: rgb, n: rgb) -> Bsdf {
   let g = max(abs(fract(p.x) - 0.5), abs(fract(p.z) - 0.5))
   let line = smoothstep(0.486, 0.495, g)
-  let c = [0.057, 0.125, 0.185]
+  let c = [0.045, 0.094, 0.143]
   # Soft reflected strips, spreading across the polished floor away from each rack foot.
   let gap = max(0.0, p.z + 0.55)
   let dx = abs(abs(p.x + 5.85 - 0.85 * rack_id(p.x)) - 0.345)
@@ -456,7 +460,7 @@ fn vault_wall(p: rgb, n: rgb) -> Bsdf {
   let seam = max(smoothstep(0.490, 0.497, abs(fract((p.x + p.z) / 0.9) - 0.5)), smoothstep(0.490, 0.497, abs(fract(p.y / 1.3) - 0.5)))
   let band = 1.0 - smoothstep(0.04, 0.06, abs(p.y - 3.1))
   let c = mix([0.068, 0.165, 0.266], [0.019, 0.043, 0.09], seam)
-  ggx(c, 0.30, 0.0) + emit_lobe([0.055, 0.62, 1.1] * band + c * zone_fill(p, n))
+  ggx(c, 0.30, 0.0) + emit_lobe([0.032, 0.34, 0.72] * band + c * zone_fill(p, n))
 }
 
 fn deck_mat(p: rgb, n: rgb) -> Bsdf {
@@ -480,8 +484,12 @@ fn cottage_mat(p: rgb, n: rgb) -> Bsdf {
   let pane = (1.0 - smoothstep(0.33, 0.35, wx)) * (1.0 - smoothstep(0.43, 0.45, abs(p.y - 2.1)))
   let mullion = max(1.0 - smoothstep(0.02, 0.03, wx), 1.0 - smoothstep(0.02, 0.03, abs(p.y - 2.1)))
   let glass = pane * (1.0 - mullion)
+  # Inverse-square pool from the two practicals, with wall incidence.
+  let lamp = [abs(p.x - 2.77) - 1.26, p.y - 2.548, p.z + 2.21]
+  let dist = max(length(lamp), 0.25)
+  let pool = max(-dot(lamp, n), 0.0) / (dist * dist * dist)
   let c = mix(mix([0.205, 0.075, 0.043], [0.068, 0.024, 0.014], timber), [0.10, 0.06, 0.03], glass)
-  ggx(c, 0.80, 0.0) + emit_lobe([1.65, 0.58, 0.115] * glass + c * zone_fill(p, n))
+  ggx(c, 0.80, 0.0) + emit_lobe([1.65, 0.58, 0.115] * glass + c * (zone_fill(p, n) + [1.42, 0.62, 0.18] * pool))
 }
 
 fn roof_mat(p: rgb, n: rgb) -> Bsdf {
@@ -499,7 +507,8 @@ fn podium_mat(p: rgb, n: rgb) -> Bsdf {
 }
 
 fn crate_mat(p: rgb, n: rgb) -> Bsdf {
-  let c = [0.34, 0.145, 0.054] * (1.0 - 0.35 * smoothstep(0.42, 0.48, abs(fract(p.y * 7.5) - 0.5)))
+  let fiber = sin(121.0 * p.y + 2.1 * sin(13.0 * (p.x + p.z)))
+  let c = [0.34, 0.145, 0.054] * (0.95 + 0.08 * fiber) * (1.0 - 0.35 * smoothstep(0.42, 0.48, abs(fract(p.y * 7.5) - 0.5)))
   ggx(c, 0.75, 0.0) + emit_lobe(c * zone_fill(p, n))
 }
 
@@ -568,6 +577,14 @@ kind Courtyard @World () {
     let nw = coords(n)
     let deck = rbox(p - [3.85, -0.30, -0.70], [2.90, 0.30, 2.30], 0.03)
     let wall = rbox(p - [3.85, 1.60, -2.95], [2.90, 1.60, 0.06], 0.01)
+    # The window pair shares a local frame, including the proud sill and lintel.
+    map window = q |> move([0.0, 0.0, 0.0]@World - [4.25, 2.1, -2.875]@World) |> mirror_x
+    map jamb = window.p |> move(window.pt(0.0, 0.0, 0.0) - window.pt(1.5, 0.0, 0.0)) |> mirror_x
+    let side = round_box(jamb.p - jamb.pt(0.38, 0.0, 0.0), [0.044, 0.46, 0.067], 0.012)
+    let sill = round_box(window.p - window.pt(1.5, -0.49, 0.033), [0.51, 0.047, 0.112], 0.016)
+    let lintel = round_box(window.p - window.pt(1.5, 0.48, 0.0), [0.46, 0.05, 0.08], 0.012)
+    let molding = min(side, min(sill, lintel))
+    let rail = round_box(q - [3.85, 1.40, -2.86]@World, [2.9, 0.056, 0.073], 0.012)
     let roof = rbox(rx(p - [3.85, 3.32, -2.55], -0.55), [3.05, 0.06, 0.62], 0.02)
     # Timber community podium (top at y = 0.30) the mascot stands on.
     let podium = cyl(p - [3.0, 0.15, 0.05], 0.58, 0.15, 0.03)
@@ -594,6 +611,7 @@ kind Courtyard @World () {
     union(0.004) {
       deck with deck_mat(p, nw)
       wall with cottage_mat(p, nw)
+      min(molding, rail) with mat([0.115, 0.043, 0.019], 0.56, 0.0, p, nw)
       roof with roof_mat(p, nw)
       podium with podium_mat(p, nw)
       crates with crate_mat(p, nw)
@@ -643,7 +661,7 @@ kind Robin @World () {
     let hc = rx([0.0, 0.715, 0.03], lean)
     let nb = rx([0.0, 0.44, -0.01], lean)
     # Frames: rig (pelvis, +z facing), torso (leaned), head (look turn + slight nod), mirrored face,
-    # cap (tilted 0.25 rad so the point rides up and back), cape (hinged at the shoulders, dragged back).
+    # cap (brim lifted off the eyes), cape (hinged at the shoulders, dragged back).
     map rig = q |> move(o - [rb_root(t)]@World) |> rot_y(-rb_yaw(t)) |> rot_x(rb_pitch(t))
     map torso = rig.p |> rot_x(lean)
     map head = rig.p |> move(rig.pt(0.0, 0.0, 0.0) - rig.pt(hc.x, hc.y, hc.z)) |> rot_y(-rb_look(t)) |> rot_x(-0.12)
@@ -661,7 +679,7 @@ kind Robin @World () {
     # Forest-green tunic: chest, waist, flared skirt cut flat at the hem; belt, buckle, quiver strap.
     let chest = ellipsoid(tp - torso.pt(0.0, 0.30, 0.0), [0.175, 0.15, 0.118])
     let waist = round_cone(tp, torso.pt(0.0, 0.0, 0.0), torso.pt(0.0, 0.28, 0.0), 0.13m, 0.15m)
-    let skirt = smax(round_cone(tp, torso.pt(0.0, 0.02, 0.0), torso.pt(0.0, -0.22, -0.01), 0.14m, 0.18m), -(tc.y + 0.24), 0.02)
+    let skirt = smax(round_cone(tp, torso.pt(0.0, 0.02, 0.0), torso.pt(0.0, -0.22, -0.01), 0.142m, 0.201m), -(tc.y + 0.24), 0.02)
     let tunic = smin(smin(chest, waist, 0.06), skirt, 0.04)
     let belt = smax(ellipsoid(tp - torso.pt(0.0, 0.05, 0.0), [0.155, 0.07, 0.150]), abs(tc.y - 0.05) - 0.026, 0.008)
     let buckle = round_box(tp - torso.pt(0.0, 0.05, 0.152), [0.032, 0.026, 0.012], 0.006)
@@ -718,7 +736,9 @@ kind Robin @World () {
     # round_cone's analysed body would see a possible zero-length bone). Two radii give the taper.
     let sleeves = min(capsule(lp, slp, elp, 0.051), capsule(lp, srp, erp, 0.051))
     let bracers = min(capsule(lp, elp, hlp, 0.043), capsule(lp, erp, hrp, 0.043))
-    let gloves = min(ellipsoid(lp - hlp, [0.055, 0.057, 0.07]), ellipsoid(lp - hrp, [0.055, 0.057, 0.07]))
+    # Thumb pads break the round mitten silhouette.
+    let thumbs = min(sphere(lp - rig.pt(hl.x - 0.029, hl.y + 0.047, hl.z + 0.016), 0.027), sphere(lp - rig.pt(hr.x + 0.029, hr.y + 0.047, hr.z + 0.016), 0.027))
+    let gloves = smin(thumbs, min(ellipsoid(lp - hlp, [0.055, 0.057, 0.07]), ellipsoid(lp - hrp, [0.055, 0.057, 0.07])), 0.012)
     # Legs (IK): olive tights, tall boots with flared cuffs and pointed toes.
     let fl = rb_foot(1.0, t)
     let fr = rb_foot(-1.0, t)
