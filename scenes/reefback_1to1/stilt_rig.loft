@@ -1,4 +1,4 @@
-use self::surf::{Foam}
+use self::surf::{Foam, Shoal}
 # Reefback lineup member 4, "stilt": the spider crab on bamboo stilts with a shrine on its back. A 1-to-1 port of
 # examples/bosses/titan/{carapace/thorny, legs/stilt, claws/tongs, face/mourner, back/shrine}.ts with the stilt
 # variant's numbers (titan/numbers.ts S + each option's `numbers`), drawn as native surface(u, v) kinds in the exact
@@ -97,10 +97,10 @@ fn bamboo(m: f, v: f, per: f) -> rgb {
 
 # A ball 4.8 across: x from -2.4 to 2.4, half-width 2.4, half-height 2.1. Round tips of 0.5 each meet in the middle, so
 # the TS radius law sqrt(1 - q^2) with q = 1 - 2m is exactly 2.4 sqrt(4 m (1 - m)): a sphere profile, smooth inside.
-fn shape_ThornyBall(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3) -> p3@World {
+fn shape_ThornyBall(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3) -> p3@Shoal {
     let r = 2.4 * sqrt(4.0 * u * (1.0 - u) + 1e-6)
     let a = TAU * v
-    [o + bx * mix(-2.4, 2.4, u) + bz * (r * cos(a)) + by * (r * 0.875 * sin(a))]@World
+    [o + bx * mix(-2.4, 2.4, u) + bz * (r * cos(a)) + by * (r * 0.875 * sin(a))]@Shoal
   }
 fn ink_ThornyBall(uv: v2) -> Bsdf {
     # Short hatching strokes (a slanted line field broken into dashes) and scattered straw knobs.
@@ -110,14 +110,14 @@ fn ink_ThornyBall(uv: v2) -> Bsdf {
   }
 
 # One thorn (spiralTube length 0.62, curl 0.45, taper 0.12, girth 0.11; detail 6 x 6), scaled per copy at build.
-fn shape_Thorn(u: f, v: f, o: v3, ou: v3, w: v3, side: v3, len: f, curl: f, taper: f, girth: f) -> p3@World {
-    [horn_point(u, v, o, ou, w, side, len, curl, taper, girth)]@World
+fn shape_Thorn(u: f, v: f, o: v3, ou: v3, w: v3, side: v3, len: f, curl: f, taper: f, girth: f) -> p3@Shoal {
+    [horn_point(u, v, o, ou, w, side, len, curl, taper, girth)]@Shoal
   }
 fn ink_Thorn(uv: v2, ink_at: f) -> Bsdf = lambert(mix(INK_THORN_DARK, INK_STRAW, cut_edge(uv.x, ink_at)))
 
 # The long spines and the two rostral horns (detail 8..12 x 6..8): the same law, a finer grid.
-fn shape_Spine(u: f, v: f, o: v3, ou: v3, w: v3, side: v3, len: f, curl: f, taper: f, girth: f) -> p3@World {
-    [horn_point(u, v, o, ou, w, side, len, curl, taper, girth)]@World
+fn shape_Spine(u: f, v: f, o: v3, ou: v3, w: v3, side: v3, len: f, curl: f, taper: f, girth: f) -> p3@Shoal {
+    [horn_point(u, v, o, ou, w, side, len, curl, taper, girth)]@Shoal
   }
 fn ink_Spine(uv: v2, ink_at: f) -> Bsdf = lambert(mix(INK_THORN_DARK, INK_STRAW, cut_edge(uv.x, ink_at)))
 
@@ -126,7 +126,7 @@ fn ink_Spine(uv: v2, ink_at: f) -> Bsdf = lambert(mix(INK_THORN_DARK, INK_STRAW,
 # One straight segment of a leg's IK polyline (limb.ts `chain` creases at its joints; each segment is its own sweep).
 # m runs m0..m1 of the whole leg so the TS girth and paint read the leg's own m. `knot0/knot1` flag a knee at an end;
 # `tip0` the root's round tip, `tip1` the foot's point (0.08).
-fn shape_BambooLeg(u: f, v: f, a: v3, b: v3, up: v3, m0: f, m1: f, k: f, knot0: f, knot1: f, tip0: f, tip1: f) -> p3@World {
+fn shape_BambooLeg(u: f, v: f, a: v3, b: v3, up: v3, m0: f, m1: f, k: f, knot0: f, knot1: f, tip0: f, tip1: f) -> p3@Shoal {
     let m = mix(m0, m1, u)
     # knuckle = smoothstep(0.045, 0, distance to the nearest knee): the knees are this segment's flagged ends.
     let kn = knot0 * (1.0 - smoothstep(0.0, 0.045, m - m0)) + knot1 * (1.0 - smoothstep(0.0, 0.045, m1 - m))
@@ -135,7 +135,7 @@ fn shape_BambooLeg(u: f, v: f, a: v3, b: v3, up: v3, m0: f, m1: f, k: f, knot0: 
     let node = smoothstep(0.98229, 1.0, cos(TAU * (m * 13.56 + 0.37 * k)))
     let g = (1.0 - m * 0.45) * 0.21 + kn * 0.2 + node * 0.035
     let r = g * mix(1.0, tip_round_s(m, 0.05), tip0) * mix(1.0, tip_point_s(1.0 - m, 0.08), tip1)
-    [strand_v3(mix(a, b, u), b - a, up, v, r, r, 0.0)]@World
+    [strand_v3(mix(a, b, u), b - a, up, v, r, r, 0.0)]@Shoal
   }
 fn ink_BambooLeg(uv: v2, a: v3, m0: f, m1: f, kn1: f, kn2: f, k: f) -> Bsdf {
     let m = mix(m0, m1, uv.x)
@@ -158,10 +158,10 @@ fn ink_BambooLeg(uv: v2, a: v3, m0: f, m1: f, kn1: f, kn2: f, k: f) -> Bsdf {
 # ---------------------------------------------------------------- claws/tongs.ts on claws/base.ts
 
 # One arm segment (shoulder to elbow, elbow to wrist): girth fat (0.42 - 0.1 m), round tips at the arm's two ends.
-fn shape_TongArm(u: f, v: f, a: v3, b: v3, up: v3, m0: f, m1: f, fat: f, tip0: f, tip1: f) -> p3@World {
+fn shape_TongArm(u: f, v: f, a: v3, b: v3, up: v3, m0: f, m1: f, fat: f, tip0: f, tip1: f) -> p3@Shoal {
     let m = mix(m0, m1, u)
     let r = fat * (0.42 - m * 0.1) * mix(1.0, tip_round_s(m, 0.05), tip0) * mix(1.0, tip_round_s(1.0 - m, 0.05), tip1)
-    [strand_v3(mix(a, b, u), b - a, up, v, r, r, 0.0)]@World
+    [strand_v3(mix(a, b, u), b - a, up, v, r, r, 0.0)]@Shoal
   }
 fn ink_TongArm(uv: v2, m0: f, m1: f, elbow: f) -> Bsdf {
     let m = mix(m0, m1, uv.x)
@@ -169,26 +169,26 @@ fn ink_TongArm(uv: v2, m0: f, m1: f, elbow: f) -> Bsdf {
   }
 
 # The palm continues the forearm: girth fat (0.55 + 0.3 sin(pi m)), aspect 0.62, round tips of 0.3 at both ends.
-fn shape_TongPalm(u: f, v: f, w: v3, along: v3, up: v3, len: f, fat: f) -> p3@World {
+fn shape_TongPalm(u: f, v: f, w: v3, along: v3, up: v3, len: f, fat: f) -> p3@Shoal {
     let r = fat * (0.55 + sin(u * 3.14159265) * 0.3) * tip_round_s(u, 0.3) * tip_round_s(1.0 - u, 0.3)
-    [strand_v3(w + along * (len * u), along, up, v, r, r * 0.62, 0.0)]@World
+    [strand_v3(w + along * (len * u), along, up, v, r, r * 0.62, 0.0)]@Shoal
   }
 fn ink_TongPalm(uv: v2) -> Bsdf = lambert(bamboo(uv.x, uv.y, 3.0))
 
 # A curled horn finger (spiralTube length 0.95 palm, curl 0.8, taper 0.16, girth 0.44 fat).
-fn shape_Finger(u: f, v: f, o: v3, ou: v3, w: v3, side: v3, len: f, girth: f) -> p3@World {
-    [horn_point(u, v, o, ou, w, side, len, 0.8, 0.16, girth)]@World
+fn shape_Finger(u: f, v: f, o: v3, ou: v3, w: v3, side: v3, len: f, girth: f) -> p3@Shoal {
+    [horn_point(u, v, o, ou, w, side, len, 0.8, 0.16, girth)]@Shoal
   }
 fn ink_Finger(uv: v2) -> Bsdf = lambert(mix(mix(INK_STRAW, INK_STRAW_DARK, cut_edge(uv.x, 0.55)), INK_BRICK_DARK, cut_edge(uv.x, 0.86)))
 
 # ---------------------------------------------------------------- face/mourner.ts + lib/stalk_eyes.ts
 
 # The drooping stalk: bent from the socket (lean, crook), girth 0.14 -> 0.09, tips ["open", "round"].
-fn shape_EyeStalk(u: f, v: f, root: v3, along: v3, a: v3, b: v3, up: v3, len: f, la: f, lb: f, ca: f, cb: f, g0: f, g1: f) -> p3@World {
+fn shape_EyeStalk(u: f, v: f, root: v3, along: v3, a: v3, b: v3, up: v3, len: f, la: f, lb: f, ca: f, cb: f, g0: f, g1: f) -> p3@Shoal {
     let c = bent_point(u, root, along, a, b, len, la, lb, ca, cb)
     let t = bent_heading(u, along, a, b, la, lb, ca, cb)
     let r = mix(g0, g1, u) * tip_round_s(1.0 - u, 0.05)
-    [strand_v3(c, t, up, v, r, r, 0.0)]@World
+    [strand_v3(c, t, up, v, r, r, 0.0)]@Shoal
   }
 fn ink_EyeStalk(uv: v2, a: v3) -> Bsdf {
     # Bamboo, as its legs: straw with a black node every sixth, a dark collar where it leaves the socket.
@@ -197,10 +197,10 @@ fn ink_EyeStalk(uv: v2, a: v3) -> Bsdf {
   }
 
 # The eyeball: a sphere strand along its own front (m 0 back .. 1 front), the pupil slid by (gx, gy) toward the water.
-fn shape_EyeBall(u: f, v: f, c: v3, front: v3, up0: v3, side0: v3, r: f) -> p3@World {
+fn shape_EyeBall(u: f, v: f, c: v3, front: v3, up0: v3, side0: v3, r: f) -> p3@Shoal {
     let rr = r * sqrt(4.0 * u * (1.0 - u) + 1e-6)
     let a = TAU * v
-    [c + front * ((u - 0.5) * 2.0 * r) + side0 * (rr * cos(a)) + up0 * (rr * sin(a))]@World
+    [c + front * ((u - 0.5) * 2.0 * r) + side0 * (rr * cos(a)) + up0 * (rr * sin(a))]@Shoal
   }
 fn ink_EyeBall(uv: v2, gx: f, gy: f, pupil: f) -> Bsdf {
     let z = uv.x * 2.0 - 1.0
@@ -219,45 +219,45 @@ fn ink_EyeBall(uv: v2, gx: f, gy: f, pupil: f) -> Bsdf {
 
 # A lid (stalk_eyes.ts `lid`): a band of sphere from LID_BACK -0.4 rad to `angle`, hinged on (hs, hu) by the slant;
 # `from` +1 the upper lid (radius 1.12 R), -1 the lower "cheek" (1.07 R). Straw-brown with a heavy black lash edge.
-fn shape_EyeLid(u: f, v: f, c: v3, front: v3, hu: v3, hs: v3, rad: f, angle: f, from: f) -> p3@World {
+fn shape_EyeLid(u: f, v: f, c: v3, front: v3, hu: v3, hs: v3, rad: f, angle: f, from: f) -> p3@Shoal {
     let a = mix(-0.4, angle, u)
     let cc = mix(0.1, 3.04159265, v)
     let ring = hu * (cos(a) * from) + front * sin(a)
-    [c + (hs * cos(cc) + ring * sin(cc)) * rad]@World
+    [c + (hs * cos(cc) + ring * sin(cc)) * rad]@Shoal
   }
 fn ink_EyeLid(uv: v2, angle: f) -> Bsdf = lambert(mix(mix(INK_STRAW_DARK, INK_STRAW, 0.55), INK_BLACK, 1.0 - cut_edge((1.0 - uv.x) * (angle + 0.4), 0.22)))
 
 # A strand through three points (brows, mouth, the shrine's staff). TS `through` is Catmull-Rom with mirrored ends; the
 # smooth stand-in is the quadratic Bezier through the same three points at u = 0, 1/2, 1 (control 2 p1 - (p0 + p2) / 2).
-fn shape_InkCurve(u: f, v: f, p0: v3, p1: v3, p2: v3, up: v3, g0: f, g1: f) -> p3@World {
+fn shape_InkCurve(u: f, v: f, p0: v3, p1: v3, p2: v3, up: v3, g0: f, g1: f) -> p3@Shoal {
     let q = p1 * 2.0 - (p0 + p2) * 0.5
     let r = mix(g0, g1, u) * tip_round_s(u, 0.05) * tip_round_s(1.0 - u, 0.05)
-    [strand_v3(bez3(u, p0, q, p2), bez3_tan(u, p0, q, p2), up, v, r, r, 0.0)]@World
+    [strand_v3(bez3(u, p0, q, p2), bez3_tan(u, p0, q, p2), up, v, r, r, 0.0)]@Shoal
   }
 fn ink_InkCurve(uv: v2, ink: rgb) -> Bsdf = lambert(ink)
 
 # ---------------------------------------------------------------- back/shrine.ts (all in the shell frame o, bx, by, bz)
 
 # The dark deck: girth 1.5, aspect 0.1, squareness 8 (expo 2 / 8 - 1), round tips 0.03.
-fn shape_ShrineDeck(u: f, v: f, o: v3, bx: v3, by: v3) -> p3@World {
+fn shape_ShrineDeck(u: f, v: f, o: v3, bx: v3, by: v3) -> p3@Shoal {
     let r = 1.5 * tip_round_s(u, 0.03) * tip_round_s(1.0 - u, 0.03)
-    [strand_v3(o + bx * mix(X0 - 1.55, X0 + 1.55, u) + by * DECK, bx, by, v, r, r * 0.1, -0.75)]@World
+    [strand_v3(o + bx * mix(X0 - 1.55, X0 + 1.55, u) + by * DECK, bx, by, v, r, r * 0.1, -0.75)]@Shoal
   }
 fn ink_ShrineDeck(uv: v2) -> Bsdf = lambert(mix(INK_SHRINE_DARK, INK_BLACK, 1.0 - cut_edge(sin(uv.x * 40.0), -0.85)))
 
 # A vermilion post (girth 0.12, squareness 4, black cap) or a red tie beam (girth 0.08, aspect 1.4, squareness 4).
-fn shape_ShrinePost(u: f, v: f, a: v3, b: v3, up: v3, girth: f, aspect: f) -> p3@World {
+fn shape_ShrinePost(u: f, v: f, a: v3, b: v3, up: v3, girth: f, aspect: f) -> p3@Shoal {
     let r = girth * tip_round_s(u, 0.05) * tip_round_s(1.0 - u, 0.05)
-    [strand_v3(mix(a, b, u), b - a, up, v, r, r * aspect, -0.5)]@World
+    [strand_v3(mix(a, b, u), b - a, up, v, r, r * aspect, -0.5)]@Shoal
   }
 fn ink_ShrinePost(uv: v2, cap: f) -> Bsdf = lambert(mix(INK_SHRINE, INK_BLACK, cut_edge(uv.x, 0.96) * cap))
 
 # Paper walls lit from inside behind a red lattice: twelve panes round, two high (squareness 10). The paper glows: the
 # spec's one sanctioned emitter (lambert + emit_lobe), so its shadow side never takes the indigo overprint.
-pub kind ShrineWalls @World (pose: xf@World>World, o: v3, bx: v3, by: v3, bz: v3) {
+pub kind ShrineWalls @Shoal (pose: xf@Shoal>World, o: v3, bx: v3, by: v3, bz: v3) {
   surface(u, v) grid 12x48 {
     let r = 0.93 * tip_round_s(u, 0.02) * tip_round_s(1.0 - u, 0.02)
-    [strand_v3(o + bx * X0 + by * mix(DECK + 0.15, POST_TOP - 0.6, u), by, bx, v, r, r, -0.8)]@World
+    [strand_v3(o + bx * X0 + by * mix(DECK + 0.15, POST_TOP - 0.6, u), by, bx, v, r, r, -0.8)]@Shoal
   }
   material(p, n, uv) {
     let mull = cut_edge(abs(fract(uv.y * 12.0) - 0.5), 0.43)
@@ -269,20 +269,20 @@ pub kind ShrineWalls @World (pose: xf@World>World, o: v3, bx: v3, by: v3, bz: v3
 
 # The black lintels with swept-up ends: TS `through` five knots (z -1.95, -1, 0, 1, 1.95; rise 0.32, 0.08, 0.02, 0.08,
 # 0.32). Smooth stand-in: y = 0.02 + 0.2026 s^2 + 0.0974 s^4 (s = z / 1.95) passes all five knots exactly.
-fn shape_ShrineLintel(u: f, v: f, c: v3, by: v3, bz: v3) -> p3@World {
+fn shape_ShrineLintel(u: f, v: f, c: v3, by: v3, bz: v3) -> p3@Shoal {
     let s = u * 2.0 - 1.0
     let y = 0.02 + 0.2026 * s * s + 0.0974 * s * s * s * s
     let dy = (0.4052 * s + 0.3896 * s * s * s) * 2.0
     let o = c + bz * (1.95 * s) + by * y
     let r = 0.13 * tip_round_s(u, 0.03) * tip_round_s(1.0 - u, 0.03)
-    [strand_v3(o, bz * 3.9 + by * dy, by, v, r, r * 1.3, -0.3333333)]@World
+    [strand_v3(o, bz * 3.9 + by * dy, by, v, r, r * 1.3, -0.3333333)]@Shoal
   }
 fn ink_ShrineLintel(uv: v2) -> Bsdf = lambert(mix(INK_BLACK, INK_SHRINE, cut_edge(sin(uv.y * TAU), 0.6)))
 
 # The hip roof: girth 1.95 (1 - m)(1 - 0.75 m) + 0.04 so the eaves sweep out and up; aspect 1.06, squareness 3.2.
-fn shape_ShrineRoof(u: f, v: f, o: v3, bx: v3, by: v3) -> p3@World {
+fn shape_ShrineRoof(u: f, v: f, o: v3, bx: v3, by: v3) -> p3@Shoal {
     let r = (1.95 * (1.0 - u) * (1.0 - u * 0.75) + 0.04) * tip_round_s(u, 0.02) * tip_point_s(1.0 - u, 0.08)
-    [strand_v3(o + bx * X0 + by * mix(POST_TOP + 0.3, POST_TOP + 1.75, u), by, bx, v, r, r * 1.06, -0.375)]@World
+    [strand_v3(o + bx * X0 + by * mix(POST_TOP + 0.3, POST_TOP + 1.75, u), by, bx, v, r, r * 1.06, -0.375)]@Shoal
   }
 fn ink_ShrineRoof(uv: v2) -> Bsdf {
     # Black, with dark-red rafter lines running up it and a red eave edge.
@@ -291,18 +291,18 @@ fn ink_ShrineRoof(uv: v2) -> Bsdf {
   }
 
 # The finial: girth 0.05 with a bead of 0.12 between m 0.7 and 1 (smoothstep(1, 0.85, m) written 1 - smoothstep(0.85, 1, m)).
-fn shape_ShrineFinial(u: f, v: f, o: v3, bx: v3, by: v3) -> p3@World {
+fn shape_ShrineFinial(u: f, v: f, o: v3, bx: v3, by: v3) -> p3@Shoal {
     let r = (0.05 + smoothstep(0.7, 0.85, u) * (1.0 - smoothstep(0.85, 1.0, u)) * 0.12) * tip_round_s(u, 0.05) * tip_round_s(1.0 - u, 0.05)
-    [strand_v3(o + bx * X0 + by * mix(POST_TOP + 1.6, POST_TOP + 2.5, u), by, bx, v, r, r, 0.0)]@World
+    [strand_v3(o + bx * X0 + by * mix(POST_TOP + 1.6, POST_TOP + 2.5, u), by, bx, v, r, r, 0.0)]@Shoal
   }
 fn ink_ShrineFinial(uv: v2) -> Bsdf = lambert(mix(INK_BLACK, INK_SHRINE, cut_edge(uv.x, 0.7)))
 
 # A paper lantern on its cord: hangs 1.5 down the swung `up` from its hook; a round body of 0.42 between m 0.3 and 1,
 # black caps, ribs. The red corner lanterns print as painted; the paper one on the staff's arm also glows.
-pub kind Lantern @World (pose: xf@World>World, hook: v3, up: v3, fx: v3, body: rgb, glow: f) {
+pub kind Lantern @Shoal (pose: xf@Shoal>World, hook: v3, up: v3, fx: v3, body: rgb, glow: f) {
   surface(u, v) grid 24x12 {
     let r = (0.025 + smoothstep(0.3, 0.36, u) * sin((u - 0.3) * 3.14159265 / 0.7) * 0.42) * tip_round_s(u, 0.05) * tip_round_s(1.0 - u, 0.05)
-    [strand_v3(hook - up * (1.5 * u), up * -1.0, fx, v, r, r, 0.0)]@World
+    [strand_v3(hook - up * (1.5 * u), up * -1.0, fx, v, r, r, 0.0)]@Shoal
   }
   material(p, n, uv) {
     let caps = (1.0 - cut_edge(uv.x, 0.4)) + cut_edge(uv.x, 0.93)
@@ -312,7 +312,6 @@ pub kind Lantern @World (pose: xf@World>World, hook: v3, up: v3, fx: v3, body: r
   }
 }
 
-# The sea under the stilts (crab_lineup.ts swells 13 / 6 long, 16 / 8 s): WOODBLOCK_SEA swell lines.
 
 # ---------------------------------------------------------------- build: plain numbers, C0 allowed
 
@@ -342,7 +341,7 @@ fn in_body(o: v3, bx: v3, by: v3, bz: v3, x: f, y: f, z: f) -> v3 = o + bx * x +
 # CAST channel blend: rest, triumph (weight wt) and fury (weight wf).
 fn cast3(rest: f, tri: f, fury: f, wt: f, wf: f) -> f = rest + (tri - rest) * wt + (fury - rest) * wf
 
-build fn stilt_leg(mount: xf@World>World, o: v3, bx: v3, by: v3, bz: v3, px: v3, pz: v3, k: f) {
+build fn stilt_leg(mount: xf@Shoal>World, o: v3, bx: v3, by: v3, bz: v3, px: v3, pz: v3, k: f) {
   let s = if k < 3.5 { -1.0 } else { 1.0 }
   let i = k - 4.0 * floor(k / 4.0)
   let fx = foot_fx(i)
@@ -367,7 +366,7 @@ build fn stilt_leg(mount: xf@World>World, o: v3, bx: v3, by: v3, bz: v3, px: v3,
 }
 
 # thorny.ts: a horn at body coords (m, v, rho) of the ball, leaving along the outward radial and curling back to the tail.
-build fn ball_horn(mount: xf@World>World, o: v3, bx: v3, by: v3, bz: v3, m: f, v: f, rho: f, sc: f, len: f, curl: f, taper: f, girth: f, ink_at: f, long: f) {
+build fn ball_horn(mount: xf@Shoal>World, o: v3, bx: v3, by: v3, bz: v3, m: f, v: f, rho: f, sc: f, len: f, curl: f, taper: f, girth: f, ink_at: f, long: f) {
   let ra = 2.4 * sqrt(max(4.0 * m * (1.0 - m), 0.0))
   let a = TAU * v
   let cx = mix(-2.4, 2.4, m)
@@ -382,7 +381,7 @@ build fn ball_horn(mount: xf@World>World, o: v3, bx: v3, by: v3, bz: v3, m: f, v
   }
 }
 
-build fn thorny(mount: xf@World>World, o: v3, bx: v3, by: v3, bz: v3) {
+build fn thorny(mount: xf@Shoal>World, o: v3, bx: v3, by: v3, bz: v3) {
   emit Urchin(pose: mount, part: 0.0, o: o, bx: bx, by: by, bz: bz)
   # ~190 thorns over the body's (m, v), spread evenly by the golden angle; bigger on the back, smaller toward the face.
   build for i in 0..190 {
@@ -403,7 +402,7 @@ build fn thorny(mount: xf@World>World, o: v3, bx: v3, by: v3, bz: v3) {
 
 # claws/base.ts pincerClaw with the tongs' look: arm by IK from the shoulder (1.3, -0.1, +-1.32) to the wrist, the palm
 # continuing the forearm (folded in 0.55 at rest), two horn fingers hinged on palm.frame(0.88, v, 0.35).
-build fn tong(mount: xf@World>World, o: v3, bx: v3, by: v3, bz: v3, px: v3, pz: v3, side: f, size: f, raise: f, open: f, slam_p: f) {
+build fn tong(mount: xf@Shoal>World, o: v3, bx: v3, by: v3, bz: v3, px: v3, pz: v3, side: f, size: f, raise: f, open: f, slam_p: f) {
   let len = 3.0 * size
   let fat = 0.45 * size
   let ks = 0.55 + 0.45 * size
@@ -457,7 +456,7 @@ build fn tong(mount: xf@World>World, o: v3, bx: v3, by: v3, bz: v3, px: v3, pz: 
 
 # mourner.ts eye: socket on the ball's front, the bent stalk drooping `droop` toward down, the eye hanging HANG 0.85 of
 # its radius below the stalk's end; lookOf faces the audience 0.17 below and turns 0.15 toward the water.
-build fn mourner_eye(mount: xf@World>World, o: v3, bx: v3, by: v3, bz: v3, side: f, sx: f, sy: f, sz: f, lx: f, ly: f, lz: f, slen: f, rad: f, wt: f, wf: f) {
+build fn mourner_eye(mount: xf@Shoal>World, o: v3, bx: v3, by: v3, bz: v3, side: f, sx: f, sy: f, sz: f, lx: f, ly: f, lz: f, slen: f, rad: f, wt: f, wf: f) {
   let base = in_body(o, bx, by, bz, 2.4 + sx, sy * 2.1, sz)
   let along = unit3(bx * lx + by * ly + bz * (lz * side))
   let across = unit3(cross(along, by))
@@ -493,7 +492,7 @@ fn front_pt(o: v3, bx: v3, by: v3, bz: v3, y: f, z: f, dy: f) -> v3 {
   in_body(o, bx, by, bz, x, y + dy, z)
 }
 
-build fn mourner(mount: xf@World>World, o: v3, bx: v3, by: v3, bz: v3, wt: f, wf: f) {
+build fn mourner(mount: xf@Shoal>World, o: v3, bx: v3, by: v3, bz: v3, wt: f, wf: f) {
   mourner_eye(mount, o, bx, by, bz, 1.0, -0.38, 0.2, 0.7, 0.88, 0.42, 0.12, 2.9, 0.62, wt, wf)
   mourner_eye(mount, o, bx, by, bz, -1.0, -0.42, 0.17, -0.7, 0.86, 0.4, 0.16, 3.35, 0.58, wt, wf)
   let bu = cast3(0.6, 0.9, -1.0, wt, wf)
@@ -511,7 +510,7 @@ build fn mourner(mount: xf@World>World, o: v3, bx: v3, by: v3, bz: v3, wt: f, wf
   emit Mourner(pose: mount, part: 3.0, p0: front_pt(o, bx, by, bz, -0.62, -0.55, sm * 0.14), p1: front_pt(o, bx, by, bz, -0.5, 0.0, sm * -0.07), p2: front_pt(o, bx, by, bz, -0.62, 0.55, sm * 0.14), up: by, g0: 0.1, g1: 0.1, ink: INK_STRAW)
 }
 
-build fn shrine(mount: xf@World>World, o: v3, bx: v3, by: v3, bz: v3, slam_p: f) {
+build fn shrine(mount: xf@Shoal>World, o: v3, bx: v3, by: v3, bz: v3, slam_p: f) {
   emit Urchin(pose: mount, part: 1.0, o: o, bx: bx, by: by, bz: bz)
   build for j in 0..4 {
     let fj = f32(j)
@@ -544,7 +543,7 @@ build fn shrine(mount: xf@World>World, o: v3, bx: v3, by: v3, bz: v3, slam_p: f)
 }
 
 pub build fn assemble_stilt(origin: v3, turn: f) {
-  let mount: xf@World>World = place([origin]@World, turn)
+  let mount: xf@Shoal>World = place([origin]@World, turn)
   # The crab's placement (heading `yaw`) and its body: ride + the taunt's rise, the dance lean (0.8 units of sway, 0.14
   # rad of roll a unit), the slam's settle 0.25 as it lands.
   let px: v3 = [cos(yaw), 0.0, sin(yaw)]
@@ -571,7 +570,7 @@ pub build fn assemble_stilt(origin: v3, turn: f) {
 # lineup_shots.ts SINGLE stilt at its place: eye 1.2 x 40 in front at height 3, aimed at 5.8 + 1.5, fovY 0.4.
 
 # One tile bit per family. Only the selected patch evaluates its analytic derivatives.
-pub kind Urchin @World (pose: xf@World>World, part: f, o: v3 = [0.0, 0.0, 0.0], bx: v3 = [0.0, 0.0, 0.0], by: v3 = [0.0, 0.0, 0.0], bz: v3 = [0.0, 0.0, 0.0]) {
+pub kind Urchin @Shoal (pose: xf@Shoal>World, part: f, o: v3 = [0.0, 0.0, 0.0], bx: v3 = [0.0, 0.0, 0.0], by: v3 = [0.0, 0.0, 0.0], bz: v3 = [0.0, 0.0, 0.0]) {
   surface(u, v) grid 40x40 {
     if part < 0.5 { shape_ThornyBall(u, v, o, bx, by, bz) }
     else if part < 1.5 { shape_ShrineDeck(u, v, o, bx, by) }
@@ -584,7 +583,7 @@ pub kind Urchin @World (pose: xf@World>World, part: f, o: v3 = [0.0, 0.0, 0.0], 
   }
 }
 
-pub kind Bristle @World (pose: xf@World>World, part: f, o: v3 = [0.0, 0.0, 0.0], ou: v3 = [0.0, 0.0, 0.0], w: v3 = [0.0, 0.0, 0.0], side: v3 = [0.0, 0.0, 0.0], len: f = 0.0, curl: f = 0.0, taper: f = 0.0, girth: f = 0.0, ink_at: f = 0.0) {
+pub kind Bristle @Shoal (pose: xf@Shoal>World, part: f, o: v3 = [0.0, 0.0, 0.0], ou: v3 = [0.0, 0.0, 0.0], w: v3 = [0.0, 0.0, 0.0], side: v3 = [0.0, 0.0, 0.0], len: f = 0.0, curl: f = 0.0, taper: f = 0.0, girth: f = 0.0, ink_at: f = 0.0) {
   surface(u, v) grid 12x8 {
     if part < 0.5 { shape_Thorn(u, v, o, ou, w, side, len, curl, taper, girth) }
     else { shape_Spine(u, v, o, ou, w, side, len, curl, taper, girth) }
@@ -595,7 +594,7 @@ pub kind Bristle @World (pose: xf@World>World, part: f, o: v3 = [0.0, 0.0, 0.0],
   }
 }
 
-pub kind StiltLeg @World (pose: xf@World>World, part: f, a: v3 = [0.0, 0.0, 0.0], b: v3 = [0.0, 0.0, 0.0], up: v3 = [0.0, 0.0, 0.0], m0: f = 0.0, m1: f = 0.0, kn1: f = 0.0, kn2: f = 0.0, k: f = 0.0, knot0: f = 0.0, knot1: f = 0.0, tip0: f = 0.0, tip1: f = 0.0, elbow: f = 0.0, fat: f = 0.0, w: v3 = [0.0, 0.0, 0.0], along: v3 = [0.0, 0.0, 0.0], len: f = 0.0, o: v3 = [0.0, 0.0, 0.0], ou: v3 = [0.0, 0.0, 0.0], side: v3 = [0.0, 0.0, 0.0], girth: f = 0.0) {
+pub kind StiltLeg @Shoal (pose: xf@Shoal>World, part: f, a: v3 = [0.0, 0.0, 0.0], b: v3 = [0.0, 0.0, 0.0], up: v3 = [0.0, 0.0, 0.0], m0: f = 0.0, m1: f = 0.0, kn1: f = 0.0, kn2: f = 0.0, k: f = 0.0, knot0: f = 0.0, knot1: f = 0.0, tip0: f = 0.0, tip1: f = 0.0, elbow: f = 0.0, fat: f = 0.0, w: v3 = [0.0, 0.0, 0.0], along: v3 = [0.0, 0.0, 0.0], len: f = 0.0, o: v3 = [0.0, 0.0, 0.0], ou: v3 = [0.0, 0.0, 0.0], side: v3 = [0.0, 0.0, 0.0], girth: f = 0.0) {
   surface(u, v) grid 40x20 {
     if part < 0.5 { shape_BambooLeg(u, v, a, b, up, m0, m1, k, knot0, knot1, tip0, tip1) }
     else if part < 1.5 { shape_TongArm(u, v, a, b, up, m0, m1, fat, tip0, tip1) }
@@ -610,7 +609,7 @@ pub kind StiltLeg @World (pose: xf@World>World, part: f, a: v3 = [0.0, 0.0, 0.0]
   }
 }
 
-pub kind Mourner @World (pose: xf@World>World, part: f, root: v3 = [0.0, 0.0, 0.0], along: v3 = [0.0, 0.0, 0.0], a: v3 = [0.0, 0.0, 0.0], b: v3 = [0.0, 0.0, 0.0], up: v3 = [0.0, 0.0, 0.0], len: f = 0.0, la: f = 0.0, lb: f = 0.0, ca: f = 0.0, cb: f = 0.0, g0: f = 0.0, g1: f = 0.0, c: v3 = [0.0, 0.0, 0.0], front: v3 = [0.0, 0.0, 0.0], up0: v3 = [0.0, 0.0, 0.0], side0: v3 = [0.0, 0.0, 0.0], r: f = 0.0, gx: f = 0.0, gy: f = 0.0, pupil: f = 0.0, hu: v3 = [0.0, 0.0, 0.0], hs: v3 = [0.0, 0.0, 0.0], rad: f = 0.0, angle: f = 0.0, from: f = 0.0, p0: v3 = [0.0, 0.0, 0.0], p1: v3 = [0.0, 0.0, 0.0], p2: v3 = [0.0, 0.0, 0.0], ink: rgb = [0.0, 0.0, 0.0]) {
+pub kind Mourner @Shoal (pose: xf@Shoal>World, part: f, root: v3 = [0.0, 0.0, 0.0], along: v3 = [0.0, 0.0, 0.0], a: v3 = [0.0, 0.0, 0.0], b: v3 = [0.0, 0.0, 0.0], up: v3 = [0.0, 0.0, 0.0], len: f = 0.0, la: f = 0.0, lb: f = 0.0, ca: f = 0.0, cb: f = 0.0, g0: f = 0.0, g1: f = 0.0, c: v3 = [0.0, 0.0, 0.0], front: v3 = [0.0, 0.0, 0.0], up0: v3 = [0.0, 0.0, 0.0], side0: v3 = [0.0, 0.0, 0.0], r: f = 0.0, gx: f = 0.0, gy: f = 0.0, pupil: f = 0.0, hu: v3 = [0.0, 0.0, 0.0], hs: v3 = [0.0, 0.0, 0.0], rad: f = 0.0, angle: f = 0.0, from: f = 0.0, p0: v3 = [0.0, 0.0, 0.0], p1: v3 = [0.0, 0.0, 0.0], p2: v3 = [0.0, 0.0, 0.0], ink: rgb = [0.0, 0.0, 0.0]) {
   surface(u, v) grid 22x24 {
     if part < 0.5 { shape_EyeStalk(u, v, root, along, a, b, up, len, la, lb, ca, cb, g0, g1) }
     else if part < 1.5 { shape_EyeBall(u, v, c, front, up0, side0, r) }
@@ -625,7 +624,7 @@ pub kind Mourner @World (pose: xf@World>World, part: f, root: v3 = [0.0, 0.0, 0.
   }
 }
 
-pub kind Torii @World (pose: xf@World>World, part: f, a: v3 = [0.0, 0.0, 0.0], b: v3 = [0.0, 0.0, 0.0], up: v3 = [0.0, 0.0, 0.0], girth: f = 0.0, aspect: f = 0.0, cap: f = 0.0, c: v3 = [0.0, 0.0, 0.0], by: v3 = [0.0, 0.0, 0.0], bz: v3 = [0.0, 0.0, 0.0], o: v3 = [0.0, 0.0, 0.0], bx: v3 = [0.0, 0.0, 0.0]) {
+pub kind Torii @Shoal (pose: xf@Shoal>World, part: f, a: v3 = [0.0, 0.0, 0.0], b: v3 = [0.0, 0.0, 0.0], up: v3 = [0.0, 0.0, 0.0], girth: f = 0.0, aspect: f = 0.0, cap: f = 0.0, c: v3 = [0.0, 0.0, 0.0], by: v3 = [0.0, 0.0, 0.0], bz: v3 = [0.0, 0.0, 0.0], o: v3 = [0.0, 0.0, 0.0], bx: v3 = [0.0, 0.0, 0.0]) {
   surface(u, v) grid 16x10 {
     if part < 0.5 { shape_ShrinePost(u, v, a, b, up, girth, aspect) }
     else if part < 1.5 { shape_ShrineLintel(u, v, c, by, bz) }

@@ -35,7 +35,7 @@ fn ocean(x:f32, y:f32, t:f32) -> vec3f {
   let cut = abs(fract(u+.5)-.5);
   let line = (1.-smoothstep(.004,.033,cut))*smoothstep(-.6,.85,crest);
   let fine = (1.-smoothstep(.001,.022,abs(cut-.116)))*smoothstep(.13,.29,y);
-  let glint = 1.-smoothstep(.01,.16,abs(x-.49+.045*sin(z*28.)+.016*crest));
+  let glint = 1.-smoothstep(.01,.16,abs(x-f32({{SUN_X}})+.045*sin(z*28.)+.016*crest));
   let light = glint*(1.-smoothstep(.03,.39,y))*smoothstep(.52,.96,band);
   return mix(water,paper,(line*.90+fine*.18)*smoothstep(.035,.17,y)+.46*light);
 }
@@ -63,7 +63,7 @@ fn ocean(x:f32, y:f32, t:f32) -> vec3f {
       c = ocean(x,max(0.,-h),frame.eye.w*.4);
     } else {
       c = {{SKY}}(vec3f(x,h,0.),frame.sun.xyz);
-      let disc = length(p-vec2f(.49,.075));
+      let disc = length(p-vec2f(f32({{SUN_X}}),.075));
       c = mix(c,vec3f(.838,.137,.078),1.-smoothstep(.146,.148,disc));
       c = cloud(c,p-vec2f(-.53,.256),.212,.027);
       c = cloud(c,p-vec2f(.55,.198),.242,.034);

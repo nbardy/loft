@@ -1,4 +1,4 @@
-use self::surf::{Foam}
+use self::surf::{Foam, Shoal}
 # 1-to-1 port of the Reefback Titan's `fiddler` variant (Phase-5 TS) to native Loft v1 `surface(u, v)`.
 #
 # Sources, strand for strand (the exact numpy mirror is fiddler_grids.py next to this file):
@@ -446,9 +446,9 @@ fn paint_at(m: f, v: f, part: f, s0: f, s1: f, s2: f, s3: f) -> rgb {
 # TUBE rows carry their paint style in s3's sign: s3 = taper (> 0) for the great dactyl, -taper for a cutter finger.
 fn tube_style(s3: f) -> f = if s3 < 0.0 { 1.0 } else { 0.0 }
 
-pub kind Fiddler @World (pose: xf@World>World, part: f, a: v3, b: v3, c: v3, d: v3, e: v3, s0: f, s1: f, s2: f, s3: f, s4: f, s5: f, s6: f, s7: f) {
+pub kind Fiddler @Shoal (pose: xf@Shoal>World, part: f, a: v3, b: v3, c: v3, d: v3, e: v3, s0: f, s1: f, s2: f, s3: f, s4: f, s5: f, s6: f, s7: f) {
   surface(u, v) grid 64x32 {
-    [strand_at(u, v, part, a, b, c, d, e, s0, s1, s2, abs(s3), s4, s5, s6, s7)]@World
+    [strand_at(u, v, part, a, b, c, d, e, s0, s1, s2, abs(s3), s4, s5, s6, s7)]@Shoal
   }
   material(p, n, uv) {
     lambert(paint_at(uv.x, uv.y, part, s0, s1, s2, s3))
@@ -459,7 +459,7 @@ pub kind Fiddler @World (pose: xf@World>World, part: f, a: v3, b: v3, c: v3, d: 
 
 const Z3: v3 = [0.0, 0.0, 0.0]
 
-build fn leg(mount: xf@World>World, x: f, fx: f, fz: f, s: f) {
+build fn leg(mount: xf@Shoal>World, x: f, fx: f, fz: f, s: f) {
   # legs/slim.ts: root local([x, -0.1, s width 0.85]); foot home [fx, floor, s fz]; lengths [4.0, 3.8, 1.6];
   # bend body.y + body.z s 0.4; the last segment held along -body.y.
   let root = crab([x, -0.1, s * 4.1 * 0.85])
@@ -474,7 +474,7 @@ build fn leg(mount: xf@World>World, x: f, fx: f, fz: f, s: f) {
   emit Fiddler(pose: mount, part: 2.0, a: root, b: knee, c: ankle, d: foot, e: pn, s0: 4.0 / 9.4, s1: 7.8 / 9.4, s2: 0.0, s3: 0.0, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
 }
 
-build fn great_claw(mount: xf@World>World, wave: f, open: f) {
+build fn great_claw(mount: xf@Shoal>World, wave: f, open: f) {
   # fiddler.ts (banner `fiddler`: wrist ahead 0.6, up 1.2, out 2.7; along [-0.3, 0.92, 0.15]); g = crusher 2.4.
   let len = 3.6 * 2.18
   let r = 0.95 * 2.4
@@ -501,7 +501,7 @@ build fn great_claw(mount: xf@World>World, wave: f, open: f) {
   emit Fiddler(pose: mount, part: 5.0, a: hinge, b: hx, c: hy * -1.0, d: nrm * -1.0, e: Z3, s0: k, s1: rho0, s2: q, s3: 0.22, s4: r * 0.36, s5: 0.75, s6: 0.0, s7: 0.0)
 }
 
-build fn cutter(mount: xf@World>World) {
+build fn cutter(mount: xf@Shoal>World) {
   # claws/base.ts `cutterOf` at rest (grab off): cutter 0.75, clawFat 0.6, clawPalm 2.9, arms [2.5, 2.4] (0.55 + 0.45 s).
   let len = 2.9 * 0.75
   let fat = 0.6 * 0.75
@@ -526,7 +526,7 @@ build fn cutter(mount: xf@World>World) {
   cutter_finger(mount, mid - side * (half * 0.35), along, side * -1.0, 0.3, len, fat)
 }
 
-build fn cutter_finger(mount: xf@World>World, o: v3, x: v3, y: v3, ang: f, len: f, fat: f) {
+build fn cutter_finger(mount: xf@Shoal>World, o: v3, x: v3, y: v3, ang: f, len: f, fat: f) {
   # hinged frame: x, y turned by `ang` about z = x cross y; spiralTube(len 0.95, curl 0.8, taper 0.16, girth fat 0.44,
   # out [1, -0.15, 0], toward [0, -1, 0]) whose basis is out (0.98894, -0.14834, 0), toward (-0.14834, -0.98894, 0), side -z.
   let z = cross(x, y)
@@ -540,7 +540,7 @@ build fn cutter_finger(mount: xf@World>World, o: v3, x: v3, y: v3, ang: f, len: 
   emit Fiddler(pose: mount, part: 5.0, a: o, b: wo, c: wt, d: z * -1.0, e: Z3, s0: k, s1: rho0, s2: q, s3: -0.16, s4: fat * 0.44, s5: 0.8, s6: 0.0, s7: 0.0)
 }
 
-build fn eye(mount: xf@World>World, root: v3, side: f, len: f, g0: f, g1: f, radius: f) {
+build fn eye(mount: xf@Shoal>World, root: v3, side: f, len: f, g0: f, g1: f, radius: f) {
   # face/jitter.ts at the resting cast (lean 0.06, spread 0.1, crane 0.12, tall 1), both eyes on the audience (the game
   # camera at home, [23, 27, 21]); the stalk's tip crooks after its look by FOLLOW 0.45.
   let base = crab(root)
@@ -564,12 +564,12 @@ build fn eye(mount: xf@World>World, root: v3, side: f, len: f, g0: f, g1: f, rad
   emit Fiddler(pose: mount, part: 9.0, a: mid, b: front, c: up0, d: side0, e: Z3, s0: radius * 1.12, s1: 0.1 * 1.5707963, s2: 1.0, s3: 0.22, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
 }
 
-build fn tooth(mount: xf@World>World, s: f) {
+build fn tooth(mount: xf@Shoal>World, s: f) {
   # face/jitter.ts MOUTH: hinge [4.74, 0.8, -0.1], tip [4.99, 0.18, -0.1], each 0.23 to its side (sneer 0)
   emit Fiddler(pose: mount, part: 10.0, a: crab([4.74, 0.8, -0.1 + 0.23 * s]), b: crab([4.99, 0.18, -0.1 + 0.23 * s]), c: bx_(), d: by_(), e: Z3, s0: 0.0, s1: 0.0, s2: 0.0, s3: 0.0, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
 }
 
-build fn light(mount: xf@World>World) {
+build fn light(mount: xf@Shoal>World) {
   # back/lighthouse.ts `lighthouse` + TOWER {foot [-0.9, 1.55, -0.7], height 6.4, girth [1.05, 0.72],
   # lean [-0.26, 1, -0.2], size 1, gulls 5}, riding the shell frame (the body's, at a held pose).
   emit Fiddler(pose: mount, part: 11.0, a: crab([-2.6, 1.15, -0.5]), b: crab([0.9, 1.35, -0.3]), c: by_(), d: Z3, e: Z3, s0: 0.0, s1: 0.0, s2: 0.0, s3: 0.0, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
@@ -588,7 +588,7 @@ build fn light(mount: xf@World>World) {
 }
 
 pub build fn assemble_fiddler(origin: v3, turn: f) {
-  let mount: xf@World>World = place([origin]@World, turn)
+  let mount: xf@Shoal>World = place([origin]@World, turn)
   emit Fiddler(pose: mount, part: 1.0, a: body_o(), b: bx_(), c: by_(), d: bz_(), e: Z3, s0: 0.0, s1: 0.0, s2: 0.0, s3: 0.0, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
   # numbers.ts legRoots [3.2, 2.0, 0.8, -0.4]; legFeet [[6.8, 8.2], [4.0, 9.6], [0.8, 9.9], [-2.6, 9.0]]
   leg(mount, 3.2, 6.8, 8.2, -1.0)

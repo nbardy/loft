@@ -1,4 +1,4 @@
-use self::surf::{Foam}
+use self::surf::{Foam, Shoal}
 # The Reefback Titan's `bruiser` (examples/bosses/reefback_titan.ts `variants.bruiser`), ported 1-to-1 to Loft v1
 # `surface(u, v)` + woodblock: carapace/base.ts, legs/base.ts (banded, 4 pairs), claws/fiddler.ts `fiddlerAside` with
 # claws/base.ts's cutter, face/brow.ts (stalk 0) with lib/face_parts.ts, back/terraces.ts with back/beacon.ts,
@@ -66,14 +66,14 @@ const FLOOR: f = -1.7
 # Rotate the whole rig together so the headland and the planted feet stay registered.
 fn audience(q: v3) -> v3 = [1.0 + 0.22 * q.x - 0.9755 * q.z, q.y, 0.9755 * q.x + 0.22 * q.z]
 
-fn shape_Carapace(u: f, v: f, o: v3, bx: v3, by: v3) -> p3@World {
+fn shape_Carapace(u: f, v: f, o: v3, bx: v3, by: v3) -> p3@Shoal {
     # spine through [-1.6, -0.1, 0], [1.7, 0.15, 0], [5, 0, 0] (crab x), carried by the body frame
     let p0 = o + bx * -1.6 + by * -0.1
     let p1 = o + bx * 1.7 + by * 0.15
     let p2 = o + bx * 5.0
     let r = 4.1 * tip_round_s(u, 0.45) * tip_round_s(1.0 - u, 0.4)
     # girth 4.1, aspect 1.25 / 4.1, squareness 2.3 (expo = 2 / 2.3 - 1)
-    [audience(strand_v3(thru3(u, p0, p1, p2), thru3_tan(u, p0, p1, p2), by, v, r, r * 0.304878, -0.130435))]@World
+    [audience(strand_v3(thru3(u, p0, p1, p2), thru3_tan(u, p0, p1, p2), by, v, r, r * 0.304878, -0.130435))]@Shoal
   }
 fn ink_Carapace(uv: v2) -> Bsdf {
     let s = sin(uv.y * TAU)
@@ -102,8 +102,8 @@ fn leg_keys(m: f) -> f {
   }
 }
 
-fn leg_keys_frame(m: f) -> frame@World {
-  frame([leg_keys(m), 0.0, 0.0]@World, dir([1.0, 0.0, 0.0]@World), dir([0.0, 1.0, 0.0]@World))
+fn leg_keys_frame(m: f) -> frame@Shoal {
+  frame([leg_keys(m), 0.0, 0.0]@Shoal, dir([1.0, 0.0, 0.0]@Shoal), dir([0.0, 1.0, 0.0]@Shoal))
 }
 
 scan leg_segs m in 0..1 by 128 on bake_lut {
@@ -112,11 +112,11 @@ scan leg_segs m in 0..1 by 128 on bake_lut {
 }
 
 # One bone of a leg: from a to b, m running m0..m1 of the whole leg; k1, k2 the two inner knots.
-fn shape_LegBone(u: f, v: f, a: v3, b: v3, up: v3, m0: f, m1: f, k1: f, k2: f) -> p3@World {
+fn shape_LegBone(u: f, v: f, a: v3, b: v3, up: v3, m0: f, m1: f, k1: f, k2: f) -> p3@Shoal {
     let m = m0 + (m1 - m0) * u
     let pinch = 1.0 - 0.3 * (bump(sabs(m - k1) / 0.05) + bump(sabs(m - k2) / 0.05))
     let r = leg_segs(m).o.x * 0.5 * pinch * tip_round_s(m, 0.05) * tip_point_s(1.0 - m, 0.1)
-    [audience(strand_v3(a + (b - a) * u, b - a, up, v, r, r * 0.8, 0.0))]@World
+    [audience(strand_v3(a + (b - a) * u, b - a, up, v, r, r * 0.8, 0.0))]@Shoal
   }
 fn ink_LegBone(uv: v2, m0: f, m1: f, k1: f, k2: f) -> Bsdf {
     let m = m0 + (m1 - m0) * uv.x
@@ -142,7 +142,7 @@ fn knee_of(root: v3, target: v3, a: f, b: f, bend: v3) -> v3 {
 
 # legs/base.ts: root local([x, -0.1, s 4.1 0.85]), foot at home [fx, floor, s fz], lengths 4.0, 3.8, 1.6,
 # bend body.y + body.z s 0.4, the last bone held along -body.y.
-build fn leg(mount: xf@World>World, o: v3, s: f, x: f, fx: f, fz: f) {
+build fn leg(mount: xf@Shoal>World, o: v3, s: f, x: f, fx: f, fz: f) {
   let root = o + [x, -0.1, s * 4.1 * 0.85]
   let target = [fx, FLOOR, s * fz]
   let ankle_t = target + [0.0, 1.6, 0.0]
@@ -162,10 +162,10 @@ build fn leg(mount: xf@World>World, o: v3, s: f, x: f, fx: f, fz: f) {
 # ---------------------------------------------------------------------------------------------------------------
 # One bone of an arm (a two-bone `chain`), girth fat (g0 - g1 m) over the whole arm's m; `mottled` 1 is the cutter's
 # paint (brick mottled over a cream underside), 0 the great arm's (brick over cream); a black ring at the elbow (knot).
-fn shape_ArmBone(u: f, v: f, a: v3, b: v3, up: v3, m0: f, m1: f, fat: f, g0: f, g1: f) -> p3@World {
+fn shape_ArmBone(u: f, v: f, a: v3, b: v3, up: v3, m0: f, m1: f, fat: f, g0: f, g1: f) -> p3@Shoal {
     let m = m0 + (m1 - m0) * u
     let r = fat * (g0 - g1 * m) * tip_round_s(m, 0.05) * tip_round_s(1.0 - m, 0.05)
-    [audience(strand_v3(a + (b - a) * u, b - a, up, v, r, r, 0.0))]@World
+    [audience(strand_v3(a + (b - a) * u, b - a, up, v, r, r, 0.0))]@Shoal
   }
 fn ink_ArmBone(uv: v2, m0: f, m1: f, knot: f, mottled: f) -> Bsdf {
     let m = m0 + (m1 - m0) * uv.x
@@ -199,8 +199,8 @@ fn hand_side(m: f) -> f {
   else if x < 0.85 { hermite((x - 0.62) / 0.23, -0.4, -0.42, -0.168478, 0.0, 0.23) }
   else { hermite((x - 0.85) / 0.15, -0.42, -0.2, 0.0, 1.466667, 0.15) }
 }
-fn hand_keys_frame(m: f) -> frame@World {
-  frame([hand_girth(m), hand_side(m), 0.0]@World, dir([1.0, 0.0, 0.0]@World), dir([0.0, 1.0, 0.0]@World))
+fn hand_keys_frame(m: f) -> frame@Shoal {
+  frame([hand_girth(m), hand_side(m), 0.0]@Shoal, dir([1.0, 0.0, 0.0]@Shoal), dir([0.0, 1.0, 0.0]@Shoal))
 }
 scan hand_keys m in 0..1 by 128 on bake_lut {
   init = hand_keys_frame(m)
@@ -211,11 +211,11 @@ fn hand_spine(m: f, w: v3, a: v3, o: v3, len: f, fat: f) -> v3 = w + a * (len * 
 
 # The great claw's hand (crusherPalm): wrist to the pollex's tip, flat (aspect 0.5, squareness 2.2), its broad side on
 # `nrm`; accent brick to cream fingers along a ragged line, three engraved lines, a black point.
-fn shape_GreatHand(u: f, v: f, w: v3, a: v3, o: v3, nrm: v3, len: f, fat: f) -> p3@World {
+fn shape_GreatHand(u: f, v: f, w: v3, a: v3, o: v3, nrm: v3, len: f, fat: f) -> p3@Shoal {
     let c = hand_spine(u, w, a, o, len, fat)
     let t = hand_spine(u + 0.002, w, a, o, len, fat) - hand_spine(u - 0.002, w, a, o, len, fat)
     let r = hand_keys(u).o.x * fat * tip_round_s(u, 0.12) * tip_round_s(1.0 - u, 0.04)
-    [audience(strand_v3(c, t, nrm, v, r, r * 0.5, -0.090909))]@World
+    [audience(strand_v3(c, t, nrm, v, r, r * 0.5, -0.090909))]@Shoal
   }
 fn ink_GreatHand(uv: v2) -> Bsdf {
     let m = uv.x
@@ -230,8 +230,8 @@ fn ink_GreatHand(uv: v2) -> Bsdf {
 # moustache is all black: ink_a = ink_b = black).
 # log is not differentiable in a surface (E405), so ln g for the three tapers this crab uses (dactyl 0.22, cutter
 # fingers 0.16, moustache 0.3) is baked in one scan: o.x, o.y, o.z; a Coil picks its lane with the one-hot `lane`.
-fn coil_logs_frame(m: f) -> frame@World {
-  frame([log(1.0 + m * (0.22 - 1.0)), log(1.0 + m * (0.16 - 1.0)), log(1.0 + m * (0.3 - 1.0))]@World, dir([1.0, 0.0, 0.0]@World), dir([0.0, 1.0, 0.0]@World))
+fn coil_logs_frame(m: f) -> frame@Shoal {
+  frame([log(1.0 + m * (0.22 - 1.0)), log(1.0 + m * (0.16 - 1.0)), log(1.0 + m * (0.3 - 1.0))]@Shoal, dir([1.0, 0.0, 0.0]@Shoal), dir([0.0, 1.0, 0.0]@Shoal))
 }
 scan coil_logs m in 0..1 by 256 on bake_lut {
   init = coil_logs_frame(m)
@@ -254,27 +254,27 @@ fn coil_world(m: f, lane: v3, k: f, q: f, rho0: f, taper: f, bo: v3, bw: v3, fo:
   let l = coil_local(m, lane, k, q, rho0, taper, bo, bw)
   fo + fx * l.x + fy * l.y + fz * l.z
 }
-fn shape_Coil(u: f, v: f, fo: v3, fx: v3, fy: v3, fz: v3, bo: v3, bw: v3, bs: v3, lane: v3, k: f, q: f, rho0: f, taper: f, girth: f) -> p3@World {
+fn shape_Coil(u: f, v: f, fo: v3, fx: v3, fy: v3, fz: v3, bo: v3, bw: v3, bs: v3, lane: v3, k: f, q: f, rho0: f, taper: f, girth: f) -> p3@Shoal {
     let c = coil_world(u, lane, k, q, rho0, taper, bo, bw, fo, fx, fy, fz)
     let t = coil_world(u + 0.002, lane, k, q, rho0, taper, bo, bw, fo, fx, fy, fz) - coil_world(u - 0.002, lane, k, q, rho0, taper, bo, bw, fo, fx, fy, fz)
     let up = fx * bs.x + fy * bs.y + fz * bs.z
     let r = girth * (1.0 + u * (taper - 1.0)) * tip_point_s(1.0 - u, 0.12)
-    [audience(strand_v3(c, t, up, v, r, r, 0.0))]@World
+    [audience(strand_v3(c, t, up, v, r, r, 0.0))]@Shoal
   }
 fn ink_Coil(uv: v2, ink_a: rgb, ink_b: rgb, e0: f, e1: f) -> Bsdf {
     lambert(mix(mix(ink_a, ink_b, ct(uv.x, e0, 0.003)), INK_BLACK, ct(uv.x, e1, 0.003)))
   }
 # spawn a Coil from spiralTube's own numbers (taper must be one of the baked lanes)
-build fn coil(mount: xf@World>World, fo: v3, fx: v3, fy: v3, fz: v3, bo: v3, bw: v3, bs: v3, lane: v3, len: f, curl: f, taper: f, girth: f, ink_a: rgb, ink_b: rgb, e0: f, e1: f) {
+build fn coil(mount: xf@Shoal>World, fo: v3, fx: v3, fy: v3, fz: v3, bo: v3, bw: v3, bs: v3, lane: v3, len: f, curl: f, taper: f, girth: f, ink_a: rgb, ink_b: rgb, e0: f, e1: f) {
   let k = log(taper) / curl
   let q = sqrt(1.0 + k * k)
   emit CliffCoil(pose: mount, part: 0.0, fo: fo, fx: fx, fy: fy, fz: fz, bo: bo, bw: bw, bs: bs, lane: lane, k: k, q: q, rho0: len * k / (q * (taper - 1.0)), taper: taper, girth: girth, ink_a: ink_a, ink_b: ink_b, e0: e0, e1: e1)
 }
 
 # The cutter's palm: straight along `along`, girth fat (0.55 + 0.3 sin(pi m)), aspect 0.62, round tips 0.3.
-fn shape_CutterPalm(u: f, v: f, w: v3, along: v3, up: v3, len: f, fat: f) -> p3@World {
+fn shape_CutterPalm(u: f, v: f, w: v3, along: v3, up: v3, len: f, fat: f) -> p3@Shoal {
     let r = fat * (0.55 + 0.3 * sin(u * 3.14159265)) * tip_round_s(u, 0.3) * tip_round_s(1.0 - u, 0.3)
-    [audience(strand_v3(w + along * (len * u), along, up, v, r, r * 0.62, 0.0))]@World
+    [audience(strand_v3(w + along * (len * u), along, up, v, r, r * 0.62, 0.0))]@Shoal
   }
 fn ink_CutterPalm(uv: v2) -> Bsdf {
     lambert(mix(mix(INK_BRICK, INK_CREAM, ct(-sin(uv.y * TAU), 0.3, 0.01)), INK_BLACK, 1.0 - ct(uv.x, 0.04, 0.003)))
@@ -282,7 +282,7 @@ fn ink_CutterPalm(uv: v2) -> Bsdf {
 
 # fiddler.ts `fiddlerAside` at rest (no wave, p = q = 0): wrist at [C.to - 0.2, 1.2, 4.1 0.55 + 3.8], the hand along
 # [-0.3, 0.92, 0.3], its face [0.7, 0, 0.7]; arm 1.12 g + 1.05 g from the shoulder [3.9, -0.1, 2.255], bend z + 0.6 y.
-build fn great_claw(mount: xf@World>World, o: v3) {
+build fn great_claw(mount: xf@Shoal>World, o: v3) {
   let g = 2.03
   let len = 3.6 * g
   let fat = 0.95 * g
@@ -309,7 +309,7 @@ build fn great_claw(mount: xf@World>World, o: v3) {
 # claws/base.ts `cutterOf` at rest: wrist [C.to + 0.75, 0.4, -(2.255 + 0.45)], arm (2.5, 2.4) x 0.8875 from the shoulder
 # [3.9, -0.1, -2.255], bend -z + 0.5 y; the palm continues the forearm folded in by 0.55 toward the face; two horn
 # fingers hinged at 0.88 of the palm, 0.35 out, opened in the palm's plane (gape 0.3: the fixed finger a third of it).
-build fn cutter(mount: xf@World>World, o: v3) {
+build fn cutter(mount: xf@Shoal>World, o: v3) {
   let len = 2.9 * 0.75
   let fat = 0.6 * 0.75
   let shoulder = o + [3.9, -0.1, -2.255]
@@ -376,7 +376,7 @@ fn head_relief(x: f, y: f) -> f {
 fn dome_k(x: f, y: f, z: f) -> f = pow(pow(pow(x, 2.0) + 1e-9, 1.5) + pow(pow(y, 2.0) + 1e-9, 1.5) + pow(pow(z, 2.0) + 1e-9, 1.5), -0.333333)
 fn dome_v(v: f) -> f = v - 0.5 + sin(v * TAU) * (0.55 / TAU)
 
-pub kind CliffFace @World (pose: xf@World>World, o: v3, fx: v3, fy: v3, fz: v3) {
+pub kind CliffFace @Shoal (pose: xf@Shoal>World, o: v3, fx: v3, fy: v3, fz: v3) {
   surface(u, v) grid 80x72 {
     let vv = dome_v(v)
     let x = -cos(u * 3.14159265)
@@ -390,7 +390,7 @@ pub kind CliffFace @World (pose: xf@World>World, o: v3, fx: v3, fy: v3, fz: v3) 
     # `tall`: down below the middle, up above (a select in TS; smooth across a 0.02 band here)
     let by = ys * mix(head_down(), HR_UP, smoothstep(-0.02, 0.02, ys))
     let bz = zs * HR_OUT + head_relief(bx, by) * smoothstep(0.05, 0.45, zs)
-    [audience(o + fx * bx + fy * by + fz * bz)]@World
+    [audience(o + fx * bx + fy * by + fz * bz)]@Shoal
   }
   material(p, n, uv) {
     let vv = dome_v(uv.y)
@@ -424,9 +424,9 @@ pub kind CliffFace @World (pose: xf@World>World, o: v3, fx: v3, fy: v3, fz: v3) 
 
 # face_parts.ts `eyeball`: a ball (here the sphere parametrized by angle; m = (1 - cos(pi u)) / 2 as the strand's),
 # cream with a moss iris that slides to (gx, gy), a ringed black pupil, a glint; the socket's brick-dark behind.
-fn shape_EyeBall(u: f, v: f, c: v3, front: v3, up: v3, r: f) -> p3@World {
+fn shape_EyeBall(u: f, v: f, c: v3, front: v3, up: v3, r: f) -> p3@Shoal {
     let rr = r * sin(u * 3.14159265)
-    [audience(strand_v3(c - front * (r * cos(u * 3.14159265)), front, up, v, rr, rr, 0.0))]@World
+    [audience(strand_v3(c - front * (r * cos(u * 3.14159265)), front, up, v, rr, rr, 0.0))]@Shoal
   }
 fn ink_EyeBall(uv: v2, gx: f, gy: f, pupil: f) -> Bsdf {
     let m = 0.5 - 0.5 * cos(uv.x * 3.14159265)
@@ -447,11 +447,11 @@ fn ink_EyeBall(uv: v2, gx: f, gy: f, pupil: f) -> Bsdf {
 
 # face_parts.ts `lid`: a spherical lune hinged on the eye's corners, from behind (-0.4 rad) forward to `angle`; coral
 # with a heavy black lash line (the last 0.2 rad).
-fn shape_Lid(u: f, v: f, c: v3, front: v3, hs: v3, hu: v3, r: f, angle: f, from: f) -> p3@World {
+fn shape_Lid(u: f, v: f, c: v3, front: v3, hs: v3, hu: v3, r: f, angle: f, from: f) -> p3@Shoal {
     let a = -0.4 + (angle + 0.4) * u
     let b = 0.1 + (3.14159265 - 0.2) * v
     let ring = hu * (cos(a) * from) + front * sin(a)
-    [audience(c + (hs * cos(b) + ring * sin(b)) * r)]@World
+    [audience(c + (hs * cos(b) + ring * sin(b)) * r)]@Shoal
   }
 fn ink_Lid(uv: v2, angle: f) -> Bsdf {
     let edge = (1.0 - uv.x) * (angle + 0.4)
@@ -460,19 +460,19 @@ fn ink_Lid(uv: v2, angle: f) -> Bsdf {
 
 # face_parts.ts `hoodBrow`: a thick bar through three points on a sphere round the eye (thick end by the nose), girth
 # 0.34 -> 0.2, depth 0.62, squareness 2.5, round tips 0.14 / 0.2, its broad side facing the eye's front.
-fn shape_HoodBrow(u: f, v: f, p0: v3, p1: v3, p2: v3, up: v3) -> p3@World {
+fn shape_HoodBrow(u: f, v: f, p0: v3, p1: v3, p2: v3, up: v3) -> p3@Shoal {
     let r = (0.34 + (0.2 - 0.34) * u) * tip_round_s(u, 0.14) * tip_round_s(1.0 - u, 0.2)
-    [audience(strand_v3(thru3(u, p0, p1, p2), thru3_tan(u, p0, p1, p2), up, v, r, r * 0.62, -0.2))]@World
+    [audience(strand_v3(thru3(u, p0, p1, p2), thru3_tan(u, p0, p1, p2), up, v, r, r * 0.62, -0.2))]@Shoal
   }
 fn ink_HoodBrow(uv: v2) -> Bsdf = lambert(INK_BRICK_DARK)
 
 # face_parts.ts `tusk`: a flat plate on the line hinge -> tip, bowed 4 m (1 - m) bow along `face`; girth 0.36 -> g1,
 # aspect 0.4, squareness 2.6; cream with a black line where it leaves the gum (m < 0.07).
-fn shape_Tusk(u: f, v: f, hinge: v3, tip: v3, face: v3, g1: f, bow: f) -> p3@World {
+fn shape_Tusk(u: f, v: f, hinge: v3, tip: v3, face: v3, g1: f, bow: f) -> p3@Shoal {
     let c = hinge + (tip - hinge) * u + face * (bow * 4.0 * u * (1.0 - u))
     let t = tip - hinge + face * (bow * 4.0 * (1.0 - 2.0 * u))
     let r = (0.36 + (g1 - 0.36) * u) * tip_round_s(u, 0.1) * tip_round_s(1.0 - u, 0.3)
-    [audience(strand_v3(c, t, face, v, r, r * 0.4, -0.230769))]@World
+    [audience(strand_v3(c, t, face, v, r, r * 0.4, -0.230769))]@Shoal
   }
 fn ink_Tusk(uv: v2) -> Bsdf = lambert(mix(INK_CREAM, INK_BLACK, 1.0 - ct(uv.x, 0.07, 0.004)))
 
@@ -485,11 +485,11 @@ fn whip_pt(m: f, root: v3, bx: v3, by: v3, bz: v3, s: f, long: f, lean: f, bend:
   let out = s * (m * 0.12 * long + m * m * 0.12 * long)
   root + bx * (-back) + by * rise + bz * out
 }
-fn shape_Antenna(u: f, v: f, root: v3, bx: v3, by: v3, bz: v3, s: f, long: f, lean: f, bend: f) -> p3@World {
+fn shape_Antenna(u: f, v: f, root: v3, bx: v3, by: v3, bz: v3, s: f, long: f, lean: f, bend: f) -> p3@Shoal {
     let c = whip_pt(u, root, bx, by, bz, s, long, lean, bend)
     let t = whip_pt(u + 0.002, root, bx, by, bz, s, long, lean, bend) - whip_pt(u - 0.002, root, bx, by, bz, s, long, lean, bend)
     let r = (0.22 + (0.05 - 0.22) * u) * tip_point_s(1.0 - u, 0.1)
-    [audience(strand_v3(c, t, bz, v, r, r, 0.0))]@World
+    [audience(strand_v3(c, t, bz, v, r, r, 0.0))]@Shoal
   }
 fn ink_Antenna(uv: v2) -> Bsdf = lambert(mix(INK_BRICK, INK_BRICK_DARK, ct(sin(uv.x * 38.0), 0.55, 0.02)))
 
@@ -508,17 +508,17 @@ fn shell_out(x: f, y: f) -> f {
 
 # One eye under its brow (face/brow.ts `eye`, posing): side 1 the great claw's (right) eye; (ax, ay) its place on the
 # face; R its radius; cock_brow / cock_lid what `cock` does to it. The look goes to the audience (dandy.ts AUDIENCE).
-build fn brow_eye(mount: xf@World>World, o: v3, fx: v3, fy: v3, fz: v3, front: v3, side: v3, up: v3, s: f, ax: f, ay: f, r: f, cock_brow: f, cock_lid: f) {
+build fn brow_eye(mount: xf@Shoal>World, o: v3, fx: v3, fy: v3, fz: v3, front: v3, side: v3, up: v3, s: f, ax: f, ay: f, r: f, cock_brow: f, cock_lid: f) {
   # the CAST's posing rest: upper 1.0, lower 0.25, brow 0.42, slant 0.12, cock 1, pupil 0.3, pop 0
   let over = 0.15 + 0.42 * (1.2 - 0.15) - cock_brow
-  let upper = clamp((1.0 - cock_lid) * 1.5707963, 0.25, 3.14159265)
+  let upper = clamp((0.74 - cock_lid) * 1.5707963, 0.25, 3.14159265)
   let lower = clamp(0.25 * 1.5707963, 0.25, 3.14159265)
   let slant = 0.12 * s * 0.6
   let b0 = clamp(over + 0.12 * 0.65, 0.0, 1.7)
   let b1 = clamp(over - 0.08, 0.0, 1.5)
   let b2 = clamp(over - 0.12 * 0.3 + 0.12, 0.0, 1.5)
   let c = face_pt(o, fx, fy, fz, -s * ax, ay, shell_out(ax, ay) - 0.38 * r)
-  let look = nrm3([23.0, 27.0, 21.0] - c)
+  let look = nrm3([28.0, 5.5, 1.0] - c)
   let lx = dot(look, side)
   let ly = dot(look, up)
   let kk = 0.45 / max(sqrt(lx * lx + ly * ly), 0.45)
@@ -537,11 +537,11 @@ build fn brow_eye(mount: xf@World>World, o: v3, fx: v3, fy: v3, fz: v3, front: v
   emit CliffEye(pose: mount, part: 2.0, p0: p0, p1: p1, p2: p2, up: front)
 }
 
-# The face, carried by the body frame: the head's middle [C.to - 0.56 C.height, 0.36 C.height, 0], tilted up 0.7 rad;
+# The face, carried by the body frame: the head's middle [C.to - 0.56 C.height, 0.36 C.height, 0], tilted up 0.36 rad;
 # face x to the viewer's right (-body.z), y up the face, z out of it.
-build fn brow_face(mount: xf@World>World, o: v3) {
-  let ct7 = cos(0.7)
-  let st7 = sin(0.7)
+build fn brow_face(mount: xf@Shoal>World, o: v3) {
+  let ct7 = cos(0.36)
+  let st7 = sin(0.36)
   let out = [ct7, st7, 0.0]
   let upf = [-st7, ct7, 0.0]
   let fo = o + [4.3, 0.45, 0.0]
@@ -573,7 +573,7 @@ build fn brow_face(mount: xf@World>World, o: v3) {
   emit CliffCoil(pose: mount, part: 2.0, root: face_pt(fo, fx, upf, out, 0.55, 1.85, skin_z(0.55, 1.85, -0.08)), bx: [1.0, 0.0, 0.0], by: [0.0, 1.0, 0.0], bz: [0.0, 0.0, 1.0], s: -1.0, long: 4.7, lean: -0.1, bend: 1.25)
 }
 
-build fn moustache(mount: xf@World>World, fo: v3, fx: v3, upf: v3, out: v3, muzzle_y: f, s: f) {
+build fn moustache(mount: xf@Shoal>World, fo: v3, fx: v3, upf: v3, out: v3, muzzle_y: f, s: f) {
   let lift = WHISK + 1.0 * 0.12 * s
   let root = face_pt(fo, fx, upf, out, -s * 0.2, muzzle_y - 0.12, skin_z(-s * 0.2, muzzle_y - 0.12, 0.12))
   let y = rot_about(upf, out, lift * -s)
@@ -758,10 +758,10 @@ fn island_ink(u: f, v: f) -> rgb {
   mix(above, below, ct(u, 0.742, 0.003))
 }
 
-pub kind Headland @World (pose: xf@World>World, o: v3, sx: v3, sy: v3, sz: v3) {
+pub kind Headland @Shoal (pose: xf@Shoal>World, o: v3, sx: v3, sy: v3, sz: v3) {
   surface(u, v) grid 46x144 {
     let p = island_point(isl_rows(u), v)
-    [audience(o + sx * p.x + sy * p.y + sz * p.z)]@World
+    [audience(o + sx * p.x + sy * p.y + sz * p.z)]@Shoal
   }
   material(p, n, uv) = lambert(island_ink(isl_rows_exact(uv.x), uv.y))
 }
@@ -776,17 +776,17 @@ fn cone_pt(u: f, a: v3, b: v3, ra: f, rb: f) -> v3 {
   let lt = length(d) + ra + rb
   a - nrm3(d) * ra + nrm3(d) * (u * lt)
 }
-fn shape_Cone(u: f, v: f, a: v3, b: v3, up: v3, ra: f, rb: f) -> p3@World {
+fn shape_Cone(u: f, v: f, a: v3, b: v3, up: v3, ra: f, rb: f) -> p3@Shoal {
     let d = b - a
     let l = length(d)
     let lt = l + ra + rb
     let s = u * lt - ra
     let r = (ra + (rb - ra) * ssat(s / max(l, 1e-6))) * tip_round_s(u, ra / lt) * tip_round_s(1.0 - u, rb / lt)
-    [audience(strand_v3(cone_pt(u, a, b, ra, rb), d, up, v, r, r, 0.0))]@World
+    [audience(strand_v3(cone_pt(u, a, b, ra, rb), d, up, v, r, r, 0.0))]@Shoal
   }
-fn ink_Cone(uv: v2, n: v3, p: p3@World, ink_kind: f, l0: f, l1: f) -> Bsdf {
+fn ink_Cone(uv: v2, n: v3, p: p3@Shoal, ink_kind: f, l0: f, l1: f) -> Bsdf {
     # the copies' paint reads crab coordinates: the shell frame's origin is 1.35 above the water at rest
-    let q = (p - [0.0, 0.0, 0.0]@World) - [0.0, RIDE, 0.0]
+    let q = (p - [0.0, 0.0, 0.0]@Shoal) - [0.0, RIDE, 0.0]
     let nn = n - [0.0, 0.0, 0.0]
     let axis = [l0, sqrt(max(1.0 - l0 * l0 - l1 * l1, 0.0)), l1]
     let fac = dot(nn, axis)
@@ -805,9 +805,9 @@ fn ink_Cone(uv: v2, n: v3, p: p3@World, ink_kind: f, l0: f, l1: f) -> Bsdf {
 # back/beacon.ts: the light on the point's mound (lean 0.24 out along the point, rise 0, shutters shut), with
 # lighthouse.ts's gallery (k 0.6) and two gulls (k 0.62)
 # ---------------------------------------------------------------------------------------------------------------
-fn shape_BeaconTower(u: f, v: f, base: v3, dr: v3, side: v3, h: f, g0: f, g1: f, crust: f) -> p3@World {
+fn shape_BeaconTower(u: f, v: f, base: v3, dr: v3, side: v3, h: f, g0: f, g1: f, crust: f) -> p3@Shoal {
     let r = (g0 + (g1 - g0) * u + 0.13 * g0 * (1.0 - smoothstep(0.0, crust, u))) * tip_round_s(u, 0.05)
-    [audience(strand_v3(base + dr * (h * u), dr, side, v, r, r, 0.0))]@World
+    [audience(strand_v3(base + dr * (h * u), dr, side, v, r, r, 0.0))]@Shoal
   }
 fn ink_BeaconTower(uv: v2, crust: f) -> Bsdf {
     let m = uv.x
@@ -832,9 +832,9 @@ fn lantern_profile(m: f, k: f) -> f {
   let ball = 0.2 * smax_k(1.0 - sabs(roof - 0.88) * 9.0, 0.0, 0.02)
   0.5 * k + (0.5 * k * 1.25 * smax_k(dome, 0.06 + ball, 0.01) - 0.5 * k) * smoothstep(0.488, 0.512, m)
 }
-fn shape_Lantern(u: f, v: f, foot: v3, dr: v3, side: v3, k: f) -> p3@World {
+fn shape_Lantern(u: f, v: f, foot: v3, dr: v3, side: v3, k: f) -> p3@Shoal {
     let r = lantern_profile(u, k) * tip_round_s(u, 0.05) * tip_round_s(1.0 - u, 0.5)
-    [audience(strand_v3(foot + dr * (u * 1.5 * k), dr, side, v, r, r, 0.0))]@World
+    [audience(strand_v3(foot + dr * (u * 1.5 * k), dr, side, v, r, r, 0.0))]@Shoal
   }
 fn ink_Lantern(uv: v2) -> Bsdf {
     let m = uv.x
@@ -847,9 +847,9 @@ fn ink_Lantern(uv: v2) -> Bsdf {
 
 # A shutter board or its hanger: one straight piece of the shutters' polyline (a board is 0.045 thick, 7.5 wide along
 # the hinge line `up`, squareness 5; the hangers 0.02 round), dark with pale slats.
-fn shape_ShutterPiece(u: f, v: f, a: v3, b: v3, up: v3, g: f, aspect: f) -> p3@World {
+fn shape_ShutterPiece(u: f, v: f, a: v3, b: v3, up: v3, g: f, aspect: f) -> p3@Shoal {
     let r = g * tip_round_s(u, 0.05) * tip_round_s(1.0 - u, 0.05)
-    [audience(strand_v3(a + (b - a) * u, b - a, up, v, r, r * aspect, -0.6))]@World
+    [audience(strand_v3(a + (b - a) * u, b - a, up, v, r, r * aspect, -0.6))]@Shoal
   }
 fn ink_ShutterPiece(uv: v2, m0: f, m1: f) -> Bsdf {
     let m = m0 + (m1 - m0) * uv.x
@@ -857,23 +857,23 @@ fn ink_ShutterPiece(uv: v2, m0: f, m1: f) -> Bsdf {
   }
 
 # lighthouse.ts `galleryRound`: a level cream ring with 18 black rails.
-fn shape_Gallery(u: f, v: f, top: v3, radius: f, girth: f) -> p3@World {
+fn shape_Gallery(u: f, v: f, top: v3, radius: f, girth: f) -> p3@Shoal {
     let a = u * TAU
     let c = top + [cos(a) * radius, 0.0, sin(a) * radius]
     let t = [-sin(a), 0.0, cos(a)]
-    [audience(strand_v3(c, t, [0.0, 1.0, 0.0], v, girth, girth * 1.6, 0.0))]@World
+    [audience(strand_v3(c, t, [0.0, 1.0, 0.0], v, girth, girth * 1.6, 0.0))]@Shoal
   }
 fn ink_Gallery(uv: v2) -> Bsdf = lambert(mix(INK_CREAM, INK_BLACK, ct(abs(fract(uv.x * 18.0) - 0.5), 0.38, 0.01)))
 
 # lighthouse.ts `gullsRound`: a cream V with black tips (through five points: here the quartic Bezier on them).
-fn shape_Gull(u: f, v: f, p0: v3, p1: v3, p2: v3, p3: v3, p4: v3, k: f) -> p3@World {
+fn shape_Gull(u: f, v: f, p0: v3, p1: v3, p2: v3, p3: v3, p4: v3, k: f) -> p3@Shoal {
     let r = 0.085 * k * (1.0 - sabs(u * 2.0 - 1.0) * 0.55) * tip_point_s(u, 0.2) * tip_point_s(1.0 - u, 0.2)
-    [audience(strand_v3(bez5(u, p0, p1, p2, p3, p4), bez5_tan(u, p0, p1, p2, p3, p4), [0.0, 1.0, 0.0], v, r, r, 0.0))]@World
+    [audience(strand_v3(bez5(u, p0, p1, p2, p3, p4), bez5_tan(u, p0, p1, p2, p3, p4), [0.0, 1.0, 0.0], v, r, r, 0.0))]@Shoal
   }
 fn ink_Gull(uv: v2) -> Bsdf = lambert(mix(INK_CREAM, INK_BLACK, ct(abs(uv.x * 2.0 - 1.0), 0.72, 0.01)))
 
 # beacon.ts `beaconOn` at the terraces' numbers: height 3.6, girth 0.64 -> 0.46, crust 0.3, size 1, two gulls.
-build fn beacon(mount: xf@World>World, foot: v3, ox: f, oz: f) {
+build fn beacon(mount: xf@Shoal>World, foot: v3, ox: f, oz: f) {
   let along = [ox, 0.0, oz]
   let dr = nrm3([0.0, 1.0, 0.0] + along * 0.24)
   let side = nrm3(cross(dr, along))
@@ -896,7 +896,7 @@ build fn beacon(mount: xf@World>World, foot: v3, ox: f, oz: f) {
   gull(mount, top, 1.0, 0.62)
 }
 
-build fn gull(mount: xf@World>World, top: v3, i: f, k: f) {
+build fn gull(mount: xf@Shoal>World, top: v3, i: f, k: f) {
   let turn = i * 1.3
   let rho = (2.2 + 0.55 * i) * k
   let body = top + [cos(turn) * rho, (0.9 + 0.45 * i) * k + sin(i) * 0.35 * k, sin(turn) * rho]
@@ -907,10 +907,9 @@ build fn gull(mount: xf@World>World, top: v3, i: f, k: f) {
 }
 
 # ---------------------------------------------------------------------------------------------------------------
-# the sea (the woodblock's swell lines) and the assembly
 # ---------------------------------------------------------------------------------------------------------------
 
-build fn bruiser(mount: xf@World>World, o: v3) {
+build fn bruiser(mount: xf@Shoal>World, o: v3) {
   emit CliffShell(pose: mount, part: 0.0, o: o, bx: [1.0, 0.0, 0.0], by: [0.0, 1.0, 0.0], bz: [0.0, 0.0, 1.0])
   emit Headland(pose: mount, o: o, sx: [1.0, 0.0, 0.0], sy: [0.0, 1.0, 0.0], sz: [0.0, 0.0, 1.0])
   brow_face(mount, o)
@@ -932,7 +931,7 @@ build fn bruiser(mount: xf@World>World, o: v3) {
 # ---- GENERATED by `bruiser_grids.py --emit-loft` (growth.ts / headland.ts broadleaf / terraces.ts stacks & boulders,
 # ---- seeded on the CPU at build exactly as the TS runs them); do not edit by hand. ----
 # BEGIN GENERATED
-build fn bruiser_reef(mount: xf@World>World, o: v3) {
+build fn bruiser_reef(mount: xf@Shoal>World, o: v3) {
   emit Coast(pose: mount, part: 0.0, a: o + [-8.934266, -0.501326, -1.849792], b: o + [-9.087345, -0.111632, -2.012713], up: [0.000000, 1.000000, 0.000000], ra: 0.390664, rb: 0.164079, ink_kind: 0.0, l0: -0.340733, l1: -0.362641)
   emit Coast(pose: mount, part: 0.0, a: o + [-8.543956, -0.552591, -2.604242], b: o + [-8.638268, -0.269287, -2.682178], up: [1.000000, 0.000000, 0.000000], ra: 0.268342, rb: 0.112704, ink_kind: 0.0, l0: -0.305618, l1: -0.252555)
   emit Coast(pose: mount, part: 0.0, a: o + [-9.142493, -0.860639, -2.307492], b: o + [-9.239528, -0.617351, -2.402685], up: [0.000000, 1.000000, 0.000000], ra: 0.242337, rb: 0.101781, ink_kind: 0.0, l0: -0.348185, l1: -0.341576)
@@ -1282,14 +1281,13 @@ build fn bruiser_reef(mount: xf@World>World, o: v3) {
 
 
 pub build fn assemble_bruiser(origin: v3, turn: f) {
-  let mount: xf@World>World = place([origin]@World, turn)
+  let mount: xf@Shoal>World = place([origin]@World, turn)
   bruiser(mount, [0.0, RIDE, 0.0])
 }
 
-# 20 draw kinds (the renderer's limit is 32); a `world` names the set and expands where the schedule lists kinds.
 
 # One tile bit per family. Only the selected patch evaluates its analytic derivatives.
-pub kind CliffShell @World (pose: xf@World>World, part: f, o: v3 = [0.0, 0.0, 0.0], bx: v3 = [0.0, 0.0, 0.0], by: v3 = [0.0, 0.0, 0.0], bz: v3 = [0.0, 0.0, 0.0], w: v3 = [0.0, 0.0, 0.0], a: v3 = [0.0, 0.0, 0.0], nrm: v3 = [0.0, 0.0, 0.0], len: f = 0.0, fat: f = 0.0) {
+pub kind CliffShell @Shoal (pose: xf@Shoal>World, part: f, o: v3 = [0.0, 0.0, 0.0], bx: v3 = [0.0, 0.0, 0.0], by: v3 = [0.0, 0.0, 0.0], bz: v3 = [0.0, 0.0, 0.0], w: v3 = [0.0, 0.0, 0.0], a: v3 = [0.0, 0.0, 0.0], nrm: v3 = [0.0, 0.0, 0.0], len: f = 0.0, fat: f = 0.0) {
   surface(u, v) grid 56x40 {
     if part < 0.5 { shape_Carapace(u, v, o, bx, by) }
     else { shape_GreatHand(u, v, w, a, o, nrm, len, fat) }
@@ -1300,7 +1298,7 @@ pub kind CliffShell @World (pose: xf@World>World, part: f, o: v3 = [0.0, 0.0, 0.
   }
 }
 
-pub kind CliffLeg @World (pose: xf@World>World, part: f, a: v3 = [0.0, 0.0, 0.0], b: v3 = [0.0, 0.0, 0.0], up: v3 = [0.0, 0.0, 0.0], m0: f = 0.0, m1: f = 0.0, k1: f = 0.0, k2: f = 0.0, knot: f = 0.0, fat: f = 0.0, g0: f = 0.0, g1: f = 0.0, mottled: f = 0.0, w: v3 = [0.0, 0.0, 0.0], along: v3 = [0.0, 0.0, 0.0], len: f = 0.0) {
+pub kind CliffLeg @Shoal (pose: xf@Shoal>World, part: f, a: v3 = [0.0, 0.0, 0.0], b: v3 = [0.0, 0.0, 0.0], up: v3 = [0.0, 0.0, 0.0], m0: f = 0.0, m1: f = 0.0, k1: f = 0.0, k2: f = 0.0, knot: f = 0.0, fat: f = 0.0, g0: f = 0.0, g1: f = 0.0, mottled: f = 0.0, w: v3 = [0.0, 0.0, 0.0], along: v3 = [0.0, 0.0, 0.0], len: f = 0.0) {
   surface(u, v) grid 24x20 {
     if part < 0.5 { shape_LegBone(u, v, a, b, up, m0, m1, k1, k2) }
     else if part < 1.5 { shape_ArmBone(u, v, a, b, up, m0, m1, fat, g0, g1) }
@@ -1313,7 +1311,7 @@ pub kind CliffLeg @World (pose: xf@World>World, part: f, a: v3 = [0.0, 0.0, 0.0]
   }
 }
 
-pub kind CliffCoil @World (pose: xf@World>World, part: f, fo: v3 = [0.0, 0.0, 0.0], fx: v3 = [0.0, 0.0, 0.0], fy: v3 = [0.0, 0.0, 0.0], fz: v3 = [0.0, 0.0, 0.0], bo: v3 = [0.0, 0.0, 0.0], bw: v3 = [0.0, 0.0, 0.0], bs: v3 = [0.0, 0.0, 0.0], lane: v3 = [0.0, 0.0, 0.0], k: f = 0.0, q: f = 0.0, rho0: f = 0.0, taper: f = 0.0, girth: f = 0.0, ink_a: rgb = [0.0, 0.0, 0.0], ink_b: rgb = [0.0, 0.0, 0.0], e0: f = 0.0, e1: f = 0.0, hinge: v3 = [0.0, 0.0, 0.0], tip: v3 = [0.0, 0.0, 0.0], face: v3 = [0.0, 0.0, 0.0], g1: f = 0.0, bow: f = 0.0, root: v3 = [0.0, 0.0, 0.0], bx: v3 = [0.0, 0.0, 0.0], by: v3 = [0.0, 0.0, 0.0], bz: v3 = [0.0, 0.0, 0.0], s: f = 0.0, long: f = 0.0, lean: f = 0.0, bend: f = 0.0) {
+pub kind CliffCoil @Shoal (pose: xf@Shoal>World, part: f, fo: v3 = [0.0, 0.0, 0.0], fx: v3 = [0.0, 0.0, 0.0], fy: v3 = [0.0, 0.0, 0.0], fz: v3 = [0.0, 0.0, 0.0], bo: v3 = [0.0, 0.0, 0.0], bw: v3 = [0.0, 0.0, 0.0], bs: v3 = [0.0, 0.0, 0.0], lane: v3 = [0.0, 0.0, 0.0], k: f = 0.0, q: f = 0.0, rho0: f = 0.0, taper: f = 0.0, girth: f = 0.0, ink_a: rgb = [0.0, 0.0, 0.0], ink_b: rgb = [0.0, 0.0, 0.0], e0: f = 0.0, e1: f = 0.0, hinge: v3 = [0.0, 0.0, 0.0], tip: v3 = [0.0, 0.0, 0.0], face: v3 = [0.0, 0.0, 0.0], g1: f = 0.0, bow: f = 0.0, root: v3 = [0.0, 0.0, 0.0], bx: v3 = [0.0, 0.0, 0.0], by: v3 = [0.0, 0.0, 0.0], bz: v3 = [0.0, 0.0, 0.0], s: f = 0.0, long: f = 0.0, lean: f = 0.0, bend: f = 0.0) {
   surface(u, v) grid 28x14 {
     if part < 0.5 { shape_Coil(u, v, fo, fx, fy, fz, bo, bw, bs, lane, k, q, rho0, taper, girth) }
     else if part < 1.5 { shape_Tusk(u, v, hinge, tip, face, g1, bow) }
@@ -1326,7 +1324,7 @@ pub kind CliffCoil @World (pose: xf@World>World, part: f, fo: v3 = [0.0, 0.0, 0.
   }
 }
 
-pub kind CliffEye @World (pose: xf@World>World, part: f, c: v3 = [0.0, 0.0, 0.0], front: v3 = [0.0, 0.0, 0.0], side: v3 = [0.0, 0.0, 0.0], up: v3 = [0.0, 0.0, 0.0], r: f = 0.0, gx: f = 0.0, gy: f = 0.0, pupil: f = 0.0, hs: v3 = [0.0, 0.0, 0.0], hu: v3 = [0.0, 0.0, 0.0], angle: f = 0.0, from: f = 0.0, p0: v3 = [0.0, 0.0, 0.0], p1: v3 = [0.0, 0.0, 0.0], p2: v3 = [0.0, 0.0, 0.0]) {
+pub kind CliffEye @Shoal (pose: xf@Shoal>World, part: f, c: v3 = [0.0, 0.0, 0.0], front: v3 = [0.0, 0.0, 0.0], side: v3 = [0.0, 0.0, 0.0], up: v3 = [0.0, 0.0, 0.0], r: f = 0.0, gx: f = 0.0, gy: f = 0.0, pupil: f = 0.0, hs: v3 = [0.0, 0.0, 0.0], hu: v3 = [0.0, 0.0, 0.0], angle: f = 0.0, from: f = 0.0, p0: v3 = [0.0, 0.0, 0.0], p1: v3 = [0.0, 0.0, 0.0], p2: v3 = [0.0, 0.0, 0.0]) {
   surface(u, v) grid 20x24 {
     if part < 0.5 { shape_EyeBall(u, v, c, front, up, r) }
     else if part < 1.5 { shape_Lid(u, v, c, front, hs, hu, r, angle, from) }
@@ -1339,7 +1337,7 @@ pub kind CliffEye @World (pose: xf@World>World, part: f, c: v3 = [0.0, 0.0, 0.0]
   }
 }
 
-pub kind Coast @World (pose: xf@World>World, part: f, a: v3 = [0.0, 0.0, 0.0], b: v3 = [0.0, 0.0, 0.0], up: v3 = [0.0, 0.0, 0.0], ra: f = 0.0, rb: f = 0.0, ink_kind: f = 0.0, l0: f = 0.0, l1: f = 0.0, p0: v3 = [0.0, 0.0, 0.0], p1: v3 = [0.0, 0.0, 0.0], p2: v3 = [0.0, 0.0, 0.0], p3: v3 = [0.0, 0.0, 0.0], p4: v3 = [0.0, 0.0, 0.0], k: f = 0.0, g: f = 0.0, aspect: f = 0.0, m0: f = 0.0, m1: f = 0.0) {
+pub kind Coast @Shoal (pose: xf@Shoal>World, part: f, a: v3 = [0.0, 0.0, 0.0], b: v3 = [0.0, 0.0, 0.0], up: v3 = [0.0, 0.0, 0.0], ra: f = 0.0, rb: f = 0.0, ink_kind: f = 0.0, l0: f = 0.0, l1: f = 0.0, p0: v3 = [0.0, 0.0, 0.0], p1: v3 = [0.0, 0.0, 0.0], p2: v3 = [0.0, 0.0, 0.0], p3: v3 = [0.0, 0.0, 0.0], p4: v3 = [0.0, 0.0, 0.0], k: f = 0.0, g: f = 0.0, aspect: f = 0.0, m0: f = 0.0, m1: f = 0.0) {
   surface(u, v) grid 12x8 {
     if part < 0.5 { shape_Cone(u, v, a, b, up, ra, rb) }
     else if part < 1.5 { shape_Gull(u, v, p0, p1, p2, p3, p4, k) }
@@ -1352,7 +1350,7 @@ pub kind Coast @World (pose: xf@World>World, part: f, a: v3 = [0.0, 0.0, 0.0], b
   }
 }
 
-pub kind Beacon @World (pose: xf@World>World, part: f, base: v3 = [0.0, 0.0, 0.0], dr: v3 = [0.0, 0.0, 0.0], side: v3 = [0.0, 0.0, 0.0], h: f = 0.0, g0: f = 0.0, g1: f = 0.0, crust: f = 0.0, foot: v3 = [0.0, 0.0, 0.0], k: f = 0.0, top: v3 = [0.0, 0.0, 0.0], radius: f = 0.0, girth: f = 0.0) {
+pub kind Beacon @Shoal (pose: xf@Shoal>World, part: f, base: v3 = [0.0, 0.0, 0.0], dr: v3 = [0.0, 0.0, 0.0], side: v3 = [0.0, 0.0, 0.0], h: f = 0.0, g0: f = 0.0, g1: f = 0.0, crust: f = 0.0, foot: v3 = [0.0, 0.0, 0.0], k: f = 0.0, top: v3 = [0.0, 0.0, 0.0], radius: f = 0.0, girth: f = 0.0) {
   surface(u, v) grid 48x20 {
     if part < 0.5 { shape_BeaconTower(u, v, base, dr, side, h, g0, g1, crust) }
     else if part < 1.5 { shape_Lantern(u, v, foot, dr, side, k) }

@@ -1,4 +1,4 @@
-use self::surf::{Foam}
+use self::surf::{Foam, Shoal}
 # The Reefback lineup's stage: the 120 BPM, 64-count formations (crab_lineup.ts DANCE, lineup_shots.ts PLACES) with
 # each member's two scale sloops in its lane (lib/scale_ship.ts on recipes/{ship,hull}.ts, fleet.ts sloopSpec scaled
 # to 3.8), the stilt member's foot foam, and the woodblock sea. A 1-to-1 port; the Python twin is
@@ -219,7 +219,6 @@ fn ink_Rope(uv: v2) -> Bsdf = lambert(SHIP_WALE)
 
 # The stilt's foot foam (legs/stilt.ts footFoam's standing cloud), a lumpy cream disc on the water.
 
-# crab_lineup.ts water: swells 13 and 6 long, 16 and 8 s (whole turns in the 32 s loop), the WOODBLOCK_SEA print.
 
 # ---------------------------------------------------------------- the score's places (lineup_shots.ts PLACES)
 
@@ -344,7 +343,7 @@ pub build fn sloop(x0: f, z0: f, heading: f, roll: f, cloth: rgb) {
 }
 
 pub build fn assemble_stage(origin: v3, turn: f) {
-  let mount: xf@World>World = place([origin]@World, turn)
+  let mount: xf@Shoal>World = place([origin]@World, turn)
   build for i in 0..5 {
     let k = f32(i)
     let at = member_place(k, count) - [25.0, 0.0, 0.0]
@@ -366,7 +365,6 @@ pub build fn assemble_stage(origin: v3, turn: f) {
 }
 
 
-# lineup_shots.ts GROUP.wide.V = raised(0, 3, 20, 34, 15, 0.8): the eye 34 in front of the front member, 20 up at z 3,
 # pitched down 15 degrees.
 
 # One tile bit per family. Only the selected patch evaluates its analytic derivatives.

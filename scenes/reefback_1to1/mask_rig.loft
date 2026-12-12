@@ -1,4 +1,4 @@
-use self::surf::{Foam}
+use self::surf::{Foam, Shoal}
 # 1-to-1 Loft v1 port of the Reefback Titan's `mask` variant: the heikegani samurai crab.
 # Sources (verbatim math): examples/bosses/titan/face/mask.ts, carapace/kabuto.ts, legs/armoured.ts,
 # claws/gauntlet.ts (+ claws/base.ts `clawsOf`), back/keep.ts, numbers.ts. Library laws from 753f5fc6:
@@ -174,13 +174,13 @@ fn leg_foot_x(i: u32) -> f { select(select(select(-2.6, 0.8, i == 2u), 4.0, i ==
 fn leg_foot_z(i: u32) -> f { select(select(select(9.0, 9.9, i == 2u), 9.6, i == 1u), 8.2, i == 0u) }
 
 # ================================ carapace/kabuto.ts ================================
-fn shape_KabutoHull(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3) -> p3@World {
+fn shape_KabutoHull(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3) -> p3@Shoal {
     let p0 = [C_FROM, -0.1, 0.0]
     let p1 = [(C_FROM + C_TO) * 0.5, 0.25, 0.0]
     let p2 = [C_TO, 0.1, 0.0]
     let r = C_WIDTH * tip_round_x(u, 0.5) * tip_round_x(1.0 - u, 0.45)
     let l = strand_v3(cr3_s(u, p0, p1, p2), cr3_s_tan(u, p0, p1, p2), [0.0, 1.0, 0.0], v, r, r * (C_HEIGHT / C_WIDTH), 2.0 / 2.1 - 1.0)
-    [carry(o, bx, by, bz, l)]@World
+    [carry(o, bx, by, bz, l)]@Shoal
   }
 fn ink_KabutoHull(uv: v2) -> Bsdf {
     # sin(2 pi v): 1 on top, -1 underneath. Bowl above the band; band just below the equator.
@@ -194,14 +194,14 @@ fn ink_KabutoHull(uv: v2) -> Bsdf {
   }
 
 # A sode on side s: hung from its top edge along the flank, swung out by `angle` (0.42 at rest).
-fn shape_Sode(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, s: f, angle: f) -> p3@World {
+fn shape_Sode(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, s: f, angle: f) -> p3@Shoal {
     # u = a along the body (front to back), v = b down the panel; rows step out at their lower edges (saw for fract).
     let row = saw(v * 6.0)
     let out = row * 0.13 + sin(u * 3.14159265) * 0.35
     let d = v * 2.6
     let y = 1.8 + sin(u * 3.14159265) * 0.12 - cos(angle) * d
     let z = s * (3.1 + sin(angle) * d + out * cos(angle))
-    [carry(o, bx, by, bz, [mix(3.1, -2.2, u), y + out * sin(angle), z])]@World
+    [carry(o, bx, by, bz, [mix(3.1, -2.2, u), y + out * sin(angle), z])]@Shoal
   }
 fn ink_Sode(uv: v2) -> Bsdf {
     let row = fract(uv.y * 6.0)
@@ -216,13 +216,13 @@ fn ink_Sode(uv: v2) -> Bsdf {
   }
 
 # An agemaki tassel: red cord, cream knot at 0.3, red tassel flaring from 0.6; hangs late (`sway`, `fling`).
-fn shape_Tassel(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, s: f, sway: f, fling: f) -> p3@World {
+fn shape_Tassel(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, s: f, sway: f, fling: f) -> p3@Shoal {
     let at = [C_FROM + 0.25, 1.35, s * 0.75]
     let sp = at + [u * -0.55 + u * u * fling, u * -2.1, u * s * 0.3 + u * u * sway]
     let tg = [-0.55 + 2.0 * u * fling, -2.1, s * 0.3 + 2.0 * u * sway]
     let g = 0.09 + (1.0 - smoothstep(0.0, 0.07, sab(u - 0.3))) * 0.16 + smoothstep(0.55, 1.0, u) * 0.2
     let r = g * tip_round_x(u, 0.05) * tip_round_x(1.0 - u, 0.05)
-    [carry(o, bx, by, bz, strand_v3(sp, tg, [1.0, 0.0, 0.0], v, r, r, 0.0))]@World
+    [carry(o, bx, by, bz, strand_v3(sp, tg, [1.0, 0.0, 0.0], v, r, r, 0.0))]@Shoal
   }
 fn ink_Tassel(uv: v2) -> Bsdf {
     let knot = 1.0 - ink_cut(abs(uv.x - 0.3), 0.06)
@@ -233,7 +233,7 @@ fn ink_Tassel(uv: v2) -> Bsdf {
 # ================================ face/mask.ts ================================
 # The red face on a sphere patch: centre fo, out fnrm, up fup (after tilt and nod), crab z across. `slid` is how far
 # the features have slid across the sphere (turn + play toward the audience); the channels drive mouth and jaw.
-fn shape_MaskFace(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, fo: v3, fnrm: v3, fup: v3, slid: f, drop: f, grim: f, bare: f, skew: f) -> p3@World {
+fn shape_MaskFace(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, fo: v3, fnrm: v3, fup: v3, slid: f, drop: f, grim: f, bare: f, skew: f) -> p3@Shoal {
     let xy = mask_xy(u, v)
     let tp = mask_thph(xy.x, xy.y)
     let a = tp.x * MASK_R - slid
@@ -260,7 +260,7 @@ fn shape_MaskFace(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, fo: v3, fnrm: v3, f
     # The jaw: everything under the mouth's line drops (a straight ramp across the band).
     let down = drop * sclamp01((MOUTH_GAP - dy) / (2.0 * MOUTH_GAP)) * (1.0 - smoothstep(0.9, 1.3, sab(s)))
     let l = fo + face_dir(fnrm, fup, tp.x, tp.y) * (MASK_R + relief) - fup * down
-    [carry(o, bx, by, bz, l)]@World
+    [carry(o, bx, by, bz, l)]@Shoal
   }
 fn ink_MaskFace(uv: v2, slid: f, drop: f, grim: f, bare: f, skew: f) -> Bsdf {
     let xy = mask_xy(uv.x, uv.y)
@@ -318,9 +318,9 @@ fn ink_MaskFace(uv: v2, slid: f, drop: f, grim: f, bare: f, skew: f) -> Bsdf {
   }
 
 # An eye: a flattened ball (girth 0.8, half-depth 0.24, round 0.5 tips), lids and pupil painted on its front cap.
-fn shape_MaskEye(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, centre: v3, front: v3, fup: v3) -> p3@World {
+fn shape_MaskEye(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, centre: v3, front: v3, fup: v3) -> p3@Shoal {
     let r = 0.8 * tip_round_x(u, 0.5) * tip_round_x(1.0 - u, 0.5)
-    [carry(o, bx, by, bz, strand_v3(centre + front * ((u - 0.5) * 0.48), front, fup, v, r, r, 0.0))]@World
+    [carry(o, bx, by, bz, strand_v3(centre + front * ((u - 0.5) * 0.48), front, fup, v, r, r, 0.0))]@Shoal
   }
 fn ink_MaskEye(uv: v2, upper: f, lower: f, slant: f, pupil: f, gx: f, gy: f) -> Bsdf {
     let z = uv.x * 2.0 - 1.0
@@ -344,22 +344,22 @@ fn ink_MaskEye(uv: v2, upper: f, lower: f, slant: f, pupil: f, gx: f, gy: f) -> 
 
 # A brow plate: black lacquer bar through (inner, middle, outer), girth 0.42 -> 0.3, aspect 0.75, squareness 3,
 # tips round 0.1 / point 0.28, up the face's out; red edges above and below.
-fn shape_BrowPlate(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, p0: v3, p1: v3, p2: v3, fnrm: v3) -> p3@World {
+fn shape_BrowPlate(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, p0: v3, p1: v3, p2: v3, fnrm: v3) -> p3@Shoal {
     let r = mix(0.42, 0.3, u) * tip_round_x(u, 0.1) * tip_point_x(1.0 - u, 0.28)
-    [carry(o, bx, by, bz, strand_v3(cr3_s(u, p0, p1, p2), cr3_s_tan(u, p0, p1, p2), fnrm, v, r, r * 0.75, 2.0 / 3.0 - 1.0))]@World
+    [carry(o, bx, by, bz, strand_v3(cr3_s(u, p0, p1, p2), cr3_s_tan(u, p0, p1, p2), fnrm, v, r, r * 0.75, 2.0 / 3.0 - 1.0))]@Shoal
   }
 fn ink_BrowPlate(uv: v2) -> Bsdf = lambert(mix(INK_LACQUER, INK_BRICK, ink_cut(abs(cos(uv.y * TAU)), 0.8)))
 
 # A cream tusk on the lower jaw: girth 0.2 -> 0.12, round 0.1 / point 0.5.
-fn shape_Tusk(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, foot: v3, tip: v3, fnrm: v3) -> p3@World {
+fn shape_Tusk(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, foot: v3, tip: v3, fnrm: v3) -> p3@Shoal {
     let r = mix(0.2, 0.12, u) * tip_round_x(u, 0.1) * tip_point_x(1.0 - u, 0.5)
-    [carry(o, bx, by, bz, strand_v3(foot + (tip - foot) * u, tip - foot, fnrm, v, r, r, 0.0))]@World
+    [carry(o, bx, by, bz, strand_v3(foot + (tip - foot) * u, tip - foot, fnrm, v, r, r, 0.0))]@Shoal
   }
 fn ink_Tusk(uv: v2) -> Bsdf = lambert(INK_CREAM)
 
 # ================================ legs/armoured.ts ================================
 # One leg: a 3-segment chain (joints j0..j3 at knots 0, k1, k2, 1); 13 lames whose phase slides with the knee's bend.
-fn shape_ArmouredLeg(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, j0: v3, j1: v3, j2: v3, j3: v3, k1: f, k2: f, bend: f) -> p3@World {
+fn shape_ArmouredLeg(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, j0: v3, j1: v3, j2: v3, j3: v3, k1: f, k2: f, bend: f) -> p3@Shoal {
     let n1 = sab(u - k1)
     let n2 = sab(u - k2)
     # armoured(m) = smoothstep(0.03, 0.04, nearKnot) * smoothstep(0.85, 0.83, m): the min over two far-apart knots is
@@ -369,7 +369,7 @@ fn shape_ArmouredLeg(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, j0: v3, j1: v3, 
     let g = leg_segs(u) * 0.4 * (0.9 + saw(u * 13.0 + bend * 0.9) * 0.26 * armoured - cord * 0.12)
     let r = g * tip_round_x(u, 0.05) * tip_point_x(1.0 - u, 0.12)
     let l = strand_v3(poly4(u, j0, j1, j2, j3, k1, k2), poly4_tan(u, j0, j1, j2, j3, k1, k2), [0.0, 1.0, 0.0], v, r, r * 0.85, 0.0)
-    [carry(o, bx, by, bz, l)]@World
+    [carry(o, bx, by, bz, l)]@Shoal
   }
 fn ink_ArmouredLeg(uv: v2, k1: f, k2: f, bend: f) -> Bsdf {
     let m = uv.x
@@ -385,9 +385,9 @@ fn ink_ArmouredLeg(uv: v2, k1: f, k2: f, bend: f) -> Bsdf {
 
 # ================================ claws/gauntlet.ts via claws/base.ts ================================
 # The arm: a 2-segment chain, girth fat * (0.42 - 0.1 m) * (0.9 + 0.25 fract(9 m)) (lames flaring 25%).
-fn shape_GauntletArm(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, j0: v3, j1: v3, j2: v3, k1: f, fat: f) -> p3@World {
+fn shape_GauntletArm(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, j0: v3, j1: v3, j2: v3, k1: f, fat: f) -> p3@Shoal {
     let r = fat * (0.42 - u * 0.1) * (0.9 + saw(u * 9.0) * 0.25) * tip_round_x(u, 0.05) * tip_round_x(1.0 - u, 0.05)
-    [carry(o, bx, by, bz, strand_v3(poly3(u, j0, j1, j2, k1), poly3_tan(u, j0, j1, j2, k1), [0.0, 1.0, 0.0], v, r, r, 0.0))]@World
+    [carry(o, bx, by, bz, strand_v3(poly3(u, j0, j1, j2, k1), poly3_tan(u, j0, j1, j2, k1), [0.0, 1.0, 0.0], v, r, r, 0.0))]@Shoal
   }
 fn ink_GauntletArm(uv: v2, k1: f) -> Bsdf {
     let ph = fract(uv.x * 9.0)
@@ -398,9 +398,9 @@ fn ink_GauntletArm(uv: v2, k1: f) -> Bsdf {
   }
 
 # The palm: continuing the forearm along `along`, girth fat * (0.55 + 0.3 sin(pi m)), aspect 0.62, round 0.3 tips.
-fn shape_GauntletPalm(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, w: v3, along: v3, len: f, fat: f) -> p3@World {
+fn shape_GauntletPalm(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, w: v3, along: v3, len: f, fat: f) -> p3@Shoal {
     let r = fat * (0.55 + sin(u * 3.14159265) * 0.3) * tip_round_x(u, 0.3) * tip_round_x(1.0 - u, 0.3)
-    [carry(o, bx, by, bz, strand_v3(w + along * (len * u), along, [0.0, 1.0, 0.0], v, r, r * 0.62, 0.0))]@World
+    [carry(o, bx, by, bz, strand_v3(w + along * (len * u), along, [0.0, 1.0, 0.0], v, r, r * 0.62, 0.0))]@Shoal
   }
 fn ink_GauntletPalm(uv: v2) -> Bsdf {
     let ph = fract(uv.x * 4.0)
@@ -414,7 +414,7 @@ fn ink_GauntletPalm(uv: v2) -> Bsdf {
 # palm's side. k = ln(0.16) / 0.8 = -2.290727, q = sqrt(1 + k^2) = 2.499486, rho0 = 1.091047 * length.
 # The TS runs m by arc length and turns th = ln(g) / k with g = 1 - 0.84 m. Loft cannot differentiate `log`, so u runs
 # the turn instead: th = 0.8 u, g = exp(k th), and m = (1 - g) / 0.84 exactly (paint and girth read m).
-fn shape_GauntletFinger(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, fo: v3, dout: v3, dtoward: v3, dside: v3, len: f, girth: f) -> p3@World {
+fn shape_GauntletFinger(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, fo: v3, dout: v3, dtoward: v3, dside: v3, len: f, girth: f) -> p3@Shoal {
     let k = -2.290727
     let th = 0.8 * u
     let gg = exp(k * th)
@@ -427,7 +427,7 @@ fn shape_GauntletFinger(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, fo: v3, dout:
     let dim = gg * (k * sin(th) + cos(th))
     let tg = dout * (k * dre + dim) + dtoward * (k * dim - dre)
     let r = girth * gg * tip_point_x(1.0 - m, 0.12)
-    [carry(o, bx, by, bz, strand_v3(sp, tg, dside, v, r, r, 0.0))]@World
+    [carry(o, bx, by, bz, strand_v3(sp, tg, dside, v, r, r, 0.0))]@Shoal
   }
 fn ink_GauntletFinger(uv: v2) -> Bsdf {
     let m = (1.0 - exp(-2.290727 * 0.8 * uv.x)) / 0.84
@@ -435,21 +435,21 @@ fn ink_GauntletFinger(uv: v2) -> Bsdf {
   }
 
 # ================================ back/keep.ts ================================
-fn shape_KeepMound(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3) -> p3@World {
+fn shape_KeepMound(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3) -> p3@Shoal {
     let r = 2.1 * tip_round_x(u, 0.5) * tip_round_x(1.0 - u, 0.5)
     let sp = [-0.7 - 1.8 + 3.3 * u, 2.45 + 0.05 * u, 0.0]
-    [carry(o, bx, by, bz, strand_v3(sp, [3.3, 0.05, 0.0], [0.0, 1.0, 0.0], v, r, r * 0.27, 2.0 / 2.2 - 1.0))]@World
+    [carry(o, bx, by, bz, strand_v3(sp, [3.3, 0.05, 0.0], [0.0, 1.0, 0.0], v, r, r * 0.27, 2.0 / 2.2 - 1.0))]@Shoal
   }
 fn ink_KeepMound(uv: v2) -> Bsdf = lambert(mix(INK_MOSS, INK_MOSS_DEEP, ink_cut(sin(uv.x * 29.0) * sin(uv.y * 41.0), 0.45)))
 
 # A keep tier: vertical strand from y0 to y1 over the mound, squareness 4, girth gtop + (1 - m)^pw (geave - gtop)
 # (the base's battered flare, a wall's constant, a roof's concave sweep); tips round 0.03, the top `point` 0.2 when
 # pointy = 1. style: 0 stones, 1 white wall with `rows` windows, 2 red tiled roof.
-fn shape_KeepTier(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, y0: f, y1: f, gtop: f, geave: f, pw: f, pointy: f) -> p3@World {
+fn shape_KeepTier(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, y0: f, y1: f, gtop: f, geave: f, pw: f, pointy: f) -> p3@Shoal {
     let tops = mix(tip_round_x(1.0 - u, 0.03), tip_point_x(1.0 - u, 0.2), pointy)
     let r = (gtop + pow(1.0 - u + 1e-4, pw) * (geave - gtop)) * tip_round_x(u, 0.03) * tops
     let sp = [-0.7, 2.9 + y0 + (y1 - y0) * u, 0.0]
-    [carry(o, bx, by, bz, strand_v3(sp, [0.0, 1.0, 0.0], [1.0, 0.0, 0.0], v, r, r, 2.0 / 4.0 - 1.0))]@World
+    [carry(o, bx, by, bz, strand_v3(sp, [0.0, 1.0, 0.0], [1.0, 0.0, 0.0], v, r, r, 2.0 / 4.0 - 1.0))]@Shoal
   }
 fn ink_KeepTier(uv: v2, style: f, rows: f) -> Bsdf {
     let m = uv.x
@@ -467,13 +467,13 @@ fn ink_KeepTier(uv: v2, style: f, rows: f) -> Bsdf {
   }
 
 # A pine's trunk piece or limb: draw.copies "cone" (round caps of ra, rb) as a strand run on by each cap's radius.
-fn shape_PineCone(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, a: v3, b: v3, ra: f, rb: f) -> p3@World {
+fn shape_PineCone(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, a: v3, b: v3, ra: f, rb: f) -> p3@Shoal {
     let ln = length(b - a)
     let lt = ln + ra + rb
     let d = (b - a) / ln
     let sp = a - d * ra + d * (lt * u)
     let r = (ra + (rb - ra) * sclamp01((u * lt - ra) / ln)) * tip_round_x(u, ra / lt) * tip_round_x(1.0 - u, rb / lt)
-    [carry(o, bx, by, bz, strand_v3(sp, d, [0.6, 0.0, 0.8], v, r, r, 0.0))]@World
+    [carry(o, bx, by, bz, strand_v3(sp, d, [0.6, 0.0, 0.8], v, r, r, 0.0))]@Shoal
   }
 fn ink_PineCone(uv: v2, a: v3, b: v3) -> Bsdf {
     # Bark with dark cracks, over the shell-frame position (the axis point at m).
@@ -483,9 +483,9 @@ fn ink_PineCone(uv: v2, a: v3, b: v3) -> Bsdf {
   }
 
 # A pad of needles: a flattened lozenge across the tree (girth 0.85 r, aspect 0.32, squareness 2.4, round 0.5 tips).
-fn shape_PinePad(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, p0: v3, p1: v3, r: f) -> p3@World {
+fn shape_PinePad(u: f, v: f, o: v3, bx: v3, by: v3, bz: v3, p0: v3, p1: v3, r: f) -> p3@Shoal {
     let g = r * 0.85 * tip_round_x(u, 0.5) * tip_round_x(1.0 - u, 0.5)
-    [carry(o, bx, by, bz, strand_v3(p0 + (p1 - p0) * u, p1 - p0, [0.0, 1.0, 0.0], v, g, g * 0.32, 2.0 / 2.4 - 1.0))]@World
+    [carry(o, bx, by, bz, strand_v3(p0 + (p1 - p0) * u, p1 - p0, [0.0, 1.0, 0.0], v, g, g * 0.32, 2.0 / 2.4 - 1.0))]@Shoal
   }
 fn ink_PinePad(uv: v2) -> Bsdf {
     let needles = 1.0 - ink_cut(abs(sin(uv.x * 34.0 + uv.y * 17.0)), 0.35)
@@ -493,13 +493,12 @@ fn ink_PinePad(uv: v2) -> Bsdf {
     lambert(mix(mix(INK_MOSS, INK_MOSS_DEEP, needles * 0.85), INK_MOSS_DEEP, 1.0 - under))
   }
 
-# The exact WOODBLOCK_SEA (`reefback_sea_albedo`).
 
 
 
 # ================================ the crab at home, stern rest pose ================================
 pub build fn assemble_mask(origin: v3, turn: f) {
-  let mount: xf@World>World = place([origin]@World, turn)
+  let mount: xf@Shoal>World = place([origin]@World, turn)
   # ---- kabuto: hull, sode (flared 0.42), tassels ----
   emit Helmet(pose: mount, part: 0.0, o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z)
   for si in 0..2 {
@@ -635,7 +634,7 @@ pub build fn assemble_mask(origin: v3, turn: f) {
 }
 
 # One tile bit per family. Only the selected patch evaluates its analytic derivatives.
-pub kind Helmet @World (pose: xf@World>World, part: f, o: v3 = [0.0, 0.0, 0.0], bx: v3 = [0.0, 0.0, 0.0], by: v3 = [0.0, 0.0, 0.0], bz: v3 = [0.0, 0.0, 0.0], s: f = 0.0, angle: f = 0.0, sway: f = 0.0, fling: f = 0.0) {
+pub kind Helmet @Shoal (pose: xf@Shoal>World, part: f, o: v3 = [0.0, 0.0, 0.0], bx: v3 = [0.0, 0.0, 0.0], by: v3 = [0.0, 0.0, 0.0], bz: v3 = [0.0, 0.0, 0.0], s: f = 0.0, angle: f = 0.0, sway: f = 0.0, fling: f = 0.0) {
   surface(u, v) grid 48x144 {
     if part < 0.5 { shape_KabutoHull(u, v, o, bx, by, bz) }
     else if part < 1.5 { shape_Sode(u, v, o, bx, by, bz, s, angle) }
@@ -648,7 +647,7 @@ pub kind Helmet @World (pose: xf@World>World, part: f, o: v3 = [0.0, 0.0, 0.0], 
   }
 }
 
-pub kind Nirami @World (pose: xf@World>World, part: f, o: v3 = [0.0, 0.0, 0.0], bx: v3 = [0.0, 0.0, 0.0], by: v3 = [0.0, 0.0, 0.0], bz: v3 = [0.0, 0.0, 0.0], fo: v3 = [0.0, 0.0, 0.0], fnrm: v3 = [0.0, 0.0, 0.0], fup: v3 = [0.0, 0.0, 0.0], slid: f = 0.0, drop: f = 0.0, grim: f = 0.0, bare: f = 0.0, skew: f = 0.0, centre: v3 = [0.0, 0.0, 0.0], front: v3 = [0.0, 0.0, 0.0], upper: f = 0.0, lower: f = 0.0, slant: f = 0.0, pupil: f = 0.0, gx: f = 0.0, gy: f = 0.0, p0: v3 = [0.0, 0.0, 0.0], p1: v3 = [0.0, 0.0, 0.0], p2: v3 = [0.0, 0.0, 0.0], foot: v3 = [0.0, 0.0, 0.0], tip: v3 = [0.0, 0.0, 0.0]) {
+pub kind Nirami @Shoal (pose: xf@Shoal>World, part: f, o: v3 = [0.0, 0.0, 0.0], bx: v3 = [0.0, 0.0, 0.0], by: v3 = [0.0, 0.0, 0.0], bz: v3 = [0.0, 0.0, 0.0], fo: v3 = [0.0, 0.0, 0.0], fnrm: v3 = [0.0, 0.0, 0.0], fup: v3 = [0.0, 0.0, 0.0], slid: f = 0.0, drop: f = 0.0, grim: f = 0.0, bare: f = 0.0, skew: f = 0.0, centre: v3 = [0.0, 0.0, 0.0], front: v3 = [0.0, 0.0, 0.0], upper: f = 0.0, lower: f = 0.0, slant: f = 0.0, pupil: f = 0.0, gx: f = 0.0, gy: f = 0.0, p0: v3 = [0.0, 0.0, 0.0], p1: v3 = [0.0, 0.0, 0.0], p2: v3 = [0.0, 0.0, 0.0], foot: v3 = [0.0, 0.0, 0.0], tip: v3 = [0.0, 0.0, 0.0]) {
   surface(u, v) grid 96x96 {
     if part < 0.5 { shape_MaskFace(u, v, o, bx, by, bz, fo, fnrm, fup, slid, drop, grim, bare, skew) }
     else if part < 1.5 { shape_MaskEye(u, v, o, bx, by, bz, centre, front, fup) }
@@ -663,7 +662,7 @@ pub kind Nirami @World (pose: xf@World>World, part: f, o: v3 = [0.0, 0.0, 0.0], 
   }
 }
 
-pub kind Greave @World (pose: xf@World>World, part: f, o: v3 = [0.0, 0.0, 0.0], bx: v3 = [0.0, 0.0, 0.0], by: v3 = [0.0, 0.0, 0.0], bz: v3 = [0.0, 0.0, 0.0], j0: v3 = [0.0, 0.0, 0.0], j1: v3 = [0.0, 0.0, 0.0], j2: v3 = [0.0, 0.0, 0.0], j3: v3 = [0.0, 0.0, 0.0], k1: f = 0.0, k2: f = 0.0, bend: f = 0.0, fat: f = 0.0) {
+pub kind Greave @Shoal (pose: xf@Shoal>World, part: f, o: v3 = [0.0, 0.0, 0.0], bx: v3 = [0.0, 0.0, 0.0], by: v3 = [0.0, 0.0, 0.0], bz: v3 = [0.0, 0.0, 0.0], j0: v3 = [0.0, 0.0, 0.0], j1: v3 = [0.0, 0.0, 0.0], j2: v3 = [0.0, 0.0, 0.0], j3: v3 = [0.0, 0.0, 0.0], k1: f = 0.0, k2: f = 0.0, bend: f = 0.0, fat: f = 0.0) {
   surface(u, v) grid 120x14 {
     if part < 0.5 { shape_ArmouredLeg(u, v, o, bx, by, bz, j0, j1, j2, j3, k1, k2, bend) }
     else { shape_GauntletArm(u, v, o, bx, by, bz, j0, j1, j2, k1, fat) }
@@ -674,7 +673,7 @@ pub kind Greave @World (pose: xf@World>World, part: f, o: v3 = [0.0, 0.0, 0.0], 
   }
 }
 
-pub kind Glove @World (pose: xf@World>World, part: f, o: v3 = [0.0, 0.0, 0.0], bx: v3 = [0.0, 0.0, 0.0], by: v3 = [0.0, 0.0, 0.0], bz: v3 = [0.0, 0.0, 0.0], w: v3 = [0.0, 0.0, 0.0], along: v3 = [0.0, 0.0, 0.0], len: f = 0.0, fat: f = 0.0, fo: v3 = [0.0, 0.0, 0.0], dout: v3 = [0.0, 0.0, 0.0], dtoward: v3 = [0.0, 0.0, 0.0], dside: v3 = [0.0, 0.0, 0.0], girth: f = 0.0) {
+pub kind Glove @Shoal (pose: xf@Shoal>World, part: f, o: v3 = [0.0, 0.0, 0.0], bx: v3 = [0.0, 0.0, 0.0], by: v3 = [0.0, 0.0, 0.0], bz: v3 = [0.0, 0.0, 0.0], w: v3 = [0.0, 0.0, 0.0], along: v3 = [0.0, 0.0, 0.0], len: f = 0.0, fat: f = 0.0, fo: v3 = [0.0, 0.0, 0.0], dout: v3 = [0.0, 0.0, 0.0], dtoward: v3 = [0.0, 0.0, 0.0], dside: v3 = [0.0, 0.0, 0.0], girth: f = 0.0) {
   surface(u, v) grid 24x20 {
     if part < 0.5 { shape_GauntletPalm(u, v, o, bx, by, bz, w, along, len, fat) }
     else { shape_GauntletFinger(u, v, o, bx, by, bz, fo, dout, dtoward, dside, len, girth) }
@@ -685,7 +684,7 @@ pub kind Glove @World (pose: xf@World>World, part: f, o: v3 = [0.0, 0.0, 0.0], b
   }
 }
 
-pub kind Keep @World (pose: xf@World>World, part: f, o: v3 = [0.0, 0.0, 0.0], bx: v3 = [0.0, 0.0, 0.0], by: v3 = [0.0, 0.0, 0.0], bz: v3 = [0.0, 0.0, 0.0], y0: f = 0.0, y1: f = 0.0, gtop: f = 0.0, geave: f = 0.0, pw: f = 0.0, pointy: f = 0.0, style: f = 0.0, rows: f = 0.0, a: v3 = [0.0, 0.0, 0.0], b: v3 = [0.0, 0.0, 0.0], ra: f = 0.0, rb: f = 0.0, p0: v3 = [0.0, 0.0, 0.0], p1: v3 = [0.0, 0.0, 0.0], r: f = 0.0) {
+pub kind Keep @Shoal (pose: xf@Shoal>World, part: f, o: v3 = [0.0, 0.0, 0.0], bx: v3 = [0.0, 0.0, 0.0], by: v3 = [0.0, 0.0, 0.0], bz: v3 = [0.0, 0.0, 0.0], y0: f = 0.0, y1: f = 0.0, gtop: f = 0.0, geave: f = 0.0, pw: f = 0.0, pointy: f = 0.0, style: f = 0.0, rows: f = 0.0, a: v3 = [0.0, 0.0, 0.0], b: v3 = [0.0, 0.0, 0.0], ra: f = 0.0, rb: f = 0.0, p0: v3 = [0.0, 0.0, 0.0], p1: v3 = [0.0, 0.0, 0.0], r: f = 0.0) {
   surface(u, v) grid 36x48 {
     if part < 0.5 { shape_KeepMound(u, v, o, bx, by, bz) }
     else if part < 1.5 { shape_KeepTier(u, v, o, bx, by, bz, y0, y1, gtop, geave, pw, pointy) }

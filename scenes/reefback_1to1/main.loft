@@ -7,7 +7,7 @@ use self::mask_rig::{Helmet, Nirami, Greave, Glove, Keep, assemble_mask}
 use self::stilt_rig::{Urchin, ShrineWalls, Bristle, StiltLeg, Mourner, Torii, Lantern, assemble_stilt}
 use self::stage_rig::{Timber, Rig, Canvas, sloop}
 
-camera Main { eye: [84.0, 14.0, 0.0]@World, at: [0.0, 5.5, 0.0]@World, fov: 34deg }
+camera Main { eye: [84.0, 11.0, 0.0]@World, at: [0.0, 5.5, 0.0]@World, fov: 34deg }
 
 build {
   # A forward apex enlarges the whorl without enlarging its neighbours.
@@ -27,5 +27,5 @@ world ReefCasters { things: [CliffShell, CliffLeg, CliffCoil, CliffFace, CliffEy
 
 schedule Main {
   use_camera(Main)
-  reefback_woodblock_passes(Fleet, ReefCasters)
+  reefback_woodblock_passes(Fleet, ReefCasters, sun_x: 0.0)
 }

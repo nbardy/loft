@@ -1,4 +1,4 @@
-use self::surf::{Foam}
+use self::surf::{Foam, Shoal}
 # The Reefback Titan's `islander` (Center Hermit Islander), a 1-to-1 port of the Phase-5 TS crab to Loft v1
 # `surface(u, v)` kinds, in the woodblock print (`reefback_woodblock_passes`).
 #
@@ -437,7 +437,6 @@ fn ink_Crown(uv: v2, p: p3@Crab, lines: f) -> Bsdf {
 fn shape_Plinth(u: f, v: f, a: v3, b: v3, ra: f, rb: f, up: v3) -> p3@Crab { cone_pt(a, b, ra, rb, up, u, v) }
 fn ink_Plinth(uv: v2, p: p3@Crab) -> Bsdf = lambert(mix(INK_CREAM, INK_STONE, 1.0 - cutw(abs(fract(p.y * 4.5 + sin(p.x * 6.0) * 0.15) - 0.5), 0.08, 0.02)))
 
-# ---- the sea: exact WOODBLOCK_SEA swell lines ----
 
 
 # The lineup's single lens (lineup_shots.ts): 1.2 x 30 ahead of the crab, aimed at 3.4 + 1.5, fovY 0.4 rad.
@@ -485,14 +484,15 @@ build fn islander_rows(pose: xf@Crab>World) {
   emit HermitLeg(part: 4.0, pose: pose, o: [6.72577, 0.07263, -1.08913], ho: [0.59843, -0.16909, 0.78313], hw: [-0.79698, -0.02575, 0.60345], hs: [-0.08187, -0.98526, -0.15017], length: 2.06625, curl: 0.800, taper: 0.160, girth: 0.19800, look: 1.0)
   emit HermitLeg(part: 4.0, pose: pose, o: [4.95000, 0.20000, -0.15000], ho: [0.24140, 0.03913, 0.96964], hw: [0.02342, 0.99866, -0.04613], hs: [-0.97014, 0.03384, 0.24016], length: 2.30000, curl: 1.900, taper: 0.300, girth: 0.12000, look: 2.0)
   emit HermitLeg(part: 4.0, pose: pose, o: [4.95000, 0.20000, -0.85000], ho: [0.24140, -0.23036, -0.94269], hw: [0.02342, 0.97252, -0.23165], hs: [0.97014, 0.03384, 0.24016], length: 2.30000, curl: 1.900, taper: 0.300, girth: 0.12000, look: 2.0)
+  # Aim the lid frames across the mouth so the hermit watches the near boat.
   emit Dandy(part: 0.0, pose: pose, base: [4.45000, 0.85000, 0.50000], mid: [5.00000, 2.79000, 0.49307], tip: [5.45000, 3.65000, 0.48739], r: 0.800)
-  emit Dandy(part: 1.0, pose: pose, tip: [5.45000, 3.65000, 0.48739], front: [0.61028, 0.54445, 0.57544], r: 0.800, gx: 0.03313, gy: 0.04410)
-  emit Dandy(part: 2.0, pose: pose, tip: [5.45000, 3.65000, 0.48739], side: [-0.72215, 0.08374, 0.68665], up: [-0.32566, 0.83460, -0.44428], front: [0.61028, 0.54445, 0.57544], angle: 0.47124, from: -1.0, r: 0.85600)
-  emit Dandy(part: 2.0, pose: pose, tip: [5.45000, 3.65000, 0.48739], side: [-0.72215, 0.08374, 0.68665], up: [-0.32566, 0.83460, -0.44428], front: [0.61028, 0.54445, 0.57544], angle: 1.00531, from: 1.0, r: 0.89600)
+  emit Dandy(part: 1.0, pose: pose, tip: [5.45000, 3.65000, 0.48739], front: [0.6, 0.0, -0.8], r: 0.800, gx: 0.03313, gy: 0.04410)
+  emit Dandy(part: 2.0, pose: pose, tip: [5.45000, 3.65000, 0.48739], side: [0.8, 0.0, 0.6], up: [0.0, 1.0, 0.0], front: [0.6, 0.0, -0.8], angle: 0.47124, from: -1.0, r: 0.85600)
+  emit Dandy(part: 2.0, pose: pose, tip: [5.45000, 3.65000, 0.48739], side: [0.8, 0.0, 0.6], up: [0.0, 1.0, 0.0], front: [0.6, 0.0, -0.8], angle: 1.00531, from: 1.0, r: 0.89600)
   emit Dandy(part: 0.0, pose: pose, base: [4.35000, 0.85000, -1.60000], mid: [4.84500, 2.32250, -1.79070], tip: [5.25000, 2.80000, -1.94672], r: 0.620)
-  emit Dandy(part: 1.0, pose: pose, tip: [5.25000, 2.80000, -1.94672], front: [0.57626, 0.53641, 0.61659], r: 0.620, gx: 0.02925, gy: 0.04105)
-  emit Dandy(part: 2.0, pose: pose, tip: [5.25000, 2.80000, -1.94672], side: [-0.69038, -0.08425, 0.71853], up: [-0.43738, 0.83974, -0.32178], front: [0.57626, 0.53641, 0.61659], angle: 0.47124, from: -1.0, r: 0.66340)
-  emit Dandy(part: 2.0, pose: pose, tip: [5.25000, 2.80000, -1.94672], side: [-0.69038, -0.08425, 0.71853], up: [-0.43738, 0.83974, -0.32178], front: [0.57626, 0.53641, 0.61659], angle: 1.53938, from: 1.0, r: 0.69440)
+  emit Dandy(part: 1.0, pose: pose, tip: [5.25000, 2.80000, -1.94672], front: [0.6, 0.0, -0.8], r: 0.620, gx: 0.02925, gy: 0.04105)
+  emit Dandy(part: 2.0, pose: pose, tip: [5.25000, 2.80000, -1.94672], side: [0.8, 0.0, 0.6], up: [0.0, 1.0, 0.0], front: [0.6, 0.0, -0.8], angle: 0.47124, from: -1.0, r: 0.66340)
+  emit Dandy(part: 2.0, pose: pose, tip: [5.25000, 2.80000, -1.94672], side: [0.8, 0.0, 0.6], up: [0.0, 1.0, 0.0], front: [0.6, 0.0, -0.8], angle: 1.08, from: 1.0, r: 0.69440)
   emit Dandy(part: 3.0, pose: pose, hinge: [4.75000, -0.30000, 0.48000], tip: [5.32000, -1.13400, 0.28800], s: 1.0)
   emit Dandy(part: 3.0, pose: pose, hinge: [4.75000, -0.30000, -0.48000], tip: [5.32000, -1.13400, -0.28800], s: -1.0)
   emit ShellLight(part: 0.0, pose: pose, foot: [-0.97840, 3.54685, -0.98441], axis: [0.11898, 0.99288, 0.00635], height: 1.600)
@@ -639,7 +639,7 @@ build fn islander_rows(pose: xf@Crab>World) {
 # ---- END GENERATED ----
 
 pub build fn assemble_islander(origin: v3, turn: f) {
-  let mount: xf@World>World = place([origin]@World, turn)
+  let mount: xf@Shoal>World = place([origin]@World, turn)
   let crab = place([origin + [0.0, RIDE, 0.0]]@World, turn - 1.19)
   emit Hermit(part: 0.0, pose: crab)
   emit Whorl(part: 0.0, pose: crab)
