@@ -10,3 +10,11 @@ Dark ink architecture and boots, middle jade cloth and cedar, bright honey faces
 Keep roughly 40% calm in floors, sky and walls. Cyan spill belongs to the racks.
 Amber light should catch bevels and turn around cheeks.
 Baseline source 43a12fca. Courtyard already exceeds target at 2.4142.
+
+Observed on Apple M4, 1280×720 per panel. The stack is about 73 px in the lift (5.7%, wider than predicted), only ~35 px in the swing. Bright wall strips and the specular rack hotspot win instead. Robin's brim hides his one visible eye. Sam's shoulders look disconnected. The boots overlap midair like a seated commuter. The workshop reads as a flat painted grid, the mascot's face has white pinpricks, the cheeks and tongue are barely separated.
+
+## 2026-12-12 15:37:27 KST · Sculpt and silhouette
+Keep every camera fixed. Enlarge the two small heads by ~50%, give Robin a readable smirk, swept plume, and eye whites. Carry a strung bow on his back. Open up the boots at the bottom of the arc. Use rounded intersection of slab and radial field on the plinth to predict L <= 2 without scaling distances. Reject a zoom because it hides the actual change. Check neutral shape before lighting.
+
+First check exposed a second bound at 2.15, matching the tapered pots (2 + 0.06/0.4). Replace capsule planters, which bury their bases, with flat-bottomed terracotta and a projecting lip. No render of the intermediate bound.
+Clay result at 1 and 5.75 s. Shoulders now meet the sweater, the feather and forward eyes read. Both human mouths are still buried in the smooth union of cranium and jaw. The mascot's faceted eye arcs and the conical bush stand out. Courtyard now 2.0000.

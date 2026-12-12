@@ -3,6 +3,8 @@
 # local rig frames (pelvis origin, +y up, +z the way the character faces, +x its left hand).
 # `cpu_preview.py` translates this file line-for-line into NumPy, so keep one statement per line.
 
+use stdlib::sdf::solid::{smax}
+
 pub fn sph(p: rgb, r: f) -> f = length(p) - r
 
 # Same 1-Lipschitz bound as stdlib::sdf::solid::ellipsoid (scaled by the smallest semiaxis).
@@ -30,9 +32,9 @@ pub fn rbox(p: rgb, half: rgb, r: f) -> f {
 
 # Upright cylinder of radius r and half-height h, edges rounded by e.
 pub fn cyl(p: rgb, r: f, h: f, e: f) -> f {
-  let dx = length([p.x, 0.0, p.z]) - r + e
-  let dy = abs(p.y) - h + e
-  length([max(dx, 0.0), max(dy, 0.0), 0.0]) + min(max(dx, dy), 0.0) - e
+  # A smooth intersection keeps the rim tangent without adding the
+  # independent bounds of the inside and outside terms of an exact SDF.
+  smax(length([p.x, 0.0, p.z]) - r, abs(p.y) - h, e)
 }
 
 # Rotations used as rigid changes of frame (distance preserving, so Lipschitz stays 1).

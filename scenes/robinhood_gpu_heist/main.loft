@@ -7,7 +7,7 @@
 # Characters are posed in local rig frames by keyed functions of `now()`; `cpu_preview.py` translates
 # these same functions to NumPy for the CPU contact sheet, so keep one statement per line.
 use self::kit::{sph, ell, cap, tap, rbox, cyl, ry, rx, rz, ik_mid, ik_end, win, hash1}
-use stdlib::sdf::solid::{smin, smax, sphere, capsule, round_cone, ellipsoid, round_box}
+use stdlib::sdf::solid::{smin, smax, sphere, capsule, round_cone, bezier_cone, ellipsoid, round_box}
 use stdlib::materials::bsdf::{ggx, coat, sheen, sss, emit_lobe}
 use stdlib::integrators::direct::{sun_sky}
 
@@ -80,15 +80,15 @@ fn rb_lean(t: f) -> f = rb_seqf(0.50, 0.32, 0.30, 0.05, 0.22, t) + 0.13 * rb_thr
 fn rb_trail(t: f) -> f = rb_seqf(0.12, 0.18, 0.75, 0.95, 0.22, t) + 0.25 * sin(3.14159265 * clamp((t - 2.6) / 2.4, 0.0, 1.0)) * rb_swing_w(t)
 
 # Head turn: sly glance back at Sam, grin at camera mid-swing, then eyes on the mascot.
-fn rb_look(t: f) -> f = rb_seqf(0.0, 0.85, 0.0, -0.45, 0.6, t)
+fn rb_look(t: f) -> f = rb_seqf(0.0, -0.34, 0.0, -0.82, -0.38, t)
 
 # Where the blade stack rides in Robin's frame (aloft in his left hand during the swing).
-fn rb_carry(t: f) -> rgb = mix(rb_seq([0.0, 0.30, 0.55], [0.0, 0.26, 0.36], [0.0, 0.30, 0.32], [0.22, 0.95, 0.30], [0.0, 0.30, 0.40], t), [0.0, 0.44, 0.62], rb_thrust(t))
+fn rb_carry(t: f) -> rgb = mix(rb_seq([0.0, 0.30, 0.55], [0.0, 0.26, 0.36], [0.0, 0.30, 0.32], [0.22, 0.92, 0.417], [0.0, 0.30, 0.40], t), [0.0, 0.44, 0.62], rb_thrust(t))
 
 fn rb_hand_goal(side: f, t: f) -> rgb {
   let c = rb_carry(t)
   let grip = c + [0.19 * side, 0.0, 0.0]
-  let swing = select([-0.10, 1.00, 0.0], c - [0.0, 0.13, 0.0], side > 0.0)
+  let swing = select([-0.10, 1.00, 0.0], c - [0.0, 0.126, 0.0], side > 0.0)
   let reach = [0.13 * side, 0.30, 0.55]
   let base = rb_seq(reach, grip, grip, swing, grip, t)
   let tada = select([-0.22, 0.06, 0.20], [0.50, 0.62, 0.22], side > 0.0)
@@ -112,7 +112,7 @@ fn rb_foot_goal(side: f, t: f) -> rgb {
   let sws = sin(3.14159265 * clamp((t - 2.6) / 2.4, 0.0, 1.0))
   # Tucked swing legs (feet at -0.58/-0.52, was -0.72/-0.66): passing the vault edge at x = -0.95 the
   # pendulum root is only 0.76 m up, and the hanging boots scraped 4 cm into the deck.
-  let swing = select([-0.10, -0.58, 0.16 + 0.15 * sws], [0.10, -0.52, 0.28 + 0.15 * sws], side > 0.0)
+  let swing = select([-0.10, -0.58, 0.16 - 0.50 * sws], [0.10, -0.52, 0.28 + 0.33 * sws], side > 0.0)
   let kneel = select([-0.12, 0.08 - root_y, -0.40], [0.12, 0.07 - root_y, 0.36], side > 0.0)
   rb_seq(reach, hug, run, swing, kneel, t)
 }
@@ -528,7 +528,9 @@ kind Courtyard @World () {
     # Timber community podium (top at y = 0.30) the mascot stands on.
     let podium = cyl(p - [3.0, 0.15, 0.05], 0.58, 0.15, 0.03)
     let crates = min(min(rbox(p - [4.40, 0.25, -1.30], [0.25, 0.25, 0.25], 0.02), rbox(ry(p - [4.95, 0.21, -0.95], 0.4), [0.21, 0.21, 0.21], 0.02)), rbox(ry(p - [4.45, 0.72, -1.32], -0.25), [0.22, 0.22, 0.22], 0.02))
-    let pots = min(tap(p, [1.55, 0.0, -1.95], [1.55, 0.40, -1.95], 0.15, 0.21), tap(p, [5.75, 0.0, 0.55], [5.75, 0.36, 0.55], 0.13, 0.18))
+    # Flat bases sit on the planks. The rolled lip supports the leaf clusters.
+    let pot = min(cyl(p - [1.55, 0.21, -1.95], 0.17, 0.21, 0.03), cyl(p - [1.55, 0.43, -1.95], 0.21, 0.055, 0.025))
+    let pots = min(pot, cyl(p - [5.75, 0.23, 0.55], 0.17, 0.23, 0.03))
     let bush_a = smin(smin(sph(p - [1.55, 0.78, -1.95], 0.30), sph(p - [1.38, 0.66, -1.80], 0.22), 0.1), smin(sph(p - [1.72, 0.70, -1.85], 0.22), sph(p - [1.55, 1.02, -2.0], 0.2), 0.1), 0.1)
     let bush_b = smin(sph(p - [5.75, 0.68, 0.55], 0.26), sph(p - [5.62, 0.86, 0.48], 0.18), 0.1)
     let post = cap(p, [5.5, 0.0, 1.0], [5.5, 2.05, 1.0], 0.045)
@@ -580,15 +582,15 @@ kind Robin @World () {
     # World-space bound before the time-dependent rotation keeps every member's extent proof finite.
     let bnd = sphere(q - [rb_root(t)]@World, 1.30)
     let lean = rb_lean(t)
-    let hc = rx([0.0, 0.665, 0.03], lean)
+    let hc = rx([0.0, 0.715, 0.03], lean)
     let nb = rx([0.0, 0.44, -0.01], lean)
     # Frames: rig (pelvis, +z facing), torso (leaned), head (look turn + slight nod), mirrored face,
     # cap (tilted 0.25 rad so the point rides up and back), cape (hinged at the shoulders, dragged back).
     map rig = q |> move(o - [rb_root(t)]@World) |> rot_y(-rb_yaw(t)) |> rot_x(rb_pitch(t))
     map torso = rig.p |> rot_x(lean)
-    map head = rig.p |> move(rig.pt(0.0, 0.0, 0.0) - rig.pt(hc.x, hc.y, hc.z)) |> rot_y(-rb_look(t)) |> rot_x(0.08)
+    map head = rig.p |> move(rig.pt(0.0, 0.0, 0.0) - rig.pt(hc.x, hc.y, hc.z)) |> rot_y(-rb_look(t)) |> rot_x(-0.12)
     map face = head.p |> mirror_x
-    map hatf = head.p |> move(head.pt(0.0, 0.0, 0.0) - head.pt(0.0, 0.088, -0.005)) |> rot_x(0.25)
+    map hatf = head.p |> move(head.pt(0.0, 0.0, 0.0) - head.pt(0.0, 0.153, -0.008)) |> rot_x(-0.09)
     map capef = torso.p |> move(torso.pt(0.0, 0.0, 0.0) - torso.pt(0.0, 0.42, -0.13)) |> rot_x(rb_trail(t))
     let lp = rig.p
     let tp = torso.p
@@ -616,24 +618,31 @@ kind Robin @World () {
     let fletch = min(min(round_cone(tp, torso.pt(-0.145, 0.64, -0.218), torso.pt(-0.155, 0.72, -0.222), 0.018m, 0.004m), round_cone(tp, torso.pt(-0.065, 0.65, -0.208), torso.pt(-0.058, 0.73, -0.211), 0.018m, 0.004m)), round_cone(tp, torso.pt(-0.13, 0.62, -0.262), torso.pt(-0.13, 0.70, -0.278), 0.018m, 0.004m))
     # Head: rogue's pointed nose, elfin ears, sly arched brows, moustache, pointed goatee, smirk.
     # Feature depths sit on the skull ellipsoid surface z(x, y) so nothing floats.
-    let skull = smin(ellipsoid(hp - head.pt(0.0, 0.0, 0.0), [0.102, 0.120, 0.110]), ellipsoid(hp - head.pt(0.0, -0.062, 0.028), [0.074, 0.058, 0.074]), 0.05)
-    let nose = smin(ellipsoid(hp - head.pt(0.0, -0.008, 0.110), [0.020, 0.034, 0.028]), sphere(hp - head.pt(0.0, -0.030, 0.127), 0.017), 0.015)
-    let ears = round_cone(fp, face.pt(0.096, 0.0, -0.005), face.pt(0.128, 0.048, -0.030), 0.022m, 0.005m)
+    let skull = smin(ellipsoid(hp - head.pt(0.0, 0.0, 0.0), [0.1652, 0.1944, 0.1782]), ellipsoid(hp - head.pt(0.0, -0.1004, 0.0454), [0.1199, 0.094, 0.1199]), 0.081)
+    let nose = smin(ellipsoid(hp - head.pt(0.0, -0.013, 0.1782), [0.0324, 0.0551, 0.0454]), sphere(hp - head.pt(0.0, -0.0486, 0.2057), 0.0275), 0.0243)
+    let ears = round_cone(fp, face.pt(0.1555, 0.0, -0.0081), face.pt(0.2074, 0.0778, -0.0486), 0.0356m, 0.0081m)
     let neck = capsule(lp, rig.pt(nb.x, nb.y, nb.z), rig.pt(hc.x, hc.y - 0.09, hc.z - 0.01), 0.048)
     let face_d = smin(smin(smin(skull, nose, 0.02), ears, 0.012), neck, 0.03)
-    let eyes = ellipsoid(fp - face.pt(0.040, 0.020, 0.093), [0.015, 0.019, 0.012])
-    let brows = capsule(fp, face.pt(0.018, 0.050, 0.100), face.pt(0.062, 0.064, 0.067), 0.0085)
-    let stache = capsule(fp, face.pt(0.006, -0.040, 0.110), face.pt(0.050, -0.055, 0.086), 0.0085)
-    let goatee = round_cone(hp, head.pt(0.0, -0.095, 0.086), head.pt(0.0, -0.165, 0.060), 0.024m, 0.005m)
-    let grin = capsule(hp, head.pt(-0.028, -0.062, 0.092), head.pt(0.036, -0.053, 0.088), 0.0065)
-    let hair = smax(smax(ellipsoid(hp - head.pt(0.0, 0.03, -0.025), [0.108, 0.105, 0.108]), hcd.z - 0.045, 0.02), -(hcd.y + 0.07), 0.02)
+    # Eyes project beyond the cheek. A single asymmetric sweep lifts the smile at screen right.
+    let whites = ellipsoid(fp - face.pt(0.066, 0.031, 0.157), [0.041, 0.047, 0.026])
+    let eyes = sphere(fp - face.pt(0.061, 0.027, 0.18), 0.023)
+    let glint = sphere(fp - face.pt(0.055, 0.037, 0.199), 0.007)
+    let brows = bezier_cone(fp, face.pt(0.027, 0.08, 0.163), face.pt(0.07, 0.121, 0.142), face.pt(0.113, 0.08, 0.104), 0.014, 0.006)
+    let stache = bezier_cone(fp, face.pt(0.006, -0.065, 0.184), face.pt(0.063, -0.061, 0.169), face.pt(0.102, -0.045, 0.128), 0.017, 0.004)
+    let goatee = round_cone(hp, head.pt(0.0, -0.15, 0.137), head.pt(0.0, -0.235, 0.10), 0.038m, 0.006m)
+    let grin = bezier_cone(hp, head.pt(-0.054, -0.09, 0.156), head.pt(0.013, -0.145, 0.18), head.pt(0.084, -0.069, 0.14), 0.012, 0.008)
+    let hair = smax(smax(ellipsoid(hp - head.pt(0.0, 0.0486, -0.0405), [0.175, 0.1701, 0.175]), hcd.z - 0.0729, 0.0324), -(hcd.y + 0.1134), 0.0324)
     # Pointed Robin Hood cap with an upturned brim and peak; red feather.
-    let crown = smax(ellipsoid(kp - hatf.pt(0.0, 0.0, 0.0), [0.118, 0.090, 0.160]), -(kc.y + 0.005), 0.012)
-    let hat_tip = round_cone(kp, hatf.pt(0.0, 0.01, -0.06), hatf.pt(0.0, 0.05, -0.25), 0.075m, 0.006m)
-    let brim = smax(ellipsoid(kp - hatf.pt(0.0, 0.0, 0.0), [0.128, 0.05, 0.172]), abs(kc.y - 0.005) - 0.022, 0.008)
-    let peak = round_cone(kp, hatf.pt(0.0, 0.0, 0.10), hatf.pt(0.0, 0.035, 0.215), 0.035m, 0.004m)
-    let hat = smin(smin(crown, hat_tip, 0.05), smin(brim, peak, 0.03), 0.01)
-    let feather = round_cone(kp, hatf.pt(0.105, 0.03, 0.02), hatf.pt(0.16, 0.24, -0.20), 0.016m, 0.003m)
+    let crown = smax(ellipsoid(kp - hatf.pt(0.0, 0.0, 0.0), [0.1912, 0.1458, 0.2592]), -(kc.y + 0.0081), 0.0194)
+    let hat_tip = round_cone(kp, hatf.pt(0.0, 0.0162, -0.0972), hatf.pt(0.0, 0.081, -0.25), 0.1215m, 0.0097m)
+    let brim = smax(ellipsoid(kp - hatf.pt(0.0, 0.0, 0.0), [0.2074, 0.081, 0.2786]), abs(kc.y - 0.0081) - 0.0356, 0.013)
+    let peak = round_cone(kp, hatf.pt(0.0, 0.0, 0.162), hatf.pt(0.0, 0.0567, 0.3483), 0.0567m, 0.0065m)
+    let hat = smin(smin(crown, hat_tip, 0.081), smin(brim, peak, 0.0486), 0.0162)
+    # Broad vane with a fine trailing tip, legible even across the chasm.
+    let feather = bezier_cone(kp, hatf.pt(-0.15, 0.03, 0.01), hatf.pt(-0.22, 0.34, -0.12), hatf.pt(-0.29, 0.32, -0.45), 0.034, 0.006)
+    let vane = bezier_cone(kp, hatf.pt(-0.175, 0.13, -0.05), hatf.pt(-0.23, 0.32, -0.15), hatf.pt(-0.27, 0.31, -0.37), 0.052, 0.016)
+    let bow = bezier_cone(tp, torso.pt(-0.31, 0.73, -0.31), torso.pt(0.0, 0.28, -0.055), torso.pt(0.31, -0.17, -0.31), 0.017, 0.014)
+    let cord = capsule(tp, torso.pt(-0.31, 0.73, -0.31), torso.pt(0.31, -0.17, -0.31), 0.004)
     # Arms (IK, elbows out-down-back) with leather bracers and gloves.
     let sl = rb_shoulder(1.0, t)
     let sr = rb_shoulder(-1.0, t)
@@ -651,7 +660,7 @@ kind Robin @World () {
     # round_cone's analysed body would see a possible zero-length bone). Two radii give the taper.
     let sleeves = min(capsule(lp, slp, elp, 0.051), capsule(lp, srp, erp, 0.051))
     let bracers = min(capsule(lp, elp, hlp, 0.043), capsule(lp, erp, hrp, 0.043))
-    let gloves = min(sphere(lp - hlp, 0.044), sphere(lp - hrp, 0.044))
+    let gloves = min(ellipsoid(lp - hlp, [0.055, 0.057, 0.07]), ellipsoid(lp - hrp, [0.055, 0.057, 0.07]))
     # Legs (IK): olive tights, tall boots with flared cuffs and pointed toes.
     let fl = rb_foot(1.0, t)
     let fr = rb_foot(-1.0, t)
@@ -689,11 +698,15 @@ kind Robin @World () {
       max(fletch, bnd) with cloth([0.92, 0.90, 0.85], p, nw)
       max(buckle, bnd) with ggx([0.95, 0.74, 0.32], 0.25, 1.0)
       max(face_d, bnd) with skin([0.80, 0.53, 0.38], p, nw)
+      max(whites, bnd) with glossy([1.0, 0.93, 0.77], p, nw)
+      max(glint, bnd) with glow(rgb(2.0))
+      max(bow, bnd) with mat([0.57, 0.22, 0.048], 0.41, 0.0, p, nw)
+      max(cord, bnd) with cloth([0.83, 0.65, 0.31], p, nw)
       max(eyes, bnd) with ggx([0.015, 0.012, 0.01], 0.12, 0.0) + coat(1.0, 0.03)
       max(min(min(brows, stache), min(goatee, hair)), bnd) with mat([0.21, 0.11, 0.045], 0.6, 0.0, p, nw)
       max(grin, bnd) with mat([0.30, 0.07, 0.05], 0.5, 0.0, p, nw)
       max(hat, bnd) with cloth([0.15, 0.44, 0.10], p, nw)
-      max(feather, bnd) with cloth([0.82, 0.10, 0.05], p, nw)
+      max(min(feather, vane), bnd) with cloth([0.82, 0.10, 0.05], p, nw)
     }
   }
 }
@@ -707,7 +720,7 @@ kind Sam @World () {
     let o = [0.0, 0.0, 0.0]@World
     let bnd = sphere(q - [sam_root(t)]@World, 1.25)
     let lean = sam_lean(t)
-    let hc = rx([0.0, 0.735, 0.02], lean)
+    let hc = rx([0.0, 0.715, 0.02], lean)
     let nb = rx([0.0, 0.45, 0.0], lean)
     let tcen = sam_tablet(t)
     map rig = q |> move(o - [sam_root(t)]@World) |> rot_y(-sam_yaw(t))
@@ -722,7 +735,7 @@ kind Sam @World () {
     let hcd = coords(hp)
     let fp = face.p
     # Slender charcoal crewneck: chest, waist, hem band, crew collar, long sleeves.
-    let chest = ellipsoid(tp - torso.pt(0.0, 0.33, 0.0), [0.185, 0.15, 0.11])
+    let chest = ellipsoid(tp - torso.pt(0.0, 0.33, 0.0), [0.227, 0.175, 0.132])
     let waist = round_cone(tp, torso.pt(0.0, 0.0, 0.0), torso.pt(0.0, 0.32, 0.0), 0.13m, 0.15m)
     let hem = ellipsoid(tp - torso.pt(0.0, 0.02, 0.0), [0.15, 0.08, 0.115])
     let collar = smax(ellipsoid(tp - torso.pt(0.0, 0.47, 0.0), [0.072, 0.03, 0.068]), -(tc.y - 0.455), 0.01)
@@ -740,8 +753,8 @@ kind Sam @World () {
     let elp = rig.pt(el.x, el.y, el.z)
     let erp = rig.pt(er.x, er.y, er.z)
     # Limb segments are capsules (see Robin): certified 1-Lipschitz with IK endpoints.
-    let sleeves = min(min(capsule(lp, slp, elp, 0.046), capsule(lp, elp, hlp, 0.039)), min(capsule(lp, srp, erp, 0.046), capsule(lp, erp, hrp, 0.039)))
-    let top = smin(sweater, sleeves, 0.03)
+    let sleeves = min(min(capsule(lp, slp, elp, 0.064), capsule(lp, elp, hlp, 0.039)), min(capsule(lp, srp, erp, 0.064), capsule(lp, erp, hrp, 0.039)))
+    let top = smin(sweater, sleeves, 0.067)
     let hands = min(sphere(lp - hlp, 0.040), sphere(lp - hrp, 0.040))
     # Jeans and white sneakers.
     let fl = sam_foot(1.0, t)
@@ -758,18 +771,18 @@ kind Sam @World () {
     let shoes = min(round_box(lp - rig.pt(fl.x, fl.y - 0.025, fl.z + 0.05), [0.052, 0.04, 0.12], 0.035), round_box(lp - rig.pt(fr.x, fr.y - 0.025, fr.z + 0.05), [0.052, 0.04, 0.12], 0.035))
     # Clean geometric head, big cartoon eyes (whites + pupils), short swept hair with a quiff.
     let sk = sam_shock(t)
-    let skull = smin(ellipsoid(hp - head.pt(0.0, 0.0, 0.0), [0.098, 0.125, 0.108]), ellipsoid(hp - head.pt(0.0, -0.065, 0.025), [0.072, 0.06, 0.075]), 0.05)
-    let nose = ellipsoid(hp - head.pt(0.0, -0.012, 0.106), [0.016, 0.032, 0.022])
-    let ears = ellipsoid(fp - face.pt(0.097, 0.0, -0.005), [0.018, 0.032, 0.022])
+    let skull = smin(ellipsoid(hp - head.pt(0.0, 0.0, 0.0), [0.146, 0.1862, 0.1609]), ellipsoid(hp - head.pt(0.0, -0.0969, 0.0372), [0.1073, 0.0894, 0.1118]), 0.0745)
+    let nose = ellipsoid(hp - head.pt(0.0, -0.0179, 0.1579), [0.0238, 0.0477, 0.0328])
+    let ears = ellipsoid(fp - face.pt(0.1445, 0.0, -0.0075), [0.0268, 0.0477, 0.0328])
     let neck = capsule(lp, rig.pt(nb.x, nb.y, nb.z), rig.pt(hc.x, hc.y - 0.09, hc.z - 0.01), 0.045)
     let face_d = smin(smin(smin(skull, nose, 0.02), ears, 0.01), neck, 0.03)
-    let whites = ellipsoid(fp - face.pt(0.038, 0.022, 0.092), [0.022 * (1.0 + 0.3 * sk), 0.026 * (1.0 + 0.3 * sk), 0.012])
-    let pupils = sphere(fp - face.pt(0.038, 0.020, 0.103), 0.0095 * (1.0 - 0.25 * sk))
-    let brows = capsule(fp, face.pt(0.016, 0.052 + 0.012 * sk, 0.100 - 0.008 * sk), face.pt(0.060, 0.056 + 0.012 * sk, 0.074 - 0.012 * sk), 0.0075)
-    let mw = mix(0.026, 0.002, sk)
-    let my = -0.062 - 0.006 * sk
-    let mouth = capsule(hp, head.pt(-mw, my, 0.094), head.pt(mw, my, 0.094), mix(0.0055, 0.017, sk))
-    let hair = min(smax(ellipsoid(hp - head.pt(0.0, 0.04, -0.012), [0.106, 0.105, 0.112]), -(hcd.y - 0.03 - 0.25 * hcd.z), 0.02), round_cone(hp, head.pt(-0.05, 0.10, 0.06), head.pt(0.05, 0.125, 0.09), 0.04m, 0.025m))
+    let whites = ellipsoid(fp - face.pt(0.0566, 0.0328, 0.147), [0.0328 * (1.0 + 0.3 * sk), 0.0387 * (1.0 + 0.3 * sk), 0.0179])
+    let pupils = sphere(fp - face.pt(0.0566, 0.0298, 0.166), 0.017 * (1.0 - 0.25 * sk))
+    let brows = capsule(fp, face.pt(0.0238, 0.0775 + 0.0179 * sk, 0.149 - 0.0119 * sk), face.pt(0.0894, 0.0834 + 0.0179 * sk, 0.1103 - 0.0179 * sk), 0.0112)
+    let mw = mix(0.0387, 0.003, sk)
+    let my = -0.0924 - 0.0089 * sk
+    let mouth = capsule(hp, head.pt(-mw, my, 0.150), head.pt(mw, my, 0.150), mix(0.0082, 0.0253, sk))
+    let hair = min(smax(ellipsoid(hp - head.pt(0.0, 0.0596, -0.0179), [0.1579, 0.1565, 0.1669]), -(hcd.y - 0.0447 - 0.25 * hcd.z), 0.0298), round_cone(hp, head.pt(-0.0745, 0.149, 0.0894), head.pt(0.0745, 0.1862, 0.1341), 0.0596m, 0.0372m))
     let tablet = round_box(pad.p - pad.pt(0.0, 0.0, 0.0), [0.11, 0.0075, 0.075], 0.006)
     let tv = coords(pad.p)
     union(0.005) {
@@ -897,5 +910,5 @@ schedule Main {
   find_shadow_map(Vault, Courtyard, Rope, Robin, Sam, HuggingFace, Blades, size: 2048)
   tile_classify(Vis64, tile: 8)
   shade_tiles(Vis64, light: sun_sky, sun: [0.50, 0.80, 0.33], contact: true)
-  tonemap_aces(ColorHdr, sky: heist_sky)
+  tonemap_aces(ColorHdr, sky: heist_sky, aa: true)
 }
