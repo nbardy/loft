@@ -307,7 +307,7 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
     let side = hit.id-LEFT_EYE;
     let q = p-{{EMBER_CENTER}}(side);
     var emit = 1.9*{{EYE_EMISSION}}(q);
-    if round({{PRESET}}())==6. && !carving() { emit = molten_eye(q,fp,{{LAVA_FILL}}(),side); }
+    if round({{PRESET}}())==6. && !carving() { emit = smoothstep(0.,.20,{{LAVA_FILL}}())*molten_eye(q,fp,{{LAVA_FILL}}(),side); }
     if round({{PRESET}}())==9. {
       let signal = {{SIGNALS}}();
       let pitch = signal.z;

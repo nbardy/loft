@@ -29,3 +29,10 @@ Observed — all three measured bounds held at 1.0000, 1.1330 and 1.3700. The pr
 
 Hypothesis — preset 6 and epic_movie both use glass_macro, bypassing the composite satin controls. Apply the Loft satin roughness before the existing variance fold on default tumbled glass. Let the signed fault distance drive irregular shell ridges and open a small subset of hot joints only on the large stones. Target 0.14–0.23 perceptual roughness on polished areas and a dark lower sill around a textured red-orange throat. Eliminate rest emission. Keep optical F0 and the two moment banks.
 Rejected a global blur and extra diffuse pigment because they would erase the quiet glass and the sharp mineral edges together. Use local-space thermal breakup, attenuate the direct jaw source outside the cavity, reduce red clipping and preserve white-hot eye cores.
+
+Observed — the eyes lead the roar again, the black sockets and forehead scar read at rest, and the glass retains the mineral detail. The lower lip reflects a white stripe, the throat looks stippled, and the blast still has a pink cast. Body fissures read better in the blast than during the roar.
+
+## 2026-12-12 15:40:45 KST — Vent, storm and depth
+
+Hypothesis — break the smooth cone by moving the ash boundary in 3D with height-dependent eddies. Feed a taller split fountain through the near ash, expose the launch paths and let the vent light scatter into its banks. Reduce broad cloud illumination and leave a cool break opposite the orange up-light. Reduce competing terrain slope and contrast, push successive ridges into cold ash, and lower the rim on the flanks away from the grab. Expect visible jet structure above both hands at 7.05 s and clear dark shoulder contours at 4.28 s.
+Rejected changing focal length, adding a screen glow or multiplying the current fire intensity because all retain the smooth funnel and the shoulder tangencies.
