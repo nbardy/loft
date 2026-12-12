@@ -690,7 +690,7 @@ build fn islander_rows(pose: xf@Crab>World) {
 # ---- END GENERATED ----
 
 build {
-  let crab = place([0.0, RIDE, 0.0]@World, 0.0)
+  let crab = place([0.0, RIDE, 0.0]@World, -0.99)
   emit Carapace(pose: crab)
   emit SpiralOutside(pose: crab)
   emit SpiralLip(pose: crab)

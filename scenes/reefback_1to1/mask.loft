@@ -15,7 +15,7 @@
 #   the tooth's drop is rounded over ~1/14 of a lame). Paint (`material`) keeps the TS's fract/abs/min exactly.
 # All parts are authored in crab coordinates and carried to the world by the body frame (o, bx, by, bz): `rigid(body)`.
 use stdlib::geometry::strand::{strand_v3}
-use stdlib::styles::reefback_woodblock::{reefback_woodblock_pigment, reefback_sunset_sky, reefback_sea_albedo, INK_BLACK, INK_CREAM, INK_BRICK, INK_BRICK_DARK, INK_LACQUER, INK_BARK, INK_MOSS, INK_MOSS_DEEP, INK_STONE}
+use stdlib::styles::reefback_woodblock::{reefback_woodblock_passes, reefback_sea_albedo, INK_BLACK, INK_CREAM, INK_BRICK, INK_BRICK_DARK, INK_LACQUER, INK_BARK, INK_MOSS, INK_MOSS_DEEP, INK_STONE}
 use stdlib::materials::bsdf::{lambert}
 
 # ---- numbers.ts (kabuto's carapace override) ----
@@ -130,7 +130,7 @@ fn leg_segs(m: f) -> f {
   1.0 - 0.375 * m + 0.3125 * m * m - 0.78125 * m * m * m + 0.125 * a * a + 0.46875 * a * a * a - 6.125 * b * b + 17.8125 * b * b * b
 }
 
-fn carry(o: v3, bx: v3, by: v3, bz: v3, l: v3) -> v3 { o + bx * l.x + by * l.y + bz * l.z }
+fn carry(o: v3, bx: v3, by: v3, bz: v3, l: v3) -> v3 { [1.0, 0.33, 3.5] + o + [-l.z, l.y, l.x] }
 
 # ---- ink.ts `cut` and the mask's paint helpers (material only: C0 allowed) ----
 fn ink_cut(x: f, at: f) -> f { smoothstep(at - 0.002, at + 0.002, x) }
@@ -671,15 +671,10 @@ build {
   emit Sun(dir: dir([0.15, 0.8, 0.6]@World), color: [1.0, 1.0, 1.0])
 }
 
-# `reefback_woodblock_passes(world, shadow)` takes one kind per slot (its Vis pass draws only `world`), so the
-# schedule is written out here with every kind listed: the same seven passes in the same order.
+world Court { things: [KabutoHull, Sode, Tassel, MaskFace, MaskEye, BrowPlate, Tusk, ArmouredLeg, GauntletArm, GauntletPalm, GauntletFinger, KeepMound, KeepTier, PineCone, PinePad, MaskSea] }
+world Armour { things: [KabutoHull, Sode, Tassel, MaskFace, MaskEye, BrowPlate, Tusk, ArmouredLeg, GauntletArm, GauntletPalm, GauntletFinger, KeepMound, KeepTier, PineCone, PinePad] }
+
 schedule Main {
   use_camera(Main)
-  cull_indirect(KabutoHull, Sode, Tassel, MaskFace, MaskEye, BrowPlate, Tusk, ArmouredLeg, GauntletArm, GauntletPalm, GauntletFinger, KeepMound, KeepTier, PineCone, PinePad, MaskSea)
-  render_bundle(Vis64) { draw_indirect(KabutoHull, Sode, Tassel, MaskFace, MaskEye, BrowPlate, Tusk, ArmouredLeg, GauntletArm, GauntletPalm, GauntletFinger, KeepMound, KeepTier, PineCone, PinePad, MaskSea) }
-  find_shadow_map(KabutoHull, Sode, Tassel, MaskFace, MaskEye, BrowPlate, Tusk, ArmouredLeg, GauntletArm, GauntletPalm, GauntletFinger, KeepMound, KeepTier, PineCone, PinePad, size: 1024)
-  tile_classify(Vis64, tile: 8)
-  shade_tiles(Vis64, light: reefback_woodblock_pigment, sun: [0.15, 0.8, 0.6])
-  outline_and_paper(ColorHdr)
-  tonemap_aces(ColorHdr, sky: reefback_sunset_sky)
+  reefback_woodblock_passes(Court, Armour)
 }

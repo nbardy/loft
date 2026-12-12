@@ -62,6 +62,9 @@ const FLOOR: f = -1.7
 # ---------------------------------------------------------------------------------------------------------------
 # carapace/base.ts: a short fat strand, brick mottled, cream belly, a black rim line at sin = -0.15
 # ---------------------------------------------------------------------------------------------------------------
+# Rotate the whole rig together so the headland and the planted feet stay registered.
+fn audience(q: v3) -> v3 = [1.0 + 0.22 * q.x - 0.9755 * q.z, q.y, 0.9755 * q.x + 0.22 * q.z]
+
 kind Carapace @World (o: v3, bx: v3, by: v3, bz: v3) {
   surface(u, v) grid 40x40 {
     # spine through [-1.6, -0.1, 0], [1.7, 0.15, 0], [5, 0, 0] (crab x), carried by the body frame
@@ -70,7 +73,7 @@ kind Carapace @World (o: v3, bx: v3, by: v3, bz: v3) {
     let p2 = o + bx * 5.0
     let r = 4.1 * tip_round_s(u, 0.45) * tip_round_s(1.0 - u, 0.4)
     # girth 4.1, aspect 1.25 / 4.1, squareness 2.3 (expo = 2 / 2.3 - 1)
-    [strand_v3(thru3(u, p0, p1, p2), thru3_tan(u, p0, p1, p2), by, v, r, r * 0.304878, -0.130435)]@World
+    [audience(strand_v3(thru3(u, p0, p1, p2), thru3_tan(u, p0, p1, p2), by, v, r, r * 0.304878, -0.130435))]@World
   }
   material(p, n, uv) {
     let s = sin(uv.y * TAU)
@@ -115,7 +118,7 @@ kind LegBone @World (a: v3, b: v3, up: v3, m0: f, m1: f, k1: f, k2: f) {
     let m = m0 + (m1 - m0) * u
     let pinch = 1.0 - 0.3 * (bump(sabs(m - k1) / 0.05) + bump(sabs(m - k2) / 0.05))
     let r = leg_segs(m).o.x * 0.5 * pinch * tip_round_s(m, 0.05) * tip_point_s(1.0 - m, 0.1)
-    [strand_v3(a + (b - a) * u, b - a, up, v, r, r * 0.8, 0.0)]@World
+    [audience(strand_v3(a + (b - a) * u, b - a, up, v, r, r * 0.8, 0.0))]@World
   }
   material(p, n, uv) {
     let m = m0 + (m1 - m0) * uv.x
@@ -165,7 +168,7 @@ kind ArmBone @World (a: v3, b: v3, up: v3, m0: f, m1: f, knot: f, fat: f, g0: f,
   surface(u, v) grid 20x14 {
     let m = m0 + (m1 - m0) * u
     let r = fat * (g0 - g1 * m) * tip_round_s(m, 0.05) * tip_round_s(1.0 - m, 0.05)
-    [strand_v3(a + (b - a) * u, b - a, up, v, r, r, 0.0)]@World
+    [audience(strand_v3(a + (b - a) * u, b - a, up, v, r, r, 0.0))]@World
   }
   material(p, n, uv) {
     let m = m0 + (m1 - m0) * uv.x
@@ -217,7 +220,7 @@ kind GreatHand @World (w: v3, a: v3, o: v3, nrm: v3, len: f, fat: f) {
     let c = hand_spine(u, w, a, o, len, fat)
     let t = hand_spine(u + 0.002, w, a, o, len, fat) - hand_spine(u - 0.002, w, a, o, len, fat)
     let r = hand_keys(u).o.x * fat * tip_round_s(u, 0.12) * tip_round_s(1.0 - u, 0.04)
-    [strand_v3(c, t, nrm, v, r, r * 0.5, -0.090909)]@World
+    [audience(strand_v3(c, t, nrm, v, r, r * 0.5, -0.090909))]@World
   }
   material(p, n, uv) {
     let m = uv.x
@@ -263,7 +266,7 @@ kind Coil @World (fo: v3, fx: v3, fy: v3, fz: v3, bo: v3, bw: v3, bs: v3, lane: 
     let t = coil_world(u + 0.002, lane, k, q, rho0, taper, bo, bw, fo, fx, fy, fz) - coil_world(u - 0.002, lane, k, q, rho0, taper, bo, bw, fo, fx, fy, fz)
     let up = fx * bs.x + fy * bs.y + fz * bs.z
     let r = girth * (1.0 + u * (taper - 1.0)) * tip_point_s(1.0 - u, 0.12)
-    [strand_v3(c, t, up, v, r, r, 0.0)]@World
+    [audience(strand_v3(c, t, up, v, r, r, 0.0))]@World
   }
   material(p, n, uv) {
     lambert(mix(mix(ink_a, ink_b, ct(uv.x, e0, 0.003)), INK_BLACK, ct(uv.x, e1, 0.003)))
@@ -280,7 +283,7 @@ build fn coil(fo: v3, fx: v3, fy: v3, fz: v3, bo: v3, bw: v3, bs: v3, lane: v3, 
 kind CutterPalm @World (w: v3, along: v3, up: v3, len: f, fat: f) {
   surface(u, v) grid 24x20 {
     let r = fat * (0.55 + 0.3 * sin(u * 3.14159265)) * tip_round_s(u, 0.3) * tip_round_s(1.0 - u, 0.3)
-    [strand_v3(w + along * (len * u), along, up, v, r, r * 0.62, 0.0)]@World
+    [audience(strand_v3(w + along * (len * u), along, up, v, r, r * 0.62, 0.0))]@World
   }
   material(p, n, uv) {
     lambert(mix(mix(INK_BRICK, INK_CREAM, ct(-sin(uv.y * TAU), 0.3, 0.01)), INK_BLACK, 1.0 - ct(uv.x, 0.04, 0.003)))
@@ -290,7 +293,7 @@ kind CutterPalm @World (w: v3, along: v3, up: v3, len: f, fat: f) {
 # fiddler.ts `fiddlerAside` at rest (no wave, p = q = 0): wrist at [C.to - 0.2, 1.2, 4.1 0.55 + 3.8], the hand along
 # [-0.3, 0.92, 0.3], its face [0.7, 0, 0.7]; arm 1.12 g + 1.05 g from the shoulder [3.9, -0.1, 2.255], bend z + 0.6 y.
 build fn great_claw(o: v3) {
-  let g = 2.4
+  let g = 2.03
   let len = 3.6 * g
   let fat = 0.95 * g
   let shoulder = o + [3.9, -0.1, 2.255]
@@ -306,7 +309,7 @@ build fn great_claw(o: v3) {
   emit GreatHand(w: w, a: a, o: oo, nrm: nrm, len: len, fat: fat)
   # the dactyl: hinged at 0.55 of the hand, 0.45 fat out, gaping 0.12 at rest; spiralTube length 0.5 L, curl 0.75,
   # taper 0.22, girth 0.36 R, out [1, 0, 0], toward [0, -1, 0] (side [0, 0, -1]).
-  let gape = 0.12
+  let gape = 0.67
   let hinge = w + a * (len * 0.55) + oo * (fat * 0.45)
   let hx = a * cos(gape) + oo * sin(gape)
   let hy = oo * cos(gape) - a * sin(gape)
@@ -397,7 +400,7 @@ kind BrowHead @World (o: v3, fx: v3, fy: v3, fz: v3) {
     # `tall`: down below the middle, up above (a select in TS; smooth across a 0.02 band here)
     let by = ys * mix(head_down(), HR_UP, smoothstep(-0.02, 0.02, ys))
     let bz = zs * HR_OUT + head_relief(bx, by) * smoothstep(0.05, 0.45, zs)
-    [o + fx * bx + fy * by + fz * bz]@World
+    [audience(o + fx * bx + fy * by + fz * bz)]@World
   }
   material(p, n, uv) {
     let vv = dome_v(uv.y)
@@ -434,7 +437,7 @@ kind BrowHead @World (o: v3, fx: v3, fy: v3, fz: v3) {
 kind EyeBall @World (c: v3, front: v3, side: v3, up: v3, r: f, gx: f, gy: f, pupil: f) {
   surface(u, v) grid 18x24 {
     let rr = r * sin(u * 3.14159265)
-    [strand_v3(c - front * (r * cos(u * 3.14159265)), front, up, v, rr, rr, 0.0)]@World
+    [audience(strand_v3(c - front * (r * cos(u * 3.14159265)), front, up, v, rr, rr, 0.0))]@World
   }
   material(p, n, uv) {
     let m = 0.5 - 0.5 * cos(uv.x * 3.14159265)
@@ -461,7 +464,7 @@ kind Lid @World (c: v3, front: v3, hs: v3, hu: v3, r: f, angle: f, from: f) {
     let a = -0.4 + (angle + 0.4) * u
     let b = 0.1 + (3.14159265 - 0.2) * v
     let ring = hu * (cos(a) * from) + front * sin(a)
-    [c + (hs * cos(b) + ring * sin(b)) * r]@World
+    [audience(c + (hs * cos(b) + ring * sin(b)) * r)]@World
   }
   material(p, n, uv) {
     let edge = (1.0 - uv.x) * (angle + 0.4)
@@ -474,7 +477,7 @@ kind Lid @World (c: v3, front: v3, hs: v3, hu: v3, r: f, angle: f, from: f) {
 kind HoodBrow @World (p0: v3, p1: v3, p2: v3, up: v3) {
   surface(u, v) grid 20x12 {
     let r = (0.34 + (0.2 - 0.34) * u) * tip_round_s(u, 0.14) * tip_round_s(1.0 - u, 0.2)
-    [strand_v3(thru3(u, p0, p1, p2), thru3_tan(u, p0, p1, p2), up, v, r, r * 0.62, -0.2)]@World
+    [audience(strand_v3(thru3(u, p0, p1, p2), thru3_tan(u, p0, p1, p2), up, v, r, r * 0.62, -0.2))]@World
   }
   material(p, n, uv) = lambert(INK_BRICK_DARK)
 }
@@ -486,7 +489,7 @@ kind Tusk @World (hinge: v3, tip: v3, face: v3, g1: f, bow: f) {
     let c = hinge + (tip - hinge) * u + face * (bow * 4.0 * u * (1.0 - u))
     let t = tip - hinge + face * (bow * 4.0 * (1.0 - 2.0 * u))
     let r = (0.36 + (g1 - 0.36) * u) * tip_round_s(u, 0.1) * tip_round_s(1.0 - u, 0.3)
-    [strand_v3(c, t, face, v, r, r * 0.4, -0.230769)]@World
+    [audience(strand_v3(c, t, face, v, r, r * 0.4, -0.230769))]@World
   }
   material(p, n, uv) = lambert(mix(INK_CREAM, INK_BLACK, 1.0 - ct(uv.x, 0.07, 0.004)))
 }
@@ -505,7 +508,7 @@ kind Antenna @World (root: v3, bx: v3, by: v3, bz: v3, s: f, long: f, lean: f, b
     let c = whip_pt(u, root, bx, by, bz, s, long, lean, bend)
     let t = whip_pt(u + 0.002, root, bx, by, bz, s, long, lean, bend) - whip_pt(u - 0.002, root, bx, by, bz, s, long, lean, bend)
     let r = (0.22 + (0.05 - 0.22) * u) * tip_point_s(1.0 - u, 0.1)
-    [strand_v3(c, t, bz, v, r, r, 0.0)]@World
+    [audience(strand_v3(c, t, bz, v, r, r, 0.0))]@World
   }
   material(p, n, uv) = lambert(mix(INK_BRICK, INK_BRICK_DARK, ct(sin(uv.x * 38.0), 0.55, 0.02)))
 }
@@ -778,7 +781,7 @@ fn island_ink(u: f, v: f) -> rgb {
 kind Island @World (o: v3, sx: v3, sy: v3, sz: v3) {
   surface(u, v) grid 46x144 {
     let p = island_point(isl_rows(u), v)
-    [o + sx * p.x + sy * p.y + sz * p.z]@World
+    [audience(o + sx * p.x + sy * p.y + sz * p.z)]@World
   }
   material(p, n, uv) = lambert(island_ink(isl_rows_exact(uv.x), uv.y))
 }
@@ -800,7 +803,7 @@ kind Cone @World (a: v3, b: v3, up: v3, ra: f, rb: f, ink_kind: f, l0: f, l1: f)
     let lt = l + ra + rb
     let s = u * lt - ra
     let r = (ra + (rb - ra) * ssat(s / max(l, 1e-6))) * tip_round_s(u, ra / lt) * tip_round_s(1.0 - u, rb / lt)
-    [strand_v3(cone_pt(u, a, b, ra, rb), d, up, v, r, r, 0.0)]@World
+    [audience(strand_v3(cone_pt(u, a, b, ra, rb), d, up, v, r, r, 0.0))]@World
   }
   material(p, n, uv) {
     # the copies' paint reads crab coordinates: the shell frame's origin is 1.35 above the water at rest
@@ -827,7 +830,7 @@ kind Cone @World (a: v3, b: v3, up: v3, ra: f, rb: f, ink_kind: f, l0: f, l1: f)
 kind BeaconTower @World (base: v3, dr: v3, side: v3, h: f, g0: f, g1: f, crust: f) {
   surface(u, v) grid 20x20 {
     let r = (g0 + (g1 - g0) * u + 0.13 * g0 * (1.0 - smoothstep(0.0, crust, u))) * tip_round_s(u, 0.05)
-    [strand_v3(base + dr * (h * u), dr, side, v, r, r, 0.0)]@World
+    [audience(strand_v3(base + dr * (h * u), dr, side, v, r, r, 0.0))]@World
   }
   material(p, n, uv) {
     let m = uv.x
@@ -856,7 +859,7 @@ fn lantern_profile(m: f, k: f) -> f {
 kind Lantern @World (foot: v3, dr: v3, side: v3, k: f) {
   surface(u, v) grid 28x18 {
     let r = lantern_profile(u, k) * tip_round_s(u, 0.05) * tip_round_s(1.0 - u, 0.5)
-    [strand_v3(foot + dr * (u * 1.5 * k), dr, side, v, r, r, 0.0)]@World
+    [audience(strand_v3(foot + dr * (u * 1.5 * k), dr, side, v, r, r, 0.0))]@World
   }
   material(p, n, uv) {
     let m = uv.x
@@ -873,7 +876,7 @@ kind Lantern @World (foot: v3, dr: v3, side: v3, k: f) {
 kind ShutterPiece @World (a: v3, b: v3, up: v3, g: f, aspect: f, m0: f, m1: f) {
   surface(u, v) grid 12x8 {
     let r = g * tip_round_s(u, 0.05) * tip_round_s(1.0 - u, 0.05)
-    [strand_v3(a + (b - a) * u, b - a, up, v, r, r * aspect, -0.6)]@World
+    [audience(strand_v3(a + (b - a) * u, b - a, up, v, r, r * aspect, -0.6))]@World
   }
   material(p, n, uv) {
     let m = m0 + (m1 - m0) * uv.x
@@ -887,7 +890,7 @@ kind Gallery @World (top: v3, radius: f, girth: f) {
     let a = u * TAU
     let c = top + [cos(a) * radius, 0.0, sin(a) * radius]
     let t = [-sin(a), 0.0, cos(a)]
-    [strand_v3(c, t, [0.0, 1.0, 0.0], v, girth, girth * 1.6, 0.0)]@World
+    [audience(strand_v3(c, t, [0.0, 1.0, 0.0], v, girth, girth * 1.6, 0.0))]@World
   }
   material(p, n, uv) = lambert(mix(INK_CREAM, INK_BLACK, ct(abs(fract(uv.x * 18.0) - 0.5), 0.38, 0.01)))
 }
@@ -896,7 +899,7 @@ kind Gallery @World (top: v3, radius: f, girth: f) {
 kind Gull @World (p0: v3, p1: v3, p2: v3, p3: v3, p4: v3, k: f) {
   surface(u, v) grid 12x6 {
     let r = 0.085 * k * (1.0 - sabs(u * 2.0 - 1.0) * 0.55) * tip_point_s(u, 0.2) * tip_point_s(1.0 - u, 0.2)
-    [strand_v3(bez5(u, p0, p1, p2, p3, p4), bez5_tan(u, p0, p1, p2, p3, p4), [0.0, 1.0, 0.0], v, r, r, 0.0)]@World
+    [audience(strand_v3(bez5(u, p0, p1, p2, p3, p4), bez5_tan(u, p0, p1, p2, p3, p4), [0.0, 1.0, 0.0], v, r, r, 0.0))]@World
   }
   material(p, n, uv) = lambert(mix(INK_CREAM, INK_BLACK, ct(abs(uv.x * 2.0 - 1.0), 0.72, 0.01)))
 }
