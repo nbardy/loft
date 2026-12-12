@@ -4,6 +4,7 @@ Living architectural notes capturing **why** Loft is built the way it is, **wher
 
 ## Documents
 
+- [Crystal Palace shot study](crystal_palace/README.md) — How to test procedural modeling, reference fitting and staging against cinematic shots.
 - [meta_engine.md](meta_engine.md) — Why Loft is a ~10k-LOC meta-engine instead of another monolithic engine, concrete comparisons with Unity/Unreal/Substance/Blender, real winning commits, real screw-ups and regressions, and the 6-question architectural litmus test.
 - [continuum_materials.md](continuum_materials.md) — Architecture of **Loft Continuum Materials** (*"Editable surfaces from mineral grain to landscape"*): causal Macro→Meso→Micro conditioning, 3-plane 256² linear-moment basis pyramids, physical cause over noise clichés, and mandatory visual/mathematical gates.
 
