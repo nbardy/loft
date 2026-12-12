@@ -48,3 +48,8 @@ Observed — The master checker caught a mismatched tail lobe before render. Mat
 
 ## 2026-12-12T15:44:05+09:00 — Finish pass
 Reduce brush scale to 0.19 (predicted 2.405), lower the ear cup 28 mm and preserve the locked camera. Roll the second crease into a smooth shallow valley. Darken the drum end and replace the flat zigzag paint with opposing tension cords and edge bindings. Give the existing saddle hem a narrow double border. Remove foreground rectangular shards from the road instead of decorating them. Keep the quiet flank and current colour balance.
+
+Observed — Tail L 2.4049 and overall 2.4331. The crossed cords and edge bindings read at thumbnail scale and the portrait just clears the ear. The full-size hero exposes horizontal streaks below the straps and across the lower muzzle. The close-up and front study still show graphic, deliberately stylized forms. 7/10.
+
+## 2026-12-12T15:45:11+09:00 — Stabilize the skin chart
+The transition from leg to body rotates the chart axis and changes frequency on absolute position. A one-metre offset amplified by direction change compresses the cells into horizontal bands. Use one fixed rest-space chart at 24 cells/m with oblique stretch, letting joint compression, pebbles, wear and surface strain supply the local variation. Avoid blurring the artifact. Compare the same belly and cheek crops.

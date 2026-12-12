@@ -93,7 +93,7 @@ pub kind Caparison @World () {
     let b=p.x*22-p.y*15
     let thread=pow(max(abs(cos(a)),abs(cos(b))),14)
     let hem=1.29+0.10*p.x+0.012*cos(21*p.x)
-    let trim=1-smoothstep(0.017,0.029,p.y-hem)
+    let trim=max(1-smoothstep(0.013,0.020,p.y-hem),0.66*(1-smoothstep(0.002,0.006,abs(p.y-hem-0.035))))
     let nap=fbm2(p.xyz*[21,68,30])
     let roll=0.12*(sin(2*a)+sin(2*b))
     ggx_bump(mix([0.028,0.038,0.051]*(0.74+0.41*nap)*(1-0.24*thread),[0.29,0.17,0.064],trim),0.90-0.23*trim,0.34*trim,[roll,0.087*(sin(2*a)-sin(2*b)),0])
@@ -188,12 +188,21 @@ pub kind Drum @World () {
     let p=rhino_rest_pose(world_p,time)
     let d=p-[-0.34,2.274,0]@World
     let q=[d.x,d.y+0.080*d.x,d.z]
-    let diagonal=atan2(q.y,q.z)*10+5.9*abs(q.x)/0.258
-    let lace=smoothstep(0.945,0.995,cos(diagonal))
+    # Opposing windings meet at the hoops. The cord slope rolls off
+    # either side of each strand and stops at the rawhide head.
+    let theta=atan2(q.y,q.z)*12
+    let winding=q.x*TAU/0.516
+    let a=theta+winding
+    let b=theta-winding
+    let strand=max(cos(a),cos(b))
+    let lace=smoothstep(0.90,0.99,strand)*(1-smoothstep(0.241,0.256,abs(q.x)))
+    let roll=select(sin(b),sin(a),cos(a)>cos(b))*lace
+    let tilt=[select(-0.21,0.21,cos(a)>cos(b)),q.z*4.8,-q.y*4.8]*roll
     let band=1-smoothstep(0.009,0.018,abs(abs(q.x)-0.258))
     let head=smoothstep(0.264,0.276,abs(q.x))
-    let leather=mix([0.078,0.025,0.013],[0.26,0.18,0.11],max(lace,head))
-    ggx(mix(leather,[0.33,0.18,0.064],band)*(0.86+0.28*fbm2(p.xyz*47)),0.76-0.32*band,0.74*band)
+    let membrane=mix([0.065,0.031,0.012],[0.186,0.112,0.051],smoothstep(0.09,0.17,length(q.yz)))
+    let leather=mix(mix([0.048,0.015,0.008],[0.22,0.14,0.068],lace),membrane,head)
+    ggx_bump(mix(leather,[0.23,0.123,0.05],band)*(0.64+0.65*fbm2(p.xyz*47)),0.76-0.38*band,0.78*band,tilt+grit_tilt(p.xyz,n.xyz,[35,39,44],0.9))
   }
 }
 

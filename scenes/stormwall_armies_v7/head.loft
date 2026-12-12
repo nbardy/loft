@@ -45,8 +45,8 @@ fn bare_skull(rest: p3@World) -> f {
   let mouth=max(lobe(q,2.168,1.121,0,[0.268,0.014,0.34]),min(0.182-side.z,2.323-p.x))
   # The cup opens forward and outward. In its orthonormal frame the cutter
   # reaches only to axial station +0.035, leaving a continuous back and stem.
-  let stem=taper(side,[1.26,1.64,0.22]@World,[1.13,2.035,0.435]@World,0.075,0.088)
-  let d=side-[1.12,2.095,0.453]@World
+  let stem=taper(side,[1.26,1.64,0.22]@World,[1.13,2.007,0.435]@World,0.075,0.088)
+  let d=side-[1.12,2.067,0.453]@World
   let cup=[0.8*d.x-0.6*d.z+0.43*d.y,0.6*d.x+0.8*d.z,d.y]@World
   let pinna=lobe(cup,0,0,0,[0.119,0.098,0.197])
   let concha=lobe(cup,0,0.077,0.024,[0.086,0.086,0.145])

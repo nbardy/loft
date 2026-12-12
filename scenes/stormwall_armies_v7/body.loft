@@ -65,7 +65,7 @@ fn bare_torso(p:p3@World)->f {
   let narrow=max(apron,0.54-abs(p.z))
   let joined=overlap_apron_join(base,narrow,clamp((p.y-1.53)*2.8,0,1),0.075,0.011,0.026,0.11)
   # The returning fold dies out before it meets the elbow.
-  let return_fold=max(0,min(0.007,min((p.y-1.14)*0.08,(1.85-p.y)*0.14))-0.17*abs(u-0.112+0.14*(p.y-1.4)))
+  let return_fold=max(0,min(0.009,min((p.y-1.14)*0.08,(1.85-p.y)*0.14)))*skin_crease(u-0.121+0.14*(p.y-1.4),0.072)
   let shield=max(joined,apron_cut(p,apron_depth))+return_fold
   # The dorsal cutoff stays inside the barrel so the apron retains its cuts.
   min(shield,smax(weighted_belly(p),p.y-1.27,0.06))
@@ -301,7 +301,7 @@ pub kind Tail @World () {
     let p=rhino_rest_pose(world_p,time)
     let tail=bezier_cone(p,[-1.44,1.59,0.10]@World,[-1.70,1.32,0.23]@World,[-1.60,0.88,0.30]@World,0.079,0.030)
     let brush=taper(p,[-1.607,0.925,0.293]@World,[-1.57,0.741,0.35]@World,0.051,0.019)
-    smin(tail,brush,0.016)*0.39
+    smin(tail,brush,0.016)*0.19
   }
   material(world_p,n) {
     let p=rhino_rest_pose(world_p,time)
