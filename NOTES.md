@@ -23,3 +23,8 @@ Observed — Both tips clear sky. Clay exposes a very flat shoulder facet and sh
 
 ## 2026-12-12T15:37:26+09:00 — Weight and contact
 Bend the apron around an enlarged scapula, split its compression into a lip and shallower return, flare the upper forelimb. Offset the pinnae upward and outward, carve a swept nostril and give the jaw more depth. Bring the nail crowns above the pads by about 45 mm. Seat the collar on the actual union surface instead of spanning empty space. Avoid separate decoration that could swim over moving skin. Normalize field units together with the analytic hit tolerances and marching increments so L stays under 2.5 without changing their physical step.
+
+Observed — Ear bowls clear the hump, folds curve but look sharply incised, all three nails read from front. The slack loop is gone. Horn roots became too dark and the lower lip is still pale. Traced maximum 2.4331, but analytic torso 2.7440 and harness 2.5165 require further normalization. The paired crease looks too regular. 5/10.
+
+## 2026-12-12T15:38:27+09:00 — Raking light and surface history
+Move the key around to 2.04 radians so it skims the visible flank and lights the muzzle. Restore colder broad sky fill, layer distant ridgelines and wind-sheared cloud around a warm break. Prefer a source-driven gradient to a screen tint. Reduce plaque relief and chalk, accounting for the squared height change in filtered variance. Concentrate dark, smoother tissue at lip, nostril, ear and damp distal limbs. Carry irregular pale strands down the horn and stitch worn girths along their load stations. Expect the face to separate from the body and the blue quilt to recede. Correct the two analytic unit scales and soften the secondary return.

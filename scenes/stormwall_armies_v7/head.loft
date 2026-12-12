@@ -14,13 +14,13 @@ fn bare_skull(rest: p3@World) -> f {
   let bridge_base=lobe(q,1.68,1.34,0,[0.64,0.335,0.305])
   let brow_dip=0.045*(1-smootherstep(0,0.25,abs(p.x-1.84)))*clamp((p.y-1.36)*4,0,1)
   let bridge=max(bridge_base+brow_dip,(abs(p.z)+0.32*q.y+0.125*q.x-0.995)*0.90)
-  let jaw=lobe(q,1.78,1.13,0,[0.51,0.184,0.295])
-  let lip=lobe(q,2.105,1.25,0,[0.276,0.177,0.276])
+  let jaw=lobe(q,1.79,1.112,0,[0.54,0.205,0.304])
+  let lip=lobe(q,2.105,1.25,0,[0.297,0.184,0.289])
   let cheek_base=taper(side,[1.43,1.35,0.245]@World,[1.69,1.18,0.275]@World,0.16,0.092)
   # The malar facet runs down and forward; its top catches light below the eye.
   let cheek=chisel_plane(cheek_base,0.84*(side.z-0.398)+0.39*(p.y-1.31)+0.16*(p.x-1.52),0.022,1.0,0.1)
   let collar=junction_blubber_folds(neck,bridge,clamp(1.80-p.y,0,1),0.08,0.012,3,0.012,0.29)
-  let bare=dynamic_join(collar,dynamic_join(chisel_plane(jaw,0.96-q.y,0.016,1,0.1),lip,0.075,0.012,clamp(2.2-p.x,0,1)),0.10,0.018,clamp(side.z,0,1))
+  let bare=dynamic_join(collar,dynamic_join(chisel_plane(jaw,0.913-q.y,0.016,1,0.1),lip,0.075,0.012,clamp(2.2-p.x,0,1)),0.10,0.018,clamp(side.z,0,1))
   let malar=dynamic_join(bare,cheek,0.072,0.016,clamp(side.z*2,0,1))
   # Finish the socket after joining the brow so the hood cannot fill the eye well.
   let rim=taper(side,[1.43,1.60,0.291]@World,[1.85,1.492,0.249]@World,0.104,0.052)
@@ -38,17 +38,19 @@ fn bare_skull(rest: p3@World) -> f {
   let nasal=lobe(p,2.069,1.276,0,[0.283,0.198,0.227])
   let boss=lobe(p,2.078,1.37,0,[0.259,0.174,0.223])
   let face=smin(cheek_nose,smin(nasal,boss,0.080),0.101)
-  let nostril=lobe(side,2.241,1.149,0.251,[0.077,0.053,0.078])
-  let mouth=lobe(q,2.14,1.133,0,[0.219,0.018,0.32])
+  # The alar opening turns inward toward the snout.
+  let nasal_plane=[side.x,side.y+0.32*(side.x-2.24),side.z-0.24*(side.x-2.24)]@World
+  let nostril=lobe(nasal_plane,2.241,1.149,0.245,[0.087,0.046,0.102])
+  let mouth=lobe(q,2.168,1.121,0,[0.268,0.016,0.34])
   # The cup opens forward and outward. In its orthonormal frame the cutter
   # reaches only to axial station +0.035, leaving a continuous back and stem.
-  let stem=taper(side,[1.26,1.64,0.22]@World,[1.12,1.97,0.37]@World,0.075,0.088)
-  let d=side-[1.12,2.015,0.39]@World
-  let cup=[0.8*d.x-0.6*d.z,0.6*d.x+0.8*d.z,d.y]@World
-  let pinna=lobe(cup,0,0,0,[0.105,0.106,0.153])
-  let concha=lobe(cup,0,0.109,0.026,[0.075,0.074,0.107])
+  let stem=taper(side,[1.26,1.64,0.22]@World,[1.13,2.035,0.435]@World,0.075,0.088)
+  let d=side-[1.12,2.095,0.453]@World
+  let cup=[0.8*d.x-0.6*d.z+0.43*d.y,0.6*d.x+0.8*d.z,d.y]@World
+  let pinna=lobe(cup,0,0,0,[0.119,0.098,0.197])
+  let concha=lobe(cup,0,0.077,0.024,[0.086,0.086,0.145])
   let ear=smin(stem,smax(pinna,-concha,0.009),0.024)
-  let head=min(max(max(face,-nostril),-mouth),ear)
+  let head=min(max(smax(face,-nostril,0.013),-mouth),ear)
   let apron=hanging_dewlap_wattle(p,[2.07,1.045,0]@World,[1.51,1.10,0.024]@World,[1.04,1.24,0]@World,0.223,0.177,2.3)
   # Taper both ends into their attachments with zero first and second derivatives.
   let tuck=0.022*max(1-smootherstep(1.04,1.30,p.x),smootherstep(1.78,2.07,p.x))
@@ -108,10 +110,10 @@ pub kind RhinoOrbit @World (at: p3@World,side: f) {
     ggx_bump(mix(eye,lid,tissue),mix(0.165,mix(clamp(sqrt(skin_rough(p.xyz)*skin_rough(p.xyz)+normal.w),0.72,0.96),0.22,wet),tissue),0.0,tilt) + cornea_window(1.0-tissue)
   }
 }
-fn skull_extent(high:bool)->p3@World { [0,0,0]@World+select([0.36,0.53,-0.65],[2.49,2.24,0.65],high)+pose_margin(high)}
+fn skull_extent(high:bool)->p3@World { [0,0,0]@World+select([0.36,0.53,-0.65],[2.49,2.39,0.65],high)+pose_margin(high)}
 fn skull_distance(world_p:p3@World)->f {
   let p=rhino_rest_pose(world_p,time)
-  skull(p)*0.093
+  skull(p)*0.045
 }
 pub kind Skull @World () {
   bound(high)=skull_extent(high)
@@ -122,9 +124,9 @@ pub kind Skull @World () {
     for i in 0..2048 {
       if t>interval.y { return -1 }
       let d=skull_distance(ro+rd*t)
-      if d<0.00012 { return t }
-      # All swept trace fields have a compiler-checked slope below five.
-      t=t+d*0.20
+      if d<0.000060 { return t }
+      # All swept trace fields have a compiler-checked slope below 2.5.
+      t=t+d*0.40
     }
     -1
   }

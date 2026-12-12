@@ -5,7 +5,7 @@ use self::support::{cinch,waist_station}
 use self::pose::{rhino_rest_pose,pose_margin,swept_ray}
 param fold_depth: f = 0.018 in 0.014..0.022
 param nodule_depth: f = 0.0025 in 0..0.004
-param apron_depth: f = 0.035 in 0..0.080
+param apron_depth: f = 0.023 in 0..0.080
 param pleat_depth: f = 0.017 in 0..0.034
 param stifle_setback: f = 0.055 in 0..0.105
 param sculpt_inspect: f = 0 in 0..3
@@ -24,9 +24,9 @@ fn weighted_belly(p:p3@World)->f {
 }
 fn hide_shields(p:p3@World)->f {
   let hinge=clamp((p.y-1.48)*1.8,0,1)
-  let scapula=lobe(p,0.63,1.49,0,[0.68,0.755,0.72])
-  let bevel=abs(p.z)+0.21*(p.y-1.58)-0.667
-  let shoulder=chisel_plane(scapula,bevel,0.028,1,0.2)
+  let scapula=lobe(p,0.69,1.51,0,[0.72,0.778,0.735])
+  let bevel=abs(p.z)+0.17*(p.y-1.58)-0.715
+  let shoulder=chisel_plane(scapula,bevel,0.090,1,0.2)
   let aft=0.26-0.38*(p.y-1.38)-p.x
   let lip=smax(shoulder,aft,0.037)
   let collar=lobe(p,1.02,1.48,0,[0.51,0.60,0.57])
@@ -47,7 +47,7 @@ fn torso_base(p:p3@World)->f {
 # A curved caudal lip travels from the high scapula to the back of the elbow.
 # The hard and soft sides share this coordinate even where a limb crosses it.
 fn apron_station(p:p3@World)->f {
-  p.x-0.59+0.53*(p.y-1.38)+0.18*(abs(p.z)-0.62)
+  p.x-0.52+0.40*(p.y-1.38)+0.18*(abs(p.z)-0.62)+0.073*cos(6*(p.y-1.48))
 }
 fn apron_cut(p:p3@World,depth:f)->f {
   let u=apron_station(p)
@@ -67,7 +67,9 @@ fn bare_torso(p:p3@World)->f {
   let apron=smax(lifted,-edge,0.023)
   let narrow=max(apron,0.54-abs(p.z))
   let joined=overlap_apron_join(base,narrow,clamp((p.y-1.53)*2.8,0,1),0.075,0.011,0.026,0.11)
-  let shield=max(joined,apron_cut(p,apron_depth))
+  # The returning fold dies out before it meets the elbow.
+  let return_fold=max(0,min(0.016,min((p.y-1.14)*0.08,(1.85-p.y)*0.14))-0.32*abs(u-0.112+0.14*(p.y-1.4)))
+  let shield=max(joined,apron_cut(p,apron_depth))+return_fold
   # The dorsal cutoff stays inside the barrel so the apron retains its cuts.
   min(shield,smax(weighted_belly(p),p.y-1.27,0.06))
 }
@@ -100,7 +102,7 @@ fn inspect_torso(world_p:p3@World,n:n3@World)->Bsdf {
 fn torso_extent(high:bool)->p3@World {[0,0,0]@World+select([-1.76,0.43,-0.82],[1.59,2.30,0.82],high)+pose_margin(high)}
 fn torso_distance(world_p:p3@World)->f {
   let p=rhino_rest_pose(world_p,time)
-  sculpted_torso(p)*0.100
+  sculpted_torso(p)*0.050
 }
 pub kind Torso @World () {
   bound(high)=torso_extent(high)
@@ -111,9 +113,9 @@ pub kind Torso @World () {
     for i in 0..2048 {
       if t>interval.y { return -1 }
       let d=torso_distance(ro+rd*t)
-      if d<0.000104 { return t }
-      # All swept trace fields have a compiler-checked slope below five.
-      t=t+d*0.20
+      if d<0.000052 { return t }
+      # All swept trace fields have a compiler-checked slope below 2.5.
+      t=t+d*0.40
     }
     -1
   }
@@ -197,8 +199,8 @@ fn leg_surface(q:p3@World,rear:f)->f {
   let wrist=mix(0.012,-0.070,rear)
   let upper_joint=[knee,0.94,-0.028]@World
   let lower_joint=[wrist,0.47,0]@World
-  let thigh=taper(q,[0,1.52,-0.19]@World,upper_joint,0.350,0.202)
-  let shank=taper(q,upper_joint,lower_joint,0.204,0.152)
+  let thigh=taper(q,[0,1.52,-0.19]@World,upper_joint,0.378,0.224)
+  let shank=taper(q,upper_joint,lower_joint,0.215,0.166)
   let foot=loaded_foot(q,wrist)
   let ankle=smin(shank,foot,0.065)
   let loaded=clamp(0.58+sign*(q.x-knee)*2.8+0.6*q.z,0,1)
@@ -268,7 +270,7 @@ fn leg_extent(high:bool,at:p3@World)->p3@World {at+select([-0.59,-0.06,-0.57],[0
 fn leg_distance(world_p:p3@World,at:p3@World,rear:f,side:f)->f {
   let p=rhino_rest_pose(world_p,time)
   let d=p-at
-  leg_surface([d.x,d.y,d.z*side]@World,rear)*0.076
+  leg_surface([d.x,d.y,d.z*side]@World,rear)*0.038
 }
 pub kind Leg @World (at:p3@World,rear:f,side:f) {
   bound(high)=leg_extent(high,at)
@@ -279,9 +281,9 @@ pub kind Leg @World (at:p3@World,rear:f,side:f) {
     for i in 0..2048 {
       if t>interval.y { return -1 }
       let d=leg_distance(ro+rd*t,at,rear,side)
-      if d<0.000117 { return t }
-      # All swept trace fields have a compiler-checked slope below five.
-      t=t+d*0.20
+      if d<0.0000585 { return t }
+      # All swept trace fields have a compiler-checked slope below 2.5.
+      t=t+d*0.40
     }
     -1
   }
@@ -300,7 +302,7 @@ pub kind Tail @World () {
   bound(high){[0,0,0]@World+select([-1.86,0.65,0.0],[-1.30,1.74,0.48],high)+pose_margin(high)}
   trace(world_p) {
     let p=rhino_rest_pose(world_p,time)
-    bezier_cone(p,[-1.44,1.59,0.10]@World,[-1.70,1.32,0.23]@World,[-1.60,0.88,0.30]@World,0.086,0.039)*0.55
+    bezier_cone(p,[-1.44,1.59,0.10]@World,[-1.70,1.32,0.23]@World,[-1.60,0.88,0.30]@World,0.079,0.030)*0.42
   }
   material(p,n)=hide(p,n)
 }
