@@ -1,0 +1,125 @@
+{
+  "spec_id": "astra63_medium_art_polish",
+  "title": "GPT-6.3-Astra (medium) Deep Art-Direction Upgrade Across 4 Flagship Loft Projects",
+  "spec_doc": "specs/astra63_medium_art_polish.md",
+  "base_branch": "HEAD",
+  "rollout_root": "/Users/nicholasbardy/git/loft/out/rollouts",
+  "default_model": "gpt-6.3-astra",
+  "default_reasoning_effort": "medium",
+  "onboarding_docs": [
+    "AGENT_CARD.md",
+    "docs/PHILOSOPHY.md",
+    ".agents/skills/visual-art-direction/SKILL.md",
+    ".agents/skills/sdf-character-craft/SKILL.md",
+    ".agents/skills/continuum-pbr-craft/SKILL.md"
+  ],
+  "studies": [
+    {
+      "id": "proj_01_reefback_lineup",
+      "wave": 1,
+      "engine": "loft_gpu_woodblock_surface",
+      "title": "Reefback Titan 5-Crab Lineup — Real GPU Woodblock Upgrade & Unified Lineup",
+      "base_files": [
+        "docs/art_direction/DIRECTION.md",
+        "docs/art_direction/lineup/lineup_wide.webp",
+        "docs/art_direction/lineup/lineup_slam.webp",
+        "docs/art_direction/crab_round4/others/fiddler_turnaround.webp",
+        "docs/art_direction/crab_round4/others/mask_turnaround.webp",
+        "docs/art_direction/crab_round4/others/stilt_turnaround.webp",
+        "docs/art_direction/crab_round5/back_spiral_pick.webp",
+        "out/reefback_original_refs/01_wide_V.png",
+        "out/reefback_original_refs/02_slam.png",
+        "out/reefback_original_refs/05_t18.png",
+        "out/reefback_original_refs/08_engraving.png",
+        "stdlib/geometry/strand.loft",
+        "stdlib/styles/reefback_woodblock.loft",
+        "scenes/reefback_1to1/fiddler.loft",
+        "scenes/reefback_1to1/mask.loft",
+        "scenes/reefback_1to1/islander.loft",
+        "scenes/reefback_1to1/bruiser.loft",
+        "scenes/reefback_1to1/stilt.loft",
+        "scenes/reefback_1to1/stage.loft"
+      ],
+      "goal": "Spend as much time as you want to make the native Loft v1 Reefback Titan 5-Crab Lineup (`scenes/reefback_1to1/` + `stdlib/styles/reefback_woodblock.loft`) look genuinely extraordinary on the **REAL Metal GPU `./target/lab/loft still`** renderer (ZERO Python twins!).\n\n1. **BEFORE baseline (real GPU):** Render real GPU `./target/lab/loft still` baselines of the existing `scenes/reefback_1to1/{fiddler,mask,islander,bruiser,stilt}.loft` via `agent-build --gpu-burst` and composite them into `renders/before.webp`.\n2. **Audit vs Art Direction & Original Phase-5 1080p frames (`01_wide_V.png`, `02_slam.png`, `05_t18.png`, `08_engraving.png`):** Inspect what the REAL Metal GPU `loft still` actually produces right now — outlines, overprint indigo shadows, sunset sky/sun/clouds, Prussian indigo sea swell lines, surface normals/winding, camera framing, silhouettes, brick mortar, claw mottling, kabuki mask expression, spiral shell, terraced cliff plates, bamboo stilt shrine.\n3. **Deep Upgrade:** Fix every GPU visual flaw in `stdlib/styles/reefback_woodblock.loft` and `scenes/reefback_1to1/*.loft`, AND compose a unified `scenes/reefback_1to1/main.loft` featuring the full crab lineup + wooden sloops + sunset sky + swell-line ocean + crisp ink outlines that renders cleanly on Metal GPU via `./target/lab/loft still`!\n4. **Deliverables:** Real GPU `renders/before.webp`, real GPU `renders/after.webp` (including unified lineup + individual hero tiles), and labeled `renders/side_by_side.webp` (BEFORE vs AFTER vs Original Phase-5 reference!), plus `NOTES.md` and `metrics.json`.",
+      "deliverables": [
+        "renders/before.webp",
+        "renders/after.webp",
+        "renders/side_by_side.webp",
+        "NOTES.md",
+        "metrics.json"
+      ]
+    },
+    {
+      "id": "proj_02_obsidian_golem",
+      "wave": 1,
+      "engine": "loft_gpu_continuum_obsidian",
+      "title": "Obsidian Golem Emerge 01 — Moai Monolith, Conchoidal Obsidian & Volcanic Caldera Upgrade",
+      "base_files": [
+        "agent_notes/2026-12-10_pending_work_and_merge.md",
+        "out/flux3_golem_variants.html",
+        "stdlib/materials/granite_obsidian.loft",
+        "scenes/monolith_golem/main.loft",
+        "scenes/monolith_golem/caldera.loft",
+        "scenes/monolith_golem/epic_movie.loft",
+        "scenes/monolith_golem/composite.loft"
+      ],
+      "goal": "Spend as much time as you want to push the **Obsidian Golem Emerge 01** (`scenes/monolith_golem/` + `stdlib/materials/granite_obsidian.loft`) to genuine movie-grade AAA on the **REAL Metal GPU `./target/lab/loft still`** renderer.\n\n1. **Inspect Art Direction:** Look at the FLUX-3 locked reference images under `/Users/nicholasbardy/git/loft/out/flux3_golem_variants/` (Panel 1/2 65-boulder body + Hewed Moai obsidian monolith head; Panel 4/5 deep slate-black satin-gloss conchoidal volcanic glass with incandescent orange magma fissures; Panel 5/6 dramatic volcanic caldera + storm sky + Beat-5 vertical eruption).\n2. **BEFORE baseline (real GPU):** Render real GPU `./target/lab/loft still` baselines of `scenes/monolith_golem/main.loft` and `scenes/monolith_golem/epic_movie.loft` (e.g. hero beat + Beat-5 eruption) via `agent-build --gpu-burst` and save as `renders/before.webp`.\n3. **Deep Upgrade:** Audit every flaw in silhouette, Moai facial carving (brow overhang, sunken ember eyes, carved nose bridge, square volcanic jaw), boulder massing & muscle flow, obsidian material specular/roughness/conchoidal fracture micro-detail, glowing magma fissure emissive falloff, volcanic caldera rock/ash atmosphere, and rim/key cinematic lighting. Iterate directly on the `.loft` files (keep `0 LOC` in `crates/` and clean `derived L`).\n4. **Deliverables:** Real GPU `renders/before.webp`, real GPU `renders/after.webp` (same matched shots + hero close-up), and labeled `renders/side_by_side.webp` (BEFORE vs AFTER!), plus `NOTES.md` and `metrics.json`.",
+      "deliverables": [
+        "renders/before.webp",
+        "renders/after.webp",
+        "renders/side_by_side.webp",
+        "NOTES.md",
+        "metrics.json"
+      ]
+    },
+    {
+      "id": "proj_03_robinhood_heist",
+      "wave": 1,
+      "engine": "loft_gpu_character_scene",
+      "title": "Robin Hood Stealing NVIDIA GPUs from Sam Altman -> Hugging Face — Movie-Grade Storytelling Upgrade",
+      "base_files": [
+        "specs/robinhood_gpu_heist.md",
+        "scenes/robinhood_gpu_heist/main.loft",
+        "scenes/robinhood_gpu_heist/kit.loft",
+        "scenes/robinhood_gpu_heist/fable52/main.loft",
+        "scenes/robinhood_gpu_heist/robinhood_heist_4beat.webp"
+      ],
+      "goal": "Spend as much time as you want to transform the **Robin Hood GPU Heist** (`scenes/robinhood_gpu_heist/`) into a genuinely appealing, hilarious, Pixar/animated-film-grade 3D Loft scene rendered on the **REAL Metal GPU `./target/lab/loft still`** renderer!\n\n1. **BEFORE baseline (real GPU):** Render real GPU `./target/lab/loft still` multi-beat stills (e.g. t=0.5, 2.5, 5.0, 7.5s) of the existing `scenes/robinhood_gpu_heist/main.loft` (and inspect `fable52/main.loft` + `robinhood_heist_4beat.webp` to take the best ideas from both!) via `agent-build --gpu-burst` and save as `renders/before.webp`.\n2. **Brutal Art-Direction Critique:** Follow `sdf-character-craft` & `visual-art-direction` — make all 3 characters immediately readable and charismatic (Robin Hood in feathered Lincoln-green hood/tunic + bow/rope-arrow swinging dynamically; Sam Altman in sleek silicon-valley minimalist tech-vault beside glowing emerald-green NVIDIA GPU server racks; cheerful warm-orange Hugging Face recipient at an inviting open-source timber workshop), with crisp storytelling silhouettes, grounded contacts, zero floating/clipping, tactile PBR materials (fabric weave, anodized aluminum GPU shrouds + glowing green LED accents, warm wood & foliage), and rich cinematic lighting contrast (cool sterile blue-green vault vs warm golden open-source cottage!).\n3. **Deep Upgrade:** Upgrade `scenes/robinhood_gpu_heist/main.loft` (and `kit.loft`), verify `./target/lab/loft check` PASS (`derived L <= 2.0`, `0 LOC` in `crates/`), and iterate visually on real Metal GPU `loft still` frames.\n4. **Deliverables:** Real GPU `renders/before.webp`, real GPU `renders/after.webp` (matched 4-beat grid + hero close-up), and labeled `renders/side_by_side.webp` (BEFORE vs AFTER!), plus `NOTES.md` and `metrics.json`.",
+      "deliverables": [
+        "renders/before.webp",
+        "renders/after.webp",
+        "renders/side_by_side.webp",
+        "NOTES.md",
+        "metrics.json"
+      ]
+    },
+    {
+      "id": "proj_04_war_rhino",
+      "wave": 1,
+      "engine": "loft_gpu_continuum_creature",
+      "title": "Stormwall War Rhino Master v7 — Anatomy, Anisotropic Dermis, Battle Tack & Highland Atmosphere Upgrade",
+      "base_files": [
+        "agent_notes/2026-12-10_vir_continuum_and_pbr_handoff.md",
+        "scenes/stormwall_armies_v7/war_rhino_master.loft",
+        "scenes/stormwall_armies_v7/body.loft",
+        "scenes/stormwall_armies_v7/head.loft",
+        "scenes/stormwall_armies_v7/tack.loft",
+        "scenes/stormwall_armies_v7/materials.loft",
+        "scenes/stormwall_armies_v7/props.loft",
+        "scenes/stormwall_armies_v7/support.loft",
+        "scenes/stormwall_armies_v7/highland_air.wgsl",
+        "scenes/stormwall_armies_v7/highland_present.wgsl",
+        "stdlib/materials/anisotropic_dermis.loft",
+        "stdlib/materials/dermal_color.loft"
+      ],
+      "goal": "Spend as much time as you want to push the **Stormwall War Rhino Master v7** (`scenes/stormwall_armies_v7/` + dermal stdlibs) to true VFX/cinema creature look-dev quality on the **REAL Metal GPU `./target/lab/loft still`** renderer!\n\n1. **BEFORE baseline (real GPU):** Render real GPU `./target/lab/loft still` multi-angle baselines of `scenes/stormwall_armies_v7/war_rhino_master.loft` via `agent-build --gpu-burst` and save as `renders/before.webp`.\n2. **Brutal Creature & PBR Critique:** Inspect anatomy, silhouette weight, muscular shoulder hump & skin armor folds, head/jaw/ear/wet-eye readability, layered keratin horn fiber/wear, weathered leather & hammered iron battle tack (straps hugging hide with zero floating or interpenetration), grounded weight-bearing toes/hooves, highland turf/mud contact, and atmospheric golden/storm highland lighting.\n3. **Deep Upgrade:** Iterate across `scenes/stormwall_armies_v7/*.loft` / `.wgsl` and `stdlib/materials/{anisotropic_dermis,dermal_color}.loft` (`0 LOC` in `crates/`), keeping `./target/lab/loft check` clean and verifying every change on real Metal GPU `loft still`.\n4. **Deliverables:** Real GPU `renders/before.webp`, real GPU `renders/after.webp` (same matched angles + close-up), and labeled `renders/side_by_side.webp` (BEFORE vs AFTER!), plus `NOTES.md` and `metrics.json`.",
+      "deliverables": [
+        "renders/before.webp",
+        "renders/after.webp",
+        "renders/side_by_side.webp",
+        "NOTES.md",
+        "metrics.json"
+      ]
+    }
+  ]
+}
