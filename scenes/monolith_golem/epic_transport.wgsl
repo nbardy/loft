@@ -33,8 +33,10 @@ fn camera_ray(pixel: vec2f) -> Lens {
   let tx = sm.z;
   let ty = sm.w;
   let o = {{C_CAM_EYE}}(t, shot_mode, tx, ty);
-  let look = {{C_CAM_AT}}(t, shot_mode, tx, ty);
-  let half_h = {{C_CAM_FOV}}(t, shot_mode);
+  let zoom = {{PORTRAIT}}();
+  let look = mix({{C_CAM_AT}}(t, shot_mode, tx, ty),ActingParts[HEAD].center_radius.xyz,
+                 smoothstep(1.,1.8,zoom));
+  let half_h = {{C_CAM_FOV}}(t, shot_mode)/zoom;
   let f = normalize(look - o);
   let right = normalize(cross(f, vec3f(0.0, 1.0, 0.0)));
   let up = cross(right, f);
@@ -143,7 +145,9 @@ fn finish(p: vec3f, n: vec3f, v: vec3f, id: u32, cone_w: f32) -> Finish {
       let flow = qh*14. - vec3f(0.,sim_time_now()*1.8,0.);
       let crust = fbm3(flow*.52 + 1.25*grain3(flow*.85));
       let open = smoothstep(.29,.69,crust);
-      let jfire = back * smoothstep(.05,.19,gape) * vd.y;
+      let inside = (1.-smoothstep(.25,.30,abs(xh))) *
+        (1.-smoothstep(.48*gape,.48*gape+.035,abs(yh+.248+.12*abs(xh)+.34*gape)));
+      let jfire = inside * back * smoothstep(.05,.19,gape) * vd.y;
       emit += molten_radiance(1200. + 305.*heat + 195.*open) * jfire * (.18 + .68*open);
     }
   }
@@ -241,7 +245,7 @@ fn direct_lighting(p: vec3f, s: Finish, wo: vec3f, id: u32, ng: vec3f, xi: vec2f
       spec_m = eval_multiscatter_ggx(v, ml, m_alpha, f0, vec3f(1.0));
     }
     let m_rad = vec3f(5.2, 1.05, 0.12) * (1.35 + 4.8 * erup) / (1.0 + 0.11 * mr2);
-    sum += m_ndl * (diff * 1.4 + spec_m * 0.95) * m_rad;
+    sum += shadow_vis(p,ng,normalize(to_m),id) * m_ndl * (diff * 1.4 + spec_m * 0.95) * m_rad;
   }
 
   // Beat-3b foreground ground-slam magma crack under-light on knuckles, chest & belly!
@@ -326,6 +330,12 @@ fn integrate_path(first_p: vec3f, first_n: vec3f, first_id: u32, first_s: Finish
       } else {
         if sc.specular {
           env_col = environment(sc.d);
+          // Reflections that hit the landing shelf cannot see through to the vent.
+          if sc.d.y < -.001 && p.y > 0. && p.z > -1.4 {
+            let deck = p - sc.d*(p.y/sc.d.y);
+            let cover = smoothstep(-1.65,-.8,deck.z)*(1.-smoothstep(2.,4.,length(deck.xz)));
+            env_col = mix(env_col, vec3f(.056,.045,.042), cover);
+          }
         } else {
           env_col = mix(vec3f(0.032, 0.038, 0.052), vec3f(0.115, 0.135, 0.175), smoothstep(-0.2, 0.85, sc.d.y));
         }

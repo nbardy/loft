@@ -43,3 +43,10 @@ Observed — the storm is cooler and the erupting ash has torn edges. Hand silho
 
 Hypothesis — use distance to all eight posed heel/toe stones to weight contact shade on the deck. Block reflected vent light at the landing plane, occlude the direct vent and confine jaw emission to the actual aperture. Separate the distant ash colour from the directional sky. Split the jet by shearing and advecting a second stream. Aim for two readable arcs, no luminous soles, and a stable dark floor under both feet. Add a live 1–3× lens control for a real 2× portrait using the same path tracer. Check the preceding beats for occlusion regressions.
 Rejected darkening the entire lower frame because that would hide foot placement and mute the first three beats. Keep the default lens unchanged.
+
+Observed — the feet now plant in visible contact shadows. The lip and surrounding cheeks separate from the furnace. Seven full-frame HDR audits were black (zero failures). A second jet is weak, and the 2× portrait trims the top corner. Early beats expose an isolated mound behind the rim. Far peaks read as pale cut-outs against the dark sky. The grammar script completed file checks without reporting a source error, then stopped at the unrelated AGENT_CARD.md size (1605 tokens versus <1400). Run its two recognizers directly too.
+
+## 2026-12-12 15:43:50 KST — Skyline and studio balance
+
+Hypothesis — taper the high rear wall into the cliffs and use shared horizon scattering to connect sky and peaks. Use a wider, turbulent cross section in the molten column, a little more hot ejecta and cooler silver on the studio crown. A 1.78× portrait should keep the entire jaw and crown. Expect the apex and blast silhouettes to interrupt several layers of receding rock without an isolated tower or a pale contour.
+Rejected uniformly lowering the landscape, which would erase the vault's height cue. Preserve the grab and deck masks. Keep earlier PNGs for comparison.

@@ -1,7 +1,7 @@
 # Unified Multi-Bounce HDR Emerge 01 Movie Pipeline:
 # Motion-to-Audio Event Bus -> Emerge 01 120 Hz Kinematics -> Real Caldera SDF Spatializer ->
 # Frame-Locked 120 Hz AudioSignals -> Genuine Continuum Obsidian v1.2 (OpenPBR VNDF Path Tracer) ->
-# Real 3D Fractured Volcanic Caldera & 40-Step Turbulent Pyroclastic Eruption!
+# Real 3D Fractured Volcanic Caldera & 56-Step Turbulent Pyroclastic Eruption!
 use stdlib::audio::bus::{audio_bus_tables,audio_bus_begin_pass,audio_bus_commit}
 use stdlib::audio::signal::{sample_audio_track}
 use stdlib::audio::spatial::spatial_pipeline::{spatial_caldera_audio}
@@ -15,6 +15,9 @@ use stdlib::motion::act::{act_beat_envelope,act_impact_impulse}
 use stdlib::motion::lie::{q_from_axis_angle,q_mul,q_rot,q_conj}
 use stdlib::materials::continuum_obsidian::{bake_continuum_obsidian,obsidian_controls}
 
+# At unity retain the director’s camera. Longer lenses track the moving face.
+param portrait_zoom: f = 1 in 1..3
+fn portrait() -> f = portrait_zoom
 param path_count: f = 16 in 8..32
 param hero_readback: f = 0 in 0..3
 # Optional explicit simulation time override (seconds); negative uses Loft live frame time.
@@ -126,6 +129,7 @@ schedule Main {
       c_cam_eye: caldera_cam_eye,
       c_cam_at: caldera_cam_at,
       c_cam_fov: caldera_cam_fov_tan,
+      portrait: portrait,
       samples: samples,
       diagnostic: diagnostic)
   }

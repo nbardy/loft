@@ -94,7 +94,7 @@ fn studio_floor_color(p: vec3f, fp: f32) -> vec3f {
 }
 
 // Physically shaded fractured volcanic basalt + ash + recessed magma veins (NO Voronoi grid!).
-fn shade_volcanic_rock(p: vec3f, n_geom: vec3f, v: vec3f, dist: f32, sky: vec3f) -> vec3f {
+fn shade_volcanic_rock(p: vec3f, n_geom: vec3f, v: vec3f, dist: f32) -> vec3f {
   let vs = volcano_sig();
   let erup = vs.x;
   let slam = vs.w;
@@ -180,9 +180,19 @@ fn shade_volcanic_rock(p: vec3f, n_geom: vec3f, v: vec3f, dist: f32, sky: vec3f)
 
   // Fine ash settles on the horizontal deck. Backlit cliffs dissolve into
   // the airborne fraction first, so the nearer shoulders retain contrast.
-  let surf = lit * (.38 + .25*strata) + vein_glow + slam_glow;
+  // Use the posed support planes instead of assuming the feet stay planted.
+  var contact = 1.;
+  if p.y < .42 && d_golem < 2.8 {
+    for (var i = 0u; i < 4u; i++) {
+      contact = min(contact,min(base_field(p,36u+i),base_field(p,61u+i)));
+    }
+  }
+  let occlusion = .045 + .955*smoothstep(.0,.36,contact);
+  let surf = occlusion * lit * (.38 + .25*strata) + vein_glow + slam_glow;
   let haze = 1.0 - exp(-max(0.0, dist - 5.5) * 0.060);
-  return mix(surf, mix(vec3f(.087,.135,.204), sky, 0.30), haze);
+  // Air in front of the foothills scatters skylight over a hemisphere.
+  let air = mix(vec3f(.054,.086,.133),vec3f(.154,.204,.26),smoothstep(6.,36.,dist));
+  return mix(surf, air*(.81+.19*rock_n.y), haze*occlusion);
 }
 
 fn landscape(o: vec3f, d: vec3f, limit: f32, sky: vec3f) -> vec4f {
@@ -219,7 +229,7 @@ fn landscape(o: vec3f, d: vec3f, limit: f32, sky: vec3f) -> vec4f {
         2.0 * e,
         relief(x.xz - vec2f(0.0, e)) - relief(x.xz + vec2f(0.0, e))
       ));
-      return vec4f(shade_volcanic_rock(x, n, -d, hi, sky), hi);
+      return vec4f(shade_volcanic_rock(x, n, -d, hi), hi);
     }
     last = t;
     t += clamp(err * 0.36, 0.055, 0.65) + 0.010 * t;
@@ -273,13 +283,16 @@ fn pyro_sample(p: vec3f, t_now: f32, erup: f32, plume_h: f32) -> vec2f {
   let jet_turb = ridged3(jet_p * 0.88);
   // Stretch advected filaments vertically. Crosswind splits the jet into
   // intermittent incandescent strands, each cooling as it rises.
-  let strand = fbm3(jet_p * vec3f(3.8,.94,3.8));
+  let strand = fbm3(jet_p * vec3f(4.8,1.65,4.8));
   let jet_r = length(rel.xz + warp.xz*(1.+2.*h));
   let jet_rad = max(.28,1.29 - .88*h + .88*(jet_turb-.5));
   let jet_core = (1.-smoothstep(.12,jet_rad,jet_r)) * smoothstep(0.,.08,h)
-    * (1.-smoothstep(.42,.86,h)) * smoothstep(.24,.68,strand+.22*jet_turb) * erup;
+    * (1.-smoothstep(.42,.86,h)) * smoothstep(.32,.78,strand+.22*jet_turb) * erup;
   let throat_glow = exp(-r_xz*.69-h*1.56)*smoothstep(.28,.76,fbm_ash)*erup;
-  let heat = clamp(jet_core*1.14 + throat_glow*.77,0.,1.5);
+  let spray_p = rel.xz - vec2f(1.85*h+.32,-.48) + .87*warp.xz;
+  let spray = (1.-smoothstep(.07,.63,length(spray_p))) * smoothstep(.22,.74,jet_turb)
+    * smoothstep(.08,.25,h) * (1.-smoothstep(.34,.70,h)) * erup;
+  let heat = clamp(jet_core*(.58+.94*strand) + spray*1.24 + throat_glow*.65,0.,1.5);
   return vec2f(ash_dens, heat);
 }
 
