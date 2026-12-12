@@ -21,7 +21,20 @@ statues. Blur the frame and the bright roof still draws the eye. In Loft’s
 be almost any size. Try placing a wind-bent pine in the foreground and
 letting the giant pass behind it.
 
-## Three experiments
+## Try the three experiments
+
+| Study | What to change | What to check |
+| --- | --- | --- |
+| [Field camera](../../scenes/palace_camera/) | Barrel diameter and detail | Read screw clearances and concentricity from the compiled drawing rows. |
+| [Rhino fitting](../../docs/pipeline/LOFT_TOOLS_GUIDE.md#fit-geometry-to-silhouettes) | Three proportions, then one local pull | Compare training contours and the held-out angle. The included fixture uses a known synthetic target. |
+| [Glasshouse](../../scenes/palace_arcade/) | Span, construction detail and sunlight | Test the joint locations and compare four matching shots. |
+
+The [revolved profile](../../stdlib/geometry/revolve.loft) serves both the
+camera barrel and the glasshouse columns, fountain and pots. The
+[arch construction](../../stdlib/geometry/arch.loft) ties each brace joint
+to both ribs. The [sculpt control](../../stdlib/sdf/sculpt_pull.loft) acts
+on the query point in rest space. Change the shape through compile-time
+overrides so Loft recalculates conservative bounds.
 
 ### 1. Build a camera from parts
 
@@ -94,5 +107,5 @@ made artificial fracture patterns easier to see under improved lighting.
 Keep the geometry, material and lighting comparisons separate so each
 change can be judged on its own.
 
-The three experiments above are proposed work. The Loft plates are from
+The reference plates above predate these experiments. The Loft plates are from
 the existing Stormwall v7.3 profile comparison and Emerge 01 six-shot sheet.

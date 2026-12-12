@@ -20,6 +20,7 @@ Both versions use the same flange, barrel length, brass, exposure, sky, sun and 
 
 ## Fit
 
+![Compiled camera mount faces and axial profiles for all three diameters](sections.webp)
 `diameter` is in mm. The nominal barrel radius R sets the panel opening (0.91R), shoulder (1.08R), screw centers (1.285R), screw heads (0.08R radius), flat seat (1.45R) and outer edge (1.49R). The full edge and shoulder each leave 0.125R. The outer rounding reduces usable flat seat clearance to 0.085R.
 
 The checker reads the compiled LOFTB001 drawing rows for Board, Turned and Screw in declaration order. It checks the six locations and seating depth, concentricity, matching panel and throat radii, clearance on both sides, and continuity of the detailed section. Values below are millimetres.

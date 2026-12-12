@@ -73,6 +73,41 @@ curl -s http://127.0.0.1:7742/render -H 'content-type: application/json' -d '{
 }'
 ```
 
+### Fit geometry to silhouettes
+
+Run the [bounded fitting tool](../../tools/loft-verify/fit_silhouette.py) from
+the checkout with a built `loft-tools`. It starts and stops its own local server.
+
+```sh
+tools/gpu_lock.sh --gpu-burst --cpu-cores 1 --max-minutes 3 "rhino fit" \
+  uv run --script tools/loft-verify/fit_silhouette.py \
+  scenes/stormwall_armies_v7/fit.json --out out/rhino_fit
+```
+
+The [example](../../scenes/stormwall_armies_v7/fit.json) renders known
+synthetic targets. For real references remove `target` and give each view a
+`mask` path relative to the JSON file. Use opaque dark foreground on light
+background, at the requested resolution. Register each camera and pose first.
+Use distinct `t` values for views and hold out a genuinely different angle.
+Ensure the scene's Normal AOV has a black background and no ground plane.
+
+Each `params` or optional `sculpt` entry is a scalar with
+`[minimum, initial, maximum]` inside its declared range. The tool uses `set` for each candidate so the compiler recomputes bounds.
+It reuses a compiled candidate across views. It searches one axis at a time, first in quarter-span
+steps, then halving the step per level. The optional second stage freezes
+the global fit while searching local sculpt controls. The objective averages
+the two directed mean nearest-contour distances, divided by the longest side
+of the reference bounding box. Per view, optional `landmarks` add mean
+distance from annotated boundary points to the candidate contour. Optional
+`inside` and `outside` constrain pixel occupancy. All three take lists of
+integer `[x,y]` coordinates from top left. These checks cannot certify 3D
+contact or anatomical correctness.
+
+Inspect the stage clay WebPs and `fit.json` in the output directory.
+A null held-out error records a violated occupancy constraint. Compare all
+held-out scores manually before adopting settings. No source is rewritten.
+Keep the input spec and reference masks separate from the output directory.
+
 **Hot-Reload Structural Edits & Clean Shutdown:**
 ```bash
 curl -s -X POST http://127.0.0.1:7742/reload   # after editing SDF structure in .loft

@@ -1,3 +1,4 @@
+use stdlib::geometry::revolve::{revolve_z}
 use stdlib::geometry::arch::{arch_point,arch_crossing}
 use stdlib::post::display::{agx_display}
 
@@ -14,11 +15,11 @@ target HallDepth: depth32f view * 2
 schedule Main {
   pass shadows reads [FrameUniform] writes [SunDepth] {
     draw("model.wgsl","light_vertex","depth_only",vertices: 294924,cull: none,
-      settings: controls, arch: arch_point, crossing: arch_crossing, finish: "")
+      settings: controls, arch: arch_point, crossing: arch_crossing, turn: revolve_z, finish: "")
   }
   pass nave reads [FrameUniform,SunDepth] writes [Hall,HallDepth] {
     draw("model.wgsl","camera_vertex","shade",vertices: 294924,cull: none,
-      settings: controls, arch: arch_point, crossing: arch_crossing, finish: "finish.wgsl")
+      settings: controls, arch: arch_point, crossing: arch_crossing, turn: revolve_z, finish: "finish.wgsl")
   }
   pass print_view reads [Hall] writes [Swapchain] {
     draw("print.wgsl","screen","print_color",vertices: 3,cull: none, display: agx_display)

@@ -11,6 +11,7 @@ Paths below are relative to `stdlib/`. Start with the [studio quickstart](../doc
 | Module | Purpose & Key Public Exports |
 | --- | --- |
 | [sdf/solid.loft](sdf/solid.loft) | Core exact/smooth & chamfer SDF primitives/ops: `sphere`, `capsule`, `box_sdf`, `round_box`, `round_cone`, `ellipsoid`, `taper`, `shell`, `plane_cut`, `bezier_taper`, `bezier_cone`, `smin`, `smax`, `ssub`, `chamfer_union`, `chamfer_inter`, `chamfer_sub` |
+| [sdf/sculpt_pull.loft](sdf/sculpt_pull.loft) | `sculpt_pull` gives a compact signed displacement with smooth falloff. [Rhino fitting](../docs/pipeline/LOFT_TOOLS_GUIDE.md#fit-geometry-to-silhouettes) |
 | [sdf/sculpt.loft](sdf/sculpt.loft) | Organic/character SDF shapes: `vesica_segment`, `uneven_capsule_3d`, `oval_cone`, `oval_bezier`, `feather_blade`, `collar_roll`, `brow_carve`, `sabs`, `tapered_ellipsoid`, `hood_shell`, `braid_twist_offset` |
 | [sdf/creature.loft](sdf/creature.loft) | Anatomical/cave SDF helpers: `bony_limb`, `hunched_spine`, `rib_arch`, `clawed_digit`, `stalagmite`, `cave_mushroom` |
 | [sdf/shape_detail.loft](sdf/shape_detail.loft) | Physics/shape-aware dynamic SDF joins (`dynamic_join`, `overlap_apron_join`, `flexion_joint_join`, `chisel_plane`, `gravity_drape_fold`, `strap_pinch_join`), raymarched creases/plates/nodules (`joint_crease_fold`, `plate_step_fold`, `dermal_tubercle_bump`), and surface masks (`sdf_curvature_masks`, `contact_seam_mask`, `ground_weather_masks`, `growth_flow_pattern`). [Smoke scene](../scenes/smoke_shape_detail.loft) |
@@ -79,6 +80,8 @@ Paths below are relative to `stdlib/`. Start with the [studio quickstart](../doc
 | [physics/hair.loft](physics/hair.loft) | 96×16 FTL/XPBD guide-strand hair (`hair_sim`, `hair_cast_shadow`, `hair_draw_scene`) + `hair_*.wgsl` |
 | [physics/fur.loft](physics/fur.loft) | 256×12 FTL/XPBD guide-tuft fur (`fur_sim`, `fur_cast_shadow`, `fur_draw_scene`) + `fur_*.wgsl` |
 | [physics/particle_*.wgsl](physics/) | Raw WGSL compute kernels for FLIP fluid (`particle_flip.wgsl`), radix sort (`particle_sort.wgsl`), splash (`particle_splash.wgsl`) |
+| [geometry/revolve.loft](geometry/revolve.loft) | Rotate quadratic profiles with `revolve_z` and place fittings on a `pitch_circle`. [Field camera](../scenes/palace_camera/) |
+| [geometry/arch.loft](geometry/arch.loft) | `arch_point` samples an elliptical rib. `arch_crossing` locates the joint of two diagonal braces. [Glasshouse](../scenes/palace_arcade/) |
 | [geometry/analytic.loft](geometry/analytic.loft) | Exact ray intersections: `ray_sphere`, `ray_capsule`, `ray_round_cone`, `ray_ground`, `ray_capsule_chain`, `capsule_chain`, `hit_min` |
 | [mesh/mesh.loft](mesh/mesh.loft) | `MeshSweepRow` and `MeshSheetRow` drive Bézier tubes and drapery. `mesh_sweeps_shadow`, `mesh_sweeps_draw`, `mesh_sheets_shadow`, `mesh_sheets_draw`. |
 | [geometry/mesh_bake.loft](geometry/mesh_bake.loft) | GPU Surface Nets SDF-to-mesh extraction: `MeshVertexRow`, `MeshTriRow`, `BakeUniformRow`, `BakeMeshSurfaceNets` (+ `surface_nets.wgsl`) |

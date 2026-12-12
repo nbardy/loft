@@ -31,8 +31,9 @@ fn bar(a:vec3f,b:vec3f,r:f32,uv:vec2f,c:vec3f)->Part {
 fn turned(o:vec3f,a:vec2f,b:vec2f,uv:vec2f,c:vec3f)->Part {
     let cs=circle(uv.y);
     let d=vec3f(cs.x,0,cs.y);
-    let q=mix(a,b,uv.x);
-    return solid(o+d*q.x+UP*q.y,normalize(d*(b.y-a.y)-UP*(b.x-a.x)),c);
+    // Rotate the same section as the camera about Y. Swapping Y and Z reverses winding.
+    let p={{TURN}}(uv.x,-uv.y,a,.5*(a+b),b).xzy;
+    return solid(o+p,normalize(d*(b.y-a.y)-UP*(b.x-a.x)),c);
 }
 fn rib(t:f32,r:f32)->vec2f {return {{ARCH}}(2.*r,r,t);}
 
