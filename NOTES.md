@@ -50,3 +50,10 @@ Observed — the feet now plant in visible contact shadows. The lip and surround
 
 Hypothesis — taper the high rear wall into the cliffs and use shared horizon scattering to connect sky and peaks. Use a wider, turbulent cross section in the molten column, a little more hot ejecta and cooler silver on the studio crown. A 1.78× portrait should keep the entire jaw and crown. Expect the apex and blast silhouettes to interrupt several layers of receding rock without an isolated tower or a pale contour.
 Rejected uniformly lowering the landscape, which would erase the vault's height cue. Preserve the grab and deck masks. Keep earlier PNGs for comparison.
+
+Observed — the lens now holds the crown and chin, the rear tower has gone and the storm horizon reads in depth. The studio is colder and the eyes stay dark. At full size I can see small fragments of distant peaks apparently floating above the ridge in the portrait. This is visible against the lighter sky.
+
+## 2026-12-12 15:45:23 KST — Stabilize the horizon
+
+Hypothesis — the terrain marcher advances by a fraction of vertical clearance. Adjacent rays see different horizontal samples and a high ray can intersect a summit the lower ray skipped. Sample at the same horizontal ranges up each column instead, with intervals growing from roughly 6 cm on the landing to 1 m at the 66 m far clip. Preserve seven bisections and the nearer geometry limit. Expect connected silhouettes in the portrait and blast, and no change to studio pixels.
+Rejected silhouetting a background card or painting out fragments because both fail in motion. This is a heightfield sampling change only.

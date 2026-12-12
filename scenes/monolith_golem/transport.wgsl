@@ -324,7 +324,8 @@ fn material(hit: SurfaceHit, cone_w: f32, view: vec3f, variant: u32, primary: bo
     let slab = mix(vec3f(.088,.092,.096),vec3f(.139,.140,.142),grain*.76);
     let ground = mix(vec3f(.046,.050,.057),vec3f(.086,.090,.096),grain*.75);
     let mortar = mix(vec3f(.042,.049,.057),vec3f(.066,.070,.075),grain);
-    let base = mix(mortar,select(ground,slab,hit.id==DAIS),smoothstep(.001,.031,cuts));
+    let ash = select(1.,.46,round({{PRESET}}())==6.);
+    let base = ash*mix(mortar,select(ground,slab,hit.id==DAIS),smoothstep(.001,.031,cuts));
     let norm = normalize(n+.022*vec3f(sin(53.*p.x+sin(12.*p.z)),0,sin(42.*p.z+sin(14.*p.x))));
     return StoneSurface(base,norm,.83,0.,.38,0.,0.,vec3f(0),1.,vec3f(0));
   }
@@ -368,6 +369,13 @@ fn reflectance(s: StoneSurface) -> vec3f {
   return vec3f(.08*s.specular);
 }
 
+// Gel the overhead softbox and rake for tumbled glass only. Both light
+// sampling and reflected rays must see the same angular transmission.
+fn studio_gel(d: vec3f) -> vec3f {
+  if round({{PRESET}}()) != 6. { return vec3f(1.); }
+  return mix(vec3f(.86,.94,1.),vec3f(.36,.49,.66),smoothstep(.32,.87,d.y));
+}
+
 fn direct_studio(hit: SurfaceHit, s: StoneSurface, wo: vec3f, xi: vec4f, fp: f32, primary: bool, rough_host: bool) -> vec3f {
   // These probabilities are proportional to box radiance times chart area
   // with a floor for the narrow rim and fill strip.
@@ -382,7 +390,7 @@ fn direct_studio(hit: SurfaceHit, s: StoneSurface, wo: vec3f, xi: vec4f, fp: f32
   let l = normalize(unnormalized);
   let nl = max(0.,dot(s.normal,l));
   if (nl == 0. && dot(s.flake,l) <= 0.) || dot(hit.n,l) <= 0. { return vec3f(0); }
-  let light = box_radiance(box,l);
+  let light = studio_gel(l)*box_radiance(box,l);
   let cos_theta = dot(box.axis,l);
   let inv_pdf = (4.*box.aperture.x*box.aperture.y/probability)*cos_theta*cos_theta*cos_theta;
   if ray_hit(ray_origin(hit,l),l,0.,FAR,false,departed_block(hit,l)).id != MISS { return vec3f(0); }
@@ -473,7 +481,7 @@ fn integrate(first: SurfaceHit, surface: StoneSurface, v: vec3f, fp: f32,
           result += energy*env_fill(sample.d);
         } else {
           let area_weight = select(0.,smoothstep(.10,.35,sample.roughness),round({{PRESET}}())>=7.);
-          result += energy*mix(env_radiance(sample.d),env_fill(sample.d),area_weight);
+          result += energy*mix(env_fill(sample.d),env_radiance(sample.d),(1.-area_weight)*studio_gel(sample.d));
         }
       }
       else { result += energy*env_fill(sample.d); }

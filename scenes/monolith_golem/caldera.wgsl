@@ -191,7 +191,7 @@ fn shade_volcanic_rock(p: vec3f, n_geom: vec3f, v: vec3f, dist: f32) -> vec3f {
   let surf = occlusion * lit * (.38 + .25*strata) + vein_glow + slam_glow;
   let haze = 1.0 - exp(-max(0.0, dist - 5.5) * 0.060);
   // Air in front of the foothills scatters skylight over a hemisphere.
-  let air = mix(vec3f(.054,.086,.133),vec3f(.154,.204,.26),smoothstep(6.,36.,dist));
+  let air = mix(vec3f(.054,.086,.133),vec3f(.082,.115,.162),smoothstep(6.,36.,dist));
   return mix(surf, air*(.81+.19*rock_n.y), haze*occlusion);
 }
 
@@ -285,14 +285,14 @@ fn pyro_sample(p: vec3f, t_now: f32, erup: f32, plume_h: f32) -> vec2f {
   // intermittent incandescent strands, each cooling as it rises.
   let strand = fbm3(jet_p * vec3f(4.8,1.65,4.8));
   let jet_r = length(rel.xz + warp.xz*(1.+2.*h));
-  let jet_rad = max(.28,1.29 - .88*h + .88*(jet_turb-.5));
+  let jet_rad = max(.28,1.52 - .83*h + 1.32*(jet_turb-.5));
   let jet_core = (1.-smoothstep(.12,jet_rad,jet_r)) * smoothstep(0.,.08,h)
     * (1.-smoothstep(.42,.86,h)) * smoothstep(.32,.78,strand+.22*jet_turb) * erup;
   let throat_glow = exp(-r_xz*.69-h*1.56)*smoothstep(.28,.76,fbm_ash)*erup;
-  let spray_p = rel.xz - vec2f(1.85*h+.32,-.48) + .87*warp.xz;
-  let spray = (1.-smoothstep(.07,.63,length(spray_p))) * smoothstep(.22,.74,jet_turb)
+  let spray_p = rel.xz - vec2f(2.08*h+.38,-.48) + .87*warp.xz;
+  let spray = (1.-smoothstep(.12,.79,length(spray_p))) * smoothstep(.16,.64,jet_turb)
     * smoothstep(.08,.25,h) * (1.-smoothstep(.34,.70,h)) * erup;
-  let heat = clamp(jet_core*(.58+.94*strand) + spray*1.24 + throat_glow*.65,0.,1.5);
+  let heat = clamp(jet_core*(.58+.94*strand) + spray*1.46 + throat_glow*.65,0.,1.5);
   return vec2f(ash_dens, heat);
 }
 
@@ -301,7 +301,7 @@ fn ballistic_bombs(o: vec3f, d: vec3f, t_scene: f32, t_now: f32, erup: f32) -> v
   if erup < 0.05 { return vec3f(0.0); }
   let age = max(0.0, t_now - 6.74);
   var glow = vec3f(0.0);
-  for (var i = 0u; i < 76u; i++) {
+  for (var i = 0u; i < 104u; i++) {
     let k = continuum_hash(i * 9137u + 419u);
     let r = unpack4x8unorm(k);
     let r2 = unpack4x8unorm(continuum_hash(k ^ 0x51a7u));
