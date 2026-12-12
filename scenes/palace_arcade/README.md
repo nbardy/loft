@@ -31,6 +31,7 @@ the foreground and fades out down the aisle.
 
 ## Paired captures
 
+Plates require cwebp. Clips require ffmpeg with the libsvtav1 encoder.
 Run from the checkout root. Set `LOFT` to override the binary, and `OUT` for
 a fresh output directory. The span check measures the construction analytically
 at −20%, nominal and +20%. It does not read back the rendered mesh.
