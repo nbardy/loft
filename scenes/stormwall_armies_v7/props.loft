@@ -1,6 +1,6 @@
 use self::materials::{hide_footprint}
 use stdlib::textures::bandlimit_lod::{bl_nyquist_keep}
-use self::pose::{pose_margin,rhino_rest_pose}
+use self::pose::{trace_scale,pose_margin,rhino_rest_pose}
 use self::dermis::{grit_tilt}
 use stdlib::sdf::shape_detail::{growth_flow_pattern,sdf_curvature_masks}
 pub kind Horn @World (a: p3@World,b: p3@World,c: p3@World,r: f,tint: rgb) {
@@ -12,7 +12,7 @@ pub kind Horn @World (a: p3@World,b: p3@World,c: p3@World,r: f,tint: rgb) {
     let d=p-a
     let fiber=sin(94*d.x+76*d.z-9*y)*sin(69*d.z-48*d.x+4*y)
     let flare=root*(0.030+0.009*sin(19*d.x+7*d.z)+0.004*fiber)
-    (bezier_cone(p,a,b,c,r,0.009)-flare)*0.42
+    (bezier_cone(p,a,b,c,r,0.009)-flare)*0.42*trace_scale()
   }
   material(world_p,n) {
     let p=rhino_rest_pose(world_p,time)
@@ -62,7 +62,7 @@ pub kind Hoof @World (at: p3@World,radii: rgb,tint: rgb,splay:f) {
     let edge=length([max(abs(x+0.31*q.y)-0.41*radii.x,0),max(abs(z)-0.41*radii.z,0)])-0.59*radii.z
     let crown=min(abs(z)/max(radii.z,0.01),1)
     let roof=at.y+0.58*radii.y-0.016*crown*crown-0.12*x
-    smax(edge,max(0.005-p.y,p.y-roof),0.017)*0.55
+    smax(edge,max(0.005-p.y,p.y-roof),0.017)*0.55*trace_scale()
   }
   material(world_p,n) {
     let p=rhino_rest_pose(world_p,time)

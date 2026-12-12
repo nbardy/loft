@@ -1,4 +1,9 @@
 use stdlib::sdf::continuum_skin::{incompressible_skin_lamina}
+use stdlib::sdf::sculpt_pull::{sculpt_pull}
+param shoulder_lift:f = 0 in -0.10..0.10
+param belly_depth:f = 0 in -0.06..0.06
+param muzzle_length:f = 0 in -0.07..0.07
+param cage_lift:f = 0 in -0.08..0.08
 param pose_phase: f = 0.0 in -1.0..1.0
 
 # Ease the three-second cycle through neutral, positive, and negative extrema at
@@ -7,12 +12,37 @@ fn drive(t:f)->f {
   let angle=t*(TAU/3)
   sin(angle-0.60459979*sin(angle)+0.25*TAU*pose_phase)
 }
+# Stage 0 must rederive tracing certificates for each fit. Supply the four
+# shape parameters with --set (or the render server's set), never live.
+fn edited()->bool = shoulder_lift!=0 || belly_depth!=0 || muzzle_length!=0 || cage_lift!=0
+
+# The edited inverse map raises the joint interval bound from 4.90 to
+# 10.24 before scaling. Keep the old hit test in the original distance units.
+pub fn trace_scale()->f = select(1.0,0.45,edited())
+
 # Swept bounds include maximum displacements (0.385,0.045,0.216) and the skin layer.
+# The four fitting regions have disjoint interiors. Add their componentwise
+# maxima (0.07,0.10,0) to the old margins for every bonded piece.
 # context Extent of the swept pose about a rest-space bounding box.
-pub fn pose_margin(high:bool)->rgb = select([-0.46,-0.08,-0.25],[0.46,0.08,0.25],high)
+pub fn pose_margin(high:bool)->rgb {
+  let pad=select([0.46,0.08,0.25],[0.53,0.18,0.25],edited())
+  select(-pad,pad,high)
+}
 
 fn stride(y:f)->f = 1-smoothstep(0.22,1.35,y)
 fn station(x:f)->f = 2.15*(x-0.74)
+
+# Shape the animal after undoing motion, before querying ANY hide, horn or
+# harness. A common inverse map preserves their contact sets and texture UVs.
+fn anatomy(p:p3@World)->p3@World {
+  if !edited() { return p }
+  let withers=(1-smootherstep(0,0.80,abs(p.x-0.63)))*smootherstep(1.36,2.14,p.y)
+  let belly=(1-smootherstep(0,0.70,abs(p.x+0.12)))*(1-smootherstep(0,0.46,abs(p.y-0.58)))
+  let nose=smootherstep(1.46,2.13,p.x)
+  let rump=sculpt_pull(p,[-1.00,2.12,0]@World,0.78,clamp(cage_lift,-0.08,0.08))
+  let up=clamp(shoulder_lift,-0.10,0.10)*withers-clamp(belly_depth,-0.06,0.06)*belly+rump
+  p+[-clamp(muzzle_length,-0.07,0.07)*nose,-up,0]
+}
 
 # Bend the longitudinal fibres on opposite sides of the neutral spine.
 # The bounded transverse shear changes sign between scapula and hip.
@@ -37,7 +67,7 @@ pub fn rhino_rest_pose(p:p3@World,t:f)->p3@World {
   let zx=-a*0.3655*sin(s)
   let offset=incompressible_skin_lamina([xx,yx,zx],[xy,yy,0],0.040,0.016)
   let face=2*smoothstep(-0.23,0.23,p.z)-1
-  p+[dx*a,dy*a,dz*a-face*offset]
+  anatomy(p+[dx*a,dy*a,dz*a-face*offset])
 }
 
 # Clip a ray to the full swept box before searching for its first surface.

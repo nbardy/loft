@@ -3,7 +3,7 @@ use stdlib::sdf::soft_tissue::{hanging_dewlap_wattle,junction_blubber_folds}
 use self::dermis::{skin_pigment,skin_rough}
 use self::materials::{hide,hide_footprint}
 use self::support::{cinch}
-use self::pose::{rhino_rest_pose,pose_margin,swept_ray}
+use self::pose::{trace_scale,rhino_rest_pose,pose_margin,swept_ray}
 use stdlib::sdf::shape_detail::{dynamic_join,chisel_plane,overlap_apron_join}
 use self::body::{lobe}
 fn bare_skull(rest: p3@World) -> f {
@@ -89,7 +89,7 @@ pub kind RhinoOrbit @World (at: p3@World,side: f) {
   trace(world_p) {
     let p=rhino_rest_pose(world_p,time)
     let q=orbit_axes(p,at,side)
-    min(globe(q),lids(q))*0.418
+    min(globe(q),lids(q))*0.418*trace_scale()
   }
   material(world_p,n) {
     let p=rhino_rest_pose(world_p,time)
@@ -115,16 +115,16 @@ fn skull_distance(world_p:p3@World)->f {
 }
 pub kind Skull @World () {
   bound(high)=skull_extent(high)
-  trace(world_p)=skull_distance(world_p)
+  trace(world_p)=skull_distance(world_p)*trace_scale()
   visible(ro,rd) {
     let interval=swept_ray(ro,rd,skull_extent(false),skull_extent(true))
     var t=interval.x
-    for i in 0..2048 {
+    let stride=0.20*trace_scale()
+    for i in 0..4608 {
       if t>interval.y { return -1 }
       let d=skull_distance(ro+rd*t)
       if d<0.00012 { return t }
-      # All swept trace fields have a compiler-checked slope below five.
-      t=t+d*0.20
+      t=t+d*stride
     }
     -1
   }

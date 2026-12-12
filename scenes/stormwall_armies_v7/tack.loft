@@ -1,4 +1,4 @@
-use self::pose::{rhino_rest_pose,pose_margin,swept_ray}
+use self::pose::{trace_scale,rhino_rest_pose,pose_margin,swept_ray}
 use self::dermis::{grit_tilt}
 use self::body::{sculpted_torso}
 use self::head::{skull}
@@ -45,7 +45,7 @@ pub kind Forging @World (at: p3@World,axis: rgb,outer: f,wire: f) {
     let d=(p-at).xyz
     let h=dot(d,axis)
     let radial=length(d-axis*h)
-    (length([radial-outer,h])-wire)*0.30
+    (length([radial-outer,h])-wire)*0.30*trace_scale()
   }
   material(world_p,n) {
     let p=rhino_rest_pose(world_p,time)
@@ -60,7 +60,7 @@ pub kind Timber @World (a: p3@World,b: p3@World,r: f) {
   bound(high) {a+select(min([0,0,0],(b-a).xyz)-[r,r,r],max([0,0,0],(b-a).xyz)+[r,r,r],high)+pose_margin(high)}
   trace(world_p) {
     let p=rhino_rest_pose(world_p,time)
-    capsule(p,a,b,r)*0.55
+    capsule(p,a,b,r)*0.55*trace_scale()
   }
   material(world_p,n) {
     let p=rhino_rest_pose(world_p,time)
@@ -74,16 +74,16 @@ fn caparison_distance(world_p:p3@World)->f {
 }
 pub kind Caparison @World () {
   bound(high)=caparison_extent(high)
-  trace(world_p)=caparison_distance(world_p)
+  trace(world_p)=caparison_distance(world_p)*trace_scale()
   visible(ro,rd) {
     let interval=swept_ray(ro,rd,caparison_extent(false),caparison_extent(true))
     var t=interval.x
-    for i in 0..2048 {
+    let stride=0.20*trace_scale()
+    for i in 0..4608 {
       if t>interval.y { return -1 }
       let d=caparison_distance(ro+rd*t)
       if d<0.00012 { return t }
-      # All swept trace fields have a compiler-checked slope below five.
-      t=t+d*0.20
+      t=t+d*stride
     }
     -1
   }
@@ -106,16 +106,16 @@ fn harness_distance(world_p:p3@World)->f {
 }
 pub kind Harness @World () {
   bound(high)=harness_extent(high)
-  trace(world_p)=harness_distance(world_p)
+  trace(world_p)=harness_distance(world_p)*trace_scale()
   visible(ro,rd) {
     let interval=swept_ray(ro,rd,harness_extent(false),harness_extent(true))
     var t=interval.x
-    for i in 0..2048 {
+    let stride=0.20*trace_scale()
+    for i in 0..4608 {
       if t>interval.y { return -1 }
       let d=harness_distance(ro+rd*t)
       if d<0.00012 { return t }
-      # All swept trace fields have a compiler-checked slope below five.
-      t=t+d*0.20
+      t=t+d*stride
     }
     -1
   }
@@ -143,16 +143,16 @@ fn chamfron_distance(world_p:p3@World)->f {
 }
 pub kind Chamfron @World () {
   bound(high)=chamfron_extent(high)
-  trace(world_p)=chamfron_distance(world_p)
+  trace(world_p)=chamfron_distance(world_p)*trace_scale()
   visible(ro,rd) {
     let interval=swept_ray(ro,rd,chamfron_extent(false),chamfron_extent(true))
     var t=interval.x
-    for i in 0..2048 {
+    let stride=0.20*trace_scale()
+    for i in 0..4608 {
       if t>interval.y { return -1 }
       let d=chamfron_distance(ro+rd*t)
       if d<0.00012 { return t }
-      # All swept trace fields have a compiler-checked slope below five.
-      t=t+d*0.20
+      t=t+d*stride
     }
     -1
   }
@@ -172,7 +172,7 @@ pub kind Drum @World () {
     let radius=length(q.yz)
     let hoop=abs(abs(q.x)-0.258)
     let body=smax(abs(q.x)-0.277,radius-0.204,0.013)
-    0.55*min(body,length([hoop,radius-0.201])-0.014)
+    0.55*min(body,length([hoop,radius-0.201])-0.014)*trace_scale()
   }
   material(world_p,n) {
     let p=rhino_rest_pose(world_p,time)
@@ -203,16 +203,16 @@ fn buckle_distance(world_p:p3@World)->f {
 }
 pub kind Buckle @World () {
   bound(high)=buckle_extent(high)
-  trace(world_p)=buckle_distance(world_p)
+  trace(world_p)=buckle_distance(world_p)*trace_scale()
   visible(ro,rd) {
     let interval=swept_ray(ro,rd,buckle_extent(false),buckle_extent(true))
     var t=interval.x
-    for i in 0..2048 {
+    let stride=0.20*trace_scale()
+    for i in 0..4608 {
       if t>interval.y { return -1 }
       let d=buckle_distance(ro+rd*t)
       if d<0.00012 { return t }
-      # All swept trace fields have a compiler-checked slope below five.
-      t=t+d*0.20
+      t=t+d*stride
     }
     -1
   }
@@ -231,16 +231,16 @@ fn browrivet_distance(world_p:p3@World)->f {
 }
 pub kind BrowRivet @World () {
   bound(high)=browrivet_extent(high)
-  trace(world_p)=browrivet_distance(world_p)
+  trace(world_p)=browrivet_distance(world_p)*trace_scale()
   visible(ro,rd) {
     let interval=swept_ray(ro,rd,browrivet_extent(false),browrivet_extent(true))
     var t=interval.x
-    for i in 0..2048 {
+    let stride=0.20*trace_scale()
+    for i in 0..4608 {
       if t>interval.y { return -1 }
       let d=browrivet_distance(ro+rd*t)
       if d<0.00012 { return t }
-      # All swept trace fields have a compiler-checked slope below five.
-      t=t+d*0.20
+      t=t+d*stride
     }
     -1
   }

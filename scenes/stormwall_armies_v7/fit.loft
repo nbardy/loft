@@ -1,0 +1,26 @@
+# Bare anatomy. Keep ground, tack and all post effects out of the Normal AOV.
+use self::animal::{animal}
+use self::body::{Torso,Leg,Tail}
+use self::head::{Skull,RhinoOrbit}
+use self::props::{Horn,Hoof}
+
+param camera_radius:f = 6.3 in 2..18
+param camera_x:f = 0.30 in -2..2.4
+param camera_y:f = 1.12 in 0..2.4
+param camera_z:f = 0 in -1..1
+param camera_height:f = 0.22 in -2..6
+param camera_period:f = 24 in 1..100000000
+
+world Animal { things: [Torso,Leg,Tail,Skull,RhinoOrbit,Horn,Hoof] }
+build {
+  emit Sun(dir: dir([0.45,0.8,0.35]@World),color: [2.2,2,1.7])
+  animal()
+}
+schedule Main {
+  orbit(at: [camera_x,camera_y,camera_z]@World,radius: camera_radius,height: camera_height,period: camera_period,fov: 35deg)
+  cull_indirect(Animal)
+  render_bundle(Vis64) { draw_indirect(Animal) }
+  tile_classify(Vis64,tile: 8)
+  shade_tiles(Vis64,light: sun_sky,sun: [0.45,0.8,0.35])
+  tonemap_aces(ColorHdr,sky: sky_color)
+}

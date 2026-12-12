@@ -1,0 +1,10 @@
+# Compact inverse deformation in the point's own space. Subtract this offset
+# from the query so positive travel moves the surface along the supplied axis.
+# For a constant unit axis, expand the box by abs(axis)*abs(travel). The map
+# has L <= 1 + 1.875*abs(travel)/r and cannot fold when the added term < 1.
+# context C2 signed pull in metres, zero beyond radius and capped at radius/2.
+pub fn sculpt_pull[S](p:p3@S,center:p3@S,radius:m,travel:m)->m {
+  let r=max(radius,1e-6)
+  let u=length(p-center)/r
+  clamp(travel,-0.5*r,0.5*r)*(1-smootherstep(0,1,u))
+}
