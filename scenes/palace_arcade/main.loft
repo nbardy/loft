@@ -1,0 +1,26 @@
+use stdlib::geometry::arch::{arch_point,arch_crossing}
+use stdlib::post::display::{agx_display}
+
+param span: f = 11 in 8.8..13.2
+param articulated: f = 1 in 0..1
+param raking: f = 1 in 0..1
+fn controls() -> v4 { [span, articulated, raking, time] }
+
+target SunDepth: depth32f 2048x2048
+target Hall: rgba16f view * 2
+target HallDepth: depth32f view * 2
+
+# 40 bays x 1024 quads, 2048 fountain, 12 palms x 512, 2 closing planes.
+schedule Main {
+  pass shadows reads [FrameUniform] writes [SunDepth] {
+    draw("model.wgsl","light_vertex","depth_only",vertices: 294924,cull: none,
+      settings: controls, arch: arch_point, crossing: arch_crossing, finish: "")
+  }
+  pass nave reads [FrameUniform,SunDepth] writes [Hall,HallDepth] {
+    draw("model.wgsl","camera_vertex","shade",vertices: 294924,cull: none,
+      settings: controls, arch: arch_point, crossing: arch_crossing, finish: "finish.wgsl")
+  }
+  pass print_view reads [Hall] writes [Swapchain] {
+    draw("print.wgsl","screen","print_color",vertices: 3,cull: none, display: agx_display)
+  }
+}

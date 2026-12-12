@@ -1,0 +1,13 @@
+# Elliptical intrados from left to right, relative to spring-line centre.
+# Positive span and rise. t in [0,1] is angular station, not arc length.
+pub fn arch_point(span: f, rise: f, t: f) -> v2 {
+  let angle = 0.5 * TAU * t
+  [-0.5 * span * cos(angle), rise * sin(angle)]
+}
+
+# Intersection of the diagonals joining consecutive stations of two concentric
+# similar arches. Outer scale k > 1 about the spring-line centre. The fraction
+# along either diagonal from its inner endpoint is 1/(1+k), even on an ellipse.
+pub fn arch_crossing(a: v2, b: v2, k: f) -> v2 {
+  (a+b)*(k/(1.0+k))
+}
