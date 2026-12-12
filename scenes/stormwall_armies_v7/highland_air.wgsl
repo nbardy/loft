@@ -16,9 +16,9 @@ fn aerial(px:vec2i,hit:vec2u)->vec3f {
     return sum*0.25;
   }
   let depth=bitcast<f32>(hit.y);
-  let path=max(0.0,depth-9.0);
+  let path=max(0.0,depth-5.9);
   let center=frame.eye.xyz+ray*(depth-0.5*path);
-  let density=0.048+0.022*{{FBM}}(center*vec3f(0.12,0.32,0.13));
+  let density=0.091+0.042*{{FBM}}(center*vec3f(0.12,0.32,0.13));
   return mix(sky,textureLoad(hdr_tex,px,0).rgb,exp(-density*path));
 }
 

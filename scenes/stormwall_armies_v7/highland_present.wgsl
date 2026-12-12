@@ -43,7 +43,8 @@ fn turn(px:vec2i,d:vec2i,t:vec2i,key:vec2u,hi:vec2i)->vec2f {
     total+=w;
   }
   let c=center+delta/max(1.0,2.0*total);
-  let mapped=film(c+halation(px,hi));
+  // Keep cold bounced light on the flank above the toe of the film curve.
+  let mapped=film(c*(1.0+0.22*(1.0-smoothstep(0.04,0.32,luma(c))))+halation(px,hi));
   let k=clamp(f32({{CONTRAST}}),0.5,1.5)-1.0;
   let graded=split_tone(mapped+4.0*k*mapped*(1.0-mapped)*(mapped-0.5));
   let ndc=2.0*pos.xy/vec2f(frame.size.xy)-1.0;

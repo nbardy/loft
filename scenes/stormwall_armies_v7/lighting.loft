@@ -39,7 +39,7 @@ fn highland_shadow(n:rgb,v:rgb)->f = wgsl(n:rgb,v:rgb)->f {
   return s * 0.0625;
 }
 param key_gain:f = 1.08 in 0.65..1.35
-param fill_gain:f = 0.73 in 0.25..0.95
+param fill_gain:f = 0.92 in 0.25..0.95
 # Evaluate the same BSDF for the solar disc, upper hemisphere and small ground return.
 pub fn highland_light(b:Bsdf,n:rgb,v:rgb,sun:rgb,shadow:f,ao:f)->rgb {
   let view=normalize(v+n*max(0.065-dot(n,v),0))

@@ -7,7 +7,7 @@ use stdlib::lighting::gtao_gi::{gtao_gi}
 use stdlib::lighting::local_lights::{local_lights_apply}
 target VolFogHdr: rgba16f view
 use self::lighting::{highland_light}
-param key_angle:f = 2.04 in 0.45..2.15
+param key_angle:f = 1.24 in 0.45..2.15
 param ridge_haze:f = 0.50 in 0.1..0.9
 param camera_radius:f = 5.0 in 0.55..18
 param camera_x:f = 0.34 in -2..2.4
@@ -19,23 +19,27 @@ fn battle_sky(d: rgb,sun: rgb) -> rgb {
   # A low break in the cloud deck, seen behind three receding ridges.
   let wind=d*[6,23,6]+[1.3,0.7,2.9]
   let veil=0.66*fbm2(wind)+0.24*fbm2(wind*2.71)+0.10*fbm2(wind*7.8)
-  let clear=1-smoothstep(0.14,0.37,d.y+0.41*(veil-0.5))
+  let clear=1-smoothstep(0.11,0.32,d.y+0.54*(veil-0.5))
   let glow=0.58+0.56*max(0,dot(d,sun))
   let storm=mix([0.047,0.085,0.145],[0.27,0.36,0.43],1-veil)
   let dome=mix(storm,[1.62,0.86,0.38]*glow,clear*clear)
-  let range=[d.x,0,d.z]
-  let far=0.019+0.164*fbm2(range*9)+0.031*fbm2(range*46)+0.009*fbm2(range*124)
-  let mid=-0.020+0.127*fbm2(range*13+[0,7,0])+0.018*fbm2(range*68)
+  let range=[d.x,0,d.z]+[0.71,0,1.83]
+  let far=0.019+0.128*fbm2(range*9)+0.031*fbm2(range*46)+0.009*fbm2(range*124)
+  let mid=-0.020+0.097*fbm2(range*13+[0,7,0])+0.018*fbm2(range*68)
   let near=-0.036+0.069*fbm2(range*19+[0,3,0])
   let hills=mix([0.051,0.075,0.087],[0.124,0.164,0.205],smoothstep(near-0.003,near+0.003,d.y))
   let mist=mix(hills,[0.306,0.315,0.328],smoothstep(mid-0.004,mid+0.004,d.y))
-  let aerial=mist+[0.33,0.176,0.081]*ridge_haze*exp(-13*abs(d.y))
+  # Sunlit scree breaks up the ridges before mist gathers in the glen.
+  let scree=fbm2(range*35+d.y*[51,14,21])+0.41*fbm2(d*127)
+  let strata=mist*(0.51+0.52*scree)
+  let fog=exp(-22*abs(d.y+0.019+0.027*(veil-0.5)))
+  let aerial=strata+[0.52,0.33,0.17]*ridge_haze*fog
   return mix(aerial,dome,smoothstep(far-0.004,far+0.004,d.y))
 }
 world Casters { things: [Torso,Leg,Tail,Skull,RhinoOrbit,Horn,Hoof,Caparison,Harness,Chamfron,Forging,Timber,Drum,Buckle,BrowRivet] }
 world Host { things: [Torso,Leg,Tail,Skull,RhinoOrbit,Horn,Hoof,Caparison,Harness,Chamfron,Forging,Timber,Drum,Buckle,BrowRivet,FieldStone] }
 build {
-  emit Sun(dir: dir([0.857*sin(key_angle),0.515,0.857*cos(key_angle)]@World),color: [6.45,3.84,1.86])
+  emit Sun(dir: dir([0.857*sin(key_angle),0.515,0.857*cos(key_angle)]@World),color: [5.6,3.52,1.89])
   emit Sky(zenith: [0.36,0.53,0.75], horizon: [0.49,0.48,0.47])
   emit Torso()
   emit Tail()
@@ -145,6 +149,6 @@ schedule Main {
   }
   pass highland_present reads [FrameUniform,VolFogHdr,Vis64] writes [Swapchain] {
     draw("highland_present.wgsl","vs_present","fs_highland",vertices: 3,cull: none,blend: opaque,
-      sky: battle_sky,studio: "../../stdlib/render/studio_lut_present.wgsl",contrast: 1.045,vignette: 0.10,enabled: grade_enabled,aov_mode: if aov != beauty {1} else {0})
+      sky: battle_sky,studio: "../../stdlib/render/studio_lut_present.wgsl",contrast: 1.045,vignette: 0.24,enabled: grade_enabled,aov_mode: if aov != beauty {1} else {0})
   }
 }

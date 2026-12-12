@@ -1,7 +1,7 @@
 use stdlib::sdf::soft_tissue::{gravity_blubber_sag,junction_blubber_folds,subcutaneous_weight_pocket}
 use stdlib::sdf::shape_detail::{flexion_joint_join,overlap_apron_join,dynamic_join,chisel_plane,dermal_tubercle_bump,joint_crease_fold}
 use self::materials::{hide,hide_surface}
-use self::support::{cinch,waist_station}
+use self::support::{cinch,waist_station,apron_station}
 use self::pose::{rhino_rest_pose,pose_margin,swept_ray}
 param fold_depth: f = 0.018 in 0.014..0.022
 param nodule_depth: f = 0.0025 in 0..0.004
@@ -46,9 +46,6 @@ fn torso_base(p:p3@World)->f {
 }
 # A curved caudal lip travels from the high scapula to the back of the elbow.
 # The hard and soft sides share this coordinate even where a limb crosses it.
-fn apron_station(p:p3@World)->f {
-  p.x-0.52+0.40*(p.y-1.38)+0.18*(abs(p.z)-0.62)+0.073*cos(6*(p.y-1.48))
-}
 fn apron_cut(p:p3@World,depth:f)->f {
   let u=apron_station(p)
   let z=abs(p.z)

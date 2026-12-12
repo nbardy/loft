@@ -33,3 +33,8 @@ Observed — Stitches, oxide and cold skin read distinctly, especially in profil
 
 ## 2026-12-12T15:40:15+09:00 — Sun through cloud and wet moor
 Aim at 1.24 radians with stronger sky return. Break up ridge values with distant scree and low mist. Give the peat a cut track, low-angle water reflections and real depth-tested tufts via ray intersections with vertical planes in world space. A flat turf texture cannot obscure stones or rise in silhouette. Limit the search to a 16 cm slab and at most 32 candidate planes per near pixel. Replace segmented cone sections with a continuous quadratic centreline sharing the strand chart. Keep the tip round. Expect the large horn to lose the horizontal bands.
+
+Observed — Stronger portrait and a convincing division between wet road and straw. Gold is too loud across the whole field. Floating bright dots occur even on the track because the height denominator has a 2 mm floor at zero cover. Side mouth passes daylight. Horn facet lines are gone, but the rounded cap has a step and interval propagation through nested mixes raised horn L to 3.4810. 6/10.
+
+## 2026-12-12T15:41:34+09:00 — Contact and distance polish
+Exclude empty sedge cells, thin light on the distant seed heads and fade their contrast before the slab ends. Reduce the saturation of the straw and belt thread. Stop the mouth cutter short of the centre plane. Use the polynomial form of the quadratic centreline to keep offsets local, continue its tangent through the rounded cap and normalize conservatively. Set the ring centres and radii from the actual two axial sections. Prefer this to making the bands thicker to hide gaps. Ease secondary grooves and add a darker tail brush. Target peak L below 2.5 and no bright pinholes on bare mud.

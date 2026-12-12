@@ -31,6 +31,39 @@ fn loaded_height(p:vec2f)->f32 {
   let sole = length((foot_chart(p)-vec2f(0.062,0))/vec2f(0.267,0.224));
   return mix(0.010,earth_height(p)+soil_load(p).x,smoothstep(1.0,1.32,sole));
 }
+// Intersect wind-bent sedge on oblique world planes. The row spacing is
+// independent of the camera. Empty rows cost only a height and clump test.
+fn tuft_hash(p:vec2f)->f32 {
+  var q=fract(p.xyx*vec3f(0.1031,0.1030,0.0973));
+  q+=dot(q,q.yzx+33.33);
+  return fract((q.x+q.y)*q.z);
+}
+fn sedge(ro:vec3f,rd:vec3f,soil_t:f32,axis:vec2f)->vec3f {
+  let rate=dot(rd.xz,axis);
+  if abs(rate)<0.16 || soil_t>19.0 {return vec3f(soil_t,0,0);}
+  let start=(0.16-ro.y)/rd.y;
+  let row=dot(ro.xz+rd.xz*start,axis)*19.0;
+  for(var j=0;j<32;j++){
+    let plane=floor(row*sign(rate))+1.0+f32(j);
+    let t=start+(plane-row*sign(rate))/(19.0*abs(rate));
+    if t>=soil_t {break;}
+    let q=ro+t*rd;
+    let y=q.y-earth_height(q.xz);
+    let u=dot(q.xz,vec2f(axis.y,-axis.x));
+    let seed=tuft_hash(vec2f(floor(7.0*u),plane));
+    if y<=0.0 || y>0.14*seed {continue;}
+    let lane=abs(0.82*q.x+0.47*q.z+0.26*sin(0.85*q.z)-0.48);
+    let cover=smoothstep(0.42,0.70,{{FBM}}(vec3f(q.x*1.4,7,q.z*1.4))+0.13*seed)*smoothstep(0.34,0.94,lane);
+    let h=y/max(0.002,0.14*seed*cover);
+    if h>1.0 || length(foot_chart(q.xz))<0.44 {continue;}
+    let blade=(u+0.032*h*h+0.018*h*(seed-0.5))*113.0;
+    let dry=tuft_hash(vec2f(floor(blade),plane));
+    if abs(fract(blade)-0.5)<0.37-0.24*h && h<0.42+0.58*dry {
+      return vec3f(t,h,dry);
+    }
+  }
+  return vec3f(soil_t,0,0);
+}
 @fragment fn fs_mud(@builtin(position) pos:vec4f)->MudHit {
   let ro=frame.eye.xyz; let rd=loft_ray(pos.xy);
   if rd.y>=-0.012 {discard;}
@@ -59,12 +92,17 @@ fn loaded_height(p:vec2f)->f32 {
       prev=test;
     }
   }
+  let first=sedge(ro,rd,dist,vec2f(0.6,0.8));
+  let second=sedge(ro,rd,first.x,vec2f(-0.8,0.6));
+  let grass=select(first,second,second.x<first.x);
+  let tuft=grass.x<dist;
+  dist=grass.x;
   let p=ro+rd*dist;
   let warp={{FBM}}(p*0.79);
   let grit={{FBM}}(p*vec3f(12.0,4.0,17.0));
   let loam={{FBM}}(p*vec3f(1.9,1.1,2.4));
   let track=abs(0.82*p.x+0.47*p.z+0.26*sin(0.85*p.z)+0.49*warp-0.73);
-  let water=(1.0-smoothstep(0.11,0.32,track)) * smoothstep(0.26,0.59,loam);
+  let water=(1.0-smoothstep(0.16,0.47,track)) * smoothstep(0.29,0.54,loam+0.13*(grit-0.5));
   let fp=max(length(dpdx(p)),length(dpdy(p)));
   let slope={{TILT}}(p,vec3f(0,1,0),vec3f(12,5,17),2.2)*(1.0-water)*(1.0-smoothstep(0.022,0.075,fp));
   let nx=(loaded_height(p.xz+vec2f(0.01,0))-loaded_height(p.xz-vec2f(0.01,0)))*50.0;
@@ -78,9 +116,13 @@ fn loaded_height(p:vec2f)->f32 {
   let soil=pressed*(vec3f(0.145,0.177,0.222)+vec3f(1.13,0.79,0.52)*shade*max(dot(n,sun),0.0));
   let sky={{SKY}}(reflect(rd,n),sun);
   let fresnel=0.025+0.75*pow(1.0-saturate(dot(-rd,n)),5.0);
-  let wet=mix(soil*0.50,sky,0.035*fresnel);
+  let wet=mix(soil*0.50,sky,0.62*fresnel*shade);
   let dry_wet=mix(soil,wet,water);
   var rgb=dry_wet;
+  if tuft {
+    let straw=mix(vec3f(0.050,0.059,0.018),vec3f(0.39,0.245,0.065),grass.z*grass.z);
+    rgb=straw*(0.25+grass.y)*(vec3f(0.16,0.22,0.29)+shade*vec3f(1.2,0.80,0.36));
+  }
   if {{AOV_MODE}}u!=0u {rgb=n*0.5+0.5;}
   let clip=frame.view_proj*vec4f(p,1);
   // Fog and GTAO consume hit distance in metres in the second visibility word.
