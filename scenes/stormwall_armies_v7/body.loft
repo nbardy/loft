@@ -2,7 +2,7 @@ use stdlib::sdf::soft_tissue::{gravity_blubber_sag,junction_blubber_folds,subcut
 use stdlib::sdf::shape_detail::{flexion_joint_join,overlap_apron_join,dynamic_join,chisel_plane,dermal_tubercle_bump,joint_crease_fold}
 use self::materials::{hide,hide_surface}
 use self::support::{cinch,waist_station}
-use self::pose::{rhino_rest_pose,pose_margin,swept_ray}
+use self::pose::{trace_scale,rhino_rest_pose,pose_margin,swept_ray}
 param fold_depth: f = 0.018 in 0.014..0.022
 param nodule_depth: f = 0.0025 in 0..0.004
 param apron_depth: f = 0.035 in 0..0.080
@@ -104,16 +104,16 @@ fn torso_distance(world_p:p3@World)->f {
 }
 pub kind Torso @World () {
   bound(high)=torso_extent(high)
-  trace(world_p)=torso_distance(world_p)
+  trace(world_p)=torso_distance(world_p)*trace_scale()
   visible(ro,rd) {
     let interval=swept_ray(ro,rd,torso_extent(false),torso_extent(true))
     var t=interval.x
-    for i in 0..2048 {
+    let stride=0.20*trace_scale()
+    for i in 0..4608 {
       if t>interval.y { return -1 }
       let d=torso_distance(ro+rd*t)
       if d<0.000104 { return t }
-      # All swept trace fields have a compiler-checked slope below five.
-      t=t+d*0.20
+      t=t+d*stride
     }
     -1
   }
@@ -272,16 +272,16 @@ fn leg_distance(world_p:p3@World,at:p3@World,rear:f,side:f)->f {
 }
 pub kind Leg @World (at:p3@World,rear:f,side:f) {
   bound(high)=leg_extent(high,at)
-  trace(world_p)=leg_distance(world_p,at,rear,side)
+  trace(world_p)=leg_distance(world_p,at,rear,side)*trace_scale()
   visible(ro,rd) {
     let interval=swept_ray(ro,rd,leg_extent(false,at),leg_extent(true,at))
     var t=interval.x
-    for i in 0..2048 {
+    let stride=0.20*trace_scale()
+    for i in 0..4608 {
       if t>interval.y { return -1 }
       let d=leg_distance(ro+rd*t,at,rear,side)
       if d<0.000117 { return t }
-      # All swept trace fields have a compiler-checked slope below five.
-      t=t+d*0.20
+      t=t+d*stride
     }
     -1
   }
@@ -300,7 +300,7 @@ pub kind Tail @World () {
   bound(high){[0,0,0]@World+select([-1.86,0.65,0.0],[-1.30,1.74,0.48],high)+pose_margin(high)}
   trace(world_p) {
     let p=rhino_rest_pose(world_p,time)
-    bezier_cone(p,[-1.44,1.59,0.10]@World,[-1.70,1.32,0.23]@World,[-1.60,0.88,0.30]@World,0.086,0.039)*0.55
+    bezier_cone(p,[-1.44,1.59,0.10]@World,[-1.70,1.32,0.23]@World,[-1.60,0.88,0.30]@World,0.086,0.039)*0.55*trace_scale()
   }
   material(p,n)=hide(p,n)
 }
