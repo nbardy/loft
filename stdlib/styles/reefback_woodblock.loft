@@ -33,7 +33,7 @@ pub fn reefback_sea_albedo(wx: f, wz: f, t: f) -> rgb {
 pub fn reefback_woodblock_pigment(b: Bsdf, n: rgb, v: rgb, sun: rgb, shadow: f, ao: f) -> rgb {
   let base = eval_bsdf(b, n, v, n) * 3.14159265
   let key = dot(base, [0.2126, 0.7152, 0.0722])
-  let lit = smoothstep(-0.035, 0.035, dot(n, sun)) * smoothstep(0.35, 0.58, shadow)
+  let lit = smoothstep(-0.16, -0.08, dot(n, sun)) * (0.92 + 0.08 * shadow)
   let pigment = base * [1.19, 1.02, 0.93]
   let shade = mix(pigment, INK_INDIGO, 0.42) * 0.78
   let body = mix(INK_BLACK, mix(shade, pigment, lit), smoothstep(0.091, 0.12, key))

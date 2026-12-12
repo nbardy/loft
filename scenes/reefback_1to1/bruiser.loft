@@ -1,3 +1,4 @@
+use self::surf::{Foam}
 # The Reefback Titan's `bruiser` (examples/bosses/reefback_titan.ts `variants.bruiser`), ported 1-to-1 to Loft v1
 # `surface(u, v)` + woodblock: carapace/base.ts, legs/base.ts (banded, 4 pairs), claws/fiddler.ts `fiddlerAside` with
 # claws/base.ts's cutter, face/brow.ts (stalk 0) with lib/face_parts.ts, back/terraces.ts with back/beacon.ts,
@@ -153,6 +154,7 @@ build fn leg(o: v3, s: f, x: f, fx: f, fz: f) {
   let knee = knee_of(root, ankle_t, 4.0, 3.8, bend)
   let ankle = knee + nrm3(ankle_t - knee) * 3.8
   let foot = ankle + nrm3(target - ankle) * 1.6
+  emit Foam(c: audience(ankle), seed: x + s)
   # knots: 4.0 / 9.4 and 7.8 / 9.4
   emit LegBone(a: root, b: knee, up: [0.0, 1.0, 0.0], m0: 0.0, m1: 0.425532, k1: 0.425532, k2: 0.829787)
   emit LegBone(a: knee, b: ankle, up: [0.0, 1.0, 0.0], m0: 0.425532, m1: 0.829787, k1: 0.425532, k2: 0.829787)
@@ -226,7 +228,7 @@ kind GreatHand @World (w: v3, a: v3, o: v3, nrm: v3, len: f, fat: f) {
     let m = uv.x
     let ragged = 0.6 + sin(uv.y * TAU * 3.0) * 0.03
     let lines = (1.0 - ct(cos((uv.y * 6.0 + m * 1.5) * 3.14159265), -0.93, 0.01)) * (1.0 - ct(m, 0.5, 0.003))
-    let body = mix(mix(INK_BRICK, INK_CREAM, ct(m, ragged, 0.004)), INK_BLACK, lines)
+    let body = mix(mix(mix(INK_BRICK, INK_BRICK_DARK, brick_mottle(m * 1.6, uv.y)), INK_CREAM, ct(m, ragged, 0.004)), INK_BLACK, lines)
     lambert(mix(mix(body, INK_BLACK, ct(m, 0.96, 0.003)), INK_BLACK, 1.0 - ct(m, 0.025, 0.003)))
   }
 }
@@ -1326,7 +1328,7 @@ build {
 }
 
 # 20 draw kinds (the renderer's limit is 32); a `world` names the set and expands where the schedule lists kinds.
-world BruiserWorld { things: [Carapace, LegBone, ArmBone, GreatHand, Coil, CutterPalm, BrowHead, EyeBall, Lid, HoodBrow, Tusk, Antenna, Island, Cone, BeaconTower, Lantern, ShutterPiece, Gallery, Gull, Sea] }
+world BruiserWorld { things: [Foam, Carapace, LegBone, ArmBone, GreatHand, Coil, CutterPalm, BrowHead, EyeBall, Lid, HoodBrow, Tusk, Antenna, Island, Cone, BeaconTower, Lantern, ShutterPiece, Gallery, Gull, Sea] }
 world BruiserCasters { things: [Carapace, LegBone, ArmBone, GreatHand, Coil, CutterPalm, BrowHead, EyeBall, Lid, HoodBrow, Tusk, Antenna, Island, Cone, BeaconTower, Lantern, ShutterPiece, Gallery, Gull] }
 
 schedule Main {

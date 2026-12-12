@@ -16,3 +16,8 @@ The named PNG folder was absent here and empty in the owning checkout. Re-extrac
 
 ## 2026-12-12T15:37:56+09:00 — key block and staging
 Use a dedicated Vis64 resolve. A single differing neighbour must print a dark contour, with thinner internal seams than outside edges. Decode perceptual ink exactly once at swapchain output. Preserve the flat indigo second impression, cut the long vertical water stripes, aim a graded wash and disk in the camera frame, and compress swell spacing toward the horizon. Target a near-black key below 30/255 and a visible sun in all five. Four cardinal taps plus diagonals cost eight ID reads per pixel. Rotate the three profile rigs toward +Z and turn the hermit to expose its whorl. Changing orbit times would void the camera control. No CPU drawing.
+
+Observed — contours now hold, the lid shapes and keep are distinct, and the hermit shows its coil. The last proof exposes two failures. Most surfaces receive the full second impression even at the crown. Stilt is the exception. Sky occupies barely a quarter of Mask, and standing feet lack wakes. The isolated stage clips its nearer hulls.
+
+## 2026-12-12T15:40:58+09:00 — separate the impressions
+Keep the two-tone normal cut, limit cast shadow density, and remove half the water activity. Lower the printed horizon to at least 47% of the page, with the red sun on the side opposite the raised claw. Use real ribbed, scalloped surface rings around planted feet instead of a screen halo that would also surround floating limbs. Open more of the whorl to camera and break the flat red claw with a sparse second brick tone. Expect all five to carry cream highlights over 210/255 and the stage to show entire hulls.

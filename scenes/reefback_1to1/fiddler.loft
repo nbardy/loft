@@ -1,3 +1,4 @@
+use self::surf::{Foam}
 # 1-to-1 port of the Reefback Titan's `fiddler` variant (Phase-5 TS) to native Loft v1 `surface(u, v)`.
 #
 # Sources, strand for strand (the exact numpy mirror is fiddler_grids.py next to this file):
@@ -339,7 +340,7 @@ fn paint_palm(m: f, v: f) -> rgb {
   # Accent red to cream fingers along a ragged line; three engraved lines down each face of the palm; a black point.
   let ragged = 0.6 + sin(v * 6.2831853 * 3.0) * 0.03
   let lines = (1.0 - cut(cos((v * 6.0 + m * 1.5) * 3.14159265), -0.93)) * (1.0 - cut(m, 0.5))
-  let body = mix(mix(FID_ACCENT, INK_CREAM, cut(m, ragged)), INK_BLACK, lines)
+  let body = mix(mix(mix(FID_ACCENT, FID_BRICK, brick_mottle(1.65 * m, v) * 0.57), INK_CREAM, cut(m, ragged)), INK_BLACK, lines)
   mix(mix(body, INK_BLACK, cut(m, 0.96)), INK_BLACK, 1.0 - cut(m, 0.025))
 }
 
@@ -474,6 +475,7 @@ build fn leg(x: f, fx: f, fz: f, s: f) {
   let knee = knee_of(root, ankle_t, 4.0, 3.8, bend)
   let ankle = reach_of(knee, ankle_t, 3.8)
   let foot = reach_of(ankle, target, 1.6)
+  emit Foam(c: ankle, seed: fx + s)
   let pn = unit3(cross(foot - root, by_()))
   emit Fiddler(part: 2.0, a: root, b: knee, c: ankle, d: foot, e: pn, s0: 4.0 / 9.4, s1: 7.8 / 9.4, s2: 0.0, s3: 0.0, s4: 0.0, s5: 0.0, s6: 0.0, s7: 0.0)
 }
@@ -617,7 +619,9 @@ build {
 # The lineup's `lowFront` (examples/bosses/reefback_titan.ts camerasFor), orbiting slowly.
 camera Main { at: [0.0, 4.6, 0.0]@World, radius: 34.0m, height: 4.0m, period: 48s, fov: 26deg }
 
+world Harbour { things: [Fiddler, Foam] }
+
 schedule Main {
   use_camera(Main)
-  reefback_woodblock_passes(Fiddler, Fiddler)
+  reefback_woodblock_passes(Harbour, Fiddler)
 }

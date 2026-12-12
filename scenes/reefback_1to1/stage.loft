@@ -1,3 +1,4 @@
+use self::surf::{Foam}
 # The Reefback lineup's stage: the 120 BPM, 64-count formations (crab_lineup.ts DANCE, lineup_shots.ts PLACES) with
 # each member's two scale sloops in its lane (lib/scale_ship.ts on recipes/{ship,hull}.ts, fleet.ts sloopSpec scaled
 # to 3.8), the stilt member's foot foam, and the woodblock sea. A 1-to-1 port; the Python twin is
@@ -235,14 +236,6 @@ kind Rope @World (a: v3, b: v3) {
 }
 
 # The stilt's foot foam (legs/stilt.ts footFoam's standing cloud), a lumpy cream disc on the water.
-kind FootFoam @World (c: v3, seed: f) {
-  surface(u, v) grid 6x48 {
-    let a = TAU * v
-    let r = 2.05 * u * (1.0 + 0.13 * sin(3.0 * a + seed) + 0.08 * sin(7.0 * a + 2.3 * seed) + 0.05 * sin(13.0 * a + seed))
-    [c + [r * cos(a), 0.0, r * sin(a)]]@World
-  }
-  material(p, n, uv) = lambert(mix(INK_CREAM, INK_CREAM * 0.92, cut_edge(sin(uv.y * 37.0 + uv.x * 9.0 + seed), 0.85)))
-}
 
 # crab_lineup.ts water: swells 13 and 6 long, 16 and 8 s (whole turns in the 32 s loop), the WOODBLOCK_SEA print.
 kind ReefSea @World () {
@@ -377,27 +370,27 @@ build fn sloop(x0: f, z0: f, heading: f, roll: f, cloth: rgb) {
 build {
   build for i in 0..5 {
     let k = f32(i)
-    let at = member_place(k, count)
+    let at = member_place(k, count) - [25.0, 0.0, 0.0]
     # Each member's lane (crab_lineup.ts): the Grab's sloop under blue SAIL taken nearly ahead of the left shoulder
     # (bearing -0.26), the second boat in boatTwo's straw cloth beyond the slam disc [10, 1.5], bow toward it (2.0).
     sloop(at.x + 10.4, at.z - 4.6, -0.26, 0.08, SAIL_BLUE)
     sloop(at.x + 14.5, at.z + 4.2, 2.0, -0.06, SAIL_CREAM)
   }
   # The stilt (member 4): a standing cloud round each of its eight planted feet (legFeet, floor -1.0).
-  let st = member_place(4.0, count)
+  let st = member_place(4.0, count) - [25.0, 0.0, 0.0]
   build for j in 0..8 {
     let fj = f32(j)
     let s = if fj < 3.5 { -1.0 } else { 1.0 }
     let i = fj - 4.0 * floor(fj / 4.0)
     let fx = if i < 0.5 { 5.83 } else if i < 1.5 { 0.38 } else if i < 2.5 { -5.16 } else { -9.33 }
     let fz = if i < 0.5 { 9.33 } else if i < 1.5 { 10.99 } else if i < 2.5 { 9.71 } else { 5.83 }
-    emit FootFoam(c: [st.x + fx, 0.03, st.z + s * fz], seed: fj * 1.7)
+    emit Foam(c: [st.x + fx, 0.03, st.z + s * fz], seed: fj * 1.7)
   }
   emit ReefSea()
   emit Sun(dir: dir([0.15, 0.8, 0.6]@World), color: [1.0, 1.0, 1.0])
 }
 
-world StageWorld { things: [SloopHull, SloopDeck, SloopTransom, SloopRail, SloopSpar, GaffSail, Jib, Pennant, Rope, FootFoam, ReefSea] }
+world StageWorld { things: [SloopHull, SloopDeck, SloopTransom, SloopRail, SloopSpar, GaffSail, Jib, Pennant, Rope, Foam, ReefSea] }
 
 # lineup_shots.ts GROUP.wide.V = raised(0, 3, 20, 34, 15, 0.8): the eye 34 in front of the front member, 20 up at z 3,
 # pitched down 15 degrees.

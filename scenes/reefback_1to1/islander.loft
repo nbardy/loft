@@ -1,3 +1,4 @@
+use self::surf::{Foam}
 # The Reefback Titan's `islander` (Center Hermit Islander), a 1-to-1 port of the Phase-5 TS crab to Loft v1
 # `surface(u, v)` kinds, in the woodblock print (`reefback_woodblock_passes`).
 #
@@ -278,7 +279,7 @@ kind CrusherHand @Crab (pose: xf@Crab>World, w: v3, a: v3, o: v3, nrm: v3, len: 
     let ragged = 0.6 + sin(uv.y * TAU * 3.0) * 0.03
     let lines = (1.0 - cutw(cos((uv.y * 6.0 + m * 1.5) * 3.14159265), -0.93, 0.01)) * (1.0 - cutw(m, 0.5, 0.003))
     # accent: numbers.ts gives the base crab's accent the base brick
-    let body = mix(mix(INK_BRICK, INK_CREAM, cutw(m, ragged, 0.003)), INK_BLACK, lines)
+    let body = mix(mix(mix(INK_BRICK, INK_BRICK_DARK, brick_mottle(m * 1.6, uv.y)), INK_CREAM, cutw(m, ragged, 0.003)), INK_BLACK, lines)
     lambert(mix(mix(body, INK_BLACK, cutw(m, 0.96, 0.003)), INK_BLACK, 1.0 - cutw(m, 0.025, 0.003)))
   }
 }
@@ -488,7 +489,7 @@ kind Sea @World () {
   material(p, n, uv) = lambert(reefback_sea_albedo(p.x, p.z, time))
 }
 
-world Islander { things: [Carapace, SpiralOutside, SpiralLip, SpiralThroat, LegSeg, CrusherArm, CrusherHand, Horn, CutterArm, CutterPalm, Stalk, EyeBall, Lid, MouthPlate, Gullet, LightTower, LightGallery, LightLantern, Barnacle, Trunk, Crown, Plinth, Sea] }
+world Islander { things: [Foam, Carapace, SpiralOutside, SpiralLip, SpiralThroat, LegSeg, CrusherArm, CrusherHand, Horn, CutterArm, CutterPalm, Stalk, EyeBall, Lid, MouthPlate, Gullet, LightTower, LightGallery, LightLantern, Barnacle, Trunk, Crown, Plinth, Sea] }
 world IslanderCasters { things: [Carapace, SpiralOutside, SpiralLip, SpiralThroat, LegSeg, CrusherArm, CrusherHand, Horn, CutterArm, CutterPalm, Stalk, EyeBall, Lid, MouthPlate, Gullet, LightTower, LightGallery, LightLantern, Barnacle, Trunk, Crown, Plinth] }
 
 # The lineup's single lens (lineup_shots.ts): 1.2 x 30 ahead of the crab, aimed at 3.4 + 1.5, fovY 0.4 rad.
@@ -690,13 +691,21 @@ build fn islander_rows(pose: xf@Crab>World) {
 # ---- END GENERATED ----
 
 build {
-  let crab = place([0.0, RIDE, 0.0]@World, -0.99)
+  let crab = place([0.0, RIDE, 0.0]@World, -1.19)
   emit Carapace(pose: crab)
   emit SpiralOutside(pose: crab)
   emit SpiralLip(pose: crab)
   emit SpiralThroat(pose: crab)
   emit Gullet(pose: crab)
   islander_rows(crab)
+  build for j in 0..6 {
+    let i = f32(j)
+    let side = if i < 3.0 { -1.0 } else { 1.0 }
+    let k = i - 3.0 * floor(i / 3.0)
+    let x = if k < 0.5 { 7.2 } else if k < 1.5 { 4.6 } else { 1.8 }
+    let z = side * (if k < 0.5 { 7.4 } else if k < 1.5 { 9.4 } else { 10.0 })
+    emit Foam(c: [x * cos(-1.19) + z * sin(-1.19), 0.0, z * cos(-1.19) - x * sin(-1.19)], seed: i)
+  }
   emit Sea()
   emit Sun(dir: dir([0.15, 0.8, 0.6]@World), color: [1.0, 1.0, 1.0])
 }

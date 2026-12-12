@@ -29,15 +29,15 @@ fn ocean(x:f32, y:f32, t:f32) -> vec3f {
   let a = x*16.+z*4.+t;
   let b = x*27.-z*7.-t;
   let crest = sin(a)+.45*sin(b)+.17*sin(2.*a+b);
-  let u = z*6.2+.31*crest+.065*sin(x*75.+z*9.);
+  let u = z*4.4+.24*crest+.065*sin(x*75.+z*9.);
   let band = cos(6.283185*u);
-  let water = mix(vec3f(.039,.093,.19),vec3f(.10,.235,.355),.45+.23*band+.16*crest);
+  let water = mix(vec3f(.039,.093,.19),vec3f(.10,.235,.355),.45+.15*band+.16*crest);
   let cut = abs(fract(u+.5)-.5);
-  let line = (1.-smoothstep(.003,.038,cut))*smoothstep(-.6,.85,crest);
+  let line = (1.-smoothstep(.004,.033,cut))*smoothstep(-.6,.85,crest);
   let fine = (1.-smoothstep(.001,.022,abs(cut-.116)))*smoothstep(.13,.29,y);
-  let glint = 1.-smoothstep(.01,.16,abs(x+.47+.045*sin(z*28.)+.016*crest));
+  let glint = 1.-smoothstep(.01,.16,abs(x-.49+.045*sin(z*28.)+.016*crest));
   let light = glint*(1.-smoothstep(.03,.39,y))*smoothstep(.52,.96,band);
-  return mix(water,paper,(line*.79+fine*.28)*smoothstep(.035,.17,y)+.46*light);
+  return mix(water,paper,(line*.90+fine*.18)*smoothstep(.035,.17,y)+.46*light);
 }
 
 @fragment fn fs_print(@builtin(position) pos:vec4f) -> @location(0) vec4f {
@@ -50,20 +50,23 @@ fn ocean(x:f32, y:f32, t:f32) -> vec3f {
   let uv = pos.xy/vec2f(size);
   let rd = loft_ray(pos.xy);
   let x = (uv.x-.5)*f32(size.x)/f32(size.y);
-  let h = rd.y / max(.001,length(rd.xz)) / (2.*length(frame.inv_view_proj[1].xyz));
+  let elevation = rd.y / max(.001,length(rd.xz)) / (2.*length(frame.inv_view_proj[1].xyz));
+  // Flatten the water perspective on the high portrait cameras, like a raised
+  // horizon in a print. The foreground feet still meet the geometric sea.
+  let h = max(elevation, .47-uv.y);
   let p = vec2f(x,h);
   let g = grain(floor(pos.xy));
   var c = raw;
   let sea = raw.b>.98 && raw.r<.01;
   if center==LOFT_EMPTY || sea {
-    if h<0. || sea {
+    if h<0. {
       c = ocean(x,max(0.,-h),frame.eye.w*.4);
     } else {
       c = {{SKY}}(vec3f(x,h,0.),frame.sun.xyz);
-      let disc = length(p-vec2f(-.47,.075));
+      let disc = length(p-vec2f(.49,.075));
       c = mix(c,vec3f(.838,.137,.078),1.-smoothstep(.146,.148,disc));
       c = cloud(c,p-vec2f(-.53,.256),.212,.027);
-      c = cloud(c,p-vec2f(.48,.192),.242,.034);
+      c = cloud(c,p-vec2f(.55,.198),.242,.034);
       c = cloud(c,p-vec2f(.66,.145),.106,.013);
       c = cloud(c,p-vec2f(.22,.36),.175,.018);
     }

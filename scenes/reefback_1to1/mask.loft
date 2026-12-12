@@ -1,3 +1,4 @@
+use self::surf::{Foam}
 # 1-to-1 Loft v1 port of the Reefback Titan's `mask` variant: the heikegani samurai crab.
 # Sources (verbatim math): examples/bosses/titan/face/mask.ts, carapace/kabuto.ts, legs/armoured.ts,
 # claws/gauntlet.ts (+ claws/base.ts `clawsOf`), back/keep.ts, numbers.ts. Library laws from 753f5fc6:
@@ -592,6 +593,7 @@ build {
       let ankle = knee + unit3(ankle_t - knee) * 3.8
       let toe = ankle + unit3(foot - ankle) * 1.6
       let bend = dot(unit3(knee - root), unit3(ankle - knee))
+      emit Foam(c: carry(BODY_O, BODY_X, BODY_Y, BODY_Z, ankle), seed: s + ankle.x)
       emit ArmouredLeg(o: BODY_O, bx: BODY_X, by: BODY_Y, bz: BODY_Z, j0: root, j1: knee, j2: ankle, j3: toe, k1: 4.0 / 9.4, k2: 7.8 / 9.4, bend: bend)
     }
   }
@@ -671,7 +673,7 @@ build {
   emit Sun(dir: dir([0.15, 0.8, 0.6]@World), color: [1.0, 1.0, 1.0])
 }
 
-world Court { things: [KabutoHull, Sode, Tassel, MaskFace, MaskEye, BrowPlate, Tusk, ArmouredLeg, GauntletArm, GauntletPalm, GauntletFinger, KeepMound, KeepTier, PineCone, PinePad, MaskSea] }
+world Court { things: [Foam, KabutoHull, Sode, Tassel, MaskFace, MaskEye, BrowPlate, Tusk, ArmouredLeg, GauntletArm, GauntletPalm, GauntletFinger, KeepMound, KeepTier, PineCone, PinePad, MaskSea] }
 world Armour { things: [KabutoHull, Sode, Tassel, MaskFace, MaskEye, BrowPlate, Tusk, ArmouredLeg, GauntletArm, GauntletPalm, GauntletFinger, KeepMound, KeepTier, PineCone, PinePad] }
 
 schedule Main {
