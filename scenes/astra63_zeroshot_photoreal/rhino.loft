@@ -1,0 +1,26 @@
+# White rhinoceros, standing at rest.
+# The eye under its heavy brow anchors the portrait.
+# Lead up from the broad lip through the horn to the ear.
+# Raking sun over dry scrub, cool open sky on the far planes.
+# Dark eye, nostril and undercuts against ash-grey hide.
+# Dried silt breaks into pale islands across the shoulders.
+# Leave the distant tree line out of focus.
+param yaw: f = -0.44 in -3.15..3.15
+param elevation: f = 0.085 in -0.1..1.5
+param span: f = 2.94 in 0.2..6.0
+param aim_x: f = -0.39 in -3.0..3.0
+param aim_y: f = 1.02 in 0.0..2.5
+param aim_z: f = 0.0 in -1.0..1.0
+fn depth_setting() -> f { aim_z }
+param clay: f = 0.0 in 0.0..1.0
+param samples: f = 4.0 in 1.0..4.0
+fn camera_settings() -> rgb { [yaw,elevation,span] }
+fn focus_settings() -> rgb { [aim_x,aim_y,clay] }
+fn sample_count() -> f { samples }
+schedule Main {
+  pass portrait reads [FrameUniform] writes [Swapchain] {
+    draw("rhino.wgsl","screen","portrait",vertices: 3,cull: none,
+      depth_setting: depth_setting, view_settings: camera_settings, focus_settings: focus_settings, samples: sample_count,
+      noise_src: "../../stdlib/noise/value3.wgsl")
+  }
+}

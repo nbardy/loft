@@ -1,0 +1,287 @@
+use stdlib::sdf::soft_tissue::{gravity_blubber_sag,junction_blubber_folds,subcutaneous_weight_pocket}
+use stdlib::sdf::shape_detail::{flexion_joint_join,dynamic_join,chisel_plane,dermal_tubercle_bump,joint_crease_fold}
+use self::materials::{hide,hide_surface}
+use self::support::{cinch,waist_station,shoulder_fold}
+use self::pose::{rhino_rest_pose,pose_margin,swept_ray}
+param fold_depth: f = 0.018 in 0.014..0.022
+param nodule_depth: f = 0.0025 in 0..0.004
+param apron_depth: f = 0.035 in 0..0.080
+param pleat_depth: f = 0.017 in 0..0.034
+param stifle_setback: f = 0.055 in 0..0.105
+param sculpt_inspect: f = 0 in 0..3
+pub fn lobe(p:p3@World,x:f,y:f,z:f,r:rgb)->f = ellipsoid(p-[x,y,z]@World,r)
+# Broad blends join the long rib cage to the pelvis and withers. Keep
+# the back continuous through the pad, including the section behind its rim.
+fn ribs(p:p3@World)->f {
+  let barrel=lobe(p,-0.215,1.248,0,[1.314,0.688,0.678])
+  let pelvis=lobe(p,-1.055,1.338,0,[0.790,0.682,0.638])
+  smin(barrel,pelvis,0.242)
+}
+fn torso_base(p:p3@World)->f {
+  let slack=0.72+0.28*smootherstep(0.035,0.22,abs(waist_station(p)))
+  let ventral=1-smootherstep(0.72,1.36,abs(p.x+0.12))
+  let belly=gravity_blubber_sag(p,ribs(p),1.28,0.035,0.011,slack*ventral)
+  let scapula=lobe(p,0.636,1.391,0,[0.704,0.764,0.641])
+  let chest=smin(belly,scapula,0.218)
+  let nape=taper(p,[0.775,1.543,0]@World,[1.403,1.212,0]@World,0.535,0.438)
+  let knots=dermal_tubercle_bump(coords(p),clamp(abs(p.z),0,1),6,nodule_depth)
+  # Broad muscle bellies belong to the trunk. The narrower limb roots
+  # disappear under these sheets instead of exposing a spherical cap.
+  let side=[p.x,p.y,abs(p.z)]@World
+  let haunch=lobe(side,-1.165,1.237,0.365,[0.494,0.638,0.339])
+  let deltoid=lobe(side,0.758,1.248,0.375,[0.430,0.636,0.324])
+  let trunk=smin(chest,nape,0.148)
+  let mantle=smin(trunk,min(haunch,deltoid),0.167)
+  # Carry the skin down to each staggered knee. These stations match the
+  # *upper* shank ends, leaving the flexion folds and cannon free below.
+  let near_arm=taper(p,[0.774,1.329,0.396]@World,[0.852,0.948,0.492]@World,0.324,0.200)
+  let far_arm=taper(p,[0.657,1.329,-0.396]@World,[0.492,0.948,-0.492]@World,0.313,0.200)
+  let near_hind=taper(p,[-1.196,1.294,0.396]@World,[-1.220,0.948,0.492]@World,0.335,0.202)
+  let far_hind=taper(p,[-1.040,1.294,-0.396]@World,[-0.860,0.948,-0.492]@World,0.328,0.202)
+  let roots=min(min(near_arm,far_arm),min(near_hind,far_hind))
+  smin(mantle,roots,0.154)-knots
+}
+# Follow the forward edge of the scapula into the brisket. A fading
+# depression here leaves the upper profile and lower chest unbroken.
+fn bare_torso(p:p3@World)->f {
+  let u=shoulder_fold(p)
+  let depth=apron_depth*clamp((abs(p.z)-0.31)*4,0,1)
+  let band=clamp(1-abs(p.y-1.39)*1.87,0,1)
+  let crease=max(0,depth-0.43*abs(u))+max(0,0.48*depth-0.34*abs(u-0.108))
+  torso_base(p)+band*crease
+}
+pub fn sculpted_torso(p:p3@World)->f = cinch(p,bare_torso(p))
+fn inspect_torso(world_p:p3@World,n:n3@World)->Bsdf {
+  let p=rhino_rest_pose(world_p,time)
+  let e=0.018
+  let nn=dir(n)
+  let axis=select([0,1,0],[1,0,0],abs(n.y)>0.85)
+  let a=dir(v3(cross(n.xyz,axis))@World)
+  let b=dir(v3(cross(n.xyz,a.xyz))@World)
+  let center=sculpted_torso(p)
+  let gradient=max(0.05,(sculpted_torso(p+nn*e)-sculpted_torso(p-nn*e))/(2*e))
+  let scale=e*e*gradient
+  let aa=(sculpted_torso(p+a*e)+sculpted_torso(p-a*e)-2*center)/scale
+  let bb=(sculpted_torso(p+b*e)+sculpted_torso(p-b*e)-2*center)/scale
+  let mean=0.5*(aa+bb)
+  if sculpt_inspect < 0.5 {return hide_surface(world_p,p,n,mean,0)}
+  let diag=(a+b)*0.70710678
+  let dd=(sculpted_torso(p+diag*e)+sculpted_torso(p-diag*e)-2*center)/scale
+  let theta=0.5*atan2(2*(dd-mean),aa-bb)
+  let principal=a.xyz*cos(theta)+b.xyz*sin(theta)
+  let delta=clamp((torso_base(p)-center)/0.045,-1,1)
+  let curve=mix([0.15,0.16,0.17],select([0.05,0.34,0.81],[0.90,0.48,0.12],mean>0),clamp(abs(mean)/16,0,1))
+  let gap=length([aa-bb,2*(dd-mean)])
+  let flow=mix([0.13,0.13,0.13],abs(principal),clamp(gap/9,0,1))
+  let relief=mix([0.15,0.15,0.15],select([0.04,0.28,0.82],[0.92,0.39,0.07],delta>0),abs(delta))
+  ggx_bump(select(select(curve,flow,sculpt_inspect>1.5),relief,sculpt_inspect>2.5),0.91,0,[0,0,0])
+}
+fn torso_extent(high:bool)->p3@World {[0,0,0]@World+select([-1.98,0.34,-0.82],[1.95,2.30,0.82],high)+pose_margin(high)}
+fn torso_distance(world_p:p3@World)->f {
+  let p=rhino_rest_pose(world_p,time)
+  sculpted_torso(p)*0.092
+}
+pub kind Torso @World () {
+  bound(high)=torso_extent(high)
+  trace(world_p)=torso_distance(world_p)
+  visible(ro,rd) {
+    let interval=swept_ray(ro,rd,torso_extent(false),torso_extent(true))
+    var t=interval.x
+    for i in 0..2048 {
+      if t>interval.y { return -1 }
+      let d=torso_distance(ro+rd*t)
+      if d<0.000096 { return t }
+      # All swept trace fields have a compiler-checked slope below five.
+      t=t+d*0.20
+    }
+    -1
+  }
+  material(p,n)=inspect_torso(p,n)
+}
+fn folded(a:f,b:f,compression:f)->f {
+  flexion_joint_join(a,b,clamp(compression,0,1),0.028,0.008,fold_depth,0.115,3.4)
+}
+# A rounded wall to each valley keeps the compressed rolls attached at grazing
+# angles. The varying station bends each roll around the side of the joint.
+fn pleats(q:p3@World,x:f,y:f,inner:f)->f {
+  let across=(q.x-x)*inner
+  let station=q.y-y+0.21*across+0.18*q.z+0.24*abs(across+0.42*q.z)
+  let band=clamp(1-abs(station)*6.7,0,1)
+  let face=clamp(0.34+3.40*across+2.1*q.z,0,1)
+  let wave=cos(station*96+0.35*sin(station*22))
+  return band*face*(0.23+0.65*wave)
+}
+fn loaded_foot(q:p3@World,wrist:f)->f {
+  # A single column carries load into the sole. Its section widens below
+  # the ankle into the common pad behind the digits.
+  let h=clamp(q.y/0.47,0,1)
+  let flare=(1-h)*(1-h)
+  let axis=wrist*h+0.049*flare
+  let radial=length([(q.x-axis)*0.92,q.z,max(q.y-0.425,0)])
+  # Two local flexion valleys taper independently across the loaded side.
+  let front=q.x-axis
+  let medial=clamp(0.5-3.8*front+1.8*q.z,0,1)
+  let oblique=q.y+0.26*front+0.17*q.z
+  let flex=0.008*medial*skin_crease(oblique-0.27,0.037)
+  let branch=0.004*clamp(0.38+3*q.z,0,1)*skin_crease(q.y-0.355-0.32*front+0.08*q.z,0.023)
+  let wall=radial-0.156-0.068*flare+flex+branch
+  let column=smax(wall,0.008-q.y,0.032)
+  # Three convex digit domes merge into the pad. Their contact valleys
+  # terminate naturally where the loaded column takes over.
+  let toe=lobe(q,0.145,0.066,0,[0.156,0.100,0.090])
+  let wing=(length([(q.x-0.107)/0.144,(q.y-0.059)/0.092,(abs(q.z)-0.119)/0.082])-1)*0.082
+  let digits=smin(toe,wing,0.026)
+  smax(smin(column,digits,0.040),0.008-q.y,0.018)
+}
+fn step03_leg(q:p3@World,rear:f)->f {
+    let elbow=mix(-0.23,0.22,rear)
+    let wrist=mix(0.02,-0.15,rear)
+    let arm=taper(q,[0,1.50,-0.19]@World,[elbow,0.94,-0.03]@World,0.33,0.185)
+    let shin=taper(q,[elbow,0.94,-0.03]@World,[wrist,0.47,0]@World,0.19,0.135)
+    let bone=chisel_plane(shin,q.x-0.23+0.28*(q.y-0.48),0.019,1,0.10)
+    let cannon=taper(q,[wrist,0.47,0]@World,[0.0,0.175,0]@World,0.145,0.113)
+    let tendon=chisel_plane(cannon,-q.x-0.22+0.35*(q.y-0.45),0.016,rear,0.12)
+    let palm=loaded_foot(q,wrist)
+    let sign=mix(1.0,-1.0,rear)
+    let upper=folded(arm,bone,0.5+sign*(q.x-elbow)*3.3)
+    let lower=folded(tendon,palm,0.5-q.x*2.5)
+    let crease=joint_crease_fold(q,[wrist,0.465,0.075]@World,dir([0,1,0]@World),0.25,0.32*fold_depth,54)
+    let deltoid=lobe(q,0.045,1.49,-0.21,[0.35,0.39,0.31])
+    let shoulder=folded(arm,deltoid,0.5-q.x*2)
+    let wrist_join=folded(bone,tendon,0.5-sign*(q.x-wrist)*3.3)
+    let skin=min(min(max(upper,q.y-1.37),max(shoulder,1.29-q.y)),min(wrist_join,lower))+crease
+    let wrist_roll=pleats(q,wrist,0.46,-sign)
+    let knee_roll=pleats(q,elbow,0.95,sign)
+    # Distinct vertical supports taper to zero before the next flexor group.
+    let distal=max(skin+wrist_roll*0.030,q.y-0.75)
+    let proximal=max(skin+knee_roll*0.030,0.65-q.y)
+    min(distal,proximal)*0.49
+}
+# Two folds of unequal width terminate independently on the compressed side.
+fn skin_crease(h:f,w:f)->f {
+  let t=clamp(1-abs(h)/w,0,1)
+  0.5-0.5*cos(3.14159*t)
+}
+fn flexor_skin(q:p3@World,x:f,y:f,inner:f,rear:f)->f {
+  let across=inner*(q.x-x)
+  let inner_skin=clamp((across+0.23*q.z+0.030)/0.150,0,1)
+  let h=q.y-y+0.29*across+0.10*q.z
+  let primary=skin_crease(h,0.029)-0.66*skin_crease(h+0.032,0.035)
+  let secondary=skin_crease(h-0.060-0.20*across,0.022)
+  return inner_skin*(primary+0.44*secondary*clamp((across+0.27*q.z-0.015)/0.115,0,1))*(1-0.13*rear)
+}
+fn leg_surface(q:p3@World,rear:f)->f {
+  let sign=mix(1,-1,rear)
+  let knee=mix(-0.080,0.158-stifle_setback,rear)
+  let wrist=mix(0.012,-0.070,rear)
+  let upper_joint=[knee,0.94,-0.028]@World
+  let lower_joint=[wrist,0.47,0]@World
+  let thigh=taper(q,[0,1.46,-0.263]@World,upper_joint,0.276,0.202)
+  let shank=taper(q,upper_joint,lower_joint,0.204,0.152)
+  let foot=loaded_foot(q,wrist)
+  let ankle=smin(shank,foot,0.065)
+  let loaded=clamp(0.58+sign*(q.x-knee)*2.8+0.6*q.z,0,1)
+  let shelf=q.y-0.975+0.32*sign*(q.x-knee)+0.15*q.z
+  let bunch=subcutaneous_weight_pocket(thigh,shelf,0.030,0.092)
+  let thigh_joint=junction_blubber_folds(bunch,shank,loaded,0.045,0.009,3,0.019,0.27)
+  # The oblique station follows axilla and inguinal skin onto opposite
+  # faces of the upper limb. Both roots are part of the existing muscle.
+  let root=lobe(q,0.025,1.366,-0.244,[0.295,0.374,0.270])
+  let shoulder=junction_blubber_folds(thigh,root,clamp(0.7-sign*q.x*2,0,1),0.065,0.012,3,0.015,0.27)
+  # Follow the actual load axis around the bend. A fixed world-X shin cut
+  # shaved through the proximal rear shin and exposed the spherical thigh cap.
+  let y=clamp(q.y,0.47,1.52)
+  let turn=smax(y-0.94,0,0.16)
+  let cx=wrist+(knee-wrist)*(y-0.47)/0.47+(-knee/0.58-(knee-wrist)/0.47)*turn
+  let across=-sign*(q.x-cx)
+  let radius=0.153+0.086*clamp(y-0.47,0,0.49)+0.18*turn
+  let plane=0.59*across+0.79*q.z-radius+0.018
+  let proximal=min(thigh_joint,shoulder)
+  let oblique=q.y-1.20+sign*0.61*q.x-0.26*q.z
+  let upper_roll=subcutaneous_weight_pocket(proximal,oblique,0.018,0.12)
+  let muscle=min(upper_roll,ankle)
+  let heel=taper(q,[wrist+0.13,0.75,0.036]@World,[wrist-0.061,0.465,0.044]@World,0.108,0.086)
+  let skin=dynamic_join(muscle,heel+0.40*(1-rear),0.045,0.012,clamp((0.70-q.y)*3,0,1))
+  # Release the cutting plane into the free space past its landmark.
+  # Clipping two versions of the shin at a Y station left a horizontal ledge.
+  let upper_plane=plane-2*smax(0.78-q.y,0,0.16)
+  let continuous=chisel_plane(skin,upper_plane,0.046,1,0.06)
+  let toe_axis=clamp((q.y-0.17)/0.30,0,1)*wrist
+  let achilles=0.68*(toe_axis-q.x)+0.72*q.z-0.140
+  let heel_plane=achilles-2*smax(q.y-0.51,0,0.16)-2*smax(0.34-q.y,0,0.11)
+  let limb=chisel_plane(continuous,heel_plane,0.036,rear,0.08)
+  let wrinkle=joint_crease_fold(q,[wrist,0.47,0.036]@World,dir([0,1,0]@World),0.18,0.12*fold_depth,48)
+  # The inguinal crease leans forward as the thigh broadens toward the hip.
+  # Its ends taper into the load-bearing wall above the stifle.
+  let groin=q.x-0.135-0.24*(q.y-1.16)+0.11*q.z
+  let reach=clamp((q.y-0.99)*0.13,0,0.017)*clamp((1.62-q.y)*6,0,1)
+  let groove=rear*clamp((q.z+0.04)*6,0,1)*max(0,reach-0.44*abs(groin))
+  let top=limb+groove+0.40*pleat_depth*flexor_skin(q,knee,0.95,sign,rear)
+  let low=limb+0.54*pleat_depth*flexor_skin(q,wrist,0.46,-sign,rear)+wrinkle
+  min(max(top,0.64-q.y),max(low,q.y-0.73))
+}
+fn leg_clay_field(q:p3@World,n:n3@World,rear:f,side:f)->Bsdf {
+  let e=0.018
+  let nn=dir([n.x,n.y,n.z*side]@World)
+  let axis=select([0,1,0],[1,0,0],abs(nn.y)>0.85)
+  let a=dir(v3(cross(nn.xyz,axis))@World)
+  let b=dir(v3(cross(nn.xyz,a.xyz))@World)
+  let center=leg_surface(q,rear)
+  let gradient=max(0.05,(leg_surface(q+nn*e,rear)-leg_surface(q-nn*e,rear))/(2*e))
+  let scale=e*e*gradient
+  let aa=(leg_surface(q+a*e,rear)+leg_surface(q-a*e,rear)-2*center)/scale
+  let bb=(leg_surface(q+b*e,rear)+leg_surface(q-b*e,rear)-2*center)/scale
+  let mean=0.5*(aa+bb)
+  let diag=(a+b)*0.70710678
+  let dd=(leg_surface(q+diag*e,rear)+leg_surface(q-diag*e,rear)-2*center)/scale
+  let theta=0.5*atan2(2*(dd-mean),aa-bb)
+  let principal=a.xyz*cos(theta)+b.xyz*sin(theta)
+  let delta=clamp((step03_leg(q,rear)/0.49-center)/0.075,-1,1)
+  let curve=mix([0.15,0.16,0.17],select([0.05,0.34,0.81],[0.90,0.48,0.12],mean>0),clamp(abs(mean)/16,0,1))
+  let gap=length([aa-bb,2*(dd-mean)])
+  let flow=mix([0.13,0.13,0.13],abs(principal),clamp(gap/9,0,1))
+  let relief=mix([0.15,0.15,0.15],select([0.04,0.28,0.82],[0.92,0.39,0.07],delta>0),abs(delta))
+  ggx_bump(select(select(curve,flow,sculpt_inspect>1.5),relief,sculpt_inspect>2.5),0.91,0,[0,0,0])
+}
+fn leg_extent(high:bool,at:p3@World)->p3@World {at+select([-0.59,-0.06,-0.57],[0.60,1.96,0.57],high)+pose_margin(high)}
+fn leg_distance(world_p:p3@World,at:p3@World,rear:f,side:f)->f {
+  let p=rhino_rest_pose(world_p,time)
+  let d=p-at
+  leg_surface([d.x,d.y,d.z*side]@World,rear)*0.076
+}
+pub kind Leg @World (at:p3@World,rear:f,side:f) {
+  bound(high)=leg_extent(high,at)
+  trace(world_p)=leg_distance(world_p,at,rear,side)
+  visible(ro,rd) {
+    let interval=swept_ray(ro,rd,leg_extent(false,at),leg_extent(true,at))
+    var t=interval.x
+    for i in 0..2048 {
+      if t>interval.y { return -1 }
+      let d=leg_distance(ro+rd*t,at,rear,side)
+      if d<0.000117 { return t }
+      # All swept trace fields have a compiler-checked slope below five.
+      t=t+d*0.20
+    }
+    -1
+  }
+  material(p,n) {
+    let d=rhino_rest_pose(p,time)-at
+    if sculpt_inspect < 0.5 {
+      let q=[d.x,d.y,d.z*side]@World
+      let sense=mix(1,-1,rear)
+      let folds=max(flexor_skin(q,mix(-0.080,0.158-stifle_setback,rear),0.95,sense,rear),flexor_skin(q,mix(0.012,-0.070,rear),0.46,-sense,rear))
+      return hide_surface(p,at+d,n,0,folds)
+    }
+    leg_clay_field([d.x,d.y,d.z*side]@World,n,rear,side)
+  }
+}
+pub kind Tail @World () {
+  bound(high){[0,0,0]@World+select([-2.09,0.54,-0.05],[-1.30,1.81,0.48],high)+pose_margin(high)}
+  trace(world_p) {
+    let p=rhino_rest_pose(world_p,time)
+    let strand=bezier_cone(p,[-1.66,1.66,0.065]@World,[-2.045,1.31,0.145]@World,[-1.824,0.695,0.275]@World,0.068,0.025)
+    let brush=lobe(p,-1.822,0.691,0.275,[0.041,0.091,0.040])
+    smin(strand,brush,0.018)*0.55
+  }
+  material(p,n)=hide(p,n)
+}

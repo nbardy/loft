@@ -1,0 +1,84 @@
+use self::materials::{hide_footprint}
+use stdlib::textures::bandlimit_lod::{bl_nyquist_keep}
+use self::pose::{pose_margin,rhino_rest_pose}
+use self::dermis::{grit_tilt}
+use stdlib::sdf::shape_detail::{growth_flow_pattern,sdf_curvature_masks}
+pub kind Horn @World (a: p3@World,b: p3@World,c: p3@World,r: f,tint: rgb) {
+  bound(high) { a + select(min(min([0,0,0],(b-a).xyz),(c-a).xyz)-[r,r,r]*1.45,max(max([0,0,0],(b-a).xyz),(c-a).xyz)+[r,r,r]*1.45,high)+pose_margin(high)}
+  trace(world_p) {
+    let p=rhino_rest_pose(world_p,time)
+    let y=p.y-a.y
+    let root=1-smootherstep(0.015,0.22,y)
+    let d=p-a
+    let fiber=sin(94*d.x+76*d.z-9*y)*sin(69*d.z-48*d.x+4*y)
+    let flare=root*(0.030+0.009*sin(19*d.x+7*d.z)+0.006*fiber+0.0028*sin(214*d.z+91*d.x-12*y)*cos(173*d.x-8*y))
+    (bezier_cone(p,a,b,c,r,0.009)-flare)*0.210
+  }
+  material(world_p,n) {
+    let p=rhino_rest_pose(world_p,time)
+    let s=clamp((p.y-a.y)/max(c.y-a.y,0.24),0.0,1.0)
+    let q=p.xyz-a.xyz
+    let center=mix(mix(a.xyz,b.xyz,s),mix(b.xyz,c.xyz,s),s)
+    let theta=atan2(p.z-center.z,p.x-center.x)
+    let fp=hide_footprint(world_p.xyz,n.xyz)
+    let radial=length([p.x-center.x,p.z-center.z])
+    let strand_keep=bl_nyquist_keep(117/(TAU*max(0.008,radial)),fp)
+    let grain=mix(0.5,fbm2([p.x-center.x,q.y*0.045,p.z-center.z]*98),bl_nyquist_keep(199,fp))
+    let strands=cos(theta*117+2.1*sin(theta*13+4*s)+3*grain)
+    let fiber=0.62*grain+0.38*mix(0.303,smoothstep(0.15,0.95,strands),strand_keep)
+    let g=growth_flow_pattern(s+0.017*sin(theta*3+6*s)+0.027*grain,theta,9,17,0.21)
+    let rind=fbm2(q*[23,32,26])
+    let split=sin(49*theta+5*grain+5*s+2.3*sin(9*theta+2*s))
+    let bundle=mix(0.5,smoothstep(-0.74,0.9,split),bl_nyquist_keep(49/(TAU*max(0.008,radial)),fp))
+    let root=smootherstep(0.13,0.52,s+0.19*(rind-0.5)+0.13*(bundle-0.5))
+    let tip=smoothstep(0.79,0.99,s)
+    let chip=smoothstep(0.53,0.74,rind+0.34*(grain-0.5))*(1-root)
+    let pigment=mix(mix([0.138,0.113,0.091],tint*0.93,root),[0.15,0.134,0.115],tip)
+    let keratin=pigment*(0.64+0.49*fiber+0.16*bundle+0.08*g.x)*(0.69+0.56*rind)
+    let tilt=grit_tilt([p.x-center.x,q.y,p.z-center.z],n.xyz,[125,11,125],(3.7-2.3*root)*bl_nyquist_keep(142,fp))
+    ggx_bump(mix(keratin,[0.31,0.275,0.216],0.52*chip),0.86-0.22*root-0.15*tip,0,tilt+grit_tilt(q,n.xyz,[61,55,66],(0.74+2*chip)*bl_nyquist_keep(83,fp)))
+  }
+}
+fn crag(q: rgb,r: rgb,lean: f) -> f {
+  let x=q.x+lean*q.y
+  let z=q.z-lean*q.x
+  let block=round_box(v3([x,q.y,z])@World,[r.x,r.y,r.z*0.65],0.48*r.y)
+  let crown=max(0.41*x+0.81*q.y+lean*z-0.86*r.y,-0.37*x+0.67*q.y-0.31*z-0.93*r.y)
+  smax(block,crown,0.011)
+}
+fn basalt_surface(p: p3@World,n: n3@World,at: p3@World,radii: rgb,lean: f) -> Bsdf {
+    let q=(p-at).xyz
+    let e=0.025
+    let mask=sdf_curvature_masks(crag(q,radii,lean),crag(q+[e,0,0],radii,lean),crag(q-[e,0,0],radii,lean),crag(q+[0,e,0],radii,lean),crag(q-[0,e,0],radii,lean),crag(q+[0,0,e],radii,lean),crag(q-[0,0,e],radii,lean),e)
+    let pigment=mix([0.037,0.030,0.026],[0.095,0.078,0.061],0.46*fbm2(q*17.0)+0.50*mask.x)
+    ggx_bump(pigment*(1.0-0.27*mask.y),0.82,0.02,grit_tilt(q,n.xyz,[22,33,24],2.4))
+  }
+pub kind FieldStone @World (at: p3@World,radii: rgb,lean: f) {
+  bound(high) { at+select(-radii-[0.5,0,0],radii+[0.5,0,0],high) }
+  trace(p)=crag((p-at).xyz,radii,lean)
+  material(p,n)=basalt_surface(p,n,at,radii,lean)
+}
+pub kind Hoof @World (at: p3@World,radii: rgb,tint: rgb,splay:f) {
+  bound(high) {at+select(-radii-[0.025,0,0.025],radii+[0.025,0,0.025],high)+pose_margin(high)}
+  trace(world_p) {
+    let p=rhino_rest_pose(world_p,time)
+    let q=p-at
+    let x=cos(splay)*q.x+sin(splay)*q.z
+    let z=cos(splay)*q.z-sin(splay)*q.x
+    let edge=length([max(abs(x+0.31*q.y)-0.41*radii.x,0),max(abs(z)-0.41*radii.z,0)])-0.59*radii.z
+    let crown=min(abs(z)/max(radii.z,0.01),1)
+    let roof=at.y+0.79*radii.y-0.016*crown*crown-0.12*x
+    smax(edge,max(0.005-p.y,p.y-roof),0.017)*0.55
+  }
+  material(world_p,n) {
+    let p=rhino_rest_pose(world_p,time)
+    let grit=fbm2(p.xyz*[28,15,32])
+    let seam=0.012+0.034*grit+0.013*sin(p.x*32.0+p.z*21.0)
+    let clay=1.0-smoothstep(seam-0.009,seam+0.012,p.y)
+    let grain=mix(0.5,fbm2((p-at).xyz*[185,12,171]),bl_nyquist_keep(185,hide_footprint(world_p.xyz,n.xyz)))
+    let split=1-smoothstep(0.02,0.09,abs(grain-0.48))
+    let horn=mix(tint*[0.63,0.81,1.02],[0.084,0.072,0.063],grain)*(1-0.32*split)
+    let earth=mix([0.051,0.047,0.041],[0.114,0.099,0.080],grit)
+    ggx_bump(mix(horn,earth,0.76*clay)*(0.81+0.38*grain)*(1-0.23*split),0.80+0.08*grain+0.04*clay,0,grit_tilt(p.xyz,n.xyz,[165,13,159],1.25))
+  }
+}

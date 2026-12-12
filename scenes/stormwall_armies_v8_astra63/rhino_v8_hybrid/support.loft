@@ -1,0 +1,25 @@
+use stdlib::sdf::gear_fit::{contact_load_mask,loaded_flesh_response}
+# Signed stations are shared by hide, tack and wear. The collar runs below the ear.
+pub fn shoulder_fold(p:p3@World)->f = p.x-1.045+0.32*(p.y-1.2)-0.115*sin(4.6*(p.y-1.15))
+# Shared skull frame keeps the chamfron and pigment masks on the lowered face.
+pub fn head_local(rest:p3@World)->p3@World = rest+[-0.130,0.200,0]
+pub fn waist_station(p:p3@World)->f = abs(p.x+0.175)-0.24
+pub fn neck_station(p:p3@World)->f = p.x-1.565+0.16*(p.y-1.260)
+pub fn strap_edge(p:p3@World)->f = min(abs(waist_station(p))-0.041,abs(neck_station(p))-0.043)
+# Lower support of a symmetric catenary, y = y0 + a*(cosh(z/a)-1).
+# With a=0.30 m, a point 0.24 m off center rises 101 mm.
+pub fn throat_span(p:p3@World)->f {
+  let z=min(abs(p.z),0.32)/0.30
+  let rise=0.15*(exp(z)+exp(-z)-2)
+  max(max(0.60+rise-p.y,abs(p.z)-0.30),p.y-0.935)
+}
+pub fn cinch_load(p:p3@World)->f {
+  # Compression starts when the hide meets the span. Under its free arc
+  # the whole trial indentation is relieved and both skin responses vanish.
+  let relieved=max(0,0.032-throat_span(p))
+  let neck_load=contact_load_mask(0,relieved,0.032)
+  max(neck_load,clamp(1-abs(waist_station(p))*4,0,1))
+}
+pub fn cinch(p:p3@World,d:f)->f {
+  loaded_flesh_response(d,strap_edge(p),cinch_load(p),0.012,0.008,0.052)
+}

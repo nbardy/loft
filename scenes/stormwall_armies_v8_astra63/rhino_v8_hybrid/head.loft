@@ -1,0 +1,136 @@
+use stdlib::materials::anisotropic_dermis::{pachyderm_slope_lod}
+use stdlib::sdf::soft_tissue::{hanging_dewlap_wattle,junction_blubber_folds}
+use self::dermis::{skin_pigment,skin_rough}
+use self::materials::{hide,hide_footprint}
+use self::support::{cinch,head_local}
+use self::pose::{rhino_rest_pose,pose_margin,swept_ray}
+use stdlib::sdf::shape_detail::{dynamic_join,chisel_plane,overlap_apron_join}
+use self::body::{lobe}
+fn bare_skull(rest: p3@World) -> f {
+  let p=head_local(rest)
+  let side=[p.x,p.y,abs(p.z)]@World
+  let neck=taper(p,[0.83,1.63,0]@World,[1.44,1.36,0]@World,0.476,0.391)
+  let q=[p.x,p.y+0.27*(p.x-1.48),p.z]@World
+  let bridge_base=lobe(q,1.68,1.34,0,[0.69,0.354,0.329])
+  let brow_dip=0.045*(1-smootherstep(0,0.25,abs(p.x-1.84)))*clamp((p.y-1.36)*4,0,1)
+  let bridge=max(bridge_base+brow_dip,(abs(p.z)+0.32*q.y+0.125*q.x-0.995)*0.90)
+  let jaw=lobe(q,1.811,1.117,0,[0.573,0.214,0.305])
+  let lip=round_box(v3([q.x-2.163,q.y-1.235,q.z])@World,[0.262,0.212,0.291],0.157)
+  let cheek_base=taper(side,[1.43,1.35,0.245]@World,[1.69,1.18,0.275]@World,0.16,0.092)
+  # The malar facet runs down and forward; its top catches light below the eye.
+  let cheek=chisel_plane(cheek_base,0.84*(side.z-0.398)+0.39*(p.y-1.31)+0.16*(p.x-1.52),0.022,1.0,0.1)
+  let collar=junction_blubber_folds(neck,bridge,clamp(1.80-p.y,0,1),0.08,0.012,3,0.012,0.29)
+  let bare=dynamic_join(collar,dynamic_join(chisel_plane(jaw,0.915-q.y,0.016,1,0.1),lip,0.075,0.012,clamp(2.2-p.x,0,1)),0.15,0.018,clamp(side.z,0,1))
+  let malar=dynamic_join(bare,cheek,0.072,0.016,clamp(side.z*2,0,1))
+  # Finish the socket after joining the brow so the hood cannot fill the eye well.
+  let rim=taper(side,[1.43,1.60,0.291]@World,[1.85,1.492,0.249]@World,0.104,0.052)
+  # Carry temporal fascia out to the canthi. The shallow socket exposes only
+  # the central lid margins at the analytic cheek surface.
+  let sloped=[side.x,side.y+0.19*(side.x-1.667),side.z]@World
+  let fascia=lobe(sloped,1.61,1.443,0.233,[0.337,0.179,0.124])
+  let temple=dynamic_join(dynamic_join(malar,rim,0.078,0.018,clamp(side.z*2,0,1)),fascia,0.098,0.018,clamp(side.z,0,1))
+  let socket=lobe(sloped,1.674,1.471,0.363,[0.122,0.073,0.135])
+  let rhino=smax(temple,-socket,0.018)
+  let ala=lobe(side,2.249,1.149,0.242,[0.123,0.085,0.091])
+  let cheek_nose=dynamic_join(rhino,ala,0.048,0.009,clamp(p.y-1,0,1))
+  # The nasal bridge carries the horn forward from the cheek. Its section
+  # stays wide below the root so the raised cuff cannot form an undercut.
+  let nasal=lobe(p,2.069,1.276,0,[0.283,0.198,0.227])
+  let boss=lobe(p,2.078,1.37,0,[0.259,0.174,0.223])
+  let face=smin(cheek_nose,smin(nasal,boss,0.080),0.101)
+  let nostril_axis=[side.x,side.y+0.23*(side.x-2.275),side.z]@World
+  let nostril=lobe(nostril_axis,2.275,1.149,0.273,[0.080,0.043,0.086])
+  let lip_axis=[q.x,q.y+0.026*sin(10*(q.x-2.07)),q.z]@World
+  # Leave a medial core behind the two lip sulci to block sky in profile.
+  let mouth=max(lobe(lip_axis,2.18,1.133,0,[0.246,0.016,0.35]),0.132-side.z)
+  # The cup opens forward and outward. In its orthonormal frame the cutter
+  # reaches only to axial station +0.035, leaving a continuous back and stem.
+  let stem=taper(side,[1.26,1.64,0.22]@World,[1.12,1.97,0.37]@World,0.075,0.088)
+  let d=side-[1.12,2.015,0.39]@World
+  let cup=[0.8*d.x-0.6*d.z,0.6*d.x+0.8*d.z,d.y]@World
+  let pinna=lobe(cup,0,0,0,[0.105,0.106,0.153])
+  let concha=lobe(cup,0,0.092,0.026,[0.076,0.091,0.109])
+  let ear=smin(stem,smax(pinna,-concha,0.009),0.024)
+  let head=min(smax(smax(face,-nostril,0.012),-mouth,0.009),ear)
+  let apron=hanging_dewlap_wattle(p,[2.07,1.045,0]@World,[1.51,1.156,0.024]@World,[1.04,1.24,0]@World,0.206,0.168,2.3)
+  # Taper both ends into their attachments with zero first and second derivatives.
+  let tuck=0.022*max(1-smootherstep(1.04,1.30,p.x),smootherstep(1.78,2.07,p.x))
+  overlap_apron_join(head,apron+tuck,clamp((p.y-0.81)*3,0,1),0.095,0.018,0.006,0.10)
+}
+
+pub fn skull(p:p3@World)->f = cinch(p,bare_skull(p))
+
+# A single bilateral orbital insert. Its globe sits inside two continuous fleshy
+# shells whose meeting corners close the palpebral fissure. All lengths in metres.
+fn orbit_axes(p: p3@World,at: p3@World,side: f) -> v3 {
+  let d=p-at
+  [d.x,d.y,side*d.z]
+}
+fn globe(q: v3) -> f {
+  (length((q-[0.006,0.0,-0.008])/[0.084,0.067,0.060])-1.0)*0.060
+}
+fn lids(q: v3) -> f {
+  let t=q.x
+  let h=q.y+0.19*t
+  let mantle=(length([t/0.156,h/0.096,(q.z+0.020)/0.089])-1.0)*0.089
+  # A shallow convex aperture gives the upper lid an overhang on the nasal side.
+  let taper=abs(t+0.004)
+  let upper_gap=0.029-0.33*taper-0.075*t
+  let lower_gap=0.026-0.30*taper+0.033*t
+  let rim=min(upper_gap-h,lower_gap+h)
+  smax(mantle,rim,0.009)
+}
+# The cornea reflects a small sky window. The view and surface normal place it on the moving globe.
+lobe cornea_window(weight:f,n:rgb,v:rgb,l:rgb) {
+  let ray=n*(2.0*dot(n,v))-v
+  let align=dot(ray,normalize([-0.18,0.32,0.93]))
+  let spot=smoothstep(0.982,0.998,align)
+  v4([1.45,1.38,1.19]*spot*weight*(1.0-min(dot(l,l),1.0)),1.0)
+}
+pub kind RhinoOrbit @World (at: p3@World,side: f) {
+  bound(high) {at+select([-0.23,-0.14,-0.22],[0.23,0.14,0.22],high)+pose_margin(high)}
+  trace(world_p) {
+    let p=rhino_rest_pose(world_p,time)
+    let q=orbit_axes(p,at,side)
+    min(globe(q),lids(q))*0.418
+  }
+  material(world_p,n) {
+    let p=rhino_rest_pose(world_p,time)
+    let q=orbit_axes(p,at,side)
+    let radius=length((q.xy-[0.018,0.0])/[0.038,0.034])
+    let iris=mix([0.081,0.041,0.017],[0.019,0.014,0.010],smoothstep(0.71,1.02,radius))
+    let eye=mix([0.007,0.005,0.004],iris,smoothstep(0.45,0.56,radius))
+    let tissue=smoothstep(-0.001,0.001,globe(q)-lids(q))
+    let taper=abs(q.x+0.004)
+    let h=q.y+0.19*q.x
+    let lip_edge=min(abs(h-(0.029-0.33*taper-0.075*q.x)),abs(h+0.026-0.30*taper+0.033*q.x))
+    let duct=1-smoothstep(0.003,0.016,length([q.x-0.059,h+0.002]))
+    let wet=max(duct,1.0-smoothstep(0.002,0.008,lip_edge))*(1.0-smoothstep(0.059,0.082,taper))
+    let lid=mix(skin_pigment(p.xyz,0.0),[0.064,0.027,0.021],wet)
+    let normal=pachyderm_slope_lod(p.xyz,n.xyz,[1,-0.19,0],1.15,0.42,0.38,23,0.55,hide_footprint(world_p.xyz,n.xyz))
+    let tilt=normal.xyz*(1.0-wet)*tissue
+    ggx_bump(mix(eye,lid,tissue),mix(0.165,mix(clamp(sqrt(skin_rough(p.xyz)*skin_rough(p.xyz)+normal.w),0.72,0.96),0.22,wet),tissue),0.0,tilt) + cornea_window(1.0-tissue+0.25*wet*tissue)
+  }
+}
+fn skull_extent(high:bool)->p3@World { [0,0,0]@World+select([0.32,0.28,-0.68],[2.73,2.08,0.68],high)+pose_margin(high)}
+fn skull_distance(world_p:p3@World)->f {
+  let p=rhino_rest_pose(world_p,time)
+  skull(p)*0.093
+}
+pub kind Skull @World () {
+  bound(high)=skull_extent(high)
+  trace(world_p)=skull_distance(world_p)
+  visible(ro,rd) {
+    let interval=swept_ray(ro,rd,skull_extent(false),skull_extent(true))
+    var t=interval.x
+    for i in 0..2048 {
+      if t>interval.y { return -1 }
+      let d=skull_distance(ro+rd*t)
+      if d<0.00012 { return t }
+      # All swept trace fields have a compiler-checked slope below five.
+      t=t+d*0.20
+    }
+    -1
+  }
+  material(p,n)=hide(p,n)
+}

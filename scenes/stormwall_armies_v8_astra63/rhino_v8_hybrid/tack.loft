@@ -1,0 +1,314 @@
+use self::materials::{hide_footprint}
+use stdlib::textures::bandlimit_lod::{bl_nyquist_keep}
+use self::pose::{rhino_rest_pose,pose_margin,swept_ray}
+use self::dermis::{grit_tilt}
+use self::body::{sculpted_torso}
+use self::head::{skull}
+use self::support::{waist_station,neck_station,throat_span,head_local}
+use stdlib::sdf::gear_fit::{conformal_armor_plate,conformal_strap_sdf,catenary_bridged_strap}
+use stdlib::sdf::solid::{chamfer_sub,chamfer_union}
+fn cloth_trim(p:p3@World)->f {
+  # Cut back the skirt around the advancing far thigh. Retain the broad dorsal seat.
+  let aft=max(-0.80,-0.486-1.05*max(p.y-1.72,0))-p.x
+  let fore=p.x-min(0.30,0.18+0.95*max(p.y-1.22,0))
+  max(max(aft,fore),1.29+0.10*p.x+0.012*cos(21*p.x)-p.y)
+}
+# A padded saddle seat fills the concave back up to the sloped rail bed.
+# Its lower face follows exactly the same hide field as the quilt and girths.
+fn saddle_pad(p:p3@World,hide:f)->f {
+  let rim=round_box(v3([p.x+0.275,0,p.z])@World,[0.345,0.2,0.173],0.044)
+  let bed=2.057-0.090*(p.x+0.62)
+  max(-hide,max(rim,p.y-bed))
+}
+pub fn blanket(p:p3@World)->f {
+  let hide=sculpted_torso(p)
+  let quilt=conformal_armor_plate(hide,cloth_trim(p),0,0.024,0.004)
+  return min(quilt,max(saddle_pad(p,hide),1.79-p.y))
+}
+# The outer envelope of the quilt turns into bare hide at the hem.
+fn waist_support(p:p3@World)->f {
+  let hide=sculpted_torso(p)
+  let cloth=min(hide,max(hide-0.024,cloth_trim(p)))
+  return min(cloth,max(saddle_pad(p,hide),1.79-p.y))
+}
+fn collar(p:p3@World)->f {
+  let hide=min(sculpted_torso(p),skull(p))
+  let span=throat_span(p)
+  catenary_bridged_strap(hide,neck_station(p),span,0.043,0.023,0.001,0.85)
+}
+pub fn girth(p:p3@World)->f {
+  let waist=conformal_strap_sdf(waist_support(p),waist_station(p),0.041,0.019,0.001,0.004)
+  min(waist,collar(p))
+}
+pub kind Forging @World (at: p3@World,axis: rgb,outer: f,wire: f) {
+  bound(high) {at+select([-1,-1,-1],[1,1,1],high)*(outer+wire)+pose_margin(high)}
+  trace(world_p) {
+    let p=rhino_rest_pose(world_p,time)
+    let d=(p-at).xyz
+    let h=dot(d,axis)
+    let radial=length(d-axis*h)
+    (length([radial-outer,h])-wire)*0.30
+  }
+  material(world_p,n) {
+    let p=rhino_rest_pose(world_p,time)
+    let pits=fbm2(p.xyz*53.0)
+    let rim=abs(dot(n.xyz,axis))
+    let rust=(1-0.75*rim)*smoothstep(0.41,0.67,pits)*(1.0-0.42*max(n.y,0.0))
+    let alloy=mix([0.115,0.125,0.135],[0.270,0.160,0.071],smoothstep(0.10,0.17,p.y)*smoothstep(1.6,2.1,at.x))
+    ggx_bump(mix(alloy,[0.076,0.039,0.020],rust),0.30+0.39*rust+0.075*(1-rim),0.93-0.63*rust,grit_tilt(p.xyz,n.xyz,[52,52,52],1.9))
+  }
+}
+pub kind Timber @World (a: p3@World,b: p3@World,r: f) {
+  bound(high) {a+select(min([0,0,0],(b-a).xyz)-[r,r,r]*1.45,max([0,0,0],(b-a).xyz)+[r,r,r]*1.45,high)+pose_margin(high)}
+  trace(world_p) {
+    let p=rhino_rest_pose(world_p,time)
+    let x=p.x-a.x
+    let y=p.y-a.y+0.09*x
+    let z=p.z-a.z
+    let wood=round_box(v3([x-0.345,y,z])@World,[0.36,r,r],0.021)
+    let station=abs(x-0.345)-0.252
+    let turn=abs(abs(station)-0.018)-0.009
+    let wrap=length([turn,length([max(abs(y)-0.028,0),max(abs(z)-0.028,0)])-0.022])-0.010
+    min(wood,wrap)*0.36
+  }
+  material(world_p,n) {
+    let p=rhino_rest_pose(world_p,time)
+    let fp=hide_footprint(world_p.xyz,n.xyz)
+    let x=p.x-a.x
+    let q=[x,p.y-a.y+0.09*x,p.z-a.z]
+    let wrap=1-smoothstep(0.036,0.040,abs(abs(x-0.345)-0.252))
+    let splits=fbm2(q*[8,92,81])
+    let grain=fbm2(q*[3,38,42])
+    let wood=mix([0.037,0.016,0.009],[0.29,0.145,0.058],smoothstep(0.27,0.79,grain+0.4*(splits-0.5)))
+    let twine=[0.31,0.20,0.094]*(0.74+0.42*splits+0.14*sin(455*x+240*q.y)*bl_nyquist_keep(85,fp))
+    ggx_bump(mix(wood,twine,wrap),0.81,0,grit_tilt(q,n.xyz,[14,99,83],2.7*bl_nyquist_keep(111,fp)))
+  }
+}
+fn caparison_extent(high:bool)->p3@World {[0,0,0]@World+select([-0.82,1.15,-0.82],[0.32,2.23,0.82],high)+pose_margin(high)}
+fn caparison_distance(world_p:p3@World)->f {
+  let p=rhino_rest_pose(world_p,time)
+  0.12*blanket(p)
+}
+pub kind Caparison @World () {
+  bound(high)=caparison_extent(high)
+  trace(world_p)=caparison_distance(world_p)
+  visible(ro,rd) {
+    let interval=swept_ray(ro,rd,caparison_extent(false),caparison_extent(true))
+    var t=interval.x
+    for i in 0..2048 {
+      if t>interval.y { return -1 }
+      let d=caparison_distance(ro+rd*t)
+      if d<0.00012 { return t }
+      # All swept trace fields have a compiler-checked slope below five.
+      t=t+d*0.20
+    }
+    -1
+  }
+  material(world_p,n) {
+    let p=rhino_rest_pose(world_p,time)
+    let a=p.x*22+p.y*15
+    let b=p.x*22-p.y*15
+    let thread=pow(max(abs(cos(a)),abs(cos(b))),14)
+    let hem=1.29+0.10*p.x+0.012*cos(21*p.x)
+    let fp=hide_footprint(world_p.xyz,n.xyz)
+    let nap=fbm2(p.xyz*[21,68,30])
+    let lint=mix(0.5,fbm2(p.xyz*[137,23,97]),bl_nyquist_keep(145,fp))
+    let edge=p.y-hem+0.019*(lint-0.5)
+    let trim=1-smoothstep(0.018,0.025,edge)
+    let braid=1-smoothstep(0.001,0.004+fp,abs(edge-0.044))
+    let dust=(1-smoothstep(0.01,0.154,edge))*smoothstep(0.29,0.74,nap+0.41*(lint-0.5))
+    let weave=bl_nyquist_keep(122,fp)*sin(710*p.x+nap)*sin(661*p.y)+0.64*bl_nyquist_keep(72,fp)*sin(421*p.y+2*lint)
+    let roll=0.14*(sin(2*a)+sin(2*b))
+    let wool=[0.024,0.051,0.104]*(0.48+0.51*nap+0.53*lint+0.29*weave)*(1-0.52*thread)
+    let piping=mix([0.112,0.047,0.018],[0.39,0.226,0.078],lint)
+    let cloth=mix(wool,piping,max(trim,0.65*braid))
+    let seat=smoothstep(1.90,1.99,p.y)*(1-smoothstep(0.18,0.23,abs(p.z)))
+    let dye=mix(cloth,[0.097,0.036,0.017]*(0.42+nap),seat)
+    ggx_bump(mix(dye,[0.24,0.166,0.096],0.54*dust),0.89-0.21*seat,0,[roll,0.087*(sin(2*a)-sin(2*b)),0]+grit_tilt(p.xyz,n.xyz,[102,86,71],1.7*bl_nyquist_keep(110,fp)))
+  }
+}
+fn harness_extent(high:bool)->p3@World {[0,0,0]@World+select([-0.61,0.35,-0.82],[1.82,2.23,0.82],high)+pose_margin(high)}
+fn harness_distance(world_p:p3@World)->f {
+  let p=rhino_rest_pose(world_p,time)
+  0.091*girth(p)
+}
+pub kind Harness @World () {
+  bound(high)=harness_extent(high)
+  trace(world_p)=harness_distance(world_p)
+  visible(ro,rd) {
+    let interval=swept_ray(ro,rd,harness_extent(false),harness_extent(true))
+    var t=interval.x
+    for i in 0..2048 {
+      if t>interval.y { return -1 }
+      let d=harness_distance(ro+rd*t)
+      if d<0.00012 { return t }
+      # All swept trace fields have a compiler-checked slope below five.
+      t=t+d*0.20
+    }
+    -1
+  }
+  material(world_p,n) {
+    let p=rhino_rest_pose(world_p,time)
+    let fp=hide_footprint(world_p.xyz,n.xyz)
+    let grain=fbm2(p.xyz*[74,16,37])
+    let pore=mix(0.5,fbm2(p.xyz*132),bl_nyquist_keep(142,fp))
+    let edge=min(abs(waist_station(p))/0.041,abs(neck_station(p))/0.043)
+    let wear=smoothstep(0.76,1,edge+0.24*(pore-0.5))
+    let groove=abs(edge-0.718)*0.042
+    let dash=cos(353*(p.y-0.61*abs(p.z))+grain)
+    let stitch=(1-smoothstep(0.0008,0.0026+0.35*fp,groove))*mix(0.55,smoothstep(-0.56,0.08,dash),bl_nyquist_keep(77,fp))*bl_nyquist_keep(59,fp)
+    let scar=smoothstep(0.66,0.86,grain+0.5*(pore-0.5))
+    let leather=mix([0.051,0.019,0.011],[0.207,0.088,0.037],max(wear,0.83*scar))*(0.31+0.85*grain+0.53*pore)
+    let channel=leather*(0.43+0.57*smoothstep(0.001,0.006,groove))
+    ggx_bump(mix(channel,[0.44,0.264,0.116],stitch),0.58+0.23*grain-0.13*wear,0,grit_tilt(p.xyz,n.xyz,[98,49,75],2.7*bl_nyquist_keep(105,fp)))
+  }
+}
+# The rolled lower rim follows the brow ridge and opens above the eyelids.
+fn brow_trim(rest:p3@World)->f {
+  let p=head_local(rest)
+  let h=1.553-0.22*(p.x-1.66)-p.y
+  let ends=max(1.620+0.05*abs(p.z)-p.x,p.x-2.055)
+  let horn_cut=max(0.128-length([p.x-1.80,p.z]),0.222-length([p.x-2.11,p.z]))
+  max(horn_cut,max(ends,h))
+}
+fn chamfron_extent(high:bool)->p3@World {[0,0,0]@World+select([1.57,1.16,-0.48],[2.32,1.69,0.48],high)+pose_margin(high)}
+fn chamfron_distance(world_p:p3@World)->f {
+  let p=rhino_rest_pose(world_p,time)
+  0.12*conformal_armor_plate(skull(p),brow_trim(p),0.001,0.022,0.005)
+}
+pub kind Chamfron @World () {
+  bound(high)=chamfron_extent(high)
+  trace(world_p)=chamfron_distance(world_p)
+  visible(ro,rd) {
+    let interval=swept_ray(ro,rd,chamfron_extent(false),chamfron_extent(true))
+    var t=interval.x
+    for i in 0..2048 {
+      if t>interval.y { return -1 }
+      let d=chamfron_distance(ro+rd*t)
+      if d<0.00012 { return t }
+      # All swept trace fields have a compiler-checked slope below five.
+      t=t+d*0.20
+    }
+    -1
+  }
+  material(world_p,n) {
+    let p=rhino_rest_pose(world_p,time)
+    let rim=1-smoothstep(0.002,0.015,abs(brow_trim(p)))
+    let grain=fbm2(p.xyz*69)
+    ggx_bump(mix([0.085,0.104,0.12],[0.28,0.25,0.20],rim)*(0.83+0.25*grain),0.46-0.14*rim,0.80,grit_tilt(p.xyz,n.xyz,[54,44,51],0.71))
+  }
+}
+# Fold the radial section into eight identical sectors. Two opposite
+# half-sector twists meet at alternating studs on the two drum hoops.
+fn cord(y:f,z:f,angle:f)->f {
+  let u=abs(y*cos(angle)-z*sin(angle))
+  let v=abs(z*cos(angle)+y*sin(angle))
+  min(length([min(u,v),max(u,v)-0.209]),length([u-0.14779,v-0.14779]))
+}
+pub kind Drum @World () {
+  bound(high){[0,0,0]@World+select([-0.70,1.95,-0.231],[-0.04,2.54,0.231],high)+pose_margin(high)}
+  trace(world_p) {
+    let p=rhino_rest_pose(world_p,time)
+    let d=p-[-0.34,2.220,0]@World
+    let q=[d.x,d.y+0.080*d.x,d.z]
+    let radius=length(q.yz)
+    let hoop=abs(abs(q.x)-0.258)
+    let body=smax(abs(q.x)-0.277,radius-0.201,0.013)
+    let rim=length([hoop,radius-0.201])-0.014
+    let twist=0.76105*(q.x+0.258)
+    let line=min(cord(q.y,q.z,twist),cord(q.y,q.z,-twist))
+    let stud=length([hoop,line])-0.017
+    let rope=max(line-0.0075,abs(q.x)-0.258)
+    0.24*min(min(body,rim),max(radius-0.227,min(stud,rope)))
+  }
+  material(world_p,n) {
+    let p=rhino_rest_pose(world_p,time)
+    let d=p-[-0.34,2.220,0]@World
+    let q=[d.x,d.y+0.080*d.x,d.z]
+    let fp=hide_footprint(world_p.xyz,n.xyz)
+    let a=atan2(q.y,q.z)
+    let r=length(q.yz)
+    let x=abs(q.x)
+    let twist=0.76105*(q.x+0.258)
+    let line=min(cord(q.y,q.z,twist),cord(q.y,q.z,-twist))
+    let lace=(1-smoothstep(0.008,0.012,line))*smoothstep(0.200,0.202,r)
+    let grain=fbm2(q*[9,74,74])
+    let fleck=fbm2(q*46)
+    let joint=smoothstep(0.90,0.999,cos(a*20))
+    let stave=mix([0.059,0.016,0.008],[0.25,0.087,0.028],grain+0.14*sin(7*a))*(1-0.71*joint)*(0.48+0.52*smoothstep(0.007,0.024,line))
+    let stitch=(1-smoothstep(0.001,0.004,abs(r-0.177)))*smoothstep(-0.55,0.08,cos(64*a))*bl_nyquist_keep(60,fp)
+    let rawhide=mix([0.45,0.318,0.179],[0.126,0.058,0.021],max(stitch,0.66*smoothstep(0.13,0.21,r)))*(0.61+0.55*fleck+0.24*grain)
+    let shell=mix(stave,[0.51,0.354,0.183]*(0.64+0.61*fleck),lace)
+    let band=(1-smoothstep(0.013,0.018,abs(x-0.258)))*smoothstep(0.197,0.207,r)
+    let brass=mix([0.117,0.058,0.022],[0.45,0.244,0.068],smoothstep(0.208,0.223,r))
+    ggx_bump(mix(mix(shell,rawhide,smoothstep(0.269,0.276,x)),brass,band),0.78-0.40*band,0.85*band,grit_tilt(q,n.xyz,[43,85,85],1.8*bl_nyquist_keep(90,fp)))
+  }
+}
+
+# Use the same substrate as each strap. Each trim is extruded along the
+# substrate field so its underside stays seated as the animal curves away.
+fn buckle_extent(high:bool)->p3@World {[0,0,0]@World+select([-0.64,1.42,-0.82],[0.16,1.62,0.82],high)+pose_margin(high)}
+fn buckle_distance(world_p:p3@World)->f {
+  let p=rhino_rest_pose(world_p,time)
+  let x=waist_station(p)
+  let y=p.y-1.52
+  let outer=round_box(v3([x,y,0])@World,[0.061,0.060,0.09],0.023)
+  let hole=round_box(v3([x,y,0])@World,[0.048,0.045,0.09],0.014)
+  let frame=chamfer_sub(outer,hole,0.003)
+  let pin=max(abs(x)-0.006,abs(y)-0.050)
+  let trim=chamfer_union(frame,pin,0.003)
+  0.12*conformal_armor_plate(waist_support(p),trim,0.016,0.017,0.003)
+}
+pub kind Buckle @World () {
+  bound(high)=buckle_extent(high)
+  trace(world_p)=buckle_distance(world_p)
+  visible(ro,rd) {
+    let interval=swept_ray(ro,rd,buckle_extent(false),buckle_extent(true))
+    var t=interval.x
+    for i in 0..2048 {
+      if t>interval.y { return -1 }
+      let d=buckle_distance(ro+rd*t)
+      if d<0.00012 { return t }
+      # All swept trace fields have a compiler-checked slope below five.
+      t=t+d*0.20
+    }
+    -1
+  }
+  material(world_p,n) {
+    let p=rhino_rest_pose(world_p,time)
+    let fp=hide_footprint(world_p.xyz,n.xyz)
+    let scuff=fbm2(p.xyz*[37,137,73])
+    let oxide=smoothstep(0.48,0.74,fbm2(p.xyz*58)+0.28*(scuff-0.5)+0.13*abs(n.z))
+    let brass=mix([0.211,0.099,0.029],[0.52,0.318,0.108],scuff)
+    ggx_bump(mix(brass,[0.038,0.063,0.048],oxide),0.29+0.39*oxide,0.93-0.72*oxide,grit_tilt(p.xyz,n.xyz,[52,92,52],1.6*bl_nyquist_keep(94,fp)))
+  }
+}
+fn browrivet_extent(high:bool)->p3@World {[0,0,0]@World+select([1.61,1.16,-0.46],[2.27,1.45,0.46],high)+pose_margin(high)}
+fn browrivet_distance(world_p:p3@World)->f {
+  let p=rhino_rest_pose(world_p,time)
+  let local=head_local(p)+[-0.115,0.045,0]
+  let x=min(abs(local.x-1.535),min(abs(local.x-1.605),abs(local.x-1.835)))
+  let y=local.y-1.598+0.22*(local.x-1.545)-0.024
+  let trim=length([x,y])-0.013
+  0.12*conformal_armor_plate(skull(p),trim,0.021,0.010,0.004)
+}
+pub kind BrowRivet @World () {
+  bound(high)=browrivet_extent(high)
+  trace(world_p)=browrivet_distance(world_p)
+  visible(ro,rd) {
+    let interval=swept_ray(ro,rd,browrivet_extent(false),browrivet_extent(true))
+    var t=interval.x
+    for i in 0..2048 {
+      if t>interval.y { return -1 }
+      let d=browrivet_distance(ro+rd*t)
+      if d<0.00012 { return t }
+      # All swept trace fields have a compiler-checked slope below five.
+      t=t+d*0.20
+    }
+    -1
+  }
+  material(world_p,n) {
+    let p=rhino_rest_pose(world_p,time)
+    ggx([0.43,0.25,0.087],0.37,0.84)
+  }
+}
