@@ -83,12 +83,12 @@ fn rb_trail(t: f) -> f = rb_seqf(0.12, 0.18, 0.75, 0.95, 0.22, t) + 0.25 * sin(3
 fn rb_look(t: f) -> f = rb_seqf(0.0, -0.34, 0.0, -0.82, -0.38, t)
 
 # Where the blade stack rides in Robin's frame (aloft in his left hand during the swing).
-fn rb_carry(t: f) -> rgb = mix(rb_seq([0.0, 0.30, 0.55], [0.0, 0.26, 0.36], [0.0, 0.30, 0.32], [0.22, 0.92, 0.417], [0.0, 0.30, 0.40], t), [0.0, 0.44, 0.62], rb_thrust(t))
+fn rb_carry(t: f) -> rgb = mix(rb_seq([0.0, 0.30, 0.55], [0.0, 0.26, 0.36], [0.0, 0.30, 0.32], [0.22, 0.887, 0.441], [0.0, 0.30, 0.40], t), [0.0, 0.44, 0.62], rb_thrust(t))
 
 fn rb_hand_goal(side: f, t: f) -> rgb {
   let c = rb_carry(t)
   let grip = c + [0.19 * side, 0.0, 0.0]
-  let swing = select([-0.10, 1.00, 0.0], c - [0.0, 0.126, 0.0], side > 0.0)
+  let swing = select([-0.36, 0.881, -0.205], c - [0.0, 0.127, 0.0], side > 0.0)
   let reach = [0.13 * side, 0.30, 0.55]
   let base = rb_seq(reach, grip, grip, swing, grip, t)
   let tada = select([-0.22, 0.06, 0.20], [0.50, 0.62, 0.22], side > 0.0)
@@ -112,8 +112,8 @@ fn rb_foot_goal(side: f, t: f) -> rgb {
   let sws = sin(3.14159265 * clamp((t - 2.6) / 2.4, 0.0, 1.0))
   # Tucked swing legs (feet at -0.58/-0.52, was -0.72/-0.66): passing the vault edge at x = -0.95 the
   # pendulum root is only 0.76 m up, and the hanging boots scraped 4 cm into the deck.
-  let swing = select([-0.10, -0.58, 0.16 - 0.50 * sws], [0.10, -0.52, 0.28 + 0.33 * sws], side > 0.0)
-  let kneel = select([-0.12, 0.08 - root_y, -0.40], [0.12, 0.07 - root_y, 0.36], side > 0.0)
+  let swing = select([-0.10, -0.58, 0.16 - 0.50 * sws], [0.10, -0.52, 0.28 + 0.25 * sws], side > 0.0)
+  let kneel = select([-0.12, 0.072 - root_y, -0.40], [0.12, 0.072 - root_y, 0.36], side > 0.0)
   rb_seq(reach, hug, run, swing, kneel, t)
 }
 
@@ -231,7 +231,7 @@ fn hf_hold_world(t: f) -> rgb = hf_root(t) + ry(hf_hold(t), hf_yaw(t))
 
 fn hf_hand_goal(side: f, t: f) -> rgb {
   let idle = [0.44 * side, 0.64 + 0.03 * sin(6.0 * t + 1.3 * side), 0.20]
-  let grab_pt = hf_hold(t) + [0.21 * side, 0.0, 0.0]
+  let grab_pt = hf_hold(t) + [0.209 * side, 0.0, 0.0]
   mix(idle, grab_pt, hf_catch(t))
 }
 
@@ -265,7 +265,7 @@ fn blade_center(t: f) -> rgb {
 
 # One full spin in flight so the stack lands aligned with the mascot's hands.
 fn blade_yaw(t: f) -> f {
-  let carried = mix(0.0, rb_yaw(t), smoothstep(0.50, 0.92, t))
+  let carried = mix(0.0, rb_yaw(t) - 1.26 * rb_swing_w(t), smoothstep(0.50, 0.92, t))
   let s = clamp((t - 5.80) / 0.50, 0.0, 1.0)
   let toss = mix(rb_yaw(5.80), hf_yaw(6.30) + 6.2831853, s)
   select(select(carried, toss, t >= 5.80), hf_yaw(t), t >= 6.30)
@@ -416,7 +416,28 @@ fn rack_mat(p: rgb, n: rgb) -> Bsdf {
   ggx(c, 0.54, 0.45) + emit_lobe([0.056, 2.4, 0.26] * led + [0.009, 0.84, 0.17] * edge + [0.25, 3.2, 0.55] * bay + c * zone_fill(p, n))
 }
 
-# Pale cool polished floor with a faint cyan 1 m grid inlay.
+# The shadow atlas misses narrow sole contacts. Attenuate incident light
+# with a two-scale footprint, leaving the material albedo untouched.
+lobe contact_filter(visibility: f, n: rgb, v: rgb, l: rgb) {
+  v4(rgb(0.0), visibility)
+}
+
+fn footprint(delta: rgb) -> f {
+  let d2 = dot(delta, delta)
+  1.0 - 0.61 * exp(-99.0 * d2) - 0.29 * exp(-12.0 * d2)
+}
+
+fn boot_light(p: rgb, side: f, t: f) -> f {
+  let foot = rb_to_world(rb_foot(side, t) + [0.0, -0.07, 0.065], t)
+  mix(footprint(p - foot), 1.0, rb_swing_w(t))
+}
+
+fn sneaker_light(p: rgb, side: f, t: f) -> f {
+  let sole = sam_foot(side, t) + [0.0, -0.07, 0.05]
+  footprint(p - sam_root(t) - ry(sole, sam_yaw(t)))
+}
+
+# Polished floor with a faint cyan 1 m grid inlay.
 fn vault_floor(p: rgb, n: rgb) -> Bsdf {
   let g = max(abs(fract(p.x) - 0.5), abs(fract(p.z) - 0.5))
   let line = smoothstep(0.486, 0.495, g)
@@ -425,7 +446,9 @@ fn vault_floor(p: rgb, n: rgb) -> Bsdf {
   let gap = max(0.0, p.z + 0.55)
   let dx = abs(abs(p.x + 5.85 - 0.85 * rack_id(p.x)) - 0.345)
   let spill = exp(-dx * 12.0 / (gap + 0.25)) * exp(-1.9 * gap) * max(n.y, 0.0)
-  ggx(c, 0.14, 0.0) + coat(0.8, 0.04) + emit_lobe([0.012, 0.082, 0.145] * line + [0.01, 0.62, 0.17] * spill + c * zone_fill(p, n))
+  let t = now()
+  let vis = boot_light(p, 1.0, t) * boot_light(p, -1.0, t) * sneaker_light(p, 1.0, t) * sneaker_light(p, -1.0, t)
+  ggx(c, 0.14, 0.0) + coat(0.8, 0.04) + emit_lobe([0.012, 0.082, 0.145] * line + [0.01, 0.62, 0.17] * spill + c * zone_fill(p, n)) + contact_filter(vis)
 }
 
 # Brushed-white panel walls with seams and a cool light band at 3.1 m.
@@ -441,7 +464,9 @@ fn deck_mat(p: rgb, n: rgb) -> Bsdf {
   let seam = min(smoothstep(0.46, 0.49, abs(fract(p.z / 0.24) - 0.5)) + smoothstep(0.485, 0.497, abs(fract((p.x + 1.8 * j) / 1.8) - 0.5)), 1.0)
   let grain = 0.5 + 0.5 * sin(p.z * 149.0 + 9.0 * j + 3.0 * sin(p.z * 27.0 + p.x * 3.0) + sin(p.x * 6.0))
   let c = mix([0.385, 0.164, 0.067], [0.211, 0.077, 0.031], 0.6 * j + 0.25 * grain) * (1.0 - 0.45 * seam)
-  ggx(c, 0.68, 0.0) + emit_lobe(c * zone_fill(p, n))
+  let base = max(length(p - [3.0, 0.0, 0.05]) - 0.56, 0.0)
+  let vis = (1.0 - 0.82 * exp(-10.0 * base)) * boot_light(p, 1.0, now()) * boot_light(p, -1.0, now())
+  ggx(c, 0.68, 0.0) + emit_lobe(c * zone_fill(p, n)) + contact_filter(vis)
 }
 
 # Cream plaster with dark timber framing and two warm glowing windows (x = 2.75 behind the mascot).
@@ -465,9 +490,12 @@ fn roof_mat(p: rgb, n: rgb) -> Bsdf {
 }
 
 fn podium_mat(p: rgb, n: rgb) -> Bsdf {
-  let rings = 0.5 + 0.5 * sin(length([p.x - 3.0, 0.0, p.z - 0.05]) * 70.0)
-  let c = mix([0.48, 0.19, 0.066], [0.17, 0.05, 0.018], 0.52 * rings + 0.43 * (1.0 - abs(n.y)))
-  ggx(c, 0.6, 0.0) + coat(0.3, 0.2) + emit_lobe(c * zone_fill(p, n))
+  let radial = length([p.x - 3.025, 0.0, p.z - 0.05])
+  let rings = 0.5 + 0.5 * sin(radial * 110.0 + 1.8 * sin(11.0 * p.x + 8.0 * p.z))
+  let c = mix([0.48, 0.19, 0.066], [0.17, 0.05, 0.018], 0.26 * rings + 0.43 * (1.0 - abs(n.y)))
+  let local = ry(p - [3.0, 0.30 + hf_hop(now()), 0.05], -hf_yaw(now()))
+  let vis = footprint([abs(local.x) - 0.12, local.y, local.z - 0.09])
+  ggx(c, 0.6, 0.0) + coat(0.3, 0.2) + emit_lobe(c * zone_fill(p, n)) + contact_filter(vis)
 }
 
 fn crate_mat(p: rgb, n: rgb) -> Bsdf {
@@ -547,18 +575,19 @@ kind Courtyard @World () {
     # Flat bases sit on the planks. The rolled lip supports the leaf clusters.
     let pot = min(cyl(p - [1.55, 0.21, -1.95], 0.17, 0.21, 0.03), cyl(p - [1.55, 0.43, -1.95], 0.21, 0.055, 0.025))
     let pots = min(pot, cyl(p - [5.75, 0.23, 0.55], 0.17, 0.23, 0.03))
-    let plant = p - [1.55, 0.47, -1.95]
-    let frond = [abs(plant.x), plant.y, plant.z]
-    let pair = ell(rz(frond - [0.19, 0.21, 0.0], 0.77), [0.107, 0.34, 0.078])
-    let low = ell(rz(frond - [0.17, 0.078, 0.08], 1.29), [0.07, 0.26, 0.079])
-    let bush_a = min(min(pair, low), ell(rx(plant - [0.0, 0.32, 0.0], 0.22), [0.138, 0.38, 0.078]))
-    # Stagger pendant heights to avoid a tangent across the cap.
+    # Preserve rigid-map distance proofs when mirroring the paired leaves.
+    map plant = q |> move([ -1.55, -0.47, 1.95]@World - [0.0, 0.0, 0.0]@World) |> mirror_x
+    map pair = plant.p |> move(plant.pt(0.0, 0.0, 0.0) - plant.pt(0.19, 0.21, 0.0)) |> rot_z(-0.77)
+    map low = plant.p |> move(plant.pt(0.0, 0.0, 0.0) - plant.pt(0.17, 0.078, 0.08)) |> rot_z(-1.29)
+    let foliage = min(ellipsoid(pair.p - pair.pt(0.0, 0.0, 0.0), [0.107, 0.34, 0.078]), ellipsoid(low.p - low.pt(0.0, 0.0, 0.0), [0.07, 0.26, 0.079]))
+    let bush_a = min(foliage, ellipsoid(q - [1.55, 0.79, -1.95]@World, [0.138, 0.38, 0.078]))
+    # Keep bulbs above both head silhouettes in the low handoff view.
     let beam = rbox(p - [3.85, 2.91, -2.21], [2.9, 0.076, 0.082], 0.016)
-    let stud = rbox([abs(p.x - 3.85) - 2.79, p.y - 1.44, p.z + 2.21], [0.083, 1.44, 0.086], 0.014)
-    let drop = [abs(p.x - 2.77) - 1.08, p.y - 2.33, p.z + 2.21]
-    let wire = cap(drop, [0.0, 0.0, 0.0], [0.0, 0.58, 0.0], 0.012)
-    let socket = cyl(drop, 0.063, 0.072, 0.01)
-    let bulb = ell(drop + [0.0, 0.127, 0.0], [0.084, 0.116, 0.084])
+    let stud = min(round_box(q - [1.06, 1.44, -2.21]@World, [0.083, 1.44, 0.086], 0.014), round_box(q - [6.64, 1.44, -2.21]@World, [0.083, 1.44, 0.086], 0.014))
+    map drop = q |> move([0.0, 0.0, 0.0]@World - [2.77, 2.675, -2.21]@World) |> mirror_x
+    let wire = capsule(drop.p, drop.pt(1.26, 0.0, 0.0), drop.pt(1.26, 0.24, 0.0), 0.012)
+    let socket = round_box(drop.p - drop.pt(1.26, 0.0, 0.0), [0.052, 0.072, 0.052], 0.021)
+    let bulb = ellipsoid(drop.p - drop.pt(1.26, -0.127, 0.0), [0.084, 0.116, 0.084])
     let bush_b = smin(sph(p - [5.75, 0.68, 0.55], 0.26), sph(p - [5.62, 0.86, 0.48], 0.18), 0.1)
     let post = cap(p, [5.5, 0.0, 1.0], [5.5, 2.05, 1.0], 0.045)
     let lantern = rbox(p - [5.5, 2.15, 1.0], [0.09, 0.12, 0.09], 0.02)
@@ -636,7 +665,7 @@ kind Robin @World () {
     let tunic = smin(smin(chest, waist, 0.06), skirt, 0.04)
     let belt = smax(ellipsoid(tp - torso.pt(0.0, 0.05, 0.0), [0.155, 0.07, 0.150]), abs(tc.y - 0.05) - 0.026, 0.008)
     let buckle = round_box(tp - torso.pt(0.0, 0.05, 0.152), [0.032, 0.026, 0.012], 0.006)
-    let strap = min(capsule(tp, torso.pt(0.14, 0.43, 0.07), torso.pt(0.0, 0.27, 0.125), 0.014), capsule(tp, torso.pt(0.0, 0.27, 0.125), torso.pt(-0.12, 0.10, 0.07), 0.014))
+    let strap = bezier_cone(tp, torso.pt(0.14, 0.43, 0.07), torso.pt(0.0, 0.28, 0.231), torso.pt(-0.12, 0.07, 0.086), 0.021, 0.017)
     # Capelet over the shoulders, bunched hood behind the neck, liripipe tail; oval cape sheet.
     let mantle = smax(ellipsoid(tp - torso.pt(0.0, 0.44, -0.01), [0.23, 0.14, 0.175]), -(tc.y - 0.35), 0.025)
     let capelet = smin(smin(mantle, ellipsoid(tp - torso.pt(0.0, 0.52, -0.11), [0.12, 0.085, 0.085]), 0.04), round_cone(tp, torso.pt(0.0, 0.53, -0.16), torso.pt(0.0, 0.26, -0.26), 0.05m, 0.012m), 0.03)
@@ -797,7 +826,7 @@ kind Sam @World () {
     let pelvis = ellipsoid(lp - rig.pt(0.0, -0.04, 0.0), [0.15, 0.10, 0.11])
     let legs = min(min(capsule(lp, rig.pt(0.10, -0.06, 0.0), klp, 0.061), capsule(lp, klp, flp, 0.050)), min(capsule(lp, rig.pt(-0.10, -0.06, 0.0), krp, 0.061), capsule(lp, krp, frp, 0.050)))
     let jeans = smin(pelvis, legs, 0.04)
-    let shoes = min(round_box(lp - rig.pt(fl.x, fl.y - 0.025, fl.z + 0.05), [0.052, 0.04, 0.12], 0.035), round_box(lp - rig.pt(fr.x, fr.y - 0.025, fr.z + 0.05), [0.052, 0.04, 0.12], 0.035))
+    let shoes = min(round_box(lp - rig.pt(fl.x, fl.y - 0.025, fl.z + 0.05), [0.061, 0.045, 0.13], 0.035), round_box(lp - rig.pt(fr.x, fr.y - 0.025, fr.z + 0.05), [0.061, 0.045, 0.13], 0.035))
     # Clean geometric head, big cartoon eyes (whites + pupils), short swept hair with a quiff.
     let sk = sam_shock(t)
     let skull = smin(ellipsoid(hp - head.pt(0.0, 0.0, 0.0), [0.146, 0.1862, 0.1609]), ellipsoid(hp - head.pt(0.0, -0.0969, 0.0372), [0.1073, 0.0894, 0.1118]), 0.0745)
@@ -880,7 +909,7 @@ kind HuggingFace @World () {
     # Stubby legs; feet keep their world height on the podium (y = 0.36 foot centre) except mid-hop.
     let footy = 0.36 + hf_hop(t) - hf_root(t).y
     let legs = min(capsule(lp, rig.pt(0.10, -0.06, 0.0), rig.pt(0.12, footy + 0.05, 0.04), 0.075), capsule(lp, rig.pt(-0.10, -0.06, 0.0), rig.pt(-0.12, footy + 0.05, 0.04), 0.075))
-    let shoes = min(round_box(lp - rig.pt(0.12, footy - 0.01, 0.09), [0.075, 0.045, 0.12], 0.04), round_box(lp - rig.pt(-0.12, footy - 0.01, 0.09), [0.075, 0.045, 0.12], 0.04))
+    let shoes = min(round_box(lp - rig.pt(0.12, footy - 0.01, 0.09), [0.075, 0.050, 0.12], 0.04), round_box(lp - rig.pt(-0.12, footy - 0.01, 0.09), [0.075, 0.050, 0.12], 0.04))
     union(0.006) {
       max(hoodie, bnd) with cloth([0.68, 0.092, 0.046], p, nw)
       max(strings, bnd) with cloth([0.95, 0.93, 0.88], p, nw)
