@@ -1,0 +1,106 @@
+use self::mass::{muscle}
+use self::materials::{hide_surface,hide_footprint}
+use self::finish::{basalt,iron}
+use self::dermis::{grit_tilt}
+use stdlib::sdf::solid::{chamfer_inter,chamfer_sub}
+use stdlib::textures::bandlimit_lod::{bl_nyquist_keep}
+fn mouth(p:p3@World)->f = p.y-1.081-0.14*abs(p.z)+0.115*(p.x-2.55)
+fn socket(p:p3@World)->f = muscle(p,2.302,1.768,0.534,[0.224,0.148,0.172])
+pub kind Skull @World () {
+  bound(high) { [0,0,0]@World+select([1.53,0.59,-0.84],[3.19,2.48,0.84],high) }
+  trace(w) {
+    let p=[w.x,w.y,abs(w.z)]@World
+    let cranium=muscle(p,2.035,1.692,0,[0.601,0.622,0.576])
+    let nose=taper(p,[2.09,1.73,0]@World,[2.702,1.35,0]@World,0.504,0.347)
+    let cheek=muscle(p,2.134,1.412,0.301,[0.342,0.427,0.277])
+    let jaw=muscle(p,2.521,1.096,0,[0.562,0.241,0.385])
+    let jowl=smin(cheek,jaw,0.128)
+    let bridge=smin(cranium,nose,0.14)
+    let face=smax(smin(bridge,jowl,0.11),-socket(p),0.042)
+    let brow=taper(p,[2.046,1.98,0.404]@World,[2.504,1.772,0.387]@World,0.161,0.084)
+    let boss=muscle(p,2.361,1.352,0.495,[0.299,0.264,0.251])
+    let alar=muscle(p,2.887,1.383,0.192,[0.177,0.155,0.171])
+    let snout=smin(smin(face,brow,0.045),smin(boss,alar,0.064),0.06)
+    let vent=muscle(p,3.013,1.418,0.268,[0.123,0.088,0.078])
+    let slit=max(abs(mouth(p))-0.019,2.35-p.x)
+    let scar=max(abs(p.x-2.794+0.56*(p.y-1))-0.012,0.321-p.z)
+    let lip=smax(snout,-min(slit,scar),0.016)
+    let fold=p.y+0.46*(p.x-2.2)-1.961
+    (smax(lip,-vent,0.024)+0.008*cos(79*fold+1.4*sin(13*p.x)+0.7*sin(23*p.z))*clamp(1-abs(fold)*6,0,1)*clamp((p.z-0.36)*8,0,1))*0.46
+  }
+  material(w,n) {
+    let p=[w.x,w.y,abs(w.z)]@World
+    let line=max(abs(mouth(p))-0.023,2.34-p.x)
+    let vent=muscle(p,3.013,1.418,0.268,[0.123,0.088,0.078])
+    let dark=1-smoothstep(0,0.069,min(line,min(vent,socket(p))))
+    hide_surface(w,n,dark)
+  }
+}
+pub kind Ember @World (at:p3@World,side:f) {
+  bound(high) {at+select([-0.224,-0.17,-0.17],[0.224,0.17,0.17],high)}
+  trace(p) {
+    let q=(p-at).xyz
+    let y=q.y+0.32*q.x
+    let z=q.z*side
+    let lid=length([q.x*0.55,y*0.83,z+0.032])-0.105
+    let gap=0.039-0.38*abs(q.x)-abs(y)
+    let eye=length([q.x*0.68,y,z+0.015])-0.081
+    min(eye,smax(lid,gap,0.008))*0.75
+  }
+  material(p,n) {
+    let q=(p-at).xyz
+    let y=q.y+0.32*q.x
+    let radius=length([q.x-0.022,y])
+    if abs(y)+0.38*abs(q.x)>0.037 {return hide_surface(p,n,0.87)+emit_lobe([0,0,0])}
+    let glow=(1-smoothstep(0.033,0.058,radius))*smoothstep(0.014,0.02,radius)
+    ggx_bump([0.032,0.012,0.004],0.18,0,[0,0,0])+emit_lobe([4.9,0.85,0.026]*glow)
+  }
+}
+fn crown(q:rgb)->f {
+  let x=q.x
+  let z=abs(q.z)
+  let h=q.y+0.614*x
+  let wall=max(z+0.34*x-0.399,abs(x)-0.476)
+  let bed=chamfer_inter(wall,max(h+0.52*z-0.302,-h-0.135),0.081)
+  let cap=chamfer_inter(bed,max(0.71*x+0.77*h-0.348,-0.52*x+h-0.441),0.029)
+  let fault=max(abs(x+0.32*z+0.47*h-0.116)-0.023,0.039-h-0.27*z)
+  let split=max(abs(z-0.236+0.11*x)-0.018,0.048-h)
+  chamfer_sub(chamfer_sub(cap,fault,0.024),split,0.024)
+}
+pub kind Ram @World () {
+  bound(high) { [0,0,0]@World+select([1.86,1.4,-0.63],[2.98,2.78,0.63],high) }
+  trace(p)=crown(p.xyz-[2.405,2.042,0])*0.5
+  material(p,n) {
+    let q=p.xyz-[2.405,2.042,0]
+    basalt(p,n,smoothstep(0.002,0.018,crown(q+n.xyz*0.04)+crown(q-n.xyz*0.04)-2*crown(q)))
+  }
+}
+pub kind Tusk @World (side:f) {
+  bound(high) { [0,0,0]@World+select([2.08,0.84,0.811*side-0.51],[3.73,2.58,0.811*side+0.51],high) }
+  trace(w) {
+    let p=[w.x,w.y,w.z*side]@World
+    # Four exact quadratic subarcs keep the silhouette smooth through the elbow.
+    let arc0=bezier_cone(p,[2.337,1.347,0.498]@World,[2.534,1.23575,0.67475]@World,[2.6914375,1.2349375,0.79]@World,0.181000,0.139250)
+    let arc1=bezier_cone(p,[2.6914375,1.2349375,0.79]@World,[2.848875,1.234125,0.90525]@World,[2.96675,1.34375,0.959]@World,0.139250,0.097500)
+    let arc2=bezier_cone(p,[2.96675,1.34375,0.959]@World,[3.084625,1.453375,1.01275]@World,[3.1629375,1.6734375,1.005]@World,0.097500,0.055750)
+    let arc3=bezier_cone(p,[3.1629375,1.6734375,1.005]@World,[3.24125,1.8935,0.99725]@World,[3.28,2.224,0.928]@World,0.055750,0.014000)
+    let d=min(min(arc0,arc1),min(arc2,arc3))
+    let station=(p.x-2.337)*0.79+(p.z-0.498)*0.61
+    let rings=0.004*cos(101*station+0.24*sin(p.y*40))*clamp(1-station*1.49,0,1)
+    let band=abs(station-0.436)
+    let ferrule=smax(d-0.024,max(band-0.071,d-0.036+0.36*max(0,0.051-band)),0.006)
+    let cut=p.y-2.216+0.54*(p.z-0.928)+0.25*(p.x-3.28)
+    max(min(d+rings,ferrule),cut)*0.54
+  }
+  material(w,n) {
+    let p=[w.x,w.y,w.z*side]@World
+    let u=(p.x-2.337)*0.79+(p.z-0.498)*0.61
+    if abs(u-0.436)<0.074 {return iron(w,n,smoothstep(0.038,0.054,abs(u-0.436)))}
+    let t=clamp(0.5*(u+0.66*(p.y-1.347)),0,1)
+    let fp=hide_footprint(w.xyz,n.xyz)
+    let fiber=fbm2([p.x-0.43*p.y,p.y*0.07,p.z+0.24*p.y]*109)
+    let ivory=mix([0.124,0.071,0.036],[0.55,0.434,0.279],smoothstep(0.02,0.45,t+0.071*fiber))
+    let ring=cos(u*89)*clamp(1-u,0,1)
+    ggx_bump(ivory*(0.83+0.31*fiber+0.081*ring),0.54+0.16*fiber,0,grit_tilt(p.xyz,n.xyz,[102,16,83],0.93*bl_nyquist_keep(109,fp)))
+  }
+}

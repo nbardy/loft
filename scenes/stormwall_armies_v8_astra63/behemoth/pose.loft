@@ -1,0 +1,15 @@
+use stdlib::sdf::continuum_skin::{incompressible_skin_lamina}
+pub fn station(p:p3@World)->f = p.x-1.60+0.18*(p.y-1.74)
+pub fn strap_edge(p:p3@World)->f = abs(station(p))-0.133
+# A diaphragmatic breath. Compact support leaves the collar and soles fixed.
+pub fn rest(p:p3@World,t:f)->p3@World {
+  let a=t*TAU/3
+  let drive=sin(a-0.60459979*sin(a))
+  let u=clamp((p.x+1.52)/2.72,0,1)
+  let h=clamp((p.y-0.72)/1.76,0,1)
+  let dx=drive*0.063*sin(TAU*u)*sin(3.141593*h)
+  let xx=1+drive*0.14553*cos(TAU*u)*sin(3.141593*h)
+  let xy=drive*0.11246*sin(TAU*u)*cos(3.141593*h)
+  let offset=incompressible_skin_lamina([xx,0,0],[xy,1,0],0.046,0.016)
+  p+[dx,0,-p.z*(0.053*drive*sin(3.141593*u)*sin(3.141593*h)+offset*sin(3.141593*u))]
+}

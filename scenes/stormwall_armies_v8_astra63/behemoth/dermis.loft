@@ -1,0 +1,6 @@
+pub fn grit_tilt(p: rgb,n: rgb,freq: rgb,amp: f) -> rgb {
+  let q=p*freq
+  let a=fbm2(q)
+  let g=[fbm2(q+[0.13,0,0])-a,fbm2(q+[0,0.13,0])-a,fbm2(q+[0,0,0.13])-a]
+  (g-dot(g,n)*n)*amp
+}

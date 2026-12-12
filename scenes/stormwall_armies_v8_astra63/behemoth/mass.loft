@@ -1,0 +1,72 @@
+use self::pose::{rest,strap_edge,station}
+use self::materials::{hide,hide_surface}
+use stdlib::sdf::shape_detail::{chisel_plane,overlap_apron_join,flexion_joint_join}
+use stdlib::sdf::soft_tissue::{gravity_blubber_sag}
+use stdlib::sdf::gear_fit::{loaded_flesh_response,conformal_strap_sdf}
+use self::finish::{iron}
+pub fn muscle(p:p3@World,x:f,y:f,z:f,r:rgb)->f = ellipsoid(p-[x,y,z]@World,r)
+pub fn trunk(p:p3@World)->f {
+  let z=abs(p.z)
+  let belly=muscle(p,-0.07,1.69,0,[1.67,0.917,0.914])
+  let sag=gravity_blubber_sag(p,belly,1.44,0.091,0.026,1)
+  let hip=muscle(p,-1.423,1.71,0,[0.848,0.814,0.796])
+  let crest=chisel_plane(hip,0.71*z+0.70*(p.y-1.86)-0.641,0.06,1,0.1)
+  let waist=smin(sag,crest,0.155)
+  let back=muscle(p,0.663,1.954,0,[1.062,0.896,0.927])
+  let blade=muscle(p,0.863,1.743,0,[0.781,0.838,1.005])
+  let bevel=chisel_plane(blade,z+0.31*(p.y-1.945)-0.947,0.05,1,0.1)
+  let rim=smax(bevel,0.42-p.x-0.43*(p.y-1.65),0.052)
+  let shoulders=overlap_apron_join(smin(waist,back,0.19),rim,clamp(p.y-1.38,0,1),0.14,0.024,0.023,0.135)
+  let neck=muscle(p,1.421,1.72,0,[0.893,0.781,0.763])
+  let brisket=muscle(p,1.36,1.22,0,[0.531,0.382,0.427])
+  let wattle=gravity_blubber_sag(p,brisket,1.32,0.079,0.015,1)
+  loaded_flesh_response(smin(shoulders,smin(neck,wattle,0.16),0.156),strap_edge(p),1,0.023,0.017,0.069)
+}
+pub kind Mass @World () {
+  bound(high) { [0,0,0]@World+select([-2.45,0.46,-1.21],[2.48,3.02,1.21],high) }
+  trace(w)=trunk(rest(w,time))*0.36
+  material(w,n)=hide(w,n)
+}
+pub kind Collar @World () {
+  bound(high) { [0,0,0]@World+select([1.15,0.55,-1.17],[2.06,2.94,1.17],high) }
+  trace(p) {
+    let s=station(p)
+    let d=trunk(p)
+    let web=conformal_strap_sdf(d,s,0.133,0.054,0.003,0.009)
+    let rail=conformal_strap_sdf(d,abs(s)-0.102,0.017,0.027,0.052,0.006)
+    min(web,rail)*0.49
+  }
+  material(p,n)=iron(p,n,smoothstep(0.083,0.092,abs(station(p))))
+}
+pub kind Leg @World (at:p3@World,rear:f,side:f) {
+  bound(high) {at+select([-0.78,-0.14,-0.83],[0.82,2.58,0.83],high)}
+  trace(w) {
+    let d=w-at
+    let q=[d.x,d.y,d.z*side]@World
+    let k=mix(-0.155,0.245,rear)
+    let h=mix(0.032,-0.121,rear)
+    let knee=[k,1.16,-0.028]@World
+    let ankle=[h,0.595,0]@World
+    let upper=round_cone(q,[-0.187*side*(1-2*rear),1.87,-0.26+0.10*rear]@World,knee,0.532,0.319)
+    let lower=round_cone(q,knee,ankle,0.305,0.236)
+    let flex=clamp(0.49+(1-2*rear)*(q.x-k)*2.7,0,1)
+    let bone=flexion_joint_join(upper,lower,flex,0.103,0.018,0.021,0.19,3)
+    let shaft=round_cone(q,ankle,[0,0.214,0]@World,0.234,0.276)
+    let foot=length([(q.x-0.042)*0.84,q.z])-0.314+0.23*q.y
+    let sole=smax(foot,max(-0.055-q.y,q.y-0.295+0.24*q.x),0.055)
+    let leg=smin(bone,smin(shaft,sole,0.073),0.082)
+    let fold=q.y-0.58-0.16*q.z+0.23*(q.x-h)*(1-2*rear)
+    let pinch=0.013*cos(72*fold+0.56*sin(16*q.z)+0.4*sin(20*q.x))*clamp(1-abs(fold)*6,0,1)*(0.32+0.68*(1-flex))
+    let roll=q.y-1.135+0.31*(q.x-k)*(1-2*rear)+0.19*q.z
+    (leg+pinch+0.014*flex*cos(68*roll+0.85*sin(15*q.z+3*q.x))*clamp(1-abs(roll)*5,0,1))*0.35
+  }
+  material(w,n)=hide_surface(w,n,0.5*clamp(1-abs(w.y-0.58)*9,0,1))
+}
+pub kind Tail @World () {
+  bound(high) { [0,0,0]@World+select([-3.48,0.41,-0.53],[-1.45,2.3,0.58],high) }
+  trace(p) {
+    let tail=bezier_cone(p,[-1.82,1.96,0]@World,[-2.43,1.76,0.16]@World,[-3.235,0.74,-0.25]@World,0.303,0.064)
+    (tail-0.014*cos(37*p.x-7*p.y)*smoothstep(0.78,1.38,p.y))*0.62
+  }
+  material(p,n)=hide_surface(p,n,0)
+}

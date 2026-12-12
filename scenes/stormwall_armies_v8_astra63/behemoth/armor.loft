@@ -1,0 +1,73 @@
+use self::mass::{trunk}
+use self::pose::{rest}
+use stdlib::sdf::solid::{chamfer_inter,chamfer_sub}
+use stdlib::sdf::shape_detail::{overlap_apron_join}
+use self::materials::{hide_surface}
+use self::finish::{basalt,iron}
+# Transverse basalt beds break at two oblique joints. The apron beneath
+# each stone follows its own bedding plane down the side of the ribcage.
+fn bed(q:rgb,sweep:f)->f = q.x+sweep*q.y+0.104*abs(q.z)
+fn slab(q:rgb,h:f,w:f,sweep:f)->f {
+  let x=bed(q,sweep)
+  let z=abs(q.z)
+  let seam=sin(43*h)
+  let cheek=z+0.38*q.y-w+0.095*abs(x+0.09)
+  let spur=0.84*z-0.48*q.y+0.29*x-w*0.965
+  let top=q.y+(0.25+0.18*seam)*z-(0.33+0.3*seam)*x-h
+  let shoulder=0.69*z+0.73*q.y+0.36*x-0.43*w-0.51*h
+  let end=max(max(cheek,max(spur,top)),max(shoulder,-q.y-0.64+0.21*z))
+  let ridge=max(x+0.16*q.y-0.204,-x+0.19*q.y-0.201)
+  let b=chamfer_inter(ridge,end,0.042)
+  let cleft=max(abs(x-0.19*z+0.074+0.075*seam+0.12*q.y)-0.017,h*0.68-q.y-0.16*z)
+  let flake=max(abs(q.y+(0.48+0.2*seam)*z+0.54*x-h*0.64)-0.021,0.102-x)
+  chamfer_sub(chamfer_sub(b,cleft,0.012),flake,0.011)
+}
+pub kind Rib @World (at:p3@World,h:f,w:f,sweep:f) {
+  bound(high) {at+select([-0.81,-0.72,-1.13],[0.65,0.93,1.13],high)}
+  trace(p)=slab((p-at).xyz,h,w,sweep)*0.57
+  material(p,n) {
+    let q=(p-at).xyz
+    let a=slab(q,h,w,sweep)
+    let b=slab(q+n.xyz*0.032,h,w,sweep)
+    let c=slab(q-n.xyz*0.032,h,w,sweep)
+    basalt(p,n,smoothstep(0.001,0.013,b+c-2*a))
+  }
+}
+pub kind Root @World (at:p3@World,w:f,sweep:f) {
+  bound(high) {at+select([-0.7,-0.89,-1.18],[0.77,0.37,1.18],high)}
+  trace(p) {
+    let q=(p-at).xyz
+    let x=bed(q,sweep)
+    # Raise a double lip from the actual breathing flank. The outside
+    # edge returns below the torso before the bounds end, even in strain.
+    let body=trunk(rest(p,time))
+    let u=x+0.028*sin(12*q.y+7*w)
+    let v=q.y+0.184+0.09*abs(q.z)
+    let outer=length([u,0.74*v])-0.255
+    let inner=length([u+0.014,0.72*(v-0.046)])-0.219
+    let apron=smax(body-0.046,outer,0.119)
+    let cuff=smax(body-0.071,inner,0.094)
+    let lip=overlap_apron_join(apron,cuff,0.18,0.052,0.008,0.012,0.065)
+    max(lip,abs(q.z)-1.16)*0.29
+  }
+  material(p,n)=hide_surface(p,n,0.44)
+}
+pub kind Link @World (at:p3@World,axis:rgb,across:rgb,r:f,span:f,wire:f) {
+  bound(high) {at+select([-0.31,-0.31,-0.31],[0.31,0.31,0.31],high)}
+  trace(p) {
+    let q=(p-at).xyz
+    let x=max(abs(dot(q,axis))-span,0)
+    let y=dot(q,across)
+    length([length([x,y])-r,dot(q,cross(axis,across))])-wire
+  }
+  material(p,n)=iron(p,n,0.13)
+}
+pub kind Stud @World (at:p3@World,r:f) {
+  bound(high) {at+select([-0.2,-0.2,-0.2],[0.2,0.2,0.2],high)}
+  trace(p) {
+    let q=(p-at).xyz
+    let side=max(abs(q.y),abs(q.x)*0.866+abs(q.y)*0.5)
+    chamfer_inter(side-r,abs(q.z)-0.73*r,0.18*r)
+  }
+  material(p,n)=iron(p,n,0.91)
+}
