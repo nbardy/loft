@@ -76,6 +76,7 @@ schedule Print {
 ```
 
 ## 5. Verify Look, Soundness & Speed
+- Try a small study before polishing. Compare angles in clay or shader balls under two lights. Change one control, then check a fresh view. `loft docs` lists skills and guides. `loft docs studies` shows the runnable graph. For movement and frame budgets see `loft docs game-view-study`.
 - `loft check|lint|show --plan` · `loft play scene.loft --watch` (sub-100 ms reload; also `.glb`) · `loft still scene.loft out.png [--aov albedo|normal]` · `loft clip|profile` · `loft bench model.glb`.
 - Exit codes: 0 ok, 1 compile, 2 truth, 3 parity, 4 load, 5 usage, 6 device, 7 budget.
 - Pick source scenes from the canonical hero roster and check the deprecated look-alikes. See `docs/CORE_RENDERS.md`.

@@ -1,5 +1,6 @@
 //! `loft`: the meta engine's command line.
 //!
+//!   loft docs [TOPIC]                         list or read embedded guides and skills
 //!   loft check SCENE [--offline] [--set NAME=VALUE]...   compile and run scheduled checks at --t unless offline
 //!   loft show SCENE [MODULE] [--set ...]        print the generated WGSL (every module, or the one named)
 //!   loft still SCENE OUT.png [--t SECONDS] [--size WxH] [--aov AOV] [--set ...]
@@ -191,7 +192,7 @@ fn command(mut args: Vec<String>, set: &[(String, f64)]) -> Result<(), Failure> 
             }
             Ok(())
         }
-        _ => Err(Failure::Usage("usage: loft build|check|show|still|play|bench|clip|gate|load|render|profile|controls|fmt|fork|context|diff|lint".into())),
+        _ => Err(Failure::Usage(HELP.into())),
     }
 }
 
@@ -214,9 +215,17 @@ fn exec_sibling(name: &str, subcommand: &str, args: &[String]) -> Result<ExitCod
     child.status().map(|status| status.code().map_or(ExitCode::FAILURE, |code| ExitCode::from(code as u8))).map_err(launch_error)
 }
 
+const HELP: &str = "usage: loft build|check|show|still|play|bench|clip|gate|load|render|profile|controls|fmt|fork|docs|context|diff|lint
+  loft docs [TOPIC]    List guides and skills or read one. Try loft docs studies.
+  loft context         Authoring reference and public signatures. See loft context --help.";
+
 fn dispatch(mut args: Vec<String>) -> Result<ExitCode, Failure> {
     match args.first().map(String::as_str) {
-        Some("context") => return context::run(&args[1..]).map(|()| ExitCode::SUCCESS),
+        Some("--help" | "-h" | "help") if args.len() == 1 => {
+            println!("{HELP}");
+            return Ok(ExitCode::SUCCESS);
+        }
+        Some("context" | "docs") => return context::run(&args).map(|()| ExitCode::SUCCESS),
         Some("fork") => return fork::run(&args[1..]).map(|()| ExitCode::SUCCESS),
         Some(_) | None => {}
     }

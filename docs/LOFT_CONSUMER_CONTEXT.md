@@ -33,7 +33,7 @@ Never ship soft "smooth clay / vinyl" creatures or uniform tileable noise. Pair 
 | `stdlib/sdf/continuum_skin.loft` | `skin_deformation_strain` (2×2 Cauchy–Green eigen-decomp), `incompressible_skin_bulge`, `compression_buckle_relief`, `material_space_dermis_normal` | Generic 4D volumetric skin stretch, incompressible thickening & Euler buckling during motion (`0` swimming) |
 | `stdlib/materials/anisotropic_dermis.loft` & `dermal_color.loft` | Strain-warped Voronoi scales + branching crease normals (`morph_dermis_*`) and fold vascular colorization + Voronoi pigment/mortar breakup (`voronoi_hide_mottle`, `fold_vascular_colorize`, `anatomical_hide_palette`) | Non-uniform living hide: elongated outer plaques, tight inner creases, warm dark fold dermis |
 
-**Minimal Loft pattern** (full verified smoke: [scenes/smoke_shape_detail.loft](file:///Users/nicholasbardy/git/loft/scenes/smoke_shape_detail.loft), `derived L = 2.5288`):
+**Minimal Loft pattern** (full verified smoke: [scenes/smoke_shape_detail.loft](../scenes/smoke_shape_detail.loft), `derived L = 2.5288`):
 ```loft
 use stdlib::sdf::solid::{capsule, sphere, smin}
 use stdlib::sdf::shape_detail::{
@@ -50,7 +50,7 @@ fn body_sdf(q: p3@World) -> m {
 }
 ```
 - **What to use directly:** Import `stdlib::sdf::shape_detail::*`, `stdlib::sdf::solid::*`, `stdlib::sdf::sculpt::*`, `stdlib::sdf::creature::*`.
-- **Full hero showcase:** [scenes/stormwall_armies_v6/war_rhino_hero.loft](file:///Users/nicholasbardy/git/loft/scenes/stormwall_armies_v6/war_rhino_hero.loft) (`15` pure analytic `Traced` SDF kinds, zero `VolField`, `L = 1.00..4.45`, `179 ms` GPU, using `flexion_joint_join`, `overlap_apron_join`, `dynamic_join`, `chisel_plane`, and all `shape_detail` masks) + earlier 2-beast baseline [scenes/stormwall_armies_v4/war_animals_astra.loft](file:///Users/nicholasbardy/git/loft/scenes/stormwall_armies_v4/war_animals_astra.loft).
+- **Full hero showcase:** [scenes/stormwall_armies_v6/war_rhino_hero.loft](../scenes/stormwall_armies_v6/war_rhino_hero.loft) (`15` pure analytic `Traced` SDF kinds, zero `VolField`, `L = 1.00..4.45`, `179 ms` GPU, using `flexion_joint_join`, `overlap_apron_join`, `dynamic_join`, `chisel_plane`, and all `shape_detail` masks) + earlier 2-beast baseline [scenes/stormwall_armies_v4/war_animals_astra.loft](../scenes/stormwall_armies_v4/war_animals_astra.loft).
 - **When to fork:** Copy a macro rig or create a new `scenes/<asset>/` module; keep `shape_detail.loft` generic.
 
 ---
@@ -66,10 +66,10 @@ Feed the outputs of `shape_detail` + live motion/time (`t`, joint strain `ε(p,t
 - Expose live `param` controls (`fold_depth`, `mud_height`, `patina_wear`, `obsidian_finish`) so every instance morphs cleanly without rebaking.
 
 **Ready-to-import Continuum modules (and best files to fork for new materials):**
-- **Obsidian (volcanic glass + basalt fissures):** `stdlib/materials/continuum_obsidian.{loft,wgsl}` + binding-agnostic `continuum_obsidian_core.wgsl` (`variant 0` Tumbled/Fractured, `1` Whisper Veil, `2` Basalt-Obsidian Fissures). Hero ref: [scenes/monolith_golem/epic_movie.loft](file:///Users/nicholasbardy/git/loft/scenes/monolith_golem/epic_movie.loft).
-- **Granite / Basalt Masonry:** `stdlib/materials/continuum_granite.{loft,wgsl}` (used on the 640 m fortress & canyon cliffs in [scenes/stormwall_100k/world.wgsl](file:///Users/nicholasbardy/git/loft/scenes/stormwall_100k/world.wgsl)).
-- **Cedar Bark:** `stdlib/materials/continuum_bark.{loft,wgsl}` (cylindrical `0/2π` seam closure; ref: [scenes/continuum_cedar_tree/main.loft](file:///Users/nicholasbardy/git/loft/scenes/continuum_cedar_tree/main.loft)).
-- **Woven Fabrics:** `stdlib/materials/continuum_fabrics.{loft,wgsl}` (5 recipes: silk satin, slubbed linen, denim, velvet, herringbone wool; ref: [scenes/continuum_fabrics/main.loft](file:///Users/nicholasbardy/git/loft/scenes/continuum_fabrics/main.loft)).
+- **Obsidian (volcanic glass + basalt fissures):** `stdlib/materials/continuum_obsidian.{loft,wgsl}` + binding-agnostic `continuum_obsidian_core.wgsl` (`variant 0` Tumbled/Fractured, `1` Whisper Veil, `2` Basalt-Obsidian Fissures). Hero ref: [scenes/monolith_golem/epic_movie.loft](../scenes/monolith_golem/epic_movie.loft).
+- **Granite / Basalt Masonry:** `stdlib/materials/continuum_granite.{loft,wgsl}` (used on the 640 m fortress & canyon cliffs in [scenes/stormwall_100k/world.wgsl](../scenes/stormwall_100k/world.wgsl)).
+- **Cedar Bark:** `stdlib/materials/continuum_bark.{loft,wgsl}` (cylindrical `0/2π` seam closure; ref: [scenes/continuum_cedar_tree/main.loft](../scenes/continuum_cedar_tree/main.loft)).
+- **Woven Fabrics:** `stdlib/materials/continuum_fabrics.{loft,wgsl}` (5 recipes: silk satin, slubbed linen, denim, velvet, herringbone wool; ref: [scenes/continuum_fabrics/main.loft](../scenes/continuum_fabrics/main.loft)).
 - **BSDF & Micro-Glints:** `stdlib/materials/openpbr.{loft,wgsl}` (always pair with `dfg_lut.wgsl`), `stdlib/materials/glint_ggx.{loft,wgsl}`, `stdlib/materials/woven_cloth.{loft,wgsl}`, `stdlib/materials/hair_marschner.{loft,wgsl}`.
 - **To fork a new Continuum material** (e.g. `continuum_hide` or `continuum_bronze`): copy `continuum_fabrics.{loft,wgsl}` + `continuum_fabrics_deposit.wgsl`, keep `continuum_reduce_and_publish`, and swap the donor deposit shader + surface blend.
 
@@ -81,7 +81,7 @@ Feed the outputs of `shape_detail` + live motion/time (`t`, joint strain `ε(p,t
   - `stdlib/crowd/clash_physics.loft`: `clash_physics` (front-rank real sword-clash impulse solver + spark emissions).
   - `stdlib/crowd/mesh_crowd.loft`: `mesh_crowd_near` (real triangles) + `mesh_crowd_far` (8×8 hemi-octahedral baked impostor atlas).
   - `stdlib/physics/ragdoll.loft`: `ragdoll_tables` → scene collider pass → `ragdoll_advance` → `ragdoll_draw` (full XPBD articulated bodies colliding with live crowd).
-- **Fork for your scene:** Supply your own `battlefield.wgsl` (muster, terrain, camera spline, `crowd_lit`) and unit rig (`rig: ".../rig_units.wgsl"`). Reference scenes: [scenes/stormwall_100k/main.loft](file:///Users/nicholasbardy/git/loft/scenes/stormwall_100k/main.loft) and [scenes/stormwall_clash/main.loft](file:///Users/nicholasbardy/git/loft/scenes/stormwall_clash/main.loft).
+- **Fork for your scene:** Supply your own `battlefield.wgsl` (muster, terrain, camera spline, `crowd_lit`) and unit rig (`rig: ".../rig_units.wgsl"`). Reference scenes: [scenes/stormwall_100k/main.loft](../scenes/stormwall_100k/main.loft) and [scenes/stormwall_clash/main.loft](../scenes/stormwall_clash/main.loft).
 
 ---
 
@@ -121,7 +121,7 @@ python3 tools/aaa_sculpt_loop.py \
   --start-from-draft --auto-steps 3
 ```
 - Writes `gallery.html`, `NOTES.md`, `loop_state.json`, 4-view `final_sheet.webp` (Front / Hero 3/4 / Profile 90° / Resin Clay), `final_crops.webp` (4× focal close-ups), and `final_inspect.webp` (Mean H / Darboux d1 / Residual Delta).
-- Archive & label rollouts in [out/tinker_rollouts/CORPUS_INDEX.json](file:///Users/nicholasbardy/git/loft/out/tinker_rollouts/CORPUS_INDEX.json) (respecting the `tos_guardrail`: Codex/Gemini/Loft-native = `training_eligible: true`; Claude Opus/Fable = archived `eval_reference_only`).
+- Archive & label rollouts in `out/tinker_rollouts/CORPUS_INDEX.json` (respecting the `tos_guardrail`: Codex/Gemini/Loft-native = `training_eligible: true`; Claude Opus/Fable = archived `eval_reference_only`).
 
 ---
 
@@ -136,14 +136,15 @@ Consult these files only when inspecting compiler diagnostics, ABI layouts, pass
 | **`crates/loft-ir` + `crates/loft-emit`** | Lowering `.loft` functions/kinds/schedules into WGSL & `{{HOLE}}` template splicing (`crates/loft-emit/src/`) |
 | **`crates/loft-passes`** | Schedule compilation, resource/target/table binding, `Prepared::pass_waves` DAG (`crates/loft-passes/src/bundle.rs`, `schedule.rs`) |
 | **`crates/loft-runner` + `crates/loft-native`** | Single generic `wgpu` runner: `Loaded::{pass_waves, try_frame_omitting}`, compute/render dispatch, table upload/readback (`crates/loft-native/src/lib.rs`, `crates/loft-runner/src/`) |
-| **`crates/loft-cli`** | `target/lab/loft check|build|context|profile` CLI (`crates/loft-cli/src/main.rs`) |
+| **`crates/loft-cli`** | `target/lab/loft check|build|docs|context|profile` CLI (`crates/loft-cli/src/main.rs`) |
 | **`tools/loft-tools`** | `serve` (live HTTP `/render`, `/pick`, `/table`, `/dump`, `/reload`), `run` (DAG graphs), `render`, `clip`, `dump` (`StreamingWavWriter`, `--skip-render`, `--omit-pass`), `av-bake`, `export` (`.glb`) (`tools/loft-tools/src/{main,dag,render,dump,serve}.rs`) |
 
-**Key Architecture Docs & Skills:**
-- Architecture & Red Lines: [docs/PHILOSOPHY.md](file:///Users/nicholasbardy/git/loft/docs/PHILOSOPHY.md) · [design_docs/meta_engine.md](file:///Users/nicholasbardy/git/loft/design_docs/meta_engine.md) · [docs/spec/README.md](file:///Users/nicholasbardy/git/loft/docs/spec/README.md)
+Run `loft docs` to list all embedded guides and skills. Start with [Studies](STUDIES.md) or `loft context --guide studies`.
+
+- Architecture & Red Lines: [docs/PHILOSOPHY.md](../docs/PHILOSOPHY.md) · [design_docs/meta_engine.md](../design_docs/meta_engine.md) · [docs/spec/README.md](../docs/spec/README.md)
 - Agent Skills (read before authoring in each domain):
-  - Characters & Raymarched Shape-Aware Detail: [.agents/skills/sdf-character-craft/SKILL.md](file:///Users/nicholasbardy/git/loft/.agents/skills/sdf-character-craft/SKILL.md)
-  - Continuum Materials & Multi-Bounce PBR: [.agents/skills/continuum-pbr-craft/SKILL.md](file:///Users/nicholasbardy/git/loft/.agents/skills/continuum-pbr-craft/SKILL.md)
-  - Visual Look-Dev & Art Direction: [.agents/skills/visual-art-direction/SKILL.md](file:///Users/nicholasbardy/git/loft/.agents/skills/visual-art-direction/SKILL.md)
-  - Locomotion & Acting: [.agents/skills/motion-craft/SKILL.md](file:///Users/nicholasbardy/git/loft/.agents/skills/motion-craft/SKILL.md)
-  - 3D Volumetric Audio & Sound Direction: [.agents/skills/audio-sound-direction/SKILL.md](file:///Users/nicholasbardy/git/loft/.agents/skills/audio-sound-direction/SKILL.md) · [.agents/skills/physical-3d-audio-craft/SKILL.md](file:///Users/nicholasbardy/git/loft/.agents/skills/physical-3d-audio-craft/SKILL.md)
+  - Characters & Raymarched Shape-Aware Detail: [.agents/skills/sdf-character-craft/SKILL.md](../.agents/skills/sdf-character-craft/SKILL.md)
+  - Continuum Materials & Multi-Bounce PBR: [.agents/skills/continuum-pbr-craft/SKILL.md](../.agents/skills/continuum-pbr-craft/SKILL.md)
+  - Visual Look-Dev & Art Direction: [Visual studies](../.agents/skills/visual-studies/SKILL.md) · [Game views](../.agents/skills/game-view-study/SKILL.md)
+  - Locomotion & Acting: [.agents/skills/motion-craft/SKILL.md](../.agents/skills/motion-craft/SKILL.md)
+  - 3D Volumetric Audio & Sound Direction: [.agents/skills/audio-sound-direction/SKILL.md](../.agents/skills/audio-sound-direction/SKILL.md) · [.agents/skills/physical-3d-audio-craft/SKILL.md](../.agents/skills/physical-3d-audio-craft/SKILL.md)

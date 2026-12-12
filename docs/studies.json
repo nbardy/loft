@@ -1,0 +1,33 @@
+{
+  "scene": "scenes/palace_arcade/main.loft",
+  "out_dir": "out/visual_studies",
+  "steps": [
+    {
+      "id": "form", "tool": "render", "scene": "scenes/palace_camera/main.loft",
+      "args": {"preset": "aaa_plate", "size": "512x384", "out": "form.webp"}
+    },
+    {
+      "id": "material", "tool": "render", "scene": "scenes/continuum_obsidian_sheet/main.loft",
+      "args": {
+        "size": "384x288", "out": "material.webp", "burn_labels": true,
+        "live": {"channel": 0, "audit_hdr": 0, "window_mm": 480},
+        "sweep": {"rig": [0, 1], "specimen": [1, 2]}
+      }
+    },
+    {
+      "id": "lighting", "tool": "render",
+      "args": {
+        "size": "512x288", "out": "lighting.webp", "burn_labels": true, "t": 5,
+        "sweep": {"articulated": [0, 1], "raking": [0, 1]}
+      }
+    },
+    {
+      "id": "travel", "tool": "render",
+      "args": {
+        "size": "384x216", "out": "travel.webp", "burn_labels": true,
+        "live": {"articulated": 1, "raking": 1},
+        "sheet": [{"label": "LEFT", "t": 0}, {"label": "CENTER", "t": 5}, {"label": "RIGHT", "t": 10}]
+      }
+    }
+  ]
+}

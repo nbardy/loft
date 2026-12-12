@@ -8,6 +8,8 @@ description: >-
 
 # Multi-scale material study
 
+For a quick ball, bevel and lighting comparison, start with [Visual studies](../../../docs/STUDIES.md) or `loft docs studies`. Use the larger matrix below when the decision depends on physical scale.
+
 Start with the feature and finish decision the showcase needs. Name one focal cue,
 the reference crop and its scale, the light that should reveal it, and the quiet
 areas around it. Define the form in clay before adding surface detail. Read the

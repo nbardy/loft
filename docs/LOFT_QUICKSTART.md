@@ -1,5 +1,7 @@
 # Loft v1.0 studio quickstart
 
+Before polishing, try [a small visual study](STUDIES.md). With the CLI built, `target/lab/loft docs` lists skills and `target/lab/loft context --guide studies` shows the examples.
+
 ## A six-line material studio
 
 ```loft
@@ -40,6 +42,7 @@ schedule Main {
 From the checkout root, check the scene and start the server. Give each concurrent run its own port and output directory.
 
 ```sh
+tools/dev.sh build loft-tools --fast
 target/lab/loft check scenes/hero/main.loft
 target/lab/loft-tools serve scenes/hero/main.loft --port 7742 --size 512x512 --out-dir out/hero
 ```

@@ -8,12 +8,33 @@ use loft_parse::{
 use std::{fmt::Write as _, fs, path::{Path, PathBuf}};
 
 const GUIDE: &str = include_str!("../../../docs/context.md");
-const GUIDE_BANDLIMIT: &str = include_str!("../../../docs/BANDLIMIT_AND_AA.md");
-const GUIDE_CONTINUUM: &str = include_str!("../../../docs/CONTINUUM_MATERIALS.md");
-const GUIDE_MICRO: &str = include_str!("../../../docs/TEXTURE_CRAFT_GUIDE.md");
-const GUIDE_BSDF: &str = include_str!("../../../docs/SOTA_BSDF_MODULES.md");
-const GUIDE_CONSUMER: &str = include_str!("../../../docs/LOFT_CONSUMER_CONTEXT.md");
-const USAGE: &str = "usage: loft context [--section core|bandlimit|pbr|engines|styles|passes|geometry|sculpt|cull|motion|all] [--guide list|bandlimit|continuum|micro|bsdf|consumer]";
+const USAGE: &str = "usage: loft context [--section core|bandlimit|pbr|engines|styles|passes|geometry|sculpt|cull|motion|all] [--guide TOPIC]\n       loft docs [TOPIC]  List guides and skills or read one. Try loft docs studies.";
+
+macro_rules! skill {
+    ($name:literal, $summary:literal) => {
+        ($name, $summary, include_str!(concat!("../../../.agents/skills/", $name, "/SKILL.md")))
+    };
+}
+
+// Keep the listing and lookup together. The CLI also serves these outside the checkout.
+const TOPICS: &[(&str, &str, &str)] = &[
+    ("quickstart", "Write and render a first scene", include_str!("../../../docs/LOFT_QUICKSTART.md")),
+    ("studies", "Compare shader balls, angles, lighting and variations", include_str!("../../../docs/STUDIES.md")),
+    ("consumer", "Scene, material, crowd and audio modules", include_str!("../../../docs/LOFT_CONSUMER_CONTEXT.md")),
+    ("bandlimit", "Coverage, periodic filtering and antialiasing", include_str!("../../../docs/BANDLIMIT_AND_AA.md")),
+    ("continuum", "Continuum materials and stochastic untiling", include_str!("../../../docs/CONTINUUM_MATERIALS.md")),
+    ("micro", "Micro-surface texture craft and atlas baking", include_str!("../../../docs/TEXTURE_CRAFT_GUIDE.md")),
+    ("bsdf", "OpenPBR, glints, hair and cloth", include_str!("../../../docs/SOTA_BSDF_MODULES.md")),
+    skill!("visual-studies", "Skill for choosing and reviewing matched renders"),
+    skill!("game-view-study", "Skill for player cameras, motion and frame budgets"),
+    skill!("multi-scale-material-study", "Skill for checking detail at physical scales"),
+    skill!("continuum-pbr-craft", "Skill for authoring multi-scale PBR surfaces"),
+    skill!("sdf-character-craft", "Skill for sculpting characters and creatures"),
+    skill!("motion-craft", "Skill for locomotion, poses and contact"),
+    skill!("audio-sound-direction", "Skill for directing and reviewing scene sound"),
+    skill!("physical-3d-audio-craft", "Skill for spatial sound and voices"),
+    skill!("volcanic-acoustics", "Skill for volcanic sound"),
+];
 
 enum Section {
     All,
@@ -36,6 +57,18 @@ enum Command {
 }
 
 impl Command {
+    fn guide(topic: &str) -> Result<Self, Failure> {
+        let name = match topic {
+            "list" | "--help" | "-h" => return Ok(Self::GuideList),
+            "aa" | "moire" => "bandlimit",
+            "textures" => "micro",
+            other => other,
+        };
+        TOPICS.iter().find(|(key, _, _)| *key == name)
+            .map(|&(_, _, body)| Self::Guide(body))
+            .ok_or_else(|| Failure::Usage(format!("Unknown Loft topic {topic:?}. Run loft docs to list guides and skills.")))
+    }
+
     fn parse(args: &[String]) -> Result<Self, Failure> {
         Ok(match args {
             [] => Self::Section(Section::Core),
@@ -53,15 +86,8 @@ impl Command {
                 "cull" => Section::Cull,
                 _ => return Err(Failure::Usage(USAGE.into())),
             }),
-            [flag, value] if flag == "--guide" => match value.as_str() {
-                "list" => Self::GuideList,
-                "bandlimit" | "aa" | "moire" => Self::Guide(GUIDE_BANDLIMIT),
-                "continuum" => Self::Guide(GUIDE_CONTINUUM),
-                "micro" | "textures" => Self::Guide(GUIDE_MICRO),
-                "bsdf" => Self::Guide(GUIDE_BSDF),
-                "consumer" => Self::Guide(GUIDE_CONSUMER),
-                _ => return Err(Failure::Usage(USAGE.into())),
-            },
+            [flag, value] if flag == "--guide" => Self::guide(value)?,
+            [flag] if matches!(flag.as_str(), "--help" | "-h") => Self::GuideList,
             _ => return Err(Failure::Usage(USAGE.into())),
         })
     }
@@ -110,20 +136,23 @@ fn find_stdlib_root(cwd: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
-    let cmd = Command::parse(args)?;
+    let cmd = match args {
+        [cmd, tail @ ..] if cmd == "context" => Command::parse(tail)?,
+        [cmd] if cmd == "docs" => Command::GuideList,
+        [cmd, topic] if cmd == "docs" => Command::guide(topic)?,
+        _ => return Err(Failure::Usage(USAGE.into())),
+    };
     match cmd {
         Command::GuideList => {
-            println!("Loft on-demand guides (`loft context --guide <name>`):\n\
-                - bandlimit : Analytic bandlimiting, SDF inverse-gradient coverage (`mc_edge`), Gaussian periodic filtering (`bl_wave_gain`), 3D volume mips & AA matrix\n\
-                - continuum : 9-mip linear-moment Continuum materials & stochastic untiling\n\
-                - micro     : Micro-surface texture craft (`micro_filter`, `micro_atoms`, atlas baking)\n\
-                - bsdf      : SOTA BSDF modules (`openpbr`, `glint_ggx`, `woven_cloth`, `hair_marschner`)\n\
-                - consumer  : Consumer repo & agent integration map (shape_detail, Continuum, crowds, audio)");
-            return Ok(());
+            println!("{USAGE}\n\nGuides and skills (loft docs TOPIC or loft context --guide TOPIC)");
+            for (name, summary, _) in TOPICS {
+                println!("  {name:27} {summary}");
+            }
+            Ok(())
         }
         Command::Guide(body) => {
             print!("{body}");
-            return Ok(());
+            Ok(())
         }
         Command::Section(section) => {
             let cwd = std::env::current_dir().map_err(|e| Failure::Usage(e.to_string()))?;
@@ -142,7 +171,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
             if matches!(section, Section::Core) {
                 out.push_str("## Explore stdlib & docs (on demand)\n\n");
                 out.push_str("- Pull scoped stdlib signatures: `loft context --section bandlimit|pbr|engines|styles|passes|geometry|sculpt|cull|motion|all`\n");
-                out.push_str("- Pull deep markdown guides (works from any repo): `loft context --guide list|bandlimit|continuum|micro|bsdf|consumer`\n");
+                out.push_str("- Pull deep markdown guides (works from any repo): `loft context --guide list|bandlimit|continuum|micro|bsdf|consumer|studies`\n");
                 out.push_str("- Fork any module locally: `loft fork engines/realtime my_engine.loft` (or browse `stdlib/`)\n");
                 out.push_str("- Deep guides on disk: `docs/BANDLIMIT_AND_AA.md`, `docs/CORE_RENDERS.md`, `docs/SOTA_BSDF_MODULES.md`, `docs/FAL_PATINA_IMPORT.md`, `docs/PHILOSOPHY.md`\n");
             }

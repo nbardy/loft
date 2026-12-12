@@ -90,6 +90,30 @@ fn context_is_compact_and_every_loft_fence_checks() {
 }
 
 #[test]
+fn docs_and_context_ship_the_study_guide_and_every_repo_skill() {
+    let outside = tempfile::tempdir().unwrap();
+    let read = |args: &[&str]| stdout(run(outside.path(), args));
+    let list = read(&["docs"]);
+    assert_eq!(list, read(&["context", "--guide", "list"]));
+    let check = |topic: &str, source: &Path| {
+        assert!(list.split_whitespace().any(|word| word == topic), "missing topic {topic}");
+        let expected = fs::read_to_string(source).unwrap();
+        assert_eq!(read(&["docs", topic]), expected);
+        assert_eq!(read(&["context", "--guide", topic]), expected);
+    };
+    let root = Path::new(ROOT);
+    check("studies", &root.join("docs/STUDIES.md"));
+    for entry in fs::read_dir(root.join(".agents/skills")).unwrap() {
+        let dir = entry.unwrap().path();
+        if dir.is_dir() {
+            check(dir.file_name().unwrap().to_str().unwrap(), &dir.join("SKILL.md"));
+        }
+    }
+    assert_eq!(read(&["context", "--guide", "textures"]), read(&["docs", "micro"]));
+    assert_eq!(run(outside.path(), &["docs", "unknown"]).status.code(), Some(5));
+}
+
+#[test]
 fn fork_is_editable_and_compiles_from_outside_the_workspace() {
     let root = Path::new(ROOT);
     let scratch = tempfile::tempdir().unwrap();

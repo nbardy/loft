@@ -1,5 +1,7 @@
 # Loft v1.0 stdlib index
 
+For shader balls, angle comparisons and parameter grids see [Visual studies](../docs/STUDIES.md). Run `loft docs` to find the matching skills.
+
 Paths below are relative to `stdlib/`. Start with the [studio quickstart](../docs/LOFT_QUICKSTART.md) for a working scene and WebP plate, and [the Consumer & Meta-Engine Context Guide](../docs/LOFT_CONSUMER_CONTEXT.md) for shape-aware raymarched detail, 4D Continuum Materials, crowds, unified 3D audio, visual-reflection loops, and `crates/` navigation.
 > **Auto-loaded prelude ([core.loft](core.loft)):** `TAU`, `Sun`, `Sky`, `cull_indirect`, `tile_classify`, `tonemap`, `tonemap_aces`, plus bare exports from `sdf::solid`, `noise::value`, `materials::bsdf`, `geometry::{analytic,layout}`, `frames::transport`, `motion::solve`, `integrators::direct`, `styles::woodblock`, `lighting::emitters`, `sky::environment`, `post::display::{paper_grain}`. Everything else is opt-in via `use stdlib::<dir>::<mod>`.
 

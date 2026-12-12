@@ -1,15 +1,61 @@
-# Loft Look-Dev Studies, Shader Balls & Pairwise Reflection Guide
+# Visual studies in Loft
 
-A **Study** in Loft is a standardized, reproducible multi-bounce HDR look-dev scene + capture script designed so humans and AI agents can:
-1. Evaluate any material or character honestly across scales, lighting rigs, and real reference photographs,
-2. **Branch, iterate, and reflect** without layout/lighting confounders,
-3. Archive matched A vs. B renders + frozen `.loft`/`.wgsl` sources + `pair/*` git tags for pairwise aesthetic voting.
+A study is a small set of renders that answers one visual question. Start with the comparison that could change your next edit. For a shiny surface, rotate the light. For a shape, inspect the profile. Keep the camera, seed, exposure and pose fixed unless one of them is the variable.
 
----
+## Run a first study
 
-## 1. The Standard Study Layout (Always Use the Same Rig!)
+From the repository root with Rust installed through rustup and `cwebp` on PATH, run the [example graph](studies.json). Skip the builds when both binaries are current.
 
-Never judge a material from one flat 2D square or a single-bounce diffuse preview. A complete Loft Material Study renders **all five views** in the **same calibrated multi-bounce HDR studio lighting** (`Film Studio` softboxes + `Grazing Rake`):
+```sh
+tools/dev.sh build loft-cli --fast
+tools/dev.sh build loft-tools --fast
+target/lab/loft docs visual-studies
+tools/gpu_lock.sh target/lab/loft-tools run docs/studies.json
+```
+
+Open the four sheets in `out/visual_studies/`. The graph renders 15 tiles and writes `report.json` with the settings and warnings. Repeating it replaces those outputs. To try your own subject, copy the graph, change `out_dir`, keep just the step you need and set its `scene`. A step inherits the top-level scene unless it names its own. Scene paths are relative to the checkout root when run here.
+
+| Sheet | What changes | What to inspect |
+| --- | --- | --- |
+| [Form](studies/form.webp) | The field camera from the front, three-quarter and side, plus clay | Does the lens project far enough? Can you separate the bellows from the base without color? |
+| [Material](studies/material.webp) | One obsidian material on a ball and block or a tumbled stone, under soft or grazing light | Follow the highlight over the curved face and across the bevel. Check for stretched texture. |
+| [Lighting](studies/lighting.webp) | Four combinations of architectural detail and raking light | Compare across a row for detail and down a column for light. Which change makes the arches read? |
+| [Travel](studies/travel.webp) | The same hall from three points on a lateral move | Watch nearby columns move against distant ribs. Is the fountain still easy to find? |
+
+![Obsidian under studio and grazing light on a sphere, block and tumbled stone](studies/material.webp)
+
+The bright rectangular reflection on the block changes shape and position with the light. The pale veins stay attached to the stone. If both moved together, check the texture coordinates before adding more detail.
+
+## Choose a comparison
+
+- **Angles and clay.** `"preset":"aaa_plate"` samples orbit times 0, period/8 and period/4, then shows the middle view in clay. Override seconds with `"times":[0,3,6]`. Time can also animate the subject. Hold its pose fixed for an angle comparison. Clay needs compatible normal and depth outputs.
+- **Variations.** `"sweep":{"roughness":[0.2,0.5,0.8]}` makes a row if your scene reads a live float named `roughness`. Add a second live control for a grid. Check cell parameters in the report. For custom layouts or build-time changes use `"sheet":[{"set":{"detail":0}},{"set":{"detail":1}}]` on the field camera. Use `set` when rows, geometry bounds or certificates need rebuilding.
+- **Diagnostic views.** On a scene with normal and albedo outputs try `"aov":["clay","normal","albedo","beauty"]`. The obsidian studio has its own `channel` control. Set `"live":{"specimen":1,"rig":1,"audit_hdr":0}` and replace its sweep with `"sweep":{"channel":[0,1,2,3]}` for beauty, albedo, world normal and roughness.
+- **Scale.** In the obsidian example, use `"live":{"specimen":0,"anchored":1,"channel":0,"audit_hdr":0}` and `"sweep":{"window_mm":[1800,480,96,24]}`. Follow one fracture as you zoom. Look for a jump in position or brightness.
+
+Use one of `preset`, `sheet`, `sweep` or `aov` per render step. The same `args` object works as a [render server request](pipeline/LOFT_TOOLS_GUIDE.md) when the server has the corresponding scene loaded. Compare the most promising change against the original at final size, then try one fresh angle.
+
+## Game view
+
+For a game, make the player camera the final judge. [The glasshouse](../scenes/palace_arcade/main.loft) draws its own camera, so the travel step uses seconds 0, 5 and 10 instead of an orbit preset. Check motion between the tiles with `target/lab/loft play scenes/palace_arcade/main.loft --size 1280x720`. In a game host, replay the same path through a demanding interaction. Look for missing contacts, shimmer and frame spikes.
+
+![Glasshouse with and without fine metalwork in diffuse and raking light](studies/lighting.webp)
+
+The lower left view already gives the floor depth with cast shadows. The upper right adds many roof edges while leaving the floor flat. If time is tight, try keeping the light and simplifying distant ribs first, then measure.
+
+For a separate timing run on an idle machine, use the exclusive timing slot where available.
+
+```sh
+target/lab/loft profile scenes/palace_arcade/main.loft --size 1280x720 --frames 300 --json out/visual_studies/profile.json
+```
+
+On the shared development Mac, prefix the command with `agent-build --zero-contention`. A 60 Hz game has 16.67 ms for the whole frame. Compare GPU p95 only across uncontended runs with matching hardware and settings. Measure host frame times separately.
+
+Find the [visual study skill](../.agents/skills/visual-studies/SKILL.md), [game view skill](../.agents/skills/game-view-study/SKILL.md) and [material study skill](../.agents/skills/multi-scale-material-study/SKILL.md) with `loft docs`. Use `loft context --guide studies` for this guide.
+
+## Extended material review
+
+When a surface will appear at many distances, try the following five comparisons under the same soft studio and grazing lights. Use a reference photo at a known scale where possible.
 
 | Panel | Physical Spec | What It Proves |
 | --- | --- | --- |
@@ -21,7 +67,7 @@ Never judge a material from one flat 2D square or a single-bounce diffuse previe
 
 ---
 
-## 2. Category-Indexed Textures & Examples to Fork / Wrap
+## Textures to reuse
 
 Before writing a new material from scratch, **check this category table and wrap or fork our proven high-res evaluator** into Continuum (`stdlib/materials/continuum.{loft,wgsl}`):
 
@@ -37,7 +83,7 @@ Before writing a new material from scratch, **check this category table and wrap
 
 ---
 
-## 3. Working Reference Templates in This Repo
+## Reference scenes
 
 Start by copying and adapting one of these proven templates rather than inventing a new ad-hoc harness:
 
@@ -56,9 +102,7 @@ Start by copying and adapting one of these proven templates rather than inventin
 
 ---
 
-## 4. WGSL Include, Binding & `loft-tools serve` Contract (Avoid Wasted Turns!)
-
-Every fresh agent hits these four exact traps unless documented up front:
+## WGSL and render server details
 
 1. **WGSL Include Dependencies (`E701`):**
    - Including `stdlib/materials/openpbr.wgsl` **always requires** `stdlib/materials/dfg_lut.wgsl` (even if you only call lightweight GGX lobe helpers!).
@@ -68,19 +112,13 @@ Every fresh agent hits these four exact traps unless documented up front:
    - Every WGSL `var` for a target or table (`FabricHdr`, `ContinuumBank`, `ContinuumStatus`, etc.) MUST match the **exact CamelCase resource name** declared in the Loft schedule's `reads [...]` / `writes [...]` list.
 3. **`loft-tools serve /render` `live` Parameters PERSIST Across Requests!**
    - Omitting a key from `"live": {...}` does **NOT** reset it to its default — the server keeps the previous request's value!
-   - Always pass `"audit_hdr": 0` (and every switched control like `variant`, `seed`, `aov_mode`) explicitly on EVERY `/render` request so an earlier HDR audit pass doesn't turn subsequent beauty frames into audit masks.
+   - For scenes exposing an HDR audit switch, send `"live":{"audit_hdr":0}` for beauty. Explicitly set every control you changed in the last comparison.
 4. **Swapchain sRGB Transfer on Numeric Readbacks:**
    - `Swapchain` PNG/WebP output applies linear→sRGB transfer (e.g., linear `1/255` reads back as sRGB byte `13`).
    - For exact numeric AOV / moment probes encoded through the swapchain, apply the inverse sRGB transfer before reading linear values (or read linear float targets directly via `loft-tools` buffer export).
 
 ---
 
-## 5. Branching, Reflecting & Pairwise Voting Loop
+## Keep a useful comparison
 
-When iterating on a material or character:
-1. **Isolate in a Cambium worktree:** `git cambium add -b hero/<topic> -name <name> -ephemeral ~/git/_wt/<name>`.
-2. **Inspect real reference photos first** (Unsplash / CC0 / domain captures) and write down the physical causes you are modeling (e.g. satin weave twill angle, yarn twist, anisotropic sheen, micro-fuzz, fold compression) — NEVER start from raw Voronoi/Perlin noise.
-3. **Render in multi-bounce HDR PBR** via `agent-build --gpu-burst --gpu-util 50` (or exclusive `--gpu` for final benchmarks).
-4. **Visually inspect EVERY `.webp` at 1:1** alongside the reference photo and PBR AOVs. Be brutally honest: reject plastic sheen, regular grids, airbrushed smoothness, or uncoupled splotches even if automated metrics pass.
-5. **Comment decisions in code & commit incrementally with `Motivation:` bodies** explaining what failed in the previous pass and what changed.
-6. **Preserve pairwise evidence before removing the worktree:** copy before/after plates and frozen sources into `out/pairwise_*` and tag milestones (`pair/<name>`) so every iteration trains future 3D pairwise aesthetic models.
+Keep the winning render beside its baseline with the scene revision, settings and one sentence about the visible difference. For a blind comparison, randomize display order and reveal the labels after choosing. If the change helps only the tuned angle, check whether the brief is a fixed shot or a moving view before adopting it.

@@ -14,22 +14,31 @@ Loft lets coding agents (and humans) author complete 3D scenes, materials, light
 
 ## Quick Start
 
+Start with [a first scene](docs/LOFT_QUICKSTART.md) or the [agent card](AGENT_CARD.md). A single `.loft` file is enough.
+
+**Try a [visual study](docs/STUDIES.md) before polishing.** Compare a model from three angles and in clay, a shader ball in soft and grazing light, or a grid of variations. Keep a baseline and check the winner in the intended shot. For games, [check the player view in motion](.agents/skills/game-view-study/SKILL.md).
+
 ### 1. Build & render headlessly
 
 ```sh
 tools/dev.sh build loft-cli --fast
+target/lab/loft docs                       # List guides and skills
+target/lab/loft context --guide studies    # Also available as loft docs studies
 tools/gpu_lock.sh target/lab/loft still stdlib/engines/capsules.loft out/capsules.png --t 4 --set count=20
 ```
 
-Render with live parameters, inspect AOVs (`--aov albedo`, `--aov normal`), print the exact generated WGSL (`loft show <scene>`), or start the headless look-dev server for multi-angle clay + beauty plates:
+For a [set of four comparison sheets](docs/studies.json), install `cwebp` and run from the checkout root. The results appear under `out/visual_studies/`.
 
 ```sh
-loft render scenes/smoke_micro_studio.loft --live specimen=1 --size 1200x1200 --out jade.png
-loft-tools serve scenes/hero/main.loft --port 7742 --size 512x512 --out-dir out/hero
-curl -fsS http://127.0.0.1:7742/render -d '{"preset":"aaa_plate","size":"512x512","out":"plate.webp"}'
+tools/dev.sh build loft-tools --fast
+tools/gpu_lock.sh target/lab/loft-tools run docs/studies.json
 ```
 
+Read the [visual studies skill](.agents/skills/visual-studies/SKILL.md) via `target/lab/loft docs visual-studies`. For live parameters, diagnostic views and the local render server see the [studio quickstart](docs/LOFT_QUICKSTART.md).
+
 ### 2. A six-line material studio
+
+Try `target/lab/loft render scenes/smoke_micro_studio.loft --live specimen=1 --size 1200x1200 --out jade.png`. Use `target/lab/loft show scenes/smoke_micro_studio.loft` to inspect the generated WGSL.
 
 ```loft
 use stdlib::textures::micro_materials::{wave1_studio}
