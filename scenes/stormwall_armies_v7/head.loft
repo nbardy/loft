@@ -41,7 +41,8 @@ fn bare_skull(rest: p3@World) -> f {
   # The alar opening turns inward toward the snout.
   let nasal_plane=[side.x,side.y+0.32*(side.x-2.24),side.z-0.24*(side.x-2.24)]@World
   let nostril=lobe(nasal_plane,2.241,1.149,0.245,[0.087,0.046,0.102])
-  let mouth=lobe(q,2.168,1.121,0,[0.268,0.016,0.34])
+  # Leave a continuous inner lip so a profile ray cannot see through the jaw.
+  let mouth=max(lobe(q,2.168,1.121,0,[0.268,0.014,0.34]),min(0.182-side.z,2.323-p.x))
   # The cup opens forward and outward. In its orthonormal frame the cutter
   # reaches only to axial station +0.035, leaving a continuous back and stem.
   let stem=taper(side,[1.26,1.64,0.22]@World,[1.13,2.035,0.435]@World,0.075,0.088)
@@ -75,7 +76,7 @@ fn lids(q: v3) -> f {
   # A shallow convex aperture gives the upper lid an overhang on the nasal side.
   let taper=abs(t+0.004)
   let upper_gap=0.029-0.33*taper-0.075*t
-  let lower_gap=0.026-0.30*taper+0.033*t
+  let lower_gap=0.029-0.30*taper+0.033*t
   let rim=min(upper_gap-h,lower_gap+h)
   smax(mantle,rim,0.009)
 }
@@ -97,12 +98,12 @@ pub kind RhinoOrbit @World (at: p3@World,side: f) {
     let p=rhino_rest_pose(world_p,time)
     let q=orbit_axes(p,at,side)
     let radius=length((q.xy-[0.018,0.0])/[0.038,0.034])
-    let iris=mix([0.235,0.096,0.018],[0.019,0.014,0.010],smoothstep(0.71,1.02,radius))
+    let iris=mix([0.308,0.128,0.028],[0.019,0.014,0.010],smoothstep(0.71,1.02,radius))
     let eye=mix([0.007,0.005,0.004],iris,smoothstep(0.42,0.51,radius))
     let tissue=smoothstep(-0.001,0.001,globe(q)-lids(q))
     let taper=abs(q.x+0.004)
     let h=q.y+0.19*q.x
-    let lip_edge=min(abs(h-(0.029-0.33*taper-0.075*q.x)),abs(h+0.026-0.30*taper+0.033*q.x))
+    let lip_edge=min(abs(h-(0.029-0.33*taper-0.075*q.x)),abs(h+0.029-0.30*taper+0.033*q.x))
     let wet=(1.0-smoothstep(0.0015,0.0055,lip_edge))*(1.0-smoothstep(0.059,0.082,taper))
     let lid=skin_pigment(p.xyz,0.0)*mix(1.0,0.55,wet)
     let normal=pachyderm_slope_lod(p.xyz,n.xyz,[1,-0.19,0],1.15,0.42,0.38,23,0.55,hide_footprint(world_p.xyz,n.xyz))

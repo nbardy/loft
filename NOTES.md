@@ -38,3 +38,13 @@ Observed — Stronger portrait and a convincing division between wet road and st
 
 ## 2026-12-12T15:41:34+09:00 — Contact and distance polish
 Exclude empty sedge cells, thin light on the distant seed heads and fade their contrast before the slab ends. Reduce the saturation of the straw and belt thread. Stop the mouth cutter short of the centre plane. Use the polynomial form of the quadratic centreline to keep offsets local, continue its tangent through the rounded cap and normalize conservatively. Set the ring centres and radii from the actual two axial sections. Prefer this to making the bands thicker to hide gaps. Ease secondary grooves and add a darker tail brush. Target peak L below 2.5 and no bright pinholes on bare mud.
+
+Observed — A stopped edit script left only the horn experiment applied. All four renders show missing horns and suspended rings. The tangent extension made the interval estimate worse (4.8838) and exhausted the default march. Retained as a rejected trial in proof/polish.
+
+## 2026-12-12T15:43:07+09:00 — Bounded horn march
+Restore the proven continuous section without extrapolation, reduce the cap radius and use the same swept interval search as the skull. At 0.075 units per metre predict L 2.3734 from the prior 3.4810. Allow 2048 iterations at 0.4 field steps to reach the thin tip. Reapply the remaining contact edits.
+
+Observed — The master checker caught a mismatched tail lobe before render. Matching the hide's bumped GGX fixed it. Horn L 2.3750, both tips intact, dark inner lip and clean puddle. The new brush blend pushed tail L to 4.9363. The close view crops the upper ear by a few pixels. The drum still looks like a toy, the second incision is graphic and the stones look repeated. 7/10.
+
+## 2026-12-12T15:44:05+09:00 — Finish pass
+Reduce brush scale to 0.19 (predicted 2.405), lower the ear cup 28 mm and preserve the locked camera. Roll the second crease into a smooth shallow valley. Darken the drum end and replace the flat zigzag paint with opposing tension cords and edge bindings. Give the existing saddle hem a narrow double border. Remove foreground rectangular shards from the road instead of decorating them. Keep the quiet flank and current colour balance.

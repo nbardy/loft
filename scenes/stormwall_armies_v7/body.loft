@@ -65,7 +65,7 @@ fn bare_torso(p:p3@World)->f {
   let narrow=max(apron,0.54-abs(p.z))
   let joined=overlap_apron_join(base,narrow,clamp((p.y-1.53)*2.8,0,1),0.075,0.011,0.026,0.11)
   # The returning fold dies out before it meets the elbow.
-  let return_fold=max(0,min(0.010,min((p.y-1.14)*0.08,(1.85-p.y)*0.14))-0.17*abs(u-0.112+0.14*(p.y-1.4)))
+  let return_fold=max(0,min(0.007,min((p.y-1.14)*0.08,(1.85-p.y)*0.14))-0.17*abs(u-0.112+0.14*(p.y-1.4)))
   let shield=max(joined,apron_cut(p,apron_depth))+return_fold
   # The dorsal cutoff stays inside the barrel so the apron retains its cuts.
   min(shield,smax(weighted_belly(p),p.y-1.27,0.06))
@@ -234,7 +234,7 @@ fn leg_surface(q:p3@World,rear:f)->f {
   # The inguinal crease leans forward as the thigh broadens toward the hip.
   # Its ends taper into the load-bearing wall above the stifle.
   let groin=q.x-0.135-0.24*(q.y-1.16)+0.11*q.z
-  let reach=clamp((q.y-0.99)*0.13,0,0.017)*clamp((1.62-q.y)*6,0,1)
+  let reach=clamp((q.y-0.99)*0.13,0,0.010)*clamp((1.62-q.y)*6,0,1)
   let groove=rear*clamp((q.z+0.04)*6,0,1)*max(0,reach-0.44*abs(groin))
   let top=limb+groove+0.40*pleat_depth*flexor_skin(q,knee,0.95,sign,rear)
   let low=limb+0.54*pleat_depth*flexor_skin(q,wrist,0.46,-sign,rear)+wrinkle
@@ -299,7 +299,16 @@ pub kind Tail @World () {
   bound(high){[0,0,0]@World+select([-1.86,0.65,0.0],[-1.30,1.74,0.48],high)+pose_margin(high)}
   trace(world_p) {
     let p=rhino_rest_pose(world_p,time)
-    bezier_cone(p,[-1.44,1.59,0.10]@World,[-1.70,1.32,0.23]@World,[-1.60,0.88,0.30]@World,0.079,0.030)*0.42
+    let tail=bezier_cone(p,[-1.44,1.59,0.10]@World,[-1.70,1.32,0.23]@World,[-1.60,0.88,0.30]@World,0.079,0.030)
+    let brush=taper(p,[-1.607,0.925,0.293]@World,[-1.57,0.741,0.35]@World,0.051,0.019)
+    smin(tail,brush,0.016)*0.39
   }
-  material(p,n)=hide(p,n)
+  material(world_p,n) {
+    let p=rhino_rest_pose(world_p,time)
+    if p.y<0.962 {
+      let hairs=fbm2([p.x+0.20*p.y,0.04*p.y,p.z+0.31*p.y]*85)
+      return ggx_bump([0.032,0.019,0.012]*(0.45+1.1*hairs),0.80,0,[0,0,0])
+    }
+    hide(world_p,n)
+  }
 }

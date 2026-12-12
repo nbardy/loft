@@ -54,6 +54,8 @@ fn sedge(ro:vec3f,rd:vec3f,soil_t:f32,axis:vec2f)->vec3f {
     if y<=0.0 || y>0.14*seed {continue;}
     let lane=abs(0.82*q.x+0.47*q.z+0.26*sin(0.85*q.z)-0.48);
     let cover=smoothstep(0.42,0.70,{{FBM}}(vec3f(q.x*1.4,7,q.z*1.4))+0.13*seed)*smoothstep(0.34,0.94,lane);
+    // A denominator floor by itself grows bright stubble on bare mud.
+    if cover<0.09 {continue;}
     let h=y/max(0.002,0.14*seed*cover);
     if h>1.0 || length(foot_chart(q.xz))<0.44 {continue;}
     let blade=(u+0.032*h*h+0.018*h*(seed-0.5))*113.0;
@@ -116,12 +118,13 @@ fn sedge(ro:vec3f,rd:vec3f,soil_t:f32,axis:vec2f)->vec3f {
   let soil=pressed*(vec3f(0.145,0.177,0.222)+vec3f(1.13,0.79,0.52)*shade*max(dot(n,sun),0.0));
   let sky={{SKY}}(reflect(rd,n),sun);
   let fresnel=0.025+0.75*pow(1.0-saturate(dot(-rd,n)),5.0);
-  let wet=mix(soil*0.50,sky,0.62*fresnel*shade);
+  let wet=mix(soil*0.50,sky,0.77*fresnel*shade);
   let dry_wet=mix(soil,wet,water);
   var rgb=dry_wet;
   if tuft {
-    let straw=mix(vec3f(0.050,0.059,0.018),vec3f(0.39,0.245,0.065),grass.z*grass.z);
-    rgb=straw*(0.25+grass.y)*(vec3f(0.16,0.22,0.29)+shade*vec3f(1.2,0.80,0.36));
+    let straw=mix(vec3f(0.039,0.047,0.021),vec3f(0.247,0.166,0.064),grass.z*grass.z);
+    let leaves=straw*(0.28+grass.y)*(vec3f(0.16,0.22,0.29)+shade*vec3f(0.94,0.83,0.52));
+    rgb=mix(leaves,soil,smoothstep(6.0,17.0,dist));
   }
   if {{AOV_MODE}}u!=0u {rgb=n*0.5+0.5;}
   let clip=frame.view_proj*vec4f(p,1);

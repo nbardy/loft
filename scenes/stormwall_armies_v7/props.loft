@@ -1,11 +1,10 @@
 use self::materials::{hide_footprint}
 use stdlib::textures::bandlimit_lod::{bl_nyquist_keep}
-use self::pose::{pose_margin,rhino_rest_pose}
+use self::pose::{pose_margin,rhino_rest_pose,swept_ray}
 use self::dermis::{grit_tilt}
 use stdlib::sdf::shape_detail::{growth_flow_pattern,sdf_curvature_masks}
-pub kind Horn @World (a: p3@World,b: p3@World,c: p3@World,r: f,tint: rgb) {
-  bound(high) { a + select(min(min([0,0,0],(b-a).xyz),(c-a).xyz)-[r,r,r]*1.45,max(max([0,0,0],(b-a).xyz),(c-a).xyz)+[r,r,r]*1.45,high)+pose_margin(high)}
-  trace(world_p) {
+fn horn_extent(high:bool,a:p3@World,b:p3@World,c:p3@World,r:f)->p3@World { a + select(min(min([0,0,0],(b-a).xyz),(c-a).xyz)-[r,r,r]*1.45,max(max([0,0,0],(b-a).xyz),(c-a).xyz)+[r,r,r]*1.45,high)+pose_margin(high)}
+fn horn_distance(world_p:p3@World,a:p3@World,b:p3@World,c:p3@World,r:f)->f {
     let p=rhino_rest_pose(world_p,time)
     let y=p.y-a.y
     let root=1-smootherstep(0.015,0.22,y)
@@ -17,8 +16,23 @@ pub kind Horn @World (a: p3@World,b: p3@World,c: p3@World,r: f,tint: rgb) {
     let s=clamp(y/max(c.y-a.y,0.24),0,1)
     let center=mix(mix(a.xyz,b.xyz,s),mix(b.xyz,c.xyz,s),s)
     let axial=y-s*(c.y-a.y)
-    let wall=length([p.x-center.x,axial,p.z-center.z])-mix(r,0.009,s)
-    (wall-flare)*0.11
+    let wall=length([p.x-center.x,axial,p.z-center.z])-mix(r,0.005,s)
+    (wall-flare)*0.075
+}
+pub kind Horn @World (a: p3@World,b: p3@World,c: p3@World,r: f,tint: rgb) {
+  bound(high)=horn_extent(high,a,b,c,r)
+  trace(world_p)=horn_distance(world_p,a,b,c,r)
+  visible(ro,rd) {
+    # The fine tip can exhaust the default trace budget at grazing incidence.
+    let interval=swept_ray(ro,rd,horn_extent(false,a,b,c,r),horn_extent(true,a,b,c,r))
+    var t=interval.x
+    for i in 0..2048 {
+      if t>interval.y { return -1 }
+      let d=horn_distance(ro+rd*t,a,b,c,r)
+      if d<0.000034 { return t }
+      t=t+d*0.40
+    }
+    -1
   }
   material(world_p,n) {
     let p=rhino_rest_pose(world_p,time)
@@ -35,9 +49,9 @@ pub kind Horn @World (a: p3@World,b: p3@World,c: p3@World,r: f,tint: rgb) {
     let g=growth_flow_pattern(s+0.017*sin(theta*3+6*s)+0.027*grain,theta,9,17,0.21)
     # Bleached fibres reach down unevenly toward the darker growth cuff.
     let bundle=fbm2([31*(p.x-center.x),2*s,31*(p.z-center.z)])
-    let root=smootherstep(0.045,0.64,s+0.24*(bundle-0.5)+0.13*(fiber-0.5))
+    let root=smootherstep(0.055,0.54,s+0.24*(bundle-0.5)+0.13*(fiber-0.5))
     let tip=smoothstep(0.79,0.99,s)
-    let pigment=mix(mix([0.163,0.104,0.058],tint*1.36,root),[0.30,0.196,0.097],tip)
+    let pigment=mix(mix([0.163,0.104,0.058],tint*1.56,root),[0.30,0.196,0.097],tip)
     ggx_bump(pigment*(0.52+0.59*fiber+0.23*bundle+0.11*g.x)*(1-0.32*(1-root)*mix(0.195,smoothstep(0.68,0.94,strands),strand_keep)),0.69-0.18*root-0.14*tip,0,grit_tilt([q.x-0.34*s*s,q.y,q.z],n.xyz,[154,9,154],(1.56-0.66*tip)*bl_nyquist_keep(154,fp)))
   }
 }

@@ -8,7 +8,7 @@ use stdlib::sdf::solid::{chamfer_sub,chamfer_union}
 fn cloth_trim(p:p3@World)->f {
   # Cut back the skirt around the advancing far thigh. Retain the broad dorsal seat.
   let aft=max(-0.80,-0.486-1.05*max(p.y-1.72,0))-p.x
-  let fore=p.x-min(0.30,0.18+0.95*max(p.y-1.22,0))
+  let fore=p.x-min(0.27-0.34*max(p.y-1.71,0),0.18+0.95*max(p.y-1.22,0))
   max(max(aft,fore),1.29+0.10*p.x+0.012*cos(21*p.x)-p.y)
 }
 # A padded saddle seat fills the concave back up to the sloped rail bed.
@@ -129,9 +129,9 @@ pub kind Harness @World () {
     let edge=smoothstep(0.73,1,station+0.23*(grain-0.5))
     let seam=1-smoothstep(0.018,0.085,abs(station-0.68))
     let stitch=seam*smoothstep(-0.55,0.06,cos(232*p.y+17*p.x+0.65*grain))*(1-smoothstep(0.58,0.86,abs(n.y)))
-    let dye=mix([0.045,0.012,0.007],[0.146,0.044,0.016],fbm2(p.xyz*[21,5,12]))
+    let dye=mix([0.037,0.010,0.006],[0.146,0.044,0.016],fbm2(p.xyz*[21,5,12]))
     let worn=mix(dye,[0.28,0.125,0.046],edge*(0.32+0.62*grain))
-    ggx_bump(mix(worn,[0.47,0.302,0.133],stitch)*(0.52+0.86*grain),0.40+0.29*grain-0.08*edge,0.01,grit_tilt(p.xyz,n.xyz,[78,12,28],1.14))
+    ggx_bump(mix(worn,[0.318,0.199,0.085],stitch)*(0.52+0.86*grain),0.40+0.29*grain-0.08*edge,0.01,grit_tilt(p.xyz,n.xyz,[78,12,28],1.14))
   }
 }
 # The rolled lower rim follows the brow ridge and opens above the eyelids.
@@ -169,8 +169,8 @@ pub kind Chamfron @World () {
     # Oxide survives inside hammer pits, burnished off the rolled lip.
     let hammer=fbm2(p.xyz*33)
     let oxide=smoothstep(0.56,0.74,0.65*hammer+0.35*grain)*(1-rim)
-    let metal=mix([0.072,0.095,0.126],[0.39,0.305,0.19],rim)
-    ggx_bump(mix(metal,[0.122,0.049,0.022],oxide)*(0.62+0.68*grain),0.33+0.20*hammer-0.16*rim+0.19*oxide,0.91-0.66*oxide,grit_tilt(p.xyz,n.xyz,[34,31,38],1.48))
+    let metal=mix([0.072,0.095,0.126],[0.322,0.241,0.15],rim)
+    ggx_bump(mix(metal,[0.122,0.049,0.022],oxide)*(0.62+0.68*grain),0.33+0.20*hammer-0.16*rim+0.19*oxide,0.91-0.66*oxide,grit_tilt(p.xyz,n.xyz,[34,31,38],0.94))
   }
 }
 pub kind Drum @World () {

@@ -19,19 +19,19 @@ fn battle_sky(d: rgb,sun: rgb) -> rgb {
   # A low break in the cloud deck, seen behind three receding ridges.
   let wind=d*[6,23,6]+[1.3,0.7,2.9]
   let veil=0.66*fbm2(wind)+0.24*fbm2(wind*2.71)+0.10*fbm2(wind*7.8)
-  let clear=1-smoothstep(0.11,0.32,d.y+0.54*(veil-0.5))
+  let clear=1-smoothstep(0.085,0.305,d.y+0.54*(veil-0.5))
   let glow=0.58+0.56*max(0,dot(d,sun))
   let storm=mix([0.047,0.085,0.145],[0.27,0.36,0.43],1-veil)
-  let dome=mix(storm,[1.62,0.86,0.38]*glow,clear*clear)
+  let dome=mix(storm,[1.77,0.86,0.342]*glow,clear*clear)
   let range=[d.x,0,d.z]+[0.71,0,1.83]
   let far=0.019+0.128*fbm2(range*9)+0.031*fbm2(range*46)+0.009*fbm2(range*124)
   let mid=-0.020+0.097*fbm2(range*13+[0,7,0])+0.018*fbm2(range*68)
   let near=-0.036+0.069*fbm2(range*19+[0,3,0])
   let hills=mix([0.051,0.075,0.087],[0.124,0.164,0.205],smoothstep(near-0.003,near+0.003,d.y))
-  let mist=mix(hills,[0.306,0.315,0.328],smoothstep(mid-0.004,mid+0.004,d.y))
+  let mist=mix(hills,[0.225,0.258,0.302],smoothstep(mid-0.004,mid+0.004,d.y))
   # Sunlit scree breaks up the ridges before mist gathers in the glen.
   let scree=fbm2(range*35+d.y*[51,14,21])+0.41*fbm2(d*127)
-  let strata=mist*(0.51+0.52*scree)
+  let strata=mist*(0.59+0.31*scree)
   let fog=exp(-22*abs(d.y+0.019+0.027*(veil-0.5)))
   let aerial=strata+[0.52,0.33,0.17]*ridge_haze*fog
   return mix(aerial,dome,smoothstep(far-0.004,far+0.004,d.y))
@@ -71,8 +71,8 @@ build {
   emit Hoof(at: [-0.9300,0.0580,0.5200]@World,radii: [0.117,0.063,0.074],tint: [0.13,0.096,0.065],splay: 0)
   emit Hoof(at: [-0.9750,0.0580,0.6460]@World,radii: [0.117,0.063,0.074],tint: [0.13,0.096,0.065],splay: 0.22)
   emit Timber(a: [-0.62,2.141,0.14]@World,b: [0.07,2.079,0.14]@World,r: 0.049)
-  emit Forging(at: [2.0290,1.6800,0.0000]@World,axis: [0,1,0],outer: 0.125,wire: 0.015)
-  emit Forging(at: [1.6930,1.7500,0.0000]@World,axis: [0,1,0],outer: 0.087,wire: 0.010)
+  emit Forging(at: [2.0294,1.6800,0.0015]@World,axis: [0,1,0],outer: 0.126,wire: 0.015)
+  emit Forging(at: [1.6925,1.7500,0.0000]@World,axis: [0,1,0],outer: 0.077,wire: 0.010)
   emit Drum()
   emit FieldStone(at: [-2.6175,-0.0200,-4.7699]@World, radii: [0.0629,0.0363,0.1066], lean: 0.31)
   emit FieldStone(at: [9.1043,-0.0448,0.0911]@World, radii: [0.1409,0.0812,0.2387], lean: 0.31)
