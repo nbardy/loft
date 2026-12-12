@@ -334,7 +334,7 @@ fn cam_eye() -> rgb {
 # ============================================================================
 fn zone_fill(p: rgb, n: rgb) -> rgb {
   let vault = 1.0 - smoothstep(-1.4, 0.6, p.x)
-  let cool = [0.15, 0.24, 0.34] * (vault * (0.55 + 0.45 * n.y))
+  let cool = [0.065, 0.28, 0.53] * (vault * (0.5 + 0.5 * n.y))
   let warm = [0.22, 0.12, 0.05] * (smoothstep(-0.6, 1.4, p.x) * (0.55 - 0.45 * n.y))
   let rack_gap = max(p.z + 0.55, 0.0) + max(abs(p.x + 4.575) - 1.70, 0.0)
   let rack_face = clamp(0.35 - 0.65 * n.z, 0.0, 1.0)
@@ -342,14 +342,24 @@ fn zone_fill(p: rgb, n: rgb) -> rgb {
   let bd = p - blade_center(now())
   let bl = max(length(bd), 0.001)
   let face = clamp(0.6 - 0.4 * dot(n, bd) / bl, 0.0, 1.0)
-  let blade = [0.05, 0.75, 0.14] * (face / (1.0 + 28.0 * bl * bl))
-  cool + warm + rack + blade
+  let blade = [0.023, 1.27, 0.15] * (face / (1.0 + 28.0 * bl * bl))
+  # A low warm edge from the windows opposes the cold server aisle.
+  let edge = max(0.0, -0.81 * n.x + 0.42 * n.y - 0.4 * n.z)
+  let rim = mix([0.16, 0.73, 1.45], [1.58, 0.56, 0.17], 1.0 - vault)
+  cool + warm + rack + blade + rim * (edge * edge * edge)
 }
 
 fn mat(c: rgb, rough: f, metal: f, p: rgb, n: rgb) -> Bsdf = ggx(c, rough, metal) + emit_lobe(c * zone_fill(p, n))
 
 # Matte fabric with a soft grazing sheen (no sharp highlight).
-fn cloth(c: rgb, p: rgb, n: rgb) -> Bsdf = ggx(c, 0.85, 0.0) + sheen(c * 0.8 + rgb(0.05), 0.45) + emit_lobe(c * zone_fill(p, n))
+fn cloth(c: rgb, p: rgb, n: rgb) -> Bsdf {
+  # Coarse diagonal twill. Fade the cross threads when a repeat spans under three pixels.
+  let fp = length(p - cam_eye()) * 0.00113
+  let weight = 1.0 - smoothstep(0.003, 0.006, fp)
+  let twill = sin(350.0 * (p.x + p.z) + 210.0 * p.y) * sin(325.0 * p.y - 110.0 * p.x)
+  let yarn = c * (1.0 + 0.13 * weight * twill)
+  ggx(yarn, 0.76, 0.0) + sheen(c * 0.74 + rgb(0.035), 0.52) + emit_lobe(yarn * zone_fill(p, n))
+}
 
 fn skin(c: rgb, p: rgb, n: rgb) -> Bsdf = ggx(c, 0.48, 0.0) + sss([0.75, 0.22, 0.12], 0.12) + emit_lobe(c * zone_fill(p, n))
 
@@ -371,8 +381,8 @@ fn hf_head_mat(hq: rgb, mouth: f, skull: f, p: rgb, n: rgb) -> Bsdf {
   let d_cheek = length([abs(hq.x) - 0.25, hq.y + 0.03, 0.0])
   let blush = (1.0 - smoothstep(0.03, 0.11, d_cheek)) * smoothstep(0.10, 0.25, hq.z)
   let inner = (1.0 - smoothstep(0.0, 0.006, mouth)) * (1.0 - smoothstep(-0.012, -0.002, skull))
-  let c = mix(mix([0.98, 0.66, 0.06], [0.98, 0.36, 0.30], 0.75 * blush), [0.28, 0.03, 0.03], inner)
-  ggx(c, 0.35, 0.0) + coat(0.5 * (1.0 - inner), 0.12) + emit_lobe(c * zone_fill(p, n))
+  let c = mix(mix([1.0, 0.515, 0.023], [1.0, 0.108, 0.047], 0.87 * blush), [0.106, 0.009, 0.018], inner)
+  ggx(c, 0.52, 0.0) + coat(0.19 * (1.0 - inner), 0.29) + emit_lobe(c * zone_fill(p, n))
 }
 
 fn rack_id(x: f) -> f = clamp(floor((x + 5.85) / 0.85 + 0.5), 0.0, 3.0)
@@ -400,31 +410,37 @@ fn rack_mat(p: rgb, n: rgb) -> Bsdf {
   let led = (1.0 - smoothstep(0.007, 0.011, rv)) * smoothstep(0.16, 0.17, lx) * (1.0 - smoothstep(0.30, 0.31, lx)) * front * on * (1.0 - smoothstep(0.98, 1.0, abs(p.y - 1.15)))
   let edge = smoothstep(0.330, 0.338, abs(lx)) * (1.0 - smoothstep(0.355, 0.362, abs(lx))) * front * smoothstep(0.10, 0.20, p.y) * (1.0 - smoothstep(2.05, 2.15, p.y))
   let bay = (1.0 - smoothstep(0.17, 0.19, abs(p.x + 3.30))) * (1.0 - smoothstep(0.06, 0.075, abs(p.y - 1.11))) * (1.0 - smoothstep(-0.58, -0.56, p.z))
-  let c = [0.018, 0.020, 0.023]
-  ggx(c, 0.32, 0.5) + coat(0.4, 0.1) + emit_lobe([0.15, 2.4, 0.35] * led + [0.10, 1.7, 0.30] * edge + [0.25, 3.2, 0.55] * bay + c * zone_fill(p, n))
+  # Recessed vent field between the status lamps and the rails.
+  let vent = smoothstep(0.21, 0.37, abs(fract(lx * 25.0) - 0.5)) * (1.0 - smoothstep(0.024, 0.044, rv))
+  let c = [0.027, 0.054, 0.076] * (1.0 - 0.75 * vent * front)
+  ggx(c, 0.54, 0.45) + emit_lobe([0.056, 2.4, 0.26] * led + [0.009, 0.84, 0.17] * edge + [0.25, 3.2, 0.55] * bay + c * zone_fill(p, n))
 }
 
 # Pale cool polished floor with a faint cyan 1 m grid inlay.
 fn vault_floor(p: rgb, n: rgb) -> Bsdf {
   let g = max(abs(fract(p.x) - 0.5), abs(fract(p.z) - 0.5))
   let line = smoothstep(0.486, 0.495, g)
-  let c = [0.56, 0.61, 0.66]
-  ggx(c, 0.14, 0.0) + coat(0.8, 0.04) + emit_lobe([0.10, 0.45, 0.65] * line + c * zone_fill(p, n))
+  let c = [0.057, 0.125, 0.185]
+  # Soft reflected strips, spreading across the polished floor away from each rack foot.
+  let gap = max(0.0, p.z + 0.55)
+  let dx = abs(abs(p.x + 5.85 - 0.85 * rack_id(p.x)) - 0.345)
+  let spill = exp(-dx * 12.0 / (gap + 0.25)) * exp(-1.9 * gap) * max(n.y, 0.0)
+  ggx(c, 0.14, 0.0) + coat(0.8, 0.04) + emit_lobe([0.012, 0.082, 0.145] * line + [0.01, 0.62, 0.17] * spill + c * zone_fill(p, n))
 }
 
 # Brushed-white panel walls with seams and a cool light band at 3.1 m.
 fn vault_wall(p: rgb, n: rgb) -> Bsdf {
   let seam = max(smoothstep(0.490, 0.497, abs(fract((p.x + p.z) / 0.9) - 0.5)), smoothstep(0.490, 0.497, abs(fract(p.y / 1.3) - 0.5)))
   let band = 1.0 - smoothstep(0.04, 0.06, abs(p.y - 3.1))
-  let c = mix([0.80, 0.83, 0.86], [0.35, 0.37, 0.40], seam)
-  ggx(c, 0.30, 0.0) + emit_lobe([1.6, 2.0, 2.4] * band + c * zone_fill(p, n))
+  let c = mix([0.068, 0.165, 0.266], [0.019, 0.043, 0.09], seam)
+  ggx(c, 0.30, 0.0) + emit_lobe([0.055, 0.62, 1.1] * band + c * zone_fill(p, n))
 }
 
 fn deck_mat(p: rgb, n: rgb) -> Bsdf {
   let j = hash1(floor(p.z / 0.24))
   let seam = min(smoothstep(0.46, 0.49, abs(fract(p.z / 0.24) - 0.5)) + smoothstep(0.485, 0.497, abs(fract((p.x + 1.8 * j) / 1.8) - 0.5)), 1.0)
-  let grain = 0.5 + 0.5 * sin(p.x * 31.0 + 9.0 * j + 2.0 * sin(p.z * 47.0 + p.x * 3.0))
-  let c = mix([0.52, 0.31, 0.14], [0.36, 0.20, 0.085], 0.6 * j + 0.25 * grain) * (1.0 - 0.65 * seam)
+  let grain = 0.5 + 0.5 * sin(p.z * 149.0 + 9.0 * j + 3.0 * sin(p.z * 27.0 + p.x * 3.0) + sin(p.x * 6.0))
+  let c = mix([0.385, 0.164, 0.067], [0.211, 0.077, 0.031], 0.6 * j + 0.25 * grain) * (1.0 - 0.45 * seam)
   ggx(c, 0.68, 0.0) + emit_lobe(c * zone_fill(p, n))
 }
 
@@ -439,8 +455,8 @@ fn cottage_mat(p: rgb, n: rgb) -> Bsdf {
   let pane = (1.0 - smoothstep(0.33, 0.35, wx)) * (1.0 - smoothstep(0.43, 0.45, abs(p.y - 2.1)))
   let mullion = max(1.0 - smoothstep(0.02, 0.03, wx), 1.0 - smoothstep(0.02, 0.03, abs(p.y - 2.1)))
   let glass = pane * (1.0 - mullion)
-  let c = mix(mix([0.86, 0.76, 0.60], [0.22, 0.12, 0.06], timber), [0.10, 0.06, 0.03], glass)
-  ggx(c, 0.80, 0.0) + emit_lobe([2.6, 1.6, 0.6] * glass + c * zone_fill(p, n))
+  let c = mix(mix([0.205, 0.075, 0.043], [0.068, 0.024, 0.014], timber), [0.10, 0.06, 0.03], glass)
+  ggx(c, 0.80, 0.0) + emit_lobe([1.65, 0.58, 0.115] * glass + c * zone_fill(p, n))
 }
 
 fn roof_mat(p: rgb, n: rgb) -> Bsdf {
@@ -450,24 +466,24 @@ fn roof_mat(p: rgb, n: rgb) -> Bsdf {
 
 fn podium_mat(p: rgb, n: rgb) -> Bsdf {
   let rings = 0.5 + 0.5 * sin(length([p.x - 3.0, 0.0, p.z - 0.05]) * 70.0)
-  let c = mix([0.58, 0.35, 0.16], [0.45, 0.26, 0.11], 0.5 * rings)
+  let c = mix([0.48, 0.19, 0.066], [0.17, 0.05, 0.018], 0.52 * rings + 0.43 * (1.0 - abs(n.y)))
   ggx(c, 0.6, 0.0) + coat(0.3, 0.2) + emit_lobe(c * zone_fill(p, n))
 }
 
 fn crate_mat(p: rgb, n: rgb) -> Bsdf {
-  let c = [0.60, 0.40, 0.20] * (1.0 - 0.35 * smoothstep(0.42, 0.48, abs(fract(p.y * 7.5) - 0.5)))
+  let c = [0.34, 0.145, 0.054] * (1.0 - 0.35 * smoothstep(0.42, 0.48, abs(fract(p.y * 7.5) - 0.5)))
   ggx(c, 0.75, 0.0) + emit_lobe(c * zone_fill(p, n))
 }
 
 fn leaf_mat(p: rgb, n: rgb) -> Bsdf {
-  let c = mix([0.10, 0.30, 0.06], [0.20, 0.42, 0.10], 0.5 + 0.5 * sin(p.x * 37.0) * sin(p.y * 41.0) * sin(p.z * 29.0))
+  let c = mix([0.036, 0.16, 0.067], [0.13, 0.37, 0.091], 0.5 + 0.5 * sin(p.x * 37.0) * sin(p.y * 41.0) * sin(p.z * 29.0))
   ggx(c, 0.6, 0.0) + sss([0.25, 0.45, 0.08], 0.2) + emit_lobe(c * zone_fill(p, n))
 }
 
 # Cool steel-blue sky over the vault side, golden-hour sky over the courtyard, plus the sun disc.
 fn heist_sky(rd: rgb, sun: rgb) -> rgb {
   let h = clamp(rd.y, -0.2, 1.0)
-  let warm = mix([1.05, 0.66, 0.34], [0.36, 0.48, 0.70], smoothstep(0.0, 0.65, h))
+  let warm = mix([0.69, 0.273, 0.145], [0.36, 0.48, 0.70], smoothstep(0.0, 0.65, h))
   let cool = mix([0.16, 0.24, 0.32], [0.05, 0.09, 0.16], smoothstep(0.0, 0.65, h))
   let s = max(dot(rd, sun), 0.0)
   let side = smoothstep(-0.30, 0.30, rd.x)
@@ -480,7 +496,7 @@ fn heist_sky(rd: rgb, sun: rgb) -> rgb {
   let land = 1.0 - smoothstep(-0.004, 0.004, rd.y - mix(towers, hills, side))
   # Sparse dim windows hug the horizon only; rays falling below it see the chasm darken into an abyss.
   let lit = step(0.82, hash1(floor(sx * 40.0) + 13.0 * floor(rd.y * 45.0))) * (1.0 - side) * smoothstep(-0.06, 0.0, rd.y)
-  let ridge = mix([0.05, 0.08, 0.12], [0.62, 0.40, 0.26], side) + [0.04, 0.30, 0.10] * lit
+  let ridge = mix([0.05, 0.08, 0.12], [0.31, 0.115, 0.084], side) + [0.015, 0.083, 0.095] * lit
   let abyss = mix(ridge, mix([0.010, 0.014, 0.022], [0.06, 0.035, 0.022], side), smoothstep(0.02, 0.30, -rd.y))
   mix(air, abyss, land)
 }
@@ -508,8 +524,8 @@ kind Vault @World () {
       deck with vault_floor(p, nw)
       min(trim, pillars) with chrome()
       walls with vault_wall(p, nw)
-      canopy with mat([0.80, 0.83, 0.87], 0.35, 0.0, p, nw)
-      strips with glow([2.2, 2.6, 3.0])
+      canopy with mat([0.07, 0.14, 0.20], 0.35, 0.0, p, nw)
+      strips with glow([0.24, 0.71, 1.1])
       racks with rack_mat(p, nw)
       door with glossy([0.05, 0.11, 0.13], p, nw)
       pit with mat([0.07, 0.075, 0.08], 0.8, 0.0, p, nw)
@@ -531,7 +547,18 @@ kind Courtyard @World () {
     # Flat bases sit on the planks. The rolled lip supports the leaf clusters.
     let pot = min(cyl(p - [1.55, 0.21, -1.95], 0.17, 0.21, 0.03), cyl(p - [1.55, 0.43, -1.95], 0.21, 0.055, 0.025))
     let pots = min(pot, cyl(p - [5.75, 0.23, 0.55], 0.17, 0.23, 0.03))
-    let bush_a = smin(smin(sph(p - [1.55, 0.78, -1.95], 0.30), sph(p - [1.38, 0.66, -1.80], 0.22), 0.1), smin(sph(p - [1.72, 0.70, -1.85], 0.22), sph(p - [1.55, 1.02, -2.0], 0.2), 0.1), 0.1)
+    let plant = p - [1.55, 0.47, -1.95]
+    let frond = [abs(plant.x), plant.y, plant.z]
+    let pair = ell(rz(frond - [0.19, 0.21, 0.0], 0.77), [0.107, 0.34, 0.078])
+    let low = ell(rz(frond - [0.17, 0.078, 0.08], 1.29), [0.07, 0.26, 0.079])
+    let bush_a = min(min(pair, low), ell(rx(plant - [0.0, 0.32, 0.0], 0.22), [0.138, 0.38, 0.078]))
+    # Stagger pendant heights to avoid a tangent across the cap.
+    let beam = rbox(p - [3.85, 2.91, -2.21], [2.9, 0.076, 0.082], 0.016)
+    let stud = rbox([abs(p.x - 3.85) - 2.79, p.y - 1.44, p.z + 2.21], [0.083, 1.44, 0.086], 0.014)
+    let drop = [abs(p.x - 2.77) - 1.08, p.y - 2.33, p.z + 2.21]
+    let wire = cap(drop, [0.0, 0.0, 0.0], [0.0, 0.58, 0.0], 0.012)
+    let socket = cyl(drop, 0.063, 0.072, 0.01)
+    let bulb = ell(drop + [0.0, 0.127, 0.0], [0.084, 0.116, 0.084])
     let bush_b = smin(sph(p - [5.75, 0.68, 0.55], 0.26), sph(p - [5.62, 0.86, 0.48], 0.18), 0.1)
     let post = cap(p, [5.5, 0.0, 1.0], [5.5, 2.05, 1.0], 0.045)
     let lantern = rbox(p - [5.5, 2.15, 1.0], [0.09, 0.12, 0.09], 0.02)
@@ -543,6 +570,8 @@ kind Courtyard @World () {
       crates with crate_mat(p, nw)
       pots with mat([0.66, 0.30, 0.16], 0.75, 0.0, p, nw)
       min(bush_a, bush_b) with leaf_mat(p, nw)
+      min(min(beam, stud), min(wire, socket)) with mat([0.108, 0.042, 0.02], 0.58, 0.1, p, nw)
+      bulb with glow([4.2, 1.55, 0.27])
       post with mat([0.14, 0.09, 0.05], 0.6, 0.0, p, nw)
       lantern with glow([3.2, 2.0, 0.8])
     }
@@ -565,7 +594,7 @@ kind Rope @World () {
     let shaft = capsule(q, piv, [-0.06, 3.95, 0.53]@World, 0.008)
     let fletch = min(ellipsoid(q - [0.0, 3.75, 0.55]@World, [0.024, 0.045, 0.004]), ellipsoid(q - [0.0, 3.75, 0.55]@World, [0.004, 0.045, 0.024]))
     union(0.003) {
-      min(rope, tie) with cloth([0.80, 0.68, 0.46], p, nw)
+      min(rope, tie) with cloth([0.32, 0.127, 0.039], p, nw)
       shaft with mat([0.55, 0.42, 0.25], 0.6, 0.0, p, nw)
       fletch with cloth([0.85, 0.12, 0.06], p, nw)
     }
@@ -628,9 +657,9 @@ kind Robin @World () {
     let eyes = sphere(fp - face.pt(0.061, 0.027, 0.18), 0.023)
     let glint = sphere(fp - face.pt(0.055, 0.037, 0.199), 0.007)
     let brows = bezier_cone(fp, face.pt(0.027, 0.08, 0.163), face.pt(0.07, 0.121, 0.142), face.pt(0.113, 0.08, 0.104), 0.014, 0.006)
-    let stache = bezier_cone(fp, face.pt(0.006, -0.065, 0.184), face.pt(0.063, -0.061, 0.169), face.pt(0.102, -0.045, 0.128), 0.017, 0.004)
+    let stache = bezier_cone(fp, face.pt(0.006, -0.065, 0.196), face.pt(0.063, -0.061, 0.186), face.pt(0.102, -0.045, 0.143), 0.017, 0.004)
     let goatee = round_cone(hp, head.pt(0.0, -0.15, 0.137), head.pt(0.0, -0.235, 0.10), 0.038m, 0.006m)
-    let grin = bezier_cone(hp, head.pt(-0.054, -0.09, 0.156), head.pt(0.013, -0.145, 0.18), head.pt(0.084, -0.069, 0.14), 0.012, 0.008)
+    let grin = bezier_cone(hp, head.pt(-0.054, -0.09, 0.172), head.pt(0.013, -0.145, 0.197), head.pt(0.084, -0.069, 0.152), 0.012, 0.008)
     let hair = smax(smax(ellipsoid(hp - head.pt(0.0, 0.0486, -0.0405), [0.175, 0.1701, 0.175]), hcd.z - 0.0729, 0.0324), -(hcd.y + 0.1134), 0.0324)
     # Pointed Robin Hood cap with an upturned brim and peak; red feather.
     let crown = smax(ellipsoid(kp - hatf.pt(0.0, 0.0, 0.0), [0.1912, 0.1458, 0.2592]), -(kc.y + 0.0081), 0.0194)
@@ -686,12 +715,12 @@ kind Robin @World () {
     let foot_r = smin(capsule(lp, rig.pt(fr.x, fr.y - 0.025, fr.z - 0.03), rig.pt(fr.x, fr.y - 0.03, fr.z + 0.12), 0.042), capsule(lp, rig.pt(fr.x, fr.y - 0.03, fr.z + 0.12), rig.pt(fr.x, fr.y - 0.005, fr.z + 0.20), 0.022), 0.02)
     let boots = smin(min(shins, cuffs), min(foot_l, foot_r), 0.03)
     union(0.006) {
-      max(tunic, bnd) with cloth([0.075, 0.26, 0.085], p, nw)
-      max(capelet, bnd) with cloth([0.13, 0.38, 0.10], p, nw)
+      max(tunic, bnd) with cloth([0.019, 0.235, 0.075], p, nw)
+      max(capelet, bnd) with cloth([0.048, 0.345, 0.094], p, nw)
       max(cape, bnd) with cloth([0.05, 0.17, 0.055], p, nw)
       max(thighs, bnd) with cloth([0.13, 0.14, 0.07], p, nw)
-      max(sleeves, bnd) with cloth([0.075, 0.26, 0.085], p, nw)
-      max(min(min(belt, strap), min(bracers, gloves)), bnd) with mat([0.32, 0.17, 0.07], 0.5, 0.0, p, nw)
+      max(sleeves, bnd) with cloth([0.019, 0.235, 0.075], p, nw)
+      max(min(min(belt, strap), min(bracers, gloves)), bnd) with mat([0.215, 0.062, 0.019], 0.5, 0.0, p, nw)
       max(boots, bnd) with mat([0.16, 0.085, 0.04], 0.45, 0.0, p, nw)
       max(quiver, bnd) with mat([0.38, 0.21, 0.09], 0.55, 0.0, p, nw)
       max(shafts, bnd) with mat([0.55, 0.42, 0.25], 0.6, 0.0, p, nw)
@@ -703,10 +732,10 @@ kind Robin @World () {
       max(bow, bnd) with mat([0.57, 0.22, 0.048], 0.41, 0.0, p, nw)
       max(cord, bnd) with cloth([0.83, 0.65, 0.31], p, nw)
       max(eyes, bnd) with ggx([0.015, 0.012, 0.01], 0.12, 0.0) + coat(1.0, 0.03)
-      max(min(min(brows, stache), min(goatee, hair)), bnd) with mat([0.21, 0.11, 0.045], 0.6, 0.0, p, nw)
-      max(grin, bnd) with mat([0.30, 0.07, 0.05], 0.5, 0.0, p, nw)
-      max(hat, bnd) with cloth([0.15, 0.44, 0.10], p, nw)
-      max(min(feather, vane), bnd) with cloth([0.82, 0.10, 0.05], p, nw)
+      max(min(min(brows, stache), min(goatee, hair)), bnd) with mat([0.085, 0.023, 0.009], 0.6, 0.0, p, nw)
+      max(grin, bnd) with mat([0.079, 0.009, 0.008], 0.5, 0.0, p, nw)
+      max(hat, bnd) with cloth([0.079, 0.48, 0.102], p, nw)
+      max(min(feather, vane), bnd) with cloth([1.0, 0.041, 0.019], p, nw)
     }
   }
 }
@@ -781,7 +810,7 @@ kind Sam @World () {
     let brows = capsule(fp, face.pt(0.0238, 0.0775 + 0.0179 * sk, 0.149 - 0.0119 * sk), face.pt(0.0894, 0.0834 + 0.0179 * sk, 0.1103 - 0.0179 * sk), 0.0112)
     let mw = mix(0.0387, 0.003, sk)
     let my = -0.0924 - 0.0089 * sk
-    let mouth = capsule(hp, head.pt(-mw, my, 0.150), head.pt(mw, my, 0.150), mix(0.0082, 0.0253, sk))
+    let mouth = capsule(hp, head.pt(-mw, my, 0.162), head.pt(mw, my, 0.162), mix(0.011, 0.032, sk))
     let hair = min(smax(ellipsoid(hp - head.pt(0.0, 0.0596, -0.0179), [0.1579, 0.1565, 0.1669]), -(hcd.y - 0.0447 - 0.25 * hcd.z), 0.0298), round_cone(hp, head.pt(-0.0745, 0.149, 0.0894), head.pt(0.0745, 0.1862, 0.1341), 0.0596m, 0.0372m))
     let tablet = round_box(pad.p - pad.pt(0.0, 0.0, 0.0), [0.11, 0.0075, 0.075], 0.006)
     let tv = coords(pad.p)
@@ -841,7 +870,7 @@ kind HuggingFace @World () {
     let head_d = smax(smin(skull, cheeks, 0.06), -mouth, 0.012)
     let tongue = ellipsoid(hp - head.pt(0.0, -0.19, 0.27), [0.10, 0.05, 0.08])
     # Joyful squint "^ ^" eyes: raised arcs through points on the head surface.
-    let eyes = min(min(capsule(fp, face.pt(0.07, 0.065, 0.373), face.pt(0.10, 0.115, 0.355), 0.017), capsule(fp, face.pt(0.10, 0.115, 0.355), face.pt(0.15, 0.12, 0.337), 0.017)), capsule(fp, face.pt(0.15, 0.12, 0.337), face.pt(0.185, 0.07, 0.336), 0.017))
+    let eyes = bezier_cone(fp, face.pt(0.061, 0.058, 0.372), face.pt(0.118, 0.203, 0.352), face.pt(0.195, 0.062, 0.33), 0.021, 0.016)
     let palm_l = ellipsoid(al - handl.pt(0.0, 0.0, 0.0), [0.095, 0.105, 0.045])
     let fingers_l = min(min(capsule(al, handl.pt(0.055, 0.06, 0.0), handl.pt(0.075, 0.175, 0.0), 0.024), capsule(al, handl.pt(0.018, 0.07, 0.0), handl.pt(0.024, 0.195, 0.0), 0.025)), min(capsule(al, handl.pt(-0.018, 0.07, 0.0), handl.pt(-0.024, 0.19, 0.0), 0.025), capsule(al, handl.pt(-0.055, 0.06, 0.0), handl.pt(-0.075, 0.165, 0.0), 0.023)))
     let hand_l = smin(palm_l, min(fingers_l, capsule(al, handl.pt(-0.07, -0.01, 0.01), handl.pt(-0.15, 0.06, 0.02), 0.027)), 0.025)
@@ -853,12 +882,12 @@ kind HuggingFace @World () {
     let legs = min(capsule(lp, rig.pt(0.10, -0.06, 0.0), rig.pt(0.12, footy + 0.05, 0.04), 0.075), capsule(lp, rig.pt(-0.10, -0.06, 0.0), rig.pt(-0.12, footy + 0.05, 0.04), 0.075))
     let shoes = min(round_box(lp - rig.pt(0.12, footy - 0.01, 0.09), [0.075, 0.045, 0.12], 0.04), round_box(lp - rig.pt(-0.12, footy - 0.01, 0.09), [0.075, 0.045, 0.12], 0.04))
     union(0.006) {
-      max(hoodie, bnd) with cloth([0.80, 0.24, 0.09], p, nw)
+      max(hoodie, bnd) with cloth([0.68, 0.092, 0.046], p, nw)
       max(strings, bnd) with cloth([0.95, 0.93, 0.88], p, nw)
       max(head_d, bnd) with hf_head_mat(hcd, mouth, skull, p, nw)
-      max(min(hand_l, hand_r), bnd) with glossy([0.98, 0.66, 0.06], p, nw)
-      max(eyes, bnd) with mat([0.20, 0.08, 0.03], 0.4, 0.0, p, nw)
-      max(tongue, bnd) with skin([0.88, 0.32, 0.32], p, nw)
+      max(min(hand_l, hand_r), bnd) with glossy([1.0, 0.515, 0.023], p, nw)
+      max(eyes, bnd) with mat([0.067, 0.012, 0.015], 0.4, 0.0, p, nw)
+      max(tongue, bnd) with skin([0.94, 0.12, 0.19], p, nw)
       max(legs, bnd) with cloth([0.22, 0.17, 0.13], p, nw)
       max(shoes, bnd) with mat([0.92, 0.92, 0.90], 0.5, 0.0, p, nw)
     }
@@ -876,12 +905,12 @@ kind Blades @World () {
     let up = bq - [0.0, 0.045, 0.0]
     let lo = bq + [0.0, 0.045, 0.0]
     union(0.002) {
-      # Champagne-gold DGX-style shroud: a black shroud vanished against both backdrops in the preview.
-      max(min(blade_shroud(up), blade_shroud(lo)), bnd) with ggx([0.78, 0.62, 0.34], 0.30, 1.0) + coat(0.5, 0.1)
+      # Satin aluminium catches a broad reflection between the narrow green strips.
+      max(min(blade_shroud(up), blade_shroud(lo)), bnd) with ggx([0.38, 0.45, 0.51], 0.38, 0.88) + coat(0.25, 0.24)
       max(min(blade_core(up), blade_core(lo)), bnd) with ggx([0.88, 0.89, 0.91], 0.28, 1.0)
       max(min(blade_fan(up), blade_fan(lo)), bnd) with ggx([0.08, 0.08, 0.09], 0.5, 0.2)
       max(min(blade_rim(up), blade_rim(lo)), bnd) with ggx([0.92, 0.93, 0.95], 0.12, 1.0)
-      max(min(blade_bar(up), blade_bar(lo)), bnd) with glow([0.5, 6.0, 0.3])
+      max(min(blade_bar(up), blade_bar(lo)), bnd) with glow([0.034, 5.0, 0.085])
     }
   }
 }
@@ -897,8 +926,8 @@ build {
   emit HuggingFace()
   emit Blades()
   # Warm golden sun high on the courtyard side (the vault canopy blocks it over the vault).
-  emit Sun(dir: dir([0.50, 0.80, 0.33]@World), color: [2.7, 2.15, 1.55])
-  emit Sky(zenith: [0.30, 0.42, 0.62], horizon: [0.80, 0.66, 0.50])
+  emit Sun(dir: dir([0.71, 0.61, 0.35]@World), color: [3.6, 2.03, 0.96])
+  emit Sky(zenith: [0.096, 0.187, 0.35], horizon: [0.32, 0.206, 0.182])
 }
 
 schedule Main {
@@ -909,6 +938,6 @@ schedule Main {
   }
   find_shadow_map(Vault, Courtyard, Rope, Robin, Sam, HuggingFace, Blades, size: 2048)
   tile_classify(Vis64, tile: 8)
-  shade_tiles(Vis64, light: sun_sky, sun: [0.50, 0.80, 0.33], contact: true)
+  shade_tiles(Vis64, light: sun_sky, sun: [0.71, 0.61, 0.35], contact: true)
   tonemap_aces(ColorHdr, sky: heist_sky, aa: true)
 }
