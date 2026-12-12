@@ -52,8 +52,10 @@ fn glazing(m:View,ray:vec3f,n:vec3f)->vec3f {
     if wall {
         if m.p.y<.91 {return IRON*.57;}
         let p=(m.uv-vec2f(.5,.51))*4.3;
-        if length(p)<1. {return roundel(p);}
-        pane*=vec3f(.49,.67,.57);
+        if length(p)<1. {return roundel(p)*.65;}
+        // The shaded lower wall looks out into the garden below the tree line.
+        let screen=smoothstep(2.1,4.8,m.p.y+.44*sin(m.p.z*1.82)+.28*cos(m.p.z*3.4));
+        pane*=mix(vec3f(.029,.066,.042),vec3f(.42,.61,.52),screen);
     }
     pane=mix(pane,vec3f(.15,.33,.38)*(.4+.6*smoothstep(.01,.055,ribs)),fresnel*.82);
     return mix(pane,IRON*.64,smoothstep(.467,.49,inset));
@@ -79,6 +81,10 @@ fn glazing(m:View,ray:vec3f,n:vec3f)->vec3f {
         if abs(strip-2.57)<.039 || abs(strip-2.92)<.017 {c=BRASS;}
         c*=1.-.37*smoothstep(.478,.5,max(a.x,a.y));
         c*=.26+.74*smoothstep(2.,2.85,distance(m.p,POOL));
+        // Use the same stagger and spacing as the two rows of palm pots.
+        let row=clamp(round((m.p.z-2.23-sign(m.p.x)*.31)/PITCH),0.,5.);
+        let pot=vec2f(s.x*.5-1.32,2.23+row*PITCH+sign(m.p.x)*.31);
+        c*=.16+.84*smoothstep(.28,.94,distance(vec2f(strip,m.p.z),pot));
         spec=.21;
     }
     if m.surface==LEAF {
@@ -87,18 +93,22 @@ fn glazing(m:View,ray:vec3f,n:vec3f)->vec3f {
         c*=.73+.36*comb;
         c+=c*max(dot(ray,l),0.)*1.3;
     }
-    var rgb=c*(vec3f(.32,.42,.53)*(.81+.33*n.y)+key*max(dot(n,l),0.));
+    let ambient=vec3f(.22,.285,.34)*(.72+.48*n.y);
+    var rgb=c*(ambient+key*max(dot(n,l),0.));
     let gold=c.x>.8;
     let sheen=pow(max(dot(n,h),0.),select(48.,92.,gold));
     rgb+=key*sheen*select(spec,1.4,gold);
     let refl=reflect(ray,n);
-    rgb+=select(vec3f(.028,.049,.067),BRASS*.71,gold)*smoothstep(.09,.58,refl.y);
+    rgb+=select(vec3f(.009,.017,.024),BRASS*.53,gold)*smoothstep(.09,.58,refl.y);
     if m.surface==GLASS || m.surface==WALL {rgb=glazing(m,ray,n);}
     if m.surface==WATER {
         let sparkle=sin(52.*m.p.y+24.*length(m.p-POOL)+s.w*6.);
         rgb=vec3f(.115,.46,.55)+vec3f(.94,1.1,1.2)*pow(.5+.5*sparkle,5.)*(.3+v);
     }
-    let haze=1.-exp(-s.z*.028*d);
+    // Keep the front two bays clear. A uniform medium over the first 10 m
+    // lifted even the darkest pool shadows to a quarter of the sky radiance.
+    let path=max(d-10.,0.);
+    let haze=1.-exp(-s.z*.017*path*smoothstep(0.,16.,path));
     rgb=mix(rgb,vec3f(1.14,1.01,.76),haze);
     return vec4f(rgb,1);
 }

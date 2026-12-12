@@ -2,6 +2,12 @@
 
 Six slotted heads seat on a turned brass flange at the front of a cherry and walnut field camera. The lens board is a rounded box with a cylindrical cut. The rear standard, bellows folds and focusing rails give the barrel a scale reference. This is an exterior study. The blue-black objective is a reflective surface with no optical simulation.
 
+![Four field camera renders with matched lighting](comparison.webp)
+
+The upper pair compares a plain 90 mm cylinder with the stepped 90 mm
+objective. Below are the 72 and 108 mm variants. The lip and two shoulder
+bands catch separate highlights while the mounting screws stay on the flange.
+
 From the repository root, run the CPU fit check, then photograph the stepped objective and its cylinder control.
 
 ```sh
@@ -16,7 +22,7 @@ tools/gpu_lock.sh --gpu-burst --cpu-cores 1 bash -ec '
   done'
 ```
 
-Both versions use the same flange, barrel length, brass, exposure, sky, sun and camera. No grain or scratches. The plain control has a solid brass end. The prediction is that two shoulder bands, the rolled lip and the dark recess remain distinct in the detailed view. This comparison includes the bore lining and glass. It cannot isolate shading from shape inside the bore.
+Both versions use the same flange, barrel length, brass, exposure, sky, sun and camera. No grain or scratches. The plain control has a solid brass end. This comparison includes the bore lining and glass. It cannot isolate shading from shape inside the bore.
 
 ## Fit
 

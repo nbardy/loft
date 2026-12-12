@@ -129,7 +129,7 @@ fn backdrop(rd: rgb, sun: rgb) -> rgb {
 }
 
 schedule Main {
-  orbit(at: [0,-0.008,-0.046]@World, radius: 0.625m, height: 0.128m, period: 24s, fov: 34deg)
+  orbit(at: [0,-0.008,-0.046]@World, radius: 0.695m, height: 0.128m, period: 24s, fov: 34deg)
   cull_indirect(Board,Turned,Screw,Joinery)
   render_bundle(Vis64) { draw_indirect(Board,Turned,Screw,Joinery) }
   find_shadow_map(Board,Turned,Screw,Joinery,size: 2048)

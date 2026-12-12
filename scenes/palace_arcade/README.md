@@ -5,6 +5,14 @@ A 180 m winter garden photographed looking down the nave. The eye tracks from
 next palm. Watch the parallax of those leaves against the wall roundels, the
 small gold buttons against the sky, and the grazing reflections along the roof.
 
+![Same view under flat and raking light with both levels of construction](comparison.webp)
+
+Rows compare simple and braced arches. Columns compare diffuse sky with
+raking sunlight and haze. At this scale the shaft of light across the floor
+and the receding ribs give the strongest depth cues. Look overhead for the
+smaller difference made by the braces and brass joints. The repeated palms
+and flat color on the planters still read as stylized.
+
 ## Construction
 
 The angular station in [arch.loft](../../stdlib/geometry/arch.loft) drives
@@ -26,7 +34,7 @@ to degenerate triangles. The turned fountain uses a 24-segment section and 16
 parabolic jets. The eight-petal iris is original vector artwork evaluated on
 the glazing. Pane reflections approximate the opposite ribs with a periodic
 environment. Glass does not refract or trace the rest of the scene. Haze is
-exponential distance attenuation. The projected shadow map concentrates on
+exponential distance attenuation beyond a clear 10 m foreground. The projected shadow map concentrates on
 the foreground and fades out down the aisle.
 
 ## Paired captures
