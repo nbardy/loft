@@ -1,9 +1,9 @@
 use self::surf::{Foam, Shoal}
-# 1-to-1 Loft v1 port of the Reefback Titan's `mask` variant: the heikegani samurai crab.
+# Loft v1 port of the Reefback Titan's `mask` variant: the heikegani samurai crab.
 # Sources (verbatim math): examples/bosses/titan/face/mask.ts, carapace/kabuto.ts, legs/armoured.ts,
 # claws/gauntlet.ts (+ claws/base.ts `clawsOf`), back/keep.ts, numbers.ts. Library laws from 753f5fc6:
 # src/curve.ts (`through`, monotone `keys`), src/geom/limb.ts (`chain`), src/geom/spiral.ts (`spiralLine`),
-# src/map/sweep.ts (tips, `Body.frame`). The CPU twin is scenes/reefback_1to1/mask_grids.py.
+# src/map/sweep.ts (tips, `Body.frame`).
 #
 # Loft differentiates `surface(u, v)` analytically, so the TS's C0 laws on u/v are written in smooth closed form:
 #   relu(x)        -> rl(x) = (x + sqrt(x^2 + 1e-6)) / 2        (corner rounded over ~1e-3 of u)
@@ -495,9 +495,6 @@ fn ink_PinePad(uv: v2) -> Bsdf {
     let under = ink_cut(abs(uv.y - 0.5), 0.22)
     lambert(mix(mix(INK_MOSS, INK_MOSS_DEEP, needles * 0.85), INK_MOSS_DEEP, 1.0 - under))
   }
-
-
-
 
 # ================================ the crab at home, stern rest pose ================================
 pub build fn assemble_mask(origin: v3, turn: f) {

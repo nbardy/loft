@@ -41,3 +41,13 @@ Observed — a clean border now encloses both flanks. The sloops sit on cream wa
 
 ## 2026-12-12T15:47:23+09:00 — raise the terraces
 The headland must read behind the face even at low elevation. Replace the compressed shoulder profile with a higher, wider turf table and two distinct drops, keeping the six slanted ribs, shell paint and original shoreline. The tree roots at about 3 m above the ride need a continuous seat. Move the cloud off the spire. Print a larger, lower disk at center and thin engraved lines on shadow-facing shell planes. Verify the full-width shot at 2560×1600 as well as native default size.
+
+Observed — the broad table now connects the grove. At its outer edge some red plate tips break up into spikes. The shrine clears the clouds and the disk centers the V. Deferred the shadow hatch until the silhouette is settled.
+
+## 2026-12-12T15:48:13+09:00 — final carving
+The tip profile currently divides by a shrinking width and subtracts two nearly equal terms under a square root. Use a compact smoothstep on squared distance instead. Ease the outermost lip into the plateau to show the turf edge. Keep hatching inside cool dark shell tones and off sky and ocean. Check a 2× native wide render for broken rigging. Retain the five exact 1280×800 camera matches. The inherited poses and TS strands remain the basis, with this study's joint staging, print pass, terrace profile and gaze changes.
+
+Observed — plate spikes are gone. The moss cap joins the grove and thin striations read on the red plates. Visually inspected all default stills, the double-width render, a full-scale center strip and a grey thumbnail. At 2× the rear Stilt foam breaks above the printed horizon. The shot still needs a narrow strip of indigo behind the two far actors.
+
+## 2026-12-12T15:49:09+09:00 — waterline and final plates
+Move the ensemble horizon from 0.548 to 0.505 so it clears the rear contact by about 40 pixels at 1600 high. Keep the centered red disk and camera fixed. Do not move the feet. Archive both the full 2× shot and five unaltered portrait PNGs, with smaller hero tiles beneath the ensemble in the WebP. Compare against actual film frames in a third column. The original cast has no hermit so label its design pick separately.

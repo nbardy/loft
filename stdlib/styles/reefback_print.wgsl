@@ -87,6 +87,13 @@ fn ocean(x:f32, y:f32, t:f32) -> vec3f {
       }
     }
   }
+  // A shallow diagonal burin leaves the warm light and paper unmarked.
+  if !sea && center != LOFT_EMPTY {
+    let cool = smoothstep(-.02,.055,c.b-c.g);
+    let dark = 1.-smoothstep(.24,.42,c.g);
+    let hatch = smoothstep(.69,.99,cos((pos.x+pos.y)*1.21+3.*raw.r));
+    c = mix(c,ink,.29*cool*dark*hatch);
+  }
   c = mix(c,ink,min(1.,edge));
   let tooth = .045*g+.023*grain(floor(pos.xy/2.))+.014*grain(floor(pos.xy/5.));
   c = clamp(c+tooth+.008*sin(pos.y*2.4+sin(pos.x*.04)),vec3f(0.),vec3f(1.));

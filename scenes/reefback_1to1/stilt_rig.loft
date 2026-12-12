@@ -1,8 +1,8 @@
 use self::surf::{Foam, Shoal}
-# Reefback lineup member 4, "stilt": the spider crab on bamboo stilts with a shrine on its back. A 1-to-1 port of
+# Reefback lineup member 4, "stilt": the spider crab on bamboo stilts with a shrine on its back. A port of
 # examples/bosses/titan/{carapace/thorny, legs/stilt, claws/tongs, face/mourner, back/shrine}.ts with the stilt
 # variant's numbers (titan/numbers.ts S + each option's `numbers`), drawn as native surface(u, v) kinds in the exact
-# woodblock print (stdlib::styles::reefback_woodblock). The Python twin is stilt_stage_grids.py (same math, same names).
+# woodblock print (stdlib::styles::reefback_woodblock).
 #
 # Crab axes (numbers.ts): +x forward (toward the lineup camera), +y up from still water, +z the crab's right.
 # Rules kept inside every surface(u, v): smooth arithmetic only (no min/max/abs/clamp/if on u, v). Where the TS law is
@@ -312,7 +312,6 @@ pub kind Lantern @Shoal (pose: xf@Shoal>World, hook: v3, up: v3, fx: v3, body: r
   }
 }
 
-
 # ---------------------------------------------------------------- build: plain numbers, C0 allowed
 
 fn unit3(x: v3) -> v3 = x / sqrt(dot(x, x) + 1e-12)
@@ -565,9 +564,6 @@ pub build fn assemble_stilt(origin: v3, turn: f) {
   mourner(mount, o, px, by, bz, wt, wf)
   shrine(mount, o, px, by, bz, slam)
 }
-
-
-# lineup_shots.ts SINGLE stilt at its place: eye 1.2 x 40 in front at height 3, aimed at 5.8 + 1.5, fovY 0.4.
 
 # One tile bit per family. Only the selected patch evaluates its analytic derivatives.
 pub kind Urchin @Shoal (pose: xf@Shoal>World, part: f, o: v3 = [0.0, 0.0, 0.0], bx: v3 = [0.0, 0.0, 0.0], by: v3 = [0.0, 0.0, 0.0], bz: v3 = [0.0, 0.0, 0.0]) {

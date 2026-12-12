@@ -1,8 +1,7 @@
 use self::surf::{Foam, Shoal}
 # The Reefback lineup's stage: the 120 BPM, 64-count formations (crab_lineup.ts DANCE, lineup_shots.ts PLACES) with
 # each member's two scale sloops in its lane (lib/scale_ship.ts on recipes/{ship,hull}.ts, fleet.ts sloopSpec scaled
-# to 3.8), the stilt member's foot foam, and the woodblock sea. A 1-to-1 port; the Python twin is
-# stilt_stage_grids.py (`build_sailboat_grids`, `dance_state`).
+# to 3.8), the stilt member's foot foam, and the woodblock sea.
 #
 #   ./target/lab/loft check scenes/reefback_1to1/stage.loft
 #   `count` (0..64) places the five members where the score has them on that count (travels eased in and out).
@@ -219,7 +218,6 @@ fn ink_Rope(uv: v2) -> Bsdf = lambert(SHIP_WALE)
 
 # The stilt's foot foam (legs/stilt.ts footFoam's standing cloud), a lumpy cream disc on the water.
 
-
 # ---------------------------------------------------------------- the score's places (lineup_shots.ts PLACES)
 
 fn unit3(x: v3) -> v3 = x / sqrt(dot(x, x) + 1e-12)
@@ -365,7 +363,6 @@ pub build fn assemble_stage(origin: v3, turn: f) {
     emit Foam(pose: mount, c: [st.x + fx, 0.03, st.z + s * fz], seed: fj * 1.7)
   }
 }
-
 
 # pitched down 15 degrees.
 

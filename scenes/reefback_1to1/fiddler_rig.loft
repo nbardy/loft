@@ -1,7 +1,7 @@
 use self::surf::{Foam, Shoal}
-# 1-to-1 port of the Reefback Titan's `fiddler` variant (Phase-5 TS) to native Loft v1 `surface(u, v)`.
+# port of the Reefback Titan's `fiddler` variant (Phase-5 TS) to native Loft v1 `surface(u, v)`.
 #
-# Sources, strand for strand (the exact numpy mirror is fiddler_grids.py next to this file):
+# Phase-5 sources:
 #   carapace/pebble.ts   PEBBLE        legs/slim.ts      LEG x8           claws/fiddler.ts  ARM, PALM, TUBE (dactyl)
 #   claws/base.ts        ARM, CUTTER_PALM, TUBE x2 (cutterOf)            face/jitter.ts    STALK x2, TOOTH x2
 #   lib/stalk_eyes.ts    BALL x2, LID x4                                 back/lighthouse.ts ROCK, TOWER, GALLERY, LANTERN, GULL x5
@@ -138,7 +138,6 @@ fn spiral_point(s: f, o: v3, wo: v3, wt: v3, k: f, rho0: f, q: f, curl: f) -> v3
 }
 
 # ================= surface handlers: one per variant, (u, v) -> world point =================
-
 
 # carapace/pebble.ts: spine through([from, 0.05, 0], [mid, 0.2, 0], [to, 0.05, 0]). With evenly spaced x and mirrored
 # phantom ends that Catmull-Rom is exactly x = -1.6 + 6.6 m, y = 0.2 - 0.3 d^2 + 0.15 |d|^3 (d = 1 - 2m): written so.
