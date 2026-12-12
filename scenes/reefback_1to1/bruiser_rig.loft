@@ -26,10 +26,12 @@ use stdlib::frames::transport::{frame}
 # ---------------------------------------------------------------------------------------------------------------
 # smooth stand-ins for surface(u, v) (see the header), and the exact ink edge for materials
 # ---------------------------------------------------------------------------------------------------------------
-fn smax_k(a: f, b: f, k: f) -> f = 0.5 * (a + b + sqrt(pow(a - b, 2.0) + k * k))
-fn smin_k(a: f, b: f, k: f) -> f = 0.5 * (a + b - sqrt(pow(a - b, 2.0) + k * k))
+# Several plate coordinates are negative. A signed base to pow is undefined on Metal.
+fn square(x: f) -> f = x * x
+fn smax_k(a: f, b: f, k: f) -> f = 0.5 * (a + b + sqrt(square(a - b) + k * k))
+fn smin_k(a: f, b: f, k: f) -> f = 0.5 * (a + b - sqrt(square(a - b) + k * k))
 fn ssat(x: f) -> f = smax_k(smin_k(x, 1.0, 0.02), 0.0, 0.02)
-fn sabs(x: f) -> f = sqrt(pow(x, 2.0) + 1e-6)
+fn sabs(x: f) -> f = sqrt(square(x) + 1e-6)
 # A bearing difference near 0 from its sine (arcsin series to s^5): smooth, exact to 0.4% inside 45 deg.
 fn turn_s(d: f) -> f {
   let s = sin(d)
@@ -313,7 +315,7 @@ build fn cutter(mount: xf@Shoal>World, o: v3) {
   let len = 2.9 * 0.75
   let fat = 0.6 * 0.75
   let shoulder = o + [3.9, -0.1, -2.255]
-  let w = o + [5.75, 0.4, -2.705]
+  let w = o + [5.75, 0.32, -3.38]
   let l1 = 2.5 * 0.8875
   let l2 = 2.4 * 0.8875
   let elbow = knee_of(shoulder, w, l1, l2, [0.0, 0.5, -1.0])
@@ -321,7 +323,7 @@ build fn cutter(mount: xf@Shoal>World, o: v3) {
   let k = l1 / (l1 + l2)
   emit CliffLeg(pose: mount, part: 1.0, a: shoulder, b: elbow, up: [0.0, 1.0, 0.0], m0: 0.0, m1: k, knot: k, fat: fat, g0: 0.42, g1: 0.1, mottled: 1.0)
   emit CliffLeg(pose: mount, part: 1.0, a: elbow, b: wr, up: [0.0, 1.0, 0.0], m0: k, m1: 1.0, knot: k, fat: fat, g0: 0.42, g1: 0.1, mottled: 1.0)
-  let along = nrm3(nrm3(wr - elbow) + [0.0, 0.0, 0.55])
+  let along = nrm3(nrm3(wr - elbow) + [0.0, 0.0, 0.24])
   emit CliffLeg(pose: mount, part: 2.0, w: wr, along: along, up: [0.0, 1.0, 0.0], len: len, fat: fat)
   let dd = nrm3([0.0, 1.0, 0.0] - along * dot([0.0, 1.0, 0.0], along))
   let ss = cross(along, dd)
@@ -373,7 +375,7 @@ fn head_relief(x: f, y: f) -> f {
   sockets + shelf + muzzle + cheeks - cavity
 }
 # face_parts.ts `dome` faceOf: (u, v) -> face X, Y and the superquadric's zs (v already crowded, -0.5..0.5).
-fn dome_k(x: f, y: f, z: f) -> f = pow(pow(pow(x, 2.0) + 1e-9, 1.5) + pow(pow(y, 2.0) + 1e-9, 1.5) + pow(pow(z, 2.0) + 1e-9, 1.5), -0.333333)
+fn dome_k(x: f, y: f, z: f) -> f = pow(pow(square(x) + 1e-9, 1.5) + pow(square(y) + 1e-9, 1.5) + pow(square(z) + 1e-9, 1.5), -0.333333)
 fn dome_v(v: f) -> f = v - 0.5 + sin(v * TAU) * (0.55 / TAU)
 
 pub kind CliffFace @Shoal (pose: xf@Shoal>World, o: v3, fx: v3, fy: v3, fz: v3) {
@@ -592,11 +594,11 @@ build fn moustache(mount: xf@Shoal>World, fo: v3, fx: v3, upf: v3, out: v3, muzz
 fn isl_cape(a: f, b: f, lg: f, hf: f) -> f {
   let c = smax_k(cos(a - b), 0.0, 0.02)
   # + 1e-4 keeps the bound checker's divisor off 0 (the true minimum is ~0.07: a 0.04% change in the radius)
-  1.0 / sqrt(sqrt(pow(c, 4.0) / pow(lg, 4.0) + pow(1.0 - pow(c, 2.0), 2.0) / pow(hf, 4.0) + 1e-4))
+  1.0 / sqrt(sqrt(pow(c, 4.0) / pow(lg, 4.0) + square(1.0 - square(c)) / pow(hf, 4.0) + 1e-4))
 }
 fn isl_cove(a: f) -> f {
   let d = turn_s(a - 2.862340) / 0.301069
-  let k = ssat(1.0 - pow(d, 2.0)) * near_side(a - 2.862340)
+  let k = ssat(1.0 - square(d)) * near_side(a - 2.862340)
   k * k
 }
 fn isl_rim(a: f) -> f = 1.0 - 0.1 * cos(a) + (sin(a * 3.0 + 1.1) + sin(a * 5.0 + 2.3) * 0.7) * 0.025 - isl_cove(a) * 0.11
@@ -611,7 +613,7 @@ fn isl_hull_r(g: f, a: f) -> f {
 fn isl_hull_h(g: f, a: f) -> f {
   let c = isl_cap(a)
   let gc = smin_k(g, c, 0.01) / c
-  1.0 - pow(gc, 2.0) * 0.2 - smax_k(ssat((g - c) / (1.0 - c)), 1e-6, 0.002) * 0.8
+  1.0 - square(gc) * 0.2 - smax_k(ssat((g - c) / (1.0 - c)), 1e-6, 0.002) * 0.8
 }
 fn isl_rim_at(a: f) -> f = -0.85 + (-0.1875 + 0.85) * smoothstep(-0.55, 0.2, cos(a))
 fn isl_ledged1(gy: f, g: f, a: f, lg: f, w: f, b: f, span: f) -> f {
@@ -622,15 +624,15 @@ fn isl_ledged1(gy: f, g: f, a: f, lg: f, w: f, b: f, span: f) -> f {
 }
 fn isl_ledged(g: f, a: f) -> f = isl_ledged1(isl_ledged1(g, g, a, 0.6, 0.07, 2.443461, 0.488692), g, a, 0.66, 0.06, 5.166175, 0.383972)
 # |1 - s|^0.45 softened (s <= 1 here); pow needs a provably positive base
-fn isl_leaf(s: f) -> f = pow(pow(1.0 - s, 2.0) + 1e-6, 0.225) * (1.0 + s * 0.6) / 1.03
+fn isl_leaf(s: f) -> f = pow(square(1.0 - s) + 1e-6, 0.225) * (1.0 + s * 0.6) / 1.03
 # One plate (root, sweep, half in radians; its tip's G; how far it stands out of the hull)
 fn isl_plate(g: f, a: f, root: f, sweep: f, half: f, tipg: f, thick: f) -> f {
   let s = smax_k((1.0 - g) / (1.0 - tipg), 0.0, 0.01)
   let d = a - (root - sweep * s)
   let w = half * isl_leaf(smin_k(s, 1.0, 0.01))
-  let x = turn_s(d) / sqrt(pow(w, 2.0) + 1e-6)
-  let across = sqrt(smax_k(1.0 - pow(x, 2.0), 0.0, 0.02)) * (1.0 + ssat(x) * 0.35)
-  across * sqrt(ssat(1.0 - pow(s, 2.0))) * thick * near_side(d)
+  let x = turn_s(d) / sqrt(square(w) + 1e-6)
+  let across = sqrt(smax_k(1.0 - square(x), 0.0, 0.02) + 1e-7) * (1.0 + ssat(x) * 0.35)
+  across * sqrt(ssat(1.0 - square(s)) + 1e-7) * thick * near_side(d)
 }
 fn isl_plates(g: f, a: f) -> f {
   isl_plate(g, a, 0.593412, 0.523599, 0.628319, 0.43, 0.48) + isl_plate(g, a, 2.757620, 0.593412, 0.663225, 0.42, 0.5) + isl_plate(g, a, 4.747296, 0.523599, 0.575959, 0.44, 0.46) + isl_plate(g, a, 1.675516, 0.314159, 0.261799, 0.56, 0.32) + isl_plate(g, a, 3.700098, 0.349066, 0.209440, 0.6, 0.28) + isl_plate(g, a, 5.759587, 0.418879, 0.296706, 0.54, 0.34)

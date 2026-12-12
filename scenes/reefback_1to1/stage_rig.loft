@@ -264,6 +264,8 @@ pub build fn sloop(x0: f, z0: f, heading: f, roll: f, cloth: rgb) {
   let gy = up * cos(roll) + gz0 * sin(roll)
   let gz = gz0 * cos(roll) - up * sin(roll)
   let o: v3 = [x0, 0.0, z0]
+  # Lay a thin bow wave along the keel, leaving the forward end visible.
+  emit Foam(pose: place([o - gx * 0.23]@World, -heading), c: [0.0, 0.0, 0.0], seed: z0, stretch: 1.65)
   # The wind (rig.ts WIND [0.35, 1.0]) in the ship's frame, laid flat on its deck plane.
   let wv = unit3([0.35, 0.0, 1.0])
   let wl = unit3([dot(wv, gx), 0.0, dot(wv, gz)])

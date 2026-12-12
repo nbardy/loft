@@ -26,10 +26,10 @@ fn ocean(x:f32, y:f32, t:f32) -> vec3f {
   // Compress successive wave trains into the distance. Pair each rising
   // shoulder with a fine cut, and lose the finer cut first in foreshortening.
   let z = log(1.+y*15.);
-  let a = x*16.+z*4.+t;
-  let b = x*27.-z*7.-t;
+  let a = x*16.+z*4.+t+sin(x*7.-z);
+  let b = x*24.-z*5.-t;
   let crest = sin(a)+.45*sin(b)+.17*sin(2.*a+b);
-  let u = z*4.4+.24*crest+.065*sin(x*75.+z*9.);
+  let u = z*4.4+.20*crest+.026*sin(x*47.+z*9.);
   let band = cos(6.283185*u);
   let water = mix(vec3f(.039,.093,.19),vec3f(.10,.235,.355),.45+.15*band+.16*crest);
   let cut = abs(fract(u+.5)-.5);
@@ -53,7 +53,7 @@ fn ocean(x:f32, y:f32, t:f32) -> vec3f {
   let elevation = rd.y / max(.001,length(rd.xz)) / (2.*length(frame.inv_view_proj[1].xyz));
   // Flatten the water perspective on the high portrait cameras, like a raised
   // horizon in a print. The foreground feet still meet the geometric sea.
-  let h = max(elevation, .47-uv.y);
+  let h = max(elevation, f32({{HORIZON}})-uv.y);
   let p = vec2f(x,h);
   let g = grain(floor(pos.xy));
   var c = raw;

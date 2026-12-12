@@ -31,3 +31,8 @@ Observed — 32 kinds, because the shrine's emissive wall must remain separate f
 
 ## 2026-12-12T15:44:36+09:00 — real local space
 Give the four other actors and their wakes the same explicit local coordinate space. No need to bake offsets into hundreds of control points. Expect approximate screen centers 120, 350, 640, 900, 1150 at 1280 wide. Re-aim the hermit's gaze along the camera side of the whorl and lower the Bruiser's tilted brow. Their fixed original gazes looked toward the old elevated side camera. Test a lower sea perspective with the disk behind the apex, and keep the portrait sun to the right.
+
+Observed — the shared-space fix worked. The sun now rises behind the shell and all five read in a V. Bruiser and Stilt clip at the outer edges, the latter looks out of frame, and Fiddler looks away. The nearer sails compete with the faces and lack contact. Bruiser's trees hang above a missing crown.
+
+## 2026-12-12T15:46:19+09:00 — coast and margin
+Metal can lose signed powers and the derivative of a soft positive part rounded down to zero. Replace square powers with products and keep the plate roots positive. Expect a solid band of moss and cream connecting the two trees. Rotate the flanks inward, pull the lens back to 37 degrees and print the horizon behind the bodies. Use a lower and longer wake at each sloop, keyed to its heading. Avoid more foam on every swell — broad low-contrast troughs must remain.

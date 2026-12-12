@@ -542,9 +542,9 @@ build fn cutter_finger(mount: xf@Shoal>World, o: v3, x: v3, y: v3, ang: f, len: 
 
 build fn eye(mount: xf@Shoal>World, root: v3, side: f, len: f, g0: f, g1: f, radius: f) {
   # face/jitter.ts at the resting cast (lean 0.06, spread 0.1, crane 0.12, tall 1), both eyes on the audience (the game
-  # camera at home, [23, 27, 21]); the stalk's tip crooks after its look by FOLLOW 0.45.
+  # camera at home, [30, 14, 10]); the stalk's tip crooks after its look by FOLLOW 0.45.
   let base = crab(root)
-  let aud = ground([23.0, 27.0, 21.0])
+  let aud = ground([30.0, 14.0, 10.0])
   let toward = unit3(aud - base)
   let la = 0.1 * side
   let lb = 0.06

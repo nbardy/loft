@@ -4,13 +4,13 @@ pub space Shoal
 use stdlib::materials::bsdf::{lambert}
 use stdlib::styles::reefback_woodblock::{INK_CREAM, INK_INDIGO, reefback_sea_albedo}
 
-pub kind Foam @Shoal (pose: xf@Shoal>World, c: v3, seed: f) {
+pub kind Foam @Shoal (pose: xf@Shoal>World, c: v3, seed: f, stretch: f = 1.0) {
   surface(u, v) grid 12x64 {
     let a = TAU * v
     let tooth = sin(9.0 * a + seed + 3.0 * u)
     let r = u * (1.52 + 0.21 * sin(3.0 * a + seed) + 0.14 * tooth + 0.09 * sin(17.0 * a))
     let h = (0.11 + 0.075 * tooth) * sin(3.14159 * u)
-    [c.x + r * cos(a), 0.025 + h, c.z + r * sin(a)]@Shoal
+    [c.x + stretch * r * cos(a), 0.025 + h / stretch, c.z + r * sin(a) / stretch]@Shoal
   }
   material(p, n, uv) {
     let ripple = uv.x + 0.06 * sin(TAU * 5.0 * uv.y + seed)

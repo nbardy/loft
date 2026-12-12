@@ -7,17 +7,17 @@ use self::mask_rig::{Helmet, Nirami, Greave, Glove, Keep, assemble_mask}
 use self::stilt_rig::{Urchin, ShrineWalls, Bristle, StiltLeg, Mourner, Torii, Lantern, assemble_stilt}
 use self::stage_rig::{Timber, Rig, Canvas, sloop}
 
-camera Main { eye: [84.0, 11.0, 0.0]@World, at: [0.0, 5.5, 0.0]@World, fov: 34deg }
+camera Main { eye: [84.0, 11.0, 0.0]@World, at: [0.0, 5.5, 0.0]@World, fov: 37deg }
 
 build {
   # A forward apex enlarges the whorl without enlarging its neighbours.
-  assemble_bruiser([-21.0, 0.0, 42.0], 1.42)
-  assemble_fiddler([-8.0, 0.0, 20.5], 1.37)
+  assemble_bruiser([-21.0, 0.0, 42.0], 1.87)
+  assemble_fiddler([-8.0, 0.0, 20.5], 1.68)
   assemble_islander([12.0, 0.0, 0.0], 0.0)
-  assemble_mask([-8.0, 0.0, -18.5], 1.78)
-  assemble_stilt([-24.0, 0.0, -42.0], 0.36)
-  sloop(42.0, -7.2, 1.24, -0.09, [0.96, 0.86, 0.63])
-  sloop(31.0, 15.0, -1.28, 0.08, [0.21, 0.46, 0.84])
+  assemble_mask([-8.0, 0.0, -19.5], 1.39)
+  assemble_stilt([-24.0, 0.0, -42.0], -0.35)
+  sloop(40.0, -6.8, 1.48, -0.09, [0.96, 0.86, 0.63])
+  sloop(33.0, 16.0, -1.53, 0.08, [0.21, 0.46, 0.84])
   emit Sea()
   emit Sun(dir: dir([0.4, 0.78, 0.49]@World), color: [1.0, 1.0, 1.0])
 }
@@ -27,5 +27,5 @@ world ReefCasters { things: [CliffShell, CliffLeg, CliffCoil, CliffFace, CliffEy
 
 schedule Main {
   use_camera(Main)
-  reefback_woodblock_passes(Fleet, ReefCasters, sun_x: 0.0)
+  reefback_woodblock_passes(Fleet, ReefCasters, sun_x: 0.0, horizon: 0.53)
 }
