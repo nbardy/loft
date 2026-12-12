@@ -1,0 +1,139 @@
+# Half-plate field camera. The front face of the lens board is Z=0.
+use stdlib::integrators::direct::{sun_sky_ibl}
+use stdlib::geometry::revolve::{revolve_z, pitch_circle}
+
+param diameter: f = 90.0 in 72.0..108.0
+param detail: u = 1
+
+const GOLD = [0.80,0.44,0.135]
+const EBONY = [0.019,0.012,0.010]
+const CHERRY = [0.31,0.075,0.027]
+const WALNUT = [0.145,0.032,0.013]
+
+kind Board @World (axis: p3@World, hole: f) {
+  trace(p) {
+    let q = p-axis
+    max(round_box(q+[0,0,0.008], [0.089,0.089,0.008], 0.0018), hole-length([q.x,q.y,0]))
+  }
+  material(p,n) = ggx(CHERRY,0.38,0.0)
+}
+
+kind Turned @World (axis: p3@World, a: v2, handle: v2, b: v2, tint: rgb, rough: f, metal: f) {
+  surface(u,v) grid 6x128 {
+    axis + v3(revolve_z(u,v,a,handle,b))@World
+  }
+  material(p,n,uv) = ggx(tint,rough,metal)
+}
+
+kind Screw @World (at: p3@World, head: f) {
+  trace(p) {
+    let q = p-at
+    let disc = max(length([q.x,q.y,0])-head*0.88,abs(q.z)-head*0.23)-head*0.12
+    let slot = box_sdf(q-[0,0,head*0.38],[head*1.1,head*0.115,head*0.20])
+    max(disc,-slot)
+  }
+  material(p,n) = ggx([0.42,0.28,0.148],0.32,0.9)
+}
+
+kind Joinery @World (at: p3@World, half: rgb, bevel: f, tint: rgb, metal: f) {
+  trace(p) = round_box(p-at,half,bevel)
+  material(p,n) = ggx(tint,0.38-metal*0.1,metal)
+}
+
+build fn rail(at: v3, half: v3, bevel: f, tint: rgb, metal: f) {
+  emit Joinery(at: [at]@World, half: half, bevel: bevel, tint: tint, metal: metal)
+}
+
+# Dimensions in barrel radii. Keep one independently shaded span per crease.
+build fn brass(o: p3@World, r: f, a: v2, h: v2, b: v2) {
+  emit Turned(axis: o, a: a*r, handle: h*r, b: b*r, tint: GOLD, rough: 0.275, metal: 0.91)
+}
+
+build fn mount(o: p3@World, r: f) {
+  emit Board(axis: o, hole: 0.91*r)
+  brass(o,r,[1.49,0],[1.49,0.04],[1.49,0.08])
+  brass(o,r,[1.49,0.08],[1.49,0.12],[1.45,0.12])
+  brass(o,r,[1.45,0.12],[1.18,0.12],[0.91,0.12])
+  brass(o,r,[0.91,0.12],[0.91,0.06],[0.91,0])
+  build for i in 0..6 {
+    let offset = v3(pitch_circle(i,6,1.285*r,0.0))@World
+    let center = o + offset
+    emit Screw(at: center+[0,0,0.148*r], head: 0.08*r)
+  }
+}
+
+build fn objective(o: p3@World, r: f) {
+  if detail == 1 {
+    brass(o,r,[1.08,0.12],[1.08,0.16],[1.08,0.20])
+    brass(o,r,[1.08,0.20],[1.08,0.26],[1.02,0.26])
+    brass(o,r,[1.02,0.26],[0.96,0.26],[0.96,0.32])
+    brass(o,r,[0.96,0.32],[0.96,0.63],[0.96,0.94])
+    brass(o,r,[0.96,0.94],[1.05,0.94],[1.05,1.01])
+    brass(o,r,[1.05,1.01],[1.05,1.06],[0.96,1.06])
+    brass(o,r,[0.96,1.06],[0.96,1.10],[0.96,1.14])
+    brass(o,r,[0.96,1.14],[1.07,1.14],[1.07,1.19])
+    brass(o,r,[1.07,1.19],[1.07,1.24],[1.07,1.29])
+    brass(o,r,[1.07,1.29],[1.07,1.34],[1.00,1.34])
+    brass(o,r,[1.00,1.34],[1.00,1.54],[1.00,1.74])
+    brass(o,r,[1.00,1.74],[1.00,1.86],[1.13,1.91])
+    brass(o,r,[1.13,1.91],[1.19,1.94],[1.19,2.00])
+    brass(o,r,[1.19,2.00],[1.19,2.07],[1.12,2.07])
+    brass(o,r,[1.12,2.07],[1.05,2.07],[0.98,2.07])
+    brass(o,r,[0.98,2.07],[0.94,2.07],[0.94,2.03])
+    emit Turned(axis: o, a: [0.94,2.03]*r, handle: [0.94,1.78]*r, b: [0.78,1.56]*r, tint: EBONY, rough: 0.44, metal: 0.3)
+    brass(o,r,[0.78,1.56],[0.78,1.53],[0.72,1.53])
+    emit Turned(axis: o, a: [0.72,1.53]*r, handle: [0.36,1.71]*r, b: [0,1.71]*r, tint: [0.009,0.041,0.052], rough: 0.19, metal: 0.46)
+  } else {
+    brass(o,r,[1,0.12],[1,1.095],[1,2.07])
+    brass(o,r,[1,2.07],[0.5,2.07],[0,2.07])
+  }
+}
+
+build {
+  let axis = [0,0,0]@World
+  let r = diameter * 0.0005
+  mount(axis,r)
+  objective(axis,r)
+  # Front standard, brass stringing, rear standard and focusing rack.
+  build for i in 0..2 {
+    let s = 2*f32(i)-1
+    rail([s*0.102,0,-0.012],[0.013,0.115,0.017],0.002,CHERRY,0)
+    rail([0,s*0.102,-0.012],[0.089,0.013,0.017],0.002,WALNUT,0)
+    rail([s*0.09,0,0.005],[0.001,0.091,0.001],0.0005,GOLD,1)
+    rail([0,s*0.09,0.005],[0.089,0.001,0.001],0.0005,GOLD,1)
+    rail([s*0.123,-0.027,-0.013],[0.008,0.092,0.014],0.002,WALNUT,0)
+    rail([s*0.123,-0.028,0.0015],[0.005,0.09,0.0015],0.001,GOLD,1)
+    rail([s*0.109,-0.124,-0.092],[0.027,0.009,0.157],0.002,CHERRY,0)
+    rail([s*0.109,-0.114,0.019],[0.006,0.0015,0.045],0.001,GOLD,1)
+    rail([s*0.096,0,-0.213],[0.022,0.117,0.014],0.002,WALNUT,0)
+    rail([0,s*0.095,-0.213],[0.074,0.022,0.014],0.002,CHERRY,0)
+    build for j in 0..2 {
+      let y = (2*f32(j)-1)*0.103
+      rail([s*0.092,y,0.006],[0.020,0.007,0.0015],0.001,GOLD,1)
+      emit Screw(at: [s*0.103,y,0.0085]@World, head: 0.0034)
+      emit Screw(at: [s*0.081,y,0.0085]@World, head: 0.0034)
+    }
+  }
+  rail([0,-0.125,-0.09],[0.09,0.008,0.153],0.001,WALNUT,0)
+  rail([0,0,-0.213],[0.074,0.074,0.012],0.002,EBONY,0)
+  rail([0,0,-0.108],[0.089,0.089,0.092],0.003,EBONY,0)
+  build for i in 0..14 {
+    let z = -0.035-0.012*f32(i)
+    let width = 0.095+0.0009*f32(i)
+    rail([0,0,z],[width,width,0.0059],0.0056,[0.052,0.013,0.014],0)
+  }
+}
+
+fn backdrop(rd: rgb, sun: rgb) -> rgb {
+  mix([0.135,0.181,0.195],[0.013,0.023,0.038],smoothstep(-0.48,0.13,rd.y))
+}
+
+schedule Main {
+  orbit(at: [0,-0.008,-0.046]@World, radius: 0.625m, height: 0.128m, period: 24s, fov: 34deg)
+  cull_indirect(Board,Turned,Screw,Joinery)
+  render_bundle(Vis64) { draw_indirect(Board,Turned,Screw,Joinery) }
+  find_shadow_map(Board,Turned,Screw,Joinery,size: 2048)
+  tile_classify(Vis64,tile: 8)
+  shade_tiles(Vis64,light: sun_sky_ibl,sun: [-0.55,0.67,0.5],contact: true)
+  tonemap_aces(ColorHdr,sky: backdrop)
+}

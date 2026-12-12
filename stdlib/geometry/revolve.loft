@@ -1,0 +1,15 @@
+# Quadratic half-section in (radius, axial distance). A midpoint control
+# gives a straight taper or a flat annulus. Join spans at their endpoints
+# and align the adjacent handles only where the normal should be continuous.
+# Walk the outside toward +Z, the lip inward, then the inside toward -Z.
+pub fn revolve_z(u: f, v: f, a: v2, handle: v2, b: v2) -> v3 {
+  let q = a * ((1-u)*(1-u)) + handle * (2*u*(1-u)) + b * (u*u)
+  let angle = -TAU * v
+  [q.x * cos(angle), q.x * sin(angle), q.y]
+}
+
+# Build an array of coaxial fittings. Phase is in turns, count > 0.
+pub build fn pitch_circle(i: u, count: u, radius: f, phase: f) -> v3 {
+  let angle = TAU * (phase + f32(i) / f32(count))
+  [radius * cos(angle), radius * sin(angle), 0.0]
+}
