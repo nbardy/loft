@@ -99,6 +99,16 @@ fn ycocg_to_rgb(c: vec3f) -> vec3f {
     return max(vec3f(b + c.y, g, b), vec3f(0.0));
 }
 
+// Clip along the ray from the neighbourhood mean to history. Independent
+// component clamps can invent colours, e.g. at a bright red lamp over asphalt.
+// One common scale keeps all three components on the original colour line.
+fn clip_history(mean: vec3f, extent: vec3f, previous: vec3f) -> vec3f {
+    let delta = previous - mean;
+    let distance_in_box = abs(delta) / max(extent, vec3f(1e-5));
+    let peak = max(max(distance_in_box.x, distance_in_box.y), distance_in_box.z);
+    return mean + delta / max(1.0, peak);
+}
+
 @fragment fn fs_temporal(@builtin(position) p: vec4f) -> @location(0) vec4f {
     let size = textureDimensions(HdrColor);
     let pixel = vec2i(p.xy);
@@ -142,7 +152,12 @@ fn ycocg_to_rgb(c: vec3f) -> vec3f {
     let speed_px = length(motion.xy * vec2f(size));
     let gamma = mix(1.25, 0.75, clamp(speed_px * 0.15, 0.0, 1.0));
     let previous = rgb_to_ycocg(history.rgb / history.a);
-    let hist = ycocg_to_rgb(clamp(previous, m1 - gamma * sigma, m1 + gamma * sigma));
+    // limits.w bit 11 opts into hue-preserving variance clipping. No new taps.
+    var clipped = clamp(previous, m1 - gamma * sigma, m1 + gamma * sigma);
+    if (PbrFrame[0].limits.w & 0x800u) != 0u {
+        clipped = clip_history(m1, gamma * sigma, previous);
+    }
+    let hist = ycocg_to_rgb(clipped);
     // Thresholded glass damping keeps TAA active through low-alpha cockpit windshields
     // while suppressing ghosting on heavy exterior reflections.
     let glass_damp = smoothstep(0.28, 0.72, clamp(now.a, 0.0, 1.0));
