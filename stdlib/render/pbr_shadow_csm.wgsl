@@ -108,6 +108,13 @@ struct OpaqueShadow {
     return OpaqueShadow(v.position, v.tile_x);
 }
 
+// Separate near and far caster lists can both draw indirectly with
+// first_instance zero, including on devices without INDIRECT_FIRST_INSTANCE.
+@vertex fn vs_pull_far(@builtin(vertex_index) i: u32) -> OpaqueShadow {
+    let v = shadow_vertex(i, 1u);
+    return OpaqueShadow(v.position, v.tile_x);
+}
+
 @fragment fn fs_depth(v: OpaqueShadow) {
     if abs(v.tile_x) > 1.0 { discard; }
 }

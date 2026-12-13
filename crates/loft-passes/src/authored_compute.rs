@@ -82,7 +82,7 @@ impl AuthoredCompute {
             ("dispatch", [Arg { value: Expr { kind: ExprKind::String(file), .. }, .. }, Arg { value: Expr { kind: ExprKind::String(entry), .. }, .. }, extent]) => {
                 let (extent, file, entry) = (compute_extent(p, types, overrides, &extent.value)?, serde_json::from_str::<String>(file).map_err(|e| err(format!("invalid WGSL file literal: {e}")))?, serde_json::from_str::<String>(entry).map_err(|e| err(format!("invalid WGSL entry literal: {e}")))?);
                 let path = src.source_path(decl.label.span.file).with_file_name(file);
-                let (wgsl, bindings) = link_raw_compute(&std::fs::read_to_string(&path).map_err(|e| err(format!("{}: {e}", path.display())))?, &entry, &allowed, &self.bundle.tables).map_err(err)?;
+                let (wgsl, bindings) = link_raw_compute(&src.read_asset(&path).map_err(|e| err(format!("{}: {e}", path.display())))?, &entry, &allowed, &self.bundle.tables).map_err(err)?;
                 (entry, extent, wgsl, bindings, Vec::new(), Determinism::NonDet)
             }
             ("compute", args) => {
