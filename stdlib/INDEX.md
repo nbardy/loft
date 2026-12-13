@@ -59,7 +59,7 @@ Paths below are relative to `stdlib/`. Start with the [studio quickstart](../doc
 | Module | Purpose & Key Public Exports |
 | --- | --- |
 | [lighting/canopy_light_field.loft](lighting/canopy_light_field.loft) | Directional CIE sky, clumped gap transmission, two-stream canopy bounce and Henyey–Greenstein mist. |
-| [lighting/gtao_gi.loft](lighting/gtao_gi.loft) | `gtao_gi` applies multi-horizon AO, bent-normal GI and a 3×3 bilateral resolve. `gtao_half_field` exposes half-resolution horizons for a composed 3×3 joint bilateral resolve. |
+| [lighting/gtao_gi.loft](lighting/gtao_gi.loft) | `gtao_gi` applies multi-horizon AO, bent-normal GI and a 3×3 bilateral resolve (optional `neighbor_weight`, default 1). `gtao_half_field` exposes half-resolution horizons for a composed 3×3 joint bilateral resolve. |
 | [lighting/local_lights.loft](lighting/local_lights.loft) | Shadowed points, spots and capsule lightbars. `LocalLightRow`, `local_lights_apply` (contact shadows), `local_lights_vol_apply` (also traces `VolField`). Upload `SceneLights` in world space. |
 | [lighting/lookdev.loft](lighting/lookdev.loft) | IQ living look-dev lighting & eye/grade helpers: `warm_skin_ao`, `terminator_sss`, `grazing_fuzz`, `corneal_iris`, `lookdev_shade`, `lookdev_grade` |
 | [lighting/pixar_eye.loft](lighting/pixar_eye.loft) | `pixar_eye_bsdf` shades a refractive cornea, iris and wet coat. |
@@ -177,3 +177,9 @@ Paths below are relative to `stdlib/`. Start with the [studio quickstart](../doc
 - `tools/import_shader.py` + `tools/import_shadergraph.py` — Naga-backed GLSL, Shadertoy (`mainImage`), and SPIR-V transpiler plus Unity `.shadergraph` JSON → `MicroSurface` compiler. [Shader import guide](../docs/SHADER_IMPORT.md) · [Smoke scene](../scenes/smoke_shader_imported.loft)
 - `stdlib/materials/pbr_pack` + `tools/import_pbr_pack.py` + `tools/import_blend.py` — Mipmapped PBR texture pack sampler with Toksvig roughness filtering and Heitz–Neyret stochastic untiling, plus headless Blender `.blend` → `.mtlx` / Cycles PBR exporter. [PBR & Blender import guide](../docs/PBR_AND_BLENDER_IMPORT.md) · [Smoke scene](../scenes/smoke_pbr_pack.loft)
 - `tools/fetch_cc0_packs.py` + `tools/import_fal_patina.py` — One-command CC0 fetcher for Poly Haven & AMD GPUOpen MaterialX packs ([CC0 guide](../docs/CC0_AAA_PACKS.md)) plus `fal.ai` PATINA text-to-PBR / photo-to-PBR importer ([PATINA guide](../docs/FAL_PATINA_IMPORT.md)).
+
+### Analytical creature studies
+- [engines/creature_continuum](engines/creature_continuum.loft) — use [creature_shadow.wgsl](engines/creature_shadow.wgsl) for the light view and pair the WGSL fragment `trace_creature` with `creature_present(exposure)` for ColorHdr, Vis64, DepthBuf and world-normal clay. See [portrait](../scenes/stormwall_armies_v10/portrait.loft) for bindings.
+- [sdf/dermal_apron.wgsl](sdf/dermal_apron.wgsl) — `hangingHem`, `rolledApron` (finite lining and rounded return), `flexPad`, `coronaryFold`, `loadedDigit` (cuticle and load-bearing nail fields), `footprintBerm` (normalized height).
+- [materials/dry_dermis.wgsl](materials/dry_dermis.wgsl) — `cells`, `mudCoverage`, `dermalResponse`, `keratinBands` and `dryLobe` for pixel-scale relief filtering.
+- [motion/stride.wgsl](motion/stride.wgsl) — `stanceSwing` gives periodic foot travel, clearance and flexion with constant stance velocity. `stripStrain` returns directional compression and thickness gain from two inverse-map columns.

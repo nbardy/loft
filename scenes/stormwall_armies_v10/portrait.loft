@@ -1,0 +1,32 @@
+use stdlib::sdf::continuum_skin::{skin_deformation_strain}
+use stdlib::sdf::shape_detail::{dermal_tubercle_bump}
+# 0 beauty, 1 mean curvature, 2 principal direction, 3 signed apron delta
+param inspect_mode: f = 0.0 in 0.0..3.0
+fn inspection() -> f { inspect_mode }
+param samples: f = 2.0 in 1.0..4.0
+fn rays() -> f { samples }
+
+pub schedule portrait(motion,pigment,digits,light_controls,gait_control,expression) {
+  pass cast_hide reads [FrameUniform] writes [ShadowMap] {
+    draw("cast.wgsl","lightScreen","castLight",vertices: 3,cull: none,
+      engine: "../../stdlib/engines/creature_shadow.wgsl",
+      gait_control: gait_control, stride_src: "stride.wgsl", gait_math: "../../stdlib/motion/stride.wgsl",
+      digits: digits, feet_src: "feet.wgsl", motion: motion,
+      tubercle: dermal_tubercle_bump, noise_src: "../../stdlib/noise/value3.wgsl",
+      folds: "../../stdlib/sdf/dermal_apron.wgsl", relief: "../../stdlib/materials/dry_dermis.wgsl",
+      mantle_src: "mantle.wgsl", anatomy: "body.wgsl", facial_controls: expression, face: "head.wgsl", tack: "props.wgsl")
+  }
+  pass sculpt reads [FrameUniform, ShadowMap] writes [ColorHdr, Vis64, DepthBuf] {
+    draw("portrait.wgsl","screen","trace_creature",vertices: 3,cull: none,blend: opaque,
+      light_controls: light_controls, pigment: pigment, rays: rays, diagnostic: inspection, metric: skin_deformation_strain,
+      normals: if aov == normal { 1 } else { 0 },
+      shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",
+      engine: "../../stdlib/engines/creature_continuum.wgsl",
+      hide: "materials.wgsl", terrain: "ground.wgsl",
+      gait_control: gait_control, stride_src: "stride.wgsl", gait_math: "../../stdlib/motion/stride.wgsl",
+      digits: digits, feet_src: "feet.wgsl", motion: motion,
+      tubercle: dermal_tubercle_bump, noise_src: "../../stdlib/noise/value3.wgsl",
+      folds: "../../stdlib/sdf/dermal_apron.wgsl", relief: "../../stdlib/materials/dry_dermis.wgsl",
+      mantle_src: "mantle.wgsl", anatomy: "body.wgsl", facial_controls: expression, face: "head.wgsl", tack: "props.wgsl")
+  }
+}

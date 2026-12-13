@@ -33,7 +33,8 @@ fn fs_gtao_blit(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
       if h.x == LOFT_EMPTY || !(d > 0.0 && d < 1e5) { continue; }
       let rgb = textureLoad(GtaoHdr, q, 0).rgb;
       let lq = dot(max(rgb, vec3<f32>(0)), rec709);
-      let kernel = select(0.25, 0.55, x == 0 || y == 0);
+      // Reduce neighbor contribution for fine relief already filtered in the material.
+      let kernel = max(0.0, f32({{NEIGHBOR_WEIGHT}})) * select(0.25, 0.55, x == 0 || y == 0);
       let w = kernel * select(0.15, 1.0, h.x == hit.x)
             * exp(-abs(d-z)*inv_depth_width - abs(lq-lum)*inv_luma_width);
       sum += w * rgb;

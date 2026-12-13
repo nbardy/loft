@@ -193,9 +193,14 @@ def shared_rules(args: argparse.Namespace) -> str:
             f"`{scope_dir}/*` (`*.loft` component modules including `{args.scene}`, sibling `*.wgsl` shaders, `{strokes_path}`)",
             f"`{args.out_dir}/*` (WebP renders, `NOTES.md`, JSON reports)",
         ]
+        if getattr(args, "allow_stdlib", False):
+            allowed.append("`stdlib/*` (extract reusable SDF/material/skin/engine utilities and fork or improve meta-engines under `stdlib/engines/`, keeping existing exports backward-compatible!)")
+            forbidden = "NEVER edit `crates/`, `tools/`, or ANY other `scenes/` outside `" + scope_dir + "/`."
+        else:
+            forbidden = f"NEVER edit `crates/`, `stdlib/`, `tools/`, or ANY files outside `{scope_dir}/` and `{args.out_dir}`."
         isolation_rule = (
             f"- **ONLY create/edit:** {', '.join(allowed)}. "
-            f"NEVER edit `crates/`, `stdlib/`, `tools/`, or ANY files outside `{scope_dir}/` and `{args.out_dir}`. "
+            f"{forbidden} "
             f"NEVER run `cargo build`, `git commit`, or `git checkout`."
         )
         modular_block = (
@@ -217,9 +222,14 @@ def shared_rules(args: argparse.Namespace) -> str:
             f"`{scope_dir}/{stem}_*.wgsl` (e.g. `{scope_dir}/{stem}_groom.wgsl` or `{scope_dir}/{stem}_extra.wgsl`)",
             f"`{args.out_dir}/*` (WebP renders, `NOTES.md`, JSON reports)",
         ]
+        if getattr(args, "allow_stdlib", False):
+            allowed.append("`stdlib/*` (extract reusable SDF/material/skin/engine utilities and fork or improve meta-engines under `stdlib/engines/`, keeping existing exports backward-compatible!)")
+            forbidden = f"NEVER edit `crates/`, `tools/`, or ANY other `scenes/` outside `{args.scene}`."
+        else:
+            forbidden = f"NEVER edit `crates/`, `stdlib/`, `tools/`, or other scenes outside those files and `{args.out_dir}`."
         isolation_rule = (
             f"- **ONLY create/edit:** {', '.join(allowed)}. "
-            f"NEVER edit `crates/`, `stdlib/`, `tools/`, or other scenes outside those files and `{args.out_dir}`. "
+            f"{forbidden} "
             f"NEVER run `cargo build`, `git commit`, or `git checkout`."
         )
         modular_block = ""
@@ -231,15 +241,15 @@ def shared_rules(args: argparse.Namespace) -> str:
 - Keep the interactive server and its HTTP requests outside the exclusive GPU build lock.
 - Save renders with a `.webp` output name. The server writes WebP q=95 directly. Use lossless inputs for pixel diffs.
 
-## Loft v1.0 studio
-- Start with `use stdlib::engines::studio_lookdev::{{studio_lookdev}}`. Choose geometry and materials from the brief.
-- Sculpt the main form in the 128³ `VolField` with tricubic normals. Add Bézier tubes (`MeshSweeps`), two-sided patches (`MeshSheets`) or Bishop-frame clumps (`VolHairLocks`) through the studio's live tables. Use `POST /pick` to locate rows and `POST /table` to edit them.
+## Loft v1.0 studio & engine craft
+- Choose the right representation for the brief: either `use stdlib::engines::studio_lookdev::{{studio_lookdev}}` (with 128³ `VolField` + `MeshSweeps` / `MeshSheets` / `VolHairLocks`), OR pure analytical `Traced` SDFs + custom `.wgsl` / forked meta-engine under `stdlib/engines/` (often superior for crisp sub-millimeter anatomy, zero voxel stair-stepping, and animatable 4D continuum deformers).
+- When using `VolField` / live tables, use `POST /pick` to locate rows and `POST /table` to edit them; when using analytic `Traced` + custom `.wgsl`, use `POST /reload` + `"live"` uniforms (`t`, pose, fold/shader parameters) and `"cols": 3` brackets with per-tile `"live"` overrides!
 - The studio runs `stdlib/lighting/gtao_gi.loft` (3×3 bilateral GTAO and bent-normal GI), then `stdlib/lighting/local_lights.loft` (shadowed point sources, spots and emissive capsule lightbars). Put local emitters in `SceneLights`.
 - For heterogeneous volumetric fog with a clear pocket, copy the studio schedule and replace its bloom presentation with `studio_vol_fog` then `studio_lut_present` from `stdlib/engines/studio_ray.loft` (cinematic split-tone 3D LUT and FXAA).
 - When the brief calls for organic foliage, including leaves, fronds or ground cover, use `stdlib/materials/foliage.{{loft,wgsl}}`. Its thin-walled bifacial `LeafSurface` combines a proxy-shell macro normal (`n_macro`), Jiménez multi-bounce AO, waxy cuticle Fresnel and backlit translucency. For dense botanical or prop detail, you can seed hundreds to thousands of curved blades/sweeps in a startup GPU compute pass (see `scenes/queue6_foliage_smoke.loft`) at real-time `<15 ms` GPU framerates.
 - Save live tables in the scene’s strokes JSON as a table-name-to-rows object. Replay each entry with `POST /table` as `{{"table":name,"rows":rows,"replace":true}}`. Record live parameter values in `NOTES.md` and send them as `live` on render requests.
-- For posed or moving forms, see `stdlib/motion/{{lie,bundle,dcm,dcm_walker,cosserat,skin,pipeline}}.loft` in the index.
-- Send `{{"preset":"aaa_plate","out":"plate.webp"}}` to `POST /render` for labeled front, three-quarter, profile and clay views, a grayscale thumbnail and exposure metrics. Use `crop` for details, per-view `tables` in `sheet` brackets, and `POST /reload` after source edits.
+- For posed or moving forms, see `stdlib/motion/{{lie,bundle,dcm,dcm_walker,cosserat,skin,pipeline}}.loft` and `stdlib/sdf/continuum_skin.loft` in the index.
+- Send `{{"preset":"aaa_plate","out":"plate.webp"}}` to `POST /render` for labeled front, three-quarter, profile and clay views, a grayscale thumbnail and exposure metrics. Use `crop` for details, per-view `tables` or `live` in `sheet` brackets, and `POST /reload` after source edits.
 - Visually inspect every image you render before deciding the next edit!"""
 
 
@@ -260,15 +270,21 @@ def router_prompt(
         for s in history
     ]
     hist_block = "\n".join(hist_lines) if hist_lines else "  (none)"
+    stdlib_note = (
+        "\nNote: `--allow-stdlib` is ENABLED — you should actively extract reusable fold/deformer/material helpers into `stdlib/` "
+        "and fork or improve Loft meta-engines under `stdlib/engines/` (0 LOC in `crates/`, keeping existing stdlib exports backward-compatible)."
+        if getattr(args, "allow_stdlib", False)
+        else ""
+    )
     return f"""# Quick Adaptive Router — Decision {round_idx}/{total_rounds} (`{args.name}`)
 
 **DO NOT run commands, start servers, or edit any files on this turn.**
 Inspect your attached latest render and your current `NOTES.md` mental state, then choose **ONE** of the 4 steps below that will create the **largest single jump in AAA visual quality** right now:
 
-1. `sculpt` — Live ZBrush depth shaping (`POST /pick`, `POST /table`, 3×3 brackets, 4× crops), silhouette/proportion/anatomy fixes, or geometric/groom curve restructuring.
-2. `shader` — Tactile realism of the materials in the brief, shared `ShadowMap` soft shadows, lighting drama, exposure, and atmospheric depth.
-3. `reflect` — Brutal art-director self-critique, failure ledger, subtracting distracting noise, and targeted before-vs-after remediation of the top 3 visual flaws.
-4. `final` — Lock and capture the complete final AAA showcase package (ONLY choose `final` early if your honest estimate is **>= 8.8 / 10** and no major silhouette, anatomy, or lighting flaw remains; otherwise keep iterating!).
+1. `sculpt` — Live depth shaping (`POST /pick`, `POST /table`, analytic SDF anatomy/overhanging folds/feet/4D deformers, 3×3 brackets, 4× crops), silhouette/proportion/anatomy fixes, or geometric/stdlib restructuring.
+2. `shader` — Tactile realism of the materials in the brief, 4D rest-space texture stretch/shrink & crease shading, meta-engine lighting/AA/GTAO upgrades, soft shadows, lighting drama, exposure, and atmospheric depth.
+3. `reflect` — Brutal art-director self-critique, failure ledger, comparing directly against real reference photos, subtracting distracting artifacts, and targeted before-vs-after remediation of the top 3 visual flaws.
+4. `final` — Lock and capture the complete final AAA showcase package (ONLY choose `final` early if your honest estimate is **>= 9.0 / 10** and no major silhouette, anatomy, fold, foot, motion, or lighting flaw remains; otherwise keep iterating!).{stdlib_note}
 
 For a soft vinyl finish, choose `sculpt` when raymarched silhouette relief is missing, `shader` when wear and weathering ignore form or location, or `reflect` when both need a joint fix.
 
@@ -362,12 +378,12 @@ Focus ruthlessly on **3D silhouette, depth shaping, sculptural planes, crevices,
 
 ## Deliverables for This Step ({renders} Render Iteration(s))
 1. Start `loft-tools serve` on port `{args.port}`.
-2. Use **`POST /pick`** (inspecting `p`, `n`, `surface`, `vis_id`, `sweep_id`, `sheet_id`, `lock_id`) across the primary focal landmarks & secondary props specified in your brief to place accurate world-space `VolSculptOps`, `MeshSweeps`, `MeshSheets`, or `VolHairLocks` rows (`POST /table` with `"replace": true`!).
+2. Use **`POST /pick`** (inspecting `p`, `n`, `surface`, `vis_id`, `sweep_id`, `sheet_id`, `lock_id`) across the primary focal landmarks & secondary props specified in your brief to verify world-space contact, fold overhangs, joint alignment, and/or place `VolSculptOps` / `MeshSweeps` / `MeshSheets` / `VolHairLocks` rows (`POST /table` with `"replace": true`!).
 3. Run **{renders}** live sculpting iteration(s) saving `{tag}_r1.webp` ... `{tag}_r{renders}.webp`:
-   - Include at least ONE **3×3 multi-variant live ZBrush bracket** (`"cols": 3`, `"burn_labels": true`, per-tile `"tables": {{"VolSculptOps": ...}}`) testing meaningfully different sculpt silhouettes/depths/creases (Clay Add, Carve, DamStandard, Darboux Flatten, Pinch, Grab, localized Weickert smooth).
-   - Include at least ONE **4-panel differential-geometry + 4× zoom `"crop"` check** (`Mean H`, `Darboux d1`, `Residual Delta`, and a close-up `"crop"` of the hero focal region!) to catch sub-voxel defects or weak silhouette planes.
+   - Include at least ONE **3×3 or 2×2 multi-variant live bracket** (`"cols": 3` or `2`, `"burn_labels": true`, using per-tile `"live"` overrides for analytic SDF/deformer/fold/pose parameters or `"tables": {{"VolSculptOps": ...}}` when using `VolField`) testing meaningfully different fold overhang depths, anatomy proportions, or motion poses (`t = 0, 1, 2`).
+   - Include at least ONE **close-up `"crop"` + clay/diagnostic check** of the primary focal regions (shoulder/flank folds, leg/knee flexion rolls, feet/toes, horn root, gear contact) to catch carved-groove artifacts or weak silhouette planes.
 {geom_edit_line}
-4. Save your updated winning stroke/table recipe to `{strokes}`, append concrete 3D sculpting learnings (exact picked coords, what strokes improved form vs. what created artifacts) to `{notes}`, and cleanly `POST /quit` port `{args.port}`."""
+4. Save your updated winning stroke/table recipe to `{strokes}` (or `{{}}` if pure analytic), append concrete 3D sculpting learnings (exact picked coords, what improved form vs. what created artifacts, and any `stdlib/` extractions) to `{notes}`, and cleanly `POST /quit` port `{args.port}`."""
 
     if kind == "shader":
         shader_target = (
@@ -634,10 +650,12 @@ def ask_router(
         except Exception as exc:
             decision["reason"] = f"Router JSON parse fallback ({exc})"
 
-    # Guardrail: don't bail to `final` on round 1 before doing at least 1 sculpt/shader pass.
-    if decision["step"] == "final" and round_idx == 1 and total_rounds > 1:
-        decision["step"] = "sculpt"
-        decision["reason"] = f"[guardrail: round 1 needs sculpt before final] {decision['reason']}"
+    # Guardrail: don't bail to `final` before completing at least `min_rounds` adaptive passes.
+    min_rounds = max(1, int(getattr(args, "min_rounds", 1)))
+    if decision["step"] == "final" and round_idx <= min_rounds and total_rounds > round_idx:
+        fallback_pick = ["sculpt", "shader", "reflect"][(round_idx - 1) % 3]
+        decision["step"] = fallback_pick
+        decision["reason"] = f"[guardrail: round {round_idx} <= min_rounds={min_rounds}, continuing with {fallback_pick}] {decision['reason']}"
 
     print(
         f"[aaa-loop] router round {round_idx}/{total_rounds} ({elapsed}s) -> "
@@ -732,6 +750,8 @@ def main() -> int:
         help="Fixed comma-separated step_type[:renders] sequence (used when --auto-steps 0)",
     )
     ap.add_argument("--renders-per-step", type=int, default=2, help="Default render iterations per step")
+    ap.add_argument("--allow-stdlib", action="store_true", help="Allow extracting reusable utilities into stdlib/ and improving/forking stdlib/engines/ (still forbids crates/ and tools/)")
+    ap.add_argument("--min-rounds", type=int, default=1, help="Minimum adaptive router rounds before `final` is permitted (default: 1)")
     ap.add_argument("--resume-state", default="", help="Optional path to existing loop_state.json to continue")
     args = ap.parse_args()
 

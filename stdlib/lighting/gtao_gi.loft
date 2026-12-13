@@ -6,6 +6,7 @@ pub schedule gtao_gi(
   gi_bounce = 0.28,
   sky_r = 0.34, sky_g = 0.44, sky_b = 0.62,
   ground_r = 0.24, ground_g = 0.17, ground_b = 0.12,
+  neighbor_weight = 1.0,
 ) {
   pass gtao_gi_apply reads [FrameUniform, ColorHdr, Vis64] writes [GtaoHdr] {
     draw(
@@ -18,7 +19,7 @@ pub schedule gtao_gi(
     )
   }
   pass gtao_gi_blit reads [GtaoHdr, Vis64] writes [ColorHdr] {
-    draw("gtao_blit.wgsl", "vs_gtao_blit", "fs_gtao_blit", cull: none, blend: opaque, vertices: 3,
+    draw("gtao_blit.wgsl", "vs_gtao_blit", "fs_gtao_blit", neighbor_weight: neighbor_weight, cull: none, blend: opaque, vertices: 3,
       aov_mode: if aov != beauty { 1 } else { 0 })
   }
 }

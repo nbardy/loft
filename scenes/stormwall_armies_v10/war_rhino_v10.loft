@@ -1,0 +1,37 @@
+use self::head::{expression}
+use self::feet::{foot_settings}
+use self::body::{pose,gait}
+use self::materials::{earth,lighting}
+use self::portrait::{portrait}
+use stdlib::engines::creature_continuum::{creature_present}
+
+use stdlib::lighting::gtao_gi::{gtao_gi}
+param camera_radius: f = 9.0 in 1.0..16.0
+param camera_lift: f = 0.92 in 0.0..2.0
+param aim_z: f = 0.0 in -2.0..2.4
+param lens: rad = 33deg in 24deg..70deg
+param key_angle: f = 0.81 in 0.2..1.6
+
+# Interior volumes at the muzzle, barrel, croup and drum set the ortho
+# shadow extent. The full deformed surface is cast in portrait.
+kind Core @World (at:p3@World,r:m) {
+  trace(q) = sphere(q-at,r)
+  material(q,n) = ggx([0.1,0.08,0.06],0.86,0.0)
+}
+build {
+  emit Core(at:[0,0.975,1.948]@World,r:0.106)
+  emit Core(at:[0,1.15,-0.5]@World,r:0.61)
+  emit Core(at:[0,1.28,-1.53]@World,r:0.525)
+  emit Core(at:[0,2.33,-0.515]@World,r:0.179)
+}
+schedule Main {
+  orbit(at: [0,1.24,aim_z]@World, radius: camera_radius, height: 1m*camera_lift, period: 12s, fov: lens)
+  cull_indirect(Core)
+  render_bundle(Vis64) { draw_indirect(Core) }
+  find_shadow_map(Core,size: 2048)
+  tile_classify(Vis64,tile: 8)
+  shade_tiles(Vis64,light: sun_sky,sun: [0.82*sin(key_angle),0.62,0.82*cos(key_angle)])
+  portrait(pose,earth,foot_settings,lighting,gait,expression)
+  gtao_gi(0.16,0.39,0.18,neighbor_weight: 0.23)
+  creature_present(1.0)
+}
