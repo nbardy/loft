@@ -1,5 +1,7 @@
 # Two subjects, one field renderer
 
+[Play Serenity · Orbital burn](orbital.html) · [Flight study and bake instructions](../../scenes/orbital_burn/README.md)
+
 **See the [new cinema studies](CINEMA.md) for both ships and the revised portrait.** [Open the comparison gallery locally](index.html). The images and notes below record the first study at `00e57e28`. The scene paths now lead to the revised models. Running the original graphs on this revision uses the new defaults and lighting.
 
 [Art brief](BRIEF.md) · [Reference sources](REFERENCES.md) · [Study graph](studies.json) · [Shared schedule](../../stdlib/render/field_study.loft)

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Serenity · Orbital Burn | Loft</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:dark;background:#07090c;color:#eeefe9;font:14px -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif}
+body{margin:0;min-height:100svh;display:grid;place-items:center}
+main{width:min(94vw, max(660px, (100svh - 220px) * 2.3077),1920px);padding:24px 0}
+header,footer,nav,.row,.tools{display:flex;align-items:center;gap:20px}
+header,footer{justify-content:space-between}
+header{margin-bottom:20px}h1{font:400 clamp(23px,3.3vw,48px)/1.05 Georgia,serif;margin:0;letter-spacing:.16em}
+small,.label,output,footer,nav button,select,#status{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.09em}
+small,nav button,.label{text-transform:uppercase}small{color:#eebd8b;letter-spacing:.24em}
+.label,footer{color:#999fa9}header svg{width:36px;height:36px}svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+figure{position:relative;margin:0;aspect-ratio:30/13;background:black;cursor:pointer;overflow:hidden}
+canvas{width:100%;height:100%;display:block;object-fit:contain}
+button,select{font:inherit;background:none;padding:8px;border:0;cursor:pointer;color:inherit}
+button{display:inline-flex;align-items:center;justify-content:center;gap:9px}
+button:hover,button:focus-visible,nav button[aria-current=true],#sound[aria-pressed=true]{color:#f2ca99}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:1px solid #ecc296}
+button:disabled{opacity:.4;cursor:default}
+#play{background:#efc18e;color:#110f0c;font-weight:600;min-width:106px;border-radius:2px}
+#play:hover{background:#ffdfbc}#play svg{fill:currentColor;stroke:none;width:14px}
+#sound[aria-pressed=false] .on,#sound[aria-pressed=true] .off,#play[aria-pressed=false] .pause,#play[aria-pressed=true] .start,[hidden]{display:none!important}
+input{appearance:none;-webkit-appearance:none;display:block;width:100%;height:22px;margin:8px 0;cursor:pointer;background:linear-gradient(90deg,#f0c796 var(--pct,0%),#383c44 var(--pct,0%)) center/100% 3px no-repeat}
+input::-webkit-slider-thumb{-webkit-appearance:none;background:#f0c796;height:12px;width:4px;border-radius:1px}
+input::-moz-range-thumb{background:#f0c796;height:12px;width:4px;border:0}
+.row{gap:12px}nav{margin-left:auto;gap:14px}nav button{color:#a9afb8;font:11px ui-monospace,Menlo,monospace;letter-spacing:.07em;white-space:nowrap;padding:7px}
+output{font-variant-numeric:tabular-nums;color:#ece8df}output span{color:#939aa4}
+footer{margin-top:20px;border-top:1px solid #22262c;padding-top:12px;letter-spacing:0;line-height:1.5}
+.tools{gap:14px;flex-shrink:0}select,#bake,#save{color:#dddedd;border:1px solid #3b4048;border-radius:3px;font:12px -apple-system,sans-serif;padding:7px 10px}#bake:hover,#save:hover{border-color:#ead1af}
+main:fullscreen{width:100%;height:100%;background:#000;padding:0;display:grid;align-content:center}
+main:fullscreen header,main:fullscreen footer{display:none}
+main:fullscreen figure{height:calc(100svh - 90px);width:100%;aspect-ratio:auto}
+main:fullscreen .row,main:fullscreen input{width:94%;margin-inline:auto}
+@media(max-width:850px){main{width:94vw}.row,footer{flex-wrap:wrap;gap:8px}nav{order:2;flex-basis:100%;justify-content:space-between;gap:0}nav button{font-size:10px;padding:6px 0}#full{margin-left:auto}header .label{display:none}header{gap:12px}header .row{gap:8px}small{font-size:9px}.tools{gap:6px}select,#bake,#save{padding:7px}#status{width:100%}}
+</style>
+<main>
+<header>
+  <div class="row"><h1>SERENITY</h1><small>Orbital burn</small></div>
+  <div class="row label"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="13"/><ellipse cx="20" cy="20" rx="21" ry="4.4" transform="rotate(-35 20 20)"/></svg>Loft &nbsp; / &nbsp; Flight study</div>
+</header>
+<figure><canvas id="screen" width="960" height="416" aria-label="Serenity orbits a gas giant, opens its drive and jumps away"></canvas></figure>
+<input id="scrub" type="range" aria-label="Film position in frames" min="0" max="432" value="0" step="1">
+<div class="row">
+  <button id="play" aria-pressed="false" disabled><svg viewBox="0 0 20 20"><path class="start" d="M4 2L18 10L4 18Z"/><path class="pause" d="M4 2h4v16H4z M12 2h4v16h-4z"/></svg><span>Play</span></button>
+  <button id="sound" aria-label="Sound" aria-pressed="true" title="Sound (M)"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="on" d="M16 8q4 4 0 8M19 5q7 7 0 14"/><path class="off" d="M16 9l6 6m0-6l-6 6"/></svg></button>
+  <output><b id="time">00.00</b><span> / 18.00 s</span></output>
+  <nav aria-label="Jump to shot"><button data-frame="0">01 &nbsp; Orbit</button><button data-frame="144">02 &nbsp; Iris</button><button data-frame="255">03 &nbsp; Charge</button><button data-frame="312">04 &nbsp; Jump</button></nav>
+  <button id="full" title="Full screen (F)" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6M9 21H3v-6"/></svg></button>
+</div>
+<footer>
+  <span id="status" role="status">Loading the cloud deck…</span>
+  <div class="tools">
+    <button id="save" hidden>Save frame</button>
+    <select id="quality" aria-label="WebGPU bake quality">
+      <option value="still">Current frame · 1920 × 832 · 4×</option>
+      <option value="film" selected>Film · 960 × 416 · 1×</option>
+      <option value="fine">Film · 1440 × 624 · 4×</option>
+    </select>
+    <button id="bake" disabled>Render with Loft</button>
+  </div>
+</footer>
+</main>
+<!--FILM-->
+</html>

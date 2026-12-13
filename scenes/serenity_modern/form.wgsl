@@ -1,3 +1,7 @@
+// Flight assigns seconds, hinge travel, heat and thrust before tracing.
+// WGSL zero-initialization keeps the original static inspection rig closed.
+var<private> drive:vec4f;
+
 // +Z forward. One unit is 100 pixels on the side view in reference 072.
 // Regions are ceramic, titanium, carbon, bronze, glazing, reactor, lamp, safety paint.
 fn fillet(a:f32,b:f32,r:f32)->f32 {
@@ -262,6 +266,40 @@ fn flightDeck(s:vec3f)->vec2f {
     h=nearPart(h,rect3(hoodRake,vec3f(.009,.009,.126),.008),3.);
     return h;
 }
+// In each octant the hinge pin runs along the tangent. Inverse-rotate
+// the distance query about its fixed axis, including the curved backer.
+const hingeRT=vec2f(.49,1.16);
+fn vaneSpace(a:vec2f,t:f32)->vec3f {
+    let rt=rot(vec2f(a.x,t)-hingeRT,.69*drive.y)+hingeRT;
+    return vec3f(rt.x,a.y,rt.y);
+}
+fn bellProfile(u:f32)->f32 {return .49-.133*u-.268*sq(u);}
+
+// Split hinge bosses, twin telescoping links and the segmented induction drum.
+// The upper link follows a hard point on the leaf. The barrel stays the same length.
+fn inductionDrum(a:vec2f,t:f32,r:f32,radial:f32)->vec2f {
+    let pin=vec3f(a.x-hingeRT.x,abs(a.y),t-hingeRT.y);
+    var h=vec2f(fillet(length(pin.xz)-.043,pin.y-.132,.008),3.);
+    h=nearPart(h,sleeve(length(pin.xz),pin.y-.113,.038,.012,.013,.006),4.);
+    h=nearPart(h,fillet(length(pin.xz)-.023,pin.y-.138,.005),2.);
+    let seat=vec3f(.435,.062,1.174);
+    let socket=rot(vec2f(.38,1.519)-hingeRT,-.69*drive.y)+hingeRT;
+    let end=vec3f(socket.x,.062,socket.y);
+    let shaft=normalize(end-seat);
+    let q=vec3f(a.x,pin.y,t);
+    h=nearPart(h,rail(q,seat,seat+.172*shaft,.018,.018),3.);
+    h=nearPart(h,rail(q,seat+.163*shaft,seat+.18*shaft,.02,.02),4.);
+    h=nearPart(h,rail(q,seat+.167*shaft,end,.01,.01),2.);
+    h=nearPart(h,length(q-end)-.023,4.);
+    let index=clamp(round((t-1.575)/.081),-4.,4.);
+    let strip=vec3f(r-radial+.076,a.y,t-1.575-.081*index);
+    h=nearPart(h,rect3(strip,vec3f(.015,.047,.009),.005),2.);
+    h=nearPart(h,rect3(strip-vec3f(.015,0,0),vec3f(.003,.02,.004),.001),6.);
+    let lip=length(vec2f(r-.133,t-2.047));
+    h=nearPart(h,lip-.018,2.);
+    h=nearPart(h,sleeve(r,t-2.091,.116,.007,.012,.005),6.);
+    return h;
+}
 // The pressure vessel stops short of the aft end. Eight separate vanes form
 // the open outer cage and reveal a hot core between them from behind.
 fn lantern(s:vec3f)->vec2f {
@@ -270,7 +308,7 @@ fn lantern(s:vec3f)->vec2f {
     let a=sector(s.xy,8.);
     let rib=sector(s.xy,32.);
     let u=clamp((t-1.131)/1.076,0.,1.);
-    let radial=.49-.133*u-.268*sq(u);
+    let radial=bellProfile(u);
     var h=vec2f(fillet(r-.391,abs(t-.86)-.34,.037),3.);
     h=nearPart(h,sleeve(r,t-.815,.439,.096,.115,.052),1.);
     h=nearPart(h,sleeve(r,t-.925,.458,.041,.032,.01),2.);
@@ -280,11 +318,29 @@ fn lantern(s:vec3f)->vec2f {
     h=nearPart(h,sleeve(r,t-1.025,.399,.012,.047,.005),6.);
     let heat=fillet(r-radial+.079,abs(t-1.535)-.456,.068);
     h=nearPart(h,heat,6.);
-    let vane=abs(a.y)-(.115-.093*u);
-    let arm=fillet(abs(r-radial)-.037,max(vane,abs(t-1.64)-.527),.022);
-    h=nearPart(h,arm,1.);
-    h=nearPart(h,fillet(abs(r-radial+.063)-.017,max(vane-.011,abs(t-1.624)-.476),.011),3.);
-    h=nearPart(h,fillet(abs(r-radial-.033)-.012,max(abs(a.y)-.023,abs(t-1.623)-.465),.008),2.);
+    var leaf=vec3f(a,t);
+    var radius=r;
+    var profile=radial;
+    var fraction=u;
+    // Keep moving-surface IDs stable through zero hinge travel so the
+    // emissive strip does not change intensity on the first open frame.
+    let tag=select(0.,10.,any(drive!=vec4f(0.)));
+    if drive.y>0. {
+        leaf=vaneSpace(a,t);
+        radius=length(leaf.xy);
+        fraction=clamp((leaf.z-1.131)/1.076,0.,1.);
+        profile=bellProfile(fraction);
+    }
+    // Inverse rotation can move a query behind the folded radial axis.
+    // Cut that image away or it produces a false second cage down the bore.
+    let gate=select(-10.,-leaf.x,drive.y>0.);
+    let vane=abs(leaf.y)-(.115-.093*fraction);
+    let arm=fillet(abs(radius-profile)-.037,max(vane,abs(leaf.z-1.64)-.527),.022);
+    h=nearPart(h,max(gate,arm),1.+tag);
+    let lining=fillet(abs(radius-profile+.063)-.017,max(vane-.011,abs(leaf.z-1.624)-.476),.011);
+    h=nearPart(h,max(gate,lining),3.+tag);
+    let spine=fillet(abs(radius-profile-.033)-.012,max(abs(leaf.y)-.023,abs(leaf.z-1.623)-.465),.008);
+    h=nearPart(h,max(gate,spine),2.+tag);
     h=nearPart(h,sleeve(r,t-1.546,radial-.079,.011,.013,.006),4.);
     h=nearPart(h,sleeve(r,t-1.83,radial-.076,.012,.023,.007),3.);
     h=nearPart(h,fillet(r-.111,abs(t-2.114)-.103,.027),2.);
@@ -299,9 +355,13 @@ fn lantern(s:vec3f)->vec2f {
     let hoop=vec3f(a.x-radial+.067,a.y,t-1.633);
     let ds=abs(fract(hoop.z/.084+.5)-.5)*.084-.006;
     h=nearPart(h,max(max(abs(hoop.x)-.007,ds),abs(hoop.z)-.376),3.);
-    let plate=vec3f(r-radial-.042,a.y,t-1.728);
-    h=nearPart(h,rect3(plate,vec3f(.011,.033,.198),.009),2.);
-    h=nearPart(h,rect3(plate-vec3f(.012,0,.035),vec3f(.004,.011,.086),.003),6.);
+    let plate=vec3f(radius-profile-.042,leaf.y,leaf.z-1.728);
+    h=nearPart(h,max(gate,rect3(plate,vec3f(.011,.033,.198),.009)),2.+tag);
+    h=nearPart(h,max(gate,rect3(plate-vec3f(.012,0,.035),vec3f(.004,.011,.086),.003)),6.+tag);
+    if any(drive!=vec4f(0.)) {
+        let drum=inductionDrum(a,t,r,radial);
+        h=nearPart(h,drum.x,drum.y);
+    }
     h=nearPart(h,rect3(strut-vec3f(0,.021,.226),vec3f(.014,.012,.399),.009),2.);
     return h;
 }
@@ -328,7 +388,9 @@ fn field(p:vec3f)->vec2f {
         let d=flightDeck(s);
         h=nearPart(h,d.x,d.y);
     } else {h=nearPart(h,bridge,0.);}
-    let bell=rect3(vec3f(s.xy,s.z+1.409),vec3f(.56,.58,.929),0.);
+    // Include the entire swept silhouette in the step-only bound.
+    let extent=select(vec2f(.56,.58),vec2f(.96),any(drive!=vec4f(0.)));
+    let bell=rect3(vec3f(s.xy,s.z+1.409),vec3f(extent,.929),0.);
     if bell<.098 {
         let g=lantern(s);
         h=nearPart(h,g.x,g.y);

@@ -1,5 +1,7 @@
 # A freighter in two eras
 
+[Play Serenity · Orbital burn](orbital.html) · [Flight study and bake instructions](../../scenes/orbital_burn/README.md)
+
 [Open the local gallery](index.html) · [Render graph](cinema.json) · [Retro build](retro.md) · [Modern build](modern.md) · [Portrait](portrait.md) · [Reference log](REFERENCES.md)
 
 ![Retro Serenity, above the cloud deck](cinema/retro.webp)

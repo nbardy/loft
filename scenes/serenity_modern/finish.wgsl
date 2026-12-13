@@ -62,7 +62,40 @@ fn cabin(p:vec3f,n:vec3f,v:vec3f,fp:f32)->Coat {
     }
     return Coat(mix(glaze*tint,vec3f(.031,.032,.036),frame),n,.146+.238*frame,.49+.23*frame,emission*(1.-frame));
 }
-fn pigment(p:vec3f,n:vec3f,v:vec3f,id:f32,fp:f32)->Coat {
+// The vanes rotate but their etched seams and heat scores stay on the
+// original shell. Lighting and reflected heat use the actual hit position.
+fn vaneRest(p:vec3f)->vec3f {
+    let stepA=6.28318531/8.;
+    let angle=stepA*round(atan2(p.y,p.x)/stepA);
+    let leaf=vaneSpace(rot(p.xy,-angle),-p.z);
+    return vec3f(rot(leaf.xy,angle),-leaf.z);
+}
+fn reactorHue()->vec3f {
+    let ion=smoothstep(.48,1.,drive.z+.36*drive.w);
+    return mix(vec3f(1.,.263,.035),vec3f(.387,.784,1.),ion);
+}
+fn reactorLight(p:vec3f,n:vec3f,base:vec3f,metal:f32)->vec3f {
+    // Closest facing point on the radiating drum. The front collar screens
+    // the habitat, and the skids see a second source at the nozzle.
+    let t=clamp(-p.z,1.175,1.97);
+    let radius=bellProfile((t-1.131)/1.076)-.09;
+    let point=vec3f(p.xy*radius/max(.001,length(p.xy)),-t);
+    let toShell=point-p;
+    let toFlame=vec3f(0,0,-2.31)-p;
+    let size=dot(toShell,toShell);
+    let cosine=saturate(.17+.83*dot(n,toShell)*inverseSqrt(size+.0004));
+    let chamber=(.043+4.62*sq(drive.z))*cosine/(1.+17.*size);
+    let plume=drive.w*saturate(dot(n,normalize(toFlame))+.08)/(1.+5.*dot(toFlame,toFlame));
+    let response=mix(base,vec3f(.109,.119,.131),.53*metal);
+    return response*reactorHue()*(chamber+8.*plume)*smoothstep(.916,1.2,-p.z);
+}
+fn pigment(worldPoint:vec3f,n:vec3f,v:vec3f,region:f32,fp:f32)->Coat {
+    var p=worldPoint;
+    var id=region;
+    if region>10. {
+        if drive.y>0. {p=vaneRest(worldPoint);}
+        id=region-10.;
+    }
     let s=vec3f(abs(p.x),p.yz);
     let q=podLocal(s);
     let side=s.x>.863+.108*sculpt().y;
@@ -233,6 +266,16 @@ fn pigment(p:vec3f,n:vec3f,v:vec3f,id:f32,fp:f32)->Coat {
         let t=-p.z;
         let coil=.74+.239*sin(68.*t);
         glow=vec3f(8.57,2.63,.339)*coil;
+        if any(drive!=vec4f(0.)) {
+            let pulse=.78+.22*cos(23.*t-7.2*drive.x);
+            let endcap=smoothstep(2.12,2.2,t);
+            // Preserve a dark trough at idle so the shoulder of the display
+            // transform does not flatten every breath into a steady lamp.
+            let flux=.085+18.*sq(drive.z)+drive.w*(8.+26.*endcap);
+            let coilLight=coil*pulse+.58*endcap;
+            let emitter=mix(1.,.36*drive.z+.19,step(10.,region));
+            glow=reactorHue()*flux*coilLight*emitter;
+        }
         base=vec3f(.044,.018,.004);
     }
     if id==7. {
@@ -253,5 +296,8 @@ fn pigment(p:vec3f,n:vec3f,v:vec3f,id:f32,fp:f32)->Coat {
     rough+=weight*(.154*weather+.094*(med-.5)+.123*(grit-.5));
     let tangent=select(vec3f(.081,.023,-.008),vec3f(.006,.013,.074),side);
     let sn=normalize(n+weight*(micro*.067+select(vec3f(0),tangent*rim,id==1.)));
+    if hot && any(drive!=vec4f(0.)) {
+        glow+=reactorLight(worldPoint,sn,base,metal);
+    }
     return Coat(base,sn,clamp(rough,.135,.849),metal,glow);
 }
