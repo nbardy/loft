@@ -1,0 +1,33 @@
+use stdlib::render::field_study::{field_cinema}
+use stdlib::render::bloom_kawase::{film_present}
+
+# Still study. Positive yaw looks from +X. Elevation and yaw in radians.
+param yaw: f = 0.765 in -3.15..3.15
+param elevation: f = 0.431 in -1.57..1.57
+param height: f = 2.89 in 0.15..10.0
+param focus_y: f = 0.0 in -2.0..2.0
+param focus_z: f = 0 in -3.0..3.0
+param focus_x: f = 0 in -2.0..2.0
+# 0 beauty, 1 clay, 2 base color, 3 shaded normal, 4 roughness
+# 5 key visibility, 6 reflected hit, 7 rim visibility
+param channel: f = 0 in 0..7
+param light: f = -0.896 in -3.15..3.15
+param samples: f = 1 in 1..4
+param neck_rise: f = 0 in -1..1
+param pod_offset: f = 0 in -1..1
+param hull_width: f = 0 in -1..1
+param detail: f = 1 in 0..1
+param exposure: f = 0.341 in -4..4
+param roll: f = 0 in -3.15..3.15
+param transport: f = 1 in 0..1
+param sun_elevation: f = 0.528 in -1.57..1.57
+fn lens() -> v4 { [exposure,roll,transport,sun_elevation] }
+fn eye_rig() -> v4 { [yaw,elevation,height,8.3] }
+fn center() -> v4 { [focus_x,focus_y,focus_z,2.58] }
+fn light_rig() -> v4 { [channel,light,samples,detail] }
+fn form_controls() -> rgb { [neck_rise,pod_offset,hull_width] }
+fn diagnostic() -> bool { channel >= 2.0 }
+schedule Main {
+  field_cinema(eye_rig, center, light_rig, form_controls, "form.wgsl", "finish.wgsl", lens, "orbit.wgsl")
+  film_present(0.14, diagnostic)
+}

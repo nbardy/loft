@@ -12,91 +12,144 @@ fn octagon(v:vec2f,r:vec2f,k:f32)->f32 {
     return max(max(a.x,a.y),.707107*(a.x+a.y+k));
 }
 fn podLocal(s:vec3f)->vec3f {return s-vec3f(1.214+sculpt().y*.11,-.033,.039);}
+// The front of a pod is an annular intake. The stator and its hub sit well
+// behind the mouth. Keep the skin on two darker, slightly offset sleeves.
 fn pod(q:vec3f)->vec2f {
     let z=q.z;
     let r=length(q.xy);
-    let rr=.239-.028*(z+.09)-.493*max(z-.326,0.);
-    var h=vec2f(lathe(q-vec3f(0,0,.081),rr,.456,.023),2.);
-    h.x=max(h.x,.118-r);
-    h=nearPart(h,lathe(q+vec3f(0,0,.364),.193,.152,.012),3.);
-    h=nearPart(h,lathe(q-vec3f(0,0,.304),.149,.114,.014),3.);
-    h=nearPart(h,lathe(q+vec3f(0,0,.472),.183,.076,.007),3.);
-    h=nearPart(h,ring(q-vec3f(0,0,.514),.119,.008,.016),5.);
-    h=nearPart(h,ring(q-vec3f(0,0,.234),.238,.011,.016),4.);
-    h=nearPart(h,ring(q+vec3f(0,0,.206),.249,.012,.019),4.);
-    h=nearPart(h,ring(q+vec3f(0,0,.327),.244,.015,.028),3.);
-    h=nearPart(h,ring(q+vec3f(0,0,.534),.167,.025,.034),4.);
-    h=nearPart(h,lathe(q+vec3f(0,0,.552),.14,.008,.005),8.);
-    h=nearPart(h,lathe(q-vec3f(0,0,.432),.043,.032,.022),4.);
-    h=nearPart(h,ring(q-vec3f(0,0,.291),.229,.006,.008),3.);
-    h=nearPart(h,ring(q+vec3f(0,0,.166),.242,.007,.009),3.);
     let a=atan2(q.y,q.x);
     let uv=rot(q.xy,-round(a*2.546479)*.3926991);
-    h=nearPart(h,rect3(vec3f(uv.x-.197,uv.y,z+.448),vec3f(.019,.009,.077),.004),3.);
-    let plate=vec3f(uv.x-.255,uv.y,z+.265);
-    h=nearPart(h,rect3(plate,vec3f(.007,.026,.035),.004),3.);
-    let blade=rot(q.xy,-round(a*4.456338)*.2243995);
-    h=nearPart(h,rect3(vec3f(blade.x-.081,blade.y,z-.433-.35*blade.y),vec3f(.027,.004,.016),.002),3.);
-    h=nearPart(h,rect3(vec3f(uv.x-rr,uv.y,z-.412),vec3f(.006,.007,.103),.004),2.);
-    h=nearPart(h,rect3(vec3f(uv.x-.253,uv.y,z+.01),vec3f(.006,.007,.221),.003),2.);
+    let cap=vec3f(r-.086,z-.274,0.);
+    var h=vec2f(max(max(length(cap.xy*vec2f(1.,.587))-.138,.107-r),max(.251-z,z-.514)),1.);
+    let rr=.224+.013*(.25-z);
+    h=nearPart(h,lathe(q-vec3f(0,0,.099),rr,.175,.008),2.);
+    h=nearPart(h,lathe(q+vec3f(0,0,.193),.224,.129,.012),2.);
+    h=nearPart(h,ring(q-vec3f(0,0,.078),rr+.005,.012,.164),1.);
+    h=nearPart(h,ring(q+vec3f(0,0,.203),.231,.008,.105),2.);
+    h=nearPart(h,ring(q-vec3f(0,0,.246),.23,.008,.006),4.);
+    h=nearPart(h,ring(q+vec3f(0,0,.099),.232,.01,.004),3.);
+    h=nearPart(h,ring(q-vec3f(0,0,.502),.111,.008,.012),3.);
+    h=nearPart(h,ring(q-vec3f(0,0,.514),.111,.005,.004),4.);
+    let vanes=rot(q.xy,-round(a*4.456338)*.2243995);
+    h=nearPart(h,lathe(q-vec3f(0,0,.359),.115,.008,.003),3.);
+    h=nearPart(h,rect3(vec3f(vanes.x-.068,vanes.y-.54*(z-.39),z-.39),vec3f(.042,.004,.016),.002),2.);
+    h=nearPart(h,oval(q-vec3f(0,0,.375),vec3f(.034,.034,.043)),3.);
+    h=nearPart(h,ring(q-vec3f(0,0,.42),.106,.004,.007),3.);
+    // The outer cuff stops short of the exhaust petals.
+    h=nearPart(h,lathe(q+vec3f(0,0,.382),.17,.089,.012),3.);
+    h=nearPart(h,ring(q+vec3f(0,0,.43),.177,.016,.072),4.);
+    h=nearPart(h,ring(q+vec3f(0,0,.467),.154,.008,.061),3.);
+    h=nearPart(h,lathe(q+vec3f(0,0,.482),.144,.008,.005),8.);
+    let petal=vec3f(vanes.x-.198-.086*(z+.45),vanes.y,z+.446);
+    h=nearPart(h,rect3(petal,vec3f(.014,.02,.104-.66*abs(vanes.y)),.004),2.);
+    h=nearPart(h,rect3(vec3f(uv.x-.196,uv.y,z+.329),vec3f(.017,.008,.028),.003),4.);
+    let manifold=vec3f(uv.x-.238,uv.y,z+.278);
+    h=nearPart(h,rect3(manifold,vec3f(.012,.028,.045),.006),2.);
+    h=nearPart(h,rect3(manifold-vec3f(.009,0,0),vec3f(.008,.01,.035),.005),3.);
+    h=nearPart(h,rect3(vec3f(uv.x-.246,uv.y,z+.076),vec3f(.006,.02,.009),.003),4.);
+    h=nearPart(h,ring(q+vec3f(0,0,.164),.24,.004,.006),3.);
+    h=nearPart(h,ring(q-vec3f(0,0,.236),.237,.004,.005),2.);
+    let seam=vec3f(uv.x-rr-.009,uv.y,z-.078);
+    h=nearPart(h,rect3(seam,vec3f(.005,.003,.163),.002),2.);
+    h=nearPart(h,rect3(q-vec3f(0,.242,.229),vec3f(.025,.008,.025),.005),3.);
+    h=nearPart(h,oval(q-vec3f(0,.25,.226),vec3f(.012,.009,.014)),12.);
     return h;
+}
+// Roof in forward section. The glass, rails, sun visor and chin share a
+// moving datum, so the cockpit stays intact as the neck height changes.
+fn canopy(z:f32)->f32 {return .682-.729*max(z-1.692,0.)-.172*max(z-2.143,0.)-.93*max(1.694-z,0.);}
+fn aperture(z:f32)->f32 {return .157-.203*(z-1.81);}
+fn bridge(p:vec3f)->vec2f {
+    let z=p.z;
+    let cap=canopy(z);
+    let lo=.122+.21*max(z-2.081,0.)+.079*max(1.946-z,0.);
+    let girth=.307-.132*max(1.704-z,0.)-.414*max(z-1.802,0.);
+    let width=girth-.416*max(p.y-.387+.20*max(z-1.794,0.),0.)-.47*max(.254-p.y,0.);
+    let hull=max(-soft(width-p.x,min((cap-p.y)*.731,p.y-lo),.026),abs(z-1.918)-.39);
+    let panel=p.y-cap;
+    let window=max(p.x-aperture(z),abs(z-1.993)-.159);
+    var h=vec2f(max(hull,-max(window,-panel-.041)),1.);
+    h=nearPart(h,max(window+.004,abs(panel+.021)-.004),6.);
+    let jamb=vec3f(p.x-aperture(z)-.006,panel+.009,z-1.993);
+    h=nearPart(h,rect3(jamb,vec3f(.014,.016,.163),.004),2.);
+    let bar=vec3f(p.x,panel+.004,z-1.993);
+    h=nearPart(h,rect3(bar,vec3f(.005,.015,.163),.002),2.);
+    h=nearPart(h,rect3(vec3f(p.x,panel,abs(z-1.993)-.156),vec3f(aperture(z),.016,.009),.002),2.);
+    h=nearPart(h,rect3(vec3f(p.x,panel,abs(z-1.993)-.094),vec3f(aperture(z),.012,.005),.002),4.);
+    let bead=vec3f(p.x-aperture(z)-.017,panel-.011,z-1.991);
+    h=nearPart(h,rect3(bead,vec3f(.005,.007,.169),.003),4.);
+    let railZ=clamp(round((z-1.783)/.033),0.,4.);
+    let louver=vec3f(p.x-.24+.259*(z-1.806)+.33*(p.y-.514),p.y-.499+.65*(z-1.8),z-1.783-.033*railZ);
+    h=nearPart(h,rect3(louver,vec3f(.008,.069,.011),.005),2.);
+    let crown=vec3f(p.x,p.y-.37,z-1.696);
+    let a=atan2(crown.y,crown.x);
+    let rib=rot(crown.xy,-round(a*7.639437)*.13089969);
+    let rim=length(crown.xy)-.317+.55*abs(crown.z);
+    h=nearPart(h,max(max(rim,abs(crown.z)-.061),.26-p.y),2.);
+    h=nearPart(h,max(.282-p.y,rect3(vec3f(rib.x-.315+.443*abs(crown.z),rib.y,crown.z),vec3f(.016,.005,.066),.003)),4.);
+    // Separate short plates, running lights and the exposed cheek support.
+    let chin=vec3f(p.x-.102+.379*(z-2.128),p.y-.238+.24*(z-2.139),z-2.141);
+    h=nearPart(h,rail(p,vec3f(.192,.354,2.082),vec3f(.079,.211,2.281),.009,.004),2.);
+    h=nearPart(h,rect3(vec3f(chin.x-.052,chin.y-.025,chin.z),vec3f(.009,.006,.099),.003),3.);
+    let ch=vec3f(p.x-.25+.48*(z-1.93),p.y-.34+.34*(z-1.93),z-1.926);
+    h=nearPart(h,rect3(ch,vec3f(.025,.008,.195),.004),2.);
+    h=nearPart(h,rect3(ch-vec3f(.016,-.014,-.012),vec3f(.01,.007,.054),.003),13.);
+    let runner=vec3f(p.x-.231+.456*(z-1.93),p.y-.235+.168*(z-1.93),z-1.967);
+    h=nearPart(h,rect3(runner,vec3f(.043,.039,.139),.013),3.);
+    h=nearPart(h,rect3(vec3f(runner.x-.034,abs(runner.y)-.043,runner.z),vec3f(.05,.006,.139-.31*runner.x),.003),2.);
+    h=nearPart(h,rail(p,vec3f(.321,.205,1.854),vec3f(.14,.182,2.145),.009,.004),4.);
+    h=nearPart(h,rail(p,vec3f(.307,.268,1.862),vec3f(.171,.197,2.085),.006,.005),2.);
+    h=nearPart(h,rect3(vec3f(p.x,p.y-.201,z-2.295),vec3f(.074,.028,.006),.005),3.);
+    return h;
+}
+// The registration plate and the taper must follow the same neck rise.
+fn neckSection(z:f32)->vec2f {
+    let t=clamp((z-.19)/1.46,0.,1.);
+    return vec2f(t,.008+(.351+sculpt().x*.088)*t);
 }
 fn prow(p:vec3f)->vec2f {
     let z=p.z;
-    let a=sculpt();
-    let t=clamp((z-.19)/1.46,0.,1.);
-    let y=.016+.361*t+.088*t*a.x;
+    let section=neckSection(z);
+    let t=section.x;
+    let lift=sculpt().x*.088;
+    let y=section.y;
     let neck=vec3f(p.x,p.y-y,z);
-    let w=.21+.239*sq(1.-t)+.024*sin(t*11.);
-    var h=vec2f(max(octagon(neck.xy,vec2f(w,.307-.122*t),.139),abs(z-.902)-.735),1.);
-    h=nearPart(h,rect3(vec3f(p.x,neck.y+.211,z-1.10),vec3f(.148,.117,.479),.058),3.);
-    let top=.215+.114*(1.-t);
-    h=nearPart(h,rect3(vec3f(p.x,neck.y-top,z-1.06),vec3f(.104,.026,.613),.018),4.);
-    let throat=vec3f(p.x-.172,neck.y+.024,z-1.154);
-    let cheek=rect3(throat,vec3f(.101,.121,.311),.095);
-    h=nearPart(h,cheek,4.);
-    h=nearPart(h,rail(p,vec3f(.161,.371,.49),vec3f(.112,.591,1.581),.016,.011),3.);
-    h=nearPart(h,rail(p,vec3f(.287,.261,.547),vec3f(.266,.429,1.56),.013,.017),2.);
-    h=nearPart(h,oval(p-vec3f(.227,.139+.056*a.x,1.332),vec3f(.052,.079,.261)),5.);
-    let fastener=vec3f(p.x-.142,neck.y-top+.019,z-1.091);
-    let axis=fastener.z-.121*clamp(round(fastener.z/.121),-2.,2.);
-    h=nearPart(h,rect3(vec3f(fastener.xy,axis),vec3f(.018,.016,.038),.007),2.);
-    let collar=octagon(neck.xy,vec2f(w+.016,.327-.122*t),.142);
-    h=nearPart(h,max(collar,abs(z-.731)-.033),3.);
-    h=nearPart(h,max(collar,abs(z-1.44)-.023),2.);
-    // Cockpit slopes into a narrow lower chin. Each plane has its own rake.
-    let m=clamp((z-1.556)/.75,0.,1.);
-    let cap=.657+.088*a.x-.47*max(1.813-z,0.)-.84*max(z-1.815,0.)-.44*max(z-2.178,0.);
-    let lo=.143+.088*a.x+.47*max(z-2.046,0.)-.092*max(1.79-z,0.);
-    let breadth=.322-.16*max(1.72-z,0.)-.46*max(z-1.854,0.)-.35*max(z-2.153,0.);
-    let width=breadth-.43*max(p.y-.446-.088*a.x,0.)-.32*max(.26+.088*a.x-p.y,0.);
-    let hull=max(-soft(width-p.x,min((cap-p.y)*.7,p.y-lo),.047),abs(z-1.909)-.403);
-    h=nearPart(h,hull,2.);
-    let glass=max(max(p.x-width-.009,max((p.y-cap)*.7-.009,.351+.088*a.x-p.y+.19*max(1.989-z,0.))),abs(z-1.969)-.126);
-    h=nearPart(h,glass,6.);
-    h=nearPart(h,rect3(vec3f(p.x-.007,p.y-cap-.013,z-1.963),vec3f(.009,.016,.211),.005),4.);
-    h=nearPart(h,rect3(vec3f(p.x-.245+.28*m,p.y-lo+.02,z-1.94),vec3f(.032,.031,.236),.013),3.);
-    let frame=vec3f(p.x-.194+.351*(z-1.82),p.y-cap-.006,z-1.972);
-    h=nearPart(h,rect3(frame,vec3f(.009,.022,.144),.004),3.);
-    h=nearPart(h,rect3(vec3f(p.x,p.y-cap-.013,z-2.097),vec3f(.119,.014,.011),.005),4.);
-    h=nearPart(h,rect3(p-vec3f(.257,.34,1.691),vec3f(.087,.109,.169),.063),2.);
-    h=nearPart(h,rail(p,vec3f(.319,.408,1.571),vec3f(.223,.332,2.051),.019,.026),3.);
-    let visor=vec3f(p.x-.286+.49*(z-1.866),p.y-.367+.17*(z-1.866)-.088*a.x,z-1.97);
-    h=nearPart(h,rect3(visor,vec3f(.032,.013,.185),.007),3.);
-    let fin=vec3f(p.x-.302+.476*(z-1.866),p.y-.295+.15*(z-1.866)-.088*a.x,z-1.939);
-    h=nearPart(h,rect3(fin,vec3f(.039,.045,.136),.013),3.);
-    h=nearPart(h,rail(p,vec3f(.391,.26,1.802),vec3f(.208,.243,2.113),.014,.008),2.);
-    h=nearPart(h,rail(p,vec3f(.26,.561,1.838),vec3f(.132,.364,2.124),.014,.01),3.);
-    let ridge=vec3f(p.x-.111,p.y-cap-.004,z-1.77);
-    h=nearPart(h,rect3(ridge,vec3f(.031,.024,.097),.008),2.);
-    // Slatted shutters around the radiator, under the flight deck.
-    let louver=vec3f(p.x-.298+.49*(z-1.911),p.y-.274,z-1.934);
-    let slat=vec3f(louver.x,louver.y,louver.z-.031*clamp(round(louver.z/.031),-4.,4.));
-    h=nearPart(h,rect3(slat,vec3f(.046,.048,.004),.003),2.);
-    h=nearPart(h,rail(p,vec3f(.189,.164,2.038),vec3f(.065,.23,2.217),.013,.009),2.);
-    // Roof fin and forward cheek runners.
-    h=nearPart(h,rect3(vec3f(p.x,p.y-cap-.022,z-1.68),vec3f(.045,.019,.155),.012),3.);
-    h=nearPart(h,rail(p,vec3f(.298,.272,1.856),vec3f(.139,.235,2.197),.033,.019),4.);
+    let w=.171+.209*sq(1.-t)+.111*sq(t);
+    let hgt=.301-.103*t;
+    var h=vec2f(max(octagon(neck.xy,vec2f(w,hgt),.144),abs(z-.92)-.747),1.);
+    let dorsal=vec3f(p.x,neck.y-hgt,z-1.059);
+    h=nearPart(h,rect3(dorsal,vec3f(.08,.018,.541),.015),2.);
+    h=nearPart(h,rect3(vec3f(p.x,neck.y+.225,z-1.1),vec3f(.123,.122,.428),.043),2.);
+    let bridgeP=p-vec3f(0,lift,0);
+    let line=vec3f(p.x-.312+.097*(z-.8),neck.y+.078,z-.927);
+    h=nearPart(h,rect3(line,vec3f(.028,.107-.079*abs(line.z),.308),.026),1.);
+    h=nearPart(h,rect3(vec3f(line.x-.032,line.y,line.z-.122),vec3f(.007,.081,.121),.006),14.);
+    // Flat outriggers under the windows end in a thin blue thermal panel.
+    let panel=vec3f(p.x-.391+.044*line.z-.21*line.y,line.y+.011,line.z+.169);
+    let fin=max(max(abs(panel.y)-.113,abs(panel.z)-.176),.6*abs(panel.y)-.137-panel.z*.523);
+    h=nearPart(h,max(abs(panel.x)-.011,fin),3.);
+    h=nearPart(h,max(abs(panel.x-.012)-.003,fin+.009),5.);
+    h=nearPart(h,rail(bridgeP,vec3f(.341,.185,.678),vec3f(.302,.315,1.146),.012,.005),3.);
+    h=nearPart(h,rect3(vec3f(p.x-.368,neck.y+.102,z-.74),vec3f(.032,.016,.102),.009),3.);
+    let notch=max(abs(neck.y-.043)-.051,abs(z-.835)-.105);
+    h=nearPart(h,max(abs(p.x-w-.008)-.011,notch),3.);
+    h=nearPart(h,rail(p,vec3f(.122,.308,.487),vec3f(.104,.594+lift,1.595),.009,.007),2.);
+    h=nearPart(h,rail(p,vec3f(.244,.219,.511),vec3f(.274,.411+lift,1.53),.011,.007),2.);
+    let grating=vec3f(p.x-.149,neck.y-hgt+.079,z-.842);
+    let slats=.036*clamp(round(grating.z/.036),-2.,2.);
+    let slant=vec3f(grating.x,.71*(neck.y-hgt+p.x-w+.144),grating.z);
+    h=nearPart(h,rect3(slant,vec3f(.031,.009,.099),.004),3.);
+    h=nearPart(h,rect3(slant-vec3f(0,.011,slats),vec3f(.034,.008,.007),.004),2.);
+    let collar=octagon(neck.xy,vec2f(w+.013,hgt+.013),.143);
+    h=nearPart(h,max(collar,abs(z-.986)-.013),2.);
+    h=nearPart(h,max(collar,abs(z-1.434)-.014),2.);
+    if z>1.34 {
+        let m=bridge(bridgeP);
+        h=nearPart(h,m.x,m.y);
+    } else {
+        let bounds=rect3(bridgeP-vec3f(0,.407,1.918),vec3f(.407,.31,.414),.0);
+        h=nearPart(h,bounds,0.);
+    }
     return h;
 }
 fn drive(p:vec3f)->vec2f {
@@ -128,63 +181,158 @@ fn drive(p:vec3f)->vec2f {
     let brace=vec3f(r-width,abs(folded.y)-.062,t-1.753);
     h=nearPart(h,rect3(brace,vec3f(.009,.008,.382),.004),3.);
     h=nearPart(h,rect3(vec3f(r-width,abs(folded.y)-.11,t-1.613),vec3f(.009,.031,.097),.005),2.);
+    // Radial trusses and feed loops cross beneath the worn red coupling.
+    let socket=rot(p.xy,-round(a*5.092958)*.19634954);
+    h=nearPart(h,rect3(vec3f(socket.x-.542,socket.y,t-.896),vec3f(.013,.029,.092),.004),1.);
+    h=nearPart(h,rect3(vec3f(socket.x-.453,socket.y,t-1.112),vec3f(.031,.009,.099),.004),3.);
+    h=nearPart(h,rect3(vec3f(socket.x-.491,socket.y,t-1.112),vec3f(.006,.006,.132),.003),2.);
+    h=nearPart(h,ring(p+vec3f(0,0,1.224),.487,.011,.009),2.);
+    h=nearPart(h,ring(p+vec3f(0,0,1.355),.478,.013,.012),1.);
+    let band=vec3f(socket.x-.557,socket.y,t-.891);
+    h=nearPart(h,rect3(band,vec3f(.004,.007,.014),.003),3.);
+    let line=vec3f(folded.x,abs(folded.y),t);
+    h=nearPart(h,rail(line,vec3f(.488,.126,1.234),vec3f(.479,.099,1.488),.01,.009),4.);
+    h=nearPart(h,rail(line,vec3f(.479,.099,1.488),vec3f(.457,.132,1.512),.009,.01),4.);
+    h=nearPart(h,rect3(vec3f(folded.x-width+.011,folded.y,t-1.766-.065*clamp(round((t-1.766)/.065),-5.,5.)),vec3f(.011,.061,.008),.004),3.);
     let shoulder=rot(p.xy,-.91);
-    let spine=rect3(vec3f(shoulder.x-.432+.28*sq(t-1.63),shoulder.y,t-1.875),vec3f(.049,.077,.33),.032);
+    let spine=rect3(vec3f(shoulder.x-.437+.24*sq(t-1.63),shoulder.y,t-1.875),vec3f(.035,.077,.33),.012);
     h=nearPart(h,spine,2.);
     let skid=vec3f(p.x-.218,p.y+.513-.235*sq(t-1.28),t-1.565);
     h=nearPart(h,rect3(skid,vec3f(.046,.034,.765),.019),1.);
     h=nearPart(h,rail(p,vec3f(.219,-.48, -1.74),vec3f(.18,-.26,-1.74),.044,.055),3.);
     return h;
 }
+// The two shuttles are docked under the lip of the roof. The dark band above
+// each wing is real space between the underside of the deck and the outrigger.
+fn dock(s:vec3f)->vec2f {
+    let q=vec3f(s.x-.494,s.y-.091,s.z+.14);
+    var h=vec2f(oval(q,vec3f(.119,.113,.37)),2.);
+    h=nearPart(h,oval(q-vec3f(.003,.043,.197),vec3f(.083,.099,.155)),1.);
+    let cabinSide=vec3f(q.x-.073+.25*(q.z-.2)+.35*(q.y-.075),q.y-.068,q.z-.23);
+    h=nearPart(h,rect3(cabinSide,vec3f(.008,.021,.051),.006),15.);
+    h=nearPart(h,rect3(cabinSide-vec3f(.008,0,.015),vec3f(.004,.027,.004),.002),1.);
+    let windshield=vec3f(q.x,q.y-.134+.186*(q.z-.196),q.z-.235);
+    h=nearPart(h,rect3(windshield,vec3f(.058,.011,.054-.33*abs(q.x)),.008),15.);
+    h=nearPart(h,rect3(vec3f(q.x,q.y-.144,q.z-.221),vec3f(.006,.014,.062),.004),1.);
+    h=nearPart(h,rail(q,vec3f(.118,.014,-.309),vec3f(.115,.018,.148),.013,.008),3.);
+    h=nearPart(h,rect3(q-vec3f(.073,-.045,-.099),vec3f(.077,.014,.153),.014),2.);
+    h=nearPart(h,rect3(q-vec3f(.046,-.004,-.338),vec3f(.053,.044,.105),.029),2.);
+    h=nearPart(h,rect3(q-vec3f(.044,-.004,-.437),vec3f(.034,.023,.009),.002),3.);
+    h=nearPart(h,rect3(vec3f(q.x+.043,q.y-.061,q.z),vec3f(.032,.136,.348),.021),3.);
+    return h;
+}
+fn deck(p:vec3f)->vec2f {
+    let s=vec3f(abs(p.x),p.yz);
+    let q=s-vec3f(0,.103,-.181);
+    let lid=oval(q,vec3f(.578,.423,.697));
+    var h=vec2f(max(lid,.251-s.y),1.);
+    let c=vec3f(q.x,q.y-.403+.34*sq(q.z)+.414*sq(q.x),q.z);
+    let top=octagon(c.xz,vec2f(.309,.407),.151);
+    h=nearPart(h,max(top,abs(c.y)-.019),1.);
+    let railY=abs(c.y+.011)-.012;
+    h=nearPart(h,max(railY,abs(top-.003)-.006),3.);
+    // One recessed service hatch and a raised octagonal airlock.
+    let valve=vec3f(p.x-.169,c.y-.027,p.z+.371);
+    let m=octagon(valve.xz,vec2f(.073),.043);
+    h=nearPart(h,max(abs(valve.y)-.016,m),3.);
+    h=nearPart(h,max(abs(valve.y-.011)-.009,abs(m+.009)-.006),4.);
+    h=nearPart(h,lathe(valve.xzy,.049,.017,.005),2.);
+    h=nearPart(h,rect3(vec3f(p.x+.227,c.y-.015,p.z+.265),vec3f(.04,.008,.069),.008),3.);
+    let ridge=vec3f(p.x-.158,c.y-.019,p.z+.212);
+    h=nearPart(h,rect3(ridge,vec3f(.056,.004,.052),.003),2.);
+    h=nearPart(h,rect3(ridge-vec3f(-.044,.005,.017),vec3f(.009,.004,.014),.002),4.);
+    let hatch=vec3f(p.x+.054,c.y-.021,p.z+.157);
+    h=nearPart(h,rect3(hatch,vec3f(.103,.005,.137),.004),2.);
+    h=nearPart(h,rect3(vec3f(hatch.x-.093,hatch.y-.008,abs(hatch.z)-.095),vec3f(.012,.006,.026),.003),4.);
+    h=nearPart(h,rect3(hatch-vec3f(-.079,.007,.018),vec3f(.012,.006,.019),.002),3.);
+    let clips=vec3f(p.x-.168,c.y-.022,p.z+.056);
+    h=nearPart(h,rect3(clips,vec3f(.068,.004,.032),.003),1.);
+    h=nearPart(h,rect3(vec3f(clips.x-.033,clips.y-.004,clips.z-.039),vec3f(.022,.006,.009),.002),2.);
+    let glass=vec3f(c.x,c.y+.024,abs(q.z)-.479+.429*max(.0,c.x-.078));
+    h=nearPart(h,rect3(glass,vec3f(.209,.022,.027),.012),3.);
+    h=nearPart(h,rect3(glass-vec3f(0,.018,0),vec3f(.204,.008,.021),.004),15.);
+    let ribX=s.x-.079*min(3.,round(s.x/.079));
+    let rib=vec3f(ribX,c.y+.088,q.z-.597+.33*s.x*s.x);
+    h=nearPart(h,rect3(rib,vec3f(.006,.041,.063),.004),2.);
+    // Folded solar collectors on the angled facets.
+    let edge=vec3f(rot(q.xy-vec2f(.465,.257),.838),q.z-.075);
+    let frame=octagon(edge.xz,vec2f(.102,.246-.38*edge.x),.044);
+    h=nearPart(h,max(frame,abs(edge.y)-.014),3.);
+    h=nearPart(h,max(frame+.008,abs(edge.y-.015)-.004),5.);
+    h=nearPart(h,rect3(vec3f(s.x-.424,s.y-.218,s.z+.488),vec3f(.086,.107,.11),.032),3.);
+    // The row of cooling fins seats into the angled edge of a dark casing.
+    let shutter=vec3f(q.x-.492,q.y-.178,q.z-.373);
+    let conduit=vec3f(shutter.x+.36*shutter.z+.56*shutter.y,shutter.y,shutter.z);
+    h=nearPart(h,rect3(conduit-vec3f(-.028,0,0),vec3f(.037,.037,.152),.008),3.);
+    h=nearPart(h,rect3(vec3f(conduit.x,abs(conduit.y)-.037,conduit.z),vec3f(.018,.004,.151),.003),2.);
+    let pitch=clamp(round(shutter.z/.042),-3.,3.);
+    h=nearPart(h,rect3(conduit-vec3f(.009,0,.042*pitch),vec3f(.009,.041,.005),.003),2.);
+    let side=dock(s);
+    return nearPart(h,side.x,side.y);
+}
 fn field(p:vec3f)->vec2f {
     let s=vec3f(abs(p.x),p.y,p.z);
     let q=podLocal(s);
     var h=vec2f(10.,0.);
-    let outer=max(length(q.xy)-.291,abs(q.z)-.586);
-    if outer<.11 {h=pod(q);} else {h.x=outer;}
-    // Two rigid stub wings with exposed front and rear lines and a swivel hub.
-    let wing=vec3f(s.x-.798,s.y+.055,s.z-.023);
-    h=nearPart(h,rect3(wing,vec3f(.269,.057,.319-.184*wing.x),.022),1.);
-    h=nearPart(h,rect3(vec3f(wing.x,wing.y,abs(wing.z)-.347+.184*wing.x),vec3f(.264,.026,.023),.011),4.);
-    h=nearPart(h,lathe(vec3f(wing.yz,wing.x-.109),.144,.158,.018),3.);
-    if s.x>.74 {return nearPart(h,s.x-.675,0.);}
-    let a=sculpt();
-    let r=.538+.05*a.z;
+    let outer=length(max(vec2f(0),vec2f(length(q.xy)-.273,abs(q.z)-.562)));
+    if outer<.08 {h=pod(q);} else {h.x=outer;}
+    let wing=vec3f(s.x-.799,s.y+.055,s.z-.023);
+    h=nearPart(h,rect3(wing,vec3f(.298,.038,.317-.16*wing.x),.012),2.);
+    h=nearPart(h,rect3(vec3f(wing.x,wing.y,abs(wing.z)-.333+.175*wing.x),vec3f(.274,.033,.042),.008),1.);
+    let axis=vec3f(wing.yz,wing.x-.13);
+    h=nearPart(h,lathe(axis,.107,.176,.009),3.);
+    h=nearPart(h,ring(axis,.11,.009,.016),4.);
+    h=nearPart(h,rect3(wing-vec3f(.034,.064,0),vec3f(.059,.043,.076),.019),2.);
+    // Infinite guard planes cast sawtooth penumbrae even when they never
+    // become primary hits. Keep each coarse distance finite in all axes.
+    if s.x>.837 {
+        let cargo=rect3(s-vec3f(0,-.041,-.156),vec3f(.671,.596,.77),.0);
+        let nose=rect3(s-vec3f(0,.333,1.231),vec3f(.489,.481,1.09),.0);
+        let tail=rect3(s+vec3f(0,0,1.47),vec3f(.56,.56,.884),.0);
+        return nearPart(h,min(cargo,min(nose,tail)),0.);
+    }
+    let r=.519+.05*sculpt().z;
     let trunk=vec3f(s.x,s.y+.089,s.z+.116);
-    let shell=octagon(trunk.xy,vec2f(r-.194*max(.0,s.z-.22),.53),.258);
-    let body=-soft(-shell,-abs(trunk.z)+.666-.46*abs(trunk.y),.14);
-    h=nearPart(h,body,1.);
-    h=nearPart(h,oval(s-vec3f(0,.182,-.181),vec3f(.567,.328,.761)),2.);
-    h=nearPart(h,rect3(s-vec3f(.506,.137,-.19),vec3f(.101,.101,.368),.086),5.);
-    h=nearPart(h,rect3(s-vec3f(0,.446,-.216),vec3f(.271,.064,.312),.062),1.);
-    h=nearPart(h,lathe(vec3f(s.x,s.z+.386,s.y-.514),.105,.019,.006),4.);
-    h=nearPart(h,ring(vec3f(s.x,s.z+.386,s.y-.534),.086,.007,.008),3.);
-    h=nearPart(h,rail(s,vec3f(.417,.29,-.632),vec3f(.451,.244,.272),.019,.027),4.);
-    h=nearPart(h,rect3(s-vec3f(.577,-.196,-.18),vec3f(.026,.089,.235),.016),3.);
-    h=nearPart(h,rect3(s-vec3f(.26,-.31,.381),vec3f(.119,.186,.086),.038),2.);
-    let flank=vec3f(s.x-.577,s.y-.016,s.z+.19);
-    h=nearPart(h,rect3(flank,vec3f(.037,.021,.355),.012),2.);
-    h=nearPart(h,rail(s,vec3f(.601,.102,.091),vec3f(.601,.102,-.462),.009,.009),3.);
-    h=nearPart(h,rail(s,vec3f(.453,-.49,-.48),vec3f(.437,-.427,.314),.029,.024),2.);
-    h=nearPart(h,rect3(vec3f(s.x-.364,s.y-.373,s.z+.221),vec3f(.046,.079,.22),.028),2.);
-    h=nearPart(h,rect3(vec3f(s.x-.518,s.y+.294,s.z+.211),vec3f(.028,.059,.165),.016),4.);
-    // Two rows of flush service hatches and a recessed-looking dorsal vent.
-    let dorsal=vec3f(s.x-.143,s.y-.507,s.z+.122);
-    h=nearPart(h,rect3(dorsal,vec3f(.092,.011,.126),.009),2.);
-    let hinge=vec3f(s.x-.212,s.y-.509,s.z+.355);
-    h=nearPart(h,rect3(hinge,vec3f(.042,.018,.051),.012),3.);
-    let latch=vec3f(s.x-.519,s.y+.258,s.z+.211);
-    let latchZ=latch.z-.047*clamp(round(latch.z/.047),-3.,3.);
-    h=nearPart(h,rect3(vec3f(latch.xy,latchZ),vec3f(.04,.068,.009),.004),3.);
-    let bay=vec3f(s.x,s.y+.394,s.z-.137-.49*trunk.y);
-    h=nearPart(h,rect3(bay,vec3f(.295,.235,.28),.054),3.);
+    let shell=octagon(trunk.xy,vec2f(r-.157*max(.0,s.z-.22),.529),.218);
+    let body=-soft(-shell,-abs(trunk.z)+.663-.364*abs(trunk.y),.074);
+    let bayCut=rect3(s-vec3f(.574,.193,-.151),vec3f(.165,.22,.437),.031);
+    h=nearPart(h,max(body,-bayCut),1.);
+    let roofBound=rect3(s-vec3f(0,.229,-.181),vec3f(.668,.327,.75),.0);
+    if roofBound<.096 {
+        let d=deck(p);
+        h=nearPart(h,d.x,d.y);
+    } else {h=nearPart(h,roofBound,0.);}
+    let wingPanel=vec3f(s.x-.754,p.y+.008,p.z-.014);
+    h=nearPart(h,rect3(wingPanel,vec3f(.093,.009,.256),.007),1.);
+    h=nearPart(h,rect3(wingPanel-vec3f(.01,.011,.183),vec3f(.056,.005,.039),.004),2.);
+    h=nearPart(h,rect3(wingPanel-vec3f(-.046,.017,.137),vec3f(.021,.008,.009),.005),3.);
+    // Recessed service pockets at the roots of the swept outriggers.
+    let socket=vec3f(s.x-.715,p.y+.066,p.z-.273);
+    h=nearPart(h,rect3(socket,vec3f(.084,.056,.023),.009),3.);
+    h=nearPart(h,rail(s,vec3f(.571,-.125,.341),vec3f(.869,-.079,.306),.013,.009),4.);
+    h=nearPart(h,rail(s,vec3f(.615,-.081,.379),vec3f(.935,-.076,.319),.009,.012),2.);
+    let vent=vec3f(s.x-.495,s.y+.276,s.z+.211);
+    let baffleZ=.041*clamp(round(vent.z/.041),-4.,4.);
+    h=nearPart(h,rect3(vent-vec3f(.047,0,baffleZ),vec3f(.011,.07,.007),.004),2.);
+    let box=vec3f(s.x,s.y+.384,s.z-.283-.487*trunk.y);
+    h=nearPart(h,rect3(box,vec3f(.304,.219,.18),.036),3.);
+    h=nearPart(h,rect3(box-vec3f(0,0,.168),vec3f(.271,.187,.023),.006),2.);
+    h=nearPart(h,rect3(s-vec3f(.514,-.274,-.214),vec3f(.029,.08,.214),.015),3.);
+    h=nearPart(h,rect3(s-vec3f(.45,-.177,.244),vec3f(.086,.094,.111),.025),2.);
+    h=nearPart(h,rail(s,vec3f(.447,-.478,-.438),vec3f(.445,-.414,.302),.017,.022),2.);
     if p.z> -.016 {
         let m=prow(s);
         h=nearPart(h,m.x,m.y);
+    } else {
+        let nose=rect3(s-vec3f(0,.333,1.231),vec3f(.489,.481,1.09),.0);
+        h=nearPart(h,nose,0.);
     }
     if p.z< -.33 {
         let d=drive(s);
         h=nearPart(h,d.x,d.y);
+    } else {
+        let tail=rect3(s+vec3f(0,0,1.47),vec3f(.56,.56,.884),.0);
+        h=nearPart(h,tail,0.);
     }
     return h;
 }
