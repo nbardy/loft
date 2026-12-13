@@ -2,6 +2,15 @@
 
 Loft is a sound GPU meta-engine: one compiler + one generic `wgpu` runner; all renderers, integrators, styles, culling, mesh baking, sculpting, and motion laws are forkable `.loft`/`.wgsl` modules in `stdlib/`.
 
+## Choose a renderer
+
+- Loft kinds with shapes and materials → `use stdlib::engines::realtime::{Realtime}`.
+- Imported meshes → `loft play model.glb` or `RasterPbr` for your own draw rows.
+- Distance field with a pigment shader → `field_study` for studio light or `field_cinema` for a custom lens and world. Finish with `film_present`.
+- Custom geometry and motion buffers → `realtime_aaa`. World ray hits and light callbacks → `cinema_pathtrace`.
+
+Run `loft context --guide engines` (or `loft docs engines`) for required inputs and examples. Use `loft context --section engines` for signatures.
+
 ## 1. Scene & Geometry Authoring
 - **Kinds & rows:** Declare `kind Name @Space (col: ty, ...)`; populate in `build { build for i in 0..n { emit Name(...) } }` or `import_table`. Column defaults (`r: m > 0m = 0.35m`) cut repetition.
 - **Unified `shape(q, n)` (preferred for multi-material heroes):** Write ONE CSG+material tree inside a `kind`:
@@ -29,7 +38,7 @@ kind Badge @World (at: p3@World, r: f > 0, a: p3@World, b: p3@World) {
 - Choose AA per pipeline. Prevent moiré and sub-pixel shimmer on SDF edges, foliage, fences, and textures with `stdlib/textures/{bandlimit_lod,micro_filter}` and `stdlib/materials/continuum` (`strength = 0.0` bypass). Dump full recipes via `loft context --guide bandlimit` (`docs/BANDLIMIT_AND_AA.md`).
 
 ## 3. Schedules, Direct Naga Shaders & Native `.glb`
-- For the renderer matrix and North Shore history see `docs/ENGINE_SELECTION.md`. For adaptive field lookdev and film, run `loft docs bandlimit`.
+- For adaptive field sampling during lighting edits and final renders, run `loft docs bandlimit`.
 - **Fork engines:** `loft fork engines/realtime my_engine.loft` (`woodblock`, `reference`, `act`, `roam`, `raster_pbr`).
 - **glTF 2.0 / `.glb`:** `loft still|bench|play model.glb` runs `stdlib/engines/raster_pbr.loft` (`RasterPbr`, `RasterPbrRt` for half-res RT reflections + 2-cascade CSM, `RasterPbrInstanced` for GPU frustum/Hi-Z/LOD culling).
 - **Direct Naga shaders:** Annotate `@compute(x, y, z)`, `@vertex`, or `@fragment` with `Table<Row>`, `Image<Fmt>`/`Image2D<Fmt>`/`StorageImage2D<Fmt>`, `Depth2D`, `Sampler`, `Tlas`. Schedule with `target`, `table(...)`, and `pass label reads [...] writes [...] { compute|dispatch|draw(...) }`.

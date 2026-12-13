@@ -8,7 +8,7 @@ A single-page map of Loft's flagship `stdlib/` capabilities, what to **import di
 
 ## 1. Flagship Systems — What to Use vs. What to Fork
 
-See [Choosing a Loft renderer](ENGINE_SELECTION.md) for the scene inputs, examples and North Shore compatibility notes. For procedural fields, try `field_cinema` with `quality=1, samples=4` while editing lighting and `quality=2, samples=8` for adaptive film. `loft docs bandlimit` gives the callback contract and matching fixed control.
+Run `loft docs engines` or open [Choosing a Loft renderer](ENGINE_SELECTION.md) for the scene inputs, examples and North Shore compatibility notes. For procedural fields, try `field_cinema` with `quality=1, samples=4` while editing lighting and `quality=2, samples=8` for adaptive film. `loft docs bandlimit` gives the callback contract and matching fixed control.
 
 ### A. Raymarched Shape- & Location-Aware Surface Detail (`stdlib/sdf/shape_detail.loft`)
 Never ship soft "smooth clay / vinyl" creatures or uniform tileable noise. Pair raymarched `Traced` SDFs (or `VolField`) with **`stdlib::sdf::shape_detail`** so silhouette displacement *and* PBR shading are driven by anatomy, joints, contacts, curvature, and gravity:

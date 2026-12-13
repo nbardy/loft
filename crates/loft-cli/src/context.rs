@@ -8,7 +8,7 @@ use loft_parse::{
 use std::{fmt::Write as _, fs, path::{Path, PathBuf}};
 
 const GUIDE: &str = include_str!("../../../docs/context.md");
-const USAGE: &str = "usage: loft context [--section core|bandlimit|pbr|engines|styles|passes|geometry|sculpt|cull|motion|all] [--guide TOPIC]\n       loft docs [TOPIC]  List guides and skills or read one. Try loft docs studies.";
+const USAGE: &str = "usage: loft context [--section core|bandlimit|pbr|engines|styles|passes|geometry|sculpt|cull|motion|all] [--guide TOPIC]\n       loft docs [TOPIC]  List guides and skills or read one. Try loft docs engines or loft docs studies.";
 
 macro_rules! skill {
     ($name:literal, $summary:literal) => {
@@ -19,6 +19,7 @@ macro_rules! skill {
 // Keep the listing and lookup together. The CLI also serves these outside the checkout.
 const TOPICS: &[(&str, &str, &str)] = &[
     ("quickstart", "Write and render a first scene", include_str!("../../../docs/LOFT_QUICKSTART.md")),
+    ("engines", "Choose a renderer by scene input and find a matching example", include_str!("../../../docs/ENGINE_SELECTION.md")),
     ("studies", "Compare shader balls, angles, lighting and variations", include_str!("../../../docs/STUDIES.md")),
     ("consumer", "Scene, material, crowd and audio modules", include_str!("../../../docs/LOFT_CONSUMER_CONTEXT.md")),
     ("bandlimit", "Coverage, periodic filtering and antialiasing", include_str!("../../../docs/BANDLIMIT_AND_AA.md")),
@@ -103,7 +104,7 @@ impl Section {
                 path.to_str(),
                 Some("textures/bandlimit_lod.loft" | "textures/micro_filter.loft" | "materials/continuum.loft")
             ),
-            Self::Engines => group("engines") || group("schedules") || group("integrators"),
+            Self::Engines => group("engines") || group("render") || group("schedules") || group("integrators"),
             Self::Motion => group("motion") || path == Path::new("engines/act.loft")
                 || path == Path::new("engines/roam.loft"),
             Self::Styles => group("styles") || group("materials") || group("post") || group("noise"),
@@ -156,13 +157,19 @@ pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
         }
         Command::Section(section) => {
             let cwd = std::env::current_dir().map_err(|e| Failure::Usage(e.to_string()))?;
-            let root = find_stdlib_root(&cwd)
-                .ok_or_else(|| Failure::Usage("cannot find the Loft workspace and its stdlib/".into()))?;
             let mut out = String::new();
             if matches!(section, Section::All | Section::Core) {
                 writeln!(out, "{}\n", GUIDE.trim_end()).unwrap();
                 core(&mut out);
             }
+            // A standalone binary still carries the authoring guide and compiler vocabulary.
+            let Some(root) = find_stdlib_root(&cwd) else {
+                if matches!(section, Section::Core) {
+                    println!("{out}Public signatures unavailable because Loft could not find stdlib/. Run `loft docs` for embedded guides.");
+                    return Ok(());
+                }
+                return Err(Failure::Usage("cannot find the Loft workspace and its stdlib/".into()));
+            };
             if matches!(section, Section::All | Section::Passes) {
                 writeln!(out, "Raster passes: {}\n", loft_passes::GPU_ORDER.join(" ")).unwrap();
             }
@@ -171,7 +178,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
             if matches!(section, Section::Core) {
                 out.push_str("## Explore stdlib & docs (on demand)\n\n");
                 out.push_str("- Pull scoped stdlib signatures: `loft context --section bandlimit|pbr|engines|styles|passes|geometry|sculpt|cull|motion|all`\n");
-                out.push_str("- Pull deep markdown guides (works from any repo): `loft context --guide list|bandlimit|continuum|micro|bsdf|consumer|studies`\n");
+                out.push_str("- Pull deep markdown guides (works from any repo): `loft context --guide list|bandlimit|continuum|micro|bsdf|consumer|studies|engines`\n");
                 out.push_str("- Fork any module locally: `loft fork engines/realtime my_engine.loft` (or browse `stdlib/`)\n");
                 out.push_str("- Deep guides on disk: `docs/BANDLIMIT_AND_AA.md`, `docs/CORE_RENDERS.md`, `docs/SOTA_BSDF_MODULES.md`, `docs/FAL_PATINA_IMPORT.md`, `docs/PHILOSOPHY.md`\n");
             }

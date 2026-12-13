@@ -27,6 +27,8 @@ For a larger 3D example, compare the [retro and modern Serenity studies and the 
 ```sh
 tools/dev.sh build loft-cli --fast
 target/lab/loft docs                       # List guides and skills
+target/lab/loft context                    # Includes a short renderer guide
+target/lab/loft context --guide engines    # Also available as loft docs engines
 target/lab/loft context --guide studies    # Also available as loft docs studies
 tools/gpu_lock.sh target/lab/loft still stdlib/engines/capsules.loft out/capsules.png --t 4 --set count=20
 ```

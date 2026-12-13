@@ -216,7 +216,7 @@ fn exec_sibling(name: &str, subcommand: &str, args: &[String]) -> Result<ExitCod
 }
 
 const HELP: &str = "usage: loft build|check|show|still|play|bench|clip|gate|load|render|profile|controls|fmt|fork|docs|context|diff|lint
-  loft docs [TOPIC]    List guides and skills or read one. Try loft docs studies.
+  loft docs [TOPIC]    List guides and skills or read one. Try loft docs engines or loft docs studies.
   loft context         Authoring reference and public signatures. See loft context --help.";
 
 fn dispatch(mut args: Vec<String>) -> Result<ExitCode, Failure> {

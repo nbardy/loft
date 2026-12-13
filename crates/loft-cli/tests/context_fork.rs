@@ -26,6 +26,9 @@ fn context_is_compact_and_every_loft_fence_checks() {
     assert!(context.starts_with("# Loft authoring context\n"));
     assert!(context.contains("loft context --section bandlimit|pbr|engines|styles|passes|geometry|sculpt|cull|motion|all"));
     assert!(context.contains("loft context --guide list|bandlimit|continuum|micro|bsdf|consumer"));
+    let intro = |text: &str| context.lines().take(15).any(|line| line.contains(text));
+    assert!(intro("loft context --guide engines"));
+    assert!(intro("field_cinema"));
     assert!(context.contains("docs/BANDLIMIT_AND_AA.md"));
     assert!(context.contains("docs/CORE_RENDERS.md"));
 
@@ -38,6 +41,9 @@ fn context_is_compact_and_every_loft_fence_checks() {
     assert!(bandlimit_guide.contains("mc_edge"));
     let guide_list = stdout(run(outside.path(), &["context", "--guide", "list"]));
     assert!(guide_list.contains("bandlimit"));
+    let engines = stdout(run(outside.path(), &["context", "--section", "engines"]));
+    assert!(engines.contains("pub schedule field_cinema("));
+    assert!(engines.contains("pub schedule Realtime"));
     let bandlimit_sec = stdout(run(outside.path(), &["context", "--section", "bandlimit"]));
     assert!(bandlimit_sec.contains("pub fn bl_wave_gain("));
     assert!(bandlimit_sec.contains("pub fn mc_edge("));
@@ -96,12 +102,13 @@ fn docs_and_context_ship_the_study_guide_and_every_repo_skill() {
     let list = read(&["docs"]);
     assert_eq!(list, read(&["context", "--guide", "list"]));
     let check = |topic: &str, source: &Path| {
-        assert!(list.split_whitespace().any(|word| word == topic), "missing topic {topic}");
+        assert!(list.lines().any(|line| line.split_whitespace().next() == Some(topic)), "missing topic {topic}");
         let expected = fs::read_to_string(source).unwrap();
         assert_eq!(read(&["docs", topic]), expected);
         assert_eq!(read(&["context", "--guide", topic]), expected);
     };
     let root = Path::new(ROOT);
+    check("engines", &root.join("docs/ENGINE_SELECTION.md"));
     check("studies", &root.join("docs/STUDIES.md"));
     for entry in fs::read_dir(root.join(".agents/skills")).unwrap() {
         let dir = entry.unwrap().path();
