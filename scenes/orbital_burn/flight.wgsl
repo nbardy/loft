@@ -41,7 +41,9 @@ fn filmSample(uv:vec2f,t:f32)->FilmSample {
     // Evaluate the impact parameter directly. The usual b*b-dot(eye,eye)
     // form loses the vanishing ship to cancellation late in the launch.
     let center=eye+rd*closest;
-    let chord=2.7*2.7-dot(center,center);
+    fieldRadius=2.7;
+    filmExtraSteps=24;
+    let chord=fieldRadius*fieldRadius-dot(center,center);
     var cone=FilmCone(1.e6,1.e6);
     var normal=vec3f(0.);
     var region=0.;

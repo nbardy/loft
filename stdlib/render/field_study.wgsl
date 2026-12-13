@@ -28,6 +28,9 @@ fn filmSample(screenPos:vec2f,time:f32)->FilmSample {
     let uv=rot(screenPos,fieldRoll());
     let cam={{EYE}}();
     let aim={{AIM}}();
+    // aim.xyz shifts the lens target. The field stays at the origin.
+    fieldRadius=aim.w;
+    filmExtraSteps=24;
     let back=vec3f(sin(cam.x)*cos(cam.y),sin(cam.y),cos(cam.x)*cos(cam.y));
     let side=vec3f(cos(cam.x),0,-sin(cam.x));
     let ro=aim.xyz+cam.w*back;

@@ -34,7 +34,8 @@ fn ground(rd:vec3f,uv:vec2f)->vec3f {
     let ray=skySphere(rd,axis,earthRadius,.0007);
     let dist=dot(rd,axis)-sqrt(1.-earthRadius*earthRadius);
     let sun=sunRay();
-    let night=nightSky(rd);
+    var night=vec3f(0.);
+    if ray.w<1. {night=nightSky(rd);}
     let skyTint=vec3f(.063,.248,.593);
     let rim=exp(-abs(dist)*327.);
     let halo=exp(-abs(dist)*71.);

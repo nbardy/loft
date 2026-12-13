@@ -3,12 +3,18 @@
 @group(0) @binding(0) var<storage,read_write> samples:array<vec4f>;
 @group(0) @binding(1) var<storage,read_write> calls:array<u32>;
 var<private> queries:u32;
+var<private> lightQueries:u32;
+var<private> azimuth:f32;
+var<private> finiteWire:bool;
 const PITCH=1./80.;
 fn field(p:vec3f)->vec2f {
     queries++;
     let a=vec2f(length(p-vec3f(-.284,.02,0))-.33,1.);
     let b=nearPart(a,length(p-vec3f(.3,-.065,.06))-.247,2.);
-    let wire=length(vec2f(p.x+.37*p.y-.048,p.z-.38))-.003;
+    // Preserve the original infinite wire for the camera regression. All
+    // lighting layers share the same finite endpoints outside frame.
+    let y=select(p.y,clamp(p.y,-.68,.68),finiteWire);
+    let wire=length(vec3f(p.x+.37*y-.048,p.z-.38,p.y-y))-.003;
     return nearPart(b,wire,3.);
 }
 fn pigment(p:vec3f,n:vec3f,v:vec3f,id:f32,fp:f32)->Coat {
@@ -16,7 +22,7 @@ fn pigment(p:vec3f,n:vec3f,v:vec3f,id:f32,fp:f32)->Coat {
     if id==2. {return Coat(vec3f(.92,.65,.42),n,.17,.96,vec3f(0));}
     return Coat(vec3f(.36,.48,.62),n,.32,.47,vec3f(0));
 }
-fn frameRig()->vec4f {return vec4f(0.,-.61,0.,1.);}
+fn frameRig()->vec4f {return vec4f(0.,-.61+azimuth,0.,1.);}
 fn lensSettings()->vec4f {return vec4f(0.,0.,1.,.7);}
 fn fieldLight(n:vec3f,r:vec3f,rough:f32)->FieldLight {
     let sky=mix(vec3f(.06,.09,.22),vec3f(.62,.86,1.1),smoothstep(-.3,.8,r.y));
@@ -38,7 +44,10 @@ fn filmSample(uv:vec2f,t:f32)->FilmSample {
             let b=vec2f(.0002,-.0002);
             let n=normalize(b.xyy*field(p+b.xyy).x+b.yyx*field(p+b.yyx).x
                           +b.yxy*field(p+b.yxy).x+b.xxx*field(p+b.xxx).x);
-            return FilmSample(lighting(p,n,-rd,s.y,PITCH),n,s.y,d,PITCH,filmRisk(cone,n,rd,true));
+            let before=queries;
+            let rgb=lighting(p,n,-rd,s.y,PITCH);
+            lightQueries+=queries-before;
+            return FilmSample(rgb,n,s.y,d,PITCH,filmRisk(cone,n,rd,true));
         }
         cone=filmPass(cone,s.x,PITCH);
         d+=.88*s.x;
@@ -69,4 +78,26 @@ fn evaluate(@builtin(global_invocation_id) gid:vec3u) {
         samples[i]=filmIntegrate(gid.xy,uv,PITCH,0.,1.,vec2f(-.5,.5),cap,mode);
     }
     calls[i]=queries;
+}
+
+// Matched camera and moving light at eight exposures. The first layer
+// allows 160 extra ordinary steps, the second uses the previous budgets,
+// followed by the bounded film and the two lookdev walks. Exclude primary queries.
+@compute @workgroup_size(8,8)
+fn transport(@builtin(global_invocation_id) gid:vec3u) {
+    filmMode=select(3,1,gid.z>=3u);
+    finiteWire=true;
+    // Furthest endpoint is (.2996,-.68,.38), length .835 plus radius .003.
+    if gid.z==2u || gid.z==4u {fieldRadius=.86;filmExtraSteps=24;}
+    if gid.z==0u {filmExtraSteps=160;}
+    let uv=(vec2f(gid.xy)+.5-vec2f(80,40))*vec2f(PITCH,-PITCH);
+    var sum=vec3f(0.);
+    for(var j=0;j<8;j++){
+        let delta=filmOffset(gid.xy,j,8);
+        azimuth=delta.z*1.8;
+        sum+=filmSample(uv+delta.xy*PITCH,delta.z).rgb;
+    }
+    let i=(gid.z*80u+gid.y)*160u+gid.x;
+    samples[i]=vec4f(sum/8.,8.);
+    calls[i]=lightQueries;
 }

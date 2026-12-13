@@ -29,3 +29,7 @@ The predicted visual failure was a polished wood pattern if every band got the s
 3. Moving the small rotations into the middle of the seven backward trajectory steps let the shear stretch and break them. Extra ice forms along selected jet streaks. This kept the big eye while turning the surrounding curls into irregular filaments. Use this bake for a fixed weather system that turns with the planet. It does not evolve over the course of a shot.
 
 In the final raw material, adjacent columns differed on average by 4.18 byte values inside the image and by 3.72 across the wrap. Both outer latitude rows were constant across all longitudes. Two consecutive runs were byte-identical with Apple Clang on the test Mac. Other math libraries can round transcendental functions differently.
+
+## Lighting the packed map
+
+Run [packWeather](weather.js) on the raw RGB. The packed table has eleven levels. The low and high nibbles of alpha are the east and south components of the negative height gradient respectively, with 8 representing zero. Project them onto the local sun before filtering. The camera and glossy rays use the same light and different pixel footprints. Earlier players stored one diagonal difference in alpha, so regenerate weather.bin together with the shader plan. See the [matched orbital views](../../docs/research/ORBITAL_LIGHT.md).

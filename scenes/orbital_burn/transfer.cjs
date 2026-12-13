@@ -16,7 +16,15 @@ function computeTransfer({vertex,faces,ranges}) {
   const directions=[]
   for(let i=0;i<probes;i++) {
     const y=1-(i+.5)*2/probes, r=sqrt(1-y*y), phi=i*2.39996323
-    directions.push([r*cos(phi),y,r*sin(phi)])
+    // Soften the planet's cap by one probe spacing at its boundary.
+    const planet=max(0,min(1,.5-2.5*(y+sqrt(1-.936*.936))))
+    directions.push([r*cos(phi),y,r*sin(phi),planet])
+  }
+  const key=[]
+  for(let j=0;j<8;j++) {
+    const a=j*.18, y=.44*cos(a)+.567*sin(a), z=.567*cos(a)-.44*sin(a)
+    // The orbit tangent is orthogonal to the key at every sample.
+    for(const s of [-.058,.058]) key.push([-.73,y+s*z,z-s*y])
   }
   function stamp() {
     cells.fill(0)
@@ -54,41 +62,54 @@ function computeTransfer({vertex,faces,ranges}) {
       const a=i*6, k=i*11, p=positions
       const x=80+48*p[a],y=56+48*p[a+1],z=128+48*p[a+2]
       const nx=p[a+3],ny=p[a+4],nz=p[a+5]
-      for(let side=0;side<2;side++) {
-        const sign=side?-1:1, start=offset+(2*i+side)*step
-        const ox=x+1.56*nx*sign,oy=y+1.56*ny*sign,oz=z+1.56*nz*sign
-        // Four moving-key visibility samples across the orbit, two taps
-        // each to soften shadow movement on spars narrower than a voxel.
-        let lit=0
-        for(let j=0;j<4;j++) {
-          const angle=j*.44, dx=-.73,dy=.44*cos(angle)+.567*sin(angle),dz=.567*cos(angle)-.44*sin(angle)
-          const visible=(ray(ox,oy,oz,dx,dy-.042,dz,75)<0)+(ray(ox,oy,oz,dx,dy+.042,dz,75)<0)
-          transfer[start+4+j]=127.5*visible
-          lit+=visible*max(0,sign*(nx*dx+ny*dy+nz*dz))*.125
-        }
-        const j=(i*2+side)*4
-        const lum=.115+.135*max(0,-sign*ny)+lit*1.65
-        for(let c=0;c<3;c++) source[j+c]=lum*(vertex[k+6+c]/255)**2
-        source[j+3]=[0,1,.6,0][vertex[k+10]]
+      // A solar tap illuminates only one side of an opaque plate. Classify
+      // each offset independently so a penumbra can straddle the terminator.
+      let lit0=0,lit1=0,bits0=0,bits1=0
+      for(let j=0;j<key.length;j++) {
+        const [dx,dy,dz]=key[j], d=nx*dx+ny*dy+nz*dz
+        const h=d<0?-1.56:1.56
+        if(ray(x+h*nx,y+h*ny,z+h*nz,dx,dy,dz,75)>=0) continue
+        if(d<0){lit1-=d;bits1+=1<<(j&~1)}
+        else {lit0+=d;bits0+=1<<(j&~1)}
       }
-      let free0=0,free1=0
+      let free0=0,free1=0,planet0=0,planet1=0,total0=0,total1=0
       for(let q=0;q<probes;q++) {
-        const [dx,dy,dz]=directions[q], d=dx*nx+dy*ny+dz*nz
+        const [dx,dy,dz,planet]=directions[q], d=dx*nx+dy*ny+dz*nz
         const h=d<0?-1.55:1.55, weight=abs(d)*4/probes
         const id=ray(x+nx*h,y+ny*h,z+nz*h,dx,dy,dz,34)
         const l=i*probes+q
         weights[l]=d<0?-weight:weight
+        if(d<0) total1+=weight
+        else total0+=weight
         if(id<0) {
           links[l]=-1
-          if(d<0) free1+=weight
-          else free0+=weight
+          if(d<0){free1+=weight;planet1+=planet*weight}
+          else {free0+=weight;planet0+=planet*weight}
         } else {
           const r=id*6
           links[l]=2*id+Number(dx*p[r+3]+dy*p[r+4]+dz*p[r+5]>0)
         }
       }
-      transfer[offset+i*16]=Math.round(255*min(1,free0))
-      transfer[offset+i*16+8]=Math.round(255*min(1,free1))
+      // Renormalize the discrete cosine quadrature per hemisphere. On an
+      // unobstructed plate the ambient visibility must be exactly one.
+      const inv0=total0?1/total0:0,inv1=total1?1/total1:0
+      for(let l=i*probes;l<(i+1)*probes;l++) weights[l]*=weights[l]<0?inv1:inv0
+      for(let side=0;side<2;side++) {
+        const start=offset+(2*i+side)*step, j=(i*2+side)*4
+        const free=side?free1*inv1:free0*inv0, planet=side?planet1*inv1:planet0*inv0
+        const bits=side?bits1:bits0, lit=(side?lit1:lit0)/key.length
+        transfer[start]=Math.round(255*free)
+        transfer[start+4]=bits&255
+        transfer[start+6]=bits>>8
+        transfer[start+7]=Math.round(255*planet)
+        // Only the open part of the sphere supplies ambient irradiance.
+        // Closed cavities still receive the second bounce and reactor light.
+        const sky=free-planet
+        source[j]=(.094*sky+.313*planet+lit*1.65)*(vertex[k+6]/255)**2
+        source[j+1]=(.115*sky+.242*planet+lit*1.65)*(vertex[k+7]/255)**2
+        source[j+2]=(.176*sky+.185*planet+lit*1.65)*(vertex[k+8]/255)**2
+        source[j+3]=[0,1,.6,0][vertex[k+10]]
+      }
     }
     // Bake two bounces of surface color and a separate drive irradiance
     // coefficient. The compact table stores RGB plus an extra scalar below.
@@ -114,12 +135,7 @@ function computeTransfer({vertex,faces,ranges}) {
     for(let j=0;j<count;j++) {
       const k=offset+j*step
       for(let c=0;c<3;c++) transfer[k+1+c]=Math.round(255*min(1,sqrt(output[4*j+c])))
-      // Pack each visibility tap in two bits in slot 4.
-      let bits=0
-      for(let c=0;c<4;c++) bits|=Math.round(transfer[k+4+c]/127.5)<<(c*2)
-      transfer[k+4]=bits
       transfer[k+5]=Math.round(255*min(1,sqrt(output[4*j+3])))
-      transfer[k+6]=0;transfer[k+7]=0
     }
   }
   return transfer

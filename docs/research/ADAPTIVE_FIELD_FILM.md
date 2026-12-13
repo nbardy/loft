@@ -55,6 +55,8 @@ At nearly identical field counts, adaptive eight halves the RMS error of fixed f
 
 The first version stopped after two centered samples when both hit the same thin emitter. The worst absolute channel error occurred at (78,25) and reached 1.556. The initial probe now checks a point 0.85 footprint widths behind the surface, reusing the ambient occlusion loop. An inconsistent region or insufficient interior depth requests full coverage. With an eight-sample cap this increased the work by 4,821 field queries and reduced peak error to 0.950 and RMS error from 0.02574 to 0.02004. Bright highlights on the metal still dominate the worst errors.
 
+The [follow-up lighting study](ORBITAL_LIGHT.md) isolates light transport at fixed sampling and renders the actual flight background independently of the hull.
+
 ## What remains unverified
 
 Chrome with SwiftShader created all ten WebGPU pipelines in the final orbital player. Earlier attempts to render the full procedural still and moving hull on that software adapter lost the device during the first buffer readback. The hardware job timed out in the queue before rendering. Full-hull image quality, temporal stability and GPU speed remain unmeasured. The Play button uses a separate mesh preview and cannot validate the procedural path. Use the [same-shot study](../../scenes/orbital_burn/README.md#compare-the-same-shot) on a hardware adapter to check glints, thin coverage, exposure and motion before choosing a production cap.

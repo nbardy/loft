@@ -29,6 +29,18 @@ const maxLightShift=.00065;
 fn nearbyDirection(a:vec3f,b:vec3f,tolerance:f32)->bool {
     return dot(a-b,a-b)<sq(tolerance);
 }
+// Use the camera's origin-centered sphere only when it encloses every
+// blocker. Zero leaves unbounded fields on the full walk. The cone clears
+// the scene after the larger root of |p+t*l|^2=(radius+spread*t)^2.
+// Include the maximum reflection hit tolerance, even on the final step.
+fn fieldExit(p:vec3f,l:vec3f,spread:f32,limit:f32,pad:f32)->f32 {
+    if fieldRadius<=0. || spread>=1. {return limit;}
+    let radius=fieldRadius+pad;
+    let a=1.-spread*spread;
+    let b=dot(p,l)-radius*spread;
+    let c=dot(p,p)-radius*radius;
+    return min(limit,(sqrt(max(0.,b*b-a*c))-b)/a);
+}
 // X is the original visibility integral. Y estimates spare clearance
 // along a fully traversed, unoccluded path. A penumbra, contact or
 // exhausted step budget always requires another visibility query.
@@ -37,7 +49,16 @@ fn fieldCone(p:vec3f,l:vec3f,source:f32,maxSteps:i32,measure:bool)->vec2f {
     var t=.0028;
     var previous=0.;
     var reach=.0035;
-    for(var i=0;i<maxSteps;i++){
+    let tier=select(0,filmTier(),frameRig().x==0.);
+    let limit=maxSteps+select(0,filmExtraSteps,tier==2);
+    var end=4.8;
+    if tier>0 {
+        // A reused clear path must also enclose the neighboring receiver
+        // and its light-direction uncertainty beyond the final probe.
+        let spread=source+select(0.,maxLightShift,measure);
+        end=fieldExit(p,l,spread,end,select(.0027,reach,measure));
+    }
+    for(var i=0;i<limit && t<=end;i++){
         let probe=field(p+l*t);
         let d=probe.x;
         // A skipped object's acceleration bound can advance a ray. Treating
@@ -50,15 +71,15 @@ fn fieldCone(p:vec3f,l:vec3f,source:f32,maxSteps:i32,measure:bool)->vec2f {
             let spread=source+maxLightShift;
             // There is no next probe beyond the trace limit, so the last
             // sample must cover the entire remaining interval on its own.
-            let forward=select(.5*stride,4.8-t,t+stride>4.8);
+            let forward=select(.5*stride,end-t,t+stride>end);
             let gap=d-t*spread-(1.+spread)*max(.5*previous,forward);
             reach=min(reach,gap);
             previous=stride;
         }
         t+=stride;
-        if t>4.8 || vis<.006 {break;}
+        if vis<.006 {break;}
     }
-    return vec2f(smoothstep(0.,1.,vis),select(0.,reach,measure && t>4.8 && vis>=1.));
+    return vec2f(smoothstep(0.,1.,vis),select(0.,reach,measure && t>end && vis>=1.));
 }
 fn fieldVisibility(p:vec3f,l:vec3f,source:f32,maxSteps:i32)->f32 {
     return fieldCone(p,l,source,maxSteps,false).x;
@@ -72,7 +93,11 @@ fn fieldFresnel(c:Coat,v:vec3f)->vec3f {
 // RGB is the hit radiance; alpha is the weight in the environment integral.
 fn fieldReflection(o:vec3f,r:vec3f,fp:f32,rough:f32,l:vec3f)->vec4f {
     var t=.003;
-    for(var i=0;i<52;i++){
+    let tier=select(0,filmTier(),frameRig().x==0.);
+    let limit=52+select(0,filmExtraSteps,tier==2);
+    var end=3.8;
+    if tier>0 {end=fieldExit(o,r,0.,end,.0027);}
+    for(var i=0;i<limit && t<=end;i++){
         let q=o+t*r;
         let hit=field(q);
         let footprint=fp+t*sq(rough)*.31;
@@ -109,7 +134,6 @@ fn fieldReflection(o:vec3f,r:vec3f,fp:f32,rough:f32,l:vec3f)->vec4f {
             return vec4f(min(secondary,vec3f(12.)),1./(1.+footprint*16.));
         }
         t+=max(hit.x,.25*stepSize)*.74;
-        if t>3.8 {break;}
     }
     return vec4f(0.);
 }

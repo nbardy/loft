@@ -1,4 +1,10 @@
 // Shape operations and surface response shared by still and moving field shots.
+// Origin-centered outer bound shared by the camera and secondary rays.
+// Zero leaves transport unbounded for callers without a declared sphere.
+var<private> fieldRadius:f32;
+// A camera with a tight escape bound can spend the saved work on
+// unresolved film rays. Zero keeps the original walk budget.
+var<private> filmExtraSteps:i32;
 fn rot(p:vec2f,a:f32)->vec2f {return p*cos(a)+vec2f(-p.y,p.x)*sin(a);}
 fn sq(x:f32)->f32 {return x*x;}
 fn soft(a:f32,b:f32,k:f32)->f32 {

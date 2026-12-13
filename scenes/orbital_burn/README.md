@@ -1,6 +1,6 @@
 # Serenity · Orbital burn
 
-[Open the offline film](../../design_docs/screen_studies/orbital.html) · [Gallery](../../design_docs/screen_studies/index.html) · [Hinges](drive.md) · [Planet](weather.md) · [Sound](sound.md)
+[Open the offline film](../../design_docs/screen_studies/orbital.html) · [Gallery](../../design_docs/screen_studies/index.html) · [Hinges](drive.md) · [Planet](weather.md) · [Lighting comparison](../../docs/research/ORBITAL_LIGHT.md) · [Sound](sound.md)
 
 Open the downloaded HTML in Chrome. It contains the scene, the weather bake and the score. Toggle **Weathered** and **Chrome** to compare the same retro hull, camera pose and drive opening. A finish switch keeps the clock where it was. Press **Play** for a live software preview. The poster shows frame 32. Play from the poster starts at the beginning. Choose **Iris** to watch the eight leaves unfold, or **Jump** to go to the shock front. Space toggles playback. The arrow keys step one frame, Shift with an arrow steps a second, M controls sound and F switches to full screen.
 
@@ -18,7 +18,7 @@ Both finishes preserve the bridge, red collar, inset windows, docked shuttles, e
 | Render with Loft, film | 1440 × 624 with a cap of eight samples, or 1200 × 520 with a cap of four in fast mode | Traces the [original retro field](../serenity/form.wgsl) and [finish](../serenity/finish.wgsl). Direct shadows, reflected rays, environment and heat follow the current pose. |
 | Render with Loft, current frame | 960 × 416 adaptive lookdev up to four, 1920 × 832 adaptive up to sixteen or fixed sixteen | Same Loft field and light transport as the film. Save the frame to compare at full resolution. |
 
-The instant mesh preview runs without WebGPU. Its smaller sky pass, moving link geometry, reflections and cockpit interior are approximations. The two-sided [bake](transfer.cjs) interpolates open and closed poses and key visibility at four orbital positions. The player can skip frames to stay on the audio clock. Use the arrows to inspect ignition at frame 312.
+The instant mesh preview runs without WebGPU. Its smaller sky pass, moving link geometry, reflections and cockpit interior are approximations. The two-sided [bake](transfer.cjs) interpolates open and closed poses and key visibility at eight orbital positions. The player can skip frames to stay on the audio clock. Use the arrows to inspect ignition at frame 312.
 
 **Render with Loft** requires a WebGPU adapter. Film mode bakes all 432 frames into a compressed cache, then enables playback. Keep the tab open. The cache lives in memory until reload. Each finish has its own cache. A single still is the quickest way to check your adapter.
 
@@ -70,6 +70,10 @@ Append `--chrome` for the polished variant, which adds a -chrome suffix. The def
 The first preview scaled a 1200 × 520 raster to 960 × 416. The new resolve explicitly averages four samples, including transparent samples at silhouettes. The instant preview uses the same vertices and depth tests under both finishes. At frames 20, 232 and 298, the two coverage masks matched at every pixel. Respectively 1651, 2584 and 1791 pixels had partial coverage. With direct visibility unchanged, disabling both indirect color and core return changed 21,557 of 58,125 covered pixels at frame 298 by more than two RGB levels on average.
 
 The old preview switched on a fixed-width stroke just before the shock. The charge now starts with a pilot jet. At frames 255, 267, 278, 289 and 298 the projected nozzle-to-tip distance is 62, 128, 253, 375 and 423 pixels at 1200 × 520. The jet falls back to 43 pixels during the hush. Increasing the length and opening angle together leaves enough space for bright compression bands and a violet shear layer.
+
+## Light and atmosphere
+
+The [matched study](../../docs/research/ORBITAL_LIGHT.md) isolates the compiled sky shader, compares the preview at the same four poses and measures lighting queries at fixed camera sampling. The preview now separates light from the visible planet and sky. The orbital shader shares the cloud, ring shadow and atmosphere calculation between camera and glossy reflections. Rebuild both the light transfer and packed weather when updating from a previous player.
 
 ## Loft lessons
 

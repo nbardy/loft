@@ -20,29 +20,43 @@ function makeHorizon(weatherRGBA) {
   const pen = surface.getContext('2d', {alpha:false});
   let plate;
 
-  // Apply the palette once per mip texel. This leaves headroom for relief
-  // brighter than one while retaining four-byte sampling in the inner loop.
+  // RGB is linear. Keep the two slope nibbles unfiltered until they
+  // have been projected onto the light in the receiving chart.
   const deck = new Uint32Array(weatherRGBA.length/4);
   for (let i=0; i<deck.length; i++) {
-    const k=i*4, base=weatherRGBA[k]/255, ice=weatherRGBA[k+1]*(.71/255);
-    const cool=weatherRGBA[k+2]/255, gain=178*(.56+.88*weatherRGBA[k+3]/255);
+    const k=i*4, base=weatherRGBA[k]/255, ice=weatherRGBA[k+1]*(.82/255);
+    const cool=weatherRGBA[k+2]/255;
     const r=.092+.908*base+cool*(-.074-.411*base);
     const g=.021+.699*base+cool*(.011-.048*base);
     const b=.009+.371*base+cool*(.093+.452*base);
-    deck[i]=((r+(1-r)*ice)*gain+.5)|(((g+(.95-g)*ice)*gain+.5)<<8)|(((b+(.88-b)*ice)*gain+.5)<<16);
+    deck[i]=((r+(.98-r)*ice)*178+.5)|(((g+(.977-g)*ice)*178+.5)<<8)
+           |(((b+(1-b)*ice)*178+.5)<<16)|(weatherRGBA[k+3]<<24);
   }
-  // Two 8-bit lanes at a time with one vacant byte for each product.
   function lerp(a,b,f) {
     const rb=(((a&0xff00ff)*(256-f)+(b&0xff00ff)*f+0x800080)>>>8)&0xff00ff;
-    const g=(((a&0xff00)*(256-f)+(b&0xff00)*f+0x8000)>>>8)&0xff00;
-    return rb|g;
+    const ga=((((a>>>8)&0xff00ff)*(256-f)+((b>>>8)&0xff00ff)*f+0x800080)>>>8)&0xff00ff;
+    return rb|(ga<<8);
   }
-  function readDeck(u,v,level) {
+  function relight(word,u,v) {
+    const value=128.5+u*(((word>>>24)&15)-8)+v*((word>>>28)-8);
+    return (word&0xffffff)|(min(255,max(0,value))<<24);
+  }
+  function readDeck(u,v,level,du,dv) {
     const w=2048>>level,h=w>>1,base=((2097152-w*h)*4/3)|0;
     const x=u*w-.5, y=max(0,min(h-1,v*h-.5));
     const i=floor(x),j=y|0,fu=((x-i)*256)|0,fv=((y-j)*256)|0;
     const a=i&(w-1),b=(i+1)&(w-1),p=base+j*w,q=p+(j<h-1?w:0);
-    return lerp(lerp(deck[p+a],deck[p+b],fu),lerp(deck[q+a],deck[q+b],fu),fv);
+    return lerp(lerp(relight(deck[p+a],du,dv),relight(deck[p+b],du,dv),fu),
+                lerp(relight(deck[q+a],du,dv),relight(deck[q+b],du,dv),fu),fv);
+  }
+  // Integrate the finite shell once per view cosine, rather than evaluating
+  // three exponentials for each planet pixel. Match shellAirMass in Loft.
+  const air=new Float32Array(4097*3);
+  for(let j=0;j<=4096;j++) {
+    const nv=j/4096, mass=2.0026/(sqrt(nv*nv+.0026*2.0026)+nv);
+    air[3*j]=exp(-.014*mass);
+    air[3*j+1]=exp(-.024*mass);
+    air[3*j+2]=exp(-.040*mass);
   }
   const ring = new Float32Array(4096*4);
   for(let i=0;i<4096;i++) {
@@ -101,6 +115,7 @@ function makeHorizon(weatherRGBA) {
     const [fx,fy,fz]=front, [sx,sy,sz]=sun;
     const py=poleY*co+poleZ*so,pz=poleZ*co-poleY*so;
     const sunlight=poleX*sx+py*sy+pz*sz;
+    const ux=sy*pz-sz*py, uy=sz*poleX-sx*pz, uz=sx*py-sy*poleX;
     const invSun=1/(sunlight<0?min(-.001,sunlight):max(.001,sunlight));
     const my=moonY*co+moonZ*so,mz=moonZ*co-moonY*so;
     const pitch=tangent/h, feather=max(.0005,pitch*.61);
@@ -120,9 +135,17 @@ function makeHorizon(weatherRGBA) {
         let r=0,g=0,b=0;
         if(limb<feather) {
           const iy=ry*co-rz*so,iz=ry*so+rz*co;
-          const gas=.68+.19*sin(7.3*rx-8.5*iy+5.1*iz)+.13*sin(31*iy+21*iz+13*rx);
-          const veil=gas+3*gas*gas*gas*max(0,1-3.1*abs(rx+.32*iy-.11*gas))**2;
-          r=.003*veil; g=.006*veil; b=.012*veil;
+          // Keep the same dark lane and broad stellar band in the orbit frame.
+          const wide=.36*sin(7.3*rx-8.5*iy+5.1*iz);
+          const cloud=.37*sin(31*iy+21*iz+13*rx);
+          const gas=wide+.52*cloud+.074*sin(97*rx-85*iy+57*iz);
+          const d=rx+.32*iy-.11*gas-.053;
+          const band=1/(1+101*d*d), gap=max(0,1-25*abs(d-.038-.043*cloud));
+          const core=band*(1-.81*gap*gap)*max(.06,.84+1.24*gas);
+          const warm=min(1,max(0,.38+1.4*wide)),veil=.92+.67*gas;
+          r=.0017*veil+(.008+.018*warm)*core;
+          g=.0028*veil+(.016+.001*warm)*core;
+          b=.0058*veil+(.034-.021*warm)*core;
           if(sunDot>.86) {
             const hot=.167*sunDot**51+1.23*sunDot**356+17*sunDot**7600;
             r+=hot; g+=.71*hot; b+=.431*hot;
@@ -137,7 +160,7 @@ function makeHorizon(weatherRGBA) {
             r+=fade*(.009+.821*lit-r);g+=fade*(.012+.773*lit-g);b+=fade*(.019+.693*lit-b);
           }
         }
-        if(limb>-.071) {
+        if(limb>-.078) {
           const chord=sqrt(max(0,ry*ry-edge*edge));
           const d=-ry-chord,nx=d*rx/radius,ny=(d*ry+1)/radius,nz=d*rz/radius;
           const nl=nx*sx+ny*sy+nz*sz,day=smooth(-.217,.88,nl);
@@ -147,39 +170,44 @@ function makeHorizon(weatherRGBA) {
             const longitude=atan2(nx*rightX+nzi*rightZ,nx*northX+nyi*northY+nzi*northZ);
             const tu=.515+longitude/(2*PI),tv=.5-asin(latitude)/PI;
             const nv=chord/radius;
-            const fp=displayPitch*(.902-.8*nv)/(.13+nv);
-            const span=max(1,min(1023,fp*326/sqrt(max(.05,1-latitude*latitude))));
+            const angularWidth=displayPitch*d/radius;
+            const fp=angularWidth/sqrt(max(nv*nv,.5*angularWidth));
+            const sec=1/sqrt(max(.05,1-latitude*latitude));
+            const span=max(1,min(1024,fp*326*sec));
             const level=31-Math.clz32(span),mix=((span/(1<<level)-1)*256)|0;
-            let color=readDeck(tu,tv,level);
-            if(mix)color=lerp(color,readDeck(tu,tv,level+1),mix);
-            // Keep the small storm features in planet coordinates as the ship moves.
-            // Stagger the detail maps by half a latitude cycle. Sampling the
-            // middle of the other map at a pole keeps the wind flowing.
+            // alpha=128 represents a flat deck. Use dU and dV of the
+            // receiving normal, including on the repeated detail charts.
+            const du=(nx*ux+ny*uy+nz*uz)*sec*min(sec,1.8)*(96/7);
+            const dv=(latitude*nl-sunlight)*sec*(96/7);
+            let color=readDeck(tu,tv,level,du,dv);
+            if(mix)color=lerp(color,readDeck(tu,tv,level+1,du,dv),mix);
             const lat=6*(tv-.44)+.595, row=lat-floor(lat);
-            const mip=min(level+1,10);
-            const jets=readDeck(tu*7+.808,row,mip);
-            const alternate=readDeck(tu*7+.415,row+(row<.5?.5:-.5),mip);
-            const jet=lerp(alternate,jets,(256*smooth(.115,.36,min(row,1-row)))|0);
-            const detail=.86*(1-smooth(.88,.993,abs(latitude)));
+            const mip=min(10,31-Math.clz32(max(1,fp*326*7*sec*1.4142)));
+            const weight=(256*smooth(.115,.36,min(row,1-row)))|0;
+            let jet=0;
+            if(weight>0)jet=readDeck(tu*7+.808,row,mip,du,dv*6/7);
+            if(weight<256)jet=lerp(readDeck(tu*7+.415,row+(row<.5?.5:-.5),mip,du,dv*6/7),jet,weight);
+            const scale=1-smooth(.88,.993,abs(latitude)),detail=.86*scale;
             const cr=max(3,(color&255)+detail*((jet&255)-100));
             const cg=max(3,((color>>>8)&255)+detail*(((jet>>>8)&255)-85));
-            const cb=max(3,(color>>>16)+detail*((jet>>>16)-73));
-            let sunLight=.53*day;
+            const cb=max(3,((color>>>16)&255)+detail*(((jet>>>16)&255)-73));
+            const slope=((color>>>24)-128+.91*scale*((jet>>>24)-128))/96;
+            let sunLight=.55*day*(1+min(.78,max(-.68,slope)));
             const hit=-latitude*invSun;
             if(hit>0&&hit<2.65) {
               const q=sqrt(max(0,1+hit*(hit+2*nl)));
               sunLight*=1-.8*iceBand(q,.009);
             }
-            const ambient=.35+.65*day, twilight=1-abs(2*day-1);
-            const air=exp(-5.5*nv)*(.09+.83*day);
+            const ambient=.34+.66*day, sunset=1-smooth(.04,.45,abs(nl));
+            const energy=.075+.85*day, k=3*min(4096,(nv*4096+.5)|0);
             const coverage=smooth(-feather,feather,limb);
-            r+=coverage*(.005+cr*(.051*ambient+sunLight)/178+(.204+.796*twilight)*air-r);
-            g+=coverage*(.012+cg*(.078*ambient+sunLight)/178+(.434+.176*twilight)*air-g);
-            b+=coverage*(.024+cb*(.151*ambient+sunLight)/178+(.865-.604*twilight)*air-b);
+            r+=coverage*((.004+cr*(.044*ambient+sunLight)/178)*air[k]+(.292+.708*sunset)*energy*(1-air[k])-r);
+            g+=coverage*((.009+cg*(.072*ambient+sunLight)/178)*air[k+1]+(.489+.036*sunset)*energy*(1-air[k+1])-g);
+            b+=coverage*((.019+cb*(.135*ambient+sunLight)/178)*air[k+2]+(.87-.673*sunset)*energy*(1-air[k+2])-b);
           }
-          if(abs(limb)<.071) {
-            const haze=(.17+.94*day)*exp(-127*abs(limb));
-            const edgeLight=(.17+.94*day)*exp(-622*abs(limb));
+          if(abs(limb)<.078) {
+            const haze=(.12+.82*day)*exp(-145*abs(limb));
+            const edgeLight=(.12+.82*day)*exp(-654*abs(limb));
             r+=.216*haze+.734*edgeLight;g+=.492*haze+.847*edgeLight;b+=1.027*haze+1.033*edgeLight;
           }
         }
@@ -206,10 +234,14 @@ function makeHorizon(weatherRGBA) {
     }
     // Project each inertial star through the rolled lens and distribute
     // flux to four neighbours so a slow pan cannot blink it on and off.
+    // Cull by the circumscribing cone in inertial space before rotation.
+    const fySky=co*fy-so*fz, fzSky=co*fz+so*fy;
+    const minDepth=1/sqrt(1+.25*pitch*pitch*(w*w+h*h))-.00001;
     for(let k=0;k<stars.length;k+=4) {
+      const depth=fx*stars[k]+fySky*stars[k+1]+fzSky*stars[k+2];
+      if(depth<minDepth)continue;
       const x=stars[k],y=co*stars[k+1]+so*stars[k+2],z=co*stars[k+2]-so*stars[k+1];
-      const depth=fx*x+fy*y+fz*z;
-      if(depth<=0||y< -edge||moonX*x+my*y+mz*z>moonEdge)continue;
+      if(y< -edge||moonX*x+my*y+mz*z>moonEdge)continue;
       const scale=1/(pitch*depth);
       const a=(w-1)*.5+(ax*x+ay*y+az*z)*scale;
       const b=(h-1)*.5-(bx*x+by*y+bz*z)*scale;

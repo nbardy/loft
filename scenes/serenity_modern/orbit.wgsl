@@ -64,7 +64,8 @@ fn ground(rd:vec3f,uv:vec2f)->vec3f {
     let pole=poleAxis();
     let body=skySphere(rd,a,planetRadius,.00082);
     let dist=dot(rd,a)-sqrt(1.-planetRadius*planetRadius);
-    var light=nightSky(rd);
+    var light=vec3f(0.);
+    if body.w<1. {light=nightSky(rd);}
     let sun=sunRay();
     let nl=dot(body.xyz,sun);
     let lit=smoothstep(-.28,.76,nl);
@@ -99,6 +100,7 @@ fn ground(rd:vec3f,uv:vec2f)->vec3f {
         }
     }
     let moon=skySphere(rd,normalize(lookAxis-.222*eastAxis+.069*highAxis),.017,.000024);
+    if moon.w==0. {return light;}
     let powder=.314+.212*grain3(moon.xyz*9.)+.158*grain3(moon.xyz*46.);
     return mix(light,vec3f(.013,.018,.026)+vec3f(.623,.689,.72)*powder*saturate(dot(moon.xyz,sun)),moon.w);
 }

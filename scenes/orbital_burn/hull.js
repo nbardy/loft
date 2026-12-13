@@ -17,6 +17,9 @@ function makeCourier(transfer) {
   const layer=canvas(w/2,h/2), bitmap=layer.createImageData(w/2,h/2)
   const rgba=new Uint8ClampedArray(count*4), pixels=new Uint32Array(rgba.buffer)
   const glow=new Uint8Array(count)
+  const leftmost=new Uint16Array(h/2),rightmost=new Uint16Array(h/2)
+  const resolved=new Uint32Array(bitmap.data.buffer)
+  const radius=.936, horizon=sqrt(1-radius*radius)
   const gw=w/8,gh=h/8, halo=canvas(gw,gh), blurred=halo.createImageData(gw,gh)
   const hot=new Float32Array(gw*gh),temp=new Float32Array(gw*gh)
   // Bake a tile of longitudinal tooling, tarnish and narrow scratches.
@@ -51,7 +54,10 @@ function makeCourier(transfer) {
     const breath=max(0,min(1,(heat-.15)/.258)), reserve=max(0,heat-.408)
     const radiance=.014+.54*breath+.62*reserve+.68*thrust
     const color=max(0,min(1,(heat-.45)*1.89+.49*thrust))
-    const phase=min(2.999,camera.orbit/.44), shift=(phase|0)*2, f=phase-(phase|0)
+    const phase=min(6.999,camera.orbit/.18), shift=(phase|0)*2, f=phase-(phase|0)
+    const open=opening/255, closed=(1-opening)/255
+    const co=cos(camera.orbit),so=sin(camera.orbit)
+    const py=.195*co+.812*so, pz=.812*co-.195*so
     const base=n*16
     poseHull(mesh,ranges,opening,positions)
     for(let i=0;i<n;i++){
@@ -80,45 +86,60 @@ function makeCourier(transfer) {
         let nv=vx*nx+vy*ny+vz*nz
         const start=16*i+(nv<0?8:0), end=base+start
         if(nv<0){nx=-nx;ny=-ny;nz=-nz;nv=-nv}
-        const v0=transfer[start+4]>>shift,v1=transfer[end+4]>>shift
-        const open=opening/255, closed=(1-opening)/255
+        // Two bits per key position. Shift the full word before blending
+        // so that the fourth and fifth positions straddle the byte seam.
+        const v0=(transfer[start+4]|transfer[start+6]<<8)>>shift
+        const v1=(transfer[end+4]|transfer[end+6]<<8)>>shift
         const ao=transfer[start]*closed+transfer[end]*open
         const sun0=(1-f)*(v0&3)+f*((v0>>2)&3),sun1=(1-f)*(v1&3)+f*((v1>>2)&3)
-        const visibility=.075+.4625*((1-opening)*sun0+opening*sun1)
         const nl=nx*lx+ny*ly+nz*lz
+        const visibility=nl>0?.5*((1-opening)*sun0+opening*sun1):0
         const sun=sqrt(max(0,nl)*visibility)
+        const ground=transfer[start+7]*closed+transfer[end+7]*open
         const sky=.5+.5*ny, fill=max(0,.744*nx+.386*ny-.544*nz)
         const rx=2*nv*nx-vx,ry=2*nv*ny-vy,rz=2*nv*nz-vz
         const gloss=mesh[k+9], glass=gloss===147
         const chrome=camera.chrome*(gloss===131?1:gloss===115?.86:gloss===56?.66:gloss===59?.48:0)
         const spec=(gloss/115)*(.42+.58*ao)
         const rough=glass?.09:.23-.15*chrome
-        const refl=max(0,rx*lx+ry*ly+rz*lz)
+        const rs=rx*lx+ry*ly+rz*lz, refl=max(0,rs)
         const fresnel=(1-nv)**4
         const metallic=glass?.45:.2+.8*chrome
-        // The horizon is fixed in orbital space. Its image runs across
-        // cylinders and flat hatch facets as the camera changes direction.
-        const limb=ry+.352, planet=max(0,min(1,.5-limb/(rough+.035)))
-        const band=max(0,1-abs(limb)/(rough*.72+.04))**2
-        const haze=max(0,1-abs(rx+.34*rz-.2)/(.19+rough))**2
-        const reflection=metallic*(.73+.27*cos(13*rx+9*rz))*planet
-        const edge=(band*1.68+.75*fresnel+.46*haze)*(.34+.66*metallic)
-        // Preserve the dark reflected sky between the solar glint and limb.
+        // Use the same sphere and tilted ring plane as the backdrop.
+        // At the sphere hit N.L = (L.y + distance * R.L) / radius.
+        // Broaden the limb for enamel and keep its narrow core on nickel.
+        const limb=ry+horizon, planet=max(0,min(1,.5-limb/(rough+.035)))
+        const d=-ry-sqrt(max(0,ry*ry-horizon*horizon))
+        const day=max(0,min(1,(ly+d*rs)/radius+.14))
+        const band=max(0,1-abs(limb)/(rough*.72+.04))**2*(.34+.76*day)
+        const distance=-py/(.55*rx+py*ry+pz*rz)
+        let ring=0
+        if(distance>0&&distance<2.54&&(limb>0||distance<d)) {
+          const q=sqrt(max(0,1+distance*(distance+2*ry)))/radius
+          ring=max(0,1-abs(q-1.35)/(.22+rough))
+        }
+        const haze=max(0,1-abs(rx+.32*(ry*co-rz*so)-.09)/(.19+rough))**2
+        const reflection=metallic*(.36+.59*day)*planet
+        const edge=(band*1.68+.75*fresnel+.46*haze+.76*ring)*(.34+.66*metallic)
         const card=max(0,1-abs(ry+.105-.168*rx)/(.264-.153*chrome))
-        const glint=(min(194,222*refl**(29+57*chrome))*visibility+76*edge)*spec
-        const silver=chrome*(.28+.72*ao)*(29+52*haze+134*card**3+32*planet)
-        const heatTransfer=transfer[start+5]*closed+transfer[end+5]*open
-        const thermal=radiance*(1.8*heatTransfer**2+.085*max(0,min(1,-z-.86)))
+        const glint=(visibility*min(194,222*refl**(29+57*chrome))+76*edge)*spec
+        const silver=chrome*(.22+.78*ao)*(29+52*haze+134*card**3+32*planet+35*ring)
+        // Interpolate irradiance after decoding the square-root transfer.
+        const heatTransfer=(transfer[start+5]**2*closed+transfer[end+5]**2*open)/255
+        const thermal=radiance*(1.8*heatTransfer+.085*max(0,min(1,-z-.86)))
         const cone=thrust*max(0,-z-1.29)*max(0,-nx*x-ny*y-.32*nz)
         const bounce=thermal+cone
-        const ambient=.085+.23*sky+.13*(1-sky)+.285*fill
-        const diffuse=(ambient*(.22+.78*ao)+.72*sun)*(.96-.745*chrome)
-        const r=transfer[start+1]*closed+transfer[end+1]*open
-        const g=transfer[start+2]*closed+transfer[end+2]*open
-        const b=transfer[start+3]*closed+transfer[end+3]*open
-        R=mesh[k+6]*(diffuse+.046*sun+.69*r*r)+glint+spec*reflection*155+156*bounce*(1-.71*color)
-        G=mesh[k+7]*(diffuse+.67*g*g)+glint*.984+spec*reflection*128+(71+42*color)*bounce
-        B=mesh[k+8]*(diffuse-.137*sun+.63*b*b)+glint*1.054+spec*(reflection*97+32*band)+17*ao+184*bounce*color
+        // Split visible sky and planet. A plate hidden from the planet
+        // can still collect warm light through the two surface bounces.
+        const ambient=.057+(.254+.264*fill)*ao
+        const coat=.96-.745*chrome
+        const diffuse=(ambient+.72*sun)*coat
+        const r=(transfer[start+1]**2*closed+transfer[end+1]**2*open)/255
+        const g=(transfer[start+2]**2*closed+transfer[end+2]**2*open)/255
+        const b=(transfer[start+3]**2*closed+transfer[end+3]**2*open)/255
+        R=mesh[k+6]*(diffuse+.046*sun+.085*ground*coat+.69*r)+glint+spec*reflection*155+156*bounce*(1-.71*color)
+        G=mesh[k+7]*(diffuse+.67*g)+glint*.984+spec*reflection*128+(71+42*color)*bounce
+        B=mesh[k+8]*(diffuse-.137*sun-.052*ground*coat+.63*b)+glint*1.054+spec*(reflection*97+32*band)+17*(ao-ground)+184*bounce*color
         if(glass) {
           // The sun reflected by the angled glass was bleaching the
           // entire cockpit. Keep the Fresnel lobe narrow and resolve the cabin.
@@ -168,6 +189,9 @@ function makeCourier(transfer) {
       const column=(y&1)?.75:.25;
       const left=max(0,ceil(min(xA,xB)-column)),right=min(w,ceil(max(xA,xB)-column));
       if(left>=right)continue;
+      const row=y>>1
+      leftmost[row]=min(leftmost[row],left)
+      rightmost[row]=max(rightmost[row],right)
       const dx=left+column-x0,a=ax*dx+ay*dy,b=bx*dx+by*dy;
       let u=u0+ua*a+ub*b, v=v0+va*a+vb*b
       let z=z0+za*a+zb*b,r=r0+ra*a+rb*b,g=g0+ga*a+gb*b;
@@ -191,16 +215,27 @@ function makeCourier(transfer) {
   function resolve() {
     const out=bitmap.data
     hot.fill(0)
-    for(let y=0;y<h;y+=2) for(let x=0;x<w;x+=2) {
-      const i=y*w+x, a=i*4, b=a+w*4, dest=y*w+2*x
-      const opacity=rgba[a+3]+rgba[a+7]+rgba[b+3]+rgba[b+7]
-      if(!opacity){out[dest+3]=0;continue}
-      const inv=255/opacity
-      out[dest]=(rgba[a]+rgba[a+4]+rgba[b]+rgba[b+4])*inv
-      out[dest+1]=(rgba[a+1]+rgba[a+5]+rgba[b+1]+rgba[b+5])*inv
-      out[dest+2]=(rgba[a+2]+rgba[a+6]+rgba[b+2]+rgba[b+6])*inv
-      out[dest+3]=opacity*.25
-      hot[(y>>3)*gw+(x>>3)]+=(glow[i]+glow[i+1]+glow[i+w]+glow[i+w+1])/64
+    // A pair of sample rows shares one even-aligned span. Clear precisely
+    // those samples after resolving, including at a cut to a smaller hull.
+    resolved.fill(0)
+    for(let y=0;y<h;y+=2) {
+      const left=leftmost[y>>1]&~1,right=(rightmost[y>>1]+1)&~1
+      if(left>=right)continue
+      for(let x=left;x<right;x+=2) {
+        const i=y*w+x, a=i*4, b=a+w*4, dest=y*w+2*x
+        const opacity=rgba[a+3]+rgba[a+7]+rgba[b+3]+rgba[b+7]
+        if(!opacity)continue
+        const inv=255/opacity
+        out[dest]=(rgba[a]+rgba[a+4]+rgba[b]+rgba[b+4])*inv
+        out[dest+1]=(rgba[a+1]+rgba[a+5]+rgba[b+1]+rgba[b+5])*inv
+        out[dest+2]=(rgba[a+2]+rgba[a+6]+rgba[b+2]+rgba[b+6])*inv
+        out[dest+3]=opacity*.25
+        hot[(y>>3)*gw+(x>>3)]+=(glow[i]+glow[i+1]+glow[i+w]+glow[i+w+1])/64
+      }
+      for(let a=y*w+left;a<=(y+1)*w+left;a+=w) {
+        const end=a+right-left
+        depth.fill(0,a,end);pixels.fill(0,a,end);glow.fill(0,a,end)
+      }
     }
     layer.putImageData(bitmap,0,0)
   }
@@ -222,7 +257,7 @@ function makeCourier(transfer) {
     halo.putImageData(blurred,0,0);
   }
   return function paint(ctx,t,camera) {
-    depth.fill(0);pixels.fill(0);glow.fill(0);
+    leftmost.fill(w);rightmost.fill(0);
     transform(t,camera);
     for(let i=0;i<index.length;i+=3)triangle(index[i]*7,index[i+1]*7,index[i+2]*7);
     resolve();
