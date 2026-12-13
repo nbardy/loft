@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image, ImageCms
 
 SCENE = Path(__file__).resolve().parent
-DEFAULT_BIN = Path.home() / "git/_wt/loft-v1-rc/target/lab/loft-tools"
+DEFAULT_BIN = SCENE.parents[1] / "target/lab/loft-tools"
 
 
 def capture(work, binary, size, spp, batch, crop):

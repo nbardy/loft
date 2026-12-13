@@ -2,10 +2,10 @@ use stdlib::materials::dfg_lut::{DfgLut}
 use self::world::{creek_forest,CreekSurface,AtlasAlbedoAO,AtlasNormalRT}
 use self::film::{forest_print}
 use stdlib::lighting::vol_equiangular::{equiangular_segment}
+use stdlib::engines::film_readout::{sensor_preview,SensorInput}
 target SprayAtlas: rgba16f 3840x6400
 struct RasterRow { a:v4,b:v4 }
 struct Flag { ready:u }
-target SensorInput: rgba16f view
 target ForestNormal: rgba16f view
 target ForestChart: rgba16f view
 struct Irradiance { value:v4 }
@@ -52,7 +52,5 @@ schedule Main {
       site: "../north_shore_showcase/site.wgsl",value3: "../../stdlib/noise/value3.wgsl",canopy: "../../stdlib/lighting/canopy_light_field.wgsl",water: "../../stdlib/materials/water.wgsl",
       layers: "../../stdlib/materials/layers.wgsl",volume: "../../stdlib/materials/volume_carve.wgsl",surface: "../../stdlib/materials/surface_eval.wgsl",openpbr: "../../stdlib/materials/openpbr.wgsl",micro: "../../stdlib/materials/micro_surface.wgsl",glint: "../../stdlib/materials/glint_ggx.wgsl",dfg: "../../stdlib/materials/dfg_lut.wgsl",pool_resolve: "../../stdlib/render/stream_resolve.wgsl")
   }
-  pass sensor reads [FrameUniform,SensorInput] writes [Swapchain] {
-    draw("sensor.wgsl","screen","expose",vertices: 3,cull: none,focus: 5.42,pupil: 0.012,fov: 0.750492,grade: forest_print,normal: 0)
-  }
+  sensor_preview(forest_print, 5.42, 0.012, 0.750492)
 }

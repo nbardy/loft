@@ -1,0 +1,18 @@
+# Choose the output matching the camera's existing data.
+# Preview RGB is scene-linear. W is distance in metres.
+pub target SensorInput: rgba16f view
+pub schedule sensor_preview(grade,focus,pupil,fov) {
+  pass sensor reads [FrameUniform,SensorInput] writes [Swapchain] {
+    draw("sensor_preview.wgsl","screen","expose",vertices: 3,cull: none,
+      focus: focus,pupil: pupil,fov: fov,grade: grade)
+  }
+}
+
+# One vec4 per pixel in each table. Exposure holds summed RGB and sample
+# count. AlbedoMoment and NormalDepth hold sums in xyz. Their W is private.
+# 0 beauty, 1–6 low/high byte pairs for RGB, albedo and normal, 7 count.
+pub schedule film_planes(grade,plane) {
+  pass sensor reads [FrameUniform,Exposure,AlbedoMoment,NormalDepth] writes [Swapchain] {
+    draw("film_planes.wgsl","screen","output",vertices: 3,cull: none,film: grade,plane: plane)
+  }
+}

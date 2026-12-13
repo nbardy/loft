@@ -1,6 +1,7 @@
 use self::world::{creek_forest,CreekSurface,AtlasAlbedoAO,AtlasNormalRT}
 use self::film::{forest_print}
 use stdlib::lighting::vol_equiangular::{equiangular_segment}
+use stdlib::engines::film_readout::{film_planes}
 param studio_batch: f = 2 in 0..32
 param crop_window: f = 0 in 0..1
 param aov_plane: f = 0 in 0..7
@@ -29,7 +30,5 @@ schedule Main {
   pass remember_camera reads [FrameUniform] writes [ExposureCamera] {
     dispatch("../../stdlib/engines/film_camera.wgsl","remember",1,camera_state: "../../stdlib/engines/film_state.wgsl")
   }
-  pass sensor reads [FrameUniform,Exposure,AlbedoMoment,NormalDepth] writes [Swapchain] {
-    draw("readout.wgsl","screen","output",vertices: 3,cull: none,film: forest_print,plane: read_plane)
-  }
+  film_planes(forest_print, read_plane)
 }
