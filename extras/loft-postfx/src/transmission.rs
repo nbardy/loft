@@ -165,7 +165,7 @@ impl TransmissionPyramid {
             SourceEncoding::SrgbValues => 1,
         };
         let copy = Self::bind(device, &self.layout, &c.uniforms, slot, c.stride, source, &self.taps);
-        let black = wgpu::Color::BLACK;
+        let black = wgpu::LoadOp::Clear(wgpu::Color::BLACK);
         crate::draw(encoder, "transmission_copy", &c.copy_dst, black, &[(&self.down, &copy, 3)]);
         for pass in &c.passes {
             crate::draw(encoder, "transmission_kawase", &pass.dst, black, &[(&pass.pipeline, &pass.bind, 3)]);

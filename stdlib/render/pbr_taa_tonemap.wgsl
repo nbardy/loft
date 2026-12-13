@@ -186,6 +186,11 @@ fn srgb(x: vec3f) -> vec3f {
 }
 
 @fragment fn fs_tonemap(@builtin(position) p: vec4f) -> @location(0) vec4f {
+    // HDR hosts own exposure, vignette and the display transform. Keep
+    // radiance above the ACES white point for bloom and motion integration.
+    if (PbrFrame[0].limits.w & 0x10000u) != 0u {
+        return vec4f(max(textureLoad(HistoryColor, vec2i(p.xy), 0).rgb, vec3f(0.0)), 1.0);
+    }
     let uv = p.xy / vec2f(textureDimensions(HistoryColor));
     let radius = length((uv - 0.5) * 2.0);
     let vignette = 1.0 - 0.15 * smoothstep(0.45, 1.41, radius);

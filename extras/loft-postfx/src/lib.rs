@@ -101,15 +101,15 @@ fn pipeline_layout(device: &wgpu::Device, label: &str, bgl: &wgpu::BindGroupLayo
 /// One render pass of `vertices` generated vertices into `target`.
 ///
 /// The original race-app passes used `LoadOp::DontCare`, which needs `unsafe`; Loft denies
-/// `unsafe_code`. Every caller covers each texel, and a clear is free on tile-based GPUs.
-fn draw(encoder: &mut wgpu::CommandEncoder, label: &str, target: &wgpu::TextureView, clear: wgpu::Color, passes: &[(&wgpu::RenderPipeline, &wgpu::BindGroup, u32)]) {
+/// `unsafe_code`. Clear on the first draw and load only when summing exposure samples.
+fn draw(encoder: &mut wgpu::CommandEncoder, label: &str, target: &wgpu::TextureView, load: wgpu::LoadOp<wgpu::Color>, passes: &[(&wgpu::RenderPipeline, &wgpu::BindGroup, u32)]) {
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some(label),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view: target,
             depth_slice: None,
             resolve_target: None,
-            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Store },
+            ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
         })],
         depth_stencil_attachment: None,
         timestamp_writes: None,
