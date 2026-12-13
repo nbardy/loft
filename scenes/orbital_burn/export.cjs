@@ -8,7 +8,8 @@ const {resolve}=require('node:path')
 const {renameSync}=require('node:fs')
 const dir=resolve('out/orbital_burn')
 const rushes=process.argv.includes('--preview')
-const dest=dir+(rushes?'/preview':'/serenity')
+const chrome=Number(process.argv.includes('--chrome'))
+const dest=dir+(rushes?'/preview':'/serenity')+(chrome?'-chrome':'')
 async function exportMovie() {
   const browser=await chromium.launch({channel:'chrome',headless:true,args:rushes?['--disable-gpu']:[]})
   let encoder
@@ -17,8 +18,9 @@ async function exportMovie() {
     page.on('pageerror',e=>console.error(e))
     await page.goto(pathToFileURL(dir+'/index.html').href)
     await page.waitForFunction(()=>!document.getElementById('play').disabled)
+    if (chrome) await page.locator('#chrome').click()
     if (!rushes) await page.evaluate(async()=>{
-      window.outputFilm=await makeFilm(await program(),weather,1440,624,4)
+      window.outputFilm=await makeFilm(await program(),weather,1440,624,8,chromeFinish)
     })
     encoder=spawn('ffmpeg',['-v','error','-y','-f','image2pipe','-framerate','24','-i','pipe:0','-i',dir+'/score.wav',
       '-c:v','libsvtav1','-preset','10','-crf','42','-svtav1-params','lp=2','-pix_fmt','yuv420p',

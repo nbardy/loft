@@ -96,29 +96,118 @@ fn background(ray:vec3f)->vec3f {
     }
     return color;
 }
-fn fieldLight(n:vec3f,r:vec3f,rough:f32)->FieldLight {
+// Use the same orbit, cloud coordinates and ring plane as the camera.
+// Broaden the limb with the reflection cone and filter the weather before
+// applying Fresnel. The sun disk already contributes through direct().
+fn orbitReflection(r:vec3f,rough:f32)->vec3f {
     let down=vec3f(0,-1,0);
     let sky=vec3f(.026,.041,.081);
-    let warm=vec3f(.906,.634,.417);
-    let ambient=vec3f(.084,.129,.194)+warm*.36*sq(saturate(.5-.5*n.y));
-    let limb=exp(-sq((r.y+.352)/(.026+rough*rough*.397)));
-    let env=diskLight(r,down,.936,rough,warm*.72,sky)+vec3f(.315,.55,.99)*limb;
-    return FieldLight(vec3f(3.95,3.43,2.79),.08,vec3f(.69,.19,-.96),
-        vec3f(.98,1.42,2.09),ambient,env);
+    let ground=vec3f(.542,.381,.252);
+    let cone=.003+sq(rough)*.74;
+    let limb=exp(-sq((r.y+.352)/(.015+.62*cone)));
+    let horizon=vec3f(.315,.55,.99)*limb*(.024/(.024+cone));
+    let base=diskLight(r,down,.936,rough,ground,sky);
+    let gloss=1.-smoothstep(.19,.49,rough);
+    if gloss<.001 {return base+horizon;}
+    let pole=normalize(vec3f(.55,.195,.812));
+    let localPole=vec3f(pole.x,rot(pole.yz,-cam.orbit));
+    let disk=skySphere(r,down,.936,cone);
+    let sunlight=sunRay();
+    var env=sky;
+    if disk.w>0. {
+        let day=smoothstep(-.217,.88,dot(disk.xyz,sunlight));
+        let nv=saturate(dot(disk.xyz,-r));
+        let fp=cone*(.102+.8*(1.-nv))/(.13+nv);
+        let clouds=bands(inertial(disk.xyz),pole,fp);
+        let glow=mix(vec3f(.204,.434,.865),vec3f(1.,.61,.261),1.-abs(2.*day-1.));
+        let radiance=vec3f(.005,.012,.024)+clouds*(vec3f(.051,.078,.151)*(.35+.65*day)+.53*day)
+                     +glow*exp(-5.5*nv)*(.09+.83*day);
+        env=mix(env,radiance,disk.w);
+    }
+    let den=dot(r,localPole);
+    if den< -.001 {
+        let t=-localPole.y/den;
+        let pos=(t*r-down)/.936;
+        let q=length(pos);
+        let width=cone*t/(-.936*den);
+        if q>1.13 && q<1.64 && width<.25 && (disk.w<.5 || dot(pos,r)<0.) {
+            let h=dot(sunlight,pos);
+            let shadow=select(1.,smoothstep(.967,1.035,length(pos-h*sunlight)),h<0.);
+            let coverage=iceBand(q,width)*(1.-smoothstep(.035,.25,width));
+            env=mix(env,vec3f(.531,.411,.316)*(.031+.72*shadow),coverage);
+        }
+    }
+    return mix(base,env,gloss)+horizon;
 }
-fn localRadiance(p:vec3f,v:vec3f,c:Coat,id:f32,l:vec3f,vis:f32,ao:f32)->vec3f {
-    if p.z< -1.0 {return vec3f(0);}
-    let q=clamp(p*25.6+63.5,vec3f(0),vec3f(126.999));
+fn orbitAmbient(n:vec3f)->vec3f {
+    return vec3f(.081,.126,.199)+vec3f(.324,.188,.042)*sq(saturate(.5-.5*n.y));
+}
+fn fieldLight(n:vec3f,r:vec3f,rough:f32)->FieldLight {
+    let env=orbitReflection(r,rough);
+    return FieldLight(vec3f(3.95,3.43,2.79),.08,vec3f(.69,.19,-.96),
+        vec3f(.98,1.42,2.09),orbitAmbient(n),env);
+}
+
+// The receiver normal rejects opposite sides of thin panels. The columns
+// encode sqrt radiance, so decode both samples before interpolating.
+fn hullIrradiance(p:vec3f,n:vec3f)->vec4f {
+    let q=clamp(p*25.6+63.5,vec3f(0,43,0),vec3f(126.999,83.999,126.999));
     let base=vec3u(q);
     let f=fract(q);
+    let arc=clamp(cam.orbit/.63,0.,2.);
+    let stride=42u*128u;
     var sum=vec4f(0.);
     for(var j=0u;j<8u;j++){
         let delta=(vec3u(j)>>vec3u(0,1,2))&vec3u(1);
         let k=delta+base;
-        let data=unpack4x8unorm(HullBounce[k.x+128u*(k.y+128u*k.z)]);
+        let i=k.x+128u*(k.y+128u*k.z);
+        let word=HullBounce[i];
+        if word<2u {continue;}
+        let a=unpack4x8unorm(HullBounce[i-stride]);
+        let b=unpack4x8unorm(word);
+        let c=unpack4x8unorm(HullBounce[i+stride]);
+        let axis=vec3f(a.w,b.w,c.w)*2.-1.;
         let weight=mix(1.-f,f,vec3f(delta));
-        sum+=vec4f(data.xyz*data.w,data.w)*weight.x*weight.y*weight.z;
+        let tap=weight.x*weight.y*weight.z*smoothstep(.14,.81,dot(axis,n));
+        let side=select(a.xyz,c.xyz,arc>1.);
+        let irradiance=mix(b.xyz*b.xyz,side*side,abs(arc-1.))*1.5;
+        sum+=vec4f(irradiance,1.)*tap;
     }
-    let reflected=sum.xyz/max(.12,sum.w);
-    return c.color*reflected*vec3f(.44,.372,.309)*(.4+.6*ao)*(1.-.64*c.metal)*smoothstep(-1.,-.745,p.z);
+    return vec4f(sum.xyz/max(.001,sum.w),smoothstep(.025,.48,sum.w));
+}
+
+// The glowing rim seen by the fixed collar grows as the petals separate.
+// The tail material picks up this light from z=-.98 through the moving tips.
+fn collarLight(p:vec3f,v:vec3f,c:Coat)->vec3f {
+    let r=length(p.xy);
+    if p.z> -.62 || p.z< -1.32 || r<.39 || r>.78 {return vec3f(0.);}
+    let source=vec3f(p.xy*(.477/r),-1.37);
+    let d=source-p;
+    let d2=dot(d,d);
+    let l=d*inverseSqrt(d2);
+    if dot(c.n,l)<=0. {return vec3f(0.);}
+    let mask=smoothstep(.62,.91,-p.z)*(1.-smoothstep(.978,1.32,-p.z));
+    let radial=smoothstep(.39,.432,r)*(1.-smoothstep(.66,.78,r));
+    let power=.081*reactorPower()*(.22+.78*burn.y);
+    let flux=reactorHue()*power*mask*radial*(.02/(.017+d2));
+    return direct(c,v,l,.39)*flux;
+}
+fn localRadiance(p:vec3f,v:vec3f,c:Coat,id:f32,l:vec3f,vis:f32,ao:f32)->vec3f {
+    if id>=21. || p.z< -1.32 {return vec3f(0.);}
+    let hot=collarLight(p,v,c)*sqrt(ao);
+    if p.z< -1.23 || c.metal>=.999 {return hot;}
+    let cache=hullIrradiance(p,c.n);
+    let nv=saturate(dot(c.n,v));
+    let f0=mix(vec3f(.039),c.color,c.metal);
+    let fresnel=mix(f0,max(vec3f(1.-c.rough),f0),pow(1.-nv,5.));
+    let diffuse=c.color*(1.-c.metal)*(1.-fresnel);
+    // Replace the analytic hemisphere in field_transport, including its
+    // AO term. Keep fine contact from live geometry. Polishing the donor
+    // panels into chrome cuts the diffuse color they can return.
+    let occupancy=cache.w*smoothstep(-1.23,-1.11,p.z);
+    let incident=cache.rgb*sqrt(ao);
+    let ambient=orbitAmbient(c.n)*ao;
+    let delta=incident-ambient;
+    let correction=delta-.46*saturate(chromeAmount)*max(delta,vec3f(0.));
+    return hot+diffuse*correction*occupancy;
 }

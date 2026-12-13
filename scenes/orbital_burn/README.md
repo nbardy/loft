@@ -2,17 +2,29 @@
 
 [Open the offline film](../../design_docs/screen_studies/orbital.html) · [Gallery](../../design_docs/screen_studies/index.html) · [Hinges](drive.md) · [Planet](weather.md) · [Sound](sound.md)
 
-Open the downloaded HTML in Chrome. It contains the scene, the weather bake and the score. Press **Play** for a live software preview. The poster shows frame 32. Play from the poster starts at the beginning. Choose **Iris** to watch the eight leaves unfold, or **Jump** to go to the shock front. Space toggles playback. The arrow keys step one frame, Shift with an arrow steps a second, M controls sound and F switches to full screen.
+Open the downloaded HTML in Chrome. It contains the scene, the weather bake and the score. Toggle **Weathered** and **Chrome** to compare the same retro hull, camera pose and drive opening. A finish switch keeps the clock where it was. Press **Play** for a live software preview. The poster shows frame 32. Play from the poster starts at the beginning. Choose **Iris** to watch the eight leaves unfold, or **Jump** to go to the shock front. Space toggles playback. The arrow keys step one frame, Shift with an arrow steps a second, M controls sound and F switches to full screen.
 
 ![Twelve frames from the software preview, from approach through ignition](../../design_docs/screen_studies/cinema/orbital.webp)
 
-## Two paths through the shot
+## One hull, two finishes
 
-The live preview uses a triangle mesh with a depth buffer, a smaller sky pass and an approximation of the optics. It runs without WebGPU. Slow machines can skip frames to stay on the audio clock. Use the arrows to inspect the ignition at frame 312.
+![Matched preview frames. Weathered on the left and chrome on the right](../../design_docs/screen_studies/cinema/orbital-finishes.webp)
 
-Select **Current frame** and **Render with Loft** for a four-sample 1920 × 832 still. **Film** runs all 432 frames first, then plays them from a compressed cache. The 1440 × 624 setting uses four samples per frame, shutter timing and the full material pass. A complete bake may take several minutes. Keep this tab open. The frame cache lives in memory until reload. WebGPU requires a supported browser and an available adapter. Confirm an adapter by trying one still before running the full film.
+Both finishes preserve the bridge, red collar, inset windows, docked shuttles, engraved seams, induction chamber and skids. Chrome changes the reflectance and roughness of exposed metal. The earlier ceramic redesign remains a separate archived still. It is absent from this film.
 
-The WebGPU path consumes the compiled [Loft schedule](main.loft). Its ten passes build indirect light, trace the original [Serenity Modern](../serenity_modern/form.wgsl) field with the moving drive, reconstruct bloom at four scales and apply the film display transform. A 128³ volume holds cosine-weighted return light around the fixed hull. Only cells near the surface trace the sixteen cone directions. The moving drive is outside that approximation. Its radiance, direct shadows and reflections stay live. The atmospheric layer uses 2,048 × 1,024 baked cloud data with 11 mip levels. A second, shorter scale of the same wind field supplies storm detail at orbital altitude.
+| Player mode | Sampling | Light transport |
+| --- | --- | --- |
+| Play | 1200 × 520 with four depth and coverage samples per hull pixel | A 31,272-triangle approximation of the original retro field. The CPU bake projects 32 directions per vertex onto both sides of the plates, transfers color twice and stores a separate response to engine emission. |
+| Render with Loft, film | 1440 × 624 with eight samples per pixel by default, or 1200 × 520 with four | Traces the [original retro field](../serenity/form.wgsl) and [finish](../serenity/finish.wgsl). Direct shadows, reflected rays, environment and heat follow the current pose. |
+| Render with Loft, current frame | 1920 × 832 with sixteen samples per pixel | Same Loft field and light transport as the film. Save the frame to compare at full resolution. |
+
+The instant mesh preview runs without WebGPU. Its smaller sky pass, moving link geometry, reflections and cockpit interior are approximations. The two-sided [bake](transfer.cjs) interpolates open and closed poses and key visibility at four orbital positions. The player can skip frames to stay on the audio clock. Use the arrows to inspect ignition at frame 312.
+
+**Render with Loft** requires a WebGPU adapter. Film mode bakes all 432 frames into a compressed cache, then enables playback. Keep the tab open. The cache lives in memory until reload. Each finish has its own cache. A single still is the quickest way to check your adapter.
+
+The [Loft schedule](main.loft) runs ten passes. The [indirect pass](irradiance.wgsl) traces twelve cosine-weighted directions per active cell near the fixed hull. Secondary surfaces contribute material-tinted light with independent visibility at three orbital sun angles. A 128³ table packs those three responses and a normal to reject the wrong side of thin surfaces. The moving cage uses analytical heat transfer outside the static bake. Four bloom scales feed the film display transform. The atmospheric layer uses 2048 × 1024 weather data with eleven mip levels.
+
+The camera uses the [cinema sampler](../../stdlib/sampling/pmj02.wgsl) at eight and sixteen samples, with shutter samples bounded by the current cut. This is a custom field renderer using [shared light transport](../../stdlib/render/field_transport.wgsl). Loft’s [cinema path tracer](../../stdlib/engines/cinema_pathtrace.loft) has its own scene query and light interface. The flight schedule does not execute that path integrator. No comparison against Cycles was run.
 
 ## Reproduce
 
@@ -23,7 +35,7 @@ node scenes/orbital_burn/build.cjs
 open out/orbital_burn/index.html
 ```
 
-The script generates the player, packed weather table, compiled shader plan and stereo WAV. To refresh the checked-in gallery, copy the generated HTML to design_docs/screen_studies/orbital.html after review. Launching main.loft without initializing the Weather table leaves out the authored weather.
+The script generates the player, two-pose mesh light transfer, packed weather table, compiled shader plan and stereo WAV. To refresh the checked-in gallery, copy the generated HTML to design_docs/screen_studies/orbital.html after review. Launching main.loft without initializing the Weather table leaves out the authored weather.
 
 For MP4 export install Playwright locally with pnpm and use Chrome and FFmpeg with libsvtav1. The export script streams lossless frames to the encoder with a fixed picture clock. Use the first command for the full Loft film or the second for a software proof.
 
@@ -32,7 +44,7 @@ tools/gpu_lock.sh --cpu-cores 3 node scenes/orbital_burn/export.cjs
 agent-build --sim --cpu-cores 3 node scenes/orbital_burn/export.cjs --preview
 ```
 
-The files are out/orbital_burn/serenity.mp4 and out/orbital_burn/preview.mp4 respectively. Expect 18 seconds at 24 fps with stereo AAC at 48 kHz.
+Append `--chrome` for the polished variant, which adds a -chrome suffix. The default files are out/orbital_burn/serenity.mp4 and out/orbital_burn/preview.mp4 respectively. Expect 18 seconds at 24 fps with stereo AAC at 48 kHz.
 
 ## What changed in review
 
@@ -42,6 +54,12 @@ The files are out/orbital_burn/serenity.mp4 and out/orbital_burn/preview.mp4 res
 | Iris, 6–10.625 s | The bright shoulder of the film curve hid the idle pulse. | Lower the trough to dark copper. A visible moving heat band runs along the core. Cool the emission as charge builds. |
 | Charge, 10.625–13 s | The first optical flare anticipated the bass impact during the hush. | Gate the flare at the end of the pause. The score hits 1.7 milliseconds into frame 312. |
 | Jump, 13–18 s | A fixed vanishing point separated the final spark from the receding hull. | Keep the shock in the coasting frame and the plume on the ship. Start the last spark on the nozzle and converge on the vanishing point. |
+
+## Coverage and lighting checks
+
+The first preview scaled a 1200 × 520 raster to 960 × 416. The new resolve explicitly averages four samples, including transparent samples at silhouettes. The instant preview uses the same vertices and depth tests under both finishes. At frames 20, 232 and 298, the two coverage masks matched at every pixel. Respectively 1651, 2584 and 1791 pixels had partial coverage. With direct visibility unchanged, disabling both indirect color and core return changed 21,557 of 58,125 covered pixels at frame 298 by more than two RGB levels on average.
+
+The old preview switched on a fixed-width stroke just before the shock. The charge now starts with a pilot jet. At frames 255, 267, 278, 289 and 298 the projected nozzle-to-tip distance is 62, 128, 253, 375 and 423 pixels at 1200 × 520. The jet falls back to 43 pixels during the hush. Increasing the length and opening angle together leaves enough space for bright compression bands and a violet shear layer.
 
 ## Loft lessons
 

@@ -1,6 +1,6 @@
 // Execute the compiled Main schedule unchanged. The weather volume is uploaded
 // once and the camera-independent radiance field survives cuts and seeking.
-async function makeFilm({plan,slots}, weather, width, height, samples) {
+async function makeFilm({plan,slots}, weather, width, height, samples, chrome=0) {
   if (!navigator.gpu) throw Error('Open this file in a WebGPU browser to bake the film.')
   const adapter = await navigator.gpu.requestAdapter()
   if (!adapter) throw Error('No WebGPU adapter is available.')
@@ -19,7 +19,7 @@ async function makeFilm({plan,slots}, weather, width, height, samples) {
     words[40]=width
     words[41]=height
     const controls=new Float32Array(Math.max(...slots)+4)
-    slots.forEach((at,i)=>{controls[at]=[samples,.15,1,.42][i]})
+    slots.forEach((at,i)=>{controls[at]=[samples,.15,1,.42,chrome][i]})
     const uniform=buffer(frame.byteLength,B.UNIFORM|B.COPY_DST)
     const params=buffer(controls.byteLength,B.STORAGE|B.COPY_DST,controls)
     const buffers={

@@ -1,9 +1,9 @@
 // The ring stays at ignition in the coasting frame. The emitter moves with
 // the ship. These are two separate points as soon as acceleration starts.
 fn waveGeometry(rd:vec3f)->vec4f {
-    let age=drive.x-13.;
+    let age=burn.x-13.;
     if age<0. || age>1.82 || rd.z<.001 {return vec4f(0.);}
-    let dist=(-2.23-cam.eye.z)/rd.z;
+    let dist=(-2.252-cam.eye.z)/rd.z;
     let xy=cam.eye.xy+dist*rd.xy;
     let R=length(xy);
     let radial=xy/max(.0001,R);
@@ -18,18 +18,18 @@ fn waveGeometry(rd:vec3f)->vec4f {
     return vec4f(radial*(.083*gradient*impulse),ring*impulse,secondary*sqrt(impulse));
 }
 fn wake(uv:vec2f,rd:vec3f,depth:f32,shock:vec4f)->vec3f {
-    let t=drive.x;
+    let t=burn.x;
     let age=max(0.,t-13.);
-    let nozzle=cam.position+vec3f(0,0,-2.23);
-    let strength=drive.z;
-    let full=drive.w;
+    let nozzle=cam.position+vec3f(0,0,-2.252);
+    let strength=burn.z;
+    let full=burn.w;
     let tail=project(nozzle);
     let d=uv-tail;
     let occlusion=smoothstep(-.035,.035,depth+.29-distance(cam.eye,nozzle));
     let fading=1.-smoothstep(.965,1.61,age);
     // Limit the luminous tube to the segment in front of the nearest solid
     // surface. A petal crossing a plume therefore covers its inner core.
-    let lengthZ=.017+.235*sq(strength)+full*(2.91+cam.position.z);
+    let lengthZ=.025+.142*strength+full*4.08+cam.position.z;
     let rayZ=select(min(rd.z,-.0001),max(rd.z,.0001),rd.z>0.);
     let tip=(nozzle.z-cam.eye.z)/rayZ;
     let end=tip-lengthZ/rayZ;
@@ -41,14 +41,20 @@ fn wake(uv:vec2f,rd:vec3f,depth:f32,shock:vec4f)->vec3f {
         let p=cam.eye+rd*h;
         let fromTip=max(0.,nozzle.z-p.z);
         let u=fromTip/lengthZ;
-        let tube=.069+.035*strength+.082*full+min(.38,.024*fromTip);
+        // A hot throat opens into turbulent shear layers. Barrel shocks
+        // convect toward the free end rather than stay glued to the nozzle.
+        let bell=1.-exp(-fromTip*2.8);
+        let cells=cos(18.7*log(1.+1.78*fromTip)-t*6.8);
+        let tube=.057+.044*strength+bell*(.042+.385*full)*(.94+.135*cells)+min(.195,.017*fromTip);
         let fog=grain3(vec3f(p.xy*9.4,p.z*1.767+t*18.));
-        let R=length(p.xy)/(tube*(.89+.22*fog));
-        let fade=1.-smoothstep(.41,1.,u);
+        let R=length(p.xy)/(tube*(.79+.42*fog));
+        let fade=1.-smoothstep(.16,1.,u);
         let hot=exp(-sq(R)*2.84)*(1.+.47*cos(fromTip*15.4-48.*t));
         let shell=exp(-sq(2.67*(R-.79)))+.21*exp(-sq(R*.39));
-        let jet=36.*vec3f(.716,.889,1.)*hot+vec3f(.21,.619,1.21)*shell*4.4;
-        light+=jet*fading*fade*(.025*sq(strength)+full)*saturate((hi-lo)*4.)*(.66+.62*fog);
+        let mantle=mix(vec3f(.126,.63,1.3),vec3f(.54,.126,.836),smoothstep(.16,.96,u));
+        let diamonds=pow(saturate(.5-.5*cells),4.)*exp(-sq(R)*7.);
+        let jet=9.*vec3f(.716,.889,1.)*(hot+2.2*diamonds)+mantle*shell*3.8;
+        light+=jet*fading*fade*(.034*sq(strength)+sqrt(full))*saturate((hi-lo)*4.)*(.66+.62*fog);
     }
     if t>=6. && fading>0. {
         let iris=exp(-dot(d,d)*267.)+.23*exp(-length(d)*6.2);
@@ -56,7 +62,7 @@ fn wake(uv:vec2f,rd:vec3f,depth:f32,shock:vec4f)->vec3f {
         light+=reactorHue()*(iris*.75+glint*.57)*occlusion*sq(strength)*fading;
     }
     if t<12.88 {return light;}
-    let front=uv-project(vec3f(0,0,-2.23));
+    let front=uv-project(vec3f(0,0,-2.252));
     let flash=smoothstep(12.976,13.004,t)*exp(-sq((t-13.044)/.088));
     let ringScreen=vec3f(.141,.453,1.232)*shock.z+vec3f(.051,.239,.495)*shock.w;
     light+=ringScreen*(1.4+1.7*grain3(vec3f(uv*32.,age*11.)));

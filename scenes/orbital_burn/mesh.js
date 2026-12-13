@@ -1,0 +1,560 @@
+function retroMesh() {
+  const tau = 2 * Math.PI, {sin, cos, abs, sqrt, min, max, pow} = Math;
+  const vertex = [], faces = [], ranges = [];
+  const white = [193,180,156,59], grey = [148,146,139,56], steel = [102,103,102,115];
+  const carbon = [28,36,47,36], seam = [42,44,48,22], dark = [12,17,26,12];
+  const copper = [137,104,75,115], gold = [177,140,93,119], oxide = [138,58,43,34];
+  const glass = [10,32,56,147], core = [250,170,78,0,1], filament = [253,176,57,0,2];
+  const azure = [133,193,237,0,3], ice = [192,223,249,0,3], windowLight = [248,229,189,0,3];
+  const red = [255,51,33,0,3], green = [60,253,162,0,3];
+  function sub(a,b){return [a[0]-b[0],a[1]-b[1],a[2]-b[2]]}
+  function cross(a,b){return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]}
+  function unit(v) {
+    const s = 1 / max(1e-9, Math.hypot(...v));
+    return v.map(x=>x*s);
+  }
+  function point(p,n,m) {
+    vertex.push(p[0],p[1],p[2],n[0],n[1],n[2],m[0],m[1],m[2],m[3],m[4]||0);
+  }
+  function quad(i,j,k,l){ faces.push(i,j,k, i,k,l) }
+  // A welded grid shares smooth normals within a surface. Separate grids
+  // retain hard edges between unlike materials or intersecting plates.
+  function grid(nx,ny,position,mat,wrap=false) {
+    const w = nx+(wrap?0:1), start=vertex.length/11;
+    const pts=[];
+    for(let y=0;y<=ny;y++) for(let x=0;x<w;x++) pts.push(position(x/nx,y/ny));
+    for(let y=0;y<=ny;y++) for(let x=0;x<w;x++){
+      const i=x+w*y, next=x+1===w?i-w+1:i+1;
+      const u=sub(pts[!wrap&&x===nx?i:next],pts[x===0?(wrap?i+w-1:i):i-1]);
+      const v=sub(pts[y===ny?i:i+w],pts[y===0?i:i-w]);
+      point(pts[i],unit(cross(u,v)),mat);
+      if(y<ny&&x<nx) quad(start+i,start+next,start+next+w,start+i+w);
+    }
+  }
+  const arc = (x,y,a,r,z)=>[x+r*cos(a),y+r*sin(a),z];
+  const sp = (x,e)=>Math.sign(x)*pow(abs(x),e);
+  function contour(cx,cy,row,a,e) {
+    return [cx+row[1]*sp(cos(a),e),cy+(row[3]||0)+(row[2]??row[1])*sp(sin(a),e),row[0]];
+  }
+  // Each station is [z, horizontal radius, vertical radius, center rise].
+  function lathe(cx,cy,rows,mat,n=24,e=1,begin=0,end=tau) {
+    grid(n,rows.length-1,(u,v)=>contour(cx,cy,rows[Math.round(v*(rows.length-1))],
+      begin+(end-begin)*u,e),mat,end-begin===tau);
+  }
+  function band(x,y,z,r,w,m,n=24) {
+    lathe(x,y,[[z-w*.5,r],[z+w*.5,r]],m,n);
+  }
+  function rim(x,y,z,outer,inner,m,n=24) {
+    lathe(x,y,[[z,outer],[z,max(.0001,inner)]],m,n);
+  }
+  function panel(a,b,c,d,m) {
+    const i=vertex.length/11, n=unit(cross(sub(b,a),sub(d,a)));
+    for(const p of [a,b,c]) point(p,n,m);
+    faces.push(i,i+1,i+2);
+    if(c!==d) {
+      point(d,n,m);
+      faces.push(i,i+2,i+3);
+    }
+  }
+  function beam(a,b,w,h,m) {
+    const d=unit(sub(b,a)), x=unit(cross(d,abs(d[1])<.87?[0,1,0]:[1,0,0])), y=cross(d,x);
+    const pts=[];
+    for(const p of [a,b]) for(const [i,j] of [[-1,-1],[1,-1],[1,1],[-1,1]]) {
+      pts.push(p.map((v,k)=>v+.5*(w*i*x[k]+h*j*y[k])));
+    }
+    for(let i=0;i<4;i++) {
+      const k=(i+1)%4;
+      panel(pts[i],pts[k],pts[k+4],pts[i+4],m);
+    }
+    panel(pts[0],pts[1],pts[2],pts[3],m);
+    panel(pts[7],pts[6],pts[5],pts[4],m);
+  }
+  function box(x,y,z,w,h,l,m){beam([x,y,z-.5*l],[x,y,z+.5*l],w,h,m)}
+  function patch(cx,cy,r,a,half,z,length,m) {
+    grid(max(1,Math.ceil(half*8)),1,(u,v)=>arc(cx,cy,a+(2*u-1)*half,r,z+(v-.5)*length),m);
+  }
+
+  // Hand lofted from serenity/form.wgsl. Positive Z is the nose. Enamel
+  // variation is tied to the actual plates and survives a camera move.
+  const chrome=[160,155,145,131], ink=[28,62,84,147], ochre=[188,108,39,56];
+  const sides=[-1,1];
+  let seed=23015;
+  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223|0)>>>0)/4294967296;
+  const wear=(m,f=.82+.23*rand())=>[m[0]*f,m[1]*f,m[2]*f,m[3]];
+  function oct(w,h,k){
+    return [[w-k,h],[w,h-k],[w,k-h],[w-k,-h],[k-w,-h],[-w,k-h],[-w,h-k],[k-w,h]];
+  }
+  // Flat facets between transverse bulkheads preserve the clipped corners.
+  function join(a,b,m) {
+    for(let i=0;i<a.length;i++){
+      const j=(i+1)%a.length;
+      panel(a[i],a[j],b[j],b[i],wear(m));
+    }
+  }
+  function cap(loop,m){
+    for(let i=1;i<loop.length-1;i+=2)
+      panel(loop[0],loop[i],loop[i+1],loop[min(i+2,loop.length-1)],m);
+  }
+  function loft(rows,m) {
+    cap(rows[0],m);
+    for(let i=1;i<rows.length;i++)join(rows[i-1],rows[i],m);
+    cap(rows[rows.length-1],m);
+  }
+  // The cockpit narrows both in plan and above the side windows.
+  const roof=z=>.682-.729*max(z-1.692,0)-.172*max(z-2.143,0)-.93*max(1.694-z,0);
+  const aperture=z=>.157-.203*(z-1.81);
+  function face(z) {
+    const top=roof(z), low=.122+.21*max(z-2.081,0)+.079*max(1.946-z,0);
+    const w=.307-.132*max(1.704-z,0)-.414*max(z-1.802,0);
+    const p=min(.387-.20*max(z-1.794,0),top-.016), q=min(.254,p-.009);
+    const a=w-.416*(top-p),b=w-.47*(q-low);
+    return [[a,top],[w,p],[w,q],[b,low],[-b,low],[-w,q],[-w,p],[-a,top]].map(([x,y])=>[x,y,z]);
+  }
+  loft([1.528,1.68,1.762,1.834,1.992,2.143,2.251,2.308].map(face),white);
+  const canopy=(x,z,h=0)=>[x*aperture(z),roof(z)+h,z];
+  grid(1,4,(u,v)=>canopy(u*2-1,1.834+.318*v,.004),glass);
+  for(const s of sides){
+    for(let i=0;i<4;i++){
+      for(let j=0;j<6;j++) {
+        const z=1.863+.044*j,x=.108+.215*i;
+        grid(1,1,(u,v)=>canopy(s*(x+.153*u),z+.029*v,.006),
+             j===5&&i===3?ochre:wear(ink,.61+.5*rand()));
+      }
+    }
+    beam(canopy(s,1.828,.009),canopy(s,2.158,.009),.024,.021,steel);
+    beam(canopy(s*1.14,1.822,.014),canopy(s*1.18,2.157,.014),.009,.009,gold);
+    for(let j=0;j<5;j++) {
+      const z=1.783+.033*j,y=.499-.65*(z-1.8);
+      const slot=k=>[s*(.24-.259*(z-1.806)-.33*(k-.514)),k,z];
+      beam(slot(y-.069),slot(y+.069),.019,.019,chrome);
+    }
+    const cheek=z=>[s*(.25-.48*(z-1.93)),.34-.34*(z-1.93),z];
+    beam(cheek(1.73),cheek(2.125),.05,.019,steel);
+    for(let i=0;i<9;i++){
+      const [x,y,z]=cheek(1.867+i*.012);
+      box(x+s*.027,y-.007,z,.011,.013,.009,windowLight);
+    }
+    const chin=(z,h)=>[s*(.256-.456*(z-1.93)),.235-.168*(z-1.93)+h,z];
+    beam(chin(1.821,0),chin(2.108,0),.083,.077,carbon);
+    for(const h of [-.043,.043])beam(chin(1.811,h),chin(2.107,h),.114,.013,steel);
+    beam([s*.321,.205,1.854],[s*.14,.182,2.145],.014,.013,copper);
+    beam([s*.192,.354,2.082],[s*.079,.211,2.281],.014,.018,steel);
+  }
+  beam(canopy(0,1.824,.012),canopy(0,2.16,.012),.012,.023,chrome);
+  for(const z of [1.834,1.899,2.087,2.152])
+    beam(canopy(-1,z,.014),canopy(1,z,.014),.014,.024,z<1.85||z>2.14?steel:gold);
+  box(0,.204,2.31,.15,.04,.012,carbon);
+  const crown=[1.631,1.696,1.761].map(z=>[z,.32-.55*abs(z-1.696)]);
+  lathe(0,.37,crown,oxide,32,1,-.309,Math.PI+.309);
+  for(let j=-2;j<=26;j++){
+    const a=j*tau/48;
+    lathe(0,.37,crown.map(([z,r])=>[z,r+.015]),j%5?copper:steel,1,1,a-.023,a+.023);
+  }
+
+  // Neck bulkheads, dorsal conduit, angular thermal blankets and side badge.
+  function neck(z,d=0){
+    const t=min(1,max(0,(z-.19)/1.46));
+    return {w:.171+.209*(1-t)**2+.111*t*t+d,h:.301-.103*t+d,y:.008+.351*t};
+  }
+  function bulk(z,d) {
+    const {w,h,y}=neck(z,d);
+    return oct(w,h,.144).map(([x,r])=>[x,y+r,z]);
+  }
+  const stations=[.185,.41,.62,.825,.986,1.23,1.434,1.563,1.661];
+  loft(stations.map(z=>bulk(z,0)),white);
+  for(const z of [.62,.986,1.23,1.434]) {
+    const l=z===.986||z===1.434?.013:.002;
+    join(bulk(z-l,l+.003),bulk(z+l,l+.003),steel);
+  }
+  const top=z=>neck(z).y+neck(z).h;
+  beam([0,top(.43),.43],[0,top(1.63),1.63],.161,.04,grey);
+  beam([0,-.109,.658],[0,.102,1.552],.246,.219,grey);
+  for(const s of sides) {
+    beam([s*.122,.349,.487],[s*.104,.594,1.595],.017,.014,chrome);
+    beam([s*.244,.219,.511],[s*.274,.411,1.53],.021,.017,steel);
+    beam([s*.341,.185,.678],[s*.302,.315,1.146],.02,.016,carbon);
+    for(let j=0;j<7;j++){
+      const z=.737+.034*j;
+      const {w,h,y}=neck(z);
+      const slit=x=>[s*x,y+h+w-x-.14,z];
+      beam(slit(.116),slit(.2),.025,.019,carbon);
+      beam(slit(.112),slit(.187),.012,.032,chrome);
+    }
+    const fairing=(z,h)=>[s*(.312-.097*(z-.8)),neck(z).y-.078+h,z];
+    beam(fairing(.61,0),fairing(1.236,0),.061,.184,grey);
+    const sign=(u,v,d)=> {
+      const [x,y,z]=fairing(1.049-s*u,v);
+      return [x+s*d,y,z];
+    };
+    grid(1,1,(u,v)=>sign(.248*(u-.5),.166*(v-.5),.033),seam);
+    grid(24,1,(u,v)=>sign((.0001+.061*v)*cos(u*tau),(.0001+.061*v)*sin(u*tau),.035),oxide,true);
+    // The same 5 × 7 stencil as the registration in serenity/finish.wgsl.
+    const bits=[0x2307062e,0x210f421f,0x231f5251,0x210f421f,0x339ace71,0x0842108e,0x08421084,0x22a21084];
+    for(let c=0;c<8;c++)for(let y=0;y<7;y++){
+      const row=y?(bits[c]>>>((6-y)*5))&31:[14,31,30,31,17,14,31,17][c];
+      for(let x=0;x<5;x++)if(row&(16>>x)){
+        const start=x;
+        while(x<4&&(row&(8>>x)))x++;
+        grid(1,1,(u,v)=>sign(.00435*(6*c+start+u*(1+x-start)-24),.005*(3.5-y-v),.037),[241,210,147,56]);
+      }
+    }
+    box(s*.368,neck(.74).y-.102,.74,.064,.032,.204,carbon);
+    box(s*.269,neck(.835).y+.043,.835,.035,.102,.21,seam);
+  }
+
+  // Cargo shell tapers in plan and loses height toward both bulkheads.
+  // A narrow upper shell leaves a physical recess for each shuttle.
+  function crate(y,w) {
+    const l=.663-.364*abs(y+.089);
+    return oct(w,l,.046).map(([x,b])=>{
+      const z=b-.116;
+      return [x-Math.sign(x)*.157*max(0,z-.22),y,z];
+    });
+  }
+  loft([[-.618,.275],[-.601,.318],[-.4,.519],[-.274,.519],[-.03,.519],
+        [-.022,.415],[.251,.41],[.396,.353]].map(([y,w])=>crate(y,w)),white);
+  beam([0,-.572,.206],[0,-.172,.39],.605,.32,carbon);
+  beam([0,-.567,.217],[0,-.182,.401],.529,.355,grey);
+  for(let i=0;i<5;i++)box(0,-.542+.058*i,.424+.021*i,.524,.008,.014,seam);
+  const dome=(u,v)=>{
+    const theta=1.212*(1-v)+.002;
+    return [.578*sin(theta)*cos(u*tau),.103+.423*cos(theta),-.181+.697*sin(theta)*sin(u*tau)];
+  };
+  grid(36,9,dome,white,true);
+  grid(36,1,(u,v)=>{
+    const [x,y,z]=dome(u,0),scale=1-.24*v;
+    return [x*scale,y,(z+.181)*scale-.181];
+  },grey,true);
+  const height=(x,z)=>.506-.34*(z+.181)**2-.414*x*x;
+  const lid=(x,z,h)=>[x,height(x,z)+h,z];
+  function hatch(x,z,w,l,k,h,m){
+    const edge=oct(w,l,k);
+    const ring=d=>edge.map(([u,v])=>lid(x+u,z+v,d));
+    join(ring(h-.041),ring(h),carbon);
+    const top=ring(h);
+    for(let i=0;i<8;i++){
+      const a=top[i],b=top[(i+1)%8];
+      // Split the curved lid twice so its corners follow the cast shell.
+      const mid=u=>lid(.5*(x+u[0]),.5*(z+u[2]),h);
+      panel(a,b,mid(b),mid(a),m);
+      const center=lid(x,z,h);
+      panel(mid(a),mid(b),center,center,m);
+    }
+  }
+  hatch(0,-.181,.315,.414,.151,.006,carbon);
+  hatch(0,-.181,.308,.407,.151,.026,white);
+  for(const x of [-.151,0,.151])beam(lid(x,-.575,.026),lid(x,.211,.026),.003,.048,grey);
+  hatch(-.054,-.157,.103,.137,.012,.045,grey);
+  hatch(.158,-.212,.056,.052,.007,.046,chrome);
+  hatch(.168,-.056,.068,.032,.007,.04,white);
+  hatch(-.227,-.265,.04,.069,.009,.04,carbon);
+  hatch(.169,-.371,.073,.073,.043,.051,copper);
+  hatch(.169,-.371,.055,.055,.032,.055,oxide);
+  for(let i=0;i<4;i++) {
+    const a=i*tau/8;
+    const rib=r=>lid(.169+r*cos(a),-.371+r*sin(a),.061);
+    beam(rib(-.046),rib(.046),.009,.009,chrome);
+  }
+  for(const [x,z] of [[.039,-.252],[.039,-.062],[-.133,-.139],[.114,-.195]])
+    box(x,height(x,z)+.05,z,.025,.014,.041,copper);
+  for(const s of sides){
+    const ports=(x,z,h)=>lid(x,-.181+s*(.479-.429*max(0,abs(x)-.078)+z),h);
+    grid(14,1,(u,v)=>ports((u-.5)*.42,(v-.5)*.056,-.002),carbon);
+    for(let i=-5;i<=5;i++) grid(1,1,(u,v)=>ports(.038*i+.031*(u-.5),.042*(v-.5),.003),ink);
+  }
+  for(let i=-3;i<=3;i++){
+    const x=i*.079,z=.416-.33*x*x;
+    beam(lid(x,z-.067,-.047),lid(x,z+.059,-.085),.012,.052,steel);
+  }
+  // Blue cell arrays have a raised dark frame and a gap between tiles.
+  function collector(at,w,l,n,m) {
+    const edge=oct(w,l,.036);
+    const loop=d=>edge.map(([x,z])=>at(x,z,d));
+    loft([loop(-.021),loop(.003)],carbon);
+    for(let i=0;i<n;i++)for(let j=0;j<m;j++){
+      grid(1,1,(u,v)=>{
+        const y=(w-.009)*(2*(i+.044+.912*u)/n-1);
+        const x=(l-.009-max(0,abs(y)-w+.047))*(2*(j+.044+.912*v)/m-1);
+        return at(y,x,.005);
+      },wear(ink,.81+.39*rand()));
+    }
+  }
+  for(const s of sides) {
+    collector((x,z,d)=>[s*(.465+.669*x+.743*d),.36-.743*x+.669*d,-.106+z*(1-1.545*x)],
+      .102,.246,3,8);
+    collector((y,a,d)=>{
+      const z=.758+a;
+      return [s*(.391-.044*(z-.927)+.21*(y-.011)+d),neck(z).y-.089+y,z];
+    },.113,.176,4,6);
+    box(s*.424,.218,-.488,.172,.214,.22,seam);
+    const fin=(z,h,d)=>[s*(.492-.36*(z-.192)-.56*h+d),.281+h,z];
+    beam(fin(.04,0,-.026),fin(.344,0,-.026),.076,.076,carbon);
+    for(const h of [-.037,.037])beam(fin(.04,h,.001),fin(.344,h,.001),.029,.011,steel);
+    for(let j=-3;j<=3;j++){
+      const z=.192+.042*j;
+      beam(fin(z,-.04,.009),fin(z,.04,.009),.02,.013,chrome);
+    }
+    box(s*.514,-.274,-.214,.058,.16,.428,carbon);
+    box(s*.45,-.177,.244,.172,.188,.222,grey);
+    for(let j=-4;j<=4;j++)box(s*.542,-.276,-.211+.041*j,.024,.14,.015,steel);
+    beam([s*.447,-.478,-.438],[s*.445,-.414,.302],.034,.044,steel);
+
+    // Dock, slipper-shaped shuttle, cabin, two windows and aft nozzle.
+    box(s*.451,.152,-.14,.064,.272,.696,seam);
+    const oval=(cx,cy,cz,rx,ry,rz,m)=>{
+      const rows=[];
+      for(let j=0;j<=12;j++) {
+        const a=(j/12-.5)*3.139;
+        rows.push([cz+rz*sin(a),rx*cos(a),ry*cos(a)]);
+      }
+      lathe(cx,cy,rows,m,16);
+    };
+    oval(s*.494,.091,-.14,.119,.113,.37,grey);
+    oval(s*.497,.134,.057,.083,.099,.155,white);
+    grid(5,3,(u,v)=>{
+      const x=.05*(2*u-1),z=.05+.096*v;
+      return [s*(.497+x),.14+.099*sqrt(max(0,1-(x/.083)**2-((z-.057)/.155)**2)),z];
+    },ink);
+    grid(4,3,(u,v)=>{
+      const y=.142+.04*u,z=.043+.106*v;
+      return [s*(.503+.083*sqrt(max(0,1-((y-.134)/.099)**2-((z-.057)/.155)**2))),y,z];
+    },ink);
+    beam([s*.498,.239,.039],[s*.498,.223,.156],.009,.012,grey);
+    beam([s*.612,.105,-.449],[s*.609,.109,.008],.026,.016,carbon);
+    box(s*.567,.046,-.239,.154,.028,.306,steel);
+    box(s*.54,.087,-.478,.106,.088,.21,grey);
+    box(s*.538,.087,-.586,.068,.046,.016,dark);
+
+    // Swept wings and exposed trunnions carry the strapped nacelles.
+    const spar=(x,end,y)=>[s*x,y,.023+end*(.333-.175*(x-.799))];
+    loft([.501,.652,.848,1.09].map(x=>[spar(x,-1,-.093),spar(x,1,-.093),
+                                      spar(x,1,-.017),spar(x,-1,-.017)]),steel);
+    for(const end of sides)beam(spar(.525,end,-.055),spar(1.07,end,-.055),.085,.068,white);
+    box(s*.754,-.008,.014,.186,.018,.512,white);
+    box(s*.764,.003,.197,.112,.01,.078,grey);
+    box(s*.708,.009,.151,.042,.016,.018,carbon);
+    box(s*.715,-.066,.273,.168,.112,.046,carbon);
+    beam([s*.571,-.125,.341],[s*.869,-.079,.306],.026,.018,gold);
+    beam([s*.615,-.081,.379],[s*.935,-.076,.319],.018,.024,steel);
+    grid(20,1,(u,v)=>[s*(.753+.352*v),-.055+.107*cos(u*tau),.023+.107*sin(u*tau)],steel,true);
+    grid(20,1,(u,v)=>[s*(.913+.032*v),-.055+.118*cos(u*tau),.023+.118*sin(u*tau)],gold,true);
+    box(s*.833,.009,.023,.118,.086,.152,grey);
+  }
+
+  for(const s of sides) {
+    const x=s*1.214,y=-.033,z=.039;
+    const polar=(a,r,t)=>arc(x,y,a,r,z+t);
+    // The annular bell rolls inward into a black well. The recessed fan
+    // sits behind two lips, so the intake reads hollow even in profile.
+    const bell=[[.248,.224],[.299,.223],[.357,.215],[.401,.202],[.446,.18],
+                [.479,.151],[.501,.122],[.507,.112]];
+    lathe(x,y,bell.map(([t,r])=>[z+t,r]),[178,163,138,131],40);
+    lathe(x,y,[[z+.514,.109],[z+.478,.105],[z+.352,.109]],dark,32);
+    rim(x,y,z+.515,.118,.104,gold,32);
+    band(x,y,z+.503,.119,.024,carbon,32);
+    band(x,y,z+.419,.102,.014,seam);
+    rim(x,y,z+.36,.111,0,dark,32);
+    for(let j=0;j<28;j++){
+      const a=tau*j/28;
+      panel(polar(a,.028,.377),polar(a+.116,.108,.377),
+            polar(a+.251,.108,.405),polar(a+.248,.028,.405),[64,65,60,56]);
+    }
+    lathe(x,y,[[z+.367,.034],[z+.401,.027],[z+.417,.012],[z+.418,.001]],carbon,18);
+    lathe(x,y,[[z-.322,.196],[z-.305,.229],[z-.09,.227],[z+.255,.224]],carbon,32);
+    for(let j=0;j<16;j++){
+      const a=j*tau/16;
+      lathe(x,y,[[z-.086,.245],[z+.245,.241]],wear(white),5,1,a-.194,a+.194);
+      lathe(x,y,[[z-.308,.239],[z-.098,.239]],wear(grey),4,1,a-.19,a+.19);
+      lathe(x,y,bell.map(([t,r])=>[z+t,r+.0007]),wear(steel,1.1),1,1,a-.003,a+.003);
+      patch(x,y,.249,a,.085,z-.076,.019,gold);
+      patch(x,y,.25,a,.106,z-.275,.087,chrome);
+      patch(x,y,.256,a,.059,z-.275,.069,seam);
+      beam(polar(a,.211,-.304),polar(a,.203,-.368),.015,.027,copper);
+    }
+    for(const [t,r,d,m] of [[.246,.241,.015,gold],[.236,.244,.01,steel],
+      [-.076,.246,.016,copper],[-.095,.243,.013,carbon],[-.164,.244,.012,seam]]) {
+      band(x,y,z+t,r,d,m,40);
+    }
+    rim(x,y,z+.255,.241,.222,carbon,40);
+    rim(x,y,z-.309,.24,.159,steel,40);
+    const a=s===1?.58:Math.PI-.58;
+    patch(x,y,.245,a,.201,z+.135,.095,seam);
+    for(let k=0;k<7;k++)patch(x,y,.246,a,.176,z+.095+.013*k,.008,steel);
+    for(let k=0;k<6;k++)patch(x,y,.246,a+s*.269,.039,z-.016+.035*k,.017,ochre);
+    for(let i=0;i<52;i++){
+      const az=rand()*tau;
+      patch(x,y,.245,az,.005+.022*rand(),z-.035+rand()*.221,.003+.042*rand(),wear(grey));
+    }
+    box(x,y+.244,z+.221,.052,.019,.054,carbon);
+    box(x,y+.256,z+.226,.026,.012,.028,s>0?green:red);
+
+    // Discrete scalloped turbine petals over the dark exhaust sleeve.
+    lathe(x,y,[[z-.301,.169],[z-.36,.193],[z-.511,.183]],copper,32);
+    rim(x,y,z-.511,.183,.151,carbon,36);
+    band(x,y,z-.476,.153,.118,carbon,32);
+    rim(x,y,z-.536,.16,.144,steel,32);
+    rim(x,y,z-.483,.15,0,azure,32);
+    for(const r of [.039,.067,.096,.125])rim(x,y,z-.485,r+.006,r,ice,32);
+    for(let j=0;j<28;j++){
+      const a=tau*j/28;
+      const petal=(u,v,h)=>polar(a+.098*(2*u-1),.22-.019*v+h,-.338-.196*v-.016*(1-abs(2*u-1))*v);
+      grid(2,1,(u,v)=>petal(u,v,0),wear(grey));
+      grid(2,1,(u,v)=>petal(u,1,-.022*v),steel);
+      grid(1,1,(u,v)=>petal(0,v,-.022*u),carbon);
+      grid(1,1,(u,v)=>petal(1,v,-.022*u),seam);
+    }
+  }
+
+  // Cast drive coupling with thirty-two mismatched oxide panels, clips
+  // and worn enamel around the through-bolts. The cage is hollow.
+  lathe(0,0,[[-.599,.38],[-.78,.42],[-1,.392],[-1.354,.396]],carbon,48);
+  lathe(0,0,[[-.776,.512],[-.789,.536],[-.812,.544],[-.982,.544],
+             [-1.004,.531],[-1.014,.512]],white,64);
+  rim(0,0,-.776,.512,0,white,48);
+  rim(0,0,-1.014,.512,.389,steel,48);
+  for(let i=0;i<32;i++){
+    const a=tau*i/32;
+    const at=(r,t)=>arc(0,0,a,r,-t);
+    patch(0,0,.554,a,.095,-.896,.19,wear(white));
+    patch(0,0,.558,a,.088,-.896,.147,wear(oxide,.87+.44*rand()));
+    for(let k=0;k<16;k++){
+      const ang=a+.16*(rand()-.5);
+      const paint=k<4?grey:white;
+      patch(0,0,.56,ang,.004+.012*rand(),-.896+.154*(rand()-.5),.004+.046*rand(),wear(paint));
+    }
+    patch(0,0,.562,a,.014,-.891,.028,seam);
+    beam(at(.453,1.014),at(.453,1.22),.018,.062,seam);
+    beam(at(.49,.988),at(.49,1.245),.014,.016,chrome);
+  }
+  for(const [t,r,w,m] of [[1.083,.42,.042,steel],[1.224,.498,.018,chrome],
+       [1.264,.464,.1,copper],[1.332,.477,.042,steel],[1.355,.491,.024,white]]) {
+    band(0,0,-t,r,w,m,64);
+    for(const sign of sides)rim(0,0,-t+w*sign/2,r,.392,m,48);
+  }
+  for(let j=0;j<8;j++){
+    const a=tau*j/8;
+    const at=(r,b,t)=>[r*cos(a)-b*sin(a),r*sin(a)+b*cos(a),-t];
+    for(const sign of sides){
+      const k=sign*.116;
+      beam(at(.437,k,1.005),at(.437,k,1.295),.033,.038,copper);
+      for(let u=0;u<4;u++) {
+        beam(at(.418,k*(u%2),1.008+.063*u),at(.418,k*(1-u%2),1.071+.063*u),.016,.017,steel);
+      }
+      beam(at(.488,sign*.126,1.227),at(.477,sign*.112,1.364),.019,.021,gold);
+    }
+  }
+
+  // The glowing pressure vessel stays in world space while eight curved
+  // panels pivot. Keep the bright slots on axes, the hinges half a pitch on.
+  function width(t) {
+    const u=min(1,max(0,(t-1.354)/.845));
+    return .472-.075*u-.264*u*u;
+  }
+  const pitch=tau/8;
+  const drum=[];
+  for(let i=0;i<=16;i++){
+    const t=1.319+.888*i/16;
+    drum.push([-t,width(t)-.039]);
+  }
+  lathe(0,0,drum,core,48);
+  for(let j=0;j<8;j++){
+    const a=pitch*j,mid=a+pitch*.5;
+    grid(3,10,(u,v)=>{
+      const t=1.438+.674*v,r=width(t)-.027;
+      return arc(0,0,a+(2*u-1)*Math.asin(.052/r),r,-t);
+    },filament);
+    grid(1,12,(u,v)=>{
+      const t=1.415+.688*v,r=width(t)-.032;
+      return arc(0,0,mid+(2*u-1)*.008/r,r,-t);
+    },carbon);
+    for(let i=-5;i<=5;i++){
+      const t=1.766+.065*i,r=width(t);
+      beam(arc(0,0,a-.053/r,r,-t),arc(0,0,a+.053/r,r,-t),.024,.017,carbon);
+      patch(0,0,r-.033,mid,min(.37,.119/(r-.033)), -t,.01,copper);
+    }
+    // The truss on the vent centre projects over the first three cells.
+    beam(arc(0,0,a,.474,-1.319),arc(0,0,a,.474,-1.649),.027,.035,grey);
+    const pivot=(r,y,t)=>[r*cos(mid)-y*sin(mid),r*sin(mid)+y*cos(mid),-t];
+    grid(12,1,(u,v)=>pivot(.472+.04*cos(u*tau),.234*(v-.5),1.354+.04*sin(u*tau)),carbon,true);
+    for(const sign of sides) {
+      grid(12,1,(u,v)=>pivot(.472+.042*cos(u*tau),sign*(.102+.022*v),
+           1.354+.042*sin(u*tau)),gold,true);
+    }
+  }
+  lathe(0,0,[[-2.096,.109],[-2.21,.109],[-2.234,.101],[-2.244,.092]],copper,32);
+  band(0,0,-2.133,.14,.026,steel,32);
+  band(0,0,-2.207,.115,.024,carbon,32);
+  rim(0,0,-2.244,.093,.079,gold,32);
+  band(0,0,-2.245,.081,.014,filament,32);
+  rim(0,0,-2.252,.081,0,core,32);
+  const skidY=t=>-.513+.235*(t-1.28)**2;
+  for(const s of sides) for(let j=0;j<3;j++){
+    const t=.8+.554*j/3,end=t+.554/3;
+    beam([s*.218,skidY(t),-t],[s*.218,skidY(end),-end],.092,.068,white);
+  }
+  ranges.push({start:0,end:vertex.length/11,hinge:false});
+
+  for(let j=0;j<8;j++){
+    const start=vertex.length/11,angle=(j+.5)*pitch,c=cos(angle),s=sin(angle);
+    // In hinge space X is radial, Y is tangential and Z increases aft.
+    // Subtract a fixed-width slot, not an angle: near the throat the end
+    // of a plate is only a few millimetres across.
+    function shell(u,t,d=0) {
+      const r=width(t)+d;
+      const a=max(.003,pitch*.5-Math.asin(.057/width(t)));
+      return [r*cos(a*(2*u-1)),r*sin(a*(2*u-1)),t];
+    }
+    grid(6,14,(u,v)=>shell(u,1.347+.806*v),wear(white));
+    grid(5,12,(u,v)=>shell(u,1.347+.806*v,-.035),seam);
+    for(const u of [0,1]){
+      grid(1,14,(d,v)=>shell(u,1.347+.806*v,-.035*d),steel);
+      const f=u===0?1:-1;
+      grid(1,12,(k,v)=>shell(u+.055*f*k,1.371+.764*v,.006),carbon);
+      grid(2,3,(k,v)=>shell(u+(.087+.308*k)*f,1.516+.194*v,.009),grey);
+      grid(1,12,(k,v)=>shell(u+(.04+.066*k)*f,1.397+.702*v,-.039),copper);
+      const elbow=(r,b,t)=>[r*cos(pitch/2)+b*sin(pitch/2),-f*(r*sin(pitch/2)-b*cos(pitch/2)),t];
+      beam(elbow(.49,.12,1.351),elbow(.479,.099,1.488),.02,.018,gold);
+      beam(elbow(.479,.099,1.488),elbow(.457,.132,1.512),.018,.02,copper);
+      beam([.452,f*.068,1.354],[.399,f*.068,1.621],.029,.031,steel);
+      box(.399,f*.068,1.621,.043,.044,.037,gold);
+    }
+    for(const t of [1.347,2.153])grid(6,1,(u,v)=>shell(u,t,-.035*v),steel);
+    grid(6,1,(u,v)=>shell(u,1.419+.036*v,.019),carbon);
+    for(const t of [1.506,1.717,1.938])grid(6,1,(u,v)=>shell(u,t+.005*v,.003),steel);
+    grid(1,8,(u,v)=>shell(.49+u*.02,1.456+.641*v,.003),grey);
+    grid(2,3,(u,v)=>shell(.37+u*.26,1.77+.118*v,.004),wear(grey));
+
+    // Upper shoulder fins and lower runner halves travel with their plates.
+    const local=(x,y,t)=>[c*x+s*y,c*y-s*x,t];
+    if(j===1||j===2){
+      const sign=Math.sign(c);
+      function fin(t,h,d) {
+        const r=.437-.24*(t-1.63)**2+d;
+        return local(sign*(r*cos(.947)-h*sin(.947)),r*sin(.947)+h*cos(.947),t);
+      }
+      const split=[1.545,1.677,1.809,1.941,2.073,2.194,2.205];
+      loft(split.map(t=>oct(.051,.035,.012).map(([h,d])=>fin(t,h,d))),grey);
+      for(let k=0;k<5;k++)
+        grid(1,2,(u,v)=>fin(split[k]+.129*v,.075*(u-.5),.037),wear(white));
+    }
+    if(j===5||j===6){
+      const sign=Math.sign(c);
+      const split=[1.353,1.512,1.682,1.836,1.983,2.141,2.305,2.33];
+      function curl(t) {
+        const u=min(1,max(0,(t-1.9)/.43));
+        return u*u*(3-2*u);
+      }
+      const center=t=>sign*(.218-.056*curl(t));
+      loft(split.map(t=>oct(.046-.017*curl(t),.034,.019)
+        .map(([x,d])=>local(center(t)+x,skidY(t)+d,t))),white);
+      for(let k=0;k<6;k++) {
+        const shoe=t=>local(center(t),skidY(t)+.025,t);
+        beam(shoe(split[k]),shoe(split[k+1]),.056-.025*curl(split[k]),.03,k>2?copper:steel);
+      }
+      beam(local(sign*.219,-.48,1.74),local(sign*.18,-.36,1.74),.084,.084,carbon);
+    }
+    ranges.push({start,end:vertex.length/11,hinge:true,c,s});
+  }
+  return {vertex,faces,ranges};
+}
+if(typeof module!=='undefined') module.exports=retroMesh;

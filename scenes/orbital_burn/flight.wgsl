@@ -1,6 +1,7 @@
 @group(1) @binding(0) var<storage,read> Weather:array<u32>;
 @group(1) @binding(1) var<storage,read> HullBounce:array<u32>;
 {{GEOMETRY}}
+{{SAMPLING}}
 {{NOISE}}
 {{SKY}}
 {{FORM}}
@@ -22,7 +23,7 @@ fn expose(uv:vec2f,t:f32)->vec3f {
     // Evaluate the impact parameter directly. The usual b*b-dot(eye,eye)
     // form loses the vanishing ship to cancellation late in the launch.
     let center=eye+rd*closest;
-    let chord=2.65*2.65-dot(center,center);
+    let chord=2.7*2.7-dot(center,center);
     var depth=1.e6;
     var color=vec3f(0.);
     if chord>0. && closest>0. && t<14.575 {
@@ -55,14 +56,20 @@ fn expose(uv:vec2f,t:f32)->vec3f {
     let size=vec2f(frame.size.xy);
     let uv=(px.xy-.5*size)*vec2f(1,-1)/size.y;
     options={{SETTINGS}}();
-    let samples=clamp(i32(options.x),1,4);
+    chromeAmount={{POLISH}}();
+    let samples=clamp(i32(options.x),1,16);
     let clock=clamp(frame.eye.w,0.,18.);
     // Keep the shutter within one edit so a cut is never a cross-dissolve.
     let left=select(0.,select(6.,10.625,clock>=10.625),clock>=6.);
     let right=select(5.99999,select(10.62499,18.,clock>=10.625),clock>=6.);
     var out=vec3f(0);
     for(var j=0;j<samples;j++){
-        let jitter=array<vec2f,4>(vec2f(.125,-.375),vec2f(-.125,.375),vec2f(.375,.125),vec2f(-.375,-.125))[j];
+        // The same scrambled Sobol sequence used by cinema_pathtrace.
+        // Keep its scramble fixed through the shot to avoid temporal sparkle.
+        var jitter=pmj_pair(vec2u(px.xy),u32(j),0u)-.5;
+        if samples==4 {
+            jitter=array<vec2f,4>(vec2f(.125,-.375),vec2f(-.125,.375),vec2f(.375,.125),vec2f(-.375,-.125))[j];
+        }
         let dt=((f32(j)+.5)/f32(samples)-.5)*options.w/24.;
         let sub=uv+select(vec2f(0.),jitter,samples>1)/size.y;
         out+=expose(sub,clamp(clock+dt,left,right));

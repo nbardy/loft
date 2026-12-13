@@ -1,20 +1,38 @@
-# Opening the ceramic drive
+# Opening the original retro drive
 
-The [model](../serenity_modern/form.wgsl) faces +Z. Its [surface](../serenity_modern/finish.wgsl) shares the same eight hinged sectors. The flight shader sets the private vector `drive` once per sample before tracing. Leave all four values at zero to keep the original inspection model.
+The [still](../serenity/main.loft) and [flight](main.loft) share the retro [hull](../serenity/form.wgsl) and [finish](../serenity/finish.wgsl). The inspection scene leaves both private variables at zero, preserving the original fixed cage, amber vents and weathered paint. The flight shader selects `chromeAmount` for the frame. Camera setup sets `burn` for each shutter sample.
 
-| Component | Meaning |
+| Control | Effect |
 | --- | --- |
-| x | Shot time in seconds. This sets the phase of the traveling induction pulse. |
-| y | Fraction of 0.69 radians of hinge travel. |
-| z | Core heat from zero to one. At idle, vary this slowly to breathe. |
-| w | Thrust from zero to one. This raises the nozzle output and adds reflected light on the rear rails. |
+| `burn.x` | Seconds, used for the wave of light traveling aft |
+| `burn.y` | Opening from 0 to 1, spanning 0.79 radians |
+| `burn.z` | Heat from 0 to 1. Idle runs from 0.15 to 0.408 |
+| `burn.w` | Thrust from 0 to 1, raising nozzle output and extending the reflected jet |
+| `chromeAmount` | 0 keeps the worn warm plating. 1 polishes the exposed plates to cool nickel |
 
-Each hinge runs along the tangent at radius 0.49 and z = −1.16. The ceramic leaf, dark lining, spline, trace and surrounding paint travel together. Each distance query is transformed back into the closed pose. Region IDs 11, 12, 13 and 16 identify moving material in flight, including the first closed frame. The pigment lookup uses those IDs to recover the original surface coordinates. The glow hitting the panel depends on its current position and normal.
+Both flight finishes keep the bright red coupling at z = −0.896, the lettering, solar cells, glass, copper fittings and turbine markings. Apply polish before cutting seams, rivets and louvers into the coating. Otherwise the highlights will fill the engraved lines.
 
-The center of each aft tip travels from radius 0.1135 at z = −2.167 to radius 0.8406 at z = −2.1763. The annular chamber stays on the axis. The visible nozzle ends at z = −2.230. The lift rams have fixed seats on the collar and fixed-length outer sleeves. Their rod ends rotate with hard points on each leaf.
+## Hinge layout
+
+The nose faces +Z. Write the station aft as t = −z. In a cross section the eight bright slots lie on multiples of 45°. The staves lie between slots, so each journal runs along a tangent at angle π/8 + kπ/4, radius 0.472 and station 1.354. Rotate the radial coordinate and station by −0.79 times the opening relative to that journal. The tangent coordinate stays fixed. The field query uses the inverse rotation.
+
+The steel shoulders, aft skid lengths and split feed pipes follow their staves. The forward skid sections stay on the coupling. Fixed seats at radius 0.436 and station 1.32 support telescoping links. The far ends ride on lugs at rest radius 0.399 and station 1.621. The luminous pressure vessel stays on the thrust axis, with its nozzle face at (0, 0, −2.252).
+
+Material IDs 21 through 24 indicate articulated plate, steel, lining and bronze. Map each hit and normal back to the closed pose, subtract 20 from the ID, then use the original surface charts. Rotate the perturbed normal back before shading. This keeps the engraving and oxide stains attached through the swing. Region 7 marks the drum, vent faces and nozzle.
+
+The nearest patch of chamber and an axial source moving aft from the nozzle supply reflected heat in the current pose. Both have limited reach. The tail stays outside the static indirect bake. The [wake](wake.wgsl) handles projected exhaust and optical effects.
 
 ## Clearance study
 
-Before sampling I budgeted a maximum radial extent of 0.96 and a 2.65 tracing sphere. A CPU sweep sampled 65 hinge angles including both stops and 201 stations on each leaf. At each station it checked the inner and outer radii at the center and edges of the shell, lining, spine and raised plate. The widest sample reached 0.8692. The farthest sample lay 2.3466 from the origin. The smallest sampled separation to the lower skid envelope was 0.0484. The distance between the link pin centers varied from 0.3494 to 0.3877. The closed lining overlaps its luminous backing by 0.001, preserving the original seated joint. These measurements describe sampled corners, with no continuous clearance guarantee.
+I budgeted a 1.16 radial half-width for the moving tail box and a 2.65 hull sphere. A CPU sweep sampled 65 openings including both stops and 201 stations per component. It checked inner and outer plate edges, the lining, spine corners, runner corners and support cross sections. The original lower tip could cross into its neighbor’s sector and turn around the wrong pivot. In flight the final 0.43 units of the runner now taper and curve inboard.
 
-The drum and nozzle contributions are analytic area-light approximations in the surface shader. They follow the open leaves and rails. Treat any projected plume, shock front and optical bloom as separate effects. For review, hold an aft three-quarter view and compare the closed, half-open and fully open poses at constant heat before adding thrust.
+| Sampled quantity | Result in model units |
+| --- | ---: |
+| Largest distance from the thrust axis | 1.0738 |
+| Largest distance from the hull origin | 2.4343 |
+| Farthest station aft | 2.3540 |
+| Smallest runner clearance to a sector boundary | 0.0204 |
+| Smallest radial clearance between lining and drum band envelope | 0.0020 |
+| Range of link pin separation | 0.3033–0.3245 |
+
+The radial test uses the tapered pressure vessel plus the raised band height at each station. It excludes hinge seats and feed connections. These discrete samples do not prove continuous collision clearance. For a visual check, hold the aft camera still, compare closed, halfway and fully open at constant heat, then compare both finishes at the same pose. The same paint chips should remain visible beside each moving brace.

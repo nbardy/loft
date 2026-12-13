@@ -1,3 +1,7 @@
+// The still study leaves both private values at WGSL's zero initialization.
+var<private> burn:vec4f; // seconds, opening, chamber heat, thrust
+var<private> chromeAmount:f32;
+
 // Plan origin at mid-length, turbines parallel to Z. One unit is 100 px on study 072.
 fn ring(p:vec3f,r:f32,a:f32,b:f32)->f32 {
     let d=abs(vec2f(length(p.xy)-r,p.z))-vec2f(a,b);
@@ -152,6 +156,98 @@ fn prow(p:vec3f)->vec2f {
     }
     return h;
 }
+// The original bright slots lie on multiples of 45 degrees. The hinges
+// are halfway BETWEEN them. Positive local z measures distance aft.
+const journal=vec2f(.472,1.354);
+const sectorPitch=.7853981634;
+fn staveAxis(xy:vec2f)->f32 {
+    return (floor(atan2(xy.y,xy.x)/sectorPitch)+.5)*sectorPitch;
+}
+fn closedStave(p:vec3f,axis:f32)->vec3f {
+    let a=rot(p.xy,-axis);
+    let rt=journal+rot(vec2f(a.x,-p.z)-journal,.79*burn.y);
+    return vec3f(rt.x,a.y,rt.y);
+}
+fn lanternWidth(t:f32)->f32 {
+    let u=clamp((t-1.354)/.845,0.,1.);
+    return .472-.075*u-.264*u*u;
+}
+fn skidPlate(p:vec3f)->f32 {
+    let t=-p.z;
+    // Curl the tips toward the hinge centerline. Otherwise
+    // a corner enters the next octant and follows a different rotation.
+    let curl=smoothstep(1.9,2.33,t);
+    let skid=vec3f(p.x-.218+.056*curl,p.y+.513-.235*sq(t-1.28),t-1.565);
+    return rect3(skid,vec3f(.046-.017*curl,.034,.765),.019);
+}
+fn flyingCage(p:vec3f,folded:vec2f,width:f32)->vec2f {
+    let t=-p.z;
+    let r=length(p.xy);
+    let axis=staveAxis(p.xy);
+    let rest=closedStave(p,axis);
+    let radius=length(rest.xy);
+    let w=lanternWidth(rest.z);
+    // Signed distance to the nearest vent center plane in the closed pose.
+    // abs(folded.y) here would repeat the opposite stave inside the chamber.
+    let side=.38268343*rest.x-.92387953*abs(rest.y);
+    let shell=max(abs(radius-w+.014)-.014,abs(rest.z-1.75)-.403);
+    var h=vec2f(max(shell,.057-side),21.);
+    let liner=max(abs(radius-w+.028)-.003,abs(rest.z-1.75)-.389);
+    h=nearPart(h,max(liner,.056-side),23.);
+    let brace=vec3f(radius-w,side-.062,rest.z-1.753);
+    h=nearPart(h,rect3(brace,vec3f(.009,.008,.382),.004),23.);
+    h=nearPart(h,rect3(vec3f(radius-w,side-.11,rest.z-1.613),vec3f(.009,.031,.097),.005),22.);
+    let hoop=vec3f(rest.xy,rest.z-1.437);
+    h=nearPart(h,max(.054-side,ring(hoop,.46,.023,.018)),23.);
+    // Split the two feed loops at their seats. Their bronze outer half,
+    // bracing and crossmembers travel with the panel, not the drum.
+    let line=vec3f(.92387953*rest.x+.38268343*abs(rest.y),side,rest.z);
+    h=nearPart(h,rail(line,vec3f(.49,.12,1.351),vec3f(.479,.099,1.488),.01,.009),24.);
+    h=nearPart(h,rail(line,vec3f(.479,.099,1.488),vec3f(.457,.132,1.512),.009,.01),24.);
+    let q=vec3f(rot(rest.xy,axis),-rest.z);
+    let shoulder=rot(q.xy,-.947);
+    let spine=rect3(vec3f(shoulder.x-.437+.24*sq(rest.z-1.63),shoulder.y,rest.z-1.875),vec3f(.035,.051,.33),.012);
+    h=nearPart(h,max(max(.018-side,w-.023-radius),spine),22.);
+    // The skids share the two lower hinge pins. Keep their roots rigid
+    // on the collar and give the moving lengths a small overlapping cuff.
+    h=nearPart(h,max(skidPlate(p),t-1.354),1.);
+    h=nearPart(h,max(max(skidPlate(q),1.353-rest.z),.012-side),21.);
+    let support=rail(q,vec3f(.219,-.48,-1.74),vec3f(.18,-.36,-1.74),.044,.042);
+    h=nearPart(h,max(.012-side,support),23.);
+
+    let a=rot(p.xy,-axis);
+    let pin=vec3f(a.x-journal.x,abs(a.y),t-journal.y);
+    h=nearPart(h,lathe(pin.xzy,.04,.117,.005),3.);
+    h=nearPart(h,ring(pin.xzy-vec3f(0,0,.112),.034,.008,.012),4.);
+    h=nearPart(h,lathe(pin.xzy,.021,.128,.004),2.);
+    let seat=vec3f(.436,.068,1.32);
+    let lug=journal+rot(vec2f(.399,1.621)-journal,-.79*burn.y);
+    let tip=vec3f(lug.x,.068,lug.y);
+    let shaft=normalize(tip-seat);
+    let at=vec3f(a.x,abs(a.y),t);
+    h=nearPart(h,rail(at,seat,seat+.15*shaft,.016,.016),3.);
+    h=nearPart(h,rail(at,seat+.145*shaft,seat+.159*shaft,.02,.02),4.);
+    h=nearPart(h,rail(at,seat+.153*shaft,tip,.01,.01),2.);
+    h=nearPart(h,length(at-tip)-.022,4.);
+    let feed=vec3f(folded.x,abs(folded.y),t);
+    h=nearPart(h,rail(feed,vec3f(.488,.126,1.234),vec3f(.49,.12,1.351),.01,.009),4.);
+
+    // Fixed pressure vessel with recessed induction bands. The slotted
+    // faces still use the old spacing even as the stave edges move away.
+    h=nearPart(h,lathe(p+vec3f(0,0,1.74),width-.039,.467,.032),7.);
+    let vent=max(max(r-width+.027,abs(t-1.775)-.337),abs(folded.y)-.052);
+    h=nearPart(h,vent,7.);
+    let cell=t-1.766-.065*clamp(round((t-1.766)/.065),-5.,5.);
+    h=nearPart(h,rect3(vec3f(folded.x-width+.011,folded.y,cell),vec3f(.011,.053,.008),.004),3.);
+    let rib=vec3f(r-width+.039,a.y,cell);
+    h=nearPart(h,rect3(rib,vec3f(.006,.119,.005),.003),4.);
+    let seam=vec3f(r-width+.039,a.y,t-1.759);
+    h=nearPart(h,rect3(seam,vec3f(.006,.008,.344),.003),3.);
+    h=nearPart(h,ring(p+vec3f(0,0,2.133),.128,.012,.013),2.);
+    h=nearPart(h,ring(p+vec3f(0,0,2.207),.107,.008,.012),3.);
+    h=nearPart(h,lathe(p+vec3f(0,0,2.245),.081,.007,.004),7.);
+    return h;
+}
 fn drive(p:vec3f)->vec2f {
     let t=-p.z;
     let r=length(p.xy);
@@ -164,12 +260,18 @@ fn drive(p:vec3f)->vec2f {
     h=nearPart(h,ring(p+vec3f(0,0,.856),.533,.017,.016),4.);
     h=nearPart(h,ring(p+vec3f(0,0,1.264),.438,.026,.05),4.);
     h=nearPart(h,ring(p+vec3f(0,0,1.083),.404,.016,.021),2.);
-    h=nearPart(h,lathe(p+vec3f(0,0,1.74),width-.034,.467,.032),3.);
-    let stave=max(max(r-width,abs(t-1.75)-.403),.057-abs(folded.y));
-    h=nearPart(h,stave,1.);
-    let vent=max(max(r-width+.027,abs(t-1.775)-.337),abs(folded.y)-.052);
-    h=nearPart(h,vent,7.);
-    h=nearPart(h,ring(p+vec3f(0,0,1.437),.46,.023,.018),3.);
+    let flying=any(burn!=vec4f(0.));
+    if flying {
+        let cageShape=flyingCage(p,folded,width);
+        h=nearPart(h,cageShape.x,cageShape.y);
+    } else {
+        h=nearPart(h,lathe(p+vec3f(0,0,1.74),width-.034,.467,.032),3.);
+        let stave=max(max(r-width,abs(t-1.75)-.403),.057-abs(folded.y));
+        h=nearPart(h,stave,1.);
+        let vent=max(max(r-width+.027,abs(t-1.775)-.337),abs(folded.y)-.052);
+        h=nearPart(h,vent,7.);
+        h=nearPart(h,ring(p+vec3f(0,0,1.437),.46,.023,.018),3.);
+    }
     h=nearPart(h,ring(p+vec3f(0,0,1.332),.459,.018,.021),2.);
     h=nearPart(h,lathe(p+vec3f(0,0,2.166),.109,.078,.019),4.);
     let cage=vec3f(folded.x-.437,abs(folded.y)-.116,t-1.15);
@@ -178,9 +280,11 @@ fn drive(p:vec3f)->vec2f {
     let diagonal=abs(fract((t-1.)*8.)-.5);
     let truss=vec3f(folded.x-.414,abs(folded.y)-diagonal*.25,t-1.144);
     h=nearPart(h,rect3(truss,vec3f(.009,.008,.136),.003),2.);
-    let brace=vec3f(r-width,abs(folded.y)-.062,t-1.753);
-    h=nearPart(h,rect3(brace,vec3f(.009,.008,.382),.004),3.);
-    h=nearPart(h,rect3(vec3f(r-width,abs(folded.y)-.11,t-1.613),vec3f(.009,.031,.097),.005),2.);
+    if !flying {
+        let brace=vec3f(r-width,abs(folded.y)-.062,t-1.753);
+        h=nearPart(h,rect3(brace,vec3f(.009,.008,.382),.004),3.);
+        h=nearPart(h,rect3(vec3f(r-width,abs(folded.y)-.11,t-1.613),vec3f(.009,.031,.097),.005),2.);
+    }
     // Radial trusses and feed loops cross beneath the worn red coupling.
     let socket=rot(p.xy,-round(a*5.092958)*.19634954);
     h=nearPart(h,rect3(vec3f(socket.x-.542,socket.y,t-.896),vec3f(.013,.029,.092),.004),1.);
@@ -190,16 +294,18 @@ fn drive(p:vec3f)->vec2f {
     h=nearPart(h,ring(p+vec3f(0,0,1.355),.478,.013,.012),1.);
     let band=vec3f(socket.x-.557,socket.y,t-.891);
     h=nearPart(h,rect3(band,vec3f(.004,.007,.014),.003),3.);
-    let line=vec3f(folded.x,abs(folded.y),t);
-    h=nearPart(h,rail(line,vec3f(.488,.126,1.234),vec3f(.479,.099,1.488),.01,.009),4.);
-    h=nearPart(h,rail(line,vec3f(.479,.099,1.488),vec3f(.457,.132,1.512),.009,.01),4.);
-    h=nearPart(h,rect3(vec3f(folded.x-width+.011,folded.y,t-1.766-.065*clamp(round((t-1.766)/.065),-5.,5.)),vec3f(.011,.061,.008),.004),3.);
-    let shoulder=rot(p.xy,-.91);
-    let spine=rect3(vec3f(shoulder.x-.437+.24*sq(t-1.63),shoulder.y,t-1.875),vec3f(.035,.077,.33),.012);
-    h=nearPart(h,spine,2.);
-    let skid=vec3f(p.x-.218,p.y+.513-.235*sq(t-1.28),t-1.565);
-    h=nearPart(h,rect3(skid,vec3f(.046,.034,.765),.019),1.);
-    h=nearPart(h,rail(p,vec3f(.219,-.48, -1.74),vec3f(.18,-.26,-1.74),.044,.055),3.);
+    if !flying {
+        let line=vec3f(folded.x,abs(folded.y),t);
+        h=nearPart(h,rail(line,vec3f(.488,.126,1.234),vec3f(.479,.099,1.488),.01,.009),4.);
+        h=nearPart(h,rail(line,vec3f(.479,.099,1.488),vec3f(.457,.132,1.512),.009,.01),4.);
+        h=nearPart(h,rect3(vec3f(folded.x-width+.011,folded.y,t-1.766-.065*clamp(round((t-1.766)/.065),-5.,5.)),vec3f(.011,.061,.008),.004),3.);
+        let shoulder=rot(p.xy,-.91);
+        let spine=rect3(vec3f(shoulder.x-.437+.24*sq(t-1.63),shoulder.y,t-1.875),vec3f(.035,.077,.33),.012);
+        h=nearPart(h,spine,2.);
+        let skid=vec3f(p.x-.218,p.y+.513-.235*sq(t-1.28),t-1.565);
+        h=nearPart(h,rect3(skid,vec3f(.046,.034,.765),.019),1.);
+        h=nearPart(h,rail(p,vec3f(.219,-.48, -1.74),vec3f(.18,-.26,-1.74),.044,.055),3.);
+    }
     return h;
 }
 // The two shuttles are docked under the lip of the roof. The dark band above
@@ -285,10 +391,13 @@ fn field(p:vec3f)->vec2f {
     h=nearPart(h,rect3(wing-vec3f(.034,.064,0),vec3f(.059,.043,.076),.019),2.);
     // Infinite guard planes cast sawtooth penumbrae even when they never
     // become primary hits. Keep each coarse distance finite in all axes.
-    if s.x>.837 {
+    // The two lower aft runners sweep outside the static tail box.
+    let wide=any(burn!=vec4f(0.));
+    let tailLimit=select(vec3f(.56,.56,.884),vec3f(1.16,1.16,.98),wide);
+    if s.x>.837 && !(wide && p.z< -.33 && s.x<1.23) {
         let cargo=rect3(s-vec3f(0,-.041,-.156),vec3f(.671,.596,.77),.0);
         let nose=rect3(s-vec3f(0,.333,1.231),vec3f(.489,.481,1.09),.0);
-        let tail=rect3(s+vec3f(0,0,1.47),vec3f(.56,.56,.884),.0);
+        let tail=rect3(s+vec3f(0,0,1.47),tailLimit,.0);
         return nearPart(h,min(cargo,min(nose,tail)),0.);
     }
     let r=.519+.05*sculpt().z;
@@ -331,7 +440,7 @@ fn field(p:vec3f)->vec2f {
         let d=drive(s);
         h=nearPart(h,d.x,d.y);
     } else {
-        let tail=rect3(s+vec3f(0,0,1.47),vec3f(.56,.56,.884),.0);
+        let tail=rect3(s+vec3f(0,0,1.47),tailLimit,.0);
         h=nearPart(h,tail,0.);
     }
     return h;

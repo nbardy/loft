@@ -2,10 +2,11 @@
 const $=id=>document.getElementById(id)
 const screenCanvas=$('screen'), screen2d=screenCanvas.getContext('2d',{alpha:false})
 const canvas=document.createElement('canvas')
-canvas.width=960
-canvas.height=416
+canvas.width=1200
+canvas.height=520
 const fps=24, count=18*fps, cuts=[...document.querySelectorAll('[data-frame]')]
 const notes=text=>{ $('status').textContent=text }
+let chromeFinish=0
 let weather, preview, audio, score, gain, source, clockStart, playing=false, muted=false
 let frame=0, shown=-1, first=true, rendering=false, cancel=false, film=null, still=null
 const cache=new Map()
@@ -26,7 +27,7 @@ function display(image) {
 }
 function message() {
   if (film) notes('Loft film  /  '+film.width+' × '+film.height+'  /  24 fps')
-  else notes('Live 3D preview  ·  Space to play  ·  ← → step through frames')
+  else notes('Mesh preview  ·  4× AA  ·  Baked bounce')
 }
 function time(i) {
   $('scrub').value=i
@@ -42,7 +43,7 @@ function draw(i) {
   if (shown===i) return
   shown=i
   if(!film) {
-    preview(i/fps)
+    preview(i/fps,chromeFinish)
     display(canvas)
     return
   }
@@ -58,6 +59,31 @@ function draw(i) {
   const selected=cache.get(j)
   selected.then(bitmap=>{if(shown===i && selected===cache.get(j)) display(bitmap)})
 }
+// Preserve the exact camera time when comparing the two finishes.
+const takes=[{},{}]
+function finish(value) {
+  if (rendering || !preview || value===chromeFinish) return
+  takes[chromeFinish]={film,still,index:frame}
+  clearCache()
+  chromeFinish=value
+  const saved=takes[value]
+  film=saved.film || null
+  still=(!playing && saved.index===frame)?saved.still:null
+  $('retro').setAttribute('aria-pressed',!value)
+  $('chrome').setAttribute('aria-pressed',!!value)
+  $('save').hidden=!film && !still
+  shown=-1
+  if(still) {
+    const selected=still
+    createImageBitmap(selected).then(bitmap=>{
+      if(still===selected) display(bitmap)
+      bitmap.close()
+    })
+    notes('Loft still  /  1920 × 832  /  16 samples')
+  } else {message();draw(frame)}
+}
+$('retro').onclick=()=>finish(0)
+$('chrome').onclick=()=>finish(1)
 function playLabel() {
   $('play').setAttribute('aria-pressed',playing)
   $('play').querySelector('span').textContent=playing?'Pause':frame>=count?'Replay':'Play'
@@ -169,13 +195,13 @@ $('bake').onclick=async()=>{
   clearCache()
   $('bake').textContent='Cancel'
   $('save').hidden=true
-  for(const el of [...cuts,$('quality'),$('scrub'),$('play')]) el.disabled=true
+  for(const el of [...cuts,$('retro'),$('chrome'),$('quality'),$('scrub'),$('play')]) el.disabled=true
   const quality=$('quality').value, single=quality==='still'
-  const [w,h,samples]={still:[1920,832,4],film:[960,416,1],fine:[1440,624,4]}[quality]
+  const [w,h,samples]={still:[1920,832,16],film:[1200,520,4],fine:[1440,624,8]}[quality]
   let renderer
   try {
     notes('Compiling Loft passes and baking indirect light…')
-    renderer=await makeFilm(await program(),weather,w,h,samples)
+    renderer=await makeFilm(await program(),weather,w,h,samples,chromeFinish)
     const frames=[], start=performance.now()
     for(let i=0;i<(single?1:count) && !cancel;i++) {
       const index=single?frame:i
@@ -190,7 +216,7 @@ $('bake').onclick=async()=>{
     if(cancel) {notes('Render cancelled.');return}
     if(single) {
       still=frames[0]
-      notes('Loft still  /  1920 × 832  /  4 samples. Scrub to return to motion.')
+      notes('Loft still  /  1920 × 832  /  16 samples. Scrub to return to motion.')
     } else {
       film={frames,width:w,height:h}
       still=null
@@ -206,7 +232,7 @@ $('bake').onclick=async()=>{
     rendering=false
     $('bake').textContent='Render with Loft'
     $('save').hidden=!film && !still
-    for(const el of [...cuts,$('quality'),$('scrub'),$('play')]) el.disabled=false
+    for(const el of [...cuts,$('retro'),$('chrome'),$('quality'),$('scrub'),$('play')]) el.disabled=false
     time(frame)
     if(!still) draw(frame)
     else if(cancel || !single) {
@@ -219,7 +245,7 @@ $('bake').onclick=async()=>{
 }
 async function boot(){
   weather=packWeather(await unpack(data.weather))
-  preview=makePreview(canvas,weather)
+  preview=makePreview(canvas,weather,await unpack(data.transfer))
   frame=32
   time(frame)
   draw(frame)
@@ -227,7 +253,7 @@ async function boot(){
   $('play').disabled=$('bake').disabled=false
   if(!navigator.gpu) {
     $('quality').hidden=$('bake').hidden=true
-    notes('Live 3D preview  ·  Open in a WebGPU browser for the full Loft render.')
+    notes('Mesh preview · 4× AA · Open in a WebGPU browser for the full render.')
   }
 }
 boot().catch(e=>{notes(e.message);console.error(e)})

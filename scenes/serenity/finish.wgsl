@@ -36,7 +36,53 @@ fn lettering(uv:vec2f)->f32 {
     let strip=select((row>>((6u-k.y)*5u))&31u,upper,k.y==0u);
     return f32(((strip<<1u)>>(5u-k.x%6u))&1u);
 }
-fn pigment(p:vec3f,n:vec3f,v:vec3f,id:f32,fp:f32)->Coat {
+fn reactorHue()->vec3f {
+    let amber=mix(vec3f(1.,.125,.014),vec3f(1.,.379,.049),smoothstep(.15,.408,burn.z));
+    return mix(amber,vec3f(.292,.701,1.),smoothstep(.455,.985,burn.z+.317*burn.w));
+}
+fn reactorPower()->f32 {
+    // Give the idle breath its own dynamic range. Reserve blue for thrust.
+    return .104+7.49*sq(smoothstep(.127,.438,burn.z))+9.4*smoothstep(.441,1.,burn.z)+11.*burn.w;
+}
+fn reflectedHeat(p:vec3f,n:vec3f,v:vec3f,base:vec3f,metal:f32)->vec3f {
+    // The nearest patch of drum lights the inside of each stave. Treat the
+    // jet as a second finite source that extends aft past the lower runners.
+    let t=clamp(-p.z,1.389,2.081);
+    let radius=lanternWidth(t)-.038;
+    let fromDrum=vec3f(p.xy*radius/max(.001,length(p.xy)),-t)-p;
+    let d2=dot(fromDrum,fromDrum);
+    let light=fromDrum*inverseSqrt(d2+.00021);
+    let lobe=reflect(-v,n);
+    let diffuse=saturate(.066+.934*dot(n,light));
+    let gloss=pow(saturate(dot(lobe,light)),8.)*metal;
+    let drum=reactorPower()*(.267*diffuse+.149*gloss)/(1.+23.*d2);
+    let jet=vec3f(0,0,-2.252-.42*burn.w)-p;
+    let range2=dot(jet,jet);
+    let dir=jet*inverseSqrt(range2+.001);
+    let flame=burn.w*(9.5*saturate(.055+dot(n,dir))+16.*metal*pow(saturate(dot(lobe,dir)),11.))/(1.+3.5*range2);
+    let reflectance=mix(base,vec3f(.144,.132,.119),.51*metal);
+    return reflectance*reactorHue()*(drum+flame)*smoothstep(.978,1.32,-p.z);
+}
+// Transfer the geometric normal into the etched plate's rest basis and
+// carry its perturbed normal back to the lit pose after texturing.
+fn staveNormal(n:vec3f,axis:f32,angle:f32)->vec3f {
+    let a=rot(n.xy,-axis);
+    let rt=rot(vec2f(a.x,-n.z),angle);
+    return vec3f(rot(vec2f(rt.x,a.y),axis),-rt.y);
+}
+fn pigment(hit:vec3f,normal:vec3f,v:vec3f,region:f32,fp:f32)->Coat {
+    var p=hit;
+    var n=normal;
+    var id=region;
+    var axis=0.;
+    if region>20. {
+        axis=staveAxis(hit.xy);
+        let rest=closedStave(hit,axis);
+        p=vec3f(rot(rest.xy,axis),-rest.z);
+        n=staveNormal(normal,axis,.79*burn.y);
+        id=region-20.;
+    }
+    let flight=any(burn!=vec4f(0.));
     let s=vec3f(abs(p.x),p.yz);
     let q=podLocal(s);
     let nacelle=s.x>.956+sculpt().y*.11;
@@ -72,6 +118,17 @@ fn pigment(p:vec3f,n:vec3f,v:vec3f,id:f32,fp:f32)->Coat {
     if id==13. {
         let strip=smoothstep(.15,.39,fract(p.z*87.));
         return Coat(vec3f(.04,.05,.06),n,.32,.61,vec3f(3.7,3.24,2.76)*strip);
+    }
+    if id==7. && flight {
+        let station=-p.z-1.354;
+        let pulse=.75+.25*cos(25.7*station-7.61*burn.x);
+        let face=length(p.xy);
+        let end=smoothstep(2.132,2.226,-p.z);
+        let segment=.79+.21*cos(24.*atan2(p.y,p.x));
+        let lens=1.14+.49*cos(176.*face)+1.41*exp(-57.*face);
+        let intensity=mix(pulse*segment*(.74+.47*med),lens,end);
+        let light=reactorPower()*intensity*reactorHue();
+        return Coat(vec3f(.131,.049,.012),n,.391,.444,light);
     }
     if id==7. {
         let profile=1.-.74*smoothstep(.23,.36,abs(p.z+1.701));
@@ -133,6 +190,12 @@ fn pigment(p:vec3f,n:vec3f,v:vec3f,id:f32,fp:f32)->Coat {
         let pigment=smoothstep(.349,.617,thinned);
         let wornBand=step(.042,arc)*step(arc,.961)*step(abs(p.z+.896),.077);
         base=mix(pearl,vec3f(.217,.043,.022),pigment*wornBand);
+        if flight || chromeAmount>0. {
+            // Bright paint survives in the center. Worn edges still expose
+            // the original cream undercoat, even on the polished hull.
+            let red=vec3f(.613,.039,.015)*(.85+.31*med);
+            base=mix(pearl,red,(.465+.535*pigment)*wornBand);
+        }
         metal=.31;
     }
     if nacelle && q.z>.247 && id==1. {
@@ -196,6 +259,19 @@ fn pigment(p:vec3f,n:vec3f,v:vec3f,id:f32,fp:f32)->Coat {
     let tooling=d*skin*(.31*joint+.761*grille)*localDetail;
     let scrapes=smoothstep(.73,.862,salt)*fine;
     let exposed=smoothstep(.44,.674,worn)*saturate(.48*folded+.461*scrapes);
+    // Polish the plate faces before etching them. Leave the identification
+    // marks, copper hardware, red collars, hoses, glass and solar cells alone.
+    let band=rear && abs(p.z+.896)<.114 && length(p.xy)>.522;
+    let paint=band || abs(p.z-1.697)<.059 || (nacelle && abs(q.z+.069)<.016)
+        || (p.y>.476 && length(vec2f(p.x-.169,p.z+.371))<.05);
+    if chromeAmount>0. && skin>0. && !paint {
+        let amount=chromeAmount*(.96-.25*grease);
+        let value=dot(base,vec3f(.2126,.7152,.0722));
+        let nickel=vec3f(.685,.763,.852)*(.349+1.07*value);
+        base=mix(base,nickel,amount);
+        rough=mix(rough,.168+.077*low+.051*abrasion,amount);
+        metal=mix(metal,.977,amount);
+    }
     base=mix(base,vec3f(.548,.479,.366),exposed*d);
     base*=1.-.84*d*seam;
     base*=1.-fine*(tooling+d*skin*(.59*rivet+.571*bolt));
@@ -216,8 +292,12 @@ fn pigment(p:vec3f,n:vec3f,v:vec3f,id:f32,fp:f32)->Coat {
         base*=1.-d*runoff*hatchEdge*.33;
     }
     let tilt=vec3f(sign(u.y-.5),.437,sign(u.x-.5));
-    let sn=normalize(n+.098*bump+.114*d*(folded-seam)*tilt);
-    if rear {glow+=vec3f(.096,.032,.002)*exp(-8.*abs(p.z+1.637))*(.75+.25*low);}
+    var sn=normalize(n+.098*bump+.114*d*(folded-seam)*tilt);
+    if region>20. {sn=staveNormal(sn,axis,-.79*burn.y);}
+    if rear {
+        if flight {glow+=reflectedHeat(hit,sn,v,base,metal);}
+        else {glow+=vec3f(.096,.032,.002)*exp(-8.*abs(p.z+1.637))*(.75+.25*low);}
+    }
     if nacelle {
         let led=exp(-36.*length(q-vec3f(0,.249,.229)));
         glow+=select(vec3f(.419,.009,.001),vec3f(.009,.45,.039),p.x>0.)*led;

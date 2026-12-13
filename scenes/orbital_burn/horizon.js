@@ -91,7 +91,7 @@ function makeHorizon(weatherRGBA) {
   return function draw(ctx,t,camera) {
     const {front,side,up,orbit,roll,tangent,sun}=camera;
     const sw=ctx.canvas.width,sh=ctx.canvas.height;
-    const w=min(544,sw),h=Math.round(w*sh/sw);
+    const w=min(760,sw),h=Math.round(w*sh/sw);
     if(!plate || surface.width!==w || surface.height!==h) {
       surface.width=w;surface.height=h;plate=pen.createImageData(w,h);
     }
