@@ -18,7 +18,7 @@ struct PostFxUniforms {
     agx_punch: f32,
     encode_srgb: f32,
     rcas_sharpness: f32,
-    _pad0: f32,
+    scene_linear: f32,
     _pad1: f32,
     _pad2: f32,
 };
@@ -58,6 +58,7 @@ fn inv_aces_fit_ch(y_in: f32) -> f32 {
 }
 
 fn recover_hdr(encoded: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
+    if u.scene_linear != 0.0 { return encoded; }
     let raw = vec3<f32>(
         inv_aces_fit_ch(encoded.r),
         inv_aces_fit_ch(encoded.g),
@@ -397,4 +398,18 @@ fn fs_rcas(in: VsOut) -> @location(0) vec4<f32> {
 
     let sharpened = apply_rcas(b, d, e, f, h, u.rcas_sharpness);
     return postfx_output(sharpened);
+}
+
+// Accumulate raw radiance. Binary16 addition would overflow for bright
+// emitters. Scaling RGB and weight by 1/16 preserves the full input range
+// for every supported shutter length. Black samples have the same weight.
+@fragment
+fn fs_integrate(in: VsOut) -> @location(0) vec4f {
+    return vec4f(textureLoad(tex_primary, vec2i(in.pos.xy), 0).rgb, 1.0) * 0.0625;
+}
+
+@fragment
+fn fs_resolve_exposure(in: VsOut) -> @location(0) vec4f {
+    let sum = textureLoad(tex_primary, vec2i(in.pos.xy), 0);
+    return vec4f(sum.rgb / max(0.0625, sum.a), 1.0);
 }

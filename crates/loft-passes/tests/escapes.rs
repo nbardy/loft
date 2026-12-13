@@ -10,6 +10,22 @@ fn sources(scene: &str, body: &str) -> Graph {
 }
 
 #[test]
+fn shader_sources_are_private_to_the_graph_that_supplied_them() {
+    // Two live editors can use the same virtual scene path. Neither should
+    // materialize a shader for the other, even when both graphs exist at once.
+    let scene = || sources("unsaved/main.loft", include_str!("escapes/compute.loft"));
+    let valid = scene().with_assets(&[
+        ("seed.wgsl", include_str!("escapes/seed.wgsl")),
+        ("copy.wgsl", include_str!("escapes/copy.wgsl")),
+    ]);
+    let missing = scene();
+    assert!(loft_passes::compile(&missing, &[]).is_err());
+    let (_, _, compiled) = loft_passes::compile(&valid, &[]).unwrap_or_else(|d| panic!("{}", d.render(&valid)));
+    assert_eq!(compiled.compute.bundle.passes.len(), 9);
+    assert!(loft_passes::compile(&missing, &[]).is_err());
+}
+
+#[test]
 fn authored_compute_links_shader_access_and_reports_effects() {
     let src = sources("compute.loft", include_str!("escapes/compute.loft"));
     let (_, _, compiled) =

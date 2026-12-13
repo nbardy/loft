@@ -47,6 +47,7 @@ struct Node { path: PathBuf, module: Module, imports: Vec<(Import, Vec<u16>)> }
 
 pub struct Graph {
     sources: Sources,
+    assets: HashMap<PathBuf, String>,
     nodes: Vec<Node>,
     order: Vec<u16>,
     root: PathBuf,
@@ -101,13 +102,26 @@ impl Graph {
         let entry = root.join(entry);
         let mut loader = Loader {
             graph: Self {
-                sources: Sources::default(), nodes: vec![], order: vec![], root: root.into(),
+                sources: Sources::default(), assets: HashMap::new(), nodes: vec![], order: vec![], root: root.into(),
                 entry: 0, core: 0, recipe: None, next: 0, error: None,
             },
             provider, interned: HashMap::new(), active: vec![],
         };
         if let Err(error) = loader.load(&entry, suffix) { loader.graph.error = Some(error); }
         loader.graph
+    }
+
+    /// Supply text assets relative to the entry module, including WGSL templates
+    /// and fragments. Exact paths override disk for this graph only.
+    pub fn with_assets(mut self, assets: &[(&str, &str)]) -> Self {
+        if let Some(entry) = self.nodes.get(usize::from(self.entry)) {
+            self.assets.extend(assets.iter().map(|&(name, text)| (entry.path.with_file_name(name), text.to_owned())));
+        }
+        self
+    }
+
+    pub fn read_asset(&self, path: &Path) -> io::Result<String> {
+        self.assets.get(path).cloned().map_or_else(|| fs::read_to_string(path), Ok)
     }
 
     pub fn compute_only(&self) -> bool {

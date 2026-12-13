@@ -32,7 +32,7 @@ fn literal(e: &Expr) -> Res<String> {
     let ExprKind::String(text) = &e.kind else { return fail(Code::E003, e.span, "expected a quoted string", "quote the file or entry name"); };
     serde_json::from_str(text).map_err(|err| Diag::new(Code::E003, e.span, format!("invalid string literal: {err}"), "write a quoted string"))
 }
-fn read(path: &Path, at: &Expr) -> Res<String> { std::fs::read_to_string(path).map_err(|err| Diag::new(Code::E011, at.span, format!("{}: {err}", path.display()), "name a WGSL file next to the schedule")) }
+fn read(src: &Graph, path: &Path, at: &Expr) -> Res<String> { src.read_asset(path).map_err(|err| Diag::new(Code::E011, at.span, format!("{}: {err}", path.display()), "name a WGSL file next to the schedule")) }
 fn expr_name(e: &Expr) -> Option<&str> { if let ExprKind::Name(n) = &e.kind { Some(n.as_str()) } else { None } }
 
 impl<'a> FramePass<'a> {
@@ -164,7 +164,7 @@ impl<'a> FramePass<'a> {
             };
             values.insert(key.as_str(), text);
         }
-        let template = std::fs::read_to_string(&self.template).map_err(|err| self.error(format!("{}: {err}", self.template.display()), "name a WGSL template next to the schedule"))?;
+        let template = src.read_asset(&self.template).map_err(|err| self.error(format!("{}: {err}", self.template.display()), "name a WGSL template next to the schedule"))?;
         let mut out = String::with_capacity(template.len());
         self.fill(&template, &values, 0, &mut out)?;
         Ok(emit::template_module(p, types, &roots, &out))
@@ -186,7 +186,7 @@ impl<'a> FramePass<'a> {
     fn value<'p>(p: &Prog<'p>, src: &Graph, e: &Expr, facts: &Facts<'p>) -> Res<Fragment<'p>> {
         let bad = |msg: String| Diag::new(Code::E520, e.span, msg, "fill a hole with WGSL text, a `.wgsl` fragment, a number, a library fn, or `if` over drawn, edges, aov and paper");
         match &e.kind {
-            ExprKind::String(_) => { let t = literal(e)?; Ok(Fragment::Text(if t.ends_with(".wgsl") { read(&src.source_path(e.span.file).with_file_name(&t), e)? } else { t })) }
+            ExprKind::String(_) => { let t = literal(e)?; Ok(Fragment::Text(if t.ends_with(".wgsl") { read(src, &src.source_path(e.span.file).with_file_name(&t), e)? } else { t })) }
             ExprKind::Num { value, .. } if value.fract() == 0.0 => Ok(Fragment::Text((*value as i64).to_string())),
             ExprKind::Num { value, .. } => Ok(Fragment::Text(format!("{value:?}"))),
             ExprKind::Unary(UnOp::Neg, inner) if matches!(inner.kind, ExprKind::Num { .. }) => {

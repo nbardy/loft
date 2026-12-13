@@ -1,9 +1,9 @@
 //! The AgX/bloom/FXAA/RCAS display chain and the offscreen preview blit, upstreamed from
 //! loft_race_app's `preview_blit.rs`.
 //!
-//! [`AgxBloomPostFx`] takes Loft's ACES-encoded present in an `Rgba16Float` target and writes the
+//! [`AgxBloomPostFx`] takes raw radiance or Loft's ACES present in `Rgba16Float` and writes the
 //! display image. Passes, in order (shader: `stdlib/post/agx_postfx.wgsl`):
-//! 1. `fs_bloom_prefilter`: per-texel inverse `aces_fit` to linear HDR, soft-knee bloom extraction,
+//! 1. `fs_bloom_prefilter`: per-texel inverse `aces_fit` for ACES input, soft-knee bloom extraction,
 //!    exact-texel `[1,3,3,1]²` tent to half resolution (shift-invariant under 1 px pans).
 //! 2. `fs_bloom_down`: Jimenez 13-tap downsample to quarter resolution.
 //! 3. `fs_bloom_blur`: 9-tap tent back at half resolution (wide halation).
@@ -100,7 +100,7 @@ impl PreviewBlit {
     /// `TEXTURE_BINDING` for Kawase frosted-glass blur), then blits 1:1 onto the swapchain before
     /// frosted-glass UI composites on top.
     pub fn blit_fullscreen(&self, _queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, dst_view: &wgpu::TextureView) {
-        crate::draw(encoder, "preview_blit_fullscreen_pass", dst_view, wgpu::Color::BLACK, &[(&self.blit_full_pipeline, &self.bg, 6)]);
+        crate::draw(encoder, "preview_blit_fullscreen_pass", dst_view, wgpu::LoadOp::Clear(wgpu::Color::BLACK), &[(&self.blit_full_pipeline, &self.bg, 6)]);
     }
 
     /// Composite a darkened full-screen backdrop and the crisp preview sub-window `rect_px`
@@ -115,7 +115,7 @@ impl PreviewBlit {
         let uniforms = [ndc_x0, ndc_y0, ndc_x1, ndc_y1, Self::DIM_ALPHA, 0.0, 0.0, 0.0].map(f32::to_bits);
         queue.write_buffer(&self.uniform_buf, 0, &crate::le_bytes::<8, 32>(uniforms));
         // 1. Backdrop, 2. the preview sub-window over it.
-        crate::draw(encoder, "preview_blit_pass", dst_view, Self::BACKDROP, &[(&self.dim_pipeline, &self.bg, 6), (&self.blit_pipeline, &self.bg, 6)]);
+        crate::draw(encoder, "preview_blit_pass", dst_view, wgpu::LoadOp::Clear(Self::BACKDROP), &[(&self.dim_pipeline, &self.bg, 6), (&self.blit_pipeline, &self.bg, 6)]);
     }
 }
 
@@ -151,13 +151,26 @@ impl Default for PostFxParams {
     }
 }
 
+/// Set this bit in `PbrFrame.limits.w` when rendering to an HDR attachment
+/// for [`AgxBloomPostFx::encode_linear`]. Other PBR hosts keep the stock transfer.
+pub const LINEAR_HDR: u32 = 0x10000;
+
+enum SceneInput {
+    Present(f32),
+    Linear,
+}
+
 impl PostFxParams {
     /// `PostFxUniforms` (48 bytes) in WGSL member order.
-    fn uniform_bytes(&self, pre_exposure: f32, is_srgb_surface: bool) -> [u8; 48] {
+    fn uniform_bytes(&self, input: SceneInput, is_srgb_surface: bool) -> [u8; 48] {
+        let (pre_exposure, linear) = match input {
+            SceneInput::Present(exposure) => (exposure, 0.0),
+            SceneInput::Linear => (1.0, 1.0),
+        };
         let encode_srgb = if is_srgb_surface { 0.0 } else { 1.0 };
         let words = [
             pre_exposure, self.post_exposure, self.bloom_intensity, self.bloom_threshold, self.bloom_knee,
-            self.vignette_strength, self.agx_punch, encode_srgb, self.rcas_sharpness, 0.0, 0.0, 0.0,
+            self.vignette_strength, self.agx_punch, encode_srgb, self.rcas_sharpness, linear, 0.0, 0.0,
         ];
         crate::le_bytes::<12, 48>(words.map(f32::to_bits))
     }
@@ -179,6 +192,28 @@ struct Targets {
     bg_rcas: wgpu::BindGroup,
 }
 
+fn bind_textures(device: &wgpu::Device, bgl: &wgpu::BindGroupLayout, uniform_buf: &wgpu::Buffer,
+                 sampler: &wgpu::Sampler, [t1, t2, t3]: [&wgpu::TextureView; 3]) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("agx_postfx_bg"),
+        layout: bgl,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: uniform_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(t1) },
+            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(t2) },
+            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(t3) },
+            wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(sampler) },
+        ],
+    })
+}
+
+struct Exposure {
+    sum: wgpu::TextureView,
+    bind_sum: wgpu::BindGroup,
+    accumulate: wgpu::RenderPipeline,
+    resolve: wgpu::RenderPipeline,
+}
+
 impl Targets {
     fn new(device: &wgpu::Device, bgl: &wgpu::BindGroupLayout, uniform_buf: &wgpu::Buffer, sampler: &wgpu::Sampler, size: [u32; 2]) -> Self {
         let target = |label, size, format| crate::render_target(device, label, size, 1, format).create_view(&Default::default());
@@ -190,19 +225,7 @@ impl Targets {
         let bloom_c = target("agx_bloom_c", half, HDR_FMT);
         let tonemapped = target("agx_tonemapped", size, TONEMAPPED_FMT);
         let aa = target("agx_edge_aa", size, TONEMAPPED_FMT);
-        let bind = |t1: &wgpu::TextureView, t2: &wgpu::TextureView, t3: &wgpu::TextureView| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("agx_postfx_bg"),
-                layout: bgl,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: uniform_buf.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(t1) },
-                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(t2) },
-                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(t3) },
-                    wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(sampler) },
-                ],
-            })
-        };
+        let bind = |a, b, c| bind_textures(device, bgl, uniform_buf, sampler, [a, b, c]);
         Self {
             bg_prefilter: bind(&scene, &scene, &scene),
             bg_down: bind(&bloom_a, &bloom_a, &bloom_a),
@@ -220,7 +243,7 @@ impl Targets {
     }
 }
 
-/// Loft present (`Rgba16Float`, ACES-encoded) -> AgX display image with bloom, FXAA and RCAS.
+/// Raw radiance or Loft present -> AgX display image with bloom, FXAA and RCAS.
 pub struct AgxBloomPostFx {
     /// The grade used by the next [`Self::encode`].
     pub params: PostFxParams,
@@ -229,6 +252,7 @@ pub struct AgxBloomPostFx {
     bgl: wgpu::BindGroupLayout,
     uniform_buf: wgpu::Buffer,
     targets: Targets,
+    exposure: Option<Exposure>,
     prefilter_pipeline: wgpu::RenderPipeline,
     down_pipeline: wgpu::RenderPipeline,
     blur_pipeline: wgpu::RenderPipeline,
@@ -265,6 +289,7 @@ impl AgxBloomPostFx {
         let targets = Targets::new(device, &bgl, &uniform_buf, &sampler, size);
         Self {
             params: PostFxParams::default(),
+            exposure: None,
             size,
             prefilter_pipeline: pipe("agx_bloom_prefilter", "fs_bloom_prefilter", HDR_FMT),
             down_pipeline: pipe("agx_bloom_down", "fs_bloom_down", HDR_FMT),
@@ -286,6 +311,7 @@ impl AgxBloomPostFx {
             return false;
         }
         self.size = size;
+        self.exposure = None;
         self.targets = Targets::new(device, &self.bgl, &self.uniform_buf, &self.sampler, size);
         true
     }
@@ -293,12 +319,59 @@ impl AgxBloomPostFx {
     /// The `Rgba16Float` target Loft presents into.
     pub fn scene_view(&self) -> &wgpu::TextureView { &self.targets.scene }
 
+    /// Integrate 1 to 16 equal-weight samples before grading. Render raw
+    /// radiance with [`LINEAR_HDR`] into `scene_view()` for each sample in
+    /// `0..count`. Call `encode_linear()` only when this returns true. Sample zero
+    /// discards the previous sum, including any partially completed frame.
+    ///
+    /// Single samples bypass both pipelines and the extra RGBA16F target.
+    #[must_use]
+    pub fn accumulate(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, sample: u32, count: u32) -> bool {
+        assert!(sample < count && count <= 16);
+        if count == 1 { return true; }
+        let e = self.exposure.get_or_insert_with(|| {
+            let module = crate::shader(device, "agx_exposure", POSTFX_WGSL);
+            let layout = crate::pipeline_layout(device, "agx_exposure", &self.bgl);
+            let full = crate::Fullscreen { device, layout: &layout, module: &module };
+            let sum = crate::render_target(device, "agx_exposure_sum", self.size, 1, HDR_FMT).create_view(&Default::default());
+            let add = wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            };
+            Exposure {
+                bind_sum: bind_textures(device, &self.bgl, &self.uniform_buf, &self.sampler, [&sum; 3]),
+                sum,
+                accumulate: full.pipeline("agx_integrate", "vs_full", "fs_integrate", HDR_FMT,
+                    Some(wgpu::BlendState { color: add, alpha: add })),
+                resolve: full.pipeline("agx_resolve", "vs_full", "fs_resolve_exposure", HDR_FMT, None),
+            }
+        });
+        let clear = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
+        let load = if sample == 0 { clear } else { wgpu::LoadOp::Load };
+        let t = &self.targets;
+        crate::draw(encoder, "agx_integrate", &e.sum, load, &[(&e.accumulate, &t.bg_prefilter, 3)]);
+        if sample + 1 < count { return false; }
+        crate::draw(encoder, "agx_resolve", &t.scene, clear, &[(&e.resolve, &e.bind_sum, 3)]);
+        true
+    }
+
     /// Record all six passes. `pre_exposure` is the exposure Loft's tonemap applied before `aces_fit`;
     /// `is_srgb_surface` says whether `dst_view` encodes sRGB on write.
     pub fn encode(&self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, dst_view: &wgpu::TextureView, pre_exposure: f32, is_srgb_surface: bool) {
-        queue.write_buffer(&self.uniform_buf, 0, &self.params.uniform_bytes(pre_exposure, is_srgb_surface));
+        self.display(queue, encoder, dst_view, SceneInput::Present(pre_exposure), is_srgb_surface);
+    }
+
+    /// Grade linear scene radiance directly. Use [`LINEAR_HDR`] for the PBR
+    /// frame. Blend any after-geometry overlays in the same linear space.
+    pub fn encode_linear(&self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, dst_view: &wgpu::TextureView, is_srgb_surface: bool) {
+        self.display(queue, encoder, dst_view, SceneInput::Linear, is_srgb_surface);
+    }
+
+    fn display(&self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, dst_view: &wgpu::TextureView, input: SceneInput, is_srgb_surface: bool) {
+        queue.write_buffer(&self.uniform_buf, 0, &self.params.uniform_bytes(input, is_srgb_surface));
         let t = &self.targets;
-        let black = wgpu::Color::BLACK;
+        let black = wgpu::LoadOp::Clear(wgpu::Color::BLACK);
         crate::draw(encoder, "agx_bloom_prefilter", &t.bloom_a, black, &[(&self.prefilter_pipeline, &t.bg_prefilter, 3)]);
         crate::draw(encoder, "agx_bloom_down", &t.bloom_b, black, &[(&self.down_pipeline, &t.bg_down, 3)]);
         crate::draw(encoder, "agx_bloom_up", &t.bloom_c, black, &[(&self.blur_pipeline, &t.bg_up, 3)]);
