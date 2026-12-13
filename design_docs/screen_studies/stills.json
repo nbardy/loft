@@ -1,0 +1,21 @@
+{
+  "scene": "scenes/uruk_hai/main.loft",
+  "out_dir": "out/screen_studies/stills",
+  "steps": [
+    {
+      "id": "uruk", "tool": "render",
+      "args": {"size": "1200x1440", "out": "uruk.webp", "live": {"samples": 4}}
+    },
+    {
+      "id": "serenity", "tool": "render", "scene": "scenes/serenity/main.loft",
+      "args": {"size": "1920x1080", "out": "serenity.webp", "live": {"samples": 4}}
+    },
+    {
+      "id": "aft", "tool": "render", "scene": "scenes/serenity/main.loft",
+      "args": {
+        "size": "1400x840", "out": "aft.webp",
+        "live": {"samples": 4, "yaw": -2.29, "elevation": 0.212, "light": -2.13, "height": 3.02}
+      }
+    }
+  ]
+}

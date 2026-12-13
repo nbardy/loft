@@ -1,0 +1,8 @@
+# Linear HDR field pass. Call bloom_kawase after this for a display image.
+pub schedule field_study(eye, aim, rig, controls, form, finish) {
+  pass study reads [FrameUniform] writes [ColorHdr] {
+    draw("field_study.wgsl","screen","still",vertices: 3,cull: none,
+      eye: eye, aim: aim, rig: rig, controls: controls,
+      noise_src: "../noise/value3.wgsl", form: form, finish: finish)
+  }
+}

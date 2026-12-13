@@ -26,6 +26,16 @@ Open the four sheets in `out/visual_studies/`. The graph renders 15 tiles and wr
 
 The bright rectangular reflection on the block changes shape and position with the light. The pale veins stay attached to the stone. If both moved together, check the texture coordinates before adding more detail.
 
+## Study an authored 3D field
+
+For a character or spaceship, see the [Uruk-hai and Serenity study log](../design_docs/screen_studies/README.md). Both use [field_study](../stdlib/render/field_study.loft) with separate shape and surface files. The [graph](../design_docs/screen_studies/studies.json) compares brow height in clay, isolates surface channels, checks four ship views and tests panel detail under two lights.
+
+```sh
+tools/gpu_lock.sh target/lab/loft-tools run design_docs/screen_studies/studies.json
+```
+
+Check `out/screen_studies/verification/`. When a sheet changes framing, give each tile its own `height`, `yaw` and `elevation`. Live values can persist into the next view. These scenes use `channel` for visual diagnostics through the display pass. Use a linear target for measurements.
+
 ## Choose a comparison
 
 - **Angles and clay.** `"preset":"aaa_plate"` samples orbit times 0, period/8 and period/4, then shows the middle view in clay. Override seconds with `"times":[0,3,6]`. Time can also animate the subject. Hold its pose fixed for an angle comparison. Clay needs compatible normal and depth outputs.
