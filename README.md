@@ -18,6 +18,8 @@ Start with [a first scene](docs/LOFT_QUICKSTART.md) or the [agent card](AGENT_CA
 
 **Try a [visual study](docs/STUDIES.md) before polishing.** Compare a model from three angles and in clay, a shader ball in soft and grazing light, or a grid of variations. Keep a baseline and check the winner in the intended shot. For games, [check the player view in motion](.agents/skills/game-view-study/SKILL.md).
 
+For a larger 3D example, compare the [retro and modern Serenity studies and the scout portrait](design_docs/screen_studies/CINEMA.md). The [local review page](design_docs/screen_studies/index.html) puts the new and original renders at matching camera angles.
+
 ### 1. Build & render headlessly
 
 ```sh

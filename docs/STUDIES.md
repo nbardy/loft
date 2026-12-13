@@ -28,13 +28,17 @@ The bright rectangular reflection on the block changes shape and position with t
 
 ## Study an authored 3D field
 
-For a character or spaceship, see the [Uruk-hai and Serenity study log](../design_docs/screen_studies/README.md). Both use [field_study](../stdlib/render/field_study.loft) with separate shape and surface files. The [graph](../design_docs/screen_studies/studies.json) compares brow height in clay, isolates surface channels, checks four ship views and tests panel detail under two lights.
+Try the [two versions of Serenity and the Uruk-hai portrait](../design_docs/screen_studies/CINEMA.md). Open the [review page](../design_docs/screen_studies/index.html) from a local checkout to compare matched views. Copy one scene folder for a new model. The [field_cinema schedule](../stdlib/render/field_study.loft) separates form, finish and the world. Its sibling `field_study` is the simpler studio rig.
+
+Use the [small graph](../design_docs/screen_studies/studies.json) for a first comparison. It varies brow height in clay, isolates surface channels, checks four ship views and tests panel detail under two lights.
 
 ```sh
 tools/gpu_lock.sh target/lab/loft-tools run design_docs/screen_studies/studies.json
 ```
 
-Check `out/screen_studies/verification/`. When a sheet changes framing, give each tile its own `height`, `yaw` and `elevation`. Live values can persist into the next view. These scenes use `channel` for visual diagnostics through the display pass. Use a linear target for measurements.
+Check `out/screen_studies/verification/`. When a sheet changes framing, give each tile its own `height`, `yaw` and `elevation`. Live values can persist into the next view. For the full [camera and lighting comparison](../design_docs/screen_studies/cinema.json), run `tools/gpu_lock.sh target/lab/loft-tools run design_docs/screen_studies/cinema.json` and look in `out/cinema/release/`.
+
+On these three scenes set `channel` to 0 for beauty, 1 for clay, 2 for base color, 3 for shaded normal, 4 for roughness, 5 for key visibility, 6 for the reflected hit or 7 for rim visibility. If stripes survive in a visibility channel, inspect the geometry and any empty bounds before editing the texture. Set `transport=0` to isolate the environment reflection. Set `samples=1` while exploring and 4 for a still. `film_present` bypasses bloom and the film curve on channels 2–7. Use the linear target for measurements.
 
 ## Choose a comparison
 

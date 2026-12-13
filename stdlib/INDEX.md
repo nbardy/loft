@@ -112,7 +112,8 @@ Paths below are relative to `stdlib/`. Start with the [studio quickstart](../doc
 
 | Directory | Contents & Key Exports |
 | --- | --- |
-| [render/field_study.loft](render/field_study.loft) | Inspect a hand-authored distance field in clay, base color, shaded normal, roughness and beauty. Writes linear `ColorHdr`. Pair with [bloom_kawase](render/bloom_kawase.loft). [Two worked examples and usage notes](../design_docs/screen_studies/README.md). |
+| [render/field_study.loft](render/field_study.loft) | Inspect a distance field in clay, base color, shaded normal, roughness and beauty with `field_study`. Use `field_cinema` for a scene world, exposure, roll, key and rim visibility, and a reflected hit. Both write linear `ColorHdr`. [Three scenes and usage notes](../design_docs/screen_studies/CINEMA.md). |
+| [render/bloom_kawase.loft](render/bloom_kawase.loft) | `bloom_kawase` presents the studio image. `film_present(scatter, raw)` pairs the same bloom levels with AgX and an optional callback that bypasses the look for inspection channels. |
 | [engines/studio_pathtrace_4k.loft](engines/studio_pathtrace_4k.loft) | Progressive linear HDR exposure for up to 8,294,400 pixels. Accumulate radiance, reflectance, normal, depth and the luminance second moment. Three variance-guided À-Trous passes filter the demodulated film. Supply a GPU transport schedule and display callback. [North Shore](../scenes/north_shore_showcase/main_4k.loft) traces the same procedural patches as the game camera. |
 | [engines/studio_ray.loft](engines/studio_ray.loft) | `studio_vol_fog` integrates heterogeneous fog around a clear pocket. `studio_lut_present` presents it with the Storm Amber 3D LUT and FXAA. |
 | [engines/studio_lookdev.loft](engines/studio_lookdev.loft) | `studio_lookdev` composes live sculpting, meshes, hair, GTAO, local lights and bloom. |

@@ -151,3 +151,11 @@ Compare grazing highlights, seams, scale and exhaust falloff. Keep the Firefly s
 - [218 · belloflostsouls.net](<https://www.belloflostsouls.net/2022/09/the-expanse-the-ship-that-saved-the-solar-system-a-rocinante-breakdown.html>)
 - [219 · imdb.com](<https://www.imdb.com/title/tt16442600/>)
 - [220 · shapes.inc](<https://shapes.inc/epsteindrive/status>)
+
+## Light, scale and planetary weather
+
+The second study uses a separate local board under `out/cinema/light/ref/index.html`. These pages informed the art direction. No downloaded texture or film frame is an input to the renderer.
+
+- For the size of the subject against space, compare the [Endurance image](https://www.space.com/42312-greatest-spaceships-of-science-fiction.html) and [Interstellar stills](https://www.vaultofculture.com/vault/astronoetics/interstellar). Look at how many shadow shapes stay connected. Keep the design of the ship anchored in the Firefly references above.
+- The [NASA Earth gallery](https://spaceplace.nasa.gov/gallery-earth/sp/), [ISS013 view](https://eol.jsc.nasa.gov/SearchPhotos/photo.pl?frame=8948&mission=ISS013&roll=E) and [ISS030 view](https://commons.wikimedia.org/wiki/File%3AISS030-E-10582_-_View_of_Earth.jpg) informed the bright path across the sea, cloud self-shadow and the thin blue limb on the retro plate.
+- In the [Juno close encounter](https://www.jpl.nasa.gov/images/pia22692-jovian-close-encounter/) and the [North Equatorial Belt](https://science.nasa.gov/photojournal/jupiters-north-equatorial-belt-2/), inspect the way a storm bends a cloud band. The modern planet combines this vocabulary with ring and shadow studies from Cassini's [Sliding Shadows](https://science.nasa.gov/photojournal/sliding-shadows/), [Dusky Saturn](https://science.nasa.gov/photojournal/dusky-saturn/) and [Tourniquet Shadows](https://science.nasa.gov/photojournal/tourniquet-shadows/). It is a fictional planet.

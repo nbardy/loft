@@ -1,5 +1,7 @@
 # Two subjects, one field renderer
 
+**See the [new cinema studies](CINEMA.md) for both ships and the revised portrait.** [Open the comparison gallery locally](index.html). The images and notes below record the first study at `00e57e28`. The scene paths now lead to the revised models. Running the original graphs on this revision uses the new defaults and lighting.
+
 [Art brief](BRIEF.md) · [Reference sources](REFERENCES.md) · [Study graph](studies.json) · [Shared schedule](../../stdlib/render/field_study.loft)
 
 ![Uruk-hai portrait](uruk.webp)
@@ -62,7 +64,7 @@ For surface decisions I compared [Star Citizen’s Reclaimer](https://robertsspa
 
 ## What changed in the library
 
-The [field pass](../../stdlib/render/field_study.wgsl) is for small, hand-authored distance estimates with many custom regions. A new scene can copy either entry point and replace two local files. The only common material contract is `Coat(color, n, rough, metal, glow)` in linear light. The form returns a distance and an author-owned region number. The finish supplies `pigment(p, n, v, id, fp)` and `ground(rd, uv)`. The approximate pixel width `fp` is in model units at the hit.
+The [field pass](../../stdlib/render/field_study.wgsl) is for small, hand-authored distance estimates with many custom regions. The original entry points supplied two local files. The [new entry points](CINEMA.md#reuse-the-renderer) add a third for the world. The only common material contract is `Coat(color, n, rough, metal, glow)` in linear light. The form returns a distance and an author-owned region number. The finish supplies `pigment(p, n, v, id, fp)` and `ground(rd, uv)`. The approximate pixel width `fp` is in model units at the hit.
 
 ```loft
 schedule Main {
