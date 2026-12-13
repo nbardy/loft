@@ -19,13 +19,16 @@ fn bands(n:vec3f,pole:vec3f,fp:f32)->vec3f {
     let meridian=cross(right,pole);
     let y=clamp(dot(pole,n),-.999999,.999999);
     let uv=vec2f(.515+atan2(dot(n,right),dot(n,meridian))*.15915494,.5-.31830989*asin(y));
-    let lod=clamp(log2(max(.001,fp*326./sqrt(max(.05,1.-y*y)))),0.,9.99);
+    let baseLod=log2(max(.001,fp*326./sqrt(max(.05,1.-y*y))));
+    let lod=clamp(baseLod,0.,9.99);
     // In low orbit the camera sees only a few degrees of the globe. Wind
     // filaments ride over the synoptic map at a shorter angular scale.
     let broad=mix(readWeather(uv,u32(lod)),readWeather(uv,u32(lod)+1u),fract(lod));
     let jet=vec2f(uv.x*7.+.808,fract(6.*(uv.y-.44)+.595));
     let other=vec2f(jet.x-.393,fract(jet.y+.5));
-    let fineLod=clamp(log2(max(.001,fp*636./sqrt(max(.05,1.-y*y)))),0.,9.99);
+    // The detail chart repeats seven times in longitude and six in
+    // latitude. Apply that Jacobian before clamping the mip level.
+    let fineLod=clamp(baseLod+select(log2(7.),log2(636./326.),filmMode==0),0.,9.99);
     let first=mix(readWeather(jet,u32(fineLod)),readWeather(jet,u32(fineLod)+1u),fract(fineLod));
     let second=mix(readWeather(other,u32(fineLod)),readWeather(other,u32(fineLod)+1u),fract(fineLod));
     let detail=mix(second,first,smoothstep(.115,.36,min(jet.y,1.-jet.y)));
@@ -43,6 +46,7 @@ fn iceBand(r:f32,fp:f32)->f32 {
     let gaps=(1.-smoothstep(1.,4.,490.*fp))*sin(490.*r);
     return (.576+.12*lanes+.13*fine+.068*gaps)*(a+.46*b);
 }
+var<private> openStars:vec4f;
 fn background(ray:vec3f)->vec3f {
     let axis=vec3f(0,-1,0);
     let radius=.936;
@@ -54,7 +58,8 @@ fn background(ray:vec3f)->vec3f {
     let n=planet.xyz;
     let limb=dot(ray,axis)-sqrt(1.-radius*radius);
     let day=smoothstep(-.217,.88,dot(n,sun));
-    let stars=nightSky(r);
+    let points=nightPoints(r);
+    let stars=nightVeil(r)+points;
     let haze=grain3(r*3.1)+.3*grain3(r*8.25)+.15*grain3(r*39.1);
     let dust=exp(-6.*abs(r.x+.32*r.y-.11*haze))*pow(haze,3.);
     var color=stars+vec3f(.003,.006,.012)*(haze+3.*dust);
@@ -62,6 +67,7 @@ fn background(ray:vec3f)->vec3f {
     color+=vec3f(1.,.71,.431)*(.167*pow(sunDot,51.)+1.23*pow(sunDot,356.)+17.*pow(sunDot,7600.));
     // A captured moon remains inertial while the orbital frame turns.
     let moon=skySphere(r,normalize(vec3f(-.70,-.16,-.704)),.041,.000043);
+    if planet.w==0. && moon.w==0. {openStars=vec4f(points,1.);}
     if moon.w>.0 {
         let rock=.418+.265*grain3(moon.xyz*14.)+.215*grain3(moon.xyz*53.);
         color=mix(color,vec3f(.009,.012,.019)+rock*vec3f(.821,.773,.693)*saturate(dot(moon.xyz,inertial(sun))),moon.w);
@@ -88,6 +94,7 @@ fn background(ray:vec3f)->vec3f {
         let v=(ray*t-axis)/radius;
         let q=length(v);
         if t>0. && q>1.13 && q<1.64 && (planet.w<.5 || dot(v,ray)<0.) {
+            openStars=vec4f(0.);
             let h=dot(sun,v);
             let shadow=select(1.,smoothstep(.967,1.035,length(v-h*sun)),h<0.);
             let width=min(.043,pixelAngle()*t/(radius*abs(den)));

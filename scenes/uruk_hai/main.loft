@@ -12,7 +12,10 @@ param focus_x: f = -0.041 in -2.0..2.0
 # 5 key visibility, 6 reflected hit, 7 rim visibility
 param channel: f = 0 in 0..7
 param light: f = -0.586 in -3.15..3.15
-param samples: f = 1 in 1..4
+param samples: f = 1 in 1..16
+# 0 original, 1 adaptive lookdev, 2 adaptive film, 3 fixed film
+param quality: f = 0 in 0..3
+fn policy() -> f { quality }
 param nose_push: f = -0.213 in -1..1
 param brow_lift: f = -0.23 in -1..1
 param jaw_width: f = 0.22 in -1..1
@@ -28,6 +31,6 @@ fn form_controls() -> rgb { [nose_push,brow_lift,jaw_width] }
 fn lens() -> v4 { [exposure,roll,transport,sun_elevation] }
 fn diagnostic() -> bool { channel >= 2.0 }
 schedule Main {
-  field_cinema(eye_rig, center, light_rig, form_controls, "form.wgsl", "finish.wgsl", lens, "sky.wgsl")
+  field_cinema(eye_rig, center, light_rig, form_controls, "form.wgsl", "finish.wgsl", lens, "sky.wgsl", policy)
   film_present(0.109, diagnostic)
 }

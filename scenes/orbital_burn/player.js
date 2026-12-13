@@ -79,7 +79,7 @@ function finish(value) {
       if(still===selected) display(bitmap)
       bitmap.close()
     })
-    notes('Loft still  /  1920 × 832  /  16 samples')
+    notes('Loft still  /  '+screenCanvas.width+' × '+screenCanvas.height)
   } else {message();draw(frame)}
 }
 $('retro').onclick=()=>finish(0)
@@ -196,8 +196,10 @@ $('bake').onclick=async()=>{
   $('bake').textContent='Cancel'
   $('save').hidden=true
   for(const el of [...cuts,$('retro'),$('chrome'),$('quality'),$('scrub'),$('play')]) el.disabled=true
-  const quality=$('quality').value, single=quality==='still'
-  const [w,h,samples]={still:[1920,832,16],film:[1200,520,4],fine:[1440,624,8]}[quality]
+  const quality=$('quality').value
+  const single=quality!=='film' && quality!=='fine'
+  const [w,h,samples]={proof:[960,416,4],still:[1920,832,16],reference:[1920,832,16],
+    film:[1200,520,4],fine:[1440,624,8]}[quality]
   let renderer
   try {
     notes('Compiling Loft passes and baking indirect light…')
@@ -205,7 +207,7 @@ $('bake').onclick=async()=>{
     const frames=[], start=performance.now()
     for(let i=0;i<(single?1:count) && !cancel;i++) {
       const index=single?frame:i
-      display(await renderer.render(index/fps))
+      display(await renderer.render(index/fps,{adaptive:quality!=='reference'}))
       time(index)
       frames.push(await encode(screenCanvas))
       if(!single) {
@@ -216,7 +218,8 @@ $('bake').onclick=async()=>{
     if(cancel) {notes('Render cancelled.');return}
     if(single) {
       still=frames[0]
-      notes('Loft still  /  1920 × 832  /  16 samples. Scrub to return to motion.')
+      const policy=quality==='reference'?'fixed 16':'adaptive up to '+samples
+      notes('Loft still  /  '+w+' × '+h+'  /  '+policy+'. Scrub to return to motion.')
     } else {
       film={frames,width:w,height:h}
       still=null

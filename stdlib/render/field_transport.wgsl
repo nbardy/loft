@@ -11,21 +11,61 @@ fn sunRay()->vec3f {
     let h=lensSettings().w;
     return vec3f(sin(a)*cos(h),sin(h),cos(a)*cos(h));
 }
-// The light's angular diameter controls the growing penumbra. Sample the
-// offset point only once, even when its first occluder is the receiver.
-fn fieldVisibility(p:vec3f,l:vec3f,source:f32,maxSteps:i32)->f32 {
+// Private storage lasts one fragment invocation. Only the interactive
+// tier can carry a fully clear pair of cones to a neighboring sample.
+// The default zero reach makes the first hit a mandatory fresh query.
+struct ClearReceiver {
+    origin:vec3f, reach:f32, geometric:vec3f, id:f32, shaded:vec3f, rough:f32,
+    view:vec3f, fp:f32, key:vec3f, width:f32, back:vec3f, ao:f32, motion:f32
+}
+var<private> receiver:ClearReceiver;
+// A material may need visibility for transmission even when N.L <= 0.
+// The default is conservative. Animated occluders invalidate shared cones.
+var<private> opaqueKey:bool;
+// Static fields leave this at zero. For animated blockers set it before
+// lighting so the absolute change bounds displacement in model units.
+var<private> fieldMotion:f32;
+const maxLightShift=.00065;
+fn nearbyDirection(a:vec3f,b:vec3f,tolerance:f32)->bool {
+    return dot(a-b,a-b)<sq(tolerance);
+}
+// X is the original visibility integral. Y estimates spare clearance
+// along a fully traversed, unoccluded path. A penumbra, contact or
+// exhausted step budget always requires another visibility query.
+fn fieldCone(p:vec3f,l:vec3f,source:f32,maxSteps:i32,measure:bool)->vec2f {
     var vis=1.;
     var t=.0028;
+    var previous=0.;
+    var reach=.0035;
     for(var i=0;i<maxSteps;i++){
         let probe=field(p+l*t);
         let d=probe.x;
         // A skipped object's acceleration bound can advance a ray. Treating
         // that empty space as a penumbra occluder leaves stripes on flat decks.
         if fieldSurface(probe.y) {vis=min(vis,d/(source*t));}
-        t+=max(.0016,.76*d);
+        let stride=max(.0016,.76*d);
+        if measure {
+            // Reserve the worst source shift and half of each adjacent
+            // interval for distance and cone growth between probe centers.
+            let spread=source+maxLightShift;
+            // There is no next probe beyond the trace limit, so the last
+            // sample must cover the entire remaining interval on its own.
+            let forward=select(.5*stride,4.8-t,t+stride>4.8);
+            let gap=d-t*spread-(1.+spread)*max(.5*previous,forward);
+            reach=min(reach,gap);
+            previous=stride;
+        }
+        t+=stride;
         if t>4.8 || vis<.006 {break;}
     }
-    return smoothstep(0.,1.,vis);
+    return vec2f(smoothstep(0.,1.,vis),select(0.,reach,measure && t>4.8 && vis>=1.));
+}
+fn fieldVisibility(p:vec3f,l:vec3f,source:f32,maxSteps:i32)->f32 {
+    return fieldCone(p,l,source,maxSteps,false).x;
+}
+fn fieldFresnel(c:Coat,v:vec3f)->vec3f {
+    let f0=mix(vec3f(.039),c.color,c.metal);
+    return mix(f0,max(vec3f(1.-c.rough),f0),pow(1.-saturate(dot(c.n,v)),5.));
 }
 // One actual field intersection along the reflected ray. Increase its
 // footprint with travel, and let coarse surfaces converge to sky irradiance.
@@ -45,13 +85,27 @@ fn fieldReflection(o:vec3f,r:vec3f,fp:f32,rough:f32,l:vec3f)->vec4f {
             let mat=pigment(q,n,-r,hit.y,footprint);
             // A reflected surface can face the planet while the first faces space.
             // Close the second hit on the world, without another recursive ray.
-            let lights=fieldLight(n,reflect(r,mat.n),mat.rough);
-            let energy=fieldVisibility(q+.004*n,l,lights.width+.06,14);
-            let f0=mix(vec3f(.039),mat.color,mat.metal);
-            let diffuse=lights.diffuse*mat.color*(1.-mat.metal)*(1.-f0);
-            let specular=lights.specular*f0*(1.-.67*mat.rough);
-            let sun=direct(mat,-r,l,lights.width*.54+rough*.14)*lights.key*energy;
-            let secondary=mat.glow+diffuse+specular+sun;
+            let film=filmTier()>0 && frameRig().x==0.;
+            let lights=fieldLight(select(n,mat.n,film),reflect(r,mat.n),mat.rough);
+            var energy=0.;
+            var sun=vec3f(0.);
+            if dot(mat.n,l)>0. || (film && !opaqueKey) {
+                let steps=select(14,24,film && filmTier()==2 && rough<.32);
+                energy=fieldVisibility(q+.004*n,l,lights.width+.06,steps);
+                if energy>0. {sun=direct(mat,-r,l,lights.width*.54+rough*.14)*lights.key*energy;}
+            }
+            var f=mix(vec3f(.039),mat.color,mat.metal);
+            var fill=vec3f(0.);
+            if film {
+                // localRadiance corrects the analytic hemisphere. Use the
+                // same normal and Fresnel, and unit AO on this second hit:
+                // its cached diffuse integral already includes occlusion.
+                f=fieldFresnel(mat,-r);
+                fill=localRadiance(q,-r,mat,hit.y,l,energy,1.);
+            }
+            let diffuse=lights.diffuse*mat.color*(1.-mat.metal)*(1.-f);
+            let specular=lights.specular*f*(1.-.67*mat.rough);
+            let secondary=mat.glow+diffuse+specular+sun+fill;
             return vec4f(min(secondary,vec3f(12.)),1./(1.+footprint*16.));
         }
         t+=max(hit.x,.25*stepSize)*.74;
@@ -68,28 +122,75 @@ fn lighting(p:vec3f,n:vec3f,v:vec3f,id:f32,fp:f32)->vec3f {
     if mode==4. {return vec3f(c.rough);}
     let l=sunRay();
     let r=reflect(-v,c.n);
-    let lights=fieldLight(n,r,c.rough);
-    var loss=0.;
-    for(var j=0;j<5;j++){
-        let dist=.007*exp2(f32(j)*1.43);
-        let probe=field(p+n*dist);
-        if fieldSurface(probe.y) {loss+=saturate(1.-probe.x/dist)*(.217-.013*f32(j));}
-    }
-    let ao=sq(1.-loss);
+    // Diagnostics and legacy scenes retain full, independent visibility.
+    let tier=select(0,filmTier(),mode==0.);
+    let lights=fieldLight(select(n,c.n,tier>0),r,c.rough);
     let origin=p+n*clamp(fp*.53,.0021,.0054);
-    let vis=fieldVisibility(origin,l,lights.width,56);
-    if mode==5. {return vec3f(vis);}
     let back=normalize(lights.back);
-    // The rim has a different occluder set. Show it independently of the key.
     let facesRim=dot(back,c.n)>0.;
-    var backVis=0.;
-    if facesRim {backVis=fieldVisibility(origin,back,.28,24);}
+    let facesKey=tier==0 || !opaqueKey || dot(l,c.n)>0.;
+    let candidate=tier==1 && c.rough>=.24 && dot(n,v)>.38 && dot(c.n,v)>.34;
+    var reuse=false;
+    if candidate && receiver.reach>0. && id==receiver.id {
+        let delta=origin-receiver.origin;
+        let clearance=min(.8*fp,receiver.reach)-abs(fieldMotion-receiver.motion);
+        reuse=clearance>0. && dot(delta,delta)<sq(clearance) && abs(dot(delta,n))<.12*fp
+            && abs(receiver.fp-fp)<.08*fp && abs(receiver.rough-c.rough)<.054
+            && dot(receiver.geometric,n)>.99995 && dot(receiver.shaded,c.n)>.9994
+            && nearbyDirection(receiver.view,v,.002)
+            && nearbyDirection(receiver.key,l,maxLightShift) && lights.width<=receiver.width
+            && nearbyDirection(receiver.back,back,maxLightShift)
+            && (!facesKey || dot(receiver.key,receiver.shaded)>0.)
+            && (!facesRim || dot(receiver.back,receiver.shaded)>0.);
+    }
+    var loss=0.;
+    // Two antithetic rays can land on the same subpixel wire. Test the
+    // interior once, sharing the AO loop's field call site. This changes
+    // sampling priority only, never contact shading or the intersection.
+    for(var j=select(0,-1,filmProbe);j<5;j++){
+        let dist=select(.007*exp2(f32(j)*1.43),-.85*fp,j<0);
+        let probe=field(p+n*dist);
+        if j<0 {
+            filmRefine=probe.y!=id || probe.x>-.25*fp;
+            continue;
+        }
+        if fieldSurface(probe.y) {loss+=saturate(1.-probe.x/dist)*(.217-.013*f32(j));}
+        // Recheck the nearest contact even on a matching patch. Grazing
+        // seams and moving edges must be able to invalidate the anchor.
+        if reuse {
+            reuse=fieldSurface(probe.y) && loss<.002;
+            if reuse {break;}
+        }
+    }
+    let ao=select(sq(1.-loss),receiver.ao,reuse);
+    var vis=select(0.,1.,facesKey);
+    var backVis=select(0.,1.,facesRim);
+    if !reuse {
+        let measure=candidate && ao>.985;
+        var reach=.0035;
+        if facesKey {
+            let cone=fieldCone(origin,l,lights.width,56,measure);
+            vis=cone.x;
+            reach=min(reach,cone.y);
+        }
+        if mode==5. {return vec3f(vis);}
+        if facesRim {
+            let cone=fieldCone(origin,back,.28,24,measure);
+            backVis=cone.x;
+            reach=min(reach,cone.y);
+        }
+        // Never advance the anchor on reuse. A chain of small displacements
+        // could otherwise walk across the entire pixel and over a shadow.
+        if tier==1 {
+            receiver=ClearReceiver(origin,select(0.,reach,measure),n,id,c.n,c.rough,
+                v,fp,l,lights.width,back,ao,fieldMotion);
+        }
+    }
     if mode==7. {return vec3f(backVis);}
     var rim=vec3f(0.);
-    if facesRim {rim=direct(c,v,back,.185)*lights.backColor*backVis;}
+    if facesRim && backVis>0. {rim=direct(c,v,back,.185)*lights.backColor*backVis;}
     let nv=saturate(dot(c.n,v));
-    let f0=mix(vec3f(.039),c.color,c.metal);
-    let f=mix(f0,max(vec3f(1.-c.rough),f0),pow(1.-nv,5.));
+    let f=fieldFresnel(c,v);
     let diffuselyLit=lights.diffuse*c.color*(1.-c.metal)*(1.-f);
     let mixRay=saturate(lensSettings().z)*(1.-smoothstep(.32,.67,c.rough));
     var hit=vec4f(0.);
@@ -99,7 +200,8 @@ fn lighting(p:vec3f,n:vec3f,v:vec3f,id:f32,fp:f32)->vec3f {
     if mode==6. {return hit.rgb*hit.a*mixRay;}
     let incoming=mix(lights.specular,hit.rgb,hit.a*mixRay);
     let reflected=incoming*f*(1.-.67*c.rough)*mix(ao,1.,.32*nv);
-    let key=direct(c,v,l,lights.width*.54)*lights.key*vis;
+    var key=vec3f(0.);
+    if vis>0. {key=direct(c,v,l,lights.width*.54)*lights.key*vis;}
     var fill=vec3f(0.);
     if mode==0. {fill=localRadiance(p,v,c,id,l,vis,ao);}
     return max(vec3f(0.),diffuselyLit*ao+reflected+(key+rim)*sqrt(ao)+c.glow+fill);

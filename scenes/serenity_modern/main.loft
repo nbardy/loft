@@ -12,7 +12,10 @@ param focus_x: f = 0 in -2.0..2.0
 # 5 key visibility, 6 reflected hit, 7 rim visibility
 param channel: f = 0 in 0..7
 param light: f = -0.896 in -3.15..3.15
-param samples: f = 1 in 1..4
+param samples: f = 1 in 1..16
+# 0 original, 1 adaptive lookdev, 2 adaptive film, 3 fixed film
+param quality: f = 0 in 0..3
+fn policy() -> f { quality }
 param neck_rise: f = 0 in -1..1
 param pod_offset: f = 0 in -1..1
 param hull_width: f = 0 in -1..1
@@ -28,6 +31,6 @@ fn light_rig() -> v4 { [channel,light,samples,detail] }
 fn form_controls() -> rgb { [neck_rise,pod_offset,hull_width] }
 fn diagnostic() -> bool { channel >= 2.0 }
 schedule Main {
-  field_cinema(eye_rig, center, light_rig, form_controls, "form.wgsl", "finish.wgsl", lens, "orbit.wgsl")
+  field_cinema(eye_rig, center, light_rig, form_controls, "form.wgsl", "finish.wgsl", lens, "orbit.wgsl", policy)
   film_present(0.14, diagnostic)
 }

@@ -9,7 +9,7 @@ fn skySphere(rd:vec3f,axis:vec3f,radius:f32,softness:f32)->vec4f {
 }
 // Each star has a direction in the world and a finite footprint. Sparsity
 // keeps the tiny disk population from competing with polished surfaces.
-fn nightSky(rd:vec3f)->vec3f {
+fn nightPoints(rd:vec3f)->vec3f {
     let p=rd*254.;
     let cell=floor(p);
     let h=lattice(vec3i(cell));
@@ -18,8 +18,14 @@ fn nightSky(rd:vec3f)->vec3f {
     let point=exp(-109.*dot(w,w))*smoothstep(.675,1.,h);
     let intensity=.44+3.9*pow(h,53.);
     let glitter=mix(vec3f(.67,.82,1.),vec3f(1.,.89,.71),shift.z);
+    return glitter*point*intensity;
+}
+fn nightVeil(rd:vec3f)->vec3f {
     let veil=grain3(rd*6.)+.37*grain3(rd*14.)+.15*grain3(rd*52.);
-    return vec3f(.00077,.00127,.00255)*(.33+veil)+glitter*point*intensity;
+    return vec3f(.00077,.00127,.00255)*(.33+veil);
+}
+fn nightSky(rd:vec3f)->vec3f {
+    return nightVeil(rd)+nightPoints(rd);
 }
 // Common spherical light boundary for a rough reflected footprint.
 // Use the same world directions as the visible primary disk.

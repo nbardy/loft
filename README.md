@@ -16,6 +16,8 @@ Loft lets coding agents (and humans) author complete 3D scenes, materials, light
 
 Start with [a first scene](docs/LOFT_QUICKSTART.md) or the [agent card](AGENT_CARD.md). A single `.loft` file is enough.
 
+Use [the renderer guide](docs/ENGINE_SELECTION.md) to match an engine to your geometry. For procedural fields, [compare fast lighting edits with a fixed film exposure](docs/BANDLIMIT_AND_AA.md#field-cameras-and-motion).
+
 **Try a [visual study](docs/STUDIES.md) before polishing.** Compare a model from three angles and in clay, a shader ball in soft and grazing light, or a grid of variations. Keep a baseline and check the winner in the intended shot. For games, [check the player view in motion](.agents/skills/game-view-study/SKILL.md).
 
 For a larger 3D example, compare the [retro and modern Serenity studies and the scout portrait](design_docs/screen_studies/CINEMA.md). The [local review page](design_docs/screen_studies/index.html) puts the new and original renders at matching camera angles.

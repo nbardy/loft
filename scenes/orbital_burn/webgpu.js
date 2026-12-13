@@ -1,6 +1,6 @@
 // Execute the compiled Main schedule unchanged. The weather volume is uploaded
 // once and the camera-independent radiance field survives cuts and seeking.
-async function makeFilm({plan,slots}, weather, width, height, samples, chrome=0) {
+async function makeFilm({plan,slots}, weather, width, height, samples, chrome=0, {inspect=false}={}) {
   if (!navigator.gpu) throw Error('Open this file in a WebGPU browser to bake the film.')
   const adapter = await navigator.gpu.requestAdapter()
   if (!adapter) throw Error('No WebGPU adapter is available.')
@@ -19,7 +19,7 @@ async function makeFilm({plan,slots}, weather, width, height, samples, chrome=0)
     words[40]=width
     words[41]=height
     const controls=new Float32Array(Math.max(...slots)+4)
-    slots.forEach((at,i)=>{controls[at]=[samples,.15,1,.42,chrome][i]})
+    slots.forEach((at,i)=>{controls[at]=[samples,.15,1,.42,chrome,samples<=4?1:2][i]})
     const uniform=buffer(frame.byteLength,B.UNIFORM|B.COPY_DST)
     const params=buffer(controls.byteLength,B.STORAGE|B.COPY_DST,controls)
     const buffers={
@@ -27,7 +27,8 @@ async function makeFilm({plan,slots}, weather, width, height, samples, chrome=0)
       HullBounce:buffer(128*128*128*4,B.STORAGE)
     }
     const pitch=Math.ceil(width/64)*256
-    const cpu=buffer(pitch*height,B.COPY_DST|B.MAP_READ)
+    const guidePitch=Math.ceil(width/32)*256
+    const cpu=buffer((pitch+(inspect?guidePitch:0))*height,B.COPY_DST|B.MAP_READ)
     const scale={ColorHdr:1,Swapchain:1,BloomHalf:2,BloomQuarter:4,BloomEighth:8,
       BloomSixteenth:16,BloomUpEighth:8,BloomUpQuarter:4,BloomUpHalf:2}
     const images={}, views={}
@@ -36,7 +37,7 @@ async function makeFilm({plan,slots}, weather, width, height, samples, chrome=0)
       images[key]=device.createTexture({
         label:key,size:[Math.ceil(width/k),Math.ceil(height/k)],
         format:final?'rgba8unorm-srgb':'rgba16float',
-        usage:T.RENDER_ATTACHMENT|(final?T.COPY_SRC:T.TEXTURE_BINDING)
+        usage:T.RENDER_ATTACHMENT|(final?T.COPY_SRC:T.TEXTURE_BINDING)|(inspect && key==='ColorHdr'?T.COPY_SRC:0)
       })
       views[key]=images[key].createView()
     }
@@ -62,8 +63,15 @@ async function makeFilm({plan,slots}, weather, width, height, samples, chrome=0)
       passes.push({program,groups,cs,fs,target})
     }
     let baked=false
-    async function render(t) {
+    async function render(t, options={}) {
       if (problem) throw problem
+      const n=options.samples ?? samples
+      const quality=options.quality ?? (options.adaptive===false?3:n<=4?1:2)
+      if (n!==controls[slots[0]] || quality!==controls[slots[5]]) {
+        controls[slots[0]]=n
+        controls[slots[5]]=quality
+        device.queue.writeBuffer(params,0,controls)
+      }
       new Float32Array(frame)[35]=t
       device.queue.writeBuffer(uniform,0,frame)
       const enc=device.createCommandEncoder()
@@ -79,6 +87,8 @@ async function makeFilm({plan,slots}, weather, width, height, samples, chrome=0)
         pass.end()
       }
       enc.copyTextureToBuffer({texture:images.Swapchain},{buffer:cpu,bytesPerRow:pitch},[width,height])
+      if(inspect) enc.copyTextureToBuffer({texture:images.ColorHdr},
+        {buffer:cpu,offset:pitch*height,bytesPerRow:guidePitch},[width,height])
       device.queue.submit([enc.finish()])
       await cpu.mapAsync(GPUMapMode.READ)
       try {
@@ -87,11 +97,25 @@ async function makeFilm({plan,slots}, weather, width, height, samples, chrome=0)
         const out=new ImageData(width,height)
         for (let y=0;y<height;y++)
           out.data.set(pixels.subarray(y*pitch,y*pitch+width*4),y*width*4)
+        if(inspect) {
+          // Read the pre-bloom linear signal and the actual sample count.
+          const data=new Float16Array(pixels.buffer,pitch*height)
+          out.counts=new Uint8Array(width*height)
+          out.energy=0
+          for(let y=0;y<height;y++) for(let x=0;x<width;x++){
+            const i=y*guidePitch/2+4*x
+            const count=data[i+3]
+            if(!Number.isInteger(count)) throw Error('Invalid film sample count')
+            out.counts[y*width+x]=count
+            out.energy+=.2126*data[i]+.7152*data[i+1]+.0722*data[i+2]
+          }
+          if(!Number.isFinite(out.energy)) throw Error('Nonfinite radiance')
+        }
         baked=true
         return out
       } finally { cpu.unmap() }
     }
-    return {render,close:()=>device.destroy()}
+    return {render,adapter:[adapter.info?.vendor,adapter.info?.architecture,adapter.info?.description].filter(Boolean).join(' '),close:()=>device.destroy()}
   } catch (error) {
     device.destroy()
     throw error

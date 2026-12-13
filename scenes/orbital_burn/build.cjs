@@ -19,9 +19,12 @@ const take = plan.modules.find(m=>m.name==='flight').wgsl
 const parameterWords = /return vec4<f32>\((loft_params\[\d+u\]\.x(?:, )?){4}\);/.exec(take)
 if (!parameterWords) throw Error('Unknown take() ABI')
 const slots = [...parameterWords[0].matchAll(/\[(\d+)u\]/g)].map(x=>Number(x[1])*4)
-const polish=/return loft_params\[(\d+)u\]\.x;/.exec(take)
-if(!polish) throw Error('Unknown polish() ABI')
-slots.push(Number(polish[1])*4)
+for(const name of ['polish','policy']) {
+  const start=take.indexOf('fn loft_user_'+name+'(')
+  const word=/return loft_params\[(\d+)u\]\.x;/.exec(take.slice(start,take.indexOf('}',start)))
+  if(start<0 || !word) throw Error('Unknown '+name+'() ABI')
+  slots.push(Number(word[1])*4)
+}
 const transfer=require('./transfer.cjs')(require('./mesh.js')())
 write(out+'/transfer.bin',transfer)
 const embed = v=>gzipSync(v,{level:3}).toString('base64')

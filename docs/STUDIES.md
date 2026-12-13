@@ -2,6 +2,8 @@
 
 A study is a small set of renders that answers one visual question. Start with the comparison that could change your next edit. For a shiny surface, rotate the light. For a shape, inspect the profile. Keep the camera, seed, exposure and pose fixed unless one of them is the variable.
 
+For a moving, reflective field compare [adaptive and fixed exposures](../scenes/orbital_burn/README.md) with `node scenes/orbital_burn/study.cjs` under the GPU lock. [Choose a renderer](ENGINE_SELECTION.md) from the inputs you already have.
+
 ## Run a first study
 
 From the repository root with Rust installed through rustup and `cwebp` on PATH, run the [example graph](studies.json). Skip the builds when both binaries are current.

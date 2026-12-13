@@ -3,6 +3,9 @@ use stdlib::render::bloom_kawase::{film_present}
 # The weather table is a packed mip pyramid. Orbit and lighting remain live.
 struct Packet { word: u }
 param samples: f = 8 in 1..16
+# 0 original, 1 adaptive lookdev, 2 adaptive film, 3 fixed film
+param quality: f = 2 in 0..3
+fn policy() -> f { quality }
 param chrome: f = 0 in 0..1
 fn polish() -> f { chrome }
 param exposure: f = 0.15 in -3..3
@@ -14,7 +17,7 @@ schedule Main {
   table(Weather, row: Packet, capacity: 2796202)
   table(HullBounce, row: Packet, capacity: 2097152)
   pass indirect reads [FrameUniform] writes [HullBounce] {
-    dispatch("irradiance.wgsl","bake",v3(32,32,32),
+    dispatch("irradiance.wgsl","bake",v3(20,10,24),
       geometry: "../../stdlib/render/field_geometry.wgsl", form: "../serenity/form.wgsl")
   }
   pass flight reads [FrameUniform,Weather,HullBounce] writes [ColorHdr] {
@@ -23,7 +26,8 @@ schedule Main {
       noise: "../../stdlib/noise/value3.wgsl", sky: "../../stdlib/lighting/celestial.wgsl",
       form: "../serenity/form.wgsl", finish: "../serenity/finish.wgsl",
       transport: "../../stdlib/render/field_transport.wgsl",
-      sampling: "../../stdlib/sampling/pmj02.wgsl", polish: polish, camera: "camera.wgsl", planet: "planet.wgsl", wake: "wake.wgsl", settings: take)
+      sampling: "../../stdlib/sampling/pmj02.wgsl", adaptive: "../../stdlib/sampling/adaptive_film.wgsl",
+      quality: policy, polish: polish, camera: "camera.wgsl", planet: "planet.wgsl", wake: "wake.wgsl", settings: take)
   }
   film_present(0.184)
 }

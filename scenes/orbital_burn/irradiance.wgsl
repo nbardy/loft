@@ -61,8 +61,10 @@ fn secondarySun(q:vec3f,n:vec3f,l:vec3f)->f32 {
 }
 
 @compute @workgroup_size(4,4,4)
-fn bake(@builtin(global_invocation_id) cell:vec3u) {
-    if cell.y<43u || cell.y>84u {return;}
+fn bake(@builtin(global_invocation_id) local:vec3u) {
+    // Center and pitch below admit only x=24..103, y=45..82, z=32..124.
+    // Dispatch the enclosing 4³ groups. Both 0 and 1 mean no stored light.
+    let cell=local+vec3u(24,44,32);
     let index=cell.x+128u*(cell.y+128u*cell.z);
     if HullBounce[index]!=0u {return;}
     HullBounce[index]=1u; // built but empty

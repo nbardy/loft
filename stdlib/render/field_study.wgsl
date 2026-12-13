@@ -9,6 +9,8 @@
 fn frameRig()->vec4f {return {{RIG}}();}
 fn sculpt()->vec3f {return {{CONTROLS}}();}
 {{GEOMETRY}}
+{{SAMPLING}}
+{{ADAPTIVE}}
 {{FORM}}
 {{NOISE_SRC}}
 {{SKY_UTILS}}
@@ -20,7 +22,9 @@ fn pixelAngle()->f32 {
 fn lensSettings()->vec4f {return {{LENS}}();}
 {{ILLUMINATION}}
 {{WORLD}}
-fn sampleField(screenPos:vec2f,invH:f32)->vec3f {
+fn filmSample(screenPos:vec2f,time:f32)->FilmSample {
+    let invH=1./f32(frame.size.y);
+    var cone=FilmCone(1.e6,1.e6);
     let uv=rot(screenPos,fieldRoll());
     let cam={{EYE}}();
     let aim={{AIM}}();
@@ -45,27 +49,31 @@ fn sampleField(screenPos:vec2f,invH:f32)->vec3f {
                     let k=array<vec3f,4>(e.xyy,e.yyx,e.yxy,e.xxx)[j];
                     g+=k*field(p+k).x;
                 }
-                return lighting(p,normalize(g),-rd,part.y,fp);
+                let n=g*inverseSqrt(max(dot(g,g),1.e-22));
+                return FilmSample(lighting(p,n,-rd,part.y,fp),n,part.y,t,fp,filmRisk(cone,n,rd,true));
             }
+            if fieldSurface(part.y) {cone=filmPass(cone,part.x,fp);}
             // A step-only region at a boundary must advance without becoming a hit.
             t+=max(part.x,.25*eps)*.73;
             if t>farT {break;}
         }
     }
-    if frameRig().x>0. {return vec3f(.059,.072,.086);}
-    return ground(rd,screenPos);
+    var sky=vec3f(.059,.072,.086);
+    if frameRig().x<=0. {sky=ground(rd,screenPos);}
+    return FilmSample(sky,vec3f(0),0.,0.,0.,filmRisk(cone,vec3f(0),rd,false));
+}
+fn legacyOffset(pixel:vec2u,i:i32,count:i32)->vec3f {
+    if count==1 {return vec3f(0);}
+    if count>4 {return vec3f(pmj_pair(pixel,u32(i),0u)-.5,0.);}
+    return vec3f(array<vec2f,4>(vec2f(.125,-.375),vec2f(-.125,.375),vec2f(.375,.125),vec2f(-.375,-.125))[i],0.);
 }
 @fragment fn still(@builtin(position) xy:vec4f)->@location(0) vec4f {
     let size=vec2f(frame.size.xy);
     let uv=(xy.xy-.5*size)*vec2f(1,-1)/size.y;
-    var c=vec3f(0);
-    let count=clamp(i32(frameRig().z),1,4);
-    for(var i=0;i<count;i++){
-        let off=array<vec2f,4>(vec2f(.125,-.375),vec2f(-.125,.375),vec2f(.375,.125),vec2f(-.375,-.125))[i];
-        c+=sampleField(uv+select(vec2f(0),off,count>1)/size.y,1./size.y);
-    }
-    c=max(vec3f(0),c/f32(count));
+    let count=clamp(i32(frameRig().z),1,16);
+    let film=filmIntegrate(vec2u(xy.xy),uv,1./size.y,0.,0.,vec2f(0),count,i32({{QUALITY}}()));
+    let c=max(vec3f(0),film.rgb);
     if frameRig().x>0. {return vec4f(c,1);}
     let falloff=1./(1.+.8*dot(uv,uv));
-    return vec4f(.69*falloff*c*fieldGain(),1);
+    return vec4f(.69*falloff*c*fieldGain(),select(film.a,1.,filmMode==0));
 }

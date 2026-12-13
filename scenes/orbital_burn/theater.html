@@ -58,9 +58,11 @@ main:fullscreen .row,main:fullscreen input{width:94%;margin-inline:auto}
   <div class="tools">
     <button id="save" hidden>Save frame</button>
     <select id="quality" aria-label="WebGPU bake quality">
-      <option value="still">Current frame · 1920 × 832 · 16×</option>
-      <option value="film">Film · 1200 × 520 · 4×</option>
-      <option value="fine" selected>Film · 1440 × 624 · 8×</option>
+      <option value="proof">Lookdev · current frame · 960 × 416 · adaptive ≤4</option>
+      <option value="still">Still · 1920 × 832 · adaptive ≤16</option>
+      <option value="film">Fast film · 1200 × 520 · adaptive ≤4</option>
+      <option value="fine" selected>Film · 1440 × 624 · adaptive ≤8</option>
+      <option value="reference">Reference · current frame · 1920 × 832 · fixed 16</option>
     </select>
     <button id="bake" disabled>Render with Loft</button>
   </div>

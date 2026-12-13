@@ -29,6 +29,7 @@ kind Badge @World (at: p3@World, r: f > 0, a: p3@World, b: p3@World) {
 - Choose AA per pipeline. Prevent moiré and sub-pixel shimmer on SDF edges, foliage, fences, and textures with `stdlib/textures/{bandlimit_lod,micro_filter}` and `stdlib/materials/continuum` (`strength = 0.0` bypass). Dump full recipes via `loft context --guide bandlimit` (`docs/BANDLIMIT_AND_AA.md`).
 
 ## 3. Schedules, Direct Naga Shaders & Native `.glb`
+- For the renderer matrix and North Shore history see `docs/ENGINE_SELECTION.md`. For adaptive field lookdev and film, run `loft docs bandlimit`.
 - **Fork engines:** `loft fork engines/realtime my_engine.loft` (`woodblock`, `reference`, `act`, `roam`, `raster_pbr`).
 - **glTF 2.0 / `.glb`:** `loft still|bench|play model.glb` runs `stdlib/engines/raster_pbr.loft` (`RasterPbr`, `RasterPbrRt` for half-res RT reflections + 2-cascade CSM, `RasterPbrInstanced` for GPU frustum/Hi-Z/LOD culling).
 - **Direct Naga shaders:** Annotate `@compute(x, y, z)`, `@vertex`, or `@fragment` with `Table<Row>`, `Image<Fmt>`/`Image2D<Fmt>`/`StorageImage2D<Fmt>`, `Depth2D`, `Sampler`, `Tlas`. Schedule with `target`, `table(...)`, and `pass label reads [...] writes [...] { compute|dispatch|draw(...) }`.
