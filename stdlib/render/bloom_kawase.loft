@@ -1,3 +1,4 @@
+use stdlib::post::display::{agx_display}
 # SPDX-License-Identifier: Apache-2.0
 # Jimenez, Next Generation Post Processing in Call of Duty (2014).
 # Each level has unit DC gain. Scatter redistributes a fraction of linear HDR.
@@ -9,7 +10,8 @@ target BloomUpEighth: rgba16f view * 0.125
 target BloomUpQuarter: rgba16f view * 0.25
 target BloomUpHalf: rgba16f view * 0.5
 
-pub schedule bloom_kawase(scatter = 0.13) {
+# The film and legacy resolves share exactly the same spatial filter.
+schedule bloom_levels(scatter) {
   pass bloom_down_2 reads [ColorHdr] writes [BloomHalf] {
     draw("bloom_kawase.wgsl","screen","downsample",vertices: 3,cull: none,
       source: "hdr_tex",detail: "BloomDetail",karis: 1,scatter: scatter)
@@ -38,8 +40,24 @@ pub schedule bloom_kawase(scatter = 0.13) {
     draw("bloom_kawase.wgsl","screen","upsample",vertices: 3,cull: none,
       source: "BloomUpQuarter",detail: "BloomHalf",karis: 0,scatter: scatter)
   }
+}
+
+pub schedule bloom_kawase(scatter = 0.13) {
+  bloom_levels(scatter)
   pass bloom_present reads [BloomUpHalf,ColorHdr] writes [Swapchain] {
     draw("bloom_kawase.wgsl","screen","present",vertices: 3,cull: none,
       source: "BloomUpHalf",detail: "hdr_tex",karis: 0,scatter: scatter)
+  }
+}
+
+fn beauty_only() -> bool { false }
+
+# The raw callback lets an inspection plate bypass both light scatter and
+# tone mapping. The sRGB attachment still performs its transfer.
+pub schedule film_present(scatter = 0.13, raw = beauty_only) {
+  bloom_levels(scatter)
+  pass film_present reads [FrameUniform,BloomUpHalf,ColorHdr] writes [Swapchain] {
+    draw("film_present.wgsl","screen","present",vertices: 3,cull: none,
+      scatter: scatter, raw: raw, display: agx_display)
   }
 }
