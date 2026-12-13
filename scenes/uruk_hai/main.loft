@@ -1,26 +1,33 @@
-use stdlib::render::field_study::{field_study}
-use stdlib::render::bloom_kawase::{bloom_kawase}
+use stdlib::render::field_study::{field_cinema}
+use stdlib::render::bloom_kawase::{film_present}
 
-# Still study. Positive yaw looks from +X. Elevation and yaw in radians.
-param yaw: f = 0.37 in -3.15..3.15
-param elevation: f = -0.08 in -1.57..1.57
-param height: f = 3.98 in 0.15..10.0
-param focus_y: f = -0.25 in -2.0..2.0
+# The clearing. All angles in radians.
+param yaw: f = 0.332 in -3.15..3.15
+param elevation: f = -0.049 in -1.57..1.57
+param height: f = 3.68 in 0.15..10.0
+param focus_y: f = -0.171 in -2.0..2.0
 param focus_z: f = 0 in -3.0..3.0
-param focus_x: f = 0 in -2.0..2.0
+param focus_x: f = -0.041 in -2.0..2.0
 # 0 beauty, 1 clay, 2 base color, 3 shaded normal, 4 roughness
-param channel: f = 0 in 0..4
-param light: f = -0.48 in -3.15..3.15
+# 5 key visibility, 6 reflected hit, 7 rim visibility
+param channel: f = 0 in 0..7
+param light: f = -0.586 in -3.15..3.15
 param samples: f = 1 in 1..4
-param nose_push: f = 0 in -1..1
-param brow_lift: f = 0 in -1..1
-param jaw_width: f = 0 in -1..1
+param nose_push: f = -0.213 in -1..1
+param brow_lift: f = -0.23 in -1..1
+param jaw_width: f = 0.22 in -1..1
 param detail: f = 1 in 0..1
+param exposure: f = 0.18 in -4..4
+param roll: f = 0 in -3.15..3.15
+param transport: f = 1 in 0..1
+param sun_elevation: f = 0.36 in -1.57..1.57
 fn eye_rig() -> v4 { [yaw,elevation,height,5.9] }
 fn center() -> v4 { [focus_x,focus_y,focus_z,3.6] }
 fn light_rig() -> v4 { [channel,light,samples,detail] }
 fn form_controls() -> rgb { [nose_push,brow_lift,jaw_width] }
+fn lens() -> v4 { [exposure,roll,transport,sun_elevation] }
+fn diagnostic() -> bool { channel >= 2.0 }
 schedule Main {
-  field_study(eye_rig, center, light_rig, form_controls, "form.wgsl", "finish.wgsl")
-  bloom_kawase(0.056)
+  field_cinema(eye_rig, center, light_rig, form_controls, "form.wgsl", "finish.wgsl", lens, "sky.wgsl")
+  film_present(0.109, diagnostic)
 }
