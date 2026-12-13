@@ -177,3 +177,31 @@ fn shadow_projection_snaps_focus_to_whole_texels() {
         assert!(jump < 1e-9 || (jump - 1.0).abs() < 1e-6, "translation moved by {jump} texels");
     }
 }
+
+#[test]
+fn rolled_shifted_frustum_round_trips_its_own_primary_rays() {
+    let eye = [-166.92, 1.37, -933.75];
+    let base = CameraRayBasis::new(eye, [0.0, 0.0, -1.0], 0.87, [1920, 1080]);
+    assert!(base.with_up([0.0, 0.0, 1.0]).is_none());
+    // A quarter roll with a non-perpendicular up hint. Ignoring it would
+    // rotate the background relative to the geometry.
+    let cam = base.with_up([1.0, 0.0, 0.2]).unwrap();
+    assert_eq!(cam.up, [1.0, 0.0, 0.0]);
+    let shift = [0.13, -0.041];
+    let vp = cam.projection(0.15, 1800.0, shift);
+    for [x, y] in [[0.0, 0.0], [-0.8, 0.5], [0.73, -0.81]] {
+        let p: [f64; 3] = std::array::from_fn(|i| {
+            let dir = cam.forward[i] + cam.tan_half_fov * (x * cam.aspect * cam.right[i] + y * cam.up[i]);
+            eye[i] + 8.0 * dir
+        });
+        let clip: [f64; 4] = std::array::from_fn(|r| vp.view_proj[3][r]
+            + (0..3).map(|k| vp.view_proj[k][r] * p[k]).sum::<f64>());
+        assert!((clip[0] / clip[3] - x - shift[0]).abs() < 1e-12);
+        assert!((clip[1] / clip[3] - y - shift[1]).abs() < 1e-12);
+        let q: [f64; 4] = std::array::from_fn(|r|
+            (0..4).map(|k| vp.inv_view_proj[k][r] * clip[k]).sum());
+        for i in 0..3 {
+            assert!((q[i] / q[3] - p[i]).abs() < 2e-10);
+        }
+    }
+}

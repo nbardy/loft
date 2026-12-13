@@ -66,6 +66,19 @@ impl CameraRayBasis {
         Self { origin, forward, right, up, tan_half_fov: (0.5 * fov_y).tan(), aspect: f64::from(w.max(1)) / f64::from(h.max(1)) }
     }
 
+    /// Align verticals to a banked horizon. The hint can have a component along
+    /// the sightline. Parallel directions cannot specify roll.
+    pub fn with_up(mut self, hint: [f64; 3]) -> Option<Self> {
+        let axis = cross(self.forward, unit(hint));
+        let norm2 = dot(axis, axis);
+        if !norm2.is_finite() || norm2 < 1e-24 {
+            return None;
+        }
+        self.right = unit(axis);
+        self.up = cross(self.right, self.forward);
+        Some(self)
+    }
+
     /// Unjittered ray matrix: `(m * vec4(nx, ny, 0, 1)).xyz` is the ray direction for NDC `(nx, ny)`.
     pub fn to_mat4(&self) -> Mat4 {
         let sx = self.tan_half_fov * self.aspect;
@@ -77,6 +90,37 @@ impl CameraRayBasis {
             [0.0; 4],
             [f[0], f[1], f[2], 1.0],
         ])
+    }
+
+    /// Project this exact ray frame, including roll. The optical axis lands at
+    /// `[jx, jy]` in NDC. Use zero for a centred projection, or include film
+    /// jitter and lens shift here. The unshifted primary rays remain available.
+    pub fn projection(&self, near: f64, far: f64, [jx, jy]: [f64; 2]) -> ViewProjection {
+        let Self { origin: eye, forward: f, right, up, .. } = *self;
+        let back = [-f[0], -f[1], -f[2]];
+        let view = [
+            [right[0], up[0], back[0], 0.0],
+            [right[1], up[1], back[1], 0.0],
+            [right[2], up[2], back[2], 0.0],
+            [-dot(right, eye), -dot(up, eye), -dot(back, eye), 1.0],
+        ];
+        let world = [
+            [right[0], right[1], right[2], 0.0],
+            [up[0], up[1], up[2], 0.0],
+            [back[0], back[1], back[2], 0.0],
+            [eye[0], eye[1], eye[2], 1.0],
+        ];
+        let sy = self.tan_half_fov.recip();
+        let sx = sy / self.aspect;
+        let (a, b) = (far / (near - far), near * far / (near - far));
+        let proj = [[sx, 0.0, 0.0, 0.0], [0.0, sy, 0.0, 0.0], [-jx, -jy, a, -1.0], [0.0, 0.0, b, 0.0]];
+        let inverse = [
+            [sx.recip(), 0.0, 0.0, 0.0],
+            [0.0, sy.recip(), 0.0, 0.0],
+            [0.0, 0.0, 0.0, b.recip()],
+            [-jx / sx, -jy / sy, -1.0, a / b],
+        ];
+        ViewProjection { view_proj: mul(proj, view), inv_view_proj: mul(world, inverse) }
     }
 }
 
@@ -107,34 +151,9 @@ pub const TAA_JITTER_8: [[f64; 2]; 8] = [
 /// then, keep `near >= 0.45 m` on exterior cameras: `cond(vp)` drops ~5.6× from `near = 0.08` and
 /// `Depth32Float` reconstruction stays under 3 mm out to 80 m, well below a 14.4 mm shadow bias.
 pub fn view_projection(eye: [f64; 3], forward: [f64; 3], lens: Lens, [w, h]: [u32; 2], jitter_px: [f64; 2]) -> ViewProjection {
-    let (f, right, up) = frame(forward);
-    let back = [-f[0], -f[1], -f[2]];
-    let view = [
-        [right[0], up[0], back[0], 0.0],
-        [right[1], up[1], back[1], 0.0],
-        [right[2], up[2], back[2], 0.0],
-        [-dot(right, eye), -dot(up, eye), -dot(back, eye), 1.0],
-    ];
-    let world = [
-        [right[0], right[1], right[2], 0.0],
-        [up[0], up[1], up[2], 0.0],
-        [back[0], back[1], back[2], 0.0],
-        [eye[0], eye[1], eye[2], 1.0],
-    ];
-    let (w, h) = (f64::from(w.max(1)), f64::from(h.max(1)));
-    let sy = (0.5 * lens.fov_y).tan().recip();
-    let sx = sy * h / w;
-    let (near, far) = (lens.near, lens.far);
-    let (a, b) = (far / (near - far), near * far / (near - far));
-    let (jx, jy) = (2.0 * jitter_px[0] / w, 2.0 * jitter_px[1] / h);
-    let proj = [[sx, 0.0, 0.0, 0.0], [0.0, sy, 0.0, 0.0], [-jx, -jy, a, -1.0], [0.0, 0.0, b, 0.0]];
-    let inverse = [
-        [sx.recip(), 0.0, 0.0, 0.0],
-        [0.0, sy.recip(), 0.0, 0.0],
-        [0.0, 0.0, 0.0, b.recip()],
-        [-jx / sx, -jy / sy, -1.0, a / b],
-    ];
-    ViewProjection { view_proj: mul(proj, view), inv_view_proj: mul(world, inverse) }
+    let camera = CameraRayBasis::new(eye, forward, lens.fov_y, [w, h]);
+    let shift = [2.0 * jitter_px[0] / f64::from(w.max(1)), 2.0 * jitter_px[1] / f64::from(h.max(1))];
+    camera.projection(lens.near, lens.far, shift)
 }
 
 /// Light-space depth slab of an orthographic shadow: `z_ndc = (near_offset - z_light) / span`.
