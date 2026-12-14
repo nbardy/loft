@@ -149,3 +149,44 @@ schedule Main {
         assert_eq!(texture(id).samples, 4);
     }
 }
+
+#[test]
+fn external_array_keeps_one_sampler_and_one_texture_across_passes() {
+    let shader = format!("{TRIANGLE}{}", r"
+@group(3) @binding(0) var Layers: texture_2d_array<f32>;
+@group(3) @binding(1) var Tiling: sampler;
+@fragment fn fs() -> @location(0) vec4f {
+    return textureSampleLevel(Layers, Tiling, vec2f(-0.25, 1.125), 2, 1.5);
+}");
+    let schedule = r#"
+target Scratch: rgba16f view
+schedule Main {
+    texture(Layers)
+    sampler(Tiling, address: repeat)
+    pass first reads [Layers, Tiling] writes [Scratch] { draw("input.wgsl", "vs", "fs") }
+    pass second reads [Layers, Tiling] writes [Swapchain] { draw("input.wgsl", "vs", "fs") }
+}
+"#;
+    let (program, bundle) = lower(schedule, &[("input.wgsl", &shader)]);
+    let [a, b] = bundle.passes.as_slice() else { panic!("expected two passes") };
+    let binding = |pass: &loft_ir::PassDecl, access| pass.bindings.iter().find(|x| x.access == access).unwrap().resource;
+    for kind in [BindAccess::SampledTex, BindAccess::Sampler] {
+        let id = binding(a, kind);
+        assert_eq!(id, binding(b, kind));
+        assert_eq!(bundle.tables[id.0 as usize].lifetime, loft_ir::TableLifetime::External);
+    }
+    let prepared = bundle::lower_program(&program, vec![], (61, 39), Default::default(), |_, _| vec![0; 256]).unwrap();
+    assert_eq!(prepared.named_tables["Layers"], binding(a, BindAccess::SampledTex));
+    let execution = Execution::read(bundle.tables.iter().find(|t| t.id == DESCRIPTOR).unwrap()).unwrap();
+    assert_eq!(execution.samplers, [loft_ir::execution::SamplerSpec {
+        table: binding(b, BindAccess::Sampler), nearest: false, repeat: true,
+    }]);
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for invalid in [schedule.replace("address: repeat", "address: periodic"),
+                    schedule.replace("sampler(Tiling, address: repeat)", "texture(Tiling)"),
+                    schedule.replace("writes [Scratch]", "writes [Scratch, Layers]")] {
+        let src = Graph::text(&root, Path::new("typed.loft"), &invalid).with_assets(&[("input.wgsl", &shader)]);
+        assert!(loft_passes::compile(&src, &[]).is_err(), "accepted {invalid}");
+    }
+}
