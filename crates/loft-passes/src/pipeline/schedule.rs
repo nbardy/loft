@@ -38,6 +38,9 @@ pub(super) fn resolve<'a>(p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<T
     for pd in passes() {
         if let Some(resources) = &pd.resources {
             if pd.clock.is_some() { return fail(Code::E520, pd.label.span, "`on` is lowered for `find_shadow_map` only in this build", "remove the clause; the pass runs every frame"); }
+            if let Some(n) = resources.writes.iter().find(|n| compute.inputs.contains_key(&n.name)) {
+                return fail(Code::E520, n.span, format!("frame input {} is read-only", n.name), "write a target instead");
+            }
             let custom = resources.reads.iter().chain(&resources.writes).all(|r| compute_rows.contains_key(r.name.as_str()) || p.bakes.contains_key(r.name.as_str()));
             if (!custom || FramePass::draws(resources)) && let Some(frame) = FramePass::classify(p, types, src, overrides, pd, resources, &compute)? {
                 check_reads(&available, frame.reads.iter().map(|&r| (r, pd.label.span)))?;
@@ -60,9 +63,16 @@ pub(super) fn resolve<'a>(p: &Prog<'a>, modules: &'a [Module], types: &mut Vec<T
         if GPU_ORDER.contains(&verb) && !emitted_passes.insert(verb) { return fail(Code::E505, pd.verb.span, format!("duplicate render pass {verb}"), "schedule one producer per renderer resource"); }
         if pd.clock.is_some() && verb != "find_shadow_map" { return fail(Code::E520, pd.verb.span, format!("`on` is lowered for `find_shadow_map` only in this build, not `{verb}`"), "remove the clause; the step runs every frame"); }
         match verb {
+            "texture" | "sampler" => {
+                let (name, input) = crate::frame_pass::Input::parse(pd)?;
+                if stock_store(name) || p.targets.contains_key(name) || p.kinds.contains_key(name) || !available.insert(name) {
+                    return fail(Code::E011, pd.label.span, format!("duplicate frame resource {name}"), "choose a distinct input name");
+                }
+                compute.inputs.insert(name.to_owned(), input);
+            }
             "table" => {
                 let (name, row) = compute.declare_table(p, types, overrides, pd)?;
-                if p.targets.contains_key(name) { return fail(Code::E011, pd.label.span, format!("`{name}` already names a target"), "choose a distinct table name"); }
+                if p.targets.contains_key(name) || compute.inputs.contains_key(name) { return fail(Code::E011, pd.label.span, format!("`{name}` already names a frame resource"), "choose a distinct table name"); }
                 compute_rows.insert(name, row);
                 available.insert(name);
             }

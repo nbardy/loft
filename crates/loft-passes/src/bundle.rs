@@ -337,6 +337,14 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
     for pass in authored_passes() {
         for (_, _, name) in &pass.named_bindings {
             if named.contains_key(name.as_str()) { continue; }
+            if let Some(input) = compute.inputs.get(name) {
+                let table = b.external();
+                if let crate::frame_pass::Input::Sampler { repeat } = input {
+                    execution.samplers.push(execution::SamplerSpec { table, nearest: false, repeat: *repeat });
+                }
+                named.insert(name.as_str(), table);
+                continue;
+            }
             let src = compute.tables.get(name).ok_or_else(|| format!("missing authored table `{name}`"))?;
             let mut table = compute.bundle.tables.iter().find(|t| t.id == *src).cloned().ok_or_else(|| format!("missing allocation for table `{name}`"))?;
             if let ElemFormat::Struct(index) = &mut table.format { *index += layout_base; }

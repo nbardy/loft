@@ -87,6 +87,7 @@ pub struct Compiled {
 
 #[derive(Clone, Default)]
 pub struct AuthoredCompute {
+    inputs: BTreeMap<String, frame_pass::Input>,
     standalone: bool, positions: Vec<usize>, labels: Vec<String>, pub bundle: loft_ir::Bundle, pub tables: BTreeMap<String, loft_ir::TableId>,
     pub determinism: BTreeMap<loft_ir::TableId, Determinism>, pub truth: BTreeMap<String, loft_ir::Verdict>,
     pub tiers: BTreeMap<String, Determinism>, producers: BTreeMap<loft_ir::TableId, Span>,

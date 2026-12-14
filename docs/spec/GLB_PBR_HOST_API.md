@@ -95,3 +95,34 @@ With `PbrScenePack` + `stdlib/engines/raster_pbr.loft` + `loft-runner`, a domain
 
 - **Shared generic Loft stack (0 lines in the tool)**: GLB decoding, mipmap generation, opaque/glass partitioning, GPU targets, pipelines, shadow/G-buffer/resolve/glass/TAA/tonemap passes, and readback.
 - **Thin consumer (~120 lines)**: CLI flags, camera/trace pose evaluation, one call to `PbrScenePack::pack(&[track_scene, subject_scene])`, one call to `pack.set_material_flags(...)`, per-frame `pack.begin_frame()` + `set_scene_transform` / `set_node_transform` for articulated nodes, and `Runner::encode_frame`.
+
+## Supplying filtered material maps
+
+An authored frame pass can read a texture already on the host GPU. This example shares
+one linear sampler across all the layers and mip levels of a periodic material.
+
+```loft
+schedule Display {
+    texture(Materials)
+    sampler(Tile, address: repeat)
+    pass display reads [Materials, Tile] writes [Swapchain] {
+        draw("surface.wgsl", "vs", "fs")
+    }
+}
+```
+
+```wgsl
+@group(3) @binding(0) var Materials: texture_2d_array<f32>;
+@group(3) @binding(1) var Tile: sampler;
+fn band(uv: vec2f, layer: u32, lod: f32) -> vec4f {
+    return textureSampleLevel(Materials, Tile, uv, layer, lod);
+}
+```
+
+Use `bundle::lower_program` and take the texture ID from `prepared.named_tables["Materials"]`.
+Declare the descriptor with `Runner::declare_external_texture` and call
+`Runner::bind_external_texture` with that ID and the uploaded texture before preparing the frame.
+The shader fixes the view dimension. Its image must sample single-sample float values
+and support filtering when paired with the sampler. The runner creates the sampler
+with linear filtering and either `repeat` or `clamp` addressing. Both inputs are read-only
+and retain their IDs across passes in one bundle.
