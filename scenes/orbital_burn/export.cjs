@@ -11,20 +11,23 @@ const dir=resolve('out/orbital_burn'), index=dir+'/index.html', score=dir+'/scor
 const embed=process.argv.includes('--embed')
 const previewOnly=process.argv.includes('--preview'), chrome=Number(process.argv.includes('--chrome'))
 const software=embed || previewOnly
-const [width,height]=software?[1200,520]:[1440,624]
+const [encodedWidth,encodedHeight]=embed?[2400,1040]:software?[1200,520]:[1440,624]
 const fps=embed?48:24, frames=18*fps
 const scoreHash=()=>createHash('sha256').update(read(score)).digest('hex')
 
 function verify(path,n=frames) {
   const {streams}=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-of','json',path]))
   const v=streams.find(s=>s.codec_name==='av1'), a=streams.find(s=>s.codec_name==='aac')
-  if(v?.width!==width || v.height!==height || +v.nb_frames!==n || v.avg_frame_rate!==fps+'/1'
+  if(v?.width!==encodedWidth || v.height!==encodedHeight || +v.nb_frames!==n || v.avg_frame_rate!==fps+'/1'
     || Math.abs(+v.duration-n/fps)>.00001 || (n===frames &&
         (a?.channels!==2 || +a.sample_rate!==48000 || Math.abs(+a.duration-18)>.025)))
     throw Error('Unexpected video or score format in '+path)
 }
 
 async function render(browser,html,finish,path,first=0,end=frames) {
+  // Draw the chamber at full resolution. Outside it, retain the existing
+  // staggered hull resolve, then give every RGB pixel a whole 4:2:0 cell.
+  const [width,height]=embed&&first!==0?[1200,520]:[encodedWidth,encodedHeight]
   const page=await browser.newPage()
   page.setDefaultTimeout(120000)
   page.on('console',msg=>{if(msg.type()==='error') console.error(msg.text().slice(0,512))})
@@ -58,7 +61,9 @@ async function render(browser,html,finish,path,first=0,end=frames) {
     if(finish) await page.locator('#chrome').click()
     encoder=spawn('ffmpeg',['-v','error','-y','-f','rawvideo','-pixel_format','rgba',
       '-video_size',width+'x'+height,'-framerate',String(fps),'-i','pipe:0',...(embed?[]:['-i',score]),
-      '-filter_threads','1','-c:v','libsvtav1','-preset','10','-crf','42','-svtav1-params','lp=2',
+      '-filter_threads','1',...(width===encodedWidth?[]:['-vf','scale=2400:1040:flags=lanczos']),
+      '-c:v','libsvtav1','-preset','10','-crf','42','-svtav1-params',
+      embed?'lp=2:tune=0:enable-tf=0:enable-variance-boost=1:variance-boost-strength=4':'lp=2',
       '-pix_fmt','yuv420p',...(embed?['-an']:['-c:a','aac','-b:a','192k']),'-movflags','+faststart',path],
       {stdio:['pipe','inherit','inherit']})
     const done=once(encoder,'close').then(([code])=>{
@@ -68,6 +73,7 @@ async function render(browser,html,finish,path,first=0,end=frames) {
     const draw=page.evaluate(async({software,width,height,fps,first,end,finish})=>{
       if(chromeFinish!==finish) throw Error('Wrong hull finish')
       const film=software?null:await makeFilm(await program(),weather,width,height,8,chromeFinish)
+      if(software && width!==canvas.width) {canvas.width=width;canvas.height=height}
       const ctx=canvas.getContext('2d')
       if(software && (canvas.width!==width || canvas.height!==height)) throw Error('Wrong canvas size')
       for(let i=first;i<end;i++) {
@@ -93,7 +99,9 @@ async function render(browser,html,finish,path,first=0,end=frames) {
 // End shots have no hull. Encode those once, and mux a continuous audio
 // stream only after the cuts join so AAC priming never repeats at a cut.
 async function bake(browser,html) {
-  const cuts=[0,144,210,288,366,438,510,600,696,frames]
+  // Start a fresh AV1 prediction group at ignition. A future bright
+  // flash otherwise leaves 64-pixel blocks on the preceding dark sky.
+  const cuts=[0,144,210,288,366,438,510,600,624,696,frames]
   const key=createHash('sha256').update(html).update(read(__filename)).update(browser.version())
     .update(execFileSync('ffmpeg',['-version'])).digest('hex')
   const jobs=[], reels=[[],[]]

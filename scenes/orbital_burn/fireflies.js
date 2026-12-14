@@ -1,5 +1,20 @@
 // All clocks advance at 96 Hz. The lab and film share the same local rule.
 // The film alone opens the throat, so an experiment can run indefinitely.
+// Bias is the fractional change in relay time on opposite sides of the
+// glass. Spin turns that axis in radians per second, independent of view.
+const fireflyPatterns={
+  Ripple:  {spawnRate:116,speed:.40,radius:.110,pull:.020,echoes:false,bias:.22,spin:.65},
+  Radial:  {spawnRate:116,speed:.40,radius:.110,pull:.020,echoes:false,bias:0,  spin:0},
+  Spiral:  {spawnRate:124,speed:.70,radius:.115,pull:.031,echoes:true, bias:.46,spin:1.82},
+  Backspin:{spawnRate:124,speed:.70,radius:.115,pull:.031,echoes:true, bias:.46,spin:-1.82},
+  Swell:   {spawnRate:132,speed:.40,radius:.135,pull:.042,echoes:true, bias:.32,spin:.47},
+  Flurry:  {spawnRate:140,speed:1.25,radius:.10,pull:.024,echoes:false,bias:.36,spin:2.73},
+  Tide:    {spawnRate:88, speed:.55,radius:.08,pull:.068,echoes:true,  bias:0,spin:0},
+  Cascade: {spawnRate:100,speed:1.7,radius:.10,pull:.055,echoes:true,  bias:0,spin:0},
+  Flock:   {spawnRate:116,speed:.8,radius:.09,pull:.022,echoes:false,  bias:0,spin:0},
+  Unison:  {spawnRate:116,speed:.8,radius:.22,pull:.035,echoes:false,  bias:0,spin:0}
+}
+
 function makeChamber() {
   return fireflyVessel(false)
 }
@@ -17,6 +32,7 @@ function fireflyVessel(flight,lead=0) {
     seed=(Math.imul(seed,1664525)+1013904223)>>>0
     return seed/4294967296
   }
+  let biasX=0,biasY=0
   let pilot=.28, tick=0, pressure=0, opening=0, hingeSpeed=0, light=0, charge=0
   let delivered=0, nextId=1, power=0, pause=0
   const swarm=[], sectors=new Float64Array(8)
@@ -57,9 +73,13 @@ function fireflyVessel(flight,lead=0) {
       // The clock nudge and the outward ignition front share this
       // neighbor search. No contact means no ignition across a void.
       if(relay && b.escape===0) {
-        const dr=sqrt(b.x*b.x+b.y*b.y)-r
+        const rb=sqrt(b.x*b.x+b.y*b.y), dr=rb-r
         if(dr>.004) {
-          const lag=min(30,1+Math.ceil((96*dr+.09*hz*sqrt(dx*dx+dy*dy+dz*dz))*min(1.5,.8/speed)))
+          // Evaluate the receiving side. Nearby spokes share the same
+          // igniter, so evaluating its direction would blur out the skew.
+          const skew=1+(b.x*biasX+b.y*biasY)/rb
+          const travel=(96*dr+.09*hz*sqrt(dx*dx+dy*dy+dz*dz))*min(1.5,.8/speed)
+          const lag=min(30,1+Math.ceil(travel*skew))
           b.fronts|=1<<((tick+lag)&31)
         }
       }
@@ -101,8 +121,11 @@ function fireflyVessel(flight,lead=0) {
     a.z=-a.station
   }
 
-  function step({spawnRate,speed,radius,pull,echoes},disturb) {
+  function step({spawnRate,speed,radius,pull,echoes,bias=fireflyPatterns.Ripple.bias,spin=fireflyPatterns.Ripple.spin},disturb) {
     const t=(++tick-lead)*dt
+    const angle=spin*(tick*dt)
+    biasX=bias*cos(angle)
+    biasY=bias*sin(angle)
     pilot+=speed*dt
     const fire=pilot>=1
     if(fire) pilot--
@@ -150,6 +173,13 @@ function fireflyVessel(flight,lead=0) {
     }
     swarm.length=live
 
+    // Slow, short-range settings reveal individual clock flashes. Fade
+    // between these light mixes as sliders move, leaving every inbox,
+    // phase and ignition rule untouched. The film favors the core.
+    const local=(1-smooth(.4,.55,speed))*(1-smooth(.11,.135,radius))
+    const ignition=flight?.84:1-.68*local
+    const base=flight?.46:.16+.52*local
+    const flicker=flight?.12:.28-.01*local
     const slot=tick%32
     let flashes=0, sum=0
     sectors.fill(0)
@@ -189,8 +219,8 @@ function fireflyVessel(flight,lead=0) {
       const hot=smooth(0,.022,age)*exp(-max(0,age-.046)*(6+3*a.volatility))
       // The local clock spits small sparks between surges. Outside, it
       // takes over again and the fast flow keeps a red coal alight.
-      const fuel=pull>0 ? .16+.28*a.volatility : .95
-      const burn=hot*(.72+.28*a.volatility)+pulse*(fuel+(1-fuel)*a.escape)+.23*a.escape
+      const fuel=pull>0 ? base+flicker*a.volatility : .95
+      const burn=ignition*hot*(.72+.28*a.volatility)+pulse*(fuel+(1-fuel)*a.escape)+.23*a.escape
       a.glow=envelope*min(1,max(0,burn-.006))*(1-smooth(3.65,6.1,a.station))
       const weight=a.glow*(1-a.escape)
       sum+=weight
@@ -263,8 +293,8 @@ function fireflyState(sample,ids,time,hits,clock) {
 // Bake once. Return independent snapshots for shutter and trail queries.
 function makeFireflies() {
   // Start feeding early so the first beat can cross a connected bed of fuel.
-  const lead=71, film=fireflyVessel(true,lead), ticks=18*96
-  const settings={spawnRate:116,speed:.6,radius:.125,pull:.035,echoes:true}
+  const lead=140, film=fireflyVessel(true,lead), ticks=18*96
+  const settings={...fireflyPatterns.Ripple,echoes:true}
   for(let i=0;i<lead;i++) film.step(settings)
   const frames=[]
   for(let tick=0;tick<=ticks;tick++) {
@@ -296,4 +326,5 @@ function makeFireflies() {
 if(typeof module!=='undefined') {
   module.exports=makeFireflies
   module.exports.makeChamber=makeChamber
+  module.exports.fireflyPatterns=fireflyPatterns
 }

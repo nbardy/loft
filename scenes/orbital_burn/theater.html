@@ -135,15 +135,15 @@ main.lab #inspect{display:none}
 <section id="lab-panel" aria-label="Swarm controls" hidden>
   <div class="dials">
     <div><label for="lab-spawn">Spawn rate <span aria-hidden="true"></span></label><input id="lab-spawn" type="range" min="0" max="140" step="1" value="116"></div>
-    <div><label for="lab-speed">Clock speed <span aria-hidden="true"></span></label><input id="lab-speed" type="range" min=".2" max="2" step=".05" value=".6"></div>
-    <div><label for="lab-radius">Radius <span aria-hidden="true"></span></label><input id="lab-radius" type="range" min=".04" max=".35" step=".005" value=".125"></div>
-    <div><label for="lab-pull">Pull <span aria-hidden="true"></span></label><input id="lab-pull" type="range" min="0" max=".1" step=".001" value=".035"></div>
+    <div><label for="lab-speed">Clock speed <span aria-hidden="true"></span></label><input id="lab-speed" type="range" min=".2" max="2" step=".05" value=".4"></div>
+    <div><label for="lab-radius">Radius <span aria-hidden="true"></span></label><input id="lab-radius" type="range" min=".04" max=".35" step=".005" value=".11"></div>
+    <div><label for="lab-pull">Pull <span aria-hidden="true"></span></label><input id="lab-pull" type="range" min="0" max=".1" step=".001" value=".02"></div>
   </div>
   <div class="lab-controls">
     <p id="lab-hint">Drag to scatter the clocks and watch neighbors resync.</p>
     <div class="row">
-      <select id="lab-pattern" aria-label="Swarm pattern" title="Change the pattern without restarting the swarm">
-        <option>Ripple</option><option>Tide</option><option>Cascade</option><option>Flock</option><option>Unison</option><option disabled>Custom</option>
+      <select id="lab-pattern" aria-label="Swarm pattern" title="Switch timing without clearing the swarm. Radial keeps both sides in time.">
+        <option disabled>Custom</option>
       </select>
       <select id="backend" aria-label="Simulation backend" title="Changing backend restarts the swarm"><option value="gpu">LIVE WebGPU</option><option value="cpu">LIVE CPU</option></select>
       <button id="lab-nudge" aria-pressed="true" title="Let nearby clocks nudge one another and carry ignition outward">Nudge</button>
@@ -184,7 +184,7 @@ main.lab #inspect{display:none}
   </header>
   <canvas id="dock-view" width="1920" height="960" tabindex="0" aria-label="Orbit the parked freighter with the arrow keys. Use plus and minus to zoom."></canvas>
   <footer><div role="group" aria-label="Inspection views">
-    <button data-angle="quarter">Three-quarter</button><button data-angle="gear">Undercarriage</button><button data-angle="shoulder">Shoulder</button><button data-angle="bridge">Bridge</button><button data-angle="dorsal">Dorsal</button><button data-angle="drive">Drive</button>
+    <button data-angle="aft">High aft</button><button data-angle="quarter">Three-quarter</button><button data-angle="gear">Undercarriage</button><button data-angle="shoulder">Shoulder</button><button data-angle="bridge">Bridge</button><button data-angle="dorsal">Dorsal</button><button data-angle="drive">Drive</button>
   </div><span id="dock-status" role="status"></span></footer>
 </dialog>
 </main>

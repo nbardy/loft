@@ -29,7 +29,13 @@ The original stance put the hull origin 1.19 model units above the deck. The ret
 
 Under the hangar lights, brushed plates stretch the highlights across the grain. A 12-sample depth pass darkens joints at two radii, 0.011 and 0.037 model units. It sees only the surfaces facing the camera. The filtered deck reflection uses the same moving gear. In both [flight finishes](hull.js), the highlight direction follows the cage arms as they open. The planet now casts blue light back onto the underside in place of the old copper tint.
 
-The two tracking stills are separate camera studies. They use the flight mesh and four-pose bake at 5.29 and 5.87 seconds. The study adds light behind the auxiliary nozzles and changes the camera height, roll and shutter. Both use the same planet radius. For the low shot, the renderer averages the moving sky in linear display light over 104 ms, then draws the hull once. The 18-second films have their own orbit camera and engine effects.
+**High aft** starts the hangar at the high study’s yaw, pitch, roll and camera distance. The landing gear needs a little extra space under the ship. Cold light through the aft hatch outlines the rolled metal, with a softer blue return on the apron. Rotate down to **Three-quarter** to see how the floor cuts off that reflection. This is a live WebGL view with no movie compression.
+
+**High orbit** and **Low orbit** are marks on the flight camera at 5.29 and 5.87 seconds. At the higher angle, the strong sun rakes across the dorsal panels and the planet reflects blue under the near pod. Backlit gas separates both nozzles from the cloud layer. As the ship banks, the sky exposure grows from zero to 104 ms. Only the planet moves through that shutter. The hull keeps the same four staggered coverage samples per pixel as the other mesh shots.
+
+For the reference still, [the study](../../tools/loft-verify/serenity-tracking.cjs) draws the moving sky at successive times and averages the results in linear display light. The [movie](preview.js) projects the planet’s rotational velocity at each pixel and filters along the resulting path in up to three passes of four taps. Both draw the sharp hull after the sky. The optional [field render](camera.wgsl) uses the same camera marks and coasting jets with its own ray and shutter sampling.
+
+**Iris to Escape** is one camera move. Between 8.8 and 12.4 s the lens pulls away from the nozzle as the drive opens. The view and audio pickup ease toward the launch position together. The earlier cut moved the near pod 229.09 pixels between frames 509 and 510 at 48 fps. It now travels 3.25 pixels across the same interval. The nozzle displacement fell from 119.21 to 0.12 pixels. These are projected points on a 1200 × 520 frame.
 
 After [building the player](README.md#reproduce), run the following from the checkout root.
 
@@ -39,4 +45,4 @@ tools/gpu_lock.sh --gpu-burst --cpu-cores 1 node tools/loft-verify/serenity-hang
 agent-build --sim --cpu-cores 2 node tools/loft-verify/serenity-tracking.cjs
 ~~~
 
-Look in `out/serenity-hangar/` for six paired views, two retracted views and the drag and zoom checks. The two pairs in `out/orbital_burn/tracking/` use suffix 0 for weathered and 1 for chrome. These are visual comparisons. A still cannot establish game frame rate or rank two engines.
+Look in `out/serenity-hangar/` for seven paired views, two retracted views and the drag and zoom checks. The two pairs in `out/orbital_burn/tracking/` use suffix 0 for weathered and 1 for chrome. These are visual comparisons. A still cannot establish game frame rate or rank two engines.

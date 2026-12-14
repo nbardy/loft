@@ -31,6 +31,13 @@ void main(){
         float fleck=noiseAt(floor(p.xz*vec2(51.,310.)));
         float stripe=box2(vec2(abs(p.x)-2.13,p.z),vec2(.036,5.9),.007);
         vec3 base=mix(vec3(.019,.024,.031),vec3(.089,.046,.012),stripe)*(.85+.24*fleck)+vec3(.06,.075,.081)*track;
+        // The apron picks up the light spilling in from the open end.
+        // Interrupt its path at the gantry posts. The long patches carry
+        // the eye behind the near pod without lighting under the ship.
+        float door=smoothstep(-2.8,3.,-p.z+.57*p.x);
+        float shaft=exp(-.16*pow(abs(p.x-.51*p.z-.4),2.));
+        float penumbra=smoothstep(.084,.32,abs(repeatAt(p.x-.48*p.z,1.94)));
+        base+=vec3(.034,.084,.156)*door*shaft*(.21+.79*penumbra);
         vec3 bounced=bay(p,vec3(ray.x,-ray.y,ray.z),.029+.031*fleck);
         vec4 hull=textureLod(floorImage,uv+vec2(.0007,.0026)*(fleck-.5),2.15+fleck);
         float sheen=.052+.16*pow(1.+ray.y,4.);
@@ -38,6 +45,13 @@ void main(){
         rgb=mix(deck,vec3(.045,.064,.093),.48*smoothstep(4.,12.,dist));
         rgb+=.176*hull.rgb*hull.rgb;
         rgb*=1.-.48*sat(groove);
+        float u=repeatAt(p.z+.14,.635);
+        float strip=lightBar(vec2(rail-.097,u),vec2(.009,.203),max(.002,px.x));
+        float rim=lightBar(vec2(rail-.128,u-.203),vec2(.019,.017),max(.003,px.x));
+        rgb+=strip*vec3(.062,.146,.298)+rim*vec3(.72,.34,.082);
+        vec2 dock=vec2(abs(p.x)-1.53,repeatAt(p.z+.2,1.27));
+        float guide=lightBar(dock,vec2(.057,.011),max(.002,px.x));
+        rgb+=guide*vec3(.38,.23,.12)*shade;
     } else {
         float w=ray.x+.63*ray.z-.13;
         float mist=exp(-w*w*6.)*(.12+.88*sat(.62-ray.y));

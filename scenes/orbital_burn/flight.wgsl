@@ -166,8 +166,8 @@ fn expose(px:vec4f,stop:i32)->vec4f {
     let clock=select(elapsed,3.0+.5*elapsed,bareFlight() && elapsed<6.);
     opaqueKey=true;
     // Keep the shutter within one edit so a cut is never a cross-dissolve.
-    var left=select(select(0.,3.0,clock>=3.0),select(6.,10.625,clock>=10.625),clock>=6.);
-    var right=select(select(2.99999,5.99999,clock>=3.0),select(10.62499,18.,clock>=10.625),clock>=6.);
+    var left=select(select(0.,3.0,clock>=3.0),6.,clock>=6.);
+    var right=select(select(2.99999,5.99999,clock>=3.0),18.,clock>=6.);
     if clock>=3. && clock<6. {
         if clock<104./24. {right=104./24.-.00001;} else {left=104./24.;}
     }

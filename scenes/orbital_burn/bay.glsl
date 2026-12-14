@@ -58,7 +58,7 @@ vec3 bay(vec3 point,vec3 ray,float spread){
             vec2 gap=vec2(9.,12.)-abs(p.xz);
             float blend=smoothstep(0.,.02+w/max(.065,-ray.y),min(gap.x,gap.y));
             vec3 bounce=vec3(.031,.038,.047)*(.78+.5*horizon)+track*vec3(.049,.058,.064)
-                +vec3(.113,.018,.007)*spill+vec3(.023,.038,.058)*smoothstep(.4,4.,p.x);
+                +vec3(.072,.018,.011)*spill+vec3(.023,.038,.058)*smoothstep(.4,4.,p.x);
             return mix(seam,bounce,blend);
         }
         // Soft boxes run the length of the inspection pit.
@@ -99,6 +99,16 @@ vec3 bay(vec3 point,vec3 ray,float spread){
         float door=lightBar(vec2(h,level-2.2),vec2(5.6,2.1),w);
         c*=1.-.64*door;
         c+=vec3(.21,.43,.7)*door*exp(-.58*level);
+        // A broad window behind the drives gives the metal a sky line.
+        // Evaluate its angular spread at the same roughness as the bay.
+        if(ray.z<0.) {
+            float band=level-.98-.088*h+.009*h*h;
+            float limb=lightBar(vec2(h,band),vec2(5.56,.085),w);
+            float ocean=1.-smoothstep(-.02-w,.02+w,band);
+            c+=door*(vec3(.078,.18,.39)+vec3(.31,.49,.74)*ocean+
+                     vec3(.39,.83,1.87)*exp(-abs(band)/(.36+w)));
+            c+=vec3(1.3,2.23,3.24)*limb;
+        }
         c+=vec3(1.4,2.,3.2)*lightBar(vec2(abs(h)-5.63,level-2.1),vec2(.054,2.06),w);
     }
     // Each bay is braced at the top and separated by a dark pier.

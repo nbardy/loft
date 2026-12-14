@@ -6,8 +6,8 @@ const {resolve,join}=require('node:path')
 const {pathToFileURL}=require('node:url')
 const assert=require('node:assert/strict')
 
-const frames=[12,21,45,46,58,67,72,79,96,110,144,184,205,213,215,224,230,247,258,270,298,307,315,326]
-const sheet=[12,58,79,110,205,224,247,298,315,326]
+const frames=[12,21,45,46,58,67,69,71,72,79,96,110,144,184,205,213,215,224,230,247,258,270,298,307,315,326]
+const sheet=[12,69,79,110,205,224,247,298,315,326]
 const out=resolve('out/serenity-ultra')
 
 async function study() {
@@ -129,7 +129,7 @@ async function study() {
     await lab.click()
     await page.waitForSelector('#lab-panel:visible')
     const pattern=page.locator('#lab-pattern')
-    const ripple=['Ripple',116,.6,.125,.035,false]
+    const ripple=['Ripple',116,.4,.11,.02,false]
     const controls=()=>page.evaluate(()=>[
       document.querySelector('#lab-pattern').value,
       ...Array.from(document.querySelectorAll('.dials input'),el=>+el.value),
@@ -138,7 +138,7 @@ async function study() {
     assert.deepEqual(await controls(),ripple)
     assert.equal(await page.locator('#backend').inputValue(),'cpu')
     await page.waitForFunction(()=>+document.querySelector('#population').textContent>=60)
-    for(const state of [['Tide',88,.55,.08,.068,true],['Cascade',100,1.7,.10,.055,true],
+    for(const state of [['Radial',116,.4,.11,.02,false],['Tide',88,.55,.08,.068,true],['Cascade',100,1.7,.10,.055,true],
                         ['Flock',116,.8,.09,.022,false],['Unison',116,.8,.22,.035,false]]) {
       await pattern.selectOption(state[0])
       assert.deepEqual(await controls(),state)

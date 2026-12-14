@@ -35,7 +35,7 @@ async function main() {
    fs.writeFileSync(dst+'/'+name+'.webp',bytes)
    console.log(name,bytes.length)
   }
-  for(const angle of ['quarter','gear','shoulder','bridge','dorsal','drive']){
+  for(const angle of ['aft','quarter','gear','shoulder','bridge','dorsal','drive']){
    await p.click('[data-angle="'+angle+'"]')
    for(const coat of [0,1]){
     await p.click('[data-coat="'+coat+'"]')

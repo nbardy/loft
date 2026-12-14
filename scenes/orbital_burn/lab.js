@@ -34,18 +34,18 @@
     [radius,x=>x.toFixed(3)], [pull,x=>(100*x).toFixed(1)+'%']
   ]
   const pattern=$('lab-pattern')
-  const patterns={
-    Ripple:[...dials.map(([el])=>+el.defaultValue),false],
-    Tide:[88,.55,.08,.068,true],
-    Cascade:[100,1.7,.10,.055,true],
-    Flock:[116,.8,.09,.022,false],
-    Unison:[116,.8,.22,.035,false]
-  }
+  for(const name of Object.keys(fireflyPatterns)) pattern.add(new Option(name,name),pattern.lastElementChild)
+  pattern.value='Ripple'
+  // Keep the selected wave direction when a manual edit switches to Custom.
+  let timing=fireflyPatterns.Ripple
   function applyPattern() {
-    const values=patterns[pattern.value]
-    dials.forEach(([el],i)=>el.value=values[i])
+    timing=fireflyPatterns[pattern.value]
+    spawnRate.value=timing.spawnRate
+    speed.value=timing.speed
+    radius.value=timing.radius
+    pull.value=timing.pull
     nudge.setAttribute('aria-pressed',true)
-    echoes.setAttribute('aria-pressed',values[4])
+    echoes.setAttribute('aria-pressed',timing.echoes)
     configure()
   }
   pattern.onchange=applyPattern
@@ -69,7 +69,7 @@
     pull.disabled=!active
     echoes.disabled=!active
     $('lab-hint').textContent=warning+(active && +pull.value>0
-      ?'Drag to scatter the clocks and watch neighbors resync.'
+      ?'Watch nearby clocks fall in step. Drag to scatter them.'
       :'Drag to scatter the clocks. Without a nudge, each keeps its own time.')
   }
   for(const [el] of dials) el.oninput=()=>{
@@ -227,7 +227,8 @@
   function render(now) {
     debt+=Math.max(0,Math.min(.125,(now-previous)*.001))*96
     previous=now
-    const settings={spawnRate:+spawnRate.value,speed:+speed.value,radius:+radius.value,
+    const settings={bias:timing.bias,spin:timing.spin,
+      spawnRate:+spawnRate.value,speed:+speed.value,radius:+radius.value,
       pull:pressed(nudge)?+pull.value:0,echoes:pressed(nudge) && pressed(echoes)}
     if(gpu) {
       // Discard wall time beyond the catch-up window, never skip a tick.

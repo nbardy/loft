@@ -12,7 +12,7 @@ struct ChamberState {
     sectors:array<f32,8>, spill:vec4f,
     charge:f32, supplied:f32, hinge:f32, hingeSpeed:f32,
     seed:u32, cursor:u32, power:f32, valve:f32,
-    driver:f32, fire:u32, reserved:vec2f, rings:vec4f,
+    driver:f32, fire:u32, relayBias:vec2f, rings:vec4f,
 }
 struct Fly {
     pos:vec3f, glow:f32, velocity:vec3f, escape:f32,
@@ -27,7 +27,8 @@ struct Sprite { posGlow:vec4f, velocityEscape:vec4f, clock:vec4f, strike:vec4f }
 
 // Host rows (spawn/s, Hz, radius, pull), (echoes, flight, lead ticks,
 // segment count), (cos roll, sin roll, tangent, brush radius), (clocks, brush x, brush y, held),
-// then presentation lag and up to 256 swept segments (ax, ay, bx, by) in 1200 x 520 pixels.
+// then (presentation lag, relay bias, spin, unused) and up to 256 swept
+// segments (ax, ay, bx, by) in 1200 x 520 pixels.
 @group(1) @binding(0) var<storage,read> Dials: array<vec4f>;
 @group(1) @binding(1) var<storage,read_write> Vessel: array<ChamberState>;
 @group(1) @binding(2) var<storage,read_write> Flies: array<Fly>;
@@ -107,6 +108,8 @@ fn feed(@builtin(global_invocation_id) gid:vec3u) {
     Vessel[0].driver=fract(drive);
     Vessel[0].fire=u32(drive>=1.);
     Vessel[0].tick++;
+    let angle=Dials[4].z*(f32(Vessel[0].tick)*dt);
+    Vessel[0].relayBias=Dials[4].y*vec2f(cos(angle),sin(angle));
     let t=seconds();
     let flight=Dials[1].y;
     Vessel[0].power=flight*smoothstep(12.96,13.19,t);
@@ -210,8 +213,14 @@ fn drift(@builtin(global_invocation_id) gid:vec3u) {
     let age=select(10.,f32(a.ticks-a.lastFire)*dt,a.lastFire!=0u);
     let pulse=smoothstep(0.,.021,a.age)*exp(-max(0.,a.age-.025)*(13.+4.*a.escape));
     let hot=smoothstep(0.,.022,age)*exp(-max(0.,age-.046)*(6.+3.*a.volatility));
-    let fuel=select(.95,.16+.28*a.volatility,Dials[0].w>0.);
-    let burn=hot*(.72+.28*a.volatility)+pulse*mix(fuel,1.,a.escape)+.23*a.escape;
+    // Match the lab's light mix without altering clock or relay timing.
+    let localLight=(1.-smoothstep(.4,.55,Dials[0].y))*(1.-smoothstep(.11,.135,Dials[0].z));
+    let flight=Dials[1].y!=0.;
+    let pilotGain=select(1.-.68*localLight,.84,flight);
+    let base=select(.16+.52*localLight,.46,flight);
+    let flicker=select(.28-.01*localLight,.12,flight);
+    let fuel=select(.95,base+flicker*a.volatility,Dials[0].w>0.);
+    let burn=pilotGain*hot*(.72+.28*a.volatility)+pulse*mix(fuel,1.,a.escape)+.23*a.escape;
     a.glow=envelope*saturate(burn-.006)*(1.-smoothstep(3.65,6.1,a.station));
     // Store slot+1 so zero is the empty list. The next dispatch sees all
     // links, regardless of the order in which threads exchanged heads.
@@ -246,10 +255,15 @@ fn signal(@builtin(global_invocation_id) gid:vec3u) {
                     let d=a.pos-Flies[j].pos;
                     if dot(d,d)>=radius*radius {continue;}
                     if relay && Flies[j].escape==0. {
-                        let dr=length(Flies[j].pos.xy)-r;
+                        let receiver=Flies[j].pos.xy;
+                        let rb=length(receiver);
+                        let dr=rb-r;
                         if dr>.004 {
                             let travel=(96.*dr+.09*96.*length(d))*min(1.5,.8/Dials[0].y);
-                            let lag=min(30u,1u+u32(ceil(travel)));
+                            // dr > .004 keeps rb nonzero. Use one direction
+                            // per tick, independent of the camera and draw order.
+                            let skew=1.+dot(receiver,Vessel[0].relayBias)/rb;
+                            let lag=min(30u,1u+u32(ceil(travel*skew)));
                             atomicOr(&Inbox[32u*j+((Vessel[0].tick+lag)&31u)],ignition);
                         }
                     }

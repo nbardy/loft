@@ -16,7 +16,7 @@ async function capture(browser,path,name) {
   page.on('pageerror',error=>errors.push(error))
   await page.goto(pathToFileURL(path).href)
   await page.waitForSelector('#play:enabled')
-  const {frames,sheet,still}=await page.evaluate(()=>{
+  const {frames,sheet,stills}=await page.evaluate(()=>{
     const screen=document.querySelector('#screen'), scrub=document.querySelector('#scrub')
     const inside=document.querySelector('[data-frame="0"]')
     const {width:w,height:h}=screen
@@ -28,9 +28,9 @@ async function capture(browser,path,name) {
     ink.imageSmoothingQuality='high'
     ink.font='14px Menlo, monospace'
     ink.fillStyle='#ffc88f'
-    const keys=[0,6,12,18,24,30,36,42,48,54,58,71]
+    const keys=[0,6,12,18,24,30,36,42,48,54,69,71]
     const frames=[]
-    let still
+    const stills={}
     for(let frame=0;frame<72;frame++) {
       scrub.value=frame
       scrub.dispatchEvent(new Event('input',{bubbles:true}))
@@ -54,7 +54,7 @@ async function capture(browser,path,name) {
       }
       const [inner,mid,outer]=sum.map((s,i)=>s/count[i])
       frames.push({frame,inner,mid,outer,redOrange:redOrange/(w*h),yellow:yellow/(w*h),peak})
-      if(frame===58) still=screen.toDataURL('image/webp',.95)
+      if(frame===58 || frame===69) stills[frame]=screen.toDataURL('image/webp',.95)
       const tile=keys.indexOf(frame)
       if(tile>=0) {
         const x=12+tile%3*(w/2+12),y=8+Math.floor(tile/3)*(h/2+28)
@@ -62,14 +62,14 @@ async function capture(browser,path,name) {
         ink.fillText('f'+frame+'   '+(frame/24).toFixed(2)+' s',x,y+h/2+18)
       }
     }
-    return {frames,still,sheet:board.toDataURL('image/webp',.95)}
+    return {frames,stills,sheet:board.toDataURL('image/webp',.95)}
   })
   if(name==='after') {
     // Freeze the same population, lens, heat and pixel grid for both renders.
     // Only remove the strike records, so this isolates the leaked light.
     const {plain,lit,marks,changed}=await page.evaluate(()=>{
       const chamber=makeChamber()
-      for(let i=0;i<320;i++) chamber.step({spawnRate:116,speed:.6,radius:.125,pull:.035,echoes:false})
+      for(let i=0;i<452;i++) chamber.step(fireflyPatterns.Ripple)
       const drive=chamber.sample(), {impacts}=drive
       const lens=orbitCamera(1.66+.22*Math.sin(.29*drive.time),1200,520,drive)
       const ctx=canvas.getContext('2d')
@@ -84,14 +84,15 @@ async function capture(browser,path,name) {
       return {plain,lit,marks:impacts.length,changed}
     })
     if(!marks || !changed) throw Error('No visible impact on the quartz')
-    console.log('Ripple, tick 320', {marks,changed})
+    console.log('Ripple, tick 452', {marks,changed})
     for(const [key,image] of Object.entries({plain,lit}))
       writeFileSync(out+'/quartz-'+key+'.webp',Buffer.from(image.split(',')[1],'base64'))
   }
   await page.close()
   if(errors.length) throw new AggregateError(errors,'Playback failed')
   if(!sheet.startsWith('data:image/webp;base64,')) throw Error('WebP encoding unavailable')
-  writeFileSync(out+'/'+name+'-58.webp',Buffer.from(still.split(',')[1],'base64'))
+  for(const [frame,still] of Object.entries(stills))
+    writeFileSync(out+'/'+name+'-'+frame+'.webp',Buffer.from(still.split(',')[1],'base64'))
   writeFileSync(out+'/'+name+'.webp',Buffer.from(sheet.split(',')[1],'base64'))
   writeFileSync(out+'/'+name+'.json',JSON.stringify(frames,null,2)+'\n')
   console.log(name,'mean warm chroma by radius (<0.2h, <0.5h, rest) and hue, peak luma (0–255)')

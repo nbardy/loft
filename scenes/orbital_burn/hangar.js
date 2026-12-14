@@ -166,23 +166,24 @@ function dockView(surface,transfer) {
     gl.disable(gl.BLEND)
     gl.bindVertexArray(null)
   }
-  return function render({yaw,pitch,size,aim,finish,travel}){
+  return function render({yaw,pitch,size,aim,finish,travel,roll=0,range=6.85}){
     // Unload the feet before unlocking. Running the same curve backwards
     // seats all three locks before contact, even after reversing mid-stroke.
     const t=Math.min(1,travel/.48),lift=.405*t*t*(3-2*t)
     const fold=Math.max(0,(travel-.245)/.755)
     hinge(fold)
     const {sin,cos}=Math, x=sin(yaw),z=cos(yaw),c=cos(pitch),s=sin(pitch)
-    const back=[c*x,s,c*z],eye=back.map((k,i)=>k*6.85+aim[i])
+    const back=[c*x,s,c*z],eye=back.map((k,i)=>k*range+aim[i])
+    const a=cos(roll),b=sin(roll)
     eye[1]+=lift
     for(const p of [hull,apron,depthOnly]) {
       gl.useProgram(p)
       gl.uniform1f(gl.getUniformLocation(p,'lift'),lift)
       gl.uniform3fv(gl.getUniformLocation(p,'eye'),eye)
-      gl.uniform3f(gl.getUniformLocation(p,'rightAxis'),z,0,-x)
-      gl.uniform3f(gl.getUniformLocation(p,'upAxis'),-x*s,c,-z*s)
+      gl.uniform3f(gl.getUniformLocation(p,'rightAxis'),a*z-b*x*s,b*c,-a*x-b*z*s)
+      gl.uniform3f(gl.getUniformLocation(p,'upAxis'),-b*z-a*x*s,a*c,b*x-a*z*s)
       gl.uniform3f(gl.getUniformLocation(p,'forwardAxis'),-c*x,-s,-c*z)
-      gl.uniform2f(gl.getUniformLocation(p,'extent'),size*W/H/13.7,size/13.7)
+      gl.uniform2f(gl.getUniformLocation(p,'extent'),size*W/H/(2*range),size/(2*range))
       if(p===hull) gl.uniform1f(gl.getUniformLocation(p,'polished'),finish)
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER,contactFB)
@@ -208,6 +209,8 @@ function dockView(surface,transfer) {
 ;(()=>{
   const room=$('dock'),button=$('inspect'),surface=$('dock-view'),status=$('dock-status')
   const views={
+    // Match the high tracking lens, with a little headroom for the pads.
+    aft:[-2.063,.596,2.81,[0,-.083,-.14],.075,9.1],
     quarter:[-1.084,.134,2.54,[0,-.033,.08]],
     gear:[-1.412,-.029,1.42,[0,-.359,.167]],
     shoulder:[-1.36,.044,1.47,[-.28,-.099,.52]],
@@ -241,8 +244,8 @@ function dockView(surface,transfer) {
     paint()
   }
   function select(name){
-    const [yaw,pitch,size,aim]=views[name]
-    current={yaw,pitch,size,aim}
+    const [yaw,pitch,size,aim,roll=0,range=6.85]=views[name]
+    current={yaw,pitch,size,aim,roll,range}
     for(const b of modes)b.setAttribute('aria-pressed',b.dataset.angle===name)
     paint()
   }
@@ -257,7 +260,7 @@ function dockView(surface,transfer) {
     if(!current) return
     current.yaw+=dx
     // A view from beneath the deck breaks the mirrored projection.
-    const lower=Math.asin((-.834-current.aim[1])/6.85)
+    const lower=Math.asin((-.834-current.aim[1])/current.range)
     current.pitch=Math.max(lower,Math.min(1.49,current.pitch+dy))
     current.size=Math.max(.59,Math.min(5.8,current.size*zoom))
     for(const b of modes)b.setAttribute('aria-pressed',false)
@@ -276,7 +279,7 @@ function dockView(surface,transfer) {
   }
   surface.onlostpointercapture=()=>{drag=null}
   surface.onwheel=e=>{e.preventDefault();move(0,0,Math.exp(.0014*e.deltaY))}
-  surface.ondblclick=()=>select('quarter')
+  surface.ondblclick=()=>select('aft')
   room.onkeydown=e=>{
     if(e.code==='KeyG'&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.repeat){e.preventDefault();control.click()}
     const arrows={ArrowLeft:[-.085,0],ArrowRight:[.085,0],ArrowUp:[0,.065],ArrowDown:[0,-.065],Equal:[0,0,.9],Minus:[0,0,1.1]}
@@ -304,7 +307,7 @@ function dockView(surface,transfer) {
     stop(true)
     room.showModal()
     surface.focus()
-    select('quarter');coat(chromeFinish)
+    select('aft');coat(chromeFinish)
     start()
   }
   ready.then(()=>{

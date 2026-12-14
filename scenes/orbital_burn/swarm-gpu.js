@@ -37,11 +37,12 @@ async function makeSwarm(device) {
     for(const [key,buffer] of Object.entries(buffers)) if(key!=='Dials') enc.clearBuffer(buffer)
   }
   function advance(enc,ticks,dials,lens,stroke=[],brush=null,clocks=false,held=false,fraction=1) {
-    const {spawnRate,speed,radius,pull,echoes,flight=false,lead=0}=dials
+    const {spawnRate,speed,radius,pull,echoes,flight=false,lead=0,
+      bias=fireflyPatterns.Ripple.bias,spin=fireflyPatterns.Ripple.spin}=dials
     const {roll,tangent}=lens
     const n=Math.min(stroke.length,256)
     input.set([spawnRate,speed,radius,pull,+echoes,+flight,lead,n,
-      Math.cos(roll),Math.sin(roll),tangent,76,+clocks,...(brush||[-1000,-1000]),+held, (1-fraction)/96])
+      Math.cos(roll),Math.sin(roll),tangent,76,+clocks,...(brush||[-1000,-1000]),+held,(1-fraction)/96,bias,spin])
     // Retain the endpoints even when a tablet produced >256 samples.
     for(let i=0;i<n;i++) {
       input.set(stroke[Math.floor(i*stroke.length/n)][0],20+4*i)
@@ -97,7 +98,7 @@ async function liveSwarm(canvas,update,fail) {
     const render=(vertex,fragment,blend)=>device.createRenderPipelineAsync({layout:pipelineLayout,
       vertex:{module,entryPoint:vertex},fragment:{module,entryPoint:fragment,targets:[{format,blend}]}})
     const add={srcFactor:'one',dstFactor:'one'}
-    const [room,stars,glass]=await Promise.all([render('screen','copper'),
+    const [room,stars,glass]=await Promise.all([render('screen','chamber'),
       render('mote','lantern',{color:add,alpha:add}),render('strike','discharge',{color:add,alpha:add})])
     const stats=device.createBuffer({size:32,usage:B.COPY_DST|B.MAP_READ})
     const error=await device.popErrorScope()

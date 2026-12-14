@@ -13,7 +13,7 @@ fn combustion(id:f32,t:f32,energy:f32)->vec4f {
     let bend=sin((6.+5.*seed)*t+19.*seed);
     return vec4f(seed,flutter,bend,sqrt(energy)*(.91+.09*flutter));
 }
-fn coalColor(q:vec2f,r:f32,jet:vec4f)->vec3f {
+fn coalColor(q:vec2f,r:f32,jet:vec4f,inside:bool)->vec3f {
     let d2=dot(q,q);
     if d2>=25. || jet.w<=0. {return vec3f(0.);}
     let heat=jet.w;
@@ -26,20 +26,29 @@ fn coalColor(q:vec2f,r:f32,jet:vec4f)->vec3f {
     let bead=cover*point*point;
     let gas=q-vec2f(.35+.44*jet.x+.16*jet.y,.45*jet.z);
     let lobe=1./(1.+dot(gas,gas)*.68);
-    let halo=.55*lobe*lobe+.13*max(0.,lobe-.08);
-    let red=heat*((.57+.61*heat)*cover+.97*bead+halo);
-    let gold=heat*heat*((.11+.25*heat)*cover+.87*bead+.24*halo);
-    let white=heat*heat*heat*(.036*cover+.52*bead);
+    let halo=(.55*lobe*lobe+.13*max(0.,lobe-.08))*select(1.,.61,inside);
+    let pin=select(0.,bead*point*point*heat,inside);
+    let pane=vec2f(q.x+1.62,q.y-.3*jet.z);
+    let fade=1.-d2/25.;
+    let glass=select(0.,heat*fade*fade/(1.+dot(pane*pane,vec2f(1.9,.46))),inside);
+    let red=heat*((.57+.61*heat)*cover+.97*bead+halo+.29*glass);
+    let gold=heat*heat*((.11+.25*heat)*cover+.87*bead+.24*halo+.57*pin+.018*glass);
+    let white=heat*heat*heat*(.036*cover+.52*bead+.68*pin);
     return vec3f(red,gold,white);
 }
-// Four radial bands of actual emission illuminate the recessed windings.
-fn intakeTint(rgb:vec3f,row:f32,sector:f32,rings:vec4f)->vec3f {
+// The polar map stores facet, body, reflected sky and slope for black glass.
+fn intakeTint(metal:vec4f,row:f32,sector:f32,rings:vec4f,tangent:f32)->vec3f {
     let u=min(2.999,max(0.,row*.0118-.13));
     let k=u32(u);
     let heat=mix(rings[k],rings[k+1u],fract(u));
-    let f=heat*(.8+.35*sector)+.12*sector;
-    return rgb*vec3f(.55+1.63*f,.56+.41*f,.62+.07*f)
-        +vec3f(.096,.013,.001)*f;
+    let spill=dot(rings,vec4f(.25));
+    let f=heat*(.76+.5*sector)+.23*sector+.14*spill;
+    let miss=metal.w-(.43+.18*sector-.12*heat+.18*(tangent-1.45));
+    let spec=1./(1.+520.*miss*miss);
+    let shine=metal.b*(.144+.43*spec*spec)+.022*metal.r;
+    let fire=f*(.163+.22*metal.r+.48*metal.r*spec+.041*metal.g);
+    return vec3f(2.,2.,4.)/255.+vec3f(.013,.018,.034)*metal.g+
+        vec3f(.73,.84,1.)*shine+vec3f(1.,.083,.039)*fire;
 }
 
 // The contact is hottest at the point of impact. Heat diffuses along the

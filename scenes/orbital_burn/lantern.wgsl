@@ -9,12 +9,12 @@ const center=vec2f(600.,260.);
 @vertex fn screen(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
     return vec4f(f32(i&1u)*4.-1.,f32(i&2u)*2.-1.,0.,1.);
 }
-@fragment fn copper(@builtin(position) pos:vec4f)->@location(0) vec4f {
+@fragment fn chamber(@builtin(position) pos:vec4f)->@location(0) vec4f {
     let d=(pos.xy-center)*vec2f(1.,-1.);
     let lens=dials[2];
     let a=fract(1.5-(atan2(d.y,d.x)+atan2(lens.y,lens.x))/tau);
     let y=min(510.999,atan(length(d)*lens.z/520.)/.00245);
-    // Wrap along the coil so a slow roll cannot jump a texel at the seam.
+    // Wrap along the glass so a slow roll cannot jump a texel at the seam.
     let x=a*2048.;
     let row=u32(y)*2048u;
     let j=row+(u32(x)&2047u);
@@ -22,9 +22,9 @@ const center=vec2f(600.,260.);
     let rgb=mix(mix(unpack4x8unorm(intake[j]),unpack4x8unorm(intake[h]),fract(x)),
                 mix(unpack4x8unorm(intake[j+2048u]),unpack4x8unorm(intake[h+2048u]),fract(x)),fract(y));
     let k=u32(a*8.)&7u;
-    let s=mix(vessel[12u+k],vessel[12u+((k+1u)&7u)],fract(a*8.));
+    let s=mix(vessel[12u+k],vessel[12u+((k+1u)&7u)],smoothstep(0.,1.,fract(a*8.)));
     let ring=1.-smoothstep(.25,1.25,abs(distance(pos.xy,dials[3].yz)-lens.w));
-    let lit=intakeTint(rgb.xyz,y,s,vec4f(vessel[36],vessel[37],vessel[38],vessel[39]));
+    let lit=intakeTint(rgb,y,s,vec4f(vessel[36],vessel[37],vessel[38],vessel[39]),lens.z);
     return vec4f(mix(lit,vec3f(1.,.90,.77),ring*(.46+.54*dials[3].w)),1.);
 }
 struct Point {
@@ -58,7 +58,7 @@ struct Point {
 }
 @fragment fn lantern(p:Point)->@location(0) vec4f {
     let dist=length(p.relative);
-    var light=coalColor(p.relative/p.params.x,p.params.x,p.jet);
+    var light=coalColor(p.relative/p.params.x,p.params.x,p.jet,true);
     if dials[3].x>0. && dist>7.7 && dist<10.3 {
         let v=p.axis*p.relative.x+vec2f(-p.axis.y,p.axis.x)*p.relative.y;
         let phase=fract(atan2(v.x,-v.y)/tau+1.);

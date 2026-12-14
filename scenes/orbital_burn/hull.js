@@ -114,9 +114,9 @@ function makeCourier(transfer) {
         const lens=.42+.26*cos(176*radius)+1.24*exp(-57*radius)
         const boost=.59+.55*lens
         const kelvin=boost*(breath+1.17*reserve+.53*thrust)*pulse
-        R=(1-color)*min(255,48+68*lens+kelvin*204)+color*min(235,96+kelvin*56)
-        G=(1-color)*min(255,12+34*lens+kelvin*164)+color*min(250,149+kelvin*56)
-        B=(1-color)*min(255,5+14*lens+kelvin*66)+color*255
+        R=(1-color)*min(255,48+68*lens+kelvin*204)+color*255
+        G=(1-color)*min(255,12+34*lens+kelvin*164)+color*min(250,126+kelvin*56)
+        B=(1-color)*min(255,5+14*lens+kelvin*66)+color*min(244,58+kelvin*76)
         bloom=min(1,.024+.43*breath+.71*reserve+.46*thrust)*pulse*boost
       } else {
         const inv=1/sqrt((ex-x)**2+(ey-y)**2+(ez-z)**2+.00001)
@@ -242,9 +242,9 @@ function makeCourier(transfer) {
         const planetLight=spec*reflection
         // Reflect the blue ice deck and let it light the underside.
         // Keep warm light local to the vents, copper and direct sun.
-        R=mesh[k+6]*(diffuse+coat*(.44*cool+.019*ground)+indirect*r)+glint+reflectedSky*.82+planetLight*83+156*bounce*(1-.71*color)
+        R=mesh[k+6]*(diffuse+coat*(.44*cool+.019*ground)+indirect*r)+glint+reflectedSky*.82+planetLight*83+156*bounce*(1+.12*color)
         G=mesh[k+7]*(diffuse+coat*(.81*cool-.021*sun+.042*ground)+indirect*g)+glint*.977+reflectedSky*.97+planetLight*112+(71+42*color)*bounce
-        B=mesh[k+8]*(diffuse+coat*(1.19*cool-.048*sun+.085*ground)+indirect*b)+glint*.935+reflectedSky*1.12+planetLight*155+6*(ao-ground)+184*bounce*color
+        B=mesh[k+8]*(diffuse+coat*(1.19*cool-.048*sun+.085*ground)+indirect*b)+glint*.935+reflectedSky*1.12+planetLight*155+6*(ao-ground)+61*bounce*color
         if(type===1) {
           // Quartz (n ≈ 1.46). Reflect the limb and key on the near wall.
           // The alpha of the transmitted backing is carried in the unused
@@ -513,9 +513,9 @@ function makeCourier(transfer) {
     for(let i=3*gw;i<hot.length-3*gw;i++) {
       const shade=(temp[i-3*gw]+temp[i+3*gw]+3*(temp[i-2*gw]+temp[i+2*gw])+
         5*(temp[i-gw]+temp[i+gw])+6*temp[i])/24;
-      out[i*4]=255-184*color;
+      out[i*4]=255;
       out[i*4+1]=123+58*color;
-      out[i*4+2]=37+218*color;
+      out[i*4+2]=37+63*color;
       out[i*4+3]=min(135,shade*1.58);
     }
     halo.putImageData(blurred,0,0);

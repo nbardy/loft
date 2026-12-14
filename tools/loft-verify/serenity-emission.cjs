@@ -29,19 +29,22 @@ function observe(chamber, pull) {
 // At .8 Hz the igniter first fires at tick 87. The fastest outward
 // path still has to travel the radial distance. Tiny disconnected
 // neighborhoods must not light the rim from a global animation clock.
-function wave(radius,speed=.8) {
+const pilot=makeFireflies.fireflyPatterns.Ripple
+function wave(radius,slow=false) {
+  const settings={...(slow?pilot:feed),spawnRate:116,radius}
   const chamber=makeFireflies.makeChamber()
   const first=[0,0,0]
   let central=0
-  const start=Math.ceil((1-.28)*hz/speed)
+  const start=Math.ceil((1-.28)*hz/settings.speed)
   for(let tick=1;tick<=start+57;tick++) {
-    chamber.step({...feed,spawnRate:116,radius,speed})
+    chamber.step(settings)
     if(tick<start-7) continue
-    const {motes,ids}=chamber.sample()
+    const {motes,ids,phases}=chamber.sample()
     for(let i=0;i<motes.length;i+=8) {
       const r=Math.hypot(motes[i],motes[i+1])
       if(tick===start && r<.059) central+=1/ids.length
-      if(motes[i+3]<.6) continue
+      // Exclude recent phase flashes from the quieter pilot measurement.
+      if(slow ? (phases[i/8]<.07 || motes[i+3]<.19) : motes[i+3]<.6) continue
       const band=r<.059?0:r>.226?2:r>.105 && r<.175?1:-1
       if(band>=0 && !first[band]) first[band]=tick
     }
@@ -53,7 +56,9 @@ const connected=wave(.22), isolated=wave(.04)
 const [core,middle,rim]=connected.first
 assert(core>=87 && core<=92 && middle>core && rim>middle && rim>=103,JSON.stringify(connected))
 assert(!isolated.first[2],JSON.stringify(isolated))
-const original=wave(.125), ripple=wave(.125,.6)
+const original=wave(pilot.radius), ripple=wave(pilot.radius,true)
+assert(!wave(.04,true).first[2],'An isolated slow clock lit the rim')
+assert(ripple.first[0]>=173 && ripple.first[0]<=176,JSON.stringify(ripple))
 assert(ripple.first[0]<ripple.first[1] && ripple.first[1]<ripple.first[2],JSON.stringify(ripple))
 // Slowing the clock alone stretches the rests but leaves the wave racing
 // across the wall. Require a longer traversal too.
@@ -66,7 +71,7 @@ const glass=makeFireflies.makeChamber(), marks=new Map()
 let held=0, recoiled=0, expired=0
 let refresh=240, prior, repeated=0, interpolated=0
 for(let tick=1;tick<=4*hz;tick++) {
-  glass.step({...feed,spawnRate:116,speed:.6,radius:.125})
+  glass.step(pilot)
   const {impacts,ids,motes}=glass.sample()
   const half=glass.sample(.5)
   assert.deepEqual(ids,half.ids)

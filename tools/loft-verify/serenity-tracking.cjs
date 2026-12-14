@@ -9,6 +9,15 @@ async function study(){
   await ready
   const {sin,cos,pow}=Math
   const w=canvas.width,h=canvas.height
+  // A cut between the iris and chase once teleported the near pod by
+  // 229 pixels. Follow a fixed point through both ends of the pullback.
+  let previous=orbitCamera(420/48,w,h).project(-1.214,-.033,-.445)
+  for(let frame=421;frame<=598;frame++){
+    const pod=orbitCamera(frame/48,w,h).project(-1.214,-.033,-.445)
+    if(!(Math.hypot(pod[0]-previous[0],pod[1]-previous[1])<.01*w))
+      throw Error('Discontinuous pullback at frame '+frame)
+    previous=pod
+  }
   const plate=document.createElement('canvas')
   plate.width=w;plate.height=h
   const ctx=plate.getContext('2d',{willReadFrequently:true,alpha:false})
@@ -33,6 +42,12 @@ async function study(){
       return [w*.5+s*dot(u),h*.5-s*dot(v),d]
     }
     const pose=time=>({...orbitCamera(time,w,h),side,front,up,eye,roll,tangent,project,scale:h/view})
+    // The two hand-framed studies are also marks on the moving camera.
+    const camera=orbitCamera(t,w,h)
+    for(const point of [[-1.214,-.033,-.445],[1.214,-.033,-.445],[0,0,2.1]]) {
+      const target=project(...point), actual=camera.project(...point)
+      if(actual.some((v,i)=>Math.abs(v-target[i])>1e-6))throw Error('Orbit missed '+name)
+    }
     // The near surface crosses the lens faster than the inertial sky.
     // Allow twelve substeps per pixel of rotation at sky resolution.
     const n=Math.max(1,Math.ceil(.089*duration/tangent*h*760/w*12))
@@ -43,35 +58,7 @@ async function study(){
       const bytes=ctx.getImageData(0,0,w,h).data
       for(let j=0;j<bytes.length;j++)accum[j]+=linear[bytes[j]]
     }
-    // Backlight the two bypass plumes in the tracking study. The camera
-    // follows the nozzles, so the gas needs only one exposure. Evaluate
-    // distance to the axis in hull units at the ray's closest approach.
-    for(const x of [-1.214,1.214]){
-      const a=project(x,-.033,-.445),b=project(x,-.033,-5.45)
-      const slope=(b[1]-a[1])/(b[0]-a[0])
-      for(let i=0;i<Math.min(w,a[0]+140);i++) {
-        const mid=a[1]+(i-a[0])*slope
-        for(let j=Math.max(0,Math.floor(mid-112));j<Math.min(h,mid+112);j++){
-          const dx=(i+.5-w/2)*tangent/h,dy=(h/2-j-.5)*tangent/h
-          const rx=front[0]+u[0]*dx+v[0]*dy,ry=front[1]+u[1]*dx+v[1]*dy
-          const rz=front[2]+u[2]*dx+v[2]*dy
-          const depth=((x-eye[0])*rx+(-.033-eye[1])*ry)/(rx*rx+ry*ry)
-          const d=-.445-eye[2]-rz*depth
-          if(d<-.72)continue
-          const r2=(eye[0]+depth*rx-x)**2+(eye[1]+depth*ry+.033)**2
-          const sigma=.068+.019*d+.012*Math.cos(18*Math.log1p(d))
-          const k=r2/(sigma*sigma), e=Math.exp
-          const beam=d<0?0:e(-.75*d)*(e(-2.3*k)+.29*e(-.41*k))
-          // Scatter spreads around the rim even ahead of the exhaust plane.
-          // A hard cutoff here draws a vertical edge above each nacelle.
-          const glow=d<0?e(-38*d*d-12.34*r2):e(-.56*d-.079*k)
-          const gain=n*(duration ? .94 : .47), p=4*(j*w+i)
-          accum[p]+=gain*(.35*beam+.017*glow)
-          accum[p+1]+=gain*(.69*beam+.063*glow)
-          accum[p+2]+=gain*(1.18*beam+.26*glow)
-        }
-      }
-    }
+    orbitStreams(pose(t),w,h,n*(duration ? .94 : .47),accum)
     for(let j=0;j<accum.length;j++)resolved.data[j]=display(accum[j]/n)
     for(const chrome of [0,1]){
       ctx.putImageData(resolved,0,0)

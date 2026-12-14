@@ -6,12 +6,12 @@ Download the HTML and open it locally in Chrome. The gallery file includes two 4
 
 | Chapter | Time | What to watch |
 | --- | ---: | --- |
-| Inside | 0 s | The lens sits in the throat looking forward at the windings. The black core lights first. Follow a wave of orange from the shaft to the copper windings. |
+| Inside | 0 s | Scattered embers light up the obsidian rings. Follow the pulse of red light from the shaft to the outer glass. |
 | [Bridge](../../design_docs/screen_studies/serenity-ultra.html#bridge) | 3 s | Look through the curved glass at the seats, controls and two cyan displays. |
-| Orbit | 4.33 s | The camera cuts wide to reveal the ship and its engine against the blue limb and broken cloud deck. |
+| Orbit | 4.33 s | The camera banks from High orbit at 5.29 s to Low orbit at 5.87 s. Follow the plate seams against the moving clouds. |
 | Iris | 6 s | The arms bend out, then swing on their journals. Watch light travel across the inside faces. |
-| Escape | 10.29 s | 71 of the 622 active sparks have crossed into the hot part of the flow. The orange beads answer one another outside the glass. |
-| Jump | 13 s | After a brief drop in pressure at the nozzle the pilot becomes a blue jet. The front spreads from the point of ignition. |
+| Escape | 10.29 s | The camera pulls back as the orange beads escape. Follow one spark past the nozzle into the faster flow. |
+| Jump | 13 s | After a brief drop in pressure at the nozzle a white core opens inside the amber jet. Watch the pressure wave bend the planet’s limb. |
 
 Space toggles playback. Arrow keys step one frame. Shift with an arrow steps a second. M controls sound and F switches full screen. **Weathered** and **Chrome** switch finishes without moving the camera or resimulating the shot.
 
@@ -19,19 +19,21 @@ Space toggles playback. Arrow keys step one frame. Shift with an arrow steps a s
 
 ## Watch the ignition
 
-Choose **Inside** and press Play. Step through frames 12, 18 and 24 for the first wave, then 52, 58 and 64 for the second. Each ember has a rounded edge, a moving hot spot and a flickering glow that leans to one side. The core sends the first signal. A hit on the glass briefly lights the contact patch, then the parent rebounds and a small droplet escapes. [Isolate the light from the contacts](../../design_docs/screen_studies/index.html#quartz) or [compare two takes of the second wave](../../design_docs/screen_studies/index.html#embers). The [photographs](references.md) helped separate a coal's color from the trail produced by camera exposure.
+Choose **Inside** and press Play. Step through frames 9, 13 and 18 for the first wave, then 67, 69 and 71 as the second one starts. Each ember has a rounded edge, a moving hot spot and a flickering glow that leans to one side. The core sends the first signal. A hit on the glass briefly lights the contact patch, then the parent rebounds and a small droplet escapes. [Isolate the light from the contacts](../../design_docs/screen_studies/index.html#quartz) or [compare two takes of the second wave](../../design_docs/screen_studies/index.html#embers). The [photographs](references.md) helped separate a coal's color from the trail produced by camera exposure.
 
 For the sound, listen for the change in distance at **Bridge**, the release of the catches in **Iris** and the hushed interval just before **Jump**. The [sound notes](sound.md) explain how to reuse the propagation code in another Loft scene. Swarm lab's live sound uses the GPU light meter. The movie follows individual contacts.
 
-![Heat spreading from the core across the windings](../../design_docs/screen_studies/cinema/serenity-ultra-embers.webp)
+![Heat spreading from the core across black glass](../../design_docs/screen_studies/cinema/serenity-ultra-embers.webp)
 
 ## Try the firefly rule
 
 Open [**Swarm lab**](../../design_docs/screen_studies/serenity-ultra.html#swarm). Press **Crackle** or M to hear the chamber. The experiment starts empty. Eight inlets feed the chamber, with the highest concentration near the shaft. **Spawn rate** controls the feed in fireflies per second, and **active** counts the ones still burning. The flow slows as pressure builds. Set the feed to zero and watch the chamber drain. Turn it back up to start a new generation.
 
-Try **Ripple** for a center-out wave, **Tide** for slow echoes, **Cascade** for rapid replies, **Flock** for smaller clusters and **Unison** for the old broad pulse. Switching patterns keeps the fuel and running clocks. Edit a slider to make a custom pattern. **Reset** starts empty with Ripple.
+Leave **Ripple** running for 16 seconds. The 0.4 Hz clocks start at random phases. Each neighbor within 0.110 units nudges a clock forward by 2% of its current phase. Watch groups emerge among the isolated flashes. One side of the heat wave leads and the direction drifts between pulses. Select **Radial** for the same clock and feed without directional delay. Try **Spiral** and **Backspin** to make the difference larger and reverse its direction. **Swell** brings back a stronger echo and **Flurry** keeps the glass busy. **Tide** and **Cascade** contrast slow and fast echoes. **Flock** forms local clusters and **Unison** pulls them together. Switching the pattern preserves the swarm. **Reset** starts an empty Ripple chamber.
 
-To isolate the ignition signal, press **Reset** and immediately reduce **Radius** to 0.040. Then press **Reset** again and leave it at 0.125. Watch the first pulse. A neighbor must receive the signal to carry the wave farther out. Small flashes between waves come from the embers’ own clocks.
+[Watch all ten at the same time](../../design_docs/screen_studies/cinema/serenity-timing.mp4) · [Compare the timing plots](../../design_docs/screen_studies/cinema/serenity-timing.webp) · [See the measurements](drive.md#choosing-a-pattern)
+
+To isolate the ignition signal, press **Reset** and immediately reduce **Radius** to 0.040. Then press **Reset** again and leave it at 0.110. Watch the first pulse. A neighbor must receive the signal to carry the wave farther out. Small flashes between waves come from the embers’ own clocks.
 
 Turn **Clocks** on and drag across the chamber to scramble a patch. Watch the **In sync** meter as the neighbors recover. Switch **Nudge** off, drag again and compare. **Radius** controls how far a flash reaches, **Pull** controls how much of a neighbor’s current phase it adds, and **Echoes** sends a second, weaker signal off the glass. **Back to film** or Escape returns to the same frame. The experiment has its own clock so you can leave it running indefinitely.
 
@@ -41,7 +43,7 @@ The [film](fireflies.js) uses the same rule with a timed valve, an outside swarm
 
 ## Inspect the ship
 
-Open [**Hangar**](../../design_docs/screen_studies/serenity-ultra.html#hangar). Drag to orbit, scroll to zoom or use the arrow and +/− keys. Double-click to reset. Try **Shoulder** to follow the light along the rolled lip and varnished side panels. Switch finishes at the same angle. **Dorsal** shows the gap between the pods. **Drive** looks back through the closed cage. Escape returns to the film at the pose and finish you left.
+Open [**Hangar**](../../design_docs/screen_studies/serenity-ultra.html#hangar). Drag to orbit, scroll to zoom or use the arrow and +/− keys. Double-click to return to **High aft**, which uses the opening angle of the high tracking study. **Three-quarter** restores the earlier deck-level view. Try **Shoulder** to follow the light along the rolled lip and varnished side panels. Switch finishes at the same angle. **Dorsal** shows the gap between the pods. **Drive** looks back through the closed cage. Escape returns to the film at the pose and finish you left.
 
 Select **Undercarriage** and press **G** or **Retract gear**. The hull lifts, the struts shorten and the rear pair folds just ahead of the nose leg. Press **G** again or choose **Deploy gear** to land. You can reverse the motion at any point. The full stroke takes about 2.5 seconds. The film starts in flight and omits the stowed gear.
 
@@ -61,13 +63,13 @@ Both finishes share the retro silhouette, moving cage, pod hardware and recessed
 
 | Player mode | Sampling | Light transport |
 | --- | --- | --- |
-| Play | 1200 × 520 with four depth and coverage samples per hull pixel | A 66,938-triangle approximation of the original retro field. The CPU bake projects 32 directions per vertex onto both sides of the plates, transfers color twice and stores a separate response to engine emission. |
+| Play | 2400 × 1040 inside the chamber, then a 1200 × 520 resolve with four staggered depth and coverage samples per hull pixel | A 66,938-triangle approximation of the original retro field. The CPU bake projects 32 directions per vertex onto both sides of the plates, transfers color twice and stores a separate response to engine emission. |
 | Render with Loft, film | 1440 × 624 with a cap of eight samples, or 1200 × 520 with a cap of four in fast mode | Traces the [original retro field](../serenity/form.wgsl) and [finish](../serenity/finish.wgsl). Direct shadows, reflected rays, environment and heat follow the current pose. |
 | Render with Loft, current frame | 960 × 416 adaptive lookdev up to four, 1920 × 832 adaptive up to sixteen or fixed sixteen | Same Loft field and light transport as the film. Save the frame to compare at full resolution. |
 
 The film and lab have three rendering paths in addition to the hangar. Check the status under the picture.
 
-- **Native video** plays one of two embedded 1200 × 520 movies. Each contains 864 separately rendered mesh frames over 18 seconds. The browser decodes the selected movie and runs its audio clock. Pause holds a decoded frame. Stepping and scrubbing use the 24 fps editing grid and draw the requested pose from the scene.
+- **Native video** plays one of two embedded 2400 × 1040 AV1 movies. Each contains 864 separate frames over 18 seconds. The opening three seconds render at delivery size. For the rest of the shot, scaling the resolved RGB frame before encoding gives each 1200 × 520 pixel its own chroma sample. [Compare the source with the decoded video](drive.md#what-survives-compression). The browser decodes the selected movie and runs its audio clock. Pause holds a decoded frame. Stepping and scrubbing use the 24 fps editing grid and draw the requested pose from the scene.
 - **Live WebGPU** runs the interactive lab. It computes at 96 Hz and presents on the browser’s display clock. The CPU option runs the same rules in JavaScript.
 - **Render with Loft** traces the field and bakes a still or a 24 fps film on demand. A completed bake takes precedence for its finish.
 
@@ -120,6 +122,8 @@ agent-build --sim --cpu-cores 4 node scenes/orbital_burn/export.cjs --embed
 agent-build --sim --cpu-cores 2 node tools/loft-verify/serenity-playback.cjs
 ~~~
 
+For a matched comparison, save the previous playback.mp4 before exporting. [The jump study](drive.md#the-jump) compares the decoded films.
+
 This writes playback.mp4 and playback-chrome.mp4 beside the page. It validates both movies and embeds them into index.html. If interrupted, run the same export command again. Each completed cut has a fingerprint covering the procedural page, exporter, Chrome and FFmpeg versions, finish and media bytes. The two finishes share the opening and closing shots because the hull is out of view. That saves 312 of the 1,728 frame draws. The exporter joins the picture first, then adds a single continuous stereo track to keep encoder padding out of the cuts. The playback check exercises native decoding, transport, switching finishes, entering the lab and recovery from an invalid video. Running build.cjs again restores the procedural build.
 
 For a single 24 fps MP4, use the first command for the full Loft film or the second for a software proof.
@@ -137,6 +141,9 @@ The first check measures how long ignition takes to reach three radii, compares 
 
 ```sh
 node tools/loft-verify/serenity-emission.cjs
+agent-build --sim --cpu-cores 1 node tools/loft-verify/serenity-ripples.cjs
+agent-build --sim --cpu-cores 2 node tools/loft-verify/serenity-timing-film.cjs
+agent-build --sim --cpu-cores 1 node tools/loft-verify/serenity-compression.cjs out/orbital_burn/{index.html,playback.mp4} out/compression
 node tools/loft-verify/serenity-audio.cjs
 node tools/loft-verify/serenity-stock.cjs
 node tools/loft-verify/serenity-gear.cjs

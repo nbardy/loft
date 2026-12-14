@@ -86,10 +86,11 @@ function bakeScore(ctx) {
   function listener(t) {
     const camera=lens(t,1200,520,{})
     const {side,up,front,roll,eye}=camera
-    const here=t<3, bridge=t>=3 && t<104/24, iris=t>=6 && t<10.625
-    const origin=iris ? front.map((v,i)=>[0,0,-1.79][i]-.72*v) : eye
-    const wall=bridge ? .9 : here ? 0 : iris ? .14 : .32
-    const reference=here ? .64 : iris ? .78 : 3.9
+    const here=t<3, bridge=t>=3 && t<104/24
+    const close=t>=6 ? 1-rise(8.8,12.4,t) : 0
+    const origin=eye.map((v,i)=>v+((i===2?-1.79:0)-.72*front[i]-v)*close)
+    const wall=bridge ? .9 : here ? 0 : .32-.18*close
+    const reference=here ? .64 : 3.9-3.12*close
     return {
       reference,
       at(x,y,z) {
@@ -216,7 +217,7 @@ function bakeScore(ctx) {
     const spool=power*(.049*sin(vane*.5)+.017*sin(vane*1.5+.7*sin(wheel)))
     const core=body+vibration+spool+.033*filling*sub
     const demand=.095*breathLoad+.16*flux
-    const iris=rise(5.92,6,t)*(1-rise(10.54,10.625,t))
+    const iris=rise(5.92,6,t)*(1-rise(8.8,12.4,t))
     const chamber=.025+.033*load+demand/(1+demand*(5.4*inside+1.32*iris))+.067*power
     // The high band breaks up across the aperture. A single point at the
     // throat creates a fixed interaural comb when the stereo is folded to
@@ -232,10 +233,24 @@ function bakeScore(ctx) {
   }
   // No spatial interpolation across an edit. Fade the outgoing emitter at
   // its emission time while allowing its final wavefront to reach the ears.
-  for(const [start,stop] of [[0,3],[3,104/24],[104/24,6],[6,10.625],[10.625,13]]) {
+  for(const [start,stop] of [[0,3],[3,104/24],[104/24,6],[6,13]]) {
     const at=Math.round(start*rate)
     for(const [bus,z] of [[air,-1.91],[port,-1.79]]) {
       const dry=bus.subarray(at,Math.round(stop*rate))
+      // The propagator has a fixed reference per voice. Compensate its
+      // inverse-distance gain at the 96 Hz knots without resetting the
+      // propagation delay or filter history as the microphone withdraws.
+      if(start===6) {
+        const r=listener(start).reference
+        let gain=1
+        for(let i=0;i<dry.length;i+=500){
+          const head=listener(start+(i+500)/rate)
+          const [x,y,d]=head.at(0,0,z), d2=x*x+y*y+d*d, ref=head.reference
+          const next=ref/r*sqrt((r*r+d2)/(ref*ref+d2))
+          for(let j=0;j<500;j++)dry[i+j]*=gain+(next-gain)*j/500
+          gain=next
+        }
+      }
       for(let i=0;i<dry.length;i++) dry[i]*=rise(0,700,min(i,dry.length-1-i))
       spatialVoice(L,R,dry,at,u=>listener(min(stop-.00001,start+u)).at(0,0,z),
                    listener(start).reference)

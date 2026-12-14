@@ -42,8 +42,8 @@ fn intakeLight(rd:vec3f)->vec3f {
     let j=u32(row)*2048u+(u32(x)&2047u);
     let h=u32(row)*2048u+((u32(x)+1u)&2047u);
     let metal=mix(mix(unpack4x8unorm(Chamber[j]),unpack4x8unorm(Chamber[h]),fract(x)),
-                  mix(unpack4x8unorm(Chamber[j+2048u]),unpack4x8unorm(Chamber[h+2048u]),fract(x)),fract(row)).rgb;
-    let tint=intakeTint(metal,row,chamberLight(xy),unpack4x8unorm(Swarm[6]));
+                  mix(unpack4x8unorm(Chamber[j+2048u]),unpack4x8unorm(Chamber[h+2048u]),fract(x)),fract(row));
+    let tint=intakeTint(metal,row,chamberLight(xy),unpack4x8unorm(Swarm[6]),cam.tangent);
     return tint*tint*.62;
 }
 var<private> quartzShift:vec3f;
@@ -105,7 +105,7 @@ fn firelight(uv:vec2f,rd:vec3f,depth:f32,region:f32)->vec3f {
             let r=sqrt(radius2);
             let axis=coalAxis(id,burn.x);
             let q=vec2f(dot(axis,offset),dot(vec2f(-axis.y,axis.x),offset))/r;
-            let fire=coalColor(q,r,combustion(id,burn.x,energy));
+            let fire=coalColor(q,r,combustion(id,burn.x,energy),inside);
             // Normalize the footprint of distant points instead of stretching
             // them with velocity. Shutter samples carry actual motion blur.
             let power=select((1.+.52*lava)*select(1.,.81,behind)*min(1.,1.56*physical/r),1.,inside);

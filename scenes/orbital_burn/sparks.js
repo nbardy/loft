@@ -4,7 +4,7 @@ const driveAt=makeFireflies()
 // samples. A birth/death changes the length and may shift every later row.
 function packSwarm(t,w,h) {
   const {min,max,abs,floor}=Math
-  const cuts=[0,3,104/24,6,10.625,18]
+  const cuts=[0,3,104/24,6,18]
   let cut=0
   while(cut<cuts.length-2 && t>=cuts[cut+1]) cut++
   const times=[-.00875,0,.00875].map(dt=>min(cuts[cut+1]-.00001,max(cuts[cut],t+dt)))
@@ -84,7 +84,7 @@ function packSwarm(t,w,h) {
 }
 
 // A coaxial lens looks forward from within the throat. Bake the projection
-// of the intake vanes and copper windings once in polar coordinates. Changing
+// of the intake vanes and obsidian rings once in polar coordinates. Changing
 // focal length and roll only changes the lookup. Sparks still move in 3D.
 let intake
 function chamberMap() {
@@ -101,12 +101,16 @@ function chamberMap() {
     const ring=wall ? (theta-.4795)*8.6 : r*12
     const ridge=seam(ring), lip=seam(ring-.112)
     const rim=exp(-((r-.492)**2)*3800)
-    // Bare bore, rolled copper seat, then swept vanes under a retaining ring.
+    // Bare bore, polished seat, then swept vanes under a retaining ring.
     // Keep the radial bevels at least two polar texels wide during the pullback.
     const seat=max(0,1-abs(r-.049)/.012)
     const vane=(r-.061)/.071
     const collar=max(0,1-abs(r-.148)/.016)
-    const depth=wall ? exp((.48-theta)*2.3) : min(1,7*r)
+    const depth=wall ? exp((.48-theta)*1.54) : min(1,7*r)
+    // Shallow ripples run through the glass. Roll the reflected source across
+    // this slope in the shader, rather than baking a bright stripe.
+    const brush=.016*sin(.39*y)+.013*cos(.16*y)+.004*sin(1.21*y)
+    const bevel=max(0,1-abs(ridge-.072)/.046)
     for(let x=0;x<2048;x++) {
       const u=(x+.5)/2048, a=2*PI*u
       const rib=seam(8*u), coil=seam(96*u+ring*.33)
@@ -120,37 +124,48 @@ function chamberMap() {
       if(lip<.035) metal=1.02-lip*26
       if(rib<.06) metal=.06+4*rib
       if(rib<.013) metal+=.56
-      const spec=.23+.88*max(0,cos(3*a+.32*ring))**6+.33*max(0,cos(14*a+.13*ring))**8
+      const crown=cos(3*a+.32*ring),tool=cos(14*a+.13*ring)
+      const spec=.23+.88*max(0,crown)**6+.33*max(0,tool)**8
       // Same grazing reflection on the turned edges and the recessed wire.
       // The map carries material contrast only. Live sectors supply the light.
       const sheen=(.32+spec)*(.67+patina)
-      let copper,carbon
+      let polish,carbon,slope=.48+.26*crown+.12*tool+brush+.08*patina
       if(r<.164) {
-        copper=sheen*(seat**2+.21*seat)
+        polish=sheen*(seat**2+.21*seat)
         carbon=.09*seat
         if(vane>0 && vane<1) {
           const pitch=16*u+.72*vane-.23*vane*vane
           const face=pitch-Math.floor(pitch)
           const occlusion=min(1,vane*7,(1-vane)*6)
+          slope+=.53*(face-.5)
           carbon=occlusion*(.05+.57*face**2)*(1+patina)
-          copper=occlusion*sheen*(.07+max(0,1-abs(face-.84)*8))
+          polish=occlusion*sheen*(.07+max(0,1-abs(face-.84)*8))
         } else if(collar>0) {
           // Eight shoes, each with a pair of counterbored fasteners.
           const d=((rib-.295)*9)**2+((r-.148)*174)**2
           const shoe=min(1,12*max(0,rib-.046))
           carbon=shoe*min(1,collar*3)*(.39+.16*patina)*min(1,d)
-          copper=sheen*shoe*(.88*max(0,1-abs(collar-.36)*3)+.52*max(0,1-abs(d-1)))
+          polish=sheen*shoe*(.88*max(0,1-abs(collar-.36)*3)+.52*max(0,1-abs(d-1)))
         }
       } else {
         const wire=max(0,1-ridge/.052)*(rib>.075?1:0)
         const vent=rim*(.13+.69*max(0,1-coil*3))*(rib>.095?1:.09)
-        copper=depth*sheen*(metal+.94*wire+vent)
-        carbon=depth*metal*(1.14-spec*.41)*(wall?.72:1.05)
+        // The rolled edge catches the core, the slot behind it stays dark.
+        const slot=min(1,flute*14)*min(1,abs(ridge-.19)*33)
+        const edge=wire+vent+.6*bevel
+        const stock=metal*(.12+.88*slot)
+        slope+=.26*bevel-.19*wire+.17*(flute-.25)
+        polish=depth*(sheen*(stock+edge)+.33*edge)
+        carbon=depth*stock*(1.14-spec*.41)*(wall?.87:1.05)
       }
-      const R=5+114*copper+19*carbon
-      const G=7+52*copper+45*carbon
-      const B=11+19*copper+61*carbon
-      intake[y*2048+x]=byte(R)|(byte(G)<<8)|(byte(B)<<16)|0xff000000
+      // Separate the facet mask from the reflected sky. The black glass
+      // has no warm body color. Only live firelight can turn it red.
+      const R=255*(.63*polish+.23*carbon)
+      const G=255*(.21*polish+.9*carbon)
+      const B=255*polish*(.12+.74*max(0,cos(2*a+.39*ring))**10)
+      // Alpha is unused for this opaque surface. Filter the slope with
+      // the same footprint as the metal to keep glints on their edges.
+      intake[y*2048+x]=byte(R)|(byte(G)<<8)|(byte(B)<<16)|(byte(255*slope)<<24)
     }
   }
   // Near the optical axis many azimuths share one pixel. Prefilter those
@@ -160,12 +175,13 @@ function chamberMap() {
     const half=min(128,round(196/(y+1)))
     if(!half) continue
     line.set(intake.subarray(y*2048,(y+1)*2048))
-    let r=0,g=0,b=0
+    let r=0,g=0,b=0,slope=0
     const inv=1/(2*half+1)
     for(let x=-half;x<2048+half;x++) {
       const add=line[x&2047], sub=x>half?line[(x-2*half-1)&2047]:0
       r+=(add&255)-(sub&255);g+=(add>>8&255)-(sub>>8&255);b+=(add>>16&255)-(sub>>16&255)
-      if(x>=half) intake[y*2048+x-half]=round(r*inv)|(round(g*inv)<<8)|(round(b*inv)<<16)|0xff000000
+      slope+=(add>>>24)-(sub>>>24)
+      if(x>=half) intake[y*2048+x-half]=round(r*inv)|(round(g*inv)<<8)|(round(b*inv)<<16)|(round(slope*inv)<<24)
     }
   }
   return intake
@@ -186,7 +202,7 @@ function drawChamber(ctx,c) {
   }
   const {angle,radius,image,rows,heat}=lens
   const out=image.data, sectors=c.drive.sectors, scroll=c.roll/(2*PI)
-  const rings=c.drive.rings
+  const rings=c.drive.rings,spill=.25*(rings[0]+rings[1]+rings[2]+rings[3])
   for(let r=0;r<rows.length;r++) {
     rows[r]=min(510.999,atan(r*c.tangent/(4*h))/.00245)
     const u=min(2.999,Math.max(0,rows[r]*.0118-.13)),k=u|0
@@ -199,12 +215,23 @@ function drawChamber(ctx,c) {
     const j=row*2048+(ix&2047), l=row*2048+((ix+1)&2047)
     const rgb=map[j], next=map[j+2048], side=map[l], corner=map[l+2048]
     const p0=(1-fv)*(1-fx),p1=fv*(1-fx),p2=(1-fv)*fx,p3=fv*fx
-    const s=sectors[k&7]+(sectors[(k+1)&7]-sectors[k&7])*(a*8-k)
-    const f=heat[radius[p]]*(.8+.35*s)+.12*s
+    const t=a*8-k,sector=sectors[k&7]+(sectors[(k+1)&7]-sectors[k&7])*t*t*(3-2*t)
+    const red=(rgb&255)*p0+(next&255)*p1+(side&255)*p2+(corner&255)*p3
+    const green=(rgb>>8&255)*p0+(next>>8&255)*p1+(side>>8&255)*p2+(corner>>8&255)*p3
+    const blue=(rgb>>16&255)*p0+(next>>16&255)*p1+(side>>16&255)*p2+(corner>>16&255)*p3
+    const slope=((rgb>>>24)*p0+(next>>>24)*p1+(side>>>24)*p2+(corner>>>24)*p3)/255
+    // A narrow sky glint catches the facet. The red return from the
+    // sparks travels through the pane and continues across the dark gaps.
+    const face=red/255,body=green/255,sky=blue/255,local=heat[radius[p]]
+    const f=local*(.76+.5*sector)+.23*sector+.14*spill
+    const miss=slope-(.43+.18*sector-.12*local+.18*(c.tangent-1.45))
+    const spec=1/(1+520*miss*miss)
+    const shine=sky*(.144+.43*spec*spec)+.022*face
+    const fire=f*(.163+.22*face+.48*face*spec+.041*body)
     const i=p*4
-    out[i]=((rgb&255)*p0+(next&255)*p1+(side&255)*p2+(corner&255)*p3)*(.55+1.63*f)+24.48*f
-    out[i+1]=((rgb>>8&255)*p0+(next>>8&255)*p1+(side>>8&255)*p2+(corner>>8&255)*p3)*(.56+.41*f)+3.315*f
-    out[i+2]=((rgb>>16&255)*p0+(next>>16&255)*p1+(side>>16&255)*p2+(corner>>16&255)*p3)*(.62+.07*f)+.255*f
+    out[i]=2+255*(.013*body+.73*shine+fire)
+    out[i+1]=2+255*(.018*body+.84*shine+.083*fire)
+    out[i+2]=4+255*(.034*body+shine+.039*fire)
     out[i+3]=255
   }
   const add=(i,z,red,gold,blue)=>{
@@ -230,7 +257,7 @@ function drawCoals(c,w,h,add,inside) {
     const id=ids[i], seed=id*.618034%1
     const zoom=h/(z*c.tangent)
     const size=(.00375+.0009*energy)*(swell+.46*lava)*zoom
-    const r=inside ? min(4.8,max(1.55,.0045*zoom*(.68+.7*(id*.75487766%1)))) : sqrt(size*size+1.56)
+    const r=inside ? min(4.8*h/520,max(1.55*h/520,.0045*zoom*(.68+.7*(id*.75487766%1)))) : sqrt(size*size+1.56)
     const power=inside ? 1 : (1+.52*lava)*min(1,1.56*size/r)
     const left=max(0,floor(scale*x-5*r)),right=min(w,ceil(scale*x+5*r))
     const top=max(0,floor(scale*y-5*r)),bottom=min(h,ceil(scale*y+5*r))
@@ -252,10 +279,14 @@ function drawCoals(c,w,h,add,inside) {
         const point=max(0,1-1.32*((u-hx)**2+(d-hy)**2))
         const bead=cover*point*point
         const lobe=1/(1+.68*((u-gx)**2+(d-gy)**2))
-        const halo=.55*lobe*lobe+.13*max(0,lobe-.08)
-        add(idx,z,gain*((.57+.61*heat)*cover+.97*bead+halo),
-          gain*heat*((.11+.25*heat)*cover+.87*bead+.24*halo),
-          gain*heat*heat*(.036*cover+.52*bead))
+        const halo=(.55*lobe*lobe+.13*max(0,lobe-.08))*(inside?.61:1)
+        const pin=inside?bead*point*point*heat:0
+        // A small reflection in the inner pane follows each flash.
+        // Keep its red falloff separate from the sharp incandescent bead.
+        const glass=inside?heat*(1-d2/25)**2/(1+1.9*(u+1.62)**2+.46*(d-.3*bend)**2):0
+        add(idx,z,gain*((.57+.61*heat)*cover+.97*bead+halo+.29*glass),
+          gain*heat*((.11+.25*heat)*cover+.87*bead+.24*halo+.57*pin+.018*glass),
+          gain*heat*heat*(.036*cover+.52*bead+.68*pin))
       }
     }
   }
@@ -270,7 +301,7 @@ function drawContacts(c,w,h,add,scale) {
     if(d<.02) continue
     const norm=hypot(x,y), slope=(.075+.528*(-z-1.354)/.845)/.845
     const [p,q]=c.project(x+.04*x/norm,y+.04*y/norm,z-.04*slope)
-    const r=min(11*scale,max(2.4*scale,.020*h/(d*c.tangent)))
+    const r=min(11*h/520,max(2.4*h/520,.020*h/(d*c.tangent)))
     const inv=1/(r*hypot(p-u+.00001,q-v))
     const ax=(p-u+.00001)*inv,ay=(q-v)*inv,rx=ax*r*r,ry=ay*r*r
     const left=max(0,floor(scale*u+min(-3*rx,7*rx)-5*abs(ry)))

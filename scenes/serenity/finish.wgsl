@@ -78,10 +78,10 @@ fn lettering(uv:vec2f)->f32 {
 }
 fn reactorHue()->vec3f {
     let amber=mix(vec3f(1.,.125,.014),vec3f(1.,.379,.049),smoothstep(.15,.408,burn.z));
-    return mix(amber,vec3f(.145,.808,1.),smoothstep(.455,.985,burn.z+.317*burn.w));
+    return mix(amber,vec3f(1.,.648,.223),smoothstep(.455,.985,burn.z+.317*burn.w));
 }
 fn reactorPower()->f32 {
-    // Give the idle breath its own dynamic range. Reserve blue for thrust.
+    // Give the idle breath its own dynamic range. The hottest gas tends toward white.
     return .104+7.49*sq(smoothstep(.127,.438,burn.z))+9.4*smoothstep(.441,1.,burn.z)+11.*burn.w;
 }
 // The heat belongs to the fixed chamber. Sample the two adjacent vents
@@ -217,7 +217,7 @@ fn pigment(hit:vec3f,normal:vec3f,v:vec3f,region:f32,fp:f32)->Coat {
         let grazing=pow(1.-saturate(dot(n,v)),3.);
         let smoke=grain3(p*vec3f(13.,13.,5.)+vec3f(0.,0.,.28*burn.x));
         let amber=vec3f(1.,.326,.049);
-        let tint=mix(amber,vec3f(.089,.678,1.),smoothstep(.22,.86,burn.w));
+        let tint=mix(amber,vec3f(1.,.54,.146),smoothstep(.22,.86,burn.w));
         let pulse=.78+.22*cos(21.*(-p.z-1.354)-5.8*burn.x+2.*smoke);
         let light=tint*(.015+.21*flux*flux+.097*burn.w)*(.55+.62*smoke)*pulse;
         let rim=tint*grazing*(.047+.16*flux);

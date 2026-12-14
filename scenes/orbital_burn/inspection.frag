@@ -131,9 +131,9 @@ void main(){
     vec3 key=normalize(keyLight),edge=normalize(vec3(.39,.56,-.84));
     float shadow=visibility(P,gn,1.45);
     vec3 white=vec3(.86,.931,1.)*shadow;
-    vec3 rim=vec3(.24,.32,.50)*ao;
+    vec3 rim=vec3(.25,.38,.67)*ao;
     vec3 low=normalize(vec3(-1.,-.28,-.62));
-    vec3 red=vec3(.41,.046,.024)*ao*exp(-.94*(P.z+1.05)*(P.z+1.05));
+    vec3 red=vec3(.23,.056,.029)*ao*exp(-.94*(P.z+1.05)*(P.z+1.05));
     vec3 work=normalize(vec3(9.,1.27,-.61)-P);
     vec3 sky=mix(vec3(.042,.039,.036),vec3(.105,.133,.171),n.y*.5+.5);
     vec3 fill=vec3(.176,.185,.20)*sat(dot(n,normalize(vec3(-.73,.44,.567))))*lit;
@@ -149,13 +149,29 @@ void main(){
          spot(frame,view,edge,axes,.12,f0)*rim*.41+
          spot(frame,view,low,axes,.19,f0)*red*.60+
          spot(frame,view,work,axes,.119,f0)*ao*vec3(.24,.21,.18);
+    // The aft hatch sees the pale planet. Its narrow return on the
+    // turbine lips shares the same direction as the apron light.
+    vec3 hatch=normalize(vec3(-.92,1.32,-10.)-P);
+    rgb+=ao*vec3(.19,.34,.61)*(spot(frame,view,hatch,axes,.098,f0)
+        +.53*base*sat(dot(n,hatch))*(1.-.66*conductor));
     if(kind==3.) rgb+=2.4*base;
     if(kind==2.) {
         float radius=length(p.xy);
         float bands=.43+.18*cos(radius*223.)+1.24*exp(-radius*39.);
         rgb+=vec3(.72,.112,.006)*bands;
     }
-    if(kind==1.) rgb+=vec3(.26,.039,.008)*exp(-6.*abs(P.z+1.8));
+    if(kind==1.) {
+        float behind=exp(-5.6*abs(p.z+1.8));
+        // Ember reflections sit behind the quartz. A second, displaced
+        // image falls on the inner coating at grazing angles.
+        vec2 uv=vec2(atan(p.y,p.x)*.159154943+.5,p.z)*vec2(96.,48.);
+        uv.x+=.45*floor(uv.y)+.49*v.x;
+        vec2 cell=floor(uv);
+        float seed=noiseAt(vec2(mod(cell.x,96.),cell.y));
+        vec2 d=fract(uv)-.5+vec2(.36,-.23)*(seed-.5);
+        float fleck=pow(seed,7.)*exp(-dot(d,d)*34.);
+        rgb+=behind*(vec3(.121,.013,.003)+vec3(2.41,.34,.012)*fleck);
+    }
     if(code==146.)rgb+=vec3(.001,.011,.023);
     // Fine conductor traces divide the blue collector cells. Fade out the
     // comb as its period falls below the pixel footprint.

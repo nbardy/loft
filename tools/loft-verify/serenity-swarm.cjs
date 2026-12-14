@@ -177,10 +177,11 @@ async function study(hardware) {
     // Sample the actual compacted swarm. A painted screen-space ripple
     // would leave the first high-energy ticks in the outer bands empty.
     const first=[0,0,0]
-    let central=0, strikes=0, maxWallError=0
-    for(let n=112;n<=240;n+=4) {
-      await advance(n-tick,{...feed,spawnRate:116,speed:.6,radius:.125})
+    let central=0, strikes=0, maxWallError=0, ripple
+    for(let n=164;n<=256;n+=4) {
+      await advance(n-tick,fireflyPatterns.Ripple)
       const {sprites,count}=await sample()
+      if(n===192) ripple=sprites
       for(let j=0;j<sprites.length;j+=16) {
         const r=Math.hypot(sprites[j],sprites[j+1])
         if(sprites[j+15]<.5) {
@@ -190,25 +191,38 @@ async function study(hardware) {
           check(error<1e-5,'Strike off wall by '+error+' at tick '+n)
           strikes++
         }
-        if(n===116 && r<.059) central+=1/count
-        if(sprites[j+3]<.6) continue
+        if(n===172 && r<.059) central+=1/count
+        // A recent independent pulse can be brighter than the pilot.
+        // After 7% of a .4 Hz cycle, its tail alone cannot reach .19.
+        if(sprites[j+3]<.19 || sprites[j+8]<.07) continue
         const band=r<.059?0:r>.226?2:r>.105 && r<.175?1:-1
         if(band>=0 && !first[band]) first[band]=n
       }
     }
     check(strikes>0,"No strikes reached glass")
-    check(central>.15 && first[0]>=116 && first[1]>first[0] && first[2]>first[1] && first[2]>=first[0]+20,
+    check(central>.15 && first[0]>=173 && first[0]<=180 && first[1]>first[0] && first[2]>first[1] && first[2]>=first[0]+20,
       'Invalid core launch '+JSON.stringify({central,first}))
 
     reset()
-    const flight={...feed,spawnRate:116,speed:.6,radius:.125,flight:true,lead:71,echoes:true}
+    // The two presets differ only in their relay delays. A stale Dials
+    // upload would leave every coal equally bright halfway to the rim.
+    await advance(192,fireflyPatterns.Radial)
+    const radial=(await sample()).sprites
+    let shifted=0
+    for(let i=0;i<Math.min(ripple.length,radial.length);i+=16) {
+      if(ripple[i+9]===radial[i+9] && Math.abs(ripple[i+3]-radial[i+3])>.1) shifted++
+    }
+    check(shifted>0,'Directional ripple had no effect on resident fireflies')
+
+    reset()
+    const flight={...fireflyPatterns.Ripple,flight:true,lead:140,echoes:true}
     await advance(flight.lead+12*96,flight)
     const charged=await sample()
     await advance(2*96,flight)
     const vented=await sample()
     check(charged.count>0 && charged.pressure>0 && charged.opening>0,'Launch vessel did not charge')
     check(!vented.count && vented.power===1 && vented.pressure<charged.pressure,'Launch did not vent')
-    return {adapter:{architecture,vendor,description},contacts,echoChanges,changed,coupled,control,maxAlignmentError,central,first,strikes,maxWallError,
+    return {adapter:{architecture,vendor,description},contacts,echoChanges,changed,coupled,control,maxAlignmentError,central,first,shifted,strikes,maxWallError,
       population:{live:full.count,drained:empty.count,fresh:fresh.count},
       launch:{before:charged.count,after:vented.count,pressure:[charged.pressure,vented.pressure]}}
   } finally {device.destroy()}
