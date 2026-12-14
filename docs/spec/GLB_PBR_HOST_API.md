@@ -25,6 +25,8 @@ Loft loads and renders arbitrary glTF 2.0 / `.glb` PBR assets through four compo
 
 The host writes `[pack.opaque_corner_end, pack.glass_corner_end, history_epoch, frame_flags]` into `PbrFrameRow`'s final `vec4u` (`limits`).
 
+An internal color target first used as an opaque attachment alongside depth starts each frame at zero. Its depth starts at 1. This keeps uncovered normals and motion vectors deterministic at silhouettes. Later draws load the same attachments. This rule leaves host targets, targets first written by compute, blending over previous frames and explicit temporal history alone.
+
 ## Loading and Rendering Any `.glb` in a Rust Host
 
 ```rust

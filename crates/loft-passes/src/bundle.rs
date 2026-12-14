@@ -292,7 +292,16 @@ fn prepare(program: &Program, params: Vec<ParamMeta>, size: (u32, u32), opts: Op
         for (name, decl) in &pass.targets {
             if images.contains_key(name.as_str()) { continue; }
             let [x, y] = target_size(name, decl.extent, size)?;
-            let id = b.texture(decl.format, (x, y), decl.samples, matches!(decl.format, ImageFormat::Depth32Float).then_some([1., 0., 0., 0.]));
+            // The first use sets the load contract. Pair opaque color with its fresh depth:
+            // derivatives at a moving silhouette must never read normals from the preceding frame.
+            let clear = match (decl.format, &pass.run) {
+                (ImageFormat::Depth32Float, _) => Some([1., 0., 0., 0.]),
+                (_, AuthoredRun::FullScreen { targets: Some(t), .. }) if t.depth.is_some()
+                    && t.colors.contains(name) && t.raster.is_none_or(|(_, b)| b == execution::BlendMode::Opaque)
+                    => Some([0.; 4]),
+                _ => None,
+            };
+            let id = b.texture(decl.format, (x, y), decl.samples, clear);
             images.insert(name.as_str(), ([x, y], decl.samples, decl.format));
             named.insert(name.as_str(), id);
         }
