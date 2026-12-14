@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Serenity · Orbital light</title>
+<style>
+*{box-sizing:border-box}
+body{background:#070f13;color:#f7f5ee;font:14px system-ui,sans-serif;margin:0;overflow:hidden;user-select:none}
+canvas{width:100vw;height:100dvh;display:block;cursor:grab;touch-action:none;outline:none}
+canvas:active{cursor:grabbing}
+header,footer{display:flex;position:fixed;gap:20px;left:0;right:0;align-items:center;padding:24px 3.2vw;pointer-events:none;text-shadow:0 1px 6px #000}
+header{top:0;justify-content:space-between;background:linear-gradient(#04090ba3,transparent);align-items:flex-start}
+footer{bottom:0;justify-content:center;flex-wrap:wrap;background:linear-gradient(transparent,#020609ba);padding-top:42px}
+body.clean header,body.clean footer{display:none}
+h1{font:400 35px/1.21 Georgia,serif;letter-spacing:-1.2px;margin:6px 0 5px}
+small{font:11px ui-monospace,monospace;letter-spacing:2px;color:#f3c995}
+p{margin:0;font-size:12px;color:#c9d1cf}
+nav,section{pointer-events:auto;display:flex;align-items:center;background:#081013cf;border:1px solid #b3c9d33b;border-radius:12px;padding:4px;gap:3px;box-shadow:0 4px 22px #0002;backdrop-filter:blur(12px)}
+button,select{font:500 13px system-ui,sans-serif;color:inherit;background:transparent;border:none;border-radius:8px;padding:9px 14px;cursor:pointer}
+button:hover,select:hover{background:#ffffff18}
+button[aria-pressed=true]{background:#f8d4a8;color:#201609}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #ffd490}
+label{font-size:12px;display:flex;gap:10px;align-items:center;padding:0 10px}
+input{accent-color:#f3c995;width:96px;cursor:ew-resize}
+#note{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;max-width:76vw;max-height:60vh;overflow:auto;font:14px ui-monospace,monospace;white-space:pre-wrap}
+@media(max-width:1050px){footer{gap:6px}input{width:63px}button,select{padding:8px 11px}}
+@media(max-width:780px){header,footer{padding:16px 10px;gap:6px}header{flex-wrap:wrap}h1{font-size:26px}small{font-size:10px}p{font-size:10px}button,select{font-size:12px;padding:7px 9px}label{padding:0 5px;gap:5px;line-height:31px}}
+@media(max-height:520px){header,footer{padding:6px 10px}p,small{display:none}h1{font-size:24px}}
+</style>
+<canvas id="ship" aria-label="Orbit Serenity. Drag or use arrow keys to turn. Scroll or use plus and minus to zoom." tabindex="0"></canvas>
+<header>
+<div><small>LOFT &nbsp; / &nbsp; ORBITAL LIGHT</small><h1>Serenity</h1><p>Drag to turn · Scroll to zoom · H to hide controls</p></div>
+<nav aria-label="Output"><select id="pass" aria-label="Material view">
+<option>Beauty</option><option>Base color</option><option>Normals</option><option>Roughness</option><option>Light transfer</option></select>
+<button id="save">Save frame ↓</button></nav>
+</header>
+<footer>
+<nav aria-label="Camera"><button data-view="Aft">Aft</button><button data-view="Glass">Glass</button><button data-view="Dorsal">Dorsal</button><button data-view="Keel">Keel</button></nav>
+<nav aria-label="Finish"><button data-finish="0">Weathered</button><button data-finish="1">Chrome</button></nav>
+<section aria-label="Lighting">
+<label>Sun<input id="sun" type="range" min="-180" max="180" value="0"></label>
+<label>Reactor<input id="power" type="range" min="0" max="1.5" value="1" step=".01"></label>
+<button id="reset">Reset</button>
+</section>
+</footer>
+<div id="note" role="status">Preparing light transfer…</div>
+<!--LOFT-->
+<script>
+window.orbitReady=(async()=>{
+  const $=id=>document.getElementById(id)
+  const surface=$('ship')
+  const gl=surface.getContext('webgl2',{preserveDrawingBuffer:true,antialias:false,alpha:false})
+  if(!gl)throw Error('This view needs WebGL 2. Enable hardware acceleration and reopen it in Chrome.')
+  const stream=new Blob([Uint8Array.from(atob(orbitalData.table),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))
+  const view=orbitView(gl,orbitalData.source,new Uint8Array(await new Response(stream).arrayBuffer()),orbitalData.shot)
+  const cap=(x,a,b)=>Math.max(a,Math.min(b,x))
+  let raf=0,pose,drag
+  function show(change){
+    pose=view.render(change)
+    for(const button of document.querySelectorAll('[data-view]'))button.setAttribute('aria-pressed',button.dataset.view===pose.view)
+    for(const button of document.querySelectorAll('[data-finish]'))button.setAttribute('aria-pressed',+button.dataset.finish===pose.finish)
+    $('pass').selectedIndex=pose.pass
+    $('sun').value=pose.sun;$('power').value=pose.power
+  }
+  function enqueue(change){
+    Object.assign(pose,change)
+    if(!raf)raf=requestAnimationFrame(()=>{raf=0;show(pose)})
+  }
+  function resize(){
+    const w=surface.clientWidth,h=surface.clientHeight
+    const scale=Math.min(devicePixelRatio,Math.sqrt(4200000/(w*h)),3584/Math.max(w,h))
+    surface.width=Math.max(1,Math.round(w*scale));surface.height=Math.max(1,Math.round(h*scale))
+    show(pose||{view:'Aft'})
+  }
+  function turn(dx,dy){
+    enqueue({yaw:pose.yaw-dx,pitch:cap(pose.pitch+dy,-1.52,1.52),view:''})
+  }
+  function zoom(d){enqueue({size:cap(pose.size*Math.exp(d),.36,9.5),view:''})}
+  const reset=()=>show({view:'Aft'})
+  for(const button of document.querySelectorAll('[data-view]'))button.onclick=()=>show({view:button.dataset.view,
+    power:pose.power,sun:pose.sun,pass:pose.pass,finish:pose.finish})
+  for(const button of document.querySelectorAll('[data-finish]'))button.onclick=()=>show({finish:+button.dataset.finish})
+  $('pass').onchange=e=>show({pass:e.target.selectedIndex})
+  $('reset').onclick=reset
+  for(const k of ['sun','power'])$(k).oninput=e=>enqueue({[k]:+e.target.value})
+  surface.onpointerdown=e=>{surface.setPointerCapture(e.pointerId);drag=e}
+  surface.onpointermove=e=>{
+    if(drag&&drag.pointerId===e.pointerId){
+      turn((e.clientX-drag.clientX)*.006,(e.clientY-drag.clientY)*.006);drag=e
+    }
+  }
+  surface.onlostpointercapture=()=>{drag=undefined}
+  surface.ondblclick=reset
+  surface.addEventListener('wheel',e=>{e.preventDefault();zoom(cap(e.deltaY*.0016,-.32,.32))},{passive:false})
+  document.onkeydown=e=>{
+    if(e.ctrlKey||e.metaKey||e.altKey)return
+    if(e.key.toLowerCase()==='h'||e.key==='Escape'){document.body.classList.toggle('clean',e.key!=='Escape'&&!document.body.classList.contains('clean'));surface.focus();return}
+    if(e.target.matches('input,select'))return
+    const key={ArrowUp:()=>turn(0,.07),ArrowDown:()=>turn(0,-.07),ArrowLeft:()=>turn(.08,0),
+      ArrowRight:()=>turn(-.08,0),'+':()=>zoom(-.1),'=':()=>zoom(-.1),'-':()=>zoom(.1),Home:reset}[e.key]
+    if(key){e.preventDefault();key()}
+  }
+  $('save').onclick=()=>{
+    const a=document.createElement('a')
+    a.href=surface.toDataURL('image/webp',.95)
+    a.download='serenity-'+(pose.view||'orbit').toLowerCase()+'.webp';a.click()
+  }
+  surface.addEventListener('webglcontextlost',e=>{e.preventDefault();$('note').textContent='Graphics device unavailable. Reload to restore the view.'})
+  resize()
+  window.addEventListener('resize',resize)
+  $('note').textContent=''
+  return view
+})()
+window.orbitReady.catch(e=>document.getElementById('note').textContent=e.message)
+</script>
+</html>

@@ -28,6 +28,12 @@ Open the four sheets in `out/visual_studies/`. The graph renders 15 tiles and wr
 
 The bright rectangular reflection on the block changes shape and position with the light. The pale veins stay attached to the stone. If both moved together, check the texture coordinates before adding more detail.
 
+## Relight a mesh
+
+[Turn the sun in orbit](../design_docs/screen_studies/serenity-orbit.html). Start on **Aft** with **Reactor** off. Drag the sun until the light skims the pod. Look for a narrow reflection along the plate lip, a rougher center, and a shadow in the gap. Then restore the reactor without changing the camera. The same cargo bay now receives amber light.
+
+Use the [studio samples](../design_docs/screen_studies/cinema/serenity-orbit-stock.webp) to distinguish a material problem from a lighting problem. Each column follows one finish from a sphere to a bevel and a close-up. Compare the [same lens in two renderers](../design_docs/screen_studies/index.html#orbit) or [reproduce the tests](../scenes/orbital_burn/lighting.md#orbital-light).
+
 ## Study an authored 3D field
 
 Try the [two versions of Serenity and the Uruk-hai portrait](../design_docs/screen_studies/CINEMA.md). Open the [review page](../design_docs/screen_studies/index.html) from a local checkout to compare matched views. Copy one scene folder for a new model. The [field_cinema schedule](../stdlib/render/field_study.loft) separates form, finish and the world. Its sibling `field_study` is the simpler studio rig.

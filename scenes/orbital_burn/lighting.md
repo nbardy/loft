@@ -11,6 +11,50 @@ Work with gunmetal, weathered titanium, oxide, cold glass, warm brass and the bl
 Let long paint edges survive a thumbnail. Reserve individual screws, inspection marks and scratches for a closer look.
 Keep the weathered and nickel treatments on the same set of hinges, panels and glass.
 
+## Orbital light
+
+[Turn the ship](../../design_docs/screen_studies/serenity-orbit.html) · [Drag across the comparison](../../design_docs/screen_studies/index.html#orbit) · [Full frame](../../design_docs/screen_studies/cinema/serenity-orbit-hero.webp) · [Studio samples](../../design_docs/screen_studies/cinema/serenity-orbit-stock.webp)
+
+The reference suggested a lighting test. Could a cold highlight travel across chipped steel while the engine lights the aft bulkhead orange? Keep the original ship, hinge angles and drive at 10.26 seconds. Compare the procedural flight renderer and the live orbital viewer through the same lens. Both pictures use 832 × 520 source pixels. The flight is a center crop of its 1200 × 520 output. Neither picture passes through a video codec. This compares the complete looks, including a different sky, combustion model and lighting.
+
+![Aft with the reactor lit and unlit, a close view through the glass, two other angles and material views](../../design_docs/screen_studies/cinema/serenity-orbit-sheet.webp)
+
+In **Aft**, watch the rear wall below the engine as you lower **Reactor**. The side pods remain lit. Move **Sun** and follow the reflection across the pod. Then look at **Base color**, **Normals** and **Roughness** to separate paint loss, slope and gloss. **Light transfer** shows ambient access in red, direct sun visibility in green and the baked reactor coefficient in blue. The glass and emitters are black in the diagnostic views.
+
+### What changed
+
+- **Metal.** The flight evaluates much of the illumination at vertices. The orbital pass evaluates the brushed GGX reflection per pixel. The existing two sheets carry slopes, pigment variation and roughness through nine mip levels. At a distance unresolved scratches broaden the reflection. A surface chart adds wear, fastener recesses and a rolled lip to individual panels. Those details affect shading and leave the silhouette intact.
+- **Light.** A 2048 × 2048 depth map tracks the sun. Sixteen camera-depth samples darken short joints. The shader evaluates direct sun, a broad sky fill, a reflected planetary horizon and the finite hot core. Two area lights approximate light returned by the lower arms. The two-bounce vertex bake stays fixed as the sun moves. Screen-space contact cannot see hidden blockers.
+- **Quartz.** A thin wall with index 1.46 shifts the ray into the gas. The shader integrates emission and absorption over 16 steps clipped to the tapered glass. Up to 16 separated peaks from the seeded firefly simulation supply small bright kernels evaluated along the ray. The remaining flame is procedural. The glass uses a local parallel-wall approximation and Fresnel reflection. This is a frozen exposure of the swarm.
+- **Display.** The viewer resolves HDR coverage before redistributing light across three glare scales. It caps the canvas at 4.2 million pixels and redraws on interaction. Camera and lighting are live in WebGL 2. The 48 fps movie and WebGPU swarm lab keep their own render paths.
+
+### Reuse the material
+
+Load [rolled_alloy.js](../../stdlib/materials/rolled_alloy.js), bind a free texture unit and call `uploadStock(gl)`. Point `sheets` at that unit. Put [rolled_alloy.glsl](../../stdlib/materials/rolled_alloy.glsl) and [metal_light.glsl](../../stdlib/materials/metal_light.glsl) in that order after the GLSL ES 3.00 version and precision declarations. Use the same units as the [mesh](mesh.js), with about one unit per major panel. Here `p` and the unit normal `n` share object space. Call the material before divergent control flow so fragment derivatives are defined.
+
+```glsl
+Alloy a = rolledAlloy(p, n, vec3(.56,.59,.61), ENAMEL, uv, 0., 1.);
+vec3 reflected = metalLight(a, view, light, vec3(3.9,4.4,4.75), .085);
+```
+
+Supply sRGB pigment, panel coordinates from −1 to 1, polish and ambient access. Use zero for an axis without a seam. View and light are unit vectors pointing away from the surface. The light color is linear radiance integrated over the source's solid angle. The last argument approximates its angular radius in radians. The [studio check](../../tools/loft-verify/serenity-stock-study.cjs) shows how to use the material on another shape. For WebGPU the same stock generator exports five-word [Continuum](../../stdlib/materials/continuum.loft) rows through `rolledStock().pack()`.
+
+### Reproduce the comparison
+
+Use the [film build](README.md#reproduce) first so both pages share the same transfer bake. With Chrome and the repository's Playwright dependency installed, run from the workspace root.
+
+```sh
+node tools/loft-verify/serenity-stock.cjs
+tools/gpu_lock.sh --gpu-burst --cpu-cores 2 node tools/loft-verify/serenity-stock-study.cjs
+tools/gpu_lock.sh --gpu-burst --cpu-cores 2 node tools/loft-verify/serenity-orbit.cjs
+```
+
+Inspect `out/orbit-study/`. Compare `before.webp` with `matched.webp` and `before-glass.webp` with `matched-glass.webp`. Use `hero.webp` and `portrait.webp` to check the larger formats.
+
+On an Apple M4 in Chrome through ANGLE Metal, the 1440 × 900 study used four coverage samples. Before glare and display mapping, 104,158 of the 237,574 pixels selected by the roughness mask gained more than 0.001 linear luminance with the reactor on. The mask excludes the sky, glass and light sources apart from mixed edge pixels. This tests for spill on the hull. It does not measure physical accuracy. The largest chart tie difference across the four studio samples was below 0.00006 for normal, base color and roughness.
+
+The first viewer loaded all four poses and simulated 18 seconds on open. Packing only the two relevant poses and selected fireflies at build time reduced the standalone HTML from 3,137,023 to 1,281,400 bytes. The nine exported views were byte-identical before and after that packing change. These checks ran under shared machine load. They measure output and size only.
+
 ## Compare the three shots
 
 These links lead to the supplied Star Citizen stills. The renders in the [gallery](../../design_docs/screen_studies/index.html#hangar) use the original Loft model, procedural weather and materials. The reference images stay outside the repository.

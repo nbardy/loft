@@ -1,6 +1,6 @@
 # Serenity Ultra · Fireflies
 
-[Play Serenity Ultra](../../design_docs/screen_studies/serenity-ultra.html) · [Inspect the ship](../../design_docs/screen_studies/serenity-ultra.html#hangar) · [Original Orbital Burn](../../design_docs/screen_studies/orbital.html) · [Gallery](../../design_docs/screen_studies/index.html) · [Hinges](drive.md) · [Planet](weather.md) · [Lighting comparison](../../docs/research/ORBITAL_LIGHT.md) · [Sound](sound.md)
+[Orbit the ship in live PBR](../../design_docs/screen_studies/serenity-orbit.html) · [Play Serenity Ultra](../../design_docs/screen_studies/serenity-ultra.html) · [Inspect the ship](../../design_docs/screen_studies/serenity-ultra.html#hangar) · [Original Orbital Burn](../../design_docs/screen_studies/orbital.html) · [Gallery](../../design_docs/screen_studies/index.html) · [Hinges](drive.md) · [Planet](weather.md) · [Lighting comparison](../../docs/research/ORBITAL_LIGHT.md) · [Sound](sound.md)
 
 Download the HTML and open it locally in Chrome. The gallery file includes two 48 fps movies, the interactive chamber, a live hangar, the ship, weather and stereo score. **Play** from the poster starts at zero. The poster shows the first pulse at 0.875 seconds (preview frame 21). The camera stays with the drive for the entire flight. Use the chapter buttons or drag the timeline to watch individual flashes.
 
@@ -16,6 +16,14 @@ Download the HTML and open it locally in Chrome. The gallery file includes two 4
 Space toggles playback. Arrow keys step one frame. Shift with an arrow steps a second. M controls sound and F switches full screen. **Weathered** and **Chrome** switch finishes without moving the camera or resimulating the shot.
 
 ![Ten preview frames from the chamber to the jump](../../design_docs/screen_studies/cinema/serenity-ultra-sheet.webp)
+
+## Relight the hull in orbit
+
+[Open Orbital light](../../design_docs/screen_studies/serenity-orbit.html) in Chrome with hardware acceleration. This standalone WebGL 2 viewer freezes the flight at 10.26 seconds. Turn the ship, scrub **Sun**, then lower **Reactor** to zero. Watch the warm light retreat from the bulkhead under the drive. Choose **Glass** to inspect the swirling gas behind the ribs, or **Keel** to check the wear along the cargo doors. **Chrome** keeps the same geometry and light positions.
+
+Drag or use the arrow keys to orbit, scroll to zoom, and press H to hide the controls. **Save frame** exports the canvas as a WebP. Double-click to reset. The [native-resolution comparison](../../design_docs/screen_studies/index.html#orbit) uses the same camera in the flight renderer. See the [lighting notes](lighting.md#orbital-light) for the material layers and limits.
+
+To build just the viewer, run `node scenes/orbital_burn/orbit.cjs` from the root and open `out/orbital_burn/orbit.html`. The [full build](build.cjs) generates both pages using the same light bake.
 
 ## Watch the ignition
 
@@ -57,7 +65,7 @@ Open [Bridge](../../design_docs/screen_studies/serenity-ultra.html#bridge) in th
 
 Both finishes share the retro silhouette, moving cage, pod hardware and recessed cockpit. Chrome changes the roughness and reflection of the exposed plates. The enamel has separate wear and normal detail. The mesh grew from 55,066 to 66,938 triangles with a formed visor, neck bulkheads, wing trunnions, pressure flanges, recessed screws, harnesses, intake shutters, pod access doors and cooling scoops on the moving staves. [Compare the bridge at the same angle](../../design_docs/screen_studies/index.html#bridge). The earlier cockpit studies both use frame 79 of the previous edit and the weathered finish. The earlier one comes from `3f4692aa`.
 
-[Rolled stock](alloy.js) builds two 256 × 256 material patches, one for enamel and one for machined metal. It reduces slopes, slope products, pigment, exposed coating and roughness to the fourth power through nine levels. A coarse pixel sees fewer individual scratches. The remaining slope variance widens its reflection. The [mesh](hull.js) estimates lighting changes from the slopes and probes nearby depth for contact under narrow hardware. The WebGPU [flight pass](flight.wgsl) reads the same five-word rows with [Continuum](../../stdlib/materials/continuum.wgsl) and lights the reconstructed normals. The standalone still uses analytic tool marks without the host table. The three paths share the design, with different geometry and shading costs.
+[Rolled stock](../../stdlib/materials/rolled_alloy.js) builds two 256 × 256 material patches, one for enamel and one for machined metal. It reduces slopes, slope products, pigment, exposed coating and roughness to the fourth power through nine levels. A coarse pixel sees fewer individual scratches. The remaining slope variance widens its reflection. The [mesh](hull.js) estimates lighting changes from the slopes and probes nearby depth for contact under narrow hardware. The WebGPU [flight pass](flight.wgsl) reads the same five-word rows with [Continuum](../../stdlib/materials/continuum.wgsl) and lights the reconstructed normals. The standalone still uses analytic tool marks without the host table. The three paths share the design, with different geometry and shading costs.
 
 ![Bridge through the new canopy](../../design_docs/screen_studies/cinema/serenity-ultra-bridge.webp)
 

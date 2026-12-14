@@ -1,4 +1,7 @@
-function retroMesh() {
+function retroMesh(charts) {
+  // Keep the ordered vertices and the bake unchanged. A surface chart
+  // carries the distance to the four manufactured edges, never to the
+  // triangulation diagonal. A periodic direction has no end seam.
   const tau = 2 * Math.PI, {sin, cos, abs, sqrt, min, max, pow} = Math;
   const vertex = [], faces = [], ranges = [];
   const white = [193,180,156,59], grey = [148,146,139,56], steel = [102,103,102,115];
@@ -28,6 +31,7 @@ function retroMesh() {
       const u=sub(pts[!wrap&&x===nx?i:next],pts[x===0?(wrap?i+w-1:i):i-1]);
       const v=sub(pts[y===ny?i:i+w],pts[y===0?i:i-w]);
       point(pts[i],unit(cross(u,v)),mat);
+      if(charts)charts.push(wrap?0:2*x/nx-1,2*y/ny-1);
       if(y<ny&&x<nx) quad(start+i,start+next,start+next+w,start+i+w);
     }
   }
@@ -47,8 +51,13 @@ function retroMesh() {
   function rim(x,y,z,outer,inner,m,n=24) {
     lathe(x,y,[[z,outer],[z,max(.0001,inner)]],m,n);
   }
-  function panel(a,b,c,d,m) {
+  function panel(a,b,c,d,m,fan=false) {
     const i=vertex.length/11, n=unit(cross(sub(b,a),sub(d,a)));
+    if(charts){
+      if(c===d) charts.push(0,0,0,0,0,0);
+      else if(fan) charts.push(0,0,0,0,0,0,0,0);
+      else charts.push(-1,-1,1,-1,1,1,-1,1);
+    }
     for(const p of [a,b,c]) point(p,n,m);
     faces.push(i,i+1,i+2);
     if(c!==d) {
@@ -93,7 +102,7 @@ function retroMesh() {
   }
   function cap(loop,m){
     for(let i=1;i<loop.length-1;i+=2)
-      panel(loop[0],loop[i],loop[i+1],loop[min(i+2,loop.length-1)],m);
+      panel(loop[0],loop[i],loop[i+1],loop[min(i+2,loop.length-1)],m,true);
   }
   function loft(rows,m) {
     cap(rows[0],m);

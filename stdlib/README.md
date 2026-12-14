@@ -31,6 +31,10 @@ build {
 - A scene with a complete `schedule` uses it; otherwise a directly imported public engine schedule supplies the frame (`Realtime` by default). Parameterized schedules inline at each call site.
 - Frame passes use `pass <name> reads [...] writes [...] { dispatch(template, entry, extent, hole: val) }` or `draw(template, vs, fs, hole: val)` to fill WGSL `{{HOLE}}` slots.
 
+## Browser materials
+
+For WebGL 2 use the [rolled metal and enamel generator](materials/rolled_alloy.js), [fragment material](materials/rolled_alloy.glsl) and [anisotropic light response](materials/metal_light.glsl). See [how to bind the stock](../scenes/orbital_burn/lighting.md#orbital-light) or inspect the [live example](../design_docs/screen_studies/serenity-orbit.html). The same generator packs [Continuum rows](materials/continuum.loft) for WebGPU.
+
 ## GPU Bakes, Live Fields & Sculpting
 
 - **Live `VolField` (`stdlib/field/`):** `vol_build(field: my_sdf)` bakes any compiled `.loft` SDF into a 96³ GPU volume on Frame 0, runs declarative sculpt ops + PDE smoothing, and feeds `vol_draw_scene` (Hessian `H/K/d1`, cavity, thickness), `vol_cast_shadow`, and zero-preset `vol_cloth_sim` directly from one source of truth. [field.loft](field/field.loft)

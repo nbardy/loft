@@ -121,24 +121,7 @@ function dockView(surface,transfer) {
     gl.uniform1i(gl.getUniformLocation(p,'shadowMap'),1)
   }
   gl.activeTexture(gl.TEXTURE0)
-  // The material mips contain residual slope variance. A hardware average
-  // of the final roughness or normalized normals loses that information.
-  const table=rolledStock(),T=gl.TEXTURE_2D_ARRAY
-  gl.bindTexture(T,gl.createTexture())
-  gl.texStorage3D(T,9,gl.RGBA8,256,256,2)
-  const clamp=x=>Math.min(255,Math.max(0,Math.round(x)))
-  for(let level=0,start=0,n=256;level<=8;start+=n*n,n>>=1,level++){
-    const row=new Uint8Array(8*n*n)
-    for(let i=0;i<n*n*2;i++){
-      const j=start+(i>=n*n?87381:0)+i%(n*n)
-      row[4*i]=clamp(128+480*table.su[j]);row[4*i+1]=clamp(128+480*table.sv[j])
-      row[4*i+2]=clamp(128+255*table.pigment[j]);row[4*i+3]=clamp(255*table.rough[j])
-    }
-    gl.texSubImage3D(T,level,0,0,0,n,n,2,gl.RGBA,gl.UNSIGNED_BYTE,row)
-  }
-  gl.texParameteri(T,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
-  const aniso=gl.getExtension('EXT_texture_filter_anisotropic')
-  if(aniso)gl.texParameterf(T,aniso.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(4,gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)))
+  uploadStock(gl)
   const mirrorImage=gl.createTexture(),mirrorFB=gl.createFramebuffer()
   gl.bindTexture(gl.TEXTURE_2D,mirrorImage)
   // A rough deck samples coarse mips. Nearest texels there turn the
