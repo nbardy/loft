@@ -29,14 +29,14 @@ fn setup(t:f32) {
     let sun=normalize(vec3f(-.73,rot(vec2f(.44,.567),-cam.orbit)));
     cam.azimuth=atan2(sun.x,sun.z);
     cam.altitude=asin(sun.y);
-    // Broad arc. Foreground parallax carries the nacelle past the neck.
-    let a=clamp((t-3.0)/3.0,0.,1.);
-    var yaw=.64+1.369*a+.072*sin(3.141593*a);
-    var elevation=.445+.091*sin(3.141593*a)-.207*a;
-    var height=3.06-.32*smoothstep(-.6,6.4,t);
-    var range=7.87-.61*a;
-    var aimPoint=vec3f(.069,.033,.066+.169*a);
-    var roll=-.065+.18*a;
+    // Match the key-side orbit and bank in the mesh preview.
+    let a=clamp((t-104./24.)*.6,0.,1.);
+    var yaw=-.89-.886*a;
+    var elevation=.354+.086*sin(3.141593*a)-.177*a;
+    var height=2.63+.32*a;
+    var range=7.73-.69*a;
+    var aimPoint=vec3f(.02,.025,.04+.14*a);
+    var roll=-.411+.227*a;
     if t<3.0 {
         let q=t/3.0;
         yaw=3.14159265; elevation=0.; range=1.;

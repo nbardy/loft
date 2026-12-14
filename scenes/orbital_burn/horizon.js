@@ -20,18 +20,9 @@ function makeHorizon(weatherRGBA) {
   const pen = surface.getContext('2d', {alpha:false});
   let plate;
 
-  // RGB is linear. Keep the two slope nibbles unfiltered until they
-  // have been projected onto the light in the receiving chart.
-  const deck = new Uint32Array(weatherRGBA.length/4);
-  for (let i=0; i<deck.length; i++) {
-    const k=i*4, base=weatherRGBA[k]/255, ice=weatherRGBA[k+1]*(.82/255);
-    const cool=weatherRGBA[k+2]/255;
-    const r=.092+.908*base+cool*(-.074-.411*base);
-    const g=.021+.699*base+cool*(.011-.048*base);
-    const b=.009+.371*base+cool*(.093+.452*base);
-    deck[i]=((r+(.98-r)*ice)*178+.5)|(((g+(.977-g)*ice)*178+.5)<<8)
-           |(((b+(1-b)*ice)*178+.5)<<16)|(weatherRGBA[k+3]<<24);
-  }
+  // Filter pressure, ice and tint independently. Applying the cloud
+  // threshold here would turn distant broken cloud banks into solid sheets.
+  const deck = new Uint32Array(weatherRGBA.buffer,weatherRGBA.byteOffset,weatherRGBA.length/4);
   function lerp(a,b,f) {
     const rb=(((a&0xff00ff)*(256-f)+(b&0xff00ff)*f+0x800080)>>>8)&0xff00ff;
     const ga=((((a>>>8)&0xff00ff)*(256-f)+((b>>>8)&0xff00ff)*f+0x800080)>>>8)&0xff00ff;
@@ -58,22 +49,12 @@ function makeHorizon(weatherRGBA) {
     air[3*j+1]=exp(-.024*mass);
     air[3*j+2]=exp(-.040*mass);
   }
-  const ring = new Float32Array(4096*4);
-  for(let i=0;i<4096;i++) {
-    const r=1.13+i/8000;
-    const bands=smooth(1.13,1.29,r)*(1-smooth(1.38,1.405,r))
-                +.46*smooth(1.42,1.427,r)*(1-smooth(1.61,1.634,r));
-    ring[4*i]=bands*.576;
-    ring[4*i+1]=bands*.12*cos(227*r);
-    ring[4*i+2]=bands*.068*sin(490*r);
-    ring[4*i+3]=bands*.13*cos(1487*r);
-  }
+  // Broad translucent dust with a single division. Its projected width
+  // can drop below one pixel during a pan.
   function iceBand(q,fp) {
     if(q<=1.13||q>=1.64)return 0;
-    const i=4*(((q-1.13)*8000)|0);
-    return ring[i]+ring[i+1]*(1-smooth(1,4,227*fp))
-                  +ring[i+2]*(1-smooth(1,4,490*fp))
-                  +ring[i+3]*(1-smooth(1,4,1487*fp));
+    return (.134*smooth(1.13,1.34,q)*(1-smooth(1.38,1.408,q))
+           +.057*smooth(1.42,1.45,q)*(1-smooth(1.52,1.64,q)))*(1-smooth(.02,.22,fp));
   }
 
   // Tabulate the neutral axis of the film curve. Indexing more densely
@@ -94,7 +75,7 @@ function makeHorizon(weatherRGBA) {
   for(let k=0;k<stars.length;k+=4) {
     const a=random()*PI*2,y=random()*2-1,d=sqrt(1-y*y);
     stars[k]=cos(a)*d;stars[k+1]=y;stars[k+2]=sin(a)*d;
-    stars[k+3]=22+140*random()**3+145*random()**26;
+    stars[k+3]=16+98*random()**4+162*random()**30;
   }
   function point(data,i,energy,warm){
     data[i]+=energy*(warm?1:.81);
@@ -143,9 +124,9 @@ function makeHorizon(weatherRGBA) {
           const band=1/(1+101*d*d), gap=max(0,1-25*abs(d-.038-.043*cloud));
           const core=band*(1-.81*gap*gap)*max(.06,.84+1.24*gas);
           const warm=min(1,max(0,.38+1.4*wide)),veil=.92+.67*gas;
-          r=.0017*veil+(.008+.018*warm)*core;
-          g=.0028*veil+(.016+.001*warm)*core;
-          b=.0058*veil+(.034-.021*warm)*core;
+          r=.0077*veil+(.008+.009*warm)*core;
+          g=.0102*veil+.014*core;
+          b=.0169*veil+(.028-.012*warm)*core;
           if(sunDot>.86) {
             const hot=.167*sunDot**51+1.23*sunDot**356+17*sunDot**7600;
             r+=hot; g+=.71*hot; b+=.431*hot;
@@ -187,28 +168,49 @@ function makeHorizon(weatherRGBA) {
             let jet=0;
             if(weight>0)jet=readDeck(tu*7+.808,row,mip,du,dv*6/7);
             if(weight<256)jet=lerp(readDeck(tu*7+.415,row+(row<.5?.5:-.5),mip,du,dv*6/7),jet,weight);
-            const scale=1-smooth(.88,.993,abs(latitude)),detail=.86*scale;
-            const cr=max(3,(color&255)+detail*((jet&255)-100));
-            const cg=max(3,((color>>>8)&255)+detail*(((jet>>>8)&255)-85));
-            const cb=max(3,((color>>>16)&255)+detail*(((jet>>>16)&255)-73));
-            const slope=((color>>>24)-128+.91*scale*((jet>>>24)-128))/96;
-            let sunLight=.55*day*(1+min(.78,max(-.68,slope)));
+            // Break long advected filaments into small sun-facing turrets.
+            // Fold the fine chart in latitude and reverse its south gradient
+            // on alternate passes. Stay inside the turbulent latitudes.
+            const scale=1-smooth(.88,.993,abs(latitude));
+            const fineV=tv*39+.31+.00061*(color&255), half=floor(fineV), flip=half&1;
+            const spanFine=fp*326*32*sec;
+            const fineWeight=scale*(1-smooth(.8,7,spanFine));
+            let fine=0;
+            if(fineWeight>0) {
+              const mipFine=31-Math.clz32(max(1,spanFine));
+              const rowFine=flip?1+half-fineV:fineV-half;
+              fine=readDeck(tu*32+.291,.16+.68*rowFine,mipFine,du,dv*(flip?-.83:.83));
+            }
+            const pressure=((color&255)-136)*.0025+((color>>>8)&255)*.0013;
+            const frontHeight=scale*(((jet&255)-136)*.0022+(((jet>>>8)&255)-39)*.0028);
+            const breakup=fineWeight*(((fine&255)-136)*.0013+(((fine>>>8)&255)-39)*.0018);
+            const height=pressure+frontHeight+breakup;
+            const cloud=smooth(.035,.40,height);
+            const slope=((color>>>24)-128+scale*((jet>>>24)-128)+fineWeight*((fine>>>24)-128))/96;
+            const crest=smooth(.155,.59,height+.245*slope);
+            let sunLight=day*(.052*cloud+.39*crest)*min(1.65,max(.18,1+1.38*slope));
             const hit=-latitude*invSun;
             if(hit>0&&hit<2.65) {
               const q=sqrt(max(0,1+hit*(hit+2*nl)));
               sunLight*=1-.8*iceBand(q,.009);
             }
-            const ambient=.34+.66*day, sunset=1-smooth(.04,.45,abs(nl));
-            const energy=.075+.85*day, k=3*min(4096,(nv*4096+.5)|0);
-            const coverage=smooth(-feather,feather,limb);
-            r+=coverage*((.004+cr*(.044*ambient+sunLight)/178)*air[k]+(.292+.708*sunset)*energy*(1-air[k])-r);
-            g+=coverage*((.009+cg*(.072*ambient+sunLight)/178)*air[k+1]+(.489+.036*sunset)*energy*(1-air[k+1])-g);
-            b+=coverage*((.019+cb*(.135*ambient+sunLight)/178)*air[k+2]+(.87-.673*sunset)*energy*(1-air[k+2])-b);
+            // Cool reflected light fills cloud shadows. Near the tangent
+            // the longer path through air extinguishes the small-scale relief.
+            const tint=((color>>>16)&255)/255;
+            const fill=(.23+.77*day)*(.84+.32*tint);
+            const k=3*min(4096,(nv*4096+.5)|0), coverage=smooth(-feather,feather,limb);
+            const scatter=.10+.90*day;
+            const red=.008+fill*(.022+.049*cloud)+sunLight;
+            const green=.011+fill*(.038+.056*cloud)+.74*sunLight;
+            const blue=.022+fill*(.083+.074*cloud)+.57*sunLight;
+            r+=coverage*(red*air[k]+.39*scatter*(1-air[k])-r);
+            g+=coverage*(green*air[k+1]+.49*scatter*(1-air[k+1])-g);
+            b+=coverage*(blue*air[k+2]+.77*scatter*(1-air[k+2])-b);
           }
           if(abs(limb)<.078) {
-            const haze=(.12+.82*day)*exp(-145*abs(limb));
-            const edgeLight=(.12+.82*day)*exp(-654*abs(limb));
-            r+=.216*haze+.734*edgeLight;g+=.492*haze+.847*edgeLight;b+=1.027*haze+1.033*edgeLight;
+            const haze=(.12+.88*day)*exp(-176*abs(limb));
+            const edgeLight=(.12+.88*day)*exp(-838*abs(limb));
+            r+=.115*haze+.59*edgeLight;g+=.262*haze+.82*edgeLight;b+=.67*haze+1.17*edgeLight;
           }
         }
         // In the ring plane q is radius in planet units. Reject intersections
@@ -222,7 +224,7 @@ function makeHorizon(weatherRGBA) {
             const shadow=angle<0?smooth(.967,1.035,sqrt(max(0,q2-angle*angle))):1;
             const density=iceBand(sqrt(q2),pitch*distance/(radius*abs(den)));
             const strength=.031+.72*shadow;
-            r+=density*(.531*strength-r);g+=density*(.411*strength-g);b+=density*(.316*strength-b);
+            r+=density*(.241*strength-r);g+=density*(.265*strength-g);b+=density*(.35*strength-b);
           }
         }
         const u=(i+.5-w*.5)/h, iris=8192/(1+.428*(u*u+v*v));

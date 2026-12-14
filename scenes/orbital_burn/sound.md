@@ -49,15 +49,15 @@ uv run --script tools/loft-verify/serenity-audio.py out/orbital_burn/score.wav
 
 Append the two movie paths to the last command to verify the decoded audio, timing and waveform match. The Node test catches swapped ears, a lost leading impulse, incorrect attenuation and doubled Doppler. A 440 Hz tone moving radially at 34.3 m/s measured 490 Hz approaching and 400 Hz receding over a 400 ms counting window.
 
-The 864,000-frame stereo master measured −21.2 LUFS integrated, −1.80 dBTP, 0.837 channel correlation, 0.193 maximum step and zero flat tops or high-frequency click groups. The crest factors in the chamber, iris, escape and jump windows were 14.7, 14.5, 12.2 and 14.0 dB. Including the quiet breaks and fading wake, the whole film measured 20.7 dB. Both 192 kb/s AAC movie tracks decoded to −21.3 LUFS and −1.74 dBTP. Left and right waveform correlations against the master were 0.99819 and 0.99809.
+The 864,000-frame stereo master measured −21.2 LUFS integrated, −1.80 dBTP, 0.838 channel correlation, 0.193 maximum step and zero flat tops or high-frequency click groups. The crest factors in the chamber, iris, escape and jump windows were 14.7, 14.5, 12.2 and 14.0 dB. Including the quiet breaks and fading wake, the whole film measured 20.7 dB. Both 192 kb/s AAC movie tracks decoded to −21.3 LUFS and −1.79 dBTP. Left and right waveform correlations against the master were 0.99817 and 0.99806.
 
 The old drive concentrated most of its power below 120 Hz. The new mix keeps the low pressure pulse while giving the frame modes and turbine more space. These figures compare the uncompressed masters at the same sample rate.
 
 | Measurement | Earlier version (`3f4692aa`) | Revised |
 | --- | ---: | ---: |
 | Overall loudness | −20.6 LUFS | −21.2 LUFS |
-| Power from 20 to 120 Hz | 79.84% | 60.35% |
-| Power from 120 to 400 Hz | 12.62% | 26.27% |
+| Power from 20 to 120 Hz | 79.84% | 60.37% |
+| Power from 120 to 400 Hz | 12.62% | 26.29% |
 | Power from 1.8 to 8 kHz | 1.81% | 3.90% |
 | Jump crest factor | 12.0 dB | 14.0 dB |
 

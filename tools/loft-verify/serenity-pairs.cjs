@@ -14,7 +14,7 @@ async function verify() {
     const checks=await page.evaluate(async()=>{
       const code=await program(),runs=[]
       // The two initial ceilings select different pipelines. Match the
-      // actual cap at render time. The odd edge spans two scratch tiles.
+      // actual cap at render time. The odd edge crosses multiple scratch tiles.
       for(const ceiling of [4,16]) {
         const scene=await makeFilm(code,weather,259,111,ceiling,0,{inspect:true})
         const frames=[]

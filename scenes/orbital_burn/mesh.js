@@ -309,6 +309,27 @@ function retroMesh() {
       socket((u,v,d)=>brow(s*x+u,1.738+v,.013+d),.006);
   }
 
+  // Fold a sheet over a curved substrate. The table gives station, left
+  // and right edges and crown height. Keep the long highlight continuous
+  // through each change of sweep but split normals at the two creases.
+  function cowl(at,rows,finish,bevel=.014) {
+    const last=rows.length-1;
+    // Sample the same cross-section on the skin and end caps so the
+    // tapered corners meet even when the underlying surface curves.
+    function section(v,j,foot=false) {
+      const [z,a,b,h]=rows[Math.round(v*last)];
+      const k=min(bevel,(b-a)*.22),i=min(j,9-j);
+      const inset=i===0?0:i===1?.29*k:k+(i-2)*(b-a-2*k)/5;
+      const depth=i===0?k:i===1?.43*k:0;
+      return at(j<5?a+inset:b-inset,z,foot?-.012:h-depth);
+    }
+    for(const [start,n] of [[0,2],[2,5],[7,2]])
+      grid(n,last,(u,v)=>section(v,start+Math.round(n*u)),finish);
+    for(const edge of [0,1]){
+      grid(1,last,(u,v)=>section(v,edge*9,u===0),carbon);
+      grid(9,1,(u,v)=>section(edge,Math.round(9*u),v===0),seam);
+    }
+  }
   // Neck bulkheads, dorsal conduit, angular thermal blankets and side badge.
   function neck(z,d=0){
     const t=min(1,max(0,(z-.19)/1.46));
@@ -340,8 +361,24 @@ function retroMesh() {
   beam([0,-.109,.658],[0,.102,1.552],.246,.219,grey);
   for(const s of sides) {
     beam([s*.122,.349,.487],[s*.104,.594,1.595],.017,.014,chrome);
-    beam([s*.244,.219,.511],[s*.274,.411,1.53],.021,.017,steel);
-    beam([s*.341,.185,.678],[s*.302,.315,1.146],.02,.016,carbon);
+    // The flight deck sits on a forked yoke. The lower return sweeps up
+    // under the side windows, leaving the feed pipe visible in the slot.
+    const cheek=(v,z,d)=>[s*(neck(z).w+d),neck(z).y+v,z];
+    cowl(cheek,[[.423,-.08,.106,.111],[.562,-.048,.11,.105],
+      [.793,.017,.109,.09],[1.083,.013,.092,.081],[1.29,-.029,.076,.084],
+      [1.443,-.044,.061,.071],[1.587,-.018,.037,.056]],carbon);
+    cowl(cheek,[[.441,.054,.146,.102],[.54,.035,.143,.131],
+      [.708,.058,.123,.116],[.969,.056,.105,.11],[1.16,.042,.098,.109],
+      [1.334,.014,.092,.107],[1.475,.009,.087,.094],[1.592,.034,.072,.065]],white);
+    cowl(cheek,[[1.145,-.109,-.075,.077],[1.243,-.119,-.044,.114],
+      [1.372,-.113,-.024,.119],[1.517,-.073,-.024,.101],[1.589,-.042,-.017,.066]],grey);
+    const feed=[[.57,.021,.113],[.8,.036,.099],[1.039,.036,.094],
+                [1.208,.006,.095],[1.412,-.009,.08],[1.566,.002,.07]];
+    for(let i=1;i<feed.length;i++){
+      const p=j=>cheek(feed[j][1],feed[j][0],feed[j][2]);
+      beam(p(i-1),p(i),.012,.012,copper);
+    }
+    beam(cheek(.024,1.026,.097),cheek(.018,1.064,.097),.009,.009,windowLight);
     for(let j=0;j<7;j++){
       const z=.737+.034*j;
       const {w,h,y}=neck(z);
@@ -412,36 +449,48 @@ function retroMesh() {
   },grey,true);
   const height=(x,z)=>.506-.34*(z+.181)**2-.414*x*x;
   const lid=(x,z,h)=>[x,height(x,z)+h,z];
-  function hatch(x,z,w,l,k,h,m){
-    const edge=oct(w,l,k);
-    const ring=d=>edge.map(([u,v])=>lid(x+u,z+v,d));
-    join(ring(h-.041),ring(h),carbon);
-    const top=ring(h);
-    for(let i=0;i<8;i++){
-      const a=top[i],b=top[(i+1)%8];
-      // Split the curved lid twice so its corners follow the cast shell.
-      const mid=u=>lid(.5*(x+u[0]),.5*(z+u[2]),h);
-      panel(a,b,mid(b),mid(a),m);
-      const center=lid(x,z,h);
-      panel(mid(a),mid(b),center,center,m);
+  // Two wraparound shoulders cradle a sunken radiator. Use the actual
+  // ellipsoid here so the dark floor clears the casting even at the apex.
+  const deck=(x,z,d)=>[x,.103+.423*sqrt(max(0,1-(x/.578)**2-((z+.181)/.697)**2))+d,z];
+  grid(10,16,(u,v)=>deck((u-.5)*.363,-.605+.836*v,.004),dark);
+  for(const s of sides) {
+    const slope=(x,z,d)=>deck(s*x,z,d);
+    cowl(slope,[[-.629,.117,.192,.035],[-.583,.083,.238,.073],
+      [-.453,.081,.343,.078],[-.359,.103,.372,.076],
+      [-.269,.127,.371,.072],[-.071,.127,.361,.066],
+      [.048,.113,.343,.06],[.159,.082,.264,.049],[.284,.05,.133,.026]],carbon);
+    cowl(slope,[[-.626,.124,.183,.052],[-.592,.106,.219,.081],
+      [-.484,.102,.306,.095],[-.446,.107,.335,.095],
+      [-.361,.126,.362,.09],[-.284,.15,.36,.087]],grey);
+    cowl(slope,[[-.272,.149,.362,.087],[-.187,.151,.357,.087],
+      [-.068,.146,.351,.085],[.044,.133,.331,.079],
+      [.154,.102,.255,.068],[.271,.064,.136,.042],[.302,.063,.099,.021]],white,.023);
+    const track=[[-.581,.075],[-.46,.075],[-.269,.119],[-.074,.119],[.029,.106],[.177,.068]];
+    for(let j=1;j<track.length;j++){
+      const p=(i,h)=>slope(track[i][1],track[i][0],h);
+      beam(p(j-1,.033),p(j,.033),.02,.024,steel);
+      beam(p(j-1,.047),p(j,.047),.01,.011,gold);
+    }
+    const door=(u,v,d)=>slope(.239+.055*u,-.129+.092*v,.086+d);
+    plate(door,seam,.004);
+    plate((u,v,d)=>door(.9*u,.93*v,.005+d),white,.005);
+    beam(door(-.43,.58,.012),door(.43,.58,.012),.012,.008,steel);
+    beam(slope(.216,-.413,.097),slope(.269,-.413,.097),.022,.012,carbon);
+    beam(slope(.219,-.413,.105),slope(.25,-.413,.105),.007,.007,ice);
+    for(let j=0;j<5;j++){
+      const z=-.24+.065*j;
+      beam(slope(.297,z,.074),slope(.331,z-.02,.074),.017,.012,steel);
     }
   }
-  hatch(0,-.181,.315,.414,.151,.006,carbon);
-  hatch(0,-.181,.308,.407,.151,.026,white);
-  for(const x of [-.151,0,.151])beam(lid(x,-.575,.026),lid(x,.211,.026),.003,.048,grey);
-  hatch(-.054,-.157,.103,.137,.012,.045,grey);
-  hatch(.158,-.212,.056,.052,.007,.046,chrome);
-  hatch(.168,-.056,.068,.032,.007,.04,white);
-  hatch(-.227,-.265,.04,.069,.009,.04,carbon);
-  hatch(.169,-.371,.073,.073,.043,.051,copper);
-  hatch(.169,-.371,.055,.055,.032,.055,oxide);
-  for(let i=0;i<4;i++) {
-    const a=i*tau/8;
-    const rib=r=>lid(.169+r*cos(a),-.371+r*sin(a),.061);
-    beam(rib(-.046),rib(.046),.009,.009,chrome);
+  for(let i=0;i<11;i++){
+    const z=-.413+i*.047,w=.09-.034*max(0,(abs(z+.166)-.121)/.12);
+    beam(deck(-w,z,.017),deck(w,z,.017),.024,.026,steel);
+    beam(deck(-w,z+.011,.03),deck(w,z+.011,.03),.009,.007,chrome);
   }
-  for(const [x,z] of [[.039,-.252],[.039,-.062],[-.133,-.139],[.114,-.195]])
-    box(x,height(x,z)+.05,z,.025,.014,.041,copper);
+  cowl(deck,[[-.62,-.084,.084,.039],[-.569,-.093,.093,.062],
+    [-.475,-.089,.089,.06],[-.437,-.062,.062,.036]],oxide);
+  cowl(deck,[[.083,-.079,.079,.033],[.129,-.083,.083,.051],
+    [.225,-.085,.085,.039],[.301,-.049,.049,.016]],steel);
   for(const s of sides){
     const ports=(x,z,h)=>lid(x,-.181+s*(.479-.429*max(0,abs(x)-.078)+z),h);
     grid(14,1,(u,v)=>ports((u-.5)*.42,(v-.5)*.056,-.002),carbon);
@@ -628,16 +677,28 @@ function retroMesh() {
     patch(x,y,.245,a,.201,z+.135,.095,seam);
     for(let k=0;k<7;k++)patch(x,y,.246,a,.176,z+.095+.013*k,.008,steel);
     for(let k=0;k<6;k++)patch(x,y,.246,a+s*.269,.039,z-.016+.035*k,.017,ochre);
-    // Inspection covers sit on the outer quadrant above each compressor.
-    // Keep bare enamel around them so the cylindrical highlight can travel.
-    for(const angle of [a-s*.67,a+s*.81]){
-      const door=(u,v,d)=>polar(angle+.153*u,.246+d,.136+.059*v);
-      plate(door,carbon,.004);
-      plate((u,v,d)=>door(.89*u,.92*v,.005+d),grey,.004);
+    // Bypass scoops stand proud of the barrel. A dark throat separates
+    // the rolled roof from the splitter below it. Both blend back into
+    // the compressor toward the tail, leaving the outer quadrant clear.
+    for(const angle of [a-s*.72,a+s*.63]){
+      const scoop=(w,t,d)=>polar(angle+s*w/.245,.245+d-.36*max(0,t-.254)-.6*max(0,-.29-t),t);
+      cowl(scoop,[[-.338,-.024,.022,.018],[-.292,-.061,.05,.038],
+        [-.187,-.084,.071,.051],[-.057,-.094,.083,.061],
+        [.086,-.093,.093,.063],[.183,-.077,.094,.062],
+        [.241,-.056,.081,.057],[.281,-.029,.063,.038]],carbon);
+      cowl(scoop,[[-.335,-.017,.014,.023],[-.276,-.056,.041,.046],
+        [-.18,-.074,.062,.069],[-.053,-.083,.073,.078],
+        [.053,-.085,.08,.084],[.158,-.073,.086,.084],
+        [.202,-.067,.084,.079],[.216,-.06,.079,.073]],white,.017);
+      cowl(scoop,[[.272,-.049,.068,.049],[.293,-.046,.066,.052],
+        [.349,-.028,.048,.028],[.383,-.01,.028,.012]],grey,.009);
+      for(const w of [-.042,-.018,.006,.03,.054])
+        beam(scoop(w,.217,.071),scoop(w+.009,.274,.046),.009,.01,chrome);
       for(const f of sides){
-        beam(door(f*.59,-.72,.011),door(f*.59,-.39,.011),.01,.008,copper);
+        const p=(t,d)=>scoop(.012+f*.07,t,d);
+        beam(p(.178,.073),p(.27,.049),.017,.014,steel);
       }
-      beam(door(-.4,.59,.011),door(.4,.59,.011),.011,.008,seam);
+      beam(scoop(-.008,-.312,.038),scoop(-.008,-.167,.072),.025,.011,oxide);
     }
     box(x,y+.244,z+.221,.052,.019,.054,carbon);
     box(x,y+.256,z+.226,.026,.012,.028,s>0?green:red);

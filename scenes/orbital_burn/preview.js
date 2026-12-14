@@ -9,10 +9,12 @@ function orbitCamera(t,width,height,drive=driveAt(t)) {
   const dz=launch*launch*(9+52*launch**3), orbit=.089*min(t,13)+.054*max(0,t-13)
   const sun=[-.73,.44*cos(orbit)+.567*sin(orbit),.567*cos(orbit)-.44*sin(orbit)]
   const norm=hypot(...sun)
-  const a=clamp((t-3.0)/3.0)
-  let yaw=.64+1.369*a+.072*sin(PI*a), elevation=.445+.091*sin(PI*a)-.207*a
-  let view=3.06-.32*smooth(-.6,6.4,t), range=7.87-.61*a
-  let aim=[.069,.033,.066+.169*a], roll=-.065+.18*a
+  // Stay on the key side of the ship. The arc widens the gap between
+  // the pods and sweeps the neck diagonally across the planet.
+  const a=clamp((t-104/24)*.6)
+  let yaw=-.89-.886*a, elevation=.354+.086*sin(PI*a)-.177*a
+  let view=2.63+.32*a, range=7.73-.69*a
+  let aim=[.02,.025,.04+.14*a], roll=-.411+.227*a
   if (t<3.0) {
     const q=t/3
     yaw=PI; elevation=0; range=1

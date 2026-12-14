@@ -1,4 +1,4 @@
-// Execute the compiled Main schedule unchanged. The weather volume is uploaded
+// Use the Main passes and a tiled compute entry for long exposures. Weather is uploaded
 // once and the camera-independent radiance field survives cuts and seeking.
 async function makeFilm({plan,slots,pairs}, weather, width, height, samples, chrome=0, {inspect=false}={}) {
   if (!navigator.gpu) throw Error('Open this file in a WebGPU browser to bake the film.')
@@ -40,11 +40,14 @@ async function makeFilm({plan,slots,pairs}, weather, width, height, samples, chr
       images[key]=device.createTexture({
         label:key,size:[Math.ceil(width/k),Math.ceil(height/k)],
         format:final?'rgba8unorm-srgb':'rgba16float',
-        usage:T.RENDER_ATTACHMENT|(final?T.COPY_SRC:T.TEXTURE_BINDING)|(inspect && key==='ColorHdr'?T.COPY_SRC:0)
+        usage:T.RENDER_ATTACHMENT|(final?T.COPY_SRC:T.TEXTURE_BINDING)|(inspect && key==='ColorHdr'?T.COPY_SRC:0)|
+          (samples>4 && key==='ColorHdr'?T.STORAGE_BINDING:0)
       })
       views[key]=images[key].createView()
     }
     views.HdrSample=views.ColorHdr
+    const tile=samples>4 ? buffer(16,B.UNIFORM|B.COPY_DST) : null
+    const origin=new Uint32Array(4)
     const passes=[]
     let rebindSwarm
     for (const {Authored:p} of plan.passes) {
@@ -53,10 +56,10 @@ async function makeFilm({plan,slots,pairs}, weather, width, height, samples, chr
       const module=device.createShaderModule({label,code:split?code+'\n'+pairs:code})
       const cs=p.run.Compute, fs=p.run.FullScreen
       const target=fs?.targets.colors[0]
-      const program=cs
-        ? await device.createComputePipelineAsync({label,layout:'auto',compute:{module,entryPoint:cs.entry}})
-        : await device.createRenderPipelineAsync({label,layout:'auto',vertex:{module,entryPoint:split?'pairScreen':fs.vertex},
-            fragment:{module,entryPoint:split?'pairFilm':fs.fragment,targets:[{format:images[target].format}]}})
+      const program=cs || split
+        ? await device.createComputePipelineAsync({label,layout:'auto',compute:{module,entryPoint:split?'pairFilm':cs.entry}})
+        : await device.createRenderPipelineAsync({label,layout:'auto',vertex:{module,entryPoint:fs.vertex},
+            fragment:{module,entryPoint:fs.fragment,targets:[{format:images[target].format}]}})
       // Only the flight entry point reads group 0. Other stages still need
       // an empty group in slot zero because their textures live in slot one.
       const globals=label==='flight' ? [{binding:0,resource:{buffer:uniform}},{binding:2,resource:{buffer:params}}] : []
@@ -69,7 +72,9 @@ async function makeFilm({plan,slots,pairs}, weather, width, height, samples, chr
       if(split) {
         // PairRecord is 80 bytes of film state and 16 bytes of sparse stars.
         groups.push(device.createBindGroup({layout:program.getBindGroupLayout(2),entries:[
-          {binding:0,resource:{buffer:buffer(256*32*96,B.STORAGE)}}
+          {binding:0,resource:{buffer:buffer(128*32*96,B.STORAGE)}},
+          {binding:1,resource:views.ColorHdr},
+          {binding:2,resource:{buffer:tile}}
         ]}))
       }
       if(label==='flight') rebindSwarm=()=>{
@@ -109,7 +114,7 @@ async function makeFilm({plan,slots,pairs}, weather, width, height, samples, chr
         const budget=fieldInView ? (t>=6 && t<10.625?32:96)*1024 : 256*1024
         const tiled=split || target==='ColorHdr' && width*height*n>budget
         const rows=tiled ? 32 : height
-        const cols=split ? 256 : tiled ? 32*Math.max(1,Math.floor(budget/(32*rows*n))) : width
+        const cols=split ? 128 : tiled ? 32*Math.max(1,Math.floor(budget/(32*rows*n))) : width
         for(let y=0;y<height;y+=rows) for(let x=0;x<width;x+=cols) {
           for(let pair=0;pair<(split?Math.ceil(n/2):1);pair++) {
             const first=x===0 && y===0 && pair===0
@@ -121,15 +126,20 @@ async function makeFilm({plan,slots,pairs}, weather, width, height, samples, chr
               if(options.cancelled?.()) throw new DOMException('Render cancelled','AbortError')
               enc=device.createCommandEncoder()
             }
-            const pass=cs ? enc.beginComputePass() : enc.beginRenderPass({colorAttachments:[
+            if(split) {
+              origin[0]=x; origin[1]=y; origin[2]=pair
+              device.queue.writeBuffer(tile,0,origin)
+            }
+            const pass=cs || split ? enc.beginComputePass() : enc.beginRenderPass({colorAttachments:[
               {view:views[target],loadOp:first?'clear':'load',storeOp:'store',clearValue:[0,0,0,1]}
             ]})
             pass.setPipeline(program)
             groups.forEach((group,index)=>pass.setBindGroup(index,group))
-            if(cs) pass.dispatchWorkgroups(...cs.extent.Groups)
+            if(split) pass.dispatchWorkgroups(cols/8,rows/8)
+            else if(cs) pass.dispatchWorkgroups(...cs.extent.Groups)
             else {
               if(tiled) pass.setScissorRect(x,y,Math.min(cols,width-x),Math.min(rows,height-y))
-              pass.draw(fs.targets.vertices,1,0,pair)
+              pass.draw(fs.targets.vertices)
             }
             pass.end()
           }

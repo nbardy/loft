@@ -32,15 +32,23 @@ function rolledStock() {
       // A scored paint edge has two bevels and a dark bed. Short offset
       // seams die away before the adjacent station, keeping broad panels quiet.
       const a=(x+11)&255,b=(y+17)&255
-      const lip=min(abs(b-87),abs(b-194)), end=abs(a-120)
-      const joint=tool?0:clamp(2.1-lip)*clamp((88-end)/5)
-      const countersink=tool?0:clamp(3.1-sqrt((end-76)**2+(lip-7)**2))
+      // A long lap with a cranked end and a shorter return. Leave
+      // the larger bay unbroken, with two sunk screws by the access lip.
+      const end=abs(a-120), jog=clamp((a-164)/13)*13
+      const lip=abs(b-87-jog), tail=abs(b-194)
+      const joint=tool?0:max(clamp(1.83-lip)*clamp((91-end)/4),
+        clamp(1.46-tail)*clamp((45-abs(a-148))/3))
+      const seat=sqrt((end-76)**2+(b-96-jog)**2)
+      const countersink=tool?0:clamp(3.25-seat)
       const groove=joint+.82*countersink
-      chip[at]=clamp(.88*bare+.83*nick+.24*groove)
-      pigment[at]=(.16*stain+.052*drag+.038*cut-.101*bare-.27*groove-.083*nick)*(tool?.69:1)
-      height[at]=.19*stain+.046*grit+(tool?.138:.067)*drag+.061*cut
-        -.187*nick-.13*bare-.37*groove
-      r4[at]=(tool?.231+.084*bare+.068*drag:.348+.092*bare+.117*stain+.043*joint)**4
+      const edge=tool?0:max(clamp(1.48-abs(lip-2.7))*clamp((91-end)/4),
+        clamp(1.25-abs(seat-3.65)))
+      const wear=edge*clamp(.44-1.6*stain+.68*cut)
+      chip[at]=clamp(.48*bare+.72*nick+.91*wear)
+      pigment[at]=(.129*stain+.043*drag+.028*cut-.091*bare-.35*groove-.078*nick+.094*wear)*(tool?.69:1)
+      height[at]=.16*stain+.031*grit+(tool?.103:.048)*drag+.049*cut
+        -.161*nick-.095*bare-.42*groove+.081*edge
+      r4[at]=(tool?.231+.056*bare+.055*drag:.348+.071*bare+.101*stain+.072*joint-.122*wear)**4
     }
     for(let y=0;y<256;y++) for(let x=0;x<256;x++) {
       const at=offset+y*256+x

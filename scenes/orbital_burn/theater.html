@@ -91,6 +91,20 @@ main.lab canvas{cursor:crosshair;touch-action:none}
   .lab-controls .row{width:100%;gap:5px}
   .lab-controls button{flex:1;padding:6px;gap:6px;min-height:39px}
 }
+#inspect{border-bottom:1px solid #887663;color:#efdbbc}
+main.lab #inspect{display:none}
+#dock{padding:0;border:0;background:#090c11;color:#ebece6;width:min(96vw,calc((100svh - 164px)*2),1920px);max-width:none;max-height:96svh}
+#dock::backdrop{background:#05070af7}
+#dock-view{aspect-ratio:2;cursor:grab;touch-action:none;outline:none}
+#dock-view:active{cursor:grabbing}
+#dock header,#dock footer{margin:0;padding:14px 18px;display:flex;gap:12px;flex-wrap:wrap}
+#dock header .looks{margin-left:auto}
+#dock footer{letter-spacing:0}
+#dock [data-angle]{font-size:13px;color:#9ea6b1}
+#dock [data-angle][aria-pressed=true]{color:#ffd4a5}
+#dock-close{padding:8px 10px}
+#dock-status{font:12px -apple-system,sans-serif}
+@media(max-width:760px),(max-height:490px){#dock{width:100vw}#dock header,#dock footer{padding:8px;gap:5px}#dock button{padding:7px 9px}#dock-status{font-size:11px}#dock small{letter-spacing:.06em}}
 </style>
 <main>
 <header>
@@ -104,6 +118,7 @@ main.lab canvas{cursor:crosshair;touch-action:none}
   <div class="modes">
     <div class="sync" title="100% means all the clocks point in the same direction">In sync <meter min="0" max="1" value="0" aria-label="Clock alignment"></meter><output id="lab-sync" aria-live="off">0%</output></div>
     <div class="looks" role="group" aria-label="Hull finish"><button id="retro" aria-pressed="true">Weathered</button><button id="chrome" aria-pressed="false">Chrome</button></div>
+    <button id="inspect" aria-haspopup="dialog" aria-controls="dock" disabled>Hangar</button>
     <button id="lab" aria-controls="lab-panel" aria-expanded="false" disabled>
       <svg viewBox="0 0 20 20" aria-hidden="true">
         <g class="dots" fill="currentColor" stroke="none"><circle cx="4" cy="7" r="1.5"/><circle cx="12" cy="3" r="1"/><circle cx="10" cy="11" r="2.4"/><circle cx="16" cy="7" r="1.6"/><circle cx="4" cy="16" r="1"/><circle cx="16" cy="16" r="1.4"/></g>
@@ -157,6 +172,16 @@ main.lab canvas{cursor:crosshair;touch-action:none}
     <button id="bake" disabled>Render with Loft</button>
   </div>
 </footer>
+<dialog id="dock" aria-label="Serenity hangar">
+  <header><small>Serenity &nbsp; / &nbsp; Hangar</small>
+    <div class="looks" role="group" aria-label="Inspection finish"><button data-coat="0">Weathered</button><button data-coat="1">Chrome</button></div>
+    <button id="dock-close">Back to film</button>
+  </header>
+  <canvas id="dock-view" width="1920" height="960" tabindex="0" aria-label="Orbit the parked freighter with the arrow keys. Use plus and minus to zoom."></canvas>
+  <footer><div role="group" aria-label="Inspection views">
+    <button data-angle="quarter">Three-quarter</button><button data-angle="shoulder">Shoulder</button><button data-angle="bridge">Bridge</button><button data-angle="dorsal">Dorsal</button><button data-angle="drive">Drive</button>
+  </div><span id="dock-status" role="status"></span></footer>
+</dialog>
 </main>
 <!--FILM-->
 </html>

@@ -122,7 +122,7 @@ function makeCourier(transfer) {
         const sun0=(1-f)*(v0&3)+f*((v0>>2)&3),sun1=(1-f)*(v1&3)+f*((v1>>2)&3)
         const nl=nx*lx+ny*ly+nz*lz
         const visibility=nl>0?.5*((1-fraction)*sun0+fraction*sun1):0
-        const sun=sqrt(max(0,nl)*visibility)
+        const sun=sqrt(max(0,nl)*visibility)*(.68+.32*max(0,nl))
         const ground=transfer[start+7]*closed+transfer[end+7]*open
         const sky=.5+.5*ny, fill=max(0,.744*nx+.386*ny-.544*nz)
         const rx=2*nv*nx-vx,ry=2*nv*ny-vy,rz=2*nv*nz-vz
@@ -131,11 +131,12 @@ function makeCourier(transfer) {
         const brass=(gloss===119||gloss===115&&mesh[k+6]>mesh[k+8]*1.3)
         const nickel=!brass&&(gloss===131||gloss===115)
         const enamel=(gloss===59||gloss===56)
-        const chrome=camera.chrome*(gloss===131?1:gloss===115?.86:gloss===56?.66:gloss===59?.48:0)
-        const spec=(gloss/115)*(.42+.58*ao)
-        const rough=type===1?.042:windowPane?.09:brass?.132:nickel?.128-.068*chrome:.23-.15*chrome
+        // Plate the broad fairings, keeping copper, markings and seals intact.
+        const chrome=camera.chrome*(nickel?1:gloss===56?.88:gloss===59?.79:0)
+        const spec=(gloss/115+.31*chrome)*(.16+.84*ao)
+        const rough=type===1?.042:windowPane?.09:brass?.115:nickel?.105-.055*chrome:.19-.145*chrome
         const rs=rx*lx+ry*ly+rz*lz, refl=max(0,rs)
-        const fresnel=(1-nv)**4
+        const fresnel=(1-nv)**5
         const metallic=windowPane?.45:brass?.56:nickel?.43+.57*chrome:.2+.8*chrome
         // Use the same sphere and tilted ring plane as the backdrop.
         // At the sphere hit N.L = (L.y + distance * R.L) / radius.
@@ -148,29 +149,39 @@ function makeCourier(transfer) {
         let ring=0
         if(distance>0&&distance<2.54&&(limb>0||distance<d)) {
           const q=sqrt(max(0,1+distance*(distance+2*ry)))/radius
-          ring=max(0,1-abs(q-1.35)/(.22+rough))
+          // Resolve a narrow inner rim on polished metal. Satin paint
+          // integrates the same band into the broad dust reflection.
+          const inner=max(0,1-abs(q-1.227)/(.038+rough))
+          ring=.73*max(0,1-abs(q-1.35)/(.22+rough))+.74*inner*inner
         }
         const haze=max(0,1-abs(rx+.32*(ry*co-rz*so)-.09)/(.19+rough))**2
-        const reflection=metallic*(.36+.59*day)*planet
-        const edge=(band*1.68+.75*fresnel+.46*haze+.76*ring)*(.34+.66*metallic)
-        const card=max(0,1-abs(ry+.105-.168*rx)/(.264-.153*chrome))
+        const reflection=metallic*(.18+.55*day)*planet
+        const edge=(band*1.72+.28*haze+.81*ring)*(.34+.66*metallic)
+        const width=.074+.69*rough, offset=ry+.105-.168*rx
+        const card=max(0,1-abs(offset)/width)
+        const polished=nickel?.66+.34*chrome:brass?.52:enamel?.24+.76*chrome:gloss===34?.21:.04
+        // The long blue source falls off toward the planet. Fresnel
+        // strengthens the reflected source only where the sky is visible.
+        const skyLight=ao*(1-.76*planet)*(.39+.61*sky)
+        const rim=skyLight*fresnel*(26+101*polished+87*card)
+        const streak=skyLight*polished*(154*card**3+41*haze)
         // GGX shape with a finite sun disk. Use the derivative at the same
         // half angle for the two rest-space slopes during rasterization.
         const lv=lx*vx+ly*vy+lz*vz
         const hh=max(.001,2+2*lv), nh2=min(1,(nl+nv)**2/hh)
-        const alpha2=(rough*rough+.0085)
+        const alpha2=rough*rough+.0052
         const invD=1/(1-nh2+nh2*alpha2)
-        const highlight=visibility*min(220,(nickel||brass?231:167)*(alpha2*invD)**2)
-        const glint=(highlight+76*edge)*spec
+        const highlight=visibility*(198+114*polished)*(alpha2*invD)**2
+        const glint=highlight*spec, reflectedSky=spec*93*edge+rim+streak
         // Differential of the sun, grazing reflection and planet edge.
         // No mark contains a baked highlight. A change of view reverses
         // the lit side of a fastener or scratch when the key crosses it.
         if(enamel||nickel||brass||gloss===34||gloss===36) {
           const gain=spec*min(780,highlight*4*(1-alpha2)*invD*(nl+nv)/hh)
-          const cardSlope=-Math.sign(ry+.105-.168*rx)*card*card*chrome*ao*535
+          const cardSlope=-Math.sign(offset)*min(770,462*card*card*skyLight*polished/width)
           const limbSlope=-Math.sign(limb)*min(1,band)*spec*362
           const dyReflect=cardSlope+limbSlope
-          const dl=42*sun+gain, dv=gain+2*ny*dyReflect
+          const dl=58*sun+gain, dv=gain+2*ny*dyReflect
           const dx=dl*(lx-nl*nx)+dv*(vx-nv*nx)-2*ny*nx*nv*dyReflect
           const dy=dl*(ly-nl*ny)+dv*(vy-nv*ny)+2*(1-ny*ny)*nv*dyReflect
           const dz=dl*(lz-nl*nz)+dv*(vz-nv*nz)-2*ny*nz*nv*dyReflect
@@ -184,9 +195,9 @@ function makeCourier(transfer) {
             relief[i]=.87*dx+dy+.061*dz
             scoreLight[i]=.15*dx-.08*dy+dz
           }
-          glossLight[i]=min(240,spec*(highlight+.63*edge*76)+chrome*card**3*89)
+          glossLight[i]=min(240,glint+.72*reflectedSky)
         }
-        const silver=chrome*(.22+.78*ao)*(29+52*haze+134*card**3+32*planet+35*ring)
+        const silver=chrome*ao*(11+17*sky+27*ring)
         // Interpolate irradiance after decoding the square-root transfer.
         const heatTransfer=(transfer[start+5]**2*closed+transfer[end+5]**2*open)/255
         const thermal=radiance*(.88*heatTransfer+.046*max(0,min(1,-z-.86)))
@@ -194,15 +205,20 @@ function makeCourier(transfer) {
         const bounce=thermal+cone
         // Split visible sky and planet. A plate hidden from the planet
         // can still collect warm light through the two surface bounces.
-        const ambient=.045+(.248+.275*fill)*ao
-        const coat=.96-.745*chrome
-        const diffuse=(ambient+.72*sun)*coat
+        // Keep the blue return directional. A recessed ivory plate sees
+        // its neighbours through the baked transfer, not an unoccluded sky.
+        const ambient=.044+.13*ao
+        const cool=ao*(.073*sky+.31*fill)
+        const coat=(nickel?.69:brass?.85:.98)*(1-.84*chrome)
+        const diffuse=(ambient+.81*sun)*coat
+        const indirect=.67-.49*chrome
         const r=(transfer[start+1]**2*closed+transfer[end+1]**2*open)/255
         const g=(transfer[start+2]**2*closed+transfer[end+2]**2*open)/255
         const b=(transfer[start+3]**2*closed+transfer[end+3]**2*open)/255
-        R=mesh[k+6]*(diffuse+.046*sun+.085*ground*coat+.69*r)+glint+spec*reflection*155+156*bounce*(1-.71*color)
-        G=mesh[k+7]*(diffuse+.67*g)+glint*.984+spec*reflection*128+(71+42*color)*bounce
-        B=mesh[k+8]*(diffuse-.137*sun-.052*ground*coat+.63*b)+glint*1.054+spec*(reflection*97+32*band)+17*(ao-ground)+184*bounce*color
+        const planetLight=spec*reflection
+        R=mesh[k+6]*(diffuse+coat*(.44*cool+.071*ground)+indirect*r)+glint+reflectedSky*.76+planetLight*146+156*bounce*(1-.71*color)
+        G=mesh[k+7]*(diffuse+coat*(.89*cool-.047*sun)+indirect*g)+glint*.94+reflectedSky*.98+planetLight*126+(71+42*color)*bounce
+        B=mesh[k+8]*(diffuse+coat*(1.52*cool-.152*sun-.036*ground)+indirect*b)+glint*.84+reflectedSky*1.21+planetLight*103+9*(ao-ground)+184*bounce*color
         if(type===1) {
           // Quartz (n ≈ 1.46). Reflect the limb and key on the near wall.
           // The alpha of the transmitted backing is carried in the unused
@@ -229,25 +245,18 @@ function makeCourier(transfer) {
         } else if(windowPane) {
           // The sun reflected by the angled glass was bleaching the
           // entire cockpit. Keep the Fresnel lobe narrow and resolve the cabin.
-          const shine=14*edge+39*refl**88*visibility
+          const shine=14*edge+11*fresnel+39*refl**88*visibility
           R=mesh[k+6]*.48+shine+5*sky
           G=mesh[k+7]*.53+shine+16*sky
           B=mesh[k+8]*.59+shine+27*sky
         } else {
+          if(brass){
+            // Copper absorbs blue at normal incidence, approaching a
+            // neutral reflection at grazing angles on the hot petals too.
+            const warm=(1-fresnel)*(.74*reflectedSky+.52*glint+87*planetLight)
+            R+=.16*warm;G-=.21*warm;B-=.63*warm
+          }
           if(forward){
-            if(brass){
-              // Absorption in the conductor tints the reflected environment.
-              const warm=spec*(reflection*88+edge*39)
-              R+=.17*glint+warm*.46
-              G-=.15*glint+.27*warm
-              B-=.51*glint+.68*warm
-            } else if(nickel||enamel){
-              // Keep a narrow reflected sky above the warm limb, even on
-              // the default painted finish. Hide the strip under overhangs.
-              const strip=max(0,1-abs(limb-.115)/rough)
-              const light=ao*(nickel?1:.31)*(1+.37*chrome)*(23*strip*strip+18*card**3)
-              R+=.75*light;G+=.97*light;B+=1.27*light
-            }
             if(cabin){
               // The light bake sees the panes as closed. Add the local
               // instrument wash under the sill and a warm cabin practical.
@@ -403,7 +412,10 @@ function makeCourier(transfer) {
               primer=red?flake*lit*94:0
               const normal=-stock.sv[uv]*slopeLight-stock.su[uv]*along
               const lobe=((milled?.231:.348)-stock.rough[uv])*specular
-              const tint=stock.pigment[uv]*(red?95:142)*lit
+              // A worn lip exposes polished stock. It catches a moving
+              // light even when the adjacent flat paint is matte.
+              const bare=flake*specular*(milled?.10:.24)
+              const tint=stock.pigment[uv]*(red?75:milled?81:119)*lit+bare
               grain=tint+min(56,max(-61,normal+2.4*lobe))
             }
             depth[n]=z;

@@ -229,7 +229,7 @@ $('scrub').oninput=e=>seek(+e.target.value)
 cuts.forEach(el=>el.onclick=()=>seek(+el.dataset.frame))
 document.addEventListener('visibilitychange',()=>{ if(document.hidden && playing) stop(true) })
 document.addEventListener('keydown',e=>{
-  if(exploring||e.metaKey||e.ctrlKey||e.altKey||e.target.tagName==='SELECT')return
+  if($('dock').open||exploring||e.metaKey||e.ctrlKey||e.altKey||e.target.tagName==='SELECT')return
   switch(e.code){
     case 'Space': play();break
     case 'KeyM': mute();break
@@ -268,7 +268,7 @@ $('bake').onclick=async()=>{
   clearCache()
   $('bake').textContent='Cancel'
   $('save').hidden=true
-  for(const el of [...cuts,$('retro'),$('chrome'),$('quality'),$('scrub'),$('play'),$('lab')]) el.disabled=true
+  for(const el of [...cuts,$('retro'),$('chrome'),$('quality'),$('scrub'),$('play'),$('lab'),$('inspect')]) el.disabled=true
   const quality=$('quality').value
   const single=quality!=='film' && quality!=='fine'
   const [w,h,samples]={proof:[960,416,4],still:[1920,832,16],reference:[1920,832,16],
@@ -309,7 +309,7 @@ $('bake').onclick=async()=>{
     rendering=false
     $('bake').textContent='Render with Loft'
     $('save').hidden=!film && !still
-    for(const el of [...cuts,$('retro'),$('chrome'),$('quality'),$('scrub'),$('play'),$('lab')]) el.disabled=false
+    for(const el of [...cuts,$('retro'),$('chrome'),$('quality'),$('scrub'),$('play'),$('lab'),$('inspect')]) el.disabled=false
     time(frame)
     if(!still) draw(frame)
     else if(cancel || !single) {

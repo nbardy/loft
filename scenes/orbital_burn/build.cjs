@@ -31,9 +31,10 @@ const scoreHash = createHash('sha256').update(read(out+'/score.wav')).digest('he
 const transfer=require('./transfer.cjs')(require('./mesh.js')())
 write(out+'/transfer.bin',transfer)
 const embed = v=>gzipSync(v,{level:3}).toString('base64')
-const data = 'const data = '+JSON.stringify({scoreHash,transfer:embed(transfer),weather:embed(rgb),program:embed(JSON.stringify({plan,slots,pairs:text('pairs.wgsl')})),
+const data = 'const data = '+JSON.stringify({scoreHash,
+  bay:['dock-light.glsl','bay.glsl','inspection.vert','inspection.frag','apron.frag'].map(text),transfer:embed(transfer),weather:embed(rgb),program:embed(JSON.stringify({plan,slots,pairs:text('pairs.wgsl')})),
   swarm:embed(JSON.stringify({plan:swarm,draw:text('ember.wgsl')+text('lantern.wgsl')}))})
-const scripts = ['weather','fireflies','sparks','../../stdlib/audio/spatial/propagation','sound','horizon','mesh','pose','alloy','hull','preview','webgpu','player','swarm-gpu','lab'].map(name=>text(name+'.js'))
+const scripts = ['weather','fireflies','sparks','../../stdlib/audio/spatial/propagation','sound','horizon','mesh','pose','alloy','hull','preview','webgpu','player','swarm-gpu','lab','gear','hangar'].map(name=>text(name+'.js'))
 const html = text('theater.html').replace('<!--FILM-->',()=>[data,...scripts].map(js=>'<script>\n'+js+'\n</script>').join('\n'))
 write(out+'/index.html',html)
 console.log(out+'/index.html',Buffer.byteLength(html),'bytes')
