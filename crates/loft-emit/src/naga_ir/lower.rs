@@ -197,7 +197,37 @@ impl<'p, 'a> ModuleLowerer<'p, 'a> {
         Ok(())
     }
 
+    // Raw helpers already have WGSL bodies. Parse just the reachable ones
+    // first, then emit the typed callers directly into that same Naga arena.
+    fn import_raw(&mut self, root: &FnDecl) -> Res<()> {
+        use crate::emit::{Emitter, reachable};
+        let mut emit = Emitter::new(self.p, self.types);
+        let mut code = String::new();
+        let mut names = BTreeMap::new();
+        for f in reachable(self.p, &[root], &[]).0 {
+            if let Some(raw) = &f.raw {
+                let symbol = fn_symbol(&f.name.name);
+                code.push_str(&emit.signature(f, &symbol));
+                code.push_str(&raw.body);
+                code.push('\n');
+                self.out.spans.source_prefix(code.len(), f.name.span);
+                names.insert(symbol, &f.name);
+            }
+        }
+        if names.is_empty() { return Ok(()); }
+        let module = naga::front::wgsl::parse_str(&code).map_err(|e| {
+            let span = e.labels().find_map(|(s, _)| self.out.spans.origin(s)).unwrap_or(root.name.span);
+            error(span, e.message())
+        })?;
+        for (h, f) in module.functions.iter() {
+            let name = f.name.as_ref().and_then(|n| names.get(n)).ok_or_else(|| error(root.name.span, "undeclared shader helper"))?;
+            self.functions.insert(name.name.clone(), h);
+        }
+        self.out.module = module;
+        Ok(())
+    }
     pub fn bake(&mut self, decl: &BakeDecl) -> Res<u32> {
+        self.import_raw(&decl.texel)?;
         let (f, at) = (&decl.texel, decl.texel.name.span);
         let (dim, arrayed, coord_ty) = match decl.dim {
             TexDim::D2(..) => (ImageDimension::D2, false, Ty::VecN(2)),

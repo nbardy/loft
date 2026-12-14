@@ -15,6 +15,8 @@ pub struct SpanTable(Vec<Span>);
 
 impl SpanTable {
     pub fn origin(&self, span: IrSpan) -> Option<Span> { self.0.get(span.to_range()?.start).copied() }
+    // Imported WGSL spans are byte offsets. Start synthetic ranges after them.
+    pub(super) fn source_prefix(&mut self, end: usize, source: Span) { self.0.resize(end, source); }
     pub(super) fn record(&mut self, source: Span) -> IrSpan {
         if source == Span::NONE { return IrSpan::UNDEFINED; }
         let start = self.0.len() as u32;

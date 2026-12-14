@@ -397,6 +397,23 @@ kernel read_bake(dst: [Cell], n: u) allow(atomics) {
 }
 
 #[test]
+fn baked_texture_keeps_shared_raw_helpers_without_importing_unrelated_bodies() {
+    let source = r#"
+fn stripes(x: f) -> f = wgsl(x: f) -> f { return fract(x * 8.0); }
+fn other(x: f) -> f = wgsl(x: f) -> f { return sin(x); }
+fn ink(uv: v2) -> f = stripes(uv.x) + stripes(uv.y)
+bake_tex Mask 8x8 r16float on load mips(false) (uv: v2) { ink(uv) }
+"#;
+    let modules = [parse(0, source, &mut 0).unwrap()];
+    let p = Prog::index(&modules).unwrap();
+    let out = lower_bake_module(&p, &checked(&p), p.bakes["Mask"]).unwrap();
+    validate(&out);
+    let names: Vec<_> = out.module.functions.iter().filter_map(|(_, f)| f.name.as_deref()).collect();
+    assert_eq!(names.iter().filter(|n| **n == "loft_user_stripes").count(), 1);
+    assert!(!names.contains(&"loft_user_other"));
+}
+
+#[test]
 fn bake_module_writes_storage_image_and_resource_type_helpers() {
     let source = r#"
 bake_tex Mask 8x8 rgba8unorm on load mips(false) (uv: v2) { vec4f(uv, 0.0, 1.0) }
