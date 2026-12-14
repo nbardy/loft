@@ -126,3 +126,40 @@ The shader fixes the view dimension. Its image must sample single-sample float v
 and support filtering when paired with the sampler. The runner creates the sampler
 with linear filtering and either `repeat` or `clamp` addressing. Both inputs are read-only
 and retain their IDs across passes in one bundle.
+
+## A banked camera and an open shutter
+
+Build a `loft_postfx::camera::CameraRayBasis` once for the eye and the view direction. Use
+`with_up(up)` for a tilted horizon. It returns `None` when the hint cannot specify roll.
+`projection(near, far, shift)` and `to_mat4()` then use the same axes. The projection puts
+the optical axis at `shift` in NDC, positive to the right and up. To reconstruct a primary
+ray, multiply the ray matrix by `vec4(ndc - shift, 0, 1)`. Keep the world eye separate.
+
+Three bits in `PbrFrame.limits.w` affect the last passes. Leaving them clear preserves the
+standard display path.
+
+| Bit | When to set it |
+| --- | --- |
+| 11 | Clip history in luminance and chroma to preserve hue around saturated highlights. |
+| 16, `loft_postfx::postfx::LINEAR_HDR` | Send scene radiance to an RGBA16F target. Composite overlays in linear light and grade once with `encode_linear`. |
+| 17 | The G-buffer removed the jitter delta from motion. Reproject history on the fixed pixel grid. Trust depth across a stationary silhouette only when both frames mark the surface still. |
+
+For a finite exposure, set bit 16 and disable history reuse between rays. Render each
+sample to `post.scene_view()` in order. The postprocessor integrates equal amounts of
+time, including intervals with zero radiance.
+
+```rust
+for i in 0..count {
+    render_sample(i, post.scene_view(), &mut encoder);
+    if post.accumulate(&device, &mut encoder, i, count) {
+        post.encode_linear(&queue, &mut encoder, &output, is_srgb);
+    }
+}
+```
+
+Choose a count from 1 through `AgxBloomPostFx::MAX_SAMPLES` (256). One sample bypasses
+the sum. Samples 2–16 need one RGBA16F target and longer exposures need two. Each target
+adds 8 bytes per pixel, 63.28 MiB at 3840 × 2160. The first pass accumulates RGB and
+weight scaled by 1/16. The next pass applies the same scale to groups of up to 16 samples.
+Division happens once, so the seventeenth sample contributes exactly one seventeenth
+of the weight. Sample zero starts a new exposure even after a partial capture.
