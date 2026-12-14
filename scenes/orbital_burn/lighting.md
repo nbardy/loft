@@ -31,11 +31,30 @@ Under the hangar lights, brushed plates stretch the highlights across the grain.
 
 **High aft** starts the hangar at the high study’s yaw, pitch, roll and camera distance. The landing gear needs a little extra space under the ship. Cold light through the aft hatch outlines the rolled metal, with a softer blue return on the apron. Rotate down to **Three-quarter** to see how the floor cuts off that reflection. This is a live WebGL view with no movie compression.
 
-**High orbit** and **Low orbit** are marks on the flight camera at 5.29 and 5.87 seconds. At the higher angle, the strong sun rakes across the dorsal panels and the planet reflects blue under the near pod. Backlit gas separates both nozzles from the cloud layer. As the ship banks, the sky exposure grows from zero to 104 ms. Only the planet moves through that shutter. The hull keeps the same four staggered coverage samples per pixel as the other mesh shots.
+**High orbit** and **Low orbit** are separate lighting studies. They sample the simulation at 5.29 and 5.87 seconds with their own cameras. At the higher angle, the strong sun rakes across the dorsal panels and the planet reflects blue under the near pod. Backlit gas separates both nozzles from the cloud layer. As the ship banks, the sky exposure grows from zero to 104 ms. Only the planet moves through that shutter. The hull keeps the same four staggered coverage samples per pixel as the other mesh shots.
 
-For the reference still, [the study](../../tools/loft-verify/serenity-tracking.cjs) draws the moving sky at successive times and averages the results in linear display light. The [movie](preview.js) projects the planet’s rotational velocity at each pixel and filters along the resulting path in up to three passes of four taps. Both draw the sharp hull after the sky. The optional [field render](camera.wgsl) uses the same camera marks and coasting jets with its own ray and shutter sampling.
+For the reference still, [the study](../../tools/loft-verify/serenity-tracking.cjs) draws the moving sky at successive times and averages the results in linear display light. The [movie](preview.js) projects the planet’s rotational velocity at each pixel and filters along the resulting path in up to three passes of four taps. Both draw the sharp hull after the sky. In the film the sky shutter rises to 60 ms as the pods appear. The optional [field render](camera.wgsl) follows the same flight path, with its own ray and shutter sampling.
 
-**Iris to Escape** is one camera move. Between 8.8 and 12.4 s the lens pulls away from the nozzle as the drive opens. The view and audio pickup ease toward the launch position together. The earlier cut moved the near pod 229.09 pixels between frames 509 and 510 at 48 fps. It now travels 3.25 pixels across the same interval. The nozzle displacement fell from 119.21 to 0.12 pixels. These are projected points on a 1200 × 520 frame.
+## One continuous take
+
+Follow the same ember through the second pulse and watch the nozzle rim grow into view at the corners. The camera faces forward for the first 5.52 seconds. It then rises over the engine while the arms open. At about 10.3 seconds it reaches a high rear view of the whole ship. The drive lights at 13 seconds. The ship accelerates away from the camera, leaving the pressure wave behind.
+
+The [mesh preview](preview.js) and [field pass](camera.wgsl) measure signed distance to the nozzle lip at z = −2.252. The eye starts at −2.19. At four seconds the eye is 0.031 units behind the lip, so the projected opening still covers all four corners. For the next two seconds, distance grows exponentially from 0.031 to 0.563. The curves on either side match the endpoint velocities. The ship and the camera share a single clock. The high and low orbit studies and the cockpit inspection remain accessible from the gallery.
+
+The [continuity check](../../tools/loft-verify/serenity-tracking.cjs) follows both pods, the drive and the bow at 48 Hz, including either side of the former cuts. On a 1200 × 520 frame, the near pod moved 0.65, 0.18 and 1.19 pixels across the former cuts at 3, 4⅓ and 6 seconds. At 10.625 seconds it moved 0.23 pixels. A projected point can lie outside the frame.
+
+The decoded weathered film shows the same change. Downsample each frame to 600 × 260 with area filtering, compute luma with RGB weights 0.299, 0.587 and 0.114, then average the absolute difference from the preceding frame over the image. The figures below are 8-bit levels. Bright fireflies, cloud motion and the four-second change in sampling resolution can also move this number. Use it to locate sudden edits and check those frames by eye.
+
+| Frame at 48 fps | Time | Earlier film (7117d286) | Continuous take |
+| ---: | ---: | ---: | ---: |
+| 144 | 3 s | 49.15 | 3.10 |
+| 192 | 4 s | 19.32 | 2.78 |
+| 208 | 4⅓ s | 38.02 | 1.74 |
+| 288 | 6 s | 56.27 | 3.10 |
+
+Through the bank, the change at frame 510 (10.625 s) is 6.71 levels. Its two neighbors measure 6.39 and 6.64. The camera moves faster there than it did in the previous take, with continuous motion across the frame.
+
+Tracking the pod alone missed a cropped arm. Projecting every vertex at 289 poses between 7 and 13 seconds caught the tip extending 23.2 pixels below the frame at 9.17 seconds. The revised lens opens a little wider through the bank and aims lower until the tips clear. The minimum border is now 20.5 pixels on the 1200 × 520 preview grid. This measurement uses the moving mesh including the skids. The field render uses the same lens with slightly different geometry.
 
 After [building the player](README.md#reproduce), run the following from the checkout root.
 

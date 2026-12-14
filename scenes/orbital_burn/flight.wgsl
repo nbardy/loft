@@ -78,8 +78,15 @@ fn filmSample(uv:vec2f,t:f32)->FilmSample {
     setup(t);
     setupDrive(t);
     let incoming=viewRay(uv);
-    if t<3.0 {
-        let light=intakeLight(incoming)+firelight(uv,incoming,1.e6,0.);
+    // The camera passes through the nozzle while the aperture covers
+    // the frame. Keep the open bore and the outer field on the same ray.
+    var through=0.;
+    if !bareFlight() && t<7.15 && incoming.z>0. {
+        let lip=cam.eye.xy+incoming.xy*((-2.252-cam.eye.z)/incoming.z);
+        if t<4. || dot(lip,lip)<sq(.080) {through=1.-smoothstep(5.55,7.15,t);}
+    }
+    if through==1. {
+        let light=intakeLight(incoming)+firelight(uv,incoming,1.e6,-1.);
         return FilmSample(light,vec3f(0.),0.,0.,0.,0.);
     }
     let shock=waveGeometry(incoming);
@@ -143,7 +150,12 @@ fn filmSample(uv:vec2f,t:f32)->FilmSample {
     // At film quality give moving polished metal at least two pairs.
     let metal=select(0.,.06,hit && chromeAmount>.5 && options.w>0.);
     let risk=max(max(metal,wave),filmRisk(cone,normal,rd,hit));
-    return FilmSample((color+plume)*iris,normal,region,travel,travel*pixelAngle(),risk);
+    var result=(color+plume)*iris;
+    if through>0. {
+        let light=intakeLight(incoming)+firelight(uv,incoming,1.e6,-1.);
+        result=mix(result,light,through);
+    }
+    return FilmSample(result,normal,region,travel,travel*pixelAngle(),risk);
 }
 fn legacyOffset(pixel:vec2u,i:i32,count:i32)->vec3f {
     if count==1 {return vec3f(0);}
@@ -161,16 +173,12 @@ fn expose(px:vec4f,stop:i32)->vec4f {
     chromeAmount={{POLISH}}();
     let samples=clamp(i32(options.x),1,16);
     let elapsed=clamp(frame.eye.w,0.,18.);
-    // A bare schedule has no interior plate. Use its entire opening shot
-    // for the exterior orbit, preserving the later iris and launch cues.
-    let clock=select(elapsed,3.0+.5*elapsed,bareFlight() && elapsed<6.);
+    // A standalone schedule has no polar atlas. Begin outside the port
+    // and join the same trajectory with unchanged velocity at 10.4 s.
+    let clock=select(elapsed,elapsed+6.*sq(max(0.,1.-elapsed/10.4))*(1.+.5*elapsed/10.4),bareFlight());
     opaqueKey=true;
-    // Keep the shutter within one edit so a cut is never a cross-dissolve.
-    var left=select(select(0.,3.0,clock>=3.0),6.,clock>=6.);
-    var right=select(select(2.99999,5.99999,clock>=3.0),18.,clock>=6.);
-    if clock>=3. && clock<6. {
-        if clock<104./24. {right=104./24.-.00001;} else {left=104./24.;}
-    }
+    let left=0.;
+    let right=18.;
     exposure=filmAdvance(vec2u(px.xy),uv,1./size.y,clock,options.w/24.,
                         vec2f(left,right),samples,i32({{QUALITY}}()),exposure,stop);
     if exposure.complete==0u {return vec4f(0);}

@@ -6,8 +6,8 @@ const {resolve,join}=require('node:path')
 const {pathToFileURL}=require('node:url')
 const assert=require('node:assert/strict')
 
-const frames=[12,21,45,46,58,67,69,71,72,79,96,110,144,184,205,213,215,224,230,247,258,270,298,307,315,326]
-const sheet=[12,69,79,110,205,224,247,298,315,326]
+const frames=[12,21,45,46,58,67,69,71,72,79,95,96,97,101,110,124,133,144,169,184,192,205,213,215,224,230,247,258,270,298,307,315,326]
+const sheet=[12,69,101,110,133,169,205,247,315,326]
 const out=resolve('out/serenity-ultra')
 
 async function study() {
@@ -23,7 +23,7 @@ async function study() {
     page.on('console',m=>{if(m.type()==='error') console.error(m.text())})
     await page.evaluate(async()=>{await ready;if($('play').disabled) throw Error($('status').textContent)})
     const scrub=page.locator('#scrub')
-    assert.equal(await scrub.inputValue(),'247','Unexpected poster frame')
+    assert.equal(await scrub.inputValue(),'12','Unexpected poster frame')
     const board=await page.evaluateHandle(()=>{
       const c=document.createElement('canvas')
       c.width=1236;c.height=1372
@@ -90,13 +90,13 @@ async function study() {
       }
       return {centers,peakBytes,candidates,pairs}
     }))
-    const poster=await sample(247,'retro')
+    const poster=await sample(12,'retro')
     const reference=new Map()
     for(const i of frames) {
       await seekTo(i)
       reference.set(i,await sample(i,'retro',true))
     }
-    assert.equal(reference.get(247),poster,'Poster changed on re-seek')
+    assert.equal(reference.get(12),poster,'Poster changed on re-seek')
     assert.equal(new Set(reference.values()).size,frames.length,'Duplicate study frames')
     await seekTo(213)
     assert.equal(await sample(213,'retro'),reference.get(213),'Reverse seek changed weathering')
@@ -207,7 +207,7 @@ async function study() {
     await page.waitForSelector('#lab-panel:visible')
     await page.waitForFunction(()=>+document.querySelector('#population').textContent>=5)
     await lab.click()
-    assert.equal(await sample(247,'retro'),poster,'Opening the lab directly changed the poster')
+    assert.equal(await sample(12,'retro'),poster,'Opening the lab directly changed the poster')
     assert.deepEqual(errors,[])
     writeImages()
     console.log('Both finishes and bidirectional seeks verified. Wrote',frames.length+3,'WebPs to',out)

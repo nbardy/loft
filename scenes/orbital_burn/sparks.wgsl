@@ -35,9 +35,15 @@ fn setupDrive(t:f32) {
     for(var j=0u;j<8u;j++) {flyLight[j]=driveValue(4u+j);}
 }
 fn intakeLight(rd:vec3f)->vec3f {
-    let xy=rd.xy+vec2f(1.e-8,0.);
+    let retreat=max(0.,-2.19-cam.eye.z);
+    let seat=cam.eye.xy+rd.xy*((-1.355-cam.eye.z)/max(.001,rd.z));
+    let xy=seat+vec2f(1.e-8,0.);
     let u=fract(atan2(xy.y,xy.x)*.159154943);
-    let row=min(510.999,atan2(length(xy),rd.z)/.00245);
+    let q=length(rd.xy)/max(.001,rd.z);
+    var slope=length(xy)/.835;
+    if length(xy)>.434 && burn.x<=5.52 {slope=q*.434/max(.001,.434-q*retreat);}
+    let theta=atan(slope);
+    let row=select(theta,1.14+.111*tanh((theta-1.14)/.111),theta>1.14)/.00245;
     let x=u*2048.;
     let j=u32(row)*2048u+(u32(x)&2047u);
     let h=u32(row)*2048u+((u32(x)+1u)&2047u);
@@ -58,7 +64,8 @@ fn firelight(uv:vec2f,rd:vec3f,depth:f32,region:f32)->vec3f {
     let words=(Swarm[0]+31u)/32u;
     let start=occupied+512u+words*cell;
     let eye=cam.eye-cam.position;
-    let rayPx=select(project(cam.eye+rd),uv,burn.x<3.)*size.y*vec2f(1,-1);
+    let inside=burn.x<4. || region<0.;
+    let rayPx=select(project(cam.eye+rd),uv,inside)*size.y*vec2f(1,-1);
     let glass=region==7. && (eye.z+rd.z*depth)>-2.11;
     var light=vec3f(0.);
     for(var k=0u;k<words;k++) {
@@ -93,7 +100,6 @@ fn firelight(uv:vec2f,rd:vec3f,depth:f32,region:f32)->vec3f {
             let z=dot(delta,cam.front);
             if z<.02 {continue;}
             let id=f32(tag);
-            let inside=burn.x<3.;
             let behind=dot(rd,delta)>depth;
             if behind && (!glass || lava>0. || z>depth+.86) {continue;}
             let zoom=size.y/(z*cam.tangent);

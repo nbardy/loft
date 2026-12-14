@@ -17,3 +17,11 @@ In the top 1,350 rows of the 4,608-pixel-wide Bonfire Sparks original, above the
 | 240–255 | 3.33% | 254, 185, 105 |
 
 Compare these colors after tone mapping. The brightest band is pale amber on average. Reserve white for small highlights. The area fractions depend on framing and exposure.
+
+## Glass under load
+
+[The Edison bulb study](https://preview.redd.it/edison-light-bulbs-v0-owakgxyxzpdb1.png?width=1024&format=png&auto=webp&s=9f90ac431d32e63982a16b4f36b37b4f69a07573) shows a small white center, a wider amber shoulder, a broken reflection on the far wall and two cooler reflections on the near wall. The local reference is `out/serenity-forge/reveal/edison.png` (1024 × 1024, SHA-256 `f01e2cef2bdab64b63606117647a60a018ac5be5564245e41e0a6d8b3a340b9d`). The photo is a lighting reference only. It is absent from the bundle.
+
+In the chamber the fireflies retain their own outlines, clock phases and moving hot spots. Each hot spot has a bent secondary reflection inside its existing sprite. The polar atlas stores how strongly a folded patch of glass returns the light. The four radial and eight angular samples of the live swarm drive that return each frame. Cool sky reflections remain on the front surface between waves. This is a bounded approximation of the optics.
+
+The [gallery slider](../../design_docs/screen_studies/index.html#embers) holds the lens and population fixed at 2.875 seconds. In the [first 72 preview frames](../../tools/loft-verify/serenity-embers.cjs), mean warm chroma at the core rose from 12.90 to 20.77 levels after the glass study. Beyond half a frame height from the center it rose from 0.53 to 1.24. This metric sums red minus blue only where red ≥ green ≥ blue, then divides by all pixels in the region. It measures the distribution of warm light in the uncompressed preview. For the core, use a radius of 20% of the frame height.

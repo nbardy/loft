@@ -63,7 +63,7 @@ async function main() {
   await p.keyboard.press('Minus');await shot('zoom')
   await p.keyboard.press('Escape')
   await p.waitForSelector('#dock',{state:'hidden'})
-  assert.equal(await p.locator('#scrub').inputValue(),'247')
+  assert.equal(await p.locator('#scrub').inputValue(),'12')
   assert.equal(await p.locator('#retro').getAttribute('aria-pressed'),'true')
   await p.click('#inspect');await p.click('#dock-close')
   assert.deepEqual(errors,[])

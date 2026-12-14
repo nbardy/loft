@@ -1,8 +1,8 @@
 # Serenity Ultra sound
 
-Start with **Inside** and press **Play**. Follow the quick attacks from the shaft into the walls, then listen for the change in perspective at the bridge cut. **Iris** exposes the gears and the air leaving the throat. At the jump, a pressure front reaches the hull first. The airborne jet trails it and falls in pitch as its source recedes.
+Start with **Inside** and press **Play**. Follow the quick attacks from the shaft into the walls, then listen for the glass receding as the camera clears the nozzle. **Iris** exposes the gears and the air leaving the throat. At the jump, a pressure front reaches the hull first. The airborne jet trails it and falls in pitch as its source recedes.
 
-The film uses a fictional hull pickup plus a virtual chase microphone. The low mechanical vibration stays attached to the craft across camera cuts. Sounds outside the ship and the two high notes left in the wake are cinematic cues. Nothing here assumes that sound travels across a vacuum.
+The film uses a fictional hull pickup plus a virtual chase microphone. The low mechanical vibration stays attached to the craft through the pullback. Sounds outside the ship and the two high notes left in the wake are cinematic cues. Nothing here assumes that sound travels across a vacuum.
 
 ## Reuse the propagation model
 
@@ -30,8 +30,8 @@ The film uses this portable renderer for both the offline encode and Web Audio f
 ## What drives the mix
 
 - **Chamber** — The same 96 Hz trajectories drive light and sound. A brightness crossing of 0.65 starts a 30 ms fracture whose gas cavity drops in pitch. The birth ID and tick set the fine timing. A neighbor's retirement cannot retrigger a surviving spark. Only the first tick of each contact excites the two quartz modes. The glass rings down while a short vent opens behind the impact.
-- **Bridge** — The camera's rolled axes place sources at each ear. A bulkhead obstructs the air path while structure-borne pressure still excites the 48 and 92 Hz frame modes. The rotor, duct, servo and latch stops read the measured heat, pressure, travel and valve opening. The four release and stop pairs fire on travel thresholds.
-- **Iris and escape** — The ports at z = −1.79 and −1.91 generate independent turbulence. Putting all the air at one point caused a 14.2 dB mono cancellation near 6.25 kHz in this shot. Spreading the source across the aperture reduced the strongest measured coherent notch to 0.88 dB. The loaded feed limits the air admitted by simultaneous flashes. As the lens pulls away from 8.8 to 12.4 seconds, the microphone moves from the throat to the camera. The mixer adjusts distance gain at 96 Hz and preserves the travel time and filter history through the old cut at 10.625 seconds.
+- **Throat** — The camera’s rolled axes place sources at each ear. The 48 and 92 Hz frame modes carry structure-borne pressure. The rotor, duct, servo and latch stops read the measured heat, pressure, travel and valve opening. The four release and stop pairs fire on travel thresholds.
+- **Iris and escape** — The ports at z = −1.79 and −1.91 generate independent turbulence. Putting all the air at one point caused a 14.2 dB mono cancellation near 6.25 kHz in this shot. Spreading the source across the aperture reduced the strongest measured coherent notch to 0.88 dB. The loaded feed limits the air admitted by simultaneous flashes. The microphone follows the camera from inside the bulb. Distance continuously controls sensitivity, the balance between the chamber and the surrounding air, and the amount of high-frequency loss. The mixer preserves travel time and filter history through the entire pullback.
 - **Jump** — A 400 ms hush clears the four diffuse return paths. Three releases at 13, 13.147 and 13.392 seconds each have a compression and rarefaction that excite the 38, 69 and 113 Hz mounts. The free jet runs on its own moving path. The final chord fades with the wake.
 
 The separation of structural and airborne sound follows the racing cockpit model and [Loft engine voice](../../tools/loft-audio/src/voices/engine.rs). The staggered pressure releases and independently excited body modes follow the [volcano voice](../../tools/loft-audio/src/voices/volcano.rs). Here the releases are compact analytic pulses. No recorded engine samples are included.
@@ -49,16 +49,16 @@ uv run --script tools/loft-verify/serenity-audio.py out/orbital_burn/score.wav
 
 Append the two movie paths to the last command to verify the decoded audio, timing and waveform match. The Node test catches swapped ears, a lost leading impulse, incorrect attenuation and doubled Doppler. A 440 Hz tone moving radially at 34.3 m/s measured 490 Hz approaching and 400 Hz receding over a 400 ms counting window.
 
-The 864,000-frame stereo master measured −21.7 LUFS integrated, −1.80 dBTP, 0.842 channel correlation, 0.193 maximum step and zero flat tops or high-frequency click groups. The crest factors in the chamber, iris, escape and jump windows were 14.2, 14.6, 12.9 and 14.0 dB. Including the quiet breaks and fading wake, the whole film measured 21.0 dB. Both 192 kb/s AAC movie tracks decoded to −21.8 LUFS and −1.65 dBTP. Left and right waveform correlations against the master were 0.99819 and 0.99795.
+The 864,000-frame stereo master measured −22.6 LUFS integrated, −1.79 dBTP, 0.840 channel correlation and 0.159 maximum step. The meter found 0 flat tops and 0 high-frequency click groups. The chamber, throat, iris, escape and jump had crest factors of 14.2, 15.0, 14.4, 12.2 and 14.9 dB. With the quiet breaks and fading wake the whole film measured 21.9 dB. Both 192 kb/s AAC tracks decoded to −22.7 LUFS and −2.17 dBTP. Left and right waveform correlations against the master were 0.99811 and 0.99797.
 
 The old drive concentrated most of its power below 120 Hz. The new mix keeps the low pressure pulse while giving the frame modes and turbine more space. These figures compare the uncompressed masters at the same sample rate.
 
 | Measurement | Earlier version (`3f4692aa`) | Revised |
 | --- | ---: | ---: |
-| Overall loudness | −20.6 LUFS | −21.7 LUFS |
-| Power from 20 to 120 Hz | 79.84% | 61.47% |
-| Power from 120 to 400 Hz | 12.62% | 25.49% |
-| Power from 1.8 to 8 kHz | 1.81% | 3.96% |
-| Jump crest factor | 12.0 dB | 14.0 dB |
+| Overall loudness | −20.6 LUFS | −22.6 LUFS |
+| Power from 20 to 120 Hz | 79.84% | 60.93% |
+| Power from 120 to 400 Hz | 12.62% | 26.23% |
+| Power from 1.8 to 8 kHz | 1.81% | 3.99% |
+| Jump crest factor | 12.0 dB | 14.9 dB |
 
 These are meter results. For a listening check, match loudness first. Switch between the two versions during the first wave, listen to the iris in mono and on headphones, then compare the hush and the first pressure front at the jump.

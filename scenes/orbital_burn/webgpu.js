@@ -108,10 +108,10 @@ async function makeFilm({plan,slots,pairs}, weather, width, height, samples, chr
         // A dense spark field plus a full 16-sample still can lose the
         // device on Metal in one draw. Bound each submission, keeping
         // pixel coordinates, the HDR target and the final bloom intact.
-        const fieldInView=t>=3 && t<14.575
+        const fieldInView=t>=4 && t<14.575
         // At the iris a single tile can contain both the entire swarm and
         // its reflections. Limit the worst tile, not the average frame.
-        const budget=fieldInView ? (t>=6 && t<10.625?32:96)*1024 : 256*1024
+        const budget=fieldInView ? (t>=4 && t<9.5?32:96)*1024 : 256*1024
         const tiled=split || target==='ColorHdr' && width*height*n>budget
         const rows=tiled ? 32 : height
         const cols=split ? 128 : tiled ? 32*Math.max(1,Math.floor(budget/(32*rows*n))) : width

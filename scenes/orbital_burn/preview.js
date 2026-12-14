@@ -9,51 +9,35 @@ function orbitCamera(t,width,height,drive=driveAt(t)) {
   const dz=launch*launch*(9+52*launch**3), orbit=.089*min(t,13)+.054*max(0,t-13)
   const sun=[-.73,.44*cos(orbit)+.567*sin(orbit),.567*cos(orbit)-.44*sin(orbit)]
   const norm=hypot(...sun)
-  // Pass both tracking marks with nonzero angular velocity. Widen
-  // on approach to hold the near nozzle inside the lower frame.
-  const uBank=(t-5.29)/.58, bank=.32*uBank+.68*smooth(0,1,uBank)
-  let yaw=-2.063+.273*bank, elevation=.596+.028*bank
-  let view=2.66+.07*bank+.244*min(0,uBank)**2, range=9.1
-  let aim=[0,-.04,-.14], roll=.075+.313*bank
-  if (t<3.0) {
-    const q=t/3
-    yaw=PI; elevation=0; range=1
-    aim=[0,0,-1.19]; roll=-.17+.32*q
-    view=1.19+.52*q
-  }
-  if (t>=3 && t<104/24) {
-    const u=(t-3)*.75
-    yaw=-.19-.76*u; elevation=.82-.36*u
-    aim=[-.05*u,.446-.086*u,1.925-.415*u]; roll=-.085+.135*u
-    range=3.35+.95*u; view=.62+.61*u
-  }
-  // Ease out of the close arc while easing into the chase. Integrating
-  // two seventh-power speed ramps preserves both endpoint velocities.
-  // Each arc advances only 3.6/8 s in the overlap, so yaw never reverses.
-  const q=clamp((t-8.8)/3.6), pull=q*q*(3-2*q)
-  if (t>=6) {
-    const close=min(t,8.8)+.45*(1-(1-q)**8)
-    const u=(close-6)/4.625
-    yaw=-1.635-.694*u
-    elevation=.05+.217*u
-    view=1.36-.28*sin(PI*u)+.99*smooth(8.26,10.62,close)
-    range=6.1
-    aim=[-.011,-.017,-1.715-.713*u**3]
-    roll=-.163+.238*u
-  }
-  if (t>8.8) {
-    const chase=max(t,12.4)-.45*(1-q**8)
-    const u=smooth(10,13.42,chase), k=max(0,t-13)
-    const kick=exp(-5.92*k)*smooth(12.987,13.046,t)
-    const blend=(a,b)=>(1-pull)*a+pull*b
-    yaw=blend(yaw,-2.014-.231*u-.595*smooth(12.49,13.95,t)+.052*smooth(13,17.8,t)+.013*kick*sin(51*k))
-    elevation=blend(elevation,.27-.138*u+.009*kick*sin(43*k))
-    view=blend(view,3.365+.938*u+.42*kick)
-    range=blend(range,7.65+.44*u)
-    aim=[blend(aim[0],-.165),blend(aim[1],.062),blend(aim[2],-1.66+1.54*smooth(12.67,13.76,t))]
-    roll=blend(roll,.129-.265*u+.027*kick*cos(58*k))
-  }
-  const tangent=view/range, side=[cos(yaw),0,-sin(yaw)]
+  // Track the lip at z = -2.252. Stay on axis until the camera clears
+  // the collar. Match distance AND velocity at the ends of the exponential
+  // dolly so the apparent aperture shrinks steadily instead of snapping.
+  const step=clamp(t-3)
+  const arc=clamp((t-6)/4.4), depart=clamp((t-4)/2)
+  const d6=.031*exp(2.9)
+  const distance=t<4
+    ? -.062+.093*step*step*(3-2*step)+.04495*step*step*(step-1)
+    : t<6 ? .031*exp(2.9*depart)
+    : d6+(6.988-d6)*arc*arc*(3-2*arc)+4.4*1.45*d6*arc*(1-arc)**2
+  const inside=min(t,3)+step*(1-.5*step)
+  const arcAim=smooth(6.35,10.4,t), coast=smooth(10.4,13,t)
+  const chase=smooth(10,13.42,t), k=max(0,t-13)
+  const kick=exp(-5.92*k)*smooth(12.987,13.046,t)
+  const blend=(x,y)=>(1-coast)*x+coast*y
+  const yaw=-PI+1.163*smooth(5.52,11.12,t)+coast*(PI-1.163-2.014-.231*chase)
+    -.595*smooth(12.49,13.95,t)+.052*smooth(13,17.8,t)+.013*kick*sin(51*k)
+  const elevation=blend(.596*smooth(6.18,10.4,t),.27-.138*chase)+.009*kick*sin(43*k)
+  const roll=-.17+.32*inside/3-.264*smooth(4.23,7.41,t)+.254*smooth(7.41,11.22,t)
+    +coast*(.129-.265*chase-(.32*3.5/3-.18))+.027*kick*cos(58*k)
+  // The near arm sweeps below the vessel as it opens. Leave headroom
+  // for the moving tips until their projection clears the dorsal line.
+  const room=smooth(6.9,8.7,t)*(1-smooth(9.12,11.28,t))
+  const aim=[-.165*coast,blend(-.04*arcAim,.062)-.067*room,
+    blend(-2.252+2.112*arcAim,-.76+.64*smooth(12.67,13.76,t))]
+  const range=blend(distance+2.112*arcAim,7.65+.44*chase)
+  const tangent=(1+.143*room)*blend((1.19+.52*inside/3)*exp(-1.81573*smooth(4,10.4,t)),
+    (3.365+.938*chase+.42*kick)/(7.65+.44*chase))
+  const side=[cos(yaw),0,-sin(yaw)]
   const front=[-sin(yaw)*cos(elevation),-sin(elevation),-cos(yaw)*cos(elevation)]
   const up=[-sin(yaw)*sin(elevation),cos(elevation),-cos(yaw)*sin(elevation)]
   const eye=aim.map((v,i)=>v-range*front[i])
@@ -117,7 +101,7 @@ function makeTrackingPlate(w,h) {
   })
   let src=new Float32Array(4*w*h), dest=new Float32Array(src.length)
   const motion=new Float32Array(2*w*h)
-  return function track(ctx,c,bank) {
+  return function track(ctx,c,bank,jet) {
     const image=ctx.getImageData(0,0,w,h), rgba=image.data
     for(let j=0;j<rgba.length;j+=4) {
       src[j]=linear[rgba[j]];src[j+1]=linear[rgba[j+1]];src[j+2]=linear[rgba[j+2]]
@@ -158,7 +142,7 @@ function makeTrackingPlate(w,h) {
         const swap=src;src=dest;dest=swap
       }
     }
-    orbitStreams(c,w,h,.47*(1+bank),src)
+    orbitStreams(c,w,h,.47*(1+bank)*jet,src)
     for(let j=0;j<rgba.length;j+=4)for(let n=0;n<3;n++)rgba[j+n]=display[min(8192,(8192*src[j+n]+.5)|0)]
     ctx.putImageData(image,0,0)
   }
@@ -350,31 +334,33 @@ function makePreview(canvas,weather,transfer) {
   return function draw(t,chrome=0) {
     const c=orbitCamera(t,canvas.width,canvas.height)
     c.chrome=chrome
-    if(t<3.0) drawChamber(ctx,c)
+    // At four seconds the lip still surrounds the entire sensor. From
+    // here on the same chamber is seen through its projected opening.
+    if(t<4) drawChamber(ctx,c)
     else horizon(ctx,t,c)
-    if(t>=104/24 && t<6) {
+    if(t>8.2 && t<12.65) {
       track??=makeTrackingPlate(canvas.width,canvas.height)
-      track(ctx,c,ramp(5.29,5.87,t))
+      const jet=ramp(8.2,9.55,t)*(1-ramp(11.45,12.65,t))
+      track(ctx,c,.58*jet,jet)
     }
-    if (t>=3.0 && t<14.48) {
+    if (t>=4 && t<14.48) {
       ctx.save()
       ctx.globalAlpha=min(1,(14.48-t)/.18)
       drawHull(ctx,t,c)
       ctx.restore()
     }
-    if (t>=104/24 && t<13.15) {
+    if(t>=4 && t<7.15) drawChamber(ctx,c,true)
+    if (t>5.55 && t<13.15) {
       ctx.save()
       ctx.globalCompositeOperation='lighter'
       const p=c.project(0,0,-1.741), tip=c.project(0,0,-2.252)
       const radius=canvas.height/(p[2]*c.tangent)
-      const a=min(1,(t-3.7)*1.7)*min(1,2.86*c.heat*c.heat)
+      const a=ramp(5.55,7.4,t)*min(1,2.86*c.heat*c.heat)
       const cold=min(1,max(0,(c.heat-.44)*2))*(1-ramp(12.57,12.96,t))
       const hue=[255-159*cold,117+98*cold,23+232*cold].map(Math.round).join(',')
       glow(p,radius,.89*radius,a*.43,hue)
-      if(t>=6) {
-        glow(tip,.46*radius,.46*radius,.78*a,hue)
-        glow(tip,1.35*radius,1.5+.006*radius,a*.41,hue)
-      }
+      glow(tip,.46*radius,.46*radius,.78*a,hue)
+      glow(tip,1.35*radius,1.5+.006*radius,a*.41,hue)
       ctx.restore()
     }
     if (t>8.93 && t<14.81) jump(c,t)

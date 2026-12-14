@@ -1,5 +1,5 @@
 // Fast path proof. Run after scenes/orbital_burn/build.cjs. A dropped tile
-// bit hides a moving emitter without a shader error, especially at a cut.
+// bit hides a moving emitter without a shader error, especially as the lens moves.
 // Compare the actual flight functions against exhaustive masks *before* bloom.
 const {chromium}=require('playwright')
 const {resolve}=require('node:path')
@@ -17,8 +17,10 @@ fn sparkStudy(@builtin(global_invocation_id) id:vec3u) {
     let ray=viewRay(uv);
     let rd=normalize(ray+vec3f(waveGeometry(ray).xy,0.));
     var lining=0.;
-    if t<3.0 {lining=intakeLight(rd).r;}
-    var light=firelight(uv,rd,1.e6,0.);
+    let lip=cam.eye.xy+rd.xy*((-2.252-cam.eye.z)/max(.001,rd.z));
+    let inside=t<4. || (t<7.15 && rd.z>0. && length(lip)<.080);
+    if inside {lining=intakeLight(rd).r;}
+    var light=firelight(uv,rd,1.e6,select(0.,-1.,inside));
     if frame.eye.y>0. {
         let shift=paneShift(rd,normalize(cam.up*.9-rd),1.46,.009);
         quartzShift=shift-rd*dot(shift,rd);
@@ -66,7 +68,7 @@ async function study(probe) {
       return data
     }
     const report=[]
-    for(const [frame,phase,glass=false] of [[21,-.95],[71,.91],[72,0],[104,0],[144,.95],[213,-.88],[213,-.88,true],[230,0],[247,.91],[255,0],[298,.91],[312,.94],[315,-.94],[326,0]]) {
+    for(const [frame,phase,glass=false] of [[21,-.95],[71,.91],[72,0],[96,-.95],[101,.91],[104,0],[144,.95],[213,-.88],[213,-.88,true],[230,0],[247,.91],[255,0],[298,.91],[312,.94],[315,-.94],[326,0]]) {
       floats[35]=frame/24
       floats[32]=phase*.00875
       floats[33]=Number(glass)
@@ -89,10 +91,9 @@ async function study(probe) {
         if(i%4!==3) flux+=all[i]
         else wall+=all[i]
       }
-      // At the Bridge cut the feed stays live but the entire chamber is
-      // outside the frustum. Check both sides of the subsequent Orbit cut.
-      if(frame===72 && !count) throw Error('Bridge cut stopped the feed')
-      if(!(peak<=1.e-5 && (count && frame!==72 ? flux>0 : flux===0) && (frame>=72 || wall>0))) throw Error(JSON.stringify({frame,peak,flux,wall}))
+      // The feed stays in view through the throat and nozzle reveal.
+      if(frame<=144 && !count) throw Error('Feed stopped at frame '+frame)
+      if(!(peak<=1.e-5 && (count ? flux>0 : flux===0) && (frame>144 || wall>0))) throw Error(JSON.stringify({frame,peak,flux,wall}))
       report.push({frame,glass,count,peak,flux,visits:visits/512})
     }
     return report

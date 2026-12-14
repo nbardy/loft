@@ -211,18 +211,27 @@ fn pigment(hit:vec3f,normal:vec3f,v:vec3f,region:f32,fp:f32)->Coat {
             let lens=.62+.23*cos(176.*face)+1.08*exp(-57.*face);
             return Coat(vec3f(.131,.049,.012),n,.391,.444,lens*reactorPower()*reactorHue());
         }
-        // Keep the pane darker than the points visible behind it. The
-        // reflected sky and staves supply the hard grazing highlights.
+        // As on the bridge, use the specular channel alone for quartz.
+        // Keep a dark red return between the individually projected sparks.
         let flux=chamberLight(p.xy);
-        let grazing=pow(1.-saturate(dot(n,v)),3.);
-        let smoke=grain3(p*vec3f(13.,13.,5.)+vec3f(0.,0.,.28*burn.x));
-        let amber=vec3f(1.,.326,.049);
-        let tint=mix(amber,vec3f(1.,.54,.146),smoothstep(.22,.86,burn.w));
-        let pulse=.78+.22*cos(21.*(-p.z-1.354)-5.8*burn.x+2.*smoke);
-        let light=tint*(.015+.21*flux*flux+.097*burn.w)*(.55+.62*smoke)*pulse;
-        let rim=tint*grazing*(.047+.16*flux);
-        let glass=vec3f(.021,.015,.011)+.014*tint;
-        return Coat(glass,normalize(n+.007*bump),.146+.063*med,.44,light+rim);
+        let nv=saturate(dot(n,v));
+        let f0=sq((1.46-1.)/(1.46+1.));
+        let fresnel=f0+(1.-f0)*pow(1.-nv,5.);
+        let body=vec3f(1.,.063,.011)*(.007+.053*sq(flux)+.041*burn.w);
+        // Same local chord as the mesh. Widen the far hoop image with
+        // the footprint and conserve its integrated flash at distance.
+        let farZ=p.z-2.*length(p.xy)*nv*v.z;
+        let gap=min(abs(farZ+1.564),min(abs(farZ+1.81),abs(farZ+2.005)));
+        let width=sqrt(sq(.006)+sq(1.7*fp));
+        let glint=flux*(.35+.65*flyPressure)*(.006/width)/(1.+sq(gap/width));
+        let warm=body+vec3f(.81,.256,.032)*glint;
+        // The blue limb runs across the curved wall, independent of
+        // the warm pulse. Its width is in reflected direction space.
+        let r=reflect(-v,n);
+        let spread=sqrt(sq(.032)+sq(2.*fp/max(.12,length(p.xy))));
+        let limb=(.032/spread)/(1.+sq((r.y+.352)/spread));
+        let cool=vec3f(.49,.78,1.24)*limb*(.11+.65*fresnel);
+        return Coat(vec3f(f0),normalize(n+.006*bump),.089+.037*med,1.,warm*(1.-fresnel)+cool);
     }
     if id==7. {
         let profile=1.-.74*smoothstep(.23,.36,abs(p.z+1.701));

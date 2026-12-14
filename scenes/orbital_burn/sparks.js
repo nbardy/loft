@@ -4,10 +4,7 @@ const driveAt=makeFireflies()
 // samples. A birth/death changes the length and may shift every later row.
 function packSwarm(t,w,h) {
   const {min,max,abs,floor}=Math
-  const cuts=[0,3,104/24,6,18]
-  let cut=0
-  while(cut<cuts.length-2 && t>=cuts[cut+1]) cut++
-  const times=[-.00875,0,.00875].map(dt=>min(cuts[cut+1]-.00001,max(cuts[cut],t+dt)))
+  const times=[-.00875,0,.00875].map(dt=>min(17.99999,max(0,t+dt)))
   const cameras=times.map(at=>orbitCamera(at,w,h))
   const slots=new Map()
   for(const {drive} of cameras) {
@@ -65,10 +62,12 @@ function packSwarm(t,w,h) {
       const radius=zoom*(.00375+.0009*energy)*growth
       // The slab shifts the line of sight by at most its thickness
       // perpendicular to the ray. Cover its projection at the bin edge.
-      const refraction=times[k]>=3 && !lava ? zoom*.012 : 0
+      const refraction=times[k]>=4 && !lava ? zoom*.012 : 0
+      const chamber=5*min(4.8*h/520,max(1.55*h/520,.00622*zoom))+4
+      const hull=6*radius+refraction+5+h*((times[k]>=13 && times[k]<14)?.15:.003)
+      // A single tile can see exterior sparks and the inside of the port.
       const pad=strike ? 9*min(11*h/520,max(2.4*h/520,.020*zoom))+4
-        : times[k]<3 ? 5*min(4.8*h/520,max(1.55*h/520,.00622*zoom))+4
-        : 6*radius+refraction+5+h*((times[k]>=13 && times[k]<14)?.15:.003)
+        : times[k]<4 ? chamber : times[k]<7.15 ? max(chamber,hull) : hull
       x0=min(x0,max(0,floor(32*(q[0]-pad)/w)))
       x1=max(x1,min(31,floor(32*(q[0]+pad)/w)))
       y0=min(y0,max(0,floor(16*(q[1]-pad)/h)))
@@ -84,8 +83,8 @@ function packSwarm(t,w,h) {
 }
 
 // A coaxial lens looks forward from within the throat. Bake the projection
-// of the intake vanes and obsidian rings once in polar coordinates. Changing
-// focal length and roll only changes the lookup. Sparks still move in 3D.
+// of the intake vanes and obsidian rings once in polar coordinates. Reproject
+// the seat and wall as the camera withdraws. Sparks still move in 3D.
 let intake
 function chamberMap() {
   if(intake) return intake
@@ -158,11 +157,28 @@ function chamberMap() {
         polish=depth*(sheen*(stock+edge)+.33*edge)
         carbon=depth*stock*(1.14-spec*.41)*(wall?.87:1.05)
       }
-      // Separate the facet mask from the reflected sky. The black glass
-      // has no warm body color. Only live firelight can turn it red.
+      // View through blown glass. Fold the reflected light into broken
+      // curves on the far wall. Bake the optical response, never the light.
+      // Integer azimuthal frequencies keep both sides of the seam identical.
+      const ripple=sin(7*a+.057*y)+.41*sin(19*a-.083*y)+.18*cos(43*a+.11*y)
+      const bend=sin(3*a-.039*y+.86*ripple)
+      const wave=.5+.5*cos(13*a+.084*y+1.7*ripple-.75*bend)
+      const v=.027*y+.71*ripple+.84*bend+.33*sin(11*a+.13*y+2*bend)+.086*sin(37*a+.19*y+3*ripple)
+      const fold=seam(v),echo=seam(v+.065+.033*bend)
+      const pool=max(0,.47+.36*crown+.27*bend+.1*ripple)
+      const pane=min(1,max(0,(r-.12)*5))*min(1,max(0,(1.25-theta)*4))
+      const focus=.09+1.16*wave**3
+      const returnLight=pane*pool*(.049*wave+focus*(.94/(1+2600*fold*fold)+.39/(1+980*echo*echo)))
+      // Two off-axis sky reflections on the near face. Offset their
+      // shoulders so the glass reads as a curved surface under a slow roll.
+      const side=cos(a)
+      const arc=(theta-.81-.068*sin(a)*side+.0028*ripple)*27
+      const window=max(0,abs(side)-.67)*3
+      const glint=max(0,cos(2*a-.78+.23*side))**11
+      const card=window*(.105+.47*glint)/(1+arc**6)+.27*glint/(1+58*(arc-.76)**2)
       const R=255*(.63*polish+.23*carbon)
-      const G=255*(.21*polish+.9*carbon)
-      const B=255*polish*(.12+.74*max(0,cos(2*a+.39*ring))**10)
+      const G=255*returnLight
+      const B=255*(polish*(.12+.74*max(0,cos(2*a+.39*ring))**10)+card)
       // Alpha is unused for this opaque surface. Filter the slope with
       // the same footprint as the metal to keep glints on their edges.
       intake[y*2048+x]=byte(R)|(byte(G)<<8)|(byte(B)<<16)|(byte(255*slope)<<24)
@@ -188,7 +204,7 @@ function chamberMap() {
 }
 
 let lens
-function drawChamber(ctx,c) {
+function drawChamber(ctx,c,port=false) {
   const {atan,atan2,hypot,PI,min,round}=Math
   const w=ctx.canvas.width,h=ctx.canvas.height,map=chamberMap()
   if(!lens || lens.width!==w || lens.height!==h) {
@@ -203,14 +219,53 @@ function drawChamber(ctx,c) {
   const {angle,radius,image,rows,heat}=lens
   const out=image.data, sectors=c.drive.sectors, scroll=c.roll/(2*PI)
   const rings=c.drive.rings,spill=.25*(rings[0]+rings[1]+rings[2]+rings[3])
+  // Corresponding rays meet the back plate at z = -1.355 or the
+  // cylindrical lining at radius .434. The atlas was drawn at z = -2.19.
+  const retreat=Math.max(0,-2.19-c.eye[2])
   for(let r=0;r<rows.length;r++) {
-    rows[r]=min(510.999,atan(r*c.tangent/(4*h))/.00245)
+    const q=r*c.tangent/(4*h)
+    const slope=q*(.835+retreat)<.434 ? q*(1+retreat/.835) : q*.434/Math.max(.001,.434-q*retreat)
+    // Only the extreme corners see past the final etched ring as the
+    // rim enters. Compress those last angles without freezing the edge.
+    const angle=atan(slope)
+    rows[r]=(angle>1.14 ? 1.14+.111*Math.tanh((angle-1.14)/.111) : angle)/.00245
     const u=min(2.999,Math.max(0,rows[r]*.0118-.13)),k=u|0
     heat[r]=rings[k]+(u-k)*(rings[k+1]-rings[k])
   }
-  for(let p=0;p<w*h;p++) {
-    const a=angle[p]-scroll, k=a*8|0
-    const y=rows[radius[p]], row=y|0,fv=y-row
+  // Test the same rays against the .080 opening before and after the
+  // camera banks. Only shade the small rectangle enclosing its projection.
+  let left=0,right=w,top=0,bottom=h
+  const [cx,cy,d]=c.project(0,0,-2.252)
+  const scale=c.tangent/h
+  const U=c.side.map((x,i)=>scale*(Math.cos(c.roll)*x+Math.sin(c.roll)*c.up[i]))
+  const V=c.up.map((x,i)=>scale*(Math.cos(c.roll)*x-Math.sin(c.roll)*c.side[i]))
+  if(port) {
+    const radiusPx=1.1*.080/(d*scale)+2
+    left=Math.max(0,Math.floor(cx-radiusPx));right=min(w,Math.ceil(cx+radiusPx))
+    top=Math.max(0,Math.floor(cy-radiusPx));bottom=min(h,Math.ceil(cy+radiusPx))
+    if(left>=right||top>=bottom)return
+  }
+  for(let j0=top;j0<bottom;j0++)for(let i0=left;i0<right;i0++) {
+    const p=j0*w+i0
+    let a=angle[p]-scroll, y=rows[radius[p]],local=heat[radius[p]],opacity=255
+    if(port) {
+      const u=i0+.5-.5*w,v=.5*h-j0-.5
+      const dx=c.front[0]+u*U[0]+v*V[0],dy=c.front[1]+u*U[1]+v*V[1],dz=c.front[2]+u*U[2]+v*V[2]
+      const z=(-2.252-c.eye[2])/dz
+      const sx=c.eye[0]+dx*z,sy=c.eye[1]+dy*z
+      const edge=(.080-Math.sqrt(sx*sx+sy*sy))/(scale*d)
+      if(dz<=0 || edge<=-.5){out[4*p+3]=0;continue}
+      opacity=255*min(1,edge+.5)
+      if(c.eye[0]<-.00001) {
+        const seat=(-1.355-c.eye[2])/dz
+        const px=c.eye[0]+dx*seat,py=c.eye[1]+dy*seat
+        a=1+atan2(py,px)/(2*PI)
+        y=min(510.999,atan(Math.sqrt(px*px+py*py)/.835)/.00245)
+        const q=min(2.999,Math.max(0,y*.0118-.13)),k=q|0
+        local=rings[k]+(q-k)*(rings[k+1]-rings[k])
+      }
+    }
+    const k=a*8|0, row=y|0,fv=y-row
     const x=a*2048,ix=x|0,fx=x-ix
     const j=row*2048+(ix&2047), l=row*2048+((ix+1)&2047)
     const rgb=map[j], next=map[j+2048], side=map[l], corner=map[l+2048]
@@ -220,26 +275,41 @@ function drawChamber(ctx,c) {
     const green=(rgb>>8&255)*p0+(next>>8&255)*p1+(side>>8&255)*p2+(corner>>8&255)*p3
     const blue=(rgb>>16&255)*p0+(next>>16&255)*p1+(side>>16&255)*p2+(corner>>16&255)*p3
     const slope=((rgb>>>24)*p0+(next>>>24)*p1+(side>>>24)*p2+(corner>>>24)*p3)/255
-    // A narrow sky glint catches the facet. The red return from the
-    // sparks travels through the pane and continues across the dark gaps.
-    const face=red/255,body=green/255,sky=blue/255,local=heat[radius[p]]
+    // Match intakeTint in ember.wgsl. Keep the cool near face visible
+    // between flashes. Only light reaching the far face can light a fold.
+    const face=red/255,fold=green/255,sky=blue/255
     const f=local*(.76+.5*sector)+.23*sector+.14*spill
     const miss=slope-(.43+.18*sector-.12*local+.18*(c.tangent-1.45))
     const spec=1/(1+520*miss*miss)
-    const shine=sky*(.144+.43*spec*spec)+.022*face
-    const fire=f*(.163+.22*face+.48*face*spec+.041*body)
+    const shine=sky*(.284+.083*spec*spec)+.031*face
+    const fire=f*(.103+.27*face+.49*face*spec)
+    const amber=f*fold*(.49+.8*spec+.46*sector)
     const i=p*4
-    out[i]=2+255*(.013*body+.73*shine+fire)
-    out[i+1]=2+255*(.018*body+.84*shine+.083*fire)
-    out[i+2]=4+255*(.034*body+shine+.039*fire)
-    out[i+3]=255
+    out[i]=2+255*(.71*shine+fire+amber)
+    out[i+1]=2+255*(.85*shine+.096*fire+(.23+.29*fold)*amber)
+    out[i+2]=4+255*(shine+.041*fire+.061*amber)
+    out[i+3]=opacity
   }
   const add=(i,z,red,gold,blue)=>{
     out[4*i]+=red;out[4*i+1]+=gold;out[4*i+2]+=blue
   }
   drawCoals(c,w,h,add,true)
   drawContacts(c,w,h,add,1)
-  ctx.putImageData(image,0,0)
+  if(!port) {ctx.putImageData(image,0,0);return}
+  if(!lens.layer){
+    const canvas=document.createElement('canvas')
+    canvas.width=w;canvas.height=h
+    lens.layer=canvas.getContext('2d')
+  }
+  // Backlighting makes the pilot opaque as fuel reaches the lip. The
+  // outside hull, filament and aperture always share one projection.
+  const u=min(1,Math.max(0,(c.drive.time-5.55)/1.6))
+  const width=right-left,height=bottom-top
+  lens.layer.putImageData(image,0,0,left,top,width,height)
+  ctx.save()
+  ctx.globalAlpha=1-u*u*(3-2*u)
+  ctx.drawImage(lens.layer.canvas,left,top,width,height,left,top,width,height)
+  ctx.restore()
 }
 
 // Same limb, hot spot and off-centre gas lobe as ember.wgsl. The hull
@@ -281,12 +351,15 @@ function drawCoals(c,w,h,add,inside) {
         const lobe=1/(1+.68*((u-gx)**2+(d-gy)**2))
         const halo=(.55*lobe*lobe+.13*max(0,lobe-.08))*(inside?.61:1)
         const pin=inside?bead*point*point*heat:0
-        // A small reflection in the inner pane follows each flash.
-        // Keep its red falloff separate from the sharp incandescent bead.
-        const glass=inside?heat*(1-d2/25)**2/(1+1.9*(u+1.62)**2+.46*(d-.3*bend)**2):0
-        add(idx,z,gain*((.57+.61*heat)*cover+.97*bead+halo+.29*glass),
-          gain*heat*((.11+.25*heat)*cover+.87*bead+.24*halo+.57*pin+.018*glass),
-          gain*heat*heat*(.036*cover+.52*bead+.68*pin))
+        // A bent, reflected image sits behind each hot core. Keep both
+        // lobes inside the same five-radius footprint as the live sprites.
+        const v=d-.3*bend,arc=u+1.95-.24*v*v+.16*bend
+        const fade=inside?heat*(1-d2/25)**2:0
+        const glass=fade/(1+19*arc*arc+1.38*v*v)
+        const veil=fade/(1+.4*d2)
+        add(idx,z,gain*((.57+.61*heat)*cover+.97*bead+halo+.91*glass+.78*veil),
+          gain*heat*((.11+.25*heat)*cover+.87*bead+.24*halo+1.36*pin+.53*glass+.68*veil),
+          gain*heat*heat*(.036*cover+.52*bead+1.65*pin+.14*glass+.14*veil))
       }
     }
   }

@@ -8,9 +8,10 @@ const {pathToFileURL}=require('node:url')
 const [html,movie,out]=process.argv.slice(2)
 if(!html||!movie||!out)throw Error('Expected index.html playback.mp4 output-directory')
 // Coordinates use the 1200 × 520 camera. Keep the four original opening crops
-// and cover the slower second ignition, tracking pass, pullback and jet.
+// and cover the slower second ignition, throat, pullback and jet.
 const views=[[42,440,180],[64,360,116],[98,440,180],[116,360,116],
-             [138,440,180],[230,440,180],[254,680,166],[282,680,166],
+             [138,440,180],[191,440,180],[192,440,180],[202,440,180],
+             [230,440,180],[254,440,180],[282,440,180],[336,440,180],
              [494,680,166],[510,440,180],[626,254,204],[652,414,174]]
 const width=320,height=160,bytes=width*height*4
 function ffmpeg(options,input){
@@ -58,11 +59,12 @@ async function run(){
       await ready
       if(!preview||canvas.width!==1200||canvas.height!==520)throw Error('Expected a 1200 × 520 preview')
     })
+    // The original gallery switched to the smaller hull grid at 3 s.
+    const fullFrames=await page.evaluate(()=>
+      document.querySelector('button[data-frame="96"]')?.textContent.trim()==='Throat' ? 192 : 144)
     const rows=[],pairs=[]
     for(const [k,[frame,x,y]] of views.entries()){
-      // The first cut draws into the full AV1 grid. Later cuts keep the
-      // 1200 × 520 hull resolve and enlarge it only at the encoder input.
-      const drawScale=frame<3*48?scale:1
+      const drawScale=frame<fullFrames?scale:1
       const source=Buffer.from(await page.evaluate(({frame,drawScale})=>{
         if(canvas.width!==1200*drawScale){
           canvas.width=1200*drawScale

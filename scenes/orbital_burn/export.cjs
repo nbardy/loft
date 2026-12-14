@@ -101,7 +101,7 @@ async function render(browser,html,finish,path,first=0,end=frames) {
 async function bake(browser,html) {
   // Start a fresh AV1 prediction group at ignition. A future bright
   // flash otherwise leaves 64-pixel blocks on the preceding dark sky.
-  const cuts=[0,144,210,288,366,438,510,600,624,696,frames]
+  const cuts=[0,192,252,312,378,438,510,600,624,696,frames]
   const key=createHash('sha256').update(html).update(read(__filename)).update(browser.version())
     .update(execFileSync('ffmpeg',['-version'])).digest('hex')
   const jobs=[], reels=[[],[]]

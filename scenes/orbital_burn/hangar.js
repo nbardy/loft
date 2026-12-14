@@ -313,6 +313,9 @@ function dockView(surface,transfer) {
   ready.then(()=>{
     if(!preview)return
     button.disabled=false
-    if(location.hash==='#hangar')button.click()
+    if(location.hash==='#hangar' || location.hash==='#bridge')button.click()
+    // Older gallery links went to a cockpit insert. Keep the same subject
+    // available for inspection without interrupting the new camera move.
+    if(location.hash==='#bridge')select('bridge')
   })
 })()

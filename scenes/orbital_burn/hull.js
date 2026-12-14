@@ -250,13 +250,21 @@ function makeCourier(transfer) {
           // The alpha of the transmitted backing is carried in the unused
           // emission channel of these vertices until rasterization.
           const F=.035+.965*(1-nv)**5
-          const shine=(118*F+36*band+25*ring+47*card**4+181*visibility*refl**128)*(.54+.46*ao)
-          const fog=(.22+.48*heat+.3*pressure)*(.7+.55*local)*(.75+.25*cos(21*z+5*t))
-          const amber=16+54*fog+14*(1-nv)
-          R=amber+shine
-          G=7+18*fog+.93*shine
-          B=7+6*fog+1.07*shine+8*sky
-          bloom=(1-F)*(.16+.19*nv)
+          // The 96-sided mesh samples reflected directions ~.13 rad apart.
+          // Broaden the cold limb here so it travels smoothly between vertices.
+          const arc=1/(1+220*limb*limb)
+          const cool=(66*F+87*arc*(.54+.46*day)+19*ring+56*card**2)*(.61+.39*ao)
+          const key=194*visibility*refl**128
+          // Estimate the far wall on the local spherical chord. A hot sector
+          // picks out the inner lips of the hoops as the line of sight turns.
+          const far=z-2*sqrt(x*x+y*y)*nv*vz
+          const gap=min(abs(far+1.564),abs(far+1.81),abs(far+2.005))
+          const glint=local*(.35+.65*pressure)*121/(1+2700*gap*gap)
+          const red=12+28*local*local+19*thrust+10*(1-nv)
+          R=red+glint+.61*cool+key
+          G=3+.11*red+.46*glint+.84*cool+.96*key
+          B=5+.08*glint+1.13*cool+.89*key
+          bloom=(1-F)*(.12+.15*nv)
         } else if(gloss===146) {
           // The six windscreens are drawn after the entire opaque cabin.
           // A blue anti-reflective film carries a narrower second highlight
@@ -331,6 +339,9 @@ function makeCourier(transfer) {
   const {ceil}=Math;
   function triangle(i,j,k,face) {
     const p=projected;
+    // The skids behind the lens are wholly outside the axial view.
+    // A negative reciprocal depth would draw them inverted over the lip.
+    if(p[i+2]<=0 || p[j+2]<=0 || p[k+2]<=0)return
     const quartz=mesh[i/7*11+10]===1
     if(quartz && (p[j]-p[i])*(p[k+1]-p[i+1])<=(p[k]-p[i])*(p[j+1]-p[i+1]))return
     if(p[i+1]>p[j+1]){let q=i;i=j;j=q}

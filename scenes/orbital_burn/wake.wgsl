@@ -28,8 +28,9 @@ fn waveGeometry(rd:vec3f)->vec4f {
 
 fn wake(uv:vec2f,rd:vec3f,depth:f32,shock:vec4f)->vec3f {
     let t=burn.x;
-    if t>=104./24. && t<6. {return orbitBypass(rd,depth,t);}
-    if t<8.93 || t>14.81 {return vec3f(0.);}
+    var bypass=vec3f(0.);
+    if t>8.2 && t<12.65 {bypass=orbitBypass(rd,depth,t);}
+    if t<8.93 || t>14.81 {return bypass;}
     let age=t-13.;
     let nozzle=cam.position+vec3f(0,0,-2.252);
     let tail=project(nozzle);
@@ -81,7 +82,7 @@ fn wake(uv:vec2f,rd:vec3f,depth:f32,shock:vec4f)->vec3f {
     }
     let iris=exp(-dot(d,d)*267.)+.23*exp(-length(d)*6.2);
     light+=reactorHue()*iris*.37*occlusion*sq(burn.z)*fading;
-    if t<12.88 {return light;}
+    if t<12.88 {return light+bypass;}
     let front=uv-project(vec3f(0,0,-2.252));
     let flash=smoothstep(-.028,.013,age)*exp(-sq((age-.047)/.069));
     light+=vec3f(1.76,.59,.09)*shock.z+vec3f(.18,.35,1.06)*shock.w;

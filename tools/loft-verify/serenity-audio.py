@@ -17,7 +17,7 @@ from spectral_metrics import Audio, band_shares, comparison_sheet, db, decode_aa
 
 RATE = 48000
 LENGTH = 18 * RATE
-CUES = {"chamber": (0, 3), "iris": (6, 9), "escape": (9, 12.55),
+CUES = {"chamber": (0, 3), "throat": (3, 6), "iris": (6, 9), "escape": (9, 12.55),
         "hush": (12.55, 12.95), "jump": (13, 14.3), "wake": (14.3, 18)}
 
 
@@ -66,7 +66,7 @@ def check(path, score):
     }
     # A whole-film average hides a transient cancellation while the listener
     # passes the port. The hush and decaying score tail are not driven cues.
-    for cue in ("chamber", "iris", "escape", "jump"):
+    for cue in ("chamber", "throat", "iris", "escape", "jump"):
         c = m["cues"][cue]
         checks[cue + "_crest"] = c["crest_db"] is not None and 7 <= c["crest_db"] <= 16
         checks[cue + "_stereo"] = c["stereo_corr"] is not None and c["stereo_corr"] >= .2

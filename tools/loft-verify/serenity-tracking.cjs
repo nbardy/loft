@@ -9,15 +9,39 @@ async function study(){
   await ready
   const {sin,cos,pow}=Math
   const w=canvas.width,h=canvas.height
-  // A cut between the iris and chase once teleported the near pod by
-  // 229 pixels. Follow a fixed point through both ends of the pullback.
-  let previous=orbitCamera(420/48,w,h).project(-1.214,-.033,-.445)
-  for(let frame=421;frame<=598;frame++){
-    const pod=orbitCamera(frame/48,w,h).project(-1.214,-.033,-.445)
-    if(!(Math.hypot(pod[0]-previous[0],pod[1]-previous[1])<.01*w))
-      throw Error('Discontinuous pullback at frame '+frame)
-    previous=pod
+  // A cut once moved the near pod 229 px. Track both pods, the drive and
+  // the bow. Allow faster motion out of frame as the camera passes the lip.
+  const points=[[-1.214,-.033,-.445],[1.214,-.033,-.445],[0,.11,-1.79],[0,0,2.1]]
+  function check(a,b,limit){
+    const before=orbitCamera(a,w,h),after=orbitCamera(b,w,h)
+    for(const point of points){
+      const [x,y]=before.project(...point),[u,v]=after.project(...point)
+      const span=Math.max(w,Math.hypot(x-w/2,y-h/2),Math.hypot(u-w/2,v-h/2))
+      if(!(Math.hypot(u-x,v-y)<limit*span))
+        throw Error('Discontinuous pullback at '+b+' s for '+point)
+    }
   }
+  for(let frame=1;frame<=Math.ceil(12.4*48);frame++)
+    check((frame-1)/48,frame/48,.05)
+  // Resolve an actual cut even when it falls between delivery frames.
+  for(const t of [3,4,104/24,5.5,6,8.8,11,12.4])
+    check(t-.00001,t+.00001,.0001)
+  // The tips can clip the bottom of the frame even when all the static
+  // landmarks clear it. Project the articulated vertices at delivery rate.
+  const mesh=retroMesh(), vertices=new Float32Array(mesh.vertex)
+  const positions=new Float32Array(6*vertices.length/11)
+  let margin=h
+  for(let i=7*48;i<=13*48;i++) {
+    const c=orbitCamera(i/48,w,h)
+    poseHull(vertices,mesh.ranges,c.opening,positions,c.drive.pressure)
+    for(let j=0;j<positions.length;j+=6){
+      const [x,y,z]=c.project(positions[j],positions[j+1],positions[j+2])
+      if(!(z>0 && x>=0 && x<=w && y>=0 && y<=h))
+        throw Error('Ship cropped during reveal at frame '+i)
+      margin=Math.min(margin,x,w-x,y,h-y)
+    }
+  }
+  console.log('Minimum hull margin in the reveal',margin)
   const plate=document.createElement('canvas')
   plate.width=w;plate.height=h
   const ctx=plate.getContext('2d',{willReadFrequently:true,alpha:false})
@@ -41,13 +65,8 @@ async function study(){
       const d=dot(front),s=h/(tangent*d)
       return [w*.5+s*dot(u),h*.5-s*dot(v),d]
     }
+    // Share the sky and drive clock, keeping each gallery lens independent of the flight.
     const pose=time=>({...orbitCamera(time,w,h),side,front,up,eye,roll,tangent,project,scale:h/view})
-    // The two hand-framed studies are also marks on the moving camera.
-    const camera=orbitCamera(t,w,h)
-    for(const point of [[-1.214,-.033,-.445],[1.214,-.033,-.445],[0,0,2.1]]) {
-      const target=project(...point), actual=camera.project(...point)
-      if(actual.some((v,i)=>Math.abs(v-target[i])>1e-6))throw Error('Orbit missed '+name)
-    }
     // The near surface crosses the lens faster than the inertial sky.
     // Allow twelve substeps per pixel of rotation at sky resolution.
     const n=Math.max(1,Math.ceil(.089*duration/tangent*h*760/w*12))
@@ -76,6 +95,7 @@ async function main(){
   const browser=await chromium.launch({channel:'chrome',headless:true,args:['--disable-gpu']})
   try {
     const page=await browser.newPage()
+    page.on('console',m=>{if(m.text().startsWith('Minimum hull margin')) console.log(m.text())})
     await page.goto(pathToFileURL(root+'/index.html').href)
     const pictures=await page.evaluate(study)
     const out=root+'/tracking'

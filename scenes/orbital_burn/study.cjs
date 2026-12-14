@@ -14,7 +14,6 @@ async function compare({width,height,times}) {
       samples,quality,adaptive:quality===1 || quality===2,name:['Original ','Lookdev ','Adaptive ','Fixed '][quality]+samples,
       histogram:new Map(),total:0,energy:0,squared:0,peak:0,temporal:0,previous:new Int16Array(3*pixels)
     }))
-    const shot=t=>t<3.0?0:t<104/24?1:t<6?2:3
     const psnr=mse=>mse===0?'∞':(10*Math.log10(255*255/mse)).toFixed(2)
     // Matched full-resolution frames and absolute RGB errors. The last
     // column in both sheets is the unmodified fixed 16-sample reference.
@@ -38,8 +37,8 @@ async function compare({width,height,times}) {
     let pairs=0
     for(const [row,t] of times.entries()) {
       const prev=times[row-1]
-      // A cut or an isolated study frame has no meaningful temporal pair.
-      const adjacent=row>0 && shot(t)===shot(prev) && Math.abs(t-prev-1/24)<.00011
+      // An isolated study frame has no meaningful temporal pair.
+      const adjacent=row>0 && Math.abs(t-prev-1/24)<.00011
       if(adjacent) pairs++
       const ref=await r.render(t,{samples:16,adaptive:false})
       if(ref.energy<=0) throw Error('Reference has no radiance at '+t)

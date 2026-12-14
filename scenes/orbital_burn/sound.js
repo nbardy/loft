@@ -80,21 +80,17 @@ function bakeScore(ctx) {
   const {sin,cos,exp,sqrt,min,max}=Math
   const sample = typeof module==='undefined' ? driveAt : require('./fireflies.js')()
   const lens = typeof module==='undefined' ? orbitCamera : require('./preview.js')
-  // The close and iris shots hear through a pickup mounted in the bell.
-  // Orient its head with the actual rolled lens. The bridge listens through
-  // its firewall. The free-space orbit is a virtual chase microphone.
+  // The ears follow the rolled lens throughout the pullback. Widen the
+  // pickup with distance from the throat, capped at the chase sensitivity.
   function listener(t) {
-    const camera=lens(t,1200,520,{})
-    const {side,up,front,roll,eye}=camera
-    const here=t<3, bridge=t>=3 && t<104/24
-    const close=t>=6 ? 1-rise(8.8,12.4,t) : 0
-    const origin=eye.map((v,i)=>v+((i===2?-1.79:0)-.72*front[i]-v)*close)
-    const wall=bridge ? .9 : here ? 0 : .32-.18*close
-    const reference=here ? .64 : 3.9-3.12*close
+    const {side,up,front,roll,eye,dz}=lens(t,1200,520,{})
+    const distance=Math.hypot(eye[0],eye[1],eye[2]+1.79)
+    const reference=.64+3.26*Math.tanh(.25*max(0,distance-.4))
+    const wall=.32*rise(.4,7,distance)
     return {
-      reference,
+      dz, reference, inside:1-rise(.4,1.8,distance), near:1-rise(1.8,7,distance),
       at(x,y,z) {
-        const dot=v=>(x-origin[0])*v[0]+(y-origin[1])*v[1]+(z-origin[2])*v[2]
+        const dot=v=>(x-eye[0])*v[0]+(y-eye[1])*v[1]+(z-eye[2])*v[2]
         const r=dot(side), u=dot(up)
         return [r*cos(roll)+u*sin(roll),u*cos(roll)-r*sin(roll),dot(front),wall]
       }
@@ -106,8 +102,8 @@ function bakeScore(ctx) {
   let previous=sample(0)
   for(let frame=0;frame<=13*96;frame++) {
     const t=frame/96, state=sample(t), {motes,ids,pressure,heat,opening,thrust,impacts}=state
-    frames.push({heat,pressure,opening,thrust})
     const head=listener(t)
+    frames.push({heat,pressure,opening,thrust,head})
     if(t>12.55) continue
     // The picture retains a hot patch for half a second. Only the crossing
     // itself excites the quartz. Never retrigger a decay at the next tick.
@@ -161,7 +157,7 @@ function bakeScore(ctx) {
     const strike=(threshold,weight)=>{
       const index=frames.findIndex(f=>f.opening>=threshold)
       if(index<0) return
-      const t=index/96, head=listener(t), radius=.46+.38*threshold
+      const head=frames[index].head, radius=.46+.38*threshold
       const position=head.at(radius*cos(axis),radius*sin(axis),-1.57)
       const steel=band(index*4423+k,710,7800), dry=new Float32Array(16800)
       for(let i=0;i<dry.length;i++) {
@@ -176,8 +172,7 @@ function bakeScore(ctx) {
     strike(.72+.028*k,1.2)
   }
 
-  // Two acoustic paths like a race cockpit: direct panel conduction is
-  // continuous through the cuts, while airborne sound changes viewpoint.
+  // Panel conduction stays attached to the hull as the air path lengthens.
   const low=band(483,21,106), valve=band(193,99,721), breath=band(319,369,3780)
   const keel=panel(48,4.7), frameMode=panel(92,5.4), duct=panel(279,5.1), caseMode=panel(524,6.9)
   const air=new Float32Array(13*rate), port=new Float32Array(13*rate)
@@ -205,7 +200,7 @@ function bakeScore(ctx) {
     // A close pickup hears the low bypass even before a valve fires. The
     // common feed has finite area, so pressure from simultaneous ports
     // approaches a shared flow limit instead of adding without bound.
-    const inside=1-rise(2.94,3,t)
+    const inside=a.head.inside+u*(b.head.inside-a.head.inside)
     const filling=.21+.58*breathLoad+.39*load+.23*power+inside*.24*(1-breathLoad)
     // The rotor port admits gas only over part of the revolution. The
     // narrow pulse contains all engine orders, including the frame modes.
@@ -217,44 +212,33 @@ function bakeScore(ctx) {
     const spool=power*(.049*sin(vane*.5)+.017*sin(vane*1.5+.7*sin(wheel)))
     const core=body+vibration+spool+.033*filling*sub
     const demand=.095*breathLoad+.16*flux
-    const iris=rise(5.92,6,t)*(1-rise(8.8,12.4,t))
-    const chamber=.025+.033*load+demand/(1+demand*(5.4*inside+1.32*iris))+.067*power
+    const near=a.head.near+u*(b.head.near-a.head.near)
+    const chamber=.025+.033*load+demand/(1+demand*(4.08*inside+1.32*near))+.067*power
     // The high band breaks up across the aperture. A single point at the
     // throat creates a fixed interaural comb when the stereo is folded to
     // mono. Share the turbulence power across the throat and its upstream feed.
     air[i]=chamber*(.34*mid+.71*duct(mid)+.109*edge)+.047*servo*casing
     port[i]=chamber*.109*exhaust()
-    // The cockpit's frame is in contact with the seat regardless of where
-    // the chase camera is. The structural path has no speed-of-air delay.
-    const bulkhead=rise(2.96,3.03,t)*(1-rise(4.26,4.36,t))
-    const conducted=core*(1+.32*bulkhead)+.012*servo*mid
+    const conducted=core+.012*servo*mid
     L[i]+=conducted
     R[i]+=conducted
   }
-  // No spatial interpolation across an edit. Fade the outgoing emitter at
-  // its emission time while allowing its final wavefront to reach the ears.
-  for(const [start,stop] of [[0,3],[3,104/24],[104/24,6],[6,13]]) {
-    const at=Math.round(start*rate)
-    for(const [bus,z] of [[air,-1.91],[port,-1.79]]) {
-      const dry=bus.subarray(at,Math.round(stop*rate))
-      // The propagator has a fixed reference per voice. Compensate its
-      // inverse-distance gain at the 96 Hz knots without resetting the
-      // propagation delay or filter history as the microphone withdraws.
-      if(start===6) {
-        const r=listener(start).reference
-        let gain=1
-        for(let i=0;i<dry.length;i+=500){
-          const head=listener(start+(i+500)/rate)
-          const [x,y,d]=head.at(0,0,z), d2=x*x+y*y+d*d, ref=head.reference
-          const next=ref/r*sqrt((r*r+d2)/(ref*ref+d2))
-          for(let j=0;j<500;j++)dry[i+j]*=gain+(next-gain)*j/500
-          gain=next
-        }
-      }
-      for(let i=0;i<dry.length;i++) dry[i]*=rise(0,700,min(i,dry.length-1-i))
-      spatialVoice(L,R,dry,at,u=>listener(min(stop-.00001,start+u)).at(0,0,z),
-                   listener(start).reference)
+
+  // Each port gets one uninterrupted delay line. The propagator takes a
+  // fixed reference radius, so apply the ratio of the two distance gains
+  // to the dry signal, interpolated between the same 96 Hz control knots.
+  for(const [dry,z] of [[air,-1.91],[port,-1.79]]) {
+    const r=frames[0].head.reference
+    let gain=1
+    for(let i=0;i<dry.length;i+=500) {
+      const {head}=frames[i/500+1]
+      const [x,y,d]=head.at(0,0,z), d2=x*x+y*y+d*d, ref=head.reference
+      const next=ref/r*sqrt((r*r+d2)/(ref*ref+d2))
+      for(let j=0;j<500;j++) dry[i+j]*=gain+(next-gain)*j/500
+      gain=next
     }
+    for(let i=0;i<700;i++) dry[dry.length-1-i]*=rise(0,700,i)
+    spatialVoice(L,R,dry,0,t=>listener(t).at(0,0,z),r)
   }
 
   // The valve opens in three successive releases. Initial gas compression
@@ -289,11 +273,10 @@ function bakeScore(ctx) {
   // Use a compressed chase distance after the jump so the acoustic proxy
   // stays subsonic. Distance still owns both level and pitch recession.
   spatialVoice(L,R,plume,13*rate,u=>{
-    const camera=lens(13+u,1200,520,{})
-    const dz=15*Math.log1p(camera.dz/15)
-    const v=[-camera.eye[0],-camera.eye[1],-2.25-(camera.eye[2]+camera.dz)+dz]
-    const dot=axis=>axis[0]*v[0]+axis[1]*v[1]+axis[2]*v[2]
-    return [dot(camera.side),dot(camera.up),dot(camera.front)]
+    const head=listener(13+u)
+    const dz=15*Math.log1p(head.dz/15)
+    const [x,y,z]=head.at(0,0,-2.25-head.dz+dz)
+    return [x,y,z]
   },12)
 
   // A dispersive return from the receding wave leaves two upper partials

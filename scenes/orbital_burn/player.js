@@ -349,8 +349,9 @@ function leaveLab() {
 async function boot(){
   weather=packWeather(await unpack(data.weather))
   preview=makePreview(canvas,weather,await unpack(data.transfer))
-  first=location.hash!=='#bridge'
-  frame=first?247:72
+  first=location.hash!=='#reveal'
+  // Keep the ship out of the poster so the first play reveals it.
+  frame=first?12:96
   time(frame)
   draw(frame)
   message()
