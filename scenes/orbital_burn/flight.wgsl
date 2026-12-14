@@ -85,6 +85,14 @@ fn filmSample(uv:vec2f,t:f32)->FilmSample {
     let hit=region!=0.;
     if !hit {starSum+=vec4f(openStars.rgb*iris,openStars.a);}
     let travel=select(0.,depth,hit);
+    // A parallel quartz wall restores the incident direction at exit.
+    // Translate only rays that enter the chamber, never escaped embers.
+    if region==7. && eye.z+rd.z*depth > -2.11 {
+        let shift=paneShift(rd,normal,1.46,.009);
+        // Sliding along the ray would change the sprite depth at grazing
+        // incidence. Keep only the bounded perpendicular displacement.
+        quartzShift=shift-rd*dot(shift,rd);
+    }
     let plume=wake(uv,rd,depth,shock)+firelight(uv,rd,depth,region);
     // The refractive wave can sweep several pixels between the probes.
     // A radiance test alone misses a dark patch seen through the wave.
@@ -114,8 +122,11 @@ fn legacyOffset(pixel:vec2u,i:i32,count:i32)->vec3f {
     let clock=select(elapsed,3.0+.5*elapsed,bareFlight() && elapsed<6.);
     opaqueKey=true;
     // Keep the shutter within one edit so a cut is never a cross-dissolve.
-    let left=select(select(0.,3.0,clock>=3.0),select(6.,10.625,clock>=10.625),clock>=6.);
-    let right=select(select(2.99999,5.99999,clock>=3.0),select(10.62499,18.,clock>=10.625),clock>=6.);
+    var left=select(select(0.,3.0,clock>=3.0),select(6.,10.625,clock>=10.625),clock>=6.);
+    var right=select(select(2.99999,5.99999,clock>=3.0),select(10.62499,18.,clock>=10.625),clock>=6.);
+    if clock>=3. && clock<6. {
+        if clock<104./24. {right=104./24.-.00001;} else {left=104./24.;}
+    }
     let c=filmIntegrate(vec2u(px.xy),uv,1./size.y,clock,options.w/24.,
                         vec2f(left,right),samples,i32({{QUALITY}}()));
     var rgb=c.rgb;

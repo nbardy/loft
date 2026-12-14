@@ -19,6 +19,12 @@ function orbitCamera(t,width,height,drive=driveAt(t)) {
     aim=[0,0,-1.19]; roll=-.17+.32*q
     view=1.19+.52*q
   }
+  if (t>=3 && t<104/24) {
+    const u=(t-3)*.75
+    yaw=-.19-.76*u; elevation=.82-.36*u
+    aim=[-.05*u,.446-.086*u,1.925-.415*u]; roll=-.085+.135*u
+    range=3.35+.95*u; view=.62+.61*u
+  }
   if (t>=6) {
     const u=clamp((t-6)/4.625)
     yaw=-1.635-.694*u
@@ -196,7 +202,7 @@ function makePreview(canvas,weather,transfer) {
       drawHull(ctx,t,c)
       ctx.restore()
     }
-    if (t>3.7 && t<13.15) {
+    if (t>=104/24 && t<13.15) {
       ctx.save()
       ctx.globalCompositeOperation='lighter'
       const p=c.project(0,0,-1.741), tip=c.project(0,0,-2.252)

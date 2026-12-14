@@ -61,7 +61,7 @@ function bakeScore(ctx) {
     // Hull pickup, oriented with the lens. Pull the glass back on the wide shot.
     const roll = -.17 + .32*t/3.0;
     const arc = (t-3.0)/3.0;
-    const yaw = t < 6 ? .64 + 1.369*arc + .072*sin(Math.PI*arc) :
+    const yaw = t < 104/24 ? -.19-.57*(t-3) : t < 6 ? .64 + 1.369*arc + .072*sin(Math.PI*arc) :
                 t < 10.625 ? -1.635 - .694*(t-6)/4.625 : -2.014 - .231*rise(10,13.42,t);
     const side = t < 3.0 ? -x*cos(roll) + y*sin(roll) : x*cos(yaw) - (z+1.79)*sin(yaw);
     const pan = .66*Math.tanh(3.6*side);

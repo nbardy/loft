@@ -6,14 +6,16 @@ const {resolve,join}=require('node:path')
 const {pathToFileURL}=require('node:url')
 const assert=require('node:assert/strict')
 
-const frames=[21,45,67,110,144,184,205,215,213,230,247,258,270,298,307,315,326]
-const sheet=[21,110,205,215,247,298,315,326]
+const frames=[21,45,67,72,79,96,110,144,184,205,215,213,230,247,258,270,298,307,315,326]
+const sheet=[21,67,79,110,205,215,247,298,315,326]
 const out=resolve('out/serenity-ultra')
 
 async function study() {
   const browser=await chromium.launch({channel:'chrome',headless:true,args:['--disable-gpu']})
   try {
     const page=await browser.newPage()
+    // Exercise the portable fallback explicitly, even if Chrome has SwiftShader.
+    await page.addInitScript(()=>Object.defineProperty(navigator,'gpu',{value:undefined}))
     const errors=[]
     page.on('pageerror',e=>errors.push(e.message))
     await page.goto(pathToFileURL(resolve('out/orbital_burn/index.html')).href)
@@ -23,7 +25,7 @@ async function study() {
     assert.equal(await scrub.inputValue(),'247','Unexpected poster frame')
     const board=await page.evaluateHandle(()=>{
       const c=document.createElement('canvas')
-      c.width=1236;c.height=1100
+      c.width=1236;c.height=1372
       const ctx=c.getContext('2d',{alpha:false})
       ctx.fillStyle='#0b0e14'
       ctx.fillRect(0,0,c.width,c.height)
@@ -145,7 +147,7 @@ async function study() {
     await page.mouse.up()
     const scattered=await sync()
     assert(scattered<aligned-.1,'Drag did not perturb the swarm')
-    await page.waitForFunction(()=>document.querySelector('.sync meter').value>.87)
+    await page.waitForFunction(()=>document.querySelector('.sync meter').value>.87,null,{timeout:90000})
     console.log('Clock alignment', {initial,aligned,scattered,recovered:await sync()})
     await page.locator('#lab-nudge').click()
     assert(await page.locator('#lab-pull').isDisabled())

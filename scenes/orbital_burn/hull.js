@@ -28,6 +28,8 @@ function makeCourier(transfer) {
   // these from the display pixel would make the ship swim under the grain.
   const wear=new Int8Array(512*512), patina=new Float32Array(n*2)
   const slope=new Int8Array(512*512), relief=new Float32Array(n)
+  const scoreSlope=new Int8Array(512*512), scoreLight=new Float32Array(n)
+  const oxide=new Uint8Array(512*512)
   const sector=new Float32Array(n)
   const noise=(x,y)=>{
     let h=Math.imul(x^0x1234567,73856093)^Math.imul(y,19349663)
@@ -45,11 +47,15 @@ function makeCourier(transfer) {
     const abrasion=patinaNoise(x,y,2)*.48+noise(x>>3,y)*.39
     const pit=stain<-.19&&abrasion<-.17?-.93:0
     const score=noise(x>>5,y)<-.472 && stain<.07
+    // Stains extend out past the chipped substrate. Their red-brown
+    // fringe remains visible on the enamel after fine scratches filter out.
+    oxide[x+y*512]=min(36,max(0,(-stain-.105)*54-5*abrasion)+(pit?11:0))
     wear[x+y*512]=Math.round(19*(1.26*stain+abrasion+pit)-(score?17:0))
   }
   // Central differences across the tool marks give the transverse normal
   // slope. A scratch darkens the valley and turns the lips toward the sun.
   for(let y=0;y<512;y++) for(let x=0;x<512;x++){
+    scoreSlope[x+y*512]=wear[((x+511)&511)+y*512]-wear[((x+1)&511)+y*512]
     slope[x+y*512]=wear[x+((y+511)&511)*512]-wear[x+((y+1)&511)*512]
   }
   for(const group of ranges) for(let i=group.start;i<group.end;i++){
@@ -87,7 +93,16 @@ function makeCourier(transfer) {
       const k=i*11,j=i*7,a=i*6
       const x=positions[a],y=positions[a+1],z=positions[a+2]
       let nx=positions[a+3],ny=positions[a+4],nz=positions[a+5]
-      const q=camera.project(x,y,z)
+      // The six panes share a sloping slab. Viewed through both faces,
+      // objects in the cabin appear closer to the outside plane. Only the
+      // apparent position changes. The bake and hinges stay in hull space.
+      const cabin=z>1.833 && z<2.144 && abs(x)<.159 && y>.3 && y<.682-.729*(z-1.692)-.026
+      let lift=0
+      if(cabin) {
+        const cosine=max(0,(.808*(ey-y)+.589*(ez-z))/sqrt((ex-x)**2+(ey-y)**2+(ez-z)**2))
+        lift=.008*(1-cosine/sqrt(1.51**2-1+cosine*cosine))
+      }
+      const q=camera.project(x,y+.808*lift,z+.589*lift)
       projected[j]=q[0]*2
       projected[j+1]=q[1]*2
       projected[j+2]=1/q[2]
@@ -96,7 +111,7 @@ function makeCourier(transfer) {
       const local=sectors[slot&7]*(1-mix)+sectors[(slot+1)&7]*mix
       let R,G,B,bloom=0
       if(type===3) {
-        R=mesh[k+6];G=mesh[k+7];B=mesh[k+8];bloom=.57
+        R=mesh[k+6];G=mesh[k+7];B=mesh[k+8];bloom=z>1.83&&y>.31?.11:.57
       } else if(type===2) {
         const pulse=.84+.16*cos(-23*z-7.2*t)
         const radius=sqrt(x*x+y*y)
@@ -126,12 +141,16 @@ function makeCourier(transfer) {
         const sky=.5+.5*ny, fill=max(0,.744*nx+.386*ny-.544*nz)
         const rx=2*nv*nx-vx,ry=2*nv*ny-vy,rz=2*nv*nz-vz
         const gloss=mesh[k+9], windowPane=gloss===147
+        const forward=z> -1.03
+        const brass=forward&&(gloss===119||gloss===115&&mesh[k+6]>mesh[k+8]*1.3)
+        const nickel=forward&&!brass&&(gloss===131||gloss===115)
+        const enamel=forward&&(gloss===59||gloss===56)
         const chrome=camera.chrome*(gloss===131?1:gloss===115?.86:gloss===56?.66:gloss===59?.48:0)
         const spec=(gloss/115)*(.42+.58*ao)
-        const rough=type===1?.042:windowPane?.09:.23-.15*chrome
+        const rough=type===1?.042:windowPane?.09:brass?.132:nickel?.128-.068*chrome:.23-.15*chrome
         const rs=rx*lx+ry*ly+rz*lz, refl=max(0,rs)
         const fresnel=(1-nv)**4
-        const metallic=windowPane?.45:.2+.8*chrome
+        const metallic=windowPane?.45:brass?.56:nickel?.43+.57*chrome:.2+.8*chrome
         // Use the same sphere and tilted ring plane as the backdrop.
         // At the sphere hit N.L = (L.y + distance * R.L) / radius.
         // Broaden the limb for enamel and keep its narrow core on nickel.
@@ -149,13 +168,26 @@ function makeCourier(transfer) {
         const reflection=metallic*(.36+.59*day)*planet
         const edge=(band*1.68+.75*fresnel+.46*haze+.76*ring)*(.34+.66*metallic)
         const card=max(0,1-abs(ry+.105-.168*rx)/(.264-.153*chrome))
-        const highlight=visibility*min(194,222*refl**(29+57*chrome))
+        const exponent=brass?55:nickel?63+45*chrome:29+57*chrome
+        const highlight=visibility*min(194,222*refl**exponent)
         const glint=(highlight+76*edge)*spec
         // The gradient of the principal light along the local transverse
         // tangent gives the first-order response to the normal map. Suppress
         // this detail with the same pixel footprint as its parent scratch.
         const tangent=(x*ly-y*lx-nl*(x*ny-y*nx))/sqrt(.01+x*x+y*y)
         relief[i]=tangent*(.34*sun+spec*(.008*highlight+.36*card*chrome))
+        // The tool marks run in two fixed rest-space directions. Tangent
+        // projection gives d(N.L) and d(R.L) for each slope independently.
+        // Cap the lobe derivative close to a specular peak.
+        if((enamel||nickel||brass)&&gloss!==147){
+          const gain=spec*min(2.4,highlight*exponent*.00015)
+          const dl=.39*sun+gain*nv, dv=gain*nl
+          const dx=dl*(lx-nl*nx)+dv*(vx-nv*nx)
+          const dy=dl*(ly-nl*ny)+dv*(vy-nv*ny)
+          const dz=dl*(lz-nl*nz)+dv*(vz-nv*nz)
+          relief[i]=.869*dx+dy+.13*dz
+          scoreLight[i]=.217*dx-.138*dy+dz
+        }
         const silver=chrome*(.22+.78*ao)*(29+52*haze+134*card**3+32*planet+35*ring)
         // Interpolate irradiance after decoding the square-root transfer.
         const heatTransfer=(transfer[start+5]**2*closed+transfer[end+5]**2*open)/255
@@ -185,6 +217,16 @@ function makeCourier(transfer) {
           G=7+18*fog+.93*shine
           B=7+6*fog+1.07*shine+8*sky
           bloom=(1-F)*(.16+.19*nv)
+        } else if(gloss===146) {
+          // The six windscreens are drawn after the entire opaque cabin.
+          // A blue anti-reflective film carries a narrower second highlight
+          // and the narrow arc of the ring at grazing angles.
+          const F=.046+.954*(1-nv)**5
+          const shine=(92*F+41*band+19*ring+11*haze+89*visibility*refl**138)
+          R=3+.79*shine+8*planet
+          G=11+.98*shine+8*sky
+          B=17+1.22*shine+15*sky
+          bloom=(1-F)*.843
         } else if(windowPane) {
           // The sun reflected by the angled glass was bleaching the
           // entire cockpit. Keep the Fresnel lobe narrow and resolve the cabin.
@@ -193,7 +235,30 @@ function makeCourier(transfer) {
           G=mesh[k+7]*.53+shine+16*sky
           B=mesh[k+8]*.59+shine+27*sky
         } else {
-          if(z< -1.03) {
+          if(forward){
+            if(brass){
+              // Absorption in the conductor tints the reflected environment.
+              const warm=spec*(reflection*88+edge*39)
+              R+=.17*glint+warm*.46
+              G-=.15*glint+.27*warm
+              B-=.51*glint+.68*warm
+            } else if(nickel||enamel){
+              // Keep a narrow reflected sky above the warm limb, even on
+              // the default painted finish. Hide the strip under overhangs.
+              const strip=max(0,1-abs(limb-.115)/rough)
+              const light=ao*(nickel?1:.31)*(1+.37*chrome)*(23*strip*strip+18*card**3)
+              R+=.75*light;G+=.97*light;B+=1.27*light
+            }
+            if(cabin){
+              // The light bake sees the panes as closed. Add the local
+              // instrument wash under the sill and a warm cabin practical.
+              const dash=1/(1+210*((z-2.035)**2+(y-.405)**2))
+              const lamp=max(0,1-3.6*(z-1.833))
+              R+=.76*lamp*mesh[k+6]+4*dash
+              G+=.61*lamp*mesh[k+7]+28*dash
+              B+=.52*lamp*mesh[k+8]+32*dash
+            }
+          } else {
             // Closest luminous section of the bottle, attenuated by distance
             // and incidence. Closed cavities also receive the baked return.
             const dz=max(1.39,min(2.11,-z))+z, inv=1/sqrt(x*x+y*y+.0001)
@@ -223,7 +288,7 @@ function makeCourier(transfer) {
           G+=silver*.91
           B+=silver*1.14
         }
-        if(type!==1) bloom=.0021*max(0,max(R,G,B)-214)
+        if(type!==1&&gloss!==146) bloom=.0021*max(0,max(R,G,B)-214)
       }
       projected[j+3]=min(277,R);projected[j+4]=min(277,G);projected[j+5]=min(277,B)
       projected[j+6]=min(255,bloom*255)
@@ -250,9 +315,13 @@ function makeCourier(transfer) {
     const ub=patina[k/7*2]-u0,vb=patina[k/7*2+1]-v0
     const du=ua*ax+ub*bx,dv=va*ax+vb*bx
     const gloss=mesh[(i/7)*11+9]
+    const windshield=gloss===146
+    const painted=gloss===59||gloss===56
     // Suppress unresolved marks on distant and grazing plates.
     const strength=gloss===147||gloss<30?0:min(1,1.6/(.01+sqrt(du*du+dv*dv+(ua*ay+ub*by)**2+(va*ay+vb*by)**2)))
     const slopeLight=strength*(relief[i/7]+relief[j/7]+relief[k/7])/3
+    const along=strength*(scoreLight[i/7]+scoreLight[j/7]+scoreLight[k/7])/3
+    const stain=painted&&mesh[i/7*11+2]>-1.03?strength:0
     const z0=p[i+2],r0=p[i+3],g0=p[i+4],b0=p[i+5],h0=p[i+6];
     const za=p[j+2]-z0,ra=p[j+3]-r0,ga=p[j+4]-g0,ba=p[j+5]-b0,ha=p[j+6]-h0;
     const zb=p[k+2]-z0,rb=p[k+3]-r0,gb=p[k+4]-g0,bb=p[k+5]-b0,hb=p[k+6]-h0;
@@ -287,13 +356,23 @@ function makeCourier(transfer) {
             rgba[offset+3]=255
             glow[n]*=through
             glass[n]=1
+          } else if(windshield) {
+            const through=light/255
+            rgba[offset]=r+through*.89*rgba[offset]
+            rgba[offset+1]=g+through*.96*rgba[offset+1]
+            rgba[offset+2]=blue+through*rgba[offset+2]
+            rgba[offset+3]=255
+            glow[n]*=through
+            depth[n]=z
           } else {
             const d=1/z, uv=(((v0+v*d)&511)<<9)+((u0+u*d)&511)
-            const grain=wear[uv]*strength*min(1,(r+g+blue)*.003)+slope[uv]*slopeLight
+            const lit=min(1,(r+g+blue)*.003)
+            const rust=oxide[uv]*stain*lit
+            const grain=wear[uv]*strength*lit+slope[uv]*slopeLight+scoreSlope[uv]*along
             depth[n]=z;
             rgba[offset]=r+grain;
-            rgba[offset+1]=g+grain;
-            rgba[offset+2]=blue+grain;
+            rgba[offset+1]=g+grain-.49*rust;
+            rgba[offset+2]=blue+grain-rust;
             rgba[offset+3]=255;
             glow[n]=light;
           }

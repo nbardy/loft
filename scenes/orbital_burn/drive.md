@@ -26,6 +26,25 @@ The clock follows [Nicky Case’s Fireflies](https://ncase.me/fireflies/) and th
 
 For a reflection, mirror the sender through the local tangent plane of the glass. A direct neighbor inside the vessel can get a second nudge if the reflected path is shorter than 0.42 units. Add four ticks plus path length divided by 1.84 units per second, rounded up to a tick. Reflected pull starts at 3.5% of the direct pull and falls linearly to zero. These delays model the response of the fireflies. Each one retains its phase through the nozzle as the current speeds up and the color turns orange.
 
+### Live WebGPU simulation
+
+The [schedule](swarm.loft) runs four [compute passes](swarm.wgsl) per 1/96 second. Each pass reads the preceding dispatch’s writes.
+
+| Pass | Work |
+| --- | --- |
+| Feed | Integrate fuel and the launch valve, issue new IDs and clear the grid. |
+| Drift | Advance trajectories and clocks, consume delayed replies and insert live slots into a 16³ spatial grid. |
+| Signal | Only flashing senders visit adjacent cells. Test Euclidean distance before queuing a direct or reflected reply. |
+| Collect | Compact live slots in order and integrate sector lights, spill, pressure, hinge motion and the circular mean of the clocks. Write the draw arguments. |
+
+A 3,072-slot pool bounds memory. Even at 140 births per second with a 12% light boost and a 17-second lifetime, at most 2,666 births overlap. A slot gets a fresh identity and a cleared 32-tick inbox on reuse. Simultaneous nudges add their base-2 logarithms as fixed-point integers with 22 fractional bits. This makes delivery independent of the order in which GPU threads traverse the cells.
+
+The [browser](swarm-gpu.js) uploads 64 bytes of controls per submitted frame plus 16 bytes per drag segment. The [chamber shader](lantern.wgsl) draws six vertices per live firefly using the count in the vessel buffer. Only the meters read back state, 32 bytes asynchronously at most ten times a second. The browser limits the queue to two frames. Slow devices can fall behind real time.
+
+For reproducible edits, the film, sound and mesh sample a separate seeded JavaScript recording made once on load. The live GPU and CPU versions share the rule. Fixed-point nudges, floating-point precision and independent gesture randomness can change individual trajectories. The GPU flight test exercises the timed valve and hot exhaust. The interactive lab keeps the valve shut.
+
+On Chrome with SwiftShader, the [WebGPU test](../../tools/loft-verify/serenity-swarm.cjs) measured **0.919** clock alignment with nudges and **0.032** without them. The meter differed from a double-precision recalculation by less than 0.000002. The test checked 250 direct contacts against all pairs, saw 190 clocks diverge after the echo delay, and scattered exactly the six clocks inside a projected brush stroke. It drained 520 live fireflies to zero and counted 80 new ones after reopening the feed for a second. Enabling the phase arcs changed 3,907 green-channel pixels by over 64 levels in a fixed test frame. These measurements check behavior on a software adapter. Hardware throughput remains unmeasured.
+
 ### What the run shows
 
 The film spawns 510 fireflies in all, with 471 alive at the peak. Internal flashes charge a leaking reservoir and drive a damped hinge. The edit controls the valve and the final ignition. The first spark passes the midpoint of the color transition at 8.99 s. At 12.96 s, 201 of the 368 active sparks have crossed that point. The pilot briefly falls to 1% thrust before the main jet reaches full output at 13.19 s.
@@ -45,9 +64,9 @@ The flight shader and preview interpolate light between eight angular sectors of
 
 For each exposure the host merges the three shutter samples by ID. When a firefly dies, its last position fades to black instead of joining the trajectory that takes its place in memory. The host bins swept footprints, including defocus and trail length, on a 32 × 16 grid. A tile has one occupancy word and one mask word per 32 distinct IDs in this exposure. An empty frame takes 2,272 bytes. The streaming GPU buffer grows as needed and leaves the hull bake intact. The field visibility cache compares cumulative travel over the shutter so hinge rotation and changing bow cannot cancel each other.
 
-At 1440 × 624 the [browser study](ultra-study.cjs) found all 110,709 projected live centers in their bins across 432 frames. The largest packed frame used 78,208 bytes. There were 682,391 candidate pairs of tiles and lights, down from 57,692,160 with every light in every tile. This measures skipped work. It does not establish a speedup. The [shader check](../../tools/loft-verify/serenity-sparks.cjs) compared 12 exposures at 240 × 104 on SwiftShader, including a completely empty frame after launch. The maximum absolute channel difference in linear light was zero.
+At 1440 × 624 the [browser study](ultra-study.cjs) found all 101,056 projected live centers in their bins across 432 frames. The largest packed frame used 78,208 bytes. There were 727,079 candidate pairs of tiles and lights, down from 57,692,160 with every light in every tile. This measures skipped work. It does not establish a speedup. The [shader check](../../tools/loft-verify/serenity-sparks.cjs) compared 14 exposures at 240 × 104 on SwiftShader, including the Bridge cut, a refracted view through the chamber and an empty frame after launch. The maximum absolute channel difference in linear light was zero.
 
-The browser also divides large field renders into separate GPU submissions. A fragment still sees its original pixel and shutter coordinates. Later draws preserve the other tiles, and bloom runs once across the assembled frame. These submission boundaries are independent of the 32 × 16 emitter grid.
+The browser divides large field renders into separate GPU submissions. With the ship in view the cap is 131,072 potential primary samples per draw at film quality or 262,144 at lookdev quality. A fragment still sees its original pixel and shutter coordinates. Later draws preserve the other tiles, and bloom runs once across the assembled frame. These submission boundaries are independent of the 32 × 16 emitter grid.
 
 ## Hinge layout
 

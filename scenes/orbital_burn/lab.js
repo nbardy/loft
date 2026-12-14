@@ -10,6 +10,8 @@
     [spawnRate,x=>x+' / s'], [speed,x=>x.toFixed(2)+' Hz'],
     [radius,x=>x.toFixed(3)], [pull,x=>(100*x).toFixed(1)+'%']
   ]
+  const backend=$('backend'), overlay=$('swarm-screen')
+  let generation=0, gpu=null, warning=''
   let chamber, camera, request, previous, debt, tick
   let pointer=null, brush=null, last=null
   const stroke=[]
@@ -27,9 +29,9 @@
     const active=pressed(nudge)
     pull.disabled=!active
     echoes.disabled=!active
-    $('lab-hint').textContent=active && +pull.value>0
+    $('lab-hint').textContent=warning+(active && +pull.value>0
       ?'Drag to scatter the clocks. Nearby flashes pull them back in sync.'
-      :'Drag to scatter the clocks. Without a nudge, each keeps its own time.'
+      :'Drag to scatter the clocks. Without a nudge, each keeps its own time.')
   }
   for(const [el] of dials) el.oninput=configure
   for(const el of [nudge,echoes,clocks]) el.onclick=()=>{
@@ -38,10 +40,53 @@
   }
   function restart() {
     clearBrush()
-    chamber=makeChamber()
+    chamber=gpu?null:makeChamber()
+    gpu?.reset()
+    camera=null
+    update(0,0)
     previous=performance.now()
     debt=tick=0
   }
+  function release() {
+    generation++
+    cancelAnimationFrame(request)
+    gpu?.close()
+    gpu=null
+    overlay.hidden=true
+  }
+  async function switchBackend() {
+    release()
+    const id=generation
+    warning=''
+    backend.title='Changing backend restarts the swarm'
+    function fallback(error) {
+      if(id!==generation) return
+      release()
+      warning='WebGPU unavailable. Using CPU. '
+      backend.title=error.message
+      backend.value='cpu'
+      console.warn('Swarm lab',error)
+      start()
+    }
+    function start() {
+      backend.disabled=false
+      configure()
+      restart()
+      render(previous)
+    }
+    if(backend.value==='gpu') {
+      backend.disabled=true
+      $('lab-hint').textContent='Preparing the GPU chamber…'
+      try {
+        const live=await liveSwarm(overlay,update,fallback)
+        if(id!==generation) {live.close();return}
+        gpu=live
+        overlay.hidden=false
+      } catch(error) {fallback(error);return}
+    }
+    start()
+  }
+  backend.onchange=switchBackend
   $('lab-reset').onclick=()=>{
     for(const [el] of dials) el.value=el.defaultValue
     for(const el of [nudge,echoes,clocks]) el.setAttribute('aria-pressed',el===nudge)
@@ -117,15 +162,31 @@
     }
     ctx.restore()
     // Circular mean length stays high across the 1 → 0 phase wrap.
-    $('population').textContent=motes.length/8
-    meter.value=phases.length ? Math.hypot(x,y)/phases.length : 0
-    $('lab-sync').textContent=phases.length ? Math.round(100*meter.value)+'%' : '—'
+    update(motes.length/8,phases.length?Math.hypot(x,y)/phases.length:0)
+  }
+  function update(count,alignment) {
+    $('population').textContent=count
+    meter.value=alignment
+    $('lab-sync').textContent=count ? Math.round(100*meter.value)+'%' : '—'
   }
   function render(now) {
     debt+=Math.max(0,Math.min(.125,(now-previous)*.001))*96
     previous=now
     const settings={spawnRate:+spawnRate.value,speed:+speed.value,radius:+radius.value,
       pull:pressed(nudge)?+pull.value:0,echoes:pressed(nudge) && pressed(echoes)}
+    if(gpu) {
+      // Discard wall time beyond the catch-up window, never skip a tick.
+      debt=Math.min(debt,12)
+      const ticks=Math.floor(debt)
+      const lens=orbitCamera(1.66+.22*Math.sin((tick+ticks)*.29/96),1200,520,{})
+      if(gpu.frame(now,ticks,settings,lens,stroke,brush,pressed(clocks),!!last)) {
+        tick+=ticks
+        debt-=ticks
+        if(ticks) stroke.length=0
+      }
+      request=requestAnimationFrame(render)
+      return
+    }
     while(debt>=1) {
       if(!stroke.length && last) stroke.push([last,last])
       chamber.step(settings,stroke.length && camera ? disturb : undefined)
@@ -143,11 +204,9 @@
     if(open) {
       if(!enterLab()) return
       screenCanvas.setAttribute('aria-label','Live swarm. Drag to scatter nearby clocks.')
-      configure()
-      restart()
-      render(previous)
+      switchBackend()
     } else {
-      cancelAnimationFrame(request)
+      release()
       clearBrush()
       screenCanvas.setAttribute('aria-label',filmLabel)
       leaveLab()

@@ -7,14 +7,15 @@ Download the HTML and open it locally in Chrome. It contains the ship, weather, 
 | Chapter | Time | What to watch |
 | --- | ---: | --- |
 | Inside | 0 s | The lens sits in the throat looking forward at the windings. Small clusters light up in succession. |
-| Orbit | 3 s | The same vessel is now visible at the stern of the freighter. |
+| [Bridge](../../design_docs/screen_studies/serenity-ultra.html#bridge) | 3 s | Look through the curved glass at the seats, controls and two cyan displays. |
+| Orbit | 4.33 s | The camera cuts wide to reveal the ship and its engine against the rings. |
 | Iris | 6 s | The arms bend out, then swing on their journals. Watch light travel across the inside faces. |
 | Escape | 10.29 s | 84 sparks have crossed into the hot part of the flow by this frame. The orange streaks answer one another outside the glass. |
 | Jump | 13 s | After a brief drop in pressure at the nozzle the pilot becomes a blue jet. The front spreads from the point of ignition. |
 
 Space toggles playback. Arrow keys step one frame. Shift with an arrow steps a second. M controls sound and F switches full screen. **Weathered** and **Chrome** switch finishes without moving the camera or resimulating the shot.
 
-![Eight preview frames from the chamber to the jump](../../design_docs/screen_studies/cinema/serenity-ultra-sheet.webp)
+![Ten preview frames from the chamber to the jump](../../design_docs/screen_studies/cinema/serenity-ultra-sheet.webp)
 
 ## Try the firefly rule
 
@@ -22,21 +23,27 @@ Open [**Swarm lab**](../../design_docs/screen_studies/serenity-ultra.html#swarm)
 
 Turn **Clocks** on and drag across the chamber to scramble a patch. Watch the **In sync** meter as the neighbors recover. Switch **Nudge** off, drag again and compare. **Radius** controls how far a flash reaches, **Pull** controls how much of a neighbor’s current phase it adds, and **Echoes** sends a second, weaker signal off the glass. **Back to film** or Escape returns to the same frame. The experiment has its own clock so you can leave it running indefinitely.
 
+The lab selects **WebGPU** when available. Its [four Loft passes](swarm.loft) advance the swarm on the GPU, then draw it directly. Pick **CPU** to try the portable implementation. Changing backend restarts the lab. If WebGPU is unavailable or disconnects the player shows a warning and switches to CPU.
+
 The [film](fireflies.js) uses the same rule with a timed valve, an outside swarm and a launch cue. It records a seeded run at load time to keep scrubbing, rendering and the stereo score together. See the [rule and measurements](drive.md#delayed-replies).
 
 ## One hull, two finishes
 
-Both finishes preserve the bridge, red collar, inset windows, docked shuttles, engraved seams, induction chamber and skids. Chrome changes the reflectance and roughness of exposed metal. The earlier ceramic redesign remains a separate archived still. It is absent from this film.
+Open [Bridge](../../design_docs/screen_studies/serenity-ultra.html#bridge) and step forward with the right arrow. The center post moves across the throttle and seats. Six panes cover a cutout in the preview mesh. The field renderer intersects seven interior solids only when the lens sees into the cabin. Glass shifts the apparent depth of the instruments. The rear quartz wall also shifts the submerged fireflies while escaped sparks stay on their original trajectories.
+
+Both finishes share the retro silhouette, moving cage, pod hardware and recessed cockpit. Chrome changes the roughness and reflection of the exposed plates. The enamel has separate wear and normal detail. The preview grew from 48,700 to 55,066 triangles. The comparison uses the earlier player from `0a796a3d` with the new lens at frame 79. Both views use the weathered finish and the same sun angle. [Compare the old and new bridge at the same angle](../../design_docs/screen_studies/index.html#bridge).
+
+![Bridge through the new canopy](../../design_docs/screen_studies/cinema/serenity-ultra-bridge.webp)
 
 | Player mode | Sampling | Light transport |
 | --- | --- | --- |
-| Play | 1200 × 520 with four depth and coverage samples per hull pixel | A 48,700-triangle approximation of the original retro field. The CPU bake projects 32 directions per vertex onto both sides of the plates, transfers color twice and stores a separate response to engine emission. |
+| Play | 1200 × 520 with four depth and coverage samples per hull pixel | A 55,066-triangle approximation of the original retro field. The CPU bake projects 32 directions per vertex onto both sides of the plates, transfers color twice and stores a separate response to engine emission. |
 | Render with Loft, film | 1440 × 624 with a cap of eight samples, or 1200 × 520 with a cap of four in fast mode | Traces the [original retro field](../serenity/form.wgsl) and [finish](../serenity/finish.wgsl). Direct shadows, reflected rays, environment and heat follow the current pose. |
 | Render with Loft, current frame | 960 × 416 adaptive lookdev up to four, 1920 × 832 adaptive up to sixteen or fixed sixteen | Same Loft field and light transport as the film. Save the frame to compare at full resolution. |
 
 The instant mesh preview runs without WebGPU. Its smaller sky pass, moving link geometry, reflections and cockpit interior are approximations. The two-sided [bake](transfer.cjs) interpolates the two nearest of four poses and key visibility at eight orbital positions. The player can skip frames to stay on the audio clock. Use the arrows to inspect ignition at frame 312.
 
-**Render with Loft** requires a WebGPU adapter. Film mode bakes all 432 frames into a compressed cache, then enables playback. Keep the tab open. The cache lives in memory until reload. Each finish has its own cache. The default is **Lookdev**, a single 960 × 416 frame. On the test Mac it saved frame 247 successfully. Earlier larger draws lost the Metal device during the same close-up, including at 1920 × 832. The current player splits the field into smaller draws. Full-resolution hardware stability is still unverified. The instant preview and Swarm lab both work without WebGPU.
+**Render with Loft** requires a WebGPU adapter. Film mode bakes all 432 frames into a compressed cache, then enables playback. Keep the tab open. The cache lives in memory until reload. Each finish has its own cache. The default is **Lookdev**, a single 960 × 416 frame. On the test Mac it saved frame 247 successfully. Earlier larger draws lost the Metal device during the same close-up, including at 1920 × 832. The current player splits the field into smaller draws and lets Cancel stop at the next tile. Full-resolution hardware stability is still unverified. The instant preview and Swarm lab both work without WebGPU.
 
 The [Loft schedule](main.loft) runs ten passes. The [indirect pass](irradiance.wgsl) traces twelve cosine-weighted directions per active cell near the fixed hull. Secondary surfaces contribute material-tinted light with independent visibility at three orbital sun angles. The dispatch covers only the 20 × 10 × 24 workgroups enclosing the fixed hull. A 128³ table packs those three responses and a normal to reject the wrong side of thin surfaces. The moving cage uses analytical heat transfer outside the static bake. Four bloom scales feed the film display transform. The atmospheric layer uses 2048 × 1024 weather data with eleven mip levels.
 
@@ -61,7 +68,7 @@ agent-build --light --cpu-cores 2 node scenes/orbital_burn/build.cjs
 open out/orbital_burn/index.html
 ```
 
-The script generates the player, four-pose light transfer, weather table, compiled shader plan and stereo WAV. The portable gallery copy lives in design_docs/screen_studies/serenity-ultra.html. Run the player for the animation. Without the host tables, the bare Loft schedule opens on the exterior orbit with a scripted drive. The player supplies Weather, Chamber and Swarm for the full shot. Use [the still](../serenity/main.loft) for a standalone inspection of the original hull.
+The script generates the player, four-pose light transfer, weather table, compiled shader plan and stereo WAV. The portable gallery copy lives in design_docs/screen_studies/serenity-ultra.html. Run the player for the animation. Without the host tables, the bare Loft schedule opens on the bridge with a scripted drive. The player supplies Weather, Chamber and Swarm for the full shot. Use [the still](../serenity/main.loft) for a standalone inspection of the original hull.
 
 For MP4 export install Playwright locally with pnpm and use Chrome and FFmpeg with libsvtav1. The export script streams lossless frames to the encoder with a fixed picture clock. Use the first command for the full Loft film or the second for a software proof.
 
@@ -74,10 +81,11 @@ Append `--chrome` for the polished variant, which adds a -chrome suffix. The def
 
 ## Verify the shot
 
-The first check compares synchronization with and without nudges and exercises shutdown, restart and reverse seeks across deaths. The browser study checks matching pixels across scrubs, finish changes and a visit to the lab. It saves WebPs in `out/serenity-ultra/`. The final check runs the compiled WGSL on SwiftShader and compares the linear spark contributions with tile culling enabled against every emitter in the shutter. It includes an empty frame after venting.
+The first check compares synchronization with and without nudges and exercises shutdown, restart and reverse seeks across deaths. The GPU test compares direct contacts with an all-pairs calculation. It checks echo timing, gesture selection, deterministic restart, shutdown, venting and the indirect draw. The browser study checks matching pixels across scrubs, finish changes and a visit to the lab. It saves WebPs in `out/serenity-ultra/`. The final check runs the compiled WGSL on SwiftShader and compares the linear spark contributions with tile culling enabled against every emitter in the shutter. It includes an empty frame after venting.
 
 ```sh
 node tools/loft-verify/serenity-emission.cjs
+agent-build --sim --cpu-cores 2 node tools/loft-verify/serenity-swarm.cjs
 agent-build --sim --cpu-cores 2 node scenes/orbital_burn/ultra-study.cjs
 agent-build --sim --cpu-cores 2 node tools/loft-verify/serenity-sparks.cjs
 ```

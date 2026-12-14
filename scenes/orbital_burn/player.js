@@ -188,7 +188,7 @@ $('save').onclick=async()=>{
   setTimeout(()=>URL.revokeObjectURL(link.href),10000)
 }
 $('bake').onclick=async()=>{
-  if(rendering) {cancel=true; notes('Stopping after this frame…');return}
+  if(rendering) {cancel=true; notes('Stopping at the next tile…');return}
   stop()
   rendering=true
   cancel=false
@@ -208,7 +208,7 @@ $('bake').onclick=async()=>{
     const frames=[], start=performance.now()
     for(let i=0;i<(single?1:count) && !cancel;i++) {
       const index=single?frame:i
-      display(await renderer.render(index/fps,{adaptive:quality!=='reference'}))
+      display(await renderer.render(index/fps,{adaptive:quality!=='reference',cancelled:()=>cancel}))
       time(index)
       frames.push(await encode(screenCanvas))
       if(!single) {
@@ -229,6 +229,7 @@ $('bake').onclick=async()=>{
       message()
     }
   } catch(e) {
+    if(cancel && e.name==='AbortError') {notes('Render cancelled.');return}
     notes('Preview available. '+e.message)
     console.error(e)
   } finally {
@@ -276,7 +277,8 @@ function leaveLab() {
 async function boot(){
   weather=packWeather(await unpack(data.weather))
   preview=makePreview(canvas,weather,await unpack(data.transfer))
-  frame=247
+  first=location.hash!=='#bridge'
+  frame=first?247:72
   time(frame)
   draw(frame)
   message()

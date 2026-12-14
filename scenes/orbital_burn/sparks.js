@@ -4,9 +4,9 @@ const driveAt=makeFireflies()
 // samples. A birth/death changes the length and may shift every later row.
 function packSwarm(t,w,h) {
   const {min,max,abs,floor}=Math
-  const cuts=[0,3,6,10.625,18]
+  const cuts=[0,3,104/24,6,10.625,18]
   let cut=0
-  while(cut<3 && t>=cuts[cut+1]) cut++
+  while(cut<cuts.length-2 && t>=cuts[cut+1]) cut++
   const times=[-.00875,0,.00875].map(dt=>min(cuts[cut+1]-.00001,max(cuts[cut],t+dt)))
   const cameras=times.map(at=>orbitCamera(at,w,h))
   const slots=new Map()
@@ -48,7 +48,10 @@ function packSwarm(t,w,h) {
       const zoom=h/(c.tangent*q[2])
       const growth=.76+.96*Math.sqrt(c.drive.pressure)+.45*lava
       const radius=zoom*((.00235+.0036*energy)*growth+(times[k]<3?.011*abs(.44-q[2]):0))
-      const pad=6*radius+5+h*((times[k]>=13 && times[k]<14)?.15:.003)
+      // The slab shifts the line of sight by at most its thickness
+      // perpendicular to the ray. Cover its projection at the bin edge.
+      const refraction=times[k]>=3 && !lava ? zoom*.012 : 0
+      const pad=6*radius+refraction+5+h*((times[k]>=13 && times[k]<14)?.15:.003)
       x0=min(x0,max(0,floor(32*(min(q[0],b[0])-pad)/w)))
       x1=max(x1,min(31,floor(32*(max(q[0],b[0])+pad)/w)))
       y0=min(y0,max(0,floor(16*(min(q[1],b[1])-pad)/h)))

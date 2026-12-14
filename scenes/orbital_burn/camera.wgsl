@@ -1,4 +1,4 @@
-// All four lenses observe the same orbital frame. +Z is forward, +Y away
+// All five lenses observe the same orbital frame. +Z is forward, +Y away
 // from the planet. World orientation is the integral of orbital angular rate.
 struct Lens {
     eye:vec3f, side:vec3f, up:vec3f, front:vec3f, tangent:f32, roll:f32,
@@ -42,6 +42,12 @@ fn setup(t:f32) {
         yaw=3.14159265; elevation=0.; range=1.;
         aimPoint=vec3f(0.,0.,-1.19); roll=-.17+.32*q;
         height=1.19+.52*q;
+    }
+    if t>=3. && t<104./24. {
+        let u=(t-3.)*.75;
+        yaw=-.19-.76*u; elevation=.82-.36*u;
+        aimPoint=vec3f(-.05*u,.446-.086*u,1.925-.415*u); roll=-.085+.135*u;
+        range=3.35+.95*u; height=.62+.61*u;
     }
     if t>=6. {
         // Track inward as the iris opens. Pull back to leave room for the tips.

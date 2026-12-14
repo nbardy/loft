@@ -1,0 +1,311 @@
+// Resident counterpart of fireflies.js. The strongest possible feed is
+// 140 * 1.12 births/s. At most ceil(17 * 156.8) = 2666 births can overlap,
+// so the next slot on this ring is always dead, even after a feed change.
+const slots = 3072u;
+const dt = 1. / 96.;
+const pitch = .7853981633974483;
+
+struct ChamberState {
+    draw:vec4u, // drawIndirect at byte zero
+    tick:u32, births:u32, alignment:f32, light:f32,
+    opening:f32, heat:f32, thrust:f32, pressure:f32,
+    sectors:array<f32,8>, spill:vec4f,
+    charge:f32, supplied:f32, hinge:f32, hingeSpeed:f32,
+    seed:u32, cursor:u32, power:f32, valve:f32,
+}
+struct Fly {
+    pos:vec3f, glow:f32, velocity:vec3f, escape:f32,
+    id:u32, phase:f32, age:f32, elapsed:f32,
+    life:f32, azimuth:f32, roll:f32, spin:f32,
+    circulation:f32, depth:f32, volatility:f32, spread:f32,
+    speed:f32, draw:f32, station:f32, gap:f32,
+    energy:f32, link:u32, ticks:u32, padding:u32,
+    mirror:vec4f,
+}
+struct Sprite { posGlow:vec4f, velocityEscape:vec4f, clock:vec4f }
+
+// Host rows (spawn/s, Hz, radius, pull), (echoes, flight, lead ticks,
+// segment count), (cos roll, sin roll, tangent, brush radius), (clocks, brush x, brush y, held),
+// then up to 256 swept segments (ax, ay, bx, by) in 1200 x 520 pixels.
+@group(1) @binding(0) var<storage,read> Dials: array<vec4f>;
+@group(1) @binding(1) var<storage,read_write> Vessel: array<ChamberState>;
+@group(1) @binding(2) var<storage,read_write> Flies: array<Fly>;
+@group(1) @binding(3) var<storage,read_write> Inbox: array<atomic<u32>>;
+@group(1) @binding(4) var<storage,read_write> Cells: array<atomic<u32>>;
+@group(1) @binding(5) var<storage,read_write> Sprites: array<Sprite>;
+
+fn seconds()->f32 {return (f32(Vessel[0].tick)-Dials[1].z)*dt;}
+fn locate(a:ptr<function,Fly>) {
+    let z=(*a).station;
+    let d=max(0.,z-2.252);
+    (*a).escape=smoothstep(2.21,2.35,z);
+    let u=saturate((z-1.354)/.845);
+    let wall=.433-.075*u-.264*u*u;
+    (*a).gap=.008+wall*((*a).depth+.058*(1.+sin((*a).roll*2.3)));
+    let throat=.066-.023*(*a).depth;
+    let r=mix(wall-(*a).gap,throat,smoothstep(2.025,2.196,z))
+        +(*a).spread*(1.-exp(-1.72*d))*(.51+.134*sin((*a).roll)+.043*d);
+    let radial=vec2f(cos((*a).azimuth),sin((*a).azimuth));
+    (*a).pos=vec3f(r*radial,-z);
+    let slope=(.075+.528*u)/.845;
+    (*a).mirror=vec4f(vec3f(radial,-slope)*(2.*(*a).gap/(1.+slope*slope)),0.);
+}
+
+// The feed is serial (at most two births per tick). Keep the reference
+// LCG stream in birth order, independent of grid insertion and drag events.
+fn randomUnit()->f32 {
+    Vessel[0].seed=Vessel[0].seed*1664525u+1013904223u;
+    return min(.99999994,f32(Vessel[0].seed)/4294967296.);
+}
+fn inject() {
+    var a:Fly;
+    Vessel[0].births++;
+    a.id=Vessel[0].births;
+    a.life=9.+8.*randomUnit();
+    let sector=floor(randomUnit()*8.);
+    a.azimuth=(sector+.13*(randomUnit()-.5))*pitch;
+    a.roll=-1.36+.21*randomUnit();
+    let signSpin=select(1.,-1.,randomUnit()<.24);
+    a.spin=signSpin*(.47+.67*randomUnit());
+    a.circulation=.74+.48*randomUnit();
+    let depth=randomUnit();
+    a.depth=.18*depth*depth;
+    a.phase=randomUnit();
+    a.age=2.;
+    a.volatility=randomUnit();
+    a.spread=.38+.76*randomUnit();
+    a.speed=.76+.88*randomUnit();
+    a.station=1.794+.344*sin(a.roll);
+    locate(&a);
+    let i=Vessel[0].cursor;
+    Flies[i]=a;
+    // Signals queued for a previous occupant must die with that occupant.
+    for(var k=0u;k<32u;k++) {atomicStore(&Inbox[32u*i+k],0u);}
+    Vessel[0].cursor=(i+1u)%slots;
+}
+@compute @workgroup_size(64)
+fn feed(@builtin(global_invocation_id) gid:vec3u) {
+    atomicStore(&Cells[gid.x],0u);
+    if gid.x!=0u {return;}
+    if Vessel[0].tick==0u {Vessel[0].seed=0x413ea3u;}
+    Vessel[0].tick++;
+    let t=seconds();
+    let flight=Dials[1].y;
+    Vessel[0].power=flight*smoothstep(12.96,13.19,t);
+    Vessel[0].valve=flight*(.61*smoothstep(8.87,12.29,t)+.1*smoothstep(8.85,9.18,t));
+    let supply=1.-flight*smoothstep(12.25,12.88,t);
+    Vessel[0].supplied+=dt*Dials[0].x*supply*(1.+.12*Vessel[0].light)
+        *(1.-.85*smoothstep(.09,.32,Vessel[0].pressure));
+    while Vessel[0].supplied>=1. {
+        inject();
+        Vessel[0].supplied-=1.;
+    }
+}
+
+fn scattered(p:vec3f)->bool {
+    let d=p.z+2.19;
+    if d<=0. || (Dials[1].w==0. && Dials[3].w==0.) {return false;}
+    let uv=vec2f(600,260)+vec2f(-p.x*Dials[2].x+p.y*Dials[2].y,-p.x*Dials[2].y-p.y*Dials[2].x)
+        *(520./(Dials[2].z*max(.001,d)));
+    if Dials[1].w==0. {return distance(uv,Dials[3].yz)<Dials[2].w;}
+    for(var k=0u;k<u32(Dials[1].w);k++) {
+        let s=Dials[4u+k];
+        let v=s.zw-s.xy;
+        let offset=uv-s.xy;
+        let delta=offset-v*saturate(dot(offset,v)/max(dot(v,v),1.e-12));
+        if dot(delta,delta)<Dials[2].w*Dials[2].w {return true;}
+    }
+    return false;
+}
+fn scatterPhase(id:u32)->f32 {
+    // PCG permutation of the stable birth id and the gesture tick.
+    let v=id*747796405u+Vessel[0].tick*2891336453u;
+    let w=((v>>((v>>28u)+4u))^v)*277803737u;
+    return f32((w>>22u)^w)/4294967296.;
+}
+
+// Each cell spans at least one interaction radius. Clamp the far exhaust
+// into edge cells and retain the Euclidean distance test on every contact.
+fn cell(p:vec3f)->vec3i {
+    let size=select(max(.0625,Dials[0].z),.56,Dials[1].y!=0.);
+    return vec3i(clamp((p+vec3f(0,0,1.8))/size+8.,vec3f(0),vec3f(15)));
+}
+fn indexOf(c:vec3i)->u32 {return u32(c.x+16*(c.y+16*c.z));}
+
+// Multiplying simultaneous 1+pull factors becomes integer addition in log2
+// space. Even a worst-case direct wave and echoes from 23 previous ticks
+// fit in u32 (3072 * 2^22 * (log2(1.1) + 23*log2(1.0035)) < 3.3e9).
+const scaleLog = 4194304.;
+fn strength(pull:f32)->u32 {return u32(round(scaleLog*log2(1.+pull)));}
+@compute @workgroup_size(64)
+fn drift(@builtin(global_invocation_id) gid:vec3u) {
+    let i=gid.x;
+    if Flies[i].id==0u {return;}
+    var a=Flies[i];
+    a.ticks++;
+    a.elapsed=f32(a.ticks)*dt;
+    if a.elapsed>=a.life {Flies[i].id=0u; return;}
+    let prev=a.pos;
+    if a.station<2.252 {
+        a.roll+=dt*a.circulation*(1.16+Vessel[0].pressure);
+        a.azimuth+=dt*a.spin*(1.+.94*Vessel[0].pressure+.37*sin(a.roll*1.6));
+        if Dials[1].y!=0. && (seconds()>=12.96 || (a.station>1.91 && a.volatility<Vessel[0].valve)) {
+            a.draw=max(a.draw,1.23*a.speed);
+        }
+        if a.draw>0. {
+            a.draw+=Vessel[0].power;
+            a.station+=dt*a.draw;
+        } else {a.station=1.794+.344*sin(a.roll);}
+    } else {
+        a.draw+=Vessel[0].power;
+        a.station+=dt*a.draw;
+        a.azimuth+=dt*a.spin*(1.9+1.8*sin(a.roll));
+        a.roll+=dt*3.7;
+    }
+    if a.station>=6.1 {Flies[i].id=0u; return;}
+    locate(&a);
+    a.velocity=96.*(a.pos-prev);
+    let pending=atomicExchange(&Inbox[32u*i+(Vessel[0].tick&31u)],0u);
+    a.age+=dt;
+    a.phase=min(1.,a.phase*exp2(f32(pending)/scaleLog));
+    if scattered(a.pos) {a.phase=scatterPhase(a.id);}
+    a.phase+=dt*select(Dials[0].y,1.63,a.escape>.5);
+    let envelope=smoothstep(0.,.095,a.elapsed)*(1.-smoothstep(a.life-.45,a.life,a.elapsed));
+    a.energy=0.;
+    if a.phase>=1. {
+        a.phase=0.;
+        a.age=0.;
+        a.energy=envelope*(1.-a.escape);
+    }
+    let pulse=smoothstep(0.,.027,a.age)*exp(-max(0.,a.age-.032)*(12.+4.*a.escape));
+    a.glow=envelope*(.009+.12*a.escape+(.99-.13*a.escape)*pulse)*(1.-smoothstep(3.65,6.1,a.station));
+    // Store slot+1 so zero is the empty list. The next dispatch sees all
+    // links, regardless of the order in which threads exchanged heads.
+    a.link=atomicExchange(&Cells[indexOf(cell(a.pos))],i+1u);
+    Flies[i]=a;
+}
+
+// Nicky Case's fireflies. One flash advances each neighbour next tick.
+// Reflect only the first bounce against the tangent plane at the source.
+@compute @workgroup_size(64)
+fn signal(@builtin(global_invocation_id) gid:vec3u) {
+    let i=gid.x;
+    if Flies[i].id==0u || Flies[i].age!=0. {return;}
+    let a=Flies[i];
+    let outside=a.escape>.5;
+    let radius=select(Dials[0].z,.56,outside);
+    let direct=strength(select(Dials[0].w,.056,outside));
+    if direct==0u {return;}
+    let c=cell(a.pos);
+    let lo=max(c-1,vec3i(0));
+    let hi=min(c+1,vec3i(15));
+    for(var z=lo.z;z<=hi.z;z++) {
+        for(var y=lo.y;y<=hi.y;y++) {
+            for(var x=lo.x;x<=hi.x;x++) {
+                var head=atomicLoad(&Cells[indexOf(vec3i(x,y,z))]);
+                while head!=0u {
+                    let j=head-1u;
+                    head=Flies[j].link;
+                    if i==j {continue;}
+                    let d=a.pos-Flies[j].pos;
+                    if dot(d,d)>=radius*radius {continue;}
+                    atomicAdd(&Inbox[32u*j+((Vessel[0].tick+1u)&31u)],direct);
+                    if Dials[1].x==0. || outside || Flies[j].escape>0. {continue;}
+                    let path=length(d+a.mirror.xyz);
+                    if path<.42 {
+                        let echo=Vessel[0].tick+4u+u32(ceil(96.*path/1.84));
+                        atomicAdd(&Inbox[32u*j+(echo&31u)],strength(.035*Dials[0].w*(1.-path/.42)));
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Each lane owns 24 consecutive slots. Compact with a short prefix sum,
+// reducing photometry in a fixed order so draw order and pressure replay.
+struct Totals {
+    light:f32, flashes:f32, clock:vec2f,
+    sectors:array<f32,8>, spill:vec4f,
+}
+var<workgroup> sums:array<Totals,128>;
+var<workgroup> offsets:array<u32,128>;
+
+fn publish(total:Totals,count:u32) {
+    Vessel[0].draw=vec4u(6u,count,0u,0u);
+    Vessel[0].alignment=saturate(length(total.clock)/f32(max(1u,count)));
+    for(var k=0u;k<8u;k++) {Vessel[0].sectors[k]=saturate(total.sectors[k]*.045);}
+    let flux=total.spill.w;
+    Vessel[0].spill=vec4f(total.spill.xyz/max(1.e-6,flux),1.-exp(-flux*.21));
+    Vessel[0].light+=(1.-exp(-.003*total.light)-Vessel[0].light)*dt*12.;
+    Vessel[0].charge+=.00016*total.flashes;
+    let transfer=Vessel[0].charge*dt*4.;
+    Vessel[0].charge-=transfer;
+    let power=Vessel[0].power;
+    let bleed=select(.23,.036+power*4.,Dials[1].y!=0.);
+    let p=saturate(Vessel[0].pressure+transfer-dt*Vessel[0].pressure*bleed);
+    Vessel[0].pressure=p;
+    if Dials[1].y!=0. {
+        let goal=power+(1.-power)*saturate(.26*p+.76*smoothstep(.09,.75,p)+.066*Vessel[0].light);
+        Vessel[0].hingeSpeed+=dt*(42.*(goal-Vessel[0].hinge)-10.*Vessel[0].hingeSpeed);
+        Vessel[0].hinge+=dt*Vessel[0].hingeSpeed;
+    }
+    let t=seconds();
+    let pause=Dials[1].y*smoothstep(12.47,12.66,t)*(1.-smoothstep(12.93,13.06,t));
+    Vessel[0].opening=saturate(Vessel[0].hinge);
+    Vessel[0].heat=saturate((.057+.21*p+.33*Vessel[0].light)*(1.-.77*pause)+power);
+    Vessel[0].thrust=power+(1.-power)*.14*smoothstep(9.,12.44,t)*(1.-.93*pause);
+}
+
+@compute @workgroup_size(128)
+fn collect(@builtin(local_invocation_index) lane:u32) {
+    let first=lane*24u;
+    var local:Totals;
+    var count=0u;
+    for(var i=first;i<first+24u;i++) {
+        if Flies[i].id==0u {continue;}
+        let a=Flies[i];
+        count++;
+        let weight=a.glow*(1.-a.escape);
+        local.light+=weight;
+        local.flashes+=a.energy;
+        // A coherent cluster shares the same trigonometric approximation
+        // error. Unit length prevents that bias appearing as lost synchrony.
+        let theta=8.*pitch*(a.phase-.5);
+        local.clock+=normalize(vec2f(cos(theta),sin(theta)));
+        let sector=a.azimuth/pitch;
+        let j=u32(i32(floor(sector)))&7u;
+        local.sectors[j]+=weight*(1.-fract(sector));
+        local.sectors[(j+1u)&7u]+=weight*fract(sector);
+        let d=a.pos.z+2.252;
+        let flux=a.escape*a.glow*a.glow/(1.+3.*d*d);
+        local.spill+=vec4f(a.pos,1.)*flux;
+    }
+    sums[lane]=local;
+    offsets[lane]=count;
+    workgroupBarrier();
+    if lane==0u {
+        var total:Totals;
+        var live=0u;
+        for(var j=0u;j<128u;j++) {
+            let n=offsets[j];
+            offsets[j]=live;
+            live+=n;
+            total.light+=sums[j].light;
+            total.flashes+=sums[j].flashes;
+            total.clock+=sums[j].clock;
+            total.spill+=sums[j].spill;
+            for(var k=0u;k<8u;k++) {total.sectors[k]+=sums[j].sectors[k];}
+        }
+        publish(total,live);
+    }
+    workgroupBarrier();
+    var dst=offsets[lane];
+    for(var i=first;i<first+24u;i++) {
+        if Flies[i].id==0u {continue;}
+        let a=Flies[i];
+        Sprites[dst]=Sprite(vec4f(a.pos,a.glow),vec4f(a.velocity,a.escape),
+                            vec4f(a.phase,f32(a.id),a.age,a.elapsed));
+        dst++;
+    }
+}
