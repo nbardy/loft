@@ -21,13 +21,13 @@ struct Fly {
     circulation:f32, depth:f32, volatility:f32, spread:f32,
     speed:f32, draw:f32, station:f32, gap:f32,
     energy:f32, link:u32, ticks:u32, lastFire:u32,
-    mirror:vec4f,
+    mirror:vec4f, strike:vec4f,
 }
-struct Sprite { posGlow:vec4f, velocityEscape:vec4f, clock:vec4f }
+struct Sprite { posGlow:vec4f, velocityEscape:vec4f, clock:vec4f, strike:vec4f }
 
 // Host rows (spawn/s, Hz, radius, pull), (echoes, flight, lead ticks,
 // segment count), (cos roll, sin roll, tangent, brush radius), (clocks, brush x, brush y, held),
-// then up to 256 swept segments (ax, ay, bx, by) in 1200 x 520 pixels.
+// then presentation lag and up to 256 swept segments (ax, ay, bx, by) in 1200 x 520 pixels.
 @group(1) @binding(0) var<storage,read> Dials: array<vec4f>;
 @group(1) @binding(1) var<storage,read_write> Vessel: array<ChamberState>;
 @group(1) @binding(2) var<storage,read_write> Flies: array<Fly>;
@@ -43,14 +43,24 @@ fn locate(a:ptr<function,Fly>) {
     let u=saturate((z-1.354)/.845);
     let wall=.433-.075*u-.264*u*u;
     let shell=(wall-.009)*(.026+.943*(*a).depth)*(.926+.066*sin((*a).roll*2.3));
-    (*a).gap=wall-shell;
-    let throat=.018+.047*(*a).depth;
-    let r=mix(shell,throat,smoothstep(2.025,2.196,z))
-        +(*a).spread*(1.-exp(-1.72*d))*(.51+.134*sin((*a).roll)+.043*d);
+    // Crossing the glass stores one stationary, half-second afterimage.
+    // The coal bounces back. Only its optical discharge escapes here.
+    let age=select(10.,f32((*a).ticks-(*a).lastFire)*dt,(*a).lastFire!=0u);
+    let swell=max(max(0.,1.-abs(age-.13)/.13),.56*max(0.,1.-abs((*a).age-.09)/.09));
+    let gap=wall-shell-wall*(.25+.34*(*a).volatility)*smoothstep(.38,.98,(*a).depth)*swell*(1.-smoothstep(1.98,2.025,z));
     let radial=vec2f(cos((*a).azimuth),sin((*a).azimuth));
+    if gap<=0. && (*a).gap>0. && ((*a).strike.w==0. || f32((*a).ticks)-(*a).strike.w>48.) {
+        // Some adapters approximate sine and cosine independently. Only
+        // pay for exact projection at impact, so the mark lies on the glass.
+        (*a).strike=vec4f(wall*normalize(radial),-z,f32((*a).ticks));
+    }
+    (*a).gap=gap;
+    let throat=.018+.047*(*a).depth;
+    let r=mix(wall-abs(gap),throat,smoothstep(2.025,2.196,z))
+        +(*a).spread*(1.-exp(-1.72*d))*(.51+.134*sin((*a).roll)+.043*d);
     (*a).pos=vec3f(r*radial,-z);
     let slope=(.075+.528*u)/.845;
-    (*a).mirror=vec4f(vec3f(radial,-slope)*(2.*(*a).gap/(1.+slope*slope)),0.);
+    (*a).mirror=vec4f(vec3f(radial,-slope)*(2.*abs(gap)/(1.+slope*slope)),0.);
 }
 
 // The feed is serial (at most two births per tick). Keep the reference
@@ -117,7 +127,7 @@ fn scattered(p:vec3f)->bool {
         *(520./(Dials[2].z*max(.001,d)));
     if Dials[1].w==0. {return distance(uv,Dials[3].yz)<Dials[2].w;}
     for(var k=0u;k<u32(Dials[1].w);k++) {
-        let s=Dials[4u+k];
+        let s=Dials[5u+k];
         let v=s.zw-s.xy;
         let offset=uv-s.xy;
         let delta=offset-v*saturate(dot(offset,v)/max(dot(v,v),1.e-12));
@@ -200,7 +210,7 @@ fn drift(@builtin(global_invocation_id) gid:vec3u) {
     let age=select(10.,f32(a.ticks-a.lastFire)*dt,a.lastFire!=0u);
     let pulse=smoothstep(0.,.021,a.age)*exp(-max(0.,a.age-.025)*(13.+4.*a.escape));
     let hot=smoothstep(0.,.022,age)*exp(-max(0.,age-.046)*(6.+3.*a.volatility));
-    let fuel=select(.95,.13+.14*a.volatility,Dials[0].w>0.);
+    let fuel=select(.95,.16+.28*a.volatility,Dials[0].w>0.);
     let burn=hot*(.72+.28*a.volatility)+pulse*mix(fuel,1.,a.escape)+.23*a.escape;
     a.glow=envelope*saturate(burn-.006)*(1.-smoothstep(3.65,6.1,a.station));
     // Store slot+1 so zero is the empty list. The next dispatch sees all
@@ -342,8 +352,9 @@ fn collect(@builtin(local_invocation_index) lane:u32) {
     for(var i=first;i<first+24u;i++) {
         if Flies[i].id==0u {continue;}
         let a=Flies[i];
+        let elapsed=select(1.,(f32(a.ticks)-a.strike.w)*dt,a.strike.w!=0.);
         Sprites[dst]=Sprite(vec4f(a.pos,a.glow),vec4f(a.velocity,a.escape),
-                            vec4f(a.phase,f32(a.id),a.age,a.elapsed));
+                            vec4f(a.phase,f32(a.id),a.age,a.elapsed),vec4f(a.strike.xyz,elapsed));
         dst++;
     }
 }

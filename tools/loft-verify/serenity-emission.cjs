@@ -52,7 +52,61 @@ const connected=wave(.22), isolated=wave(.04)
 const [core,middle,rim]=connected.first
 assert(core>=87 && core<=92 && middle>core && rim>middle && rim>=103,JSON.stringify(connected))
 assert(!isolated.first[2],JSON.stringify(isolated))
-console.log({connected,isolated})
+const ripple=wave(.125)
+assert(ripple.first[0]<ripple.first[1] && ripple.first[1]<ripple.first[2],JSON.stringify(ripple))
+console.log({connected,isolated,ripple})
+
+// A screen-space flash tied to a moving sprite would slide along the glass.
+// Check its hull coordinate, then watch that same ember recoil and cool.
+const glass=makeFireflies.makeChamber(), marks=new Map()
+let held=0, recoiled=0, expired=0
+let refresh=240, prior, repeated=0, interpolated=0
+for(let tick=1;tick<=4*hz;tick++) {
+  glass.step({...feed,spawnRate:116,radius:.125})
+  const {impacts,ids,motes}=glass.sample()
+  const half=glass.sample(.5)
+  assert.deepEqual(ids,half.ids)
+  // Replay one second of a 120 Hz display. At 96 Hz, holding the last
+  // position duplicates 24 poses. Interpolation should remove all 24.
+  while(refresh<=360 && Math.floor(refresh*hz/120)===tick) {
+    const p=glass.sample(refresh*hz/120-tick).motes
+    if(prior) {
+      if(motes[0]===prior.x && motes[1]===prior.y) repeated++
+      if(p[0]===prior.u && p[1]===prior.v) interpolated++
+    }
+    prior={x:motes[0],y:motes[1],u:p[0],v:p[1]}
+    refresh++
+  }
+  for(const h of impacts) {
+    const u=(-h.z-1.354)/.845
+    const wall=.433-.075*u-.264*u*u
+    assert(Math.abs(Math.hypot(h.x,h.y)-wall)<1e-6)
+    assert.equal(h.tick, tick-Math.round(h.age*hz))
+    const key=h.tick+':'+h.id
+    if(!marks.has(key)) {
+      assert.equal(h.age,0)
+      assert(!half.impacts.some(a=>a.id===h.id))
+      marks.set(key,h)
+    } else {
+      const old=marks.get(key)
+      assert.equal(h.x,old.x)
+      assert.equal(h.y,old.y)
+      assert.equal(h.z,old.z)
+      held++
+      const i=ids.indexOf(h.id)*8
+      if(i>=0 && Math.hypot(motes[i],motes[i+1])<wall-.01) recoiled++
+    }
+    assert(h.age<.5)
+  }
+  for(const h of marks.values()) if(tick===h.tick+48 && ids.includes(h.id)) {
+    assert(!impacts.some(a=>a.id===h.id))
+    expired++
+  }
+}
+assert(held && expired && recoiled)
+assert.equal(repeated,24)
+assert.equal(interpolated,0)
+console.log({strikes:marks.size,held,recoiled,expired,repeated,interpolated})
 const lab = makeFireflies.makeChamber()
 const coupled = observe(lab, feed.pull), control = observe(makeFireflies.makeChamber(), 0)
 assert(coupled > .7 && control < .2, JSON.stringify({coupled,control}))

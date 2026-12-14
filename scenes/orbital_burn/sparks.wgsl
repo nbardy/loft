@@ -38,8 +38,11 @@ fn intakeLight(rd:vec3f)->vec3f {
     let xy=rd.xy+vec2f(1.e-8,0.);
     let u=fract(atan2(xy.y,xy.x)*.159154943);
     let row=min(510.999,atan2(length(xy),rd.z)/.00245);
-    let j=u32(row)*2048u+(u32(u*2048.)&2047u);
-    let metal=mix(unpack4x8unorm(Chamber[j]),unpack4x8unorm(Chamber[j+2048u]),fract(row)).rgb;
+    let x=u*2048.;
+    let j=u32(row)*2048u+(u32(x)&2047u);
+    let h=u32(row)*2048u+((u32(x)+1u)&2047u);
+    let metal=mix(mix(unpack4x8unorm(Chamber[j]),unpack4x8unorm(Chamber[h]),fract(x)),
+                  mix(unpack4x8unorm(Chamber[j+2048u]),unpack4x8unorm(Chamber[h+2048u]),fract(x)),fract(row)).rgb;
     let tint=intakeTint(metal,row,chamberLight(xy),unpack4x8unorm(Swarm[6]));
     return tint*tint*.62;
 }
@@ -66,12 +69,29 @@ fn firelight(uv:vec2f,rd:vec3f,depth:f32,region:f32)->vec3f {
             mask&=mask-1u;
             let energy=driveValue(j+3u);
             if energy<=0. {continue;}
+            let tag=Swarm[occupied+512u+words*512u+slot];
+            if (tag&0x80000000u)!=0u {
+                // Glass points are already on the surface. The luminous
+                // tracks run along the projected normal outside the bulb.
+                let hit=vec3f(driveValue(j),driveValue(j+1u),driveValue(j+2u));
+                let z=dot(hit-eye,cam.front);
+                if z<.02 || (z>depth && (!glass || z>depth+.86)) {continue;}
+                let p=project(cam.position+hit);
+                let n=vec3f(driveValue(j+4u),driveValue(j+5u),driveValue(j+6u));
+                let axis=normalize((project(cam.position+hit+.04*n)-p)*vec2f(1,-1)+vec2f(1.e-8,0.));
+                let r=strikeSize(size.y/(z*cam.tangent),size.y/520.);
+                let offset=(uv-p)*vec2f(1,-1)*size.y/r;
+                let q=vec2f(dot(axis,offset),dot(vec2f(-axis.y,axis.x),offset));
+                if q.x < -3. || q.x>13. || abs(q.y)>5. {continue;}
+                let leak=glassColor(q,r,driveValue(j+7u),f32(tag&0x7fffffffu));
+                light+=leak*leak*energy*1.8;
+                continue;
+            }
             let lava=driveValue(j+7u);
             let origin=eye+select(vec3f(0.),quartzShift,glass && lava==0.);
             let delta=vec3f(driveValue(j),driveValue(j+1u),driveValue(j+2u))-origin;
             let z=dot(delta,cam.front);
             if z<.02 {continue;}
-            let tag=Swarm[occupied+512u+words*512u+slot];
             let id=f32(tag);
             if burn.x<3. {
                 let centerPx=project(cam.eye+delta)*size.y*vec2f(1,-1);
@@ -81,7 +101,7 @@ fn firelight(uv:vec2f,rd:vec3f,depth:f32,region:f32)->vec3f {
                 let axis=coalAxis(centerPx,id,burn.x);
                 let q=vec2f(dot(axis,offset),dot(vec2f(-axis.y,axis.x),offset));
                 if q.x < -4. || q.x>12. || abs(q.y)>6. {continue;}
-                let fire=coalColor(q,r,energy,id,burn.x);
+                let fire=coalColor(q,r,energy,combustion(id,burn.x,energy));
                 light+=fire*fire*1.85;
                 continue;
             }

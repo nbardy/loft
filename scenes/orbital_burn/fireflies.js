@@ -30,7 +30,7 @@ function fireflyVessel(flight,lead=0) {
       roll:-1.36+.21*random(), spin:(random()<.24?-1:1)*(.47+.67*random()),
       circulation:.74+.48*random(), depth:random()**1.45, phase:random(), age:2,
       volatility:random(), drift:.38+.76*random(), speed:.76+.88*random(),
-      lastFire:0, fronts:0, draw:0, station:0, x:0,y:0,z:0, vx:0,vy:0,vz:0, escape:0, gap:0, glow:0
+      lastFire:0, fronts:0, hit:null, draw:0, station:0, x:0,y:0,z:0, vx:0,vy:0,vz:0, escape:0, gap:0, glow:0
     }
     a.station=1.743+.25*sin(a.roll)
     position(a)
@@ -48,7 +48,7 @@ function fireflyVessel(flight,lead=0) {
     const r=sqrt(a.x*a.x+a.y*a.y)
     const next=(tick+1)%32
     const u=(a.station-1.354)/.845, slope=(.075+.528*u)/.845
-    const mirror=2*a.gap/(1+slope*slope)
+    const mirror=2*Math.abs(a.gap)/(1+slope*slope)
     const mx=mirror*cos(a.azimuth), my=mirror*sin(a.azimuth), mz=-mirror*slope
     for(const b of swarm) {
       if(a===b) continue
@@ -84,9 +84,17 @@ function fireflyVessel(flight,lead=0) {
     // Sample radius more densely near the shaft than at the glass.
     // Keep the center in the fan as the stream narrows into the nozzle.
     const shell=(wall-.009)*(.026+.943*a.depth)*(.926+.066*sin(a.roll*2.3))
-    a.gap=wall-shell
+    // A discharge entrains the outer layer. Fold overshoot back into the
+    // chamber and record only the outward crossing, never every hot tick.
+    const age=a.lastFire ? (tick-a.lastFire)*dt : 10
+    const swell=Math.max(Math.max(0,1-Math.abs(age-.13)/.13),.56*max(0,1-Math.abs(a.age-.09)/.09))
+    const gap=wall-shell-wall*(.25+.34*a.volatility)*smooth(.38,.98,a.depth)*swell*(1-smooth(1.98,2.025,a.station))
+    if(gap<=0 && a.gap>0 && (!a.hit || tick-a.hit.tick>48))
+      a.hit={tick,id:a.id,x:wall*cos(a.azimuth),y:wall*sin(a.azimuth),z:-a.station}
+    a.gap=gap
     const throat=.018+.047*a.depth
-    const r=shell+(throat-shell)*smooth(2.025,2.196,a.station)
+    const rebound=wall-Math.abs(gap)
+    const r=rebound+(throat-rebound)*smooth(2.025,2.196,a.station)
             +a.drift*(1-exp(-1.72*distance))*(.51+.134*sin(a.roll)+.043*distance)
     a.x=r*cos(a.azimuth)
     a.y=r*sin(a.azimuth)
@@ -152,7 +160,12 @@ function fireflyVessel(flight,lead=0) {
       const rate=a.escape>.5 ? 1.63 : speed
       if(a.age*rate>=.15) a.phase=min(1,a.phase*a.inbox[slot])
       a.inbox[slot]=1
-      if(disturb && disturb(a.x,a.y,a.z)) a.phase=random()
+      if(disturb && disturb(a.x,a.y,a.z)) {
+        // A gesture changes local phase without spending the next birth's RNG.
+        const v=(Math.imul(a.id,747796405)+Math.imul(tick,2891336453))>>>0
+        const w=Math.imul((v>>>((v>>>28)+4))^v,277803737)
+        a.phase=(((w>>>22)^w)>>>0)/4294967296
+      }
       a.phase+=dt*rate
       const envelope=smooth(0,.095,a.elapsed)*(1-smooth(a.life-.45,a.life,a.elapsed))
       if(a.phase>=1) {
@@ -176,7 +189,7 @@ function fireflyVessel(flight,lead=0) {
       const hot=smooth(0,.022,age)*exp(-max(0,age-.046)*(6+3*a.volatility))
       // The local clock spits small sparks between surges. Outside, it
       // takes over again and the fast flow keeps a red coal alight.
-      const fuel=pull>0 ? .13+.14*a.volatility : .95
+      const fuel=pull>0 ? .16+.28*a.volatility : .95
       const burn=hot*(.72+.28*a.volatility)+pulse*(fuel+(1-fuel)*a.escape)+.23*a.escape
       a.glow=envelope*min(1,max(0,burn-.006))*(1-smooth(3.65,6.1,a.station))
       const weight=a.glow*(1-a.escape)
@@ -199,7 +212,8 @@ function fireflyVessel(flight,lead=0) {
     }
   }
 
-  function sample() {
+  function sample(fraction=1) {
+    const lag=(1-fraction)*dt, hits=[]
     const ids=new Uint32Array(swarm.length)
     const frame=new Float32Array(12+8*swarm.length)
     frame[0]=clamp(opening)
@@ -210,12 +224,14 @@ function fireflyVessel(flight,lead=0) {
     for(let i=0;i<swarm.length;i++) {
       const a=swarm[i], k=12+8*i
       ids[i]=a.id
-      frame[k]=a.x; frame[k+1]=a.y; frame[k+2]=a.z
+      // Present between completed ticks. Physics and inboxes stay at 96 Hz.
+      frame[k]=a.x-lag*a.vx; frame[k+1]=a.y-lag*a.vy; frame[k+2]=a.z-lag*a.vz
+      if(a.hit && tick-a.hit.tick<48) hits.push(a.hit)
       frame[k+3]=a.glow; frame[k+7]=a.escape
       frame[k+4]=a.vx; frame[k+5]=a.vy; frame[k+6]=a.vz
     }
-    if(flight) return {frame,ids}
-    const state=fireflyState(frame,ids,tick*dt)
+    if(flight) return {frame,ids,hits}
+    const state=fireflyState(frame,ids,tick*dt-lag,hits,tick-(1-fraction))
     state.light=light
     state.phases=Float32Array.from(swarm,a=>a.phase)
     return state
@@ -223,7 +239,7 @@ function fireflyVessel(flight,lead=0) {
   return {sample,step}
 }
 
-function fireflyState(sample,ids,time) {
+function fireflyState(sample,ids,time,hits,clock) {
   // Collapse only the light returned to metal into a near-throat centroid.
   let sx=0,sy=0,sz=0,flux=0
   const rings=[0,0,0,0]
@@ -235,7 +251,10 @@ function fireflyState(sample,ids,time) {
   }
   const inv=1/Math.max(1.e-6,flux)
   const spill=[sx*inv,sy*inv,sz*inv,1-Math.exp(-flux*.21)]
-  return {ids,time,rings:rings.map(v=>1-Math.exp(-.062*v)),spill,opening:sample[0],heat:sample[1],thrust:sample[2],pressure:sample[3],
+  // Glass retains the strike in hull coordinates after the coal rebounds.
+  // Subtract ticks before converting to seconds. Rounding can otherwise hide age zero.
+  const impacts=hits.map(hit=>({...hit,age:(clock-hit.tick)/96})).filter(h=>h.age>=0 && h.age<.5)
+  return {ids,time,impacts,rings:rings.map(v=>1-Math.exp(-.062*v)),spill,opening:sample[0],heat:sample[1],thrust:sample[2],pressure:sample[3],
           sectors:sample.subarray(4,12),motes:sample.subarray(12)}
 }
 
@@ -243,14 +262,14 @@ function fireflyState(sample,ids,time) {
 function makeFireflies() {
   // Start feeding early so the first beat can cross a connected bed of fuel.
   const lead=42, film=fireflyVessel(true,lead), ticks=18*96
-  const settings={spawnRate:116,speed:.8,radius:.21,pull:.035,echoes:true}
+  const settings={spawnRate:116,speed:.8,radius:.125,pull:.035,echoes:true}
   for(let i=0;i<lead;i++) film.step(settings)
   const frames=[]
   for(let tick=0;tick<=ticks;tick++) {
     frames.push(film.sample())
     if(tick<ticks) film.step(settings)
   }
-  return function swarmAt(t) {
+  function swarmAt(t) {
     const x=Math.min(ticks,Math.max(0,t*96)), tick=Math.floor(x), f=x-tick
     const a=frames[tick], b=frames[Math.min(tick+1,ticks)]
     const sample=a.frame.slice()
@@ -267,8 +286,10 @@ function makeFireflies() {
       const l=12+j*8
       for(let n=0;n<8;n++) sample[k+n]+=(b.frame[l+n]-sample[k+n])*f
     }
-    return fireflyState(sample,a.ids.slice(),t)
+    return fireflyState(sample,a.ids.slice(),t,a.hits,x+lead)
   }
+  swarmAt.population=t=>frames[Math.min(ticks,Math.max(0,Math.floor(t*96)))].ids.length
+  return swarmAt
 }
 if(typeof module!=='undefined') {
   module.exports=makeFireflies

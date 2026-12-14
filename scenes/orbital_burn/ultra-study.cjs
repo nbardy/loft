@@ -14,13 +14,14 @@ async function study() {
   const browser=await chromium.launch({channel:'chrome',headless:true,args:['--disable-gpu']})
   try {
     const page=await browser.newPage()
+    page.setDefaultTimeout(120000)
     // Exercise the portable fallback explicitly, even if Chrome has SwiftShader.
     await page.addInitScript(()=>Object.defineProperty(navigator,'gpu',{value:undefined}))
     const errors=[]
     page.on('pageerror',e=>errors.push(e.message))
     await page.goto(pathToFileURL(resolve('out/orbital_burn/index.html')).href)
     page.on('console',m=>{if(m.type()==='error') console.error(m.text())})
-    await page.waitForSelector('#play:enabled')
+    await page.evaluate(async()=>{await ready;if($('play').disabled) throw Error($('status').textContent)})
     const scrub=page.locator('#scrub')
     assert.equal(await scrub.inputValue(),'247','Unexpected poster frame')
     const board=await page.evaluateHandle(()=>{
@@ -127,7 +128,22 @@ async function study() {
     const lab=page.locator('#lab')
     await lab.click()
     await page.waitForSelector('#lab-panel:visible')
-    assert.equal(await page.locator('#lab-spawn').inputValue(),'116')
+    const pattern=page.locator('#lab-pattern')
+    const ripple=['Ripple',116,.8,.125,.035,false]
+    const controls=()=>page.evaluate(()=>[
+      document.querySelector('#lab-pattern').value,
+      ...Array.from(document.querySelectorAll('.dials input'),el=>+el.value),
+      document.querySelector('#lab-echoes').getAttribute('aria-pressed')==='true'
+    ])
+    assert.deepEqual(await controls(),ripple)
+    assert.equal(await page.locator('#backend').inputValue(),'cpu')
+    await page.waitForFunction(()=>+document.querySelector('#population').textContent>=60)
+    for(const state of [['Tide',88,.55,.08,.068,true],['Cascade',100,1.7,.10,.055,true],
+                        ['Flock',116,.8,.09,.022,false],['Unison',116,.8,.22,.035,false]]) {
+      await pattern.selectOption(state[0])
+      assert.deepEqual(await controls(),state)
+      assert(+await page.locator('#population').textContent()>=60,'Changing pattern restarted the swarm')
+    }
     const sync=()=>page.locator('.sync meter').evaluate(el=>el.value)
     const initial=await sync()
     await page.waitForFunction(()=>+document.querySelector('#population').textContent>300 && document.querySelector('.sync meter').value>.90,null,{timeout:45000})
@@ -149,7 +165,9 @@ async function study() {
     await page.keyboard.press('m')
     assert.equal(await page.locator('#lab-crackle').getAttribute('aria-pressed'),'false')
     await page.locator('#lab-clocks').click()
+    assert.equal(await pattern.inputValue(),'Unison')
     await page.locator('#lab-echoes').click()
+    assert.equal(await pattern.inputValue(),'Custom')
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))
     images.set('lab.webp',await screen.evaluate(el=>el.toDataURL('image/webp',.95)))
     // Hold the brush over the dense shaft until the next simulation tick.
@@ -179,7 +197,9 @@ async function study() {
     await page.keyboard.press('End')
     await page.waitForFunction(()=>Number(document.querySelector('#population').textContent)>=30)
     await page.locator('#lab-reset').click()
-    assert.equal(await page.locator('#lab-spawn').inputValue(),'116')
+    assert.deepEqual(await controls(),ripple)
+    assert(await page.locator('#lab-pull').isEnabled())
+    assert.equal(await page.locator('#lab-clocks').getAttribute('aria-pressed'),'false')
     await page.keyboard.press('Escape')
     assert.equal(await sample(213,'retro'),reference.get(213),'Lab changed film snapshot')
     await page.goto('about:blank')

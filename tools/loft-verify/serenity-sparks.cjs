@@ -105,8 +105,10 @@ async function main() {
   ]})
   try {
     const page=await browser.newPage()
+    page.setDefaultTimeout(120000)
+    page.on('console',msg=>{if(msg.type()==='error') console.error(msg.text().slice(0,512))})
     await page.goto(pathToFileURL(resolve('out/orbital_burn/index.html')).href)
-    await page.waitForSelector('#play:enabled')
+    await page.evaluate(async()=>{await ready;if($('play').disabled) throw Error($('status').textContent)})
     console.table(await page.evaluate(study,probe))
   } finally {await browser.close()}
 }
