@@ -39,9 +39,9 @@ function study(spawnRate,speed,radius,pull,echoes) {
   // Use the same number of samples at every offset. Positive lag means
   // the rim brightened after the core. A random control may peak anywhere.
   let corr=-Infinity,lag=0
-  for(let d=0;d<=40;d++) {
+  for(let d=0;d<=60;d++) {
     let x=0,y=0,xx=0,yy=0,xy=0
-    const n=frames-40
+    const n=frames-60
     for(let i=0;i<n;i++) {
       const a=core[i],b=rim[i+d]
       x+=a;y+=b;xx+=a*a;yy+=b*b;xy+=a*b
@@ -54,7 +54,7 @@ function study(spawnRate,speed,radius,pull,echoes) {
     rimDuty:round(hits/frames),rimHot:round(hot/total),lagMs:Math.round(1000*lag/hz),corr:round(corr)}
 }
 
-const rows=[study(116,.8,.22,.035,false),study(116,.8,.22,0,false),
+const rows=[study(116,.6,.125,.035,false),study(116,.8,.22,.035,false),study(116,.8,.22,0,false),
   study(88,.55,.08,.068,true),study(116,.8,.09,.022,false)]
 for(const radius of [.10,.125,.15,.175]) {
   for(const [spawn,speed,pull,echoes] of [

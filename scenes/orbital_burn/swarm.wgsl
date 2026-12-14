@@ -189,7 +189,7 @@ fn drift(@builtin(global_invocation_id) gid:vec3u) {
     a.age+=dt;
     // Ignore replies for the first 15% of a cycle. Without this
     // refractory interval, a dense returning wave can retrigger itself.
-    let rate=select(Dials[0].y,1.63,a.escape>.5);
+    let rate=select(Dials[0].y,1.25,a.escape>.5);
     if a.age*rate>=.15 {a.phase=min(1.,a.phase*exp2(f32(pending & ~ignition)/scaleLog));}
     if scattered(a.pos) {a.phase=scatterPhase(a.id);}
     a.phase+=dt*rate;
@@ -248,7 +248,7 @@ fn signal(@builtin(global_invocation_id) gid:vec3u) {
                     if relay && Flies[j].escape==0. {
                         let dr=length(Flies[j].pos.xy)-r;
                         if dr>.004 {
-                            let travel=(96.*dr+.09*96.*length(d))*min(1.,.8/Dials[0].y);
+                            let travel=(96.*dr+.09*96.*length(d))*min(1.5,.8/Dials[0].y);
                             let lag=min(30u,1u+u32(ceil(travel)));
                             atomicOr(&Inbox[32u*j+((Vessel[0].tick+lag)&31u)],ignition);
                         }
@@ -284,7 +284,7 @@ fn publish(total:Totals,count:u32) {
     let flux=total.spill.w;
     Vessel[0].spill=vec4f(total.spill.xyz/max(1.e-6,flux),1.-exp(-flux*.21));
     Vessel[0].light+=(1.-exp(-.003*total.light)-Vessel[0].light)*dt*12.;
-    Vessel[0].charge+=.00016*total.flashes;
+    Vessel[0].charge+=.00016*total.flashes*clamp(.8/Dials[0].y,1.,1.5);
     let transfer=Vessel[0].charge*dt*4.;
     Vessel[0].charge-=transfer;
     let power=Vessel[0].power;

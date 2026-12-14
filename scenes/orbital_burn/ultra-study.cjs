@@ -6,8 +6,8 @@ const {resolve,join}=require('node:path')
 const {pathToFileURL}=require('node:url')
 const assert=require('node:assert/strict')
 
-const frames=[12,21,45,46,67,72,79,96,110,144,184,205,213,215,224,230,247,258,270,298,307,315,326]
-const sheet=[12,46,79,110,205,224,247,298,315,326]
+const frames=[12,21,45,46,58,67,72,79,96,110,144,184,205,213,215,224,230,247,258,270,298,307,315,326]
+const sheet=[12,58,79,110,205,224,247,298,315,326]
 const out=resolve('out/serenity-ultra')
 
 async function study() {
@@ -65,7 +65,7 @@ async function study() {
     }
 
     // Birth and retirement can shift every following bit. Check every
-    // projected center at film size, then use the shader probe for tails.
+    // projected center at film size, then use the shader probe for halos.
     console.log('Emitter coverage',await page.evaluate(()=>{
       const w=1440,h=624
       let peakBytes=0,centers=0,pairs=0,candidates=0
@@ -129,7 +129,7 @@ async function study() {
     await lab.click()
     await page.waitForSelector('#lab-panel:visible')
     const pattern=page.locator('#lab-pattern')
-    const ripple=['Ripple',116,.8,.125,.035,false]
+    const ripple=['Ripple',116,.6,.125,.035,false]
     const controls=()=>page.evaluate(()=>[
       document.querySelector('#lab-pattern').value,
       ...Array.from(document.querySelectorAll('.dials input'),el=>+el.value),

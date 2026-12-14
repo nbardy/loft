@@ -225,3 +225,5 @@ function makePreview(canvas,weather,transfer) {
     }
   }
 }
+
+if(typeof module!=='undefined') module.exports=orbitCamera

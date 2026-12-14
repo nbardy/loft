@@ -1,0 +1,17 @@
+# Listener-space offset in metres (+X right, +Y up, +Z forward).
+# Returns left and right flight seconds, pressure gain and transmission Hz.
+# Add flight to the EMISSION time. Sample the resulting piecewise-linear
+# arrival map backwards for Doppler, without a second pitch multiplier.
+pub fn arrival_path(relative_m: v3, obstruction: f, reference_m: f) -> v4 {
+  let d = length(relative_m)
+  let r = max(reference_m, 0.001)
+  let wall = clamp(obstruction, 0.0, 1.0)
+  # Soften direction inside a head diameter. Even if the source crosses the
+  # listener, neither ear can hear it before emission.
+  let side = clamp(relative_m.x / max(d, 0.175), -1.0, 1.0)
+  let angle = atan2(side, sqrt(max(0.0, 1.0-side*side)))
+  let half_path = 0.04375 * (angle + side)
+  let gain = (1.0-0.58*wall)*r/sqrt(r*r+d*d)
+  let cutoff = 17000.0 / (1.0+0.017*d+13.0*wall*wall)
+  [(d+half_path)/343.0, (d-half_path)/343.0, gain, cutoff]
+}

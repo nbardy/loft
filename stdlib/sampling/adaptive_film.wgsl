@@ -50,35 +50,49 @@ fn filmError(a:FilmSample,b:FilmSample)->f32 {
     let edge=a.region!=b.region || jump || (a.depth>0. && bend>.035);
     return max(max(a.risk,b.risk),select(change,1.,edge));
 }
-fn filmIntegrate(pixel:vec2u,uv:vec2f,invH:f32,clock:f32,shutter:f32,
-                 cut:vec2f,cap:i32,mode:i32)->vec4f {
+// A bounded dispatch may stop between opposite pairs. Keep the original
+// probe and the unrounded sum so a split exposure makes the same decisions.
+struct FilmProgress {
+    first:FilmSample, total:vec3f, risk:f32, taken:i32, complete:u32
+}
+fn filmAdvance(pixel:vec2u,uv:vec2f,invH:f32,clock:f32,shutter:f32,cut:vec2f,
+               cap:i32,mode:i32,prior:FilmProgress,stop:i32)->FilmProgress {
     filmMode=mode;
     filmRefine=false;
     let adaptive=mode==1 || mode==2;
     let tolerance=select(.095,select(.047,.027,cap>8),mode==2);
-    var first:FilmSample;
-    var total=vec3f(0.);
-    var risk=0.;
-    var taken=0;
+    var state=prior;
     // One call site for the scene: no second copy of a large inlined march.
-    for(var i=0;i<cap;i++){
+    for(var i=prior.taken;i<min(stop,cap);i++){
         var delta=vec3f(0.);
         if mode==0 {delta=legacyOffset(pixel,i,cap);}
         else {delta=filmOffset(pixel,i,cap);}
         let time=clamp(clock+delta.z*shutter,cut.x,cut.y);
         filmProbe=adaptive && i==0;
         let s=filmSample(uv+delta.xy*invH,time);
-        total+=s.rgb;
-        taken=i+1;
+        state.total+=s.rgb;
+        state.taken=i+1;
         if adaptive {
-            if i==0 {first=s;risk=select(0.,1.,filmRefine);}
-            else {risk=max(risk,filmError(first,s));}
+            if i==0 {state.first=s;state.risk=select(0.,1.,filmRefine);}
+            else {state.risk=max(state.risk,filmError(state.first,s));}
             // An intermediate disagreement earns a second pair. Continue
             // only if the larger sample set still spans a sharp transition.
-            if taken==2 && risk<tolerance {break;}
-            if taken==4 && risk<2.75*tolerance {break;}
-            if taken==8 && risk<5.*tolerance {break;}
+            if (state.taken==2 && state.risk<tolerance)
+                || (state.taken==4 && state.risk<2.75*tolerance)
+                || (state.taken==8 && state.risk<5.*tolerance) {
+                state.complete=1u;
+                break;
+            }
         }
     }
-    return vec4f(total/f32(taken),f32(taken));
+    if state.taken==cap {state.complete=1u;}
+    return state;
+}
+fn filmMean(state:FilmProgress)->vec4f {
+    return vec4f(state.total/f32(state.taken),f32(state.taken));
+}
+fn filmIntegrate(pixel:vec2u,uv:vec2f,invH:f32,clock:f32,shutter:f32,
+                 cut:vec2f,cap:i32,mode:i32)->vec4f {
+    var blank:FilmProgress;
+    return filmMean(filmAdvance(pixel,uv,invH,clock,shutter,cut,cap,mode,blank,cap));
 }

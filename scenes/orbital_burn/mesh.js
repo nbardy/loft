@@ -121,6 +121,14 @@ function retroMesh() {
     }
     cap(lip,m);
   }
+  // A shoulder and a recessed hex socket share the local plate chart.
+  // The bore is dark steel, so a screw reads even when its bevel is in shade.
+  function socket(at,r) {
+    const loop=(u,k,d)=>at(r*k*cos(tau*u),r*k*sin(tau*u),r*d);
+    grid(8,1,(u,v)=>loop(u,1-.23*v,.37*v),chrome,true);
+    grid(8,1,(u,v)=>loop(u,.77-.41*v,.37),steel,true);
+    grid(6,1,(u,v)=>loop(u,.36-.359*v,.36),dark,true);
+  }
   const canopy=(x,z,h=0)=>[x*aperture(z),roof(z)+h,z];
   const bridge=[1.528,1.68,1.762,1.834,1.992,2.143,2.251,2.308].map(face);
   cap(bridge[0],white);
@@ -158,11 +166,19 @@ function retroMesh() {
     panel(side(1.834,0),side(2.143,0),side(2.143,1),side(1.834,1),carbon);
     const seat=s*.078;
     box(seat,.37,1.923,.099,.04,.109,pad);
-    beam([seat,.372,1.906],[seat,.492,1.87],.035,.103,leather);
+    // A swept bucket, with rolled bolsters either side of the harness.
+    const back=(u,v,d)=>[seat+.049*u,.37+.124*v,1.921-.036*v+.021*u*u+d];
+    grid(8,2,(u,v)=>back(2*u-1,v,-.012),pad);
+    for(let i=0;i<4;i++) {
+      grid(6,3,(u,v)=>back(2*u-1,(i+.93*v)/4,.005*sin(Math.PI*v)),leather);
+    }
     plate((u,v,d)=>[seat+.04*u,.506+.029*v,1.879+d],leather);
     for(const f of sides) {
-      beam([seat+f*.042,.39,1.94],[seat+f*.042,.498,1.884],.019,.021,carbon);
-      beam([seat+f*.025,.399,1.918],[seat+f*.025,.492,1.891],.009,.007,ochre);
+      grid(5,1,(u,v)=>back(f*(.88+.15*cos(Math.PI*u)),v,.016*sin(Math.PI*u)),pad);
+      const belt=(u,v,d)=>back(f*(.49+.14*v+.085*u),v,.008+d);
+      grid(1,3,(u,v)=>belt(2*u-1,v,0),carbon);
+      grid(1,1,(u,v)=>belt(1.7*u-.85,.71+.079*v,.001),gold);
+      grid(1,1,(u,v)=>belt(.3*u-.15,.07+.51*v,.001),ochre);
     }
     const dial=(u,v,d)=>[s*.062+.038*u,.379+.018*v+d,2.035+.029*v];
     plate(dial,carbon);
@@ -173,10 +189,31 @@ function retroMesh() {
     }
     beam([s*.061,.36,1.973],[s*.061,.419,1.966],.012,.012,steel);
     box(s*.061,.418,1.966,.058,.01,.013,carbon);
+    for(const f of sides) {
+      box(s*.061+f*.026,.421,1.966,.009,.023,.015,pad);
+      box(s*.061+f*.026,.433,1.966,.006,.002,.006,f<0?amber:grey);
+    }
+    // Backlit breakers sit on the sill, below the canopy rebate. A bent
+    // return takes the harness across the gap to the forward instruments.
+    const sill=(u,v,d)=>[s*(.111+.014*u),.429-.41*(v-.5)*.14+d,1.967+.14*(v-.5)];
+    grid(1,1,(u,v)=>sill(2*u-1,v,0),carbon);
+    for(let i=0;i<7;i++) {
+      grid(1,1,(u,v)=>sill(1.22*u-.61,.073+.124*i+.065*v,.002),[grey,amber,grey,grey,grey,cyan,grey][i]);
+    }
+    beam(sill(.92,0,0),sill(.92,1,0),.004,.005,steel);
+    beam(sill(.92,1,0),[s*.091,.393,2.057],.006,.006,copper);
     beam(canopy(s,1.828,.003),canopy(s,2.154,.003),.029,.032,carbon);
     beam(canopy(s,1.828,.018),canopy(s,2.154,.018),.018,.012,steel);
     const bead=z=>[s*(aperture(z)+.016),roof(z)+.011,z];
     beam(bead(1.822),bead(2.157),.007,.009,gold);
+    // The pressure frame stands on a broad rubber seal. Split the outer
+    // flange at each transom and clamp it down at the ends of every leaf.
+    const jamb=(x,z,d)=>[s*(aperture(z)+x),roof(z)+d,z];
+    grid(1,1,(u,v)=>jamb(.013+.029*u,1.818+.342*v,.002),seam);
+    for(const [a,b] of [[1.82,1.897],[1.902,2.084],[2.089,2.157]]) {
+      plate((u,v,d)=>jamb(.029+.012*u,(a+b+(b-a)*v)/2,.003+d),grey,.006);
+      for(const z of [a+.014,b-.014])socket((x,y,d)=>jamb(.029+x,z+y,.009),.005);
+    }
 
     // A dark quarter light follows the cheek facet. Mount each blind on
     // its actual slope so that no vane disappears into the taper.
@@ -191,15 +228,17 @@ function retroMesh() {
       beam(slope(z,.063,.012),slope(z+.013,.932,.012),.011,.014,chrome);
     }
     for(const h of [.086,.909])beam(slope(1.781,h,.012),slope(1.96,h,.012),.013,.014,steel);
-    for(let j=0;j<23;j++){
-      const z=1.779+.0146*j;
-      const h=.107+.703*rand();
-      grid(1,1,(u,v)=>slope(z+.011*u,h+.044*v,.002),j%3?grey:steel);
-    }
+    for(const z of [1.783,1.958])for(const h of [.1,.888])
+      socket((x,y,d)=>slope(z+x,h+4*y,.021+d),.006);
+    // A dark plenum behind the cheek vanes makes the vents hollow in
+    // profile. The leading lip turns up, catching the sun on one edge.
+    plate((u,v,d)=>slope(2.038+.07*u,.49+.45*v,.001+d),seam,.002);
     plate((u,v,d)=>slope(2.038+.067*u,.49+.423*v,.004+d),grey);
-    for(let j=0;j<3;j++) {
-      const z=2.011+j*.019;
-      beam(slope(z,.27,.015),slope(z+.009,.73,.015),.008,.007,seam);
+    grid(1,1,(u,v)=>slope(1.995+.086*u,.21+.56*v,.013),dark);
+    for(let j=0;j<4;j++) {
+      const z=1.998+j*.021;
+      grid(2,1,(u,v)=>slope(z+.012*u,.215+.55*v,.014+.009*min(1,u*2)),steel);
+      grid(1,1,(u,v)=>slope(z+.012+.002*u,.215+.55*v,.023),chrome);
     }
     const cheek=z=>[s*(.25-.48*(z-1.93)),.34-.34*(z-1.93),z];
     beam(cheek(1.73),cheek(2.125),.05,.019,steel);
@@ -222,7 +261,15 @@ function retroMesh() {
     beam(canopy(-1,z,.017),canopy(1,z,.017),end?.015:.006,.01,end?steel:gold);
     for(const s of sides)box(...canopy(s,z,.021),.015,.01,.013,chrome);
   }
-  plate((u,v,d)=>[.076*u,roof(2.211+.045*v)+d,2.211+.045*v],white);
+  plate((u,v,d)=>[.079*u,roof(2.211+.047*v)+d,2.211+.047*v],carbon,.003);
+  plate((u,v,d)=>[.076*u,roof(2.211+.045*v)+.003+d,2.211+.045*v],white);
+  for(const s of sides){
+    for(const z of [2.18,2.241])
+      socket((x,y,d)=>[s*.058+x,roof(z+y)+.011+d,z+y],.0055);
+    beam([s*.031,roof(2.174)+.012,2.174],[s*.031,roof(2.19)+.012,2.19],.012,.01,copper);
+  }
+  plate((u,v,d)=>[.024*u,roof(2.227+.01*v)+.011+d,2.227+.01*v],carbon,.002);
+  beam([-.016,roof(2.227)+.016,2.227],[.016,roof(2.227)+.016,2.227],.008,.005,chrome);
   for(const s of sides) {
     const light=s*.044;
     lathe(light,.216,[[2.299,.026],[2.316,.023],[2.32,.017]],steel,12);
@@ -230,11 +277,36 @@ function retroMesh() {
     rim(light,.216,2.321,.013,0,ice,12);
   }
   box(0,.204,2.31,.15,.04,.012,carbon);
-  const crown=[1.631,1.696,1.761].map(z=>[z,.32-.55*abs(z-1.696)]);
-  lathe(0,.37,crown,oxide,32,1,-.309,Math.PI+.309);
+  const crown=[1.631,1.65,1.688,1.704,1.742,1.761].map(z=>[z,.32-.55*abs(z-1.696)]);
+  lathe(0,.37,crown,carbon,36,1,-.309,Math.PI+.309);
   for(let j=-2;j<=26;j++){
     const a=j*tau/48;
-    lathe(0,.37,crown.map(([z,r])=>[z,r+.015]),j%5?copper:steel,1,1,a-.023,a+.023);
+    if(abs(a-Math.PI/2)<.52)continue;
+    grid(4,5,(u,v)=>{
+      const [z,r]=crown[Math.round(5*v)];
+      return arc(0,.37,a+.106*(u-.5),r+.014*sin(Math.PI*u),z);
+    },j%5?copper:steel);
+  }
+  // A shallow arched visor bridges the pressure bulkhead. Its rolled
+  // forward edge overhangs two recessed slots rather than lying flush.
+  const brow=(x,z,d)=>[x,roof(z)+.023-.48*x*x+d,z];
+  for(const s of sides){
+    const visor=(u,z,d)=>brow(s*(.003+.174*u),z,d);
+    grid(8,1,(u,v)=>visor(u,1.694+.118*v,-.029*v),carbon);
+    grid(8,1,(u,v)=>visor(u,1.769+.045*v,-.008),dark);
+    grid(8,1,(u,v)=>visor(u,1.797+.013*v,-.004+.006*v),gold);
+    for(let i=0;i<6;i++){
+      const x=.052+.178*i;
+      beam(visor(x,1.77,-.003),visor(x,1.801,-.003),.006,.009,steel);
+    }
+    grid(8,3,(u,v)=>visor(u,1.694+.082*v,.003+.007*sin(Math.PI*v)),oxide);
+    grid(8,1,(u,v)=>visor(u,1.776+.005*v,.003-.012*v),chrome);
+    for(const u of [0,1]){
+      grid(4,1,(v,t)=>visor(u,1.694+.082*v,.003+.007*sin(Math.PI*v)-.035*t),steel);
+      beam(visor(u,1.696,.006),visor(u,1.784,.006),.009,.012,grey);
+    }
+    for(const x of [.025,.148])
+      socket((u,v,d)=>brow(s*x+u,1.738+v,.013+d),.006);
   }
 
   // Neck bulkheads, dorsal conduit, angular thermal blankets and side badge.
@@ -384,6 +456,15 @@ function retroMesh() {
     const edge=oct(w,l,.036);
     const loop=d=>edge.map(([x,z])=>at(x,z,d));
     loft([loop(-.021),loop(.003)],carbon);
+    // Opposed retaining channels catch a grazing glint. The interrupted
+    // copper return bridges the two cell banks through an insulated shoe.
+    for(const s of sides){
+      const rail=(t,d)=>at(s*(w-.005),t*(l-.035),d);
+      beam(rail(-1,.006),rail(1,.006),.008,.01,steel);
+      for(const t of [-.78,.78])
+        beam(rail(t-.063,.01),rail(t+.063,.01),.015,.013,chrome);
+    }
+    beam(at(-w+.012,0,.007),at(w-.012,0,.007),.005,.005,copper);
     for(let i=0;i<n;i++)for(let j=0;j<m;j++){
       grid(1,1,(u,v)=>{
         const y=(w-.009)*(2*(i+.044+.912*u)/n-1);
@@ -399,6 +480,11 @@ function retroMesh() {
       const z=.758+a;
       return [s*(.391-.044*(z-.927)+.21*(y-.011)+d),neck(z).y-.089+y,z];
     },.113,.176,4,6);
+    for(const z of [.64,.873]) {
+      const x=.391-.044*(z-.927),y=neck(z).y-.089;
+      beam([s*.286,y-.042,z],[s*(x-.011),y-.062,z],.033,.026,steel);
+      beam([s*.29,y+.056,z],[s*(x-.018),y-.049,z],.017,.021,copper);
+    }
     box(s*.424,.218,-.488,.172,.214,.22,seam);
     const fin=(z,h,d)=>[s*(.492-.36*(z-.192)-.56*h+d),.281+h,z];
     beam(fin(.04,0,-.026),fin(.344,0,-.026),.076,.076,carbon);
@@ -542,9 +628,16 @@ function retroMesh() {
     patch(x,y,.245,a,.201,z+.135,.095,seam);
     for(let k=0;k<7;k++)patch(x,y,.246,a,.176,z+.095+.013*k,.008,steel);
     for(let k=0;k<6;k++)patch(x,y,.246,a+s*.269,.039,z-.016+.035*k,.017,ochre);
-    for(let i=0;i<52;i++){
-      const az=rand()*tau;
-      patch(x,y,.248,az,.005+.022*rand(),z-.035+rand()*.221,.003+.042*rand(),wear(grey));
+    // Inspection covers sit on the outer quadrant above each compressor.
+    // Keep bare enamel around them so the cylindrical highlight can travel.
+    for(const angle of [a-s*.67,a+s*.81]){
+      const door=(u,v,d)=>polar(angle+.153*u,.246+d,.136+.059*v);
+      plate(door,carbon,.004);
+      plate((u,v,d)=>door(.89*u,.92*v,.005+d),grey,.004);
+      for(const f of sides){
+        beam(door(f*.59,-.72,.011),door(f*.59,-.39,.011),.01,.008,copper);
+      }
+      beam(door(-.4,.59,.011),door(.4,.59,.011),.011,.008,seam);
     }
     box(x,y+.244,z+.221,.052,.019,.054,carbon);
     box(x,y+.256,z+.226,.026,.012,.028,s>0?green:red);
@@ -574,8 +667,8 @@ function retroMesh() {
     }
   }
 
-  // Cast drive coupling with thirty-two mismatched oxide panels, clips
-  // and worn enamel around the through-bolts. The cage is hollow.
+  // Cast drive coupling with separate oxide shields clamped between two
+  // nickel hoops. The raised cheeks roll back under the tension lugs.
   lathe(0,0,[[-.599,.38],[-.78,.42],[-1,.392],[-1.354,.396]],carbon,48);
   lathe(0,0,[[-.776,.512],[-.789,.536],[-.812,.544],[-.982,.544],
              [-1.004,.531],[-1.014,.512]],white,64);
@@ -584,16 +677,29 @@ function retroMesh() {
   for(let i=0;i<32;i++){
     const a=tau*i/32;
     const at=(r,t)=>arc(0,0,a,r,-t);
-    patch(0,0,.554,a,.095,-.896,.19,wear(white));
-    patch(0,0,.558,a,.088,-.896,.147,wear(oxide,.87+.44*rand()));
-    for(let k=0;k<16;k++){
-      const ang=a+.16*(rand()-.5);
-      const paint=k<4?grey:white;
-      patch(0,0,.56,ang,.004+.012*rand(),-.896+.154*(rand()-.5),.004+.046*rand(),wear(paint));
+    const shield=(u,v,d)=>arc(0,0,a+.094*u,.554+d,-.896+.094*v);
+    const fold=[-1,-.89,.89,1];
+    grid(3,3,(u,v)=>shield(fold[Math.round(3*u)],fold[Math.round(3*v)],
+      -.009*Number(u===0||u===1||v===0||v===1)),wear(white));
+    grid(2,1,(u,v)=>shield(1.66*u-.83,1.58*v-.79,.002),wear(oxide,.84+.42*rand()));
+    if(i%4===0) {
+      plate((u,v,d)=>shield(.44*u,.97*v,.003+d),carbon,.007);
+      for(const f of sides) {
+        beam(shield(f*.24,-.84,.012),shield(f*.24,.84,.012),.009,.013,steel);
+      }
+      beam(shield(-.39,.04,.016),shield(.39,.04,.016),.029,.012,gold);
+    } else {
+      for(const f of sides) {
+        patch(0,0,.558,a,.018,-.896+f*.059,.016,seam);
+        patch(0,0,.559,a,.011,-.896+f*.059,.009,chrome);
+      }
     }
-    patch(0,0,.562,a,.014,-.891,.028,seam);
     beam(at(.453,1.014),at(.453,1.22),.018,.062,seam);
     beam(at(.49,.988),at(.49,1.245),.014,.016,chrome);
+  }
+  for(const t of [.795,.997]){
+    lathe(0,0,[[-t-.009,.544],[-t-.006,.556],[-t+.006,.556],[-t+.009,.544]],steel,64);
+    band(0,0,-t,.558,.006,chrome,64);
   }
   for(const [t,r,w,m] of [[1.083,.42,.042,steel],[1.224,.498,.018,chrome],
        [1.264,.464,.1,copper],[1.332,.477,.042,steel],[1.355,.491,.024,white]]) {
@@ -699,23 +805,32 @@ function retroMesh() {
     plate(1.508,1.714,.056,.944,.003,wear(white));
     plate(1.726,1.941,.056,.944,.003,wear(white));
     plate(1.95,2.145,.04,.96,.001,wear(grey));
-    plate(1.498,1.779,.365,.635,.017,carbon);
-    plate(1.49,1.698,.394,.606,.021,steel);
+    plate(1.498,1.779,.328,.672,.017,carbon);
+    // Each cooling scoop has an open mouth and a rolled leading edge.
+    // Its narrow rails continue into a tapered return on the hot plate.
+    plate(1.497,1.704,.37,.63,.021,steel);
+    grid(2,4,(u,v)=>shell(.406+.188*u,1.513+.162*v,.022),dark);
     for(let k=0;k<5;k++){
       const t=1.523+.027*k;
-      grid(2,1,(u,v)=>shell(.424+.152*u,t+.012*v,.022+.005*v),k===0?ochre:seam);
+      grid(2,2,(u,v)=>shell(.404+.192*u,t+.017*v,.022+.012*min(1,v*1.7)),k===0?ochre:steel);
+      grid(2,1,(u,v)=>shell(.404+.192*u,t+.017+.003*v,.034-.002*v),chrome);
     }
+    plate(1.742,1.933,.324,.676,.011,steel);
+    grid(2,4,(u,v)=>shell(.36+.28*u,1.769+.144*v,.012),seam);
+    for(const f of [-1,1]){
+      const line=(u,v)=>shell(.5+f*(.072+.044*cos(Math.PI*u)),1.754+.174*v,.012+.011*sin(Math.PI*u));
+      grid(4,4,line,copper);
+    }
+    for(const t of [1.765,1.889])grid(3,1,(u,v)=>shell(.342+.316*u,t+.013*v,.024),chrome);
     for(const u of [0,1]){
       const f=u===0?1:-1;
       grid(1,16,(d,v)=>shell(u,1.347+.806*v,-.027*d),steel);
       grid(1,16,(k,v)=>shell(u+.038*f*k,1.371+.764*v,.004),chrome);
-      // A narrow pinstripe survives on the cooler shoulder. At the joint,
-      // chips break through the finish to the underlying bright alloy.
+      // A narrow pinstripe survives on the cooler shoulder. The return
+      // curls over the joint and ends before the exposed tip.
       grid(1,5,(k,v)=>shell(u+f*(.127+.057*k),1.383+.301*v,.01),oxide);
-      for(let k=0;k<8;k++) {
-        const t=1.427+.485*rand(),w=.014+.054*rand();
-        grid(1,1,(x,y)=>shell(u+f*(.092+w*x),t+.003*y+.004*x,.007),wear(chrome));
-      }
+      grid(2,5,(k,v)=>shell(u+f*(.08+.071*k),1.73+.267*v,.006+.008*sin(Math.PI*k)),steel);
+      grid(1,2,(k,v)=>shell(u+f*(.084+.068*k),1.923+.029*v,.016),gold);
       // Exposed aft face: two cooling lines and alternating transverse
       // shoes sit below a central nickel spine, clear of the quartz.
       grid(2,16,(k,v)=>shell(u+f*(.083+.106*k),1.388+.719*v,-.029-.003*sin(k*Math.PI)),copper);

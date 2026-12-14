@@ -92,6 +92,13 @@ fn bridge(p:vec3f)->vec2f {
     h=nearPart(h,rect3(vec3f(p.x,panel,abs(z-1.993)-.094),vec3f(aperture(z),.012,.005),.002),4.);
     let bead=vec3f(p.x-aperture(z)-.017,panel-.011,z-1.991);
     h=nearPart(h,rect3(bead,vec3f(.005,.007,.169),.003),4.);
+    // The seal lies outside the rebate. Project the sloping roof height
+    // to normal distance before measuring the compression flange.
+    let sill=vec3f(bead.x-.012,.735*(panel-.004),bead.z);
+    h=nearPart(h,.78*rect3(sill,vec3f(.012,.004,.169),.002),2.);
+    let service=vec3f(p.x,.735*(panel-.005),z-2.211);
+    h=nearPart(h,.78*rect3(service,vec3f(.076,.004,.045),.003),1.);
+    h=nearPart(h,.78*rect3(service-vec3f(0,.005,.016),vec3f(.024,.003,.01),.002),3.);
     let railZ=clamp(round((z-1.783)/.033),0.,4.);
     // The raked side lights follow the cheek facet, under the louvers.
     let side=vec3f((p.x-width)*inverseSqrt(1.+.416*.416+.4972*.4972),p.y-.492+.65*(z-1.8),z-1.866);
@@ -105,7 +112,14 @@ fn bridge(p:vec3f)->vec2f {
     let rib=rot(crown.xy,-round(a*7.639437)*.13089969);
     let rim=length(crown.xy)-.317+.55*abs(crown.z);
     h=nearPart(h,max(max(rim,abs(crown.z)-.061),.26-p.y),2.);
-    h=nearPart(h,max(.282-p.y,rect3(vec3f(rib.x-.315+.443*abs(crown.z),rib.y,crown.z),vec3f(.016,.005,.066),.003)),4.);
+    let vane=rect3(vec3f(rib.x-.315+.443*abs(crown.z),rib.y,crown.z),vec3f(.016,.005,.066),.003);
+    h=nearPart(h,max(max(.282-p.y,.156-p.x),vane),4.);
+    // The raised visor clears the crown. A recessed plenum is visible
+    // through the gap under its turned lip in a low approach.
+    let visor=vec3f(p.x,.72*(panel-.023+.48*sq(p.x)),z-1.735);
+    h=nearPart(h,.76*rect3(visor-vec3f(0,-.009,.016),vec3f(.177,.01,.06),.004),3.);
+    h=nearPart(h,.76*rect3(visor,vec3f(.177,.006,.043),.004),2.);
+    h=nearPart(h,.76*rect3(visor-vec3f(0,-.001,.071),vec3f(.176,.003,.006),.002),4.);
     // Separate short plates, running lights and the exposed cheek support.
     let chin=vec3f(p.x-.102+.379*(z-2.128),p.y-.238+.24*(z-2.139),z-2.141);
     h=nearPart(h,rail(p,vec3f(.192,.354,2.082),vec3f(.079,.211,2.281),.009,.004),2.);
@@ -235,6 +249,13 @@ fn flyingCage(p:vec3f,folded:vec2f,width:f32)->vec2f {
     h=nearPart(h,max(.06-side,.69*rect3(ridge,vec3f(.007,.009,.319),.005)),22.);
     let cap=vec3f(face,rest.y,rest.z-1.594);
     h=nearPart(h,.69*rect3(cap,vec3f(.022,.027,.104),.008),22.);
+    let slat=cap.z-.027*clamp(round((cap.z+.009)/.027),-2.,2.)+.009;
+    h=nearPart(h,.59*rect3(vec3f(face-.026,rest.y,slat-.29*(face-.026)),vec3f(.008,.022,.005),.003),22.);
+    // A pair of coolant returns share their support and travel with the
+    // stave. Stop before the vent walls converge at the narrow end.
+    let duct=vec3f(face-.006,abs(rest.y),rest.z-1.839);
+    h=nearPart(h,.69*rect3(duct,vec3f(.006,.029,.095),.004),23.);
+    h=nearPart(h,.69*rect3(duct-vec3f(.009,.013,0),vec3f(.008,.006,.087),.005),24.);
     let hoop=vec3f(rest.xy,rest.z-1.437);
     h=nearPart(h,max(.054-side,ring(hoop,.46,.023,.018)),23.);
     // Split the two feed loops at their seats. Their bronze outer half,
@@ -345,6 +366,10 @@ fn drive(p:vec3f)->vec2f {
     h=nearPart(h,ring(p+vec3f(0,0,1.355),.478,.013,.012),1.);
     let band=vec3f(socket.x-.557,socket.y,t-.891);
     h=nearPart(h,rect3(band,vec3f(.004,.007,.014),.003),3.);
+    let clampSeat=vec3f(folded.x-.554,folded.y,t-.896);
+    h=nearPart(h,rect3(clampSeat,vec3f(.01,.022,.091),.004),3.);
+    h=nearPart(h,rect3(clampSeat-vec3f(.014,0,0),vec3f(.006,.024,.014),.003),4.);
+    h=nearPart(h,ring(vec3f(p.xy,abs(t-.896)-.101),.55,.008,.008),2.);
     if !flying {
         let line=vec3f(folded.x,abs(folded.y),t);
         h=nearPart(h,rail(line,vec3f(.488,.126,1.234),vec3f(.479,.099,1.488),.01,.009),4.);
@@ -446,7 +471,7 @@ fn field(p:vec3f)->vec2f {
     // become primary hits. Keep each coarse distance finite in all axes.
     // The two lower aft runners sweep outside the static tail box.
     let wide=any(burn!=vec4f(0.));
-    let tailLimit=select(vec3f(.56,.56,.884),vec3f(1.20,1.20,.98),wide);
+    let tailLimit=select(vec3f(.576,.576,.884),vec3f(1.20,1.20,.98),wide);
     if s.x>.837 && !(wide && p.z< -.33 && s.x<1.23) {
         let cargo=rect3(s-vec3f(0,-.041,-.156),vec3f(.671,.596,.77),.0);
         let nose=rect3(s-vec3f(0,.333,1.231),vec3f(.489,.481,1.09),.0);

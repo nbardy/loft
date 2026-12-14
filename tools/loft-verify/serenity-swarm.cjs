@@ -178,8 +178,8 @@ async function study(hardware) {
     // would leave the first high-energy ticks in the outer bands empty.
     const first=[0,0,0]
     let central=0, strikes=0, maxWallError=0
-    for(let n=84;n<=240;n+=4) {
-      await advance(n-tick,{...feed,spawnRate:116,radius:.125})
+    for(let n=112;n<=240;n+=4) {
+      await advance(n-tick,{...feed,spawnRate:116,speed:.6,radius:.125})
       const {sprites,count}=await sample()
       for(let j=0;j<sprites.length;j+=16) {
         const r=Math.hypot(sprites[j],sprites[j+1])
@@ -190,19 +190,19 @@ async function study(hardware) {
           check(error<1e-5,'Strike off wall by '+error+' at tick '+n)
           strikes++
         }
-        if(n===88 && r<.059) central+=1/count
+        if(n===116 && r<.059) central+=1/count
         if(sprites[j+3]<.6) continue
         const band=r<.059?0:r>.226?2:r>.105 && r<.175?1:-1
         if(band>=0 && !first[band]) first[band]=n
       }
     }
     check(strikes>0,"No strikes reached glass")
-    check(central>.15 && first[0]>=88 && first[1]>first[0] && first[2]>first[1] && first[2]>=104,
+    check(central>.15 && first[0]>=116 && first[1]>first[0] && first[2]>first[1] && first[2]>=first[0]+20,
       'Invalid core launch '+JSON.stringify({central,first}))
 
     reset()
-    const flight={...feed,spawnRate:116,radius:.125,flight:true,lead:42,echoes:true}
-    await advance(42+12*96,flight)
+    const flight={...feed,spawnRate:116,speed:.6,radius:.125,flight:true,lead:71,echoes:true}
+    await advance(flight.lead+12*96,flight)
     const charged=await sample()
     await advance(2*96,flight)
     const vented=await sample()

@@ -19,237 +19,308 @@ function band(seed, low, high) {
   };
 }
 
-// One stereo fracture. Keep the attack and spray identical in the
-// seekable film and the live chamber, including at a 44.1 kHz output.
-function emberGrain(L, R, onset, seed, hot, pan, level) {
-  const rate = 48000;
-  const grit = (seed >>> 9)/8388608;
-  const spray = band(seed, 1300 + 1200*grit, 6200 + 2800*hot + 1600*grit);
-  const gain = level*(.45 + grit*grit + .45*hot);
-  const cool = Math.exp(-1/(rate*(.005 + .004*hot + .003*grit)));
-  const snap = cool**6;
-  let tail = 1, edge = 1;
-  for (let i = 0; i < .04*rate; i++) {
-    const grain = gain*spray()*rise(0,12,i)*(.43*tail + edge)*(1-rise(.034*rate,.04*rate,i));
-    L[onset+i] += grain*(1-pan);
-    R[onset+i] += grain*(1+pan);
-    tail *= cool;
-    edge *= snap;
+// Both callers mix 48 kHz PCM. Web Audio resamples this buffer only once,
+// after the ear delays. The film and the lab use the same fracture voice.
+const spatialVoice = typeof module==='undefined' ? mixSpatial :
+    require('../../stdlib/audio/spatial/propagation.js')
+
+function emberGrain(L, R, onset, seed, hot, position, reference, level) {
+  const grit = (seed >>> 9)/8388608
+  const spray = band(seed, 1060 + 980*grit, 4900 + 1800*hot + 900*grit)
+  const gain = level*(.48 + grit*grit + .38*hot)
+  const cool = Math.exp(-1/(48000*(.004+.004*hot+.002*grit)))
+  const snap = cool**5
+  const dry = new Float32Array(1440)
+  // A short cavity chirp under the spray gives each fracture a body. Use
+  // different gas volumes for each coal and bleed faster in the hot flow.
+  let tail=1, edge=1, phase=0
+  for (let i=0; i<dry.length; i++) {
+    phase += .0001309*(314+478*grit+317*tail)
+    const voice = spray()*(.43*tail+edge)+.58*Math.sin(phase)*tail
+    dry[i]=gain*voice*rise(0,16,i)*(1-rise(1152,1440,i))
+    tail*=cool
+    edge*=snap
   }
+  spatialVoice(L,R,dry,onset,position,reference)
 }
 
-// Ten light readings per second already travel with the GPU meters.
-// Spread the grains over that interval so the meter never becomes a beat.
+// The ten meter packets per second already coming back from the GPU seed
+// local pulses. No particle readback and no new graph pass for sound.
 function liveCrackle(ctx, light, sequence) {
-  const clip = ctx.createBuffer(2, 6720, 48000);
-  const L = clip.getChannelData(0), R = clip.getChannelData(1);
-  const load = Math.min(1, 2.8*light);
-  const n = Math.ceil(22*load);
+  const clip = ctx.createBuffer(2, 7200, 48000)
+  const L = clip.getChannelData(0), R = clip.getChannelData(1)
+  const load = Math.min(1, 2.8*light), n = Math.ceil(17*load)
   for (let k=0; k<n; k++) {
-    const seed = Math.imul(k, 0x9e3779b1) ^ Math.imul(sequence, 0x85ebca6b);
-    const onset = Math.floor(4800*(k + (seed & 1023)/1024)/n);
-    const pan = ((seed >>> 10 & 1023)/512 - 1)*.64;
-    emberGrain(L, R, onset, seed, 0, pan, .076*Math.sqrt(load/n));
+    const seed = Math.imul(k, 0x9e3779b1) ^ Math.imul(sequence, 0x85ebca6b)
+    const onset = Math.floor(4800*(k + (seed & 1023)/1024)/n)
+    const az = ((seed >>> 10 & 1023)/512-1)*Math.PI
+    const position = [.44*Math.sin(az),.32*Math.cos(az),.13+.36*(seed>>>20)/4096]
+    emberGrain(L,R,onset,seed,0,position,.75,.138*Math.sqrt(load/n))
   }
-  return clip;
+  return clip
 }
 
-// One seekable render, on the picture clock. The listener is coupled to the
-// drive through the hull. The distant return is a musical cue for the wave.
+// A damped panel driven by the changing load. At resonance the transfer
+// is near unity, independent of Q, so widening a mode cannot add gain.
+function panel(hz,q) {
+  const w=2*Math.PI*hz/48000, r=Math.exp(-w/(2*q))
+  const a=2*r*Math.cos(w), b=r*r, c=(1-b)*Math.sin(w)
+  let x=0,y=0
+  return drive=>{
+    const s=a*x-b*y+c*drive
+    y=x; x=s
+    return s
+  }
+}
+
 function bakeScore(ctx) {
-  const rate = 48000, count = 18 * rate, tau = 2 * Math.PI, dt = tau / rate;
-  const score = ctx.createBuffer(2, count, rate);
-  const L = score.getChannelData(0), R = score.getChannelData(1);
-  const { sin, cos, exp } = Math;
-  // Glass responds to groups. A crest needs two nearby earlier
-  // onsets, then competes with the other groups for 125 ms on either side.
-  const sample = typeof module === "undefined" ? driveAt : require("./fireflies.js")();
-  const replies = [], flashes = new Uint32Array(13*96);
-  let previous = sample(0);
-  for (let frame = 1; frame < 12.42*96; frame++) {
-    const t = frame/96, state=sample(t), {motes,pressure,ids}=state;
-    // Compare identities across removals, never the voice that happened
-    // to occupy the same array slot before an older spark expired.
-    let prev=0;
-    for (let j = 0; j < motes.length; j += 8) {
-      const id=ids[j/8];
-      while(prev<previous.ids.length && previous.ids[prev]<id) prev++;
-      if (motes[j+3]<.65 || (previous.ids[prev]===id && previous.motes[8*prev+3]>=.65)) continue;
-      const x = motes[j], y = motes[j+1], z = motes[j+2], hot = motes[j+7];
-      const radius = .245 + .34*hot;
-      let strength = 0;
-      for (let k = replies.length-1; k >= 0 && t-replies[k].t < .105; k--) {
-        const a = replies[k];
-        if (a.t === t) continue;
-        const d2 = (x-a.x)**2 + (y-a.y)**2 + (z-a.z)**2;
-        if (d2 < radius*radius) strength += 1 - .5*d2/(radius*radius);
+  const rate=48000, count=18*rate, tau=2*Math.PI, dt=tau/rate
+  const score=ctx.createBuffer(2,count,rate)
+  const L=score.getChannelData(0), R=score.getChannelData(1)
+  const {sin,cos,exp,sqrt,min,max}=Math
+  const sample = typeof module==='undefined' ? driveAt : require('./fireflies.js')()
+  const lens = typeof module==='undefined' ? orbitCamera : require('./preview.js')
+  // The close and iris shots hear through a pickup mounted in the bell.
+  // Orient its head with the actual rolled lens. The bridge listens through
+  // its firewall. The free-space orbit is a virtual chase microphone.
+  function listener(t) {
+    const camera=lens(t,1200,520,{})
+    const {side,up,front,roll,eye}=camera
+    const here=t<3, bridge=t>=3 && t<104/24, iris=t>=6 && t<10.625
+    const origin=iris ? front.map((v,i)=>[0,0,-1.79][i]-.72*v) : eye
+    const wall=bridge ? .9 : here ? 0 : iris ? .14 : .32
+    const reference=here ? .64 : iris ? .78 : 3.9
+    return {
+      reference,
+      at(x,y,z) {
+        const dot=v=>(x-origin[0])*v[0]+(y-origin[1])*v[1]+(z-origin[2])*v[2]
+        const r=dot(side), u=dot(up)
+        return [r*cos(roll)+u*sin(roll),u*cos(roll)-r*sin(roll),dot(front),wall]
       }
-      flashes[frame]++;
-      replies.push({frame,id,t,x,y,z,hot,pressure,strength});
-    }
-    previous = state;
-  }
-  const glass = band(4423, 730, 5700);
-  for (let k = 0; k < replies.length; k++) {
-    const {frame,id,t,x,y,z,hot,pressure,strength} = replies[k];
-
-    // Hull pickup, oriented with the lens. Pull the glass back on the wide shot.
-    const roll = -.17 + .32*t/3.0;
-    const arc = (t-3.0)/3.0;
-    const yaw = t < 104/24 ? -.19-.57*(t-3) : t < 6 ? .64 + 1.369*arc + .072*sin(Math.PI*arc) :
-                t < 10.625 ? -1.635 - .694*(t-6)/4.625 : -2.014 - .231*rise(10,13.42,t);
-    const side = t < 3.0 ? -x*cos(roll) + y*sin(roll) : x*cos(yaw) - (z+1.79)*sin(yaw);
-    const pan = .66*Math.tanh(3.6*side);
-    const focus = t < 3.0 ? 1 : t < 6 ? .24 : .74;
-    const pickup = focus/(1 + Math.max(0,-z-2.45));
-    const begin = Math.round(rate*t);
-
-    // Spread simultaneous fractures inside the simulation tick. Hash the
-    // ember and tick so a missing neighbor cannot shift the entire sequence.
-    const seed = Math.imul(id, 0x9e3779b1) ^ Math.imul(frame, 0x85ebca6b);
-    const onset = begin + Math.floor((seed & 511)*500/512);
-    // Share excitation energy over a wave without ducking the motor or glass.
-    let nearby = 0;
-    for (let n = Math.max(1,frame-2); n <= frame+2; n++) nearby += flashes[n];
-    emberGrain(L, R, onset, seed, hot, pan, .024*pickup/Math.sqrt(1 + .22*nearby));
-
-    if (strength < 1.55 || replies.some((a,i) => Math.abs(t-a.t) < .125 &&
-        (a.strength > strength || (a.strength === strength && i < k)))) continue;
-    const level = .016*pickup*Math.min(1.45, strength/3);
-    // A short turbulent discharge excites two inharmonic modes of the
-    // loaded glass. Outside the throat the ring dies into a hotter spray.
-    const pitch = 1 + .18*pressure + .23*(z+1.79) + .10*y;
-    const w = dt*1093*pitch, v = dt*2681*pitch;
-    const decay = exp(-(21 + 56*hot)/rate), top = exp(-(43 + 78*hot)/rate);
-    const a = 2*decay*cos(w), b = 2*top*cos(v);
-    let lo1 = 0, lo2 = 0, hi1 = 0, hi2 = 0;
-    for (let i = 0; i < .26*rate; i++) {
-      const u = i/rate;
-      const gas = glass()*rise(0,.004,u)*exp(-(67-32*hot)*u);
-      const lo = a*lo1 - decay*decay*lo2 + .048*sin(w)*gas;
-      const hi = b*hi1 - top*top*hi2 + .034*sin(v)*gas;
-      lo2 = lo1; lo1 = lo; hi2 = hi1; hi1 = hi;
-      const f = level*(lo + hi + (.34 + .91*hot)*gas)*(1-rise(.21,.26,u));
-      L[begin+i] += f*(1-pan);
-      R[begin+i] += f*(1+pan);
     }
   }
 
-  // Each opposing pair unlocks, strokes under load, then meets the stop.
-  // The common pitch sag and ringing fasteners tie both clicks to one part.
-  const steel = band(850, 980, 8400);
-  function latch(start, pan, pitch, weight) {
-    const begin = Math.round(start * rate);
-    for (let i = 0; i < .47 * rate; i++) {
-      const t = i / rate, p = tau * t * pitch;
-      const tap = .078 * steel() * exp(-142 * t);
-      const knock = .146 * sin(147*p + 1.7*(1-exp(-130*t))) * exp(-32*t);
-      const ring = .057 * sin(623*p) * exp(-23*t) + .021 * sin(1837*p) * exp(-17*t);
-      const f = weight * rise(0, .0016, t) * (tap + knock + ring);
-      L[begin+i] += f * (1 - pan);
-      R[begin+i] += f * (1 + pan);
+  const frames=[], flashes=new Uint32Array(13*96), contacts=new Uint32Array(13*96)
+  const sparks=[], strikes=[]
+  let previous=sample(0)
+  for(let frame=0;frame<=13*96;frame++) {
+    const t=frame/96, state=sample(t), {motes,ids,pressure,heat,opening,thrust,impacts}=state
+    frames.push({heat,pressure,opening,thrust})
+    const head=listener(t)
+    if(t>12.55) continue
+    // The picture retains a hot patch for half a second. Only the crossing
+    // itself excites the quartz. Never retrigger a decay at the next tick.
+    for(const hit of impacts) if(hit.age===0) {
+      const {id,x,y,z}=hit
+      contacts[frame]++
+      strikes.push({frame,id,position:head.at(x,y,z),reference:head.reference,pressure})
     }
+    let prev=0
+    for(let j=0;j<motes.length;j+=8) {
+      const id=ids[j/8]
+      while(prev<previous.ids.length && previous.ids[prev]<id) prev++
+      if(motes[j+3]<.65 || (previous.ids[prev]===id && previous.motes[8*prev+3]>=.65)) continue
+      flashes[frame]++
+      sparks.push({frame,id,hot:motes[j+7],position:head.at(motes[j],motes[j+1],motes[j+2]),reference:head.reference})
+    }
+    previous=state
   }
-  for (let k = 0; k < 4; k++) {
-    const start = 7.404 + .116*k, stop = 9.782 + .15*k;
-    const pan = [-.48, .42, -.22, .29][k], pitch = 1 + k*.051;
-    latch(start, pan, pitch, .72);
-    latch(stop, pan, .84*pitch, 1);
-    let phase = 0;
-    for (let i = Math.round(start*rate); i < Math.round(stop*rate); i++) {
-      const t = i / rate, travel = (t - start) / (stop - start);
-      const speed = rise(0, .23, travel) * (1 - rise(.7, 1, travel));
-      phase += dt * pitch * (66 + 36*speed + 3*sin(tau*travel) + .7*sin(44*t));
-      const motor = .012*sin(phase) + .008*sin(4*phase + .8*sin(phase));
-      const oil = .005*steel() * (1 + .37*sin(phase*.193));
-      const f = (motor + oil) * speed;
-      L[i] += f * (1 - pan);
-      R[i] += f * (1 + pan);
+  function density(values,frame) {
+    let sum=0
+    for(let k=max(0,frame-2);k<=frame+2;k++) sum+=values[k]
+    return sum
+  }
+  for(const {frame,id,hot,position,reference} of sparks) {
+    const seed=Math.imul(id,0x9e3779b1)^Math.imul(frame,0x85ebca6b)
+    const onset=frame*500+Math.floor((seed&511)*500/512)
+    const gain=.036/sqrt(1+.205*density(flashes,frame))
+    emberGrain(L,R,onset,seed,hot,position,reference,gain)
+  }
+  for(const {frame,id,position,reference,pressure} of strikes) {
+    const seed=Math.imul(id,0x632be59b)^Math.imul(frame,0x85ebca6b)
+    const pitch=.83+.34*(seed>>>12)/1048576+.085*pressure
+    const flake=band(seed,740,5300), dry=new Float32Array(4320)
+    const strength=.036*(.65+(seed&255)/340)/sqrt(1+.36*density(contacts,frame))
+    // The pliant mounting quenches the quartz quickly. A little gas vents
+    // after the impact, in a different band to the initial brittle contact.
+    const vent=band(seed^0x253,1500,4400)
+    for(let i=0;i<dry.length;i++) {
+      const t=i/rate, phase=t*tau*pitch
+      const body=sin(834*phase)*exp(-47*t)+.48*sin(2174*phase)*exp(-72*t)
+      const gas=.42*vent()*rise(.003,.011,t)*exp(-53*t)
+      dry[i]=strength*rise(0,.00068,t)*(body+gas+.93*flake()*exp(-520*t))*(1-rise(.063,.09,t))
+    }
+    spatialVoice(L,R,dry,frame*500,position,reference)
+  }
+
+  // The pressure-operated dogs trip on measured hinge travel. Changing
+  // the simulated pulse rate moves these cues with the metal.
+  for(let k=0;k<4;k++) {
+    const axis=tau*(k+.33)/4, pitch=.91+.063*k
+    const strike=(threshold,weight)=>{
+      const index=frames.findIndex(f=>f.opening>=threshold)
+      if(index<0) return
+      const t=index/96, head=listener(t), radius=.46+.38*threshold
+      const position=head.at(radius*cos(axis),radius*sin(axis),-1.57)
+      const steel=band(index*4423+k,710,7800), dry=new Float32Array(16800)
+      for(let i=0;i<dry.length;i++) {
+        const age=i/rate, p=tau*age*pitch
+        const hit=.18*sin(134*p+1.7*(1-exp(-130*age)))*exp(-30*age)
+        const ring=.069*sin(647*p)*exp(-22*age)+.032*sin(1735*p)*exp(-29*age)
+        dry[i]=weight*rise(0,.0011,age)*(.091*steel()*exp(-186*age)+hit+ring)
+      }
+      spatialVoice(L,R,dry,index*500,position,head.reference)
+    }
+    strike(.255+.027*k,.82)
+    strike(.72+.028*k,1.2)
+  }
+
+  // Two acoustic paths like a race cockpit: direct panel conduction is
+  // continuous through the cuts, while airborne sound changes viewpoint.
+  const low=band(483,21,106), valve=band(193,99,721), breath=band(319,369,3780)
+  const keel=panel(48,4.7), frameMode=panel(92,5.4), duct=panel(279,5.1), caseMode=panel(524,6.9)
+  const air=new Float32Array(13*rate), port=new Float32Array(13*rate)
+  const exhaust=band(521,369,3780)
+  let wheel=0, vane=0, tremor=0, flux=0, previousOpen=0, servo=0
+  for(let i=0;i<air.length;i++) {
+    const t=i/rate, tick=Math.floor(i/500), u=(i-tick*500)/500
+    const a=frames[tick], b=frames[tick+1]
+    const pressure=a.pressure+u*(b.pressure-a.pressure)
+    const open=a.opening+u*(b.opening-a.opening)
+    const heat=a.heat+u*(b.heat-a.heat)
+    const vent=a.thrust+u*(b.thrust-a.thrust)
+    const load=rise(.05,.86,pressure), power=rise(.001,.14,vent)
+    const sub=low(), mid=valve(), edge=breath()
+    // Integrate a packet of rapid flashes as one gas load. The dark gaps
+    // between wavefronts should audibly let the duct settle.
+    flux+=.00084*(min(1,flashes[tick]/12)-flux)
+    tremor+=.00019*(flux-tremor)
+    const velocity=min(1,Math.abs(open-previousOpen)*rate*2.2)
+    previousOpen=open
+    servo+=.00057*(velocity-servo)
+    wheel+=dt*(31.2+9.4*load+6*heat+23*power+.55*sub)
+    vane+=dt*(192+183*servo+243*power+2.1*mid)
+    const breathLoad=min(1,heat*2.6+1.6*tremor)
+    // A close pickup hears the low bypass even before a valve fires. The
+    // common feed has finite area, so pressure from simultaneous ports
+    // approaches a shared flow limit instead of adding without bound.
+    const inside=1-rise(2.94,3,t)
+    const filling=.21+.58*breathLoad+.39*load+.23*power+inside*.24*(1-breathLoad)
+    // The rotor port admits gas only over part of the revolution. The
+    // narrow pulse contains all engine orders, including the frame modes.
+    const stroke=rise(.31,.98,sin(wheel+.046*sin(.33*wheel)))-.252
+    const drive=filling*(stroke+.29*sub)+.46*flux*mid
+    const body=.172*keel(drive)+.114*frameMode(drive)+.052*drive
+    const casing=caseMode(mid+.38*edge)
+    const vibration=servo*(.025*sin(vane+.38*sin(wheel))+.041*casing)
+    const spool=power*(.049*sin(vane*.5)+.017*sin(vane*1.5+.7*sin(wheel)))
+    const core=body+vibration+spool+.033*filling*sub
+    const demand=.095*breathLoad+.16*flux
+    const iris=rise(5.92,6,t)*(1-rise(10.54,10.625,t))
+    const chamber=.025+.033*load+demand/(1+demand*(5.4*inside+1.32*iris))+.067*power
+    // The high band breaks up across the aperture. A single point at the
+    // throat creates a fixed interaural comb when the stereo is folded to
+    // mono. Share the turbulence power across the throat and its upstream feed.
+    air[i]=chamber*(.34*mid+.71*duct(mid)+.109*edge)+.047*servo*casing
+    port[i]=chamber*.109*exhaust()
+    // The cockpit's frame is in contact with the seat regardless of where
+    // the chase camera is. The structural path has no speed-of-air delay.
+    const bulkhead=rise(2.96,3.03,t)*(1-rise(4.26,4.36,t))
+    const conducted=core*(1+.32*bulkhead)+.012*servo*mid
+    L[i]+=conducted
+    R[i]+=conducted
+  }
+  // No spatial interpolation across an edit. Fade the outgoing emitter at
+  // its emission time while allowing its final wavefront to reach the ears.
+  for(const [start,stop] of [[0,3],[3,104/24],[104/24,6],[6,10.625],[10.625,13]]) {
+    const at=Math.round(start*rate)
+    for(const [bus,z] of [[air,-1.91],[port,-1.79]]) {
+      const dry=bus.subarray(at,Math.round(stop*rate))
+      for(let i=0;i<dry.length;i++) dry[i]*=rise(0,700,min(i,dry.length-1-i))
+      spatialVoice(L,R,dry,at,u=>listener(min(stop-.00001,start+u)).at(0,0,z),
+                   listener(start).reference)
     }
   }
 
-  const rumble = band(483, 23, 109), gust = band(193, 82, 630);
-  const airL = band(631, 300, 3000), airR = band(942, 300, 3000);
-  let engine = 0, turbine = 0, coil = 0, shock = 0, leave = 0;
-  for (let i = 0; i < count; i++) {
-    const t = i / rate, low = rumble(), mid = gust(), a = airL(), b = airR();
-    if (t < 12.65) {
-      const breath = .5 + .5*cos(tau*(t - .85)/2.1);
-      const close = rise(2.8, 6.6, t), open = rise(7.4, 10.25, t);
-      const power = rise(9, 12.56, t), load = power * power;
-      const flyby = exp(-1.6*(t-4.97)*(t-4.97));
-      engine += dt * (36.71 + 1.12*breath + .57*close + 8*load + .06*low);
-      turbine += dt * (110.3 + 2.5*breath + 3.9*open + 17*load);
-      coil += dt * (73.4 + 280*load*load + .9*low);
-      const coupling = .29 + .36*close + .47*breath + .54*power;
-      const vapor = breath*breath*(1-power);
-      const glow = .019*vapor*(sin(5*engine + .7*sin(2.2*t)) + .57*sin(10*engine + .5*sin(engine)));
-      const chime = .027*power*(sin(.5*coil + .2*sin(6*t)) + sin(1.5*coil + .4*sin(8*t)) + .43*sin(3.01*coil));
-      const motor = .098*sin(engine) + .046*sin(2*engine + .44*sin(engine))
-                  + .027*sin(turbine) + .012*sin(2.01*turbine + .76*sin(engine));
-      const hiss = .002 + .008*vapor + .006*open + .015*load + .007*flyby;
-      const core = glow + chime + coupling*(motor + .026*low) + mid*(.006 + .011*open + .019*flyby)
-                 + power*(.036*sin(coil) + .018*sin(2*coil) + .016*sin(4.01*coil));
-      const pan = .46*sin(.77*t - 1.6);
-      L[i] += core + hiss*a + .021*flyby*(1-pan)*mid;
-      R[i] += core + hiss*b + .021*flyby*(1+pan)*mid;
+  // The valve opens in three successive releases. Initial gas compression
+  // flexes the mounts, followed by a negative pressure lobe and jet rush.
+  const blast=band(9093,730,6200), eddy=band(157,122,1950), rumble=band(381,23,96)
+  const slab=panel(38,6.8), beam=panel(69,5.7), fitting=panel(113,6.7)
+  const plume=new Float32Array(Math.round(1.31*rate))
+  const releases=[[0,1],[.147,.55],[.392,.40]]
+  for(let i=0;i<2.8*rate;i++) {
+    const u=i/rate
+    let force=0, fronts=0, flow=0
+    for(const [at,gain] of releases) {
+      const age=u-at
+      if(age<0) continue
+      const surge=rise(0,.00051,age)*exp(-98*age)
+      force+=gain*(surge-.43*rise(.004,.012,age)*exp(-36*age))
+      fronts+=gain*surge
+      flow+=gain*rise(0,.042,age)*exp(-2.5*age)
     }
-    // Sustain a fifth through the orbit. An upper ninth, spread by tenths of
-    // a hertz, comes back alone after the ship has gone.
-    const bed = .015 + .011*sin(1.37*t) + .023*rise(13.8, 15, t);
-    const chord = .7*sin(tau*146.83*t + .38*sin(1.4*t)) + .45*sin(tau*220*t);
-    L[i] += bed*(chord + .45*sin(tau*329.48*t) + .19*sin(tau*440.33*t));
-    R[i] += bed*(chord + .45*sin(tau*329.87*t) + .19*sin(tau*439.68*t));
-    if (t < 13) continue;
+    const shock=.61*force+.97*slab(force)+.67*beam(force)+.47*fitting(force)
+    const press=flow*(.188*rumble()+.041*eddy())+.056*fronts*blast()
+    const idx=13*rate+i
+    L[idx]+=shock+press
+    R[idx]+=shock+press
+    if(i<plume.length) {
+      const pass=rise(.004,.136,u)*(1-rise(.84,1.29,u))
+      const phase=tau*(89*u+66*u*u)
+      plume[i]=pass*(.134*sin(phase+.23*sin(.39*phase))+.061*sin(2.16*phase)
+                    +.10*eddy()+.044*blast())
+    }
+  }
+  // Use a compressed chase distance after the jump so the acoustic proxy
+  // stays subsonic. Distance still owns both level and pitch recession.
+  spatialVoice(L,R,plume,13*rate,u=>{
+    const camera=lens(13+u,1200,520,{})
+    const dz=15*Math.log1p(camera.dz/15)
+    const v=[-camera.eye[0],-camera.eye[1],-2.25-(camera.eye[2]+camera.dz)+dz]
+    const dot=axis=>axis[0]*v[0]+axis[1]*v[1]+axis[2]*v[2]
+    return [dot(camera.side),dot(camera.up),dot(camera.front)]
+  },12)
 
-    const u = t - 13;
-    // Pressure front, then a descending fundamental under a moving jet.
-    shock += dt * (32.9 + 44*exp(-8*u) + 85*exp(-103*u) + .8*low);
-    const flare = rise(0, .003, u) * exp(-24*u);
-    const boom = rise(0, .009, u) * exp(-1.64*u);
-    const pass = rise(.02, .39, u) * (1 - rise(.9, 1.34, u));
-    const warp = rise(.8, 1.27, u);
-    leave += dt*(53 + 70*rise(0, .98, u) - 91*warp + 1.7*mid);
-    const front = flare*(.166*mid + .076*steel()) + .043*mid*boom;
-    const sub = boom*(.42*sin(shock) + .15*sin(2*shock + .3) + .083*low);
-    const jet = pass*(.114*sin(leave) + .054*sin(3*leave + 1.3*sin(leave)) + .047*mid);
-    const wave = rise(.07, .265, u)*exp(-2.4*(u-.265));
-    const halo = .057*wave + .022*pass;
-    const crack = .049*rise(1.21, 1.235, u)*exp(-12*(u-1.235));
-    const wake = rise(1.16,1.23,u)*exp(-1.63*(u-1.23));
-    L[i] += wake*(.046*sin(tau*293.66*t) + .018*sin(tau*440.65*t));
-    R[i] += wake*(.046*sin(tau*293.66*t) + .018*sin(tau*439.42*t));
-    L[i] += front + sub + jet*(1.12 - .45*warp) + halo*a + crack*(a + mid);
-    R[i] += front + sub + jet*(.88 + .45*warp) + halo*b + crack*(b + mid);
+  // A dispersive return from the receding wave leaves two upper partials
+  // in the silence. These are score cues, not air propagating in vacuum.
+  const washL=band(804,168,2440), washR=band(283,168,2440)
+  const lines=[1499,1997,2671,3541].map(n=>new Float32Array(n))
+  let a=0,b=0,c=0,d=0,dcL=0,dcR=0,peak=0
+  const [A,B,C,D]=lines
+  for(let i=0;i<count;i++) {
+    const t=i/rate, u=t-13, warp=rise(13.12,13.68,t)
+    if(u>=0) {
+      const halo=rise(0,.19,u)*exp(-1.93*u)
+      const wake=rise(1.09,1.29,u)*exp(-2.7*max(0,u-1.26))
+      const tail=rise(.27,1.46,u)*exp(-.71*max(0,u-1.46))
+      L[i]+=(.092*halo+.041*wake)*washL()+tail*(.064*sin(tau*146.83*u)+.035*sin(tau*329.52*u))
+      R[i]+=(.092*halo+.041*wake)*washR()+tail*(.064*sin(tau*146.83*u)+.035*sin(tau*329.96*u))
+    }
+    const ia=i%A.length, ib=i%B.length, ic=i%C.length, id=i%D.length
+    a+=.29*(A[ia]-a); b+=.32*(B[ib]-b); c+=.27*(C[ic]-c); d+=.24*(D[id]-d)
+    const cut=1-rise(12.42,12.55,t)+rise(12.975,13,t)
+    // Orthogonal four-line Hadamard feedback. Gains stay below unity even
+    // when all four returns coincide. Drain each line in the pre-jump hush.
+    const hold=.5*(.57+.21*warp)
+    A[ia]=cut*(L[i]+hold*(a+b+c+d))
+    B[ib]=cut*(R[i]+hold*(a-b+c-d))
+    C[ic]=cut*(-L[i]+hold*(a+b-c-d))
+    D[id]=cut*(R[i]+hold*(a-b-c+d))
+    const gain=cut*rise(0,.31,t)*(1-rise(15.5,17.99,t))
+    const left=L[i]+.185*(a+d), right=R[i]+.185*(b+c)
+    dcL+=.00145*(left-dcL)
+    dcR+=.00145*(right-dcR)
+    L[i]=gain*(left-dcL)
+    R[i]=gain*(right-dcR)
+    peak=max(peak,Math.abs(L[i]),Math.abs(R[i]))
   }
-
-  // Cross-coupled diffuse returns. The hush is applied *after* the returns
-  // and released just before ignition so that no echo masks the first edge.
-  let lpL = 0, lpR = 0, dcL = 0, dcR = 0, peak = 0;
-  const dl = new Float32Array(4201), dr = new Float32Array(6337);
-  for (let i = 0; i < count; i++) {
-    const t = i/rate, l = i%dl.length, r = i%dr.length;
-    lpL += .23*(dl[l] - lpL);
-    lpR += .23*(dr[r] - lpR);
-    const hold = .48 + .22*rise(12.97, 13.57, t);
-    const cut = 1 - rise(12.42, 12.55, t) + rise(12.967, 13, t);
-    dl[l] = cut*(L[i] + hold*lpR);
-    dr[r] = cut*(R[i] - hold*lpL);
-    const gain = (.009 + .991*cut) * rise(0, .51, t) * (1-rise(15.5, 17.99, t));
-    const left = L[i] + .25*lpL, right = R[i] + .25*lpR;
-    dcL += .00145*(left-dcL);
-    dcR += .00145*(right-dcR);
-    L[i] = gain*(left-dcL);
-    R[i] = gain*(right-dcR);
-    peak = Math.max(peak, Math.abs(L[i]), Math.abs(R[i]));
+  if(!(peak>0 && Number.isFinite(peak))) throw Error('Invalid drive score')
+  const scale=.812/peak
+  for(let i=0;i<count;i++) {
+    L[i]*=scale
+    R[i]*=scale
   }
-  if (!(peak > 0 && Number.isFinite(peak))) throw Error("Invalid drive score");
-  const scale = .825 / peak;
-  for (let i = 0; i < count; i++) {
-    L[i] *= scale;
-    R[i] *= scale;
-  }
-  return score;
+  return score
 }
 
 if (typeof module !== "undefined" && module.exports && typeof require === "function") {

@@ -1,41 +1,64 @@
-# Orbital burn · sound
+# Serenity Ultra sound
 
-The imagined listener is in the hull. Vibrations reach this listener on the picture clock. The exterior pressure wave and the hanging chord after the ship vanishes are musical cues. The mix uses oscillators, seeded filtered noise and two cross-coupled delay lines. It uses no sampled film audio.
+Start with **Inside** and press **Play**. Follow the quick attacks from the shaft into the walls, then listen for the change in perspective at the bridge cut. **Iris** exposes the gears and the air leaving the throat. At the jump, a pressure front reaches the hull first. The airborne jet trails it and falls in pitch as its source recedes.
 
-## Playback
+The film uses a fictional hull pickup plus a virtual chase microphone. The low mechanical vibration stays attached to the craft across camera cuts. Sounds outside the ship and the two high notes left in the wake are cinematic cues. Nothing here assumes that sound travels across a vacuum.
 
-The gallery movies contain the encoded stereo mix. Native playback uses the media clock and pauses both tracks together. The player uses the following Web Audio path for a procedural build, an on-demand Loft film or a browser without AV1 support.
+## Reuse the propagation model
 
-Load [fireflies.js](fireflies.js), create the shared sampler with `const driveAt = makeFireflies()`, then load [sound.js](sound.js) as a classic browser script. On a user gesture, resume an AudioContext and call `bakeScore(ctx)` once. The resulting stereo AudioBuffer holds 864,000 frames at 48 kHz. To seek, stop the previous source, connect a fresh AudioBufferSourceNode to the same buffer and call `source.start(when, offsetSeconds)`. Use the context clock to advance the picture from that offset.
+[Loft's arrival function](../../stdlib/audio/spatial/propagation.loft) takes the emitter offset in listener coordinates in metres, obstruction from zero to one, and a reference distance in metres. Positive X points right, Y up and Z forward. It returns the left and right flight times in seconds, pressure gain and low-pass cutoff in Hz. Add each delay to the **emission** time. A receding source naturally spreads adjacent arrivals apart.
 
-For the matching 16-bit interleaved PCM file, run this from the repository root.
+```loft
+use stdlib::audio::spatial::propagation::{arrival_path}
 
-```sh
-node scenes/orbital_burn/sound.js drive.wav
+fn pass_by(t: f) -> v4 {
+  arrival_path([34.3*t-5.0, 0.25, 2.0], 0.0, 2.0)
+}
 ```
 
-## Cue decisions
+The [Loft example](../smoke_audio_arrival.loft) draws the two ear traces for a source moving across the listener. The lower half adds a bulkhead. The [portable companion](../../stdlib/audio/spatial/propagation.js) renders mono 48 kHz PCM into two existing float arrays. A stationary emitter takes a single tuple. A moving emitter takes a function of elapsed emission seconds.
 
-| Seconds | Sound |
-| --- | --- |
-| 0–3 | The close pickup follows the roll inside the vessel. Each flash makes a short crackle. Local bursts of light excite a pair of glass resonances. |
-| 0–6 | The motor pulse peaks at 0.85 s and every 2.1 s thereafter. A 36.71 Hz motor drives the first harmonic group. Air above the fundamental widens with each cycle. |
-| 6–10.5 | Four opposing pairs of vanes release 116 ms apart. Each motor slows near its stop. The latches settle between 9.782 and 10.232 s. |
-| 9–12.55 | As sparks escape, the glass response shortens and gives way to a brief spray. Rising partials draw together over increasing airflow. Both delayed returns fall away with the drive. |
-| 12.55–12.95 | A 400 ms hush leaves room for ignition. |
-| 13–14.3 | Pressure hits first. The low resonance falls toward 33 Hz. A second sweep rises past it, drops in pitch and releases a short wake. |
-| 14.3–18 | The upper chord persists after the engine disappears and fades to silence. |
+```js
+const mixSpatial = require('./stdlib/audio/spatial/propagation.js')
+mixSpatial(left, right, dry, startSample, t => [34.3*t-5, .25, 2, 0], 2)
+```
 
-## How the flashes drive the sound
+The mixer evaluates each ear path every 128 source samples, inverts the arrival intervals and reads the dry signal with cubic interpolation. It models diffraction with a head radius of 87.5 mm and a frequency-dependent shadow. Obstruction lowers both level and bandwidth. Use separate voices across camera cuts. The mixer rejects nonmonotone arrival times. In the launch shot the virtual microphone compresses the projected travel distance logarithmically to keep the acoustic proxy subsonic.
 
-The score reads the same 96 Hz trajectories as the picture. The pickup tracks each firefly by ID and detects its brightness crossing 0.65. Retiring a neighbor can change the row containing this firefly without creating a false onset. Each crossing starts a 40 ms grain on the same stereo pickup as the glass. ID and tick set its brightness, level and sub-tick onset, keeping a simultaneous wave from sounding like a single digital click. The attack takes 0.25 ms. A sharp initial crack decays into a quieter spray that lasts longer and reaches higher frequencies outside the throat. The flash count within two ticks on either side reduces each grain's energy in a crowd. This leaves the other instruments at their original gain.
+The film uses this portable renderer for both the offline encode and Web Audio fallback. It does not dispatch the GPU [binaural pipeline](../../stdlib/audio/spatial/spatial_pipeline.loft) or solve a volume wave equation. The native Loft function is available independently for scenes that need the arrival controls.
 
-For the glass, at least two nearby flashes in the preceding 105 ms must reinforce it. Only the strongest such group within 125 ms on either side excites the glass. That keeps a chain of replies audible as a single gesture. Emission and arrival share the same frame on the hull pickup.
+## What drives the mix
 
-A few milliseconds of filtered turbulence drive two damped modes near 1.09 and 2.68 kHz. Pressure and position shift both modes. The lens orientation controls the stereo balance, and the wide orbit attenuates the pickup. The last groups enter the same delay lines and pre-ignition fade as the motor.
+- **Chamber** — The same 96 Hz trajectories drive light and sound. A brightness crossing of 0.65 starts a 30 ms fracture whose gas cavity drops in pitch. The birth ID and tick set the fine timing. A neighbor's retirement cannot retrigger a surviving spark. Only the first tick of each contact excites the two quartz modes. The glass rings down while a short vent opens behind the impact.
+- **Bridge** — The camera's rolled axes place sources at each ear. A bulkhead obstructs the air path while structure-borne pressure still excites the 48 and 92 Hz frame modes. The rotor, duct, servo and latch stops read the measured heat, pressure, travel and valve opening. The four release and stop pairs fire on travel thresholds.
+- **Iris and escape** — The ports at z = −1.79 and −1.91 generate independent turbulence. Putting all the air at one point caused a 14.2 dB mono cancellation near 6.25 kHz in this shot. Spreading the source across the aperture reduced the strongest measured coherent notch to 0.88 dB. The loaded feed limits the air admitted by simultaneous flashes.
+- **Jump** — A 400 ms hush clears the four diffuse return paths. Three releases at 13, 13.147 and 13.392 seconds each have a compression and rarefaction that excite the 38, 69 and 113 Hz mounts. The free jet runs on its own moving path. The final chord fades with the wake.
 
-## Verification
+The separation of structural and airborne sound follows the racing cockpit model and [Loft engine voice](../../tools/loft-audio/src/voices/engine.rs). The staggered pressure releases and independently excited body modes follow the [volcano voice](../../tools/loft-audio/src/voices/volcano.rs). Here the releases are compact analytic pulses. No recorded engine samples are included.
 
-Measure the decoded 48 kHz stereo mix across the chamber (0–3 s), hush (12.55–12.95 s) and ignition (13–14.3 s). Compare mono RMS and channel peaks, then listen for distinct short attacks as the wave spreads and a clean break before ignition. The final scale uses one gain for the full 18 seconds, targeting a sample peak of 0.825 before encoding.
+**Swarm lab** uses a separate live pickup. **Crackle** or M enables it. It scatters up to 17 spatial grains across each 100 ms interval using the existing aggregate light meter. Individual particle positions stay on the GPU. Exact per-contact audio is specific to the film.
 
-In the generated 16-bit WAV, the mono RMS was 0.05092 inside the chamber, 0.00050 during the hush and 0.19946 at ignition. The left and right peaks were 0.8226 and 0.8250. The mix measured −20.6 LUFS integrated and −1.7 dBTP. The crest factor was 13.2 dB over the opening, 12.0 dB over the jump and 19.2 dB over the whole film, which includes the hush. The decoded AAC track in the weathered 48 fps movie peaked at −1.7 dBTP. A listening pass on the final mix remains open. In Swarm lab, **Crackle** or M enables a separate live pickup. It follows the total light in the existing meter updates, at most ten updates per second on WebGPU. Each update scatters up to 22 grains across 100 ms. This keeps the particle data on the GPU. The film uses exact per-ember onsets from the recorded swarm.
+## Reproduce and verify
+
+```sh
+node scenes/orbital_burn/sound.js out/orbital_burn/score.wav
+node tools/loft-verify/serenity-audio.cjs
+target/lab/loft check scenes/smoke_audio_arrival.loft
+uv run --script tools/loft-verify/serenity-audio.py out/orbital_burn/score.wav
+```
+
+Append the two movie paths to the last command to verify the decoded audio, timing and waveform match. The Node test catches swapped ears, a lost leading impulse, incorrect attenuation and doubled Doppler. A 440 Hz tone moving radially at 34.3 m/s measured 490 Hz approaching and 400 Hz receding over a 400 ms counting window.
+
+The 864,000-frame stereo master measured −21.2 LUFS integrated, −1.80 dBTP, 0.837 channel correlation, 0.193 maximum step and zero flat tops or high-frequency click groups. The crest factors in the chamber, iris, escape and jump windows were 14.7, 14.5, 12.2 and 14.0 dB. Including the quiet breaks and fading wake, the whole film measured 20.7 dB. Both 192 kb/s AAC movie tracks decoded to −21.3 LUFS and −1.74 dBTP. Left and right waveform correlations against the master were 0.99819 and 0.99809.
+
+The old drive concentrated most of its power below 120 Hz. The new mix keeps the low pressure pulse while giving the frame modes and turbine more space. These figures compare the uncompressed masters at the same sample rate.
+
+| Measurement | Earlier version (`3f4692aa`) | Revised |
+| --- | ---: | ---: |
+| Overall loudness | −20.6 LUFS | −21.2 LUFS |
+| Power from 20 to 120 Hz | 79.84% | 60.35% |
+| Power from 120 to 400 Hz | 12.62% | 26.27% |
+| Power from 1.8 to 8 kHz | 1.81% | 3.90% |
+| Jump crest factor | 12.0 dB | 14.0 dB |
+
+These are meter results. For a listening check, match loudness first. Switch between the two versions during the first wave, listen to the iris in mono and on headphones, then compare the hush and the first pressure front at the jump.

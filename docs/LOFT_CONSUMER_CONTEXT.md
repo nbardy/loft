@@ -88,6 +88,9 @@ Feed the outputs of `shape_detail` + live motion/time (`t`, joint strain `ε(p,t
 ---
 
 ### D. Unified 3D Audio–Motion–Render (`stdlib/audio/` + `loft-tools av-bake`)
+
+For a moving source with known obstruction, import [`arrival_path`](../stdlib/audio/spatial/propagation.loft) for ear delays, gain and cutoff. [Try the Loft example](../scenes/smoke_audio_arrival.loft). For offline PCM and browser output, see [Serenity’s mixer and example](../scenes/orbital_burn/sound.md). For geometric occlusion use the spatial pipeline below.
+
 One scene graph drives kinematics/physics → 3D spatial audio → reactive visual polish with **0.000 ms A/V lock** and **+12 net LOC in `crates/`**:
 1. **Bus (`stdlib/audio/bus.loft`):** `audio_bus_tables` → `audio_bus_begin_pass` → scene/crowd/clash/ragdoll emitters (`stdlib/audio/crowd_bus.loft`) → `audio_bus_commit` (deterministic 1-WG 64-bit bitonic sort).
 2. **Real-SDF 3D Spatializer & Speaker Safety (`stdlib/audio/spatial/spatial_pipeline.loft`):** `spatial_caldera_audio` / `spatial_stormwall_audio` (<= 52 voices, `d(t)/343` Catmull-Rom Doppler, Woodworth ITD, Brown-Duda ILD, 16-tap Fresnel SDF occlusion, `CAM_FLAG_CUT` 12 ms crossfade, 144-sample lookahead smooth `tanh` true-peak limiter `<= -1.11 dBTP`).

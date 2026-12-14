@@ -46,13 +46,11 @@ struct Point {
     let id=fly.clock.y;
     let t=f32(bitcast<u32>(vessel[4]))/96.-lag;
     let r=coalRadius(zoom,id,1.);
-    let axis=coalAxis(uv,id,t);
+    let axis=coalAxis(id,t);
     let clock=10.3*dials[3].x;
-    // Align the quad with the jet. A cold coal with clocks off consumes
-    // no fragments, even though its oscillator remains in the simulation.
-    let reach=select(3.,12.,p.w>.014);
-    let bounds=max(vec3f(4.,6.,reach)*r,vec3f(clock));
-    let local=mix(-bounds.xy,bounds.zy,offsets[corner]);
+    // No fragments for a cold coal, unless its clock is visible.
+    let extent=max(5.*r,clock);
+    let local=(2.*offsets[corner]-1.)*extent;
     let offset=axis*local.x+vec2f(-axis.y,axis.x)*local.y;
     let visible=depth>=.02 && (p.w>0. || clock>0.);
     let pos=vec4f((uv+offset)/vec2f(600.,-260.),select(-1.,0.,visible),1.);
@@ -60,7 +58,7 @@ struct Point {
 }
 @fragment fn lantern(p:Point)->@location(0) vec4f {
     let dist=length(p.relative);
-    var light=coalColor(p.relative/p.params.x,p.params.x,p.params.y,p.jet);
+    var light=coalColor(p.relative/p.params.x,p.params.x,p.jet);
     if dials[3].x>0. && dist>7.7 && dist<10.3 {
         let v=p.axis*p.relative.x+vec2f(-p.axis.y,p.axis.x)*p.relative.y;
         let phase=fract(atan2(v.x,-v.y)/tau+1.);
@@ -87,7 +85,7 @@ struct Contact {
     let axis=normalize(uv);
     let r=strikeSize(zoom,1.);
     let offsets=array(vec2f(0,0),vec2f(1,0),vec2f(0,1),vec2f(0,1),vec2f(1,0),vec2f(1,1));
-    let q=mix(vec2f(-3.,-5.),vec2f(13.,5.),offsets[corner]);
+    let q=mix(vec2f(-3.,-5.),vec2f(7.,5.),offsets[corner]);
     let p=uv+r*(axis*q.x+vec2f(-axis.y,axis.x)*q.y);
     return Contact(vec4f(p/vec2f(600.,-260.),0.,1.),q,vec3f(r,age,sprites[i].clock.y));
 }

@@ -1,0 +1,10 @@
+# A source crosses from port to starboard as the picture runs left to
+# right. The lower half shows the same gesture through a closed bulkhead.
+use stdlib::audio::spatial::propagation::{arrival_path}
+
+schedule Main {
+  pass arrivals reads [FrameUniform] writes [Swapchain] {
+    draw("smoke_audio_arrival.wgsl", "screen", "arrivals", vertices: 3,
+      cull: none, path: arrival_path)
+  }
+}

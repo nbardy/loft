@@ -59,7 +59,7 @@ function fireflyVessel(flight,lead=0) {
       if(relay && b.escape===0) {
         const dr=sqrt(b.x*b.x+b.y*b.y)-r
         if(dr>.004) {
-          const lag=min(30,1+Math.ceil((96*dr+.09*hz*sqrt(dx*dx+dy*dy+dz*dz))*min(1,.8/speed)))
+          const lag=min(30,1+Math.ceil((96*dr+.09*hz*sqrt(dx*dx+dy*dy+dz*dz))*min(1.5,.8/speed)))
           b.fronts|=1<<((tick+lag)&31)
         }
       }
@@ -157,7 +157,7 @@ function fireflyVessel(flight,lead=0) {
       a.age+=dt
       // In a dense core 140 simultaneous replies can multiply even a
       // single tick by 123. Ignore replies while the lantern recharges.
-      const rate=a.escape>.5 ? 1.63 : speed
+      const rate=a.escape>.5 ? 1.25 : speed
       if(a.age*rate>=.15) a.phase=min(1,a.phase*a.inbox[slot])
       a.inbox[slot]=1
       if(disturb && disturb(a.x,a.y,a.z)) {
@@ -201,7 +201,9 @@ function fireflyVessel(flight,lead=0) {
     light+=(1-exp(-.003*sum)-light)*dt*12
     // Pressure integrates actual flash energy. A continuous bleed keeps
     // the lab circulating, while the film vents through the launch valve.
-    charge+=.00016*flashes
+    // Slower burns store more charge per discharge. Cap the correction so
+    // a nearly stopped custom clock cannot dump an entire cycle at once.
+    charge+=.00016*flashes*min(1.5,max(1,.8/speed))
     const transfer=charge*dt*4
     charge-=transfer
     pressure=clamp(pressure+transfer-dt*pressure*(flight ? .036+power*4 : .23))
@@ -261,8 +263,8 @@ function fireflyState(sample,ids,time,hits,clock) {
 // Bake once. Return independent snapshots for shutter and trail queries.
 function makeFireflies() {
   // Start feeding early so the first beat can cross a connected bed of fuel.
-  const lead=42, film=fireflyVessel(true,lead), ticks=18*96
-  const settings={spawnRate:116,speed:.8,radius:.125,pull:.035,echoes:true}
+  const lead=71, film=fireflyVessel(true,lead), ticks=18*96
+  const settings={spawnRate:116,speed:.6,radius:.125,pull:.035,echoes:true}
   for(let i=0;i<lead;i++) film.step(settings)
   const frames=[]
   for(let tick=0;tick<=ticks;tick++) {

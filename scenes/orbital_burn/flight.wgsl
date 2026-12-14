@@ -1,5 +1,8 @@
 @group(1) @binding(0) var<storage,read> Weather:array<u32>;
 @group(1) @binding(1) var<storage,read> HullBounce:array<u32>;
+{{CONTINUUM}}
+@group(1) @binding(4) var<storage,read> Stock:array<ContinuumRow>;
+fn continuum_load(i:u32)->ContinuumRow {return Stock[i];}
 {{GEOMETRY}}
 {{SAMPLING}}
 {{ADAPTIVE}}
@@ -8,6 +11,45 @@
 {{FORM}}
 {{CAMERA}}
 {{FINISH}}
+// Keep the film and portable preview registered to the same rest-space
+// tooling. Reconstruct one slope covariance after filtering the raw moments.
+fn rolledLayer(c:Coat,p:vec3f,ng:vec3f,fp:f32,detail:f32,alloy:bool,paint:bool,polish:f32,arm:bool,az:f32)->Coat {
+    // The CLI can render this scene without the offline player's host data.
+    if Stock[0].w0==0u {return planished(c,p,fp,detail);}
+    // Select the chart before perturbing the normal. A scratch may
+    // change the reflection, but must never switch to another projection.
+    var u=vec3f(.15,-.08,1.);
+    var v=vec3f(.87,1.,.061);
+    var shift=vec2f(0.);
+    var pitch=560.;
+    if arm {
+        let yaw=atan2(sin(az),cos(az));
+        u=vec3f(0.,0.,-1.);
+        v=vec3f(rot(vec2f(.3,1.),yaw),0.);
+        shift=yaw*vec2f(109.,173.);
+        pitch=720.;
+    } else if abs(ng.z)>1.36*max(abs(ng.x),abs(ng.y)) {
+        u=vec3f(1.,0.,0.);
+        v=vec3f(0.,1.,0.);
+        shift=vec2f(89.,47.);
+    } else if p.z>1.6 && abs(ng.y)>.64*abs(ng.x) {
+        u=vec3f(0.,-.32,1.);
+        v=vec3f(1.,.12,0.);
+    } else if abs(ng.x-.87*ng.y)<.48*max(abs(ng.x),abs(ng.y)) {
+        v=vec3f(-.86,1.,0.);
+    }
+    let uv=(vec2f(dot(p,u),dot(p,v))*pitch+shift)/256.;
+    let texel=continuum_sample_trilinear(u32(alloy),uv,log2(max(1.,fp*pitch)),.5);
+    let m=continuum_reconstruct_moments(texel);
+    let delta=m.mu.x*u+m.mu.y*v;
+    let n=normalize(c.n-detail*(delta-c.n*dot(delta,c.n)));
+    let primer=texel.pigment_phase.a*detail;
+    let residual=texel.pigment_phase.rgb*detail;
+    let iron=select(vec3f(.306,.288,.261),vec3f(.53,.437,.32),paint);
+    let base=mix(c.color*(1.+2.1*residual),iron,.65*primer);
+    let r=mix(c.rough,m.r_eff,.61*detail*(1.-.82*polish));
+    return Coat(max(vec3f(.002),base),n,r,mix(c.metal,.87,primer*.67),c.glow);
+}
 {{TRANSPORT}}
 {{PLANET}}
 {{WAKE}}
@@ -111,7 +153,8 @@ fn legacyOffset(pixel:vec2u,i:i32,count:i32)->vec3f {
     }
     return vec3f(jitter,(f32(i)+.5)/f32(count)-.5);
 }
-@fragment fn film(@builtin(position) px:vec4f)->@location(0) vec4f {
+var<private> exposure:FilmProgress;
+fn expose(px:vec4f,stop:i32)->vec4f {
     let size=vec2f(frame.size.xy);
     let uv=(px.xy-.5*size)*vec2f(1,-1)/size.y;
     options={{SETTINGS}}();
@@ -128,8 +171,10 @@ fn legacyOffset(pixel:vec2u,i:i32,count:i32)->vec3f {
     if clock>=3. && clock<6. {
         if clock<104./24. {right=104./24.-.00001;} else {left=104./24.;}
     }
-    let c=filmIntegrate(vec2u(px.xy),uv,1./size.y,clock,options.w/24.,
-                        vec2f(left,right),samples,i32({{QUALITY}}()));
+    exposure=filmAdvance(vec2u(px.xy),uv,1./size.y,clock,options.w/24.,
+                        vec2f(left,right),samples,i32({{QUALITY}}()),exposure,stop);
+    if exposure.complete==0u {return vec4f(0);}
+    let c=filmMean(exposure);
     var rgb=c.rgb;
     // A pair can miss a whole star. Complete just the sparse emitter
     // integral on clear sky, keeping the original probe contributions.
@@ -148,4 +193,7 @@ fn legacyOffset(pixel:vec2u,i:i32,count:i32)->vec3f {
     }
     let fade=smoothstep(-.13,.59,clock)*(1.-smoothstep(16.77,18.,clock));
     return vec4f(max(vec3f(0),rgb)*(.753*exp2(options.y)*fade),c.a);
+}
+@fragment fn film(@builtin(position) px:vec4f)->@location(0) vec4f {
+    return expose(px,16);
 }

@@ -76,3 +76,8 @@ fn localRadiance(p:vec3f,v:vec3f,c:Coat,id:f32,l:vec3f,vis:f32,ao:f32)->vec3f {
     let heat=exp(-6.3*length(toTail))*saturate(dot(c.n,normalize(toTail))+.42);
     return vec3f(2.74,.821,.13)*heat*ao;
 }
+
+// Standalone stills are self-contained and have no host-supplied bank.
+fn rolledLayer(c:Coat,p:vec3f,ng:vec3f,fp:f32,detail:f32,alloy:bool,paint:bool,polish:f32,arm:bool,az:f32)->Coat {
+    return planished(c,p,fp,detail);
+}

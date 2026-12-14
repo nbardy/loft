@@ -58,7 +58,7 @@ fn firelight(uv:vec2f,rd:vec3f,depth:f32,region:f32)->vec3f {
     let words=(Swarm[0]+31u)/32u;
     let start=occupied+512u+words*cell;
     let eye=cam.eye-cam.position;
-    let plane=rd/max(.001,dot(rd,cam.front));
+    let rayPx=select(project(cam.eye+rd),uv,burn.x<3.)*size.y*vec2f(1,-1);
     let glass=region==7. && (eye.z+rd.z*depth)>-2.11;
     var light=vec3f(0.);
     for(var k=0u;k<words;k++) {
@@ -71,8 +71,8 @@ fn firelight(uv:vec2f,rd:vec3f,depth:f32,region:f32)->vec3f {
             if energy<=0. {continue;}
             let tag=Swarm[occupied+512u+words*512u+slot];
             if (tag&0x80000000u)!=0u {
-                // Glass points are already on the surface. The luminous
-                // tracks run along the projected normal outside the bulb.
+                // Glass points are already on the surface. A cooling bead
+                // peels away along the projected surface normal.
                 let hit=vec3f(driveValue(j),driveValue(j+1u),driveValue(j+2u));
                 let z=dot(hit-eye,cam.front);
                 if z<.02 || (z>depth && (!glass || z>depth+.86)) {continue;}
@@ -82,7 +82,7 @@ fn firelight(uv:vec2f,rd:vec3f,depth:f32,region:f32)->vec3f {
                 let r=strikeSize(size.y/(z*cam.tangent),size.y/520.);
                 let offset=(uv-p)*vec2f(1,-1)*size.y/r;
                 let q=vec2f(dot(axis,offset),dot(vec2f(-axis.y,axis.x),offset));
-                if q.x < -3. || q.x>13. || abs(q.y)>5. {continue;}
+                if q.x < -3. || q.x>7. || abs(q.y)>5. {continue;}
                 let leak=glassColor(q,r,driveValue(j+7u),f32(tag&0x7fffffffu));
                 light+=leak*leak*energy*1.8;
                 continue;
@@ -93,48 +93,23 @@ fn firelight(uv:vec2f,rd:vec3f,depth:f32,region:f32)->vec3f {
             let z=dot(delta,cam.front);
             if z<.02 {continue;}
             let id=f32(tag);
-            if burn.x<3. {
-                let centerPx=project(cam.eye+delta)*size.y*vec2f(1,-1);
-                let r=coalRadius(size.y/(z*cam.tangent),id,size.y/520.);
-                let offset=(uv*size.y*vec2f(1,-1)-centerPx)/r;
-                if dot(offset,offset)>169. {continue;}
-                let axis=coalAxis(centerPx,id,burn.x);
-                let q=vec2f(dot(axis,offset),dot(vec2f(-axis.y,axis.x),offset));
-                if q.x < -4. || q.x>12. || abs(q.y)>6. {continue;}
-                let fire=coalColor(q,r,energy,combustion(id,burn.x,energy));
-                light+=fire*fire*1.85;
-                continue;
-            }
-            let seed=fract(id*.618034);
-            let trail=.019+(.073+.049*energy)*lava*(.26+.74*seed);
-            let tail=-vec3f(driveValue(j+4u),driveValue(j+5u),driveValue(j+6u))*trail;
-            // Evaluate on the image plane. A ray-distance radius grows
-            // off axis and would cross tile boundaries in the wide macro.
-            let offset=delta-z*plane;
-            let end=delta+tail;
-            let side=end*(z/max(.001,dot(end,cam.front)))-delta;
-            let core=(.00365+.0009*energy)*(.92+.37*sqrt(flyPressure)+.46*lava);
-            let radius2=sq(core)+sq(.57*pixelAngle()*z);
-            // Minimize distance plus a cost for age. This also regularizes
-            // the tail when projected velocity vanishes at a turning point.
-            let s=saturate(-dot(offset,side)/(dot(side,side)+3.*radius2));
-            let behind=dot(rd,delta+s*tail)>depth;
-            if behind && (!glass || lava>.0 || z>depth+.86) {continue;}
-            let d=offset+s*side;
-            let q=dot(d,d)/radius2;
-            if q>25. {continue;}
-            let power=min(2.54*energy,.12+1.16*energy)*(1.-.93*s*s)*select(1.,.81,behind)*sq(core)/radius2;
-            var split=0.;
-            if lava>0. {
-                let beat=fract(burn.x*(2.9+1.8*seed)+13.*seed);
-                let shard=select(-1.,1.,(tag&1u)!=0u)*(.66+beat*2.7);
-                let across=dot(cross(d,side),cam.front)*inverseSqrt(radius2*(dot(side,side)+3.*radius2));
-                split=lava*(1.-beat)*exp(-2.6*sq(across-shard)-82.*sq(s-.13-.57*beat));
-            }
-            let fire=vec3f(1.,.048,.001);
-            let heat=vec3f(1.,(.09+.24*energy+.12*lava)*(1.-.67*s),.008+.038*energy);
-            let hot=exp(-q*(2.24+1.7*s)-4.2*s*s)+1.68*split;
-            light+=power*(6.*heat*hot+fire*(.58*exp(-q*.72)+.026*exp(-q*.16)));
+            let inside=burn.x<3.;
+            let behind=dot(rd,delta)>depth;
+            if behind && (!glass || lava>0. || z>depth+.86) {continue;}
+            let zoom=size.y/(z*cam.tangent);
+            let centerPx=project(cam.eye+delta)*size.y*vec2f(1,-1);
+            let offset=rayPx-centerPx;
+            let physical=(.00375+.0009*energy)*(.92+.37*sqrt(flyPressure)+.46*lava)*zoom;
+            let radius2=select(physical*physical+.39,sq(coalRadius(zoom,id,size.y/520.)),inside);
+            if dot(offset,offset)>=25.*radius2 {continue;}
+            let r=sqrt(radius2);
+            let axis=coalAxis(id,burn.x);
+            let q=vec2f(dot(axis,offset),dot(vec2f(-axis.y,axis.x),offset))/r;
+            let fire=coalColor(q,r,combustion(id,burn.x,energy));
+            // Normalize the footprint of distant points instead of stretching
+            // them with velocity. Shutter samples carry actual motion blur.
+            let power=select((1.+.52*lava)*select(1.,.81,behind)*min(1.,1.56*physical/r),1.,inside);
+            light+=fire*fire*1.85*power;
         }
     }
     return light;

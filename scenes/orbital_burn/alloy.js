@@ -1,0 +1,96 @@
+// One source of relief for the offline rasterizer and the Loft flight pass.
+// The enamel and turned alloy are separate Continuum donors. Never mip a
+// shaded colour or a unit normal: the missing slope energy belongs in GGX.
+function rolledStock() {
+  if(rolledStock.cache) return rolledStock.cache
+  const {abs,min,max,sqrt,floor,imul}=Math
+  const clamp=x=>min(1,max(0,x))
+  const hash=(x,y)=>{
+    let h=imul(x^0x150bc9,73856093)^imul(y,19349663)
+    h=imul(h^(h>>>16),0x9e3779b1)
+    return ((h^(h>>>13))&65535)/65535-.5
+  }
+  function grain(x,y,sx,sy) {
+    const u=x/sx,v=y/sy,a=floor(u),b=floor(v),dx=u-a,dy=v-b
+    const i=(a+1)&(256/sx-1),j=(b+1)&(256/sy-1)
+    return (hash(a,b)*(1-dx)+hash(i,b)*dx)*(1-dy)
+         + (hash(a,j)*(1-dx)+hash(i,j)*dx)*dy
+  }
+  const size=87381*2
+  const plane=()=>new Float32Array(size)
+  const height=plane(),pigment=plane(),chip=plane(),su=plane(),sv=plane(),r4=plane()
+  const xx=plane(),yy=plane(),xy=plane()
+  const planes=[height,pigment,chip,su,sv,r4,xx,yy,xy]
+  for(const tool of [0,1]) {
+    const offset=87381*tool
+    for(let y=0;y<256;y++) for(let x=0;x<256;x++) {
+      const at=offset+256*y+x
+      const stain=.75*grain(x,y,32,16)+.49*grain(x,y,8,8)+.21*grain(x,y,2,2)
+      const drag=grain(x,y,32,2), cut=grain(x,y,16,1), grit=hash(x,y)
+      const nick=clamp((-cut-.32)*10)*clamp((.25-stain)*3)
+      const bare=clamp((-stain-.277-.235*grit)*10)
+      // A scored paint edge has two bevels and a dark bed. Short offset
+      // seams die away before the adjacent station, keeping broad panels quiet.
+      const a=(x+11)&255,b=(y+17)&255
+      const lip=min(abs(b-87),abs(b-194)), end=abs(a-120)
+      const joint=tool?0:clamp(2.1-lip)*clamp((88-end)/5)
+      const countersink=tool?0:clamp(3.1-sqrt((end-76)**2+(lip-7)**2))
+      const groove=joint+.82*countersink
+      chip[at]=clamp(.88*bare+.83*nick+.24*groove)
+      pigment[at]=(.16*stain+.052*drag+.038*cut-.101*bare-.27*groove-.083*nick)*(tool?.69:1)
+      height[at]=.19*stain+.046*grit+(tool?.138:.067)*drag+.061*cut
+        -.187*nick-.13*bare-.37*groove
+      r4[at]=(tool?.231+.084*bare+.068*drag:.348+.092*bare+.117*stain+.043*joint)**4
+    }
+    for(let y=0;y<256;y++) for(let x=0;x<256;x++) {
+      const at=offset+y*256+x
+      const u=.5*(height[offset+256*y+((x+1)&255)]-height[offset+256*y+((x-1)&255)])
+      const v=.5*(height[offset+256*((y+1)&255)+x]-height[offset+256*((y-1)&255)+x])
+      su[at]=u;sv[at]=v;xx[at]=u*u;yy[at]=v*v;xy[at]=u*v
+    }
+    let src=offset
+    for(let dim=256;dim>1;dim>>=1) {
+      const dst=src+dim*dim
+      for(const values of planes) for(let i=0;i<dim*dim/4;i++) {
+        const j=src+2*(i%(dim>>1))+2*dim*floor(i/(dim>>1))
+        values[dst+i]=.25*(values[j]+values[j+1]+values[j+dim]+values[j+dim+1])
+      }
+      src=dst
+    }
+  }
+  // Only requested on a WebGPU bake. The host ABI is the five-word
+  // ContinuumRow (half slopes, signed residual gain .5). A scalar conversion
+  // also works in browsers which implement WebGPU but lack Float16Array.
+  function pack() {
+    const buffer=new ArrayBuffer(20*size), words=new Uint32Array(buffer), halves=new Uint16Array(buffer)
+    const f=new Float32Array(1), bits=new Uint32Array(f.buffer)
+    function half(x) {
+      f[0]=x
+      const sign=(bits[0]>>>16)&32768, mag=bits[0]&0x7fffffff
+      if(mag<0x38800000) {
+        // In the subnormal range the step is exactly 2^-24.
+        const t=abs(x)*16777216, j=floor(t)
+        return sign|(j+Number(t-j>.5 || (t-j===.5 && (j&1))))
+      }
+      return sign|((mag+4095+((mag>>>13)&1)-0x38000000)>>>13)
+    }
+    for(let i=0;i<size;i++) {
+      const p=min(255,max(0,Math.round(128+254*pigment[i])))
+      words[5*i]=p*65793+(Math.round(255*chip[i])<<24)
+      const j=10*i
+      halves[j+2]=half(su[i]);halves[j+3]=half(sv[i])
+      halves[j+4]=half(height[i]);halves[j+5]=half(r4[i])
+      halves[j+6]=half(xx[i]);halves[j+7]=half(xy[i]);halves[j+8]=half(yy[i])
+    }
+    return words
+  }
+  // Store the scalar response separately. Native shading reconstructs the
+  // full covariance; the raster preview only needs its trace.
+  const rough=plane()
+  for(let i=0;i<size;i++) {
+    const variance=max(0,xx[i]+yy[i]-su[i]*su[i]-sv[i]*sv[i])
+    rough[i]=sqrt(sqrt(r4[i]+.5*variance))
+  }
+  return rolledStock.cache={pigment,chip,su,sv,rough,pack}
+}
+if(typeof module!=='undefined') module.exports=rolledStock

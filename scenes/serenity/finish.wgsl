@@ -130,6 +130,18 @@ fn staveNormal(n:vec3f,axis:f32,slope:f32,toRest:bool)->vec3f {
     }
     return normalize(vec3f(rot(vec2f(rt.x,a.y),axis),-rt.y));
 }
+// Long tool strokes and the compressed shoulders of a folded sheet.
+// The narrow residual becomes slope variance once it leaves the pixel.
+fn planished(c:Coat,p:vec3f,fp:f32,detail:f32)->Coat {
+    let axis=vec3f(.87,1.,.061);
+    let tangent=axis-dot(c.n,axis)*c.n;
+    let band=1.-smoothstep(.0005,.0037,fp);
+    let streak=grain3(p*vec3f(268.,241.,12.))-.5;
+    let strength=.123*detail;
+    let rough4=sq(sq(c.rough))+.04167*strength*strength*(1.-band*band);
+    let brushed=normalize(c.n+strength*streak*band*tangent);
+    return Coat(c.color,brushed,sqrt(sqrt(rough4)),c.metal,c.glow);
+}
 fn pigment(hit:vec3f,normal:vec3f,v:vec3f,region:f32,fp:f32)->Coat {
     var p=hit;
     var n=normal;
@@ -422,7 +434,21 @@ fn pigment(hit:vec3f,normal:vec3f,v:vec3f,region:f32,fp:f32)->Coat {
     // A plate's slight crown bends a long reflection even after the
     // smaller scratches fall below a pixel. Resolve more on polished skins.
     let crown=.013*skin*d*(cell-.5)*vec3f(2.*u.y-1.,.37,2.*u.x-1.);
-    var sn=normalize(n+(.089-.063*polish)*bump+.147*d*(folded-seam)*tilt+toolingSlope+crown);
+    // A countersunk screw turns toward the key on one side and away on
+    // the other. Smooth out the radial derivative before it becomes a dot.
+    let radial=dist-vec2f(.049,.04);
+    let pin=radial*inverseSqrt(dot(radial,radial)+1.e-6)*sign(.5-u);
+    let shoulder=bolt*(1.-bolt)*skin*d*fine;
+    let dimple=vec3f(pin.y*.87,pin.y,pin.x)*(.93*shoulder);
+    var sn=normalize(n+(.089-.063*polish)*bump+.218*d*(folded-seam)*tilt+toolingSlope+crown+dimple);
+    if skin>0. && d>0. {
+        let stock=rolledLayer(Coat(base,sn,clamp(rough,.085,.97),saturate(metal),glow),
+                               p,n,fp,d,id==2.,paint,polish,region>20.,axis);
+        sn=stock.n;
+        base=stock.color;
+        rough=stock.rough;
+        metal=stock.metal;
+    }
     if region>20. {
         // Cut the service slots and wear stripes in the unbent plate.
         let local=rot(p.xy,-axis);
