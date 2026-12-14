@@ -1,3 +1,59 @@
+function rise(a, b, t) {
+  const s = Math.min(1, Math.max(0, (t - a) / (b - a)));
+  return s * s * (3 - 2 * s);
+}
+
+// Independent turbulence on each side. Two integrators roll the top
+// octave off the jet. Subtract slow drift so noise never becomes thrust.
+function band(seed, low, high) {
+  const dt = 2*Math.PI/48000, exp = Math.exp;
+  const a = 1 - exp(-dt * low), b = 1 - exp(-dt * high);
+  const level = Math.sqrt(12 / b);
+  let bass = 0, top = 0, body = 0;
+  return () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    top += b * (seed / 2147483648 - 1 - top);
+    body += b * (top - body);
+    bass += a * (body - bass);
+    return (body - bass) * level;
+  };
+}
+
+// One stereo fracture. Keep the attack and spray identical in the
+// seekable film and the live chamber, including at a 44.1 kHz output.
+function emberGrain(L, R, onset, seed, hot, pan, level) {
+  const rate = 48000;
+  const grit = (seed >>> 9)/8388608;
+  const spray = band(seed, 1300 + 1200*grit, 6200 + 2800*hot + 1600*grit);
+  const gain = level*(.45 + grit*grit + .45*hot);
+  const cool = Math.exp(-1/(rate*(.005 + .004*hot + .003*grit)));
+  const snap = cool**6;
+  let tail = 1, edge = 1;
+  for (let i = 0; i < .04*rate; i++) {
+    const grain = gain*spray()*rise(0,12,i)*(.43*tail + edge)*(1-rise(.034*rate,.04*rate,i));
+    L[onset+i] += grain*(1-pan);
+    R[onset+i] += grain*(1+pan);
+    tail *= cool;
+    edge *= snap;
+  }
+}
+
+// Ten light readings per second already travel with the GPU meters.
+// Spread the grains over that interval so the meter never becomes a beat.
+function liveCrackle(ctx, light, sequence) {
+  const clip = ctx.createBuffer(2, 6720, 48000);
+  const L = clip.getChannelData(0), R = clip.getChannelData(1);
+  const load = Math.min(1, 2.8*light);
+  const n = Math.ceil(22*load);
+  for (let k=0; k<n; k++) {
+    const seed = Math.imul(k, 0x9e3779b1) ^ Math.imul(sequence, 0x85ebca6b);
+    const onset = Math.floor(4800*(k + (seed & 1023)/1024)/n);
+    const pan = ((seed >>> 10 & 1023)/512 - 1)*.64;
+    emberGrain(L, R, onset, seed, 0, pan, .076*Math.sqrt(load/n));
+  }
+  return clip;
+}
+
 // One seekable render, on the picture clock. The listener is coupled to the
 // drive through the hull. The distant return is a musical cue for the wave.
 function bakeScore(ctx) {
@@ -5,30 +61,10 @@ function bakeScore(ctx) {
   const score = ctx.createBuffer(2, count, rate);
   const L = score.getChannelData(0), R = score.getChannelData(1);
   const { sin, cos, exp } = Math;
-  function rise(a, b, t) {
-    const s = Math.min(1, Math.max(0, (t - a) / (b - a)));
-    return s * s * (3 - 2 * s);
-  }
-
-  // Independent turbulence on each side. Two integrators roll the top
-  // octave off the jet. Subtract slow drift so noise never becomes thrust.
-  function band(seed, low, high) {
-    const a = 1 - exp(-dt * low), b = 1 - exp(-dt * high);
-    const level = Math.sqrt(12 / b);
-    let bass = 0, top = 0, body = 0;
-    return () => {
-      seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
-      top += b * (seed / 2147483648 - 1 - top);
-      body += b * (top - body);
-      bass += a * (body - bass);
-      return (body - bass) * level;
-    };
-  }
-
-  // Listen for replies, not every flash. A crest needs two nearby earlier
+  // Glass responds to groups. A crest needs two nearby earlier
   // onsets, then competes with the other groups for 125 ms on either side.
   const sample = typeof module === "undefined" ? driveAt : require("./fireflies.js")();
-  const replies = [];
+  const replies = [], flashes = new Uint32Array(13*96);
   let previous = sample(0);
   for (let frame = 1; frame < 12.42*96; frame++) {
     const t = frame/96, state=sample(t), {motes,pressure,ids}=state;
@@ -48,15 +84,14 @@ function bakeScore(ctx) {
         const d2 = (x-a.x)**2 + (y-a.y)**2 + (z-a.z)**2;
         if (d2 < radius*radius) strength += 1 - .5*d2/(radius*radius);
       }
-      replies.push({t,x,y,z,hot,pressure,strength});
+      flashes[frame]++;
+      replies.push({frame,id,t,x,y,z,hot,pressure,strength});
     }
     previous = state;
   }
   const glass = band(4423, 730, 5700);
   for (let k = 0; k < replies.length; k++) {
-    const {t,x,y,z,hot,pressure,strength} = replies[k];
-    if (strength < 1.55 || replies.some((a,i) => Math.abs(t-a.t) < .125 &&
-        (a.strength > strength || (a.strength === strength && i < k)))) continue;
+    const {frame,id,t,x,y,z,hot,pressure,strength} = replies[k];
 
     // Hull pickup, oriented with the lens. Pull the glass back on the wide shot.
     const roll = -.17 + .32*t/3.0;
@@ -66,8 +101,21 @@ function bakeScore(ctx) {
     const side = t < 3.0 ? -x*cos(roll) + y*sin(roll) : x*cos(yaw) - (z+1.79)*sin(yaw);
     const pan = .66*Math.tanh(3.6*side);
     const focus = t < 3.0 ? 1 : t < 6 ? .24 : .74;
-    const level = .016*focus*Math.min(1.45, strength/3)/(1 + Math.max(0,-z-2.45));
+    const pickup = focus/(1 + Math.max(0,-z-2.45));
     const begin = Math.round(rate*t);
+
+    // Spread simultaneous fractures inside the simulation tick. Hash the
+    // ember and tick so a missing neighbor cannot shift the entire sequence.
+    const seed = Math.imul(id, 0x9e3779b1) ^ Math.imul(frame, 0x85ebca6b);
+    const onset = begin + Math.floor((seed & 511)*500/512);
+    // Share excitation energy over a wave without ducking the motor or glass.
+    let nearby = 0;
+    for (let n = Math.max(1,frame-2); n <= frame+2; n++) nearby += flashes[n];
+    emberGrain(L, R, onset, seed, hot, pan, .024*pickup/Math.sqrt(1 + .22*nearby));
+
+    if (strength < 1.55 || replies.some((a,i) => Math.abs(t-a.t) < .125 &&
+        (a.strength > strength || (a.strength === strength && i < k)))) continue;
+    const level = .016*pickup*Math.min(1.45, strength/3);
     // A short turbulent discharge excites two inharmonic modes of the
     // loaded glass. Outside the throat the ring dies into a hotter spray.
     const pitch = 1 + .18*pressure + .23*(z+1.79) + .10*y;

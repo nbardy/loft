@@ -12,6 +12,7 @@ struct ChamberState {
     sectors:array<f32,8>, spill:vec4f,
     charge:f32, supplied:f32, hinge:f32, hingeSpeed:f32,
     seed:u32, cursor:u32, power:f32, valve:f32,
+    driver:f32, fire:u32, reserved:vec2f, rings:vec4f,
 }
 struct Fly {
     pos:vec3f, glow:f32, velocity:vec3f, escape:f32,
@@ -19,7 +20,7 @@ struct Fly {
     life:f32, azimuth:f32, roll:f32, spin:f32,
     circulation:f32, depth:f32, volatility:f32, spread:f32,
     speed:f32, draw:f32, station:f32, gap:f32,
-    energy:f32, link:u32, ticks:u32, padding:u32,
+    energy:f32, link:u32, ticks:u32, lastFire:u32,
     mirror:vec4f,
 }
 struct Sprite { posGlow:vec4f, velocityEscape:vec4f, clock:vec4f }
@@ -41,9 +42,10 @@ fn locate(a:ptr<function,Fly>) {
     (*a).escape=smoothstep(2.21,2.35,z);
     let u=saturate((z-1.354)/.845);
     let wall=.433-.075*u-.264*u*u;
-    (*a).gap=.008+wall*((*a).depth+.058*(1.+sin((*a).roll*2.3)));
-    let throat=.066-.023*(*a).depth;
-    let r=mix(wall-(*a).gap,throat,smoothstep(2.025,2.196,z))
+    let shell=(wall-.009)*(.026+.943*(*a).depth)*(.926+.066*sin((*a).roll*2.3));
+    (*a).gap=wall-shell;
+    let throat=.018+.047*(*a).depth;
+    let r=mix(shell,throat,smoothstep(2.025,2.196,z))
         +(*a).spread*(1.-exp(-1.72*d))*(.51+.134*sin((*a).roll)+.043*d);
     let radial=vec2f(cos((*a).azimuth),sin((*a).azimuth));
     (*a).pos=vec3f(r*radial,-z);
@@ -63,19 +65,19 @@ fn inject() {
     a.id=Vessel[0].births;
     a.life=9.+8.*randomUnit();
     let sector=floor(randomUnit()*8.);
-    a.azimuth=(sector+.13*(randomUnit()-.5))*pitch;
+    a.azimuth=(sector+.76*(randomUnit()-.5))*pitch;
     a.roll=-1.36+.21*randomUnit();
     let signSpin=select(1.,-1.,randomUnit()<.24);
     a.spin=signSpin*(.47+.67*randomUnit());
     a.circulation=.74+.48*randomUnit();
     let depth=randomUnit();
-    a.depth=.18*depth*depth;
+    a.depth=pow(depth,1.45);
     a.phase=randomUnit();
     a.age=2.;
     a.volatility=randomUnit();
     a.spread=.38+.76*randomUnit();
     a.speed=.76+.88*randomUnit();
-    a.station=1.794+.344*sin(a.roll);
+    a.station=1.743+.25*sin(a.roll);
     locate(&a);
     let i=Vessel[0].cursor;
     Flies[i]=a;
@@ -87,7 +89,13 @@ fn inject() {
 fn feed(@builtin(global_invocation_id) gid:vec3u) {
     atomicStore(&Cells[gid.x],0u);
     if gid.x!=0u {return;}
-    if Vessel[0].tick==0u {Vessel[0].seed=0x413ea3u;}
+    if Vessel[0].tick==0u {
+        Vessel[0].seed=0x413ea3u;
+        Vessel[0].driver=.28;
+    }
+    let drive=Vessel[0].driver+Dials[0].y*dt;
+    Vessel[0].driver=fract(drive);
+    Vessel[0].fire=u32(drive>=1.);
     Vessel[0].tick++;
     let t=seconds();
     let flight=Dials[1].y;
@@ -133,9 +141,11 @@ fn cell(p:vec3f)->vec3i {
 fn indexOf(c:vec3i)->u32 {return u32(c.x+16*(c.y+16*c.z));}
 
 // Multiplying simultaneous 1+pull factors becomes integer addition in log2
-// space. Even a worst-case direct wave and echoes from 23 previous ticks
-// fit in u32 (3072 * 2^22 * (log2(1.1) + 23*log2(1.0035)) < 3.3e9).
-const scaleLog = 4194304.;
+// space. Leave the high bit for the heat front. All simultaneous
+// 3072 * 2^21 * (log2(1.1) + 23*log2(1.0035)) < 1.64e9 < 2^31.
+// Atomic addition and OR then commute even at the peak of a wave.
+const ignition = 0x80000000u;
+const scaleLog = 2097152.;
 fn strength(pull:f32)->u32 {return u32(round(scaleLog*log2(1.+pull)));}
 @compute @workgroup_size(64)
 fn drift(@builtin(global_invocation_id) gid:vec3u) {
@@ -155,7 +165,7 @@ fn drift(@builtin(global_invocation_id) gid:vec3u) {
         if a.draw>0. {
             a.draw+=Vessel[0].power;
             a.station+=dt*a.draw;
-        } else {a.station=1.794+.344*sin(a.roll);}
+        } else {a.station=1.743+.25*sin(a.roll);}
     } else {
         a.draw+=Vessel[0].power;
         a.station+=dt*a.draw;
@@ -167,18 +177,32 @@ fn drift(@builtin(global_invocation_id) gid:vec3u) {
     a.velocity=96.*(a.pos-prev);
     let pending=atomicExchange(&Inbox[32u*i+(Vessel[0].tick&31u)],0u);
     a.age+=dt;
-    a.phase=min(1.,a.phase*exp2(f32(pending)/scaleLog));
+    // Ignore replies for the first 15% of a cycle. Without this
+    // refractory interval, a dense returning wave can retrigger itself.
+    let rate=select(Dials[0].y,1.63,a.escape>.5);
+    if a.age*rate>=.15 {a.phase=min(1.,a.phase*exp2(f32(pending & ~ignition)/scaleLog));}
     if scattered(a.pos) {a.phase=scatterPhase(a.id);}
-    a.phase+=dt*select(Dials[0].y,1.63,a.escape>.5);
+    a.phase+=dt*rate;
     let envelope=smoothstep(0.,.095,a.elapsed)*(1.-smoothstep(a.life-.45,a.life,a.elapsed));
     a.energy=0.;
     if a.phase>=1. {
         a.phase=0.;
         a.age=0.;
-        a.energy=envelope*(1.-a.escape);
+        a.energy=.76*envelope*(1.-a.escape);
     }
-    let pulse=smoothstep(0.,.027,a.age)*exp(-max(0.,a.age-.032)*(12.+4.*a.escape));
-    a.glow=envelope*(.009+.12*a.escape+(.99-.13*a.escape)*pulse)*(1.-smoothstep(3.65,6.1,a.station));
+    let center=dot(a.pos.xy,a.pos.xy)<.059*.059;
+    let contact=(pending & ignition)!=0u;
+    let cool=a.lastFire==0u || f32(a.ticks-a.lastFire)*dt*Dials[0].y>.54;
+    if Dials[0].w>0. && a.escape==0. && ((Vessel[0].fire!=0u && center) || contact) && cool {
+        a.lastFire=a.ticks;
+        a.energy+=.24*envelope;
+    }
+    let age=select(10.,f32(a.ticks-a.lastFire)*dt,a.lastFire!=0u);
+    let pulse=smoothstep(0.,.021,a.age)*exp(-max(0.,a.age-.025)*(13.+4.*a.escape));
+    let hot=smoothstep(0.,.022,age)*exp(-max(0.,age-.046)*(6.+3.*a.volatility));
+    let fuel=select(.95,.13+.14*a.volatility,Dials[0].w>0.);
+    let burn=hot*(.72+.28*a.volatility)+pulse*mix(fuel,1.,a.escape)+.23*a.escape;
+    a.glow=envelope*saturate(burn-.006)*(1.-smoothstep(3.65,6.1,a.station));
     // Store slot+1 so zero is the empty list. The next dispatch sees all
     // links, regardless of the order in which threads exchanged heads.
     a.link=atomicExchange(&Cells[indexOf(cell(a.pos))],i+1u);
@@ -190,9 +214,11 @@ fn drift(@builtin(global_invocation_id) gid:vec3u) {
 @compute @workgroup_size(64)
 fn signal(@builtin(global_invocation_id) gid:vec3u) {
     let i=gid.x;
-    if Flies[i].id==0u || Flies[i].age!=0. {return;}
+    if Flies[i].id==0u || (Flies[i].age!=0. && Flies[i].lastFire!=Flies[i].ticks) {return;}
     let a=Flies[i];
     let outside=a.escape>.5;
+    let relay=a.lastFire==a.ticks;
+    let r=length(a.pos.xy);
     let radius=select(Dials[0].z,.56,outside);
     let direct=strength(select(Dials[0].w,.056,outside));
     if direct==0u {return;}
@@ -209,6 +235,15 @@ fn signal(@builtin(global_invocation_id) gid:vec3u) {
                     if i==j {continue;}
                     let d=a.pos-Flies[j].pos;
                     if dot(d,d)>=radius*radius {continue;}
+                    if relay && Flies[j].escape==0. {
+                        let dr=length(Flies[j].pos.xy)-r;
+                        if dr>.004 {
+                            let travel=(96.*dr+.09*96.*length(d))*min(1.,.8/Dials[0].y);
+                            let lag=min(30u,1u+u32(ceil(travel)));
+                            atomicOr(&Inbox[32u*j+((Vessel[0].tick+lag)&31u)],ignition);
+                        }
+                    }
+                    if a.age!=0. {continue;}
                     atomicAdd(&Inbox[32u*j+((Vessel[0].tick+1u)&31u)],direct);
                     if Dials[1].x==0. || outside || Flies[j].escape>0. {continue;}
                     let path=length(d+a.mirror.xyz);
@@ -226,7 +261,7 @@ fn signal(@builtin(global_invocation_id) gid:vec3u) {
 // reducing photometry in a fixed order so draw order and pressure replay.
 struct Totals {
     light:f32, flashes:f32, clock:vec2f,
-    sectors:array<f32,8>, spill:vec4f,
+    sectors:array<f32,8>, spill:vec4f, rings:vec4f,
 }
 var<workgroup> sums:array<Totals,128>;
 var<workgroup> offsets:array<u32,128>;
@@ -235,6 +270,7 @@ fn publish(total:Totals,count:u32) {
     Vessel[0].draw=vec4u(6u,count,0u,0u);
     Vessel[0].alignment=saturate(length(total.clock)/f32(max(1u,count)));
     for(var k=0u;k<8u;k++) {Vessel[0].sectors[k]=saturate(total.sectors[k]*.045);}
+    Vessel[0].rings=1.-exp(-.062*total.rings);
     let flux=total.spill.w;
     Vessel[0].spill=vec4f(total.spill.xyz/max(1.e-6,flux),1.-exp(-flux*.21));
     Vessel[0].light+=(1.-exp(-.003*total.light)-Vessel[0].light)*dt*12.;
@@ -268,6 +304,7 @@ fn collect(@builtin(local_invocation_index) lane:u32) {
         count++;
         let weight=a.glow*(1.-a.escape);
         local.light+=weight;
+        local.rings[min(3u,u32(length(a.pos.xy)*11.))]+=weight;
         local.flashes+=a.energy;
         // A coherent cluster shares the same trigonometric approximation
         // error. Unit length prevents that bias appearing as lost synchrony.
@@ -292,6 +329,7 @@ fn collect(@builtin(local_invocation_index) lane:u32) {
             offsets[j]=live;
             live+=n;
             total.light+=sums[j].light;
+            total.rings+=sums[j].rings;
             total.flashes+=sums[j].flashes;
             total.clock+=sums[j].clock;
             total.spill+=sums[j].spill;

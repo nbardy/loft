@@ -2,7 +2,7 @@
 async function makeSwarm(device) {
   const {plan,draw}=JSON.parse(new TextDecoder().decode(await unpack(data.swarm)))
   const B=GPUBufferUsage, S=GPUShaderStage
-  const sizes={Dials:1040,Vessel:64,Flies:3072*32,Inbox:3072*32,Cells:4096,Sprites:3072*12}
+  const sizes={Dials:1040,Vessel:40,Flies:3072*32,Inbox:3072*32,Cells:4096,Sprites:3072*12}
   const buffers={}
   for(const [label,words] of Object.entries(sizes)) {
     buffers[label]=device.createBuffer({label,size:words*4,usage:B.STORAGE|B.COPY_DST|
@@ -127,7 +127,7 @@ async function liveSwarm(canvas,update,fail) {
         const sequence=epoch
         stats.mapAsync(GPUMapMode.READ).then(()=>{
           const data=stats.getMappedRange()
-          if(!closed && epoch===sequence) update(new Uint32Array(data)[1],new Float32Array(data)[6])
+          if(!closed && epoch===sequence) update(new Uint32Array(data)[1],new Float32Array(data)[6],new Float32Array(data)[7])
           stats.unmap()
           reading=false
         }).catch(lost)

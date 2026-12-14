@@ -30,7 +30,7 @@ const transfer=require('./transfer.cjs')(require('./mesh.js')())
 write(out+'/transfer.bin',transfer)
 const embed = v=>gzipSync(v,{level:3}).toString('base64')
 const data = 'const data = '+JSON.stringify({transfer:embed(transfer),weather:embed(rgb),program:embed(JSON.stringify({plan,slots})),
-  swarm:embed(JSON.stringify({plan:swarm,draw:text('lantern.wgsl')}))})
+  swarm:embed(JSON.stringify({plan:swarm,draw:text('ember.wgsl')+text('lantern.wgsl')}))})
 const scripts = ['weather','fireflies','sparks','sound','horizon','mesh','pose','hull','preview','webgpu','player','swarm-gpu','lab'].map(name=>text(name+'.js'))
 const html = text('theater.html').replace('<!--FILM-->',()=>[data,...scripts].map(js=>'<script>\n'+js+'\n</script>').join('\n'))
 write(out+'/index.html',html)

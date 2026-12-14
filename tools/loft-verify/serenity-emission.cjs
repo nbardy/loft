@@ -26,6 +26,33 @@ function observe(chamber, pull) {
   }
   return coherence/(2*period)
 }
+// At .8 Hz the igniter first fires at tick 87. The fastest outward
+// path still has to travel the radial distance. Tiny disconnected
+// neighborhoods must not light the rim from a global animation clock.
+function wave(radius) {
+  const chamber=makeFireflies.makeChamber()
+  const first=[0,0,0]
+  let central=0
+  for(let tick=1;tick<=144;tick++) {
+    chamber.step({...feed,spawnRate:116,radius})
+    if(tick<80) continue
+    const {motes,ids}=chamber.sample()
+    for(let i=0;i<motes.length;i+=8) {
+      const r=Math.hypot(motes[i],motes[i+1])
+      if(tick===87 && r<.059) central+=1/ids.length
+      if(motes[i+3]<.6) continue
+      const band=r<.059?0:r>.226?2:r>.105 && r<.175?1:-1
+      if(band>=0 && !first[band]) first[band]=tick
+    }
+  }
+  assert(central>.15,'A hollow core cannot seed a wave')
+  return {first,central}
+}
+const connected=wave(.22), isolated=wave(.04)
+const [core,middle,rim]=connected.first
+assert(core>=87 && core<=92 && middle>core && rim>middle && rim>=103,JSON.stringify(connected))
+assert(!isolated.first[2],JSON.stringify(isolated))
+console.log({connected,isolated})
 const lab = makeFireflies.makeChamber()
 const coupled = observe(lab, feed.pull), control = observe(makeFireflies.makeChamber(), 0)
 assert(coupled > .7 && control < .2, JSON.stringify({coupled,control}))
