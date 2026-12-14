@@ -25,6 +25,68 @@ function bakeScore(ctx) {
     };
   }
 
+  // Listen for replies, not every flash. A crest needs two nearby earlier
+  // onsets, then competes with the other groups for 125 ms on either side.
+  const sample = typeof module === "undefined" ? driveAt : require("./fireflies.js")();
+  const replies = [];
+  let previous = sample(0);
+  for (let frame = 1; frame < 12.42*96; frame++) {
+    const t = frame/96, state=sample(t), {motes,pressure,ids}=state;
+    // Compare identities across removals, never the voice that happened
+    // to occupy the same array slot before an older spark expired.
+    let prev=0;
+    for (let j = 0; j < motes.length; j += 8) {
+      const id=ids[j/8];
+      while(prev<previous.ids.length && previous.ids[prev]<id) prev++;
+      if (motes[j+3]<.65 || (previous.ids[prev]===id && previous.motes[8*prev+3]>=.65)) continue;
+      const x = motes[j], y = motes[j+1], z = motes[j+2], hot = motes[j+7];
+      const radius = .245 + .34*hot;
+      let strength = 0;
+      for (let k = replies.length-1; k >= 0 && t-replies[k].t < .105; k--) {
+        const a = replies[k];
+        if (a.t === t) continue;
+        const d2 = (x-a.x)**2 + (y-a.y)**2 + (z-a.z)**2;
+        if (d2 < radius*radius) strength += 1 - .5*d2/(radius*radius);
+      }
+      replies.push({t,x,y,z,hot,pressure,strength});
+    }
+    previous = state;
+  }
+  const glass = band(4423, 730, 5700);
+  for (let k = 0; k < replies.length; k++) {
+    const {t,x,y,z,hot,pressure,strength} = replies[k];
+    if (strength < 1.55 || replies.some((a,i) => Math.abs(t-a.t) < .125 &&
+        (a.strength > strength || (a.strength === strength && i < k)))) continue;
+
+    // Hull pickup, oriented with the lens. Pull the glass back on the wide shot.
+    const roll = -.17 + .32*t/3.0;
+    const arc = (t-3.0)/3.0;
+    const yaw = t < 6 ? .64 + 1.369*arc + .072*sin(Math.PI*arc) :
+                t < 10.625 ? -1.635 - .694*(t-6)/4.625 : -2.014 - .231*rise(10,13.42,t);
+    const side = t < 3.0 ? -x*cos(roll) + y*sin(roll) : x*cos(yaw) - (z+1.79)*sin(yaw);
+    const pan = .66*Math.tanh(3.6*side);
+    const focus = t < 3.0 ? 1 : t < 6 ? .24 : .74;
+    const level = .016*focus*Math.min(1.45, strength/3)/(1 + Math.max(0,-z-2.45));
+    const begin = Math.round(rate*t);
+    // A short turbulent discharge excites two inharmonic modes of the
+    // loaded glass. Outside the throat the ring dies into a hotter spray.
+    const pitch = 1 + .18*pressure + .23*(z+1.79) + .10*y;
+    const w = dt*1093*pitch, v = dt*2681*pitch;
+    const decay = exp(-(21 + 56*hot)/rate), top = exp(-(43 + 78*hot)/rate);
+    const a = 2*decay*cos(w), b = 2*top*cos(v);
+    let lo1 = 0, lo2 = 0, hi1 = 0, hi2 = 0;
+    for (let i = 0; i < .26*rate; i++) {
+      const u = i/rate;
+      const gas = glass()*rise(0,.004,u)*exp(-(67-32*hot)*u);
+      const lo = a*lo1 - decay*decay*lo2 + .048*sin(w)*gas;
+      const hi = b*hi1 - top*top*hi2 + .034*sin(v)*gas;
+      lo2 = lo1; lo1 = lo; hi2 = hi1; hi1 = hi;
+      const f = level*(lo + hi + (.34 + .91*hot)*gas)*(1-rise(.21,.26,u));
+      L[begin+i] += f*(1-pan);
+      R[begin+i] += f*(1+pan);
+    }
+  }
+
   // Each opposing pair unlocks, strokes under load, then meets the stop.
   // The common pitch sag and ringing fasteners tie both clicks to one part.
   const steel = band(850, 980, 8400);

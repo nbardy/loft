@@ -29,7 +29,8 @@ fn wake(uv:vec2f,rd:vec3f,depth:f32,shock:vec4f)->vec3f {
     let fading=1.-smoothstep(.965,1.61,age);
     // Limit the luminous tube to the segment in front of the nearest solid
     // surface. A petal crossing a plume therefore covers its inner core.
-    let lengthZ=.025+.142*strength+full*4.08+cam.position.z;
+    let ion=saturate((full-.14)/.5);
+    let lengthZ=.025+.142*strength+full*4.08+1.38*(1.-ion)*sq(saturate(full/.14))+cam.position.z;
     let rayZ=select(min(rd.z,-.0001),max(rd.z,.0001),rd.z>0.);
     let tip=(nozzle.z-cam.eye.z)/rayZ;
     let end=tip-lengthZ/rayZ;
@@ -53,7 +54,9 @@ fn wake(uv:vec2f,rd:vec3f,depth:f32,shock:vec4f)->vec3f {
         let shell=exp(-sq(2.67*(R-.79)))+.21*exp(-sq(R*.39));
         let mantle=mix(vec3f(.126,.63,1.3),vec3f(.54,.126,.836),smoothstep(.16,.96,u));
         let diamonds=pow(saturate(.5-.5*cells),4.)*exp(-sq(R)*7.);
-        let jet=9.*vec3f(.716,.889,1.)*(hot+2.2*diamonds)+mantle*shell*3.8;
+        let blue=7.*vec3f(.39,.726,1.23)*(hot+2.2*diamonds)+mantle*shell*3.8;
+        let pilot=vec3f(6.4,1.54,.17)*(hot+2.2*diamonds)+vec3f(2.2,.12,.012)*shell;
+        let jet=mix(pilot,blue,ion);
         light+=jet*fading*fade*(.034*sq(strength)+sqrt(full))*saturate((hi-lo)*4.)*(.66+.62*fog);
     }
     if t>=6. && fading>0. {
@@ -63,10 +66,10 @@ fn wake(uv:vec2f,rd:vec3f,depth:f32,shock:vec4f)->vec3f {
     }
     if t<12.88 {return light;}
     let front=uv-project(vec3f(0,0,-2.252));
-    let flash=smoothstep(12.976,13.004,t)*exp(-sq((t-13.044)/.088));
-    let ringScreen=vec3f(.141,.453,1.232)*shock.z+vec3f(.051,.239,.495)*shock.w;
+    let flash=smoothstep(12.976,13.004,t)*exp(-sq((t-13.044)/.055));
+    let ringScreen=vec3f(.219,.72,1.83)*shock.z+vec3f(.051,.239,.495)*shock.w;
     light+=ringScreen*(1.4+1.7*grain3(vec3f(uv*32.,age*11.)));
-    light+=flash*vec3f(.528,.814,1.)*(.24+5.23*exp(-3.4*length(front))+24.*exp(-98.*abs(front.y)-2.6*abs(front.x)));
+    light+=flash*vec3f(.528,.814,1.)*(.074+3.84*exp(-5.1*length(front))+15.*exp(-98.*abs(front.y)-2.6*abs(front.x)));
     let farPoint=project(vec3f(0,0,10000.));
     let strand=uv-farPoint;
     let r=length(strand);

@@ -1,11 +1,12 @@
 // One retro mesh, two coats. Each pose carries two-sided visibility, diffuse
 // color transfer and response to the hot core. The direct reflection stays live.
 function makeCourier(transfer) {
-  const {sin,cos,abs,sqrt,min,max}=Math
+  const {sin,cos,abs,sqrt,min,max,exp}=Math
   const {vertex,faces,ranges}=retroMesh()
   const mesh=new Float32Array(vertex), index=new Uint32Array(faces)
   const n=mesh.length/11, positions=new Float32Array(n*6)
-  if(transfer.length!==n*32) throw Error('Rebuild light transfer for this hull.')
+  const stops=poseHull.stops
+  if(transfer.length!==n*16*stops.length) throw Error('Rebuild light transfer for this hull.')
   const w=2400,h=1040,count=w*h
   const projected=new Float32Array(n*7)
   const depth=new Float32Array(count)
@@ -16,7 +17,7 @@ function makeCourier(transfer) {
   }
   const layer=canvas(w/2,h/2), bitmap=layer.createImageData(w/2,h/2)
   const rgba=new Uint8ClampedArray(count*4), pixels=new Uint32Array(rgba.buffer)
-  const glow=new Uint8Array(count)
+  const glow=new Uint8Array(count), glass=new Uint8Array(count)
   const leftmost=new Uint16Array(h/2),rightmost=new Uint16Array(h/2)
   const resolved=new Uint32Array(bitmap.data.buffer)
   const radius=.936, horizon=sqrt(1-radius*radius)
@@ -26,6 +27,8 @@ function makeCourier(transfer) {
   // Its texture coordinates belong to each plate in the rest pose. Driving
   // these from the display pixel would make the ship swim under the grain.
   const wear=new Int8Array(512*512), patina=new Float32Array(n*2)
+  const slope=new Int8Array(512*512), relief=new Float32Array(n)
+  const sector=new Float32Array(n)
   const noise=(x,y)=>{
     let h=Math.imul(x^0x1234567,73856093)^Math.imul(y,19349663)
     h=Math.imul(h^(h>>>16),0x9e3779b1)
@@ -41,10 +44,25 @@ function makeCourier(transfer) {
     const stain=patinaNoise(x,y,32)*.74+patinaNoise(x,y,8)*.55+patinaNoise(x,y,4)*.32
     const abrasion=patinaNoise(x,y,2)*.48+noise(x>>3,y)*.39
     const pit=stain<-.19&&abrasion<-.17?-.93:0
-    wear[x+y*512]=Math.round((1.27*stain+abrasion+pit)*28)
+    const score=noise(x>>5,y)<-.472 && stain<.07
+    wear[x+y*512]=Math.round(19*(1.26*stain+abrasion+pit)-(score?17:0))
   }
-  for(let i=0;i<n;i++){
+  // Central differences across the tool marks give the transverse normal
+  // slope. A scratch darkens the valley and turns the lips toward the sun.
+  for(let y=0;y<512;y++) for(let x=0;x<512;x++){
+    slope[x+y*512]=wear[x+((y+511)&511)*512]-wear[x+((y+1)&511)*512]
+  }
+  for(const group of ranges) for(let i=group.start;i<group.end;i++){
     const k=i*11,x=mesh[k],y=mesh[k+1],z=mesh[k+2]
+    const angle=group.hinge?Math.atan2(group.s,group.c):0
+    sector[i]=(8+(angle+Math.atan2(y,x))*4/Math.PI)%8
+    if(group.hinge){
+      // Index the tooling by individual arm, tangent distance and station.
+      // The folds and bolt heads keep their own marks through the full pose.
+      patina[i*2]=z*496+angle*109
+      patina[i*2+1]=(y+.3*x)*496+angle*173+1024
+      continue
+    }
     patina[i*2]=(z+.217*x-.138*y)*288+1024
     patina[i*2+1]=(x*.869+y+.13*z)*288+1024
   }
@@ -55,11 +73,16 @@ function makeCourier(transfer) {
     const radiance=.014+.54*breath+.62*reserve+.68*thrust
     const color=max(0,min(1,(heat-.45)*1.89+.49*thrust))
     const phase=min(6.999,camera.orbit/.18), shift=(phase|0)*2, f=phase-(phase|0)
-    const open=opening/255, closed=(1-opening)/255
+    // Geometry is continuous. Only blend the two nearest visibility bakes.
+    let lower=0
+    while(lower+2<stops.length && opening>stops[lower+1][0]) lower++
+    const fraction=(opening-stops[lower][0])/(stops[lower+1][0]-stops[lower][0])
+    const open=fraction/255, closed=(1-fraction)/255
     const co=cos(camera.orbit),so=sin(camera.orbit)
     const py=.195*co+.812*so, pz=.812*co-.195*so
     const base=n*16
-    poseHull(mesh,ranges,opening,positions)
+    const {pressure,sectors,spill}=camera.drive
+    poseHull(mesh,ranges,opening,positions,pressure)
     for(let i=0;i<n;i++){
       const k=i*11,j=i*7,a=i*6
       const x=positions[a],y=positions[a+1],z=positions[a+2]
@@ -69,22 +92,26 @@ function makeCourier(transfer) {
       projected[j+1]=q[1]*2
       projected[j+2]=1/q[2]
       const type=mesh[k+10]
+      const slot=sector[i]|0, mix=sector[i]-slot
+      const local=sectors[slot&7]*(1-mix)+sectors[(slot+1)&7]*mix
       let R,G,B,bloom=0
       if(type===3) {
         R=mesh[k+6];G=mesh[k+7];B=mesh[k+8];bloom=.57
-      } else if(type!==0) {
+      } else if(type===2) {
         const pulse=.84+.16*cos(-23*z-7.2*t)
-        const boost=type===1?1:.78
+        const radius=sqrt(x*x+y*y)
+        const lens=.42+.26*cos(176*radius)+1.24*exp(-57*radius)
+        const boost=.59+.55*lens
         const kelvin=boost*(breath+1.17*reserve+.53*thrust)*pulse
-        R=(1-color)*min(255,87+kelvin*204)+color*min(235,96+kelvin*56)
-        G=(1-color)*min(255,33+kelvin*164)+color*min(250,149+kelvin*56)
-        B=(1-color)*min(255,9+kelvin*66)+color*255
+        R=(1-color)*min(255,48+68*lens+kelvin*204)+color*min(235,96+kelvin*56)
+        G=(1-color)*min(255,12+34*lens+kelvin*164)+color*min(250,149+kelvin*56)
+        B=(1-color)*min(255,5+14*lens+kelvin*66)+color*255
         bloom=min(1,.024+.43*breath+.71*reserve+.46*thrust)*pulse*boost
       } else {
         const inv=1/sqrt((ex-x)**2+(ey-y)**2+(ez-z)**2+.00001)
         const vx=(ex-x)*inv,vy=(ey-y)*inv,vz=(ez-z)*inv
         let nv=vx*nx+vy*ny+vz*nz
-        const start=16*i+(nv<0?8:0), end=base+start
+        const start=base*lower+16*i+(nv<0?8:0), end=base+start
         if(nv<0){nx=-nx;ny=-ny;nz=-nz;nv=-nv}
         // Two bits per key position. Shift the full word before blending
         // so that the fourth and fifth positions straddle the byte seam.
@@ -93,18 +120,18 @@ function makeCourier(transfer) {
         const ao=transfer[start]*closed+transfer[end]*open
         const sun0=(1-f)*(v0&3)+f*((v0>>2)&3),sun1=(1-f)*(v1&3)+f*((v1>>2)&3)
         const nl=nx*lx+ny*ly+nz*lz
-        const visibility=nl>0?.5*((1-opening)*sun0+opening*sun1):0
+        const visibility=nl>0?.5*((1-fraction)*sun0+fraction*sun1):0
         const sun=sqrt(max(0,nl)*visibility)
         const ground=transfer[start+7]*closed+transfer[end+7]*open
         const sky=.5+.5*ny, fill=max(0,.744*nx+.386*ny-.544*nz)
         const rx=2*nv*nx-vx,ry=2*nv*ny-vy,rz=2*nv*nz-vz
-        const gloss=mesh[k+9], glass=gloss===147
+        const gloss=mesh[k+9], windowPane=gloss===147
         const chrome=camera.chrome*(gloss===131?1:gloss===115?.86:gloss===56?.66:gloss===59?.48:0)
         const spec=(gloss/115)*(.42+.58*ao)
-        const rough=glass?.09:.23-.15*chrome
+        const rough=type===1?.042:windowPane?.09:.23-.15*chrome
         const rs=rx*lx+ry*ly+rz*lz, refl=max(0,rs)
         const fresnel=(1-nv)**4
-        const metallic=glass?.45:.2+.8*chrome
+        const metallic=windowPane?.45:.2+.8*chrome
         // Use the same sphere and tilted ring plane as the backdrop.
         // At the sphere hit N.L = (L.y + distance * R.L) / radius.
         // Broaden the limb for enamel and keep its narrow core on nickel.
@@ -122,11 +149,17 @@ function makeCourier(transfer) {
         const reflection=metallic*(.36+.59*day)*planet
         const edge=(band*1.68+.75*fresnel+.46*haze+.76*ring)*(.34+.66*metallic)
         const card=max(0,1-abs(ry+.105-.168*rx)/(.264-.153*chrome))
-        const glint=(visibility*min(194,222*refl**(29+57*chrome))+76*edge)*spec
+        const highlight=visibility*min(194,222*refl**(29+57*chrome))
+        const glint=(highlight+76*edge)*spec
+        // The gradient of the principal light along the local transverse
+        // tangent gives the first-order response to the normal map. Suppress
+        // this detail with the same pixel footprint as its parent scratch.
+        const tangent=(x*ly-y*lx-nl*(x*ny-y*nx))/sqrt(.01+x*x+y*y)
+        relief[i]=tangent*(.34*sun+spec*(.008*highlight+.36*card*chrome))
         const silver=chrome*(.22+.78*ao)*(29+52*haze+134*card**3+32*planet+35*ring)
         // Interpolate irradiance after decoding the square-root transfer.
         const heatTransfer=(transfer[start+5]**2*closed+transfer[end+5]**2*open)/255
-        const thermal=radiance*(1.8*heatTransfer+.085*max(0,min(1,-z-.86)))
+        const thermal=radiance*(.88*heatTransfer+.046*max(0,min(1,-z-.86)))
         const cone=thrust*max(0,-z-1.29)*max(0,-nx*x-ny*y-.32*nz)
         const bounce=thermal+cone
         // Split visible sky and planet. A plate hidden from the planet
@@ -140,7 +173,19 @@ function makeCourier(transfer) {
         R=mesh[k+6]*(diffuse+.046*sun+.085*ground*coat+.69*r)+glint+spec*reflection*155+156*bounce*(1-.71*color)
         G=mesh[k+7]*(diffuse+.67*g)+glint*.984+spec*reflection*128+(71+42*color)*bounce
         B=mesh[k+8]*(diffuse-.137*sun-.052*ground*coat+.63*b)+glint*1.054+spec*(reflection*97+32*band)+17*(ao-ground)+184*bounce*color
-        if(glass) {
+        if(type===1) {
+          // Quartz (n ≈ 1.46). Reflect the limb and key on the near wall.
+          // The alpha of the transmitted backing is carried in the unused
+          // emission channel of these vertices until rasterization.
+          const F=.035+.965*(1-nv)**5
+          const shine=(118*F+36*band+25*ring+47*card**4+181*visibility*refl**128)*(.54+.46*ao)
+          const fog=(.22+.48*heat+.3*pressure)*(.7+.55*local)*(.75+.25*cos(21*z+5*t))
+          const amber=16+54*fog+14*(1-nv)
+          R=amber+shine
+          G=7+18*fog+.93*shine
+          B=7+6*fog+1.07*shine+8*sky
+          bloom=(1-F)*(.16+.19*nv)
+        } else if(windowPane) {
           // The sun reflected by the angled glass was bleaching the
           // entire cockpit. Keep the Fresnel lobe narrow and resolve the cabin.
           const shine=14*edge+39*refl**88*visibility
@@ -148,11 +193,37 @@ function makeCourier(transfer) {
           G=mesh[k+7]*.53+shine+16*sky
           B=mesh[k+8]*.59+shine+27*sky
         } else {
+          if(z< -1.03) {
+            // Closest luminous section of the bottle, attenuated by distance
+            // and incidence. Closed cavities also receive the baked return.
+            const dz=max(1.39,min(2.11,-z))+z, inv=1/sqrt(x*x+y*y+.0001)
+            const facing=max(0,-(nx*x+ny*y)*inv-.21*nz)
+            const reflected=max(0,-(rx*x+ry*y)*inv)
+            const reach=1/(1+9*(1/inv-.31)**2+39*dz*dz)
+            const light=reach*local*(.38+.62*pressure)*(.19+facing+.74*spec*reflected**8)
+            R+=124*light;G+=56*light;B+=14*light
+            if(spill[3]>0) {
+              const dx=spill[0]-x,dy=spill[1]-y,dz=spill[2]-z
+              const d=dx*dx+dy*dy+dz*dz,inv=1/sqrt(.001+d)
+              const lambert=max(0,(dx*nx+dy*ny+dz*nz)*inv)
+              const shine=max(0,(dx*rx+dy*ry+dz*rz)*inv)**13
+              const ember=spill[3]*(lambert+2*spec*shine)/(1+4*d)
+              R+=136*ember;G+=32*ember;B+=5*ember
+            }
+            // Heat repeatedly blued the exposed steel at the hot end,
+            // leaving a straw transition on its cooler shoulder.
+            const station=abs(mesh[k+2]),metal=gloss>=115?1:.38
+            const tint=metal*max(0,min(1,(station-1.71)*3.3))
+            const straw=tint*(1-tint)*.83
+            R*=1+straw-.29*tint
+            G*=1-.13*tint
+            B*=1-.86*straw+.28*tint
+          }
           R+=silver*.76
           G+=silver*.91
           B+=silver*1.14
         }
-        bloom=.0021*max(0,max(R,G,B)-214)
+        if(type!==1) bloom=.0021*max(0,max(R,G,B)-214)
       }
       projected[j+3]=min(277,R);projected[j+4]=min(277,G);projected[j+5]=min(277,B)
       projected[j+6]=min(255,bloom*255)
@@ -161,6 +232,8 @@ function makeCourier(transfer) {
   const {ceil}=Math;
   function triangle(i,j,k) {
     const p=projected;
+    const quartz=mesh[i/7*11+10]===1
+    if(quartz && (p[j]-p[i])*(p[k+1]-p[i+1])<=(p[k]-p[i])*(p[j+1]-p[i+1]))return
     if(p[i+1]>p[j+1]){let q=i;i=j;j=q}
     if(p[j+1]>p[k+1]){let q=j;j=k;k=q}
     if(p[i+1]>p[j+1]){let q=i;i=j;j=q}
@@ -179,10 +252,15 @@ function makeCourier(transfer) {
     const gloss=mesh[(i/7)*11+9]
     // Suppress unresolved marks on distant and grazing plates.
     const strength=gloss===147||gloss<30?0:min(1,1.6/(.01+sqrt(du*du+dv*dv+(ua*ay+ub*by)**2+(va*ay+vb*by)**2)))
+    const slopeLight=strength*(relief[i/7]+relief[j/7]+relief[k/7])/3
     const z0=p[i+2],r0=p[i+3],g0=p[i+4],b0=p[i+5],h0=p[i+6];
     const za=p[j+2]-z0,ra=p[j+3]-r0,ga=p[j+4]-g0,ba=p[j+5]-b0,ha=p[j+6]-h0;
     const zb=p[k+2]-z0,rb=p[k+3]-r0,gb=p[k+4]-g0,bb=p[k+5]-b0,hb=p[k+6]-h0;
     const dz=za*ax+zb*bx,dr=ra*ax+rb*bx,dg=ga*ax+gb*bx,db=ba*ax+bb*bx,dh=ha*ax+hb*bx;
+    // Project texture deltas times reciprocal depth. A close orbit would
+    // otherwise drag the engraved lines across broad, oblique facets.
+    const dua=ua*p[j+2],dub=ub*p[k+2],dva=va*p[j+2],dvb=vb*p[k+2]
+    const stepU=dua*ax+dub*bx,stepV=dva*ax+dvb*bx
     const long=(x2-x0)/(y2-y0),top=(x1-x0)/(y1-y0),bottom=(x2-x1)/(y2-y1);
     for(let y=start;y<end;y++) {
       const dy=y+.5-y0,xA=x0+dy*long,xB=y+.5<y1?x0+dy*top:x1+(y+.5-y1)*bottom;
@@ -193,20 +271,34 @@ function makeCourier(transfer) {
       leftmost[row]=min(leftmost[row],left)
       rightmost[row]=max(rightmost[row],right)
       const dx=left+column-x0,a=ax*dx+ay*dy,b=bx*dx+by*dy;
-      let u=u0+ua*a+ub*b, v=v0+va*a+vb*b
+      let u=dua*a+dub*b, v=dva*a+dvb*b
       let z=z0+za*a+zb*b,r=r0+ra*a+rb*b,g=g0+ga*a+gb*b;
       let blue=b0+ba*a+bb*b,light=h0+ha*a+hb*b;
       for(let n=y*w+left,last=y*w+right;n<last;n++){
         if(z>depth[n]) {
-          const offset=n*4, grain=wear[((v&511)<<9)+(u&511)]*strength;
-          depth[n]=z;
-          rgba[offset]=r+grain;
-          rgba[offset+1]=g+grain;
-          rgba[offset+2]=blue+grain;
-          rgba[offset+3]=255;
-          glow[n]=light;
+          const offset=n*4
+          if(quartz) {
+            // Leave opaque depth intact for sparks inside the vessel. The
+            // dark backing represents the second wall when no hoop is hit.
+            const through=light/255
+            rgba[offset]=r+through*rgba[offset]
+            rgba[offset+1]=g+.73*through*rgba[offset+1]
+            rgba[offset+2]=blue+.54*through*rgba[offset+2]
+            rgba[offset+3]=255
+            glow[n]*=through
+            glass[n]=1
+          } else {
+            const d=1/z, uv=(((v0+v*d)&511)<<9)+((u0+u*d)&511)
+            const grain=wear[uv]*strength*min(1,(r+g+blue)*.003)+slope[uv]*slopeLight
+            depth[n]=z;
+            rgba[offset]=r+grain;
+            rgba[offset+1]=g+grain;
+            rgba[offset+2]=blue+grain;
+            rgba[offset+3]=255;
+            glow[n]=light;
+          }
         }
-        u+=du;v+=dv;z+=dz;r+=dr;g+=dg;blue+=db;light+=dh;
+        u+=stepU;v+=stepV;z+=dz;r+=dr;g+=dg;blue+=db;light+=dh;
       }
     }
   }
@@ -234,7 +326,7 @@ function makeCourier(transfer) {
       }
       for(let a=y*w+left;a<=(y+1)*w+left;a+=w) {
         const end=a+right-left
-        depth.fill(0,a,end);pixels.fill(0,a,end);glow.fill(0,a,end)
+        depth.fill(0,a,end);pixels.fill(0,a,end);glow.fill(0,a,end);glass.fill(0,a,end)
       }
     }
     layer.putImageData(bitmap,0,0)
@@ -258,8 +350,9 @@ function makeCourier(transfer) {
   }
   return function paint(ctx,t,camera) {
     leftmost.fill(w);rightmost.fill(0);
-    transform(t,camera);
-    for(let i=0;i<index.length;i+=3)triangle(index[i]*7,index[i+1]*7,index[i+2]*7);
+    transform(t,camera)
+    for(let i=0;i<index.length;i+=3) triangle(index[i]*7,index[i+1]*7,index[i+2]*7)
+    drawSparks(camera,w,h,depth,rgba,glow,glass,leftmost,rightmost);
     resolve();
     bloom(camera);
     ctx.save();

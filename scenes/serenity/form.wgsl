@@ -1,6 +1,9 @@
-// The still study leaves both private values at WGSL's zero initialization.
+// The still study leaves the flight controls at WGSL's zero initialization.
 var<private> burn:vec4f; // seconds, opening, chamber heat, thrust
 var<private> chromeAmount:f32;
+var<private> flyPressure:f32;
+var<private> emberLight:vec4f; // escaped light centroid and radiant weight
+var<private> flyLight:array<f32,8>; // one response per vent, starting at +X
 
 // Plan origin at mid-length, turbines parallel to Z. One unit is 100 px on study 072.
 fn ring(p:vec3f,r:f32,a:f32,b:f32)->f32 {
@@ -163,10 +166,16 @@ const sectorPitch=.7853981634;
 fn staveAxis(xy:vec2f)->f32 {
     return (floor(atan2(xy.y,xy.x)/sectorPitch)+.5)*sectorPitch;
 }
+// The spring bows in the radial direction before the journal turns.
+// Undo the rotation first so the aft station is invariant under the shear.
+const bowRate=3.14159265359/.84;
+fn staveBow(t:f32)->f32 {
+    return .1*flyPressure*sin(bowRate*clamp(t-journal.y,0.,.84));
+}
 fn closedStave(p:vec3f,axis:f32)->vec3f {
     let a=rot(p.xy,-axis);
     let rt=journal+rot(vec2f(a.x,-p.z)-journal,.79*burn.y);
-    return vec3f(rt.x,a.y,rt.y);
+    return vec3f(rt.x-staveBow(rt.y),a.y,rt.y);
 }
 fn lanternWidth(t:f32)->f32 {
     let u=clamp((t-1.354)/.845,0.,1.);
@@ -191,12 +200,27 @@ fn flyingCage(p:vec3f,folded:vec2f,width:f32)->vec2f {
     // abs(folded.y) here would repeat the opposite stave inside the chamber.
     let side=.38268343*rest.x-.92387953*abs(rest.y);
     let shell=max(abs(radius-w+.014)-.014,abs(rest.z-1.75)-.403);
-    var h=vec2f(max(shell,.057-side),21.);
-    let liner=max(abs(radius-w+.028)-.003,abs(rest.z-1.75)-.389);
+    var h=vec2f(-soft(-shell,side-.057,.009),21.);
+    let liner=max(abs(radius-w+.027)-.0025,abs(rest.z-1.75)-.389);
     h=nearPart(h,max(liner,.056-side),23.);
-    let brace=vec3f(radius-w,side-.062,rest.z-1.753);
-    h=nearPart(h,rect3(brace,vec3f(.009,.008,.382),.004),23.);
-    h=nearPart(h,rect3(vec3f(radius-w,side-.11,rest.z-1.613),vec3f(.009,.031,.097),.005),22.);
+    // Rectangular cuts in the nonorthogonal (radius, side, station)
+    // chart have gradient norm at most sqrt(3+.714²) before the bow.
+    // Keep their effective stride below one even on .76 shadow steps.
+    let face=radius-w;
+    let brace=vec3f(face,side-.062,rest.z-1.753);
+    h=nearPart(h,.69*rect3(brace,vec3f(.009,.008,.382),.004),23.);
+    let cheek=vec3f(face,side-.11,rest.z-1.613);
+    h=nearPart(h,.69*rect3(cheek,vec3f(.009,.031,.097),.006),22.);
+    // A copper return along both inner edges catches the light as the
+    // cage opens. Leave the final taper bare where the two edges meet.
+    let lip=vec3f(face+.027,side-.074,rest.z-1.732);
+    h=nearPart(h,.69*rect3(lip,vec3f(.004,.009,.307),.003),24.);
+    let belt=min(abs(rest.z-1.506),min(abs(rest.z-1.717),abs(rest.z-1.938)));
+    h=nearPart(h,max(.066-side,max(abs(face)-.005,belt-.004)),22.);
+    let ridge=vec3f(face,rest.y,rest.z-1.776);
+    h=nearPart(h,max(.06-side,.69*rect3(ridge,vec3f(.007,.009,.319),.005)),22.);
+    let cap=vec3f(face,rest.y,rest.z-1.594);
+    h=nearPart(h,.69*rect3(cap,vec3f(.022,.027,.104),.008),22.);
     let hoop=vec3f(rest.xy,rest.z-1.437);
     h=nearPart(h,max(.054-side,ring(hoop,.46,.023,.018)),23.);
     // Split the two feed loops at their seats. Their bronze outer half,
@@ -210,18 +234,22 @@ fn flyingCage(p:vec3f,folded:vec2f,width:f32)->vec2f {
     h=nearPart(h,max(max(.018-side,w-.023-radius),spine),22.);
     // The skids share the two lower hinge pins. Keep their roots rigid
     // on the collar and give the moving lengths a small overlapping cuff.
-    h=nearPart(h,max(skidPlate(p),t-1.354),1.);
-    h=nearPart(h,max(max(skidPlate(q),1.353-rest.z),.012-side),21.);
+    h=nearPart(h,max(max(.94*skidPlate(q),1.353-rest.z),.012-side),21.);
     let support=rail(q,vec3f(.219,-.48,-1.74),vec3f(.18,-.36,-1.74),.044,.042);
     h=nearPart(h,max(.012-side,support),23.);
 
+    // The inverse shear has |slope| <= .374 * pressure. Its largest
+    // singular value sqrt(1+slope²/4)+|slope|/2 is <= 1+.205*pressure.
+    // Shorten only warped distances, before merging the fixed hardware.
+    h.x/=1.+.205*flyPressure;
+    h=nearPart(h,max(skidPlate(p),t-1.354),1.);
     let a=rot(p.xy,-axis);
     let pin=vec3f(a.x-journal.x,abs(a.y),t-journal.y);
     h=nearPart(h,lathe(pin.xzy,.04,.117,.005),3.);
     h=nearPart(h,ring(pin.xzy-vec3f(0,0,.112),.034,.008,.012),4.);
     h=nearPart(h,lathe(pin.xzy,.021,.128,.004),2.);
     let seat=vec3f(.436,.068,1.32);
-    let lug=journal+rot(vec2f(.399,1.621)-journal,-.79*burn.y);
+    let lug=journal+rot(vec2f(.399+staveBow(1.621),1.621)-journal,-.79*burn.y);
     let tip=vec3f(lug.x,.068,lug.y);
     let shaft=normalize(tip-seat);
     let at=vec3f(a.x,abs(a.y),t);
@@ -232,17 +260,25 @@ fn flyingCage(p:vec3f,folded:vec2f,width:f32)->vec2f {
     let feed=vec3f(folded.x,abs(folded.y),t);
     h=nearPart(h,rail(feed,vec3f(.488,.126,1.234),vec3f(.49,.12,1.351),.01,.009),4.);
 
-    // Fixed pressure vessel with recessed induction bands. The slotted
-    // faces still use the old spacing even as the stave edges move away.
+    // Long clear panes between five hoops. The raised copper bead and
+    // dark glazing bars sit below the moving lining when the cage closes.
     h=nearPart(h,lathe(p+vec3f(0,0,1.74),width-.039,.467,.032),7.);
-    let vent=max(max(r-width+.027,abs(t-1.775)-.337),abs(folded.y)-.052);
-    h=nearPart(h,vent,7.);
-    let cell=t-1.766-.065*clamp(round((t-1.766)/.065),-5.,5.);
-    h=nearPart(h,rect3(vec3f(folded.x-width+.011,folded.y,cell),vec3f(.011,.053,.008),.004),3.);
-    let rib=vec3f(r-width+.039,a.y,cell);
-    h=nearPart(h,rect3(rib,vec3f(.006,.119,.005),.003),4.);
-    let seam=vec3f(r-width+.039,a.y,t-1.759);
-    h=nearPart(h,rect3(seam,vec3f(.006,.008,.344),.003),3.);
+    let glass=r-width+.039;
+    let flanges=min(abs(t-1.397)-.016,abs(t-2.112)-.0125);
+    let bands=min(abs(t-1.81)-.006,min(abs(t-1.564),abs(t-2.005))-.0045);
+    let rim=min(flanges,bands);
+    h=nearPart(h,-soft(.006-abs(glass),-rim,.003),2.);
+    h=nearPart(h,max(abs(glass)-.007,rim+.003),4.);
+    let bar=max(abs(t-1.753)-.373,abs(glass)-.004);
+    h=nearPart(h,max(bar,abs(a.y)-.011),3.);
+    h=nearPart(h,max(max(abs(t-1.753)-.373,abs(glass)-.007),abs(a.y)-.004),4.);
+    let inlet=vec3f(folded.x,abs(folded.y),t);
+    h=nearPart(h,rail(inlet,vec3f(.433,.050,1.381),vec3f(.424,.026,1.466),.007,.007),4.);
+    h=nearPart(h,rail(inlet,vec3f(.424,.026,1.466),vec3f(.403,.024,1.563),.007,.007),2.);
+    let throat=.15-.51*clamp(t-2.122,0.,.074);
+    h=nearPart(h,max(r-throat,abs(t-2.158)-.043),3.);
+    let flute=rot(p.xy,-round(atan2(p.y,p.x)*3.8197186)*.26179939);
+    h=nearPart(h,max(max(r-throat-.004,abs(t-2.155)-.033),abs(flute.y)-.010),2.);
     h=nearPart(h,ring(p+vec3f(0,0,2.133),.128,.012,.013),2.);
     h=nearPart(h,ring(p+vec3f(0,0,2.207),.107,.008,.012),3.);
     h=nearPart(h,lathe(p+vec3f(0,0,2.245),.081,.007,.004),7.);
@@ -276,7 +312,8 @@ fn drive(p:vec3f)->vec2f {
     h=nearPart(h,lathe(p+vec3f(0,0,2.166),.109,.078,.019),4.);
     let cage=vec3f(folded.x-.437,abs(folded.y)-.116,t-1.15);
     h=nearPart(h,rect3(cage,vec3f(.019,.016,.145),.005),4.);
-    h=nearPart(h,rect3(vec3f(folded.x-.474,folded.y,t-1.484),vec3f(.019,.013,.165),.006),2.);
+    let post=select(vec2f(1.484,.165),vec2f(1.3955,.0765),flying);
+    h=nearPart(h,rect3(vec3f(folded.x-.474,folded.y,t-post.x),vec3f(.019,.013,post.y),.006),2.);
     let diagonal=abs(fract((t-1.)*8.)-.5);
     let truss=vec3f(folded.x-.414,abs(folded.y)-diagonal*.25,t-1.144);
     h=nearPart(h,rect3(truss,vec3f(.009,.008,.136),.003),2.);
@@ -393,7 +430,7 @@ fn field(p:vec3f)->vec2f {
     // become primary hits. Keep each coarse distance finite in all axes.
     // The two lower aft runners sweep outside the static tail box.
     let wide=any(burn!=vec4f(0.));
-    let tailLimit=select(vec3f(.56,.56,.884),vec3f(1.16,1.16,.98),wide);
+    let tailLimit=select(vec3f(.56,.56,.884),vec3f(1.20,1.20,.98),wide);
     if s.x>.837 && !(wide && p.z< -.33 && s.x<1.23) {
         let cargo=rect3(s-vec3f(0,-.041,-.156),vec3f(.671,.596,.77),.0);
         let nose=rect3(s-vec3f(0,.333,1.231),vec3f(.489,.481,1.09),.0);

@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Serenity · Orbital Burn | Loft</title>
+<title>Serenity Ultra · Fireflies | Loft</title>
 <style>
 *{box-sizing:border-box}html{color-scheme:dark;background:#07090c;color:#eeefe9;font:14px -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif}
 body{margin:0;min-height:100svh;display:grid;place-items:center}
@@ -37,20 +37,100 @@ main:fullscreen{width:100%;height:100%;background:#000;padding:0;display:grid;al
 main:fullscreen header,main:fullscreen footer{display:none}
 main:fullscreen figure{height:calc(100svh - 90px);width:100%;aspect-ratio:auto}
 main:fullscreen .row,main:fullscreen input{width:94%;margin-inline:auto}
-@media(max-width:850px){main{width:94vw}.row,footer{flex-wrap:wrap;gap:8px}nav{order:2;flex-basis:100%;justify-content:space-between;gap:0}nav button{font-size:10px;padding:6px 0}#full{margin-left:auto}header{flex-wrap:wrap}.looks button{padding:6px 12px}header{gap:12px}header .row{gap:8px}small{font-size:9px}.tools{gap:6px}select,#bake,#save{padding:7px}.tools{flex-wrap:wrap;flex-shrink:1}#status{width:100%}}
+@media(max-width:930px), (max-height:620px){main{width:94vw}.row,footer{flex-wrap:wrap;gap:8px}nav{order:2;flex-basis:100%;justify-content:space-between;gap:0}nav button{font-size:10px;padding:6px 0}#full{margin-left:auto}header{flex-wrap:wrap}.looks button{padding:6px 12px}header{gap:12px}header .row{gap:8px}small{font-size:9px}.tools{gap:6px}select,#bake,#save{padding:7px}.tools{flex-wrap:wrap;flex-shrink:1}#status{width:100%}}
+header{flex-wrap:wrap}
+header .modes{display:flex;align-items:center;gap:14px}
+.edition{display:grid;gap:4px}
+.population{display:flex;align-items:center;gap:6px;font:11px ui-monospace,Menlo,monospace;color:#aeb4bd;letter-spacing:.035em}
+.population::before{content:"";width:5px;height:5px;border-radius:50%;background:#efbd83;box-shadow:0 0 7px #ffbc6880}
+#population{color:#eddcc6;letter-spacing:0}
+#lab{height:37px;border:1px solid #715439;color:#f2ca99;border-radius:4px;font-size:13px;padding:0 13px;white-space:nowrap}
+#lab:hover,#lab:focus-visible{background:#302419;border-color:#d5a574}
+#lab svg{width:19px;height:19px}
+#lab[aria-expanded=true] .dots,#lab[aria-expanded=false] .back{display:none}
+#lab-panel,.sync,.lab-title,main.lab .looks,main.lab #scrub,main.lab>.row,main.lab footer,main.lab .film-title{display:none}
+main.lab .lab-title,main.lab #lab-panel{display:block}
+main.lab .sync{display:flex;align-items:center;gap:10px;color:#c3c7ce;font-size:13px}
+.sync meter{width:88px;height:5px;appearance:none;background:#373940;border:none}
+.sync meter::-webkit-meter-bar{background:#373940;border:none;height:5px}
+.sync meter::-webkit-meter-optimum-value{background:#f4c082}
+.sync meter::-moz-meter-bar{background:#f4c082}
+.sync output{width:4ch;text-align:right;color:#f4c082}
+main.lab:fullscreen figure{height:auto;max-height:calc(100svh - 230px);aspect-ratio:30/13}
+main.lab:fullscreen header{display:flex}
+main.lab canvas{cursor:crosshair;touch-action:none}
+.dials{display:grid;grid-template-columns:repeat(4,1fr);gap:8px clamp(18px,3vw,48px);margin-top:18px}
+.dials label{display:flex;align-items:baseline;justify-content:space-between;gap:8px;color:#d5d7da;font-size:13px}
+.dials label span{font:11px ui-monospace,Menlo,monospace;color:#efc18e;letter-spacing:.035em}
+.dials input:disabled{cursor:default;opacity:.4}
+.dials input{margin:4px 0 0;height:28px}
+.dials input::-webkit-slider-thumb{width:12px;height:12px;border-radius:50%}
+.dials input::-moz-range-thumb{width:12px;height:12px;border-radius:50%}
+.lab-controls{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-top:8px;padding-top:12px;border-top:1px solid #22262c}
+.lab-controls p{margin:0;font-size:13px;color:#afb5bf;line-height:1.55}
+.lab-controls .row{gap:8px}
+.lab-controls button{font-size:12px;min-height:35px;padding:7px 11px;border:1px solid #383c43;border-radius:4px;color:#bbc0c8}
+.lab-controls button[aria-pressed=true]{color:#f8d5ac;border-color:#72573d;background:#231d19}
+.lab-controls button[aria-pressed]::before{content:"";width:6px;height:6px;border-radius:50%;background:#52565c}
+.lab-controls button[aria-pressed=true]::before{background:#efbd83;box-shadow:0 0 7px #f6b87866}
+.lab-controls button:hover{border-color:#d8ae84;color:#f5d6b7}
+.lab-controls svg{width:15px;height:15px}
+@media(max-width:930px){
+  header .modes{gap:10px}.sync meter{width:60px}
+  .lab-controls{padding-top:8px}
+}
+@media(max-width:650px){
+  header{margin-bottom:12px}header .modes{width:100%;justify-content:space-between}
+  .dials{grid-template-columns:repeat(2,1fr);margin-top:12px}
+  .dials input{height:34px}.dials input::-webkit-slider-thumb{width:16px;height:16px}
+  .lab-controls .row{width:100%;gap:5px}
+  .lab-controls button{flex:1;padding:6px;gap:6px;min-height:39px}
+}
 </style>
 <main>
 <header>
-  <div class="row"><h1>SERENITY</h1><small>Orbital burn</small></div>
-  <div class="looks" role="group" aria-label="Hull finish"><button id="retro" aria-pressed="true">Weathered</button><button id="chrome" aria-pressed="false">Chrome</button></div>
+  <div class="row">
+    <h1>SERENITY</h1>
+    <div class="edition">
+      <small class="film-title">Ultra &nbsp; / &nbsp; Fireflies</small><small class="lab-title">Swarm lab</small>
+      <span class="population"><output id="population" aria-label="Active fireflies" aria-live="off">—</output> active</span>
+    </div>
+  </div>
+  <div class="modes">
+    <div class="sync" title="100% means all the clocks point in the same direction">In sync <meter min="0" max="1" value="0" aria-label="Clock alignment"></meter><output id="lab-sync" aria-live="off">0%</output></div>
+    <div class="looks" role="group" aria-label="Hull finish"><button id="retro" aria-pressed="true">Weathered</button><button id="chrome" aria-pressed="false">Chrome</button></div>
+    <button id="lab" aria-controls="lab-panel" aria-expanded="false" disabled>
+      <svg viewBox="0 0 20 20" aria-hidden="true">
+        <g class="dots" fill="currentColor" stroke="none"><circle cx="4" cy="7" r="1.5"/><circle cx="12" cy="3" r="1"/><circle cx="10" cy="11" r="2.4"/><circle cx="16" cy="7" r="1.6"/><circle cx="4" cy="16" r="1"/><circle cx="16" cy="16" r="1.4"/></g>
+        <path class="back" d="M17 10H3m6-6-6 6 6 6"/>
+      </svg><span>Swarm lab</span>
+    </button>
+  </div>
 </header>
-<figure><canvas id="screen" width="1200" height="520" aria-label="Serenity orbits a gas giant, opens its drive and jumps away"></canvas></figure>
+<figure><canvas id="screen" width="1200" height="520" aria-label="Fireflies light the drive, escape into orbit and ignite the booster"></canvas></figure>
+<section id="lab-panel" aria-label="Swarm controls" hidden>
+  <div class="dials">
+    <div><label for="lab-spawn">Spawn rate <span aria-hidden="true"></span></label><input id="lab-spawn" type="range" min="0" max="140" step="1" value="80"></div>
+    <div><label for="lab-speed">Clock speed <span aria-hidden="true"></span></label><input id="lab-speed" type="range" min=".2" max="2" step=".05" value=".8"></div>
+    <div><label for="lab-radius">Radius <span aria-hidden="true"></span></label><input id="lab-radius" type="range" min=".04" max=".35" step=".005" value=".22"></div>
+    <div><label for="lab-pull">Pull <span aria-hidden="true"></span></label><input id="lab-pull" type="range" min="0" max=".1" step=".001" value=".035"></div>
+  </div>
+  <div class="lab-controls">
+    <p id="lab-hint">Drag to scatter the clocks. Nearby flashes pull them back in sync.</p>
+    <div class="row">
+      <button id="lab-nudge" aria-pressed="true" title="Let each flash advance nearby clocks">Nudge</button>
+      <button id="lab-echoes" aria-pressed="false" title="Reflect a weaker, delayed flash from the glass">Echoes</button>
+      <button id="lab-clocks" aria-pressed="false" title="Show each firefly’s progress toward its next flash">Clocks</button>
+      <button id="lab-reset" title="Restore the starting swarm and settings"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8a7 7 0 1 1 .5 5M3 3v5h5"/></svg>Reset</button>
+    </div>
+  </div>
+</section>
 <input id="scrub" type="range" aria-label="Film position in frames" min="0" max="432" value="0" step="1">
 <div class="row">
   <button id="play" aria-pressed="false" disabled><svg viewBox="0 0 20 20"><path class="start" d="M4 2L18 10L4 18Z"/><path class="pause" d="M4 2h4v16H4z M12 2h4v16h-4z"/></svg><span>Play</span></button>
   <button id="sound" aria-label="Sound" aria-pressed="true" title="Sound (M)"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="on" d="M16 8q4 4 0 8M19 5q7 7 0 14"/><path class="off" d="M16 9l6 6m0-6l-6 6"/></svg></button>
   <output><b id="time">00.00</b><span> / 18.00 s</span></output>
-  <nav aria-label="Jump to shot"><button data-frame="0">01 &nbsp; Orbit</button><button data-frame="144">02 &nbsp; Iris</button><button data-frame="255">03 &nbsp; Charge</button><button data-frame="312">04 &nbsp; Jump</button></nav>
+  <nav aria-label="Jump to shot"><button data-frame="0">Inside</button><button data-frame="72">Orbit</button><button data-frame="144">Iris</button><button data-frame="247">Escape</button><button data-frame="312">Jump</button></nav>
   <button id="full" title="Full screen (F)" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6M9 21H3v-6"/></svg></button>
 </div>
 <footer>
@@ -58,10 +138,10 @@ main:fullscreen .row,main:fullscreen input{width:94%;margin-inline:auto}
   <div class="tools">
     <button id="save" hidden>Save frame</button>
     <select id="quality" aria-label="WebGPU bake quality">
-      <option value="proof">Lookdev · current frame · 960 × 416 · adaptive ≤4</option>
+      <option value="proof" selected>Lookdev · current frame · 960 × 416 · adaptive ≤4</option>
       <option value="still">Still · 1920 × 832 · adaptive ≤16</option>
       <option value="film">Fast film · 1200 × 520 · adaptive ≤4</option>
-      <option value="fine" selected>Film · 1440 × 624 · adaptive ≤8</option>
+      <option value="fine">Film · 1440 × 624 · adaptive ≤8</option>
       <option value="reference">Reference · current frame · 1920 × 832 · fixed 16</option>
     </select>
     <button id="bake" disabled>Render with Loft</button>
