@@ -1,0 +1,23 @@
+use stdlib::sdf::shape_detail::{chisel_plane,gravity_drape_fold,flexion_joint_join}
+pub schedule portrait(projection,lighting,drape,hearth,offering_pose,crown,brush_size,diagnostic) {
+  pass kiln_light reads [FrameUniform] writes [ShadowMap] {
+    draw("porcelain_sovereign_cast.wgsl","lightScreen","castLight",vertices:3,cull:none,
+      engine:"../../stdlib/engines/creature_shadow.wgsl",projection:projection,chisel:chisel_plane,locks:"../../stdlib/sdf/fluted_lock.wgsl",
+      roof:"../../stdlib/sdf/pagoda_roof.wgsl",crown:crown,
+      pose:offering_pose,flex:flexion_joint_join,
+      train:"../../stdlib/sdf/gathered_cloth.wgsl",drape:drape,fold:gravity_drape_fold,
+      face:"lib/kintsugi_lion_head.wgsl",body:"lib/kintsugi_sovereign.wgsl",shrine:"lib/kiln_deity.wgsl")
+  }
+  pass kiln_sculpt reads [FrameUniform,ShadowMap] writes [ColorHdr,Vis64,DepthBuf] {
+    draw("porcelain_sovereign.wgsl","screen","trace_creature",vertices:3,cull:none,blend:opaque,
+      engine:"../../stdlib/engines/creature_continuum.wgsl",projection:projection,chisel:chisel_plane,locks:"../../stdlib/sdf/fluted_lock.wgsl",
+      roof:"../../stdlib/sdf/pagoda_roof.wgsl",crown:crown,
+      pose:offering_pose,flex:flexion_joint_join,
+      train:"../../stdlib/sdf/gathered_cloth.wgsl",drape:drape,fold:gravity_drape_fold,
+      face:"lib/kintsugi_lion_head.wgsl",body:"lib/kintsugi_sovereign.wgsl",shrine:"lib/kiln_deity.wgsl",
+      diagnostic:diagnostic,analysis_src:"porcelain_sovereign_inspect.wgsl",
+      brush_size:brush_size,painting:"porcelain_sovereign_paint.wgsl",
+      hearth:hearth,lighting:lighting,noise:"../../stdlib/noise/value3.wgsl",pcf:"../../stdlib/field/vol_shadow_pcf.wgsl",finish:"../../stdlib/materials/kintsugi_porcelain.wgsl",
+      normals:if aov == normal { 1 } else { 0 })
+  }
+}

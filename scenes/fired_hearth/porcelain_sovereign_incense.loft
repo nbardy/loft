@@ -1,0 +1,18 @@
+target IncenseHdr: rgba16f view
+
+param smoke: f = 1.36 in 0.0..2.5
+param heat: f = 1.08 in 0.0..2.5
+param drift: f = 1.09 in 0.2..1.8
+pub fn hearth() -> rgb { [smoke,heat,drift] }
+
+pub schedule incense(controls,offering_pose) {
+  pass offering_smoke reads [FrameUniform, ColorHdr, Vis64] writes [IncenseHdr] {
+    draw("porcelain_sovereign_incense.wgsl","screen","offering",vertices:3,cull:none,
+      controls:controls,pose:offering_pose, noise:"../../stdlib/noise/value3.wgsl",
+      plume:"../../stdlib/lighting/incense.wgsl", enabled:if aov == beauty { 1 } else { 0 })
+  }
+  pass offering_resolve reads [IncenseHdr] writes [ColorHdr] {
+    draw("porcelain_sovereign_resolve.wgsl","screen","resolve_smoke",vertices:3,cull:none,
+      smooth_edges:if aov == beauty { 1 } else { 0 })
+  }
+}
