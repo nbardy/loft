@@ -408,8 +408,17 @@ fn fs_integrate(in: VsOut) -> @location(0) vec4f {
     return vec4f(textureLoad(tex_primary, vec2i(in.pos.xy), 0).rgb, 1.0) * 0.0625;
 }
 
+// A group is already premultiplied by its weight. Never divide by alpha
+// here. A single final sample in a 17-sample exposure is worth 1/17.
+@fragment
+fn fs_integrate_group(in: VsOut) -> @location(0) vec4f {
+    return textureLoad(tex_primary, vec2i(in.pos.xy), 0) * 0.0625;
+}
+
 @fragment
 fn fs_resolve_exposure(in: VsOut) -> @location(0) vec4f {
     let sum = textureLoad(tex_primary, vec2i(in.pos.xy), 0);
-    return vec4f(sum.rgb / max(0.0625, sum.a), 1.0);
+    // At least 1/16 for a single group or 17/256 for multiple groups.
+    // Rounding a partial group just above half-float white must stay finite.
+    return vec4f(min(sum.rgb / max(0.0625, sum.a), vec3f(65504.0)), 1.0);
 }
