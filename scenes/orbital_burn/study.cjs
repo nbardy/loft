@@ -14,7 +14,7 @@ async function compare({width,height,times}) {
       samples,quality,adaptive:quality===1 || quality===2,name:['Original ','Lookdev ','Adaptive ','Fixed '][quality]+samples,
       histogram:new Map(),total:0,energy:0,squared:0,peak:0,temporal:0,previous:new Int16Array(3*pixels)
     }))
-    const shot=t=>t<6?0:t<10.625?1:2
+    const shot=t=>t<3.0?0:t<6?1:t<10.625?2:3
     const psnr=mse=>mse===0?'∞':(10*Math.log10(255*255/mse)).toFixed(2)
     // Matched full-resolution frames and absolute RGB errors. The last
     // column in both sheets is the unmodified fixed 16-sample reference.

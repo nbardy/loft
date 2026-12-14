@@ -11,6 +11,7 @@
 {{TRANSPORT}}
 {{PLANET}}
 {{WAKE}}
+{{SPARKS}}
 @vertex fn screen(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
     return vec4f(array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[i],0,1);
 }
@@ -32,8 +33,12 @@ fn hullCandidate(eye:vec3f,rd:vec3f)->bool {
 var<private> starSum:vec4f;
 fn filmSample(uv:vec2f,t:f32)->FilmSample {
     setup(t);
-    fieldMotion=burn.y; // hinge radius × .79 radians is less than one world unit
+    setupDrive(t);
     let incoming=viewRay(uv);
+    if t<3.0 {
+        let light=intakeLight(incoming)+firelight(uv,incoming,1.e6,0.);
+        return FilmSample(light,vec3f(0.),0.,0.,0.,0.);
+    }
     let shock=waveGeometry(incoming);
     let rd=normalize(incoming+vec3f(shock.xy,0.));
     let eye=cam.eye-cam.position;
@@ -80,7 +85,7 @@ fn filmSample(uv:vec2f,t:f32)->FilmSample {
     let hit=region!=0.;
     if !hit {starSum+=vec4f(openStars.rgb*iris,openStars.a);}
     let travel=select(0.,depth,hit);
-    let plume=wake(uv,rd,depth,shock);
+    let plume=wake(uv,rd,depth,shock)+firelight(uv,rd,depth,region);
     // The refractive wave can sweep several pixels between the probes.
     // A radiance test alone misses a dark patch seen through the wave.
     let wave=select(0.,1.,shock.z>.012 || shock.w>.02);
@@ -103,11 +108,14 @@ fn legacyOffset(pixel:vec2u,i:i32,count:i32)->vec3f {
     options={{SETTINGS}}();
     chromeAmount={{POLISH}}();
     let samples=clamp(i32(options.x),1,16);
-    let clock=clamp(frame.eye.w,0.,18.);
+    let elapsed=clamp(frame.eye.w,0.,18.);
+    // A bare schedule has no interior plate. Use its entire opening shot
+    // for the exterior orbit, preserving the later iris and launch cues.
+    let clock=select(elapsed,3.0+.5*elapsed,bareFlight() && elapsed<6.);
     opaqueKey=true;
     // Keep the shutter within one edit so a cut is never a cross-dissolve.
-    let left=select(0.,select(6.,10.625,clock>=10.625),clock>=6.);
-    let right=select(5.99999,select(10.62499,18.,clock>=10.625),clock>=6.);
+    let left=select(select(0.,3.0,clock>=3.0),select(6.,10.625,clock>=10.625),clock>=6.);
+    let right=select(select(2.99999,5.99999,clock>=3.0),select(10.62499,18.,clock>=10.625),clock>=6.);
     let c=filmIntegrate(vec2u(px.xy),uv,1./size.y,clock,options.w/24.,
                         vec2f(left,right),samples,i32({{QUALITY}}()));
     var rgb=c.rgb;

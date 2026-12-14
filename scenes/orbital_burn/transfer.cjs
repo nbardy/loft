@@ -7,7 +7,7 @@ function computeTransfer({vertex,faces,ranges}) {
   const n=vertex.length/11, count=n*2, step=8
   const cells=new Int32Array(160*112*256)
   const positions=new Float32Array(n*6)
-  const transfer=new Uint8Array(count*step*2)
+  const transfer=new Uint8Array(count*step*poseHull.stops.length)
   const probes=32
   const links=new Int32Array(n*probes)
   const weights=new Float32Array(n*probes)
@@ -53,8 +53,8 @@ function computeTransfer({vertex,faces,ranges}) {
     }
     return -1
   }
-  for(let pose=0;pose<2;pose++) {
-    poseHull(vertex,ranges,pose,positions)
+  for(const [pose,[opening,pressure]] of poseHull.stops.entries()) {
+    poseHull(vertex,ranges,opening,positions,pressure)
     stamp()
     const offset=pose*count*step
     source.fill(0)

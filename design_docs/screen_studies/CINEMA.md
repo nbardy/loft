@@ -1,6 +1,6 @@
 # A freighter in two eras
 
-[Play Serenity · Orbital burn](orbital.html) · [Flight study and bake instructions](../../scenes/orbital_burn/README.md)
+[Play Serenity Ultra](serenity-ultra.html) · [Open Swarm lab](serenity-ultra.html#swarm) · [Original Orbital Burn](orbital.html) · [Flight study and bake instructions](../../scenes/orbital_burn/README.md)
 
 [Open the local gallery](index.html) · [Render graph](cinema.json) · [Retro build](retro.md) · [Modern build](modern.md) · [Portrait](portrait.md) · [Reference log](REFERENCES.md)
 

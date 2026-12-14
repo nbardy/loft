@@ -1,31 +1,31 @@
 // Software rushes. Keep the same camera, hinges, emission and launch trajectory
 // as camera.wgsl so an edit made in the preview maps to the final frame.
-function orbitCamera(t,width,height) {
+function orbitCamera(t,width,height,drive=driveAt(t)) {
   const {sin,cos,exp,min,max,PI,hypot}=Math
   const clamp=x=>max(0,min(x,1))
   const smooth=(l,r,t)=>{const u=clamp((t-l)/(r-l));return u*u*(3-2*u)}
-  const breath=.5+.5*cos(2.991993*(t-.85)), latch=smooth(7.4,10.25,t)
-  const pause=smooth(12.47,12.66,t)*(1-smooth(12.915,13.006,t))
-  const pulse=.15+.258*breath+.592*smooth(8.62,12.48,t)
-  const heat=clamp(pulse*(1-pause)+.122*pause+.66*smooth(12.935,13.09,t))
-  const opening=latch*(.96+.04*sin(8*t))+.032*breath*(1-latch)
-  const pilot=.072*smooth(8.93,10.48,t)+.566*smooth(10.63,12.5,t)
-  const power=smooth(12.961,13.38,t)
-  const thrust=pilot*(1-.88*pause)*(1-power)+power, launch=max(0,t-12.96)
+  const {heat,opening,thrust}=drive
+  const launch=max(0,t-12.96)
   const dz=launch*launch*(9+52*launch**3), orbit=.089*min(t,13)+.054*max(0,t-13)
   const sun=[-.73,.44*cos(orbit)+.567*sin(orbit),.567*cos(orbit)-.44*sin(orbit)]
   const norm=hypot(...sun)
-  const a=clamp(t/6)
+  const a=clamp((t-3.0)/3.0)
   let yaw=.64+1.369*a+.072*sin(PI*a), elevation=.445+.091*sin(PI*a)-.207*a
   let view=3.06-.32*smooth(-.6,6.4,t), range=7.87-.61*a
   let aim=[.069,.033,.066+.169*a], roll=-.065+.18*a
+  if (t<3.0) {
+    const q=t/3
+    yaw=PI; elevation=0; range=1
+    aim=[0,0,-1.19]; roll=-.17+.32*q
+    view=1.19+.52*q
+  }
   if (t>=6) {
     const u=clamp((t-6)/4.625)
-    yaw=-2.05-.616*u
-    elevation=.29+.064*sin(PI*u)
-    view=2.31-.69*sin(2.844*u)+.58*smooth(7.44,9.56,t)
+    yaw=-1.635-.694*u
+    elevation=.05+.217*u
+    view=1.36-.28*sin(PI*u)+.99*smooth(8.26,10.62,t)
     range=6.1
-    aim=[-.067,-.017,-1.48-.206*u]
+    aim=[-.011,-.017,-1.715-.713*u**3]
     roll=-.163+.238*u
   }
   if (t>=10.625) {
@@ -35,7 +35,7 @@ function orbitCamera(t,width,height) {
     elevation=.27-.138*u+.009*kick*sin(43*k)
     view=3.365+.938*u+.42*kick
     range=7.65+.44*u
-    aim=[-.165,.062,-1.03+.91*smooth(12.67,13.76,t)]
+    aim=[-.165,.062,-1.66+1.54*smooth(12.67,13.76,t)]
     roll=.129-.265*u+.027*kick*cos(58*k)
   }
   const tangent=view/range, side=[cos(yaw),0,-sin(yaw)]
@@ -52,7 +52,7 @@ function orbitCamera(t,width,height) {
     return [width*.5+s*(x*u[0]+y*u[1]+z*u[2]),height*.5-s*(x*v[0]+y*v[1]+z*v[2]),depth]
   }
   return {project,eye,sun:sun.map(x=>x/norm),scale:height/(tangent*project(0,0,0)[2]),
-          front,side,up,tangent,roll,orbit,heat,opening,thrust,dz}
+          front,side,up,tangent,roll,orbit,heat,opening,thrust,dz,drive}
 }
 
 function makePreview(canvas,weather,transfer) {
@@ -80,7 +80,8 @@ function makePreview(canvas,weather,transfer) {
   plume.width=canvas.width;plume.height=canvas.height
   const ink=plume.getContext('2d'), gas=ink.createImageData(plume.width,plume.height)
   function jet(c,t,start,power) {
-    const length=.025+.142*c.heat+4.08*c.thrust+c.dz
+    const ion=min(1,max(0,(c.thrust-.14)/.5))
+    const length=.025+.142*c.heat+4.08*c.thrust+1.38*(1-ion)*min(1,c.thrust/.14)**2+c.dz
     const end=c.project(0,0,-2.252-length)
     const dx=end[0]-start[0],dy=end[1]-start[1],span=Math.hypot(dx,dy)
     const axisX=dx/span,axisY=dy/span
@@ -116,6 +117,13 @@ function makePreview(canvas,weather,transfer) {
       pixels[i]=255*intensity*(1.39*core+.16*light+.18*mantle+.45*l*mantle)
       pixels[i+1]=255*intensity*(1.65*core+.68*light+.42*mantle)*(1-.46*l)
       pixels[i+2]=255*intensity*(1.75*core+1.43*light+1.17*mantle)
+      // The red-hot pilot turns white and then blue as the throat opens.
+      if(ion<1) {
+        const ember=intensity*255*(1-ion)
+        pixels[i]=ion*pixels[i]+ember*(2.43*core+1.34*light+.54*mantle)
+        pixels[i+1]=ion*pixels[i+1]+ember*(1.36*core+.26*light+.07*mantle)
+        pixels[i+2]=ion*pixels[i+2]+ember*(.31*core+.043*light)
+      }
       pixels[i+3]=255
     }
     ink.putImageData(gas,0,0,left,top,right-left,bottom-top)
@@ -164,8 +172,9 @@ function makePreview(canvas,weather,transfer) {
     }
     if (power>0) {
       jet(c,t,nozzle,power)
-      glow(nozzle,84,84,1.5*power)
-      glow(nozzle,186,4.4,1.05*power,'171,240,255')
+      const hue=c.thrust<.25?'255,82,9':'137,220,255'
+      glow(nozzle,84,84,1.5*power,hue)
+      glow(nozzle,186,4.4,1.05*power,hue)
     }
     glow(origin,1024,672,.93*flash)
     glow(origin,235,235,4*flash,'215,245,255')
@@ -179,8 +188,9 @@ function makePreview(canvas,weather,transfer) {
   return function draw(t,chrome=0) {
     const c=orbitCamera(t,canvas.width,canvas.height)
     c.chrome=chrome
-    horizon(ctx,t,c)
-    if (t<14.48) {
+    if(t<3.0) drawChamber(ctx,c)
+    else horizon(ctx,t,c)
+    if (t>=3.0 && t<14.48) {
       ctx.save()
       ctx.globalAlpha=min(1,(14.48-t)/.18)
       drawHull(ctx,t,c)

@@ -6,7 +6,7 @@ canvas.width=1200
 canvas.height=520
 const fps=24, count=18*fps, cuts=[...document.querySelectorAll('[data-frame]')]
 const notes=text=>{ $('status').textContent=text }
-let chromeFinish=0
+let chromeFinish=0, exploring=false
 let weather, preview, audio, score, gain, source, clockStart, playing=false, muted=false
 let frame=0, shown=-1, first=true, rendering=false, cancel=false, film=null, still=null
 const cache=new Map()
@@ -30,6 +30,7 @@ function message() {
   else notes('Mesh preview  ·  4× AA  ·  Baked bounce')
 }
 function time(i) {
+  $('population').textContent=driveAt(i/fps).ids.length
   $('scrub').value=i
   $('scrub').style.setProperty('--pct',100*i/count+'%')
   $('time').textContent=(i/fps).toFixed(2).padStart(5,'0')
@@ -62,7 +63,7 @@ function draw(i) {
 // Preserve the exact camera time when comparing the two finishes.
 const takes=[{},{}]
 function finish(value) {
-  if (rendering || !preview || value===chromeFinish) return
+  if (exploring || rendering || !preview || value===chromeFinish) return
   takes[chromeFinish]={film,still,index:frame}
   clearCache()
   chromeFinish=value
@@ -76,7 +77,7 @@ function finish(value) {
   if(still) {
     const selected=still
     createImageBitmap(selected).then(bitmap=>{
-      if(still===selected) display(bitmap)
+      if(!exploring && still===selected) display(bitmap)
       bitmap.close()
     })
     notes('Loft still  /  '+screenCanvas.width+' × '+screenCanvas.height)
@@ -94,7 +95,7 @@ function stop() {
   playLabel()
 }
 function seek(i) {
-  if (!preview || rendering) return
+  if (exploring || rendering || !preview) return
   stop()
   first=false
   if (still) {still=null; shown=-1; message(); $('save').hidden=!film}
@@ -122,7 +123,7 @@ function enableAudio() {
   return audio.resume()
 }
 async function play() {
-  if(!preview || rendering) return
+  if(!preview || rendering || exploring) return
   if(playing) {stop();return}
   const resume=enableAudio()
   if(!score) score=bakeScore(audio)
@@ -156,7 +157,7 @@ $('scrub').oninput=e=>seek(+e.target.value)
 cuts.forEach(el=>el.onclick=()=>seek(+el.dataset.frame))
 document.addEventListener('visibilitychange',()=>{ if(document.hidden && playing) stop() })
 document.addEventListener('keydown',e=>{
-  if(e.metaKey||e.ctrlKey||e.altKey||e.target.tagName==='SELECT')return
+  if(exploring||e.metaKey||e.ctrlKey||e.altKey||e.target.tagName==='SELECT')return
   switch(e.code){
     case 'Space': play();break
     case 'KeyM': mute();break
@@ -182,7 +183,7 @@ $('save').onclick=async()=>{
   if(!blob) return
   const link=document.createElement('a')
   link.href=URL.createObjectURL(blob)
-  link.download='Serenity-'+String(Math.min(count-1,frame)).padStart(4,'0')+(blob.type==='image/webp'?'.webp':'.png')
+  link.download='Serenity-Ultra-'+String(Math.min(count-1,frame)).padStart(4,'0')+(blob.type==='image/webp'?'.webp':'.png')
   link.click()
   setTimeout(()=>URL.revokeObjectURL(link.href),10000)
 }
@@ -195,7 +196,7 @@ $('bake').onclick=async()=>{
   clearCache()
   $('bake').textContent='Cancel'
   $('save').hidden=true
-  for(const el of [...cuts,$('retro'),$('chrome'),$('quality'),$('scrub'),$('play')]) el.disabled=true
+  for(const el of [...cuts,$('retro'),$('chrome'),$('quality'),$('scrub'),$('play'),$('lab')]) el.disabled=true
   const quality=$('quality').value
   const single=quality!=='film' && quality!=='fine'
   const [w,h,samples]={proof:[960,416,4],still:[1920,832,16],reference:[1920,832,16],
@@ -235,7 +236,7 @@ $('bake').onclick=async()=>{
     rendering=false
     $('bake').textContent='Render with Loft'
     $('save').hidden=!film && !still
-    for(const el of [...cuts,$('retro'),$('chrome'),$('quality'),$('scrub'),$('play')]) el.disabled=false
+    for(const el of [...cuts,$('retro'),$('chrome'),$('quality'),$('scrub'),$('play'),$('lab')]) el.disabled=false
     time(frame)
     if(!still) draw(frame)
     else if(cancel || !single) {
@@ -246,17 +247,43 @@ $('bake').onclick=async()=>{
     playLabel()
   }
 }
+// Lab owns a separate simulation. A visit cannot mutate the film, the
+// stored stereo buffer or either finish's rendered frames.
+function enterLab() {
+  if(rendering || !preview) return false
+  stop()
+  exploring=true
+  shown=-1
+  screenCanvas.width=1200
+  screenCanvas.height=520
+  return true
+}
+function showChamber(t,drive) {
+  const c=orbitCamera(1.66+.22*Math.sin(t*.29),1200,520,drive)
+  drawChamber(screen2d,c)
+  return c
+}
+function leaveLab() {
+  exploring=false
+  time(frame)
+  if(!still) {draw(frame);return}
+  const selected=still
+  createImageBitmap(selected).then(bitmap=>{
+    if(!exploring && still===selected) display(bitmap)
+    bitmap.close()
+  })
+}
 async function boot(){
   weather=packWeather(await unpack(data.weather))
   preview=makePreview(canvas,weather,await unpack(data.transfer))
-  frame=32
+  frame=247
   time(frame)
   draw(frame)
   message()
-  $('play').disabled=$('bake').disabled=false
+  $('play').disabled=$('bake').disabled=$('lab').disabled=false
   if(!navigator.gpu) {
     $('quality').hidden=$('bake').hidden=true
     notes('Mesh preview · 4× AA · Open in a WebGPU browser for the full render.')
   }
 }
-boot().catch(e=>{notes(e.message);console.error(e)})
+const ready=boot().catch(e=>{notes(e.message);console.error(e)})

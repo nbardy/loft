@@ -24,7 +24,9 @@ async function makeFilm({plan,slots}, weather, width, height, samples, chrome=0,
     const params=buffer(controls.byteLength,B.STORAGE|B.COPY_DST,controls)
     const buffers={
       Weather:buffer(weather.byteLength,B.STORAGE|B.COPY_DST,weather),
-      HullBounce:buffer(128*128*128*4,B.STORAGE)
+      HullBounce:buffer(128*128*128*4,B.STORAGE),
+      Swarm:buffer(4096,B.STORAGE|B.COPY_DST),
+      Chamber:buffer(2048*512*4,B.STORAGE|B.COPY_DST,chamberMap())
     }
     const pitch=Math.ceil(width/64)*256
     const guidePitch=Math.ceil(width/32)*256
@@ -43,6 +45,7 @@ async function makeFilm({plan,slots}, weather, width, height, samples, chrome=0,
     }
     views.HdrSample=views.ColorHdr
     const passes=[]
+    let rebindSwarm
     for (const {Authored:p} of plan.passes) {
       const label=p.label, module=device.createShaderModule({label,code:plan.modules[p.module].wgsl})
       const cs=p.run.Compute, fs=p.run.FullScreen
@@ -54,12 +57,15 @@ async function makeFilm({plan,slots}, weather, width, height, samples, chrome=0,
       // Only the flight entry point reads group 0. Other stages still need
       // an empty group in slot zero because their textures live in slot one.
       const globals=label==='flight' ? [{binding:0,resource:{buffer:uniform}},{binding:2,resource:{buffer:params}}] : []
-      const resources=[...p.bindings,...(p.named_bindings||[])].map(([group,binding,key])=>{
+      const resources=()=>[...p.bindings,...(p.named_bindings||[])].map(([group,binding,key])=>{
         if (group!==1 || !(views[key] || buffers[key])) throw Error('Unexpected shader input '+key)
         return {binding,resource:views[key]||{buffer:buffers[key]}}
       })
-      const groups=[globals,resources].map((entries,index)=>
+      const groups=[globals,resources()].map((entries,index)=>
         device.createBindGroup({layout:program.getBindGroupLayout(index),entries}))
+      if(label==='flight') rebindSwarm=()=>{
+        groups[1]=device.createBindGroup({layout:program.getBindGroupLayout(1),entries:resources()})
+      }
       passes.push({program,groups,cs,fs,target})
     }
     let baked=false
@@ -74,17 +80,46 @@ async function makeFilm({plan,slots}, weather, width, height, samples, chrome=0,
       }
       new Float32Array(frame)[35]=t
       device.queue.writeBuffer(uniform,0,frame)
-      const enc=device.createCommandEncoder()
+      const swarm=packSwarm(t,width,height)
+      if(swarm.byteLength>buffers.Swarm.size) {
+        // Grow only the streaming table, preserving the expensive hull bake.
+        buffers.Swarm.destroy()
+        buffers.Swarm=buffer(2**Math.ceil(Math.log2(swarm.byteLength)),B.STORAGE|B.COPY_DST)
+        rebindSwarm()
+      }
+      device.queue.writeBuffer(buffers.Swarm,0,swarm)
+      let enc=device.createCommandEncoder()
       for (const {program,groups,cs,fs,target} of passes) {
         if (cs && baked) continue
-        const pass=cs ? enc.beginComputePass() : enc.beginRenderPass({colorAttachments:[
-          {view:views[target],loadOp:'clear',storeOp:'store',clearValue:[0,0,0,1]}
-        ]})
-        pass.setPipeline(program)
-        groups.forEach((group,index)=>pass.setBindGroup(index,group))
-        if (cs) pass.dispatchWorkgroups(...cs.extent.Groups)
-        else pass.draw(fs.targets.vertices)
-        pass.end()
+        // A dense spark field plus a full 16-sample still can lose the
+        // device on Metal in one draw. Bound each submission, keeping
+        // pixel coordinates, the HDR target and the final bloom intact.
+        const fieldInView=t>=3 && t<14.575
+        const budget=fieldInView && quality>=2 ? 128*1024 : 1024*1024
+        const tiled=target==='ColorHdr' && width*height*n>budget
+        const rows=tiled ? 32 : height
+        const cols=tiled ? 32*Math.max(1,Math.floor(budget/(32*rows*n))) : width
+        for(let y=0;y<height;y+=rows) for(let x=0;x<width;x+=cols) {
+          const first=x===0 && y===0
+          // Submit the independent indirect bake before the first tile.
+          if(!first || (tiled && !baked)) {
+            device.queue.submit([enc.finish()])
+            await device.queue.onSubmittedWorkDone()
+            if(problem) throw problem
+            enc=device.createCommandEncoder()
+          }
+          const pass=cs ? enc.beginComputePass() : enc.beginRenderPass({colorAttachments:[
+            {view:views[target],loadOp:first?'clear':'load',storeOp:'store',clearValue:[0,0,0,1]}
+          ]})
+          pass.setPipeline(program)
+          groups.forEach((group,index)=>pass.setBindGroup(index,group))
+          if(cs) pass.dispatchWorkgroups(...cs.extent.Groups)
+          else {
+            if(tiled) pass.setScissorRect(x,y,Math.min(cols,width-x),Math.min(rows,height-y))
+            pass.draw(fs.targets.vertices)
+          }
+          pass.end()
+        }
       }
       enc.copyTextureToBuffer({texture:images.Swapchain},{buffer:cpu,bytesPerRow:pitch},[width,height])
       if(inspect) enc.copyTextureToBuffer({texture:images.ColorHdr},

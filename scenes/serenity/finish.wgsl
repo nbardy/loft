@@ -38,11 +38,18 @@ fn lettering(uv:vec2f)->f32 {
 }
 fn reactorHue()->vec3f {
     let amber=mix(vec3f(1.,.125,.014),vec3f(1.,.379,.049),smoothstep(.15,.408,burn.z));
-    return mix(amber,vec3f(.292,.701,1.),smoothstep(.455,.985,burn.z+.317*burn.w));
+    return mix(amber,vec3f(.145,.808,1.),smoothstep(.455,.985,burn.z+.317*burn.w));
 }
 fn reactorPower()->f32 {
     // Give the idle breath its own dynamic range. Reserve blue for thrust.
     return .104+7.49*sq(smoothstep(.127,.438,burn.z))+9.4*smoothstep(.441,1.,burn.z)+11.*burn.w;
+}
+// The heat belongs to the fixed chamber. Sample the two adjacent vents
+// in world azimuth, including across the -pi/pi seam on the port side.
+fn chamberLight(xy:vec2f)->f32 {
+    let sector=atan2(xy.y,xy.x)/sectorPitch;
+    let j=i32(floor(sector));
+    return mix(flyLight[j&7],flyLight[(j+1)&7],smoothstep(0.,1.,fract(sector)));
 }
 fn reflectedHeat(p:vec3f,n:vec3f,v:vec3f,base:vec3f,metal:f32)->vec3f {
     // The nearest patch of drum lights the inside of each stave. Treat the
@@ -55,31 +62,47 @@ fn reflectedHeat(p:vec3f,n:vec3f,v:vec3f,base:vec3f,metal:f32)->vec3f {
     let lobe=reflect(-v,n);
     let diffuse=saturate(.066+.934*dot(n,light));
     let gloss=pow(saturate(dot(lobe,light)),8.)*metal;
-    let drum=reactorPower()*(.267*diffuse+.149*gloss)/(1.+23.*d2);
+    let flux=chamberLight(p.xy);
+    let energy=.19*reactorPower()+(1.1+3.7*flyPressure)*flux;
+    let drum=energy*(.29*diffuse+.22*gloss)/(1.+17.*d2);
     let jet=vec3f(0,0,-2.252-.42*burn.w)-p;
     let range2=dot(jet,jet);
     let dir=jet*inverseSqrt(range2+.001);
-    let flame=burn.w*(9.5*saturate(.055+dot(n,dir))+16.*metal*pow(saturate(dot(lobe,dir)),11.))/(1.+3.5*range2);
+    let flame=burn.w*(6.5*saturate(.055+dot(n,dir))+10.*metal*pow(saturate(dot(lobe,dir)),11.))/(1.+3.5*range2);
     let reflectance=mix(base,vec3f(.144,.132,.119),.51*metal);
-    return reflectance*reactorHue()*(drum+flame)*smoothstep(.978,1.32,-p.z);
+    let outflow=emberLight.xyz-p;
+    let range=dot(outflow,outflow);
+    let lamp=outflow*inverseSqrt(.001+range);
+    let spill=emberLight.w*(2.4*saturate(dot(n,lamp))+5.*metal*pow(saturate(dot(lobe,lamp)),13.))/(1.+4.*range);
+    return reflectance*(reactorHue()*(drum+flame)+vec3f(1.,.105,.012)*spill)*smoothstep(.978,1.32,-p.z);
 }
-// Transfer the geometric normal into the etched plate's rest basis and
-// carry its perturbed normal back to the lit pose after texturing.
-fn staveNormal(n:vec3f,axis:f32,angle:f32)->vec3f {
+// For a radial shear followed by rotation the normal goes through
+// inverse transpose. Undo the rotation first on the way into the chart.
+fn staveNormal(n:vec3f,axis:f32,slope:f32,toRest:bool)->vec3f {
     let a=rot(n.xy,-axis);
-    let rt=rot(vec2f(a.x,-n.z),angle);
-    return vec3f(rot(vec2f(rt.x,a.y),axis),-rt.y);
+    var rt=vec2f(a.x,-n.z);
+    if toRest {
+        rt=rot(rt,.79*burn.y);
+        rt.y+=slope*rt.x;
+    } else {
+        rt.y-=slope*rt.x;
+        rt=rot(rt,-.79*burn.y);
+    }
+    return normalize(vec3f(rot(vec2f(rt.x,a.y),axis),-rt.y));
 }
 fn pigment(hit:vec3f,normal:vec3f,v:vec3f,region:f32,fp:f32)->Coat {
     var p=hit;
     var n=normal;
     var id=region;
     var axis=0.;
+    var slope=0.;
     if region>20. {
         axis=staveAxis(hit.xy);
         let rest=closedStave(hit,axis);
         p=vec3f(rot(rest.xy,axis),-rest.z);
-        n=staveNormal(normal,axis,.79*burn.y);
+        let station=rest.z-journal.y;
+        if station>0. && station<.84 {slope=.1*flyPressure*bowRate*cos(bowRate*station);}
+        n=staveNormal(normal,axis,slope,true);
         id=region-20.;
     }
     let flight=any(burn!=vec4f(0.));
@@ -120,15 +143,23 @@ fn pigment(hit:vec3f,normal:vec3f,v:vec3f,region:f32,fp:f32)->Coat {
         return Coat(vec3f(.04,.05,.06),n,.32,.61,vec3f(3.7,3.24,2.76)*strip);
     }
     if id==7. && flight {
-        let station=-p.z-1.354;
-        let pulse=.75+.25*cos(25.7*station-7.61*burn.x);
-        let face=length(p.xy);
-        let end=smoothstep(2.132,2.226,-p.z);
-        let segment=.79+.21*cos(24.*atan2(p.y,p.x));
-        let lens=1.14+.49*cos(176.*face)+1.41*exp(-57.*face);
-        let intensity=mix(pulse*segment*(.74+.47*med),lens,end);
-        let light=reactorPower()*intensity*reactorHue();
-        return Coat(vec3f(.131,.049,.012),n,.391,.444,light);
+        if -p.z>2.23 {
+            let face=length(p.xy);
+            let lens=.62+.23*cos(176.*face)+1.08*exp(-57.*face);
+            return Coat(vec3f(.131,.049,.012),n,.391,.444,lens*reactorPower()*reactorHue());
+        }
+        // Keep the pane darker than the points visible behind it. The
+        // reflected sky and staves supply the hard grazing highlights.
+        let flux=chamberLight(p.xy);
+        let grazing=pow(1.-saturate(dot(n,v)),3.);
+        let smoke=grain3(p*vec3f(13.,13.,5.)+vec3f(0.,0.,.28*burn.x));
+        let amber=vec3f(1.,.326,.049);
+        let tint=mix(amber,vec3f(.089,.678,1.),smoothstep(.22,.86,burn.w));
+        let pulse=.78+.22*cos(21.*(-p.z-1.354)-5.8*burn.x+2.*smoke);
+        let light=tint*(.015+.21*flux*flux+.097*burn.w)*(.55+.62*smoke)*pulse;
+        let rim=tint*grazing*(.047+.16*flux);
+        let glass=vec3f(.021,.015,.011)+.014*tint;
+        return Coat(glass,normalize(n+.007*bump),.146+.063*med,.44,light+rim);
     }
     if id==7. {
         let profile=1.-.74*smoothstep(.23,.36,abs(p.z+1.701));
@@ -293,7 +324,56 @@ fn pigment(hit:vec3f,normal:vec3f,v:vec3f,region:f32,fp:f32)->Coat {
     }
     let tilt=vec3f(sign(u.y-.5),.437,sign(u.x-.5));
     var sn=normalize(n+.098*bump+.114*d*(folded-seam)*tilt);
-    if region>20. {sn=staveNormal(sn,axis,-.79*burn.y);}
+    if region>20. {
+        // Cut the service slots and wear stripes in the unbent plate.
+        let local=rot(p.xy,-axis);
+        let face=length(local)-lanternWidth(-p.z);
+        let edge=.38268343*local.x-.92387953*abs(local.y);
+        let tangent=vec3f(-sin(axis),cos(axis),0.);
+        // Segment the shoulder fins and runners along the closed plate.
+        // The seam slope turns with the same shear as the rivets.
+        let shoulder=rot(s.xy,-.947);
+        let runner=vec2f(s.x-.218+.056*smoothstep(1.9,2.33,-s.z),s.y+.513-.235*sq(s.z+1.28));
+        let shoe=id==1. && abs(runner.x)<.048 && abs(runner.y)<.036;
+        let fin=id==2. && abs(shoulder.y)<.053 && abs(shoulder.x-.437+.24*sq(s.z+1.63))<.037;
+        if shoe || fin {
+            let run=select((-s.z-1.545)/.132,(-s.z-1.353)/.16,shoe);
+            let lip=fract(run)-.5;
+            let slot=smoothstep(.406,.482,abs(lip));
+            let groove=1.-smoothstep(.004,.009+fp,abs(select(shoulder.x-.437+.24*sq(s.z+1.63),runner.y,shoe)));
+            let mask=max(slot,groove)*(1.-smoothstep(.009,.026,fp));
+            let painted=abs(floor(run)-select(3.,4.,shoe))<.5;
+            base=mix(base,vec3f(.39,.061,.017),select(0.,.82,painted));
+            base=mix(base,vec3f(.033,.038,.046),.87*mask);
+            sn=normalize(sn+vec3f(0.,0.,.22*mask*sign(lip)));
+            rough=mix(rough,.28,.42);
+        }
+        if id==1. && abs(face)<.013 && abs(p.z+1.533)<.151 {
+            let stripe=1.-smoothstep(.005,.007+fp,abs(edge-.093));
+            base=mix(base,vec3f(.52,.071,.019),stripe*(.93-.46*grease));
+            metal=mix(metal,.32,stripe);
+        }
+        if id==2. && face>.016 && abs(local.y)<.022 && abs(p.z+1.583)<.068 {
+            let ventRow=fract((-p.z-1.516)/.027)-.5;
+            let cut=(1.-smoothstep(.18,.24+fp*12.,abs(ventRow)))*(1.-smoothstep(.003,.012,fp));
+            base*=1.-.83*cut;
+            sn=normalize(sn+vec3f(0.,0.,.28*sign(ventRow)*cut));
+        }
+        if id==3. && abs(face+.031)<.007 {
+            let line=fract((-p.z-1.486-.4*edge)/.078);
+            let tread=smoothstep(.02,.09,line)*(1.-smoothstep(.29,.36,line));
+            let relief=tread*(1.-smoothstep(.008,.021,fp));
+            base=mix(base,vec3f(.204,.197,.167)*(.71+.33*med),relief);
+            rough-=.112*relief;
+            sn=normalize(sn+.21*relief*sign(local.y)*tangent);
+        }
+        if id==4. {
+            base=mix(base,vec3f(.52,.202,.063),.59);
+            rough=.215+.12*grease;
+            metal=.87;
+        }
+        sn=staveNormal(sn,axis,slope,false);
+    }
     if rear {
         if flight {glow+=reflectedHeat(hit,sn,v,base,metal);}
         else {glow+=vec3f(.096,.032,.002)*exp(-8.*abs(p.z+1.637))*(.75+.25*low);}

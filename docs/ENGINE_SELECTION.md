@@ -18,7 +18,7 @@ For material iteration, start with [`micro_studio`](../scenes/smoke_moss_study.l
 
 Specialized schedules include [`Reference`](../stdlib/engines/reference.loft) for finite-depth RGB transport, [`SpectralCaustic`](../stdlib/engines/spectral_caustic.loft) for dispersion and [`Woodblock`](../stdlib/engines/woodblock.loft) for ink rendering.
 
-The [orbital film](../scenes/orbital_burn/main.loft) owns its camera, field traversal and drive effects. It imports [field lighting](../stdlib/render/field_transport.wgsl) and film presentation. The [Apex comparison](../stdlib/engines/loft_apex_merged.loft) references shaders under [the shootout scene](../scenes/meta_engine_shootout/). Include those dependencies when forking it.
+Start with the [offline Serenity Ultra player](../design_docs/screen_studies/serenity-ultra.html) for the moving drive or open [Swarm lab](../design_docs/screen_studies/serenity-ultra.html#swarm) to experiment with a live emitter. Its [build script](../scenes/orbital_burn/README.md#reproduce) supplies the weather, chamber and time-varying swarm tables. The [orbital film](../scenes/orbital_burn/main.loft) owns its camera, field traversal and drive effects. It imports [field lighting](../stdlib/render/field_transport.wgsl) and film presentation. The [Apex comparison](../stdlib/engines/loft_apex_merged.loft) references shaders under [the shootout scene](../scenes/meta_engine_shootout/). Include those dependencies when forking it.
 
 ## Two speeds for the same field
 
