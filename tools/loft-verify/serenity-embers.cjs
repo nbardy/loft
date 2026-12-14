@@ -9,6 +9,8 @@ const out='out/embers'
 
 async function capture(browser,path,name) {
   const page=await browser.newPage()
+  page.setDefaultTimeout(120000)
+  page.on('console',msg=>{if(msg.type()==='error') console.error(msg.text().slice(0,512))})
   await page.addInitScript(()=>Object.defineProperty(navigator,'gpu',{value:undefined}))
   const errors=[]
   page.on('pageerror',error=>errors.push(error))
@@ -62,6 +64,30 @@ async function capture(browser,path,name) {
     }
     return {frames,still,sheet:board.toDataURL('image/webp',.95)}
   })
+  if(name==='after') {
+    // Freeze the same population, lens, heat and pixel grid for both renders.
+    // Only remove the strike records, so this isolates the leaked light.
+    const {plain,lit,marks,changed}=await page.evaluate(()=>{
+      const chamber=makeChamber()
+      for(let i=0;i<364;i++) chamber.step({spawnRate:116,speed:.8,radius:.125,pull:.035,echoes:false})
+      const drive=chamber.sample(), {impacts}=drive
+      const lens=orbitCamera(1.66+.22*Math.sin(.29*drive.time),1200,520,drive)
+      const ctx=canvas.getContext('2d')
+      drive.impacts=[]
+      drawChamber(ctx,lens)
+      const a=ctx.getImageData(0,0,1200,520).data, plain=canvas.toDataURL('image/webp',.95)
+      drive.impacts=impacts
+      drawChamber(ctx,lens)
+      const b=ctx.getImageData(0,0,1200,520).data, lit=canvas.toDataURL('image/webp',.95)
+      let changed=0
+      for(let j=0;j<a.length;j+=4) if(b[j]-a[j]>8 || b[j+2]-a[j+2]>8) changed++
+      return {plain,lit,marks:impacts.length,changed}
+    })
+    if(!marks || !changed) throw Error('No visible impact on the quartz')
+    console.log('Ripple, tick 364', {marks,changed})
+    for(const [key,image] of Object.entries({plain,lit}))
+      writeFileSync(out+'/quartz-'+key+'.webp',Buffer.from(image.split(',')[1],'base64'))
+  }
   await page.close()
   if(errors.length) throw new AggregateError(errors,'Playback failed')
   if(!sheet.startsWith('data:image/webp;base64,')) throw Error('WebP encoding unavailable')

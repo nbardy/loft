@@ -4,6 +4,8 @@ The imagined listener is in the hull. Vibrations reach this listener on the pict
 
 ## Playback
 
+The gallery movies contain the encoded stereo mix. Native playback uses the media clock and pauses both tracks together. The player uses the following Web Audio path for a procedural build, an on-demand Loft film or a browser without AV1 support.
+
 Load [fireflies.js](fireflies.js), create the shared sampler with `const driveAt = makeFireflies()`, then load [sound.js](sound.js) as a classic browser script. On a user gesture, resume an AudioContext and call `bakeScore(ctx)` once. The resulting stereo AudioBuffer holds 864,000 frames at 48 kHz. To seek, stop the previous source, connect a fresh AudioBufferSourceNode to the same buffer and call `source.start(when, offsetSeconds)`. Use the context clock to advance the picture from that offset.
 
 For the matching 16-bit interleaved PCM file, run this from the repository root.
@@ -36,4 +38,4 @@ A few milliseconds of filtered turbulence drive two damped modes near 1.09 and 2
 
 Measure the decoded 48 kHz stereo mix across the chamber (0–3 s), hush (12.55–12.95 s) and ignition (13–14.3 s). Compare mono RMS and channel peaks, then listen for distinct short attacks as the wave spreads and a clean break before ignition. The final scale uses one gain for the full 18 seconds, targeting a sample peak of 0.825 before encoding.
 
-In the generated 16-bit WAV, the mono RMS was 0.05091 inside the chamber, 0.00050 during the hush and 0.19946 at ignition. The left and right peaks were 0.8226 and 0.8250. The mix measured −20.6 LUFS integrated and −1.7 dBTP. The crest factor was 12.9 dB over the opening, 12.0 dB over the jump and 19.2 dB over the whole film, which includes the hush. The decoded AAC preview peaked at −1.8 dBTP. A listening pass on the final mix remains open. In Swarm lab, **Crackle** or M enables a separate live pickup. It follows the total light in the existing meter updates, at most ten updates per second on WebGPU. Each update scatters up to 22 grains across 100 ms. This keeps the particle data on the GPU. The film uses exact per-ember onsets from the recorded swarm.
+In the generated 16-bit WAV, the mono RMS was 0.05092 inside the chamber, 0.00050 during the hush and 0.19946 at ignition. The left and right peaks were 0.8226 and 0.8250. The mix measured −20.6 LUFS integrated and −1.7 dBTP. The crest factor was 13.2 dB over the opening, 12.0 dB over the jump and 19.2 dB over the whole film, which includes the hush. The decoded AAC track in the weathered 48 fps movie peaked at −1.7 dBTP. A listening pass on the final mix remains open. In Swarm lab, **Crackle** or M enables a separate live pickup. It follows the total light in the existing meter updates, at most ten updates per second on WebGPU. Each update scatters up to 22 grains across 100 ms. This keeps the particle data on the GPU. The film uses exact per-ember onsets from the recorded swarm.

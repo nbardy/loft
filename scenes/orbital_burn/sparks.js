@@ -15,8 +15,15 @@ function packSwarm(t,w,h) {
   const times=[-.00875,0,.00875].map(dt=>min(cuts[cut+1]-.00001,max(cuts[cut],t+dt)))
   const cameras=times.map(at=>orbitCamera(at,w,h))
   const slots=new Map()
-  for(const c of cameras) for(const id of c.drive.ids)
-    if(!slots.has(id)) slots.set(id,slots.size)
+  for(const {drive} of cameras) {
+    for(const id of drive.ids) if(!slots.has(id)) slots.set(id,slots.size)
+    // Set the top bit only on render records. A mark never acquires a
+    // phase, sends a message, or increments the living population.
+    for(const hit of drive.impacts) {
+      const tag=0x80000000+hit.id
+      if(!slots.has(tag)) slots.set(tag,slots.size)
+    }
+  }
   const count=slots.size, stride=16+8*count, words=Math.ceil(count/32)
   const occupied=8+3*stride, masks=occupied+512
   // One ID per slot, outside the interpolated knots. Retirements shift
@@ -37,6 +44,10 @@ function packSwarm(t,w,h) {
       const row=base+16+8*slots.get(state.ids[j])
       packed.set(state.motes.subarray(8*j,8*j+8),row)
     }
+    for(const {id,x,y,z,age} of state.impacts) {
+      const r=Math.hypot(x,y), slope=(.075+.528*(-z-1.354)/.845)/.845
+      packed.set([x,y,z,1,x/r,y/r,-slope,age],base+16+8*slots.get(0x80000000+id))
+    }
   }
   for(let i=0;i<count;i++) {
     let x0=32,y0=16,x1=-1,y1=-1
@@ -53,7 +64,8 @@ function packSwarm(t,w,h) {
       const energy=packed[j+3], lava=packed[j+7]
       const q=c.project(packed[j],packed[j+1],packed[j+2])
       if(q[2]<=0) continue
-      const trail=sparkTrail(bits[tags+i],energy,lava)
+      const strike=bits[tags+i]>=0x80000000
+      const trail=strike?0:sparkTrail(bits[tags+i],energy,lava)
       const b=c.project(packed[j]-trail*packed[j+4],packed[j+1]-trail*packed[j+5],packed[j+2]-trail*packed[j+6])
       const zoom=h/(c.tangent*q[2])
       const growth=.92+.37*Math.sqrt(c.drive.pressure)+.46*lava
@@ -61,7 +73,8 @@ function packSwarm(t,w,h) {
       // The slab shifts the line of sight by at most its thickness
       // perpendicular to the ray. Cover its projection at the bin edge.
       const refraction=times[k]>=3 && !lava ? zoom*.012 : 0
-      const pad=times[k]<3 ? 13*min(4.25*h/520,max(1.35*h/520,.00512*zoom))+4
+      const pad=strike ? 14*min(11*h/520,max(2.4*h/520,.020*zoom))+4
+        : times[k]<3 ? 13*min(4.25*h/520,max(1.35*h/520,.00512*zoom))+4
         : 6*radius+refraction+5+h*((times[k]>=13 && times[k]<14)?.15:.003)
       x0=min(x0,max(0,floor(32*(min(q[0],b[0])-pad)/w)))
       x1=max(x1,min(31,floor(32*(max(q[0],b[0])+pad)/w)))
@@ -189,14 +202,16 @@ function drawChamber(ctx,c) {
   for(let p=0;p<w*h;p++) {
     const a=angle[p]-scroll, k=a*8|0
     const y=rows[radius[p]], row=y|0,fv=y-row
-    const j=row*2048+((a*2048)&2047)
-    const rgb=map[j], next=map[j+2048]
+    const x=a*2048,ix=x|0,fx=x-ix
+    const j=row*2048+(ix&2047), l=row*2048+((ix+1)&2047)
+    const rgb=map[j], next=map[j+2048], side=map[l], corner=map[l+2048]
+    const p0=(1-fv)*(1-fx),p1=fv*(1-fx),p2=(1-fv)*fx,p3=fv*fx
     const s=sectors[k&7]+(sectors[(k+1)&7]-sectors[k&7])*(a*8-k)
     const f=heat[radius[p]]*(.8+.35*s)+.12*s
     const i=p*4
-    out[i]=((rgb&255)*(1-fv)+(next&255)*fv)*(.55+1.63*f)+24.48*f
-    out[i+1]=((rgb>>8&255)*(1-fv)+(next>>8&255)*fv)*(.56+.41*f)+3.315*f
-    out[i+2]=((rgb>>16&255)*(1-fv)+(next>>16&255)*fv)*(.62+.07*f)+.255*f
+    out[i]=((rgb&255)*p0+(next&255)*p1+(side&255)*p2+(corner&255)*p3)*(.55+1.63*f)+24.48*f
+    out[i+1]=((rgb>>8&255)*p0+(next>>8&255)*p1+(side>>8&255)*p2+(corner>>8&255)*p3)*(.56+.41*f)+3.315*f
+    out[i+2]=((rgb>>16&255)*p0+(next>>16&255)*p1+(side>>16&255)*p2+(corner>>16&255)*p3)*(.62+.07*f)+.255*f
     out[i+3]=255
   }
   // Match ember.wgsl. Keep the angular coal fixed in size as it heats.
@@ -214,23 +229,26 @@ function drawChamber(ctx,c) {
     const dx=x-w*.5+.00001,dy=y-h*.5,scale=1/(r*hypot(dx,dy)*sqrt(1+slope*slope))
     const ex=(dx-dy*slope)*scale,ey=(dy+dx*slope)*scale
     const beat=(time*(2.9+1.8*seed)+13*seed)%1, bend=sin(2*PI*beat)
-    const temp=sqrt(energy)*(.84+.16*bend),extent=(energy>.014?12:4)*r
+    const temp=sqrt(energy)*(.84+.16*bend),reach=energy>.014?12:3
     const length=1.7+temp*(3.7+2.9*seed)
-    const ax=1.2+8.9*beat,ay=.13+.24*seed+.17*beat
-    const b=(beat+.47)%1,bx=1.2+8.9*b,by=.13+.24*seed+.17*b
-    const left=max(0,floor(x-extent)),right=min(w,ceil(x+extent))
-    const top=max(0,floor(y-extent)),bottom=min(h,ceil(y+extent))
+    const ax=1.2+8.9*beat,b=(beat+.47)%1,bx=1.2+8.9*b
+    // Tight bounds of the rotated asymmetric plume.
+    const rx=r*r*ex,ry=r*r*ey
+    const left=max(0,floor(x+min(-4*rx,reach*rx)-6*abs(ry)))
+    const right=min(w,ceil(x+max(-4*rx,reach*rx)+6*abs(ry)))
+    const top=max(0,floor(y+min(-4*ry,reach*ry)-6*abs(rx)))
+    const bottom=min(h,ceil(y+max(-4*ry,reach*ry)+6*abs(rx)))
     for(let v=top;v<bottom;v++) {
       const ry=v+.5-y
       let u=(left+.5-x)*ex+ry*ey,d=ry*ex-(left+.5-x)*ey
       for(let l=left,idx=4*(v*w+left);l<right;l++,idx+=4,u+=ex,d-=ey) {
-        if(u< -4 || abs(d)>6) continue
+        if(u< -4 || u>reach || abs(d)>6) continue
         const chip=abs(u*.72-.07)+abs(d+.27*u)+.17*abs(d-.42*u)
         const facet=min(1,max(0,.5+(1-chip)*r))
-        const crack=min(1,max(0,.5+(.16-abs(d+.15*u-.085))*r))*facet
+        const crack=min(1,max(0,.5+(.16-abs(d+.15*u-.085+.17*abs(u+.23)))*r))*facet
         const lobe=1/(1+.58*(u*u+d*d))
-        let red=(.58+.68*temp)*facet+.66*crack+.49*lobe*lobe+.10*max(0,lobe-.014)
-        let gold=(.08+.52*temp)*facet+.68*crack, white=.16*crack
+        let red=(.22+.52*temp)*facet+1.06*crack+.32*lobe*lobe+.068*max(0,lobe-.014)
+        let gold=(.08+.52*temp)*facet+.68*crack, white=.37*crack
         if(u>0 && energy>.014) {
           const q=u/length
           if(q<1 && abs(d)<2) {
@@ -239,9 +257,10 @@ function drawChamber(ctx,c) {
             red+=tongue*1.31
             gold+=tongue*(.14+.29*temp)*(1-q)
           }
-          const shard=min(1,max(0,.56+(.27-abs(u-ax)*.34-abs(d+ay*u))*r))*(1-beat*beat)
-                     +min(1,max(0,.56+(.27-abs(u-bx)*.34-abs(d-by*u))*r))*(1-b*b)
-          red+=1.45*shard;gold+=.58*shard;white+=.10*shard
+          const drift=u*(.09+.18*seed+.024*u), v=d-.038*u*bend
+          const shard=min(1,max(0,.54+(.18-abs(u-ax)*.14-abs(v+drift))*r))*(1-beat*beat)
+                     +min(1,max(0,.54+(.18-abs(u-bx)*.14-abs(v-drift))*r))*(1-b*b)
+          red+=1.45*shard;gold+=.58*shard;white+=.31*shard
         }
         out[idx]+=395.25*red*temp
         out[idx+1]+=255*gold*temp*temp
@@ -249,13 +268,65 @@ function drawChamber(ctx,c) {
       }
     }
   }
+  drawContacts(c,w,h,(i,z,red,gold,blue)=>{
+    out[4*i]+=red;out[4*i+1]+=gold;out[4*i+2]+=blue
+  })
   ctx.putImageData(image,0,0)
+}
+
+// Project an anchored strike and the outward normal of the curved glass.
+// The same calculation covers the inside lens and the exterior hull camera.
+function drawContacts(c,w,h,add,scale=1) {
+  const {hypot,min,max,abs,floor,ceil,sqrt}=Math
+  for(const {id,x,y,z,age} of c.drive.impacts) {
+    const [u,v,d]=c.project(x,y,z)
+    if(d<.02) continue
+    const norm=hypot(x,y), slope=(.075+.528*(-z-1.354)/.845)/.845
+    const [p,q]=c.project(x+.04*x/norm,y+.04*y/norm,z-.04*slope)
+    const r=min(11*scale,max(2.4*scale,.020*h/(d*c.tangent)))
+    const inv=1/(r*hypot(p-u+.00001,q-v))
+    const ax=(p-u+.00001)*inv,ay=(q-v)*inv,rx=ax*r*r,ry=ay*r*r
+    const left=max(0,floor(scale*u+min(-3*rx,13*rx)-5*abs(ry)))
+    const right=min(w,ceil(scale*u+max(-3*rx,13*rx)+5*abs(ry)))
+    const top=max(0,floor(scale*v+min(-3*ry,13*ry)-5*abs(rx)))
+    const bottom=min(h,ceil(scale*v+max(-3*ry,13*ry)+5*abs(rx)))
+    if(left>=right) continue
+    const t=age*2,fade=(1-t)**2,seed=id*.618034%1,head=t*(7.8+3.1*seed)
+    for(let j=top;j<bottom;j++) {
+      const dy=j+.5-scale*v,dx=left+.5-scale*u
+      let a=ax*dx+ay*dy,b=ax*dy-ay*dx
+      for(let i=left;i<right;i++,a+=ax,b-=ay) {
+        if(a< -3 || a>13 || abs(b)>5) continue
+        const l=sqrt((1.55*a)**2+(.76*b)**2)
+        const patch=fade/(1+3.5*l*l)
+        const rim=min(1,max(0,.5+(.085-abs(l-.27-2.6*t))*r))*fade*(.35+.65*abs(b)/max(.1,l))
+        let jets=0
+        if(a>0) {
+          const bent=a*(.11+.07*seed)+.034*a*a
+          const w1=abs(b-bent+.38*max(0,a-4)),w2=abs(b+.64*bent-.14*a*seed)
+          jets=(max(0,1-abs(a-head)*.47)*min(1,max(0,.55+(.073-w1)*r))
+             +max(0,1-abs(a-.68*head)*.68)*min(1,max(0,.55+(.047-w2)*r)))*(1-t)
+        }
+        add(j*w+i,d,255*(1.48*patch+.36*rim+1.8*jets),
+          255*(.42*patch+.72*rim+(1.16-.83*t)*jets),255*(.08*patch+rim+(.54-.52*t)*jets))
+      }
+    }
+  }
 }
 
 // Add premultiplied radiance before the four-sample coverage resolve. The
 // opaque depth buffer survives the glass pass so a hoop can hide a flash.
 function drawSparks(c,w,h,depth,rgba,glow,glass,leftmost,rightmost) {
   const {min,max,exp,ceil,floor,hypot}=Math
+  drawContacts(c,w,h,(i,z,red,gold,blue)=>{
+    if(depth[i]*z>1) return
+    const x=i%w,y=(i/w)>>1
+    leftmost[y]=min(x,leftmost[y]);rightmost[y]=max(x+1,rightmost[y])
+    const k=4*i
+    rgba[k]+=red;rgba[k+1]+=gold;rgba[k+2]+=blue
+    rgba[k+3]=max(rgba[k+3],rgba[k],rgba[k+1],rgba[k+2])
+    glow[i]=min(255,glow[i]+.46*red)
+  },2)
   const p=c.drive.motes
   for(let j=0;j<p.length;j+=8) {
     const energy=p[j+3], lava=p[j+7]

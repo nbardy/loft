@@ -33,6 +33,22 @@
     [spawnRate,x=>x+' / s'], [speed,x=>x.toFixed(2)+' Hz'],
     [radius,x=>x.toFixed(3)], [pull,x=>(100*x).toFixed(1)+'%']
   ]
+  const pattern=$('lab-pattern')
+  const patterns={
+    Ripple:[...dials.map(([el])=>+el.defaultValue),false],
+    Tide:[88,.55,.08,.068,true],
+    Cascade:[100,1.7,.10,.055,true],
+    Flock:[116,.8,.09,.022,false],
+    Unison:[116,.8,.22,.035,false]
+  }
+  function applyPattern() {
+    const values=patterns[pattern.value]
+    dials.forEach(([el],i)=>el.value=values[i])
+    nudge.setAttribute('aria-pressed',true)
+    echoes.setAttribute('aria-pressed',values[4])
+    configure()
+  }
+  pattern.onchange=applyPattern
   const backend=$('backend'), overlay=$('swarm-screen')
   let generation=0, gpu=null, warning=''
   let chamber, camera, request, previous, debt, tick
@@ -53,12 +69,16 @@
     pull.disabled=!active
     echoes.disabled=!active
     $('lab-hint').textContent=warning+(active && +pull.value>0
-      ?'The core ignites first. Drag to scatter the clocks and watch neighbors resync.'
+      ?'Drag to scatter the clocks and watch neighbors resync.'
       :'Drag to scatter the clocks. Without a nudge, each keeps its own time.')
   }
-  for(const [el] of dials) el.oninput=configure
+  for(const [el] of dials) el.oninput=()=>{
+    pattern.value='Custom'
+    configure()
+  }
   for(const el of [nudge,echoes,clocks]) el.onclick=()=>{
     el.setAttribute('aria-pressed',!pressed(el))
+    if(el!==clocks) pattern.value='Custom'
     configure()
   }
   function restart() {
@@ -114,9 +134,9 @@
   backend.onchange=switchBackend
   $('lab-reset').onclick=()=>{
     silence()
-    for(const [el] of dials) el.value=el.defaultValue
-    for(const el of [nudge,echoes,clocks]) el.setAttribute('aria-pressed',el===nudge)
-    configure()
+    pattern.value='Ripple'
+    clocks.setAttribute('aria-pressed',false)
+    applyPattern()
     restart()
   }
 
@@ -198,9 +218,11 @@
       grain.connect(pickup)
       grain.start()
     }
-    $('population').textContent=count
+    const population=$('population'), sync=$('lab-sync')
+    if(population.textContent!==String(count)) population.textContent=count
     meter.value=alignment
-    $('lab-sync').textContent=count ? Math.round(100*meter.value)+'%' : '—'
+    const percent=count ? Math.round(100*meter.value)+'%' : '—'
+    if(sync.textContent!==percent) sync.textContent=percent
   }
   function render(now) {
     debt+=Math.max(0,Math.min(.125,(now-previous)*.001))*96
@@ -211,8 +233,10 @@
       // Discard wall time beyond the catch-up window, never skip a tick.
       debt=Math.min(debt,12)
       const ticks=Math.floor(debt)
-      const lens=orbitCamera(1.66+.22*Math.sin((tick+ticks)*.29/96),1200,520,{})
-      if(gpu.frame(now,ticks,settings,lens,stroke,brush,pressed(clocks),!!last)) {
+      // Show the interval ending at the latest completed step on both backends.
+      const fraction=Math.min(1,Math.max(0,debt-ticks))
+      const lens=orbitCamera(1.66+.22*Math.sin((tick+ticks-1+fraction)*.29/96),1200,520,{})
+      if(gpu.frame(now,ticks,settings,lens,stroke,brush,pressed(clocks),!!last,fraction)) {
         tick+=ticks
         debt-=ticks
         if(ticks) stroke.length=0
@@ -227,8 +251,8 @@
       tick++
       debt--
     }
-    const drive=chamber.sample()
-    camera=showChamber(tick/96,drive)
+    const fraction=debt, drive=chamber.sample(fraction)
+    camera=showChamber((tick-1+fraction)/96,drive)
     annotate(drive)
     request=requestAnimationFrame(render)
   }

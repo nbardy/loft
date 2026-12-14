@@ -17,7 +17,8 @@ small,nav button,.label{text-transform:uppercase}small{color:#eebd8b;letter-spac
 .looks button[aria-pressed=true]{color:#0e1014;background:#eddfcb}
 header svg{width:36px;height:36px}svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 figure{position:relative;margin:0;aspect-ratio:30/13;background:black;cursor:pointer;overflow:hidden}
-canvas{width:100%;height:100%;display:block;object-fit:contain}
+canvas,#movie{width:100%;height:100%;display:block;object-fit:contain}
+#movie{position:absolute;inset:0;pointer-events:none;background:black}
 button,select{font:inherit;background:none;padding:8px;border:0;cursor:pointer;color:inherit}
 button{display:inline-flex;align-items:center;justify-content:center;gap:9px}
 button:hover,button:focus-visible,nav button[aria-current=true],#sound[aria-pressed=true]{color:#f2ca99}
@@ -60,7 +61,8 @@ main.lab:fullscreen figure{height:auto;max-height:calc(100svh - 230px);aspect-ra
 main.lab:fullscreen header{display:flex}
 #swarm-screen{pointer-events:none;position:absolute;inset:0}
 #swarm-screen[hidden]{display:none}
-#backend{min-height:35px}
+#backend,#lab-pattern{min-height:35px}
+#lab-pattern{color:#f8d5ac;border-color:#72573d}
 main.lab canvas{cursor:crosshair;touch-action:none}
 .dials{display:grid;grid-template-columns:repeat(4,1fr);gap:8px clamp(18px,3vw,48px);margin-top:18px}
 .dials label{display:flex;align-items:baseline;justify-content:space-between;gap:8px;color:#d5d7da;font-size:13px}
@@ -71,7 +73,7 @@ main.lab canvas{cursor:crosshair;touch-action:none}
 .dials input::-moz-range-thumb{width:12px;height:12px;border-radius:50%}
 .lab-controls{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-top:8px;padding-top:12px;border-top:1px solid #22262c}
 .lab-controls p{margin:0;font-size:13px;color:#afb5bf;line-height:1.55}
-.lab-controls .row{gap:8px}
+.lab-controls .row{gap:8px;flex-wrap:wrap}
 .lab-controls button{font-size:12px;min-height:35px;padding:7px 11px;border:1px solid #383c43;border-radius:4px;color:#bbc0c8}
 .lab-controls button[aria-pressed=true]{color:#f8d5ac;border-color:#72573d;background:#231d19}
 .lab-controls button[aria-pressed]::before{content:"";width:6px;height:6px;border-radius:50%;background:#52565c}
@@ -110,18 +112,21 @@ main.lab canvas{cursor:crosshair;touch-action:none}
     </button>
   </div>
 </header>
-<figure><canvas id="screen" width="1200" height="520" aria-label="Fireflies light the drive, escape into orbit and ignite the booster"></canvas><canvas id="swarm-screen" width="1200" height="520" aria-hidden="true" hidden></canvas></figure>
+<figure><canvas id="screen" width="1200" height="520" aria-label="Fireflies light the drive, escape into orbit and ignite the booster"></canvas><video id="movie" playsinline preload="none" disablepictureinpicture aria-hidden="true" hidden></video><canvas id="swarm-screen" width="1200" height="520" aria-hidden="true" hidden></canvas></figure>
 <section id="lab-panel" aria-label="Swarm controls" hidden>
   <div class="dials">
     <div><label for="lab-spawn">Spawn rate <span aria-hidden="true"></span></label><input id="lab-spawn" type="range" min="0" max="140" step="1" value="116"></div>
     <div><label for="lab-speed">Clock speed <span aria-hidden="true"></span></label><input id="lab-speed" type="range" min=".2" max="2" step=".05" value=".8"></div>
-    <div><label for="lab-radius">Radius <span aria-hidden="true"></span></label><input id="lab-radius" type="range" min=".04" max=".35" step=".005" value=".22"></div>
+    <div><label for="lab-radius">Radius <span aria-hidden="true"></span></label><input id="lab-radius" type="range" min=".04" max=".35" step=".005" value=".125"></div>
     <div><label for="lab-pull">Pull <span aria-hidden="true"></span></label><input id="lab-pull" type="range" min="0" max=".1" step=".001" value=".035"></div>
   </div>
   <div class="lab-controls">
-    <p id="lab-hint">The core ignites first. Drag to scatter the clocks and watch neighbors resync.</p>
+    <p id="lab-hint">Drag to scatter the clocks and watch neighbors resync.</p>
     <div class="row">
-      <select id="backend" aria-label="Simulation backend" title="Changing backend restarts the swarm"><option value="gpu">WebGPU</option><option value="cpu">CPU</option></select>
+      <select id="lab-pattern" aria-label="Swarm pattern" title="Change the pattern without restarting the swarm">
+        <option>Ripple</option><option>Tide</option><option>Cascade</option><option>Flock</option><option>Unison</option><option disabled>Custom</option>
+      </select>
+      <select id="backend" aria-label="Simulation backend" title="Changing backend restarts the swarm"><option value="gpu">LIVE WebGPU</option><option value="cpu">LIVE CPU</option></select>
       <button id="lab-nudge" aria-pressed="true" title="Let nearby clocks nudge one another and carry ignition outward">Nudge</button>
       <button id="lab-echoes" aria-pressed="false" title="Reflect a weaker, delayed flash from the glass">Echoes</button>
       <button id="lab-clocks" aria-pressed="false" title="Show each firefly’s progress toward its next flash">Clocks</button>

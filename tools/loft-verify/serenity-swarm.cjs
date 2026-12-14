@@ -56,12 +56,12 @@ async function study(hardware) {
       check(words[4]===tick && (!tick || words[0]===6) && !words[2] && !words[3],
         'Bad draw or tick '+words.slice(0,6)+' at '+tick)
       check(count<=2666 && count<=births,'Impossible population '+count)
-      const sprites=new Float32Array(bytes,Vessel.size,count*12)
+      const sprites=new Float32Array(bytes,Vessel.size,count*16)
       check(sprites.every(Number.isFinite) && f.slice(6,24).every(Number.isFinite),'Non-finite state at '+tick)
       check(pressure>=0 && pressure<=1,'Pressure out of bounds')
       let x=0,y=0
       const ids=new Set()
-      for(let i=0;i<sprites.length;i+=12) {
+      for(let i=0;i<sprites.length;i+=16) {
         const phase=sprites[i+8], id=sprites[i+9]
         check(phase>=0 && phase<1 && id>0 && id<=births && !ids.has(id),'Bad phase or ID '+id)
         ids.add(id)
@@ -72,7 +72,7 @@ async function study(hardware) {
       maxAlignmentError=Math.max(maxAlignmentError,error)
       check(error<.0001,'Alignment error '+error+' at '+tick)
       return {count,births,alignment,pressure,ids,sprites,opening:f[8],power:f[10],
-        state:words.subarray(0,Vessel.size/4+count*12)}
+        state:words.subarray(0,Vessel.size/4+count*16)}
     }
     function identical(a,b) {
       return a.state.length===b.state.length && a.state.every((v,i)=>v===b.state[i])
@@ -91,9 +91,9 @@ async function study(hardware) {
       const a=before.sprites
       await advance(1)
       const after=await sample(), b=after.sprites
-      for(let i=0;i<a.length;i+=12) {
+      for(let i=0;i<a.length;i+=16) {
         let hits=0
-        for(let j=0;j<a.length;j+=12) {
+        for(let j=0;j<a.length;j+=16) {
           if(i===j || a[j+10]!==0) continue
           const d=Math.hypot(a[i]-a[j],a[i+1]-a[j+1],a[i+2]-a[j+2])
           if(d<feed.radius) hits++
@@ -120,7 +120,7 @@ async function study(hardware) {
     check(identical(early,await sample()),'An echo arrived before its travel delay')
     await advance(28,wet)
     const reflected=await sample()
-    const echoChanges=[...dry.ids].filter((_,i)=>dry.sprites[12*i+8]!==reflected.sprites[12*i+8]).length
+    const echoChanges=[...dry.ids].filter((_,i)=>dry.sprites[16*i+8]!==reflected.sprites[16*i+8]).length
     check(echoChanges>0,'No delayed reflections received')
 
     // Aim at a real projected position. Verify the entire affected set
@@ -135,7 +135,7 @@ async function study(hardware) {
     await advance(241)
     const untouched=await sample()
     let changed=0
-    for(let i=0;i<untouched.sprites.length;i+=12) {
+    for(let i=0;i<untouched.sprites.length;i+=16) {
       const a=untouched.sprites, b=dragged.sprites
       const s=520/(lens.tangent*(a[i+2]+2.19))
       const dx=Math.max(0,Math.abs(600-a[i]*s-u)-80), dy=260-a[i+1]*s-v
@@ -177,30 +177,38 @@ async function study(hardware) {
     // Sample the actual compacted swarm. A painted screen-space ripple
     // would leave the first high-energy ticks in the outer bands empty.
     const first=[0,0,0]
-    let central=0
-    for(let n=84;n<=140;n+=4) {
-      await advance(n-tick,{...feed,spawnRate:116})
+    let central=0, strikes=0, maxWallError=0
+    for(let n=84;n<=240;n+=4) {
+      await advance(n-tick,{...feed,spawnRate:116,radius:.125})
       const {sprites,count}=await sample()
-      for(let j=0;j<sprites.length;j+=12) {
+      for(let j=0;j<sprites.length;j+=16) {
         const r=Math.hypot(sprites[j],sprites[j+1])
+        if(sprites[j+15]<.5) {
+          const u=(-sprites[j+14]-1.354)/.845
+          const error=Math.abs(Math.hypot(sprites[j+12],sprites[j+13])-(.433-.075*u-.264*u*u))
+          maxWallError=Math.max(maxWallError,error)
+          check(error<1e-5,'Strike off wall by '+error+' at tick '+n)
+          strikes++
+        }
         if(n===88 && r<.059) central+=1/count
         if(sprites[j+3]<.6) continue
         const band=r<.059?0:r>.226?2:r>.105 && r<.175?1:-1
         if(band>=0 && !first[band]) first[band]=n
       }
     }
+    check(strikes>0,"No strikes reached glass")
     check(central>.15 && first[0]>=88 && first[1]>first[0] && first[2]>first[1] && first[2]>=104,
       'Invalid core launch '+JSON.stringify({central,first}))
 
     reset()
-    const flight={...feed,spawnRate:116,radius:.21,flight:true,lead:42,echoes:true}
+    const flight={...feed,spawnRate:116,radius:.125,flight:true,lead:42,echoes:true}
     await advance(42+12*96,flight)
     const charged=await sample()
     await advance(2*96,flight)
     const vented=await sample()
     check(charged.count>0 && charged.pressure>0 && charged.opening>0,'Launch vessel did not charge')
     check(!vented.count && vented.power===1 && vented.pressure<charged.pressure,'Launch did not vent')
-    return {adapter:{architecture,vendor,description},contacts,echoChanges,changed,coupled,control,maxAlignmentError,central,first,
+    return {adapter:{architecture,vendor,description},contacts,echoChanges,changed,coupled,control,maxAlignmentError,central,first,strikes,maxWallError,
       population:{live:full.count,drained:empty.count,fresh:fresh.count},
       launch:{before:charged.count,after:vented.count,pressure:[charged.pressure,vented.pressure]}}
   } finally {device.destroy()}
@@ -216,9 +224,12 @@ async function verifyDraw() {
   const live=await liveSwarm(canvas,()=>{},e=>{error=e})
   try {
     const photos=[]
-    for(const clocks of [false,true]) {
-      if(!live.frame(0,clocks?0:96,{spawnRate:80,speed:.8,radius:.22,pull:.035,echoes:false},
-                     {roll:0,tangent:1.5},[],null,clocks)) throw Error('Unexpected backpressure')
+    // Compare the same subframe twice around a half-tick presentation.
+    // Only the first submission advances physics. No camera motion here.
+    for(const [ticks,clocks,fraction] of [[96,false,1],[0,true,1],[0,false,.5],[0,false,1]]) {
+      while(!error && !live.frame(0,ticks,{spawnRate:80,speed:.8,radius:.22,pull:.035,echoes:false},
+                     {roll:0,tangent:1.5},[],null,clocks,false,fraction)) await new Promise(requestAnimationFrame)
+      if(error) throw error
       // Read before the browser presents and clears its swapchain.
       // An unpresented WebGPU canvas can be blank when composited on
       // software. Decode a lossless snapshot of this exact submission.
@@ -235,7 +246,13 @@ async function verifyDraw() {
     let arcs=0
     for(let i=1;i<photos[0].length;i+=4) if(photos[1][i]>photos[0][i]+64) arcs++
     if(arcs<300) throw Error('Missing indirect sprites, lit arc pixels '+arcs)
-    return arcs
+    let moving=0
+    for(let i=0;i<photos[0].length;i+=4) {
+      if(photos[0][i]!==photos[3][i]) throw Error('Presentation mutated physics')
+      if(Math.abs(photos[0][i]-photos[2][i])>8) moving++
+    }
+    if(!moving) throw Error('GPU ignored the subframe offset')
+    return {arcPixels:arcs,movingPixels:moving}
   } finally {live.close()}
 }
 
@@ -246,10 +263,12 @@ async function main() {
   const browser=await chromium.launch({channel:'chrome',headless:true,args})
   try {
     const page=await browser.newPage()
+    page.setDefaultTimeout(120000)
+    page.on('console',msg=>{if(msg.type()==='error') console.error(msg.text().slice(0,512))})
     await page.goto(pathToFileURL(resolve('out/orbital_burn/index.html')).href)
-    await page.waitForSelector('#play:enabled')
+    await page.evaluate(async()=>{await ready;if($('play').disabled) throw Error($('status').textContent)})
     const result=await page.evaluate(study,hardware)
-    result.arcPixels=await page.evaluate(verifyDraw)
+    Object.assign(result,await page.evaluate(verifyDraw))
     console.log(JSON.stringify(result,null,2))
   } finally {await browser.close()}
 }

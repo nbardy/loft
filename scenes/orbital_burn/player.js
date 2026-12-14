@@ -1,6 +1,7 @@
 'use strict'
 const $=id=>document.getElementById(id)
 const screenCanvas=$('screen'), screen2d=screenCanvas.getContext('2d',{alpha:false})
+const movie=$('movie'), movieURLs=[], failedMovies=new Set()
 const canvas=document.createElement('canvas')
 canvas.width=1200
 canvas.height=520
@@ -10,10 +11,14 @@ let chromeFinish=0, exploring=false
 let weather, preview, audio, score, gain, source, clockStart, playing=false, muted=false
 let frame=0, shown=-1, first=true, rendering=false, cancel=false, film=null, still=null
 const cache=new Map()
-async function unpack(b64) {
+function decodeBytes(b64) {
+  if(Uint8Array.fromBase64) return Uint8Array.fromBase64(b64)
   const s=atob(b64), bytes=new Uint8Array(s.length)
   for(let i=0;i<s.length;i++) bytes[i]=s.charCodeAt(i)
-  const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
+  return bytes
+}
+async function unpack(b64) {
+  const stream=new Blob([decodeBytes(b64)]).stream().pipeThrough(new DecompressionStream('gzip'))
   return new Uint8Array(await new Response(stream).arrayBuffer())
 }
 async function program() {return JSON.parse(new TextDecoder().decode(await unpack(data.program)))}
@@ -27,10 +32,11 @@ function display(image) {
 }
 function message() {
   if (film) notes('Loft film  /  '+film.width+' × '+film.height+'  /  24 fps')
-  else notes('Mesh preview  ·  4× AA  ·  Baked bounce')
+  else if(failedMovies.has(chromeFinish)) notes('Video unavailable  ·  Mesh preview')
+  else notes('Mesh preview  ·  4× AA  ·  '+(data.movies?.[chromeFinish]?'Play for native video':'Baked bounce'))
 }
 function time(i) {
-  $('population').textContent=driveAt(i/fps).ids.length
+  $('population').textContent=driveAt.population?.(i/fps) ?? driveAt(i/fps).ids.length
   $('scrub').value=i
   $('scrub').style.setProperty('--pct',100*i/count+'%')
   $('time').textContent=(i/fps).toFixed(2).padStart(5,'0')
@@ -64,16 +70,20 @@ function draw(i) {
 const takes=[{},{}]
 function finish(value) {
   if (exploring || rendering || !preview || value===chromeFinish) return
+  const resume=playing
+  const position=movie.hidden?undefined:movie.currentTime
+  stop()
   takes[chromeFinish]={film,still,index:frame}
   clearCache()
   chromeFinish=value
   const saved=takes[value]
   film=saved.film || null
-  still=(!playing && saved.index===frame)?saved.still:null
+  still=(!resume && saved.index===frame)?saved.still:null
   $('retro').setAttribute('aria-pressed',!value)
   $('chrome').setAttribute('aria-pressed',!!value)
   $('save').hidden=!film && !still
   shown=-1
+  if(resume) {startPlayback(position);return}
   if(still) {
     const selected=still
     createImageBitmap(selected).then(bitmap=>{
@@ -89,7 +99,22 @@ function playLabel() {
   $('play').setAttribute('aria-pressed',playing)
   $('play').querySelector('span').textContent=playing?'Pause':frame>=count?'Replay':'Play'
 }
-function stop() {
+let animation, indicators, session=0
+function syncMovie() {
+  const i=movie.ended?count:Math.min(count-1,Math.floor(movie.currentTime*fps))
+  if(i!==frame) time(frame=i)
+}
+function stop(hold=false) {
+  session++
+  clearInterval(indicators)
+  cancelAnimationFrame(animation)
+  movie.onended=movie.onerror=null
+  movie.pause()
+  if(!movie.hidden) {
+    syncMovie()
+    if(!hold) {movie.hidden=true;message()}
+  }
+  if(hold && movie.hidden && !source) {message();draw(frame)}
   playing=false
   if (source) {source.stop(); source.disconnect(); source=null}
   playLabel()
@@ -104,11 +129,10 @@ function seek(i) {
   draw(frame)
   playLabel()
 }
-let animation
 function tick() {
   if(!playing) return
-  frame=Math.min(count,Math.floor((audio.currentTime-clockStart)*fps+.0001))
-  time(frame)
+  const i=Math.min(count,Math.floor((audio.currentTime-clockStart)*fps+.0001))
+  if(i!==frame) time(frame=i)
   draw(frame)
   if (frame>=count) stop()
   else animation=requestAnimationFrame(tick)
@@ -122,26 +146,74 @@ function enableAudio() {
   }
   return audio.resume()
 }
-async function play() {
+// The video owns both clocks. Only the 24 Hz transport uses JS while it plays.
+// A seek, finish change or lab visit invalidates outstanding play promises.
+async function playMovie(id,position) {
+  function fallback(error) {
+    if(id!==session) return
+    console.warn('Native playback unavailable',error)
+    failedMovies.add(chromeFinish)
+    stop()
+    play()
+  }
+  try {
+    const url=movieURLs[chromeFinish] ??= URL.createObjectURL(
+      new Blob([decodeBytes(data.movies[chromeFinish])],{type:'video/mp4'}))
+    if(movie.src!==url) movie.src=url
+    movie.muted=muted
+    // Resume a held video at its exact subframe, including its audio samples.
+    if(movie.hidden || movie.ended) movie.currentTime=position ?? frame/fps
+    movie.onended=()=>{if(movie.ended && id===session) stop(true)}
+    movie.onerror=()=>{if(movie.error) fallback(movie.error)}
+    await movie.play()
+    if(id!==session) return
+    movie.hidden=false
+    notes('Native video'+(data.movieFps?'  ·  '+data.movieFps+' fps':'')+'  ·  Stereo')
+    syncMovie()
+    indicators=setInterval(syncMovie,1000/fps)
+  } catch(error) {fallback(error)}
+}
+function play() {
   if(!preview || rendering || exploring) return
-  if(playing) {stop();return}
-  const resume=enableAudio()
-  if(!score) score=bakeScore(audio)
-  await resume
-  seek(first || frame>=count?0:frame)
+  if(playing) {stop(true);return}
+  return startPlayback()
+}
+async function startPlayback(position) {
+  if(first || frame>=count) frame=0
+  first=false
+  still=null
+  $('save').hidden=!film
   playing=true
-  source=audio.createBufferSource()
-  source.buffer=score
-  source.connect(gain)
-  const now=audio.currentTime
-  clockStart=now-frame/fps
-  source.start(now,frame/fps)
   playLabel()
-  cancelAnimationFrame(animation)
-  tick()
+  time(frame)
+  const id=++session
+  if(!film && data.movies?.[chromeFinish] && !failedMovies.has(chromeFinish)) {
+    return playMovie(id,position)
+  }
+  message()
+  draw(frame)
+  try {
+    const resume=enableAudio()
+    if(!score) score=bakeScore(audio)
+    await resume
+    if(id!==session) return
+    source=audio.createBufferSource()
+    source.buffer=score
+    source.connect(gain)
+    const now=audio.currentTime
+    const offset=position ?? frame/fps
+    clockStart=now-offset
+    source.start(now,offset)
+    tick()
+  } catch(error) {
+    if(id!==session) return
+    stop()
+    notes('Audio unavailable. '+error.message)
+  }
 }
 function mute() {
   muted=!muted
+  movie.muted=muted
   $('sound').setAttribute('aria-pressed',!muted)
   if(gain) gain.gain.setTargetAtTime(muted?0:1,audio.currentTime,.01)
 }
@@ -155,7 +227,7 @@ $('sound').onclick=mute
 $('play').onclick=screenCanvas.onclick=play
 $('scrub').oninput=e=>seek(+e.target.value)
 cuts.forEach(el=>el.onclick=()=>seek(+el.dataset.frame))
-document.addEventListener('visibilitychange',()=>{ if(document.hidden && playing) stop() })
+document.addEventListener('visibilitychange',()=>{ if(document.hidden && playing) stop(true) })
 document.addEventListener('keydown',e=>{
   if(exploring||e.metaKey||e.ctrlKey||e.altKey||e.target.tagName==='SELECT')return
   switch(e.code){
@@ -285,7 +357,7 @@ async function boot(){
   $('play').disabled=$('bake').disabled=$('lab').disabled=false
   if(!navigator.gpu) {
     $('quality').hidden=$('bake').hidden=true
-    notes('Mesh preview · 4× AA · Open in a WebGPU browser for the full render.')
+    if(!data.movies?.[chromeFinish]) notes('Mesh preview · 4× AA · Open in a WebGPU browser for the full render.')
   }
 }
 const ready=boot().catch(e=>{notes(e.message);console.error(e)})

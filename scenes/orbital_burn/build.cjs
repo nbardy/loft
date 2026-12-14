@@ -1,6 +1,7 @@
 // From the workspace root. All browser resources live in a single offline file.
 const {readFileSync: read, writeFileSync: write, mkdirSync} = require('node:fs')
 const {execFileSync: run} = require('node:child_process')
+const {createHash} = require('node:crypto')
 const {gzipSync} = require('node:zlib')
 const {join} = require('node:path')
 const src = 'scenes/orbital_burn', out = 'out/orbital_burn'
@@ -26,10 +27,11 @@ for(const name of ['polish','policy']) {
   if(start<0 || !word) throw Error('Unknown '+name+'() ABI')
   slots.push(Number(word[1])*4)
 }
+const scoreHash = createHash('sha256').update(read(out+'/score.wav')).digest('hex')
 const transfer=require('./transfer.cjs')(require('./mesh.js')())
 write(out+'/transfer.bin',transfer)
 const embed = v=>gzipSync(v,{level:3}).toString('base64')
-const data = 'const data = '+JSON.stringify({transfer:embed(transfer),weather:embed(rgb),program:embed(JSON.stringify({plan,slots})),
+const data = 'const data = '+JSON.stringify({scoreHash,transfer:embed(transfer),weather:embed(rgb),program:embed(JSON.stringify({plan,slots})),
   swarm:embed(JSON.stringify({plan:swarm,draw:text('ember.wgsl')+text('lantern.wgsl')}))})
 const scripts = ['weather','fireflies','sparks','sound','horizon','mesh','pose','hull','preview','webgpu','player','swarm-gpu','lab'].map(name=>text(name+'.js'))
 const html = text('theater.html').replace('<!--FILM-->',()=>[data,...scripts].map(js=>'<script>\n'+js+'\n</script>').join('\n'))

@@ -2,7 +2,7 @@
 async function makeSwarm(device) {
   const {plan,draw}=JSON.parse(new TextDecoder().decode(await unpack(data.swarm)))
   const B=GPUBufferUsage, S=GPUShaderStage
-  const sizes={Dials:1040,Vessel:40,Flies:3072*32,Inbox:3072*32,Cells:4096,Sprites:3072*12}
+  const sizes={Dials:1044,Vessel:40,Flies:3072*36,Inbox:3072*32,Cells:4096,Sprites:3072*16}
   const buffers={}
   for(const [label,words] of Object.entries(sizes)) {
     buffers[label]=device.createBuffer({label,size:words*4,usage:B.STORAGE|B.COPY_DST|
@@ -36,31 +36,36 @@ async function makeSwarm(device) {
   function reset(enc) {
     for(const [key,buffer] of Object.entries(buffers)) if(key!=='Dials') enc.clearBuffer(buffer)
   }
-  function advance(enc,ticks,dials,lens,stroke=[],brush=null,clocks=false,held=false) {
+  function advance(enc,ticks,dials,lens,stroke=[],brush=null,clocks=false,held=false,fraction=1) {
     const {spawnRate,speed,radius,pull,echoes,flight=false,lead=0}=dials
     const {roll,tangent}=lens
     const n=Math.min(stroke.length,256)
     input.set([spawnRate,speed,radius,pull,+echoes,+flight,lead,n,
-      Math.cos(roll),Math.sin(roll),tangent,76,+clocks,...(brush||[-1000,-1000]),+held])
+      Math.cos(roll),Math.sin(roll),tangent,76,+clocks,...(brush||[-1000,-1000]),+held, (1-fraction)/96])
     // Retain the endpoints even when a tablet produced >256 samples.
     for(let i=0;i<n;i++) {
-      input.set(stroke[Math.floor(i*stroke.length/n)][0],16+4*i)
-      input.set(stroke[Math.floor((i+1)*stroke.length/n)-1][1],18+4*i)
+      input.set(stroke[Math.floor(i*stroke.length/n)][0],20+4*i)
+      input.set(stroke[Math.floor((i+1)*stroke.length/n)-1][1],22+4*i)
     }
-    device.queue.writeBuffer(buffers.Dials,0,input,0,16+4*n)
-    for(let i=0;i<ticks;i++) {
+    device.queue.writeBuffer(buffers.Dials,0,input,0,20+4*n)
+    // Each dispatch sees the previous dispatch's writes. Only the brush
+    // impulse requires a pass boundary to clear its segment count.
+    function chain(steps) {
       const pass=enc.beginComputePass()
       pass.setBindGroup(0,group0)
       pass.setBindGroup(1,group1)
-      for(const {pipeline,extent} of passes) {
+      for(let i=0;i<steps;i++) for(const {pipeline,extent} of passes) {
         pass.setPipeline(pipeline)
         pass.dispatchWorkgroups(...extent)
       }
       pass.end()
-      // A drag is an impulse. Only the stationary tip remains held on
-      // catch-up ticks, even when several ticks share one submission.
-      if(i===0 && n && ticks>1) enc.clearBuffer(buffers.Dials,28,4)
     }
+    if(n && ticks>1) {
+      chain(1)
+      enc.clearBuffer(buffers.Dials,28,4)
+      ticks--
+    }
+    if(ticks) chain(ticks)
   }
   return {advance,reset,buffers,draw}
 }
@@ -92,7 +97,8 @@ async function liveSwarm(canvas,update,fail) {
     const render=(vertex,fragment,blend)=>device.createRenderPipelineAsync({layout:pipelineLayout,
       vertex:{module,entryPoint:vertex},fragment:{module,entryPoint:fragment,targets:[{format,blend}]}})
     const add={srcFactor:'one',dstFactor:'one'}
-    const [room,stars]=await Promise.all([render('screen','copper'),render('mote','lantern',{color:add,alpha:add})])
+    const [room,stars,glass]=await Promise.all([render('screen','copper'),
+      render('mote','lantern',{color:add,alpha:add}),render('strike','discharge',{color:add,alpha:add})])
     const stats=device.createBuffer({size:32,usage:B.COPY_DST|B.MAP_READ})
     const error=await device.popErrorScope()
     if(error) throw error
@@ -114,6 +120,8 @@ async function liveSwarm(canvas,update,fail) {
       pass.setPipeline(room)
       pass.draw(3)
       pass.setPipeline(stars)
+      pass.drawIndirect(Vessel,0)
+      pass.setPipeline(glass)
       pass.drawIndirect(Vessel,0)
       pass.end()
       const poll=!reading && now-last>=100
