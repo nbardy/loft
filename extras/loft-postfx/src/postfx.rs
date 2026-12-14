@@ -253,6 +253,7 @@ pub struct AgxBloomPostFx {
     uniform_buf: wgpu::Buffer,
     targets: Targets,
     exposure: Option<Exposure>,
+    groups: Option<Exposure>,
     prefilter_pipeline: wgpu::RenderPipeline,
     down_pipeline: wgpu::RenderPipeline,
     blur_pipeline: wgpu::RenderPipeline,
@@ -290,6 +291,7 @@ impl AgxBloomPostFx {
         Self {
             params: PostFxParams::default(),
             exposure: None,
+            groups: None,
             size,
             prefilter_pipeline: pipe("agx_bloom_prefilter", "fs_bloom_prefilter", HDR_FMT),
             down_pipeline: pipe("agx_bloom_down", "fs_bloom_down", HDR_FMT),
@@ -312,6 +314,7 @@ impl AgxBloomPostFx {
         }
         self.size = size;
         self.exposure = None;
+        self.groups = None;
         self.targets = Targets::new(device, &self.bgl, &self.uniform_buf, &self.sampler, size);
         true
     }
@@ -319,17 +322,21 @@ impl AgxBloomPostFx {
     /// The `Rgba16Float` target Loft presents into.
     pub fn scene_view(&self) -> &wgpu::TextureView { &self.targets.scene }
 
-    /// Integrate 1 to 16 equal-weight samples before grading. Render raw
+    /// Two levels of 16 terms keep binary16 sums finite at full radiance.
+    pub const MAX_SAMPLES: u32 = 256;
+
+    /// Integrate 1 to 256 equal-weight samples before grading. Render raw
     /// radiance with [`LINEAR_HDR`] into `scene_view()` for each sample in
     /// `0..count`. Call `encode_linear()` only when this returns true. Sample zero
     /// discards the previous sum, including any partially completed frame.
     ///
-    /// Single samples bypass both pipelines and the extra RGBA16F target.
+    /// One sample bypasses accumulation. Samples 2–16 share one RGBA16F target.
+    /// Only longer exposures need a second target, one pass per group of 16.
     #[must_use]
     pub fn accumulate(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, sample: u32, count: u32) -> bool {
-        assert!(sample < count && count <= 16);
+        assert!(sample < count && count <= Self::MAX_SAMPLES);
         if count == 1 { return true; }
-        let e = self.exposure.get_or_insert_with(|| {
+        let make = |entry: &str| {
             let module = crate::shader(device, "agx_exposure", POSTFX_WGSL);
             let layout = crate::pipeline_layout(device, "agx_exposure", &self.bgl);
             let full = crate::Fullscreen { device, layout: &layout, module: &module };
@@ -342,16 +349,27 @@ impl AgxBloomPostFx {
             Exposure {
                 bind_sum: bind_textures(device, &self.bgl, &self.uniform_buf, &self.sampler, [&sum; 3]),
                 sum,
-                accumulate: full.pipeline("agx_integrate", "vs_full", "fs_integrate", HDR_FMT,
+                accumulate: full.pipeline("agx_integrate", "vs_full", entry, HDR_FMT,
                     Some(wgpu::BlendState { color: add, alpha: add })),
                 resolve: full.pipeline("agx_resolve", "vs_full", "fs_resolve_exposure", HDR_FMT, None),
             }
-        });
+        };
         let clear = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
-        let load = if sample == 0 { clear } else { wgpu::LoadOp::Load };
         let t = &self.targets;
-        crate::draw(encoder, "agx_integrate", &e.sum, load, &[(&e.accumulate, &t.bg_prefilter, 3)]);
-        if sample + 1 < count { return false; }
+        let part = self.exposure.get_or_insert_with(|| make("fs_integrate"));
+        let load = if sample.is_multiple_of(16) { clear } else { wgpu::LoadOp::Load };
+        crate::draw(encoder, "agx_integrate", &part.sum, load, &[(&part.accumulate, &t.bg_prefilter, 3)]);
+        let complete = sample + 1 == count;
+        if !complete && sample % 16 != 15 { return false; }
+        let e = if count > 16 {
+            // Flush a short final group with its actual weight. Clear on
+            // the first flush, even if the last exposure was interrupted.
+            let groups = self.groups.get_or_insert_with(|| make("fs_integrate_group"));
+            let load = if sample < 16 { clear } else { wgpu::LoadOp::Load };
+            crate::draw(encoder, "agx_group", &groups.sum, load, &[(&groups.accumulate, &part.bind_sum, 3)]);
+            if !complete { return false; }
+            groups
+        } else { part };
         crate::draw(encoder, "agx_resolve", &t.scene, clear, &[(&e.resolve, &e.bind_sum, 3)]);
         true
     }
