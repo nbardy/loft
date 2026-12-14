@@ -1,30 +1,70 @@
-// Project along the incoming ray onto three sloping cabin planes. Their
-// offsets are measured from the window slope, so the overhead ribs move
-// in front of the instruments and the two seat backs as the eye moves.
-fn cabin(p:vec3f,v:vec3f,fp:f32)->vec3f {
-    let height=p.y-.088*sculpt().x-canopy(p.z);
-    let rate=max(.088,v.y+.729*v.z);
-    let rear=p.xz-v.xz*((.193+height)/rate);
-    let seat=p.xz-v.xz*((.117+height)/rate);
-    let near=p.xz-v.xz*((.068+height)/rate);
-    let wall=vec2f(abs(rear.x)-.097,rear.y-1.777);
-    let u=fract(wall*vec2f(74.,107.));
-    let leds=step(.43,grain3(vec3f(floor(wall*vec2f(61.,84.)),5.)));
-    let bank=step(abs(wall.x),.194)*step(abs(wall.y),.295);
-    let dots=smoothstep(.066,.19,min(min(u.x,u.y),min(1.-u.x,1.-u.y)));
-    let back=vec3f(.008,.012,.017)+vec3f(.037,.082,.104)*bank*leds*dots;
-    let chair=abs(vec2f(abs(seat.x)-.089,seat.y-1.935))-vec2f(.039,.049);
-    let pilot=1.-smoothstep(-.002,.002+fp,length(max(chair,vec2f(0)))-.012);
-    var inside=mix(back,vec3f(.007,.008,.011),pilot);
-    let arch=abs(abs(near.y-1.932+.12*abs(near.x))-.087);
-    if arch<.007 || abs(abs(near.x)-.162)<.009 {inside=vec3f(.042,.062,.068);}
-    let dash=vec2f(abs(near.x)-.084,near.y-2.069);
-    if all(abs(dash)<vec2f(.064,.029)) {
-        let lit=fract(dash*vec2f(80.,108.));
-        let light=select(vec3f(.072,.289,.351),vec3f(1.4,.412,.043),dash.x>.029);
-        inside=vec3f(.012,.016,.019)+light*step(.35,lit.x)*step(.44,lit.y);
+// Snell at both faces of a parallel slab restores the original direction.
+// Its ray origin, however, moves by the difference of the two chords on
+// the interior plane. rd points into the glass and n points out.
+fn paneShift(rd:vec3f,n:vec3f,ior:f32,thickness:f32)->vec3f {
+    let inside=refract(rd,n,1./ior);
+    return thickness*(inside/max(.001,-dot(n,inside))-rd/max(.001,-dot(n,rd)));
+}
+
+// Ray / box intersections in bridge space only. Both side lights and
+// the windshield look into the same cabin, including reflected views.
+// Keep this furniture out of the silhouette, shadow and AO marches.
+fn cabin(o:vec3f,rd:vec3f,fp:f32)->vec3f {
+    let inv=1./select(min(rd,vec3f(-1.e-6)),max(rd,vec3f(1.e-6)),rd>=vec3f(0));
+    let bounds=select(vec3f(-.281,.266,1.77),vec3f(.281,.611,2.167),rd>=vec3f(0));
+    let reach=(bounds-o)*inv;
+    var t=min(reach.x,min(reach.y,reach.z));
+    var local=vec3f(0.);
+    var item=-1;
+    // Two flight stations and one shared throttle quadrant. Both the
+    // headrests and the console front edges clear the inner laminate.
+    let centers=array<vec3f,4>(vec3f(.078,.419,1.878),vec3f(.078,.508,1.848),
+                               vec3f(.062,.345,2.035),vec3f(0,.331,1.967));
+    let sizes=array<vec3f,4>(vec3f(.048,.070,.028),vec3f(.032,.020,.018),
+                             vec3f(.043,.034,.033),vec3f(.017,.051,.061));
+    for(var i=0;i<7;i++) {
+        let j=i/2;
+        let h=sizes[j];
+        let delta=centers[j]*vec3f(select(1.,-1.,(i&1)==1),1.,1.)-o;
+        let start=delta*inv-h*abs(inv);
+        let end=delta*inv+h*abs(inv);
+        let enter=max(start.x,max(start.y,start.z));
+        if enter>0. && enter<t && enter<min(end.x,min(end.y,end.z)) {
+            t=enter;
+            local=(rd*t-delta)/h;
+            item=j;
+        }
     }
-    return inside*(1.-.67*smoothstep(.005,.013,fp));
+    let q=o+rd*t;
+    let live=1.-smoothstep(.002,.012,fp+.008*t);
+    let amber=vec3f(2.31,.506,.065);
+    let cyan=vec3f(.065,.887,1.27);
+    if item<0 {
+        let wall=vec2f(q.x+.45*q.z,q.y+.21*q.z);
+        let ribs=smoothstep(.384,.48,abs(fract(wall.x*15.)-.5));
+        let row=1.-smoothstep(.004,.008+fp,abs(wall.y-.835));
+        let lamp=step(.49,fract(62.*wall.x))*row;
+        return vec3f(.019,.031,.038)*(1.-.77*ribs)+cyan*(.017+.37*lamp*live);
+    }
+    let a=abs(local);
+    let top=a.y>=max(a.x,a.z);
+    if item<2 {
+        let edge=smoothstep(.77,.97,min(a.x,max(a.y,a.z)));
+        let strap=1.-smoothstep(.07,.12+fp*14.,abs(a.x-.59));
+        let leather=vec3f(.152,.032,.016)*(.52+.48*max(local.z,local.y));
+        let belt=select(.0,strap,item==0);
+        return mix(leather,vec3f(.012,.014,.019),.87*belt)+cyan*(.015+.073*edge);
+    }
+    if !top {return vec3f(.013,.024,.03)+.041*cyan*a.y;}
+    if item==3 {
+        let keys=step(.42,fract(4.*local.z))*step(a.x,.73);
+        return vec3f(.028,.018,.014)+amber*mix(.18,keys,live);
+    }
+    let screen=1.-smoothstep(.68,.81+fp*8.,max(a.x,a.z));
+    let sweep=abs(length(local.xz)-.47);
+    let dial=1.-smoothstep(.026,.08+fp*9.,min(sweep,a.z));
+    let lamps=step(.82,a.x)*step(.37,fract(3.*local.z));
+    return vec3f(.014,.023,.035)+cyan*screen*(.22+live*dial)+amber*lamps*.67*live;
 }
 // Five-bit stencil rows. A repaired name plate on the near side of the neck.
 fn lettering(uv:vec2f)->f32 {
@@ -113,13 +153,24 @@ fn pigment(hit:vec3f,normal:vec3f,v:vec3f,region:f32,fp:f32)->Coat {
     let d=frameRig().w;
     let low=grain3(p*4.6);
     let med=grain3(p*29.);
-    let grit=grain3(p*146.);
     let fine=1.-smoothstep(.001,.006,fp);
-    let micro=grain3(379.*p);
+    let grit=mix(.5,grain3(p*146.),fine);
+    let micro=mix(.5,grain3(379.*p),1.-smoothstep(.0005,.0025,fp));
     let bump=(vec3f(grit,grain3(p*146.+42.),grain3(p*146.-19.))-.5)*fine*d;
-    if id==6. {
-        let tint=vec3f(.004,.019,.032)*(.78+.37*low);
-        return Coat(tint,normalize(n+.016*bump),.204,.815,cabin(p,v,fp));
+    if id==6. || id==16. {
+        let paneNormal=select(normalize(vec3f(0.,1.,.729)),normalize(vec3f(sign(p.x),.416,.4972)),id==16.);
+        let cosine=saturate(dot(v,paneNormal));
+        let ior=1.51;
+        let f0=sq((ior-1.)/(ior+1.));
+        let fresnel=f0+(1.-f0)*pow(1.-cosine,5.);
+        let path=bridgeGlass*inverseSqrt(1.-(1.-cosine*cosine)/sq(ior));
+        let absorb=exp(-vec3f(26.,9.,5.)*path);
+        let back=p-vec3f(0,.088*sculpt().x,0)-v*(bridgeGlass/max(.001,cosine))
+                 +paneShift(-v,paneNormal,ior,bridgeGlass);
+        let light=cabin(back,-v,fp)*absorb*sq(1.-fresnel);
+        // F0 in Coat.color with metal=1 suppresses the opaque diffuse lobe.
+        // The transport pass supplies its real reflected sky or hull ray.
+        return Coat(vec3f(f0),normalize(n+.009*bump),.069+.048*med,1.,light);
     }
     if id==5. {
         let collector=select(vec2f(.4*p.x+p.y,p.z),vec2f(p.y-.231*p.z,p.z),p.z>.32);
@@ -201,7 +252,7 @@ fn pigment(hit:vec3f,normal:vec3f,v:vec3f,region:f32,fp:f32)->Coat {
     let bolt=1.-smoothstep(.008,.013+aa,length(dist-vec2f(.049,.04)));
     let row=abs(fract(u.x*23.+.5)-.5);
     let rivet=1.-smoothstep(.007,.013+aa,length(vec2f(row*.105,dist.y-.035)));
-    let salt=grain3(p*vec3f(177.,202.,16.));
+    let salt=mix(.5,grain3(p*vec3f(177.,202.,16.)),fine);
     let abrasion=grain3(p*vec3f(55.,41.,9.));
     let grease=smoothstep(.39,.865,.38*low+.309*med+.173*grit+.158*abrasion+.21*folded);
     let worn=grit*.47+med*.344+.186*micro;
@@ -211,9 +262,24 @@ fn pigment(hit:vec3f,normal:vec3f,v:vec3f,region:f32,fp:f32)->Coat {
     var rough=.382+.118*low;
     var metal=.562;
     var glow=vec3f(0);
-    if id==2. {base=mix(vec3f(.152,.148,.141),vec3f(.375,.36,.31),cell);}
-    if id==3. {base=vec3f(.037,.036,.031)*(.51+cell);metal=.681;rough=.457;}
-    if id==4. {base=vec3f(.218,.151,.087)*(.616+.54*cell);metal=.722;}
+    // Enamel carries a broad white highlight over diffuse ivory. Cold
+    // rolled steel, the black backing and copper piping have distinct F0.
+    if id==1. && !rear {
+        base=mix(base,vec3f(.511,.457,.364),.35);
+        metal=.21;
+        rough=.296+.114*low;
+    }
+    if id==2. {
+        base=mix(vec3f(.173,.178,.183),vec3f(.411,.398,.362),cell);
+        metal=.79;
+        rough=.255+.143*abrasion;
+    }
+    if id==3. {base=vec3f(.032,.034,.035)*(.51+cell);metal=.44;rough=.488;}
+    if id==4. {
+        base=vec3f(.448,.233,.099)*(.616+.54*cell);
+        metal=.882;
+        rough=.211+.124*abrasion;
+    }
     // The rear attachment is red oxide over flaking cream enamel.
     if rear && abs(p.z+.896)<.114 && length(p.xy)>.522 {
         let arc=fract(16.*aftAngle/3.14159265+.5);
@@ -231,11 +297,21 @@ fn pigment(hit:vec3f,normal:vec3f,v:vec3f,region:f32,fp:f32)->Coat {
     }
     if nacelle && q.z>.247 && id==1. {
         base=mix(iron,pearl,.495+.26*cell+.162*abrasion);
-        rough-=.113;
-        metal=.811;
+        rough=.192+.081*abrasion;
+        metal=.866;
     }
     if nacelle && abs(q.z+.069)<.016 && id<3. {
         base=mix(base,vec3f(.421,.245,.074),.672);
+    }
+    // The service band ends just inside its two metal ferrules. Scuffs
+    // cut first through the red topcoat, then through the ivory primer.
+    let sleeve=nacelle && id==1. && abs(q.z-.017)<.026;
+    if sleeve {
+        let lip=1.-smoothstep(.001,.009,.026-abs(q.z-.017));
+        let chip=d*smoothstep(.59,.78,.47*worn+.31*salt+.22*med+.19*lip);
+        base=mix(vec3f(.529,.048,.017)*(.87+.24*cell),pearl,chip);
+        rough=.31+.083*chip;
+        metal=.13;
     }
     if abs(p.z-1.697)<.059 && id==2. {
         base=mix(base,vec3f(.246,.043,.025),.83*smoothstep(.24,.57,worn));
@@ -293,22 +369,26 @@ fn pigment(hit:vec3f,normal:vec3f,v:vec3f,region:f32,fp:f32)->Coat {
     // Polish the plate faces before etching them. Leave the identification
     // marks, copper hardware, red collars, hoses, glass and solar cells alone.
     let band=rear && abs(p.z+.896)<.114 && length(p.xy)>.522;
-    let paint=band || abs(p.z-1.697)<.059 || (nacelle && abs(q.z+.069)<.016)
+    let paint=band || sleeve || abs(p.z-1.697)<.059 || (nacelle && abs(q.z+.069)<.016)
         || (p.y>.476 && length(vec2f(p.x-.169,p.z+.371))<.05);
     if chromeAmount>0. && skin>0. && !paint {
-        let amount=chromeAmount*(.96-.25*grease);
+        let amount=chromeAmount*(.985-.12*d*grease);
         let value=dot(base,vec3f(.2126,.7152,.0722));
         let nickel=vec3f(.685,.763,.852)*(.349+1.07*value);
         base=mix(base,nickel,amount);
-        rough=mix(rough,.168+.077*low+.051*abrasion,amount);
+        rough=mix(rough,.112+.049*low+.056*abrasion,amount);
         metal=mix(metal,.977,amount);
     }
-    base=mix(base,vec3f(.548,.479,.366),exposed*d);
+    let polish=chromeAmount*skin*select(1.,0.,paint);
+    let dirt=d*grease*(1.-.54*polish);
+    let bare=exposed*d*skin;
+    base=mix(base,vec3f(.548,.479,.366),bare);
+    metal=mix(metal,.933,bare);
     base*=1.-.84*d*seam;
     base*=1.-fine*(tooling+d*skin*(.59*rivet+.571*bolt));
-    base*=1.-d*(.57*grease+.26*(.5-grit)*fine+.31*(.5-low)+.117*(.5-salt));
-    rough+=d*(.171*grease+.084*(grit-.5)*fine-.139*exposed);
-    metal-=d*.186*grease;
+    base*=1.-.57*dirt-d*(.26*(.5-grit)+.31*(.5-low)+.117*(.5-salt));
+    rough+=.171*dirt+.084*d*(grit-.5)-.093*bare;
+    metal-=.186*dirt;
     // Track the orange oxide runoff below the upper hinges and smear
     // lubricant downstream from the jib bearings in object space.
     let runoff=smoothstep(.49,.804,.6*salt+.25*med+.15*low);
@@ -322,8 +402,27 @@ fn pigment(hit:vec3f,normal:vec3f,v:vec3f,region:f32,fp:f32)->Coat {
         let hatchEdge=smoothstep(.19,.61,abs(fract(p.z*7.3)-.5));
         base*=1.-d*runoff*hatchEdge*.33;
     }
-    let tilt=vec3f(sign(u.y-.5),.437,sign(u.x-.5));
-    var sn=normalize(n+.098*bump+.114*d*(folded-seam)*tilt);
+    // Turned titanium exhaust petals blue from the root outwards.
+    // Keep longitudinal polish streaks in the metal's own polar chart.
+    var tilt=vec3f(sign(u.y-.5),.437,sign(u.x-.5));
+    var toolingSlope=vec3f(0.);
+    if nacelle {
+        let circum=vec3f(-sign(p.x)*sin(azimuth),cos(azimuth),0.);
+        tilt=select(sign(u.y-.5)*circum,vec3f(0.,0.,sign(u.x-.5)),dist.x<dist.y);
+        let brushed=skin*d*(salt-.5);
+        toolingSlope=.054*brushed*circum;
+        rough+=.142*brushed;
+        if id==2. && q.z< -.347 {
+            let temper=smoothstep(.356,.536,-q.z+.035*(med-.5));
+            let oxide=mix(vec3f(.363,.181,.073),vec3f(.112,.157,.239),temper);
+            base=mix(base,oxide,.47+.35*temper);
+            rough+=.053*temper;
+        }
+    }
+    // A plate's slight crown bends a long reflection even after the
+    // smaller scratches fall below a pixel. Resolve more on polished skins.
+    let crown=.013*skin*d*(cell-.5)*vec3f(2.*u.y-1.,.37,2.*u.x-1.);
+    var sn=normalize(n+(.089-.063*polish)*bump+.147*d*(folded-seam)*tilt+toolingSlope+crown);
     if region>20. {
         // Cut the service slots and wear stripes in the unbent plate.
         let local=rot(p.xy,-axis);
@@ -382,5 +481,5 @@ fn pigment(hit:vec3f,normal:vec3f,v:vec3f,region:f32,fp:f32)->Coat {
         let led=exp(-36.*length(q-vec3f(0,.249,.229)));
         glow+=select(vec3f(.419,.009,.001),vec3f(.009,.45,.039),p.x>0.)*led;
     }
-    return Coat(base,sn,rough,metal,glow);
+    return Coat(base,sn,clamp(rough,.085,.97),saturate(metal),glow);
 }

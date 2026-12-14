@@ -18,7 +18,13 @@ fn sparkStudy(@builtin(global_invocation_id) id:vec3u) {
     let rd=normalize(ray+vec3f(waveGeometry(ray).xy,0.));
     var lining=0.;
     if t<3.0 {lining=intakeLight(rd).r;}
-    plate[id.y*frame.size.x+id.x]=vec4f(firelight(uv,rd,1.e6,0.),lining);
+    var light=firelight(uv,rd,1.e6,0.);
+    if frame.eye.y>0. {
+        let shift=paneShift(rd,normalize(cam.up*.9-rd),1.46,.009);
+        quartzShift=shift-rd*dot(shift,rd);
+        light=firelight(uv,rd,5.93,7.);
+    }
+    plate[id.y*frame.size.x+id.x]=vec4f(light,lining);
 }`
 async function study(probe) {
   const adapter=await navigator.gpu.requestAdapter()
@@ -60,9 +66,10 @@ async function study(probe) {
       return data
     }
     const report=[]
-    for(const [frame,phase] of [[21,-.95],[71,.91],[72,0],[144,.95],[213,-.88],[230,0],[247,.91],[255,0],[298,.91],[312,.94],[315,-.94],[326,0]]) {
+    for(const [frame,phase,glass=false] of [[21,-.95],[71,.91],[72,0],[104,0],[144,.95],[213,-.88],[213,-.88,true],[230,0],[247,.91],[255,0],[298,.91],[312,.94],[315,-.94],[326,0]]) {
       floats[35]=frame/24
       floats[32]=phase*.00875
+      floats[33]=Number(glass)
       device.queue.writeBuffer(uniform,0,view)
       const data=packSwarm(frame/24,w,h), bits=new Uint32Array(data.buffer)
       const count=bits[0],words=Math.ceil(count/32),occupied=8+3*(16+8*count)
@@ -82,8 +89,11 @@ async function study(probe) {
         if(i%4!==3) flux+=all[i]
         else wall+=all[i]
       }
-      if(!(peak<=1.e-5 && (count ? flux>0 : flux===0) && (frame>=72 || wall>0))) throw Error(JSON.stringify({frame,peak,flux,wall}))
-      report.push({frame,count,peak,flux,visits:visits/512})
+      // At the Bridge cut the feed stays live but the entire chamber is
+      // outside the frustum. Check both sides of the subsequent Orbit cut.
+      if(frame===72 && !count) throw Error('Bridge cut stopped the feed')
+      if(!(peak<=1.e-5 && (count && frame!==72 ? flux>0 : flux===0) && (frame>=72 || wall>0))) throw Error(JSON.stringify({frame,peak,flux,wall}))
+      report.push({frame,glass,count,peak,flux,visits:visits/512})
     }
     return report
   } finally {device.destroy()}

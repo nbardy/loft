@@ -56,6 +56,9 @@ fn pod(q:vec3f)->vec2f {
     h=nearPart(h,rect3(vec3f(uv.x-.246,uv.y,z+.076),vec3f(.006,.02,.009),.003),4.);
     h=nearPart(h,ring(q+vec3f(0,0,.164),.24,.004,.006),3.);
     h=nearPart(h,ring(q-vec3f(0,0,.236),.237,.004,.005),2.);
+    // Twin raised ferrules capture the painted sleeve. The folded
+    // coordinate produces two beads with one distance evaluation.
+    h=nearPart(h,ring(vec3f(q.xy,abs(z-.017)-.029),rr+.017,.005,.003),2.);
     let seam=vec3f(uv.x-rr-.009,uv.y,z-.078);
     h=nearPart(h,rect3(seam,vec3f(.005,.003,.163),.002),2.);
     h=nearPart(h,rect3(q-vec3f(0,.242,.229),vec3f(.025,.008,.025),.005),3.);
@@ -66,6 +69,9 @@ fn pod(q:vec3f)->vec2f {
 // moving datum, so the cockpit stays intact as the neck height changes.
 fn canopy(z:f32)->f32 {return .682-.729*max(z-1.692,0.)-.172*max(z-2.143,0.)-.93*max(1.694-z,0.);}
 fn aperture(z:f32)->f32 {return .157-.203*(z-1.81);}
+// Normal thickness in object space. The cuts below are measured on
+// vertical and transverse axes, so project them before taking the slab.
+const bridgeGlass=.008;
 fn bridge(p:vec3f)->vec2f {
     let z=p.z;
     let cap=canopy(z);
@@ -76,7 +82,8 @@ fn bridge(p:vec3f)->vec2f {
     let panel=p.y-cap;
     let window=max(p.x-aperture(z),abs(z-1.993)-.159);
     var h=vec2f(max(hull,-max(window,-panel-.041)),1.);
-    h=nearPart(h,max(window+.004,abs(panel+.021)-.004),6.);
+    let pane=abs(panel+.021)*inverseSqrt(1.+.729*.729)-.5*bridgeGlass;
+    h=nearPart(h,max(window+.004,pane),6.);
     let jamb=vec3f(p.x-aperture(z)-.006,panel+.009,z-1.993);
     h=nearPart(h,rect3(jamb,vec3f(.014,.016,.163),.004),2.);
     let bar=vec3f(p.x,panel+.004,z-1.993);
@@ -86,8 +93,13 @@ fn bridge(p:vec3f)->vec2f {
     let bead=vec3f(p.x-aperture(z)-.017,panel-.011,z-1.991);
     h=nearPart(h,rect3(bead,vec3f(.005,.007,.169),.003),4.);
     let railZ=clamp(round((z-1.783)/.033),0.,4.);
-    let louver=vec3f(p.x-.24+.259*(z-1.806)+.33*(p.y-.514),p.y-.499+.65*(z-1.8),z-1.783-.033*railZ);
-    h=nearPart(h,rect3(louver,vec3f(.008,.069,.011),.005),2.);
+    // The raked side lights follow the cheek facet, under the louvers.
+    let side=vec3f((p.x-width)*inverseSqrt(1.+.416*.416+.4972*.4972),p.y-.492+.65*(z-1.8),z-1.866);
+    let frameEdge=octagon(side.yz,vec2f(.05,.062),.016);
+    h=nearPart(h,max(frameEdge,abs(side.x-.005)-.5*bridgeGlass),16.);
+    h=nearPart(h,max(abs(frameEdge)-.005,abs(side.x-.007)-.006),3.);
+    let louver=vec3f(side.x-.011,p.y-.499+.65*(z-1.8),z-1.783-.033*railZ);
+    h=nearPart(h,rect3(louver,vec3f(.013,.069,.011),.005),2.);
     let crown=vec3f(p.x,p.y-.37,z-1.696);
     let a=atan2(crown.y,crown.x);
     let rib=rot(crown.xy,-round(a*7.639437)*.13089969);
@@ -143,13 +155,15 @@ fn prow(p:vec3f)->vec2f {
     h=nearPart(h,rail(p,vec3f(.122,.308,.487),vec3f(.104,.594+lift,1.595),.009,.007),2.);
     h=nearPart(h,rail(p,vec3f(.244,.219,.511),vec3f(.274,.411+lift,1.53),.011,.007),2.);
     let grating=vec3f(p.x-.149,neck.y-hgt+.079,z-.842);
-    let slats=.036*clamp(round(grating.z/.036),-2.,2.);
+    let slats=.034*clamp(round(grating.z/.034),-3.,3.);
     let slant=vec3f(grating.x,.71*(neck.y-hgt+p.x-w+.144),grating.z);
-    h=nearPart(h,rect3(slant,vec3f(.031,.009,.099),.004),3.);
+    h=nearPart(h,rect3(slant,vec3f(.031,.009,.118),.004),3.);
     h=nearPart(h,rect3(slant-vec3f(0,.011,slats),vec3f(.034,.008,.007),.004),2.);
     let collar=octagon(neck.xy,vec2f(w+.013,hgt+.013),.143);
     h=nearPart(h,max(collar,abs(z-.986)-.013),2.);
     h=nearPart(h,max(collar,abs(z-1.434)-.014),2.);
+    let clampEdge=abs(abs(z-.925)-.305);
+    h=nearPart(h,max(collar+.006,clampEdge-.006),2.);
     if z>1.34 {
         let m=bridge(bridgeP);
         h=nearPart(h,m.x,m.y);
@@ -425,6 +439,8 @@ fn field(p:vec3f)->vec2f {
     let axis=vec3f(wing.yz,wing.x-.13);
     h=nearPart(h,lathe(axis,.107,.176,.009),3.);
     h=nearPart(h,ring(axis,.11,.009,.016),4.);
+    // Paired retaining rings on the outer pivot, above and below the spar.
+    h=nearPart(h,ring(vec3f(axis.xy,abs(axis.z)-.045),.107,.006,.006),2.);
     h=nearPart(h,rect3(wing-vec3f(.034,.064,0),vec3f(.059,.043,.076),.019),2.);
     // Infinite guard planes cast sawtooth penumbrae even when they never
     // become primary hits. Keep each coarse distance finite in all axes.

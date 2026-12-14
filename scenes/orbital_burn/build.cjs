@@ -8,6 +8,7 @@ const text = name => read(join(src,name),'utf8')
 mkdirSync(out,{recursive:true})
 const compiler = process.env.LOFT || 'target/lab/loft'
 const plan = JSON.parse(run(compiler,['show',src+'/main.loft','--json','--plan'],{maxBuffer: 2<<20}))
+const swarm = JSON.parse(run(compiler,['show',src+'/swarm.loft','--json','--plan'],{maxBuffer: 2<<20}))
 const cc = process.env.CC || 'cc'
 run(cc,['-std=c11','-O2','-ffp-contract=off',src+'/weather.c','-lm','-o',out+'/weather_bake'])
 const rgb=run(out+'/weather_bake',[],{maxBuffer:8<<20})
@@ -28,8 +29,9 @@ for(const name of ['polish','policy']) {
 const transfer=require('./transfer.cjs')(require('./mesh.js')())
 write(out+'/transfer.bin',transfer)
 const embed = v=>gzipSync(v,{level:3}).toString('base64')
-const data = 'const data = '+JSON.stringify({transfer:embed(transfer),weather:embed(rgb),program:embed(JSON.stringify({plan,slots}))})
-const scripts = ['weather','fireflies','sparks','sound','horizon','mesh','pose','hull','preview','webgpu','player','lab'].map(name=>text(name+'.js'))
+const data = 'const data = '+JSON.stringify({transfer:embed(transfer),weather:embed(rgb),program:embed(JSON.stringify({plan,slots})),
+  swarm:embed(JSON.stringify({plan:swarm,draw:text('lantern.wgsl')}))})
+const scripts = ['weather','fireflies','sparks','sound','horizon','mesh','pose','hull','preview','webgpu','player','swarm-gpu','lab'].map(name=>text(name+'.js'))
 const html = text('theater.html').replace('<!--FILM-->',()=>[data,...scripts].map(js=>'<script>\n'+js+'\n</script>').join('\n'))
 write(out+'/index.html',html)
 console.log(out+'/index.html',Buffer.byteLength(html),'bytes')

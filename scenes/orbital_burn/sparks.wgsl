@@ -44,6 +44,7 @@ fn intakeLight(rd:vec3f)->vec3f {
     let tint=metal*vec3f(flux,.36+.56*flux,.52+.27*flux);
     return tint*tint*.62;
 }
+var<private> quartzShift:vec3f;
 fn firelight(uv:vec2f,rd:vec3f,depth:f32,region:f32)->vec3f {
     if burn.x>14. {return vec3f(0.);}
     let size=vec2f(frame.size.xy);
@@ -63,14 +64,15 @@ fn firelight(uv:vec2f,rd:vec3f,depth:f32,region:f32)->vec3f {
         while mask!=0u {
             let j=16u+(32u*k+firstTrailingBit(mask))*8u;
             mask&=mask-1u;
-            let delta=vec3f(driveValue(j),driveValue(j+1u),driveValue(j+2u))-eye;
+            let lava=driveValue(j+7u);
+            let origin=eye+select(vec3f(0.),quartzShift,glass && lava==0.);
+            let delta=vec3f(driveValue(j),driveValue(j+1u),driveValue(j+2u))-origin;
             let z=dot(delta,cam.front);
             if z<.02 {continue;}
             let energy=driveValue(j+3u);
             // The baseline glow belongs only to a live mote. A zero-energy
             // streak must also be black when a neighbor keeps its tile active.
             if energy<=0. {continue;}
-            let lava=driveValue(j+7u);
             let tail=-vec3f(driveValue(j+4u),driveValue(j+5u),driveValue(j+6u))*(.019+(.073+.049*energy)*lava);
             // Evaluate on the image plane. A ray-distance radius grows
             // off axis and would cross tile boundaries in the wide macro.

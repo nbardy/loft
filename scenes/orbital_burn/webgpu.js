@@ -95,7 +95,7 @@ async function makeFilm({plan,slots}, weather, width, height, samples, chrome=0,
         // device on Metal in one draw. Bound each submission, keeping
         // pixel coordinates, the HDR target and the final bloom intact.
         const fieldInView=t>=3 && t<14.575
-        const budget=fieldInView && quality>=2 ? 128*1024 : 1024*1024
+        const budget=fieldInView ? (quality>=2?128:256)*1024 : 1024*1024
         const tiled=target==='ColorHdr' && width*height*n>budget
         const rows=tiled ? 32 : height
         const cols=tiled ? 32*Math.max(1,Math.floor(budget/(32*rows*n))) : width
@@ -106,6 +106,7 @@ async function makeFilm({plan,slots}, weather, width, height, samples, chrome=0,
             device.queue.submit([enc.finish()])
             await device.queue.onSubmittedWorkDone()
             if(problem) throw problem
+            if(options.cancelled?.()) throw new DOMException('Render cancelled','AbortError')
             enc=device.createCommandEncoder()
           }
           const pass=cs ? enc.beginComputePass() : enc.beginRenderPass({colorAttachments:[

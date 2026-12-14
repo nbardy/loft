@@ -4,7 +4,7 @@ function retroMesh() {
   const white = [193,180,156,59], grey = [148,146,139,56], steel = [102,103,102,115];
   const carbon = [28,36,47,36], seam = [42,44,48,22], dark = [12,17,26,12];
   const copper = [137,104,75,115], gold = [177,140,93,119], oxide = [138,58,43,34];
-  const glass = [10,32,56,147], core = [62,29,16,0,1], filament = [253,176,57,0,2];
+  const glass = [10,32,56,146], core = [62,29,16,0,1], filament = [253,176,57,0,2];
   const azure = [133,193,237,0,3], ice = [192,223,249,0,3], windowLight = [248,229,189,0,3];
   const red = [255,51,33,0,3], green = [60,253,162,0,3];
   function sub(a,b){return [a[0]-b[0],a[1]-b[1],a[2]-b[2]]}
@@ -110,23 +110,96 @@ function retroMesh() {
     const a=w-.416*(top-p),b=w-.47*(q-low);
     return [[a,top],[w,p],[w,q],[b,low],[-b,low],[-w,q],[-w,p],[-a,top]].map(([x,y])=>[x,y,z]);
   }
-  loft([1.528,1.68,1.762,1.834,1.992,2.143,2.251,2.308].map(face),white);
-  const canopy=(x,z,h=0)=>[x*aperture(z),roof(z)+h,z];
-  grid(1,4,(u,v)=>canopy(u*2-1,1.834+.318*v,.004),glass);
-  for(const s of sides){
-    for(let i=0;i<4;i++){
-      for(let j=0;j<6;j++) {
-        const z=1.863+.044*j,x=.108+.215*i;
-        grid(1,1,(u,v)=>canopy(s*(x+.153*u),z+.029*v,.006),
-             j===5&&i===3?ochre:wear(ink,.61+.5*rand()));
-      }
+  // A turned edge catches a highlight without smoothing over the face.
+  // The callbacks take plate coordinates in [-1,1] and the stand-off.
+  function plate(at,m,depth=.008) {
+    const ring=(k,d)=>oct(k,k,.16).map(([u,v])=>at(u,v,d));
+    const root=ring(1,0),lip=ring(.91,depth);
+    for(let i=0;i<8;i++){
+      const j=(i+1)%8;
+      panel(root[i],root[j],lip[j],lip[i],i%2?m:steel);
     }
-    beam(canopy(s,1.828,.009),canopy(s,2.158,.009),.024,.021,steel);
-    beam(canopy(s*1.14,1.822,.014),canopy(s*1.18,2.157,.014),.009,.009,gold);
-    for(let j=0;j<5;j++) {
-      const z=1.783+.033*j,y=.499-.65*(z-1.8);
-      const slot=k=>[s*(.24-.259*(z-1.806)-.33*(k-.514)),k,z];
-      beam(slot(y-.069),slot(y+.069),.019,.019,chrome);
+    cap(lip,m);
+  }
+  const canopy=(x,z,h=0)=>[x*aperture(z),roof(z)+h,z];
+  const bridge=[1.528,1.68,1.762,1.834,1.992,2.143,2.251,2.308].map(face);
+  cap(bridge[0],white);
+  cap(bridge[7],grey);
+  for(let j=1;j<bridge.length;j++){
+    const a=bridge[j-1],b=bridge[j];
+    for(let i=0;i<8;i++){
+      const m=wear(white),k=(i+1)%8;
+      if(i===7&&(j===4||j===5)){
+        // Cut through the roof. Leaving the original top face behind the
+        // glazing would hide the flight deck at every viewing angle.
+        for(const s of sides){
+          const q=s>0?0:7;
+          panel(a[q],b[q],canopy(s,b[q][2]),canopy(s,a[q][2]),m);
+        }
+      } else panel(a[i],a[k],b[k],b[i],m);
+    }
+  }
+  // Stepped instrument coaming, paired bucket seats and head restraints.
+  // The screens tilt up towards the seats. The warm annunciators on the
+  // center console sit lower, so they move separately in the orbit.
+  const cyan=[69,185,203,0,3],amber=[226,127,45,0,3];
+  const leather=[123,59,37,24],pad=[74,44,37,22];
+  for(const z of [1.834,2.143]){
+    panel(canopy(-1,z),canopy(1,z),[.16,.288,z],[-.16,.288,z],carbon);
+  }
+  box(0,.283,1.988,.33,.012,.31,dark);
+  box(0,.333,2.072,.213,.083,.104,carbon);
+  box(0,.36,1.957,.042,.119,.145,steel);
+  box(0,.422,1.957,.037,.008,.128,dark);
+  for(let i=0;i<6;i++)for(const s of sides)
+    box(s*.008,.427,1.91+.017*i,.01,.004,.008,(i+(s+1))%3?grey:amber);
+  for(const s of sides){
+    const side=(z,h)=>[s*(aperture(z)+.015*h),roof(z)*(1-h)+.286*h,z];
+    panel(side(1.834,0),side(2.143,0),side(2.143,1),side(1.834,1),carbon);
+    const seat=s*.078;
+    box(seat,.37,1.923,.099,.04,.109,pad);
+    beam([seat,.372,1.906],[seat,.492,1.87],.035,.103,leather);
+    plate((u,v,d)=>[seat+.04*u,.506+.029*v,1.879+d],leather);
+    for(const f of sides) {
+      beam([seat+f*.042,.39,1.94],[seat+f*.042,.498,1.884],.019,.021,carbon);
+      beam([seat+f*.025,.399,1.918],[seat+f*.025,.492,1.891],.009,.007,ochre);
+    }
+    const dial=(u,v,d)=>[s*.062+.038*u,.379+.018*v+d,2.035+.029*v];
+    plate(dial,carbon);
+    grid(1,1,(u,v)=>dial(1.43*u-.72,1.24*v-.62,.01),ink);
+    for(let j=0;j<4;j++){
+      grid(1,1,(u,v)=>dial(-.59+.83*u,j*.262-.474+.106*v,.011),j===1?ice:cyan);
+      grid(1,1,(u,v)=>dial(.38+.18*u,j*.262-.474+.149*v,.011),j===2?amber:cyan);
+    }
+    beam([s*.061,.36,1.973],[s*.061,.419,1.966],.012,.012,steel);
+    box(s*.061,.418,1.966,.058,.01,.013,carbon);
+    beam(canopy(s,1.828,.003),canopy(s,2.154,.003),.029,.032,carbon);
+    beam(canopy(s,1.828,.018),canopy(s,2.154,.018),.018,.012,steel);
+    const bead=z=>[s*(aperture(z)+.016),roof(z)+.011,z];
+    beam(bead(1.822),bead(2.157),.007,.009,gold);
+
+    // A dark quarter light follows the cheek facet. Mount each blind on
+    // its actual slope so that no vane disappears into the taper.
+    const slope=(z,h,d)=>{
+      const [a,b]=face(z);
+      return [s*(a[0]+(b[0]-a[0])*h+d),a[1]+(b[1]-a[1])*h,z];
+    };
+    grid(8,1,(u,v)=>slope(1.777+.185*u,.088+.827*v,.006),carbon);
+    grid(8,1,(u,v)=>slope(1.782+.172*u,.144+.707*v,.008),ink);
+    for(let j=0;j<5;j++){
+      const z=1.786+.039*j;
+      beam(slope(z,.063,.012),slope(z+.013,.932,.012),.011,.014,chrome);
+    }
+    for(const h of [.086,.909])beam(slope(1.781,h,.012),slope(1.96,h,.012),.013,.014,steel);
+    for(let j=0;j<23;j++){
+      const z=1.779+.0146*j;
+      const h=.107+.703*rand();
+      grid(1,1,(u,v)=>slope(z+.011*u,h+.044*v,.002),j%3?grey:steel);
+    }
+    plate((u,v,d)=>slope(2.038+.067*u,.49+.423*v,.004+d),grey);
+    for(let j=0;j<3;j++) {
+      const z=2.011+j*.019;
+      beam(slope(z,.27,.015),slope(z+.009,.73,.015),.008,.007,seam);
     }
     const cheek=z=>[s*(.25-.48*(z-1.93)),.34-.34*(z-1.93),z];
     beam(cheek(1.73),cheek(2.125),.05,.019,steel);
@@ -140,9 +213,22 @@ function retroMesh() {
     beam([s*.321,.205,1.854],[s*.14,.182,2.145],.014,.013,copper);
     beam([s*.192,.354,2.082],[s*.079,.211,2.281],.014,.018,steel);
   }
-  beam(canopy(0,1.824,.012),canopy(0,2.16,.012),.012,.023,chrome);
-  for(const z of [1.834,1.899,2.087,2.152])
-    beam(canopy(-1,z,.014),canopy(1,z,.014),.014,.024,z<1.85||z>2.14?steel:gold);
+  beam(canopy(0,1.824,.004),canopy(0,2.16,.004),.017,.027,carbon);
+  beam(canopy(0,1.824,.019),canopy(0,2.16,.019),.008,.011,chrome);
+  const frames=[1.834,1.899,2.087,2.143];
+  for(const z of frames){
+    const end=z===frames[0]||z===frames[3];
+    beam(canopy(-1,z,.003),canopy(1,z,.003),end?.021:.012,.025,carbon);
+    beam(canopy(-1,z,.017),canopy(1,z,.017),end?.015:.006,.01,end?steel:gold);
+    for(const s of sides)box(...canopy(s,z,.021),.015,.01,.013,chrome);
+  }
+  plate((u,v,d)=>[.076*u,roof(2.211+.045*v)+d,2.211+.045*v],white);
+  for(const s of sides) {
+    const light=s*.044;
+    lathe(light,.216,[[2.299,.026],[2.316,.023],[2.32,.017]],steel,12);
+    rim(light,.216,2.321,.018,.013,gold,12);
+    rim(light,.216,2.321,.013,0,ice,12);
+  }
   box(0,.204,2.31,.15,.04,.012,carbon);
   const crown=[1.631,1.696,1.761].map(z=>[z,.32-.55*abs(z-1.696)]);
   lathe(0,.37,crown,oxide,32,1,-.309,Math.PI+.309);
@@ -168,6 +254,17 @@ function retroMesh() {
   }
   const top=z=>neck(z).y+neck(z).h;
   beam([0,top(.43),.43],[0,top(1.63),1.63],.161,.04,grey);
+  // Removable covers follow the rise of the spine. Leave a gutter
+  // between them for the pair of hard lines feeding the cabin.
+  for(let i=0;i<6;i++){
+    const z=.561+.179*i;
+    plate((u,v,d)=>[.074*u,top(z+.085*v)+.021+d,z+.085*v],i===4?grey:white);
+    for(const s of sides){
+      const line=q=>[s*.096,top(q)+.011,q];
+      beam(line(z-.092),line(z+.092),.012,.013,copper);
+      box(...line(z-.064),.027,.022,.016,steel);
+    }
+  }
   beam([0,-.109,.658],[0,.102,1.552],.246,.219,grey);
   for(const s of sides) {
     beam([s*.122,.349,.487],[s*.104,.594,1.595],.017,.014,chrome);
@@ -179,6 +276,16 @@ function retroMesh() {
       const slit=x=>[s*x,y+h+w-x-.14,z];
       beam(slit(.116),slit(.2),.025,.019,carbon);
       beam(slit(.112),slit(.187),.012,.032,chrome);
+    }
+    for(const [a,b] of [[.49,.69],[.995,1.214],[1.25,1.416],[1.45,1.551]]){
+      const shield=(u,v,d)=>{
+        const z=(a+b+(b-a)*u)*.5, {w,y,h}=neck(z),x=w-.078+.057*v;
+        return [s*(x+d),y+h+w-x-.139+d,z];
+      };
+      plate(shield,white);
+      for(const u of [-.68,.68]){
+        beam(shield(u,.41,.011),shield(u,.66,.011),.011,.01,steel);
+      }
     }
     const fairing=(z,h)=>[s*(.312-.097*(z-.8)),neck(z).y-.078+h,z];
     beam(fairing(.61,0),fairing(1.236,0),.061,.184,grey);
@@ -197,6 +304,12 @@ function retroMesh() {
         while(x<4&&(row&(8>>x)))x++;
         grid(1,1,(u,v)=>sign(.00435*(6*c+start+u*(1+x-start)-24),.005*(3.5-y-v),.037),[241,210,147,56]);
       }
+    }
+    for(const x of [-.114,.114])for(const y of [-.072,.072])
+      box(...sign(x,y,.036),.009,.012,.013,chrome);
+    for(const y of [-.092,.092]){
+      beam(sign(-.166,y,.035),sign(.146,y,.035),.019,.016,steel);
+      beam(sign(-.165,y,.044),sign(-.099,y,.044),.008,.009,oxide);
     }
     box(s*.368,neck(.74).y-.102,.74,.064,.032,.204,carbon);
     box(s*.269,neck(.835).y+.043,.835,.035,.102,.21,seam);
@@ -299,6 +412,17 @@ function retroMesh() {
     for(let j=-4;j<=4;j++)box(s*.542,-.276,-.211+.041*j,.024,.14,.015,steel);
     beam([s*.447,-.478,-.438],[s*.445,-.414,.302],.034,.044,steel);
 
+    // Cargo doors above the keel, including the twin guide rails and
+    // each door's recessed pull. Lower facets meet the hull at 45 degrees.
+    for(let i=0;i<4;i++){
+      const bay=(u,v,d)=>[s*(.445+.054*v+d),-.478+.054*v-d,-.431+.202*i+.097*u];
+      plate(bay,i===2?grey:white);
+      beam(bay(-.27,-.42,.009),bay(.27,-.42,.009),.019,.015,carbon);
+      beam(bay(-.21,-.42,.017),bay(.21,-.42,.017),.008,.008,gold);
+    }
+    for(const x of [.385,.506])
+      beam([s*x,x-.921,-.527],[s*x,x-.921,.277],.021,.021,steel);
+
     // Dock, slipper-shaped shuttle, cabin, two windows and aft nozzle.
     box(s*.451,.152,-.14,.064,.272,.696,seam);
     const oval=(cx,cy,cz,rx,ry,rz,m)=>{
@@ -339,6 +463,18 @@ function retroMesh() {
     grid(20,1,(u,v)=>[s*(.753+.352*v),-.055+.107*cos(u*tau),.023+.107*sin(u*tau)],steel,true);
     grid(20,1,(u,v)=>[s*(.913+.032*v),-.055+.118*cos(u*tau),.023+.118*sin(u*tau)],gold,true);
     box(s*.833,.009,.023,.118,.086,.152,grey);
+    for(const end of sides){
+      const edge=(x,d)=>spar(x,end*(.836+d),-.011);
+      beam(edge(.579,0),edge(1.051,0),.024,.018,copper);
+      for(let j=0;j<4;j++){
+        const x=.646+j*.086;
+        beam(edge(x,-.137),edge(x,.116),.021,.031,steel);
+      }
+    }
+    for(let j=0;j<3;j++) {
+      const x=.91+.05*j;
+      grid(20,1,(u,v)=>[s*(x+.023*v),-.055+.126*cos(u*tau),.023+.126*sin(u*tau)],j===1?oxide:chrome,true);
+    }
   }
 
   for(const s of sides) {
@@ -359,11 +495,36 @@ function retroMesh() {
       panel(polar(a,.028,.377),polar(a+.116,.108,.377),
             polar(a+.251,.108,.405),polar(a+.248,.028,.405),[64,65,60,56]);
     }
+    // Polished spinner nose and the light-catching inside of the rolled lip.
+    lathe(x,y,[[z+.474,.104],[z+.507,.102],[z+.516,.108],[z+.516,.116],[z+.51,.12]],chrome,40);
+    band(x,y,z+.461,.102,.009,copper,32);
+    band(x,y,z+.413,.103,.006,steel,32);
+    lathe(x,y,[[z+.404,.026],[z+.416,.017],[z+.42,.002]],gold,18);
     lathe(x,y,[[z+.367,.034],[z+.401,.027],[z+.417,.012],[z+.418,.001]],carbon,18);
     lathe(x,y,[[z-.322,.196],[z-.305,.229],[z-.09,.227],[z+.255,.224]],carbon,32);
     for(let j=0;j<16;j++){
       const a=j*tau/16;
-      lathe(x,y,[[z-.086,.245],[z+.245,.241]],wear(white),5,1,a-.194,a+.194);
+      // Roll the individual edges down to the dark sleeve. A narrow
+      // scraped reveal separates the oxide strap from the enamel.
+      const skin=wear(white);
+      grid(6,3,(u,v)=>{
+        const t=v===0?-.086:v===1?.245:v<.5?-.076:.235;
+        const angle=u===0?-.19:u===1?.19:.51*(u-.5);
+        return polar(a+angle,.244-.012*t-(u===0||u===1?.008:0)-(v===0||v===1?.006:0),t);
+      },skin);
+      patch(x,y,.246,a,.181,z+.017,.052,oxide);
+      patch(x,y,.246,a,.177,z+.056,.009,chrome);
+      for(const f of sides){
+        const lock=(u,v,d)=>polar(a+f*.126+.023*u,.246+d,.206+.007*v);
+        grid(1,1,(u,v)=>lock(2*u-1,2*v-1,0),seam);
+        grid(1,1,(u,v)=>lock(u-.5,v-.5,.001),chrome);
+      }
+      // Raised longitudinal stiffeners terminate before the rolled lip.
+      if(j%2===0){
+        const ridge=bell.slice(1,-1).map(([t,r])=>[z+t,r+.004]);
+        lathe(x,y,ridge,chrome,1,1,a-.019,a+.019);
+        lathe(x,y,[[z+.336,.22],[z+.348,.218]],carbon,3,1,a+.068,a+.312);
+      }
       lathe(x,y,[[z-.308,.239],[z-.098,.239]],wear(grey),4,1,a-.19,a+.19);
       lathe(x,y,bell.map(([t,r])=>[z+t,r+.0007]),wear(steel,1.1),1,1,a-.003,a+.003);
       patch(x,y,.249,a,.085,z-.076,.019,gold);
@@ -383,7 +544,7 @@ function retroMesh() {
     for(let k=0;k<6;k++)patch(x,y,.246,a+s*.269,.039,z-.016+.035*k,.017,ochre);
     for(let i=0;i<52;i++){
       const az=rand()*tau;
-      patch(x,y,.245,az,.005+.022*rand(),z-.035+rand()*.221,.003+.042*rand(),wear(grey));
+      patch(x,y,.248,az,.005+.022*rand(),z-.035+rand()*.221,.003+.042*rand(),wear(grey));
     }
     box(x,y+.244,z+.221,.052,.019,.054,carbon);
     box(x,y+.256,z+.226,.026,.012,.028,s>0?green:red);
@@ -393,12 +554,20 @@ function retroMesh() {
     rim(x,y,z-.511,.183,.151,carbon,36);
     band(x,y,z-.476,.153,.118,carbon,32);
     rim(x,y,z-.536,.16,.144,steel,32);
-    rim(x,y,z-.483,.15,0,azure,32);
+    rim(x,y,z-.483,.15,0,[54,111,170,0,3],32);
+    rim(x,y,z-.489,.045,0,azure,24);
+    for(let i=0;i<12;i++){
+      const a=tau*i/12;
+      panel(polar(a,.05,-.491),polar(a+.039,.05,-.491),
+            polar(a+.17,.143,-.509),polar(a+.12,.143,-.509),carbon);
+    }
     for(const r of [.039,.067,.096,.125])rim(x,y,z-.485,r+.006,r,ice,32);
     for(let j=0;j<28;j++){
       const a=tau*j/28;
       const petal=(u,v,h)=>polar(a+.098*(2*u-1),.22-.019*v+h,-.338-.196*v-.016*(1-abs(2*u-1))*v);
       grid(2,1,(u,v)=>petal(u,v,0),wear(grey));
+      grid(2,1,(u,v)=>petal(u,.78+.17*v,.002),steel);
+      grid(1,1,(u,v)=>petal(.36+.28*u,.08+.4*v,.003),copper);
       grid(2,1,(u,v)=>petal(u,1,-.022*v),steel);
       grid(1,1,(u,v)=>petal(0,v,-.022*u),carbon);
       grid(1,1,(u,v)=>petal(1,v,-.022*u),seam);
@@ -645,6 +814,12 @@ function retroMesh() {
     drum.push([-t,width(t)-.039]);
   }
   lathe(0,0,drum,core,96);
+  // Draw these last for transmission through the windscreen. Each pane
+  // bows independently between gaskets so its reflection turns at the bar.
+  for(const s of sides)for(let j=0;j<3;j++){
+    const a=frames[j],l=frames[j+1]-a;
+    grid(5,j===1?6:3,(u,v)=>canopy(s*u,a+l*v,.002+.005*16*u*(1-u)*v*(1-v)),glass);
+  }
   ranges.push({start,end:vertex.length/11,hinge:false});
   return {vertex,faces,ranges};
 }
