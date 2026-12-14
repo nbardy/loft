@@ -1,0 +1,33 @@
+use stdlib::sdf::shape_detail::{flexion_joint_join,plate_step_fold,sdf_curvature_masks,strap_pinch_join,gravity_drape_fold}
+pub schedule rank_portrait(casting,anatomy,lighting,costume,finish,inspection) {
+  pass rank_shadow reads [FrameUniform] writes [ShadowMap] {
+    draw("lion_ranks_cast.wgsl","lightScreen","castLight",vertices:3,cull:none,
+      costume:costume, pinch:strap_pinch_join, drape:gravity_drape_fold, quilt:"../../stdlib/sdf/quilt.wgsl",
+      anatomy:anatomy, flex:flexion_joint_join, step_fold:plate_step_fold, curves:"../../stdlib/sdf/cubic_lock.wgsl",
+      casting:casting, base_src:"lib/lion_castes_base.wgsl", kit_src:"lib/lion_weapons_banners.wgsl",
+      robe_src:"lib/lion_magic_robes.wgsl", engine:"../../stdlib/engines/creature_shadow.wgsl")
+  }
+  pass rank_sculpt reads [FrameUniform,ShadowMap] writes [ColorHdr,Vis64,DepthBuf] {
+    draw("lion_ranks.wgsl","screen","trace_creature",vertices:3,cull:none,blend:opaque,
+      costume:costume, pinch:strap_pinch_join, drape:gravity_drape_fold, quilt:"../../stdlib/sdf/quilt.wgsl",
+      anatomy:anatomy, flex:flexion_joint_join, step_fold:plate_step_fold, curves:"../../stdlib/sdf/cubic_lock.wgsl",
+      casting:casting, base_src:"lib/lion_castes_base.wgsl", kit_src:"lib/lion_weapons_banners.wgsl",
+      robe_src:"lib/lion_magic_robes.wgsl", engine:"../../stdlib/engines/creature_continuum.wgsl",
+      inspection:inspection, lighting:lighting, finish:finish, curvature:sdf_curvature_masks, noise_src:"../../stdlib/noise/value3.wgsl",
+      hair_src:"../../stdlib/materials/hair_marschner.wgsl", fibers:"../../stdlib/materials/coat_fibers.wgsl",
+      materials:"lion_ranks_materials.wgsl",
+      shadow_pcf:"../../stdlib/field/vol_shadow_pcf.wgsl", normals:if aov == normal { 1 } else { 0 })
+  }
+}
+
+target HearthHdr: rgba16f view
+pub schedule hearth_air(casting,finish) {
+  pass ember_air reads [FrameUniform,ColorHdr,Vis64] writes [HearthHdr] {
+    draw("lion_ranks_air.wgsl","screen","air",vertices:3,cull:none,blend:opaque,
+      casting:casting,finish:finish,noise_src:"../../stdlib/noise/value3.wgsl",
+      normals:if aov == normal { 1 } else { 0 })
+  }
+  pass ember_blit reads [HearthHdr] writes [ColorHdr] {
+    draw("lion_ranks_blit.wgsl","vs_local_blit","fs_local_blit",vertices:3,cull:none,blend:opaque)
+  }
+}

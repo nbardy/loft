@@ -1,0 +1,10 @@
+param key_gain: f = 1.25 in 0.5..2.2
+param rim_gain: f = 0.62 in 0.0..1.6
+param richness: f = 1.0 in 0.0..1.6
+param haze: f = 0.14 in 0.0..0.5
+pub fn lighting() -> v4 { [key_gain,rim_gain,richness,haze] }
+
+param weathering: f = 1.0 in 0.0..1.6
+param heat: f = 1.0 in 0.0..1.6
+param smoke: f = 1.0 in 0.0..2.0
+pub fn finish() -> rgb { [weathering,heat,smoke] }

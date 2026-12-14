@@ -1,0 +1,52 @@
+use stdlib::lighting::local_lights::{local_lights_apply}
+use self::lion_ranks_materials::{lighting,finish}
+use self::lion_ranks_studio::{rank_portrait,hearth_air}
+use stdlib::engines::creature_continuum::{creature_present}
+use stdlib::lighting::gtao_gi::{gtao_gi}
+
+param inspect_mode: f = 0.0 in 0.0..3.0
+fn inspection() -> f { inspect_mode }
+param key_angle: f = 0.88 in 0.25..1.45
+param focus_rank: f = 0.0 in 0.0..7.0
+param frame_x: f = 0.0 in -4.0..4.0
+param frame_y: f = 1.65 in 0.5..2.5
+param camera_radius: f = 7.25 in 3.0..22.0
+param samples: f = 1.0 in 1.0..4.0
+param fold_gain: f = 1.0 in 0.0..1.6
+param quilt_height: f = 0.011 in 0.0..0.017
+param digit_curl: f = 1.0 in 0.5..1.4
+param thumb_reach: f = 1.0 in 0.6..1.35
+fn costume() -> v4 { [fold_gain,quilt_height,digit_curl,thumb_reach] }
+param stance: f = 1.0 in 0.0..1.4
+param roll_depth: f = 0.006 in 0.0..0.01
+param lid_gap: f = 0.009 in 0.004..0.016
+param muzzle_reach: f = 0.0 in -0.018..0.024
+fn anatomy() -> v4 { [stance,roll_depth,lid_gap,muzzle_reach] }
+param mane_width: f = 0.96 in 0.7..1.3
+fn casting() -> v4 { [focus_rank,time,mane_width,samples] }
+
+# Bound the swept row and the highest solo prop with subpixel markers.
+kind Span @World (at:p3@World) {
+  trace(q) = sphere(q-at,0.0001)
+  material(q,n) = ggx([0.2,0.1,0.05],0.8,0.0)
+}
+build {
+  emit Span(at:[0,4.78,0]@World)
+  emit Span(at:[-4.4,-0.3,0]@World)
+  emit Span(at:[4.4,-0.3,0]@World)
+  emit Span(at:[0,-0.3,-4.4]@World)
+  emit Span(at:[0,-0.3,4.4]@World)
+}
+schedule Main {
+  orbit(at:[frame_x,frame_y,0]@World,radius:camera_radius,height:0.25m,period:12s,fov:30deg)
+  cull_indirect(Span)
+  render_bundle(Vis64) { draw_indirect(Span) }
+  find_shadow_map(Span,size:2048)
+  tile_classify(Vis64,tile:8)
+  shade_tiles(Vis64,light:sun_sky,sun:[-0.86*sin(key_angle),0.68,0.86*cos(key_angle)])
+  rank_portrait(casting,anatomy,lighting,costume,finish,inspection)
+  gtao_gi(0.145,0.64,0.23,neighbor_weight:0.12)
+  local_lights_apply(8,12)
+  hearth_air(casting,finish)
+  creature_present(1.0)
+}
