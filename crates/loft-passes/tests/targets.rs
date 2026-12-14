@@ -58,6 +58,8 @@ schedule Main {
     assert!(matches!(texture(depth.table).format, ImageFormat::Depth32Float));
     assert_eq!(texture(gbuffer.table).extent, [61, 39, 1]);
     assert_eq!(texture(depth.table).extent, [61, 39, 1]);
+    assert_eq!(texture(gbuffer.table).clear, Some([0.; 4]));
+    assert_eq!(texture(depth.table).clear, Some([1., 0., 0., 0.]));
     assert!(first.bindings.is_empty());
     let [sample] = second.bindings.as_ref() else { panic!("expected one sampled binding") };
     assert_eq!(sample.resource, gbuffer.table);
@@ -113,7 +115,9 @@ schedule Main {
     let [cells, flow] = solve.bindings.as_ref() else { panic!("expected a buffer and storage texture") };
     assert_eq!((cells.resource, cells.access), (table, BindAccess::ReadStorage));
     assert_eq!(flow.access, BindAccess::StorageTex);
-    assert_eq!(bundle.resources.textures.iter().find(|t| t.table == flow.resource).unwrap().extent, [31, 20, 1]);
+    let image = bundle.resources.textures.iter().find(|t| t.table == flow.resource).unwrap();
+    assert_eq!(image.extent, [31, 20, 1]);
+    assert_eq!(image.clear, None);
     let [cells, sampled] = display.bindings.as_ref() else { panic!("expected a buffer and sampled texture") };
     assert_eq!(cells.resource, table);
     assert_eq!((sampled.resource, sampled.access), (flow.resource, BindAccess::SampledTex));
@@ -142,6 +146,8 @@ schedule Main {
         else { panic!("expected a multisampled draw") };
     let [color, vector] = color_targets.as_ref() else { panic!("expected two color targets") };
     let texture = |id| bundle.resources.textures.iter().find(|t| t.table == id).unwrap();
+    assert_eq!(texture(color.table).clear, Some([0.; 4]));
+    assert_eq!(texture(vector.table).clear, Some([0.; 4]));
     assert!(matches!(texture(color.table).format, ImageFormat::Rgba16Float));
     assert!(matches!(texture(vector.table).format, ImageFormat::Rgba32Float));
     for id in [color.table, vector.table, depth.table] {
