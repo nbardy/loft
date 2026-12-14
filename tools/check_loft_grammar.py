@@ -180,7 +180,11 @@ def main():
         names = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.loft"], cwd=ROOT)
         files = sorted({ROOT / name.decode() for name in names.split(b"\0") if name})
         files.append(fixtures / "review-reject.invalid")
-    workers = min(os.cpu_count() or 1, 6)
+    # Python 3.12 ignores PYTHON_CPU_COUNT. Respect the job's reservation
+    # even when the host exposes more cores to the parser.
+    workers = min(os.cpu_count() or 1, 6, int(os.environ.get("AGENT_BUILD_CPU_CORES", "6")))
+    if workers < 1:
+        raise ValueError("grammar checks require a positive CPU allocation")
     if len(files) >= 16 and workers > 1:
         with ProcessPoolExecutor(max_workers=workers) as pool:
             errors = [err for err in pool.map(check_file, files, chunksize=8) if err]
