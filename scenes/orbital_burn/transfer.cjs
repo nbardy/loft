@@ -3,11 +3,11 @@
 // links twice. Keep emission separate so it can follow the engine each frame.
 const poseHull=require('./pose.js')
 const {max,min,abs,sqrt,ceil,cos,sin}=Math
-function computeTransfer({vertex,faces,ranges}) {
+function computeTransfer({vertex,faces,ranges},stops=poseHull.stops) {
   const n=vertex.length/11, count=n*2, step=8
   const cells=new Int32Array(160*112*256)
   const positions=new Float32Array(n*6)
-  const transfer=new Uint8Array(count*step*poseHull.stops.length)
+  const transfer=new Uint8Array(count*step*stops.length)
   const probes=32
   const links=new Int32Array(n*probes)
   const weights=new Float32Array(n*probes)
@@ -53,7 +53,7 @@ function computeTransfer({vertex,faces,ranges}) {
     }
     return -1
   }
-  for(const [pose,[opening,pressure]] of poseHull.stops.entries()) {
+  for(const [pose,[opening,pressure]] of stops.entries()) {
     poseHull(vertex,ranges,opening,positions,pressure)
     stamp()
     const offset=pose*count*step

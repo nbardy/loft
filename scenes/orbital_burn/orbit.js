@@ -1,20 +1,20 @@
 // An orbitable exposure from the flight. Pose, emitter IDs and first two
 // diffuse bounces stay fixed while the eye, key and reactor can move.
-function orbitView(gl,source,transfer,{instant,opening,pressure,f,coals}) {
+function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
   const {sin,cos,max}=Math
-  const charts=[],mesh=retroMesh(charts),{vertex,faces,ranges}=mesh,n=vertex.length/11
+  const charts=[],mesh=retroMesh(charts,collar),{vertex,faces,ranges}=mesh,n=vertex.length/11
   const posed=new Float32Array(n*6)
   poseHull(vertex,ranges,opening,posed,pressure)
   const a=new Float32Array(n*21),step=n*10
-  if(transfer.length!==step*2)throw Error('Wrong pose bake')
+  if(transfer.length!==step)throw Error('Wrong pose bake')
   for(let i=0;i<n;i++){
     const base=21*i
     a.set(posed.subarray(i*6,i*6+6),base)
     for(let j=6;j<=10;j++)a[base+j]=vertex[11*i+j]/(j<9?255:1)
     for(let side=0;side<2;side++){
       const k=i*10+5*side
-      // Lighting is encoded as square root. Interpolate energy after decoding.
-      const sample=(j,p)=>((1-f)*transfer[k+j]**p+f*transfer[k+j+step]**p)/(255**p)
+      // The transfer stores the square root of irradiance.
+      const sample=(j,p)=>(transfer[k+j]/255)**p
       for(let j=0;j<4;j++)a[base+11+side*4+j]=sample(j,j===0?1:2)
       a[base+19+side]=sample(4,2)
     }
@@ -52,8 +52,8 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,f,coals}) {
     uniform mat3 sunFrame;
     void main(){gl_Position=vec4((sunFrame*position)*vec3(1./2.72,1./2.72,-.25),1.);}`,empty)
   const depth=program(source.vertex,empty)
-  const hull=program(source.vertex,[source.stock,source.light,source.sky,source.fire,source.hull].join('\n'))
-  const post=program(screen,source.resolve)
+  const hull=program(source.vertex,[source.stock,source.scoring,source.light,source.sky,source.fire,source.hull].join('\n'))
+  const post=program(screen,source.lens+'\n'+source.resolve)
   const vao=gl.createVertexArray()
   gl.bindVertexArray(vao)
   gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer())
@@ -75,12 +75,21 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,f,coals}) {
   gl.activeTexture(gl.TEXTURE0)
   uploadStock(gl)
   gl.uniform1i(at(hull,'sheets'),0)
+  gl.uniform1i(at(hull,'scoring'),4)
+  // A distant exposure never needs the fine relief pyramid. Keep the
+  // sampler complete until the first close view, even on strict drivers.
+  gl.activeTexture(gl.TEXTURE4)
+  const placeholder=gl.createTexture()
+  gl.bindTexture(gl.TEXTURE_2D,placeholder)
+  gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,1,1)
+  let scored=false
   gl.uniform1i(at(hull,'shadow'),1)
   gl.uniform1i(at(hull,'sceneDepth'),2)
   gl.uniform1f(at(hull,'instant'),instant)
   gl.uniform4fv(at(hull,'coals[0]'),coals)
   gl.useProgram(post)
   gl.uniform1i(at(post,'image'),3)
+  gl.uniform1i(at(post,'lensDepth'),2)
   const T=gl.TEXTURE_2D,F=gl.FRAMEBUFFER,D=gl.DEPTH_COMPONENT24,C=gl.COLOR_ATTACHMENT0
   const hdr=gl.RGBA16F,R=gl.RENDERBUFFER,SD=2048
   function check(name){
@@ -139,6 +148,9 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,f,coals}) {
     Aft:{yaw:2.39,pitch:-.435,roll:-.045,range:7.95,size:3.67,aim:[0,.255,-.21]},
     Glass:{yaw:2.23,pitch:-.39,roll:-.16,range:3.42,size:2.09,aim:[0,.11,-1.62]},
     Dorsal:{yaw:-2.01,pitch:.56,roll:.15,range:8.7,size:3.56,aim:[0,-.03,-.22]},
+    Collar:{yaw:.616,pitch:.172,roll:.136,range:.72,size:.207,aim:[.469,.27,-1.239],aperture:.39},
+    Rivets:{yaw:.735,pitch:.532,roll:.1784,range:.54,size:.138,aim:[.463,.283,-1.242],aperture:.23},
+    Turbine:{yaw:2.59,pitch:.558,roll:3.25,range:.78,size:.312,aim:[1.395,.077,-.405],aperture:.43},
     Keel:{yaw:1.81,pitch:-.63,roll:.08,range:7.6,size:3.66,aim:[0,.04,-.21]}
   }
   function axes({yaw,pitch,roll}){
@@ -153,12 +165,21 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,f,coals}) {
   function render(options={}){
     resize()
     const preset=options.view||(!pose?'Aft':null)
-    if(preset)pose={...views[preset],finish:0,power:1,sun:0,pass:0,exposure:1}
+    if(preset)pose={aperture:0,finish:0,power:1,sun:0,pass:0,exposure:1,...views[preset]}
     Object.assign(pose,options)
     const {aim,range,pass,finish,sun,power,exposure}=pose
     const [fwd,side,vertical]=axes(pose)
     const eye=aim.map((v,i)=>v-range*fwd[i])
     const size=pose.size*max(1,1.46*h/w)/(2*range)
+    // Activate the fine material when a full texel can still contribute.
+    const footprint=2*size*range/h
+    const detail=Math.max(0,Math.min(1,(.00168-footprint)/.00065))
+    if(detail>0&&!scored){
+      gl.activeTexture(gl.TEXTURE4)
+      gl.deleteTexture(placeholder)
+      uploadScoring(gl)
+      scored=true
+    }
     const az=sun*Math.PI/180-.38,key=normalize([sin(az),.76,cos(az)])
     // b = key × a. A skewed light basis shears depth across each PCF footprint.
     const a=normalize([key[2],0,-key[0]]),b=[a[2]*key[1],Math.hypot(key[0],key[2]),-a[0]*key[1]]
@@ -184,11 +205,13 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,f,coals}) {
       gl.uniform1f(at(p,'planetCos'),.49)
     }
     gl.uniformMatrix3fv(at(hull,'sunFrame'),false,sunFrame)
+    gl.uniform1f(at(hull,'detail'),detail)
     gl.uniform1f(at(hull,'power'),power)
     gl.uniform1f(at(hull,'polished'),finish)
     gl.uniform1i(at(hull,'channel'),pass)
     gl.bindFramebuffer(F,depthFB);gl.clear(gl.DEPTH_BUFFER_BIT)
     gl.useProgram(depth);opaque()
+    if(pose.aperture>0&&!pass)gl.drawElements(gl.TRIANGLES,faces.length-glass,gl.UNSIGNED_INT,glass*4)
     gl.bindFramebuffer(F,drawFB)
     gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
     if(!pass){gl.disable(gl.DEPTH_TEST);gl.useProgram(sky);quad()}
@@ -205,6 +228,10 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,f,coals}) {
     gl.useProgram(post)
     gl.uniform1i(at(post,'channel'),pass)
     gl.uniform1f(at(post,'exposure'),exposure)
+    // Inverted window depth is linear in 1/z. The lens radius projects
+    // to zero at the aim point, regardless of zoom or sensor aspect.
+    const radius=pose.aperture*.026*h/(2*size*range)
+    gl.uniform2f(at(post,'coc'),radius*(1-range*1.01/.2525),radius*range/.2525)
     quad()
     return {...pose}
   }
@@ -215,5 +242,48 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,f,coals}) {
     gl.bindFramebuffer(F,null)
     return rgba
   }
-  return {gl,render,pixels,samples,instant}
+  function focus(x,y){
+    const [front,right,up]=axes(pose)
+    const eye=pose.aim.map((p,i)=>p-pose.range*front[i])
+    const half=pose.size*max(1,1.46*h/w)/(2*pose.range)
+    const ray=front.map((n,i)=>n+half*((2*x-1)*w/h*right[i]+(1-2*y)*up[i]))
+    const depth=pickHull(posed,faces,eye,ray)
+    if(!depth)return {}
+    // Turn in place. Sliding the eye sideways can put a nearer vane
+    // in front of the fitting that was just picked through a narrow gap.
+    const aim=eye.map((p,i)=>p+depth*ray[i])
+    const range=depth*Math.hypot(...ray)
+    const yaw=Math.atan2(-ray[0],-ray[2])
+    const pitch=Math.atan2(-ray[1],Math.hypot(ray[0],ray[2]))
+    // Keep the projected up direction even when clicking near a pole.
+    const [,east,north]=axes({yaw,pitch,roll:0})
+    const project=v=>v[0]*up[0]+v[1]*up[1]+v[2]*up[2]
+    const roll=Math.atan2(-project(east),project(north))
+    return {aim,yaw,pitch,roll,range,size:pose.size*range/pose.range,view:''}
+  }
+  return {gl,render,pixels,samples,instant,focus}
+}
+
+// One two-sided ray on a click. The same posed triangles carry the glass,
+// latch and hardware, with no GPU readback on the interaction path.
+function pickHull(p,faces,origin,ray){
+  const [x,y,z]=origin,[dx,dy,dz]=ray
+  let hit=Infinity
+  for(let i=0;i<faces.length;i+=3){
+    const a=6*faces[i],b=6*faces[i+1],c=6*faces[i+2]
+    const ux=p[b]-p[a],uy=p[b+1]-p[a+1],uz=p[b+2]-p[a+2]
+    const vx=p[c]-p[a],vy=p[c+1]-p[a+1],vz=p[c+2]-p[a+2]
+    const hx=dy*vz-dz*vy,hy=dz*vx-dx*vz,hz=dx*vy-dy*vx
+    const det=ux*hx+uy*hy+uz*hz
+    if(Math.abs(det)<1e-12)continue
+    const sx=x-p[a],sy=y-p[a+1],sz=z-p[a+2]
+    const u=(sx*hx+sy*hy+sz*hz)/det
+    if(u<0||u>1)continue
+    const qx=sy*uz-sz*uy,qy=sz*ux-sx*uz,qz=sx*uy-sy*ux
+    const v=(dx*qx+dy*qy+dz*qz)/det
+    if(v<0||u+v>1)continue
+    const d=(vx*qx+vy*qy+vz*qz)/det
+    if(d>=.25 && d<25.25 && d<hit)hit=d
+  }
+  return Number.isFinite(hit)?hit:0
 }

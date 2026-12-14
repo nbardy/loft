@@ -1,4 +1,4 @@
-function retroMesh(charts) {
+function retroMesh(charts,detail) {
   // Keep the ordered vertices and the bake unchanged. A surface chart
   // carries the distance to the four manufactured edges, never to the
   // triangulation diagonal. A periodic direction has no end seam.
@@ -845,6 +845,9 @@ function retroMesh(charts) {
     const t=.8+.554*j/3,end=t+.554/3;
     beam([s*.218,skidY(t),-t],[s*.218,skidY(end),-end],.092,.068,white);
   }
+  // Add inspection hardware before closing the rigid range. The flight
+  // omits this pass, preserving its vertex IDs and animated transfer.
+  if(detail)detail({grid,arc,lathe,band,steel,carbon,copper,seam})
   ranges.push({start:0,end:vertex.length/11,hinge:false});
 
   for(let j=0;j<8;j++){

@@ -1,6 +1,6 @@
 # Serenity Ultra · Fireflies
 
-[Orbit the ship in live PBR](../../design_docs/screen_studies/serenity-orbit.html) · [Play Serenity Ultra](../../design_docs/screen_studies/serenity-ultra.html) · [Inspect the ship](../../design_docs/screen_studies/serenity-ultra.html#hangar) · [Original Orbital Burn](../../design_docs/screen_studies/orbital.html) · [Gallery](../../design_docs/screen_studies/index.html) · [Hinges](drive.md) · [Planet](weather.md) · [Lighting comparison](../../docs/research/ORBITAL_LIGHT.md) · [Sound](sound.md)
+[Inspect the engine collar](../../design_docs/screen_studies/serenity-orbit.html?view=Collar) · [Orbit the ship in live PBR](../../design_docs/screen_studies/serenity-orbit.html) · [Play Serenity Ultra](../../design_docs/screen_studies/serenity-ultra.html) · [Inspect the ship](../../design_docs/screen_studies/serenity-ultra.html#hangar) · [Original Orbital Burn](../../design_docs/screen_studies/orbital.html) · [Gallery](../../design_docs/screen_studies/index.html) · [Hinges](drive.md) · [Planet](weather.md) · [Lighting comparison](../../docs/research/ORBITAL_LIGHT.md) · [Sound](sound.md)
 
 Download the HTML and open it locally in Chrome. The gallery file includes two 48 fps movies, the interactive chamber, a live hangar, the ship, weather and stereo score. **Play** from the poster starts at zero. The poster shows the first pulse at 0.875 seconds (preview frame 21). The camera stays with the drive for the entire flight. Use the chapter buttons or drag the timeline to watch individual flashes.
 
@@ -17,13 +17,19 @@ Space toggles playback. Arrow keys step one frame. Shift with an arrow steps a s
 
 ![Ten preview frames from the chamber to the jump](../../design_docs/screen_studies/cinema/serenity-ultra-sheet.webp)
 
+## Inspect the engine up close
+
+Open [**Collar**](../../design_docs/screen_studies/serenity-orbit.html?view=Collar) in Chrome. Turn **Reactor** down and follow the amber highlight across the steel as it fades. In [**Rivets**](../../design_docs/screen_studies/serenity-orbit.html?view=Rivets), click a head to focus on it, then drag to orbit that point. Set **Aperture** to zero to inspect the scratches all the way to the edge. [**Turbine**](../../design_docs/screen_studies/serenity-orbit.html?view=Turbine) looks along the heat shields of the starboard pod. H clears the controls and double-click restores the opening frame.
+
+[Compare the two castings at the same magnification](../../design_docs/screen_studies/index.html#macro) · [Full-resolution close-up](../../design_docs/screen_studies/cinema/serenity-macro-hero.webp) · [Lighting and lens notes](lighting.md#close-inspection)
+
 ## Relight the hull in orbit
 
 [Open Orbital light](../../design_docs/screen_studies/serenity-orbit.html) in Chrome with hardware acceleration. This standalone WebGL 2 viewer freezes the flight at 10.26 seconds. Turn the ship, scrub **Sun**, then lower **Reactor** to zero. Watch the warm light retreat from the bulkhead under the drive. Choose **Glass** to inspect the swirling gas behind the ribs, or **Keel** to check the wear along the cargo doors. **Chrome** keeps the same geometry and light positions.
 
 Drag or use the arrow keys to orbit, scroll to zoom, and press H to hide the controls. **Save frame** exports the canvas as a WebP. Double-click to reset. The [native-resolution comparison](../../design_docs/screen_studies/index.html#orbit) uses the same camera in the flight renderer. See the [lighting notes](lighting.md#orbital-light) for the material layers and limits.
 
-To build just the viewer, run `node scenes/orbital_burn/orbit.cjs` from the root and open `out/orbital_burn/orbit.html`. The [full build](build.cjs) generates both pages using the same light bake.
+To build just the viewer, run `node scenes/orbital_burn/orbit.cjs` from the root and open `out/orbital_burn/orbit.html`. The [full build](build.cjs) generates both pages. The orbit viewer bakes the open pose with the extra hardware. The film and hangar retain their original four poses.
 
 ## Watch the ignition
 

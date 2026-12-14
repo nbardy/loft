@@ -38,4 +38,4 @@ const scripts = ['weather','fireflies','sparks','../../stdlib/audio/spatial/prop
 const html = text('theater.html').replace('<!--FILM-->',()=>[data,...scripts].map(js=>'<script>\n'+js+'\n</script>').join('\n'))
 write(out+'/index.html',html)
 console.log(out+'/index.html',Buffer.byteLength(html),'bytes')
-require('./orbit.cjs')(transfer)
+require('./orbit.cjs')()

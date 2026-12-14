@@ -35,6 +35,8 @@ build {
 
 For WebGL 2 use the [rolled metal and enamel generator](materials/rolled_alloy.js), [fragment material](materials/rolled_alloy.glsl) and [anisotropic light response](materials/metal_light.glsl). See [how to bind the stock](../scenes/orbital_burn/lighting.md#orbital-light) or inspect the [live example](../design_docs/screen_studies/serenity-orbit.html). The same generator packs [Continuum rows](materials/continuum.loft) for WebGPU.
 
+For close-ups add the [scoring generator](materials/scoring.js) and [scratch and roughness shader](materials/scoring.glsl). Use the [aperture pass](post/aperture.glsl) with HDR color and camera depth. [Bind the layers](../scenes/orbital_burn/lighting.md#reuse-the-close-up-layers) or [inspect the live collar](../design_docs/screen_studies/serenity-orbit.html?view=Collar).
+
 ## GPU Bakes, Live Fields & Sculpting
 
 - **Live `VolField` (`stdlib/field/`):** `vol_build(field: my_sdf)` bakes any compiled `.loft` SDF into a 96³ GPU volume on Frame 0, runs declarative sculpt ops + PDE smoothing, and feeds `vol_draw_scene` (Hessian `H/K/d1`, cavity, thickness), `vol_cast_shadow`, and zero-preset `vol_cloth_sim` directly from one source of truth. [field.loft](field/field.loft)

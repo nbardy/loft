@@ -11,11 +11,39 @@ Work with gunmetal, weathered titanium, oxide, cold glass, warm brass and the bl
 Let long paint edges survive a thumbnail. Reserve individual screws, inspection marks and scratches for a closer look.
 Keep the weathered and nickel treatments on the same set of hinges, panels and glass.
 
+## Close inspection
+
+[Open the collar](../../design_docs/screen_studies/serenity-orbit.html?view=Collar) · [Compare against the previous orbit viewer](../../design_docs/screen_studies/index.html#macro) · [Open the lens study](../../design_docs/screen_studies/cinema/serenity-macro-sheet.webp)
+
+The test is whether the steel still reads as metal when one rivet fills the frame. Set the aperture to zero and move the sun. The groove should stay put as a bright edge passes across it. Switch off the reactor to separate reflected fire from copper pigment. Compare the first two columns below to judge what the lens hides.
+
+![Three views with a closed aperture, an open aperture and one change to the light or finish](../../design_docs/screen_studies/cinema/serenity-macro-sheet.webp)
+
+- **Shape.** The [casting and heat shields](collar.js) add 26,135 vertices and 43,480 triangles to the live viewer. The raised lands, domed heads, oil channel, pipe bends and folded nozzle edges have their own depth. One two-bounce transfer bake uses the actual open pose at 10.26 s. The flight and hangar retain 72,795 vertices and 66,938 triangles.
+- **Metal.** The coarse stock used in the pullback had too few samples across a scratch. [Scoring](../../stdlib/materials/scoring.js) presses shallow dents and curved cuts into a seeded periodic height field. A chip dulls the floor and burnishes its raised lip. Each mip stores the mean slopes, their mean squared magnitude and a signed wear mask. The [material](../../stdlib/materials/scoring.glsl) converts unresolved slope variance into roughness. Two scales cover about 0.000203 and 0.000053 scene units per texel. Narrowing the view first allocates a 2048² RGBA16F pyramid, about 43 MiB. Wide shots skip these six texture reads per fragment.
+- **Light.** The baked transfer accounts for large blockers. The [fragment shader](orbit.frag) approximates the bright vanes and nearby exhaust with finite sources fixed to the ship. Their reflections move with the eye. The central flame follows the reactor control while the smaller pods keep burning. These sources approximate reflected light and do not trace a separate path from every spark.
+- **Focus.** A click intersects a ray with the posed triangles. The hit becomes the pivot and sets the focus plane. The [aperture pass](../../stdlib/post/aperture.glsl) projects a signed radius from inverse depth and gathers up to 32 neighbors in linear HDR. A closed aperture and the material views bypass it. A single depth layer cannot recover hidden surfaces or focus through glass. The blur radius rolls off toward 2.2% of the picture height.
+
+The 1440 × 900 study ran on Apple M4 through Chrome’s ANGLE Metal backend with four coverage samples. The center-ray blur radii were 0.05 px for Collar, 0.10 px for Rivets and 0.04 px for Turbine. The 98,930 vertex normals had unit length and none of the 110,418 triangles had zero area. In the wide Aft view, 106,086 of 237,938 masked surface pixels gained more than 0.001 linear luminance with the reactor on. The light reaches the ship even at the original scale. These are image checks under shared load. No speed comparison was made.
+
+### Reuse the close-up layers
+
+After binding the rolled stock, select another texture unit, call `uploadScoring(gl)` and point `scoring` at it. Include `scoring.glsl` after `rolled_alloy.glsl`. Before lighting and any divergent branches, call `scoreAlloy(a, p, n, pigment, uv, strength, polish)` with the same object coordinates and pigment as the stock. Start with strength 1. The aperture pass is independent. Bind the camera depth texture to `lensDepth`, provide the bias and scale that turn a depth sample into a signed pixel radius in `coc`, then call `lensColor` before glare and tone mapping. See the [camera and bindings](orbit.js).
+
+From the repository root, build the orbit viewer and run the [macro study](../../tools/loft-verify/serenity-macro.cjs) with Chrome and the repository's Playwright dependency available.
+
+```sh
+node scenes/orbital_burn/orbit.cjs
+tools/gpu_lock.sh --gpu-burst --cpu-cores 2 node tools/loft-verify/serenity-macro.cjs
+```
+
+The study reads the viewer from the `serenity-pbr-v1` tag. In a shallow checkout, pass the earlier HTML path as the last argument. It locks the camera, instant, exposure, finish and light controls for each 1440 × 900 pinhole comparison. The difference includes geometry, material, lighting and the pose bake. It checks native WebGL, finite HDR values, center focus and changes to the displayed pixels after each control. See `out/macro-study/` for the paired frames, diagnostic channels and portrait.
+
 ## Orbital light
 
 [Turn the ship](../../design_docs/screen_studies/serenity-orbit.html) · [Drag across the comparison](../../design_docs/screen_studies/index.html#orbit) · [Full frame](../../design_docs/screen_studies/cinema/serenity-orbit-hero.webp) · [Studio samples](../../design_docs/screen_studies/cinema/serenity-orbit-stock.webp)
 
-The reference suggested a lighting test. Could a cold highlight travel across chipped steel while the engine lights the aft bulkhead orange? Keep the original ship, hinge angles and drive at 10.26 seconds. Compare the procedural flight renderer and the live orbital viewer through the same lens. Both pictures use 832 × 520 source pixels. The flight is a center crop of its 1200 × 520 output. Neither picture passes through a video codec. This compares the complete looks, including a different sky, combustion model and lighting.
+The original pullback study at `serenity-pbr-v1` used the reference as a lighting test. Could a cold highlight travel across chipped steel while the engine lights the aft bulkhead orange? Keep the original ship, hinge angles and drive at 10.26 seconds. Compare the procedural flight renderer and the live orbital viewer through the same lens. Both pictures use 832 × 520 source pixels. The flight is a center crop of its 1200 × 520 output. Neither picture passes through a video codec. This compares the complete looks, including a different sky, combustion model and lighting.
 
 ![Aft with the reactor lit and unlit, a close view through the glass, two other angles and material views](../../design_docs/screen_studies/cinema/serenity-orbit-sheet.webp)
 
@@ -41,7 +69,7 @@ Supply sRGB pigment, panel coordinates from −1 to 1, polish and ambient access
 
 ### Reproduce the comparison
 
-Use the [film build](README.md#reproduce) first so both pages share the same transfer bake. With Chrome and the repository's Playwright dependency installed, run from the workspace root.
+Use the [film build](README.md#reproduce) first to produce both comparison pages. With Chrome and the repository's Playwright dependency installed, run from the workspace root.
 
 ```sh
 node tools/loft-verify/serenity-stock.cjs
@@ -51,7 +79,7 @@ tools/gpu_lock.sh --gpu-burst --cpu-cores 2 node tools/loft-verify/serenity-orbi
 
 Inspect `out/orbit-study/`. Compare `before.webp` with `matched.webp` and `before-glass.webp` with `matched-glass.webp`. Use `hero.webp` and `portrait.webp` to check the larger formats.
 
-On an Apple M4 in Chrome through ANGLE Metal, the 1440 × 900 study used four coverage samples. Before glare and display mapping, 104,158 of the 237,574 pixels selected by the roughness mask gained more than 0.001 linear luminance with the reactor on. The mask excludes the sky, glass and light sources apart from mixed edge pixels. This tests for spill on the hull. It does not measure physical accuracy. The largest chart tie difference across the four studio samples was below 0.00006 for normal, base color and roughness.
+On an Apple M4 in Chrome through ANGLE Metal, the original 1440 × 900 study used four coverage samples. Before glare and display mapping, 104,158 of the 237,574 pixels selected by the roughness mask gained more than 0.001 linear luminance with the reactor on. The mask excludes the sky, glass and light sources apart from mixed edge pixels. This tests for spill on the hull. It does not measure physical accuracy. The largest chart tie difference across the four studio samples was below 0.00006 for normal, base color and roughness.
 
 The first viewer loaded all four poses and simulated 18 seconds on open. Packing only the two relevant poses and selected fireflies at build time reduced the standalone HTML from 3,137,023 to 1,281,400 bytes. The nine exported views were byte-identical before and after that packing change. These checks ran under shared machine load. They measure output and size only.
 

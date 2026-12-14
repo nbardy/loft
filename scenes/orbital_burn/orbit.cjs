@@ -4,19 +4,16 @@ const {readFileSync,writeFileSync,mkdirSync}=require('node:fs')
 const {join}=require('node:path')
 const {gzipSync}=require('node:zlib')
 const read=file=>readFileSync(join(__dirname,file),'utf8')
-// Freeze only the simulation. Keep both bracketing light samples at full
-// precision for each side. Camera and sun visibility remain live in WebGL.
-function orbit(transfer) {
+// Only one pose appears in this viewer. Bake its actual geometry once,
+// including the inspection hardware, instead of interpolating film poses.
+function orbit() {
   const instant=10.26,state=require('./fireflies.js')()(instant)
   const {opening,pressure}=state, {min}=Math
-  const stops=require('./pose.js').stops
-  let lo=0
-  while(lo+2<stops.length && stops[lo+1][0]<opening)lo++
-  const f=(opening-stops[lo][0])/(stops[lo+1][0]-stops[lo][0])
-  const step=transfer.length/stops.length, compact=Buffer.alloc(2*step*5/8)
-  // Drop the old shadow mask and planet access, which depend on the
-  // movie camera. Keep access, RGB irradiance and drive transfer.
-  for(let i=lo*step,j=0;i<(lo+2)*step;i+=8) {
+  const mesh=require('./mesh.js')(undefined,require('./collar.js'))
+  const transfer=require('./transfer.cjs')(mesh,[[opening,pressure]])
+  const compact=Buffer.alloc(transfer.length*5/8)
+  // The sun's shadow and the planet reflection are computed live.
+  for(let i=0,j=0;i<transfer.length;i+=8) {
     for(let k=0;k<4;k++)compact[j++]=transfer[i+k]
     compact[j++]=transfer[i+5]
   }
@@ -35,18 +32,20 @@ function orbit(transfer) {
   const coals=new Float32Array(64)
   coals.set(peaks.flat())
 
-  const shot={instant,opening,pressure,f,coals:Array.from(coals)}
+  const shot={instant,opening,pressure,coals:Array.from(coals)}
   const source=Object.fromEntries(Object.entries({
     vertex:'orbit.vert',stock:'../../stdlib/materials/rolled_alloy.glsl',
+    scoring:'../../stdlib/materials/scoring.glsl',lens:'../../stdlib/post/aperture.glsl',
     light:'../../stdlib/materials/metal_light.glsl',sky:'limb.glsl',
     fire:'corona.glsl',hull:'orbit.frag',resolve:'resolve.frag'
   }).map(([k,name])=>[k,read(name)]))
   const table=gzipSync(compact,{level:5}).toString('base64')
-  const code=['mesh.js','pose.js','../../stdlib/materials/rolled_alloy.js','orbit.js'].map(read)
+  const code=['mesh.js','collar.js','pose.js','../../stdlib/materials/rolled_alloy.js',
+              '../../stdlib/materials/scoring.js','orbit.js'].map(read)
   code.push('const orbitalData='+JSON.stringify({source,table,shot}))
   const page=read('orbit.html').replace('<!--LOFT-->',()=>code.map(js=>'<script>\n'+js+'\n</script>').join('\n'))
   mkdirSync('out/orbital_burn',{recursive:true})
   writeFileSync('out/orbital_burn/orbit.html',page)
 }
 module.exports=orbit
-if(require.main===module)orbit(require('./transfer.cjs')(require('./mesh.js')()))
+if(require.main===module)orbit()

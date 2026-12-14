@@ -1,5 +1,5 @@
-// The frozen four-pose light bake is interpolated on the same geometry as
-// the flight. All direct lights and surface gradients remain per fragment.
+// The flight pose and extra collar metal share a two-bounce bake.
+// Direct lights and surface gradients are evaluated per fragment.
 in vec2 chart;
 in vec3 P,N,paint;
 in vec4 transferA,transferB;
@@ -7,7 +7,7 @@ in vec2 coat;
 in vec2 reactor;
 uniform vec3 eye,rightAxis,upAxis,forwardAxis;
 uniform vec2 extent;
-uniform float polished,power,instant;
+uniform float polished,power,instant,detail;
 uniform int channel;
 uniform mat3 sunFrame;
 uniform highp sampler2DShadow shadow;
@@ -40,7 +40,8 @@ float contact(vec3 normal) {
     vec2 dir=vec2(.966,.259);
     float cover=0.;
     for(int i=0;i<16;i++){
-        float radius=i%2==0?.012:.042;
+        float scale=clamp(340.*pitch.y*depth,.10,1.);
+        float radius=i%2==0?.012*scale:.042*sqrt(scale);
         vec2 offset=round(dir*radius/(pitch*depth));
         vec2 at=gl_FragCoord.xy+offset;
         float z=texelFetch(sceneDepth,ivec2(clamp(at,vec2(.5),dims-.5)),0).r;
@@ -49,7 +50,7 @@ float contact(vec3 normal) {
         vec3 delta=ray*(other-depth)+rightAxis*shift.x+upAxis*shift.y;
         float d=dot(delta,delta);
         float w=1.-smoothstep(radius*radius,9.*radius*radius,d);
-        float projected=(dot(delta,normal)-.00065)*inversesqrt(d+.000001);
+        float projected=(dot(delta,normal)-.00065*scale)*inversesqrt(d+.000001*scale*scale);
         cover+=w*max(0.,projected-.07);
         dir=mat2(.83147,.55557,-.55557,.83147)*dir;
     }
@@ -77,6 +78,19 @@ void main(){
     else if(code==34.)finish=PRIMER;
     else if(code==146. || code==147. || kind==1.)finish=GLAZE;
     Alloy a=rolledAlloy(P,gn,color,finish,chart,polished,b.x);
+    // The cheek and nozzle leaves carry their actual rolled profiles.
+    // Preserve those slopes underneath the shallow hammer marks.
+    if(code==123.){
+        a.normal=normalize(mix(gn,a.normal,.32));
+        a.tangent=normalize(a.tangent-dot(a.tangent,a.normal)*a.normal);
+        a.base*=mix(vec3(.428,.442,.434),vec3(.94),polished);
+        a.rough=mix(.245,.15,polished)+.42*(a.rough-.25);
+        a.aniso=.22;
+    }
+    // Apply scoring to metal and painted stock. A rubber seat or the
+    // glass facing the core should never inherit the blade scratches.
+    float scored=finish==MATTE || finish==GLAZE ? 0. : detail;
+    if(detail>0.)scoreAlloy(a,P,gn,color,chart,scored,polished);
     bool bulb=kind==1.;
     bool pane=bulb||code==146.;
     if(bulb){
@@ -157,12 +171,33 @@ void main(){
             plate+=metalLight(a,v,normalize(arm),warm*3.14*width*width,width)*ao*back;
         }
     }
+    // Two warm returns above the glass face the outer cheek. The right
+    // pod is also visible in the forging at grazing incidence. These
+    // sources remain in world space when the lens is turned or stopped down.
+    if(P.z<-.65 && P.z>-1.55){
+        float shoulder=smoothstep(-1.55,-1.36,P.z)*(1.-smoothstep(-.94,-.65,P.z));
+        vec3 vane=vec3(.767,.555,-1.91)-P;
+        float width=.082/max(.18,length(vane));
+        plate+=metalLight(a,v,normalize(vane),power*vec3(68.,36.,13.5)*width*width,width)*ao*shoulder;
+        vec3 upper=vec3(.34,.81,-1.89)-P;
+        width=.133/max(.18,length(upper));
+        plate+=metalLight(a,v,normalize(upper),power*vec3(10.,3.1,.85)*width*width,width)*ao*shoulder;
+        vec3 pod=vec3(1.214,-.033,-.463)-P;
+        width=.14/length(pod);
+        plate+=metalLight(a,v,normalize(pod),vec3(29.,15.,5.8)*width*width,width)*ao*shoulder;
+    }
     // The two smaller drive mouths also illuminate their own exhaust sleeves.
     vec3 mouth=vec3(sign(P.x)*1.214,-.033,-.521)-P;
     float m=length(mouth);
     if(m<.52) {
         float w=min(.91,.095/max(.01,m));
         plate+=metalLight(a,v,mouth/max(m,.001),vec3(7.1,2.08,.39)*w*w,w)*ao;
+        // The sleeve shields the outside of the leaves. The hot rim
+        // reaches the curved return, with a cooler falloff up the blade.
+        vec2 axis=normalize(-mouth.xy+vec2(1.e-6));
+        vec3 edge=mouth+vec3(.202*axis,.012);
+        float arc=.026/max(.042,length(edge));
+        plate+=metalLight(a,v,normalize(edge),vec3(12.,5.1,1.27)*arc*arc,arc)*ao;
     }
     result=vec4(max(plate,vec3(0.)),1.);
 }

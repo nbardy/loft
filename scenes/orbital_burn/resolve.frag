@@ -16,6 +16,7 @@ void main(){
     if(channel!=0){
         result=vec4(channel==1?display(c):c,1.); return;
     }
+    c=lensColor(image,uv,c);
     // Redistribute a small fraction of linear radiance before applying
     // the display curve. The core keeps its outline when it gets brighter.
     float scale=clamp(log2(float(textureSize(image,0).y)/900.),-1.,1.4);

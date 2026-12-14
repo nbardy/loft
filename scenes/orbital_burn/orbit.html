@@ -24,23 +24,28 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 label{font-size:12px;display:flex;gap:10px;align-items:center;padding:0 10px}
 input{accent-color:#f3c995;width:96px;cursor:ew-resize}
 #note{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;max-width:76vw;max-height:60vh;overflow:auto;font:14px ui-monospace,monospace;white-space:pre-wrap}
-@media(max-width:1050px){footer{gap:6px}input{width:63px}button,select{padding:8px 11px}}
+@media(max-width:1470px){footer{gap:8px}input{width:73px}button,select{padding:8px 10px}}
+@media(max-width:1250px){footer{gap:7px}input{width:57px}button,select{padding:8px}label{gap:6px;padding:0 5px}}
 @media(max-width:780px){header,footer{padding:16px 10px;gap:6px}header{flex-wrap:wrap}h1{font-size:26px}small{font-size:10px}p{font-size:10px}button,select{font-size:12px;padding:7px 9px}label{padding:0 5px;gap:5px;line-height:31px}}
 @media(max-height:520px){header,footer{padding:6px 10px}p,small{display:none}h1{font-size:24px}}
+nav[aria-label=Camera]{flex-wrap:wrap;justify-content:center}
+@media(max-width:620px){footer{gap:5px}nav[aria-label=Camera]{width:100%}label{font-size:11px}input{width:44px}button,select{padding:7px 6px}section{max-width:100%;flex-wrap:wrap;justify-content:center}}
 </style>
-<canvas id="ship" aria-label="Orbit Serenity. Drag or use arrow keys to turn. Scroll or use plus and minus to zoom." tabindex="0"></canvas>
+<canvas id="ship" aria-label="Orbit Serenity. Drag or use arrow keys to turn. Click to focus. Scroll or use plus and minus to zoom." tabindex="0"></canvas>
 <header>
-<div><small>LOFT &nbsp; / &nbsp; ORBITAL LIGHT</small><h1>Serenity</h1><p>Drag to turn · Scroll to zoom · H to hide controls</p></div>
+<div><small>LOFT &nbsp; / &nbsp; ORBITAL LIGHT</small><h1>Serenity</h1><p>Click to focus · Drag to turn · Scroll to zoom · H to hide</p></div>
 <nav aria-label="Output"><select id="pass" aria-label="Material view">
 <option>Beauty</option><option>Base color</option><option>Normals</option><option>Roughness</option><option>Light transfer</option></select>
 <button id="save">Save frame ↓</button></nav>
 </header>
 <footer>
-<nav aria-label="Camera"><button data-view="Aft">Aft</button><button data-view="Glass">Glass</button><button data-view="Dorsal">Dorsal</button><button data-view="Keel">Keel</button></nav>
+<nav aria-label="Camera"><button data-view="Aft">Aft</button><button data-view="Glass">Glass</button><button data-view="Dorsal">Dorsal</button><button data-view="Keel">Keel</button>
+<button data-view="Collar">Collar</button><button data-view="Rivets">Rivets</button><button data-view="Turbine">Turbine</button></nav>
 <nav aria-label="Finish"><button data-finish="0">Weathered</button><button data-finish="1">Chrome</button></nav>
 <section aria-label="Lighting">
 <label>Sun<input id="sun" type="range" min="-180" max="180" value="0"></label>
 <label>Reactor<input id="power" type="range" min="0" max="1.5" value="1" step=".01"></label>
+<label>Aperture<input id="aperture" type="range" min="0" max="1" value="0" step=".01"></label>
 <button id="reset">Reset</button>
 </section>
 </footer>
@@ -55,13 +60,15 @@ window.orbitReady=(async()=>{
   const stream=new Blob([Uint8Array.from(atob(orbitalData.table),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))
   const view=orbitView(gl,orbitalData.source,new Uint8Array(await new Response(stream).arrayBuffer()),orbitalData.shot)
   const cap=(x,a,b)=>Math.max(a,Math.min(b,x))
+  const requested=new URLSearchParams(location.search).get('view')
+  const home=Array.from(document.querySelectorAll('[data-view]')).some(b=>b.dataset.view===requested)?requested:'Aft'
   let raf=0,pose,drag
   function show(change){
     pose=view.render(change)
     for(const button of document.querySelectorAll('[data-view]'))button.setAttribute('aria-pressed',button.dataset.view===pose.view)
     for(const button of document.querySelectorAll('[data-finish]'))button.setAttribute('aria-pressed',+button.dataset.finish===pose.finish)
     $('pass').selectedIndex=pose.pass
-    $('sun').value=pose.sun;$('power').value=pose.power
+    $('sun').value=pose.sun;$('power').value=pose.power;$('aperture').value=pose.aperture
   }
   function enqueue(change){
     Object.assign(pose,change)
@@ -71,26 +78,34 @@ window.orbitReady=(async()=>{
     const w=surface.clientWidth,h=surface.clientHeight
     const scale=Math.min(devicePixelRatio,Math.sqrt(4200000/(w*h)),3584/Math.max(w,h))
     surface.width=Math.max(1,Math.round(w*scale));surface.height=Math.max(1,Math.round(h*scale))
-    show(pose||{view:'Aft'})
+    show(pose||{view:home})
   }
   function turn(dx,dy){
-    enqueue({yaw:pose.yaw-dx,pitch:cap(pose.pitch+dy,-1.52,1.52),view:''})
+    const c=Math.cos(pose.roll),s=Math.sin(pose.roll)
+    enqueue({yaw:pose.yaw-c*dx-s*dy,pitch:cap(pose.pitch+c*dy-s*dx,-1.52,1.52),view:''})
   }
-  function zoom(d){enqueue({size:cap(pose.size*Math.exp(d),.36,9.5),view:''})}
-  const reset=()=>show({view:'Aft'})
+  function zoom(d){enqueue({size:cap(pose.size*Math.exp(d),.045,9.5),view:''})}
+  const reset=()=>show({view:home})
   for(const button of document.querySelectorAll('[data-view]'))button.onclick=()=>show({view:button.dataset.view,
     power:pose.power,sun:pose.sun,pass:pose.pass,finish:pose.finish})
   for(const button of document.querySelectorAll('[data-finish]'))button.onclick=()=>show({finish:+button.dataset.finish})
   $('pass').onchange=e=>show({pass:e.target.selectedIndex})
   $('reset').onclick=reset
-  for(const k of ['sun','power'])$(k).oninput=e=>enqueue({[k]:+e.target.value})
-  surface.onpointerdown=e=>{surface.setPointerCapture(e.pointerId);drag=e}
+  for(const k of ['sun','power','aperture'])$(k).oninput=e=>enqueue({[k]:+e.target.value})
+  let pressed
+  surface.onpointerdown=e=>{surface.setPointerCapture(e.pointerId);pressed=drag=e}
+  surface.onpointerup=e=>{
+    if(pressed&&pressed.pointerId===e.pointerId)
+      enqueue(view.focus(e.clientX/surface.clientWidth,e.clientY/surface.clientHeight))
+  }
   surface.onpointermove=e=>{
     if(drag&&drag.pointerId===e.pointerId){
+      if(pressed&&Math.hypot(e.clientX-pressed.clientX,e.clientY-pressed.clientY)<3)return
+      pressed=undefined
       turn((e.clientX-drag.clientX)*.006,(e.clientY-drag.clientY)*.006);drag=e
     }
   }
-  surface.onlostpointercapture=()=>{drag=undefined}
+  surface.onlostpointercapture=()=>{drag=pressed=undefined}
   surface.ondblclick=reset
   surface.addEventListener('wheel',e=>{e.preventDefault();zoom(cap(e.deltaY*.0016,-.32,.32))},{passive:false})
   document.onkeydown=e=>{
