@@ -1,0 +1,53 @@
+use self::colossal_rhino_procession::{procession}
+use self::colossal_rhino_materials::{daylight,inspection}
+use self::colossal_rhino_head::{expression}
+use self::colossal_rhino_body::{proportions,stride}
+use self::colossal_rhino_deck::{mount_origin,rig_shape}
+use self::colossal_rhino_studio::{turnaround}
+use stdlib::engines::creature_continuum::{creature_present}
+use stdlib::lighting::gtao_gi::{gtao_gi}
+
+param key_angle: f = 0.23 in -0.8..1.6
+param camera_radius: f = 25.2 in 2.0..30.0
+param camera_height: f = -2.43 in -3.4..10.0
+param aim_y: f = 3.55 in 0.0..8.0
+param aim_z: f = 0.96 in -6.0..7.0
+param lens: rad = 36deg in 15deg..65deg
+
+# Interior anchors establish the light frustum. The shared field replaces their depths.
+kind Core @World (at:p3@World,r:m) {
+  trace(q) = sphere(q-at,r)
+  material(q,n) = ggx([0.35,0.225,0.15],0.85,0.0)
+}
+# Outside the hide these bounds must never enter Vis64. Only the light
+# pass needs the extrema, with sub-texel radii to avoid proxy shadows.
+kind Extent @World (at:p3@World) {
+  trace(q) = sphere(q-at,0.0001)
+  material(q,n) = ggx([0.35,0.225,0.15],0.85,0.0)
+}
+build {
+  # Pin the swept horn tips, ground contacts, flank tackle and trumpet in light space.
+  emit Extent(at:[0,6.20,8.78]@World)
+  emit Extent(at:[0,2.05,-6.87]@World)
+  emit Extent(at:[-0.48,7.77,-2.35]@World)
+  emit Extent(at:[2.62,3.94,0.28]@World)
+  emit Extent(at:[-2.62,3.94,0.28]@World)
+  emit Extent(at:[1.24,0.15,2.10]@World)
+  emit Extent(at:[-1.24,0.15,-4.90]@World)
+  emit Extent(at:[-5.93,0.0,7.98]@World)
+  emit Extent(at:[-4.45,1.90,6.40]@World)
+  emit Extent(at:[1.92,0.0,-5.12]@World)
+  # Only the central barrel remains inside the hide for the entire 1.94 m stride.
+  emit Core(at:[0,4,0]@World,r:0.52)
+}
+schedule Main {
+  orbit(at: [0,aim_y,aim_z]@World,radius: camera_radius,height: 1m*camera_height,period: 12s,fov: lens)
+  cull_indirect(Core)
+  render_bundle(Vis64) { draw_indirect(Core) }
+  find_shadow_map(Core,Extent,size: 2048)
+  tile_classify(Vis64,tile: 8)
+  shade_tiles(Vis64,light: sun_sky,sun: [0.78*sin(key_angle),0.57,0.78*cos(key_angle)])
+  turnaround(proportions,mount_origin,stride,rig_shape,expression,daylight,procession,inspection)
+  gtao_gi(0.72,0.69,0.25,neighbor_weight: 0.23)
+  creature_present(1.0)
+}

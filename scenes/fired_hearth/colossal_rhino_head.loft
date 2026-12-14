@@ -1,0 +1,5 @@
+# Half opening at the centre of the lids (m), ear flare and shoulder compression.
+param lid_gap: f = 0.086 in 0.04..0.12
+param ear_flare: f = 1.14 in 0.7..1.35
+param neck_relief: f = 0.92 in 0.4..1.55
+pub fn expression() -> rgb { [lid_gap,ear_flare,neck_relief] }

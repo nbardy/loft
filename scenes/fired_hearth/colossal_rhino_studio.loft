@@ -1,0 +1,25 @@
+use stdlib::sdf::shape_detail::{flexion_joint_join,chisel_plane}
+
+pub schedule turnaround(shape,deck,gait,rig_shape,expression,daylight,procession,inspection) {
+  pass cast_hide reads [FrameUniform] writes [ShadowMap] {
+    draw("colossal_rhino_cast.wgsl","lightScreen","castLight",vertices: 3,cull: none,
+      procession: procession,rank: "colossal_rhino_procession.wgsl",
+      face: "colossal_rhino_head.wgsl",expression: expression,
+      rig_shape: rig_shape,gait: gait,joint: flexion_joint_join,plane: chisel_plane,
+      pleats: "../../stdlib/sdf/dermal_pleat.wgsl",shape: shape,deck: deck,body: "lib/colossal_rhino.wgsl",rig: "lib/organic_rig.wgsl",
+      noise_src: "../../stdlib/noise/value3.wgsl",dermis: "../../stdlib/materials/stretching_dermis.wgsl",
+      engine: "../../stdlib/engines/creature_shadow.wgsl")
+  }
+  pass sculpt reads [FrameUniform, ShadowMap] writes [ColorHdr, Vis64, DepthBuf] {
+    draw("colossal_rhino_look.wgsl","screen","trace_creature",vertices: 3,cull: none,blend: opaque,
+      procession: procession,rank: "colossal_rhino_procession.wgsl",
+      face: "colossal_rhino_head.wgsl",expression: expression,
+      rig_shape: rig_shape,gait: gait,joint: flexion_joint_join,plane: chisel_plane,
+      pleats: "../../stdlib/sdf/dermal_pleat.wgsl",shape: shape,deck: deck,body: "lib/colossal_rhino.wgsl",rig: "lib/organic_rig.wgsl",
+      inspection: inspection,daylight: daylight,air: "colossal_rhino_air.wgsl",finish: "colossal_rhino_materials.wgsl",noise_src: "../../stdlib/noise/value3.wgsl",
+      dermis: "../../stdlib/materials/stretching_dermis.wgsl",
+      normals: if aov == normal { 1 } else { 0 },
+      shadow_pcf: "../../stdlib/field/vol_shadow_pcf.wgsl",
+      engine: "../../stdlib/engines/creature_continuum.wgsl")
+  }
+}

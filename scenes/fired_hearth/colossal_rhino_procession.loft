@@ -1,0 +1,5 @@
+# Depth stagger in metres, shield yaw offset in radians, soil crest in metres.
+param rank_depth: f = 1.07 in 0.0..2.6
+param shield_turn: f = -0.08 in -0.35..0.35
+param ridge_height: f = 0.094 in 0.04..0.18
+pub fn procession() -> rgb { [rank_depth,shield_turn,ridge_height] }

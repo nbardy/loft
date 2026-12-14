@@ -1,0 +1,8 @@
+param key_gain: f = 1.27 in 0.4..1.8
+param rim_gain: f = 1.27 in 0.0..2.0
+param air_density: f = 1.18 in 0.25..1.8
+param hide_gain: f = 1.21 in 0.4..1.6
+# Analytic inspection modes: beauty, signed mean curvature, principal axis, relief delta.
+param inspect_mode: f = 0.0 in 0.0..3.0
+pub fn inspection() -> f { inspect_mode }
+pub fn daylight() -> v4 { v4(key_gain,rim_gain,air_density,hide_gain) }
