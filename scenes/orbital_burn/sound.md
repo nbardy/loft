@@ -49,16 +49,16 @@ uv run --script tools/loft-verify/serenity-audio.py out/orbital_burn/score.wav
 
 Append the two movie paths to the last command to verify the decoded audio, timing and waveform match. The Node test catches swapped ears, a lost leading impulse, incorrect attenuation and doubled Doppler. A 440 Hz tone moving radially at 34.3 m/s measured 490 Hz approaching and 400 Hz receding over a 400 ms counting window.
 
-The 864,000-frame stereo master measured −22.6 LUFS integrated, −1.79 dBTP, 0.840 channel correlation and 0.159 maximum step. The meter found 0 flat tops and 0 high-frequency click groups. The chamber, throat, iris, escape and jump had crest factors of 14.2, 15.0, 14.4, 12.2 and 14.9 dB. With the quiet breaks and fading wake the whole film measured 21.9 dB. Both 192 kb/s AAC tracks decoded to −22.7 LUFS and −2.17 dBTP. Left and right waveform correlations against the master were 0.99811 and 0.99797.
+The 864,000-frame stereo master measured −23.0 LUFS integrated, −1.79 dBTP, 0.834 channel correlation and 0.159 maximum step. The meter found 0 flat tops and 0 high-frequency click groups. The chamber, throat, iris, escape and jump had crest factors of 14.3, 15.0, 15.3, 13.2 and 14.9 dB. With the quiet breaks and fading wake the whole film measured 22.3 dB. Both 192 kb/s AAC tracks decoded to −23.1 LUFS and −2.23 dBTP. Left and right waveform correlations against the master were 0.99803 and 0.99784.
 
 The old drive concentrated most of its power below 120 Hz. The new mix keeps the low pressure pulse while giving the frame modes and turbine more space. These figures compare the uncompressed masters at the same sample rate.
 
 | Measurement | Earlier version (`3f4692aa`) | Revised |
 | --- | ---: | ---: |
-| Overall loudness | −20.6 LUFS | −22.6 LUFS |
-| Power from 20 to 120 Hz | 79.84% | 60.93% |
-| Power from 120 to 400 Hz | 12.62% | 26.23% |
-| Power from 1.8 to 8 kHz | 1.81% | 3.99% |
+| Overall loudness | −20.6 LUFS | −23.0 LUFS |
+| Power from 20 to 120 Hz | 79.84% | 59.94% |
+| Power from 120 to 400 Hz | 12.62% | 26.96% |
+| Power from 1.8 to 8 kHz | 1.81% | 4.25% |
 | Jump crest factor | 12.0 dB | 14.9 dB |
 
 These are meter results. For a listening check, match loudness first. Switch between the two versions during the first wave, listen to the iris in mono and on headphones, then compare the hush and the first pressure front at the jump.
