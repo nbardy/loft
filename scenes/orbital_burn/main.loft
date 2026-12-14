@@ -18,7 +18,8 @@ schedule Main {
   table(Weather, row: Packet, capacity: 2796202)
   table(HullBounce, row: Packet, capacity: 2097152)
   table(Swarm, row: Packet, capacity: 262144)
-  table(Chamber, row: Packet, capacity: 1048576)
+  # Material response followed by 128 × 64 pairs of direct and reflected light.
+  table(Chamber, row: Packet, capacity: 1056768)
   table(Stock, row: ContinuumRow, capacity: 174762)
   pass indirect reads [FrameUniform] writes [HullBounce] {
     dispatch("irradiance.wgsl","bake",v3(20,10,24),

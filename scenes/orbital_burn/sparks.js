@@ -23,7 +23,6 @@ function packSwarm(t,w,h) {
   const tags=masks+words*512
   const packed=new Float32Array(tags+count), bits=new Uint32Array(packed.buffer)
   for(const [id,i] of slots) bits[tags+i]=id
-  for(let k=0;k<4;k++) bits[6]|=Math.round(cameras[1].drive.rings[k]*255)<<(8*k)
   bits[0]=count
   packed.set(times,1)
   for(let k=0;k<3;k++){
@@ -82,20 +81,20 @@ function packSwarm(t,w,h) {
   return packed
 }
 
-// A coaxial lens looks forward from within the throat. Bake the projection
-// of the intake vanes and obsidian rings once in polar coordinates. Reproject
-// the seat and wall as the camera withdraws. Sparks still move in 3D.
+// Static surface response only. The last 128 × 64 words are refreshed
+// from the current sources, independently of the material coordinates.
+const chamberOffset=2048*512
 let intake
 function chamberMap() {
   if(intake) return intake
   const {sin,cos,exp,min,max,abs,round,PI}=Math
-  intake=new Uint32Array(2048*512)
+  intake=new Uint32Array(chamberOffset+128*64)
   const seam=x=>abs(x-round(x))
   let seed=390
   const byte=x=>min(255,max(0,round(x)))
   for(let y=0;y<512;y++) {
     // atan(radius / axial distance) gives equal pixels to near and far rings.
-    const theta=(y+.5)*.00245, r=Math.tan(theta)
+    const theta=y*.00336, r=Math.tan(min(1.32,theta))
     const wall=r>.52
     const ring=wall ? (theta-.4795)*8.6 : r*12
     const ridge=seam(ring), lip=seam(ring-.112)
@@ -106,12 +105,9 @@ function chamberMap() {
     const vane=(r-.061)/.071
     const collar=max(0,1-abs(r-.148)/.016)
     const depth=wall ? exp((.48-theta)*1.54) : min(1,7*r)
-    // Shallow ripples run through the glass. Roll the reflected source across
-    // this slope in the shader, rather than baking a bright stripe.
-    const brush=.016*sin(.39*y)+.013*cos(.16*y)+.004*sin(1.21*y)
     const bevel=max(0,1-abs(ridge-.072)/.046)
     for(let x=0;x<2048;x++) {
-      const u=(x+.5)/2048, a=2*PI*u
+      const u=x/2048, a=2*PI*u
       const rib=seam(8*u), coil=seam(96*u+ring*.33)
       const flute=seam(48*u+(wall?-.12*ring:1.67*ring))
       seed=(Math.imul(seed,1664525)+1013904223)>>>0
@@ -123,12 +119,9 @@ function chamberMap() {
       if(lip<.035) metal=1.02-lip*26
       if(rib<.06) metal=.06+4*rib
       if(rib<.013) metal+=.56
-      const crown=cos(3*a+.32*ring),tool=cos(14*a+.13*ring)
-      const spec=.23+.88*max(0,crown)**6+.33*max(0,tool)**8
-      // Same grazing reflection on the turned edges and the recessed wire.
-      // The map carries material contrast only. Live sectors supply the light.
-      const sheen=(.32+spec)*(.67+patina)
-      let polish,carbon,slope=.48+.26*crown+.12*tool+brush+.08*patina
+      // Tooling modulates roughness and albedo. No painted light sources.
+      const sheen=.82+.44*patina
+      let polish,carbon
       if(r<.164) {
         polish=sheen*(seat**2+.21*seat)
         carbon=.09*seat
@@ -136,7 +129,6 @@ function chamberMap() {
           const pitch=16*u+.72*vane-.23*vane*vane
           const face=pitch-Math.floor(pitch)
           const occlusion=min(1,vane*7,(1-vane)*6)
-          slope+=.53*(face-.5)
           carbon=occlusion*(.05+.57*face**2)*(1+patina)
           polish=occlusion*sheen*(.07+max(0,1-abs(face-.84)*8))
         } else if(collar>0) {
@@ -153,35 +145,10 @@ function chamberMap() {
         const slot=min(1,flute*14)*min(1,abs(ridge-.19)*33)
         const edge=wire+vent+.6*bevel
         const stock=metal*(.12+.88*slot)
-        slope+=.26*bevel-.19*wire+.17*(flute-.25)
         polish=depth*(sheen*(stock+edge)+.33*edge)
-        carbon=depth*stock*(1.14-spec*.41)*(wall?.87:1.05)
+        carbon=depth*stock*(wall?.87:1.05)
       }
-      // View through blown glass. Fold the reflected light into broken
-      // curves on the far wall. Bake the optical response, never the light.
-      // Integer azimuthal frequencies keep both sides of the seam identical.
-      const ripple=sin(7*a+.057*y)+.41*sin(19*a-.083*y)+.18*cos(43*a+.11*y)
-      const bend=sin(3*a-.039*y+.86*ripple)
-      const wave=.5+.5*cos(13*a+.084*y+1.7*ripple-.75*bend)
-      const v=.027*y+.71*ripple+.84*bend+.33*sin(11*a+.13*y+2*bend)+.086*sin(37*a+.19*y+3*ripple)
-      const fold=seam(v),echo=seam(v+.065+.033*bend)
-      const pool=max(0,.47+.36*crown+.27*bend+.1*ripple)
-      const pane=min(1,max(0,(r-.12)*5))*min(1,max(0,(1.25-theta)*4))
-      const focus=.09+1.16*wave**3
-      const returnLight=pane*pool*(.049*wave+focus*(.94/(1+2600*fold*fold)+.39/(1+980*echo*echo)))
-      // Two off-axis sky reflections on the near face. Offset their
-      // shoulders so the glass reads as a curved surface under a slow roll.
-      const side=cos(a)
-      const arc=(theta-.81-.068*sin(a)*side+.0028*ripple)*27
-      const window=max(0,abs(side)-.67)*3
-      const glint=max(0,cos(2*a-.78+.23*side))**11
-      const card=window*(.105+.47*glint)/(1+arc**6)+.27*glint/(1+58*(arc-.76)**2)
-      const R=255*(.63*polish+.23*carbon)
-      const G=255*returnLight
-      const B=255*(polish*(.12+.74*max(0,cos(2*a+.39*ring))**10)+card)
-      // Alpha is unused for this opaque surface. Filter the slope with
-      // the same footprint as the metal to keep glints on their edges.
-      intake[y*2048+x]=byte(R)|(byte(G)<<8)|(byte(B)<<16)|(byte(255*slope)<<24)
+      intake[y*2048+x]=byte(255*polish)|(byte(255*carbon)<<8)
     }
   }
   // Near the optical axis many azimuths share one pixel. Prefilter those
@@ -191,103 +158,122 @@ function chamberMap() {
     const half=min(128,round(196/(y+1)))
     if(!half) continue
     line.set(intake.subarray(y*2048,(y+1)*2048))
-    let r=0,g=0,b=0,slope=0
+    let r=0,g=0
     const inv=1/(2*half+1)
     for(let x=-half;x<2048+half;x++) {
       const add=line[x&2047], sub=x>half?line[(x-2*half-1)&2047]:0
-      r+=(add&255)-(sub&255);g+=(add>>8&255)-(sub>>8&255);b+=(add>>16&255)-(sub>>16&255)
-      slope+=(add>>>24)-(sub>>>24)
-      if(x>=half) intake[y*2048+x-half]=round(r*inv)|(round(g*inv)<<8)|(round(b*inv)<<16)|(round(slope*inv)<<24)
+      r+=(add&255)-(sub&255);g+=(add>>8&255)-(sub>>8&255);
+      if(x>=half) intake[y*2048+x-half]=round(r*inv)|(round(g*inv)<<8)
     }
   }
   return intake
 }
 
+// Evaluate direct irradiance and one glossy reflection at 8,192 surface
+// sites. Each live coal contributes according to its position and energy.
+// The live lab does the same reduction on the GPU in lantern.wgsl.
+function chamberLighting(c) {
+  const {cos,sin,sqrt,min,max,PI}=Math
+  const [ex,ey,ez]=c.eye, {motes}=c.drive
+  const lights=new Float32Array(motes.length/2)
+  let count=0
+  for(let j=0;j<motes.length;j+=8) {
+    const power=motes[j+3]*(1-motes[j+7])
+    if(power<=0)continue
+    lights[count++]=motes[j];lights[count++]=motes[j+1]
+    lights[count++]=motes[j+2];lights[count++]=power
+  }
+  const grid=chamberMap().subarray(chamberOffset)
+  for(let y=0;y<64;y++) {
+    const theta=y*8*.00336,wall=theta>Math.atan(.434/.835)
+    const radius=wall?.434:.835*Math.tan(theta)
+    const pz=wall?-2.19+.434/Math.tan(theta):-1.355
+    for(let x=0;x<128;x++) {
+      const a=x*PI/64,ca=cos(a),sa=sin(a),px=radius*ca,py=radius*sa
+      const nx=wall?-ca:0,ny=wall?-sa:0,nz=wall?0:-1
+      const vx=ex-px,vy=ey-py,vz=ez-pz,inv=1/sqrt(vx*vx+vy*vy+vz*vz)
+      const nv=min(1,max(0,(vx*nx+vy*ny+vz*nz)*inv))
+      const rx=2*nv*nx-vx*inv,ry=2*nv*ny-vy*inv,rz=2*nv*nz-vz*inv
+      let light=0,spec=0
+      for(let i=0;i<count;i+=4) {
+        const dx=lights[i]-px,dy=lights[i+1]-py,dz=lights[i+2]-pz
+        const d2=dx*dx+dy*dy+dz*dz,unit=1/sqrt(max(1e-9,d2))
+        // Finite source radius bounds the near-field response at contact.
+        const incident=lights[i+3]*max(0,nx*dx+ny*dy+nz*dz)*unit/(d2+.0009)
+        const lobe=1+80*max(0,1-(rx*dx+ry*dy+rz*dz)*unit)
+        light+=incident
+        spec+=incident/(lobe*lobe)
+      }
+      const d=.00011*light,r=.0023*spec*(.04+.96*(1-nv)**5)
+      grid[128*y+x]=Math.round(65535*sqrt(d/(1+d)))|(Math.round(65535*sqrt(r/(1+r)))<<16)
+    }
+  }
+  return grid
+}
+
 let lens
 function drawChamber(ctx,c,port=false) {
-  const {atan,atan2,hypot,PI,min,round}=Math
-  const w=ctx.canvas.width,h=ctx.canvas.height,map=chamberMap()
-  if(!lens || lens.width!==w || lens.height!==h) {
-    const angle=new Float32Array(w*h), radius=new Uint16Array(w*h)
-    for(let y=0;y<h;y++) for(let x=0;x<w;x++){
-      const dx=x+.5-w*.5,dy=h*.5-y-.5
-      angle[y*w+x]=1.5-atan2(dy,dx)/(2*PI)
-      radius[y*w+x]=round(hypot(dx,dy)*4)
-    }
-    lens={angle,radius,width:w,height:h,image:ctx.createImageData(w,h),rows:new Float32Array(4*(w+h)),heat:new Float32Array(4*(w+h))}
-  }
-  const {angle,radius,image,rows,heat}=lens
-  const out=image.data, sectors=c.drive.sectors, scroll=c.roll/(2*PI)
-  const rings=c.drive.rings,spill=.25*(rings[0]+rings[1]+rings[2]+rings[3])
-  // Corresponding rays meet the back plate at z = -1.355 or the
-  // cylindrical lining at radius .434. The atlas was drawn at z = -2.19.
-  const retreat=Math.max(0,-2.19-c.eye[2])
-  for(let r=0;r<rows.length;r++) {
-    const q=r*c.tangent/(4*h)
-    const slope=q*(.835+retreat)<.434 ? q*(1+retreat/.835) : q*.434/Math.max(.001,.434-q*retreat)
-    // Only the extreme corners see past the final etched ring as the
-    // rim enters. Compress those last angles without freezing the edge.
-    const angle=atan(slope)
-    rows[r]=(angle>1.14 ? 1.14+.111*Math.tanh((angle-1.14)/.111) : angle)/.00245
-    const u=min(2.999,Math.max(0,rows[r]*.0118-.13)),k=u|0
-    heat[r]=rings[k]+(u-k)*(rings[k+1]-rings[k])
-  }
-  // Test the same rays against the .080 opening before and after the
-  // camera banks. Only shade the small rectangle enclosing its projection.
-  let left=0,right=w,top=0,bottom=h
+  const {atan2,sqrt,PI,min,max}=Math
+  const w=ctx.canvas.width,h=ctx.canvas.height,map=chamberMap(),light=chamberLighting(c)
+  if(!lens || lens.width!==w || lens.height!==h)
+    lens={width:w,height:h,image:ctx.createImageData(w,h)}
+  const {image}=lens,out=image.data
+  const [ex,ey,ez]=c.eye,[fx,fy,fz]=c.front
   const [cx,cy,d]=c.project(0,0,-2.252)
   const scale=c.tangent/h
   const U=c.side.map((x,i)=>scale*(Math.cos(c.roll)*x+Math.sin(c.roll)*c.up[i]))
   const V=c.up.map((x,i)=>scale*(Math.cos(c.roll)*x-Math.sin(c.roll)*c.side[i]))
+  let left=0,right=w,top=0,bottom=h
   if(port) {
-    const radiusPx=1.1*.080/(d*scale)+2
-    left=Math.max(0,Math.floor(cx-radiusPx));right=min(w,Math.ceil(cx+radiusPx))
-    top=Math.max(0,Math.floor(cy-radiusPx));bottom=min(h,Math.ceil(cy+radiusPx))
+    // Bound the actual tilted aperture, even when its near edge passes
+    // behind the eye. The old axial screen radius clips part of the rim.
+    const near=d-.080*sqrt(fx*fx+fy*fy)
+    const radiusPx=near>0?.080*(1+scale*Math.hypot(cx-w*.5,cy-h*.5))/(near*scale)+3:w+h
+    left=max(0,Math.floor(cx-radiusPx));right=min(w,Math.ceil(cx+radiusPx))
+    top=max(0,Math.floor(cy-radiusPx));bottom=min(h,Math.ceil(cy+radiusPx))
     if(left>=right||top>=bottom)return
   }
+  const gap=.434*.434-ex*ex-ey*ey
   for(let j0=top;j0<bottom;j0++)for(let i0=left;i0<right;i0++) {
-    const p=j0*w+i0
-    let a=angle[p]-scroll, y=rows[radius[p]],local=heat[radius[p]],opacity=255
+    const p=j0*w+i0,u=i0+.5-.5*w,v=.5*h-j0-.5
+    const dx=fx+u*U[0]+v*V[0],dy=fy+u*U[1]+v*V[1],dz=fz+u*U[2]+v*V[2]
+    let opacity=255
     if(port) {
-      const u=i0+.5-.5*w,v=.5*h-j0-.5
-      const dx=c.front[0]+u*U[0]+v*V[0],dy=c.front[1]+u*U[1]+v*V[1],dz=c.front[2]+u*U[2]+v*V[2]
-      const z=(-2.252-c.eye[2])/dz
-      const sx=c.eye[0]+dx*z,sy=c.eye[1]+dy*z
-      const edge=(.080-Math.sqrt(sx*sx+sy*sy))/(scale*d)
+      const z=(-2.252-ez)/dz
+      const sx=ex+dx*z,sy=ey+dy*z
+      const edge=(.080-sqrt(sx*sx+sy*sy))/(scale*d)
       if(dz<=0 || edge<=-.5){out[4*p+3]=0;continue}
       opacity=255*min(1,edge+.5)
-      if(c.eye[0]<-.00001) {
-        const seat=(-1.355-c.eye[2])/dz
-        const px=c.eye[0]+dx*seat,py=c.eye[1]+dy*seat
-        a=1+atan2(py,px)/(2*PI)
-        y=min(510.999,atan(Math.sqrt(px*px+py*py)/.835)/.00245)
-        const q=min(2.999,Math.max(0,y*.0118-.13)),k=q|0
-        local=rings[k]+(q-k)*(rings[k+1]-rings[k])
-      }
     }
-    const k=a*8|0, row=y|0,fv=y-row
-    const x=a*2048,ix=x|0,fx=x-ix
+    // A ray entering the lip reaches either the seat or the far root
+    // of the cylinder. This also holds with the camera outside its radius.
+    const seat=(-1.355-ez)/dz
+    let px=ex+dx*seat,py=ey+dy*seat,z=.835
+    if(px*px+py*py>.434*.434) {
+      const b=ex*dx+ey*dy,aa=dx*dx+dy*dy
+      const dist=(sqrt(max(0,b*b+aa*gap))-b)/aa
+      px=ex+dx*dist;py=ey+dy*dist;z=ez+dz*dist+2.19
+    }
+    const x=(1+atan2(py,px)/(2*PI))*2048
+    const y=min(510.999,atan2(sqrt(px*px+py*py),z)/.00336)
+    const row=y|0,fv=y-row,ix=x|0,fu=x-ix
     const j=row*2048+(ix&2047), l=row*2048+((ix+1)&2047)
     const rgb=map[j], next=map[j+2048], side=map[l], corner=map[l+2048]
-    const p0=(1-fv)*(1-fx),p1=fv*(1-fx),p2=(1-fv)*fx,p3=fv*fx
-    const t=a*8-k,sector=sectors[k&7]+(sectors[(k+1)&7]-sectors[k&7])*t*t*(3-2*t)
-    const red=(rgb&255)*p0+(next&255)*p1+(side&255)*p2+(corner&255)*p3
-    const green=(rgb>>8&255)*p0+(next>>8&255)*p1+(side>>8&255)*p2+(corner>>8&255)*p3
-    const blue=(rgb>>16&255)*p0+(next>>16&255)*p1+(side>>16&255)*p2+(corner>>16&255)*p3
-    const slope=((rgb>>>24)*p0+(next>>>24)*p1+(side>>>24)*p2+(corner>>>24)*p3)/255
-    // Match intakeTint in ember.wgsl. Keep the cool near face visible
-    // between flashes. Only light reaching the far face can light a fold.
-    const face=red/255,fold=green/255,sky=blue/255
-    const f=local*(.76+.5*sector)+.23*sector+.14*spill
-    const miss=slope-(.43+.18*sector-.12*local+.18*(c.tangent-1.45))
-    const spec=1/(1+520*miss*miss)
-    const shine=sky*(.284+.083*spec*spec)+.031*face
-    const fire=f*(.103+.27*face+.49*face*spec)
-    const amber=f*fold*(.49+.8*spec+.46*sector)
+    const p0=(1-fv)*(1-fu),p1=fv*(1-fu),p2=(1-fv)*fu,p3=fv*fu
+    const face=((rgb&255)*p0+(next&255)*p1+(side&255)*p2+(corner&255)*p3)/255
+    const body=((rgb>>8)*p0+(next>>8)*p1+(side>>8)*p2+(corner>>8)*p3)/255
+    const gx=x/16,gy=min(y/8,62.9999),col=gx|0,line=gy|0
+    const a=gx-col,b=gy-line,i0g=line*128+(col&127),i1g=line*128+((col+1)&127)
+    const e=light[i0g],f=light[i1g],g=light[i0g+128],k=light[i1g+128]
+    const q0=(1-a)*(1-b),q1=a*(1-b),q2=(1-a)*b,q3=a*b
+    const direct=((e&65535)*q0+(f&65535)*q1+(g&65535)*q2+(k&65535)*q3)/65535
+    const spec=((e>>>16)*q0+(f>>>16)*q1+(g>>>16)*q2+(k>>>16)*q3)/65535
+    // Match intakeTint. Adding polish to diffuse made black glass glow red.
+    const fire=direct*(.125+1.3*body),shine=spec*(.39+1.93*face)
     const i=p*4
-    out[i]=2+255*(.71*shine+fire+amber)
-    out[i+1]=2+255*(.85*shine+.096*fire+(.23+.29*fold)*amber)
-    out[i+2]=4+255*(shine+.041*fire+.061*amber)
+    out[i]=2+3*body+255*(fire+shine)
+    out[i+1]=2+4*body+255*(.115*fire+.53*shine)
+    out[i+2]=4+6*body+255*(.048*fire+.14*shine)
     out[i+3]=opacity
   }
   const add=(i,z,red,gold,blue)=>{
@@ -351,15 +337,10 @@ function drawCoals(c,w,h,add,inside) {
         const lobe=1/(1+.68*((u-gx)**2+(d-gy)**2))
         const halo=(.55*lobe*lobe+.13*max(0,lobe-.08))*(inside?.61:1)
         const pin=inside?bead*point*point*heat:0
-        // A bent, reflected image sits behind each hot core. Keep both
-        // lobes inside the same five-radius footprint as the live sprites.
-        const v=d-.3*bend,arc=u+1.95-.24*v*v+.16*bend
-        const fade=inside?heat*(1-d2/25)**2:0
-        const glass=fade/(1+19*arc*arc+1.38*v*v)
-        const veil=fade/(1+.4*d2)
-        add(idx,z,gain*((.57+.61*heat)*cover+.97*bead+halo+.91*glass+.78*veil),
-          gain*heat*((.11+.25*heat)*cover+.87*bead+.24*halo+1.36*pin+.53*glass+.68*veil),
-          gain*heat*heat*(.036*cover+.52*bead+1.65*pin+.14*glass+.14*veil))
+        const veil=inside?heat*(1-d2/25)**2/(1+.4*d2):0
+        add(idx,z,gain*((.57+.61*heat)*cover+.97*bead+halo+.35*veil),
+          gain*heat*((.11+.25*heat)*cover+.87*bead+.24*halo+1.36*pin+.32*veil),
+          gain*heat*heat*(.036*cover+.52*bead+1.65*pin+.07*veil))
       }
     }
   }

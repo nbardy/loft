@@ -351,7 +351,7 @@ async function boot(){
   preview=makePreview(canvas,weather,await unpack(data.transfer))
   first=location.hash!=='#reveal'
   // Keep the ship out of the poster so the first play reveals it.
-  frame=first?12:96
+  frame=first?21:96
   time(frame)
   draw(frame)
   message()

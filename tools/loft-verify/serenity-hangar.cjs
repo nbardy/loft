@@ -1,4 +1,4 @@
-// Verify that the two finishes, orbit controls and camera cuts affect
+// Verify that the two finishes, orbit controls and camera presets affect
 // real frames without disturbing the film's selected finish or position.
 const {chromium}=require('playwright')
 const {resolve}=require('node:path')
@@ -63,7 +63,7 @@ async function main() {
   await p.keyboard.press('Minus');await shot('zoom')
   await p.keyboard.press('Escape')
   await p.waitForSelector('#dock',{state:'hidden'})
-  assert.equal(await p.locator('#scrub').inputValue(),'12')
+  assert.equal(await p.locator('#scrub').inputValue(),'21')
   assert.equal(await p.locator('#retro').getAttribute('aria-pressed'),'true')
   await p.click('#inspect');await p.click('#dock-close')
   assert.deepEqual(errors,[])

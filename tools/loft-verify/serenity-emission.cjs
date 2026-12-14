@@ -58,7 +58,9 @@ assert(core>=87 && core<=92 && middle>core && rim>middle && rim>=103,JSON.string
 assert(!isolated.first[2],JSON.stringify(isolated))
 const original=wave(pilot.radius), ripple=wave(pilot.radius,true)
 assert(!wave(.04,true).first[2],'An isolated slow clock lit the rim')
-assert(ripple.first[0]>=173 && ripple.first[0]<=176,JSON.stringify(ripple))
+// .28 initial phase plus 216 ticks at .32 Hz. Allow the heat attack
+// and one tick of rounding when the pilot lands exactly on a cycle.
+assert(ripple.first[0]>=216 && ripple.first[0]<=219,JSON.stringify(ripple))
 assert(ripple.first[0]<ripple.first[1] && ripple.first[1]<ripple.first[2],JSON.stringify(ripple))
 // Slowing the clock alone stretches the rests but leaves the wave racing
 // across the wall. Require a longer traversal too.

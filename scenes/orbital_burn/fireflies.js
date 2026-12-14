@@ -3,8 +3,8 @@
 // Bias is the fractional change in relay time on opposite sides of the
 // glass. Spin turns that axis in radians per second, independent of view.
 const fireflyPatterns={
-  Ripple:  {spawnRate:116,speed:.40,radius:.110,pull:.020,echoes:false,bias:.22,spin:.65},
-  Radial:  {spawnRate:116,speed:.40,radius:.110,pull:.020,echoes:false,bias:0,  spin:0},
+  Ripple:  {spawnRate:116,speed:.32,radius:.110,pull:.020,echoes:false,bias:.22,spin:.65},
+  Radial:  {spawnRate:116,speed:.32,radius:.110,pull:.020,echoes:false,bias:0,  spin:0},
   Spiral:  {spawnRate:124,speed:.70,radius:.115,pull:.031,echoes:true, bias:.46,spin:1.82},
   Backspin:{spawnRate:124,speed:.70,radius:.115,pull:.031,echoes:true, bias:.46,spin:-1.82},
   Swell:   {spawnRate:132,speed:.40,radius:.135,pull:.042,echoes:true, bias:.32,spin:.47},
@@ -56,7 +56,7 @@ function fireflyVessel(flight,lead=0) {
   // Nicky Case's fireflies (https://ncase.me/fireflies/): each flash
   // multiplies every neighbor's phase by 1 + pull. Batch the products
   // for next tick so indexing order cannot determine who joins a wave.
-  function send(a,radius,pull,echoes,speed) {
+  function send(a,radius,pull,echoes,stretch) {
     const outside=a.escape>.5
     const reach=outside ? .56 : radius
     const factor=1+(outside ? .056 : pull)
@@ -78,7 +78,7 @@ function fireflyVessel(flight,lead=0) {
           // Evaluate the receiving side. Nearby spokes share the same
           // igniter, so evaluating its direction would blur out the skew.
           const skew=1+(b.x*biasX+b.y*biasY)/rb
-          const travel=(96*dr+.09*hz*sqrt(dx*dx+dy*dy+dz*dz))*min(1.5,.8/speed)
+          const travel=(96*dr+.09*hz*sqrt(dx*dx+dy*dy+dz*dz))*stretch
           const lag=min(30,1+Math.ceil(travel*skew))
           b.fronts|=1<<((tick+lag)&31)
         }
@@ -180,6 +180,9 @@ function fireflyVessel(flight,lead=0) {
     const ignition=flight?.84:1-.68*local
     const base=flight?.46:.16+.52*local
     const flicker=flight?.12:.28-.01*local
+    // At .32 Hz even a full .11 hop on the slower side takes
+    // at most 25 ticks, inside the 32-slot inbox.
+    const stretch=min(1.65-.15*smooth(.32,.4,speed),.8/speed)
     const slot=tick%32
     let flashes=0, sum=0
     sectors.fill(0)
@@ -213,7 +216,7 @@ function fireflyVessel(flight,lead=0) {
         a.lastFire=tick
         flashes+=.24*envelope
       }
-      if(a.age===0 || a.lastFire===tick) send(a,radius,pull,echoes,speed)
+      if(a.age===0 || a.lastFire===tick) send(a,radius,pull,echoes,stretch)
       const age=a.lastFire ? (tick-a.lastFire)*dt : 10
       const pulse=smooth(0,.021,a.age)*exp(-max(0,a.age-.025)*(13+4*a.escape))
       const hot=smooth(0,.022,age)*exp(-max(0,age-.046)*(6+3*a.volatility))

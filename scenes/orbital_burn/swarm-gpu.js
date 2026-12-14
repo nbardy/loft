@@ -88,6 +88,10 @@ async function liveSwarm(canvas,update,fail) {
     const intake=device.createBuffer({size:map.byteLength,usage:B.STORAGE|B.COPY_DST})
     device.queue.writeBuffer(intake,0,map)
     const {Dials,Vessel,Sprites}=sim.buffers
+    const lighting=await device.createComputePipelineAsync({layout:'auto',
+      compute:{module,entryPoint:'illuminate'}})
+    const lampGroup=device.createBindGroup({layout:lighting.getBindGroupLayout(0),
+      entries:[Dials,Vessel,Sprites,intake].map((buffer,i)=>({binding:[0,1,2,4][i],resource:{buffer}}))})
     const inputs=[Dials,Vessel,Sprites,intake]
     const layout=device.createBindGroupLayout({entries:inputs.map((_,binding)=>({
       binding,visibility:[S.VERTEX|S.FRAGMENT,S.VERTEX|S.FRAGMENT,S.VERTEX,S.FRAGMENT][binding],
@@ -115,6 +119,11 @@ async function liveSwarm(canvas,update,fail) {
       if(pending>=2) return false
       const enc=device.createCommandEncoder()
       sim.advance(enc,ticks,...args)
+      const lamps=enc.beginComputePass()
+      lamps.setPipeline(lighting)
+      lamps.setBindGroup(0,lampGroup)
+      lamps.dispatchWorkgroups(16,8)
+      lamps.end()
       const pass=enc.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(),
         loadOp:'clear',storeOp:'store',clearValue:[0,0,0,1]}]})
       pass.setBindGroup(0,group)

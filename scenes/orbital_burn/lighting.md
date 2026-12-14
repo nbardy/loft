@@ -37,13 +37,13 @@ For the reference still, [the study](../../tools/loft-verify/serenity-tracking.c
 
 ## One continuous take
 
-Follow the same ember through the second pulse and watch the nozzle rim grow into view at the corners. The camera faces forward for the first 5.52 seconds. It then rises over the engine while the arms open. At about 10.3 seconds it reaches a high rear view of the whole ship. The drive lights at 13 seconds. The ship accelerates away from the camera, leaving the pressure wave behind.
+The first pulse lights the rings head-on. The camera begins turning at 2.04 s and rising at 2.62 s. By the second pulse at 4 s it looks about 13° off axis. The left edge of the rim crosses the planet first. The camera clears the collar, passes the opening arms and reaches a high rear view of the whole ship around 10.3 s. The drive lights at 13 s. The ship accelerates away, leaving the pressure wave behind.
 
-The [mesh preview](preview.js) and [field pass](camera.wgsl) measure signed distance to the nozzle lip at z = −2.252. The eye starts at −2.19. At four seconds the eye is 0.031 units behind the lip, so the projected opening still covers all four corners. For the next two seconds, distance grows exponentially from 0.031 to 0.563. The curves on either side match the endpoint velocities. The ship and the camera share a single clock. The high and low orbit studies and the cockpit inspection remain accessible from the gallery.
+The [mesh preview](preview.js) and [field pass](camera.wgsl) measure signed distance to the nozzle lip at z = −2.252. The eye starts at −2.19. At four seconds the eye is 0.016 units from the lip along the tilted viewing direction. Projecting all four corner rays onto the plane still puts them within the 0.080-radius hole. Over the next two seconds the distance increases exponentially to 1.277. The curves on either side match the endpoint velocities. The ship and the camera share a single clock. The high and low orbit studies and the cockpit inspection remain accessible from the gallery.
 
-The [continuity check](../../tools/loft-verify/serenity-tracking.cjs) follows both pods, the drive and the bow at 48 Hz, including either side of the former cuts. On a 1200 × 520 frame, the near pod moved 0.65, 0.18 and 1.19 pixels across the former cuts at 3, 4⅓ and 6 seconds. At 10.625 seconds it moved 0.23 pixels. A projected point can lie outside the frame.
+The [continuity check](../../tools/loft-verify/serenity-tracking.cjs) follows both pods, the drive and the bow at 48 Hz, including either side of the former cuts. On a 1200 × 520 frame, the near pod moved 1.28, 3.97 and 8.53 pixels across the former cuts at 3, 4⅓ and 6 seconds. At 10.625 seconds it moved 0.51 pixels. A projected point can lie outside the frame.
 
-The decoded weathered film shows the same change. Downsample each frame to 600 × 260 with area filtering, compute luma with RGB weights 0.299, 0.587 and 0.114, then average the absolute difference from the preceding frame over the image. The figures below are 8-bit levels. Bright fireflies, cloud motion and the four-second change in sampling resolution can also move this number. Use it to locate sudden edits and check those frames by eye.
+The table below records the earlier transition from a sequence of cuts to the first continuous take (5065d845). Downsample each frame to 600 × 260 with area filtering, compute luma with RGB weights 0.299, 0.587 and 0.114, then average the absolute difference from the preceding frame over the image. The figures below are 8-bit levels. Bright fireflies, cloud motion and the four-second change in sampling resolution can also move this number. Use it to locate sudden edits and check those frames by eye.
 
 | Frame at 48 fps | Time | Earlier film (7117d286) | Continuous take |
 | ---: | ---: | ---: | ---: |
@@ -52,9 +52,9 @@ The decoded weathered film shows the same change. Downsample each frame to 600 �
 | 208 | 4⅓ s | 38.02 | 1.74 |
 | 288 | 6 s | 56.27 | 3.10 |
 
-Through the bank, the change at frame 510 (10.625 s) is 6.71 levels. Its two neighbors measure 6.39 and 6.64. The camera moves faster there than it did in the previous take, with continuous motion across the frame.
+In that take the change at frame 510 (10.625 s) is 6.71 levels. Its two neighbors measure 6.39 and 6.64. The camera moves faster there than it did in the previous take, with continuous motion across the frame.
 
-Tracking the pod alone missed a cropped arm. Projecting every vertex at 289 poses between 7 and 13 seconds caught the tip extending 23.2 pixels below the frame at 9.17 seconds. The revised lens opens a little wider through the bank and aims lower until the tips clear. The minimum border is now 20.5 pixels on the 1200 × 520 preview grid. This measurement uses the moving mesh including the skids. The field render uses the same lens with slightly different geometry.
+Tracking the pod alone missed a cropped arm. Projecting every vertex at 289 poses between 7 and 13 seconds caught the tip extending 23.2 pixels below the frame at 9.17 seconds. The revised lens opens a little wider through the bank and aims lower until the tips clear. The earlier orbit in this version gives a minimum border of 53.9 pixels on the 1200 × 520 preview grid. This measurement uses the moving mesh including the skids. The field render uses the same lens with slightly different geometry.
 
 After [building the player](README.md#reproduce), run the following from the checkout root.
 

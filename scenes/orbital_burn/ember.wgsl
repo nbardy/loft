@@ -28,33 +28,31 @@ fn coalColor(q:vec2f,r:f32,jet:vec4f,inside:bool)->vec3f {
     let lobe=1./(1.+dot(gas,gas)*.68);
     let halo=(.55*lobe*lobe+.13*max(0.,lobe-.08))*select(1.,.61,inside);
     let pin=select(0.,bead*point*point*heat,inside);
-    // Focus a small secondary image on the pane. Fade it smoothly
-    // within the existing five-radius sprite and tile bounds.
-    let v=q.y-.3*jet.z;
-    let arc=q.x+1.95-.24*v*v+.16*jet.z;
     let edge=1.-d2/25.;
-    let fade=select(0.,heat*edge*edge,inside);
-    let glass=fade/(1.+19.*arc*arc+1.38*v*v);
-    let veil=fade/(1.+.4*d2);
-    let red=heat*((.57+.61*heat)*cover+.97*bead+halo+.91*glass+.78*veil);
-    let gold=heat*heat*((.11+.25*heat)*cover+.87*bead+.24*halo+1.36*pin+.53*glass+.68*veil);
-    let white=heat*heat*heat*(.036*cover+.52*bead+1.65*pin+.14*glass+.14*veil);
+    let veil=select(0.,heat*edge*edge/(1.+.4*d2),inside);
+    let red=heat*((.57+.61*heat)*cover+.97*bead+halo+.35*veil);
+    let gold=heat*heat*((.11+.25*heat)*cover+.87*bead+.24*halo+1.36*pin+.32*veil);
+    let white=heat*heat*heat*(.036*cover+.52*bead+1.65*pin+.07*veil);
     return vec3f(red,gold,white);
 }
-// The polar map stores facet response, reflected folds, sky and slope for black glass.
-fn intakeTint(metal:vec4f,row:f32,sector:f32,rings:vec4f,tangent:f32)->vec3f {
-    let u=min(2.999,max(0.,row*.0118-.13));
-    let k=u32(u);
-    let heat=mix(rings[k],rings[k+1u],fract(u));
-    let spill=dot(rings,vec4f(.25));
-    let f=heat*(.76+.5*sector)+.23*sector+.14*spill;
-    let miss=metal.w-(.43+.18*sector-.12*heat+.18*(tangent-1.45));
-    let spec=1./(1.+520.*miss*miss);
-    let shine=metal.b*(.284+.083*spec*spec)+.031*metal.r;
-    let fire=f*(.103+.27*metal.r+.49*metal.r*spec);
-    let amber=f*metal.g*(.49+.8*spec+.46*sector);
-    return vec3f(2.,2.,4.)/255.+vec3f(.71,.85,1.)*shine+
-        vec3f(1.,.096,.041)*fire+vec3f(1.,.23+.29*metal.g,.061)*amber;
+
+// The 128 × 64 light grid follows the same polar coordinates as the
+// 2048 × 512 material. Wrap across the seam and clamp the final row.
+const lightOffset=1048576u;
+fn lightCells(x:f32,y:f32)->vec2u {
+    let row=lightOffset+128u*min(u32(y/8.),62u);
+    let i=u32(x/16.);
+    return row+(vec2u(i,i+1u)&vec2u(127u));
+}
+fn intakeTint(metal:vec4f,x:f32,y:f32,cells:vec4u)->vec3f {
+    let u=fract(x/16.);
+    let d=mix(mix(unpack2x16unorm(cells.x),unpack2x16unorm(cells.y),u),
+              mix(unpack2x16unorm(cells.z),unpack2x16unorm(cells.w),u),fract(min(y/8.,62.9999)));
+    // Only the body scatters. Polishing a facet changes its glossy return.
+    let fire=d.x*(.125+1.3*metal.g);
+    let shine=d.y*(.39+1.93*metal.r);
+    return (vec3f(2.,2.,4.)+vec3f(3.,4.,6.)*metal.g)/255.+
+        vec3f(1.,.115,.048)*fire+vec3f(1.,.53,.14)*shine;
 }
 
 // The contact is hottest at the point of impact. Heat diffuses along the

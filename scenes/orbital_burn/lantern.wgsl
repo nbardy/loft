@@ -4,8 +4,43 @@ struct Sprite { posGlow:vec4f, velocityEscape:vec4f, clock:vec4f, strike:vec4f }
 @group(0) @binding(1) var<storage,read> vessel:array<f32>;
 @group(0) @binding(2) var<storage,read> sprites:array<Sprite>;
 @group(0) @binding(3) var<storage,read> intake:array<u32>;
+// Compute and render bind the same buffer in separate passes. Only
+// the final 8,192 words are writable lighting samples.
+@group(0) @binding(4) var<storage,read_write> litIntake:array<u32>;
 const tau=6.28318530718;
 const center=vec2f(600.,260.);
+// One dispatch per displayed frame, including interpolation-only frames.
+// The lab is on axis, with its eye 0.835 units behind the intake seat.
+@compute @workgroup_size(8,8)
+fn illuminate(@builtin(global_invocation_id) id:vec3u) {
+    let a=f32(id.x)*tau/128.;
+    let theta=f32(id.y)*8.*.00336;
+    let radial=vec2f(cos(a),sin(a));
+    var p=vec3f(.835*tan(theta)*radial,-1.355);
+    var n=vec3f(0.,0.,-1.);
+    if theta>atan(.434/.835) {
+        p=vec3f(.434*radial,-2.19+.434/tan(theta));
+        n=vec3f(-radial,0.);
+    }
+    let view=normalize(vec3f(0.,0.,-2.19)-p);
+    let r=reflect(-view,n);
+    let f=.04+.96*pow(1.-saturate(dot(n,view)),5.);
+    let count=bitcast<u32>(vessel[1]);
+    var sum=vec2f(0.);
+    for(var j=0u;j<count;j++) {
+        let coal=sprites[j].posGlow;
+        if coal.w<=0. {continue;}
+        let motion=sprites[j].velocityEscape;
+        let delta=coal.xyz-motion.xyz*dials[4].x-p;
+        let d2=dot(delta,delta);
+        let l=delta*inverseSqrt(max(1.e-9,d2));
+        let incident=coal.w*(1.-motion.w)*max(0.,dot(n,l))/(d2+.0009);
+        let lobe=1.+80.*max(0.,1.-dot(r,l));
+        sum+=vec2f(incident,incident/(lobe*lobe));
+    }
+    let power=sum*vec2f(.00011,.0023*f);
+    litIntake[lightOffset+id.y*128u+id.x]=pack2x16unorm(sqrt(power/(1.+power)));
+}
 @vertex fn screen(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
     return vec4f(f32(i&1u)*4.-1.,f32(i&2u)*2.-1.,0.,1.);
 }
@@ -13,7 +48,7 @@ const center=vec2f(600.,260.);
     let d=(pos.xy-center)*vec2f(1.,-1.);
     let lens=dials[2];
     let a=fract(1.5-(atan2(d.y,d.x)+atan2(lens.y,lens.x))/tau);
-    let y=min(510.999,atan(length(d)*lens.z/520.)/.00245);
+    let y=min(510.999,atan(length(d)*lens.z/520.)/.00336);
     // Wrap along the glass so a slow roll cannot jump a texel at the seam.
     let x=a*2048.;
     let row=u32(y)*2048u;
@@ -21,10 +56,10 @@ const center=vec2f(600.,260.);
     let h=row+((u32(x)+1u)&2047u);
     let rgb=mix(mix(unpack4x8unorm(intake[j]),unpack4x8unorm(intake[h]),fract(x)),
                 mix(unpack4x8unorm(intake[j+2048u]),unpack4x8unorm(intake[h+2048u]),fract(x)),fract(y));
-    let k=u32(a*8.)&7u;
-    let s=mix(vessel[12u+k],vessel[12u+((k+1u)&7u)],smoothstep(0.,1.,fract(a*8.)));
+    let cell=lightCells(x,y);
+    let samples=vec4u(intake[cell.x],intake[cell.y],intake[cell.x+128u],intake[cell.y+128u]);
     let ring=1.-smoothstep(.25,1.25,abs(distance(pos.xy,dials[3].yz)-lens.w));
-    let lit=intakeTint(rgb,y,s,vec4f(vessel[36],vessel[37],vessel[38],vessel[39]),lens.z);
+    let lit=intakeTint(rgb,x,y,samples);
     return vec4f(mix(lit,vec3f(1.,.90,.77),ring*(.46+.54*dials[3].w)),1.);
 }
 struct Point {

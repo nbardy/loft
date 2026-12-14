@@ -35,21 +35,28 @@ fn setupDrive(t:f32) {
     for(var j=0u;j<8u;j++) {flyLight[j]=driveValue(4u+j);}
 }
 fn intakeLight(rd:vec3f)->vec3f {
-    let retreat=max(0.,-2.19-cam.eye.z);
-    let seat=cam.eye.xy+rd.xy*((-1.355-cam.eye.z)/max(.001,rd.z));
-    let xy=seat+vec2f(1.e-8,0.);
-    let u=fract(atan2(xy.y,xy.x)*.159154943);
-    let q=length(rd.xy)/max(.001,rd.z);
-    var slope=length(xy)/.835;
-    if length(xy)>.434 && burn.x<=5.52 {slope=q*.434/max(.001,.434-q*retreat);}
-    let theta=atan(slope);
-    let row=select(theta,1.14+.111*tanh((theta-1.14)/.111),theta>1.14)/.00245;
+    // Full off-axis intersection. The lens can be outside the cylinder,
+    // so use the far wall reached after entering through the aperture.
+    let seat=cam.eye.xy+rd.xy*((-1.355-cam.eye.z)/max(.00001,rd.z));
+    var xy=seat;
+    var z=.835;
+    if dot(xy,xy)>sq(.434) {
+        let b=dot(cam.eye.xy,rd.xy);
+        let a=dot(rd.xy,rd.xy);
+        let gap=sq(.434)-dot(cam.eye.xy,cam.eye.xy);
+        let d=(sqrt(max(0.,b*b+a*gap))-b)/max(a,1.e-10);
+        xy=cam.eye.xy+d*rd.xy;
+        z=cam.eye.z+rd.z*d+2.19;
+    }
+    let u=fract(atan2(xy.y,xy.x+1.e-8)*.159154943);
+    let row=min(510.999,atan2(length(xy),z)/.00336);
     let x=u*2048.;
     let j=u32(row)*2048u+(u32(x)&2047u);
     let h=u32(row)*2048u+((u32(x)+1u)&2047u);
     let metal=mix(mix(unpack4x8unorm(Chamber[j]),unpack4x8unorm(Chamber[h]),fract(x)),
                   mix(unpack4x8unorm(Chamber[j+2048u]),unpack4x8unorm(Chamber[h+2048u]),fract(x)),fract(row));
-    let tint=intakeTint(metal,row,chamberLight(xy),unpack4x8unorm(Swarm[6]),cam.tangent);
+    let cell=lightCells(x,row);
+    let tint=intakeTint(metal,x,row,vec4u(Chamber[cell.x],Chamber[cell.y],Chamber[cell.x+128u],Chamber[cell.y+128u]));
     return tint*tint*.62;
 }
 var<private> quartzShift:vec3f;

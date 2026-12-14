@@ -17,14 +17,18 @@ fn sparkStudy(@builtin(global_invocation_id) id:vec3u) {
     let ray=viewRay(uv);
     let rd=normalize(ray+vec3f(waveGeometry(ray).xy,0.));
     var lining=0.;
-    let lip=cam.eye.xy+rd.xy*((-2.252-cam.eye.z)/max(.001,rd.z));
-    let inside=t<4. || (t<7.15 && rd.z>0. && length(lip)<.080);
-    if inside {lining=intakeLight(rd).r;}
-    var light=firelight(uv,rd,1.e6,select(0.,-1.,inside));
+    // Match filmSample's aperture test on the incoming ray before shock deflection.
+    let lip=cam.eye.xy+ray.xy*((-2.252-cam.eye.z)/max(.001,ray.z));
+    let inside=t<7.15 && ray.z>0. && (t<4. || length(lip)<.080);
+    if inside {lining=intakeLight(ray).r;}
+    var light=firelight(uv,select(rd,ray,inside),1.e6,select(0.,-1.,inside));
     if frame.eye.y>0. {
         let shift=paneShift(rd,normalize(cam.up*.9-rd),1.46,.009);
         quartzShift=shift-rd*dot(shift,rd);
-        light=firelight(uv,rd,5.93,7.);
+        // Anchor the test pane to the bulb. A fixed world distance left
+        // even the closest coal behind the full slab after the orbit moved.
+        let pane=length(cam.eye-cam.position-vec3f(0.,0.,-1.74))-.434;
+        light=firelight(uv,rd,pane,7.);
     }
     plate[id.y*frame.size.x+id.x]=vec4f(light,lining);
 }`
@@ -46,6 +50,28 @@ async function study(probe) {
     const chamber=buffer(chamberMap().byteLength,B.STORAGE|B.COPY_DST)
     const output=buffer(size,B.STORAGE|B.COPY_SRC)
     const destination=buffer(size,B.COPY_DST|B.MAP_READ)
+    // A painted highlight can pass the spark-mask comparison. Rotate one
+    // live source by 90 degrees, then move only the eye. The diffuse field
+    // must turn with the source and stay fixed when the eye moves.
+    const motes=new Float32Array([.33,0,-1.76,0,0,0,0,0])
+    const camera=orbitCamera(0,w,h,{motes})
+    if(chamberLighting(camera).some(x=>x!==0)) throw Error('Unlit glass emits light')
+    motes[3]=1
+    const first=chamberLighting(camera).slice()
+    motes[0]=0;motes[1]=.33
+    const rotated=chamberLighting(camera).slice()
+    camera.eye[0]+=.08
+    const moved=chamberLighting(camera)
+    let error=0,shift=0
+    for(let i=0;i<first.length;i++){
+      const a=first[i],b=rotated[(i&~127)|((i+32)&127)]
+      error=Math.max(error,Math.abs((a&65535)-(b&65535)),Math.abs((a>>>16)-(b>>>16)))
+      if((moved[i]&65535)!==(rotated[i]&65535)) throw Error('Diffuse tracks the eye')
+      shift=Math.max(shift,Math.abs((moved[i]>>>16)-(rotated[i]>>>16)))
+    }
+    if(error>1 || !shift || !first.some((v,i)=>(v&65535)!==(rotated[i]&65535)))
+      throw Error(JSON.stringify({error,shift}))
+    console.log('Quarter-turn error and glossy change (16-bit steps)',error,shift)
     device.queue.writeBuffer(chamber,0,chamberMap())
     const groups=[[uniform,output],[swarm,chamber]].map((list,i)=>device.createBindGroup({
       layout:pipe.getBindGroupLayout(i),
@@ -68,11 +94,16 @@ async function study(probe) {
       return data
     }
     const report=[]
-    for(const [frame,phase,glass=false] of [[21,-.95],[71,.91],[72,0],[96,-.95],[101,.91],[104,0],[144,.95],[213,-.88],[213,-.88,true],[230,0],[247,.91],[255,0],[298,.91],[312,.94],[315,-.94],[326,0]]) {
+    // Sample through the tilt, the two ignitions and both sides of the lip.
+    const probes=[[19,0],[21,-.95],[48,.95],[71,.91],[72,0],[94,0],[96,-.95],[101,.91],
+                  [104,0],[144,.95],[156,0],[204,0],[213,-.88],[213,-.88,true],[230,0],
+                  [247,.91],[255,0],[298,.91],[312,.94],[315,-.94],[326,0]]
+    for(const [frame,phase,glass=false] of probes) {
       floats[35]=frame/24
       floats[32]=phase*.00875
       floats[33]=Number(glass)
       device.queue.writeBuffer(uniform,0,view)
+      if(frame<172) device.queue.writeBuffer(chamber,chamberOffset*4,chamberLighting(orbitCamera(frame/24,w,h)))
       const data=packSwarm(frame/24,w,h), bits=new Uint32Array(data.buffer)
       const count=bits[0],words=Math.ceil(count/32),occupied=8+3*(16+8*count)
       // Query the empty wake after a dense exposure using the same buffer.
@@ -107,7 +138,7 @@ async function main() {
   try {
     const page=await browser.newPage()
     page.setDefaultTimeout(120000)
-    page.on('console',msg=>{if(msg.type()==='error') console.error(msg.text().slice(0,512))})
+    page.on('console',msg=>{if(msg.type()==='error'||msg.text().includes('Quarter-turn')) console.error(msg.text().slice(0,512))})
     await page.goto(pathToFileURL(resolve('out/orbital_burn/index.html')).href)
     await page.evaluate(async()=>{await ready;if($('play').disabled) throw Error($('status').textContent)})
     console.table(await page.evaluate(study,probe))

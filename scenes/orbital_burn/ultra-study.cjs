@@ -6,8 +6,12 @@ const {resolve,join}=require('node:path')
 const {pathToFileURL}=require('node:url')
 const assert=require('node:assert/strict')
 
-const frames=[12,21,45,46,58,67,69,71,72,79,95,96,97,101,110,124,133,144,169,184,192,205,213,215,224,230,247,258,270,298,307,315,326]
-const sheet=[12,69,101,110,133,169,205,247,315,326]
+// At 24 fps the .32 Hz pilot repeats after 75 frames. Capture both
+// launches, the off-axis move and the resolution change at frame 96.
+const posterFrame=21
+const frames=[12,19,posterFrame,45,46,48,58,67,69,71,72,79,93,94,95,96,97,101,110,124,133,
+              144,156,169,184,192,204,205,213,215,224,230,247,258,270,298,307,312,315,326]
+const sheet=[posterFrame,69,96,110,156,204,247,312,315,326]
 const out=resolve('out/serenity-ultra')
 
 async function study() {
@@ -23,7 +27,7 @@ async function study() {
     page.on('console',m=>{if(m.type()==='error') console.error(m.text())})
     await page.evaluate(async()=>{await ready;if($('play').disabled) throw Error($('status').textContent)})
     const scrub=page.locator('#scrub')
-    assert.equal(await scrub.inputValue(),'12','Unexpected poster frame')
+    assert.equal(await scrub.inputValue(),String(posterFrame),'Unexpected poster frame')
     const board=await page.evaluateHandle(()=>{
       const c=document.createElement('canvas')
       c.width=1236;c.height=1372
@@ -90,13 +94,13 @@ async function study() {
       }
       return {centers,peakBytes,candidates,pairs}
     }))
-    const poster=await sample(12,'retro')
+    const poster=await sample(posterFrame,'retro')
     const reference=new Map()
     for(const i of frames) {
       await seekTo(i)
       reference.set(i,await sample(i,'retro',true))
     }
-    assert.equal(reference.get(12),poster,'Poster changed on re-seek')
+    assert.equal(reference.get(posterFrame),poster,'Poster changed on re-seek')
     assert.equal(new Set(reference.values()).size,frames.length,'Duplicate study frames')
     await seekTo(213)
     assert.equal(await sample(213,'retro'),reference.get(213),'Reverse seek changed weathering')
@@ -129,7 +133,7 @@ async function study() {
     await lab.click()
     await page.waitForSelector('#lab-panel:visible')
     const pattern=page.locator('#lab-pattern')
-    const ripple=['Ripple',116,.4,.11,.02,false]
+    const ripple=['Ripple',116,.32,.11,.02,false]
     const controls=()=>page.evaluate(()=>[
       document.querySelector('#lab-pattern').value,
       ...Array.from(document.querySelectorAll('.dials input'),el=>+el.value),
@@ -138,7 +142,7 @@ async function study() {
     assert.deepEqual(await controls(),ripple)
     assert.equal(await page.locator('#backend').inputValue(),'cpu')
     await page.waitForFunction(()=>+document.querySelector('#population').textContent>=60)
-    for(const state of [['Radial',116,.4,.11,.02,false],['Tide',88,.55,.08,.068,true],['Cascade',100,1.7,.10,.055,true],
+    for(const state of [['Radial',116,.32,.11,.02,false],['Tide',88,.55,.08,.068,true],['Cascade',100,1.7,.10,.055,true],
                         ['Flock',116,.8,.09,.022,false],['Unison',116,.8,.22,.035,false]]) {
       await pattern.selectOption(state[0])
       assert.deepEqual(await controls(),state)
@@ -207,7 +211,7 @@ async function study() {
     await page.waitForSelector('#lab-panel:visible')
     await page.waitForFunction(()=>+document.querySelector('#population').textContent>=5)
     await lab.click()
-    assert.equal(await sample(12,'retro'),poster,'Opening the lab directly changed the poster')
+    assert.equal(await sample(posterFrame,'retro'),poster,'Opening the lab directly changed the poster')
     assert.deepEqual(errors,[])
     writeImages()
     console.log('Both finishes and bidirectional seeks verified. Wrote',frames.length+3,'WebPs to',out)

@@ -77,16 +77,20 @@ if(!process.argv[2]) {
   // Measure phase, independent of pilot brightness. Random births
   // should join gradually, even while the vessel is still filling.
   const chamber=makeChamber(), sync=new Float64Array(4)
-  for(let i=0;i<16*hz;i++) {
+  // Observe the same 6.4 cycles as the original 16 s / .4 Hz study.
+  // Round each window to an integral number of four-tick observations.
+  const stride=4, samples=Math.round(1.6*hz/(stride*fireflyPatterns.Ripple.speed))
+  const windowTicks=samples*stride
+  for(let i=0;i<sync.length*windowTicks;i++) {
     chamber.step(fireflyPatterns.Ripple)
-    if(i%4)continue
+    if(i%stride)continue
     const {phases}=chamber.sample()
     let x=0,y=0
     for(const p of phases) {x+=Math.cos(2*Math.PI*p);y+=Math.sin(2*Math.PI*p)}
-    sync[Math.floor(i/(4*hz))]+=Math.hypot(x,y)/(phases.length*hz)
+    sync[Math.floor(i/windowTicks)]+=Math.hypot(x,y)/(phases.length*samples)
   }
-  console.log('Ripple phase alignment in four-second windows',Array.from(sync))
-  if(!(sync[0]<.3 && sync[1]>sync[0] && sync[2]>sync[1] && sync[3]>.6))
+  console.log('Ripple phase alignment, seconds per window',windowTicks/hz,Array.from(sync))
+  if(!(sync[0]<.3 && sync[1]>sync[0] && sync[2]>sync[1] && sync[3]>sync[2] && sync[3]>.6))
     throw Error('Expected gradual clock alignment')
   const split=name=>rows.find(row=>row.pattern===name).splitMs
   if(split('Ripple')<=split('Radial')) throw Error('Ripple lost its directional delay')

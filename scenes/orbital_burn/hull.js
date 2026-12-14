@@ -246,25 +246,19 @@ function makeCourier(transfer) {
         G=mesh[k+7]*(diffuse+coat*(.81*cool-.021*sun+.042*ground)+indirect*g)+glint*.977+reflectedSky*.97+planetLight*112+(71+42*color)*bounce
         B=mesh[k+8]*(diffuse+coat*(1.19*cool-.048*sun+.085*ground)+indirect*b)+glint*.935+reflectedSky*1.12+planetLight*155+6*(ao-ground)+61*bounce*color
         if(type===1) {
-          // Quartz (n ≈ 1.46). Reflect the limb and key on the near wall.
-          // The alpha of the transmitted backing is carried in the unused
-          // emission channel of these vertices until rasterization.
-          const F=.035+.965*(1-nv)**5
-          // The 96-sided mesh samples reflected directions ~.13 rad apart.
-          // Broaden the cold limb here so it travels smoothly between vertices.
-          const arc=1/(1+220*limb*limb)
-          const cool=(66*F+87*arc*(.54+.46*day)+19*ring+56*card**2)*(.61+.39*ao)
-          const key=194*visibility*refl**128
-          // Estimate the far wall on the local spherical chord. A hot sector
-          // picks out the inner lips of the hoops as the line of sight turns.
-          const far=z-2*sqrt(x*x+y*y)*nv*vz
-          const gap=min(abs(far+1.564),abs(far+1.81),abs(far+2.005))
-          const glint=local*(.35+.65*pressure)*121/(1+2700*gap*gap)
-          const red=12+28*local*local+19*thrust+10*(1-nv)
-          R=red+glint+.61*cool+key
-          G=3+.11*red+.46*glint+.84*cool+.96*key
-          B=5+.08*glint+1.13*cool+.89*key
-          bloom=(1-F)*(.12+.15*nv)
+          // Quartz shares the hull's reflected planet and ring intersections.
+          // Mix radiance before converting to the preview's display values.
+          const f0=((1.46-1)/(1.46+1))**2
+          const F=f0+(1-f0)*fresnel
+          const disk=planet*(.04+.51*day), dust=min(1,ring)
+          const env=F*ao, key=F*visibility*refl**128
+          const fire=(1-F)*(.053*local+.041*thrust)
+          R=255*sqrt(env*((1-dust)*(.026*(1-planet)+.21*disk)+.39*dust)+3.95*key+fire)
+          G=255*sqrt(env*((1-dust)*(.041*(1-planet)+.34*disk)+.30*dust)+3.43*key+.063*fire)
+          B=255*sqrt(env*((1-dust)*(.081*(1-planet)+.58*disk)+.23*dust)+2.79*key+.011*fire)
+          // The rasterizer carries the smoked backing's transmission here.
+          // Interior sparks have their own depth-tested pass.
+          bloom=(1-F)*.27
         } else if(gloss===146) {
           // The six windscreens are drawn after the entire opaque cabin.
           // A blue anti-reflective film carries a narrower second highlight

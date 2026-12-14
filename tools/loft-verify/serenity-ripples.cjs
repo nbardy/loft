@@ -33,7 +33,7 @@ async function exercise(){
     if($('lab-panel').hidden)throw Error('The player did not enter the lab')
     while(population()<60)await frame()
     const initial=pattern.value
-    if(initial!=='Ripple' || settings.speed!==.4 || settings.radius!==.11 || settings.pull!==.02 ||
+    if(initial!=='Ripple' || settings.speed!==.32 || settings.radius!==.11 || settings.pull!==.02 ||
        settings.spawnRate!==116 || settings.echoes || settings.bias!==.22 || settings.spin!==.65)
       throw Error('Initial lab controls did not apply the slow Ripple timing')
     for(const name of choices){

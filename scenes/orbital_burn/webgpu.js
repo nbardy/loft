@@ -27,7 +27,7 @@ async function makeFilm({plan,slots,pairs}, weather, width, height, samples, chr
       Weather:buffer(weather.byteLength,B.STORAGE|B.COPY_DST,weather),
       HullBounce:buffer(128*128*128*4,B.STORAGE),
       Swarm:buffer(4096,B.STORAGE|B.COPY_DST),
-      Chamber:buffer(2048*512*4,B.STORAGE|B.COPY_DST,chamberMap())
+      Chamber:buffer(chamberMap().byteLength,B.STORAGE|B.COPY_DST,chamberMap())
     }
     const pitch=Math.ceil(width/64)*256
     const guidePitch=Math.ceil(width/32)*256
@@ -102,6 +102,10 @@ async function makeFilm({plan,slots,pairs}, weather, width, height, samples, chr
         rebindSwarm()
       }
       device.queue.writeBuffer(buffers.Swarm,0,swarm)
+      // Only the 32 KiB lighting tail changes. Share one light solve
+      // across the shutter while sampling the moving coals at each knot.
+      if(t<7.16) device.queue.writeBuffer(buffers.Chamber,chamberOffset*4,
+        chamberLighting(orbitCamera(t,width,height)))
       let enc=device.createCommandEncoder()
       for (const {program,groups,cs,fs,target,split} of passes) {
         if (cs && baked) continue

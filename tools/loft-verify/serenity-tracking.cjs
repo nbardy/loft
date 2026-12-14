@@ -26,6 +26,17 @@ async function study(){
   // Resolve an actual cut even when it falls between delivery frames.
   for(const t of [3,4,104/24,5.5,6,8.8,11,12.4])
     check(t-.00001,t+.00001,.0001)
+  // The camera must see the whole sensor through the tilted opening
+  // when the exterior first draws. A missed corner produces a one-frame cut.
+  const handoff=orbitCamera(4,w,h)
+  if(!(Math.abs(handoff.front[0])>.15)) throw Error('Still axial at the lip')
+  const {front,side,up,roll,tangent,eye}=handoff
+  for(const x of [-w/2,w/2])for(const y of [-h/2,h/2]) {
+    const u=(x*cos(roll)-y*sin(roll))*tangent/h,v=(x*sin(roll)+y*cos(roll))*tangent/h
+    const ray=front.map((d,i)=>d+u*side[i]+v*up[i])
+    const t=(-2.252-eye[2])/ray[2]
+    if(!(t>0 && Math.hypot(eye[0]+t*ray[0],eye[1]+t*ray[1])<.080))throw Error('Corner outside lip')
+  }
   // The tips can clip the bottom of the frame even when all the static
   // landmarks clear it. Project the articulated vertices at delivery rate.
   const mesh=retroMesh(), vertices=new Float32Array(mesh.vertex)

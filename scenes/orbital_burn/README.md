@@ -2,12 +2,12 @@
 
 [Play Serenity Ultra](../../design_docs/screen_studies/serenity-ultra.html) · [Inspect the ship](../../design_docs/screen_studies/serenity-ultra.html#hangar) · [Original Orbital Burn](../../design_docs/screen_studies/orbital.html) · [Gallery](../../design_docs/screen_studies/index.html) · [Hinges](drive.md) · [Planet](weather.md) · [Lighting comparison](../../docs/research/ORBITAL_LIGHT.md) · [Sound](sound.md)
 
-Download the HTML and open it locally in Chrome. The gallery file includes two 48 fps movies, the interactive chamber, a live hangar, the ship, weather and stereo score. **Play** from the poster starts at zero. The poster shows the first pulse at frame 12. The camera stays with the drive for the entire flight. Use the chapter buttons or drag the timeline to watch individual flashes.
+Download the HTML and open it locally in Chrome. The gallery file includes two 48 fps movies, the interactive chamber, a live hangar, the ship, weather and stereo score. **Play** from the poster starts at zero. The poster shows the first pulse at 0.875 seconds (preview frame 21). The camera stays with the drive for the entire flight. Use the chapter buttons or drag the timeline to watch individual flashes.
 
 | Chapter | Time | What to watch |
 | --- | ---: | --- |
 | Inside | 0 s | Scattered embers light up the obsidian rings. Follow the pulse of red light from the shaft to the outer glass. |
-| [Throat](../../design_docs/screen_studies/serenity-ultra.html#reveal) | 4 s | After two waves, the lip enters at the corners. Keep your eye on the hot center. |
+| [Throat](../../design_docs/screen_studies/serenity-ultra.html#reveal) | 4 s | The rim enters from the left as the second wave spreads. Follow the hot center to see the depth of the chamber. |
 | Iris | 6 s | The camera clears the collar. Eight arms spread around the bulb. |
 | Engine | 8 s | The view turns past the arms to the engine mounts and the wing. |
 | Serenity | 10.29 s | The ship banks above the clouds as sparks escape. |
@@ -19,7 +19,7 @@ Space toggles playback. Arrow keys step one frame. Shift with an arrow steps a s
 
 ## Watch the ignition
 
-Choose **Inside** and press Play. Step through frames 9, 13 and 18 for the first wave, then 67, 69 and 71 as the second one starts. Each ember has a rounded edge, a moving hot spot and a flickering glow that leans to one side. The core sends the first signal. A hit on the glass briefly lights the contact patch, then the parent rebounds and a small droplet escapes. [Isolate the light from the contacts](../../design_docs/screen_studies/index.html#quartz) or [compare the same wave under both lighting treatments](../../design_docs/screen_studies/index.html#embers). The [photographs](references.md) helped separate a coal’s color from its trail during a long exposure. Look for the [Edison bulb reflections](references.md#glass-under-load) in the gaps between the rings. Amber light moves with the wave while a cooler reflection stays on the near pane.
+Choose **Inside** and press Play. Watch the core flare at 0.88 s, then let the scattered embers fade. The camera starts turning at 2.04 s. The next wave lights the chamber at about 4 s, just before the planet appears. Step through preview frames 19–24 and 94–101 to see the two waves. Each ember has a rounded edge and a moving hot spot. A hit on the glass briefly lights the contact patch, then the parent rebounds and a small droplet escapes. [Isolate the light from the contacts](../../design_docs/screen_studies/index.html#quartz) or [compare the two versions of the second pulse](../../design_docs/screen_studies/index.html#embers). The [Edison bulb study](references.md#glass-under-load) guided the colors. The [reflection calculation](drive.md#light-transfer) follows each ember as it moves.
 
 For the sound, listen for the crackle receding through the **Throat**, the release of the catches in **Iris** and the hushed interval just before **Jump**. The [sound notes](sound.md) explain how to reuse the propagation code in another Loft scene. Swarm lab's live sound uses the GPU light meter. The movie follows individual contacts.
 
@@ -29,7 +29,7 @@ For the sound, listen for the crackle receding through the **Throat**, the relea
 
 Open [**Swarm lab**](../../design_docs/screen_studies/serenity-ultra.html#swarm). Press **Crackle** or M to hear the chamber. The experiment starts empty. Eight inlets feed the chamber, with the highest concentration near the shaft. **Spawn rate** controls the feed in fireflies per second, and **active** counts the ones still burning. The flow slows as pressure builds. Set the feed to zero and watch the chamber drain. Turn it back up to start a new generation.
 
-Leave **Ripple** running for 16 seconds. The 0.4 Hz clocks start at random phases. Each neighbor within 0.110 units nudges a clock forward by 2% of its current phase. Watch groups emerge among the isolated flashes. One side of the heat wave leads and the direction drifts between pulses. Select **Radial** for the same clock and feed without directional delay. Try **Spiral** and **Backspin** to make the difference larger and reverse its direction. **Swell** brings back a stronger echo and **Flurry** keeps the glass busy. **Tide** and **Cascade** contrast slow and fast echoes. **Flock** forms local clusters and **Unison** pulls them together. Switching the pattern preserves the swarm. **Reset** starts an empty Ripple chamber.
+Leave **Ripple** running for 20 seconds. The 0.32 Hz clocks start at random phases. Each neighbor within 0.110 units nudges a clock forward by 2% of its current phase. Watch groups emerge among the isolated flashes. One side of the heat wave leads and the direction drifts between pulses. Select **Radial** for the same clock and feed without directional delay. Try **Spiral** and **Backspin** to make the difference larger and reverse its direction. **Swell** brings back a stronger echo and **Flurry** keeps the glass busy. **Tide** and **Cascade** contrast slow and fast echoes. **Flock** forms local clusters and **Unison** pulls them together. Switching the pattern preserves the swarm. **Reset** starts an empty Ripple chamber.
 
 [Watch all ten at the same time](../../design_docs/screen_studies/cinema/serenity-timing.mp4) · [Compare the timing plots](../../design_docs/screen_studies/cinema/serenity-timing.webp) · [See the measurements](drive.md#choosing-a-pattern)
 
@@ -37,7 +37,7 @@ To isolate the ignition signal, press **Reset** and immediately reduce **Radius*
 
 Turn **Clocks** on and drag across the chamber to scramble a patch. Watch the **In sync** meter as the neighbors recover. Switch **Nudge** off, drag again and compare. **Radius** controls how far a flash reaches, **Pull** controls how much of a neighbor’s current phase it adds, and **Echoes** sends a second, weaker signal off the glass. **Back to film** or Escape returns to the same frame. The experiment has its own clock so you can leave it running indefinitely.
 
-The lab selects **WebGPU** when available. Its [four Loft passes](swarm.loft) advance the swarm on the GPU, then draw it directly. Pick **CPU** to try the portable implementation. Changing backend restarts the lab. If WebGPU is unavailable or disconnects the player shows a warning and switches to CPU.
+The lab selects **WebGPU** when available. Its [four Loft passes](swarm.loft) advance the swarm. [A compute pass](lantern.wgsl) lights the glass from the live positions before each draw. Pick **CPU** to try the portable implementation. Changing backend restarts the lab. If WebGPU is unavailable or disconnects the player shows a warning and switches to CPU.
 
 The [film](fireflies.js) uses the same rule with a timed valve, an outside swarm and a launch cue. It records a seeded run at load time to keep scrubbing, rendering and the stereo score together. See the [rule and measurements](drive.md#delayed-replies).
 

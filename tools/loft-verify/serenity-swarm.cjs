@@ -178,10 +178,10 @@ async function study(hardware) {
     // would leave the first high-energy ticks in the outer bands empty.
     const first=[0,0,0]
     let central=0, strikes=0, maxWallError=0, ripple
-    for(let n=164;n<=256;n+=4) {
+    for(let n=208;n<=300;n+=4) {
       await advance(n-tick,fireflyPatterns.Ripple)
       const {sprites,count}=await sample()
-      if(n===192) ripple=sprites
+      if(n===236) ripple=sprites
       for(let j=0;j<sprites.length;j+=16) {
         const r=Math.hypot(sprites[j],sprites[j+1])
         if(sprites[j+15]<.5) {
@@ -191,28 +191,53 @@ async function study(hardware) {
           check(error<1e-5,'Strike off wall by '+error+' at tick '+n)
           strikes++
         }
-        if(n===172 && r<.059) central+=1/count
+        if(n===216 && r<.059) central+=1/count
         // A recent independent pulse can be brighter than the pilot.
-        // After 7% of a .4 Hz cycle, its tail alone cannot reach .19.
+        // After 7% of a .32 Hz cycle, its tail alone cannot reach .19.
         if(sprites[j+3]<.19 || sprites[j+8]<.07) continue
         const band=r<.059?0:r>.226?2:r>.105 && r<.175?1:-1
         if(band>=0 && !first[band]) first[band]=n
       }
     }
     check(strikes>0,"No strikes reached glass")
-    check(central>.15 && first[0]>=173 && first[0]<=180 && first[1]>first[0] && first[2]>first[1] && first[2]>=first[0]+20,
+    check(central>.15 && first[0]>=216 && first[0]<=224 && first[1]>first[0] && first[2]>first[1] && first[2]>=first[0]+20,
       'Invalid core launch '+JSON.stringify({central,first}))
 
     reset()
     // The two presets differ only in their relay delays. A stale Dials
     // upload would leave every coal equally bright halfway to the rim.
-    await advance(192,fireflyPatterns.Radial)
+    await advance(236,fireflyPatterns.Radial)
     const radial=(await sample()).sprites
     let shifted=0
     for(let i=0;i<Math.min(ripple.length,radial.length);i+=16) {
       if(ripple[i+9]===radial[i+9] && Math.abs(ripple[i+3]-radial[i+3])>.1) shifted++
     }
     check(shifted>0,'Directional ripple had no effect on resident fireflies')
+
+    // Compare both optical calculations on the very same GPU state.
+    // Independent simulations can drift, even with the same feed settings.
+    const motes=new Float32Array(radial.length/2)
+    for(let i=0;i<radial.length;i+=16) motes.set(radial.subarray(i,i+8),i/2)
+    const cpu=chamberLighting(orbitCamera(0,1200,520,{motes}))
+    const gpu=device.createBuffer({size:chamberMap().byteLength,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC})
+    const pipe=await device.createComputePipelineAsync({layout:'auto',
+      compute:{module:device.createShaderModule({code:sim.draw}),entryPoint:'illuminate'}})
+    const enc=device.createCommandEncoder(),lamp=enc.beginComputePass()
+    lamp.setPipeline(pipe)
+    lamp.setBindGroup(0,device.createBindGroup({layout:pipe.getBindGroupLayout(0),
+      entries:[sim.buffers.Dials,Vessel,Sprites,gpu].map((buffer,i)=>({binding:[0,1,2,4][i],resource:{buffer}}))}))
+    lamp.dispatchWorkgroups(16,8)
+    lamp.end()
+    enc.copyBufferToBuffer(gpu,chamberOffset*4,read,0,cpu.byteLength)
+    device.queue.submit([enc.finish()])
+    await read.mapAsync(GPUMapMode.READ)
+    const fields=new Uint32Array(read.getMappedRange(),0,cpu.length)
+    let lightingError=0
+    for(let i=0;i<cpu.length;i++) lightingError=Math.max(lightingError,
+      Math.abs((cpu[i]&65535)-(fields[i]&65535)),Math.abs((cpu[i]>>>16)-(fields[i]>>>16)))
+    read.unmap()
+    gpu.destroy()
+    check(cpu.some(x=>x>>>16) && lightingError<=4,'Chamber light error in 16-bit levels '+lightingError)
 
     reset()
     const flight={...fireflyPatterns.Ripple,flight:true,lead:140,echoes:true}
@@ -222,7 +247,7 @@ async function study(hardware) {
     const vented=await sample()
     check(charged.count>0 && charged.pressure>0 && charged.opening>0,'Launch vessel did not charge')
     check(!vented.count && vented.power===1 && vented.pressure<charged.pressure,'Launch did not vent')
-    return {adapter:{architecture,vendor,description},contacts,echoChanges,changed,coupled,control,maxAlignmentError,central,first,shifted,strikes,maxWallError,
+    return {adapter:{architecture,vendor,description},contacts,echoChanges,changed,coupled,control,maxAlignmentError,central,first,shifted,lightingError,strikes,maxWallError,
       population:{live:full.count,drained:empty.count,fresh:fresh.count},
       launch:{before:charged.count,after:vented.count,pressure:[charged.pressure,vented.pressure]}}
   } finally {device.destroy()}

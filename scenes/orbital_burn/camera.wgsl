@@ -29,30 +29,30 @@ fn setup(t:f32) {
     let sun=normalize(vec3f(-.73,rot(vec2f(.44,.567),-cam.orbit)));
     cam.azimuth=atan2(sun.x,sun.z);
     cam.altitude=asin(sun.y);
-    // Same dolly as orbitCamera. The signed distance to the lip crosses
-    // zero while the lens is still axial and the bore fills the sensor.
+    // Match orbitCamera, including velocity at both ends of the
+    // exponential departure. The lens is already tilted inside the lip.
     let advance=clamp(t-3.,0.,1.);
     let arc=clamp((t-6.)/4.4,0.,1.);
-    let d6=.031*exp(2.9);
-    var dolly=d6+(6.988-d6)*arc*arc*(3.-2.*arc)+4.4*1.45*d6*arc*sq(1.-arc);
-    if t<6. {dolly=.031*exp(1.45*(t-4.));}
-    if t<4. {dolly=-.062+.093*sq(advance)*(3.-2.*advance)+.04495*sq(advance)*(advance-1.);}
+    let d6=.016*exp(4.38);
+    var dolly=d6+(6.988-d6)*arc*arc*(3.-2.*arc)+4.4*2.19*d6*arc*sq(1.-arc);
+    if t<6. {dolly=.016*exp(2.19*(t-4.));}
+    if t<4. {dolly=-.062+.078*sq(advance)*(3.-2.*advance)+.03504*sq(advance)*(advance-1.);}
     let inside=min(t,3.)+advance*(1.-.5*advance);
-    let arcAim=smoothstep(6.35,10.4,t);
+    let arcAim=smoothstep(5.90,10.4,t);
     let coast=smoothstep(10.4,13.,t);
     let chase=smoothstep(10.,13.42,t);
     let k=max(0.,t-13.);
     let kick=exp(-5.92*k)*smoothstep(12.987,13.046,t);
-    let yaw=-3.14159265+1.163*smoothstep(5.52,11.12,t)+coast*(3.14159265-1.163-2.014-.231*chase)
+    let yaw=-3.14159265+.72*smoothstep(2.04,7.22,t)+.443*smoothstep(5.68,11.12,t)+coast*(3.14159265-1.163-2.014-.231*chase)
         -.595*smoothstep(12.49,13.95,t)+.052*smoothstep(13.,17.8,t)+.013*kick*sin(51.*k);
-    let elevation=mix(.596*smoothstep(6.18,10.4,t),.27-.138*chase,coast)+.009*kick*sin(43.*k);
-    let roll=-.17+.32*inside/3.-.264*smoothstep(4.23,7.41,t)+.254*smoothstep(7.41,11.22,t)
+    let elevation=mix(.18*smoothstep(2.62,6.84,t)+.416*smoothstep(5.65,10.4,t),.27-.138*chase,coast)+.009*kick*sin(43.*k);
+    let roll=-.17+.32*inside/3.-.264*smoothstep(2.27,6.54,t)+.254*smoothstep(7.41,11.22,t)
         +coast*(.129-.265*chase-(.32*3.5/3.-.18))+.027*kick*cos(58.*k);
     let room=smoothstep(6.9,8.7,t)*(1.-smoothstep(9.12,11.28,t));
     let aimPoint=vec3f(-.165*coast,mix(-.04*arcAim,.062,coast)-.067*room,
         mix(-2.252+2.112*arcAim,-.76+.64*smoothstep(12.67,13.76,t),coast));
     let range=mix(dolly+2.112*arcAim,7.65+.44*chase,coast);
-    let tangent=(1.+.143*room)*mix((1.19+.52*inside/3.)*exp(-1.81573*smoothstep(4.,10.4,t)),
+    let tangent=(1.+.143*room)*mix((1.30+.19*inside/3.)*exp(-1.6496*smoothstep(4.,10.4,t)),
         (3.365+.938*chase+.42*kick)/(7.65+.44*chase),coast);
     let back=vec3f(sin(yaw)*cos(elevation),sin(elevation),cos(yaw)*cos(elevation));
     cam.eye=aimPoint+range*back;

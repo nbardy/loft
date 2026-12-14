@@ -237,6 +237,7 @@ fn signal(@builtin(global_invocation_id) gid:vec3u) {
     let a=Flies[i];
     let outside=a.escape>.5;
     let relay=a.lastFire==a.ticks;
+    let stretch=min(1.65-.15*smoothstep(.32,.4,Dials[0].y),.8/Dials[0].y);
     let r=length(a.pos.xy);
     let radius=select(Dials[0].z,.56,outside);
     let direct=strength(select(Dials[0].w,.056,outside));
@@ -259,7 +260,7 @@ fn signal(@builtin(global_invocation_id) gid:vec3u) {
                         let rb=length(receiver);
                         let dr=rb-r;
                         if dr>.004 {
-                            let travel=(96.*dr+.09*96.*length(d))*min(1.5,.8/Dials[0].y);
+                            let travel=(96.*dr+.09*96.*length(d))*stretch;
                             // dr > .004 keeps rb nonzero. Use one direction
                             // per tick, independent of the camera and draw order.
                             let skew=1.+dot(receiver,Vessel[0].relayBias)/rb;

@@ -211,27 +211,14 @@ fn pigment(hit:vec3f,normal:vec3f,v:vec3f,region:f32,fp:f32)->Coat {
             let lens=.62+.23*cos(176.*face)+1.08*exp(-57.*face);
             return Coat(vec3f(.131,.049,.012),n,.391,.444,lens*reactorPower()*reactorHue());
         }
-        // As on the bridge, use the specular channel alone for quartz.
-        // Keep a dark red return between the individually projected sparks.
-        let flux=chamberLight(p.xy);
+        // The transport pass already evaluates the sun and reflected hull
+        // or planet with this F0. Only transmitted chamber light belongs
+        // in the emission channel. The individual sparks are depth tested.
         let nv=saturate(dot(n,v));
         let f0=sq((1.46-1.)/(1.46+1.));
         let fresnel=f0+(1.-f0)*pow(1.-nv,5.);
-        let body=vec3f(1.,.063,.011)*(.007+.053*sq(flux)+.041*burn.w);
-        // Same local chord as the mesh. Widen the far hoop image with
-        // the footprint and conserve its integrated flash at distance.
-        let farZ=p.z-2.*length(p.xy)*nv*v.z;
-        let gap=min(abs(farZ+1.564),min(abs(farZ+1.81),abs(farZ+2.005)));
-        let width=sqrt(sq(.006)+sq(1.7*fp));
-        let glint=flux*(.35+.65*flyPressure)*(.006/width)/(1.+sq(gap/width));
-        let warm=body+vec3f(.81,.256,.032)*glint;
-        // The blue limb runs across the curved wall, independent of
-        // the warm pulse. Its width is in reflected direction space.
-        let r=reflect(-v,n);
-        let spread=sqrt(sq(.032)+sq(2.*fp/max(.12,length(p.xy))));
-        let limb=(.032/spread)/(1.+sq((r.y+.352)/spread));
-        let cool=vec3f(.49,.78,1.24)*limb*(.11+.65*fresnel);
-        return Coat(vec3f(f0),normalize(n+.006*bump),.089+.037*med,1.,warm*(1.-fresnel)+cool);
+        let fire=vec3f(1.,.063,.011)*(.053*chamberLight(p.xy)+.041*burn.w);
+        return Coat(vec3f(f0),n,.105,1.,fire*(1.-fresnel));
     }
     if id==7. {
         let profile=1.-.74*smoothstep(.23,.36,abs(p.z+1.701));

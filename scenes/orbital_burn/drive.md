@@ -20,38 +20,38 @@ The clock follows [Nicky Case’s Fireflies](https://ncase.me/fireflies/) and th
 
 | Sender | Clock | Range in model units | Pull | Glass echo |
 | --- | ---: | ---: | ---: | --- |
-| Film, inside | 0.40 Hz | 0.110 | 2% | On |
+| Film, inside | 0.32 Hz | 0.110 | 2% | On |
 | Film, outside | 1.25 Hz | 0.56 | 5.6% | Off |
-| Lab defaults | 0.40 Hz | 0.110 | 2% | Off |
+| Lab defaults | 0.32 Hz | 0.110 | 2% | Off |
 
 For a reflection, mirror the sender through the local tangent plane of the glass. A direct neighbor inside the vessel can get a second nudge if the reflected path is shorter than 0.42 units. Add four ticks plus path length divided by 1.84 units per second, rounded up to a tick. Reflected pull starts at 3.5% of the direct pull and falls linearly to zero. These delays model the response of the fireflies. Each one retains its phase through the nozzle as the current speeds up and the color turns orange.
 
 ### How the core ignites
 
-The local phase rule above synchronizes the clocks. The booster adds a second signal for heat. At birth the radial coordinate uses a uniform draw raised to 1.45, so the axis receives more fuel per unit area than the glass. The igniter starts at phase 0.28 and runs at the interior clock rate. At each wrap it lights only fuel within 0.059 units of the axis.
+The igniter heats the core independently of the phase nudges. Each birth draws a uniform radius fraction raised to 1.45, concentrating fuel near the axis. The igniter starts at phase 0.28. At 0.32 Hz it wraps after 216 ticks and every 300 ticks thereafter. Each wrap lights fuel within 0.059 units of the axis. With the 140-tick lead, the first two waves start at about 0.79 and 3.92 seconds in the film. The empty lab takes 2.25 seconds to reach its first wave.
 
-A newly hot ember checks the same neighbors as a flashing clock. For a neighbor still inside, at distance `d` and at least 0.004 units farther out in radius, the delay in ticks is
+A newly heated ember checks the same neighbors as a flashing clock. Heat travels only to an interior neighbor whose radius increases by Δr > 0.004. For separation d, the delay in ticks is
 
-`min(30, 1 + ceil(96 × (Δr + 0.09 × d) × min(1.5, 0.8 / speed) × skew))`.
+`min(30, 1 + ceil(96 × (Δr + 0.09 × d) × stretch × skew))`. Both implementations use `stretch = min(1.65 − 0.15 × smoothstep(0.32, 0.40, speed), 0.8 / speed)`. At the default speed, even a full 0.110-unit hop on the slow side fits in 25 ticks.
 
 In chamber coordinates, let **u** be the direction from the axis to the receiver and θ the spin rate times elapsed simulation seconds. The factor `skew = 1 + bias × dot(u, [cos θ, sin θ])` changes travel time. Ripple uses a bias of 0.22 and a spin of 0.65 radians per second. Opposite sides of the glass can therefore take 78% and 122% of the unrounded travel time. The CPU and GPU compute the direction once per tick. Only an actual neighbor can deliver heat.
 
 The first arrival lights the ember. It ignores other routes for 0.54 cycles, so the same wave cannot keep relighting a cluster. Disabling **Nudge** leaves independent flashes. The glass echo still acts on phase only. The emission color and offset glow follow a stable birth ID and the simulation clock. They add no senders to the neighbor search.
 
-At 116 births per second with Ripple, 27.8% of the CPU population was inside the ignition radius at tick 173. To isolate the pilot, the probe skips the first 7% of each local clock cycle and looks for energy above 0.19. The core, middle (0.105–0.175) and rim (beyond 0.226) first lit at ticks 174, 185 and 201. At radius 0.040 the rim never received that first signal.
+The [CPU probe](../../tools/loft-verify/serenity-emission.cjs) skips the first 7% of each local cycle to exclude independent flashes. The first glow of at least 0.19 reached the core, middle (0.105–0.175) and rim (beyond 0.226) at ticks 219, 228 and 246 respectively. With a 0.040 interaction radius the probe detected no wave at the rim.
 
-The lab lets the local flashes outshine the pilot at slow, short-range settings. The pilot contributes up to 0.32 of a full flash in Ripple. The film keeps the same neighbor rules but raises the pilot contribution to 0.84 to make the two ignitions legible in three seconds. Both start every new clock at a random phase. The film opens with fuel already inside. To watch synchronization build from an empty vessel, run the lab.
+Ripple lets each local flash contribute up to 0.95 and the pilot up to 0.32. The film raises the pilot contribution to 0.84 so the outward wave stands out. Both start each new clock at a random phase. Changing the lab pattern keeps the existing clocks and queued signals. **Reset** clears the chamber and restores Ripple.
 
 ### Choosing a pattern
 
 The [27-setting study](../../tools/loft-verify/serenity-patterns.cjs) runs the CPU lab from empty with one fixed seed and measures seconds 2–8. The aim was to keep the core-to-rim wave legible while giving nearby clocks more freedom to break into groups. The lab uses Ripple as a middle ground. The film keeps its glass echo on. Switching patterns in a running lab preserves the history, so its next wave can differ from a cold start.
 
-[Watch the synchronized chambers](../../design_docs/screen_studies/cinema/serenity-timing.mp4) from seconds 2–7. The [timing sheet](../../design_docs/screen_studies/cinema/serenity-timing.webp) instead aligns the strongest core pulses to compare how each one crosses the glass.
+The [timing film](../../design_docs/screen_studies/cinema/serenity-timing.mp4) compares seconds 2–7 on a common clock. The [timing sheet](../../design_docs/screen_studies/cinema/serenity-timing.webp) aligns the strongest core pulses. Slowing Ripple from 0.40 to 0.32 Hz lengthened the measured rim delay from 333 to 427 ms. The two sides still disagree by about two preview frames.
 
 | Pattern | Feed / s | Hz | Radius | Pull | Echoes | Bias | Spin (rad/s) | Rim delay | Side difference |
 | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |
-| Ripple | 116 | 0.40 | 0.110 | 2% | Off | 0.22 | 0.65 | 333 ms | 104 ms |
-| Radial | 116 | 0.40 | 0.110 | 2% | Off | 0 | 0 | 396 ms | 94 ms |
+| Ripple | 116 | 0.32 | 0.110 | 2% | Off | 0.22 | 0.65 | 427 ms | 83 ms |
+| Radial | 116 | 0.32 | 0.110 | 2% | Off | 0 | 0 | 406 ms | 0 ms |
 | Spiral | 124 | 0.70 | 0.115 | 3.1% | On | 0.46 | 1.82 | 229 ms | 135 ms |
 | Backspin | 124 | 0.70 | 0.115 | 3.1% | On | 0.46 | −1.82 | 229 ms | 135 ms |
 | Swell | 132 | 0.40 | 0.135 | 4.2% | On | 0.32 | 0.47 | 313 ms | 94 ms |
@@ -61,9 +61,9 @@ The [27-setting study](../../tools/loft-verify/serenity-patterns.cjs) runs the C
 | Flock | 116 | 0.80 | 0.090 | 2.2% | Off | 0 | 0 | 260 ms | 0 ms |
 | Unison | 116 | 0.80 | 0.220 | 3.5% | Off | 0 | 0 | 219 ms | 0 ms |
 
-Rim delay is the offset that gives the strongest correlation between the core and rim brightness over 0–60 ticks. Measure it separately on opposite halves of the rim and subtract to get the side difference. For zero spin, use Ripple’s rotating measurement axis. Uneven fuel distribution can give a small difference either way even at zero bias. For this seed Ripple increased the separation by one tick. Spiral and Backspin make the directional effect easier to see.
+Rim delay is the offset that maximizes correlation between core and rim brightness over 0–60 ticks. Measure each half of the rim separately and subtract the fast side’s delay from the slow side’s. For zero spin, use Ripple’s rotating measurement axis. Uneven fuel distribution can give a difference even at zero bias.
 
-The study also prints the magnitude of the mean unit phase vector and the excess alignment of nearby pairs over the whole population. Ripple’s global alignment was 0.256 and its local excess was 0.160. In a longer run its mean alignment rose through 0.163, 0.311, 0.585 and 0.696 over four consecutive four-second windows. This uses the actual phase of each resident, independent of its brightness. Unison reached 0.862 and 0.155 respectively.
+The study also measures alignment from the mean unit phase vector, independently of brightness. Local excess compares nearby pairs with the whole population. Over four consecutive four-second windows, phase alignment went from 0.151 to 0.253, 0.377 and 0.585. The previous 0.40 Hz version reached 0.696 by the last window. Sixteen seconds now cover only 5.12 natural cycles. To compare equal numbers of cycles, the check also samples four windows of 1.6 cycles each (five seconds at 0.32 Hz). Their mean alignments were 0.156, 0.296, 0.514 and 0.632.
 
 ### When a coal touches quartz
 
@@ -71,7 +71,7 @@ The [photo study](references.md) guided the shift from deep red through orange t
 
 After ignition, pressure pushes the outer particles toward the quartz. Radial displacement peaks 130 ms after the heat arrives. The independent phase flash adds a smaller pulse peaking at 90 ms. The first outward crossing of the local wall stores its position in ship coordinates. Mirroring the overshoot returns the coal to the chamber. Heat spreads along the pane and fades over half a second. A small droplet leaves the contact along the projected surface normal, drifting sideways as it cools. **Echoes** controls the delayed phase reply independently of the visible strike.
 
-Only the parent has a phase and inbox. The visible droplet adds no oscillator to the population. The main valve later releases whole fireflies that keep communicating. The [CPU check](../../tools/loft-verify/serenity-emission.cjs) counted 53 strikes in four seconds of Ripple. It checks the curved surface, stationary marks, recoil, expiry and presentation between ticks.
+Only the parent has a phase and inbox. The visible droplet adds no oscillator. The main valve later releases whole fireflies that keep communicating. The [CPU check](../../tools/loft-verify/serenity-emission.cjs) counted 65 strikes in four seconds of Ripple. It checks the curved surface, stationary marks, recoil, expiry and presentation between ticks.
 
 ### Live WebGPU simulation
 
@@ -86,7 +86,7 @@ The [schedule](swarm.loft) runs four [compute passes](swarm.wgsl) per 1/96 secon
 
 A 3,072-slot pool bounds memory. Even at 140 births per second with a 12% light boost and a 17-second lifetime, at most 2,666 births overlap. A slot gets a fresh identity and a cleared 32-tick inbox on reuse. Simultaneous nudges add their base-2 logarithms as fixed-point integers with 21 fractional bits. The high bit marks ignition. A bitwise OR can set it while clocks add replies because even the maximum combined nudge fits in the low 31 bits. This makes delivery independent of the order in which GPU threads traverse the cells.
 
-The [browser](swarm-gpu.js) uploads 80 bytes of controls per submitted frame plus 16 bytes per drag segment. The [chamber shader](lantern.wgsl) shares the [ember material](ember.wgsl) with the flight and uses the live count for two indirect draws. Each draws a six-vertex quad per firefly. The second collapses the quad when there is no recent strike. The draw interpolates each position over the last simulation tick, including display refreshes where no new tick is due. Copper texture samples blend along the radius and across the angular seam. The meters read back 32 bytes asynchronously at most ten times a second.
+The [browser](swarm-gpu.js) uploads 80 bytes of controls per frame plus 16 bytes per drag segment. Once per displayed frame, even between simulation ticks, the [chamber shader](lantern.wgsl) evaluates each glowing coal at 128 × 64 sites on the seat and wall. The [CPU preview](sparks.js) uses the same diffuse and glossy terms. A 0.03-unit source radius limits brightness at contact. The shader interpolates both light and copper texture across the angular seam. Two indirect draws use the [flight material](ember.wgsl) to place each firefly and any recent quartz strike at the same presentation time. The meters read back 32 bytes at most ten times a second.
 
 The [presentation check](../../tools/loft-verify/serenity-emission.cjs) follows one ember for 120 display intervals from 2 to 3 s. Holding each 96 Hz pose gave 24 identical position pairs. Interpolating between completed ticks gave zero. This simulated clock test excludes dropped frames and display scheduling.
 
@@ -96,32 +96,36 @@ For reproducible edits, the film, sound and mesh sample a separate seeded JavaSc
 
 The [WebGPU test](../../tools/loft-verify/serenity-swarm.cjs) checks direct replies against all pairs, verifies the delayed reflection, perturbs the swarm with a brush stroke and checks a full drain and restart. It samples the first Ripple wave every four ticks. A separate draw test compares half-tick presentation with a repeated exposure to detect skipped interpolation and accidental physics advances.
 
-On Apple Metal 3, the four-tick probe isolated the ignition signal at ticks 176, 188 and 204 from the core out. The largest error between the stored contact and the surface was 4.5 × 10⁻⁸ model units. The Unison check measured 0.952 alignment with nudges and 0.041 without. The count fell from 570 to zero when the feed closed, then reached 80 after it reopened. The shader test found zero mismatched pixels against the exhaustive emitter lists in all 16 exposures on SwiftShader. These checks ran on a shared machine and do not measure speed.
+On Apple Metal 3, 29.9% of the swarm lay inside the ignition radius at tick 216. The four-tick probe detected core, middle and rim ignition at ticks 220, 228 and 248. The maximum contact error was 3.27 × 10⁻⁸ model units. At tick 236, 11 coals differed in brightness by more than 0.1 between Ripple and Radial. With the separate 0.80 Hz test feed, alignment reached 0.952 with nudges and 0.041 without. The count fell from 570 to zero when the feed closed, then reached 80 after it reopened.
 
 ### What the run shows
 
-The film spawns 793 fireflies in all, with 713 alive at the peak. Internal flashes charge a leaking reservoir and drive a damped hinge. Below 0.80 Hz each discharge carries more charge, scaled by 0.8 divided by speed up to 1.5×, to maintain pressure through the longer rests. The edit controls the valve and the final ignition. The first spark passes the midpoint of the color transition at 9.08 s. At 12.96 s, 265 of the 517 active sparks have crossed that point. The pilot briefly falls to 1% thrust before the main jet reaches full output at 13.19 s.
+The seeded film spawns 838 fireflies, with up to 758 alive together. The two largest core flashes in the opening land at 0.865 and 3.979 s. These times measure peak summed glow inside a radius of 0.075 at 96 Hz. Internal flashes charge a leaking reservoir and drive a damped hinge. Below 0.80 Hz each discharge carries extra charge, scaled by 0.8 divided by speed up to 1.5×. The exhaust valve starts releasing fuel at 8.85 s. The pilot falls to 1% thrust before launch at 12.96 s and full output at 13.19 s. In the Metal flight check, 672 fireflies remained at 12 s and none at 14 s. Pressure fell from 0.689 to 0.017.
 
-| Seconds | 0 | 1 | 3 | 6 | 9 | 12 | 14 |
+| Film at 0.32 Hz, seconds | 0 | 1 | 3 | 6 | 9 | 12 | 14 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Active | 169 | 286 | 518 | 677 | 708 | 626 | 0 |
-| Hinge travel | 0% | 1% | 3% | 34% | 75% | 96% | 100% |
+| Active | 169 | 285 | 519 | 722 | 753 | 671 | 0 |
+| Hinge travel | 0% | 1% | 3% | 26% | 63% | 92% | 100% |
 
-In the [lab test](../../tools/loft-verify/serenity-emission.cjs), the length of the average clock vector measured **0.966** with nudges and **0.040** without them over the last two of eight natural cycles. This statistic is 1 when all clocks point the same way, even across the phase reset. Both runs start empty with the same seed, a radius of 0.22 and a feed of 80 per second for comparison with previous runs. Closing the feed leaves 577 fireflies to expire in the coupled run. Reopening it for one natural cycle creates 100 new identities.
+In the 0.80 Hz [lab test](../../tools/loft-verify/serenity-emission.cjs), the length of the average clock vector measured **0.966** with nudges and **0.040** without them over the last two of eight natural cycles. This statistic is 1 when all clocks point the same way, even across the phase reset. Both runs start empty with the same seed, a radius of 0.22 and a feed of 80 per second for comparison with previous runs. Closing the feed leaves 577 fireflies to expire in the coupled run. Reopening it for one natural cycle creates 100 new identities.
 
 The preview tests sparks against opaque depth after glazing. The field renderer allows light through the bulb on region 7, with distance and station limits to exclude the nozzle. Escaping coals keep the same rounded surface while the gas grows brighter in the open flow. The interior uses a polar intake map behind the actual 3D motes. The map stores directions from z = −2.19. As the lens retreats, rays hit the seat at z = −1.355 or the surrounding wall at radius 0.434. The projected opening has radius 0.080 in model space. As the camera turns, the pilot lights the same opening and obscures the interior. See [the camera measurements](lighting.md#one-continuous-take).
 
-The [opening study](../../tools/loft-verify/serenity-embers.cjs) measures warm chroma over the first 72 preview frames. Step through frames 67, 69 and 71 for the second wave. At lab tick 452, [removing just the strike records](../../design_docs/screen_studies/index.html#quartz) leaves the same embers and lighting. Adding the 40 records back raises the red or blue channel by more than eight levels in 15,269 of 624,000 pixels. This comparison uses raw 8-bit pixels before WebP encoding.
+The [opening study](../../tools/loft-verify/serenity-embers.cjs) measures warm chroma over preview frames 0 through 96. Step through frames 94–96 to see the next pulse ignite. At 2.85 s, 94.3% of the preview was near black (all RGB channels below 16). At the second flash, 4 s, that fell to 6.4%. Separating body color from polish brought mean red minus blue in the outer region of that frame from 37.78 to 18.82 levels. That region starts half a frame height from center. Pixels outside the red-to-yellow range contribute zero. At lab tick 452, [removing just the strike records](../../design_docs/screen_studies/index.html#quartz) leaves the same embers and lighting. Adding the four records back raises the red or blue channel by more than eight levels in 955 of 624,000 pixels. This comparison uses raw 8-bit pixels before WebP encoding.
 
 ## Light transfer
 
-The inner rings are black volcanic glass. The polar map carries polished facets, the strength of folded reflections on the far pane, a cool sky reflection on the near face and a surface slope. Four radial light readings and eight angular ones come from the live swarm. The strongest flashes form a pale core, an amber shoulder and a dim, curved echo within five ember radii. That bound lets the [preview](sparks.js), [field shader](ember.wgsl) and [interactive chamber](lantern.wgsl) keep the same sprite coverage. The [Edison bulb](references.md#glass-under-load) inspired these light paths. On the exterior a spherical chord estimates where the eye sees a far hoop through the quartz. Both treatments approximate internal reflections.
+The inner rings are black volcanic glass. The polar map stores surface finish and body color. The [preview](sparks.js) evaluates each burning ember on a 128 × 64 grid covering the seat and cylindrical wall. A source contributes its glow times the positive cosine of incidence divided by squared distance plus 0.03². The offset bounds a near contact. Gloss follows the angle between the source and the mirror direction, using a squared reciprocal lobe and Schlick Fresnel with 4% normal reflectance. The [Edison bulb study](references.md#glass-under-load) guided the display colors.
 
-The flight shader and preview interpolate light between eight angular sectors of the drum. Outside the glass, one falloff-weighted centroid approximates the light returned by the hot sparks to nearby metal. Every spark is still rendered separately. The preview stores diffuse transport and solar visibility at the four [opening and pressure pairs](pose.js). Only adjacent poses are blended. Over 96 Hz samples through 14 seconds, the maximum difference between the live mid-arm bow and the bow represented by the lighting poses falls from 0.08388 for two unbent poses to 0.07330 model units. The largest error is at 12.70 s. The arms approach the stops before the pressure drops, so interpolation by opening alone underestimates the bow near launch. This tests the pose coordinate used for lighting. The mesh itself follows live pressure.
+One update costs 8,192 visits per active light. Each cell stores diffuse and glossy brightness in two 16-bit channels. The preview and [field renderer](sparks.wgsl) interpolate the same 32 KiB field at the ray hit. The field renderer shares one evaluation across shutter samples. The live lab runs the [equivalent compute pass](lantern.wgsl) once per displayed frame using the GPU particle buffer. Neither the light grid nor the material contains a drawn reflection. This models direct light and a single glossy return on smooth surfaces. It omits mutual occlusion, ray-traced caustics and multiple reflections between panes.
+
+The [light probe](../../tools/loft-verify/serenity-sparks.cjs) found zero light in every cell with the emitter off. Moving one source a quarter turn rotated both fields exactly to 16-bit precision. Moving the camera 0.08 units sideways then changed the glossy response by up to 1,632 levels and left the diffuse field unchanged. At tick 236 the [WebGPU check](../../tools/loft-verify/serenity-swarm.cjs) sent the same Radial swarm to both calculations. On Apple Metal 3 the maximum difference across all 16,384 values was one 16-bit level.
+
+On the outside of the drum the flight shader and preview interpolate light between eight angular sectors. Outside the glass, one falloff-weighted centroid approximates the light returned by the hot sparks to nearby metal. Every spark is still rendered separately. The preview stores diffuse transport and solar visibility at the four [opening and pressure pairs](pose.js). Only adjacent poses are blended. Over 96 Hz samples through 14 seconds, the maximum difference between the live mid-arm bow and the bow represented by the lighting poses falls from 0.08388 for two unbent poses to 0.07330 model units. The largest error is at 12.70 s. The arms approach the stops before the pressure drops, so interpolation by opening alone underestimates the bow near launch. This tests the pose coordinate used for lighting. The mesh itself follows live pressure.
 
 For each exposure the host merges the three shutter samples by ID. When a firefly dies, its last position fades to black instead of joining the trajectory that takes its place in memory. The host bins swept footprints, including the glow and escaping droplets, on a 32 × 16 grid. A tile has one occupancy word and one mask word per 32 distinct IDs in this exposure. An empty frame takes 2,272 bytes. The streaming GPU buffer grows as needed and leaves the hull bake intact. The field visibility cache compares cumulative travel over the shutter so hinge rotation and changing bow cannot cancel each other.
 
-Running the [coverage calculation](ultra-study.cjs) in Node at 1440 × 624 found all 90,430 visible projected emitter centers, including glass strikes, in their bins across 432 frames. The largest packed frame used 133,472 bytes. There were 1,068,674 candidate pairs of tiles and lights, down from 98,986,496 with every light in every tile. This measures skipped work. The [shader check](../../tools/loft-verify/serenity-sparks.cjs) compares the binned and exhaustive paths over 16 exposures at 240 × 104, including the nozzle reveal, a refracted view through the chamber and an empty frame after launch.
+Running the [coverage calculation](ultra-study.cjs) in Node at 1440 × 624 found all 90,430 visible projected emitter centers, including glass strikes, in their bins across 432 frames. The largest packed frame used 133,472 bytes. There were 1,068,674 candidate pairs of tiles and lights, down from 98,986,496 with every light in every tile. This measures skipped work. The [shader check](../../tools/loft-verify/serenity-sparks.cjs) compares the binned and exhaustive paths over 21 exposures at 240 × 104, including the nozzle reveal, a refracted view through the chamber and an empty frame after launch.
 
 The browser divides large field renders into separate GPU submissions. At up to four samples per pixel the cap is 32,768 potential samples for iris close-ups, 98,304 elsewhere with the hull in view and 262,144 for the opening and wake. Above four samples the compute pass evaluates at most 8,192 positions per submission. Completed pixels keep their result in the full-frame HDR target. Bloom runs once across the assembled frame. These tiles are independent of the 32 × 16 emitter grid.
 

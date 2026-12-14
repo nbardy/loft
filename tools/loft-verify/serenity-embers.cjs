@@ -16,9 +16,11 @@ async function capture(browser,path,name) {
   page.on('pageerror',error=>errors.push(error))
   await page.goto(pathToFileURL(path).href)
   await page.waitForSelector('#play:enabled')
+  const speed=await page.evaluate(()=>fireflyPatterns.Ripple.speed)
+  console.log(name,path,'Ripple clock',speed,'Hz')
   const {frames,sheet,stills}=await page.evaluate(()=>{
     const screen=document.querySelector('#screen'), scrub=document.querySelector('#scrub')
-    const inside=document.querySelector('[data-frame="0"]')
+    const chapters=[...document.querySelectorAll('[data-frame]')]
     const {width:w,height:h}=screen
     const ctx=screen.getContext('2d')
     const board=document.createElement('canvas')
@@ -27,15 +29,17 @@ async function capture(browser,path,name) {
     const ink=board.getContext('2d',{alpha:false})
     ink.imageSmoothingQuality='high'
     ink.font='14px Menlo, monospace'
+    const rate=fireflyPatterns.Ripple.speed.toFixed(2)+' Hz'
     ink.fillStyle='#ffc88f'
-    const keys=[0,6,12,18,24,30,36,42,48,54,69,71]
+    const keys=[0,12,19,21,24,28,36,58,69,90,94,96]
     const frames=[]
     const stills={}
-    for(let frame=0;frame<72;frame++) {
+    for(let frame=0;frame<=96;frame++) {
       scrub.value=frame
       scrub.dispatchEvent(new Event('input',{bubbles:true}))
-      if(+scrub.value!==frame || inside.getAttribute('aria-current')!=='true')
-        throw Error('Failed to seek Inside frame '+frame)
+      const chapter=chapters.findLast(el=>+el.dataset.frame<=frame)
+      if(+scrub.value!==frame || chapter.getAttribute('aria-current')!=='true')
+        throw Error('Failed to seek preview frame '+frame)
       // Measure the full preview before scaling or WebP compression. For hues
       // 0–60°, weight by chroma (R−B), splitting orange from yellow at 45°.
       const pixels=ctx.getImageData(0,0,w,h).data
@@ -54,12 +58,12 @@ async function capture(browser,path,name) {
       }
       const [inner,mid,outer]=sum.map((s,i)=>s/count[i])
       frames.push({frame,inner,mid,outer,redOrange:redOrange/(w*h),yellow:yellow/(w*h),peak})
-      if(frame===58 || frame===69) stills[frame]=screen.toDataURL('image/webp',.95)
+      if([19,21,58,69,71,94,95,96].includes(frame)) stills[frame]=screen.toDataURL('image/webp',.95)
       const tile=keys.indexOf(frame)
       if(tile>=0) {
         const x=12+tile%3*(w/2+12),y=8+Math.floor(tile/3)*(h/2+28)
         ink.drawImage(screen,x,y,w/2,h/2)
-        ink.fillText('f'+frame+'   '+(frame/24).toFixed(2)+' s',x,y+h/2+18)
+        ink.fillText('f'+frame+'   '+(frame/24).toFixed(2)+' s   '+rate,x,y+h/2+18)
       }
     }
     return {frames,stills,sheet:board.toDataURL('image/webp',.95)}

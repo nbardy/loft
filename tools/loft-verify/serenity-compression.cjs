@@ -9,9 +9,11 @@ const [html,movie,out]=process.argv.slice(2)
 if(!html||!movie||!out)throw Error('Expected index.html playback.mp4 output-directory')
 // Coordinates use the 1200 × 520 camera. Keep the four original opening crops
 // and cover the slower second ignition, throat, pullback and jet.
-const views=[[42,440,180],[64,360,116],[98,440,180],[116,360,116],
-             [138,440,180],[191,440,180],[192,440,180],[202,440,180],
-             [230,440,180],[254,440,180],[282,440,180],[336,440,180],
+// The first two pilot flashes are 150 delivery frames apart at .32 Hz.
+const views=[[38,440,180],[42,440,180],[64,360,116],[98,440,180],[116,360,116],
+             [138,440,180],[188,440,180],[191,440,180],[192,440,180],[202,440,180],
+             [230,440,180],[254,440,180],[282,440,180],[312,440,180],
+             [336,440,180],[408,440,180],
              [494,680,166],[510,440,180],[626,254,204],[652,414,174]]
 const width=320,height=160,bytes=width*height*4
 function ffmpeg(options,input){
@@ -61,7 +63,7 @@ async function run(){
     })
     // The original gallery switched to the smaller hull grid at 3 s.
     const fullFrames=await page.evaluate(()=>
-      document.querySelector('button[data-frame="96"]')?.textContent.trim()==='Throat' ? 192 : 144)
+      document.querySelector('button[data-frame="96"]') ? 192 : 144)
     const rows=[],pairs=[]
     for(const [k,[frame,x,y]] of views.entries()){
       const drawScale=frame<fullFrames?scale:1

@@ -9,25 +9,24 @@ function orbitCamera(t,width,height,drive=driveAt(t)) {
   const dz=launch*launch*(9+52*launch**3), orbit=.089*min(t,13)+.054*max(0,t-13)
   const sun=[-.73,.44*cos(orbit)+.567*sin(orbit),.567*cos(orbit)-.44*sin(orbit)]
   const norm=hypot(...sun)
-  // Track the lip at z = -2.252. Stay on axis until the camera clears
-  // the collar. Match distance AND velocity at the ends of the exponential
-  // dolly so the apparent aperture shrinks steadily instead of snapping.
+  // Orbit the lip before passing it. Leave enough axial clearance for
+  // the far corner of the tilted sensor at the four-second handoff.
   const step=clamp(t-3)
   const arc=clamp((t-6)/4.4), depart=clamp((t-4)/2)
-  const d6=.031*exp(2.9)
+  const d6=.016*exp(4.38)
   const distance=t<4
-    ? -.062+.093*step*step*(3-2*step)+.04495*step*step*(step-1)
-    : t<6 ? .031*exp(2.9*depart)
-    : d6+(6.988-d6)*arc*arc*(3-2*arc)+4.4*1.45*d6*arc*(1-arc)**2
+    ? -.062+.078*step*step*(3-2*step)+.03504*step*step*(step-1)
+    : t<6 ? .016*exp(4.38*depart)
+    : d6+(6.988-d6)*arc*arc*(3-2*arc)+4.4*2.19*d6*arc*(1-arc)**2
   const inside=min(t,3)+step*(1-.5*step)
-  const arcAim=smooth(6.35,10.4,t), coast=smooth(10.4,13,t)
+  const arcAim=smooth(5.90,10.4,t), coast=smooth(10.4,13,t)
   const chase=smooth(10,13.42,t), k=max(0,t-13)
   const kick=exp(-5.92*k)*smooth(12.987,13.046,t)
   const blend=(x,y)=>(1-coast)*x+coast*y
-  const yaw=-PI+1.163*smooth(5.52,11.12,t)+coast*(PI-1.163-2.014-.231*chase)
+  const yaw=-PI+.72*smooth(2.04,7.22,t)+.443*smooth(5.68,11.12,t)+coast*(PI-1.163-2.014-.231*chase)
     -.595*smooth(12.49,13.95,t)+.052*smooth(13,17.8,t)+.013*kick*sin(51*k)
-  const elevation=blend(.596*smooth(6.18,10.4,t),.27-.138*chase)+.009*kick*sin(43*k)
-  const roll=-.17+.32*inside/3-.264*smooth(4.23,7.41,t)+.254*smooth(7.41,11.22,t)
+  const elevation=blend(.18*smooth(2.62,6.84,t)+.416*smooth(5.65,10.4,t),.27-.138*chase)+.009*kick*sin(43*k)
+  const roll=-.17+.32*inside/3-.264*smooth(2.27,6.54,t)+.254*smooth(7.41,11.22,t)
     +coast*(.129-.265*chase-(.32*3.5/3-.18))+.027*kick*cos(58*k)
   // The near arm sweeps below the vessel as it opens. Leave headroom
   // for the moving tips until their projection clears the dorsal line.
@@ -35,7 +34,7 @@ function orbitCamera(t,width,height,drive=driveAt(t)) {
   const aim=[-.165*coast,blend(-.04*arcAim,.062)-.067*room,
     blend(-2.252+2.112*arcAim,-.76+.64*smooth(12.67,13.76,t))]
   const range=blend(distance+2.112*arcAim,7.65+.44*chase)
-  const tangent=(1+.143*room)*blend((1.19+.52*inside/3)*exp(-1.81573*smooth(4,10.4,t)),
+  const tangent=(1+.143*room)*blend((1.30+.19*inside/3)*exp(-1.6496*smooth(4,10.4,t)),
     (3.365+.938*chase+.42*kick)/(7.65+.44*chase))
   const side=[cos(yaw),0,-sin(yaw)]
   const front=[-sin(yaw)*cos(elevation),-sin(elevation),-cos(yaw)*cos(elevation)]
