@@ -11,10 +11,10 @@ uniform vec3 eye, rightAxis, upAxis, forwardAxis;
 uniform vec2 extent;
 uniform float mirror;
 void main() {
-    P=position;N=normal;paint=pigment;coat=finish;
+    P=position+vec3(0.,lift,0.);N=normal;paint=pigment;coat=finish;
     transferA=topLight;transferB=backLight;
-    vec3 p=position;
-    if(mirror>0.) p.y=-2.38-p.y;
+    vec3 p=P;
+    if(mirror>0.) p.y=2.*floorY-p.y;
     vec3 q=p-eye;
     float d=dot(q,forwardAxis);
     gl_Position=vec4(dot(q,rightAxis)/extent.x,dot(q,upAxis)/extent.y,1.02*d-.505,d);

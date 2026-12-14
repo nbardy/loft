@@ -7,7 +7,7 @@ In the hangar, one long ceiling light should travel across several connected pla
 A red maintenance light catches their lower edges. Blue light from the bay doors fills the recesses.
 Keep three value groups. Machinery sits in shadow, painted plates hold the middle values and narrow reflections reach white.
 Leave the upper wall and the apron quiet. Together they should cover at least two fifths of the frame.
-Work with gunmetal, ivory paint, oxide, cold glass, warm brass and the blue of the reflected sky.
+Work with gunmetal, weathered titanium, oxide, cold glass, warm brass and the blue of the reflected sky.
 Let long paint edges survive a thumbnail. Reserve individual screws, inspection marks and scratches for a closer look.
 Keep the weathered and nickel treatments on the same set of hinges, panels and glass.
 
@@ -23,15 +23,20 @@ These links lead to the supplied Star Citizen stills. The renders in the [galler
 
 ### How the views were made
 
-The first hangar pass lost the boundary between the dark neck and floor. A cooler pool of light behind the forward strut, a warm reflection on the service track and an overhead depth map separate the feet from their shadows. Lowering the fill kept the raised ivory plates distinct. The [inspection shader](inspection.frag) samples slope and roughness at the projected footprint. The [deck](apron.frag) samples a blurred mirror view. Both sample the same [bay lights](bay.glsl).
+The first hangar pass lost the boundary between the dark neck and floor. A cooler pool of light behind the forward strut, a warm reflection on the service track and an overhead depth map separate the feet from their shadows. The [inspection shader](inspection.frag) samples slope and roughness at the projected footprint. The [deck](apron.frag) samples a blurred mirror view. Both sample the same [bay lights](bay.glsl).
+
+The original stance put the hull origin 1.19 model units above the deck. The retractable tripod lowers that to 0.88. Each foot shrank from 0.316 × 0.436 to 0.198 × 0.260. In **Undercarriage**, press **G** twice during the lift to see the same linkage take the weight again. The motion check samples 97 poses for floor clearance, unit normals, stable indices, joint continuity and stowed height. It does not test internal bay collisions.
+
+Under the hangar lights, brushed plates stretch the highlights across the grain. A 12-sample depth pass darkens joints at two radii, 0.011 and 0.037 model units. It sees only the surfaces facing the camera. The filtered deck reflection uses the same moving gear. In both [flight finishes](hull.js), the highlight direction follows the cage arms as they open. The planet now casts blue light back onto the underside in place of the old copper tint.
 
 The two tracking stills are separate camera studies. They use the flight mesh and four-pose bake at 5.29 and 5.87 seconds. The study adds light behind the auxiliary nozzles and changes the camera height, roll and shutter. Both use the same planet radius. For the low shot, the renderer averages the moving sky in linear display light over 104 ms, then draws the hull once. The 18-second films have their own orbit camera and engine effects.
 
 After [building the player](README.md#reproduce), run the following from the checkout root.
 
 ~~~sh
+node tools/loft-verify/serenity-gear.cjs
 tools/gpu_lock.sh --gpu-burst --cpu-cores 1 node tools/loft-verify/serenity-hangar.cjs
 agent-build --sim --cpu-cores 2 node tools/loft-verify/serenity-tracking.cjs
 ~~~
 
-Look in `out/serenity-hangar/` for five paired views plus the drag and zoom checks. The two pairs in `out/orbital_burn/tracking/` use suffix 0 for weathered and 1 for chrome. These are visual comparisons. A still cannot establish game frame rate or rank two engines.
+Look in `out/serenity-hangar/` for six paired views, two retracted views and the drag and zoom checks. The two pairs in `out/orbital_burn/tracking/` use suffix 0 for weathered and 1 for chrome. These are visual comparisons. A still cannot establish game frame rate or rank two engines.

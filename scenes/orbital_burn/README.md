@@ -43,9 +43,11 @@ The [film](fireflies.js) uses the same rule with a timed valve, an outside swarm
 
 Open [**Hangar**](../../design_docs/screen_studies/serenity-ultra.html#hangar). Drag to orbit, scroll to zoom or use the arrow and +/− keys. Double-click to reset. Try **Shoulder** to follow the light along the rolled lip and varnished side panels. Switch finishes at the same angle. **Dorsal** shows the gap between the pods. **Drive** looks back through the closed cage. Escape returns to the film at the pose and finish you left.
 
+Select **Undercarriage** and press **G** or **Retract gear**. The hull lifts, the struts shorten and the rear pair folds just ahead of the nose leg. Press **G** again or choose **Deploy gear** to land. You can reverse the motion at any point. The full stroke takes about 2.5 seconds. The film starts in flight and omits the stowed gear.
+
 ![Parked ship with the inspection lights reflected in the chrome](../../design_docs/screen_studies/cinema/serenity-hangar-chrome.webp)
 
-This [WebGL 2 view](hangar.js) draws on demand. It reuses the flight mesh, two-sided transfer at rest and nine levels of the metal and enamel tables. The [tripod](gear.js) adds 2,856 triangles only while parked. The overhead shadow map stays fixed as you orbit. The half-resolution mirrored view and reflected strip lights move with the lens. See the [lighting notes](lighting.md) and [compare both finishes](../../design_docs/screen_studies/index.html#hangar).
+This [WebGL 2 view](hangar.js) draws on demand. It reuses the flight mesh, two-sided transfer at rest and nine levels of the metal and enamel tables. The [tripod](gear.js) adds 5,088 triangles in the hangar. Only its vertex buffer changes during the fold. The overhead shadow map updates when the struts move and stays fixed as you orbit. Once the ship settles, drawing stops until the next input. The half-resolution mirrored view and reflected strip lights move with the lens. See the [lighting notes](lighting.md) and [compare both finishes](../../design_docs/screen_studies/index.html#hangar).
 
 ## One hull, two finishes
 
@@ -137,6 +139,7 @@ The first check measures how long ignition takes to reach three radii, compares 
 node tools/loft-verify/serenity-emission.cjs
 node tools/loft-verify/serenity-audio.cjs
 node tools/loft-verify/serenity-stock.cjs
+node tools/loft-verify/serenity-gear.cjs
 tools/gpu_lock.sh --gpu-burst --cpu-cores 1 node tools/loft-verify/serenity-pairs.cjs
 tools/gpu_lock.sh --gpu-burst --cpu-cores 1 node tools/loft-verify/serenity-hangar.cjs
 agent-build --sim --cpu-cores 2 node tools/loft-verify/serenity-tracking.cjs

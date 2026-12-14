@@ -35,13 +35,27 @@ async function main() {
    fs.writeFileSync(dst+'/'+name+'.webp',bytes)
    console.log(name,bytes.length)
   }
-  for(const angle of ['quarter','shoulder','bridge','dorsal','drive']){
+  for(const angle of ['quarter','gear','shoulder','bridge','dorsal','drive']){
    await p.click('[data-angle="'+angle+'"]')
    for(const coat of [0,1]){
     await p.click('[data-coat="'+coat+'"]')
     await shot(angle+'-'+coat)
    }
   }
+  await p.click('[data-angle="gear"]')
+  const control=p.locator('#dock-gear')
+  await control.click()
+  await p.waitForSelector('#dock-gear[aria-busy="true"]')
+  await p.waitForSelector('#dock-gear[aria-busy="false"]')
+  assert.equal(await control.textContent(),'Deploy gear')
+  await shot('retracted')
+  await p.click('[data-angle="quarter"]');await shot('hover')
+  await p.keyboard.press('g')
+  await p.waitForSelector('#dock-gear[aria-busy="false"]')
+  assert.equal(await control.textContent(),'Retract gear')
+  const repeat=await p.locator('#dock-view').evaluate(c=>c.toDataURL('image/webp',.95).split(',')[1])
+  assert.ok(frames.has(repeat),'Landing changed parked lighting or geometry')
+  assert.ok(Buffer.from(repeat,'base64').equals(fs.readFileSync(dst+'/quarter-1.webp')),'Did not land in the starting pose')
   const bounds=await p.locator('#dock-view').boundingBox()
   await p.mouse.move(bounds.x+300,bounds.y+150);await p.mouse.down()
   await p.mouse.move(bounds.x+425,bounds.y+202,{steps:3});await p.mouse.up()

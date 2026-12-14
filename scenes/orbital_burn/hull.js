@@ -30,6 +30,16 @@ function makeCourier(transfer) {
   const sector=new Float32Array(n)
   for(const group of ranges) for(let i=group.start;i<group.end;i++){
     const k=i*11,x=mesh[k],y=mesh[k+1],z=mesh[k+2]
+    // Neutral titanium under a thin, aged coating. Keep the per-panel
+    // exposure variation and the gold registration on the grey fairing.
+    const finish=mesh[k+9]
+    if(finish===59){
+      mesh[k+6]*=.89;mesh[k+7]*=.95;mesh[k+8]*=1.06
+    }else if(finish===56 && mesh[k+6]<1.2*mesh[k+8]){
+      mesh[k+6]*=.92;mesh[k+7]*=.95;mesh[k+8]*=1.02
+    }else if(finish===34){
+      mesh[k+6]*=.77;mesh[k+7]*=.96;mesh[k+8]*=1.1
+    }
     const angle=group.hinge?Math.atan2(group.s,group.c):0
     sector[i]=(8+(angle+Math.atan2(y,x))*4/Math.PI)%8
     if(group.hinge){
@@ -132,12 +142,13 @@ function makeCourier(transfer) {
         const nickel=!brass&&(gloss===131||gloss===115)
         const enamel=(gloss===59||gloss===56)
         // Plate the broad fairings, keeping copper, markings and seals intact.
-        const chrome=camera.chrome*(nickel?1:gloss===56?.88:gloss===59?.79:0)
-        const spec=(gloss/115+.31*chrome)*(.16+.84*ao)
-        const rough=type===1?.042:windowPane?.09:brass?.115:nickel?.105-.055*chrome:.19-.145*chrome
+        const plate=enamel && mesh[k+6]<1.2*mesh[k+8]
+        const chrome=camera.chrome*(nickel?1:plate?(gloss===56?.91:.84):0)
+        const spec=(gloss/115+(plate?.25:nickel?.05:0)+.26*chrome)*(.12+.88*ao)
+        const rough=type===1?.042:windowPane?.09:brass?.115:nickel?.096-.04*chrome:plate?.138-.086*chrome:.19
         const rs=rx*lx+ry*ly+rz*lz, refl=max(0,rs)
         const fresnel=(1-nv)**5
-        const metallic=windowPane?.45:brass?.56:nickel?.43+.57*chrome:.2+.8*chrome
+        const metallic=windowPane?.45:brass?.56:nickel?.73+.27*chrome:plate?.46+.59*chrome:.2
         // Use the same sphere and tilted ring plane as the backdrop.
         // At the sphere hit N.L = (L.y + distance * R.L) / radius.
         // Broaden the limb for enamel and keep its narrow core on nickel.
@@ -157,34 +168,47 @@ function makeCourier(transfer) {
         const haze=max(0,1-abs(rx+.32*(ry*co-rz*so)-.09)/(.19+rough))**2
         const reflection=metallic*(.18+.55*day)*planet
         const edge=(band*1.72+.28*haze+.81*ring)*(.34+.66*metallic)
-        const width=.074+.69*rough, offset=ry+.105-.168*rx
+        const width=.062+.83*rough, offset=ry+.105-.168*rx
         const card=max(0,1-abs(offset)/width)
-        const polished=nickel?.66+.34*chrome:brass?.52:enamel?.24+.76*chrome:gloss===34?.21:.04
+        const polished=nickel?.78+.22*chrome:brass?.52:plate?.49+.54*chrome:gloss===34?.21:.04
         // The long blue source falls off toward the planet. Fresnel
         // strengthens the reflected source only where the sky is visible.
         const skyLight=ao*(1-.76*planet)*(.39+.61*sky)
         const rim=skyLight*fresnel*(26+101*polished+87*card)
-        const streak=skyLight*polished*(154*card**3+41*haze)
-        // GGX shape with a finite sun disk. Use the derivative at the same
-        // half angle for the two rest-space slopes during rasterization.
+        const streak=skyLight*polished*(140*card**3+46*card+32*haze)
+        // Rolled plate is smoother along the stock than across its scores.
+        // Project the unnormalized half vector onto the stock tangent.
+        // Its squared length fades the anisotropy on end caps, avoiding
+        // an unstable frame where the stock axis and normal coincide.
         const lv=lx*vx+ly*vy+lz*vz
         const hh=max(.001,2+2*lv), nh2=min(1,(nl+nv)**2/hh)
+        const hinge=arm[i]
+        const tx=hinge<0?0:ranges[hinge].c*sa, ty=hinge<0?0:ranges[hinge].s*sa
+        const tz=hinge<0?1:-ca, nt=nx*tx+ny*ty+nz*tz
+        const ht=(lx+vx)*tx+(ly+vy)*ty+(lz+vz)*tz-nt*(nl+nv)
+        const brush=(nickel?.86:plate?.69:brass?.41:0)*(1-.38*chrome)
+        const cross=1-.61*brush*(1-nt*nt)
+        const miss=cross*(1-nh2)+1.65*brush*ht*ht/hh
         const alpha2=rough*rough+.0052
-        const invD=1/(1-nh2+nh2*alpha2)
+        const invD=1/(alpha2+miss*(1-alpha2))
         const highlight=visibility*(198+114*polished)*(alpha2*invD)**2
         const glint=highlight*spec, reflectedSky=spec*93*edge+rim+streak
         // Differential of the sun, grazing reflection and planet edge.
         // No mark contains a baked highlight. A change of view reverses
         // the lit side of a fastener or scratch when the key crosses it.
         if(enamel||nickel||brass||gloss===34||gloss===36) {
-          const gain=spec*min(780,highlight*4*(1-alpha2)*invD*(nl+nv)/hh)
-          const cardSlope=-Math.sign(offset)*min(770,462*card*card*skyLight*polished/width)
+          // Differentiate the elliptical sun lobe in both tangent
+          // directions so the filtered scratches follow the moving glint.
+          const gain=4*highlight*(1-alpha2)*invD*spec
+          const halfGain=min(780,max(-780,gain*(cross*(nl+nv)+1.65*brush*ht*nt)/hh))
+          const axial=min(520,max(-520,gain*brush*(1.65*ht*(nl+nv)/hh-.61*nt*(1-nh2))))
+          const cardSlope=card>0?-Math.sign(offset)*min(770,(420*card*card+46)*skyLight*polished/width):0
           const limbSlope=-Math.sign(limb)*min(1,band)*spec*362
           const dyReflect=cardSlope+limbSlope
-          const dl=58*sun+gain, dv=gain+2*ny*dyReflect
-          const dx=dl*(lx-nl*nx)+dv*(vx-nv*nx)-2*ny*nx*nv*dyReflect
-          const dy=dl*(ly-nl*ny)+dv*(vy-nv*ny)+2*(1-ny*ny)*nv*dyReflect
-          const dz=dl*(lz-nl*nz)+dv*(vz-nv*nz)-2*ny*nz*nv*dyReflect
+          const dl=58*sun+halfGain, dv=halfGain+2*ny*dyReflect
+          const dx=dl*(lx-nl*nx)+dv*(vx-nv*nx)-2*ny*nx*nv*dyReflect+axial*(tx-nt*nx)
+          const dy=dl*(ly-nl*ny)+dv*(vy-nv*ny)+2*(1-ny*ny)*nv*dyReflect+axial*(ty-nt*ny)
+          const dz=dl*(lz-nl*nz)+dv*(vz-nv*nz)-2*ny*nz*nv*dyReflect+axial*(tz-nt*nz)
           radial[i]=dx;vertical[i]=dy
           if(arm[i]>=0) {
             const group=ranges[arm[i]], dr=group.c*dx+group.s*dy
@@ -197,7 +221,7 @@ function makeCourier(transfer) {
           }
           glossLight[i]=min(240,glint+.72*reflectedSky)
         }
-        const silver=chrome*ao*(11+17*sky+27*ring)
+        const silver=polished*ao*(6+13*sky+16*ring)
         // Interpolate irradiance after decoding the square-root transfer.
         const heatTransfer=(transfer[start+5]**2*closed+transfer[end+5]**2*open)/255
         const thermal=radiance*(.88*heatTransfer+.046*max(0,min(1,-z-.86)))
@@ -209,16 +233,18 @@ function makeCourier(transfer) {
         // its neighbours through the baked transfer, not an unoccluded sky.
         const ambient=.044+.13*ao
         const cool=ao*(.073*sky+.31*fill)
-        const coat=(nickel?.69:brass?.85:.98)*(1-.84*chrome)
+        const coat=(nickel?.56:plate?.76:brass?.74:.98)*(1-.83*chrome)
         const diffuse=(ambient+.81*sun)*coat
         const indirect=.67-.49*chrome
         const r=(transfer[start+1]**2*closed+transfer[end+1]**2*open)/255
         const g=(transfer[start+2]**2*closed+transfer[end+2]**2*open)/255
         const b=(transfer[start+3]**2*closed+transfer[end+3]**2*open)/255
         const planetLight=spec*reflection
-        R=mesh[k+6]*(diffuse+coat*(.44*cool+.071*ground)+indirect*r)+glint+reflectedSky*.76+planetLight*146+156*bounce*(1-.71*color)
-        G=mesh[k+7]*(diffuse+coat*(.89*cool-.047*sun)+indirect*g)+glint*.94+reflectedSky*.98+planetLight*126+(71+42*color)*bounce
-        B=mesh[k+8]*(diffuse+coat*(1.52*cool-.152*sun-.036*ground)+indirect*b)+glint*.84+reflectedSky*1.21+planetLight*103+9*(ao-ground)+184*bounce*color
+        // Reflect the blue ice deck and let it light the underside.
+        // Keep warm light local to the vents, copper and direct sun.
+        R=mesh[k+6]*(diffuse+coat*(.44*cool+.019*ground)+indirect*r)+glint+reflectedSky*.82+planetLight*83+156*bounce*(1-.71*color)
+        G=mesh[k+7]*(diffuse+coat*(.81*cool-.021*sun+.042*ground)+indirect*g)+glint*.977+reflectedSky*.97+planetLight*112+(71+42*color)*bounce
+        B=mesh[k+8]*(diffuse+coat*(1.19*cool-.048*sun+.085*ground)+indirect*b)+glint*.935+reflectedSky*1.12+planetLight*155+6*(ao-ground)+184*bounce*color
         if(type===1) {
           // Quartz (n ≈ 1.46). Reflect the limb and key on the near wall.
           // The alpha of the transmitted backing is carried in the unused

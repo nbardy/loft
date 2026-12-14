@@ -103,6 +103,10 @@ main.lab #inspect{display:none}
 #dock [data-angle]{font-size:13px;color:#9ea6b1}
 #dock [data-angle][aria-pressed=true]{color:#ffd4a5}
 #dock-close{padding:8px 10px}
+#dock-gear{color:#f4d0a3;font-size:13px;border:1px solid #504436;min-width:126px;border-radius:4px}
+#dock-gear[aria-busy=true]{border-color:#e5a86b}
+#dock footer>div{display:flex;flex-wrap:wrap}
+#dock-view{height:auto}
 #dock-status{font:12px -apple-system,sans-serif}
 @media(max-width:760px),(max-height:490px){#dock{width:100vw}#dock header,#dock footer{padding:8px;gap:5px}#dock button{padding:7px 9px}#dock-status{font-size:11px}#dock small{letter-spacing:.06em}}
 </style>
@@ -175,11 +179,12 @@ main.lab #inspect{display:none}
 <dialog id="dock" aria-label="Serenity hangar">
   <header><small>Serenity &nbsp; / &nbsp; Hangar</small>
     <div class="looks" role="group" aria-label="Inspection finish"><button data-coat="0">Weathered</button><button data-coat="1">Chrome</button></div>
+    <button id="dock-gear" aria-keyshortcuts="G" title="Toggle landing gear (G)" disabled>Retract gear</button>
     <button id="dock-close">Back to film</button>
   </header>
   <canvas id="dock-view" width="1920" height="960" tabindex="0" aria-label="Orbit the parked freighter with the arrow keys. Use plus and minus to zoom."></canvas>
   <footer><div role="group" aria-label="Inspection views">
-    <button data-angle="quarter">Three-quarter</button><button data-angle="shoulder">Shoulder</button><button data-angle="bridge">Bridge</button><button data-angle="dorsal">Dorsal</button><button data-angle="drive">Drive</button>
+    <button data-angle="quarter">Three-quarter</button><button data-angle="gear">Undercarriage</button><button data-angle="shoulder">Shoulder</button><button data-angle="bridge">Bridge</button><button data-angle="dorsal">Dorsal</button><button data-angle="drive">Drive</button>
   </div><span id="dock-status" role="status"></span></footer>
 </dialog>
 </main>

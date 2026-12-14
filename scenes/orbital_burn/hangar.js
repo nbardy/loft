@@ -9,7 +9,7 @@ function dockView(surface,transfer) {
   const positions=new Float32Array(points*6)
   poseHull(vertex,ranges,0,positions)
   const gear=landingGear(),feet=gear.vertex.length/11
-  const packed=new Float32Array((points+feet)*19)
+  const packed=new Float32Array(points*19)
   for(let i=0;i<points;i++){
     const j=i*19
     packed.set(positions.subarray(6*i,6*i+6),j)
@@ -22,20 +22,16 @@ function dockView(surface,transfer) {
       packed[b+3]=(transfer[a+5]/255)**2
     }
   }
-  // Only the dock has a lowered undercarriage. These faces receive the
-  // same live overhead shadows, with a dark ambient term near the floor.
+  // Keep the moving vertices separate. Their positions and normals
+  // change during the stroke, but indices, paints and transfer stay put.
+  const links=new Float32Array(feet*19)
   for(let i=0;i<feet;i++){
-    const j=(i+points)*19
-    for(let k=0;k<11;k++) packed[j+k]=gear.vertex[11*i+k]/(k>=6&&k<9?255:1)
-    for(const b of [j+11,j+15])packed.set([.51,.15,.12,0],b)
+    const j=i*19
+    for(let k=6;k<11;k++) links[j+k]=gear.vertex[11*i+k]/(k<9?255:1)
+    for(const b of [j+11,j+15])links.set([.71,.24,.12,0],b)
   }
   const opaque=faces.findIndex(i=>i>=ranges.at(-1).start)
   if(opaque<0||opaque%3)throw Error('Missing glass draw range')
-  const glassAt=opaque+gear.faces.length
-  const indices=new Uint32Array(faces.length+gear.faces.length)
-  indices.set(faces.slice(0,opaque))
-  indices.set(gear.faces.map(i=>points+i),opaque)
-  indices.set(faces.slice(opaque),glassAt)
   const [light,room,vertexSource,frag,deck]=data.bay
   const common=light+room
   function program(v,f,prefix=common) {
@@ -52,40 +48,74 @@ function dockView(surface,transfer) {
     if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p))
     return p
   }
-  const hull=program(vertexSource,frag), apron=program(
+  const hull=program(light+vertexSource,frag), apron=program(
     'out vec2 uv; void main(){uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(2.*uv-1.,0.,1.);}',deck)
-  const geometry=gl.createVertexArray()
-  gl.bindVertexArray(geometry)
-  for(const [target,values] of [[gl.ARRAY_BUFFER,packed],[gl.ELEMENT_ARRAY_BUFFER,indices]]){
-    gl.bindBuffer(target,gl.createBuffer());gl.bufferData(target,values,gl.STATIC_DRAW)
+  function upload(rows,indices,usage) {
+    const vao=gl.createVertexArray(),vbo=gl.createBuffer()
+    gl.bindVertexArray(vao)
+    gl.bindBuffer(gl.ARRAY_BUFFER,vbo)
+    gl.bufferData(gl.ARRAY_BUFFER,rows,usage)
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer())
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(indices),gl.STATIC_DRAW)
+    let offset=0
+    for(const [attr,size] of [3,3,3,2,4,4].entries()){
+      gl.enableVertexAttribArray(attr)
+      gl.vertexAttribPointer(attr,size,gl.FLOAT,false,19*4,offset*4)
+      offset+=size
+    }
+    gl.bindVertexArray(null)
+    return {vao,vbo}
   }
-  let offset=0
-  for(const [attr,size] of [3,3,3,2,4,4].entries()){
-    gl.enableVertexAttribArray(attr)
-    gl.vertexAttribPointer(attr,size,gl.FLOAT,false,19*4,offset*4)
-    offset+=size
+  const body=upload(packed,faces,gl.STATIC_DRAW)
+  const struts=upload(links,gear.faces,gl.DYNAMIC_DRAW)
+  function drawOpaque(){
+    gl.bindVertexArray(struts.vao)
+    gl.drawElements(gl.TRIANGLES,gear.faces.length,gl.UNSIGNED_INT,0)
+    gl.bindVertexArray(body.vao)
+    gl.drawElements(gl.TRIANGLES,opaque,gl.UNSIGNED_INT,0)
   }
-  gl.bindVertexArray(null)
   // One light-space depth pass per parked pose. Film geometry is
   // double-sided. Keep both windings and leave the glass transmissive.
   const sun=program('layout(location=0) in vec3 position;\n'+light+
     'void main(){gl_Position=vec4(lightClip(position),1.);}', 'void main(){}','')
-  const shadowFB=gl.createFramebuffer(),map=gl.createTexture(),res=2048
-  gl.activeTexture(gl.TEXTURE1)
-  gl.bindTexture(gl.TEXTURE_2D,map)
-  gl.texImage2D(gl.TEXTURE_2D,0,gl.DEPTH_COMPONENT24,res,res,0,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,null)
-  for(const [p,x] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],
-    [gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE],[gl.TEXTURE_COMPARE_FUNC,gl.LEQUAL],
-    [gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,p,x)
-  gl.bindFramebuffer(gl.FRAMEBUFFER,shadowFB)
-  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,map,0)
-  gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE)
-  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) throw Error('Hangar depth unavailable')
-  gl.viewport(0,0,res,res);gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT)
-  gl.bindVertexArray(geometry);gl.useProgram(sun)
-  gl.drawElements(gl.TRIANGLES,glassAt,gl.UNSIGNED_INT,0)
-  gl.bindVertexArray(null);gl.bindFramebuffer(gl.FRAMEBUFFER,null)
-  gl.deleteFramebuffer(shadowFB);gl.deleteProgram(sun)
+  // The coarse transfer cannot see under the clamps. A camera depth
+  // pass resolves these contacts independently of the directional key.
+  const depthOnly=program(light+vertexSource,'void main(){}','')
+  const W=surface.width,H=surface.height,res=2048
+  function depthMap(unit,width,height,filter,compare) {
+    const fb=gl.createFramebuffer(),tex=gl.createTexture()
+    gl.activeTexture(unit)
+    gl.bindTexture(gl.TEXTURE_2D,tex)
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.DEPTH_COMPONENT24,width,height,0,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,null)
+    for(const [p,x] of [[gl.TEXTURE_MIN_FILTER,filter],[gl.TEXTURE_MAG_FILTER,filter],
+      [gl.TEXTURE_COMPARE_MODE,compare],[gl.TEXTURE_COMPARE_FUNC,gl.LEQUAL],
+      [gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,p,x)
+    gl.bindFramebuffer(gl.FRAMEBUFFER,fb)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,tex,0)
+    gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE)
+    if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) throw Error('Hangar depth unavailable')
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null)
+    return fb
+  }
+  const contactFB=depthMap(gl.TEXTURE2,W,H,gl.NEAREST,gl.NONE)
+  gl.useProgram(hull)
+  gl.uniform1i(gl.getUniformLocation(hull,'sceneDepth'),2)
+  const shadowFB=depthMap(gl.TEXTURE1,res,res,gl.LINEAR,gl.COMPARE_REF_TO_TEXTURE)
+  let previous=-1
+  function hinge(fold) {
+    if(fold===previous)return
+    const v=(fold===0?gear:landingGear(fold)).vertex
+    if(v.length!==feet*11)throw Error('Landing gear topology changed during stroke')
+    for(let i=0;i<feet;i++)for(let k=0;k<6;k++)links[i*19+k]=v[i*11+k]
+    gl.bindBuffer(gl.ARRAY_BUFFER,struts.vbo)
+    gl.bufferSubData(gl.ARRAY_BUFFER,0,links)
+    gl.bindFramebuffer(gl.FRAMEBUFFER,shadowFB)
+    gl.viewport(0,0,res,res)
+    gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT)
+    gl.useProgram(sun);drawOpaque()
+    gl.bindVertexArray(null);gl.bindFramebuffer(gl.FRAMEBUFFER,null)
+    previous=fold
+  }
   for(const p of [hull,apron]){
     gl.useProgram(p)
     gl.uniform1i(gl.getUniformLocation(p,'shadowMap'),1)
@@ -109,8 +139,11 @@ function dockView(surface,transfer) {
   gl.texParameteri(T,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
   const aniso=gl.getExtension('EXT_texture_filter_anisotropic')
   if(aniso)gl.texParameterf(T,aniso.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(4,gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)))
-  const W=surface.width,H=surface.height,mirrorImage=gl.createTexture(),mirrorFB=gl.createFramebuffer()
+  const mirrorImage=gl.createTexture(),mirrorFB=gl.createFramebuffer()
   gl.bindTexture(gl.TEXTURE_2D,mirrorImage)
+  // A rough deck samples coarse mips. Nearest texels there turn the
+  // soft hull reflection into squares several screen pixels across.
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,W/2,H/2,0,gl.RGBA,gl.UNSIGNED_BYTE,null)
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE)
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
@@ -124,21 +157,27 @@ function dockView(surface,transfer) {
   gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA)
   gl.clearColor(0,0,0,0)
   function draw(mirror) {
-    gl.bindVertexArray(geometry)
     gl.useProgram(hull)
     gl.uniform1f(gl.getUniformLocation(hull,'mirror'),mirror)
     gl.enable(gl.DEPTH_TEST)
-    gl.drawElements(gl.TRIANGLES,glassAt,gl.UNSIGNED_INT,0)
+    drawOpaque()
     gl.enable(gl.BLEND)
-    gl.drawElements(gl.TRIANGLES,indices.length-glassAt,gl.UNSIGNED_INT,glassAt*4)
+    gl.drawElements(gl.TRIANGLES,faces.length-opaque,gl.UNSIGNED_INT,opaque*4)
     gl.disable(gl.BLEND)
     gl.bindVertexArray(null)
   }
-  return function render({yaw,pitch,size,aim,finish}){
+  return function render({yaw,pitch,size,aim,finish,travel}){
+    // Unload the feet before unlocking. Running the same curve backwards
+    // seats all three locks before contact, even after reversing mid-stroke.
+    const t=Math.min(1,travel/.48),lift=.405*t*t*(3-2*t)
+    const fold=Math.max(0,(travel-.245)/.755)
+    hinge(fold)
     const {sin,cos}=Math, x=sin(yaw),z=cos(yaw),c=cos(pitch),s=sin(pitch)
     const back=[c*x,s,c*z],eye=back.map((k,i)=>k*6.85+aim[i])
-    for(const p of [hull,apron]) {
+    eye[1]+=lift
+    for(const p of [hull,apron,depthOnly]) {
       gl.useProgram(p)
+      gl.uniform1f(gl.getUniformLocation(p,'lift'),lift)
       gl.uniform3fv(gl.getUniformLocation(p,'eye'),eye)
       gl.uniform3f(gl.getUniformLocation(p,'rightAxis'),z,0,-x)
       gl.uniform3f(gl.getUniformLocation(p,'upAxis'),-x*s,c,-z*s)
@@ -146,6 +185,11 @@ function dockView(surface,transfer) {
       gl.uniform2f(gl.getUniformLocation(p,'extent'),size*W/H/13.7,size/13.7)
       if(p===hull) gl.uniform1f(gl.getUniformLocation(p,'polished'),finish)
     }
+    gl.bindFramebuffer(gl.FRAMEBUFFER,contactFB)
+    gl.viewport(0,0,W,H)
+    gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT)
+    gl.useProgram(depthOnly);drawOpaque()
+    gl.bindVertexArray(null)
     gl.bindFramebuffer(gl.FRAMEBUFFER,mirrorFB)
     gl.viewport(0,0,W/2,H/2)
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
@@ -164,20 +208,37 @@ function dockView(surface,transfer) {
 ;(()=>{
   const room=$('dock'),button=$('inspect'),surface=$('dock-view'),status=$('dock-status')
   const views={
-    quarter:[-1.08,.156,2.78,[0,-.139,.04]],
+    quarter:[-1.084,.134,2.54,[0,-.033,.08]],
+    gear:[-1.412,-.029,1.42,[0,-.359,.167]],
     shoulder:[-1.36,.044,1.47,[-.28,-.099,.52]],
     bridge:[-.69,.42,1.26,[0,.28,1.72]],
     dorsal:[-1.96,.84,3.12,[0,.13,-.11]],
     drive:[-2.55,.169,2.29,[0,.016,-1.36]]
   }
   const looks=[...room.querySelectorAll('[data-coat]')],modes=[...room.querySelectorAll('[data-angle]')]
-  let current,render,redraw=0,finish,drag
+  const control=$('dock-gear')
+  let current,render,redraw=0,finish,drag,travel=0,target=0,last=0
   function paint(){
     if(!render||!room.open||redraw) return
-    redraw=requestAnimationFrame(()=>{
+    redraw=requestAnimationFrame(now=>{
       redraw=0
-      if(room.open)render({...current,finish})
+      if(!room.open||!render)return
+      if(travel!==target) {
+        const delta=Math.max(0,Math.min(80,now-last))/2480
+        travel=target?Math.min(1,travel+delta):Math.max(0,travel-delta)
+        last=now
+      }
+      render({...current,finish,travel})
+      if(travel!==target)paint()
+      else if(control.getAttribute('aria-busy')==='true')control.setAttribute('aria-busy','false')
     })
+  }
+  control.onclick=()=>{
+    target=1-target
+    last=performance.now()
+    control.textContent=target?'Deploy gear':'Retract gear'
+    control.setAttribute('aria-busy','true')
+    paint()
   }
   function select(name){
     const [yaw,pitch,size,aim]=views[name]
@@ -195,7 +256,9 @@ function dockView(surface,transfer) {
   function move(dx,dy,zoom=1){
     if(!current) return
     current.yaw+=dx
-    current.pitch=Math.max(-.13,Math.min(1.49,current.pitch+dy))
+    // A view from beneath the deck breaks the mirrored projection.
+    const lower=Math.asin((-.834-current.aim[1])/6.85)
+    current.pitch=Math.max(lower,Math.min(1.49,current.pitch+dy))
     current.size=Math.max(.59,Math.min(5.8,current.size*zoom))
     for(const b of modes)b.setAttribute('aria-pressed',false)
     paint()
@@ -215,6 +278,7 @@ function dockView(surface,transfer) {
   surface.onwheel=e=>{e.preventDefault();move(0,0,Math.exp(.0014*e.deltaY))}
   surface.ondblclick=()=>select('quarter')
   room.onkeydown=e=>{
+    if(e.code==='KeyG'&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.repeat){e.preventDefault();control.click()}
     const arrows={ArrowLeft:[-.085,0],ArrowRight:[.085,0],ArrowUp:[0,.065],ArrowDown:[0,-.065],Equal:[0,0,.9],Minus:[0,0,1.1]}
     if(arrows[e.code]){e.preventDefault();move(...arrows[e.code])}
   }
@@ -222,15 +286,17 @@ function dockView(surface,transfer) {
   $('dock-close').onclick=()=>room.close()
   surface.addEventListener('webglcontextlost',e=>{
     e.preventDefault()
-    render=null;status.textContent='Graphics paused. Waiting for the device…'
+    render=null;control.disabled=true;status.textContent='Graphics paused. Waiting for the device…'
   })
   surface.addEventListener('webglcontextrestored',()=>{if(room.open)start()})
   async function start(){
     status.textContent='Preparing the dock lights…'
     try {
       if(!render)render=dockView(surface,await unpack(data.transfer))
+      control.disabled=false
+      last=performance.now()
       paint()
-      status.textContent='Drag to orbit   ·   Scroll to zoom   ·   Double-click to reset'
+      status.textContent='Drag to orbit   ·   Scroll to zoom   ·   G for gear'
     } catch(e){status.textContent=e.message;console.error(e)}
   }
   button.onclick=()=>{

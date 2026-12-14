@@ -1,3 +1,5 @@
+uniform float lift;
+const float floorY=-.88;
 const vec3 keyLight=vec3(-.379,.87,-.315);
 vec3 lightClip(vec3 p){
     vec3 l=normalize(keyLight);

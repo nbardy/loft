@@ -5,13 +5,46 @@ uniform highp sampler2DArray sheets;
 uniform float polished,mirror;
 out vec4 outputColor;
 
-vec3 spot(vec3 n,vec3 v,vec3 l,float a,vec3 f0){
-    vec3 h=normalize(l+v);
-    float nh=sat(dot(n,h)),nl=sat(dot(n,l)),nv=sat(dot(n,v));
-    float a2=a*a;
-    float d=nh*nh*(a2-1.)+1.;
-    float g=.5/max(.006,nv*(nl*(1.-a)+a)+nl*(nv*(1.-a)+a));
-    return mix(f0,vec3(1.),pow(1.-sat(dot(v,h)),5.))*g*nl*a2/(3.14159*d*d);
+// Local X follows the tool. Stretch the slope distribution across its
+// tracks. The projected size of the lamp limits the peak on polished lips.
+vec3 spot(mat3 frame,vec3 view,vec3 lamp,vec2 axes,float size,vec3 f0){
+    vec3 l=lamp*frame;
+    vec3 h=normalize(view+l);
+    vec2 a=sqrt(axes*axes+size*size);
+    vec2 q=h.xy/a;
+    float d=dot(q,q)+h.z*h.z;
+    float ndf=1./(3.141593*a.x*a.y*d*d);
+    float nl=sat(l.z),nv=sat(view.z);
+    float lambda=nl*length(vec3(view.xy*a,nv))+nv*length(vec3(l.xy*a,nl));
+    vec3 F=mix(f0,vec3(1.),pow(1.-sat(dot(view,h)),5.));
+    return F*(ndf*.5*nl/max(lambda,.001));
+}
+uniform highp sampler2D sceneDepth;
+float obstruction(vec3 normal) {
+    // Two rings in world units. Reconstruct the true tap direction after
+    // rounding to the nearest pixel, or a flat grazing face shadows itself.
+    vec2 dims=vec2(textureSize(sceneDepth,0));
+    vec2 pitch=2.*extent/dims;
+    vec3 q=P-eye;
+    float depth=dot(q,forwardAxis);
+    vec3 ray=q/depth;
+    vec2 dir=vec2(.966,.259);
+    float cover=0.;
+    for(int i=0;i<12;i++){
+        float radius=(i%2==0?.011:.037);
+        vec2 offset=round(dir*radius/(pitch*depth));
+        vec2 at=gl_FragCoord.xy+offset;
+        float z=texelFetch(sceneDepth,ivec2(clamp(at,vec2(.5),dims-.5)),0).r;
+        float other=.2525/(1.01-z);
+        vec2 shift=offset*pitch*other;
+        vec3 delta=ray*(other-depth)+rightAxis*shift.x+upAxis*shift.y;
+        float d=dot(delta,delta);
+        float weight=1.-smoothstep(radius*radius,9.*radius*radius,d);
+        float projected=(dot(delta,normal)-.00043)*inversesqrt(d+.000001);
+        cover+=weight*max(0.,projected-.055);
+        dir=mat2(.866025,.5,-.5,.866025)*dir;
+    }
+    return min(.73,cover*.155);
 }
 void main(){
     vec3 viewer=eye;
@@ -23,56 +56,117 @@ void main(){
     float ao=baked.x,lit=baked.y;
     float code=floor(coat.x+.5),kind=floor(coat.y+.5);
     bool glass=code==146. || kind==1.;
+    bool glazing=glass || code==147.;
     bool brass=code==119. || (code==115. && paint.r>paint.b*1.25);
-    // Leave the gold lettering and hazard paint intact under either finish.
-    bool enamel=(code==56. && paint.r<paint.b*1.18) || code==59.;
-    bool metal=code==115. || code==131. || code==119.;
-    float nickel=(enamel||metal)&&!brass?polished:0.;
-    vec3 ax=abs(gn);
-    vec3 u=ax.z>max(ax.x,ax.y)?vec3(1,0,0):vec3(0,0,1);
-    vec3 b=ax.y>ax.x && ax.y>ax.z?vec3(1,0,0):vec3(0,1,0);
-    vec2 uv=vec2(dot(P,u),dot(P,b))*2.19;
-    vec4 tex=texture(sheets,vec3(uv,metal?1.:0.));
-    float scale=glass||code<=36.?0.:1.;
-    vec3 slope=(tex.x-.5)*u+(tex.y-.5)*b;
-    vec3 n=normalize(gn-scale*(.38-.17*nickel)*(slope-gn*dot(gn,slope)));
+    // Leave the gold stencil and safety markings on top of either substrate.
+    bool panel=(code==56. && paint.r<paint.b*1.18) || code==59.;
+    bool machined=code>=90. && code<=131.;
+    bool oxide=code==34.;
+    float nickel=(panel||machined)&&!brass?polished:0.;
+    float relief=panel||machined?1.:oxide?.42:0.;
+
+    // Keep the grain in hull space as the ship lifts. Blend the donor's
+    // signed slopes before perturbing the normal, including on rolled edges.
+    vec3 p=P-vec3(0.,lift,0.);
+    vec3 uv=p*(machined?3.34:1.76)+paint.g*vec3(.76,.43,.26);
+    vec3 w=gn*gn;
+    w=w*w*w;
+    w/=w.x+w.y+w.z;
+    float layer=machined?1.:0.;
+    vec4 x=texture(sheets,vec3(uv.zy,layer));
+    vec4 y=texture(sheets,vec3(uv.zx,layer));
+    vec4 z=texture(sheets,vec3(uv.xy,layer));
+    vec4 tex=w.x*x+w.y*y+w.z*z;
+    vec3 slope=w.x*vec3(0.,x.g,x.r)+w.y*vec3(y.g,0.,y.r)+w.z*vec3(z.r,z.g,0.);
+    slope-=(1.-w)*(128./255.);
+    vec3 n=normalize(gn-relief*(.23-.11*nickel)*(slope-gn*dot(gn,slope)));
     float nv=sat(dot(n,v)),grazing=pow(1.-nv,5.);
-    float rough=glass?.066:mix(.44,tex.w,scale);
-    rough=clamp(rough*(1.-.51*nickel),.055,.68);
-    vec3 base=pow(paint,vec3(2.2))*(1.+scale*(tex.z-.5)*1.65);
-    base=mix(base,vec3(.155,.182,.216),nickel*.78);
-    float metalness=glass?.04:mix(metal?.74:code==34.?.24:.12,.95,nickel);
-    vec3 f0=mix(vec3(.042),base,metalness);
-    if(glass) f0=vec3(.058,.078,.096);
+
+    // Rolled plate keeps a satin, oxidized surface. Plating changes both
+    // the tint of the reflection and its width, leaving the joints cut in.
+    float grain=tex.z-128./255.;
+    float joint=panel?smoothstep(.079,.29,-grain):0.;
+    vec3 base=pow(paint,vec3(2.2));
+    float conductor=0.;
+    if(panel){
+        vec3 titanium=mix(vec3(.325,.344,.361),vec3(.58,.554,.51),step(58.,code));
+        vec3 smoked=mix(vec3(.207,.236,.272),vec3(.315,.345,.389),step(58.,code));
+        base=mix(titanium,smoked,nickel)*clamp(paint.g*(code==59.?1.42:1.75),.46,1.12);
+        conductor=mix(.75,.954,nickel);
+    } else if(machined) {
+        // The stock colours were painted in display space for the film.
+        // A steel bearing reflects much more light than that pigment.
+        base=brass?vec3(.69,.405,.19):mix(vec3(.14,.156,.174),vec3(.756,.787,.807),
+            smoothstep(.16,.68,paint.g));
+        conductor=brass?.87:.962;
+    } else if(oxide) {
+        base=mix(base,vec3(.109,.044,.031),.64);
+        conductor=.18;
+    }
+    base*=clamp(1.+relief*grain*1.8,.32,1.2)*(1.-.44*joint);
+    vec3 f0=mix(vec3(.042),base,conductor);
+    if(glazing)f0=vec3(.053,.071,.087);
+
+    float rough=glazing?.10:mix(.47,tex.w,relief);
+    rough=clamp(rough*(1.-.34*nickel)+.11*joint,.094,.64);
+    // Roughness in the sheets already includes lost fine slope variance.
+    // Only the changing geometric normal adds angular spread at this stage.
+    vec3 dx=dFdx(gn),dy=dFdy(gn);
+    float variance=min(.018,(dot(dx,dx)+dot(dy,dy))*.063);
+    float a=sqrt(rough*rough*rough*rough+variance);
+    vec3 axis=abs(n.z)<.94?vec3(0,0,1):vec3(1,0,0);
+    vec3 b=normalize(cross(n,axis)),t=cross(b,n);
+    mat3 frame=mat3(t,b,n);
+    vec3 view=v*frame;
+    float ratio=1.+(machined?.72:panel?.46:0.)*(1.-.61*nickel);
+    // End caps have no longitudinal tooling axis. Let the lobe go round
+    // before changing tangent charts so the rolled lip has no bright seam.
+    ratio=mix(ratio,1.,smoothstep(.78,.94,abs(n.z)));
+    vec2 axes=a*vec2(1./ratio,ratio);
     vec3 F=mix(f0,vec3(1.),grazing);
     vec3 r=reflect(-v,n);
-    vec3 reflection=bay(P,r,.006+.72*rough*rough);
+    float spread=.009+1.04*mix(axes.y,axes.x,view.y*view.y);
+    vec3 reflection=bay(P,r,spread);
+
     vec3 key=normalize(keyLight),edge=normalize(vec3(.39,.56,-.84));
     float shadow=visibility(P,gn,1.45);
-    float a=max(.052,rough*rough);
-    vec3 white=vec3(.91,1.03,1.17)*shadow;
+    vec3 white=vec3(.86,.931,1.)*shadow;
     vec3 rim=vec3(.24,.32,.50)*ao;
-    // Low red maintenance rails illuminate the underside and reflector lips.
     vec3 low=normalize(vec3(-1.,-.28,-.62));
-    vec3 red=vec3(.44,.015,.003)*ao*exp(-.94*(P.z+1.05)*(P.z+1.05));
-    vec3 sky=mix(vec3(.019,.016,.014),vec3(.078,.11,.164),n.y*.5+.5);
-    vec3 fill=vec3(.154,.16,.165)*sat(dot(n,normalize(vec3(-.73,.44,.567))))*lit;
-    vec3 diffuse=sky*ao*ao+fill+vec3(.023,.026,.033)*baked.z+
-        sat(dot(n,key))*white+sat(dot(n,edge))*rim+sat(dot(n,low))*red;
+    vec3 red=vec3(.41,.046,.024)*ao*exp(-.94*(P.z+1.05)*(P.z+1.05));
+    vec3 work=normalize(vec3(9.,1.27,-.61)-P);
+    vec3 sky=mix(vec3(.042,.039,.036),vec3(.105,.133,.171),n.y*.5+.5);
+    vec3 fill=vec3(.176,.185,.20)*sat(dot(n,normalize(vec3(-.73,.44,.567))))*lit;
+    vec3 diffuse=sky*ao+fill+vec3(.043,.047,.055)*baked.z+
+        sat(dot(n,key))*white+sat(dot(n,edge))*rim+sat(dot(n,low))*red+
+        sat(dot(n,work))*ao*vec3(.14,.12,.091);
     vec3 glow=vec3(1.,.19,.035)*baked.w*.26;
-    vec3 rgb=base*(1.-metalness)*(diffuse+glow)+reflection*F*(.045+.955*ao*ao);
-    rgb+=spot(n,v,key,a,f0)*white+spot(n,v,edge,a,f0)*rim+spot(n,v,low,.14,f0)*red;
-    vec3 work=normalize(vec3(9.,.96,-.61)-P);
-    rgb+=spot(n,v,work,.103,f0)*ao*vec3(.82,.663,.484);
-    rgb+=base*(1.-metalness)*ao*sat(dot(n,work))*vec3(.14,.12,.091);
+    // The bay carries the full luminous strips. Use only a broad residual
+    // direct lobe here or every small bevel turns into a white point light.
+    float visible=.062+.938*ao;
+    vec3 rgb=base*(1.-conductor)*(diffuse+glow)+reflection*F*visible;
+    rgb+=spot(frame,view,key,axes,.135,f0)*white*.34+
+         spot(frame,view,edge,axes,.12,f0)*rim*.41+
+         spot(frame,view,low,axes,.19,f0)*red*.60+
+         spot(frame,view,work,axes,.119,f0)*ao*vec3(.24,.21,.18);
     if(kind==3.) rgb+=2.4*base;
     if(kind==2.) {
-        float radius=length(P.xy);
+        float radius=length(p.xy);
         float bands=.43+.18*cos(radius*223.)+1.24*exp(-radius*39.);
         rgb+=vec3(.72,.112,.006)*bands;
     }
     if(kind==1.) rgb+=vec3(.26,.039,.008)*exp(-6.*abs(P.z+1.8));
     if(code==146.)rgb+=vec3(.001,.011,.023);
+    // Fine conductor traces divide the blue collector cells. Fade out the
+    // comb as its period falls below the pixel footprint.
+    float row=(p.z+.087*p.y)*135.;
+    float footprint=fwidth(row);
+    if(code==147. && p.z<1.14){
+        float trace=(1.-smoothstep(.048,.071+footprint*.4,abs(fract(row)-.5)))
+                   *(1.-smoothstep(.19,.9,footprint));
+        rgb=rgb*vec3(.85,.775,.72)+trace*vec3(.032,.036,.036);
+    }
+    if(mirror==0. && !glass && kind==0.)rgb*=1.-obstruction(gn);
     float alpha=glass?clamp(.27+.65*grazing+dot(rgb,vec3(.33)),.24,.98):1.;
     outputColor=vec4(printLight(.89*rgb),alpha);
 }
