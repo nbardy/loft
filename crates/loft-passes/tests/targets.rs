@@ -190,3 +190,23 @@ schedule Main {
         assert!(loft_passes::compile(&src, &[]).is_err(), "accepted {invalid}");
     }
 }
+
+#[test]
+fn pass_entry_names_survive_the_wgsl_writer() {
+    let source = r"
+@vertex fn vs2() -> @builtin(position) vec4f { return vec4f(0.0); }
+@fragment fn step() -> @location(0) vec4f { return vec4f(0.5); }
+";
+    let (_, bundle) = lower(r#"
+schedule Main {
+    pass display writes [Swapchain] { draw("frame.wgsl", "vs2", "step") }
+}
+"#, &[("frame.wgsl", source)]);
+    let PassRun::RenderBundle { draws, .. } = &bundle.passes[0].run else { panic!("missing draw") };
+    let draw = &draws[0];
+    let bytes = &bundle.modules[draw.module.0 as usize].bytes;
+    let wgsl = naga::front::wgsl::parse_str(std::str::from_utf8(bytes).unwrap()).unwrap();
+    for (stage, name) in [(naga::ShaderStage::Vertex, &draw.vertex_entry), (naga::ShaderStage::Fragment, &draw.fragment_entry)] {
+        assert!(wgsl.entry_points.iter().any(|ep| ep.stage == stage && &ep.name == name));
+    }
+}

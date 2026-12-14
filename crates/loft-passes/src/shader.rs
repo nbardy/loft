@@ -2,6 +2,16 @@ use crate::{bsdf, program::{ExpressionOrigin, ShaderModule}, provenance};
 use loft_emit::naga_ir::{self, LoweredNaga};
 use loft_ir::{Bundle, Code, Diag, ModuleBlob, ModuleId, Res, ShaderTarget, Sources, Span, TableDecl, TableId};
 
+// Entry points are an ABI. Reflect the exact names Naga 30 writes, including
+// builtins (step), numeric suffixes (vs2) and collisions after sanitizing.
+// Keep this policy in sync with naga::back::wgsl::Writer::reset.
+pub(crate) fn wgsl_entries(ir: &naga::Module) -> impl Iterator<Item = String> {
+    use naga::{keywords::wgsl, proc::{CaseInsensitiveKeywordSet, NameKey, Namer}};
+    let mut names = Default::default();
+    Namer::default().reset(ir, &wgsl::RESERVED_SET, &wgsl::BUILTIN_IDENTIFIER_SET, CaseInsensitiveKeywordSet::empty(), &["__", "_naga"], &mut names);
+    (0..ir.entry_points.len()).map(move |i| names.remove(&NameKey::EntryPoint(i as _)).expect("Naga named every entry"))
+}
+
 pub(crate) fn push_module(bundle: &mut Bundle, bytes: Box<[u8]>) -> usize {
     let index = bundle.modules.len();
     bundle.modules.push(ModuleBlob { id: ModuleId(index as u32), hash: *blake3::hash(&bytes).as_bytes(), target: ShaderTarget::Wgsl, bytes });
