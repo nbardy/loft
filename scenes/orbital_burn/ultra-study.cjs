@@ -6,8 +6,8 @@ const {resolve,join}=require('node:path')
 const {pathToFileURL}=require('node:url')
 const assert=require('node:assert/strict')
 
-const frames=[21,45,67,72,79,96,110,144,184,205,215,213,230,247,258,270,298,307,315,326]
-const sheet=[21,67,79,110,205,215,247,298,315,326]
+const frames=[12,21,45,46,67,72,79,96,110,144,184,205,213,215,224,230,247,258,270,298,307,315,326]
+const sheet=[12,46,79,110,205,224,247,298,315,326]
 const out=resolve('out/serenity-ultra')
 
 async function study() {
@@ -74,7 +74,7 @@ async function study() {
         const cam=orbitCamera(f/fps,w,h)
         peakBytes=Math.max(peakBytes,table.byteLength)
         pairs+=n*512
-        for(let i=occupied+512;i<bits.length;i++)
+        for(let i=occupied+512;i<occupied+512+words*512;i++)
           for(let m=bits[i];m;m&=m-1) candidates++
         for(let j=0;j<n;j++) {
           const k=24+stride+j*8
@@ -127,25 +127,41 @@ async function study() {
     const lab=page.locator('#lab')
     await lab.click()
     await page.waitForSelector('#lab-panel:visible')
-    assert.equal(await page.locator('#lab-spawn').inputValue(),'80')
+    assert.equal(await page.locator('#lab-spawn').inputValue(),'116')
     const sync=()=>page.locator('.sync meter').evaluate(el=>el.value)
     const initial=await sync()
     await page.waitForFunction(()=>+document.querySelector('#population').textContent>300 && document.querySelector('.sync meter').value>.90,null,{timeout:45000})
     const aligned=await sync()
     const screen=page.locator('#screen')
     const box=await screen.boundingBox()
+    // Observe the lab's short stereo buffers without sending the test to speakers.
+    await page.evaluate(()=>{
+      window.audible=0
+      const start=AudioBufferSourceNode.prototype.start
+      AudioBufferSourceNode.prototype.start=function(...args) {
+        if(this.buffer.numberOfChannels===2 && this.buffer.getChannelData(0).some(x=>Math.abs(x)>.0001)) window.audible++
+        this.disconnect()
+        return start.apply(this,args)
+      }
+    })
+    await page.locator('#lab-crackle').click()
+    await page.waitForFunction(()=>window.audible>=2)
+    await page.keyboard.press('m')
+    assert.equal(await page.locator('#lab-crackle').getAttribute('aria-pressed'),'false')
     await page.locator('#lab-clocks').click()
     await page.locator('#lab-echoes').click()
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))
     images.set('lab.webp',await screen.evaluate(el=>el.toDataURL('image/webp',.95)))
-    await page.mouse.move(box.x+.08*box.width,box.y+.48*box.height)
+    // Hold the brush over the dense shaft until the next simulation tick.
+    // A long return stroke at the rim can outlast the core's recovery.
+    await page.mouse.move(box.x+.08*box.width,box.y+.5*box.height)
     await page.mouse.down()
-    for(const level of [.26,.55,.77]) {
-      await page.mouse.move(box.x+.91*box.width,box.y+level*box.height,{steps:5})
-      await page.mouse.move(box.x+.08*box.width,box.y+level*box.height,{steps:5})
-    }
+    await page.mouse.move(box.x+.50*box.width,box.y+.5*box.height,{steps:4})
+    const scattered=await page.waitForFunction(before=>{
+      const now=document.querySelector('.sync meter').value
+      return now<before-.1 && now
+    },aligned,{timeout:5000}).then(handle=>handle.jsonValue())
     await page.mouse.up()
-    const scattered=await sync()
     assert(scattered<aligned-.1,'Drag did not perturb the swarm')
     await page.waitForFunction(()=>document.querySelector('.sync meter').value>.87,null,{timeout:90000})
     console.log('Clock alignment', {initial,aligned,scattered,recovered:await sync()})
@@ -163,7 +179,7 @@ async function study() {
     await page.keyboard.press('End')
     await page.waitForFunction(()=>Number(document.querySelector('#population').textContent)>=30)
     await page.locator('#lab-reset').click()
-    assert.equal(await page.locator('#lab-spawn').inputValue(),'80')
+    assert.equal(await page.locator('#lab-spawn').inputValue(),'116')
     await page.keyboard.press('Escape')
     assert.equal(await sample(213,'retro'),reference.get(213),'Lab changed film snapshot')
     await page.goto('about:blank')

@@ -75,7 +75,7 @@ async function study(probe) {
       const count=bits[0],words=Math.ceil(count/32),occupied=8+3*(16+8*count)
       // Query the empty wake after a dense exposure using the same buffer.
       if(frame===326 && count) throw Error('Drive still populated after venting')
-      const masks=bits.subarray(occupied+512)
+      const masks=bits.subarray(occupied+512,occupied+512+words*512)
       let visits=0
       for(const mask of masks) for(let m=mask;m;m&=m-1) visits++
       const tagged=await measure(data)

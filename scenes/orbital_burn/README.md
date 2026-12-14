@@ -6,20 +6,28 @@ Download the HTML and open it locally in Chrome. It contains the ship, weather, 
 
 | Chapter | Time | What to watch |
 | --- | ---: | --- |
-| Inside | 0 s | The lens sits in the throat looking forward at the windings. Small clusters light up in succession. |
+| Inside | 0 s | The lens sits in the throat looking forward at the windings. The black core lights first. Watch the embers shed sparks and a wave of orange reach the copper windings. |
 | [Bridge](../../design_docs/screen_studies/serenity-ultra.html#bridge) | 3 s | Look through the curved glass at the seats, controls and two cyan displays. |
 | Orbit | 4.33 s | The camera cuts wide to reveal the ship and its engine against the rings. |
 | Iris | 6 s | The arms bend out, then swing on their journals. Watch light travel across the inside faces. |
-| Escape | 10.29 s | 84 sparks have crossed into the hot part of the flow by this frame. The orange streaks answer one another outside the glass. |
+| Escape | 10.29 s | 63 of the 583 active sparks have crossed into the hot part of the flow. The orange streaks answer one another outside the glass. |
 | Jump | 13 s | After a brief drop in pressure at the nozzle the pilot becomes a blue jet. The front spreads from the point of ignition. |
 
 Space toggles playback. Arrow keys step one frame. Shift with an arrow steps a second. M controls sound and F switches full screen. **Weathered** and **Chrome** switch finishes without moving the camera or resimulating the shot.
 
 ![Ten preview frames from the chamber to the jump](../../design_docs/screen_studies/cinema/serenity-ultra-sheet.webp)
 
+## Watch the ignition
+
+Choose **Inside** and press Play for the crackle. Step through frames 12, 18 and 24 for the first wave, or 42, 46 and 48 for the second. Each ember has a dark angular body, a hot fracture, a short tongue of flame and two moving chips. Their light travels across the windings. [Drag to compare the old and new chamber at frame 46](../../design_docs/screen_studies/index.html#embers).
+
+![Heat spreading from the core across the windings](../../design_docs/screen_studies/cinema/serenity-ultra-embers.webp)
+
 ## Try the firefly rule
 
-Open [**Swarm lab**](../../design_docs/screen_studies/serenity-ultra.html#swarm). The chamber starts empty. Fresh clocks arrive from eight inlets. **Spawn rate** controls the feed in fireflies per second, and **active** counts the ones still burning. The flow slows as pressure builds. Set the feed to zero and watch the chamber drain. Turn it back up to start a new generation.
+Open [**Swarm lab**](../../design_docs/screen_studies/serenity-ultra.html#swarm). Press **Crackle** or M to hear the chamber. The experiment starts empty. Eight inlets feed the chamber, with the highest concentration near the shaft. **Spawn rate** controls the feed in fireflies per second, and **active** counts the ones still burning. The flow slows as pressure builds. Set the feed to zero and watch the chamber drain. Turn it back up to start a new generation.
+
+Set **Radius** to 0.040 and press **Reset** to isolate the core. Watch the first pulse, then repeat at 0.220. A neighbor must receive the signal to carry the wave farther out. Small flashes between waves come from the embers’ own clocks.
 
 Turn **Clocks** on and drag across the chamber to scramble a patch. Watch the **In sync** meter as the neighbors recover. Switch **Nudge** off, drag again and compare. **Radius** controls how far a flash reaches, **Pull** controls how much of a neighbor’s current phase it adds, and **Echoes** sends a second, weaker signal off the glass. **Back to film** or Escape returns to the same frame. The experiment has its own clock so you can leave it running indefinitely.
 
@@ -81,12 +89,13 @@ Append `--chrome` for the polished variant, which adds a -chrome suffix. The def
 
 ## Verify the shot
 
-The first check compares synchronization with and without nudges and exercises shutdown, restart and reverse seeks across deaths. The GPU test compares direct contacts with an all-pairs calculation. It checks echo timing, gesture selection, deterministic restart, shutdown, venting and the indirect draw. The browser study checks matching pixels across scrubs, finish changes and a visit to the lab. It saves WebPs in `out/serenity-ultra/`. The final check runs the compiled WGSL on SwiftShader and compares the linear spark contributions with tile culling enabled against every emitter in the shutter. It includes an empty frame after venting.
+The first check measures how long ignition takes to reach three radii, compares synchronization with and without nudges and exercises shutdown, restart and reverse seeks across deaths. The GPU test compares direct contacts with an all-pairs calculation. It checks echo timing, gesture selection, deterministic restart, shutdown, venting and the indirect draw. The browser study checks matching pixels across scrubs, finish changes and a visit to the lab. It saves WebPs in `out/serenity-ultra/`. The ember study captures all 72 opening frames and writes color measurements and a contact sheet under `out/embers/`. Append `--before path/to/older-player.html` to compare. The final check runs the compiled WGSL on SwiftShader and compares the linear spark contributions with tile culling enabled against every emitter in the shutter. It includes an empty frame after venting.
 
 ```sh
 node tools/loft-verify/serenity-emission.cjs
 agent-build --sim --cpu-cores 2 node tools/loft-verify/serenity-swarm.cjs
 agent-build --sim --cpu-cores 2 node scenes/orbital_burn/ultra-study.cjs
+agent-build --sim --cpu-cores 2 node tools/loft-verify/serenity-embers.cjs
 agent-build --sim --cpu-cores 2 node tools/loft-verify/serenity-sparks.cjs
 ```
 

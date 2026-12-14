@@ -113,18 +113,19 @@ main.lab canvas{cursor:crosshair;touch-action:none}
 <figure><canvas id="screen" width="1200" height="520" aria-label="Fireflies light the drive, escape into orbit and ignite the booster"></canvas><canvas id="swarm-screen" width="1200" height="520" aria-hidden="true" hidden></canvas></figure>
 <section id="lab-panel" aria-label="Swarm controls" hidden>
   <div class="dials">
-    <div><label for="lab-spawn">Spawn rate <span aria-hidden="true"></span></label><input id="lab-spawn" type="range" min="0" max="140" step="1" value="80"></div>
+    <div><label for="lab-spawn">Spawn rate <span aria-hidden="true"></span></label><input id="lab-spawn" type="range" min="0" max="140" step="1" value="116"></div>
     <div><label for="lab-speed">Clock speed <span aria-hidden="true"></span></label><input id="lab-speed" type="range" min=".2" max="2" step=".05" value=".8"></div>
     <div><label for="lab-radius">Radius <span aria-hidden="true"></span></label><input id="lab-radius" type="range" min=".04" max=".35" step=".005" value=".22"></div>
     <div><label for="lab-pull">Pull <span aria-hidden="true"></span></label><input id="lab-pull" type="range" min="0" max=".1" step=".001" value=".035"></div>
   </div>
   <div class="lab-controls">
-    <p id="lab-hint">Drag to scatter the clocks. Nearby flashes pull them back in sync.</p>
+    <p id="lab-hint">The core ignites first. Drag to scatter the clocks and watch neighbors resync.</p>
     <div class="row">
       <select id="backend" aria-label="Simulation backend" title="Changing backend restarts the swarm"><option value="gpu">WebGPU</option><option value="cpu">CPU</option></select>
-      <button id="lab-nudge" aria-pressed="true" title="Let each flash advance nearby clocks">Nudge</button>
+      <button id="lab-nudge" aria-pressed="true" title="Let nearby clocks nudge one another and carry ignition outward">Nudge</button>
       <button id="lab-echoes" aria-pressed="false" title="Reflect a weaker, delayed flash from the glass">Echoes</button>
       <button id="lab-clocks" aria-pressed="false" title="Show each firefly’s progress toward its next flash">Clocks</button>
+      <button id="lab-crackle" aria-pressed="false" title="Listen to the live ignition waves (M)">Crackle</button>
       <button id="lab-reset" title="Restore the starting swarm and settings"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8a7 7 0 1 1 .5 5M3 3v5h5"/></svg>Reset</button>
     </div>
   </div>

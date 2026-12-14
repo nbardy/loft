@@ -99,7 +99,8 @@ async function study(hardware) {
           if(d<feed.radius) hits++
         }
         contacts+=hits
-        const next=a[i+8]*(1+feed.pull)**hits+feed.speed/96
+        const receptive=(a[i+10]+1/96)*feed.speed>=.15
+        const next=a[i+8]*(1+feed.pull)**(receptive?hits:0)+feed.speed/96
         check(Math.abs(b[i+8]-(next>=1?0:next))<.0001,'Wrong phase after '+hits+' flashes on '+a[i+9])
       }
       if(n===3) early=after
@@ -173,14 +174,33 @@ async function study(hardware) {
     check(coupled>.7 && control<.2,'Clock alignment '+JSON.stringify({coupled,control}))
 
     reset()
-    const flight={...feed,radius:.21,flight:true,lead:12,echoes:true}
-    await advance(12+12*96,flight)
+    // Sample the actual compacted swarm. A painted screen-space ripple
+    // would leave the first high-energy ticks in the outer bands empty.
+    const first=[0,0,0]
+    let central=0
+    for(let n=84;n<=140;n+=4) {
+      await advance(n-tick,{...feed,spawnRate:116})
+      const {sprites,count}=await sample()
+      for(let j=0;j<sprites.length;j+=12) {
+        const r=Math.hypot(sprites[j],sprites[j+1])
+        if(n===88 && r<.059) central+=1/count
+        if(sprites[j+3]<.6) continue
+        const band=r<.059?0:r>.226?2:r>.105 && r<.175?1:-1
+        if(band>=0 && !first[band]) first[band]=n
+      }
+    }
+    check(central>.15 && first[0]>=88 && first[1]>first[0] && first[2]>first[1] && first[2]>=104,
+      'Invalid core launch '+JSON.stringify({central,first}))
+
+    reset()
+    const flight={...feed,spawnRate:116,radius:.21,flight:true,lead:42,echoes:true}
+    await advance(42+12*96,flight)
     const charged=await sample()
     await advance(2*96,flight)
     const vented=await sample()
     check(charged.count>0 && charged.pressure>0 && charged.opening>0,'Launch vessel did not charge')
     check(!vented.count && vented.power===1 && vented.pressure<charged.pressure,'Launch did not vent')
-    return {adapter:{architecture,vendor,description},contacts,echoChanges,changed,coupled,control,maxAlignmentError,
+    return {adapter:{architecture,vendor,description},contacts,echoChanges,changed,coupled,control,maxAlignmentError,central,first,
       population:{live:full.count,drained:empty.count,fresh:fresh.count},
       launch:{before:charged.count,after:vented.count,pressure:[charged.pressure,vented.pressure]}}
   } finally {device.destroy()}

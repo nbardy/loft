@@ -2,12 +2,12 @@
 # WebGPU zero-initializes the resident tables on creation.
 struct Word { value: u }
 struct Dial { value: v4 }
-struct StateRow { draw: v4, stats: v4, drive: v4, port: v4, starboard: v4, spill: v4, supply: v4, clock: v4 }
+struct StateRow { draw: v4, stats: v4, drive: v4, port: v4, starboard: v4, spill: v4, supply: v4, clock: v4, pilot: v4, rings: v4 }
 struct FlyRow { pos: v4, velocity: v4, clock: v4, orbit: v4, flow: v4, path: v4, links: v4, mirror: v4 }
 struct SpriteRow { pos: v4, velocity: v4, clock: v4 }
 schedule Main {
   table(Dials, row: Dial, capacity: 260)
-  table(Vessel, row: StateRow, capacity: 2)
+  table(Vessel, row: StateRow, capacity: 1)
   table(Flies, row: FlyRow, capacity: 3072)
   table(Inbox, row: Word, capacity: 98304)
   table(Cells, row: Word, capacity: 4096)

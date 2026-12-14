@@ -6,6 +6,29 @@
   const spawnRate=$('lab-spawn'), speed=$('lab-speed'), radius=$('lab-radius'), pull=$('lab-pull')
   const nudge=$('lab-nudge'), echoes=$('lab-echoes'), clocks=$('lab-clocks')
   const pressed=el=>el.getAttribute('aria-pressed')==='true'
+  const crackle=$('lab-crackle')
+  let pickup=null, lastSound=-Infinity, sequence=0
+  function silence() {
+    crackle.setAttribute('aria-pressed',false)
+    if(!pickup) return
+    const old=pickup
+    pickup=null
+    old.gain.setTargetAtTime(0,audio.currentTime,.004)
+    setTimeout(()=>old.disconnect(),80)
+  }
+  crackle.onclick=async()=>{
+    if(pressed(crackle)) {silence();return}
+    crackle.setAttribute('aria-pressed',true)
+    try {
+      await enableAudio()
+      if(!exploring || !pressed(crackle) || pickup) return
+      pickup=audio.createGain()
+      pickup.connect(audio.destination)
+    } catch(e) {
+      silence()
+      $('lab-hint').textContent='Audio unavailable. '+e.message
+    }
+  }
   const dials=[
     [spawnRate,x=>x+' / s'], [speed,x=>x.toFixed(2)+' Hz'],
     [radius,x=>x.toFixed(3)], [pull,x=>(100*x).toFixed(1)+'%']
@@ -30,7 +53,7 @@
     pull.disabled=!active
     echoes.disabled=!active
     $('lab-hint').textContent=warning+(active && +pull.value>0
-      ?'Drag to scatter the clocks. Nearby flashes pull them back in sync.'
+      ?'The core ignites first. Drag to scatter the clocks and watch neighbors resync.'
       :'Drag to scatter the clocks. Without a nudge, each keeps its own time.')
   }
   for(const [el] of dials) el.oninput=configure
@@ -43,7 +66,9 @@
     chamber=gpu?null:makeChamber()
     gpu?.reset()
     camera=null
-    update(0,0)
+    lastSound=-Infinity
+    sequence=0
+    update(0,0,0)
     previous=performance.now()
     debt=tick=0
   }
@@ -88,6 +113,7 @@
   }
   backend.onchange=switchBackend
   $('lab-reset').onclick=()=>{
+    silence()
     for(const [el] of dials) el.value=el.defaultValue
     for(const el of [nudge,echoes,clocks]) el.setAttribute('aria-pressed',el===nudge)
     configure()
@@ -134,7 +160,7 @@
   screenCanvas.addEventListener('pointerleave',()=>{if(pointer===null) brush=null})
   screenCanvas.addEventListener('click',e=>{if(exploring)e.stopImmediatePropagation()},true)
 
-  function annotate({phases,motes}) {
+  function annotate({phases,motes,light}) {
     const ctx=screen2d, tau=Math.PI*2, show=pressed(clocks)
     let x=0,y=0
     ctx.save()
@@ -162,9 +188,16 @@
     }
     ctx.restore()
     // Circular mean length stays high across the 1 → 0 phase wrap.
-    update(motes.length/8,phases.length?Math.hypot(x,y)/phases.length:0)
+    update(motes.length/8,phases.length?Math.hypot(x,y)/phases.length:0,light)
   }
-  function update(count,alignment) {
+  function update(count,alignment,light) {
+    if(pickup && count && light>.001 && !document.hidden && audio.currentTime-lastSound>=.092) {
+      lastSound=audio.currentTime
+      const grain=audio.createBufferSource()
+      grain.buffer=liveCrackle(audio,light,++sequence)
+      grain.connect(pickup)
+      grain.start()
+    }
     $('population').textContent=count
     meter.value=alignment
     $('lab-sync').textContent=count ? Math.round(100*meter.value)+'%' : '—'
@@ -209,6 +242,7 @@
       release()
       clearBrush()
       screenCanvas.setAttribute('aria-label',filmLabel)
+      silence()
       leaveLab()
     }
     main.classList.toggle('lab',open)
@@ -218,6 +252,7 @@
   }
   if(location.hash==='#swarm') ready.then(()=>button.click())
   document.addEventListener('keydown',e=>{
+    if(exploring && e.code==='KeyM' && !e.repeat && !e.metaKey && !e.altKey && !e.ctrlKey) crackle.click()
     if(exploring && e.key==='Escape') {button.click();button.focus()}
   })
 })()

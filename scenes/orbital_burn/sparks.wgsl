@@ -40,8 +40,7 @@ fn intakeLight(rd:vec3f)->vec3f {
     let row=min(510.999,atan2(length(xy),rd.z)/.00245);
     let j=u32(row)*2048u+(u32(u*2048.)&2047u);
     let metal=mix(unpack4x8unorm(Chamber[j]),unpack4x8unorm(Chamber[j+2048u]),fract(row)).rgb;
-    let flux=.48+1.37*sq(chamberLight(xy));
-    let tint=metal*vec3f(flux,.36+.56*flux,.52+.27*flux);
+    let tint=intakeTint(metal,row,chamberLight(xy),unpack4x8unorm(Swarm[6]));
     return tint*tint*.62;
 }
 var<private> quartzShift:vec3f;
@@ -62,26 +61,40 @@ fn firelight(uv:vec2f,rd:vec3f,depth:f32,region:f32)->vec3f {
     for(var k=0u;k<words;k++) {
         var mask=Swarm[start+k];
         while mask!=0u {
-            let j=16u+(32u*k+firstTrailingBit(mask))*8u;
+            let slot=32u*k+firstTrailingBit(mask);
+            let j=16u+slot*8u;
             mask&=mask-1u;
+            let energy=driveValue(j+3u);
+            if energy<=0. {continue;}
             let lava=driveValue(j+7u);
             let origin=eye+select(vec3f(0.),quartzShift,glass && lava==0.);
             let delta=vec3f(driveValue(j),driveValue(j+1u),driveValue(j+2u))-origin;
             let z=dot(delta,cam.front);
             if z<.02 {continue;}
-            let energy=driveValue(j+3u);
-            // The baseline glow belongs only to a live mote. A zero-energy
-            // streak must also be black when a neighbor keeps its tile active.
-            if energy<=0. {continue;}
-            let tail=-vec3f(driveValue(j+4u),driveValue(j+5u),driveValue(j+6u))*(.019+(.073+.049*energy)*lava);
+            let tag=Swarm[occupied+512u+words*512u+slot];
+            let id=f32(tag);
+            if burn.x<3. {
+                let centerPx=project(cam.eye+delta)*size.y*vec2f(1,-1);
+                let r=coalRadius(size.y/(z*cam.tangent),id,size.y/520.);
+                let offset=(uv*size.y*vec2f(1,-1)-centerPx)/r;
+                if dot(offset,offset)>169. {continue;}
+                let axis=coalAxis(centerPx,id,burn.x);
+                let q=vec2f(dot(axis,offset),dot(vec2f(-axis.y,axis.x),offset));
+                if q.x < -4. || q.x>12. || abs(q.y)>6. {continue;}
+                let fire=coalColor(q,r,energy,id,burn.x);
+                light+=fire*fire*1.85;
+                continue;
+            }
+            let seed=fract(id*.618034);
+            let trail=.019+(.073+.049*energy)*lava*(.26+.74*seed);
+            let tail=-vec3f(driveValue(j+4u),driveValue(j+5u),driveValue(j+6u))*trail;
             // Evaluate on the image plane. A ray-distance radius grows
             // off axis and would cross tile boundaries in the wide macro.
             let offset=delta-z*plane;
             let end=delta+tail;
             let side=end*(z/max(.001,dot(end,cam.front)))-delta;
-            let core=(.00235+.0036*energy)*(.76+.96*sqrt(flyPressure)+.45*lava);
-            let blur=select(0.,.011*abs(.44-z),burn.x<3.0);
-            let radius2=sq(core)+sq(blur)+sq(.57*pixelAngle()*z);
+            let core=(.00365+.0009*energy)*(.92+.37*sqrt(flyPressure)+.46*lava);
+            let radius2=sq(core)+sq(.57*pixelAngle()*z);
             // Minimize distance plus a cost for age. This also regularizes
             // the tail when projected velocity vanishes at a turning point.
             let s=saturate(-dot(offset,side)/(dot(side,side)+3.*radius2));
@@ -91,9 +104,17 @@ fn firelight(uv:vec2f,rd:vec3f,depth:f32,region:f32)->vec3f {
             let q=dot(d,d)/radius2;
             if q>25. {continue;}
             let power=min(2.54*energy,.12+1.16*energy)*(1.-.93*s*s)*select(1.,.81,behind)*sq(core)/radius2;
-            let fire=mix(vec3f(.96,1.,.31),vec3f(1.,.088,.003),lava);
-            let heat=mix(vec3f(1.,1.,.61),vec3f(1.,.52,.075),lava);
-            light+=power*(6.*heat*exp(-q*(2.24+1.7*s)-2.*s*s)+fire*(.66*exp(-q*.58)+.048*exp(-q*.135)));
+            var split=0.;
+            if lava>0. {
+                let beat=fract(burn.x*(2.9+1.8*seed)+13.*seed);
+                let shard=select(-1.,1.,(tag&1u)!=0u)*(.66+beat*2.7);
+                let across=dot(cross(d,side),cam.front)*inverseSqrt(radius2*(dot(side,side)+3.*radius2));
+                split=lava*(1.-beat)*exp(-2.6*sq(across-shard)-82.*sq(s-.13-.57*beat));
+            }
+            let fire=vec3f(1.,.048,.001);
+            let heat=vec3f(1.,(.09+.24*energy+.12*lava)*(1.-.67*s),.008+.038*energy);
+            let hot=exp(-q*(2.24+1.7*s)-4.2*s*s)+1.68*split;
+            light+=power*(6.*heat*hot+fire*(.58*exp(-q*.72)+.026*exp(-q*.16)));
         }
     }
     return light;

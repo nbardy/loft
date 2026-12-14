@@ -16,7 +16,7 @@ node scenes/orbital_burn/sound.js drive.wav
 
 | Seconds | Sound |
 | --- | --- |
-| 0–3 | The close pickup follows the roll inside the vessel. Local bursts of light excite a pair of glass resonances. |
+| 0–3 | The close pickup follows the roll inside the vessel. Each flash makes a short crackle. Local bursts of light excite a pair of glass resonances. |
 | 0–6 | The motor pulse peaks at 0.85 s and every 2.1 s thereafter. A 36.71 Hz motor drives the first harmonic group. Air above the fundamental widens with each cycle. |
 | 6–10.5 | Four opposing pairs of vanes release 116 ms apart. Each motor slows near its stop. The latches settle between 9.782 and 10.232 s. |
 | 9–12.55 | As sparks escape, the glass response shortens and gives way to a brief spray. Rising partials draw together over increasing airflow. Both delayed returns fall away with the drive. |
@@ -26,16 +26,14 @@ node scenes/orbital_burn/sound.js drive.wav
 
 ## How the flashes drive the sound
 
-The score reads the same 96 Hz trajectories as the picture. The pickup tracks each firefly by ID and detects its brightness crossing 0.65. Retiring a neighbor can change the row containing this firefly without creating a false onset. At least two nearby flashes in the preceding 105 ms must reinforce it. Only the strongest such group within 125 ms on either side excites the glass. That keeps a chain of replies audible as a single gesture. Emission and arrival share the same frame on the hull pickup.
+The score reads the same 96 Hz trajectories as the picture. The pickup tracks each firefly by ID and detects its brightness crossing 0.65. Retiring a neighbor can change the row containing this firefly without creating a false onset. Each crossing starts a 40 ms grain on the same stereo pickup as the glass. ID and tick set its brightness, level and sub-tick onset, keeping a simultaneous wave from sounding like a single digital click. The attack takes 0.25 ms. A sharp initial crack decays into a quieter spray that lasts longer and reaches higher frequencies outside the throat. The flash count within two ticks on either side reduces each grain's energy in a crowd. This leaves the other instruments at their original gain.
+
+For the glass, at least two nearby flashes in the preceding 105 ms must reinforce it. Only the strongest such group within 125 ms on either side excites the glass. That keeps a chain of replies audible as a single gesture. Emission and arrival share the same frame on the hull pickup.
 
 A few milliseconds of filtered turbulence drive two damped modes near 1.09 and 2.68 kHz. Pressure and position shift both modes. The lens orientation controls the stereo balance, and the wide orbit attenuates the pickup. The last groups enter the same delay lines and pre-ignition fade as the motor.
 
 ## Verification
 
-The 18-second preview contains 432 pictures and a stereo AAC track at 48 kHz. Measurements below use the decoded signal. The mono column averages left and right before computing RMS. The ignition rises by 52 dB from the hush in mono.
+Measure the decoded 48 kHz stereo mix across the chamber (0–3 s), hush (12.55–12.95 s) and ignition (13–14.3 s). Compare mono RMS and channel peaks, then listen for distinct short attacks as the wave spreads and a clean break before ignition. The final scale uses one gain for the full 18 seconds, targeting a sample peak of 0.825 before encoding.
 
-| Cue | Seconds | Mono RMS in dBFS | Peak across both channels in dBFS |
-| --- | --- | ---: | ---: |
-| Chamber | 0–3 | −25.86 | −12.91 |
-| Hush | 12.55–12.95 | −66.09 | −50.57 |
-| Ignition | 13–14.3 | −14.03 | −1.73 |
+In the generated 16-bit WAV, the mono RMS was 0.05091 inside the chamber, 0.00050 during the hush and 0.19946 at ignition. The left and right peaks were 0.8226 and 0.8250. The mix measured −20.6 LUFS integrated and −1.7 dBTP. The crest factor was 12.9 dB over the opening, 12.0 dB over the jump and 19.2 dB over the whole film, which includes the hush. The decoded AAC preview peaked at −1.8 dBTP. A listening pass on the final mix remains open. In Swarm lab, **Crackle** or M enables a separate live pickup. It follows the total light in the existing meter updates, at most ten updates per second on WebGPU. Each update scatters up to 22 grains across 100 ms. This keeps the particle data on the GPU. The film uses exact per-ember onsets from the recorded swarm.

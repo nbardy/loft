@@ -29,7 +29,7 @@ schedule Main {
       form: "../serenity/form.wgsl", finish: "../serenity/finish.wgsl",
       transport: "../../stdlib/render/field_transport.wgsl",
       sampling: "../../stdlib/sampling/pmj02.wgsl", adaptive: "../../stdlib/sampling/adaptive_film.wgsl",
-      quality: policy, polish: polish, camera: "camera.wgsl", sparks: "sparks.wgsl", planet: "planet.wgsl", wake: "wake.wgsl", settings: take)
+      quality: policy, polish: polish, camera: "camera.wgsl", ember: "ember.wgsl", sparks: "sparks.wgsl", planet: "planet.wgsl", wake: "wake.wgsl", settings: take)
   }
   film_present(0.184)
 }
