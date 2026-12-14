@@ -268,7 +268,7 @@ struct Batch<'a> {
     encoder: &'a mut wgpu::CommandEncoder,
     timer: Option<&'a wgpu::QuerySet>,
     timestamp_start: u32,
-    pending: Option<(u16, Pass)>,
+    pending: Option<(u16, Pass, bool)>,
     report: FrameRecord,
     stamp_error: bool,
 }
@@ -285,20 +285,34 @@ impl<'a> Batch<'a> {
         }
     }
     fn flush(&mut self) {
-        if let Some((wave, pass)) = self.pending.take() {
+        if let Some((wave, pass, required)) = self.pending.take() {
             let stamps = self.stamps();
-            self.report.timestamp_required.push(pass.timestamp_required());
+            self.report.timestamp_required.push(required);
             self.report.commands += pass.record(self.encoder, stamps);
             self.report.stages.push(wave.to_string());
         }
     }
     fn push(&mut self, wave: u16, pass: Pass) {
-        let pass = match &mut self.pending {
-            Some((w, current)) if *w == wave => match current.append(pass) { Ok(()) => return, Err(pass) => pass },
-            Some(_) | None => pass,
-        };
+        let required = pass.timestamp_required();
+        let pass = if let Some((w, current, live)) = &mut self.pending {
+            // Dispatches are ordered within a compute pass. Without a timer we
+            // can share the encoder across waves, retaining the logical stages.
+            // A separate Metal encoder per wave loses the device on long chains.
+            if *w != wave && self.timer.is_none() && matches!((&*current, &pass), (Pass::Compute(_), Pass::Compute(_))) {
+                self.report.stages.push(w.to_string());
+                self.report.timestamp_required.push(*live);
+                *w = wave;
+                *live = false;
+            }
+            if *w == wave {
+                match current.append(pass) {
+                    Ok(()) => { *live |= required; return; }
+                    Err(pass) => pass,
+                }
+            } else { pass }
+        } else { pass };
         self.flush();
-        self.pending = Some((wave, pass));
+        self.pending = Some((wave, pass, required));
     }
 }
 

@@ -74,7 +74,9 @@ schedule Main {{
         let report = runner
             .encode_compute(id, &mut enc, 0.0, FrameOptions::default())
             .unwrap();
-        assert_eq!(report.stages.len(), usize::from(n));
+        assert_eq!(report.commands, u32::from(n));
+        assert_eq!(report.stages, (0..n).map(|wave| wave.to_string()).collect::<Vec<_>>());
+        assert_eq!(report.timestamp_required, vec![true; usize::from(n)]);
         gpu.queue.submit([enc.finish()]);
 
         for name in ["State", "Trace"] {
