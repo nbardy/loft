@@ -17,19 +17,35 @@ fn stock_grain(uv:vec2f,spacing:vec2f,height:f32,fp:f32)->vec4f {
     return vec4f(keep*height*(2.*jet.x-1.),keep*scale*(2.*jet.yz),lost);
 }
 
-// A chart can span many identical tiles. Break their phase with two
-// smooth, non-periodic offsets. Keep the deformation gradient with the
-// coordinates. Using only the offset makes highlights slide across pits.
-// Include weathered_coat.wgsl for wear_detail. XY is an unrolled surface.
+// Adapt Continuum's triangular sampling to isotropic pits on an unrolled
+// chart. At half-period spacing a patch ends before its own tile repeats.
+// Neighbouring triangles share vertex keys. Squaring their weights keeps
+// each cluster local without introducing a hard transition between patches.
+// Include weathered_coat.wgsl. Keep directed tool marks in their own chart.
 fn wear_chart(uv:vec2f,period:f32,fp:f32)->WearDetail {
-    let q=uv*(2.13/period);
-    let x=noised2(q+vec2f(7.8,29.));
-    let y=noised2(q+vec2f(14.,-.65));
-    let j=mat2x2f(vec2f(1,0)+.19*vec2f(x.y,y.y),vec2f(0,1)+.19*vec2f(x.z,y.z));
-    let scale2=.5*(dot(j[0],j[0])+dot(j[1],j[1]));
-    let st=uv+(.19/2.13)*period*(vec2f(x.x,y.x)-.5);
-    var d=wear_detail(vec3f(st,0),vec3f(0,0,1),period,fp*sqrt(scale2));
-    d.slope=vec3f(transpose(j)*d.slope.xy,0.);
-    d.variance*=scale2;
-    return d;
+    let q=uv/period;
+    let grid=2.*vec2f(q.x-.577350269*q.y,1.154700538*q.y);
+    let cell=vec2i(floor(grid));
+    let f=fract(grid);
+    let upper=f.x+f.y>1.;
+    let corner=select(vec2i(0),vec2i(1),upper);
+    let b=vec3f(abs(1.-f.x-f.y),select(f,1.-f,upper));
+    let w=b*b/dot(b,b);
+    let lod=clamp(log2(max(1.,fp*(512./period))),0.,9.);
+    var sum=vec4f(0.);
+    for(var i=0u;i<3u;i++){
+        let side=select(vec2i(1,0),vec2i(0,1),i==2u);
+        let id=bitcast<vec2u>(cell+select(side,corner,i==0u));
+        let h=hash_u(hash_u(id.x^0x9e3779b9u)^id.y);
+        let shift=vec2f(vec2u(h&65535u,h>>16u))/65536.;
+        let angle=6.283185307*rnd(h);
+        let x=vec2f(cos(angle),sin(angle));
+        let rotation=mat2x2f(x,vec2f(-x.y,x.x));
+        let t=wear_sample(rotation*q+shift,lod);
+        // Pull back each mean before mixing. Rotation preserves the raw
+        // squared length. Subtracting per-patch means would lose spread.
+        sum+=w[i]*vec4f(transpose(rotation)*t.xy,t.zw);
+    }
+    let lip=min(1.,5.8*length(sum.xy))*(1.-sum.w);
+    return WearDetail(vec3f(sum.xy,0.),max(0.,sum.z-dot(sum.xy,sum.xy)),sum.w,lip);
 }
