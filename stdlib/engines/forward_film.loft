@@ -12,8 +12,8 @@ target Film6: rgba16f view * 0.015625
 target Film7: rgba16f view * 0.0078125
 target Film8: rgba16f view * 0.00390625
 
-pub schedule forward_film(PlateA, PlateB, SceneDepth, Lens, Developed) {
-  pass resolve_exposures reads [PlateA, PlateB] writes [Film0] {
+pub schedule forward_film(plate_a, plate_b, scene_depth, lens, developed) {
+  pass resolve_exposures reads [plate_a, plate_b] writes [Film0] {
     draw("../post/forward_film.wgsl", "screen", "resolve", vertices: 3, cull: none)
   }
   pass film_mip_1 reads [Film0] writes [Film1] {
@@ -40,7 +40,7 @@ pub schedule forward_film(PlateA, PlateB, SceneDepth, Lens, Developed) {
   pass film_mip_8 reads [Film0, Film7] writes [Film8] {
     draw("../post/forward_mip.wgsl", "screen", "reduce", vertices: 3, cull: none, source: "Film7", level: 8)
   }
-  pass develop_film reads [Lens, SceneDepth, Film0, Film1, Film2, Film3, Film4, Film5, Film6, Film7, Film8] writes [Developed] {
+  pass develop_film reads [lens, scene_depth, Film0, Film1, Film2, Film3, Film4, Film5, Film6, Film7, Film8] writes [developed] {
     draw("../post/forward_film.wgsl", "screen", "develop", vertices: 3, cull: none)
   }
 }

@@ -1,5 +1,7 @@
 # Serenity under inspection
 
+For the current fitted mesh on WebGPU see [the Loft lighting notes](fitted-lighting.md) and [the live camera study](../../design_docs/screen_studies/serenity-loft.html). The WebGL sections below describe the earlier control renders.
+
 Follow the raised spine from the pilot’s glass to the engine collar. Give the high shoulder the strongest sweep of light.
 In orbit, tip the camera across the dorsal plates so the two pods separate in depth.
 Let the near pod cross the limb. Leave the nose clear of the brightest cloud bank.

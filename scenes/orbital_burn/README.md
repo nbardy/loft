@@ -2,7 +2,7 @@
 
 ## Run the fitted Loft scene
 
-Download [Serenity in Loft](../../design_docs/screen_studies/serenity-loft.html) and open it locally with Chrome and WebGPU. **Watch film** plays the 18-second weathered flight with its recorded stereo score. **Inspect frame in 3D** replays the simulation through the selected tick and returns to the uncompressed live camera. The main **Play** control advances on wall time and can skip displayed frames when the GPU is busy. It preserves all intermediate simulation ticks. Live playback is silent.
+Download [Serenity in Loft](../../design_docs/screen_studies/serenity-loft.html) and open it locally with Chrome and WebGPU. **Watch film** plays the 18-second weathered flight with its recorded stereo score. **Inspect frame in 3D** replays the simulation through the selected tick and returns to the uncompressed live camera. The main **Play** control advances on wall time and can skip displayed frames when the GPU is busy. It preserves all intermediate simulation ticks. Live playback is silent. Select **Preview · 960** for a 960 × 416 working view with the same passes and two four-sample projections. **Film · 2400** restores full resolution. Switching grids reloads the camera at the selected time and resets lens and firefly adjustments.
 
 **Orbit** at 10.25 s, **Rivets**, **Cockpit**, **Wash**, **Rex** and **Hangar** share a single [Loft schedule](fitted.loft). Drag to orbit, scroll to dolly or double-click a surface to focus. Choose **Gear** and adjust **Light & lens → Retract**. Switch **Beauty** to **Normals** or **Roughness** and compare the same surface at different distances. Use **Ignition** to try a clock as low as 0.01 Hz or a neighbor radius as small as 0.002 in hull coordinates. A settings change restarts the seeded simulation and replays to the selected time. The clock control governs the inner swarm. Escaped coals keep their faster clock.
 
@@ -32,6 +32,14 @@ For a full movie repeat the export command until all 864 frames are saved. An op
 On Apple Metal, the native 2400 × 1040 PNG and Chrome 159 WebGPU capture differed by **0.000053** of one RGB8 code value on average. Three backward and forward seeks in Chrome reproduced identical uncompressed pixels. Against the earlier lossless WebGL frame the native mean absolute channel difference was **1.46** and the 95th percentile was **5**. The arm pose and rest-space wear are visible local differences. These figures cover one time and one machine. They measure agreement before video compression. They say nothing about frame rate or path tracing accuracy.
 
 Use `uv run --script tools/loft-verify/serenity-compare.py --reference PATH` with an earlier top-down RGBA or lossless PNG to regenerate `compare.html`, crop sheets and measurements. [Flight](../../design_docs/screen_studies/cinema/serenity-loft-flight.webp) · [Close-ups](../../design_docs/screen_studies/cinema/serenity-loft-views.webp) · [Channels](../../design_docs/screen_studies/cinema/serenity-loft-controls.webp)
+
+### How to keep the film and close-ups together
+
+The [software preview](https://github.com/nbardy/loft/commit/65e3d6ea) became the [movie source](https://github.com/nbardy/loft/commit/3f4692aa). The [orbital study](https://github.com/nbardy/loft/commit/0f4da982) added a separate WebGL renderer. [Moving that inspection mesh into the film](https://github.com/nbardy/loft/commit/b5b5335e) shared the geometry but left the browser drawing it in WebGL. A matching silhouette alone could never verify which renderer ran.
+
+For a new close-up, add a camera in [framing.js](framing.js). Keep changes to the physical part in the asset generator and changes to its light response in the shaders used by [fitted.loft](fitted.loft). Keep the chart on the resting metal as a hinge moves. For a finish another model can use, pair the [stock packer](../../stdlib/materials/pack_alloy.js) with the [WGSL reader](../../stdlib/materials/rolled_alloy.wgsl). Keep paint identifiers and emitter positions with the ship.
+
+After a change, rebuild the assets and bundle. Compare **Beauty**, **Normals** and **Roughness** at the new camera and at **Orbit**. Check the bundle hash in the recording and verify that **Inspect frame in 3D** returns the original uncompressed pixels. The [viewer check](../../tools/loft-verify/serenity-loft-show.cjs) exercises this after changing cameras, materials and firefly clocks.
 
 ## Earlier player and WebGL studies
 

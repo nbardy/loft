@@ -5,24 +5,24 @@ struct Dial { value: v4 }
 struct StateRow { draw: v4, stats: v4, drive: v4, port: v4, starboard: v4, spill: v4, supply: v4, clock: v4, pilot: v4, rings: v4 }
 struct FlyRow { pos: v4, velocity: v4, clock: v4, orbit: v4, flow: v4, path: v4, links: v4, mirror: v4, strike: v4 }
 struct SpriteRow { pos: v4, velocity: v4, clock: v4, strike: v4 }
-pub schedule swarm_tick(Dials, Vessel, Sprites) {
-  table(Dials, row: Dial, capacity: 261)
-  table(Vessel, row: StateRow, capacity: 1)
+pub schedule swarm_tick(dials, vessel, sprites) {
+  table(dials, row: Dial, capacity: 261)
+  table(vessel, row: StateRow, capacity: 1)
   table(Flies, row: FlyRow, capacity: 3072)
   table(Inbox, row: Word, capacity: 98304)
   table(Cells, row: Word, capacity: 4096)
-  table(Sprites, row: SpriteRow, capacity: 3072)
+  table(sprites, row: SpriteRow, capacity: 3072)
 
-  pass feed reads [FrameUniform, Dials] writes [Vessel, Flies, Inbox, Cells] {
+  pass feed reads [FrameUniform, dials] writes [vessel, Flies, Inbox, Cells] {
     dispatch("swarm.wgsl", "feed", 64)
   }
-  pass drift reads [FrameUniform, Dials] writes [Vessel, Flies, Inbox, Cells] {
+  pass drift reads [FrameUniform, dials] writes [vessel, Flies, Inbox, Cells] {
     dispatch("swarm.wgsl", "drift", 48)
   }
-  pass signal reads [FrameUniform, Dials] writes [Vessel, Flies, Inbox, Cells] {
+  pass signal reads [FrameUniform, dials] writes [vessel, Flies, Inbox, Cells] {
     dispatch("swarm.wgsl", "signal", 48)
   }
-  pass collect reads [FrameUniform, Dials] writes [Vessel, Flies, Sprites] {
+  pass collect reads [FrameUniform, dials] writes [vessel, Flies, sprites] {
     dispatch("swarm.wgsl", "collect", 1)
   }
 }

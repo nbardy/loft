@@ -1,6 +1,8 @@
 # A freighter in two eras
 
-[Play Serenity Ultra](serenity-ultra.html) · [Open Swarm lab](serenity-ultra.html#swarm) · [Original Orbital Burn](orbital.html) · [Flight study and bake instructions](../../scenes/orbital_burn/README.md)
+**[Watch and inspect Serenity in Loft](serenity-loft.html)** · [Build the flight](../../scenes/orbital_burn/README.md#run-the-fitted-loft-scene) · [Earlier WebGL player](serenity-ultra.html) · [Original swarm lab](serenity-ultra.html#swarm) · [Original Orbital Burn](orbital.html)
+
+Open the downloaded file in Chrome. Choose **Watch film**, pause at the bank over the planet and press **Inspect frame in 3D**. Drag to orbit. Try **Cockpit**, **Wash** or **Rivets** to inspect the same mesh at close range. The [flight and inspection views](cinema/serenity-loft-views.webp) use the [fitted mesh schedule](../../scenes/orbital_burn/fitted.loft). The still studies below use separate models.
 
 [Open the local gallery](index.html) · [Render graph](cinema.json) · [Retro build](retro.md) · [Modern build](modern.md) · [Portrait](portrait.md) · [Reference log](REFERENCES.md)
 

@@ -43,7 +43,7 @@ async function connect(browser,html) {
   const route='/'+randomUUID()+'/'
   let frame,error
   page.on('pageerror',e=>{error=e})
-  page.on('console',msg=>{if(msg.type()==='error') console.error(msg.text().slice(0,600))})
+  page.on('console',msg=>{if(msg.type()==='error'||msg.text().startsWith('Frame ')) console.error(msg.text().slice(0,600))})
   const server=createServer(async(req,res)=>{
     if(req.url==='/favicon.ico')return res.writeHead(204).end()
     if(req.method==='GET' && req.url===route) {
@@ -54,12 +54,21 @@ async function connect(browser,html) {
         +req.headers['content-length']!==width*height*4) return res.writeHead(404).end()
     const {input,hashes}=frame
     try {
-      const sum=createHash('sha256')
+      // One pipe write per frame. Waiting on every 64 KiB fragment stalls
+      // the renderer behind hundreds of unrelated scheduling decisions.
+      const packet=Buffer.allocUnsafe(width*height*4)
+      const begin=Date.now()
+      let offset=0
       for await(const data of req) {
-        sum.update(data)
-        if(!input.write(data)) await once(input,'drain')
+        packet.set(data,offset)
+        offset+=data.length
       }
-      hashes.push(sum.digest('hex'))
+      assert.equal(offset,packet.length)
+      const ready=Date.now()
+      if(!input.write(packet)) await once(input,'drain')
+      hashes.push(hash(packet))
+      frame.receive+=ready-begin
+      frame.write+=Date.now()-ready
       frame.next++
       if(frame.next%fps===0) console.log('Captured',frame.next,'of',frames)
       res.writeHead(204).end()
@@ -91,28 +100,43 @@ async function connect(browser,html) {
     const done=once(encoder,'close').then(([code])=>assert.equal(code,0,'Video encoder failed'))
     encoder.stdin.on('error',()=>server.closeAllConnections())
     const hashes=[]
-    frame={next:first,input:encoder.stdin,hashes}
+    frame={next:first,input:encoder.stdin,hashes,receive:0,write:0}
     try {
+      let drained
       const stream=page.evaluate(async({first,chunk,fps,width,height})=>{
         const studio=await window.loftReady
         const target=document.createElement('canvas')
         target.width=width
         target.height=height
         const ctx=target.getContext('2d',{alpha:false,willReadFrequently:true})
+        let render=0,readback=0,wait=0,pending
         for(let i=first;i<first+chunk;i++) {
+          const start=performance.now()
           let pixels
           await studio.render({view:'Flight',time:i/fps,finish:0},canvas=>{
             if(canvas.width!==width || canvas.height!==height) throw Error('Unexpected flight dimensions')
             // WebGPU can retire a canvas once the current task yields.
+            const read=performance.now()
             ctx.drawImage(canvas,0,0)
             pixels=ctx.getImageData(0,0,width,height).data
+            readback+=performance.now()-read
           })
           if(!pixels) throw Error('Missing flight frame '+i)
-          const response=await fetch(String(i),{method:'POST',body:pixels})
-          if(!response.ok)throw Error('Rejected frame '+i+' '+await response.text())
+          const captured=performance.now()
+          render+=captured-start
+          // A Blob keeps binary pixels out of the DevTools request payload.
+          // Allow one upload to overlap the following draw, preserving order.
+          if(pending)await pending
+          wait+=performance.now()-captured
+          pending=fetch(String(i),{method:'POST',body:new Blob([pixels])}).then(async response=>{
+            if(!response.ok)throw Error('Rejected frame '+i+' '+await response.text())
+          })
+          if((i+1)%12===0)console.log('Frame',i+1,'cumulative ms (render including readback, readback, upload wait)',Math.round(render),Math.round(readback),Math.round(wait))
         }
-      },{first,chunk,fps,width,height}).then(()=>encoder.stdin.end())
+        await pending
+      },{first,chunk,fps,width,height}).then(()=>{drained=Date.now();encoder.stdin.end()})
       await Promise.all([stream,done])
+      console.log('Receive, pipe and hash, encoder flush ms',frame.receive,frame.write,Date.now()-drained)
       if(error)throw error
       assert.equal(hashes.length,chunk)
       assert(new Set(hashes).size>1,'Static flight segment at '+first)
@@ -128,7 +152,7 @@ async function connect(browser,html) {
 
 async function main() {
   const html=read(index)
-  const browser=await chromium.launch({channel:'chrome',headless:true})
+  const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-gpu']})
   const reel=[],sources=[]
   let session,added=0
   try {
