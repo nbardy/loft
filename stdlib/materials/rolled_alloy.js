@@ -146,12 +146,10 @@ function pressedGrain() {
   return {su,sv,pigment,rough}
 }
 
-function uploadStock(gl) {
+function* stockMips() {
   // The material mips contain residual slope variance. A hardware average
   // of the final roughness or normalized normals loses that information.
-  const table=rolledStock(),grain=pressedGrain(),T=gl.TEXTURE_2D_ARRAY
-  gl.bindTexture(T,gl.createTexture())
-  gl.texStorage3D(T,9,gl.RGBA8,256,256,3)
+  const table=rolledStock(),grain=pressedGrain()
   const clamp=x=>Math.min(255,Math.max(0,Math.round(x)))
   for(let level=0,start=0,n=256;level<=8;start+=n*n,n>>=1,level++){
     const row=new Uint8Array(12*n*n)
@@ -162,7 +160,20 @@ function uploadStock(gl) {
         row[k+2]=clamp(128+255*stock.pigment[j]);row[k+3]=clamp(255*stock.rough[j])
       }
     }
+    yield row
+  }
+}
+rolledStock.mips=stockMips
+
+function uploadStock(gl) {
+  const T=gl.TEXTURE_2D_ARRAY
+  gl.bindTexture(T,gl.createTexture())
+  gl.texStorage3D(T,9,gl.RGBA8,256,256,3)
+  let level=0
+  for(const row of stockMips()){
+    const n=256>>level
     gl.texSubImage3D(T,level,0,0,0,n,n,3,gl.RGBA,gl.UNSIGNED_BYTE,row)
+    level++
   }
   gl.texParameteri(T,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
   const aniso=gl.getExtension('EXT_texture_filter_anisotropic')

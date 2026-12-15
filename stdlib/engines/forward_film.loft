@@ -1,0 +1,46 @@
+# Two 4x MSAA exposures, one single-sample window depth and one lens row
+# (exposure, channel, signed CoC intercept and slope in pixels). Developed
+# stores display sRGB in a float attachment, ready for display-space overlays.
+# The widest glare lobe reaches level 7.4, so keep both bracketing levels.
+target Film0: rgba16f view
+target Film1: rgba16f view * 0.5
+target Film2: rgba16f view * 0.25
+target Film3: rgba16f view * 0.125
+target Film4: rgba16f view * 0.0625
+target Film5: rgba16f view * 0.03125
+target Film6: rgba16f view * 0.015625
+target Film7: rgba16f view * 0.0078125
+target Film8: rgba16f view * 0.00390625
+
+pub schedule forward_film(PlateA, PlateB, SceneDepth, Lens, Developed) {
+  pass resolve_exposures reads [PlateA, PlateB] writes [Film0] {
+    draw("../post/forward_film.wgsl", "screen", "resolve", vertices: 3, cull: none)
+  }
+  pass film_mip_1 reads [Film0] writes [Film1] {
+    draw("../post/forward_mip.wgsl", "screen", "reduce", vertices: 3, cull: none, source: "Film0", level: 1)
+  }
+  pass film_mip_2 reads [Film0, Film1] writes [Film2] {
+    draw("../post/forward_mip.wgsl", "screen", "reduce", vertices: 3, cull: none, source: "Film1", level: 2)
+  }
+  pass film_mip_3 reads [Film0, Film2] writes [Film3] {
+    draw("../post/forward_mip.wgsl", "screen", "reduce", vertices: 3, cull: none, source: "Film2", level: 3)
+  }
+  pass film_mip_4 reads [Film0, Film3] writes [Film4] {
+    draw("../post/forward_mip.wgsl", "screen", "reduce", vertices: 3, cull: none, source: "Film3", level: 4)
+  }
+  pass film_mip_5 reads [Film0, Film4] writes [Film5] {
+    draw("../post/forward_mip.wgsl", "screen", "reduce", vertices: 3, cull: none, source: "Film4", level: 5)
+  }
+  pass film_mip_6 reads [Film0, Film5] writes [Film6] {
+    draw("../post/forward_mip.wgsl", "screen", "reduce", vertices: 3, cull: none, source: "Film5", level: 6)
+  }
+  pass film_mip_7 reads [Film0, Film6] writes [Film7] {
+    draw("../post/forward_mip.wgsl", "screen", "reduce", vertices: 3, cull: none, source: "Film6", level: 7)
+  }
+  pass film_mip_8 reads [Film0, Film7] writes [Film8] {
+    draw("../post/forward_mip.wgsl", "screen", "reduce", vertices: 3, cull: none, source: "Film7", level: 8)
+  }
+  pass develop_film reads [Lens, SceneDepth, Film0, Film1, Film2, Film3, Film4, Film5, Film6, Film7, Film8] writes [Developed] {
+    draw("../post/forward_film.wgsl", "screen", "develop", vertices: 3, cull: none)
+  }
+}

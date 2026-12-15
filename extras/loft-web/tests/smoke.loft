@@ -1,0 +1,9 @@
+target Four: rgba16f view msaa 4
+target Far: depth32f view msaa 4
+struct Counter { value: u }
+schedule Main {
+  table(Tracked, row: Counter, capacity: 1)
+  pass increment reads [FrameUniform] writes [Tracked] { dispatch("inc.wgsl", "inc", 1) }
+  pass triangle reads [Tracked] writes [Four, Far] { draw("smoke.wgsl", "vs", "triangle") }
+  pass output reads [Four] writes [Swapchain] { draw("smoke.wgsl", "vs", "display", vertices: 3) }
+}

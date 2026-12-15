@@ -35,6 +35,8 @@ struct Options {
     aov: Aov,
     engine: Option<String>,
     live: Vec<(String, f32)>,
+    tables: Vec<(String, PathBuf)>,
+    preroll: Option<(String, u32)>,
     view: Option<String>,
     max_build: Option<f64>,
     max_frame: Option<f64>,
@@ -46,10 +48,20 @@ impl Options {
         let required = |value: Option<String>, opt: &str| value.ok_or_else(|| Failure::Usage(format!("{opt} is required")));
         let out = PathBuf::from(required(flag(&mut args, "--out")?, "--out")?);
         let positive = |s: &str| s.parse::<u32>().ok().filter(|x| *x > 0);
-        let size = flag(&mut args, "--size")?.map_or(Ok((1280, 800)), |value| {
-            value.split_once('x').and_then(|(w, h)| Some((positive(w)?, positive(h)?)))
-                .ok_or_else(|| Failure::Usage("--size requires positive WxH dimensions".into()))
-        })?;
+        let size = super::model_size(&mut args)?;
+        let mut tables = Vec::new();
+        while let Some(pair) = flag(&mut args, "--table")? {
+            let (name, file) = pair.split_once('=').filter(|(n, f)| !n.is_empty() && !f.is_empty())
+                .ok_or_else(|| Failure::Usage("--table requires NAME=FILE.bin".into()))?;
+            if tables.iter().any(|(n, _)| n == name) {
+                return Err(Failure::Usage(format!("duplicate table {name}")));
+            }
+            tables.push((name.to_owned(), PathBuf::from(file)));
+        }
+        let preroll = flag(&mut args, "--preroll")?.map(|pair| {
+            pair.split_once('=').and_then(|(name, count)| Some((name.to_owned(), positive(count)?)))
+                .ok_or_else(|| Failure::Usage("--preroll requires PASS=COUNT with a positive count".into()))
+        }).transpose()?;
         let finite = |value: String, option: &str| value.parse::<f64>().ok().filter(|x| x.is_finite() && *x >= 0.0)
             .ok_or_else(|| Failure::Usage(format!("{option} requires a nonnegative finite number")));
         let samples = flag(&mut args, "--samples")?.map_or(Ok(1), |s| positive(&s).ok_or_else(|| Failure::Usage("--samples requires a positive count".into())))?;
@@ -70,7 +82,7 @@ impl Options {
         if scene.starts_with('-') || !start.is_finite() {
             return Err(Failure::Usage("expected a scene path and finite frame times".into()));
         }
-        Ok(Self { scene: scene.into(), out, size, samples, start, aov, engine, live, view, max_build, max_frame })
+        Ok(Self { scene: scene.into(), out, size, samples, start, aov, engine, live, tables, preroll, view, max_build, max_frame })
     }
 }
 
@@ -118,6 +130,28 @@ pub(crate) fn run(args: &[String], set: &[(String, f64)]) -> Result<(), Failure>
     }
     let loaded = Loaded::with_aov(&g, &program, opts.size, None, opts.aov).map_err(Failure::Device)?;
     for (word, value) in live { loaded.set_param_word(word, value).map_err(Failure::Usage)?; }
+    for (name, path) in &opts.tables {
+        let decl = program.compute.tables.get(name).and_then(|id| program.compute.bundle.tables.get(id.0 as usize))
+            .ok_or_else(|| Failure::Usage(format!("unknown input table {name}")))?;
+        let bytes = std::fs::read(path).map_err(|e| Failure::Usage(format!("{}: {e}", path.display())))?;
+        let stride = decl.stride_bytes as usize;
+        if stride == 0 || bytes.is_empty() || !bytes.len().is_multiple_of(stride) || bytes.len()/stride > decl.capacity as usize {
+            return Err(Failure::Usage(format!("{name} needs 1..={} whole {stride}-byte rows", decl.capacity)));
+        }
+        loaded.write_table(name, 0, &bytes).map_err(Failure::Device)?;
+    }
+    if let Some((pass, count)) = &opts.preroll {
+        let waves = loaded.pass_waves();
+        let hits: Vec<_> = waves.iter().filter(|(n, _, _)| n == pass).collect();
+        let [(_, end, _)] = hits.as_slice() else {
+            return Err(Failure::Usage(format!("--preroll needs a unique pass name, got {pass}")));
+        };
+        // The indicated prefix advances resident state. The final frame still runs once in full.
+        let omit: Vec<_> = waves.iter().filter_map(|(_, w, _)| (w > end).then_some(*w)).collect();
+        for _ in 0..*count {
+            loaded.try_frame_omitting(&g, opts.start, opts.samples, &omit).map_err(Failure::Device)?;
+        }
+    }
     if let Some(ms) = loaded.stats.load_bake_gpu_ms {
         println!("load bake and mips {ms:.3} ms GPU, {} dispatches", loaded.stats.load_bake_commands);
     }

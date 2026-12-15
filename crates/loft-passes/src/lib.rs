@@ -231,4 +231,4 @@ pub mod quant;
 pub mod telemetry;
 #[path = "bundle.rs"]
 mod renderer_bundle;
-pub mod bundle { pub use super::renderer_bundle::{Options, SEGMENT_TILE_SIDE, lower, lower_program, lower_twin, parameters, replacement}; }
+pub mod bundle { pub use super::renderer_bundle::{Options, Prepared, SEGMENT_TILE_SIDE, lower, lower_program, lower_twin, parameters, replacement}; }

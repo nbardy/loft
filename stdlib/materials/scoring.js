@@ -1,6 +1,6 @@
 // A periodic height die. Units below are texels. The same signed cut
 // drives the surface slope, the dulled floor and the burnished burr.
-function uploadScoring(gl) {
+function scoringDie() {
   const n=2048, mask=n-1
   const height=new Float32Array(n*n), data=new Float32Array(n*n*4)
   let seed=16831
@@ -81,6 +81,12 @@ function uploadScoring(gl) {
     const v=.5*(height[at(x,y+1)]-height[at(x,y-1)])
     data[i]=u;data[i+1]=v;data[i+2]=u*u+v*v
   }
+  return data
+}
+if(typeof module!=='undefined')module.exports=scoringDie
+
+function uploadScoring(gl) {
+  const data=scoringDie(),n=2048
   // These are linear moments, so hardware filtering, including between
   // mip levels, conserves the integrated slope energy of a fine incision.
   const target=gl.TEXTURE_2D
