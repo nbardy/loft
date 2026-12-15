@@ -54,7 +54,7 @@ footer section{justify-self:start}
 <button data-view="Approach">Approach</button><button data-view="Overhead">Overhead</button><button data-view="Aft">Aft</button><button data-view="Glass">Glass</button><button data-view="Dorsal">Dorsal</button><button data-view="Keel">Keel</button>
 <button data-view="Collar">Collar</button><button data-view="Rivets">Rivets</button><button data-view="Turbine">Turbine</button>
 <button data-view="Radiator">Radiator</button><button data-view="Hatch">Hatch</button><button data-view="Cells">Cells</button><button data-view="Shuttle">Shuttle</button><button data-view="Intake">Intake</button><button data-view="Cowl">Cowl</button>
-<button data-view="Registry">Registry</button><button data-view="Bridge">Bridge</button><button data-view="Canopy">Canopy</button><button data-view="Deck">Deck</button><button data-view="Console">Console</button><button data-view="Aisle">Aisle</button><button data-view="Wash">Wash</button><button data-view="Panel">Panel</button><button data-view="Pilot">Pilot</button><button data-view="Scope">Scope</button><button data-view="Gauges">Gauges</button>
+<button data-view="Registry">Registry</button><button data-view="Bridge">Bridge</button><button data-view="Canopy">Canopy</button><button data-view="Deck">Deck</button><button data-view="Console">Console</button><button data-view="Aisle">Aisle</button><button data-view="Wash">Wash</button><button data-view="Rex">Rex</button><button data-view="Panel">Panel</button><button data-view="Pilot">Pilot</button><button data-view="Scope">Scope</button><button data-view="Gauges">Gauges</button>
 <button data-view="Wing">Wing</button><button data-view="Socket">Socket</button></nav>
 <nav aria-label="Finish"><button data-finish="0">Weathered</button><button data-finish="1">Chrome</button></nav>
 <section aria-label="Lighting">
@@ -102,7 +102,7 @@ window.orbitReady=(async()=>{
     const c=Math.cos(pose.roll),s=Math.sin(pose.roll)
     enqueue({yaw:pose.yaw-c*dx-s*dy,pitch:cap(pose.pitch+c*dy-s*dx,-1.52,1.52),view:''})
   }
-  function zoom(d){enqueue({size:cap(pose.size*Math.exp(d),pose.near<.25?.014:.045,9.5),view:''})}
+  function zoom(d){enqueue({size:cap(pose.size*Math.exp(d),pose.near<.002?.004:pose.near<.25?.014:.045,9.5),view:''})}
   // Start each view in its selected light until the visitor moves the
   // sun or chooses an orbit. Then hold that setting across camera cuts.
   let fixed={}

@@ -35,21 +35,25 @@ const scoreHash = createHash('sha256').update(read(out+'/score.wav')).digest('he
 const transfer=require('./transfer.cjs')(require('./mesh.js')())
 write(out+'/transfer.bin',transfer)
 const embed = v=>gzipSync(v,{level:3}).toString('base64')
-const dockBeta=beta ? {
-  transfer:embed(orbit.inspectionTransfer(0,0)),
+const passes=beta?[[0,0]]:require('./pose.js').stops
+const fitted=orbit.inspectionTransfer(0,0,passes)
+const dockBeta={
+  transfer:embed(fitted.subarray(0,fitted.length/passes.length)),
   stock:text('../../stdlib/materials/rolled_alloy.glsl'),
   weather:text('../../stdlib/materials/weathered_coat.glsl'),
   light:text('../../stdlib/materials/metal_light.glsl'),
   instruments:text('instruments.glsl')
-} : undefined
-const data = 'const data = '+JSON.stringify({scoreHash,dockBeta,
+}
+const flight=beta?undefined:{
+  source:orbit.shaders(),light:embed(orbit.packLighting(fitted))
+}
+const data = 'const data = '+JSON.stringify({scoreHash,dockBeta,flight,
   bay:['dock-light.glsl','bay.glsl','inspection.vert','inspection.frag','apron.frag'].map(text),transfer:embed(transfer),weather:embed(rgb),program:embed(JSON.stringify({plan,slots,pairs:text('pairs.wgsl')})),
   swarm:embed(JSON.stringify({plan:swarm,draw:text('ember.wgsl')+text('lantern.wgsl')}))})
 const scripts = ['weather','fireflies','sparks','../../stdlib/audio/spatial/propagation','sound','horizon','mesh','pose','../../stdlib/materials/rolled_alloy','hull','preview','webgpu','player','swarm-gpu','lab','gear','hangar'].map(name=>text(name+'.js'))
-if(beta){
-  scripts.unshift(...orbit.fittings.map(name=>text(name+'.js')),
-    'const fittings=['+orbit.fittings.join(',')+']',text('../../stdlib/materials/weathered_coat.js'))
-}
+scripts.unshift(...orbit.fittings.map(name=>text(name+'.js')),
+  'const fittings=['+orbit.fittings.join(',')+']',text('../../stdlib/materials/weathered_coat.js'))
+if(flight)scripts.unshift(...['../../stdlib/materials/scoring','coals','orbit','fitted'].map(name=>text(name+'.js')))
 const html = text('theater.html').replace('<!--FILM-->',()=>[data,...scripts].map(js=>'<script>\n'+js+'\n</script>').join('\n'))
 write(out+'/index.html',html)
 console.log(out+'/index.html',Buffer.byteLength(html),'bytes')

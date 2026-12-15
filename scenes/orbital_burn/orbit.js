@@ -1,23 +1,24 @@
-// An orbitable exposure from the flight. Pose, emitter IDs and first two
-// diffuse bounces stay fixed while the eye, key and reactor can move.
+// The lab holds one pose. The film animates the same assembly, interpolating
+// two-sided bounce and resolving sun visibility again as the arms move.
 function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
   const {sin,cos,max}=Math
   const charts=[],mesh=retroMesh(charts,...fittings),{vertex,faces,ranges}=mesh,n=vertex.length/11
   const posed=new Float32Array(n*6)
   poseHull(vertex,ranges,opening,posed,pressure)
-  const a=new Float32Array(n*21),step=n*10
-  if(transfer.length!==step)throw Error('Wrong pose bake')
+  const step=n*10,stops=poseHull.stops
+  const moving=transfer.length===step*stops.length
+  if(!moving && transfer.length!==step)throw Error('Wrong pose bake')
+  const paint=new Float32Array(n*5),light=new Uint8Array(transfer.length)
   for(let i=0;i<n;i++){
-    const base=21*i
-    a.set(posed.subarray(i*6,i*6+6),base)
-    for(let j=6;j<=10;j++)a[base+j]=vertex[11*i+j]/(j<9?255:1)
-    for(let side=0;side<2;side++){
-      const k=i*10+5*side
-      // The transfer stores the square root of irradiance.
-      const sample=(j,p)=>(transfer[k+j]/255)**p
-      for(let j=0;j<4;j++)a[base+11+side*4+j]=sample(j,j===0?1:2)
-      a[base+19+side]=sample(4,2)
+    for(let j=0;j<5;j++)paint[5*i+j]=vertex[11*i+j+6]/(j<3?255:1)
+  }
+  // Present two contiguous RGBA attributes and one RG pair to WebGL.
+  for(let j=0;j<transfer.length;j+=10){
+    for(let k=0;k<4;k++){
+      light[j+k]=transfer[j+k]
+      light[j+4+k]=transfer[j+5+k]
     }
+    light[j+8]=transfer[j+4];light[j+9]=transfer[j+9]
   }
   if(charts.length!==2*n)throw Error("Wrong plate chart count")
   const glass=faces.findIndex(i=>i>=ranges.at(-1).start)
@@ -43,10 +44,33 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
   const sky=program(screen,source.sky+`
     in vec2 uv;out vec4 color;
     uniform vec3 forwardAxis,rightAxis,upAxis;
-    uniform vec2 extent;
+    uniform vec2 extent,offsetNDC;
+    uniform vec3 eye;
+    uniform float jet,plumeTime;
+    vec3 plume(vec3 ray,float x){
+      vec2 delta=vec2(x,-.033)-eye.xy;
+      float z=dot(delta,ray.xy)/max(.0001,dot(ray.xy,ray.xy));
+      float d=-.445-eye.z-ray.z*z;
+      if(d<0. || z<0.)return vec3(0.);
+      // The stream widens between compression cells. Advect the small
+      // variations past the nozzle in hull space to avoid a painted bar.
+      vec2 radial=delta-ray.xy*z;
+      float radius=.054+.039*d;
+      if(dot(radial,radial)>radius*radius*16.)return vec3(0.);
+      float cell=cos(29.*log(1.+d)-.7*plumeTime)*exp(-.91*d);
+      float flow=lsNoise(vec3(radial*24.,7.*(d-1.25*plumeTime)+x));
+      float spread=radius*(.91+.11*cell+.34*(flow-.5));
+      float r2=dot(radial,radial)/(spread*spread);
+      float core=exp(-3.*r2)*(1.-.65*cell)*(.47+flow);
+      float flame=exp(-.84*r2)*(.1+.37*flow);
+      return exp(-1.47*d)*(vec3(1.84,.87,.38)*core+vec3(.95,.26,.041)*flame);
+    }
     void main(){
-      vec2 q=(2.*uv-1.)*extent;
-      color=vec4(orbitSky(normalize(forwardAxis+q.x*rightAxis+q.y*upAxis),0.),1.);
+      vec2 q=(2.*uv-1.-offsetNDC)*extent;
+      vec3 ray=normalize(forwardAxis+q.x*rightAxis+q.y*upAxis);
+      vec3 c=orbitSky(ray,0.);
+      if(jet>0.)c+=jet*(plume(ray,-1.214)+plume(ray,1.214));
+      color=vec4(c,1.);
     }`)
   const shadow=program(`
     layout(location=0) in vec3 position;
@@ -61,16 +85,53 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
   const post=program(screen,source.lens+'\n'+source.resolve)
   const vao=gl.createVertexArray()
   gl.bindVertexArray(vao)
-  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer())
-  gl.bufferData(gl.ARRAY_BUFFER,a,gl.STATIC_DRAW)
+  function buffer(data,usage=gl.STATIC_DRAW){
+    const b=gl.createBuffer()
+    gl.bindBuffer(gl.ARRAY_BUFFER,b)
+    gl.bufferData(gl.ARRAY_BUFFER,data,usage)
+    return b
+  }
+  function attribute(id,count,stride,offset,byte=false){
+    gl.enableVertexAttribArray(id)
+    gl.vertexAttribPointer(id,count,byte?gl.UNSIGNED_BYTE:gl.FLOAT,byte,stride,offset)
+  }
+  const geometry=buffer(posed,moving?gl.DYNAMIC_DRAW:gl.STATIC_DRAW)
+  attribute(0,3,24,0);attribute(1,3,24,12)
+  buffer(paint)
+  attribute(2,3,20,0);attribute(3,2,20,12)
+  const baked=buffer(light)
+  function station(id,index){
+    const offset=step*index
+    attribute(id,4,10,offset,true)
+    attribute(id+1,4,10,offset+4,true)
+    attribute(id+2,2,10,offset+8,true)
+  }
+  station(4,0);station(8,moving?1:0)
+  let lower=0
+  const hinges=ranges.filter(r=>r.hinge)
+  const firstHinge=hinges[0].start*6,lastHinge=hinges.at(-1).end*6
+  function advance(drive){
+    if(!moving)throw Error('Missing moving light bake')
+    const {opening,pressure}=drive
+    // Only the arm vertices move. Do not stream the entire cockpit at 48 Hz.
+    poseHull(vertex,hinges,opening,posed,pressure)
+    gl.bindBuffer(gl.ARRAY_BUFFER,geometry)
+    gl.bufferSubData(gl.ARRAY_BUFFER,firstHinge*4,posed.subarray(firstHinge,lastHinge))
+    let index=0
+    while(index+2<stops.length && opening>stops[index+1][0])index++
+    if(index!==lower){
+      gl.bindBuffer(gl.ARRAY_BUFFER,baked)
+      station(4,index);station(8,index+1)
+      lower=index
+    }
+    gl.useProgram(hull)
+    gl.uniform1f(at(hull,'phase'),(opening-stops[index][0])/(stops[index+1][0]-stops[index][0]))
+    gl.uniform1f(at(hull,'instant'),drive.time)
+    gl.uniform4fv(at(hull,'coals[0]'),coalLights(drive))
+    lastSun=null
+  }
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer())
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(faces),gl.STATIC_DRAW)
-  let start=0
-  for(const [i,count] of [3,3,3,2,4,4,2].entries()){
-    gl.enableVertexAttribArray(i)
-    gl.vertexAttribPointer(i,count,gl.FLOAT,false,84,start*4)
-    start+=count
-  }
   gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer())
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(charts),gl.STATIC_DRAW)
   gl.enableVertexAttribArray(7)
@@ -135,7 +196,27 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
   // evaluation four times. A device may expose HDR only at one sample.
   const formats=[...gl.getInternalformatParameter(R,hdr,gl.SAMPLES)]
   const samples=max(0,...formats.filter(k=>k<=4 && gl.getInternalformatParameter(R,D,gl.SAMPLES).includes(k)))
-  let w=0,h=0,depthFB,lastSun,lastCrop
+  const motes=moving?flightEmbers(gl,program):null
+  let w=0,h=0,depthFB,lastSun,lastCrop,pair
+  function accumulation(){
+    const combine=program(screen,`
+      in vec2 uv;out vec4 result;
+      uniform highp sampler2D first,second;
+      void main(){
+        ivec2 p=ivec2(gl_FragCoord.xy);
+        result=.5*(texelFetch(first,p,0)+texelFetch(second,p,0));
+      }`)
+    gl.useProgram(combine)
+    return {combine,targets:[7,8].map((unit,i)=>{
+      gl.uniform1i(at(combine,i?'second':'first'),unit)
+      const tex=texture(unit,gl.NEAREST)
+      gl.texImage2D(T,0,hdr,w,h,0,gl.RGBA,gl.HALF_FLOAT,null)
+      const fb=gl.createFramebuffer()
+      gl.bindFramebuffer(F,fb)
+      gl.framebufferTexture2D(F,C,T,tex,0);check('Film exposure')
+      return fb
+    })}
+  }
   function resize(){
     if(w===gl.canvas.width&&h===gl.canvas.height)return
     w=gl.canvas.width;h=gl.canvas.height
@@ -175,6 +256,7 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
     Console:{yaw:-3.07153,pitch:0.39268,roll:0.085,range:0.185542,size:0.22,aim:[0.109,0.424,1.917],near:0.0025,aperture:0.012,exposure:1.46},
     Aisle:{yaw:-0.11413,pitch:0.01178,roll:-0.045,range:0.254674,size:0.28,aim:[0.017,0.446,1.723],near:0.0025,aperture:0.018,exposure:1.24},
     Wash:{yaw:-0.08314,pitch:-0.08286,roll:-0.009,range:0.048332,size:0.069,aim:[0.055,0.402,2.023],near:0.001,aperture:0.026,exposure:1.17},
+    Rex:{yaw:-.36,pitch:.097,roll:-.052,range:.0168,size:.014,aim:[.0545,.405,2.025],near:.0007,aperture:.005,exposure:1.21},
     Pilot:{yaw:3.28,pitch:.802,roll:.147,range:.136,size:.133,aim:[.061,.381,1.980],near:.0035,aperture:.043},
     Panel:{yaw:3.14159,pitch:.555,roll:0,range:.149,size:.181,aim:[0,.383,1.980],near:.004,aperture:.029},
     Scope:{yaw:3.136,pitch:.918,roll:.14,range:.109,size:.094,aim:[-.061,.375,1.974],near:.0035,aperture:.054},
@@ -201,7 +283,8 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
     const {aim,range,pass,finish,sun,power,exposure}=pose
     // Window depth = A - B/d. A pilot sits closer than the exterior
     // near plane. Keep contact shadows, lens and focus on the same scale.
-    const depthA=25.25/(25.25-pose.near),depthB=pose.near*depthA
+    const far=Math.max(25.25,range+6)
+    const depthA=far/(far-pose.near),depthB=pose.near*depthA
     const [fwd,side,vertical]=axes(pose)
     const eye=aim.map((v,i)=>v-range*fwd[i])
     const size=pose.size*max(1,1.46*h/w)/(2*range)
@@ -230,6 +313,7 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
     const project=axis=>snap*Math.round(axis.reduce((s,v,i)=>s+v*center[i],0)/snap)
     const crop=close?[project(a),project(b),scale]:[0,0,0]
     gl.bindVertexArray(vao)
+    if(pose.drive)advance(pose.drive)
     gl.enable(gl.DEPTH_TEST)
     function cast(fb,window){
       gl.bindFramebuffer(F,fb);gl.viewport(0,0,SD,SD)
@@ -238,19 +322,28 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
       gl.uniform3fv(at(shadow,'shadowWindow'),window)
       opaque()
     }
-    if(lastSun!==sun){
+    if(!pose.skyOnly&&lastSun!==sun){
       cast(keyFB,[0,0,1]);lastSun=sun;lastCrop=null
     }
     if(close&&(!lastCrop||crop.some((x,i)=>x!==lastCrop[i]))){
       cast(closeFB,crop);lastCrop=crop
     }
     gl.viewport(0,0,w,h)
-    for(const p of [sky,depth,hull]){
+    // MSAA alone has a single shading location. Offset the full projection
+    // twice for subpixel gloss, then average linear HDR before glare or film.
+    const two=pose.final && !pose.skyOnly
+    if(two)pair??=accumulation()
+    if(pose.drive&&!pose.skyOnly)motes.upload(pose.drive)
+    const programs=[sky,depth,hull]
+    if(motes)programs.push(motes.program)
+    for(const p of programs){
       gl.useProgram(p)
       gl.uniform3fv(at(p,'rightAxis'),side)
       gl.uniform3fv(at(p,'upAxis'),vertical)
       gl.uniform3fv(at(p,'forwardAxis'),fwd)
       gl.uniform3fv(at(p,'eye'),eye)
+      gl.uniform1f(at(p,'jet'),pose.jet||0)
+      gl.uniform1f(at(p,'plumeTime'),pose.drive?.time||0)
       gl.uniform2f(at(p,'depthAB'),depthA,depthB)
       gl.uniform2f(at(p,'extent'),size*w/h,size)
       gl.uniform3fv(at(p,'sunDir'),key)
@@ -258,6 +351,7 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
       gl.uniform1i(at(p,'cityLights'),pose.world)
       gl.uniform1f(at(p,'planetCos'),pose.world?.56:.49)
     }
+    gl.useProgram(hull)
     gl.uniformMatrix3fv(at(hull,'sunFrame'),false,sunFrame)
     gl.uniform3fv(at(hull,'shadowWindow'),crop)
     gl.uniform1f(at(hull,'detail'),detail)
@@ -265,21 +359,40 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
     gl.uniform1f(at(hull,'power'),power)
     gl.uniform1f(at(hull,'polished'),finish)
     gl.uniform1i(at(hull,'channel'),pass)
-    gl.bindFramebuffer(F,depthFB);gl.clear(gl.DEPTH_BUFFER_BIT)
-    gl.useProgram(depth);opaque()
-    // Focus through clear windows. The luminous chamber still has
-    // its own optical depth and the full glazing pass is drawn below.
-    if(pose.aperture>0&&!pass)gl.drawElements(gl.TRIANGLES,windshield-glass,gl.UNSIGNED_INT,glass*4)
-    gl.bindFramebuffer(F,drawFB)
-    gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
-    if(!pass){gl.disable(gl.DEPTH_TEST);gl.useProgram(sky);quad()}
-    gl.enable(gl.DEPTH_TEST);gl.useProgram(hull);opaque()
-    // The glass shader returns premultiplied emitted and reflected light.
-    gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)
-    gl.drawElements(gl.TRIANGLES,faces.length-glass,gl.UNSIGNED_INT,glass*4)
-    gl.disable(gl.BLEND);gl.disable(gl.DEPTH_TEST)
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,resolveFB)
-    gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.COLOR_BUFFER_BIT,gl.NEAREST)
+    for(let i=0;i<(two?2:1);i++){
+      const jitter=two?(i===0?-1:1):0
+      for(const p of programs){
+        gl.useProgram(p)
+        gl.uniform2f(at(p,'offsetNDC'),.5*jitter/w,.25*jitter/h)
+      }
+      if(!pose.skyOnly){
+        gl.enable(gl.DEPTH_TEST)
+        gl.bindFramebuffer(F,depthFB);gl.clear(gl.DEPTH_BUFFER_BIT)
+        gl.useProgram(depth);opaque()
+        // Clear windows still focus on the cabin. The bulb has optical depth.
+        if(pose.aperture>0&&!pass)gl.drawElements(gl.TRIANGLES,windshield-glass,gl.UNSIGNED_INT,glass*4)
+      }
+      gl.bindFramebuffer(F,drawFB)
+      gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
+      if(!pass){gl.disable(gl.DEPTH_TEST);gl.useProgram(sky);quad()}
+      if(!pose.skyOnly){
+        gl.enable(gl.DEPTH_TEST);gl.useProgram(hull);opaque()
+        gl.enable(gl.BLEND)
+        // Opaque ribs occlude both populations. Quartz attenuates only
+        // the resident population. Escaping droplets stay in front.
+        if(motes)motes.draw(false,vao,h,2*size)
+        gl.useProgram(hull);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)
+        gl.drawElements(gl.TRIANGLES,faces.length-glass,gl.UNSIGNED_INT,glass*4)
+        if(motes)motes.draw(true,vao,h,2*size)
+        gl.disable(gl.BLEND);gl.disable(gl.DEPTH_TEST)
+      }
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,two?pair.targets[i]:resolveFB)
+      gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.COLOR_BUFFER_BIT,gl.NEAREST)
+    }
+    if(two){
+      gl.bindFramebuffer(F,resolveFB)
+      gl.useProgram(pair.combine);quad()
+    }
     gl.bindFramebuffer(F,null)
     gl.activeTexture(gl.TEXTURE3)
     gl.generateMipmap(T)
@@ -319,7 +432,7 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
     const roll=Math.atan2(-project(east),project(north))
     return {aim,yaw,pitch,roll,range,size:pose.size*range/pose.range,view:''}
   }
-  return {gl,render,pixels,samples,instant,focus}
+  return {gl,render,pixels,samples,instant,focus,triangles:faces.length/3}
 }
 
 // One two-sided ray on a click. The same posed triangles carry the glass,

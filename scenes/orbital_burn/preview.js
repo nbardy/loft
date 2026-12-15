@@ -149,8 +149,26 @@ function makeTrackingPlate(w,h) {
 
 function makePreview(canvas,weather,transfer) {
   let track
-  const ctx=canvas.getContext('2d',{alpha:false})
   const horizon=makeHorizon(weather), drawHull=makeCourier(transfer)
+  return composeFlight(canvas,(ctx,t,c,ramp)=>{
+    horizon(ctx,t,c)
+    if(t>8.2 && t<12.65) {
+      track??=makeTrackingPlate(canvas.width,canvas.height)
+      const jet=ramp(8.2,9.55,t)*(1-ramp(11.45,12.65,t))
+      track(ctx,c,.58*jet,jet)
+    }
+    if(t<14.48){
+      ctx.save()
+      ctx.globalAlpha=Math.min(1,(14.48-t)/.18)
+      drawHull(ctx,t,c)
+      ctx.restore()
+    }
+  })
+}
+
+// The aperture, camera, shock front and score share one clock across backends.
+function composeFlight(canvas,exterior) {
+  const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true})
   const {sin,cos,exp,min,max,PI,sqrt}=Math
   function glow([x,y],rx,ry,alpha,rgb='64,166,255') {
     if (alpha<.002) return
@@ -301,12 +319,14 @@ function makePreview(canvas,weather,transfer) {
     ctx.putImageData(gas,0,0)
     ctx.save()
     ctx.globalCompositeOperation='screen'
+    // Streak lengths and flare radii are in the original 520-line gate.
+    const gate=h/520
     const speed=ramp(.12,.47,age)*(1-ramp(.66,1.31,age))
     if(speed>0) {
       const rand=i=>{const x=sin(i*34.453)*3298.477; return x-Math.floor(x)}
       for(let i=0;i<310;i++){
-        const a=i*2.39996, d=rand(i)*510+(age-.65)*(270+rand(i+1)*520)
-        if(d<40)continue
+        const a=i*2.39996, d=gate*(rand(i)*510+(age-.65)*(270+rand(i+1)*520))
+        if(d<40*gate)continue
         const length=rand(i+4)*.21*d,dx=cos(a),dy=sin(a)
         const px=limit[0]+d*dx,py=limit[1]+d*dy
         const g=ctx.createLinearGradient(px,py,px+length*dx,py+length*dy)
@@ -314,20 +334,20 @@ function makePreview(canvas,weather,transfer) {
         g.addColorStop(.83,'rgba(181,199,255,'+.69*speed*rand(i+8)**4+')')
         g.addColorStop(1,'rgba(222,233,255,0)')
         ctx.strokeStyle=g
-        ctx.lineWidth=.34+.82*rand(i+3)
+        ctx.lineWidth=gate*(.34+.82*rand(i+3))
         ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(px+length*dx,py+length*dy);ctx.stroke()
       }
     }
-    const size=min(1,7.5/nozzle[2])
+    const size=gate*min(1,7.5/nozzle[2])
     glow(nozzle,148*size,136*size,.65*power,'255,128,33')
     glow(nozzle,49*size,43*size,.87*power,'255,206,116')
-    glow(origin,693,427,.61*flash,'255,147,62')
-    glow(origin,168,145,1.37*flash,'255,232,173')
-    glow(origin,491,12,.69*flash,'255,207,149')
+    glow(origin,693*gate,427*gate,.61*flash,'255,147,62')
+    glow(origin,168*gate,145*gate,1.37*flash,'255,232,173')
+    glow(origin,491*gate,12*gate,.69*flash,'255,207,149')
     const wink=exp(-(((age-1.331)/.163)**2))
     const f=ramp(1.3,1.59,age),glint=nozzle.map((x,i)=>x+(limit[i]-x)*f)
-    glow(glint,22,22,1.6*wink,'255,235,194')
-    glow(glint,118,3,1.02*wink,'255,190,119')
+    glow(glint,22*gate,22*gate,1.6*wink,'255,235,194')
+    glow(glint,118*gate,3*gate,1.02*wink,'255,190,119')
     ctx.restore()
   }
   return function draw(t,chrome=0) {
@@ -336,18 +356,7 @@ function makePreview(canvas,weather,transfer) {
     // At four seconds the lip still surrounds the entire sensor. From
     // here on the same chamber is seen through its projected opening.
     if(t<4) drawChamber(ctx,c)
-    else horizon(ctx,t,c)
-    if(t>8.2 && t<12.65) {
-      track??=makeTrackingPlate(canvas.width,canvas.height)
-      const jet=ramp(8.2,9.55,t)*(1-ramp(11.45,12.65,t))
-      track(ctx,c,.58*jet,jet)
-    }
-    if (t>=4 && t<14.48) {
-      ctx.save()
-      ctx.globalAlpha=min(1,(14.48-t)/.18)
-      drawHull(ctx,t,c)
-      ctx.restore()
-    }
+    else exterior(ctx,t,c,ramp)
     if(t>=4 && t<7.15) drawChamber(ctx,c,true)
     if (t>5.55 && t<13.15) {
       ctx.save()

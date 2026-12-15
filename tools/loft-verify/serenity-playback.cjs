@@ -16,7 +16,7 @@ async function verify() {
     await page.goto(pathToFileURL(resolve('out/orbital_burn/index.html')).href)
     await page.evaluate(async()=>{await ready;if($('play').disabled) throw Error($('status').textContent)})
     await page.evaluate(()=>{
-      if(!data.movies?.[0] || !data.movies[1]) throw Error('Run export.cjs --embed first')
+      if(!data.fittedMovie || !data.movies?.[0] || !data.movies[1]) throw Error('Run export.cjs --embed first')
       if(movie.src || !movie.hidden || movieURLs.length) throw Error('Decoded a movie before Play')
       const render=preview
       window.previewCalls=0
@@ -59,10 +59,14 @@ async function verify() {
     })
     await page.keyboard.press('Space')
     await native(paused+.12)
-    await seek(213)
-    assert.ok(await page.evaluate(()=>movie.hidden && movie.paused && shown===213 && !playing))
+    for(const i of [213,213]){
+      await seek(i)
+      await page.waitForFunction(()=>!movie.seeking && movie.readyState>=2)
+      assert.ok(await page.evaluate(()=>!movie.hidden && movie.paused && shown===213 && !playing &&
+        Math.abs(movie.currentTime-213/24)<1/48 && movie.videoWidth===2400 && movie.videoHeight===1040))
+    }
     const calls=await page.evaluate(()=>window.previewCalls)
-    assert.equal(calls,1,'Expected exactly one mesh draw for the seek')
+    assert.equal(calls,0,'Scrubbing replaced the film with the mesh preview')
     await click('play')
     await native(213/24+.12)
     const before=await page.evaluate(()=>{
@@ -80,8 +84,18 @@ async function verify() {
     await click('lab')
     await page.waitForFunction(()=>exploring && +$('population').textContent>0)
     assert.ok(await page.evaluate(()=>movie.paused && movie.hidden && !playing))
+    for(const [id,value] of [['lab-speed','0.01 Hz'],['lab-radius','0.002']]){
+      await page.locator('#'+id).evaluate(el=>{
+        el.value=el.min
+        el.dispatchEvent(new Event('input'))
+      })
+      assert.equal(await page.locator('#'+id).getAttribute('aria-valuetext'),value)
+    }
+    await click('lab-reset')
+    assert.equal(await page.locator('#lab-speed').getAttribute('aria-valuetext'),'0.32 Hz')
+    assert.equal(await page.locator('#lab-radius').getAttribute('aria-valuetext'),'0.11')
     await click('lab')
-    assert.ok(await page.evaluate(()=>!exploring && shown===frame && !playing && movie.hidden))
+    assert.ok(await page.evaluate(()=>!exploring && shown===frame && !playing && !movie.hidden))
     // A play promise rejected by an immediate scrub must never start fallback.
     await page.evaluate(()=>{
       $('play').click()

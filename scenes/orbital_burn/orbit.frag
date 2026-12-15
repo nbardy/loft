@@ -169,6 +169,7 @@ void main(){
     if(finish==BLACKENED || finish==NICKEL)scored*=.56;
     float chartPixel=length(fwidth(chart))*.52;
     float damage=code==156.?1.:code==59.?.83:code==56.?.66:shell?.43:exterior?.36:0.;
+    miniatureFinish(a,P,gn,color,chart,code);
     // Invoke the triplanar sampler before any fragment exits. The coating
     // is independent of the higher frequency knife marks and their mips.
     wearCoat(a,P,gn,chart,damage*(1.-.83*polished));

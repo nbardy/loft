@@ -13,9 +13,9 @@ Download the HTML and open it locally in Chrome. The gallery file includes two 4
 | Serenity | 10.29 s | The ship banks above the clouds as sparks escape. |
 | Jump | 13 s | After a brief drop in pressure at the nozzle a white core opens inside the amber jet. Watch the pressure wave bend the planet’s limb. |
 
-Space toggles playback. Arrow keys step one frame. Shift with an arrow steps a second. M controls sound and F switches full screen. **Weathered** and **Chrome** switch finishes without moving the camera or resimulating the shot.
+Space toggles playback. Arrow keys step one 24 fps editing tick (two movie frames). Shift with an arrow steps a second. M controls sound and F switches full screen. **Weathered** and **Chrome** switch finishes without moving the camera or resimulating the shot.
 
-![Ten preview frames from the chamber to the jump](../../design_docs/screen_studies/cinema/serenity-ultra-sheet.webp)
+![Ten decoded frames from the chamber to the jump](../../design_docs/screen_studies/cinema/serenity-ultra-sheet.webp)
 
 ## Try the moving field beta
 
@@ -37,13 +37,13 @@ Use the local machine's job wrapper for the offline bake and GPU checks. The sta
 
 ## Inside the flight deck
 
-Open [**Wash**](../../design_docs/screen_studies/serenity-orbit.html?view=Wash) to look across the model dinosaurs on the pilot’s dash. Click the tyrannosaur’s eye and turn with the arrow keys. Move **Aperture** to zero to see the seats and pressure door behind it. [**Deck**](../../design_docs/screen_studies/serenity-orbit.html?view=Deck) looks forward from the aisle. [**Console**](../../design_docs/screen_studies/serenity-orbit.html?view=Console) takes you to the wraparound switch bank. Use the camera menu on smaller screens, or press **H** to hide the controls.
+Open [**Wash**](../../design_docs/screen_studies/serenity-orbit.html?view=Wash) to look across the model dinosaurs on the pilot’s dash. Choose [**Rex**](../../design_docs/screen_studies/serenity-orbit.html?view=Rex) to follow the two rows of teeth up to the painted eye. Switch between **Normals** and **Roughness**. The raised vinyl scales catch a broad highlight while the enamel pupil stays glossy. Click the eye and turn with the arrow keys. Move **Aperture** to zero to see the seats and pressure door behind it. [**Deck**](../../design_docs/screen_studies/serenity-orbit.html?view=Deck) looks forward from the aisle. [**Console**](../../design_docs/screen_studies/serenity-orbit.html?view=Console) takes you to the wraparound switch bank. Use the camera menu on smaller screens, or press **H** to hide the controls.
 
 Open [**Pilot**](../../design_docs/screen_studies/serenity-orbit.html?view=Pilot) in Chrome. Dim **Cabin** while keeping **Reactor** steady. The lamp reflection should leave the yoke as the blue screen goes dark. **Panel** shows both stations, **Scope** looks over the other yoke and **Gauges** brings the needle pivots into focus. Select **Canopy** and click through the glass to turn around a control. **Bridge** takes you outside. **Wing** follows the paired return lines and **Socket** looks up at the belly.
 
 [Compare the changes](../../design_docs/screen_studies/index.html#flightdeck) · [Set references](references.md#flight-deck) · [Materials and lighting](lighting.md#flight-deck)
 
-These views are part of the live WebGL 2 inspection at 10.26 seconds. The instruments show a fixed flight state. The film, swarm lab and hangar use their own geometry and lighting paths.
+These views are part of the live WebGL 2 inspection at 10.26 seconds. The instruments show a fixed flight state. The film, orbit viewer and hangar share all twelve sets of fittings. The hangar adds landing gear and its own lights. The swarm lab isolates the chamber.
 
 ## Inspect the engine up close
 
@@ -57,7 +57,7 @@ Open [**Collar**](../../design_docs/screen_studies/serenity-orbit.html?view=Coll
 
 Drag or use the arrow keys to orbit, scroll to zoom, and press H to hide the controls. **Save frame** exports the canvas as a WebP. Double-click to reset. The [native-resolution comparison](../../design_docs/screen_studies/index.html#orbit) uses the same camera in the flight renderer. See the [lighting notes](lighting.md#orbital-light) for the material layers and limits.
 
-To build just the viewer, run `node scenes/orbital_burn/orbit.cjs` from the root and open `out/orbital_burn/orbit.html`. The [full build](build.cjs) generates both pages. The orbit viewer bakes the open pose with the extra hardware. The film and hangar retain their original four poses.
+To build just the viewer, run `node scenes/orbital_burn/orbit.cjs` from the root and open `out/orbital_burn/orbit.html`. The [full build](build.cjs) generates both pages. The orbit viewer bakes the open pose. The movie interpolates between four fitted poses, and the parked ship uses the first bake.
 
 ## Watch the ignition
 
@@ -75,7 +75,7 @@ Leave **Ripple** running for 20 seconds. The 0.32 Hz clocks start at random phas
 
 [Watch all ten at the same time](../../design_docs/screen_studies/cinema/serenity-timing.mp4) · [Compare the timing plots](../../design_docs/screen_studies/cinema/serenity-timing.webp) · [See the measurements](drive.md#choosing-a-pattern)
 
-To isolate the ignition signal, press **Reset** and immediately reduce **Radius** to 0.040. Then press **Reset** again and leave it at 0.110. Watch the first pulse. A neighbor must receive the signal to carry the wave farther out. Small flashes between waves come from the embers’ own clocks.
+To see smaller groups, try **Radius** 0.020 and **Clock speed** 0.12 Hz. Wait through at least two cycles. Both sliders are logarithmic. The lowest radius is 0.002 chamber units, and the slowest clock is 0.010 Hz (100 seconds per unassisted cycle). At small radii a firefly can spend an entire cycle without a neighbor. **Reset** restores the original timing. These changes are local to the lab, so replay stays synchronized with the score.
 
 Turn **Clocks** on and drag across the chamber to scramble a patch. Watch the **In sync** meter as the neighbors recover. Switch **Nudge** off, drag again and compare. **Radius** controls how far a flash reaches, **Pull** controls how much of a neighbor’s current phase it adds, and **Echoes** sends a second, weaker signal off the glass. **Back to film** or Escape returns to the same frame. The experiment has its own clock so you can leave it running indefinitely.
 
@@ -97,27 +97,22 @@ This [WebGL 2 view](hangar.js) draws on demand. It reuses the flight mesh, two-s
 
 Open [Bridge](../../design_docs/screen_studies/serenity-ultra.html#bridge) in the hangar and orbit with the right arrow. The center post moves across the throttle and seats. Six panes cover a cutout in the preview mesh. The field renderer intersects seven interior solids only when the lens sees into the cabin. Glass shifts the apparent depth of the instruments. The rear quartz wall also shifts the submerged fireflies while escaped sparks stay on their original trajectories.
 
-Both finishes share the retro silhouette, moving cage, pod hardware and recessed cockpit. Chrome changes the roughness and reflection of the exposed plates. The enamel has separate wear and normal detail. The mesh grew from 55,066 to 66,938 triangles with a formed visor, neck bulkheads, wing trunnions, pressure flanges, recessed screws, harnesses, intake shutters, pod access doors and cooling scoops on the moving staves. [Compare the bridge at the same angle](../../design_docs/screen_studies/index.html#bridge). The earlier cockpit studies both use frame 79 of the previous edit and the weathered finish. The earlier one comes from `3f4692aa`.
+[Compare the decoded movies at 10.25 seconds](../../design_docs/screen_studies/index.html#flight). The old software ship had 66,938 triangles. The moving ship now uses the same 372,174 triangles as [Orbital light](../../design_docs/screen_studies/serenity-orbit.html), including the flight deck, pilot’s toys, registry, intake shutters and fasteners. **Chrome** changes the surface response on the same hull. [See how the lights follow the moving hinges](lighting.md#fitted-flight).
 
-[Rolled stock](../../stdlib/materials/rolled_alloy.js) builds two 256 × 256 material patches, one for enamel and one for machined metal. It reduces slopes, slope products, pigment, exposed coating and roughness to the fourth power through nine levels. A coarse pixel sees fewer individual scratches. The remaining slope variance widens its reflection. The [mesh](hull.js) estimates lighting changes from the slopes and probes nearby depth for contact under narrow hardware. The WebGPU [flight pass](flight.wgsl) reads the same five-word rows with [Continuum](../../stdlib/materials/continuum.wgsl) and lights the reconstructed normals. The standalone still uses analytic tool marks without the host table. The three paths share the design, with different geometry and shading costs.
+[Rolled stock](../../stdlib/materials/rolled_alloy.js) builds two 256 × 256 material patches, one for enamel and one for machined metal. It reduces slopes, slope products, pigment, exposed coating and roughness to the fourth power through nine levels. A coarse pixel sees fewer individual scratches. The remaining slope variance widens its reflection. The [mesh](hull.js) estimates lighting changes from the slopes and probes nearby depth for contact under narrow hardware. The WebGPU [flight pass](flight.wgsl) reads the same five-word rows with [Continuum](../../stdlib/materials/continuum.wgsl) and lights the reconstructed normals. The fitted shader adds coating wear, local instrument light and the filtered materials from the inspection views. The standalone field still uses analytic tool marks without the host table.
 
 ![Bridge through the new canopy](../../design_docs/screen_studies/cinema/serenity-ultra-bridge.webp)
 
 | Player mode | Sampling | Light transport |
 | --- | --- | --- |
-| Play | 2400 × 1040 inside the chamber, then a 1200 × 520 resolve with four staggered depth and coverage samples per hull pixel | A 66,938-triangle approximation of the original retro field. The CPU bake projects 32 directions per vertex onto both sides of the plates, transfers color twice and stores a separate response to engine emission. |
-| Render with Loft, film | 1440 × 624 with a cap of eight samples, or 1200 × 520 with a cap of four in fast mode | Traces the [original retro field](../serenity/form.wgsl) and [finish](../serenity/finish.wgsl). Direct shadows, reflected rays, environment and heat follow the current pose. |
-| Render with Loft, current frame | 960 × 416 adaptive lookdev up to four, 1920 × 832 adaptive up to sixteen or fixed sixteen | Same Loft field and light transport as the film. Save the frame to compare at full resolution. |
+| Play and Fitted flight | Native 2400 × 1040. Two offset shading passes with four coverage samples each while the ship is visible | WebGL 2, moving shadows, two-bounce transfer and HDR lighting. The opening uses the chamber renderer. |
+| Field study, film | 1440 × 624 with a cap of eight samples, or 1200 × 520 with a cap of four in fast mode | Traces the [original retro field](../serenity/form.wgsl) and [finish](../serenity/finish.wgsl). Direct shadows, reflected rays, environment and heat follow the current pose. |
+| Field study, current frame | 960 × 416 adaptive lookdev up to four, 1920 × 832 adaptive up to sixteen or fixed sixteen | Same Loft field and light transport as the field movie. Save the frame to compare at full resolution. |
 
-The film and lab have three rendering paths in addition to the hangar. Check the status under the picture.
-
-- **Native video** plays one of two embedded 2400 × 1040 AV1 movies. Each contains 864 separate frames over 18 seconds. The opening four seconds render at delivery size. For the rest of the shot, scaling the resolved RGB frame before encoding gives each 1200 × 520 pixel its own chroma sample. [Compare the source with the decoded video](drive.md#what-survives-compression). The browser decodes the selected movie and runs its audio clock. Pause holds a decoded frame. Stepping and scrubbing use the 24 fps editing grid and draw the requested pose from the scene.
+- **Native video** plays one of two embedded AV1 movies. Each contains 864 frames over 18 seconds. Pause, chapters, stepping and scrubbing stay on the decoded movie. [Check compression](drive.md#what-survives-compression).
+- **Fitted flight** is the default **Render with Loft** selection in the main player. It renders a fresh frame with the same WebGL 2 shading and AA used for export. Save the frame to inspect the result before encoding. The live preview uses 1200 × 520 and a single shading pass. Without WebGL 2 the procedural fallback is the earlier software approximation.
 - **Live WebGPU** runs the interactive lab. It computes at 96 Hz and presents on the browser’s display clock. The CPU option runs the same rules in JavaScript.
-- **Render with Loft** traces the field and bakes a still or a 24 fps film on demand. A completed bake takes precedence for its finish.
-
-The instant mesh preview runs without WebGPU. It also handles playback in a source-only build or if the browser cannot decode the embedded AV1. Its smaller sky pass, moving link geometry, reflections and cockpit interior are approximations. The two-sided [bake](transfer.cjs) interpolates the two nearest of four poses and key visibility at eight orbital positions. The player can skip frames to stay on the audio clock. Use the arrows to inspect ignition at frame 312.
-
-**Render with Loft** requires a WebGPU adapter. Film mode bakes all 432 frames into a compressed cache, then enables playback. Keep the tab open. The cache lives in memory until reload. Each finish has its own cache. The default is **Lookdev**, a single 960 × 416 frame. The earlier full-frame draw lost the Metal device on the escape close-up. With paired compute dispatches, **Still** completed that same frame at 1920 × 832 on Apple Metal 3. Frame 247 of the earlier edit used 4.936 primary samples per pixel on average under a ceiling of sixteen. Cancel stops at the next submission. The instant preview and Swarm lab both work without WebGPU.
+- **Field study** runs a separate WebGPU scene with a simpler silhouette and different material regions. A completed field movie replaces playback for that finish until reload. Select this path to study tracing and adaptive sampling. **Fitted flight** is the one to choose for the detailed mesh.
 
 The [Loft schedule](main.loft) runs ten passes. The [indirect pass](irradiance.wgsl) traces twelve cosine-weighted directions per active cell near the fixed hull. Secondary surfaces contribute material-tinted light with independent visibility at three orbital sun angles. The dispatch covers only the 20 × 10 × 24 workgroups enclosing the fixed hull. A 128³ table packs those three responses and a normal to reject the wrong side of thin surfaces. The moving cage uses analytical heat transfer outside the static bake. Four bloom scales feed the film display transform. The atmospheric layer uses 2048 × 1024 weather data with eleven mip levels.
 
@@ -125,7 +120,7 @@ The camera uses the [shared adaptive sampler](../../stdlib/sampling/adaptive_fil
 
 ## Compare the same shot
 
-Choose **Lookdev** for the current pose. It traces the field with the weather and indirect bake enabled. **Still** and **Reference** use the same lighting at 1920 × 832. Reference evaluates the full pattern. Changing the finish preserves the pose. See the [kernel study](../../docs/research/ADAPTIVE_FIELD_FILM.md) and the [field camera controls](../../docs/BANDLIMIT_AND_AA.md#field-cameras-and-motion).
+Choose **Field study · Lookdev** for the current pose. It traces the field with the weather and indirect bake enabled. **Still** and **Reference** use the same lighting at 1920 × 832. Reference evaluates the full pattern. Changing the finish preserves the pose. See the [kernel study](../../docs/research/ADAPTIVE_FIELD_FILM.md) and the [field camera controls](../../docs/BANDLIMIT_AND_AA.md#field-cameras-and-motion).
 
 Before the final orbit camera change, the 1200 × 520 fast film pass on Apple Metal used the following sample counts. These come from the pre-bloom HDR target. Shared GPU use makes these captures unsuitable for speed comparisons.
 
@@ -160,13 +155,14 @@ This gives you a small procedural build for iteration. The script generates the 
 For MP4 export install Playwright locally with pnpm and use Chrome and FFmpeg with libsvtav1. The export script streams lossless frames to the encoder with a fixed picture clock. For the standalone gallery build, run the following after building the player.
 
 ~~~sh
-agent-build --sim --cpu-cores 4 node scenes/orbital_burn/export.cjs --embed
+tools/gpu_lock.sh --gpu-burst --gpu-util 35 --cpu-cores 2 node tools/loft-verify/serenity-fitted.cjs
+tools/gpu_lock.sh --gpu-share --cpu-cores 3 --mem 2 node scenes/orbital_burn/export.cjs --embed
 agent-build --sim --cpu-cores 2 node tools/loft-verify/serenity-playback.cjs
 ~~~
 
 For a matched comparison, save the previous playback.mp4 before exporting. [The jump study](drive.md#the-jump) compares the decoded films.
 
-This writes playback.mp4 and playback-chrome.mp4 beside the page. It validates both movies and embeds them into index.html. If interrupted, run the same export command again. Each encoded segment has a fingerprint covering the procedural page, exporter, Chrome and FFmpeg versions, finish and media bytes. The two finishes share the opening and closing segments because the hull is out of view. That saves 360 of the 1,728 frame draws. The exporter joins the picture first, then adds a single continuous stereo track to keep encoder padding out of the joins. The playback check exercises native decoding, transport, switching finishes, entering the lab and recovery from an invalid video. Running build.cjs again restores the procedural build.
+This writes playback.mp4 and playback-chrome.mp4 beside the page. It validates both movies and embeds them into index.html. If interrupted, run the same export command again. To stage one segment append `--cut N`, where N is its first frame (0, 192, 252, 312, 378, 438, 510, 600, 624 or 696). Append `--pack` to join only when every segment is current. Use `--weathered-only` for a single finish. Each encoded segment has a fingerprint covering the procedural page, exporter, Chrome and FFmpeg versions, finish and media bytes. The two finishes share the opening and closing segments because the hull is out of view. That saves 360 of the 1,728 frame draws. The exporter joins the picture first, then adds a single continuous stereo track to keep encoder padding out of the joins. The playback check exercises native decoding, transport, switching finishes, entering the lab and recovery from an invalid video. Running build.cjs again restores the procedural build.
 
 For a single 24 fps MP4, use the first command for the full Loft film or the second for a software proof.
 
@@ -185,7 +181,7 @@ The first check measures how long ignition takes to reach three radii, compares 
 node tools/loft-verify/serenity-emission.cjs
 agent-build --sim --cpu-cores 1 node tools/loft-verify/serenity-ripples.cjs
 agent-build --sim --cpu-cores 2 node tools/loft-verify/serenity-timing-film.cjs
-agent-build --sim --cpu-cores 1 node tools/loft-verify/serenity-compression.cjs out/orbital_burn/{index.html,playback.mp4} out/compression
+tools/gpu_lock.sh --gpu-burst --gpu-util 35 --cpu-cores 2 node tools/loft-verify/serenity-compression.cjs out/orbital_burn/{index.html,playback.mp4} out/compression
 node tools/loft-verify/serenity-audio.cjs
 node tools/loft-verify/serenity-stock.cjs
 node tools/loft-verify/serenity-gear.cjs

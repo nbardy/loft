@@ -32,6 +32,9 @@ function display(image) {
 }
 function message() {
   if (film) notes('Loft film  /  '+film.width+' × '+film.height+'  /  24 fps')
+  else if(data.flight) notes((failedMovies.has(chromeFinish)?'Video unavailable  ·  ':'')+
+    (preview.stats?'Fitted ship  ·  Live preview':'Software preview')+
+    (data.movies?.[chromeFinish]?'  ·  Play for 2400 × 1040':''))
   else if(failedMovies.has(chromeFinish)) notes('Video unavailable  ·  Mesh preview')
   else notes('Mesh preview  ·  4× AA  ·  '+(data.movies?.[chromeFinish]?'Play for native video':'Baked bounce'))
 }
@@ -50,6 +53,21 @@ function draw(i) {
   if (shown===i) return
   shown=i
   if(!film) {
+    if(data.fittedMovie && data.movies[chromeFinish] && !failedMovies.has(chromeFinish) && !first && !playing){
+      // Scrubbing and chapter jumps must hold the actual export. A preview
+      // in place of a paused video concealed the old lower-detail ship.
+      const id=session
+      loadMovie()
+      movie.onerror=()=>{
+        if(id!==session)return
+        failedMovies.add(chromeFinish);movie.hidden=true;shown=-1
+        message();draw(i)
+      }
+      movie.currentTime=Math.min(i/fps,18-1/data.movieFps)
+      movie.hidden=false
+      notes('Fitted film  ·  2400 × 1040  ·  '+data.movieFps+' fps')
+      return
+    }
     preview(i/fps,chromeFinish)
     display(canvas)
     return
@@ -112,7 +130,7 @@ function stop(hold=false) {
   movie.pause()
   if(!movie.hidden) {
     syncMovie()
-    if(!hold) {movie.hidden=true;message()}
+    if(!hold) {movie.hidden=true;shown=-1;message()}
   }
   if(hold && movie.hidden && !source) {message();draw(frame)}
   playing=false
@@ -148,6 +166,15 @@ function enableAudio() {
 }
 // The video owns both clocks. Only the 24 Hz transport uses JS while it plays.
 // A seek, finish change or lab visit invalidates outstanding play promises.
+function loadMovie(){
+  const url=movieURLs[chromeFinish] ??= URL.createObjectURL(
+    new Blob([decodeBytes(data.movies[chromeFinish])],{type:'video/mp4'}))
+  if(movie.src!==url){
+    // A paused seek from a fresh poster needs media even without play().
+    movie.preload='auto'
+    movie.src=url
+  }
+}
 async function playMovie(id,position) {
   function fallback(error) {
     if(id!==session) return
@@ -157,18 +184,16 @@ async function playMovie(id,position) {
     play()
   }
   try {
-    const url=movieURLs[chromeFinish] ??= URL.createObjectURL(
-      new Blob([decodeBytes(data.movies[chromeFinish])],{type:'video/mp4'}))
-    if(movie.src!==url) movie.src=url
+    loadMovie()
     movie.muted=muted
     // Resume a held video at its exact subframe, including its audio samples.
-    if(movie.hidden || movie.ended) movie.currentTime=position ?? frame/fps
+    if(movie.hidden || movie.ended || frame===0 && movie.currentTime>17.95) movie.currentTime=position ?? frame/fps
     movie.onended=()=>{if(movie.ended && id===session) stop(true)}
     movie.onerror=()=>{if(movie.error) fallback(movie.error)}
     await movie.play()
     if(id!==session) return
     movie.hidden=false
-    notes('Native video'+(data.movieFps?'  ·  '+data.movieFps+' fps':'')+'  ·  Stereo')
+    notes('Native video'+(data.fittedMovie?'  ·  Fitted ship  ·  2400 × 1040':'')+(data.movieFps?'  ·  '+data.movieFps+' fps':'')+'  ·  Stereo')
     syncMovie()
     indicators=setInterval(syncMovie,1000/fps)
   } catch(error) {fallback(error)}
@@ -279,13 +304,22 @@ $('bake').onclick=async()=>{
   $('save').hidden=true
   for(const el of [...cuts,study,$('retro'),$('chrome'),$('quality'),$('scrub'),$('play'),$('lab'),$('inspect')]) el.disabled=true
   const quality=$('quality').value
+  const fitted=quality==='fitted'
   const single=quality!=='film' && quality!=='fine'
-  const [w,h,samples]={proof:[960,416,4],still:[1920,832,16],reference:[1920,832,16],
+  const [w,h,samples]={fitted:[2400,1040,4],proof:[960,416,4],still:[1920,832,16],reference:[1920,832,16],
     film:[1200,520,4],fine:[1440,624,8]}[quality]
   let renderer
   try {
-    notes('Compiling Loft passes and baking indirect light…')
-    renderer=await makeFilm(await program(),weather,w,h,samples,chromeFinish)
+    if(fitted){
+      notes('Rendering fitted ship at full size…')
+      const target=document.createElement('canvas')
+      target.width=w;target.height=h
+      const draw=await makeFlight(target,weather,{final:true})
+      renderer={close:draw.close,render(t){draw(t,chromeFinish);return target}}
+    }else{
+      notes('Compiling Loft passes and baking indirect light…')
+      renderer=await makeFilm(await program(),weather,w,h,samples,chromeFinish)
+    }
     const frames=[], start=performance.now()
     for(let i=0;i<(single?1:count) && !cancel;i++) {
       const index=single?frame:i
@@ -300,7 +334,7 @@ $('bake').onclick=async()=>{
     if(cancel) {notes('Render cancelled.');return}
     if(single) {
       still=frames[0]
-      const policy=quality==='reference'?'fixed 16':'adaptive up to '+samples
+      const policy=fitted?(frame<96?'native chamber':'fitted flight'):quality==='reference'?'fixed 16':'adaptive up to '+samples
       notes((study.hidden?'Loft still':study.selectedOptions[0].textContent)+'  /  '+w+' × '+h+'  /  '+policy+'. Scrub to return to motion.')
     } else {
       film={frames,width:w,height:h}
@@ -357,19 +391,32 @@ function leaveLab() {
 }
 async function boot(){
   weather=packWeather(await unpack(data.weather))
-  preview=makePreview(canvas,weather,await unpack(data.transfer))
-  if(data.dockBeta && navigator.gpu){
+  if(data.flight){
+    const quality=$('quality')
+    for(const option of quality.options)option.textContent='Field study · '+option.textContent
+    quality.prepend(new Option('Fitted flight · current frame · 2400 × 1040','fitted',true,true))
+    quality.value='fitted'
+    if(!navigator.gpu)for(const option of quality.options)option.disabled=option.value!=='fitted'
+    if(document.createElement('canvas').getContext('webgl2')){
+      preview=await makeFlight(canvas,weather)
+    }else{
+      quality.options[0].disabled=true
+      quality.value='proof'
+    }
+  }
+  preview??=makePreview(canvas,weather,await unpack(data.transfer))
+  if(!data.flight && data.dockBeta && navigator.gpu){
     study.hidden=false
     document.title='Serenity Ultra · Field film beta'
   }
-  first=location.hash!=='#reveal'
+  first=location.hash!=='#reveal' && location.hash!=='#orbit'
   // Keep the ship out of the poster so the first play reveals it.
   frame=data.dockBeta && location.hash==='#orbit'?246:first?21:96
   time(frame)
-  draw(frame)
   message()
+  draw(frame)
   $('play').disabled=$('bake').disabled=$('lab').disabled=false
-  if(!navigator.gpu) {
+  if(!navigator.gpu && !preview.stats) {
     $('quality').hidden=$('bake').hidden=true
     if(!data.movies?.[chromeFinish]) notes('Mesh preview · 4× AA · Open in a WebGPU browser for the full render.')
   }

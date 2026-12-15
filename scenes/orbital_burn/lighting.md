@@ -11,6 +11,18 @@ Work with gunmetal, weathered titanium, oxide, cold glass, warm brass and the bl
 Let long paint edges survive a thumbnail. Reserve individual screws, inspection marks and scratches for a closer look.
 Keep the weathered and nickel treatments on the same set of hinges, panels and glass.
 
+## Fitted flight
+
+[Play the bank](../../design_docs/screen_studies/serenity-ultra.html#orbit) · [Compare the decoded frames](../../design_docs/screen_studies/index.html#flight) · [Inspect Rex](../../design_docs/screen_studies/serenity-orbit.html?view=Rex)
+
+The [fitting list](orbit.cjs) supplies one mesh to the orbit viewer, the hangar and the [moving camera](fitted.js). The orbit and film views also share the material shader. A still freezes the pressure and sun. In flight the seeded drive moves eight arms, the sun depth map follows the new pose and the indirect light blends the two nearest of four baked poses. This approximates changing indirect light. It does not trace new bounce paths on every frame.
+
+The chamber draws the first four seconds directly at delivery size. During the reveal the camera sees the mesh through that layer. [Sixteen regions](coals.js) accumulate the light of the hot gas in two rings. Each light follows the energy-weighted center of its sector so ranking changes cannot swap the entire source list. The film still draws individual glowing motes on their own side of the glass. The pressure wave and wake use the original timed composite.
+
+Two offset evaluations of the hull resolve four coverage samples apiece. Average the two linear HDR results before glare and the display transform. This spends the extra shading work on the ship portion of the shot. It is eight coverage positions, with two material evaluations per fully covered pixel. The [verification](../../tools/loft-verify/serenity-fitted.cjs) checks geometry counts in both views, hardware multisampling and the selected render mode. It saves weathered and chrome stills, the transition and the toy material passes.
+
+The [dashboard figures](miniatures.js) have modelled eyelids, mouths, claws and flank shields. [Their finish](instruments.glsl) ties paint and the mould seam to the figure. The normal detail fades with the pixel footprint and unresolved scales widen the reflection. Compare the broad sheen of the neck with the harder highlights on the eyes.
+
 ## Field film beta
 
 [Compare the frames](../../design_docs/screen_studies/index.html#field-film) · [Render this shot](../../design_docs/screen_studies/serenity-field-film.html#orbit) · [Design another finish](../../docs/PROCEDURAL_FINISHES.md)
@@ -103,7 +115,7 @@ At the flight deck checkpoint, the inspection mesh had 196,803 vertices and 233,
 
 At the same sun angle, the earlier bridge shows two sets of flat bars. In the new view, follow the return from each curved tube up the edge of the center console. Move **Cabin** to zero. The lamp reflection on the yoke and the colored edges under the central brace fade with the screens. The planet stays lit. Try clicking the display under the glass in **Canopy**.
 
-- The [flight deck](flightdeck.js), [outer fittings](visor.js) and [service hardware](service.js) share the same mesh, sun depth map and two-bounce bake as **Rivets**. The live viewer adds 53,106 vertices and 68,788 triangles over the collar study. All 152,036 normals had unit length within 0.0001 and none of the 179,206 triangles collapsed. The film and hangar keep their original geometry.
+- The [flight deck](flightdeck.js), [outer fittings](visor.js) and [service hardware](service.js) share the same mesh, sun depth map and two-bounce bake as **Rivets**. The live viewer adds 53,106 vertices and 68,788 triangles over the collar study. All 152,036 normals had unit length within 0.0001 and none of the 179,206 triangles collapsed. That study predated the integration into the film and hangar.
 - The [instrument shader](instruments.glsl) maps the graphics to each tube. The artificial horizon takes its roll from the projected planet direction. The scope contacts and dial readings illustrate the frozen pose. The local lights approximate the shades and screens with finite discs. They shade the metal directly. Their return uses surface orientation, distance, angular size and contact occlusion. Moving the dimmer does not rebake indirect light or trace a path from every indicator.
 - Camera depth is `A − B / distance`. For near and far planes `n` and `f`, `A = f / (f − n)` and `B = n A`. The depth comparison, contact pass, focusing ray and aperture use the same near plane. Pilot uses 0.0035 and its central ray hits the dashboard at 0.13679, inside the former 0.25 cutoff. The windshield contributes reflection and transmission to the color pass. It is absent from the focus buffer, picking and the transfer blockers. The reactor glass still has its own focus surface.
 - The [new material samples](../../design_docs/screen_studies/cinema/serenity-bridge-stock.webp) use the existing WebGL 2 stock interface. Pass `BLACKENED` for coated housings, `NICKEL` for exposed trim, `LEATHER` for bolsters and `RUBBER` for grips and gaskets. The latter two sample a third 256² layer with pressed grain. Each mip stores mean slopes and transfers the unresolved variance into roughness. The extra RGBA8 layer costs 349,524 bytes including mips. The WebGPU flight still packs the two original Continuum donors.

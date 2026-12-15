@@ -29,9 +29,22 @@
       $('lab-hint').textContent='Audio unavailable. '+e.message
     }
   }
+  // Logarithmic travel gives tiny radii and nearly stopped clocks as much
+  // room as the upper decades. Decode once here for both simulation backends.
+  const value=el=>el===speed || el===radius ? 10**(+el.value) : +el.value
+  const precision=x=>Number(x.toPrecision(4)).toString()
+  for(const el of [speed,radius]) el.onkeydown=e=>{
+    const direction={ArrowLeft:-1,ArrowDown:-1,ArrowRight:1,ArrowUp:1}[e.key]
+    if(!direction || e.metaKey || e.ctrlKey || e.altKey) return
+    e.preventDefault()
+    // 0.001 decades is a 0.23% change, even at the minimum. step="any"
+    // retains exact preset positions instead of snapping them to a log grid.
+    el.value=Math.max(+el.min,Math.min(+el.max,+el.value+direction*.001))
+    el.oninput()
+  }
   const dials=[
-    [spawnRate,x=>x+' / s'], [speed,x=>x.toFixed(2)+' Hz'],
-    [radius,x=>x.toFixed(3)], [pull,x=>(100*x).toFixed(1)+'%']
+    [spawnRate,x=>x+' / s'], [speed,x=>precision(x)+' Hz'],
+    [radius,precision], [pull,x=>(100*x).toFixed(1)+'%']
   ]
   const pattern=$('lab-pattern')
   for(const name of Object.keys(fireflyPatterns)) pattern.add(new Option(name,name),pattern.lastElementChild)
@@ -41,8 +54,8 @@
   function applyPattern() {
     timing=fireflyPatterns[pattern.value]
     spawnRate.value=timing.spawnRate
-    speed.value=timing.speed
-    radius.value=timing.radius
+    speed.value=Math.log10(timing.speed)
+    radius.value=Math.log10(timing.radius)
     pull.value=timing.pull
     nudge.setAttribute('aria-pressed',true)
     echoes.setAttribute('aria-pressed',timing.echoes)
@@ -62,8 +75,8 @@
     for(const [el,format] of dials) {
       const v=+el.value
       el.style.setProperty('--pct',100*(v-el.min)/(el.max-el.min)+'%')
-      el.labels[0].querySelector('span').textContent=format(v)
-      el.setAttribute('aria-valuetext',format(v))
+      el.labels[0].querySelector('span').textContent=format(value(el))
+      el.setAttribute('aria-valuetext',format(value(el)))
     }
     const active=pressed(nudge)
     pull.disabled=!active
@@ -228,7 +241,7 @@
     debt+=Math.max(0,Math.min(.125,(now-previous)*.001))*96
     previous=now
     const settings={bias:timing.bias,spin:timing.spin,
-      spawnRate:+spawnRate.value,speed:+speed.value,radius:+radius.value,
+      spawnRate:value(spawnRate),speed:value(speed),radius:value(radius),
       pull:pressed(nudge)?+pull.value:0,echoes:pressed(nudge) && pressed(echoes)}
     if(gpu) {
       // Discard wall time beyond the catch-up window, never skip a tick.

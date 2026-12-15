@@ -1,5 +1,5 @@
 // Match the embedded weathered movie against its own pre-encode canvas.
-// agent-build --sim --cpu-cores 1 node tools/loft-verify/serenity-compression.cjs out/orbital_burn/{index.html,playback.mp4} out/compression
+// tools/gpu_lock.sh --gpu-burst --gpu-util 35 --cpu-cores 2 node tools/loft-verify/serenity-compression.cjs out/orbital_burn/{index.html,playback.mp4} out/compression
 const {chromium}=require('playwright')
 const {execFileSync}=require('node:child_process')
 const {mkdirSync,writeFileSync}=require('node:fs')
@@ -53,7 +53,7 @@ async function run(){
   const film=ffmpeg(['-i',movie,'-an','-vf','select='+selection+','+display,'-pix_fmt','rgba'])
   const stride=1200*520*4
   if(film.length!==stride*views.length)throw Error('Incomplete decode')
-  const browser=await chromium.launch({channel:'chrome',headless:true,args:['--disable-gpu']})
+  const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-gpu']})
   try{
     const page=await browser.newPage()
     await page.goto(pathToFileURL(resolve(html)).href)
@@ -62,8 +62,14 @@ async function run(){
       if(!preview||canvas.width!==1200||canvas.height!==520)throw Error('Expected a 1200 × 520 preview')
     })
     // The original gallery switched to the smaller hull grid at 3 s.
-    const fullFrames=await page.evaluate(()=>
-      document.querySelector('button[data-frame="96"]') ? 192 : 144)
+    const fullFrames=await page.evaluate(async()=>{
+      if(data.fittedMovie){
+        canvas.width=2400;canvas.height=1040
+        preview=await makeFlight(canvas,weather,{final:true})
+        return 864
+      }
+      return document.querySelector('button[data-frame="96"]') ? 192 : 144
+    })
     const rows=[],pairs=[]
     for(const [k,[frame,x,y]] of views.entries()){
       const drawScale=frame<fullFrames?scale:1

@@ -97,6 +97,7 @@ void main(){
         plate.base=mix(pow(color,vec3(2.2)),plate.base,.25);
     }
     float damage=code==156.?1.:code==59.?.83:code==56.?.66:shell?.43:exterior?.36:0.;
+    miniatureFinish(plate,p,gn,color,chart,code);
     wearCoat(plate,p,gn,chart,damage*(1.-.83*polished));
     float pixel=.52*length(fwidth(chart));
     ao=plate.occlusion;
