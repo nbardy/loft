@@ -21,8 +21,10 @@ function band(seed, low, high) {
 
 // Both callers mix 48 kHz PCM. Web Audio resamples this buffer only once,
 // after the ear delays. The film and the lab use the same fracture voice.
-const spatialVoice = typeof module==='undefined' ? mixSpatial :
-    require('../../stdlib/audio/spatial/propagation.js')
+function spatialVoice(...args) {
+  const mix = typeof module==='undefined' ? mixSpatial : require('../../stdlib/audio/spatial/propagation.js')
+  mix(...args)
+}
 
 function emberGrain(L, R, onset, seed, hot, position, reference, level) {
   const grit = (seed >>> 9)/8388608
@@ -73,12 +75,69 @@ function panel(hz,q) {
   }
 }
 
-function bakeScore(ctx) {
+// Compaction moves sprites whenever a neighbour retires. Track brightness
+// by birth ID and seed the first frame without firing the pre-roll again.
+function scoreFlashes() {
+  let previous
+  return (points,stride,idAt)=>{
+    const bright=new Set(), events=[]
+    for(let i=0;i<points.length;i+=stride) {
+      if(points[i+3]<.65) continue
+      const id=idAt(i)
+      bright.add(id)
+      if(previous && !previous.has(id)) events.push([id,points[i],points[i+1],points[i+2],points[i+7]])
+    }
+    previous=bright
+    return events
+  }
+}
+
+// Use a fresh LoftView with flight Dials already written. Rows are JSON-safe
+// [opening, heat, thrust, pressure, new flashes, new strikes] at 96 Hz.
+// Only the live prefix of the compact Sprite table crosses the GPU boundary.
+async function captureScore(view,manifest,endWave) {
+  const {Vessel,Sprites}=manifest.tables
+  if(![Vessel,Sprites,endWave].every(Number.isInteger)) throw Error('Expected Vessel, Sprites and collect wave')
+  const lead=140, rows=[], flashes=scoreFlashes()
+  view.step(lead,endWave)
+  for(let tick=0;tick<=18*96;tick++) {
+    if(tick) view.step(1,endWave)
+    const bytes=await view.read(Vessel,0,48)
+    const words=new Uint32Array(bytes.buffer,bytes.byteOffset,12)
+    const controls=new Float32Array(bytes.buffer,bytes.byteOffset+32,4)
+    const count=words[1]
+    if(words[4]!==tick+lead || count>3072 || !controls.every(Number.isFinite))
+      throw Error('Invalid score state at tick '+tick)
+    const packed=count ? await view.read(Sprites,0,count*64) : new Uint8Array()
+    const points=new Float32Array(packed.buffer,packed.byteOffset,count*16)
+    const strikes=[]
+    for(let i=0;i<points.length;i+=16) {
+      // The glass retains a half-second afterimage. Excite only its first tick.
+      if(points[i+15]===0) strikes.push([points[i+9],points[i+12],points[i+13],points[i+14]])
+    }
+    rows.push([...controls,flashes(points,16,i=>points[i+9]),strikes])
+  }
+  return rows
+}
+
+function previewScore() {
+  const sample=typeof module==='undefined' ? driveAt : require('./fireflies.js')()
+  const flashes=scoreFlashes()
+  return Array.from({length:13*96+1},(_,tick)=>{
+    const {opening,heat,thrust,pressure,motes,ids,impacts}=sample(tick/96)
+    const strikes=impacts.filter(hit=>hit.age===0).map(({id,x,y,z})=>[id,x,y,z])
+    return [opening,heat,thrust,pressure,flashes(motes,8,i=>ids[i/8]),strikes]
+  })
+}
+
+function bakeScore(ctx,replay) {
   const rate=48000, count=18*rate, tau=2*Math.PI, dt=tau/rate
   const score=ctx.createBuffer(2,count,rate)
   const L=score.getChannelData(0), R=score.getChannelData(1)
   const {sin,cos,exp,sqrt,min,max}=Math
-  const sample = typeof module==='undefined' ? driveAt : require('./fireflies.js')()
+  if(replay!==undefined && (!Array.isArray(replay) || replay.length!==18*96+1))
+    throw Error('Expected an 18 second score replay at 96 Hz')
+  const rows=replay===undefined ? previewScore() : replay
   const lens = typeof module==='undefined' ? orbitCamera : require('./preview.js')
   // The ears follow the rolled lens throughout the pullback. Widen the
   // pickup with distance from the throat, capped at the chase sensitivity.
@@ -99,28 +158,21 @@ function bakeScore(ctx) {
 
   const frames=[], flashes=new Uint32Array(13*96), contacts=new Uint32Array(13*96)
   const sparks=[], strikes=[]
-  let previous=sample(0)
+  const valid=(event,size)=>Array.isArray(event) && event.length===size &&
+    Number.isInteger(event[0]) && event[0]>0 && event.every(Number.isFinite)
   for(let frame=0;frame<=13*96;frame++) {
-    const t=frame/96, state=sample(t), {motes,ids,pressure,heat,opening,thrust,impacts}=state
-    const head=listener(t)
+    const [opening,heat,thrust,pressure,lit,hits]=rows[frame]
+    if(![opening,heat,thrust,pressure].every(Number.isFinite) ||
+       !lit.every(e=>valid(e,5)) || !hits.every(e=>valid(e,4))) throw Error('Invalid score tick '+frame)
+    const t=frame/96, head=listener(t)
     frames.push({heat,pressure,opening,thrust,head})
     if(t>12.55) continue
-    // The picture retains a hot patch for half a second. Only the crossing
-    // itself excites the quartz. Never retrigger a decay at the next tick.
-    for(const hit of impacts) if(hit.age===0) {
-      const {id,x,y,z}=hit
-      contacts[frame]++
+    contacts[frame]=hits.length
+    flashes[frame]=lit.length
+    for(const [id,x,y,z] of hits)
       strikes.push({frame,id,position:head.at(x,y,z),reference:head.reference,pressure})
-    }
-    let prev=0
-    for(let j=0;j<motes.length;j+=8) {
-      const id=ids[j/8]
-      while(prev<previous.ids.length && previous.ids[prev]<id) prev++
-      if(motes[j+3]<.65 || (previous.ids[prev]===id && previous.motes[8*prev+3]>=.65)) continue
-      flashes[frame]++
-      sparks.push({frame,id,hot:motes[j+7],position:head.at(motes[j],motes[j+1],motes[j+2]),reference:head.reference})
-    }
-    previous=state
+    for(const [id,x,y,z,hot] of lit)
+      sparks.push({frame,id,hot,position:head.at(x,y,z),reference:head.reference})
   }
   function density(values,frame) {
     let sum=0
@@ -323,16 +375,17 @@ function bakeScore(ctx) {
 
 if (typeof module !== "undefined" && module.exports && typeof require === "function") {
   module.exports = bakeScore;
+  module.exports.captureScore = captureScore;
   if (require.main === module) {
-    const dest = process.argv[2];
-    if (!dest) throw Error("Usage: node sound.js FILE.wav");
+    const [dest, replay] = process.argv.slice(2);
+    if (!dest) throw Error("Usage: node sound.js FILE.wav [REPLAY.json]");
     const channels = [];
     bakeScore({
       createBuffer(n, frames) {
         for (let i=0; i<n; i++) channels.push(new Float32Array(frames));
         return { getChannelData: i => channels[i] };
       }
-    });
+    }, replay===undefined ? undefined : JSON.parse(require("node:fs").readFileSync(replay)));
     const count = channels[0].length, data = Buffer.alloc(44 + count*4);
     data.write("RIFF",0);
     data.writeUInt32LE(data.length - 8,4);

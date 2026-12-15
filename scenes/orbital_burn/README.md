@@ -1,5 +1,40 @@
 # Serenity Ultra · Fireflies
 
+## Run the fitted Loft scene
+
+Download [Serenity in Loft](../../design_docs/screen_studies/serenity-loft.html) and open it locally with Chrome and WebGPU. **Watch film** plays the 18-second weathered flight with its recorded stereo score. **Inspect frame in 3D** replays the simulation through the selected tick and returns to the uncompressed live camera. The main **Play** control advances on wall time and can skip displayed frames when the GPU is busy. It preserves all intermediate simulation ticks. Live playback is silent.
+
+**Orbit** at 10.25 s, **Rivets**, **Cockpit**, **Wash**, **Rex** and **Hangar** share a single [Loft schedule](fitted.loft). Drag to orbit, scroll to dolly or double-click a surface to focus. Choose **Gear** and adjust **Light & lens → Retract**. Switch **Beauty** to **Normals** or **Roughness** and compare the same surface at different distances. Use **Ignition** to try a clock as low as 0.01 Hz or a neighbor radius as small as 0.002 in hull coordinates. A settings change restarts the seeded simulation and replays to the selected time. The clock control governs the inner swarm. Escaped coals keep their faster clock.
+
+The [asset compiler](fitted-assets.cjs) converts the JavaScript mesh, charts, procedural stock, chamber and four poses of baked light transfer into five tables. Geometry comprises 284,782 vertices and 372,174 triangles, plus 5,088 triangles for the landing gear. The host supplies the camera, controls and gear pose. Loft runs the 96 Hz swarm, hinges, lighting, shadows, sky, material filtering, glass, sparks, AA, lens and jump. Read the [lighting notes](fitted-lighting.md) for approximations and sampling. This is a custom forward schedule using the shared runner, [alloy](../../stdlib/materials/rolled_alloy.wgsl) and [film](../../stdlib/engines/forward_film.loft) modules.
+
+From the repository root, install the target and matching wasm-bindgen CLI described in the [browser host guide](../../extras/loft-web/README.md). The packer uses Node with `Float16Array`. The browser checks and export also need Playwright, Google Chrome, FFmpeg with SVT-AV1 and ffprobe. Use the workstation's job wrapper for each bake and GPU run.
+
+```sh
+tools/dev.sh build loft-cli --fast
+tools/dev.sh build loft-web --fast --target wasm32-unknown-unknown
+wasm-bindgen --target no-modules --out-dir out/loft-web target/wasm32-unknown-unknown/lab/loft_web.wasm
+agent-build --sim --cpu-cores 1 node scenes/orbital_burn/fitted-web.cjs
+tools/gpu_lock.sh --gpu-burst --cpu-cores 2 node scenes/orbital_burn/fitted-native.cjs
+tools/gpu_lock.sh --gpu-burst --cpu-cores 2 node tools/loft-verify/serenity-loft-check.cjs
+tools/gpu_lock.sh --gpu-burst --cpu-cores 2 node tools/loft-verify/serenity-score.cjs
+tools/gpu_lock.sh --gpu-share --cpu-cores 3 node tools/loft-verify/serenity-loft-film.cjs
+agent-build --light --cpu-cores 1 node scenes/orbital_burn/fitted-show.cjs
+tools/gpu_lock.sh --gpu-burst --cpu-cores 2 node tools/loft-verify/serenity-loft-show.cjs
+```
+
+The live build writes `out/fitted-loft/index.html`. The native script uses `loft render` and defaults to frame 492. Supply `Wash 10.25 2400x1040 out/fitted-loft/wash.png 2` for the normal pass. In a fresh native-only checkout run `node scenes/orbital_burn/fitted-assets.cjs` under the CPU wrapper first. A direct render without table uploads has no model or lens.
+
+For a full movie repeat the export command until all 864 frames are saved. An optional trailing `1` limits each invocation to one new segment. The score comes from a separate deterministic recording of this bundle's GPU prefix. The exporter checks the bundle hash and saves every pre-encode frame hash. The final packer writes `show.html` only when the reference frame matches the live browser capture and the movie, score and viewer hashes match.
+
+### Matched frame at 10.25 s
+
+On Apple Metal, the native 2400 × 1040 PNG and Chrome 159 WebGPU capture differed by **0.000053** of one RGB8 code value on average. Three backward and forward seeks in Chrome reproduced identical uncompressed pixels. Against the earlier lossless WebGL frame the native mean absolute channel difference was **1.46** and the 95th percentile was **5**. The arm pose and rest-space wear are visible local differences. These figures cover one time and one machine. They measure agreement before video compression. They say nothing about frame rate or path tracing accuracy.
+
+Use `uv run --script tools/loft-verify/serenity-compare.py --reference PATH` with an earlier top-down RGBA or lossless PNG to regenerate `compare.html`, crop sheets and measurements. [Flight](../../design_docs/screen_studies/cinema/serenity-loft-flight.webp) · [Close-ups](../../design_docs/screen_studies/cinema/serenity-loft-views.webp) · [Channels](../../design_docs/screen_studies/cinema/serenity-loft-controls.webp)
+
+## Earlier player and WebGL studies
+
 [Inspect the engine collar](../../design_docs/screen_studies/serenity-orbit.html?view=Collar) · [Orbit the ship in live PBR](../../design_docs/screen_studies/serenity-orbit.html) · [Play Serenity Ultra](../../design_docs/screen_studies/serenity-ultra.html) · [Inspect the ship](../../design_docs/screen_studies/serenity-ultra.html#hangar) · [Original Orbital Burn](../../design_docs/screen_studies/orbital.html) · [Gallery](../../design_docs/screen_studies/index.html) · [Hinges](drive.md) · [Planet](weather.md) · [Lighting comparison](../../docs/research/ORBITAL_LIGHT.md) · [Sound](sound.md)
 
 Download the HTML and open it locally in Chrome. The gallery file includes two 48 fps movies, the interactive chamber, a live hangar, the ship, weather and stereo score. **Play** from the poster starts at zero. The poster shows the first pulse at 0.875 seconds (preview frame 21). The camera stays with the drive for the entire flight. Use the chapter buttons or drag the timeline to watch individual flashes.
@@ -110,7 +145,7 @@ Open [Bridge](../../design_docs/screen_studies/serenity-ultra.html#bridge) in th
 | Field study, current frame | 960 × 416 adaptive lookdev up to four, 1920 × 832 adaptive up to sixteen or fixed sixteen | Same Loft field and light transport as the field movie. Save the frame to compare at full resolution. |
 
 - **Native video** plays one of two embedded AV1 movies. Each contains 864 frames over 18 seconds. Pause, chapters, stepping and scrubbing stay on the decoded movie. [Check compression](drive.md#what-survives-compression).
-- **Fitted flight** is the default **Render with Loft** selection in the main player. It renders a fresh frame with the same WebGL 2 shading and AA used for export. Save the frame to inspect the result before encoding. The live preview uses 1200 × 520 and a single shading pass. Without WebGL 2 the procedural fallback is the earlier software approximation.
+- **Fitted flight** is the default **Render frame** selection in the earlier player. It renders a fresh frame with the same WebGL 2 shading and AA used for export. Save the frame to inspect the result before encoding. The live preview uses 1200 × 520 and a single shading pass. Without WebGL 2 the procedural fallback is the earlier software approximation.
 - **Live WebGPU** runs the interactive lab. It computes at 96 Hz and presents on the browser’s display clock. The CPU option runs the same rules in JavaScript.
 - **Field study** runs a separate WebGPU scene with a simpler silhouette and different material regions. A completed field movie replaces playback for that finish until reload. Select this path to study tracing and adaptive sampling. **Fitted flight** is the one to choose for the detailed mesh.
 

@@ -234,41 +234,7 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
     check('Coverage')
   }
   const normalize=v=>v.map(x=>x/Math.hypot(...v))
-  const views={
-    Aft:{yaw:2.39,pitch:-.435,roll:-.045,range:7.95,size:3.67,aim:[0,.255,-.21]},
-    Glass:{yaw:2.23,pitch:-.39,roll:-.16,range:3.42,size:2.09,aim:[0,.11,-1.62]},
-    Approach:{yaw:-0.53,pitch:0.58,roll:-0.33,range:7.800000,size:2.770000,aim:[-0.029,0.01,0.09],aperture:0,sun:105,exposure:1,world:1},
-    Overhead:{yaw:-1.84,pitch:0.84,roll:0.21,range:5.960000,size:2.310000,aim:[0,0.04,-0.17],aperture:0,sun:135,exposure:1,world:1},
-    Radiator:{yaw:-1.08,pitch:0.675,roll:0.04,range:2.511598,size:0.713673,aim:[-0.3603,0.4775,-0.0661],aperture:0.13,sun:116,exposure:1,world:0},
-    Hatch:{yaw:-1.21,pitch:0.591,roll:0.04,range:1.199162,size:0.312569,aim:[-0.2552,0.5876,-0.1909],aperture:0.24,sun:116,exposure:1,world:0},
-    Cells:{yaw:-1.91,pitch:0.526,roll:0.06,range:1.679481,size:0.405051,aim:[-0.516734,0.313302,-0.120904],aperture:0.26,sun:21,exposure:1,world:0},
-    Shuttle:{yaw:-1.99,pitch:0.29,roll:-0.12,range:0.935604,size:0.143862,aim:[-0.5869,0.1576,-0.3152],aperture:0.42,sun:0,exposure:1,world:0},
-    Intake:{yaw:0.58,pitch:0.266,roll:-0.14,range:0.708187,size:0.218277,aim:[1.355534,0.045734,0.516604],aperture:0.25,sun:0,exposure:1,world:0},
-    Cowl:{yaw:1.018,pitch:0.48,roll:0.35,range:0.601383,size:0.171542,aim:[1.3325,0.284,0.128],aperture:0.38,sun:132,exposure:1,world:0},
-    Registry:{yaw:-1.23,pitch:0.265,roll:-0.15,range:0.725000,size:0.243000,aim:[-0.339,0.136,1.049],aperture:0.16,sun:92,exposure:1,world:0},
-    Dorsal:{yaw:-2.01,pitch:.56,roll:.15,range:8.7,size:3.56,aim:[0,-.03,-.22]},
-    Collar:{yaw:.616,pitch:.172,roll:.136,range:.72,size:.207,aim:[.469,.27,-1.239],aperture:.39},
-    Rivets:{yaw:.735,pitch:.532,roll:.1784,range:.54,size:.138,aim:[.463,.283,-1.242],aperture:.23},
-    Turbine:{yaw:2.59,pitch:.558,roll:3.25,range:.78,size:.312,aim:[1.395,.077,-.405],aperture:.43},
-    Bridge:{yaw:.956,pitch:.577,roll:.085,range:1.25,size:.795,aim:[0,.396,1.952],aperture:.18},
-    Canopy:{yaw:2.96,pitch:1.34,roll:.08,range:.75,size:.279,aim:[.032,.398,1.972],aperture:.067},
-    Deck:{yaw:3.12465,pitch:0.35190,roll:0.009,range:0.188582,size:0.259,aim:[0,0.441,1.92],near:0.0025,aperture:0.011,exposure:1.28},
-    Console:{yaw:-3.07153,pitch:0.39268,roll:0.085,range:0.185542,size:0.22,aim:[0.109,0.424,1.917],near:0.0025,aperture:0.012,exposure:1.46},
-    Aisle:{yaw:-0.11413,pitch:0.01178,roll:-0.045,range:0.254674,size:0.28,aim:[0.017,0.446,1.723],near:0.0025,aperture:0.018,exposure:1.24},
-    Wash:{yaw:-0.08314,pitch:-0.08286,roll:-0.009,range:0.048332,size:0.069,aim:[0.055,0.402,2.023],near:0.001,aperture:0.026,exposure:1.17},
-    Rex:{yaw:-.36,pitch:.097,roll:-.052,range:.0168,size:.014,aim:[.0545,.405,2.025],near:.0007,aperture:.005,exposure:1.21},
-    Pilot:{yaw:3.28,pitch:.802,roll:.147,range:.136,size:.133,aim:[.061,.381,1.980],near:.0035,aperture:.043},
-    Panel:{yaw:3.14159,pitch:.555,roll:0,range:.149,size:.181,aim:[0,.383,1.980],near:.004,aperture:.029},
-    Scope:{yaw:3.136,pitch:.918,roll:.14,range:.109,size:.094,aim:[-.061,.375,1.974],near:.0035,aperture:.054},
-    Gauges:{yaw:2.77,pitch:1.26,roll:-.16,range:.068,size:.046,aim:[.059,.369,1.950],near:.002,aperture:.063},
-    Wing:{yaw:.69,pitch:.74,roll:-.14,range:.442,size:.18,aim:[.746,.032,-.133],aperture:.26},
-    Socket:{yaw:.51,pitch:-.84,roll:.12,range:.63,size:.23,aim:[-.077,-.664,-.239],aperture:.31},
-    Keel:{yaw:1.81,pitch:-.63,roll:.08,range:7.6,size:3.66,aim:[0,.04,-.21]}
-  }
-  function axes({yaw,pitch,roll}){
-    const x=sin(yaw),z=cos(yaw),c=cos(pitch),s=sin(pitch),u=cos(roll),v=sin(roll)
-    return [[-c*x,-s,-c*z],[u*z-v*x*s,v*c,-u*x-v*z*s],[-v*z-u*x*s,u*c,v*x-u*z*s]]
-  }
+  const views=fittedViews,axes=fittedAxes
   const [front,right,up]=axes(views.Aft)
   const planet=normalize(front.map((x,i)=>x*.29-up[i]*.939+.18*right[i]))
   const opaque=()=>gl.drawElements(gl.TRIANGLES,glass,gl.UNSIGNED_INT,0)
@@ -433,28 +399,4 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
     return {aim,yaw,pitch,roll,range,size:pose.size*range/pose.range,view:''}
   }
   return {gl,render,pixels,samples,instant,focus,triangles:faces.length/3}
-}
-
-// One two-sided ray on a click. The same posed triangles carry the glass,
-// latch and hardware, with no GPU readback on the interaction path.
-function pickHull(p,faces,origin,ray,near=.25,end=faces.length){
-  const [x,y,z]=origin,[dx,dy,dz]=ray
-  let hit=Infinity
-  for(let i=0;i<end;i+=3){
-    const a=6*faces[i],b=6*faces[i+1],c=6*faces[i+2]
-    const ux=p[b]-p[a],uy=p[b+1]-p[a+1],uz=p[b+2]-p[a+2]
-    const vx=p[c]-p[a],vy=p[c+1]-p[a+1],vz=p[c+2]-p[a+2]
-    const hx=dy*vz-dz*vy,hy=dz*vx-dx*vz,hz=dx*vy-dy*vx
-    const det=ux*hx+uy*hy+uz*hz
-    if(Math.abs(det)<1e-12)continue
-    const sx=x-p[a],sy=y-p[a+1],sz=z-p[a+2]
-    const u=(sx*hx+sy*hy+sz*hz)/det
-    if(u<0||u>1)continue
-    const qx=sy*uz-sz*uy,qy=sz*ux-sx*uz,qz=sx*uy-sy*ux
-    const v=(dx*qx+dy*qy+dz*qz)/det
-    if(v<0||u+v>1)continue
-    const d=(vx*qx+vy*qy+vz*qz)/det
-    if(d>=near && d<25.25 && d<hit)hit=d
-  }
-  return Number.isFinite(hit)?hit:0
 }

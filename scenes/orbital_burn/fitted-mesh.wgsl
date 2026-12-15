@@ -1,0 +1,34 @@
+// xyzw = position/material, normal/emission, pigment/hinge cosine,
+// chart/hinge sine/moving. Keep the material frame in rest coordinates.
+struct Fitting { p:vec4f, n:vec4f, rgb:vec4f, plate:vec4f }
+@group(1) @binding(3) var<storage,read> Vertices:array<Fitting>;
+@group(1) @binding(4) var<storage,read> Corners:array<u32>;
+
+@group(1) @binding(8) var<storage,read> Gear:array<Fitting>;
+fn corner(k:u32)->Fitting {
+    if k>=284782u {return Gear[k-284782u];}
+    return Vertices[k];
+}
+
+fn bend(z:f32)->vec2f {
+    if z<=1.354 || z>=2.194 {return vec2f(0.);}
+    let k=3.14159265/.84;
+    let a=(z-1.354)*k;
+    return .1*Vessel[0].drive.w*vec2f(sin(a),k*cos(a));
+}
+fn swivel(d:vec3f,cs:vec2f)->vec3f {
+    let a=.79*Vessel[0].drive.x;
+    let r=d.x*cos(a)+d.z*sin(a);
+    return vec3f(r*cs+d.y*vec2f(-cs.y,cs.x),d.x*sin(a)-d.z*cos(a));
+}
+fn position(v:Fitting)->vec3f {
+    if v.plate.w==0. {return v.p.xyz;}
+    let cs=vec2f(v.rgb.w,v.plate.z);
+    let q=v.p.xyz+vec3f(bend(v.p.z).x-.472,0.,-1.354);
+    return swivel(q,cs)+vec3f(.472*cs,-1.354);
+}
+fn direction(d:vec3f,cs:vec2f,z:f32)->vec3f {
+    if dot(cs,cs)<.5 {return d;}
+    // Inverse transpose of the radial shear preserves grazing highlights.
+    return normalize(swivel(d-vec3f(0.,0.,d.x*bend(z).y),cs));
+}

@@ -33,7 +33,7 @@ function display(image) {
 function message() {
   if (film) notes('Loft film  /  '+film.width+' × '+film.height+'  /  24 fps')
   else if(data.flight) notes((failedMovies.has(chromeFinish)?'Video unavailable  ·  ':'')+
-    (preview.stats?'Fitted ship  ·  Live preview':'Software preview')+
+    (preview.stats?'WebGL 2  ·  Live preview':'Software preview')+
     (data.movies?.[chromeFinish]?'  ·  Play for 2400 × 1040':''))
   else if(failedMovies.has(chromeFinish)) notes('Video unavailable  ·  Mesh preview')
   else notes('Mesh preview  ·  4× AA  ·  '+(data.movies?.[chromeFinish]?'Play for native video':'Baked bounce'))
@@ -65,7 +65,7 @@ function draw(i) {
       }
       movie.currentTime=Math.min(i/fps,18-1/data.movieFps)
       movie.hidden=false
-      notes('Fitted film  ·  2400 × 1040  ·  '+data.movieFps+' fps')
+      notes('Recorded WebGL 2 flight  ·  2400 × 1040  ·  '+data.movieFps+' fps')
       return
     }
     preview(i/fps,chromeFinish)
@@ -335,7 +335,7 @@ $('bake').onclick=async()=>{
     if(single) {
       still=frames[0]
       const policy=fitted?(frame<96?'native chamber':'fitted flight'):quality==='reference'?'fixed 16':'adaptive up to '+samples
-      notes((study.hidden?'Loft still':study.selectedOptions[0].textContent)+'  /  '+w+' × '+h+'  /  '+policy+'. Scrub to return to motion.')
+      notes((fitted?'WebGL 2 still':study.hidden?'Loft still':study.selectedOptions[0].textContent)+'  /  '+w+' × '+h+'  /  '+policy+'. Scrub to return to motion.')
     } else {
       film={frames,width:w,height:h}
       still=null
@@ -350,7 +350,7 @@ $('bake').onclick=async()=>{
   } finally {
     renderer?.close()
     rendering=false
-    $('bake').textContent='Render with Loft'
+    $('bake').textContent=data.flight?'Render frame':'Render with Loft'
     $('save').hidden=!film && !still
     for(const el of [...cuts,study,$('retro'),$('chrome'),$('quality'),$('scrub'),$('play'),$('lab'),$('inspect')]) el.disabled=false
     time(frame)
@@ -392,9 +392,10 @@ function leaveLab() {
 async function boot(){
   weather=packWeather(await unpack(data.weather))
   if(data.flight){
+    $('bake').textContent='Render frame'
     const quality=$('quality')
     for(const option of quality.options)option.textContent='Field study · '+option.textContent
-    quality.prepend(new Option('Fitted flight · current frame · 2400 × 1040','fitted',true,true))
+    quality.prepend(new Option('WebGL 2 flight · current frame · 2400 × 1040','fitted',true,true))
     quality.value='fitted'
     if(!navigator.gpu)for(const option of quality.options)option.disabled=option.value!=='fitted'
     if(document.createElement('canvas').getContext('webgl2')){

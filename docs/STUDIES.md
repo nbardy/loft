@@ -36,7 +36,7 @@ The bright rectangular reflection on the block changes shape and position with t
 
 ## Relight a mesh
 
-[Turn the sun in orbit](../design_docs/screen_studies/serenity-orbit.html). Start on **Aft** with **Reactor** off. Drag the sun until the light skims the pod. Look for a narrow reflection along the plate lip, a rougher center, and a shadow in the gap. Then restore the reactor without changing the camera. The same cargo bay now receives amber light.
+[Turn the sun in orbit](../design_docs/screen_studies/serenity-loft.html?view=Aft). Open **Light & lens** and start on **Aft** with **Engine** at zero. Drag the sun until the light skims the pod. Look for a narrow reflection along the plate lip, a rougher center, and a shadow in the gap. Then restore the reactor without changing the camera. The same cargo bay now receives amber light.
 
 Use the [studio samples](../design_docs/screen_studies/cinema/serenity-orbit-stock.webp) to distinguish a material problem from a lighting problem. Each column follows one finish from a sphere to a bevel and a close-up. Compare the [same lens in two renderers](../design_docs/screen_studies/index.html#orbit) or [reproduce the tests](../scenes/orbital_burn/lighting.md#orbital-light).
 

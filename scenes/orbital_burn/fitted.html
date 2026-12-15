@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serenity · Loft WebGPU</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--accent:#ffc78c;--ink:#f1f0eb;--dim:#a6b0b8;--line:#303841;font:14px/1.4 system-ui,sans-serif;background:#080b0f;color:var(--ink)}
+body{margin:0 auto;max-width:2400px}
+header,nav,.row,footer,details[open] section{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,nav,footer,.row,details{padding:12px clamp(15px,2.5vw,52px)}
+h1{font-size:21px;letter-spacing:-.035em;font-weight:600;margin:0 10px 0 0}
+header small,output,footer,summary span{font:12px ui-monospace,monospace;color:var(--dim)}
+header small{margin-left:auto;letter-spacing:.035em}
+button,select{cursor:pointer;background:#151a20;color:var(--ink);font:inherit;border:1px solid var(--line);border-radius:7px;padding:7px 12px}
+button:hover,select:hover{border-color:var(--accent)}
+#play{background:var(--accent);color:#14110e;min-width:78px;font-weight:600}
+input{min-width:0;accent-color:var(--accent);cursor:pointer;margin:0}
+#time{flex:1;min-width:100px}
+#stamp{color:var(--ink);font-variant-numeric:tabular-nums}
+main{position:relative;background:black}
+canvas{width:100%;height:auto;max-height:calc(100svh - 208px);object-fit:contain;touch-action:none;display:block;cursor:grab}
+canvas:active{cursor:grabbing}
+#status{position:absolute;inset:0;display:grid;place-content:center;padding:30px;color:var(--accent);text-align:center;white-space:pre-line}
+#status:empty{display:none}
+nav{border-bottom:1px solid var(--line)}
+.row{padding-block:8px;gap:8px}
+label{display:flex;align-items:center;gap:9px;color:var(--dim)}
+details{border-bottom:1px solid var(--line)}
+summary{cursor:pointer;font-weight:500}
+summary span{margin-left:10px}
+section{padding:15px 0 4px}
+section label{flex:1;min-width:230px}
+section input{flex:1}
+section output{min-width:55px;text-align:right}
+footer{justify-content:space-between}
+.clean header,.clean nav,.clean details,.clean footer,.clean .row{display:none}
+.clean canvas{max-height:100svh}
+.clean main{display:grid;place-items:center;min-height:100svh}
+@media(max-width:720px){header small{display:none}header,nav{gap:7px}button,select{padding:6px 8px}canvas{max-height:none}#stamp{width:56px}}
+</style>
+<header>
+<h1>Serenity</h1>
+<select id="view" aria-label="Camera"></select>
+<select id="finish" aria-label="Finish"><option>Weathered</option><option>Chrome</option></select>
+<select id="channel" aria-label="Material channel"><option>Beauty</option><option>Base color</option><option>Normals</option><option>Roughness</option><option>Occlusion / sun / glow</option></select>
+<small>LOFT &nbsp; / &nbsp; WEBGPU</small>
+</header>
+<main>
+<canvas id="ship" aria-label="Interactive 3D model of Serenity" width="2400" height="1040"></canvas>
+<div id="status" role="status">Loading Loft…</div>
+</main>
+<nav>
+<button id="play">Play</button><button id="begin" title="Flight from ignition">Restart</button>
+<input id="time" type="range" aria-label="Time in seconds" min="0" max="18" step=".000001" value="10.25">
+<output id="stamp"></output>
+<button id="reset">Reset view</button><button id="save">Save still</button>
+</nav>
+<div class="row" id="cuts"></div>
+<details><summary>Light &amp; lens <span>Sun, focus, cockpit and landing gear</span></summary><section id="optics"></section></details>
+<details><summary>Fireflies <span>Local clocks · 96 Hz</span></summary><section id="clocks"><select id="pattern" aria-label="Firefly preset"></select></section></details>
+<footer><span>Drag to orbit · Scroll to zoom · Double-click to focus · H hides controls</span><span id="info"></span></footer>
+<!--LOFT-->
+</html>

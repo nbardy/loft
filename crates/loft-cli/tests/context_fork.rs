@@ -29,6 +29,7 @@ fn context_is_compact_and_every_loft_fence_checks() {
     let intro = |text: &str| context.lines().take(15).any(|line| line.contains(text));
     assert!(intro("loft context --guide engines"));
     assert!(intro("field_cinema"));
+    assert!(intro("forward_film"));
     assert!(context.contains("docs/BANDLIMIT_AND_AA.md"));
     assert!(context.contains("docs/CORE_RENDERS.md"));
 
@@ -43,6 +44,7 @@ fn context_is_compact_and_every_loft_fence_checks() {
     assert!(guide_list.contains("bandlimit"));
     let engines = stdout(run(outside.path(), &["context", "--section", "engines"]));
     assert!(engines.contains("pub schedule field_cinema("));
+    assert!(engines.contains("pub schedule forward_film("));
     assert!(engines.contains("pub schedule Realtime"));
     let bandlimit_sec = stdout(run(outside.path(), &["context", "--section", "bandlimit"]));
     assert!(bandlimit_sec.contains("pub fn bl_wave_gain("));

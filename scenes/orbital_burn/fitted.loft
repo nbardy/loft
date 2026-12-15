@@ -1,0 +1,111 @@
+use self::swarm::{swarm_tick}
+use stdlib::engines::forward_film::{forward_film}
+
+# 366318 opaque triangles, 5088 optional gear, 3840 quartz and 2016 panes.
+# A single pose drives both exposures and both shadow projections.
+struct V4Row { value: v4 }
+struct IndexRow { value: u }
+struct FittingRow { point: v4, normal: v4, paint: v4, chart: v4 }
+struct LightRow { front: u, rear: u, response: u }
+target KeyDepth: depth32f 2048x2048
+target FineDepth: depth32f 2048x2048
+target SceneDepth: depth32f view
+target PlateA: rgba16f view msaa 4
+target PlateB: rgba16f view msaa 4
+target DepthA: depth32f view msaa 4
+target DepthB: depth32f view msaa 4
+target Developed: rgba16f view
+
+
+schedule Main {
+  swarm_tick(Dials, Vessel, Sprites)
+  table(Lens, row: V4Row, capacity: 11)
+  table(Vertices, row: FittingRow, capacity: 284782)
+  table(Gear, row: FittingRow, capacity: 11184)
+  table(Corners, row: IndexRow, capacity: 1131786)
+  table(Transfer, row: LightRow, capacity: 1139128)
+  table(Stock, row: IndexRow, capacity: 11796478)
+  table(Chamber, row: IndexRow, capacity: 1056768)
+  table(Gas, row: V4Row, capacity: 16)
+
+  pass gas_sources reads [FrameUniform,Vessel,Sprites] writes [Gas] {
+    dispatch("fitted-gas.wgsl","cluster",1,view: "fitted-view.wgsl")
+  }
+  pass glass_light reads [FrameUniform,Lens,Vessel,Sprites] writes [Chamber] {
+    dispatch("bore-light.wgsl","illuminate",[16,8,1],view: "fitted-view.wgsl")
+  }
+  pass sun_depth reads [Lens,Vessel,Vertices,Gear,Corners] writes [KeyDepth] {
+    draw("fitted-depth.wgsl","sun","depthOnly",vertices: 1114218,cull: none,
+      view: "fitted-view.wgsl",geometry: "fitted-mesh.wgsl")
+  }
+  pass close_depth reads [Lens,Vessel,Vertices,Gear,Corners] writes [FineDepth] {
+    draw("fitted-depth.wgsl","cropSun","depthOnly",vertices: 1114218,cull: none,
+      view: "fitted-view.wgsl",geometry: "fitted-mesh.wgsl")
+  }
+  pass contact_depth reads [Lens,Vessel,Vertices,Gear,Corners] writes [SceneDepth] {
+    draw("fitted-depth.wgsl","lensDepth","depthOnly",vertices: 1125738,cull: none,
+      view: "fitted-view.wgsl",geometry: "fitted-mesh.wgsl")
+  }
+  # The two exposures have independent depth. Both see the same 96 Hz tick.
+  pass sky_a reads [Lens,Vessel,KeyDepth] writes [PlateA] {
+    draw("fitted-sky.wgsl","screen","background",vertices: 3,cull: none,
+      view: "fitted-view.wgsl", sky: "limb.wgsl", hangar: "hangar.wgsl", sign: "-1.")
+  }
+  pass coating_a reads [Lens,Vessel,Vertices,Gear,Corners,Transfer,Stock,KeyDepth,FineDepth,SceneDepth] writes [PlateA,DepthA] {
+    draw("fitted-surface.wgsl","opaque","metal",vertices: 1114218,cull: none,
+      view: "fitted-view.wgsl", geometry: "fitted-mesh.wgsl", sign: "-1.",
+      stock_shader: "../../stdlib/materials/rolled_alloy.wgsl", sky: "limb.wgsl", hangar: "hangar.wgsl",
+      gas_shader: "corona.wgsl", instruments: "instruments.wgsl", surface: "surface.wgsl")
+  }
+  pass intake_a reads [Lens,Vessel,Chamber] writes [PlateA] {
+    draw("fitted-bore.wgsl","screen","port",vertices: 3,cull: none,blend: alpha,
+      view: "fitted-view.wgsl", bore: "bore.wgsl", ember: "ember.wgsl", sign: "-1.")
+  }
+  pass resident_a reads [Lens,Vessel,Sprites,DepthA] writes [PlateA] {
+    draw("fitted-motes.wgsl","insideMotes","spark",vertices: 36864,cull: none,blend: additive,
+      view: "fitted-view.wgsl", ember: "ember.wgsl", z: "DepthA", sign: "-1.")
+  }
+  pass quartz_a reads [Lens,Vessel,Vertices,Gear,Corners,Transfer,Stock,Gas,KeyDepth,FineDepth,SceneDepth] writes [PlateA,DepthA] {
+    draw("fitted-surface.wgsl","glazing","glass",vertices: 17568,cull: none,blend: alpha,
+      view: "fitted-view.wgsl", geometry: "fitted-mesh.wgsl", sign: "-1.",
+      stock_shader: "../../stdlib/materials/rolled_alloy.wgsl", sky: "limb.wgsl", hangar: "hangar.wgsl",
+      gas_shader: "corona.wgsl", instruments: "instruments.wgsl", surface: "surface.wgsl")
+  }
+  pass escaped_a reads [Lens,Vessel,Sprites,DepthA] writes [PlateA] {
+    draw("fitted-motes.wgsl","outsideMotes","spark",vertices: 36864,cull: none,blend: additive,
+      view: "fitted-view.wgsl", ember: "ember.wgsl", z: "DepthA", sign: "-1.")
+  }
+  pass sky_b reads [Lens,Vessel,KeyDepth] writes [PlateB] {
+    draw("fitted-sky.wgsl","screen","background",vertices: 3,cull: none,
+      view: "fitted-view.wgsl", sky: "limb.wgsl", hangar: "hangar.wgsl", sign: "1.")
+  }
+  pass coating_b reads [Lens,Vessel,Vertices,Gear,Corners,Transfer,Stock,KeyDepth,FineDepth,SceneDepth] writes [PlateB,DepthB] {
+    draw("fitted-surface.wgsl","opaque","metal",vertices: 1114218,cull: none,
+      view: "fitted-view.wgsl", geometry: "fitted-mesh.wgsl", sign: "1.",
+      stock_shader: "../../stdlib/materials/rolled_alloy.wgsl", sky: "limb.wgsl", hangar: "hangar.wgsl",
+      gas_shader: "corona.wgsl", instruments: "instruments.wgsl", surface: "surface.wgsl")
+  }
+  pass intake_b reads [Lens,Vessel,Chamber] writes [PlateB] {
+    draw("fitted-bore.wgsl","screen","port",vertices: 3,cull: none,blend: alpha,
+      view: "fitted-view.wgsl", bore: "bore.wgsl", ember: "ember.wgsl", sign: "1.")
+  }
+  pass resident_b reads [Lens,Vessel,Sprites,DepthB] writes [PlateB] {
+    draw("fitted-motes.wgsl","insideMotes","spark",vertices: 36864,cull: none,blend: additive,
+      view: "fitted-view.wgsl", ember: "ember.wgsl", z: "DepthB", sign: "1.")
+  }
+  pass quartz_b reads [Lens,Vessel,Vertices,Gear,Corners,Transfer,Stock,Gas,KeyDepth,FineDepth,SceneDepth] writes [PlateB,DepthB] {
+    draw("fitted-surface.wgsl","glazing","glass",vertices: 17568,cull: none,blend: alpha,
+      view: "fitted-view.wgsl", geometry: "fitted-mesh.wgsl", sign: "1.",
+      stock_shader: "../../stdlib/materials/rolled_alloy.wgsl", sky: "limb.wgsl", hangar: "hangar.wgsl",
+      gas_shader: "corona.wgsl", instruments: "instruments.wgsl", surface: "surface.wgsl")
+  }
+  pass escaped_b reads [Lens,Vessel,Sprites,DepthB] writes [PlateB] {
+    draw("fitted-motes.wgsl","outsideMotes","spark",vertices: 36864,cull: none,blend: additive,
+      view: "fitted-view.wgsl", ember: "ember.wgsl", z: "DepthB", sign: "1.")
+  }
+  forward_film(PlateA, PlateB, SceneDepth, Lens, Developed)
+  pass display reads [Lens,Vessel,Developed,SceneDepth] writes [Swapchain] {
+    draw("fitted-display.wgsl","screen","present",vertices: 3,cull: none,
+      view: "fitted-view.wgsl",jump: "jump.wgsl")
+  }
+}

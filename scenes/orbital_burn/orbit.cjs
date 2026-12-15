@@ -44,7 +44,7 @@ function orbit() {
   const source=shaders()
   const table=gzipSync(compact,{level:5}).toString('base64')
   const code=['mesh.js',...fittings.map(name=>name+'.js'),'pose.js','../../stdlib/materials/rolled_alloy.js',
-              '../../stdlib/materials/weathered_coat.js','../../stdlib/materials/scoring.js','orbit.js'].map(read)
+              '../../stdlib/materials/weathered_coat.js','../../stdlib/materials/scoring.js','framing.js','orbit.js'].map(read)
   code.push('const fittings=['+fittings.join(',')+']')
   code.push('const orbitalData='+JSON.stringify({source,table,shot}))
   const page=read('orbit.html').replace('<!--LOFT-->',()=>code.map(js=>'<script>\n'+js+'\n</script>').join('\n'))

@@ -27,6 +27,8 @@ Run `loft render scenes/finish_study/main.loft --size 1440x720 --out out/finish.
 
 ---
 
+For a moving hard surface, bind [packed alloy](../../../stdlib/materials/pack_alloy.js) and read [the WGSL material](../../../stdlib/materials/rolled_alloy.wgsl). Use rest positions, normals and a chart measuring distance to manufactured edges. Evaluate `rolledAlloy`, `wearCoat` and `scoreAlloy` before divergent fragment exits so their derivatives have valid neighbors. The filtered slopes already carry unresolved variance into roughness. Transform the normal by the inverse transpose, transform the brushing tangent by the deformation itself and reproject it on the new normal. Verify a glint crosses a fixed scratch as the light moves. Use [the fitted example](../../../scenes/orbital_burn/fitted-lighting.md) for the binding and the two-exposure resolve.
+
 ## 1. Choose the Right Material Tool First
 
 | Need | Use this `stdlib/` module | Do NOT do this |
