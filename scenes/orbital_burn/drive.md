@@ -195,4 +195,18 @@ To isolate the codec settings, a separate test encoded the very same 16 RGB fram
 
 At `7117d286`, the weathered movie occupied 12.8 MiB, up from 3.0 MiB. Both finishes together brought the standalone page to 43.7 MiB. The live lab and hangar stay procedural.
 
-In the continuous take the new weathered movie occupies 11.6 MiB. The two finishes and procedural tools share a 40.5 MiB page. The four original crops retained 92.4% of the source luma contrast and 67.1% of the source color contrast. The compression check also samples the change in render resolution at four seconds and the nozzle reveal.
+In the earlier continuous take the weathered movie occupied 11.6 MiB. The two finishes and procedural tools shared a 40.5 MiB page. The four original crops retained 92.4% of the source luma contrast and 67.1% of the source color contrast. That study also sampled the change in render resolution at four seconds and the nozzle reveal.
+
+### Fitted flight delivery
+
+[Compare the old and new films](../../design_docs/screen_studies/index.html#flight) at the same time. The updated player weighs 57.5 MiB with two 18-second movies and the procedural tools. The weathered AV1 movie accounts for 14.2 MiB. The original four ignition crops kept 92.4% of their luma edge contrast and 67.1% of their color edge contrast on the 1200 × 520 grid.
+
+[Inspect three crops from frame 492](../../design_docs/screen_studies/cinema/serenity-flight-codec.webp) at 10.25 s. The left column comes from the render canvas and the right from the decoded film. Each crop covers 320 × 160 pixels on the native 2400 × 1040 grid, enlarged twofold for inspection. The measurements use the original bytes before making the WebP sheet.
+
+| Region | Luma after 4:2:0 conversion | Luma after AV1 | Color after 4:2:0 conversion | Color after AV1 |
+| --- | ---: | ---: | ---: | ---: |
+| Glass rim and collar | 99.9% | 73.2% | 46.4% | 19.1% |
+| Dorsal vents and hull | 100.0% | 75.4% | 40.0% | 8.9% |
+| Near pod and sky | 100.0% | 73.0% | 45.8% | 10.4% |
+
+The fine colored edges lose contrast first. The one-pixel color differences on the grey hull are small even in the source. The projection measures their survival, not the perceived saturation of the scene. At half size the bank crop at (680, 166) retains 93.8% of luma edge contrast. For judging individual fasteners, open [the bank](../../design_docs/screen_studies/serenity-ultra.html#orbit) and render **Fitted flight** to see the pre-encode frame. Scrub to return to the movie.

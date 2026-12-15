@@ -14,7 +14,7 @@ const views=[[38,440,180],[42,440,180],[64,360,116],[98,440,180],[116,360,116],
              [138,440,180],[188,440,180],[191,440,180],[192,440,180],[202,440,180],
              [230,440,180],[254,440,180],[282,440,180],[312,440,180],
              [336,440,180],[408,440,180],
-             [494,680,166],[510,440,180],[626,254,204],[652,414,174]]
+             [492,680,166],[494,680,166],[510,440,180],[626,254,204],[652,414,174]]
 const width=320,height=160,bytes=width*height*4
 function ffmpeg(options,input){
   return execFileSync('ffmpeg',['-v','error','-threads','1','-filter_threads','1',...options,
@@ -70,6 +70,10 @@ async function run(){
       }
       return document.querySelector('button[data-frame="96"]') ? 192 : 144
     })
+    // The earlier 1200-wide study cannot see a one-pixel score on the new
+    // delivery grid. Also compare the original RGBA against that exact AV1
+    // frame at native resolution, before WebP and browser display scaling.
+    const nativeRows=[],nativePairs=[]
     const rows=[],pairs=[]
     for(const [k,[frame,x,y]] of views.entries()){
       const drawScale=frame<fullFrames?scale:1
@@ -83,6 +87,26 @@ async function run(){
         return new Uint8Array(data.buffer).toBase64()
       },{frame,drawScale}),'base64')
       if(source.length!==stride*drawScale**2)throw Error('Incomplete preview readback')
+      if(fullFrames===864 && frame===492){
+        const native=ffmpeg(['-ss','10.25','-i',movie,'-an','-frames:v','1','-pix_fmt','rgba'])
+        const control=ffmpeg(['-f','rawvideo','-pixel_format','rgba','-video_size','2400x1040',
+          '-i','-','-vf','format='+v.pix_fmt+',format=rgba'],source)
+        for(const [part,x,y] of [['Glass',738,366],['Hull',1100,216],['Pod',1510,622]]){
+          function patch(buffer){
+            if(buffer.length!==source.length)throw Error('Incomplete native decode')
+            const pixels=Buffer.alloc(bytes)
+            for(let j=0;j<height;j++){
+              const offset=4*(x+(y+j)*2400)
+              buffer.copy(pixels,j*width*4,offset,offset+width*4)
+            }
+            return pixels
+          }
+          const raw=patch(source),final=patch(native)
+          const [Y,C]=measure(raw,final),[Yformat,Cformat]=measure(raw,patch(control))
+          nativeRows.push({part,frame,x,y,Y,C,Yformat,Cformat})
+          nativePairs.push(raw,final)
+        }
+      }
       const decoded=Buffer.alloc(bytes)
       for(let j=0;j<height;j++){
         const offset=4*(x+(y+j)*1200)
@@ -103,13 +127,16 @@ async function run(){
     }
     mkdirSync(out,{recursive:true})
     console.log(movie,v)
-    console.table(rows)
-    writeFileSync(resolve(out,'compression.csv'),[Object.keys(rows[0]),...rows.map(Object.values)].map(r=>r.join(',')).join('\n')+'\n')
-    // Doubling each pixel before WebP keeps the output's chroma sampling
-    // from hiding the very single-pixel differences being compared.
-    execFileSync('magick',['montage','-limit','thread','1','-depth','8','-size',width+'x'+height,'rgba:-',
-      '-scale','200%','-geometry','+2+2','-tile','2x','-background','black','-quality','95',resolve(out,'compression.webp')],
-      {input:Buffer.concat(pairs)})
+    function report(name,records,images){
+      console.table(records)
+      writeFileSync(resolve(out,name+'.csv'),[Object.keys(records[0]),...records.map(Object.values)].map(r=>r.join(',')).join('\n')+'\n')
+      // Doubling each pixel before WebP preserves single-pixel color differences.
+      execFileSync('magick',['montage','-limit','thread','1','-depth','8','-size',width+'x'+height,'rgba:-',
+        '-scale','200%','-geometry','+2+2','-tile','2x','-background','black','-quality','95',resolve(out,name+'.webp')],
+        {input:Buffer.concat(images)})
+    }
+    report('compression',rows,pairs)
+    if(nativeRows.length)report('native',nativeRows,nativePairs)
   }finally{await browser.close()}
 }
 run().catch(e=>{console.error(e.message);process.exitCode=1})
