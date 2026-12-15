@@ -1,0 +1,12 @@
+use stdlib::materials::bsdf::{ggx_strip_dv, ggx_dv}
+
+# Same light budget on both spheres. Raise the right source's half length.
+param span: f = 0.66 in 0.035..1.0
+fn extent() -> f { span }
+
+schedule Main {
+  pass lamps reads [FrameUniform] writes [Swapchain] {
+    draw("smoke_strip_light.wgsl", "screen", "lamps", vertices: 3,
+      cull: none, strip: ggx_strip_dv, point: ggx_dv, extent: extent)
+  }
+}

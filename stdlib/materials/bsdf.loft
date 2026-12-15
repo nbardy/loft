@@ -16,6 +16,36 @@ pub fn ggx_dv(nh: f, nv: f, nl: f, rough: f) -> f {
   a2 / (6.283185307 * q * q * max(gv + gl, 1e-8))
 }
 
+# All directions are unit vectors in the material's tangent frame (+Z up).
+# Blur the distribution along the projected strip, retaining Smith masking
+# at the material's original roughness. For a circular source use equal
+# angular half extents. As both approach zero this recovers point GGX.
+# context Tangent-frame GGX distribution × visibility. Supply half-length and radius in radians.
+pub fn ggx_strip_dv(v: rgb, l: rgb, axis: rgb, rough: f, aniso: f, angles: v2) -> f {
+  if v.z <= 0.0 || l.z <= 0.0 { return 0.0 }
+  let h = (v + l) / max(length(v + l), 1e-8)
+  let alpha = max(0.002, rough * rough)
+  let ratio = 1.0 + clamp(aniso, 0.0, 1.0)
+  let ax = alpha / ratio
+  let ay = alpha * ratio
+  let radius2 = angles.y * angles.y
+  let xx = ax * ax + 0.25 * radius2
+  let yy = ay * ay + 0.25 * radius2
+  let line = axis - l * dot(axis, l)
+  let norm = sqrt(max(1e-8, line.x * line.x + line.y * line.y))
+  let tx = line.x / norm
+  let ty = line.y / norm
+  let k = 0.25 * max(0.0, angles.x * angles.x - radius2)
+  # Use the determinant of the broadened lobe for normalization. A fixed
+  # peak would create energy as a lamp gets longer at constant flux.
+  let det = xx * yy + k * (yy * tx * tx + xx * ty * ty)
+  let across = tx * h.y - ty * h.x
+  let q = (yy * h.x * h.x + xx * h.y * h.y + k * across * across) / det + h.z * h.z
+  let gv = l.z * length(v * [ax, ay, 1.0])
+  let gl = v.z * length(l * [ax, ay, 1.0])
+  1.0 / (6.283185307 * sqrt(det) * q * q * max(gv + gl, 1e-8))
+}
+
 fn fresnel(f0: rgb, mu: f) -> rgb {
   f0 + (rgb(1.0) - f0) * pow5(1.0 - clamp(mu, 0.0, 1.0))
 }

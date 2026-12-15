@@ -11,15 +11,63 @@ Work with gunmetal, weathered titanium, oxide, cold glass, warm brass and the bl
 Let long paint edges survive a thumbnail. Reserve individual screws, inspection marks and scratches for a closer look.
 Keep the weathered and nickel treatments on the same set of hinges, panels and glass.
 
+## Exterior close-ups
+
+[Drag between the two builds](../../design_docs/screen_studies/index.html#exterior) or [orbit the shuttle](../../design_docs/screen_studies/serenity-orbit.html?view=Shuttle). Move **Sun** slowly and compare the fastener heads with the scratched plate underneath. Then switch to **Normals** and **Roughness**. A scratch should move the reflection as it crosses the light. At a distance the same patch should broaden the reflection without turning into isolated white pixels.
+
+### What belongs to the ship
+
+Four supplied renders set the targets. The three-quarter view suggested the lamp over the name, the overhead view the broken reflection on the pods, the dorsal detail the return around the inspection lid, and the drive macro the contrast between scored metal and a smooth rivet. The surfaces are procedural. No reference pixels are in the model.
+
+- [Radiators](radiator.js) follow the bend of each housing. The lip, seal, handles and recessed sockets have profiles that catch the sun at different angles.
+- [Compressor bells](nacelle.js) have separate intake rings, retaining bands and rows of studs. The [flank](flank.js) carries the collector frame, outlet and shuttle straps. The glass gets a quieter pattern than the painted metal.
+- [Registry](registry.js) places the lettering on each sloping cheek. The letters reflect light. **Cabin** powers the lamp under its hood.
+- [Low orbit](limb.glsl) locates pools of light on the planet from the camera ray. Cloud cover dims them. Rough reflections use a city average.
+
+The live WebGL 2 viewer holds the drive at 10.26 s. It now draws 263,042 vertices and 331,442 triangles, up from 196,803 and 233,670 at `a6b72a1f`. The inspection fittings enter the existing two-bounce transfer bake. The movie and live hangar still use their previous mesh and lighting.
+
+### What belongs in Loft
+
+**Coating.** The [tile generator](../../stdlib/materials/weathered_coat.js) stores two signed slopes, mean squared slope and exposed area. It reduces all four channels in float before packing each mip into linear RGBA8. Bind the texture returned by `uploadWear(gl, 307)` to `wearMap` with repeat wrapping. Include [the shader](../../stdlib/materials/weathered_coat.glsl) after [rolled alloy](../../stdlib/materials/rolled_alloy.glsl).
+
+```glsl
+Alloy a = rolledAlloy(P, gn, color, finish, chart, polished, visibility);
+wearCoat(a, P, gn, chart, 0.55);
+```
+
+Use object position and the unit geometric normal. This example assumes a large panel spans about one object unit. Use a zero chart for seamless stock or ±1 at fabricated edges. Call before any nonuniform discard so texture derivatives are available. Add scoring after wear. The extra tile costs 1,398,100 bytes including ten mips and three filtered lookups per fragment. Where slopes disappear below a pixel, the difference between mean squared slope and squared mean slope feeds the GGX width. Compare [three strengths](../../design_docs/screen_studies/cinema/serenity-skin-wear.webp) under the same lighting.
+
+**Strip light.** [GLSL](../../stdlib/materials/metal_light.glsl) exposes `metalStrip`. In a Loft schedule import [`ggx_strip_dv`](../../stdlib/materials/bsdf.loft) and pass unit eye, light and long-axis directions in the tangent frame. The last argument is the pair of angular half extents in radians. This returns distribution times visibility. Apply Fresnel, incident cosine and incident light separately. [Two spheres](../../design_docs/screen_studies/cinema/serenity-skin-strip.webp) show how stretching one source changes the highlight. The calculation widens the anisotropic distribution along one axis and normalizes by its determinant. It approximates the source with one evaluation. The projected strips in this scene use baked accessibility and reactor power. They do not trace occlusion to each point on an emitter.
+
+**Shadows.** [The viewer](orbit.js) keeps the full 2048² sun map and adds a second depth map for close subjects. The crop spans 1.36 or 0.68 hull units, giving four or eight times the linear density of the wide view. It snaps to light texels, blends back to the wide map near its edge and redraws on a changed crop or sun. This costs one more 2048² depth texture and an extra depth draw on a cache miss.
+
+For another renderer, start with the material and light functions. A useful next step for the shared raster schedule is to accept the same coating moments and choose the shadow crop from the subject bounds. Accurate occlusion of a long source would then need a visibility estimate over its length. The browser coating, focus crop and added hardware are still specific to this path. A separate engine would duplicate the existing camera, transfer and presentation work.
+
+### Reproduce the inspection
+
+Run the following from the repository root with Chrome, Playwright and the Loft CLI available. The exterior study accepts an optional path to the earlier standalone HTML if the checkpoint is unavailable locally.
+
+```sh
+node tools/loft-verify/serenity-stock.cjs
+tools/gpu_lock.sh --gpu-burst --cpu-cores 2 --max-minutes 5 "Exterior study" bash -ec '
+  node scenes/orbital_burn/orbit.cjs
+  node tools/loft-verify/serenity-exterior.cjs
+  node tools/loft-verify/serenity-stock-study.cjs
+  loft render scenes/smoke_strip_light.loft --size 1024x512 --out out/exterior-study/strip.png
+  loft render scenes/smoke_strip_light.loft --live span=0.035 --size 1024x512 --out out/exterior-study/circle.png'
+```
+
+The [comparison](../../tools/loft-verify/serenity-exterior.cjs) writes its poses and linear HDR measurements under `out/exterior-study/`. Both builds use the same camera, focus, sun, finish, exposure and four coverage samples at 1600 × 1000. For the two wide comparisons, use the files ending in `-high.webp` against the earlier frames. The low-orbit city views are separate compositions. On Apple M4 with Chrome and ANGLE Metal, the seven close-up focal distances were within 0.0006 hull units of the center hit. The largest material discontinuity measured across projection ties was below 0.00006. With equal light extents the native test's halves matched pixel for pixel. Neither capture had magenta pixels, which flag a broken point-light limit or back-face leakage. These were shared-machine visual checks. No throughput comparison was made.
+
 ## Flight deck
 
 ### From the aisle to the toy shelf
 
 [Wash](../../design_docs/screen_studies/serenity-orbit.html?view=Wash) looks aft from inside the windscreen. The curved ledge sits above the [flight instruments](flightdeck.js), with a straight bearing surface at y = 0.390 so all three [moulded animals](miniatures.js) have somewhere to stand. The long neck and tyrannosaur meet at eye level. Look past them to the [pressure door](bulkhead.js). From [Deck](../../design_docs/screen_studies/serenity-orbit.html?view=Deck) you can follow the [rails and lamp cables](dashboard.js) down to each side desk and read the placards on the [seat backs](chair.js). See the [two reference angles](references.md#console-and-toy-shelf).
 
-The miniature feet are smaller than the 0.00266 hull units covered by one texel of the exterior sun map. For an orbit inside the cabin, the same 2048² map covers 0.68 units across the room instead of 5.44 across the hull. That gives 0.000332 units per texel. The shadow bias shrinks in proportion. The light still draws the whole ship and retains the full depth interval. The crop stays fixed when the camera turns. Changing between the two regions or moving **Sun** refreshes the map. The pane light is a finite source approximation and remains active when **Cabin** goes dark.
+The miniature feet are smaller than the 0.00266 hull units covered by one texel of the exterior sun map. Inside the cabin, the local 2048² map covers 0.68 units across the room. The wide map covers 5.44 across the hull. That gives 0.000332 units per texel. The shadow bias shrinks in proportion. The light still draws the whole ship and retains the full depth interval. The crop stays fixed when the camera turns. Changing between the two regions or moving **Sun** refreshes the map. The pane light is a finite source approximation and remains active when **Cabin** goes dark.
 
-The inspection mesh has 196,803 vertices and 233,670 triangles. The film and hangar use the original 72,795 vertices. These figures include the transparent surfaces.
+At the flight deck checkpoint, the inspection mesh had 196,803 vertices and 233,670 triangles. The film and hangar use the original 72,795 vertices. These figures include the transparent surfaces.
 
 [Open the five views](../../design_docs/screen_studies/index.html#wash). The [bridge check](../../tools/loft-verify/serenity-bridge.cjs) ran under shared load on Apple M4 in Chrome with ANGLE Metal, four coverage samples and a 1440 × 900 viewport. In Pilot, turning the cabin lights on raised 853,412 of 1,197,507 sampled surface pixels by more than 0.001 linear luminance. This checks the response of non-emissive surfaces. The framing and visible surfaces changed since the first study, so the pixel counts do not measure an improvement in brightness. The focus rays hit the face of the blue tube through the canopy and the raised vinyl of the green dinosaur in Wash.
 

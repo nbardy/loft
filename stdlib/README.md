@@ -37,6 +37,8 @@ For WebGL 2 use the [rolled metal and enamel generator](materials/rolled_alloy.j
 
 For a cockpit or vehicle interior, use `BLACKENED` and `NICKEL` for the housings and trim. Use `LEATHER` and `RUBBER` for grips, upholstery and seals. [Compare the finishes](../design_docs/screen_studies/cinema/serenity-bridge-stock.webp) or [inspect them in the pilot seat](../design_docs/screen_studies/serenity-orbit.html?view=Pilot). These four finishes use the WebGL 2 material. The WebGPU flight retains its original two stock layers.
 
+For pitted enamel, use the [wear tile](materials/weathered_coat.js) and [wear shader](materials/weathered_coat.glsl) between rolled stock and scoring. [Compare three strengths](../design_docs/screen_studies/cinema/serenity-skin-wear.webp). For long highlights, see [the binding notes](../scenes/orbital_burn/lighting.md#exterior-close-ups) and [the native Loft strip-light example](../scenes/smoke_strip_light.loft).
+
 For close-ups add the [scoring generator](materials/scoring.js) and [scratch and roughness shader](materials/scoring.glsl). Use the [aperture pass](post/aperture.glsl) with HDR color and camera depth. [Bind the layers](../scenes/orbital_burn/lighting.md#reuse-the-close-up-layers) or [inspect the live collar](../design_docs/screen_studies/serenity-orbit.html?view=Collar).
 
 ## GPU Bakes, Live Fields & Sculpting

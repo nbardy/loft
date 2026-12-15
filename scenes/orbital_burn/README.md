@@ -17,6 +17,10 @@ Space toggles playback. Arrow keys step one frame. Shift with an arrow steps a s
 
 ![Ten preview frames from the chamber to the jump](../../design_docs/screen_studies/cinema/serenity-ultra-sheet.webp)
 
+## Inspect the exterior
+
+[Approach](../../design_docs/screen_studies/serenity-orbit.html?view=Approach) and [Overhead](../../design_docs/screen_studies/serenity-orbit.html?view=Overhead) show the ship above the night side. Choose **Radiator** and **Hatch** for the dorsal covers, **Cells** and **Shuttle** for the flank, **Intake** and **Cowl** for the pods, or **Registry** for the illuminated nameplate. Click a stud to focus on it, drag to turn the camera and press **H** to hide the controls. [Compare the earlier build](../../design_docs/screen_studies/index.html#exterior) or [reuse the materials](lighting.md#exterior-close-ups).
+
 ## Inside the flight deck
 
 Open [**Wash**](../../design_docs/screen_studies/serenity-orbit.html?view=Wash) to look across the model dinosaurs on the pilot’s dash. Click the tyrannosaur’s eye and turn with the arrow keys. Move **Aperture** to zero to see the seats and pressure door behind it. [**Deck**](../../design_docs/screen_studies/serenity-orbit.html?view=Deck) looks forward from the aisle. [**Console**](../../design_docs/screen_studies/serenity-orbit.html?view=Console) takes you to the wraparound switch bank. Use the camera menu on smaller screens, or press **H** to hide the controls.

@@ -57,7 +57,7 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
       gl_Position=vec4((q.xy-shadowWindow.xy)/(2.72*shadowWindow.z),-.25*q.z,1.);
     }`,empty)
   const depth=program(source.vertex,empty)
-  const hull=program(source.vertex,[source.stock,source.scoring,source.light,source.sky,source.fire,source.instruments,source.hull].join('\n'))
+  const hull=program(source.vertex,[source.stock,source.weather,source.scoring,source.light,source.sky,source.fire,source.instruments,source.hull].join('\n'))
   const post=program(screen,source.lens+'\n'+source.resolve)
   const vao=gl.createVertexArray()
   gl.bindVertexArray(vao)
@@ -87,6 +87,10 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
   const placeholder=gl.createTexture()
   gl.bindTexture(gl.TEXTURE_2D,placeholder)
   gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,1,1)
+  gl.activeTexture(gl.TEXTURE5)
+  uploadWear(gl)
+  gl.uniform1i(at(hull,'wearMap'),5)
+  gl.uniform1i(at(hull,'fineShadow'),6)
   let scored=false
   gl.uniform1i(at(hull,'shadow'),1)
   gl.uniform1i(at(hull,'sceneDepth'),2)
@@ -109,11 +113,11 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
     return t
   }
   function depthTarget(unit){
-    const t=texture(unit,unit===1?gl.LINEAR:gl.NEAREST)
+    const t=texture(unit,unit===2?gl.NEAREST:gl.LINEAR)
     const fb=gl.createFramebuffer()
     gl.bindFramebuffer(F,fb)
     gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE)
-    if(unit===1)gl.texParameteri(T,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE)
+    if(unit!==2)gl.texParameteri(T,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE)
     gl.framebufferTexture2D(F,gl.DEPTH_ATTACHMENT,T,t,0)
     return (w,h)=>{
       gl.activeTexture(gl.TEXTURE0+unit)
@@ -122,7 +126,7 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
       return fb
     }
   }
-  const keyFB=depthTarget(1)(SD,SD), resizeDepth=depthTarget(2)
+  const keyFB=depthTarget(1)(SD,SD), closeFB=depthTarget(6)(SD,SD), resizeDepth=depthTarget(2)
   const image=texture(3,gl.LINEAR)
   gl.texParameteri(T,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
   const resolveFB=gl.createFramebuffer(),drawFB=gl.createFramebuffer()
@@ -131,7 +135,7 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
   // evaluation four times. A device may expose HDR only at one sample.
   const formats=[...gl.getInternalformatParameter(R,hdr,gl.SAMPLES)]
   const samples=max(0,...formats.filter(k=>k<=4 && gl.getInternalformatParameter(R,D,gl.SAMPLES).includes(k)))
-  let w=0,h=0,depthFB,lastSun,lastCabin
+  let w=0,h=0,depthFB,lastSun,lastCrop
   function resize(){
     if(w===gl.canvas.width&&h===gl.canvas.height)return
     w=gl.canvas.width;h=gl.canvas.height
@@ -152,6 +156,15 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
   const views={
     Aft:{yaw:2.39,pitch:-.435,roll:-.045,range:7.95,size:3.67,aim:[0,.255,-.21]},
     Glass:{yaw:2.23,pitch:-.39,roll:-.16,range:3.42,size:2.09,aim:[0,.11,-1.62]},
+    Approach:{yaw:-0.53,pitch:0.58,roll:-0.33,range:7.800000,size:2.770000,aim:[-0.029,0.01,0.09],aperture:0,sun:105,exposure:1,world:1},
+    Overhead:{yaw:-1.84,pitch:0.84,roll:0.21,range:5.960000,size:2.310000,aim:[0,0.04,-0.17],aperture:0,sun:135,exposure:1,world:1},
+    Radiator:{yaw:-1.08,pitch:0.675,roll:0.04,range:2.511598,size:0.713673,aim:[-0.3603,0.4775,-0.0661],aperture:0.13,sun:116,exposure:1,world:0},
+    Hatch:{yaw:-1.21,pitch:0.591,roll:0.04,range:1.199162,size:0.312569,aim:[-0.2552,0.5876,-0.1909],aperture:0.24,sun:116,exposure:1,world:0},
+    Cells:{yaw:-1.91,pitch:0.526,roll:0.06,range:1.679481,size:0.405051,aim:[-0.516734,0.313302,-0.120904],aperture:0.26,sun:21,exposure:1,world:0},
+    Shuttle:{yaw:-1.99,pitch:0.29,roll:-0.12,range:0.935604,size:0.143862,aim:[-0.5869,0.1576,-0.3152],aperture:0.42,sun:0,exposure:1,world:0},
+    Intake:{yaw:0.58,pitch:0.266,roll:-0.14,range:0.708187,size:0.218277,aim:[1.355534,0.045734,0.516604],aperture:0.25,sun:0,exposure:1,world:0},
+    Cowl:{yaw:1.018,pitch:0.48,roll:0.35,range:0.601383,size:0.171542,aim:[1.3325,0.284,0.128],aperture:0.38,sun:132,exposure:1,world:0},
+    Registry:{yaw:-1.23,pitch:0.265,roll:-0.15,range:0.725000,size:0.243000,aim:[-0.339,0.136,1.049],aperture:0.16,sun:92,exposure:1,world:0},
     Dorsal:{yaw:-2.01,pitch:.56,roll:.15,range:8.7,size:3.56,aim:[0,-.03,-.22]},
     Collar:{yaw:.616,pitch:.172,roll:.136,range:.72,size:.207,aim:[.469,.27,-1.239],aperture:.39},
     Rivets:{yaw:.735,pitch:.532,roll:.1784,range:.54,size:.138,aim:[.463,.283,-1.242],aperture:.23},
@@ -183,7 +196,7 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
     resize()
     const preset=options.view||(!pose?'Aft':null)
     if(preset && !Object.hasOwn(views,preset))throw Error('Unknown camera '+preset)
-    if(preset)pose={near:.25,bus:1,aperture:0,finish:0,power:1,sun:0,pass:0,exposure:1,...views[preset]}
+    if(preset)pose={near:.25,world:0,bus:1,aperture:0,finish:0,power:1,sun:0,pass:0,exposure:1,...views[preset]}
     Object.assign(pose,options)
     const {aim,range,pass,finish,sun,power,exposure}=pose
     // Window depth = A - B/d. A pilot sits closer than the exterior
@@ -201,22 +214,35 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
       uploadScoring(gl)
       scored=true
     }
+    const nadir=pose.world?normalize([.405,-.885,-.222]):planet
     const az=sun*Math.PI/180-.38,key=normalize([sin(az),.76,cos(az)])
     // b = key × a. A skewed light basis shears depth across each PCF footprint.
     const a=normalize([key[2],0,-key[0]]),b=[a[2]*key[1],Math.hypot(key[0],key[2]),-a[0]*key[1]]
     const sunFrame=[a[0],b[0],key[0],a[1],b[1],key[1],a[2],b[2],key[2]]
-    // One fixed light-space crop for the entire room. All opaque parts
-    // still cast into it. Orbiting a toy never moves the shadow texels.
+    // The coarser map remains valid outside the close-up. Keep the fine
+    // grid anchored to the part through a turn and snap a new focus to
+    // whole light texels. Zooming never translates the grid under a stud.
     const cabin=range<.36 && Math.abs(aim[0])<.221 && aim[2]>1.66 && aim[2]<2.15
-    const crop=cabin?[1.91*a[2],.423*b[1]+1.91*b[2],.125]:[0,0,1]
+    const close=cabin||pose.size<1.16
+    const center=cabin?[0,.423,1.91]:aim
+    const scale=cabin||pose.size<=.42?.125:.25
+    const snap=5.44*scale/SD
+    const project=axis=>snap*Math.round(axis.reduce((s,v,i)=>s+v*center[i],0)/snap)
+    const crop=close?[project(a),project(b),scale]:[0,0,0]
     gl.bindVertexArray(vao)
     gl.enable(gl.DEPTH_TEST)
-    if(lastSun!==sun||lastCabin!==cabin){
-      gl.bindFramebuffer(F,keyFB);gl.viewport(0,0,SD,SD)
+    function cast(fb,window){
+      gl.bindFramebuffer(F,fb);gl.viewport(0,0,SD,SD)
       gl.clear(gl.DEPTH_BUFFER_BIT);gl.useProgram(shadow)
       gl.uniformMatrix3fv(at(shadow,'sunFrame'),false,sunFrame)
-      gl.uniform3fv(at(shadow,'shadowWindow'),crop)
-      opaque();lastSun=sun;lastCabin=cabin
+      gl.uniform3fv(at(shadow,'shadowWindow'),window)
+      opaque()
+    }
+    if(lastSun!==sun){
+      cast(keyFB,[0,0,1]);lastSun=sun;lastCrop=null
+    }
+    if(close&&(!lastCrop||crop.some((x,i)=>x!==lastCrop[i]))){
+      cast(closeFB,crop);lastCrop=crop
     }
     gl.viewport(0,0,w,h)
     for(const p of [sky,depth,hull]){
@@ -228,8 +254,9 @@ function orbitView(gl,source,transfer,{instant,opening,pressure,coals}) {
       gl.uniform2f(at(p,'depthAB'),depthA,depthB)
       gl.uniform2f(at(p,'extent'),size*w/h,size)
       gl.uniform3fv(at(p,'sunDir'),key)
-      gl.uniform3fv(at(p,'planetAxis'),planet)
-      gl.uniform1f(at(p,'planetCos'),.49)
+      gl.uniform3fv(at(p,'planetAxis'),nadir)
+      gl.uniform1i(at(p,'cityLights'),pose.world)
+      gl.uniform1f(at(p,'planetCos'),pose.world?.56:.49)
     }
     gl.uniformMatrix3fv(at(hull,'sunFrame'),false,sunFrame)
     gl.uniform3fv(at(hull,'shadowWindow'),crop)

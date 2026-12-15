@@ -28,7 +28,7 @@ input{accent-color:#f3c995;width:96px;cursor:ew-resize}
 @media(max-width:1250px){footer{gap:7px}input{width:57px}button,select{padding:8px}label{gap:6px;padding:0 5px}}
 @media(max-width:780px){header,footer{padding:16px 10px;gap:6px}header{flex-wrap:wrap}h1{font-size:26px}small{font-size:10px}p{font-size:10px}button,select{font-size:12px;padding:7px 9px}label{padding:0 5px;gap:5px;line-height:31px}}
 @media(max-height:520px){header,footer{padding:6px 10px}p,small{display:none}h1{font-size:24px}}
-nav[aria-label=Camera]{grid-column:1/-1;justify-self:center;flex-wrap:wrap;justify-content:center}
+nav[aria-label=Camera]{grid-column:1/-1;justify-self:center;max-width:min(1100px,94vw);flex-wrap:wrap;justify-content:center}
 #camera{display:none}
 footer nav[aria-label=Finish]{justify-self:end}
 footer section{justify-self:start}
@@ -44,15 +44,17 @@ footer section{justify-self:start}
 <canvas id="ship" aria-label="Orbit Serenity. Drag or use arrow keys to turn. Click to focus. Scroll or use plus and minus to zoom." tabindex="0"></canvas>
 <header>
 <div><small>LOFT &nbsp; / &nbsp; ORBITAL LIGHT</small><h1>Serenity</h1><p>Click to focus · Drag to turn · Scroll to zoom · H to hide</p></div>
-<nav aria-label="Output"><select id="pass" aria-label="Material view">
+<nav aria-label="Output"><select id="world" aria-label="Orbit"><option>High orbit</option><option>Low orbit</option></select>
+<select id="pass" aria-label="Material view">
 <option>Beauty</option><option>Base color</option><option>Normals</option><option>Roughness</option><option>Light transfer</option></select>
 <button id="save">Save frame ↓</button></nav>
 </header>
 <footer>
 <nav aria-label="Camera"><select id="camera" aria-label="Camera preset"><option value="" disabled>Free orbit</option></select>
-<button data-view="Aft">Aft</button><button data-view="Glass">Glass</button><button data-view="Dorsal">Dorsal</button><button data-view="Keel">Keel</button>
+<button data-view="Approach">Approach</button><button data-view="Overhead">Overhead</button><button data-view="Aft">Aft</button><button data-view="Glass">Glass</button><button data-view="Dorsal">Dorsal</button><button data-view="Keel">Keel</button>
 <button data-view="Collar">Collar</button><button data-view="Rivets">Rivets</button><button data-view="Turbine">Turbine</button>
-<button data-view="Bridge">Bridge</button><button data-view="Canopy">Canopy</button><button data-view="Deck">Deck</button><button data-view="Console">Console</button><button data-view="Aisle">Aisle</button><button data-view="Wash">Wash</button><button data-view="Panel">Panel</button><button data-view="Pilot">Pilot</button><button data-view="Scope">Scope</button><button data-view="Gauges">Gauges</button>
+<button data-view="Radiator">Radiator</button><button data-view="Hatch">Hatch</button><button data-view="Cells">Cells</button><button data-view="Shuttle">Shuttle</button><button data-view="Intake">Intake</button><button data-view="Cowl">Cowl</button>
+<button data-view="Registry">Registry</button><button data-view="Bridge">Bridge</button><button data-view="Canopy">Canopy</button><button data-view="Deck">Deck</button><button data-view="Console">Console</button><button data-view="Aisle">Aisle</button><button data-view="Wash">Wash</button><button data-view="Panel">Panel</button><button data-view="Pilot">Pilot</button><button data-view="Scope">Scope</button><button data-view="Gauges">Gauges</button>
 <button data-view="Wing">Wing</button><button data-view="Socket">Socket</button></nav>
 <nav aria-label="Finish"><button data-finish="0">Weathered</button><button data-finish="1">Chrome</button></nav>
 <section aria-label="Lighting">
@@ -83,6 +85,7 @@ window.orbitReady=(async()=>{
     for(const button of document.querySelectorAll('[data-finish]'))button.setAttribute('aria-pressed',+button.dataset.finish===pose.finish)
     $('camera').value=pose.view
     $('pass').selectedIndex=pose.pass
+    $('world').selectedIndex=pose.world
     $('sun').value=pose.sun;$('power').value=pose.power;$('bus').value=pose.bus;$('aperture').value=pose.aperture
   }
   function enqueue(change){
@@ -100,8 +103,12 @@ window.orbitReady=(async()=>{
     enqueue({yaw:pose.yaw-c*dx-s*dy,pitch:cap(pose.pitch+c*dy-s*dx,-1.52,1.52),view:''})
   }
   function zoom(d){enqueue({size:cap(pose.size*Math.exp(d),pose.near<.25?.014:.045,9.5),view:''})}
-  const reset=()=>show({view:home})
-  const choose=view=>show({view,power:pose.power,bus:pose.bus,sun:pose.sun,pass:pose.pass,finish:pose.finish})
+  // Start each view in its selected light until the visitor moves the
+  // sun or chooses an orbit. Then hold that setting across camera cuts.
+  let fixed={}
+  const reset=()=>{fixed={};show({view:home})}
+  const choose=view=>show({view,power:pose.power,bus:pose.bus,pass:pose.pass,finish:pose.finish,...fixed})
+  $('world').onchange=e=>show({world:fixed.world=e.target.selectedIndex})
   for(const button of document.querySelectorAll('[data-view]')){
     const name=button.dataset.view
     $('camera').add(new Option(name,name))
@@ -111,7 +118,10 @@ window.orbitReady=(async()=>{
   for(const button of document.querySelectorAll('[data-finish]'))button.onclick=()=>show({finish:+button.dataset.finish})
   $('pass').onchange=e=>show({pass:e.target.selectedIndex})
   $('reset').onclick=reset
-  for(const k of ['sun','power','bus','aperture'])$(k).oninput=e=>enqueue({[k]:+e.target.value})
+  for(const k of ['sun','power','bus','aperture'])$(k).oninput=e=>{
+    if(k==='sun')fixed.sun=+e.target.value
+    enqueue({[k]:+e.target.value})
+  }
   let pressed
   surface.onpointerdown=e=>{surface.setPointerCapture(e.pointerId);pressed=drag=e}
   surface.onpointerup=e=>{

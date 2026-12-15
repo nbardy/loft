@@ -1,6 +1,7 @@
 // Unit distance to the planet center. All radiances are scene linear.
 uniform vec3 planetAxis;
 uniform float planetCos;
+uniform bool cityLights;
 uniform vec3 sunDir;
 
 // Avalanche integer lattice addresses before converting to float. A dot
@@ -80,6 +81,32 @@ vec3 lsDeep(vec3 ray,float pixel){
     return sky;
 }
 
+// Group lit buildings around shared streets, with dark lots between them.
+// Keep the grid in the planet frame. Broaden unresolved windows toward
+// their mean area before they become single-pixel flashes.
+vec3 district(vec2 p,float fp){
+    uvec2 block=uvec2(ivec2(floor(p)));
+    vec4 plan=lsHash((block.x+block.y*0x9e3779b9u)+uvec4(0u,31u,113u,417u));
+    vec2 lots=p*vec2(5.,4.);
+    uvec2 id=uvec2(ivec2(floor(lots)));
+    vec4 seed=lsHash((id.x+id.y*0x85ebca6bu)+uvec4(47u,101u,233u,319u));
+    vec2 u=fract(lots)-.5;
+    vec2 d=u-.34*(seed.yz-.5);
+    vec2 r=vec2(.045,.062)+vec2(.116,.094)*seed.zy;
+    vec2 w=sqrt(r*r+vec2(25.,16.)*fp*fp);
+    float area=r.x*r.y/(w.x*w.y);
+    float building=exp2(-dot(d/w,d/w))*area;
+    float halo=.099*exp2(-9.*dot(d,d));
+    float lit=smoothstep(.68,.98,seed.x+.37*plan.x);
+    float power=lit*(.055+2.3*pow(seed.w,6.))*(.16+.84*plan.x);
+    vec3 tint=mix(vec3(1.,.53,.23),vec3(.52,.79,1.),smoothstep(.33,.73,.68*plan.y+.32*seed.z));
+    vec2 road=abs(fract(p)-.5)-.444;
+    float kerb=min(abs(road.x),abs(road.y));
+    float line=sqrt(.000032+fp*fp);
+    float street=.00056/line*exp2(-kerb*kerb/(line*line));
+    return tint*((building+halo)*power+street*plan.z*plan.z*(.25+.75*seed.y));
+}
+
 vec3 orbitSky(vec3 ray,float rough){
     float mu=dot(ray,planetAxis);
     float radius=sqrt(max(1.e-5,1.-planetCos*planetCos));
@@ -95,6 +122,7 @@ vec3 orbitSky(vec3 ray,float rough){
     vec3 space=vec3(.006,.012,.014);
     if(rough==0. && limb<width)space=lsDeep(ray,pixel);
     vec3 ground=vec3(.029,.046,.052);
+    float cloud=0.;
     if(limb>0. && rough==0.){
         // Foreshortening comes from the sphere hit. Fade the smallest
         // cloud scales into their mean as the view approaches tangency.
@@ -102,10 +130,26 @@ vec3 orbitSky(vec3 ray,float rough){
         float a=lsNoise(q), b=lsNoise(2.7*q.yzx+8.1);
         float c=lsNoise(6.1*q.zxy-3.4), d=lsNoise(n*417.);
         float detail=smoothstep(.0,.038,limb);
-        float cloud=smoothstep(.34,.76,.33*a+.31*b+mix(.18,.22*c+.14*d,detail));
+        cloud=smoothstep(.34,.76,.33*a+.31*b+mix(.18,.22*c+.14*d,detail));
         ground=mix(vec3(.009,.022,.029),vec3(.094,.115,.119),cloud*cloud);
     }
-    vec3 base=mix(space,ground*day,smoothstep(-width,width,limb));
+    vec3 terrain=ground*day;
+    if(cityLights && limb>0.){
+        // Use the ray/sphere intersection in a fixed frame. The camera
+        // and metal see the same globe. A rough lobe sees the city mean.
+        terrain*=vec3(.55,.62,.68);
+        float grazing=max(.001,mu-t);
+        float pitch=t*pixel/grazing;
+        if(rough==0. && pitch<.0016){
+            vec2 x=vec2(dot(n,vec3(.909,.416,0.)),dot(n,vec3(.094,-.205,.974)));
+            vec2 q=mat2(.81,.586,-.586,.81)*x*165.;
+            float zone=lsNoise(n*61.)*.54+lsNoise(n*139.+13.)*.32+lsNoise(n*428.)*.14;
+            float window=smoothstep(.429,.648,zone)*(1.-.88*cloud)*(1.-smoothstep(.00044,.0016,pitch));
+            vec3 town=district(q,165.*pitch)+.62*district(mat2(.962,-.273,.273,.962)*q*2.2,363.*pitch);
+            terrain+=window*(town+vec3(.013,.012,.011));
+        }else terrain+=vec3(.009,.008,.006);
+    }
+    vec3 base=mix(space,terrain,smoothstep(-width,width,limb));
     float haze=.037+width,halo=.006+width;
     float sunlight=day*(.84+1.13*forward);
     float h=abs(limb);

@@ -17,20 +17,36 @@ uniform highp sampler2D sceneDepth;
 out vec4 result;
 float sat(float x){return clamp(x,0.,1.);}
 
-float visibility(vec3 n){
-    // Bias along the geometric normal, independent of the scratch slope.
-    float scale=shadowWindow.z;
-    vec3 q=sunFrame*(P+(.0022*scale)*n);
-    q=vec3((q.xy-shadowWindow.xy)*(.5/2.72/scale),-.125*q.z)+.5;
-    if(any(greaterThan(abs(q.xy-.5),vec2(.5))))return 1.;
+uniform highp sampler2DShadow fineShadow;
+float shadowPCF(highp sampler2DShadow depthMap,vec3 q,float scale){
     float sum=0.;
     vec2 dir=vec2(1.,0.);
     for(int i=0;i<12;i++){
         float r=sqrt((float(i)+.5)/12.);
-        sum+=texture(shadow,q+vec3(dir*r*.00118,-.00015*scale));
+        sum+=texture(depthMap,q+vec3(dir*r*.00118,-.00015*scale));
         dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
     }
     return sum/12.;
+}
+
+float visibility(vec3 n){
+    // Bias along the geometric normal. Only the transition band samples
+    // both maps. A cropped shadow may never unshadow the far background.
+    vec3 p=sunFrame*P,offset=.0022*(sunFrame*n);
+    float k=shadowWindow.z;
+    float fade=1.,fine=0.;
+    if(k>0.){
+        vec3 local=p+k*offset;
+        vec2 uv=(local.xy-shadowWindow.xy)/(.5*5.44*k);
+        float bound=max(abs(uv.x),abs(uv.y));
+        if(bound<.991){
+            fine=shadowPCF(fineShadow,vec3(.5*uv,-.125*local.z)+.5,k);
+            if(bound<=.83)return fine;
+            fade=smoothstep(.83,.991,bound);
+        }
+    }
+    vec3 q=(p+offset)*vec3(.5/2.72,.5/2.72,-.125)+.5;
+    return mix(fine,shadowPCF(shadow,q,1.),fade);
 }
 
 // Measure short-range occlusion in scene units, accounting for perspective.
@@ -85,9 +101,43 @@ void main(){
     else if(code>=90. && code<=131.)finish=MACHINED;
     else if(code==34.)finish=PRIMER;
     else if(code==149. || code==150.)finish=RUBBER;
-    else if(code==151.)finish=ENAMEL;
+    else if(code==151. || code==156.)finish=ENAMEL;
+    else if(code==152.)finish=MACHINED;
+    else if(code==153.)finish=BLACKENED;
+    else if(code==154.)finish=COPPER;
+    else if(code==155.)finish=GLAZE;
     else if(code==146. || code==147. || code==148. || kind==1.)finish=GLAZE;
     Alloy a=rolledAlloy(P,gn,color,finish,chart,polished,b.x);
+    // The airframe is cool rolled steel, with a thinner film on the
+    // renewed fairings. A tinted substrate survives along a worn bend.
+    if(code==157.){
+        // Thin raised cream lettering is enamel, not a light source.
+        a.normal=gn;
+        a.tangent=normalize(vec3(0.,0.,1.)-gn*gn.z);
+        a.rough=.38;
+        a.occlusion=b.x;
+    }
+    bool shell=code>=152. && code<=156. && code!=155.;
+    bool exterior=code==56. || code==59. || code==34. || code==36. || code==115. || code==131.;
+    if(shell || exterior){
+        float dull=1.-polished;
+        if(code==156. || code==59.){
+            a.base*=mix(vec3(1.),code==156.?vec3(.365,.414,.451):vec3(.76,.804,.823),dull);
+            a.metal=mix(a.metal,.76,.63*dull);
+            a.rough=max(.137,a.rough-.049*dull);
+        }else if(code==152.){
+            a.base*=mix(vec3(1.),vec3(.54,.57,.59)*(.44+.86*color.g),dull);
+            a.aniso=.32;
+        }else if(code==154.){
+            a.base*=vec3(.66,.68,.61);
+        }else if(code==153.){
+            a.rough=max(.145,a.rough-.047);
+        }
+        if(shell){
+            a.normal=normalize(mix(gn,a.normal,.54));
+            a.tangent=normalize(a.tangent-dot(a.normal,a.tangent)*a.normal);
+        }
+    }
     // At this scale the full gasket relief would corrugate a moulded
     // jaw. Keep the filtered pores, reduce the relief and preserve the
     // painted eye and belly pigments through the polished hull treatment.
@@ -118,6 +168,10 @@ void main(){
     float scored=finish==MATTE || finish==GLAZE || soft ? 0. : detail;
     if(finish==BLACKENED || finish==NICKEL)scored*=.56;
     float chartPixel=length(fwidth(chart))*.52;
+    float damage=code==156.?1.:code==59.?.83:code==56.?.66:shell?.43:exterior?.36:0.;
+    // Invoke the triplanar sampler before any fragment exits. The coating
+    // is independent of the higher frequency knife marks and their mips.
+    wearCoat(a,P,gn,chart,damage*(1.-.83*polished));
     if(detail>0.)scoreAlloy(a,P,gn,color,chart,scored,polished);
     bool bulb=kind==1.;
     bool pane=bulb||code==146.;
@@ -153,6 +207,7 @@ void main(){
         bool pod=abs(P.x)>1. && P.z<-.43;
         vec3 light=kind==2. || pod ? exhaustLight(P,v,paint,pod)*(pod?1.:power)
                                     : pow(paint,vec3(2.2))*2.6;
+        if(kind==3. && code==0. && abs(P.z-1.049)<.052 && abs(P.x)<.41)light*=bus;
         if(kind==3. && P.z>1.661 && P.z<2.11 && abs(P.x)<.20 && P.y>.25 && recess>0.)light*=bus;
         result=vec4(light,1.);return;
     }
@@ -166,6 +221,19 @@ void main(){
     // reflection of the actual limb. These directions stay fixed on orbit.
     vec3 skylight=normalize(vec3(.18,.86,.41));
     vec3 keyColor=vec3(3.9,4.4,4.75);
+    if(code==155.){
+        // The collector strips lie below the cover glass. Band-limit
+        // them in the sheet chart and leave the specular surface intact.
+        float phase=chart.y*7.;
+        float traces=1.-smoothstep(.036,.097+chartPixel*7.,abs(fract(phase+.5)-.5));
+        traces=mix(traces,.117,smoothstep(.011,.033,chartPixel));
+        vec3 substrate=mix(a.base,vec3(.115,.191,.253),traces*.095);
+        vec3 reflected=orbitSky(r,.115)+cold*.82*pow(sat(dot(r,skylight)),16.);
+        float f=.042+.958*pow(1.-nv,5.);
+        vec3 land=substrate*(.24+.74*key*sat(dot(n,sunDir)))*access;
+        result=vec4((1.-f)*land+f*(reflected+key*keyColor*10.*pow(sat(dot(r,sunDir)),220.)),1.);
+        return;
+    }
     if(code==147.){
         // Smoked quarter lights have a dark back, unlike the clear roof.
         vec3 sky=orbitSky(r,.14)+cold*1.2*pow(sat(dot(r,skylight)),18.);
@@ -209,6 +277,32 @@ void main(){
     plate+=metalLight(a,v,skylight,cold*1.13,.68)*access;
     vec3 fill=normalize(vec3(.89,.19,.75));
     plate+=metalLight(a,v,fill,cold*.71,.6)*access;
+
+    // Work lamp above the raised name. Integrate the three adjacent
+    // discs of the bar only within reach of its shade. The fairing blocks
+    // the back, so the light cannot bleed through the hull.
+    vec3 badge=vec3(abs(P.x)-.358,P.y-.2065,P.z-1.049);
+    if(abs(badge.z)<.208 && abs(badge.x)<.074 && abs(badge.y)<.229){
+        float cutoff=(1.-smoothstep(.146,.204,length(badge)))*smoothstep(.298,.33,abs(P.x));
+        for(int i=-1;i<=1;i++){
+            float dz=.026*float(i);
+            vec3 lamp=vec3(sign(P.x)*(.358-.097*dz),.2065+.24*dz,1.049+dz);
+            plate+=bus*cutoff*ao*cabinDisc(a,v,lamp-P,.009,
+                normalize(vec3(-.25*sign(P.x),-1.,.19)),vec3(45.,23.,8.4));
+        }
+    }
+    // Long highlights run down the pressed housings. The broad cold
+    // source follows the horizon. The warm strip faces the drive and
+    // fades with reactor power. Both are light rig approximations.
+    float outer=smoothstep(-1.06,-.69,P.z)*(1.-smoothstep(.92,1.63,P.z));
+    if(outer>0. && (shell || exterior)){
+        float sideSign=P.x<0.?-1.:1.;
+        vec3 blue=normalize(vec3(.61*sideSign,.81,-.63));
+        vec3 gold=normalize(vec3(.83*sideSign,.02,-.89));
+        vec3 strip=metalStrip(a,v,blue,vec3(.41,.655,.91),vec3(.1,0.,1.),.71,.056);
+        strip+=power*metalStrip(a,v,gold,vec3(.62,.32,.133),vec3(.12,1.,.07),.58,.043);
+        plate+=outer*access*strip;
+    }
 
     // The hot glass spans a finite solid angle. Its baked transfer includes
     // a second bounce from the ribs. Use the local centroid for the lobe.

@@ -22,3 +22,20 @@ for(const offset of [0,87381]) {
   assert(Math.abs(energy/65536-stock.rough[last]**4)<1e-6)
   console.log(offset?'alloy':'enamel','terminal roughness',stock.rough[last])
 }
+
+// Repeatedly averaging the packed bytes biases the far roughness.
+// Check the decoded terminal texel against the whole source tile.
+const coatWear=require('../../stdlib/materials/weathered_coat.js')
+for(const seed of [307,117,932]){
+  const levels=coatWear(seed)
+  assert.equal(levels.length,10)
+  levels.forEach((tile,i)=>assert.equal(tile.length,4*(512>>i)**2))
+  const source=levels[0],last=levels.at(-1)
+  assert.equal(last[0],128)
+  assert.equal(last[1],128)
+  for(const component of [2,3]){
+    let sum=0
+    for(let j=component;j<source.length;j+=4)sum+=source[j]
+    assert(sum>0 && Math.abs(last[component]-sum/(512*512))<1)
+  }
+}

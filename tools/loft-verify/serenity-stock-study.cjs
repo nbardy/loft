@@ -7,15 +7,20 @@ const read=name=>readFileSync(resolve(root,name),'utf8')
 const fragment=`#version 300 es
 precision highp float;
 ${read('stdlib/materials/rolled_alloy.glsl')}
+${read('stdlib/materials/weathered_coat.glsl')}
 ${read('stdlib/materials/metal_light.glsl')}
 uniform vec4 stock;
-uniform float polish;
+uniform float polish, wear;
 uniform int mode;
 uniform vec2 size;
 out vec4 color;
 
 Alloy surface(vec3 p,vec3 n){
-    return rolledAlloy(p,n,stock.rgb/255.,int(stock.w),vec2(0.),polish,1.);
+    // The legacy boards and the sphere have no manufactured perimeter.
+    vec2 chart=wear>=0. && mode>=1 && mode<=5 ? p.xy/vec2(.374,.226) : vec2(0.);
+    Alloy a=rolledAlloy(p,n,stock.rgb/255.,int(stock.w),chart,polish,1.);
+    if(wear>=0.) wearCoat(a,p,n,chart,wear);
+    return a;
 }
 bool valid(Alloy a){
     return abs(length(a.normal)-1.)<.0001 && abs(length(a.tangent)-1.)<.0001
@@ -24,6 +29,16 @@ bool valid(Alloy a){
 }
 void main(){
     vec2 uv=(gl_FragCoord.xy-.5*size)/size.y;
+    if(mode==7){
+        // Exact binary offsets across both texture boundaries, at four mip levels.
+        vec2 q=(gl_FragCoord.xy-vec2(212.,32.))/256.;
+        float level=floor(gl_FragCoord.y/16.);
+        vec4 t=textureLod(wearMap,q,level);
+        vec4 err=max(abs(t-textureLod(wearMap,q+vec2(1.,0.),level)),
+                     abs(t-textureLod(wearMap,q+vec2(0.,1.),level)));
+        color=vec4(err.rgb,all(lessThan(err,vec4(.0001)))?1.:0.);
+        return;
+    }
     if(mode==6){
         // Same p and pixel footprint on both sides of each chart tie.
         vec3 d=vec3(1.,-1.,0.), n=vec3(1.,1.,.2);
@@ -68,6 +83,13 @@ void main(){
         +metalLight(a,v,normalize(vec3(-.36,-.22,1.)),vec3(.145,.165,.2),.54)
         +metalLight(a,v,normalize(vec3(.23,.89,-.41)),vec3(.79,1.15,1.7),.24)
         +metalLight(a,v,normalize(vec3(.9,-.13,.25)),vec3(.79,.44,.22),.15);
+    // Place the strip just off the mirror direction so the flat face
+    // picks up the shoulder of the reflection as the coating roughens.
+    if(wear>=0.){
+        vec3 l=normalize(vec3(-.49,-.255,1.));
+        vec3 axis=normalize(cross(vec3(0.,1.,0.),l));
+        hdr=.35*hdr+metalStrip(a,v,l,vec3(.43,.52,.68),axis,.55,.035);
+    }
     vec3 rgb=pow(max(vec3(0.),hdr/(1.+hdr)),vec3(1./2.2));
     if(mode==3) rgb=pow(a.base,vec3(1./2.2));
     if(mode==4) rgb=.5+.5*a.normal;
@@ -81,6 +103,7 @@ async function study(){
   try {
     const page=await browser.newPage()
     await page.addScriptTag({content:read('stdlib/materials/rolled_alloy.js')})
+    await page.addScriptTag({content:read('stdlib/materials/weathered_coat.js')})
     const result=await page.evaluate(source=>{
       const tile=document.createElement('canvas'),board=document.createElement('canvas')
       const w=424,h=302
@@ -103,38 +126,43 @@ async function study(){
       const u=name=>gl.getUniformLocation(program,name)
       gl.activeTexture(gl.TEXTURE0);uploadStock(gl)
       gl.uniform1i(u('sheets'),0)
+      gl.activeTexture(gl.TEXTURE1);uploadWear(gl)
+      gl.uniform1i(u('wearMap'),1)
       gl.disable(gl.DITHER)
       const pixels=new Uint8Array(w*h*4),peak=[0,0,0]
       function draw(mode){
-        const height=mode===6?64:h
+        const height=mode>=6?64:h
         gl.viewport(0,0,w,height)
         gl.uniform1i(u('mode'),mode);gl.uniform2f(u('size'),w,height)
         gl.drawArrays(gl.TRIANGLES,0,3)
         gl.readPixels(0,0,w,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels)
         if(gl.getError()!==gl.NO_ERROR||gl.isContextLost()) throw Error('Stock draw failed')
         for(let i=0;i<w*height*4;i+=4){
-          if(pixels[i+3]!==255) throw Error('Invalid stock or chart tie at mode '+mode+' pixel '+i/4)
+          if(pixels[i+3]!==255) throw Error('Invalid stock, HDR, chart tie or wrap at mode '+mode+' pixel '+i/4)
           if(mode===6) for(let k=0;k<3;k++)peak[k]=Math.max(peak[k],pixels[i+k])
         }
       }
-      board.width=24+4*(w+12);board.height=120+3*(h+12)+3*95
+      draw(7)
       const ctx=board.getContext('2d',{alpha:false})
-      ctx.fillStyle='#080b10';ctx.fillRect(0,0,board.width,board.height)
-      ctx.font='600 25px system-ui';ctx.fillStyle='#eff3f9'
-      ctx.fillText('Rolled stock    /    Studio light',22,39)
-      ctx.font='15px system-ui';ctx.fillStyle='#abb8c8'
-      ctx.fillText('Sphere and bevel under key light     ·     4.19× detail under raking light     ·     Base color, object normal and roughness below',22,67)
       const stocks=[['Weathered enamel',140,148,151,1],['Blued plate',148,146,139,2],
                     ['Milled steel',102,103,102,3],['Polished nickel',160,155,145,3]]
       const cabin=[['Blackened steel',48,54,54,8],['Bare nickel',161,155,133,9],
                    ['Leather',107,53,32,10],['Rubber',27,29,28,11]]
+      const strengths=[0,.55,1]
+      const coat=strengths.map(k=>['Wear   '+k.toFixed(2),177,174,159,1])
       const images={}
-      for(const [name,materials] of [['stock',stocks],['cabin-stock',cabin]]){
-        ctx.fillStyle='#080b10';ctx.fillRect(0,76,board.width,board.height-76)
+      for(const [name,materials] of [['stock',stocks],['cabin-stock',cabin],['wear-stock',coat]]){
+        board.width=24+materials.length*(w+12);board.height=120+3*(h+12)+3*95
+        ctx.fillStyle='#080b10';ctx.fillRect(0,0,board.width,board.height)
+        ctx.font='600 25px system-ui';ctx.fillStyle='#eff3f9'
+        ctx.fillText(materials===coat?'Enamel    /    Reflected strip light':'Rolled stock    /    Studio light',22,39)
+        ctx.font='15px system-ui';ctx.fillStyle='#abb8c8'
+        ctx.fillText('Sphere and bevel under key light     ·     4.19× detail under raking light     ·     Base color, object normal and roughness below',22,67)
         for(const [j,[label,...stock]] of materials.entries()){
           const x=18+j*(w+12)
           ctx.font='600 17px system-ui';ctx.fillStyle='#e8ba81';ctx.fillText(label,x+4,99)
           gl.uniform4fv(u('stock'),stock);gl.uniform1f(u('polish'),+(materials===stocks && j===3))
+          gl.uniform1f(u('wear'),materials===coat?strengths[j]:-1)
           draw(6)
           for(let i=0;i<6;i++){
             draw(i)
